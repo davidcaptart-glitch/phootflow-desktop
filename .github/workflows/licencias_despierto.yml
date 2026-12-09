@@ -1,0 +1,28 @@
+# Mantiene despierto el servidor de licencias (Supabase).
+# En el plan gratuito, Supabase pausa el proyecto tras ~7 días sin actividad y entonces
+# PhootFlow (escritorio, Lite y Pro) no puede validar las claves y las vuelve a pedir.
+# Cada 3 días pide la clave pública (lee la base de datos, no toca ninguna licencia).
+name: Servidor de licencias despierto
+
+on:
+  schedule:
+    - cron: "17 6 */3 * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Pedir la clave pública
+        run: |
+          for i in 1 2 3; do
+            r=$(curl -sS -m 60 -X POST "https://exlegzodfrydddgcvbrp.supabase.co/functions/v1/licencias" \
+                 -H "content-type: application/json" -d '{"accion":"clave_publica"}' || true)
+            if echo "$r" | grep -q '"clave_publica"'; then echo "Servidor de licencias activo"; exit 0; fi
+            echo "Intento $i sin respuesta válida: $r"; sleep 30
+          done
+          echo "::error::El servidor de licencias no responde: puede que Supabase haya pausado el proyecto 'phootflow'"
+          exit 1
