@@ -1,0 +1,257 @@
+"""VECTOR: modelo del documento vectorial (sin Qt).
+
+Un documento es un dict JSON:
+
+    {"format": "phootflow-vector", "version": 1, "name": str,
+     "artboards": [{"id", "name", "x", "y", "w", "h", "bg"}],      # mesas de trabajo, en coordenadas del mundo
+     "root": {"id": "root", "type": "group", "children": [capas]}, # las hijas de la raíz son las capas
+     "swatches": ["#RRGGBB", ...]}
+
+Cada nodo: id, type, name, visible, locked, opacity, transform (matriz SVG [a, b, c, d, e, f]: x' = a·x + c·y + e,
+y' = b·x + d·y + f) y style (fill/stroke: "#RRGGBB[AA]" o None = sin pintura; stroke_w, cap, join, dash,
+fill_rule). Tipos:
+
+- group    children (una capa es un grupo con "layer": True)
+- rect     x, y, w, h, rx          (paramétrico: no destructivo)
+- ellipse  cx, cy, rx, ry
+- polygon  cx, cy, rx, ry, sides, star (0 = polígono; 0..1 = radio interior de la estrella), angle
+- line     x1, y1, x2, y2
+- path     subs: [{"nodes": [{"p": [x, y], "i": [x, y], "o": [x, y]}], "closed": bool}]   (el de Graphics)
+- image    x, y, w, h, href (ruta de archivo o data: URI)
+
+La geometría está en coordenadas locales del nodo; la transformación la lleva al sistema del padre.
+"""
+from __future__ import annotations
+
+import copy
+import json
+import os
+import uuid
+
+FORMAT = "phootflow-vector"
+VERSION = 1
+EXT = ".pfvector"
+IDENTITY = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0]
+
+SHAPES = ("rect", "ellipse", "polygon", "line", "path", "image")
+TYPE_NAMES = {"group": "Grupo", "rect": "Rectángulo", "ellipse": "Elipse", "polygon": "Polígono",
+              "line": "Línea", "path": "Trazado", "image": "Imagen"}
+
+DEFAULT_STYLE = {"fill": "#F50D8A", "stroke": None, "stroke_w": 1.0, "cap": "butt", "join": "miter",
+                 "dash": [], "fill_rule": "nonzero"}
+
+ARTBOARD_PRESETS = [
+    ("A4 vertical", 793.7, 1122.5), ("A4 horizontal", 1122.5, 793.7), ("Carta", 816, 1056),
+    ("Post cuadrado", 1080, 1080), ("Post vertical 4:5", 1080, 1350), ("Historia 9:16", 1080, 1920),
+    ("Pantalla 16:9", 1920, 1080), ("Tarjeta 85×55 mm", 321.3, 207.9), ("Icono 512", 512, 512),
+]
+
+
+def new_id(prefix: str = "n") -> str:
+    return f"{prefix}{uuid.uuid4().hex[:10]}"
+
+
+def style(**kw) -> dict:
+    s = copy.deepcopy(DEFAULT_STYLE)
+    s.update(kw)
+    return s
+
+
+def _node(kind: str, name: str = "", st: dict | None = None, **geo) -> dict:
+    n = {"id": new_id(), "type": kind, "name": name or TYPE_NAMES.get(kind, kind), "visible": True,
+         "locked": False, "opacity": 1.0, "transform": list(IDENTITY)}
+    if kind != "group":
+        n["style"] = st if st is not None else style()
+    n.update(geo)
+    return n
+
+
+def group(children: list | None = None, name: str = "", layer: bool = False) -> dict:
+    g = _node("group", name or ("Capa" if layer else "Grupo"), children=children or [])
+    if layer:
+        g["layer"] = True
+    return g
+
+
+def rect(x, y, w, h, rx=0.0, st=None, name="") -> dict:
+    return _node("rect", name, st, x=float(x), y=float(y), w=float(w), h=float(h), rx=float(rx))
+
+
+def ellipse(cx, cy, rx, ry, st=None, name="") -> dict:
+    return _node("ellipse", name, st, cx=float(cx), cy=float(cy), rx=float(rx), ry=float(ry))
+
+
+def polygon(cx, cy, r, sides=6, star=0.0, angle=0.0, st=None, name="", ry=None) -> dict:
+    return _node("polygon", name, st, cx=float(cx), cy=float(cy), rx=float(r), ry=float(r if ry is None else ry),
+                 sides=int(max(3, sides)), star=float(star), angle=float(angle))
+
+
+def line(x1, y1, x2, y2, st=None, name="") -> dict:
+    st = st if st is not None else style(fill=None, stroke="#05070F", stroke_w=2.0, cap="round")
+    return _node("line", name, st, x1=float(x1), y1=float(y1), x2=float(x2), y2=float(y2))
+
+
+def path(subs: list, st=None, name="") -> dict:
+    return _node("path", name, st, subs=subs)
+
+
+def image(href: str, x, y, w, h, name="") -> dict:
+    n = _node("image", name or os.path.basename(href)[:40] or "Imagen", None,
+              href=href, x=float(x), y=float(y), w=float(w), h=float(h))
+    n.pop("style", None)
+    return n
+
+
+def corner(x, y) -> dict:
+    """Nodo de esquina (sin tiradores)."""
+    return {"p": [float(x), float(y)], "i": [float(x), float(y)], "o": [float(x), float(y)]}
+
+
+def artboard(x, y, w, h, name="Mesa de trabajo", bg="#FFFFFF") -> dict:
+    return {"id": new_id("ab"), "name": name, "x": float(x), "y": float(y), "w": float(w), "h": float(h), "bg": bg}
+
+
+def new_document(w: float = 1080, h: float = 1080, name: str = "Sin título") -> dict:
+    return {"format": FORMAT, "version": VERSION, "name": name,
+            "artboards": [artboard(0, 0, w, h, "Mesa de trabajo 1")],
+            "root": {"id": "root", "type": "group", "name": "", "visible": True, "locked": False,
+                     "opacity": 1.0, "transform": list(IDENTITY), "children": [group(name="Capa 1", layer=True)]},
+            "swatches": []}
+
+
+# ------------------------------------------------------------------ recorrido
+
+def walk(node: dict, parent: dict | None = None, depth: int = 0):
+    """(nodo, padre, profundidad) en orden de pintado (de abajo arriba)."""
+    yield node, parent, depth
+    for c in node.get("children", ()):
+        yield from walk(c, node, depth + 1)
+
+
+def find(doc: dict, nid: str):
+    """→ (nodo, padre, índice) o (None, None, -1)."""
+    if nid == "root":
+        return doc["root"], None, -1
+    for n, par, _ in walk(doc["root"]):
+        if par is not None and n["id"] == nid:
+            return n, par, par["children"].index(n)
+    return None, None, -1
+
+
+def parent_chain(doc: dict, nid: str) -> list[dict]:
+    """Antepasados del nodo, de la raíz hacia abajo (sin incluirlo)."""
+    def rec(node, chain):
+        for c in node.get("children", ()):
+            if c["id"] == nid:
+                return chain + [node]
+            r = rec(c, chain + [node])
+            if r is not None:
+                return r
+        return None
+    return rec(doc["root"], []) or []
+
+
+def layers(doc: dict) -> list[dict]:
+    return doc["root"]["children"]
+
+
+def layer_of(doc: dict, nid: str) -> dict | None:
+    ch = parent_chain(doc, nid)
+    if len(ch) >= 2:
+        return ch[1]
+    n, _, _ = find(doc, nid)
+    return n if n is not None and n.get("layer") else None
+
+
+def is_editable(doc: dict, nid: str) -> bool:
+    """Visible y sin bloquear, ni él ni sus antepasados."""
+    n, _, _ = find(doc, nid)
+    if n is None:
+        return False
+    return all(a.get("visible", True) and not a.get("locked") for a in parent_chain(doc, nid) + [n])
+
+
+def all_ids(doc: dict) -> set[str]:
+    return {n["id"] for n, _, _ in walk(doc["root"])}
+
+
+def clone(node: dict) -> dict:
+    """Copia con ids nuevos (duplicar, pegar)."""
+    c = copy.deepcopy(node)
+    for n, _, _ in walk(c):
+        n["id"] = new_id()
+    return c
+
+
+def doc_colors(doc: dict) -> list[str]:
+    out = []
+    for n, _, _ in walk(doc["root"]):
+        s = n.get("style") or {}
+        for k in ("fill", "stroke"):
+            if s.get(k):
+                out.append(s[k].upper())
+    return list(dict.fromkeys(doc.get("swatches", []) + out))
+
+
+def unique_name(names, base: str) -> str:
+    names = set(names)
+    k = 1
+    while f"{base} {k}" in names:
+        k += 1
+    return f"{base} {k}"
+
+
+# ------------------------------------------------------------------ archivo
+
+def normalize(doc: dict) -> dict:
+    """Completa claves que falten (archivos de versiones anteriores o escritos a mano)."""
+    if doc.get("format") != FORMAT:
+        raise ValueError("No es un documento de PhootFlow Vector")
+    if int(doc.get("version", 1)) > VERSION:
+        raise ValueError("El documento es de una versión más nueva de PhootFlow")
+    doc.setdefault("name", "Sin título")
+    doc.setdefault("artboards", [])
+    doc.setdefault("swatches", [])
+    root = doc.setdefault("root", {"id": "root", "type": "group", "children": []})
+    if not root["children"]:
+        root["children"].append(group(name="Capa 1", layer=True))
+    seen = set()
+    for n, par, _ in walk(root):
+        n.setdefault("id", new_id())
+        if n["id"] in seen:
+            n["id"] = new_id()
+        seen.add(n["id"])
+        n.setdefault("visible", True)
+        n.setdefault("locked", False)
+        n.setdefault("opacity", 1.0)
+        n.setdefault("transform", list(IDENTITY))
+        n.setdefault("name", TYPE_NAMES.get(n.get("type"), ""))
+        if n.get("type") not in ("group", "image"):
+            st = n.setdefault("style", {})
+            for k, v in DEFAULT_STYLE.items():
+                st.setdefault(k, copy.deepcopy(v))
+        if par is root and n.get("type") == "group":
+            n["layer"] = True
+    for a in doc["artboards"]:
+        a.setdefault("id", new_id("ab"))
+        a.setdefault("bg", "#FFFFFF")
+    return doc
+
+
+def save(doc: dict, path: str) -> str:
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(doc, f, ensure_ascii=False, separators=(",", ":"))
+    os.replace(tmp, path)
+    return path
+
+
+def load(path: str) -> dict:
+    with open(path, encoding="utf-8") as f:
+        return normalize(json.load(f))
+
+
+def docs_dir(cfg_dir: str) -> str:
+    d = os.path.join(cfg_dir, "vectores")
+    os.makedirs(d, exist_ok=True)
+    return d

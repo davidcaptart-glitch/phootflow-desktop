@@ -2755,7 +2755,8 @@ class Main(QMainWindow):
 # ------------------------------------------------------------------ entornos: Events y Studio
 
 ENV_EVENTS, ENV_STUDIO, ENV_EDITS, ENV_GRAPHICS = "events", "studio", "edits", "graphics"
-ENVS = (ENV_EVENTS, ENV_STUDIO, ENV_EDITS, ENV_GRAPHICS)
+ENV_VECTOR = "vector"
+ENVS = (ENV_EVENTS, ENV_STUDIO, ENV_EDITS, ENV_GRAPHICS, ENV_VECTOR)
 
 
 class ModeDialog(QDialog):
@@ -2872,7 +2873,8 @@ class Shell(QMainWindow):
         for key, text, ic, tip in ((ENV_EVENTS, "Events", "events", "Edición automática de sesiones completas"),
                                    (ENV_STUDIO, "Studio", "studio", "Edición foto a foto, como Lightroom"),
                                    (ENV_EDITS, "Edits", "edits", "Retoque: piel, objetos, fondos"),
-                                   (ENV_GRAPHICS, "Graphics", "graphics", "Diseño: posts, flyers, imprenta")):
+                                   (ENV_GRAPHICS, "Graphics", "graphics", "Diseño: posts, flyers, imprenta"),
+                                   (ENV_VECTOR, "Vector", "vector", "Ilustración vectorial: pluma, nodos, capas, SVG")):
             b = button("  " + text, "pill", tip + " (Ctrl+Tab)")
             b.setCheckable(True)
             b.setIcon(I.icon(ic, 16))
@@ -2926,6 +2928,9 @@ class Shell(QMainWindow):
         import graphics
         self.graphics = graphics.GraphicsView(CFG_DIR)
         self.stack.addWidget(self.graphics)
+        import vector
+        self.vector = vector.VectorView(CFG_DIR)
+        self.stack.addWidget(self.vector)
         self.events.request_studio.connect(self.edit_in_studio)
         self.events.request_edits.connect(self.edit_in_edits)
         v.addWidget(self.stack, 1)
@@ -2948,6 +2953,8 @@ class Shell(QMainWindow):
                 ("studio", "Ir a Studio", "modulo lightroom revelado", lambda: self.switch(ENV_STUDIO)),
                 ("edits", "Ir a Edits", "modulo retoque photoshop piel", lambda: self.switch(ENV_EDITS)),
                 ("graphics", "Ir a Graphics", "modulo diseno canva flyer post", lambda: self.switch(ENV_GRAPHICS)),
+                ("vector", "Ir a Vector", "modulo vectorial illustrator pluma nodos svg logo ilustracion",
+                 lambda: self.switch(ENV_VECTOR)),
                 ("folder", "Abrir carpeta…", "sesion elegir", self.open_folder),
                 ("scan", "Analizar la sesión", "analisis empezar", in_events(lambda: ev.start_analyze(False))),
                 ("review", "Revisar una a una", "revision aprobar rechazar seguir", in_events(ev.open_review)),
@@ -3020,6 +3027,8 @@ class Shell(QMainWindow):
             self.studio.open_folder(folder)  # no hace nada si ya está abierta
         if self.env == ENV_STUDIO and env != ENV_STUDIO:
             self.studio._save_cur()
+        if self.env == ENV_VECTOR and env != ENV_VECTOR:
+            self.vector.save_now()
         if env == ENV_EDITS and folder and os.path.isdir(folder):
             self.edits.open_folder(folder)
             self.edits.refresh()  # si se tocó el revelado en Studio, Edits parte del nuevo
@@ -3029,7 +3038,7 @@ class Shell(QMainWindow):
         if env == ENV_GRAPHICS and folder and os.path.isdir(folder):
             self.graphics.set_folder(folder)
         self.stack.setCurrentWidget({ENV_EVENTS: self.events, ENV_STUDIO: self.studio, ENV_EDITS: self.edits,
-                                     ENV_GRAPHICS: self.graphics}[env])
+                                     ENV_GRAPHICS: self.graphics, ENV_VECTOR: self.vector}[env])
         self.env_btn[env].setChecked(True)
         self.folder = folder
         self.folder_lbl.setText(os.path.basename(folder) if folder else "")
@@ -3080,6 +3089,7 @@ class Shell(QMainWindow):
             self.studio.shutdown()
             self.edits.shutdown()
             self.graphics.shutdown()
+            self.vector.shutdown()
 
 
 # ------------------------------------------------------------------ arranque
@@ -3210,6 +3220,17 @@ def selftest() -> int:
         GE.export_pdf(gd, pdf, sh.graphics.canvas.cache, 3.0, True, True)
         with open(pdf, "rb") as f:
             assert b"DeviceCMYK" in f.read(), "el PDF no salió en CMYK"
+        # Vector: documento con formas, SVG de ida y vuelta y PNG
+        import vector_model as VM
+        import vector_render as VR
+        import vector_svg as VS
+        sh.switch(ENV_VECTOR)
+        assert sh.stack.currentWidget() is sh.vector
+        vd = VM.new_document(200, 100)
+        VM.layers(vd)[0]["children"] += [VM.rect(10, 10, 80, 40, 6), VM.polygon(150, 50, 30, 5, 0.5)]
+        vg, _rep = VS.parse_svg(VS.to_svg(vd))
+        assert [n["type"] for n in vg["children"][0]["children"]] == ["rect", "polygon"]
+        VR.export_png(vd, os.path.join(d, "vector.png"), 0, 2.0)
         sh.switch(ENV_EVENTS)
         assert sh.stack.currentWidget() is sh.events
         # licencias: sin red ni licencia (el build no tiene clave); solo que el módulo y sus diálogos cargan

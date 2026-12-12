@@ -1,0 +1,1399 @@
+"""VECTOR: lienzo infinito con mesas de trabajo y las herramientas.
+
+Coordenadas: mundo (las del documento) → pantalla con la vista (zoom + desplazamiento). Todo cambio del documento va
+por vector_ops / una transacción del historial; un arrastre es una sola transacción que se confirma al soltar.
+"""
+from __future__ import annotations
+
+import copy
+import json
+import math
+
+from PySide6.QtCore import QMimeData, QPointF, QRectF, Qt, QTimer, Signal
+from PySide6.QtGui import (QBrush, QColor, QCursor, QFont, QGuiApplication, QKeySequence, QPainter, QPainterPath,
+                           QPen, QPixmap, QPolygonF)
+from PySide6.QtWidgets import QWidget
+
+import theme as T
+import vector_geom as VG
+import vector_model as VM
+import vector_ops as VO
+import vector_render as VR
+
+CLIP_MIME = "application/x-phootflow-vector"
+
+TOOLS = {  # clave: (nombre, atajo)
+    "select": ("Selección", "V"), "direct": ("Selección directa (nodos)", "A"), "pen": ("Pluma", "P"),
+    "pencil": ("Lápiz (mano alzada)", "N"), "rect": ("Rectángulo", "M"), "ellipse": ("Elipse", "L"),
+    "polygon": ("Polígono y estrella", "Y"), "line": ("Línea", "\\"), "eyedropper": ("Cuentagotas", "I"),
+    "artboard": ("Mesa de trabajo", "Shift+O"), "hand": ("Mano", "H"), "zoom": ("Zoom", "Z"),
+}
+HINTS = {
+    "select": "Clic: elegir · Mayús: añadir · Ctrl+clic: dentro de grupos · Alt+arrastrar: duplicar · "
+              "fuera de una esquina: girar",
+    "direct": "Clic en un nodo: elegir · arrastrar nodos y tiradores · doble clic en un nodo: suave/esquina · "
+              "doble clic en el trazo: añadir nodo · Supr: quitar nodos · Alt en un tirador: romperlo",
+    "pen": "Clic: esquina · arrastrar: curva · clic en el primer nodo: cerrar · Intro o Esc: terminar",
+    "pencil": "Arrastra para dibujar; si acabas cerca del inicio, se cierra",
+    "rect": "Arrastra · Mayús: cuadrado · Alt: desde el centro · clic: 100 × 100",
+    "ellipse": "Arrastra · Mayús: círculo · Alt: desde el centro",
+    "polygon": "Arrastra · Mayús: sin girar · lados y estrella en Propiedades",
+    "line": "Arrastra · Mayús: a 45°",
+    "eyedropper": "Clic en un objeto: su relleno y trazo pasan a lo elegido",
+    "artboard": "Arrastra en vacío: mesa nueva · arrastra una mesa: moverla · asas: tamaño · Supr: quitarla",
+    "hand": "Arrastra para desplazar (también Espacio, o el botón central)",
+    "zoom": "Clic: acercar · Alt+clic: alejar",
+}
+HANDLES = ("nw", "n", "ne", "e", "se", "s", "sw", "w")
+H_SIZE = 7
+SNAP_PX = 6
+
+
+def _pt(p) -> tuple[float, float]:
+    return float(p.x()), float(p.y())
+
+
+class VectorCanvas(QWidget):
+    selectionChanged = Signal()
+    docChanged = Signal()  # cambió el documento (después de una transacción o en vivo)
+    viewChanged = Signal()
+    cursorMoved = Signal(float, float)
+    toolChanged = Signal(str)
+    message = Signal(str)
+    filesDropped = Signal(list, float, float)  # rutas, punto del mundo
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setMouseTracking(True)
+        self.setFocusPolicy(Qt.StrongFocus)
+        self.setAttribute(Qt.WA_OpaquePaintEvent)
+        self.setMinimumSize(300, 200)
+        self.setAcceptDrops(True)
+        self.doc: dict | None = None
+        self.history = None
+        self.sel: list[str] = []
+        self.nodesel: set[tuple[str, int, int]] = set()  # (id, subtrazado, nodo) en la selección directa
+        self.ab_sel = -1  # mesa elegida con la herramienta de mesas
+        self.active_layer: str | None = None
+        self.tool = "select"
+        self.zoom = 1.0
+        self.pan = [0.0, 0.0]
+        self.current_style = VM.style(fill="#F50D8A", stroke=None, stroke_w=1.0)
+        self.polygon_sides, self.polygon_star = 6, 0.0
+        self.align_to = "selection"
+        self.drag: dict | None = None
+        self.hover: str | None = None
+        self.hover_handle: str | None = None
+        self.guides: list[tuple[str, float]] = []
+        self.pen_id: str | None = None
+        self.mouse_world = (0.0, 0.0)
+        self._space = False
+        self._cache: QPixmap | None = None
+        self._cache_key = None
+        self._doc_rev = 0
+
+    # ------------------------------------------------------------------ documento y vista
+    def set_document(self, doc: dict, history) -> None:
+        self.doc = doc
+        self.history = history
+        self.sel = []
+        self.nodesel = set()
+        self.ab_sel = -1
+        self.pen_id = None
+        self.drag = None
+        self.active_layer = VM.layers(doc)[-1]["id"]
+        self.touch()
+        QTimer.singleShot(0, self.fit_all)
+        self.selectionChanged.emit()
+
+    def touch(self) -> None:
+        """El documento cambió: repintar y avisar a los paneles."""
+        self._doc_rev += 1
+        if self.doc is not None:
+            ids = VM.all_ids(self.doc)
+            sel = [i for i in self.sel if i in ids]
+            if sel != self.sel:
+                self.sel = sel
+                self.selectionChanged.emit()
+            self.nodesel = {k for k in self.nodesel if k[0] in ids}
+            if self.active_layer not in {x["id"] for x in VM.layers(self.doc)}:
+                self.active_layer = VM.layers(self.doc)[-1]["id"]
+            if self.ab_sel >= len(self.doc["artboards"]):
+                self.ab_sel = -1
+        self.update()
+        self.docChanged.emit()
+
+    def view(self) -> list[float]:
+        return [self.zoom, 0.0, 0.0, self.zoom, self.pan[0], self.pan[1]]
+
+    def to_world(self, sx: float, sy: float) -> tuple[float, float]:
+        return (sx - self.pan[0]) / self.zoom, (sy - self.pan[1]) / self.zoom
+
+    def to_screen(self, x: float, y: float) -> tuple[float, float]:
+        return x * self.zoom + self.pan[0], y * self.zoom + self.pan[1]
+
+    def set_zoom(self, z: float, anchor: tuple[float, float] | None = None) -> None:
+        z = max(0.02, min(64.0, z))
+        ax, ay = anchor if anchor else (self.width() / 2, self.height() / 2)
+        wx, wy = self.to_world(ax, ay)
+        self.zoom = z
+        self.pan = [ax - wx * z, ay - wy * z]
+        self.update()
+        self.viewChanged.emit()
+
+    def fit_rect(self, box, margin: float = 48) -> None:
+        if not box:
+            return
+        w, h = max(1.0, box[2] - box[0]), max(1.0, box[3] - box[1])
+        z = min((self.width() - 2 * margin) / w, (self.height() - 2 * margin) / h)
+        self.zoom = max(0.02, min(64.0, z))
+        cx, cy = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
+        self.pan = [self.width() / 2 - cx * self.zoom, self.height() / 2 - cy * self.zoom]
+        self.update()
+        self.viewChanged.emit()
+
+    def fit_all(self) -> None:
+        if self.doc is None:
+            return
+        box = None
+        for a in self.doc["artboards"]:
+            box = VG.union(box, (a["x"], a["y"], a["x"] + a["w"], a["y"] + a["h"]))
+        import vector_svg as VS
+        box = VG.union(box, VS.content_bbox(self.doc))
+        self.fit_rect(box or (0, 0, 1000, 1000))
+
+    def fit_artboard(self, i: int | None = None) -> None:
+        if self.doc is None or not self.doc["artboards"]:
+            return
+        a = self.doc["artboards"][i if i is not None else max(0, self.current_artboard())]
+        self.fit_rect((a["x"], a["y"], a["x"] + a["w"], a["y"] + a["h"]))
+
+    def current_artboard(self) -> int:
+        """La mesa elegida, la que tiene la selección o la que está en el centro de la vista."""
+        if self.doc is None or not self.doc["artboards"]:
+            return -1
+        if 0 <= self.ab_sel < len(self.doc["artboards"]):
+            return self.ab_sel
+        box = VO.bbox_of(self.doc, self.sel) if self.sel else None
+        cx, cy = ((box[0] + box[2]) / 2, (box[1] + box[3]) / 2) if box else self.to_world(self.width() / 2,
+                                                                                            self.height() / 2)
+        best, bd = 0, float("inf")
+        for k, a in enumerate(self.doc["artboards"]):
+            dx = max(a["x"] - cx, 0, cx - a["x"] - a["w"])
+            dy = max(a["y"] - cy, 0, cy - a["y"] - a["h"])
+            d = math.hypot(dx, dy)
+            if d < bd:
+                best, bd = k, d
+        return best
+
+    # ------------------------------------------------------------------ selección
+    def set_selection(self, ids, nodes: set | None = None) -> None:
+        self.sel = list(dict.fromkeys(ids))
+        self.nodesel = nodes if nodes is not None else {k for k in self.nodesel if k[0] in self.sel}
+        if self.sel:
+            lay = VM.layer_of(self.doc, self.sel[-1])
+            if lay is not None:
+                self.active_layer = lay["id"]
+        self.update()
+        self.selectionChanged.emit()
+
+    def selected_nodes(self) -> list[dict]:
+        return [n for n in (VM.find(self.doc, i)[0] for i in self.sel) if n is not None]
+
+    def select_all(self) -> None:
+        if self.doc is None:
+            return
+        ids = [c["id"] for lay in VM.layers(self.doc) if lay.get("visible", True) and not lay.get("locked")
+               for c in lay["children"] if c.get("visible", True) and not c.get("locked")]
+        self.set_selection(ids)
+
+    def set_tool(self, tool: str) -> None:
+        if tool == self.tool:
+            return
+        self.finish_pen()
+        self.drag = None
+        self.tool = tool
+        if tool != "direct":
+            self.nodesel = set()
+        if tool != "artboard":
+            self.ab_sel = -1
+        self.setCursor(QCursor({"hand": Qt.OpenHandCursor, "zoom": Qt.CrossCursor, "pen": Qt.CrossCursor,
+                                "pencil": Qt.CrossCursor, "rect": Qt.CrossCursor, "ellipse": Qt.CrossCursor,
+                                "polygon": Qt.CrossCursor, "line": Qt.CrossCursor,
+                                "eyedropper": Qt.PointingHandCursor}.get(tool, Qt.ArrowCursor)))
+        self.update()
+        self.toolChanged.emit(tool)
+        self.message.emit(HINTS.get(tool, ""))
+
+    # ------------------------------------------------------------------ transacciones
+    def begin(self, label: str, merge: str = ""):
+        return self.history.begin(label, merge)
+
+    def commit(self, tx) -> None:
+        tx.commit()
+        self.touch()
+
+    def do(self, label: str, fn, merge: str = ""):
+        """Hace fn(tx) como un paso del historial."""
+        if self.doc is None:
+            return None
+        tx = self.begin(label, merge)
+        try:
+            out = fn(tx)
+        except Exception:
+            tx.cancel()
+            self.touch()
+            raise
+        self.commit(tx)
+        return out
+
+    # ------------------------------------------------------------------ acciones (menús, atajos y paneles)
+    def delete_selection(self) -> None:
+        if self.tool == "direct" and self.nodesel:
+            return self.delete_nodes()
+        if self.tool == "artboard" and 0 <= self.ab_sel < len(self.doc["artboards"]):
+            if len(self.doc["artboards"]) > 1:
+                ab = self.doc["artboards"][self.ab_sel]
+                self.do("Quitar la mesa", lambda tx: tx.remove(self.doc["artboards"], ab))
+                self.ab_sel = -1
+            return
+        if self.sel:
+            self.do("Borrar", lambda tx: VO.delete(tx, self.doc, self.sel))
+            self.set_selection([])
+
+    def duplicate(self) -> None:
+        if self.sel:
+            ids = self.do("Duplicar", lambda tx: VO.duplicate(tx, self.doc, self.sel, 10, 10))
+            self.set_selection(ids or [])
+
+    def group(self) -> None:
+        if len(self.sel) >= 1:
+            gid = self.do("Agrupar", lambda tx: VO.group(tx, self.doc, self.sel))
+            if gid:
+                self.set_selection([gid])
+
+    def ungroup(self) -> None:
+        if self.sel:
+            ids = self.do("Desagrupar", lambda tx: VO.ungroup(tx, self.doc, self.sel))
+            self.set_selection(ids or [])
+
+    def reorder(self, how: str) -> None:
+        if self.sel:
+            self.do("Orden", lambda tx: VO.reorder(tx, self.doc, self.sel, how))
+
+    def align(self, mode: str) -> None:
+        if not self.sel:
+            return
+        ab = None
+        if self.align_to == "artboard" or len(VO.top_level(self.doc, self.sel)) == 1:
+            k = self.current_artboard()
+            ab = self.doc["artboards"][k] if k >= 0 else None
+        to = "artboard" if ab is not None and (self.align_to == "artboard"
+                                               or len(VO.top_level(self.doc, self.sel)) == 1) else self.align_to
+        self.do("Alinear", lambda tx: VO.align(tx, self.doc, self.sel, mode, to, ab))
+
+    def distribute(self, axis: str, mode: str = "spacing") -> None:
+        if len(self.sel) >= 3:
+            self.do("Distribuir", lambda tx: VO.distribute(tx, self.doc, self.sel, axis, mode))
+        else:
+            self.message.emit("Para distribuir hacen falta al menos tres objetos")
+
+    def nudge(self, dx: float, dy: float) -> None:
+        if self.tool == "direct" and self.nodesel:
+            self._move_nodes_by(dx, dy, "Mover nodos", merge="nudge")
+        elif self.sel:
+            self.do("Mover", lambda tx: VO.transform_world(tx, self.doc, self.sel, VG.translate(dx, dy)),
+                    merge="nudge")
+
+    def convert_to_path(self) -> None:
+        def fn(tx):
+            for n in VO.leaves(self.doc, self.sel):
+                VO.convert_to_path(tx, n)
+        if self.sel:
+            self.do("Convertir en trazado", fn)
+
+    def copy_selection(self, cut: bool = False) -> None:
+        if not self.sel:
+            return
+        items = []
+        for i in VO.paint_order(self.doc, VO.top_level(self.doc, self.sel)):
+            n, _, _ = VM.find(self.doc, i)
+            c = copy.deepcopy(n)
+            c["transform"] = VG.mul(VG.parent_matrix(self.doc, i), n.get("transform", VM.IDENTITY))
+            items.append(c)
+        md = QMimeData()
+        md.setData(CLIP_MIME, json.dumps({"nodes": items}).encode("utf-8"))
+        import vector_svg as VS
+        tmp = VM.new_document()
+        tmp["root"]["children"] = [VM.group(copy.deepcopy(items), layer=True)]
+        md.setData("image/svg+xml", VS.to_svg(tmp, None).encode("utf-8"))
+        QGuiApplication.clipboard().setMimeData(md)
+        if cut:
+            self.delete_selection()
+
+    def paste(self, in_place: bool = False) -> None:
+        md = QGuiApplication.clipboard().mimeData()
+        nodes = []
+        if md.hasFormat(CLIP_MIME):
+            try:
+                nodes = json.loads(bytes(md.data(CLIP_MIME)).decode("utf-8"))["nodes"]
+            except (ValueError, KeyError):
+                nodes = []
+        elif md.hasFormat("image/svg+xml") or (md.hasText() and md.text().lstrip().startswith("<svg")):
+            import vector_svg as VS
+            raw = bytes(md.data("image/svg+xml")) if md.hasFormat("image/svg+xml") else md.text().encode()
+            try:
+                g, _rep = VS.parse_svg(raw)
+                nodes = [g]
+            except (ValueError, SyntaxError) as e:
+                self.message.emit(f"No se pudo pegar el SVG: {e}")
+                return
+        if not nodes:
+            return
+        lay, _, _ = VM.find(self.doc, self.active_layer)
+        Li = VG.inv(lay.get("transform", VM.IDENTITY))
+        fresh = []
+        for n in nodes:
+            c = VM.clone(n)
+            c["transform"] = VG.mul(Li, c.get("transform", VM.IDENTITY))
+            fresh.append(c)
+
+        def fn(tx):
+            for c in fresh:
+                VO.add_node(tx, self.doc, c, self.active_layer)
+            if not in_place:
+                box = VO.bbox_of(self.doc, [c["id"] for c in fresh])
+                if box:
+                    cx, cy = self.to_world(self.width() / 2, self.height() / 2)
+                    vis = self.to_world(0, 0) + self.to_world(self.width(), self.height())
+                    inside = vis[0] <= box[0] and box[2] <= vis[2] and vis[1] <= box[1] and box[3] <= vis[3]
+                    if not inside:
+                        VO.transform_world(tx, self.doc, [c["id"] for c in fresh],
+                                           VG.translate(cx - (box[0] + box[2]) / 2, cy - (box[1] + box[3]) / 2))
+                    else:
+                        VO.transform_world(tx, self.doc, [c["id"] for c in fresh], VG.translate(10, 10))
+        self.do("Pegar", fn)
+        self.set_selection([c["id"] for c in fresh])
+
+    def add_nodes(self, nodes: list[dict], label: str = "Añadir") -> None:
+        def fn(tx):
+            for n in nodes:
+                VO.add_node(tx, self.doc, n, self.active_layer)
+        self.do(label, fn)
+        self.set_selection([n["id"] for n in nodes])
+
+    def apply_style_to_selection(self, key: str, value, merge: str = "") -> None:
+        self.current_style[key] = copy.deepcopy(value)
+        if self.sel:
+            self.do("Apariencia", lambda tx: VO.set_style(tx, self.doc, self.sel, key, value), merge=merge)
+
+    # ------------------------------------------------------------------ pintar
+    def paintEvent(self, _e) -> None:
+        p = QPainter(self)
+        p.fillRect(self.rect(), QColor("#1b1d22"))
+        if self.doc is None:
+            p.end()
+            return
+        key = (self._doc_rev, self.zoom, tuple(self.pan), self.width(), self.height())
+        if self._cache is None or self._cache_key != key:
+            dpr = self.devicePixelRatioF()
+            pm = QPixmap(round(self.width() * dpr), round(self.height() * dpr))
+            pm.setDevicePixelRatio(dpr)
+            pm.fill(QColor("#1b1d22"))
+            q = QPainter(pm)
+            q.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform)
+            self._paint_artboards(q)
+            q.setTransform(VR.qtransform(self.view()))
+            VR.paint_document(q, self.doc)
+            q.end()
+            self._cache, self._cache_key = pm, key
+        p.drawPixmap(0, 0, self._cache)
+        p.setRenderHint(QPainter.Antialiasing)
+        self._paint_artboard_labels(p)
+        self._paint_overlays(p)
+        p.end()
+
+    def _ab_screen(self, a) -> QRectF:
+        x0, y0 = self.to_screen(a["x"], a["y"])
+        return QRectF(x0, y0, a["w"] * self.zoom, a["h"] * self.zoom)
+
+    def _paint_artboards(self, p: QPainter) -> None:
+        for a in self.doc["artboards"]:
+            r = self._ab_screen(a)
+            p.fillRect(r.translated(0, 2).adjusted(-1, -1, 1, 1), QColor(0, 0, 0, 90))
+            bg = a.get("bg")
+            if not bg or (len(bg) == 9 and bg.endswith("00")):
+                self._checker(p, r)
+            else:
+                if len(bg) == 9:
+                    self._checker(p, r)
+                p.fillRect(r, VR.qcolor(bg))
+
+    def _checker(self, p: QPainter, r: QRectF) -> None:
+        tile = QPixmap(16, 16)
+        tile.fill(QColor("#ffffff"))
+        t = QPainter(tile)
+        t.fillRect(0, 0, 8, 8, QColor("#e6e6e6"))
+        t.fillRect(8, 8, 8, 8, QColor("#e6e6e6"))
+        t.end()
+        p.fillRect(r, QBrush(tile))
+
+    def _paint_artboard_labels(self, p: QPainter) -> None:
+        f = QFont(p.font())
+        f.setPointSizeF(8)
+        p.setFont(f)
+        for k, a in enumerate(self.doc["artboards"]):
+            r = self._ab_screen(a)
+            sel = k == self.ab_sel or (self.tool == "artboard" and k == self.current_artboard() and self.ab_sel < 0)
+            p.setPen(QColor(T.ACCENT_HOVER if k == self.ab_sel else T.MUTED))
+            p.drawText(QPointF(r.left(), r.top() - 6), f"{a['name']}")
+            if self.tool == "artboard":
+                p.setPen(QPen(QColor(T.ACCENT if sel else "#5b6275"), 1, Qt.SolidLine if sel else Qt.DashLine))
+                p.setBrush(Qt.NoBrush)
+                p.drawRect(r)
+                if k == self.ab_sel:
+                    self._paint_handles(p, [r.topLeft(), r.topRight(), r.bottomRight(), r.bottomLeft()], True)
+
+    def _world_qpath(self, nid: str) -> QPainterPath:
+        n, _, _ = VM.find(self.doc, nid)
+        if n is None:
+            return QPainterPath()
+        W = VG.mul(self.view(), VG.parent_matrix(self.doc, nid))
+        return VR.qtransform(W).map(self._node_outline(n))
+
+    def _node_outline(self, n: dict, m=None) -> QPainterPath:
+        m = VG.mul(m or VM.IDENTITY, n.get("transform", VM.IDENTITY))
+        if n.get("type") == "group":
+            out = QPainterPath()
+            for c in n.get("children", ()):
+                if c.get("visible", True):
+                    out.addPath(self._node_outline(c, m))
+            return out
+        return VR.qtransform(m).map(VR.node_qpath(n))
+
+    def _frame(self):
+        """Marco de la selección: (F, caja) en el mundo, o None."""
+        if not self.sel:
+            return None
+        F, box = VG.selection_frame(VO.nodes_with_parent_matrix(self.doc, self.sel))
+        return (F, box) if box else None
+
+    def _frame_screen_pts(self, F, box) -> dict[str, QPointF]:
+        x0, y0, x1, y1 = box
+        xm, ym = (x0 + x1) / 2, (y0 + y1) / 2
+        pts = {"nw": (x0, y0), "n": (xm, y0), "ne": (x1, y0), "e": (x1, ym), "se": (x1, y1), "s": (xm, y1),
+               "sw": (x0, y1), "w": (x0, ym)}
+        M = VG.mul(self.view(), F)
+        return {k: QPointF(*VG.apply(M, *v)) for k, v in pts.items()}
+
+    def _paint_handles(self, p: QPainter, pts, square=True) -> None:
+        p.setPen(QPen(QColor(T.ACCENT), 1))
+        p.setBrush(QColor("#ffffff"))
+        for q in pts:
+            r = QRectF(q.x() - H_SIZE / 2, q.y() - H_SIZE / 2, H_SIZE, H_SIZE)
+            p.drawRect(r) if square else p.drawEllipse(r)
+
+    def _paint_overlays(self, p: QPainter) -> None:
+        acc = QColor(T.ACCENT)
+        # objeto bajo el ratón
+        if self.hover and self.hover not in self.sel and self.drag is None and self.tool in ("select", "direct",
+                                                                                             "eyedropper"):
+            p.setPen(QPen(acc, 1.5))
+            p.setBrush(Qt.NoBrush)
+            p.drawPath(self._world_qpath(self.hover))
+        # selección
+        if self.sel:
+            p.setPen(QPen(QColor(T.ACCENT_HOVER), 1))
+            p.setBrush(Qt.NoBrush)
+            for i in self.sel:
+                p.drawPath(self._world_qpath(i))
+            if self.tool == "select":
+                fr = self._frame()
+                if fr:
+                    pts = self._frame_screen_pts(*fr)
+                    poly = QPolygonF([pts["nw"], pts["ne"], pts["se"], pts["sw"]])
+                    p.setPen(QPen(acc, 1))
+                    p.drawPolygon(poly)
+                    if not (self.drag and self.drag.get("mode") in ("move", "marquee")):
+                        self._paint_handles(p, [pts[h] for h in HANDLES])
+            if self.tool == "direct":
+                self._paint_nodes(p)
+        # guías de imán
+        p.setPen(QPen(QColor("#00d1ff"), 1))
+        for axis, v in self.guides:
+            if axis == "x":
+                sx, _ = self.to_screen(v, 0)
+                p.drawLine(QPointF(sx, 0), QPointF(sx, self.height()))
+            else:
+                _, sy = self.to_screen(0, v)
+                p.drawLine(QPointF(0, sy), QPointF(self.width(), sy))
+        d = self.drag or {}
+        if d.get("mode") in ("marquee", "nodemarquee", "zoombox"):
+            r = QRectF(d["start_s"], d["cur_s"]).normalized()
+            p.setPen(QPen(acc, 1, Qt.DashLine))
+            p.setBrush(QColor(245, 13, 138, 25))
+            p.drawRect(r)
+        if d.get("mode") == "pencil" and len(d["pts"]) > 1:
+            p.setPen(QPen(QColor(T.ACCENT_HOVER), 1.5))
+            p.drawPolyline(QPolygonF([QPointF(*self.to_screen(*q)) for q in d["pts"]]))
+        if self.tool == "pen":
+            self._paint_pen_preview(p)
+
+    def _anchor_screen(self, nid: str):
+        """[(si, ni, p, i, o)] en pantalla para los nodos del objeto."""
+        n, _, _ = VM.find(self.doc, nid)
+        if n is None or n.get("type") in ("group", "image"):
+            return []
+        M = VG.mul_all(self.view(), VG.parent_matrix(self.doc, nid), n.get("transform", VM.IDENTITY))
+        out = []
+        for si, s in enumerate(VG.shape_subs(n)):
+            for ni, q in enumerate(s["nodes"]):
+                out.append((si, ni, QPointF(*VG.apply(M, *q["p"])), QPointF(*VG.apply(M, *q["i"])),
+                            QPointF(*VG.apply(M, *q["o"]))))
+        return out
+
+    def _near(self, nid: str, anchors) -> set:
+        """Nodos cuyos tiradores se ven: los elegidos y sus vecinos."""
+        counts: dict[int, int] = {}
+        for si, *_ in anchors:
+            counts[si] = counts.get(si, 0) + 1
+        near = set()
+        for si, ni, *_ in anchors:
+            if (nid, si, ni) in self.nodesel:
+                c = counts[si]
+                near |= {(si, (ni - 1) % c), (si, ni), (si, (ni + 1) % c)}
+        return near
+
+    def _paint_nodes(self, p: QPainter) -> None:
+        for nid in self.sel:
+            anchors = self._anchor_screen(nid)
+            near = self._near(nid, anchors)
+            for si, ni, P, Ii, O in anchors:
+                if (si, ni) in near:
+                    p.setPen(QPen(QColor("#9aa3b8"), 1))
+                    for H in (Ii, O):
+                        if (H - P).manhattanLength() > 0.5:
+                            p.drawLine(P, H)
+                            p.setBrush(QColor(T.ACCENT))
+                            p.drawEllipse(H, 3.2, 3.2)
+            for si, ni, P, _i, _o in anchors:
+                on = (nid, si, ni) in self.nodesel
+                p.setPen(QPen(QColor(T.ACCENT), 1))
+                p.setBrush(QColor(T.ACCENT) if on else QColor("#ffffff"))
+                p.drawRect(QRectF(P.x() - 3.5, P.y() - 3.5, 7, 7))
+
+    def _paint_pen_preview(self, p: QPainter) -> None:
+        if not self.pen_id:
+            return
+        n, _, _ = VM.find(self.doc, self.pen_id)
+        if n is None or not n.get("subs"):
+            return
+        s = n["subs"][-1]
+        M = VG.mul_all(self.view(), VG.parent_matrix(self.doc, self.pen_id), n.get("transform", VM.IDENTITY))
+        last = s["nodes"][-1]
+        a = QPointF(*VG.apply(M, *last["p"]))
+        o = QPointF(*VG.apply(M, *last["o"]))
+        if not (self.drag and self.drag.get("mode") == "pen"):
+            mx, my = self.to_screen(*self.mouse_world)
+            path = QPainterPath(a)
+            path.cubicTo(o, QPointF(mx, my), QPointF(mx, my))
+            p.setPen(QPen(QColor(T.ACCENT_HOVER), 1, Qt.DashLine))
+            p.setBrush(Qt.NoBrush)
+            p.drawPath(path)
+        p.setPen(QPen(QColor("#9aa3b8"), 1))
+        if (o - a).manhattanLength() > 0.5:
+            p.drawLine(a, o)
+            p.drawLine(a, QPointF(*VG.apply(M, *last["i"])))
+        for q in s["nodes"]:
+            P = QPointF(*VG.apply(M, *q["p"]))
+            p.setPen(QPen(QColor(T.ACCENT), 1))
+            p.setBrush(QColor("#ffffff"))
+            p.drawRect(QRectF(P.x() - 3.5, P.y() - 3.5, 7, 7))
+
+    # ------------------------------------------------------------------ ratón
+    def _tol(self) -> float:
+        return 4.0 / self.zoom
+
+    def _handle_at(self, sx: float, sy: float):
+        """«nw»…«w» (escala), «rot» (giro, fuera de las esquinas) o None."""
+        fr = self._frame()
+        if not fr or self.tool != "select":
+            return None
+        pts = self._frame_screen_pts(*fr)
+        for h in HANDLES:
+            q = pts[h]
+            if abs(q.x() - sx) <= H_SIZE and abs(q.y() - sy) <= H_SIZE:
+                return h
+        for h in ("nw", "ne", "se", "sw"):
+            q = pts[h]
+            d = math.hypot(q.x() - sx, q.y() - sy)
+            if H_SIZE < d < 22:
+                poly = QPolygonF([pts["nw"], pts["ne"], pts["se"], pts["sw"]])
+                if not poly.containsPoint(QPointF(sx, sy), Qt.OddEvenFill):
+                    return "rot"
+        return None
+
+    def mousePressEvent(self, e) -> None:
+        if self.doc is None:
+            return
+        self.setFocus()
+        sx, sy = _pt(e.position())
+        wx, wy = self.to_world(sx, sy)
+        self.mouse_world = (wx, wy)
+        if e.button() == Qt.MiddleButton or (e.button() == Qt.LeftButton and (self._space or self.tool == "hand")):
+            self.drag = {"mode": "pan", "start_s": QPointF(sx, sy), "pan0": list(self.pan)}
+            self.setCursor(Qt.ClosedHandCursor)
+            return
+        if e.button() != Qt.LeftButton:
+            return
+        mods = e.modifiers()
+        tool = self.tool
+        if tool == "zoom":
+            self.set_zoom(self.zoom / 2 if mods & Qt.AltModifier else self.zoom * 2, (sx, sy))
+            return
+        if tool == "select":
+            return self._press_select(sx, sy, wx, wy, mods)
+        if tool == "direct":
+            return self._press_direct(sx, sy, wx, wy, mods, e)
+        if tool in ("rect", "ellipse", "polygon", "line"):
+            self.drag = {"mode": "shape", "start": (wx, wy), "start_s": QPointF(sx, sy), "id": None, "tx": None}
+            return
+        if tool == "pencil":
+            self.drag = {"mode": "pencil", "pts": [(wx, wy)]}
+            return
+        if tool == "pen":
+            return self._press_pen(sx, sy, wx, wy)
+        if tool == "eyedropper":
+            return self._eyedrop(wx, wy)
+        if tool == "artboard":
+            return self._press_artboard(sx, sy, wx, wy, mods)
+
+    def mouseDoubleClickEvent(self, e) -> None:
+        if self.doc is None or e.button() != Qt.LeftButton:
+            return
+        sx, sy = _pt(e.position())
+        wx, wy = self.to_world(sx, sy)
+        if self.tool == "select":
+            hit = VR.hit_test(self.doc, wx, wy, self._tol(), deep=True)
+            if hit:
+                self.set_tool("direct")
+                self.set_selection([hit], set())
+            return
+        if self.tool == "direct":
+            k = self._anchor_at(sx, sy)
+            if k:
+                nid, si, ni = k
+                n, _, _ = VM.find(self.doc, nid)
+
+                def fn(tx):
+                    VO.convert_to_path(tx, n)
+                    subs = copy.deepcopy(n["subs"])
+                    q = subs[si]["nodes"][ni]
+                    if VG.is_corner(q) or VG.is_smooth(q):
+                        VG.make_corner(q) if not VG.is_corner(q) else VG.make_smooth(subs[si], ni)
+                    else:
+                        VG.make_smooth(subs[si], ni)
+                    tx.set(n, "subs", subs)
+                self.do("Nodo suave / esquina", fn)
+                return
+            for nid in self.sel:
+                n, _, _ = VM.find(self.doc, nid)
+                if n is None or n.get("type") in ("group", "image"):
+                    continue
+                W = VG.mul(VG.parent_matrix(self.doc, nid), n.get("transform", VM.IDENTITY))
+                lx, ly = VG.apply(VG.inv(W), wx, wy)
+                near = VG.nearest_on_subs(VG.shape_subs(n), lx, ly)
+                if near and near[3] * self.zoom * max(abs(VG.decompose(W)["sx"]), 1e-9) < 6:
+                    si, gi, t = near[0], near[1], near[2]
+
+                    def fn(tx, n=n, si=si, gi=gi, t=t):
+                        VO.convert_to_path(tx, n)
+                        subs = copy.deepcopy(n["subs"])
+                        ni = VG.insert_node(subs[si], gi, t)
+                        tx.set(n, "subs", subs)
+                        return ni
+                    ni = self.do("Añadir nodo", fn)
+                    self.nodesel = {(nid, si, ni)}
+                    self.update()
+                    return
+
+    def _press_select(self, sx, sy, wx, wy, mods) -> None:
+        h = self._handle_at(sx, sy)
+        if h:
+            F, box = self._frame()
+            starts = {i: list(VM.find(self.doc, i)[0].get("transform", VM.IDENTITY))
+                      for i in VO.top_level(self.doc, self.sel)}
+            self.drag = {"mode": "rotate" if h == "rot" else "scale", "handle": h, "F": F, "box": box,
+                         "start": (wx, wy), "starts": starts, "tx": self.begin("Girar" if h == "rot" else "Escalar")}
+            return
+        deep = bool(mods & Qt.ControlModifier)
+        hit = VR.hit_test(self.doc, wx, wy, self._tol(), deep=deep)
+        if hit:
+            if mods & Qt.ShiftModifier:
+                sel = [i for i in self.sel if i != hit] if hit in self.sel else self.sel + [hit]
+                self.set_selection(sel)
+                if hit not in self.sel:
+                    return
+            elif hit not in self.sel:
+                self.set_selection([hit])
+            self._start_move(wx, wy, sx, sy, dup=bool(mods & Qt.AltModifier))
+            return
+        if not mods & Qt.ShiftModifier:
+            self.set_selection([])
+        self.drag = {"mode": "marquee", "start_s": QPointF(sx, sy), "cur_s": QPointF(sx, sy),
+                     "add": bool(mods & Qt.ShiftModifier), "base": list(self.sel), "deep": deep}
+
+    def _start_move(self, wx, wy, sx, sy, dup=False) -> None:
+        tx = self.begin("Duplicar" if dup else "Mover")
+        if dup:
+            ids = VO.duplicate(tx, self.doc, self.sel)
+            self.sel = ids
+            self.selectionChanged.emit()
+        ids = VO.top_level(self.doc, self.sel)
+        starts = {i: list(VM.find(self.doc, i)[0].get("transform", VM.IDENTITY)) for i in ids}
+        box = VO.bbox_of(self.doc, ids)
+        self.drag = {"mode": "move", "start": (wx, wy), "start_s": QPointF(sx, sy), "starts": starts, "tx": tx,
+                     "box": box, "snaps": self._snap_targets(set(ids)), "moved": False}
+
+    def _snap_targets(self, exclude: set) -> dict:
+        xs, ys = [], []
+        for a in self.doc["artboards"]:
+            xs += [a["x"], a["x"] + a["w"] / 2, a["x"] + a["w"]]
+            ys += [a["y"], a["y"] + a["h"] / 2, a["y"] + a["h"]]
+        for lay in VM.layers(self.doc):
+            if not lay.get("visible", True):
+                continue
+            for c in lay["children"]:
+                if c["id"] in exclude or not c.get("visible", True):
+                    continue
+                b = VG.world_bbox(self.doc, c["id"])
+                if b:
+                    xs += [b[0], (b[0] + b[2]) / 2, b[2]]
+                    ys += [b[1], (b[1] + b[3]) / 2, b[3]]
+        return {"x": xs, "y": ys}
+
+    def _snap_delta(self, box, dx, dy, targets) -> tuple[float, float]:
+        self.guides = []
+        if box is None:
+            return dx, dy
+        tol = SNAP_PX / self.zoom
+        out = []
+        for axis, d, lo, hi in (("x", dx, box[0], box[2]), ("y", dy, box[1], box[3])):
+            mine = [lo + d, (lo + hi) / 2 + d, hi + d]
+            best = None
+            for m in mine:
+                for t in targets[axis]:
+                    if abs(t - m) < tol and (best is None or abs(t - m) < abs(best[0])):
+                        best = (t - m, t)
+            if best:
+                d += best[0]
+                self.guides.append((axis, best[1]))
+            out.append(d)
+        return out[0], out[1]
+
+    def _anchor_at(self, sx, sy):
+        for nid in reversed(self.sel):
+            for si, ni, P, _i, _o in self._anchor_screen(nid):
+                if abs(P.x() - sx) <= 5 and abs(P.y() - sy) <= 5:
+                    return nid, si, ni
+        return None
+
+    def _handle_pt_at(self, sx, sy):
+        for nid in reversed(self.sel):
+            anchors = self._anchor_screen(nid)
+            near = self._near(nid, anchors)
+            for si, ni, P, Ii, O in anchors:
+                if (si, ni) not in near:
+                    continue
+                for which, H in (("i", Ii), ("o", O)):
+                    if (H - P).manhattanLength() > 0.5 and math.hypot(H.x() - sx, H.y() - sy) <= 5:
+                        return nid, si, ni, which
+        return None
+
+    def _press_direct(self, sx, sy, wx, wy, mods, e) -> None:
+        hp = self._handle_pt_at(sx, sy)
+        if hp:
+            nid, si, ni, which = hp
+            n, _, _ = VM.find(self.doc, nid)
+            tx = self.begin("Tirador")
+            VO.convert_to_path(tx, n)
+            q = n["subs"][si]["nodes"][ni]
+            self.drag = {"mode": "handle", "id": nid, "si": si, "ni": ni, "which": which, "tx": tx,
+                         "smooth": VG.is_smooth(q) and not mods & Qt.AltModifier,
+                         "subs0": copy.deepcopy(n["subs"]), "W": VG.mul(VG.parent_matrix(self.doc, nid),
+                                                                      n.get("transform", VM.IDENTITY))}
+            return
+        k = self._anchor_at(sx, sy)
+        if k:
+            if mods & Qt.ShiftModifier:
+                self.nodesel ^= {k}
+            elif k not in self.nodesel:
+                self.nodesel = {k}
+            self.update()
+            self._start_node_move(wx, wy)
+            return
+        hit = VR.hit_test(self.doc, wx, wy, self._tol(), deep=True)
+        if hit:
+            if mods & Qt.ShiftModifier:
+                self.set_selection(self.sel + [hit] if hit not in self.sel else self.sel)
+            elif hit not in self.sel:
+                self.set_selection([hit], set())
+            else:
+                self.nodesel = set()
+            # arrastrar el objeto entero desde su trazo
+            self._start_move(wx, wy, sx, sy)
+            return
+        if not mods & Qt.ShiftModifier:
+            self.nodesel = set()
+        self.drag = {"mode": "nodemarquee", "start_s": QPointF(sx, sy), "cur_s": QPointF(sx, sy),
+                     "add": bool(mods & Qt.ShiftModifier)}
+        self.update()
+
+    def _start_node_move(self, wx, wy) -> None:
+        tx = self.begin("Mover nodos")
+        data = {}
+        for nid in {k[0] for k in self.nodesel}:
+            n, _, _ = VM.find(self.doc, nid)
+            VO.convert_to_path(tx, n)
+            data[nid] = (copy.deepcopy(n["subs"]), VG.mul(VG.parent_matrix(self.doc, nid),
+                                                           n.get("transform", VM.IDENTITY)))
+        self.drag = {"mode": "nodes", "start": (wx, wy), "tx": tx, "data": data}
+
+    def _apply_node_delta(self, tx, data, dx, dy) -> None:
+        for nid, (subs0, W) in data.items():
+            n, _, _ = VM.find(self.doc, nid)
+            Wi = VG.inv(W)
+            ldx = Wi[0] * dx + Wi[2] * dy
+            ldy = Wi[1] * dx + Wi[3] * dy
+            subs = copy.deepcopy(subs0)
+            for (i, si, ni) in self.nodesel:
+                if i != nid or si >= len(subs) or ni >= len(subs[si]["nodes"]):
+                    continue
+                q = subs[si]["nodes"][ni]
+                for key in ("p", "i", "o"):
+                    q[key] = [q[key][0] + ldx, q[key][1] + ldy]
+            tx.set(n, "subs", subs)
+
+    def _move_nodes_by(self, dx, dy, label, merge="") -> None:
+        def fn(tx):
+            data = {}
+            for nid in {k[0] for k in self.nodesel}:
+                n, _, _ = VM.find(self.doc, nid)
+                VO.convert_to_path(tx, n)
+                data[nid] = (copy.deepcopy(n["subs"]), VG.mul(VG.parent_matrix(self.doc, nid),
+                                                               n.get("transform", VM.IDENTITY)))
+            self._apply_node_delta(tx, data, dx, dy)
+        self.do(label, fn, merge=merge)
+
+    def delete_nodes(self) -> None:
+        def fn(tx):
+            for nid in {k[0] for k in self.nodesel}:
+                n, par, _ = VM.find(self.doc, nid)
+                VO.convert_to_path(tx, n)
+                picks = {(si, ni) for (i, si, ni) in self.nodesel if i == nid}
+                subs = VG.delete_nodes(n["subs"], picks)
+                if subs:
+                    tx.set(n, "subs", subs)
+                else:
+                    tx.remove(par["children"], n)
+        self.do("Quitar nodos", fn)
+        self.nodesel = set()
+        self.touch()
+
+    def _press_pen(self, sx, sy, wx, wy) -> None:
+        lay, _, _ = VM.find(self.doc, self.active_layer)
+        Li = VG.inv(VG.mul(VG.parent_matrix(self.doc, lay["id"]), lay.get("transform", VM.IDENTITY)))
+        lx, ly = VG.apply(Li, wx, wy)
+        n = VM.find(self.doc, self.pen_id)[0] if self.pen_id else None
+        if n is not None:
+            s = n["subs"][-1]
+            first = s["nodes"][0]
+            fx, fy = self.to_screen(*VG.apply(VG.mul(VG.parent_matrix(self.doc, n["id"]), n["transform"]),
+                                              *first["p"]))
+            if len(s["nodes"]) >= 2 and math.hypot(fx - sx, fy - sy) < 7:
+                tx = self.begin("Cerrar trazado")
+                subs = copy.deepcopy(n["subs"])
+                subs[-1]["closed"] = True
+                tx.set(n, "subs", subs)
+                self.drag = {"mode": "pen", "tx": tx, "id": n["id"], "idx": 0, "anchor": (fx, fy), "close": True,
+                             "Li": Li}
+                return
+            tx = self.begin("Añadir punto")
+            subs = copy.deepcopy(n["subs"])
+            subs[-1]["nodes"].append(VM.corner(lx, ly))
+            tx.set(n, "subs", subs)
+            self.drag = {"mode": "pen", "tx": tx, "id": n["id"], "idx": len(subs[-1]["nodes"]) - 1, "Li": Li}
+            return
+        st = copy.deepcopy(self.current_style)
+        if not st.get("stroke") or st.get("stroke_w", 0) <= 0:
+            st["stroke"], st["stroke_w"] = st.get("stroke") or "#05070F", 1.0
+        node = VM.path([{"nodes": [VM.corner(lx, ly)], "closed": False}], st, "Trazado")
+        tx = self.begin("Pluma")
+        VO.add_node(tx, self.doc, node, self.active_layer)
+        self.pen_id = node["id"]
+        self.sel = [node["id"]]
+        self.drag = {"mode": "pen", "tx": tx, "id": node["id"], "idx": 0, "Li": Li}
+
+    def finish_pen(self) -> None:
+        if not self.pen_id:
+            return
+        n, par, _ = VM.find(self.doc, self.pen_id)
+        self.pen_id = None
+        if n is not None and len(n["subs"][-1]["nodes"]) < 2:
+            self.do("Quitar el punto suelto", lambda tx: tx.remove(par["children"], n))
+            self.set_selection([])
+        elif n is not None:
+            self.set_selection([n["id"]])
+        self.update()
+
+    def _eyedrop(self, wx, wy) -> None:
+        hit = VR.hit_test(self.doc, wx, wy, self._tol(), deep=True)
+        if not hit:
+            return
+        src, _, _ = VM.find(self.doc, hit)
+        st = src.get("style")
+        if not st:
+            return
+        self.current_style.update(copy.deepcopy(st))
+        targets = [i for i in self.sel if i != hit]
+        if targets:
+            def fn(tx):
+                for n in VO.leaves(self.doc, targets):
+                    tx.set(n, "style", copy.deepcopy(st))
+            self.do("Cuentagotas", fn)
+        self.selectionChanged.emit()
+
+    def _artboard_at(self, wx, wy) -> int:
+        for k in range(len(self.doc["artboards"]) - 1, -1, -1):
+            a = self.doc["artboards"][k]
+            if a["x"] <= wx <= a["x"] + a["w"] and a["y"] <= wy <= a["y"] + a["h"]:
+                return k
+        return -1
+
+    def _press_artboard(self, sx, sy, wx, wy, mods) -> None:
+        if 0 <= self.ab_sel < len(self.doc["artboards"]):
+            a = self.doc["artboards"][self.ab_sel]
+            r = self._ab_screen(a)
+            for h, q in zip(("nw", "ne", "se", "sw"), (r.topLeft(), r.topRight(), r.bottomRight(), r.bottomLeft())):
+                if abs(q.x() - sx) <= H_SIZE and abs(q.y() - sy) <= H_SIZE:
+                    self.drag = {"mode": "ab_resize", "handle": h, "a0": dict(a), "tx": self.begin("Tamaño de la mesa")}
+                    return
+        k = self._artboard_at(wx, wy)
+        if k >= 0:
+            self.ab_sel = k
+            self.selectionChanged.emit()
+            self.drag = {"mode": "ab_move", "start": (wx, wy), "a0": dict(self.doc["artboards"][k]),
+                         "tx": self.begin("Mover la mesa")}
+            self.update()
+            return
+        self.drag = {"mode": "ab_new", "start": (wx, wy), "tx": None, "ab": None}
+
+    def mouseMoveEvent(self, e) -> None:
+        if self.doc is None:
+            return
+        sx, sy = _pt(e.position())
+        wx, wy = self.to_world(sx, sy)
+        self.mouse_world = (wx, wy)
+        self.cursorMoved.emit(wx, wy)
+        d = self.drag
+        mods = e.modifiers()
+        if d is None:
+            if self.tool in ("select", "direct", "eyedropper"):
+                h = self._handle_at(sx, sy)
+                if h != self.hover_handle:
+                    self.hover_handle = h
+                    shape = {"rot": Qt.CrossCursor, "n": Qt.SizeVerCursor, "s": Qt.SizeVerCursor,
+                             "e": Qt.SizeHorCursor, "w": Qt.SizeHorCursor, "nw": Qt.SizeFDiagCursor,
+                             "se": Qt.SizeFDiagCursor, "ne": Qt.SizeBDiagCursor, "sw": Qt.SizeBDiagCursor}
+                    self.setCursor(shape.get(h, Qt.ArrowCursor) if self.tool != "eyedropper"
+                                   else Qt.PointingHandCursor)
+                hv = None if h else VR.hit_test(self.doc, wx, wy, self._tol(), deep=self.tool != "select"
+                                                or bool(mods & Qt.ControlModifier))
+                if hv != self.hover:
+                    self.hover = hv
+                    self.update()
+            elif self.tool == "pen" and self.pen_id:
+                self.update()
+            return
+        mode = d["mode"]
+        if mode == "pan":
+            delta = QPointF(sx, sy) - d["start_s"]
+            self.pan = [d["pan0"][0] + delta.x(), d["pan0"][1] + delta.y()]
+            self.update()
+            self.viewChanged.emit()
+        elif mode == "move":
+            dx, dy = wx - d["start"][0], wy - d["start"][1]
+            if not d["moved"] and math.hypot(sx - d["start_s"].x(), sy - d["start_s"].y()) < 3:
+                return
+            d["moved"] = True
+            if mods & Qt.ShiftModifier:
+                if abs(dx) > abs(dy) * 2:
+                    dy = 0.0
+                elif abs(dy) > abs(dx) * 2:
+                    dx = 0.0
+                else:
+                    m = (abs(dx) + abs(dy)) / 2
+                    dx, dy = math.copysign(m, dx), math.copysign(m, dy)
+            dx, dy = self._snap_delta(d["box"], dx, dy, d["snaps"])
+            VO.transform_world(d["tx"], self.doc, list(d["starts"]), VG.translate(dx, dy), d["starts"], bake=False)
+            self.touch()
+        elif mode == "scale":
+            self._drag_scale(d, wx, wy, mods)
+        elif mode == "rotate":
+            F, box = d["F"], d["box"]
+            cx, cy = VG.apply(F, (box[0] + box[2]) / 2, (box[1] + box[3]) / 2)
+            a0 = math.atan2(d["start"][1] - cy, d["start"][0] - cx)
+            a1 = math.atan2(wy - cy, wx - cx)
+            deg = math.degrees(a1 - a0)
+            if mods & Qt.ShiftModifier:
+                deg = round(deg / 15) * 15
+            VO.transform_world(d["tx"], self.doc, list(d["starts"]), VG.about(VG.rotate(deg), cx, cy), d["starts"],
+                               bake=False)
+            self.message.emit(f"Giro: {deg:.1f}°")
+            self.touch()
+        elif mode in ("marquee", "nodemarquee", "zoombox"):
+            d["cur_s"] = QPointF(sx, sy)
+            self.update()
+        elif mode == "nodes":
+            self._apply_node_delta(d["tx"], d["data"], wx - d["start"][0], wy - d["start"][1])
+            self.touch()
+        elif mode == "handle":
+            self._drag_handle(d, wx, wy, mods)
+        elif mode == "shape":
+            self._drag_shape(d, wx, wy, sx, sy, mods)
+        elif mode == "pencil":
+            last = d["pts"][-1]
+            if math.hypot((wx - last[0]) * self.zoom, (wy - last[1]) * self.zoom) >= 1.5:
+                d["pts"].append((wx, wy))
+                self.update()
+        elif mode == "pen":
+            self._drag_pen(d, wx, wy, sx, sy, mods)
+        elif mode in ("ab_move", "ab_resize", "ab_new"):
+            self._drag_artboard(d, wx, wy, mods)
+
+    def _drag_scale(self, d, wx, wy, mods) -> None:
+        F, box, h = d["F"], d["box"], d["handle"]
+        Fi = VG.inv(F)
+        qx, qy = VG.apply(Fi, wx, wy)
+        x0, y0, x1, y1 = box
+        hx = {"w": x0, "nw": x0, "sw": x0, "e": x1, "ne": x1, "se": x1}.get(h)
+        hy = {"n": y0, "nw": y0, "ne": y0, "s": y1, "sw": y1, "se": y1}.get(h)
+        center = bool(mods & Qt.AltModifier)
+        ax = (x0 + x1) / 2 if center else ({"w": x1, "nw": x1, "sw": x1, "e": x0, "ne": x0, "se": x0}.get(h, x0))
+        ay = (y0 + y1) / 2 if center else ({"n": y1, "nw": y1, "ne": y1, "s": y0, "sw": y0, "se": y0}.get(h, y0))
+        sx = (qx - ax) / (hx - ax) if hx is not None and abs(hx - ax) > 1e-9 else 1.0
+        sy = (qy - ay) / (hy - ay) if hy is not None and abs(hy - ay) > 1e-9 else 1.0
+        if mods & Qt.ShiftModifier:
+            if hx is not None and hy is not None:
+                s = max(abs(sx), abs(sy))
+                sx, sy = math.copysign(s, sx), math.copysign(s, sy)
+            elif hx is not None:
+                sy = abs(sx)
+            else:
+                sx = abs(sy)
+        sx = sx if abs(sx) > 1e-4 else 1e-4
+        sy = sy if abs(sy) > 1e-4 else 1e-4
+        M = VG.mul_all(F, VG.about(VG.scale(sx, sy), ax, ay), Fi)
+        VO.transform_world(d["tx"], self.doc, list(d["starts"]), M, d["starts"], bake=False)
+        w, hgt = abs((x1 - x0) * sx), abs((y1 - y0) * sy)
+        self.message.emit(f"An: {w:.1f}  Al: {hgt:.1f}")
+        self.touch()
+
+    def _drag_handle(self, d, wx, wy, mods) -> None:
+        n, _, _ = VM.find(self.doc, d["id"])
+        lx, ly = VG.apply(VG.inv(d["W"]), wx, wy)
+        subs = copy.deepcopy(d["subs0"])
+        q = subs[d["si"]]["nodes"][d["ni"]]
+        q[d["which"]] = [lx, ly]
+        if d["smooth"] and not mods & Qt.AltModifier:
+            VG.mirror_handle(q, d["which"])
+        d["tx"].set(n, "subs", subs)
+        self.touch()
+
+    def _shape_geo(self, tool, x0, y0, x1, y1, mods) -> dict:
+        shift, alt = bool(mods & Qt.ShiftModifier), bool(mods & Qt.AltModifier)
+        dx, dy = x1 - x0, y1 - y0
+        if tool == "line":
+            if shift:
+                ang = round(math.atan2(dy, dx) / (math.pi / 4)) * (math.pi / 4)
+                L = math.hypot(dx, dy)
+                dx, dy = L * math.cos(ang), L * math.sin(ang)
+            sx0, sy0 = (x0 - dx, y0 - dy) if alt else (x0, y0)
+            return {"x1": sx0, "y1": sy0, "x2": x0 + dx, "y2": y0 + dy}
+        if shift and tool != "polygon":
+            m = max(abs(dx), abs(dy))
+            dx, dy = math.copysign(m, dx or 1), math.copysign(m, dy or 1)
+        if tool == "polygon":
+            r = math.hypot(dx, dy)
+            ang = 0.0 if shift else math.degrees(math.atan2(dy, dx)) + 90
+            return {"cx": x0, "cy": y0, "rx": r, "ry": r, "angle": ang}
+        if alt:
+            bx0, by0, bx1, by1 = x0 - dx, y0 - dy, x0 + dx, y0 + dy
+        else:
+            bx0, by0, bx1, by1 = x0, y0, x0 + dx, y0 + dy
+        bx0, bx1 = min(bx0, bx1), max(bx0, bx1)
+        by0, by1 = min(by0, by1), max(by0, by1)
+        if tool == "rect":
+            return {"x": bx0, "y": by0, "w": bx1 - bx0, "h": by1 - by0}
+        return {"cx": (bx0 + bx1) / 2, "cy": (by0 + by1) / 2, "rx": (bx1 - bx0) / 2, "ry": (by1 - by0) / 2}
+
+    def _layer_inv(self):
+        lay, _, _ = VM.find(self.doc, self.active_layer)
+        return VG.inv(VG.mul(VG.parent_matrix(self.doc, lay["id"]), lay.get("transform", VM.IDENTITY)))
+
+    def _drag_shape(self, d, wx, wy, sx, sy, mods) -> None:
+        if d["id"] is None:
+            if math.hypot(sx - d["start_s"].x(), sy - d["start_s"].y()) < 3:
+                return
+            st = copy.deepcopy(self.current_style)
+            name = {"rect": "Rectángulo", "ellipse": "Elipse", "polygon": "Polígono", "line": "Línea"}[self.tool]
+            if self.tool == "rect":
+                node = VM.rect(0, 0, 1, 1, st=st)
+            elif self.tool == "ellipse":
+                node = VM.ellipse(0, 0, 1, 1, st=st)
+            elif self.tool == "polygon":
+                node = VM.polygon(0, 0, 1, self.polygon_sides, self.polygon_star, st=st,
+                                  name="Estrella" if self.polygon_star > 0 else name)
+            else:
+                lst = copy.deepcopy(st)
+                if not lst.get("stroke") or lst.get("stroke_w", 0) <= 0:
+                    lst["stroke"] = lst.get("stroke") or lst.get("fill") or "#05070F"
+                    lst["stroke_w"] = 2.0
+                node = VM.line(0, 0, 1, 1, st=lst)
+            d["tx"] = self.begin(name)
+            VO.add_node(d["tx"], self.doc, node, self.active_layer)
+            d["id"] = node["id"]
+            d["Li"] = self._layer_inv()
+            self.sel = [node["id"]]
+            self.selectionChanged.emit()
+        n, _, _ = VM.find(self.doc, d["id"])
+        x0, y0 = VG.apply(d["Li"], *d["start"])
+        x1, y1 = VG.apply(d["Li"], wx, wy)
+        d["tx"].update(n, self._shape_geo(self.tool, x0, y0, x1, y1, mods))
+        self.touch()
+
+    def _drag_pen(self, d, wx, wy, sx, sy, mods) -> None:
+        n, _, _ = VM.find(self.doc, d["id"])
+        lx, ly = VG.apply(d["Li"], wx, wy)
+        subs = copy.deepcopy(n["subs"])
+        q = subs[-1]["nodes"][d["idx"]]
+        px, py = q["p"]
+        if math.hypot(lx - px, ly - py) * self.zoom < 2:
+            return
+        q["o"] = [lx, ly]
+        q["i"] = [2 * px - lx, 2 * py - ly]
+        d["tx"].set(n, "subs", subs)
+        self.touch()
+
+    def _drag_artboard(self, d, wx, wy, mods) -> None:
+        if d["mode"] == "ab_move":
+            a = self.doc["artboards"][self.ab_sel]
+            dx, dy = wx - d["start"][0], wy - d["start"][1]
+            d["tx"].update(a, {"x": round(d["a0"]["x"] + dx), "y": round(d["a0"]["y"] + dy)})
+        elif d["mode"] == "ab_resize":
+            a = self.doc["artboards"][self.ab_sel]
+            a0, h = d["a0"], d["handle"]
+            x0, y0, x1, y1 = a0["x"], a0["y"], a0["x"] + a0["w"], a0["y"] + a0["h"]
+            if "w" in h:
+                x0 = min(wx, x1 - 1)
+            else:
+                x1 = max(wx, x0 + 1)
+            if "n" in h:
+                y0 = min(wy, y1 - 1)
+            else:
+                y1 = max(wy, y0 + 1)
+            d["tx"].update(a, {"x": round(x0), "y": round(y0), "w": round(x1 - x0), "h": round(y1 - y0)})
+        else:
+            x0, y0 = d["start"]
+            if d["ab"] is None:
+                if math.hypot((wx - x0) * self.zoom, (wy - y0) * self.zoom) < 4:
+                    return
+                d["tx"] = self.begin("Mesa nueva")
+                name = VM.unique_name([a["name"] for a in self.doc["artboards"]], "Mesa de trabajo")
+                d["ab"] = VM.artboard(x0, y0, 1, 1, name)
+                d["tx"].append(self.doc["artboards"], d["ab"])
+                self.ab_sel = len(self.doc["artboards"]) - 1
+            d["tx"].update(d["ab"], {"x": round(min(x0, wx)), "y": round(min(y0, wy)),
+                                     "w": max(1, round(abs(wx - x0))), "h": max(1, round(abs(wy - y0)))})
+            self.selectionChanged.emit()
+        self.touch()
+
+    def mouseReleaseEvent(self, e) -> None:
+        d = self.drag
+        self.drag = None
+        self.guides = []
+        if d is None or self.doc is None:
+            return
+        mode = d["mode"]
+        sx, sy = _pt(e.position())
+        if mode == "pan":
+            self.setCursor(Qt.OpenHandCursor if self.tool == "hand" or self._space else Qt.ArrowCursor)
+        elif mode in ("move", "scale", "rotate"):
+            if mode != "move" or d.get("moved"):
+                for i in d["starts"]:
+                    n, _, _ = VM.find(self.doc, i)
+                    if n is not None:
+                        VO.bake_node(d["tx"], n)
+            self.commit(d["tx"])
+        elif mode == "marquee":
+            r = QRectF(d["start_s"], QPointF(sx, sy)).normalized()
+            if r.width() > 2 or r.height() > 2:
+                x0, y0 = self.to_world(r.left(), r.top())
+                x1, y1 = self.to_world(r.right(), r.bottom())
+                found = self._in_rect((x0, y0, x1, y1), d["deep"])
+                self.set_selection((d["base"] if d["add"] else []) + [i for i in found if i not in d["base"]])
+            self.update()
+        elif mode == "nodemarquee":
+            r = QRectF(d["start_s"], QPointF(sx, sy)).normalized()
+            picked = set()
+            for nid in self.sel:
+                for si, ni, P, _i, _o in self._anchor_screen(nid):
+                    if r.contains(P):
+                        picked.add((nid, si, ni))
+            if not self.sel and (r.width() > 2 or r.height() > 2):
+                x0, y0 = self.to_world(r.left(), r.top())
+                x1, y1 = self.to_world(r.right(), r.bottom())
+                self.set_selection(self._in_rect((x0, y0, x1, y1), True), set())
+            self.nodesel = (self.nodesel | picked) if d["add"] else picked
+            self.update()
+        elif mode in ("nodes", "handle"):
+            self.commit(d["tx"])
+        elif mode == "shape":
+            if d["id"] is None:  # clic sin arrastrar: tamaño por defecto
+                wx, wy = d["start"]
+                self._drag_shape(d, wx + 0.0, wy + 0.0, d["start_s"].x() + 10, d["start_s"].y() + 10, Qt.NoModifier)
+                n, _, _ = VM.find(self.doc, d["id"])
+                x0, y0 = VG.apply(d["Li"], wx, wy)
+                geo = self._shape_geo(self.tool, x0 - 50, y0 - 50, x0 + 50, y0 + 50, Qt.NoModifier)
+                if self.tool == "polygon":
+                    geo = {"cx": x0, "cy": y0, "rx": 50, "ry": 50, "angle": 0.0}
+                d["tx"].update(n, geo)
+            n, _, _ = VM.find(self.doc, d["id"])
+            self.commit(d["tx"])
+            self.set_selection([d["id"]])
+        elif mode == "pencil":
+            self._finish_pencil(d["pts"])
+        elif mode == "pen":
+            self.commit(d["tx"])
+            if d.get("close"):
+                self.pen_id = None
+                self.set_selection([d["id"]])
+            self.update()
+        elif mode in ("ab_move", "ab_resize", "ab_new"):
+            if d.get("tx") is not None:
+                self.commit(d["tx"])
+            self.selectionChanged.emit()
+
+    def _in_rect(self, r, deep: bool) -> list[str]:
+        out = []
+        for lay in VM.layers(self.doc):
+            if not lay.get("visible", True) or lay.get("locked"):
+                continue
+            items = [c for c, _, _ in VM.walk(lay) if c is not lay and c.get("type") != "group"] if deep \
+                else lay["children"]
+            for c in items:
+                if not c.get("visible", True) or c.get("locked"):
+                    continue
+                b = VG.world_bbox(self.doc, c["id"])
+                if b and not (b[2] < r[0] or b[0] > r[2] or b[3] < r[1] or b[1] > r[3]):
+                    out.append(c["id"])
+        return out
+
+    def _finish_pencil(self, pts) -> None:
+        if len(pts) < 2:
+            return
+        Li = self._layer_inv()
+        local = [VG.apply(Li, *q) for q in pts]
+        first, last = pts[0], pts[-1]
+        closed = len(pts) > 6 and math.hypot((first[0] - last[0]) * self.zoom, (first[1] - last[1]) * self.zoom) < 10
+        tol = max(0.3, 2.5 / self.zoom * math.hypot(Li[0], Li[1]))
+        subs = VG.fit_curve(local, tol, closed)
+        st = copy.deepcopy(self.current_style)
+        if not closed:
+            st["stroke"] = st.get("stroke") or st.get("fill") or "#05070F"
+            st["stroke_w"] = st.get("stroke_w") if st.get("stroke_w", 0) > 0 else 2.0
+            st["fill"] = None
+            st["cap"], st["join"] = "round", "round"
+        node = VM.path(subs, st, "Trazo")
+        self.add_nodes([node], "Lápiz")
+
+    def wheelEvent(self, e) -> None:
+        if self.doc is None:
+            return
+        dy = e.angleDelta().y()
+        dx = e.angleDelta().x()
+        if e.modifiers() & Qt.ControlModifier or e.modifiers() & Qt.AltModifier:
+            f = 1.0015 ** dy
+            self.set_zoom(self.zoom * f, _pt(e.position()))
+            return
+        if e.modifiers() & Qt.ShiftModifier and not dx:
+            dx, dy = dy, 0
+        self.pan = [self.pan[0] + dx * 0.6, self.pan[1] + dy * 0.6]
+        self.update()
+        self.viewChanged.emit()
+
+    # ------------------------------------------------------------------ teclado
+    def keyPressEvent(self, e) -> None:
+        k = e.key()
+        mods = e.modifiers()
+        if k == Qt.Key_Space and not e.isAutoRepeat():
+            self._space = True
+            self.setCursor(Qt.OpenHandCursor)
+            return
+        if self.doc is None:
+            return
+        step = 10.0 if mods & Qt.ShiftModifier else 1.0
+        if k in (Qt.Key_Left, Qt.Key_Right, Qt.Key_Up, Qt.Key_Down):
+            dx = {Qt.Key_Left: -step, Qt.Key_Right: step}.get(k, 0.0)
+            dy = {Qt.Key_Up: -step, Qt.Key_Down: step}.get(k, 0.0)
+            self.nudge(dx, dy)
+            return
+        if k in (Qt.Key_Delete, Qt.Key_Backspace):
+            self.delete_selection()
+            return
+        if k in (Qt.Key_Return, Qt.Key_Enter):
+            self.finish_pen()
+            return
+        if k == Qt.Key_Escape:
+            if self.pen_id:
+                self.finish_pen()
+            elif self.tool == "direct" and self.nodesel:
+                self.nodesel = set()
+                self.update()
+            else:
+                self.set_selection([])
+            return
+        if mods & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier):
+            return super().keyPressEvent(e)
+        letter = QKeySequence(k).toString()
+        if mods & Qt.ShiftModifier:
+            letter = "Shift+" + letter
+        for tool, (_name, key) in TOOLS.items():
+            if key == letter:
+                self.set_tool(tool)
+                return
+        super().keyPressEvent(e)
+
+    def keyReleaseEvent(self, e) -> None:
+        if e.key() == Qt.Key_Space and not e.isAutoRepeat():
+            self._space = False
+            self.setCursor(Qt.OpenHandCursor if self.tool == "hand" else
+                           (Qt.CrossCursor if self.tool in ("pen", "pencil", "rect", "ellipse", "polygon", "line",
+                                                            "zoom") else Qt.ArrowCursor))
+            return
+        super().keyReleaseEvent(e)
+
+    def dragEnterEvent(self, e) -> None:
+        if e.mimeData().hasUrls():
+            e.acceptProposedAction()
+
+    def dropEvent(self, e) -> None:
+        paths = [u.toLocalFile() for u in e.mimeData().urls() if u.isLocalFile()]
+        if paths:
+            wx, wy = self.to_world(*_pt(e.position()))
+            self.filesDropped.emit(paths, wx, wy)
+            e.acceptProposedAction()
+
+    def resizeEvent(self, e) -> None:
+        super().resizeEvent(e)
+        self.viewChanged.emit()

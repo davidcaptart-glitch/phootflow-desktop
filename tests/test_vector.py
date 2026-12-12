@@ -1,0 +1,407 @@
+"""VECTOR: modelo, geometría, historial, operaciones, SVG, pintor y lienzo (sin fotos reales ni red)."""
+import math
+import os
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from PySide6.QtWidgets import QApplication  # noqa: E402
+
+app = QApplication.instance() or QApplication([])
+
+from PySide6.QtCore import QPoint, Qt  # noqa: E402
+from PySide6.QtGui import QColor  # noqa: E402
+from PySide6.QtTest import QTest  # noqa: E402
+
+import vector_canvas as VC  # noqa: E402
+import vector_geom as VG  # noqa: E402
+import vector_history as VH  # noqa: E402
+import vector_model as VM  # noqa: E402
+import vector_ops as VO  # noqa: E402
+import vector_render as VR  # noqa: E402
+import vector_svg as VS  # noqa: E402
+
+
+def _doc(*nodes):
+    d = VM.new_document(400, 300)
+    VM.layers(d)[0]["children"] += list(nodes)
+    return d
+
+
+def _close(a, b, tol=1e-6):
+    return all(abs(x - y) <= tol for x, y in zip(a, b))
+
+
+class GeomTest(unittest.TestCase):
+    def test_matrix_inverse_and_decompose(self):
+        m = VG.mul_all(VG.translate(10, -4), VG.rotate(30), VG.scale(2, -3))
+        self.assertTrue(_close(VG.mul(m, VG.inv(m)), VM.IDENTITY))
+        d = VG.decompose(m)
+        self.assertAlmostEqual(d["angle"], 30)
+        self.assertAlmostEqual(d["sx"], 2)
+        self.assertAlmostEqual(d["sy"], -3)
+        self.assertAlmostEqual(d["skew"], 0)
+
+    def test_exact_bbox_of_curves(self):
+        self.assertTrue(_close(VG.node_bbox(VM.ellipse(50, 40, 30, 20)), (20, 20, 80, 60), 1e-9))
+        r = VM.rect(0, 0, 100, 50)
+        r["transform"] = VG.about(VG.rotate(90), 50, 25)
+        self.assertTrue(_close(VG.node_bbox(r), (25, -25, 75, 75), 1e-9))
+
+    def test_insert_node_keeps_the_shape(self):
+        sub = VG.ellipse_subs(0, 0, 50, 30)[0]
+        before = [VG.cubic_point(VG.segments(sub)[1], t) for t in (0.1, 0.5, 0.9)]
+        k = VG.insert_node(sub, 1, 0.5)
+        self.assertEqual(len(sub["nodes"]), 5)
+        self.assertTrue(_close(sub["nodes"][k]["p"], before[1], 1e-9))
+        left, right = VG.segments(sub)[1], VG.segments(sub)[2]
+        self.assertTrue(_close(VG.cubic_point(left, 0.2), before[0], 1e-9))
+        self.assertTrue(_close(VG.cubic_point(right, 0.8), before[2], 1e-9))
+
+    def test_fit_curve_follows_freehand_points(self):
+        pts = [(x, 40 * math.sin(x / 30)) for x in range(0, 300, 3)]
+        subs = VG.fit_curve(pts, 1.0)
+        self.assertLess(len(subs[0]["nodes"]), 20)  # mucho menos que los 100 puntos
+        for x, y in pts[::7]:
+            self.assertLess(VG.nearest_on_subs(subs, x, y)[3], 1.5)
+
+    def test_fit_curve_closes_loops(self):
+        pts = [(50 * math.cos(a / 20), 50 * math.sin(a / 20)) for a in range(0, 126)]
+        subs = VG.fit_curve(pts, 0.5, closed=True)
+        self.assertTrue(subs[0]["closed"])
+
+    def test_baked_scale_keeps_stroke_and_rotation(self):
+        r = VM.rect(0, 0, 10, 20, rx=0)
+        r["transform"] = VG.mul_all(VG.translate(5, 5), VG.rotate(45), VG.scale(3, 2))
+        before = VG.node_bbox(r)
+        r.update(VG.baked(r))
+        self.assertAlmostEqual(r["w"], 30)
+        self.assertAlmostEqual(r["h"], 40)
+        self.assertAlmostEqual(VG.decompose(r["transform"])["sx"], 1)
+        self.assertTrue(_close(VG.node_bbox(r), before, 1e-9))
+        p = VM.path(VG.ellipse_subs(0, 0, 10, 10))
+        p["transform"] = VG.scale(2, 3)
+        p.update(VG.baked(p))
+        self.assertTrue(VG.is_identity(p["transform"]))
+        self.assertTrue(_close(VG.node_bbox(p), (-20, -30, 20, 30), 1e-9))
+
+    def test_align_and_distribute(self):
+        boxes = [(0, 0, 10, 10), (40, 5, 60, 25), (100, 0, 110, 30)]
+        self.assertEqual([o[0] for o in VG.align_offsets(boxes, "left")], [0, -40, -100])
+        self.assertEqual([o[1] for o in VG.align_offsets(boxes, "bottom")], [20, 5, 0])
+        offs = VG.distribute_offsets(boxes, "h")
+        moved = [(b[0] + o[0], b[2] + o[0]) for b, o in zip(boxes, offs)]
+        self.assertAlmostEqual(moved[1][0] - moved[0][1], moved[2][0] - moved[1][1])
+
+    def test_star_points(self):
+        pts = VG.polygon_points(0, 0, 10, 10, 5, star=0.5)
+        self.assertEqual(len(pts), 10)
+        self.assertAlmostEqual(math.hypot(*pts[1]), 5)
+
+
+class HistoryTest(unittest.TestCase):
+    def test_undo_redo_set_insert_remove(self):
+        d = _doc()
+        h = VH.History()
+        lay = VM.layers(d)[0]
+        r = VM.rect(0, 0, 10, 10)
+        with h.begin("añadir") as tx:
+            tx.append(lay["children"], r)
+        with h.begin("mover") as tx:
+            tx.set(r, "x", 5)
+            tx.set(r, "x", 7)  # un arrastre: un solo paso
+        with h.begin("borrar") as tx:
+            tx.remove(lay["children"], r)
+        self.assertEqual(lay["children"], [])
+        h.undo()
+        self.assertIs(lay["children"][0], r)
+        h.undo()
+        self.assertEqual(r["x"], 0)
+        h.redo()
+        self.assertEqual(r["x"], 7)
+        h.undo()
+        h.undo()
+        self.assertEqual(lay["children"], [])
+        h.redo()
+        h.redo()
+        h.redo()
+        self.assertEqual(lay["children"], [])
+
+    def test_merge_and_replace(self):
+        r = VM.rect(0, 0, 10, 10)
+        h = VH.History()
+        for v in (1, 2, 3):
+            with h.begin("nudge", merge="nudge") as tx:
+                tx.set(r, "x", v)
+        self.assertEqual(len(h.undo_stack), 1)
+        with h.begin("convertir") as tx:
+            tx.replace(r, VG.to_path(r))
+        self.assertEqual(r["type"], "path")
+        self.assertNotIn("w", r)
+        h.undo()
+        self.assertEqual(r["type"], "rect")
+        self.assertEqual(r["w"], 10)
+        h.undo()
+        self.assertEqual(r["x"], 0)
+
+    def test_cancel_restores(self):
+        r = VM.rect(0, 0, 10, 10)
+        h = VH.History()
+        tx = h.begin("x")
+        tx.set(r, "w", 99)
+        tx.cancel()
+        self.assertEqual(r["w"], 10)
+        self.assertFalse(h.can_undo())
+
+
+class OpsTest(unittest.TestCase):
+    def setUp(self):
+        self.a = VM.rect(0, 0, 10, 10)
+        self.b = VM.ellipse(50, 50, 10, 5)
+        self.c = VM.rect(100, 0, 20, 20)
+        self.d = _doc(self.a, self.b, self.c)
+        self.h = VH.History()
+
+    def test_group_ungroup_keep_world_geometry(self):
+        before = {n["id"]: VG.world_bbox(self.d, n["id"]) for n in (self.a, self.b)}
+        with self.h.begin("g") as tx:
+            gid = VO.group(tx, self.d, [self.a["id"], self.b["id"]])
+        g, _, _ = VM.find(self.d, gid)
+        with self.h.begin("t") as tx:
+            tx.set(g, "transform", VG.translate(5, 7))
+        with self.h.begin("u") as tx:
+            VO.ungroup(tx, self.d, [gid])
+        for n in (self.a, self.b):
+            b0, b1 = before[n["id"]], VG.world_bbox(self.d, n["id"])
+            self.assertTrue(_close(b1, (b0[0] + 5, b0[1] + 7, b0[2] + 5, b0[3] + 7), 1e-9))
+        self.h.undo()
+        self.h.undo()
+        self.h.undo()
+        self.assertEqual([c["id"] for c in VM.layers(self.d)[0]["children"]], [self.a["id"], self.b["id"],
+                                                                               self.c["id"]])
+
+    def test_transform_world_inside_scaled_layer(self):
+        lay = VM.layers(self.d)[0]
+        lay["transform"] = VG.scale(2)
+        with self.h.begin("m") as tx:
+            VO.transform_world(tx, self.d, [self.a["id"]], VG.translate(10, 0))
+        self.assertTrue(_close(VG.world_bbox(self.d, self.a["id"]), (10, 0, 30, 20), 1e-9))
+
+    def test_align_reorder_duplicate_delete(self):
+        with self.h.begin("a") as tx:
+            VO.align(tx, self.d, [self.a["id"], self.b["id"], self.c["id"]], "top")
+        self.assertAlmostEqual(VG.world_bbox(self.d, self.b["id"])[1], 0)
+        with self.h.begin("r") as tx:
+            VO.reorder(tx, self.d, [self.a["id"]], "front")
+        self.assertIs(VM.layers(self.d)[0]["children"][-1], self.a)
+        with self.h.begin("d") as tx:
+            ids = VO.duplicate(tx, self.d, [self.c["id"]], 5, 5)
+        self.assertEqual(len(VM.layers(self.d)[0]["children"]), 4)
+        self.assertTrue(_close(VG.world_bbox(self.d, ids[0]), (105, 5, 125, 25), 1e-9))
+        with self.h.begin("x") as tx:
+            VO.delete(tx, self.d, [VM.layers(self.d)[0]["id"]])  # la última capa no se borra
+        self.assertEqual(len(VM.layers(self.d)), 1)
+
+    def test_set_world_bbox_and_style_in_groups(self):
+        with self.h.begin("g") as tx:
+            gid = VO.group(tx, self.d, [self.a["id"], self.b["id"]])
+        with self.h.begin("s") as tx:
+            VO.set_world_bbox(tx, self.d, [gid], x=200, y=100, w=120, keep_ratio=True)
+        box = VG.world_bbox(self.d, gid)
+        self.assertTrue(_close(box[:3], (200, 100, 320), 1e-6))
+        with self.h.begin("c") as tx:
+            VO.set_style(tx, self.d, [gid], "fill", "#00FF00")
+        self.assertEqual(self.a["style"]["fill"], "#00FF00")
+        self.assertEqual(self.b["style"]["fill"], "#00FF00")
+
+    def test_save_and_load(self):
+        p = os.path.join(tempfile.mkdtemp(), "d" + VM.EXT)
+        VM.save(self.d, p)
+        d2 = VM.load(p)
+        self.assertEqual(d2["root"], self.d["root"])
+        with open(p, "w", encoding="utf-8") as f:
+            f.write('{"format": "otra cosa"}')
+        with self.assertRaises(ValueError):
+            VM.load(p)
+
+
+class SvgTest(unittest.TestCase):
+    def test_round_trip_keeps_everything(self):
+        st = VM.style(fill="#112233", stroke="#AABBCC80", stroke_w=3, cap="round", join="bevel", dash=[4, 2],
+                      fill_rule="evenodd")
+        nodes = [VM.rect(10, 20, 100, 50, rx=8, st=st), VM.ellipse(200, 200, 50, 30),
+                 VM.polygon(300, 100, 40, 5, 0.5, 10), VM.line(0, 0, 50, 60),
+                 VM.path(VG.fit_curve([(x, x * x / 50) for x in range(0, 100, 5)], 1.0))]
+        nodes[1]["transform"] = VG.about(VG.rotate(20), 200, 200)
+        nodes[2]["opacity"] = 0.5
+        d = _doc(*nodes)
+        g, rep = VS.parse_svg(VS.to_svg(d))
+        self.assertEqual(rep.shapes, 5)
+        got = g["children"][0]["children"]
+        self.assertEqual([n["type"] for n in got], ["rect", "ellipse", "polygon", "line", "path"])
+        self.assertEqual(got[0]["style"], st)
+        self.assertEqual(got[2]["sides"], 5)
+        self.assertAlmostEqual(got[2]["star"], 0.5)
+        self.assertAlmostEqual(got[2]["opacity"], 0.5)
+        d2 = _doc(*got)
+        for a, b in zip(nodes, got):
+            self.assertTrue(_close(VG.world_bbox(d, a["id"]), VG.world_bbox(d2, b["id"]), 2e-3), a["type"])
+
+    def test_path_grammar(self):
+        subs = VS.parse_d("M10 10 h20 v20 H10 z m40 0 a10 10 0 1 0 20 0 a10 10 0 1 0 -20 0 "
+                          "M0 100 q 10 -20 20 0 t 20 0 s 10 10 20 0 c 1 2 3 4 5 6")
+        self.assertEqual(len(subs), 3)
+        self.assertTrue(subs[0]["closed"])
+        self.assertTrue(_close(VG.subs_bbox([subs[1]]), (50, 0, 70, 20), 1e-6))
+        packed = VS.parse_d("M50 10a10 10 0 1020 0")  # banderas pegadas
+        self.assertTrue(_close(packed[0]["nodes"][-1]["p"], (70, 10), 1e-9))
+        broken = VS.parse_d("M0 0 L10 10 L 20")  # se pinta hasta el error
+        self.assertEqual(len(broken[0]["nodes"]), 2)
+
+    def test_styles_classes_units_viewbox_use(self):
+        svg = b"""<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+            width="20mm" height="10mm" viewBox="0 0 200 100">
+          <defs><style>.st0{fill:#FF0000;stroke:blue;stroke-width:2}</style>
+            <linearGradient id="g"><stop offset="0" stop-color="#00FF00"/></linearGradient>
+            <rect id="tpl" width="10" height="10"/></defs>
+          <g fill="#123456" transform="translate(10 0)">
+            <circle class="st0" cx="50" cy="50" r="10"/>
+            <rect x="0" y="0" width="10" height="10"/>
+            <path d="M0 0L5 5" style="fill:none; stroke:rgb(255,0,0); stroke-opacity:.5"/>
+          </g>
+          <rect x="0" y="0" width="5" height="5" fill="url(#g)"/>
+          <use xlink:href="#tpl" x="100" y="50"/>
+          <text>hola</text>
+        </svg>"""
+        g, rep = VS.parse_svg(svg)
+        self.assertAlmostEqual(rep.width, 20 * 96 / 25.4, 3)
+        self.assertEqual(rep.ignored.get("texto"), 1)
+        inner = g["children"][0]["children"]
+        self.assertEqual(inner[0]["style"]["fill"], "#FF0000")
+        self.assertEqual(inner[0]["style"]["stroke"], "#0000FF")
+        self.assertEqual(inner[1]["style"]["fill"], "#123456")  # heredado del grupo
+        self.assertIsNone(inner[2]["style"]["fill"])
+        self.assertEqual(inner[2]["style"]["stroke"], "#FF000080")
+        self.assertEqual(g["children"][1]["style"]["fill"], "#00FF00")  # degradado → primera parada
+        d = _doc(g)
+        s = 20 * 96 / 25.4 / 200
+        self.assertTrue(_close(VG.world_bbox(d, inner[0]["id"]), (50 * s, 40 * s, 70 * s, 60 * s), 1e-6))
+        self.assertTrue(_close(VG.world_bbox(d, g["children"][2]["id"]), (100 * s, 50 * s, 110 * s, 60 * s), 1e-6))
+
+    def test_rejects_entities(self):
+        with self.assertRaises(ValueError):
+            VS.parse_svg(b'<?xml version="1.0"?><!DOCTYPE x [<!ENTITY a "aaaa">]><svg xmlns="'
+                         b'http://www.w3.org/2000/svg">&a;</svg>')
+
+    def test_open_svg_as_document_uses_layers(self):
+        p = os.path.join(tempfile.mkdtemp(), "capas.svg")
+        d = _doc(VM.rect(0, 0, 10, 10))
+        VS.export_svg(d, p, background=True)
+        doc, _rep = VS.open_svg_as_document(p)
+        self.assertEqual(len(VM.layers(doc)), 1)
+        self.assertEqual(VM.layers(doc)[0]["name"], "Capa 1")
+        self.assertEqual(len(VM.layers(doc)[0]["children"]), 1)  # el fondo de la mesa no es contenido
+
+
+class RenderTest(unittest.TestCase):
+    def test_png_export_and_hit_test(self):
+        r = VM.rect(100, 100, 200, 100, st=VM.style(fill="#00FF00"))
+        ln = VM.line(0, 290, 400, 290)
+        d = _doc(r, ln)
+        d["artboards"][0]["bg"] = "#FFFFFF"
+        p = os.path.join(tempfile.mkdtemp(), "a.png")
+        VR.export_png(d, p, 0, 2.0)
+        from PySide6.QtGui import QImage
+        img = QImage(p)
+        self.assertEqual((img.width(), img.height()), (800, 600))
+        self.assertEqual(img.pixelColor(400, 300).name(), "#00ff00")
+        self.assertEqual(img.pixelColor(20, 20).name(), "#ffffff")
+        self.assertEqual(VR.hit_test(d, 150, 150, 1), r["id"])
+        self.assertEqual(VR.hit_test(d, 50, 291, 2), ln["id"])
+        self.assertIsNone(VR.hit_test(d, 50, 50, 1))
+        img = VR.render_image(d, 0, 1.0, transparent=True)
+        self.assertEqual(img.pixelColor(5, 5).alpha(), 0)
+
+    def test_image_nodes_paint(self):
+        from PySide6.QtGui import QImage
+        src = os.path.join(tempfile.mkdtemp(), "i.png")
+        q = QImage(4, 4, QImage.Format_RGB32)
+        q.fill(QColor("#ff0000"))
+        q.save(src)
+        d = _doc(VM.image(src, 0, 0, 400, 300))
+        self.assertEqual(VR.render_image(d).pixelColor(200, 150).name(), "#ff0000")
+        out = VS.to_svg(d)
+        self.assertIn("data:image/png;base64,", out)
+
+
+class CanvasTest(unittest.TestCase):
+    def setUp(self):
+        self.c = VC.VectorCanvas()
+        self.c.resize(800, 600)
+        self.doc = VM.new_document(400, 300)
+        self.h = VH.History()
+        self.c.set_document(self.doc, self.h)
+        self.c.zoom, self.c.pan = 1.0, [0.0, 0.0]
+
+    def drag(self, a, b, mods=Qt.NoModifier):
+        QTest.mousePress(self.c, Qt.LeftButton, mods, QPoint(*a))
+        for k in range(1, 6):
+            QTest.mouseMove(self.c, QPoint(a[0] + (b[0] - a[0]) * k // 5, a[1] + (b[1] - a[1]) * k // 5))
+        QTest.mouseRelease(self.c, Qt.LeftButton, mods, QPoint(*b))
+
+    def test_draw_move_scale_undo(self):
+        self.c.set_tool("rect")
+        self.drag((50, 50), (150, 100))
+        kids = VM.layers(self.doc)[0]["children"]
+        self.assertEqual(len(kids), 1)
+        r = kids[0]
+        self.assertTrue(_close((r["x"], r["y"], r["w"], r["h"]), (50, 50, 100, 50)))
+        self.c.set_tool("select")
+        self.drag((100, 75), (130, 95))
+        self.assertTrue(_close(VG.world_bbox(self.doc, r["id"]), (80, 70, 180, 120), 1e-6))
+        self.drag((180, 120), (230, 145))  # asa «se»
+        self.assertTrue(_close(VG.world_bbox(self.doc, r["id"]), (80, 70, 230, 145), 1e-6))
+        self.assertAlmostEqual(r["w"], 150)  # la escala quedó en la geometría
+        self.assertTrue(VG.is_identity(r["transform"]) or abs(VG.decompose(r["transform"])["sx"] - 1) < 1e-9)
+        self.assertEqual(len(self.h.undo_stack), 3)
+        self.h.undo()
+        self.h.undo()
+        self.assertTrue(_close(VG.world_bbox(self.doc, r["id"]), (50, 50, 150, 100), 1e-6))
+
+    def test_pen_and_nodes(self):
+        self.c.set_tool("pen")
+        QTest.mouseClick(self.c, Qt.LeftButton, Qt.NoModifier, QPoint(10, 10))
+        self.drag((100, 10), (120, 40))  # curva
+        QTest.mouseClick(self.c, Qt.LeftButton, Qt.NoModifier, QPoint(100, 100))
+        QTest.mouseClick(self.c, Qt.LeftButton, Qt.NoModifier, QPoint(10, 10))  # cerrar
+        p = VM.layers(self.doc)[0]["children"][0]
+        self.assertEqual(p["type"], "path")
+        self.assertTrue(p["subs"][0]["closed"])
+        self.assertEqual(len(p["subs"][0]["nodes"]), 3)
+        self.assertEqual(p["subs"][0]["nodes"][1]["o"], [120.0, 40.0])
+        self.c.set_tool("direct")
+        self.c.set_selection([p["id"]], set())
+        self.drag((100, 100), (100, 130))  # mover un nodo
+        self.assertTrue(_close(p["subs"][0]["nodes"][2]["p"], (100, 130)))
+        self.c.delete_selection()  # Supr con nodos elegidos quita los nodos, no el objeto
+        self.assertEqual(len(p["subs"][0]["nodes"]), 2)
+
+    def test_pencil_and_marquee(self):
+        self.c.set_tool("pencil")
+        QTest.mousePress(self.c, Qt.LeftButton, Qt.NoModifier, QPoint(20, 200))
+        for x in range(20, 300, 4):
+            QTest.mouseMove(self.c, QPoint(x, int(200 + 30 * math.sin(x / 25))))
+        QTest.mouseRelease(self.c, Qt.LeftButton, Qt.NoModifier, QPoint(300, 200))
+        p = VM.layers(self.doc)[0]["children"][0]
+        self.assertEqual(p["type"], "path")
+        self.assertLess(len(p["subs"][0]["nodes"]), 30)
+        self.c.set_tool("select")
+        self.c.set_selection([])
+        self.drag((5, 150), (350, 260))
+        self.assertEqual(self.c.sel, [p["id"]])
+
+
+if __name__ == "__main__":
+    unittest.main()

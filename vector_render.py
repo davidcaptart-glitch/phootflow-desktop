@@ -1,0 +1,238 @@
+"""VECTOR: el único pintor (QPainter). Lo usan el lienzo y la exportación a PNG."""
+from __future__ import annotations
+
+import base64
+import os
+from functools import lru_cache
+
+from PySide6.QtCore import QByteArray, QPointF, QRectF, Qt
+from PySide6.QtGui import QBrush, QColor, QImage, QPainter, QPainterPath, QPainterPathStroker, QPen, QTransform
+
+import vector_geom as VG
+import vector_model as VM
+
+
+def qcolor(c: str | None) -> QColor:
+    if not c:
+        return QColor(0, 0, 0, 0)
+    q = QColor(c[:7])
+    if len(c) == 9:
+        q.setAlpha(int(c[7:9], 16))
+    return q
+
+
+def qtransform(m) -> QTransform:
+    a, b, c, d, e, f = m
+    return QTransform(a, b, c, d, e, f)
+
+
+def subs_qpath(subs: list[dict], rule: str = "nonzero") -> QPainterPath:
+    p = QPainterPath()
+    p.setFillRule(Qt.OddEvenFill if rule == "evenodd" else Qt.WindingFill)
+    for s in subs:
+        ns = s["nodes"]
+        if not ns:
+            continue
+        p.moveTo(*ns[0]["p"])
+        for p0, p1, p2, p3 in VG.segments(s):
+            if p1 == p0 and p2 == p3:
+                p.lineTo(*p3)
+            else:
+                p.cubicTo(QPointF(*p1), QPointF(*p2), QPointF(*p3))
+        if s.get("closed"):
+            p.closeSubpath()
+    return p
+
+
+def node_qpath(n: dict) -> QPainterPath:
+    """Geometría local del nodo como QPainterPath (formas nativas de Qt cuando las hay: más exactas)."""
+    t = n.get("type")
+    rule = (n.get("style") or {}).get("fill_rule", "nonzero")
+    if t == "rect":
+        p = QPainterPath()
+        r = QRectF(n["x"], n["y"], n["w"], n["h"]).normalized()
+        rx = min(n.get("rx", 0.0), r.width() / 2, r.height() / 2)
+        if rx > 0:
+            p.addRoundedRect(r, rx, rx)
+        else:
+            p.addRect(r)
+        return p
+    if t == "ellipse":
+        p = QPainterPath()
+        p.addEllipse(QPointF(n["cx"], n["cy"]), abs(n["rx"]), abs(n["ry"]))
+        return p
+    return subs_qpath(VG.shape_subs(n), rule)
+
+
+def stroke_pen(st: dict, cosmetic_scale: float = 1.0) -> QPen:
+    pen = QPen(qcolor(st.get("stroke")))
+    pen.setWidthF(max(0.0, float(st.get("stroke_w", 1.0))))
+    pen.setCapStyle({"round": Qt.RoundCap, "square": Qt.SquareCap}.get(st.get("cap"), Qt.FlatCap))
+    pen.setJoinStyle({"round": Qt.RoundJoin, "bevel": Qt.BevelJoin}.get(st.get("join"), Qt.MiterJoin))
+    pen.setMiterLimit(4.0)
+    if st.get("dash"):
+        w = max(pen.widthF(), 1e-3)
+        dash = [max(1e-3, v / w) for v in st["dash"]]
+        if len(dash) % 2:
+            dash *= 2
+        pen.setDashPattern(dash)
+    return pen
+
+
+# ------------------------------------------------------------------ imágenes
+
+@lru_cache(maxsize=64)
+def _load_image(href: str, mtime: float) -> QImage:
+    if href.startswith("data:"):
+        try:
+            raw = base64.b64decode(href.split(",", 1)[1])
+        except (ValueError, IndexError):
+            return QImage()
+        img = QImage()
+        img.loadFromData(QByteArray(raw))
+        return img
+    img = QImage(href)
+    if img.isNull():  # formatos que Qt no abre (RAW, HEIC…): con el lector de Graphics
+        try:
+            import graphics_engine as GE
+            import numpy as np
+            rgb = GE.load_rgb(href, 4096)
+            if rgb is not None:
+                rgb = np.ascontiguousarray(rgb[..., :3])
+                h, w = rgb.shape[:2]
+                img = QImage(rgb.data, w, h, w * 3, QImage.Format_RGB888).copy()
+        except Exception:  # noqa: BLE001 - sin imagen se pinta el hueco
+            pass
+    return img
+
+
+def image_for(href: str) -> QImage:
+    mt = 0.0
+    if not href.startswith("data:"):
+        try:
+            mt = os.path.getmtime(href)
+        except OSError:
+            return QImage()
+    return _load_image(href, mt)
+
+
+def image_size(href: str) -> tuple[int, int]:
+    img = image_for(href)
+    return (img.width(), img.height()) if not img.isNull() else (0, 0)
+
+
+# ------------------------------------------------------------------ pintar
+
+def paint_node(p: QPainter, n: dict, opacity: float = 1.0, skip: set | None = None) -> None:
+    if not n.get("visible", True) or (skip and n["id"] in skip):
+        return
+    op = opacity * float(n.get("opacity", 1.0))
+    if op <= 0.001:
+        return
+    p.save()
+    p.setTransform(qtransform(n.get("transform", VM.IDENTITY)), True)
+    t = n.get("type")
+    if t == "group":
+        for c in n.get("children", ()):
+            paint_node(p, c, op, skip)
+    elif t == "image":
+        p.setOpacity(op)
+        img = image_for(n["href"])
+        r = QRectF(n["x"], n["y"], n["w"], n["h"])
+        if img.isNull():
+            p.fillRect(r, QColor(128, 128, 128, 90))
+            p.setPen(QPen(QColor(200, 60, 60), 0))
+            p.drawLine(r.topLeft(), r.bottomRight())
+            p.drawLine(r.topRight(), r.bottomLeft())
+        else:
+            p.drawImage(r, img)
+    else:
+        st = n.get("style") or {}
+        path = node_qpath(n)
+        p.setOpacity(op)
+        if st.get("fill") and t != "line":
+            p.fillPath(path, QBrush(qcolor(st["fill"])))
+        if st.get("stroke") and st.get("stroke_w", 1.0) > 0:
+            p.strokePath(path, stroke_pen(st))
+    p.restore()
+
+
+def paint_document(p: QPainter, doc: dict, skip: set | None = None) -> None:
+    for lay in VM.layers(doc):
+        paint_node(p, lay, 1.0, skip)
+
+
+def render_image(doc: dict, artboard: int | None = 0, scale: float = 1.0, transparent: bool = False) -> QImage:
+    """La mesa (o todo lo dibujado) como imagen ARGB."""
+    import vector_svg as VS
+    if artboard is not None and 0 <= artboard < len(doc["artboards"]):
+        ab = doc["artboards"][artboard]
+        x, y, w, h, bg = ab["x"], ab["y"], ab["w"], ab["h"], ab.get("bg")
+    else:
+        b = VS.content_bbox(doc) or (0, 0, 100, 100)
+        x, y, w, h, bg = b[0], b[1], b[2] - b[0], b[3] - b[1], None
+    W, H = max(1, round(w * scale)), max(1, round(h * scale))
+    if W * H > 16000 * 16000:
+        raise ValueError("La imagen sería demasiado grande")
+    img = QImage(W, H, QImage.Format_ARGB32_Premultiplied)
+    img.fill(Qt.transparent if transparent or not bg else qcolor(bg))
+    p = QPainter(img)
+    p.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform)
+    p.scale(scale, scale)
+    p.translate(-x, -y)
+    paint_document(p, doc)
+    p.end()
+    return img
+
+
+def export_png(doc: dict, path: str, artboard: int | None = 0, scale: float = 1.0, transparent: bool = False,
+               dpi: float = 0.0) -> str:
+    img = render_image(doc, artboard, scale, transparent)
+    if dpi > 0:
+        m = round(dpi / 0.0254)
+        img.setDotsPerMeterX(m)
+        img.setDotsPerMeterY(m)
+    if not img.save(path, "PNG"):
+        raise OSError(f"No se pudo guardar {path}")
+    return path
+
+
+# ------------------------------------------------------------------ selección por clic
+
+def hit_test(doc: dict, x: float, y: float, tol: float, deep: bool = False, skip_locked: bool = True):
+    """Lo más alto bajo el punto: id del objeto de primer nivel de su capa (o el más profundo con deep)."""
+    pt = QPointF(x, y)
+    found = None
+
+    def rec(n, m, top_id):
+        nonlocal found
+        if not n.get("visible", True) or (skip_locked and n.get("locked")):
+            return
+        mm = VG.mul(m, n.get("transform", VM.IDENTITY))
+        if n["type"] == "group":
+            for c in n.get("children", ()):
+                rec(c, mm, None if deep else (top_id or c["id"]))
+            return
+        qt = qtransform(mm)
+        path = qt.map(node_qpath(n))
+        st = n.get("style") or {}
+        hit = False
+        if n["type"] == "image" or (st.get("fill") and n["type"] != "line"):
+            hit = path.contains(pt)
+        if not hit:
+            sw = 0.0
+            if st.get("stroke"):
+                dc = VG.decompose(mm)
+                sw = st.get("stroke_w", 1.0) * (abs(dc["sx"]) + abs(dc["sy"])) / 2
+            s = QPainterPathStroker()
+            s.setWidth(max(sw, 0.0) + 2 * tol)
+            hit = s.createStroke(path).contains(pt)
+        if hit:
+            found = top_id if (top_id and not deep) else n["id"]
+
+    for lay in VM.layers(doc):
+        if not lay.get("visible", True) or (skip_locked and lay.get("locked")):
+            continue
+        for c in lay.get("children", ()):
+            rec(c, lay.get("transform", VM.IDENTITY), None if deep else c["id"])
+    return found

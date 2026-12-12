@@ -12,7 +12,7 @@ también Nikon `.NEF`). Interfaz, comentarios y mensajes en español.
 pip install -r requirements.txt
 python app.py
 python app.py --selftest               # prueba de humo (la usa el build); log en %TEMP%\phootflow_selftest.log
-python -m unittest discover -s tests   # 242 pruebas, sin fotos reales ni red
+python -m unittest discover -s tests   # 269 pruebas, sin fotos reales ni red
 ```
 
 - `opencv-python-headless` < 5 (la 5.x no trae los Haar cascades).
@@ -209,6 +209,20 @@ python -m unittest discover -s tests   # 242 pruebas, sin fotos reales ni red
   Efectos de texto (`graphics_textfx.py`, `el["tfx"]`; panel en `graphics_textfx_ui.py`): sombra, elevar, eco,
   contorno, fondo, desalineado, hueco, neón, distorsión, resplandor y 3D, más 18 estilos (fuente + color + efecto).
   Los desenfocados no pasan a contornos en el PDF.
+- `vector*.py` — entorno **Vector** (ilustración al estilo Illustrator/Affinity/Inkscape), aparte de Graphics.
+  Motor sin Qt: `vector_model` (documento JSON `.pfvector` en `%APPDATA%\PhootFlow\vectores`, guardado automático:
+  mesas de trabajo, capas = grupos hijos de la raíz, nodos rect/ellipse/polygon/line paramétricos, path con los
+  nodos de Graphics p/i/o, image, group; matriz SVG por nodo), `vector_geom` (matrices, formas → Bézier, cajas
+  exactas, partir/insertar nodos, ajuste de Schneider para el lápiz, alinear/distribuir, `baked`: la escala pasa a la
+  geometría para que el trazo no se deforme; `selection_frame` gira el marco con un objeto girado),
+  `vector_history` (transacciones con operaciones set/ins/del sobre los propios dicts; un arrastre = un paso; `merge`
+  funde flechas y reguladores), `vector_ops` (todo cambio del documento: agrupar, ordenar, alinear, estilos…) y
+  `vector_svg` (SVG propio en los dos sentidos: lo paramétrico en `data-pf-*`; importa estilos/CSS por clase,
+  herencia, unidades, viewBox, use/symbol, arcos; degradados → su primera parada; texto y filtros se cuentan como
+  ignorados; rechaza `<!ENTITY>`). `vector_render` es el único pintor (lienzo y PNG) y el `hit_test`;
+  `vector_canvas` la interacción (selección con asas y giro, imán a mesas y objetos, selección directa de nodos,
+  pluma, lápiz, formas, cuentagotas, mesas, mano, zoom; portapapeles propio + SVG); `vector.py` la ventana
+  (`VectorView`). Las imágenes colocadas se copian a `vectores\recursos`. Pruebas en `tests/test_vector.py`.
 - `export_formats.py` — formatos de salida comunes (sin Qt salvo `qimage_to_array`): imagen (JPG, PNG, WebP, AVIF,
   TIFF LZW 8/16 bits o CMYK, GIF, BMP, PDF de imagen), GIF/WebP animado (páginas = fotogramas) y el vectorizado
   (`graphics_engine.vectorize`) a SVG, PDF y EPS escritos a mano (CMYK real con `k`/`setcmykcolor`) y DXF R12 en mm
