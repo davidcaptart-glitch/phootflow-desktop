@@ -172,7 +172,28 @@ def _href(href: str, embed: bool, base_dir: str) -> str:
     return f"data:{mime};base64," + base64.b64encode(raw).decode("ascii")
 
 
-def _node_svg(n: dict, out: list[str], ind: str, embed: bool, base_dir: str) -> None:
+def _text_svg(n: dict, c: str, st: str, ind: str) -> str:
+    anchor = {"center": "middle", "right": "end"}.get(n.get("align"), "start")
+    attrs = (f' x="{_num(n["x"])}" y="{_num(n["y"])}" font-family={quoteattr(n.get("family", ""))} '
+             f'font-size="{_num(n["size"])}"')
+    if int(n.get("weight", 400)) != 400:
+        attrs += f' font-weight="{int(n["weight"])}"'
+    if n.get("italic"):
+        attrs += ' font-style="italic"'
+    if anchor != "start":
+        attrs += f' text-anchor="{anchor}"'
+    if n.get("tracking"):
+        attrs += f' letter-spacing="{_num(n["tracking"] / 1000 * n["size"])}"'
+    attrs += f' data-pf-lh="{_num(n.get("line_height", 1.2))}" xml:space="preserve"'
+    lines = (n.get("text") or "").split("\n")
+    body = ""
+    for i, line in enumerate(lines):
+        dy = "0" if i == 0 else _num(n.get("line_height", 1.2) * n["size"])
+        body += f'<tspan x="{_num(n["x"])}" dy="{dy}">{escape(line) or " "}</tspan>'
+    return f"{ind}<text{c}{attrs} {st}>{body}</text>"
+
+
+def _node_svg(n: dict, out: list[str], ind: str, embed: bool, base_dir: str, outline: bool = False) -> None:
     t = n["type"]
     c = _common(n)
     if t == "group":
@@ -181,7 +202,7 @@ def _node_svg(n: dict, out: list[str], ind: str, embed: bool, base_dir: str) -> 
             extra = f' inkscape:groupmode="layer" inkscape:label={quoteattr(n.get("name", ""))}'
         out.append(f"{ind}<g{c}{extra}>")
         for ch in n.get("children", ()):
-            _node_svg(ch, out, ind + "  ", embed, base_dir)
+            _node_svg(ch, out, ind + "  ", embed, base_dir, outline)
         out.append(f"{ind}</g>")
         return
     if t == "image":
@@ -211,6 +232,13 @@ def _node_svg(n: dict, out: list[str], ind: str, embed: bool, base_dir: str) -> 
         d = subs_to_d(n.get("subs", []))
         if d:
             out.append(f'{ind}<path{c} d="{d}" {st}/>')
+    elif t == "text":
+        if outline:  # en contornos: se ve igual sin tener la fuente (imprenta)
+            d = subs_to_d(VG.shape_subs(n))
+            if d:
+                out.append(f'{ind}<path{c} data-pf-text={quoteattr(n.get("text", ""))} d="{d}" {st}/>')
+        elif n.get("text"):
+            out.append(_text_svg(n, c, st, ind))
 
 
 def subs_to_d(subs: list[dict]) -> str:
@@ -245,7 +273,7 @@ def content_bbox(doc: dict):
 
 
 def to_svg(doc: dict, artboard: int | None = 0, embed_images: bool = True, base_dir: str = "",
-           background: bool = False) -> str:
+           background: bool = False, outline_text: bool = False) -> str:
     """SVG del documento. artboard = índice de la mesa que hace de lienzo; None = todo lo dibujado."""
     if artboard is not None and 0 <= artboard < len(doc["artboards"]):
         ab = doc["artboards"][artboard]
@@ -266,14 +294,14 @@ def to_svg(doc: dict, artboard: int | None = 0, embed_images: bool = True, base_
             out.append(f'  <rect x="{_num(x)}" y="{_num(y)}" width="{_num(w)}" height="{_num(h)}" '
                        f'fill="{col}"{op} data-pf-type="artboard-bg"/>')
     for lay in VM.layers(doc):
-        _node_svg(lay, out, "  ", embed_images, base_dir)
+        _node_svg(lay, out, "  ", embed_images, base_dir, outline_text)
     out.append("</svg>")
     return "\n".join(out) + "\n"
 
 
 def export_svg(doc: dict, path: str, artboard: int | None = 0, embed_images: bool = True,
-               background: bool = False) -> str:
-    txt = to_svg(doc, artboard, embed_images, os.path.dirname(os.path.abspath(path)), background)
+               background: bool = False, outline_text: bool = False) -> str:
+    txt = to_svg(doc, artboard, embed_images, os.path.dirname(os.path.abspath(path)), background, outline_text)
     with open(path, "w", encoding="utf-8") as f:
         f.write(txt)
     return path
@@ -519,7 +547,8 @@ def length(s, ref: float = 100.0, default: float = 0.0) -> float:
 # ------------------------------------------------------------------ importar: estilos
 
 INHERITED = ("fill", "stroke", "stroke-width", "stroke-linecap", "stroke-linejoin", "stroke-dasharray",
-             "fill-rule", "fill-opacity", "stroke-opacity", "color", "visibility")
+             "fill-rule", "fill-opacity", "stroke-opacity", "color", "visibility", "font-family", "font-size",
+             "font-weight", "font-style", "text-anchor", "letter-spacing")
 OWN = ("opacity", "display")
 
 
@@ -571,6 +600,7 @@ def _css_match(sel: str, el: ET.Element) -> bool:
 class ImportReport:
     shapes: int = 0
     images: int = 0
+    texts: int = 0
     ignored: dict = field(default_factory=dict)
     width: float = 0.0
     height: float = 0.0
@@ -579,7 +609,7 @@ class ImportReport:
         self.ignored[what] = self.ignored.get(what, 0) + 1
 
     def summary(self) -> str:
-        s = f"{self.shapes} formas, {self.images} imágenes"
+        s = f"{self.shapes} formas, {self.texts} textos, {self.images} imágenes"
         if self.ignored:
             s += " · ignorado: " + ", ".join(f"{k} ×{v}" for k, v in sorted(self.ignored.items()))
         return s
@@ -676,8 +706,11 @@ class _Importer:
             node = self.image(el)
         elif tag in ("rect", "circle", "ellipse", "line", "polyline", "polygon", "path"):
             node = self.shape(el, tag, p)
+        elif tag == "text":
+            node = self.text(el, p)
         else:
-            self.report.skip({"text": "texto", "tspan": "texto", "foreignObject": "HTML"}.get(tag, tag))
+            self.report.skip({"tspan": "texto", "textPath": "texto en trazado", "foreignObject": "HTML"}
+                             .get(tag, tag))
             return None
         if node is None:
             return None
@@ -720,6 +753,57 @@ class _Importer:
         self.report.images += 1
         return VM.image(href, length(el.get("x")), length(el.get("y")), length(el.get("width"), default=100),
                         length(el.get("height"), default=100), name=el.get("id") or "")
+
+    def text(self, el, p):
+        """<text> con sus <tspan>: un tspan con x, y o dy empieza otra línea (así lo escriben Illustrator,
+        Inkscape y Figma); los demás siguen en la misma."""
+        size = length(p.get("font-size"), default=16.0)
+        lines, cur = [], [(el.text or "")]
+        x0, y0 = length(el.get("x")), length(el.get("y"))
+        first_y, dys = None, []
+
+        def walk(e, depth):
+            nonlocal cur, first_y, x0
+            for ch in e:
+                if _local(ch.tag) == "tspan":
+                    new_line = ch.get("dy") is not None or ch.get("y") is not None or ch.get("x") is not None
+                    if new_line and "".join(cur).strip():
+                        lines.append("".join(cur))
+                        cur = []
+                        if ch.get("dy") is not None:
+                            dys.append(length(ch.get("dy")))
+                    if new_line and first_y is None and ch.get("y") is not None:
+                        first_y = length(ch.get("y"))
+                    if new_line and ch.get("x") is not None and not lines and not "".join(cur).strip():
+                        x0 = length(ch.get("x"))
+                    cur.append(ch.text or "")
+                    if depth < 8:
+                        walk(ch, depth + 1)
+                cur.append(ch.tail or "")
+        walk(el, 0)
+        lines.append("".join(cur))
+        lines = [ln.replace("\t", " ") for ln in lines]
+        if el.get("{http://www.w3.org/XML/1998/namespace}space") != "preserve":
+            lines = [" ".join(ln.split()) for ln in lines]
+        while lines and not lines[-1].strip():
+            lines.pop()
+        while lines and not lines[0].strip():
+            lines.pop(0)
+        if not lines:
+            return None
+        lh = _float(el.get("data-pf-lh"), 0.0) or ((sum(dys) / len(dys) / size) if dys and size else 1.2)
+        weight = str(p.get("font-weight", "400")).lower()
+        weight = {"normal": 400, "bold": 700, "bolder": 800, "lighter": 300}.get(weight) or int(_float(weight, 400))
+        family = (p.get("font-family") or "Segoe UI").split(",")[0].strip().strip("'\"") or "Segoe UI"
+        anchor = p.get("text-anchor", "start")
+        st = self.style(p)
+        ls = p.get("letter-spacing")
+        tracking = (length(ls) / size * 1000) if ls not in (None, "normal") and size else 0.0
+        self.report.texts += 1
+        return VM.text("\n".join(lines), x0, first_y if first_y is not None and not el.get("y") else y0, st,
+                       family=family, size=size, weight=weight, italic=p.get("font-style") in ("italic", "oblique"),
+                       align={"middle": "center", "end": "right"}.get(anchor, "left"), line_height=lh,
+                       tracking=tracking)
 
     def shape(self, el, tag, p):
         g = el.get

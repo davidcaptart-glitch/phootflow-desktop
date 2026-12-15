@@ -223,6 +223,14 @@ python -m unittest discover -s tests   # 269 pruebas, sin fotos reales ni red
   `vector_canvas` la interacción (selección con asas y giro, imán a mesas y objetos, selección directa de nodos,
   pluma, lápiz, formas, cuentagotas, mesas, mano, zoom; portapapeles propio + SVG); `vector.py` la ventana
   (`VectorView`). Las imágenes colocadas se copian a `vectores\recursos`. Pruebas en `tests/test_vector.py`.
+  Texto (`text`: x, y = línea base, fuente, tamaño, grosor, cursiva, alineación, interlineado, espaciado en ‰ de em):
+  herramienta T con cuadro flotante sobre el lienzo (`_TextEditor`, se ve al teclear), panel «Texto»; contorno con
+  las letras de Qt a 100 px (`VR.text_qpath`, `VG.TEXT_OUTLINE`); al escalar sin deformar cambia el tamaño de letra;
+  «Convertir a contornos» = convertir a trazado (Ctrl+Mayús+O); SVG `<text>`/`<tspan>` en los dos sentidos o en
+  contornos al exportar (imprenta). Buscatrazos (`vector_bool.py`): unir, menos frente, intersecar, excluir con
+  QPainterPath a 4000 u y las curvas reajustadas (esquinas + `fit_curve`, rectas que siguen rectas); estilo del de
+  arriba (del de abajo en menos frente). Trazado compuesto (Ctrl+8, par-impar) y liberar (`VO.make_compound`/
+  `release_compound`). Las pruebas cargan las fuentes de `%WINDIR%\Fonts` en offscreen (`QT_QPA_FONTDIR`).
 - `export_formats.py` — formatos de salida comunes (sin Qt salvo `qimage_to_array`): imagen (JPG, PNG, WebP, AVIF,
   TIFF LZW 8/16 bits o CMYK, GIF, BMP, PDF de imagen), GIF/WebP animado (páginas = fotogramas) y el vectorizado
   (`graphics_engine.vectorize`) a SVG, PDF y EPS escritos a mano (CMYK real con `k`/`setcmykcolor`) y DXF R12 en mm

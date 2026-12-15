@@ -6,7 +6,8 @@ import os
 from functools import lru_cache
 
 from PySide6.QtCore import QByteArray, QPointF, QRectF, Qt
-from PySide6.QtGui import QBrush, QColor, QImage, QPainter, QPainterPath, QPainterPathStroker, QPen, QTransform
+from PySide6.QtGui import (QBrush, QColor, QFont, QFontMetricsF, QImage, QPainter, QPainterPath,
+                           QPainterPathStroker, QPen, QPolygonF, QTransform)
 
 import vector_geom as VG
 import vector_model as VM
@@ -44,9 +45,113 @@ def subs_qpath(subs: list[dict], rule: str = "nonzero") -> QPainterPath:
     return p
 
 
+# ------------------------------------------------------------------ texto
+
+_BASE_PX = 100  # las letras se trazan a 100 px y se escalan: no depende de los ppp de la pantalla
+
+
+def text_font(n: dict) -> QFont:
+    f = QFont(n.get("family") or "Segoe UI")
+    f.setPixelSize(_BASE_PX)
+    f.setWeight(QFont.Weight(int(max(100, min(900, n.get("weight", 400))))))
+    f.setItalic(bool(n.get("italic")))
+    f.setKerning(True)
+    f.setHintingPreference(QFont.PreferNoHinting)
+    tr = float(n.get("tracking", 0.0))
+    if tr:
+        f.setLetterSpacing(QFont.AbsoluteSpacing, tr / 1000.0 * _BASE_PX)
+    return f
+
+
+@lru_cache(maxsize=512)
+def _text_path(txt, family, size, weight, italic, align, lh, tracking, x, y) -> QPainterPath:
+    n = {"family": family, "weight": weight, "italic": italic, "tracking": tracking}
+    f = text_font(n)
+    fm = QFontMetricsF(f)
+    out = QPainterPath()
+    k = size / _BASE_PX
+    for i, line in enumerate(txt.split("\n")):
+        if not line:
+            continue
+        w = fm.horizontalAdvance(line)
+        if tracking:  # el espaciado de la última letra no cuenta para alinear
+            w -= tracking / 1000.0 * _BASE_PX
+        dx = {"center": -w / 2, "right": -w}.get(align, 0.0)
+        p = QPainterPath()
+        p.addText(dx, i * lh * _BASE_PX, f, line)
+        out.addPath(p)
+    out.setFillRule(Qt.WindingFill)
+    return QTransform(k, 0, 0, k, x, y).map(out)
+
+
+def _text_key(n: dict) -> tuple:
+    return (n.get("text") or "", n.get("family") or "Segoe UI", float(n.get("size", 48)), int(n.get("weight", 400)),
+            bool(n.get("italic")), n.get("align", "left"), float(n.get("line_height", 1.2)),
+            float(n.get("tracking", 0.0)), float(n["x"]), float(n["y"]))
+
+
+def text_qpath(n: dict) -> QPainterPath:
+    return _text_path(*_text_key(n))
+
+
+def qpath_to_subs(path: QPainterPath) -> list[dict]:
+    """QPainterPath (con curvas) → subtrazados del modelo, sin perder las curvas."""
+    subs, cur = [], None
+    k, N = 0, path.elementCount()
+    while k < N:
+        e = path.elementAt(k)
+        t = int(e.type.value) if hasattr(e.type, "value") else int(e.type)
+        if t == 0:  # MoveTo
+            cur = {"nodes": [VM.corner(e.x, e.y)], "closed": False}
+            subs.append(cur)
+            k += 1
+        elif t == 1:  # LineTo
+            cur["nodes"].append(VM.corner(e.x, e.y))
+            k += 1
+        elif t == 2 and k + 2 < N:  # CurveTo + 2 datos
+            c2, p = path.elementAt(k + 1), path.elementAt(k + 2)
+            cur["nodes"][-1]["o"] = [e.x, e.y]
+            cur["nodes"].append({"p": [p.x, p.y], "i": [c2.x, c2.y], "o": [p.x, p.y]})
+            k += 3
+        else:
+            k += 1
+    out = []
+    for s in subs:
+        ns = s["nodes"]
+        if len(ns) > 2 and abs(ns[0]["p"][0] - ns[-1]["p"][0]) < 1e-7 and abs(ns[0]["p"][1] - ns[-1]["p"][1]) < 1e-7:
+            ns[0]["i"] = ns[-1]["i"]
+            ns.pop()
+            s["closed"] = True
+        if len(ns) >= 2:
+            out.append(s)
+    return out
+
+
+_SUBS_CACHE: dict = {}
+
+
+def text_subs(n: dict) -> list[dict]:
+    """Contorno del texto como subtrazados (en caché: las cajas y el clic lo piden a menudo; no modificar)."""
+    key = _text_key(n)
+    subs = _SUBS_CACHE.get(key)
+    if subs is None:
+        subs = qpath_to_subs(text_qpath(n))
+        for s in subs:
+            s["closed"] = True
+        if len(_SUBS_CACHE) > 256:
+            _SUBS_CACHE.clear()
+        _SUBS_CACHE[key] = subs
+    return subs
+
+
+VG.TEXT_OUTLINE = text_subs
+
+
 def node_qpath(n: dict) -> QPainterPath:
     """Geometría local del nodo como QPainterPath (formas nativas de Qt cuando las hay: más exactas)."""
     t = n.get("type")
+    if t == "text":
+        return text_qpath(n)
     rule = (n.get("style") or {}).get("fill_rule", "nonzero")
     if t == "rect":
         p = QPainterPath()
@@ -217,7 +322,9 @@ def hit_test(doc: dict, x: float, y: float, tol: float, deep: bool = False, skip
         path = qt.map(node_qpath(n))
         st = n.get("style") or {}
         hit = False
-        if n["type"] == "image" or (st.get("fill") and n["type"] != "line"):
+        if n["type"] == "text":  # un texto se coge por su caja, no solo por el trazo de las letras
+            hit = qt.map(QPolygonF(text_qpath(n).boundingRect())).containsPoint(pt, Qt.OddEvenFill)
+        elif n["type"] == "image" or (st.get("fill") and n["type"] != "line"):
             hit = path.contains(pt)
         if not hit:
             sw = 0.0

@@ -15,9 +15,10 @@ import os
 import shutil
 
 from PySide6.QtCore import QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QKeySequence, QPainter, QPen, QShortcut
+from PySide6.QtGui import QColor, QFont, QKeySequence, QPainter, QPen, QShortcut
 from PySide6.QtWidgets import (QAbstractSpinBox, QButtonGroup, QCheckBox, QComboBox, QDialog, QDialogButtonBox,
-                               QDoubleSpinBox, QFileDialog, QFormLayout, QFrame, QGridLayout, QHBoxLayout,
+                               QDoubleSpinBox, QFileDialog, QFontComboBox, QFormLayout, QFrame, QGridLayout,
+                               QHBoxLayout,
                                QHeaderView, QInputDialog, QLabel, QLineEdit, QMenu, QMessageBox, QPushButton,
                                QScrollArea, QSizePolicy, QSlider, QSpinBox, QToolButton, QTreeWidget,
                                QTreeWidgetItem, QVBoxLayout, QWidget)
@@ -33,11 +34,33 @@ import vector_ops as VO
 import vector_render as VR
 import vector_svg as VS
 
+# iconos propios de Vector (se registran en el juego común sin tocar icons.py)
+I._P.update({
+    "text": '<path d="M5 6V4h14v2M12 4v16M9 20h6"/>',
+    "pf_unite": '<path d="M3 3h11v5h7v13H10v-5H3z" fill="COLOR"/>',
+    "pf_minus": '<path d="M3 3h11v5h-4v8H3z" fill="COLOR"/><rect x="10" y="8" width="11" height="13" '
+                'stroke-dasharray="2 2"/>',
+    "pf_intersect": '<rect x="3" y="3" width="11" height="13"/><rect x="10" y="8" width="11" height="13"/>'
+                    '<path d="M10 8h4v8h-4z" fill="COLOR"/>',
+    "pf_exclude": '<path d="M3 3h11v5h-4v8H3z" fill="COLOR"/><path d="M14 16v-8h7v13H10v-5z" fill="COLOR"/>'
+                  '<rect x="10" y="8" width="4" height="8"/>',
+    "compound": '<circle cx="12" cy="12" r="9" fill="COLOR"/><circle cx="12" cy="12" r="4" fill="#05070F"/>',
+    "release": '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/>',
+    "align_txt_l": '<path d="M4 6h16M4 10h10M4 14h16M4 18h10"/>',
+    "align_txt_c": '<path d="M4 6h16M7 10h10M4 14h16M7 18h10"/>',
+    "align_txt_r": '<path d="M4 6h16M10 10h10M4 14h16M10 18h10"/>',
+    "bold": '<path d="M7 5h6a3.5 3.5 0 0 1 0 7H7zM7 12h7a3.5 3.5 0 0 1 0 7H7z"/>',
+    "italic": '<path d="M10 5h8M6 19h8M14 5l-4 14"/>',
+    "outline": '<path d="M5 20L10.5 4h3L19 20M7.5 13h9"/>',
+})
+
 IMG_EXT = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".tif", ".tiff")
 TOOL_ICONS = {"select": "cursor", "direct": "direct", "pen": "pen", "pencil": "pencil", "rect": "rect",
-              "ellipse": "ellipse", "polygon": "polygon", "line": "line", "eyedropper": "dropper",
+              "ellipse": "ellipse", "polygon": "polygon", "line": "line", "text": "text", "eyedropper": "dropper",
               "artboard": "artboard", "hand": "hand", "zoom": "zoom"}
-TOOL_ORDER = [["select", "direct"], ["pen", "pencil"], ["rect", "ellipse", "polygon", "line"],
+WEIGHTS = [(100, "Fina"), (300, "Ligera"), (400, "Normal"), (500, "Media"), (600, "Seminegrita"),
+           (700, "Negrita"), (900, "Black")]
+TOOL_ORDER = [["select", "direct"], ["pen", "pencil", "text"], ["rect", "ellipse", "polygon", "line"],
               ["eyedropper", "artboard"], ["hand", "zoom"]]
 DASHES = [("Continua", None), ("Guiones", (3, 2)), ("Guion largo", (6, 3)), ("Puntos", (0.01, 2))]
 
@@ -164,6 +187,8 @@ class ExportDialog(QDialog):
         f.addRow("", self.embed)
         self.bg = QCheckBox("Incluir el fondo de la mesa en el SVG")
         f.addRow("", self.bg)
+        self.outline = QCheckBox("Textos en contornos (se ven igual sin la fuente: imprenta)")
+        f.addRow("", self.outline)
         bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         bb.button(QDialogButtonBox.Ok).setText("Exportar…")
         bb.accepted.connect(self.accept)
@@ -178,6 +203,7 @@ class ExportDialog(QDialog):
         self.transparent.setEnabled(png)
         self.embed.setEnabled(not png)
         self.bg.setEnabled(not png)
+        self.outline.setEnabled(not png)
 
 
 class VectorView(QWidget):
@@ -477,6 +503,78 @@ class VectorView(QWidget):
         v.addWidget(self.b_topath)
         self.panel.addWidget(self.sec_shape)
 
+        # Texto
+        self.sec_text, v = UI.section("Texto")
+        self.t_family = QFontComboBox()
+        self.t_family.setCurrentFont(QFont("Segoe UI"))
+        self.t_family.currentFontChanged.connect(lambda f: self._text_prop("family", f.family()))
+        v.addWidget(self.t_family)
+        g = QGridLayout()
+        g.setHorizontalSpacing(8)
+        g.setVerticalSpacing(6)
+        self.t_size = _spin(1, 5000, 1, " px", 1)
+        self.t_size.valueChanged.connect(lambda val: self._text_prop("size", float(val), merge="t-size"))
+        self.t_weight = QComboBox()
+        for w, name in WEIGHTS:
+            self.t_weight.addItem(name, w)
+        self.t_weight.currentIndexChanged.connect(lambda _: self._text_prop("weight", self.t_weight.currentData()))
+        g.addWidget(_field("Tamaño", self.t_size), 0, 0)
+        g.addWidget(_field("Grosor de letra", self.t_weight), 0, 1)
+        self.t_lh = _spin(50, 400, 0, " %", 5)
+        self.t_lh.setToolTip("Interlineado: distancia entre líneas, en % del tamaño")
+        self.t_lh.valueChanged.connect(lambda val: self._text_prop("line_height", val / 100.0, merge="t-lh"))
+        self.t_tr = _spin(-500, 2000, 0, " ‰", 10)
+        self.t_tr.setToolTip("Espaciado entre letras (tracking), en milésimas de em, como en Illustrator")
+        self.t_tr.valueChanged.connect(lambda val: self._text_prop("tracking", float(val), merge="t-tr"))
+        g.addWidget(_field("Interlineado", self.t_lh), 1, 0)
+        g.addWidget(_field("Espaciado", self.t_tr), 1, 1)
+        v.addLayout(g)
+        row = QHBoxLayout()
+        row.setSpacing(2)
+        self.t_italic = UI.icon_button("italic", "Cursiva", checkable=True, size=16)
+        self.t_italic.toggled.connect(lambda on: self._text_prop("italic", bool(on)))
+        row.addWidget(self.t_italic)
+        row.addSpacing(8)
+        self.t_align = {}
+        ag = QButtonGroup(self)
+        for key, ic, tip in (("left", "align_txt_l", "Alinear a la izquierda"), ("center", "align_txt_c", "Centrar"),
+                             ("right", "align_txt_r", "Alinear a la derecha")):
+            b = UI.icon_button(ic, tip, checkable=True, size=16)
+            b.clicked.connect(lambda _=False, k=key: self._text_prop("align", k))
+            ag.addButton(b)
+            row.addWidget(b)
+            self.t_align[key] = b
+        row.addStretch(1)
+        b_out = UI.icon_button("outline", "Convertir a contornos (Ctrl+Mayús+O): el texto pasa a trazados "
+                               "editables y ya no necesita la fuente", size=16)
+        b_out.clicked.connect(self.canvas_convert)
+        row.addWidget(b_out)
+        v.addLayout(row)
+        self.panel.addWidget(self.sec_text)
+
+        # Buscatrazos
+        self.sec_pf, v = UI.section("Buscatrazos")
+        row = QHBoxLayout()
+        row.setSpacing(2)
+        for op, ic, tip in (("unite", "pf_unite", "Unir: una sola forma con todo"),
+                            ("minus_front", "pf_minus", "Menos frente: a la de abajo se le quitan las de encima"),
+                            ("intersect", "pf_intersect", "Intersecar: solo lo que tienen en común"),
+                            ("exclude", "pf_exclude", "Excluir: todo menos lo que se solapa")):
+            b = UI.icon_button(ic, tip, size=18)
+            b.clicked.connect(lambda _=False, o=op: self.canvas.boolean(o))
+            row.addWidget(b)
+        row.addSpacing(10)
+        b_cp = UI.icon_button("compound", "Crear trazado compuesto (Ctrl+8): un solo trazado, los solapes "
+                              "hacen agujero", size=18)
+        b_cp.clicked.connect(lambda: self.canvas.make_compound())
+        b_rl = UI.icon_button("release", "Liberar trazado compuesto (Ctrl+Alt+Mayús+8)", size=18)
+        b_rl.clicked.connect(lambda: self.canvas.release_compound())
+        row.addWidget(b_cp)
+        row.addWidget(b_rl)
+        row.addStretch(1)
+        v.addLayout(row)
+        self.panel.addWidget(self.sec_pf)
+
         # Mesa de trabajo
         self.sec_ab, v = UI.section("Mesa de trabajo")
         self.ab_name = QLineEdit()
@@ -579,6 +677,7 @@ class VectorView(QWidget):
             ("Ctrl+=", lambda: c.set_zoom(c.zoom * 1.25)), ("Ctrl++", lambda: c.set_zoom(c.zoom * 1.25)),
             ("Ctrl+-", lambda: c.set_zoom(c.zoom / 1.25)),
             ("Ctrl+Shift+O", self.canvas_convert), ("Shift+X", self.swap_fill_stroke), ("D", self.default_colors),
+            ("Ctrl+8", lambda: c.make_compound()), ("Ctrl+Alt+Shift+8", lambda: c.release_compound()),
         ]
         for k, fn in table:
             s = QShortcut(QKeySequence(k), self, fn)
@@ -839,7 +938,8 @@ class VectorView(QWidget):
                 if fmt == "png":
                     VR.export_png(self.doc, p, k, dlg.scale.currentData(), dlg.transparent.isChecked())
                 else:
-                    VS.export_svg(self.doc, p, k, dlg.embed.isChecked(), dlg.bg.isChecked())
+                    VS.export_svg(self.doc, p, k, dlg.embed.isChecked(), dlg.bg.isChecked(),
+                                  dlg.outline.isChecked())
         except (OSError, ValueError) as e:
             QMessageBox.warning(self, "Exportar", f"No se pudo exportar:\n{e}")
             return
@@ -915,7 +1015,8 @@ class VectorView(QWidget):
         self.st_sel.setText(f"{len(nodes)} elegido{'s' if len(nodes) != 1 else ''}" if nodes else "")
         widgets = [self.f_x, self.f_y, self.f_w, self.f_h, self.f_rot, self.f_sw, self.f_cap, self.f_join,
                    self.f_rule, self.f_op, self.f_dash, self.f_rx, self.f_sides, self.f_star, self.ab_x, self.ab_y,
-                   self.ab_w, self.ab_h]
+                   self.ab_w, self.ab_h, self.t_family, self.t_size, self.t_weight, self.t_lh, self.t_tr,
+                   self.t_italic] + list(self.t_align.values())
         for w in widgets:
             w.blockSignals(True)
         try:
@@ -948,6 +1049,18 @@ class VectorView(QWidget):
             self.f_op_lbl.setText(f"{round(op * 100)} %")
             self.swatches.set(st.get("fill"), st.get("stroke") if st.get("stroke_w", 1.0) > 0 else None)
             kinds = {n.get("type") for n in nodes}
+            texts = [n for n in leaves if n.get("type") == "text"]
+            self.sec_text.setVisible((bool(texts) or c.tool == "text") and not art)
+            tp = texts[0] if texts else c.text_defaults
+            self.t_family.setCurrentFont(QFont(tp.get("family", "Segoe UI")))
+            self.t_size.setValue(tp.get("size", 48))
+            wi = min(range(len(WEIGHTS)), key=lambda k: abs(WEIGHTS[k][0] - int(tp.get("weight", 400))))
+            self.t_weight.setCurrentIndex(wi)
+            self.t_lh.setValue(round(tp.get("line_height", 1.2) * 100))
+            self.t_tr.setValue(tp.get("tracking", 0.0))
+            self.t_italic.setChecked(bool(tp.get("italic")))
+            self.t_align.get(tp.get("align", "left"), self.t_align["left"]).setChecked(True)
+            self.sec_pf.setVisible(len(VO.top_level(self.doc, c.sel)) >= 2 and not art)
             self.sec_shape.setVisible(bool(kinds & {"rect", "polygon", "ellipse", "line"}) and not art)
             self.w_rx.setVisible("rect" in kinds)
             self.w_sides.setVisible("polygon" in kinds or c.tool == "polygon")
@@ -956,6 +1069,8 @@ class VectorView(QWidget):
                 self.sec_shape.setVisible(True)
                 self.w_rx.setVisible(False)
             self.b_topath.setVisible(bool(kinds & {"rect", "polygon", "ellipse", "line"}))
+            if "path" in kinds and any(len(n.get("subs", [])) > 1 for n in nodes if n["type"] == "path"):
+                self.sec_pf.setVisible(not art)  # para «Liberar» un trazado compuesto
             for n in nodes:
                 if n["type"] == "rect":
                     self.f_rx.setValue(n.get("rx", 0.0))
@@ -1032,6 +1147,14 @@ class VectorView(QWidget):
                     tx.set(n, key, value)
         if c.sel:
             self._do("Forma", fn, merge="shape-" + key)
+
+    def _text_prop(self, key: str, value, merge: str = "") -> None:
+        c = self.canvas
+        c.text_defaults[key] = value
+        texts = [n for n in VO.leaves(self.doc, c.sel) if n.get("type") == "text"]
+        if texts:
+            self._do("Texto", lambda tx: [tx.set(n, key, value) for n in texts], merge=merge)
+            c._place_editor()
 
     def canvas_convert(self) -> None:
         self.canvas.convert_to_path()
@@ -1118,7 +1241,7 @@ class VectorView(QWidget):
             it.setIcon(0, I.icon("layers" if n.get("layer") else {"group": "group", "rect": "rect",
                                                                     "ellipse": "ellipse", "polygon": "polygon",
                                                                     "line": "line", "path": "pen",
-                                                                    "image": "image"}.get(n["type"], "info"), 14))
+                                                                    "image": "image", "text": "text"}.get(n["type"], "info"), 14))
             it.setIcon(1, I.icon("eye" if n.get("visible", True) else "eye_off", 14))
             it.setIcon(2, I.icon("lock" if n.get("locked") else "unlock", 14,
                                  T.ACCENT_HOVER if n.get("locked") else T.FAINT))

@@ -6,6 +6,10 @@ import tempfile
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+# sin pantalla (offscreen) Qt no ve las fuentes del sistema y las letras salen como cajas
+_fonts = os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts")
+if os.path.isdir(_fonts):
+    os.environ.setdefault("QT_QPA_FONTDIR", _fonts)
 
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
@@ -15,6 +19,7 @@ from PySide6.QtCore import QPoint, Qt  # noqa: E402
 from PySide6.QtGui import QColor  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 
+import vector_bool as VB  # noqa: E402
 import vector_canvas as VC  # noqa: E402
 import vector_geom as VG  # noqa: E402
 import vector_history as VH  # noqa: E402
@@ -277,7 +282,7 @@ class SvgTest(unittest.TestCase):
         </svg>"""
         g, rep = VS.parse_svg(svg)
         self.assertAlmostEqual(rep.width, 20 * 96 / 25.4, 3)
-        self.assertEqual(rep.ignored.get("texto"), 1)
+        self.assertEqual(rep.texts, 1)
         inner = g["children"][0]["children"]
         self.assertEqual(inner[0]["style"]["fill"], "#FF0000")
         self.assertEqual(inner[0]["style"]["stroke"], "#0000FF")
@@ -401,6 +406,168 @@ class CanvasTest(unittest.TestCase):
         self.c.set_selection([])
         self.drag((5, 150), (350, 260))
         self.assertEqual(self.c.sel, [p["id"]])
+
+
+
+class TextTest(unittest.TestCase):
+    def test_outline_bbox_align_and_bake(self):
+        t = VM.text("Hola\nmundo", 100, 100, size=40)
+        b = VG.node_bbox(t)
+        self.assertLess(b[1], 100)  # las letras suben desde la línea base
+        self.assertGreater(b[3], 100 + 40 * 1.2 - 15)  # la segunda línea está debajo
+        self.assertAlmostEqual(b[0], 100, delta=6)
+        c = dict(t, align="center")
+        bc = VG.node_bbox(c)
+        self.assertAlmostEqual((bc[0] + bc[2]) / 2, 100, delta=1.5)
+        r = dict(t, align="right")
+        self.assertAlmostEqual(VG.node_bbox(r)[2], 100, delta=6)
+        wide = VG.node_bbox(dict(t, tracking=200))
+        self.assertGreater(wide[2] - wide[0], b[2] - b[0] + 10)
+        t["transform"] = VG.mul(VG.rotate(30), VG.scale(2))
+        before = VG.node_bbox(t)
+        t.update(VG.baked(t))
+        self.assertAlmostEqual(t["size"], 80)
+        self.assertTrue(_close(VG.node_bbox(t), before, 1e-6))
+
+    def test_convert_to_outlines_keeps_shape_and_holes(self):
+        t = VM.text("ob", 0, 100, size=100)
+        before = VG.node_bbox(t)
+        h = VH.History()
+        with h.begin("c") as tx:
+            VO.convert_to_path(tx, t)
+        self.assertEqual(t["type"], "path")
+        self.assertNotIn("family", t)
+        self.assertTrue(_close(VG.node_bbox(t), before, 1e-6))
+        self.assertGreaterEqual(len(t["subs"]), 4)  # o: 2 contornos, b: 2 contornos
+        img = VR.render_image(_doc(t), None, 1.0)
+        box = VG.node_bbox(t)
+        # el centro de la «o» es un agujero
+        o = VG.node_bbox({"type": "path", "subs": [t["subs"][0]], "transform": VM.IDENTITY})
+        cx, cy = (o[0] + o[2]) / 2 - box[0], (o[1] + o[3]) / 2 - box[1]
+        self.assertEqual(img.pixelColor(int(cx), int(cy)).alpha(), 0)
+
+    def test_svg_round_trip_and_outlines(self):
+        t = VM.text("Feliz\ncumpleaños & más", 50, 80, VM.style(fill="#AA0000"), family="Arial", size=30,
+                    weight=700, italic=True, align="center", line_height=1.5, tracking=50)
+        d = _doc(t)
+        g, rep = VS.parse_svg(VS.to_svg(d))
+        self.assertEqual(rep.texts, 1)
+        t2 = g["children"][0]["children"][0]
+        for k in ("text", "family", "size", "weight", "italic", "align", "line_height", "x", "y"):
+            self.assertEqual(t2[k], t[k], k)
+        self.assertAlmostEqual(t2["tracking"], 50, places=3)
+        self.assertEqual(t2["style"]["fill"], "#AA0000")
+        out = VS.to_svg(d, outline_text=True)
+        self.assertNotIn("<text", out)
+        self.assertIn("data-pf-text=", out)
+
+    def test_import_tspans_from_other_apps(self):
+        svg = b"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 200">
+          <text transform="translate(20 40)" style="font-family:'Montserrat-Bold', Montserrat;font-size:24px;
+                font-weight:700;fill:#123456"><tspan x="0" y="0">Primera</tspan><tspan x="0" y="30">Segunda</tspan></text>
+          <text x="10" y="150" font-size="12">  suelto   con espacios </text>
+        </svg>"""
+        g, rep = VS.parse_svg(svg)
+        a, b = g["children"]
+        self.assertEqual(a["text"], "Primera\nSegunda")
+        self.assertEqual(a["family"], "Montserrat-Bold")
+        self.assertEqual(a["weight"], 700)
+        self.assertEqual(a["style"]["fill"], "#123456")
+        self.assertEqual(b["text"], "suelto con espacios")
+        self.assertEqual((b["x"], b["y"], b["size"]), (10, 150, 12))
+
+
+class BooleanTest(unittest.TestCase):
+    def _run(self, op, *nodes):
+        d = _doc(*nodes)
+        h = VH.History()
+        with h.begin(op) as tx:
+            nid = VB.apply(tx, d, [n["id"] for n in nodes], op)
+        return d, h, nid
+
+    def test_unite_keeps_curves_accurate(self):
+        a, b = VM.ellipse(0, 0, 50, 50), VM.ellipse(60, 0, 50, 50, VM.style(fill="#00FF00"))
+        d, h, nid = self._run("unite", a, b)
+        kids = VM.layers(d)[0]["children"]
+        self.assertEqual(len(kids), 1)
+        p = kids[0]
+        self.assertEqual(p["style"]["fill"], "#00FF00")  # el de arriba
+        self.assertTrue(_close(VG.world_bbox(d, nid), (-50, -50, 110, 50), 0.15))
+        self.assertLess(len(p["subs"][0]["nodes"]), 24)  # curvas, no cientos de rectas
+        for sub in p["subs"]:
+            for seg in VG.segments(sub):
+                for t in (0.25, 0.5, 0.75):
+                    x, y = VG.cubic_point(seg, t)
+                    r = min(math.hypot(x, y), math.hypot(x - 60, y))
+                    self.assertAlmostEqual(r, 50, delta=0.25)
+        h.undo()
+        self.assertEqual([k["id"] for k in VM.layers(d)[0]["children"]], [a["id"], b["id"]])
+
+    def test_minus_front_intersect_exclude(self):
+        base = VM.rect(0, 0, 100, 100, st=VM.style(fill="#111111"))
+        hole = VM.rect(25, 25, 50, 50, st=VM.style(fill="#222222"))
+        d, _h, nid = self._run("minus_front", base, hole)
+        p = VM.find(d, nid)[0]
+        self.assertEqual(p["style"]["fill"], "#111111")
+        self.assertEqual(sorted(len(s["nodes"]) for s in p["subs"]), [4, 4])  # rectas, sin nodos de más
+        self.assertEqual(VR.hit_test(d, 50, 50, 0.5), None)  # el agujero
+        self.assertEqual(VR.hit_test(d, 10, 10, 0.5), nid)
+        d, _h, nid = self._run("intersect", VM.rect(0, 0, 100, 100), VM.rect(50, 50, 100, 100))
+        self.assertTrue(_close(VG.world_bbox(d, nid), (50, 50, 100, 100), 0.05))
+        d, _h, nid = self._run("intersect", VM.rect(0, 0, 10, 10), VM.rect(50, 50, 10, 10))
+        self.assertIsNone(nid)
+        self.assertEqual(VM.layers(d)[0]["children"], [])
+        d, _h, nid = self._run("exclude", VM.rect(0, 0, 100, 100), VM.rect(50, 50, 100, 100))
+        self.assertEqual(len(VM.find(d, nid)[0]["subs"]), 2)
+
+    def test_boolean_with_text_and_groups(self):
+        t = VM.text("O", 0, 100, size=100)
+        r = VM.rect(-20, 0, 40, 200)
+        g = VM.group([r])
+        d, _h, nid = self._run("minus_front", t, g)
+        self.assertEqual(VM.find(d, nid)[0]["type"], "path")
+
+    def test_compound_and_release(self):
+        a, b = VM.rect(0, 0, 100, 100), VM.ellipse(50, 50, 20, 20)
+        d = _doc(a, b)
+        h = VH.History()
+        with h.begin("c") as tx:
+            nid = VO.make_compound(tx, d, [a["id"], b["id"]])
+        p = VM.find(d, nid)[0]
+        self.assertEqual(len(p["subs"]), 2)
+        self.assertEqual(p["style"]["fill_rule"], "evenodd")
+        self.assertIsNone(VR.hit_test(d, 50, 50, 0.5))
+        with h.begin("r") as tx:
+            ids = VO.release_compound(tx, d, [nid])
+        self.assertEqual(len(ids), 2)
+        self.assertEqual(len(VM.layers(d)[0]["children"]), 2)
+
+
+class TextToolTest(unittest.TestCase):
+    def test_click_type_and_finish(self):
+        c = VC.VectorCanvas()
+        c.resize(800, 600)
+        c.show()
+        doc = VM.new_document(400, 300)
+        c.set_document(doc, VH.History())
+        c.zoom, c.pan = 1.0, [0.0, 0.0]
+        c.set_tool("text")
+        QTest.mouseClick(c, Qt.LeftButton, Qt.NoModifier, QPoint(50, 100))
+        self.assertIsNotNone(c.editor)
+        QTest.keyClicks(c.editor, "Hola")
+        t = VM.layers(doc)[0]["children"][0]
+        self.assertEqual(t["text"], "Hola")  # escribir sustituye el «Texto» de partida
+        self.assertEqual(t["name"], "Hola")
+        self.assertEqual((t["x"], t["y"]), (50, 100))
+        QTest.keyClick(c.editor, Qt.Key_Escape)
+        self.assertIsNone(c.editor)
+        c.set_tool("text")
+        QTest.mouseClick(c, Qt.LeftButton, Qt.NoModifier, QPoint(300, 250))
+        c.editor.selectAll()
+        QTest.keyClick(c.editor, Qt.Key_Delete)
+        c.finish_text_edit()  # un texto vacío no se queda
+        self.assertEqual(len(VM.layers(doc)[0]["children"]), 1)
+        c.close()
 
 
 if __name__ == "__main__":

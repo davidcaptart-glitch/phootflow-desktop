@@ -9,10 +9,10 @@ import copy
 import json
 import math
 
-from PySide6.QtCore import QMimeData, QPointF, QRectF, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QMimeData, QPointF, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import (QBrush, QColor, QCursor, QFont, QGuiApplication, QKeySequence, QPainter, QPainterPath,
                            QPen, QPixmap, QPolygonF)
-from PySide6.QtWidgets import QWidget
+from PySide6.QtWidgets import QPlainTextEdit, QWidget
 
 import theme as T
 import vector_geom as VG
@@ -25,7 +25,8 @@ CLIP_MIME = "application/x-phootflow-vector"
 TOOLS = {  # clave: (nombre, atajo)
     "select": ("Selección", "V"), "direct": ("Selección directa (nodos)", "A"), "pen": ("Pluma", "P"),
     "pencil": ("Lápiz (mano alzada)", "N"), "rect": ("Rectángulo", "M"), "ellipse": ("Elipse", "L"),
-    "polygon": ("Polígono y estrella", "Y"), "line": ("Línea", "\\"), "eyedropper": ("Cuentagotas", "I"),
+    "polygon": ("Polígono y estrella", "Y"), "line": ("Línea", "\\"), "text": ("Texto", "T"),
+    "eyedropper": ("Cuentagotas", "I"),
     "artboard": ("Mesa de trabajo", "Shift+O"), "hand": ("Mano", "H"), "zoom": ("Zoom", "Z"),
 }
 HINTS = {
@@ -39,6 +40,7 @@ HINTS = {
     "ellipse": "Arrastra · Mayús: círculo · Alt: desde el centro",
     "polygon": "Arrastra · Mayús: sin girar · lados y estrella en Propiedades",
     "line": "Arrastra · Mayús: a 45°",
+    "text": "Clic: texto nuevo (la línea base en el clic) · clic en un texto: editarlo · Esc: terminar",
     "eyedropper": "Clic en un objeto: su relleno y trazo pasan a lo elegido",
     "artboard": "Arrastra en vacío: mesa nueva · arrastra una mesa: moverla · asas: tamaño · Supr: quitarla",
     "hand": "Arrastra para desplazar (también Espacio, o el botón central)",
@@ -51,6 +53,43 @@ SNAP_PX = 6
 
 def _pt(p) -> tuple[float, float]:
     return float(p.x()), float(p.y())
+
+
+class _TextEditor(QPlainTextEdit):
+    """Cuadro flotante para escribir el texto: lo que se teclea se ve al momento en el lienzo."""
+
+    def __init__(self, canvas):
+        super().__init__(canvas)
+        self.canvas = canvas
+        self.setObjectName("vecTextEdit")
+        self.setTabChangesFocus(True)
+        self.setStyleSheet(f"QPlainTextEdit#vecTextEdit {{ background: {T.SURFACE}; border: 1px solid {T.ACCENT};"
+                           f" border-radius: 6px; padding: 4px; color: {T.TEXT_STRONG}; font-size: 10.5pt; }}")
+        self.setPlaceholderText("Escribe el texto…  (Esc: terminar)")
+        self._closing = False
+
+    @staticmethod
+    def _closes(e) -> bool:
+        return e.key() == Qt.Key_Escape or (e.key() in (Qt.Key_Return, Qt.Key_Enter)
+                                            and bool(e.modifiers() & Qt.ControlModifier))
+
+    def event(self, e):
+        # Esc y Ctrl+Intro son del cuadro aunque haya un atajo con esa tecla en la ventana
+        if e.type() == QEvent.ShortcutOverride and self._closes(e):
+            e.accept()
+            return True
+        return super().event(e)
+
+    def keyPressEvent(self, e):
+        if self._closes(e):
+            self.canvas.finish_text_edit()
+            return
+        super().keyPressEvent(e)
+
+    def focusOutEvent(self, e):
+        super().focusOutEvent(e)
+        if not self._closing:
+            QTimer.singleShot(0, self.canvas.finish_text_edit)
 
 
 class VectorCanvas(QWidget):
@@ -80,6 +119,9 @@ class VectorCanvas(QWidget):
         self.pan = [0.0, 0.0]
         self.current_style = VM.style(fill="#F50D8A", stroke=None, stroke_w=1.0)
         self.polygon_sides, self.polygon_star = 6, 0.0
+        self.text_defaults = dict(VM.TEXT_DEFAULTS)
+        self.editor: _TextEditor | None = None
+        self.edit_id: str | None = None
         self.align_to = "selection"
         self.drag: dict | None = None
         self.hover: str | None = None
@@ -94,6 +136,7 @@ class VectorCanvas(QWidget):
 
     # ------------------------------------------------------------------ documento y vista
     def set_document(self, doc: dict, history) -> None:
+        self.finish_text_edit()
         self.doc = doc
         self.history = history
         self.sel = []
@@ -132,6 +175,10 @@ class VectorCanvas(QWidget):
     def to_screen(self, x: float, y: float) -> tuple[float, float]:
         return x * self.zoom + self.pan[0], y * self.zoom + self.pan[1]
 
+    def _view_moved(self) -> None:
+        self._place_editor()
+        self.viewChanged.emit()
+
     def set_zoom(self, z: float, anchor: tuple[float, float] | None = None) -> None:
         z = max(0.02, min(64.0, z))
         ax, ay = anchor if anchor else (self.width() / 2, self.height() / 2)
@@ -139,7 +186,7 @@ class VectorCanvas(QWidget):
         self.zoom = z
         self.pan = [ax - wx * z, ay - wy * z]
         self.update()
-        self.viewChanged.emit()
+        self._view_moved()
 
     def fit_rect(self, box, margin: float = 48) -> None:
         if not box:
@@ -150,7 +197,7 @@ class VectorCanvas(QWidget):
         cx, cy = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
         self.pan = [self.width() / 2 - cx * self.zoom, self.height() / 2 - cy * self.zoom]
         self.update()
-        self.viewChanged.emit()
+        self._view_moved()
 
     def fit_all(self) -> None:
         if self.doc is None:
@@ -211,6 +258,7 @@ class VectorCanvas(QWidget):
         if tool == self.tool:
             return
         self.finish_pen()
+        self.finish_text_edit()
         self.drag = None
         self.tool = tool
         if tool != "direct":
@@ -219,7 +267,7 @@ class VectorCanvas(QWidget):
             self.ab_sel = -1
         self.setCursor(QCursor({"hand": Qt.OpenHandCursor, "zoom": Qt.CrossCursor, "pen": Qt.CrossCursor,
                                 "pencil": Qt.CrossCursor, "rect": Qt.CrossCursor, "ellipse": Qt.CrossCursor,
-                                "polygon": Qt.CrossCursor, "line": Qt.CrossCursor,
+                                "polygon": Qt.CrossCursor, "line": Qt.CrossCursor, "text": Qt.IBeamCursor,
                                 "eyedropper": Qt.PointingHandCursor}.get(tool, Qt.ArrowCursor)))
         self.update()
         self.toolChanged.emit(tool)
@@ -311,6 +359,108 @@ class VectorCanvas(QWidget):
                 VO.convert_to_path(tx, n)
         if self.sel:
             self.do("Convertir en trazado", fn)
+
+    def boolean(self, op: str) -> None:
+        import vector_bool as VB
+        if len(VO.top_level(self.doc, self.sel)) < 2:
+            self.message.emit("El Buscatrazos necesita al menos dos objetos")
+            return
+        nid = self.do(VB.OPS[op], lambda tx: VB.apply(tx, self.doc, self.sel, op))
+        self.set_selection([nid] if nid else [])
+        if not nid:
+            self.message.emit("No queda nada: los objetos no tienen área en común")
+
+    def make_compound(self) -> None:
+        if len(self.sel) < 1:
+            return
+        nid = self.do("Trazado compuesto", lambda tx: VO.make_compound(tx, self.doc, self.sel))
+        if nid:
+            self.set_selection([nid])
+        else:
+            self.message.emit("Para un trazado compuesto hacen falta al menos dos formas")
+
+    def release_compound(self) -> None:
+        if self.sel:
+            ids = self.do("Liberar trazado compuesto", lambda tx: VO.release_compound(tx, self.doc, self.sel))
+            self.set_selection(ids or [])
+
+    # ------------------------------------------------------------------ texto
+    def new_text(self, wx: float, wy: float) -> None:
+        st = copy.deepcopy(self.current_style)
+        if not st.get("fill") and not st.get("stroke"):
+            st["fill"] = "#05070F"
+        lx, ly = VG.apply(self._layer_inv(), wx, wy)
+        node = VM.text("Texto", lx, ly, st, **self.text_defaults)
+        self.do("Texto", lambda tx: VO.add_node(tx, self.doc, node, self.active_layer))
+        self.start_text_edit(node["id"], select_all=True)
+
+    def start_text_edit(self, nid: str, select_all: bool = False) -> None:
+        self.finish_text_edit()
+        n, _, _ = VM.find(self.doc, nid)
+        if n is None or n.get("type") != "text":
+            return
+        self.edit_id = nid
+        self.set_selection([nid])
+        ed = _TextEditor(self)
+        ed.setPlainText(n.get("text", ""))
+        if select_all:
+            ed.selectAll()
+        else:
+            ed.moveCursor(ed.textCursor().End)
+        ed.textChanged.connect(self._text_typed)
+        self.editor = ed
+        self._place_editor()
+        ed.show()
+        ed.setFocus()
+        self.message.emit("Escribe el texto · Intro: otra línea · Esc o clic fuera: terminar")
+
+    def _place_editor(self) -> None:
+        if not self.editor or not self.edit_id:
+            return
+        b = VG.world_bbox(self.doc, self.edit_id)
+        n, _, _ = VM.find(self.doc, self.edit_id)
+        if b is None and n is not None:
+            P = VG.mul(VG.parent_matrix(self.doc, n["id"]), n.get("transform", VM.IDENTITY))
+            x, y = VG.apply(P, n["x"], n["y"])
+            b = (x, y, x, y)
+        if b is None:
+            return
+        x0, _ = self.to_screen(b[0], b[1])
+        _, y1 = self.to_screen(b[2], b[3])
+        w, h = 300, 96
+        x = max(6, min(self.width() - w - 6, round(x0)))
+        y = round(y1 + 10)
+        if y + h > self.height() - 6:
+            _, y0 = self.to_screen(b[0], b[1])
+            y = max(6, round(y0 - h - 10))
+        self.editor.setGeometry(x, y, w, h)
+
+    def _text_typed(self) -> None:
+        n, _, _ = VM.find(self.doc, self.edit_id) if self.edit_id else (None, None, -1)
+        if n is None or self.editor is None:
+            return
+        txt = self.editor.toPlainText()
+        vals = {"text": txt}
+        if n.get("name") == VM.text_name(n):  # el nombre sigue al texto mientras no lo cambies a mano
+            vals["name"] = VM.text_name({"text": txt})
+        self.do("Escribir", lambda tx: tx.update(n, vals), merge="text-" + n["id"])
+        self._place_editor()
+
+    def finish_text_edit(self) -> None:
+        ed = self.editor
+        if ed is None:
+            return
+        ed._closing = True
+        self.editor = None
+        nid, self.edit_id = self.edit_id, None
+        ed.hide()
+        ed.deleteLater()
+        n, par, _ = VM.find(self.doc, nid) if (self.doc and nid) else (None, None, -1)
+        if n is not None and not (n.get("text") or "").strip():
+            self.do("Quitar el texto vacío", lambda tx: tx.remove(par["children"], n))
+            self.set_selection([])
+        self.setFocus()
+        self.message.emit(HINTS.get(self.tool, ""))
 
     def copy_selection(self, cut: bool = False) -> None:
         if not self.sel:
@@ -646,8 +796,18 @@ class VectorCanvas(QWidget):
             return
         if e.button() != Qt.LeftButton:
             return
+        if self.editor is not None:
+            self.finish_text_edit()
         mods = e.modifiers()
         tool = self.tool
+        if tool == "text":
+            hit = VR.hit_test(self.doc, wx, wy, self._tol(), deep=True)
+            hn = VM.find(self.doc, hit)[0] if hit else None
+            if hn is not None and hn.get("type") == "text":
+                self.start_text_edit(hit)
+            else:
+                self.new_text(wx, wy)
+            return
         if tool == "zoom":
             self.set_zoom(self.zoom / 2 if mods & Qt.AltModifier else self.zoom * 2, (sx, sy))
             return
@@ -675,7 +835,10 @@ class VectorCanvas(QWidget):
         wx, wy = self.to_world(sx, sy)
         if self.tool == "select":
             hit = VR.hit_test(self.doc, wx, wy, self._tol(), deep=True)
-            if hit:
+            hn = VM.find(self.doc, hit)[0] if hit else None
+            if hn is not None and hn.get("type") == "text":
+                self.start_text_edit(hit)
+            elif hit:
                 self.set_tool("direct")
                 self.set_selection([hit], set())
             return
@@ -1020,7 +1183,7 @@ class VectorCanvas(QWidget):
             delta = QPointF(sx, sy) - d["start_s"]
             self.pan = [d["pan0"][0] + delta.x(), d["pan0"][1] + delta.y()]
             self.update()
-            self.viewChanged.emit()
+            self._view_moved()
         elif mode == "move":
             dx, dy = wx - d["start"][0], wy - d["start"][1]
             if not d["moved"] and math.hypot(sx - d["start_s"].x(), sy - d["start_s"].y()) < 3:
@@ -1330,7 +1493,7 @@ class VectorCanvas(QWidget):
             dx, dy = dy, 0
         self.pan = [self.pan[0] + dx * 0.6, self.pan[1] + dy * 0.6]
         self.update()
-        self.viewChanged.emit()
+        self._view_moved()
 
     # ------------------------------------------------------------------ teclado
     def keyPressEvent(self, e) -> None:
@@ -1396,4 +1559,4 @@ class VectorCanvas(QWidget):
 
     def resizeEvent(self, e) -> None:
         super().resizeEvent(e)
-        self.viewChanged.emit()
+        self._view_moved()

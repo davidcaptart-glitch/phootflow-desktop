@@ -18,6 +18,9 @@ fill_rule). Tipos:
 - line     x1, y1, x2, y2
 - path     subs: [{"nodes": [{"p": [x, y], "i": [x, y], "o": [x, y]}], "closed": bool}]   (el de Graphics)
 - image    x, y, w, h, href (ruta de archivo o data: URI)
+- text     text (con saltos de línea), x, y (línea base de la primera línea, en el punto de anclaje), family, size,
+           weight (100..900), italic, align (left/center/right), line_height (× el tamaño), tracking (milésimas de
+           em, como en Illustrator)
 
 La geometría está en coordenadas locales del nodo; la transformación la lleva al sistema del padre.
 """
@@ -33,9 +36,12 @@ VERSION = 1
 EXT = ".pfvector"
 IDENTITY = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0]
 
-SHAPES = ("rect", "ellipse", "polygon", "line", "path", "image")
+SHAPES = ("rect", "ellipse", "polygon", "line", "path", "image", "text")
 TYPE_NAMES = {"group": "Grupo", "rect": "Rectángulo", "ellipse": "Elipse", "polygon": "Polígono",
-              "line": "Línea", "path": "Trazado", "image": "Imagen"}
+              "line": "Línea", "path": "Trazado", "image": "Imagen", "text": "Texto"}
+TEXT_KEYS = ("text", "x", "y", "family", "size", "weight", "italic", "align", "line_height", "tracking")
+TEXT_DEFAULTS = {"family": "Segoe UI", "size": 48.0, "weight": 400, "italic": False, "align": "left",
+                 "line_height": 1.2, "tracking": 0.0}
 
 DEFAULT_STYLE = {"fill": "#F50D8A", "stroke": None, "stroke_w": 1.0, "cap": "butt", "join": "miter",
                  "dash": [], "fill_rule": "nonzero"}
@@ -100,6 +106,22 @@ def image(href: str, x, y, w, h, name="") -> dict:
               href=href, x=float(x), y=float(y), w=float(w), h=float(h))
     n.pop("style", None)
     return n
+
+
+def text(txt: str, x, y, st=None, name="", **props) -> dict:
+    p = dict(TEXT_DEFAULTS)
+    p.update(props)
+    st = st if st is not None else style(fill="#05070F")
+    n = _node("text", name, st, text=str(txt), x=float(x), y=float(y))
+    n.update(p)
+    if not name:
+        n["name"] = text_name(n)
+    return n
+
+
+def text_name(n: dict) -> str:
+    first = (n.get("text") or "").strip().splitlines()
+    return (first[0][:28] if first else "") or "Texto"
 
 
 def corner(x, y) -> dict:
@@ -230,6 +252,9 @@ def normalize(doc: dict) -> dict:
             st = n.setdefault("style", {})
             for k, v in DEFAULT_STYLE.items():
                 st.setdefault(k, copy.deepcopy(v))
+        if n.get("type") == "text":
+            for k, v in TEXT_DEFAULTS.items():
+                n.setdefault(k, v)
         if par is root and n.get("type") == "group":
             n["layer"] = True
     for a in doc["artboards"]:

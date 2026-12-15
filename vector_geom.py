@@ -16,6 +16,9 @@ import vector_model as VM
 
 KAPPA = 0.5522847498307936  # tiradores de un cuarto de círculo
 
+# Contorno de un texto: lo pone vector_render (necesita las fuentes de Qt). Sin él, una caja aproximada.
+TEXT_OUTLINE = None
+
 # ------------------------------------------------------------------ matrices
 
 
@@ -156,6 +159,14 @@ def shape_subs(n: dict) -> list[dict]:
         return [{"nodes": [_c(n["x1"], n["y1"]), _c(n["x2"], n["y2"])], "closed": False}]
     if t == "path":
         return n.get("subs", [])
+    if t == "text":
+        if TEXT_OUTLINE is not None:
+            return TEXT_OUTLINE(n)
+        lines = (n.get("text") or "").split("\n")
+        w = max(len(x) for x in lines) * n["size"] * 0.55
+        x0 = n["x"] - {"center": w / 2, "right": w}.get(n.get("align"), 0)
+        h = n["size"] * (1 + n.get("line_height", 1.2) * (len(lines) - 1))
+        return rect_subs(x0, n["y"] - n["size"] * 0.8, w, h)
     return []
 
 
@@ -568,6 +579,15 @@ def baked(node: dict) -> dict:
     m = node.get("transform", VM.IDENTITY)
     if t == "group" or is_identity(m):
         return {}
+    if t == "text":  # solo la escala uniforme pasa al tamaño de letra; estirado, se queda en la matriz
+        dc = decompose(m)
+        if abs(dc["skew"]) > 1e-6 or dc["sx"] < 1e-9 or abs(abs(dc["sy"]) - dc["sx"]) > 1e-6 * dc["sx"] \
+                or abs(dc["sx"] - 1) < 1e-9:
+            return {}
+        s = dc["sx"]
+        flip = -1.0 if dc["sy"] < 0 else 1.0
+        return {"transform": mul_all(translate(dc["tx"], dc["ty"]), rotate(dc["angle"]), scale(1.0, flip)),
+                "x": node["x"] * s, "y": node["y"] * s, "size": node["size"] * s}
     if t == "path":
         return {"subs": transform_subs(node["subs"], m), "transform": list(VM.IDENTITY)}
     if t == "line":
@@ -598,9 +618,11 @@ def to_path(node: dict) -> dict:
         return node
     n = {k: copy.deepcopy(v) for k, v in node.items()
          if k not in ("x", "y", "w", "h", "rx", "ry", "cx", "cy", "sides", "star", "angle",
-                      "x1", "y1", "x2", "y2")}
+                      "x1", "y1", "x2", "y2") + VM.TEXT_KEYS}
     n["type"] = "path"
     n["subs"] = copy.deepcopy(shape_subs(node))
+    if node.get("type") == "text":  # los agujeros de las letras (o, a, e…) van por el sentido del contorno
+        n["style"] = dict(n.get("style") or VM.style(), fill_rule="nonzero")
     return n
 
 

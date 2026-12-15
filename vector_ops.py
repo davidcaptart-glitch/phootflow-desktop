@@ -219,7 +219,8 @@ def set_prop(tx, doc: dict, ids, key: str, value) -> None:
 
 
 def convert_to_path(tx, n: dict) -> None:
-    if n.get("type") in ("rect", "ellipse", "polygon", "line"):
+    """Formas y textos → trazado editable (un texto pasa a contornos: ya no necesita la fuente)."""
+    if n.get("type") in ("rect", "ellipse", "polygon", "line", "text"):
         tx.replace(n, VG.to_path(n))
 
 
@@ -268,3 +269,51 @@ def add_layer(tx, doc: dict, above_id: str | None = None) -> str:
             idx = i + 1
     tx.insert(ls, idx, lay)
     return lay["id"]
+
+
+def make_compound(tx, doc: dict, ids) -> str | None:
+    """Trazado compuesto: todos los elegidos en un solo trazado (los que se solapan hacen agujero, par-impar).
+    Como en Illustrator, se queda con el estilo y el sitio del de más abajo."""
+    ids = paint_order(doc, top_level(doc, ids))
+    parts = []
+    for i in ids:
+        n, _, _ = VM.find(doc, i)
+        for x, _, _ in VM.walk(n):
+            if x.get("type") in ("rect", "ellipse", "polygon", "line", "path", "text") and x.get("visible", True):
+                parts.append(x)
+    if len(parts) < 2:
+        return None
+    ref_id = ids[0]
+    ref, par, _ = VM.find(doc, ref_id)
+    Pi = VG.inv(VG.parent_matrix(doc, ref_id))
+    subs = []
+    for x in parts:
+        W = VG.mul(VG.parent_matrix(doc, x["id"]), x.get("transform", VM.IDENTITY))
+        subs += VG.transform_subs(VG.shape_subs(x), VG.mul(Pi, W))
+    st = copy.deepcopy(parts[0].get("style") or VM.style())
+    st["fill_rule"] = "evenodd"
+    node = VM.path(subs, st, "Trazado compuesto")
+    tx.insert(par["children"], par["children"].index(ref), node)
+    delete(tx, doc, ids)
+    return node["id"]
+
+
+def release_compound(tx, doc: dict, ids) -> list[str]:
+    """Liberar: un trazado por cada subtrazado, con el mismo estilo."""
+    out = []
+    for i in top_level(doc, ids):
+        n, par, _ = VM.find(doc, i)
+        if n is None or n.get("type") != "path" or len(n.get("subs", [])) < 2:
+            out.append(i)
+            continue
+        idx = par["children"].index(n)
+        for k, s in enumerate(n["subs"]):
+            st = copy.deepcopy(n.get("style") or VM.style())
+            st["fill_rule"] = "nonzero"
+            p = VM.path([copy.deepcopy(s)], st, f"{n.get('name', 'Trazado')} {k + 1}")
+            p["transform"] = list(n.get("transform", VM.IDENTITY))
+            p["opacity"] = n.get("opacity", 1.0)
+            tx.insert(par["children"], idx + k, p)
+            out.append(p["id"])
+        tx.remove(par["children"], n)
+    return out
