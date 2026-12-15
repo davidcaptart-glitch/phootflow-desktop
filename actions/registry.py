@@ -104,8 +104,8 @@ def load_builtin() -> None:
     global _loaded
     if _loaded:
         return
-    _loaded = True
     from actions import graphics, shell  # noqa: F401  (se registran al importarse)
+    _loaded = True
 
 
 def get(action_id: str) -> Action | None:

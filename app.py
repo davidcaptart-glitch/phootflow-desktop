@@ -25,6 +25,7 @@ import drive as gdrive
 import session_file as SF
 import session_presets as SP
 import session_setup as SSU
+import actions.bind as AB
 import compare as CMP
 import zoomview as Z
 import engine as E
@@ -3019,7 +3020,9 @@ class Shell(QMainWindow):
                 ("crop", "Recortar en Studio", "recorte encuadre", lambda: (self.switch(ENV_STUDIO),
                                                                             self.studio.b_crop.setChecked(True))),
                 ("key", "Licencia", "clave activar", lambda: LIC.show_status(self)),
-                ("refresh", "Buscar actualizaciones", "actualizar version", in_events(lambda: ev.check_update(True)))]
+                ("refresh", "Buscar actualizaciones", "actualizar version", in_events(lambda: ev.check_update(True))),
+                # y las de cada entorno que ya están en el registro común de acciones (actions/)
+                *AB.palette_entries(go=self.switch)]
         UI.CommandPalette(self, acts).show_centered()
 
     def events_photo(self, path: str):

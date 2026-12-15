@@ -114,6 +114,15 @@ python -m unittest discover -s tests   # 397 pruebas, sin fotos reales ni red
 - `theme.py` — QSS: interfaz negro azulado del logo (`#05070F`), lienzo neutro, chips y degradado magenta→violeta.
 - `icons.py` (iconos SVG propios, `icon(nombre)`) y `ui.py` (chips, `ComboChips` ligado a un QComboBox, `SideSheet` ⚙,
   `CommandPalette` Ctrl+K, `FlowLayout`). En Events los controles de siempre guardan el estado; los chips son su cara visible.
+- `actions/` — registro común de acciones (diseño en `docs/academy_arquitectura.md` §4.1). `actions.registry`
+  (sin Qt): `Action` (id estable «graphics.object.group», entorno o «shell», nombre, `kind`, teclas por defecto,
+  `effect`, `undo`, `via` shortcut/menu/host, `repeat`, `palette`, `grant`), `register` (valida), `get`, `actions(env)`,
+  `conflicts(keymap)` (misma tecla en un entorno o contra las del Shell). Cada entorno declara las suyas en
+  `actions/<entorno>.py` (importes explícitos en `load_builtin`). `actions.bind` (Qt): `bind(env, {id: fn}, prepare)`,
+  `install_shortcuts`, `menu_action` (teclas del registro en un QAction), `keys_for` (aquí entrarán los perfiles),
+  `help_rows`, `palette_entries` (Ctrl+K del Shell las añade). Piloto: Graphics (`GraphicsView.action_handlers`;
+  sus atajos, menús con teclas y la ayuda «?» salen del registro). Los demás entornos siguen con sus tuplas.
+  Pruebas en `tests/test_actions.py` (incluida la lista de teclas que Graphics tenía antes).
 - `updater.py` — modos `exe` (sustituye el .exe con un .bat), `source` (descarga `PhootFlow-src.zip`,
   verifica SHA-256, copia encima, pip si cambió `requirements.txt`, reinicia) y `dev` (clon git: solo avisa).
 - `studio.py` / `studio_engine.py` — entorno **Studio** (tipo Lightroom): `StudioView` (biblioteca, lienzo con

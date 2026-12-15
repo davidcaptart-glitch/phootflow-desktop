@@ -19,8 +19,8 @@ import time
 
 import numpy as np
 from PySide6.QtCore import QMimeData, QObject, QPointF, QRectF, QSettings, QSize, Qt, QTimer, QUrl, Signal
-from PySide6.QtGui import (QColor, QIcon, QImage, QKeySequence, QPainter, QPainterPath, QPen,
-                           QPixmap, QShortcut, QTransform)
+from PySide6.QtGui import (QColor, QIcon, QImage, QPainter, QPainterPath, QPen,
+                           QPixmap, QTransform)
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QColorDialog, QComboBox, QDialog,
                                QDialogButtonBox, QDoubleSpinBox, QFileDialog, QFontComboBox, QFormLayout, QFrame,
                                QGraphicsItem, QGraphicsScene, QGraphicsView, QGridLayout, QHBoxLayout, QInputDialog, QLabel,
@@ -29,6 +29,7 @@ from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QColorDial
                                QVBoxLayout,
                                QWidget, QWidgetAction)
 
+import actions.bind as AB
 import engine as E
 import export_formats as EF
 import fx_engine as FX
@@ -2910,6 +2911,7 @@ class GraphicsView(QWidget):
     def _build_menubar(self):
         mb = QMenuBar()
         mb.setNativeMenuBar(False)
+        handlers = self.action_handlers()
 
         def menu(title, entries):
             m = mb.addMenu(title)
@@ -2925,10 +2927,9 @@ class GraphicsView(QWidget):
                     continue
                 txt, fn = e_[0], e_[1]
                 a = m.addAction(txt)
-                if len(e_) > 2 and e_[2]:
-                    a.setShortcut(QKeySequence(e_[2]))
-                    a.setShortcutContext(Qt.WidgetWithChildrenShortcut)
-                    self.addAction(a)
+                if isinstance(fn, str):  # id del registro de acciones: función y teclas de allí
+                    aid, fn = fn, handlers[fn]
+                    AB.menu_action(a, aid, owner=self)
                 a.triggered.connect(fn)
                 out[txt] = a
             return out
@@ -2941,10 +2942,10 @@ class GraphicsView(QWidget):
             ("Abrir de «Míos»…", lambda: self.show_library(4)),
             ("Duplicar diseño", self.duplicate_design), None,
             ("Añadir imagen o logo…", self.add_file), None,
-            ("Guardar", self.save_now, "Ctrl+S"),
-            ("Exportar…", self.export, "Ctrl+E")])
+            ("Guardar", "graphics.file.save"),
+            ("Exportar…", "graphics.file.export")])
         ed = menu("Edición", [
-            ("Deshacer", self.undo, "Ctrl+Z"), ("Rehacer", self.redo, "Ctrl+Y"), None,
+            ("Deshacer", "graphics.edit.undo"), ("Rehacer", "graphics.edit.redo"), None,
             ("Copiar", self.copy), ("Cortar", self.cut), ("Pegar", self.paste), ("Duplicar", self.duplicate),
             ("Eliminar", self.delete), None, ("Seleccionar todo", self.select_all)])
         self.b_undo, self.b_redo = ed["Deshacer"], ed["Rehacer"]
@@ -2971,15 +2972,15 @@ class GraphicsView(QWidget):
         menu("Texto", [("Añadir título", lambda: self.add_text("title")),
                        ("Añadir subtítulo", lambda: self.add_text("subtitle")),
                        ("Añadir texto", lambda: self.add_text("body")), None,
-                       ("Crear contornos", self.outline_text, "Ctrl+Shift+O")])
+                       ("Crear contornos", "graphics.text.outline")])
         menu("Seleccionar", [("Todo", self.select_all), ("Nada", lambda: self.canvas.sc.clearSelection())])
-        vw = menu("Ver", [("Encajar la página", self.canvas.fit, "Ctrl+0"),
-                          ("Tamaño real (100 %)", lambda: self.canvas.set_zoom(1.0), "Ctrl+1"), None,
+        vw = menu("Ver", [("Encajar la página", "graphics.view.fit"),
+                          ("Tamaño real (100 %)", "graphics.view.actual"), None,
                           ("Imán (guías inteligentes)", lambda: None),
-                          ("Retícula y guías…", self.grid_dialog, "Ctrl+'"),
+                          ("Retícula y guías…", "graphics.view.grid"),
                           ("Vista avanzada (herramientas y ayuda a la vista)", lambda: None), None,
-                          ("Páginas en cuadrícula…", self.show_page_grid, "Ctrl+Shift+P"),
-                          ("Pantalla completa", self.toggle_fullscreen, "F11")])
+                          ("Páginas en cuadrícula…", "graphics.view.page_grid"),
+                          ("Pantalla completa", "graphics.view.fullscreen")])
         self.adv_act = vw["Vista avanzada (herramientas y ayuda a la vista)"]
         self.adv_act.setCheckable(True)
         self.adv_act.toggled.connect(self.set_advanced)
@@ -2989,7 +2990,7 @@ class GraphicsView(QWidget):
         self.snap_cb.toggled.connect(lambda on: setattr(self.canvas, "snap_on", on))
         menu("Ventana", [("Propiedades", lambda: self.right_tabs.setCurrentIndex(0)),
                          ("Capas", lambda: self.right_tabs.setCurrentIndex(1)),
-                         ("Información de la capa", self.show_layer_info, "Ctrl+Shift+I"), None,
+                         ("Información de la capa", "graphics.window.layer_info"), None,
                          ("Bibliotecas: diseño y plantillas", lambda: self.show_library(0)),
                          ("Bibliotecas: elementos de internet", lambda: self.show_library(1)),
                          ("Bibliotecas: fotos", lambda: self.show_library(2)),
@@ -2997,7 +2998,7 @@ class GraphicsView(QWidget):
                          ("Bibliotecas: mis diseños", lambda: self.show_library(4)),
                          ("Bibliotecas: marca", lambda: self.show_library(5)),
                          ("Bibliotecas: texto", lambda: self.show_library(6))])
-        menu("Ayuda", [("Atajos de teclado", self.show_shortcuts, "?")])
+        menu("Ayuda", [("Atajos de teclado", "graphics.help.shortcuts")])
         return mb
 
     def show_library(self, i):
@@ -3030,9 +3031,8 @@ class GraphicsView(QWidget):
         q.setClearButtonEnabled(True)
         v.addWidget(q)
         lst = QListWidget()
-        rows = [(k, t) for k, t, _ in self.shortcut_table() if t]
-        for k, t in rows:
-            lst.addItem(f"{t}\t{k.replace('Ctrl', 'Ctrl').replace('Shift', 'Mayús').replace('Delete', 'Supr')}")
+        for t, k in AB.help_rows(("graphics", "shell")):
+            lst.addItem(f"{t}\t{k}")
         v.addWidget(lst, 1)
 
         def filt(txt):
@@ -3164,61 +3164,46 @@ class GraphicsView(QWidget):
             return
         self.taskbar.place()
 
-    def shortcut_table(self):
-        """(teclas, qué hace, función o None si solo es ayuda). Una sola lista para los atajos y su ayuda."""
-        return [
-            ("Ctrl+Z", "Deshacer", None), ("Ctrl+Y", "Rehacer", None), ("Ctrl+Shift+Z", "Rehacer", self.redo),
-            ("Ctrl+C", "Copiar (también al portapapeles de Windows, como imagen)", self.copy),
-            ("Ctrl+X", "Cortar", self.cut), ("Ctrl+V", "Pegar: elementos, imagen, archivos o texto", self.paste),
-            ("Ctrl+D", "Duplicar", self.duplicate), ("Alt+arrastrar", "Duplicar arrastrando", None),
-            ("Delete", "Eliminar", self.delete), ("Backspace", "Eliminar", self.delete),
-            ("Ctrl+A", "Seleccionar todo", self.select_all), ("Escape", "Soltar la selección / volver a Selección",
-                                                               self.escape),
-            ("Ctrl+G", "Agrupar", self.group), ("Ctrl+Shift+G", "Desagrupar", self.ungroup),
-            ("Ctrl+Shift+L", "Bloquear o desbloquear", self.toggle_lock),
-            ("Ctrl+]", "Traer adelante", lambda: self.order("up")), ("Ctrl+[", "Enviar atrás", lambda: self.order("down")),
-            ("Ctrl+Shift+]", "Traer al frente", lambda: self.order("front")),
-            ("Ctrl+Shift+[", "Enviar al fondo", lambda: self.order("back")),
-            ("Ctrl+Up", "Traer adelante", lambda: self.order("up")), ("Ctrl+Down", "Enviar atrás", lambda: self.order("down")),
-            ("Ctrl+Shift+Up", "Traer al frente", lambda: self.order("front")),
-            ("Ctrl+Shift+Down", "Enviar al fondo", lambda: self.order("back")),
-            ("Ctrl+B", "Negrita (en el cuadro de texto: lo seleccionado)", lambda: self.text_style("b")),
-            ("Ctrl+I", "Cursiva", lambda: self.text_style("i")), ("Ctrl+U", "Subrayado", lambda: self.text_style("u")),
-            ("Ctrl+Shift+K", "Mayúsculas", lambda: self.text_style("upper")),
-            ("Ctrl+>", "Letra más grande", lambda: self.text_size(1.1)),
-            ("Ctrl+<", "Letra más pequeña", lambda: self.text_size(1 / 1.1)),
-            ("Ctrl++", "Acercar", lambda: self.zoom_by(1.25)), ("Ctrl+=", "Acercar", lambda: self.zoom_by(1.25)),
-            ("Ctrl+-", "Alejar", lambda: self.zoom_by(0.8)), ("Ctrl+0", "Encajar la página", None),
-            ("Ctrl+1", "Tamaño real (100 %)", None), ("Ctrl+E", "Exportar", None), ("Ctrl+S", "Guardar", None),
-            ("Ctrl+K", "Buscar una acción", None), ("Ctrl+Shift+P", "Páginas en cuadrícula", None),
-            ("Ctrl+Shift+O", "Crear contornos del texto", None), ("F11", "Pantalla completa", None),
-            ("V", "Selección", lambda: self.set_tool("select")), ("A", "Selección directa (nodos)",
-                                                                 lambda: self.set_tool("direct")),
-            ("P", "Pluma", lambda: self.set_tool("pen")), ("T", "Texto", lambda: self.set_tool("text")),
-            ("R", "Rectángulo", lambda: self.set_tool("rect")), ("M", "Rectángulo", lambda: self.set_tool("rect")),
-            ("C", "Círculo / elipse", lambda: self.set_tool("ellipse")),
-            ("L", "Elipse", lambda: self.set_tool("ellipse")), ("H", "Mano", lambda: self.set_tool("hand")),
-            ("Z", "Zoom", lambda: self.set_tool("zoom")),
-            ("Left", "Mover 1 px (Mayús: 10)", lambda: self.nudge(-1, 0)), ("Right", "", lambda: self.nudge(1, 0)),
-            ("Up", "", lambda: self.nudge(0, -1)), ("Down", "", lambda: self.nudge(0, 1)),
-            ("Shift+Left", "", lambda: self.nudge(-10, 0)), ("Shift+Right", "", lambda: self.nudge(10, 0)),
-            ("Shift+Up", "", lambda: self.nudge(0, -10)), ("Shift+Down", "", lambda: self.nudge(0, 10)),
-            ("Rueda", "Desplazar (Mayús: en horizontal)", None), ("Ctrl+rueda", "Zoom", None),
-            ("Espacio+arrastrar", "Mover la vista", None), ("Doble clic", "Escribir en un texto · recortar una foto",
-                                                             None),
-            ("Mayús al escalar", "Libera o fija la proporción", None),
-        ]
+    def action_handlers(self):
+        """Qué hace cada acción de Graphics. Nombre, teclas y tipo están en el registro común (actions/graphics.py):
+        de ahí salen los atajos, los menús, la ayuda («?») y Ctrl+K."""
+        o, ts = self.order, self.text_style
+        return {
+            "graphics.file.save": self.save_now, "graphics.file.export": self.export,
+            "graphics.edit.undo": self.undo, "graphics.edit.redo": self.redo,
+            "graphics.edit.copy": self.copy, "graphics.edit.cut": self.cut, "graphics.edit.paste": self.paste,
+            "graphics.edit.duplicate": self.duplicate, "graphics.edit.delete": self.delete,
+            "graphics.edit.select_all": self.select_all, "graphics.edit.escape": self.escape,
+            "graphics.object.group": self.group, "graphics.object.ungroup": self.ungroup,
+            "graphics.object.lock": self.toggle_lock,
+            "graphics.arrange.forward": lambda: o("up"), "graphics.arrange.backward": lambda: o("down"),
+            "graphics.arrange.front": lambda: o("front"), "graphics.arrange.back": lambda: o("back"),
+            "graphics.text.bold": lambda: ts("b"), "graphics.text.italic": lambda: ts("i"),
+            "graphics.text.underline": lambda: ts("u"), "graphics.text.upper": lambda: ts("upper"),
+            "graphics.text.bigger": lambda: self.text_size(1.1),
+            "graphics.text.smaller": lambda: self.text_size(1 / 1.1),
+            "graphics.text.outline": self.outline_text,
+            "graphics.view.zoom_in": lambda: self.zoom_by(1.25), "graphics.view.zoom_out": lambda: self.zoom_by(0.8),
+            "graphics.view.fit": lambda: self.canvas.fit(), "graphics.view.actual": lambda: self.canvas.set_zoom(1.0),
+            "graphics.view.grid": self.grid_dialog, "graphics.view.page_grid": self.show_page_grid,
+            "graphics.view.fullscreen": self.toggle_fullscreen, "graphics.window.layer_info": self.show_layer_info,
+            "graphics.help.shortcuts": self.show_shortcuts,
+            **{f"graphics.tool.{t}": (lambda t=t: self.set_tool(t))
+               for t in ("select", "direct", "pen", "text", "rect", "ellipse", "hand", "zoom")},
+            **{f"graphics.nudge.{k}{'10' if n == 10 else ''}": (lambda dx=dx * n, dy=dy * n: self.nudge(dx, dy))
+               for k, dx, dy in (("left", -1, 0), ("right", 1, 0), ("up", 0, -1), ("down", 0, 1)) for n in (1, 10)},
+        }
+
+    def _show_editor(self):
+        """Antes de una acción lanzada desde fuera (Ctrl+K, recetas): el editor a la vista, no el inicio."""
+        if self.root_stack.currentWidget() is not self.editor:
+            self.root_stack.setCurrentWidget(self.editor)
 
     def _shortcuts(self):
         # en todo el editor (no solo con el foco en el lienzo): los cuadros de texto y números se quedan sus
         # teclas (Supr, flechas, letras…) porque las piden antes (ShortcutOverride)
-        for k, _, fn in self.shortcut_table():
-            if fn is None:
-                continue
-            s = QShortcut(QKeySequence(k), self.editor, fn)
-            s.setContext(Qt.WidgetWithChildrenShortcut)
-            s.setAutoRepeat(k in ("Left", "Right", "Up", "Down", "Shift+Left", "Shift+Right", "Shift+Up",
-                                  "Shift+Down", "Ctrl+>", "Ctrl+<"))
+        AB.bind("graphics", self.action_handlers(), prepare=self._show_editor)
+        AB.install_shortcuts(self.editor, "graphics")
 
     def zoom_by(self, f):
         z = self.canvas.transform().m11() * f

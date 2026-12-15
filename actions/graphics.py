@@ -13,7 +13,7 @@ def _a(aid, name, keys=(), **kw):
 
 def _doc(aid, name, keys=(), **kw):
     """Cambia el diseño y pasa por el historial (Ctrl+Z lo deshace)."""
-    return _a(aid, name, keys, effect="document", undo="history", **kw)
+    return _a(aid, name, keys, **{"effect": "document", "undo": "history", **kw})
 
 
 def _tool(aid, name, keys, kw=""):

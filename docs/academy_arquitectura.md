@@ -416,7 +416,7 @@ Cada entrega es pequeña, se prueba sola y no deja nada roto.
 | B2 | Biblioteca y fichas | Ventana no modal (Descubrir, Tutoriales, Mi aprendizaje), filtros por entorno, workspace, categoría y nivel, favoritos, «para luego», historial, relacionados; guías en Markdown; botón «Academy» y Ctrl+K | B1 | Media |
 | B3 | Fuentes externas | `sources.py`: plataforma por URL, oEmbed de YouTube por `net`, Instagram y otras solo enlace; atribución; sin red = lo guardado | B1 | Baja-media |
 | B4 | Contenido propio inicial | 10–15 guías escritas sobre funciones que **ya existen** (Events, Studio, Edits, Graphics, Vector) | B2 | Baja (trabajo editorial) |
-| C0 | Registro de acciones | `actions/registry.py` + `bind.py`; piloto Graphics (sus atajos salen del registro, misma conducta); Ctrl+K desde el registro | — | Alta |
+| C0 | Registro de acciones | **Hecho (15/12/2026):** `actions/registry.py` + `bind.py`; piloto Graphics (sus atajos, menús y ayuda salen del registro, mismas teclas); Ctrl+K desde el registro | — | Alta |
 | C1 | Recetas | Formato, validación contra el registro, versiones, duplicar, exportar/importar `.pfrecipe` | B1, C0 | Media |
 | C2 | Editor secuencial | Añadir, reordenar y editar pasos; elegir acción del registro; parámetros por esquema; manual/asistido/automático | C1 | Media |
 | C3 | Más entornos en el registro | Vector, Studio, Edits, luego Flow, Fashion, Events y workspaces | C0 | Alta (repartida) |
