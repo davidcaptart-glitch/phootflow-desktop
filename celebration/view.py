@@ -1127,10 +1127,7 @@ class CelebrationView(QWidget):
         self.p_empty.setVisible(d is None)
         for w in (self.p_summary, self.p_next, self.p_warn):
             w.setVisible(d is not None)
-        while self.steps_row.count():
-            it = self.steps_row.takeAt(0)
-            if it.widget():
-                it.widget().deleteLater()
+        VK.clear_layout(self.steps_row)
         if d is None:
             self.p_page.set_title("Celebration Studio", self.PANEL_SUB)
             self._fill_projects()
