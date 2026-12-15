@@ -347,6 +347,14 @@ python -m unittest discover -s tests   # 397 pruebas, sin fotos reales ni red
   validador. GALLERY y REVIEW por Google Drive (`flow_share.py`, pestaña «Compartir»; `drive.py`: `share_link(role=
   "commenter")`, `unshare`, `update_content`, `trash`, `comments`, `reply`): carpeta con enlace para comentar,
   subida incremental, veredicto de cada comentario, responder/resolver; en `doc["shares"]`, fuera de deshacer.
+  Diagramas: elemento `connector` (from/to), convertido a vectores de Graphics en `FM.flat_elements` (lo pintan
+  todos sin saber de conectores). Presentación a pantalla completa (`Presenter`, F5). Marcas de la biblioteca
+  aplicables (`BrandDialog`, `FM.apply_brand`). Entrega para web y redes (`FR.DELIVERY`). Abrir un recurso en su
+  módulo (`Shell.open_from_flow`).
+  Maquetación de texto (`flow_text.py`): historias en `doc["stories"]` repartidas por marcos de texto enlazados
+  (`reflow` con el maquetado de Graphics; desbordado = + rojo y error `overset` del preflight; `autoflow` añade
+  páginas con un marco por columna), colocar .txt/.md/.docx, estilos de párrafo (`based_on`, modificaciones en
+  `over`) y de carácter (`cs` en los tramos). Un marco = una fuente y un tamaño (límite del motor de Graphics).
   Detalle y pendientes en `docs/flow.md`. Vista: `flow.py` (`FlowView`).
 - `fashion*.py` — entorno **Fashion** (séptimo, `ENV_FASHION`): diseño de prendas. Diseño y fases en
   `docs/fashion_arquitectura.md` (fase 1 hecha; el motor DTF es la fase 6). Sin Qt: `fashion_pattern` (patrones 2D

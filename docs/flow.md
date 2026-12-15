@@ -76,13 +76,14 @@ Lo que **no** hace, a propósito:
 |---|---|
 | 1 Foundation | **Hecha**: módulo en la navegación, modelo, lienzo, elementos, capas, biblioteca, guardado, autoguardado, recuperación, historial, versiones. |
 | 2 Composition | **Hecha en lo básico**: multipágina con dobles páginas, lienzo libre que crece, textos, imágenes, formas, alinear, repartir, imán, márgenes, columnas, cuadrícula, maestras, numeración, maquetar fotos en páginas. Faltan plantillas de documento propias de FLOW (hoy: preajustes + «Abrir en Graphics»). |
-| 3 Creative modules | **Parcial**: álbumes (cubierta y lomo con el fabricante), presentación/diagrama/experiencia como tipos de documento. Pendiente: STORY (secuencias, capítulos, línea temporal), BRAND con interfaz (el modelo de marca existe), conectores de diagrama, modo presentación a pantalla completa. |
-| 4 Ecosystem | **Hecha en lectura y vínculos**: Events (con su análisis), Studio, Edits, Graphics y Vector a la biblioteca; vínculos con aviso de cambios; una página a Graphics. Pendiente: arrastrar desde otro entorno directamente, abrir un recurso en su módulo con doble clic. |
+| 3 Creative modules | **Casi hecha**: álbumes (cubierta y lomo con el fabricante), presentación a pantalla completa (sección 6), diagramas con conectores (sección 6), BRAND con interfaz (sección 6). Pendiente: STORY (secuencias, capítulos, línea temporal). |
+| 4 Ecosystem | **Hecha**: Events (con su análisis), Studio, Edits, Graphics y Vector a la biblioteca; vínculos con aviso de cambios; una página a Graphics; abrir un recurso en su módulo (doble clic en el lienzo o «Abrir en…» en la biblioteca; `Shell.open_from_flow`). Pendiente: arrastrar desde otro entorno directamente a Flow. |
 | 5 Collaboration | **Hecha con Google Drive** (sección 5): GALLERY (el cliente elige favoritas) y REVIEW (aprueba o pide cambios por página). Sin probar con una cuenta real de Drive. |
-| 6 Export & Intelligence | **Hecha la parte de imprenta** (sección 3). Pendiente: DELIVERY con perfiles de calidad para web/redes, sugerencias de composición e IA narrativa con los modelos locales. |
+| 6 Export & Intelligence | **Hecha la imprenta** (sección 3) **y DELIVERY** para pantalla (sección 6). Pendiente: sugerencias de composición e IA narrativa con los modelos locales. |
 
 Pruebas: `tests/test_flow.py` (27: modelo, historial, guardado y recuperación, biblioteca, vínculos, render y
-archivos exportados reales) y `tests/test_flow_share.py` (6: veredictos, publicar/actualizar/papelera, comentarios,
+archivos exportados reales), `tests/test_flow_compose.py` (8: conectores, marca, entrega, presentación, abrir en su
+módulo), `tests/test_flow_text.py` (9: marcos enlazados, reparto, estilos, importar texto) y `tests/test_flow_share.py` (6: veredictos, publicar/actualizar/papelera, comentarios,
 respuestas, favoritas a la biblioteca, guardado en el documento, peticiones de `drive.py` y la pestaña, con un Drive
 en memoria). Selftest del build: documento con foto y vector enlazados, versión, PDF con TrimBox, PDF técnico con
 «CutContour», preflight y el módulo de compartir.
@@ -111,3 +112,70 @@ Decisión de David (diciembre de 2026): se comparte por **Google Drive**, con la
 
 Pendiente: probarlo con una cuenta real de Drive; un PDF de la revisión además de los JPG; aviso de comentarios
 nuevos sin pulsar el botón.
+
+## 6. Diagramas, presentación, marca, entrega y abrir en su módulo
+
+- **Conectores** (`flow_model`: `add_connector`, `connector_points`, `connector_elements`, `refresh_connectors`):
+  elemento `connector` con `from`/`to` (ids de la página), estilo recto, en codo o curvo, flechas al inicio y/o al
+  fin, discontinuo, color, grosor y etiqueta. En el documento solo se guarda la relación; `flat_elements` lo
+  convierte al pintar en vectores de Graphics (línea, flechas, recuadro y texto de la etiqueta, ids `<id>~linea`…),
+  así que lienzo, miniaturas, PDF, SVG, entrega y «Abrir en Graphics» lo pintan sin saber nada de conectores. Sigue
+  a sus extremos al moverlos; varios entre la misma pareja van en carriles paralelos; borrar un extremo borra sus
+  conectores; duplicar página o selección los reasigna a las copias (`remap_ids`). En el lienzo se eligen cerca de
+  la línea, no se mueven ni se escalan a mano. Elementos › Diagrama: «Conectar» (dos seleccionados, en el orden en
+  que se eligieron) y «Encadenar» (varios, de arriba abajo y de izquierda a derecha). Graphics admite ahora `dash`
+  en los trazados vectoriales (múltiplos del grosor).
+- **Presentación** (`Presenter`): F5 desde el principio, Mayús+F5 desde la página actual (botón «Presentar»).
+  → espacio clic avanzan, ← clic derecho retroceden, Inicio/Fin, N notas, B negro, Esc sale y deja el editor en la
+  última página vista. «Avance automático al presentar…» (menú de la página, `page["advance"]` en segundos). Sin
+  guías ni capas técnicas; la siguiente se prepara mientras se ve la actual.
+- **Marca** (`BrandDialog`, `FM.apply_brand`): marcas de la biblioteca (compartidas entre documentos): nombre,
+  paleta, tipografía de títulos y de texto, logotipos (recursos de la biblioteca; «Insertar en la página») y notas
+  de uso; «Desde el kit de Graphics» (corregido: lee `title_font`, `body_font` y `logos` de `marca.json`).
+  Aplicar: tipografías por el papel de cada texto (`role` al crearlo; los antiguos por tamaño y negrita) y, si se
+  marca, colores al más parecido de la paleta (fotos, recursos enlazados, capas técnicas y transparentes no se
+  tocan); se puede deshacer. La paleta del documento sale como colores personalizados del selector de color.
+- **Entrega para pantalla** (`FR.DELIVERY`, `export_delivery_set`; Exportar › «Entrega para web y redes»): web
+  2048 px ≤ 900 KB, web HD 3840 px, Instagram 4:5 y 1:1, historias 9:16, enlace 1200×630, WhatsApp 1600 px y
+  correo 1200 px ≤ 400 KB; varios a la vez, una carpeta por perfil. JPEG sRGB con el perfil incrustado; en los de
+  proporción fija la página se encaja entera sobre su color de fondo o llena el formato recortando; con peso
+  máximo baja la calidad (hasta 60) y avisa si aun así no cabe.
+- **Abrir en su módulo** (`flow.open_targets`, `FlowView.open_in` ← `Shell.open_from_flow`): fotos en Studio (o en
+  Edits si vienen de Edits), diseños en Graphics, vectores y SVG en Vector. Al volver, el vínculo sale como
+  cambiado y «Actualizar vínculo» trae la versión nueva.
+
+Pendiente: STORY; arrastrar desde otro entorno directamente; conectores que salgan de un lado elegido a mano.
+
+## 7. Maquetación de texto: marcos enlazados y estilos (`flow_text.py`)
+
+Funciones de maquetación al estilo de los programas de autoedición (Affinity Publisher, InDesign), con código propio.
+
+- **Historias** (`doc["stories"][id]`): el texto entero de un artículo con sus tramos de formato y su estilo de
+  párrafo; lo muestran uno o varios **marcos** de texto en orden (`frames`, de cualquier página). Cada marco es un
+  texto normal de Graphics con `story`; `reflow` le pone el trozo que cabe, medido con el mismo QTextLayout que lo
+  pinta (líneas enteras), así lienzo, PDF, SVG, entrega y Graphics no saben nada de historias. Se reparte al
+  confirmar cada cambio y en vivo al cambiar el tamaño de un marco (solo se maqueta un trozo algo mayor que lo que
+  cabe: 100 000 caracteres en 50 marcos ≈ 0,14 s).
+- **Desbordado**: si sobra texto, el puerto de salida del último marco sale como + rojo, el panel lo dice y el
+  preflight da error `overset`. «Continuar en páginas» añade páginas (misma maestra) con un marco por columna
+  dentro de los márgenes hasta que quepa (`autoflow`; tras la primera mide cuánto cabe y añade el resto de golpe).
+- **Enlazar**: con el puerto ▸ (abajo a la derecha del marco elegido) y clic en otro marco o en un sitio vacío
+  (crea uno igual); o eligiendo varios y «Enlazar marcos» (en el orden en que se eligieron). Lo que tuvieran los
+  otros marcos se añade al final, nada se pierde; enlazar en medio de la cadena lo intercala (`link_after`).
+  «Desenlazar» saca un marco (el texto pasa a los demás; el último se queda con todo). Borrar un marco no borra
+  texto. Duplicar un marco o una página da un texto suelto con lo que mostraba.
+- **Colocar texto…**: .txt (UTF-8 o Windows), .md (títulos, listas, **negrita**, *cursiva*) o .docx (párrafos,
+  negrita y cursiva; sin tablas ni imágenes) en las columnas de la página, continuando solo.
+- **Estilos de párrafo** (`doc["styles"]["para"]`: fuente, tamaño, negrita, cursiva, color, alineación,
+  interlineado, espaciado, mayúsculas, lista; `based_on` hereda lo que no define). Básicos Cuerpo, Título,
+  Subtítulo, Pie de foto y Cita: en documentos de imprenta en puntos (10 pt el cuerpo, justificado), en los de
+  pantalla relativos a la página. Lo que se cambia a mano en un texto con estilo queda como modificación
+  (`over`, «+» en el panel, ↺ la quita). Cambiar un estilo cambia todos los textos que lo usan. Borrar uno deja a
+  sus textos con su aspecto y a sus hijos heredando de su base. La marca cambia también las fuentes de los estilos.
+- **Estilos de carácter** (`["char"]`: negrita, cursiva, subrayado, tachado, color, tamaño relativo), por palabras
+  en «Editar artículo…» (doble clic en un marco de artículo: todo el texto, estilo de párrafo e importar).
+
+Límite del motor de texto de Graphics: un marco tiene una sola fuente y un solo tamaño, así que el estilo de
+párrafo es del marco o del artículo entero (títulos y destacados van en marcos propios). Pendiente: estilos por
+párrafo dentro de un mismo artículo, ajuste de texto alrededor de fotos, cuadrícula base, tablas, notas al pie,
+índice, combinación de datos, EPUB e IDML.

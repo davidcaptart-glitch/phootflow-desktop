@@ -545,15 +545,15 @@ def new_brand(name: str) -> dict:
 
 
 def brand_from_graphics(cfg_dir: str, name: str = "Marca de Graphics") -> dict:
-    """Marca a partir del kit de Graphics (`diseños/marca.json`): colores, fuentes y logotipo."""
+    """Marca a partir del kit de Graphics (`diseños/marca.json`: colors, title_font, body_font, logos).
+    Los logotipos van en `_logo_paths` para que quien la guarde los añada a la biblioteca."""
     kit = G.load_brand(cfg_dir)
     b = new_brand(name)
     b["colors"] = list(dict.fromkeys(kit.get("colors") or []))
     fonts = kit.get("fonts") or {}
-    b["fonts"] = {"title": fonts.get("title") or kit.get("font_title", ""),
-                  "body": fonts.get("body") or kit.get("font_body", "")}
-    logo = kit.get("logo") or ""
-    if logo and os.path.exists(logo):
-        b["logos"].append(asset_record(logo, "graphics", name="Logotipo")["id"])
-        b["_logo_paths"] = [logo]
+    b["fonts"] = {"title": kit.get("title_font") or fonts.get("title", ""),
+                  "body": kit.get("body_font") or fonts.get("body", "")}
+    logos = [q for q in (kit.get("logos") or []) + ([kit["logo"]] if kit.get("logo") else []) if os.path.exists(q)]
+    b["_logo_paths"] = list(dict.fromkeys(logos))
+    b["logos"] = [asset_record(q, "graphics")["id"] for q in b["_logo_paths"]]
     return b

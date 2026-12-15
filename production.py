@@ -565,6 +565,13 @@ def preflight(doc: dict, profile: dict, cache, target: str = "pdf", fonts: set |
     for s in sp.get("spots", []):
         if target in ("jpg", "png", "tiff"):
             out.append(_issue(WARNING, "spot", f"La tinta plana «{s.get('name')}» se pierde en un archivo de imagen."))
+    for story in (doc.get("stories") or {}).values():     # texto que no cabe en sus marcos (flow_text)
+        if story.get("overflow"):
+            last = next(((i, e["id"]) for i, pg in enumerate(doc["pages"]) for e in pg["elements"]
+                         if story.get("frames") and e.get("id") == story["frames"][-1]), (None, None))
+            out.append(_issue(ERROR, "overset", f"Texto desbordado: «{story.get('text', '')[:40].strip()}…» no "
+                                                "cabe en sus marcos (Texto › Continuar en páginas nuevas, o "
+                                                "enlaza otro marco).", last[0], last[1]))
     order = {ERROR: 0, WARNING: 1, INFO: 2}
     return sorted(out, key=lambda r: (order[r["level"]], r["page"] if r["page"] is not None else -1))
 

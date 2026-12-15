@@ -202,3 +202,86 @@ def export_svg(doc: dict, i: int, path: str, cache) -> str:
 
 def document_json_size(doc: dict) -> int:
     return len(json.dumps(doc, ensure_ascii=False, separators=(",", ":")))
+
+
+# ------------------------------------------------------------------ entrega para pantalla (DELIVERY)
+# Perfiles de pantalla (no de imprenta: para eso está production.py). «size» = lienzo exacto de la red;
+# «long» = lado largo, manteniendo la proporción de la página; «max_kb» = peso máximo (baja la calidad hasta
+# cumplirlo, sin pasar de 60).
+DELIVERY = {
+    "web": {"name": "Web (2048 px, ≤ 900 KB)", "long": 2048, "quality": 88, "max_kb": 900},
+    "web_hd": {"name": "Web HD (3840 px)", "long": 3840, "quality": 90},
+    "ig_post": {"name": "Instagram publicación 4:5 (1080×1350)", "size": (1080, 1350), "quality": 90},
+    "ig_square": {"name": "Instagram cuadrada (1080×1080)", "size": (1080, 1080), "quality": 90},
+    "story": {"name": "Historias y Reels 9:16 (1080×1920)", "size": (1080, 1920), "quality": 90},
+    "link": {"name": "Facebook / LinkedIn / enlace (1200×630)", "size": (1200, 630), "quality": 88},
+    "whatsapp": {"name": "WhatsApp (1600 px)", "long": 1600, "quality": 85},
+    "email": {"name": "Correo (1200 px, ≤ 400 KB)", "long": 1200, "quality": 85, "max_kb": 400},
+}
+
+
+def delivery_size(doc: dict, i: int, prof: dict) -> tuple[int, int]:
+    if prof.get("size"):
+        return tuple(prof["size"])
+    w, h = FM.page_size(doc, doc["pages"][i])
+    k = prof["long"] / max(w, h)
+    return max(1, round(w * k)), max(1, round(h * k))
+
+
+def _srgb_icc() -> bytes:
+    from PIL import ImageCms
+    return ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()
+
+
+def export_delivery(doc: dict, i: int, path: str, cache, prof: dict, fit: str = "contain") -> dict:
+    """Una página como JPEG sRGB (perfil incrustado) para pantalla. `fit`: contain (entera, sobre el color de
+    fondo de la página) o cover (llena el formato recortando lo que sobra, centrado). Devuelve tamaño, calidad y
+    peso finales."""
+    import io
+
+    from PIL import Image
+    import export_formats as EF
+    W, H = delivery_size(doc, i, prof)
+    pw, ph = FM.page_size(doc, doc["pages"][i])
+    k = (max if fit == "cover" else min)(W / pw, H / ph)
+    img = render_page(doc, i, cache, k * 1.5, opaque=True)        # algo más grande: Lanczos lo afina
+    im = Image.fromarray(EF.qimage_to_array(img)).convert("RGB")
+    tw, th = max(1, round(pw * k)), max(1, round(ph * k))
+    im = im.resize((tw, th), Image.LANCZOS)
+    if (tw, th) != (W, H):
+        bg = G.qcolor(doc["pages"][i].get("bg", "#FFFFFF"))
+        canvas = Image.new("RGB", (W, H), (bg.red(), bg.green(), bg.blue()))
+        canvas.paste(im, ((W - tw) // 2, (H - th) // 2))       # cover: coordenadas negativas = recorte
+        im = canvas
+    icc = _srgb_icc()
+    q = int(prof.get("quality", 90))
+    limit = prof.get("max_kb")
+    while True:
+        buf = io.BytesIO()
+        im.save(buf, "JPEG", quality=q, optimize=True, progressive=True, icc_profile=icc, subsampling=0 if q >= 90 else 2)
+        if not limit or buf.tell() <= limit * 1024 or q <= 60:
+            break
+        q -= 5
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    with open(path, "wb") as f:
+        f.write(buf.getvalue())
+    return {"path": path, "w": W, "h": H, "quality": q, "kb": round(buf.tell() / 1024, 1),
+            "over": bool(limit and buf.tell() > limit * 1024)}
+
+
+def export_delivery_set(doc: dict, pages: list[int], folder: str, cache, profiles: list[str],
+                        fit: str = "contain", progress=None) -> list[dict]:
+    """Varias páginas × varios perfiles: <carpeta>/<perfil>/<documento>_p001.jpg."""
+    base = "".join(c if c.isalnum() or c in " -_" else "_" for c in doc.get("name") or "documento").strip() or "documento"
+    out, n, total = [], 0, len(pages) * len(profiles)
+    for key in profiles:
+        prof = DELIVERY[key]
+        for i in pages:
+            if progress:
+                progress(n, total, f"{prof['name']} · página {i + 1}")
+            r = export_delivery(doc, i, os.path.join(folder, key, f"{base}_p{i + 1:03d}.jpg"), cache, prof, fit)
+            r["profile"] = key
+            r["page"] = i
+            out.append(r)
+            n += 1
+    return out

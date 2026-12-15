@@ -31,6 +31,7 @@ import flow_model as FM
 import flow_render as FR
 import flow_share as SH
 import flow_store as FS
+import flow_text as FT
 import graphics_engine as G
 import icons as I
 import production as PR
@@ -113,6 +114,7 @@ class Canvas(QWidget):
         self.sel: list[str] = []
         self.preview = False
         self._drag = None
+        self.linking = None         # id del marco de texto desde cuyo puerto de salida se está enlazando
         self._snap_lines = ([], [])
         self.note = _Notify()
         self.note.ready.connect(self.update)
@@ -177,8 +179,15 @@ class Canvas(QWidget):
         return [e for e in self.elements() if e.get("id") in self.sel]
 
     def hit(self, pt: QPointF) -> dict | None:
-        for el in reversed(self.elements()):
+        els = self.elements()
+        byid = None
+        for el in reversed(els):
             if el.get("hidden") or el.get("locked"):
+                continue
+            if el.get("type") == "connector":      # solo cerca de la línea, no en toda su caja
+                byid = byid or {e["id"]: e for e in els}
+                if FM.distance_to_connector(byid, el, pt.x(), pt.y()) <= 6 / self.scale + el.get("stroke_w", 3):
+                    return el
                 continue
             inv, ok = G.element_transform(el).inverted()
             q = inv.map(pt) if ok else pt
@@ -191,7 +200,7 @@ class Canvas(QWidget):
         if len(self.sel) != 1:
             return None
         el = self.selected()[0] if self.selected() else None
-        if not el or abs(el.get("rot", 0.0)) > 0.01:
+        if not el or abs(el.get("rot", 0.0)) > 0.01 or el.get("type") == "connector":
             return None
         r = self.HANDLE / self.scale
         for name, hx, hy in (("tl", 0, 0), ("tr", 1, 0), ("bl", 0, 1), ("br", 1, 1), ("r", 1, .5), ("b", .5, 1),
@@ -199,6 +208,117 @@ class Canvas(QWidget):
             if abs(pt.x() - (el["x"] + hx * el["w"])) <= r and abs(pt.y() - (el["y"] + hy * el["h"])) <= r:
                 return name
         return None
+
+    # ---------------------------------------------------------- marcos de texto enlazados
+    def _ports(self, el) -> tuple[QRectF, QRectF]:
+        """Puertos de entrada (arriba a la izquierda, fuera del marco) y de salida (abajo a la derecha)."""
+        r = 6.0 / self.scale
+        return (QRectF(el["x"] - 3.2 * r, el["y"] + r, 2 * r, 2 * r),
+                QRectF(el["x"] + el["w"] + 1.2 * r, el["y"] + el["h"] - 3 * r, 2 * r, 2 * r))
+
+    def port_at(self, pt: QPointF):
+        """('out', marco) si se pulsa el puerto de salida de un marco de texto de la página."""
+        if self.preview:
+            return None
+        for el in reversed(self.elements()):
+            if el.get("type") != "text" or el.get("hidden") or el.get("locked") or abs(el.get("rot", 0.0)) > .01:
+                continue
+            story = FT.story_of(self.doc, el)
+            if el["id"] not in self.sel and not (story and story.get("overflow") and story["frames"][-1] == el["id"]):
+                continue
+            if self._ports(el)[1].adjusted(-2 / self.scale, -2 / self.scale, 2 / self.scale,
+                                           2 / self.scale).contains(pt):
+                return ("out", el)
+        return None
+
+    def _paint_threads(self, p):
+        """Puertos, hilos entre marcos de la misma historia y el + rojo del texto desbordado."""
+        doc = self.doc
+        here = {e["id"]: e for e in self.elements()}
+        cos = 1.0 / self.scale
+        f = p.font()
+        f.setPixelSize(max(1, round(11 * cos)))
+        f.setBold(True)
+        p.setFont(f)
+        page_of = {e["id"]: i for i, pg in enumerate(doc["pages"]) for e in pg["elements"]}
+        for el in here.values():
+            if el.get("type") != "text":
+                continue
+            story = FT.story_of(doc, el)
+            selected = el["id"] in self.sel
+            over = bool(story and story.get("overflow") and story["frames"][-1] == el["id"])
+            if not (selected or over):
+                continue
+            pin, pout = self._ports(el)
+            for rect, is_out in ((pin, False), (pout, True)):
+                if not story and not is_out:
+                    continue
+                k = story["frames"].index(el["id"]) if story else 0
+                linked = bool(story) and (k > 0 if not is_out else k < len(story["frames"]) - 1)
+                red = is_out and over
+                p.setPen(QPen(QColor("#e5484d" if red else "#7B2FF7"), 1.2 * cos))
+                p.setBrush(QColor("#ffffff"))
+                p.drawRect(rect)
+                p.setPen(QColor("#e5484d" if red else "#7B2FF7"))
+                p.drawText(rect, Qt.AlignCenter, "+" if red else ("▸" if linked else ""))
+            if story and selected:
+                fr = story["frames"]
+                k = fr.index(el["id"])
+                for a, b in ((k - 1, k), (k, k + 1)):
+                    if a < 0 or b >= len(fr):
+                        continue
+                    ea, eb = here.get(fr[a]), here.get(fr[b])
+                    p.setPen(QPen(QColor(123, 47, 247, 200), 1.2 * cos, Qt.DashLine))
+                    if ea and eb:
+                        p.drawLine(self._ports(ea)[1].center(), self._ports(eb)[0].center())
+                    else:       # el otro marco está en otra página
+                        other = fr[b] if ea else fr[a]
+                        n = page_of.get(other)
+                        anchor = self._ports(ea)[1].center() if ea else self._ports(eb)[0].center()
+                        tip = QPointF(anchor.x() + (28 if ea else -28) * cos, anchor.y())
+                        p.drawLine(anchor, tip)
+                        if n is not None:
+                            p.setPen(QColor("#7B2FF7"))
+                            box = QRectF(tip.x() - (0 if ea else 60 * cos), tip.y() - 8 * cos, 60 * cos, 16 * cos)
+                            p.drawText(box, (Qt.AlignLeft if ea else Qt.AlignRight) | Qt.AlignVCenter,
+                                       f"{'→' if ea else '←'} p. {n + 1}")
+        if self.linking:
+            p.resetTransform()
+            msg = ("Enlazar: haz clic en otro marco de texto, o en un sitio vacío para crear uno igual. "
+                   "Esc cancela.")
+            f.setPixelSize(13)
+            f.setBold(False)
+            p.setFont(f)
+            r = QRectF(12, 10, p.fontMetrics().horizontalAdvance(msg) + 24, 28)
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(123, 47, 247, 230))
+            p.drawRoundedRect(r, 6, 6)
+            p.setPen(QColor("#ffffff"))
+            p.drawText(r, Qt.AlignCenter, msg)
+
+    def _link_click(self, pt: QPointF, j: int):
+        src = self.linking
+        self.linking = None
+        self.unsetCursor()
+        idx = FT._frame_index(self.doc)
+        if src not in idx:
+            return
+        el = self.hit(pt)
+        if el is not None and el.get("type") != "text":
+            return QMessageBox.information(self, "Flow", "Solo se pueden enlazar marcos de texto.")
+        if el is not None and el["id"] == src:
+            return
+        if el is None:          # marco nuevo, igual que el de origen, donde se hizo clic
+            s_el = idx[src][1]
+            el = G.base_el("text", pt.x(), pt.y(), s_el["w"], s_el["h"], text="")
+            self.doc["pages"][j]["elements"].append(el)
+        try:
+            FT.link_after(self.doc, src, el["id"])
+        except ValueError as ex:
+            return QMessageBox.information(self, "Flow", str(ex))
+        self.sel = [el["id"]]
+        self.changed.emit("Enlazar marcos", "")
+        self.selection_changed.emit()
 
     # ---------------------------------------------------------- pintar
     def paintEvent(self, _):
@@ -235,6 +355,12 @@ class Canvas(QWidget):
             p.restore()
         if not self.preview:
             self._paint_selection(p)
+            p.save()
+            p.translate(self.off)
+            p.scale(self.scale, self.scale)
+            p.translate(self.page_origin(self.view.page))
+            self._paint_threads(p)
+            p.restore()
         p.end()
 
     def _paint_guides(self, p, j, w, h):
@@ -318,6 +444,16 @@ class Canvas(QWidget):
         if j != self.view.page:
             self.page_activated.emit(j)
         pt = self.to_page(e.position())
+        if self.linking:
+            self._link_click(pt, self.view.page)
+            self.update()
+            return
+        port = self.port_at(pt)
+        if port:
+            self.linking = port[1]["id"]
+            self.setCursor(Qt.CrossCursor)
+            self.update()
+            return
         h = self.handle_at(pt)
         if h:
             el = self.selected()[0]
@@ -342,7 +478,12 @@ class Canvas(QWidget):
 
     def mouseMoveEvent(self, e):
         if not self._drag:
+            if self.linking:
+                return
             pt = self.to_page(e.position())
+            if self.doc and self.port_at(pt):
+                self.setCursor(Qt.PointingHandCursor)
+                return
             h = self.handle_at(pt) if self.doc else None
             self.setCursor({"tl": Qt.SizeFDiagCursor, "br": Qt.SizeFDiagCursor, "tr": Qt.SizeBDiagCursor,
                             "bl": Qt.SizeBDiagCursor, "l": Qt.SizeHorCursor, "r": Qt.SizeHorCursor,
@@ -357,6 +498,7 @@ class Canvas(QWidget):
         if kind == "move":
             dx, dy = pt.x() - self._drag[1].x(), pt.y() - self._drag[1].y()
             els = self.selected()
+            els = [el for el in els if el.get("type") != "connector"]   # siguen a sus extremos
             for el in els:
                 x0, y0 = self._drag[2][el["id"]]
                 el["x"], el["y"] = x0 + dx, y0 + dy
@@ -390,6 +532,8 @@ class Canvas(QWidget):
             el.update(x=x, y=y, w=max(1.0, w), h=max(1.0, hh))
             if el["type"] == "text":
                 el["h"] = max(el["h"], 1.0)
+                if el.get("story"):         # el texto se reparte mientras se arrastra
+                    FT.reflow(self.doc)
             self.update()
 
     def _snap(self, els) -> tuple[float, float]:
@@ -419,7 +563,9 @@ class Canvas(QWidget):
 
     def mouseDoubleClickEvent(self, e):
         el = self.hit(self.to_page(e.position())) if self.doc else None
-        if el and el["type"] == "text":
+        if el and el["type"] == "text" and el.get("story"):
+            self.view.edit_story()
+        elif el and el["type"] == "text":
             txt, ok = QInputDialog.getMultiLineText(self, "Texto", "Texto ({pagina} y {paginas} numeran):",
                                                     el.get("text", ""))
             if ok:
@@ -428,6 +574,8 @@ class Canvas(QWidget):
                 el["h"] = max(el["h"], G.text_height(el))
                 self.changed.emit("Editar texto", "")
                 self.update()
+        elif el and el.get("asset"):
+            self.view.open_asset(el)
 
     def wheelEvent(self, e):
         if not self.doc:
@@ -460,6 +608,9 @@ class Canvas(QWidget):
                 el["y"] += dy
             self.changed.emit("Mover", "nudge")
             self.selection_changed.emit()
+        elif k == Qt.Key_Escape and self.linking:
+            self.linking = None
+            self.unsetCursor()
         elif k == Qt.Key_Escape:
             self.sel = []
             self.selection_changed.emit()
@@ -556,11 +707,28 @@ class LibraryList(QListWidget):
         if self.view.coll_id and lib.collection(self.view.coll_id):
             m.addAction("Sacar de esta colección", lambda: (lib.remove_from_collection(self.view.coll_id, ids),
                                                              self.view.refresh_library()))
+        if len(ids) == 1 and self.view.open_in:
+            for env, name in open_targets(lib.assets[ids[0]]):
+                m.addAction(f"Abrir en {name}", lambda env=env: self.view.open_in(env, lib.assets[ids[0]]["path"]))
         m.addSeparator()
         m.addAction("Mostrar en el Explorador", lambda: _reveal(lib.assets[ids[0]]["path"]))
         m.addAction("Quitar de la biblioteca (no borra el archivo)",
                     lambda: (lib.remove(ids), self.view.refresh_library()))
         m.exec(self.mapToGlobal(pos))
+
+
+def open_targets(rec: dict) -> list[tuple[str, str]]:
+    """Dónde se puede abrir un recurso para editarlo: [(entorno, nombre)], el primero es el de doble clic.
+    Los entornos son los de app.py (studio, edits, graphics, vector)."""
+    k, mod = rec.get("kind"), rec.get("module")
+    if k in ("photo", "image"):
+        return [("edits", "Edits"), ("studio", "Studio")] if mod == "edits" else [("studio", "Studio"),
+                                                                                 ("edits", "Edits")]
+    if k == "design":
+        return [("graphics", "Graphics")]
+    if k == "vector":
+        return [("vector", "Vector")]
+    return []
 
 
 def _reveal(path: str):
@@ -588,6 +756,7 @@ class FlowView(QWidget):
         self.smart_id = ""
         self._thumbs: dict = {}
         self._loading = False
+        self.open_in = None     # app.py: open_in(entorno, ruta) abre un recurso en su módulo
         self.autosave_timer = QTimer(self, singleShot=True, interval=AUTOSAVE_MS, timeout=self._autosave)
 
         v = QVBoxLayout(self)
@@ -602,7 +771,8 @@ class FlowView(QWidget):
         for seq, fn in (("Ctrl+Z", self.undo), ("Ctrl+Y", self.redo), ("Ctrl+Shift+Z", self.redo),
                         ("Ctrl+S", self.save_now), ("Ctrl+D", self.duplicate_sel), ("Ctrl+G", self.group_sel),
                         ("Ctrl+Shift+G", self.ungroup_sel), ("Ctrl+0", lambda: self.canvas.fit()),
-                        ("Ctrl+E", self.export_dialog)):
+                        ("Ctrl+E", self.export_dialog), ("F5", self.present),
+                        ("Shift+F5", lambda: self.present(True))):
             QShortcut(QKeySequence(seq), self.editor, fn)
         self._compact()
         self.refresh_home()
@@ -800,6 +970,7 @@ class FlowView(QWidget):
 
     def load_doc(self, doc: dict, path: str):
         self.doc, self.path = doc, path
+        FT.ensure_styles(doc)
         self.hist = FH.History(doc)
         if os.path.exists(path) and FS.recovery(path) is None:
             self.hist.mark_saved()
@@ -817,6 +988,7 @@ class FlowView(QWidget):
         self._update_state()
         self.check_links(quiet=True)
         self.refresh_shares()
+        self.refresh_brand()
         QTimer.singleShot(0, self.canvas.fit)
 
     def go_home(self):
@@ -873,6 +1045,10 @@ class FlowView(QWidget):
         self.c_preview = UI.chip("Vista previa", "eye", "Sin guías ni capas técnicas, recortado a la página")
         self.c_preview.toggled.connect(lambda on: (setattr(self.canvas, "preview", on), self.canvas.update()))
         th.addWidget(self.c_preview)
+        b = _btn("Presentar", "ghost", "Pantalla completa desde el principio (F5) o desde esta página (Mayús+F5)",
+                 "eye")
+        b.clicked.connect(lambda: self.present())
+        th.addWidget(b)
         b = _btn("Preflight", "ghost", "Revisar para imprenta con el perfil del fabricante", "check")
         b.clicked.connect(lambda: self.preflight_dialog("pdf", ask=False))
         th.addWidget(b)
@@ -1299,6 +1475,7 @@ class FlowView(QWidget):
         m.addAction("Renombrar…", self._rename_page)
         m.addAction("Sección…", self._page_section)
         m.addAction("Notas de la página…", self._page_notes)
+        m.addAction("Avance automático al presentar…", self._page_advance)
         m.addAction("Abrir esta página en Graphics", self.send_to_graphics)
         m.exec(self.pages_list.mapToGlobal(pos))
 
@@ -1324,6 +1501,22 @@ class FlowView(QWidget):
         if ok:
             pg["notes"] = t
             self.commit("Notas")
+
+    def _page_advance(self):
+        pg = self.doc["pages"][self.page]
+        v, ok = QInputDialog.getDouble(self, "Presentación", "Pasar a la siguiente tras (segundos; 0 = con la "
+                                       "tecla o el clic):", float(pg.get("advance", 0)), 0, 3600, 1)
+        if ok:
+            pg["advance"] = v
+            self.commit("Avance automático")
+
+    def present(self, from_current: bool = False):
+        """Presentación a pantalla completa (F5 desde el principio, Mayús+F5 desde esta página)."""
+        if not self.doc:
+            return
+        self._presenter = Presenter(self, self.page if from_current else 0)
+        self._presenter.showFullScreen()
+        self._presenter.activateWindow()
 
     def edit_masters(self):
         """Las maestras se editan como páginas temporales: se copian a una página, se edita y se devuelven."""
@@ -1415,6 +1608,51 @@ class FlowView(QWidget):
             g.addWidget(b, n // 2, n % 2)
         v.addLayout(g)
         v.addSpacing(8)
+        v.addWidget(_label("TEXTO LARGO Y ARTÍCULOS", "blockTitle"))
+        g = QGridLayout()
+        items = (("Colocar texto…", "Un .txt, .md o .docx en las columnas de la página; sigue solo en páginas "
+                                    "nuevas hasta que quepa todo", self.place_text_file),
+                 ("Marco de artículo", "Marco de texto dentro de los márgenes que puede continuar en otros",
+                  self.add_story_frame),
+                 ("Enlazar marcos", "El texto corre de un marco al siguiente, en el orden en que los elegiste "
+                                    "(o con el puerto ▸ de abajo a la derecha del marco)", self.link_selected),
+                 ("Desenlazar", "Saca el marco elegido de su artículo: el texto pasa a los demás",
+                  self.unlink_selected),
+                 ("Continuar en páginas", "Añade páginas con marcos en columnas hasta que quepa el texto "
+                                          "desbordado (+ rojo)", self.autoflow_selected),
+                 ("Estilos de texto…", "Estilos de párrafo y de carácter del documento", self.styles_dialog))
+        for n, (t, tip, fn) in enumerate(items):
+            b = _btn(t, "small", tip)
+            b.clicked.connect(fn)
+            g.addWidget(b, n // 2, n % 2)
+        v.addLayout(g)
+        v.addSpacing(8)
+        v.addWidget(_label("MARCA", "blockTitle"))
+        h = QHBoxLayout()
+        self.brand_lbl = _label("", "meta")
+        h.addWidget(self.brand_lbl, 1)
+        b = _btn("Marcas…", "small", "Identidad visual: colores, tipografías y logotipos; aplicarla al documento",
+                 "palette")
+        b.clicked.connect(self.brand_dialog)
+        h.addWidget(b)
+        v.addLayout(h)
+        v.addSpacing(8)
+        v.addWidget(_label("DIAGRAMA", "blockTitle"))
+        h = QHBoxLayout()
+        self.conn_style = QComboBox()
+        for k, n in FM.CONNECTOR_STYLES.items():
+            self.conn_style.addItem(n, k)
+        self.conn_style.setCurrentIndex(1)
+        h.addWidget(self.conn_style)
+        b = _btn("Conectar", "small", "Une los dos elementos seleccionados (el primero que elegiste → el segundo). "
+                                       "El conector los sigue al moverlos.")
+        b.clicked.connect(self.connect_selected)
+        h.addWidget(b)
+        b = _btn("Encadenar", "small", "Une los seleccionados en orden, de arriba abajo y de izquierda a derecha")
+        b.clicked.connect(lambda: self.connect_selected(chain=True))
+        h.addWidget(b)
+        v.addLayout(h)
+        v.addSpacing(8)
         v.addWidget(_label("CAPAS TÉCNICAS (no se imprimen con el arte)", "blockTitle"))
         g = QGridLayout()
         tech = (("Corte rectangular", lambda: self.add_tech("cut", "rect")),
@@ -1434,6 +1672,161 @@ class FlowView(QWidget):
         v.addLayout(g)
         v.addStretch(1)
         return w
+
+    # ---------------------------------------------------------- texto largo
+    def _story_sel(self):
+        el = self._sel1()
+        return (el, FT.story_of(self.doc, el)) if el and el.get("type") == "text" else (el, None)
+
+    def place_text_file(self, path: str | None = None):
+        if not self.doc:
+            return
+        if not path:
+            path, _ = QFileDialog.getOpenFileName(self, "Colocar texto", "", "Texto (*.txt *.md *.markdown *.docx)")
+        if not path:
+            return
+        try:
+            text, runs = FT.read_text_file(path)
+        except Exception as ex:
+            return QMessageBox.warning(self, "Flow", f"No se pudo leer el texto:\n{ex}")
+        if not text.strip():
+            return QMessageBox.information(self, "Flow", "El archivo no tiene texto.")
+        before = len(self.doc["pages"])
+        st = FT.place_story(self.doc, self.page, text, runs)
+        self.canvas.sel = st["frames"][:1]
+        self.commit("Colocar texto")
+        self.refresh_pages()
+        self.refresh_props()
+        self.canvas.update()
+        added = len(self.doc["pages"]) - before
+        if added:
+            QMessageBox.information(self, "Flow", f"El texto continúa en {added} página(s) nueva(s)"
+                                    + (", pero aún no cabe todo (+ rojo)." if st.get("overflow") else "."))
+
+    def add_story_frame(self):
+        if not self.doc:
+            return
+        w, h = FM.page_size(self.doc, self.doc["pages"][self.page])
+        t, r, b, l = FM.margins(self.doc, self.page)
+        cols = FM.column_guides(self.doc, self.page)
+        x0, x1 = cols[0] if cols else (l, w - r)
+        _, fr = FT.new_story(self.doc, self.page, "Escribe o coloca aquí el texto del artículo.", x0, t, x1 - x0,
+                             h - t - b)
+        self._added(fr, "Marco de artículo")
+
+    def link_selected(self):
+        if not self.doc:
+            return
+        order = {i: n for n, i in enumerate(self.canvas.sel)}
+        ids = [e["id"] for e in sorted(self.canvas.selected(), key=lambda e: order.get(e["id"], 0))
+               if e.get("type") == "text"]
+        if len(ids) < 2:
+            return QMessageBox.information(self, "Flow", "Elige dos o más marcos de texto (Mayús+clic), en el orden "
+                                                         "en que debe correr el texto. Entre páginas: usa el "
+                                                         "puerto ▸ del marco y haz clic en el otro.")
+        try:
+            FT.link_frames(self.doc, ids)
+        except ValueError as ex:
+            return QMessageBox.information(self, "Flow", str(ex))
+        self.commit("Enlazar marcos")
+        self.refresh_props()
+        self.canvas.update()
+
+    def unlink_selected(self):
+        el, story = self._story_sel()
+        if not story:
+            return QMessageBox.information(self, "Flow", "Elige un marco enlazado.")
+        FT.unlink_frame(self.doc, el["id"])
+        self.commit("Desenlazar marco")
+        self.refresh_props()
+        self.canvas.update()
+
+    def autoflow_selected(self):
+        el, story = self._story_sel()
+        stories = [story] if story else FT.overflowing(self.doc)
+        if not stories:
+            return QMessageBox.information(self, "Flow", "No hay texto desbordado.")
+        added = sum(FT.autoflow(self.doc, st["id"]) for st in stories)
+        self.commit("Continuar texto en páginas nuevas")
+        self.refresh_pages()
+        self.refresh_props()
+        self.canvas.update()
+        left = [st for st in stories if st.get("overflow")]
+        QMessageBox.information(self, "Flow", f"{added} página(s) añadida(s)."
+                                + (" Aún queda texto: un marco es demasiado pequeño para una línea." if left else ""))
+
+    def styles_dialog(self):
+        if self.doc:
+            dlg = TextStylesDialog(self)
+            dlg.exec()
+            if dlg.changed:
+                self.commit("Estilos de texto")
+            self.refresh_props()
+            self.canvas.update()
+
+    def edit_story(self):
+        el, story = self._story_sel()
+        if not story:
+            return
+        dlg = StoryEditor(self, story)
+        if dlg.exec():
+            text, runs = dlg.result_text()
+            FT.set_story_text(self.doc, story, text, runs)
+            if dlg.pstyle() != story.get("pstyle", ""):
+                FT.set_para_style(self.doc, story, dlg.pstyle() or None)
+            self.commit("Editar artículo")
+            self.refresh_props()
+            self.canvas.update()
+
+    def _set_pstyle(self):
+        if self._loading:
+            return
+        sid = self.p_pstyle.currentData()
+        for el in self.canvas.selected():
+            if el.get("type") == "text":
+                FT.set_para_style(self.doc, FT.story_of(self.doc, el) or el, sid or None)
+        self.commit("Estilo de párrafo")
+        self.refresh_props()
+        self.canvas.update()
+
+    def _clear_over(self):
+        for el in self.canvas.selected():
+            if el.get("type") == "text":
+                FT.clear_overrides(self.doc, FT.story_of(self.doc, el) or el)
+        self.commit("Volver al estilo")
+        self.refresh_props()
+        self.canvas.update()
+
+    def brand_dialog(self):
+        if self.doc:
+            BrandDialog(self).exec()
+            self.refresh_brand()
+
+    def refresh_brand(self):
+        b = (self.doc or {}).get("brand") or {}
+        if hasattr(self, "brand_lbl"):
+            self.brand_lbl.setText(f"Marca: {b['name']}" if b.get("name") else "Sin marca aplicada")
+
+    def connect_selected(self, chain: bool = False):
+        if not self.doc:
+            return
+        sel = [e for e in self.canvas.selected() if e.get("type") != "connector"]
+        if len(sel) < 2 or (len(sel) > 2 and not chain):
+            return QMessageBox.information(self, "Flow", "Selecciona dos elementos (Mayús+clic) para unirlos"
+                                           + (", o varios para encadenarlos." if chain else "."))
+        if chain:
+            sel.sort(key=lambda e: (round(G.bbox(e)[1] / 40), G.bbox(e)[0]))
+        else:   # en el orden en que se eligieron
+            order = {i: n for n, i in enumerate(self.canvas.sel)}
+            sel.sort(key=lambda e: order.get(e["id"], 0))
+        new = []
+        for a, b in zip(sel, sel[1:]):
+            c = FM.add_connector(self.doc, self.page, a["id"], b["id"], self.conn_style.currentData())
+            new.append(c["id"])
+        self.canvas.sel = new[-1:]
+        self.commit("Conectar")
+        self.refresh_props()
+        self.canvas.update()
 
     def _center_el(self, el):
         w, h = FM.page_size(self.doc, self.doc["pages"][self.page])
@@ -1645,6 +2038,31 @@ class FlowView(QWidget):
         rb.addWidget(self.p_bold)
         rb.addWidget(self.p_italic)
         rb.addWidget(self.p_color)
+        ps = QHBoxLayout()
+        self.p_pstyle = QComboBox()
+        self.p_pstyle.setToolTip("Estilo de párrafo. Cambiar el estilo cambia todos los textos que lo usan; "
+                                 "lo que cambies a mano queda como modificación (+)")
+        self.p_pstyle.activated.connect(lambda _: self._set_pstyle())
+        self.p_reset = _btn("↺", "small", "Quitar las modificaciones a mano: volver al estilo")
+        self.p_reset.setFixedWidth(30)
+        self.p_reset.clicked.connect(self._clear_over)
+        b = _btn("…", "small", "Estilos de texto del documento")
+        b.setFixedWidth(30)
+        b.clicked.connect(self.styles_dialog)
+        ps.addWidget(self.p_pstyle, 1)
+        ps.addWidget(self.p_reset)
+        ps.addWidget(b)
+        self.story_row = QWidget()
+        sr = QHBoxLayout(self.story_row)
+        sr.setContentsMargins(0, 0, 0, 0)
+        self.p_story = _label("", "meta")
+        self.p_story.setWordWrap(True)
+        b = _btn("Editar artículo…", "small", "Todo el texto del artículo, con estilos de carácter (doble clic)")
+        b.clicked.connect(self.edit_story)
+        sr.addWidget(self.p_story, 1)
+        sr.addWidget(b)
+        tf.addRow("Párrafo", ps)
+        tf.addRow(self.story_row)
         tf.addRow(self.p_text)
         tf.addRow("Fuente", self.p_font)
         tf.addRow("Tamaño", self.p_size)
@@ -1670,6 +2088,41 @@ class FlowView(QWidget):
         sf.addRow("Grosor", self.p_sw)
         sf.addRow("Esquinas", self.p_radius)
         v.addWidget(self.shape_box)
+        # conector
+        self.conn_box = QFrame()
+        cf = QFormLayout(self.conn_box)
+        cf.setContentsMargins(0, 0, 0, 0)
+        self.p_cstyle = QComboBox()
+        for k, n in FM.CONNECTOR_STYLES.items():
+            self.p_cstyle.addItem(n, k)
+        self.p_cstyle.currentIndexChanged.connect(
+            lambda _: self._set_conn("style", self.p_cstyle.currentData(), "Estilo del conector"))
+        self.p_cstroke = QPushButton()
+        self.p_cstroke.clicked.connect(lambda: self._pick_color("stroke"))
+        self.p_csw = QDoubleSpinBox()
+        self.p_csw.setRange(0.5, 200)
+        self.p_csw.editingFinished.connect(lambda: self._set_conn("stroke_w", self.p_csw.value(), "Grosor"))
+        arrows = QHBoxLayout()
+        self.p_ca0 = QCheckBox("Inicio")
+        self.p_ca0.toggled.connect(lambda on: self._set_conn("arrow_start", on, "Flecha"))
+        self.p_ca1 = QCheckBox("Fin")
+        self.p_ca1.toggled.connect(lambda on: self._set_conn("arrow_end", on, "Flecha"))
+        self.p_cdash = QCheckBox("Discontinuo")
+        self.p_cdash.toggled.connect(lambda on: self._set_conn("dash", on, "Discontinuo"))
+        for b in (self.p_ca0, self.p_ca1, self.p_cdash):
+            arrows.addWidget(b)
+        self.p_clabel = QLineEdit()
+        self.p_clabel.setPlaceholderText("Etiqueta (opcional)")
+        self.p_clabel.editingFinished.connect(lambda: self._set_conn("label", self.p_clabel.text(), "Etiqueta"))
+        b = _btn("Invertir sentido", "small")
+        b.clicked.connect(self._flip_conn)
+        cf.addRow("Estilo", self.p_cstyle)
+        cf.addRow("Color", self.p_cstroke)
+        cf.addRow("Grosor", self.p_csw)
+        cf.addRow("Flechas", arrows)
+        cf.addRow("Etiqueta", self.p_clabel)
+        cf.addRow("", b)
+        v.addWidget(self.conn_box)
         # imagen / recurso
         self.asset_box = QFrame()
         af = QVBoxLayout(self.asset_box)
@@ -1761,7 +2214,24 @@ class FlowView(QWidget):
         is_text = bool(el and el["type"] == "text")
         self.text_box.setVisible(is_text)
         if is_text:
-            if self.p_text.toPlainText() != el.get("text", ""):
+            story = FT.story_of(self.doc, el)
+            target = story or el
+            self.p_pstyle.clear()
+            self.p_pstyle.addItem("— Sin estilo —", "")
+            for st in FT.styles(self.doc)["para"]:
+                mod = target.get("pstyle") == st["id"] and target.get("over")
+                self.p_pstyle.addItem(st["name"] + (" +" if mod else ""), st["id"])
+            self.p_pstyle.setCurrentIndex(max(0, self.p_pstyle.findData(target.get("pstyle", ""))))
+            self.p_reset.setEnabled(bool(target.get("pstyle") and target.get("over")))
+            self.story_row.setVisible(bool(story))
+            self.p_text.setVisible(not story)
+            if story:
+                k = story["frames"].index(el["id"]) + 1
+                self.p_story.setText(f"Marco {k} de {len(story['frames'])} del artículo · "
+                                     f"{len(story.get('text', '').split())} palabras"
+                                     + (" · <span style='color:#e5484d'>texto desbordado</span>"
+                                        if story.get("overflow") else ""))
+            elif self.p_text.toPlainText() != el.get("text", ""):
                 self.p_text.setPlainText(el.get("text", ""))
             self.p_font.setCurrentFont(QFont(el.get("font", "Segoe UI")))
             self.p_size.setValue(float(el.get("size", 12)))
@@ -1776,6 +2246,18 @@ class FlowView(QWidget):
             self._swatch(self.p_stroke, el.get("stroke", ""))
             self.p_sw.setValue(float(el.get("stroke_w", 0)))
             self.p_radius.setValue(float(el.get("radius", 0)))
+        is_conn = bool(el and el["type"] == "connector")
+        self.conn_box.setVisible(is_conn)
+        if is_conn:
+            self.p_cstyle.setCurrentIndex(max(0, self.p_cstyle.findData(el.get("style", "elbow"))))
+            self._swatch(self.p_cstroke, el.get("stroke", "#05070F"))
+            self.p_csw.setValue(float(el.get("stroke_w", 3)))
+            self.p_ca0.setChecked(bool(el.get("arrow_start")))
+            self.p_ca1.setChecked(bool(el.get("arrow_end", True)))
+            self.p_cdash.setChecked(bool(el.get("dash")))
+            self.p_clabel.setText(el.get("label", ""))
+        for s in (*self.p_geo.values(), self.p_rot):
+            s.setEnabled(s.isEnabled() and not is_conn)
         rec = self.doc["assets"].get((el or {}).get("asset") or "")
         is_img = bool(el and el["type"] == "image")
         self.asset_box.setVisible(is_img)
@@ -1792,7 +2274,8 @@ class FlowView(QWidget):
                 self.p_asset.setText("Marco vacío: arrastra aquí un recurso de la biblioteca.")
                 self.b_update_link.setEnabled(False)
             self.p_zoom.setValue(float(el.get("zoom", 1.0)))
-        self.p_title.setText({"text": "TEXTO", "shape": "FORMA", "image": "IMAGEN / RECURSO", "vector": "TRAZADO"}
+        self.p_title.setText({"text": "TEXTO", "shape": "FORMA", "image": "IMAGEN / RECURSO", "vector": "TRAZADO",
+                              "connector": "CONECTOR"}
                              .get(el["type"], "ELEMENTO") + (f" · {PR.TECH[el['tech']][0]}" if el.get("tech") else "")
                              if el else (f"{len(sel)} ELEMENTOS" if sel else "PÁGINA"))
         self.layers.blockSignals(True)
@@ -1838,10 +2321,33 @@ class FlowView(QWidget):
         for el in self.canvas.selected():
             if k in ("font", "bold", "italic", "align", "color") and el["type"] != "text":
                 continue
-            el[k] = v
+            if el["type"] == "text" and k in FT.PARA_KEYS:
+                story = FT.story_of(self.doc, el)
+                FT.set_text_prop(self.doc, story or el, k, v)   # con estilo: queda como modificación
+                if story:
+                    continue
+            else:
+                el[k] = v
             if el["type"] == "text":
                 el["h"] = max(el["h"], G.text_height(el))
         self.commit(label, k)
+        self.refresh_props()
+        self.canvas.update()
+
+    def _set_conn(self, k, v, label):
+        if self._loading:
+            return
+        for el in self.canvas.selected():
+            if el["type"] == "connector":
+                el[k] = v
+        self.commit(label, "conn-" + k)
+        self.canvas.update()
+
+    def _flip_conn(self):
+        for el in self.canvas.selected():
+            if el["type"] == "connector":
+                el["from"], el["to"] = el["to"], el["from"]
+        self.commit("Invertir conector")
         self.canvas.update()
 
     def _set_text_size(self):
@@ -1862,6 +2368,8 @@ class FlowView(QWidget):
         if not sel:
             return
         cur = sel[0].get(key) or "#000000"
+        for n, col in enumerate(((self.doc or {}).get("brand") or {}).get("colors", [])[:16]):
+            QColorDialog.setCustomColor(n, QColor(col[:7]))     # la paleta de la marca, a mano
         c = QColorDialog.getColor(QColor(cur[:7]), self, "Color", QColorDialog.ShowAlphaChannel)
         if c.isValid():
             self._set_prop(key, c.name() if c.alpha() == 255 else c.name() + f"{c.alpha():02X}", "Color")
@@ -1922,15 +2430,13 @@ class FlowView(QWidget):
         if not self.doc or not self.canvas.sel:
             return
         pg = self.doc["pages"][self.page]
-        new, groups = [], {}
         d = 20 / max(self.canvas.scale, 1e-6)
-        for el in self.canvas.selected():
-            c = copy.deepcopy(el)
-            c["id"] = G.new_id()
+        copies = copy.deepcopy(self.canvas.selected())
+        FM.remap_ids(copies)
+        new = []
+        for c in copies:
             c["x"] += d
             c["y"] += d
-            if c.get("group"):
-                c["group"] = groups.setdefault(c["group"], G.new_id())
             pg["elements"].append(c)
             new.append(c["id"])
         self.canvas.sel = new
@@ -1974,6 +2480,19 @@ class FlowView(QWidget):
         el = FM.add_frame(self.doc, self.page, x, y, bw, bh, asset=rec["id"],
                           path=rec["path"] if is_raster else "", name=rec["name"])
         self._added(el, "Colocar recurso")
+
+    def open_asset(self, el: dict):
+        """Doble clic en un recurso del lienzo: abrirlo en su módulo. Al volver, Flow avisa de que el vínculo cambió
+        y se actualiza con «Actualizar vínculo»."""
+        rec = self.doc["assets"].get(el.get("asset") or "")
+        if not rec or not self.open_in:
+            return
+        if not os.path.exists(rec["path"]):
+            return QMessageBox.information(self, "Flow", f"Falta el archivo:\n{rec['path']}\nUsa «Reemplazar».")
+        tg = open_targets(rec)
+        if tg:
+            self.save_on_leave()
+            self.open_in(tg[0][0], rec["path"])
 
     def check_links(self, quiet: bool = False):
         if not self.doc:
@@ -2037,6 +2556,11 @@ class FlowView(QWidget):
     def commit(self, label: str, key: str = ""):
         if not self.doc or not self.hist:
             return
+        for pg in self.doc["pages"]:
+            if any(e.get("type") == "connector" for e in pg["elements"]):
+                FM.refresh_connectors(pg)
+        if self.doc.get("stories"):
+            FT.reflow(self.doc)
         if self.hist.commit(self.doc, label, key or None):
             self._update_state()
             self.autosave_timer.start()
@@ -2213,6 +2737,8 @@ class FlowView(QWidget):
             fmt.addItem(n, k)
             if k not in PR.AVAILABLE:
                 fmt.model().item(fmt.count() - 1).setEnabled(False)
+        fmt.insertItem(0, "Entrega para web y redes (JPG sRGB)…", "delivery")
+        fmt.setCurrentIndex(1)
         prof = QComboBox()
         for p in self.profiles.all():
             prof.addItem(p["name"], p["id"])
@@ -2244,6 +2770,8 @@ class FlowView(QWidget):
         self.commit("Fabricante")
         kind = fmt.currentData()
         idx = _parse_pages(pages.text(), len(self.doc["pages"]))
+        if kind == "delivery":
+            return self.delivery_dialog(idx)
         if kind in ("pdf", "zip", "tiff") and not self.preflight_dialog(kind if kind != "zip" else "pdf"):
             return
         profile = self._profile()
@@ -2809,6 +3337,63 @@ class FlowView(QWidget):
         from PySide6.QtGui import QDesktopServices
         QDesktopServices.openUrl(QUrl(url))
 
+    def delivery_dialog(self, idx: list[int]):
+        """DELIVERY: las páginas como JPG sRGB para web, redes, WhatsApp o correo (varios perfiles a la vez)."""
+        dlg = QDialog(self)
+        dlg.setWindowTitle("Entrega para web y redes")
+        v = QVBoxLayout(dlg)
+        v.addWidget(_label(f"{len(idx)} página(s). Una carpeta por perfil. JPEG sRGB con el perfil de color "
+                           "incrustado; los perfiles con límite de peso bajan la calidad hasta cumplirlo.", "muted"))
+        checks = {}
+        for k, p in FR.DELIVERY.items():
+            c = QCheckBox(p["name"])
+            c.setChecked(k in (self._last_delivery if hasattr(self, "_last_delivery") else ("web",)))
+            checks[k] = c
+            v.addWidget(c)
+        fit = QComboBox()
+        fit.addItem("Encajar entera (sin recortar; el resto con el color de fondo)", "contain")
+        fit.addItem("Llenar el formato (recorta lo que sobra, centrado)", "cover")
+        v.addWidget(_label("En los formatos de proporción fija (Instagram, historias, enlace):", "meta"))
+        v.addWidget(fit)
+        bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        bb.accepted.connect(dlg.accept)
+        bb.rejected.connect(dlg.reject)
+        v.addWidget(bb)
+        if dlg.exec() != QDialog.Accepted:
+            return
+        profs = [k for k, c in checks.items() if c.isChecked()]
+        if not profs:
+            return
+        self._last_delivery = tuple(profs)
+        d = QFileDialog.getExistingDirectory(self, "Carpeta de la entrega")
+        if not d:
+            return
+        from PySide6.QtWidgets import QApplication, QProgressDialog
+        prog = QProgressDialog("Preparando…", "Cancelar", 0, len(idx) * len(profs), self)
+        prog.setWindowTitle("Flow")
+        prog.setMinimumDuration(300)
+
+        def step(n, total, text):
+            prog.setValue(n)
+            prog.setLabelText(text)
+            QApplication.processEvents()
+            if prog.wasCanceled():
+                raise InterruptedError
+        try:
+            out = FR.export_delivery_set(self.doc, idx, d, self.cache, profs, fit.currentData(), step)
+        except InterruptedError:
+            return
+        except Exception as e:      # noqa: BLE001
+            return QMessageBox.warning(self, "Flow", f"No se pudo preparar la entrega:\n{e}")
+        prog.setValue(prog.maximum())
+        over = [r for r in out if r["over"]]
+        lines = [f"{FR.DELIVERY[k]['name']}: {sum(1 for r in out if r['profile'] == k)} archivos" for k in profs]
+        msg = f"Entrega lista en:\n{d}\n\n" + "\n".join(lines)
+        if over:
+            msg += (f"\n\n⚠ {len(over)} archivo(s) siguen pasando del peso máximo a calidad 60 (páginas con "
+                    "mucho detalle): revísalos.")
+        QMessageBox.information(self, "Flow", msg)
+
     def profiles_dialog(self):
         ProfilesDialog(self).exec()
         self.refresh_props()
@@ -2845,6 +3430,370 @@ def _parse_pages(text: str, n: int) -> list[int]:
 def _numbered(path: str, i: int) -> str:
     stem, ext = os.path.splitext(path)
     return f"{stem}_p{i + 1:03d}{ext}"
+
+
+# ------------------------------------------------------------------ marcas (BRAND)
+class BrandDialog(QDialog):
+    """Marcas de la biblioteca (compartidas por todos los documentos de Flow): nombre, paleta, tipografías de
+    títulos y de texto, logotipos (recursos de la biblioteca) y notas de uso; aplicar al documento."""
+
+    def __init__(self, view: "FlowView"):
+        super().__init__(view)
+        self.view, self.lib = view, view.lib
+        self.setWindowTitle("Marcas")
+        self.resize(760, 520)
+        h = QHBoxLayout(self)
+        left = QVBoxLayout()
+        self.lst = QListWidget()
+        self.lst.currentRowChanged.connect(self._load)
+        left.addWidget(self.lst, 1)
+        for t, fn in (("Nueva", self._new), ("Desde el kit de Graphics", self._from_graphics), ("Borrar", self._delete)):
+            b = _btn(t, "small")
+            b.clicked.connect(fn)
+            left.addWidget(b)
+        h.addLayout(left, 1)
+        right = QVBoxLayout()
+        f = QFormLayout()
+        self.name = QLineEdit()
+        self.name.editingFinished.connect(self._save)
+        f.addRow("Nombre", self.name)
+        self.colors = QListWidget()
+        self.colors.setViewMode(QListWidget.IconMode)
+        self.colors.setIconSize(QSize(28, 28))
+        self.colors.setMaximumHeight(84)
+        self.colors.setStyleSheet(TREE_QSS.replace("QTreeWidget", "QListWidget"))
+        self.colors.setToolTip("Doble clic: cambiar · Supr: quitar")
+        self.colors.itemDoubleClicked.connect(self._edit_color)
+        QShortcut(QKeySequence("Delete"), self.colors, self._del_color)
+        crow = QHBoxLayout()
+        crow.addWidget(self.colors, 1)
+        b = _btn("+", "small", "Añadir color")
+        b.clicked.connect(self._add_color)
+        crow.addWidget(b)
+        f.addRow("Paleta", crow)
+        self.f_title = QFontComboBox()
+        self.f_body = QFontComboBox()
+        self.f_title.currentFontChanged.connect(lambda _: self._save())
+        self.f_body.currentFontChanged.connect(lambda _: self._save())
+        f.addRow("Títulos", self.f_title)
+        f.addRow("Texto", self.f_body)
+        self.logos = QListWidget()
+        self.logos.setMaximumHeight(90)
+        self.logos.setStyleSheet(TREE_QSS.replace("QTreeWidget", "QListWidget"))
+        self.logos.setToolTip("Recursos de la biblioteca (Vector, Graphics, PNG…): selecciónalos en la Biblioteca "
+                              "y pulsa «Añadir los seleccionados»")
+        lrow = QVBoxLayout()
+        lrow.addWidget(self.logos)
+        lb = QHBoxLayout()
+        for t, fn in (("Añadir los seleccionados de la biblioteca", self._add_logos), ("Quitar", self._del_logo),
+                      ("Insertar en la página", self._insert_logo)):
+            b = _btn(t, "small")
+            b.clicked.connect(fn)
+            lb.addWidget(b)
+        lrow.addLayout(lb)
+        f.addRow("Logotipos", lrow)
+        self.notes = QPlainTextEdit()
+        self.notes.setMaximumHeight(70)
+        self.notes.setPlaceholderText("Normas de uso: tamaños mínimos, aire alrededor del logo, qué no hacer…")
+        self.notes.textChanged.connect(lambda: self._save(quiet=True))
+        f.addRow("Notas", self.notes)
+        right.addLayout(f)
+        ap = QHBoxLayout()
+        self.c_fonts = QCheckBox("Tipografías")
+        self.c_fonts.setChecked(True)
+        self.c_recolor = QCheckBox("Llevar los colores a la paleta")
+        self.c_recolor.setToolTip("Textos, formas, conectores y fondos pasan al color de la paleta más parecido. "
+                                  "Las fotos y los recursos enlazados no se tocan. Se puede deshacer.")
+        self.c_page = QCheckBox("Solo esta página")
+        for c in (self.c_fonts, self.c_recolor, self.c_page):
+            ap.addWidget(c)
+        right.addLayout(ap)
+        bb = QHBoxLayout()
+        bb.addStretch(1)
+        b = _btn("Aplicar al documento", "primary")
+        b.clicked.connect(self._apply)
+        bb.addWidget(b)
+        b = _btn("Cerrar", "")
+        b.clicked.connect(self.accept)
+        bb.addWidget(b)
+        right.addLayout(bb)
+        h.addLayout(right, 2)
+        self._loading = False
+        self._reload((view.doc.get("brand") or {}).get("id"))
+
+    def _cur(self) -> dict | None:
+        it = self.lst.currentItem()
+        return self.lib.brand(it.data(Qt.UserRole)) if it else None
+
+    def _reload(self, select: str | None = None):
+        self.lst.blockSignals(True)
+        self.lst.clear()
+        for b in self.lib.brands():
+            it = QListWidgetItem(b.get("name") or "Sin nombre")
+            it.setData(Qt.UserRole, b["id"])
+            self.lst.addItem(it)
+            if b["id"] == select:
+                self.lst.setCurrentItem(it)
+        self.lst.blockSignals(False)
+        if self.lst.currentRow() < 0 and self.lst.count():
+            self.lst.setCurrentRow(0)
+        self._load()
+
+    def _load(self, *_):
+        b = self._cur()
+        self._loading = True
+        for w in (self.name, self.colors, self.f_title, self.f_body, self.logos, self.notes):
+            w.setEnabled(b is not None)
+        self.colors.clear()
+        self.logos.clear()
+        if b:
+            self.name.setText(b.get("name", ""))
+            for c in b.get("colors", []):
+                pm = QPixmap(28, 28)
+                pm.fill(QColor(c[:7]))
+                it = QListWidgetItem(QIcon(pm), "")
+                it.setData(Qt.UserRole, c)
+                it.setToolTip(c)
+                self.colors.addItem(it)
+            fonts = b.get("fonts") or {}
+            self.f_title.setCurrentFont(QFont(fonts.get("title") or "Segoe UI"))
+            self.f_body.setCurrentFont(QFont(fonts.get("body") or "Segoe UI"))
+            for aid in b.get("logos", []):
+                rec = self.lib.assets.get(aid)
+                it = QListWidgetItem(rec["name"] if rec else f"(falta en la biblioteca: {aid})")
+                it.setData(Qt.UserRole, aid)
+                self.logos.addItem(it)
+            if self.notes.toPlainText() != b.get("notes", ""):
+                self.notes.setPlainText(b.get("notes", ""))
+        self._loading = False
+
+    def _save(self, quiet: bool = False):
+        b = self._cur()
+        if not b or self._loading:
+            return
+        b["name"] = self.name.text().strip() or b.get("name", "")
+        b["colors"] = [self.colors.item(n).data(Qt.UserRole) for n in range(self.colors.count())]
+        b["fonts"] = {"title": self.f_title.currentFont().family(), "body": self.f_body.currentFont().family()}
+        b["logos"] = [self.logos.item(n).data(Qt.UserRole) for n in range(self.logos.count())]
+        b["notes"] = self.notes.toPlainText()
+        self.lib.save_brand(b)
+        if not quiet:
+            self.lst.currentItem().setText(b["name"] or "Sin nombre")
+
+    def _new(self):
+        name, ok = QInputDialog.getText(self, "Nueva marca", "Nombre:")
+        if ok and name.strip():
+            b = self.lib.save_brand(FA.new_brand(name.strip()))
+            self._reload(b["id"])
+
+    def _from_graphics(self):
+        b = FA.brand_from_graphics(self.view.cfg_dir)
+        paths = b.pop("_logo_paths", [])
+        if not b["colors"] and not paths and not any(b["fonts"].values()):
+            return QMessageBox.information(self, "Marcas", "El kit de marca de Graphics está vacío.")
+        if paths:
+            self.lib.add_many([FA.asset_record(p, "graphics") for p in paths])
+        b = self.lib.save_brand(b)
+        self._reload(b["id"])
+
+    def _delete(self):
+        b = self._cur()
+        if b and QMessageBox.question(self, "Marcas", f"¿Borrar la marca «{b['name']}»? Los documentos que la "
+                                      "usan no cambian.") == QMessageBox.Yes:
+            self.lib.delete_brand(b["id"])
+            self._reload()
+
+    def _add_color(self):
+        c = QColorDialog.getColor(QColor("#F50D8A"), self, "Color de la marca")
+        if c.isValid():
+            pm = QPixmap(28, 28)
+            pm.fill(c)
+            it = QListWidgetItem(QIcon(pm), "")
+            it.setData(Qt.UserRole, c.name().upper())
+            it.setToolTip(c.name().upper())
+            self.colors.addItem(it)
+            self._save()
+
+    def _edit_color(self, it):
+        c = QColorDialog.getColor(QColor(it.data(Qt.UserRole)[:7]), self, "Color de la marca")
+        if c.isValid():
+            it.setData(Qt.UserRole, c.name().upper())
+            pm = QPixmap(28, 28)
+            pm.fill(c)
+            it.setIcon(QIcon(pm))
+            self._save()
+
+    def _del_color(self):
+        for it in self.colors.selectedItems():
+            self.colors.takeItem(self.colors.row(it))
+        self._save()
+
+    def _add_logos(self):
+        have = {self.logos.item(n).data(Qt.UserRole) for n in range(self.logos.count())}
+        for i in self.view.lib_list.selectedItems():
+            aid = i.data(Qt.UserRole)
+            if aid in self.lib.assets and aid not in have:
+                it = QListWidgetItem(self.lib.assets[aid]["name"])
+                it.setData(Qt.UserRole, aid)
+                self.logos.addItem(it)
+        self._save()
+
+    def _del_logo(self):
+        for it in self.logos.selectedItems():
+            self.logos.takeItem(self.logos.row(it))
+        self._save()
+
+    def _insert_logo(self):
+        it = self.logos.currentItem() or (self.logos.item(0) if self.logos.count() else None)
+        rec = self.lib.assets.get(it.data(Qt.UserRole)) if it else None
+        if not rec:
+            return QMessageBox.information(self, "Marcas", "Añade un logotipo de la biblioteca primero.")
+        self.view.place_asset(rec)
+
+    def _apply(self):
+        b = self._cur()
+        if not b:
+            return
+        self._save()
+        doc = self.view.doc
+        pages = [self.view.page] if self.c_page.isChecked() else None
+        n = FM.apply_brand(doc, b, pages, fonts=self.c_fonts.isChecked(), recolor=self.c_recolor.isChecked())
+        self.view.commit("Aplicar marca")
+        self.view.refresh_props()
+        self.view.canvas.update()
+        self.view.refresh_pages()
+        QMessageBox.information(self, "Marcas", f"«{b['name']}» aplicada: {n} elementos cambiados. "
+                                "Ctrl+Z lo deshace.")
+
+
+# ------------------------------------------------------------------ presentación
+class Presenter(QWidget):
+    """Las páginas a pantalla completa, sin guías ni capas técnicas. → espacio clic: siguiente; ← clic derecho:
+    anterior; Inicio/Fin; N: notas; B: negro; Esc: salir. Las páginas con «avance automático» pasan solas."""
+
+    def __init__(self, view: "FlowView", start: int = 0):
+        super().__init__(None, Qt.Window)
+        self.setWindowTitle(f"{view.doc.get('name', 'Flow')} · presentación")
+        self.setAttribute(Qt.WA_DeleteOnClose)
+        self.view, self.doc, self.cache = view, view.doc, view.cache
+        self.i = max(0, min(start, len(self.doc["pages"]) - 1))
+        self.notes = False
+        self.black = False
+        self._img: dict = {}
+        self.timer = QTimer(self, singleShot=True, timeout=self.next)
+        self.setCursor(Qt.BlankCursor)
+        self._arm()
+
+    def _image(self, i: int):
+        size = (self.width(), self.height(), round(self.devicePixelRatioF() * 100))
+        key = (i, size)
+        if key not in self._img:
+            pw, ph = FM.page_size(self.doc, self.doc["pages"][i])
+            s = min(self.width() / pw, self.height() / ph) * self.devicePixelRatioF()
+            skip = {e["id"] for e in FM.flat_elements(self.doc, i) if e.get("tech")}
+            img = FR.render_page(self.doc, i, self.cache, s, opaque=True) if not skip else \
+                _render_without(self.doc, i, self.cache, s, skip)
+            img.setDevicePixelRatio(self.devicePixelRatioF())
+            self._img = {k: v for k, v in self._img.items() if abs(k[0] - i) <= 2 and k[1] == size}
+            self._img[key] = img
+        return self._img[key]
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        p.fillRect(self.rect(), QColor("#000000"))
+        if self.black:
+            return
+        img = self._image(self.i)
+        w, h = img.width() / img.devicePixelRatio(), img.height() / img.devicePixelRatio()
+        p.drawImage(QPointF((self.width() - w) / 2, (self.height() - h) / 2), img)
+        if self.notes:
+            pg = self.doc["pages"][self.i]
+            txt = f"{self.i + 1} / {len(self.doc['pages'])}" + (f"  ·  {pg['name']}" if pg.get("name") else "")
+            txt += "\n" + (pg.get("notes") or "(sin notas)")
+            f = p.font()
+            f.setPixelSize(max(16, round(self.height() * 0.022)))
+            p.setFont(f)
+            box = QRectF(40, 0, self.width() - 80, self.height() * 0.4)
+            need = p.boundingRect(box, Qt.TextWordWrap | Qt.AlignLeft | Qt.AlignTop, txt)
+            r = QRectF(40, self.height() - need.height() - 28, self.width() - 80, need.height())
+            p.fillRect(r.adjusted(-16, -10, 16, 10), QColor(5, 7, 15, 215))
+            p.setPen(QColor("#f5f6fa"))
+            p.drawText(r, Qt.TextWordWrap | Qt.AlignLeft | Qt.AlignTop, txt)
+        QTimer.singleShot(0, lambda: self._image(min(self.i + 1, len(self.doc["pages"]) - 1)))  # la siguiente
+
+    def go(self, i: int):
+        i = max(0, min(i, len(self.doc["pages"]) - 1))
+        if i != self.i:
+            self.i = i
+            self.black = False
+            self.update()
+        self._arm()
+
+    def _arm(self):
+        t = float(self.doc["pages"][self.i].get("advance") or 0)
+        if t > 0 and self.i < len(self.doc["pages"]) - 1:
+            self.timer.start(int(t * 1000))
+        else:
+            self.timer.stop()
+
+    def next(self):
+        self.go(self.i + 1)
+
+    def prev(self):
+        self.go(self.i - 1)
+
+    def keyPressEvent(self, e):
+        k = e.key()
+        if k in (Qt.Key_Right, Qt.Key_Down, Qt.Key_Space, Qt.Key_PageDown, Qt.Key_Return, Qt.Key_Enter):
+            self.next()
+        elif k in (Qt.Key_Left, Qt.Key_Up, Qt.Key_PageUp, Qt.Key_Backspace):
+            self.prev()
+        elif k == Qt.Key_Home:
+            self.go(0)
+        elif k == Qt.Key_End:
+            self.go(len(self.doc["pages"]) - 1)
+        elif k == Qt.Key_N:
+            self.notes = not self.notes
+            self.update()
+        elif k in (Qt.Key_B, Qt.Key_Period):
+            self.black = not self.black
+            self.update()
+        elif k in (Qt.Key_Escape, Qt.Key_F5):
+            self.close()
+        else:
+            super().keyPressEvent(e)
+
+    def mousePressEvent(self, e):
+        if e.button() == Qt.LeftButton:
+            self.next()
+        elif e.button() == Qt.RightButton:
+            self.prev()
+
+    def wheelEvent(self, e):
+        self.next() if e.angleDelta().y() < 0 else self.prev()
+
+    def resizeEvent(self, e):
+        self._img.clear()
+        super().resizeEvent(e)
+
+    def closeEvent(self, e):
+        self.timer.stop()
+        if 0 <= self.i < len(self.view.doc["pages"]) and self.view.doc is self.doc:
+            self.view.set_page(self.i)        # al salir, el editor queda en la página donde se terminó
+        super().closeEvent(e)
+
+
+def _render_without(doc: dict, i: int, cache, scale: float, skip: set):
+    from PySide6.QtGui import QImage
+    w, h = FM.page_size(doc, doc["pages"][i])
+    img = QImage(max(1, round(w * scale)), max(1, round(h * scale)), QImage.Format_ARGB32_Premultiplied)
+    img.fill(QColor("#FFFFFF"))
+    p = QPainter(img)
+    p.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform | QPainter.TextAntialiasing)
+    p.scale(scale, scale)
+    FR.paint_page(p, doc, i, cache, img_px=scale, skip=skip)
+    p.end()
+    return img
 
 
 # ------------------------------------------------------------------ perfiles de fabricante
@@ -3076,3 +4025,451 @@ class ProfilesDialog(QDialog):
                 prof = self.view.profiles.save(prof)
             prof = self.view.profiles.import_reference(prof, p)
             self._reload(prof["id"])
+
+
+# ---------------------------------------------------------------------- estilos de texto
+_UP_CS, _UP_K = 0x100000, 0x100001          # QTextFormat.UserProperty (+1): estilo de carácter y tamaño relativo
+
+
+class TextStylesDialog(QDialog):
+    """Estilos de párrafo y de carácter del documento. Los cambios se ven al momento en el lienzo; al cerrar quedan
+    como un paso del historial."""
+
+    def __init__(self, view: "FlowView"):
+        super().__init__(view)
+        self.view, self.doc = view, view.doc
+        self.changed = False
+        self._busy = False
+        self.setWindowTitle("Estilos de texto")
+        self.resize(720, 480)
+        v = QVBoxLayout(self)
+        tabs = QTabWidget()
+        v.addWidget(tabs)
+        tabs.addTab(self._para_tab(), "Párrafo")
+        tabs.addTab(self._char_tab(), "Carácter")
+        bb = QDialogButtonBox(QDialogButtonBox.Close)
+        bb.rejected.connect(self.accept)
+        v.addWidget(bb)
+        self._fill(self.plist, "para")
+        self._fill(self.clist, "char")
+
+    # ------------------------------------------------ comunes
+    def _side(self, kind):
+        w = QWidget()
+        col = QVBoxLayout(w)
+        col.setContentsMargins(0, 0, 0, 0)
+        lst = QListWidget()
+        lst.setStyleSheet(TREE_QSS.replace("QTreeWidget", "QListWidget"))
+        col.addWidget(lst, 1)
+        h = QHBoxLayout()
+        for t, fn in (("Nuevo", lambda: self._new(kind)), ("Duplicar", lambda: self._new(kind, dup=True)),
+                      ("Borrar", lambda: self._delete(kind))):
+            b = _btn(t, "small")
+            b.clicked.connect(fn)
+            h.addWidget(b)
+        col.addLayout(h)
+        return w, lst
+
+    def _fill(self, lst, kind, select: str | None = None):
+        self._busy = True
+        cur = select or (lst.currentItem().data(Qt.UserRole) if lst.currentItem() else None)
+        lst.clear()
+        for st in FT.styles(self.doc)[kind]:
+            used = self._uses(kind, st["id"])
+            it = QListWidgetItem(st["name"] + (f"  ·  {used}" if used else ""))
+            it.setData(Qt.UserRole, st["id"])
+            lst.addItem(it)
+            if st["id"] == cur:
+                lst.setCurrentItem(it)
+        if lst.currentItem() is None and lst.count():
+            lst.setCurrentRow(0)
+        self._busy = False
+        (self._load_para if kind == "para" else self._load_char)()
+
+    def _uses(self, kind, sid) -> int:
+        if kind == "para":
+            return sum(1 for t in FT._text_targets(self.doc) if t.get("pstyle") == sid)
+        return sum(1 for runs in FT._all_runs(self.doc) for r in runs if r.get("cs") == sid)
+
+    def _cur(self, kind):
+        lst = self.plist if kind == "para" else self.clist
+        it = lst.currentItem()
+        sid = it.data(Qt.UserRole) if it else None
+        return (FT.para_style if kind == "para" else FT.char_style)(self.doc, sid or "")
+
+    def _new(self, kind, dup=False):
+        base = self._cur(kind)
+        name, ok = QInputDialog.getText(self, "Estilo", "Nombre del estilo:",
+                                        text=(base["name"] + " (copia)") if dup and base else "")
+        if not ok or not name.strip():
+            return
+        if kind == "para":
+            props = {k: v for k, v in base.items() if k in FT.PARA_KEYS} if dup and base else {}
+            st = FT.new_para_style(self.doc, name, (base.get("based_on", "") if dup else base["id"]) if base else "",
+                                   **props)
+        else:
+            st = FT.new_char_style(self.doc, name, **({k: v for k, v in base.items() if k in FT.CHAR_KEYS}
+                                                     if dup and base else {"b": True}))
+        self._apply()
+        self._fill(self.plist if kind == "para" else self.clist, kind, st["id"])
+
+    def _delete(self, kind):
+        st = self._cur(kind)
+        if not st:
+            return
+        n = self._uses(kind, st["id"])
+        if n and QMessageBox.question(self, "Estilos", f"«{st['name']}» lo usan {n} texto(s). Se quedarán con su "
+                                                      "aspecto actual, sin estilo. ¿Borrarlo?") != QMessageBox.Yes:
+            return
+        FT.delete_style(self.doc, kind, st["id"])
+        self._apply()
+        self._fill(self.plist if kind == "para" else self.clist, kind)
+
+    def _apply(self):
+        FT.apply_styles(self.doc)
+        self.changed = True
+        self.view.canvas.update()
+
+    # ------------------------------------------------ párrafo
+    def _para_tab(self):
+        w = QWidget()
+        h = QHBoxLayout(w)
+        side, self.plist = self._side("para")
+        side.setMaximumWidth(230)
+        h.addWidget(side)
+        self.plist.currentItemChanged.connect(lambda *_: self._load_para())
+        form = QFormLayout()
+        self.p_name = QLineEdit()
+        self.p_name.editingFinished.connect(lambda: self._set_para("name", self.p_name.text().strip() or "Estilo"))
+        self.p_based = QComboBox()
+        self.p_based.activated.connect(lambda _: self._set_para("based_on", self.p_based.currentData()))
+        self.p_font = QFontComboBox()
+        self.p_font.currentFontChanged.connect(lambda f: self._set_para("font", f.family()))
+        self.p_size = QDoubleSpinBox()
+        self.p_size.setRange(1, 5000)
+        self.p_size.setDecimals(1)
+        self.p_size.setSuffix(" px")
+        self.p_size.editingFinished.connect(lambda: self._set_para("size", self.p_size.value()))
+        self.p_pt = _label("", "meta")
+        sz = QHBoxLayout()
+        sz.addWidget(self.p_size)
+        sz.addWidget(self.p_pt)
+        self.p_bold, self.p_italic, self.p_upper = QCheckBox("Negrita"), QCheckBox("Cursiva"), QCheckBox("Mayúsculas")
+        for cb, k in ((self.p_bold, "bold"), (self.p_italic, "italic"), (self.p_upper, "upper")):
+            cb.toggled.connect(lambda on, k=k: self._set_para(k, on))
+        chk = QHBoxLayout()
+        for cb in (self.p_bold, self.p_italic, self.p_upper):
+            chk.addWidget(cb)
+        self.p_color = QPushButton()
+        self.p_color.clicked.connect(self._para_color)
+        self.p_align = QComboBox()
+        for k, n in (("left", "Izquierda"), ("center", "Centro"), ("right", "Derecha"), ("justify", "Justificado")):
+            self.p_align.addItem(n, k)
+        self.p_align.activated.connect(lambda _: self._set_para("align", self.p_align.currentData()))
+        self.p_line = QDoubleSpinBox()
+        self.p_line.setRange(0.6, 4)
+        self.p_line.setSingleStep(0.05)
+        self.p_line.setDecimals(2)
+        self.p_line.editingFinished.connect(lambda: self._set_para("line", self.p_line.value()))
+        self.p_spacing = QDoubleSpinBox()
+        self.p_spacing.setRange(-5, 30)
+        self.p_spacing.setSingleStep(0.5)
+        self.p_spacing.editingFinished.connect(lambda: self._set_para("spacing", self.p_spacing.value()))
+        self.p_list = QComboBox()
+        for k, n in G.LIST_KINDS.items():
+            self.p_list.addItem(n, k)
+        self.p_list.activated.connect(lambda _: self._set_para("list", self.p_list.currentData()))
+        form.addRow("Nombre", self.p_name)
+        form.addRow("Basado en", self.p_based)
+        form.addRow("Fuente", self.p_font)
+        form.addRow("Tamaño", sz)
+        form.addRow("", chk)
+        form.addRow("Color", self.p_color)
+        form.addRow("Alineación", self.p_align)
+        form.addRow("Interlineado", self.p_line)
+        form.addRow("Espaciado de letras", self.p_spacing)
+        form.addRow("Lista", self.p_list)
+        hint = _label("Lo que no defines se hereda del estilo base. Cambiar un estilo cambia todos los textos que "
+                      "lo usan, salvo lo que se cambió a mano en cada uno.", "meta")
+        hint.setWordWrap(True)
+        form.addRow(hint)
+        box = QWidget()
+        box.setLayout(form)
+        h.addWidget(box, 1)
+        return w
+
+    def _load_para(self):
+        st = self._cur("para")
+        if self._busy:
+            return
+        self._busy = True
+        for wdg in (self.p_name, self.p_based, self.p_font, self.p_size, self.p_bold, self.p_italic, self.p_upper,
+                    self.p_color, self.p_align, self.p_line, self.p_spacing, self.p_list):
+            wdg.setEnabled(st is not None)
+        if st:
+            r = FT.resolve_para(self.doc, st["id"])
+            self.p_name.setText(st["name"])
+            self.p_based.clear()
+            self.p_based.addItem("— Ninguno —", "")
+            for o in FT.styles(self.doc)["para"]:
+                if o["id"] != st["id"]:
+                    self.p_based.addItem(o["name"], o["id"])
+            self.p_based.setCurrentIndex(max(0, self.p_based.findData(st.get("based_on", ""))))
+            self.p_font.setCurrentFont(QFont(r.get("font", "Segoe UI")))
+            self.p_size.setValue(float(r.get("size", 24)))
+            self.p_pt.setText(f"{float(r.get('size', 24)) * 72 / self.doc.get('dpi', 96):.1f} pt")
+            self.p_bold.setChecked(bool(r.get("bold")))
+            self.p_italic.setChecked(bool(r.get("italic")))
+            self.p_upper.setChecked(bool(r.get("upper")))
+            self.view._swatch(self.p_color, r.get("color", "#000000"))
+            self.p_align.setCurrentIndex(max(0, self.p_align.findData(r.get("align", "left"))))
+            self.p_line.setValue(float(r.get("line", 1.2)))
+            self.p_spacing.setValue(float(r.get("spacing", 0)))
+            self.p_list.setCurrentIndex(max(0, self.p_list.findData(r.get("list", ""))))
+        self._busy = False
+
+    def _set_para(self, k, v):
+        st = self._cur("para")
+        if self._busy or not st:
+            return
+        if k == "based_on":
+            chain, s = set(), FT.para_style(self.doc, v or "")      # sin bucles
+            while s and s["id"] not in chain:
+                chain.add(s["id"])
+                s = FT.para_style(self.doc, s.get("based_on") or "")
+            if st["id"] in chain:
+                return self._load_para()
+        if k != "name" and k != "based_on" and FT.resolve_para(self.doc, st["id"]).get(k) == v:
+            return
+        st[k] = v
+        self._apply()
+        if k in ("name", "based_on"):
+            self._fill(self.plist, "para")
+        else:
+            self._load_para()
+
+    def _para_color(self):
+        st = self._cur("para")
+        if not st:
+            return
+        c = QColorDialog.getColor(QColor(FT.resolve_para(self.doc, st["id"]).get("color", "#000000")[:7]), self)
+        if c.isValid():
+            self._set_para("color", c.name().upper())
+
+    # ------------------------------------------------ carácter
+    def _char_tab(self):
+        w = QWidget()
+        h = QHBoxLayout(w)
+        side, self.clist = self._side("char")
+        side.setMaximumWidth(230)
+        h.addWidget(side)
+        self.clist.currentItemChanged.connect(lambda *_: self._load_char())
+        form = QFormLayout()
+        self.c_name = QLineEdit()
+        self.c_name.editingFinished.connect(lambda: self._set_char("name", self.c_name.text().strip() or "Estilo"))
+        self.c_checks = {}
+        row = QHBoxLayout()
+        for k, n in (("b", "Negrita"), ("i", "Cursiva"), ("u", "Subrayado"), ("s", "Tachado")):
+            cb = QCheckBox(n)
+            cb.toggled.connect(lambda on, k=k: self._set_char(k, on or None))
+            self.c_checks[k] = cb
+            row.addWidget(cb)
+        self.c_use_color = QCheckBox("Con color propio")
+        self.c_use_color.toggled.connect(lambda on: self._set_char("color", "#F50D8A" if on else None))
+        self.c_color = QPushButton()
+        self.c_color.clicked.connect(self._char_color)
+        cr = QHBoxLayout()
+        cr.addWidget(self.c_use_color)
+        cr.addWidget(self.c_color)
+        self.c_k = QSpinBox()
+        self.c_k.setRange(30, 300)
+        self.c_k.setSuffix(" %")
+        self.c_k.editingFinished.connect(lambda: self._set_char("k", self.c_k.value() / 100 if self.c_k.value() != 100
+                                                                 else None))
+        form.addRow("Nombre", self.c_name)
+        form.addRow("", row)
+        form.addRow("Color", cr)
+        form.addRow("Tamaño", self.c_k)
+        hint = _label("Se aplican a palabras sueltas en «Editar artículo…» (doble clic en un marco de artículo).",
+                      "meta")
+        hint.setWordWrap(True)
+        form.addRow(hint)
+        box = QWidget()
+        box.setLayout(form)
+        h.addWidget(box, 1)
+        return w
+
+    def _load_char(self):
+        st = self._cur("char")
+        if self._busy:
+            return
+        self._busy = True
+        for wdg in (self.c_name, self.c_use_color, self.c_color, self.c_k, *self.c_checks.values()):
+            wdg.setEnabled(st is not None)
+        if st:
+            self.c_name.setText(st["name"])
+            for k, cb in self.c_checks.items():
+                cb.setChecked(bool(st.get(k)))
+            self.c_use_color.setChecked(bool(st.get("color")))
+            self.c_color.setEnabled(bool(st.get("color")))
+            self.view._swatch(self.c_color, st.get("color") or "#00000000")
+            self.c_k.setValue(round(float(st.get("k", 1.0)) * 100))
+        self._busy = False
+
+    def _set_char(self, k, v):
+        st = self._cur("char")
+        if self._busy or not st:
+            return
+        if v is None:
+            st.pop(k, None)
+        else:
+            st[k] = v
+        self._apply()
+        if k == "name":
+            self._fill(self.clist, "char")
+        else:
+            self._load_char()
+
+    def _char_color(self):
+        st = self._cur("char")
+        if st:
+            c = QColorDialog.getColor(QColor((st.get("color") or "#F50D8A")[:7]), self)
+            if c.isValid():
+                self._set_char("color", c.name().upper())
+
+
+class StoryEditor(QDialog):
+    """Texto completo de un artículo (todos sus marcos), con estilos de carácter por palabras."""
+
+    def __init__(self, view: "FlowView", story: dict):
+        super().__init__(view)
+        from PySide6.QtWidgets import QTextEdit
+        self.view, self.doc, self.story = view, view.doc, story
+        self.setWindowTitle("Editar artículo")
+        self.resize(760, 640)
+        v = QVBoxLayout(self)
+        top = QHBoxLayout()
+        top.addWidget(QLabel("Párrafo"))
+        self.ps = QComboBox()
+        self.ps.addItem("— Sin estilo —", "")
+        for st in FT.styles(self.doc)["para"]:
+            self.ps.addItem(st["name"], st["id"])
+        self.ps.setCurrentIndex(max(0, self.ps.findData(story.get("pstyle", ""))))
+        top.addWidget(self.ps)
+        top.addSpacing(12)
+        top.addWidget(QLabel("Carácter"))
+        self.cs = QComboBox()
+        for st in FT.styles(self.doc)["char"]:
+            self.cs.addItem(st["name"], st["id"])
+        top.addWidget(self.cs)
+        b = _btn("Aplicar a lo seleccionado", "small")
+        b.clicked.connect(self._apply_cs)
+        top.addWidget(b)
+        b = _btn("Quitar formato", "small", "Lo seleccionado vuelve al estilo del párrafo")
+        b.clicked.connect(lambda: self._apply_cs(clear=True))
+        top.addWidget(b)
+        top.addStretch(1)
+        b = _btn("Importar texto…", "small", ".txt, .md o .docx: sustituye el texto")
+        b.clicked.connect(self._import)
+        top.addWidget(b)
+        v.addLayout(top)
+        self.ed = QTextEdit()
+        self.ed.setAcceptRichText(False)
+        self.ed.setStyleSheet("QTextEdit { background: #f5f6fa; color: #05070F; border: 1px solid #1f2534; "
+                              "border-radius: 4px; font-size: 11pt; padding: 8px; }")
+        v.addWidget(self.ed, 1)
+        self.info = _label("", "meta")
+        v.addWidget(self.info)
+        bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        bb.accepted.connect(self.accept)
+        bb.rejected.connect(self.reject)
+        v.addWidget(bb)
+        self._load(story.get("text", ""), FT._story_runs(story))
+        self.ed.textChanged.connect(self._count)
+        self._count()
+
+    def _fmt(self, r: dict):
+        from PySide6.QtGui import QTextCharFormat
+        f = QTextCharFormat()
+        f.setFontWeight(QFont.Bold if r.get("b") else QFont.Normal)
+        f.setFontItalic(bool(r.get("i")))
+        f.setFontUnderline(bool(r.get("u")))
+        f.setFontStrikeOut(bool(r.get("s")))
+        if r.get("color"):
+            f.setForeground(QColor(r["color"][:7]))
+        else:
+            f.setForeground(QColor("#05070F"))
+        f.setProperty(_UP_CS, r.get("cs") or "")
+        f.setProperty(_UP_K, float(r.get("k") or 0.0))
+        return f
+
+    def _load(self, text, runs):
+        from PySide6.QtGui import QTextCursor
+        self.ed.clear()
+        c = QTextCursor(self.ed.document())
+        for r in runs or [{"t": text}]:
+            c.insertText(r.get("t", ""), self._fmt(r))
+        self.ed.moveCursor(QTextCursor.Start)
+
+    def result_text(self) -> tuple[str, list | None]:
+        runs, d = [], self.ed.document()
+        b = d.begin()
+        first = True
+        while b.isValid():
+            if not first:
+                runs.append({"t": "\n"})
+            first = False
+            it = b.begin()
+            while not it.atEnd():
+                fr = it.fragment()
+                f = fr.charFormat()
+                r = {"t": fr.text()}
+                if f.fontWeight() >= QFont.Bold:
+                    r["b"] = True
+                if f.fontItalic():
+                    r["i"] = True
+                if f.fontUnderline():
+                    r["u"] = True
+                if f.fontStrikeOut():
+                    r["s"] = True
+                col = f.foreground().color().name().upper()
+                if col != "#05070F":
+                    r["color"] = col
+                if f.property(_UP_CS):
+                    r["cs"] = f.property(_UP_CS)
+                if f.property(_UP_K):
+                    r["k"] = float(f.property(_UP_K))
+                runs.append(r)
+                it += 1
+            b = b.next()
+        runs = FT._merge_runs(runs)
+        text = "".join(r["t"] for r in runs)
+        return text, (runs if any(len(r) > 1 for r in runs) else None)
+
+    def pstyle(self) -> str:
+        return self.ps.currentData() or ""
+
+    def _apply_cs(self, clear=False):
+        c = self.ed.textCursor()
+        if not c.hasSelection():
+            return
+        st = None if clear else FT.char_style(self.doc, self.cs.currentData() or "")
+        r = dict({k: st[k] for k in FT.CHAR_KEYS if k in st}, cs=st["id"]) if st else {}
+        c.setCharFormat(self._fmt(r))
+
+    def _import(self):
+        path, _ = QFileDialog.getOpenFileName(self, "Importar texto", "", "Texto (*.txt *.md *.markdown *.docx)")
+        if path:
+            try:
+                text, runs = FT.read_text_file(path)
+            except Exception as ex:
+                return QMessageBox.warning(self, "Flow", f"No se pudo leer:\n{ex}")
+            self._load(text, runs)
+
+    def _count(self):
+        t = self.ed.toPlainText()
+        shown = self.story.get("shown", len(self.story.get("text", "")))
+        total = max(1, len(self.story.get("text", "")))
+        self.info.setText(f"{len(t.split())} palabras · {len(t)} caracteres · en {len(self.story['frames'])} "
+                          f"marco(s)" + (f" · al abrir cabía el {100 * shown // total} %"
+                                         if self.story.get("overflow") else ""))

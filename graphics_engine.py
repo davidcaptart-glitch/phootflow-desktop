@@ -2126,6 +2126,9 @@ def paint_element(p, el: dict, cache: ImageCache, editing: bool = False, img_px:
                 # grosor en unidades del viewbox: escala con el elemento
                 pen = QPen(qcolor(sp.get("stroke", "#000000")), sw, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin)
                 pen.setCosmetic(False)
+                if sp.get("dash"):          # discontinuo, en múltiplos del grosor (p. ej. [3, 2])
+                    pen.setDashPattern([max(0.1, float(x)) for x in sp["dash"]])
+                    pen.setCapStyle(Qt.FlatCap)
                 p.setPen(pen)
             else:
                 p.setPen(Qt.NoPen)

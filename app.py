@@ -2960,6 +2960,7 @@ class Shell(QMainWindow):
         self.stack.addWidget(self.vector)
         import flow
         self.flow = flow.FlowView(CFG_DIR, lambda: self.events.src.text().strip() or self.folder)
+        self.flow.open_in = self.open_from_flow
         self.stack.addWidget(self.flow)
         import fashion
         self.fashion = fashion.FashionView(CFG_DIR)
@@ -3110,6 +3111,23 @@ class Shell(QMainWindow):
         self.switch(ENV_EDITS)
         self.edits.edit_for_events(ph.path, self.events_settings(ph), lambda: self.back_to_review(ph, True),
                                    lambda: self.back_to_review(ph, False))
+
+    def open_from_flow(self, env: str, path: str):
+        """Desde Flow: abrir un recurso de su biblioteca en el módulo que lo edita."""
+        self.switch(env)
+        if env == ENV_STUDIO:
+            self.studio.open_folder(os.path.dirname(path))
+            key = os.path.normcase(os.path.abspath(path))
+            row = next((r for r, it in enumerate(self.studio.items)
+                        if os.path.normcase(os.path.abspath(it.path)) == key), -1)
+            if row >= 0:
+                self.studio.film.setCurrentRow(row)
+        elif env == ENV_EDITS:
+            self.edits.open_photo(path)
+        elif env == ENV_GRAPHICS:
+            self.graphics.open_path(path)
+        elif env == ENV_VECTOR:
+            self.vector.open_path(path)
 
     def studio_to_edits(self, path: str):
         """Desde Studio: seguir con esta foto en Edits, partiendo de su revelado de Studio."""
@@ -3301,6 +3319,18 @@ def selftest() -> int:
         import flow_share as FSH    # galerías y revisiones por Drive: el módulo y la pestaña cargan
         assert FSH.verdict("Perfecta") == FSH.APPROVE and FSH.verdict("Cambia el título") == FSH.CHANGE
         assert len(FSH.review_items(fd)) == len(fd["pages"]) and sh.flow.sh_tree is not None
+        dg = FM.new_document("Diagrama", FM.DIAGRAM)     # conectores (vectores al pintar) y entrega para pantalla
+        ca, cb = FM.add_shape(dg, 0, "rect", x=10, y=10, w=90, h=60), FM.add_shape(dg, 0, "ellipse", x=300, y=200,
+                                                                                    w=90, h=60)
+        cn = FM.add_connector(dg, 0, ca["id"], cb["id"], "curve", label="sí")
+        assert any(e["id"] == cn["id"] + "~linea" for e in FM.flat_elements(dg, 0))
+        import flow_render as FRN
+        assert FRN.export_delivery(dg, 0, os.path.join(d, "ig.jpg"), sh.flow.cache,
+                                   FRN.DELIVERY["ig_post"])["w"] == 1080
+        import flow_text as FTX                          # texto que corre por marcos enlazados y páginas nuevas
+        rv = FM.new_document("Revista", FM.MULTIPAGE, "Revista A4")
+        st = FTX.place_story(rv, 0, "\n".join(["Texto de prueba en columnas. " * 40] * 30))
+        assert not st["overflow"] and len(rv["pages"]) > 1 and len(st["frames"]) == len(rv["pages"]) * rv["layout"]["columns"]
         # Fashion: catálogo, malla 3D desde el patrón con las costuras casadas y proyecto guardado
         import fashion_doc as FD
         import fashion_garments as FGA
