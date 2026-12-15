@@ -2914,6 +2914,10 @@ class Shell(QMainWindow):
         hh.addWidget(pill)
         hh.addSpacing(6)
         hh.addWidget(self._workspace_button())
+        b_acad = button("  Academy", "chip", "Aprende una técnica y hazla en PhootFlow: tutoriales y guías")
+        b_acad.setIcon(I.icon("academy", 16))
+        b_acad.clicked.connect(self.open_academy)
+        hh.addWidget(b_acad)
         hh.addStretch(1)
         b_cmd = UI.icon_button("search", "Buscar una acción (Ctrl+K)")
         b_cmd.clicked.connect(self.command_palette)
@@ -3021,6 +3025,8 @@ class Shell(QMainWindow):
                                                                             self.studio.b_crop.setChecked(True))),
                 ("key", "Licencia", "clave activar", lambda: LIC.show_status(self)),
                 ("refresh", "Buscar actualizaciones", "actualizar version", in_events(lambda: ev.check_update(True))),
+                ("academy", "Academy: aprender una técnica…", "aprender tutorial curso guia academia ayuda "
+                 "como se hace video", self.open_academy),
                 # y las de cada entorno que ya están en el registro común de acciones (actions/)
                 *AB.palette_entries(go=self.switch)]
         UI.CommandPalette(self, acts).show_centered()
@@ -3112,6 +3118,17 @@ class Shell(QMainWindow):
         self.folder_lbl.setText(os.path.basename(folder) if folder else "")
         self._folder_chip(folder)
         self.s.setValue("env", env)
+
+    # ---------------------------------------------------------------- ACADEMY (academy/)
+    def open_academy(self):
+        """La biblioteca de Academy en su propia ventana: el proyecto abierto sigue detrás, intacto."""
+        if getattr(self, "_academy", None) is None:
+            from academy.ui.library import AcademyWindow
+            self._academy = AcademyWindow(CFG_DIR, host=self, parent=self)
+        self._academy.show()
+        self._academy.raise_()
+        self._academy.activateWindow()
+        return self._academy
 
     # ---------------------------------------------------------------- Specialized Workspaces (workspaces/)
     def _workspace_button(self) -> QPushButton:

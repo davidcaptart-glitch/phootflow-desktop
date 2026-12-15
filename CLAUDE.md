@@ -135,6 +135,15 @@ python -m unittest discover -s tests   # 516 pruebas, sin fotos reales ni red
   exportar/importar `.pftutorial` (importada, sin pisar ids), JSON dañado apartado, «Mi aprendizaje»
   (`mi_aprendizaje.json`: favoritos, para luego, progreso que solo sube, historial limitado a `HISTORY`) y
   `problems` contra categorías, workspaces y acciones reales. Pruebas en `tests/test_academy.py`.
+  B2 hecha (Qt, `academy/ui/`): `library.AcademyWindow(cfg_dir, host)`, ventana aparte y no modal (el proyecto
+  sigue detrás) con Descubrir (disciplinas con su número, sigue donde lo dejaste, novedades), Tutoriales (buscar y
+  filtrar por entorno, espacio, disciplina con subcategorías, nivel y solo gratuitos) y Mi aprendizaje; ficha
+  `TutorialCard` (fuente con autor y «Abrir el original» en el navegador, solo http(s); herramientas del registro
+  que se lanzan con `AB.run`; «Ir a <entorno>» con `host.switch`; guía Markdown en `QTextBrowser` sin seguir enlaces
+  solos; relacionados; favorito, para luego, hecho, editar, duplicar, exportar, borrar o restaurar la incluida).
+  `editor.TutorialEditor`: no guarda sin título, con URL no http(s) o fuente sin autor ni título; conserva acciones,
+  categorías y fuentes que no conoce. Shell: botón «Academy» junto a «Espacios», Ctrl+K y `Shell.open_academy`
+  (una sola ventana). Pruebas en `tests/test_academy_ui.py`.
 - `updater.py` — modos `exe` (sustituye el .exe con un .bat), `source` (descarga `PhootFlow-src.zip`,
   verifica SHA-256, copia encima, pip si cambió `requirements.txt`, reinicia) y `dev` (clon git: solo avisa).
 - `studio.py` / `studio_engine.py` — entorno **Studio** (tipo Lightroom): `StudioView` (biblioteca, lienzo con
@@ -304,6 +313,8 @@ python -m unittest discover -s tests   # 516 pruebas, sin fotos reales ni red
   `adjust_width` con caída en campana hacia 0/1 y al soltar `fit_size` + `simplify`. Simplificar (Ctrl+Alt+L, barra
   con tolerancia en px): pincel con `VB.simplify`, trazados reajustando entre esquinas (`simplify_subs`). Un arrastre
   = un paso del historial; sin cambios no se registra.
+  Con simetría en la capa activa (`vector_symmetry`), lo que se está dibujando con pincel, lápiz o pluma se ve
+  repetido al momento (`VectorCanvas.symmetry_screen`: copias como QTransform de pantalla, `_with_symmetry`).
 - `ai_core/` — PHOOTFLOW AI CORE (sin Qt): `jobs.py` (cola de trabajos en hilos, `Job` con progreso, avisos y
   cancelación) y `vectorize/` (AI Vectorization Engine, diseño en `docs/vectorizar_ia_arquitectura.md`). Los
   entornos solo usan `get_engine()`: `submit(origen, perfil, módulo)`, `record`, `cancel`, `profiles()` e

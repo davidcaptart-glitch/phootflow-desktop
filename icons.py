@@ -69,6 +69,7 @@ _P = {
     "dance": '<circle cx="13" cy="4.5" r="1.8"/><path d="M8 9l4-2 3 3 3-1M12 7l-1 6 4 3-1 5M11 13l-4 4"/>',
     "studio_photo": '<rect x="3" y="7" width="18" height="13" rx="2"/><circle cx="12" cy="13.5" r="3.5"/>'
                     '<path d="M8 7l1.5-3h5L16 7"/>',
+    "academy": '<path d="M2 9l10-5 10 5-10 5z"/><path d="M6 11v5c0 1.6 2.7 3 6 3s6-1.4 6-3v-5M22 9v6"/>',
     "star": '<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/>',
     # selección automática
     "blur": '<circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="8" stroke-dasharray="2.5 2.5"/>',

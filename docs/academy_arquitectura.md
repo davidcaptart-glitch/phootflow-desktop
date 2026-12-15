@@ -413,7 +413,7 @@ Cada entrega es pequeña, se prueba sola y no deja nada roto.
 |---|---|---|---|---|
 | A | Auditoría y diseño | Este documento | — | Hecha |
 | B1 | Modelo y almacén | **Hecho (15/12/2026):** `academy/model.py`, `store.py`, categorías como datos, «Mi aprendizaje»; pruebas | — | Baja |
-| B2 | Biblioteca y fichas | Ventana no modal (Descubrir, Tutoriales, Mi aprendizaje), filtros por entorno, workspace, categoría y nivel, favoritos, «para luego», historial, relacionados; guías en Markdown; botón «Academy» y Ctrl+K | B1 | Media |
+| B2 | Biblioteca y fichas | **Hecho (15/12/2026):** ventana no modal (Descubrir, Tutoriales, Mi aprendizaje), filtros por entorno, workspace, categoría y nivel, favoritos, «para luego», historial, relacionados; guías en Markdown; botón «Academy» y Ctrl+K | B1 | Media |
 | B3 | Fuentes externas | `sources.py`: plataforma por URL, oEmbed de YouTube por `net`, Instagram y otras solo enlace; atribución; sin red = lo guardado | B1 | Baja-media |
 | B4 | Contenido propio inicial | 10–15 guías escritas sobre funciones que **ya existen** (Events, Studio, Edits, Graphics, Vector) | B2 | Baja (trabajo editorial) |
 | C0 | Registro de acciones | **Hecho (15/12/2026):** `actions/registry.py` + `bind.py`; piloto Graphics (sus atajos, menús y ayuda salen del registro, mismas teclas); Ctrl+K desde el registro | — | Alta |
