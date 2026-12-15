@@ -3134,6 +3134,8 @@ class Shell(QMainWindow):
                 ("refresh", "Buscar actualizaciones", "actualizar version", in_events(lambda: ev.check_update(True))),
                 ("academy", "Academy: aprender una técnica…", "aprender tutorial curso guia academia ayuda "
                  "como se hace video", self.open_academy),
+                ("academy", "Academy: crear una receta…", "receta flujo de trabajo pasos workflow academia",
+                 self.new_recipe),
                 # y las de cada entorno que ya están en el registro común de acciones (actions/)
                 *AB.palette_entries(go=self.switch)]
         UI.CommandPalette(self, acts).show_centered()
@@ -3240,6 +3242,12 @@ class Shell(QMainWindow):
         self._academy.show()
         self._academy.raise_()
         self._academy.activateWindow()
+    def new_recipe(self):
+        """Editor de recetas de Academy (C2). Hasta que la ventana de Academy tenga su sitio de recetas, se abre aquí."""
+        from academy.store import Store
+        from academy.ui.builder import edit_recipe
+        return edit_recipe(Store(CFG_DIR), None, self)
+
         return self._academy
 
     # ---------------------------------------------------------------- Specialized Workspaces (workspaces/)

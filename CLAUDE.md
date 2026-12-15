@@ -173,6 +173,13 @@ python -m unittest discover -s tests   # 516 pruebas, sin fotos reales ni red
   `duplicate_recipe` (una sin revisar sigue sin revisar), `.pfrecipe` (al exportar no viaja `reviewed`; al importar,
   «importada» y sin revisar), incluidas en `assets/academy/recetas/<id>.json`. Pruebas en
   `tests/test_academy_recipes.py`.
+  C2 hecha: editor de recetas `academy.ui.builder` (`RecipeEditor(store, receta, parent)`, `edit_recipe` → la guardada
+  o None): pasos a la izquierda; a la derecha tipo pedido (segmentado `seg`), entorno, acción del registro con
+  buscador, parámetros del esquema (`ParamsForm`, conserva los que no conoce) y texto; cada paso dice cómo se hará
+  de verdad (`recipe.plan`). Solo estilo de `docs/estilo_comun.md` (el cuadro de texto toma los tokens por paleta,
+  `_token_palette`, hasta que `theme.QSS` tenga regla para QPlainTextEdit). Entrada provisional: Ctrl+K
+  «Academy: crear una receta…» (`Shell.new_recipe`); la ventana de Academy (escaparate A) es de la sesión del estilo.
+  Pruebas en `tests/test_academy_builder.py`.
 - `updater.py` — modos `exe` (sustituye el .exe con un .bat), `source` (descarga `PhootFlow-src.zip`,
   verifica SHA-256, copia encima, pip si cambió `requirements.txt`, reinicia) y `dev` (clon git: solo avisa).
 - `studio.py` / `studio_engine.py` — entorno **Studio** (tipo Lightroom): `StudioView` (biblioteca, lienzo con
