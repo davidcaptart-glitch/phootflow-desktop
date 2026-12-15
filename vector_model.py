@@ -36,10 +36,10 @@ VERSION = 1
 EXT = ".pfvector"
 IDENTITY = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0]
 
-SHAPES = ("rect", "ellipse", "polygon", "line", "path", "image", "text", "brush")
+SHAPES = ("rect", "ellipse", "polygon", "line", "path", "image", "text", "brush", "raster")
 TYPE_NAMES = {"group": "Grupo", "rect": "Rectángulo", "ellipse": "Elipse", "polygon": "Polígono",
               "line": "Línea", "path": "Trazado", "image": "Imagen", "text": "Texto",
-              "brush": "Trazo de pincel"}
+              "brush": "Trazo de pincel", "raster": "Pintura"}
 BRUSH_KEYS = ("pts", "size", "brush")
 TEXT_KEYS = ("text", "x", "y", "family", "size", "weight", "italic", "align", "line_height", "tracking")
 TEXT_DEFAULTS = {"family": "Segoe UI", "size": 48.0, "weight": 400, "italic": False, "align": "left",
@@ -288,7 +288,10 @@ def normalize(doc: dict) -> dict:
         n.setdefault("opacity", 1.0)
         n.setdefault("transform", list(IDENTITY))
         n.setdefault("name", TYPE_NAMES.get(n.get("type"), ""))
-        if n.get("type") not in ("group", "image"):
+        if n.get("type") == "raster":  # píxeles en teselas aparte (vector_raster)
+            import vector_raster as VRA
+            VRA.normalize(n)
+        if n.get("type") not in ("group", "image", "raster"):
             st = n.setdefault("style", {})
             for k, v in DEFAULT_STYLE.items():
                 st.setdefault(k, copy.deepcopy(v))

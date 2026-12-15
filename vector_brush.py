@@ -55,32 +55,8 @@ def node_brush(preset: dict) -> dict:
 
 
 # ------------------------------------------------------------------ al dibujar
-class Stabilizer:
-    """Media móvil de los últimos puntos (posición y presión): cuanto más nivel, más tranquila sale la línea y
-    más se queda atrás; `finish` recorre lo que falta hasta el último punto real (sin perder el final)."""
-
-    def __init__(self, level: int):
-        self.n = 1 + 2 * max(0, int(level))
-        self.buf: list[tuple[float, float, float]] = []
-        self.last = None
-
-    def add(self, x: float, y: float, p: float) -> tuple[float, float, float]:
-        self.buf.append((x, y, p))
-        if len(self.buf) > self.n:
-            self.buf.pop(0)
-        a = np.asarray(self.buf)
-        self.last = (x, y, p)
-        return tuple(float(v) for v in a.mean(axis=0))
-
-    def finish(self) -> list[tuple[float, float, float]]:
-        out = []
-        if self.last is None:
-            return out
-        for _ in range(len(self.buf) - 1):
-            self.buf.pop(0)
-            a = np.asarray(self.buf)
-            out.append(tuple(float(v) for v in a.mean(axis=0)))
-        return out
+# el estabilizador es común al pincel raster: vive en draw/stabilize.py (mismo comportamiento)
+from draw.stabilize import Stabilizer  # noqa: E402,F401
 
 
 def velocity_pressure(p: float, speed: float, amount: float, fast: float = 2.5) -> float:

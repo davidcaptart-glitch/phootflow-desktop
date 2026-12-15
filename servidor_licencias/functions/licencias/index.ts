@@ -11,7 +11,7 @@
 // Se despliega con verify_jwt = false: la app no lleva ninguna clave de Supabase.
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import * as ed from "npm:@noble/ed25519@2.1.0";
-import { type Catalogo, resolve } from "./derechos.ts";
+import { type Catalogo, needsUpdate, resolve, VERSION_DERECHOS } from "./derechos.ts";
 
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {
   auth: { persistSession: false },
@@ -146,6 +146,8 @@ Deno.serve(async (req) => {
   if (deLic === "escritorio") {
     try {
       const r = await derechosDe(lic, emitido);
+      // Una versión que no lee los derechos lo abriría todo: con una licencia parcial, que actualice antes
+      if (needsUpdate(r.derechos, version)) return json(426, { error: "actualizar", minima: VERSION_DERECHOS });
       Object.assign(datos, { v: 2, derechos: r.derechos, productos: r.productos });
     } catch (e) {
       console.error("derechos", e);

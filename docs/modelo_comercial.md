@@ -145,6 +145,10 @@ Funcionalidades: **solo las que existen y se usan en más de un producto**, para
 | `ai.enhance` | «Mejorar con IA» (Events, Studio, Edits) | PF-PHO, PF-ALL |
 | `production.preflight` | `production.py` (Flow; Fashion en su fase 6) | PF-CRV, PF-FSH, PF-ALL |
 
+Decisión de David (diciembre de 2026): estos derechos viajan en el token, pero **la app no los comprueba**. Las
+funciones quedan abiertas en cualquier entorno al que se entra; por ejemplo, «Convertir en vector» sigue en Events,
+Studio y Edits con PF-PHO. Solo cierran la puerta los derechos de entorno y de workspace.
+
 Workspaces: `workspace.<nombre>.access` abre la especialización; sus funciones van debajo
 (`workspace.tattoo.stencil`, `.body_mapping`, `.composer`, `.export`). Hoy solo se reserva
 `workspace.tattoo.access`; las funciones se dan de alta cuando existan, igual que el resto.
@@ -187,10 +191,6 @@ cambia; cada derecho caduca solo aunque no haya red.
 - `Shell`: los botones de entorno no contratados se ven en gris con «Incluido en PHOOTFLOW DESIGN…»; `switch()`
   rechaza el entorno (cubre Ctrl+Tab, Ctrl+K, `ModeDialog`, `.phootflow`, pasarelas). Arranca en el primer entorno
   permitido. `watch()` vuelve a aplicar los derechos al cambiar.
-- **Nunca se condiciona:** abrir/importar archivos externos (imagen, SVG, PDF, RAW), los motores compartidos,
-  leer el análisis o las exportaciones de otro entorno desde disco, ni lo ya exportado.
-
-### 3.5 Consumo y servicios: separados de los derechos
   **Hecho (H4, 15/12)** en `workspaces/gate.py` (sin Qt, la misma `Access` que los workspaces): `env_access`,
   `target_access` (entorno o `ws:<id>`), `short_offer`, `first_allowed`, `next_allowed` (Ctrl+Tab salta los
   cerrados) y `workspace_for_file` (doble clic en `.pftattoo`). En el `Shell`: `switch()` devuelve si entró y los
@@ -198,6 +198,10 @@ cambia; cada derecho caduca solo aunque no haya red.
   (se pueden pulsar: explican por qué no); `refresh_rights()` cada 10 min relee el token que renueva `watch()` y, si
   el entorno actual ya no está, pasa al primero permitido. Pruebas en `tests/test_workspaces.py` (sin depender de
   ningún workspace) y en el selftest con licencias PF-PHO, PF-DES y v1.
+- **Nunca se condiciona:** abrir/importar archivos externos (imagen, SVG, PDF, RAW), los motores compartidos,
+  leer el análisis o las exportaciones de otro entorno desde disco, ni lo ya exportado.
+
+### 3.5 Consumo y servicios: separados de los derechos
 
 Hoy **no hay ningún consumo que medir**: todo el procesado (IA incluida: Real-ESRGAN, GFPGAN, YOLOX, CLIP) va en
 el equipo del cliente; Pexels usa la clave del propio usuario; Iconify, Openverse y Fontsource son gratis. Por eso
@@ -260,7 +264,9 @@ En la ventana «Licencias PhootFlow» (`admin_licencias_gui.py`), solo si la mig
   añadir producto (con plan opcional y fecha de fin), cambiar estado y fechas (impagada con gracia, suspendida,
   cancelar al final del periodo), retirar (al final del periodo o ya), pasar a COMPLETE (retira lo que COMPLETE
   cubre; los workspaces que no incluye se quedan), conceder un derecho suelto con motivo e historial.
-- **Nueva licencia de PC**: casillas de productos que contrata; por defecto PF-ALL, como las de antes.
+- **Nueva licencia de PC**: casillas de productos que contrata (por defecto PF-ALL, como las de antes) y de
+  **Espacios** (workspaces): se pueden marcar los que admite un producto marcado; los que ya incluye uno marcado se
+  ven «(incluido)» y no se contratan aparte (`AC.workspaces_al_alta`). Se contratan primero los productos.
 - **Pestaña Catálogo**: productos y workspaces con versión, dónde se ofrece cada workspace (opcional / incluido) y
   lo que incluye. Nuevo/editar (código, categoría fija una vez creado, vendible, activo, Stripe product; en los
   workspaces, entornos que necesita y a qué productos se añade). «Cambiar lo que incluye…» crea la versión

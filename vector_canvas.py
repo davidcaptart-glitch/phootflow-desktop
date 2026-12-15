@@ -31,7 +31,7 @@ CLIP_MIME = "application/x-phootflow-vector"
 
 TOOLS = {  # clave: (nombre, atajo)
     "select": ("Selección", "V"), "direct": ("Selección directa (nodos)", "A"), "pen": ("Pluma", "P"),
-    "pencil": ("Lápiz (mano alzada)", "N"), "brush": ("Pincel", "B"),
+    "pencil": ("Lápiz (mano alzada)", "N"), "brush": ("Pincel", "B"), "paint": ("Pintar (píxeles)", "Shift+B"),
     "erase": ("Borrador vectorial", "E"), "width": ("Corregir grosor", "W"),
     "fill": ("Relleno", "K"), "builder": ("Generador de formas", "Shift+M"),
     "perspective": ("Reglas de perspectiva", "Shift+P"), "rect": ("Rectángulo", "M"), "ellipse": ("Elipse", "L"),
@@ -47,6 +47,8 @@ HINTS = {
     "pen": "Clic: esquina · arrastrar: curva · clic en el primer nodo: cerrar · Intro o Esc: terminar",
     "pencil": "Arrastra para dibujar; si acabas cerca del inicio, se cierra",
     "brush": "Dibuja con la tableta (presión) o el ratón · [ y ] cambian el tamaño · el color es el del relleno",
+    "paint": "Pinta píxeles en la capa activa (se crea una «Pintura» del tamaño de la mesa) · lápiz, tinta, "
+             "aerógrafo o borrador en la barra · punta trasera del lápiz: borrar · [ y ] cambian el tamaño",
     "erase": "Borra líneas (pincel, lápiz, pluma, líneas sin relleno) · modo en la barra: zona, línea entera o "
              "hasta el cruce · [ y ] cambian el tamaño",
     "width": "Arrastra sobre un trazo de pincel para engordarlo · con Alt, adelgazarlo · [ y ] cambian el tamaño",
@@ -143,8 +145,13 @@ class VectorCanvas(QWidget):
         self.ab_sel = -1  # mesa elegida con la herramienta de mesas
         self.active_layer: str | None = None
         self.tool = "select"
+        import vector_paint_tool as VPT
+        self.raster = VPT.RasterTool(self)  # herramienta Pintar (píxeles)
+        from draw import qt_input as DQ
+        self.tablet_in = DQ.TabletInput(None)
         self.zoom = 1.0
         self.pan = [0.0, 0.0]
+        self.rotation = 0.0  # giro de la vista en grados (solo la vista: el documento no cambia)
         self.current_style = VM.style(fill="#F50D8A", stroke=None, stroke_w=1.0)
         self.polygon_sides, self.polygon_star = 6, 0.0
         self.rect_radius = 0.0  # esquinas de los rectángulos nuevos
@@ -212,14 +219,75 @@ class VectorCanvas(QWidget):
         self.update()
         self.docChanged.emit()
 
-    def view(self) -> list[float]:
+    # La vista = giro alrededor del centro del lienzo (Rc) · zoom y desplazamiento («plano»). Lo que va alineado con
+    # los ejes del documento (mesas, cuadrícula, guías) se dibuja en el plano con el pintor girado por Rc.
+    def _rc(self) -> list[float]:
+        if not self.rotation:
+            return list(VM.IDENTITY)
+        t = math.radians(self.rotation)
+        c, s = math.cos(t), math.sin(t)
+        cx, cy = self.width() / 2, self.height() / 2
+        return [c, s, -s, c, cx - (c * cx - s * cy), cy - (s * cx + c * cy)]
+
+    def _flat(self) -> list[float]:
         return [self.zoom, 0.0, 0.0, self.zoom, self.pan[0], self.pan[1]]
 
+    def view(self) -> list[float]:
+        return VG.mul(self._rc(), self._flat()) if self.rotation else self._flat()
+
     def to_world(self, sx: float, sy: float) -> tuple[float, float]:
+        if self.rotation:
+            sx, sy = self.to_flat(sx, sy)
         return (sx - self.pan[0]) / self.zoom, (sy - self.pan[1]) / self.zoom
 
     def to_screen(self, x: float, y: float) -> tuple[float, float]:
+        fx, fy = x * self.zoom + self.pan[0], y * self.zoom + self.pan[1]
+        return VG.apply(self._rc(), fx, fy) if self.rotation else (fx, fy)
+
+    def to_flat(self, sx: float, sy: float) -> tuple[float, float]:
+        """Punto de pantalla -> plano sin girar (donde se dibujan mesas, cuadrícula y guías)."""
+        return VG.apply(VG.inv(self._rc()), sx, sy) if self.rotation else (sx, sy)
+
+    def flat_of(self, x: float, y: float) -> tuple[float, float]:
         return x * self.zoom + self.pan[0], y * self.zoom + self.pan[1]
+
+    def _unrotate(self, dx: float, dy: float) -> tuple[float, float]:
+        """Un desplazamiento de pantalla en el plano (para desplazar la vista girada)."""
+        if not self.rotation:
+            return dx, dy
+        t = math.radians(self.rotation)
+        c, s = math.cos(t), math.sin(t)
+        return c * dx + s * dy, -s * dx + c * dy
+
+    def _flat_painter(self, p: QPainter) -> None:
+        if self.rotation:
+            p.setTransform(VR.qtransform(self._rc()), True)
+
+    def _flat_extent(self) -> tuple[float, float, float, float]:
+        """Rectángulo del plano que cubre la pantalla (más grande con giro)."""
+        pts = [self.to_flat(x, y) for x, y in ((0, 0), (self.width(), 0), (0, self.height()),
+                                               (self.width(), self.height()))]
+        return (min(q[0] for q in pts), min(q[1] for q in pts), max(q[0] for q in pts), max(q[1] for q in pts))
+
+    def world_extent(self) -> tuple[float, float, float, float]:
+        """Caja del mundo que se ve en pantalla (con giro, la que la contiene)."""
+        pts = [self.to_world(x, y) for x, y in ((0, 0), (self.width(), 0), (0, self.height()),
+                                                (self.width(), self.height()))]
+        return (min(q[0] for q in pts), min(q[1] for q in pts), max(q[0] for q in pts), max(q[1] for q in pts))
+
+    def set_rotation(self, deg: float) -> None:
+        """Gira la vista alrededor del centro del lienzo (−180..180; 0 = recta)."""
+        deg = (float(deg) + 180.0) % 360.0 - 180.0
+        if abs(deg) < 1e-9:
+            deg = 0.0
+        cw = self.to_world(self.width() / 2, self.height() / 2)
+        self.rotation = deg
+        self.pan = [self.width() / 2 - cw[0] * self.zoom, self.height() / 2 - cw[1] * self.zoom]
+        self.update()
+        self._view_moved()
+
+    def rotate_view(self, step: float) -> None:
+        self.set_rotation(self.rotation + step)
 
     def _view_moved(self) -> None:
         self._place_editor()
@@ -230,7 +298,8 @@ class VectorCanvas(QWidget):
         ax, ay = anchor if anchor else (self.width() / 2, self.height() / 2)
         wx, wy = self.to_world(ax, ay)
         self.zoom = z
-        self.pan = [ax - wx * z, ay - wy * z]
+        fx, fy = self.to_flat(ax, ay)
+        self.pan = [fx - wx * z, fy - wy * z]
         self.update()
         self._view_moved()
 
@@ -305,6 +374,7 @@ class VectorCanvas(QWidget):
             return
         self.finish_pen()
         self.finish_text_edit()
+        self.raster.cancel()
         self.drag = None
         self.tool = tool
         if tool != "direct":
@@ -318,7 +388,8 @@ class VectorCanvas(QWidget):
 
     def _tool_cursor(self) -> QCursor:
         return QCursor({"hand": Qt.OpenHandCursor, "zoom": Qt.CrossCursor, "pen": Qt.CrossCursor,
-                        "pencil": Qt.CrossCursor, "brush": Qt.CrossCursor, "erase": Qt.CrossCursor,
+                        "pencil": Qt.CrossCursor, "brush": Qt.CrossCursor, "paint": Qt.CrossCursor,
+                        "erase": Qt.CrossCursor,
                         "width": Qt.CrossCursor, "fill": Qt.PointingHandCursor,
                         "builder": Qt.CrossCursor, "perspective": Qt.SizeAllCursor, "rect": Qt.CrossCursor, "ellipse": Qt.CrossCursor,
                         "polygon": Qt.CrossCursor, "line": Qt.CrossCursor, "text": Qt.IBeamCursor,
@@ -346,7 +417,7 @@ class VectorCanvas(QWidget):
         return x, y
 
     def _ruler_hit(self, sx: float, sy: float):
-        if not self.view_opt("rulers"):
+        if not self.view_opt("rulers") or self.rotation:
             return None
         top, left = sy < RULER, sx < RULER
         return "corner" if top and left else "top" if top else "left" if left else None
@@ -355,8 +426,9 @@ class VectorCanvas(QWidget):
         if not self.view_opt("guides") or self.view_opt("lock_guides"):
             return None
         best, bd = None, 5.0
+        sx, sy = self.to_flat(sx, sy)
         for k, g in enumerate(self.doc.get("guides", [])):
-            gs = self.to_screen(g["pos"], g["pos"])
+            gs = self.flat_of(g["pos"], g["pos"])
             d = abs((sx if g["axis"] == "x" else sy) - (gs[0] if g["axis"] == "x" else gs[1]))
             if d <= bd:
                 best, bd = k, d
@@ -645,7 +717,7 @@ class VectorCanvas(QWidget):
                 box = VO.bbox_of(self.doc, [c["id"] for c in fresh])
                 if box:
                     cx, cy = self.to_world(self.width() / 2, self.height() / 2)
-                    vis = self.to_world(0, 0) + self.to_world(self.width(), self.height())
+                    vis = self.world_extent()
                     inside = vis[0] <= box[0] and box[2] <= vis[2] and vis[1] <= box[1] and box[3] <= vis[3]
                     if not inside:
                         VO.transform_world(tx, self.doc, [c["id"] for c in fresh],
@@ -675,9 +747,11 @@ class VectorCanvas(QWidget):
             p.end()
             return
         grid = self.doc.get("grid") or VM.GRID_DEFAULT
-        key = (self._doc_rev, self.zoom, tuple(self.pan), self.width(), self.height(), bool(self.view_opt("grid")),
+        key = (self._doc_rev, self.zoom, tuple(self.pan), self.rotation, self.width(), self.height(), bool(self.view_opt("grid")),
                grid["size"], grid["every"])
-        if self._cache is None or self._cache_key != key:
+        if self.raster.paint_live(p):  # pintando píxeles: debajo + el nodo + encima, sin rehacer la caché
+            pass
+        elif self._cache is None or self._cache_key != key:
             dpr = self.devicePixelRatioF()
             pm = QPixmap(round(self.width() * dpr), round(self.height() * dpr))
             pm.setDevicePixelRatio(dpr)
@@ -691,7 +765,8 @@ class VectorCanvas(QWidget):
             VR.paint_document(q, self.doc)
             q.end()
             self._cache, self._cache_key = pm, key
-        p.drawPixmap(0, 0, self._cache)
+        if not self.raster.active:
+            p.drawPixmap(0, 0, self._cache)
         p.setRenderHint(QPainter.Antialiasing)
         self._paint_artboard_labels(p)
         if self.view_opt("guides"):
@@ -699,7 +774,7 @@ class VectorCanvas(QWidget):
         VSYU.paint_axes(self, p)
         self._paint_perspective(p)
         self._paint_overlays(p)
-        if self.view_opt("rulers"):
+        if self.view_opt("rulers") and not self.rotation:  # con la vista girada no hay reglas
             self._paint_rulers(p)
         p.end()
 
@@ -708,8 +783,9 @@ class VectorCanvas(QWidget):
         muy pequeñas, solo las marcadas."""
         grid = self.doc.get("grid") or VM.GRID_DEFAULT
         size, every = grid["size"], max(1, int(grid["every"]))
-        x0, y0 = self.to_world(0, 0)
-        x1, y1 = self.to_world(self.width(), self.height())
+        fx0, fy0, fx1, fy1 = self._flat_extent()
+        x0, y0 = (fx0 - self.pan[0]) / self.zoom, (fy0 - self.pan[1]) / self.zoom
+        x1, y1 = (fx1 - self.pan[0]) / self.zoom, (fy1 - self.pan[1]) / self.zoom
         minor = QPen(QColor(120, 140, 170, 60), 0)
         major = QPen(QColor(120, 140, 170, 130), 0)
         step = size
@@ -719,10 +795,11 @@ class VectorCanvas(QWidget):
                 return
         p.save()
         p.setRenderHint(QPainter.Antialiasing, False)
+        self._flat_painter(p)
         clip = QPainterPath()  # solo dentro de las mesas (sin mesas, en todo el lienzo)
         for a in self.doc.get("artboards", []):
-            sx0, sy0 = self.to_screen(a["x"], a["y"])
-            sx1, sy1 = self.to_screen(a["x"] + a["w"], a["y"] + a["h"])
+            sx0, sy0 = self.flat_of(a["x"], a["y"])
+            sx1, sy1 = self.flat_of(a["x"] + a["w"], a["y"] + a["h"])
             clip.addRect(QRectF(QPointF(sx0, sy0), QPointF(sx1, sy1)).normalized())
         if not clip.isEmpty():
             p.setClipPath(clip)
@@ -733,11 +810,11 @@ class VectorCanvas(QWidget):
                 is_major = abs(v / (size * every) - round(v / (size * every))) < 1e-6
                 p.setPen(major if is_major else minor)
                 if axis == "x":
-                    sx = round(self.to_screen(v, 0)[0]) + 0.5
-                    p.drawLine(QPointF(sx, 0), QPointF(sx, self.height()))
+                    sx = round(self.flat_of(v, 0)[0]) + 0.5
+                    p.drawLine(QPointF(sx, fy0), QPointF(sx, fy1))
                 else:
-                    sy = round(self.to_screen(0, v)[1]) + 0.5
-                    p.drawLine(QPointF(0, sy), QPointF(self.width(), sy))
+                    sy = round(self.flat_of(0, v)[1]) + 0.5
+                    p.drawLine(QPointF(fx0, sy), QPointF(fx1, sy))
                 k += 1
         p.restore()
 
@@ -745,17 +822,19 @@ class VectorCanvas(QWidget):
         drag = self.drag or {}
         p.save()
         p.setRenderHint(QPainter.Antialiasing, False)
+        self._flat_painter(p)
+        fx0, fy0, fx1, fy1 = self._flat_extent()
         for k, g in enumerate(self.doc.get("guides", [])):
             active = drag.get("mode") == "guide" and drag.get("gid") == g["id"]
             col = QColor(T.ACCENT_HOVER) if active else GUIDE_COLOR
             col.setAlpha(255 if active else 230)
             p.setPen(QPen(col, 1))
             if g["axis"] == "x":
-                sx = round(self.to_screen(g["pos"], 0)[0]) + 0.5
-                p.drawLine(QPointF(sx, 0), QPointF(sx, self.height()))
+                sx = round(self.flat_of(g["pos"], 0)[0]) + 0.5
+                p.drawLine(QPointF(sx, fy0), QPointF(sx, fy1))
             else:
-                sy = round(self.to_screen(0, g["pos"])[1]) + 0.5
-                p.drawLine(QPointF(0, sy), QPointF(self.width(), sy))
+                sy = round(self.flat_of(0, g["pos"])[1]) + 0.5
+                p.drawLine(QPointF(fx0, sy), QPointF(fx1, sy))
         p.restore()
 
     def _paint_rulers(self, p: QPainter) -> None:
@@ -824,10 +903,19 @@ class VectorCanvas(QWidget):
         p.restore()
 
     def _ab_screen(self, a) -> QRectF:
-        x0, y0 = self.to_screen(a["x"], a["y"])
+        """La mesa en el plano (sin girar): pintar con `_flat_painter`, comparar con `to_flat`."""
+        x0, y0 = self.flat_of(a["x"], a["y"])
         return QRectF(x0, y0, a["w"] * self.zoom, a["h"] * self.zoom)
 
     def _paint_artboards(self, p: QPainter) -> None:
+        p.save()
+        self._flat_painter(p)
+        try:
+            self._paint_artboards_flat(p)
+        finally:
+            p.restore()
+
+    def _paint_artboards_flat(self, p: QPainter) -> None:
         for a in self.doc["artboards"]:
             r = self._ab_screen(a)
             p.fillRect(r.translated(0, 2).adjusted(-1, -1, 1, 1), QColor(0, 0, 0, 90))
@@ -849,6 +937,14 @@ class VectorCanvas(QWidget):
         p.fillRect(r, QBrush(tile))
 
     def _paint_artboard_labels(self, p: QPainter) -> None:
+        p.save()
+        self._flat_painter(p)
+        try:
+            self._paint_artboard_labels_flat(p)
+        finally:
+            p.restore()
+
+    def _paint_artboard_labels_flat(self, p: QPainter) -> None:
         f = QFont(p.font())
         f.setPointSizeF(8)
         p.setFont(f)
@@ -964,7 +1060,7 @@ class VectorCanvas(QWidget):
 
     # ------------------------------------------------------------------ herramienta Degradado
     def _grad_leaves(self) -> list[dict]:
-        return [n for n in VO.leaves(self.doc, self.sel) if n.get("type") not in ("group", "image")]
+        return [n for n in VO.leaves(self.doc, self.sel) if n.get("type") not in ("group", "image", "raster")]
 
     def _grad_info(self, n: dict):
         """(degradado, caja local, matriz al mundo) del objeto, o None si su pintura no es un degradado."""
@@ -1121,7 +1217,7 @@ class VectorCanvas(QWidget):
     def _anchor_screen(self, nid: str):
         """[(si, ni, p, i, o)] en pantalla para los nodos del objeto."""
         n, _, _ = VM.find(self.doc, nid)
-        if n is None or n.get("type") in ("group", "image"):
+        if n is None or n.get("type") in ("group", "image", "raster"):
             return []
         M = VG.mul_all(self.view(), VG.parent_matrix(self.doc, nid), n.get("transform", VM.IDENTITY))
         out = []
@@ -1273,6 +1369,10 @@ class VectorCanvas(QWidget):
         if tool == "brush":
             self._brush_begin(wx, wy, 1.0, sx, sy, tablet=False)
             return
+        if tool == "paint":
+            if self.raster.press(wx, wy, self.tablet_in.from_mouse(wx, wy, self._now_ms())):
+                self.drag = {"mode": "paint", "tablet": False}
+            return
         if tool in ("erase", "width"):
             self._retouch_begin(tool, wx, wy, mods)
             return
@@ -1338,7 +1438,7 @@ class VectorCanvas(QWidget):
                 return
             for nid in self.sel:
                 n, _, _ = VM.find(self.doc, nid)
-                if n is None or n.get("type") in ("group", "image"):
+                if n is None or n.get("type") in ("group", "image", "raster"):
                     continue
                 W = VG.mul(VG.parent_matrix(self.doc, nid), n.get("transform", VM.IDENTITY))
                 lx, ly = VG.apply(VG.inv(W), wx, wy)
@@ -1639,8 +1739,9 @@ class VectorCanvas(QWidget):
         if 0 <= self.ab_sel < len(self.doc["artboards"]):
             a = self.doc["artboards"][self.ab_sel]
             r = self._ab_screen(a)
+            fx, fy = self.to_flat(sx, sy)
             for h, q in zip(("nw", "ne", "se", "sw"), (r.topLeft(), r.topRight(), r.bottomRight(), r.bottomLeft())):
-                if abs(q.x() - sx) <= H_SIZE and abs(q.y() - sy) <= H_SIZE:
+                if abs(q.x() - fx) <= H_SIZE and abs(q.y() - fy) <= H_SIZE:
                     self.drag = {"mode": "ab_resize", "handle": h, "a0": dict(a), "tx": self.begin("Tamaño de la mesa")}
                     return
         k = self._artboard_at(wx, wy)
@@ -1710,7 +1811,8 @@ class VectorCanvas(QWidget):
         mode = d["mode"]
         if mode == "pan":
             delta = QPointF(sx, sy) - d["start_s"]
-            self.pan = [d["pan0"][0] + delta.x(), d["pan0"][1] + delta.y()]
+            ux, uy = self._unrotate(delta.x(), delta.y())
+            self.pan = [d["pan0"][0] + ux, d["pan0"][1] + uy]
             self.update()
             self._view_moved()
         elif mode == "move":
@@ -1783,6 +1885,9 @@ class VectorCanvas(QWidget):
         elif mode == "brush":
             if not d["tablet"]:
                 self._brush_add(wx, wy, 1.0, sx, sy)
+        elif mode == "paint":
+            if not d["tablet"]:
+                self.raster.move(wx, wy, self.tablet_in.from_mouse(wx, wy, self._now_ms()))
         elif mode in ("erase", "width"):
             self._retouch_move(d, wx, wy, mods)
         elif mode == "builder":
@@ -1976,9 +2081,10 @@ class VectorCanvas(QWidget):
         elif mode == "marquee":
             r = QRectF(d["start_s"], QPointF(sx, sy)).normalized()
             if r.width() > 2 or r.height() > 2:
-                x0, y0 = self.to_world(r.left(), r.top())
-                x1, y1 = self.to_world(r.right(), r.bottom())
-                found = self._in_rect((x0, y0, x1, y1), d["deep"])
+                cs = [self.to_world(q.x(), q.y()) for q in (r.topLeft(), r.topRight(), r.bottomLeft(),
+                                                             r.bottomRight())]
+                found = self._in_rect((min(q[0] for q in cs), min(q[1] for q in cs), max(q[0] for q in cs),
+                                       max(q[1] for q in cs)), d["deep"])
                 self.set_selection((d["base"] if d["add"] else []) + [i for i in found if i not in d["base"]])
             self.update()
         elif mode == "nodemarquee":
@@ -2037,6 +2143,8 @@ class VectorCanvas(QWidget):
             if d.get("tx") is not None:
                 self.commit(d["tx"])
             self.selectionChanged.emit()
+        elif mode == "paint":
+            self.raster.release()
         elif mode == "guide":
             if d.get("tx") is not None:
                 if self._ruler_hit(sx, sy):  # soltada en la regla: fuera
@@ -2064,9 +2172,11 @@ class VectorCanvas(QWidget):
     def tabletEvent(self, e) -> None:
         """Tableta: la presión llega aquí. Con el pincel se acepta (Qt ya no manda el ratón sintético); con el
         resto de herramientas se ignora y Qt la convierte en ratón."""
-        if self.doc is None or self.tool != "brush" or self._space:
+        if self.doc is None or self.tool not in ("brush", "paint") or self._space:
             e.ignore()
             return
+        if self.tool == "paint":
+            return self._tablet_paint(e)
         sx, sy = _pt(e.position())
         wx, wy = self.to_world(sx, sy)
         pr = float(e.pressure())
@@ -2090,6 +2200,33 @@ class VectorCanvas(QWidget):
             if d is not None and d.get("mode") == "brush":
                 self.drag = None
                 self._brush_end(d)
+        e.accept()
+
+    def _tablet_paint(self, e) -> None:
+        """Tableta con Pintar: presión, inclinación y punta de borrar con el perfil del dispositivo."""
+        sx, sy = _pt(e.position())
+        wx, wy = self.to_world(sx, sy)
+        t = e.type()
+        if t == QEvent.TabletPress and e.button() == Qt.LeftButton:
+            if self._ruler_hit(sx, sy):
+                e.ignore()
+                return
+            self.setFocus()
+            if self.raster.press(wx, wy, self.tablet_in.from_tablet(e, wx, wy, self._now_ms())):
+                self.drag = {"mode": "paint", "tablet": True}
+        elif t == QEvent.TabletMove:
+            self.mouse_world = (wx, wy)
+            self.cursorMoved.emit(wx, wy)
+            d = self.drag
+            if d is not None and d.get("mode") == "paint":
+                self.raster.move(wx, wy, self.tablet_in.from_tablet(e, wx, wy, self._now_ms()))
+            else:
+                self.update()
+        elif t == QEvent.TabletRelease:
+            d = self.drag
+            if d is not None and d.get("mode") == "paint":
+                self.drag = None
+                self.raster.release()
         e.accept()
 
     def _now_ms(self) -> float:
@@ -2289,12 +2426,12 @@ class VectorCanvas(QWidget):
         S = VR.qtransform(self.view())
         p.save()
         clip = QPainterPath()
-        for ab in self.doc["artboards"]:
-            x0, y0 = self.to_screen(ab["x"], ab["y"])
-            clip.addRect(x0, y0, ab["w"] * self.zoom, ab["h"] * self.zoom)
+        for ab in self.doc["artboards"]:  # con la vista girada, la mesa es un polígono en pantalla
+            clip.addPolygon(S.map(QPolygonF(QRectF(ab["x"], ab["y"], ab["w"], ab["h"]))))
+            clip.closeSubpath()
         boxes = [(a["x"], a["y"], a["x"] + a["w"], a["y"] + a["h"]) for a in self.doc["artboards"]]
         box = (min(b[0] for b in boxes), min(b[1] for b in boxes), max(b[2] for b in boxes),
-               max(b[3] for b in boxes)) if boxes else (*self.to_world(0, 0), *self.to_world(self.width(), self.height()))
+               max(b[3] for b in boxes)) if boxes else self.world_extent()
         editing = self.tool == "perspective"
         p.save()
         if not clip.isEmpty():
@@ -2434,11 +2571,11 @@ class VectorCanvas(QWidget):
         b = self.brush
         if d is not None and d.get("mode") == "brush" and d["pts"]:
             self._paint_brush_stroke(p, d)
-        elif self.tool in ("brush", "erase", "width") and self._hover_in and (
-                d is None or d.get("mode") in ("erase", "width")):  # el tamaño bajo el ratón
+        elif self.tool in ("brush", "erase", "width", "paint") and self._hover_in and (
+                d is None or d.get("mode") in ("erase", "width", "paint")):  # el tamaño bajo el ratón
             cx, cy = self.to_screen(*self.mouse_world)
             r = {"brush": max(1.0, b["size"] * self.zoom / 2), "erase": self.erase_size,
-                 "width": self.width_size}[self.tool]
+                 "width": self.width_size}.get(self.tool) or self.raster.screen_radius()
             p.setBrush(Qt.NoBrush)
             p.setPen(QPen(QColor(0, 0, 0, 160), 1))
             p.drawEllipse(QPointF(cx, cy), r + 0.5, r + 0.5)
@@ -2454,7 +2591,7 @@ class VectorCanvas(QWidget):
         if not ts:
             return []
         W = VG.mul(VG.parent_matrix(self.doc, lay["id"]), lay.get("transform", VM.IDENTITY))
-        S = [self.zoom, 0.0, 0.0, self.zoom, self.pan[0], self.pan[1]]
+        S = self.view()
         Wi, Si = VG.inv(W), VG.inv(S)
         return [VR.qtransform(VG.mul_all(S, W, T, Wi, Si)) for T in ts]
 
@@ -2472,8 +2609,9 @@ class VectorCanvas(QWidget):
         path = QPainterPath()
         path.setFillRule(Qt.WindingFill)
         for poly in VB.outline(pts, b["size"], b, step=max(b["size"] * 0.3, 1.0 / self.zoom)):
-            xs = poly[:, 0] * self.zoom + self.pan[0]
-            ys = poly[:, 1] * self.zoom + self.pan[1]
+            V = self.view()
+            xs = poly[:, 0] * V[0] + poly[:, 1] * V[2] + V[4]
+            ys = poly[:, 0] * V[1] + poly[:, 1] * V[3] + V[5]
             path.moveTo(xs[0], ys[0])
             for x, y in zip(xs[1:], ys[1:]):
                 path.lineTo(x, y)
@@ -2523,7 +2661,8 @@ class VectorCanvas(QWidget):
             return
         if e.modifiers() & Qt.ShiftModifier and not dx:
             dx, dy = dy, 0
-        self.pan = [self.pan[0] + dx * 0.6, self.pan[1] + dy * 0.6]
+        ux, uy = self._unrotate(dx * 0.6, dy * 0.6)
+        self.pan = [self.pan[0] + ux, self.pan[1] + uy]
         self.update()
         self._view_moved()
 
@@ -2563,6 +2702,11 @@ class VectorCanvas(QWidget):
         if self.tool in ("erase", "width") and k in (Qt.Key_BracketLeft, Qt.Key_BracketRight):
             self.retouch_size(1.15 if k == Qt.Key_BracketRight else 1 / 1.15)
             self.brushChanged.emit()
+            return
+        if self.tool == "paint" and k in (Qt.Key_BracketLeft, Qt.Key_BracketRight):
+            self.raster.set_size(round(self.raster.brush["size"] * (1.15 if k == Qt.Key_BracketRight else 1 / 1.15), 1))
+            self.brushChanged.emit()
+            self.update()
             return
         if self.tool == "brush" and k in (Qt.Key_BracketLeft, Qt.Key_BracketRight):
             f = 1.15 if k == Qt.Key_BracketRight else 1 / 1.15

@@ -12,7 +12,7 @@ también Nikon `.NEF`). Interfaz, comentarios y mensajes en español.
 pip install -r requirements.txt
 python app.py
 python app.py --selftest               # prueba de humo (la usa el build); log en %TEMP%\phootflow_selftest.log
-python -m unittest discover -s tests   # 516 pruebas, sin fotos reales ni red
+python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni red
 ```
 
 - `opencv-python-headless` < 5 (la 5.x no trae los Haar cascades).
@@ -462,7 +462,7 @@ python -m unittest discover -s tests   # 516 pruebas, sin fotos reales ni red
   principales (PF-PHO, PF-DES, PF-FSH, PF-CRV, PF-ALL) y Specialized Workspaces (WS-TATTOO: opcional en PF-DES,
   incluido en PF-ALL) como filas del mismo catálogo, cada uno con una composición **versionada** de derechos
   (`environment.<entorno>.access`, `workspace.<x>.access`, funciones `ai.enhance`, `ai.vectorization`,
-  `production.preflight`). Una licencia acumula contrataciones; `D.resolve` da los derechos efectivos (unión sin
+  `production.preflight`; viajan en el token pero la app no los comprueba: decisión de David). Una licencia acumula contrataciones; `D.resolve` da los derechos efectivos (unión sin
   duplicados, vencimiento por derecho, gracia en impago, workspace sin producto compatible = latente, contratos
   redundantes, sugerir COMPLETE). `servidor_licencias/functions/licencias/derechos.ts` es la misma lógica para la
   función (token v2 con `derechos`); `tests/test_derechos.py` comprueba la paridad con Node y que la migración
@@ -587,6 +587,23 @@ python -m unittest discover -s tests   # 516 pruebas, sin fotos reales ni red
   persona —imagen, publicar, caras, entrenar IA siempre no por defecto, quién firma: un menor sin firma no cuenta,
   `consent_state`, `publish_blockers`—; **reconocimiento de caras apagado** y solo con el sí de todos
   (`can_enable_faces`); `sources`/`albums`/`galleries`/`deliverables` vacíos hasta sus fases; `pipeline`),
+- `draw/` — **Drawing & Illustration Engine** compartido (sin Qt; diseño de ILLUSTRATION STUDIO en
+  `docs/illustration_studio_arquitectura.md`: las ilustraciones serán `.pfvector` ampliados con nodos `raster`, y
+  la opacidad de capa pasará a aplicarse al conjunto en todos los documentos). Fase 1a hecha, aún sin interfaz ni
+  uso en Vector: `input` (`Sample`, `PressureCurve`, `DeviceProfile` por dispositivo y no por marca —Wacom, XP-Pen,
+  Huion… por Windows Ink/WinTab vía Qt, sin SDK—: lo declarado que no cambia se descarta, umbral, borrador por
+  punta o botón; `DeviceStore` en `dibujo\dispositivos.json`), `tips` (punta con dureza/elipse en caché),
+  `dabs` (`DabPath`, `BASIC`), `raster` (`TileSurface`: teselas 256 px RGBA uint8 premultiplicado, dispersa) y
+  `paint` (`Stroke`: búfer de trazo, opacidad tope + flujo, borrar, bloquear alfa, `flush` por fotograma con
+  `cv2.blendLinear`, `Edit` = teselas antes/después). Medida: `python tools/bench_draw.py` (p95 del fotograma
+  ≤ 8 ms hasta 500 px). Pruebas en `tests/test_draw.py`.
+  Fase 1b hecha: nodo `raster` de Vector (`vector_raster.py`: teselas PNG con alfa normal en
+  `vectores\recursos\raster\<id>`, solo las cambiadas al guardar; un duplicado escribe en su propia carpeta;
+  deshacer con la operación «fn» de `vector_history`, `tx.custom`), herramienta Pintar Mayús+B
+  (`vector_paint_tool.RasterTool`: lápiz, tinta, aerógrafo y borrador; caché en tres partes durante el trazo),
+  tableta por `draw/qt_input.py`, `Stabilizer` en `draw/stabilize.py` y giro de la vista
+  (`VectorCanvas.rotation`, Ctrl+Alt+←/→/0; mesas, cuadrícula y guías en el plano con `_flat_painter`; sin reglas
+  con giro). Detalle en §17 del documento. Pruebas en `tests/test_vector_raster.py`.
   `celebration/profiles.py` + `assets/celebration/perfiles/*.json` (boda, bautizo, comunión, cumpleaños,
   quinceañera y general como datos; los del usuario en `celebration\perfiles` mandan por id; «Guardar como perfil»
   desde un proyecto), `celebration/store.py` (`ProjectStore`; duplicar no copia consentimientos ni `privado/`) y

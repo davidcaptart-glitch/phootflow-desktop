@@ -17,12 +17,12 @@ from __future__ import annotations
 import datetime as dt
 import time
 
-from PySide6.QtCore import QDate, QSettings, QSize, Qt, QTimer
+from PySide6.QtCore import QDate, QSettings, Qt, QTimer
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDateEdit, QDialog, QDialogButtonBox,
-                               QFileDialog, QFormLayout, QFrame, QGridLayout, QHBoxLayout, QHeaderView,
+                               QFileDialog, QFormLayout, QHBoxLayout, QHeaderView,
                                QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMenu, QMessageBox,
-                               QPlainTextEdit, QPushButton, QScrollArea, QSplitter, QStackedWidget, QTableWidget,
+                               QPlainTextEdit, QPushButton, QTableWidget,
                                QTableWidgetItem, QToolButton, QVBoxLayout, QWidget)
 
 import celebration.model as CM
@@ -31,28 +31,17 @@ import celebration.store as CS
 import flow_history as FH
 import icons as I
 import ui as UI
+import workspaces.view_kit as VK
 
 APP = "PhootFlow"
 TITLE = "CELEBRATION STUDIO"
 
-QSS = """
-QFrame#celBar { background: #0B0F1A; border-bottom: 1px solid #1B2133; }
-QLineEdit#celName { background: transparent; border: none; font-size: 12pt; font-weight: 600; }
-QLineEdit#celName:focus { background: #121826; border-radius: 4px; }
-QListWidget#celNav { background: #0B0F1A; border: none; border-right: 1px solid #1B2133; padding-top: 8px; }
-QListWidget#celNav::item { padding: 9px 14px; color: #9AA3B8; }
-QListWidget#celNav::item:selected { background: rgba(245, 13, 138, 0.14); color: #FFFFFF; border-radius: 0; }
-QLabel#celTitle { font-size: 14pt; font-weight: 600; }
-QLabel#celWarn { color: #F2C14E; }
-QLabel#celEmpty { color: #7D869C; font-size: 11pt; }
-QLabel#celStep { border: 1px solid #1B2133; border-radius: 10px; padding: 3px 10px; color: #9AA3B8; }
-QLabel#celStep[state="done"] { color: #7FD6A4; border-color: #2B5A41; }
-QLabel#celStep[state="next"] { color: #FFFFFF; border-color: #F50D8A; }
-QLabel#celStep[state="unavailable"] { color: #4A5168; border-style: dashed; }
-"""
-
+# secciones de la fase 1 (las del flujo que aún no existen las pone el kit desde el catálogo, con candado)
 NAV = (("panel", "info", "Panel"), ("event", "wedding", "Evento"), ("timeline", "events", "Cronología"),
        ("people", "group", "Personas"), ("groups", "studio_photo", "Grupos y fotos"), ("privacy", "lock", "Privacidad"))
+# paso del flujo (CM.STEPS) → sección donde se trabaja
+STEP_SECTION = {"event": "event", "timeline": "timeline", "people": "people", "consent": "privacy"}
+STEP_NAME = {"done": "stepDone", "next": "stepNext", "todo": "step", "unavailable": "step"}
 
 # Ficha de cada colección: (clave, etiqueta, tipo, opciones). Tipos: text, long, choice, bool, time, date,
 # ref (una ficha de otra colección), refs (varias), roles (papeles). «consent.x» = campo del consentimiento.
@@ -361,7 +350,6 @@ class CelebrationView(QWidget):
         super().__init__()
         self.cfg = cfg_dir
         self.host = host
-        self.setStyleSheet(QSS)
         self.qs = QSettings(APP, APP)
         self.doc: dict | None = None
         self.hist: FH.History | None = None
@@ -372,37 +360,27 @@ class CelebrationView(QWidget):
         v = QVBoxLayout(self)
         v.setContentsMargins(0, 0, 0, 0)
         v.setSpacing(0)
-        v.addWidget(self._topbar())
-        split = QSplitter(Qt.Horizontal)
-        self.nav = QListWidget()
-        self.nav.setObjectName("celNav")
-        self.nav.setIconSize(QSize(18, 18))
-        for _, icon, text in NAV:
-            self.nav.addItem(QListWidgetItem(I.icon(icon, 18), text))
-        self.nav.setFixedWidth(180)
-        self.pages = QStackedWidget()
-        for build in (self._panel_page, self._event_page, self._timeline_page, self._people_page,
-                      self._groups_page, self._privacy_page):
-            self.pages.addWidget(build())
-        self.nav.currentRowChanged.connect(self._go)
-        split.addWidget(self.nav)
-        split.addWidget(self.pages)
-        split.setStretchFactor(1, 1)
-        v.addWidget(split, 1)
+        self.frame = VK.WorkspaceFrame("celebration")
+        v.addWidget(self.frame)
+        self._topbar()
+        self.nav, self.pages = self.frame.nav, self.frame.pages
+        builders = {"panel": self._panel_page, "event": self._event_page, "timeline": self._timeline_page,
+                    "people": self._people_page, "groups": self._groups_page, "privacy": self._privacy_page}
+        for key, icon, text in NAV:
+            self.frame.add_page(key, text, icon, builders[key]())
+        self.frame.add_planned()
+        self.frame.pageChanged.connect(self._go)
         for seq, fn in ((QKeySequence.Undo, self.undo), (QKeySequence.Redo, self.redo),
                         (QKeySequence("Ctrl+Shift+Z"), self.redo), (QKeySequence.Save, self.save_version)):
             QShortcut(seq, self, fn, context=Qt.WidgetWithChildrenShortcut)
-        self.nav.setCurrentRow(0)
+        self.frame.go("panel")
         self._refresh_all()
         QTimer.singleShot(0, self._open_last)
 
     # ------------------------------------------------------------------ construcción
-    def _topbar(self) -> QWidget:
-        bar = QFrame()
-        bar.setObjectName("celBar")
-        h = QHBoxLayout(bar)
-        h.setContentsMargins(10, 6, 10, 6)
-        h.setSpacing(6)
+    def _topbar(self) -> None:
+        """Cabecera del kit: celebraciones, nombre editable, estado de guardado, deshacer y rehacer."""
+        fr = self.frame
         b = UI.icon_button("folder", "Celebraciones: nueva, abrir, duplicar, eliminar, versiones")
         b.setPopupMode(QToolButton.InstantPopup)
         m = QMenu(b)
@@ -416,88 +394,63 @@ class CelebrationView(QWidget):
         m.addAction(I.icon("trash", 16), "Eliminar esta celebración (a la papelera)", self.delete_project)
         m.addAction("Recuperar una celebración eliminada…", self.restore_deleted)
         b.setMenu(m)
-        b.setStyleSheet("QToolButton::menu-indicator { image: none; }")
-        h.addWidget(b)
+        fr.header_left(b)
         self.name = QLineEdit()
-        self.name.setObjectName("celName")
+        self.name.setObjectName("wsTitle")
         self.name.setMinimumWidth(280)
         self.name.setToolTip("Nombre de la celebración")
+        self.name.setPlaceholderText("Sin celebración abierta")
         self.name.editingFinished.connect(self._rename)
-        h.addWidget(self.name)
+        fr.header_left(self.name)
         self.saved_lbl = _label("", "faint")
         self.saved_lbl.setWordWrap(False)
-        h.addWidget(self.saved_lbl)
-        h.addStretch(1)
+        fr.header_left(self.saved_lbl)
         self.b_undo = UI.icon_button("undo", "Deshacer (Ctrl+Z)")
         self.b_undo.clicked.connect(self.undo)
         self.b_redo = UI.icon_button("redo", "Rehacer (Ctrl+Y)")
         self.b_redo.clicked.connect(self.redo)
-        h.addWidget(self.b_undo)
-        h.addWidget(self.b_redo)
-        return bar
+        fr.header_right(self.b_undo)
+        fr.header_right(self.b_redo)
 
     def _table(self, coll: str, title: str, columns: list, **kw) -> RecordTable:
         t = RecordTable(self, coll, title, columns, **kw)
         self.tables.setdefault(coll, []).append(t)
         return t
 
+    PANEL_SUB = "La celebración abierta: en qué paso está, lo siguiente de la cronología y lo que hay que revisar."
+
     def _panel_page(self) -> QWidget:
-        page = QWidget()
-        g = QHBoxLayout(page)
-        g.setContentsMargins(24, 20, 24, 20)
-        g.setSpacing(28)
-        left = QVBoxLayout()
-        self.p_title = _label("", "celTitle")
-        left.addWidget(self.p_title)
-        self.p_sub = _label("", "muted")
-        left.addWidget(self.p_sub)
+        page = self.p_page = VK.Page("Celebration Studio", self.PANEL_SUB)
+        self.p_title, self.p_sub = page.h1, page.sub
+        b_new = page.primary("  Nueva celebración", "plus")
+        b_new.clicked.connect(self.new_project)
+        state, lst = page.row("Estado", "Celebraciones", stretches=(3, 2))
+        self.p_state = state
         self.steps_row = QHBoxLayout()
         self.steps_row.setSpacing(6)
-        left.addLayout(self.steps_row)
-        self.p_summary = _label("", "")
-        left.addWidget(self.p_summary)
-        self.p_next = _label("", "")
-        left.addWidget(self.p_next)
-        self.p_warn = _label("", "celWarn")
-        left.addWidget(self.p_warn)
-        self.p_empty = QWidget()
-        ev = QVBoxLayout(self.p_empty)
-        ev.setContentsMargins(0, 0, 0, 0)
-        ev.addWidget(_label("Todavía no hay ninguna celebración abierta. Una celebración reúne la ficha del evento, "
-                            "la cronología, las personas y sus consentimientos; las fotos siguen en Events.",
-                            "celEmpty"))
-        b_new = _btn("  Nueva celebración", "primary", "plus")
-        b_new.clicked.connect(self.new_project)
-        ev.addWidget(b_new, 0, Qt.AlignLeft)
-        left.addWidget(self.p_empty)
-        left.addStretch(1)
-        g.addLayout(left, 3)
-        right = QVBoxLayout()
-        right.addWidget(_label("CELEBRACIONES", "blockTitle"))
+        state.add(self.steps_row)
+        self.p_summary = state.add(_label("", ""))
+        self.p_next = state.add(_label("", ""))
+        self.p_warn = state.add(VK.note("", "warn"))
+        self.p_empty = state.add(VK.note(
+            "Todavía no hay ninguna celebración abierta. Una celebración reúne la ficha del evento, la cronología, "
+            "las personas y sus consentimientos; las fotos siguen en Events.", "empty"))
         self.proj_list = QListWidget()
         self.proj_list.setObjectName("list")
+        self.proj_list.setMinimumHeight(220)
         self.proj_list.itemDoubleClicked.connect(lambda it: self.open_project(it.data(Qt.UserRole)))
-        right.addWidget(self.proj_list, 1)
+        lst.add(self.proj_list, 1)
         row = QHBoxLayout()
-        b_open = _btn("Abrir", "ghost", "open")
+        b_open = VK.button("Abrir", "ghost", "open")
         b_open.clicked.connect(lambda: self.proj_list.currentItem() and
                                self.open_project(self.proj_list.currentItem().data(Qt.UserRole)))
-        b_new2 = _btn("Nueva", "ghost", "plus")
-        b_new2.clicked.connect(self.new_project)
         row.addWidget(b_open)
-        row.addWidget(b_new2)
         row.addStretch(1)
-        right.addLayout(row)
-        g.addLayout(right, 2)
+        lst.add(row)
         return page
 
     def _event_page(self) -> QWidget:
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QFrame.NoFrame)
-        page = QWidget()
-        v = QVBoxLayout(page)
-        v.setContentsMargins(24, 18, 24, 18)
+        page = VK.Page("Evento", "Tipo, perfil, fecha y cliente, y los lugares, contactos, equipo y servicios del día.")
         f = QFormLayout()
         self.e_type = QComboBox()
         for k, (label, _) in CM.TYPES.items():
@@ -506,11 +459,12 @@ class CelebrationView(QWidget):
         prof = QHBoxLayout()
         self.e_profile = QComboBox()
         prof.addWidget(self.e_profile, 1)
-        b_apply = _btn("Aplicar perfil…", "ghost", tip="Añade los momentos, servicios y fotos de grupo del perfil")
+        b_apply = VK.button("Aplicar perfil…", "ghost",
+                            tip="Añade los momentos, servicios y fotos de grupo del perfil")
         b_apply.clicked.connect(self.apply_profile)
-        b_save = _btn("Guardar como perfil…", "ghost",
-                      tip="Guarda la cronología, los servicios y las fotos de grupo de esta celebración como un "
-                          "perfil propio para las siguientes")
+        b_save = VK.button("Guardar como perfil…", "ghost",
+                           tip="Guarda la cronología, los servicios y las fotos de grupo de esta celebración como "
+                               "un perfil propio para las siguientes")
         b_save.clicked.connect(self.save_as_profile)
         prof.addWidget(b_apply)
         prof.addWidget(b_save)
@@ -548,9 +502,7 @@ class CelebrationView(QWidget):
         f.addRow("Cliente", self.e_client)
         f.addRow("Notas del cliente", self.e_client_notes)
         f.addRow("Notas del evento", self.e_notes)
-        v.addLayout(f)
-        grid = QGridLayout()
-        grid.setSpacing(18)
+        page.card("Ficha").add(f)
         cols = {
             "places": ("Lugares", [("Lugar", _name), ("Dirección", lambda x: x["address"])]),
             "contacts": ("Contactos", [("Nombre", _name), ("Relación", lambda x: x["relation"]),
@@ -559,49 +511,42 @@ class CelebrationView(QWidget):
                                 ("Cámara", lambda x: x["camera"])]),
             "services": ("Servicios", [("Servicio", _name), ("Contratado", lambda x: "Sí" if x["included"] else "No")]),
         }
-        for i, (coll, (title, columns)) in enumerate(cols.items()):
-            t = self._table(coll, title, columns, movable=coll != "places")
-            t.setMinimumHeight(170)
-            grid.addWidget(t, i // 2, i % 2)
-        v.addLayout(grid)
-        v.addStretch(1)
-        scroll.setWidget(page)
-        return scroll
+        items = list(cols.items())
+        for pair in (items[:2], items[2:]):
+            cards = page.row(*(title for _, (title, _) in pair))
+            for card, (coll, (_, columns)) in zip(cards, pair):
+                t = self._table(coll, "", columns, movable=coll != "places")
+                t.setMinimumHeight(190)
+                card.add(t, 1)
+        return page
 
     def _timeline_page(self) -> QWidget:
-        page = QWidget()
-        v = QVBoxLayout(page)
-        v.setContentsMargins(20, 16, 20, 16)
-        v.addWidget(_label("Cronología", "celTitle"))
-        v.addWidget(_label("Los momentos que hay que cubrir, ordenados por hora. La cronología de partida sale del "
-                           "perfil; cámbiala a tu manera. Los momentos sin hora van al final.", "muted"))
-        self.t_warn = _label("", "celWarn")
-        v.addWidget(self.t_warn)
+        page = VK.Page("Cronología", "Los momentos que hay que cubrir, ordenados por hora. La cronología de partida "
+                                     "sale del perfil; cámbiala a tu manera. Los momentos sin hora van al final.")
+        self.t_warn = page.add(VK.note("", "warn"))
+        card = page.card("Momentos", 1)
         row = QHBoxLayout()
         for status, text in (("hecho", "Marcar hecho"), ("pendiente", "Marcar pendiente"), ("omitido", "Omitir")):
-            b = _btn(text, "ghost")
+            b = VK.button(text, "ghost")
             b.clicked.connect(lambda _=False, s=status: self._set_moment_status(s))
             row.addWidget(b)
         row.addStretch(1)
-        v.addLayout(row)
-        t = self._table("moments", "Momentos", [
+        card.add(row)
+        t = self._table("moments", "", [
             ("Hora", _time_span), ("Momento", _name), ("Tipo", lambda m: CM.MOMENT_KINDS[m["kind"]]),
             ("Lugar", lambda m: self._ref_name("places", m["place"])),
             ("Responsable", lambda m: self._ref_name("team", m["assignee"])),
             ("Personas", self._people_text),
             ("Foto", lambda m: CM.SHOTS[m["shot"]]), ("Prioridad", lambda m: CM.PRIORITIES[m["priority"]]),
             ("Estado", lambda m: CM.MOMENT_STATUS[m["status"]])], movable=True, add_text="Añadir momento")
-        v.addWidget(t, 1)
+        t.setMinimumHeight(420)
+        card.add(t, 1)
         return page
 
     def _people_page(self) -> QWidget:
-        page = QWidget()
-        v = QVBoxLayout(page)
-        v.setContentsMargins(20, 16, 20, 16)
-        v.addWidget(_label("Personas", "celTitle"))
-        v.addWidget(_label("Protagonistas, familia e invitados con su papel. Se asocian a mano a momentos, grupos y "
-                           "fotos de grupo; nada de reconocimiento de caras salvo que lo actives en Privacidad con "
-                           "el consentimiento de todos.", "muted"))
+        page = VK.Page("Personas", "Protagonistas, familia e invitados con su papel. Se asocian a mano a momentos, "
+                                   "grupos y fotos de grupo; nada de reconocimiento de caras salvo que lo actives en "
+                                   "Privacidad con el consentimiento de todos.")
         row = QHBoxLayout()
         self.f_query = QLineEdit()
         self.f_query.setPlaceholderText("Buscar por nombre u observaciones…")
@@ -610,62 +555,52 @@ class CelebrationView(QWidget):
         for k, label in CM.ROLES.items():
             self.f_role.addItem(label, k)
         self.f_group = QComboBox()
-        for w in (self.f_query,):
-            w.textChanged.connect(lambda _: self._refresh_tables("participants"))
+        self.f_query.textChanged.connect(lambda _: self._refresh_tables("participants"))
         for w in (self.f_role, self.f_group):
             w.currentIndexChanged.connect(lambda _: self._refresh_tables("participants"))
         row.addWidget(self.f_query, 2)
         row.addWidget(self.f_role, 1)
         row.addWidget(self.f_group, 1)
-        v.addLayout(row)
-        split = QSplitter(Qt.Horizontal)
+        page.card("Buscar").add(row)
+        left, right = page.row("Personas", "En la celebración", stretches=(3, 2))
         t = self._table("participants", "", [
             ("Nombre", _name), ("Papel", lambda p: CM.ROLES[p["role"]]), ("Menor", lambda p: "Sí" if p["minor"] else ""),
             ("Grupos", lambda p: ", ".join(g["name"] for g in CM.groups_of(self.doc, p["id"]))),
             ("Consentimiento", lambda p: CM.CONSENT_TEXT[CM.consent_state(p)])],
             rows=lambda: CM.find_people(self.doc, self.f_query.text(), self.f_role.currentData() or "",
                                         self.f_group.currentData() or ""), add_text="Añadir persona")
-        split.addWidget(t)
-        side = QWidget()
-        sv = QVBoxLayout(side)
-        sv.setContentsMargins(12, 0, 0, 0)
-        sv.addWidget(_label("EN LA CELEBRACIÓN", "blockTitle"))
+        t.setMinimumHeight(380)
+        left.add(t, 1)
         self.person_info = _label("Elige una persona para ver en qué momentos, grupos y fotos de grupo está.", "muted")
         self.person_info.setAlignment(Qt.AlignTop | Qt.AlignLeft)
-        sv.addWidget(self.person_info, 1)
-        split.addWidget(side)
-        split.setStretchFactor(0, 3)
-        split.setStretchFactor(1, 2)
-        v.addWidget(split, 1)
+        right.add(self.person_info, 1)
         return page
 
     def _groups_page(self) -> QWidget:
-        page = QWidget()
-        v = QVBoxLayout(page)
-        v.setContentsMargins(20, 16, 20, 16)
-        v.addWidget(_label("Grupos y fotos de grupo", "celTitle"))
-        v.addWidget(_label("Los grupos (familias, amigos…) y la lista de fotos de grupo del día. En cada foto salen "
-                           "las personas nombradas, las de sus grupos y las que tienen los papeles marcados.", "muted"))
-        split = QSplitter(Qt.Vertical)
-        split.addWidget(self._table("groups", "Grupos", [
+        page = VK.Page("Grupos y fotos de grupo", "Los grupos (familias, amigos…) y la lista de fotos de grupo del "
+                                                  "día. En cada foto salen las personas nombradas, las de sus grupos "
+                                                  "y las que tienen los papeles marcados.")
+        t = self._table("groups", "", [
             ("Grupo", _name), ("Tipo", lambda g: CM.GROUP_KINDS[g["kind"]]),
-            ("Miembros", lambda g: self._names(g["members"]))], add_text="Añadir grupo"))
-        split.addWidget(self._table("group_shots", "Fotos de grupo", [
+            ("Miembros", lambda g: self._names(g["members"]))], add_text="Añadir grupo")
+        t.setMinimumHeight(220)
+        page.card("Grupos").add(t, 1)
+        t = self._table("group_shots", "", [
             ("Foto", _name), ("Salen", lambda f: ", ".join(p["name"] for p in CM.shot_people(self.doc, f)) or
                                                  ", ".join(CM.ROLES[r] for r in f["roles"])),
             ("Momento", lambda f: self._ref_name("moments", f["moment"])),
-            ("Estado", lambda f: CM.SHOT_STATUS[f["status"]])], movable=True, add_text="Añadir foto de grupo"))
-        v.addWidget(split, 1)
+            ("Estado", lambda f: CM.SHOT_STATUS[f["status"]])], movable=True, add_text="Añadir foto de grupo")
+        t.setMinimumHeight(280)
+        page.card("Fotos de grupo").add(t, 1)
         return page
 
     def _privacy_page(self) -> QWidget:
-        page = QWidget()
-        v = QVBoxLayout(page)
-        v.setContentsMargins(20, 16, 20, 16)
-        v.addWidget(_label("Privacidad y consentimientos", "celTitle"))
-        v.addWidget(_label("Todo queda en este equipo. Un «sí» de un menor solo cuenta si consta quién firma. Nada se "
-                           "publica sin permiso y las fotos de nadie se usan para entrenar IA salvo que lo autorice "
-                           "expresamente (por defecto, no).", "muted"))
+        page = VK.Page("Privacidad y consentimientos",
+                       "Todo queda en este equipo. Un «sí» de un menor solo cuenta si consta quién firma. Nada se "
+                       "publica sin permiso y las fotos de nadie se usan para entrenar IA salvo que lo autorice "
+                       "expresamente (por defecto, no).")
+        b = page.primary("Editar consentimiento…", "lock")
+        b.clicked.connect(lambda: self._edit_consent(self.pv_table.current()))
         f = QFormLayout()
         self.pv_faces = QCheckBox("Reconocimiento de caras en esta celebración")
         self.pv_faces.setToolTip("Apagado por defecto. Solo se puede activar si todas las personas registradas lo "
@@ -683,15 +618,8 @@ class CelebrationView(QWidget):
         f.addRow(self.pv_faces)
         f.addRow("Conservar los datos hasta", self.pv_retention)
         f.addRow("Notas", self.pv_notes)
-        v.addLayout(f)
-        self.pv_summary = _label("", "celWarn")
-        v.addWidget(self.pv_summary)
-        row = QHBoxLayout()
-        b = _btn("Editar consentimiento…", "primary", "lock")
-        b.clicked.connect(lambda: self._edit_consent(self.pv_table.current()))
-        row.addWidget(b)
-        row.addStretch(1)
-        v.addLayout(row)
+        page.card("Privacidad de esta celebración").add(f)
+        self.pv_summary = page.add(VK.note("", "warn"))
         yn = lambda p, k: CM.CONSENT[p["consent"][k]]  # noqa: E731
         self.pv_table = RecordTable(self, "participants", "", [
             ("Nombre", _name), ("Menor", lambda p: "Sí" if p["minor"] else ""), ("Imagen", lambda p: yn(p, "image")),
@@ -702,19 +630,17 @@ class CelebrationView(QWidget):
         self.pv_table.t.cellDoubleClicked.connect(
             lambda r, _c: self._edit_consent(self.pv_table.t.item(r, 0).data(Qt.UserRole)))
         self.tables.setdefault("participants", []).append(self.pv_table)
-        v.addWidget(self.pv_table, 1)
+        self.pv_table.setMinimumHeight(300)
+        page.card("Consentimientos", 1).add(self.pv_table, 1)
         return page
 
     # ------------------------------------------------------------------ navegación
-    def _go(self, row: int) -> None:
-        if row < 0:
-            return
-        self.pages.setCurrentIndex(row)
-        if row == 0:
+    def _go(self, key: str) -> None:
+        if key == "panel":
             self._fill_projects()
 
     def show_section(self, key: str) -> None:
-        self.nav.setCurrentRow(next((i for i, (k, _, _) in enumerate(NAV) if k == key), 0))
+        self.frame.go(key if key in self.frame.keys() and not self.frame.is_locked(key) else "panel")
 
     # ------------------------------------------------------------------ proyectos
     def _profiles(self) -> dict:
@@ -1126,11 +1052,8 @@ class CelebrationView(QWidget):
             has = self.doc is not None
             self.name.setEnabled(has)
             self.name.setText(self.doc["name"] if has else "")
-            for i in range(1, self.nav.count()):
-                self.nav.item(i).setFlags(self.nav.item(i).flags() | Qt.ItemIsEnabled if has else
-                                          self.nav.item(i).flags() & ~Qt.ItemIsEnabled)
-            if not has and self.nav.currentRow() != 0:
-                self.nav.setCurrentRow(0)
+            for key, _, _ in NAV[1:]:
+                self.frame.set_enabled(key, has)   # sin celebración, solo el Panel
             self._refresh_event()
             self._refresh_groups_filter()
             self._refresh_privacy()
@@ -1202,13 +1125,11 @@ class CelebrationView(QWidget):
     def _refresh_panel(self) -> None:
         d = self.doc
         self.p_empty.setVisible(d is None)
-        for w in (self.p_title, self.p_sub, self.p_summary, self.p_next, self.p_warn):
+        for w in (self.p_summary, self.p_next, self.p_warn):
             w.setVisible(d is not None)
-        while self.steps_row.count():
-            it = self.steps_row.takeAt(0)
-            if it.widget():
-                it.widget().deleteLater()
+        VK.clear_layout(self.steps_row)
         if d is None:
+            self.p_page.set_title("Celebration Studio", self.PANEL_SUB)
             self._fill_projects()
             return
         s = CM.summary(d)
@@ -1216,13 +1137,16 @@ class CelebrationView(QWidget):
         when = _date_text(d["date"]) + ("" if left is None else " · hoy" if left == 0 else
                                         f" · dentro de {left} días" if left > 0 else f" · hace {-left} días")
         place = d["places"][0]["name"] if d["places"] else "sin lugar"
-        self.p_title.setText(d["name"])
-        self.p_sub.setText(f"{s['type']} · {when} · {place} · {s['status']}" +
-                           (f" · cliente: {d['client']['name']}" if d["client"]["name"] else ""))
+        self.p_page.set_title(d["name"], f"{s['type']} · {when} · {place} · {s['status']}" +
+                              (f" · cliente: {d['client']['name']}" if d["client"]["name"] else ""))
         for st in CM.pipeline(d):
-            lab = QLabel(st["label"])
-            lab.setObjectName("celStep")
-            lab.setProperty("state", st["state"])
+            lab = QPushButton(st["label"])
+            lab.setObjectName(STEP_NAME[st["state"]])
+            lab.setEnabled(st["state"] != "unavailable")
+            section = STEP_SECTION.get(st["key"])
+            if section:
+                lab.setCursor(Qt.PointingHandCursor)
+                lab.clicked.connect(lambda _=False, k=section: self.show_section(k))
             tip = {"unavailable": "Llega en una fase siguiente de CELEBRATION STUDIO", "done": "Hecho",
                    "next": "Lo siguiente", "todo": "Pendiente"}[st["state"]]
             lab.setToolTip(tip + (f": {st['detail']}" if st["detail"] else ""))

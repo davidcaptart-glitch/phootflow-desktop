@@ -275,6 +275,9 @@ def paint_node(p: QPainter, n: dict, opacity: float = 1.0, skip: set | None = No
                 for c in n.get("children", ()):
                     paint_node(p, c, op, skip)
                 p.restore()
+    elif t == "raster":
+        import vector_raster as VRA
+        VRA.paint(p, n, op)
     elif t == "image":
         p.setOpacity(op)
         img = image_for(n["href"])
@@ -358,6 +361,12 @@ def hit_test(doc: dict, x: float, y: float, tol: float, deep: bool = False, skip
         path = qt.map(node_qpath(n))
         st = n.get("style") or {}
         hit = False
+        if n["type"] == "raster":  # se coge por lo pintado (alfa), no por la caja
+            import vector_raster as VRA
+            lx, ly = VG.apply(VG.inv(mm), x, y)
+            if VRA.alpha_at(n, lx, ly) > 16:
+                found = n["id"] if deep else (top_id or n["id"])
+            return
         if n["type"] == "text":  # un texto se coge por su caja, no solo por el trazo de las letras
             hit = qt.map(QPolygonF(text_qpath(n).boundingRect())).containsPoint(pt, Qt.OddEvenFill)
         elif n["type"] == "image" or (st.get("fill") and n["type"] != "line"):
