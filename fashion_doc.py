@@ -10,6 +10,8 @@ Un proyecto es un JSON «.pffashion» en `%APPDATA%\\PhootFlow\\fashion\\proyect
               "material": {"id", "color", "visual": {ajustes visuales}},
               "pieces": {pieza: {"material"?, "color"?, "visual": {}}},
               "layers": [capas de arte de fashion_design, de abajo arriba],
+              "colorways": [{"id", "name", "data": instantánea de colores (`capture_colors`)}],
+              "wash": {"id": WASHES, "amount": 0..1}, "lining": color del forro de la capucha o None,
               "view": {"yaw", "pitch", "fov", "mannequin", "light", "light_angle", "shadows", "bg", "gobo"}}
               (bg = fondo liso de `fashion_gl.BACKGROUNDS` o escena de `fashion_gl.SCENES`; gobo = sombra de ambiente)
 
@@ -60,6 +62,7 @@ def new_garment(defn: dict, name: str | None = None, size: str | None = None, co
     return {"id": new_id(), "name": name or defn["name"], "garment": defn["id"],
             "garment_version": defn.get("version", 1), "size": size or defn.get("base", "M"), "variant_of": None,
             "material": {"id": mat, "color": color or "#F4F4F1", "visual": {}}, "pieces": {},
+            "layers": [], "colorways": [], "wash": {"id": "none", "amount": 0.6}, "lining": None,
             "view": dict(VIEW_DEFAULT), "created": time.time()}
 
 
@@ -88,10 +91,14 @@ def normalize(doc: dict) -> dict:
         g.setdefault("pieces", {})
         g["view"] = dict(VIEW_DEFAULT, **(g.get("view") or {}))
         # capas de arte (fashion_design): las dañadas se descartan, no tumban el proyecto
-        g["layers"] = [L for L in (g.get("layers") or []) if isinstance(L, dict) and L.get("type") in ("image", "text")
-                       and isinstance(L.get("piece"), str) and L.get("id")
-                       and all(isinstance(L.get(k), (int, float)) for k in ("x", "y", "w"))
-                       and (L["type"] == "text" or isinstance(L.get("src"), str))]
+        g["layers"] = [L for L in (g.get("layers") or []) if _layer_ok(L)]
+        g["colorways"] = [c for c in (g.get("colorways") or []) if isinstance(c, dict) and c.get("id")
+                          and isinstance(c.get("data"), dict)]
+        w = g.get("wash") if isinstance(g.get("wash"), dict) else {}
+        g["wash"] = {"id": w.get("id") if w.get("id") in dict(WASHES) else "none",
+                     "amount": max(0.0, min(1.0, float(w.get("amount", 0.6) or 0.0)))}
+        if not (isinstance(g.get("lining"), str) and len(g["lining"]) == 7):
+            g["lining"] = None
     ids = [g["id"] for g in doc["garments"]]
     if doc.get("active") not in ids:
         doc["active"] = ids[0] if ids else None
@@ -108,7 +115,16 @@ def garment(doc: dict, gid: str | None = None) -> dict | None:
 
 def looks(g: dict, defn: dict, mesh: dict) -> dict:
     """{pieza: aspecto} para el visor."""
-    return {pid: MA.resolve(g, defn, pid, pc.get("default_material")) for pid, pc in mesh["pieces"].items()}
+    w = g.get("wash") or {}
+    wash = (WASH_ID.get(w.get("id", "none"), 0), float(w.get("amount", 0.6)))
+    out = {}
+    for pid, pc in mesh["pieces"].items():
+        lk = MA.resolve(g, defn, pid, pc.get("default_material"))
+        # el lavado tiñe toda la tela de la prenda, no la etiqueta; el forro es la cara de dentro de la capucha
+        lk["wash"] = wash if pid != "label_in" else (0, 0.0)
+        lk["inside"] = g.get("lining") if pid.startswith("hood") else None
+        out[pid] = lk
+    return out
 
 
 # ------------------------------------------------------------------ operaciones (devuelven qué hay que rehacer)
@@ -152,6 +168,115 @@ def move_garment(doc: dict, gid: str, delta: int) -> None:
 
 def rename_garment(doc: dict, gid: str, name: str) -> None:
     garment(doc, gid)["name"] = name.strip() or garment(doc, gid)["name"]
+
+
+LAYER_TYPES = ("image", "text", "shape", "stripes", "pattern", "trim")
+
+
+def _layer_ok(L) -> bool:
+    """Capa de arte válida (las dañadas se descartan, no tumban el proyecto)."""
+    if not (isinstance(L, dict) and L.get("type") in LAYER_TYPES and isinstance(L.get("piece"), str) and L.get("id")
+            and all(isinstance(L.get(k), (int, float)) for k in ("x", "y", "w"))):
+        return False
+    if L["type"] == "image":
+        return isinstance(L.get("src"), str)
+    if L["type"] in ("shape", "stripes", "pattern"):
+        return isinstance(L.get("h"), (int, float)) and L["h"] > 0
+    if L["type"] == "trim":
+        return isinstance(L.get("edge"), str) and isinstance(L.get("width"), (int, float))
+    return True
+
+
+# ------------------------------------------------------------------ combinaciones de color, lavados y forro
+
+WASHES = [("none", "Sin lavado"), ("vintage", "Vintage"), ("faded", "Desteñido"), ("acid", "Lavado ácido"),
+          ("mineral", "Mineral")]
+WASH_ID = {k: i for i, (k, _) in enumerate(WASHES)}
+LAYER_COLOR_KEYS = ("color", "color2", "colors", "outline", "outline2")
+
+
+def capture_colors(g: dict) -> dict:
+    """Todos los colores de la prenda: tejido, piezas, forro y los del arte que tiene color propio (no imágenes)."""
+    return {"base": g["material"].get("color"),
+            "pieces": {pid: v["color"] for pid, v in g.get("pieces", {}).items() if v.get("color")},
+            "lining": g.get("lining"),
+            "layers": {L["id"]: {k: copy.deepcopy(L[k]) for k in LAYER_COLOR_KEYS if k in L}
+                       for L in g.get("layers", []) if L["type"] != "image"}}
+
+
+def add_colorway(g: dict, name: str) -> dict:
+    cw = {"id": new_id(), "name": name.strip() or f"Combinación {len(g.get('colorways', [])) + 1}",
+          "data": capture_colors(g)}
+    g.setdefault("colorways", []).append(cw)
+    return cw
+
+
+def update_colorway(g: dict, cid: str) -> bool:
+    cw = next((c for c in g.get("colorways", []) if c["id"] == cid), None)
+    if cw is None:
+        return False
+    cw["data"] = capture_colors(g)
+    return True
+
+
+def apply_colorway(g: dict, cid: str) -> bool:
+    """Pone los colores guardados; lo que no estaba en la combinación (piezas o capas nuevas) se queda como está."""
+    cw = next((c for c in g.get("colorways", []) if c["id"] == cid), None)
+    if cw is None:
+        return False
+    d = cw["data"]
+    if d.get("base"):
+        g["material"]["color"] = d["base"]
+    for pid, v in g.get("pieces", {}).items():
+        if pid not in d.get("pieces", {}):
+            v.pop("color", None)
+    for pid, c in d.get("pieces", {}).items():
+        g["pieces"].setdefault(pid, {})["color"] = c
+    g["lining"] = d.get("lining")
+    for L in g.get("layers", []):
+        for k, v in d.get("layers", {}).get(L["id"], {}).items():
+            L[k] = copy.deepcopy(v)
+    return True
+
+
+def remove_colorway(g: dict, cid: str) -> None:
+    g["colorways"] = [c for c in g.get("colorways", []) if c["id"] != cid]
+
+
+def rename_colorway(g: dict, cid: str, name: str) -> None:
+    for c in g.get("colorways", []):
+        if c["id"] == cid and name.strip():
+            c["name"] = name.strip()
+
+
+def colorway_swatches(cw: dict, n: int = 5) -> list[str]:
+    """Los colores principales de una combinación, para su muestra (sin repetir)."""
+    d = cw["data"]
+    out = [d.get("base")] + list(d.get("pieces", {}).values()) + [d.get("lining")]
+    for v in d.get("layers", {}).values():
+        out += v.get("colors") or []
+        out += [v.get(k) for k in ("color", "color2", "outline")]
+    seen = []
+    for c in out:
+        if isinstance(c, str) and len(c) == 7 and c.upper() not in seen:
+            seen.append(c.upper())
+    return seen[:n]
+
+
+def set_wash(g: dict, wid: str, amount: float | None = None) -> None:
+    if wid not in WASH_ID:
+        raise ValueError(f"lavado desconocido «{wid}»")
+    g.setdefault("wash", {"id": "none", "amount": 0.6})["id"] = wid
+    if amount is not None:
+        g["wash"]["amount"] = max(0.0, min(1.0, float(amount)))
+
+
+def set_lining(g: dict, color: str | None) -> None:
+    if color is not None:
+        color = color.upper()
+        if not (len(color) == 7 and color.startswith("#")):
+            raise ValueError(f"color no válido «{color}»")
+    g["lining"] = color
 
 
 def set_size(g: dict, defn: dict, size: str) -> None:

@@ -131,5 +131,11 @@ ficha técnica, el arte nunca se rasteriza para siempre, y no se dice «listo pa
   redondos, arrugas que salen de la compresión de la simulación (Ninguna / Suaves / Fuertes, sin volver a simular),
   cuello polo caído sobre los hombros y tres posturas: «Puesta», «Brazos bajados» y «Colgada en percha» (quieta, con
   las mangas caídas y la capucha detrás).
+- **Fase 4 (equipaciones y acabados):** formas (liso o degradado), rayas y texturas (lunares, semitono degradado,
+  cuadros, panal, camuflaje, ondas) recortadas a cada pieza; ribetes y cenefas a lo largo del bajo, el escote, los
+  puños o la capucha (liso, doble, tres franjas, olas, zigzag, puntos, damero); texto en arco con dos contornos;
+  «Dorsal…» con nombre y número; combinaciones de color guardadas por prenda; lavados (vintage, desteñido, ácido,
+  mineral) y forro de la capucha en el 3D; la etiqueta del cuello como posición de impresión. Pendiente: forma de la
+  etiqueta, gobos «Palmera» y «Ramas» más naturales y foco visible en fondos oscuros.
 - Pendiente de la fase 2: varias capas a la vez, deshacer agrupado al escribir en los campos, colocar a lo largo de
   una costura (estampado que cruza piezas) y exportar las piezas con el arte para producción (eso es WS-DTF).

@@ -125,6 +125,10 @@ uniform int uMode;          // 0 tela, 1 maniquí, 2 suelo, 3 fondo de estudio
 uniform sampler2D uArt;     // arte de la pieza (fashion_design.render_piece), en mm del patrón
 uniform int uArtOn;
 uniform int uTwoSided;    // el cuello doblado enseña por fuera su cara de dentro
+uniform int uWash;          // 0 sin lavado, 1 vintage, 2 desteñido, 3 ácido, 4 mineral (fashion_doc.WASHES)
+uniform float uWashAmt;
+uniform int uInsideOn;      // forro: color de la cara de dentro (capucha)
+uniform vec3 uInside;
 uniform vec4 uArtRect;      // x0, y0, x1, y1 (mm); fila 0 de la imagen = y1
 uniform int uGobo;
 uniform float uGoboS;
@@ -186,6 +190,34 @@ float shadowF(vec3 N, vec3 L) {
 vec3 toLin(vec3 c) { return pow(c, vec3(2.2)); }
 float fbm(vec2 p) { return 0.5 * vnoise(p) + 0.27 * vnoise(p * 2.03) + 0.14 * vnoise(p * 4.1) + 0.09 * vnoise(p * 8.3); }
 // gobo: 1 = luz, 0 = sombra, en coordenadas de la luz principal (unidades ≈ tamaño de la prenda)
+// lavado de la prenda en mm del patrón: costuras y bajos se gastan más (vEx.x = costura, vEx.y = bajo)
+vec3 washed(vec3 c) {
+    if (uWash == 0 || uWashAmt <= 0.0) return c;
+    vec3 lw = vec3(0.2126, 0.7152, 0.0722);
+    float lum = dot(c, lw);
+    float edgeW = 1.0 - smoothstep(0.0, 28.0, min(vEx.x, vEx.y));
+    float m;
+    vec3 b;
+    if (uWash == 1) {                                   // vintage: apagado, algo cálido y desigual
+        m = 0.35 + 0.55 * fbm(vUV / 90.0) + 0.5 * edgeW;
+        b = mix(c, vec3(lum), 0.5) * 0.74 + vec3(0.06, 0.055, 0.04);
+    } else if (uWash == 2) {                            // desteñido: más claro y bastante uniforme
+        m = 0.6 + 0.25 * fbm(vUV / 220.0) + 0.3 * edgeW;
+        b = 1.0 - (1.0 - c) * 0.62;
+        b = mix(b, vec3(dot(b, lw)), 0.25);
+    } else if (uWash == 3) {                            // ácido: vetas de lejía marmoleadas
+        vec2 q = vUV / 85.0;
+        q += 1.7 * vec2(fbm(q * 1.3 + 3.1), fbm(q * 1.3 + 7.7));
+        float vein = 1.0 - smoothstep(0.0, 0.11, abs(fbm(q * 1.8) - 0.5));
+        float spot = smoothstep(0.58, 0.78, fbm(vUV / 32.0 + 11.0));
+        m = vein * 0.95 + spot * 0.45 + edgeW * 0.3;
+        b = mix(vec3(lum * 0.35 + 0.38, lum * 0.35 + 0.37, lum * 0.35 + 0.35), c, 0.12);
+    } else {                                            // mineral: nubes claras y suaves
+        m = smoothstep(0.38, 0.72, fbm(vUV / 55.0 + 5.0)) * 0.85 + edgeW * 0.25;
+        b = 1.0 - (1.0 - mix(c, vec3(lum), 0.45)) * 0.5;
+    }
+    return mix(c, b, clamp(m, 0.0, 1.0) * uWashAmt);
+}
 float goboLit(vec2 q) {
     if (uGobo == 1) {                                   // ventana de cuatro hojas, algo girada
         vec2 r = mat2(0.96, 0.28, -0.28, 0.96) * (q - vec2(0.15, 0.1));
@@ -264,7 +296,7 @@ void main() {
     vec3 N = normalize(vNrm);
     bool back = !gl_FrontFacing;
     if (back) N = -N;
-    vec3 base = toLin(uColor);
+    vec3 base = toLin((back && uInsideOn == 1) ? uInside : uColor);
     float rough = uRough, sheen = uSheen;
     float stitch = 0.0;
     float ao = 1.0;
@@ -312,6 +344,7 @@ void main() {
                 sheen *= 1.0 - 0.5 * art.a;
             }
         }
+        base = washed(base);
         ao = back ? vEx.w : vEx.z;
         if (uTwoSided == 1) ao = max(vEx.z, vEx.w);
         ao *= mix(0.72, 1.0, smoothstep(0.0, 2.2, vEx.x));
@@ -738,6 +771,11 @@ class SceneRenderer:
             art = self.art.get(it["pid"])
             p.setUniformValue1i("uArtOn", 1 if art else 0)
             p.setUniformValue1i("uTwoSided", 1 if it.get("two_sided") else 0)
+            wid, wamt = lk.get("wash") or (0, 0.0)
+            p.setUniformValue1i("uWash", int(wid))
+            p.setUniformValue1f("uWashAmt", float(wamt))
+            p.setUniformValue1i("uInsideOn", 1 if lk.get("inside") else 0)
+            p.setUniformValue("uInside", _lin_color(lk.get("inside") or "#000000"))
             if art:
                 f.glActiveTexture(GL_TEXTURE2)
                 art["tex"].bind()

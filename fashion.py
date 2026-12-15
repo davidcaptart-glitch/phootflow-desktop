@@ -31,6 +31,7 @@ import fashion_canvas as FC
 import fashion_design as DZ
 import fashion_doc as FD
 import fashion_garments as FG
+import fashion_kit_ui as KU
 import fashion_gl as FGL
 import fashion_materials as MA
 import fashion_mesh as FM
@@ -525,6 +526,29 @@ class FashionView(QWidget):
         row.addWidget(b_img, 1)
         row.addWidget(b_txt, 1)
         sv.addLayout(row)
+        from PySide6.QtWidgets import QMenu
+        grid = QGridLayout()
+        grid.setSpacing(6)
+        btns = []
+        for text, icon, items, fn in (("Forma", "rect", DZ.SHAPES, lambda k: self.add_vector("shape", shape=k)),
+                                      ("Textura", "palette", DZ.PATTERNS, lambda k: self.add_vector("pattern", pattern=k)),
+                                      ("Ribete", "line", DZ.TRIM_MOTIFS, lambda k: self.add_trim(k))):
+            b = _btn(text, "ghost", "", icon)
+            m = QMenu(b)
+            for k, nm in items:
+                m.addAction(nm, lambda kk=k, f=fn: f(kk))
+            b.setMenu(m)
+            btns.append(b)
+        b = _btn("Rayas", "ghost", "Franjas de colores recortadas a la pieza (gíralas para hacerlas diagonales)", "layers")
+        b.clicked.connect(lambda: self.add_vector("stripes"))
+        btns.insert(2, b)
+        b = _btn("Dorsal…", "ghost", "Nombre en arco y número en la espalda", "sport")
+        b.clicked.connect(self.add_jersey)
+        btns.append(b)
+        for i, b in enumerate(btns):
+            b.setMinimumWidth(0)
+            grid.addWidget(b, i // 2, i % 2)
+        sv.addLayout(grid)
         tip = QLabel("También puedes soltar imágenes del Explorador sobre una pieza del patrón.")
         tip.setObjectName("fashNote")
         tip.setWordWrap(True)
@@ -567,9 +591,11 @@ class FashionView(QWidget):
         grid = QGridLayout()
         grid.setHorizontalSpacing(8)
         self.spins = {}
+        self.spin_lbls = {}
         for i, (key, label, lo, hi, dec, suf) in enumerate((
                 ("w", "Ancho", 0.5, 150.0, 1, " cm"), ("x", "Desde el centro", -150.0, 150.0, 1, " cm"),
-                ("y", "Desde el bajo", -50.0, 200.0, 1, " cm"), ("rot", "Giro", -180.0, 180.0, 0, "°"))):
+                ("y", "Desde el bajo", -50.0, 200.0, 1, " cm"), ("rot", "Giro", -180.0, 180.0, 0, "°"),
+                ("h", "Alto", 0.5, 200.0, 1, " cm"))):
             sp = QDoubleSpinBox()
             sp.setRange(lo, hi)
             sp.setDecimals(dec)
@@ -577,9 +603,11 @@ class FashionView(QWidget):
             sp.setKeyboardTracking(False)
             sp.setMinimumWidth(60)
             sp.valueChanged.connect(lambda val, k=key: self._spin(k, val))
-            grid.addWidget(_field(label), (i // 2) * 2, i % 2)
+            lab = _field(label)
+            grid.addWidget(lab, (i // 2) * 2, i % 2)
             grid.addWidget(sp, (i // 2) * 2 + 1, i % 2)
             self.spins[key] = sp
+            self.spin_lbls[key] = lab
         sv.addLayout(grid)
         self.size_lbl = QLabel("")
         self.size_lbl.setObjectName("muted")
@@ -635,6 +663,11 @@ class FashionView(QWidget):
         row.addWidget(b_col)
         sv.addLayout(row)
         av.addWidget(self.text_box)
+        self.style_box, sv = UI.section("Estilo")
+        self.style = KU.StylePanel()
+        self.style.changed.connect(self._layer_update)
+        sv.addWidget(self.style)
+        av.addWidget(self.style_box)
         v.addWidget(self.art_box)
         self.no_layer = QLabel("Elige una capa para colocarla, cambiar su tamaño o girarla.")
         self.no_layer.setObjectName("fashNote")
@@ -669,16 +702,14 @@ class FashionView(QWidget):
 
         sec, sv = UI.section("Caída")
         sv.addWidget(_field("Postura"))
-        row = QHBoxLayout()
-        row.setSpacing(4)
         self.pose_chips = {}
+        tips = {"worn": "Sobre un cuerpo invisible", "relaxed": "Con los brazos más pegados al cuerpo",
+                "hanging": "Colgada de una percha"}
         for key, label in FS.POSES:
-            b = UI.chip(label, tip="Sobre un cuerpo invisible" if key == "worn" else "Colgada de una percha")
+            b = UI.chip(label, tip=tips.get(key, ""))
             b.clicked.connect(lambda _, k=key: self._view_opt("pose", k))
-            row.addWidget(b)
             self.pose_chips[key] = b
-        row.addStretch(1)
-        sv.addLayout(row)
+        sv.addWidget(UI.flow(list(self.pose_chips.values()), 4))
         sv.addWidget(_field("Arrugas"))
         row = QHBoxLayout()
         row.setSpacing(4)
@@ -695,6 +726,22 @@ class FashionView(QWidget):
         note.setWordWrap(True)
         sv.addWidget(note)
         v.addWidget(sec)
+
+        sec, sv = UI.section("Combinaciones de color")
+        self.cw_box = KU.ColorwaysBox()
+        self.cw_box.op.connect(self._colorway)
+        sv.addWidget(self.cw_box)
+        v.addWidget(sec)
+        sec, sv = UI.section("Lavado")
+        self.wash_box = KU.WashBox()
+        self.wash_box.wash.connect(self._wash)
+        sv.addWidget(self.wash_box)
+        v.addWidget(sec)
+        self.lining_sec, sv = UI.section("Forro de la capucha")
+        self.lining_box = KU.LiningBox()
+        self.lining_box.lining.connect(self._lining)
+        sv.addWidget(self.lining_box)
+        v.addWidget(self.lining_sec)
 
         sec, sv = UI.section("Aplicar a")
         self.scope_cb = QComboBox()
@@ -1193,6 +1240,10 @@ class FashionView(QWidget):
                 self.meas.setText("")
                 self.tech.setText("")
                 return
+            self.cw_box.fill(g)
+            self.wash_box.fill(g)
+            self.lining_box.fill(g)
+            self.lining_sec.setVisible(any(p["id"].startswith("hood") for p in self.pieces_of(g)))
             self.model_lbl.setText(f"<b>{g['name']}</b><br><span style='color:{T.MUTED}'>"
                                    f"{d['name']} · {FG.CATEGORIES.get(d['category'], '')}<br>{d['description']}</span>")
             self.size.clear()
@@ -1430,7 +1481,8 @@ class FashionView(QWidget):
         self.llist.clear()
         names = {p["id"]: p["name"] for p in self.pieces_of(g)} if g else {}
         for L in reversed(DZ.layers(g) if g else []):
-            ico = "text" if L["type"] == "text" else "image"
+            ico = {"text": "text", "image": "image", "shape": "rect", "stripes": "layers", "pattern": "palette",
+                   "trim": "line"}.get(L["type"], "image")
             it = QListWidgetItem(I.icon(ico), f"{L['name']}  ·  {names.get(L['piece'], L['piece'])}"
                                  + ("  🔒" if L.get("locked") else ""))
             it.setData(Qt.UserRole, L["id"])
@@ -1461,10 +1513,14 @@ class FashionView(QWidget):
         self.lpiece.setCurrentIndex(max(0, self.lpiece.findData(L["piece"])))
         for k, sp in self.spins.items():
             sp.blockSignals(True)
-            sp.setValue(L[k] / 10.0 if k != "rot" else L.get("rot", 0.0))
+            sp.setValue(float(L.get(k, 0.0)) / 10.0 if k != "rot" else L.get("rot", 0.0))
             sp.blockSignals(False)
-            sp.setEnabled(not L.get("locked"))
-        txt = f"Alto {DZ.height_mm(L) / 10:.1f} cm".replace(".", ",")
+            sp.setEnabled(DZ.movable(L))
+            show = (k != "h" or L["type"] in DZ.VECTOR_KINDS) and L["type"] != "trim"
+            sp.setVisible(show)
+            self.spin_lbls[k].setVisible(show)
+        self.place_cb.setEnabled(L["type"] != "trim")
+        txt = DZ.size_text(L) if L["type"] != "image" else f"Alto {DZ.height_mm(L) / 10:.1f} cm".replace(".", ",")
         dpi = DZ.effective_dpi(L)
         if dpi is None:
             txt += " · vectorial: se imprime nítido a cualquier tamaño" if L["type"] == "image" else ""
@@ -1490,6 +1546,8 @@ class FashionView(QWidget):
             note = "Original: " + os.path.basename(L.get("orig") or "")
         self.orig_lbl.setText(note)
         self.text_box.setVisible(L["type"] == "text")
+        piece = next((p for p in pcs if p["id"] == L["piece"]), None)
+        self.style_box.setVisible(self.style.show_layer(L, piece))
         if L["type"] == "text":
             if self.ltext.toPlainText() != L.get("text", ""):
                 self.ltext.setPlainText(L.get("text", ""))
@@ -1518,7 +1576,11 @@ class FashionView(QWidget):
         if self._building_ui or L is None:
             return
         v = float(val) * (10.0 if key != "rot" else 1.0)
-        label = {"w": "Ancho", "x": "Posición", "y": "Posición", "rot": "Giro"}[key]
+        label = {"w": "Ancho", "x": "Posición", "y": "Posición", "rot": "Giro", "h": "Alto"}[key]
+        if key == "w" and not self._building_ui and L.get("w") != v:
+            DZ.set_width(L, v)
+            self.commit(f"{label} de «{L['name']}»", key=f"w-{L['id']}", what="art")
+            return
         self._layer_set(key, v, f"{label} de «{L['name']}»", mkey=f"{key}-{L['id']}")
 
     def _layer_set(self, key: str, value, label: str, mkey: str | None = None) -> None:
@@ -1527,6 +1589,106 @@ class FashionView(QWidget):
             return
         L[key] = value
         self.commit(label, key=mkey, what="art")
+
+    def _layer_update(self, d: dict, label: str, mkey: str) -> None:
+        L = self._cur_layer()
+        if L is None:
+            return
+        L.update(d)
+        self.commit(label, key=mkey or None, what="art")
+
+    # --- fase 4: formas, rayas, texturas, ribetes, dorsal, combinaciones, lavado y forro
+    def _ink(self, piece: str) -> tuple[str, str]:
+        g = self.cur()
+        dark = QColor(MA.resolve(g, self.defn(g), piece, None)["color"]).lightness() < 110
+        return ("#F5F5F0", "#C8102E") if dark else ("#1D3557", "#C8102E")
+
+    def add_vector(self, kind: str, **kw) -> None:
+        g = self.cur()
+        piece = self._default_piece()
+        if not g or piece is None:
+            return
+        ink, accent = self._ink(piece)
+        L = DZ.new_layer(kind, piece, **kw)
+        if kind == "shape":
+            L["color"] = ink
+            self._auto_place(L)
+        else:                                    # rayas y texturas: la pieza entera, recortadas a su contorno
+            p = next(p for p in self.pieces_of(g) if p["id"] == piece)
+            x0, y0, x1, y1 = DZ.piece_rect(p, 0.0)
+            L.update(x=(x0 + x1) / 2, y=(y0 + y1) / 2, w=(x1 - x0) * 1.05, h=(y1 - y0) * 1.05)
+            if kind == "stripes":
+                L["colors"] = [ink, accent]
+            else:
+                L["color"] = ink
+        DZ.add_layer(g, L)
+        self.sel_layer = L["id"]
+        self.commit(f"Añadir {L['name'].lower()}", what="art")
+
+    def add_trim(self, motif: str) -> None:
+        g = self.cur()
+        piece = self._default_piece()
+        if not g or piece is None:
+            return
+        p = next(p for p in self.pieces_of(g) if p["id"] == piece)
+        edges = DZ.trim_edges(p)
+        if not edges:
+            self.saved_lbl.setText("Esta pieza no tiene bordes para un ribete")
+            return
+        ink, accent = self._ink(piece)
+        L = DZ.new_layer("trim", piece, edge=edges[0][0], motif=motif, color=ink, color2=accent)
+        DZ.add_layer(g, L)
+        self.sel_layer = L["id"]
+        self.commit("Añadir ribete", what="art")
+
+    def add_jersey(self) -> None:
+        g = self.cur()
+        if not g or "back" not in {p["id"] for p in self.pieces_of(g)}:
+            return
+        dlg = KU.JerseyDialog(self, dark=self._ink("back")[0] == "#F5F5F0")
+        if dlg.exec() != QDialog.Accepted:
+            return
+        new = DZ.add_jersey(g, self.pieces_of(g), **dlg.values())
+        if new:
+            self.sel_layer = new[0]["id"]
+            self.commit("Añadir dorsal", what="art")
+
+    def _colorway(self, op: str, cid: str) -> None:
+        g = self.cur()
+        if not g:
+            return
+        if op == "save":
+            name, ok = QInputDialog.getText(self, "Combinación de color", "Nombre:",
+                                            text=f"Combinación {len(g.get('colorways', [])) + 1}")
+            if not ok:
+                return
+            FD.add_colorway(g, name)
+            self.commit("Guardar combinación de color", what="look")
+        elif op == "apply" and FD.apply_colorway(g, cid):
+            self.commit("Aplicar combinación de color", what="all")
+        elif op == "update" and FD.update_colorway(g, cid):
+            self.commit("Actualizar combinación de color", what="look")
+        elif op == "rename":
+            cw = next((c for c in g.get("colorways", []) if c["id"] == cid), None)
+            name = KU.ask_rename(self, cw["name"]) if cw else None
+            if name:
+                FD.rename_colorway(g, cid, name)
+                self.commit("Renombrar combinación de color", what="look")
+        elif op == "delete":
+            FD.remove_colorway(g, cid)
+            self.commit("Borrar combinación de color", what="look")
+
+    def _wash(self, wid: str, amount: float, _final: bool) -> None:
+        g = self.cur()
+        if g:
+            FD.set_wash(g, wid, amount)
+            self.commit("Lavado", key=f"wash-{g['id']}", what="look")
+
+    def _lining(self, color: str) -> None:
+        g = self.cur()
+        if g:
+            FD.set_lining(g, color or None)
+            self.commit("Forro de la capucha" if color else "Quitar el forro", what="look")
 
     def _layer_check(self, it) -> None:
         if self._building_ui:
@@ -1667,11 +1829,11 @@ class FashionView(QWidget):
     # --- mover el diseño sobre la prenda 3D
     def _art_hit_3d(self, pid: str, xy) -> bool:
         L = self._cur_layer()
-        return bool(L and not L.get("locked") and L["piece"] == pid and DZ.hit(L, xy))
+        return bool(L and DZ.movable(L) and L["piece"] == pid and DZ.hit(L, xy))
 
     def _art_dragged_3d(self, pid: str, x: float, y: float, phase: int) -> None:
         L = self._cur_layer()
-        if L is None:
+        if L is None or not DZ.movable(L):
             return
         if phase == 0:
             self._grab3d = (L["x"] - x, L["y"] - y)

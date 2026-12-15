@@ -5,10 +5,19 @@ la misma capa se pinta en el lienzo 2D y, por el punto del patrón de cada vért
 rasteriza para siempre: el arte original se guarda como copia en `fashion/recursos/<sha>.<ext>` (con la ruta y la
 fecha del original para avisar si cambió; nunca se actualiza solo) y las texturas se rehacen cuando hace falta.
 
-capa = {"id", "type": "image"|"text", "name", "piece", "x", "y" (centro, mm), "w" (ancho, mm), "rot" (grados, en el
-        sentido de las agujas del reloj tal como se ve), "flip_h", "opacity", "visible", "locked",
-        image: "src", "orig", "orig_mtime", "sha", "crop" [l, t, r, b] en px del original (o None),
-        text:  "text", "font", "bold", "italic", "color"}
+capa = {"id", "type", "name", "piece", "x", "y" (centro, mm), "w" (ancho, mm), "rot" (grados, en el
+        sentido de las agujas del reloj tal como se ve), "flip_h", "opacity", "visible", "locked", y según el tipo:
+        image:   "src", "orig", "orig_mtime", "sha", "crop" [l, t, r, b] en px del original (o None)
+        text:    "text", "font", "bold", "italic", "color", "arc" (grados: + arco hacia arriba), "outline",
+                 "outline_w", "outline2", "outline2_w" (contornos, en % del tamaño de la letra)
+        shape:   "shape" (SHAPES), "h", "color", "color2", "grad" none/linear/radial, "grad_angle"
+        stripes: "h", "colors" [...], "count", "gap" (parte transparente de cada franja)
+        pattern: "pattern" (PATTERNS), "h", "color", "color2" ("" = se ve la tela), "scale" (mm)
+        trim:    ribete o cenefa a lo largo de un borde de la pieza: "edge", "offset" (mm desde el borde),
+                 "width" (mm), "motif" (TRIM_MOTIFS), "color", "color2"; no se mueve ni se escala con asas}
+
+Las formas, rayas, texturas y ribetes son vectoriales: se pintan con su geometría en mm a la resolución que toque,
+recortados al contorno de la pieza como el resto del arte.
 
 Usa QtGui (QImage, QPainter) y QtSvg, pero ningún widget.
 """
@@ -31,6 +40,18 @@ IMAGE_EXT = (".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff", ".svg")
 PPM_VIEW = 2.0          # px por mm de las texturas del visor (≈51 ppp)
 PPM_DRAG = 1.0          # mientras se arrastra
 MIN_DPI = 150           # por debajo, aviso de calidad de impresión
+
+VECTOR_KINDS = ("shape", "stripes", "pattern")      # con alto propio "h"
+SHAPES = [("rect", "Rectángulo"), ("round", "Rectángulo redondeado"), ("ellipse", "Elipse"), ("chevron", "Franja en V"),
+          ("diamond", "Rombo"), ("triangle", "Triángulo"), ("star", "Estrella")]
+PATTERNS = [("dots", "Lunares"), ("halftone", "Semitono degradado"), ("checks", "Cuadros"), ("hex", "Panal"),
+            ("camo", "Camuflaje"), ("waves", "Ondas")]
+TRIM_MOTIFS = [("solid", "Ribete liso"), ("double", "Doble línea"), ("triple", "Tres franjas"), ("waves", "Olas"),
+               ("zigzag", "Zigzag"), ("dots", "Puntos"), ("checks", "Damero")]
+EDGE_NAMES = {"hem": "Bajo", "neck": "Escote", "armhole_l": "Sisa izquierda", "armhole_r": "Sisa derecha",
+              "cap": "Copa de la manga", "top": "Borde de arriba", "bottom": "Borde de abajo", "face": "Borde de la cara",
+              "seam": "Costura central", "side_l": "Costado izquierdo", "side_r": "Costado derecho",
+              "shoulder_l": "Hombro izquierdo", "shoulder_r": "Hombro derecho"}
 
 # piezas simétricas (duplicar en la otra)
 MIRROR = {"sleeve_l": "sleeve_r", "sleeve_r": "sleeve_l", "cuff_l": "cuff_r", "cuff_r": "cuff_l",
@@ -107,28 +128,83 @@ def _load_source(src: str, px_w: int | None = None) -> QImage:
     return img.convertToFormat(QImage.Format_ARGB32_Premultiplied) if not img.isNull() else img
 
 
-def _text_path(layer: dict) -> QPainterPath:
+def _font(layer: dict) -> QFont:
     f = QFont(layer.get("font") or "Arial")
     f.setPixelSize(100)
     f.setBold(bool(layer.get("bold")))
     f.setItalic(bool(layer.get("italic")))
-    path = QPainterPath()
+    return f
+
+
+def _text_path(layer: dict) -> QPainterPath:
+    """Trazado del texto a 100 px de letra; con `arc` cada letra se coloca sobre un arco (estilo universitario)."""
     from PySide6.QtGui import QFontMetricsF
+    f = _font(layer)
     fm = QFontMetricsF(f)
     lines = (layer.get("text") or " ").split("\n")
+    arc = float(layer.get("arc") or 0.0)
+    path = QPainterPath()
+    if abs(arc) < 0.5:
+        widest = max(fm.horizontalAdvance(ln or " ") for ln in lines)
+        y = 0.0
+        for ln in lines:                               # cada línea centrada respecto de la más ancha
+            path.addText((widest - fm.horizontalAdvance(ln or " ")) / 2, y, f, ln or " ")
+            y += 118
+        return path
+    # arco: la línea más ancha abarca `arc` grados; todas comparten el centro y bajan 118 px de radio por línea
     widest = max(fm.horizontalAdvance(ln or " ") for ln in lines)
-    y = 0.0
-    for ln in lines:                                   # cada línea centrada respecto de la más ancha
-        path.addText((widest - fm.horizontalAdvance(ln or " ")) / 2, y, f, ln or " ")
-        y += 118
+    R = widest / math.radians(abs(arc))
+    up = 1.0 if arc > 0 else -1.0
+    for k, ln in enumerate(lines):
+        ln = ln or " "
+        r = R - up * 118 * k if up > 0 else R + 118 * k
+        r = max(r, 60.0)
+        total = fm.horizontalAdvance(ln)
+        pos = -total / 2
+        for ch in ln:
+            adv = fm.horizontalAdvance(ch)
+            ang = (pos + adv / 2) / r                   # radianes desde lo alto del arco
+            g = QPainterPath()
+            g.addText(-adv / 2, 0, f, ch)
+            t = QTransform()
+            if up > 0:                                 # centro debajo: las letras miran hacia fuera
+                t.translate(r * math.sin(ang), -r * math.cos(ang) + R)
+                t.rotateRadians(ang)
+            else:                                      # centro encima: sonrisa
+                t.translate(r * math.sin(ang), r * math.cos(ang) - R)
+                t.rotateRadians(-ang)
+            path.addPath(t.map(g))
+            pos += adv
     return path
+
+
+def _outlines(layer: dict) -> list[tuple[str, float]]:
+    """[(color, grosor en px a 100 px de letra)] de fuera adentro; el de fuera abraza al de dentro."""
+    out = []
+    w1 = float(layer.get("outline_w") or 0.0) if layer.get("outline") else 0.0
+    w2 = float(layer.get("outline2_w") or 0.0) if layer.get("outline2") else 0.0
+    if w2 > 0:
+        out.append((layer["outline2"], 2 * (w1 + w2)))
+    if w1 > 0:
+        out.append((layer["outline"], 2 * w1))
+    return out
+
+
+def _text_bounds(layer: dict):
+    r = _text_path(layer).boundingRect()
+    pad = max([w for _, w in _outlines(layer)] or [0.0]) / 2
+    return r.adjusted(-pad, -pad, pad, pad)
 
 
 def source_size(layer: dict) -> tuple[float, float]:
     """Ancho y alto del contenido de la capa en px del original (tras recortar) o, en un texto, de su trazado."""
     if layer["type"] == "text":
-        r = _text_path(layer).boundingRect()
+        r = _text_bounds(layer)
         return max(r.width(), 1.0), max(r.height(), 1.0)
+    if layer["type"] in VECTOR_KINDS:
+        return max(float(layer["w"]), 0.1), max(float(layer.get("h", layer["w"])), 0.1)
+    if layer["type"] == "trim":
+        return max(float(layer.get("width", 10.0)), 0.1), max(float(layer.get("width", 10.0)), 0.1)
     c = layer.get("crop")
     if c:
         return float(c[2] - c[0]), float(c[3] - c[1])
@@ -141,8 +217,23 @@ def source_size(layer: dict) -> tuple[float, float]:
 
 
 def height_mm(layer: dict) -> float:
+    if layer["type"] in VECTOR_KINDS:
+        return float(layer.get("h", layer["w"]))
     w, h = source_size(layer)
     return layer["w"] * h / w
+
+
+def set_width(layer: dict, w: float) -> None:
+    """Cambia el ancho manteniendo la proporción (las formas escalan también su alto)."""
+    w = float(max(1.0, w))
+    if layer["type"] in VECTOR_KINDS:
+        layer["h"] = float(layer.get("h", layer["w"])) * w / max(float(layer["w"]), 1e-6)
+    layer["w"] = w
+
+
+def movable(layer: dict) -> bool:
+    """Se puede arrastrar, escalar y girar (los ribetes van pegados a su borde)."""
+    return not layer.get("locked") and layer["type"] != "trim"
 
 
 def layer_image(layer: dict, px_w: int) -> QImage:
@@ -150,7 +241,8 @@ def layer_image(layer: dict, px_w: int) -> QImage:
     px_w = int(max(8, min(px_w, 6000)))
     if layer["type"] == "text":
         key = ("text", layer.get("text"), layer.get("font"), layer.get("bold"), layer.get("italic"),
-               layer.get("color"), px_w)
+               layer.get("color"), layer.get("arc"), layer.get("outline"), layer.get("outline_w"),
+               layer.get("outline2"), layer.get("outline2_w"), px_w)
     else:
         key = ("img", layer["src"], tuple(layer.get("crop") or ()), px_w if layer["src"].lower().endswith(".svg")
                else 0)
@@ -159,7 +251,7 @@ def layer_image(layer: dict, px_w: int) -> QImage:
         return img
     if layer["type"] == "text":
         path = _text_path(layer)
-        r = path.boundingRect()
+        r = _text_bounds(layer)
         s = px_w / max(r.width(), 1.0)
         img = QImage(px_w, max(1, int(math.ceil(r.height() * s))), QImage.Format_ARGB32_Premultiplied)
         img.fill(Qt.transparent)
@@ -167,6 +259,12 @@ def layer_image(layer: dict, px_w: int) -> QImage:
         p.setRenderHint(QPainter.Antialiasing)
         p.scale(s, s)
         p.translate(-r.x(), -r.y())
+        for col, wd in _outlines(layer):               # contornos de fuera adentro, con esquinas redondas
+            st = QPainterPathStroker()
+            st.setWidth(wd)
+            st.setJoinStyle(Qt.RoundJoin)
+            st.setCapStyle(Qt.RoundCap)
+            p.fillPath(st.createStroke(path).united(path), QColor(col))
         p.fillPath(path, QColor(layer.get("color") or "#111111"))
         p.end()
     else:
@@ -187,8 +285,8 @@ def layer_image(layer: dict, px_w: int) -> QImage:
 
 
 def effective_dpi(layer: dict) -> float | None:
-    """Resolución con que se imprimiría la capa a su tamaño (un SVG o un texto no tienen límite: None)."""
-    if layer["type"] == "text" or layer["src"].lower().endswith(".svg"):
+    """Resolución con que se imprimiría la capa a su tamaño (un SVG, un texto o una forma no tienen límite: None)."""
+    if layer["type"] != "image" or layer["src"].lower().endswith(".svg"):
         return None
     return source_size(layer)[0] / (layer["w"] / 25.4)
 
@@ -207,8 +305,25 @@ def layer_matrix(layer: dict) -> np.ndarray:
     return T @ R @ S
 
 
-def corners(layer: dict) -> np.ndarray:
-    """Las 4 esquinas en mm (arriba-izquierda, arriba-derecha, abajo-derecha, abajo-izquierda de la imagen)."""
+def local_matrix(layer: dict) -> np.ndarray:
+    """Afín 3×3: mm locales de la capa (centro en 0, x a la derecha, y hacia abajo, sin escalar) → mm del patrón."""
+    a = math.radians(layer.get("rot", 0.0))
+    c, s = math.cos(a), math.sin(a)
+    R = np.array([[c, s, 0], [-s, c, 0], [0, 0, 1.0]])
+    S = np.array([[-1.0 if layer.get("flip_h") else 1.0, 0, 0], [0, -1.0, 0], [0, 0, 1.0]])
+    T = np.array([[1, 0, layer["x"]], [0, 1, layer["y"]], [0, 0, 1.0]])
+    return T @ R @ S
+
+
+def corners(layer: dict, piece: dict | None = None) -> np.ndarray:
+    """Las 4 esquinas en mm (arriba-izquierda, arriba-derecha, abajo-derecha, abajo-izquierda de la imagen).
+    Un ribete da la caja de su franja (necesita la pieza)."""
+    if layer["type"] == "trim":
+        if piece is None:
+            return np.zeros((4, 2))
+        pts = np.concatenate(trim_bands(layer, piece)[0])
+        lo, hi = pts.min(axis=0), pts.max(axis=0)
+        return np.array([[lo[0], hi[1]], [hi[0], hi[1]], [hi[0], lo[1]], [lo[0], lo[1]]])
     M = layer_matrix(layer)
     uv = np.array([[-0.5, -0.5, 1], [0.5, -0.5, 1], [0.5, 0.5, 1], [-0.5, 0.5, 1.0]])
     return (M @ uv.T).T[:, :2]
@@ -221,7 +336,13 @@ def to_local(layer: dict, pts) -> np.ndarray:
     return (M @ np.c_[p, np.ones(len(p))].T).T[:, :2]
 
 
-def hit(layer: dict, pt) -> bool:
+def hit(layer: dict, pt, piece: dict | None = None) -> bool:
+    if layer["type"] == "trim":
+        if piece is None:
+            return False
+        c = trim_centerline(layer, piece)
+        d = np.min(np.hypot(*(c - np.asarray(pt, float).reshape(1, 2)).T))
+        return bool(d <= float(layer.get("width", 10.0)) / 2 + 3.0)
     u, v = to_local(layer, [pt])[0]
     return abs(u) <= 0.5 and abs(v) <= 0.5
 
@@ -229,11 +350,22 @@ def hit(layer: dict, pt) -> bool:
 # ------------------------------------------------------------------ crear y editar
 
 def new_layer(kind: str, piece: str, **kw) -> dict:
-    d = {"id": uuid.uuid4().hex[:10], "type": kind, "name": kw.pop("name", "Imagen" if kind == "image" else "Texto"),
+    names = {"image": "Imagen", "text": "Texto", "shape": "Forma", "stripes": "Rayas", "pattern": "Textura",
+             "trim": "Ribete"}
+    d = {"id": uuid.uuid4().hex[:10], "type": kind, "name": kw.pop("name", names.get(kind, "Capa")),
          "piece": piece, "x": 0.0, "y": 0.0, "w": 200.0, "rot": 0.0, "flip_h": False, "opacity": 1.0,
          "visible": True, "locked": False, "created": time.time()}
     if kind == "text":
-        d.update(text="Texto", font="Arial", bold=True, italic=False, color="#111111")
+        d.update(text="Texto", font="Arial", bold=True, italic=False, color="#111111", arc=0.0, outline="",
+                 outline_w=0.0, outline2="", outline2_w=0.0)
+    elif kind == "shape":
+        d.update(shape="rect", h=120.0, color="#C8102E", color2="#1D3557", grad="none", grad_angle=90.0)
+    elif kind == "stripes":
+        d.update(h=200.0, colors=["#1D3557", "#FFFFFF"], count=8, gap=0.0)
+    elif kind == "pattern":
+        d.update(pattern="dots", h=200.0, color="#1D3557", color2="", scale=14.0)
+    elif kind == "trim":
+        d.update(edge="hem", offset=4.0, width=12.0, motif="solid", color="#1D3557", color2="#FFFFFF")
     d.update(kw)
     return d
 
@@ -270,8 +402,9 @@ def duplicate(g: dict, lid: str, **changes) -> dict | None:
         return None
     d = dict(L, id=uuid.uuid4().hex[:10], name=L["name"] + " (copia)")
     d.update(changes)
-    if d.get("crop") is not None:
-        d["crop"] = list(d["crop"])
+    for k in ("crop", "colors"):
+        if d.get(k) is not None:
+            d[k] = list(d[k])
     ls = layers(g)
     ls.insert(ls.index(L) + 1, d)
     return d
@@ -343,6 +476,8 @@ def placements(pieces: list) -> list[tuple[str, str]]:
         out += [("hood_l", "Capucha (lado izquierdo)"), ("hood_r", "Capucha (lado derecho)")]
     if "pocket" in ids:
         out += [("pocket", "Bolsillo")]
+    if "label_in" in ids:
+        out += [("label_in", "Etiqueta del cuello")]
     return out
 
 
@@ -356,7 +491,8 @@ def place(layer: dict, where: str, pieces: list) -> bool:
     o = np.asarray(P.outline(p), float)
     lo, hi = o.min(axis=0), o.max(axis=0)
     bw = hi[0] - lo[0]
-    aspect = height_mm(dict(layer, w=1.0))
+    sw, sh = source_size(layer)
+    aspect = sh / sw
     top = None
     x = float((lo[0] + hi[0]) / 2)
     if piece in ("front", "back"):
@@ -390,8 +526,46 @@ def place(layer: dict, where: str, pieces: list) -> bool:
     else:
         w = 0.55 * bw
         y = float((lo[1] + hi[1]) / 2)
+    if layer["type"] in VECTOR_KINDS:
+        layer["h"] = float(w * aspect)
     layer.update(piece=piece, x=float(x), y=float(y), w=float(w), rot=0.0)
     return True
+
+
+def add_jersey(g: dict, pieces: list, name: str, number: str, font: str = "Arial", color: str = "#FFFFFF",
+               outline: str = "", outline_w: float = 0.0, front: bool = True) -> list[dict]:
+    """Dorsal de equipación: nombre en arco y número grande en la espalda y, si se pide, el número pequeño delante.
+    Tamaños habituales de la industria (número trasero ≈ 25 cm de alto en una M), ajustados al ancho de la pieza."""
+    back = _piece(pieces, "back")
+    if back is None:
+        return []
+    o = np.asarray(P.outline(back), float)
+    bw = float(o[:, 0].max() - o[:, 0].min())
+    ny = _neck_y(back)
+    style = dict(font=font, bold=True, color=color, outline=outline, outline_w=outline_w if outline else 0.0)
+    out = []
+    top = ny - 55.0
+    if name.strip():
+        L = new_layer("text", "back", text=name.strip().upper(), arc=14.0, name="Nombre (dorsal)", **style)
+        L.update(w=min(0.5 * bw, 34.0 * len(name.strip())), x=0.0)
+        L["y"] = top - height_mm(L) / 2
+        top -= height_mm(L) + 12.0
+        out.append(add_layer(g, L))
+    if number.strip():
+        L = new_layer("text", "back", text=number.strip(), name="Número (dorsal)", **style)
+        h_goal = min(250.0, 0.42 * bw)
+        L["w"] = 1.0
+        L["w"] = h_goal / max(height_mm(L), 1e-6)
+        L["w"] = min(L["w"], 0.6 * bw)
+        L["y"] = top - height_mm(L) / 2
+        out.append(add_layer(g, L))
+        fr = _piece(pieces, "front")
+        if front and fr is not None:
+            F = new_layer("text", "front", text=number.strip(), name="Número (delante)", **style)
+            F["w"] = L["w"] * 0.4
+            F["y"] = _neck_y(fr) - 90.0 - height_mm(F) / 2
+            out.append(add_layer(g, F))
+    return out
 
 
 def copy_to_back(g: dict, lid: str, pieces: list) -> dict | None:
@@ -425,22 +599,291 @@ def _qtransform(M: np.ndarray) -> QTransform:
     return QTransform(M[0, 0], M[1, 0], M[0, 1], M[1, 1], M[0, 2], M[1, 2])
 
 
-def paint_layers(p: QPainter, ls: list, to_device: np.ndarray, ppm: float, skip: str | None = None) -> None:
+def paint_layers(p: QPainter, ls: list, to_device: np.ndarray, ppm: float, skip: str | None = None,
+                 piece: dict | None = None) -> None:
     """Pinta las capas con `to_device` (3×3: mm → píxel). `ppm` = px por mm (resolución a la que rasterizar)."""
     for L in ls:
         if not L.get("visible", True) or L["id"] == skip:
             continue
-        px_w = int(L["w"] * ppm * 1.25) + 2
-        img = layer_image(L, px_w)
-        if img.isNull():
-            continue
-        # imagen (px) → (u, v) → mm → dispositivo
-        Ni = np.array([[1.0 / img.width(), 0, -0.5], [0, 1.0 / img.height(), -0.5], [0, 0, 1.0]])
         p.save()
-        p.setTransform(_qtransform(to_device @ layer_matrix(L) @ Ni))
         p.setOpacity(float(L.get("opacity", 1.0)))
-        p.drawImage(0, 0, img)
+        if L["type"] == "trim":
+            if piece is not None:
+                p.setTransform(_qtransform(to_device))
+                _paint_trim(p, L, piece)
+        elif L["type"] in VECTOR_KINDS:
+            p.setTransform(_qtransform(to_device @ local_matrix(L)))
+            _paint_vector(p, L, ppm)
+        else:
+            px_w = int(L["w"] * ppm * 1.25) + 2
+            img = layer_image(L, px_w)
+            if not img.isNull():
+                # imagen (px) → (u, v) → mm → dispositivo
+                Ni = np.array([[1.0 / img.width(), 0, -0.5], [0, 1.0 / img.height(), -0.5], [0, 0, 1.0]])
+                p.setTransform(_qtransform(to_device @ layer_matrix(L) @ Ni))
+                p.drawImage(0, 0, img)
         p.restore()
+
+
+# ------------------------------------------------------------------ formas, rayas y texturas (en mm locales)
+
+def shape_path(L: dict) -> QPainterPath:
+    w, h = float(L["w"]), float(L.get("h", L["w"]))
+    x0, y0 = -w / 2, -h / 2
+    path = QPainterPath()
+    k = L.get("shape", "rect")
+    if k == "ellipse":
+        path.addEllipse(x0, y0, w, h)
+    elif k == "round":
+        r = min(w, h) * 0.18
+        path.addRoundedRect(x0, y0, w, h, r, r)
+    elif k == "chevron":                               # franja en V (punta hacia abajo), grosor = 1/3 del alto
+        t = h / 3
+        pts = [(x0, y0), (0, y0 + h - t), (-x0, y0), (-x0, y0 + t), (0, y0 + h), (x0, y0 + t)]
+        path.addPolygon(QPolygonF([QPointF(a, b) for a, b in pts]))
+        path.closeSubpath()
+    elif k == "diamond":
+        path.addPolygon(QPolygonF([QPointF(0, y0), QPointF(-x0, 0), QPointF(0, -y0), QPointF(x0, 0)]))
+        path.closeSubpath()
+    elif k == "triangle":
+        path.addPolygon(QPolygonF([QPointF(0, y0), QPointF(-x0, -y0), QPointF(x0, -y0)]))
+        path.closeSubpath()
+    elif k == "star":
+        pts = []
+        for i in range(10):
+            a = -math.pi / 2 + i * math.pi / 5
+            r = 0.5 if i % 2 == 0 else 0.2
+            pts.append(QPointF(w * r * math.cos(a), h * r * math.sin(a) + h * 0.05))
+        path.addPolygon(QPolygonF(pts))
+        path.closeSubpath()
+    else:
+        path.addRect(x0, y0, w, h)
+    return path
+
+
+def _brush(L: dict):
+    from PySide6.QtGui import QBrush, QLinearGradient, QRadialGradient
+    c1 = QColor(L.get("color") or "#000000")
+    g = L.get("grad", "none")
+    if g not in ("linear", "radial"):
+        return QBrush(c1)
+    c2 = QColor(L.get("color2") or "#FFFFFF")
+    w, h = float(L["w"]), float(L.get("h", L["w"]))
+    if g == "radial":
+        gr = QRadialGradient(QPointF(0, 0), max(w, h) / 2)
+    else:
+        a = math.radians(float(L.get("grad_angle", 90.0)))     # 90° = de arriba abajo
+        dx, dy = math.cos(a), math.sin(a)
+        ext = abs(dx) * w / 2 + abs(dy) * h / 2
+        gr = QLinearGradient(QPointF(-dx * ext, -dy * ext), QPointF(dx * ext, dy * ext))
+    gr.setColorAt(0.0, c1)
+    gr.setColorAt(1.0, c2)
+    return QBrush(gr)
+
+
+def _paint_vector(p: QPainter, L: dict, ppm: float) -> None:
+    from PySide6.QtCore import QRectF
+    w, h = float(L["w"]), float(L.get("h", L["w"]))
+    rect = QRectF(-w / 2, -h / 2, w, h)
+    p.setPen(Qt.NoPen)
+    k = L["type"]
+    if k == "shape":
+        p.fillPath(shape_path(L), _brush(L))
+        return
+    p.setClipRect(rect, Qt.IntersectClip)
+    if k == "stripes":
+        cols = [c for c in (L.get("colors") or []) if c] or ["#000000"]
+        n = max(1, int(L.get("count", 8)))
+        step = h / n
+        band = step * (1.0 - max(0.0, min(0.95, float(L.get("gap", 0.0)))))
+        for i in range(n):
+            col = cols[i % len(cols)]
+            if col.lower() in ("none", "transparent"):
+                continue
+            p.fillRect(QRectF(-w / 2, -h / 2 + i * step, w, band + (0.05 if band >= step else 0.0)), QColor(col))
+        return
+    # textura (en el camuflaje el segundo color es una mancha más, no el fondo)
+    if L.get("color2") and L.get("pattern") != "camo":
+        p.fillRect(rect, QColor(L["color2"]))
+    c = QColor(L.get("color") or "#000000")
+    s_mm = max(float(L.get("scale", 14.0)), math.sqrt(w * h / 40000.0), 1.0)   # como mucho unas 40 000 celdas
+    kind = L.get("pattern", "dots")
+    if kind == "camo":
+        img = _camo_image(L, w, h, ppm)
+        p.drawImage(rect, img)
+        return
+    p.setBrush(c)
+    nx, ny = int(w / s_mm) + 2, int(h / s_mm) + 2
+    if kind in ("dots", "halftone"):
+        for j in range(ny + 1):
+            y = -h / 2 + j * s_mm * 0.866
+            off = s_mm / 2 if j % 2 else 0.0
+            t = min(1.0, max(0.0, (y + h / 2) / h))
+            r = s_mm * (0.3 if kind == "dots" else 0.05 + 0.5 * t)
+            for i in range(-1, nx + 1):
+                p.drawEllipse(QPointF(-w / 2 + i * s_mm + off, y), r, r)
+    elif kind == "checks":
+        for j in range(ny):
+            for i in range(nx):
+                if (i + j) % 2 == 0:
+                    p.drawRect(QRectF(-w / 2 + i * s_mm, -h / 2 + j * s_mm, s_mm, s_mm))
+    elif kind == "hex":
+        from PySide6.QtGui import QPen
+        p.setBrush(Qt.NoBrush)
+        p.setPen(QPen(c, s_mm * 0.09))
+        r = s_mm / math.sqrt(3)
+        for j in range(int(h / (1.5 * r)) + 3):
+            for i in range(nx + 1):
+                cx = -w / 2 + i * s_mm + (s_mm / 2 if j % 2 else 0.0)
+                cy = -h / 2 + j * 1.5 * r
+                p.drawPolygon(QPolygonF([QPointF(cx + r * math.sin(a * math.pi / 3), cy + r * math.cos(a * math.pi / 3))
+                                         for a in range(6)]))
+    elif kind == "waves":
+        from PySide6.QtGui import QPen
+        p.setBrush(Qt.NoBrush)
+        p.setPen(QPen(c, s_mm * 0.2, Qt.SolidLine, Qt.RoundCap))
+        xs = np.linspace(-w / 2, w / 2, max(16, int(w / s_mm * 12)))
+        for j in range(ny + 1):
+            y = -h / 2 + j * s_mm
+            ys = y + s_mm * 0.28 * np.sin(xs / s_mm * 2 * math.pi * 0.5)
+            p.drawPolyline(QPolygonF([QPointF(float(a), float(b)) for a, b in zip(xs, ys)]))
+
+
+def _camo_image(L: dict, w: float, h: float, ppm: float) -> QImage:
+    """Camuflaje de tres tonos: el color, el segundo color y la tela que se ve entre medias."""
+    import cv2
+    pw = int(max(8, min(2400, w * ppm)))
+    ph = int(max(8, min(2400, h * ppm)))
+    key = ("camo", L.get("id"), float(L.get("scale", 14.0)), round(w, 1), round(h, 1), pw, ph,
+           L.get("color"), L.get("color2"))
+    img = _IMG_CACHE.get(key)
+    if img is not None:
+        return img
+    rng = np.random.default_rng(int(hashlib.md5(str(L.get("id")).encode()).hexdigest()[:8], 16))
+    s_mm = max(float(L.get("scale", 14.0)) * 4, 8.0)          # tamaño de una mancha
+    field = np.zeros((ph, pw), np.float32)
+    amp = 1.0
+    for octave in range(3):
+        cw = max(2, int(w / s_mm * 2 ** octave) + 2)
+        ch = max(2, int(h / s_mm * 2 ** octave) + 2)
+        field += amp * cv2.resize(rng.random((ch, cw)).astype(np.float32), (pw, ph), interpolation=cv2.INTER_CUBIC)
+        amp *= 0.45
+    field = (field - field.min()) / max(float(np.ptp(field)), 1e-6)
+    rgba = np.zeros((ph, pw, 4), np.uint8)
+    c1 = QColor(L.get("color") or "#2F3B2A")
+    c2 = QColor(L.get("color2") or "#7A6A4F")
+    lo, hi = field < 0.42, field > 0.6
+    rgba[lo] = (c1.red(), c1.green(), c1.blue(), 255)
+    rgba[hi] = (c2.red(), c2.green(), c2.blue(), 255)
+    img = QImage(rgba.data, pw, ph, pw * 4, QImage.Format_RGBA8888).copy()
+    if len(_IMG_CACHE) > 80:
+        _IMG_CACHE.clear()
+    _IMG_CACHE[key] = img
+    return img
+
+
+# ------------------------------------------------------------------ ribetes y cenefas (en mm de la pieza)
+
+def trim_edges(piece: dict) -> list[tuple[str, str]]:
+    """[(borde, nombre)] de los bordes donde tiene sentido un ribete o una cenefa."""
+    prefer = ["hem", "neck", "top", "bottom", "face", "cap", "armhole_l", "armhole_r", "seam"]
+    names = [n for n, _ in piece["edges"]]
+    return [(n, EDGE_NAMES[n]) for n in prefer if n in names]
+
+
+def trim_centerline(L: dict, piece: dict, offset: float | None = None) -> np.ndarray:
+    """Línea del ribete en mm: el borde desplazado hacia dentro de la pieza `offset + width / 2`."""
+    try:
+        e = np.asarray(P.edge(piece, L.get("edge", "hem")), float)
+    except KeyError:
+        e = np.asarray(P.edge(piece, piece["edges"][0][0]), float)
+    e = P.resample(e, 1.5) if P.length(e) > 3 else e
+    d = np.gradient(e, axis=0)
+    d /= np.maximum(np.linalg.norm(d, axis=1, keepdims=True), 1e-9)
+    n = np.c_[-d[:, 1], d[:, 0]]                         # a la izquierda del sentido antihorario = hacia dentro
+    off = (float(L.get("offset", 0.0)) + float(L.get("width", 10.0)) / 2) if offset is None else offset
+    return e + n * off
+
+
+def trim_bands(L: dict, piece: dict) -> tuple[list, list]:
+    """Polígonos de las franjas del ribete y su color (para la caja de selección y el dibujo liso)."""
+    wd = float(L.get("width", 10.0))
+    base = float(L.get("offset", 0.0))
+    motif = L.get("motif", "solid")
+    c1, c2 = L.get("color") or "#000000", L.get("color2") or "#FFFFFF"
+    parts = {"double": [(0.0, 0.3, c1), (0.7, 1.0, c1)], "triple": [(0, 1 / 3, c1), (1 / 3, 2 / 3, c2), (2 / 3, 1, c1)]}
+    polys, cols = [], []
+    for a, b, col in parts.get(motif, [(0.0, 1.0, c1)]):
+        outer = trim_centerline(L, piece, base + a * wd)
+        inner = trim_centerline(L, piece, base + b * wd)
+        polys.append(np.concatenate([outer, inner[::-1]]))
+        cols.append(col)
+    return polys, cols
+
+
+def _paint_trim(p: QPainter, L: dict, piece: dict) -> None:
+    from PySide6.QtGui import QPen
+    motif = L.get("motif", "solid")
+    wd = float(L.get("width", 10.0))
+    c1, c2 = QColor(L.get("color") or "#000000"), QColor(L.get("color2") or "#FFFFFF")
+    p.setPen(Qt.NoPen)
+    if motif in ("solid", "double", "triple"):
+        for poly, col in zip(*trim_bands(L, piece)):
+            p.setBrush(QColor(col))
+            p.drawPolygon(QPolygonF([QPointF(float(a), float(b)) for a, b in poly]))
+        return
+    c = trim_centerline(L, piece)
+    seg = np.r_[0.0, np.cumsum(np.hypot(*np.diff(c, axis=0).T))]
+    d = np.gradient(c, axis=0)
+    d /= np.maximum(np.linalg.norm(d, axis=1, keepdims=True), 1e-9)
+    n = np.c_[-d[:, 1], d[:, 0]]
+    if motif in ("waves", "zigzag"):
+        lam = wd * 2.2
+        ph = seg / lam
+        wave = np.sin(2 * math.pi * ph) if motif == "waves" else 4 * np.abs(ph - np.floor(ph + 0.5)) - 1
+        line = c + n * (wave[:, None] * wd * 0.32)
+        if L.get("color2"):                            # fondo de la cenefa
+            for poly, _ in zip(*trim_bands(dict(L, motif="solid", color=L["color2"]), piece)):
+                p.setBrush(c2)
+                p.drawPolygon(QPolygonF([QPointF(float(a), float(b)) for a, b in poly]))
+        pen = QPen(c1, wd * 0.26, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin)
+        p.setPen(pen)
+        p.setBrush(Qt.NoBrush)
+        p.drawPolyline(QPolygonF([QPointF(float(a), float(b)) for a, b in line]))
+        return
+    if motif == "dots":
+        if L.get("color2"):
+            for poly, _ in zip(*trim_bands(dict(L, motif="solid"), piece)):
+                p.setBrush(c2)
+                p.drawPolygon(QPolygonF([QPointF(float(a), float(b)) for a, b in poly]))
+        p.setBrush(c1)
+        for s in np.arange(wd * 0.7, seg[-1], wd * 1.4):
+            q = np.array([np.interp(s, seg, c[:, 0]), np.interp(s, seg, c[:, 1])])
+            p.drawEllipse(QPointF(float(q[0]), float(q[1])), wd * 0.3, wd * 0.3)
+        return
+    if motif == "checks":                              # damero de dos filas
+        sq = wd / 2
+        k = 0
+        o0 = float(L.get("offset", 0.0))
+        rows = [trim_centerline(L, piece, o0 + r * sq) for r in (0, 1, 2)]
+        for s in np.arange(0.0, seg[-1], sq):
+            s1 = min(s + sq, seg[-1])
+            for row in (0, 1):
+                a, b = rows[row], rows[row + 1]
+                pa0 = [np.interp(s, seg, a[:, i]) for i in (0, 1)]
+                pa1 = [np.interp(s1, seg, a[:, i]) for i in (0, 1)]
+                pb1 = [np.interp(s1, seg, b[:, i]) for i in (0, 1)]
+                pb0 = [np.interp(s, seg, b[:, i]) for i in (0, 1)]
+                p.setBrush(c1 if (k + row) % 2 == 0 else c2)
+                p.drawPolygon(QPolygonF([QPointF(*map(float, v)) for v in (pa0, pa1, pb1, pb0)]))
+            k += 1
+
+
+def size_text(L: dict) -> str:
+    """Medida de la capa para las etiquetas («12,0 × 8,0 cm», o el grosor de un ribete)."""
+    if L["type"] == "trim":
+        return f"{EDGE_NAMES.get(L.get('edge'), 'Borde')} · {float(L.get('width', 10)) / 10:.1f} cm".replace(".", ",")
+    return f"{L['w'] / 10:.1f} × {height_mm(L) / 10:.1f} cm".replace(".", ",")
 
 
 def render_piece(piece: dict, ls: list, ppm: float = PPM_VIEW) -> tuple[QImage, tuple] | None:
@@ -464,7 +907,7 @@ def render_piece(piece: dict, ls: list, ppm: float = PPM_VIEW) -> tuple[QImage, 
     clip.closeSubpath()
     # el arte llega hasta el borde de corte (un poco más: el margen de costura queda dentro)
     p.setClipPath(_expand(clip, 2.0 * ppm))
-    paint_layers(p, mine, D, ppm)
+    paint_layers(p, mine, D, ppm, piece=piece)
     p.end()
     return img, (x0, y0, x1, y1)
 

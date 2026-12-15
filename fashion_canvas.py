@@ -149,7 +149,7 @@ class PatternCanvas(QWidget):
         for L in reversed(self.layers):
             if not L.get("visible", True) or L["piece"] not in self.lay:
                 continue
-            if DZ.hit(L, self.to_pattern(L["piece"], sp)):
+            if DZ.hit(L, self.to_pattern(L["piece"], sp), self.lay[L["piece"]]["piece"]):
                 return L
         return None
 
@@ -157,7 +157,7 @@ class PatternCanvas(QWidget):
         return next((L for L in self.layers if L["id"] == self.sel), None)
 
     def _handles(self, L) -> tuple[np.ndarray, np.ndarray]:
-        c = self.to_screen(L["piece"], DZ.corners(L))
+        c = self.to_screen(L["piece"], DZ.corners(L, self.lay[L["piece"]]["piece"]))
         top = (c[0] + c[1]) / 2
         ctr = c.mean(axis=0)
         d = top - ctr
@@ -255,7 +255,7 @@ class PatternCanvas(QWidget):
             p.setPen(QPen(QColor(T.ACCENT), 1, Qt.DashLine))
             p.drawLine(QPointF(*s[0]), QPointF(*s[1]))
             p.setPen(pen)
-        if not L.get("locked"):
+        if DZ.movable(L):
             top = (c[0] + c[1]) / 2
             p.drawLine(QPointF(*top), QPointF(*rot))
             p.setBrush(QColor("white"))
@@ -263,7 +263,7 @@ class PatternCanvas(QWidget):
                 p.drawRect(QRectF(v[0] - 4, v[1] - 4, 8, 8))
             p.drawEllipse(QPointF(*rot), 5, 5)
         # etiqueta de tamaño
-        txt = f"{L['w'] / 10:.1f} × {DZ.height_mm(L) / 10:.1f} cm".replace(".", ",")
+        txt = DZ.size_text(L)
         if abs(L.get("rot", 0.0)) > 0.05:
             txt += f" · {L['rot']:.0f}°"
         dpi = DZ.effective_dpi(L)
@@ -328,7 +328,7 @@ class PatternCanvas(QWidget):
             self._drag = ("pan", sp, QPointF(self.pan))
             return
         L = self._sel_layer()
-        if L is not None and not L.get("locked") and L["piece"] in self.lay:
+        if L is not None and DZ.movable(L) and L["piece"] in self.lay:
             c, rot = self._handles(L)
             ctr = c.mean(axis=0)
             if np.hypot(*(np.array([sp.x(), sp.y()]) - rot)) < 9:
@@ -345,7 +345,7 @@ class PatternCanvas(QWidget):
             if hitL["id"] != self.sel:
                 self.sel = hitL["id"]
                 self.layerSelected.emit(self.sel)
-            if not hitL.get("locked"):
+            if DZ.movable(hitL):
                 q = self.to_pattern(hitL["piece"], sp)
                 self._drag = ("move", np.array([hitL["x"], hitL["y"]]) - q)
             self.update()
@@ -363,13 +363,14 @@ class PatternCanvas(QWidget):
         if not self._drag:
             L = self._sel_layer()
             cur = Qt.ArrowCursor
-            if L is not None and not L.get("locked") and L["piece"] in self.lay:
+            if L is not None and DZ.movable(L) and L["piece"] in self.lay:
                 c, rot = self._handles(L)
                 if np.hypot(sp.x() - rot[0], sp.y() - rot[1]) < 9:
                     cur = Qt.CrossCursor
                 elif any(np.hypot(sp.x() - v[0], sp.y() - v[1]) < 9 for v in c):
                     cur = Qt.SizeFDiagCursor
-            if cur == Qt.ArrowCursor and self.layer_at(sp) is not None:
+            hl = self.layer_at(sp) if cur == Qt.ArrowCursor else None
+            if hl is not None and DZ.movable(hl):
                 cur = Qt.SizeAllCursor
             self.setCursor(cur)
             return
@@ -394,7 +395,7 @@ class PatternCanvas(QWidget):
         elif kind == "scale":
             ctr, d0, w0 = self._drag[1], self._drag[2], self._drag[3]
             d = np.hypot(sp.x() - ctr[0], sp.y() - ctr[1])
-            L["w"] = float(max(5.0, w0 * d / max(d0, 1e-6)))
+            DZ.set_width(L, max(5.0, w0 * d / max(d0, 1e-6)))
         elif kind == "rot":
             ctr, a0, r0 = self._drag[1], self._drag[2], self._drag[3]
             a = math.degrees(math.atan2(sp.y() - ctr[1], sp.x() - ctr[0]))
@@ -435,7 +436,7 @@ class PatternCanvas(QWidget):
             return
         step = 10.0 if e.modifiers() & Qt.ShiftModifier else 1.0
         d = {Qt.Key_Left: (-step, 0), Qt.Key_Right: (step, 0), Qt.Key_Up: (0, step), Qt.Key_Down: (0, -step)}
-        if e.key() in d and not L.get("locked"):
+        if e.key() in d and DZ.movable(L):
             L["x"] += d[e.key()][0]
             L["y"] += d[e.key()][1]
             self.layerEdited.emit(L["id"], True)

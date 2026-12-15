@@ -521,6 +521,16 @@ python -m unittest discover -s tests   # 516 pruebas, sin fotos reales ni red
   capucha hacia atrás); al final de la caída se frena fuerte (`SETTLE_FROM`) para que quede quieta. Vista `pose` y
   `wrinkles` por prenda (sección «Caída» en la pestaña Prenda; entran en `FashionView._key`). El cuello polo cae
   pegado y queda por fuera del cuerpo (`_collar_outside`) y se sombrea por las dos caras (`uTwoSided`).
+  Fase 4 (equipaciones y acabados): capas vectoriales en `fashion_design` recortadas a la pieza —`shape` (`SHAPES`,
+  liso o degradado), `stripes` (colores, franjas, hueco), `pattern` (`PATTERNS`; camuflaje por ruido en caché) con
+  alto propio `h` (`VECTOR_KINDS`, `set_width` escala los dos, se pintan en mm locales con `local_matrix`) y `trim`
+  (ribete o cenefa a lo largo de un borde: `edge`, `offset`, `width`, `TRIM_MOTIFS`; `trim_centerline` desplaza el
+  borde hacia dentro; no se mueve: `movable`; `hit`/`corners` necesitan la pieza)—; texto en arco (`arc`) con dos
+  contornos; `add_jersey` (nombre en arco + número en la espalda y pequeño delante); posición «Etiqueta del cuello».
+  En `fashion_doc`: combinaciones de color (`colorways`: `capture_colors`/`apply_colorway`, también colores del arte
+  que no es imagen), lavado (`WASHES`, `set_wash`) y forro de la capucha (`lining`), que `looks` pasa al visor
+  (`washed()` en el shader, cara de dentro con `uInside`). Paneles en `fashion_kit_ui.py` (`StylePanel`,
+  `ColorwaysBox`, `WashBox`, `LiningBox`, `JerseyDialog`).
 - `workspaces/` + `tattoo/` — **Specialized Workspaces** sobre los entornos; el primero, **TATTOO STUDIO**
   (WS-TATTOO: complemento de PF-DES, incluido en PF-ALL; diseño en `docs/tattoo_studio_arquitectura.md`).
   `workspaces.registry` (sin Qt): `Workspace` y `access(ws, entitlements)` (derecho del workspace + entornos que

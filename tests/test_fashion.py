@@ -614,5 +614,172 @@ class ArtRender(unittest.TestCase):
             r.close()
 
 
+class Kit(unittest.TestCase):
+    """Fase 4: formas, rayas, texturas, ribetes, texto en arco, dorsal, combinaciones de color, lavado y forro."""
+
+    @classmethod
+    def setUpClass(cls):
+        _qapp()
+        import fashion_design as DZ
+        cls.DZ = DZ
+        cls.pcs = FG.pieces(CAT["hoodie"], "M")
+        cls.front = next(p for p in cls.pcs if p["id"] == "front")
+
+    def px(self, layers, piece, x, y, ppm=2.0):
+        img, (x0, y0, x1, y1) = self.DZ.render_piece(piece, layers, ppm)
+        c = img.pixelColor(int((x - x0) * ppm), int((y1 - y) * ppm))
+        return c.red(), c.green(), c.blue(), c.alpha()
+
+    def test_vector_layers_paint_clipped_to_the_piece(self):
+        DZ = self.DZ
+        o = np.asarray(P.outline(self.front))
+        cx, cy = float(o[:, 0].mean()), float((o[:, 1].min() + o[:, 1].max()) / 2)
+        st = DZ.new_layer("stripes", "front", colors=["#FF0000", "#0000FF"], count=4, x=cx, y=cy, w=2000, h=400)
+        a = self.px([st], self.front, cx, cy + 150)       # franja de arriba: roja
+        b = self.px([st], self.front, cx, cy + 50)        # la segunda: azul
+        self.assertGreater(a[0], 200)
+        self.assertLess(a[2], 60)
+        self.assertGreater(b[2], 200)
+        out = self.DZ.render_piece(self.front, [st], 2.0)[0]
+        self.assertEqual(out.pixelColor(0, 0).alpha(), 0, "fuera de la pieza no se pinta (recortado al panel)")
+        sh = DZ.new_layer("shape", "front", shape="ellipse", color="#00FF00", x=cx, y=cy, w=100, h=60)
+        self.assertGreater(self.px([sh], self.front, cx, cy)[1], 200)
+        self.assertEqual(self.px([sh], self.front, cx + 48, cy + 28)[3], 0, "la esquina de la caja no es elipse")
+        for k, _ in DZ.PATTERNS:
+            pt = DZ.new_layer("pattern", "front", pattern=k, color="#000000", color2="#FFFFFF", x=cx, y=cy, w=200,
+                              h=200, scale=10)
+            img = DZ.render_piece(self.front, [pt], 2.0)[0]
+            self.assertFalse(img.isNull(), k)
+        gr = DZ.new_layer("shape", "front", color="#FF0000", color2="#0000FF", grad="linear", grad_angle=90.0, x=cx,
+                          y=cy, w=200, h=200)
+        top, bot = self.px([gr], self.front, cx, cy + 90), self.px([gr], self.front, cx, cy - 90)
+        self.assertGreater(top[0], top[2], "el degradado va de arriba (rojo) abajo (azul)")
+        self.assertGreater(bot[2], bot[0])
+
+    def test_size_and_place_keep_proportion(self):
+        DZ = self.DZ
+        sh = DZ.new_layer("shape", "front", w=200, h=100)
+        DZ.set_width(sh, 300)
+        self.assertAlmostEqual(sh["h"], 150)
+        self.assertTrue(DZ.place(sh, "chest", self.pcs))
+        self.assertAlmostEqual(sh["h"] / sh["w"], 0.5, places=6)
+        self.assertIsNone(DZ.effective_dpi(sh))
+
+    def test_trim_follows_its_edge(self):
+        DZ = self.DZ
+        tr = DZ.new_layer("trim", "front", edge="hem", offset=5, width=20, color="#FF0000")
+        self.assertFalse(DZ.movable(tr))
+        hem_y = float(np.asarray(P.edge(self.front, "hem"))[:, 1].mean())
+        self.assertTrue(DZ.hit(tr, (0.0, hem_y + 15), self.front))
+        self.assertFalse(DZ.hit(tr, (0.0, hem_y + 60), self.front))
+        self.assertFalse(DZ.hit(tr, (0.0, hem_y + 15)), "sin la pieza no se puede saber dónde está")
+        c = DZ.corners(tr, self.front)
+        self.assertAlmostEqual(c[:, 1].min(), hem_y + 5, delta=1.0)
+        self.assertAlmostEqual(c[:, 1].max(), hem_y + 25, delta=1.0)
+        self.assertGreater(self.px([tr], self.front, 0.0, hem_y + 15)[0], 200)
+        self.assertEqual(self.px([tr], self.front, 0.0, hem_y + 40)[3], 0)
+        for m, _ in DZ.TRIM_MOTIFS:
+            self.assertFalse(DZ.render_piece(self.front, [dict(tr, motif=m, color2="#FFFFFF")], 2.0)[0].isNull(), m)
+        cuff = next(p for p in self.pcs if p["id"] == "cuff_l")
+        self.assertIn("top", dict(DZ.trim_edges(cuff)))
+        self.assertIn("Bajo", DZ.size_text(tr))
+
+    def test_text_arc_and_outline(self):
+        DZ = self.DZ
+        flat = DZ.new_layer("text", "front", text="CLUB DEPORTIVO", w=200)
+        arc = dict(flat, arc=60.0)
+        self.assertGreater(DZ.height_mm(arc), DZ.height_mm(flat) * 1.3, "el arco hace el texto más alto")
+        ol = dict(flat, outline="#FFFFFF", outline_w=8.0)
+        self.assertGreater(DZ.source_size(ol)[1], DZ.source_size(flat)[1], "el contorno abraza las letras")
+        self.assertFalse(DZ.layer_image(dict(arc, outline="#000000", outline_w=5, outline2="#FFFF00", outline2_w=4),
+                                        300).isNull())
+
+    def test_jersey(self):
+        g = {"layers": []}
+        new = self.DZ.add_jersey(g, self.pcs, "Captart", "10", outline="#FFFFFF", outline_w=6)
+        self.assertEqual([L["piece"] for L in new], ["back", "back", "front"])
+        name, num, small = new
+        self.assertGreater(name["y"], num["y"], "el nombre va encima del número")
+        self.assertGreater(name["arc"], 0)
+        self.assertGreater(self.DZ.height_mm(num), 150)
+        self.assertLess(small["w"], num["w"])
+        self.assertEqual(self.DZ.add_jersey({"layers": []}, [self.front], "A", "1"), [], "sin espalda no hay dorsal")
+
+    def test_project_keeps_new_layers_and_old_files_open(self):
+        d = CAT["hoodie"]
+        doc = FD.new_project()
+        g = FD.add_garment(doc, d)
+        DZ = self.DZ
+        good = [DZ.new_layer(k, "front") for k in ("shape", "stripes", "pattern", "trim", "text")]
+        bad = [dict(DZ.new_layer("shape", "front"), h=0), {k: v for k, v in DZ.new_layer("trim", "front").items()
+                                                            if k != "edge"}]
+        g["layers"] = good + bad
+        for k in ("wash", "lining", "colorways"):
+            g.pop(k)
+        out = FD.normalize(json.loads(json.dumps(doc)))["garments"][0]
+        self.assertEqual([L["type"] for L in out["layers"]], ["shape", "stripes", "pattern", "trim", "text"])
+        self.assertEqual(out["wash"], {"id": "none", "amount": 0.6})
+        self.assertIsNone(out["lining"])
+        self.assertEqual(out["colorways"], [])
+
+    def test_colorways(self):
+        d = CAT["hoodie"]
+        g = FD.new_garment(d, color="#111111")
+        st = self.DZ.add_layer(g, self.DZ.new_layer("stripes", "front", colors=["#FF0000", "#FFFFFF"]))
+        FD.set_color(g, "#00FF00", "cuff_l")
+        FD.set_lining(g, "#E8B04A")
+        cw = FD.add_colorway(g, "Local")
+        self.assertEqual(FD.colorway_swatches(cw)[:3], ["#111111", "#00FF00", "#E8B04A"])
+        FD.set_color(g, "#FFFFFF")
+        FD.set_color(g, "#0000FF", "hemband")
+        FD.set_lining(g, None)
+        st["colors"] = ["#000000", "#000000"]
+        self.assertTrue(FD.apply_colorway(g, cw["id"]))
+        self.assertEqual(g["material"]["color"], "#111111")
+        self.assertEqual(g["pieces"]["cuff_l"]["color"], "#00FF00")
+        self.assertNotIn("color", g["pieces"].get("hemband", {}), "lo que no estaba en la combinación sigue a la prenda")
+        self.assertEqual(g["lining"], "#E8B04A")
+        self.assertEqual(st["colors"], ["#FF0000", "#FFFFFF"])
+        FD.rename_colorway(g, cw["id"], "Visitante")
+        self.assertEqual(g["colorways"][0]["name"], "Visitante")
+        FD.remove_colorway(g, cw["id"])
+        self.assertFalse(FD.apply_colorway(g, cw["id"]))
+
+    def test_wash_and_lining_in_the_looks(self):
+        d = CAT["hoodie"]
+        m = mesh("hoodie")
+        g = FD.new_garment(d, color="#202020")
+        FD.set_wash(g, "acid", 0.8)
+        FD.set_lining(g, "#e8b04a")
+        lk = FD.looks(g, d, m)
+        self.assertEqual(lk["front"]["wash"], (FD.WASH_ID["acid"], 0.8))
+        self.assertEqual(lk["label_in"]["wash"][0], 0, "la etiqueta no se lava")
+        self.assertEqual(lk["hood_l"]["inside"], "#E8B04A")
+        self.assertIsNone(lk["front"]["inside"])
+        with self.assertRaises(ValueError):
+            FD.set_wash(g, "lejia")
+
+    def test_wash_renders_lighter(self):
+        from PySide6.QtCore import QSize
+        import fashion_gl as GL
+        r = GL.OffscreenRenderer()
+        if not r.ok:
+            self.skipTest("sin OpenGL 3.3: " + str(r.err))
+        try:
+            d = CAT["sweat-crew"]
+            m = FM.build(d, "M", spacing=16)
+            g = FD.new_garment(d, color="#1A1A1A")
+            opts = {"bg": "#5A5C61"}
+
+            def lum():
+                img = r.render(m, FD.looks(g, d, m), None, "front", QSize(120, 150), opts)
+                return np.mean([img.pixelColor(x, y).lightness() for x in range(45, 76, 3) for y in range(50, 100, 4)])
+            plain = lum()
+            FD.set_wash(g, "faded", 1.0)
+            self.assertGreater(lum(), plain + 25, "desteñido aclara la prenda")
+        finally:
+            r.close()
+
+
 if __name__ == "__main__":
     unittest.main()
