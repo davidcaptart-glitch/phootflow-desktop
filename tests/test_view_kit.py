@@ -127,6 +127,29 @@ class TestPage(unittest.TestCase):
             VK.button("t", "magenta")
 
 
+class TestHelpers(unittest.TestCase):
+    def test_frame_paints_app_background(self):
+        f = VK.WorkspaceFrame("tattoo")
+        self.assertEqual(f.objectName(), "root")
+        self.assertTrue(f.testAttribute(Qt.WA_StyledBackground))
+
+    def test_clear_layout_hides_at_once(self):
+        from PySide6.QtWidgets import QHBoxLayout
+        host = QWidget()
+        row = QHBoxLayout(host)
+        inner = QHBoxLayout()
+        a, b = QLabel("a"), QLabel("b")
+        row.addWidget(a)
+        inner.addWidget(b)
+        row.addLayout(inner)
+        host.show()
+        VK.clear_layout(row)
+        self.assertEqual(row.count(), 0)
+        self.assertFalse(a.isVisible())
+        self.assertFalse(b.isVisible())
+        self.assertIsNone(a.parent())
+
+
 class TestBand(unittest.TestCase):
     def test_attach_detach(self):
         band = VK.BorrowBand("tattoo", "Volver al proyecto")
