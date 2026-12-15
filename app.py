@@ -2757,7 +2757,8 @@ class Main(QMainWindow):
 ENV_EVENTS, ENV_STUDIO, ENV_EDITS, ENV_GRAPHICS = "events", "studio", "edits", "graphics"
 ENV_VECTOR = "vector"
 ENV_FLOW = "flow"
-ENVS = (ENV_EVENTS, ENV_STUDIO, ENV_EDITS, ENV_GRAPHICS, ENV_VECTOR, ENV_FLOW)
+ENV_FASHION = "fashion"
+ENVS = (ENV_EVENTS, ENV_STUDIO, ENV_EDITS, ENV_GRAPHICS, ENV_VECTOR, ENV_FLOW, ENV_FASHION)
 
 
 class ModeDialog(QDialog):
@@ -2877,7 +2878,9 @@ class Shell(QMainWindow):
                                    (ENV_GRAPHICS, "Graphics", "graphics", "Diseño: posts, flyers, imprenta"),
                                    (ENV_VECTOR, "Vector", "vector", "Ilustración vectorial: pluma, nodos, capas, SVG"),
                                    (ENV_FLOW, "Flow", "flow", "Composición y producción: álbumes, revistas, "
-                                                              "presentaciones, moodboards e imprenta")):
+                                                              "presentaciones, moodboards e imprenta"),
+                                   (ENV_FASHION, "Fashion", "fashion", "Diseño de prendas: catálogo, patrones y "
+                                                                       "visor 3D")):
             b = button("  " + text, "pill", tip + " (Ctrl+Tab)")
             b.setCheckable(True)
             b.setIcon(I.icon(ic, 16))
@@ -2937,6 +2940,9 @@ class Shell(QMainWindow):
         import flow
         self.flow = flow.FlowView(CFG_DIR, lambda: self.events.src.text().strip() or self.folder)
         self.stack.addWidget(self.flow)
+        import fashion
+        self.fashion = fashion.FashionView(CFG_DIR)
+        self.stack.addWidget(self.fashion)
         self.events.request_studio.connect(self.edit_in_studio)
         self.events.request_edits.connect(self.edit_in_edits)
         v.addWidget(self.stack, 1)
@@ -2963,6 +2969,8 @@ class Shell(QMainWindow):
                  lambda: self.switch(ENV_VECTOR)),
                 ("flow", "Ir a Flow", "modulo composicion album revista libro catalogo presentacion moodboard "
                  "imprenta produccion preflight", lambda: self.switch(ENV_FLOW)),
+                ("fashion", "Ir a Fashion", "modulo moda prendas camiseta sudadera polo patron 3d coleccion",
+                 lambda: self.switch(ENV_FASHION)),
                 ("folder", "Abrir carpeta…", "sesion elegir", self.open_folder),
                 ("scan", "Analizar la sesión", "analisis empezar", in_events(lambda: ev.start_analyze(False))),
                 ("review", "Revisar una a una", "revision aprobar rechazar seguir", in_events(ev.open_review)),
@@ -3039,6 +3047,8 @@ class Shell(QMainWindow):
             self.vector.save_now()
         if self.env == ENV_FLOW and env != ENV_FLOW:
             self.flow.save_on_leave()
+        if self.env == ENV_FASHION and env != ENV_FASHION:
+            self.fashion.save_now()
         if env == ENV_EDITS and folder and os.path.isdir(folder):
             self.edits.open_folder(folder)
             self.edits.refresh()  # si se tocó el revelado en Studio, Edits parte del nuevo
@@ -3049,7 +3059,7 @@ class Shell(QMainWindow):
             self.graphics.set_folder(folder)
         self.stack.setCurrentWidget({ENV_EVENTS: self.events, ENV_STUDIO: self.studio, ENV_EDITS: self.edits,
                                      ENV_GRAPHICS: self.graphics, ENV_VECTOR: self.vector,
-                                     ENV_FLOW: self.flow}[env])
+                                     ENV_FLOW: self.flow, ENV_FASHION: self.fashion}[env])
         self.env_btn[env].setChecked(True)
         self.folder = folder
         self.folder_lbl.setText(os.path.basename(folder) if folder else "")
@@ -3102,6 +3112,7 @@ class Shell(QMainWindow):
             self.graphics.shutdown()
             self.vector.shutdown()
             self.flow.shutdown()
+            self.fashion.shutdown()
 
 
 # ------------------------------------------------------------------ arranque
@@ -3267,6 +3278,21 @@ def selftest() -> int:
         import flow_share as FSH    # galerías y revisiones por Drive: el módulo y la pestaña cargan
         assert FSH.verdict("Perfecta") == FSH.APPROVE and FSH.verdict("Cambia el título") == FSH.CHANGE
         assert len(FSH.review_items(fd)) == len(fd["pages"]) and sh.flow.sh_tree is not None
+        # Fashion: catálogo, malla 3D desde el patrón con las costuras casadas y proyecto guardado
+        import fashion_doc as FD
+        import fashion_garments as FGA
+        import fashion_mesh as FMS
+        sh.switch(ENV_FASHION)
+        assert sh.stack.currentWidget() is sh.fashion
+        fcat = FGA.catalog()
+        assert len(fcat) >= 7
+        for fg in fcat.values():
+            FGA.validate(fg)
+        fm = FMS.build(fcat["tee-classic"], "M", spacing=16)
+        assert max(v for _, v in FMS.seam_report(fm)) < 1.0
+        fpj = FD.new_project("Prueba")
+        FD.add_garment(fpj, fcat["hoodie"])
+        assert FD.read(FD.save(os.path.join(d, "fashion"), fpj))["garments"]
         sh.switch(ENV_EVENTS)
         assert sh.stack.currentWidget() is sh.events
         # licencias: sin red ni licencia (el build no tiene clave); solo que el módulo y sus diálogos cargan

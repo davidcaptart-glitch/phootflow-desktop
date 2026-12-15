@@ -228,12 +228,16 @@ def normalize(clave: str) -> str:
 class Estado:
     ok: bool
     codigo: str  # activa | sin_licencia | revocada | caducada | vencida | otro_equipo | reloj | clave_no_valida
+    #               | producto | sin_productos
     mensaje: str
     titular: str = ""
     clave: str = ""
     hasta: float = 0.0
     emitido: float = 0.0
     en_linea: bool = False
+    # Token v2: {código de derecho: vence (segundos) | None}. None aquí = token v1 (anterior al catálogo).
+    derechos: dict | None = None
+    productos: dict | None = None
 
 
 class ErrorLicencia(Exception):
@@ -251,7 +255,9 @@ def evaluate(d: dict | None = None, ahora: float | None = None) -> Estado:
     if not t:
         return Estado(False, "sin_licencia", "Escribe tu clave de activación para empezar.", clave=clave)
     base = dict(titular=t.get("titular", ""), clave=t.get("clave", clave),
-                hasta=float(t.get("hasta", 0)), emitido=float(t.get("emitido", 0)))
+                hasta=float(t.get("hasta", 0)), emitido=float(t.get("emitido", 0)),
+                derechos=t.get("derechos") if isinstance(t.get("derechos"), dict) else None,
+                productos=t.get("productos") if isinstance(t.get("productos"), dict) else None)
     if t.get("producto", "escritorio") != "escritorio":
         return Estado(False, "producto", "Esta clave es de la app móvil de PhootFlow, no de la de PC.", **base)
     if t.get("huella") != fingerprint():
@@ -268,6 +274,11 @@ def evaluate(d: dict | None = None, ahora: float | None = None) -> Estado:
     if ahora > base["hasta"]:
         return Estado(False, "vencida", "Hace demasiado que no se comprueba la licencia. Conéctate a internet y "
                                         "pulsa «Comprobar».", **base)
+    if base["derechos"] is not None:
+        import entitlements
+        if not entitlements.Entitlements(base["derechos"]).environments(ahora):
+            return Estado(False, "sin_productos", "Tu licencia no tiene ningún producto activo. Habla con "
+                                                 f"{CONTACTO} para contratarlo o renovarlo.", **base)
     dias = max(0, int((base["hasta"] - ahora + 3600) // 86400))
     return Estado(True, "activa", f"Licencia activa. Funciona sin conexión {dias} día(s) más.", **base)
 
@@ -405,7 +416,8 @@ def _dialog_classes():
             self.b_exit.clicked.connect(self.reject)
             self.b_retry = btn("Comprobar", "ghost")
             self.b_retry.clicked.connect(self.do_retry)
-            self.b_retry.setVisible(bool(st.clave) and st.codigo in ("vencida", "otro_equipo", "reloj"))
+            self.b_retry.setVisible(bool(st.clave) and st.codigo in ("vencida", "otro_equipo", "reloj",
+                                                                     "sin_productos"))
             self.b_ok = btn("Activar", "primary")
             self.b_ok.clicked.connect(self.do_activate)
             for b in (self.b_exit, self.b_retry, self.b_ok):

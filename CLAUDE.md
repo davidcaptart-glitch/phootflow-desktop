@@ -12,7 +12,7 @@ también Nikon `.NEF`). Interfaz, comentarios y mensajes en español.
 pip install -r requirements.txt
 python app.py
 python app.py --selftest               # prueba de humo (la usa el build); log en %TEMP%\phootflow_selftest.log
-python -m unittest discover -s tests   # 269 pruebas, sin fotos reales ni red
+python -m unittest discover -s tests   # 397 pruebas, sin fotos reales ni red
 ```
 
 - `opencv-python-headless` < 5 (la 5.x no trae los Haar cascades).
@@ -237,6 +237,22 @@ python -m unittest discover -s tests   # 269 pruebas, sin fotos reales ni red
   `<defs>` y lee los de otros programas (href, userSpaceOnUse, gradientTransform aproximado, stop-opacity).
   Editor en Apariencia (`vector_gradient_ui.py`: relleno/trazo, plano/lineal/radial, barra de paradas, ángulo,
   invertir) y herramienta Degradado G en el lienzo (trazar arrastrando, mover inicio/fin, centro, radios y foco).
+- `ai_core/` — PHOOTFLOW AI CORE (sin Qt): `jobs.py` (cola de trabajos en hilos, `Job` con progreso, avisos y
+  cancelación) y `vectorize/` (AI Vectorization Engine, diseño en `docs/vectorizar_ia_arquitectura.md`). Los
+  entornos solo usan `get_engine()`: `submit(origen, perfil, módulo)`, `record`, `cancel`, `profiles()` e
+  `import_as(job, "svg"|"graphics_vector"|"vector_nodes"|"file_svg"|"file_png"|"library")`. Proveedores detrás de
+  `VectorProvider`; hoy **solo «Clásico»** (`classic.py`, local, sobre `G.vectorize`; decisión de David: nada de
+  Unlimited-SVG por ahora). 8 perfiles en `profiles.py` (estrategias explícitas, no del modelo). Todo SVG pasa por
+  `sanitize.py` (lista blanca, sin DOCTYPE/entidades, enlaces externos ni imágenes, repara los cortados) antes de
+  pintarse (`render.py`, QtSvg sin ventana) o importarse. Trabajos en `%APPDATA%\PhootFlow\ia\vectorizar\<id>\`
+  (job.json, input.png, raw.svg intacto, clean.svg, preview.png; caché por hash, limpieza a 14 días) y biblioteca en
+  `ia\vectores\` (+ `flow_assets.Library` si se pasa). Pruebas en `tests/test_ai_vectorize.py`.
+  Diálogo común `vectorize_ui.py` (`convert_to_vector(parent, origen, módulo, acciones)` → (acción, job_id); perfiles,
+  ajustes, antes/después con línea, rueda y «Lado a lado», progreso, cancelar; biblioteca/SVG/PNG los resuelve él).
+  VECTOR: Archivo › «Convertir … en vector» (Ctrl+Mayús+T) con la imagen elegida o una del disco;
+  `VectorView.insert_vectorized(job, over=, replace=)` → grupo nativo encima de la imagen (o en su lugar, con Ctrl+Z),
+  con `g["vectorized"]` = trabajo y origen. Pruebas en `tests/test_vectorize_ui.py`. Falta la fase 3 (Graphics,
+  Edits, Studio, Events, Flow y Fashion: cada uno, su acción y su «Insertar aquí»).
 - `export_formats.py` — formatos de salida comunes (sin Qt salvo `qimage_to_array`): imagen (JPG, PNG, WebP, AVIF,
   TIFF LZW 8/16 bits o CMYK, GIF, BMP, PDF de imagen), GIF/WebP animado (páginas = fotogramas) y el vectorizado
   (`graphics_engine.vectorize`) a SVG, PDF y EPS escritos a mano (CMYK real con `k`/`setcmykcolor`) y DXF R12 en mm
@@ -302,6 +318,17 @@ python -m unittest discover -s tests   # 269 pruebas, sin fotos reales ni red
   «escritorio» y rechaza claves y tokens de móvil; Pro abre también Lite. Las apps móviles (PWA, Lite y Pro) están en
   `../PhootFlow-Mobile` y usan el mismo servidor (con CORS). `origen`/`compra_ref` quedan listos para las compras
   en Google Play / App Store de las futuras apps nativas.
+- `derechos.py` / `entitlements.py` — modelo comercial (`docs/modelo_comercial.md`, sin Qt): catálogo de 5 productos
+  principales (PF-PHO, PF-DES, PF-FSH, PF-CRV, PF-ALL) y Specialized Workspaces (WS-TATTOO: opcional en PF-DES,
+  incluido en PF-ALL) como filas del mismo catálogo, cada uno con una composición **versionada** de derechos
+  (`environment.<entorno>.access`, `workspace.<x>.access`, funciones `ai.enhance`, `ai.vectorization`,
+  `production.preflight`). Una licencia acumula contrataciones; `D.resolve` da los derechos efectivos (unión sin
+  duplicados, vencimiento por derecho, gracia en impago, workspace sin producto compatible = latente, contratos
+  redundantes, sugerir COMPLETE). `servidor_licencias/functions/licencias/derechos.ts` es la misma lógica para la
+  función (token v2 con `derechos`); `tests/test_derechos.py` comprueba la paridad con Node y que la migración
+  `003_catalogo.sql` siembra `CATALOGO_V1`. En la app se pregunta con `entitlements` (`can_enter`, `allowed`), nunca
+  por el producto; token v1 = acceso completo. Nunca se condicionan los motores compartidos ni importar archivos.
+  PF-FSH y WS-TATTOO, no vendibles hasta que existan. Pagos: Stripe (por hacer). Migración y función sin desplegar.
 - `flow*.py` + `production.py` — entorno **Flow** (sexto, `ENV_FLOW`): composición y producción. Motor sin Qt:
   `flow_model` (documento `.pfflow` con los elementos de Graphics + `asset`; tipos multipágina, lienzo libre,
   presentación, diagrama y experiencia; maestras, dobles páginas, márgenes interior/exterior, columnas,
@@ -316,6 +343,21 @@ python -m unittest discover -s tests   # 269 pruebas, sin fotos reales ni red
   "commenter")`, `unshare`, `update_content`, `trash`, `comments`, `reply`): carpeta con enlace para comentar,
   subida incremental, veredicto de cada comentario, responder/resolver; en `doc["shares"]`, fuera de deshacer.
   Detalle y pendientes en `docs/flow.md`. Vista: `flow.py` (`FlowView`).
+- `fashion*.py` — entorno **Fashion** (séptimo, `ENV_FASHION`): diseño de prendas. Diseño y fases en
+  `docs/fashion_arquitectura.md` (fase 1 hecha; el motor DTF es la fase 6). Sin Qt: `fashion_pattern` (patrones 2D
+  en mm, piezas antihorarias vistas por fuera, bordes con nombre; la copa de la manga se resuelve para medir lo
+  mismo que la sisa), `fashion_garments` (7 prendas: camiseta, oversize, manga larga, sudadera, capucha, polo,
+  deportiva; tallas XS–XXL por escalado; JSON del usuario en `%APPDATA%\PhootFlow\fashion\prendas` mandan por id),
+  `fashion_mesh` (la malla 3D sale **del patrón**: cada vértice guarda su pieza y su punto en mm; cuerpo con sección
+  elíptica, mangas por barrido con eje curvo `_SleeveSweep`, bandas sobre los bucles de costura, capucha por parche
+  de Coons; caída y arrugas por desplazamiento que se apaga a 30 mm de las costuras `_displaced`, rigidez por
+  material `STIFFNESS`; `edge_d` = distancia a costura y a pespunte, `ao` = oclusión fuera/dentro por vóxeles;
+  `seam_report` ≤ 0,1 mm, `distortion`, `orientation`, `pick`, `mannequin`), `fashion_materials` (simulación
+  visual separada de la ficha técnica orientativa) y `fashion_doc` (proyecto `.pffashion` en `fashion\proyectos`,
+  versiones en `fashion\versiones`, borrar = mover a `fashion\eliminados`, dañado → última versión). Visor
+  `fashion_gl` (OpenGL 3.3 core con QOpenGLWidget: sombras PCF, punto de malla procedural, surco de costura y
+  pespunte doble en el shader, tono ACES; `OffscreenRenderer` para miniaturas y pruebas). Ventana `fashion.py`
+  (`FashionView`, deshacer con `flow_history.History`). Pruebas en `tests/test_fashion.py`.
 - `.github/workflows/build.yml` — en etiquetas `v*`: pruebas, PyInstaller, selftest del .exe, zip de código,
   sumas y release.
 

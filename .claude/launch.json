@@ -12,6 +12,12 @@
       "runtimeExecutable": "npm",
       "runtimeArgs": ["--prefix", "../PhootFlow-Mobile/apps/pro", "run", "dev"],
       "port": 5174
+    },
+    {
+      "name": "phootflow-web",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["--prefix", "../phootflow-web", "run", "dev", "--", "--port", "5181", "--strictPort"],
+      "port": 5181
     }
   ]
 }

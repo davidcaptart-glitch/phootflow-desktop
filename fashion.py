@@ -1,0 +1,1120 @@
+"""FASHION: estudio de diseño de prendas (fase 1: catálogo, visor 3D, color y materiales, proyectos).
+
+Distribución:
+- Arriba: el proyecto (nombre, abrir, versiones), deshacer y rehacer, la vista y «Guardar imagen».
+- A la izquierda: las prendas del proyecto y el catálogo, con miniaturas renderizadas de cada modelo.
+- En el centro: el visor 3D y sus controles de cámara y luz.
+- A la derecha: la prenda (talla y medidas), a qué se aplica (toda la prenda o una pieza), color, material,
+  simulación visual y especificación orientativa del tejido.
+- Abajo: piezas (con su superficie y margen de costura), costuras comprobadas e historial.
+
+Los motores no dependen de Qt (`fashion_garments`, `fashion_pattern`, `fashion_mesh`, `fashion_materials` y
+`fashion_doc`). El pintor 3D está en `fashion_gl`. Las mallas se generan en un hilo y se guardan en caché por
+modelo y talla.
+"""
+from __future__ import annotations
+
+import os
+import threading
+import time
+
+from PySide6.QtCore import QObject, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QIcon, QKeySequence, QPixmap, QShortcut
+from PySide6.QtWidgets import (QAbstractItemView, QColorDialog, QComboBox, QDialog, QDialogButtonBox, QFileDialog,
+                               QFrame, QGridLayout, QHBoxLayout, QHeaderView, QInputDialog, QLabel, QLineEdit,
+                               QListWidget, QListWidgetItem, QMenu, QMessageBox, QPushButton, QScrollArea,
+                               QSizePolicy, QSlider, QSplitter, QStackedWidget, QTabWidget, QToolButton, QTreeWidget,
+                               QTreeWidgetItem, QVBoxLayout, QWidget)
+
+import fashion_doc as FD
+import fashion_garments as FG
+import fashion_gl as FGL
+import fashion_materials as MA
+import fashion_mesh as FM
+import icons as I
+import theme as T
+import ui as UI
+from flow_history import History
+
+QSS = f"""
+QFrame#fashBar {{ background: {T.SURFACE}; border-bottom: 1px solid {T.LINE}; }}
+QFrame#fashPanel {{ background: {T.SURFACE}; }}
+QFrame#fashCam {{ background: {T.CHROME}; border-top: 1px solid {T.LINE}; }}
+QLineEdit#fashName {{ background: transparent; border: 1px solid transparent; font-size: 10.5pt; font-weight: 600;
+                      color: {T.TEXT_STRONG}; padding: 3px 6px; }}
+QLineEdit#fashName:hover, QLineEdit#fashName:focus {{ border: 1px solid {T.LINE}; background: {T.SURFACE_2}; }}
+QListWidget#fashList, QTreeWidget#fashTree {{ background: transparent; border: none; }}
+QListWidget#fashList::item {{ padding: 4px; border-radius: 6px; }}
+QListWidget#fashList::item:selected {{ background: rgba(245, 13, 138, 0.18); color: {T.TEXT_STRONG}; }}
+QListWidget#fashCatalog {{ background: transparent; border: none; }}
+QListWidget#fashCatalog::item {{ border-radius: 8px; padding: 4px; color: {T.TEXT}; }}
+QListWidget#fashCatalog::item:selected {{ background: rgba(245, 13, 138, 0.18); }}
+QWidget#fashCenter, QLabel#fashHint {{ background: {T.CHROME}; }}
+QLabel#fashHint {{ color: {T.FAINT}; font-size: 8pt; padding: 2px 10px; }}
+QTabWidget#fashTabs, QTabWidget#fashTabs QTabBar {{ background: {T.SURFACE}; }}
+QTabWidget#fashTabs::pane {{ background: {T.SURFACE}; border: none; border-top: 1px solid {T.LINE}; }}
+QTabWidget#fashTabs QTabBar::tab {{ background: transparent; color: {T.MUTED}; padding: 5px 12px; border: none; }}
+QTabWidget#fashTabs QTabBar::tab:selected {{ color: {T.TEXT_STRONG}; border-bottom: 2px solid {T.ACCENT}; }}
+QTreeWidget#fashTree {{ background: {T.SURFACE}; color: {T.TEXT}; alternate-background-color: {T.SURFACE_2}; }}
+QTreeWidget#fashTree::item:selected {{ background: rgba(245, 13, 138, 0.18); color: {T.TEXT_STRONG}; }}
+QTreeWidget#fashTree QHeaderView::section, QHeaderView::section {{ background: {T.SURFACE}; color: {T.MUTED};
+    border: none; border-bottom: 1px solid {T.LINE}; padding: 4px 6px; }}
+QLabel#fashField {{ color: {T.MUTED}; font-size: 8pt; }}
+QLabel#fashNote {{ color: {T.FAINT}; font-size: 8pt; }}
+QToolButton#swatch {{ border: 1px solid {T.LINE}; border-radius: 11px; }}
+QToolButton#swatch:checked {{ border: 2px solid {T.ACCENT}; }}
+"""
+
+THUMB = QSize(132, 160)
+
+
+def _btn(text: str, kind: str = "ghost", tip: str = "", icon: str | None = None) -> QPushButton:
+    b = QPushButton(text)
+    b.setObjectName(kind)
+    b.setCursor(Qt.PointingHandCursor)
+    if tip:
+        b.setToolTip(tip)
+    if icon:
+        b.setIcon(I.icon(icon, 16))
+    return b
+
+
+def _field(text: str) -> QLabel:
+    lab = QLabel(text)
+    lab.setObjectName("fashField")
+    return lab
+
+
+class _Loader(QObject):
+    done = Signal(object, object)       # (clave, malla o Exception)
+
+
+class ProjectsDialog(QDialog):
+    """Abrir, duplicar, eliminar (a la papelera de FASHION) y recuperar proyectos."""
+
+    def __init__(self, parent, cfg_dir: str, current: str | None):
+        super().__init__(parent)
+        self.setWindowTitle("Proyectos de FASHION")
+        self.resize(560, 460)
+        self.cfg = cfg_dir
+        self.choice = None
+        v = QVBoxLayout(self)
+        self.tabs = QTabWidget()
+        self.lst = QListWidget()
+        self.trash = QListWidget()
+        self.tabs.addTab(self.lst, "Proyectos")
+        self.tabs.addTab(self.trash, "Eliminados")
+        v.addWidget(self.tabs, 1)
+        row = QHBoxLayout()
+        self.b_open = _btn("Abrir", "primary")
+        self.b_dup = _btn("Duplicar")
+        self.b_del = _btn("Eliminar")
+        self.b_rest = _btn("Recuperar")
+        for b in (self.b_open, self.b_dup, self.b_del, self.b_rest):
+            row.addWidget(b)
+        row.addStretch(1)
+        b_close = _btn("Cerrar")
+        row.addWidget(b_close)
+        v.addLayout(row)
+        self.b_open.clicked.connect(self._open)
+        self.lst.itemDoubleClicked.connect(lambda *_: self._open())
+        self.b_dup.clicked.connect(self._dup)
+        self.b_del.clicked.connect(self._del)
+        self.b_rest.clicked.connect(self._restore)
+        b_close.clicked.connect(self.reject)
+        self.tabs.currentChanged.connect(self._tabs)
+        self.current = current
+        self.fill()
+        self._tabs(0)
+
+    def _tabs(self, i):
+        for b in (self.b_open, self.b_dup, self.b_del):
+            b.setVisible(i == 0)
+        self.b_rest.setVisible(i == 1)
+
+    def fill(self):
+        self.lst.clear()
+        for r in FD.list_projects(self.cfg):
+            when = time.strftime("%d/%m/%Y %H:%M", time.localtime(r["modified"]))
+            it = QListWidgetItem(f"{r['name']}\n{r['garments']} prendas · {when}" +
+                                 ("  · abierto" if r["id"] == self.current else ""))
+            it.setData(Qt.UserRole, r["id"])
+            self.lst.addItem(it)
+        self.trash.clear()
+        for r in FD.deleted_projects(self.cfg):
+            when = time.strftime("%d/%m/%Y %H:%M", time.localtime(r["deleted"]))
+            it = QListWidgetItem(f"{r['name']}\neliminado el {when}")
+            it.setData(Qt.UserRole, r["id"])
+            self.trash.addItem(it)
+
+    def _sel(self, lst):
+        it = lst.currentItem()
+        return it.data(Qt.UserRole) if it else None
+
+    def _open(self):
+        pid = self._sel(self.lst)
+        if pid:
+            self.choice = pid
+            self.accept()
+
+    def _dup(self):
+        pid = self._sel(self.lst)
+        if pid:
+            doc, _ = FD.load(self.cfg, pid)
+            FD.duplicate_project(self.cfg, doc)
+            self.fill()
+
+    def _del(self):
+        pid = self._sel(self.lst)
+        if not pid:
+            return
+        if pid == self.current:
+            QMessageBox.information(self, "FASHION", "Ese proyecto está abierto. Abre otro antes de eliminarlo.")
+            return
+        FD.delete_project(self.cfg, pid)
+        self.fill()
+
+    def _restore(self):
+        pid = self._sel(self.trash)
+        if pid:
+            try:
+                FD.restore_deleted(self.cfg, pid)
+            except (OSError, ValueError) as e:
+                QMessageBox.warning(self, "FASHION", str(e))
+            self.fill()
+            self.tabs.setCurrentIndex(0)
+
+
+class VersionsDialog(QDialog):
+    def __init__(self, parent, cfg_dir: str, doc: dict):
+        super().__init__(parent)
+        self.setWindowTitle("Versiones del proyecto")
+        self.resize(460, 420)
+        self.path = None
+        v = QVBoxLayout(self)
+        v.addWidget(QLabel("Las versiones se guardan solas cada 5 minutos con cambios, y con nombre cuando tú lo pides.\n"
+                           "Al restaurar, lo actual se puede recuperar con Deshacer."))
+        self.lst = QListWidget()
+        for r in FD.versions(cfg_dir, doc["id"]):
+            when = time.strftime("%d/%m/%Y %H:%M:%S", time.localtime(r["time"]))
+            it = QListWidgetItem(f"{r['label'] or 'Automática'} · {when} · {r['garments']} prendas")
+            it.setData(Qt.UserRole, r["path"])
+            self.lst.addItem(it)
+        v.addWidget(self.lst, 1)
+        bb = QDialogButtonBox()
+        self.b_ok = bb.addButton("Restaurar", QDialogButtonBox.AcceptRole)
+        bb.addButton("Cancelar", QDialogButtonBox.RejectRole)
+        bb.accepted.connect(self._ok)
+        bb.rejected.connect(self.reject)
+        self.lst.itemDoubleClicked.connect(lambda *_: self._ok())
+        v.addWidget(bb)
+
+    def _ok(self):
+        it = self.lst.currentItem()
+        if it:
+            self.path = it.data(Qt.UserRole)
+            self.accept()
+
+
+class FashionView(QWidget):
+    def __init__(self, cfg_dir: str):
+        super().__init__()
+        self.cfg = cfg_dir
+        self.setStyleSheet(QSS)
+        self.cat = FG.catalog(cfg_dir)
+        self.doc: dict | None = None
+        self.hist: History | None = None
+        self.meshes: dict = {}
+        self.manns: dict = {}
+        self.loading: set = set()
+        self.scope: str | None = None      # None = toda la prenda; si no, id de pieza
+        self._building_ui = False
+        self.gl_ok = True
+        self.loader = _Loader()
+        self.loader.done.connect(self._mesh_ready)
+        self.thumbs_dir = os.path.join(FD.root(cfg_dir), "miniaturas")
+        self._thumb_queue: list[str] = []
+        self.save_timer = QTimer(self, singleShot=True, interval=1200, timeout=self.save_now)
+
+        v = QVBoxLayout(self)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.setSpacing(0)
+        v.addWidget(self._topbar())
+        split = QSplitter(Qt.Horizontal)
+        split.addWidget(self._left())
+        mid = QSplitter(Qt.Vertical)
+        mid.addWidget(self._center())
+        mid.addWidget(self._bottom())
+        mid.setStretchFactor(0, 5)
+        mid.setStretchFactor(1, 1)
+        mid.setSizes([700, 190])
+        split.addWidget(mid)
+        split.addWidget(self._right())
+        split.setStretchFactor(1, 1)
+        split.setSizes([270, 900, 310])
+        v.addWidget(split, 1)
+
+        for seq, fn in ((QKeySequence.Undo, self.undo), (QKeySequence.Redo, self.redo),
+                        (QKeySequence("Ctrl+Shift+Z"), self.redo), (QKeySequence.Save, self.save_version)):
+            QShortcut(seq, self, fn, context=Qt.WidgetWithChildrenShortcut)
+        self._fill_catalog()
+        QTimer.singleShot(0, self._open_last)
+
+    # ------------------------------------------------------------------ construcción de la interfaz
+    def _topbar(self) -> QWidget:
+        bar = QFrame()
+        bar.setObjectName("fashBar")
+        h = QHBoxLayout(bar)
+        h.setContentsMargins(10, 6, 10, 6)
+        h.setSpacing(6)
+        b_proj = UI.icon_button("folder", "Proyectos: nuevo, abrir, duplicar, eliminar y recuperar")
+        b_proj.setPopupMode(QToolButton.InstantPopup)
+        m = QMenu(b_proj)
+        m.addAction(I.icon("plus", 16), "Nuevo proyecto", self.new_project)
+        m.addAction(I.icon("folder", 16), "Abrir o recuperar…", self.open_projects)
+        m.addAction("Duplicar este proyecto", self.duplicate_project)
+        m.addSeparator()
+        m.addAction(I.icon("save", 16), "Guardar versión con nombre…  (Ctrl+S)", self.save_version)
+        m.addAction(I.icon("refresh", 16), "Versiones…", self.open_versions)
+        b_proj.setMenu(m)
+        b_proj.setStyleSheet("QToolButton::menu-indicator { image: none; }")
+        h.addWidget(b_proj)
+        self.name = QLineEdit()
+        self.name.setObjectName("fashName")
+        self.name.setMinimumWidth(220)
+        self.name.setToolTip("Nombre del proyecto")
+        self.name.editingFinished.connect(self._rename_project)
+        h.addWidget(self.name)
+        self.saved_lbl = QLabel("")
+        self.saved_lbl.setObjectName("fashNote")
+        h.addWidget(self.saved_lbl)
+        h.addStretch(1)
+        self.b_undo = UI.icon_button("undo", "Deshacer (Ctrl+Z)")
+        self.b_redo = UI.icon_button("redo", "Rehacer (Ctrl+Y)")
+        self.b_undo.clicked.connect(self.undo)
+        self.b_redo.clicked.connect(self.redo)
+        h.addWidget(self.b_undo)
+        h.addWidget(self.b_redo)
+        b_view = _btn("Vista", "ghost", "Vistas, maniquí, sombras y fondo", "eye")
+        mv = QMenu(b_view)
+        for key, label in FGL.VIEW_NAMES:
+            mv.addAction(label, lambda k=key: self.viewer.set_view(k))
+        mv.addSeparator()
+        self.a_mann = mv.addAction("Sobre maniquí")
+        self.a_mann.setCheckable(True)
+        self.a_mann.toggled.connect(lambda on: self._view_opt("mannequin", on))
+        self.a_shadow = mv.addAction("Sombras")
+        self.a_shadow.setCheckable(True)
+        self.a_shadow.toggled.connect(lambda on: self._view_opt("shadows", on))
+        mb = mv.addMenu("Fondo")
+        for name in FGL.BACKGROUNDS:
+            mb.addAction(name, lambda n=name: self._view_opt("bg", n))
+        b_view.setMenu(mv)
+        h.addWidget(b_view)
+        b_img = _btn("Guardar imagen…", "ghost", "Render de la vista actual al doble de tamaño (PNG)", "image")
+        b_img.clicked.connect(self.save_image)
+        h.addWidget(b_img)
+        return bar
+
+    def _left(self) -> QWidget:
+        panel = QFrame()
+        panel.setObjectName("fashPanel")
+        panel.setMinimumWidth(240)
+        v = QVBoxLayout(panel)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.setSpacing(0)
+        sec, sv = UI.section("En este proyecto")
+        self.glist = QListWidget()
+        self.glist.setObjectName("fashList")
+        self.glist.setMaximumHeight(190)
+        self.glist.currentItemChanged.connect(self._garment_clicked)
+        self.glist.itemDoubleClicked.connect(lambda *_: self.rename_garment())
+        sv.addWidget(self.glist)
+        row = QHBoxLayout()
+        for ic, tip, fn in (("dupes", "Variante: duplica la prenda para cambiar color, material o talla", self.variant),
+                            ("pen", "Renombrar", self.rename_garment),
+                            ("up", "Subir en la lista", lambda: self._move(-1)),
+                            ("trash", "Quitar del proyecto", self.remove_garment)):
+            b = UI.icon_button(ic, tip, size=16)
+            b.clicked.connect(fn)
+            row.addWidget(b)
+        row.addStretch(1)
+        sv.addLayout(row)
+        v.addWidget(sec)
+        sec2, sv2 = UI.section("Catálogo de prendas")
+        self.catalog = QListWidget()
+        self.catalog.setObjectName("fashCatalog")
+        self.catalog.setViewMode(QListWidget.IconMode)
+        self.catalog.setIconSize(THUMB)
+        self.catalog.setGridSize(QSize(THUMB.width() + 14, THUMB.height() + 34))
+        self.catalog.setResizeMode(QListWidget.Adjust)
+        self.catalog.setMovement(QListWidget.Static)
+        self.catalog.setWordWrap(True)
+        self.catalog.setSelectionMode(QAbstractItemView.SingleSelection)
+        self.catalog.itemDoubleClicked.connect(lambda it: self.add_from_catalog(it.data(Qt.UserRole)))
+        sv2.addWidget(self.catalog, 1)
+        b_add = _btn("Añadir al proyecto", "primary", "También con doble clic en la prenda", "plus")
+        b_add.clicked.connect(lambda: self.catalog.currentItem() and
+                              self.add_from_catalog(self.catalog.currentItem().data(Qt.UserRole)))
+        sv2.addWidget(b_add)
+        note = QLabel("Chaquetas, pantalones, gorras, bolsas y uniformes llegarán como nuevas definiciones de prenda.")
+        note.setObjectName("fashNote")
+        note.setWordWrap(True)
+        sv2.addWidget(note)
+        v.addWidget(sec2, 1)
+        return panel
+
+    def _center(self) -> QWidget:
+        box = QWidget()
+        box.setObjectName("fashCenter")
+        box.setAttribute(Qt.WA_StyledBackground, True)
+        v = QVBoxLayout(box)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.setSpacing(0)
+        self.stack = QStackedWidget()
+        self.viewer = FGL.GarmentViewer()
+        self.viewer.pieceClicked.connect(self._piece_clicked)
+        self.viewer.glFailed.connect(self._gl_failed)
+        self.viewer.cameraChanged.connect(self._camera_moved)
+        self.empty = QLabel("Elige una prenda del catálogo y pulsa «Añadir al proyecto»\n(o haz doble clic en ella).")
+        self.empty.setAlignment(Qt.AlignCenter)
+        self.empty.setObjectName("muted")
+        self.busy = QLabel("Generando la prenda desde su patrón…")
+        self.busy.setAlignment(Qt.AlignCenter)
+        self.busy.setObjectName("muted")
+        self.nogl = QLabel("")
+        self.nogl.setAlignment(Qt.AlignCenter)
+        self.nogl.setWordWrap(True)
+        for w in (self.viewer, self.empty, self.busy, self.nogl):
+            self.stack.addWidget(w)
+        v.addWidget(self.stack, 1)
+        cam = QFrame()
+        cam.setObjectName("fashCam")
+        h = QHBoxLayout(cam)
+        h.setContentsMargins(10, 5, 10, 5)
+        h.setSpacing(6)
+        for key, label in FGL.VIEW_NAMES[:5]:
+            b = UI.chip(label.replace("Lado ", ""), checkable=False)
+            b.clicked.connect(lambda _, k=key: self.viewer.set_view(k))
+            h.addWidget(b)
+        h.addSpacing(10)
+        h.addWidget(_field("Perspectiva"))
+        self.fov = QSlider(Qt.Horizontal)
+        self.fov.setRange(10, 60)
+        self.fov.setFixedWidth(90)
+        self.fov.setToolTip("Ángulo de visión: poco = teleobjetivo (sin deformar), mucho = gran angular")
+        self.fov.valueChanged.connect(self._fov)
+        h.addWidget(self.fov)
+        h.addSpacing(10)
+        h.addWidget(_field("Luz"))
+        self.light = QComboBox()
+        self.light.addItems(list(FGL.LIGHTS))
+        self.light.currentTextChanged.connect(lambda t: self._view_opt("light", t))
+        h.addWidget(self.light)
+        self.light_ang = QSlider(Qt.Horizontal)
+        self.light_ang.setRange(-180, 180)
+        self.light_ang.setFixedWidth(90)
+        self.light_ang.setToolTip("Girar la luz alrededor de la prenda")
+        self.light_ang.valueChanged.connect(lambda a: self._view_opt("light_angle", float(a), key="light_angle"))
+        h.addWidget(self.light_ang)
+        h.addStretch(1)
+        self.c_mann = UI.chip("Maniquí", tip="Prenda sobre maniquí o suspendida (sin cuerpo)")
+        self.c_mann.toggled.connect(lambda on: self._view_opt("mannequin", on))
+        self.c_shadow = UI.chip("Sombras")
+        self.c_shadow.toggled.connect(lambda on: self._view_opt("shadows", on))
+        h.addWidget(self.c_mann)
+        h.addWidget(self.c_shadow)
+        hint = QLabel("Arrastrar: girar · Mayús o botón derecho: desplazar · Rueda: acercar · Clic: elegir pieza")
+        hint.setObjectName("fashHint")
+        v.addWidget(cam)
+        v.addWidget(hint)
+        return box
+
+    def _bottom(self) -> QWidget:
+        tabs = QTabWidget()
+        tabs.setObjectName("fashTabs")
+        tabs.setAttribute(Qt.WA_StyledBackground, True)
+        tabs.tabBar().setAttribute(Qt.WA_StyledBackground, True)
+        self.ptree = QTreeWidget()
+        self.ptree.setObjectName("fashTree")
+        self.ptree.setHeaderLabels(["Pieza", "Material", "Color", "Superficie", "Margen de costura"])
+        self.ptree.header().setSectionResizeMode(QHeaderView.ResizeToContents)
+        self.ptree.itemClicked.connect(lambda it, _c: self._set_scope(it.data(0, Qt.UserRole)))
+        tabs.addTab(self.ptree, "Piezas")
+        self.seams = QTreeWidget()
+        self.seams.setObjectName("fashTree")
+        self.seams.setHeaderLabels(["Costura", "Separación máxima 2D↔3D"])
+        self.seams.header().setSectionResizeMode(QHeaderView.ResizeToContents)
+        tabs.addTab(self.seams, "Costuras")
+        self.hlist = QListWidget()
+        self.hlist.setObjectName("fashList")
+        tabs.addTab(self.hlist, "Historial")
+        return tabs
+
+    def _right(self) -> QWidget:
+        sc = QScrollArea()
+        sc.setWidgetResizable(True)
+        sc.setMinimumWidth(290)
+        panel = QFrame()
+        panel.setObjectName("fashPanel")
+        v = QVBoxLayout(panel)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.setSpacing(0)
+        sec, sv = UI.section("Prenda")
+        self.model_lbl = QLabel("")
+        self.model_lbl.setWordWrap(True)
+        sv.addWidget(self.model_lbl)
+        sv.addWidget(_field("Talla"))
+        self.size = QComboBox()
+        self.size.currentTextChanged.connect(self._size_changed)
+        sv.addWidget(self.size)
+        self.meas = QLabel("")
+        self.meas.setObjectName("muted")
+        self.meas.setTextFormat(Qt.RichText)
+        sv.addWidget(self.meas)
+        v.addWidget(sec)
+
+        sec, sv = UI.section("Aplicar a")
+        self.scope_cb = QComboBox()
+        self.scope_cb.currentIndexChanged.connect(lambda _: self._set_scope(self.scope_cb.currentData(), from_cb=True))
+        sv.addWidget(self.scope_cb)
+        self.b_clear_piece = _btn("La pieza sigue a la prenda", "ghost",
+                                  "Quita el color, material y ajustes propios de esta pieza")
+        self.b_clear_piece.clicked.connect(self._clear_piece)
+        sv.addWidget(self.b_clear_piece)
+        v.addWidget(sec)
+
+        sec, sv = UI.section("Color del tejido")
+        grid = QGridLayout()
+        grid.setSpacing(5)
+        self.swatches = []
+        for i, (nm, c) in enumerate(FG.BLANK_COLORS):
+            b = QToolButton()
+            b.setObjectName("swatch")
+            b.setFixedSize(24, 24)
+            b.setCheckable(True)
+            b.setToolTip(f"{nm} ({c})")
+            b.setStyleSheet(f"QToolButton#swatch {{ background: {c}; }}")
+            b.clicked.connect(lambda _, cc=c: self._color(cc))
+            grid.addWidget(b, i // 8, i % 8)
+            self.swatches.append((c, b))
+        sv.addLayout(grid)
+        row = QHBoxLayout()
+        self.hex = QLineEdit()
+        self.hex.setPlaceholderText("#RRGGBB")
+        self.hex.setMaxLength(7)
+        self.hex.editingFinished.connect(lambda: self._color(self.hex.text().strip()))
+        row.addWidget(self.hex, 1)
+        b_pick = _btn("Otro color…", "ghost", icon="dropper")
+        b_pick.clicked.connect(self._pick_color)
+        row.addWidget(b_pick)
+        sv.addLayout(row)
+        v.addWidget(sec)
+
+        sec, sv = UI.section("Material")
+        self.mat = QComboBox()
+        self.mat.currentIndexChanged.connect(lambda _: self._material(self.mat.currentData()))
+        sv.addWidget(self.mat)
+        sv.addWidget(_field("SIMULACIÓN VISUAL (solo cómo se ve)"))
+        self.sliders = {}
+        for key, label, lo, hi in MA.VISUAL_KEYS:
+            sv.addWidget(_field(label))
+            s = QSlider(Qt.Horizontal)
+            s.setRange(0, 100)
+            s.valueChanged.connect(lambda val, k=key, a=lo, b=hi: self._visual(k, a + (b - a) * val / 100.0))
+            sv.addWidget(s)
+            self.sliders[key] = (s, lo, hi)
+        b_reset = _btn("Restablecer los ajustes del material", "ghost")
+        b_reset.clicked.connect(self._reset_visual)
+        sv.addWidget(b_reset)
+        v.addWidget(sec)
+
+        sec, sv = UI.section("Especificación del tejido")
+        self.tech = QLabel("")
+        self.tech.setWordWrap(True)
+        self.tech.setTextFormat(Qt.RichText)
+        sv.addWidget(self.tech)
+        note = QLabel("Valores orientativos de tejidos habituales, no la ficha de un proveedor: confírmalos con el "
+                      "fabricante antes de producir.")
+        note.setObjectName("fashNote")
+        note.setWordWrap(True)
+        sv.addWidget(note)
+        v.addWidget(sec)
+        v.addStretch(1)
+        sc.setWidget(panel)
+        return sc
+
+    # ------------------------------------------------------------------ catálogo y miniaturas
+    def _fill_catalog(self) -> None:
+        self.catalog.clear()
+        for cat_id, cat_name in FG.CATEGORIES.items():
+            items = [d for d in self.cat.values() if d["category"] == cat_id]
+            for d in items:
+                it = QListWidgetItem(d["name"])
+                it.setData(Qt.UserRole, d["id"])
+                it.setToolTip(f"{cat_name} · {d['description']}")
+                it.setTextAlignment(Qt.AlignHCenter | Qt.AlignTop)
+                pm = self._thumb_path(d)
+                if os.path.exists(pm):
+                    it.setIcon(QIcon(pm))
+                else:
+                    self._thumb_queue.append(d["id"])
+                self.catalog.addItem(it)
+        if self._thumb_queue:
+            QTimer.singleShot(400, self._next_thumb)
+
+    def _thumb_path(self, d: dict) -> str:
+        return os.path.join(self.thumbs_dir, f"{d['id']}-v{d.get('version', 1)}-r3.png")
+
+    def _next_thumb(self) -> None:
+        if not self._thumb_queue or not self.gl_ok:
+            return
+        gid = self._thumb_queue[0]
+        key = (gid, "thumb")
+        if key in self.meshes:
+            self._thumb_queue.pop(0)
+            d = self.cat[gid]
+            try:
+                if not hasattr(self, "_off"):
+                    self._off = FGL.OffscreenRenderer()
+                if not self._off.ok:
+                    self._thumb_queue.clear()
+                    return
+                mesh = self.meshes.pop(key)
+                g = FD.new_garment(d, color="#E9E9E6")
+                img = self._off.render(mesh, FD.looks(g, d, mesh), None, "three_quarter",
+                                       QSize(THUMB.width() * 2, THUMB.height() * 2),
+                                       {"bg": "#1B1E27", "shadows": True, "light": "Estudio"})
+                os.makedirs(self.thumbs_dir, exist_ok=True)
+                img.save(self._thumb_path(d))
+                for i in range(self.catalog.count()):
+                    it = self.catalog.item(i)
+                    if it.data(Qt.UserRole) == gid:
+                        it.setIcon(QIcon(QPixmap.fromImage(img)))
+            except Exception:   # una miniatura que falla no debe tumbar el entorno
+                pass
+            QTimer.singleShot(50, self._next_thumb)
+        elif key not in self.loading:
+            self._build_async(key, self.cat[gid], None, 16.0)
+
+    # ------------------------------------------------------------------ mallas (en un hilo)
+    def _build_async(self, key, defn, size, spacing=FM.SPACING) -> None:
+        self.loading.add(key)
+
+        def work():
+            try:
+                res = FM.build(defn, size, spacing)
+            except Exception as e:   # se informa en la interfaz
+                res = e
+            self.loader.done.emit(key, res)
+        threading.Thread(target=work, daemon=True).start()
+
+    def _mesh_ready(self, key, mesh) -> None:
+        self.loading.discard(key)
+        if isinstance(mesh, Exception):
+            self.busy.setText(f"No se pudo generar la prenda: {mesh}")
+            return
+        self.meshes[key] = mesh
+        if key[1] == "thumb":
+            self._next_thumb()
+            return
+        g = self.cur()
+        if g and key == (g["garment"], g["size"]):
+            self._show_mesh(refit=True)
+
+    def _key(self, g) -> tuple:
+        return (g["garment"], g["size"])
+
+    # ------------------------------------------------------------------ proyecto
+    def _open_last(self) -> None:
+        rows = FD.list_projects(self.cfg)
+        if rows:
+            self.load_project(rows[0]["id"])
+        else:
+            self.set_doc(FD.new_project("Mi primera colección"), new=True)
+
+    def set_doc(self, doc: dict, new: bool = False, warn: str = "") -> None:
+        self.doc = doc
+        self.hist = History(doc)
+        self.scope = None
+        if new:
+            FD.save(self.cfg, doc, version=False)
+        msgs = FD.check_catalog(doc, self.cat)
+        if warn:
+            msgs.insert(0, warn)
+        if msgs:
+            QTimer.singleShot(100, lambda: QMessageBox.information(self, "FASHION", "\n".join(msgs)))
+        self.refresh_all(refit=True)
+
+    def load_project(self, pid: str) -> None:
+        try:
+            doc, warn = FD.load(self.cfg, pid)
+        except (OSError, ValueError) as e:
+            QMessageBox.warning(self, "FASHION", str(e))
+            return
+        self.set_doc(doc, warn=warn)
+
+    def new_project(self) -> None:
+        name, ok = QInputDialog.getText(self, "Nuevo proyecto", "Nombre del proyecto:", text="Nueva colección")
+        if ok:
+            self.save_now()
+            self.set_doc(FD.new_project(name.strip() or "Nueva colección"), new=True)
+
+    def open_projects(self) -> None:
+        self.save_now()
+        dlg = ProjectsDialog(self, self.cfg, self.doc["id"] if self.doc else None)
+        if dlg.exec() and dlg.choice:
+            self.load_project(dlg.choice)
+
+    def duplicate_project(self) -> None:
+        if self.doc:
+            self.save_now()
+            self.set_doc(FD.duplicate_project(self.cfg, self.doc))
+
+    def save_version(self) -> None:
+        if not self.doc:
+            return
+        label, ok = QInputDialog.getText(self, "Guardar versión", "Nombre de esta versión:",
+                                         text=time.strftime("Versión %d/%m %H:%M"))
+        if ok:
+            FD.save(self.cfg, self.doc, version=False)
+            FD.snapshot(self.cfg, self.doc, label=label.strip() or "Versión")
+            self.saved_lbl.setText(f"Versión «{label.strip()}» guardada")
+
+    def open_versions(self) -> None:
+        if not self.doc:
+            return
+        self.save_now()
+        dlg = VersionsDialog(self, self.cfg, self.doc)
+        if dlg.exec() and dlg.path:
+            restored = FD.restore_version(dlg.path)
+            restored["id"] = self.doc["id"]
+            self.doc.clear()
+            self.doc.update(restored)
+            self.commit("Restaurar versión", what="all")
+
+    def _rename_project(self) -> None:
+        if self.doc and self.name.text().strip() and self.name.text().strip() != self.doc["name"]:
+            self.doc["name"] = self.name.text().strip()
+            self.commit("Renombrar proyecto", what="none")
+
+    def save_now(self) -> None:
+        if self.doc is None:
+            return
+        try:
+            FD.save(self.cfg, self.doc)
+            if self.hist:
+                self.hist.mark_saved()
+            self.saved_lbl.setText("Guardado " + time.strftime("%H:%M:%S"))
+        except OSError as e:
+            self.saved_lbl.setText(f"No se pudo guardar: {e}")
+
+    def shutdown(self) -> None:
+        self.save_timer.stop()
+        self.save_now()
+        self.viewer.release_gl()
+        if hasattr(self, "_off"):
+            self._off.close()
+
+    # ------------------------------------------------------------------ historial
+    def commit(self, label: str, key: str | None = None, what: str = "look") -> None:
+        if self.hist and self.hist.commit(self.doc, label, key):
+            self.save_timer.start()
+            self.saved_lbl.setText("Cambios sin guardar…")
+        if what == "all":
+            self.refresh_all(refit=False)
+        elif what == "list":
+            self._fill_garments()
+            self._show_mesh(refit=True)
+            self._fill_props()
+        elif what == "mesh":
+            self._show_mesh(refit=False)
+            self._fill_props()
+        elif what == "look":
+            self._apply_looks()
+            self._fill_props()
+        self._fill_history()
+
+    def undo(self) -> None:
+        if self.hist and self.hist.can_undo():
+            self._restore(self.hist.undo())
+
+    def redo(self) -> None:
+        if self.hist and self.hist.can_redo():
+            self._restore(self.hist.redo())
+
+    def _restore(self, d: dict) -> None:
+        self.doc.clear()
+        self.doc.update(FD.normalize(d))
+        self.save_timer.start()
+        self.refresh_all(refit=False)
+
+    def _fill_history(self) -> None:
+        self.hlist.clear()
+        if not self.hist:
+            return
+        for lab in self.hist.labels():
+            self.hlist.addItem(lab)
+        self.hlist.scrollToBottom()
+        self.b_undo.setEnabled(self.hist.can_undo())
+        self.b_redo.setEnabled(self.hist.can_redo())
+        self.b_undo.setToolTip("Deshacer " + self.hist.next_undo() + " (Ctrl+Z)" if self.hist.can_undo() else "Deshacer")
+        self.b_redo.setToolTip("Rehacer " + self.hist.next_redo() + " (Ctrl+Y)" if self.hist.can_redo() else "Rehacer")
+
+    # ------------------------------------------------------------------ prendas del proyecto
+    def cur(self) -> dict | None:
+        return FD.garment(self.doc) if self.doc else None
+
+    def defn(self, g=None) -> dict | None:
+        g = g or self.cur()
+        return self.cat.get(g["garment"]) if g else None
+
+    def add_from_catalog(self, gid: str) -> None:
+        if not gid or not self.doc:
+            return
+        d = self.cat[gid]
+        FD.add_garment(self.doc, d)
+        self.scope = None
+        self.commit(f"Añadir {d['name'].lower()}", what="list")
+
+    def variant(self) -> None:
+        g = self.cur()
+        if g:
+            FD.duplicate_garment(self.doc, g["id"])
+            self.commit("Crear variante", what="list")
+
+    def rename_garment(self) -> None:
+        g = self.cur()
+        if not g:
+            return
+        name, ok = QInputDialog.getText(self, "Renombrar prenda", "Nombre:", text=g["name"])
+        if ok and name.strip():
+            FD.rename_garment(self.doc, g["id"], name)
+            self.commit("Renombrar prenda", what="list")
+
+    def remove_garment(self) -> None:
+        g = self.cur()
+        if g:
+            FD.remove_garment(self.doc, g["id"])
+            self.commit(f"Quitar {g['name']}", what="list")
+
+    def _move(self, delta: int) -> None:
+        g = self.cur()
+        if g:
+            FD.move_garment(self.doc, g["id"], delta)
+            self.commit("Reordenar prendas", what="list")
+
+    def _garment_clicked(self, it, _prev=None) -> None:
+        if self._building_ui or it is None or not self.doc:
+            return
+        gid = it.data(Qt.UserRole)
+        if gid != self.doc.get("active"):
+            self.doc["active"] = gid      # cambiar de prenda no es un paso del historial
+            self.scope = None
+            self.save_timer.start()
+            self._show_mesh(refit=True)
+            self._fill_props()
+
+    # ------------------------------------------------------------------ refresco
+    def refresh_all(self, refit: bool) -> None:
+        self._building_ui = True
+        self.name.setText(self.doc["name"] if self.doc else "")
+        self._building_ui = False
+        self._fill_garments()
+        self._show_mesh(refit=refit)
+        self._fill_props()
+        self._fill_history()
+
+    def _fill_garments(self) -> None:
+        self._building_ui = True
+        self.glist.clear()
+        for g in self.doc["garments"] if self.doc else []:
+            d = self.cat.get(g["garment"])
+            txt = g["name"] + f"   ·   {g['size']}" + ("" if d else "  (modelo no disponible)")
+            if g.get("variant_of"):
+                txt = "↳ " + txt
+            it = QListWidgetItem(txt)
+            it.setData(Qt.UserRole, g["id"])
+            pm = QPixmap(14, 14)
+            pm.fill(QColor(g["material"]["color"]))
+            it.setIcon(QIcon(pm))
+            self.glist.addItem(it)
+            if g["id"] == self.doc.get("active"):
+                self.glist.setCurrentItem(it)
+        self._building_ui = False
+
+    def _show_mesh(self, refit: bool) -> None:
+        g = self.cur()
+        if not g:
+            self.stack.setCurrentWidget(self.nogl if not self.gl_ok else self.empty)
+            self.viewer.set_scene(None, {}, None)
+            return
+        d = self.defn(g)
+        if d is None:
+            self.empty.setText(f"El modelo «{g['garment']}» ya no está en el catálogo.")
+            self.stack.setCurrentWidget(self.empty)
+            return
+        key = self._key(g)
+        if key not in self.meshes:
+            self.stack.setCurrentWidget(self.busy if self.gl_ok else self.nogl)
+            if key not in self.loading:
+                self._build_async(key, d, g["size"])
+            return
+        mesh = self.meshes[key]
+        mann = None
+        if g["view"].get("mannequin"):
+            mann = self.manns.get(key)
+            if mann is None:
+                mann = self.manns[key] = FM.mannequin(mesh, d)
+        if not self.gl_ok:
+            self.stack.setCurrentWidget(self.nogl)
+            return
+        self.stack.setCurrentWidget(self.viewer)
+        vw = g["view"]
+        for k in ("light", "light_angle", "shadows"):
+            self.viewer.r.opts[k] = vw[k]
+        self.viewer.r.opts["bg"] = FGL.BACKGROUNDS.get(vw["bg"], FGL.BACKGROUNDS["Oscuro"])
+        self.viewer.set_selected(self.scope)
+        self.viewer.set_scene(mesh, FD.looks(g, d, mesh), mann, refit=refit)
+        if refit:
+            self.viewer.cam.yaw, self.viewer.cam.pitch = vw["yaw"], vw["pitch"]
+            self.viewer.cam.set_fov(vw["fov"])
+            self.viewer.cam.fit(mesh["bbox"] if mann is None else
+                                (mesh["bbox"][0] - [0, 120, 0], mesh["bbox"][1]))
+        self._fill_pieces(mesh, g, d)
+        self._fill_seams(mesh)
+
+    def _apply_looks(self) -> None:
+        g = self.cur()
+        if g and self._key(g) in self.meshes:
+            mesh = self.meshes[self._key(g)]
+            self.viewer.set_looks(FD.looks(g, self.defn(g), mesh))
+            self._fill_pieces(mesh, g, self.defn(g))
+            self._fill_garments()
+
+    def _fill_pieces(self, mesh, g, d) -> None:
+        self.ptree.clear()
+        lk = FD.looks(g, d, mesh)
+        for pid, pc in mesh["pieces"].items():
+            a = lk[pid]
+            it = QTreeWidgetItem([pc["name"], MA.material(a["material"])["name"], a["color"],
+                                  f"{pc['area_mm2'] / 100:.0f} cm²",
+                                  f"{pc['seam_allowance']:.0f} mm" if not pc["inside"] else "—"])
+            pm = QPixmap(12, 12)
+            pm.fill(QColor(a["color"]))
+            it.setIcon(2, QIcon(pm))
+            it.setData(0, Qt.UserRole, pid)
+            if g["pieces"].get(pid):
+                it.setToolTip(0, "Esta pieza tiene ajustes propios")
+                f = it.font(0)
+                f.setBold(True)
+                it.setFont(0, f)
+            self.ptree.addTopLevelItem(it)
+            if pid == self.scope:
+                self.ptree.setCurrentItem(it)
+
+    def _fill_seams(self, mesh) -> None:
+        self.seams.clear()
+        for name, gap in FM.seam_report(mesh):
+            it = QTreeWidgetItem([name, f"{gap:.2f} mm" + ("" if gap <= 1.0 else "  ⚠")])
+            self.seams.addTopLevelItem(it)
+
+    def _fill_props(self) -> None:
+        g = self.cur()
+        d = self.defn(g) if g else None
+        self._building_ui = True
+        try:
+            enabled = bool(g and d)
+            for w in (self.size, self.scope_cb, self.mat, self.hex):
+                w.setEnabled(enabled)
+            if not enabled:
+                self.model_lbl.setText("Sin prenda abierta.")
+                self.meas.setText("")
+                self.tech.setText("")
+                return
+            self.model_lbl.setText(f"<b>{g['name']}</b><br><span style='color:{T.MUTED}'>"
+                                   f"{d['name']} · {FG.CATEGORIES.get(d['category'], '')}<br>{d['description']}</span>")
+            self.size.clear()
+            self.size.addItems(d.get("sizes", FG.SIZES))
+            self.size.setCurrentText(g["size"])
+            m = FG.measures(d, g["size"])
+            rows = []
+            for k, label in FG.MEASURE_NAMES:
+                if k in m:
+                    val = m[k]
+                    rows.append(f"<tr><td>{label}</td><td align='right'>&nbsp;&nbsp;{val / 10:.1f} cm</td></tr>")
+            rows.append(f"<tr><td>Largo total</td><td align='right'>&nbsp;&nbsp;{FG.total_length(m) / 10:.1f} cm</td></tr>")
+            self.meas.setText("<table>" + "".join(rows) + "</table>")
+            # alcance
+            self.scope_cb.clear()
+            self.scope_cb.addItem("Toda la prenda", None)
+            mesh = self.meshes.get(self._key(g))
+            pieces = [(pid, pc["name"]) for pid, pc in mesh["pieces"].items()] if mesh else \
+                [(p["id"], p["name"]) for p in d["parts"]]
+            for pid, nm in pieces:
+                self.scope_cb.addItem(nm + ("  ●" if g["pieces"].get(pid) else ""), pid)
+            idx = self.scope_cb.findData(self.scope)
+            self.scope_cb.setCurrentIndex(max(0, idx))
+            if idx < 0:
+                self.scope = None
+            self.b_clear_piece.setVisible(bool(self.scope and g["pieces"].get(self.scope)))
+            # aspecto actual del alcance
+            dm = None
+            if self.scope and mesh:
+                dm = mesh["pieces"][self.scope].get("default_material")
+            look = MA.resolve(g, d, self.scope or "front", dm if self.scope else None)
+            color = look["color"]
+            self.hex.setText(color)
+            for c, b in self.swatches:
+                b.setChecked(c.upper() == color.upper())
+            self.mat.clear()
+            mids = list(dict.fromkeys(d.get("materials", []) + [d.get("default_material", "cotton")])) \
+                if not self.scope else list(MA.MATERIALS)
+            for mid in mids:
+                self.mat.addItem(MA.material(mid)["name"], mid)
+            self.mat.setCurrentIndex(max(0, self.mat.findData(look["material"])))
+            for key, (s, lo, hi) in self.sliders.items():
+                s.setValue(int(round((float(look["visual"].get(key, lo)) - lo) / (hi - lo) * 100)))
+            self.tech.setText("<table>" + "".join(f"<tr><td style='color:{T.MUTED}'>{a}&nbsp;&nbsp;</td><td>{b}</td></tr>"
+                                                  for a, b in MA.tech_sheet(look["material"])) + "</table>")
+            vw = g["view"]
+            self.fov.setValue(int(vw["fov"]))
+            self.light.setCurrentText(vw["light"])
+            self.light_ang.setValue(int(vw["light_angle"]))
+            self.c_mann.setChecked(bool(vw["mannequin"]))
+            self.c_shadow.setChecked(bool(vw["shadows"]))
+            self.a_mann.setChecked(bool(vw["mannequin"]))
+            self.a_shadow.setChecked(bool(vw["shadows"]))
+        finally:
+            self._building_ui = False
+
+    # ------------------------------------------------------------------ acciones del panel
+    def _set_scope(self, pid, from_cb: bool = False) -> None:
+        if self._building_ui:
+            return
+        self.scope = pid or None
+        self.viewer.set_selected(self.scope)
+        if not from_cb or True:
+            self._fill_props()
+        g = self.cur()
+        if g and self._key(g) in self.meshes:
+            self._fill_pieces(self.meshes[self._key(g)], g, self.defn(g))
+
+    def _piece_clicked(self, pid: str) -> None:
+        self._set_scope(pid or None)
+
+    def _scope_name(self) -> str:
+        if not self.scope:
+            return ""
+        g = self.cur()
+        mesh = self.meshes.get(self._key(g)) if g else None
+        nm = mesh["pieces"][self.scope]["name"] if mesh and self.scope in mesh["pieces"] else self.scope
+        return " de " + nm.lower()
+
+    def _size_changed(self, size: str) -> None:
+        g = self.cur()
+        if self._building_ui or not g or not size or size == g["size"]:
+            return
+        FD.set_size(g, self.defn(g), size)
+        self.commit(f"Talla {size}", what="mesh")
+        self._fill_garments()
+
+    def _color(self, color: str) -> None:
+        g = self.cur()
+        if self._building_ui or not g:
+            return
+        try:
+            FD.set_color(g, color, self.scope)
+        except ValueError:
+            self.hex.setText(MA.resolve(g, self.defn(g), self.scope or "front")["color"])
+            return
+        self.commit("Color" + self._scope_name(), what="look")
+
+    def _pick_color(self) -> None:
+        c = QColorDialog.getColor(QColor(self.hex.text() or "#ffffff"), self, "Color del tejido")
+        if c.isValid():
+            self._color(c.name())
+
+    def _material(self, mid) -> None:
+        g = self.cur()
+        if self._building_ui or not g or not mid:
+            return
+        FD.set_material(g, mid, self.scope)
+        self.commit(f"Material: {MA.material(mid)['name']}" + self._scope_name(), what="look")
+
+    def _visual(self, key: str, value: float) -> None:
+        g = self.cur()
+        if self._building_ui or not g:
+            return
+        FD.set_visual(g, key, value, self.scope)
+        self.commit(dict((k, n) for k, n, *_ in MA.VISUAL_KEYS)[key] + self._scope_name(), key="vis-" + key,
+                    what="look")
+
+    def _reset_visual(self) -> None:
+        g = self.cur()
+        if g:
+            FD.reset_visual(g, self.scope)
+            self.commit("Restablecer material" + self._scope_name(), what="look")
+
+    def _clear_piece(self) -> None:
+        g = self.cur()
+        if g and self.scope:
+            FD.clear_piece(g, self.scope)
+            self.commit("Pieza como la prenda" + self._scope_name(), what="look")
+
+    def _view_opt(self, key: str, value, key_merge: str | None = None, **_kw) -> None:
+        g = self.cur()
+        if self._building_ui or not g:
+            return
+        if g["view"].get(key) == value:
+            return
+        FD.set_view(g, **{key: value})
+        # la vista se guarda con la prenda pero no llena el historial
+        self.save_timer.start()
+        if key == "mannequin":
+            self._show_mesh(refit=False)
+        elif key == "bg":
+            self.viewer.set_option("bg", FGL.BACKGROUNDS[value])
+        else:
+            self.viewer.set_option(key, value)
+        self._building_ui = True
+        self.c_mann.setChecked(bool(g["view"]["mannequin"]))
+        self.a_mann.setChecked(bool(g["view"]["mannequin"]))
+        self.c_shadow.setChecked(bool(g["view"]["shadows"]))
+        self.a_shadow.setChecked(bool(g["view"]["shadows"]))
+        self._building_ui = False
+
+    def _fov(self, v: int) -> None:
+        if self._building_ui:
+            return
+        self.viewer.set_fov(float(v))
+        g = self.cur()
+        if g:
+            g["view"]["fov"] = float(v)
+            self.save_timer.start()
+
+    def _camera_moved(self) -> None:
+        g = self.cur()
+        if g:
+            g["view"]["yaw"] = round(self.viewer.cam.yaw, 1)
+            g["view"]["pitch"] = round(self.viewer.cam.pitch, 1)
+            self.save_timer.start()
+
+    def _gl_failed(self, msg: str) -> None:
+        self.gl_ok = False
+        self.nogl.setText("El visor 3D necesita OpenGL 3.3 y este equipo no lo ofrece "
+                          f"(controlador de vídeo antiguo o escritorio remoto).\n\n{msg[:300]}\n\n"
+                          "El proyecto, el color, el material y las medidas siguen funcionando.")
+        self.stack.setCurrentWidget(self.nogl)
+
+    def save_image(self) -> None:
+        g = self.cur()
+        if not g or not self.gl_ok or self.stack.currentWidget() is not self.viewer:
+            return
+        fn, _ = QFileDialog.getSaveFileName(self, "Guardar imagen de la prenda",
+                                            os.path.join(os.path.expanduser("~"), "Pictures", f"{g['name']}.png"),
+                                            "PNG (*.png)")
+        if fn:
+            img = self.viewer.grab_image(2.0)
+            if img.save(fn):
+                self.saved_lbl.setText(f"Imagen guardada ({img.width()}×{img.height()} px)")

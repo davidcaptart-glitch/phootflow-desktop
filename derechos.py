@@ -1,0 +1,241 @@
+"""Catálogo comercial y resolución de derechos efectivos de PhootFlow (sin Qt, sin red).
+
+Es la referencia del modelo comercial (docs/modelo_comercial.md):
+- Productos principales (PF-PHO, PF-DES, PF-FSH, PF-CRV, PF-ALL) y Specialized Workspaces (WS-TATTOO) son filas
+  del mismo catálogo. Cada uno concede una **composición versionada** de derechos (FeatureGrants).
+- Una licencia (tabla `licencias`) acumula varias **contrataciones**; cada una fija la composición con la que se
+  vendió, así que cambiar un producto no cambia lo que tienen los clientes hasta que se les pase a la versión nueva.
+- `resolve()` calcula los derechos efectivos. La Edge Function lleva la misma lógica en TypeScript
+  (servidor_licencias/functions/licencias/derechos.ts); las pruebas comprueban que las dos dan lo mismo.
+- La migración 003_catalogo.sql siembra `CATALOGO_V1`; las pruebas comprueban que coinciden.
+
+Las pantallas no deciden con el producto contratado: preguntan por `environment.*`, `workspace.*` o funciones
+(ver entitlements.py). Los productos (`product.*`) van en el token solo como información.
+"""
+from __future__ import annotations
+
+# ------------------------------------------------------------------ derechos (FeatureGrants)
+ENVIRONMENTS = ("events", "studio", "edits", "graphics", "vector", "fashion", "flow")
+
+
+def env_grant(env: str) -> str:
+    return f"environment.{env}.access"
+
+
+ENV_GRANTS = tuple(env_grant(e) for e in ENVIRONMENTS)
+EVENTS, STUDIO, EDITS, GRAPHICS, VECTOR, FASHION, FLOW = ENV_GRANTS
+
+# Solo funciones que existen y que comparten varios productos (las demás van con su entorno).
+AI_ENHANCE = "ai.enhance"                  # «Mejorar con IA» (Events, Studio, Edits)
+AI_VECTORIZATION = "ai.vectorization"      # ai_core/vectorize (Graphics, Vector)
+PRODUCTION_PREFLIGHT = "production.preflight"  # production.py (Flow; Fashion cuando exista)
+FEATURES = (AI_ENHANCE, AI_VECTORIZATION, PRODUCTION_PREFLIGHT)
+
+WS_TATTOO_ACCESS = "workspace.tattoo.access"
+WORKSPACE_GRANTS = (WS_TATTOO_ACCESS,)
+
+# (código, tipo, descripción): lo mismo que siembra la migración en la tabla `derechos`
+GRANTS = (
+    *((g, "entorno", f"Entrar en {e.upper()}") for g, e in zip(ENV_GRANTS, ENVIRONMENTS)),
+    (AI_ENHANCE, "funcion", "Mejorar con IA (aclarar, enfocar, restaurar caras)"),
+    (AI_VECTORIZATION, "funcion", "Vectorizar con el AI Core"),
+    (PRODUCTION_PREFLIGHT, "funcion", "Preflight y salidas de imprenta del motor de producción"),
+    (WS_TATTOO_ACCESS, "workspace", "Entrar en TATTOO STUDIO"),
+)
+
+# Información para «Tu licencia» y para ofrecer ampliaciones. Nunca para autorizar.
+PRODUCT_INFO = {"PF-PHO": "product.photography", "PF-DES": "product.design", "PF-FSH": "product.fashion",
+                "PF-CRV": "product.creative", "PF-ALL": "product.complete", "WS-TATTOO": "workspace.tattoo"}
+
+PRINCIPAL, WORKSPACE, SERVICIO = "principal", "workspace", "servicio"
+
+# ------------------------------------------------------------------ catálogo v1 (matriz oficial)
+_PHO = [EVENTS, STUDIO, EDITS, AI_ENHANCE]
+_DES = [GRAPHICS, VECTOR, AI_VECTORIZATION]
+CATALOGO_V1 = {
+    "productos": [
+        # codigo, nombre, categoria, vendible, orden, requiere, descripción
+        ("PF-PHO", "PHOOTFLOW PHOTOGRAPHY", PRINCIPAL, True, 10, [],
+         "Fotografía profesional: sesiones de eventos, revelado RAW, edición y retoque."),
+        ("PF-DES", "PHOOTFLOW DESIGN", PRINCIPAL, True, 20, [],
+         "Diseño gráfico y vectorial: publicaciones, carteles, ilustración, logotipos e iconos."),
+        # FASHION todavía no existe como entorno: en el catálogo, pero no se vende
+        ("PF-FSH", "PHOOTFLOW FASHION SUITE", PRINCIPAL, False, 30, [],
+         "Diseño y personalización de prendas en 3D, estampados, materiales y preparación para producción."),
+        ("PF-CRV", "PHOOTFLOW CREATIVE", PRINCIPAL, True, 40, [],
+         "Organización, composición, presentación y entrega de proyectos creativos."),
+        ("PF-ALL", "PHOOTFLOW COMPLETE", PRINCIPAL, True, 50, [],
+         "Todo el ecosistema PhootFlow."),
+        # la especialización aún no existe en el código: no se vende
+        ("WS-TATTOO", "TATTOO STUDIO", WORKSPACE, False, 110, [GRAPHICS, VECTOR],
+         "Especialización para tatuadores sobre Graphics y Vector."),
+    ],
+    "composiciones": {
+        "PF-PHO": _PHO,
+        "PF-DES": _DES,
+        "PF-FSH": [FASHION, *_DES, PRODUCTION_PREFLIGHT],
+        "PF-CRV": [*_DES, FLOW, PRODUCTION_PREFLIGHT],
+        "PF-ALL": [*ENV_GRANTS, *FEATURES, WS_TATTOO_ACCESS],
+        "WS-TATTOO": [WS_TATTOO_ACCESS],
+    },
+    # dónde se puede comprar un workspace como añadido (lo incluido va en la composición del producto)
+    "compatibles": {"WS-TATTOO": ["PF-DES"]},
+}
+
+
+def catalog_v1() -> dict:
+    """El catálogo v1 con la forma que usa `resolve` (como si se hubiera leído de la base de datos)."""
+    productos = {c: {"codigo": c, "nombre": n, "categoria": cat, "vendible": v, "orden": o, "requiere": list(r),
+                     "descripcion": d} for c, n, cat, v, o, r, d in CATALOGO_V1["productos"]}
+    composiciones = {f"{p}@1": {"id": f"{p}@1", "producto": p, "version": 1, "derechos": list(g)}
+                     for p, g in CATALOGO_V1["composiciones"].items()}
+    compatibles = {w: list(ps) for w, ps in CATALOGO_V1["compatibles"].items()}
+    return {"productos": productos, "composiciones": composiciones, "compatibles": compatibles}
+
+
+def current_composition(catalogo: dict, producto: str) -> dict:
+    """La versión más alta: la que se vende ahora."""
+    comps = [c for c in catalogo["composiciones"].values() if c["producto"] == producto]
+    if not comps:
+        raise KeyError(producto)
+    return max(comps, key=lambda c: c["version"])
+
+
+def includes(catalogo: dict, producto: str, workspace: str) -> bool:
+    """¿La composición actual de `producto` incluye el workspace? (inclusión = composición, p. ej. PF-ALL)"""
+    need = set(current_composition(catalogo, workspace)["derechos"])
+    return bool(need) and need <= set(current_composition(catalogo, producto)["derechos"])
+
+
+def workspace_offer(catalogo: dict, workspace: str) -> dict:
+    """Para la ficha del catálogo: {producto: "opcional" | "incluido"} (los demás: no disponible)."""
+    out = {}
+    for p, info in catalogo["productos"].items():
+        if info["categoria"] != PRINCIPAL:
+            continue
+        if includes(catalogo, p, workspace):
+            out[p] = "incluido"
+        elif p in catalogo["compatibles"].get(workspace, []):
+            out[p] = "opcional"
+    return out
+
+
+# ------------------------------------------------------------------ resolución
+ESTADOS = ("activa", "impagada", "suspendida", "terminada")
+INF = float("inf")
+
+
+def _vence(c: dict, ahora: float) -> float | None:
+    """Hasta cuándo da derechos una contratación (INF: sin fin); None si ahora no da ninguno."""
+    if c.get("inicio") is not None and c["inicio"] > ahora:
+        return None
+    estado = c.get("estado")
+    if estado == "activa":
+        fin = c.get("fin_periodo")
+    elif estado == "impagada":  # pago fallido: se mantiene el acceso durante la gracia
+        fin = c.get("gracia_hasta")
+        if fin is None:
+            return None
+    else:  # suspendida, terminada o desconocido
+        return None
+    fin = INF if fin is None else float(fin)
+    return fin if ahora <= fin else None
+
+
+def _out(v: float) -> float | None:
+    return None if v == INF else v
+
+
+def resolve(licencia: dict, contrataciones: list[dict], concesiones: list[dict], catalogo: dict,
+            ahora: float) -> dict:
+    """Derechos efectivos de una licencia en el instante `ahora` (segundos epoch). Determinista.
+
+    licencia: {"estado": "activa" | "revocada"}.
+    contrataciones: [{id, producto, composicion_id, estado, inicio, fin_periodo, gracia_hasta}] (fechas en
+      segundos epoch o None). Una cancelada «al final del periodo» sigue `activa` hasta `fin_periodo`.
+    concesiones: [{id, derecho, desde, hasta, motivo}] (derechos sueltos: heredados, cortesía…).
+    Devuelve:
+      derechos {código: vence | None}  — None = sin fin; el vencimiento más lejano de sus fuentes.
+      fuentes {código: [ids]}          — de dónde sale cada derecho (auditoría).
+      productos {código: vence | None} — productos y workspaces vigentes (información).
+      latentes [código]                — derechos de un workspace sin producto compatible vigente.
+      redundantes [id]                 — contrataciones cuyo contenido ya dan las demás (no cobrar dos veces).
+      sugerir_complete bool            — lo contratado ya cubre todos los entornos de PF-ALL sin tenerlo.
+    """
+    vacio = {"derechos": {}, "fuentes": {}, "productos": {}, "latentes": [], "redundantes": [],
+             "sugerir_complete": False}
+    if licencia.get("estado") == "revocada":
+        return vacio
+    prods = catalogo["productos"]
+    comps = catalogo["composiciones"]
+    vivas = []  # (contratación, vence, derechos, categoría)
+    for c in sorted(contrataciones, key=lambda c: str(c.get("id"))):
+        v = _vence(c, ahora)
+        comp = comps.get(c.get("composicion_id"))
+        if v is None or comp is None or comp["producto"] != c.get("producto") or c["producto"] not in prods:
+            continue
+        vivas.append((c, v, list(comp["derechos"]), prods[c["producto"]]["categoria"]))
+
+    best: dict[str, float] = {}
+    fuentes: dict[str, list] = {}
+    productos: dict[str, float] = {}
+
+    def give(code, vence, fuente):
+        best[code] = max(best.get(code, 0.0), vence)
+        fuentes.setdefault(code, []).append(fuente)
+
+    principales = [(c, v, g) for c, v, g, cat in vivas if cat != WORKSPACE]
+    for c, v, g in principales:
+        productos[c["producto"]] = max(productos.get(c["producto"], 0.0), v)
+        for code in g:
+            give(code, v, c["id"])
+
+    latentes = set()
+    for c, v, g, cat in vivas:
+        if cat != WORKSPACE:
+            continue
+        compat = set(catalogo["compatibles"].get(c["producto"], []))
+        apoyo = [pv for pc, pv, _ in principales if pc["producto"] in compat]
+        if not apoyo:  # sin producto compatible vigente: no abre nada
+            latentes.update(g)
+            continue
+        v = min(v, max(apoyo))  # no dura más que el producto que lo permite
+        productos[c["producto"]] = max(productos.get(c["producto"], 0.0), v)
+        for code in g:
+            give(code, v, c["id"])
+
+    for k in sorted(concesiones, key=lambda k: str(k.get("id"))):
+        if k.get("desde") is not None and k["desde"] > ahora:
+            continue
+        fin = INF if k.get("hasta") is None else float(k["hasta"])
+        if ahora <= fin:
+            give(k["derecho"], fin, k.get("id") or "concesion")
+
+    # contrataciones que no aportan nada que no den ya las demás (de la más pequeña a la más grande)
+    redundantes = []
+    orden = sorted(vivas, key=lambda x: (len(set(x[2])), str(x[0]["id"])))
+    for c, v, g, _ in orden:
+        otras = set()
+        for c2, v2, g2, cat2 in vivas:
+            if c2 is c or c2["id"] in redundantes:
+                continue
+            if cat2 == WORKSPACE and any(code in latentes for code in g2):
+                continue
+            if v2 >= v:  # solo cubre si dura al menos lo mismo
+                otras.update(g2)
+        if set(g) <= otras:
+            redundantes.append(c["id"])
+
+    tiene_all = "PF-ALL" in productos
+    all_envs = {g for g in current_composition(catalogo, "PF-ALL")["derechos"] if g in ENV_GRANTS}
+    envs = {g for g in best if g in ENV_GRANTS}
+    sugerir = not tiene_all and bool(all_envs) and all_envs <= envs
+
+    return {
+        "derechos": {k: _out(best[k]) for k in sorted(best)},
+        "fuentes": {k: fuentes[k] for k in sorted(fuentes)},
+        "productos": {k: _out(productos[k]) for k in sorted(productos)},
+        "latentes": sorted(latentes - set(best)),
+        "redundantes": sorted(str(r) for r in redundantes),
+        "sugerir_complete": sugerir,
+    }

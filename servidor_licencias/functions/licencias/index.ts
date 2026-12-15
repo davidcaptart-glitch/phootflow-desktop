@@ -3,11 +3,15 @@
 //   producto: «escritorio» (por defecto: las versiones de PC anteriores no lo mandan), «lite» o «pro».
 //   Una clave Pro sirve también en Lite; las de escritorio solo en escritorio.
 // POST {accion: "clave_publica"}       -> {clave_publica}
+// Token v2 (licencias de escritorio): lleva los derechos efectivos {código: vence en segundos | null} y los
+// productos vigentes, calculados con derechos.ts a partir de las contrataciones (migración 003). Si el catálogo
+// no está (migración sin aplicar) se emite el v1 de siempre, que la app trata como acceso completo.
 // El token es base64url(JSON) + "." + base64url(firma Ed25519 del primer trozo). La app lo verifica con la
 // clave pública incrustada y lo usa sin conexión hasta «hasta».
 // Se despliega con verify_jwt = false: la app no lleva ninguna clave de Supabase.
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import * as ed from "npm:@noble/ed25519@2.1.0";
+import { type Catalogo, resolve } from "./derechos.ts";
 
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {
   auth: { persistSession: false },
@@ -47,6 +51,44 @@ async function signingKey(): Promise<Uint8Array> {
     return (seed = unhex(r.data!.v));
   }
   return (seed = nuevo);
+}
+
+// El catálogo cambia poco: se guarda un minuto por instancia.
+let catalogo: { at: number; cat: Catalogo } | null = null;
+
+async function loadCatalogo(): Promise<Catalogo> {
+  if (catalogo && Date.now() - catalogo.at < 60_000) return catalogo.cat;
+  const [p, c, w] = await Promise.all([
+    db.from("productos").select("codigo,categoria"),
+    db.from("composiciones").select("id,producto,version,derechos"),
+    db.from("workspace_compatibles").select("workspace,producto"),
+  ]);
+  const err = p.error || c.error || w.error;
+  // tabla inexistente (42P01 en Postgres, PGRST205 en PostgREST): la migración 003 no está aplicada
+  if (err) throw new Error(["42P01", "PGRST205"].includes(err.code) ? "sin_catalogo" : "catalogo");
+  const cat: Catalogo = { productos: {}, composiciones: {}, compatibles: {} };
+  for (const r of p.data!) cat.productos[r.codigo] = r;
+  for (const r of c.data!) cat.composiciones[r.id] = r;
+  for (const r of w.data!) (cat.compatibles[r.workspace] ??= []).push(r.producto);
+  catalogo = { at: Date.now(), cat };
+  return cat;
+}
+
+const secs = (t: string | null | undefined) => (t ? Math.floor(Date.parse(t) / 1000) : null);
+
+async function derechosDe(lic: Record<string, unknown>, ahora: number) {
+  const cat = await loadCatalogo();
+  const [k, x] = await Promise.all([
+    db.from("contrataciones").select("id,producto,composicion_id,estado,inicio,fin_periodo,gracia_hasta")
+      .eq("licencia_id", lic.id),
+    db.from("concesiones").select("id,derecho,desde,hasta").eq("licencia_id", lic.id),
+  ]);
+  if (k.error || x.error) throw new Error("contrataciones");
+  const contrataciones = k.data!.map((r) => ({
+    ...r, inicio: secs(r.inicio), fin_periodo: secs(r.fin_periodo), gracia_hasta: secs(r.gracia_hasta),
+  }));
+  const concesiones = x.data!.map((r) => ({ ...r, desde: secs(r.desde), hasta: secs(r.hasta) }));
+  return resolve(lic as { estado?: string }, contrataciones, concesiones, cat, ahora);
 }
 
 Deno.serve(async (req) => {
@@ -98,9 +140,20 @@ Deno.serve(async (req) => {
   const emitido = Math.floor(ahora.getTime() / 1000);
   let hasta = emitido + lic.dias_offline * 86400;
   if (caduca) hasta = Math.min(hasta, Math.floor(caduca.getTime() / 1000));
-  const datos = {
+  const datos: Record<string, unknown> = {
     v: 1, clave, huella, estado, titular: lic.titular, emitido, hasta, caduca: lic.caduca, producto, licencia: deLic,
   };
+  if (deLic === "escritorio") {
+    try {
+      const r = await derechosDe(lic, emitido);
+      Object.assign(datos, { v: 2, derechos: r.derechos, productos: r.productos });
+    } catch (e) {
+      console.error("derechos", e);
+      // Sin migrar: token v1 (acceso completo, como antes). Cualquier otro fallo: 500, y la app sigue con su
+      // último token (nunca se da acceso completo por un error pasajero).
+      if ((e as Error).message !== "sin_catalogo") return json(500, { error: "servidor" });
+    }
+  }
   const p = b64u(new TextEncoder().encode(JSON.stringify(datos)));
   const firma = await ed.signAsync(new TextEncoder().encode(p), await signingKey());
   return json(200, { token: p + "." + b64u(firma), estado });

@@ -1,0 +1,741 @@
+"""FASHION · 3D Rendering Engine: visor OpenGL 3.3 con las clases QOpenGL* de PySide6-Essentials.
+
+Sin dependencias nuevas: QOpenGLShaderProgram, QOpenGLBuffer, QOpenGLVertexArrayObject y
+QOpenGLFramebufferObject.
+
+- `SceneRenderer`: dibuja una malla de `fashion_mesh`. Tiene sombras de la luz principal (mapa de profundidad
+  empaquetado en RGBA8, PCF 5×5), luz de estudio de tres puntos, tela con brillo «sheen» y relieve del punto
+  generado en el shader a partir de las coordenadas en mm del patrón (atenuado cuando el punto es más pequeño que
+  un píxel), jaspeado, interior más oscuro, maniquí y suelo con sombra. No sabe qué es una camiseta: pinta piezas.
+- `GarmentViewer`: QOpenGLWidget. Arrastrar con el botón izquierdo gira, con el derecho o el central desplaza,
+  la rueda acerca y el clic elige pieza (rayo contra la malla, `fashion_mesh.pick`). Solo repinta si algo
+  cambia: en reposo no gasta CPU ni GPU.
+- `OffscreenRenderer`: el mismo pintor en un contexto fuera de pantalla, para miniaturas, imágenes grandes y
+  pruebas sin ventana.
+
+Todo lo de OpenGL se crea y se destruye en el hilo principal.
+"""
+from __future__ import annotations
+
+import math
+
+import numpy as np
+from PySide6.QtCore import QPoint, QSize, Qt, Signal
+from PySide6.QtGui import QColor, QImage, QMatrix4x4, QOffscreenSurface, QOpenGLContext, QSurfaceFormat, QVector3D
+from PySide6.QtOpenGL import (QOpenGLBuffer, QOpenGLFramebufferObject, QOpenGLFramebufferObjectFormat,
+                              QOpenGLShader, QOpenGLShaderProgram, QOpenGLVertexArrayObject)
+from PySide6.QtOpenGLWidgets import QOpenGLWidget
+
+import fashion_mesh as FM
+
+GL_TRIANGLES, GL_FLOAT = 0x0004, 0x1406
+GL_DEPTH_TEST, GL_BLEND, GL_CULL_FACE, GL_MULTISAMPLE = 0x0B71, 0x0BE2, 0x0B44, 0x809D
+GL_COLOR_BUFFER_BIT, GL_DEPTH_BUFFER_BIT = 0x4000, 0x0100
+GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA = 0x0302, 0x0303
+GL_TEXTURE_2D, GL_TEXTURE0, GL_TEXTURE1 = 0x0DE1, 0x84C0, 0x84C1
+GL_TEXTURE_MIN_FILTER, GL_TEXTURE_MAG_FILTER, GL_NEAREST = 0x2801, 0x2800, 0x2600
+GL_TEXTURE_WRAP_S, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE = 0x2802, 0x2803, 0x812F
+GL_FRAMEBUFFER = 0x8D40
+
+KNIT_ID = {"flat": 0, "jersey": 1, "pique": 2, "fleece": 3, "rib": 4, "interlock": 5, "mesh": 6, "technical": 7}
+
+LIGHTS = {
+    "Estudio": ([(-0.78, 0.62, 0.62), (0.85, 0.25, 0.55), (0.3, 0.6, -0.9)], (1.1, 0.3, 0.6), 0.45),
+    "Suave": ([(-0.3, 0.8, 0.7), (0.7, 0.4, 0.6), (0.0, 0.5, -1.0)], (0.68, 0.48, 0.3), 0.85),
+    "Contraluz": ([(0.2, 0.55, -0.9), (-0.6, 0.3, 0.75), (0.9, 0.5, -0.3)], (1.05, 0.34, 0.5), 0.5),
+    "Lateral": ([(-1.0, 0.35, 0.15), (0.8, 0.2, 0.5), (0.4, 0.6, -0.8)], (1.15, 0.16, 0.4), 0.4),
+}
+
+BACKGROUNDS = {"Oscuro": "#16171A", "Gris": "#5A5C61", "Claro": "#D4D5D8", "Blanco": "#F7F7F7"}
+
+VIEWS = {"front": (0.0, 4.0), "back": (180.0, 4.0), "left": (90.0, 4.0), "right": (-90.0, 4.0),
+         "three_quarter": (35.0, 10.0), "top": (0.0, 70.0)}
+VIEW_NAMES = [("front", "Frente"), ("back", "Espalda"), ("left", "Lado izquierdo"), ("right", "Lado derecho"),
+              ("three_quarter", "Tres cuartos"), ("top", "Desde arriba")]
+
+VERT = """
+#version 330 core
+layout(location = 0) in vec3 aPos;
+layout(location = 1) in vec3 aNrm;
+layout(location = 2) in vec2 aUV;
+layout(location = 3) in vec4 aExtra;     // distancia a costura, a pespunte (mm), oclusión fuera, dentro
+uniform mat4 uVP;
+uniform mat4 uLVP;
+out vec3 vPos;
+out vec3 vNrm;
+out vec2 vUV;
+out vec4 vLP;
+out vec4 vEx;
+void main() {
+    vPos = aPos; vNrm = aNrm; vUV = aUV; vEx = aExtra;
+    vLP = uLVP * vec4(aPos, 1.0);
+    gl_Position = uVP * vec4(aPos, 1.0);
+}
+"""
+
+DEPTH_VERT = """
+#version 330 core
+layout(location = 0) in vec3 aPos;
+uniform mat4 uLVP;
+void main() { gl_Position = uLVP * vec4(aPos, 1.0); }
+"""
+
+DEPTH_FRAG = """
+#version 330 core
+out vec4 frag;
+void main() {
+    vec4 enc = vec4(1.0, 255.0, 65025.0, 16581375.0) * gl_FragCoord.z;
+    enc = fract(enc);
+    enc -= enc.yzww * vec4(1.0 / 255.0, 1.0 / 255.0, 1.0 / 255.0, 0.0);
+    frag = enc;
+}
+"""
+
+FRAG = """
+#version 330 core
+in vec3 vPos;
+in vec3 vNrm;
+in vec2 vUV;
+in vec4 vLP;
+in vec4 vEx;
+out vec4 frag;
+uniform vec3 uEye;
+uniform vec3 uColor;
+uniform float uRough, uSheen, uRelief, uKnitMM, uHeather, uSlub, uOpacity;
+uniform int uKnit;
+uniform int uMode;          // 0 tela, 1 maniquí, 2 suelo
+uniform vec3 uL0, uL1, uL2;
+uniform vec3 uI;            // intensidades
+uniform float uAmb;
+uniform sampler2D uShadow;
+uniform int uUseShadow;
+uniform float uTexel;
+uniform float uSel;
+uniform vec3 uFloorC;
+uniform vec2 uFloorCenter;
+uniform float uFloorR;
+
+float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float vnoise(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+float knitH(vec2 uv) {
+    vec2 q = uv / max(uKnitMM, 0.05);
+    if (uKnit == 1) {                       // jersey: columnas de mallas en V
+        float r = q.y * 1.3;
+        float v = abs(fract(r) - 0.5);
+        float col = fract(q.x + (fract(r) < 0.5 ? v : -v) * 0.55);
+        return 1.0 - pow(abs(col - 0.5) * 2.0, 1.6);
+    }
+    if (uKnit == 2) { return 0.5 + 0.5 * cos(6.2832 * q.x) * cos(6.2832 * q.y * 0.85); }
+    if (uKnit == 3) { return vnoise(q * 2.0) * 0.6 + vnoise(q * 5.3) * 0.4; }
+    if (uKnit == 4) { return 0.5 + 0.5 * cos(6.2832 * q.x); }
+    if (uKnit == 5) { return 0.5 + 0.25 * cos(6.2832 * q.x) + 0.25 * cos(6.2832 * q.y * 1.2); }
+    if (uKnit == 6) { vec2 f = fract(q * vec2(1.0, 0.87)) - 0.5; return smoothstep(0.17, 0.33, length(f)); }
+    if (uKnit == 7) {
+        vec2 g = fract(q);
+        float grid = max(step(0.94, g.x), step(0.94, g.y));
+        return 0.45 + 0.25 * cos(6.2832 * uv.x / 0.45) * cos(6.2832 * uv.y / 0.45) + grid * 0.5;
+    }
+    return 0.0;
+}
+float unpackD(vec4 c) { return dot(c, vec4(1.0, 1.0 / 255.0, 1.0 / 65025.0, 1.0 / 16581375.0)); }
+float shadowF(vec3 N, vec3 L) {
+    if (uUseShadow == 0) return 1.0;
+    vec3 p = vLP.xyz / vLP.w * 0.5 + 0.5;
+    if (p.z > 1.0 || p.x < 0.0 || p.x > 1.0 || p.y < 0.0 || p.y > 1.0) return 1.0;
+    float bias = (uMode == 2) ? 0.002 : max(0.006 * (1.0 - abs(dot(N, L))), 0.0025);
+    float s = 0.0;
+    for (int i = -2; i <= 2; i++)
+        for (int j = -2; j <= 2; j++) {
+            float d = unpackD(texture(uShadow, p.xy + vec2(i, j) * uTexel * 1.6));
+            s += (p.z - bias > d) ? 0.0 : 1.0;
+        }
+    return s / 25.0;
+}
+vec3 toLin(vec3 c) { return pow(c, vec3(2.2)); }
+void main() {
+    vec3 V = normalize(uEye - vPos);
+    vec3 L0 = normalize(uL0), L1 = normalize(uL1), L2 = normalize(uL2);
+    if (uMode == 2) {
+        float sh = shadowF(vec3(0.0, 1.0, 0.0), L0);
+        float r = length(vPos.xz - uFloorCenter);
+        float a = 1.0 - smoothstep(uFloorR * 0.15, uFloorR, r);
+        vec3 c = toLin(uFloorC) * (1.0 - 0.6 * (1.0 - sh) * a);
+        frag = vec4(pow(c, vec3(1.0 / 2.2)), a);
+        return;
+    }
+    vec3 N = normalize(vNrm);
+    bool back = !gl_FrontFacing;
+    if (back) N = -N;
+    vec3 base = toLin(uColor);
+    float rough = uRough, sheen = uSheen;
+    float stitch = 0.0;
+    float ao = 1.0;
+    if (uMode == 0) {
+        float fw = length(fwidth(vUV)) / max(uKnitMM, 0.05);
+        float fade = 1.0 - smoothstep(0.25, 0.85, fw);
+        float h = knitH(vUV) * uRelief * 0.4 * uKnitMM * fade;
+        // costura: surco en la unión y el margen de costura que abulta al lado
+        float sd = vEx.x;
+        h += -0.55 * (1.0 - smoothstep(0.0, 1.3, sd)) + 0.45 * smoothstep(1.0, 2.6, sd) * (1.0 - smoothstep(4.0, 8.0, sd));
+        // pespunte doble del bajo: el hilo hunde la tela a 6 y 12 mm del borde
+        float td = vEx.y;
+        float st = 0.0;
+        for (int k = 1; k <= 2; k++) {
+            float dl = abs(td - 6.0 * float(k));
+            st = max(st, 1.0 - smoothstep(0.18, 0.55, dl));
+        }
+        float dash = smoothstep(0.15, 0.3, abs(fract((vUV.x * 0.92 + vUV.y * 0.39) / 3.2) - 0.5));
+        h += -0.35 * st * (0.6 + 0.4 * dash) + 0.25 * (1.0 - smoothstep(0.0, 1.0, td)) - 0.15 * smoothstep(12.0, 15.0, td) * (1.0 - smoothstep(15.0, 20.0, td));
+        stitch = st * dash;
+        vec3 dpx = dFdx(vPos), dpy = dFdy(vPos);
+        float dhx = dFdx(h), dhy = dFdy(h);
+        vec3 r1 = cross(dpy, N), r2 = cross(N, dpx);
+        float det = dot(dpx, r1);
+        if (abs(det) > 1e-9) {
+            vec3 grad = sign(det) * (dhx * r1 + dhy * r2);
+            N = normalize(abs(det) * N - grad);
+        }
+        // variación de la tela: jaspeado, hilo flameado y algo de irregularidad grande
+        float hn = mix(0.5, vnoise(vUV * vec2(2.2, 0.55)), fade);       // fibra: solo de cerca
+        float hc = vnoise(vUV * vec2(0.21, 0.06));                      // jaspeado grande: siempre
+        base *= mix(1.0, 0.55 + 0.9 * mix(hn, hc, 0.45), uHeather);
+        base *= 1.0 + uSlub * 0.1 * (vnoise(vec2(vUV.x * 0.04, vUV.y * 1.3)) - 0.5);
+        base *= 0.97 + 0.06 * vnoise(vUV / 30.0);
+        base *= mix(1.0, 0.85 + 0.15 * knitH(vUV), uRelief * 0.5 * fade);
+        ao = back ? vEx.w : vEx.z;
+        ao *= mix(0.72, 1.0, smoothstep(0.0, 2.2, vEx.x));
+        if (back) base *= 0.8;
+    } else {
+        rough = 0.6; sheen = 0.05;
+    }
+    vec3 Ls[3] = vec3[3](L0, L1, L2);
+    float sh0 = shadowF(N, L0);
+    vec3 diff = vec3(0.0), spec = vec3(0.0), sh = vec3(0.0);
+    float shin = mix(90.0, 6.0, rough);
+    for (int k = 0; k < 3; k++) {
+        vec3 L = Ls[k];
+        float I = uI[k] * (k == 0 ? sh0 : 1.0);
+        float nl = dot(N, L);
+        diff += vec3(I * max((nl + 0.12) / 1.12, 0.0)) * (k == 0 ? 1.0 : mix(0.55, 1.0, ao));
+        vec3 H = normalize(L + V);
+        spec += vec3(I * pow(max(dot(N, H), 0.0), shin) * (1.0 - rough) * 0.35 * step(0.0, nl));
+        sh += vec3(I * pow(1.0 - max(dot(N, V), 0.0), 3.0) * max(nl + 0.6, 0.0));
+    }
+    // entorno de estudio: cielo frío arriba, suelo cálido y oscuro abajo
+    vec3 amb = mix(vec3(0.20, 0.19, 0.18), vec3(0.46, 0.47, 0.50), smoothstep(-0.6, 0.9, N.y)) * uAmb * ao;
+    float fres = pow(1.0 - max(dot(N, V), 0.0), 4.0);
+    vec3 col = base * (amb + diff * 0.9 * mix(0.8, 1.0, ao)) + spec * ao + sh * sheen * 0.35 * mix(base, vec3(0.9), 0.35) * ao
+             + fres * 0.06 * ao * mix(vec3(0.35), vec3(0.8, 0.82, 0.86), smoothstep(-0.2, 0.8, N.y));
+    // hilo del pespunte: del color de la tela, algo más claro y satinado
+    col = mix(col, col * 1.25 + 0.015, stitch * 0.55);
+    if (uSel > 0.0) {
+        float rim = pow(1.0 - abs(dot(N, V)), 2.0);
+        col = mix(col, vec3(0.92, 0.02, 0.25), uSel * (0.18 + 0.5 * rim));
+    }
+    col *= 1.3;                                            // exposición para el tono ACES
+    col = clamp((col * (2.51 * col + 0.03)) / (col * (2.43 * col + 0.59) + 0.14), 0.0, 1.0);
+    frag = vec4(pow(col, vec3(1.0 / 2.2)), uMode == 0 ? uOpacity : 1.0);
+}
+"""
+
+
+# ------------------------------------------------------------------ matemática de cámara (numpy, filas)
+
+
+def perspective(fov_deg: float, aspect: float, near: float, far: float) -> np.ndarray:
+    f = 1.0 / math.tan(math.radians(fov_deg) / 2)
+    return np.array([[f / aspect, 0, 0, 0], [0, f, 0, 0],
+                     [0, 0, (far + near) / (near - far), 2 * far * near / (near - far)], [0, 0, -1, 0]], float)
+
+
+def ortho(l, r, b, t, n, f) -> np.ndarray:
+    return np.array([[2 / (r - l), 0, 0, -(r + l) / (r - l)], [0, 2 / (t - b), 0, -(t + b) / (t - b)],
+                     [0, 0, -2 / (f - n), -(f + n) / (f - n)], [0, 0, 0, 1]], float)
+
+
+def look_at(eye, target, up=(0, 1, 0)) -> np.ndarray:
+    eye, target, up = (np.asarray(v, float) for v in (eye, target, up))
+    f = target - eye
+    f /= np.linalg.norm(f)
+    s = np.cross(f, up)
+    if np.linalg.norm(s) < 1e-6:
+        s = np.cross(f, (0, 0, -1))
+    s /= np.linalg.norm(s)
+    u = np.cross(s, f)
+    m = np.eye(4)
+    m[0, :3], m[1, :3], m[2, :3] = s, u, -f
+    m[:3, 3] = -m[:3, :3] @ eye
+    return m
+
+
+def qmat(m: np.ndarray) -> QMatrix4x4:
+    return QMatrix4x4(*[float(v) for v in np.asarray(m, float).ravel()])
+
+
+class Camera:
+    def __init__(self):
+        self.target = np.zeros(3)
+        self.yaw, self.pitch, self.dist, self.fov = 0.0, 4.0, 2000.0, 30.0
+        self.radius = 600.0
+
+    def eye(self) -> np.ndarray:
+        y, p = math.radians(self.yaw), math.radians(self.pitch)
+        return self.target + self.dist * np.array([math.cos(p) * math.sin(y), math.sin(p), math.cos(p) * math.cos(y)])
+
+    def fit(self, bbox) -> None:
+        lo, hi = (np.asarray(v, float) for v in bbox)
+        self.target = (lo + hi) / 2
+        self.radius = float(np.linalg.norm(hi - lo) / 2)
+        self.dist = self.radius / math.sin(math.radians(self.fov) / 2) * 0.92
+
+    def set_fov(self, fov: float) -> None:
+        """Cambia la perspectiva sin cambiar el encuadre (como un dolly zoom)."""
+        half = math.tan(math.radians(self.fov) / 2) * self.dist
+        self.fov = max(8.0, min(70.0, fov))
+        self.dist = half / math.tan(math.radians(self.fov) / 2)
+
+    def matrices(self, aspect: float):
+        view = look_at(self.eye(), self.target)
+        near = max(5.0, self.dist - self.radius * 3)
+        proj = perspective(self.fov, aspect, near, self.dist + self.radius * 4)
+        return proj, view
+
+    def ray(self, x: float, y: float, w: int, h: int):
+        proj, view = self.matrices(w / max(h, 1))
+        inv = np.linalg.inv(proj @ view)
+        nx, ny = 2 * x / w - 1, 1 - 2 * y / h
+        a = inv @ np.array([nx, ny, -1, 1.0])
+        b = inv @ np.array([nx, ny, 1, 1.0])
+        a, b = a[:3] / a[3], b[:3] / b[3]
+        return a, b - a
+
+
+def _rot_y(v, deg):
+    c, s = math.cos(math.radians(deg)), math.sin(math.radians(deg))
+    x, y, z = v
+    return (c * x + s * z, y, -s * x + c * z)
+
+
+def _lin_color(hexc: str):
+    c = QColor(hexc)
+    return QVector3D(c.redF(), c.greenF(), c.blueF())
+
+
+# ------------------------------------------------------------------ pintor común
+
+
+class SceneRenderer:
+    SHADOW = 2048
+
+    def __init__(self):
+        self.ok = False
+        self.err = ""
+        self.items: list[dict] = []
+        self.mann = None
+        self.floor = None
+        self.shadow_fbo = None
+        self.opts = {"light": "Estudio", "light_angle": 0.0, "shadows": True, "bg": BACKGROUNDS["Oscuro"],
+                     "floor": True}
+        self.selected = None
+        self.center = np.zeros(3)
+        self.radius = 600.0
+        self.floor_y = -500.0
+
+    # --- recursos
+    def init(self, ctx: QOpenGLContext) -> bool:
+        self.f = ctx.functions()
+        self.prog = self._program(VERT, FRAG)
+        self.dprog = self._program(DEPTH_VERT, DEPTH_FRAG)
+        self.ok = self.prog is not None and self.dprog is not None
+        return self.ok
+
+    def _program(self, vs, fs):
+        p = QOpenGLShaderProgram()
+        if not p.addShaderFromSourceCode(QOpenGLShader.Vertex, vs) or \
+                not p.addShaderFromSourceCode(QOpenGLShader.Fragment, fs):
+            self.err = p.log()
+            return None
+        p.bindAttributeLocation("aPos", 0)
+        p.bindAttributeLocation("aNrm", 1)
+        p.bindAttributeLocation("aUV", 2)
+        if not p.link():
+            self.err = p.log()
+            return None
+        return p
+
+    def _upload(self, pos, nrm, uv, tri, extra=None) -> dict:
+        idx = tri.reshape(-1)
+        if extra is None:
+            extra = np.tile([999.0, 999.0, 1.0, 1.0], (len(pos), 1))
+        data = np.concatenate([pos[idx], nrm[idx], uv[idx], extra[idx]], axis=1).astype(np.float32)
+        vao = QOpenGLVertexArrayObject()
+        vao.create()
+        vao.bind()
+        buf = QOpenGLBuffer(QOpenGLBuffer.VertexBuffer)
+        buf.create()
+        buf.bind()
+        raw = data.tobytes()
+        buf.allocate(raw, len(raw))
+        for prog in (self.prog,):
+            prog.bind()
+            prog.enableAttributeArray(0)
+            prog.enableAttributeArray(1)
+            prog.enableAttributeArray(2)
+            prog.enableAttributeArray(3)
+            prog.setAttributeBuffer(0, GL_FLOAT, 0, 3, 48)
+            prog.setAttributeBuffer(1, GL_FLOAT, 12, 3, 48)
+            prog.setAttributeBuffer(2, GL_FLOAT, 24, 2, 48)
+            prog.setAttributeBuffer(3, GL_FLOAT, 32, 4, 48)
+            prog.release()
+        vao.release()
+        buf.release()
+        return {"vao": vao, "buf": buf, "n": len(idx)}
+
+    def clear(self) -> None:
+        for it in self.items + ([self.mann] if self.mann else []) + ([self.floor] if self.floor else []):
+            it["vao"].destroy()
+            it["buf"].destroy()
+        self.items, self.mann, self.floor = [], None, None
+
+    def release(self) -> None:
+        self.clear()
+        self.shadow_fbo = None
+
+    def set_scene(self, mesh: dict | None, looks: dict, mannequin: dict | None) -> None:
+        """`looks`: {pieza: {"color", "visual"}} (de fashion_materials.resolve)."""
+        self.clear()
+        if not mesh:
+            return
+        for pid, pc in mesh["pieces"].items():
+            n = len(pc["pos"])
+            ex = np.concatenate([pc.get("edge_d", np.full((n, 2), 999.0)), pc.get("ao", np.ones((n, 2)))], axis=1)
+            it = self._upload(pc["pos"], pc["nrm"], pc["uv"], pc["tri"], ex)
+            it["pid"] = pid
+            self.items.append(it)
+        self.looks = looks
+        lo, hi = (np.asarray(v, float) for v in mesh["bbox"])
+        if mannequin is not None:
+            self.mann = self._upload(mannequin["pos"], mannequin["nrm"], np.zeros((len(mannequin["pos"]), 2)),
+                                     mannequin["tri"])
+            self.floor_y = float(mannequin["floor"])
+            lo = np.minimum(lo, mannequin["pos"].min(axis=0))
+            hi = np.maximum(hi, mannequin["pos"].max(axis=0))
+        else:
+            self.floor_y = FM.floor_y(mesh, False)
+        self.center = (lo + hi) / 2
+        self.radius = float(np.linalg.norm(hi - lo) / 2)
+        R = self.radius * 3.0
+        c = self.center
+        fy = self.floor_y
+        fp = np.array([[c[0] - R, fy, c[2] - R], [c[0] + R, fy, c[2] - R], [c[0] + R, fy, c[2] + R],
+                       [c[0] - R, fy, c[2] + R]])
+        self.floor = self._upload(fp, np.tile([0, 1.0, 0], (4, 1)), np.zeros((4, 2)), np.array([[0, 2, 1], [0, 3, 2]]))
+        self.bbox = (lo, hi)
+
+    def set_looks(self, looks: dict) -> None:
+        self.looks = looks
+
+    # --- dibujo
+    def _lights(self):
+        dirs, inten, amb = LIGHTS.get(self.opts["light"], LIGHTS["Estudio"])
+        a = self.opts.get("light_angle", 0.0)
+        return [_rot_y(d, a) for d in dirs], inten, amb
+
+    def light_matrix(self, key) -> np.ndarray:
+        d = np.asarray(key, float)
+        d /= np.linalg.norm(d)
+        R = self.radius * 1.6
+        eye = self.center + d * R * 2
+        return ortho(-R, R, -R, R, R * 0.2, R * 4) @ look_at(eye, self.center, (0, 1, 0) if abs(d[1]) < 0.95 else (0, 0, 1))
+
+    def draw(self, cam: Camera, w: int, h: int, target_fbo: int) -> None:
+        f = self.f
+        bg = QColor(self.opts["bg"])
+        dirs, inten, amb = self._lights()
+        lvp = self.light_matrix(dirs[0])
+        use_shadow = bool(self.opts.get("shadows")) and bool(self.items)
+        if use_shadow:
+            if self.shadow_fbo is None:
+                fmt = QOpenGLFramebufferObjectFormat()
+                fmt.setAttachment(QOpenGLFramebufferObject.Depth)
+                self.shadow_fbo = QOpenGLFramebufferObject(self.SHADOW, self.SHADOW, fmt)
+                f.glBindTexture(GL_TEXTURE_2D, self.shadow_fbo.texture())
+                f.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST)
+                f.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST)
+                f.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE)
+                f.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)
+                f.glBindTexture(GL_TEXTURE_2D, 0)
+            self.shadow_fbo.bind()
+            f.glViewport(0, 0, self.SHADOW, self.SHADOW)
+            f.glClearColor(1, 1, 1, 1)
+            f.glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT)
+            f.glEnable(GL_DEPTH_TEST)
+            f.glDisable(GL_BLEND)
+            self.dprog.bind()
+            self.dprog.setUniformValue("uLVP", qmat(lvp))
+            for it in self.items + ([self.mann] if self.mann else []):
+                it["vao"].bind()
+                self.dprog.enableAttributeArray(0)
+                f.glDrawArrays(GL_TRIANGLES, 0, it["n"])
+                it["vao"].release()
+            self.dprog.release()
+        f.glBindFramebuffer(GL_FRAMEBUFFER, target_fbo)
+        f.glViewport(0, 0, w, h)
+        f.glClearColor(bg.redF(), bg.greenF(), bg.blueF(), 1.0)
+        f.glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT)
+        f.glEnable(GL_MULTISAMPLE)
+        if not self.items:
+            return
+        proj, view = cam.matrices(w / max(h, 1))
+        p = self.prog
+        p.bind()
+        p.setUniformValue("uVP", qmat(proj @ view))
+        p.setUniformValue("uLVP", qmat(lvp))
+        e = cam.eye()
+        p.setUniformValue("uEye", QVector3D(*map(float, e)))
+        for k, nm in enumerate(("uL0", "uL1", "uL2")):
+            p.setUniformValue(nm, QVector3D(*map(float, dirs[k])))
+        p.setUniformValue("uI", QVector3D(*map(float, inten)))
+        p.setUniformValue1f("uAmb", float(amb))
+        p.setUniformValue1i("uUseShadow", 1 if use_shadow else 0)
+        p.setUniformValue1f("uTexel", 1.0 / self.SHADOW)
+        f.glActiveTexture(GL_TEXTURE1)
+        f.glBindTexture(GL_TEXTURE_2D, self.shadow_fbo.texture() if use_shadow and self.shadow_fbo else 0)
+        p.setUniformValue1i("uShadow", 1)
+        f.glActiveTexture(GL_TEXTURE0)
+        # suelo
+        f.glEnable(GL_BLEND)
+        f.glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
+        if self.opts.get("floor", True) and self.floor:
+            fc = bg.lighter(112) if bg.lightness() < 128 else bg.darker(104)
+            p.setUniformValue1i("uMode", 2)
+            p.setUniformValue("uFloorC", _lin_color(fc.name()))
+            p.setUniformValue("uFloorCenter", float(self.center[0]), float(self.center[2]))
+            p.setUniformValue1f("uFloorR", float(self.radius * 2.2))
+            f.glDisable(GL_DEPTH_TEST)
+            self.floor["vao"].bind()
+            f.glDrawArrays(GL_TRIANGLES, 0, self.floor["n"])
+            self.floor["vao"].release()
+        f.glEnable(GL_DEPTH_TEST)
+        if self.mann:
+            p.setUniformValue1i("uMode", 1)
+            p.setUniformValue("uColor", _lin_color("#BFC0C3"))
+            p.setUniformValue1f("uSel", 0.0)
+            self.mann["vao"].bind()
+            f.glDrawArrays(GL_TRIANGLES, 0, self.mann["n"])
+            self.mann["vao"].release()
+        p.setUniformValue1i("uMode", 0)
+        for it in self.items:
+            lk = self.looks.get(it["pid"], {"color": "#F4F4F1", "visual": {}})
+            v = lk["visual"]
+            p.setUniformValue("uColor", _lin_color(lk["color"]))
+            p.setUniformValue1f("uRough", float(v.get("roughness", 0.85)))
+            p.setUniformValue1f("uSheen", float(v.get("sheen", 0.35)))
+            p.setUniformValue1f("uRelief", float(v.get("relief", 0.5)))
+            p.setUniformValue1f("uKnitMM", float(v.get("knit_mm", 1.1)))
+            p.setUniformValue1f("uHeather", float(v.get("heather", 0.0)))
+            p.setUniformValue1f("uSlub", float(v.get("slub", 0.0)))
+            p.setUniformValue1f("uOpacity", float(v.get("opacity", 1.0)))
+            p.setUniformValue1i("uKnit", KNIT_ID.get(v.get("knit", "jersey"), 1))
+            p.setUniformValue1f("uSel", 1.0 if it["pid"] == self.selected else 0.0)
+            it["vao"].bind()
+            f.glDrawArrays(GL_TRIANGLES, 0, it["n"])
+            it["vao"].release()
+        p.release()
+        f.glDisable(GL_BLEND)
+
+
+# ------------------------------------------------------------------ widget
+
+
+def surface_format(samples: int = 4) -> QSurfaceFormat:
+    fmt = QSurfaceFormat()
+    fmt.setVersion(3, 3)
+    fmt.setProfile(QSurfaceFormat.CoreProfile)
+    fmt.setDepthBufferSize(24)
+    fmt.setSamples(samples)
+    return fmt
+
+
+class GarmentViewer(QOpenGLWidget):
+    pieceClicked = Signal(str)        # "" = clic fuera de la prenda
+    glFailed = Signal(str)
+    cameraChanged = Signal()
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setFormat(surface_format(4))
+        self.r = SceneRenderer()
+        self.cam = Camera()
+        self.mesh = None
+        self._pending = None
+        self._press = None
+        self._moved = False
+        self.setMinimumSize(320, 240)
+        self.setFocusPolicy(Qt.StrongFocus)
+        self.setCursor(Qt.OpenHandCursor)
+
+    # --- escena
+    def set_scene(self, mesh, looks, mannequin, refit: bool = True) -> None:
+        self.mesh = mesh
+        self._pending = (mesh, looks, mannequin)
+        if refit and mesh is not None:
+            lo, hi = mesh["bbox"]
+            self.cam.fit((lo, hi))
+        self.update()
+
+    def set_looks(self, looks) -> None:
+        self.r.set_looks(looks)
+        self.update()
+
+    def set_option(self, key, value) -> None:
+        self.r.opts[key] = value
+        self.update()
+
+    def set_selected(self, pid) -> None:
+        self.r.selected = pid
+        self.update()
+
+    def set_view(self, name: str) -> None:
+        yaw, pitch = VIEWS[name]
+        self.cam.yaw, self.cam.pitch = yaw, pitch
+        if self.mesh is not None:
+            self.cam.fit(self.mesh["bbox"])
+        self.cameraChanged.emit()
+        self.update()
+
+    def set_fov(self, fov: float) -> None:
+        self.cam.set_fov(fov)
+        self.update()
+
+    # --- GL
+    def initializeGL(self) -> None:
+        if not self.r.init(self.context()):
+            self.glFailed.emit(self.r.err or "OpenGL 3.3 no disponible")
+
+    def paintGL(self) -> None:
+        if not self.r.ok:
+            return
+        if self._pending is not None:
+            mesh, looks, mann = self._pending
+            self._pending = None
+            self.r.set_scene(mesh, looks, mann)
+        dpr = self.devicePixelRatioF()
+        self.r.draw(self.cam, int(self.width() * dpr), int(self.height() * dpr), self.defaultFramebufferObject())
+
+    def release_gl(self) -> None:
+        if self.r.ok and self.context() is not None:
+            self.makeCurrent()
+            self.r.release()
+            self.doneCurrent()
+
+    # --- ratón
+    def mousePressEvent(self, e) -> None:
+        self._press = (e.position(), e.buttons(), self.cam.yaw, self.cam.pitch, self.cam.target.copy())
+        self._moved = False
+        self.setCursor(Qt.ClosedHandCursor)
+
+    def mouseMoveEvent(self, e) -> None:
+        if not self._press:
+            return
+        p0, btn, yaw, pitch, tgt = self._press
+        d = e.position() - p0
+        if abs(d.x()) + abs(d.y()) > 3:
+            self._moved = True
+        if btn & Qt.LeftButton and not (e.modifiers() & Qt.ShiftModifier):
+            self.cam.yaw = yaw - d.x() * 0.4
+            self.cam.pitch = max(-80.0, min(85.0, pitch + d.y() * 0.3))
+        else:
+            k = 2 * self.cam.dist * math.tan(math.radians(self.cam.fov) / 2) / max(self.height(), 1)
+            proj, view = self.cam.matrices(1.0)
+            right, up = view[0, :3], view[1, :3]
+            self.cam.target = tgt - right * d.x() * k + up * d.y() * k
+        self.cameraChanged.emit()
+        self.update()
+
+    def mouseReleaseEvent(self, e) -> None:
+        if self._press and not self._moved and self._press[1] & Qt.LeftButton and self.mesh is not None:
+            o, dvec = self.cam.ray(e.position().x(), e.position().y(), self.width(), self.height())
+            hit = FM.pick(self.mesh, o, dvec)
+            self.pieceClicked.emit(hit[0] if hit else "")
+        self._press = None
+        self.setCursor(Qt.OpenHandCursor)
+
+    def wheelEvent(self, e) -> None:
+        k = 0.88 if e.angleDelta().y() > 0 else 1 / 0.88
+        self.cam.dist = max(self.cam.radius * 0.25, min(self.cam.radius * 12, self.cam.dist * k))
+        self.cameraChanged.emit()
+        self.update()
+
+    def grab_image(self, scale: float = 2.0) -> QImage:
+        """Imagen de la vista actual a `scale` veces el tamaño del visor (render aparte, no una captura)."""
+        w, h = int(self.width() * scale), int(self.height() * scale)
+        self.makeCurrent()
+        try:
+            fmt = QOpenGLFramebufferObjectFormat()
+            fmt.setAttachment(QOpenGLFramebufferObject.CombinedDepthStencil)
+            fmt.setSamples(4)
+            fbo = QOpenGLFramebufferObject(w, h, fmt)
+            fbo.bind()
+            self.r.draw(self.cam, w, h, fbo.handle())
+            img = fbo.toImage()
+            fbo.release()
+        finally:
+            self.doneCurrent()
+        return img
+
+
+# ------------------------------------------------------------------ fuera de pantalla
+
+
+class OffscreenRenderer:
+    """Mismo pintor sin ventana (miniaturas, imágenes y pruebas). `ok` es False si no hay OpenGL 3.3."""
+
+    def __init__(self):
+        self.ctx = QOpenGLContext()
+        self.ctx.setFormat(surface_format(0))
+        self.ok = bool(self.ctx.create())
+        self.surface = QOffscreenSurface()
+        self.surface.setFormat(self.ctx.format())
+        self.surface.create()
+        self.r = SceneRenderer()
+        self.err = ""
+        if self.ok:
+            self.ok = self.ctx.makeCurrent(self.surface) and self.r.init(self.ctx)
+            self.err = self.r.err
+            self.ctx.doneCurrent()
+
+    def render(self, mesh, looks, mannequin=None, view: str = "front", size: QSize = QSize(800, 1000),
+               opts: dict | None = None, cam: Camera | None = None, samples: int = 4) -> QImage:
+        self.ctx.makeCurrent(self.surface)
+        try:
+            self.r.opts.update(opts or {})
+            self.r.set_scene(mesh, looks, mannequin)
+            if cam is None:
+                cam = Camera()
+                cam.yaw, cam.pitch = VIEWS.get(view, VIEWS["front"])
+                lo, hi = self.r.bbox if mannequin is None else mesh["bbox"]
+                cam.fit((lo, hi))
+                cam.dist *= max(1.0, size.height() / max(size.width(), 1) * 0.8)
+            fmt = QOpenGLFramebufferObjectFormat()
+            fmt.setAttachment(QOpenGLFramebufferObject.CombinedDepthStencil)
+            fmt.setSamples(samples)
+            fbo = QOpenGLFramebufferObject(size.width(), size.height(), fmt)
+            fbo.bind()
+            self.r.draw(cam, size.width(), size.height(), fbo.handle())
+            img = fbo.toImage()
+            fbo.release()
+            return img
+        finally:
+            self.r.clear()
+            self.ctx.doneCurrent()
+
+    def close(self) -> None:
+        if self.ok:
+            self.ctx.makeCurrent(self.surface)
+            self.r.release()
+            self.ctx.doneCurrent()

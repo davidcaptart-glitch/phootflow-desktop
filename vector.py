@@ -719,6 +719,7 @@ class VectorView(QWidget):
             ("Ctrl+=", lambda: c.set_zoom(c.zoom * 1.25)), ("Ctrl++", lambda: c.set_zoom(c.zoom * 1.25)),
             ("Ctrl+-", lambda: c.set_zoom(c.zoom / 1.25)),
             ("Ctrl+Shift+O", self.canvas_convert), ("Shift+X", self.swap_fill_stroke), ("D", self.default_colors),
+            ("Ctrl+Shift+T", self.convert_to_vector),
             ("Ctrl+8", lambda: c.make_compound()), ("Ctrl+Alt+Shift+8", lambda: c.release_compound()),
         ]
         for k, fn in table:
@@ -749,6 +750,7 @@ class VectorView(QWidget):
         m.addSeparator()
         m.addAction(I.icon("vector", 16), "Importar SVG…  (Ctrl+Mayús+I)", self.import_dialog)
         m.addAction(I.icon("image", 16), "Colocar imagen…", self.place_image_dialog)
+        m.addAction(I.icon("wand", 16), self._vectorize_label() + "  (Ctrl+Mayús+T)", self.convert_to_vector)
         m.addSeparator()
         m.addAction(I.icon("export", 16), "Exportar…  (Ctrl+E)", self.export_dialog)
         m.addSeparator()
@@ -888,6 +890,93 @@ class VectorView(QWidget):
                                            "Imágenes (*.png *.jpg *.jpeg *.webp *.gif *.bmp *.tif *.tiff)")
         if p:
             self._files_dropped([p], None, None)
+
+    # ------------------------------------------------------------------ convertir en vector (AI CORE)
+    def _selected_image(self) -> dict | None:
+        sel = self.canvas.selected_nodes()
+        if len(sel) == 1 and sel[0].get("type") == "image" and os.path.isfile(sel[0].get("href", "")):
+            return sel[0]
+        return None
+
+    def _vectorize_label(self) -> str:
+        return "Convertir la imagen en vector…" if self._selected_image() else "Convertir una imagen en vector…"
+
+    def convert_to_vector(self) -> None:
+        """Imagen seleccionada (o una del disco) → diálogo común «Convertir en vector» → trazados editables en el
+        documento. El original no se toca; «Sustituir» solo si se pide, y se deshace con Ctrl+Z."""
+        import vectorize_ui as VU
+        img = self._selected_image()
+        if img is not None:
+            src = img["href"]
+            actions = (("insert", "Insertar encima"), ("replace", "Sustituir la imagen"))
+            origin = {"node": img["id"], "document": self.path}
+        else:
+            src, _ = QFileDialog.getOpenFileName(self, "Convertir en vector", "",
+                                                 "Imágenes (*.png *.jpg *.jpeg *.webp *.gif *.bmp *.tif *.tiff "
+                                                 "*.arw *.nef *.cr2 *.cr3 *.dng *.raf *.orf *.rw2 *.heic *.avif)")
+            if not src:
+                return
+            actions = (("insert", "Insertar en el documento"),)
+            origin = {"document": self.path}
+        action, job_id = VU.convert_to_vector(self, src, "vector", actions, origin=origin)
+        if action:
+            self.insert_vectorized(job_id, replace=img if action == "replace" else None, over=img)
+
+    def insert_vectorized(self, job_id: str, replace: dict | None = None, over: dict | None = None) -> str | None:
+        """Coloca el resultado de un trabajo del motor como grupo nativo: encima de la imagen `over` (mismo
+        tamaño y sitio) o, sin ella, centrado en la vista y encajado en la mesa de trabajo."""
+        from ai_core.vectorize import engine as VE
+        from ai_core.vectorize import profiles as P
+        eng = VE.get_engine()
+        try:
+            g, rep = eng.import_as(job_id, "vector_nodes", module="vector")
+        except (ValueError, OSError) as e:
+            QMessageBox.warning(self, "Convertir en vector", str(e))
+            return None
+        rec = eng.record(job_id) or {}
+        g["name"] = f"Vectorizado · {P.get(rec.get('profile', P.DEFAULT)).name}"
+        g["vectorized"] = {"job": job_id, "source": rec.get("source", {}).get("path", ""),
+                           "profile": rec.get("profile"), "provider": rec.get("provider")}
+        g.pop("_size", None)
+        c = self.canvas
+        if over is not None:
+            _n, par, idx = VM.find(self.doc, over["id"])
+            parent_id, index = par["id"], idx + 1
+            target = VG.world_bbox(self.doc, over["id"])
+            Pm = VG.parent_matrix(self.doc, over["id"])
+        else:
+            parent_id, index = c.active_layer, None
+            lay, _, _ = VM.find(self.doc, c.active_layer)
+            Pm = lay.get("transform", VM.IDENTITY)
+            wx, wy = c.to_world(c.width() / 2, c.height() / 2)
+            k = c.current_artboard()
+            if k >= 0:
+                a = self.doc["artboards"][k]
+                tw, th = a["w"] * 0.8, a["h"] * 0.8
+            else:
+                tw = th = 800.0
+            target = (wx - tw / 2, wy - th / 2, wx + tw / 2, wy + th / 2)
+
+        def fn(tx):
+            g["transform"] = VG.mul(VG.inv(Pm), g.get("transform", VM.IDENTITY))
+            VO.add_node(tx, self.doc, g, parent_id, index)
+            b = VG.world_bbox(self.doc, g["id"])
+            if b and target and b[2] > b[0] and b[3] > b[1]:
+                s = min((target[2] - target[0]) / (b[2] - b[0]), (target[3] - target[1]) / (b[3] - b[1]))
+                if over is None:
+                    s = min(1.0, s)
+                M = VG.mul_all(VG.translate((target[0] + target[2]) / 2, (target[1] + target[3]) / 2),
+                               VG.scale(s), VG.translate(-(b[0] + b[2]) / 2, -(b[1] + b[3]) / 2))
+                VO.transform_world(tx, self.doc, [g["id"]], M, bake=False)
+            if replace is not None:
+                VO.delete(tx, self.doc, [replace["id"]])
+        c.do("Convertir en vector", fn)
+        c.set_selection([g["id"]])
+        msg = "Vectorizado: " + rep.summary()
+        if rep.ignored:
+            msg += " (lo ignorado no se edita aquí; el SVG completo queda en el trabajo)"
+        self.st_msg.setText(msg)
+        return g["id"]
 
     def _store_asset(self, path: str) -> str:
         """Copia la imagen junto a los documentos: así el documento no se rompe si mueves el original."""
