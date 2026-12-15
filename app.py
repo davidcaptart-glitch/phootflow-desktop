@@ -16,7 +16,7 @@ from PySide6.QtCore import QByteArray, QRectF, QSettings, QSize, Qt, QThread, QT
 from PySide6.QtGui import (QColor, QDesktopServices, QFont, QIcon, QImage, QKeySequence, QPainter, QPainterPath,
                            QPen, QPixmap, QShortcut)
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QComboBox, QDialog, QDoubleSpinBox,
-                               QFileDialog,
+                               QFileDialog, QInputDialog,
                                QFrame, QHBoxLayout, QLabel, QLineEdit, QListView, QListWidget,
                                QListWidgetItem, QMainWindow, QMessageBox, QProgressBar, QProgressDialog, QPushButton, QScrollArea,
                                QSizePolicy, QSpinBox, QSplitter, QStyle, QStyledItemDelegate, QVBoxLayout, QWidget)
@@ -3348,7 +3348,7 @@ def main():
         pass
     arg = SF.session_arg(sys.argv)
     if arg:
-        QTimer.singleShot(0, lambda: m.open_session_file(arg))
+        QTimer.singleShot(0, lambda w=m: w.open_session_file(arg))  # su propia referencia: luego va «del m»
     LIC.watch(m)
     code = app.exec()
     del m
