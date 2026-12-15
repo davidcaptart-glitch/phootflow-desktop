@@ -267,6 +267,14 @@ def paint_node(p: QPainter, n: dict, opacity: float = 1.0, skip: set | None = No
     if t == "group":
         for c in n.get("children", ()):
             paint_node(p, c, op, skip)
+        if n.get("symmetry"):  # simetría en vivo: las copias se pintan, no son nodos (vector_symmetry)
+            import vector_symmetry as VSY
+            for m in VSY.transforms(n["symmetry"]):
+                p.save()
+                p.setTransform(qtransform(m), True)
+                for c in n.get("children", ()):
+                    paint_node(p, c, op, skip)
+                p.restore()
     elif t == "image":
         p.setOpacity(op)
         img = image_for(n["href"])

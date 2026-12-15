@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QColorDialog, QComb
 
 import flow_assets as FA
 import flow_history as FH
+import flow_merge as MG
 import flow_model as FM
 import flow_render as FR
 import flow_share as SH
@@ -507,6 +508,8 @@ class Canvas(QWidget):
                 for el in els:
                     el["x"] += dx2
                     el["y"] += dy2
+            if any(el.get("wrap") or el.get("wrap_ex") or el.get("story") for el in els):
+                FT.reflow(self.doc)         # el texto se aparta (o se recoloca) mientras se arrastra
             self.update()
         elif kind == "resize":
             _, h, p0, orig = self._drag
@@ -532,8 +535,8 @@ class Canvas(QWidget):
             el.update(x=x, y=y, w=max(1.0, w), h=max(1.0, hh))
             if el["type"] == "text":
                 el["h"] = max(el["h"], 1.0)
-                if el.get("story"):         # el texto se reparte mientras se arrastra
-                    FT.reflow(self.doc)
+            if el.get("story") or el.get("wrap") or el.get("wrap_ex"):     # el texto se reparte en vivo
+                FT.reflow(self.doc)
             self.update()
 
     def _snap(self, els) -> tuple[float, float]:
@@ -1476,6 +1479,7 @@ class FlowView(QWidget):
         m.addAction("Sección…", self._page_section)
         m.addAction("Notas de la página…", self._page_notes)
         m.addAction("Avance automático al presentar…", self._page_advance)
+        m.addAction("Combinar datos desde una hoja…", self.merge_dialog)
         m.addAction("Abrir esta página en Graphics", self.send_to_graphics)
         m.exec(self.pages_list.mapToGlobal(pos))
 
@@ -1620,7 +1624,9 @@ class FlowView(QWidget):
                   self.unlink_selected),
                  ("Continuar en páginas", "Añade páginas con marcos en columnas hasta que quepa el texto "
                                           "desbordado (+ rojo)", self.autoflow_selected),
-                 ("Estilos de texto…", "Estilos de párrafo y de carácter del documento", self.styles_dialog))
+                 ("Estilos de texto…", "Estilos de párrafo y de carácter del documento", self.styles_dialog),
+                 ("Combinar datos…", "Una hoja (CSV o Excel) genera una versión por fila: {{Campo}} en los "
+                                     "textos y «Campo de foto» en los marcos", self.merge_dialog))
         for n, (t, tip, fn) in enumerate(items):
             b = _btn(t, "small", tip)
             b.clicked.connect(fn)
@@ -1754,6 +1760,19 @@ class FlowView(QWidget):
         left = [st for st in stories if st.get("overflow")]
         QMessageBox.information(self, "Flow", f"{added} página(s) añadida(s)."
                                 + (" Aún queda texto: un marco es demasiado pequeño para una línea." if left else ""))
+
+    def merge_dialog(self):
+        if not self.doc:
+            return
+        self.save_now()
+        dlg = MergeDialog(self)
+        if dlg.exec() and dlg.result_doc is not None:
+            doc = dlg.result_doc
+            self.load_doc(doc, FS.doc_path(self.cfg_dir, doc["id"]))
+            self.save_now()
+            if dlg.warnings:
+                QMessageBox.information(self, "Combinar datos", "\n".join(dlg.warnings[:15])
+                                        + (f"\n… y {len(dlg.warnings) - 15} más" if len(dlg.warnings) > 15 else ""))
 
     def styles_dialog(self):
         if self.doc:
@@ -2008,6 +2027,23 @@ class FlowView(QWidget):
         f.addRow("Ancho · alto", rowwh)
         f.addRow("Giro", self.p_rot)
         f.addRow("Opacidad", self.p_op)
+        self.wrap_row = QWidget()
+        wr = QHBoxLayout(self.wrap_row)
+        wr.setContentsMargins(0, 0, 0, 0)
+        self.p_wrap = QComboBox()
+        for k, n in FT.WRAP_MODES.items():
+            self.p_wrap.addItem(n, k)
+        self.p_wrap.setToolTip("Los textos de la página rodean este objeto (la forma: elipses y marcos redondos)")
+        self.p_wrap.activated.connect(lambda _: self._set_prop("wrap", self.p_wrap.currentData() or None,
+                                                               "Texto alrededor"))
+        self.p_wgap = QDoubleSpinBox()
+        self.p_wgap.setRange(0, 5000)
+        self.p_wgap.setDecimals(1)
+        self.p_wgap.setToolTip("Separación entre el objeto y el texto")
+        self.p_wgap.editingFinished.connect(self._set_wrap_gap)
+        wr.addWidget(self.p_wrap, 1)
+        wr.addWidget(self.p_wgap)
+        f.addRow("Texto alrededor", self.wrap_row)
         v.addLayout(f)
         # texto
         self.text_box = QFrame()
@@ -2145,6 +2181,12 @@ class FlowView(QWidget):
         for b in (self.b_update_link, self.b_relink, self.b_embed):
             row.addWidget(b)
         af.addLayout(row)
+        self.p_field = QLineEdit()
+        self.p_field.setPlaceholderText("Campo de foto (combinar datos)")
+        self.p_field.setToolTip("Columna de la hoja con la foto de cada registro (ruta relativa a la hoja o completa)")
+        self.p_field.editingFinished.connect(
+            lambda: self._set_prop("field", self.p_field.text().strip() or None, "Campo de foto"))
+        af.addWidget(self.p_field)
         v.addWidget(self.asset_box)
         # alinear y ordenar
         v.addWidget(_label("ALINEAR Y ORDENAR", "blockTitle"))
@@ -2211,6 +2253,13 @@ class FlowView(QWidget):
         self.p_op.setEnabled(bool(sel))
         self.p_rot.setValue(el.get("rot", 0.0) if el else 0)
         self.p_op.setValue(round(float(sel[0].get("opacity", 1.0)) * 100) if sel else 100)
+        can_wrap = bool(el and el["type"] not in ("text", "connector"))
+        self.wrap_row.setEnabled(can_wrap)
+        if can_wrap:
+            self.p_wrap.setCurrentIndex(max(0, self.p_wrap.findData(el.get("wrap") or "")))
+            self.p_wgap.setSuffix(f" {unit}")
+            self.p_wgap.setValue(cv(FT.wrap_gap(self.doc, el)))
+            self.p_wgap.setEnabled(bool(el.get("wrap")))
         is_text = bool(el and el["type"] == "text")
         self.text_box.setVisible(is_text)
         if is_text:
@@ -2262,6 +2311,7 @@ class FlowView(QWidget):
         is_img = bool(el and el["type"] == "image")
         self.asset_box.setVisible(is_img)
         if is_img:
+            self.p_field.setText(el.get("field") or "")
             if rec:
                 st = FA.link_status(rec)
                 self.p_asset.setText(f"{rec['name']}\n{FA.MODULES.get(rec['module'], '')} · "
@@ -2349,6 +2399,14 @@ class FlowView(QWidget):
                 el["from"], el["to"] = el["to"], el["from"]
         self.commit("Invertir conector")
         self.canvas.update()
+
+    def _set_wrap_gap(self):
+        if self._loading:
+            return
+        v = self.p_wgap.value()
+        if self.doc.get("unit") == "mm":
+            v = G.mm_to_px(v, self.doc["dpi"])
+        self._set_prop("wrap_gap", round(v, 2), "Separación del texto")
 
     def _set_text_size(self):
         self._set_prop("size", self.p_size.value(), "Tamaño de texto")
@@ -2559,7 +2617,7 @@ class FlowView(QWidget):
         for pg in self.doc["pages"]:
             if any(e.get("type") == "connector" for e in pg["elements"]):
                 FM.refresh_connectors(pg)
-        if self.doc.get("stories"):
+        if self.doc.get("stories") or FT.has_wraps(self.doc):
             FT.reflow(self.doc)
         if self.hist.commit(self.doc, label, key or None):
             self._update_state()
@@ -4473,3 +4531,112 @@ class StoryEditor(QDialog):
         self.info.setText(f"{len(t.split())} palabras · {len(t)} caracteres · en {len(self.story['frames'])} "
                           f"marco(s)" + (f" · al abrir cabía el {100 * shown // total} %"
                                          if self.story.get("overflow") else ""))
+
+
+# ---------------------------------------------------------------------- combinar datos
+class MergeDialog(QDialog):
+    """Elegir la hoja, ver sus columnas y qué campos usa la plantilla, y crear el documento combinado."""
+
+    def __init__(self, view: "FlowView"):
+        super().__init__(view)
+        self.view, self.doc = view, view.doc
+        self.columns, self.rows, self.path = [], [], ""
+        self.result_doc, self.warnings = None, []
+        self.setWindowTitle("Combinar datos")
+        self.resize(720, 560)
+        v = QVBoxLayout(self)
+        intro = _label("Una fila de la hoja = una versión del diseño (invitaciones, credenciales, diplomas, "
+                       "tarjetas…). En los textos escribe <b>{{Nombre}}</b> con el nombre de la columna; en un marco "
+                       "de foto, pon la columna en «Campo de foto». Se crea un documento nuevo: este no cambia.",
+                       "meta")
+        intro.setWordWrap(True)
+        v.addWidget(intro)
+        h = QHBoxLayout()
+        self.file_lbl = _label("Ninguna hoja elegida", "meta")
+        h.addWidget(self.file_lbl, 1)
+        b = _btn("Elegir hoja…", "small", "CSV (coma, punto y coma o tabulador) o Excel .xlsx (primera hoja)")
+        b.clicked.connect(self.choose)
+        h.addWidget(b)
+        v.addLayout(h)
+        self.table = QTreeWidget()
+        self.table.setStyleSheet(TREE_QSS)
+        self.table.setRootIsDecorated(False)
+        v.addWidget(self.table, 1)
+        self.fields_lbl = _label("", "meta")
+        self.fields_lbl.setWordWrap(True)
+        v.addWidget(self.fields_lbl)
+        form = QFormLayout()
+        self.which = QComboBox()
+        self.which.addItem(f"Solo la página actual ({view.page + 1})", "current")
+        self.which.addItem(f"Todas las páginas ({len(self.doc['pages'])}) por registro", "all")
+        self.which.currentIndexChanged.connect(self._refresh)
+        form.addRow("Plantilla", self.which)
+        g = QHBoxLayout()
+        self.cols, self.grows = QSpinBox(), QSpinBox()
+        for sb in (self.cols, self.grows):
+            sb.setRange(1, 12)
+            sb.valueChanged.connect(self._refresh)
+            g.addWidget(sb)
+        g.insertWidget(1, QLabel("×"))
+        g.addWidget(_label("(columnas × filas; el diseño de un registro va en la primera celda)", "meta"), 1)
+        form.addRow("Registros por página", g)
+        v.addLayout(form)
+        self.summary = _label("", "meta")
+        v.addWidget(self.summary)
+        bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        self.ok = bb.button(QDialogButtonBox.Ok)
+        self.ok.setText("Crear documento")
+        bb.accepted.connect(self.run)
+        bb.rejected.connect(self.reject)
+        v.addWidget(bb)
+        self._refresh()
+
+    def pages(self):
+        return [self.view.page] if self.which.currentData() == "current" else None
+
+    def load(self, path: str):
+        try:
+            self.columns, self.rows = MG.read_table(path)
+        except Exception as ex:
+            return QMessageBox.warning(self, "Combinar datos", f"No se pudo leer la hoja:\n{ex}")
+        self.path = path
+        self.file_lbl.setText(f"{os.path.basename(path)} · {len(self.rows)} registros · {len(self.columns)} columnas")
+        self.table.clear()
+        self.table.setColumnCount(len(self.columns))
+        self.table.setHeaderLabels(self.columns)
+        for r in self.rows[:200]:
+            self.table.addTopLevelItem(QTreeWidgetItem([r[c] for c in self.columns]))
+        self._refresh()
+
+    def choose(self):
+        path, _ = QFileDialog.getOpenFileName(self, "Hoja de datos", "", "Hojas (*.csv *.txt *.xlsx *.xlsm)")
+        if path:
+            self.load(path)
+
+    def _refresh(self):
+        per = self.cols.value() * self.grows.value()
+        self.which.setEnabled(per == 1)
+        if per > 1:
+            self.which.setCurrentIndex(0)
+        t, im = MG.fields_in(self.doc, self.pages())
+        used = sorted(t | im)
+        have = {MG._key(c) for c in self.columns}
+        if used:
+            txt = "Campos de la plantilla: " + ", ".join(
+                f"<b>{f}</b>" if not self.columns or f in have else f"<span style='color:#e5484d'>{f} (no está)</span>"
+                for f in used)
+        else:
+            txt = "<span style='color:#e8b04a'>La plantilla no tiene campos: escribe {{Columna}} en un texto.</span>"
+        self.fields_lbl.setText(txt)
+        n = len(self.rows)
+        pages = -(-n // per) if per > 1 else n * (1 if self.pages() else len(self.doc["pages"]))
+        self.summary.setText(f"Saldrán {pages} página(s)." if n else "")
+        self.ok.setEnabled(bool(n) and pages <= MG.MAX_PAGES)
+
+    def run(self):
+        try:
+            self.result_doc, self.warnings = MG.merge(self.doc, self.rows, os.path.dirname(self.path), self.pages(),
+                                                      self.cols.value(), self.grows.value())
+        except ValueError as ex:
+            return QMessageBox.information(self, "Combinar datos", str(ex))
+        self.accept()

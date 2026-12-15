@@ -446,8 +446,59 @@ def _estimate(el: dict, text: str) -> int:
     return len(text)
 
 
+# ------------------------------------------------------------------ texto que rodea objetos
+WRAP_MODES = {"": "No", "box": "Rodear la caja", "shape": "Rodear la forma"}
+
+
+def wrap_gap(doc: dict, el: dict) -> float:
+    """Separación entre el objeto y el texto (px del documento): la suya o 3 mm / 16 px."""
+    if el.get("wrap_gap") is not None:
+        return float(el["wrap_gap"])
+    return G.mm_to_px(3.0, doc.get("dpi", G.PRINT_DPI)) if doc.get("unit") == "mm" else 16.0
+
+
+def update_wraps(doc: dict) -> bool:
+    """Pone en cada texto de una página (`wrap_ex`) los objetos de esa página que el texto debe rodear: fotos,
+    formas y lo que tenga `wrap` (de su maestra también). Elipses y marcos redondos por su forma con «shape».
+    Devuelve si algo cambió."""
+    changed = False
+    for i, pg in enumerate(doc["pages"]):
+        m = FM.master(doc, pg.get("master"))
+        wrappers = [e for e in (m["elements"] if m else []) + pg["elements"]
+                    if e.get("wrap") and not e.get("hidden") and e.get("type") != "text"]
+        for t in pg["elements"]:
+            if t.get("type") != "text":
+                continue
+            ex = []
+            if wrappers and abs(t.get("rot", 0.0)) < 0.01:
+                for w in wrappers:
+                    g = wrap_gap(doc, w)
+                    b = G.bbox(w)
+                    x0, y0, x1, y1 = b[0] - g - t["x"], b[1] - g - t["y"], b[2] + g - t["x"], b[3] + g - t["y"]
+                    if x1 <= 0 or y1 <= 0 or x0 >= t["w"] or y0 >= t["h"]:
+                        continue
+                    round_ = w.get("wrap") == "shape" and abs(w.get("rot", 0.0)) < 0.01 and (
+                        w.get("shape") == "ellipse" or float(w.get("radius", 0)) >= min(w["w"], w["h"]) / 2 - 0.5)
+                    ex.append([round(x0, 2), round(y0, 2), round(x1, 2), round(y1, 2), 1 if round_ else 0])
+            if ex != (t.get("wrap_ex") or []):
+                changed = True
+                if ex:
+                    t["wrap_ex"] = ex
+                else:
+                    t.pop("wrap_ex", None)
+                if not t.get("story"):     # un texto suelto crece para que quepa lo que el objeto empuja
+                    t["h"] = max(t["h"], G.text_height(t))
+    return changed
+
+
+def has_wraps(doc: dict) -> bool:
+    return any(e.get("wrap") or e.get("wrap_ex") for pg in doc["pages"] + doc["masters"] for e in pg["elements"])
+
+
 def reflow(doc: dict) -> None:
     """Reparte el texto de cada historia por sus marcos, en orden. Marca `overflow` si sobra."""
+    if has_wraps(doc):
+        update_wraps(doc)
     if not doc.get("stories"):
         return
     _prune(doc)

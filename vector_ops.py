@@ -371,3 +371,31 @@ def move_into(tx, doc: dict, ids, parent_id: str, index: int) -> list[str]:
         if target is not root:
             tx.set(n, "transform", VG.mul(Pi, W))
     return [n["id"] for n, _ in moving]
+
+
+# ------------------------------------------------------------------ simetría en vivo (vector_symmetry)
+
+def set_symmetry(tx, doc: dict, group_id: str, sym: dict | None) -> None:
+    """Pone (o quita, con None) la simetría de un grupo o capa. Las copias se pintan; no son nodos."""
+    import vector_symmetry as VSY
+    g, _, _ = VM.find(doc, group_id)
+    if g is None or g.get("type") != "group":
+        raise ValueError("La simetría va en un grupo o en una capa")
+    sym = VSY.normalize(sym)
+    if sym is None:
+        tx.unset(g, "symmetry")
+    else:
+        tx.set(g, "symmetry", sym)
+
+
+def expand_symmetry(tx, doc: dict, group_id: str) -> list[str]:
+    """Convierte las copias en nodos de verdad y quita la simetría. Devuelve los ids nuevos."""
+    import vector_symmetry as VSY
+    g, _, _ = VM.find(doc, group_id)
+    if g is None or not VSY.has(g):
+        return []
+    new = VSY.expanded_children(g)
+    for c in new:
+        tx.append(g["children"], c)
+    tx.unset(g, "symmetry")
+    return [c["id"] for c in new]

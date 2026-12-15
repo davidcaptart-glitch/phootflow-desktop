@@ -240,9 +240,18 @@ def _node_svg(n: dict, out: list[str], ind: str, embed: bool, base_dir: str, out
         extra = ""
         if n.get("layer"):
             extra = f' inkscape:groupmode="layer" inkscape:label={quoteattr(n.get("name", ""))}'
+        import vector_symmetry as VSY
+        sym = VSY.to_attr(n.get("symmetry"))
+        if sym:
+            extra += f" {VSY.ATTR}={quoteattr(sym)}"
         out.append(f"{ind}<g{c}{extra}>")
         for ch in n.get("children", ()):
             _node_svg(ch, out, ind + "  ", embed, base_dir, outline, defs)
+        for m in (VSY.transforms(n["symmetry"]) if sym else ()):  # copias visibles en cualquier programa
+            out.append(f'{ind}  <g data-pf-symcopy="1"{_matrix(m)}>')
+            for ch in n.get("children", ()):
+                _node_svg(dict(ch, id=ch["id"] + "-sym"), out, ind + "    ", embed, base_dir, outline, defs)
+            out.append(f"{ind}  </g>")
         out.append(f"{ind}</g>")
         return
     if t == "image":
@@ -806,10 +815,16 @@ class _Importer:
         tf = parse_transform(el.get("transform"))
         node = None
         if tag in ("g", "a", "switch"):
+            if el.get("data-pf-symcopy"):  # copias de una simetría nuestra: las rehace la propia simetría
+                return None
             kids = [c for c in (self.convert(ch, p, depth + 1) for ch in el) if c is not None]
             if not kids:
                 return None
             node = VM.group(kids, name=el.get(f"{{{INKSCAPE}}}label") or el.get("data-name") or el.get("id") or "")
+            import vector_symmetry as VSY
+            sym = VSY.from_attr(el.get(VSY.ATTR))
+            if sym:
+                node["symmetry"] = sym
         elif tag == "svg":  # <svg> anidado: su x/y como traslación
             kids = [c for c in (self.convert(ch, p, depth + 1) for ch in el) if c is not None]
             if not kids:

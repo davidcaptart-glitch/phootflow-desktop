@@ -17,7 +17,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 app = QApplication.instance() or QApplication([])
 
-from PySide6.QtCore import QPoint, Qt  # noqa: E402
+from PySide6.QtCore import QPoint, QPointF, Qt  # noqa: E402
 from PySide6.QtWidgets import QTreeWidget  # noqa: E402
 from PySide6.QtGui import QColor  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
@@ -1219,6 +1219,272 @@ class BrushToolTest(unittest.TestCase):
         h = self.v.host
         self.assertFalse(h.restore("AAAA"))  # distribución de antes de los pinceles: se usa la de fábrica
         self.assertTrue(h.restore(h.state()))
+
+
+class RetouchTest(unittest.TestCase):
+    """Retoque de líneas: borrador de zona, de línea entera y hasta el cruce; corregir grosor; simplificar."""
+
+    def setUp(self):
+        import vector_brush
+        import vector_retouch
+        self.B, self.R = vector_brush, vector_retouch
+        self.d = VM.new_document(400, 400)
+        self.lay = VM.layers(self.d)[0]
+        self.h = VH.History()
+
+    def add(self, *ns):
+        self.lay["children"].extend(ns)
+        VM.normalize(self.d)
+        return ns
+
+    def run_tx(self, fn, *a):
+        tx = self.h.begin("t")
+        out = fn(tx, self.d, *a)
+        tx.commit()
+        return out
+
+    def of(self, t):
+        return [n for n in self.lay["children"] if n["type"] == t]
+
+    def test_erase_area_splits_and_undoes(self):
+        b, = self.add(VM.brush_stroke([[0, 100, 1], [200, 100, 1], [400, 100, 1]], 10,
+                                      self.B.node_brush(self.B.PRESETS["gpen"])))
+        self.assertEqual(self.run_tx(self.R.erase_circle, 100, 100, 10), 1)
+        pcs = self.of("brush")
+        self.assertEqual(len(pcs), 2)
+        ends = sorted((round(p["pts"][0][0]), round(p["pts"][-1][0])) for p in pcs)
+        self.assertEqual(ends[0][0], 0)
+        self.assertAlmostEqual(ends[0][1], 100 - 12.5, delta=1)  # radio + medio grosor / 2
+        self.assertAlmostEqual(ends[1][0], 100 + 12.5, delta=1)
+        self.assertEqual(ends[1][1], 400)
+        self.assertEqual(pcs[0]["style"], b["style"])
+        self.assertNotEqual(pcs[0]["id"], b["id"])
+        self.h.undo()
+        self.assertEqual(self.lay["children"], [b])
+        # lo que no toca, no cambia (ni se registra)
+        self.assertEqual(self.run_tx(self.R.erase_circle, 100, 300, 10), 0)
+        self.assertEqual(self.lay["children"], [b])
+
+    def test_paths_keep_exact_curves_and_filled_shapes_are_safe(self):
+        curve = VM.path(VG.fit_curve([(x, 200 + 50 * math.sin(x / 40)) for x in range(0, 400, 5)], 0.5),
+                        VM.style(fill=None, stroke="#000000", stroke_w=2))
+        sq = VM.path([{"nodes": [VM.corner(50, 250), VM.corner(150, 250), VM.corner(150, 350),
+                                 VM.corner(50, 350)], "closed": True}], VM.style(fill=None, stroke="#000000"))
+        filled = VM.rect(250, 250, 100, 100, st=VM.style(fill="#FF0000"))
+        self.add(curve, sq, filled)
+        x = 200
+        y = 200 + 50 * math.sin(x / 40)
+        self.run_tx(self.R.erase_circle, x, y, 6)
+        parts = [n for n in self.of("path") if n is not sq and len(n["subs"][0]["nodes"]) and n["subs"][0]["nodes"]
+                 [0]["p"][1] > 140 and not n["subs"][0]["closed"] and n["subs"][0]["nodes"][0]["p"][0] < 300]
+        self.assertGreaterEqual(len([n for n in self.of("path") if n.get("subs") and
+                                     n["subs"][0]["nodes"][0]["p"][0] < 1]), 1)
+        # los trozos siguen la curva de antes (puntos de la curva nueva sobre la original)
+        for n in parts:
+            for seg in VG.segments(n["subs"][0]):
+                px, py = VG.cubic_point(seg, 0.5)
+                self.assertAlmostEqual(py, 200 + 50 * math.sin(px / 40), delta=1.0)
+        # un cuadrado sin relleno se abre por donde se borra
+        self.run_tx(self.R.erase_circle, 100, 250, 8)
+        opened = [n for n in self.of("path") if len(n["subs"][0]["nodes"]) == 6]
+        self.assertEqual(len(opened), 1)
+        self.assertFalse(opened[0]["subs"][0]["closed"])
+        # una forma rellena no se toca
+        self.assertEqual(self.run_tx(self.R.erase_circle, 300, 340, 10), 0)
+        self.assertIn(filled, self.lay["children"])
+
+    def test_erase_to_cross_and_whole_line(self):
+        h1 = VM.brush_stroke([[0, 100, 1], [400, 100, 1]], 6, self.B.node_brush(self.B.PRESETS["marker"]))
+        h2 = VM.brush_stroke([[0, 300, 1], [400, 300, 1]], 6, self.B.node_brush(self.B.PRESETS["marker"]))
+        v = VM.line(200, 0, 200, 400)
+        self.add(h1, h2, v)
+        # clic en el sobrante de arriba de la vertical: se va hasta el primer cruce
+        self.assertTrue(self.run_tx(self.R.erase_to_cross, 200, 40, 3))
+        ln, = self.of("line")
+        self.assertAlmostEqual(min(ln["y1"], ln["y2"]), 100, delta=0.5)
+        self.assertAlmostEqual(max(ln["y1"], ln["y2"]), 400, delta=0.5)
+        # clic entre los dos cruces: solo ese tramo
+        self.run_tx(self.R.erase_to_cross, 200, 200, 3)
+        spans = sorted((round(min(n["y1"], n["y2"])), round(max(n["y1"], n["y2"]))) for n in self.of("line"))
+        self.assertEqual(spans, [(300, 400)])
+        # en un trazo de pincel: del extremo hasta el cruce con lo que queda de la vertical
+        self.run_tx(self.R.erase_to_cross, 380, 300, 3)
+        b = [n for n in self.of("brush") if abs(n["pts"][0][1] - 300) < 1]
+        self.assertEqual(len(b), 1)
+        self.assertAlmostEqual(max(p[0] for p in b[0]["pts"]), 200, delta=0.6)
+        # línea entera: todo lo que toca desaparece
+        self.assertEqual(self.run_tx(self.R.erase_lines, 100, 100, 4), 1)
+        self.assertNotIn(h1, self.lay["children"])
+
+    def test_width_and_simplify(self):
+        R, B = self.R, self.B
+        n = VM.brush_stroke([[0, 0, 1], [100, 0, 1], [200, 0, 1]], 10, B.node_brush(B.PRESETS["marker"]))
+        # presión plana con margen: misma forma, pero se puede engordar por encima del máximo
+        b, pts, size = R.flat_pressure(dict(n, pts=R.densify(n)))
+        self.assertEqual((b["min"], size), (0.0, 20.0))
+        before = B.outline(pts, size, b)[0]
+        self.assertAlmostEqual(float(before[:, 1].max() - before[:, 1].min()), 10, delta=0.6)
+        for _ in range(6):
+            R.adjust_width(pts, VM.IDENTITY, 100, 0, 30, 0.6)
+        pts2, size2 = R.fit_size(pts, size, b)
+        out = B.outline(pts2, size2, b)[0]
+        self.assertGreater(float(out[:, 1].max() - out[:, 1].min()), 14)  # en el centro, más gordo
+        self.assertAlmostEqual(max(p for *_, p in pts2), 1.0)
+        ends = [p for x, _y, p in pts2 if x < 20]
+        self.assertLess(max(ends), 0.75)  # lejos del retoque, igual que antes
+        # adelgazar no pasa de cero
+        R.adjust_width(pts, VM.IDENTITY, 100, 0, 30, -1.0)
+        self.assertTrue(all(p >= 0 for *_, p in pts))
+        # simplificar: menos nodos, misma forma
+        wav = VM.path(VG.fit_curve([(x, 50 * math.sin(x / 30)) for x in range(0, 400, 2)], 0.05),
+                      VM.style(fill=None, stroke="#000000"))
+        vals = R.simplify_values(wav, 1.0)
+        self.assertLess(len(vals["subs"][0]["nodes"]), len(wav["subs"][0]["nodes"]))
+        for seg in VG.segments(vals["subs"][0]):
+            px, py = VG.cubic_point(seg, 0.5)
+            self.assertAlmostEqual(py, 50 * math.sin(px / 30), delta=1.5)
+        sq = VM.path([{"nodes": [VM.corner(0, 0), VM.corner(50, 0), VM.corner(100, 0), VM.corner(100, 100),
+                                 VM.corner(0, 100)], "closed": True}], VM.style(fill="#000000"))
+        s2 = R.simplify_values(sq, 1.0)["subs"][0]
+        self.assertEqual(len(s2["nodes"]), 4)  # el nodo sobrante del lado recto se va; las esquinas, no
+        self.assertTrue(s2["closed"])
+        dense = VM.brush_stroke([[x, 0, 1] for x in range(100)], 5, {})
+        self.assertEqual(len(R.simplify_values(dense, 0.5)["pts"]), 2)
+
+
+class RetouchToolTest(unittest.TestCase):
+    """Borrador y Corregir grosor en la ventana."""
+
+    def setUp(self):
+        import vector
+        import vector_brush
+        self.v = vector.VectorView(tempfile.mkdtemp())
+        self.v.resize(1400, 860)
+        self.v.show()
+        QApplication.processEvents()
+        _plain(self.v.doc)
+        self.c = self.v.canvas
+        lay = VM.layers(self.v.doc)[0]
+        self.h = VM.brush_stroke([[60, 200, 1], [700, 200, 1]], 9, vector_brush.node_brush(vector_brush.PRESETS["gpen"]))
+        self.vv = VM.brush_stroke([[300, 60, 1], [300, 560, 1]], 9, vector_brush.node_brush(vector_brush.PRESETS["gpen"]))
+        self.c.do("x", lambda tx: [VO.add_node(tx, self.v.doc, n, lay["id"]) for n in (self.h, self.vv)])
+        self.c.set_zoom(1.0)
+        QApplication.processEvents()
+
+    def tearDown(self):
+        self.v.shutdown()
+        self.v.close()
+
+    def drag(self, pts, mods=Qt.NoModifier):
+        c = self.c
+        s = [c.to_screen(*p) for p in pts]
+        QTest.mousePress(c, Qt.LeftButton, mods, QPoint(int(s[0][0]), int(s[0][1])))
+        for x, y in s[1:]:
+            QTest.mouseMove(c, QPoint(int(x), int(y)))
+        QTest.mouseRelease(c, Qt.LeftButton, mods, QPoint(int(s[-1][0]), int(s[-1][1])))
+
+    def strokes(self):
+        return [n for n, _, _ in VM.walk(self.v.doc["root"]) if n.get("type") == "brush"]
+
+    def test_eraser_modes(self):
+        v, c = self.v, self.c
+        c.set_tool("erase")
+        QApplication.processEvents()
+        self.assertTrue(v.e_size.isVisible())
+        self.assertFalse(v.b_size.isVisible())
+        n0 = len(c.history.undo_stack)
+        self.drag([(150, 195), (160, 200), (170, 205)])
+        self.assertEqual(len(self.strokes()), 3)
+        self.assertEqual(len(c.history.undo_stack), n0 + 1)  # un arrastre = un paso
+        self.assertEqual(c.history.undo_stack[-1].label, "Borrar")
+        v._erase_mode("cross")
+        self.drag([(650, 200)])  # sobrante a la derecha del cruce
+        right = max(p[0] for n in self.strokes() for p in n["pts"] if abs(p[1] - 200) < 1)
+        self.assertAlmostEqual(right, 300, delta=1)
+        v._erase_mode("line")
+        self.drag([(300, 500)])
+        self.assertNotIn(self.vv["id"], [n["id"] for n in self.strokes()])
+        # un clic que no toca nada no deja paso en el historial
+        k = len(c.history.undo_stack)
+        self.drag([(600, 600)])
+        self.assertEqual(len(c.history.undo_stack), k)
+        # [ y ] cambian el tamaño del borrador y la barra lo enseña
+        c.setFocus()
+        QTest.keyClick(c, Qt.Key_BracketRight)
+        self.assertAlmostEqual(v.e_size.value(), c.erase_size, delta=0.6)
+        self.assertGreater(c.erase_size, 12)
+
+    def test_width_tool_and_simplify(self):
+        v, c = self.v, self.c
+        c.set_tool("width")
+        size0 = self.h["size"]
+        self.drag([(400 + t * 5, 200) for t in range(30)])
+        self.assertEqual(c.history.undo_stack[-1].label, "Corregir grosor")
+        self.assertGreater(self.h["size"], size0)  # ha engordado por encima del máximo
+        self.assertEqual(self.h["brush"]["min"], 0.0)
+        c.history.undo()
+        self.assertEqual(self.h["size"], size0)
+        self.drag([(400 + t * 5, 200) for t in range(30)], Qt.AltModifier)
+        ps = [p for *_xy, p in self.h["pts"]]
+        self.assertLess(min(ps), 0.9)  # adelgazado en el centro
+        self.assertAlmostEqual(max(ps), 1.0)  # lo demás, igual
+        self.assertAlmostEqual(self.h["size"], size0, delta=0.05)
+        # simplificar desde la barra (con lo elegido)
+        c.set_tool("select")
+        c.set_selection([self.h["id"]])
+        QApplication.processEvents()
+        self.assertTrue(v.s_tol.isVisible())
+        before = len(self.h["pts"])
+        v.s_tol.setValue(30)
+        v.simplify()
+        self.assertLess(len(self.h["pts"]), before)
+        self.assertEqual(c.history.undo_stack[-1].label, "Simplificar")
+
+
+class SymmetryDrawTest(unittest.TestCase):
+    """Con simetría en la capa activa, el trazo en curso (pincel, lápiz, pluma) se ve repetido mientras se dibuja."""
+
+    def test_preview_repeats_live(self):
+        import vector
+        import vector_symmetry as VSY
+        v = vector.VectorView(tempfile.mkdtemp())
+        try:
+            v.resize(1200, 800)
+            v.show()
+            QApplication.processEvents()
+            _plain(v.doc)
+            c = v.canvas
+            self.assertEqual(c.symmetry_screen(), [])
+            lay = VM.layers(v.doc)[0]
+            ab = v.doc["artboards"][0]
+            cx, cy = ab["x"] + ab["w"] / 2, ab["y"] + ab["h"] / 2
+            c.do("s", lambda tx: VO.set_symmetry(tx, v.doc, lay["id"], VSY.make("v", cx, cy)))
+            ts = c.symmetry_screen()
+            self.assertEqual(len(ts), 1)
+            # el espejo de pantalla manda un punto a su simétrico respecto al eje (en pantalla)
+            sx, sy = c.to_screen(cx - 100, cy + 20)
+            q = ts[0].map(QPointF(sx, sy))
+            ex, ey = c.to_screen(cx + 100, cy + 20)
+            self.assertAlmostEqual(q.x(), ex, delta=0.01)
+            self.assertAlmostEqual(q.y(), ey, delta=0.01)
+            # pintando un trazo de pincel a medias, sale en los dos lados
+            c.set_tool("brush")
+            x0, y0 = c.to_screen(cx - 200, cy)
+            QTest.mousePress(c, Qt.LeftButton, Qt.NoModifier, QPoint(int(x0), int(y0)))
+            for k in range(1, 15):
+                QTest.mouseMove(c, QPoint(int(x0 + k * 6), int(y0 + k * 4)))
+            img = c.grab().toImage()
+            px, py = c.drag["pts"][len(c.drag["pts"]) // 2][:2]
+            mx, my = c.to_screen(2 * cx - px, py)  # reflejo de un punto del trazo
+            self.assertGreater(abs(2 * cx - px - px) * c.zoom, 50)  # lejos del original
+            ox, oy = mx, my + 40  # un poco más abajo, aún en la mesa blanca
+            self.assertGreater(img.pixelColor(int(ox), int(oy)).lightness(), 240)  # y nada donde no toca
+            col = img.pixelColor(int(mx), int(my))
+            self.assertLess(col.lightness(), 200)  # hay tinta al otro lado del eje
+            QTest.mouseRelease(c, Qt.LeftButton, Qt.NoModifier, QPoint(int(x0 + 84), int(y0 + 56)))
+        finally:
+            v.shutdown()
+            v.close()
 
 
 if __name__ == "__main__":

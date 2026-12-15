@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QDoubleSpin
 
 import flow_history as FH
 import icons as I
+import tattoo.designer as TD
 import tattoo.model as TM
 import tattoo.store as TS
 import tattoo.styles as ST
@@ -87,6 +88,7 @@ class TattooView(QWidget):
     def __init__(self, cfg_dir: str, host=None):
         super().__init__()
         self.cfg = cfg_dir
+        self.host = host
         self.open_in = getattr(host, "open_from_flow", None)
         self.setStyleSheet(QSS)
         self.qs = QSettings(APP, APP)
@@ -110,6 +112,10 @@ class TattooView(QWidget):
         self.pages.addWidget(self._project_page())
         self.pages.addWidget(self._designs_page())
         self.pages.addWidget(self._styles_page())
+        self.designer = TD.DesignerPage()
+        self.designer.back.connect(self.close_designer)
+        self.pages.addWidget(self.designer)   # 3: fuera de la navegación; se entra al abrir un diseño vectorial
+        self._designing: str | None = None
         self.nav.currentRowChanged.connect(self._go)
         split.addWidget(self.nav)
         split.addWidget(self.pages)
@@ -405,7 +411,11 @@ class TattooView(QWidget):
 
     # ------------------------------------------------------------------ navegación
     def _go(self, row: int) -> None:
-        self.pages.setCurrentIndex(max(0, row))
+        if row < 0:
+            return
+        if self._designing:
+            self.close_designer(go=False)
+        self.pages.setCurrentIndex(row)
         if row == 0:
             self._fill_projects()
 
@@ -583,6 +593,8 @@ class TattooView(QWidget):
             self.saved_lbl.setText(f"No se pudo guardar: {e}")
 
     def shutdown(self) -> None:
+        if self.designer.view is not None:
+            self.close_designer(go=False)
         self.save_now()
 
     # ------------------------------------------------------------------ proyecto
@@ -618,7 +630,8 @@ class TattooView(QWidget):
             return
         try:
             d = TM.new_vector_design(self.doc, TS.designs_dir(self.cfg, self.doc["id"]), dlg.name.text(),
-                                     dlg.w.value(), dlg.h.value(), self.doc["style"])
+                                     dlg.w.value(), dlg.h.value(), self.doc["style"],
+                                     palette=ST.get(self.cfg, self.doc["style"])["tools"]["palette"])
         except (OSError, ValueError) as e:
             QMessageBox.warning(self, "TATTOO STUDIO", str(e))
             return
@@ -657,11 +670,56 @@ class TattooView(QWidget):
             QMessageBox.warning(self, "TATTOO STUDIO", "No se encuentra el archivo. Usa «Buscar el archivo…».")
             return
         env = OPEN_ENV.get(rec["kind"])
+        if env == "vector" and self.open_designer(d, rec["path"]):
+            return
         if env is None or self.open_in is None:
             QMessageBox.information(self, "TATTOO STUDIO", rec["path"])
             return
         self.save_now()
         self.open_in(env, rec["path"])
+
+    # ------------------------------------------------------------------ Designer (la VectorView del Shell)
+    def open_designer(self, d: dict, path: str) -> bool:
+        borrow = getattr(self.host, "borrow_view", None)
+        view = borrow("vector", self) if borrow else None
+        if view is None:
+            return False   # sin Shell (pruebas) o sin Vector: se abre en el entorno, como antes
+        self.save_now()
+        if not view.open_path(path):
+            self.host.return_views()
+            return False
+        self.designer.attach(view, d, ST.get(self.cfg, d["style"]), self.doc["name"])
+        self._designing = d["id"]
+        self.pages.setCurrentWidget(self.designer)
+        self.nav.blockSignals(True)
+        self.nav.clearSelection()
+        self.nav.setCurrentRow(-1)
+        self.nav.blockSignals(False)
+        return True
+
+    def release_view(self, env: str, view) -> None:
+        """El Shell recoge la vista prestada (al cambiar de entorno o desde «Volver al proyecto»)."""
+        if self.designer.view is view:
+            view.save_now()
+            self.designer.detach()
+            self._after_design()
+
+    def close_designer(self, go: bool = True) -> None:
+        if self.designer.view is not None and hasattr(self.host, "return_views"):
+            self.host.return_views()
+        elif self.designer.view is not None:
+            self.designer.view.save_now()
+            self.designer.detach()
+            self._after_design()
+        if go:
+            self.show_section("design")
+
+    def _after_design(self) -> None:
+        did, self._designing = self._designing, None
+        if did and self.doc and TM.design(self.doc, did):
+            TM.accept_change(self.doc, did)   # lo cambiado aquí no es un «archivo cambiado fuera»
+            self._changed("Editar diseño", key=f"edit-{did}")
+            self._refresh_designs(select=did)
 
     def remove_design(self) -> None:
         d = self._cur_design()

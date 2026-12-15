@@ -1813,6 +1813,41 @@ def list_prefix(el: dict, n: int) -> str:
     return "•\u2002" if kind == "bullet" else (f"{n}.\u2002" if kind == "number" else "")
 
 
+def _wrap_slot(ex, x, width, y, band, min_w):
+    """Hueco de una línea de texto que rodea objetos (`el["wrap_ex"]`, lo pone Flow): devuelve (x, ancho, y).
+    Cada objeto es [x0, y0, x1, y1, forma] en coordenadas del texto (forma 1 = elipse inscrita en la caja). Se
+    toma el hueco libre más ancho de la línea; si ninguno llega a `min_w`, la línea baja hasta pasar el objeto."""
+    import math
+    for _ in range(400):
+        blocked = []
+        for x0, y0, x1, y1, *k in ex:
+            if y1 <= y or y0 >= y + band:
+                continue
+            if k and k[0] == 1:          # elipse: lo más ancho que ocupa dentro de la franja de la línea
+                cx, cy, rx, ry = (x0 + x1) / 2, (y0 + y1) / 2, (x1 - x0) / 2, max((y1 - y0) / 2, 1e-6)
+                yy = min(max(cy, y), y + band)
+                dx = rx * math.sqrt(max(0.0, 1 - ((yy - cy) / ry) ** 2))
+                blocked.append((cx - dx, cx + dx))
+            else:
+                blocked.append((x0, x1))
+        if not blocked:
+            return x, max(1.0, width - x), y
+        free, pos = [], x
+        for a, b in sorted(blocked):
+            if a > pos:
+                free.append((pos, min(a, width)))
+            pos = max(pos, b)
+        if pos < width:
+            free.append((pos, width))
+        free = [(a, b) for a, b in free if b - a >= min_w]
+        if free:
+            a, b = max(free, key=lambda f: (f[1] - f[0], -f[0]))
+            return a, b - a, y
+        below = [y1 for x0, y0, x1, y1, *k in ex if y0 < y + band and y1 > y]
+        y = max(y + 1.0, min(below)) if below else y + band
+    return x, max(1.0, width - x), y
+
+
 def _text_layout(el, scale=1.0):
     """Maquetado del texto con interlineado; devuelve (QTextLayout por párrafo, altura total).
     Con tramos, cada uno con su formato (QTextLayout.FormatRange); con lista, viñeta o número y sangría francesa."""
@@ -1827,6 +1862,7 @@ def _text_layout(el, scale=1.0):
     rich = any(len(r) > 1 for r in text_runs(el))   # algún tramo con formato propio
     sized = rich and any(r.get("k") for r in text_runs(el))
     hanging = el.get("list") and el.get("align", "center") in ("left", "justify")
+    ex = [[v * scale if i < 4 else v for i, v in enumerate(e)] for e in el.get("wrap_ex") or []]
     lays, y, n = [], 0.0, 0
     for segs in _paragraphs(el):
         text = "".join(t for t, _ in segs)
@@ -1852,7 +1888,11 @@ def _text_layout(el, scale=1.0):
             if not ln.isValid():
                 break
             x = 0.0 if first else indent
-            ln.setLineWidth(max(1.0, width - x))
+            if ex:      # rodear objetos: la línea va en el hueco libre (y baja si no cabe)
+                x, lw, y = _wrap_slot(ex, x, width, y, fm.height() * lf, min(width, fm.height() * 2.5))
+                ln.setLineWidth(lw)
+            else:
+                ln.setLineWidth(max(1.0, width - x))
             nat = max(fm.height(), ln.height()) if sized else fm.height()
             ln.setPosition(QPointF(x, y + (nat * lf - nat) / 2))
             y += nat * lf

@@ -23,6 +23,7 @@ import vector_render as VR
 import vector_brush as VB
 import vector_retouch as VRT
 import vector_snap as VSN
+import vector_symmetry_ui as VSYU
 
 CLIP_MIME = "application/x-phootflow-vector"
 
@@ -679,6 +680,7 @@ class VectorCanvas(QWidget):
         self._paint_artboard_labels(p)
         if self.view_opt("guides"):
             self._paint_guides(p)
+        VSYU.paint_axes(self, p)
         self._paint_overlays(p)
         if self.view_opt("rulers"):
             self._paint_rulers(p)
@@ -933,10 +935,14 @@ class VectorCanvas(QWidget):
             p.setBrush(QColor(245, 13, 138, 25))
             p.drawRect(r)
         if d.get("mode") == "pencil" and len(d["pts"]) > 1:
-            p.setPen(QPen(QColor(T.ACCENT_HOVER), 1.5))
-            p.drawPolyline(QPolygonF([QPointF(*self.to_screen(*q)) for q in d["pts"]]))
+            poly = QPolygonF([QPointF(*self.to_screen(*q)) for q in d["pts"]])
+
+            def pencil():
+                p.setPen(QPen(QColor(T.ACCENT_HOVER), 1.5))
+                p.drawPolyline(poly)
+            self._with_symmetry(p, pencil)
         if self.tool == "pen":
-            self._paint_pen_preview(p)
+            self._with_symmetry(p, lambda: self._paint_pen_preview(p))
 
     # ------------------------------------------------------------------ herramienta Degradado
     def _grad_leaves(self) -> list[dict]:
@@ -2111,7 +2117,9 @@ class VectorCanvas(QWidget):
                         tx.set(n, "brush", b)
                         tx.set(n, "size", size)
                         pts = d["touched"][n["id"]] = flat
-                    if VRT.adjust_width(pts, m, cx, cy, r, sign * self.width_amount * 0.25):
+                    step_len = math.hypot(wx - x0, wy - y0) / steps if not first else r * 0.35
+                    amt = sign * self.width_amount * 0.8 * min(1.0, step_len / r)
+                    if VRT.adjust_width(pts, m, cx, cy, r, amt):
                         tx.set(n, "pts", [list(q) for q in pts])
         d["last"] = (wx, wy)
         self.touch()
@@ -2166,22 +2174,7 @@ class VectorCanvas(QWidget):
         d = self.drag
         b = self.brush
         if d is not None and d.get("mode") == "brush" and d["pts"]:
-            pts = d["pts"]
-            path = QPainterPath()
-            path.setFillRule(Qt.WindingFill)
-            for poly in VB.outline(pts, b["size"], b, step=max(b["size"] * 0.3, 1.0 / self.zoom)):
-                xs = poly[:, 0] * self.zoom + self.pan[0]
-                ys = poly[:, 1] * self.zoom + self.pan[1]
-                path.moveTo(xs[0], ys[0])
-                for x, y in zip(xs[1:], ys[1:]):
-                    path.lineTo(x, y)
-                path.closeSubpath()
-            c = self.brush_color()
-            col = QColor(*VP.rgba(VP.main_color(c) if VP.is_grad(c) else c))
-            col.setAlphaF(col.alphaF() * float(b.get("opacity", 1.0)))
-            p.setPen(Qt.NoPen)
-            p.setBrush(col)
-            p.drawPath(path)
+            self._paint_brush_stroke(p, d)
         elif self.tool in ("brush", "erase", "width") and self._hover_in and (
                 d is None or d.get("mode") in ("erase", "width")):  # el tamaño bajo el ratón
             cx, cy = self.to_screen(*self.mouse_world)
@@ -2192,6 +2185,46 @@ class VectorCanvas(QWidget):
             p.drawEllipse(QPointF(cx, cy), r + 0.5, r + 0.5)
             p.setPen(QPen(QColor(255, 255, 255, 200), 1))
             p.drawEllipse(QPointF(cx, cy), r - 0.5, r - 0.5)
+
+    def symmetry_screen(self) -> list:
+        """Simetría de la capa activa (vector_symmetry): las copias como QTransform de pantalla a pantalla, para
+        repetir lo que se está dibujando. Vacío sin simetría."""
+        import vector_symmetry as VSY
+        lay = VM.find(self.doc, self.active_layer)[0] if self.doc is not None else None
+        ts = VSY.transforms(lay.get("symmetry")) if lay is not None else []
+        if not ts:
+            return []
+        W = VG.mul(VG.parent_matrix(self.doc, lay["id"]), lay.get("transform", VM.IDENTITY))
+        S = [self.zoom, 0.0, 0.0, self.zoom, self.pan[0], self.pan[1]]
+        Wi, Si = VG.inv(W), VG.inv(S)
+        return [VR.qtransform(VG.mul_all(S, W, T, Wi, Si)) for T in ts]
+
+    def _with_symmetry(self, p: QPainter, fn) -> None:
+        fn()
+        for qt in self.symmetry_screen():
+            p.save()
+            p.setWorldTransform(qt, True)
+            fn()
+            p.restore()
+
+    def _paint_brush_stroke(self, p: QPainter, d) -> None:
+        b = self.brush
+        pts = d["pts"]
+        path = QPainterPath()
+        path.setFillRule(Qt.WindingFill)
+        for poly in VB.outline(pts, b["size"], b, step=max(b["size"] * 0.3, 1.0 / self.zoom)):
+            xs = poly[:, 0] * self.zoom + self.pan[0]
+            ys = poly[:, 1] * self.zoom + self.pan[1]
+            path.moveTo(xs[0], ys[0])
+            for x, y in zip(xs[1:], ys[1:]):
+                path.lineTo(x, y)
+            path.closeSubpath()
+        c = self.brush_color()
+        col = QColor(*VP.rgba(VP.main_color(c) if VP.is_grad(c) else c))
+        col.setAlphaF(col.alphaF() * float(b.get("opacity", 1.0)))
+        p.setPen(Qt.NoPen)
+        p.setBrush(col)
+        self._with_symmetry(p, lambda: p.drawPath(path))  # el contorno se calcula una vez para todas las copias
 
     def enterEvent(self, e) -> None:
         self._hover_in = True

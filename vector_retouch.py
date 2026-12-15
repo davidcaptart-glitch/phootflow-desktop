@@ -31,6 +31,7 @@ class Track:
     closed: bool
     half: float  # medio grosor visible en el mundo (para tocarla por el borde)
     dense: np.ndarray | None = None  # trazo de pincel: línea central densa en local (n, 3)
+    segs: list | None = None  # trazado: segmentos de Bézier en el mundo (para afinar los cortes)
     cut: list = field(default_factory=list)  # intervalos (a, b) de u que se borran
 
 
@@ -91,8 +92,39 @@ def tracks(n: dict, m) -> list[Track]:
                 (3 * (1 - tt) * tt ** 2)[:, None] * p2 + (tt ** 3)[:, None] * p3
             pts.append(q)
             us.append(j + tt)
-        out.append(Track(n, k, VG.apply_pts(m, np.vstack(pts)), np.concatenate(us), bool(sub.get("closed")), half))
+        wsegs = [tuple(tuple(VG.apply(m, *p)) for p in seg) for seg in segs]
+        out.append(Track(n, k, VG.apply_pts(m, np.vstack(pts)), np.concatenate(us), bool(sub.get("closed")), half,
+                         segs=wsegs))
     return out
+
+
+def refine(tr: Track, u: float, x: float, y: float) -> float:
+    """En un trazado, el parámetro exacto del punto de la curva más cercano a (x, y) cerca de u (Newton sobre la
+    Bézier: entre muestras, t no avanza al mismo ritmo que la longitud)."""
+    if tr.segs is None or not tr.segs:
+        return u
+    j = min(int(u), len(tr.segs) - 1)
+    t = u - j
+    p0, p1, p2, p3 = [np.asarray(p, float) for p in tr.segs[j]]
+    P = np.array([x, y])
+    for _ in range(8):
+        s = 1 - t
+        B = s ** 3 * p0 + 3 * s * s * t * p1 + 3 * s * t * t * p2 + t ** 3 * p3
+        d1 = 3 * s * s * (p1 - p0) + 6 * s * t * (p2 - p1) + 3 * t * t * (p3 - p2)
+        d2 = 6 * s * (p2 - 2 * p1 + p0) + 6 * t * (p3 - 2 * p2 + p1)
+        f, df = (B - P) @ d1, d1 @ d1 + (B - P) @ d2
+        if abs(df) < 1e-12:
+            break
+        t2 = min(1.0, max(0.0, t - f / df))
+        if abs(t2 - t) < 1e-10:
+            t = t2
+            break
+        t = t2
+    return j + t
+
+
+def _pt_at(tr: Track, u: float) -> tuple[float, float]:
+    return float(np.interp(u, tr.u, tr.xy[:, 0])), float(np.interp(u, tr.u, tr.xy[:, 1]))
 
 
 # ------------------------------------------------------------------ qué borrar
@@ -137,7 +169,12 @@ def circle_cut(tr: Track, cx: float, cy: float, r: float) -> None:
         s = math.sqrt(disc)
         cands = [x for x in ((-B - s) / (2 * A), (-B + s) / (2 * A)) if -1e-9 <= x <= 1 + 1e-9]
         t = min(cands, key=lambda x: abs(x - 0.5)) if cands else 0.5
-        return u[i] + (u[j] - u[i]) * t
+        ue = u[i] + (u[j] - u[i]) * t
+        if tr.segs is None:
+            return ue
+        # sobre la curva de verdad: el punto del círculo en el rayo desde el centro
+        px, py = a + ab * t
+        return refine(tr, ue, px, py)
 
     i = 0
     while i < n:
@@ -199,6 +236,27 @@ def _seg_intersections(P: np.ndarray, Q: np.ndarray, same: bool = False) -> np.n
     return np.asarray(out)
 
 
+def _exact_cross(a: Track, b: Track, u: float) -> float:
+    """Cruce de dos trazados afinado alternando proyecciones (converge en pocas vueltas cerca del cruce)."""
+    x, y = _pt_at(a, u)
+    # parámetro aproximado en b: la muestra más cercana
+    k = int(np.argmin(np.hypot(b.xy[:, 0] - x, b.xy[:, 1] - y)))
+    ub = float(b.u[k])
+    for _ in range(12):
+        ub = refine(b, ub, x, y)
+        x, y = _bez_pt(b, ub)
+        u = refine(a, u, x, y)
+        x, y = _bez_pt(a, u)
+    return u
+
+
+def _bez_pt(tr: Track, u: float) -> tuple[float, float]:
+    if tr.segs is None:
+        return _pt_at(tr, u)
+    j = min(int(u), len(tr.segs) - 1)
+    return VG.cubic_point(tr.segs[j], u - j)
+
+
 def _u_at(tr: Track, f: float) -> float:
     i = min(int(f), len(tr.u) - 2)
     return float(tr.u[i] + (tr.u[i + 1] - tr.u[i]) * (f - i))
@@ -215,7 +273,9 @@ def cross_cut(target: Track, others: list[Track], cx: float, cy: float) -> None:
     hits = []
     for o in others:
         fs = _seg_intersections(target.xy, o.xy, same=o is target)
-        hits.extend(_u_at(target, f) for f in fs)
+        for f in fs:
+            uu = _u_at(target, f)
+            hits.append(refine(target, uu, *_pt_at(target, uu)) if o.segs is None else _exact_cross(target, o, uu))
     lo_u, hi_u = float(target.u[0]), float(target.u[-1])
     eps = 1e-6
     below = [h for h in hits if h < u0 - eps]
@@ -246,7 +306,7 @@ def _merge(iv, lo, hi):
     return out
 
 
-def kept(tr: Track, min_len: float = 1e-6) -> list[list[tuple[float, float]]] | None:
+def kept(tr: Track, min_len: float = 1e-3) -> list[list[tuple[float, float]]] | None:
     """Tramos que quedan: lista de piezas, cada una lista de rangos (s, e) de u (dos si da la vuelta por el
     cierre). None = la pista no cambia."""
     lo, hi = float(tr.u[0]), float(tr.u[-1])
@@ -263,7 +323,11 @@ def kept(tr: Track, min_len: float = 1e-6) -> list[list[tuple[float, float]]] | 
     pieces = [[k] for k in keep]
     if tr.closed and len(pieces) >= 2 and keep[0][0] == lo and keep[-1][1] == hi:
         pieces = [[keep[-1], keep[0]]] + pieces[1:-1]
-    return pieces
+    # sin restos más cortos que el propio grosor de la línea (no se verían y estorban)
+    s = np.concatenate([[0.0], np.cumsum(np.hypot(*np.diff(tr.xy, axis=0).T))])
+    length = lambda a, b: float(np.interp(b, tr.u, s) - np.interp(a, tr.u, s))  # noqa: E731
+    min_w = max(tr.half, 0.25)
+    return [pc for pc in pieces if sum(length(a, b) for a, b in pc) >= min_w]
 
 
 def _bezier_range(segs, s: float, e: float) -> list[tuple]:
@@ -461,10 +525,12 @@ def adjust_width(pts: list, m, cx: float, cy: float, r: float, amount: float) ->
     a = np.asarray(pts, float)
     w = VG.apply_pts(m, a[:, :2])
     d = np.hypot(w[:, 0] - cx, w[:, 1] - cy)
-    f = np.clip(1 - d / max(r, 1e-9), 0, 1) ** 2
+    f = np.clip(1 - (d / max(r, 1e-9)) ** 2, 0, 1) ** 2  # campana: suave en el borde del pincel
     if not (f > 0).any():
         return False
-    a[:, 2] = np.clip(a[:, 2] + amount * f, 0.0, 1.0)
+    k = np.clip(abs(amount) * f, 0.0, 1.0)
+    # hacia el límite sin pasarlo: cada pasada recorre una parte de lo que queda (los bordes, menos)
+    a[:, 2] = a[:, 2] + (1.0 - a[:, 2]) * k if amount > 0 else a[:, 2] * (1.0 - k)
     for i in np.nonzero(f > 0)[0]:
         pts[i][2] = float(a[i, 2])
     return True

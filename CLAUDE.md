@@ -267,6 +267,13 @@ python -m unittest discover -s tests   # 516 pruebas, sin fotos reales ni red
   punto agarrado), dibujar formas, la pluma, mover nodos y escalar sin giro; Ctrl al arrastrar lo suspende. Menú
   Ver (icono de regla): Ctrl+R, Ctrl+Alt+R, Ctrl+', Ctrl+U, Ctrl+Mayús+'. Capas arrastrables (`LayerTree`,
   `VO.move_into`: encima/debajo, dentro de un grupo o capa soltando encima, capas entre sí; sin moverse en el dibujo).
+  Simetría en vivo (`vector_symmetry.py`, sin Qt): `g["symmetry"]` en un grupo o capa (`v`, `h`, `vh`, `radial`,
+  `kaleido`; n, centro y ángulo en coordenadas del grupo); las copias **no son nodos**: `VR.paint_node` repite los
+  hijos con `VSY.transforms` (no se eligen ni cuentan en cajas), el SVG las exporta aparte (`data-pf-symcopy`, se
+  saltan al reimportar) y guarda `data-pf-symmetry`; `VO.set_symmetry`/`expand_symmetry` (deshacer). Interfaz en
+  `vector_symmetry_ui.py`: botón de la barra (grupo elegido o capa activa), ejes discontinuos en el lienzo
+  (`paint_axes`) y la unidad del grosor (`doc["view"]["stroke_unit"]` px/mm/pt, Ver › Unidad; el estilo guarda px).
+  Pruebas en `tests/test_vector_symmetry.py`.
   Interfaz al estilo de Affinity (`vector_studio.py`, código e iconos propios): tema gris neutro (`PALETTE`, el
   lienzo en `VC.CANVAS_BG`), modos (`PERSONAS`: Vector, Pincel con menos herramientas, Exportar con el panel
   Exportación: mesas × PNG en varios tamaños + SVG a una carpeta, `export_names`, `VectorView.export_batch`), barra de
@@ -286,6 +293,17 @@ python -m unittest discover -s tests   # 516 pruebas, sin fotos reales ni red
   contexto; con trazos de pincel elegidos, pincel/tamaño/opacidad se les aplican (`VO.set_brush`, sin tocar la
   línea central). El pincel activo se guarda en `vector_interfaz.json`; `DockHost.state` lleva la lista de paneles
   y una distribución con otros paneles se descarta.
+  Retoque de líneas (`vector_retouch.py`, sin Qt): «líneas» = trazos de pincel, líneas y trazados sin relleno (las
+  formas rellenas no se tocan: Buscatrazos). Cada una se recorre como pistas (`Track`: polilínea en el mundo + `u` =
+  índice de la línea central densa del pincel o segmento + t de la Bézier, con cortes afinados por Newton sobre la
+  curva, `refine`), se quitan intervalos de `u` y `rebuild` hace los nodos que quedan en el mismo sitio de la pila
+  (los trazados conservan sus curvas exactas; un cerrado se abre; sin restos más cortos que su grosor). Borrador E
+  (`erase_mode`: zona `erase_capsule` sin huecos, línea entera `erase_lines`, hasta el cruce `erase_to_cross` con los
+  cruces de todas las líneas y consigo misma; tamaño en px de pantalla, «Solo la capa activa»). Corregir grosor W
+  (solo pincel; Alt adelgaza): al tocarlo, `flat_pressure` (grosor sin presión 0 y tamaño ×2 para poder engordar),
+  `adjust_width` con caída en campana hacia 0/1 y al soltar `fit_size` + `simplify`. Simplificar (Ctrl+Alt+L, barra
+  con tolerancia en px): pincel con `VB.simplify`, trazados reajustando entre esquinas (`simplify_subs`). Un arrastre
+  = un paso del historial; sin cambios no se registra.
 - `ai_core/` — PHOOTFLOW AI CORE (sin Qt): `jobs.py` (cola de trabajos en hilos, `Job` con progreso, avisos y
   cancelación) y `vectorize/` (AI Vectorization Engine, diseño en `docs/vectorizar_ia_arquitectura.md`). Los
   entornos solo usan `get_engine()`: `submit(origen, perfil, módulo)`, `record`, `cancel`, `profiles()` e
@@ -408,6 +426,9 @@ python -m unittest discover -s tests   # 516 pruebas, sin fotos reales ni red
   (`reflow` con el maquetado de Graphics; desbordado = + rojo y error `overset` del preflight; `autoflow` añade
   páginas con un marco por columna), colocar .txt/.md/.docx, estilos de párrafo (`based_on`, modificaciones en
   `over`) y de carácter (`cs` en los tramos). Un marco = una fuente y un tamaño (límite del motor de Graphics).
+  Texto alrededor de fotos y formas (`el["wrap"]` box/shape → `wrap_ex` en los textos, `G._wrap_slot`: hueco más
+  ancho de cada línea) y combinar datos (`flow_merge.py`: CSV/XLSX, `{{Campo}}`, `el["field"]` en marcos de foto,
+  varios registros por página; crea un documento nuevo).
   Detalle y pendientes en `docs/flow.md`. Vista: `flow.py` (`FlowView`).
 - `fashion*.py` — entorno **Fashion** (séptimo, `ENV_FASHION`): diseño de prendas. Diseño y fases en
   `docs/fashion_arquitectura.md` (fase 1 hecha; el motor DTF es la fase 6). Sin Qt: `fashion_pattern` (patrones 2D
@@ -452,7 +473,10 @@ python -m unittest discover -s tests   # 516 pruebas, sin fotos reales ni red
   `tattoo/model.py` (proyecto `.pftattoo`, diseños por referencia con `flow_assets`, tamaño real en mm, estado,
   `new_vector_design`, `pipeline`), `store.py` (`%APPDATA%\PhootFlow\tattoo`: proyectos, versiones, recuperación,
   papelera), `styles.py` (14 estilos + propios), `thumbs.py` (SVG saneado con AI Core) y `view.py` (`TattooView`:
-  Proyecto, Diseños, Estilos). Sin fotos corporales todavía. Pruebas en `tests/test_tattoo.py`.
+  Proyecto, Diseños, Estilos). Designer (`designer.py`): los diseños vectoriales se abren en la **misma**
+  VectorView, que el Shell presta (`Shell.borrow_view`/`return_views`, `holder.release_view`) bajo una banda de Tattoo
+  (volver, grosor en mm del estilo para lo que se dibuje, «Crear stencil» aún desactivado); vuelve a su sitio al
+  cambiar de entorno o cerrar. Sin fotos corporales todavía. Pruebas en `tests/test_tattoo.py`.
 - `.github/workflows/build.yml` — en etiquetas `v*`: pruebas, PyInstaller, selftest del .exe, zip de código,
   sumas y release.
 

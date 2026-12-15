@@ -83,7 +83,8 @@ Lo que **no** hace, a propósito:
 
 Pruebas: `tests/test_flow.py` (27: modelo, historial, guardado y recuperación, biblioteca, vínculos, render y
 archivos exportados reales), `tests/test_flow_compose.py` (8: conectores, marca, entrega, presentación, abrir en su
-módulo), `tests/test_flow_text.py` (9: marcos enlazados, reparto, estilos, importar texto) y `tests/test_flow_share.py` (6: veredictos, publicar/actualizar/papelera, comentarios,
+módulo), `tests/test_flow_text.py` (9: marcos enlazados, reparto, estilos, importar texto) y `tests/test_flow_merge.py` (7: texto
+alrededor de objetos, combinar datos) y `tests/test_flow_share.py` (6: veredictos, publicar/actualizar/papelera, comentarios,
 respuestas, favoritas a la biblioteca, guardado en el documento, peticiones de `drive.py` y la pestaña, con un Drive
 en memoria). Selftest del build: documento con foto y vector enlazados, versión, PDF con TrimBox, PDF técnico con
 «CutContour», preflight y el módulo de compartir.
@@ -177,5 +178,21 @@ Funciones de maquetación al estilo de los programas de autoedición (Affinity P
 
 Límite del motor de texto de Graphics: un marco tiene una sola fuente y un solo tamaño, así que el estilo de
 párrafo es del marco o del artículo entero (títulos y destacados van en marcos propios). Pendiente: estilos por
-párrafo dentro de un mismo artículo, ajuste de texto alrededor de fotos, cuadrícula base, tablas, notas al pie,
-índice, combinación de datos, EPUB e IDML.
+párrafo dentro de un mismo artículo, cuadrícula base, tablas, notas al pie, índice, EPUB e IDML.
+
+## 8. Texto alrededor de objetos y combinación de datos
+
+- **Texto alrededor** (panel de propiedades de fotos y formas: «Rodear la caja» o «Rodear la forma», con su
+  separación, por defecto 3 mm / 16 px; `el["wrap"]`, `el["wrap_gap"]`). `FT.update_wraps` pone en cada texto de la
+  página (`wrap_ex`, coordenadas del texto) los objetos que lo pisan, también los de su maestra; elipses y marcos
+  redondos van por su forma. El maquetado de Graphics (`G._text_layout` → `_wrap_slot`) coloca cada línea en el
+  hueco libre más ancho y la baja si no queda hueco de al menos 2,5 alturas de letra: un lado por línea, no los dos
+  a la vez. Los artículos se reparten de nuevo (el texto pasa al marco siguiente) y los textos sueltos crecen. En
+  vivo al mover o redimensionar. Los textos girados no rodean.
+- **Combinar datos** (`flow_merge.py`; Elementos › «Combinar datos…» o menú de la página): CSV (coma, punto y coma o
+  tabulador; UTF-8 o Windows) o XLSX (primera hoja, leída sin dependencias). `{{Columna}}` en textos y artículos
+  (sin distinguir mayúsculas ni espacios; el campo conserva el formato de su tramo) y «Campo de foto» en los marcos
+  (`el["field"]`, ruta relativa a la hoja o completa). Plantilla = la página actual o todas por registro; o varios
+  registros por página (columnas × filas: el diseño de uno en la primera celda dentro de los márgenes, se repite en
+  las demás). Se crea un documento nuevo (la plantilla no cambia) con avisos de campos y fotos que faltan; máximo
+  2000 páginas.

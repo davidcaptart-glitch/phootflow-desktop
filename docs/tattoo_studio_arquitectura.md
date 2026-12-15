@@ -1,7 +1,8 @@
 # TATTOO STUDIO — auditoría y propuesta de arquitectura (fase 1)
 
-Estado: **fase 2 hecha** (15/12/2026): registro de workspaces con su puerta de derechos, proyecto, estilos y
-ventana con Proyecto, Diseños y Estilos (§11). Primer espacio especializado de PHOOTFLOW DESIGN (PF-DES).
+Estado: **fases 2 y 3 hechas** (15/12/2026): registro de workspaces con su puerta de derechos, proyecto, estilos,
+ventana con Proyecto, Diseños y Estilos (§11) y Designer sobre la VectorView del Shell con simetría en vivo y grosor
+en mm en Vector (§12). Primer espacio especializado de PHOOTFLOW DESIGN (PF-DES).
 
 ---
 
@@ -376,5 +377,25 @@ espacios).
 - Pruebas: `tests/test_tattoo.py` (35: matriz de acceso con derechos simulados —token v1, sin licencia, sin el
   workspace, sin VECTOR, vencido—, modelo, almacenamiento, estilos, miniaturas con SVG peligroso y la vista) y el
   selftest (puerta cerrada y abierta, proyecto con un diseño de Vector guardado y deshacer).
-- Sin hacer (fases 3+): Designer dentro de Vector, stencil, body mapping, composer, flash, colecciones, exportar
+- Sin hacer (fases 4+): stencil, body mapping, composer, flash, colecciones, exportar
   con preflight y fotos corporales (el modelo ya tiene `privacy`, aún sin interfaz: no se guarda ninguna foto).
+
+## 12. Fase 3: lo que hay
+
+- **Designer sin editor propio** (`tattoo/designer.py`): «Abrir en Vector» de un diseño vectorial pide la vista al
+  Shell (`borrow_view("vector", holder)`): la saca de su `QStackedWidget` y la pone bajo la banda de Tattoo (volver al
+  proyecto, nombre, estilo, tamaño y zona, grosor en mm, «Crear stencil» desactivado hasta la fase 4). El estilo fija
+  el trazo de lo que se dibuje (grosor en mm, remate, primer color de la paleta, sin relleno); al salir se devuelve el
+  estilo de dibujo que tenía Vector. `return_views()` la devuelve al cambiar de entorno, al cerrar y desde «Volver al
+  proyecto» (`holder.release_view`: guarda y acepta el cambio del archivo). Plan B (cambiar al entorno Vector) no ha
+  hecho falta; sin Shell, se abre en el entorno como antes.
+- Los diseños nuevos llevan la paleta del estilo como muestras y el grosor en mm (`view.stroke_unit`).
+- **En Vector, para todos**: simetría en vivo (`vector_symmetry.py` + `vector_symmetry_ui.py`; eje vertical,
+  horizontal, los dos, radial de N y caleidoscopio; centro en la mesa o en lo elegido, ángulo, expandir en objetos)
+  y unidad del grosor px/mm/pt en el panel Trazo y la barra de contexto. Acordado con la sesión de Vector: ella hará
+  que pincel, lápiz y pluma dibujen sabiendo de la simetría (hoy ya se repite todo lo que entra en la capa).
+- Pendiente de §4.1: guías de referencia por imagen bloqueada en capa de plantilla (se puede hacer ya con una capa
+  bloqueada; sin comando propio).
+- Pruebas: `tests/test_vector_symmetry.py` (15: matrices, ejes, expandir, pintado real de las copias, no se eligen,
+  SVG de ida y vuelta, deshacer, unidad mm y menú en una VectorView) y el selftest (Designer con la VectorView del
+  Shell, trazo del estilo y devolución al cambiar de entorno).

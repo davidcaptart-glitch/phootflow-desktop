@@ -3072,6 +3072,8 @@ class Shell(QMainWindow):
         ws = WS.get(env) if env.startswith("ws:") else None
         if ws is not None and not self._workspace_allowed(ws):
             return  # la puerta de los Specialized Workspaces: derecho del workspace y de sus entornos
+        if env != self.env:
+            self.return_views()  # lo que un workspace tenía prestado vuelve a su entorno
         env = env if (env in ENVS or ws is not None) else ENV_EVENTS
         folder = self.events.src.text().strip() or self.folder
         if self.env.startswith("ws:") and env != self.env and self.env in self._ws_views():
@@ -3150,6 +3152,27 @@ class Shell(QMainWindow):
             self._ws_view_map = {}
         return self._ws_view_map
 
+    def borrow_view(self, env: str, holder):
+        """Presta la vista de un entorno a un workspace (TATTOO STUDIO usa la misma VectorView: ningún segundo
+        editor). Se devuelve con `return_views`, que llama a `holder.release_view(env, vista)`."""
+        view = {ENV_VECTOR: self.vector, ENV_GRAPHICS: self.graphics}.get(env)
+        if view is None:
+            return None
+        lent = self.__dict__.setdefault("_lent", {})
+        if env not in lent:
+            lent[env] = (holder, self.stack.indexOf(view))
+            self.stack.removeWidget(view)
+        return view
+
+    def return_views(self) -> None:
+        lent = self.__dict__.get("_lent") or {}
+        for env, (holder, idx) in list(lent.items()):
+            view = {ENV_VECTOR: self.vector, ENV_GRAPHICS: self.graphics}[env]
+            del lent[env]
+            holder.release_view(env, view)
+            if self.stack.indexOf(view) < 0:
+                self.stack.insertWidget(min(max(idx, 0), self.stack.count()), view)
+
     def _workspace_view(self, w):
         views = self._ws_views()
         if w.env not in views:
@@ -3215,6 +3238,7 @@ class Shell(QMainWindow):
     def closeEvent(self, e):
         self.events.closeEvent(e)
         if e.isAccepted():
+            self.return_views()
             self.studio.shutdown()
             self.edits.shutdown()
             self.graphics.shutdown()
@@ -3400,6 +3424,10 @@ def selftest() -> int:
         rv = FM.new_document("Revista", FM.MULTIPAGE, "Revista A4")
         st = FTX.place_story(rv, 0, "\n".join(["Texto de prueba en columnas. " * 40] * 30))
         assert not st["overflow"] and len(rv["pages"]) > 1 and len(st["frames"]) == len(rv["pages"]) * rv["layout"]["columns"]
+        import flow_merge as FMG                         # combinar datos: un registro por celda
+        FM.add_text(rv, 0, "Hola {{Nombre}}", "title")
+        md, _ = FMG.merge(rv, [{"Nombre": "Ana"}, {"Nombre": "Luis"}], d, [0], 2, 1)
+        assert len(md["pages"]) == 1 and "Hola Luis" in [e.get("text") for e in md["pages"][0]["elements"]]
         # Fashion: catálogo, malla 3D desde el patrón con las costuras casadas y proyecto guardado
         import fashion_doc as FD
         import fashion_garments as FGA
@@ -3439,6 +3467,20 @@ def selftest() -> int:
         assert tsaved["designs"][0]["size_mm"] == [80.0, 120.0] and tsaved["client"]["alias"]
         tv.undo()
         assert tv.doc["client"]["alias"] == ""
+        # Designer: la misma VectorView, prestada bajo la banda de Tattoo, y de vuelta en su sitio al salir
+        tv._refresh_designs()
+        tv.d_list.setCurrentRow(0)
+        vstyle = dict(sh.vector.canvas.current_style)
+        tv.open_design()
+        assert tv.designer.view is sh.vector and sh.stack.indexOf(sh.vector) < 0
+        assert abs(sh.vector.canvas.current_style["stroke_w"] - 0.3 * 96 / 25.4) < 1e-3   # fine line: 0,3 mm
+        sh.switch(ENV_VECTOR)
+        assert sh.stack.currentWidget() is sh.vector and tv.designer.view is None
+        assert sh.vector.canvas.current_style == vstyle
+        sh.switch("ws:tattoo")
+        tv.open_design()
+        tv.close_designer()
+        assert sh.stack.indexOf(sh.vector) >= 0 and tv.pages.currentIndex() == 1
         assert tv.d_list.count() == 1 and tv.s_list.count() >= 14
         sh.switch(ENV_EVENTS)
         assert sh.stack.currentWidget() is sh.events

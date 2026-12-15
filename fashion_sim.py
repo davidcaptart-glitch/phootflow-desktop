@@ -28,10 +28,13 @@ import numpy as np
 import fashion_garments as FG
 import fashion_mesh as FM
 
-SIM_VERSION = 1
+SIM_VERSION = 2
 SIM_SPACING = 14.0
 GRAVITY = 9810.0          # mm/s²
 THICK = 3.0               # holgura de la tela sobre el cuerpo (mm)
+GROW_PART = 0.35          # parte del tiempo en que el cuerpo crece dentro de la prenda
+FALL_FACTOR = 2           # pasos más finos al caer
+SELF_RADIUS = 5.5         # radio de cada partícula en el choque de la tela consigo misma (malla a 14 mm)
 
 # rigidez a la flexión por material (la felpa se dobla menos que el punto fino)
 BEND = {"fleece": 0.16, "cotton_heavy": 0.11, "cotton": 0.07, "organic_cotton": 0.07, "blend_cvc": 0.06,
@@ -80,6 +83,31 @@ class BodyShape:
         self.neck_c = np.array([0.0, 0.0, -12.0])
         self.head_c = np.array([0.0, H + 150.0, 4.0])
         self.head_r = np.array([78.0, 112.0, 96.0])          # semiejes (ancho, alto, fondo)
+
+    def fit_arms(self, mesh: dict) -> None:
+        """Brazos por el eje de cada manga: del hombro al centro del final de la manga (o del puño), y un poco más
+        largos (sin muñeca dentro el puño se aplasta, y la manga resbala hacia abajo al caer)."""
+        arms = []
+        for J, d in self.arms:
+            ends = []
+            for pc in mesh["pieces"].values():
+                if pc["draft"] not in ("sleeve", "band") or pc.get("role") not in ("cuff", "left", "right"):
+                    continue
+                p = pc["pos"]
+                side = np.sign(p[:, 0]) == np.sign(d[0])
+                if side.sum() < 10:
+                    continue
+                s = (p[side] - J) @ d
+                ends.append(p[side][s > np.percentile(s, 96)])
+            if not ends:
+                arms.append((J, d))
+                continue
+            e = np.concatenate(ends)
+            tip = e.mean(axis=0)
+            nd = FM._unit(tip - J)
+            self.arm_len = max(self.arm_len, float(np.linalg.norm(tip - J)) + 90.0)
+            arms.append((J, nd))
+        self.arms = arms
 
     # --- forma
     def section(self, y):
@@ -259,6 +287,55 @@ def _scatter(n: int, idx: np.ndarray, vals: np.ndarray) -> np.ndarray:
 
 # ------------------------------------------------------------------ simulación
 
+_OFFS = np.array([(dx, dy, dz) for dx in (-1, 0, 1) for dy in (-1, 0, 1) for dz in (-1, 0, 1)
+                  if (dx, dy, dz) > (0, 0, 0)])
+
+
+def _close_pairs(x: np.ndarray, R: float) -> np.ndarray:
+    """Pares (i < j) a menos de R, con una rejilla de celdas de lado R (sin scipy)."""
+    c = np.floor(x / R).astype(np.int64)
+    c -= c.min(axis=0)
+    dims = c.max(axis=0) + 2
+    key = (c[:, 0] * dims[1] + c[:, 1]) * dims[2] + c[:, 2]
+    order = np.argsort(key, kind="stable")
+    ks = key[order]
+    out = []
+    # misma celda
+    uniq, start, cnt = np.unique(ks, return_index=True, return_counts=True)
+    for off in [None] + list(_OFFS):
+        if off is None:
+            q_key, q_start, q_cnt = uniq, start, cnt
+            a_start, a_cnt = start, cnt
+        else:
+            nk = uniq + (off[0] * dims[1] + off[1]) * dims[2] + off[2]
+            lo = np.searchsorted(ks, nk, "left")
+            hi = np.searchsorted(ks, nk, "right")
+            ok = hi > lo
+            a_start, a_cnt = start[ok], cnt[ok]
+            q_start, q_cnt = lo[ok], (hi - lo)[ok]
+        if not len(a_start):
+            continue
+        # todos los pares entre la celda A y la celda Q
+        n_pairs = a_cnt * q_cnt
+        tot = int(n_pairs.sum())
+        if tot == 0:
+            continue
+        cell = np.repeat(np.arange(len(a_start)), n_pairs)
+        k = np.arange(tot) - np.repeat(np.cumsum(n_pairs) - n_pairs, n_pairs)
+        ia = a_start[cell] + k // q_cnt[cell]
+        iq = q_start[cell] + k % q_cnt[cell]
+        i, j = order[ia], order[iq]
+        m = i < j if off is None else np.ones(len(i), bool)
+        i, j = i[m], j[m]
+        d = x[i] - x[j]
+        near = np.einsum("ij,ij->i", d, d) < R * R
+        out.append(np.stack([i[near], j[near]], 1))
+    if not out:
+        return np.zeros((0, 2), np.int64)
+    p = np.concatenate(out)
+    return np.stack([p.min(axis=1), p.max(axis=1)], 1)
+
+
 def _colors(verts: list[np.ndarray]) -> np.ndarray:
     """Color de cada restricción (filas de vértices) tal que dos del mismo color no comparten vértice."""
     n = len(verts[0])
@@ -280,7 +357,7 @@ def _colors(verts: list[np.ndarray]) -> np.ndarray:
 
 
 def simulate(mesh: dict, defn: dict, body: BodyShape, seconds: float = 2.0, substeps_per_s: int = 450,
-             iters: int = 1, progress=None, report: dict | None = None) -> dict:
+             iters: int = 1, progress=None, report: dict | None = None, self_collide: bool = True) -> dict:
     """Deja caer la malla (gruesa) sobre el cuerpo. Devuelve {pieza: posiciones}.
 
     Gauss-Seidel por colores: las restricciones de un mismo color no comparten vértice y se resuelven juntas, sin
@@ -321,11 +398,21 @@ def simulate(mesh: dict, defn: dict, body: BodyShape, seconds: float = 2.0, subs
     groups_e = [np.nonzero(ce == c)[0] for c in range(ce.max() + 1)]
     cs_ = _colors([sv, s0, s1])
     groups_s = [np.nonzero(cs_ == c)[0] for c in range(cs_.max() + 1)]
+    # choque de la tela consigo misma: partículas de radio ~ medio paso de malla; no se repelen los vecinos en el
+    # patrón (misma pieza) ni lo que empieza junto (costuras, o lo que ya se tocaba al construir)
+    uv_all = np.concatenate([mesh["pieces"][pid]["uv"] for pid in pids])
+    piece_of = np.concatenate([np.full(len(mesh["pieces"][pid]["pos"]), k) for k, pid in enumerate(pids)])
+    dmin = SELF_RADIUS * 2
+    x0 = x.copy()
+    pairs = np.zeros((0, 2), np.int64)
     xp = x.copy()
     v = np.zeros_like(x)
-    nsub = max(20, int(seconds * substeps_per_s))
-    dt = 1.0 / substeps_per_s
-    g = np.array([0.0, -GRAVITY, 0.0]) * dt * dt
+    # el cuerpo crece dentro de la prenda (sin gravedad, pasos normales); luego entra la gravedad con pasos más
+    # finos: con 1 iteración por paso, la tela solo resiste su peso sin estirarse de más si el paso es pequeño
+    grow_steps = max(10, int(seconds * GROW_PART * substeps_per_s))
+    fall_steps = max(10, int(seconds * (1 - GROW_PART) * substeps_per_s * FALL_FACTOR))
+    nsub = grow_steps + fall_steps
+    ramp = max(1, int(fall_steps * 0.15))
     g0 = 0.55
     _, hit0 = body.project(x, 0.0, 1.0)
     for gg in np.linspace(0.3, 1.0, 50):                     # el cuerpo más pequeño que aún no toca la tela
@@ -333,13 +420,14 @@ def simulate(mesh: dict, defn: dict, body: BodyShape, seconds: float = 2.0, subs
             g0 = gg
         else:
             break
-    grow_steps = int(nsub * 0.35)
-    vmax = 1500.0 * dt
     hit = hit0
     for step in range(nsub):
-        grow = g0 + (1.0 - g0) * min(1.0, step / max(grow_steps, 1))
-        # sin gravedad mientras el cuerpo crece dentro de la prenda; luego entra poco a poco
-        gf = min(1.0, max(0.0, (step - grow_steps) / max(nsub * 0.1, 1)))
+        fall = step >= grow_steps
+        dt = 1.0 / (substeps_per_s * (FALL_FACTOR if fall else 1))
+        vmax = 1500.0 * dt
+        grow = g0 + (1.0 - g0) * min(1.0, step / grow_steps)
+        gf = min(1.0, (step - grow_steps) / ramp) if fall else 0.0
+        g = np.array([0.0, -GRAVITY, 0.0]) * dt * dt
         xp[:] = x
         x = x + v * dt + g * gf
         for _ in range(iters):
@@ -359,6 +447,32 @@ def simulate(mesh: dict, defn: dict, body: BodyShape, seconds: float = 2.0, subs
                 x[a] -= cs
                 x[b0] += cs * (1 - t)[:, None]
                 x[b1] += cs * t[:, None]
+        if self_collide:
+            if step % 6 == 0:
+                pr = _close_pairs(x, dmin + 8.0)
+                i, j = pr[:, 0], pr[:, 1]
+                same = piece_of[i] == piece_of[j]
+                keep = np.where(same, np.linalg.norm(uv_all[i] - uv_all[j], axis=1) > dmin * 1.6,
+                                np.linalg.norm(x0[i] - x0[j], axis=1) > dmin * 2.0)
+                pairs = pr[keep]
+            if len(pairs):
+                i, j = pairs[:, 0], pairs[:, 1]
+                d = x[i] - x[j]
+                L = np.sqrt(np.einsum("ij,ij->i", d, d))
+                pen = dmin - L
+                m = pen > 0
+                if m.any():
+                    i, j, d, L, pen = i[m], j[m], d[m], L[m], pen[m]
+                    corr = (0.5 * pen / np.maximum(L, 1e-6))[:, None] * d
+                    cnt = np.bincount(i, minlength=N) + np.bincount(j, minlength=N)
+                    acc = _scatter(N, i, corr) - _scatter(N, j, corr)
+                    x += acc / np.maximum(cnt, 1)[:, None]
+                    # rozamiento entre capas: se frena el deslizamiento relativo
+                    rel = (x[i] - xp[i]) - (x[j] - xp[j])
+                    nn = d / np.maximum(L, 1e-6)[:, None]
+                    tang = rel - np.einsum("ij,ij->i", rel, nn)[:, None] * nn
+                    fr = 0.25 * tang
+                    x += (_scatter(N, j, fr) - _scatter(N, i, fr)) * 0.5 / np.maximum(cnt, 1)[:, None]
         x, hit = body.project(x, THICK, grow)
         dx = x - xp
         sp = np.linalg.norm(dx, axis=1)
@@ -366,7 +480,7 @@ def simulate(mesh: dict, defn: dict, body: BodyShape, seconds: float = 2.0, subs
         if fast.any():
             dx[fast] *= (vmax / sp[fast])[:, None]
         v = dx / dt
-        v *= 0.98
+        v *= 0.98 ** (dt * 450.0)                           # amortiguación por segundo, no por paso
         v[hit] *= 0.2                                       # rozamiento con el cuerpo
         if progress and step % 10 == 0:
             progress(step / nsub)
@@ -430,41 +544,168 @@ def _interp(pos_c, tri_c, t, bc):
     return np.einsum("nk,nkd->nd", bc, pos_c[tri_c[t]])
 
 
-def add_folds(mesh: dict, defn: dict, amount: float = 0.6) -> None:
-    """Arrugas finas sobre la caída simulada (la malla de simulación es gruesa para pliegues pequeños): las mismas
-    alturas que en `fashion_mesh`, por la normal ya caída y apagadas junto a las costuras."""
-    m = mesh["measures"]
-    stiff = FM.STIFFNESS.get(defn.get("default_material", "cotton"), 1.0)
-    for pid, pc in mesh["pieces"].items():
-        p = pc["piece"]
-        seed = zlib.crc32((defn["id"] + pid).encode())
-        uv = pc["uv"]
-        if p["draft"] == "bodice":
-            h = FM._folds_bodice(uv, m, seed, p.get("role") == "front")
-        elif p["draft"] == "sleeve":
-            h = 0.55 * FM._folds_sleeve(uv, p, seed, long=p["sleeve_len"] > 380)
-        elif p["draft"] == "hood":
-            h = FM._folds_hood(uv, p, seed)
-        else:
+WRINKLE = {"none": 0.0, "soft": 1.2, "strong": 2.6}       # niveles de arrugas (Ninguna / Suaves / Fuertes)
+WRINKLE_DEFAULT = "soft"
+COMP_START, COMP_FULL = 0.025, 0.07                        # compresión a la que empiezan y llegan al máximo
+# onda (mm) y altura máxima (mm) de las arrugas por material
+WAVE = {"fleece": 38.0, "cotton_heavy": 30.0, "cotton": 26.0, "organic_cotton": 26.0, "blend_cvc": 24.0,
+        "pique": 28.0, "polyester": 20.0, "sport_knit": 20.0, "sport_mesh": 20.0, "technical": 22.0}
+AMP = {"fleece": 6.0, "cotton_heavy": 5.0, "cotton": 4.2, "organic_cotton": 4.2, "blend_cvc": 4.0, "pique": 4.0,
+       "polyester": 3.4, "sport_knit": 3.4, "sport_mesh": 3.2, "technical": 3.4}
+
+
+def strain(uv: np.ndarray, tri: np.ndarray, pos: np.ndarray) -> np.ndarray:
+    """Tensor de deformación (Cauchy-Green, 2×2 en el plano del patrón) por vértice: C = FᵀF, con F la aplicación
+    patrón → 3D de cada triángulo, promediado por área. Autovalores < 1 = tela comprimida en esa dirección."""
+    a, b, c = tri[:, 0], tri[:, 1], tri[:, 2]
+    Du = np.stack([uv[b] - uv[a], uv[c] - uv[a]], 2)            # T×2×2 (columnas = aristas)
+    Dx = np.stack([pos[b] - pos[a], pos[c] - pos[a]], 2)        # T×3×2
+    det = Du[:, 0, 0] * Du[:, 1, 1] - Du[:, 0, 1] * Du[:, 1, 0]
+    ok = np.abs(det) > 1e-9
+    inv = np.zeros_like(Du)
+    inv[:, 0, 0], inv[:, 1, 1] = Du[:, 1, 1], Du[:, 0, 0]
+    inv[:, 0, 1], inv[:, 1, 0] = -Du[:, 0, 1], -Du[:, 1, 0]
+    inv /= np.where(ok, det, 1.0)[:, None, None]
+    F = Dx @ inv                                                # T×3×2
+    C = np.transpose(F, (0, 2, 1)) @ F                          # T×2×2
+    C[~ok] = np.eye(2)
+    area = 0.5 * np.abs(det)
+    out = np.zeros((len(uv), 2, 2))
+    w = np.zeros(len(uv))
+    for k in range(3):
+        np.add.at(out, tri[:, k], C * area[:, None, None])
+        np.add.at(w, tri[:, k], area)
+    out /= np.maximum(w, 1e-12)[:, None, None]
+    out[w == 0] = np.eye(2)
+    return out
+
+
+def _value_noise(uv: np.ndarray, cell: float, seed: int) -> np.ndarray:
+    """Ruido suave en [-1, 1] (interpolación bicúbica de una rejilla aleatoria)."""
+    rng = np.random.default_rng(seed)
+    g = rng.uniform(-1, 1, (64, 64))
+    q = uv / cell + 20.0
+    i = np.floor(q).astype(int)
+    f = q - i
+    f = f * f * (3 - 2 * f)
+    i0, j0 = i[:, 0] % 64, i[:, 1] % 64
+    i1, j1 = (i0 + 1) % 64, (j0 + 1) % 64
+    return ((g[i0, j0] * (1 - f[:, 0]) + g[i1, j0] * f[:, 0]) * (1 - f[:, 1])
+            + (g[i0, j1] * (1 - f[:, 0]) + g[i1, j1] * f[:, 0]) * f[:, 1])
+
+
+def wrinkle_height(uv: np.ndarray, Ct: np.ndarray, mat: str, seed: int) -> np.ndarray:
+    """Altura de las arrugas (mm, por la normal) donde la tela quedó comprimida: crestas perpendiculares a la
+    dirección de compresión, con la onda y la altura del material. Ondas fijas en 8 orientaciones mezcladas según la
+    dirección local: así la arruga gira con suavidad y no se rompe en dibujo de ruido."""
+    a, b, d = Ct[:, 0, 0], Ct[:, 0, 1], Ct[:, 1, 1]
+    tr, df = (a + d) / 2, np.sqrt(((a - d) / 2) ** 2 + b * b)
+    lmin = np.maximum(tr - df, 1e-6)
+    lmax = tr + df
+    # dirección del autovalor pequeño
+    vx, vy = b, lmin - a
+    bad = np.hypot(vx, vy) < 1e-9
+    vx, vy = np.where(bad, lmin - d, vx), np.where(bad, b, vy)
+    bad = np.hypot(vx, vy) < 1e-9
+    vx, vy = np.where(bad, 1.0, vx), np.where(bad, 0.0, vy)
+    ang = np.arctan2(vy, vx)
+    comp = np.clip(1.0 - np.sqrt(lmin), 0.0, None)              # cuánto encogió (0 = nada)
+    stretch = np.clip(np.sqrt(lmax) - 1.0, 0.0, None)            # estirada a la vez: arruga tensa, más marcada
+    amt = np.clip((comp - COMP_START) / COMP_FULL, 0.0, 1.0) ** 0.8 * (1.0 + np.clip(stretch / 0.08, 0, 1) * 0.3)
+    wave = WAVE.get(mat, 26.0)
+    rng = np.random.default_rng(seed)
+    warp = np.stack([_value_noise(uv, 90.0, seed + 1), _value_noise(uv, 90.0, seed + 2)], 1) * wave * 0.6
+    q = uv + warp
+    h = np.zeros(len(uv))
+    wsum = np.zeros(len(uv))
+    for k in range(8):
+        th = math.pi * k / 8
+        n = np.array([math.cos(th), math.sin(th)])
+        w = np.abs(np.cos(ang - th)) ** 10
+        lam = wave * rng.uniform(0.85, 1.15)
+        wav = np.sin(2 * math.pi * (q @ n) / lam + rng.uniform(0, 2 * math.pi))
+        wav = np.sign(wav) * np.abs(wav) ** 0.7                    # crestas algo más redondas que un seno
+        h += w * wav
+        wsum += w
+    h /= np.maximum(wsum, 1e-9)
+    # las arrugas se cortan y empiezan: rompen en tramos según un ruido lento
+    breakup = np.clip(0.55 + 0.7 * _value_noise(uv, wave * 3.0, seed + 3), 0.0, 1.0)
+    return h * amt * breakup * AMP.get(mat, 4.2)
+
+
+def wrinkles(coarse: dict, fine: dict, draped: dict, defn: dict) -> None:
+    """Guarda en cada pieza fina `wr` = altura de las arrugas (de la compresión de la simulación + un poco del dibujo
+    de pliegues de `fashion_mesh`), apagada junto a las costuras. Se aplica con `apply_wrinkles`."""
+    m = fine["measures"]
+    stiff_mat = defn.get("default_material", "cotton")
+    stiff = FM.STIFFNESS.get(stiff_mat, 1.0)
+    for pid, f in fine["pieces"].items():
+        f["wr"] = np.zeros(len(f["pos"]))
+        p = f["piece"]
+        if pid not in draped or p["draft"] not in ("bodice", "sleeve", "hood"):
             continue
-        sewn = [FM.P.edge(p, n) for n in pc["sewn_edges"]]
+        c = coarse["pieces"][pid]
+        mat = p.get("default_material") or stiff_mat
+        Cc = strain(c["uv"], c["tri"], draped[pid])
+        t, bc = _locate(c["uv"], c["tri"], f["uv"])
+        Cf = np.einsum("nk,nkab->nab", bc, Cc[c["tri"][t]])
+        seed = zlib.crc32((defn["id"] + pid).encode())
+        h = wrinkle_height(f["uv"], Cf, mat, seed)
+        uv = f["uv"]
+        if p["draft"] == "bodice":
+            base = FM._folds_bodice(uv, m, seed, p.get("role") == "front")
+        elif p["draft"] == "sleeve":
+            base = 0.55 * FM._folds_sleeve(uv, p, seed, long=p["sleeve_len"] > 380)
+        else:
+            base = FM._folds_hood(uv, p, seed)
+        h = h + 0.3 * base * stiff
+        sewn = [FM.P.edge(p, n) for n in f["sewn_edges"]]
         if sewn:
-            t = np.clip(FM._edge_dist(uv, sewn) / 30.0, 0, 1)
-            h = h * t * t * (3 - 2 * t)
-        n = FM.vertex_normals(pc["pos"], pc["tri"])
-        pc["pos"] = pc["pos"] + n * (h * stiff * amount)[:, None]
+            tt = np.clip(FM._edge_dist(uv, sewn) / 30.0, 0, 1)
+            h = h * tt * tt * (3 - 2 * tt)
+        f["wr"] = h
 
 
-def transfer(coarse: dict, fine: dict, draped: dict, defn: dict | None = None, folds: float = 0.9) -> None:
-    """Lleva la caída de la malla gruesa a la fina; bolsillos y etiquetas vuelven a su pieza y el cuello polo sigue
-    al escote."""
+def _place_patches(mesh: dict) -> None:
+    for pid, f in mesh["pieces"].items():
+        if f["draft"] != "patch":
+            continue
+        host = mesh["pieces"][f["host"]]
+        hn = FM.vertex_normals(host["pos"], host["tri"])
+        t, bc = _locate(host["uv"], host["tri"], f["uv"])
+        p = _interp(host["pos"], host["tri"], t, bc)
+        n = FM._unit(_interp(hn, host["tri"], t, bc))
+        f["pos"] = p + n * f["offset"]
+
+
+def apply_wrinkles(mesh: dict, level: str | float = WRINKLE_DEFAULT) -> None:
+    """Pone las arrugas sobre la caída base (`base`) con el nivel pedido; bolsillos y etiquetas siguen a su pieza."""
+    k = WRINKLE.get(level, WRINKLE[WRINKLE_DEFAULT]) if isinstance(level, str) else float(level)
+    for f in mesh["pieces"].values():
+        if "base" not in f:
+            f["base"] = f["pos"].copy()
+        if f["draft"] == "patch":
+            continue
+        wr = f.get("wr")
+        if wr is None or k == 0 or not np.any(wr):
+            f["pos"] = f["base"].copy()
+            continue
+        n = FM.vertex_normals(f["base"], f["tri"])
+        f["pos"] = f["base"] + n * (wr * k)[:, None]
+    _place_patches(mesh)
+    mesh["wrinkles"] = level
+
+
+def transfer(coarse: dict, fine: dict, draped: dict, defn: dict | None = None) -> None:
+    """Lleva la caída de la malla gruesa a la fina; el cuello polo sigue al escote y bolsillos y etiquetas vuelven a
+    su pieza. Si se da `defn`, calcula también las arrugas (`wr`), sin aplicarlas."""
     init = {pid: f["pos"].copy() for pid, f in fine["pieces"].items()}
     for pid, pos_c in draped.items():
         c, f = coarse["pieces"][pid], fine["pieces"][pid]
         t, bc = _locate(c["uv"], c["tri"], f["uv"])
         f["pos"] = _interp(pos_c, c["tri"], t, bc)
-    if defn is not None and folds > 0:
-        add_folds(fine, defn, folds)
+    if defn is not None:
+        wrinkles(coarse, fine, draped, defn)
     for pid, f in fine["pieces"].items():
         if f.get("role") != "collar":
             continue
@@ -477,15 +718,7 @@ def transfer(coarse: dict, fine: dict, draped: dict, defn: dict | None = None, f
         w = 1.0 / np.maximum(np.take_along_axis(d, k, 1), 1.0) ** 2
         disp = np.einsum("nk,nkd->nd", w, (a1 - a0)[k]) / w.sum(axis=1, keepdims=True)
         f["pos"] = init[pid] + disp
-    for pid, f in fine["pieces"].items():
-        if f["draft"] != "patch":
-            continue
-        host = fine["pieces"][f["host"]]
-        hn = FM.vertex_normals(host["pos"], host["tri"])
-        t, bc = _locate(host["uv"], host["tri"], f["uv"])
-        p = _interp(host["pos"], host["tri"], t, bc)
-        n = FM._unit(_interp(hn, host["tri"], t, bc))
-        f["pos"] = p + n * f["offset"]
+    _place_patches(fine)
 
 
 # ------------------------------------------------------------------ todo junto, con caché
@@ -544,24 +777,28 @@ def mannequin(mesh: dict) -> dict:
 
 
 def drape(defn: dict, size: str | None = None, spacing: float = FM.SPACING, cache_dir: str | None = None,
-          progress=None) -> dict:
-    """Malla fina de la prenda puesta sobre el cuerpo (con `mesh["body"]` para el maniquí)."""
+          progress=None, wrinkles_level: str = WRINKLE_DEFAULT) -> dict:
+    """Malla fina de la prenda puesta sobre el cuerpo (con `mesh["body"]` para el maniquí). Las arrugas (`wr`) se
+    guardan aparte de la caída (`base`): `apply_wrinkles` cambia su nivel sin volver a simular."""
     size = size or defn.get("base", "M")
     fine = FM.build(defn, size, spacing, folds=False, finish=False)
     init = {pid: pc["pos"].copy() for pid, pc in fine["pieces"].items()}
     fine["draped"] = True
     arm = float(defn.get("view", {}).get("arm_angle", 45))
     body = BodyShape(size, fine["measures"]["length"], arm)
+    body.fit_arms(fine)
     path = os.path.join(cache_dir, cache_key(defn, size, spacing) + ".npz") if cache_dir else None
     if path and os.path.exists(path):
         try:
             z = np.load(path)
             for pid, pc in fine["pieces"].items():
-                pc["pos"] = z["pos_" + pid]
+                pc["pos"] = z["pos_" + pid].astype(float)
+                pc["wr"] = z["wr_" + pid].astype(float)
                 pc["ao"] = z["ao_" + pid]
             _retarget_seams(fine, init, snap=False)
-            fine["sim_seam_gap"] = float(z["seam_gap"]) if "seam_gap" in z else fine["sim_seam_gap"]
-            FM.finalize(fine, ao=False)
+            fine["sim_seam_gap"] = float(z["seam_gap"])
+            apply_wrinkles(fine, wrinkles_level)
+            FM.finalize(fine, ao=wrinkles_level != str(z["ao_level"]))
             fine["body"] = body
             return fine
         except (OSError, KeyError, ValueError):
@@ -570,15 +807,26 @@ def drape(defn: dict, size: str | None = None, spacing: float = FM.SPACING, cach
     draped = simulate(coarse, defn, body, progress=progress)
     transfer(coarse, fine, draped, defn)
     _retarget_seams(fine, init)
+    _place_patches(fine)
+    for pc in fine["pieces"].values():
+        pc["base"] = pc["pos"].copy()
+    apply_wrinkles(fine, wrinkles_level)
     FM.finalize(fine)
     fine["body"] = body
     if path:
         os.makedirs(cache_dir, exist_ok=True)
-        data = {"seam_gap": np.float32(fine["sim_seam_gap"])}
+        data = {"seam_gap": np.float32(fine["sim_seam_gap"]), "ao_level": np.array(str(wrinkles_level))}
         for pid, pc in fine["pieces"].items():
-            data["pos_" + pid] = pc["pos"].astype(np.float32)
+            data["pos_" + pid] = pc["base"].astype(np.float32)
+            data["wr_" + pid] = pc["wr"].astype(np.float32)
             data["ao_" + pid] = pc["ao"].astype(np.float32)
         tmp = path + ".tmp.npz"
         np.savez_compressed(tmp, **data)
         os.replace(tmp, path)
     return fine
+
+
+def rewrinkle(mesh: dict, level: str) -> None:
+    """Cambia el nivel de arrugas de una prenda ya caída (normales y oclusión de nuevo)."""
+    apply_wrinkles(mesh, level)
+    FM.finalize(mesh)

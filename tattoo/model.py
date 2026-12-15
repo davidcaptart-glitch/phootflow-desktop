@@ -205,8 +205,10 @@ def relink(doc: dict, did: str, new_path: str) -> None:
     FA.update_link(doc, aid)
 
 
-def new_vector_design(doc: dict, folder: str, name: str, w_mm: float, h_mm: float, style: str = "") -> dict:
-    """Crea un documento de Vector vacío del tamaño del tatuaje (en mm) dentro de `folder` y lo añade."""
+def new_vector_design(doc: dict, folder: str, name: str, w_mm: float, h_mm: float, style: str = "",
+                      palette: list | None = None) -> dict:
+    """Crea un documento de Vector vacío del tamaño del tatuaje (en mm) dentro de `folder` y lo añade. `palette`
+    (la del estilo) entra como muestras del documento."""
     import vector_model as VM
     w_mm, h_mm = _num(w_mm, 0), _num(h_mm, 0)
     if not w_mm or not h_mm or w_mm <= 0 or h_mm <= 0:
@@ -215,6 +217,8 @@ def new_vector_design(doc: dict, folder: str, name: str, w_mm: float, h_mm: floa
     name = (name or "Diseño").strip()[:80]
     vd = VM.new_document(w_mm * MM_PX, h_mm * MM_PX, name)
     vd["artboards"][0]["name"] = f"{name} · {w_mm:g} × {h_mm:g} mm"
+    vd["swatches"] = [c for c in (palette or []) if isinstance(c, str)][:32]
+    vd.setdefault("view", {})["stroke_unit"] = "mm"   # el tatuador piensa el trazo en mm
     os.makedirs(folder, exist_ok=True)
     base = re.sub(r"[^\w\- ]+", "", name, flags=re.UNICODE).strip() or "diseño"
     path, n = os.path.join(folder, base + VM.EXT), 2

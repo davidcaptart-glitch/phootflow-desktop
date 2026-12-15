@@ -6,6 +6,7 @@ texto, lápiz, mesa); a la izquierda las herramientas (las formas en un grupo co
 derecha paneles en pestañas acoplables (Color, Muestras, Trazo, Degradado / Capas, Transformar, Historial,
 Navegador, Pinceles; Exportación en su modo). Cada modo recuerda su distribución en vector_interfaz.json.
 Pincel (B): trazos vectoriales con presión de la tableta y estabilizador (vector_brush).
+Retoque de líneas (vector_retouch): borrador vectorial (E), corregir grosor (W) y simplificar (Ctrl+Alt+L).
 
 Motor sin Qt en vector_model / vector_geom / vector_history / vector_ops / vector_svg; el pintor en
 vector_render y la interacción en vector_canvas. Documentos JSON «.pfvector» en %APPDATA%\\PhootFlow\\vectores
@@ -40,6 +41,7 @@ import vector_paint as VP
 import vector_render as VR
 import vector_studio as VST
 import vector_svg as VS
+import vector_symmetry_ui as VSYU
 
 # iconos propios de Vector (se registran en el juego común sin tocar icons.py)
 I._P.update({
@@ -397,6 +399,9 @@ class VectorView(QWidget):
         self.b_snap = UI.icon_button("magnet", "Imán (Ctrl+U)", checkable=True)
         self.b_snap.clicked.connect(lambda: self.toggle_view("snap"))
         h.addWidget(self.b_snap)
+        b_sym, self.sym_menu = self._menu_button("flip_h", "Simetría en vivo (en el grupo elegido o en la capa)",
+                                                 lambda: VSYU.fill_menu(self, self.sym_menu))
+        h.addWidget(b_sym)
         h.addWidget(VST.vsep())
         # orden
         for how, ic, tip in (("back", "to_back", "Al fondo (Ctrl+Mayús+[)"), ("backward", "down", "Bajar (Ctrl+[)"),
@@ -1090,7 +1095,7 @@ class VectorView(QWidget):
             self.c_sw.blockSignals(True)
             self.c_sw.setValue(val)
             self.c_sw.blockSignals(False)
-        self._style("stroke_w", float(val), merge="sw")
+        self._style("stroke_w", VSYU.to_px(self.doc, val), merge="sw")  # el campo va en la unidad del documento
 
     def _history_jump(self, n: int) -> None:
         h = self.history
@@ -1196,6 +1201,7 @@ class VectorView(QWidget):
         m.addAction("Borrar todas las guías", c.clear_guides).setEnabled(bool(self.doc.get("guides")))
         m.addAction("Tamaño de la cuadrícula…", self.grid_dialog)
         m.addSeparator()
+        VSYU.add_unit_menu(self, m)
         pm = m.addMenu("Paneles")
         for key, d in self.host.docks.items():
             a = pm.addAction(d.windowTitle(), lambda d=d: (d.setVisible(not d.isVisible()), d.raise_()))
@@ -1280,6 +1286,7 @@ class VectorView(QWidget):
         self.export_panel.set_doc(doc)
         self.nav_panel.doc_changed()
         self.b_snap.setChecked(bool(self.canvas.view_opt("snap")))
+        VSYU.apply_unit(self)
 
     def new_document(self, ask: bool = True) -> None:
         w, h = 1080, 1080
@@ -1674,7 +1681,7 @@ class VectorView(QWidget):
             self._show_paint(self.fill_btn, st.get("fill"))
             self._show_paint(self.stroke_btn, st.get("stroke"))
             self._refresh_gradient(st, leaves[0] if leaves else None)
-            self.f_sw.setValue(st.get("stroke_w", 1.0))
+            self.f_sw.setValue(VSYU.to_ui(self.doc, st.get("stroke_w", 1.0)))
             self.f_cap.setCurrentIndex(max(0, self.f_cap.findData(st.get("cap", "butt"))))
             self.f_join.setCurrentIndex(max(0, self.f_join.findData(st.get("join", "miter"))))
             self.f_rule.setCurrentIndex(max(0, self.f_rule.findData(st.get("fill_rule", "nonzero"))))
@@ -1750,7 +1757,7 @@ class VectorView(QWidget):
                                         key=c.brush.get("key")))
                 else:
                     self._brush_ui(c.brush)
-            self.c_sw.setValue(st.get("stroke_w", 1.0))
+            self.c_sw.setValue(VSYU.to_ui(self.doc, st.get("stroke_w", 1.0)))
             self.color_panel.set_values(st.get("fill"), st.get("stroke"))
             name = VC.TOOLS.get(c.tool, ("", ""))[0]
             if nodes and c.tool in ("select", "direct"):
