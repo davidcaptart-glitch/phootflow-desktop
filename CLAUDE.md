@@ -488,6 +488,16 @@ python -m unittest discover -s tests   # 516 pruebas, sin fotos reales ni red
   VectorView, que el Shell presta (`Shell.borrow_view`/`return_views`, `holder.release_view`) bajo una banda de Tattoo
   (volver, grosor en mm del estilo para lo que se dibuje, «Crear stencil» aún desactivado); vuelve a su sitio al
   cambiar de entorno o cerrar. Sin fotos corporales todavía. Pruebas en `tests/test_tattoo.py`.
+  **Catálogo de workspaces** (auditoría en `docs/hoja_de_ruta/workspaces_registro.md`): 18 registrados. Estados
+  `planned`/`development`/`beta`/`active`. «Funcional» quiere decir que no está planificado y que el módulo de su vista
+  existe; «disponible» quiere decir funcional y con su derecho en `derechos.GRANTS`. `all_workspaces()` = solo los
+  funcionales (menú, Ctrl+K, Academy); `catalog()`, `state`, `describe`, `snapshot` = todos, en JSON (para el WORKSPACE
+  CONTEXT ENGINE). Los planificados están en `workspaces/catalog.py`, con el derecho reservado `workspace.<id>.access`
+  (sin alta comercial), `proposed_products` solo como propuesta, motores de `workspaces/engines.py`
+  (`exists`/`partial`/`missing`), flujos, integraciones, esquema de configuración y perfil. **Al dar código a uno**:
+  registrarlo en su paquete con el mismo id y `product` y añadir el módulo a `_BUILTIN` **después** de
+  `workspaces.catalog`; sustituye la entrada planificada y hereda lo que no declare. Ids con guion (`real-estate`).
+  `load_builtin` no se cae si un módulo falla (`load_errors()`). Pruebas en `tests/test_workspaces_catalog.py`.
 - `.github/workflows/build.yml` — en etiquetas `v*`: pruebas, PyInstaller, selftest del .exe, zip de código,
   sumas y release.
 
