@@ -179,9 +179,12 @@ class TutorialCard(QWidget):
             tb.anchorClicked.connect(lambda u: open_external(u.toString()))
             tb.setStyleSheet(GUIDE_QSS)
             tb.setMarkdown(t["body_md"])
-            tb.setMinimumHeight(220)
             tb.document().setDocumentMargin(4)
-            self.c.addWidget(tb, 1)
+            # la guía es lo principal: entera, y la ficha se desplaza (sin una barra dentro de otra)
+            tb.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+            tb.document().documentLayout().documentSizeChanged.connect(
+                lambda s, tb=tb: tb.setFixedHeight(max(120, int(s.height()) + 2 * tb.frameWidth() + 4)))
+            self.c.addWidget(tb)
         rel = M.related(t, self.store.tutorials(), 5)
         if rel:
             self._section("RELACIONADOS")

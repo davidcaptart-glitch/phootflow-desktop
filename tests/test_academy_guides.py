@@ -1,0 +1,89 @@
+"""ACADEMY B4: las guías incluidas validan, están al día con su generador y solo citan lo que existe."""
+import json
+import os
+import re
+import shutil
+import sys
+import tempfile
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+
+from academy import model as M  # noqa: E402
+from academy import store as S  # noqa: E402
+import crear_guias_academy as G  # noqa: E402
+
+DIR = os.path.join(ROOT, "assets", "academy", "tutoriales")
+
+
+class Guides(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.d = tempfile.mkdtemp()
+        cls.store = S.Store(os.path.join(cls.d, "cfg"))
+        cls.guides = [t for t in cls.store.tutorials() if cls.store.is_builtin(t["id"])]
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.d, ignore_errors=True)
+
+    def test_count_and_no_problems(self):
+        self.assertGreaterEqual(len(self.guides), 10)
+        for t in self.guides:
+            self.assertEqual(self.store.problems(t), [], t["id"])
+            self.assertEqual(t["origin"], "incluida")
+            self.assertTrue(t["summary"] and t["body_md"] and t["result"] and t["minutes"], t["id"])
+            self.assertFalse(t["premium"])
+
+    def test_files_match_generator(self):
+        want = {t["id"]: t for t in G.build()}
+        have = {}
+        for name in os.listdir(DIR):
+            with open(os.path.join(DIR, name), encoding="utf-8") as f:
+                have[name[:-5]] = json.load(f)
+        self.assertEqual(set(have), set(want), "ejecuta python tools/crear_guias_academy.py")
+        for tid, t in want.items():
+            self.assertEqual(have[tid], json.loads(json.dumps(t)), tid)
+
+    def test_every_env_and_discipline_covered(self):
+        envs = {e for t in self.guides for e in t["envs"]}
+        self.assertTrue({"events", "studio", "edits", "graphics", "vector"} <= envs)
+        self.assertTrue(M.search(self.guides, text="lightroom"))
+        self.assertTrue(M.search(self.guides, text="retrato"))
+
+    def test_graphics_keys_in_text_match_registry(self):
+        """Las teclas que la guía de Graphics escribe son las del registro (si cambian, la guía miente)."""
+        from actions import registry as R
+        R.load_builtin()
+        t = next(g for g in self.guides if g["id"] == "graphics-primer-diseno")
+        for aid in t["actions"]:
+            self.assertIsNotNone(R.get(aid), aid)
+        body = t["body_md"]
+        for aid, shown in (("graphics.tool.text", "**T**"), ("graphics.object.group", "Ctrl+G"),
+                           ("graphics.arrange.front", "Ctrl+Mayús+]"), ("graphics.file.export", "Ctrl+E")):
+            self.assertIn(shown, body)
+            key = shown.strip("*").replace("Mayús", "Shift")
+            self.assertIn(key, R.get(aid).keys, aid)
+
+    def test_labels_exist_in_code(self):
+        """Los nombres de menú y botón entre negritas que más se citan existen en el código."""
+        src = ""
+        for name in ("app.py", "review.py", "studio.py", "edits.py", "graphics.py", "vector.py",
+                     "vector_canvas.py", "session_setup_ui.py"):
+            with open(os.path.join(ROOT, name), encoding="utf-8") as f:
+                src += f.read()
+        for label in ("Abrir carpeta…", "¿Cómo editar esta sesión?", "Analizar", "Revisar", "Exportar",
+                      "Procesar todo", "Guardar como perfil", "Recuperar sesión desde el ZIP", "Para reparar con IA",
+                      "Proteger la piel", "Desenfocar fondo y velocidad", "Retoque de retrato en un clic",
+                      "Quitar imperfecciones (automático)", "Transformación libre", "Armonizar",
+                      "Diseñar con las fotos de la sesión…", "Versión ilustrada", "Retocar retratos",
+                      "Cerrar huecos", "Generador de formas", "Unir", "Menos frente", "Intersecar", "Excluir"):
+            self.assertIn(label, src, label)
+        all_bold = {b for t in self.guides for b in re.findall(r"\*\*([^*]+)\*\*", t["body_md"])}
+        self.assertIn("Proteger la piel", all_bold)
+
+
+if __name__ == "__main__":
+    unittest.main()

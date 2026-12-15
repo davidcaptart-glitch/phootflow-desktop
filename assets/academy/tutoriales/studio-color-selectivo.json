@@ -1,0 +1,33 @@
+{
+ "id": "studio-color-selectivo",
+ "schema": 1,
+ "title": "Color selectivo: un color sobre blanco y negro",
+ "summary": "Deja en color solo los tonos que elijas (el ramo, un vestido) y pasa el resto a B/N.",
+ "body_md": "## Pasos\n1. Abre la foto en Studio y pulsa **Color** (tecla **C**).\n2. Elige los tonos con el cuentagotas o con los botones de color.\n3. Si el color se cuela donde no quieres, limita la zona con una máscara.\n4. Marca **Proteger la piel** para que las caras pasen a B/N aunque elijas rojo o naranja.\n\n## Ver la selección\nEl icono del ojo muestra qué queda en color.\n\n## El B/N del resto\nSe usa el estilo de blanco y negro elegido: cambia el estilo y cambia todo lo que no está seleccionado.\n\n## Consejo\nFunciona mejor con un color que no esté en la piel ni en el fondo: un ramo rojo sobre un vestido blanco,\nuna camiseta de un equipo.",
+ "level": "intermedio",
+ "minutes": 5,
+ "result": "Una foto en blanco y negro con un único elemento en color.",
+ "author": "PhootFlow",
+ "origin": "incluida",
+ "premium": false,
+ "version": 1,
+ "created": 1797292800.0,
+ "modified": 1797292800.0,
+ "categories": [
+  "fotografia.eventos",
+  "fotografia.retrato"
+ ],
+ "envs": [
+  "studio"
+ ],
+ "workspaces": [],
+ "actions": [],
+ "techniques": [
+  "color selectivo",
+  "blanco y negro"
+ ],
+ "programs": [],
+ "recipes": [],
+ "tags": [],
+ "sources": []
+}

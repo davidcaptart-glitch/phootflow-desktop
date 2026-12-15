@@ -1,0 +1,42 @@
+{
+ "id": "graphics-primer-diseno",
+ "schema": 1,
+ "title": "Tu primer diseño en Graphics",
+ "summary": "De una plantilla a un archivo listo para publicar o imprimir, con los atajos que más se usan.",
+ "body_md": "## 1. Empezar\nElige una plantilla (bodas, comunión, fiestas, deporte, negocio, redes, impresión…) o un lienzo vacío.\n\n## 2. Texto y formas\n- **T** crea un texto; doble clic en el lienzo para escribir dentro.\n- **R** o **M** dibuja un rectángulo, **C** o **L** una elipse.\n- La barra de encima del lienzo cambia según lo elegido: fuente, tamaño, color, efectos, posición.\n\n## 3. Ordenar\n- Ctrl+G agrupa; Ctrl+Mayús+] trae al frente.\n- Alt+arrastrar duplica; las flechas mueven 1 px y con Mayús 10 px.\n\n## 4. Exportar\nCtrl+E abre la exportación: imagen, PDF de imprenta con sangrado y marcas, vídeo o GIF animado.\n\n## Consejo\nPulsa **?** para ver todos los atajos. Las herramientas de esta guía se pueden lanzar desde la ficha.",
+ "level": "inicial",
+ "minutes": 8,
+ "result": "Un diseño exportado en PNG, JPG o PDF de imprenta.",
+ "author": "PhootFlow",
+ "origin": "incluida",
+ "premium": false,
+ "version": 1,
+ "created": 1797292800.0,
+ "modified": 1797292800.0,
+ "categories": [
+  "diseno_grafico"
+ ],
+ "envs": [
+  "graphics"
+ ],
+ "workspaces": [],
+ "actions": [
+  "graphics.tool.text",
+  "graphics.tool.rect",
+  "graphics.object.group",
+  "graphics.arrange.front",
+  "graphics.view.fit",
+  "graphics.file.export"
+ ],
+ "techniques": [
+  "maquetación",
+  "tipografía"
+ ],
+ "programs": [
+  "Canva",
+  "Illustrator"
+ ],
+ "recipes": [],
+ "tags": [],
+ "sources": []
+}

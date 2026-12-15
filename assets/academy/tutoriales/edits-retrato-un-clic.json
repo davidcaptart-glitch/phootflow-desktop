@@ -1,0 +1,34 @@
+{
+ "id": "edits-retrato-un-clic",
+ "schema": 1,
+ "title": "Retoque de retrato en un clic",
+ "summary": "Piel, ojos, dientes, ojeras e imperfecciones de todas las caras, en capas que puedes ajustar.",
+ "body_md": "## Pasos\n1. Abre la foto en Edits.\n2. **Filtro › Retoque de retrato en un clic**: crea la capa de retrato en todas las caras (dientes, ojos,\n   iris, labios, igualar tono, dodge and burn guiado y ojeras).\n3. **Filtro › Quitar imperfecciones (automático)**: busca granos y manchas y los corrige en la capa\n   «Imperfecciones (automático)».\n4. Ajusta cada regulador en Propiedades o baja la opacidad de la capa.\n\n## Sugerencias\nAl abrir una foto aparece una franja con lo que conviene retocar (granos, ojeras, dientes amarillentos).\n\n## En toda la sesión\nEn Events, el chip **Retocar retratos** aplica el retoque al exportar a las caras de un tamaño suficiente.\n\n## Consejo\nMenos es más: la piel debe conservar textura. Compara con la capa apagada.",
+ "level": "inicial",
+ "minutes": 5,
+ "result": "Un retrato retocado con capas separadas y editables.",
+ "author": "PhootFlow",
+ "origin": "incluida",
+ "premium": false,
+ "version": 1,
+ "created": 1797292800.0,
+ "modified": 1797292800.0,
+ "categories": [
+  "fotografia.retrato"
+ ],
+ "envs": [
+  "edits"
+ ],
+ "workspaces": [],
+ "actions": [],
+ "techniques": [
+  "retoque de piel",
+  "dodge and burn"
+ ],
+ "programs": [
+  "Photoshop"
+ ],
+ "recipes": [],
+ "tags": [],
+ "sources": []
+}

@@ -1,0 +1,34 @@
+{
+ "id": "graphics-fotos-sesion",
+ "schema": 1,
+ "title": "Diseñar con las fotos de una sesión de Events",
+ "summary": "Carruseles, álbumes y plantillas rellenas automáticamente con las mejores fotos de la sesión.",
+ "body_md": "## Pasos\n1. Analiza la sesión en Events (y, si quieres, expórtala).\n2. En Graphics pulsa **Diseñar con las fotos de la sesión…**.\n3. Elige la sesión: PhootFlow ordena las fotos por nitidez, ojos abiertos y caras, deja las descartadas\n   al final y aparta las repetidas.\n4. Elige entre las propuestas (carrusel, álbumes, plantillas) y ábrela para editarla.\n\n## Qué foto usa\nSi existe la editada en `Entrega/Color`, usa esa; si no, el original.\n\n## Consejo\nMarca favoritas (F) en la revisión de Events antes: así sabes cuáles quieres ver primero.",
+ "level": "inicial",
+ "minutes": 5,
+ "result": "Varias propuestas de diseño con tus fotos, listas para retocar.",
+ "author": "PhootFlow",
+ "origin": "incluida",
+ "premium": false,
+ "version": 1,
+ "created": 1797292800.0,
+ "modified": 1797292800.0,
+ "categories": [
+  "diseno_grafico",
+  "fotografia.eventos"
+ ],
+ "envs": [
+  "graphics",
+  "events"
+ ],
+ "workspaces": [],
+ "actions": [],
+ "techniques": [
+  "álbum",
+  "carrusel"
+ ],
+ "programs": [],
+ "recipes": [],
+ "tags": [],
+ "sources": []
+}

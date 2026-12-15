@@ -1,0 +1,36 @@
+{
+ "id": "convertir-foto-vector",
+ "schema": 1,
+ "title": "Convertir una foto en ilustración vectorial",
+ "summary": "Calca una foto o un dibujo a vectores con el vectorizador local, y elige el perfil que mejor le va.",
+ "body_md": "## Dónde\n- **Vector**: Archivo › Convertir la imagen en vector… (Ctrl+Mayús+T).\n- **Studio**: botón **Versión ilustrada** junto a Exportar.\n- **Graphics**: con una foto elegida, **Vectorizar** en la barra de encima del lienzo (o Objeto › Vectorizar imagen…).\n- **Events**: Ctrl+K › Convertir la foto en vector…\n\n## Pasos\n1. Elige un perfil: cada uno es una estrategia distinta (fiel, simplificado, plano, cómic, línea, silueta,\n   logotipo o icono, mucho detalle).\n2. Compara antes y después con la línea divisoria o **Lado a lado**.\n3. Inserta encima de la imagen o sustitúyela (Ctrl+Z la devuelve).\n\n## Bueno saber\nTodo se hace en tu equipo, sin subir nada. Los trabajos se guardan y se limpian a los 14 días.",
+ "level": "inicial",
+ "minutes": 5,
+ "result": "Un grupo vectorial editable encima de la imagen o en su lugar.",
+ "author": "PhootFlow",
+ "origin": "incluida",
+ "premium": false,
+ "version": 1,
+ "created": 1797292800.0,
+ "modified": 1797292800.0,
+ "categories": [
+  "diseno_vectorial",
+  "ilustracion"
+ ],
+ "envs": [
+  "vector",
+  "studio",
+  "graphics"
+ ],
+ "workspaces": [],
+ "actions": [],
+ "techniques": [
+  "vectorizado"
+ ],
+ "programs": [
+  "Illustrator"
+ ],
+ "recipes": [],
+ "tags": [],
+ "sources": []
+}

@@ -1,0 +1,35 @@
+{
+ "id": "edits-fotomontaje",
+ "schema": 1,
+ "title": "Fotomontaje con capas, máscaras y transformación libre",
+ "summary": "Combina varias imágenes: colócalas, deforma su perspectiva y funde los bordes.",
+ "body_md": "## Añadir imágenes\nArrastra un archivo desde el Explorador al lienzo: entra como capa de imagen (se copia en `edits/capas/`,\nel original no se toca).\n\n## Colocar\n- **Transformación libre** (Ctrl+T): mueve las esquinas para ajustar la perspectiva.\n- La posición en Capas importa: los ajustes que estén encima también afectan a la imagen.\n\n## Fundir\n- Añade una **máscara de capa** y pinta para esconder lo que sobra.\n- **Máscara de recorte** (Ctrl+Alt+G): la capa solo se ve dentro de la de debajo.\n- **Armonizar** iguala el color de la imagen con el fondo.\n\n## Ordenar\nAgrupa capas con Ctrl+G y usa efectos de capa (sombra, resplandor) para integrar los elementos.",
+ "level": "intermedio",
+ "minutes": 8,
+ "result": "Una composición de varias fotos con bordes limpios.",
+ "author": "PhootFlow",
+ "origin": "incluida",
+ "premium": false,
+ "version": 1,
+ "created": 1797292800.0,
+ "modified": 1797292800.0,
+ "categories": [
+  "fotografia",
+  "diseno_grafico"
+ ],
+ "envs": [
+  "edits"
+ ],
+ "workspaces": [],
+ "actions": [],
+ "techniques": [
+  "fotomontaje",
+  "máscaras de capa"
+ ],
+ "programs": [
+  "Photoshop"
+ ],
+ "recipes": [],
+ "tags": [],
+ "sources": []
+}

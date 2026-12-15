@@ -1,0 +1,34 @@
+{
+ "id": "studio-presets-lightroom",
+ "schema": 1,
+ "title": "Traer tus presets de Lightroom a Studio",
+ "summary": "Importa presets .xmp y .lrtemplate, y LUT .cube, para seguir editando con tu estilo.",
+ "body_md": "## Importar\n1. En Studio, junto a los presets, pulsa **⋯**.\n2. Elige **Importar presets (Lightroom .xmp, .lrtemplate, PhootFlow .json)…** y selecciona los archivos.\n3. Al terminar, un aviso dice cuántos se importaron y qué ajustes se ignoraron.\n\n## Qué se traduce\nSolo las claves que trae el preset. Lo que no tiene equivalente en Studio se cuenta como ignorado: revisa\nel resultado en una foto de prueba.\n\n## LUT\nLos `.cube` van a la biblioteca común: los verás en Studio y como LUT de sesión en Events.\n\n## Tus presets\nCon **＋** guardas el revelado actual como preset. Clic derecho sobre uno: renombrar, exportar o borrar.",
+ "level": "inicial",
+ "minutes": 4,
+ "result": "Tus presets en la lista de Studio; los LUT, también en Events.",
+ "author": "PhootFlow",
+ "origin": "incluida",
+ "premium": false,
+ "version": 1,
+ "created": 1797292800.0,
+ "modified": 1797292800.0,
+ "categories": [
+  "fotografia"
+ ],
+ "envs": [
+  "studio"
+ ],
+ "workspaces": [],
+ "actions": [],
+ "techniques": [
+  "presets",
+  "revelado"
+ ],
+ "programs": [
+  "Lightroom"
+ ],
+ "recipes": [],
+ "tags": [],
+ "sources": []
+}

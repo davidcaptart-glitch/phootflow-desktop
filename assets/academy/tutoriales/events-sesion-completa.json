@@ -1,0 +1,35 @@
+{
+ "id": "events-sesion-completa",
+ "schema": 1,
+ "title": "Editar una sesión de eventos de principio a fin",
+ "summary": "Abrir la carpeta, decir cómo quieres editarla, analizar, revisar y exportar: el flujo básico de Events.",
+ "body_md": "## Antes de empezar\nTen la tarjeta copiada en una carpeta del disco. Events **nunca borra ni mueve nada al analizar**: los\noriginales se quedan donde están.\n\n## 1. Abrir la carpeta\nPulsa **Abrir carpeta…** (Ctrl+O) y elige la carpeta de la sesión. Con una sesión nueva aparece el panel\n**¿Cómo quieres editar esta sesión?**: elige el tipo (boda, comunión, fiesta, deporte… o *Automático* para que\nla IA lo detecte), el recorte, el B/N y qué exportar. Puedes volver a él cuando quieras con\n**¿Cómo editar esta sesión?** de la barra lateral (Ctrl+Mayús+E).\n\n## 2. Analizar\n**1 Analizar** hace una pasada rápida (≈1 s por foto): exposición, giro, nitidez, caras, ojos cerrados,\nrepetidas y el recorte sugerido. Marca descartes, pero **no mueve ni borra nada**.\n\n## 3. Revisar\n**2 Revisar** abre la revisión foto a foto (se guarda sola). Lo básico:\n- **A** conservar, **R** descartar, **F** favorita (★).\n- **C** ajustar el recorte, **B** pasar a blanco y negro, **I** mejorar con IA.\n- Flechas izquierda y derecha para moverte.\n\n## 4. Exportar\n**3 Exportar** revela a resolución completa las conservadas. El panel de progreso dice cuánto queda y\npuedes seguir trabajando. Si lo prefieres, el botón del rayo, **Procesar todo**, hace los tres pasos sin parar.\n\n## Consejo\nEl trabajo se guarda en `<salida>/.phootflow/`: si cierras a medias, al volver a abrir la carpeta se reanuda.",
+ "level": "inicial",
+ "minutes": 10,
+ "result": "Las fotos conservadas en Entrega/Color y Entrega/Blanco y negro, con los descartes apartados.",
+ "author": "PhootFlow",
+ "origin": "incluida",
+ "premium": false,
+ "version": 1,
+ "created": 1797292800.0,
+ "modified": 1797292800.0,
+ "categories": [
+  "fotografia.eventos"
+ ],
+ "envs": [
+  "events"
+ ],
+ "workspaces": [],
+ "actions": [],
+ "techniques": [
+  "edición por lotes",
+  "selección",
+  "exportación"
+ ],
+ "programs": [
+  "Lightroom"
+ ],
+ "recipes": [],
+ "tags": [],
+ "sources": []
+}

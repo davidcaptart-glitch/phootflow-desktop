@@ -1,0 +1,34 @@
+{
+ "id": "studio-desenfocar-fondo",
+ "schema": 1,
+ "title": "Desenfocar el fondo de un retrato",
+ "summary": "Simula un objetivo más luminoso: el sujeto nítido y el fondo con desenfoque y discos en las luces.",
+ "body_md": "## En una foto (Studio)\n1. En **Detalle**, abre **Desenfocar fondo y velocidad**.\n2. Sube la cantidad: Suave, Medio, Fuerte o Muy fuerte equivalen más o menos a f/4…f/1.2.\n3. El sujeto se detecta solo (persona con IA; si no, lo que más destaca). Si falla, usa una máscara.\n\n## Efecto velocidad\nEn la misma sección: barrido direccional con estela detrás del sujeto, con el ángulo automático o a mano.\n\n## En toda una sesión (Events)\nEn ⚙ › Al exportar, **Desenfocar fondo** aplica un nivel solo a las fotos con un sujeto claro (una o dos\npersonas; no grupos ni paisajes). En la revisión puedes cambiarlo por foto.\n\n## Consejo\nMejor con algo de distancia entre el sujeto y el fondo: una pared pegada a la espalda se desenfoca menos.",
+ "level": "intermedio",
+ "minutes": 5,
+ "result": "Un retrato con el fondo separado, como hecho a f/1.8.",
+ "author": "PhootFlow",
+ "origin": "incluida",
+ "premium": false,
+ "version": 1,
+ "created": 1797292800.0,
+ "modified": 1797292800.0,
+ "categories": [
+  "fotografia.retrato",
+  "fotografia.eventos"
+ ],
+ "envs": [
+  "studio",
+  "events"
+ ],
+ "workspaces": [],
+ "actions": [],
+ "techniques": [
+  "bokeh",
+  "profundidad de campo"
+ ],
+ "programs": [],
+ "recipes": [],
+ "tags": [],
+ "sources": []
+}

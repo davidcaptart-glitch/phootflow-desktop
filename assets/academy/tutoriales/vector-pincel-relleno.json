@@ -1,0 +1,36 @@
+{
+ "id": "vector-pincel-relleno",
+ "schema": 1,
+ "title": "Ilustrar con el pincel y rellenar con el bote",
+ "summary": "Entinta con presión de tableta, corrige grosores y colorea las zonas con un clic.",
+ "body_md": "## Entintar (B)\n- Dibuja con la tableta (presión) o con el ratón (la velocidad adelgaza).\n- **[** y **]** cambian el tamaño; el estabilizador suaviza el pulso.\n- El color es el del relleno.\n\n## Simetría en vivo\nEl botón de simetría de la barra la pone en la capa activa (vertical, horizontal, radial o caleidoscopio):\nlo que dibujes se repite al momento.\n\n## Corregir\n- **E** borrador: por zona, la línea entera o hasta el cruce.\n- **W** corrige el grosor de un trazo (Alt adelgaza).\n- Ctrl+Alt+L simplifica.\n\n## Colorear (K)\nClic dentro de una zona rodeada de líneas: se rellena con el color de relleno aunque haya pequeños huecos\n(**Cerrar huecos** en la barra). Clic de nuevo en un relleno para cambiarle el color.",
+ "level": "intermedio",
+ "minutes": 10,
+ "result": "Una ilustración vectorial entintada y coloreada, editable.",
+ "author": "PhootFlow",
+ "origin": "incluida",
+ "premium": false,
+ "version": 1,
+ "created": 1797292800.0,
+ "modified": 1797292800.0,
+ "categories": [
+  "ilustracion",
+  "tatuaje"
+ ],
+ "envs": [
+  "vector"
+ ],
+ "workspaces": [],
+ "actions": [],
+ "techniques": [
+  "entintado",
+  "coloreado"
+ ],
+ "programs": [
+  "Procreate",
+  "Illustrator"
+ ],
+ "recipes": [],
+ "tags": [],
+ "sources": []
+}

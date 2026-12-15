@@ -1,0 +1,34 @@
+{
+ "id": "events-recorte-formatos",
+ "schema": 1,
+ "title": "Recorte inteligente y formatos para redes",
+ "summary": "Cómo elige Events el recorte de cada foto (personas, pelota, pareja) y cómo sacar varios formatos a la vez.",
+ "body_md": "## Qué hace solo\nAl analizar, Events detecta personas, caras, la pelota y lo que destaca, y propone un recorte por formato\nque contiene lo importante con aire y sin partir a nadie. Según el tipo de sesión:\n- **Deporte**: la pelota y los jugadores que la disputan.\n- **Boda**: la pareja.\n- **El resto**: la persona, el grupo o lo que más destaca.\n\nLo coloca con tercios, punto áureo, simetría en retratos de frente, aire hacia donde mira la cara y el\nhorizonte en un tercio.\n\n## Ver por qué\nEn la revisión, el bloque **Composición** explica qué reglas cumple el recorte; ★ marca el sugerido.\n\n## Cambiarlo\nPulsa **C** en la revisión y arrastra el marco: queda como **Personalizado** y ya no se recalcula.\nPara no recortar nada, elige no hacer recorte automático en el panel de la sesión: la entrega queda en\n**Original**.\n\n## Formatos\nLos formatos elegidos salen en `Formatos/<proporción>/` además de la entrega.",
+ "level": "intermedio",
+ "minutes": 6,
+ "result": "Entrega con el recorte sugerido y una carpeta por proporción en Formatos.",
+ "author": "PhootFlow",
+ "origin": "incluida",
+ "premium": false,
+ "version": 1,
+ "created": 1797292800.0,
+ "modified": 1797292800.0,
+ "categories": [
+  "fotografia.eventos",
+  "fotografia.deporte"
+ ],
+ "envs": [
+  "events"
+ ],
+ "workspaces": [],
+ "actions": [],
+ "techniques": [
+  "composición",
+  "recorte",
+  "regla de los tercios"
+ ],
+ "programs": [],
+ "recipes": [],
+ "tags": [],
+ "sources": []
+}

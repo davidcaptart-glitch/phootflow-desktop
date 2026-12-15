@@ -1,0 +1,32 @@
+{
+ "id": "events-ajustes-guardados",
+ "schema": 1,
+ "title": "Guardar tus ajustes de sesión como perfil",
+ "summary": "Convierte tu forma de editar un tipo de evento (LUT, B/N, formatos, qué exportar) en un perfil que aplicas a la siguiente sesión con un clic.",
+ "body_md": "## Crear el perfil\n1. Deja la sesión como te gusta: tipo, LUT, revelado, B/N, formatos, cómo exportar, nube y calidad.\n2. Abre **¿Cómo editar esta sesión?** (Ctrl+Mayús+E) y pulsa **Guardar como perfil…**, o en el panel ⚙\n   usa **Guardar como…** junto a los ajustes guardados.\n\n## Usarlo\n- Al abrir una carpeta nueva, el panel te ofrece los de la sesión, los últimos usados y tus perfiles.\n- En una sesión abierta, elige el perfil y pulsa **Aplicar**.\n\n## Bueno saber\n- Hay cinco predefinidos; uno tuyo con el mismo nombre lo sustituye.\n- Cada sesión recuerda los suyos en `<salida>/.phootflow/ajustes.json`.",
+ "level": "inicial",
+ "minutes": 4,
+ "result": "Un perfil propio que aparece al abrir carpetas nuevas.",
+ "author": "PhootFlow",
+ "origin": "incluida",
+ "premium": false,
+ "version": 1,
+ "created": 1797292800.0,
+ "modified": 1797292800.0,
+ "categories": [
+  "fotografia.eventos"
+ ],
+ "envs": [
+  "events"
+ ],
+ "workspaces": [],
+ "actions": [],
+ "techniques": [
+  "presets",
+  "flujo de trabajo"
+ ],
+ "programs": [],
+ "recipes": [],
+ "tags": [],
+ "sources": []
+}

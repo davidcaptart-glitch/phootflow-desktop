@@ -1,0 +1,35 @@
+{
+ "id": "events-revision-rapida",
+ "schema": 1,
+ "title": "Revisar rápido con el teclado",
+ "summary": "Todas las teclas de la revisión de Events para decidir cientos de fotos sin tocar el ratón.",
+ "body_md": "## Decidir\n| Tecla | Qué hace |\n|---|---|\n| A | Conservar |\n| R | Descartar |\n| F | Favorita (★): sale con 5 estrellas en el XMP |\n| → / ← | Siguiente / anterior |\n\n## Mirar mejor\n| Tecla | Qué hace |\n|---|---|\n| Z | Zoom al 100 % |\n| \\ | Antes y después |\n| Y | Cambia la división del antes/después |\n\n## Ajustar sin salir\n| Tecla | Qué hace |\n|---|---|\n| C | Recorte (Intro o Esc para terminar); arrastrar fuera del marco endereza |\n| B | Blanco y negro |\n| I | Mejorar con IA |\n| Ctrl+C / Ctrl+V | Copiar la edición de una foto y pegarla en otra |\n| E / Mayús+E | Abrir la foto en Studio / en Edits |\n\n## Consejo\nUsa el filtro **Para reparar con IA** para ver solo las fotos en las que la IA sugiere arreglar algo\n(cara blanda, foto blanda o con ruido, oscura).",
+ "level": "inicial",
+ "minutes": 5,
+ "result": "La sesión revisada: conservadas, descartadas, favoritas y recortes ajustados.",
+ "author": "PhootFlow",
+ "origin": "incluida",
+ "premium": false,
+ "version": 1,
+ "created": 1797292800.0,
+ "modified": 1797292800.0,
+ "categories": [
+  "fotografia.eventos"
+ ],
+ "envs": [
+  "events"
+ ],
+ "workspaces": [],
+ "actions": [],
+ "techniques": [
+  "selección",
+  "culling"
+ ],
+ "programs": [
+  "Lightroom",
+  "Photo Mechanic"
+ ],
+ "recipes": [],
+ "tags": [],
+ "sources": []
+}

@@ -1,0 +1,32 @@
+{
+ "id": "events-zip-originales",
+ "schema": 1,
+ "title": "Archivar los originales en un ZIP y recuperar una sesión",
+ "summary": "Guarda RAW, JPG gemelo y XMP de las aprobadas en Originales.zip y vuelve a abrir la sesión desde él cuando haga falta.",
+ "body_md": "## Crear el ZIP\nActiva el ZIP en **qué exportar** del panel de la sesión. Al exportar, `Originales.zip` queda junto a\n`Editadas` con el RAW, su JPG gemelo y el XMP de cada foto **aprobada**; las descartadas no entran.\n\n## Liberar espacio (opcional)\n«Quitar los originales tras el ZIP» está **apagado por defecto**. Encendido, solo los conservados que el ZIP\nguarda idénticos (tamaño y CRC) van a la **Papelera**: nunca se borran directamente.\n\n## Recuperar\nAl abrir una sesión sin originales, PhootFlow ofrece **Recuperar sesión desde el ZIP**: devuelve los\narchivos con su fecha y el análisis sigue valiendo.\n\n## Ojo\n«Borrar las descartadas» sí borra para siempre: pide confirmación cada vez y nunca toca una foto conservada.",
+ "level": "intermedio",
+ "minutes": 5,
+ "result": "Un Originales.zip junto a Editadas, con la sesión recuperable.",
+ "author": "PhootFlow",
+ "origin": "incluida",
+ "premium": false,
+ "version": 1,
+ "created": 1797292800.0,
+ "modified": 1797292800.0,
+ "categories": [
+  "fotografia.eventos"
+ ],
+ "envs": [
+  "events"
+ ],
+ "workspaces": [],
+ "actions": [],
+ "techniques": [
+  "archivo",
+  "copias de seguridad"
+ ],
+ "programs": [],
+ "recipes": [],
+ "tags": [],
+ "sources": []
+}

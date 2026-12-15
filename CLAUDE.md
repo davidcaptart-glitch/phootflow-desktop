@@ -151,6 +151,11 @@ python -m unittest discover -s tests   # 516 pruebas, sin fotos reales ni red
   JPEG/PNG/WebP, solo en memoria). Instagram, TikTok y el resto: solo enlace. En la interfaz, en un hilo
   (`academy.ui.bg.Background`): «Rellenar desde el enlace» en el editor y miniatura + «Actualizar datos» en la ficha.
   Pruebas con un servidor local en `tests/test_academy_sources.py`.
+  B4 hecha: 15 guías incluidas en `assets/academy/tutoriales/` (Events, Studio, Edits, Graphics, Vector y vectorizar),
+  generadas con `python tools/crear_guias_academy.py` (se editan ahí, no en los JSON; fecha fija). Solo citan lo que
+  existe: `tests/test_academy_guides.py` comprueba que validan, que los JSON son los del generador, que los nombres de
+  botón y menú están en el código y que las teclas de Graphics son las del registro. Al cambiar una función o una
+  tecla que cite una guía, actualiza su guía.
 - `updater.py` — modos `exe` (sustituye el .exe con un .bat), `source` (descarga `PhootFlow-src.zip`,
   verifica SHA-256, copia encima, pip si cambió `requirements.txt`, reinicia) y `dev` (clon git: solo avisa).
 - `studio.py` / `studio_engine.py` — entorno **Studio** (tipo Lightroom): `StudioView` (biblioteca, lienzo con

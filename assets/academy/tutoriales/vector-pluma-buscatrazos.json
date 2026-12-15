@@ -1,0 +1,37 @@
+{
+ "id": "vector-pluma-buscatrazos",
+ "schema": 1,
+ "title": "Formas con la pluma y el Buscatrazos",
+ "summary": "Dibuja curvas con la pluma y combina formas simples para construir un logotipo.",
+ "body_md": "## Pluma (P)\n- Clic: esquina. Arrastrar: curva.\n- Clic en el primer nodo: cerrar la forma. Intro o Esc: terminar.\n- **A** (selección directa) mueve nodos y manejadores.\n\n## Formas básicas\n**M** rectángulo, **L** elipse. Con el imán (Ver) se pegan a nodos, guías y mesas.\n\n## Buscatrazos\nElige dos o más formas y usa los botones:\n- **Unir**: una sola forma.\n- **Menos frente**: a la de abajo se le quitan las de encima.\n- **Intersecar**: solo lo común.\n- **Excluir**: todo menos lo que se solapa.\n\n## Generador de formas (Mayús+M)\nCon varias formas elegidas, arrastra sobre las zonas para unirlas; con Alt, bórralas.\n\n## Consejo\nCtrl+8 crea un trazado compuesto (los huecos se respetan) y Ctrl+Mayús+O convierte texto a contornos para\nimprenta.",
+ "level": "intermedio",
+ "minutes": 10,
+ "result": "Una forma compleja limpia, hecha a partir de formas simples.",
+ "author": "PhootFlow",
+ "origin": "incluida",
+ "premium": false,
+ "version": 1,
+ "created": 1797292800.0,
+ "modified": 1797292800.0,
+ "categories": [
+  "diseno_vectorial",
+  "branding"
+ ],
+ "envs": [
+  "vector"
+ ],
+ "workspaces": [],
+ "actions": [],
+ "techniques": [
+  "curvas Bézier",
+  "operaciones booleanas"
+ ],
+ "programs": [
+  "Illustrator",
+  "Affinity Designer",
+  "Inkscape"
+ ],
+ "recipes": [],
+ "tags": [],
+ "sources": []
+}
