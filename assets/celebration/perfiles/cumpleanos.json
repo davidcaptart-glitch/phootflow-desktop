@@ -1,0 +1,140 @@
+{
+ "id": "cumpleanos",
+ "name": "Cumpleaños",
+ "types": [
+  "cumple_infantil",
+  "cumple_adulto"
+ ],
+ "events_type": "cumple",
+ "album": "Álbum del cumpleaños",
+ "description": "Decoración, protagonista, invitados, tarta, regalos y fiesta.",
+ "roles": [
+  "protagonista",
+  "padres",
+  "familia",
+  "amigos",
+  "invitados",
+  "organizacion"
+ ],
+ "moments": [
+  {
+   "name": "Decoración y detalles",
+   "kind": "decoracion",
+   "start": "17:00",
+   "end": "",
+   "shot": "detalle",
+   "priority": "media",
+   "notes": ""
+  },
+  {
+   "name": "Retratos del protagonista",
+   "kind": "retratos",
+   "start": "17:15",
+   "end": "",
+   "shot": "retrato",
+   "priority": "alta",
+   "notes": ""
+  },
+  {
+   "name": "Llegada de los invitados",
+   "kind": "llegada",
+   "start": "17:30",
+   "end": "",
+   "shot": "reportaje",
+   "priority": "media",
+   "notes": ""
+  },
+  {
+   "name": "Juegos y momentos especiales",
+   "kind": "especial",
+   "start": "18:00",
+   "end": "",
+   "shot": "reportaje",
+   "priority": "media",
+   "notes": ""
+  },
+  {
+   "name": "Tarta y velas",
+   "kind": "tarta",
+   "start": "19:00",
+   "end": "",
+   "shot": "reportaje",
+   "priority": "alta",
+   "notes": ""
+  },
+  {
+   "name": "Regalos",
+   "kind": "regalos",
+   "start": "19:20",
+   "end": "",
+   "shot": "reportaje",
+   "priority": "media",
+   "notes": ""
+  },
+  {
+   "name": "Fiesta",
+   "kind": "fiesta",
+   "start": "19:45",
+   "end": "",
+   "shot": "ambiente",
+   "priority": "media",
+   "notes": ""
+  },
+  {
+   "name": "Momentos espontáneos",
+   "kind": "espontaneos",
+   "start": "",
+   "end": "",
+   "shot": "reportaje",
+   "priority": "media",
+   "notes": ""
+  }
+ ],
+ "services": [
+  "Reportaje del cumpleaños",
+  "Galería privada"
+ ],
+ "group_shots": [
+  {
+   "title": "Protagonista con la familia",
+   "roles": [
+    "protagonista",
+    "padres",
+    "familia"
+   ]
+  },
+  {
+   "title": "Protagonista con los amigos",
+   "roles": [
+    "protagonista",
+    "amigos"
+   ]
+  },
+  {
+   "title": "Foto de todos",
+   "roles": [
+    "protagonista",
+    "padres",
+    "familia",
+    "amigos",
+    "invitados"
+   ]
+  }
+ ],
+ "galleries": [
+  "Galería general",
+  "Galería privada",
+  "Seleccionadas"
+ ],
+ "story": [
+  "decoracion",
+  "retratos",
+  "llegada",
+  "especial",
+  "tarta",
+  "regalos",
+  "fiesta",
+  "espontaneos"
+ ],
+ "schema": 1
+}

@@ -1,7 +1,8 @@
 """Catálogo comercial y resolución de derechos efectivos de PhootFlow (sin Qt, sin red).
 
 Es la referencia del modelo comercial (docs/modelo_comercial.md):
-- Productos principales (PF-PHO, PF-DES, PF-FSH, PF-CRV, PF-ALL) y Specialized Workspaces (WS-TATTOO) son filas
+- Productos principales (PF-PHO, PF-DES, PF-FSH, PF-CRV, PF-ALL) y Specialized Workspaces (WS-TATTOO,
+  WS-CELEBRATION) son filas
   del mismo catálogo. Cada uno concede una **composición versionada** de derechos (FeatureGrants).
 - Una licencia (tabla `licencias`) acumula varias **contrataciones**; cada una fija la composición con la que se
   vendió, así que cambiar un producto no cambia lo que tienen los clientes hasta que se les pase a la versión nueva.
@@ -32,7 +33,8 @@ PRODUCTION_PREFLIGHT = "production.preflight"  # production.py (Flow; Fashion cu
 FEATURES = (AI_ENHANCE, AI_VECTORIZATION, PRODUCTION_PREFLIGHT)
 
 WS_TATTOO_ACCESS = "workspace.tattoo.access"
-WORKSPACE_GRANTS = (WS_TATTOO_ACCESS,)
+WS_CELEBRATION_ACCESS = "workspace.celebration.access"
+WORKSPACE_GRANTS = (WS_TATTOO_ACCESS, WS_CELEBRATION_ACCESS)
 
 # (código, tipo, descripción): lo mismo que siembra la migración en la tabla `derechos`
 GRANTS = (
@@ -41,11 +43,13 @@ GRANTS = (
     (AI_VECTORIZATION, "funcion", "Vectorizar con el AI Core"),
     (PRODUCTION_PREFLIGHT, "funcion", "Preflight y salidas de imprenta del motor de producción"),
     (WS_TATTOO_ACCESS, "workspace", "Entrar en TATTOO STUDIO"),
+    (WS_CELEBRATION_ACCESS, "workspace", "Entrar en CELEBRATION STUDIO"),
 )
 
 # Información para «Tu licencia» y para ofrecer ampliaciones. Nunca para autorizar.
 PRODUCT_INFO = {"PF-PHO": "product.photography", "PF-DES": "product.design", "PF-FSH": "product.fashion",
-                "PF-CRV": "product.creative", "PF-ALL": "product.complete", "WS-TATTOO": "workspace.tattoo"}
+                "PF-CRV": "product.creative", "PF-ALL": "product.complete", "WS-TATTOO": "workspace.tattoo",
+                "WS-CELEBRATION": "workspace.celebration"}
 
 PRINCIPAL, WORKSPACE, SERVICIO = "principal", "workspace", "servicio"
 
@@ -69,17 +73,21 @@ CATALOGO_V1 = {
         # la especialización aún no existe en el código: no se vende
         ("WS-TATTOO", "TATTOO STUDIO", WORKSPACE, False, 110, [GRAPHICS, VECTOR],
          "Especialización para tatuadores sobre Graphics y Vector."),
+        # fase 1 de 8 (docs/celebration_studio_arquitectura.md): aún no se vende
+        ("WS-CELEBRATION", "CELEBRATION STUDIO", WORKSPACE, False, 120, [EVENTS],
+         "Especialización para bodas, bautizos, comuniones y celebraciones sobre Events."),
     ],
     "composiciones": {
         "PF-PHO": _PHO,
         "PF-DES": _DES,
         "PF-FSH": [FASHION, *_DES, PRODUCTION_PREFLIGHT],
         "PF-CRV": [*_DES, FLOW, PRODUCTION_PREFLIGHT],
-        "PF-ALL": [*ENV_GRANTS, *FEATURES, WS_TATTOO_ACCESS],
+        "PF-ALL": [*ENV_GRANTS, *FEATURES, WS_TATTOO_ACCESS, WS_CELEBRATION_ACCESS],
         "WS-TATTOO": [WS_TATTOO_ACCESS],
+        "WS-CELEBRATION": [WS_CELEBRATION_ACCESS],
     },
     # dónde se puede comprar un workspace como añadido (lo incluido va en la composición del producto)
-    "compatibles": {"WS-TATTOO": ["PF-DES"]},
+    "compatibles": {"WS-TATTOO": ["PF-DES"], "WS-CELEBRATION": ["PF-PHO"]},
 }
 
 

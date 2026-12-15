@@ -75,8 +75,8 @@ Lo que **no** hace, a propósito:
 | Fase | Estado |
 |---|---|
 | 1 Foundation | **Hecha**: módulo en la navegación, modelo, lienzo, elementos, capas, biblioteca, guardado, autoguardado, recuperación, historial, versiones. |
-| 2 Composition | **Hecha en lo básico**: multipágina con dobles páginas, lienzo libre que crece, textos, imágenes, formas, alinear, repartir, imán, márgenes, columnas, cuadrícula, maestras, numeración, maquetar fotos en páginas. Faltan plantillas de documento propias de FLOW (hoy: preajustes + «Abrir en Graphics»). |
-| 3 Creative modules | **Casi hecha**: álbumes (cubierta y lomo con el fabricante), presentación a pantalla completa (sección 6), diagramas con conectores (sección 6), BRAND con interfaz (sección 6). Pendiente: STORY (secuencias, capítulos, línea temporal). |
+| 2 Composition | **Hecha en lo básico**: multipágina con dobles páginas, lienzo libre que crece, textos, imágenes, formas, alinear, repartir, imán, márgenes, columnas, cuadrícula, maestras, numeración, maquetar fotos en páginas. Plantillas de documento propias (sección 9). |
+| 3 Creative modules | **Casi hecha**: álbumes (cubierta y lomo con el fabricante), presentación a pantalla completa (sección 6), diagramas con conectores (sección 6), BRAND con interfaz (sección 6). STORY: maquetar con fotos por capítulos (sección 9). Pendiente: línea temporal visual. |
 | 4 Ecosystem | **Hecha**: Events (con su análisis), Studio, Edits, Graphics y Vector a la biblioteca; vínculos con aviso de cambios; una página a Graphics; abrir un recurso en su módulo (doble clic en el lienzo o «Abrir en…» en la biblioteca; `Shell.open_from_flow`). Pendiente: arrastrar desde otro entorno directamente a Flow. |
 | 5 Collaboration | **Hecha con Google Drive** (sección 5): GALLERY (el cliente elige favoritas) y REVIEW (aprueba o pide cambios por página). Sin probar con una cuenta real de Drive. |
 | 6 Export & Intelligence | **Hecha la imprenta** (sección 3) **y DELIVERY** para pantalla (sección 6). Pendiente: sugerencias de composición e IA narrativa con los modelos locales. |
@@ -196,3 +196,20 @@ párrafo dentro de un mismo artículo, cuadrícula base, tablas, notas al pie, �
   registros por página (columnas × filas: el diseño de uno en la primera celda dentro de los márgenes, se repite en
   las demás). Se crea un documento nuevo (la plantilla no cambia) con avisos de campos y fotos que faltan; máximo
   2000 páginas.
+
+## 9. STORY, plantillas de documento e informe de revisión en PDF
+
+- **STORY** (`flow_story.py`, botón «Maquetar con fotos…» en Páginas, `flow_story_ui.StoryDialog`): las fotos
+  elegidas se ordenan por la hora EXIF (o el orden de Events, o como están), se parten en capítulos tras una pausa
+  (`chapters`, 40 min por defecto) con página de título y `page["section"]`, y se reparten con plantillas de página
+  (`LAYOUTS`, 1–4 fotos) eligiendo la que menos recorta (`best_layout`); las mejor puntuadas van solas (`heroes`).
+  Antes rellena los marcos vacíos desde la página actual (`fill_frames`, la foto que mejor encaja entre las 4
+  siguientes). No toca los archivos.
+- **Plantillas** (`flow_templates.py`, «Desde plantilla…» en el inicio, `TemplateDialog` con miniaturas y marcos en
+  gris): revista y álbum de boda, menú A5, propuesta 16:9, moodboard, tríptico, credenciales 2×4 y diploma (estas dos
+  con `{{Campo}}` para combinar datos). Diseños propios, en fracciones de la página, con los estilos de texto.
+- **Informe de revisión en PDF** (`flow_review.py`, «Informe de revisión en PDF…» en el menú de la compartición):
+  portada con resumen e índice y una página por archivo con su imagen, estado en color y comentarios con
+  respuestas; filtro por estado. `preview_pages` pinta lo mismo en QImage (pruebas).
+
+Pruebas: `tests/test_flow_story.py`.

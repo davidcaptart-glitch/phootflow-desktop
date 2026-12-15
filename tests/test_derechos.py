@@ -36,6 +36,8 @@ MATRIZ = {
 }
 # Regla TATTOO STUDIO (definitiva)
 TATTOO = {"PF-PHO": None, "PF-DES": "opcional", "PF-FSH": None, "PF-CRV": None, "PF-ALL": "incluido"}
+# Regla CELEBRATION STUDIO (aprobada por David, 15/12/2026): complemento de PHOTOGRAPHY, incluido en COMPLETE
+CELEBRATION = {"PF-PHO": "opcional", "PF-DES": None, "PF-FSH": None, "PF-CRV": None, "PF-ALL": "incluido"}
 PRINCIPALES = ("PF-PHO", "PF-DES", "PF-FSH", "PF-CRV", "PF-ALL")
 
 CASOS = []  # todo lo que pasa por resolve(), para la prueba de paridad con TypeScript
@@ -130,6 +132,15 @@ class Catalogo(unittest.TestCase):
         for t in ("licencias", "equipos", "ajustes"):
             self.assertNotIn(f"drop table if exists public.{t};", down)
 
+    def test_regla_celebration(self):
+        cat = D.catalog_v1()
+        oferta = D.workspace_offer(cat, "WS-CELEBRATION")
+        for p, modo in CELEBRATION.items():
+            self.assertEqual(oferta.get(p), modo, p)
+        self.assertEqual(cat["productos"]["WS-CELEBRATION"]["categoria"], D.WORKSPACE)
+        self.assertEqual(cat["productos"]["WS-CELEBRATION"]["requiere"], [D.EVENTS])
+        self.assertFalse(cat["productos"]["WS-CELEBRATION"]["vendible"])
+        self.assertNotIn("celebration", D.ENVIRONMENTS)
 
 class Escenarios(unittest.TestCase):
     """Los 19 escenarios obligatorios del encargo (§16), más TATTOO STUDIO."""

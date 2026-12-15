@@ -520,6 +520,21 @@ python -m unittest discover -s tests   # 516 pruebas, sin fotos reales ni red
   registrarlo en su paquete con el mismo id y `product` y añadir el módulo a `_BUILTIN` **después** de
   `workspaces.catalog`; sustituye la entrada planificada y hereda lo que no declare. Ids con guion (`real-estate`).
   `load_builtin` no se cae si un módulo falla (`load_errors()`). Pruebas en `tests/test_workspaces_catalog.py`.
+- `celebration/` — **CELEBRATION STUDIO** (WS-CELEBRATION: complemento de PF-PHO, incluido en PF-ALL, `vendible =
+  false`; exige events; studio, edits y flow opcionales). Auditoría, decisiones y 8 fases en
+  `docs/celebration_studio_arquitectura.md` (ojo: PF-PHO no trae FLOW; decidir antes de álbumes y galerías). Fase 1
+  hecha: `celebration/model.py` (proyecto `.pfcelebration`: 14 tipos `TYPES`, perfil, fecha, estado, cliente;
+  colecciones `places`, `contacts`, `team`, `services`, `moments`, `participants`, `groups`, `group_shots` con
+  `add`/`update`/`remove`/`move` que mantienen las referencias; cronología por hora, `overlaps` del mismo responsable,
+  `next_moments`; `shot_people` = nombrados + sus grupos + sus papeles; `find_people` sin tildes; consentimiento por
+  persona —imagen, publicar, caras, entrenar IA siempre no por defecto, quién firma: un menor sin firma no cuenta,
+  `consent_state`, `publish_blockers`—; **reconocimiento de caras apagado** y solo con el sí de todos
+  (`can_enable_faces`); `sources`/`albums`/`galleries`/`deliverables` vacíos hasta sus fases; `pipeline`),
+  `celebration/profiles.py` + `assets/celebration/perfiles/*.json` (boda, bautizo, comunión, cumpleaños,
+  quinceañera y general como datos; los del usuario en `celebration\perfiles` mandan por id; «Guardar como perfil»
+  desde un proyecto), `celebration/store.py` (`ProjectStore`; duplicar no copia consentimientos ni `privado/`) y
+  `celebration/view.py` (`CelebrationView`: Panel, Evento, Cronología, Personas, Grupos y fotos, Privacidad, con
+  `RecordDialog`/`RecordTable` comunes; avisos por `_info`/`_ask`). Pruebas en `tests/test_celebration.py`.
 - `.github/workflows/build.yml` — en etiquetas `v*`: pruebas, PyInstaller, selftest del .exe, zip de código,
   sumas y release.
 

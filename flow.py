@@ -826,6 +826,10 @@ class FlowView(QWidget):
         row = QHBoxLayout()
         row.addWidget(_label("RECIENTES", "blockTitle"))
         row.addStretch(1)
+        b_tpl = _btn("Desde plantilla…", "ghost", "Revista o álbum de boda, propuesta, tríptico, moodboard, "
+                     "credenciales, diploma…")
+        b_tpl.clicked.connect(lambda: __import__("flow_story_ui").new_from_template(self))
+        row.addWidget(b_tpl)
         b_open = _btn("Abrir archivo .pfflow…", "ghost")
         b_open.clicked.connect(self.open_file_dialog)
         row.addWidget(b_open)
@@ -1406,7 +1410,8 @@ class FlowView(QWidget):
         b = _btn("Editar maestras…", "ghost", "Lo de la maestra sale en todas sus páginas (cabeceras, número)")
         b.clicked.connect(self.edit_masters)
         v.addWidget(b)
-        b = _btn("Maquetar fotos en páginas…", "ghost", "Reparte los recursos elegidos en páginas, en los márgenes")
+        b = _btn("Maquetar con fotos…", "ghost", "Las fotos elegidas en la biblioteca, por capítulos y con la "
+                 "plantilla de página que menos recorta; rellena antes los marcos vacíos")
         b.clicked.connect(self.auto_layout)
         v.addWidget(b)
         return w
@@ -1557,34 +1562,25 @@ class FlowView(QWidget):
         box.show()
 
     def auto_layout(self):
+        """STORY: maquetar las fotos elegidas (capítulos por la hora, plantillas que menos recortan)."""
+        import flow_story_ui as SU
         ids = [it.data(Qt.UserRole) for it in self.lib_list.selectedItems()]
-        if not ids:
-            return QMessageBox.information(self, "Flow", "Elige primero los recursos en la biblioteca.")
-        per, ok = QInputDialog.getInt(self, "Maquetar", "Fotos por página (1–4):", 2, 1, 4)
-        if not ok:
-            return
-        import graphics_magic as M
         recs = [self.lib.assets[i] for i in ids if i in self.lib.assets]
+        if not any(r.get("kind") in ("photo", "image") for r in recs):
+            return QMessageBox.information(self, "Flow", "Elige primero las fotos en la biblioteca.")
+        dlg = SU.StoryDialog(self, recs)
+        if dlg.exec() != QDialog.Accepted:
+            return
         start = self.page
-        k = 0
-        first = True
-        while k < len(recs):
-            if not first or self.doc["pages"][self.page]["elements"]:
-                self.page = FM.add_page(self.doc, self.page + 1)
-            first = False
-            w, h = FM.page_size(self.doc, self.doc["pages"][self.page])
-            t, r, b, l = FM.margins(self.doc, self.page)
-            g = float(self.doc["layout"].get("gutter", 0))
-            chunk = recs[k:k + per]
-            for rec, (x, y, cw, ch) in zip(chunk, M._cells(len(chunk), l, t, w - l - r, h - t - b, g)):
-                FA.place(self.doc, rec)
-                FM.add_frame(self.doc, self.page, x, y, cw, ch, asset=rec["id"],
-                             path=rec["path"] if rec["kind"] in ("photo", "image") else "",
-                             name=rec["name"])
-            k += per
-        self.commit("Maquetar fotos")
+        self.setCursor(Qt.WaitCursor)
+        try:
+            info = dlg.run()
+        finally:
+            self.unsetCursor()
+        self.commit("Maquetar con fotos")
         self.refresh_pages()
-        self.set_page(start)
+        self.set_page(info["pages"][0] if info["pages"] else start)
+        QMessageBox.information(self, "Flow", SU.story_summary(info))
 
     def send_to_graphics(self):
         d = FM.to_graphics(self.doc, [self.page])
@@ -3274,7 +3270,8 @@ class FlowView(QWidget):
             m.addAction("Crear una colección con las favoritas", self.share_fav_collection)
         else:
             m.addAction("Cambiar las páginas de la revisión…", self.share_pages)
-        m.addAction("Guardar el informe de comentarios…", self.share_report)
+        m.addAction("Informe de revisión en PDF…", self.share_report_pdf)
+        m.addAction("Guardar el informe de comentarios (texto)…", self.share_report)
         m.addAction("Renombrar…", self.share_rename)
         m.addSeparator()
         a = m.addAction("Dejar de compartir (quita el enlace; no borra nada)", self.share_stop)
@@ -3325,6 +3322,12 @@ class FlowView(QWidget):
         if path:
             with open(path, "w", encoding="utf-8") as f:
                 f.write(SH.report_text(s))
+
+    def share_report_pdf(self):
+        import flow_story_ui as SU
+        dlg = SU.ReviewPdfDialog(self, self._cur_share())
+        if dlg.exec() == QDialog.Accepted and dlg.path:
+            QMessageBox.information(self, "Flow", f"Informe guardado: {os.path.basename(dlg.path)}")
 
     def share_rename(self):
         s = self._cur_share()

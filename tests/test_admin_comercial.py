@@ -185,7 +185,7 @@ class Comercial(unittest.TestCase):
 
     def test_catalogo_leido_es_el_v1(self):
         cat = self.com.catalogo()
-        for p in ("PF-PHO", "PF-DES", "PF-FSH", "PF-CRV", "PF-ALL", "WS-TATTOO"):
+        for p in ("PF-PHO", "PF-DES", "PF-FSH", "PF-CRV", "PF-ALL", "WS-TATTOO", "WS-CELEBRATION"):
             self.assertEqual(D.current_composition(cat, p)["derechos"], D.CATALOGO_V1["composiciones"][p])
         self.assertEqual(D.workspace_offer(cat, "WS-TATTOO"), {"PF-DES": "opcional", "PF-ALL": "incluido"})
 
@@ -319,7 +319,7 @@ class Comercial(unittest.TestCase):
         with self.assertRaisesRegex(AC.ErrorComercial, "retirado"):
             self.com.contratar(self.adm.create("Eva"), "WS-JEWELRY")
         self.com.compatible("WS-JEWELRY", "PF-FSH", False)
-        self.assertEqual(self.com.catalogo()["compatibles"], {"WS-TATTOO": ["PF-DES"]})
+        self.assertEqual(self.com.catalogo()["compatibles"], D.CATALOGO_V1["compatibles"])
 
 
 class Ventana(unittest.TestCase):
@@ -368,8 +368,9 @@ class Ventana(unittest.TestCase):
         w = self.G.AdminWindow(adm)
         w.reload()
         self.assertTrue(w.tabs.isTabVisible(1) and w.tabs.isTabVisible(2))
-        self.assertEqual(w.cat_tab.t.rowCount(), 6)
-        tattoo = [w.cat_tab.t.item(i, 6).text() for i in range(6) if w.cat_tab.t.item(i, 0).text() == "WS-TATTOO"]
+        n = len(D.CATALOGO_V1["productos"])   # crece con cada workspace nuevo
+        self.assertEqual(w.cat_tab.t.rowCount(), n)
+        tattoo = [w.cat_tab.t.item(i, 6).text() for i in range(n) if w.cat_tab.t.item(i, 0).text() == "WS-TATTOO"]
         self.assertEqual(tattoo, ["PF-DES: opcional, PF-ALL: incluido"])
         self.assertTrue(w.planes_tab.vacio.isVisible() or not w.isVisible())
 

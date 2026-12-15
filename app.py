@@ -3499,6 +3499,36 @@ def selftest() -> int:
         tv.close_designer()
         assert sh.stack.indexOf(sh.vector) >= 0 and tv.pages.currentIndex() == 1
         assert tv.d_list.count() == 1 and tv.s_list.count() >= 14
+        # CELEBRATION STUDIO: con EVENTS sin el complemento no entra; con todo, boda del perfil, persona menor sin
+        # quién firma (no cuenta), caras que no se pueden encender, guardar y deshacer
+        import celebration.model as CLM
+        import celebration.profiles as CLP
+        import celebration.store as CLS
+        denied.clear()
+        sh._entitlements = lambda: EN.Entitlements({"environment.events.access": None})
+        sh.switch("ws:celebration")
+        assert sh.env != "ws:celebration" and denied and "CELEBRATION STUDIO" in denied[0]
+        sh._entitlements = lambda: EN.Entitlements(None)
+        sh.switch("ws:celebration")
+        cv = sh.stack.currentWidget()
+        assert sh.env == "ws:celebration" and cv is sh._ws_views()["ws:celebration"]
+        cv.cfg = os.path.join(d, "cfg")
+        cv.qs = QSettings(os.path.join(d, "celebration.ini"), QSettings.IniFormat)
+        cmsgs = []
+        cv._info, cv._ask = cmsgs.append, (lambda text: True)
+        cdoc = CLM.new_project("Boda de prueba", "boda", "2027-06-12",
+                               CLP.for_type(CLP.all_profiles(cv.cfg), "boda"))
+        cv._set_doc(cdoc)
+        cleo = CLM.add(cv.doc, "participants", name="Leo", role="nino", minor=True, consent={"image": "si"})
+        cv._changed("Persona")
+        assert CLM.consent_state(cleo) == "tutor"
+        cv._toggle_faces(True)
+        assert not cv.doc["privacy"]["face_recognition"] and cmsgs
+        cv.save_now()
+        csaved = CLS.load(cv.cfg, cdoc["id"])
+        assert len(csaved["moments"]) >= 10 and csaved["participants"][0]["minor"]
+        cv.undo()
+        assert not cv.doc["participants"] and cv.tables["moments"][0].t.rowCount() == len(cdoc["moments"])
         sh.switch(ENV_EVENTS)
         assert sh.stack.currentWidget() is sh.events
         # licencias: sin red ni licencia (el build no tiene clave); solo que el módulo y sus diálogos cargan

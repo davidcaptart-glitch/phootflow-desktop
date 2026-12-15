@@ -1,0 +1,168 @@
+{
+ "id": "comunion",
+ "name": "Comunión",
+ "types": [
+  "comunion"
+ ],
+ "events_type": "comunion",
+ "album": "Álbum de comunión",
+ "description": "Retratos individuales, ceremonia, familia, fotos de grupo y celebración.",
+ "roles": [
+  "nino",
+  "padres",
+  "padrinos",
+  "familia",
+  "amigos",
+  "invitados"
+ ],
+ "moments": [
+  {
+   "name": "Sesión de retratos",
+   "kind": "retratos",
+   "start": "10:30",
+   "end": "11:15",
+   "shot": "retrato",
+   "priority": "alta",
+   "notes": ""
+  },
+  {
+   "name": "Detalles: traje, recordatorios, cruz",
+   "kind": "detalles",
+   "start": "11:15",
+   "end": "",
+   "shot": "detalle",
+   "priority": "media",
+   "notes": ""
+  },
+  {
+   "name": "Llegada a la iglesia",
+   "kind": "llegada",
+   "start": "11:45",
+   "end": "",
+   "shot": "reportaje",
+   "priority": "media",
+   "notes": ""
+  },
+  {
+   "name": "Ceremonia",
+   "kind": "ceremonia",
+   "start": "12:00",
+   "end": "13:00",
+   "shot": "reportaje",
+   "priority": "alta",
+   "notes": ""
+  },
+  {
+   "name": "Foto con el grupo de catequesis",
+   "kind": "grupos",
+   "start": "13:00",
+   "end": "",
+   "shot": "grupo",
+   "priority": "media",
+   "notes": ""
+  },
+  {
+   "name": "Fotos familiares",
+   "kind": "familia",
+   "start": "13:15",
+   "end": "",
+   "shot": "grupo",
+   "priority": "alta",
+   "notes": ""
+  },
+  {
+   "name": "Celebración",
+   "kind": "banquete",
+   "start": "14:00",
+   "end": "",
+   "shot": "ambiente",
+   "priority": "media",
+   "notes": ""
+  },
+  {
+   "name": "Tarta",
+   "kind": "tarta",
+   "start": "16:00",
+   "end": "",
+   "shot": "reportaje",
+   "priority": "alta",
+   "notes": ""
+  },
+  {
+   "name": "Regalos",
+   "kind": "regalos",
+   "start": "16:30",
+   "end": "",
+   "shot": "reportaje",
+   "priority": "media",
+   "notes": ""
+  },
+  {
+   "name": "Momentos espontáneos",
+   "kind": "espontaneos",
+   "start": "",
+   "end": "",
+   "shot": "reportaje",
+   "priority": "media",
+   "notes": ""
+  }
+ ],
+ "services": [
+  "Sesión de retratos",
+  "Reportaje de la comunión",
+  "Galería privada",
+  "Álbum de comunión"
+ ],
+ "group_shots": [
+  {
+   "title": "Con sus padres",
+   "roles": [
+    "nino",
+    "padres"
+   ]
+  },
+  {
+   "title": "Con los padrinos",
+   "roles": [
+    "nino",
+    "padrinos"
+   ]
+  },
+  {
+   "title": "Con los abuelos y la familia",
+   "roles": [
+    "nino",
+    "padres",
+    "familia"
+   ]
+  },
+  {
+   "title": "Con los amigos",
+   "roles": [
+    "nino",
+    "amigos"
+   ]
+  }
+ ],
+ "galleries": [
+  "Galería general",
+  "Galería privada",
+  "Retratos",
+  "Familia",
+  "Ceremonia",
+  "Seleccionadas"
+ ],
+ "story": [
+  "retratos",
+  "detalles",
+  "llegada",
+  "ceremonia",
+  "grupos",
+  "familia",
+  "banquete",
+  "tarta",
+  "regalos",
+  "espontaneos"
+ ],
+ "schema": 1
+}

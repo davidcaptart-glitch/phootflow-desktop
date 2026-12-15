@@ -1,0 +1,170 @@
+{
+ "id": "quinceanera",
+ "name": "Quinceañera",
+ "types": [
+  "quinceanera"
+ ],
+ "events_type": "boda",
+ "album": "Álbum de XV años",
+ "description": "Sesión de retrato, vestuario, familia, ceremonia, entrada, baile y fiesta.",
+ "roles": [
+  "protagonista",
+  "padres",
+  "padrinos",
+  "familia",
+  "amigos",
+  "invitados",
+  "organizacion"
+ ],
+ "moments": [
+  {
+   "name": "Sesión de retrato",
+   "kind": "retratos",
+   "start": "11:00",
+   "end": "12:00",
+   "shot": "retrato",
+   "priority": "alta",
+   "notes": ""
+  },
+  {
+   "name": "Vestuario y detalles",
+   "kind": "vestuario",
+   "start": "12:00",
+   "end": "",
+   "shot": "detalle",
+   "priority": "media",
+   "notes": ""
+  },
+  {
+   "name": "Fotos familiares",
+   "kind": "familia",
+   "start": "13:00",
+   "end": "",
+   "shot": "grupo",
+   "priority": "alta",
+   "notes": ""
+  },
+  {
+   "name": "Ceremonia",
+   "kind": "ceremonia",
+   "start": "17:00",
+   "end": "",
+   "shot": "reportaje",
+   "priority": "alta",
+   "notes": ""
+  },
+  {
+   "name": "Entrada al salón",
+   "kind": "entrada",
+   "start": "19:00",
+   "end": "",
+   "shot": "reportaje",
+   "priority": "alta",
+   "notes": ""
+  },
+  {
+   "name": "Vals",
+   "kind": "baile",
+   "start": "19:30",
+   "end": "",
+   "shot": "reportaje",
+   "priority": "alta",
+   "notes": ""
+  },
+  {
+   "name": "Brindis y discursos",
+   "kind": "discursos",
+   "start": "20:00",
+   "end": "",
+   "shot": "reportaje",
+   "priority": "media",
+   "notes": ""
+  },
+  {
+   "name": "Tarta",
+   "kind": "tarta",
+   "start": "21:00",
+   "end": "",
+   "shot": "reportaje",
+   "priority": "alta",
+   "notes": ""
+  },
+  {
+   "name": "Fiesta",
+   "kind": "fiesta",
+   "start": "21:30",
+   "end": "",
+   "shot": "ambiente",
+   "priority": "media",
+   "notes": ""
+  },
+  {
+   "name": "Momentos espontáneos",
+   "kind": "espontaneos",
+   "start": "",
+   "end": "",
+   "shot": "reportaje",
+   "priority": "media",
+   "notes": ""
+  }
+ ],
+ "services": [
+  "Sesión de retrato",
+  "Reportaje de la fiesta",
+  "Galería privada",
+  "Álbum especial"
+ ],
+ "group_shots": [
+  {
+   "title": "Con sus padres",
+   "roles": [
+    "protagonista",
+    "padres"
+   ]
+  },
+  {
+   "title": "Con los padrinos",
+   "roles": [
+    "protagonista",
+    "padrinos"
+   ]
+  },
+  {
+   "title": "Con la corte o los amigos",
+   "roles": [
+    "protagonista",
+    "amigos"
+   ]
+  },
+  {
+   "title": "Toda la familia",
+   "roles": [
+    "protagonista",
+    "padres",
+    "padrinos",
+    "familia"
+   ]
+  }
+ ],
+ "galleries": [
+  "Galería general",
+  "Galería privada",
+  "Retratos",
+  "Familia",
+  "Fiesta",
+  "Seleccionadas"
+ ],
+ "story": [
+  "retratos",
+  "vestuario",
+  "familia",
+  "ceremonia",
+  "entrada",
+  "baile",
+  "discursos",
+  "tarta",
+  "fiesta",
+  "espontaneos"
+ ],
+ "schema": 1
+}

@@ -1,0 +1,556 @@
+"""Proyecto de CELEBRATION STUDIO: una celebración (sin Qt).
+
+Diseño y fases en docs/celebration_studio_arquitectura.md. Un proyecto guarda la **organización** del evento, no
+fotos: ficha (tipo, fecha, lugares, cliente y contactos, equipo, servicios, estado), cronología de momentos,
+participantes, grupos, lista de fotos de grupo y consentimientos. Las fotos siguen en sus sesiones de Events y los
+álbumes y galerías en Flow; aquí solo irán sus referencias (`sources`, `albums`, `galleries`, `deliverables`, que
+se rellenan en las fases siguientes y ya están en el formato).
+
+Personas: asociaciones **manuales**. El reconocimiento de caras está apagado en cada proyecto
+(`privacy["face_recognition"]`) y solo se podrá encender con el consentimiento de todas las personas registradas
+(`can_enable_faces`). Los menores necesitan quién firma por ellos para que un «sí» cuente (`consent_ok`).
+
+Todo cambio pasa por funciones que mantienen las referencias: quitar una persona la quita de momentos, grupos y
+fotos de grupo; quitar un lugar o alguien del equipo deja el momento sin él. `normalize` limpia lo que quede suelto
+en un archivo tocado a mano.
+"""
+from __future__ import annotations
+
+import copy
+import datetime as dt
+import re
+import time
+import unicodedata
+import uuid
+
+FORMAT = "phootflow-celebration"
+VERSION = 1
+EXT = ".pfcelebration"
+
+# ------------------------------------------------------------------ vocabulario
+# Tipos de celebración (clave: (nombre, perfil por defecto)). El perfil decide momentos, papeles y servicios.
+TYPES = {
+    "boda": ("Boda", "boda"),
+    "bautizo": ("Bautizo", "bautizo"),
+    "comunion": ("Comunión", "comunion"),
+    "cumple_infantil": ("Cumpleaños infantil", "cumpleanos"),
+    "cumple_adulto": ("Cumpleaños adulto", "cumpleanos"),
+    "quinceanera": ("Quinceañera", "quinceanera"),
+    "aniversario": ("Aniversario", "general"),
+    "pedida": ("Pedida de mano", "general"),
+    "despedida": ("Despedida", "general"),
+    "graduacion": ("Graduación", "general"),
+    "familiar": ("Celebración familiar", "general"),
+    "fiesta_privada": ("Fiesta privada", "general"),
+    "especial": ("Evento especial", "general"),
+    "otra": ("Otra celebración", "general"),
+}
+
+STATUSES = {"consulta": "Consulta", "reservado": "Reservado", "preparacion": "En preparación",
+            "celebrado": "Celebrado", "edicion": "En edición", "entregado": "Entregado", "cerrado": "Cerrado",
+            "cancelado": "Cancelado"}
+
+ROLES = {
+    "pareja": "Novios / pareja", "nino": "Niño o niña", "protagonista": "Protagonista", "padres": "Padres",
+    "padrinos": "Padrinos", "familia": "Familia", "amigos": "Amigos", "invitados": "Invitados",
+    "organizacion": "Organización", "otro": "Otro",
+}
+
+MOMENT_KINDS = {
+    "preparativos": "Preparativos", "detalles": "Detalles", "llegada": "Llegada", "ceremonia": "Ceremonia",
+    "anillos": "Anillos", "entrada": "Entrada", "salida": "Salida", "retratos": "Retratos",
+    "familia": "Fotos familiares", "grupos": "Fotos de grupo", "coctel": "Cóctel", "banquete": "Banquete",
+    "discursos": "Discursos", "tarta": "Tarta", "regalos": "Regalos", "baile": "Baile", "fiesta": "Fiesta",
+    "espontaneos": "Momentos espontáneos", "exterior": "Sesión exterior", "decoracion": "Decoración",
+    "vestuario": "Vestuario", "especial": "Momento especial", "otro": "Otro",
+}
+
+SHOTS = {"reportaje": "Reportaje", "retrato": "Retrato", "grupo": "Grupo", "detalle": "Detalle",
+         "ambiente": "Ambiente"}
+PRIORITIES = {"alta": "Alta", "media": "Media", "baja": "Baja"}
+MOMENT_STATUS = {"pendiente": "Pendiente", "hecho": "Hecho", "omitido": "Omitido"}
+TEAM_ROLES = {"fotografo": "Fotógrafo/a", "videografo": "Videógrafo/a", "asistente": "Asistente",
+              "segundo": "Segundo fotógrafo/a", "otro": "Otro"}
+GROUP_KINDS = {"familia": "Familia", "amigos": "Amigos", "grupo": "Grupo", "otro": "Otro"}
+SHOT_STATUS = {"pendiente": "Pendiente", "hecha": "Hecha", "omitida": "Omitida"}
+CONSENT = {"pendiente": "Pendiente", "si": "Sí", "no": "No"}
+
+DEFAULT_MINUTES = 30        # duración de un momento sin hora de fin (para ver solapes)
+MAX_TEXT = 4000
+_TIME = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
+_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+def new_id(prefix: str = "c") -> str:
+    return prefix + uuid.uuid4().hex[:10]
+
+
+def new_project_id() -> str:
+    return new_id("cp")
+
+
+# ------------------------------------------------------------------ saneado
+def _s(v, n: int = 200) -> str:
+    return str(v if v is not None else "").strip()[:n]
+
+
+def _choice(v, options: dict, default: str) -> str:
+    return v if v in options else default
+
+
+def _time(v) -> str:
+    v = _s(v, 5)
+    if re.fullmatch(r"\d:\d\d", v):
+        v = "0" + v
+    return v if _TIME.match(v) else ""
+
+
+def _date(v) -> str:
+    v = _s(v, 10)
+    if not _DATE.match(v):
+        return ""
+    try:
+        dt.date.fromisoformat(v)
+    except ValueError:
+        return ""
+    return v
+
+
+def _ids(v) -> list:
+    out = []
+    for x in v if isinstance(v, (list, tuple)) else []:
+        if isinstance(x, str) and x and x not in out:
+            out.append(x)
+    return out
+
+
+def _num(v, default=None):
+    try:
+        v = float(v)
+    except (TypeError, ValueError):
+        return default
+    return default if v != v else v
+
+
+def _id(d: dict, prefix: str) -> str:
+    v = d.get("id")
+    return v if isinstance(v, str) and re.fullmatch(r"[A-Za-z0-9_-]{3,40}", v) else new_id(prefix)
+
+
+def _consent(c) -> dict:
+    c = c if isinstance(c, dict) else {}
+    return {"image": _choice(c.get("image"), CONSENT, "pendiente"),      # tomar y entregar sus fotos
+            "publish": _choice(c.get("publish"), CONSENT, "pendiente"),  # publicar (redes, web, galería abierta)
+            "faces": bool(c.get("faces", False)),                        # reconocimiento de caras
+            "ai": bool(c.get("ai", False)),                              # usar sus fotos para entrenar IA: nunca por defecto
+            "by": _s(c.get("by"), 120),                                  # quién firma (la persona o su tutor)
+            "date": _date(c.get("date")),
+            "notes": _s(c.get("notes"), MAX_TEXT)}
+
+
+# Cada colección: (prefijo de id, saneado de una ficha)
+def _place(d: dict) -> dict:
+    return {"id": _id(d, "l"), "name": _s(d.get("name")) or "Lugar", "address": _s(d.get("address"), 300),
+            "notes": _s(d.get("notes"), MAX_TEXT)}
+
+
+def _contact(d: dict) -> dict:
+    return {"id": _id(d, "k"), "name": _s(d.get("name")) or "Contacto", "relation": _s(d.get("relation"), 80),
+            "phone": _s(d.get("phone"), 40), "email": _s(d.get("email"), 120), "notes": _s(d.get("notes"), MAX_TEXT)}
+
+
+def _member(d: dict) -> dict:
+    return {"id": _id(d, "e"), "name": _s(d.get("name")) or "Sin nombre",
+            "role": _choice(d.get("role"), TEAM_ROLES, "fotografo"), "camera": _s(d.get("camera"), 80),
+            "notes": _s(d.get("notes"), MAX_TEXT)}
+
+
+def _service(d: dict) -> dict:
+    return {"id": _id(d, "s"), "name": _s(d.get("name")) or "Servicio", "included": bool(d.get("included", True)),
+            "notes": _s(d.get("notes"), MAX_TEXT)}
+
+
+def _participant(d: dict) -> dict:
+    return {"id": _id(d, "p"), "name": _s(d.get("name")) or "Sin nombre",
+            "role": _choice(d.get("role"), ROLES, "invitados"), "minor": bool(d.get("minor", False)),
+            "notes": _s(d.get("notes"), MAX_TEXT), "consent": _consent(d.get("consent"))}
+
+
+def _group(d: dict) -> dict:
+    return {"id": _id(d, "g"), "name": _s(d.get("name")) or "Grupo", "kind": _choice(d.get("kind"), GROUP_KINDS, "grupo"),
+            "members": _ids(d.get("members")), "notes": _s(d.get("notes"), MAX_TEXT)}
+
+
+def _moment(d: dict) -> dict:
+    return {"id": _id(d, "m"), "name": _s(d.get("name")) or MOMENT_KINDS.get(d.get("kind"), "Momento"),
+            "kind": _choice(d.get("kind"), MOMENT_KINDS, "otro"), "start": _time(d.get("start")),
+            "end": _time(d.get("end")), "place": d.get("place") if isinstance(d.get("place"), str) else "",
+            "people": _ids(d.get("people")), "groups": _ids(d.get("groups")),
+            "shot": _choice(d.get("shot"), SHOTS, "reportaje"),
+            "priority": _choice(d.get("priority"), PRIORITIES, "media"),
+            "assignee": d.get("assignee") if isinstance(d.get("assignee"), str) else "",
+            "status": _choice(d.get("status"), MOMENT_STATUS, "pendiente"), "notes": _s(d.get("notes"), MAX_TEXT)}
+
+
+def _group_shot(d: dict) -> dict:
+    return {"id": _id(d, "f"), "title": _s(d.get("title")) or "Foto de grupo", "members": _ids(d.get("members")),
+            "groups": _ids(d.get("groups")), "roles": [r for r in _ids(d.get("roles")) if r in ROLES],
+            "moment": d.get("moment") if isinstance(d.get("moment"), str) else "",
+            "status": _choice(d.get("status"), SHOT_STATUS, "pendiente"), "notes": _s(d.get("notes"), MAX_TEXT)}
+
+
+COLLECTIONS = {"places": _place, "contacts": _contact, "team": _member, "services": _service,
+               "participants": _participant, "groups": _group, "moments": _moment, "group_shots": _group_shot}
+LABELS = {"places": "lugar", "contacts": "contacto", "team": "persona del equipo", "services": "servicio",
+          "participants": "participante", "groups": "grupo", "moments": "momento", "group_shots": "foto de grupo"}
+
+
+def _minutes(t: str) -> int | None:
+    return int(t[:2]) * 60 + int(t[3:]) if t else None
+
+
+def sort_moments(doc: dict) -> None:
+    """Orden de la cronología: por hora; los que no tienen hora, al final en el orden en que estaban."""
+    order = {m["id"]: i for i, m in enumerate(doc["moments"])}
+    doc["moments"].sort(key=lambda m: (_minutes(m["start"]) is None, _minutes(m["start"]) or 0, order[m["id"]]))
+
+
+def _clean_refs(doc: dict) -> None:
+    ids = {k: {x["id"] for x in doc[k]} for k in COLLECTIONS}
+    for g in doc["groups"]:
+        g["members"] = [p for p in g["members"] if p in ids["participants"]]
+    for m in doc["moments"]:
+        m["people"] = [p for p in m["people"] if p in ids["participants"]]
+        m["groups"] = [g for g in m["groups"] if g in ids["groups"]]
+        if m["place"] not in ids["places"]:
+            m["place"] = ""
+        if m["assignee"] not in ids["team"]:
+            m["assignee"] = ""
+    for f in doc["group_shots"]:
+        f["members"] = [p for p in f["members"] if p in ids["participants"]]
+        f["groups"] = [g for g in f["groups"] if g in ids["groups"]]
+        if f["moment"] not in ids["moments"]:
+            f["moment"] = ""
+
+
+def normalize(doc: dict) -> dict:
+    """Completa y sanea un proyecto leído de disco (o recién creado). No inventa fichas ni borra las buenas."""
+    if not isinstance(doc, dict) or doc.get("format") not in (None, FORMAT):
+        raise ValueError("No es un proyecto de CELEBRATION STUDIO.")
+    if int(_num(doc.get("version"), VERSION)) > VERSION:
+        raise ValueError("Este proyecto es de una versión más nueva de PhootFlow. Actualiza para abrirlo.")
+    d = copy.deepcopy(doc)
+    d["format"], d["version"] = FORMAT, VERSION
+    d["id"] = _id(d, "cp")
+    d["name"] = _s(d.get("name"), 120) or "Celebración sin título"
+    now = time.time()
+    d["created"] = _num(d.get("created"), now)
+    d["modified"] = _num(d.get("modified"), d["created"])
+    d["type"] = _choice(d.get("type"), TYPES, "otra")
+    d["profile"] = _s(d.get("profile"), 60) or TYPES[d["type"]][1]
+    d["date"] = _date(d.get("date"))
+    d["status"] = _choice(d.get("status"), STATUSES, "consulta")
+    c = d.get("client") if isinstance(d.get("client"), dict) else {}
+    d["client"] = {"name": _s(c.get("name"), 120), "notes": _s(c.get("notes"), MAX_TEXT)}
+    for k, fn in COLLECTIONS.items():
+        seen, items = set(), []
+        for x in d.get(k) or []:
+            if isinstance(x, dict):
+                x = fn(x)
+                if x["id"] not in seen:
+                    seen.add(x["id"])
+                    items.append(x)
+        d[k] = items
+    _clean_refs(d)
+    sort_moments(d)
+    p = d.get("privacy") if isinstance(d.get("privacy"), dict) else {}
+    d["privacy"] = {"face_recognition": bool(p.get("face_recognition", False)),
+                    "retention_until": _date(p.get("retention_until")), "notes": _s(p.get("notes"), MAX_TEXT)}
+    # referencias de las fases siguientes (sesiones de Events, álbumes y galerías de Flow, entregas)
+    for k in ("sources", "albums", "galleries", "deliverables"):
+        d[k] = [x for x in d.get(k) or [] if isinstance(x, dict)]
+    d["notes"] = _s(d.get("notes"), MAX_TEXT * 4)
+    return d
+
+
+# ------------------------------------------------------------------ crear
+def new_project(name: str = "Celebración sin título", type_: str = "boda", date: str = "",
+                profile: dict | None = None) -> dict:
+    """Proyecto nuevo. Con `profile` (celebration.profiles) se rellenan cronología, servicios y fotos de grupo."""
+    now = time.time()
+    doc = normalize({"format": FORMAT, "version": VERSION, "id": new_project_id(), "name": name, "created": now,
+                     "modified": now, "type": type_, "date": date, "status": "consulta"})
+    if profile:
+        apply_profile(doc, profile)
+    return doc
+
+
+def apply_profile(doc: dict, profile: dict, replace: bool = False) -> dict:
+    """Aplica un perfil: momentos, servicios y fotos de grupo que aún no estén (por nombre). Con `replace`, la
+    cronología, los servicios y la lista de fotos de grupo se sustituyen; personas, lugares y equipo no se tocan."""
+    doc["profile"] = profile.get("id") or doc["profile"]
+    if replace:
+        doc["moments"], doc["services"], doc["group_shots"] = [], [], []
+    have = {_key(m["name"]) for m in doc["moments"]}
+    for m in profile.get("moments", []):
+        if _key(m.get("name", "")) not in have:
+            doc["moments"].append(_moment(dict(m, id=None)))
+    have = {_key(s["name"]) for s in doc["services"]}
+    for s in profile.get("services", []):
+        name = s if isinstance(s, str) else s.get("name", "")
+        if _key(name) not in have:
+            doc["services"].append(_service({"name": name}))
+    have = {_key(f["title"]) for f in doc["group_shots"]}
+    for f in profile.get("group_shots", []):
+        if _key(f.get("title", "")) not in have:
+            doc["group_shots"].append(_group_shot({"title": f.get("title"), "roles": f.get("roles")}))
+    sort_moments(doc)
+    return doc
+
+
+# ------------------------------------------------------------------ fichas (todas las colecciones)
+def item(doc: dict, coll: str, iid: str) -> dict | None:
+    return next((x for x in doc[coll] if x["id"] == iid), None)
+
+
+def add(doc: dict, coll: str, **fields) -> dict:
+    fields.pop("id", None)
+    x = COLLECTIONS[coll](fields)
+    doc[coll].append(x)
+    _clean_refs(doc)
+    if coll == "moments":
+        sort_moments(doc)
+    return x
+
+
+def update(doc: dict, coll: str, iid: str, **fields) -> dict:
+    """Cambia campos de una ficha (lo que no se pasa no se toca). `consent` se mezcla con el de ahora."""
+    x = item(doc, coll, iid)
+    if x is None:
+        raise KeyError(iid)
+    fields.pop("id", None)
+    if coll == "participants" and isinstance(fields.get("consent"), dict):
+        fields["consent"] = dict(x["consent"], **fields["consent"])
+    new = COLLECTIONS[coll](dict(x, **fields))
+    new["id"] = x["id"]
+    x.clear()
+    x.update(new)
+    _clean_refs(doc)
+    if coll == "moments":
+        sort_moments(doc)
+    return x
+
+
+def remove(doc: dict, coll: str, iid: str) -> bool:
+    """Quita la ficha y todas sus referencias (de momentos, grupos y fotos de grupo)."""
+    x = item(doc, coll, iid)
+    if x is None:
+        return False
+    doc[coll].remove(x)
+    _clean_refs(doc)
+    return True
+
+
+def move(doc: dict, coll: str, iid: str, step: int) -> bool:
+    """Sube o baja una ficha en su lista (la cronología se ordena por hora: solo mueve las que no la tienen o
+    tienen la misma)."""
+    lst = doc[coll]
+    x = item(doc, coll, iid)
+    if x is None:
+        return False
+    i = lst.index(x)
+    j = max(0, min(len(lst) - 1, i + step))
+    if i == j:
+        return False
+    lst.insert(j, lst.pop(i))
+    if coll == "moments":
+        sort_moments(doc)
+    return lst.index(x) != i
+
+
+# ------------------------------------------------------------------ personas
+def _key(s: str) -> str:
+    s = unicodedata.normalize("NFKD", str(s)).encode("ascii", "ignore").decode().lower()
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def find_people(doc: dict, query: str = "", role: str = "", group: str = "") -> list[dict]:
+    """Participantes que coinciden con el texto (sin tildes ni mayúsculas; también en las notas), el papel y el
+    grupo."""
+    q = _key(query)
+    members = set(item(doc, "groups", group)["members"]) if group and item(doc, "groups", group) else None
+    out = []
+    for p in doc["participants"]:
+        if role and p["role"] != role:
+            continue
+        if members is not None and p["id"] not in members:
+            continue
+        if q and q not in _key(p["name"] + " " + p["notes"]):
+            continue
+        out.append(p)
+    return out
+
+
+def groups_of(doc: dict, pid: str) -> list[dict]:
+    return [g for g in doc["groups"] if pid in g["members"]]
+
+
+def moments_of(doc: dict, pid: str) -> list[dict]:
+    """Momentos en los que está una persona: nombrada en el momento o dentro de uno de sus grupos."""
+    gids = {g["id"] for g in groups_of(doc, pid)}
+    return [m for m in doc["moments"] if pid in m["people"] or gids & set(m["groups"])]
+
+
+def shot_people(doc: dict, shot: dict) -> list[dict]:
+    """Quién sale en una foto de grupo: los nombrados, los de sus grupos y los de sus papeles, sin repetir."""
+    ids = list(shot["members"])
+    for gid in shot["groups"]:
+        g = item(doc, "groups", gid)
+        ids += g["members"] if g else []
+    ids += [p["id"] for p in doc["participants"] if p["role"] in shot["roles"]]
+    seen, out = set(), []
+    for i in ids:
+        p = item(doc, "participants", i)
+        if p and i not in seen:
+            seen.add(i)
+            out.append(p)
+    return out
+
+
+# ------------------------------------------------------------------ consentimientos y privacidad
+def consent_ok(p: dict, what: str) -> bool:
+    """¿Hay un «sí» válido para `what` (image, publish)? En un menor solo vale si consta quién firma."""
+    c = p["consent"]
+    return c.get(what) == "si" and (not p["minor"] or bool(c["by"]))
+
+
+def consent_state(p: dict) -> str:
+    """Resumen para la lista: «ok» (puede publicarse), «private» (fotos sí, publicar no), «no», «pending» o
+    «tutor» (un menor con «sí» pero sin quién firma)."""
+    c = p["consent"]
+    if p["minor"] and "si" in (c["image"], c["publish"]) and not c["by"]:
+        return "tutor"
+    if c["image"] == "no":
+        return "no"
+    if consent_ok(p, "image") and consent_ok(p, "publish"):
+        return "ok"
+    if consent_ok(p, "image") and c["publish"] == "no":
+        return "private"
+    return "pending"
+
+
+CONSENT_TEXT = {"ok": "Puede publicarse", "private": "Solo entrega privada", "no": "Sin permiso de imagen",
+                "pending": "Consentimiento pendiente", "tutor": "Menor: falta quién firma"}
+
+
+def publish_blockers(doc: dict) -> list[dict]:
+    """Personas registradas cuyas fotos no se pueden publicar (todo lo que no es «ok»). La galería pública de la
+    fase 6 las dejará fuera; las privadas, solo las de «no»."""
+    return [p for p in doc["participants"] if consent_state(p) != "ok"]
+
+
+def can_enable_faces(doc: dict) -> tuple[bool, list[dict]]:
+    """El reconocimiento de caras solo se enciende si todas las personas registradas lo han aceptado (y, en los
+    menores, consta quién firma). Devuelve (se puede, quién falta)."""
+    missing = [p for p in doc["participants"] if not p["consent"]["faces"] or (p["minor"] and not p["consent"]["by"])]
+    return (bool(doc["participants"]) and not missing), missing
+
+
+def set_face_recognition(doc: dict, on: bool) -> None:
+    if on:
+        ok, missing = can_enable_faces(doc)
+        if not ok:
+            names = ", ".join(p["name"] for p in missing[:5]) + ("…" if len(missing) > 5 else "")
+            raise ValueError("Para activar el reconocimiento de caras tienen que haberlo aceptado todas las personas "
+                             "registradas" + (f". Falta: {names}." if names else " (aún no hay ninguna)."))
+    doc["privacy"]["face_recognition"] = bool(on)
+
+
+# ------------------------------------------------------------------ cronología
+def overlaps(doc: dict) -> list[tuple[dict, dict]]:
+    """Momentos del mismo responsable que se pisan (sin hora de fin cuentan `DEFAULT_MINUTES`)."""
+    def span(m):
+        a = _minutes(m["start"])
+        b = _minutes(m["end"]) if m["end"] else None
+        return a, (b if b is not None and b > a else a + DEFAULT_MINUTES)
+    timed = [m for m in doc["moments"] if m["start"] and m["assignee"] and m["status"] != "omitido"]
+    out = []
+    for i, a in enumerate(timed):
+        for b in timed[i + 1:]:
+            if a["assignee"] != b["assignee"]:
+                continue
+            (a0, a1), (b0, b1) = span(a), span(b)
+            if a0 < b1 and b0 < a1:
+                out.append((a, b))
+    return out
+
+
+def next_moments(doc: dict, now: dt.datetime | None = None, n: int = 3) -> list[dict]:
+    """Lo siguiente que toca el día del evento: los pendientes desde la hora actual (otro día: los primeros)."""
+    pend = [m for m in doc["moments"] if m["status"] == "pendiente"]
+    now = now or dt.datetime.now()
+    if doc["date"] == now.date().isoformat():
+        cur = now.hour * 60 + now.minute
+        pend = [m for m in pend if _minutes(m["start"]) is None or _minutes(m["start"]) >= cur - DEFAULT_MINUTES]
+    return pend[:n]
+
+
+def days_left(doc: dict, today: dt.date | None = None) -> int | None:
+    if not doc["date"]:
+        return None
+    return (dt.date.fromisoformat(doc["date"]) - (today or dt.date.today())).days
+
+
+# ------------------------------------------------------------------ estado del flujo
+# Pasos de la producción de una celebración. AVAILABLE = los que existen en esta versión (fase 1); el resto se ve,
+# pero no se pulsa (docs/celebration_studio_arquitectura.md §4).
+STEPS = (("event", "Ficha"), ("timeline", "Cronología"), ("people", "Personas"), ("consent", "Consentimientos"),
+         ("photos", "Fotos"), ("selection", "Selección"), ("gallery", "Galería"), ("album", "Álbum"),
+         ("delivery", "Entrega"))
+AVAILABLE = {"event", "timeline", "people", "consent"}
+
+
+def pipeline(doc: dict) -> list[dict]:
+    """Estado real de cada paso: «done», «next» (lo siguiente que toca), «todo» o «unavailable»."""
+    people = doc["participants"]
+    pend = [p for p in people if consent_state(p) in ("pending", "tutor")]
+    done = {"event": bool(doc["date"] and doc["places"]),
+            "timeline": bool(doc["moments"]),
+            "people": bool(people),
+            "consent": bool(people) and not pend,
+            "photos": bool(doc["sources"]), "selection": False, "gallery": bool(doc["galleries"]),
+            "album": bool(doc["albums"]), "delivery": bool(doc["deliverables"])}
+    detail = {"event": "" if done["event"] else ("Falta la fecha" if not doc["date"] else "Falta un lugar"),
+              "timeline": f"{len(doc['moments'])} momento(s)" if doc["moments"] else "Añade los momentos",
+              "people": f"{len(people)} persona(s)" if people else "Añade a los protagonistas",
+              "consent": f"{len(pend)} pendiente(s)" if pend else ("" if people else "Sin personas"),
+              "photos": "", "selection": "", "gallery": "", "album": "", "delivery": ""}
+    out, nxt = [], False
+    for key, label in STEPS:
+        if done[key]:
+            state = "done"
+        elif key not in AVAILABLE:
+            state = "unavailable"
+        elif not nxt:
+            state, nxt = "next", True
+        else:
+            state = "todo"
+        out.append({"key": key, "label": label, "state": state, "detail": detail[key]})
+    return out
+
+
+def summary(doc: dict) -> dict:
+    ms = doc["moments"]
+    states = [consent_state(p) for p in doc["participants"]]
+    return {"type": TYPES[doc["type"]][0], "date": doc["date"], "status": STATUSES[doc["status"]],
+            "moments": len(ms), "moments_done": sum(m["status"] == "hecho" for m in ms),
+            "participants": len(doc["participants"]), "minors": sum(p["minor"] for p in doc["participants"]),
+            "groups": len(doc["groups"]), "group_shots": len(doc["group_shots"]),
+            "group_shots_done": sum(f["status"] == "hecha" for f in doc["group_shots"]),
+            "consent": {k: states.count(k) for k in CONSENT_TEXT}, "overlaps": len(overlaps(doc)),
+            "face_recognition": doc["privacy"]["face_recognition"]}
+
+
+def list_summary(doc: dict) -> dict:
+    """Lo que la lista de proyectos enseña sin abrirlos."""
+    return {"type": doc["type"], "date": doc["date"], "status": doc["status"], "client": doc["client"]["name"]}

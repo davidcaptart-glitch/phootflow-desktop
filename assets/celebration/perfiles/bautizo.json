@@ -1,0 +1,157 @@
+{
+ "id": "bautizo",
+ "name": "Bautizo",
+ "types": [
+  "bautizo"
+ ],
+ "events_type": "comunion",
+ "album": "Álbum familiar",
+ "description": "Ceremonia, familia, padrinos, retratos del bebé y celebración.",
+ "roles": [
+  "nino",
+  "padres",
+  "padrinos",
+  "familia",
+  "amigos",
+  "invitados"
+ ],
+ "moments": [
+  {
+   "name": "Retratos del niño o la niña en casa",
+   "kind": "retratos",
+   "start": "11:00",
+   "end": "",
+   "shot": "retrato",
+   "priority": "alta",
+   "notes": ""
+  },
+  {
+   "name": "Detalles: faldón, vela, recordatorios",
+   "kind": "detalles",
+   "start": "11:30",
+   "end": "",
+   "shot": "detalle",
+   "priority": "media",
+   "notes": ""
+  },
+  {
+   "name": "Llegada a la iglesia",
+   "kind": "llegada",
+   "start": "12:00",
+   "end": "",
+   "shot": "reportaje",
+   "priority": "media",
+   "notes": ""
+  },
+  {
+   "name": "Ceremonia del bautismo",
+   "kind": "ceremonia",
+   "start": "12:15",
+   "end": "13:00",
+   "shot": "reportaje",
+   "priority": "alta",
+   "notes": ""
+  },
+  {
+   "name": "Fotos con los padrinos",
+   "kind": "familia",
+   "start": "13:00",
+   "end": "",
+   "shot": "grupo",
+   "priority": "alta",
+   "notes": ""
+  },
+  {
+   "name": "Fotos familiares",
+   "kind": "familia",
+   "start": "13:15",
+   "end": "",
+   "shot": "grupo",
+   "priority": "alta",
+   "notes": ""
+  },
+  {
+   "name": "Celebración",
+   "kind": "banquete",
+   "start": "14:00",
+   "end": "",
+   "shot": "ambiente",
+   "priority": "media",
+   "notes": ""
+  },
+  {
+   "name": "Tarta",
+   "kind": "tarta",
+   "start": "16:00",
+   "end": "",
+   "shot": "reportaje",
+   "priority": "alta",
+   "notes": ""
+  },
+  {
+   "name": "Momentos espontáneos",
+   "kind": "espontaneos",
+   "start": "",
+   "end": "",
+   "shot": "reportaje",
+   "priority": "media",
+   "notes": ""
+  }
+ ],
+ "services": [
+  "Reportaje del bautizo",
+  "Galería privada",
+  "Álbum familiar"
+ ],
+ "group_shots": [
+  {
+   "title": "Con sus padres",
+   "roles": [
+    "nino",
+    "padres"
+   ]
+  },
+  {
+   "title": "Con los padrinos",
+   "roles": [
+    "nino",
+    "padrinos"
+   ]
+  },
+  {
+   "title": "Con padres y padrinos",
+   "roles": [
+    "nino",
+    "padres",
+    "padrinos"
+   ]
+  },
+  {
+   "title": "Toda la familia",
+   "roles": [
+    "nino",
+    "padres",
+    "padrinos",
+    "familia"
+   ]
+  }
+ ],
+ "galleries": [
+  "Galería general",
+  "Galería privada",
+  "Familia",
+  "Ceremonia",
+  "Seleccionadas"
+ ],
+ "story": [
+  "retratos",
+  "detalles",
+  "llegada",
+  "ceremonia",
+  "familia",
+  "banquete",
+  "tarta",
+  "espontaneos"
+ ],
+ "schema": 1
+}

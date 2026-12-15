@@ -1,0 +1,252 @@
+{
+ "id": "boda",
+ "name": "Boda",
+ "types": [
+  "boda"
+ ],
+ "events_type": "boda",
+ "album": "Álbum de boda",
+ "description": "Cobertura completa: preparativos, ceremonia, retratos, familia, banquete y fiesta.",
+ "roles": [
+  "pareja",
+  "padres",
+  "padrinos",
+  "familia",
+  "amigos",
+  "invitados",
+  "organizacion",
+  "nino"
+ ],
+ "moments": [
+  {
+   "name": "Preparativos de la novia o el novio",
+   "kind": "preparativos",
+   "start": "10:00",
+   "end": "",
+   "shot": "reportaje",
+   "priority": "media",
+   "notes": ""
+  },
+  {
+   "name": "Detalles: vestido, anillos, invitación",
+   "kind": "detalles",
+   "start": "10:30",
+   "end": "",
+   "shot": "detalle",
+   "priority": "media",
+   "notes": ""
+  },
+  {
+   "name": "Preparativos de la otra parte",
+   "kind": "preparativos",
+   "start": "11:00",
+   "end": "",
+   "shot": "reportaje",
+   "priority": "media",
+   "notes": ""
+  },
+  {
+   "name": "Llegada a la ceremonia",
+   "kind": "llegada",
+   "start": "12:15",
+   "end": "",
+   "shot": "reportaje",
+   "priority": "media",
+   "notes": ""
+  },
+  {
+   "name": "Ceremonia",
+   "kind": "ceremonia",
+   "start": "12:30",
+   "end": "13:15",
+   "shot": "reportaje",
+   "priority": "alta",
+   "notes": ""
+  },
+  {
+   "name": "Intercambio de anillos",
+   "kind": "anillos",
+   "start": "12:55",
+   "end": "",
+   "shot": "detalle",
+   "priority": "alta",
+   "notes": ""
+  },
+  {
+   "name": "Salida y lluvia de arroz o pétalos",
+   "kind": "salida",
+   "start": "13:15",
+   "end": "",
+   "shot": "reportaje",
+   "priority": "alta",
+   "notes": ""
+  },
+  {
+   "name": "Fotos familiares",
+   "kind": "familia",
+   "start": "13:30",
+   "end": "",
+   "shot": "grupo",
+   "priority": "alta",
+   "notes": ""
+  },
+  {
+   "name": "Retratos de la pareja",
+   "kind": "retratos",
+   "start": "13:50",
+   "end": "",
+   "shot": "retrato",
+   "priority": "alta",
+   "notes": ""
+  },
+  {
+   "name": "Cóctel",
+   "kind": "coctel",
+   "start": "14:15",
+   "end": "",
+   "shot": "ambiente",
+   "priority": "media",
+   "notes": ""
+  },
+  {
+   "name": "Entrada al banquete",
+   "kind": "entrada",
+   "start": "15:00",
+   "end": "",
+   "shot": "reportaje",
+   "priority": "alta",
+   "notes": ""
+  },
+  {
+   "name": "Banquete",
+   "kind": "banquete",
+   "start": "15:15",
+   "end": "",
+   "shot": "ambiente",
+   "priority": "media",
+   "notes": ""
+  },
+  {
+   "name": "Discursos y brindis",
+   "kind": "discursos",
+   "start": "17:00",
+   "end": "",
+   "shot": "reportaje",
+   "priority": "alta",
+   "notes": ""
+  },
+  {
+   "name": "Tarta",
+   "kind": "tarta",
+   "start": "17:30",
+   "end": "",
+   "shot": "reportaje",
+   "priority": "alta",
+   "notes": ""
+  },
+  {
+   "name": "Primer baile",
+   "kind": "baile",
+   "start": "18:00",
+   "end": "",
+   "shot": "reportaje",
+   "priority": "alta",
+   "notes": ""
+  },
+  {
+   "name": "Fiesta",
+   "kind": "fiesta",
+   "start": "18:15",
+   "end": "",
+   "shot": "ambiente",
+   "priority": "media",
+   "notes": ""
+  },
+  {
+   "name": "Momentos espontáneos",
+   "kind": "espontaneos",
+   "start": "",
+   "end": "",
+   "shot": "reportaje",
+   "priority": "media",
+   "notes": ""
+  }
+ ],
+ "services": [
+  "Reportaje completo de la boda",
+  "Galería privada",
+  "Álbum de boda",
+  "Sesión de pareja"
+ ],
+ "group_shots": [
+  {
+   "title": "Pareja con sus padres",
+   "roles": [
+    "pareja",
+    "padres"
+   ]
+  },
+  {
+   "title": "Pareja con los padrinos",
+   "roles": [
+    "pareja",
+    "padrinos"
+   ]
+  },
+  {
+   "title": "Pareja con la familia",
+   "roles": [
+    "pareja",
+    "padres",
+    "familia"
+   ]
+  },
+  {
+   "title": "Pareja con los amigos",
+   "roles": [
+    "pareja",
+    "amigos"
+   ]
+  },
+  {
+   "title": "Foto de todos los invitados",
+   "roles": [
+    "pareja",
+    "padres",
+    "padrinos",
+    "familia",
+    "amigos",
+    "invitados"
+   ]
+  }
+ ],
+ "galleries": [
+  "Galería general",
+  "Galería privada",
+  "Protagonistas",
+  "Familia",
+  "Invitados",
+  "Ceremonia",
+  "Fiesta",
+  "Seleccionadas"
+ ],
+ "story": [
+  "preparativos",
+  "detalles",
+  "llegada",
+  "ceremonia",
+  "anillos",
+  "salida",
+  "retratos",
+  "familia",
+  "coctel",
+  "entrada",
+  "banquete",
+  "discursos",
+  "tarta",
+  "baile",
+  "fiesta",
+  "espontaneos"
+ ],
+ "schema": 1
+}
