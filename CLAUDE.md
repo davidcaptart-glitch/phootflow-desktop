@@ -639,6 +639,22 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   y conservan claves desconocidas), `product/thumbs.py` y `product/view.py` (`ProductView`: Panel, Productos —abrir
   una foto en Studio o Edits con `open_from_flow`—, Categorías; Fondos y escenas, Iluminación, Ecommerce,
   Variantes, 3D y Catálogos se ven pero no se pulsan). Pruebas en `tests/test_product.py`.
+- `storage/` — **STORAGE MANAGER** (sin Qt; con COLLABORATION y CONTENT PROTECTION, diseño, auditoría y etapas en
+  `docs/PHOOTFLOW_STORAGE_COLLABORATION_ARCHITECTURE.md`, decisiones D-01…D-12 en `docs/PHOOTFLOW_ARCHITECTURE_DECISIONS.md`:
+  local primero, PhootFlow Cloud —Supabase— después; Drive pasará a `drive.file` con el token en DPAPI). Etapa S1 hecha:
+  `storage/registry.py` (`%APPDATA%\PhootFlow\almacenamiento\registro.db`, SQLite WAL): `file_ref` con UUID que no cambia
+  al mover, `file_version` = SHA-256 del contenido con papel `ROLES` y `lock` (nunca se pisa: un cambio es otra
+  versión), `file_location` por proveedor/cuenta con `STATES`, `legacy_id` = los `flow_assets.asset_id` antiguos
+  (misma fórmula, `legacy_asset_id`). `register` idempotente (reconoce movidos por contenido), `add_version` (la
+  editada en otra ruta), `find_moved`, `duplicates`, `import_flow_library` (solo lee). Nunca toca los archivos. Aún
+  sin uso en los entornos. Pruebas en `tests/test_storage_registry.py`.
+  Etapa S2 hecha: `storage/providers/` (`StorageProvider` con `caps`; rutas relativas con «/» que nunca salen de la
+  raíz, `clean_path`; `write_from` nunca pisa en silencio —mismo contenido no hace nada, otro lanza `Conflict`,
+  pisar es `overwrite=True`—; borrar = Papelera) con `LocalProvider` y `SyncedFolderProvider` (Drive para escritorio,
+  OneDrive, Dropbox: `detect()`, `Entry.cloud_only`). `storage/config.py`: `%APPDATA%\PhootFlow\almacenamiento.json`
+  (cuentas sin secretos + reglas global/product/workspace/project × categoría; `resolve` campo a campo, `why`,
+  `destination`, `problems`; sin reglas = como hoy). Events copia a la «carpeta sincronizada» con el proveedor
+  (`Worker.upload`). Pruebas en `tests/test_storage_providers.py`.
 - `.github/workflows/build.yml` — en etiquetas `v*`: pruebas, PyInstaller, selftest del .exe, zip de código,
   sumas y release.
 

@@ -331,3 +331,12 @@ Alternativas consideradas:
 - Precios y fechas de venta (los pone David en `planes`).
 - Si SPORTS sube por delante de DTF por el uso propio de David.
 - Cuándo desplegar la migración 003 y la función (`modelo_comercial.md` fase 7).
+
+## Storage, Collaboration y Content Protection (auditoría del 15/12/2026)
+
+Auditoría completa y arquitectura propuesta en `docs/PHOOTFLOW_STORAGE_COLLABORATION_ARCHITECTURE.md`; decisiones en
+`docs/PHOOTFLOW_ARCHITECTURE_DECISIONS.md`. Resumen: Drive PARTIAL (`drive.py`, alcance completo, token en claro, sin
+probar con cuenta real), GALLERY/REVIEW PARTIAL (`flow_share`, solo Flow), Events sube a Drive por su cuenta con enlace
+público sin caducidad, id de recurso por ruta (NEEDS REFACTOR), sin usuarios ni backend de datos, marca de agua /
+previsualización protegida / control de descargas / revocación por invitado MISSING. Nada implementado: pendiente de
+aprobación (D-03 PhootFlow Cloud).

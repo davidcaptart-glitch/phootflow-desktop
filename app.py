@@ -421,16 +421,20 @@ class Worker(QThread):
         session = os.path.basename(os.path.normpath(self.src))
         tree = [(r, f) for sub in E.OUTPUT_DIRS for r, _, fs in os.walk(os.path.join(self.out, sub))
                 for f in fs]
-        if kind == 2:  # carpeta local que sincroniza otra aplicación
-            dest = os.path.join(self.cloud["folder"], session)
+        if kind == 2:  # carpeta local que sincroniza otra aplicación (proveedor común de storage/)
+            import storage.providers as SPR
+            prov = SPR.SyncedFolderProvider(SPR.Account("events", "synced", root=self.cloud["folder"]))
+
+            def put(src, rel):  # lo que no cambió no se toca (la aplicación de la nube no lo vuelve a subir)
+                try:
+                    prov.write_from(src, rel)
+                except SPR.Conflict:  # entrega nueva de la misma sesión: sustituye a la anterior, como siempre
+                    prov.write_from(src, rel, overwrite=True)
             for j, (r, f) in enumerate(tree):
-                d = os.path.join(dest, "Editadas", os.path.relpath(r, self.out))
-                os.makedirs(d, exist_ok=True)
-                shutil.copy2(os.path.join(r, f), os.path.join(d, f))
+                put(os.path.join(r, f), SPR.join(session, "Editadas", os.path.relpath(r, self.out), f))
                 self.progress.emit(j + 1, len(tree), "Copiando a la carpeta sincronizada…")
             if zip_path and self.cloud.get("originals"):
-                os.makedirs(os.path.join(dest, "Originales"), exist_ok=True)
-                shutil.copy2(zip_path, os.path.join(dest, "Originales", os.path.basename(zip_path)))
+                put(zip_path, SPR.join(session, "Originales", os.path.basename(zip_path)))
             return ""
         if kind != 1:
             return ""
