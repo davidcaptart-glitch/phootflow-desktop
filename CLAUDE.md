@@ -364,6 +364,14 @@ python -m unittest discover -s tests   # 516 pruebas, sin fotos reales ni red
   eligen dirección tras `LOCK_PX` de recorrido y todo el trazo va por ella (`Lock`); Ctrl al dibujar = libre.
   Herramienta Mayús+P: arrastrar un punto de fuga (el horizonte sigue recto; Alt lo inclina) o el horizonte. Rayos
   de color por punto recortados a las mesas, botón de la barra superior y grupo «perspective» de la barra de contexto.
+  Expandir trazo y desplazar trazado (`vector_offset.py`, QtGui sin ventanas): `expand_stroke` pasa el trazo (grosor,
+  puntas, uniones, discontinuo) a forma rellena calculándolo en local y por la matriz del objeto, como se pinta (con
+  relleno: grupo relleno + trazo; pincel: a trazado); `offset_path` añade encima un contorno a `d` del mundo (− =
+  hacia dentro; esquinas en punta/redondas/biseladas; líneas y abiertos: el contorno de una línea de 2·|d|). Con
+  `QPainterPathStroker` a `VBO.WORK` y el reajuste del Buscatrazos, más `_decimate`/`_split_smooth_chords` (las
+  uniones redondas de Qt dejan dientes y cuerdas que se tomarían por esquinas). Acciones para la ventana en
+  `vector_offset_ui.py` (`expand`, `offset_dialog` con vista previa en el lienzo); los menús los pone la sesión de
+  diseño. Pruebas en `tests/test_vector_offset.py`.
 - `ai_core/` — PHOOTFLOW AI CORE (sin Qt): `jobs.py` (cola de trabajos en hilos, `Job` con progreso, avisos y
   cancelación) y `vectorize/` (AI Vectorization Engine, diseño en `docs/vectorizar_ia_arquitectura.md`). Los
   entornos solo usan `get_engine()`: `submit(origen, perfil, módulo)`, `record`, `cancel`, `profiles()` e
