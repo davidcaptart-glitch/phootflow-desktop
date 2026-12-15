@@ -39,7 +39,7 @@ KEEP_VERSIONS = 40
 VERSION_EVERY = 300.0
 
 VIEW_DEFAULT = {"yaw": 0.0, "pitch": 4.0, "fov": 30.0, "mannequin": False, "light": "Estudio", "light_angle": 0.0,
-                "shadows": True, "bg": "Estudio gris", "gobo": "Ninguna"}
+                "shadows": True, "bg": "Estudio gris", "gobo": "Ninguna", "pose": "worn", "wrinkles": "soft"}
 
 
 def new_id() -> str:

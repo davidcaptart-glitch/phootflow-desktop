@@ -346,6 +346,77 @@ def _two_tone_png(path: str, top="#FF0000", bottom="#0000FF", margin=0) -> None:
     img.save(path)
 
 
+class DrapeQuality(unittest.TestCase):
+    """Fase 3: choque de la tela consigo misma, arrugas por compresión, brazos por la manga y postura colgada."""
+
+    def test_close_pairs_matches_brute_force(self):
+        rng = np.random.default_rng(3)
+        x = rng.uniform(0, 300, (1500, 3))
+        p = FS._close_pairs(x, 18.0)
+        d = np.linalg.norm(x[:, None] - x[None], axis=2)
+        i, j = np.nonzero(np.triu(d < 18.0, 1))
+        self.assertEqual({tuple(r) for r in p.tolist()}, set(zip(i.tolist(), j.tolist())))
+
+    def test_strain_and_wrinkles_follow_compression(self):
+        g = np.stack(np.meshgrid(np.arange(0, 200, 10.0), np.arange(0, 200, 10.0)), -1).reshape(-1, 2)
+        tri = FM._grid(20, 20)
+        flat = np.c_[g, np.zeros(len(g))]
+        C = FS.strain(g, tri, flat)
+        self.assertTrue(np.allclose(C, np.eye(2), atol=1e-9))
+        squeezed = flat * [0.85, 1.0, 1.0]                      # 15 % más corta en x
+        C2 = FS.strain(g, tri, squeezed)
+        self.assertAlmostEqual(float(np.median(C2[:, 0, 0])), 0.85 ** 2, places=6)
+        self.assertEqual(np.abs(FS.wrinkle_height(g, C, "cotton", 1)).max(), 0.0, "sin compresión, sin arrugas")
+        h = FS.wrinkle_height(g, C2, "cotton", 1)
+        self.assertGreater(np.abs(h).max(), 1.0)
+        # crestas perpendiculares a la compresión: la altura cambia a lo largo de x, no de y
+        H = h.reshape(20, 20)
+        self.assertGreater(np.abs(np.diff(H, axis=1)).mean(), 2 * np.abs(np.diff(H, axis=0)).mean())
+
+    def test_arms_follow_the_sleeves(self):
+        c = FM.build(CAT["sweat-crew"], "M", FS.SIM_SPACING, folds=False, finish=False)
+        b = FS.BodyShape("M", c["measures"]["length"], 68)
+        b.fit_arms(c)
+        for pid in ("cuff_l", "cuff_r"):
+            p = c["pieces"][pid]["pos"]
+            J, d = next(a for a in b.arms if np.sign(a[1][0]) == np.sign(p[:, 0].mean()))
+            ctr = p.mean(axis=0)
+            s = (ctr - J) @ d
+            self.assertLess(np.linalg.norm(ctr - J - s * d), 15.0, "el puño, centrado en el brazo")
+            self.assertGreater(b.arm_len, s + 50.0, "el brazo pasa del puño")
+
+    def test_wrinkle_levels_and_hanging_pose(self):
+        tmp = tempfile.mkdtemp()
+        d = CAT["tee-classic"]
+        m = FS.drape(d, "M", spacing=16, cache_dir=tmp, pose="hanging")
+        self.assertEqual(m["pose"], "hanging")
+        top, bottom = m["bbox"][1][1], m["bbox"][0][1]
+        hps = m["measures"]["length"]
+        self.assertGreater(top, hps - 120, "cuelga de la percha, no se ha caído")
+        self.assertLess(top, hps + 20)
+        self.assertGreater(bottom, -150)
+        z = np.concatenate([pc["pos"][:, 2] for pc in m["pieces"].values()])
+        self.assertLess(z.max() - z.min(), 260, "sin cuerpo, delantero y espalda se juntan")
+        self.assertTrue(FS.mannequin(m)["hanger"])
+        self.assertNotEqual(FS.cache_key(d, "M", 16), FS.cache_key(d, "M", 16, "hanging"))
+        self.assertEqual(d["view"]["arm_angle"], 42, "la postura no toca la definición del catálogo")
+        self.assertEqual([k for k, _ in FS.POSES], ["worn", "relaxed", "hanging"])
+        self.assertEqual(len({FS.cache_key(d, "M", 16, k) for k, _ in FS.POSES}), 3)
+        # el nivel de arrugas cambia sin volver a simular y «Ninguna» es la caída base
+        pid = "front"
+        FS.rewrinkle(m, "none")
+        base = m["pieces"][pid]["pos"].copy()
+        self.assertTrue(np.allclose(base, m["pieces"][pid]["base"]))
+        FS.rewrinkle(m, "strong")
+        moved = np.linalg.norm(m["pieces"][pid]["pos"] - base, axis=1)
+        self.assertGreater(moved.max(), 1.0)
+        FS.rewrinkle(m, "soft")
+        soft = np.linalg.norm(m["pieces"][pid]["pos"] - base, axis=1)
+        self.assertLess(soft.max(), moved.max())
+        m2 = FS.drape(d, "M", spacing=16, cache_dir=tmp, pose="hanging", wrinkles_level="soft")
+        self.assertLess(np.abs(m2["pieces"][pid]["pos"] - m["pieces"][pid]["pos"]).max(), 0.05)
+
+
 class Design(unittest.TestCase):
     """Fase 2: capas de arte sobre las piezas del patrón (fashion_design)."""
 

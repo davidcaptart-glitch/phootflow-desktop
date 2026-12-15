@@ -667,6 +667,35 @@ class FashionView(QWidget):
         sv.addWidget(self.meas)
         v.addWidget(sec)
 
+        sec, sv = UI.section("Caída")
+        sv.addWidget(_field("Postura"))
+        row = QHBoxLayout()
+        row.setSpacing(4)
+        self.pose_chips = {}
+        for key, label in FS.POSES:
+            b = UI.chip(label, tip="Sobre un cuerpo invisible" if key == "worn" else "Colgada de una percha")
+            b.clicked.connect(lambda _, k=key: self._view_opt("pose", k))
+            row.addWidget(b)
+            self.pose_chips[key] = b
+        row.addStretch(1)
+        sv.addLayout(row)
+        sv.addWidget(_field("Arrugas"))
+        row = QHBoxLayout()
+        row.setSpacing(4)
+        self.wr_chips = {}
+        for key, label in (("none", "Ninguna"), ("soft", "Suaves"), ("strong", "Fuertes")):
+            b = UI.chip(label, tip="Las arrugas salen de dónde la tela se comprime al caer")
+            b.clicked.connect(lambda _, k=key: self._view_opt("wrinkles", k))
+            row.addWidget(b)
+            self.wr_chips[key] = b
+        row.addStretch(1)
+        sv.addLayout(row)
+        note = QLabel("La primera vez de cada postura y talla se simula la tela (unos segundos); después sale al momento.")
+        note.setObjectName("fashNote")
+        note.setWordWrap(True)
+        sv.addWidget(note)
+        v.addWidget(sec)
+
         sec, sv = UI.section("Aplicar a")
         self.scope_cb = QComboBox()
         self.scope_cb.currentIndexChanged.connect(lambda _: self._set_scope(self.scope_cb.currentData(), from_cb=True))
@@ -797,8 +826,9 @@ class FashionView(QWidget):
         def work():
             try:
                 # la prenda cosida cae sobre el cuerpo (la primera vez unos segundos; luego sale de la caché)
+                kw = {"pose": key[2], "wrinkles_level": key[3]} if len(key) == 4 else {}
                 res = FS.drape(defn, size, spacing, cache_dir=self.drape_dir,
-                               progress=lambda f: self._emit_progress(key, f))
+                               progress=lambda f: self._emit_progress(key, f), **kw)
             except Exception as e:   # se informa en la interfaz
                 res = e
             try:
@@ -816,7 +846,8 @@ class FashionView(QWidget):
     def _mesh_progress(self, key, f: float) -> None:
         g = self.cur()
         if g and key == self._key(g):
-            self.busy.setText(f"Poniendo la prenda en el cuerpo… {int(f * 100)} %\n"
+            what = "Colgando la prenda en la percha" if key[2:3] == ("hanging",) else "Poniendo la prenda en el cuerpo"
+            self.busy.setText(f"{what}… {int(f * 100)} %\n"
                               "La primera vez de cada talla tarda unos segundos; después sale al momento.")
 
     def _mesh_ready(self, key, mesh) -> None:
@@ -829,11 +860,12 @@ class FashionView(QWidget):
             self._next_thumb()
             return
         g = self.cur()
-        if g and key == (g["garment"], g["size"]):
+        if g and key == self._key(g):
             self._show_mesh(refit=True)
 
     def _key(self, g) -> tuple:
-        return (g["garment"], g["size"])
+        vw = g.get("view") or {}
+        return (g["garment"], g["size"], vw.get("pose", FS.POSE_DEFAULT), vw.get("wrinkles", FS.WRINKLE_DEFAULT))
 
     # ------------------------------------------------------------------ proyecto
     def _open_last(self) -> None:
@@ -1034,6 +1066,7 @@ class FashionView(QWidget):
         self._building_ui = True
         self.name.setText(self.doc["name"] if self.doc else "")
         self._building_ui = False
+        self._fill_drape()
         self._fill_garments()
         self._show_mesh(refit=refit)
         self._fill_props()
@@ -1081,12 +1114,13 @@ class FashionView(QWidget):
             self._refresh_art()
             self.stack.setCurrentWidget(self.busy if self.gl_ok else self.nogl)
             if key not in self.loading:
-                self.busy.setText("Poniendo la prenda en el cuerpo…")
+                self.busy.setText("Colgando la prenda en la percha…" if key[2] == "hanging"
+                                  else "Poniendo la prenda en el cuerpo…")
                 self._build_async(key, d, g["size"])
             return
         mesh = self.meshes[key]
         mann = None
-        if g["view"].get("mannequin"):
+        if g["view"].get("mannequin") or mesh.get("pose") == "hanging":   # colgada, la percha siempre se ve
             mann = self.manns.get(key)
             if mann is None:
                 mann = self.manns[key] = (FS.mannequin(mesh) if "body" in mesh else FM.mannequin(mesh, d))
@@ -1146,6 +1180,7 @@ class FashionView(QWidget):
             self.seams.addTopLevelItem(it)
 
     def _fill_props(self) -> None:
+        self._fill_drape()
         g = self.cur()
         d = self.defn(g) if g else None
         self._building_ui = True
@@ -1297,8 +1332,9 @@ class FashionView(QWidget):
         FD.set_view(g, **{key: value})
         # la vista se guarda con la prenda pero no llena el historial
         self.save_timer.start()
-        if key == "mannequin":
-            self._show_mesh(refit=False)
+        if key in ("mannequin", "pose", "wrinkles"):
+            self._show_mesh(refit=key == "pose")
+            self._fill_drape()
         elif key in ("bg", "gobo"):
             self._apply_bg(g["view"])
             self.viewer.update()
@@ -1310,6 +1346,16 @@ class FashionView(QWidget):
         self.c_shadow.setChecked(bool(g["view"]["shadows"]))
         self.a_shadow.setChecked(bool(g["view"]["shadows"]))
         self._building_ui = False
+
+    def _fill_drape(self) -> None:
+        g = self.cur()
+        vw = g["view"] if g else FD.VIEW_DEFAULT
+        for k, b in self.pose_chips.items():
+            b.setChecked(vw.get("pose", FS.POSE_DEFAULT) == k)
+            b.setEnabled(g is not None)
+        for k, b in self.wr_chips.items():
+            b.setChecked(vw.get("wrinkles", FS.WRINKLE_DEFAULT) == k)
+            b.setEnabled(g is not None)
 
     # ------------------------------------------------------------------ arte sobre las piezas (fase 2)
     def pieces_of(self, g=None) -> list:

@@ -127,5 +127,9 @@ ficha técnica, el arte nunca se rasteriza para siempre, y no se dice «listo pa
   recortar bordes vacíos (sin tocar el archivo), «Actualizar desde el original» solo si el original cambió, aviso de
   resolución por debajo de 150 ppp, soltar imágenes del Explorador. El arte vive en mm del patrón y nunca se
   rasteriza en el proyecto: el 3D y el lienzo pintan texturas por pieza al vuelo.
+- **Fase 3 rematada:** la tela choca consigo misma (las mangas ya no se retuercen ni se atraviesan), los puños quedan
+  redondos, arrugas que salen de la compresión de la simulación (Ninguna / Suaves / Fuertes, sin volver a simular),
+  cuello polo caído sobre los hombros y tres posturas: «Puesta», «Brazos bajados» y «Colgada en percha» (quieta, con
+  las mangas caídas y la capucha detrás).
 - Pendiente de la fase 2: varias capas a la vez, deshacer agrupado al escribir en los campos, colocar a lo largo de
   una costura (estampado que cruza piezas) y exportar las piezas con el arte para producción (eso es WS-DTF).

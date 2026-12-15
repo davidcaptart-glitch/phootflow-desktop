@@ -28,11 +28,12 @@ import numpy as np
 import fashion_garments as FG
 import fashion_mesh as FM
 
-SIM_VERSION = 2
+SIM_VERSION = 3
 SIM_SPACING = 14.0
 GRAVITY = 9810.0          # mm/s²
 THICK = 3.0               # holgura de la tela sobre el cuerpo (mm)
 GROW_PART = 0.35          # parte del tiempo en que el cuerpo crece dentro de la prenda
+SETTLE_FROM = 0.65        # parte de la caída a partir de la que se frena para quedarse quieta
 FALL_FACTOR = 2           # pasos más finos al caer
 SELF_RADIUS = 5.5         # radio de cada partícula en el choque de la tela consigo misma (malla a 14 mm)
 
@@ -125,7 +126,8 @@ class BodyShape:
         return self.arm_r0 + (self.arm_r1 - self.arm_r0) * np.clip(s / self.arm_len, 0.0, 1.0)
 
     # --- colisión: devuelve posiciones corregidas y quién tocó
-    def project(self, p: np.ndarray, thick: float = THICK, grow: float = 1.0) -> tuple[np.ndarray, np.ndarray]:
+    def project(self, p: np.ndarray, thick: float = THICK, grow: float = 1.0,
+                prev: np.ndarray | None = None) -> tuple[np.ndarray, np.ndarray]:
         """`grow` < 1 encoge el cuerpo (al vestirlo crece dentro de la prenda, sin choques al empezar)."""
         p = p.copy()
         hit = np.zeros(len(p), bool)
@@ -225,6 +227,97 @@ class BodyShape:
         if np.mean(np.sum(n * (cen - axis), axis=1) > 0) < 0.5:
             tri = tri[:, ::-1]
         return {"pos": pos, "tri": tri, "nrm": FM.vertex_normals(pos, tri)}
+
+
+POSES = [("worn", "Puesta"), ("relaxed", "Brazos bajados"), ("hanging", "Colgada en percha")]
+POSE_ARM = {"relaxed": 72.0, "hanging": 76.0}      # ángulo de los brazos bajo la horizontal en cada postura
+POSE_DEFAULT = "worn"
+
+
+class HangerShape:
+    """Percha para la postura «colgada»: barra curva de hombro a hombro (cápsulas) dentro de la prenda, con el gancho
+    por el escote. Misma interfaz que `BodyShape` (sin cuerpo: delantero y espalda se juntan y las mangas caen)."""
+
+    def __init__(self, size: str, hps: float, shoulder_half: float):
+        self.hps = float(hps)
+        self.half = max(120.0, shoulder_half - 28.0)
+        self.r = 11.0
+        xs = np.linspace(-self.half, self.half, 25)
+        t = np.abs(xs) / self.half
+        ys = self.hps - 14.0 - 62.0 * t ** 1.6
+        self.pts = np.stack([xs, ys, np.zeros_like(xs)], 1)
+        self.arms = []
+        self.arm_len = 0.0
+
+    def fit_arms(self, mesh: dict) -> None:
+        pass
+
+    def project(self, p: np.ndarray, thick: float = THICK, grow: float = 1.0,
+                prev: np.ndarray | None = None) -> tuple[np.ndarray, np.ndarray]:
+        """Con `prev` (posición del paso anterior), lo que entra en la barra sale por el lado del que venía: la barra
+        es fina y un empujón de las costuras podría hacerla atravesar."""
+        p = p.copy()
+        hit = np.zeros(len(p), bool)
+        rad = self.r + thick
+        a, b = self.pts[:-1], self.pts[1:]
+        ab = b - a
+        L2 = np.sum(ab * ab, axis=1)
+        cand = (np.abs(p[:, 0]) < self.half + rad + 5) & (p[:, 1] > self.pts[:, 1].min() - rad - 5) \
+            & (p[:, 1] < self.hps + rad) & (np.abs(p[:, 2]) < rad + 5)
+        idx = np.nonzero(cand)[0]
+        if len(idx):
+            q = p[idx]
+            t = np.clip(np.einsum("qsk,sk->qs", q[:, None, :] - a[None], ab) / L2[None], 0, 1)
+            c = a[None] + ab[None] * t[..., None]
+            d = np.linalg.norm(q[:, None, :] - c, axis=2)
+            j = np.argmin(d, axis=1)
+            dj = d[np.arange(len(j)), j]
+            ins = dj < rad
+            if ins.any():
+                cj = c[np.arange(len(j)), j][ins]
+                w = q[ins] - cj
+                if prev is not None:
+                    wp = prev[idx[ins]] - cj
+                    use = np.einsum("ij,ij->i", wp, wp) > 1.0
+                    w[use] = wp[use]
+                n = w / np.maximum(np.linalg.norm(w, axis=1), 1e-6)[:, None]
+                n[np.linalg.norm(w, axis=1) < 1e-6] = (0, 1, 0)
+                p[idx[ins]] = cj + n * rad
+                hit[idx[ins]] = True
+        return p, hit
+
+    def mesh(self, y_bottom: float) -> dict:
+        """Percha visible: barra y gancho."""
+        parts = []
+        th = np.linspace(0, 2 * math.pi, 18)
+        for line, r in ((self.pts, self.r - 1.5), (self._hook(), 3.2)):
+            tan = np.gradient(line, axis=0)
+            tan /= np.linalg.norm(tan, axis=1, keepdims=True)
+            e1 = np.cross(tan, [0, 0, 1.0])
+            bad = np.linalg.norm(e1, axis=1) < 1e-6
+            e1[bad] = np.cross(tan[bad], [1.0, 0, 0])
+            e1 /= np.linalg.norm(e1, axis=1, keepdims=True)
+            e2 = np.cross(tan, e1)
+            pos = (line[:, None, :] + r * (np.cos(th)[None, :, None] * e1[:, None, :]
+                                            + np.sin(th)[None, :, None] * e2[:, None, :])).reshape(-1, 3)
+            parts.append((pos, FM._grid(len(th), len(line))))
+        pos_all, tri_all, off = [], [], 0
+        for pos, tri in parts:
+            pos_all.append(pos)
+            tri_all.append(tri + off)
+            off += len(pos)
+        pos = np.concatenate(pos_all)
+        tri = np.concatenate(tri_all)
+        nrm = FM.vertex_normals(pos, tri)
+        return {"pos": pos, "tri": tri, "nrm": nrm, "hanger": True}
+
+    def _hook(self) -> np.ndarray:
+        y0 = self.hps - 14.0
+        a = np.linspace(0, 1.35 * math.pi, 30)
+        stem = np.stack([np.zeros(8), np.linspace(y0, y0 + 70, 8), np.zeros(8)], 1)
+        c = np.array([0.0, y0 + 70 + 26, 0.0])
+        arc = c + np.stack([26 * np.sin(a), -26 * np.cos(a), np.zeros_like(a)], 1)
+        return np.concatenate([stem, arc[1:]])
 
 
 # ------------------------------------------------------------------ restricciones
@@ -357,7 +450,8 @@ def _colors(verts: list[np.ndarray]) -> np.ndarray:
 
 
 def simulate(mesh: dict, defn: dict, body: BodyShape, seconds: float = 2.0, substeps_per_s: int = 450,
-             iters: int = 1, progress=None, report: dict | None = None, self_collide: bool = True) -> dict:
+             iters: int = 1, progress=None, report: dict | None = None, self_collide: bool = True,
+             hanging: bool = False) -> dict:
     """Deja caer la malla (gruesa) sobre el cuerpo. Devuelve {pieza: posiciones}.
 
     Gauss-Seidel por colores: las restricciones de un mismo color no comparten vértice y se resuelven juntas, sin
@@ -405,6 +499,13 @@ def simulate(mesh: dict, defn: dict, body: BodyShape, seconds: float = 2.0, subs
     dmin = SELF_RADIUS * 2
     x0 = x.copy()
     pairs = np.zeros((0, 2), np.int64)
+    # colgada: la capucha se deja caer hacia atrás (como al colgarla a mano) y todo se amortigua más para quedarse quieto
+    push = np.zeros_like(x)
+    if hanging:
+        for k, pid in enumerate(pids):
+            if mesh["pieces"][pid]["draft"] == "hood":
+                push[starts[k]:starts[k] + len(mesh["pieces"][pid]["pos"]), 2] = -0.5 * GRAVITY
+    damp = 0.96 if hanging else 0.98
     xp = x.copy()
     v = np.zeros_like(x)
     # el cuerpo crece dentro de la prenda (sin gravedad, pasos normales); luego entra la gravedad con pasos más
@@ -430,6 +531,8 @@ def simulate(mesh: dict, defn: dict, body: BodyShape, seconds: float = 2.0, subs
         g = np.array([0.0, -GRAVITY, 0.0]) * dt * dt
         xp[:] = x
         x = x + v * dt + g * gf
+        if hanging and fall and step - grow_steps < fall_steps * 0.5:
+            x += push * (dt * dt * gf)
         for _ in range(iters):
             for idx in groups_e:
                 i, j = E[idx, 0], E[idx, 1]
@@ -473,14 +576,16 @@ def simulate(mesh: dict, defn: dict, body: BodyShape, seconds: float = 2.0, subs
                     tang = rel - np.einsum("ij,ij->i", rel, nn)[:, None] * nn
                     fr = 0.25 * tang
                     x += (_scatter(N, j, fr) - _scatter(N, i, fr)) * 0.5 / np.maximum(cnt, 1)[:, None]
-        x, hit = body.project(x, THICK, grow)
+        x, hit = body.project(x, THICK, grow, prev=xp)
         dx = x - xp
         sp = np.linalg.norm(dx, axis=1)
         fast = sp > vmax
         if fast.any():
             dx[fast] *= (vmax / sp[fast])[:, None]
         v = dx / dt
-        v *= 0.98 ** (dt * 450.0)                           # amortiguación por segundo, no por paso
+        # al final se frena mucho: la tela baja despacio a su reposo en vez de quedarse a medio vaivén
+        settle = fall and step - grow_steps > fall_steps * SETTLE_FROM
+        v *= (0.85 if settle else damp) ** (dt * 450.0)      # amortiguación por segundo, no por paso
         v[hit] *= 0.2                                       # rozamiento con el cuerpo
         if progress and step % 10 == 0:
             progress(step / nsub)
@@ -666,6 +771,32 @@ def wrinkles(coarse: dict, fine: dict, draped: dict, defn: dict) -> None:
         f["wr"] = h
 
 
+def _collar_outside(mesh: dict, gap: float = 2.5) -> None:
+    """La vuelta del cuello polo descansa sobre hombros y espalda: nunca por dentro de la tela del cuerpo."""
+    hosts = [pc for pc in mesh["pieces"].values() if pc["draft"] == "bodice"]
+    if not hosts:
+        return
+    hp = np.concatenate([pc["pos"] for pc in hosts])
+    hn = np.concatenate([FM.vertex_normals(pc["pos"], pc["tri"]) for pc in hosts])
+    for pc in mesh["pieces"].values():
+        if pc.get("role") != "collar":
+            continue
+        p = pc["pos"]
+        fall = pc["uv"][:, 1] > 0.42 * pc["piece"]["h"]
+        if not fall.any():
+            continue
+        q = p[fall]
+        near = np.min(np.linalg.norm(hp[None, ::5] - q[:, None], axis=2), axis=1) < 80
+        if not near.any():
+            continue
+        idx = np.nonzero(fall)[0][near]
+        d = np.linalg.norm(hp[None] - p[idx][:, None], axis=2)
+        j = np.argmin(d, axis=1)
+        s = np.einsum("ij,ij->i", p[idx] - hp[j], hn[j])
+        push = np.clip(gap - s, 0, None)
+        p[idx] += hn[j] * push[:, None]
+
+
 def _place_patches(mesh: dict) -> None:
     for pid, f in mesh["pieces"].items():
         if f["draft"] != "patch":
@@ -718,14 +849,16 @@ def transfer(coarse: dict, fine: dict, draped: dict, defn: dict | None = None) -
         w = 1.0 / np.maximum(np.take_along_axis(d, k, 1), 1.0) ** 2
         disp = np.einsum("nk,nkd->nd", w, (a1 - a0)[k]) / w.sum(axis=1, keepdims=True)
         f["pos"] = init[pid] + disp
+    _collar_outside(fine)
     _place_patches(fine)
 
 
 # ------------------------------------------------------------------ todo junto, con caché
 
-def cache_key(defn: dict, size: str, spacing: float) -> str:
+def cache_key(defn: dict, size: str, spacing: float, pose: str = POSE_DEFAULT) -> str:
     raw = json.dumps([defn, size, spacing, SIM_VERSION, SIM_SPACING], sort_keys=True, default=str)
-    return f"{defn['id']}-{size}-" + hashlib.sha1(raw.encode()).hexdigest()[:12]
+    tag = "" if pose == POSE_DEFAULT else f"-{pose}"
+    return f"{defn['id']}-{size}{tag}-" + hashlib.sha1(raw.encode()).hexdigest()[:12]
 
 
 def _retarget_seams(fine: dict, init: dict, snap: bool = True) -> None:
@@ -777,17 +910,26 @@ def mannequin(mesh: dict) -> dict:
 
 
 def drape(defn: dict, size: str | None = None, spacing: float = FM.SPACING, cache_dir: str | None = None,
-          progress=None, wrinkles_level: str = WRINKLE_DEFAULT) -> dict:
+          progress=None, wrinkles_level: str = WRINKLE_DEFAULT, pose: str = POSE_DEFAULT) -> dict:
     """Malla fina de la prenda puesta sobre el cuerpo (con `mesh["body"]` para el maniquí). Las arrugas (`wr`) se
     guardan aparte de la caída (`base`): `apply_wrinkles` cambia su nivel sin volver a simular."""
     size = size or defn.get("base", "M")
+    key_defn = defn
+    if pose in POSE_ARM:
+        # las mangas ya salen con los brazos de la postura: bajarlos en la simulación costaría segundos de caída
+        view = dict(defn.get("view") or {})
+        view["arm_angle"] = max(float(view.get("arm_angle", 45)), POSE_ARM[pose])
+        defn = dict(defn, view=view)
     fine = FM.build(defn, size, spacing, folds=False, finish=False)
     init = {pid: pc["pos"].copy() for pid, pc in fine["pieces"].items()}
     fine["draped"] = True
     arm = float(defn.get("view", {}).get("arm_angle", 45))
     body = BodyShape(size, fine["measures"]["length"], arm)
     body.fit_arms(fine)
-    path = os.path.join(cache_dir, cache_key(defn, size, spacing) + ".npz") if cache_dir else None
+    if pose == "hanging":
+        body = HangerShape(size, fine["measures"]["length"], body.sh_half)
+    fine["pose"] = pose
+    path = os.path.join(cache_dir, cache_key(key_defn, size, spacing, pose) + ".npz") if cache_dir else None
     if path and os.path.exists(path):
         try:
             z = np.load(path)
@@ -804,7 +946,8 @@ def drape(defn: dict, size: str | None = None, spacing: float = FM.SPACING, cach
         except (OSError, KeyError, ValueError):
             pass
     coarse = FM.build(defn, size, SIM_SPACING, folds=False, finish=False)
-    draped = simulate(coarse, defn, body, progress=progress)
+    draped = simulate(coarse, defn, body, progress=progress, hanging=pose == "hanging",
+                      seconds=2.6 if pose == "hanging" else 2.0)
     transfer(coarse, fine, draped, defn)
     _retarget_seams(fine, init)
     _place_patches(fine)

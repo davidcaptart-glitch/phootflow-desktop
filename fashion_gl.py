@@ -124,6 +124,7 @@ uniform int uKnit;
 uniform int uMode;          // 0 tela, 1 maniquí, 2 suelo, 3 fondo de estudio
 uniform sampler2D uArt;     // arte de la pieza (fashion_design.render_piece), en mm del patrón
 uniform int uArtOn;
+uniform int uTwoSided;    // el cuello doblado enseña por fuera su cara de dentro
 uniform vec4 uArtRect;      // x0, y0, x1, y1 (mm); fila 0 de la imagen = y1
 uniform int uGobo;
 uniform float uGoboS;
@@ -312,8 +313,9 @@ void main() {
             }
         }
         ao = back ? vEx.w : vEx.z;
+        if (uTwoSided == 1) ao = max(vEx.z, vEx.w);
         ao *= mix(0.72, 1.0, smoothstep(0.0, 2.2, vEx.x));
-        if (back) base *= 0.8;
+        if (back && uTwoSided == 0) base *= 0.8;
     } else {
         rough = 0.6; sheen = 0.05;
     }
@@ -577,6 +579,7 @@ class SceneRenderer:
             ex = np.concatenate([pc.get("edge_d", np.full((n, 2), 999.0)), pc.get("ao", np.ones((n, 2)))], axis=1)
             it = self._upload(pc["pos"], pc["nrm"], pc["uv"], pc["tri"], ex)
             it["pid"] = pid
+            it["two_sided"] = pc.get("role") == "collar"
             self.items.append(it)
         self.looks = looks
         lo, hi = (np.asarray(v, float) for v in mesh["bbox"])
@@ -734,6 +737,7 @@ class SceneRenderer:
             p.setUniformValue1f("uSel", 1.0 if it["pid"] == self.selected else 0.0)
             art = self.art.get(it["pid"])
             p.setUniformValue1i("uArtOn", 1 if art else 0)
+            p.setUniformValue1i("uTwoSided", 1 if it.get("two_sided") else 0)
             if art:
                 f.glActiveTexture(GL_TEXTURE2)
                 art["tex"].bind()

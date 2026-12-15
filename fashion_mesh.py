@@ -686,8 +686,8 @@ def _band_fn(p: dict, loop: np.ndarray, dirv, attach_top: bool, shrink: float, c
         p1 = np.exp(-((1 - t) / 0.05) ** 2)
         gf = g[fold]
         drop = h * (1 - stand)
-        pos[fold] += (out[fold] * (3.0 + drop * 1.05 * gf ** 0.75)[:, None]
-                      - np.outer(gf * drop * (0.72 + 0.55 * (p0 + p1)[fold] * gf), dirv)
+        pos[fold] += (out[fold] * (3.0 + drop * 0.42 * gf ** 0.6)[:, None]
+                      - np.outer(gf * drop * (0.95 + 0.35 * (p0 + p1)[fold] * gf), dirv)
                       + tan[fold] * ((p0 - p1)[fold] * gf * drop * 0.55)[:, None])
         return pos
     return fn

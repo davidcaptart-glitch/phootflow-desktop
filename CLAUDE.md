@@ -483,6 +483,16 @@ python -m unittest discover -s tests   # 516 pruebas, sin fotos reales ni red
   prenda (`FM.pick`). `fashion_canvas.PatternCanvas`: piezas en plano a escala con regla en cm, asas de mover/escalar/
   girar, imán al centro, flechas = 1 mm, soltar archivos. En la ventana: Patrón / Dividida / 3D y pestañas Arte /
   Prenda; texturas a `PPM_DRAG` mientras se arrastra y a `PPM_VIEW` al soltar.
+  Fase 3 (caída): choque de la tela consigo misma (`_close_pairs`, rejilla sin scipy, `SELF_RADIUS`; no se repelen
+  vecinos en el patrón ni lo que empieza junto), pasos finos al caer (`FALL_FACTOR`, estiramiento ≈2 %), brazos por
+  el eje de cada manga (`BodyShape.fit_arms`). Arrugas por compresión (`strain` = FᵀF por vértice, `wrinkle_height`:
+  crestas perpendiculares a la compresión con onda y altura por material) guardadas aparte de la caída (`wr`/`base`;
+  `apply_wrinkles`/`rewrinkle` con `WRINKLE` none/soft/strong, sin volver a simular). Postura `POSES`
+  worn/relaxed/hanging: «Brazos bajados» y «Colgada» construyen la prenda ya con los brazos de la postura
+  (`POSE_ARM`, sin tocar la definición); `HangerShape` (percha visible, empuje con `prev` para no atravesarla,
+  capucha hacia atrás); al final de la caída se frena fuerte (`SETTLE_FROM`) para que quede quieta. Vista `pose` y
+  `wrinkles` por prenda (sección «Caída» en la pestaña Prenda; entran en `FashionView._key`). El cuello polo cae
+  pegado y queda por fuera del cuerpo (`_collar_outside`) y se sombrea por las dos caras (`uTwoSided`).
 - `workspaces/` + `tattoo/` — **Specialized Workspaces** sobre los entornos; el primero, **TATTOO STUDIO**
   (WS-TATTOO: complemento de PF-DES, incluido en PF-ALL; diseño en `docs/tattoo_studio_arquitectura.md`).
   `workspaces.registry` (sin Qt): `Workspace` y `access(ws, entitlements)` (derecho del workspace + entornos que
