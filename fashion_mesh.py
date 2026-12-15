@@ -456,7 +456,8 @@ def ambient_occlusion(mesh: dict, cell: float = 7.0, n_dirs: int = 16) -> None:
 # ------------------------------------------------------------------ construcción
 
 
-def build(defn: dict, size: str | None = None, spacing: float = SPACING) -> dict:
+def build(defn: dict, size: str | None = None, spacing: float = SPACING, folds: bool = True,
+          finish: bool = True) -> dict:
     """Malla de la prenda: {"pieces": {id: {...}}, "seams": [...], "bbox", "size", "garment"}.
 
     Cada pieza: name, draft, uv (V×2 mm del patrón), pos (V×3), nrm (V×3), tri (T×3), edge_idx, outline (contorno
@@ -477,6 +478,8 @@ def build(defn: dict, size: str | None = None, spacing: float = SPACING) -> dict
 
     def wrap(p, base, ref, hfun):
         """Caída y arrugas: desplazamiento por la normal que se apaga hacia las costuras (que siguen casando)."""
+        if not folds:
+            return base
         sewn = [P.edge(p, n) for n in roles[p["id"]][0]]
         seed = zlib.crc32((defn["id"] + p["id"]).encode())
         return _displaced(base, ref, sewn, lambda xy: hfun(xy, seed) * stiff)
@@ -602,18 +605,32 @@ def build(defn: dict, size: str | None = None, spacing: float = SPACING) -> dict
         _place(mesh, p, tri[p["id"]], fn)
 
     for pid, pc in mesh["pieces"].items():
-        pc["nrm"] = vertex_normals(pc["pos"], pc["tri"])
-        sewn, stitch = roles[pid]
-        p = byid[pid]
-        pc["edge_d"] = np.stack([_edge_dist(pc["uv"], [P.edge(p, n) for n in sewn]),
-                                 _edge_dist(pc["uv"], [P.edge(p, n) for n in stitch])], axis=1)
-    ambient_occlusion(mesh)
-    allp = np.concatenate([pc["pos"] for pc in mesh["pieces"].values()])
-    mesh["bbox"] = (allp.min(axis=0), allp.max(axis=0))
+        pc["piece"] = byid[pid]
+        pc["sewn_edges"], pc["stitch_edges"] = roles[pid]
+        if pc["draft"] == "patch":
+            pc["host"] = byid[pid]["host"]
+            pc["offset"] = -1.6 if byid[pid].get("inside") else (2.2 if pid == "pocket" else 1.4)
     mesh["neck_center"] = neck_c
     mesh["loops"] = loops
     mesh["ref"] = reffn
+    mesh["view"] = dict(view)
+    if finish:
+        finalize(mesh)
     return mesh
+
+
+def finalize(mesh: dict, ao: bool = True) -> None:
+    """Normales, distancia a costuras y pespuntes, oclusión y caja (tras construir o tras simular)."""
+    for pid, pc in mesh["pieces"].items():
+        pc["nrm"] = vertex_normals(pc["pos"], pc["tri"])
+        if "edge_d" not in pc:
+            p = pc["piece"]
+            pc["edge_d"] = np.stack([_edge_dist(pc["uv"], [P.edge(p, n) for n in pc["sewn_edges"]]),
+                                     _edge_dist(pc["uv"], [P.edge(p, n) for n in pc["stitch_edges"]])], axis=1)
+    if ao:
+        ambient_occlusion(mesh)
+    allp = np.concatenate([pc["pos"] for pc in mesh["pieces"].values()])
+    mesh["bbox"] = (allp.min(axis=0), allp.max(axis=0))
 
 
 def _place(mesh: dict, piece: dict, t: dict, fn) -> None:

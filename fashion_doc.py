@@ -9,7 +9,8 @@ Un proyecto es un JSON «.pffashion» en `%APPDATA%\\PhootFlow\\fashion\\proyect
     prenda = {"id", "name", "garment": id del catálogo, "garment_version", "size", "variant_of",
               "material": {"id", "color", "visual": {ajustes visuales}},
               "pieces": {pieza: {"material"?, "color"?, "visual": {}}},
-              "view": {"yaw", "pitch", "fov", "mannequin", "light", "light_angle", "shadows", "bg"}}
+              "view": {"yaw", "pitch", "fov", "mannequin", "light", "light_angle", "shadows", "bg", "gobo"}}
+              (bg = fondo liso de `fashion_gl.BACKGROUNDS` o escena de `fashion_gl.SCENES`; gobo = sombra de ambiente)
 
 La interfaz no toca el documento: llama a las operaciones de aquí, y cada una dice qué cambió. Deshacer y rehacer
 usan `flow_history.History` (el historial de instantáneas de FLOW, que no depende del formato).
@@ -37,7 +38,7 @@ KEEP_VERSIONS = 40
 VERSION_EVERY = 300.0
 
 VIEW_DEFAULT = {"yaw": 0.0, "pitch": 4.0, "fov": 30.0, "mannequin": False, "light": "Estudio", "light_angle": 0.0,
-                "shadows": True, "bg": "Oscuro"}
+                "shadows": True, "bg": "Estudio gris", "gobo": "Ninguna"}
 
 
 def new_id() -> str:

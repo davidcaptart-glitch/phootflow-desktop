@@ -31,6 +31,7 @@ import fashion_garments as FG
 import fashion_gl as FGL
 import fashion_materials as MA
 import fashion_mesh as FM
+import fashion_sim as FS
 import icons as I
 import theme as T
 import ui as UI
@@ -87,6 +88,7 @@ def _field(text: str) -> QLabel:
 
 class _Loader(QObject):
     done = Signal(object, object)       # (clave, malla o Exception)
+    progress = Signal(object, float)    # (clave, 0..1) mientras la tela cae sobre el cuerpo
 
 
 class ProjectsDialog(QDialog):
@@ -232,6 +234,8 @@ class FashionView(QWidget):
         self.gl_ok = True
         self.loader = _Loader()
         self.loader.done.connect(self._mesh_ready)
+        self.loader.progress.connect(self._mesh_progress)
+        self.drape_dir = os.path.join(FD.root(cfg_dir), "cache", "caida")
         self.thumbs_dir = os.path.join(FD.root(cfg_dir), "miniaturas")
         self._thumb_queue: list[str] = []
         self.save_timer = QTimer(self, singleShot=True, interval=1200, timeout=self.save_now)
@@ -307,8 +311,15 @@ class FashionView(QWidget):
         self.a_shadow.setCheckable(True)
         self.a_shadow.toggled.connect(lambda on: self._view_opt("shadows", on))
         mb = mv.addMenu("Fondo")
+        mb.addSection("Escenas de estudio")
+        for name in FGL.SCENES:
+            mb.addAction(name, lambda n=name: self._view_opt("bg", n))
+        mb.addSection("Lisos")
         for name in FGL.BACKGROUNDS:
             mb.addAction(name, lambda n=name: self._view_opt("bg", n))
+        mg = mv.addMenu("Sombras de ambiente")
+        for name in FGL.GOBOS:
+            mg.addAction(name, lambda n=name: self._view_opt("gobo", n))
         b_view.setMenu(mv)
         h.addWidget(b_view)
         b_img = _btn("Guardar imagen…", "ghost", "Render de la vista actual al doble de tamaño (PNG)", "image")
@@ -564,7 +575,7 @@ class FashionView(QWidget):
             QTimer.singleShot(400, self._next_thumb)
 
     def _thumb_path(self, d: dict) -> str:
-        return os.path.join(self.thumbs_dir, f"{d['id']}-v{d.get('version', 1)}-r3.png")
+        return os.path.join(self.thumbs_dir, f"{d['id']}-v{d.get('version', 1)}-r4.png")
 
     def _next_thumb(self) -> None:
         if not self._thumb_queue or not self.gl_ok:
@@ -603,11 +614,19 @@ class FashionView(QWidget):
 
         def work():
             try:
-                res = FM.build(defn, size, spacing)
+                # la prenda cosida cae sobre el cuerpo (la primera vez unos segundos; luego sale de la caché)
+                res = FS.drape(defn, size, spacing, cache_dir=self.drape_dir,
+                               progress=lambda f: self.loader.progress.emit(key, f))
             except Exception as e:   # se informa en la interfaz
                 res = e
             self.loader.done.emit(key, res)
         threading.Thread(target=work, daemon=True).start()
+
+    def _mesh_progress(self, key, f: float) -> None:
+        g = self.cur()
+        if g and key == self._key(g):
+            self.busy.setText(f"Poniendo la prenda en el cuerpo… {int(f * 100)} %\n"
+                              "La primera vez de cada talla tarda unos segundos; después sale al momento.")
 
     def _mesh_ready(self, key, mesh) -> None:
         self.loading.discard(key)
@@ -858,6 +877,7 @@ class FashionView(QWidget):
         if key not in self.meshes:
             self.stack.setCurrentWidget(self.busy if self.gl_ok else self.nogl)
             if key not in self.loading:
+                self.busy.setText("Poniendo la prenda en el cuerpo…")
                 self._build_async(key, d, g["size"])
             return
         mesh = self.meshes[key]
@@ -865,7 +885,7 @@ class FashionView(QWidget):
         if g["view"].get("mannequin"):
             mann = self.manns.get(key)
             if mann is None:
-                mann = self.manns[key] = FM.mannequin(mesh, d)
+                mann = self.manns[key] = (FS.mannequin(mesh) if "body" in mesh else FM.mannequin(mesh, d))
         if not self.gl_ok:
             self.stack.setCurrentWidget(self.nogl)
             return
@@ -873,7 +893,7 @@ class FashionView(QWidget):
         vw = g["view"]
         for k in ("light", "light_angle", "shadows"):
             self.viewer.r.opts[k] = vw[k]
-        self.viewer.r.opts["bg"] = FGL.BACKGROUNDS.get(vw["bg"], FGL.BACKGROUNDS["Oscuro"])
+        self._apply_bg(vw)
         self.viewer.set_selected(self.scope)
         self.viewer.set_scene(mesh, FD.looks(g, d, mesh), mann, refit=refit)
         if refit:
@@ -1073,8 +1093,9 @@ class FashionView(QWidget):
         self.save_timer.start()
         if key == "mannequin":
             self._show_mesh(refit=False)
-        elif key == "bg":
-            self.viewer.set_option("bg", FGL.BACKGROUNDS[value])
+        elif key in ("bg", "gobo"):
+            self._apply_bg(g["view"])
+            self.viewer.update()
         else:
             self.viewer.set_option(key, value)
         self._building_ui = True
@@ -1083,6 +1104,13 @@ class FashionView(QWidget):
         self.c_shadow.setChecked(bool(g["view"]["shadows"]))
         self.a_shadow.setChecked(bool(g["view"]["shadows"]))
         self._building_ui = False
+
+    def _apply_bg(self, vw: dict) -> None:
+        """Fondo liso o escena de estudio, y la sombra de ambiente (gobo) de la luz principal."""
+        bg = vw.get("bg", "Oscuro")
+        self.viewer.r.opts["scene"] = bg if bg in FGL.SCENES else None
+        self.viewer.r.opts["bg"] = FGL.BACKGROUNDS.get(bg, FGL.SCENES.get(bg, {}).get("top", "#16171A"))
+        self.viewer.r.opts["gobo"] = vw.get("gobo", "Ninguna")
 
     def _fov(self, v: int) -> None:
         if self._building_ui:

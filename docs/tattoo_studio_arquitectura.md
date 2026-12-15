@@ -1,7 +1,7 @@
 # TATTOO STUDIO — auditoría y propuesta de arquitectura (fase 1)
 
-Estado: **propuesta, sin código cambiado** (15/12/2026). Primer espacio especializado de PHOOTFLOW DESIGN
-(PF-DES). La fase 2 empieza cuando David valide este documento.
+Estado: **fase 2 hecha** (15/12/2026): registro de workspaces con su puerta de derechos, proyecto, estilos y
+ventana con Proyecto, Diseños y Estilos (§11). Primer espacio especializado de PHOOTFLOW DESIGN (PF-DES).
 
 ---
 
@@ -70,8 +70,8 @@ tattoo/  (paquete)        modelo, motores y vistas propios de tatuaje; usa Vecto
   `.pftattoo`, no en los `import`.
 - **Comercial**: lo fija `modelo_comercial.md` §3.1 bis y aquí no se cambia. WS-TATTOO es una fila de
   `productos` (`categoria = 'workspace'`, composición `workspace.tattoo.access`, `requiere` GRAPHICS y VECTOR).
-  En `compatibilidades` es **opcional con PF-DES** e **incluido en PF-ALL** (composición v2 de PF-ALL cuando la
-  especialización exista). PF-FSH, PF-CRV y PF-PHO no lo tienen, aunque los dos primeros tengan GRAPHICS y VECTOR,
+  En `compatibilidades` es **opcional con PF-DES** e **incluido en PF-ALL** (la sesión del modelo comercial ya lo
+  puso en la composición v1 de PF-ALL). PF-FSH, PF-CRV y PF-PHO no lo tienen, aunque los dos primeros tengan GRAPHICS y VECTOR,
   porque la compatibilidad es comercial y no técnica. Si se cancela PF-DES, sus derechos quedan latentes. Hasta
   la fase 10 está en el catálogo con `vendible = false`. Ningún precio en código: va en `planes`.
 - Lo que **nunca** se condiciona: abrir o importar un SVG, PNG o PDF de tatuaje desde Vector o Graphics; los
@@ -345,3 +345,36 @@ espacios).
 3. ~~IA generativa~~: **aplazada** (15/12). La fase 8 queda fuera del plan; la IA de Tattoo es la de la fase 4
    (vectorizar, limpiar, simplificar con AI Core).
 4. ~~Fase 0~~: **commit del trabajo pendiente de Vector, Flow, AI Core y producción** (15/12).
+
+---
+
+## 11. Fase 2: lo que hay
+
+- `workspaces/` (sin Qt): `Workspace` (id, nombre, icono, derecho, producto, entornos que necesita, vista
+  `"módulo:Clase"`, extensión), `register` (comprueba que el derecho esté en `derechos.GRANTS` y los entornos en
+  `ENVIRONMENTS`), `get("tattoo"|"ws:tattoo")`, `all_workspaces()` y `access(ws, entitlements)` →
+  `Access(ok, missing, message, offer)`. El mensaje sale del catálogo (`workspace_offer`), nunca escrito en la UI.
+- `Shell` (app.py): botón «Espacios» junto a los entornos (menú con candado y el motivo si no hay derecho),
+  `switch("ws:<id>")` con la puerta antes de crear nada, vista creada al entrar por primera vez, guardado al salir
+  y al cerrar, «Ir a TATTOO STUDIO» en Ctrl+K. `Shell._entitlements()` es el único sitio que pregunta a la
+  licencia (el selftest lo sustituye para probar puerta cerrada y abierta).
+- `tattoo/model.py`: proyecto `.pftattoo` (JSON con `format`/`version`; `normalize` descarta lo que no es del
+  modelo). Diseños **por referencia** con las fichas de `flow_assets` (vínculo ok/cambiado/perdido, aceptar
+  cambio, buscar el archivo), estilo, zona, tamaño real en mm, estado y origen. `new_vector_design` crea un
+  `.pfvector` con la mesa del tamaño en mm dentro del proyecto. `pipeline` da el estado real de cada paso; los que
+  no existen salen como «no disponible».
+- `tattoo/store.py`: `%APPDATA%\PhootFlow\tattoo\proyectos\<id>\` (proyecto + `disenos\`), autoguardado y
+  recuperación, versiones (cada 5 min y con nombre, 40 como mucho), duplicar (sin el consentimiento ni `privado\`),
+  eliminar = mover a `tattoo\papelera`, recuperar sin pisar.
+- `tattoo/styles.py`: 14 estilos predefinidos (grosores, remate, color, paleta, perfil de AI Core y punto de partida
+  del stencil) y los propios en `tattoo\estilos\*.json`; uno propio con el id de un predefinido lo sustituye y
+  borrarlo lo devuelve al de fábrica.
+- `tattoo/thumbs.py`: miniaturas en caché (`.pfvector` con `vector_render`, SVG **saneado** con AI Core, imágenes
+  con Pillow). `tattoo/view.py`: `TattooView` (Proyecto con los pasos, alias —«no guardes datos personales»—,
+  notas y estilo; Diseños con miniaturas y propiedades, «Abrir en Vector/Graphics/Edits» por el `open_from_flow`
+  del Shell; Estilos con editor). Deshacer con `flow_history.History`.
+- Pruebas: `tests/test_tattoo.py` (35: matriz de acceso con derechos simulados —token v1, sin licencia, sin el
+  workspace, sin VECTOR, vencido—, modelo, almacenamiento, estilos, miniaturas con SVG peligroso y la vista) y el
+  selftest (puerta cerrada y abierta, proyecto con un diseño de Vector guardado y deshacer).
+- Sin hacer (fases 3+): Designer dentro de Vector, stencil, body mapping, composer, flash, colecciones, exportar
+  con preflight y fotos corporales (el modelo ya tiene `privacy`, aún sin interfaz: no se guarda ninguna foto).

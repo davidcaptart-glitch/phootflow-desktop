@@ -238,6 +238,10 @@ Visor 3D ──clic: búfer de ID ────┘  (piece, x_mm, y_mm)  └─�
 
 ## 8. Plan por fases
 
+> **Revisado en diciembre de 2026** tras estudiar las referencias de David: el orden de las fases 2–7 que manda es
+> el de `docs/fashion_referencias.md` §5 (diseñar sobre las piezas → caída real → herramientas de equipación y
+> escena → semitono y DTF → móvil).
+
 | Fase | Entrega (todo funcionando, con pruebas) |
 |---|---|
 | **0** | Este documento. |
@@ -252,6 +256,9 @@ Visor 3D ──clic: búfer de ID ────┘  (piece, x_mm, y_mm)  └─�
 ---
 
 ## 8 bis. Add-on: motor de producción DTF (dentro de la fase 6)
+
+> **Movido**: DTF es un workspace adicional (WS-DTF), no parte de FASHION. Diseño vigente en `docs/dtf_workspace.md`;
+> lo que sigue queda como requisitos de partida.
 
 Se desarrolla en `fashion_dtf.py` (sin Qt) y `fashion_dtf_ui.py` (pestaña PRODUCTION › DTF), sobre `production.py`.
 

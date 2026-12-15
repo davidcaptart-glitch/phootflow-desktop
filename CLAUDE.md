@@ -237,6 +237,24 @@ python -m unittest discover -s tests   # 397 pruebas, sin fotos reales ni red
   `<defs>` y lee los de otros programas (href, userSpaceOnUse, gradientTransform aproximado, stop-opacity).
   Editor en Apariencia (`vector_gradient_ui.py`: relleno/trazo, plano/lineal/radial, barra de paradas, ángulo,
   invertir) y herramienta Degradado G en el lienzo (trazar arrastrando, mover inicio/fin, centro, radios y foco).
+  Precisión: `doc["guides"]` (`{"id","axis","pos"}` en coordenadas del mundo, pasan por el historial),
+  `doc["grid"]` (`size`, `every`) y `doc["view"]` (reglas, ver/bloquear guías, cuadrícula, imán, imán a nodos y
+  objetos, imán a la cuadrícula; se guarda con el documento, fuera de deshacer). Reglas de 20 px con el cero en la
+  mesa actual (`vector_snap.ruler_steps`); arrastrar desde una regla crea una guía, soltarla en la regla la quita,
+  doble clic = posición exacta, «Guías en lo elegido». El imán (`vector_snap.py`, sin Qt: `targets`, `snap_point`,
+  `snap_delta`, `snap_value`) pega a nodos, esquinas y centros de cajas, guías, mesas y cuadrícula al mover (el
+  punto agarrado), dibujar formas, la pluma, mover nodos y escalar sin giro; Ctrl al arrastrar lo suspende. Menú
+  Ver (icono de regla): Ctrl+R, Ctrl+Alt+R, Ctrl+', Ctrl+U, Ctrl+Mayús+'. Capas arrastrables (`LayerTree`,
+  `VO.move_into`: encima/debajo, dentro de un grupo o capa soltando encima, capas entre sí; sin moverse en el dibujo).
+  Interfaz al estilo de Affinity (`vector_studio.py`, código e iconos propios): tema gris neutro (`PALETTE`, el
+  lienzo en `VC.CANVAS_BG`), modos (`PERSONAS`: Vector, Pincel con menos herramientas, Exportar con el panel
+  Exportación: mesas × PNG en varios tamaños + SVG a una carpeta, `export_names`, `VectorView.export_batch`), barra de
+  contexto (`ContextBar`: relleno/trazo/grosor, forma, texto, suavizado del lápiz `pencil_smooth`, mesa, vista; la
+  pista de la herramienta cuando no hay más), herramientas agrupadas (`ToolGroupButton`, `TOOL_GROUPS`: las formas;
+  mantener pulsado o clic derecho) y paneles acoplables (`DockHost` = QMainWindow interno; Color con relleno/trazo
+  en dos círculos, saturación/brillo, tono y opacidad; Muestras = `doc["swatches"]` + usados + paleta; Trazo;
+  Degradado; Capas con opacidad; Transformar; Historial con salto a cualquier paso; Navegador). Distribución de
+  cada modo en `%APPDATA%\PhootFlow\vector_interfaz.json`; Ver › Paneles los enseña o restablece. Ctrl+Alt+1/2/3.
 - `ai_core/` — PHOOTFLOW AI CORE (sin Qt): `jobs.py` (cola de trabajos en hilos, `Job` con progreso, avisos y
   cancelación) y `vectorize/` (AI Vectorization Engine, diseño en `docs/vectorizar_ia_arquitectura.md`). Los
   entornos solo usan `get_engine()`: `submit(origen, perfil, módulo)`, `record`, `cancel`, `profiles()` e
@@ -334,6 +352,10 @@ python -m unittest discover -s tests   # 397 pruebas, sin fotos reales ni red
   `003_catalogo.sql` siembra `CATALOGO_V1`. En la app se pregunta con `entitlements` (`can_enter`, `allowed`), nunca
   por el producto; token v1 = acceso completo. Nunca se condicionan los motores compartidos ni importar archivos.
   PF-FSH y WS-TATTOO, no vendibles hasta que existan. Pagos: Stripe (por hacer). Migración y función sin desplegar.
+  Administración comercial (no va en el paquete): `admin_licencias_comercial.py` (`Comercial`: catálogo, versiones
+  con `migrar_clientes`, planes sin cambiar precio, contratar con la regla de workspaces, retirar, pasar a COMPLETE,
+  concesiones, historial) y `admin_licencias_comercial_gui.py` (panel «Contratación» y pestañas Catálogo y Planes
+  en `admin_licencias_gui`; ocultas sin la migración 003). Pruebas con un PostgREST falso en `tests/test_admin_comercial.py`.
 - `flow*.py` + `production.py` — entorno **Flow** (sexto, `ENV_FLOW`): composición y producción. Motor sin Qt:
   `flow_model` (documento `.pfflow` con los elementos de Graphics + `asset`; tipos multipágina, lienzo libre,
   presentación, diagrama y experiencia; maestras, dobles páginas, márgenes interior/exterior, columnas,
@@ -365,12 +387,31 @@ python -m unittest discover -s tests   # 397 pruebas, sin fotos reales ni red
   elíptica, mangas por barrido con eje curvo `_SleeveSweep`, bandas sobre los bucles de costura, capucha por parche
   de Coons; caída y arrugas por desplazamiento que se apaga a 30 mm de las costuras `_displaced`, rigidez por
   material `STIFFNESS`; `edge_d` = distancia a costura y a pespunte, `ao` = oclusión fuera/dentro por vóxeles;
-  `seam_report` ≤ 0,1 mm, `distortion`, `orientation`, `pick`, `mannequin`), `fashion_materials` (simulación
+  `seam_report` ≤ 0,1 mm, `distortion`, `orientation`, `pick`, `mannequin`; `build(folds=False, finish=False)` +
+  `finalize` para simular), `fashion_sim` (la prenda **cae sobre un cuerpo**: `BodyShape` por talla —torso de
+  secciones elípticas, hombros, cuello, cabeza para la capucha, brazos en cápsula con el `arm_angle`—; PBD con
+  Gauss-Seidel por colores sobre la malla a 14 mm: estiramiento con el largo del patrón, flexión por material, costuras
+  punto-segmento —también de una pieza consigo misma, como el bajo brazo—, el cuerpo crece dentro de la prenda antes
+  de la gravedad; `transfer` lleva la caída a la malla fina por el punto del patrón y añade las arrugas finas de
+  `fashion_mesh`; el cuello polo sigue al escote sin simularse; `drape` cierra las costuras (`sim_seam_gap` = la
+  separación real) y guarda en caché `fashion\cache\caida\<prenda>-<talla>-<hash>.npz`, ≈5–9 s la primera vez;
+  maniquí visible = el cuerpo, `mannequin`), `fashion_materials` (simulación
   visual separada de la ficha técnica orientativa) y `fashion_doc` (proyecto `.pffashion` en `fashion\proyectos`,
   versiones en `fashion\versiones`, borrar = mover a `fashion\eliminados`, dañado → última versión). Visor
   `fashion_gl` (OpenGL 3.3 core con QOpenGLWidget: sombras PCF, punto de malla procedural, surco de costura y
-  pespunte doble en el shader, tono ACES; `OffscreenRenderer` para miniaturas y pruebas). Ventana `fashion.py`
+  pespunte doble en el shader, tono ACES; escenas de estudio `SCENES` —fondo curvo que gira con la cámara, degradado
+  y textura— y sombras de ambiente `GOBOS` —ventana, persiana, hojas, palmera, ramas, foco— de la luz principal sobre
+  prenda y fondo, en `view["bg"]`/`view["gobo"]` del proyecto; `OffscreenRenderer` para miniaturas y pruebas). Ventana `fashion.py`
   (`FashionView`, deshacer con `flow_history.History`). Pruebas en `tests/test_fashion.py`.
+- `workspaces/` + `tattoo/` — **Specialized Workspaces** sobre los entornos; el primero, **TATTOO STUDIO**
+  (WS-TATTOO: complemento de PF-DES, incluido en PF-ALL; diseño en `docs/tattoo_studio_arquitectura.md`).
+  `workspaces.registry` (sin Qt): `Workspace` y `access(ws, entitlements)` (derecho del workspace + entornos que
+  necesita; mensaje con la oferta del catálogo). En el `Shell`: botón «Espacios», `switch("ws:<id>")` con la
+  puerta (`_entitlements()`), vista creada al entrar. La puerta solo está ahí: nunca en Graphics/Vector.
+  `tattoo/model.py` (proyecto `.pftattoo`, diseños por referencia con `flow_assets`, tamaño real en mm, estado,
+  `new_vector_design`, `pipeline`), `store.py` (`%APPDATA%\PhootFlow\tattoo`: proyectos, versiones, recuperación,
+  papelera), `styles.py` (14 estilos + propios), `thumbs.py` (SVG saneado con AI Core) y `view.py` (`TattooView`:
+  Proyecto, Diseños, Estilos). Sin fotos corporales todavía. Pruebas en `tests/test_tattoo.py`.
 - `.github/workflows/build.yml` — en etiquetas `v*`: pruebas, PyInstaller, selftest del .exe, zip de código,
   sumas y release.
 

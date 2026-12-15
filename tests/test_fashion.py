@@ -15,6 +15,7 @@ import fashion_garments as FG  # noqa: E402
 import fashion_materials as MA  # noqa: E402
 import fashion_mesh as FM  # noqa: E402
 import fashion_pattern as P  # noqa: E402
+import fashion_sim as FS  # noqa: E402
 
 CAT = FG.catalog()
 _MESH: dict = {}
@@ -222,6 +223,107 @@ class Render(unittest.TestCase):
             c = img.pixelColor(80, 100)
             self.assertGreater(c.red(), c.blue() + 40, "el centro debería ser la camiseta roja")
             self.assertEqual(img.pixelColor(2, 2).name().upper(), "#5A5C61")
+        finally:
+            r.close()
+
+
+class Drape(unittest.TestCase):
+    """La prenda cosida cae sobre el cuerpo (fashion_sim)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.mkdtemp()
+        cls.d = CAT["tee-classic"]
+        cls.m = FS.drape(cls.d, "M", spacing=16, cache_dir=cls.tmp)
+
+    def test_body_pushes_out(self):
+        b = FS.BodyShape("M", 720, 42)
+        pts = np.array([[0.0, 450.0, 0.0], [0.0, 450.0, 600.0]])
+        out, hit = b.project(pts)
+        self.assertTrue(hit[0])
+        self.assertFalse(hit[1])
+        a, bb, c = b.section(np.array([450.0]))
+        self.assertGreaterEqual(((out[0, 0] / a[0]) ** 2 + ((out[0, 2] - c[0]) / bb[0]) ** 2), 0.99)
+
+    def test_self_seams_are_sewn(self):
+        """El bajo brazo y los cierres cosen una pieza consigo misma (no solo con otras)."""
+        c = FM.build(self.d, "M", FS.SIM_SPACING, folds=False, finish=False)
+        pids = [p for p, pc in c["pieces"].items() if FS._simulated(pc)]
+        st, nbs, xs, off = [], [], [], 0
+        for p in pids:
+            st.append(off)
+            nbs.append(FS._nb(c["pieces"][p]))
+            xs.append(c["pieces"][p]["pos"])
+            off += len(c["pieces"][p]["pos"])
+        sew = FS._sewing(st, nbs, np.concatenate(xs), pids, set())
+        k = pids.index("sleeve_l")
+        lo, hi = st[k], st[k] + len(c["pieces"]["sleeve_l"]["pos"])
+        both = [(lo <= r[0] < hi) and (lo <= r[1] < hi) for r in sew]
+        self.assertTrue(any(both), "la manga debería coserse consigo misma por el bajo brazo")
+
+    def test_draped_garment_holds_and_seams_close(self):
+        m = self.m
+        self.assertLess(max(g for _, g in FM.seam_report(m)), 3.0)
+        self.assertLess(m["sim_seam_gap"], 30.0)
+        # cuelga de los hombros: el cuello sigue arriba y el bajo no se ha ido al suelo
+        self.assertGreater(m["bbox"][1][1], 650.0)
+        self.assertGreater(m["bbox"][0][1], -120.0)
+        # la tela no queda dentro del cuerpo (salvo algún punto del valle de una arruga)
+        _, hit = m["body"].project(np.concatenate([pc["pos"] for pc in m["pieces"].values()]), thick=-4.0)
+        self.assertLess(hit.mean(), 0.03)
+        # sigue llevando el punto del patrón de cada vértice
+        for pc in m["pieces"].values():
+            self.assertEqual(len(pc["uv"]), len(pc["pos"]))
+            self.assertTrue(np.isfinite(pc["pos"]).all())
+
+    def test_cache_roundtrip(self):
+        files = [f for f in os.listdir(self.tmp) if f.endswith(".npz")]
+        self.assertEqual(len(files), 1)
+        m2 = FS.drape(self.d, "M", spacing=16, cache_dir=self.tmp)
+        for pid, pc in self.m["pieces"].items():
+            self.assertLess(np.abs(m2["pieces"][pid]["pos"] - pc["pos"]).max(), 0.05)
+        self.assertAlmostEqual(m2["sim_seam_gap"], self.m["sim_seam_gap"], places=2)
+        # otra talla, otra clave
+        self.assertNotEqual(FS.cache_key(self.d, "M", 16), FS.cache_key(self.d, "L", 16))
+
+    def test_mannequin_is_the_body(self):
+        man = FS.mannequin(self.m)
+        self.assertEqual(man["pos"].shape[1], 3)
+        self.assertLess(man["floor"], self.m["bbox"][0][1])
+
+    def test_backdrop_geometry(self):
+        import fashion_gl as GL
+        pos, nrm, uv, tri = GL.backdrop_geometry(np.zeros(3), 500.0, -100.0)
+        self.assertTrue(np.allclose(np.linalg.norm(nrm, axis=1), 1.0))
+        self.assertAlmostEqual(pos[:, 1].min(), -100.0)
+        self.assertLess(pos[:, 2].min(), -500.0)                  # la pared queda detrás
+        self.assertLess(tri.max(), len(pos))
+        self.assertEqual(FD.VIEW_DEFAULT["bg"] in GL.SCENES, True)
+        self.assertIn("Ninguna", GL.GOBOS)
+
+
+class SceneRender(unittest.TestCase):
+    def test_scene_and_gobo_change_the_image(self):
+        from PySide6.QtWidgets import QApplication
+        from PySide6.QtCore import QSize
+        QApplication.instance() or QApplication([])
+        import fashion_gl as GL
+        r = GL.OffscreenRenderer()
+        if not r.ok:
+            self.skipTest("sin OpenGL 3.3: " + str(r.err))
+        try:
+            m = FM.build(CAT["tee-classic"], "M", spacing=16)
+            g = FD.new_garment(CAT["tee-classic"], color="#F4F4F1")
+            lk = FD.looks(g, CAT["tee-classic"], m)
+
+            def arr(opts):
+                img = r.render(m, lk, None, "front", QSize(120, 150), opts)
+                return np.array([[img.pixelColor(x, y).value() for x in range(0, 120, 4)] for y in range(0, 150, 4)])
+            plain = arr({"scene": "Arena", "gobo": "Ninguna"})
+            blinds = arr({"scene": "Arena", "gobo": "Persiana", "gobo_strength": 0.9})
+            self.assertGreater(np.abs(plain.astype(int) - blinds.astype(int)).mean(), 3.0)
+            corner = r.render(m, lk, None, "front", QSize(120, 150), {"scene": "Terracota"}).pixelColor(2, 140)
+            self.assertGreater(corner.red(), corner.blue() + 30, "el fondo terracota debería verse")
         finally:
             r.close()
 

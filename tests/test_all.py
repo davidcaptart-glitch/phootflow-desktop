@@ -1807,6 +1807,10 @@ class Licencias(unittest.TestCase):
         def opener(req, timeout=0):
             body = json.loads(req.data) if req.data else None
             calls.append((req.get_method(), req.full_url, body, dict(req.header_items())))
+            tabla = req.full_url.split("/rest/v1/")[1].split("?")[0]
+            if tabla not in ("licencias", "equipos"):  # sin la migración 003 (la comercial: test_admin_comercial)
+                import urllib.error
+                raise urllib.error.HTTPError(req.full_url, 404, "Not Found", {}, io.BytesIO(b"{}"))
             if req.get_method() in ("POST", "PATCH"):
                 return Resp([{**row, **body}])
             return Resp([] if req.get_method() == "DELETE" else [row])

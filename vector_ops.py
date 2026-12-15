@@ -317,3 +317,38 @@ def release_compound(tx, doc: dict, ids) -> list[str]:
             out.append(p["id"])
         tx.remove(par["children"], n)
     return out
+
+
+def move_into(tx, doc: dict, ids, parent_id: str, index: int) -> list[str]:
+    """Pone los objetos en otro grupo o capa (o las capas en otro orden), en la posición de pintado `index` del
+    destino, sin que cambien de sitio en el dibujo. Las capas solo van a la raíz; el resto, nunca a la raíz.
+    Un grupo no puede ir dentro de sí mismo. → ids movidos."""
+    target, _, _ = VM.find(doc, parent_id)
+    if target is None or target.get("type") != "group":
+        return []
+    root = doc["root"]
+    chain = {x["id"] for x in VM.parent_chain(doc, parent_id)} | {parent_id} if parent_id != "root" else {"root"}
+    moving = []
+    for nid in paint_order(doc, top_level(doc, ids)):
+        n, par, _ = VM.find(doc, nid)
+        if n is None or nid in chain:
+            continue
+        if bool(n.get("layer")) != (target is root):
+            continue
+        moving.append((n, par))
+    if not moving:
+        return []
+    Pt = VG.mul(VG.parent_matrix(doc, parent_id), target.get("transform", VM.IDENTITY)) \
+        if target is not root else list(VM.IDENTITY)
+    worlds = [VG.mul(VG.parent_matrix(doc, n["id"]), n.get("transform", VM.IDENTITY)) for n, _ in moving]
+    index = max(0, min(index, len(target["children"])))
+    for n, par in moving:
+        if par is target and par["children"].index(n) < index:
+            index -= 1
+        tx.remove(par["children"], n)
+    Pi = VG.inv(Pt)
+    for k, ((n, _par), W) in enumerate(zip(moving, worlds)):
+        tx.insert(target["children"], index + k, n)
+        if target is not root:
+            tx.set(n, "transform", VG.mul(Pi, W))
+    return [n["id"] for n, _ in moving]

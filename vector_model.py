@@ -138,7 +138,19 @@ def new_document(w: float = 1080, h: float = 1080, name: str = "Sin título") ->
             "artboards": [artboard(0, 0, w, h, "Mesa de trabajo 1")],
             "root": {"id": "root", "type": "group", "name": "", "visible": True, "locked": False,
                      "opacity": 1.0, "transform": list(IDENTITY), "children": [group(name="Capa 1", layer=True)]},
-            "swatches": []}
+            "swatches": [], "guides": [], "grid": dict(GRID_DEFAULT), "view": dict(VIEW_DEFAULT)}
+
+
+# Guías: líneas en coordenadas del mundo; axis "x" = vertical en x = pos, "y" = horizontal en y = pos.
+# Cuadrícula: lado de la celda y cada cuántas celdas va una línea marcada. «view»: lo que se ve y a qué se pega
+# el imán, guardado con el documento (no pasa por el historial).
+GRID_DEFAULT = {"size": 10.0, "every": 10}
+VIEW_DEFAULT = {"rulers": True, "guides": True, "lock_guides": False, "grid": False, "snap": True,
+                "snap_grid": False, "snap_points": True}
+
+
+def guide(axis: str, pos: float) -> dict:
+    return {"id": new_id("g"), "axis": "x" if axis == "x" else "y", "pos": float(pos)}
 
 
 # ------------------------------------------------------------------ recorrido
@@ -237,6 +249,16 @@ def normalize(doc: dict) -> dict:
     doc.setdefault("name", "Sin título")
     doc.setdefault("artboards", [])
     doc.setdefault("swatches", [])
+    doc["guides"] = [dict(guide(g.get("axis", "x"), g.get("pos", 0.0)), **({"id": g["id"]} if g.get("id") else {}))
+                     for g in doc.get("guides", []) if isinstance(g, dict)]
+    grid = doc.setdefault("grid", {})
+    for k, v in GRID_DEFAULT.items():
+        grid.setdefault(k, v)
+    grid["size"] = max(0.01, float(grid["size"]))
+    grid["every"] = max(1, int(grid["every"]))
+    view = doc.setdefault("view", {})
+    for k, v in VIEW_DEFAULT.items():
+        view.setdefault(k, v)
     root = doc.setdefault("root", {"id": "root", "type": "group", "children": []})
     if not root["children"]:
         root["children"].append(group(name="Capa 1", layer=True))

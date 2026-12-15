@@ -20,6 +20,7 @@ import vector_model as VM
 import vector_ops as VO
 import vector_paint as VP
 import vector_render as VR
+import vector_snap as VSN
 
 CLIP_MIME = "application/x-phootflow-vector"
 
@@ -50,6 +51,10 @@ HINTS = {
     "zoom": "Clic: acercar · Alt+clic: alejar",
 }
 HANDLES = ("nw", "n", "ne", "e", "se", "s", "sw", "w")
+RULER = 20  # grosor de las reglas, en píxeles
+CANVAS_BG = "#1e1e1e"  # alrededor de las mesas: gris neutro (vector_studio.PALETTE)
+RULER_BG = "#232323"
+GUIDE_COLOR = QColor(0, 194, 255)
 H_SIZE = 7
 SNAP_PX = 6
 
@@ -103,6 +108,7 @@ class VectorCanvas(QWidget):
     toolChanged = Signal(str)
     message = Signal(str)
     filesDropped = Signal(list, float, float)  # rutas, punto del mundo
+    viewOptionsChanged = Signal()  # reglas, guías, cuadrícula o imán encendidos/apagados
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -122,6 +128,8 @@ class VectorCanvas(QWidget):
         self.pan = [0.0, 0.0]
         self.current_style = VM.style(fill="#F50D8A", stroke=None, stroke_w=1.0)
         self.polygon_sides, self.polygon_star = 6, 0.0
+        self.rect_radius = 0.0  # esquinas de los rectángulos nuevos
+        self.pencil_smooth = 1.0  # tolerancia del ajuste del lápiz (× la de siempre)
         self.text_defaults = dict(VM.TEXT_DEFAULTS)
         self.grad_target = "fill"  # qué pintura edita la herramienta Degradado (lo cambia el panel Apariencia)
         self.grad_kind = "linear"  # tipo de un degradado nuevo trazado sobre un color plano
@@ -131,7 +139,9 @@ class VectorCanvas(QWidget):
         self.drag: dict | None = None
         self.hover: str | None = None
         self.hover_handle: str | None = None
-        self.guides: list[tuple[str, float]] = []
+        self.guides: list[tuple[str, float]] = []  # líneas del imán mientras se arrastra (no las guías)
+        self.snap_mark: tuple[float, float] | None = None  # punto al que se ha pegado
+        self._cursor_override = False
         self.pen_id: str | None = None
         self.mouse_world = (0.0, 0.0)
         self._space = False
@@ -270,14 +280,95 @@ class VectorCanvas(QWidget):
             self.nodesel = set()
         if tool != "artboard":
             self.ab_sel = -1
-        self.setCursor(QCursor({"hand": Qt.OpenHandCursor, "zoom": Qt.CrossCursor, "pen": Qt.CrossCursor,
-                                "pencil": Qt.CrossCursor, "rect": Qt.CrossCursor, "ellipse": Qt.CrossCursor,
-                                "polygon": Qt.CrossCursor, "line": Qt.CrossCursor, "text": Qt.IBeamCursor,
-                                "eyedropper": Qt.PointingHandCursor,
-                                "gradient": Qt.CrossCursor}.get(tool, Qt.ArrowCursor)))
+        self.setCursor(self._tool_cursor())
         self.update()
         self.toolChanged.emit(tool)
         self.message.emit(HINTS.get(tool, ""))
+
+    def _tool_cursor(self) -> QCursor:
+        return QCursor({"hand": Qt.OpenHandCursor, "zoom": Qt.CrossCursor, "pen": Qt.CrossCursor,
+                        "pencil": Qt.CrossCursor, "rect": Qt.CrossCursor, "ellipse": Qt.CrossCursor,
+                        "polygon": Qt.CrossCursor, "line": Qt.CrossCursor, "text": Qt.IBeamCursor,
+                        "eyedropper": Qt.PointingHandCursor,
+                        "gradient": Qt.CrossCursor}.get(self.tool, Qt.ArrowCursor))
+
+    # ------------------------------------------------------------------ reglas, guías, cuadrícula e imán
+    def view_opt(self, key: str):
+        return VSN.view_opt(self.doc, key) if self.doc is not None else VM.VIEW_DEFAULT[key]
+
+    def set_view_opt(self, key: str, value) -> None:
+        """Lo que se ve y el imán: se guarda en el documento, fuera del historial."""
+        if self.doc is None:
+            return
+        self.doc.setdefault("view", {})[key] = value
+        self._cache = None
+        self.update()
+        self.viewOptionsChanged.emit()
+
+    def snap_pt(self, wx: float, wy: float, exclude_ids=(), exclude_keys=frozenset(), t=None):
+        """Punto con el imán (guías, mesas, nodos, cajas y cuadrícula). Marca lo que ha pegado."""
+        if t is None:
+            t = VSN.targets(self.doc, exclude_ids)
+        x, y, self.guides, self.snap_mark = VSN.snap_point(t, wx, wy, SNAP_PX / self.zoom, exclude_keys)
+        return x, y
+
+    def _ruler_hit(self, sx: float, sy: float):
+        if not self.view_opt("rulers"):
+            return None
+        top, left = sy < RULER, sx < RULER
+        return "corner" if top and left else "top" if top else "left" if left else None
+
+    def _guide_at(self, sx: float, sy: float) -> int | None:
+        if not self.view_opt("guides") or self.view_opt("lock_guides"):
+            return None
+        best, bd = None, 5.0
+        for k, g in enumerate(self.doc.get("guides", [])):
+            gs = self.to_screen(g["pos"], g["pos"])
+            d = abs((sx if g["axis"] == "x" else sy) - (gs[0] if g["axis"] == "x" else gs[1]))
+            if d <= bd:
+                best, bd = k, d
+        return best
+
+    def add_guide(self, axis: str, pos: float) -> None:
+        g = VM.guide(axis, pos)
+        self.do("Guía", lambda tx: tx.set(self.doc, "guides", self.doc.get("guides", []) + [g]))
+
+    def clear_guides(self) -> None:
+        if self.doc.get("guides"):
+            self.do("Borrar las guías", lambda tx: tx.set(self.doc, "guides", []))
+
+    def guides_from_selection(self) -> None:
+        """Guías en los bordes y el centro de lo elegido (o de la mesa, sin nada elegido)."""
+        b = VO.bbox_of(self.doc, self.sel) if self.sel else None
+        if b is None:
+            a = self.doc["artboards"][self.current_artboard()] if self.doc["artboards"] else None
+            if a is None:
+                return
+            b = (a["x"], a["y"], a["x"] + a["w"], a["y"] + a["h"])
+        have = {(g["axis"], round(g["pos"], 6)) for g in self.doc.get("guides", [])}
+        new = [VM.guide(ax, v) for ax, v in (("x", b[0]), ("x", (b[0] + b[2]) / 2), ("x", b[2]),
+                                             ("y", b[1]), ("y", (b[1] + b[3]) / 2), ("y", b[3]))
+               if (ax, round(v, 6)) not in have]
+        if new:
+            self.do("Guías", lambda tx: tx.set(self.doc, "guides", self.doc.get("guides", []) + new))
+
+    def edit_guide(self, i: int) -> None:
+        """Doble clic en una guía: su posición exacta (desde el cero de las reglas)."""
+        from PySide6.QtWidgets import QInputDialog
+        g = self.doc["guides"][i]
+        o = self._origin()[0 if g["axis"] == "x" else 1]
+        v, ok = QInputDialog.getDouble(self, "Guía", f"Posición {'X' if g['axis'] == 'x' else 'Y'} (px):",
+                                       g["pos"] - o, -1e6, 1e6, 2)
+        if ok:
+            new = [dict(x, pos=float(v + o)) if x["id"] == g["id"] else x for x in self.doc["guides"]]
+            self.do("Mover la guía", lambda tx: tx.set(self.doc, "guides", new))
+
+    def _origin(self) -> tuple[float, float]:
+        """Cero de las reglas: la esquina de la mesa actual."""
+        if self.doc and self.doc["artboards"]:
+            a = self.doc["artboards"][self.current_artboard()]
+            return a["x"], a["y"]
+        return 0.0, 0.0
 
     # ------------------------------------------------------------------ transacciones
     def begin(self, label: str, merge: str = ""):
@@ -546,19 +637,23 @@ class VectorCanvas(QWidget):
     # ------------------------------------------------------------------ pintar
     def paintEvent(self, _e) -> None:
         p = QPainter(self)
-        p.fillRect(self.rect(), QColor("#1b1d22"))
+        p.fillRect(self.rect(), QColor(CANVAS_BG))
         if self.doc is None:
             p.end()
             return
-        key = (self._doc_rev, self.zoom, tuple(self.pan), self.width(), self.height())
+        grid = self.doc.get("grid") or VM.GRID_DEFAULT
+        key = (self._doc_rev, self.zoom, tuple(self.pan), self.width(), self.height(), bool(self.view_opt("grid")),
+               grid["size"], grid["every"])
         if self._cache is None or self._cache_key != key:
             dpr = self.devicePixelRatioF()
             pm = QPixmap(round(self.width() * dpr), round(self.height() * dpr))
             pm.setDevicePixelRatio(dpr)
-            pm.fill(QColor("#1b1d22"))
+            pm.fill(QColor(CANVAS_BG))
             q = QPainter(pm)
             q.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform)
             self._paint_artboards(q)
+            if self.view_opt("grid"):
+                self._paint_grid(q)
             q.setTransform(VR.qtransform(self.view()))
             VR.paint_document(q, self.doc)
             q.end()
@@ -566,8 +661,132 @@ class VectorCanvas(QWidget):
         p.drawPixmap(0, 0, self._cache)
         p.setRenderHint(QPainter.Antialiasing)
         self._paint_artboard_labels(p)
+        if self.view_opt("guides"):
+            self._paint_guides(p)
         self._paint_overlays(p)
+        if self.view_opt("rulers"):
+            self._paint_rulers(p)
         p.end()
+
+    def _paint_grid(self, p: QPainter) -> None:
+        """Cuadrícula sobre las mesas: celdas finas y una línea marcada cada «every» celdas. Si las celdas se ven
+        muy pequeñas, solo las marcadas."""
+        grid = self.doc.get("grid") or VM.GRID_DEFAULT
+        size, every = grid["size"], max(1, int(grid["every"]))
+        x0, y0 = self.to_world(0, 0)
+        x1, y1 = self.to_world(self.width(), self.height())
+        minor = QPen(QColor(120, 140, 170, 60), 0)
+        major = QPen(QColor(120, 140, 170, 130), 0)
+        step = size
+        if size * self.zoom < 5:
+            step = size * every
+            if step * self.zoom < 5:
+                return
+        p.save()
+        p.setRenderHint(QPainter.Antialiasing, False)
+        clip = QPainterPath()  # solo dentro de las mesas (sin mesas, en todo el lienzo)
+        for a in self.doc.get("artboards", []):
+            sx0, sy0 = self.to_screen(a["x"], a["y"])
+            sx1, sy1 = self.to_screen(a["x"] + a["w"], a["y"] + a["h"])
+            clip.addRect(QRectF(QPointF(sx0, sy0), QPointF(sx1, sy1)).normalized())
+        if not clip.isEmpty():
+            p.setClipPath(clip)
+        for axis, a0, a1 in (("x", x0, x1), ("y", y0, y1)):
+            k = math.floor(a0 / step)
+            while k * step <= a1:
+                v = k * step
+                is_major = abs(v / (size * every) - round(v / (size * every))) < 1e-6
+                p.setPen(major if is_major else minor)
+                if axis == "x":
+                    sx = round(self.to_screen(v, 0)[0]) + 0.5
+                    p.drawLine(QPointF(sx, 0), QPointF(sx, self.height()))
+                else:
+                    sy = round(self.to_screen(0, v)[1]) + 0.5
+                    p.drawLine(QPointF(0, sy), QPointF(self.width(), sy))
+                k += 1
+        p.restore()
+
+    def _paint_guides(self, p: QPainter) -> None:
+        drag = self.drag or {}
+        p.save()
+        p.setRenderHint(QPainter.Antialiasing, False)
+        for k, g in enumerate(self.doc.get("guides", [])):
+            active = drag.get("mode") == "guide" and drag.get("gid") == g["id"]
+            col = QColor(T.ACCENT_HOVER) if active else GUIDE_COLOR
+            col.setAlpha(255 if active else 230)
+            p.setPen(QPen(col, 1))
+            if g["axis"] == "x":
+                sx = round(self.to_screen(g["pos"], 0)[0]) + 0.5
+                p.drawLine(QPointF(sx, 0), QPointF(sx, self.height()))
+            else:
+                sy = round(self.to_screen(0, g["pos"])[1]) + 0.5
+                p.drawLine(QPointF(0, sy), QPointF(self.width(), sy))
+        p.restore()
+
+    def _paint_rulers(self, p: QPainter) -> None:
+        p.save()
+        p.setRenderHint(QPainter.Antialiasing, False)
+        bg, line, txt = QColor(RULER_BG), QColor("#3a3a3a"), QColor("#9b9b9b")
+        W, H = self.width(), self.height()
+        p.fillRect(QRectF(0, 0, W, RULER), bg)
+        p.fillRect(QRectF(0, 0, RULER, H), bg)
+        f = p.font()
+        f.setPointSizeF(7.0)
+        p.setFont(f)
+        ox, oy = self._origin()
+        step, parts = VSN.ruler_steps(self.zoom)
+        sub = step / parts
+        # arriba
+        x0, _ = self.to_world(RULER, 0)
+        x1, _ = self.to_world(W, 0)
+        k = math.floor((x0 - ox) / sub)
+        while ox + k * sub <= x1:
+            v = k * sub
+            sx = round(self.to_screen(ox + v, 0)[0]) + 0.5
+            if sx >= RULER:
+                major = k % parts == 0
+                half = parts % 2 == 0 and k % (parts // 2) == 0
+                h = RULER - 1 if major else (7 if half else 4)
+                p.setPen(QPen(txt if major else line, 1))
+                p.drawLine(QPointF(sx, RULER - h), QPointF(sx, RULER))
+                if major:
+                    p.setPen(txt)
+                    p.drawText(QPointF(sx + 3, 9), VSN.fmt(v, step))
+            k += 1
+        # izquierda (números girados)
+        _, y0 = self.to_world(0, RULER)
+        _, y1 = self.to_world(0, H)
+        k = math.floor((y0 - oy) / sub)
+        while oy + k * sub <= y1:
+            v = k * sub
+            sy = round(self.to_screen(0, oy + v)[1]) + 0.5
+            if sy >= RULER:
+                major = k % parts == 0
+                half = parts % 2 == 0 and k % (parts // 2) == 0
+                w = RULER - 1 if major else (7 if half else 4)
+                p.setPen(QPen(txt if major else line, 1))
+                p.drawLine(QPointF(RULER - w, sy), QPointF(RULER, sy))
+                if major:
+                    p.save()
+                    p.translate(9, sy + 3)
+                    p.rotate(-90)
+                    p.setPen(txt)
+                    p.drawText(QPointF(-p.fontMetrics().horizontalAdvance(VSN.fmt(v, step)) - 3, 0),
+                               VSN.fmt(v, step))
+                    p.restore()
+            k += 1
+        # bordes, esquina y dónde está el ratón
+        p.setPen(QPen(line, 1))
+        p.drawLine(QPointF(0, RULER - 0.5), QPointF(W, RULER - 0.5))
+        p.drawLine(QPointF(RULER - 0.5, 0), QPointF(RULER - 0.5, H))
+        p.fillRect(QRectF(0, 0, RULER, RULER), bg)
+        mx, my = self.to_screen(*self.mouse_world)
+        p.setPen(QPen(QColor(T.ACCENT), 1))
+        if mx >= RULER:
+            p.drawLine(QPointF(mx, 0), QPointF(mx, RULER))
+        if my >= RULER:
+            p.drawLine(QPointF(0, my), QPointF(RULER, my))
+        p.restore()
 
     def _ab_screen(self, a) -> QRectF:
         x0, y0 = self.to_screen(a["x"], a["y"])
@@ -685,6 +904,11 @@ class VectorCanvas(QWidget):
             else:
                 _, sy = self.to_screen(0, v)
                 p.drawLine(QPointF(0, sy), QPointF(self.width(), sy))
+        if self.snap_mark is not None and self.drag is not None:
+            q = QPointF(*self.to_screen(*self.snap_mark))
+            p.setPen(QPen(QColor("#00d1ff"), 1.5))
+            p.setBrush(Qt.NoBrush)
+            p.drawRect(QRectF(q.x() - 4, q.y() - 4, 8, 8))
         d = self.drag or {}
         if d.get("mode") in ("marquee", "nodemarquee", "zoombox"):
             r = QRectF(d["start_s"], d["cur_s"]).normalized()
@@ -964,6 +1188,20 @@ class VectorCanvas(QWidget):
             self.finish_text_edit()
         mods = e.modifiers()
         tool = self.tool
+        r = self._ruler_hit(sx, sy)
+        if r == "corner":
+            return
+        if r in ("top", "left"):  # guía nueva sacada de la regla
+            g = VM.guide("y" if r == "top" else "x", wy if r == "top" else wx)
+            self.drag = {"mode": "guide", "gid": g["id"], "new": g, "tx": None, "start_s": QPointF(sx, sy)}
+            return
+        if tool in ("select", "direct") and not (tool == "select" and self._handle_at(sx, sy)) \
+                and not (tool == "direct" and (self._anchor_at(sx, sy) or self._handle_pt_at(sx, sy))):
+            gi = self._guide_at(sx, sy)
+            if gi is not None:
+                g = self.doc["guides"][gi]
+                self.drag = {"mode": "guide", "gid": g["id"], "new": None, "tx": None, "start_s": QPointF(sx, sy)}
+                return
         if tool == "text":
             hit = VR.hit_test(self.doc, wx, wy, self._tol(), deep=True)
             hn = VM.find(self.doc, hit)[0] if hit else None
@@ -980,12 +1218,18 @@ class VectorCanvas(QWidget):
         if tool == "direct":
             return self._press_direct(sx, sy, wx, wy, mods, e)
         if tool in ("rect", "ellipse", "polygon", "line"):
-            self.drag = {"mode": "shape", "start": (wx, wy), "start_s": QPointF(sx, sy), "id": None, "tx": None}
+            t = VSN.targets(self.doc)
+            start = self.snap_pt(wx, wy, t=t)
+            self.drag = {"mode": "shape", "start": start, "start_s": QPointF(sx, sy), "id": None, "tx": None,
+                         "snapt": t}
             return
         if tool == "pencil":
             self.drag = {"mode": "pencil", "pts": [(wx, wy)]}
             return
         if tool == "pen":
+            if not mods & Qt.ControlModifier:
+                wx, wy = self.snap_pt(wx, wy)
+            self.guides, self.snap_mark = [], None
             return self._press_pen(sx, sy, wx, wy)
         if tool == "eyedropper":
             return self._eyedrop(wx, wy)
@@ -999,6 +1243,10 @@ class VectorCanvas(QWidget):
             return
         sx, sy = _pt(e.position())
         wx, wy = self.to_world(sx, sy)
+        gi = self._guide_at(sx, sy) if self.tool in ("select", "direct") else None
+        if gi is not None:
+            self.edit_guide(gi)
+            return
         if self.tool == "select":
             hit = VR.hit_test(self.doc, wx, wy, self._tol(), deep=True)
             hn = VM.find(self.doc, hit)[0] if hit else None
@@ -1082,43 +1330,56 @@ class VectorCanvas(QWidget):
         starts = {i: list(VM.find(self.doc, i)[0].get("transform", VM.IDENTITY)) for i in ids}
         box = VO.bbox_of(self.doc, ids)
         self.drag = {"mode": "move", "start": (wx, wy), "start_s": QPointF(sx, sy), "starts": starts, "tx": tx,
-                     "box": box, "snaps": self._snap_targets(set(ids)), "moved": False}
+                     "box": box, "snapt": VSN.targets(self.doc, ids), "moved": False,
+                     "grab": self._grab_point(ids, wx, wy)}
 
-    def _snap_targets(self, exclude: set) -> dict:
-        xs, ys = [], []
-        for a in self.doc["artboards"]:
-            xs += [a["x"], a["x"] + a["w"] / 2, a["x"] + a["w"]]
-            ys += [a["y"], a["y"] + a["h"] / 2, a["y"] + a["h"]]
-        for lay in VM.layers(self.doc):
-            if not lay.get("visible", True):
+    def _grab_point(self, ids, wx, wy):
+        """El nodo o la esquina de lo que se mueve que está bajo el ratón: es lo que se pega a otros puntos."""
+        own = VSN.targets(dict(self.doc, view=dict(self.doc.get("view") or {}, snap=True, snap_points=True,
+                                                   guides=False)))
+        mine = set()
+        for i in ids:
+            n, _, _ = VM.find(self.doc, i)
+            if n is not None:
+                mine |= {x["id"] for x, _, _ in VM.walk(n)}
+        best, bd = None, 2 * SNAP_PX / self.zoom
+        for (px, py), key in zip(own.pts.tolist(), own.keys):
+            if key is not None and key[0] not in mine:
                 continue
-            for c in lay["children"]:
-                if c["id"] in exclude or not c.get("visible", True):
-                    continue
-                b = VG.world_bbox(self.doc, c["id"])
-                if b:
-                    xs += [b[0], (b[0] + b[2]) / 2, b[2]]
-                    ys += [b[1], (b[1] + b[3]) / 2, b[3]]
-        return {"x": xs, "y": ys}
+            d = math.hypot(px - wx, py - wy)
+            if d <= bd:
+                best, bd = (px, py), d
+        if best is None:  # las esquinas y el centro de la caja de lo que se mueve
+            b = VO.bbox_of(self.doc, ids)
+            if b:
+                for q in ((b[0], b[1]), (b[2], b[1]), (b[2], b[3]), (b[0], b[3]),
+                          ((b[0] + b[2]) / 2, (b[1] + b[3]) / 2)):
+                    d = math.hypot(q[0] - wx, q[1] - wy)
+                    if d <= bd:
+                        best, bd = q, d
+        return best
 
-    def _snap_delta(self, box, dx, dy, targets) -> tuple[float, float]:
-        self.guides = []
-        if box is None:
-            return dx, dy
-        tol = SNAP_PX / self.zoom
-        out = []
-        for axis, d, lo, hi in (("x", dx, box[0], box[2]), ("y", dy, box[1], box[3])):
-            mine = [lo + d, (lo + hi) / 2 + d, hi + d]
-            best = None
-            for m in mine:
-                for t in targets[axis]:
-                    if abs(t - m) < tol and (best is None or abs(t - m) < abs(best[0])):
-                        best = (t - m, t)
-            if best:
-                d += best[0]
-                self.guides.append((axis, best[1]))
-            out.append(d)
-        return out[0], out[1]
+    def _drag_guide(self, d, wx, wy, sx, sy, mods) -> None:
+        if d["tx"] is None:
+            if (d["start_s"] - QPointF(sx, sy)).manhattanLength() < 2 and d["new"] is None:
+                return
+            d["tx"] = self.begin("Guía" if d["new"] else "Mover la guía")
+            if d["new"]:
+                d["tx"].set(self.doc, "guides", self.doc.get("guides", []) + [d["new"]])
+            d["snapt"] = VSN.targets(self.doc)
+        guides = self.doc["guides"]
+        g = next((x for x in guides if x["id"] == d["gid"]), None)
+        if g is None:
+            return
+        v = wx if g["axis"] == "x" else wy
+        if not mods & Qt.ControlModifier:
+            v = VSN.snap_value(d["snapt"], g["axis"], v, SNAP_PX / self.zoom)
+        if mods & Qt.ShiftModifier:  # a números enteros
+            v = round(v)
+        d["tx"].set(self.doc, "guides", [dict(x, pos=float(v)) if x["id"] == d["gid"] else x for x in guides])
+        o = self._origin()[0 if g["axis"] == "x" else 1]
+        self.message.emit(f"{'X' if g['axis'] == 'x' else 'Y'}: {v - o:.2f}  ·  suéltala en la regla para quitarla")
+        self.touch()
 
     def _anchor_at(self, sx, sy):
         for nid in reversed(self.sel):
@@ -1159,7 +1420,7 @@ class VectorCanvas(QWidget):
             elif k not in self.nodesel:
                 self.nodesel = {k}
             self.update()
-            self._start_node_move(wx, wy)
+            self._start_node_move(wx, wy, grab=self._anchor_world(k))
             return
         hit = VR.hit_test(self.doc, wx, wy, self._tol(), deep=True)
         if hit:
@@ -1178,7 +1439,14 @@ class VectorCanvas(QWidget):
                      "add": bool(mods & Qt.ShiftModifier)}
         self.update()
 
-    def _start_node_move(self, wx, wy) -> None:
+    def _anchor_world(self, k):
+        nid, si, ni = k
+        n, _, _ = VM.find(self.doc, nid)
+        subs = n.get("subs") if n.get("type") == "path" else VG.shape_subs(n)
+        W = VG.mul(VG.parent_matrix(self.doc, nid), n.get("transform", VM.IDENTITY))
+        return VG.apply(W, *subs[si]["nodes"][ni]["p"])
+
+    def _start_node_move(self, wx, wy, grab=None) -> None:
         tx = self.begin("Mover nodos")
         data = {}
         for nid in {k[0] for k in self.nodesel}:
@@ -1186,7 +1454,8 @@ class VectorCanvas(QWidget):
             VO.convert_to_path(tx, n)
             data[nid] = (copy.deepcopy(n["subs"]), VG.mul(VG.parent_matrix(self.doc, nid),
                                                            n.get("transform", VM.IDENTITY)))
-        self.drag = {"mode": "nodes", "start": (wx, wy), "tx": tx, "data": data}
+        self.drag = {"mode": "nodes", "start": (wx, wy), "tx": tx, "data": data, "grab": grab,
+                     "snapt": VSN.targets(self.doc, boxes=False)}
 
     def _apply_node_delta(self, tx, data, dx, dy) -> None:
         for nid, (subs0, W) in data.items():
@@ -1326,7 +1595,28 @@ class VectorCanvas(QWidget):
         self.cursorMoved.emit(wx, wy)
         d = self.drag
         mods = e.modifiers()
+        if self.view_opt("rulers"):
+            self.update()  # la marca del ratón en las reglas
         if d is None:
+            over = self._ruler_hit(sx, sy) or (self._guide_at(sx, sy) if self.tool in ("select", "direct")
+                                               and not self._handle_at(sx, sy) else None)
+            if over is not None:
+                gi = over if isinstance(over, int) else None
+                if gi is not None:
+                    axis = self.doc["guides"][gi]["axis"]
+                    self.setCursor(Qt.SplitHCursor if axis == "x" else Qt.SplitVCursor)
+                else:
+                    self.setCursor(Qt.ArrowCursor)
+                self._cursor_override = True
+                self.hover_handle = "__guide__"
+                if self.hover is not None:
+                    self.hover = None
+                    self.update()
+                return
+            if self._cursor_override:
+                self._cursor_override = False
+                self.hover_handle = None
+                self.setCursor(self._tool_cursor())
             if self.tool in ("select", "direct", "eyedropper"):
                 h = self._handle_at(sx, sy)
                 if h != self.hover_handle:
@@ -1363,7 +1653,11 @@ class VectorCanvas(QWidget):
                 else:
                     m = (abs(dx) + abs(dy)) / 2
                     dx, dy = math.copysign(m, dx), math.copysign(m, dy)
-            dx, dy = self._snap_delta(d["box"], dx, dy, d["snaps"])
+            if mods & Qt.ControlModifier:  # Ctrl: sin imán
+                self.guides, self.snap_mark = [], None
+            else:
+                dx, dy, self.guides, self.snap_mark = VSN.snap_delta(d["snapt"], d["box"], dx, dy,
+                                                                     SNAP_PX / self.zoom, d.get("grab"))
             VO.transform_world(d["tx"], self.doc, list(d["starts"]), VG.translate(dx, dy), d["starts"], bake=False)
             self.touch()
         elif mode == "scale":
@@ -1384,10 +1678,19 @@ class VectorCanvas(QWidget):
             d["cur_s"] = QPointF(sx, sy)
             self.update()
         elif mode == "nodes":
-            self._apply_node_delta(d["tx"], d["data"], wx - d["start"][0], wy - d["start"][1])
+            dx, dy = wx - d["start"][0], wy - d["start"][1]
+            if d.get("grab") is not None and not mods & Qt.ControlModifier:
+                gx, gy = d["grab"]
+                x, y = self.snap_pt(gx + dx, gy + dy, exclude_keys=frozenset(self.nodesel), t=d["snapt"])
+                dx, dy = x - gx, y - gy
+            else:
+                self.guides, self.snap_mark = [], None
+            self._apply_node_delta(d["tx"], d["data"], dx, dy)
             self.touch()
         elif mode in ("grad_handle", "grad_new"):
             self._drag_gradient(d, wx, wy, sx, sy, mods)
+        elif mode == "guide":
+            self._drag_guide(d, wx, wy, sx, sy, mods)
         elif mode == "handle":
             self._drag_handle(d, wx, wy, mods)
         elif mode == "shape":
@@ -1404,6 +1707,10 @@ class VectorCanvas(QWidget):
 
     def _drag_scale(self, d, wx, wy, mods) -> None:
         F, box, h = d["F"], d["box"], d["handle"]
+        if abs(F[1]) < 1e-9 and abs(F[2]) < 1e-9 and not mods & Qt.ControlModifier:  # marco sin girar
+            if "snapt" not in d:
+                d["snapt"] = VSN.targets(self.doc, list(d["starts"]))
+            wx, wy = self.snap_pt(wx, wy, t=d["snapt"])
         Fi = VG.inv(F)
         qx, qy = VG.apply(Fi, wx, wy)
         x0, y0, x1, y1 = box
@@ -1480,6 +1787,7 @@ class VectorCanvas(QWidget):
             name = {"rect": "Rectángulo", "ellipse": "Elipse", "polygon": "Polígono", "line": "Línea"}[self.tool]
             if self.tool == "rect":
                 node = VM.rect(0, 0, 1, 1, st=st)
+                node["rx"] = self.rect_radius
             elif self.tool == "ellipse":
                 node = VM.ellipse(0, 0, 1, 1, st=st)
             elif self.tool == "polygon":
@@ -1498,6 +1806,10 @@ class VectorCanvas(QWidget):
             self.sel = [node["id"]]
             self.selectionChanged.emit()
         n, _, _ = VM.find(self.doc, d["id"])
+        if not mods & Qt.ControlModifier:
+            wx, wy = self.snap_pt(wx, wy, t=d["snapt"])
+        else:
+            self.guides, self.snap_mark = [], None
         x0, y0 = VG.apply(d["Li"], *d["start"])
         x1, y1 = VG.apply(d["Li"], wx, wy)
         d["tx"].update(n, self._shape_geo(self.tool, x0, y0, x1, y1, mods))
@@ -1553,6 +1865,7 @@ class VectorCanvas(QWidget):
         d = self.drag
         self.drag = None
         self.guides = []
+        self.snap_mark = None
         if d is None or self.doc is None:
             return
         mode = d["mode"]
@@ -1618,6 +1931,13 @@ class VectorCanvas(QWidget):
             if d.get("tx") is not None:
                 self.commit(d["tx"])
             self.selectionChanged.emit()
+        elif mode == "guide":
+            if d.get("tx") is not None:
+                if self._ruler_hit(sx, sy):  # soltada en la regla: fuera
+                    d["tx"].set(self.doc, "guides", [g for g in self.doc["guides"] if g["id"] != d["gid"]])
+                    d["tx"].label = "Quitar la guía"
+                self.commit(d["tx"])
+            self.update()
 
     def _in_rect(self, r, deep: bool) -> list[str]:
         out = []
@@ -1641,7 +1961,7 @@ class VectorCanvas(QWidget):
         local = [VG.apply(Li, *q) for q in pts]
         first, last = pts[0], pts[-1]
         closed = len(pts) > 6 and math.hypot((first[0] - last[0]) * self.zoom, (first[1] - last[1]) * self.zoom) < 10
-        tol = max(0.3, 2.5 / self.zoom * math.hypot(Li[0], Li[1]))
+        tol = max(0.3, 2.5 * self.pencil_smooth / self.zoom * math.hypot(Li[0], Li[1]))
         subs = VG.fit_curve(local, tol, closed)
         st = copy.deepcopy(self.current_style)
         if not closed:

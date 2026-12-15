@@ -1,7 +1,10 @@
 """VECTOR: editor vectorial profesional (al estilo de Illustrator, Affinity Designer e Inkscape).
 
-Distribución: arriba el documento, alinear y exportar; a la izquierda las herramientas con el relleno y el trazo;
-en el centro el lienzo con las mesas de trabajo; a la derecha Transformar, Apariencia, Forma, Mesa y Capas.
+Distribución al estilo de Affinity (vector_studio): arriba los modos Vector / Pincel / Exportar, el documento,
+orden, alinear, Buscatrazos y exportar; debajo la barra de contexto de la herramienta (relleno, trazo, forma,
+texto, lápiz, mesa); a la izquierda las herramientas (las formas en un grupo con menú); en el centro el lienzo; a la
+derecha paneles en pestañas acoplables (Color, Muestras, Trazo, Degradado / Capas, Transformar, Historial,
+Navegador; Exportación en su modo). Cada modo recuerda su distribución en vector_interfaz.json.
 
 Motor sin Qt en vector_model / vector_geom / vector_history / vector_ops / vector_svg; el pintor en
 vector_render y la interacción en vector_canvas. Documentos JSON «.pfvector» en %APPDATA%\\PhootFlow\\vectores
@@ -20,7 +23,7 @@ from PySide6.QtWidgets import (QAbstractSpinBox, QButtonGroup, QCheckBox, QCombo
                                QDoubleSpinBox, QFileDialog, QFontComboBox, QFormLayout, QFrame, QGridLayout,
                                QHBoxLayout,
                                QHeaderView, QInputDialog, QLabel, QLineEdit, QMenu, QMessageBox, QPushButton,
-                               QScrollArea, QSizePolicy, QSlider, QSpinBox, QToolButton, QTreeWidget,
+                               QSizePolicy, QSlider, QSpinBox, QToolButton, QTreeWidget,
                                QTreeWidgetItem, QVBoxLayout, QWidget)
 
 import icons as I
@@ -34,6 +37,7 @@ import vector_model as VM
 import vector_ops as VO
 import vector_paint as VP
 import vector_render as VR
+import vector_studio as VST
 import vector_svg as VS
 
 # iconos propios de Vector (se registran en el juego común sin tocar icons.py)
@@ -56,6 +60,18 @@ I._P.update({
     "outline": '<path d="M5 20L10.5 4h3L19 20M7.5 13h9"/>',
     "gradient": '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 5v14M11 5v14" opacity=".5"/>'
                 '<path d="M15 5v14M18 5v14" opacity=".25"/>',
+    "ruler": '<path d="M3 17L17 3l4 4L7 21z"/><path d="M7 13l2 2M10 10l2 2M13 7l2 2"/>',
+    "grid": '<rect x="4" y="4" width="16" height="16" rx="1"/><path d="M4 9.3h16M4 14.7h16M9.3 4v16M14.7 4v16"/>',
+    "magnet": '<path d="M6 4v8a6 6 0 0 0 12 0V4h-4v8a2 2 0 0 1-4 0V4z"/><path d="M6 8h4M14 8h4"/>',
+    "vec_persona": '<path d="M12 3l3 6h-6z" fill="COLOR"/><path d="M12 9v4M5 21c2-5 5-8 7-8s5 3 7 8"/>'
+                   '<circle cx="12" cy="13" r="1.6" fill="COLOR"/>',
+    "brush_persona": '<path d="M19 3l2 2-9.5 9.5-2-2z" fill="COLOR"/><path d="M9.5 12.5c-2 0-3.5 1.5-3.5 3.5 0 1.5-1 '
+                     '2.5-3 3 3 1.5 8 1 8.5-2.5.3-1.8-.5-3-2-4z"/>',
+    "export_persona": '<rect x="3" y="11" width="18" height="10" rx="2"/><path d="M12 3v11M8 7l4-4 4 4"/>',
+    "to_back": '<rect x="9" y="9" width="11" height="11" rx="1" fill="COLOR" opacity=".35"/><rect x="4" y="4" '
+               'width="11" height="11" rx="1"/><path d="M12 22v-3"/>',
+    "to_front": '<rect x="4" y="4" width="11" height="11" rx="1"/><rect x="9" y="9" width="11" height="11" '
+                'rx="1" fill="COLOR"/>',
     "paint_flat": '<rect x="4" y="4" width="16" height="16" rx="2" fill="COLOR"/>',
     "paint_linear": '<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 4h4v16H4z" fill="COLOR"/>'
                     '<path d="M8 4h4v16H8z" fill="COLOR" opacity=".55"/><path d="M12 4h4v16h-4z" fill="COLOR" '
@@ -70,26 +86,13 @@ TOOL_ICONS = {"select": "cursor", "direct": "direct", "pen": "pen", "pencil": "p
               "gradient": "gradient", "artboard": "artboard", "hand": "hand", "zoom": "zoom"}
 WEIGHTS = [(100, "Fina"), (300, "Ligera"), (400, "Normal"), (500, "Media"), (600, "Seminegrita"),
            (700, "Negrita"), (900, "Black")]
-TOOL_ORDER = [["select", "direct"], ["pen", "pencil", "text"], ["rect", "ellipse", "polygon", "line"],
-              ["eyedropper", "gradient", "artboard"], ["hand", "zoom"]]
+# bloques de la barra de herramientas; dentro, cada lista es un botón (con varias = grupo con menú)
+TOOL_GROUPS = [[["select"], ["direct"]], [["pen"], ["pencil"], ["text"]],
+               [["rect", "ellipse", "polygon", "line"]], [["eyedropper"], ["gradient"], ["artboard"]],
+               [["hand"], ["zoom"]]]
+TOOL_ORDER = [[t for grp in block for t in grp] for block in TOOL_GROUPS]
 DASHES = [("Continua", None), ("Guiones", (3, 2)), ("Guion largo", (6, 3)), ("Puntos", (0.01, 2))]
 
-QSS = f"""
-QFrame#vecTools {{ background: {T.CHROME}; border-right: 1px solid {T.LINE}; }}
-QFrame#vecPanel {{ background: {T.SURFACE}; border-left: 1px solid {T.LINE}; }}
-QFrame#vecBar {{ background: {T.SURFACE}; border-bottom: 1px solid {T.LINE}; }}
-QFrame#vecStatus {{ background: {T.CHROME}; border-top: 1px solid {T.LINE}; }}
-QToolButton#vecTool {{ background: transparent; border: 1px solid transparent; border-radius: 6px; padding: 4px; }}
-QToolButton#vecTool:hover {{ background: {T.SURFACE_3}; }}
-QToolButton#vecTool:checked {{ background: rgba(245, 13, 138, 0.16); border: 1px solid rgba(245, 13, 138, 0.55); }}
-QLineEdit#vecName {{ background: transparent; border: 1px solid transparent; font-size: 10.5pt; font-weight: 600;
-                     color: {T.TEXT_STRONG}; padding: 3px 6px; }}
-QLineEdit#vecName:hover, QLineEdit#vecName:focus {{ border: 1px solid {T.LINE}; background: {T.SURFACE_2}; }}
-QTreeWidget#vecLayers {{ background: transparent; border: none; }}
-QTreeWidget#vecLayers::item {{ padding: 3px 0; }}
-QTreeWidget#vecLayers::item:selected {{ background: rgba(245, 13, 138, 0.18); color: {T.TEXT_STRONG}; }}
-QLabel#vecField {{ color: {T.MUTED}; font-size: 8pt; }}
-"""
 
 
 def _spin(lo=-1e6, hi=1e6, dec=1, suffix="", step=1.0) -> QDoubleSpinBox:
@@ -122,6 +125,60 @@ def _to_btn(c):
 
 def _from_btn(c):
     return None if (not c or (len(c) == 9 and c.endswith("00"))) else c
+
+
+class LayerTree(QTreeWidget):
+    """Árbol de capas que se reordena arrastrando: encima o debajo de otro objeto, dentro de un grupo o capa
+    (soltando sobre él) y las capas entre sí. Qt no mueve nada: avisa con `on_drop(ids, padre, índice)` y el
+    árbol se rehace desde el documento."""
+
+    def __init__(self, view):
+        super().__init__()
+        self.view = view
+        self.setDragEnabled(True)
+        self.setAcceptDrops(True)
+        self.setDropIndicatorShown(True)
+        self.setDragDropMode(QTreeWidget.InternalMove)
+        self.setDefaultDropAction(Qt.MoveAction)
+
+    def drop_target(self, item, pos):
+        """(id del padre, índice de pintado) para soltar junto a/sobre `item`, o None."""
+        doc = self.view.doc
+        ids = [it.data(0, Qt.UserRole) for it in self.selectedItems()]
+        layers_only = all((VM.find(doc, i)[0] or {}).get("layer") for i in ids)
+        if item is None:  # en el hueco de abajo: al fondo de la última capa (o la capa al fondo)
+            if layers_only:
+                return "root", 0
+            lay = VM.layers(doc)[0]
+            return lay["id"], 0
+        tid = item.data(0, Qt.UserRole)
+        t, par, idx = VM.find(doc, tid)
+        if t is None:
+            return None
+        if layers_only:  # las capas solo se ordenan entre ellas
+            lay = VM.layer_of(doc, tid) if not t.get("layer") else t
+            _, _, li = VM.find(doc, lay["id"])
+            above = pos != QTreeWidget.BelowItem
+            return "root", li + 1 if above else li
+        if pos == QTreeWidget.OnItem and t.get("type") == "group":
+            return tid, len(t["children"])  # dentro, delante de todo
+        if t.get("layer"):  # junto a una capa: dentro de ella, delante
+            return tid, len(t["children"])
+        if pos == QTreeWidget.BelowItem:
+            return par["id"], idx
+        return par["id"], idx + 1  # encima en la lista = delante en el dibujo
+
+    def dropEvent(self, e) -> None:
+        item = self.itemAt(e.position().toPoint())
+        pos = self.dropIndicatorPosition()
+        if item is None:
+            pos = QTreeWidget.OnViewport
+        target = self.drop_target(item, pos)
+        e.setDropAction(Qt.IgnoreAction)
+        e.accept()
+        if target is not None:
+            ids = [it.data(0, Qt.UserRole) for it in self.selectedItems()]
+            self.view.move_layers(ids, *target)
 
 
 class SwatchPair(QWidget):
@@ -227,23 +284,31 @@ class VectorView(QWidget):
         self.doc = VM.new_document()
         self.history = VH.History(self._history_changed)
         self._loading = False
-        self.setStyleSheet(QSS)
+        self.ui_path = os.path.join(cfg_dir, "vector_interfaz.json")
+        self.ui_state = VST.load_ui_state(self.ui_path)
+        self.persona = ""
+        self.setStyleSheet(VST.QSS)
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(0)
+        self.canvas = VC.VectorCanvas()
         root.addWidget(self._top_bar())
-        mid = QHBoxLayout()
+        root.addWidget(self._context_bar())
+        self.host = VST.DockHost(self)
+        center = QWidget()
+        mid = QHBoxLayout(center)
         mid.setContentsMargins(0, 0, 0, 0)
         mid.setSpacing(0)
-        self.canvas = VC.VectorCanvas()
         mid.addWidget(self._tool_palette())
         mid.addWidget(self.canvas, 1)
-        mid.addWidget(self._right_panel())
-        root.addLayout(mid, 1)
+        self.host.setCentralWidget(center)
+        self._panels()
+        root.addWidget(self.host, 1)
         root.addWidget(self._status_bar())
 
         self.canvas.selectionChanged.connect(self._refresh_panels)
         self.canvas.docChanged.connect(self._doc_changed)
+        self.canvas.viewOptionsChanged.connect(self._view_options_changed)
         self.canvas.viewChanged.connect(self._view_changed)
         self.canvas.cursorMoved.connect(lambda x, y: self.st_pos.setText(f"X {x:.1f}   Y {y:.1f}"))
         self.canvas.toolChanged.connect(self._tool_changed)
@@ -263,25 +328,48 @@ class VectorView(QWidget):
         if not (last and self.open_path(last[0], quiet=True)):
             self.new_document(ask=False)
         self.canvas.set_tool("select")
+        self.set_persona(self.ui_state.get("persona") if self.ui_state.get("persona") in VST.PERSONAS
+                         else "vector")
 
     # ------------------------------------------------------------------ interfaz
+    def _menu_button(self, icon: str, tip: str, fill) -> tuple[QToolButton, QMenu]:
+        b = UI.icon_button(icon, tip)
+        b.setPopupMode(QToolButton.InstantPopup)
+        b.setStyleSheet("QToolButton::menu-indicator { image: none; }")
+        m = QMenu(b)
+        m.aboutToShow.connect(fill)
+        b.setMenu(m)
+        return b, m
+
     def _top_bar(self) -> QFrame:
         bar = QFrame()
         bar.setObjectName("vecBar")
-        bar.setFixedHeight(46)
+        bar.setFixedHeight(42)
         h = QHBoxLayout(bar)
-        h.setContentsMargins(10, 4, 10, 4)
-        h.setSpacing(4)
-        b_file = UI.icon_button("menu", "Archivo")
-        b_file.setPopupMode(QToolButton.InstantPopup)
-        b_file.setStyleSheet("QToolButton::menu-indicator { image: none; }")
-        self.file_menu = QMenu(b_file)
-        self.file_menu.aboutToShow.connect(self._fill_file_menu)
-        b_file.setMenu(self.file_menu)
+        h.setContentsMargins(8, 3, 10, 3)
+        h.setSpacing(3)
+        b_file, self.file_menu = self._menu_button("menu", "Archivo", self._fill_file_menu)
         h.addWidget(b_file)
+        h.addSpacing(4)
+        # modos, como las «personas» de Affinity
+        self.persona_btn = {}
+        pg = QButtonGroup(self)
+        for k, (key, p) in enumerate(VST.PERSONAS.items()):
+            b = QToolButton()
+            b.setObjectName("vecPersona")
+            b.setIcon(VST.persona_icon(key))
+            b.setIconSize(QSize(18, 18))
+            b.setCheckable(True)
+            b.setCursor(Qt.PointingHandCursor)
+            b.setToolTip(f"{p['tip']}  (Ctrl+Alt+{k + 1})")
+            b.clicked.connect(lambda _=False, key=key: self.set_persona(key))
+            pg.addButton(b)
+            h.addWidget(b)
+            self.persona_btn[key] = b
+        h.addWidget(VST.vsep())
         self.name_edit = QLineEdit()
         self.name_edit.setObjectName("vecName")
-        self.name_edit.setMaximumWidth(260)
+        self.name_edit.setMaximumWidth(220)
         self.name_edit.setToolTip("Nombre del documento")
         self.name_edit.editingFinished.connect(self._rename)
         h.addWidget(self.name_edit)
@@ -292,29 +380,57 @@ class VectorView(QWidget):
         h.addWidget(self.b_undo)
         h.addWidget(self.b_redo)
         h.addStretch(1)
+        # vista e imán
+        b_view, self.view_menu = self._menu_button("ruler", "Ver: reglas, guías y cuadrícula", self._fill_view_menu)
+        h.addWidget(b_view)
+        self.b_snap = UI.icon_button("magnet", "Imán (Ctrl+U)", checkable=True)
+        self.b_snap.clicked.connect(lambda: self.toggle_view("snap"))
+        h.addWidget(self.b_snap)
+        h.addWidget(VST.vsep())
+        # orden
+        for how, ic, tip in (("back", "to_back", "Al fondo (Ctrl+Mayús+[)"), ("backward", "down", "Bajar (Ctrl+[)"),
+                             ("forward", "up", "Subir (Ctrl+])"), ("front", "to_front", "Al frente (Ctrl+Mayús+])")):
+            b = UI.icon_button(ic, tip)
+            b.clicked.connect(lambda _=False, how=how: self.canvas.reorder(how))
+            h.addWidget(b)
+        h.addWidget(VST.vsep())
+        # alinear
+        b_align, self.align_menu = self._menu_button("align_hc", "Alinear y distribuir", self._fill_align_menu)
+        h.addWidget(b_align)
         for mode, ic, tip in (("left", "align_l", "Alinear a la izquierda"),
                               ("hcenter", "align_hc", "Centrar en horizontal"),
-                              ("right", "align_r", "Alinear a la derecha"),
                               ("top", "align_t", "Alinear arriba"),
-                              ("vcenter", "align_vc", "Centrar en vertical"),
-                              ("bottom", "align_b", "Alinear abajo")):
+                              ("vcenter", "align_vc", "Centrar en vertical")):
             b = UI.icon_button(ic, tip)
             b.clicked.connect(lambda _=False, m=mode: self.canvas.align(m))
             h.addWidget(b)
-        h.addSpacing(6)
-        for axis, ic, tip in (("h", "dist_h", "Distribuir en horizontal (mismo hueco)"),
-                              ("v", "dist_v", "Distribuir en vertical (mismo hueco)")):
-            b = UI.icon_button(ic, tip)
-            b.clicked.connect(lambda _=False, a=axis: self.canvas.distribute(a))
-            h.addWidget(b)
-        self.align_to = QComboBox()
+        self.align_to = QComboBox(bar)
         self.align_to.addItem("a la selección", "selection")
         self.align_to.addItem("a la mesa", "artboard")
         self.align_to.addItem("al primero elegido", "key")
         self.align_to.setToolTip("Con un solo objeto se alinea siempre a la mesa")
         self.align_to.currentIndexChanged.connect(
             lambda _: setattr(self.canvas, "align_to", self.align_to.currentData()))
-        h.addWidget(self.align_to)
+        self.align_to.hide()  # se elige en el menú de alinear
+        h.addWidget(VST.vsep())
+        # Buscatrazos y trazado compuesto
+        self.pf_btns = []
+        for op, ic, tip in (("unite", "pf_unite", "Unir: una sola forma con todo"),
+                            ("minus_front", "pf_minus", "Menos frente: a la de abajo se le quitan las de encima"),
+                            ("intersect", "pf_intersect", "Intersecar: solo lo que tienen en común"),
+                            ("exclude", "pf_exclude", "Excluir: todo menos lo que se solapa")):
+            b = UI.icon_button(ic, tip, size=18)
+            b.clicked.connect(lambda _=False, o=op: self.canvas.boolean(o))
+            h.addWidget(b)
+            self.pf_btns.append(b)
+        b_cp = UI.icon_button("compound", "Crear trazado compuesto (Ctrl+8): un solo trazado, los solapes "
+                              "hacen agujero", size=18)
+        b_cp.clicked.connect(lambda: self.canvas.make_compound())
+        b_rl = UI.icon_button("release", "Liberar trazado compuesto (Ctrl+Alt+Mayús+8)", size=18)
+        b_rl.clicked.connect(lambda: self.canvas.release_compound())
+        h.addWidget(b_cp)
+        h.addWidget(b_rl)
+        self.pf_btns += [b_cp, b_rl]
         h.addStretch(1)
         self.zoom_box = QComboBox()
         self.zoom_box.setEditable(True)
@@ -328,46 +444,195 @@ class VectorView(QWidget):
         b_exp = QPushButton("  Exportar")
         b_exp.setObjectName("primary")
         b_exp.setIcon(I.icon("export", 16, "#ffffff"))
-        b_exp.setToolTip("PNG o SVG (Ctrl+E)")
+        b_exp.setToolTip("PNG o SVG (Ctrl+E); por lotes, en el modo Exportar")
         b_exp.clicked.connect(self.export_dialog)
         h.addWidget(b_exp)
         return bar
 
+    def _fill_align_menu(self) -> None:
+        m = self.align_menu
+        m.clear()
+        for mode, ic, text in (("left", "align_l", "A la izquierda"), ("hcenter", "align_hc", "Al centro (horizontal)"),
+                               ("right", "align_r", "A la derecha"), ("top", "align_t", "Arriba"),
+                               ("vcenter", "align_vc", "Al centro (vertical)"), ("bottom", "align_b", "Abajo")):
+            m.addAction(I.icon(ic, 16), text, lambda m_=mode: self.canvas.align(m_))
+        m.addSeparator()
+        m.addAction(I.icon("dist_h", 16), "Distribuir en horizontal (mismo hueco)",
+                    lambda: self.canvas.distribute("h"))
+        m.addAction(I.icon("dist_v", 16), "Distribuir en vertical (mismo hueco)", lambda: self.canvas.distribute("v"))
+        m.addSeparator()
+        for k in range(self.align_to.count()):
+            a = m.addAction("Alinear " + self.align_to.itemText(k),
+                            lambda k=k: self.align_to.setCurrentIndex(k))
+            a.setCheckable(True)
+            a.setChecked(k == self.align_to.currentIndex())
+
+    def _labeled(self, text: str, w: QWidget) -> QWidget:
+        box = QWidget()
+        h = QHBoxLayout(box)
+        h.setContentsMargins(0, 0, 0, 0)
+        h.setSpacing(4)
+        lab = QLabel(text)
+        lab.setObjectName("vecField")
+        h.addWidget(lab)
+        h.addWidget(w)
+        return box
+
+    def _context_bar(self) -> QFrame:
+        import graphics as GR
+        ctx = self.ctx = VST.ContextBar()
+        extra = lambda: VM.doc_colors(self.doc)  # noqa: E731
+        self._extra_colors = extra
+        # estilo: relleno, trazo y grosor (como en la barra de contexto de Affinity)
+        self.fill_btn = GR.ColorButton("#F50D8A", allow_none=True, extra=extra)
+        self.fill_btn.changed.connect(lambda c: self._style("fill", _from_btn(c)))
+        self.stroke_btn = GR.ColorButton("#00000000", allow_none=True, extra=extra)
+        self.stroke_btn.changed.connect(self._stroke_color)
+        self.c_sw = _spin(0, 500, 2, " px", 0.5)
+        self.c_sw.setFixedWidth(86)
+        self.c_sw.setButtonSymbols(QAbstractSpinBox.UpDownArrows)
+        self.c_sw.setToolTip("Grosor del trazo")
+        self.c_sw.valueChanged.connect(lambda val: self.f_sw.setValue(val))
+        for b in (self.fill_btn, self.stroke_btn, ):
+            b.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+            b.setFixedWidth(118)
+        ctx.add_group("style", [("Relleno", self.fill_btn), ("Trazo", self.stroke_btn), self.c_sw])
+        # forma
+        self.f_rx = _spin(0, 1e5, 1, " px")
+        self.f_rx.setFixedWidth(84)
+        self.f_rx.setButtonSymbols(QAbstractSpinBox.UpDownArrows)
+        self.f_rx.valueChanged.connect(lambda val: self._shape_prop("rx", float(val)))
+        self.w_rx = self._labeled("Esquinas", self.f_rx)
+        self.f_sides = QSpinBox()
+        self.f_sides.setRange(3, 64)
+        self.f_sides.setKeyboardTracking(False)
+        self.f_sides.valueChanged.connect(lambda val: self._shape_prop("sides", int(val)))
+        self.f_star = QSpinBox()
+        self.f_star.setRange(0, 95)
+        self.f_star.setSuffix(" %")
+        self.f_star.setToolTip("0 = polígono; más = estrella (radio interior)")
+        self.f_star.setKeyboardTracking(False)
+        self.f_star.valueChanged.connect(lambda val: self._shape_prop("star", val / 100.0))
+        self.w_sides = self._labeled("Lados", self.f_sides)
+        self.w_star = self._labeled("Estrella", self.f_star)
+        self.b_topath = QPushButton("Convertir en trazado")
+        self.b_topath.setToolTip("Convertir en trazado editable (Ctrl+Mayús+O)")
+        self.b_topath.clicked.connect(self.canvas_convert)
+        ctx.add_group("shape", [self.w_rx, self.w_sides, self.w_star, self.b_topath])
+        # texto
+        self.t_family = QFontComboBox()
+        self.t_family.setFixedWidth(170)
+        self.t_family.setCurrentFont(QFont("Segoe UI"))
+        self.t_family.currentFontChanged.connect(lambda f: self._text_prop("family", f.family()))
+        self.t_size = _spin(1, 5000, 1, " px", 1)
+        self.t_size.setFixedWidth(80)
+        self.t_size.valueChanged.connect(lambda val: self._text_prop("size", float(val), merge="t-size"))
+        self.t_weight = QComboBox()
+        for w, name in WEIGHTS:
+            self.t_weight.addItem(name, w)
+        self.t_weight.currentIndexChanged.connect(lambda _: self._text_prop("weight", self.t_weight.currentData()))
+        self.t_italic = UI.icon_button("italic", "Cursiva", checkable=True, size=16)
+        self.t_italic.toggled.connect(lambda on: self._text_prop("italic", bool(on)))
+        self.t_align = {}
+        ag = QButtonGroup(self)
+        align_btns = []
+        for key, ic, tip in (("left", "align_txt_l", "Alinear a la izquierda"), ("center", "align_txt_c", "Centrar"),
+                             ("right", "align_txt_r", "Alinear a la derecha")):
+            b = UI.icon_button(ic, tip, checkable=True, size=16)
+            b.clicked.connect(lambda _=False, k=key: self._text_prop("align", k))
+            ag.addButton(b)
+            align_btns.append(b)
+            self.t_align[key] = b
+        self.t_lh = _spin(50, 400, 0, " %", 5)
+        self.t_lh.setFixedWidth(74)
+        self.t_lh.setToolTip("Interlineado: distancia entre líneas, en % del tamaño")
+        self.t_lh.valueChanged.connect(lambda val: self._text_prop("line_height", val / 100.0, merge="t-lh"))
+        self.t_tr = _spin(-500, 2000, 0, " ‰", 10)
+        self.t_tr.setFixedWidth(74)
+        self.t_tr.setToolTip("Espaciado entre letras (tracking), en milésimas de em, como en Illustrator")
+        self.t_tr.valueChanged.connect(lambda val: self._text_prop("tracking", float(val), merge="t-tr"))
+        b_out = UI.icon_button("outline", "Convertir a contornos (Ctrl+Mayús+O): el texto pasa a trazados "
+                               "editables y ya no necesita la fuente", size=16)
+        b_out.clicked.connect(self.canvas_convert)
+        ctx.add_group("text", [self.t_family, self.t_size, self.t_weight, self.t_italic, None, *align_btns, None,
+                               ("Interl.", self.t_lh), ("Espac.", self.t_tr), b_out])
+        # lápiz
+        self.c_smooth = QSlider(Qt.Horizontal)
+        self.c_smooth.setRange(1, 10)
+        self.c_smooth.setValue(4)
+        self.c_smooth.setFixedWidth(110)
+        self.c_smooth.setToolTip("Suavizado del lápiz: más = curvas más limpias y menos nodos")
+        self.c_smooth.valueChanged.connect(lambda v: setattr(self.canvas, "pencil_smooth", v / 4.0))
+        ctx.add_group("pencil", [("Suavizado", self.c_smooth)])
+        # mesa de trabajo
+        self.ab_name = QLineEdit()
+        self.ab_name.setFixedWidth(140)
+        self.ab_name.editingFinished.connect(lambda: self._ab_prop("name", self.ab_name.text().strip() or "Mesa"))
+        self.ab_x, self.ab_y, self.ab_w, self.ab_h = _spin(), _spin(), _spin(1, 1e5), _spin(1, 1e5)
+        ab_fields = []
+        for lab, w, key in (("X", self.ab_x, "x"), ("Y", self.ab_y, "y"), ("An", self.ab_w, "w"),
+                            ("Al", self.ab_h, "h")):
+            w.setFixedWidth(76)
+            w.valueChanged.connect(lambda val, key=key: self._ab_prop(key, float(val)))
+            ab_fields.append((lab, w))
+        self.ab_preset = QComboBox()
+        self.ab_preset.addItem("Tamaño…")
+        for name, w, hh in VM.ARTBOARD_PRESETS:
+            self.ab_preset.addItem(f"{name}  ({round(w)} × {round(hh)})", (w, hh))
+        self.ab_preset.activated.connect(self._ab_preset)
+        self.ab_bg = GR.ColorButton("#FFFFFF", allow_none=True, extra=extra)
+        self.ab_bg.setToolTip("Fondo de la mesa (sin color = transparente)")
+        self.ab_bg.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+        self.ab_bg.setFixedWidth(118)
+        self.ab_bg.changed.connect(lambda c: self._ab_prop("bg", _from_btn(c)))
+        b_new = QPushButton("Nueva")
+        b_new.setToolTip("Mesa nueva")
+        b_new.clicked.connect(self.add_artboard)
+        b_del = QPushButton("Quitar")
+        b_del.clicked.connect(self.remove_artboard)
+        ctx.add_group("artboard", [self.ab_name, *ab_fields, self.ab_preset, ("Fondo", self.ab_bg), b_new, b_del])
+        # vista
+        b100 = QPushButton("100 %")
+        b100.clicked.connect(lambda: self.canvas.set_zoom(1.0))
+        bfit = QPushButton("Ajustar todo")
+        bfit.clicked.connect(self.canvas.fit_all)
+        bab = QPushButton("Ajustar la mesa")
+        bab.clicked.connect(lambda: self.canvas.fit_artboard())
+        ctx.add_group("view", [b100, bfit, bab])
+        ctx.finish()
+        return ctx
+
     def _tool_palette(self) -> QFrame:
         f = QFrame()
         f.setObjectName("vecTools")
-        f.setFixedWidth(52)
+        f.setFixedWidth(46)
         v = QVBoxLayout(f)
-        v.setContentsMargins(6, 10, 6, 10)
-        v.setSpacing(2)
+        v.setContentsMargins(4, 8, 4, 8)
+        v.setSpacing(1)
         self.tool_btn = {}
+        self.tool_groups = []
         grp = QButtonGroup(self)
         grp.setExclusive(True)
-        for k, block in enumerate(TOOL_ORDER):
+        for k, block in enumerate(TOOL_GROUPS):
             if k:
                 sep = QFrame()
+                sep.setObjectName("vecSep")
                 sep.setFixedHeight(1)
-                sep.setStyleSheet(f"background: {T.LINE};")
-                v.addSpacing(4)
+                v.addSpacing(3)
                 v.addWidget(sep)
-                v.addSpacing(4)
-            for tool in block:
-                name, key = VC.TOOLS[tool]
-                b = QToolButton()
-                b.setObjectName("vecTool")
-                b.setIcon(I.icon(TOOL_ICONS[tool], 20))
-                b.setIconSize(QSize(20, 20))
-                b.setCheckable(True)
-                b.setToolTip(f"{name} ({key})")
-                b.setCursor(Qt.PointingHandCursor)
-                b.clicked.connect(lambda _=False, t=tool: self.canvas.set_tool(t))
+                v.addSpacing(3)
+            for tools in block:
+                b = VST.ToolGroupButton(tools, VC.TOOLS, TOOL_ICONS)
+                b.chosen.connect(self.canvas.set_tool)
                 grp.addButton(b)
                 v.addWidget(b, 0, Qt.AlignHCenter)
-                self.tool_btn[tool] = b
+                for t in tools:
+                    self.tool_btn[t] = b
+                self.tool_groups.append(b)
         v.addStretch(1)
         self.swatches = SwatchPair()
-        self.swatches.fillClicked.connect(lambda: self.fill_btn._menu())
-        self.swatches.strokeClicked.connect(lambda: self.stroke_btn._menu())
+        self.swatches.fillClicked.connect(lambda: self._focus_color("fill"))
+        self.swatches.strokeClicked.connect(lambda: self._focus_color("stroke"))
         v.addWidget(self.swatches, 0, Qt.AlignHCenter)
         row = QHBoxLayout()
         row.setSpacing(0)
@@ -380,108 +645,62 @@ class VectorView(QWidget):
         v.addLayout(row)
         return f
 
-    def _right_panel(self) -> QFrame:
-        import graphics as GR
-        f = QFrame()
-        f.setObjectName("vecPanel")
-        f.setFixedWidth(296)
-        outer = QVBoxLayout(f)
-        outer.setContentsMargins(0, 0, 0, 0)
-        outer.setSpacing(0)
-        sc = QScrollArea()
-        sc.setWidgetResizable(True)
-        sc.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        body = QWidget()
-        self.panel = QVBoxLayout(body)
-        self.panel.setContentsMargins(0, 0, 0, 0)
-        self.panel.setSpacing(0)
+    def _focus_color(self, target: str) -> None:
+        """Clic en el relleno o el trazo de la barra de herramientas: el panel Color pasa a editarlo."""
+        d = self.host.docks.get("color")
+        if d is not None:
+            d.show()
+            d.raise_()
+        self.color_panel._target(target)
 
-        # Transformar
-        self.sec_tf, v = UI.section("Transformar")
+    def _panels(self) -> None:
+        host = self.host
+        # Color
+        self.color_panel = VST.ColorPanel()
+        self.color_panel.changed.connect(self._color_from_panel)
+        self.color_panel.targetChanged.connect(self._set_paint_target)
+        self.color_panel.swapRequested.connect(self.swap_fill_stroke)
+        host.add_panel("color", "Color", self.color_panel, scroll=False)
+        # Muestras
+        self.swatch_panel = VST.SwatchPanel()
+        self.swatch_panel.picked.connect(lambda c: self._color_from_panel(self.color_panel.target, c, ""))
+        self.swatch_panel.addRequested.connect(self._add_swatch)
+        self.swatch_panel.removeRequested.connect(self._remove_swatch)
+        host.add_panel("swatches", "Muestras", self.swatch_panel)
+        # Trazo
+        w, v = VST.page()
         g = QGridLayout()
         g.setHorizontalSpacing(8)
         g.setVerticalSpacing(6)
-        self.f_x, self.f_y, self.f_w, self.f_h = _spin(), _spin(), _spin(0, 1e6), _spin(0, 1e6)
-        self.f_rot = _spin(-360, 360, 1, "°")
-        self.f_rot.setToolTip("Gira lo elegido este ángulo (Intro)")
-        self.c_ratio = QToolButton()
-        self.c_ratio.setObjectName("iconBtn")
-        self.c_ratio.setIcon(I.icon("lock", 14))
-        self.c_ratio.setCheckable(True)
-        self.c_ratio.setToolTip("Mantener la proporción al cambiar An o Al")
-        g.addWidget(_field("X", self.f_x), 0, 0)
-        g.addWidget(_field("Y", self.f_y), 0, 1)
-        g.addWidget(_field("An", self.f_w), 1, 0)
-        g.addWidget(_field("Al", self.f_h), 1, 1)
-        g.addWidget(self.c_ratio, 1, 2, Qt.AlignBottom)
-        g.addWidget(_field("Girar", self.f_rot), 2, 0)
-        fl = QHBoxLayout()
-        b_fh = UI.icon_button("flip_h", "Voltear en horizontal")
-        b_fh.clicked.connect(lambda: self._do("Voltear", lambda tx: VO.flip(tx, self.doc, self.canvas.sel, "h")))
-        b_fv = UI.icon_button("flip_v", "Voltear en vertical")
-        b_fv.clicked.connect(lambda: self._do("Voltear", lambda tx: VO.flip(tx, self.doc, self.canvas.sel, "v")))
-        fl.addWidget(b_fh)
-        fl.addWidget(b_fv)
-        fl.addStretch(1)
-        g.addLayout(fl, 2, 1, Qt.AlignBottom)
-        v.addLayout(g)
-        self.f_x.valueChanged.connect(lambda val: self._set_box(x=val))
-        self.f_y.valueChanged.connect(lambda val: self._set_box(y=val))
-        self.f_w.valueChanged.connect(lambda val: self._set_box(w=val))
-        self.f_h.valueChanged.connect(lambda val: self._set_box(h=val))
-        self.f_rot.valueChanged.connect(self._rotate_typed)
-        self.panel.addWidget(self.sec_tf)
-
-        # Apariencia
-        self.sec_ap, v = UI.section("Apariencia")
-        extra = lambda: VM.doc_colors(self.doc)  # noqa: E731
-        self.fill_btn = GR.ColorButton("#F50D8A", allow_none=True, extra=extra)
-        self.fill_btn.changed.connect(lambda c: self._style("fill", _from_btn(c)))
-        self.stroke_btn = GR.ColorButton("#00000000", allow_none=True, extra=extra)
-        self.stroke_btn.changed.connect(self._stroke_color)
-        g = QGridLayout()
-        g.setHorizontalSpacing(8)
-        g.setVerticalSpacing(6)
-        g.addWidget(_field("Relleno", self.fill_btn), 0, 0)
-        g.addWidget(_field("Trazo", self.stroke_btn), 0, 1)
         self.f_sw = _spin(0, 500, 2, " px", 0.5)
         self.f_sw.setButtonSymbols(QAbstractSpinBox.UpDownArrows)
-        self.f_sw.valueChanged.connect(lambda val: self._style("stroke_w", float(val), merge="sw"))
-        g.addWidget(_field("Grosor", self.f_sw), 1, 0)
+        self.f_sw.valueChanged.connect(self._stroke_width)
+        g.addWidget(VST.field("Grosor", self.f_sw), 0, 0)
         self.f_dash = QComboBox()
         for name, _d in DASHES:
             self.f_dash.addItem(name)
         self.f_dash.currentIndexChanged.connect(self._dash_chosen)
-        g.addWidget(_field("Línea", self.f_dash), 1, 1)
+        g.addWidget(VST.field("Línea", self.f_dash), 0, 1)
         self.f_cap = QComboBox()
-        for k, name in (("butt", "Extremo plano"), ("round", "Extremo redondo"), ("square", "Extremo cuadrado")):
+        for k, name in (("butt", "Plano"), ("round", "Redondo"), ("square", "Cuadrado")):
             self.f_cap.addItem(name, k)
         self.f_cap.currentIndexChanged.connect(lambda _: self._style("cap", self.f_cap.currentData()))
         self.f_join = QComboBox()
-        for k, name in (("miter", "Esquina en pico"), ("round", "Esquina redonda"), ("bevel", "Esquina biselada")):
+        for k, name in (("miter", "En pico"), ("round", "Redonda"), ("bevel", "Biselada")):
             self.f_join.addItem(name, k)
         self.f_join.currentIndexChanged.connect(lambda _: self._style("join", self.f_join.currentData()))
-        g.addWidget(self.f_cap, 2, 0)
-        g.addWidget(self.f_join, 2, 1)
+        g.addWidget(VST.field("Extremos", self.f_cap), 1, 0)
+        g.addWidget(VST.field("Esquinas", self.f_join), 1, 1)
         self.f_rule = QComboBox()
-        self.f_rule.addItem("Relleno: distinto de cero", "nonzero")
-        self.f_rule.addItem("Relleno: par-impar (agujeros)", "evenodd")
+        self.f_rule.addItem("Distinto de cero", "nonzero")
+        self.f_rule.addItem("Par-impar (agujeros)", "evenodd")
         self.f_rule.currentIndexChanged.connect(lambda _: self._style("fill_rule", self.f_rule.currentData()))
-        g.addWidget(self.f_rule, 3, 0, 1, 2)
+        g.addWidget(VST.field("Regla de relleno", self.f_rule), 2, 0, 1, 2)
         v.addLayout(g)
-        orow = QHBoxLayout()
-        lab = QLabel("Opacidad")
-        lab.setObjectName("vecField")
-        self.f_op = QSlider(Qt.Horizontal)
-        self.f_op.setRange(0, 100)
-        self.f_op_lbl = QLabel("100 %")
-        self.f_op_lbl.setFixedWidth(42)
-        self.f_op.valueChanged.connect(self._opacity)
-        orow.addWidget(lab)
-        orow.addWidget(self.f_op, 1)
-        orow.addWidget(self.f_op_lbl)
-        v.addLayout(orow)
-        # Degradados: qué pintura se edita (relleno o trazo) y de qué tipo es
+        v.addStretch(1)
+        host.add_panel("stroke", "Trazo", w)
+        # Degradado
+        w, v = VST.page()
         prow = QHBoxLayout()
         prow.setSpacing(2)
         self.paint_target = "fill"
@@ -509,150 +728,31 @@ class VectorView(QWidget):
             prow.addWidget(b)
             self.pk_btns[key] = b
         v.addLayout(prow)
-        self.grad_ed = VGU.GradientEditor(extra)
+        self.grad_ed = VGU.GradientEditor(self._extra_colors)
         self.grad_ed.changed.connect(lambda g, m: self._set_paint(self.paint_target, g, m))
         self.grad_ed.editOnCanvas.connect(lambda: self.canvas.set_tool("gradient"))
         v.addWidget(self.grad_ed)
-        self.panel.addWidget(self.sec_ap)
-
-        # Forma (rectángulo / polígono)
-        self.sec_shape, v = UI.section("Forma")
-        g = QGridLayout()
-        g.setHorizontalSpacing(8)
-        self.f_rx = _spin(0, 1e5, 1, " px")
-        self.f_rx.setButtonSymbols(QAbstractSpinBox.UpDownArrows)
-        self.f_rx.valueChanged.connect(lambda val: self._shape_prop("rx", float(val)))
-        self.w_rx = _field("Radio de las esquinas", self.f_rx)
-        g.addWidget(self.w_rx, 0, 0, 1, 2)
-        self.f_sides = QSpinBox()
-        self.f_sides.setRange(3, 64)
-        self.f_sides.setKeyboardTracking(False)
-        self.f_sides.valueChanged.connect(lambda val: self._shape_prop("sides", int(val)))
-        self.f_star = QSpinBox()
-        self.f_star.setRange(0, 95)
-        self.f_star.setSuffix(" %")
-        self.f_star.setToolTip("0 = polígono; más = estrella (radio interior)")
-        self.f_star.setKeyboardTracking(False)
-        self.f_star.valueChanged.connect(lambda val: self._shape_prop("star", val / 100.0))
-        self.w_sides = _field("Lados / puntas", self.f_sides)
-        self.w_star = _field("Estrella", self.f_star)
-        g.addWidget(self.w_sides, 1, 0)
-        g.addWidget(self.w_star, 1, 1)
-        v.addLayout(g)
-        self.b_topath = QPushButton("Convertir en trazado editable")
-        self.b_topath.setObjectName("ghost")
-        self.b_topath.clicked.connect(self.canvas_convert)
-        v.addWidget(self.b_topath)
-        self.panel.addWidget(self.sec_shape)
-
-        # Texto
-        self.sec_text, v = UI.section("Texto")
-        self.t_family = QFontComboBox()
-        self.t_family.setCurrentFont(QFont("Segoe UI"))
-        self.t_family.currentFontChanged.connect(lambda f: self._text_prop("family", f.family()))
-        v.addWidget(self.t_family)
-        g = QGridLayout()
-        g.setHorizontalSpacing(8)
-        g.setVerticalSpacing(6)
-        self.t_size = _spin(1, 5000, 1, " px", 1)
-        self.t_size.valueChanged.connect(lambda val: self._text_prop("size", float(val), merge="t-size"))
-        self.t_weight = QComboBox()
-        for w, name in WEIGHTS:
-            self.t_weight.addItem(name, w)
-        self.t_weight.currentIndexChanged.connect(lambda _: self._text_prop("weight", self.t_weight.currentData()))
-        g.addWidget(_field("Tamaño", self.t_size), 0, 0)
-        g.addWidget(_field("Grosor de letra", self.t_weight), 0, 1)
-        self.t_lh = _spin(50, 400, 0, " %", 5)
-        self.t_lh.setToolTip("Interlineado: distancia entre líneas, en % del tamaño")
-        self.t_lh.valueChanged.connect(lambda val: self._text_prop("line_height", val / 100.0, merge="t-lh"))
-        self.t_tr = _spin(-500, 2000, 0, " ‰", 10)
-        self.t_tr.setToolTip("Espaciado entre letras (tracking), en milésimas de em, como en Illustrator")
-        self.t_tr.valueChanged.connect(lambda val: self._text_prop("tracking", float(val), merge="t-tr"))
-        g.addWidget(_field("Interlineado", self.t_lh), 1, 0)
-        g.addWidget(_field("Espaciado", self.t_tr), 1, 1)
-        v.addLayout(g)
-        row = QHBoxLayout()
-        row.setSpacing(2)
-        self.t_italic = UI.icon_button("italic", "Cursiva", checkable=True, size=16)
-        self.t_italic.toggled.connect(lambda on: self._text_prop("italic", bool(on)))
-        row.addWidget(self.t_italic)
-        row.addSpacing(8)
-        self.t_align = {}
-        ag = QButtonGroup(self)
-        for key, ic, tip in (("left", "align_txt_l", "Alinear a la izquierda"), ("center", "align_txt_c", "Centrar"),
-                             ("right", "align_txt_r", "Alinear a la derecha")):
-            b = UI.icon_button(ic, tip, checkable=True, size=16)
-            b.clicked.connect(lambda _=False, k=key: self._text_prop("align", k))
-            ag.addButton(b)
-            row.addWidget(b)
-            self.t_align[key] = b
-        row.addStretch(1)
-        b_out = UI.icon_button("outline", "Convertir a contornos (Ctrl+Mayús+O): el texto pasa a trazados "
-                               "editables y ya no necesita la fuente", size=16)
-        b_out.clicked.connect(self.canvas_convert)
-        row.addWidget(b_out)
-        v.addLayout(row)
-        self.panel.addWidget(self.sec_text)
-
-        # Buscatrazos
-        self.sec_pf, v = UI.section("Buscatrazos")
-        row = QHBoxLayout()
-        row.setSpacing(2)
-        for op, ic, tip in (("unite", "pf_unite", "Unir: una sola forma con todo"),
-                            ("minus_front", "pf_minus", "Menos frente: a la de abajo se le quitan las de encima"),
-                            ("intersect", "pf_intersect", "Intersecar: solo lo que tienen en común"),
-                            ("exclude", "pf_exclude", "Excluir: todo menos lo que se solapa")):
-            b = UI.icon_button(ic, tip, size=18)
-            b.clicked.connect(lambda _=False, o=op: self.canvas.boolean(o))
-            row.addWidget(b)
-        row.addSpacing(10)
-        b_cp = UI.icon_button("compound", "Crear trazado compuesto (Ctrl+8): un solo trazado, los solapes "
-                              "hacen agujero", size=18)
-        b_cp.clicked.connect(lambda: self.canvas.make_compound())
-        b_rl = UI.icon_button("release", "Liberar trazado compuesto (Ctrl+Alt+Mayús+8)", size=18)
-        b_rl.clicked.connect(lambda: self.canvas.release_compound())
-        row.addWidget(b_cp)
-        row.addWidget(b_rl)
-        row.addStretch(1)
-        v.addLayout(row)
-        self.panel.addWidget(self.sec_pf)
-
-        # Mesa de trabajo
-        self.sec_ab, v = UI.section("Mesa de trabajo")
-        self.ab_name = QLineEdit()
-        self.ab_name.editingFinished.connect(lambda: self._ab_prop("name", self.ab_name.text().strip() or "Mesa"))
-        v.addWidget(self.ab_name)
-        g = QGridLayout()
-        g.setHorizontalSpacing(8)
-        self.ab_x, self.ab_y, self.ab_w, self.ab_h = _spin(), _spin(), _spin(1, 1e5), _spin(1, 1e5)
-        for k, (lab, w, key) in enumerate((("X", self.ab_x, "x"), ("Y", self.ab_y, "y"), ("An", self.ab_w, "w"),
-                                           ("Al", self.ab_h, "h"))):
-            g.addWidget(_field(lab, w), k // 2, k % 2)
-            w.valueChanged.connect(lambda val, key=key: self._ab_prop(key, float(val)))
-        v.addLayout(g)
-        self.ab_preset = QComboBox()
-        self.ab_preset.addItem("Tamaño…")
-        for name, w, hh in VM.ARTBOARD_PRESETS:
-            self.ab_preset.addItem(f"{name}  ({round(w)} × {round(hh)})", (w, hh))
-        self.ab_preset.activated.connect(self._ab_preset)
-        v.addWidget(self.ab_preset)
-        self.ab_bg = GR.ColorButton("#FFFFFF", allow_none=True, extra=extra)
-        self.ab_bg.changed.connect(lambda c: self._ab_prop("bg", _from_btn(c)))
-        v.addWidget(_field("Fondo (sin color = transparente)", self.ab_bg))
-        row = QHBoxLayout()
-        b_new = QPushButton("Mesa nueva")
-        b_new.clicked.connect(self.add_artboard)
-        b_del = QPushButton("Quitar")
-        b_del.clicked.connect(self.remove_artboard)
-        row.addWidget(b_new)
-        row.addWidget(b_del)
-        v.addLayout(row)
-        self.panel.addWidget(self.sec_ab)
-
+        v.addStretch(1)
+        host.add_panel("gradient", "Degradado", w)
         # Capas
-        self.sec_layers, v = UI.section("Capas")
-        self.tree = QTreeWidget()
+        w, v = VST.page((6, 6, 6, 6))
+        orow = QHBoxLayout()
+        lab = QLabel("Opacidad")
+        lab.setObjectName("vecField")
+        self.f_op = QSlider(Qt.Horizontal)
+        self.f_op.setRange(0, 100)
+        self.f_op_lbl = QLabel("100 %")
+        self.f_op_lbl.setObjectName("vecField")
+        self.f_op_lbl.setFixedWidth(40)
+        self.f_op.valueChanged.connect(self._opacity)
+        orow.addWidget(lab)
+        orow.addWidget(self.f_op, 1)
+        orow.addWidget(self.f_op_lbl)
+        v.addLayout(orow)
+        self.tree = LayerTree(self)
         self.tree.setObjectName("vecLayers")
+        self.tree.setToolTip("Arrastra para ordenar: encima o debajo de otro, sobre un grupo o capa para "
+                             "meterlo dentro")
         self.tree.setColumnCount(3)
         self.tree.setHeaderHidden(True)
         self.tree.setIndentation(14)
@@ -663,7 +763,7 @@ class VectorView(QWidget):
         self.tree.header().setSectionResizeMode(2, QHeaderView.Fixed)
         self.tree.setColumnWidth(1, 24)
         self.tree.setColumnWidth(2, 24)
-        self.tree.setMinimumHeight(220)
+        self.tree.setMinimumHeight(160)
         self.tree.itemSelectionChanged.connect(self._tree_selection)
         self.tree.itemClicked.connect(self._tree_clicked)
         self.tree.itemChanged.connect(self._tree_renamed)
@@ -681,10 +781,176 @@ class VectorView(QWidget):
             row.addWidget(b)
         row.addStretch(1)
         v.addLayout(row)
-        self.panel.addWidget(self.sec_layers, 1)
-        sc.setWidget(body)
-        outer.addWidget(sc)
-        return f
+        host.add_panel("layers", "Capas", w, scroll=False)
+        # Transformar
+        w, v = VST.page()
+        g = QGridLayout()
+        g.setHorizontalSpacing(8)
+        g.setVerticalSpacing(6)
+        self.f_x, self.f_y, self.f_w, self.f_h = _spin(), _spin(), _spin(0, 1e6), _spin(0, 1e6)
+        self.f_rot = _spin(-360, 360, 1, "°")
+        self.f_rot.setToolTip("Gira lo elegido este ángulo (Intro)")
+        self.c_ratio = QToolButton()
+        self.c_ratio.setObjectName("iconBtn")
+        self.c_ratio.setIcon(I.icon("lock", 14))
+        self.c_ratio.setCheckable(True)
+        self.c_ratio.setToolTip("Mantener la proporción al cambiar An o Al")
+        g.addWidget(VST.field("X", self.f_x), 0, 0)
+        g.addWidget(VST.field("Y", self.f_y), 0, 1)
+        g.addWidget(VST.field("An", self.f_w), 1, 0)
+        g.addWidget(VST.field("Al", self.f_h), 1, 1)
+        g.addWidget(self.c_ratio, 1, 2, Qt.AlignBottom)
+        g.addWidget(VST.field("Girar", self.f_rot), 2, 0)
+        fl = QHBoxLayout()
+        b_fh = UI.icon_button("flip_h", "Voltear en horizontal")
+        b_fh.clicked.connect(lambda: self._do("Voltear", lambda tx: VO.flip(tx, self.doc, self.canvas.sel, "h")))
+        b_fv = UI.icon_button("flip_v", "Voltear en vertical")
+        b_fv.clicked.connect(lambda: self._do("Voltear", lambda tx: VO.flip(tx, self.doc, self.canvas.sel, "v")))
+        fl.addWidget(b_fh)
+        fl.addWidget(b_fv)
+        fl.addStretch(1)
+        g.addLayout(fl, 2, 1, Qt.AlignBottom)
+        v.addLayout(g)
+        v.addStretch(1)
+        self.f_x.valueChanged.connect(lambda val: self._set_box(x=val))
+        self.f_y.valueChanged.connect(lambda val: self._set_box(y=val))
+        self.f_w.valueChanged.connect(lambda val: self._set_box(w=val))
+        self.f_h.valueChanged.connect(lambda val: self._set_box(h=val))
+        self.f_rot.valueChanged.connect(self._rotate_typed)
+        self.tf_page = w
+        host.add_panel("transform", "Transformar", w)
+        # Historial
+        self.history_panel = VST.HistoryPanel()
+        self.history_panel.jump.connect(self._history_jump)
+        host.add_panel("history", "Historial", self.history_panel, scroll=False)
+        # Navegador
+        self.nav_panel = VST.NavigatorPanel(self.canvas, self._paint_thumb)
+        host.add_panel("nav", "Navegador", self.nav_panel, scroll=False)
+        # Exportar (modo Exportar)
+        self.export_panel = VST.ExportPanel()
+        self.export_panel.chooseFolder.connect(self._export_folder)
+        self.export_panel.exportRequested.connect(self.export_batch)
+        host.add_panel("export", "Exportación", self.export_panel)
+
+    @staticmethod
+    def _paint_thumb(doc, p, m) -> None:
+        p.save()
+        p.setTransform(VR.qtransform(m))
+        VR.paint_document(p, doc)
+        p.restore()
+
+    # ------------------------------------------------------------------ modos
+    def set_persona(self, key: str) -> None:
+        if key not in VST.PERSONAS:
+            return
+        if self.persona:
+            self.ui_state.setdefault("layouts", {})[self.persona] = self.host.state()
+        first = not self.persona
+        self.persona = key
+        self.ui_state["persona"] = key
+        p = VST.PERSONAS[key]
+        self.persona_btn[key].setChecked(True)
+        allowed = p["tools"]
+        for b in self.tool_groups:
+            ok = [t for t in b.tools if allowed is None or t in allowed]
+            b.setVisible(bool(ok))
+            if b.menu():
+                for a, t in zip(b.menu().actions(), b.tools):
+                    a.setVisible(t in ok)
+            if ok and b.current not in ok:
+                b.show_tool(ok[0])
+        if allowed is not None and self.canvas.tool not in allowed:
+            self.canvas.set_tool(allowed[0])
+        saved = self.ui_state.get("layouts", {}).get(key)
+        if not (saved and self.host.restore(saved)):
+            self.host.arrange(p["docks"])
+        own = {k for q in VST.PERSONAS.values() for k in q.get("own", ())}
+        for k in own - set(p.get("own", ())):  # paneles propios de otro modo
+            self.host.docks[k].hide()
+        if key == "export":
+            self.export_panel.set_doc(self.doc)
+            if not self.export_panel.folder.text():
+                self.export_panel.folder.setText(self.ui_state.get("export_dir", ""))
+        if not first:
+            self.st_msg.setText(f"Modo {p['name']}")
+        VST.save_ui_state(self.ui_path, self.ui_state)
+
+    def reset_panels(self) -> None:
+        """Vuelve a la distribución de paneles de fábrica del modo actual."""
+        self.ui_state.get("layouts", {}).pop(self.persona, None)
+        self.host.arrange(VST.PERSONAS[self.persona]["docks"])
+        VST.save_ui_state(self.ui_path, self.ui_state)
+
+    def _export_folder(self) -> None:
+        d = QFileDialog.getExistingDirectory(self, "Carpeta de destino", self.export_panel.folder.text() or
+                                             os.path.expanduser("~"))
+        if d:
+            self.export_panel.folder.setText(d)
+            self.ui_state["export_dir"] = d
+            VST.save_ui_state(self.ui_path, self.ui_state)
+
+    def export_batch(self, opts: dict) -> list[str]:
+        """Modo Exportar: cada mesa elegida en cada formato y tamaño, a la carpeta. No pisa nada sin avisar."""
+        folder = opts["folder"]
+        jobs = VST.export_names(self.doc, opts)
+        if not jobs or not folder:
+            return []
+        clash = [n for n, *_ in jobs if os.path.exists(os.path.join(folder, n))]
+        if clash and QMessageBox.question(
+                self, "Exportar", f"Ya hay {len(clash)} archivo(s) con esos nombres en la carpeta "
+                f"(«{clash[0]}»…). ¿Reemplazarlos?") != QMessageBox.Yes:
+            return []
+        done = []
+        try:
+            for name, k, fmt, scale in jobs:
+                p = os.path.join(folder, name)
+                if fmt == "png":
+                    VR.export_png(self.doc, p, k, scale, opts["transparent"])
+                else:
+                    VS.export_svg(self.doc, p, k, True, True, opts["outline"])
+                done.append(p)
+        except (OSError, ValueError) as e:
+            QMessageBox.warning(self, "Exportar", f"No se pudo exportar:\n{e}")
+        self.export_panel.summary.setText(f"{len(done)} archivo(s) en {folder}")
+        self.st_msg.setText(f"Exportados {len(done)} archivo(s)")
+        return done
+
+    # ------------------------------------------------------------------ color y muestras
+    def _color_from_panel(self, target: str, value, merge: str) -> None:
+        if target == "stroke":
+            self._stroke_color(value, merge)
+        else:
+            self._style("fill", value, merge=("fill-" + merge) if merge else "")
+        if not merge:
+            self._refresh_panels()
+
+    def _add_swatch(self) -> None:
+        c = self.color_panel.current_hex()
+        sw = list(self.doc.get("swatches", []))
+        if c in sw:
+            return
+        self._do("Muestra", lambda tx: tx.set(self.doc, "swatches", sw + [c]))
+        self.swatch_panel.set_doc(self.doc)
+
+    def _remove_swatch(self, c: str) -> None:
+        sw = [x for x in self.doc.get("swatches", []) if x != c]
+        self._do("Quitar muestra", lambda tx: tx.set(self.doc, "swatches", sw))
+        self.swatch_panel.set_doc(self.doc)
+
+    def _stroke_width(self, val: float) -> None:
+        if abs(self.c_sw.value() - val) > 1e-9:
+            self.c_sw.blockSignals(True)
+            self.c_sw.setValue(val)
+            self.c_sw.blockSignals(False)
+        self._style("stroke_w", float(val), merge="sw")
+
+    def _history_jump(self, n: int) -> None:
+        h = self.history
+        while len(h.undo_stack) > n and h.can_undo():
+            h.undo()
+        while len(h.undo_stack) < n and h.can_redo():
+            h.redo()
+        self.canvas.touch()
 
     def _status_bar(self) -> QFrame:
         f = QFrame()
@@ -721,7 +987,8 @@ class VectorView(QWidget):
             ("Ctrl+Shift+O", self.canvas_convert), ("Shift+X", self.swap_fill_stroke), ("D", self.default_colors),
             ("Ctrl+Shift+T", self.convert_to_vector),
             ("Ctrl+8", lambda: c.make_compound()), ("Ctrl+Alt+Shift+8", lambda: c.release_compound()),
-        ]
+        ] + [(sc, lambda key=key: self.toggle_view(key)) for key, _t, sc in self.VIEW_ITEMS if sc] + \
+            [(f"Ctrl+Alt+{k + 1}", lambda key=key: self.set_persona(key)) for k, key in enumerate(VST.PERSONAS)]
         for k, fn in table:
             s = QShortcut(QKeySequence(k), self, fn)
             s.setContext(Qt.WidgetWithChildrenShortcut)
@@ -757,6 +1024,83 @@ class VectorView(QWidget):
         m.addAction(I.icon("open", 16), "Abrir la carpeta de documentos", self._open_dir)
         m.addAction(I.icon("trash", 16), "Borrar este documento…", self.delete_document)
 
+    VIEW_ITEMS = (("rulers", "Reglas", "Ctrl+R"), ("guides", "Ver las guías", "Ctrl+Alt+R"),
+                  ("lock_guides", "Bloquear las guías", ""), ("grid", "Cuadrícula", "Ctrl+'"),
+                  ("snap", "Imán", "Ctrl+U"), ("snap_points", "Imán a nodos y objetos", ""),
+                  ("snap_grid", "Imán a la cuadrícula", "Ctrl+Shift+'"))
+
+    def _fill_view_menu(self) -> None:
+        m = self.view_menu
+        m.clear()
+        c = self.canvas
+        for k, (key, text, sc) in enumerate(self.VIEW_ITEMS):
+            if key in ("grid", "snap"):
+                m.addSeparator()
+            a = m.addAction(text + (f"  ({sc.replace('Shift', 'Mayús')})" if sc else ""),
+                            lambda key=key: self.toggle_view(key))
+            a.setCheckable(True)
+            a.setChecked(bool(c.view_opt(key)))
+            if key in ("snap_points", "snap_grid"):
+                a.setEnabled(bool(c.view_opt("snap")))
+        m.addSeparator()
+        m.addAction("Guías en lo elegido (o en la mesa)", c.guides_from_selection)
+        m.addAction("Borrar todas las guías", c.clear_guides).setEnabled(bool(self.doc.get("guides")))
+        m.addAction("Tamaño de la cuadrícula…", self.grid_dialog)
+        m.addSeparator()
+        pm = m.addMenu("Paneles")
+        for key, d in self.host.docks.items():
+            a = pm.addAction(d.windowTitle(), lambda d=d: (d.setVisible(not d.isVisible()), d.raise_()))
+            a.setCheckable(True)
+            a.setChecked(d.isVisible())
+        pm.addSeparator()
+        pm.addAction("Restablecer los paneles de este modo", self.reset_panels)
+        m.addSeparator()
+        hint = m.addAction("Arrastra desde una regla para crear una guía; suéltala en la regla para quitarla. "
+                           "Doble clic en una guía: posición exacta. Ctrl al arrastrar: sin imán.")
+        hint.setEnabled(False)
+
+    def toggle_view(self, key: str) -> None:
+        c = self.canvas
+        c.set_view_opt(key, not c.view_opt(key))
+        names = {k: t for k, t, _ in self.VIEW_ITEMS}
+        self.st_msg.setText(f"{names[key]}: {'sí' if c.view_opt(key) else 'no'}")
+
+    def _view_options_changed(self) -> None:
+        self.b_snap.setChecked(bool(self.canvas.view_opt("snap")))
+        self.history.dirty = True  # se guarda con el documento, aunque no se deshace
+        if not self._loading:
+            self.save_timer.start()
+
+    def grid_dialog(self) -> None:
+        g = self.doc.get("grid") or dict(VM.GRID_DEFAULT)
+        dlg = QDialog(self)
+        dlg.setWindowTitle("Cuadrícula")
+        f = QFormLayout(dlg)
+        size = QDoubleSpinBox()
+        size.setRange(0.1, 10000)
+        size.setDecimals(2)
+        size.setSuffix(" px")
+        size.setValue(g["size"])
+        every = QSpinBox()
+        every.setRange(1, 100)
+        every.setValue(int(g["every"]))
+        f.addRow("Lado de la celda", size)
+        f.addRow("Línea marcada cada", every)
+        show = QCheckBox("Ver la cuadrícula")
+        show.setChecked(bool(self.canvas.view_opt("grid")))
+        f.addRow("", show)
+        bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        bb.accepted.connect(dlg.accept)
+        bb.rejected.connect(dlg.reject)
+        f.addRow(bb)
+        if dlg.exec() != QDialog.Accepted:
+            return
+        new = {"size": float(size.value()), "every": int(every.value())}
+        if new != {"size": g["size"], "every": int(g["every"])}:
+            self._do("Cuadrícula", lambda tx: tx.set(self.doc, "grid", new))
+        if show.isChecked() != bool(self.canvas.view_opt("grid")):
+            self.canvas.set_view_opt("grid", show.isChecked())
+
     def _open_dir(self):
         from PySide6.QtCore import QUrl
         from PySide6.QtGui import QDesktopServices
@@ -783,6 +1127,10 @@ class VectorView(QWidget):
         self._rebuild_tree()
         self._refresh_panels()
         self._history_changed()
+        self.swatch_panel.set_doc(doc)
+        self.export_panel.set_doc(doc)
+        self.nav_panel.doc_changed()
+        self.b_snap.setChecked(bool(self.canvas.view_opt("snap")))
 
     def new_document(self, ask: bool = True) -> None:
         w, h = 1080, 1080
@@ -875,6 +1223,9 @@ class VectorView(QWidget):
             self._do("Nombre", lambda tx: tx.set(self.doc, "name", name))
 
     def shutdown(self) -> None:
+        if self.persona:
+            self.ui_state.setdefault("layouts", {})[self.persona] = self.host.state()
+            VST.save_ui_state(self.ui_path, self.ui_state)
         self.save_timer.stop()
         self.save_now()
 
@@ -1101,6 +1452,8 @@ class VectorView(QWidget):
         r = self.history.redo_stack[-1].label if self.history.redo_stack else ""
         self.b_undo.setToolTip(f"Deshacer {u} (Ctrl+Z)" if u else "Deshacer (Ctrl+Z)")
         self.b_redo.setToolTip(f"Rehacer {r} (Ctrl+Mayús+Z)" if r else "Rehacer (Ctrl+Mayús+Z)")
+        if self.history.active is None:
+            self.history_panel.refresh(self.history)
         if self.history.dirty and not self._loading:
             self.save_timer.start()
 
@@ -1108,11 +1461,16 @@ class VectorView(QWidget):
         if self.history.active is None:  # durante un arrastre no se rehace el árbol ni los paneles
             self.tree_timer.start()
             self._refresh_panels()
+            self.swatch_panel.set_doc(self.doc)
+            self.nav_panel.doc_changed()
+            if self.persona == "export":
+                self.export_panel.set_doc(self.doc)
             if self.name_edit.text() != self.doc.get("name", "") and not self.name_edit.hasFocus():
                 self.name_edit.setText(self.doc.get("name", ""))
 
     def _view_changed(self) -> None:
         self.zoom_box.lineEdit().setText(f"{round(self.canvas.zoom * 100)} %")
+        self.nav_panel.view_changed()
 
     def _zoom_chosen(self, i: int) -> None:
         d = self.zoom_box.itemData(i)
@@ -1130,8 +1488,10 @@ class VectorView(QWidget):
 
     def _tool_changed(self, tool: str) -> None:
         b = self.tool_btn.get(tool)
-        if b and not b.isChecked():
-            b.setChecked(True)
+        if b:
+            b.show_tool(tool)
+            if not b.isChecked():
+                b.setChecked(True)
         self._refresh_panels()
 
     # ------------------------------------------------------------------ paneles
@@ -1141,10 +1501,11 @@ class VectorView(QWidget):
         c = self.canvas
         nodes = c.selected_nodes()
         art = c.tool == "artboard"
-        self.sec_ab.setVisible(art)
-        self.sec_tf.setVisible(bool(nodes) and not art)
+        ctx = set()
+        for w in (self.f_x, self.f_y, self.f_w, self.f_h, self.f_rot):
+            w.setEnabled(bool(nodes))
         self.st_sel.setText(f"{len(nodes)} elegido{'s' if len(nodes) != 1 else ''}" if nodes else "")
-        widgets = [self.f_x, self.f_y, self.f_w, self.f_h, self.f_rot, self.f_sw, self.f_cap, self.f_join,
+        widgets = [self.f_x, self.f_y, self.f_w, self.f_h, self.f_rot, self.f_sw, self.c_sw, self.f_cap, self.f_join,
                    self.f_rule, self.f_op, self.f_dash, self.f_rx, self.f_sides, self.f_star, self.ab_x, self.ab_y,
                    self.ab_w, self.ab_h, self.t_family, self.t_size, self.t_weight, self.t_lh, self.t_tr,
                    self.t_italic] + list(self.t_align.values())
@@ -1182,7 +1543,8 @@ class VectorView(QWidget):
             self.swatches.set(st.get("fill"), st.get("stroke") if st.get("stroke_w", 1.0) > 0 else None)
             kinds = {n.get("type") for n in nodes}
             texts = [n for n in leaves if n.get("type") == "text"]
-            self.sec_text.setVisible((bool(texts) or c.tool == "text") and not art)
+            if (texts or c.tool == "text") and not art:
+                ctx.add("text")
             tp = texts[0] if texts else c.text_defaults
             self.t_family.setCurrentFont(QFont(tp.get("family", "Segoe UI")))
             self.t_size.setValue(tp.get("size", 48))
@@ -1192,17 +1554,21 @@ class VectorView(QWidget):
             self.t_tr.setValue(tp.get("tracking", 0.0))
             self.t_italic.setChecked(bool(tp.get("italic")))
             self.t_align.get(tp.get("align", "left"), self.t_align["left"]).setChecked(True)
-            self.sec_pf.setVisible(len(VO.top_level(self.doc, c.sel)) >= 2 and not art)
-            self.sec_shape.setVisible(bool(kinds & {"rect", "polygon", "ellipse", "line"}) and not art)
-            self.w_rx.setVisible("rect" in kinds)
+            many = len(VO.top_level(self.doc, c.sel)) >= 2
+            compound = "path" in kinds and any(len(n.get("subs", [])) > 1 for n in nodes if n["type"] == "path")
+            for b in self.pf_btns[:4]:
+                b.setEnabled(many)
+            self.pf_btns[4].setEnabled(many)
+            self.pf_btns[5].setEnabled(compound)
+            shapes = bool(kinds & {"rect", "polygon", "ellipse", "line"})
+            if (shapes or c.tool in ("rect", "polygon")) and not art:
+                ctx.add("shape")
+            self.w_rx.setVisible("rect" in kinds or (c.tool == "rect" and not nodes))
             self.w_sides.setVisible("polygon" in kinds or c.tool == "polygon")
             self.w_star.setVisible("polygon" in kinds or c.tool == "polygon")
-            if c.tool == "polygon" and not nodes:
-                self.sec_shape.setVisible(True)
-                self.w_rx.setVisible(False)
-            self.b_topath.setVisible(bool(kinds & {"rect", "polygon", "ellipse", "line"}))
-            if "path" in kinds and any(len(n.get("subs", [])) > 1 for n in nodes if n["type"] == "path"):
-                self.sec_pf.setVisible(not art)  # para «Liberar» un trazado compuesto
+            self.b_topath.setVisible(shapes)
+            if c.tool == "rect" and not nodes:
+                self.f_rx.setValue(c.rect_radius)
             for n in nodes:
                 if n["type"] == "rect":
                     self.f_rx.setValue(n.get("rx", 0.0))
@@ -1212,6 +1578,21 @@ class VectorView(QWidget):
             if c.tool == "polygon" and "polygon" not in kinds:
                 self.f_sides.setValue(c.polygon_sides)
                 self.f_star.setValue(round(c.polygon_star * 100))
+            if art:
+                ctx.add("artboard")
+            elif c.tool in ("hand", "zoom"):
+                ctx.add("view")
+            elif nodes or c.tool in ("rect", "ellipse", "polygon", "line", "pen", "pencil", "text"):
+                ctx.add("style")
+            if c.tool == "pencil":
+                ctx.add("pencil")
+            self.c_sw.setValue(st.get("stroke_w", 1.0))
+            self.color_panel.set_values(st.get("fill"), st.get("stroke"))
+            name = VC.TOOLS.get(c.tool, ("", ""))[0]
+            if nodes and c.tool in ("select", "direct"):
+                name = (VM.TYPE_NAMES.get(nodes[0]["type"], "Objeto") if len(nodes) == 1
+                        else f"{len(nodes)} objetos")
+            self.ctx.show_groups(name, ctx, VC.HINTS.get(c.tool, "") if not (ctx - {"style"}) else "")
             if art:
                 k = c.current_artboard()
                 if k >= 0:
@@ -1328,6 +1709,8 @@ class VectorView(QWidget):
             c.polygon_sides = int(value)
         if key == "star":
             c.polygon_star = float(value)
+        if key == "rx":
+            c.rect_radius = float(value)
         kind = "rect" if key == "rx" else "polygon"
 
         def fn(tx):
@@ -1415,6 +1798,19 @@ class VectorView(QWidget):
         self._refresh_panels()
 
     # ---- capas
+    def move_layers(self, ids, parent_id: str, index: int) -> None:
+        if not ids:
+            return
+        moved = self._do("Ordenar capas", lambda tx: VO.move_into(tx, self.doc, ids, parent_id, index))
+        if moved:
+            lays = {x["id"] for x in VM.layers(self.doc)}
+            objs = [i for i in moved if i not in lays]
+            if objs:
+                self.canvas.set_selection(objs)
+            else:
+                self.canvas.active_layer = moved[0]
+        self._rebuild_tree()
+
     def _rebuild_tree(self) -> None:
         t = self.tree
         expanded = {it.data(0, Qt.UserRole) for it in self._tree_items() if it.isExpanded()}

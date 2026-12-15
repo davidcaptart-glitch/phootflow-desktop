@@ -1,0 +1,584 @@
+"""FASHION · Simulación de tela: la prenda cosida cae sobre un cuerpo (sin Qt).
+
+Es lo que hacen los programas de patronaje 3D: las piezas del patrón, cosidas por sus costuras, se sueltan sobre un
+cuerpo con gravedad y la tela busca su sitio. Aquí:
+
+- `BodyShape`: cuerpo de colisión por talla (secciones elípticas del torso con hombros, cuello y brazos en cápsula
+  con el ángulo de la prenda). Sirve también de maniquí visible (`body_mesh`).
+- `simulate`: dinámica basada en posiciones (PBD, Jacobi vectorizado con numpy) sobre la malla gruesa de la prenda:
+  estiramiento con el largo del **patrón** (no el de la malla inicial), flexión, costuras punto-segmento entre piezas,
+  gravedad, colisión con el cuerpo y rozamiento.
+- `drape`: simula a ~14 mm, pasa la caída a la malla fina (cada vértice fino, por su punto del patrón, cae dentro de
+  un triángulo grueso de su pieza), vuelve a pegar bolsillos y etiquetas sobre su pieza y termina normales, costuras
+  y oclusión. Se guarda en caché por prenda, talla y versión: la primera vez tarda unos segundos.
+
+Las mallas que salen siguen guardando el punto del patrón de cada vértice: el diseño 2D se pinta igual en 3D.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+import os
+import zlib
+
+import cv2
+import numpy as np
+
+import fashion_garments as FG
+import fashion_mesh as FM
+
+SIM_VERSION = 1
+SIM_SPACING = 14.0
+GRAVITY = 9810.0          # mm/s²
+THICK = 3.0               # holgura de la tela sobre el cuerpo (mm)
+
+# rigidez a la flexión por material (la felpa se dobla menos que el punto fino)
+BEND = {"fleece": 0.16, "cotton_heavy": 0.11, "cotton": 0.07, "organic_cotton": 0.07, "blend_cvc": 0.06,
+        "pique": 0.08, "polyester": 0.045, "sport_knit": 0.045, "sport_mesh": 0.04, "technical": 0.05,
+        "rib": 0.12, "sport_rib": 0.1, "label": 0.3}
+
+
+# ------------------------------------------------------------------ cuerpo
+
+def _ellipse_a(circ: float, r: float) -> float:
+    """Semieje a de una elipse de perímetro `circ` con b = r·a (Ramanujan)."""
+    return circ / (math.pi * (3 * (1 + r) - math.sqrt((3 + r) * (1 + 3 * r))))
+
+
+class BodyShape:
+    """Cuerpo de colisión. Y arriba, Z hacia delante, X = izquierda de quien lo lleva; el punto alto del hombro
+    (HPS) queda a la altura `hps` (el largo de la prenda, cuyo bajo está en y = 0)."""
+
+    def __init__(self, size: str, hps: float, arm_angle: float):
+        sizes = list(FG.SIZES)
+        k = sizes.index(size) - sizes.index("M") if size in sizes else 0
+        self.hps = float(hps)
+        self.neck_r = 58.0 + 1.5 * k
+        self.sh_half = 220.0 + 7.0 * k                        # medio ancho de hombros (acromion)
+        self.drop = 52.0                                      # caída del hombro desde el cuello
+        chest, waist, hip = 960 + 40 * k, 820 + 44 * k, 980 + 40 * k
+        H = self.hps
+        rows = [  # (y, a, b, c)
+            (H - 30, self.sh_half - 18, 92.0, -8.0),
+            (H - 110, self.sh_half - 30, 108.0, -2.0),
+            (H - 190, _ellipse_a(chest * 0.99, 0.66), _ellipse_a(chest * 0.99, 0.66) * 0.66, 6.0),
+            (H - 280, _ellipse_a(chest, 0.70), _ellipse_a(chest, 0.70) * 0.70, 10.0),
+            (H - 450, _ellipse_a(waist, 0.74), _ellipse_a(waist, 0.74) * 0.74, 4.0),
+            (H - 620, _ellipse_a(hip * 0.97, 0.70), _ellipse_a(hip * 0.97, 0.70) * 0.70, -2.0),
+            (H - 720, _ellipse_a(hip, 0.68), _ellipse_a(hip, 0.68) * 0.68, -4.0),
+            (H - 1100, _ellipse_a(hip, 0.68), _ellipse_a(hip, 0.68) * 0.68, -4.0),
+        ]
+        self.rows = np.array(rows[::-1], float)               # de abajo arriba para np.interp
+        al = math.radians(arm_angle)
+        self.arm_r0, self.arm_r1, self.arm_len = 54.0 + 1.5 * k, 31.0 + 0.8 * k, 700.0
+        self.arms = []
+        for s in (1.0, -1.0):
+            J = np.array([s * (self.sh_half - 46.0), H - self.drop - 44.0, -6.0])
+            d = np.array([s * math.cos(al), -math.sin(al), 0.0])
+            self.arms.append((J, d))
+        self.neck_c = np.array([0.0, 0.0, -12.0])
+        self.head_c = np.array([0.0, H + 150.0, 4.0])
+        self.head_r = np.array([78.0, 112.0, 96.0])          # semiejes (ancho, alto, fondo)
+
+    # --- forma
+    def section(self, y):
+        r = self.rows
+        return (np.interp(y, r[:, 0], r[:, 1]), np.interp(y, r[:, 0], r[:, 2]), np.interp(y, r[:, 0], r[:, 3]))
+
+    def top(self, x, z):
+        """Altura de la superficie de arriba (hombros) en (x, z)."""
+        ax = np.abs(x)
+        t = np.clip((ax - self.neck_r) / (self.sh_half - self.neck_r), 0.0, 1.4)
+        y = self.hps - self.drop * t ** 1.25
+        return y - 34.0 * np.clip((z + 6.0) / 100.0, -1.2, 1.2) ** 2
+
+    def arm_radius(self, s):
+        return self.arm_r0 + (self.arm_r1 - self.arm_r0) * np.clip(s / self.arm_len, 0.0, 1.0)
+
+    # --- colisión: devuelve posiciones corregidas y quién tocó
+    def project(self, p: np.ndarray, thick: float = THICK, grow: float = 1.0) -> tuple[np.ndarray, np.ndarray]:
+        """`grow` < 1 encoge el cuerpo (al vestirlo crece dentro de la prenda, sin choques al empezar)."""
+        p = p.copy()
+        hit = np.zeros(len(p), bool)
+        x, y, z = p[:, 0], p[:, 1], p[:, 2]
+        a, b, c = self.section(y)
+        a, b = a * grow + thick, b * grow + thick
+        rr = np.sqrt((x / a) ** 2 + ((z - c) / b) ** 2)
+        yt = self.top(x, z) - (1.0 - grow) * 120.0 + thick
+        ins = (rr < 1.0) & (y < yt)
+        if ins.any():
+            i = np.nonzero(ins)[0]
+            s = 1.0 / np.maximum(rr[i], 1e-6)
+            px, pz = x[i] * s, c[i] + (z[i] - c[i]) * s
+            d_rad = np.hypot(px - x[i], pz - z[i])
+            d_up = yt[i] - y[i]
+            up = d_up < d_rad
+            p[i[up], 1] = yt[i[up]]
+            j = i[~up]
+            p[j, 0], p[j, 2] = px[~up], pz[~up]
+            hit[i] = True
+        # cuello
+        nx, nz = p[:, 0] - self.neck_c[0], p[:, 2] - self.neck_c[2]
+        dn = np.hypot(nx, nz)
+        rn = self.neck_r * grow + thick
+        inn = (dn < rn) & (p[:, 1] > self.hps - 90) & (p[:, 1] < self.hps + 160)
+        if inn.any():
+            s = rn / np.maximum(dn[inn], 1e-6)
+            p[inn, 0] = self.neck_c[0] + nx[inn] * s
+            p[inn, 2] = self.neck_c[2] + nz[inn] * s
+            hit |= inn
+        # cabeza (elipsoide): sostiene la capucha
+        hr = self.head_r * grow + thick
+        u = (p - self.head_c) / hr
+        du = np.sqrt(np.einsum("ij,ij->i", u, u))
+        inh = du < 1.0
+        if inh.any():
+            p[inh] = self.head_c + u[inh] / np.maximum(du[inh], 1e-6)[:, None] * hr
+            hit |= inh
+        # brazos
+        for J, d in self.arms:
+            v = p - J
+            s = np.clip(v @ d, 0.0, self.arm_len)
+            q = J + np.outer(s, d)
+            w = p - q
+            dist = np.linalg.norm(w, axis=1)
+            rad = self.arm_radius(s) * grow + thick
+            ina = dist < rad
+            if ina.any():
+                p[ina] = q[ina] + w[ina] / np.maximum(dist[ina], 1e-6)[:, None] * rad[ina][:, None]
+                hit |= ina
+        return p, hit
+
+    # --- maniquí visible
+    def mesh(self, y_bottom: float) -> dict:
+        parts = []
+        nth, nyy = 56, 40
+        th = np.linspace(0, 2 * math.pi, nth)
+        ys = np.linspace(y_bottom, self.hps + 4, nyy)
+        tt, yy = np.meshgrid(th, ys)
+        a, b, c = self.section(yy)
+        x = a * np.sin(tt)
+        z = c + b * np.cos(tt)
+        y = np.minimum(yy, self.top(x, z) - 2.0)
+        parts.append((np.stack([x.ravel(), y.ravel(), z.ravel()], 1), FM._grid(nth, nyy)))
+        # cuello
+        ys = np.linspace(self.hps - 80, self.hps + 110, 6)
+        tt, yy = np.meshgrid(th, ys)
+        r = self.neck_r - 3
+        parts.append((np.stack([r * np.sin(tt).ravel(), yy.ravel(), self.neck_c[2] + r * np.cos(tt).ravel()], 1),
+                      FM._grid(nth, 6)))
+        # brazos
+        for J, d in self.arms:
+            e1 = FM._unit(np.cross(d, [0, 0, 1.0]))
+            e2 = np.cross(d, e1)
+            ss = np.linspace(0, self.arm_len * 0.42, 12)
+            tt, sv = np.meshgrid(th, ss)
+            rad = self.arm_radius(sv) - 3
+            pos = (J + sv.ravel()[:, None] * d + (rad * np.cos(tt)).ravel()[:, None] * e1
+                   + (rad * np.sin(tt)).ravel()[:, None] * e2)
+            parts.append((pos, FM._grid(nth, 12)))
+            end = J + d * self.arm_len * 0.42
+            rr = self.arm_radius(self.arm_len * 0.42) - 3
+            ring = end + (rr * np.cos(th[:-1]))[:, None] * e1 + (rr * np.sin(th[:-1]))[:, None] * e2
+            parts.append((np.concatenate([end[None], ring]),
+                          np.array([[0, 1 + i, 1 + (i + 1) % (nth - 1)] for i in range(nth - 1)])))
+        pos_all, tri_all, off = [], [], 0
+        for pos, tri in parts:
+            pos_all.append(pos)
+            tri_all.append(tri + off)
+            off += len(pos)
+        pos = np.concatenate(pos_all)
+        tri = np.concatenate(tri_all)
+        # que las normales miren hacia fuera
+        cen = pos[tri].mean(axis=1)
+        n = np.cross(pos[tri[:, 1]] - pos[tri[:, 0]], pos[tri[:, 2]] - pos[tri[:, 0]])
+        axis = np.stack([np.zeros(len(cen)), cen[:, 1], np.full(len(cen), -6.0)], 1)
+        if np.mean(np.sum(n * (cen - axis), axis=1) > 0) < 0.5:
+            tri = tri[:, ::-1]
+        return {"pos": pos, "tri": tri, "nrm": FM.vertex_normals(pos, tri)}
+
+
+# ------------------------------------------------------------------ restricciones
+
+def _edges(tri: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """(aristas únicas E×2, pares de vértices opuestos de triángulos vecinos B×2)."""
+    e = np.concatenate([tri[:, [0, 1]], tri[:, [1, 2]], tri[:, [2, 0]]])
+    opp = np.concatenate([tri[:, 2], tri[:, 0], tri[:, 1]])
+    key = np.sort(e, axis=1)
+    k = key[:, 0].astype(np.int64) * 10_000_000 + key[:, 1]
+    order = np.argsort(k, kind="stable")
+    ks = k[order]
+    uniq, first = np.unique(ks, return_index=True)
+    edges = key[order][first]
+    # aristas compartidas por dos triángulos → flexión entre sus vértices opuestos
+    dup = np.nonzero(ks[1:] == ks[:-1])[0]
+    bend = np.stack([opp[order][dup], opp[order][dup + 1]], 1)
+    return edges, bend
+
+
+def _sewing(starts, nbs, pos, pids, skip) -> np.ndarray:
+    """Costuras: cada vértice del borde de una pieza que cae sobre el borde de otra queda atado a ese segmento.
+    Devuelve filas (vértice, s0, s1, t)."""
+    bv, segs = [], []
+    for k, (st, nb) in enumerate(zip(starts, nbs)):
+        if pids[k] in skip:
+            continue
+        idx = st + np.arange(nb)
+        bv.append(np.stack([idx, np.full(nb, k)], 1))
+        segs.append(np.stack([idx, st + (np.arange(nb) + 1) % nb, np.full(nb, k)], 1))
+    bv = np.concatenate(bv)
+    segs = np.concatenate(segs)
+    a, b = pos[segs[:, 0]], pos[segs[:, 1]]
+    ab = b - a
+    L2 = np.maximum(np.sum(ab * ab, axis=1), 1e-12)
+    out = []
+    for i in range(0, len(bv), 512):
+        q = pos[bv[i:i + 512, 0]]
+        t = np.clip(np.einsum("qsk,sk->qs", q[:, None, :] - a[None], ab) / L2[None], 0, 1)
+        d = np.linalg.norm(q[:, None, :] - (a[None] + ab[None] * t[..., None]), axis=2)
+        # con su propia pieza solo lejos en el contorno (bajo brazo, cierre de puños), nunca con sus vecinos
+        same = bv[i:i + 512, 1][:, None] == segs[None, :, 2]
+        k = bv[i:i + 512, 1]
+        nbk = np.asarray(nbs)[k][:, None]
+        pos_v = bv[i:i + 512, 0][:, None] - np.asarray(starts)[k][:, None]
+        pos_s = segs[None, :, 0] - np.asarray(starts)[segs[None, :, 2]]
+        cyc = np.abs(pos_v - pos_s)
+        cyc = np.minimum(cyc, nbk - cyc)
+        d[same & (cyc < 4)] = np.inf
+        j = np.argmin(d, axis=1)
+        ok = d[np.arange(len(j)), j] < 0.8
+        for r in np.nonzero(ok)[0]:
+            out.append((bv[i + r, 0], segs[j[r], 0], segs[j[r], 1], t[r, j[r]]))
+    return np.array(out, float).reshape(-1, 4)
+
+
+def _scatter(n: int, idx: np.ndarray, vals: np.ndarray) -> np.ndarray:
+    return np.stack([np.bincount(idx, weights=vals[:, k], minlength=n) for k in range(3)], 1)
+
+
+# ------------------------------------------------------------------ simulación
+
+def _colors(verts: list[np.ndarray]) -> np.ndarray:
+    """Color de cada restricción (filas de vértices) tal que dos del mismo color no comparten vértice."""
+    n = len(verts[0])
+    used: dict[int, int] = {}                    # vértice → máscara de colores usados
+    col = np.empty(n, np.int32)
+    rows = np.stack(verts, 1).tolist()
+    for r, vs in enumerate(rows):
+        m = 0
+        for v in vs:
+            m |= used.get(v, 0)
+        c = 0
+        while m >> c & 1:
+            c += 1
+        col[r] = c
+        bit = 1 << c
+        for v in vs:
+            used[v] = used.get(v, 0) | bit
+    return col
+
+
+def simulate(mesh: dict, defn: dict, body: BodyShape, seconds: float = 2.0, substeps_per_s: int = 450,
+             iters: int = 1, progress=None, report: dict | None = None) -> dict:
+    """Deja caer la malla (gruesa) sobre el cuerpo. Devuelve {pieza: posiciones}.
+
+    Gauss-Seidel por colores: las restricciones de un mismo color no comparten vértice y se resuelven juntas, sin
+    promediar (converge mucho más rápido que Jacobi y la tela no se estira como goma)."""
+    pids = [pid for pid, pc in mesh["pieces"].items() if _simulated(pc)]
+    starts, nbs, X = [], [], []
+    off = 0
+    E_all, Er_all, Ek_all, Ec_all = [], [], [], []
+    for pid in pids:
+        pc = mesh["pieces"][pid]
+        starts.append(off)
+        nbs.append(_nb(pc))
+        X.append(pc["pos"])
+        e, b = _edges(pc["tri"])
+        rest_e = np.linalg.norm(pc["uv"][e[:, 0]] - pc["uv"][e[:, 1]], axis=1)
+        if pc["draft"] == "band":                 # el canalé se cose estirado: su reposo es como queda puesto
+            rest_e = np.maximum(rest_e, 0.97 * np.linalg.norm(pc["pos"][e[:, 0]] - pc["pos"][e[:, 1]], axis=1))
+        mat = pc.get("default_material") or defn.get("default_material", "cotton")
+        kb = BEND.get(mat, 0.07)
+        rest_b = np.linalg.norm(pc["uv"][b[:, 0]] - pc["uv"][b[:, 1]], axis=1)
+        ks = 0.6 if mat in ("rib", "sport_rib") else 1.0     # el canalé cede
+        E_all += [e + off, b + off]
+        Er_all += [rest_e, rest_b]
+        Ek_all += [np.full(len(e), ks), np.full(len(b), kb)]
+        Ec_all += [np.full(len(e), 0.3), np.full(len(b), 0.15)]   # encoger (arrugarse) cuesta menos
+        off += len(pc["pos"])
+    N = off
+    x = np.concatenate(X).astype(float)
+    E = np.concatenate(E_all)
+    rest = np.concatenate(Er_all)
+    kk = np.concatenate(Ek_all)
+    kc = np.concatenate(Ec_all) * kk
+    sew = _sewing(starts, nbs, x, pids, set())
+    sv = sew[:, 0].astype(int)
+    s0, s1, st = sew[:, 1].astype(int), sew[:, 2].astype(int), sew[:, 3]
+    # grupos por color
+    ce = _colors([E[:, 0], E[:, 1]])
+    groups_e = [np.nonzero(ce == c)[0] for c in range(ce.max() + 1)]
+    cs_ = _colors([sv, s0, s1])
+    groups_s = [np.nonzero(cs_ == c)[0] for c in range(cs_.max() + 1)]
+    xp = x.copy()
+    v = np.zeros_like(x)
+    nsub = max(20, int(seconds * substeps_per_s))
+    dt = 1.0 / substeps_per_s
+    g = np.array([0.0, -GRAVITY, 0.0]) * dt * dt
+    g0 = 0.55
+    _, hit0 = body.project(x, 0.0, 1.0)
+    for gg in np.linspace(0.3, 1.0, 50):                     # el cuerpo más pequeño que aún no toca la tela
+        if not body.project(x, THICK, gg)[1].any():
+            g0 = gg
+        else:
+            break
+    grow_steps = int(nsub * 0.35)
+    vmax = 1500.0 * dt
+    hit = hit0
+    for step in range(nsub):
+        grow = g0 + (1.0 - g0) * min(1.0, step / max(grow_steps, 1))
+        # sin gravedad mientras el cuerpo crece dentro de la prenda; luego entra poco a poco
+        gf = min(1.0, max(0.0, (step - grow_steps) / max(nsub * 0.1, 1)))
+        xp[:] = x
+        x = x + v * dt + g * gf
+        for _ in range(iters):
+            for idx in groups_e:
+                i, j = E[idx, 0], E[idx, 1]
+                d = x[j] - x[i]
+                L = np.sqrt(np.einsum("ij,ij->i", d, d))
+                C = L - rest[idx]
+                k = np.where(C > 0, kk[idx], kc[idx])
+                corr = (0.5 * k * C / np.maximum(L, 1e-9))[:, None] * d
+                x[i] += corr
+                x[j] -= corr
+            for idx in groups_s:
+                a, b0, b1, t = sv[idx], s0[idx], s1[idx], st[idx]
+                q = x[b0] * (1 - t)[:, None] + x[b1] * t[:, None]
+                cs = (x[a] - q) / (1.0 + (1 - t) ** 2 + t ** 2)[:, None]
+                x[a] -= cs
+                x[b0] += cs * (1 - t)[:, None]
+                x[b1] += cs * t[:, None]
+        x, hit = body.project(x, THICK, grow)
+        dx = x - xp
+        sp = np.linalg.norm(dx, axis=1)
+        fast = sp > vmax
+        if fast.any():
+            dx[fast] *= (vmax / sp[fast])[:, None]
+        v = dx / dt
+        v *= 0.98
+        v[hit] *= 0.2                                       # rozamiento con el cuerpo
+        if progress and step % 10 == 0:
+            progress(step / nsub)
+    if report is not None:
+        q = x[s0] * (1 - st)[:, None] + x[s1] * st[:, None]
+        gap = np.linalg.norm(x[sv] - q, axis=1)
+        report.update(start_inside=float(hit0.mean()), grow0=float(g0), seam_max=float(gap.max()),
+                      seam_p95=float(np.percentile(gap, 95)), body_hits=float(hit.mean()),
+                      colors=(len(groups_e), len(groups_s)))
+    out = {}
+    for k_, pid in enumerate(pids):
+        out[pid] = x[starts[k_]:starts[k_] + len(mesh["pieces"][pid]["pos"])]
+    return out
+
+
+def _simulated(pc: dict) -> bool:
+    """Bolsillos y etiquetas van pegados a su pieza; el cuello polo (doblado) sigue al escote sin simularse."""
+    return pc["draft"] != "patch" and pc.get("role") != "collar"
+
+
+def _nb(pc: dict) -> int:
+    """Cuántos vértices del principio son el contorno (triangulate los pone primero y en orden)."""
+    ids = set()
+    for v in pc["edge_idx"].values():
+        ids.update(v)
+    return max(ids) + 1
+
+
+# ------------------------------------------------------------------ de la malla gruesa a la fina
+
+def _locate(uv_c: np.ndarray, tri_c: np.ndarray, uv_f: np.ndarray, px: float = 1.0):
+    """Para cada punto fino: (triángulo grueso, coordenadas baricéntricas), con una trama de ids."""
+    lo = np.minimum(uv_c.min(axis=0), uv_f.min(axis=0)) - 4
+    hi = np.maximum(uv_c.max(axis=0), uv_f.max(axis=0)) + 4
+    w, h = (np.ceil((hi - lo) / px).astype(int) + 1)
+    ids = np.full((h, w), -1, np.int32)
+    q = np.round((uv_c - lo) / px * 16).astype(np.int32)
+    for t, (a, b, c) in enumerate(tri_c):
+        cv2.fillConvexPoly(ids, q[[a, b, c]], int(t), cv2.LINE_8, 4)
+    mask = (ids < 0).astype(np.uint8)
+    if mask.any():
+        _, lab = cv2.distanceTransformWithLabels(mask, cv2.DIST_L2, 5, labelType=cv2.DIST_LABEL_PIXEL)
+        zy, zx = np.nonzero(mask == 0)
+        src = np.zeros(lab.max() + 1, np.int32)
+        src[lab[zy, zx]] = ids[zy, zx]
+        ids = np.where(ids < 0, src[lab], ids)
+    ij = np.clip(np.round((uv_f - lo) / px).astype(int), 0, [w - 1, h - 1])
+    t = ids[ij[:, 1], ij[:, 0]]
+    A, B, C = uv_c[tri_c[t, 0]], uv_c[tri_c[t, 1]], uv_c[tri_c[t, 2]]
+    v0, v1, v2 = B - A, C - A, uv_f - A
+    den = v0[:, 0] * v1[:, 1] - v1[:, 0] * v0[:, 1]
+    den = np.where(np.abs(den) < 1e-12, 1e-12, den)
+    l1 = (v2[:, 0] * v1[:, 1] - v1[:, 0] * v2[:, 1]) / den
+    l2 = (v0[:, 0] * v2[:, 1] - v2[:, 0] * v0[:, 1]) / den
+    bc = np.clip(np.stack([1 - l1 - l2, l1, l2], 1), 0.0, None)   # fuera del triángulo: al punto más cercano
+    bc /= np.maximum(bc.sum(axis=1, keepdims=True), 1e-9)
+    return t, bc
+
+
+def _interp(pos_c, tri_c, t, bc):
+    return np.einsum("nk,nkd->nd", bc, pos_c[tri_c[t]])
+
+
+def add_folds(mesh: dict, defn: dict, amount: float = 0.6) -> None:
+    """Arrugas finas sobre la caída simulada (la malla de simulación es gruesa para pliegues pequeños): las mismas
+    alturas que en `fashion_mesh`, por la normal ya caída y apagadas junto a las costuras."""
+    m = mesh["measures"]
+    stiff = FM.STIFFNESS.get(defn.get("default_material", "cotton"), 1.0)
+    for pid, pc in mesh["pieces"].items():
+        p = pc["piece"]
+        seed = zlib.crc32((defn["id"] + pid).encode())
+        uv = pc["uv"]
+        if p["draft"] == "bodice":
+            h = FM._folds_bodice(uv, m, seed, p.get("role") == "front")
+        elif p["draft"] == "sleeve":
+            h = 0.55 * FM._folds_sleeve(uv, p, seed, long=p["sleeve_len"] > 380)
+        elif p["draft"] == "hood":
+            h = FM._folds_hood(uv, p, seed)
+        else:
+            continue
+        sewn = [FM.P.edge(p, n) for n in pc["sewn_edges"]]
+        if sewn:
+            t = np.clip(FM._edge_dist(uv, sewn) / 30.0, 0, 1)
+            h = h * t * t * (3 - 2 * t)
+        n = FM.vertex_normals(pc["pos"], pc["tri"])
+        pc["pos"] = pc["pos"] + n * (h * stiff * amount)[:, None]
+
+
+def transfer(coarse: dict, fine: dict, draped: dict, defn: dict | None = None, folds: float = 0.9) -> None:
+    """Lleva la caída de la malla gruesa a la fina; bolsillos y etiquetas vuelven a su pieza y el cuello polo sigue
+    al escote."""
+    init = {pid: f["pos"].copy() for pid, f in fine["pieces"].items()}
+    for pid, pos_c in draped.items():
+        c, f = coarse["pieces"][pid], fine["pieces"][pid]
+        t, bc = _locate(c["uv"], c["tri"], f["uv"])
+        f["pos"] = _interp(pos_c, c["tri"], t, bc)
+    if defn is not None and folds > 0:
+        add_folds(fine, defn, folds)
+    for pid, f in fine["pieces"].items():
+        if f.get("role") != "collar":
+            continue
+        a0 = np.concatenate([init[q] for q in draped])
+        a1 = np.concatenate([fine["pieces"][q]["pos"] for q in draped])
+        near = np.min(np.linalg.norm(a0[:, None, :] - init[pid][None, ::7, :], axis=2), axis=1) < 60.0
+        a0, a1 = a0[near], a1[near]
+        d = np.linalg.norm(init[pid][:, None, :] - a0[None], axis=2)
+        k = np.argsort(d, axis=1)[:, :10]
+        w = 1.0 / np.maximum(np.take_along_axis(d, k, 1), 1.0) ** 2
+        disp = np.einsum("nk,nkd->nd", w, (a1 - a0)[k]) / w.sum(axis=1, keepdims=True)
+        f["pos"] = init[pid] + disp
+    for pid, f in fine["pieces"].items():
+        if f["draft"] != "patch":
+            continue
+        host = fine["pieces"][f["host"]]
+        hn = FM.vertex_normals(host["pos"], host["tri"])
+        t, bc = _locate(host["uv"], host["tri"], f["uv"])
+        p = _interp(host["pos"], host["tri"], t, bc)
+        n = FM._unit(_interp(hn, host["tri"], t, bc))
+        f["pos"] = p + n * f["offset"]
+
+
+# ------------------------------------------------------------------ todo junto, con caché
+
+def cache_key(defn: dict, size: str, spacing: float) -> str:
+    raw = json.dumps([defn, size, spacing, SIM_VERSION, SIM_SPACING], sort_keys=True, default=str)
+    return f"{defn['id']}-{size}-" + hashlib.sha1(raw.encode()).hexdigest()[:12]
+
+
+def _retarget_seams(fine: dict, init: dict, snap: bool = True) -> None:
+    """Las costuras guardan el borde con el que casan como puntos 3D: tras la caída se buscan esos puntos (el vértice
+    de otra pieza que estaba allí) en su nueva posición."""
+    seams = []
+    for name, (pid, edge), target in fine["seams"]:
+        tgt = np.asarray(target, float)
+        best_d = np.full(len(tgt), np.inf)
+        best = tgt.copy()
+        for q, pos0 in init.items():
+            d = np.linalg.norm(tgt[:, None, :] - pos0[None], axis=2)
+            if q == pid:                       # costura que cierra la pieza: nunca contra su propio borde
+                d[:, fine["pieces"][pid]["edge_idx"][edge]] = np.inf
+            j = np.argmin(d, axis=1)
+            dj = d[np.arange(len(j)), j]
+            better = dj < best_d
+            best_d[better] = dj[better]
+            best[better] = fine["pieces"][q]["pos"][j[better]]
+        seams.append((name, (pid, edge), best))
+    fine["seams"] = seams
+    # separación real que dejó la simulación; luego se cierra llevando cada borde a su pareja
+    fine["sim_seam_gap"] = max((g for _, g in FM.seam_report(fine)), default=0.0)
+    if not snap:                              # de la caché: ya está cerrada
+        return
+    for name, (pid, edge), tgt in seams:
+        pc = fine["pieces"][pid]
+        ix = pc["edge_idx"][edge]
+        pc["pos"][ix] = _closest_on_polyline(pc["pos"][ix], tgt)
+
+
+def _closest_on_polyline(p: np.ndarray, line: np.ndarray) -> np.ndarray:
+    a, b = line[:-1], line[1:]
+    ab = b - a
+    L2 = np.maximum(np.sum(ab * ab, axis=1), 1e-12)
+    t = np.clip(np.einsum("pk,sk->ps", p, ab) - np.sum(a * ab, axis=1)[None], 0, None) / L2[None]
+    t = np.clip(t, 0, 1)
+    q = a[None] + ab[None] * t[..., None]
+    d = np.linalg.norm(p[:, None, :] - q, axis=2)
+    return q[np.arange(len(p)), np.argmin(d, axis=1)]
+
+
+def mannequin(mesh: dict) -> dict:
+    """Maniquí visible: el cuerpo de la simulación, hasta un poco por debajo del bajo."""
+    y0 = float(mesh["bbox"][0][1]) - 160.0
+    man = mesh["body"].mesh(y0)
+    man["floor"] = y0
+    return man
+
+
+def drape(defn: dict, size: str | None = None, spacing: float = FM.SPACING, cache_dir: str | None = None,
+          progress=None) -> dict:
+    """Malla fina de la prenda puesta sobre el cuerpo (con `mesh["body"]` para el maniquí)."""
+    size = size or defn.get("base", "M")
+    fine = FM.build(defn, size, spacing, folds=False, finish=False)
+    init = {pid: pc["pos"].copy() for pid, pc in fine["pieces"].items()}
+    fine["draped"] = True
+    arm = float(defn.get("view", {}).get("arm_angle", 45))
+    body = BodyShape(size, fine["measures"]["length"], arm)
+    path = os.path.join(cache_dir, cache_key(defn, size, spacing) + ".npz") if cache_dir else None
+    if path and os.path.exists(path):
+        try:
+            z = np.load(path)
+            for pid, pc in fine["pieces"].items():
+                pc["pos"] = z["pos_" + pid]
+                pc["ao"] = z["ao_" + pid]
+            _retarget_seams(fine, init, snap=False)
+            fine["sim_seam_gap"] = float(z["seam_gap"]) if "seam_gap" in z else fine["sim_seam_gap"]
+            FM.finalize(fine, ao=False)
+            fine["body"] = body
+            return fine
+        except (OSError, KeyError, ValueError):
+            pass
+    coarse = FM.build(defn, size, SIM_SPACING, folds=False, finish=False)
+    draped = simulate(coarse, defn, body, progress=progress)
+    transfer(coarse, fine, draped, defn)
+    _retarget_seams(fine, init)
+    FM.finalize(fine)
+    fine["body"] = body
+    if path:
+        os.makedirs(cache_dir, exist_ok=True)
+        data = {"seam_gap": np.float32(fine["sim_seam_gap"])}
+        for pid, pc in fine["pieces"].items():
+            data["pos_" + pid] = pc["pos"].astype(np.float32)
+            data["ao_" + pid] = pc["ao"].astype(np.float32)
+        tmp = path + ".tmp.npz"
+        np.savez_compressed(tmp, **data)
+        os.replace(tmp, path)
+    return fine

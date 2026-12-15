@@ -1,0 +1,101 @@
+"""Acciones de Graphics. Las funciones las pone `GraphicsView.action_handlers()` (graphics.py).
+
+`via="menu"`: la tecla la lleva la acción del menú (Archivo, Edición, Ver…), que la toma de aquí.
+"""
+from actions.registry import Action, register_all
+
+E = "graphics"
+
+
+def _a(aid, name, keys=(), **kw):
+    return Action("graphics." + aid, E, name, keys=tuple(keys), **kw)
+
+
+def _doc(aid, name, keys=(), **kw):
+    """Cambia el diseño y pasa por el historial (Ctrl+Z lo deshace)."""
+    return _a(aid, name, keys, effect="document", undo="history", **kw)
+
+
+def _tool(aid, name, keys, kw=""):
+    return _a("tool." + aid, name, keys, kind="tool", keywords="herramienta " + kw)
+
+
+def _nudge(aid, name, keys, palette=False):
+    return _doc("nudge." + aid, name, keys, kind="nudge", repeat=True, palette=palette)
+
+
+def _gesture(aid, text, name):
+    return _a("gesture." + aid, name, (text,), kind="gesture", effect="none", palette=False)
+
+
+ACTIONS = [
+    # Archivo y Edición (teclas en el menú)
+    _a("file.save", "Guardar", ("Ctrl+S",), via="menu", effect="disk", keywords="guardar diseño"),
+    _a("file.export", "Exportar…", ("Ctrl+E",), via="menu", effect="disk",
+       keywords="exportar png jpg pdf svg imprenta video gif"),
+    _doc("edit.undo", "Deshacer", ("Ctrl+Z",), via="menu", undo="none", keywords="atras"),
+    _doc("edit.redo", "Rehacer", ("Ctrl+Y", "Ctrl+Shift+Z"), via="menu", undo="none"),
+    _a("edit.copy", "Copiar (también al portapapeles de Windows, como imagen)", ("Ctrl+C",), effect="none"),
+    _doc("edit.cut", "Cortar", ("Ctrl+X",)),
+    _doc("edit.paste", "Pegar: elementos, imagen, archivos o texto", ("Ctrl+V",)),
+    _doc("edit.duplicate", "Duplicar", ("Ctrl+D",)),
+    _doc("edit.delete", "Eliminar", ("Delete", "Backspace"), keywords="borrar quitar suprimir"),
+    _a("edit.select_all", "Seleccionar todo", ("Ctrl+A",)),
+    _a("edit.escape", "Soltar la selección / volver a Selección", ("Escape",), palette=False),
+    # Objeto
+    _doc("object.group", "Agrupar", ("Ctrl+G",)),
+    _doc("object.ungroup", "Desagrupar", ("Ctrl+Shift+G",)),
+    _doc("object.lock", "Bloquear o desbloquear", ("Ctrl+Shift+L",), keywords="candado fijar"),
+    _doc("arrange.forward", "Traer adelante", ("Ctrl+]", "Ctrl+Up"), keywords="orden capa subir"),
+    _doc("arrange.backward", "Enviar atrás", ("Ctrl+[", "Ctrl+Down"), keywords="orden capa bajar"),
+    _doc("arrange.front", "Traer al frente", ("Ctrl+Shift+]", "Ctrl+Shift+Up"), keywords="orden capa arriba"),
+    _doc("arrange.back", "Enviar al fondo", ("Ctrl+Shift+[", "Ctrl+Shift+Down"), keywords="orden capa abajo"),
+    # Texto
+    _doc("text.bold", "Negrita (en el cuadro de texto: lo seleccionado)", ("Ctrl+B",), keywords="letra"),
+    _doc("text.italic", "Cursiva", ("Ctrl+I",), keywords="letra"),
+    _doc("text.underline", "Subrayado", ("Ctrl+U",), keywords="letra"),
+    _doc("text.upper", "Mayúsculas", ("Ctrl+Shift+K",), keywords="letra"),
+    _doc("text.bigger", "Letra más grande", ("Ctrl+>",), repeat=True, keywords="tamaño fuente"),
+    _doc("text.smaller", "Letra más pequeña", ("Ctrl+<",), repeat=True, keywords="tamaño fuente"),
+    _doc("text.outline", "Crear contornos del texto", ("Ctrl+Shift+O",), via="menu",
+         keywords="convertir trazado vector"),
+    # Ver y Ventana
+    _a("view.zoom_in", "Acercar", ("Ctrl++", "Ctrl+="), keywords="zoom"),
+    _a("view.zoom_out", "Alejar", ("Ctrl+-",), keywords="zoom"),
+    _a("view.fit", "Encajar la página", ("Ctrl+0",), via="menu", keywords="zoom ajustar"),
+    _a("view.actual", "Tamaño real (100 %)", ("Ctrl+1",), via="menu", keywords="zoom"),
+    _a("view.grid", "Retícula y guías…", ("Ctrl+'",), via="menu", kind="panel", keywords="columnas margen"),
+    _a("view.page_grid", "Páginas en cuadrícula", ("Ctrl+Shift+P",), via="menu", kind="panel",
+       keywords="ordenar paginas"),
+    _a("view.fullscreen", "Pantalla completa", ("F11",), via="menu", kind="toggle"),
+    _a("window.layer_info", "Información de la capa", ("Ctrl+Shift+I",), via="menu", kind="panel",
+       keywords="ficha"),
+    _a("help.shortcuts", "Atajos de teclado", ("?",), via="menu", kind="panel", keywords="ayuda teclas"),
+    # Herramientas
+    _tool("select", "Selección", ("V",), "mover flecha"),
+    _tool("direct", "Selección directa (nodos)", ("A",), "nodos puntos"),
+    _tool("pen", "Pluma", ("P",), "bezier trazado curva"),
+    _tool("text", "Texto", ("T",), "escribir"),
+    _tool("rect", "Rectángulo", ("R", "M"), "forma cuadrado"),
+    _tool("ellipse", "Círculo / elipse", ("C", "L"), "forma circulo"),
+    _tool("hand", "Mano", ("H",), "mover vista"),
+    _tool("zoom", "Zoom", ("Z",), "lupa"),
+    # Mover lo elegido
+    _nudge("left", "Mover 1 px (Mayús: 10)", ("Left",)),
+    _nudge("right", "Mover a la derecha 1 px", ("Right",)),
+    _nudge("up", "Mover arriba 1 px", ("Up",)),
+    _nudge("down", "Mover abajo 1 px", ("Down",)),
+    _nudge("left10", "Mover a la izquierda 10 px", ("Shift+Left",)),
+    _nudge("right10", "Mover a la derecha 10 px", ("Shift+Right",)),
+    _nudge("up10", "Mover arriba 10 px", ("Shift+Up",)),
+    _nudge("down10", "Mover abajo 10 px", ("Shift+Down",)),
+    # Ratón (solo ayuda)
+    _gesture("alt_drag", "Alt+arrastrar", "Duplicar arrastrando"),
+    _gesture("wheel", "Rueda", "Desplazar (Mayús: en horizontal)"),
+    _gesture("ctrl_wheel", "Ctrl+rueda", "Zoom"),
+    _gesture("space_drag", "Espacio+arrastrar", "Mover la vista"),
+    _gesture("double_click", "Doble clic", "Escribir en un texto · recortar una foto"),
+    _gesture("shift_scale", "Mayús al escalar", "Libera o fija la proporción"),
+]
+
+register_all(ACTIONS)

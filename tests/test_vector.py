@@ -16,11 +16,13 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 app = QApplication.instance() or QApplication([])
 
 from PySide6.QtCore import QPoint, Qt  # noqa: E402
+from PySide6.QtWidgets import QTreeWidget  # noqa: E402
 from PySide6.QtGui import QColor  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 
 import vector_bool as VB  # noqa: E402
 import vector_paint as VP  # noqa: E402
+import vector_snap as VSN  # noqa: E402
 import vector_canvas as VC  # noqa: E402
 import vector_geom as VG  # noqa: E402
 import vector_history as VH  # noqa: E402
@@ -28,6 +30,12 @@ import vector_model as VM  # noqa: E402
 import vector_ops as VO  # noqa: E402
 import vector_render as VR  # noqa: E402
 import vector_svg as VS  # noqa: E402
+
+
+def _plain(doc):
+    """Sin reglas ni imán: las pruebas del lienzo hacen clic en coordenadas exactas cerca del borde."""
+    doc["view"].update(rulers=False, snap=False)
+    return doc
 
 
 def _doc(*nodes):
@@ -346,7 +354,7 @@ class CanvasTest(unittest.TestCase):
     def setUp(self):
         self.c = VC.VectorCanvas()
         self.c.resize(800, 600)
-        self.doc = VM.new_document(400, 300)
+        self.doc = _plain(VM.new_document(400, 300))
         self.h = VH.History()
         self.c.set_document(self.doc, self.h)
         self.c.zoom, self.c.pan = 1.0, [0.0, 0.0]
@@ -549,7 +557,7 @@ class TextToolTest(unittest.TestCase):
         c = VC.VectorCanvas()
         c.resize(800, 600)
         c.show()
-        doc = VM.new_document(400, 300)
+        doc = _plain(VM.new_document(400, 300))
         c.set_document(doc, VH.History())
         c.zoom, c.pan = 1.0, [0.0, 0.0]
         c.set_tool("text")
@@ -657,7 +665,7 @@ class GradientTest(unittest.TestCase):
         c = VC.VectorCanvas()
         c.resize(800, 600)
         c.show()
-        doc = VM.new_document(400, 300)
+        doc = _plain(VM.new_document(400, 300))
         c.set_document(doc, VH.History())
         c.zoom, c.pan = 1.0, [0.0, 0.0]
         r = VM.rect(0, 0, 200, 100)
@@ -685,6 +693,333 @@ class GradientTest(unittest.TestCase):
         c.history.undo()
         self.assertEqual(r["style"]["fill"], "#F50D8A")
         c.close()
+
+
+
+class SnapGuidesTest(unittest.TestCase):
+    def _doc(self):
+        d = VM.new_document(400, 300)
+        d["artboards"][0].update(x=0, y=0)
+        a = VM.rect(100, 100, 50, 50)
+        p = VM.path([{"nodes": [VM.corner(10, 200), VM.corner(60, 250)], "closed": False}], VM.style())
+        VM.layers(d)[0]["children"] += [a, p]
+        d["guides"] = [VM.guide("x", 333), VM.guide("y", 77)]
+        return d, a, p
+
+    def test_snap_point_lines_grid(self):
+        d, a, p = self._doc()
+        t = VSN.targets(d)
+        self.assertEqual(VSN.snap_point(t, 61, 248, 4)[:2], (60.0, 250.0))  # nodo de un trazado
+        x, y, lines, mark = VSN.snap_point(t, 150.5, 99, 4)
+        self.assertEqual((x, y), (150.0, 100.0))  # esquina de la caja del rectángulo
+        x, y, lines, _ = VSN.snap_point(t, 331, 222, 4)
+        self.assertEqual((x, y), (333, 222))  # guía vertical
+        self.assertIn(("x", 333), lines)
+        # un nodo que se mueve no se pega a sí mismo (al mover nodos no cuentan las cajas: el lienzo usa boxes=False)
+        tn = VSN.targets(d, boxes=False)
+        self.assertEqual(VSN.snap_point(tn, 61, 248, 4, frozenset({(p["id"], 0, 1)}))[:2], (61, 248))
+        d["view"]["snap_grid"] = True
+        d["view"]["snap_points"] = False
+        t = VSN.targets(d)
+        self.assertEqual(VSN.snap_point(t, 23.7, 196.2, 2)[:2], (20.0, 200.0))
+        d["view"]["guides"] = False  # guías ocultas: no pegan
+        self.assertNotIn(333, VSN.targets(d).xs)
+        d["view"]["snap"] = False
+        self.assertEqual(VSN.snap_point(VSN.targets(d), 61, 248, 4)[:2], (61, 248))
+
+    def test_snap_delta_box_and_grab(self):
+        d, a, p = self._doc()
+        t = VSN.targets(d, [a["id"]])
+        box = (100, 100, 150, 150)
+        dx, dy, lines, _ = VSN.snap_delta(t, box, 181, 0.5, 4)  # borde derecho a la guía x=333
+        self.assertEqual((dx, dy), (183, 0))
+        dx, dy, _, mark = VSN.snap_delta(t, box, -88, 101, 4, grab=(150, 150))  # esquina al nodo (60, 250)
+        self.assertEqual((dx, dy, mark), (-90, 100, (60.0, 250.0)))
+        self.assertTrue(all(k is None or k[0] != a["id"] for k in t.keys))  # lo que se mueve no cuenta
+
+    def test_ruler_steps(self):
+        for z in (0.01, 0.2, 1, 3.3, 17, 250):
+            step, parts = VSN.ruler_steps(z)
+            self.assertGreaterEqual(step * z, 63.9)
+            self.assertLess(step * z, 64 * 2.6)
+            self.assertGreaterEqual(step / parts * z, 5 if parts > 1 else 0)
+        self.assertEqual(VSN.fmt(-0.0, 1), "0")
+        self.assertEqual(VSN.fmt(2.5, 0.5), "2.5")
+
+    def test_guides_from_ruler_move_delete_undo(self):
+        c = VC.VectorCanvas()
+        c.resize(800, 600)
+        c.show()
+        doc = VM.new_document(400, 300)
+        doc["view"]["snap"] = False
+        h = VH.History()
+        c.set_document(doc, h)
+        c.zoom, c.pan = 1.0, [0.0, 0.0]
+        doc["artboards"][0].update(x=0, y=0)
+        # de la regla de arriba sale una guía horizontal
+        QTest.mousePress(c, Qt.LeftButton, Qt.NoModifier, QPoint(300, 10))
+        for y in (40, 90, 120):
+            QTest.mouseMove(c, QPoint(300, y))
+        QTest.mouseRelease(c, Qt.LeftButton, Qt.NoModifier, QPoint(300, 120))
+        self.assertEqual([(g["axis"], g["pos"]) for g in doc["guides"]], [("y", 120.0)])
+        # de la izquierda, una vertical; se mueve con la selección y se quita soltándola en la regla
+        QTest.mousePress(c, Qt.LeftButton, Qt.NoModifier, QPoint(8, 300))
+        QTest.mouseMove(c, QPoint(100, 300))
+        QTest.mouseMove(c, QPoint(250, 300))
+        QTest.mouseRelease(c, Qt.LeftButton, Qt.NoModifier, QPoint(250, 300))
+        self.assertEqual(doc["guides"][1]["pos"], 250.0)
+        QTest.mousePress(c, Qt.LeftButton, Qt.NoModifier, QPoint(251, 400))
+        QTest.mouseMove(c, QPoint(200, 400))
+        QTest.mouseMove(c, QPoint(180, 400))
+        QTest.mouseRelease(c, Qt.LeftButton, Qt.NoModifier, QPoint(180, 400))
+        self.assertEqual(doc["guides"][1]["pos"], 180.0)
+        QTest.mousePress(c, Qt.LeftButton, Qt.NoModifier, QPoint(180, 400))
+        QTest.mouseMove(c, QPoint(60, 400))
+        QTest.mouseMove(c, QPoint(10, 400))
+        QTest.mouseRelease(c, Qt.LeftButton, Qt.NoModifier, QPoint(10, 400))
+        self.assertEqual(len(doc["guides"]), 1)
+        h.undo()
+        self.assertEqual(doc["guides"][1]["pos"], 180.0)
+        h.undo()
+        h.undo()
+        self.assertEqual(len(doc["guides"]), 1)
+        c.guides_from_selection()  # sin nada elegido: bordes y centro de la mesa
+        self.assertEqual(len(doc["guides"]), 7)
+        c.close()
+
+    def test_snap_while_drawing(self):
+        c = VC.VectorCanvas()
+        c.resize(800, 600)
+        c.show()
+        doc = VM.new_document(400, 300)
+        doc["view"]["rulers"] = False
+        doc["guides"] = [VM.guide("x", 200)]
+        c.set_document(doc, VH.History())
+        c.zoom, c.pan = 1.0, [0.0, 0.0]
+        doc["artboards"][0].update(x=0, y=0)
+        c.set_tool("rect")
+        QTest.mousePress(c, Qt.LeftButton, Qt.NoModifier, QPoint(52, 48))
+        for x in (100, 150, 197):
+            QTest.mouseMove(c, QPoint(x, 120))
+        QTest.mouseRelease(c, Qt.LeftButton, Qt.NoModifier, QPoint(197, 120))
+        r = VM.layers(doc)[0]["children"][0]
+        self.assertTrue(_close(VG.world_bbox(doc, r["id"]), (52, 48, 200, 120), 1e-6))  # a la guía
+        c.close()
+
+
+class LayerOrderTest(unittest.TestCase):
+    def test_move_into_keeps_world_position(self):
+        d = VM.new_document()
+        lay1 = VM.layers(d)[0]
+        lay2 = VM.group(name="Capa 2", layer=True)
+        d["root"]["children"].append(lay2)
+        a, b = VM.rect(0, 0, 10, 10), VM.rect(20, 0, 10, 10)
+        g = VM.group([b], name="G")
+        g["transform"] = VG.translate(100, 50)
+        lay1["children"] += [a, g]
+        h = VH.History()
+        before = VG.world_bbox(d, a["id"])
+        with h.begin("m") as tx:
+            moved = VO.move_into(tx, d, [a["id"]], g["id"], 1)
+        self.assertEqual(moved, [a["id"]])
+        self.assertEqual([x["id"] for x in g["children"]], [b["id"], a["id"]])  # delante de b
+        self.assertTrue(_close(VG.world_bbox(d, a["id"]), before, 1e-9))
+        with h.begin("m") as tx:  # un grupo no entra en sí mismo; una capa no va dentro de un grupo
+            self.assertEqual(VO.move_into(tx, d, [g["id"]], g["id"], 0), [])
+            self.assertEqual(VO.move_into(tx, d, [lay2["id"]], g["id"], 0), [])
+            self.assertEqual(VO.move_into(tx, d, [a["id"]], "root", 0), [])
+        with h.begin("m") as tx:  # capas: orden entre ellas
+            VO.move_into(tx, d, [lay2["id"]], "root", 0)
+        self.assertEqual([x["id"] for x in VM.layers(d)], [lay2["id"], lay1["id"]])
+        with h.begin("m") as tx:  # mismo padre, hacia delante: el índice cuenta sin el que se mueve
+            VO.move_into(tx, d, [b["id"]], g["id"], 2)
+        self.assertEqual([x["id"] for x in g["children"]], [a["id"], b["id"]])
+        h.undo()
+        h.undo()
+        h.undo()
+        self.assertEqual([x["id"] for x in lay1["children"]], [a["id"], g["id"]])
+        self.assertEqual([x["id"] for x in g["children"]], [b["id"]])
+
+    def test_tree_drop_targets(self):
+        import vector
+        v = vector.VectorView(tempfile.mkdtemp())
+        lay = VM.layers(v.doc)[0]
+        a, b = VM.rect(0, 0, 10, 10, name="A"), VM.rect(20, 0, 10, 10, name="B")
+        g = VM.group([VM.rect(40, 0, 5, 5)], name="G")
+        v.canvas.do("x", lambda tx: [VO.add_node(tx, v.doc, n, lay["id"]) for n in (a, b, g)])
+        v._rebuild_tree()
+        items = {it.data(0, Qt.UserRole): it for it in v._tree_items()}
+        t = v.tree
+        t.clearSelection()
+        items[a["id"]].setSelected(True)
+        self.assertEqual(t.drop_target(items[b["id"]], QTreeWidget.AboveItem), (lay["id"], 2))
+        self.assertEqual(t.drop_target(items[b["id"]], QTreeWidget.BelowItem), (lay["id"], 1))
+        self.assertEqual(t.drop_target(items[g["id"]], QTreeWidget.OnItem), (g["id"], 1))
+        self.assertEqual(t.drop_target(items[lay["id"]], QTreeWidget.AboveItem), (lay["id"], 3))
+        v.move_layers([a["id"]], g["id"], 1)
+        self.assertEqual(VM.find(v.doc, a["id"])[1]["id"], g["id"])
+        v.shutdown()
+
+
+class StudioUITest(unittest.TestCase):
+    """Ventana al estilo de Affinity: modos, paneles, barra de contexto, color, muestras, historial, exportar."""
+
+    def setUp(self):
+        import vector
+        self.cfg = tempfile.mkdtemp()
+        self.v = vector.VectorView(self.cfg)
+        self.v.resize(1400, 860)
+        self.v.show()
+        QApplication.processEvents()
+        lay = VM.layers(self.v.doc)[0]
+        self.r = VM.rect(10, 10, 100, 60, st=VM.style(fill="#F50D8A"))
+        self.v.canvas.do("x", lambda tx: VO.add_node(tx, self.v.doc, self.r, lay["id"]))
+
+    def tearDown(self):
+        self.v.shutdown()
+        self.v.close()
+
+    def test_export_names(self):
+        import vector_studio as VST
+        d = VM.new_document(100, 100, "Cartel")
+        d["artboards"].append(VM.artboard(200, 0, 50, 50, "Story"))
+        names = VST.export_names(d, {"boards": [0, 1], "png": True, "svg": True, "scales": [1.0, 2.0, 0.5]})
+        self.assertEqual([n for n, *_ in names][:4],
+                         ["Cartel - Mesa de trabajo 1.png", "Cartel - Mesa de trabajo 1@2x.png",
+                          "Cartel - Mesa de trabajo 1@0,5x.png", "Cartel - Mesa de trabajo 1.svg"])
+        self.assertEqual(len(names), 8)
+
+    def test_personas_tools_panels_and_saved_layout(self):
+        import vector
+        import vector_studio as VST
+        v = self.v
+        self.assertEqual(v.persona, "vector")
+        self.assertTrue(v.host.docks["color"].isVisible())
+        self.assertFalse(v.host.docks["export"].isVisible())
+        v.canvas.set_tool("artboard")
+        v.set_persona("brush")
+        self.assertEqual(v.canvas.tool, "select")  # la mesa no está en Pincel
+        self.assertFalse(v.tool_btn["artboard"].isVisible())
+        self.assertTrue(v.tool_btn["pencil"].isVisible())
+        shapes = v.tool_btn["rect"]  # el grupo de formas solo deja la línea
+        self.assertEqual(shapes.current, "line")
+        self.assertEqual([a.isVisible() for a in shapes.menu().actions()], [False, False, False, True])
+        v.set_persona("export")
+        self.assertTrue(v.host.docks["export"].isVisible())
+        self.assertFalse(v.host.docks["color"].isVisible())
+        v.set_persona("vector")
+        self.assertFalse(v.host.docks["export"].isVisible())
+        self.assertTrue(v.host.docks["color"].isVisible())
+        v.set_persona("brush")
+        v.shutdown()
+        st = VST.load_ui_state(os.path.join(self.cfg, "vector_interfaz.json"))
+        self.assertEqual(st["persona"], "brush")
+        self.assertIn("vector", st["layouts"])
+        v2 = vector.VectorView(self.cfg)  # se abre en el último modo
+        self.assertEqual(v2.persona, "brush")
+        v2.shutdown()
+
+    def test_tool_groups_and_context_bar(self):
+        v = self.v
+        ctx = v.ctx.groups
+        v.canvas.set_tool("ellipse")
+        QApplication.processEvents()
+        self.assertEqual(v.tool_btn["rect"].current, "ellipse")
+        self.assertTrue(v.tool_btn["rect"].isChecked())
+        self.assertTrue(ctx["style"].isVisibleTo(v.ctx))
+        v.canvas.set_tool("polygon")
+        self.assertTrue(ctx["shape"].isVisibleTo(v.ctx) and v.w_sides.isVisibleTo(v.ctx))
+        v.canvas.set_tool("text")
+        self.assertTrue(ctx["text"].isVisibleTo(v.ctx))
+        v.canvas.set_tool("artboard")
+        self.assertTrue(ctx["artboard"].isVisibleTo(v.ctx))
+        self.assertFalse(ctx["style"].isVisibleTo(v.ctx))
+        v.canvas.set_tool("pencil")
+        self.assertTrue(ctx["pencil"].isVisibleTo(v.ctx))
+        v.c_smooth.setValue(8)
+        self.assertEqual(v.canvas.pencil_smooth, 2.0)
+        v.canvas.set_tool("rect")
+        v.f_rx.setValue(12)  # sin nada elegido: para los rectángulos nuevos
+        self.assertEqual(v.canvas.rect_radius, 12.0)
+        v.canvas.set_tool("select")
+        v.canvas.set_selection([self.r["id"]])
+        self.assertTrue(ctx["shape"].isVisibleTo(v.ctx) and v.w_rx.isVisibleTo(v.ctx))
+        self.assertEqual(v.ctx.title.text(), "Rectángulo")
+        v.c_sw.setValue(3.5)  # el grosor de la barra de contexto y el del panel Trazo van juntos
+        self.assertEqual(v.f_sw.value(), 3.5)
+        self.assertEqual(self.r["style"]["stroke_w"], 3.5)
+
+    def test_color_panel_swatches_and_history(self):
+        v = self.v
+        v.canvas.set_selection([self.r["id"]])
+        cp = v.color_panel
+        self.assertEqual(cp.target, "fill")
+        n0 = len(v.history.undo_stack)
+        cp._hue(0.33, False)  # arrastrar el tono: un solo paso en el historial
+        cp._hue(0.40, False)
+        cp._sv(0.8, 0.7, True)
+        self.assertEqual(len(v.history.undo_stack), n0 + 1)
+        fill = self.r["style"]["fill"]
+        r, g, b, _a = VP.rgba(fill)
+        self.assertGreater(g, r)
+        cp.hex.setText("00ff00")
+        cp._hex_typed()
+        self.assertEqual(self.r["style"]["fill"], "#00FF00")
+        cp._target("stroke")
+        cp.hex.setText("#112233")
+        cp._hex_typed()
+        self.assertEqual(self.r["style"]["stroke"], "#112233")
+        self.assertGreater(self.r["style"]["stroke_w"], 0)  # un trazo nuevo no se queda en 0
+        # muestras: guardar el color actual, usarla y quitarla
+        v._add_swatch()
+        self.assertEqual(v.doc["swatches"], ["#112233"])
+        cp._target("fill")
+        v.swatch_panel.picked.emit("#ABCDEF")
+        self.assertEqual(self.r["style"]["fill"], "#ABCDEF")
+        v._remove_swatch("#112233")
+        self.assertEqual(v.doc["swatches"], [])
+        # historial: volver a un paso anterior y otra vez adelante
+        total = len(v.history.undo_stack)
+        v.history_panel.refresh(v.history)
+        self.assertEqual(v.history_panel.count(), total + 1)
+        v._history_jump(n0)
+        self.assertEqual(self.r["style"]["fill"], "#F50D8A")
+        v._history_jump(total)
+        self.assertEqual(v.doc["swatches"], [])
+        self.assertEqual(self.r["style"]["fill"], "#ABCDEF")
+
+    def test_export_persona_batch(self):
+        v = self.v
+        v.set_persona("export")
+        out = tempfile.mkdtemp()
+        p = v.export_panel
+        p.folder.setText(out)
+        p.f_svg.setChecked(True)
+        p.scales[2.0].setChecked(True)
+        self.assertEqual(p.count(), 3)
+        done = v.export_batch(p.options())
+        self.assertEqual(len(done), 3)
+        self.assertEqual(sorted(os.listdir(out)), sorted(os.path.basename(x) for x in done))
+        from PySide6.QtGui import QImage
+        big = [x for x in done if "@2x" in x][0]
+        a = v.doc["artboards"][0]
+        self.assertEqual(QImage(big).width(), round(a["w"] * 2))
+
+    def test_navigator_moves_view(self):
+        v = self.v
+        v.host.docks["nav"].show()
+        v.host.docks["nav"].raise_()
+        QApplication.processEvents()
+        nv = v.nav_panel.view
+        nv.rebuild()
+        self.assertIsNotNone(nv._map)
+        s, dx, dy, _ = nv._map
+        from PySide6.QtCore import QPointF
+        nv._center_at(QPointF(55 * s + dx, 35 * s + dy))  # centro del rectángulo
+        c = v.canvas
+        cx, cy = c.to_world(c.width() / 2, c.height() / 2)
+        self.assertAlmostEqual(cx, 55, delta=0.5)
+        self.assertAlmostEqual(cy, 35, delta=0.5)
 
 
 if __name__ == "__main__":

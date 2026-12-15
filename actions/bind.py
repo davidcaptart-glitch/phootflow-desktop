@@ -1,0 +1,125 @@
+"""Une las acciones del registro con la vista viva (Qt): funciones, teclas, menús, ayuda y Ctrl+K.
+
+Cada entorno llama a `bind(env, handlers, prepare)` con un dict id → función. Las teclas se instalan con
+`install_shortcuts` (las `via="shortcut"`) o con `menu_action` (las `via="menu"`); en los dos casos salen de
+`keys_for`, el único sitio donde mañana entrará un perfil de teclado.
+"""
+from __future__ import annotations
+
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QKeySequence, QShortcut
+
+from actions import registry as R
+
+_HANDLERS: dict[str, object] = {}
+_PREPARE: dict[str, object] = {}
+
+ENV_NAMES = {"events": "Events", "studio": "Studio", "edits": "Edits", "graphics": "Graphics",
+             "vector": "Vector", "flow": "Flow", "fashion": "Fashion", R.SHELL: "PhootFlow"}
+
+
+def keys_for(action_id: str) -> tuple:
+    """Teclas en uso de una acción (hoy, las de por defecto)."""
+    a = R.get(action_id)
+    return a.keys if a is not None and a.bindable else ()
+
+
+def bind(env: str, handlers: dict, prepare=None) -> None:
+    """`handlers`: id → función sin argumentos. Un id que no esté registrado, o de otro entorno, es un error de
+    programación: falla en el acto. `prepare`: se llama antes de una acción lanzada desde fuera de la vista
+    (Ctrl+K, recetas), p. ej. para mostrar el editor."""
+    for aid, fn in handlers.items():
+        a = R.get(aid)
+        if a is None:
+            raise KeyError(f"acción sin registrar: {aid}")
+        if a.env != env:
+            raise KeyError(f"{aid} es de «{a.env}», no de «{env}»")
+        if not callable(fn):
+            raise TypeError(f"{aid}: la función no se puede llamar")
+        _HANDLERS[aid] = fn
+    if prepare is not None:
+        _PREPARE[env] = prepare
+
+
+def handler(action_id: str):
+    return _HANDLERS.get(action_id)
+
+
+def missing(env: str) -> list[str]:
+    """Acciones del entorno (no gestos ni del anfitrión) que nadie ha enlazado."""
+    return [a.id for a in R.actions(env) if a.kind != "gesture" and a.via != "host" and a.id not in _HANDLERS]
+
+
+def run(action_id: str, external: bool = True) -> bool:
+    """Ejecuta una acción enlazada. `external`: viene de fuera de la vista (Ctrl+K, receta) y se llama antes a
+    su `prepare`. Devuelve False si no hay función."""
+    fn = _HANDLERS.get(action_id)
+    if fn is None:
+        return False
+    a = R.get(action_id)
+    if external and a is not None and a.env in _PREPARE:
+        _PREPARE[a.env]()
+    fn()
+    return True
+
+
+def install_shortcuts(widget, env: str, context=Qt.WidgetWithChildrenShortcut) -> list:
+    """Un QShortcut por tecla de cada acción `via="shortcut"` del entorno que tenga función."""
+    out = []
+    for a in R.actions(env):
+        fn = _HANDLERS.get(a.id)
+        if a.via != "shortcut" or fn is None:
+            continue
+        for k in keys_for(a.id):
+            s = QShortcut(QKeySequence(k), widget, fn)
+            s.setContext(context)
+            s.setAutoRepeat(a.repeat)
+            out.append(s)
+    return out
+
+
+def menu_action(qaction, action_id: str, owner=None, context=Qt.WidgetWithChildrenShortcut):
+    """Pone a una acción de menú las teclas del registro (todas: «Rehacer» = Ctrl+Y y Ctrl+Mayús+Z). `owner`:
+    el widget al que se añade para que la tecla funcione con el menú cerrado."""
+    keys = keys_for(action_id)
+    if keys:
+        qaction.setShortcuts([QKeySequence(k) for k in keys])
+        qaction.setShortcutContext(context)
+        if owner is not None:
+            owner.addAction(qaction)
+    return qaction
+
+
+def display_keys(keys) -> str:
+    """Las teclas como se leen en español: Mayús, Supr, Retroceso."""
+    rep = (("Shift", "Mayús"), ("Delete", "Supr"), ("Backspace", "Retroceso"), ("Escape", "Esc"))
+    out = []
+    for k in keys:
+        for a, b in rep:
+            k = k.replace(a, b)
+        out.append(k)
+    return " · ".join(out)
+
+
+def help_rows(envs) -> list[tuple[str, str]]:
+    """(qué hace, teclas) de los entornos pedidos, en el orden del registro, para la ayuda de atajos."""
+    return [(a.name, display_keys(a.keys)) for e in envs for a in R.actions(e) if a.keys]
+
+
+def palette_entries(go=None, envs=None) -> list[tuple]:
+    """Entradas para `ui.CommandPalette`: (icono, «Graphics › Agrupar   Ctrl+G», palabras clave, función).
+    `go(env)` cambia de entorno antes de ejecutar."""
+    out = []
+    for a in R.actions():
+        if not a.palette or a.kind == "gesture" or a.id not in _HANDLERS or (envs and a.env not in envs):
+            continue
+        label = f"{ENV_NAMES.get(a.env, a.env)} › {a.name}"
+        if a.keys:
+            label += f"    {display_keys(a.keys[:1])}"
+
+        def fn(a=a):
+            if go is not None and a.env != R.SHELL:
+                go(a.env)
+            run(a.id)
+        out.append((a.icon or a.env, label, f"{a.env} {a.keywords} {a.id}", fn))
+    return out

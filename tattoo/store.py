@@ -1,0 +1,216 @@
+"""Proyectos de TATTOO STUDIO en disco: guardar, autoguardar, recuperar, versiones y papelera (sin Qt).
+
+    %APPDATA%\\PhootFlow\\tattoo\\proyectos\\<id>\\proyecto.pftattoo   el proyecto
+    %APPDATA%\\PhootFlow\\tattoo\\proyectos\\<id>\\disenos\\           diseños creados desde el proyecto (.pfvector)
+    %APPDATA%\\PhootFlow\\tattoo\\versiones\\<id>\\<fecha>.pftattoo     versiones (como mucho una cada VERSION_EVERY s)
+    %APPDATA%\\PhootFlow\\tattoo\\papelera\\<id>-<fecha>\\             proyectos eliminados (se pueden recuperar)
+
+Mismo esquema que FLOW (`flow_store`): escritura atómica con su `_write_json`, autoguardado aparte que no pisa lo
+guardado a mano y se ofrece al abrir si es más nuevo, y versiones con límite. Cada proyecto tiene su carpeta porque
+en las fases siguientes guardará sus stencils y, aparte (`privado/`), las fotos corporales.
+"""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import time
+
+import flow_store as FS
+import tattoo.model as TM
+
+KEEP_VERSIONS = 40
+VERSION_EVERY = 300.0
+AUTOSAVE = FS.AUTOSAVE
+PROJECT_FILE = "proyecto" + TM.EXT
+
+
+def root(cfg_dir: str) -> str:
+    d = os.path.join(cfg_dir, "tattoo")
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
+def projects_dir(cfg_dir: str) -> str:
+    d = os.path.join(root(cfg_dir), "proyectos")
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
+def project_dir(cfg_dir: str, pid: str) -> str:
+    return os.path.join(projects_dir(cfg_dir), pid)
+
+
+def designs_dir(cfg_dir: str, pid: str) -> str:
+    return os.path.join(project_dir(cfg_dir, pid), "disenos")
+
+
+def path_of(cfg_dir: str, pid: str) -> str:
+    return os.path.join(project_dir(cfg_dir, pid), PROJECT_FILE)
+
+
+def versions_dir(cfg_dir: str, pid: str) -> str:
+    return os.path.join(root(cfg_dir), "versiones", pid)
+
+
+def trash_dir(cfg_dir: str) -> str:
+    return os.path.join(root(cfg_dir), "papelera")
+
+
+def read(path: str) -> dict:
+    with open(path, encoding="utf-8") as f:
+        return TM.normalize(json.load(f))
+
+
+def save(cfg_dir: str, doc: dict, version: bool = True) -> str:
+    doc["modified"] = time.time()
+    path = path_of(cfg_dir, doc["id"])
+    FS._write_json(path, doc, compact=False)
+    try:
+        os.remove(path + AUTOSAVE)
+    except OSError:
+        pass
+    if version:
+        snapshot(cfg_dir, doc, min_gap=VERSION_EVERY)
+    return path
+
+
+def autosave(cfg_dir: str, doc: dict) -> str:
+    path = path_of(cfg_dir, doc["id"]) + AUTOSAVE
+    FS._write_json(path, dict(doc, autosaved=time.time()))
+    return path
+
+
+def recovery(cfg_dir: str, pid: str) -> dict | None:
+    """El autoguardado si es más nuevo que lo guardado (cierre inesperado)."""
+    path = path_of(cfg_dir, pid)
+    a = path + AUTOSAVE
+    if not os.path.exists(a) or (os.path.exists(path) and os.path.getmtime(path) >= os.path.getmtime(a)):
+        return None
+    try:
+        doc = read(a)
+    except (OSError, ValueError):
+        return None
+    doc.pop("autosaved", None)
+    return doc
+
+
+def discard_recovery(cfg_dir: str, pid: str) -> None:
+    try:
+        os.remove(path_of(cfg_dir, pid) + AUTOSAVE)
+    except OSError:
+        pass
+
+
+def load(cfg_dir: str, pid: str) -> dict:
+    return read(path_of(cfg_dir, pid))
+
+
+def list_projects(cfg_dir: str) -> list[dict]:
+    """Proyectos guardados, el último que se tocó primero. Los ilegibles se saltan."""
+    out = []
+    base = projects_dir(cfg_dir)
+    for pid in os.listdir(base):
+        p = os.path.join(base, pid, PROJECT_FILE)
+        if not os.path.isfile(p):
+            continue
+        try:
+            d = read(p)
+        except (OSError, ValueError):
+            continue
+        out.append({"id": d["id"], "name": d["name"], "modified": d["modified"], "designs": len(d["designs"]),
+                    "alias": d["client"]["alias"], "path": p, "recovery": os.path.exists(p + AUTOSAVE)})
+    return sorted(out, key=lambda r: -r["modified"])
+
+
+def duplicate(cfg_dir: str, doc: dict, name: str | None = None) -> dict:
+    """Copia el proyecto y su carpeta; los diseños que estaban dentro pasan a apuntar a la copia."""
+    new = TM.normalize(dict(json.loads(json.dumps(doc)), id=TM.new_id("tp"), name=name or doc["name"] + " (copia)",
+                            created=time.time()))
+    src, dst = project_dir(cfg_dir, doc["id"]), project_dir(cfg_dir, new["id"])
+    if os.path.isdir(src):
+        shutil.copytree(src, dst, ignore=shutil.ignore_patterns(PROJECT_FILE + "*", "privado"))
+    old_root = os.path.normcase(os.path.abspath(src)) + os.sep
+    for rec in new["assets"].values():
+        p = os.path.abspath(rec["path"])
+        if os.path.normcase(p).startswith(old_root):
+            rec["path"] = os.path.join(dst, p[len(old_root):])
+    # las fotos corporales no se duplican: su consentimiento es del proyecto original
+    new["privacy"] = {"body_photos": [], "consent": None, "ai_allowed": False}
+    save(cfg_dir, new)
+    return new
+
+
+def delete(cfg_dir: str, pid: str) -> str:
+    """A la papelera de TATTOO STUDIO (se puede recuperar), nunca borrado directo."""
+    src = project_dir(cfg_dir, pid)
+    dst = os.path.join(trash_dir(cfg_dir), f"{pid}-{time.strftime('%Y%m%d-%H%M%S')}")
+    os.makedirs(trash_dir(cfg_dir), exist_ok=True)
+    shutil.move(src, dst)
+    return dst
+
+
+def deleted_projects(cfg_dir: str) -> list[dict]:
+    out = []
+    t = trash_dir(cfg_dir)
+    if not os.path.isdir(t):
+        return out
+    for n in os.listdir(t):
+        p = os.path.join(t, n, PROJECT_FILE)
+        try:
+            d = read(p)
+        except (OSError, ValueError):
+            continue
+        out.append({"id": d["id"], "name": d["name"], "folder": os.path.join(t, n),
+                    "deleted": os.path.getmtime(os.path.join(t, n))})
+    return sorted(out, key=lambda r: -r["deleted"])
+
+
+def restore_deleted(cfg_dir: str, folder: str) -> str:
+    d = read(os.path.join(folder, PROJECT_FILE))
+    dst = project_dir(cfg_dir, d["id"])
+    if os.path.exists(dst):
+        raise ValueError("Ya hay un proyecto con ese identificador.")
+    shutil.move(folder, dst)
+    return path_of(cfg_dir, d["id"])
+
+
+# ------------------------------------------------------------------ versiones
+def snapshot(cfg_dir: str, doc: dict, label: str = "", min_gap: float = 0.0) -> str | None:
+    d = versions_dir(cfg_dir, doc["id"])
+    os.makedirs(d, exist_ok=True)
+    names = sorted(n for n in os.listdir(d) if n.endswith(TM.EXT))
+    if min_gap and names and time.time() - os.path.getmtime(os.path.join(d, names[-1])) < min_gap:
+        return None
+    path = os.path.join(d, time.strftime("%Y%m%d-%H%M%S") + f"-{int(time.time() * 1000) % 1000:03d}" + TM.EXT)
+    FS._write_json(path, dict(doc, version_label=label))
+    for old in names[: max(0, len(names) + 1 - KEEP_VERSIONS)]:
+        try:
+            os.remove(os.path.join(d, old))
+        except OSError:
+            pass
+    return path
+
+
+def versions(cfg_dir: str, pid: str) -> list[dict]:
+    d = versions_dir(cfg_dir, pid)
+    if not os.path.isdir(d):
+        return []
+    out = []
+    for n in sorted(os.listdir(d), reverse=True):
+        if not n.endswith(TM.EXT):
+            continue
+        p = os.path.join(d, n)
+        try:
+            with open(p, encoding="utf-8") as f:
+                label = json.load(f).get("version_label", "")
+        except (OSError, ValueError):
+            continue
+        out.append({"path": p, "when": os.path.getmtime(p), "label": label})
+    return out
+
+
+def restore_version(path: str) -> dict:
+    doc = read(path)
+    doc.pop("version_label", None)
+    return doc

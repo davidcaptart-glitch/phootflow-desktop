@@ -48,6 +48,22 @@ LIGHTS = {
 
 BACKGROUNDS = {"Oscuro": "#16171A", "Gris": "#5A5C61", "Claro": "#D4D5D8", "Blanco": "#F7F7F7"}
 
+# Escenas de producto: fondo de estudio curvo (suelo que sube a pared, sin esquina) que siempre queda detrás de la
+# cámara, con degradado de abajo arriba y textura opcional. Los cuatro fondos lisos de antes siguen valiendo.
+SCENES = {
+    "Papel blanco": {"bottom": "#E9E8E4", "top": "#F8F7F4", "tex": 0},
+    "Estudio gris": {"bottom": "#8E9094", "top": "#B9BBBF", "tex": 0},
+    "Arena": {"bottom": "#CDB89C", "top": "#E6D8C3", "tex": 1},
+    "Terracota": {"bottom": "#A65A3E", "top": "#C9775A", "tex": 1},
+    "Salvia": {"bottom": "#8E9D86", "top": "#B5C1AC", "tex": 1},
+    "Cielo": {"bottom": "#9DB6CF", "top": "#D3E1EE", "tex": 0},
+    "Rosa empolvado": {"bottom": "#D3A9A4", "top": "#EBCFC9", "tex": 1},
+    "Noche": {"bottom": "#121318", "top": "#2A2C35", "tex": 0},
+    "Hormigón": {"bottom": "#77787A", "top": "#A3A3A1", "tex": 2},
+}
+# Sombras proyectadas por la luz principal (gobos), sobre la prenda y el fondo a la vez.
+GOBOS = ["Ninguna", "Ventana", "Persiana", "Hojas", "Palmera", "Ramas", "Foco"]
+
 VIEWS = {"front": (0.0, 4.0), "back": (180.0, 4.0), "left": (90.0, 4.0), "right": (-90.0, 4.0),
          "three_quarter": (35.0, 10.0), "top": (0.0, 70.0)}
 VIEW_NAMES = [("front", "Frente"), ("back", "Espalda"), ("left", "Lado izquierdo"), ("right", "Lado derecho"),
@@ -61,15 +77,17 @@ layout(location = 2) in vec2 aUV;
 layout(location = 3) in vec4 aExtra;     // distancia a costura, a pespunte (mm), oclusión fuera, dentro
 uniform mat4 uVP;
 uniform mat4 uLVP;
+uniform mat4 uModel;        // identidad salvo el fondo, que gira con la cámara
 out vec3 vPos;
 out vec3 vNrm;
 out vec2 vUV;
 out vec4 vLP;
 out vec4 vEx;
 void main() {
-    vPos = aPos; vNrm = aNrm; vUV = aUV; vEx = aExtra;
-    vLP = uLVP * vec4(aPos, 1.0);
-    gl_Position = uVP * vec4(aPos, 1.0);
+    vec4 wp = uModel * vec4(aPos, 1.0);
+    vPos = wp.xyz; vNrm = mat3(uModel) * aNrm; vUV = aUV; vEx = aExtra;
+    vLP = uLVP * wp;
+    gl_Position = uVP * wp;
 }
 """
 
@@ -103,7 +121,13 @@ uniform vec3 uEye;
 uniform vec3 uColor;
 uniform float uRough, uSheen, uRelief, uKnitMM, uHeather, uSlub, uOpacity;
 uniform int uKnit;
-uniform int uMode;          // 0 tela, 1 maniquí, 2 suelo
+uniform int uMode;          // 0 tela, 1 maniquí, 2 suelo, 3 fondo de estudio
+uniform int uGobo;
+uniform float uGoboS;
+uniform vec3 uBgBottom, uBgTop;
+uniform vec2 uBgY;          // altura del suelo y del final del degradado
+uniform int uBgTex;
+uniform vec2 uViewport;
 uniform vec3 uL0, uL1, uL2;
 uniform vec3 uI;            // intensidades
 uniform float uAmb;
@@ -156,9 +180,75 @@ float shadowF(vec3 N, vec3 L) {
     return s / 25.0;
 }
 vec3 toLin(vec3 c) { return pow(c, vec3(2.2)); }
+float fbm(vec2 p) { return 0.5 * vnoise(p) + 0.27 * vnoise(p * 2.03) + 0.14 * vnoise(p * 4.1) + 0.09 * vnoise(p * 8.3); }
+// gobo: 1 = luz, 0 = sombra, en coordenadas de la luz principal (unidades ≈ tamaño de la prenda)
+float goboLit(vec2 q) {
+    if (uGobo == 1) {                                   // ventana de cuatro hojas, algo girada
+        vec2 r = mat2(0.96, 0.28, -0.28, 0.96) * (q - vec2(0.15, 0.1));
+        vec2 a = abs(r);
+        float inW = (1.0 - smoothstep(0.62, 0.68, a.x)) * (1.0 - smoothstep(0.82, 0.88, a.y));
+        float bars = smoothstep(0.018, 0.04, a.x) * smoothstep(0.018, 0.04, a.y);
+        return inW * bars;
+    }
+    if (uGobo == 2) {                                   // persiana: lamas inclinadas
+        float t = fract((q.y + 0.35 * q.x) * 7.0);
+        return smoothstep(0.30, 0.38, t) * (1.0 - smoothstep(0.86, 0.94, t));
+    }
+    if (uGobo == 3) {                                   // hojas: luz moteada entre ramas
+        float n = fbm(q * 3.2 + vec2(7.0, 3.0));
+        return smoothstep(0.50, 0.58, n);
+    }
+    if (uGobo == 4) {                                   // palmera: hojas largas desde un punto
+        vec2 c = q - vec2(0.9, 1.1);
+        float r = length(c);
+        float ang = atan(c.y, c.x);
+        float fr = abs(fract(ang * 1.4 + 0.25 * r) - 0.5) * 2.0;           // eje de cada hoja
+        float leaflets = 0.5 + 0.5 * sin(r * 70.0 + ang * 3.0);            // foliolos
+        float w = mix(0.10, 0.32, leaflets) * smoothstep(0.1, 0.7, r) * (1.0 - smoothstep(1.9, 2.4, r));
+        return smoothstep(w, w + 0.06, fr);
+    }
+    if (uGobo == 5) {                                   // ramas finas
+        vec2 w = q + 0.35 * vec2(fbm(q * 2.2 + 1.7), fbm(q * 2.2 + 8.3));
+        float big = abs(fbm(w * 0.9 + vec2(2.0, 9.0)) - 0.5);                // ramas gruesas
+        float twig = abs(fbm(w * 2.4 + vec2(5.0, 1.0)) - 0.5);               // ramitas
+        float leaf = smoothstep(0.60, 0.66, fbm(q * 4.5 + 3.0));             // alguna hoja
+        return smoothstep(0.012, 0.03, big) * smoothstep(0.006, 0.016, twig) * (1.0 - 0.8 * leaf);
+    }
+    if (uGobo == 6) {                                   // foco circular
+        return 1.0 - smoothstep(0.55, 0.95, length(q - vec2(0.05, 0.15)));
+    }
+    return 1.0;
+}
+float gobo() {
+    if (uGobo == 0) return 1.0;
+    vec2 q = vLP.xy / vLP.w * 1.6;
+    float l = goboLit(q);
+    if (uGobo == 6) return mix(1.0, l, uGoboS) * (1.0 + 0.9 * l * uGoboS);   // el foco además concentra la luz
+    return mix(1.0, l, uGoboS);
+}
 void main() {
     vec3 V = normalize(uEye - vPos);
     vec3 L0 = normalize(uL0), L1 = normalize(uL1), L2 = normalize(uL2);
+    if (uMode == 3) {
+        vec3 Nb = normalize(vNrm);
+        float sh = shadowF(Nb, L0) * gobo();
+        float t = smoothstep(uBgY.x, uBgY.y, vPos.y);
+        vec3 alb = toLin(mix(uBgBottom, uBgTop, t));
+        if (uBgTex == 1) alb *= 0.96 + 0.08 * fbm(vPos.xy / 90.0 + vPos.zz / 140.0);          // papel / yeso
+        if (uBgTex == 2) {                                                                // hormigón
+            vec2 pw = vPos.xy + vPos.zz * 0.7;
+            float n = fbm(pw / 160.0) * 0.55 + fbm(pw / 38.0) * 0.3 + fbm(pw / 9.0) * 0.15;
+            alb *= 0.74 + 0.5 * n;
+            alb *= 1.0 - 0.12 * smoothstep(0.62, 0.7, fbm(pw / 55.0 + 17.0));     // manchas de humedad suaves
+        }
+        float nl = max(dot(Nb, L0), 0.0);
+        vec3 col = alb * (0.42 * uAmb / 0.45 + 0.85 * uI.x * nl * sh + 0.25 * uI.y * max(dot(Nb, L1), 0.0));
+        vec2 sc = gl_FragCoord.xy / uViewport - 0.5;
+        col *= 1.0 - 0.35 * smoothstep(0.25, 0.85, length(sc * vec2(1.0, 0.8)));          // viñeta suave
+        col = clamp((col * (2.51 * col + 0.03)) / (col * (2.43 * col + 0.59) + 0.14), 0.0, 1.0);
+        frag = vec4(pow(col, vec3(1.0 / 2.2)), 1.0);
+        return;
+    }
     if (uMode == 2) {
         float sh = shadowF(vec3(0.0, 1.0, 0.0), L0);
         float r = length(vPos.xz - uFloorCenter);
@@ -218,7 +308,7 @@ void main() {
     float shin = mix(90.0, 6.0, rough);
     for (int k = 0; k < 3; k++) {
         vec3 L = Ls[k];
-        float I = uI[k] * (k == 0 ? sh0 : 1.0);
+        float I = uI[k] * (k == 0 ? sh0 * gobo() : 1.0);
         float nl = dot(N, L);
         diff += vec3(I * max((nl + 0.12) / 1.12, 0.0)) * (k == 0 ? 1.0 : mix(0.55, 1.0, ao));
         vec3 H = normalize(L + V);
@@ -320,6 +410,38 @@ def _rot_y(v, deg):
     return (c * x + s * z, y, -s * x + c * z)
 
 
+def _hex01(hexc: str):
+    c = QColor(hexc)
+    return c.redF(), c.greenF(), c.blueF()
+
+
+def backdrop_geometry(center, radius: float, floor_y: float):
+    """Fondo de estudio curvo alrededor de la prenda, con la pared detrás (−Z local): suelo, curva y pared."""
+    R = float(radius)
+    D, rc = 1.7 * R, 1.1 * R
+    prof = []                                          # (z, y, nz, ny)
+    for z in np.linspace(5.0 * R, -D + rc, 6):
+        prof.append((z, floor_y, 0.0, 1.0))
+    for a in np.linspace(0, math.pi / 2, 18)[1:]:
+        prof.append((-D + rc - rc * math.sin(a), floor_y + rc - rc * math.cos(a), math.sin(a), math.cos(a)))
+    for y in np.linspace(floor_y + rc, floor_y + 6.0 * R, 6)[1:]:
+        prof.append((-D, y, 1.0, 0.0))
+    xs = np.linspace(-6.0 * R, 6.0 * R, 9)
+    pos, nrm = [], []
+    for z, y, nz, ny in prof:
+        for x in xs:
+            pos.append((center[0] + x, y, center[2] + z))
+            nrm.append((0.0, ny, nz))
+    pos, nrm = np.array(pos), np.array(nrm)
+    nx, nr = len(xs), len(prof)
+    tri = []
+    for j in range(nr - 1):
+        for i in range(nx - 1):
+            a0, a1, b0, b1 = j * nx + i, j * nx + i + 1, (j + 1) * nx + i, (j + 1) * nx + i + 1
+            tri += [(a0, b0, a1), (a1, b0, b1)]
+    return pos, nrm, np.zeros((len(pos), 2)), np.array(tri)
+
+
 def _lin_color(hexc: str):
     c = QColor(hexc)
     return QVector3D(c.redF(), c.greenF(), c.blueF())
@@ -339,7 +461,8 @@ class SceneRenderer:
         self.floor = None
         self.shadow_fbo = None
         self.opts = {"light": "Estudio", "light_angle": 0.0, "shadows": True, "bg": BACKGROUNDS["Oscuro"],
-                     "floor": True}
+                     "floor": True, "scene": None, "gobo": "Ninguna", "gobo_strength": 0.75}
+        self.backdrop = None
         self.selected = None
         self.center = np.zeros(3)
         self.radius = 600.0
@@ -396,10 +519,11 @@ class SceneRenderer:
         return {"vao": vao, "buf": buf, "n": len(idx)}
 
     def clear(self) -> None:
-        for it in self.items + ([self.mann] if self.mann else []) + ([self.floor] if self.floor else []):
+        for it in (self.items + ([self.mann] if self.mann else []) + ([self.floor] if self.floor else [])
+                   + ([self.backdrop] if self.backdrop else [])):
             it["vao"].destroy()
             it["buf"].destroy()
-        self.items, self.mann, self.floor = [], None, None
+        self.items, self.mann, self.floor, self.backdrop = [], None, None, None
 
     def release(self) -> None:
         self.clear()
@@ -434,6 +558,7 @@ class SceneRenderer:
         fp = np.array([[c[0] - R, fy, c[2] - R], [c[0] + R, fy, c[2] - R], [c[0] + R, fy, c[2] + R],
                        [c[0] - R, fy, c[2] + R]])
         self.floor = self._upload(fp, np.tile([0, 1.0, 0], (4, 1)), np.zeros((4, 2)), np.array([[0, 2, 1], [0, 3, 2]]))
+        self.backdrop = self._upload(*backdrop_geometry(self.center, self.radius, fy))
         self.bbox = (lo, hi)
 
     def set_looks(self, looks: dict) -> None:
@@ -485,6 +610,9 @@ class SceneRenderer:
             self.dprog.release()
         f.glBindFramebuffer(GL_FRAMEBUFFER, target_fbo)
         f.glViewport(0, 0, w, h)
+        scene = SCENES.get(self.opts.get("scene") or "")
+        if scene:
+            bg = QColor(scene["top"])
         f.glClearColor(bg.redF(), bg.greenF(), bg.blueF(), 1.0)
         f.glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT)
         f.glEnable(GL_MULTISAMPLE)
@@ -507,10 +635,34 @@ class SceneRenderer:
         f.glBindTexture(GL_TEXTURE_2D, self.shadow_fbo.texture() if use_shadow and self.shadow_fbo else 0)
         p.setUniformValue1i("uShadow", 1)
         f.glActiveTexture(GL_TEXTURE0)
+        gname = self.opts.get("gobo") or "Ninguna"
+        p.setUniformValue1i("uGobo", GOBOS.index(gname) if gname in GOBOS else 0)
+        p.setUniformValue1f("uGoboS", float(self.opts.get("gobo_strength", 0.75)))
+        p.setUniformValue("uViewport", float(w), float(h))
+        p.setUniformValue("uModel", qmat(np.eye(4)))
+        if scene and self.backdrop:
+            c = self.center
+            a = math.radians(cam.yaw)
+            R = np.array([[math.cos(a), 0, math.sin(a), 0], [0, 1, 0, 0], [-math.sin(a), 0, math.cos(a), 0],
+                          [0, 0, 0, 1.0]])
+            T, Ti = np.eye(4), np.eye(4)
+            T[:3, 3], Ti[:3, 3] = c, -c
+            T[1, 3] = Ti[1, 3] = 0.0
+            p.setUniformValue("uModel", qmat(T @ R @ Ti))
+            p.setUniformValue1i("uMode", 3)
+            p.setUniformValue("uBgBottom", QVector3D(*_hex01(scene["bottom"])))
+            p.setUniformValue("uBgTop", QVector3D(*_hex01(scene["top"])))
+            p.setUniformValue("uBgY", float(self.floor_y), float(self.floor_y + self.radius * 3.2))
+            p.setUniformValue1i("uBgTex", int(scene.get("tex", 0)))
+            f.glEnable(GL_DEPTH_TEST)
+            self.backdrop["vao"].bind()
+            f.glDrawArrays(GL_TRIANGLES, 0, self.backdrop["n"])
+            self.backdrop["vao"].release()
+            p.setUniformValue("uModel", qmat(np.eye(4)))
         # suelo
         f.glEnable(GL_BLEND)
         f.glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
-        if self.opts.get("floor", True) and self.floor:
+        if self.opts.get("floor", True) and self.floor and not scene:
             fc = bg.lighter(112) if bg.lightness() < 128 else bg.darker(104)
             p.setUniformValue1i("uMode", 2)
             p.setUniformValue("uFloorC", _lin_color(fc.name()))

@@ -100,11 +100,33 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force pkg\PhootFlow | Out-Null
-          Copy-Item app.py, export_formats.py, fx_engine.py, fx_ui.py, graphics_elements.py, graphics_home.py, graphics_online.py, graphics_templates.py, graphics_textfx.py, graphics_textfx_ui.py, graphics_magic.py, graphics_magic_ui.py, graphics_pages.py, graphics_richtext_ui.py, engine.py, styles.py, people.py, people_ui.py, luts.py, dcp.py, studio.py, studio_engine.py, review.py, masks.py, compare.py, zoomview.py, cropview.py, icons.py, ui.py, propagate.py, progress_panel.py, session_file.py, session_presets.py, session_setup.py, session_setup_ui.py, smartcrop.py, bokeh.py, edits.py, edits_engine.py, edits_adjust.py, edits_ui.py, graphics.py, graphics_engine.py, eyes.py, scene_ai.py, theme.py, drive.py, net.py, updater.py, license.py, version.py, requirements.txt, requirements-nodeps.txt, instalar.ps1, README.md pkg\PhootFlow\
+          # todos los módulos de la raíz (menos la administración de licencias, que no se reparte) y los paquetes:
+          # con una lista a mano se quedaban fuera los entornos nuevos y la instalación «source» no arrancaba
+          Get-ChildItem *.py | Where-Object { $_.Name -notlike "admin_licencias*" } | Copy-Item -Destination pkg\PhootFlow
+          $paquetes = Get-ChildItem -Directory | Where-Object { Test-Path (Join-Path $_.FullName "__init__.py") } | ForEach-Object { $_.Name }
+          foreach ($d in $paquetes) {
+            Get-ChildItem $d -Recurse -File -Filter *.py | Where-Object { $_.FullName -notmatch "\\__pycache__\\" } | ForEach-Object {
+              $rel = Resolve-Path -Relative $_.FullName
+              $dst = Join-Path pkg\PhootFlow $rel
+              New-Item -ItemType Directory -Force (Split-Path $dst) | Out-Null
+              Copy-Item $_.FullName $dst
+            }
+          }
+          Copy-Item requirements.txt, requirements-nodeps.txt, instalar.ps1, README.md pkg\PhootFlow\
           Copy-Item -Recurse assets pkg\PhootFlow\assets
           # que no falte ningún módulo: una instalación «source» sin un .py no arranca
-          $faltan = Get-ChildItem *.py | Where-Object { $_.Name -notlike "admin_licencias*" -and -not (Test-Path "pkg\PhootFlow\$($_.Name)") }
+          $fuentes = @(Get-ChildItem *.py | Where-Object { $_.Name -notlike "admin_licencias*" }) + @(Get-ChildItem $paquetes -Recurse -File -Filter *.py | Where-Object { $_.FullName -notmatch "\\__pycache__\\" })
+          $faltan = $fuentes |
+            Where-Object { -not (Test-Path (Join-Path pkg\PhootFlow (Resolve-Path -Relative $_.FullName))) }
           if ($faltan) { throw "Faltan en el paquete de código: $($faltan.Name -join ', ')" }
+          if (Get-ChildItem pkg\PhootFlow -Recurse -Filter "admin_licencias*") { throw "La administración de licencias no va en el paquete" }
+          # y que arranca: cada módulo del paquete se importa desde la carpeta del paquete, sin el repo detrás
+          Push-Location pkg\PhootFlow
+          $env:QT_QPA_PLATFORM = "offscreen"
+          python -I -B -c "import glob, importlib, os, sys; sys.path.insert(0, os.getcwd()); mods = [os.path.splitext(f)[0] for f in glob.glob('*.py')] + [os.path.dirname(f).replace(os.sep, '.') for f in glob.glob('*/**/__init__.py', recursive=True)]; [importlib.import_module(m) for m in mods]; print(len(mods), 'modulos importados')"
+          $ok = $LASTEXITCODE
+          Pop-Location
+          if ($ok -ne 0) { throw "El paquete de código no importa" }
           Compress-Archive -Path pkg\PhootFlow -DestinationPath dist\PhootFlow-src.zip
       - name: Sumas de verificación
         shell: pwsh

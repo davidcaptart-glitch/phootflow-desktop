@@ -1,6 +1,7 @@
 # Modelo comercial modular: diagnóstico y propuesta (fase 1)
 
-Estado: **fases 2, 3 y 3 bis hechas** (catálogo, motor y workspaces, con pruebas en `tests/test_derechos.py`);
+Estado: **fases 2, 3, 3 bis y 4 hechas** (catálogo, motor, workspaces y administración, con pruebas en
+`tests/test_derechos.py` y `tests/test_admin_comercial.py`);
 la migración y la función **no están desplegadas**. Auditoría hecha el 12/12/2026 y ampliada el 15/12/2026 con los Specialized Workspaces sobre el repo y la base de datos real
 (Supabase `phootflow`, `exlegzodfrydddgcvbrp`).
 
@@ -242,6 +243,25 @@ PF-DES se ofrece como **cambio** (sustituye con prorrateo), no como añadido. Pa
 
 ---
 
+## 4 bis. Administración (fase 4)
+
+En la ventana «Licencias PhootFlow» (`admin_licencias_gui.py`), solo si la migración 003 está aplicada:
+
+- **Pestaña Licencias → panel «Contratación»** de la licencia elegida (las de PC): productos y workspaces
+  contratados (estado, fechas, versión, origen), **derechos efectivos** calculados con el mismo `resolve` que la
+  función, y avisos (contratación redundante, workspace sin producto compatible, ofrecer COMPLETE). Acciones:
+  añadir producto (con plan opcional y fecha de fin), cambiar estado y fechas (impagada con gracia, suspendida,
+  cancelar al final del periodo), retirar (al final del periodo o ya), pasar a COMPLETE (retira lo que COMPLETE
+  cubre; los workspaces que no incluye se quedan), conceder un derecho suelto con motivo e historial.
+- **Nueva licencia de PC**: casillas de productos que contrata; por defecto PF-ALL, como las de antes.
+- **Pestaña Catálogo**: productos y workspaces con versión, dónde se ofrece cada workspace (opcional / incluido) y
+  lo que incluye. Nuevo/editar (código, categoría fija una vez creado, vendible, activo, Stripe product; en los
+  workspaces, entornos que necesita y a qué productos se añade). «Cambiar lo que incluye…» crea la versión
+  siguiente; «Pasar clientes a la versión actual…» avisa y pide confirmación si la versión quita derechos.
+- **Pestaña Planes**: periodo, precio y moneda los pone David; un precio no se cambia (plan nuevo y desactivar el
+  anterior); Stripe price opcional.
+- Todo cambio deja fila en `historial` (quién = usuario de Windows). Sin la migración, la ventana es la de siempre.
+
 ## 5. Migración y compatibilidad
 
 `003_catalogo.sql` (reversible con `003_catalogo_down.sql`):
@@ -267,7 +287,7 @@ gratis se pausa (ya hay keep-alive); vender PF-FSH sin que exista FASHION.
 | 2 ✓ | Catálogo: migración 003 (+ `_down`), matriz como datos en `derechos.CATALOGO_V1`, PF-FSH y WS-TATTOO **no vendibles** | — |
 | 3 ✓ | Motor: `derechos.resolve` (referencia) y `derechos.ts` (función), paridad comprobada con Node; token v2; `license.py` (`sin_productos`) y `entitlements.py`; los 19 escenarios | 2 |
 | 3 bis ✓ | Workspaces: compatibilidades, inclusión por composición, versionado de COMPLETE, derechos latentes y redundantes | 3 |
-| 4 | Administración: pestañas Productos (con Workspaces y compatibilidades), Planes y Contrataciones en `admin_licencias_gui.py`; derechos efectivos e historial por cliente | 3 bis |
+| 4 ✓ | Administración: `admin_licencias_comercial.py` (operaciones) y `admin_licencias_comercial_gui.py`; pestañas Catálogo y Planes y panel «Contratación» por licencia en la ventana de licencias; pruebas en `tests/test_admin_comercial.py` | 3 bis |
 | — | TATTOO STUDIO como especialización real (diseño aparte, como `docs/fashion_arquitectura.md`); hasta entonces, no vendible | decisión de David |
 | 6 | Integración con el `Shell` y las pasarelas; versión mínima en el servidor | 3 |
 | 7 | Migración en producción y prueba con las 3 licencias reales | 6 |

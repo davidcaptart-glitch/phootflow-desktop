@@ -16,12 +16,15 @@ import tempfile
 
 from PySide6.QtCore import QDate, Qt
 from PySide6.QtGui import QColor, QGuiApplication, QIcon
-from PySide6.QtWidgets import (QAbstractItemView, QApplication, QComboBox, QDateEdit, QDialog,
+from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComboBox, QDateEdit, QDialog,
                                QDialogButtonBox, QFormLayout, QHBoxLayout, QHeaderView, QLabel,
-                               QLineEdit, QMessageBox, QPlainTextEdit, QPushButton,
+                               QLineEdit, QMessageBox, QPlainTextEdit, QPushButton, QTabWidget,
                                QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
 import admin_licencias as AL
+import admin_licencias_comercial as AC
+import admin_licencias_comercial_gui as ACG
+import derechos as D
 import theme as T
 
 DESCARGA = "https://phootflow.com/"
@@ -96,7 +99,7 @@ def _dia(s) -> str:
 class LicenciaDialog(QDialog):
     """Crear una licencia nueva o editar una existente."""
 
-    def __init__(self, parent=None, lic: dict | None = None):
+    def __init__(self, parent=None, lic: dict | None = None, catalogo: dict | None = None):
         super().__init__(parent)
         self.lic = lic
         self.setWindowTitle("Editar licencia" if lic else "Nueva licencia")
@@ -140,6 +143,24 @@ class LicenciaDialog(QDialog):
         form.addRow("Notas", self.notas)
         form.addRow("Duración", self.dura)
         form.addRow("", self.fecha)
+        # Al crear una de PC: qué productos contrata (con la migración 003; sin ellos, la app no abre nada)
+        self.prods: dict[str, QCheckBox] = {}
+        if catalogo and not lic:
+            box = QHBoxLayout()
+            for c in sorted(catalogo["productos"].values(), key=lambda x: x.get("orden", 0)):
+                if c["categoria"] != D.PRINCIPAL or not c.get("activo", True):
+                    continue
+                cb = QCheckBox(c["codigo"])
+                cb.setToolTip(c.get("nombre", ""))
+                cb.setChecked(c["codigo"] == "PF-ALL")
+                self.prods[c["codigo"]] = cb
+                box.addWidget(cb)
+            self.prods_row = QWidget()
+            self.prods_row.setLayout(box)
+            box.setContentsMargins(0, 0, 0, 0)
+            form.addRow("Contrata", self.prods_row)
+            self.producto.currentIndexChanged.connect(
+                lambda: self.prods_row.setEnabled(self.producto.currentData() == "escritorio"))
         lay.addLayout(form)
         hint = QLabel("La clave se genera sola y sirve para un solo equipo (un PC o un móvil, según el producto). "
                       "Puedes terminarla cuando quieras.")
@@ -177,6 +198,8 @@ class LicenciaDialog(QDialog):
              "notas": self.notas.text().strip()}
         if not self.lic:
             d["producto"] = self.producto.currentData()
+            if d["producto"] == "escritorio" and self.prods:
+                d["contrata"] = [c for c, cb in self.prods.items() if cb.isChecked()]
         f = self.fin()
         if f != "mantener":
             d["caduca"] = f
@@ -237,12 +260,20 @@ class AdminWindow(QWidget):
     def __init__(self, admin: AL.Admin | None = None):
         super().__init__()
         self.adm = admin
+        self._com = None
+        self.catalogo: dict | None = None
         self.rows: list[dict] = []
         self.setObjectName("root")
         self.setWindowTitle("PhootFlow · Licencias")
         self.resize(1080, 620)
-        lay = QVBoxLayout(self)
-        lay.setContentsMargins(20, 16, 20, 16)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(20, 16, 20, 16)
+        self.tabs = QTabWidget()
+        outer.addWidget(self.tabs)
+        pag = QWidget()
+        self.tabs.addTab(pag, "Licencias")
+        lay = QVBoxLayout(pag)
+        lay.setContentsMargins(0, 8, 0, 0)
         lay.setSpacing(10)
 
         top = QHBoxLayout()
@@ -303,6 +334,15 @@ class AdminWindow(QWidget):
         acts.addStretch(1)
         self.b_rev = self._btn("Terminar licencia", self.revocar, acts)
         lay.addLayout(acts)
+
+        # modelo comercial (migración 003): contrataciones de la licencia, catálogo y planes
+        self.contratacion = ACG.ContratacionPanel(self, self._call)
+        lay.addWidget(self.contratacion)
+        self.cat_tab = ACG.CatalogoTab(self, self._call)
+        self.planes_tab = ACG.PlanesTab(self, self._call)
+        self.tabs.addTab(self.cat_tab, "Catálogo")
+        self.tabs.addTab(self.planes_tab, "Planes")
+        self._comercial(None)
         self._sel()
 
     def _btn(self, text, fn, lay):
@@ -313,14 +353,38 @@ class AdminWindow(QWidget):
         return b
 
     # --- datos
-    def _call(self, fn, *a, **k):
+    @property
+    def com(self) -> AC.Comercial:
+        if self._com is None:
+            if self.adm is None:
+                self.adm = AL.Admin(os.environ.get("PHOOTFLOW_SUPABASE_URL") or AL.SUPABASE_URL, AL.service_key())
+            self._com = AC.Comercial(self.adm)
+        return self._com
+
+    def _comercial(self, cat: dict | None):
+        """Con catálogo (migración 003) se ven las pestañas y el panel; sin él, solo las licencias."""
+        self.catalogo = cat
+        for i in (1, 2):
+            self.tabs.setTabVisible(i, cat is not None)
+        self.contratacion.set_catalogo(cat)
+        self.cat_tab.set_catalogo(cat)
+        self.planes_tab.set_catalogo(cat)
+
+    def reload_catalogo(self):
+        cat = self._call(lambda: self.com.catalogo() if self.com.disponible() else None)
+        self._comercial(cat)
+        self.contratacion.set_licencia(self.actual())
+
+    def _call(self, fn, *a, reraise=None, **k):
         QApplication.setOverrideCursor(Qt.WaitCursor)
         try:
             if self.adm is None:
                 self.adm = AL.Admin(os.environ.get("PHOOTFLOW_SUPABASE_URL") or AL.SUPABASE_URL, AL.service_key())
             return fn(*a, **k) if callable(fn) else getattr(self.adm, fn)(*a, **k)
-        except SystemExit as e:  # admin_licencias informa de los errores así
+        except (SystemExit, AC.ErrorComercial) as e:  # admin_licencias informa de los errores así
             QApplication.restoreOverrideCursor()
+            if reraise and isinstance(e, reraise):
+                raise
             QMessageBox.warning(self, "Licencias", str(e))
             return None
         except OSError as e:
@@ -335,6 +399,7 @@ class AdminWindow(QWidget):
         rows = self._call("all")
         if rows is not None:
             self.rows = rows
+            self.reload_catalogo()
             self._fill()
 
     def _fill(self):
@@ -374,6 +439,8 @@ class AdminWindow(QWidget):
 
     def _sel(self):
         lic = self.actual()
+        if (self.contratacion.lic or {}).get("id") != (lic or {}).get("id"):
+            self.contratacion.set_licencia(lic)
         for b in (self.b_msg, self.b_clave, self.b_edit, self.b_lib, self.b_rev):
             b.setEnabled(lic is not None)
         if not lic:
@@ -402,13 +469,15 @@ class AdminWindow(QWidget):
 
     # --- acciones
     def nueva(self):
-        d = LicenciaDialog(self)
+        d = LicenciaDialog(self, catalogo=self.catalogo)
         if d.exec() != QDialog.Accepted:
             return
         x = d.datos()
         lic = self._call("create", x["titular"], x["email"], x["notas"], 1, 7, x.get("caduca"),
                          x.get("producto", "escritorio"))
         if lic:
+            for p in x.get("contrata", []):  # hasta la misma fecha que la clave
+                self._call(self.com.contratar, lic, p, fin_periodo=x.get("caduca"), motivo="alta de la licencia")
             self._replace(lic)
             self._select(lic["id"])
             ClaveDialog(self, lic).exec()

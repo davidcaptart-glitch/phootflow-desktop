@@ -37,6 +37,7 @@ import theme as T
 import icons as I
 import ui as UI
 import updater
+import workspaces as WS
 from version import __version__
 
 APP = "PhootFlow"
@@ -2892,7 +2893,7 @@ class Shell(QMainWindow):
         ph.setContentsMargins(3, 3, 3, 3)
         ph.setSpacing(2)
         self.env_btn = {}
-        group = QButtonGroup(self)
+        group = self.env_group = QButtonGroup(self)
         for key, text, ic, tip in ((ENV_EVENTS, "Events", "events", "Edición automática de sesiones completas"),
                                    (ENV_STUDIO, "Studio", "studio", "Edición foto a foto, como Lightroom"),
                                    (ENV_EDITS, "Edits", "edits", "Retoque: piel, objetos, fondos"),
@@ -2910,6 +2911,8 @@ class Shell(QMainWindow):
             ph.addWidget(b)
             self.env_btn[key] = b
         hh.addWidget(pill)
+        hh.addSpacing(6)
+        hh.addWidget(self._workspace_button())
         hh.addStretch(1)
         b_cmd = UI.icon_button("search", "Buscar una acción (Ctrl+K)")
         b_cmd.clicked.connect(self.command_palette)
@@ -2993,6 +2996,8 @@ class Shell(QMainWindow):
                  "imprenta produccion preflight", lambda: self.switch(ENV_FLOW)),
                 ("fashion", "Ir a Fashion", "modulo moda prendas camiseta sudadera polo patron 3d coleccion",
                  lambda: self.switch(ENV_FASHION)),
+                *[(w.icon, f"Ir a {w.name}", "espacio especializado " + w.keywords,
+                   lambda w=w: self.switch(w.env)) for w in WS.all_workspaces()],
                 ("folder", "Abrir carpeta…", "sesion elegir", self.open_folder),
                 ("scan", "Analizar la sesión", "analisis empezar", in_events(lambda: ev.start_analyze(False))),
                 ("review", "Revisar una a una", "revision aprobar rechazar seguir", in_events(ev.open_review)),
@@ -3008,9 +3013,9 @@ class Shell(QMainWindow):
                  in_events(ev.restore_session)),
                 ("bw", "Versión en blanco y negro (activar / desactivar)", "b/n byn bn", in_events(ev.c_bw.toggle)),
                 ("lut", "Importar LUT…", "cube color", in_events(ev.import_luts)),
-                ("wand", "Aprender mi estilo…", "preset aprender", in_events(ev.learn_style)),
                 ("vector", "Convertir la foto en vector…", "vectorizar ilustracion svg silueta album recuerdo "
                  "grafico dibujo", in_events(ev.convert_to_vector)),
+                ("wand", "Aprender mi estilo…", "preset aprender", in_events(ev.learn_style)),
                 ("crop", "Recortar en Studio", "recorte encuadre", lambda: (self.switch(ENV_STUDIO),
                                                                             self.studio.b_crop.setChecked(True))),
                 ("key", "Licencia", "clave activar", lambda: LIC.show_status(self)),
@@ -3061,8 +3066,13 @@ class Shell(QMainWindow):
 
     def switch(self, env: str):
         """Cambia de entorno conservando la carpeta: lo de un lado se ve en el otro."""
-        env = env if env in ENVS else ENV_EVENTS
+        ws = WS.get(env) if env.startswith("ws:") else None
+        if ws is not None and not self._workspace_allowed(ws):
+            return  # la puerta de los Specialized Workspaces: derecho del workspace y de sus entornos
+        env = env if (env in ENVS or ws is not None) else ENV_EVENTS
         folder = self.events.src.text().strip() or self.folder
+        if self.env.startswith("ws:") and env != self.env and self.env in self._ws_views():
+            self._ws_views()[self.env].save_now()
         if env == ENV_STUDIO and folder and os.path.isdir(folder):
             self.studio.open_folder(folder)  # no hace nada si ya está abierta
         if self.env == ENV_STUDIO and env != ENV_STUDIO:
@@ -3081,14 +3091,68 @@ class Shell(QMainWindow):
         self.env = env
         if env == ENV_GRAPHICS and folder and os.path.isdir(folder):
             self.graphics.set_folder(folder)
-        self.stack.setCurrentWidget({ENV_EVENTS: self.events, ENV_STUDIO: self.studio, ENV_EDITS: self.edits,
-                                     ENV_GRAPHICS: self.graphics, ENV_VECTOR: self.vector,
-                                     ENV_FLOW: self.flow, ENV_FASHION: self.fashion}[env])
-        self.env_btn[env].setChecked(True)
+        self.stack.setCurrentWidget(self._workspace_view(ws) if ws is not None else {
+            ENV_EVENTS: self.events, ENV_STUDIO: self.studio, ENV_EDITS: self.edits, ENV_GRAPHICS: self.graphics,
+            ENV_VECTOR: self.vector, ENV_FLOW: self.flow, ENV_FASHION: self.fashion}[env])
+        if env in self.env_btn:
+            self.env_btn[env].setChecked(True)
+        else:  # en un workspace no se marca ningún entorno
+            self.env_group.setExclusive(False)
+            for b in self.env_btn.values():
+                b.setChecked(False)
+            self.env_group.setExclusive(True)
+        self.ws_btn.setText("  " + (ws.name if ws is not None else "Espacios"))
+        self.ws_btn.setProperty("active", ws is not None)
         self.folder = folder
         self.folder_lbl.setText(os.path.basename(folder) if folder else "")
         self._folder_chip(folder)
         self.s.setValue("env", env)
+
+    # ---------------------------------------------------------------- Specialized Workspaces (workspaces/)
+    def _workspace_button(self) -> QPushButton:
+        from PySide6.QtWidgets import QMenu
+        b = button("  Espacios", "chip", "Especializaciones sobre los entornos (TATTOO STUDIO…)")
+        b.setIcon(I.icon("star", 16))
+        menu = QMenu(b)
+        menu.setToolTipsVisible(True)
+        menu.aboutToShow.connect(lambda: self._fill_workspace_menu(menu))
+        b.setMenu(menu)
+        self.ws_btn = b
+        return b
+
+    def _fill_workspace_menu(self, menu) -> None:
+        menu.clear()
+        ent = self._entitlements()
+        for w in WS.all_workspaces():
+            acc = WS.access(w, ent)
+            a = menu.addAction(I.icon(w.icon if acc.ok else "lock", 16), w.name, lambda w=w: self.switch(w.env))
+            a.setToolTip(w.tip if acc.ok else acc.message)
+
+    def _entitlements(self):
+        """Derechos de este equipo (token firmado de la licencia). El selftest lo sustituye."""
+        import entitlements as EN
+        return EN.current()
+
+    def _workspace_allowed(self, w) -> bool:
+        acc = WS.access(w, self._entitlements())
+        if not acc.ok:
+            self._notify(w.name, acc.message)
+        return acc.ok
+
+    def _notify(self, title: str, text: str) -> None:
+        QMessageBox.information(self, title, text)
+
+    def _ws_views(self) -> dict:
+        if not hasattr(self, "_ws_view_map"):
+            self._ws_view_map = {}
+        return self._ws_view_map
+
+    def _workspace_view(self, w):
+        views = self._ws_views()
+        if w.env not in views:
+            views[w.env] = w.view_class()(CFG_DIR, self)
+            self.stack.addWidget(views[w.env])
+        return views[w.env]
 
     def _folder_chip(self, folder: str):
         folder = (folder or "").strip()
@@ -3154,6 +3218,8 @@ class Shell(QMainWindow):
             self.vector.shutdown()
             self.flow.shutdown()
             self.fashion.shutdown()
+            for wv in self._ws_views().values():
+                wv.shutdown()
 
 
 # ------------------------------------------------------------------ arranque
@@ -3346,6 +3412,31 @@ def selftest() -> int:
         fpj = FD.new_project("Prueba")
         FD.add_garment(fpj, fcat["hoodie"])
         assert FD.read(FD.save(os.path.join(d, "fashion"), fpj))["garments"]
+        # TATTOO STUDIO: sin derechos la puerta no deja entrar; con ellos, proyecto con un diseño de Vector
+        import entitlements as EN
+        import tattoo.model as TTM
+        import tattoo.store as TTS
+        denied = []
+        sh._notify = lambda title, text: denied.append(text)
+        sh._entitlements = lambda: EN.Entitlements({})
+        sh.switch("ws:tattoo")
+        assert sh.env != "ws:tattoo" and denied and "TATTOO STUDIO" in denied[0]
+        sh._entitlements = lambda: EN.Entitlements(None)
+        sh.switch("ws:tattoo")
+        tv = sh.stack.currentWidget()
+        assert sh.env == "ws:tattoo" and tv is sh._ws_views()["ws:tattoo"]
+        tv.cfg = os.path.join(d, "cfg")   # nada del selftest en el %APPDATA% de verdad
+        tv.qs = QSettings(os.path.join(d, "tattoo.ini"), QSettings.IniFormat)
+        tpj = TTM.new_project("Prueba")
+        TTM.new_vector_design(tpj, os.path.join(d, "tattoo"), "Rosa", 80, 120)
+        tv._set_doc(tpj)
+        tv._set_client("alias", "Cliente de prueba")
+        tv.save_now()
+        tsaved = TTS.load(tv.cfg, tpj["id"])
+        assert tsaved["designs"][0]["size_mm"] == [80.0, 120.0] and tsaved["client"]["alias"]
+        tv.undo()
+        assert tv.doc["client"]["alias"] == ""
+        assert tv.d_list.count() == 1 and tv.s_list.count() >= 14
         sh.switch(ENV_EVENTS)
         assert sh.stack.currentWidget() is sh.events
         # licencias: sin red ni licencia (el build no tiene clave); solo que el módulo y sus diálogos cargan

@@ -156,8 +156,9 @@ El modelo comercial (PF-PHO, PF-DES, PF-FSH, PF-CRV, PF-ALL y los Specialized Wo
 en `docs/modelo_comercial.md`. Hecho y probado, **sin desplegar**: migración `003_catalogo.sql` (catálogo,
 composiciones versionadas, planes, contrataciones, concesiones, historial; las licencias de escritorio actuales
 pasan a PF-ALL sin fin), la función con token v2 (derechos efectivos) y `derechos.py`/`entitlements.py` en la app.
-Orden para desplegar: migración → función → app. Falta: administración de contrataciones, Stripe e integración
-con las pantallas.
+Orden para desplegar: migración → función → app. En la ventana de licencias, con la migración aplicada,
+aparecen el panel «Contratación» de cada licencia y las pestañas «Catálogo» y «Planes»
+(`docs/modelo_comercial.md` §4 bis). Falta: Stripe e integración con las pantallas de la app.
 
 ## Supabase: cosas a vigilar
 
