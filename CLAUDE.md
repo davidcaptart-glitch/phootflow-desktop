@@ -123,6 +123,18 @@ python -m unittest discover -s tests   # 516 pruebas, sin fotos reales ni red
   `help_rows`, `palette_entries` (Ctrl+K del Shell las añade). Piloto: Graphics (`GraphicsView.action_handlers`;
   sus atajos, menús con teclas y la ayuda «?» salen del registro). Los demás entornos siguen con sus tuplas.
   Pruebas en `tests/test_actions.py` (incluida la lista de teclas que Graphics tenía antes).
+- `academy/` — PHOOTFLOW ACADEMY, capa transversal de aprendizaje (no es un entorno; diseño y entregas en
+  `docs/academy_arquitectura.md`). B1 hecha, sin Qt: `academy.model` (ficha de tutorial JSON `schema` 1: título,
+  resumen, guía Markdown `body_md`, nivel, minutos, resultado, `categories`/`envs`/`workspaces`/`actions` (ids del
+  registro)/`techniques`/`programs`/`recipes`, `premium`, `origin` incluida/propia/importada/comunidad, versión;
+  `sources` = URL + plataforma por dominio, creador, título, `embed` allowed/link_only; nunca se guarda el vídeo;
+  `clean_tutorial` conserva claves desconocidas; `validate` avisa de lo desconocido y exige atribución;
+  `search`/`matches`/`related`). Categorías como datos (`assets/academy/categorias.json` + las del usuario, árbol
+  por `parent`). `academy.store.Store(cfg_dir)`: `%APPDATA%\PhootFlow\academy\` (tutoriales/<id>.json del usuario,
+  que sustituyen a las incluidas de `assets/academy/tutoriales/`; borrar la copia la restaura), duplicar,
+  exportar/importar `.pftutorial` (importada, sin pisar ids), JSON dañado apartado, «Mi aprendizaje»
+  (`mi_aprendizaje.json`: favoritos, para luego, progreso que solo sube, historial limitado a `HISTORY`) y
+  `problems` contra categorías, workspaces y acciones reales. Pruebas en `tests/test_academy.py`.
 - `updater.py` — modos `exe` (sustituye el .exe con un .bat), `source` (descarga `PhootFlow-src.zip`,
   verifica SHA-256, copia encima, pip si cambió `requirements.txt`, reinicia) y `dev` (clon git: solo avisa).
 - `studio.py` / `studio_engine.py` — entorno **Studio** (tipo Lightroom): `StudioView` (biblioteca, lienzo con

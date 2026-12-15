@@ -1,0 +1,118 @@
+{
+ "schema": 1,
+ "categories": [
+  {
+   "id": "fotografia",
+   "name": "Fotografía",
+   "parent": null,
+   "order": 10,
+   "icon": "studio"
+  },
+  {
+   "id": "fotografia.eventos",
+   "name": "Eventos y bodas",
+   "parent": "fotografia",
+   "order": 20
+  },
+  {
+   "id": "fotografia.retrato",
+   "name": "Retrato",
+   "parent": "fotografia",
+   "order": 30
+  },
+  {
+   "id": "fotografia.producto",
+   "name": "Fotografía de producto",
+   "parent": "fotografia",
+   "order": 40
+  },
+  {
+   "id": "fotografia.inmobiliaria",
+   "name": "Inmobiliaria",
+   "parent": "fotografia",
+   "order": 50
+  },
+  {
+   "id": "fotografia.gastronomia",
+   "name": "Gastronomía",
+   "parent": "fotografia",
+   "order": 60
+  },
+  {
+   "id": "fotografia.deporte",
+   "name": "Deporte",
+   "parent": "fotografia",
+   "order": 70
+  },
+  {
+   "id": "diseno_grafico",
+   "name": "Diseño gráfico",
+   "parent": null,
+   "order": 80,
+   "icon": "graphics"
+  },
+  {
+   "id": "diseno_vectorial",
+   "name": "Diseño vectorial",
+   "parent": null,
+   "order": 90,
+   "icon": "vector"
+  },
+  {
+   "id": "ilustracion",
+   "name": "Ilustración",
+   "parent": null,
+   "order": 100,
+   "icon": "vector"
+  },
+  {
+   "id": "branding",
+   "name": "Marca e identidad",
+   "parent": null,
+   "order": 110,
+   "icon": "graphics"
+  },
+  {
+   "id": "rotulacion",
+   "name": "Rotulación y cartelería",
+   "parent": null,
+   "order": 120,
+   "icon": "graphics"
+  },
+  {
+   "id": "tatuaje",
+   "name": "Tatuaje",
+   "parent": null,
+   "order": 130,
+   "icon": "vector"
+  },
+  {
+   "id": "moda",
+   "name": "Moda",
+   "parent": null,
+   "order": 140,
+   "icon": "fashion"
+  },
+  {
+   "id": "produccion",
+   "name": "Producción e imprenta",
+   "parent": null,
+   "order": 150,
+   "icon": "flow"
+  },
+  {
+   "id": "produccion.dtf",
+   "name": "DTF",
+   "parent": "produccion",
+   "order": 160,
+   "icon": "flow"
+  },
+  {
+   "id": "produccion.grabado",
+   "name": "Grabado",
+   "parent": "produccion",
+   "order": 170,
+   "icon": "flow"
+  }
+ ]
+}
