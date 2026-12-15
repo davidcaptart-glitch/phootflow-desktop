@@ -18,6 +18,7 @@ import theme as T
 import vector_geom as VG
 import vector_model as VM
 import vector_ops as VO
+import vector_paint as VP
 import vector_render as VR
 
 CLIP_MIME = "application/x-phootflow-vector"
@@ -26,7 +27,7 @@ TOOLS = {  # clave: (nombre, atajo)
     "select": ("Selección", "V"), "direct": ("Selección directa (nodos)", "A"), "pen": ("Pluma", "P"),
     "pencil": ("Lápiz (mano alzada)", "N"), "rect": ("Rectángulo", "M"), "ellipse": ("Elipse", "L"),
     "polygon": ("Polígono y estrella", "Y"), "line": ("Línea", "\\"), "text": ("Texto", "T"),
-    "eyedropper": ("Cuentagotas", "I"),
+    "eyedropper": ("Cuentagotas", "I"), "gradient": ("Degradado", "G"),
     "artboard": ("Mesa de trabajo", "Shift+O"), "hand": ("Mano", "H"), "zoom": ("Zoom", "Z"),
 }
 HINTS = {
@@ -42,6 +43,8 @@ HINTS = {
     "line": "Arrastra · Mayús: a 45°",
     "text": "Clic: texto nuevo (la línea base en el clic) · clic en un texto: editarlo · Esc: terminar",
     "eyedropper": "Clic en un objeto: su relleno y trazo pasan a lo elegido",
+    "gradient": "Arrastra sobre lo elegido: trazar el degradado · mueve sus puntos · Mayús: a 45° (lineal) o "
+                "círculo (radial) · Alt+arrastrar el centro: el foco · clic en otro objeto: elegirlo",
     "artboard": "Arrastra en vacío: mesa nueva · arrastra una mesa: moverla · asas: tamaño · Supr: quitarla",
     "hand": "Arrastra para desplazar (también Espacio, o el botón central)",
     "zoom": "Clic: acercar · Alt+clic: alejar",
@@ -120,6 +123,8 @@ class VectorCanvas(QWidget):
         self.current_style = VM.style(fill="#F50D8A", stroke=None, stroke_w=1.0)
         self.polygon_sides, self.polygon_star = 6, 0.0
         self.text_defaults = dict(VM.TEXT_DEFAULTS)
+        self.grad_target = "fill"  # qué pintura edita la herramienta Degradado (lo cambia el panel Apariencia)
+        self.grad_kind = "linear"  # tipo de un degradado nuevo trazado sobre un color plano
         self.editor: _TextEditor | None = None
         self.edit_id: str | None = None
         self.align_to = "selection"
@@ -268,7 +273,8 @@ class VectorCanvas(QWidget):
         self.setCursor(QCursor({"hand": Qt.OpenHandCursor, "zoom": Qt.CrossCursor, "pen": Qt.CrossCursor,
                                 "pencil": Qt.CrossCursor, "rect": Qt.CrossCursor, "ellipse": Qt.CrossCursor,
                                 "polygon": Qt.CrossCursor, "line": Qt.CrossCursor, "text": Qt.IBeamCursor,
-                                "eyedropper": Qt.PointingHandCursor}.get(tool, Qt.ArrowCursor)))
+                                "eyedropper": Qt.PointingHandCursor,
+                                "gradient": Qt.CrossCursor}.get(tool, Qt.ArrowCursor)))
         self.update()
         self.toolChanged.emit(tool)
         self.message.emit(HINTS.get(tool, ""))
@@ -668,6 +674,8 @@ class VectorCanvas(QWidget):
                         self._paint_handles(p, [pts[h] for h in HANDLES])
             if self.tool == "direct":
                 self._paint_nodes(p)
+            if self.tool == "gradient":
+                self._paint_gradient_handles(p)
         # guías de imán
         p.setPen(QPen(QColor("#00d1ff"), 1))
         for axis, v in self.guides:
@@ -688,6 +696,162 @@ class VectorCanvas(QWidget):
             p.drawPolyline(QPolygonF([QPointF(*self.to_screen(*q)) for q in d["pts"]]))
         if self.tool == "pen":
             self._paint_pen_preview(p)
+
+    # ------------------------------------------------------------------ herramienta Degradado
+    def _grad_leaves(self) -> list[dict]:
+        return [n for n in VO.leaves(self.doc, self.sel) if n.get("type") not in ("group", "image")]
+
+    def _grad_info(self, n: dict):
+        """(degradado, caja local, matriz al mundo) del objeto, o None si su pintura no es un degradado."""
+        g = (n.get("style") or {}).get(self.grad_target)
+        if not VP.is_grad(g):
+            return None
+        W = VG.mul(VG.parent_matrix(self.doc, n["id"]), n.get("transform", VM.IDENTITY))
+        return g, VR.geometry_box(n), W
+
+    def _grad_handles_screen(self, n: dict) -> dict:
+        info = self._grad_info(n)
+        if info is None:
+            return {}
+        g, box, W = info
+        return {k: QPointF(*self.to_screen(*VG.apply(W, *pt))) for k, pt in VP.handles(g, box).items()}
+
+    def _paint_gradient_handles(self, p: QPainter) -> None:
+        acc = QColor(T.ACCENT)
+        for n in self._grad_leaves():
+            info = self._grad_info(n)
+            if info is None:
+                continue
+            g, box, W = info
+            hs = self._grad_handles_screen(n)
+            dark = QPen(QColor(0, 0, 0, 160), 3)
+            if g["type"] == "linear":
+                a, b = hs["start"], hs["end"]
+                for pen in (dark, QPen(QColor("#ffffff"), 1.2)):
+                    p.setPen(pen)
+                    p.drawLine(a, b)
+                for st in g["stops"]:  # las paradas, a lo largo de la línea
+                    q = a + (b - a) * st["o"]
+                    p.setPen(QPen(QColor("#ffffff"), 1))
+                    p.setBrush(VR.qcolor(st["c"]))
+                    p.drawEllipse(q, 3.5, 3.5)
+                pts = (("start", "circle"), ("end", "square"))
+            else:
+                c = VP.handles(g, box)
+                cx, cy = c["center"]
+                rx, ry = c["radius"][0] - cx, c["radius_y"][1] - cy
+                ring = QPolygonF([QPointF(*self.to_screen(*VG.apply(W, cx + rx * math.cos(t), cy + ry * math.sin(t))))
+                                  for t in [k * math.tau / 72 for k in range(73)]])
+                for pen in (dark, QPen(QColor("#ffffff"), 1.2, Qt.DashLine)):
+                    p.setPen(pen)
+                    p.setBrush(Qt.NoBrush)
+                    p.drawPolyline(ring)
+                p.setPen(QPen(QColor("#ffffff"), 1.2))
+                p.drawLine(hs["center"], hs["radius"])
+                p.drawLine(hs["center"], hs["radius_y"])
+                pts = (("center", "circle"), ("radius", "square"), ("radius_y", "square"), ("focus", "diamond"))
+            for key, shape in pts:
+                q = hs[key]
+                if key == "focus" and (q - hs["center"]).manhattanLength() < 2:
+                    continue  # foco en el centro: se ve el centro (Alt+arrastrar el centro lo saca)
+                p.setPen(QPen(acc, 1.5))
+                p.setBrush(QColor("#ffffff"))
+                if shape == "circle":
+                    p.drawEllipse(q, 5, 5)
+                elif shape == "square":
+                    p.drawRect(QRectF(q.x() - 4, q.y() - 4, 8, 8))
+                else:
+                    p.drawPolygon(QPolygonF([q + QPointF(0, -5), q + QPointF(5, 0), q + QPointF(0, 5),
+                                             q + QPointF(-5, 0)]))
+
+    def _grad_handle_at(self, sx: float, sy: float):
+        for n in reversed(self._grad_leaves()):
+            hs = self._grad_handles_screen(n)
+            # el foco va primero: suele estar encima del centro
+            for key in ("focus", "start", "end", "radius", "radius_y", "center"):
+                q = hs.get(key)
+                if q is not None and abs(q.x() - sx) <= 7 and abs(q.y() - sy) <= 7:
+                    if key == "focus" and "center" in hs and (hs["center"] - q).manhattanLength() < 2:
+                        continue  # foco en el centro: se coge el centro (Alt+arrastrar el centro saca el foco)
+                    return n["id"], key
+        return None
+
+    def _press_gradient(self, sx, sy, wx, wy, mods) -> None:
+        h = self._grad_handle_at(sx, sy)
+        if h:
+            nid, key = h
+            n, _, _ = VM.find(self.doc, nid)
+            g, box, W = self._grad_info(n)
+            if key == "center" and mods & Qt.AltModifier and g["type"] == "radial":
+                key = "focus"
+            self.drag = {"mode": "grad_handle", "id": nid, "key": key, "g0": g, "box": box, "W": W,
+                         "tx": self.begin("Degradado", ""), "start": (wx, wy)}
+            return
+        hit = VR.hit_test(self.doc, wx, wy, self._tol(), deep=True)
+        if not self.sel or (hit and hit not in self.sel and not any(
+                hit == n["id"] for n in self._grad_leaves())):
+            if hit:
+                self.set_selection([hit])
+            if not hit:
+                self.set_selection([])
+            if not self.sel:
+                return
+        self.drag = {"mode": "grad_new", "start": (wx, wy), "start_s": QPointF(sx, sy), "tx": None}
+
+    def _drag_gradient(self, d, wx, wy, sx, sy, mods) -> None:
+        shift = bool(mods & Qt.ShiftModifier)
+        if d["mode"] == "grad_handle":
+            n, _, _ = VM.find(self.doc, d["id"])
+            if n is None:
+                return
+            g0, box, W = d["g0"], d["box"], d["W"]
+            lx, ly = VG.apply(VG.inv(W), wx, wy)
+            key = d["key"]
+            if shift and g0["type"] == "linear" and key in ("start", "end"):
+                other = VP.handles(g0, box)["end" if key == "start" else "start"]
+                ox, oy = VG.apply(W, *other)
+                ang = round(math.atan2(wy - oy, wx - ox) / (math.pi / 4)) * (math.pi / 4)
+                L = math.hypot(wx - ox, wy - oy)
+                lx, ly = VG.apply(VG.inv(W), ox + L * math.cos(ang), oy + L * math.sin(ang))
+            pts = {key: (lx, ly)}
+            g = VP.from_handles(g0, box, **pts)
+            if shift and g0["type"] == "radial" and key in ("radius", "radius_y"):  # círculo en el objeto
+                bw, bh = max(box[2] - box[0], 1e-9), max(box[3] - box[1], 1e-9)
+                L = (g["r"] * bw) if key == "radius" else (VP.ry_of(g) * bh)
+                g = VP.with_props(g, r=L / bw, ry=L / bh)
+            st = dict(n["style"], **{self.grad_target: g})
+            d["tx"].set(n, "style", st)
+            self.touch()
+            return
+        # degradado nuevo trazado sobre lo elegido
+        if d["tx"] is None:
+            if (d["start_s"] - QPointF(sx, sy)).manhattanLength() < 4:
+                return
+            d["tx"] = self.begin("Degradado", "")
+        x0, y0 = d["start"]
+        if shift:
+            ang = round(math.atan2(wy - y0, wx - x0) / (math.pi / 4)) * (math.pi / 4)
+            L = math.hypot(wx - x0, wy - y0)
+            wx, wy = x0 + L * math.cos(ang), y0 + L * math.sin(ang)
+        for n in self._grad_leaves():
+            st = n.get("style") or VM.style()
+            cur = st.get(self.grad_target)
+            g = cur if VP.is_grad(cur) else VP.from_color(VP.main_color(cur) or "#05070F", self.grad_kind)
+            box = VR.geometry_box(n)
+            Wi = VG.inv(VG.mul(VG.parent_matrix(self.doc, n["id"]), n.get("transform", VM.IDENTITY)))
+            a, b = VG.apply(Wi, x0, y0), VG.apply(Wi, wx, wy)
+            if g["type"] == "linear":
+                g = VP.from_handles(g, box, start=a, end=b)
+            else:
+                bw, bh = max(box[2] - box[0], 1e-9), max(box[3] - box[1], 1e-9)
+                L = math.hypot(b[0] - a[0], b[1] - a[1])
+                g = VP.from_handles(VP.with_props(g, fx=g["cx"], fy=g["cy"]), box, center=a)
+                g = VP.with_props(g, r=max(L, 1e-6) / bw, ry=max(L, 1e-6) / bh, fx=g["cx"], fy=g["cy"])
+            new = dict(st, **{self.grad_target: g})
+            if self.grad_target == "stroke" and new.get("stroke_w", 0) <= 0:
+                new["stroke_w"] = 2.0
+            d["tx"].set(n, "style", new)
+        self.touch()
 
     def _anchor_screen(self, nid: str):
         """[(si, ni, p, i, o)] en pantalla para los nodos del objeto."""
@@ -825,6 +989,8 @@ class VectorCanvas(QWidget):
             return self._press_pen(sx, sy, wx, wy)
         if tool == "eyedropper":
             return self._eyedrop(wx, wy)
+        if tool == "gradient":
+            return self._press_gradient(sx, sy, wx, wy, mods)
         if tool == "artboard":
             return self._press_artboard(sx, sy, wx, wy, mods)
 
@@ -1220,6 +1386,8 @@ class VectorCanvas(QWidget):
         elif mode == "nodes":
             self._apply_node_delta(d["tx"], d["data"], wx - d["start"][0], wy - d["start"][1])
             self.touch()
+        elif mode in ("grad_handle", "grad_new"):
+            self._drag_gradient(d, wx, wy, sx, sy, mods)
         elif mode == "handle":
             self._drag_handle(d, wx, wy, mods)
         elif mode == "shape":
@@ -1443,6 +1611,10 @@ class VectorCanvas(QWidget):
                 self.set_selection([d["id"]])
             self.update()
         elif mode in ("ab_move", "ab_resize", "ab_new"):
+            if d.get("tx") is not None:
+                self.commit(d["tx"])
+            self.selectionChanged.emit()
+        elif mode in ("grad_handle", "grad_new"):
             if d.get("tx") is not None:
                 self.commit(d["tx"])
             self.selectionChanged.emit()

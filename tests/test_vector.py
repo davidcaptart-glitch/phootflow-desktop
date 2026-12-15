@@ -20,6 +20,7 @@ from PySide6.QtGui import QColor  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 
 import vector_bool as VB  # noqa: E402
+import vector_paint as VP  # noqa: E402
 import vector_canvas as VC  # noqa: E402
 import vector_geom as VG  # noqa: E402
 import vector_history as VH  # noqa: E402
@@ -289,7 +290,7 @@ class SvgTest(unittest.TestCase):
         self.assertEqual(inner[1]["style"]["fill"], "#123456")  # heredado del grupo
         self.assertIsNone(inner[2]["style"]["fill"])
         self.assertEqual(inner[2]["style"]["stroke"], "#FF000080")
-        self.assertEqual(g["children"][1]["style"]["fill"], "#00FF00")  # degradado → primera parada
+        self.assertEqual(VP.main_color(g["children"][1]["style"]["fill"]), "#00FF00")  # degradado, 1.ª parada
         d = _doc(g)
         s = 20 * 96 / 25.4 / 200
         self.assertTrue(_close(VG.world_bbox(d, inner[0]["id"]), (50 * s, 40 * s, 70 * s, 60 * s), 1e-6))
@@ -567,6 +568,122 @@ class TextToolTest(unittest.TestCase):
         QTest.keyClick(c.editor, Qt.Key_Delete)
         c.finish_text_edit()  # un texto vacío no se queda
         self.assertEqual(len(VM.layers(doc)[0]["children"]), 1)
+        c.close()
+
+
+
+class GradientTest(unittest.TestCase):
+    def test_paint_helpers(self):
+        g = VP.linear([(1, "#000000"), (0, "#FFFFFF")])
+        self.assertEqual([s["o"] for s in g["stops"]], [0, 1])  # ordenadas
+        self.assertEqual(VP.color_at(g, 0.5), "#808080")
+        g2, i = VP.add_stop(g, 0.25)
+        self.assertEqual((len(g2["stops"]), i, g2["stops"][1]["c"]), (3, 1, "#BFBFBF"))
+        self.assertEqual(len(g["stops"]), 2)  # el original no cambia
+        self.assertEqual(len(VP.remove_stop(VP.remove_stop(g2, 1), 0)["stops"]), 2)  # nunca menos de dos
+        self.assertEqual(VP.reversed_grad(g)["stops"][0]["c"], "#000000")
+        a = VP.with_angle(g, 90, 200, 100)
+        self.assertAlmostEqual(VP.angle(a, 200, 100), 90)
+        self.assertAlmostEqual(a["x1"], 0.5)
+        self.assertAlmostEqual(a["y1"], 0.0)
+        self.assertAlmostEqual(a["y2"], 1.0)
+        box = (10, 20, 210, 120)
+        r = VP.radial([(0, "#FFFFFF"), (1, "#000000")])
+        h = VP.handles(r, box)
+        self.assertEqual(h["center"], (110, 70))
+        r2 = VP.from_handles(r, box, center=(60, 70), radius_y=(60, 120))
+        self.assertAlmostEqual(r2["cx"], 0.25)
+        self.assertAlmostEqual(VP.ry_of(r2), 0.5)
+        self.assertAlmostEqual(r2["fx"], 0.25)  # el foco va con el centro
+
+    def test_render_linear_radial_and_stroke(self):
+        r = VM.rect(0, 0, 200, 100, st=VM.style(fill=VP.linear([(0, "#FF0000"), (1, "#0000FF")])))
+        d = _doc(r)
+        d["artboards"][0].update(x=0, y=0, w=200, h=100)
+        img = VR.render_image(d, 0, 1.0)
+        self.assertGreater(img.pixelColor(3, 50).red(), 240)
+        self.assertGreater(img.pixelColor(196, 50).blue(), 240)
+        # radial circular en un objeto apaisado (ry): igual a la misma distancia en horizontal y vertical
+        r["style"] = VM.style(fill=VP.radial([(0, "#FFFFFF"), (1, "#000000")], r=0.25, ry=0.5))
+        img = VR.render_image(d, 0, 1.0)
+        self.assertAlmostEqual(img.pixelColor(125, 50).red(), img.pixelColor(100, 25).red(), delta=8)
+        # el degradado sigue al objeto al escalarlo (la escala pasa a la geometría)
+        r["style"] = VM.style(fill=VP.linear([(0, "#FF0000"), (1, "#0000FF")]))
+        r["transform"] = VG.scale(0.5)
+        r.update(VG.baked(r))
+        img = VR.render_image(d, 0, 1.0)
+        self.assertGreater(img.pixelColor(97, 25).blue(), 230)
+        # trazo con degradado
+        ln = VM.line(0, 90, 200, 90, VM.style(fill=None, stroke=VP.linear([(0, "#00FF00"), (1, "#FF00FF")]),
+                                             stroke_w=8))
+        VM.layers(d)[0]["children"].append(ln)
+        img = VR.render_image(d, 0, 1.0)
+        self.assertGreater(img.pixelColor(3, 90).green(), 230)
+        self.assertGreater(img.pixelColor(196, 90).red(), 230)
+
+    def test_svg_round_trip_and_import(self):
+        g = VP.radial([(0, "#FF000080"), (0.4, "#00FF00"), (1, "#0000FF")], 0.3, 0.4, 0.6, 0.2, 0.3, "reflect",
+                      ry=0.9)
+        r = VM.rect(10, 10, 200, 100, st=VM.style(fill=VP.linear([(0, "#FF0000"), (1, "#0000FF")], 0, 0, 1, 1),
+                                                  stroke=g, stroke_w=4))
+        out = VS.to_svg(_doc(r))
+        self.assertIn("<defs>", out)
+        self.assertIn("url(#", out)
+        back = VS.parse_svg(out)[0]["children"][0]["children"][0]["style"]
+        self.assertEqual(back["fill"], r["style"]["fill"])
+        for k in ("cx", "cy", "r", "fx", "fy", "ry"):
+            self.assertAlmostEqual(back["stroke"][k], g[k], places=4)
+        self.assertEqual(back["stroke"]["stops"], g["stops"])
+        self.assertEqual(back["stroke"]["spread"], "reflect")
+        svg = b"""<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+             viewBox="0 0 400 200"><defs>
+          <linearGradient id="a"><stop offset="0" stop-color="#fff"/>
+            <stop offset="100%" style="stop-color:#000;stop-opacity:.5"/></linearGradient>
+          <linearGradient id="b" xlink:href="#a" gradientUnits="userSpaceOnUse" x1="100" y1="0" x2="300" y2="0"/>
+          <radialGradient id="c" xlink:href="#a" gradientUnits="userSpaceOnUse" cx="50" cy="150" r="25"
+             gradientTransform="translate(10 0)"/></defs>
+          <rect x="100" y="20" width="200" height="50" fill="url(#b)" fill-opacity="0.5"/>
+          <circle cx="60" cy="150" r="50" style="fill:url(#c)"/></svg>"""
+        a, c = VS.parse_svg(svg)[0]["children"]
+        fa = a["style"]["fill"]
+        self.assertEqual((fa["x1"], fa["x2"]), (0.0, 1.0))  # de 100 a 300 = toda la caja
+        self.assertEqual([s["c"] for s in fa["stops"]], ["#FFFFFF80", "#00000040"])  # stop-opacity × fill-opacity
+        fc = c["style"]["fill"]
+        self.assertAlmostEqual(fc["cx"], 0.5)
+        self.assertAlmostEqual(fc["r"], 0.25)
+        self.assertEqual(VM.doc_colors(_doc(a))[:2], ["#FFFFFF80", "#00000040"])
+
+    def test_gradient_tool_on_canvas(self):
+        c = VC.VectorCanvas()
+        c.resize(800, 600)
+        c.show()
+        doc = VM.new_document(400, 300)
+        c.set_document(doc, VH.History())
+        c.zoom, c.pan = 1.0, [0.0, 0.0]
+        r = VM.rect(0, 0, 200, 100)
+        VM.layers(doc)[0]["children"].append(r)
+        c.touch()
+        c.set_selection([r["id"]])
+        c.set_tool("gradient")
+        QTest.mousePress(c, Qt.LeftButton, Qt.NoModifier, QPoint(0, 50))
+        for x in (40, 120, 200):
+            QTest.mouseMove(c, QPoint(x, 50))
+        QTest.mouseRelease(c, Qt.LeftButton, Qt.NoModifier, QPoint(200, 50))
+        g = r["style"]["fill"]
+        self.assertTrue(VP.is_grad(g))
+        self.assertAlmostEqual(g["x1"], 0.0)
+        self.assertAlmostEqual(g["x2"], 1.0)
+        self.assertEqual(g["stops"][0]["c"], "#F50D8A")  # sale del color que tenía
+        # mover el punto final
+        QTest.mousePress(c, Qt.LeftButton, Qt.NoModifier, QPoint(200, 50))
+        QTest.mouseMove(c, QPoint(150, 50))
+        QTest.mouseMove(c, QPoint(100, 50))
+        QTest.mouseRelease(c, Qt.LeftButton, Qt.NoModifier, QPoint(100, 50))
+        self.assertAlmostEqual(r["style"]["fill"]["x2"], 0.5)
+        c.history.undo()
+        self.assertAlmostEqual(r["style"]["fill"]["x2"], 1.0)
+        c.history.undo()
+        self.assertEqual(r["style"]["fill"], "#F50D8A")
         c.close()
 
 

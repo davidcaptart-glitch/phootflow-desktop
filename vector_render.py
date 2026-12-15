@@ -6,10 +6,11 @@ import os
 from functools import lru_cache
 
 from PySide6.QtCore import QByteArray, QPointF, QRectF, Qt
-from PySide6.QtGui import (QBrush, QColor, QFont, QFontMetricsF, QImage, QPainter, QPainterPath,
-                           QPainterPathStroker, QPen, QPolygonF, QTransform)
+from PySide6.QtGui import (QBrush, QColor, QFont, QFontMetricsF, QGradient, QImage, QLinearGradient, QPainter,
+                           QPainterPath, QPainterPathStroker, QPen, QPolygonF, QRadialGradient, QTransform)
 
 import vector_geom as VG
+import vector_paint as VP
 import vector_model as VM
 
 
@@ -169,8 +170,34 @@ def node_qpath(n: dict) -> QPainterPath:
     return subs_qpath(VG.shape_subs(n), rule)
 
 
-def stroke_pen(st: dict, cosmetic_scale: float = 1.0) -> QPen:
-    pen = QPen(qcolor(st.get("stroke")))
+_SPREAD = {"pad": QGradient.PadSpread, "reflect": QGradient.ReflectSpread, "repeat": QGradient.RepeatSpread}
+
+
+def paint_brush(v, box=None) -> QBrush:
+    """Pintura del modelo → QBrush. box = caja local de la geometría del objeto (para los degradados)."""
+    if not VP.is_grad(v):
+        return QBrush(qcolor(v))
+    if v["type"] == "linear":
+        g = QLinearGradient(v["x1"], v["y1"], v["x2"], v["y2"])
+    else:
+        k = VP.ry_of(v) / v["r"]
+        g = QRadialGradient(QPointF(v["cx"], v["cy"]), v["r"], QPointF(v["fx"], v["cy"] + (v["fy"] - v["cy"]) / k))
+    g.setStops([(s["o"], qcolor(s["c"])) for s in v["stops"]])
+    g.setSpread(_SPREAD.get(v.get("spread"), QGradient.PadSpread))
+    br = QBrush(g)
+    m = VP.bbox_matrix(box or (0, 0, 1, 1))
+    if v["type"] == "radial" and "ry" in v:
+        m = VG.mul(m, VP.radial_matrix(v))
+    br.setTransform(qtransform(m))
+    return br
+
+
+def geometry_box(n: dict):
+    return VG.subs_bbox(VG.shape_subs(n)) or (0.0, 0.0, 1.0, 1.0)
+
+
+def stroke_pen(st: dict, cosmetic_scale: float = 1.0, box=None) -> QPen:
+    pen = QPen(paint_brush(st.get("stroke"), box), 1.0)
     pen.setWidthF(max(0.0, float(st.get("stroke_w", 1.0))))
     pen.setCapStyle({"round": Qt.RoundCap, "square": Qt.SquareCap}.get(st.get("cap"), Qt.FlatCap))
     pen.setJoinStyle({"round": Qt.RoundJoin, "bevel": Qt.BevelJoin}.get(st.get("join"), Qt.MiterJoin))
@@ -255,10 +282,11 @@ def paint_node(p: QPainter, n: dict, opacity: float = 1.0, skip: set | None = No
         st = n.get("style") or {}
         path = node_qpath(n)
         p.setOpacity(op)
+        box = geometry_box(n) if (VP.is_grad(st.get("fill")) or VP.is_grad(st.get("stroke"))) else None
         if st.get("fill") and t != "line":
-            p.fillPath(path, QBrush(qcolor(st["fill"])))
+            p.fillPath(path, paint_brush(st["fill"], box))
         if st.get("stroke") and st.get("stroke_w", 1.0) > 0:
-            p.strokePath(path, stroke_pen(st))
+            p.strokePath(path, stroke_pen(st, box=box))
     p.restore()
 
 

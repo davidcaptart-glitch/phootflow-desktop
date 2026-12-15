@@ -28,9 +28,11 @@ import theme as T
 import ui as UI
 import vector_canvas as VC
 import vector_geom as VG
+import vector_gradient_ui as VGU
 import vector_history as VH
 import vector_model as VM
 import vector_ops as VO
+import vector_paint as VP
 import vector_render as VR
 import vector_svg as VS
 
@@ -52,16 +54,24 @@ I._P.update({
     "bold": '<path d="M7 5h6a3.5 3.5 0 0 1 0 7H7zM7 12h7a3.5 3.5 0 0 1 0 7H7z"/>',
     "italic": '<path d="M10 5h8M6 19h8M14 5l-4 14"/>',
     "outline": '<path d="M5 20L10.5 4h3L19 20M7.5 13h9"/>',
+    "gradient": '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 5v14M11 5v14" opacity=".5"/>'
+                '<path d="M15 5v14M18 5v14" opacity=".25"/>',
+    "paint_flat": '<rect x="4" y="4" width="16" height="16" rx="2" fill="COLOR"/>',
+    "paint_linear": '<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 4h4v16H4z" fill="COLOR"/>'
+                    '<path d="M8 4h4v16H8z" fill="COLOR" opacity=".55"/><path d="M12 4h4v16h-4z" fill="COLOR" '
+                    'opacity=".25"/>',
+    "paint_radial": '<rect x="4" y="4" width="16" height="16" rx="2"/><circle cx="12" cy="12" r="6" '
+                    'fill="COLOR" opacity=".35"/><circle cx="12" cy="12" r="3" fill="COLOR"/>',
 })
 
 IMG_EXT = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".tif", ".tiff")
 TOOL_ICONS = {"select": "cursor", "direct": "direct", "pen": "pen", "pencil": "pencil", "rect": "rect",
               "ellipse": "ellipse", "polygon": "polygon", "line": "line", "text": "text", "eyedropper": "dropper",
-              "artboard": "artboard", "hand": "hand", "zoom": "zoom"}
+              "gradient": "gradient", "artboard": "artboard", "hand": "hand", "zoom": "zoom"}
 WEIGHTS = [(100, "Fina"), (300, "Ligera"), (400, "Normal"), (500, "Media"), (600, "Seminegrita"),
            (700, "Negrita"), (900, "Black")]
 TOOL_ORDER = [["select", "direct"], ["pen", "pencil", "text"], ["rect", "ellipse", "polygon", "line"],
-              ["eyedropper", "artboard"], ["hand", "zoom"]]
+              ["eyedropper", "gradient", "artboard"], ["hand", "zoom"]]
 DASHES = [("Continua", None), ("Guiones", (3, 2)), ("Guion largo", (6, 3)), ("Puntos", (0.01, 2))]
 
 QSS = f"""
@@ -136,7 +146,7 @@ class SwatchPair(QWidget):
         r = QRectF(x, y, 26, 26)
         p.setPen(QPen(QColor("#3a3f4b"), 1))
         if c:
-            p.setBrush(VR.qcolor(c))
+            p.setBrush(VR.paint_brush(c, (r.left(), r.top(), r.right(), r.bottom())))
         else:
             p.setBrush(QColor("#ffffff"))
         p.drawRect(r)
@@ -471,6 +481,38 @@ class VectorView(QWidget):
         orow.addWidget(self.f_op, 1)
         orow.addWidget(self.f_op_lbl)
         v.addLayout(orow)
+        # Degradados: qué pintura se edita (relleno o trazo) y de qué tipo es
+        prow = QHBoxLayout()
+        prow.setSpacing(2)
+        self.paint_target = "fill"
+        self.pt_btns = {}
+        tg = QButtonGroup(self)
+        for key, text in (("fill", "Relleno"), ("stroke", "Trazo")):
+            b = QPushButton(text)
+            b.setObjectName("chip")
+            b.setCheckable(True)
+            b.setCursor(Qt.PointingHandCursor)
+            b.setToolTip(f"Elegir tipo de pintura y degradado del {text.lower()}")
+            b.clicked.connect(lambda _=False, k=key: self._set_paint_target(k))
+            tg.addButton(b)
+            prow.addWidget(b)
+            self.pt_btns[key] = b
+        self.pt_btns["fill"].setChecked(True)
+        prow.addStretch(1)
+        self.pk_btns = {}
+        kg = QButtonGroup(self)
+        for key, ic, tip in (("flat", "paint_flat", "Color plano"), ("linear", "paint_linear", "Degradado lineal"),
+                             ("radial", "paint_radial", "Degradado radial")):
+            b = UI.icon_button(ic, tip, checkable=True, size=16)
+            b.clicked.connect(lambda _=False, k=key: self._paint_kind(k))
+            kg.addButton(b)
+            prow.addWidget(b)
+            self.pk_btns[key] = b
+        v.addLayout(prow)
+        self.grad_ed = VGU.GradientEditor(extra)
+        self.grad_ed.changed.connect(lambda g, m: self._set_paint(self.paint_target, g, m))
+        self.grad_ed.editOnCanvas.connect(lambda: self.canvas.set_tool("gradient"))
+        v.addWidget(self.grad_ed)
         self.panel.addWidget(self.sec_ap)
 
         # Forma (rectángulo / polígono)
@@ -1030,8 +1072,9 @@ class VectorView(QWidget):
                 self.f_rot.setValue(0)
             leaves = VO.leaves(self.doc, c.sel) if nodes else []
             st = (leaves[0].get("style") if leaves else None) or c.current_style
-            self.fill_btn.set(_to_btn(st.get("fill")))
-            self.stroke_btn.set(_to_btn(st.get("stroke")))
+            self._show_paint(self.fill_btn, st.get("fill"))
+            self._show_paint(self.stroke_btn, st.get("stroke"))
+            self._refresh_gradient(st, leaves[0] if leaves else None)
             self.f_sw.setValue(st.get("stroke_w", 1.0))
             self.f_cap.setCurrentIndex(max(0, self.f_cap.findData(st.get("cap", "butt"))))
             self.f_join.setCurrentIndex(max(0, self.f_join.findData(st.get("join", "miter"))))
@@ -1113,12 +1156,69 @@ class VectorView(QWidget):
         st = self.canvas.current_style
         self.swatches.set(st.get("fill"), st.get("stroke") if st.get("stroke_w", 1.0) > 0 else None)
 
-    def _stroke_color(self, c) -> None:
-        col = _from_btn(c)
+    # ------------------------------------------------------------------ degradados
+    @staticmethod
+    def _show_paint(btn, v) -> None:
+        if VP.is_grad(v):
+            btn.set(VP.main_color(v))
+            btn.setText(" Lineal" if v["type"] == "linear" else " Radial")
+            btn.setToolTip("Degradado: edítalo debajo, o elige un color para volver a color plano")
+        else:
+            btn.set(_to_btn(v))
+            btn.setToolTip("")
+
+    def _refresh_gradient(self, st: dict, leaf) -> None:
+        v = st.get(self.paint_target)
+        kind = v["type"] if VP.is_grad(v) else "flat"
+        for k, b in self.pk_btns.items():
+            b.blockSignals(True)
+            b.setChecked(k == kind)
+            b.blockSignals(False)
+        self.grad_ed.setVisible(VP.is_grad(v))
+        if VP.is_grad(v):
+            box = VR.geometry_box(leaf) if leaf is not None else (0, 0, 1, 1)
+            self.grad_ed.set_gradient(v, box[2] - box[0], box[3] - box[1])
+
+    def _current_style(self) -> dict:
+        leaves = VO.leaves(self.doc, self.canvas.sel) if self.canvas.sel else []
+        return (leaves[0].get("style") if leaves else None) or self.canvas.current_style
+
+    def _set_paint_target(self, key: str) -> None:
+        self.paint_target = key
+        self.canvas.grad_target = key
+        self.canvas.update()
+        self.pt_btns[key].setChecked(True)
+        leaves = VO.leaves(self.doc, self.canvas.sel) if self.canvas.sel else []
+        self._refresh_gradient(self._current_style(), leaves[0] if leaves else None)
+
+    def _paint_kind(self, kind: str) -> None:
+        if kind != "flat":
+            self.canvas.grad_kind = kind
+        if not self.canvas.sel and kind != "flat":  # sin nada elegido: el tipo del próximo degradado trazado
+            self.canvas.set_tool("gradient")
+        cur = self._current_style().get(self.paint_target)
+        if kind == "flat":
+            new = VP.main_color(cur) or "#05070F"
+        elif VP.is_grad(cur):
+            new = VP.with_type(cur, kind)
+        else:
+            new = VP.from_color(VP.main_color(cur) or ("#F50D8A" if self.paint_target == "fill" else "#05070F"),
+                                kind)
+        self._set_paint(self.paint_target, new, "")
+
+    def _set_paint(self, key: str, value, merge: str) -> None:
+        if key == "stroke":
+            self._stroke_color(value, merge)
+        else:
+            self._style("fill", value, merge=("fill-" + merge) if merge else "")
+        self._refresh_panels()
+
+    def _stroke_color(self, c, merge: str = "") -> None:
+        col = c if VP.is_grad(c) else _from_btn(c)
         sel_has_width = any((n.get("style") or {}).get("stroke_w", 0) > 0 for n in VO.leaves(self.doc, self.canvas.sel))
         if col and (self.canvas.current_style.get("stroke_w", 0) <= 0 and not sel_has_width):
             self.f_sw.setValue(2.0)  # un trazo de grosor 0 no se vería
-        self._style("stroke", col)
+        self._style("stroke", col, merge=("stroke-" + merge) if merge else "")
 
     def _dash_chosen(self, i: int) -> None:
         pat = DASHES[i][1]

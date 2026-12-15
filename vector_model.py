@@ -210,8 +210,11 @@ def doc_colors(doc: dict) -> list[str]:
     for n, _, _ in walk(doc["root"]):
         s = n.get("style") or {}
         for k in ("fill", "stroke"):
-            if s.get(k):
-                out.append(s[k].upper())
+            v = s.get(k)
+            if isinstance(v, dict):
+                out += [st["c"].upper() for st in v.get("stops", ())]
+            elif v:
+                out.append(v.upper())
     return list(dict.fromkeys(doc.get("swatches", []) + out))
 
 
@@ -252,6 +255,10 @@ def normalize(doc: dict) -> dict:
             st = n.setdefault("style", {})
             for k, v in DEFAULT_STYLE.items():
                 st.setdefault(k, copy.deepcopy(v))
+            for k in ("fill", "stroke"):  # degradados: claves completas; un dict raro, sin pintura
+                if isinstance(st.get(k), dict):
+                    import vector_paint as VP
+                    st[k] = VP.normalize(st[k])
         if n.get("type") == "text":
             for k, v in TEXT_DEFAULTS.items():
                 n.setdefault(k, v)

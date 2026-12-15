@@ -13,6 +13,7 @@ máscaras se cuentan como ignorados (ImportReport).
 from __future__ import annotations
 
 import base64
+import copy
 import math
 import os
 import re
@@ -21,6 +22,7 @@ from dataclasses import dataclass, field
 from xml.sax.saxutils import escape, quoteattr
 
 import vector_geom as VG
+import vector_paint as VP
 import vector_model as VM
 
 SVG_NS = "http://www.w3.org/2000/svg"
@@ -90,6 +92,12 @@ def parse_color(s: str | None, current: str | None = "#000000", grads: dict | No
 
 
 def _with_alpha(c, a: float):
+    if isinstance(c, dict):  # degradado: la opacidad pasa a cada parada (es otro dict: los usa más de uno)
+        g = copy.deepcopy(c)
+        if a < 0.999:
+            for st in g["stops"]:
+                st["c"] = _with_alpha(st["c"], a)
+        return g
     if not c or a >= 0.999:
         return c
     base = round(int(c[7:9], 16) if len(c) == 9 else 255) * a
@@ -117,17 +125,47 @@ def _matrix(m) -> str:
     return ' transform="matrix(' + " ".join(_num(v, 6) for v in m) + ')"'
 
 
-def _style_attrs(n: dict) -> str:
+def _grad_svg(g: dict, gid: str) -> str:
+    tag = "linearGradient" if g["type"] == "linear" else "radialGradient"
+    if g["type"] == "linear":
+        geo = " ".join(f'{k}="{_num(g[k], 5)}"' for k in ("x1", "y1", "x2", "y2"))
+    else:
+        k = VP.ry_of(g) / g["r"]
+        vals = dict(g, fy=g["cy"] + (g["fy"] - g["cy"]) / k)
+        geo = " ".join(f'{key}="{_num(vals[key], 5)}"' for key in ("cx", "cy", "r", "fx", "fy"))
+        if "ry" in g:
+            geo += ' gradientTransform="matrix(' + " ".join(_num(v, 6) for v in VP.radial_matrix(g)) + ')"'
+
+    spread = f' spreadMethod="{g["spread"]}"' if g.get("spread", "pad") != "pad" else ""
+    stops = ""
+    for st in g["stops"]:
+        c, a = _svg_color(st["c"])
+        op = f' stop-opacity="{_num(a)}"' if a < 1 else ""
+        stops += f'<stop offset="{_num(st["o"], 5)}" stop-color="{c}"{op}/>'
+    return f'<{tag} id="{gid}" gradientUnits="objectBoundingBox" {geo}{spread}>{stops}</{tag}>'
+
+
+def _paint_attr(v, n: dict, key: str, defs: list | None) -> tuple[str, float]:
+    if VP.is_grad(v):
+        if defs is None:  # sin sitio para <defs>: el primer color
+            return _svg_color(VP.main_color(v))
+        gid = f'{n["id"]}-{key}'
+        defs.append(_grad_svg(v, gid))
+        return f"url(#{gid})", 1.0
+    return _svg_color(v)
+
+
+def _style_attrs(n: dict, defs: list | None = None) -> str:
     st = n.get("style") or {}
     out = []
-    fill, fa = _svg_color(st.get("fill"))
+    fill, fa = _paint_attr(st.get("fill"), n, "fill", defs)
     out.append(f'fill="{fill}"')
     if fa < 1:
         out.append(f'fill-opacity="{_num(fa)}"')
     if st.get("fill_rule", "nonzero") == "evenodd":
         out.append('fill-rule="evenodd"')
     if st.get("stroke"):
-        s, sa = _svg_color(st["stroke"])
+        s, sa = _paint_attr(st["stroke"], n, "stroke", defs)
         out.append(f'stroke="{s}" stroke-width="{_num(st.get("stroke_w", 1.0))}"')
         if sa < 1:
             out.append(f'stroke-opacity="{_num(sa)}"')
@@ -193,7 +231,8 @@ def _text_svg(n: dict, c: str, st: str, ind: str) -> str:
     return f"{ind}<text{c}{attrs} {st}>{body}</text>"
 
 
-def _node_svg(n: dict, out: list[str], ind: str, embed: bool, base_dir: str, outline: bool = False) -> None:
+def _node_svg(n: dict, out: list[str], ind: str, embed: bool, base_dir: str, outline: bool = False,
+              defs: list | None = None) -> None:
     t = n["type"]
     c = _common(n)
     if t == "group":
@@ -202,7 +241,7 @@ def _node_svg(n: dict, out: list[str], ind: str, embed: bool, base_dir: str, out
             extra = f' inkscape:groupmode="layer" inkscape:label={quoteattr(n.get("name", ""))}'
         out.append(f"{ind}<g{c}{extra}>")
         for ch in n.get("children", ()):
-            _node_svg(ch, out, ind + "  ", embed, base_dir, outline)
+            _node_svg(ch, out, ind + "  ", embed, base_dir, outline, defs)
         out.append(f"{ind}</g>")
         return
     if t == "image":
@@ -210,7 +249,7 @@ def _node_svg(n: dict, out: list[str], ind: str, embed: bool, base_dir: str, out
         out.append(f'{ind}<image{c} x="{_num(n["x"])}" y="{_num(n["y"])}" width="{_num(n["w"])}" '
                    f'height="{_num(n["h"])}" preserveAspectRatio="none" href="{h}" xlink:href="{h}"/>')
         return
-    st = _style_attrs(n)
+    st = _style_attrs(n, defs)
     if t == "rect":
         x, w = (n["x"], n["w"]) if n["w"] >= 0 else (n["x"] + n["w"], -n["w"])
         y, h = (n["y"], n["h"]) if n["h"] >= 0 else (n["y"] + n["h"], -n["h"])
@@ -293,8 +332,15 @@ def to_svg(doc: dict, artboard: int | None = 0, embed_images: bool = True, base_
             op = f' fill-opacity="{_num(a)}"' if a < 1 else ""
             out.append(f'  <rect x="{_num(x)}" y="{_num(y)}" width="{_num(w)}" height="{_num(h)}" '
                        f'fill="{col}"{op} data-pf-type="artboard-bg"/>')
+    defs: list[str] = []
+    body: list[str] = []
     for lay in VM.layers(doc):
-        _node_svg(lay, out, "  ", embed_images, base_dir, outline_text)
+        _node_svg(lay, body, "  ", embed_images, base_dir, outline_text, defs)
+    if defs:
+        out.append("  <defs>")
+        out += ["    " + d for d in defs]
+        out.append("  </defs>")
+    out += body
     out.append("</svg>")
     return "\n".join(out) + "\n"
 
@@ -631,8 +677,75 @@ class _Importer:
             if _local(el.tag) == "style" and el.text:
                 self.rules += _parse_css(el.text)
         for gid, el in self.ids.items():
-            if _local(el.tag) in ("linearGradient", "radialGradient", "pattern"):
+            if _local(el.tag) in ("linearGradient", "radialGradient"):
+                self.grads[gid] = self._gradient(el) or self._grad_color(el, 0)
+            elif _local(el.tag) == "pattern":
                 self.grads[gid] = self._grad_color(el, 0)
+
+    def _chain(self, el):
+        """El degradado y los que enlaza con href (heredan atributos y paradas), del propio al último."""
+        out, seen = [el], {id(el)}
+        while len(out) < 8:
+            ref = (out[-1].get(f"{{{XLINK}}}href") or out[-1].get("href") or "").lstrip("#")
+            nxt = self.ids.get(ref)
+            if nxt is None or id(nxt) in seen or _local(nxt.tag) not in ("linearGradient", "radialGradient"):
+                break
+            out.append(nxt)
+            seen.add(id(nxt))
+        return out
+
+    def _gradient(self, el):
+        """<linearGradient>/<radialGradient> → degradado «en bruto» con las coordenadas del archivo; se pasa a
+        unidades de la caja (`_resolve`) cuando ya se conoce la geometría del objeto que lo usa."""
+        chain = self._chain(el)
+        attr = (lambda k, d=None: next((e.get(k) for e in chain if e.get(k) is not None), d))
+        stops_el = next(([s for s in e if _local(s.tag) == "stop"] for e in chain
+                         if any(_local(s.tag) == "stop" for s in e)), [])
+        stops, last = [], 0.0
+        for st in stops_el:
+            props = _decls(st.get("style") or "")
+            off = props.get("offset", st.get("offset", "0")).strip()
+            o = _float(off[:-1], 0) / 100 if off.endswith("%") else _float(off, 0)
+            last = o = max(last, min(1.0, max(0.0, o)))  # nunca hacia atrás (regla de SVG)
+            c = parse_color(props.get("stop-color", st.get("stop-color", "#000000"))) or "#000000"
+            op = _float(props.get("stop-opacity", st.get("stop-opacity", 1)), 1.0)
+            stops.append({"o": o, "c": _with_alpha(c, op) if c else "#00000000"})
+        if not stops:
+            return None
+        user = attr("gradientUnits") == "userSpaceOnUse"
+
+        def coord(k, default):
+            v = attr(k)
+            if v is None:
+                return default
+            v = v.strip()
+            if v.endswith("%"):
+                return _float(v[:-1], 0) / 100
+            return length(v) if user else _float(v, default)
+
+        spread = attr("spreadMethod", "pad")
+        if _local(el.tag) == "linearGradient":
+            g = VP.linear(stops, coord("x1", 0.0), coord("y1", 0.0), coord("x2", 1.0), coord("y2", 0.0), spread)
+        else:
+            cx, cy = coord("cx", 0.5), coord("cy", 0.5)
+            g = VP.radial(stops, cx, cy, coord("r", 0.5), coord("fx", cx), coord("fy", cy), spread)
+        g["_svg"] = {"user": user, "m": parse_transform(attr("gradientTransform"))}
+        return g
+
+    @staticmethod
+    def _resolve(node: dict) -> None:
+        st = node.get("style")
+        if not st:
+            return
+        box = None
+        for k in ("fill", "stroke"):
+            g = st.get(k)
+            if not (isinstance(g, dict) and "_svg" in g):
+                continue
+            info = g.pop("_svg")
+            if box is None:
+                box = VG.subs_bbox(VG.shape_subs(node)) or (0.0, 0.0, 1.0, 1.0)
+            st[k] = VP.user_to_bbox(g, box, info["m"]) if info["user"] else VP.bbox_transform(g, info["m"])
 
     def _grad_color(self, el, depth):
         stops = [s for s in el if _local(s.tag) == "stop"]
@@ -714,6 +827,8 @@ class _Importer:
             return None
         if node is None:
             return None
+        if node.get("type") not in ("group", "image"):
+            self._resolve(node)
         if el.get("id") and node.get("name") in ("", VM.TYPE_NAMES.get(node["type"])):
             node["name"] = el.get("data-name") or el.get("id")
         elif el.get("data-name"):
