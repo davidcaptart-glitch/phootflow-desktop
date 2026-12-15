@@ -398,6 +398,8 @@ class ConvertToVectorDialog(QDialog):
         self.view.set_images(b=None)
         self.view.busy = "Convirtiendo…"
         self.view.update()
+        self.status.setText("Convirtiendo…")
+        self.bar.setValue(0)
         self.warns.setText("")
         self.stats.setText("")
         try:

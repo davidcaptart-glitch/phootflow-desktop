@@ -361,3 +361,6 @@ recolorear y editar nodos»).
 - **15-12-2026, fase 2 hecha:** `vectorize_ui.ConvertToVectorDialog` (común) y VECTOR (Archivo › Convertir en
   vector, Ctrl+Mayús+T; «Insertar encima» o «Sustituir la imagen», que se deshace con Ctrl+Z). El
   `VectorizeDialog` de Graphics sigue igual hasta la fase 3, cuando pase a usar el diálogo común.
+- **15-12-2026, fase 3 (parte):** Graphics, Edits, Studio y Events usan el diálogo común (ver tabla de la
+  sección 11; Events por Ctrl+K, porque la rejilla no tiene menú contextual). **Flow y Fashion quedan
+  pendientes**: otras sesiones los están cambiando ahora mismo.

@@ -28,7 +28,12 @@ def logo(w=320, h=240):
 
 
 def dispose(*widgets):
-    """Cerrar y destruir de verdad: un widget vivo al apagar Qt puede colgar el proceso al salir."""
+    """Cerrar y destruir de verdad: un widget vivo al apagar Qt puede colgar el proceso al salir. Antes se dejan
+    correr los temporizadores pendientes (encuadres diferidos de los lienzos) para que no lleguen ya destruidos."""
+    t0 = time.time()
+    while time.time() - t0 < 0.3:
+        app.processEvents()
+        time.sleep(0.01)
     for w in widgets:
         w.close()
         w.deleteLater()
@@ -152,6 +157,79 @@ class TestVectorIntegration(_EngineCase):
         gid = self.view.insert_vectorized(self.job)
         self.assertIsNotNone(VM.find(self.view.doc, gid)[0])
         self.assertEqual(self.eng.store.load_job(self.job)["imported_into"][-1]["module"], "vector")
+
+
+class TestModules(_EngineCase):
+    """Graphics, Edits, Studio y Events abren el diálogo común y colocan el resultado (el diálogo se sustituye
+    por uno que convierte sin interfaz y elige la acción)."""
+
+    def setUp(self):
+        super().setUp()
+        self.calls = []
+        self._orig = VU.convert_to_vector
+
+        def fake(parent, source, module, actions=(("insert", "Insertar aquí"),), **kw):
+            src = source if isinstance(source, (str, np.ndarray)) else None
+            job = self.eng.submit(src, kw.get("profile") or "flat", module=module, origin=kw.get("origin"))
+            self.assertEqual(self.eng.wait(job.id, 60)["status"], "done")
+            self.calls.append((module, [a for a, _ in actions], kw))
+            return (actions[0][0], job.id) if actions else (None, None)
+
+        VU.convert_to_vector = fake
+        self.photos = os.path.join(self.tmp.name, "fotos")
+        os.makedirs(self.photos)
+        self.jpg = os.path.join(self.photos, "DSC_0001.jpg")
+        cv2.imwrite(self.jpg, cv2.cvtColor(logo(480, 320), cv2.COLOR_RGB2BGR))
+
+    def tearDown(self):
+        VU.convert_to_vector = self._orig
+        super().tearDown()
+
+    def test_graphics_inserts_vector_element(self):
+        import graphics
+        import graphics_engine as G
+        v = graphics.GraphicsView(os.path.join(self.tmp.name, "cfg"))
+        el = G.image_el(v.d, self.jpg, aspect=1.5)
+        v.d["elements"].append(el)
+        v._sel_image = lambda: el
+        n = len(v.d["elements"])
+        v.vectorize()
+        self.assertEqual(self.calls[0][0], "graphics")
+        self.assertEqual(self.calls[0][1], ["insert", "replace"])
+        self.assertEqual(len(v.d["elements"]), n + 1)
+        new = v.d["elements"][v.d["elements"].index(el) + 1]
+        self.assertEqual(new["type"], "vector")
+        self.assertGreater(len(new["paths"]), 0)
+        self.assertEqual((new["x"], new["y"], new["w"], new["h"]), (el["x"], el["y"], el["w"], el["h"]))
+        self.assertEqual(new["vectorized"]["source"], self.jpg)
+        dispose(v)
+
+    def test_edits_adds_layer(self):
+        import edits
+        v = edits.EditsView(os.path.join(self.tmp.name, "cfg"))
+        v.open_folder(self.photos)
+        pump_until(lambda: v.cur is not None and v.doc is not None, 30)
+        n = len(v.doc["layers"])
+        v.convert_to_vector()
+        self.assertEqual(self.calls[0][0], "edits")
+        self.assertEqual(len(v.doc["layers"]), n + 1)
+        lay = next(l for l in v.doc["layers"] if l.get("vectorized"))
+        self.assertEqual(lay["kind"], "image")
+        self.assertTrue(os.path.exists(lay["path"]))
+        self.assertEqual(cv2.imread(lay["path"]).shape[1], 480)
+        v.shutdown()
+        dispose(v)
+
+    def test_studio_and_events_only_common_actions(self):
+        import studio
+        v = studio.StudioView(os.path.join(self.tmp.name, "cfg"))
+        v.open_folder(self.photos)
+        pump_until(lambda: v.cur is not None, 30)
+        v.convert_to_vector()
+        module, actions, kw = self.calls[-1]
+        self.assertEqual((module, actions), ("studio", []))
+        self.assertEqual(kw["origin"]["path"], self.jpg)
+        dispose(v)
 
 
 if __name__ == "__main__":

@@ -2130,6 +2130,27 @@ class Main(QMainWindow):
         self.p_card.setEnabled(bool(ph.thumb) and not ph.error and not self.worker)
         self.show_preview()
 
+    def convert_to_vector(self):
+        """La foto que se está viendo → diálogo común «Convertir en vector» (silueta, ilustración… para álbumes y
+        recuerdos). Usa su JPG de Entrega si ya está exportada; si no, la vista con la edición de la sesión. Aparte
+        del flujo de Events: no cambia el análisis, la revisión ni la exportación."""
+        ph = self.cur
+        if not ph:
+            QMessageBox.information(self, "Convertir en vector", "Elige primero una foto de la sesión.")
+            return
+        import vectorize_ui as VU
+        from ai_core.vectorize import profiles as VP
+        st = self.settings()
+        done = E.delivery_path(self.out_dir(), ph.name, E.delivery_size(st.sizes), False, st.sizes)
+        if os.path.exists(done):
+            src = done
+        elif ph.preview or ph.preview_path:
+            src = render_preview(ph, st.style)
+        else:
+            src = ph.path  # sin analizar: el original (el motor revela el RAW)
+        VU.convert_to_vector(self, src, "events", (), name=ph.name, origin={"path": ph.path},
+                             profile=VP.SILHOUETTE if ph.faces else VP.FLAT)
+
     def show_preview(self):
         ph = self.cur
         if not ph or not (ph.preview or ph.preview_path):
@@ -2987,6 +3008,8 @@ class Shell(QMainWindow):
                 ("bw", "Versión en blanco y negro (activar / desactivar)", "b/n byn bn", in_events(ev.c_bw.toggle)),
                 ("lut", "Importar LUT…", "cube color", in_events(ev.import_luts)),
                 ("wand", "Aprender mi estilo…", "preset aprender", in_events(ev.learn_style)),
+                ("vector", "Convertir la foto en vector…", "vectorizar ilustracion svg silueta album recuerdo "
+                 "grafico dibujo", in_events(ev.convert_to_vector)),
                 ("crop", "Recortar en Studio", "recorte encuadre", lambda: (self.switch(ENV_STUDIO),
                                                                             self.studio.b_crop.setChecked(True))),
                 ("key", "Licencia", "clave activar", lambda: LIC.show_status(self)),

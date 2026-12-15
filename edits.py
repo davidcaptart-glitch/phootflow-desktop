@@ -980,6 +980,7 @@ class EditsView(QWidget):
         self._act(new, "Mejorar con IA (enfocar, ruido, caras)", self.add_enhance_layer)
         self._act(new, "Velocidad (barrido)", lambda: self.add_layer("speed"))
         self._act(new, "Doble exposición…", self.double_exposure)
+        self._act(new, "Convertir en vector (ilustración)…", self.convert_to_vector)
         adj = c.addMenu("Nueva capa de ajuste")
         for k in A.ORDER:
             self._act(adj, A.ADJUSTMENTS[k][0] + "…", lambda k=k: self.add_adjust(k))
@@ -3875,6 +3876,53 @@ class EditsView(QWidget):
                               start_dir=out)
         if dlg.exec() == QDialog.Accepted and dlg.saved:
             self.status.setText(f"Vectorizado: {dlg.saved}")
+
+    def convert_to_vector(self):
+        """La foto tal como queda en Edits → diálogo común «Convertir en vector» → capa de imagen con el vector
+        pintado a tamaño de foto (el SVG queda en el trabajo y, si se quiere, en la biblioteca). No toca nada más."""
+        if not self.cur or not self.doc:
+            return
+        self._save_doc()
+        from PySide6.QtWidgets import QApplication, QMessageBox
+        import vectorize_ui as VU
+        from ai_core.vectorize import engine as VE
+        from ai_core.vectorize import profiles as VP
+        doc = copy.deepcopy(self.doc)
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            img, alpha = EE.render_final(self.folder, self.cur.path, doc, 2048)
+            rgb = (np.clip(img, 0, 1) * 255 + 0.5).astype(np.uint8)
+            if alpha is not None:
+                rgb = np.dstack([rgb, (np.clip(alpha, 0, 1) * 255 + 0.5).astype(np.uint8)])
+        except Exception as e:
+            QApplication.restoreOverrideCursor()
+            QMessageBox.warning(self, "Convertir en vector", f"No se pudo preparar la foto: {e}")
+            return
+        QApplication.restoreOverrideCursor()
+        action, job_id = VU.convert_to_vector(self, np.ascontiguousarray(rgb), "edits",
+                                              (("layer", "Añadir como capa"),), name=self.cur.name,
+                                              origin={"path": self.cur.path}, profile=VP.FLAT)
+        if action != "layer":
+            return
+        eng = VE.get_engine()
+        d = os.path.join(EE.edits_dir(self.folder), "capas")
+        os.makedirs(d, exist_ok=True)
+        dest = os.path.join(d, f"vector_{job_id[-6:]}.png")
+        try:
+            eng.import_as(job_id, "file_png", dest=dest, size=int(max(rgb.shape[:2])))
+        except (OSError, ValueError) as e:
+            QMessageBox.warning(self, "Convertir en vector", str(e))
+            return
+        rec = eng.record(job_id) or {}
+        sel = self._layer()
+        lay = EE.add_layer(self.doc, "image", above=sel["id"] if sel and sel["kind"] not in EE.OVERLAY else None,
+                           path=dest, width=100.0, x=0.5, y=0.5, anchor="mm")
+        lay["name"] = "Vector: " + VP.get(rec.get("profile", VP.FLAT)).name.lower()
+        lay["vectorized"] = {"job": job_id, "profile": rec.get("profile")}
+        self.layer_id = lay["id"]
+        self._commit("Convertir en vector")
+        self.status.setText("Vector añadido como capa. Su SVG está en «Guardar en la biblioteca» del diálogo; "
+                            "con la máscara de capa o la opacidad lo mezclas con la foto.")
 
     def export_selected(self):
         rows = sorted({i.row() for i in self.film.selectedIndexes()})

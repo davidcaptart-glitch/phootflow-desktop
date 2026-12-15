@@ -251,8 +251,13 @@ python -m unittest discover -s tests   # 397 pruebas, sin fotos reales ni red
   ajustes, antes/después con línea, rueda y «Lado a lado», progreso, cancelar; biblioteca/SVG/PNG los resuelve él).
   VECTOR: Archivo › «Convertir … en vector» (Ctrl+Mayús+T) con la imagen elegida o una del disco;
   `VectorView.insert_vectorized(job, over=, replace=)` → grupo nativo encima de la imagen (o en su lugar, con Ctrl+Z),
-  con `g["vectorized"]` = trabajo y origen. Pruebas en `tests/test_vectorize_ui.py`. Falta la fase 3 (Graphics,
-  Edits, Studio, Events, Flow y Fashion: cada uno, su acción y su «Insertar aquí»).
+  con `g["vectorized"]` = trabajo y origen. Pruebas en `tests/test_vectorize_ui.py`. Fase 3: Graphics
+  (Objeto › Vectorizar → diálogo común; «Insertar encima»/«Sustituir» como elemento `vector` con `el["vectorized"]`;
+  el `VectorizeDialog` antiguo queda solo para exportar «Vectorizado para imprenta»), Edits (Capa › Nueva ›
+  «Convertir en vector (ilustración)…»: la foto con sus capas → capa de imagen con el vector pintado a tamaño de
+  foto en `edits/capas/vector_*.png`, `lay["vectorized"]`), Studio (botón «Versión ilustrada» junto a Exportar:
+  el revelado a media resolución, sin tocar ajustes) y Events (Ctrl+K «Convertir la foto en vector…»: el JPG de
+  Entrega si existe, si no la vista con la edición; silueta si hay caras). Pendiente: Flow y Fashion.
 - `export_formats.py` — formatos de salida comunes (sin Qt salvo `qimage_to_array`): imagen (JPG, PNG, WebP, AVIF,
   TIFF LZW 8/16 bits o CMYK, GIF, BMP, PDF de imagen), GIF/WebP animado (páginas = fotogramas) y el vectorizado
   (`graphics_engine.vectorize`) a SVG, PDF y EPS escritos a mano (CMYK real con `k`/`setcmykcolor`) y DXF R12 en mm

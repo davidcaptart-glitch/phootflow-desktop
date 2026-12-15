@@ -687,6 +687,8 @@ class StudioView(QWidget):
         self.b_paste = _ibtn("paste", "Pegar ajustes en las seleccionadas (Ctrl+Mayús+V)")
         self.b_sync = _ibtn("sync", "Sincronizar: aplicar los ajustes de esta foto a las seleccionadas")
         self.b_reset = _ibtn("undo", "Restablecer: volver a la foto sin ajustes")
+        self.b_vector = _ibtn("vector", "Versión ilustrada: convertir el revelado en vector (SVG)")
+        self.b_vector.clicked.connect(self.convert_to_vector)
         self.b_export = _btn("  Exportar", "primary", "Exportar (Ctrl+E)")
         self.b_export.setIcon(I.icon("export", 16, "#ffffff"))
         self.b_auto.clicked.connect(self.auto)
@@ -695,7 +697,7 @@ class StudioView(QWidget):
         self.b_paste.clicked.connect(self.paste_settings)
         self.b_sync.clicked.connect(self.sync_selected)
         self.b_export.clicked.connect(self.export_dialog)
-        for b in (self.b_auto, self.b_copy, self.b_paste, self.b_sync, self.b_reset, self.b_export):
+        for b in (self.b_auto, self.b_copy, self.b_paste, self.b_sync, self.b_reset, self.b_vector, self.b_export):
             hb.addWidget(b)
         v.addWidget(bar)
         return w
@@ -2780,6 +2782,29 @@ class StudioView(QWidget):
 
         self.pb.show()
         threading.Thread(target=job, daemon=True).start()
+
+    def convert_to_vector(self):
+        """Versión ilustrada: el revelado actual (con recorte, sin IA lenta) → diálogo común «Convertir en vector».
+        No destructivo: no cambia los ajustes ni el RAW; el resultado se guarda como SVG, PNG o en la biblioteca."""
+        it = self.cur
+        if it is None:
+            return
+        self._save_cur()
+        import vectorize_ui as VU
+        from ai_core.vectorize import profiles as VP
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            lin = E.load_linear(it.path, half=True)
+            img = SE.render(lin, it.settings or SE.new_settings(), seed=hash(os.path.basename(it.path)) & 0xFFFF,
+                            key=it.path + "#vector")
+            rgb = (np.clip(img, 0, 1) * 255 + 0.5).astype(np.uint8)
+        except Exception as e:
+            QApplication.restoreOverrideCursor()
+            QMessageBox.warning(self, "Versión ilustrada", f"No se pudo revelar la foto: {e}")
+            return
+        QApplication.restoreOverrideCursor()
+        VU.convert_to_vector(self, np.ascontiguousarray(rgb), "studio", (), name=it.name + " (ilustración)",
+                             origin={"path": it.path, "studio": True}, profile=VP.FLAT)
 
     def _on_export_progress(self, i, n, text):
         self.pb.setMaximum(max(n, 1))

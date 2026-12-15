@@ -5126,13 +5126,29 @@ class GraphicsView(QWidget):
             QMessageBox.warning(self, "Vectorizar", "No se pudo abrir la foto.")
             return
         rgb = G.crop_for(el, rgb)
-        dlg = VectorizeDialog(self, rgb)
-        if dlg.exec() != QDialog.Accepted or not dlg.vec:
+        # diálogo común de AI CORE («Convertir en vector»): perfiles, antes/después, biblioteca, SVG y PNG
+        import vectorize_ui as VU
+        from ai_core.vectorize import engine as VE
+        action, job_id = VU.convert_to_vector(
+            self, rgb, "graphics", (("insert", "Insertar encima"), ("replace", "Sustituir la imagen")),
+            name=os.path.splitext(os.path.basename(el["path"]))[0], origin={"path": el["path"], "element": el["id"]})
+        if not action:
             return
-        v = G.vector_el(dlg.vec, el["x"], el["y"], el["w"], el["h"], rot=el.get("rot", 0.0),
+        eng = VE.get_engine()
+        try:
+            vec = eng.import_as(job_id, "graphics_vector", module="graphics")
+        except VE.VectorizeError:  # con partes que un elemento «vector» no guarda: el SVG como trazados de iconos
+            import graphics_online as GO
+            try:
+                vec = GO.svg_to_vector(eng.clean_svg(job_id))
+            except Exception as e:
+                QMessageBox.warning(self, "Convertir en vector", f"No se pudo insertar el resultado: {e}")
+                return
+        v = G.vector_el(vec, el["x"], el["y"], el["w"], el["h"], rot=el.get("rot", 0.0),
                         opacity=el.get("opacity", 1.0))
+        v["vectorized"] = {"job": job_id, "source": el["path"], "profile": (eng.record(job_id) or {}).get("profile")}
         i = self.d["elements"].index(el)
-        if dlg.choice == "replace":
+        if action == "replace":
             self.d["elements"][i] = v
         else:
             self.d["elements"].insert(i + 1, v)
