@@ -5,6 +5,8 @@ import sys
 import tempfile
 import unittest
 
+import numpy as np
+
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 # sin pantalla (offscreen) Qt no ve las fuentes del sistema y las letras salen como cajas
 _fonts = os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts")
@@ -1020,6 +1022,203 @@ class StudioUITest(unittest.TestCase):
         cx, cy = c.to_world(c.width() / 2, c.height() / 2)
         self.assertAlmostEqual(cx, 55, delta=0.5)
         self.assertAlmostEqual(cy, 35, delta=0.5)
+
+
+class BrushEngineTest(unittest.TestCase):
+    """Pincel vectorial: grosor con presión, afilado, plumilla, estabilizador y el nodo «brush» en todo el motor."""
+
+    def setUp(self):
+        import vector_brush
+        self.B = vector_brush
+
+    def _height(self, pts, size, prm):
+        poly = self.B.outline(pts, size, prm)[0]
+        return float(poly[:, 1].max() - poly[:, 1].min())
+
+    def test_pressure_taper_and_nib(self):
+        B = self.B
+        line = lambda p: [[x, 0.0, p] for x in range(0, 101, 10)]  # noqa: E731
+        prm = dict(B.PRESETS["gpen"], taper_s=0, taper_e=0, velocity=0)
+        self.assertGreater(self._height(line(1.0), 10, prm), self._height(line(0.2), 10, prm) * 2)
+        self.assertAlmostEqual(self._height(line(1.0), 10, prm), 10, delta=0.6)
+        marker = B.PRESETS["marker"]  # rotulador: sin presión, siempre el grosor entero
+        self.assertAlmostEqual(self._height(line(0.1), 6, marker), 6, delta=0.4)
+        # afilado: el principio es mucho más fino que el centro
+        c = B.centerline(line(1.0), 2.0)
+        r = B.radii(c, 10, B.params_of(dict(prm, taper_s=0.3)))
+        self.assertLess(r[0], r[len(r) // 2] * 0.2)
+        # plumilla: fina en la dirección del canto (40°), gruesa a 90° de él
+        cal = B.params_of(B.PRESETS["calli"])
+        along = B.radii(np.array([[0, 0, 1], [math.cos(math.radians(40)), math.sin(math.radians(40)), 1]]) * 50,
+                        14, cal)
+        across = B.radii(np.array([[0, 0, 1], [math.cos(math.radians(130)), math.sin(math.radians(130)), 1]]) * 50,
+                         14, cal)
+        self.assertLess(along.mean(), across.mean() * 0.3)
+        # un solo punto = una gota redonda
+        dot = B.outline([[5, 5, 1]], 8, prm)[0]
+        self.assertAlmostEqual(float(dot[:, 0].max() - dot[:, 0].min()), 8, delta=0.3)
+
+    def test_stabilizer_and_simplify(self):
+        B = self.B
+        rng = np.random.default_rng(3)
+        raw = [(x, float(rng.normal(0, 3)), 1.0) for x in range(200)]
+        st = B.Stabilizer(6)
+        out = [st.add(*q) for q in raw] + st.finish()
+        self.assertLess(np.std([q[1] for q in out]), np.std([q[1] for q in raw]) * 0.5)
+        self.assertEqual(out[-1][0], 199)  # termina en el último punto real
+        pts = B.simplify([[x, 0.0, 1.0] for x in range(100)], 0.5)
+        self.assertEqual(pts, [[0.0, 0.0, 1.0], [99.0, 0.0, 1.0]])
+        kept = B.simplify([[x, 0.0, 0.2 if x < 50 else 1.0] for x in range(100)], 0.5)
+        self.assertGreater(len(kept), 2)  # el salto de presión se conserva
+        self.assertLess(B.velocity_pressure(1.0, 5.0, 0.5), 0.6)
+        self.assertEqual(B.velocity_pressure(0.7, 5.0, 0.0), 0.7)
+
+    def test_brush_node_everywhere(self):
+        B = self.B
+        d = VM.new_document(400, 200)
+        lay = VM.layers(d)[0]
+        n = VM.brush_stroke(B.sample_points(380, 180), 14, B.node_brush(B.PRESETS["ink"]), "#202020")
+        lay["children"].append(n)
+        VM.normalize(d)
+        x0, y0, x1, y1 = VG.world_bbox(d, n["id"])
+        self.assertTrue(0 < x0 < 12 and 370 < x1 < 380)
+        mid = n["pts"][20]
+        self.assertEqual(VR.hit_test(d, mid[0], mid[1], 1.0), n["id"])
+        # SVG: se ve como su contorno y vuelve como trazo de pincel con su línea central
+        svg = VS.to_svg(d)
+        self.assertIn('data-pf-type="brush"', svg)
+        g, _rep = VS.parse_svg(svg)
+        back = [x for x, _, _ in VM.walk(g) if x.get("type") == "brush"]
+        self.assertEqual(len(back), 1)
+        self.assertEqual(back[0]["size"], 14)
+        self.assertEqual(back[0]["brush"]["name"], "Pincel de tinta")
+        self.assertEqual(len(back[0]["pts"]), len(n["pts"]))
+        self.assertEqual(back[0]["style"]["fill"].upper(), "#202020")
+        # escalar: la línea central absorbe la matriz y el grosor crece igual
+        h = VH.History()
+        tx = h.begin("s")
+        VO.transform_world(tx, d, [n["id"]], VG.scale(2, 2), {n["id"]: list(n["transform"])}, bake=True)
+        tx.commit()
+        self.assertEqual(n["size"], 28)
+        self.assertTrue(VG.is_identity(n["transform"]))
+        # a trazado: un relleno con la forma del trazo
+        p = VG.to_path(n)
+        self.assertEqual(p["type"], "path")
+        self.assertNotIn("pts", p)
+        self.assertTrue(p["subs"] and p["subs"][0]["closed"])
+        # cambiar el pincel y el grosor de un trazo ya pintado (se deshace)
+        tx = h.begin("b")
+        k = VO.set_brush(tx, d, [n["id"]], B.node_brush(B.PRESETS["marker"]), size=5.0, opacity=0.5)
+        tx.commit()
+        self.assertEqual((k, n["size"], n["opacity"], n["brush"]["name"]), (1, 5.0, 0.5, "Rotulador"))
+        h.undo()
+        self.assertEqual((n["size"], n["brush"]["name"]), (28, "Pincel de tinta"))
+
+
+class BrushToolTest(unittest.TestCase):
+    """Herramienta Pincel en la ventana: ratón, tableta, panel Pinceles y barra de contexto."""
+
+    def setUp(self):
+        import vector
+        self.cfg = tempfile.mkdtemp()
+        self.v = vector.VectorView(self.cfg)
+        self.v.resize(1400, 860)
+        self.v.show()
+        QApplication.processEvents()
+        _plain(self.v.doc)
+        self.c = self.v.canvas
+
+    def tearDown(self):
+        self.v.shutdown()
+        self.v.close()
+
+    def strokes(self):
+        return [n for n, _, _ in VM.walk(self.v.doc["root"]) if n.get("type") == "brush"]
+
+    def test_mouse_and_tablet(self):
+        from PySide6.QtCore import QEvent, QPointF
+        from PySide6.QtGui import QPointingDevice, QTabletEvent
+        v, c = self.v, self.c
+        v.set_persona("brush")
+        c.set_tool("brush")
+        QApplication.processEvents()
+        self.assertTrue(v.host.docks["brushes"].isVisible())
+        self.assertTrue(v.b_size.isVisible())
+        x0, y0 = c.to_screen(100, 300)
+        QTest.mousePress(c, Qt.LeftButton, Qt.NoModifier, QPoint(int(x0), int(y0)))
+        for k in range(1, 30):
+            QTest.mouseMove(c, QPoint(int(x0 + k * 10), int(y0 + math.sin(k / 5) * 40)))
+        QTest.mouseRelease(c, Qt.LeftButton, Qt.NoModifier, QPoint(int(x0 + 290), int(y0)))
+        s = self.strokes()
+        self.assertEqual(len(s), 1)
+        self.assertEqual(s[0]["brush"]["name"], "Pluma G")
+        self.assertEqual(s[0]["style"]["fill"], c.current_style["fill"])
+        # tableta: la presión llega a los puntos
+        v._brush_preset("ink")
+        dev = QPointingDevice.primaryPointingDevice()
+
+        def tab(t, x, y, p, btns=Qt.LeftButton):
+            pos = QPointF(x, y)
+            QApplication.sendEvent(c, QTabletEvent(t, dev, pos, c.mapToGlobal(pos), p, 0, 0, 0, 0, 0,
+                                                   Qt.NoModifier, Qt.LeftButton, btns))
+        x0, y0 = c.to_screen(100, 500)
+        tab(QEvent.TabletPress, x0, y0, 0.05)
+        for k in range(1, 50):
+            tab(QEvent.TabletMove, x0 + k * 6, y0, math.sin(k / 50 * math.pi))
+        tab(QEvent.TabletRelease, x0 + 300, y0, 0.0, Qt.NoButton)
+        s = self.strokes()
+        self.assertEqual(len(s), 2)
+        ps = [p for *_, p in s[1]["pts"]]
+        self.assertLess(min(ps), 0.2)
+        self.assertGreater(max(ps), 0.4)
+        self.assertEqual(s[1]["brush"]["name"], "Pincel de tinta")
+        # deshacer quita el trazo entero de una vez
+        c.history.undo()
+        self.assertEqual(len(self.strokes()), 1)
+
+    def test_panel_context_and_selection(self):
+        import vector
+        v, c = self.v, self.c
+        c.set_tool("brush")
+        lay = VM.layers(v.doc)[0]
+        n = VM.brush_stroke([[0, 0, 1], [100, 50, 1]], 8, {"name": "x"})
+        c.do("x", lambda tx: VO.add_node(tx, v.doc, n, lay["id"]))
+        # el panel cambia el pincel activo y la barra de contexto lo enseña
+        v.brush_panel.list.setCurrentRow(list(self.B().PRESETS).index("calli"))
+        self.assertEqual(c.brush["key"], "calli")
+        self.assertEqual(v.b_preset.currentData(), "calli")
+        self.assertEqual(c.brush["angle"], 40.0)
+        v.b_size.setValue(33)
+        self.assertEqual(c.brush["size"], 33)
+        self.assertEqual(n["size"], 8)  # sin elegirlo, el trazo no cambia
+        # [ y ] cambian el tamaño mientras pintas
+        c.setFocus()
+        QTest.keyClick(c, Qt.Key_BracketRight)
+        self.assertAlmostEqual(c.brush["size"], 33 * 1.15, delta=0.06)
+        self.assertAlmostEqual(v.b_size.value(), c.brush["size"], delta=0.01)
+        # con el trazo elegido, el grosor y el pincel se le aplican
+        c.set_tool("select")
+        c.set_selection([n["id"]])
+        QApplication.processEvents()
+        self.assertAlmostEqual(v.b_size.value(), 8)
+        v.b_size.setValue(12)
+        self.assertEqual(n["size"], 12)
+        v._brush_preset("marker")
+        self.assertEqual(n["brush"]["name"], "Rotulador")
+        # el pincel se recuerda en la configuración de la interfaz
+        v.shutdown()
+        v2 = vector.VectorView(self.cfg)
+        self.assertEqual(v2.canvas.brush["key"], "marker")
+        v2.shutdown()
+
+    def B(self):
+        import vector_brush
+        return vector_brush
+
+    def test_old_layout_is_ignored(self):
+        h = self.v.host
+        self.assertFalse(h.restore("AAAA"))  # distribución de antes de los pinceles: se usa la de fábrica
+        self.assertTrue(h.restore(h.state()))
 
 
 if __name__ == "__main__":

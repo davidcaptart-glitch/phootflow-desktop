@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import base64
 import copy
+import json
 import math
 import os
 import re
@@ -271,6 +272,14 @@ def _node_svg(n: dict, out: list[str], ind: str, embed: bool, base_dir: str, out
         d = subs_to_d(n.get("subs", []))
         if d:
             out.append(f'{ind}<path{c} d="{d}" {st}/>')
+    elif t == "brush":  # se ve como su contorno; la línea central y el pincel van en data-pf-* para reabrirlo
+        d = subs_to_d(VG.shape_subs(n))
+        if d:
+            pts = " ".join(f"{_num(x)} {_num(y)} {_num(p)}" for x, y, p in n.get("pts", []))
+            meta = (f' data-pf-type="brush" data-pf-size="{_num(n.get("size", 1))}" '
+                    f'data-pf-brush={quoteattr(json.dumps(n.get("brush") or {}, ensure_ascii=False))} '
+                    f'data-pf-pts="{pts}"')
+            out.append(f'{ind}<path{c}{meta} d="{d}" {st}/>')
     elif t == "text":
         if outline:  # en contornos: se ve igual sin tener la fuente (imprenta)
             d = subs_to_d(VG.shape_subs(n))
@@ -948,6 +957,17 @@ class _Importer:
             if len(v) < 7:
                 return None
             n = VM.polygon(v[0], v[1], v[2], int(v[4]), v[5], v[6], st, ry=v[3])
+        elif tag == "path" and g("data-pf-type") == "brush" and g("data-pf-pts"):
+            v = [float(x) for x in re.findall(_NUM, g("data-pf-pts"))]
+            try:
+                brush = json.loads(g("data-pf-brush") or "{}")
+            except ValueError:
+                brush = {}
+            pts = [v[k:k + 3] for k in range(0, len(v) - 2, 3)]
+            if not pts or not isinstance(brush, dict):
+                return None
+            n = VM.brush_stroke(pts, _float(g("data-pf-size"), 1.0), brush)
+            n["style"] = dict(st, stroke=None, stroke_w=0.0)
         elif tag in ("polyline", "polygon"):
             vals = [float(x) for x in re.findall(_NUM, g("points") or "")]
             pts = list(zip(vals[0::2], vals[1::2]))

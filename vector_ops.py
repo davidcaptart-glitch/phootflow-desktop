@@ -212,6 +212,24 @@ def set_style(tx, doc: dict, ids, key: str, value) -> None:
             tx.set(n, "style", st)
 
 
+def set_brush(tx, doc: dict, ids, brush: dict | None = None, size: float | None = None,
+              opacity: float | None = None) -> int:
+    """Cambia el pincel, el grosor o la opacidad de los trazos de pincel elegidos (también dentro de grupos).
+    La línea central no se toca: el trazo se rehace con lo nuevo. Devuelve cuántos cambió."""
+    k = 0
+    for n in leaves(doc, ids):
+        if n.get("type") != "brush":
+            continue
+        if brush is not None and n.get("brush") != brush:
+            tx.set(n, "brush", copy.deepcopy(brush))
+        if size is not None and abs(n.get("size", 0) - size) > 1e-9:
+            tx.set(n, "size", float(size))
+        if opacity is not None and abs(n.get("opacity", 1.0) - opacity) > 1e-9:
+            tx.set(n, "opacity", float(opacity))
+        k += 1
+    return k
+
+
 def set_prop(tx, doc: dict, ids, key: str, value) -> None:
     for nid in top_level(doc, ids):
         n, _, _ = VM.find(doc, nid)
@@ -220,7 +238,7 @@ def set_prop(tx, doc: dict, ids, key: str, value) -> None:
 
 def convert_to_path(tx, n: dict) -> None:
     """Formas y textos → trazado editable (un texto pasa a contornos: ya no necesita la fuente)."""
-    if n.get("type") in ("rect", "ellipse", "polygon", "line", "text"):
+    if n.get("type") in ("rect", "ellipse", "polygon", "line", "text", "brush"):
         tx.replace(n, VG.to_path(n))
 
 
@@ -279,7 +297,8 @@ def make_compound(tx, doc: dict, ids) -> str | None:
     for i in ids:
         n, _, _ = VM.find(doc, i)
         for x, _, _ in VM.walk(n):
-            if x.get("type") in ("rect", "ellipse", "polygon", "line", "path", "text") and x.get("visible", True):
+            if x.get("type") in ("rect", "ellipse", "polygon", "line", "path", "text", "brush") \
+                    and x.get("visible", True):
                 parts.append(x)
     if len(parts) < 2:
         return None

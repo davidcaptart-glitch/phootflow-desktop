@@ -4,7 +4,8 @@ Distribución al estilo de Affinity (vector_studio): arriba los modos Vector / P
 orden, alinear, Buscatrazos y exportar; debajo la barra de contexto de la herramienta (relleno, trazo, forma,
 texto, lápiz, mesa); a la izquierda las herramientas (las formas en un grupo con menú); en el centro el lienzo; a la
 derecha paneles en pestañas acoplables (Color, Muestras, Trazo, Degradado / Capas, Transformar, Historial,
-Navegador; Exportación en su modo). Cada modo recuerda su distribución en vector_interfaz.json.
+Navegador, Pinceles; Exportación en su modo). Cada modo recuerda su distribución en vector_interfaz.json.
+Pincel (B): trazos vectoriales con presión de la tableta y estabilizador (vector_brush).
 
 Motor sin Qt en vector_model / vector_geom / vector_history / vector_ops / vector_svg; el pintor en
 vector_render y la interacción en vector_canvas. Documentos JSON «.pfvector» en %APPDATA%\\PhootFlow\\vectores
@@ -67,6 +68,15 @@ I._P.update({
                    '<circle cx="12" cy="13" r="1.6" fill="COLOR"/>',
     "brush_persona": '<path d="M19 3l2 2-9.5 9.5-2-2z" fill="COLOR"/><path d="M9.5 12.5c-2 0-3.5 1.5-3.5 3.5 0 1.5-1 '
                      '2.5-3 3 3 1.5 8 1 8.5-2.5.3-1.8-.5-3-2-4z"/>',
+    "brush_tool": '<path d="M20.5 3.5c-1-1-5 2.6-9.4 7.4l2 2c4.8-4.4 8.4-8.4 7.4-9.4z"/><path d="M10.2 12.1c-2.2-.2-4 1.4-4.2 3.5-.2 1.6-1 2.6-2.5 3.2 2.8 1.6 7.6 1.4 8.6-2 .4-1.6-.3-3.4-1.9-4.7z" fill="COLOR"/>',
+    "erase_tool": '<path d="M8.5 20H20M4.6 15.4l9.9-9.9a2 2 0 0 1 2.8 0l2.2 2.2a2 2 0 0 1 0 2.8L11 19H8.2z"/>'
+                  '<path d="M9 11l5 5" />',
+    "width_tool": '<path d="M3 17c4-1 6-10 9-10s5 9 9 10"/><path d="M8 13.5c1.5-1 2.7-4.5 4-4.5s2.5 3.5 4 4.5" '
+                  'fill="COLOR" stroke="none"/>',
+    "erase_area": '<circle cx="12" cy="12" r="6" stroke-dasharray="2 2"/><path d="M3 12h4M17 12h4"/>',
+    "erase_line": '<path d="M3 17L21 7"/><path d="M8 5l8 14" opacity=".45"/>',
+    "erase_cross": '<path d="M3 12h18M8 4v16M16 4v16"/><path d="M10 12h4" stroke-width="3" opacity=".3"/>',
+    "simplify": '<path d="M3 17l3-6 3 3 3-7 3 5 3-2 3 4" opacity=".4"/><path d="M3 17c5-9 13-9 18 0"/>',
     "export_persona": '<rect x="3" y="11" width="18" height="10" rx="2"/><path d="M12 3v11M8 7l4-4 4 4"/>',
     "to_back": '<rect x="9" y="9" width="11" height="11" rx="1" fill="COLOR" opacity=".35"/><rect x="4" y="4" '
                'width="11" height="11" rx="1"/><path d="M12 22v-3"/>',
@@ -81,13 +91,13 @@ I._P.update({
 })
 
 IMG_EXT = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".tif", ".tiff")
-TOOL_ICONS = {"select": "cursor", "direct": "direct", "pen": "pen", "pencil": "pencil", "rect": "rect",
+TOOL_ICONS = {"select": "cursor", "direct": "direct", "pen": "pen", "pencil": "pencil", "brush": "brush_tool", "erase": "erase_tool", "width": "width_tool", "rect": "rect",
               "ellipse": "ellipse", "polygon": "polygon", "line": "line", "text": "text", "eyedropper": "dropper",
               "gradient": "gradient", "artboard": "artboard", "hand": "hand", "zoom": "zoom"}
 WEIGHTS = [(100, "Fina"), (300, "Ligera"), (400, "Normal"), (500, "Media"), (600, "Seminegrita"),
            (700, "Negrita"), (900, "Black")]
 # bloques de la barra de herramientas; dentro, cada lista es un botón (con varias = grupo con menú)
-TOOL_GROUPS = [[["select"], ["direct"]], [["pen"], ["pencil"], ["text"]],
+TOOL_GROUPS = [[["select"], ["direct"]], [["pen"], ["brush"], ["pencil"], ["text"]], [["erase"], ["width"]],
                [["rect", "ellipse", "polygon", "line"]], [["eyedropper"], ["gradient"], ["artboard"]],
                [["hand"], ["zoom"]]]
 TOOL_ORDER = [[t for grp in block for t in grp] for block in TOOL_GROUPS]
@@ -312,6 +322,7 @@ class VectorView(QWidget):
         self.canvas.viewChanged.connect(self._view_changed)
         self.canvas.cursorMoved.connect(lambda x, y: self.st_pos.setText(f"X {x:.1f}   Y {y:.1f}"))
         self.canvas.toolChanged.connect(self._tool_changed)
+        self.canvas.brushChanged.connect(self._brush_keys)
         self.canvas.message.connect(self.st_msg.setText)
         self.canvas.filesDropped.connect(self._files_dropped)
 
@@ -564,6 +575,70 @@ class VectorView(QWidget):
         self.c_smooth.setToolTip("Suavizado del lápiz: más = curvas más limpias y menos nodos")
         self.c_smooth.valueChanged.connect(lambda v: setattr(self.canvas, "pencil_smooth", v / 4.0))
         ctx.add_group("pencil", [("Suavizado", self.c_smooth)])
+        # pincel (el resto de ajustes, en el panel Pinceles)
+        import vector_brush as VB
+        self.b_preset = QComboBox()
+        for k_, pr in VB.PRESETS.items():
+            self.b_preset.addItem(pr["name"], k_)
+        self.b_preset.setFixedWidth(150)
+        self.b_preset.activated.connect(lambda i: self._brush_preset(self.b_preset.itemData(i)))
+        self.b_size = _spin(0.1, 2000, 1, " px")
+        self.b_size.setFixedWidth(84)
+        self.b_size.setToolTip("Grosor máximo del pincel ([ y ] lo cambian mientras pintas)")
+        self.b_size.valueChanged.connect(lambda v: self._brush_set(merge="b-size", size=float(v)))
+        self.b_stab = QSpinBox()
+        self.b_stab.setRange(0, 10)
+        self.b_stab.setFixedWidth(52)
+        self.b_stab.setToolTip("Estabilizador: más = líneas más tranquilas (la línea sigue al lápiz con retraso)")
+        self.b_stab.valueChanged.connect(lambda v: self._brush_set(merge="b-stab", stab=int(v)))
+        self.b_op = QSpinBox()
+        self.b_op.setRange(5, 100)
+        self.b_op.setSuffix(" %")
+        self.b_op.setFixedWidth(66)
+        self.b_op.valueChanged.connect(lambda v: self._brush_set(merge="b-op", opacity=v / 100))
+        # borrador y corregir grosor
+        self.e_mode = {}
+        e_btns = []
+        for key, ic, tip in (("area", "erase_area", "Zona: borra lo que toca el borrador"),
+                             ("line", "erase_line", "Línea entera: borra cada línea que toques"),
+                             ("cross", "erase_cross", "Hasta el cruce: clic en un tramo y se borra hasta las "
+                                                      "líneas que lo cruzan (para limpiar sobrantes del entintado)")):
+            b = UI.icon_button(ic, tip, size=18)
+            b.setCheckable(True)
+            b.clicked.connect(lambda _c=False, k=key: self._erase_mode(k))
+            self.e_mode[key] = b
+            e_btns.append(b)
+        self.e_mode["area"].setChecked(True)
+        self.e_size = _spin(1, 400, 0, " px")
+        self.e_size.setFixedWidth(70)
+        self.e_size.setValue(self.canvas.erase_size)
+        self.e_size.setToolTip("Radio del borrador en la pantalla ([ y ] lo cambian)")
+        self.e_size.valueChanged.connect(lambda v: setattr(self.canvas, "erase_size", float(v)))
+        self.e_layer = QCheckBox("Solo la capa activa")
+        self.e_layer.toggled.connect(lambda on: setattr(self.canvas, "retouch_layer_only", on))
+        ctx.add_group("erase", [*e_btns, None, ("Tamaño", self.e_size), self.e_layer])
+        self.w_size = _spin(2, 400, 0, " px")
+        self.w_size.setFixedWidth(70)
+        self.w_size.setValue(self.canvas.width_size)
+        self.w_size.valueChanged.connect(lambda v: setattr(self.canvas, "width_size", float(v)))
+        self.w_amount = QSpinBox()
+        self.w_amount.setRange(5, 100)
+        self.w_amount.setSuffix(" %")
+        self.w_amount.setFixedWidth(66)
+        self.w_amount.setValue(round(self.canvas.width_amount * 100))
+        self.w_amount.setToolTip("Cuánto engorda o adelgaza en cada pasada (con Alt, adelgaza)")
+        self.w_amount.valueChanged.connect(lambda v: setattr(self.canvas, "width_amount", v / 100))
+        ctx.add_group("width", [("Tamaño", self.w_size), ("Intensidad", self.w_amount)])
+        self.s_tol = _spin(0.5, 30, 1, " px")
+        self.s_tol.setFixedWidth(70)
+        self.s_tol.setValue(2.0)
+        self.s_tol.setToolTip("Cuánto puede separarse de la forma original (en la pantalla)")
+        b_simp = UI.icon_button("simplify", "Simplificar (Ctrl+Alt+L): menos puntos y nodos con la misma forma",
+                                size=18)
+        b_simp.clicked.connect(self.simplify)
+        ctx.add_group("simplify", [b_simp, ("Tolerancia", self.s_tol)])
+        ctx.add_group("brush", [self.b_preset, ("Tamaño", self.b_size), ("Estabilizador", self.b_stab),
+                                ("Opacidad", self.b_op)])
         # mesa de trabajo
         self.ab_name = QLineEdit()
         self.ab_name.setFixedWidth(140)
@@ -831,6 +906,11 @@ class VectorView(QWidget):
         self.export_panel.chooseFolder.connect(self._export_folder)
         self.export_panel.exportRequested.connect(self.export_batch)
         host.add_panel("export", "Exportación", self.export_panel)
+        # Pinceles
+        self.brush_panel = VST.BrushPanel()
+        self.brush_panel.changed.connect(lambda b: self._brush_set(merge="b-panel", **b))
+        host.add_panel("brushes", "Pinceles", self.brush_panel)
+        self._brush_set(record=False, **self._saved_brush())
 
     @staticmethod
     def _paint_thumb(doc, p, m) -> None:
@@ -874,6 +954,74 @@ class VectorView(QWidget):
         if not first:
             self.st_msg.setText(f"Modo {p['name']}")
         VST.save_ui_state(self.ui_path, self.ui_state)
+
+    # ------------------------------------------------------------------ pincel
+    def _saved_brush(self) -> dict:
+        import vector_brush as VB
+        b = dict(VB.PRESETS[VB.DEFAULT], key=VB.DEFAULT, opacity=1.0)
+        saved = self.ui_state.get("brush")
+        if isinstance(saved, dict):
+            b.update({k: v for k, v in saved.items() if k in b or k in VB.PARAM_KEYS})
+        return b
+
+    def _brush_ui(self, b: dict) -> None:
+        """Pone los valores en la barra de contexto y el panel sin disparar cambios."""
+        ws = (self.b_preset, self.b_size, self.b_stab, self.b_op)
+        for w in ws:
+            w.blockSignals(True)
+        i = self.b_preset.findData(b.get("key"))
+        if i >= 0:
+            self.b_preset.setCurrentIndex(i)
+        self.b_size.setValue(float(b.get("size", 1.0)))
+        self.b_stab.setValue(int(b.get("stab", 0)))
+        self.b_op.setValue(round(float(b.get("opacity", 1.0)) * 100))
+        for w in ws:
+            w.blockSignals(False)
+        self.brush_panel.set_brush(dict(self.canvas.brush, **{k: b[k] for k in b if k in self.canvas.brush}))
+
+    def _brush_keys(self) -> None:
+        """[ y ] cambiaron un tamaño en el lienzo."""
+        c = self.canvas
+        if c.tool == "brush":
+            self._brush_set(record=True, size=c.brush["size"])
+        else:
+            for w, v in ((self.e_size, c.erase_size), (self.w_size, c.width_size)):
+                w.blockSignals(True)
+                w.setValue(v)
+                w.blockSignals(False)
+
+    def _erase_mode(self, key: str) -> None:
+        self.canvas.erase_mode = key
+        for k, b in self.e_mode.items():
+            b.setChecked(k == key)
+
+    def simplify(self) -> None:
+        k = self.canvas.simplify_selection(self.s_tol.value())
+        self.st_msg.setText(f"Simplificados: {k}" if k else "Nada que simplificar (elige trazos de pincel o "
+                                                            "trazados)")
+
+    def _brush_preset(self, key: str) -> None:
+        import vector_brush as VB
+        self._brush_set(merge="b-preset", **dict(VB.PRESETS[key], key=key, opacity=self.canvas.brush.get("opacity",
+                                                                                                          1.0)))
+
+    def _brush_set(self, merge: str = "", record: bool = True, **kw) -> None:
+        """Cambia el pincel activo y, si hay trazos de pincel elegidos, también esos trazos."""
+        import vector_brush as VB
+        c = self.canvas
+        changed = {k for k, v in kw.items() if c.brush.get(k) != v}
+        c.set_brush(**kw)
+        self._brush_ui(c.brush)
+        self.ui_state["brush"] = {k: v for k, v in c.brush.items() if k != "name"}
+        if record:
+            VST.save_ui_state(self.ui_path, self.ui_state)
+        if c.sel and self.doc is not None and any(n.get("type") == "brush" for n in VO.leaves(self.doc, c.sel)):
+            if not changed:
+                return
+            prm = VB.node_brush(c.brush) if (changed & set(VB.PARAM_KEYS + ("key",))) else None
+            size = c.brush["size"] if "size" in changed else None
+            op = c.brush["opacity"] if "opacity" in changed else None
+            c.do("Pincel", lambda tx: VO.set_brush(tx, self.doc, c.sel, prm, size, op), merge=merge)
 
     def reset_panels(self) -> None:
         """Vuelve a la distribución de paneles de fábrica del modo actual."""
@@ -986,6 +1134,7 @@ class VectorView(QWidget):
             ("Ctrl+-", lambda: c.set_zoom(c.zoom / 1.25)),
             ("Ctrl+Shift+O", self.canvas_convert), ("Shift+X", self.swap_fill_stroke), ("D", self.default_colors),
             ("Ctrl+Shift+T", self.convert_to_vector),
+            ("Ctrl+Alt+L", self.simplify),
             ("Ctrl+8", lambda: c.make_compound()), ("Ctrl+Alt+Shift+8", lambda: c.release_compound()),
         ] + [(sc, lambda key=key: self.toggle_view(key)) for key, _t, sc in self.VIEW_ITEMS if sc] + \
             [(f"Ctrl+Alt+{k + 1}", lambda key=key: self.set_persona(key)) for k, key in enumerate(VST.PERSONAS)]
@@ -1582,10 +1731,25 @@ class VectorView(QWidget):
                 ctx.add("artboard")
             elif c.tool in ("hand", "zoom"):
                 ctx.add("view")
-            elif nodes or c.tool in ("rect", "ellipse", "polygon", "line", "pen", "pencil", "text"):
+            elif (nodes and c.tool not in ("erase", "width", "brush")) or \
+                    c.tool in ("rect", "ellipse", "polygon", "line", "pen", "pencil", "text"):
                 ctx.add("style")
             if c.tool == "pencil":
                 ctx.add("pencil")
+            if c.tool in ("erase", "width"):
+                ctx.add(c.tool)
+            if kinds & {"brush", "path"} and c.tool in ("select", "direct"):
+                ctx.add("simplify")
+            brushes = [n for n in leaves if n.get("type") == "brush"]
+            if c.tool == "brush" or (brushes and c.tool in ("select", "direct")):
+                ctx.add("brush")
+                if brushes:  # el contexto enseña el trazo elegido (sin tocar el pincel activo)
+                    b0 = brushes[0]
+                    self._brush_ui(dict(b0.get("brush") or {}, size=b0.get("size", 1.0),
+                                        opacity=b0.get("opacity", 1.0), stab=c.brush.get("stab", 0),
+                                        key=c.brush.get("key")))
+                else:
+                    self._brush_ui(c.brush)
             self.c_sw.setValue(st.get("stroke_w", 1.0))
             self.color_panel.set_values(st.get("fill"), st.get("stroke"))
             name = VC.TOOLS.get(c.tool, ("", ""))[0]

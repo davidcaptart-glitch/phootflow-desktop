@@ -20,13 +20,16 @@ import vector_model as VM
 import vector_ops as VO
 import vector_paint as VP
 import vector_render as VR
+import vector_brush as VB
+import vector_retouch as VRT
 import vector_snap as VSN
 
 CLIP_MIME = "application/x-phootflow-vector"
 
 TOOLS = {  # clave: (nombre, atajo)
     "select": ("Selección", "V"), "direct": ("Selección directa (nodos)", "A"), "pen": ("Pluma", "P"),
-    "pencil": ("Lápiz (mano alzada)", "N"), "rect": ("Rectángulo", "M"), "ellipse": ("Elipse", "L"),
+    "pencil": ("Lápiz (mano alzada)", "N"), "brush": ("Pincel", "B"),
+    "erase": ("Borrador vectorial", "E"), "width": ("Corregir grosor", "W"), "rect": ("Rectángulo", "M"), "ellipse": ("Elipse", "L"),
     "polygon": ("Polígono y estrella", "Y"), "line": ("Línea", "\\"), "text": ("Texto", "T"),
     "eyedropper": ("Cuentagotas", "I"), "gradient": ("Degradado", "G"),
     "artboard": ("Mesa de trabajo", "Shift+O"), "hand": ("Mano", "H"), "zoom": ("Zoom", "Z"),
@@ -38,6 +41,10 @@ HINTS = {
               "doble clic en el trazo: añadir nodo · Supr: quitar nodos · Alt en un tirador: romperlo",
     "pen": "Clic: esquina · arrastrar: curva · clic en el primer nodo: cerrar · Intro o Esc: terminar",
     "pencil": "Arrastra para dibujar; si acabas cerca del inicio, se cierra",
+    "brush": "Dibuja con la tableta (presión) o el ratón · [ y ] cambian el tamaño · el color es el del relleno",
+    "erase": "Borra líneas (pincel, lápiz, pluma, líneas sin relleno) · modo en la barra: zona, línea entera o "
+             "hasta el cruce · [ y ] cambian el tamaño",
+    "width": "Arrastra sobre un trazo de pincel para engordarlo · con Alt, adelgazarlo · [ y ] cambian el tamaño",
     "rect": "Arrastra · Mayús: cuadrado · Alt: desde el centro · clic: 100 × 100",
     "ellipse": "Arrastra · Mayús: círculo · Alt: desde el centro",
     "polygon": "Arrastra · Mayús: sin girar · lados y estrella en Propiedades",
@@ -108,7 +115,8 @@ class VectorCanvas(QWidget):
     toolChanged = Signal(str)
     message = Signal(str)
     filesDropped = Signal(list, float, float)  # rutas, punto del mundo
-    viewOptionsChanged = Signal()  # reglas, guías, cuadrícula o imán encendidos/apagados
+    viewOptionsChanged = Signal()
+    brushChanged = Signal()  # el tamaño del pincel cambió desde el teclado  # reglas, guías, cuadrícula o imán encendidos/apagados
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -130,6 +138,13 @@ class VectorCanvas(QWidget):
         self.polygon_sides, self.polygon_star = 6, 0.0
         self.rect_radius = 0.0  # esquinas de los rectángulos nuevos
         self.pencil_smooth = 1.0  # tolerancia del ajuste del lápiz (× la de siempre)
+        self.brush = dict(VB.PRESETS[VB.DEFAULT], key=VB.DEFAULT, opacity=1.0)  # pincel activo (tamaño en px)
+        self._hover_in = False
+        self.erase_mode = "area"  # area | line | cross
+        self.erase_size = 12.0  # radio en píxeles de pantalla
+        self.width_size = 24.0
+        self.width_amount = 0.5  # cuánto engorda/adelgaza por pasada (0..1)
+        self.retouch_layer_only = False
         self.text_defaults = dict(VM.TEXT_DEFAULTS)
         self.grad_target = "fill"  # qué pintura edita la herramienta Degradado (lo cambia el panel Apariencia)
         self.grad_kind = "linear"  # tipo de un degradado nuevo trazado sobre un color plano
@@ -287,7 +302,8 @@ class VectorCanvas(QWidget):
 
     def _tool_cursor(self) -> QCursor:
         return QCursor({"hand": Qt.OpenHandCursor, "zoom": Qt.CrossCursor, "pen": Qt.CrossCursor,
-                        "pencil": Qt.CrossCursor, "rect": Qt.CrossCursor, "ellipse": Qt.CrossCursor,
+                        "pencil": Qt.CrossCursor, "brush": Qt.CrossCursor, "erase": Qt.CrossCursor,
+                        "width": Qt.CrossCursor, "rect": Qt.CrossCursor, "ellipse": Qt.CrossCursor,
                         "polygon": Qt.CrossCursor, "line": Qt.CrossCursor, "text": Qt.IBeamCursor,
                         "eyedropper": Qt.PointingHandCursor,
                         "gradient": Qt.CrossCursor}.get(self.tool, Qt.ArrowCursor))
@@ -870,6 +886,7 @@ class VectorCanvas(QWidget):
 
     def _paint_overlays(self, p: QPainter) -> None:
         acc = QColor(T.ACCENT)
+        self._paint_brush_preview(p)
         # objeto bajo el ratón
         if self.hover and self.hover not in self.sel and self.drag is None and self.tool in ("select", "direct",
                                                                                              "eyedropper"):
@@ -1225,6 +1242,12 @@ class VectorCanvas(QWidget):
             return
         if tool == "pencil":
             self.drag = {"mode": "pencil", "pts": [(wx, wy)]}
+            return
+        if tool == "brush":
+            self._brush_begin(wx, wy, 1.0, sx, sy, tablet=False)
+            return
+        if tool in ("erase", "width"):
+            self._retouch_begin(tool, wx, wy, mods)
             return
         if tool == "pen":
             if not mods & Qt.ControlModifier:
@@ -1700,6 +1723,11 @@ class VectorCanvas(QWidget):
             if math.hypot((wx - last[0]) * self.zoom, (wy - last[1]) * self.zoom) >= 1.5:
                 d["pts"].append((wx, wy))
                 self.update()
+        elif mode == "brush":
+            if not d["tablet"]:
+                self._brush_add(wx, wy, 1.0, sx, sy)
+        elif mode in ("erase", "width"):
+            self._retouch_move(d, wx, wy, mods)
         elif mode == "pen":
             self._drag_pen(d, wx, wy, sx, sy, mods)
         elif mode in ("ab_move", "ab_resize", "ab_new"):
@@ -1917,6 +1945,10 @@ class VectorCanvas(QWidget):
             self.set_selection([d["id"]])
         elif mode == "pencil":
             self._finish_pencil(d["pts"])
+        elif mode == "brush":
+            self._brush_end(d)
+        elif mode in ("erase", "width"):
+            self._retouch_end(d)
         elif mode == "pen":
             self.commit(d["tx"])
             if d.get("close"):
@@ -1953,6 +1985,222 @@ class VectorCanvas(QWidget):
                 if b and not (b[2] < r[0] or b[0] > r[2] or b[3] < r[1] or b[1] > r[3]):
                     out.append(c["id"])
         return out
+
+    # ------------------------------------------------------------------ pincel
+    def tabletEvent(self, e) -> None:
+        """Tableta: la presión llega aquí. Con el pincel se acepta (Qt ya no manda el ratón sintético); con el
+        resto de herramientas se ignora y Qt la convierte en ratón."""
+        if self.doc is None or self.tool != "brush" or self._space:
+            e.ignore()
+            return
+        sx, sy = _pt(e.position())
+        wx, wy = self.to_world(sx, sy)
+        pr = float(e.pressure())
+        t = e.type()
+        if t == QEvent.TabletPress and e.button() == Qt.LeftButton:
+            if self._ruler_hit(sx, sy):
+                e.ignore()
+                return
+            self.setFocus()
+            self._brush_begin(wx, wy, pr, sx, sy, tablet=True)
+        elif t == QEvent.TabletMove:
+            self.mouse_world = (wx, wy)
+            self.cursorMoved.emit(wx, wy)
+            d = self.drag
+            if d is not None and d.get("mode") == "brush":
+                self._brush_add(wx, wy, pr, sx, sy)
+            else:
+                self.update()
+        elif t == QEvent.TabletRelease:
+            d = self.drag
+            if d is not None and d.get("mode") == "brush":
+                self.drag = None
+                self._brush_end(d)
+        e.accept()
+
+    def _now_ms(self) -> float:
+        import time
+        return time.perf_counter() * 1000.0
+
+    def _brush_begin(self, wx, wy, pr, sx, sy, tablet: bool) -> None:
+        if self.sel:
+            self.set_selection([])
+        b = self.brush
+        st = VB.Stabilizer(int(b.get("stab", 0)))
+        x, y, p = st.add(wx, wy, pr)
+        self.drag = {"mode": "brush", "tablet": tablet, "stab": st, "pts": [[x, y, p]], "last_s": (sx, sy),
+                     "last_t": self._now_ms(), "speed": 0.0}
+        self.update()
+
+    def _brush_add(self, wx, wy, pr, sx, sy) -> None:
+        d = self.drag
+        lx, ly = d["last_s"]
+        dist = math.hypot(sx - lx, sy - ly)
+        if dist < 0.75:
+            return
+        now = self._now_ms()
+        dt = max(1.0, now - d["last_t"])
+        d["speed"] = d["speed"] * 0.6 + (dist / dt) * 0.4  # suavizada: un evento suelto no da un salto
+        d["last_s"], d["last_t"] = (sx, sy), now
+        p = VB.velocity_pressure(pr, d["speed"], float(self.brush.get("velocity", 0.0)))
+        d["pts"].append(list(d["stab"].add(wx, wy, p)))
+        self.mouse_world = (wx, wy)
+        self.update()
+
+    def brush_color(self):
+        c = self.current_style.get("fill")
+        return copy.deepcopy(c) if c else "#05070F"
+
+    def _brush_end(self, d) -> None:
+        pts = d["pts"] + [list(q) for q in d["stab"].finish()]
+        self.update()
+        lay, _, _ = VM.find(self.doc, self.active_layer)
+        if lay is None or lay.get("locked") or not lay.get("visible", True):
+            self.message.emit("La capa activa está bloqueada u oculta: no se puede pintar en ella")
+            return
+        pts = VB.simplify(pts, 0.35 / self.zoom)
+        Li = self._layer_inv()
+        node = VM.brush_stroke(VB.transform_pts(pts, Li), self.brush["size"] * VB.scale_of(Li),
+                               VB.node_brush(self.brush), "#05070F", opacity=float(self.brush.get("opacity", 1.0)))
+        node["style"]["fill"] = self.brush_color()
+        self.do("Pincel", lambda tx: VO.add_node(tx, self.doc, node, self.active_layer))
+
+    # ------------------------------------------------------------------ retoque de líneas
+    def _retouch_layer(self):
+        return self.active_layer if self.retouch_layer_only else None
+
+    def _retouch_begin(self, tool, wx, wy, mods) -> None:
+        tx = self.begin("Borrar" if tool == "erase" else "Corregir grosor")
+        self.drag = {"mode": tool, "tx": tx, "last": (wx, wy), "touched": {}, "n": 0,
+                     "sign": -1.0 if mods & (Qt.AltModifier | Qt.ShiftModifier) else 1.0}
+        if self.sel:
+            self.set_selection([])
+        self._retouch_move(self.drag, wx, wy, mods, first=True)
+
+    def _retouch_move(self, d, wx, wy, mods, first: bool = False) -> None:
+        self.mouse_world = (wx, wy)
+        tx, lay = d["tx"], self._retouch_layer()
+        if d["mode"] == "erase":
+            r = self.erase_size / self.zoom
+            if self.erase_mode == "cross":
+                if first:
+                    d["n"] += int(VRT.erase_to_cross(tx, self.doc, wx, wy, max(r, 4 / self.zoom), lay))
+            elif self.erase_mode == "line":
+                d["n"] += VRT.erase_lines(tx, self.doc, wx, wy, r, lay)
+            else:
+                x0, y0 = d["last"]
+                d["n"] += (VRT.erase_circle(tx, self.doc, wx, wy, r, lay) if first else
+                           VRT.erase_capsule(tx, self.doc, x0, y0, wx, wy, r, lay))
+        else:
+            r = self.width_size / self.zoom
+            sign = -1.0 if (mods & (Qt.AltModifier | Qt.ShiftModifier) or d["sign"] < 0) else 1.0
+            x0, y0 = d["last"]
+            steps = max(1, int(math.hypot(wx - x0, wy - y0) / max(r * 0.35, 1e-6)))
+            for n, m in VRT.lines(self.doc, lay):
+                if n.get("type") != "brush":
+                    continue
+                for k in range(1 if not first else 0, steps + 1):
+                    t = k / steps
+                    cx, cy = x0 + (wx - x0) * t, y0 + (wy - y0) * t
+                    pts = d["touched"].get(n["id"])
+                    if pts is None:  # al tocarlo: denso y con la presión al mando de todo el grosor
+                        trs = VRT.tracks(n, m)
+                        if not (trs and VRT.touches(trs[0], cx, cy, r)):
+                            continue
+                        b, flat, size = VRT.flat_pressure(dict(n, pts=VRT.densify(n)))
+                        tx.set(n, "brush", b)
+                        tx.set(n, "size", size)
+                        pts = d["touched"][n["id"]] = flat
+                    if VRT.adjust_width(pts, m, cx, cy, r, sign * self.width_amount * 0.25):
+                        tx.set(n, "pts", [list(q) for q in pts])
+        d["last"] = (wx, wy)
+        self.touch()
+
+    def _retouch_end(self, d) -> None:
+        tx = d["tx"]
+        if d["mode"] == "width":  # menos puntos otra vez, conservando los cambios de grosor
+            for nid, pts in d["touched"].items():
+                n, _, _ = VM.find(self.doc, nid)
+                if n is not None:
+                    pts2, size = VRT.fit_size(pts, n["size"], n.get("brush"))
+                    tx.set(n, "size", size)
+                    tx.set(n, "pts", VB.simplify(pts2, max(VRT.brush_step(n) * 0.15, 0.02), ptol=0.03))
+        if d["mode"] == "erase" and not d["n"] or d["mode"] == "width" and not d["touched"]:
+            tx.cancel()
+            self.touch()
+            if d["mode"] == "width":
+                self.message.emit("Corregir grosor solo cambia trazos de pincel")
+            return
+        self.commit(tx)
+
+    def simplify_selection(self, tol_px: float = 2.0) -> int:
+        """Simplificar: menos puntos y nodos en los trazos de pincel y trazados elegidos (tolerancia en píxeles de
+        pantalla). → cuántos cambió."""
+        if not self.sel or self.doc is None:
+            return 0
+        done = []
+
+        def fn(tx):
+            for n in VO.leaves(self.doc, self.sel):
+                m = VG.world_matrix(self.doc, n["id"])
+                vals = VRT.simplify_values(n, tol_px / self.zoom / (VB.scale_of(m) or 1.0))
+                if vals:
+                    tx.update(n, vals)
+                    done.append(n["id"])
+        self.do("Simplificar", fn)
+        return len(done)
+
+    def retouch_size(self, f: float) -> None:
+        if self.tool == "erase":
+            self.erase_size = max(1.0, min(400.0, round(self.erase_size * f, 1)))
+        else:
+            self.width_size = max(2.0, min(400.0, round(self.width_size * f, 1)))
+        self.update()
+
+    def set_brush(self, **kw) -> None:
+        self.brush.update(kw)
+        self.brush["size"] = max(0.1, min(2000.0, float(self.brush["size"])))
+        self.update()
+
+    def _paint_brush_preview(self, p: QPainter) -> None:
+        d = self.drag
+        b = self.brush
+        if d is not None and d.get("mode") == "brush" and d["pts"]:
+            pts = d["pts"]
+            path = QPainterPath()
+            path.setFillRule(Qt.WindingFill)
+            for poly in VB.outline(pts, b["size"], b, step=max(b["size"] * 0.3, 1.0 / self.zoom)):
+                xs = poly[:, 0] * self.zoom + self.pan[0]
+                ys = poly[:, 1] * self.zoom + self.pan[1]
+                path.moveTo(xs[0], ys[0])
+                for x, y in zip(xs[1:], ys[1:]):
+                    path.lineTo(x, y)
+                path.closeSubpath()
+            c = self.brush_color()
+            col = QColor(*VP.rgba(VP.main_color(c) if VP.is_grad(c) else c))
+            col.setAlphaF(col.alphaF() * float(b.get("opacity", 1.0)))
+            p.setPen(Qt.NoPen)
+            p.setBrush(col)
+            p.drawPath(path)
+        elif self.tool in ("brush", "erase", "width") and self._hover_in and (
+                d is None or d.get("mode") in ("erase", "width")):  # el tamaño bajo el ratón
+            cx, cy = self.to_screen(*self.mouse_world)
+            r = {"brush": max(1.0, b["size"] * self.zoom / 2), "erase": self.erase_size,
+                 "width": self.width_size}[self.tool]
+            p.setBrush(Qt.NoBrush)
+            p.setPen(QPen(QColor(0, 0, 0, 160), 1))
+            p.drawEllipse(QPointF(cx, cy), r + 0.5, r + 0.5)
+            p.setPen(QPen(QColor(255, 255, 255, 200), 1))
+            p.drawEllipse(QPointF(cx, cy), r - 0.5, r - 0.5)
+
+    def enterEvent(self, e) -> None:
+        self._hover_in = True
+        super().enterEvent(e)
+
+    def leaveEvent(self, e) -> None:
+        self._hover_in = False
+        self.update()
+        super().leaveEvent(e)
 
     def _finish_pencil(self, pts) -> None:
         if len(pts) < 2:
@@ -2020,6 +2268,15 @@ class VectorCanvas(QWidget):
             return
         if mods & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier):
             return super().keyPressEvent(e)
+        if self.tool in ("erase", "width") and k in (Qt.Key_BracketLeft, Qt.Key_BracketRight):
+            self.retouch_size(1.15 if k == Qt.Key_BracketRight else 1 / 1.15)
+            self.brushChanged.emit()
+            return
+        if self.tool == "brush" and k in (Qt.Key_BracketLeft, Qt.Key_BracketRight):
+            f = 1.15 if k == Qt.Key_BracketRight else 1 / 1.15
+            self.set_brush(size=max(0.1, round(self.brush["size"] * f, 1)))
+            self.brushChanged.emit()
+            return
         letter = QKeySequence(k).toString()
         if mods & Qt.ShiftModifier:
             letter = "Shift+" + letter

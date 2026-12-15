@@ -159,6 +159,9 @@ def shape_subs(n: dict) -> list[dict]:
         return [{"nodes": [_c(n["x1"], n["y1"]), _c(n["x2"], n["y2"])], "closed": False}]
     if t == "path":
         return n.get("subs", [])
+    if t == "brush":
+        import vector_brush as VBR
+        return VBR.outline_subs(n)
     if t == "text":
         if TEXT_OUTLINE is not None:
             return TEXT_OUTLINE(n)
@@ -590,6 +593,10 @@ def baked(node: dict) -> dict:
                 "x": node["x"] * s, "y": node["y"] * s, "size": node["size"] * s}
     if t == "path":
         return {"subs": transform_subs(node["subs"], m), "transform": list(VM.IDENTITY)}
+    if t == "brush":  # la línea central absorbe la matriz; el grosor, su escala media
+        import vector_brush as VBR
+        return {"pts": VBR.transform_pts(node["pts"], m), "size": node["size"] * VBR.scale_of(m),
+                "transform": list(VM.IDENTITY)}
     if t == "line":
         x1, y1 = apply(m, node["x1"], node["y1"])
         x2, y2 = apply(m, node["x2"], node["y2"])
@@ -618,7 +625,7 @@ def to_path(node: dict) -> dict:
         return node
     n = {k: copy.deepcopy(v) for k, v in node.items()
          if k not in ("x", "y", "w", "h", "rx", "ry", "cx", "cy", "sides", "star", "angle",
-                      "x1", "y1", "x2", "y2") + VM.TEXT_KEYS}
+                      "x1", "y1", "x2", "y2") + VM.TEXT_KEYS + VM.BRUSH_KEYS}
     n["type"] = "path"
     n["subs"] = copy.deepcopy(shape_subs(node))
     if node.get("type") == "text":  # los agujeros de las letras (o, a, e…) van por el sentido del contorno

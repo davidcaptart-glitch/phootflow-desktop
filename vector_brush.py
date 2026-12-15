@@ -181,7 +181,7 @@ def outline(pts, size: float, brush: dict | None, step: float | None = None) -> 
     if len(a) == 1 or np.allclose(a[:, :2], a[0, :2]):
         r = max(size * (prm["min"] + (1 - prm["min"]) * float(np.clip(a[:, 2].max(), 0, 1))) / 2, size * 0.05)
         return [_circle(a[0, 0], a[0, 1], r)]
-    c = centerline(a, step or max(size * 0.25, 0.25))
+    c = centerline(a, step or max(size * 0.3, 0.5))
     keep = np.concatenate([[True], np.hypot(*np.diff(c[:, :2], axis=0).T) > 1e-9])
     c = c[keep]
     if len(c) < 2:

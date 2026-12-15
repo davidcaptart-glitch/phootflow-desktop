@@ -12,7 +12,7 @@ también Nikon `.NEF`). Interfaz, comentarios y mensajes en español.
 pip install -r requirements.txt
 python app.py
 python app.py --selftest               # prueba de humo (la usa el build); log en %TEMP%\phootflow_selftest.log
-python -m unittest discover -s tests   # 397 pruebas, sin fotos reales ni red
+python -m unittest discover -s tests   # 516 pruebas, sin fotos reales ni red
 ```
 
 - `opencv-python-headless` < 5 (la 5.x no trae los Haar cascades).
@@ -264,6 +264,16 @@ python -m unittest discover -s tests   # 397 pruebas, sin fotos reales ni red
   en dos círculos, saturación/brillo, tono y opacidad; Muestras = `doc["swatches"]` + usados + paleta; Trazo;
   Degradado; Capas con opacidad; Transformar; Historial con salto a cualquier paso; Navegador). Distribución de
   cada modo en `%APPDATA%\PhootFlow\vector_interfaz.json`; Ver › Paneles los enseña o restablece. Ctrl+Alt+1/2/3.
+  Pincel vectorial (`vector_brush.py`, sin Qt; herramienta B): nodo `brush` con la línea central `pts` =
+  [[x, y, presión]…], `size` (grosor máximo) y `brush` (ajustes: `min`, `gamma`, `taper_s`/`taper_e`, plumilla
+  `angle`/`ratio`, `velocity`); el contorno (`outline_subs`, Catmull-Rom + radio por punto, con caché) se rellena con
+  `style["fill"]`, así que caja, imán, Buscatrazos, a trazado y SVG (contorno + `data-pf-type="brush"`/`data-pf-pts`
+  para reabrirlo) funcionan sin más. Presión de la tableta en `VectorCanvas.tabletEvent` (con ratón, la velocidad
+  adelgaza), estabilizador (`Stabilizer`, media móvil que termina en el último punto), `simplify` al soltar; 7
+  pinceles (`PRESETS`); [ y ] cambian el tamaño. Panel «Pinceles» (`VST.BrushPanel`) y grupo «brush» de la barra de
+  contexto; con trazos de pincel elegidos, pincel/tamaño/opacidad se les aplican (`VO.set_brush`, sin tocar la
+  línea central). El pincel activo se guarda en `vector_interfaz.json`; `DockHost.state` lleva la lista de paneles
+  y una distribución con otros paneles se descarta.
 - `ai_core/` — PHOOTFLOW AI CORE (sin Qt): `jobs.py` (cola de trabajos en hilos, `Job` con progreso, avisos y
   cancelación) y `vectorize/` (AI Vectorization Engine, diseño en `docs/vectorizar_ia_arquitectura.md`). Los
   entornos solo usan `get_engine()`: `submit(origen, perfil, módulo)`, `record`, `cancel`, `profiles()` e
@@ -412,6 +422,16 @@ python -m unittest discover -s tests   # 397 pruebas, sin fotos reales ni red
   y textura— y sombras de ambiente `GOBOS` —ventana, persiana, hojas, palmera, ramas, foco— de la luz principal sobre
   prenda y fondo, en `view["bg"]`/`view["gobo"]` del proyecto; `OffscreenRenderer` para miniaturas y pruebas). Ventana `fashion.py`
   (`FashionView`, deshacer con `flow_history.History`). Pruebas en `tests/test_fashion.py`.
+  Fase 2, arte sobre las piezas: `fashion_design` (sin ventana; capas `g["layers"]` de imagen o texto en mm del
+  patrón, `layer_matrix` = T·R·S de (u, v) ∈ [-0,5, 0,5] con v hacia abajo y giro en el sentido de las agujas;
+  `import_asset` copia a `fashion\recursos\<sha16>.<ext>` y recuerda ruta y fecha del original para
+  `original_changed`/`update_from_original`; `placements`/`place` = posiciones de impresión relativas al escote;
+  `copy_to_back`, `mirror_to_twin` —no voltea: el texto se lee—, `trim` no destructivo con `crop`; `render_piece`/
+  `art_textures` = una textura RGBA por pieza, fila 0 = arriba de la pieza, recortada al contorno). El visor la mezcla
+  en las caras de fuera (`uArt`, `uArtRect`, `set_art`) y `artDragged` mueve la capa elegida arrastrando sobre la
+  prenda (`FM.pick`). `fashion_canvas.PatternCanvas`: piezas en plano a escala con regla en cm, asas de mover/escalar/
+  girar, imán al centro, flechas = 1 mm, soltar archivos. En la ventana: Patrón / Dividida / 3D y pestañas Arte /
+  Prenda; texturas a `PPM_DRAG` mientras se arrastra y a `PPM_VIEW` al soltar.
 - `workspaces/` + `tattoo/` — **Specialized Workspaces** sobre los entornos; el primero, **TATTOO STUDIO**
   (WS-TATTOO: complemento de PF-DES, incluido en PF-ALL; diseño en `docs/tattoo_studio_arquitectura.md`).
   `workspaces.registry` (sin Qt): `Workspace` y `access(ws, entitlements)` (derecho del workspace + entornos que

@@ -9,6 +9,7 @@ Un proyecto es un JSON «.pffashion» en `%APPDATA%\\PhootFlow\\fashion\\proyect
     prenda = {"id", "name", "garment": id del catálogo, "garment_version", "size", "variant_of",
               "material": {"id", "color", "visual": {ajustes visuales}},
               "pieces": {pieza: {"material"?, "color"?, "visual": {}}},
+              "layers": [capas de arte de fashion_design, de abajo arriba],
               "view": {"yaw", "pitch", "fov", "mannequin", "light", "light_angle", "shadows", "bg", "gobo"}}
               (bg = fondo liso de `fashion_gl.BACKGROUNDS` o escena de `fashion_gl.SCENES`; gobo = sombra de ambiente)
 
@@ -86,6 +87,11 @@ def normalize(doc: dict) -> dict:
         g["material"].setdefault("visual", {})
         g.setdefault("pieces", {})
         g["view"] = dict(VIEW_DEFAULT, **(g.get("view") or {}))
+        # capas de arte (fashion_design): las dañadas se descartan, no tumban el proyecto
+        g["layers"] = [L for L in (g.get("layers") or []) if isinstance(L, dict) and L.get("type") in ("image", "text")
+                       and isinstance(L.get("piece"), str) and L.get("id")
+                       and all(isinstance(L.get(k), (int, float)) for k in ("x", "y", "w"))
+                       and (L["type"] == "text" or isinstance(L.get("src"), str))]
     ids = [g["id"] for g in doc["garments"]]
     if doc.get("active") not in ids:
         doc["active"] = ids[0] if ids else None

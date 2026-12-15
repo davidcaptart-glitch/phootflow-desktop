@@ -119,4 +119,13 @@ ficha técnica, el arte nunca se rasteriza para siempre, y no se dice «listo pa
 - Pendiente de esta parte: arrugas de compresión salidas de la simulación (hoy son las procedurales sobre la caída),
   puños de la sudadera, bordes del cuello polo por detrás, gobos «Palmera» y «Ramas» más naturales, foco visible en
   fondos oscuros.
-- Sigue la fase 2: diseñar sobre las piezas con el 3D al lado.
+- **Fase 2 hecha: diseñar sobre las piezas con el 3D al lado.** Vista Patrón / Dividida / 3D; las piezas en plano a
+  escala con regla en cm, margen de costura y medidas; capas de imagen (PNG, JPG, WebP, TIFF, SVG) y texto que se
+  mueven, escalan y giran en el patrón o se arrastran directamente sobre la prenda 3D (pasan de una pieza a otra);
+  «Posición de impresión» (pecho, logo izquierdo/derecho, delantero completo o bajo, nuca, espalda, mangas, capucha,
+  bolsillo), ancho y posición en cm, giro, opacidad, voltear, copiar a la espalda, duplicar en la pieza simétrica,
+  recortar bordes vacíos (sin tocar el archivo), «Actualizar desde el original» solo si el original cambió, aviso de
+  resolución por debajo de 150 ppp, soltar imágenes del Explorador. El arte vive en mm del patrón y nunca se
+  rasteriza en el proyecto: el 3D y el lienzo pintan texturas por pieza al vuelo.
+- Pendiente de la fase 2: varias capas a la vez, deshacer agrupado al escribir en los campos, colocar a lo largo de
+  una costura (estampado que cruza piezas) y exportar las piezas con el arte para producción (eso es WS-DTF).

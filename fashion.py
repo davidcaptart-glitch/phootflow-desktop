@@ -19,13 +19,16 @@ import threading
 import time
 
 from PySide6.QtCore import QObject, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QIcon, QKeySequence, QPixmap, QShortcut
-from PySide6.QtWidgets import (QAbstractItemView, QColorDialog, QComboBox, QDialog, QDialogButtonBox, QFileDialog,
+from PySide6.QtGui import QColor, QFont, QIcon, QKeySequence, QPixmap, QShortcut
+from PySide6.QtWidgets import (QAbstractItemView, QColorDialog, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox,
+                               QFileDialog, QFontComboBox, QPlainTextEdit,
                                QFrame, QGridLayout, QHBoxLayout, QHeaderView, QInputDialog, QLabel, QLineEdit,
                                QListWidget, QListWidgetItem, QMenu, QMessageBox, QPushButton, QScrollArea,
                                QSizePolicy, QSlider, QSplitter, QStackedWidget, QTabWidget, QToolButton, QTreeWidget,
                                QTreeWidgetItem, QVBoxLayout, QWidget)
 
+import fashion_canvas as FC
+import fashion_design as DZ
 import fashion_doc as FD
 import fashion_garments as FG
 import fashion_gl as FGL
@@ -230,6 +233,11 @@ class FashionView(QWidget):
         self.manns: dict = {}
         self.loading: set = set()
         self.scope: str | None = None      # None = toda la prenda; si no, id de pieza
+        self.sel_layer: str | None = None  # capa de arte elegida
+        self.view_mode = "split"           # "3d", "split" (patrón + 3D) o "2d"
+        self._pieces_cache: dict = {}
+        self._dirty_art: set = set()
+        self.art_timer = QTimer(self, singleShot=True, interval=40, timeout=self._art_tick)
         self._building_ui = False
         self.gl_ok = True
         self.loader = _Loader()
@@ -255,13 +263,14 @@ class FashionView(QWidget):
         split.addWidget(mid)
         split.addWidget(self._right())
         split.setStretchFactor(1, 1)
-        split.setSizes([270, 900, 310])
+        split.setSizes([240, 1000, 340])
         v.addWidget(split, 1)
 
         for seq, fn in ((QKeySequence.Undo, self.undo), (QKeySequence.Redo, self.redo),
                         (QKeySequence("Ctrl+Shift+Z"), self.redo), (QKeySequence.Save, self.save_version)):
             QShortcut(seq, self, fn, context=Qt.WidgetWithChildrenShortcut)
         self._fill_catalog()
+        self.set_view_mode("split")
         QTimer.singleShot(0, self._open_last)
 
     # ------------------------------------------------------------------ construcción de la interfaz
@@ -398,12 +407,33 @@ class FashionView(QWidget):
         self.nogl.setWordWrap(True)
         for w in (self.viewer, self.empty, self.busy, self.nogl):
             self.stack.addWidget(w)
-        v.addWidget(self.stack, 1)
+        self.viewer.art_hit = self._art_hit_3d
+        self.viewer.artDragged.connect(self._art_dragged_3d)
+        self.canvas = FC.PatternCanvas()
+        self.canvas.layerSelected.connect(self._select_layer)
+        self.canvas.layerEdited.connect(self._layer_edited)
+        self.canvas.pieceClicked.connect(lambda pid: self._set_scope(pid or None))
+        self.canvas.filesDropped.connect(self._files_dropped)
+        self.canvas.deleteRequested.connect(lambda lid: self._layer_op("delete", lid))
+        self.vsplit = QSplitter(Qt.Horizontal)
+        self.vsplit.addWidget(self.canvas)
+        self.vsplit.addWidget(self.stack)
+        self.vsplit.setSizes([520, 520])
+        v.addWidget(self.vsplit, 1)
         cam = QFrame()
         cam.setObjectName("fashCam")
         h = QHBoxLayout(cam)
         h.setContentsMargins(10, 5, 10, 5)
         h.setSpacing(6)
+        self.mode_chips = {}
+        for key, label, tip in (("2d", "Patrón", "Solo las piezas en plano"),
+                                ("split", "Dividida", "Patrón y prenda 3D a la vez"),
+                                ("3d", "3D", "Solo la prenda 3D")):
+            b = UI.chip(label, tip=tip)
+            b.clicked.connect(lambda _, k=key: self.set_view_mode(k))
+            h.addWidget(b)
+            self.mode_chips[key] = b
+        h.addSpacing(10)
         for key, label in FGL.VIEW_NAMES[:5]:
             b = UI.chip(label.replace("Lado ", ""), checkable=False)
             b.clicked.connect(lambda _, k=key: self.viewer.set_view(k))
@@ -435,7 +465,9 @@ class FashionView(QWidget):
         self.c_shadow.toggled.connect(lambda on: self._view_opt("shadows", on))
         h.addWidget(self.c_mann)
         h.addWidget(self.c_shadow)
-        hint = QLabel("Arrastrar: girar · Mayús o botón derecho: desplazar · Rueda: acercar · Clic: elegir pieza")
+        hint = QLabel("3D: arrastrar gira (sobre el diseño elegido, lo mueve) · Mayús o botón derecho: desplazar · "
+                      "Rueda: acercar · Clic: elegir pieza   |   Patrón: arrastra para mover, esquinas para escalar, "
+                      "asa de arriba para girar; suelta imágenes del Explorador")
         hint.setObjectName("fashHint")
         v.addWidget(cam)
         v.addWidget(hint)
@@ -463,9 +495,159 @@ class FashionView(QWidget):
         return tabs
 
     def _right(self) -> QWidget:
+        tabs = QTabWidget()
+        tabs.setObjectName("fashTabs")
+        tabs.setAttribute(Qt.WA_StyledBackground, True)
+        tabs.tabBar().setAttribute(Qt.WA_StyledBackground, True)
+        tabs.addTab(self._right_art(), "Arte")
+        tabs.addTab(self._right_garment(), "Prenda")
+        tabs.setMinimumWidth(300)
+        self.rtabs = tabs
+        return tabs
+
+    def _right_art(self) -> QWidget:
         sc = QScrollArea()
         sc.setWidgetResizable(True)
-        sc.setMinimumWidth(290)
+        sc.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        panel = QFrame()
+        panel.setObjectName("fashPanel")
+        v = QVBoxLayout(panel)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.setSpacing(0)
+
+        sec, sv = UI.section("Añadir")
+        row = QHBoxLayout()
+        b_img = _btn("Imagen…", "primary", "PNG, JPG, WebP, TIFF o SVG: se guarda una copia en el proyecto",
+                     "image")
+        b_img.clicked.connect(self.add_image)
+        b_txt = _btn("Texto", "ghost", "Texto con la fuente que quieras", "text")
+        b_txt.clicked.connect(self.add_text)
+        row.addWidget(b_img, 1)
+        row.addWidget(b_txt, 1)
+        sv.addLayout(row)
+        tip = QLabel("También puedes soltar imágenes del Explorador sobre una pieza del patrón.")
+        tip.setObjectName("fashNote")
+        tip.setWordWrap(True)
+        sv.addWidget(tip)
+        v.addWidget(sec)
+
+        sec, sv = UI.section("Capas")
+        self.llist = QListWidget()
+        self.llist.setObjectName("fashList")
+        self.llist.setMinimumHeight(120)
+        self.llist.setMaximumHeight(200)
+        self.llist.currentItemChanged.connect(
+            lambda it, _p: self._select_layer(it.data(Qt.UserRole) if it else "", from_list=True))
+        self.llist.itemChanged.connect(self._layer_check)
+        sv.addWidget(self.llist)
+        row = QHBoxLayout()
+        row.setSpacing(4)
+        for icon, tipx, op in (("up", "Subir", "up"), ("down", "Bajar", "down"), ("dupes", "Duplicar", "dup"),
+                               ("lock", "Bloquear o desbloquear", "lock"), ("trash", "Quitar", "delete")):
+            b = UI.icon_button(icon, tipx, size=16)
+            b.clicked.connect(lambda _, o=op: self._layer_op(o))
+            row.addWidget(b)
+        row.addStretch(1)
+        sv.addLayout(row)
+        v.addWidget(sec)
+
+        self.art_box = QWidget()
+        av = QVBoxLayout(self.art_box)
+        av.setContentsMargins(0, 0, 0, 0)
+        av.setSpacing(0)
+        sec, sv = UI.section("Colocar")
+        sv.addWidget(_field("Posición de impresión"))
+        self.place_cb = QComboBox()
+        self.place_cb.activated.connect(lambda _: self._place(self.place_cb.currentData()))
+        sv.addWidget(self.place_cb)
+        sv.addWidget(_field("Pieza"))
+        self.lpiece = QComboBox()
+        self.lpiece.activated.connect(lambda _: self._layer_set("piece", self.lpiece.currentData(), "Cambiar de pieza"))
+        sv.addWidget(self.lpiece)
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(8)
+        self.spins = {}
+        for i, (key, label, lo, hi, dec, suf) in enumerate((
+                ("w", "Ancho", 0.5, 150.0, 1, " cm"), ("x", "Desde el centro", -150.0, 150.0, 1, " cm"),
+                ("y", "Desde el bajo", -50.0, 200.0, 1, " cm"), ("rot", "Giro", -180.0, 180.0, 0, "°"))):
+            sp = QDoubleSpinBox()
+            sp.setRange(lo, hi)
+            sp.setDecimals(dec)
+            sp.setSuffix(suf)
+            sp.setKeyboardTracking(False)
+            sp.setMinimumWidth(60)
+            sp.valueChanged.connect(lambda val, k=key: self._spin(k, val))
+            grid.addWidget(_field(label), (i // 2) * 2, i % 2)
+            grid.addWidget(sp, (i // 2) * 2 + 1, i % 2)
+            self.spins[key] = sp
+        sv.addLayout(grid)
+        self.size_lbl = QLabel("")
+        self.size_lbl.setObjectName("muted")
+        self.size_lbl.setWordWrap(True)
+        sv.addWidget(self.size_lbl)
+        sv.addWidget(_field("Opacidad"))
+        self.opac = QSlider(Qt.Horizontal)
+        self.opac.setRange(5, 100)
+        self.opac.sliderReleased.connect(lambda: self._layer_set("opacity", self.opac.value() / 100.0, "Opacidad"))
+        sv.addWidget(self.opac)
+        self.c_flip = UI.chip("Voltear en horizontal")
+        self.c_flip.clicked.connect(lambda on: self._layer_set("flip_h", bool(on), "Voltear"))
+        sv.addWidget(self.c_flip)
+        av.addWidget(sec)
+
+        sec, sv = UI.section("Ayudas")
+        self.b_back = _btn("Copiar a la espalda", "ghost", "Misma distancia al escote y mismo lado del cuerpo")
+        self.b_back.clicked.connect(lambda: self._layer_op("back"))
+        self.b_twin = _btn("Duplicar en la pieza simétrica", "ghost", "La otra manga o el otro lado de la capucha")
+        self.b_twin.clicked.connect(lambda: self._layer_op("twin"))
+        self.b_trim = _btn("Recortar bordes vacíos", "ghost",
+                           "Quita el borde transparente (no toca el archivo; el diseño se queda en su sitio)")
+        self.b_trim.clicked.connect(lambda: self._layer_op("trim"))
+        self.b_update = _btn("Actualizar desde el original", "ghost",
+                             "El archivo original ha cambiado desde que se añadió: vuelve a copiarlo")
+        self.b_update.clicked.connect(lambda: self._layer_op("update"))
+        self.orig_lbl = QLabel("")
+        self.orig_lbl.setObjectName("fashNote")
+        self.orig_lbl.setWordWrap(True)
+        for w in (self.b_back, self.b_twin, self.b_trim, self.b_update, self.orig_lbl):
+            sv.addWidget(w)
+        av.addWidget(sec)
+
+        self.text_box, sv = UI.section("Texto")
+        self.ltext = QPlainTextEdit()
+        self.ltext.setMaximumHeight(64)
+        sv.addWidget(self.ltext)
+        b_apply = _btn("Aplicar texto", "ghost")
+        b_apply.clicked.connect(lambda: self._layer_set("text", self.ltext.toPlainText() or " ", "Texto"))
+        sv.addWidget(b_apply)
+        self.lfont = QFontComboBox()
+        self.lfont.currentFontChanged.connect(lambda f: self._layer_set("font", f.family(), "Fuente"))
+        sv.addWidget(self.lfont)
+        row = QHBoxLayout()
+        self.c_bold = UI.chip("Negrita")
+        self.c_bold.clicked.connect(lambda on: self._layer_set("bold", bool(on), "Negrita"))
+        self.c_italic = UI.chip("Cursiva")
+        self.c_italic.clicked.connect(lambda on: self._layer_set("italic", bool(on), "Cursiva"))
+        b_col = _btn("Color…", "ghost", icon="dropper")
+        b_col.clicked.connect(self._text_color)
+        row.addWidget(self.c_bold)
+        row.addWidget(self.c_italic)
+        row.addWidget(b_col)
+        sv.addLayout(row)
+        av.addWidget(self.text_box)
+        v.addWidget(self.art_box)
+        self.no_layer = QLabel("Elige una capa para colocarla, cambiar su tamaño o girarla.")
+        self.no_layer.setObjectName("fashNote")
+        self.no_layer.setWordWrap(True)
+        self.no_layer.setContentsMargins(14, 10, 14, 10)
+        v.addWidget(self.no_layer)
+        v.addStretch(1)
+        sc.setWidget(panel)
+        return sc
+
+    def _right_garment(self) -> QWidget:
+        sc = QScrollArea()
+        sc.setWidgetResizable(True)
         panel = QFrame()
         panel.setObjectName("fashPanel")
         v = QVBoxLayout(panel)
@@ -616,11 +798,20 @@ class FashionView(QWidget):
             try:
                 # la prenda cosida cae sobre el cuerpo (la primera vez unos segundos; luego sale de la caché)
                 res = FS.drape(defn, size, spacing, cache_dir=self.drape_dir,
-                               progress=lambda f: self.loader.progress.emit(key, f))
+                               progress=lambda f: self._emit_progress(key, f))
             except Exception as e:   # se informa en la interfaz
                 res = e
-            self.loader.done.emit(key, res)
+            try:
+                self.loader.done.emit(key, res)
+            except RuntimeError:     # la ventana se cerró mientras se calculaba
+                pass
         threading.Thread(target=work, daemon=True).start()
+
+    def _emit_progress(self, key, f: float) -> None:
+        try:
+            self.loader.progress.emit(key, f)
+        except RuntimeError:
+            pass
 
     def _mesh_progress(self, key, f: float) -> None:
         g = self.cur()
@@ -752,6 +943,10 @@ class FashionView(QWidget):
         elif what == "look":
             self._apply_looks()
             self._fill_props()
+        elif what == "art":
+            self._refresh_art()
+            self._fill_layers()
+            self._fill_layer_props()
         self._fill_history()
 
     def undo(self) -> None:
@@ -867,6 +1062,11 @@ class FashionView(QWidget):
         if not g:
             self.stack.setCurrentWidget(self.nogl if not self.gl_ok else self.empty)
             self.viewer.set_scene(None, {}, None)
+            self.sel_layer = None
+            self._update_canvas(refit=True)
+            self._fill_layers()
+            self._fill_layer_props()
+            self._refresh_art()
             return
         d = self.defn(g)
         if d is None:
@@ -874,7 +1074,11 @@ class FashionView(QWidget):
             self.stack.setCurrentWidget(self.empty)
             return
         key = self._key(g)
+        self._update_canvas(refit=refit)
+        self._fill_layers()
+        self._fill_layer_props()
         if key not in self.meshes:
+            self._refresh_art()
             self.stack.setCurrentWidget(self.busy if self.gl_ok else self.nogl)
             if key not in self.loading:
                 self.busy.setText("Poniendo la prenda en el cuerpo…")
@@ -896,6 +1100,7 @@ class FashionView(QWidget):
         self._apply_bg(vw)
         self.viewer.set_selected(self.scope)
         self.viewer.set_scene(mesh, FD.looks(g, d, mesh), mann, refit=refit)
+        self._refresh_art()
         if refit:
             self.viewer.cam.yaw, self.viewer.cam.pitch = vw["yaw"], vw["pitch"]
             self.viewer.cam.set_fov(vw["fov"])
@@ -909,6 +1114,7 @@ class FashionView(QWidget):
         if g and self._key(g) in self.meshes:
             mesh = self.meshes[self._key(g)]
             self.viewer.set_looks(FD.looks(g, self.defn(g), mesh))
+            self._update_canvas()
             self._fill_pieces(mesh, g, self.defn(g))
             self._fill_garments()
 
@@ -1104,6 +1310,333 @@ class FashionView(QWidget):
         self.c_shadow.setChecked(bool(g["view"]["shadows"]))
         self.a_shadow.setChecked(bool(g["view"]["shadows"]))
         self._building_ui = False
+
+    # ------------------------------------------------------------------ arte sobre las piezas (fase 2)
+    def pieces_of(self, g=None) -> list:
+        g = g or self.cur()
+        d = self.defn(g) if g else None
+        if d is None:
+            return []
+        key = (g["garment"], g["size"], d.get("version", 1))
+        if key not in self._pieces_cache:
+            self._pieces_cache[key] = FG.pieces(d, g["size"])
+        return self._pieces_cache[key]
+
+    def set_view_mode(self, mode: str) -> None:
+        self.view_mode = mode
+        for k, b in self.mode_chips.items():
+            b.setChecked(k == mode)
+        self.canvas.setVisible(mode != "3d")
+        self.stack.setVisible(mode != "2d")
+        if mode != "3d":
+            QTimer.singleShot(0, self.canvas.fit)
+
+    def _update_canvas(self, refit: bool = False) -> None:
+        g = self.cur()
+        d = self.defn(g) if g else None
+        if d is None:
+            self.canvas.set_garment([], {}, [], refit=True)
+            return
+        pcs = self.pieces_of(g)
+        colors = {p["id"]: MA.resolve(g, d, p["id"], p.get("default_material"))["color"] for p in pcs}
+        self.canvas.set_garment(pcs, colors, DZ.layers(g), refit=refit)
+        self.canvas.set_scope(self.scope)
+        self.canvas.set_selected(self.sel_layer)
+
+    def _refresh_art(self, pids: set | None = None, fast: bool = False) -> None:
+        g = self.cur()
+        if not g or self.defn(g) is None:
+            self.viewer.set_art({}, replace=True)
+            self.canvas.set_textures({}, replace=True)
+            return
+        try:
+            tex = DZ.art_textures(g, self.pieces_of(g), DZ.PPM_DRAG if fast else DZ.PPM_VIEW, only=pids)
+        except Exception as e:   # un archivo dañado no debe tumbar el entorno
+            self.saved_lbl.setText(f"No se pudo pintar el arte: {e}")
+            return
+        self.viewer.set_art(tex, replace=pids is None)
+        self.canvas.set_textures(tex, replace=pids is None)
+        self.canvas.set_layers(DZ.layers(g))
+
+    def _art_tick(self) -> None:
+        pids, self._dirty_art = self._dirty_art, set()
+        if pids:
+            self._refresh_art(pids, fast=True)
+
+    def _cur_layer(self) -> dict | None:
+        g = self.cur()
+        return DZ.find(g, self.sel_layer) if g else None
+
+    def _select_layer(self, lid: str, from_list: bool = False) -> None:
+        if self._building_ui:
+            return
+        self.sel_layer = lid or None
+        self.canvas.set_selected(self.sel_layer)
+        if not from_list:
+            self._fill_layers()
+        self._fill_layer_props()
+        if self.sel_layer:
+            self.rtabs.setCurrentIndex(0)
+
+    def _fill_layers(self) -> None:
+        g = self.cur()
+        self._building_ui = True
+        self.llist.clear()
+        names = {p["id"]: p["name"] for p in self.pieces_of(g)} if g else {}
+        for L in reversed(DZ.layers(g) if g else []):
+            ico = "text" if L["type"] == "text" else "image"
+            it = QListWidgetItem(I.icon(ico), f"{L['name']}  ·  {names.get(L['piece'], L['piece'])}"
+                                 + ("  🔒" if L.get("locked") else ""))
+            it.setData(Qt.UserRole, L["id"])
+            it.setFlags(it.flags() | Qt.ItemIsUserCheckable)
+            it.setCheckState(Qt.Checked if L.get("visible", True) else Qt.Unchecked)
+            it.setToolTip("Marca o desmarca para mostrar u ocultar la capa")
+            self.llist.addItem(it)
+            if L["id"] == self.sel_layer:
+                self.llist.setCurrentItem(it)
+        self._building_ui = False
+
+    def _fill_layer_props(self) -> None:
+        L = self._cur_layer()
+        self.art_box.setVisible(L is not None)
+        self.no_layer.setVisible(L is None)
+        if L is None:
+            return
+        g = self.cur()
+        pcs = self.pieces_of(g)
+        self._building_ui = True
+        self.place_cb.clear()
+        self.place_cb.addItem("Elegir…", None)
+        for pid, nm in DZ.placements(pcs):
+            self.place_cb.addItem(nm, pid)
+        self.lpiece.clear()
+        for p in pcs:
+            self.lpiece.addItem(p["name"], p["id"])
+        self.lpiece.setCurrentIndex(max(0, self.lpiece.findData(L["piece"])))
+        for k, sp in self.spins.items():
+            sp.blockSignals(True)
+            sp.setValue(L[k] / 10.0 if k != "rot" else L.get("rot", 0.0))
+            sp.blockSignals(False)
+            sp.setEnabled(not L.get("locked"))
+        txt = f"Alto {DZ.height_mm(L) / 10:.1f} cm".replace(".", ",")
+        dpi = DZ.effective_dpi(L)
+        if dpi is None:
+            txt += " · vectorial: se imprime nítido a cualquier tamaño" if L["type"] == "image" else ""
+        else:
+            txt += f" · {dpi:.0f} ppp a este tamaño"
+            if dpi < DZ.MIN_DPI:
+                txt += f"<br><span style='color:#E0A030'>Poca resolución para imprimir a este tamaño (mejor ≥ " \
+                       f"{DZ.MIN_DPI} ppp): redúcelo o usa un archivo mayor.</span>"
+        self.size_lbl.setText(txt)
+        self.opac.setValue(int(round(L.get("opacity", 1.0) * 100)))
+        self.c_flip.setChecked(bool(L.get("flip_h")))
+        self.b_back.setVisible(L["piece"] == "front" and any(p["id"] == "back" for p in pcs))
+        self.b_twin.setVisible(L["piece"] in DZ.MIRROR and any(p["id"] == DZ.MIRROR[L["piece"]] for p in pcs))
+        self.b_trim.setVisible(L["type"] == "image")
+        changed = L["type"] == "image" and DZ.original_changed(L)
+        self.b_update.setVisible(changed)
+        note = ""
+        if changed:
+            note = "El original ha cambiado desde que lo añadiste. El proyecto sigue usando su copia."
+        elif DZ.original_missing(L):
+            note = "El original ya no está en su carpeta; el proyecto usa su copia guardada."
+        elif L["type"] == "image":
+            note = "Original: " + os.path.basename(L.get("orig") or "")
+        self.orig_lbl.setText(note)
+        self.text_box.setVisible(L["type"] == "text")
+        if L["type"] == "text":
+            if self.ltext.toPlainText() != L.get("text", ""):
+                self.ltext.setPlainText(L.get("text", ""))
+            self.lfont.setCurrentFont(QFont(L.get("font") or "Arial"))
+            self.c_bold.setChecked(bool(L.get("bold")))
+            self.c_italic.setChecked(bool(L.get("italic")))
+        self._building_ui = False
+
+    def _layer_edited(self, lid: str, final: bool) -> None:
+        g = self.cur()
+        L = DZ.find(g, lid) if g else None
+        if L is None:
+            return
+        last = getattr(self, "_live_piece", {}).get(lid, L["piece"])
+        self._dirty_art |= {L["piece"], last}
+        self._live_piece = {lid: L["piece"]}
+        if final:
+            self._live_piece = {}
+            self.commit(f"Colocar «{L['name']}»", what="art")
+        else:
+            self.art_timer.start()
+            self._fill_layer_props()
+
+    def _spin(self, key: str, val: float) -> None:
+        L = self._cur_layer()
+        if self._building_ui or L is None:
+            return
+        v = float(val) * (10.0 if key != "rot" else 1.0)
+        label = {"w": "Ancho", "x": "Posición", "y": "Posición", "rot": "Giro"}[key]
+        self._layer_set(key, v, f"{label} de «{L['name']}»", mkey=f"{key}-{L['id']}")
+
+    def _layer_set(self, key: str, value, label: str, mkey: str | None = None) -> None:
+        L = self._cur_layer()
+        if self._building_ui or L is None or L.get(key) == value:
+            return
+        L[key] = value
+        self.commit(label, key=mkey, what="art")
+
+    def _layer_check(self, it) -> None:
+        if self._building_ui:
+            return
+        g = self.cur()
+        L = DZ.find(g, it.data(Qt.UserRole)) if g else None
+        if L is None:
+            return
+        vis = it.checkState() == Qt.Checked
+        if L.get("visible", True) != vis:
+            L["visible"] = vis
+            self.commit(("Mostrar" if vis else "Ocultar") + f" «{L['name']}»", what="art")
+
+    def _layer_op(self, op: str, lid: str | None = None) -> None:
+        g = self.cur()
+        L = DZ.find(g, lid or self.sel_layer) if g else None
+        if L is None:
+            return
+        pcs = self.pieces_of(g)
+        new = None
+        if op in ("up", "down"):
+            DZ.move_layer(g, L["id"], 1 if op == "up" else -1)
+            label = "Ordenar capas"
+        elif op == "dup":
+            new = DZ.duplicate(g, L["id"])
+            label = "Duplicar capa"
+        elif op == "lock":
+            L["locked"] = not L.get("locked")
+            label = ("Bloquear" if L["locked"] else "Desbloquear") + " capa"
+        elif op == "delete":
+            DZ.remove_layer(g, L["id"])
+            self.sel_layer = None
+            self.canvas.set_selected(None)
+            label = f"Quitar «{L['name']}»"
+        elif op == "back":
+            new = DZ.copy_to_back(g, L["id"], pcs)
+            label = "Copiar a la espalda"
+        elif op == "twin":
+            new = DZ.mirror_to_twin(g, L["id"])
+            label = "Duplicar en la pieza simétrica"
+        elif op == "trim":
+            if not DZ.trim(L):
+                self.saved_lbl.setText("No había bordes vacíos que recortar")
+                return
+            label = "Recortar bordes vacíos"
+        elif op == "update":
+            try:
+                DZ.update_from_original(self.cfg, L)
+            except (OSError, ValueError) as e:
+                QMessageBox.warning(self, "Actualizar desde el original", str(e))
+                return
+            label = "Actualizar desde el original"
+        else:
+            return
+        if new is not None:
+            self.sel_layer = new["id"]
+        self.commit(label, what="art")
+
+    def _place(self, where) -> None:
+        L = self._cur_layer()
+        if where is None or L is None:
+            return
+        if DZ.place(L, where, self.pieces_of()):
+            self.commit(f"Colocar en {self.place_cb.currentText().lower()}", what="art")
+
+    def _default_piece(self) -> str | None:
+        ids = [p["id"] for p in self.pieces_of()]
+        if self.scope in ids:
+            return self.scope
+        return "front" if "front" in ids else (ids[0] if ids else None)
+
+    def _auto_place(self, L: dict) -> None:
+        where = {"front": "chest", "back": "back_center"}.get(L["piece"], L["piece"])
+        if not DZ.place(L, where, self.pieces_of()):
+            L["w"] = 150.0
+
+    def add_image(self) -> None:
+        g = self.cur()
+        if not g or self.defn(g) is None:
+            return
+        fns, _ = QFileDialog.getOpenFileNames(self, "Añadir imagen o SVG", os.path.expanduser("~"),
+                                              "Imágenes (*.png *.jpg *.jpeg *.webp *.bmp *.tif *.tiff *.svg)")
+        if fns:
+            self._add_files(fns, self._default_piece(), None)
+
+    def _files_dropped(self, paths: list, pid: str, x: float, y: float) -> None:
+        self._add_files(paths, pid or self._default_piece(), (x, y) if pid else None)
+
+    def _add_files(self, paths: list, piece: str | None, at) -> None:
+        g = self.cur()
+        if not g or piece is None:
+            return
+        added, errors = None, []
+        for k, fn in enumerate(paths):
+            try:
+                L = DZ.new_layer("image", piece, name=os.path.splitext(os.path.basename(fn))[0],
+                                 **DZ.import_asset(self.cfg, fn))
+                if DZ.layer_image(L, 64).isNull():
+                    raise ValueError("no se puede leer la imagen")
+            except (OSError, ValueError) as e:
+                errors.append(f"{os.path.basename(fn)}: {e}")
+                continue
+            self._auto_place(L)
+            if at is not None:
+                L["x"], L["y"] = at[0] + 15.0 * k, at[1] - 15.0 * k
+            DZ.add_layer(g, L)
+            added = L
+        if errors:
+            QMessageBox.warning(self, "Añadir imagen", "No se pudieron añadir:\n" + "\n".join(errors))
+        if added:
+            self.sel_layer = added["id"]
+            self.commit("Añadir imagen" if len(paths) == 1 else "Añadir imágenes", what="art")
+
+    def add_text(self) -> None:
+        g = self.cur()
+        piece = self._default_piece()
+        if not g or piece is None:
+            return
+        txt, ok = QInputDialog.getMultiLineText(self, "Añadir texto", "Texto:", "")
+        if not ok or not txt.strip():
+            return
+        L = DZ.new_layer("text", piece, text=txt.strip(), name=txt.strip().splitlines()[0][:24])
+        dark = QColor(MA.resolve(g, self.defn(g), piece, None)["color"]).lightness() < 110
+        L["color"] = "#F5F5F0" if dark else "#141414"
+        self._auto_place(L)
+        DZ.add_layer(g, L)
+        self.sel_layer = L["id"]
+        self.commit("Añadir texto", what="art")
+
+    def _text_color(self) -> None:
+        L = self._cur_layer()
+        if L is None:
+            return
+        c = QColorDialog.getColor(QColor(L.get("color", "#111111")), self, "Color del texto")
+        if c.isValid():
+            self._layer_set("color", c.name().upper(), "Color del texto")
+
+    # --- mover el diseño sobre la prenda 3D
+    def _art_hit_3d(self, pid: str, xy) -> bool:
+        L = self._cur_layer()
+        return bool(L and not L.get("locked") and L["piece"] == pid and DZ.hit(L, xy))
+
+    def _art_dragged_3d(self, pid: str, x: float, y: float, phase: int) -> None:
+        L = self._cur_layer()
+        if L is None:
+            return
+        if phase == 0:
+            self._grab3d = (L["x"] - x, L["y"] - y)
+            return
+        if phase == 1 and pid:
+            if pid != L["piece"]:
+                L["piece"] = pid
+                self._grab3d = (0.0, 0.0)
+            L["x"], L["y"] = x + self._grab3d[0], y + self._grab3d[1]
+            self.canvas.update()
+        self._layer_edited(L["id"], phase == 2)
 
     def _apply_bg(self, vw: dict) -> None:
         """Fondo liso o escena de estudio, y la sombra de ambiente (gobo) de la luz principal."""

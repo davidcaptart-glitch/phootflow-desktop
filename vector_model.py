@@ -36,9 +36,11 @@ VERSION = 1
 EXT = ".pfvector"
 IDENTITY = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0]
 
-SHAPES = ("rect", "ellipse", "polygon", "line", "path", "image", "text")
+SHAPES = ("rect", "ellipse", "polygon", "line", "path", "image", "text", "brush")
 TYPE_NAMES = {"group": "Grupo", "rect": "Rectángulo", "ellipse": "Elipse", "polygon": "Polígono",
-              "line": "Línea", "path": "Trazado", "image": "Imagen", "text": "Texto"}
+              "line": "Línea", "path": "Trazado", "image": "Imagen", "text": "Texto",
+              "brush": "Trazo de pincel"}
+BRUSH_KEYS = ("pts", "size", "brush")
 TEXT_KEYS = ("text", "x", "y", "family", "size", "weight", "italic", "align", "line_height", "tracking")
 TEXT_DEFAULTS = {"family": "Segoe UI", "size": 48.0, "weight": 400, "italic": False, "align": "left",
                  "line_height": 1.2, "tracking": 0.0}
@@ -99,6 +101,16 @@ def line(x1, y1, x2, y2, st=None, name="") -> dict:
 
 def path(subs: list, st=None, name="") -> dict:
     return _node("path", name, st, subs=subs)
+
+
+def brush_stroke(pts: list, size: float, brush: dict, color: str = "#05070F", name: str = "",
+                 opacity: float = 1.0) -> dict:
+    """Trazo de pincel: línea central [[x, y, presión]…], grosor máximo y ajustes (vector_brush). Se pinta
+    rellenando su contorno con el color del trazo."""
+    n = _node("brush", name, style(fill=color, stroke=None, stroke_w=0.0, fill_rule="nonzero"),
+              pts=[[float(x), float(y), float(p)] for x, y, p in pts], size=float(size), brush=dict(brush))
+    n["opacity"] = float(opacity)
+    return n
 
 
 def image(href: str, x, y, w, h, name="") -> dict:
@@ -284,6 +296,10 @@ def normalize(doc: dict) -> dict:
         if n.get("type") == "text":
             for k, v in TEXT_DEFAULTS.items():
                 n.setdefault(k, v)
+        if n.get("type") == "brush":
+            n.setdefault("pts", [])
+            n.setdefault("size", 1.0)
+            n.setdefault("brush", {})
         if par is root and n.get("type") == "group":
             n["layer"] = True
     for a in doc["artboards"]:

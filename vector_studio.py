@@ -77,7 +77,7 @@ QTreeWidget#vecLayers::item:selected, QListWidget#vecList::item:selected {{ back
                                                                           color: #ffffff; }}
 QTreeWidget#vecLayers::branch:selected {{ background: rgba(245, 13, 138, 0.22); }}
 QLabel#vecDockTitle {{ background: {P['chrome']}; color: {P['text']}; padding: 5px 8px; font-size: 8.5pt; }}
-QWidget#vecPage QCheckBox {{ color: {P['text']}; }}
+QFrame#vecCtx QCheckBox, QWidget#vecPage QCheckBox {{ color: {P['text']}; }}
 QLabel#vecField {{ color: {P['muted']}; font-size: 8pt; }}
 QLabel#vecCtxTitle {{ color: {P['text']}; font-weight: 600; padding-right: 6px; }}
 QLabel#vecHint {{ color: {P['faint']}; }}
@@ -203,11 +203,15 @@ class DockHost(QMainWindow):
                 d.setTitleBarWidget(QWidget())
 
     def state(self) -> str:
-        return base64.b64encode(bytes(self.saveState())).decode("ascii")
+        """Distribución guardable; lleva los paneles que había para no restaurar una de otra versión."""
+        return ",".join(sorted(self.docks)) + "|" + base64.b64encode(bytes(self.saveState())).decode("ascii")
 
     def restore(self, s: str) -> bool:
+        keys, _, b64 = (s or "").rpartition("|")
+        if keys != ",".join(sorted(self.docks)):  # hay paneles nuevos (o es de antes): la de fábrica
+            return False
         try:
-            ok = self.restoreState(QByteArray(base64.b64decode(s)))
+            ok = self.restoreState(QByteArray(base64.b64decode(b64)))
             self.fix_tabs()
             return ok
         except (ValueError, TypeError):
@@ -1106,13 +1110,172 @@ class ContextBar(QFrame):
 
 
 # ------------------------------------------------------------------ modos (personas)
+# ------------------------------------------------------------------ pinceles
+def brush_sample(prm: dict, w: int = 220, h: int = 34, color: str = "#dcdcdc", size: float | None = None) -> QPixmap:
+    """Una «S» pintada con el pincel (miniatura de la lista)."""
+    import vector_brush as VB
+    pm = QPixmap(w, h)
+    pm.fill(Qt.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.Antialiasing)
+    p.setPen(Qt.NoPen)
+    p.setBrush(QColor(color))
+    sz = size if size is not None else min(h * 0.45, max(2.0, float(prm.get("size", 6)) * 1.2))
+    for poly in VB.outline(VB.sample_points(w, h), sz, prm):
+        path = QPainterPath()
+        path.moveTo(*poly[0])
+        for x, y in poly[1:]:
+            path.lineTo(x, y)
+        path.closeSubpath()
+        p.drawPath(path)
+    p.end()
+    return pm
+
+
+class BrushPanel(QWidget):
+    """Pinceles: lista con muestra de cada uno y los ajustes del activo (tamaño, estabilizador, opacidad,
+    presión mínima, afilado, velocidad, plumilla). `changed(dict)` = el pincel completo (con `key`)."""
+    changed = Signal(dict)
+
+    SLIDERS = (("size", "Tamaño", 1, 400, 1.0, " px"), ("stab", "Estabilizador", 0, 10, 1.0, ""),
+               ("opacity", "Opacidad", 5, 100, 0.01, " %"), ("min", "Grosor sin presión", 0, 100, 0.01, " %"),
+               ("taper_s", "Afilar al empezar", 0, 50, 0.01, " %"), ("taper_e", "Afilar al acabar", 0, 50, 0.01, " %"),
+               ("velocity", "Más fino deprisa", 0, 100, 0.01, " %"), ("angle", "Ángulo de la plumilla", 0, 180, 1.0, "°"),
+               ("ratio", "Canto de la plumilla", 5, 100, 0.01, " %"))
+
+    def __init__(self):
+        super().__init__()
+        import vector_brush as VB
+        self.VB = VB
+        self.brush = dict(VB.PRESETS[VB.DEFAULT], key=VB.DEFAULT, opacity=1.0)
+        w, v = page()
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.addWidget(w)
+        self.list = QListWidget()
+        self.list.setObjectName("vecList")
+        self.list.setIconSize(QSize(120, 26))
+        self.list.setFixedHeight(len(VB.PRESETS) * 34 + 4)
+        for key, pr in VB.PRESETS.items():
+            pm = brush_sample(pr, 120, 26)
+            ic = QIcon(pm)
+            ic.addPixmap(pm, QIcon.Selected)  # sin el tinte azul de la selección
+            it = QListWidgetItem(ic, pr["name"])
+            it.setData(Qt.UserRole, key)
+            it.setSizeHint(QSize(120, 34))
+            self.list.addItem(it)
+        self.list.currentItemChanged.connect(self._pick)
+        v.addWidget(self.list)
+        self.preview = QLabel()
+        self.preview.setFixedHeight(40)
+        self.preview.setAlignment(Qt.AlignCenter)
+        v.addWidget(self.preview)
+        self.sl = {}
+        self.vals = {}
+        for key, text, lo, hi, _k, suf in self.SLIDERS:
+            row = QHBoxLayout()
+            lab = QLabel(text)
+            lab.setObjectName("vecField")
+            val = QLabel()
+            val.setObjectName("vecField")
+            val.setFixedWidth(46)
+            val.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+            row.addWidget(lab, 1)
+            row.addWidget(val)
+            sl = QSlider(Qt.Horizontal)
+            sl.setRange(lo, hi)
+            sl.valueChanged.connect(lambda _v, k=key: self._slid(k))
+            box = QWidget()
+            bv = QVBoxLayout(box)
+            bv.setContentsMargins(0, 0, 0, 0)
+            bv.setSpacing(0)
+            bv.addLayout(row)
+            bv.addWidget(sl)
+            v.addWidget(box)
+            self.sl[key] = (sl, val, box)
+        self.calli = QCheckBox("Plumilla de caligrafía (fina de canto)")
+        self.calli.toggled.connect(self._calli)
+        v.insertWidget(v.count() - 2, self.calli)
+        v.addStretch(1)
+        self._sync = False
+        self.set_brush(self.brush, emit=False)
+
+    def _key_of(self, key: str) -> float:
+        for k, _t, _lo, _hi, f, _s in self.SLIDERS:
+            if k == key:
+                return f
+        return 1.0
+
+    def set_brush(self, b: dict, emit: bool = False) -> None:
+        self.brush = dict(b)
+        self._sync = True
+        for i in range(self.list.count()):
+            if self.list.item(i).data(Qt.UserRole) == b.get("key"):
+                self.list.setCurrentRow(i)
+        for key, (sl, val, _box) in self.sl.items():
+            x = b.get(key)
+            if key == "angle" and x is None:
+                x = 40.0
+            sl.setValue(int(round(float(x if x is not None else 0) / self._key_of(key))))
+            self._label(key)
+        calli = b.get("angle") is not None
+        self.calli.setChecked(calli)
+        for k in ("angle", "ratio"):
+            self.sl[k][2].setVisible(calli)
+        self._sync = False
+        self._preview()
+        if emit:
+            self.changed.emit(dict(self.brush))
+
+    def _label(self, key):
+        sl, val, _ = self.sl[key]
+        f = self._key_of(key)
+        suf = [s for k, _t, _l, _h, _f, s in self.SLIDERS if k == key][0]
+        x = sl.value() * f
+        val.setText(f"{round(x * 100) if suf == ' %' else (round(x, 1) if f < 1 else int(x))}{suf}")
+
+    def _pick(self, it, _prev=None):
+        if it is None or self._sync:
+            return
+        key = it.data(Qt.UserRole)
+        b = dict(self.VB.PRESETS[key], key=key, opacity=self.brush.get("opacity", 1.0))
+        self.set_brush(b, emit=True)
+
+    def _slid(self, key):
+        self._label(key)
+        if self._sync:
+            return
+        sl = self.sl[key][0]
+        x = sl.value() * self._key_of(key)
+        self.brush[key] = int(x) if key == "stab" else float(x)
+        self._preview()
+        self.changed.emit(dict(self.brush))
+
+    def _calli(self, on):
+        for k in ("angle", "ratio"):
+            self.sl[k][2].setVisible(on)
+        if self._sync:
+            return
+        if on:
+            self.brush["angle"] = self.sl["angle"][0].value() * 1.0
+            self.brush["ratio"] = max(0.05, self.sl["ratio"][0].value() * 0.01)
+        else:
+            self.brush["angle"], self.brush["ratio"] = None, 1.0
+        self._preview()
+        self.changed.emit(dict(self.brush))
+
+    def _preview(self):
+        self.preview.setPixmap(brush_sample(self.brush, 230, 40, size=min(30.0, max(1.5, self.brush["size"]))))
+
+
 PERSONAS = {
     "vector": {"name": "Vector", "icon": "vec_persona", "tip": "Vector: dibujar y editar formas",
                "tools": None,  # todas
-               "docks": [["color", "swatches", "stroke", "gradient"], ["layers", "transform", "history", "nav"]]},
+               "docks": [["color", "swatches", "stroke", "gradient", "brushes"],
+                         ["layers", "transform", "history", "nav"]]},
     "brush": {"name": "Pincel", "icon": "brush_persona", "tip": "Pincel: dibujar a mano alzada",
-              "tools": ["select", "pencil", "pen", "line", "eyedropper", "hand", "zoom"],
-              "docks": [["color", "swatches"], ["stroke", "layers", "nav"]]},
+              "tools": ["select", "brush", "pencil", "pen", "line", "erase", "width", "eyedropper", "hand", "zoom"],
+              "docks": [["brushes", "color", "swatches"], ["layers", "stroke", "nav"]]},
     "export": {"name": "Exportar", "icon": "export_persona", "tip": "Exportar: mesas a PNG y SVG por lotes",
                "tools": ["select", "artboard", "hand", "zoom"],
                "docks": [["export"], ["layers", "nav"]], "own": ["export"]},

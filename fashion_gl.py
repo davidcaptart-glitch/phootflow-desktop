@@ -21,9 +21,9 @@ import math
 
 import numpy as np
 from PySide6.QtCore import QPoint, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QImage, QMatrix4x4, QOffscreenSurface, QOpenGLContext, QSurfaceFormat, QVector3D
+from PySide6.QtGui import QColor, QImage, QMatrix4x4, QOffscreenSurface, QOpenGLContext, QSurfaceFormat, QVector3D, QVector4D
 from PySide6.QtOpenGL import (QOpenGLBuffer, QOpenGLFramebufferObject, QOpenGLFramebufferObjectFormat,
-                              QOpenGLShader, QOpenGLShaderProgram, QOpenGLVertexArrayObject)
+                              QOpenGLShader, QOpenGLShaderProgram, QOpenGLTexture, QOpenGLVertexArrayObject)
 from PySide6.QtOpenGLWidgets import QOpenGLWidget
 
 import fashion_mesh as FM
@@ -32,7 +32,7 @@ GL_TRIANGLES, GL_FLOAT = 0x0004, 0x1406
 GL_DEPTH_TEST, GL_BLEND, GL_CULL_FACE, GL_MULTISAMPLE = 0x0B71, 0x0BE2, 0x0B44, 0x809D
 GL_COLOR_BUFFER_BIT, GL_DEPTH_BUFFER_BIT = 0x4000, 0x0100
 GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA = 0x0302, 0x0303
-GL_TEXTURE_2D, GL_TEXTURE0, GL_TEXTURE1 = 0x0DE1, 0x84C0, 0x84C1
+GL_TEXTURE_2D, GL_TEXTURE0, GL_TEXTURE1, GL_TEXTURE2 = 0x0DE1, 0x84C0, 0x84C1, 0x84C2
 GL_TEXTURE_MIN_FILTER, GL_TEXTURE_MAG_FILTER, GL_NEAREST = 0x2801, 0x2800, 0x2600
 GL_TEXTURE_WRAP_S, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE = 0x2802, 0x2803, 0x812F
 GL_FRAMEBUFFER = 0x8D40
@@ -122,6 +122,9 @@ uniform vec3 uColor;
 uniform float uRough, uSheen, uRelief, uKnitMM, uHeather, uSlub, uOpacity;
 uniform int uKnit;
 uniform int uMode;          // 0 tela, 1 maniquí, 2 suelo, 3 fondo de estudio
+uniform sampler2D uArt;     // arte de la pieza (fashion_design.render_piece), en mm del patrón
+uniform int uArtOn;
+uniform vec4 uArtRect;      // x0, y0, x1, y1 (mm); fila 0 de la imagen = y1
 uniform int uGobo;
 uniform float uGoboS;
 uniform vec3 uBgBottom, uBgTop;
@@ -296,6 +299,18 @@ void main() {
         base *= 1.0 + uSlub * 0.1 * (vnoise(vec2(vUV.x * 0.04, vUV.y * 1.3)) - 0.5);
         base *= 0.97 + 0.06 * vnoise(vUV / 30.0);
         base *= mix(1.0, 0.85 + 0.15 * knitH(vUV), uRelief * 0.5 * fade);
+        if (uArtOn == 1 && !back) {
+            // el arte va impreso en la tela: sigue sus pliegues, luces y punto (se aplica antes de iluminar)
+            vec2 st = vec2((vUV.x - uArtRect.x) / (uArtRect.z - uArtRect.x), (uArtRect.w - vUV.y) / (uArtRect.w - uArtRect.y));
+            vec4 art = texture(uArt, st);
+            if (art.a > 0.002) {
+                vec3 ink = toLin(art.rgb / art.a);
+                ink *= mix(1.0, 0.9 + 0.1 * knitH(vUV), uRelief * fade);      // la tinta deja ver el punto
+                base = mix(base, ink, art.a);
+                rough = mix(rough, max(rough, 0.7), art.a);
+                sheen *= 1.0 - 0.5 * art.a;
+            }
+        }
         ao = back ? vEx.w : vEx.z;
         ao *= mix(0.72, 1.0, smoothstep(0.0, 2.2, vEx.x));
         if (back) base *= 0.8;
@@ -463,6 +478,7 @@ class SceneRenderer:
         self.opts = {"light": "Estudio", "light_angle": 0.0, "shadows": True, "bg": BACKGROUNDS["Oscuro"],
                      "floor": True, "scene": None, "gobo": "Ninguna", "gobo_strength": 0.75}
         self.backdrop = None
+        self.art: dict = {}            # pieza → {"tex": QOpenGLTexture, "rect": (x0, y0, x1, y1)}
         self.selected = None
         self.center = np.zeros(3)
         self.radius = 600.0
@@ -527,7 +543,29 @@ class SceneRenderer:
 
     def release(self) -> None:
         self.clear()
+        self.set_art({}, replace=True)
         self.shadow_fbo = None
+
+    def set_art(self, textures: dict, replace: bool = False) -> None:
+        """{pieza: (QImage, rect) o None}. Con `replace`, las piezas que no vienen se quedan sin arte. Hace falta el
+        contexto GL activo."""
+        if replace:
+            for pid in list(self.art):
+                if pid not in textures:
+                    self.art.pop(pid)["tex"].destroy()
+        for pid, val in textures.items():
+            old = self.art.pop(pid, None)
+            if old:
+                old["tex"].destroy()
+            if val is None:
+                continue
+            img, rect = val
+            tex = QOpenGLTexture(img.convertToFormat(QImage.Format_RGBA8888_Premultiplied),
+                                 QOpenGLTexture.GenerateMipMaps)
+            tex.setMinificationFilter(QOpenGLTexture.LinearMipMapLinear)
+            tex.setMagnificationFilter(QOpenGLTexture.Linear)
+            tex.setWrapMode(QOpenGLTexture.ClampToEdge)
+            self.art[pid] = {"tex": tex, "rect": tuple(map(float, rect))}
 
     def set_scene(self, mesh: dict | None, looks: dict, mannequin: dict | None) -> None:
         """`looks`: {pieza: {"color", "visual"}} (de fashion_materials.resolve)."""
@@ -694,6 +732,14 @@ class SceneRenderer:
             p.setUniformValue1f("uOpacity", float(v.get("opacity", 1.0)))
             p.setUniformValue1i("uKnit", KNIT_ID.get(v.get("knit", "jersey"), 1))
             p.setUniformValue1f("uSel", 1.0 if it["pid"] == self.selected else 0.0)
+            art = self.art.get(it["pid"])
+            p.setUniformValue1i("uArtOn", 1 if art else 0)
+            if art:
+                f.glActiveTexture(GL_TEXTURE2)
+                art["tex"].bind()
+                p.setUniformValue1i("uArt", 2)
+                p.setUniformValue("uArtRect", QVector4D(*art["rect"]))
+                f.glActiveTexture(GL_TEXTURE0)
             it["vao"].bind()
             f.glDrawArrays(GL_TRIANGLES, 0, it["n"])
             it["vao"].release()
@@ -715,6 +761,7 @@ def surface_format(samples: int = 4) -> QSurfaceFormat:
 
 class GarmentViewer(QOpenGLWidget):
     pieceClicked = Signal(str)        # "" = clic fuera de la prenda
+    artDragged = Signal(str, float, float, int)   # pieza, x, y (mm del patrón), fase 0 empieza / 1 mueve / 2 suelta
     glFailed = Signal(str)
     cameraChanged = Signal()
 
@@ -725,8 +772,11 @@ class GarmentViewer(QOpenGLWidget):
         self.cam = Camera()
         self.mesh = None
         self._pending = None
+        self._pending_art: list = []
         self._press = None
         self._moved = False
+        self._art = None
+        self.art_hit = None               # función (pieza, punto del patrón) → True si ahí está el diseño elegido
         self.setMinimumSize(320, 240)
         self.setFocusPolicy(Qt.StrongFocus)
         self.setCursor(Qt.OpenHandCursor)
@@ -742,6 +792,11 @@ class GarmentViewer(QOpenGLWidget):
 
     def set_looks(self, looks) -> None:
         self.r.set_looks(looks)
+        self.update()
+
+    def set_art(self, textures: dict, replace: bool = False) -> None:
+        """Arte por pieza (fashion_design.art_textures); se sube a la GPU en el siguiente dibujo."""
+        self._pending_art.append((textures, replace))
         self.update()
 
     def set_option(self, key, value) -> None:
@@ -776,6 +831,9 @@ class GarmentViewer(QOpenGLWidget):
             mesh, looks, mann = self._pending
             self._pending = None
             self.r.set_scene(mesh, looks, mann)
+        while self._pending_art:
+            tx, rep = self._pending_art.pop(0)
+            self.r.set_art(tx, rep)
         dpr = self.devicePixelRatioF()
         self.r.draw(self.cam, int(self.width() * dpr), int(self.height() * dpr), self.defaultFramebufferObject())
 
@@ -786,12 +844,32 @@ class GarmentViewer(QOpenGLWidget):
             self.doneCurrent()
 
     # --- ratón
+    def _pick(self, pos):
+        if self.mesh is None:
+            return None
+        o, dvec = self.cam.ray(pos.x(), pos.y(), self.width(), self.height())
+        return FM.pick(self.mesh, o, dvec)
+
     def mousePressEvent(self, e) -> None:
+        if (e.button() == Qt.LeftButton and not (e.modifiers() & Qt.ShiftModifier) and self.art_hit is not None
+                and self.mesh is not None):
+            hit = self._pick(e.position())
+            if hit and self.art_hit(hit[0], hit[1]):
+                self._art = hit
+                self.artDragged.emit(hit[0], float(hit[1][0]), float(hit[1][1]), 0)
+                self.setCursor(Qt.SizeAllCursor)
+                return
         self._press = (e.position(), e.buttons(), self.cam.yaw, self.cam.pitch, self.cam.target.copy())
         self._moved = False
         self.setCursor(Qt.ClosedHandCursor)
 
     def mouseMoveEvent(self, e) -> None:
+        if self._art is not None:
+            hit = self._pick(e.position())
+            if hit:
+                self._art = hit
+                self.artDragged.emit(hit[0], float(hit[1][0]), float(hit[1][1]), 1)
+            return
         if not self._press:
             return
         p0, btn, yaw, pitch, tgt = self._press
@@ -810,6 +888,11 @@ class GarmentViewer(QOpenGLWidget):
         self.update()
 
     def mouseReleaseEvent(self, e) -> None:
+        if self._art is not None:
+            hit, self._art = self._art, None
+            self.artDragged.emit(hit[0], float(hit[1][0]), float(hit[1][1]), 2)
+            self.setCursor(Qt.OpenHandCursor)
+            return
         if self._press and not self._moved and self._press[1] & Qt.LeftButton and self.mesh is not None:
             o, dvec = self.cam.ray(e.position().x(), e.position().y(), self.width(), self.height())
             hit = FM.pick(self.mesh, o, dvec)
@@ -862,11 +945,13 @@ class OffscreenRenderer:
             self.ctx.doneCurrent()
 
     def render(self, mesh, looks, mannequin=None, view: str = "front", size: QSize = QSize(800, 1000),
-               opts: dict | None = None, cam: Camera | None = None, samples: int = 4) -> QImage:
+               opts: dict | None = None, cam: Camera | None = None, samples: int = 4,
+               art: dict | None = None) -> QImage:
         self.ctx.makeCurrent(self.surface)
         try:
             self.r.opts.update(opts or {})
             self.r.set_scene(mesh, looks, mannequin)
+            self.r.set_art(art or {}, replace=True)
             if cam is None:
                 cam = Camera()
                 cam.yaw, cam.pitch = VIEWS.get(view, VIEWS["front"])

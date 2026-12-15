@@ -328,5 +328,220 @@ class SceneRender(unittest.TestCase):
             r.close()
 
 
+def _qapp():
+    from PySide6.QtWidgets import QApplication
+    return QApplication.instance() or QApplication([])
+
+
+def _two_tone_png(path: str, top="#FF0000", bottom="#0000FF", margin=0) -> None:
+    """PNG de 200×200: mitad de arriba roja y de abajo azul, con un borde transparente opcional."""
+    from PySide6.QtGui import QColor, QImage, QPainter
+    from PySide6.QtCore import Qt
+    img = QImage(200, 200, QImage.Format_ARGB32)
+    img.fill(Qt.transparent)
+    p = QPainter(img)
+    p.fillRect(margin, margin, 200 - 2 * margin, 100 - margin, QColor(top))
+    p.fillRect(margin, 100, 200 - 2 * margin, 100 - margin, QColor(bottom))
+    p.end()
+    img.save(path)
+
+
+class Design(unittest.TestCase):
+    """Fase 2: capas de arte sobre las piezas del patrón (fashion_design)."""
+
+    @classmethod
+    def setUpClass(cls):
+        _qapp()
+        import fashion_design as DZ
+        cls.DZ = DZ
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.cfg = cls.tmp.name
+        cls.src = os.path.join(cls.cfg, "dos_tonos.png")
+        _two_tone_png(cls.src)
+        cls.pcs = FG.pieces(CAT["hoodie"], "M")
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def layer(self, piece="front", **kw):
+        return self.DZ.new_layer("image", piece, **self.DZ.import_asset(self.cfg, self.src), **kw)
+
+    def test_import_copies_and_detects_changes(self):
+        L = self.layer()
+        self.assertTrue(os.path.isfile(L["src"]))
+        self.assertNotEqual(os.path.dirname(L["src"]), os.path.dirname(self.src))
+        self.assertFalse(self.DZ.original_changed(L))
+        other = os.path.join(self.cfg, "otro.png")
+        _two_tone_png(other, top="#00FF00")
+        L2 = self.DZ.new_layer("image", "front", **self.DZ.import_asset(self.cfg, other))
+        _two_tone_png(other, top="#FFFF00")
+        os.utime(other, (L2["orig_mtime"] + 10, L2["orig_mtime"] + 10))
+        self.assertTrue(self.DZ.original_changed(L2))
+        old = L2["src"]
+        self.DZ.update_from_original(self.cfg, L2)
+        self.assertNotEqual(L2["src"], old)
+        self.assertTrue(os.path.isfile(old), "la copia anterior se conserva (deshacer)")
+        self.assertFalse(self.DZ.original_changed(L2))
+
+    def test_placements_are_on_the_right_piece(self):
+        ids = dict(self.DZ.placements(self.pcs))
+        for k in ("chest", "logo_l", "logo_r", "back_center", "sleeve_l", "sleeve_r"):
+            self.assertIn(k, ids)
+        L = self.layer()
+        self.assertTrue(self.DZ.place(L, "chest", self.pcs))
+        self.assertEqual(L["piece"], "front")
+        self.assertAlmostEqual(L["x"], 0.0)
+        left = self.layer()
+        self.DZ.place(left, "logo_l", self.pcs)
+        self.assertGreater(left["x"], 50, "el pecho izquierdo de quien la lleva es +x del delantero")
+        self.assertLess(left["w"], L["w"])
+        s = self.layer()
+        self.DZ.place(s, "sleeve_r", self.pcs)
+        self.assertEqual(s["piece"], "sleeve_r")
+        front = next(p for p in self.pcs if p["id"] == "front")
+        o = np.asarray(P.outline(front))
+        for c in self.DZ.corners(L):
+            self.assertTrue(o[:, 1].min() <= c[1] <= o[:, 1].max())
+
+    def test_transform_hit_and_rotation(self):
+        L = self.layer(x=0.0, y=400.0, w=200.0)
+        h = self.DZ.height_mm(L)
+        self.assertAlmostEqual(h, 200.0, delta=1)
+        self.assertTrue(self.DZ.hit(L, (90, 490)))
+        self.assertFalse(self.DZ.hit(L, (110, 400)))
+        c = self.DZ.corners(L)
+        self.assertGreater(c[0][1], 400, "la primera esquina es la de arriba a la izquierda")
+        self.assertLess(c[0][0], 0)
+        L["rot"] = 90.0                       # en el sentido de las agujas: lo de arriba pasa a la derecha
+        top = np.mean(self.DZ.corners(L)[:2], axis=0)
+        self.assertGreater(top[0], 50)
+        self.assertAlmostEqual(top[1], 400, delta=1)
+        u = self.DZ.to_local(L, [top])[0]
+        self.assertAlmostEqual(u[1], -0.5, places=3)
+
+    def test_copy_back_mirror_and_trim(self):
+        g = {}
+        L = self.DZ.add_layer(g, self.layer())
+        self.DZ.place(L, "logo_l", self.pcs)
+        back = self.DZ.copy_to_back(g, L["id"], self.pcs)
+        self.assertEqual(back["piece"], "back")
+        self.assertAlmostEqual(back["x"], -L["x"], msg="mismo lado del cuerpo visto desde detrás")
+        sl = self.DZ.add_layer(g, self.layer("sleeve_l"))
+        tw = self.DZ.mirror_to_twin(g, sl["id"])
+        self.assertEqual(tw["piece"], "sleeve_r")
+        self.assertAlmostEqual(tw["x"], -sl["x"])
+        self.assertEqual(bool(tw.get("flip_h")), bool(sl.get("flip_h")), "el texto se sigue leyendo en la otra manga")
+        self.assertEqual(len(self.DZ.layers(g)), 4)
+        self.DZ.move_layer(g, tw["id"], -1)
+        self.assertEqual(self.DZ.layers(g)[2]["id"], tw["id"])
+        self.DZ.remove_layer(g, tw["id"])
+        self.assertIsNone(self.DZ.find(g, tw["id"]))
+        # recortar el borde transparente sin mover el diseño
+        padded = os.path.join(self.cfg, "con_borde.png")
+        _two_tone_png(padded, margin=50)
+        T = self.DZ.new_layer("image", "front", x=10.0, y=300.0, w=200.0, **self.DZ.import_asset(self.cfg, padded))
+        before = self.DZ.corners(T)
+        self.assertTrue(self.DZ.trim(T))
+        self.assertAlmostEqual(T["w"], 100.0, delta=1.5)
+        after = self.DZ.corners(T)
+        self.assertAlmostEqual(np.mean(after, 0)[0], np.mean(before, 0)[0], delta=1.5)
+        self.assertFalse(self.DZ.trim(T), "una segunda vez no hay nada que recortar")
+
+    def test_texture_orientation_and_clip(self):
+        L = self.layer(x=0.0, y=400.0, w=200.0)
+        front = next(p for p in self.pcs if p["id"] == "front")
+        res = self.DZ.render_piece(front, [L], ppm=1.0)
+        self.assertIsNotNone(res)
+        img, (x0, y0, x1, y1) = res
+
+        def at(x, y):
+            return img.pixelColor(int(round(x - x0)), int(round(y1 - y)))
+        self.assertGreater(at(0, 460).red(), 200, "arriba del diseño = hacia el escote")
+        self.assertGreater(at(0, 340).blue(), 200)
+        self.assertEqual(at(0, 600).alpha(), 0)
+        L["visible"] = False
+        self.assertIsNone(self.DZ.render_piece(front, [L], ppm=1.0))
+
+    def test_text_layer_and_dpi(self):
+        t = self.DZ.new_layer("text", "front", text="HOLA\nMUNDO", w=200.0)
+        self.assertGreater(self.DZ.height_mm(t), 40)
+        self.assertIsNone(self.DZ.effective_dpi(t))
+        L = self.layer(w=254.0)               # 200 px en 10 pulgadas = 20 ppp
+        self.assertAlmostEqual(self.DZ.effective_dpi(L), 20.0, delta=0.5)
+
+    def test_project_keeps_layers_and_drops_broken(self):
+        with tempfile.TemporaryDirectory() as cfg:
+            doc = FD.new_project("Arte")
+            g = FD.add_garment(doc, CAT["tee-classic"])
+            self.DZ.add_layer(g, self.layer())
+            g["layers"].append({"type": "image", "id": "x"})       # dañada
+            FD.save(cfg, doc)
+            back, _ = FD.load(cfg, doc["id"])
+            self.assertEqual(len(back["garments"][0]["layers"]), 1)
+
+
+class DesignCanvas(unittest.TestCase):
+    def test_roundtrip_and_drag(self):
+        _qapp()
+        from PySide6.QtCore import QPoint, Qt
+        from PySide6.QtTest import QTest
+        import fashion_canvas as FC
+        import fashion_design as DZ
+        pcs = FG.pieces(CAT["tee-classic"], "M")
+        L = DZ.new_layer("text", "front", text="PF", x=0.0, y=400.0, w=150.0)
+        cv = FC.PatternCanvas()
+        cv.resize(900, 700)
+        cv.set_garment(pcs, {}, [L], refit=True)
+        cv.fit()
+        q = cv.to_pattern("front", __import__("PySide6.QtCore", fromlist=["QPointF"]).QPointF(
+            *cv.to_screen("front", [(12.0, 345.0)])[0]))
+        self.assertAlmostEqual(q[0], 12.0, places=6)
+        self.assertAlmostEqual(q[1], 345.0, places=6)
+        edits = []
+        cv.layerEdited.connect(lambda lid, fin: edits.append(fin))
+        a = cv.to_screen("front", [(0.0, 400.0)])[0]
+        b = cv.to_screen("front", [(60.0, 380.0)])[0]
+        QTest.mousePress(cv, Qt.LeftButton, Qt.NoModifier, QPoint(int(a[0]), int(a[1])))
+        QTest.mouseMove(cv, QPoint(int(b[0]), int(b[1])))
+        QTest.mouseRelease(cv, Qt.LeftButton, Qt.NoModifier, QPoint(int(b[0]), int(b[1])))
+        self.assertEqual(cv.sel, L["id"])
+        self.assertAlmostEqual(L["x"], 60.0, delta=2 / cv.zoom + 1)
+        self.assertAlmostEqual(L["y"], 380.0, delta=2 / cv.zoom + 1)
+        self.assertEqual(edits[-1], True, "al soltar se pide guardar el paso")
+
+
+class ArtRender(unittest.TestCase):
+    def test_art_on_the_3d_garment(self):
+        _qapp()
+        from PySide6.QtCore import QSize
+        import fashion_design as DZ
+        import fashion_gl as GL
+        r = GL.OffscreenRenderer()
+        if not r.ok:
+            self.skipTest("sin OpenGL 3.3: " + str(r.err))
+        try:
+            with tempfile.TemporaryDirectory() as cfg:
+                src = os.path.join(cfg, "a.png")
+                _two_tone_png(src, top="#FF0000", bottom="#FF0000")
+                d = CAT["tee-classic"]
+                m = FM.build(d, "M", spacing=16)
+                gm = FD.new_garment(d, color="#F4F4F1")
+                lk = FD.looks(gm, d, m)
+                g = {}
+                L = DZ.add_layer(g, DZ.new_layer("image", "front", **DZ.import_asset(cfg, src)))
+                DZ.place(L, "front_full", FG.pieces(d, "M"))
+                art = {k: v for k, v in DZ.art_textures(g, FG.pieces(d, "M"), 1.0).items() if v}
+                opts = {"bg": "#5A5C61"}
+                plain = r.render(m, lk, None, "front", QSize(160, 200), opts).pixelColor(80, 95)
+                inked = r.render(m, lk, None, "front", QSize(160, 200), opts, art=art).pixelColor(80, 95)
+                back = r.render(m, lk, None, "back", QSize(160, 200), opts, art=art).pixelColor(80, 95)
+            self.assertLess(abs(plain.red() - plain.blue()), 30)
+            self.assertGreater(inked.red(), inked.blue() + 80, "el diseño rojo debe verse en el pecho")
+            self.assertLess(abs(back.red() - back.blue()), 30, "la espalda no lleva el arte del delantero")
+        finally:
+            r.close()
+
+
 if __name__ == "__main__":
     unittest.main()
