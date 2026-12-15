@@ -296,6 +296,20 @@ python -m unittest discover -s tests   # 269 pruebas, sin fotos reales ni red
   «escritorio» y rechaza claves y tokens de móvil; Pro abre también Lite. Las apps móviles (PWA, Lite y Pro) están en
   `../PhootFlow-Mobile` y usan el mismo servidor (con CORS). `origen`/`compra_ref` quedan listos para las compras
   en Google Play / App Store de las futuras apps nativas.
+- `flow*.py` + `production.py` — entorno **Flow** (sexto, `ENV_FLOW`): composición y producción. Motor sin Qt:
+  `flow_model` (documento `.pfflow` con los elementos de Graphics + `asset`; tipos multipágina, lienzo libre,
+  presentación, diagrama y experiencia; maestras, dobles páginas, márgenes interior/exterior, columnas,
+  numeración `{pagina}`), `flow_history` (deshacer por instantáneas), `flow_store` (`%APPDATA%\PhootFlow\flow\
+  documentos`, autoguardado aparte `.autosave`, recuperación, versiones en `flow\versiones`), `flow_assets`
+  (biblioteca `flow\biblioteca.json` de Events/Studio/Edits/Graphics/Vector por referencia, ids por ruta,
+  colecciones, carpetas inteligentes, duplicados, vínculos ok/modified/missing). `flow_render` pinta VECTOR, SVG y
+  diseños de Graphics como vectores. `production.py`: motor de imprenta compartido (perfiles de fabricante en
+  `flow\fabricantes`, preflight que no toca el diseño, capas técnicas `tech`, lomo con el papel del fabricante,
+  PDF con TrimBox/BleedBox, PDF técnico con tintas planas, DXF/SVG/EPS, TIFF/JPEG con ICC). No genera PDF/X: no hay
+  validador. GALLERY y REVIEW por Google Drive (`flow_share.py`, pestaña «Compartir»; `drive.py`: `share_link(role=
+  "commenter")`, `unshare`, `update_content`, `trash`, `comments`, `reply`): carpeta con enlace para comentar,
+  subida incremental, veredicto de cada comentario, responder/resolver; en `doc["shares"]`, fuera de deshacer.
+  Detalle y pendientes en `docs/flow.md`. Vista: `flow.py` (`FlowView`).
 - `.github/workflows/build.yml` — en etiquetas `v*`: pruebas, PyInstaller, selftest del .exe, zip de código,
   sumas y release.
 

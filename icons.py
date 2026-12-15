@@ -81,6 +81,8 @@ _P = {
     "review": '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M8 12l3 3 5-6"/>',
     # VECTOR
     "vector": '<path d="M12 3l6 9-6 9-6-9z"/><circle cx="12" cy="12" r="1.6"/><path d="M12 3v7.4"/>',
+    "flow": '<rect x="3" y="5" width="8" height="14" rx="1.5"/><rect x="13" y="5" width="8" height="14" rx="1.5"/>'
+            '<path d="M6 9h2M6 12h2M16 9h2M16 12h2M16 15h2"/>',
     "cursor": '<path d="M5 3l14 8-6.2 1.6L10 19z"/>',
     "direct": '<path d="M5 3l14 8-6.2 1.6L10 19z" fill="COLOR"/>',
     "pen": '<path d="M12 3l6 9-6 9-6-9z"/><circle cx="12" cy="12" r="1.6"/><path d="M12 3v7.4"/>',

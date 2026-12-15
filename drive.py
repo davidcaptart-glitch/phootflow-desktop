@@ -217,12 +217,60 @@ class Drive:
                 if not chunk:
                     raise DriveError("La subida terminó sin confirmación de Drive")
 
-    def share_link(self, file_id: str) -> str:
-        """Enlace 'cualquiera con el enlace puede ver'."""
+    def share_link(self, file_id: str, role: str = "reader") -> str:
+        """Enlace «cualquiera con el enlace»: `reader` puede ver; `commenter` además comentar (con su cuenta de
+        Google). Es lo que usan las galerías y revisiones de Flow."""
         self._call("POST", f"{API}/files/{file_id}/permissions?supportsAllDrives=true",
-                   {"role": "reader", "type": "anyone"})
+                   {"role": role, "type": "anyone"})
         d, _ = self._call("GET", f"{API}/files/{file_id}?fields=webViewLink&supportsAllDrives=true")
         return d["webViewLink"]
+
+    def unshare(self, file_id: str) -> int:
+        """Quita los permisos «cualquiera con el enlace» (no toca los de personas concretas). Devuelve cuántos."""
+        d, _ = self._call("GET", f"{API}/files/{file_id}/permissions?fields=permissions(id,type)"
+                                 "&supportsAllDrives=true")
+        n = 0
+        for p in d.get("permissions", []):
+            if p.get("type") == "anyone":
+                self._call("DELETE", f"{API}/files/{file_id}/permissions/{p['id']}?supportsAllDrives=true")
+                n += 1
+        return n
+
+    def update_content(self, file_id: str, path: str) -> str:
+        """Sustituye el contenido de un archivo ya subido (mismo ID, mismo enlace y mismos comentarios)."""
+        mime = mimetypes.guess_type(path)[0] or "application/octet-stream"
+        with open(path, "rb") as f:
+            data = f.read()
+        d, _ = self._call("PATCH", f"{UPLOAD}/files/{file_id}?uploadType=media&supportsAllDrives=true&fields=id",
+                          data, {"Content-Type": mime})
+        return d.get("id", file_id)
+
+    def trash(self, file_id: str) -> None:
+        """A la papelera de Drive (se puede recuperar 30 días); nunca borrado definitivo."""
+        self._call("PATCH", f"{API}/files/{file_id}?supportsAllDrives=true&fields=id", {"trashed": True})
+
+    def comments(self, file_id: str) -> list[dict]:
+        """Comentarios del archivo con sus respuestas (todas las páginas)."""
+        out, token = [], ""
+        fields = ("nextPageToken,comments(id,content,createdTime,modifiedTime,resolved,deleted,author(displayName),"
+                  "replies(id,content,createdTime,action,deleted,author(displayName,me)))")
+        while True:
+            q = {"fields": fields, "pageSize": "100", "includeDeleted": "false"}
+            if token:
+                q["pageToken"] = token
+            d, _ = self._call("GET", f"{API}/files/{file_id}/comments?" + urllib.parse.urlencode(q))
+            out += [c for c in d.get("comments", []) if not c.get("deleted")]
+            token = d.get("nextPageToken", "")
+            if not token:
+                return out
+
+    def reply(self, file_id: str, comment_id: str, text: str, resolve: bool = False) -> dict:
+        body = {"content": text}
+        if resolve:
+            body["action"] = "resolve"
+        d, _ = self._call("POST", f"{API}/files/{file_id}/comments/{comment_id}/replies"
+                                  "?fields=id,content,createdTime,action", body)
+        return d
 
     def link(self, file_id: str) -> str:
         d, _ = self._call("GET", f"{API}/files/{file_id}?fields=webViewLink&supportsAllDrives=true")

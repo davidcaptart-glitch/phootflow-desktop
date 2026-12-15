@@ -2756,7 +2756,8 @@ class Main(QMainWindow):
 
 ENV_EVENTS, ENV_STUDIO, ENV_EDITS, ENV_GRAPHICS = "events", "studio", "edits", "graphics"
 ENV_VECTOR = "vector"
-ENVS = (ENV_EVENTS, ENV_STUDIO, ENV_EDITS, ENV_GRAPHICS, ENV_VECTOR)
+ENV_FLOW = "flow"
+ENVS = (ENV_EVENTS, ENV_STUDIO, ENV_EDITS, ENV_GRAPHICS, ENV_VECTOR, ENV_FLOW)
 
 
 class ModeDialog(QDialog):
@@ -2874,7 +2875,9 @@ class Shell(QMainWindow):
                                    (ENV_STUDIO, "Studio", "studio", "Edición foto a foto, como Lightroom"),
                                    (ENV_EDITS, "Edits", "edits", "Retoque: piel, objetos, fondos"),
                                    (ENV_GRAPHICS, "Graphics", "graphics", "Diseño: posts, flyers, imprenta"),
-                                   (ENV_VECTOR, "Vector", "vector", "Ilustración vectorial: pluma, nodos, capas, SVG")):
+                                   (ENV_VECTOR, "Vector", "vector", "Ilustración vectorial: pluma, nodos, capas, SVG"),
+                                   (ENV_FLOW, "Flow", "flow", "Composición y producción: álbumes, revistas, "
+                                                              "presentaciones, moodboards e imprenta")):
             b = button("  " + text, "pill", tip + " (Ctrl+Tab)")
             b.setCheckable(True)
             b.setIcon(I.icon(ic, 16))
@@ -2931,6 +2934,9 @@ class Shell(QMainWindow):
         import vector
         self.vector = vector.VectorView(CFG_DIR)
         self.stack.addWidget(self.vector)
+        import flow
+        self.flow = flow.FlowView(CFG_DIR, lambda: self.events.src.text().strip() or self.folder)
+        self.stack.addWidget(self.flow)
         self.events.request_studio.connect(self.edit_in_studio)
         self.events.request_edits.connect(self.edit_in_edits)
         v.addWidget(self.stack, 1)
@@ -2955,6 +2961,8 @@ class Shell(QMainWindow):
                 ("graphics", "Ir a Graphics", "modulo diseno canva flyer post", lambda: self.switch(ENV_GRAPHICS)),
                 ("vector", "Ir a Vector", "modulo vectorial illustrator pluma nodos svg logo ilustracion",
                  lambda: self.switch(ENV_VECTOR)),
+                ("flow", "Ir a Flow", "modulo composicion album revista libro catalogo presentacion moodboard "
+                 "imprenta produccion preflight", lambda: self.switch(ENV_FLOW)),
                 ("folder", "Abrir carpeta…", "sesion elegir", self.open_folder),
                 ("scan", "Analizar la sesión", "analisis empezar", in_events(lambda: ev.start_analyze(False))),
                 ("review", "Revisar una a una", "revision aprobar rechazar seguir", in_events(ev.open_review)),
@@ -3029,6 +3037,8 @@ class Shell(QMainWindow):
             self.studio._save_cur()
         if self.env == ENV_VECTOR and env != ENV_VECTOR:
             self.vector.save_now()
+        if self.env == ENV_FLOW and env != ENV_FLOW:
+            self.flow.save_on_leave()
         if env == ENV_EDITS and folder and os.path.isdir(folder):
             self.edits.open_folder(folder)
             self.edits.refresh()  # si se tocó el revelado en Studio, Edits parte del nuevo
@@ -3038,7 +3048,8 @@ class Shell(QMainWindow):
         if env == ENV_GRAPHICS and folder and os.path.isdir(folder):
             self.graphics.set_folder(folder)
         self.stack.setCurrentWidget({ENV_EVENTS: self.events, ENV_STUDIO: self.studio, ENV_EDITS: self.edits,
-                                     ENV_GRAPHICS: self.graphics, ENV_VECTOR: self.vector}[env])
+                                     ENV_GRAPHICS: self.graphics, ENV_VECTOR: self.vector,
+                                     ENV_FLOW: self.flow}[env])
         self.env_btn[env].setChecked(True)
         self.folder = folder
         self.folder_lbl.setText(os.path.basename(folder) if folder else "")
@@ -3090,6 +3101,7 @@ class Shell(QMainWindow):
             self.edits.shutdown()
             self.graphics.shutdown()
             self.vector.shutdown()
+            self.flow.shutdown()
 
 
 # ------------------------------------------------------------------ arranque
@@ -3231,6 +3243,30 @@ def selftest() -> int:
         vg, _rep = VS.parse_svg(VS.to_svg(vd))
         assert [n["type"] for n in vg["children"][0]["children"]] == ["rect", "polygon"]
         VR.export_png(vd, os.path.join(d, "vector.png"), 0, 2.0)
+        # Flow: documento con foto y vector enlazados, guardado y versión; producción: PDF con TrimBox, capas
+        # técnicas con tinta plana y preflight
+        import flow_assets as FA
+        import flow_model as FM
+        import flow_store as FS
+        import production as PR
+        sh.switch(ENV_FLOW)
+        assert sh.stack.currentWidget() is sh.flow
+        vp = VM.save(vd, os.path.join(d, "logo.pfvector"))
+        fd = PR.new_print_document("Flyer A5")
+        for p in (os.path.join(d, "t0.jpg"), vp):
+            r = FA.place(fd, FA.asset_record(p))
+            FM.add_frame(fd, 0, 100, 100, 600, 400, asset=r, path=p if p.endswith(".jpg") else "")
+        PR.add_tech_shape(fd, 0, "cut", "rect", 0, 0, fd["w"], fd["h"], radius=40)
+        FS.save(d, fd)
+        assert FS.read(FS.doc_path(d, fd["id"]))["assets"] and FS.versions(d, fd["id"])
+        rep = PR.export_print_pdf(fd, os.path.join(d, "flow.pdf"), sh.flow.cache, PR.generic_profile())
+        assert rep["ok"] and rep["pages"] == 1 and all(rep["trim_pt"]), rep
+        tp = PR.export_tech_pdf(fd, 0, os.path.join(d, "corte.pdf"), PR.generic_profile())
+        assert tp["ok"] and "CutContour" in tp["spots"], tp
+        assert any(i["code"] == "profile" for i in PR.preflight(fd, PR.generic_profile(), sh.flow.cache))
+        import flow_share as FSH    # galerías y revisiones por Drive: el módulo y la pestaña cargan
+        assert FSH.verdict("Perfecta") == FSH.APPROVE and FSH.verdict("Cambia el título") == FSH.CHANGE
+        assert len(FSH.review_items(fd)) == len(fd["pages"]) and sh.flow.sh_tree is not None
         sh.switch(ENV_EVENTS)
         assert sh.stack.currentWidget() is sh.events
         # licencias: sin red ni licencia (el build no tiene clave); solo que el módulo y sus diálogos cargan
