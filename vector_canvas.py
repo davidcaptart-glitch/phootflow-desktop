@@ -21,6 +21,8 @@ import vector_ops as VO
 import vector_paint as VP
 import vector_render as VR
 import vector_brush as VB
+import vector_fill as VFL
+import vector_perspective as VPE
 import vector_retouch as VRT
 import vector_snap as VSN
 import vector_symmetry_ui as VSYU
@@ -30,7 +32,9 @@ CLIP_MIME = "application/x-phootflow-vector"
 TOOLS = {  # clave: (nombre, atajo)
     "select": ("Selección", "V"), "direct": ("Selección directa (nodos)", "A"), "pen": ("Pluma", "P"),
     "pencil": ("Lápiz (mano alzada)", "N"), "brush": ("Pincel", "B"),
-    "erase": ("Borrador vectorial", "E"), "width": ("Corregir grosor", "W"), "rect": ("Rectángulo", "M"), "ellipse": ("Elipse", "L"),
+    "erase": ("Borrador vectorial", "E"), "width": ("Corregir grosor", "W"),
+    "fill": ("Relleno", "K"), "builder": ("Generador de formas", "Shift+M"),
+    "perspective": ("Reglas de perspectiva", "Shift+P"), "rect": ("Rectángulo", "M"), "ellipse": ("Elipse", "L"),
     "polygon": ("Polígono y estrella", "Y"), "line": ("Línea", "\\"), "text": ("Texto", "T"),
     "eyedropper": ("Cuentagotas", "I"), "gradient": ("Degradado", "G"),
     "artboard": ("Mesa de trabajo", "Shift+O"), "hand": ("Mano", "H"), "zoom": ("Zoom", "Z"),
@@ -46,6 +50,12 @@ HINTS = {
     "erase": "Borra líneas (pincel, lápiz, pluma, líneas sin relleno) · modo en la barra: zona, línea entera o "
              "hasta el cruce · [ y ] cambian el tamaño",
     "width": "Arrastra sobre un trazo de pincel para engordarlo · con Alt, adelgazarlo · [ y ] cambian el tamaño",
+    "perspective": "Arrastra un punto de fuga o el horizonte · Alt: inclinar el horizonte · línea, pluma, lápiz y "
+                   "pincel siguen la perspectiva (Ctrl al dibujar: libre)",
+    "fill": "Clic dentro de una zona rodeada de líneas: se rellena con el color de relleno (aunque haya huecos) · "
+            "clic en un relleno: cambiarle el color",
+    "builder": "Con varias formas elegidas: arrastra por las regiones para unirlas · Alt + clic o arrastrar: "
+               "borrarlas",
     "rect": "Arrastra · Mayús: cuadrado · Alt: desde el centro · clic: 100 × 100",
     "ellipse": "Arrastra · Mayús: círculo · Alt: desde el centro",
     "polygon": "Arrastra · Mayús: sin girar · lados y estrella en Propiedades",
@@ -146,6 +156,11 @@ class VectorCanvas(QWidget):
         self.width_size = 24.0
         self.width_amount = 0.5  # cuánto engorda/adelgaza por pasada (0..1)
         self.retouch_layer_only = False
+        self.fill_gap = 8.0  # hueco que cierra el bote, en píxeles de pantalla
+        self.fill_behind = True  # el relleno va debajo de todo en su capa (detrás de las líneas)
+        self.fill_layer_only = False
+        self._board = None  # generador de formas: (clave, vector_builder.Board)
+        self.builder_hover = None
         self.text_defaults = dict(VM.TEXT_DEFAULTS)
         self.grad_target = "fill"  # qué pintura edita la herramienta Degradado (lo cambia el panel Apariencia)
         self.grad_kind = "linear"  # tipo de un degradado nuevo trazado sobre un color plano
@@ -304,7 +319,8 @@ class VectorCanvas(QWidget):
     def _tool_cursor(self) -> QCursor:
         return QCursor({"hand": Qt.OpenHandCursor, "zoom": Qt.CrossCursor, "pen": Qt.CrossCursor,
                         "pencil": Qt.CrossCursor, "brush": Qt.CrossCursor, "erase": Qt.CrossCursor,
-                        "width": Qt.CrossCursor, "rect": Qt.CrossCursor, "ellipse": Qt.CrossCursor,
+                        "width": Qt.CrossCursor, "fill": Qt.PointingHandCursor,
+                        "builder": Qt.CrossCursor, "perspective": Qt.SizeAllCursor, "rect": Qt.CrossCursor, "ellipse": Qt.CrossCursor,
                         "polygon": Qt.CrossCursor, "line": Qt.CrossCursor, "text": Qt.IBeamCursor,
                         "eyedropper": Qt.PointingHandCursor,
                         "gradient": Qt.CrossCursor}.get(self.tool, Qt.ArrowCursor))
@@ -681,6 +697,7 @@ class VectorCanvas(QWidget):
         if self.view_opt("guides"):
             self._paint_guides(p)
         VSYU.paint_axes(self, p)
+        self._paint_perspective(p)
         self._paint_overlays(p)
         if self.view_opt("rulers"):
             self._paint_rulers(p)
@@ -888,6 +905,7 @@ class VectorCanvas(QWidget):
 
     def _paint_overlays(self, p: QPainter) -> None:
         acc = QColor(T.ACCENT)
+        self._paint_builder(p)
         self._paint_brush_preview(p)
         # objeto bajo el ratón
         if self.hover and self.hover not in self.sel and self.drag is None and self.tool in ("select", "direct",
@@ -1246,14 +1264,30 @@ class VectorCanvas(QWidget):
             self.drag = {"mode": "shape", "start": start, "start_s": QPointF(sx, sy), "id": None, "tx": None,
                          "snapt": t}
             return
+        if tool == "perspective":
+            self._press_perspective(wx, wy, sx, sy, mods)
+            return
         if tool == "pencil":
-            self.drag = {"mode": "pencil", "pts": [(wx, wy)]}
+            self.drag = {"mode": "pencil", "pts": [(wx, wy)], "lock": self.persp_lock(wx, wy, mods)}
             return
         if tool == "brush":
             self._brush_begin(wx, wy, 1.0, sx, sy, tablet=False)
             return
         if tool in ("erase", "width"):
             self._retouch_begin(tool, wx, wy, mods)
+            return
+        if tool == "fill":
+            self.bucket(wx, wy)
+            return
+        if tool == "builder":
+            b = self.builder_board()
+            if b is None:
+                self.message.emit("Generador de formas: elige antes dos o más formas que se solapen")
+                return
+            k = b.at(wx, wy)
+            self.drag = {"mode": "builder", "picked": [] if k is None else [k],
+                         "delete": bool(mods & Qt.AltModifier)}
+            self.update()
             return
         if tool == "pen":
             if not mods & Qt.ControlModifier:
@@ -1545,6 +1579,10 @@ class VectorCanvas(QWidget):
                 self.drag = {"mode": "pen", "tx": tx, "id": n["id"], "idx": 0, "anchor": (fx, fy), "close": True,
                              "Li": Li}
                 return
+            if self.persp_active(QGuiApplication.keyboardModifiers()):
+                Wn = VG.mul(VG.parent_matrix(self.doc, n["id"]), n["transform"])
+                px, py = VG.apply(Wn, *s["nodes"][-1]["p"])
+                lx, ly = VG.apply(Li, *VPE.constrain(self.persp(), px, py, wx, wy))
             tx = self.begin("Añadir punto")
             subs = copy.deepcopy(n["subs"])
             subs[-1]["nodes"].append(VM.corner(lx, ly))
@@ -1626,6 +1664,12 @@ class VectorCanvas(QWidget):
         mods = e.modifiers()
         if self.view_opt("rulers"):
             self.update()  # la marca del ratón en las reglas
+        if d is None and self.tool == "builder":
+            b = self.builder_board() if self.sel else None
+            k = b.at(wx, wy) if b is not None else None
+            if k != self.builder_hover:
+                self.builder_hover = k
+                self.update()
         if d is None:
             over = self._ruler_hit(sx, sy) or (self._guide_at(sx, sy) if self.tool in ("select", "direct")
                                                and not self._handle_at(sx, sy) else None)
@@ -1725,15 +1769,28 @@ class VectorCanvas(QWidget):
         elif mode == "shape":
             self._drag_shape(d, wx, wy, sx, sy, mods)
         elif mode == "pencil":
+            lk = d.get("lock")
+            if lk is not None:
+                if lk.feed(wx, wy):
+                    d["pts"] = [lk.apply(*q) for q in d["pts"]]
+                wx, wy = lk.apply(wx, wy)
             last = d["pts"][-1]
             if math.hypot((wx - last[0]) * self.zoom, (wy - last[1]) * self.zoom) >= 1.5:
                 d["pts"].append((wx, wy))
                 self.update()
+        elif mode in ("persp", "persp_h"):
+            self._drag_perspective(d, wx, wy, mods)
         elif mode == "brush":
             if not d["tablet"]:
                 self._brush_add(wx, wy, 1.0, sx, sy)
         elif mode in ("erase", "width"):
             self._retouch_move(d, wx, wy, mods)
+        elif mode == "builder":
+            b = self.builder_board()
+            k = b.at(wx, wy) if b is not None else None
+            if k is not None and k not in d["picked"]:
+                d["picked"].append(k)
+                self.update()
         elif mode == "pen":
             self._drag_pen(d, wx, wy, sx, sy, mods)
         elif mode in ("ab_move", "ab_resize", "ab_new"):
@@ -1786,6 +1843,9 @@ class VectorCanvas(QWidget):
         shift, alt = bool(mods & Qt.ShiftModifier), bool(mods & Qt.AltModifier)
         dx, dy = x1 - x0, y1 - y0
         if tool == "line":
+            if not shift and self.persp_active(mods):
+                ex, ey = VPE.constrain(self.persp(), x0, y0, x0 + dx, y0 + dy)
+                dx, dy = ex - x0, ey - y0
             if shift:
                 ang = round(math.atan2(dy, dx) / (math.pi / 4)) * (math.pi / 4)
                 L = math.hypot(dx, dy)
@@ -1951,10 +2011,18 @@ class VectorCanvas(QWidget):
             self.set_selection([d["id"]])
         elif mode == "pencil":
             self._finish_pencil(d["pts"])
+        elif mode in ("persp", "persp_h"):
+            if d.get("moved"):
+                self.commit(d["tx"])
+            else:
+                d["tx"].cancel()
+            self.update()
         elif mode == "brush":
             self._brush_end(d)
         elif mode in ("erase", "width"):
             self._retouch_end(d)
+        elif mode == "builder":
+            self._builder_end(d)
         elif mode == "pen":
             self.commit(d["tx"])
             if d.get("close"):
@@ -2035,7 +2103,8 @@ class VectorCanvas(QWidget):
         st = VB.Stabilizer(int(b.get("stab", 0)))
         x, y, p = st.add(wx, wy, pr)
         self.drag = {"mode": "brush", "tablet": tablet, "stab": st, "pts": [[x, y, p]], "last_s": (sx, sy),
-                     "last_t": self._now_ms(), "speed": 0.0}
+                     "last_t": self._now_ms(), "speed": 0.0,
+                     "lock": self.persp_lock(x, y, QGuiApplication.keyboardModifiers())}
         self.update()
 
     def _brush_add(self, wx, wy, pr, sx, sy) -> None:
@@ -2049,7 +2118,13 @@ class VectorCanvas(QWidget):
         d["speed"] = d["speed"] * 0.6 + (dist / dt) * 0.4  # suavizada: un evento suelto no da un salto
         d["last_s"], d["last_t"] = (sx, sy), now
         p = VB.velocity_pressure(pr, d["speed"], float(self.brush.get("velocity", 0.0)))
-        d["pts"].append(list(d["stab"].add(wx, wy, p)))
+        q = list(d["stab"].add(wx, wy, p))
+        lk = d.get("lock")
+        if lk is not None:
+            if lk.feed(q[0], q[1]):
+                d["pts"] = [[*lk.apply(a[0], a[1]), a[2]] for a in d["pts"]]
+            q[0], q[1] = lk.apply(q[0], q[1])
+        d["pts"].append(q)
         self.mouse_world = (wx, wy)
         self.update()
 
@@ -2058,7 +2133,11 @@ class VectorCanvas(QWidget):
         return copy.deepcopy(c) if c else "#05070F"
 
     def _brush_end(self, d) -> None:
-        pts = d["pts"] + [list(q) for q in d["stab"].finish()]
+        lk = d.get("lock")
+        tail = [list(q) for q in d["stab"].finish()]
+        if lk is not None and lk.d is not None:
+            tail = [[*lk.apply(a[0], a[1]), a[2]] for a in tail]
+        pts = d["pts"] + tail
         self.update()
         lay, _, _ = VM.find(self.doc, self.active_layer)
         if lay is None or lay.get("locked") or not lay.get("visible", True):
@@ -2140,6 +2219,186 @@ class VectorCanvas(QWidget):
                 self.message.emit("Corregir grosor solo cambia trazos de pincel")
             return
         self.commit(tx)
+
+    # ------------------------------------------------------------------ perspectiva
+    def persp(self) -> dict | None:
+        """La perspectiva del documento si se ve (las reglas solo mandan cuando están a la vista)."""
+        if self.doc is None or not self.view_opt("persp"):
+            return None
+        return VPE.normalize(self.doc.get("perspective"))
+
+    def persp_active(self, mods) -> bool:
+        return self.persp() is not None and bool(self.view_opt("persp_snap")) and not mods & Qt.ControlModifier
+
+    def persp_lock(self, wx: float, wy: float, mods):
+        return VPE.Lock(self.persp(), wx, wy, VPE.LOCK_PX / self.zoom) if self.persp_active(mods) else None
+
+    def set_perspective(self, mode: int | None) -> None:
+        """Pone (o quita, con None) la perspectiva; al cambiar de modo conserva el horizonte."""
+        if self.doc is None:
+            return
+        if mode is None:
+            if self.doc.get("perspective"):
+                self.do("Quitar la perspectiva", lambda tx: tx.set(self.doc, "perspective", None))
+            return
+        ab = self.doc["artboards"][self.current_artboard()] if self.doc["artboards"] else \
+            {"x": 0, "y": 0, "w": 1000, "h": 1000}
+        new = VPE.with_mode(self.doc.get("perspective"), mode, ab)
+        self.do(f"Perspectiva de {VPE.MODES[mode]}", lambda tx: tx.set(self.doc, "perspective", new))
+        if not self.view_opt("persp"):
+            self.set_view_opt("persp", True)
+
+    def _press_perspective(self, wx, wy, sx, sy, mods) -> None:
+        p = VPE.normalize(self.doc.get("perspective"))
+        if p is None:
+            self.message.emit("No hay perspectiva: elige 1, 2 o 3 puntos en la barra de contexto o en el menú")
+            return
+        if not self.view_opt("persp"):
+            self.set_view_opt("persp", True)
+        i = VPE.vp_at(p, wx, wy, 10 / self.zoom)
+        if i is not None:
+            self.drag = {"mode": "persp", "i": i, "p0": p, "start": (wx, wy), "tx": self.begin("Mover el punto de fuga"),
+                         "moved": False}
+            return
+        (hx, hy), (ux, uy) = VPE.horizon(p)
+        if abs((wx - hx) * uy - (wy - hy) * ux) * self.zoom <= 6:  # sobre el horizonte
+            self.drag = {"mode": "persp_h", "p0": p, "start": (wx, wy), "tx": self.begin("Mover el horizonte"),
+                         "moved": False}
+
+    def _drag_perspective(self, d, wx, wy, mods) -> None:
+        p0 = d["p0"]
+        dx, dy = wx - d["start"][0], wy - d["start"][1]
+        if d["mode"] == "persp":
+            vx, vy = p0["vps"][d["i"]]
+            new = VPE.move_vp(p0, d["i"], vx + dx, vy + dy, keep_level=not mods & Qt.AltModifier)
+        else:  # el horizonte sube o baja con sus puntos
+            vps = [list(q) for q in p0["vps"]]
+            for k in range(min(2, len(vps))):
+                vps[k][1] += dy
+            new = {"mode": p0["mode"], "vps": vps}
+        d["tx"].set(self.doc, "perspective", new)
+        d["moved"] = True
+        self.update()
+
+    def _paint_perspective(self, p: QPainter) -> None:
+        if self.doc is None or not self.view_opt("persp"):
+            return
+        per = VPE.normalize(self.doc.get("perspective"))
+        if per is None:
+            return
+        S = VR.qtransform(self.view())
+        p.save()
+        clip = QPainterPath()
+        for ab in self.doc["artboards"]:
+            x0, y0 = self.to_screen(ab["x"], ab["y"])
+            clip.addRect(x0, y0, ab["w"] * self.zoom, ab["h"] * self.zoom)
+        boxes = [(a["x"], a["y"], a["x"] + a["w"], a["y"] + a["h"]) for a in self.doc["artboards"]]
+        box = (min(b[0] for b in boxes), min(b[1] for b in boxes), max(b[2] for b in boxes),
+               max(b[3] for b in boxes)) if boxes else (*self.to_world(0, 0), *self.to_world(self.width(), self.height()))
+        editing = self.tool == "perspective"
+        p.save()
+        if not clip.isEmpty():
+            p.setClipPath(clip)
+        for i, x0, y0, x1, y1 in VPE.rays(per, box):
+            col = QColor(VPE.COLORS[i])
+            col.setAlpha(110 if editing else 70)
+            pen = QPen(col, 1)
+            pen.setCosmetic(True)
+            p.setPen(pen)
+            p.drawLine(S.map(QPointF(x0, y0)), S.map(QPointF(x1, y1)))
+        p.restore()
+        (hx, hy), (ux, uy) = VPE.horizon(per)
+        L = (self.width() + self.height()) / max(self.zoom, 1e-6) + max(abs(hx), abs(hy)) * 2
+        hp = QPen(QColor(T.ACCENT), 1.5 if editing else 1)
+        p.setPen(hp)
+        p.drawLine(S.map(QPointF(hx - ux * L, hy - uy * L)), S.map(QPointF(hx + ux * L, hy + uy * L)))
+        r = 7 if editing else 5
+        for i, (vx, vy) in enumerate(per["vps"]):
+            c = S.map(QPointF(vx, vy))
+            p.setPen(QPen(QColor("#FFFFFF"), 3))
+            p.setBrush(Qt.NoBrush)
+            p.drawEllipse(c, r, r)
+            p.setPen(QPen(QColor(VPE.COLORS[i]), 2))
+            p.drawEllipse(c, r, r)
+            p.drawLine(c + QPointF(-r - 4, 0), c + QPointF(r + 4, 0))
+            p.drawLine(c + QPointF(0, -r - 4), c + QPointF(0, r + 4))
+        p.restore()
+
+    # ------------------------------------------------------------------ relleno y generador de formas
+    def bucket(self, wx: float, wy: float) -> str | None:
+        """Bote de relleno en (wx, wy). → id del relleno nuevo o repintado, o None."""
+        color = copy.deepcopy(self.current_style.get("fill")) or "#05070F"
+        lay, _, _ = VM.find(self.doc, self.active_layer)
+        if lay is None or lay.get("locked") or not lay.get("visible", True):
+            self.message.emit("La capa activa está bloqueada u oculta: no se puede rellenar en ella")
+            return None
+        got = VFL.fill_region(self.doc, wx, wy, self.fill_gap / self.zoom,
+                              self.active_layer if self.fill_layer_only else None)
+        if got is None:
+            self.message.emit("Ahí no hay zona que rellenar (has hecho clic sobre una línea)")
+            return None
+        subs, border = got
+        # un relleno del bote que ya ocupa esa misma zona: se le cambia el color en vez de poner otro encima
+        box = VG.subs_bbox(subs)
+        size = max(box[2] - box[0], box[3] - box[1], 1e-9)
+        for n, _par, _dep in VM.walk(self.doc["root"]):
+            if n.get("bucket") and n.get("visible", True):
+                nb = VG.world_bbox(self.doc, n["id"])
+                same = nb is not None and max(abs(a - b) for a, b in zip(nb, box)) < size * 0.03
+                if same and self._fill_contains(n, wx, wy):
+                    self.do("Relleno", lambda tx, n=n: VO.set_style(tx, self.doc, [n["id"]], "fill", color))
+                    return n["id"]
+        Lm = VG.mul(VG.parent_matrix(self.doc, lay["id"]), lay.get("transform", VM.IDENTITY))
+        node = VFL.make_fill(subs, color, Lm)
+        self.do("Relleno", lambda tx: VO.add_node(tx, self.doc, node, lay["id"],
+                                                  0 if self.fill_behind else None))
+        if border:
+            self.message.emit("La zona no estaba cerrada: el relleno llega al borde de la mesa (sube «Cerrar "
+                              "huecos» o cierra las líneas)")
+        return node["id"]
+
+    def _fill_contains(self, n: dict, wx: float, wy: float) -> bool:
+        return VR.qtransform(VG.world_matrix(self.doc, n["id"])).map(VR.node_qpath(n)).contains(QPointF(wx, wy))
+
+    def builder_board(self):
+        import vector_builder as VBU
+        key = (self._doc_rev, tuple(self.sel))
+        if self._board is None or self._board[0] != key:
+            b = VBU.board(self.doc, self.sel) if len(VO.top_level(self.doc, self.sel)) >= 2 else None
+            self._board = (key, b)
+        return self._board[1]
+
+    def _builder_end(self, d) -> None:
+        import vector_builder as VBU
+        b = self.builder_board()
+        if b is None or not d["picked"]:
+            self.update()
+            return
+        out = []
+        self.do("Generador de formas", lambda tx: out.extend(VBU.apply(tx, self.doc, b, d["picked"], d["delete"])))
+        self.set_selection(out)
+
+    def _paint_builder(self, p: QPainter) -> None:
+        b = self.builder_board() if self.tool == "builder" and self.sel else None
+        if b is None:
+            return
+        d = self.drag if (self.drag or {}).get("mode") == "builder" else None
+        S = VR.qtransform(self.view())
+        p.save()
+        pen = QPen(QColor(T.ACCENT), 1, Qt.DashLine)
+        p.setPen(pen)
+        p.setBrush(Qt.NoBrush)
+        for k in range(len(b.regions)):  # bordes de todas las regiones
+            p.drawPath(S.map(b.world_path(k)))
+        ks = list(d["picked"]) if d else ([self.builder_hover] if self.builder_hover is not None else [])
+        dele = bool(d and d["delete"])
+        col = QColor(230, 40, 40, 90) if dele else QColor(245, 13, 138, 70)
+        p.setPen(QPen(QColor(230, 40, 40) if dele else QColor(T.ACCENT), 2))
+        p.setBrush(QBrush(col, Qt.BDiagPattern if dele else Qt.SolidPattern))
+        for k in ks:
+            if k is not None and k < len(b.regions):
+                p.drawPath(S.map(b.world_path(k)))
+        p.restore()
 
     def simplify_selection(self, tol_px: float = 2.0) -> int:
         """Simplificar: menos puntos y nodos en los trazos de pincel y trazados elegidos (tolerancia en píxeles de

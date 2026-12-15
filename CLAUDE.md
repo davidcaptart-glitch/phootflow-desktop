@@ -327,6 +327,19 @@ python -m unittest discover -s tests   # 516 pruebas, sin fotos reales ni red
   = un paso del historial; sin cambios no se registra.
   Con simetría en la capa activa (`vector_symmetry`), lo que se está dibujando con pincel, lápiz o pluma se ve
   repetido al momento (`VectorCanvas.symmetry_screen`: copias como QTransform de pantalla, `_with_symmetry`).
+  Relleno K (`vector_fill.py`, sin Qt, OpenCV): rasteriza las líneas (pincel + todo lo que tiene trazo; no los
+  rellenos del bote, `node["bucket"]`) en la mesa del clic, cierra huecos con la transformada de distancia
+  («Cerrar huecos» en px de pantalla), toma la zona del clic y la devuelve a curvas (con agujeros, evenodd) debajo
+  de las líneas de la capa activa; clic en la misma zona de un relleno = cambiarle el color. Generador de formas
+  Mayús+M (`vector_builder.py`): regiones de los solapes de lo elegido (como el Buscatrazos, a `WORK` unidades);
+  arrastrar une, Alt borra, lo demás queda en formas sueltas con el estilo de la de arriba.
+  Reglas de perspectiva (`vector_perspective.py`, sin Qt): `doc["perspective"]` = None o {`mode` 1/2/3, `vps`} en
+  el mundo (pasa por el historial, como las guías; no va al SVG); «Ver las reglas» y «Los trazos siguen la
+  perspectiva» en `doc["view"]` (`persp`, `persp_snap`). Direcciones: 1 punto = al punto, horizontal y vertical;
+  2 = a cada punto y vertical; 3 = a los tres. Línea y pluma se pegan a la más parecida (`constrain`); lápiz y pincel
+  eligen dirección tras `LOCK_PX` de recorrido y todo el trazo va por ella (`Lock`); Ctrl al dibujar = libre.
+  Herramienta Mayús+P: arrastrar un punto de fuga (el horizonte sigue recto; Alt lo inclina) o el horizonte. Rayos
+  de color por punto recortados a las mesas, botón de la barra superior y grupo «perspective» de la barra de contexto.
 - `ai_core/` — PHOOTFLOW AI CORE (sin Qt): `jobs.py` (cola de trabajos en hilos, `Job` con progreso, avisos y
   cancelación) y `vectorize/` (AI Vectorization Engine, diseño en `docs/vectorizar_ia_arquitectura.md`). Los
   entornos solo usan `get_engine()`: `submit(origen, perfil, módulo)`, `record`, `cancel`, `profiles()` e

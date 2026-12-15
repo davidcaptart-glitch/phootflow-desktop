@@ -1489,3 +1489,220 @@ class SymmetryDrawTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FillTest(unittest.TestCase):
+    """Relleno K: cierra huecos entre líneas y toma la zona del clic."""
+
+    def _doc(self, gap_angle):
+        doc = VM.new_document(800, 600)
+        _plain(doc)
+        lay = VM.layers(doc)[0]
+        a0, a1 = gap_angle, 2 * math.pi
+        pts = [[300 + 150 * math.cos(a), 300 + 150 * math.sin(a), 1.0]
+               for a in [a0 + (a1 - a0) * i / 80 for i in range(81)]]
+        ink = VM.brush_stroke(pts, 6, __import__("vector_brush").node_brush(__import__("vector_brush").PRESETS["gpen"]), "#000000")
+        lay["children"].append(ink)
+        return doc, lay
+
+    def test_gap_closing(self):
+        import vector_fill as VF
+        doc, lay = self._doc(0.3)  # hueco de ≈45 unidades
+        got = VF.fill_region(doc, 300, 300, 0.0)
+        self.assertIsNotNone(got)
+        self.assertTrue(got[1])  # sin cerrar: se escapa al borde
+        subs, border = VF.fill_region(doc, 300, 300, 80.0)
+        self.assertFalse(border)
+        box = VG.subs_bbox(subs)
+        self.assertLess(box[2] - box[0], 330)
+        self.assertGreater(box[2] - box[0], 270)
+        node = VF.make_fill(subs, "#FF0000", VM.IDENTITY)
+        self.assertTrue(node["bucket"])
+        self.assertEqual(node["style"]["fill"], "#FF0000")
+
+    def test_click_on_line(self):
+        import vector_fill as VF
+        doc, _ = self._doc(0.0)
+        self.assertIsNone(VF.fill_region(doc, 450, 300, 0.0))
+
+    def test_tool_adds_and_recolors(self):
+        import vector
+        v = vector.VectorView(tempfile.mkdtemp())
+        try:
+            v.resize(1200, 800)
+            v.show()
+            QApplication.processEvents()
+            _plain(v.doc)
+            c = v.canvas
+            doc, lay0 = self._doc(0.05)
+            lay = VM.layers(v.doc)[0]
+            c.do("x", lambda tx: VO.add_node(tx, v.doc, __import__("copy").deepcopy(lay0["children"][0]), lay["id"]))
+            c.current_style["fill"] = "#00FF00"
+            nid = c.bucket(300, 300)
+            self.assertIsNotNone(nid)
+            self.assertEqual(lay["children"][0]["id"], nid)  # detrás de las líneas
+            c.current_style["fill"] = "#0000FF"
+            self.assertEqual(c.bucket(310, 290), nid)  # misma zona: cambia el color
+            self.assertEqual(sum(1 for n in lay["children"] if n.get("bucket")), 1)
+            self.assertEqual(VM.find(v.doc, nid)[0]["style"]["fill"], "#0000FF")
+            v.undo()
+            self.assertEqual(VM.find(v.doc, nid)[0]["style"]["fill"], "#00FF00")
+        finally:
+            v.close()
+
+
+class BuilderTest(unittest.TestCase):
+    """Generador de formas: regiones de los solapes, unir y borrar."""
+
+    def _doc(self):
+        doc = VM.new_document(800, 600)
+        _plain(doc)
+        lay = VM.layers(doc)[0]
+        r = VM.rect(100, 100, 200, 200, st=VM.style(fill="#FF0000"))
+        e = VM.rect(200, 150, 200, 100, st=VM.style(fill="#0000FF"))
+        lay["children"] += [r, e]
+        return doc, lay, r, e
+
+    def test_regions_and_merge(self):
+        import vector_builder as VBU
+        doc, lay, r, e = self._doc()
+        b = VBU.board(doc, [r["id"], e["id"]])
+        self.assertEqual(len(b.regions), 3)
+        k_left, k_mid, k_right = b.at(150, 200), b.at(250, 200), b.at(350, 200)
+        self.assertEqual(len({k_left, k_mid, k_right}), 3)
+        h = VH.History()
+        with h.begin("b") as tx:
+            out = VBU.apply(tx, doc, b, [k_left, k_mid])
+        self.assertTrue(out)
+        names = sorted(n["name"] for n in lay["children"])
+        self.assertEqual(names, ["Forma", "Forma unida"])
+        h.undo()
+        self.assertEqual([n["id"] for n in lay["children"]], [r["id"], e["id"]])
+
+    def test_delete(self):
+        import vector_builder as VBU
+        doc, lay, r, e = self._doc()
+        b = VBU.board(doc, [r["id"], e["id"]])
+        h = VH.History()
+        with h.begin("b") as tx:
+            VBU.apply(tx, doc, b, [b.at(250, 200)], delete=True)
+        self.assertEqual(len(lay["children"]), 2)
+        self.assertTrue(all(n["name"] == "Forma" for n in lay["children"]))
+
+    def test_needs_two(self):
+        import vector_builder as VBU
+        doc, lay, r, e = self._doc()
+        self.assertIsNone(VBU.board(doc, [r["id"]]))
+
+
+class PerspectiveTest(unittest.TestCase):
+    """Reglas de perspectiva de 1, 2 y 3 puntos."""
+
+    AB = {"x": 0, "y": 0, "w": 1000, "h": 800}
+
+    def test_directions_by_mode(self):
+        import vector_perspective as VPE
+        kinds = {m: [d[0] for d in VPE.directions(VPE.make(m, self.AB), 500, 700)] for m in (1, 2, 3)}
+        self.assertEqual(kinds[1], ["vp0", "h", "v"])
+        self.assertEqual(kinds[2], ["vp0", "vp1", "v"])
+        self.assertEqual(kinds[3], ["vp0", "vp1", "vp2"])
+
+    def test_constrain_goes_to_vanishing_point(self):
+        import vector_perspective as VPE
+        p = VPE.make(2, self.AB)
+        x, y = VPE.constrain(p, 500, 700, 800, 640)  # hacia la derecha y algo arriba: hacia el de la derecha
+        vx, vy = p["vps"][1]
+        cross = (x - 500) * (vy - 700) - (y - 700) * (vx - 500)
+        self.assertAlmostEqual(cross, 0.0, delta=1e-6)
+        self.assertEqual(VPE.constrain(p, 500, 700, 505, 400), (500.0, 400.0))  # casi vertical: vertical
+
+    def test_modes_keep_horizon_and_normalize(self):
+        import vector_perspective as VPE
+        p2 = VPE.make(2, self.AB)
+        hy = p2["vps"][0][1]
+        p1 = VPE.with_mode(p2, 1, self.AB)
+        self.assertEqual(p1["vps"][0][1], hy)
+        p3 = VPE.with_mode(p1, 3, self.AB)
+        self.assertEqual(len(p3["vps"]), 3)
+        self.assertEqual(p3["vps"][0][1], hy)
+        self.assertEqual(VPE.move_vp(p2, 0, 10, 50)["vps"][1][1], 50.0)  # horizonte recto
+        self.assertEqual(VPE.move_vp(p2, 0, 10, 50, keep_level=False)["vps"][1][1], hy)
+        self.assertIsNone(VPE.normalize({"mode": 3, "vps": [[0, 0]]}))
+        self.assertIsNone(VPE.normalize("x"))
+        self.assertTrue(VPE.rays(p2, (0, 0, 1000, 800)))
+
+    def test_lock(self):
+        import vector_perspective as VPE
+        p = VPE.make(1, self.AB)
+        lk = VPE.Lock(p, 100, 600, 10)
+        self.assertFalse(lk.feed(103, 601))
+        self.assertEqual(lk.apply(103, 601), (103, 601))  # aún libre
+        self.assertTrue(lk.feed(130, 604))  # casi horizontal
+        self.assertEqual(lk.apply(200, 612), (200.0, 600.0))
+
+    def test_document_roundtrip(self):
+        import vector_perspective as VPE
+        d = VM.new_document(1000, 800)
+        self.assertIsNone(d["perspective"])
+        d["perspective"] = VPE.make(3, self.AB)
+        d2 = VM.normalize(__import__("json").loads(__import__("json").dumps(d)))
+        self.assertEqual(d2["perspective"], VPE.normalize(d["perspective"]))
+        d2["perspective"] = {"mode": 9}
+        self.assertIsNone(VM.normalize(d2)["perspective"])
+
+    def test_tools_follow_perspective(self):
+        import vector
+        import vector_perspective as VPE
+        v = vector.VectorView(tempfile.mkdtemp())
+        try:
+            v.resize(1200, 800)
+            v.show()
+            QApplication.processEvents()
+            _plain(v.doc)
+            c = v.canvas
+            c.set_view_opt("snap", False)
+            v.set_perspective(2)
+            p = VPE.normalize(v.doc["perspective"])
+            lay = VM.layers(v.doc)[0]
+
+            def drag(pts, mods=Qt.NoModifier):
+                s = [c.to_screen(*q) for q in pts]
+                QTest.mousePress(c, Qt.LeftButton, mods, QPoint(round(s[0][0]), round(s[0][1])))
+                for x, y in s[1:]:
+                    QTest.mouseMove(c, QPoint(round(x), round(y)))
+                QTest.mouseRelease(c, Qt.LeftButton, mods, QPoint(round(s[-1][0]), round(s[-1][1])))
+
+            ab = v.doc["artboards"][0]
+            x0, y0 = ab["x"] + ab["w"] / 2, ab["y"] + ab["h"] * 0.8
+            c.set_tool("line")
+            drag([(x0, y0), (x0 + 150, y0 - 20), (x0 + 250, y0 - 50)])
+            ln = lay["children"][-1]
+            vx, vy = p["vps"][1]
+            d1 = math.atan2(ln["y2"] - ln["y1"], ln["x2"] - ln["x1"])
+            d2 = math.atan2(vy - ln["y1"], vx - ln["x1"])
+            self.assertAlmostEqual(d1, d2, delta=0.02)  # va al punto de fuga
+            c.set_tool("brush")
+            drag([(x0 - 100, y0), (x0 - 96, y0 - 60), (x0 - 104, y0 - 120), (x0 - 98, y0 - 200)])
+            br = lay["children"][-1]
+            self.assertEqual(br["type"], "brush")
+            xs = [q[0] for q in br["pts"]]
+            self.assertLess(max(xs) - min(xs), 0.5)  # vertical
+            drag([(x0 + 100, y0), (x0 + 96, y0 - 60), (x0 + 104, y0 - 120)], Qt.ControlModifier)  # Ctrl: libre
+            xs = [q[0] for q in lay["children"][-1]["pts"]]
+            self.assertGreater(max(xs) - min(xs), 2)
+            # mover un punto de fuga con la herramienta: un paso del historial
+            c.set_tool("perspective")
+            n_before = len(lay["children"])
+            hx, hy = p["vps"][0]
+            c.set_zoom(c.zoom / 4)  # para que el punto quede en pantalla
+            QApplication.processEvents()
+            drag([(hx, hy), (hx + 40, hy + 30)])
+            self.assertNotEqual(v.doc["perspective"]["vps"], p["vps"])
+            self.assertEqual(v.doc["perspective"]["vps"][0][1], v.doc["perspective"]["vps"][1][1])
+            v.undo()
+            self.assertEqual(v.doc["perspective"]["vps"], p["vps"])
+            self.assertEqual(len(lay["children"]), n_before)
+            v.set_perspective(None)
+            self.assertIsNone(v.doc["perspective"])
+        finally:
+            v.close()

@@ -150,7 +150,8 @@ def new_document(w: float = 1080, h: float = 1080, name: str = "Sin título") ->
             "artboards": [artboard(0, 0, w, h, "Mesa de trabajo 1")],
             "root": {"id": "root", "type": "group", "name": "", "visible": True, "locked": False,
                      "opacity": 1.0, "transform": list(IDENTITY), "children": [group(name="Capa 1", layer=True)]},
-            "swatches": [], "guides": [], "grid": dict(GRID_DEFAULT), "view": dict(VIEW_DEFAULT)}
+            "swatches": [], "guides": [], "grid": dict(GRID_DEFAULT), "view": dict(VIEW_DEFAULT),
+            "perspective": None}
 
 
 # Guías: líneas en coordenadas del mundo; axis "x" = vertical en x = pos, "y" = horizontal en y = pos.
@@ -158,7 +159,7 @@ def new_document(w: float = 1080, h: float = 1080, name: str = "Sin título") ->
 # el imán, guardado con el documento (no pasa por el historial).
 GRID_DEFAULT = {"size": 10.0, "every": 10}
 VIEW_DEFAULT = {"rulers": True, "guides": True, "lock_guides": False, "grid": False, "snap": True,
-                "snap_grid": False, "snap_points": True}
+                "snap_grid": False, "snap_points": True, "persp": True, "persp_snap": True}
 
 
 def guide(axis: str, pos: float) -> dict:
@@ -268,6 +269,8 @@ def normalize(doc: dict) -> dict:
         grid.setdefault(k, v)
     grid["size"] = max(0.01, float(grid["size"]))
     grid["every"] = max(1, int(grid["every"]))
+    import vector_perspective as VPE
+    doc["perspective"] = VPE.normalize(doc.get("perspective"))
     view = doc.setdefault("view", {})
     for k, v in VIEW_DEFAULT.items():
         view.setdefault(k, v)

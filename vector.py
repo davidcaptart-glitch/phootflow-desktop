@@ -38,6 +38,7 @@ import vector_history as VH
 import vector_model as VM
 import vector_ops as VO
 import vector_paint as VP
+import vector_perspective as VPE
 import vector_render as VR
 import vector_studio as VST
 import vector_svg as VS
@@ -79,6 +80,16 @@ I._P.update({
     "erase_line": '<path d="M3 17L21 7"/><path d="M8 5l8 14" opacity=".45"/>',
     "erase_cross": '<path d="M3 12h18M8 4v16M16 4v16"/><path d="M10 12h4" stroke-width="3" opacity=".3"/>',
     "simplify": '<path d="M3 17l3-6 3 3 3-7 3 5 3-2 3 4" opacity=".4"/><path d="M3 17c5-9 13-9 18 0"/>',
+    "fill_tool": '<path d="M5 11l7-7 7 7-7 7z"/><path d="M5 11h14l-7 7z" fill="COLOR" stroke="none"/>'
+                 '<path d="M20 15c0 1.5-1 2.5-1.5 3.5-.5-1-1.5-2-1.5-3.5a1.5 1.5 0 0 1 3 0z" fill="COLOR"/>',
+    "builder_tool": '<path d="M3 9a6 6 0 0 1 12 0"/><rect x="9" y="9" width="12" height="11" rx="1"/>'
+                    '<path d="M3 9v6h6" opacity=".5"/><path d="M15 3v4M13 5h4"/>',
+    "persp_tool": '<path d="M2 9h20"/><circle cx="12" cy="9" r="1.6" fill="COLOR"/>'
+                  '<path d="M12 9L3 21M12 9l9 12M12 9l-4 12M12 9l4 12" opacity=".6"/>',
+    "persp1": '<path d="M2 10h20"/><path d="M12 10L3 21M12 10l9 11M12 10L3 3M12 10l9-7"/>',
+    "persp2": '<path d="M1 10h22"/><path d="M1 10l11 11M1 10l11-6M23 10L12 21M23 10l-11-6M12 4v17"/>',
+    "persp3": '<path d="M1 7h22"/><path d="M1 7l11 6M23 7l-11 6M12 13l-5 9M12 13l5 9"/><circle cx="12" cy="23" '
+              'r="1" fill="COLOR"/>',
     "export_persona": '<rect x="3" y="11" width="18" height="10" rx="2"/><path d="M12 3v11M8 7l4-4 4 4"/>',
     "to_back": '<rect x="9" y="9" width="11" height="11" rx="1" fill="COLOR" opacity=".35"/><rect x="4" y="4" '
                'width="11" height="11" rx="1"/><path d="M12 22v-3"/>',
@@ -93,14 +104,16 @@ I._P.update({
 })
 
 IMG_EXT = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".tif", ".tiff")
-TOOL_ICONS = {"select": "cursor", "direct": "direct", "pen": "pen", "pencil": "pencil", "brush": "brush_tool", "erase": "erase_tool", "width": "width_tool", "rect": "rect",
+TOOL_ICONS = {"select": "cursor", "direct": "direct", "pen": "pen", "pencil": "pencil", "brush": "brush_tool", "erase": "erase_tool", "width": "width_tool", "fill": "fill_tool",
+              "builder": "builder_tool", "perspective": "persp_tool", "rect": "rect",
               "ellipse": "ellipse", "polygon": "polygon", "line": "line", "text": "text", "eyedropper": "dropper",
               "gradient": "gradient", "artboard": "artboard", "hand": "hand", "zoom": "zoom"}
 WEIGHTS = [(100, "Fina"), (300, "Ligera"), (400, "Normal"), (500, "Media"), (600, "Seminegrita"),
            (700, "Negrita"), (900, "Black")]
 # bloques de la barra de herramientas; dentro, cada lista es un botón (con varias = grupo con menú)
 TOOL_GROUPS = [[["select"], ["direct"]], [["pen"], ["brush"], ["pencil"], ["text"]], [["erase"], ["width"]],
-               [["rect", "ellipse", "polygon", "line"]], [["eyedropper"], ["gradient"], ["artboard"]],
+               [["rect", "ellipse", "polygon", "line"]], [["builder"]],
+               [["fill"], ["eyedropper"], ["gradient"], ["artboard"], ["perspective"]],
                [["hand"], ["zoom"]]]
 TOOL_ORDER = [[t for grp in block for t in grp] for block in TOOL_GROUPS]
 DASHES = [("Continua", None), ("Guiones", (3, 2)), ("Guion largo", (6, 3)), ("Puntos", (0.01, 2))]
@@ -402,6 +415,9 @@ class VectorView(QWidget):
         b_sym, self.sym_menu = self._menu_button("flip_h", "Simetría en vivo (en el grupo elegido o en la capa)",
                                                  lambda: VSYU.fill_menu(self, self.sym_menu))
         h.addWidget(b_sym)
+        b_persp, self.persp_menu = self._menu_button("persp_tool", "Reglas de perspectiva (1, 2 o 3 puntos)",
+                                                     self._fill_persp_menu)
+        h.addWidget(b_persp)
         h.addWidget(VST.vsep())
         # orden
         for how, ic, tip in (("back", "to_back", "Al fondo (Ctrl+Mayús+[)"), ("backward", "down", "Bajar (Ctrl+[)"),
@@ -642,6 +658,36 @@ class VectorView(QWidget):
                                 size=18)
         b_simp.clicked.connect(self.simplify)
         ctx.add_group("simplify", [b_simp, ("Tolerancia", self.s_tol)])
+        # bote de relleno
+        self.k_gap = _spin(0, 80, 0, " px")
+        self.k_gap.setFixedWidth(70)
+        self.k_gap.setValue(self.canvas.fill_gap)
+        self.k_gap.setToolTip("Cerrar huecos: los huecos entre líneas más pequeños que esto (en la pantalla) se "
+                              "tratan como cerrados")
+        self.k_gap.valueChanged.connect(lambda v: setattr(self.canvas, "fill_gap", float(v)))
+        self.k_behind = QCheckBox("Detrás de las líneas")
+        self.k_behind.setChecked(True)
+        self.k_behind.toggled.connect(lambda on: setattr(self.canvas, "fill_behind", on))
+        self.k_layer = QCheckBox("Solo las líneas de la capa activa")
+        self.k_layer.toggled.connect(lambda on: setattr(self.canvas, "fill_layer_only", on))
+        ctx.add_group("fill", [("Cerrar huecos", self.k_gap), self.k_behind, self.k_layer])
+        # perspectiva
+        self.p_mode = {}
+        p_btns = []
+        for mode, ic in ((1, "persp1"), (2, "persp2"), (3, "persp3")):
+            b = UI.icon_button(ic, f"Perspectiva de {VPE.MODES[mode]}", size=18)
+            b.setCheckable(True)
+            b.clicked.connect(lambda _c=False, m=mode: self.set_perspective(m))
+            self.p_mode[mode] = b
+            p_btns.append(b)
+        b_off = UI.icon_button("trash", "Quitar la perspectiva", size=18)
+        b_off.clicked.connect(lambda: self.set_perspective(None))
+        self.p_show = QCheckBox("Ver las reglas")
+        self.p_show.toggled.connect(lambda on: self.canvas.set_view_opt("persp", on))
+        self.p_snap = QCheckBox("Los trazos siguen la perspectiva")
+        self.p_snap.setToolTip("Línea, pluma, lápiz y pincel van hacia los puntos de fuga (Ctrl al dibujar: libre)")
+        self.p_snap.toggled.connect(lambda on: self.canvas.set_view_opt("persp_snap", on))
+        ctx.add_group("perspective", [*p_btns, b_off, None, self.p_show, self.p_snap])
         ctx.add_group("brush", [self.b_preset, ("Tamaño", self.b_size), ("Estabilizador", self.b_stab),
                                 ("Opacidad", self.b_op)])
         # mesa de trabajo
@@ -1214,6 +1260,46 @@ class VectorView(QWidget):
                            "Doble clic en una guía: posición exacta. Ctrl al arrastrar: sin imán.")
         hint.setEnabled(False)
 
+    def set_perspective(self, mode) -> None:
+        self.canvas.set_perspective(mode)
+        self._sync_persp()
+        self.st_msg.setText("Sin perspectiva" if mode is None else f"Perspectiva de {VPE.MODES[mode]}: arrastra los "
+                            "puntos de fuga con la herramienta de perspectiva (Mayús+P)")
+
+    def _sync_persp(self) -> None:
+        c = self.canvas
+        per = VPE.normalize(self.doc.get("perspective")) if self.doc else None
+        for m, b in self.p_mode.items():
+            b.setChecked(per is not None and per["mode"] == m)
+        for w, key in ((self.p_show, "persp"), (self.p_snap, "persp_snap")):
+            w.blockSignals(True)
+            w.setChecked(bool(c.view_opt(key)))
+            w.blockSignals(False)
+
+    def _fill_persp_menu(self) -> None:
+        m = self.persp_menu
+        m.clear()
+        c = self.canvas
+        per = VPE.normalize(self.doc.get("perspective")) if self.doc else None
+        a = m.addAction("Sin perspectiva", lambda: self.set_perspective(None))
+        a.setCheckable(True)
+        a.setChecked(per is None)
+        for mode, name in VPE.MODES.items():
+            a = m.addAction(name, lambda mode=mode: self.set_perspective(mode))
+            a.setCheckable(True)
+            a.setChecked(per is not None and per["mode"] == mode)
+        m.addSeparator()
+        for key, text in (("persp", "Ver las reglas"), ("persp_snap", "Los trazos siguen la perspectiva")):
+            a = m.addAction(text, lambda key=key: (c.set_view_opt(key, not c.view_opt(key)), self._sync_persp()))
+            a.setCheckable(True)
+            a.setChecked(bool(c.view_opt(key)))
+            a.setEnabled(per is not None)
+        m.addAction("Mover los puntos de fuga  (Mayús+P)", lambda: c.set_tool("perspective")).setEnabled(
+            per is not None)
+        m.addSeparator()
+        hint = m.addAction("Línea, pluma, lápiz y pincel van hacia los puntos de fuga; Ctrl al dibujar: libre.")
+        hint.setEnabled(False)
+
     def toggle_view(self, key: str) -> None:
         c = self.canvas
         c.set_view_opt(key, not c.view_opt(key))
@@ -1738,13 +1824,16 @@ class VectorView(QWidget):
                 ctx.add("artboard")
             elif c.tool in ("hand", "zoom"):
                 ctx.add("view")
-            elif (nodes and c.tool not in ("erase", "width", "brush")) or \
-                    c.tool in ("rect", "ellipse", "polygon", "line", "pen", "pencil", "text"):
+            elif (nodes and c.tool not in ("erase", "width", "brush", "perspective")) or \
+                    c.tool in ("rect", "ellipse", "polygon", "line", "pen", "pencil", "text", "fill"):
                 ctx.add("style")
             if c.tool == "pencil":
                 ctx.add("pencil")
-            if c.tool in ("erase", "width"):
+            if c.tool in ("erase", "width", "fill"):
                 ctx.add(c.tool)
+            if c.tool == "perspective":
+                ctx.add("perspective")
+                self._sync_persp()
             if kinds & {"brush", "path"} and c.tool in ("select", "direct"):
                 ctx.add("simplify")
             brushes = [n for n in leaves if n.get("type") == "brush"]
