@@ -301,6 +301,25 @@ class Comercial:
 ENT_TXT = {D.env_grant(e): e.upper() for e in D.ENVIRONMENTS}
 
 
+def workspaces_al_alta(cat: dict, principales) -> dict:
+    """Para el alta: cómo queda cada workspace activo con los productos principales marcados.
+
+    {codigo: "incluido" (ya lo da uno marcado: no se contrata), "opcional" (se puede añadir) o
+    "sin_producto" (ninguno marcado lo admite)}."""
+    marcados = [p for p in principales if p in cat["productos"]]
+    out = {}
+    for c, info in sorted(cat["productos"].items(), key=lambda x: (x[1].get("orden", 0), x[0])):
+        if info["categoria"] != D.WORKSPACE or not info.get("activo", True):
+            continue
+        if any(D.includes(cat, p, c) for p in marcados):
+            out[c] = "incluido"
+        elif set(cat["compatibles"].get(c, [])) & set(marcados):
+            out[c] = "opcional"
+        else:
+            out[c] = "sin_producto"
+    return out
+
+
 def resumen_derechos(r: dict) -> str:
     """Una línea: entornos, workspaces y funciones efectivos."""
     if not r["derechos"]:

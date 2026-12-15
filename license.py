@@ -323,6 +323,9 @@ def _online(clave: str, timeout: float) -> Estado:
     if code == 403 and body.get("error") == "producto_distinto":
         app = {"lite": "PhootFlow Lite", "pro": "PhootFlow Pro"}.get(body.get("producto"), "otra app")
         raise ErrorLicencia(f"Esta clave es de {app} para el móvil. Para el PC necesitas una clave de escritorio.")
+    if code == 426 and body.get("error") == "actualizar":
+        raise ErrorLicencia(f"Tu licencia necesita PhootFlow {body.get('minima', 'más reciente')} o posterior. "
+                            "Actualiza PhootFlow y vuelve a intentarlo.")
     if code == 409:
         raise ErrorLicencia("Esta clave ya está en uso en otro equipo. Si has cambiado de PC, pide a "
                             f"{CONTACTO} que libere el anterior.")

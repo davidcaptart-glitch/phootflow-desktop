@@ -61,6 +61,29 @@ function sortedObj<T>(o: Record<string, T>): Record<string, T> {
   return r;
 }
 
+// Primera versión de PC que respeta los derechos (como VERSION_DERECHOS en derechos.py)
+export const VERSION_DERECHOS = "0.12.3";
+
+function ver(v: string): number[] {
+  const out = String(v ?? "").split(".").map((x) => {
+    const m = /^\d+/.exec(x);
+    return m ? parseInt(m[0], 10) : 0;
+  });
+  return out.length ? out : [0];
+}
+
+// Como needs_update en derechos.py: versión antigua con una licencia que no da todos los entornos
+export function needsUpdate(derechos: Record<string, number | null>, version: string): boolean {
+  if (ENV_GRANTS.every((g) => g in derechos)) return false;
+  const a = ver(version), b = ver(VERSION_DERECHOS);
+  const n = Math.max(a.length, b.length);
+  for (let i = 0; i < n; i++) {
+    const x = a[i] ?? 0, y = b[i] ?? 0;
+    if (x !== y) return x < y;
+  }
+  return false;
+}
+
 export function resolve(
   licencia: { estado?: string },
   contrataciones: Contratacion[],

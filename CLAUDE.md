@@ -440,7 +440,7 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   principales (PF-PHO, PF-DES, PF-FSH, PF-CRV, PF-ALL) y Specialized Workspaces (WS-TATTOO: opcional en PF-DES,
   incluido en PF-ALL) como filas del mismo catálogo, cada uno con una composición **versionada** de derechos
   (`environment.<entorno>.access`, `workspace.<x>.access`, funciones `ai.enhance`, `ai.vectorization`,
-  `production.preflight`). Una licencia acumula contrataciones; `D.resolve` da los derechos efectivos (unión sin
+  `production.preflight`; viajan en el token pero la app no los comprueba: decisión de David). Una licencia acumula contrataciones; `D.resolve` da los derechos efectivos (unión sin
   duplicados, vencimiento por derecho, gracia en impago, workspace sin producto compatible = latente, contratos
   redundantes, sugerir COMPLETE). `servidor_licencias/functions/licencias/derechos.ts` es la misma lógica para la
   función (token v2 con `derechos`); `tests/test_derechos.py` comprueba la paridad con Node y que la migración

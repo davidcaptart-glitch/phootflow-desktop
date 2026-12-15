@@ -75,21 +75,6 @@ def note(text: str, kind: str = "muted") -> QLabel:
     return lab
 
 
-def clear_layout(lay) -> None:
-    """Vacía una fila o columna (también las de dentro). Esconde cada widget antes de `deleteLater`: si no, se sigue
-    viendo hasta que Qt lo borra, encima de lo nuevo."""
-    while lay.count():
-        it = lay.takeAt(0)
-        w, sub = it.widget(), it.layout()
-        if w is not None:
-            w.hide()
-            w.setParent(None)
-            w.deleteLater()
-        elif sub is not None:
-            clear_layout(sub)
-            sub.deleteLater()
-
-
 def button(text: str, kind: str = "ghost", icon: str | None = None, tip: str = "") -> QPushButton:
     if kind not in ("primary", "ghost", "flat", "small"):
         raise ValueError(f"tipo de botón desconocido: {kind!r}")
@@ -211,9 +196,6 @@ class WorkspaceFrame(QWidget):
     def __init__(self, ws, parent=None):
         super().__init__(parent)
         self.ws = _ws(ws)
-        # «root» = el fondo de la aplicación (theme.QSS): así el espacio no depende de la ventana que lo aloje
-        self.setObjectName("root")
-        self.setAttribute(Qt.WA_StyledBackground, True)
         self._keys: list[str] = []          # una por fila de la navegación (None en los bloqueados)
         self._index: dict[str, int] = {}    # clave → índice en `pages`
         self._locked: set[str] = set()

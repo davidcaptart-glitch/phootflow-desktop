@@ -443,5 +443,51 @@ class Ventana(unittest.TestCase):
         w.close()
 
 
+    def test_alta_con_workspaces(self):
+        db, adm, com = montar()
+        cat = com.catalogo()
+        # sin productos marcados nada se puede añadir; con DESIGN, TATTOO sí; COMPLETE ya los incluye
+        self.assertEqual(set(AC.workspaces_al_alta(cat, []).values()), {"sin_producto"})
+        e = AC.workspaces_al_alta(cat, ["PF-DES"])
+        self.assertEqual(e["WS-TATTOO"], "opcional")
+        self.assertEqual(e["WS-SPORTS"], "sin_producto")
+        self.assertEqual(AC.workspaces_al_alta(cat, ["PF-ALL"])["WS-TATTOO"], "incluido")
+        self.assertEqual(AC.workspaces_al_alta(cat, ["PF-PHO"])["WS-PORTRAIT"], "incluido")
+
+        w = self.G.AdminWindow(adm)
+        w.reload()
+        d = self.G.LicenciaDialog(w, catalogo=w.catalogo)
+        self.assertTrue(d.ws["WS-TATTOO"].isChecked() and not d.ws["WS-TATTOO"].isEnabled())  # PF-ALL marcado
+        d.prods["PF-ALL"].setChecked(False)
+        self.assertFalse(d.ws["WS-TATTOO"].isChecked() or d.ws["WS-TATTOO"].isEnabled())
+        d.prods["PF-DES"].setChecked(True)
+        self.assertTrue(d.ws["WS-TATTOO"].isEnabled())
+        d.ws["WS-TATTOO"].setChecked(True)
+        d.titular.setText("Marta")
+        self.assertEqual(d.datos()["contrata"], ["PF-DES", "WS-TATTOO"])
+        d.prods["PF-DES"].setChecked(False)  # sin el producto, el workspace se desmarca solo
+        self.assertNotIn("WS-TATTOO", d.datos()["contrata"])
+        d.close()
+
+        # alta de verdad: DESIGN + TATTOO, en ese orden y hasta la misma fecha
+        def rellenar(d):
+            d.titular.setText("Marta")
+            d.prods["PF-ALL"].setChecked(False)
+            d.prods["PF-DES"].setChecked(True)
+            d.ws["WS-TATTOO"].setChecked(True)
+            return 1
+        self.parchear(self.G.LicenciaDialog, rellenar)
+        self.parchear(self.G.ClaveDialog, lambda d: 0)
+        w.nueva()
+        marta = next(r for r in db.t["licencias"] if r["titular"] == "Marta")
+        self.assertEqual([c["producto"] for c in db.t["contrataciones"] if c["licencia_id"] == marta["id"]],
+                         ["PF-DES", "WS-TATTOO"])
+        r = com.efectivos(marta)
+        self.assertEqual(envs(r), {"graphics", "vector"})
+        self.assertIn(D.WS_TATTOO_ACCESS, r["derechos"])
+        self.assertEqual(r["latentes"], [])
+        self.assertEqual(self.avisos, [])
+        w.close()
+
 if __name__ == "__main__":
     unittest.main()

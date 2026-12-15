@@ -2,7 +2,7 @@
 
 Es la referencia del modelo comercial (docs/modelo_comercial.md):
 - Productos principales (PF-PHO, PF-DES, PF-FSH, PF-CRV, PF-ALL) y Specialized Workspaces (WS-TATTOO,
-  WS-CELEBRATION) son filas
+  WS-CELEBRATION, WS-DTF, WS-NIGHTLIFE, WS-ENGRAVING…) son filas
   del mismo catálogo. Cada uno concede una **composición versionada** de derechos (FeatureGrants).
 - Una licencia (tabla `licencias`) acumula varias **contrataciones**; cada una fija la composición con la que se
   vendió, así que cambiar un producto no cambia lo que tienen los clientes hasta que se les pase a la versión nueva.
@@ -14,6 +14,8 @@ Las pantallas no deciden con el producto contratado: preguntan por `environment.
 (ver entitlements.py). Los productos (`product.*`) van en el token solo como información.
 """
 from __future__ import annotations
+
+import re
 
 # ------------------------------------------------------------------ derechos (FeatureGrants)
 ENVIRONMENTS = ("events", "studio", "edits", "graphics", "vector", "fashion", "flow")
@@ -34,8 +36,18 @@ FEATURES = (AI_ENHANCE, AI_VECTORIZATION, PRODUCTION_PREFLIGHT)
 
 WS_TATTOO_ACCESS = "workspace.tattoo.access"
 WS_CELEBRATION_ACCESS = "workspace.celebration.access"
+WS_DTF_ACCESS = "workspace.dtf.access"
+WS_NIGHTLIFE_ACCESS = "workspace.nightlife.access"
+WS_SIGNAGE_ACCESS = "workspace.signage.access"
 WS_PRODUCT_ACCESS = "workspace.product.access"
-WORKSPACE_GRANTS = (WS_TATTOO_ACCESS, WS_CELEBRATION_ACCESS, WS_PRODUCT_ACCESS)
+WS_SPORTS_ACCESS = "workspace.sports.access"
+WS_ENGRAVING_ACCESS = "workspace.engraving.access"
+WS_BRAND_ACCESS = "workspace.brand.access"
+WS_REAL_ESTATE_ACCESS = "workspace.real-estate.access"
+WS_PORTRAIT_ACCESS = "workspace.portrait.access"
+WORKSPACE_GRANTS = (WS_TATTOO_ACCESS, WS_CELEBRATION_ACCESS, WS_DTF_ACCESS, WS_NIGHTLIFE_ACCESS, WS_SIGNAGE_ACCESS,
+                    WS_PRODUCT_ACCESS, WS_SPORTS_ACCESS, WS_ENGRAVING_ACCESS, WS_BRAND_ACCESS,
+                    WS_PORTRAIT_ACCESS, WS_REAL_ESTATE_ACCESS)
 
 # (código, tipo, descripción): lo mismo que siembra la migración en la tabla `derechos`
 GRANTS = (
@@ -45,13 +57,27 @@ GRANTS = (
     (PRODUCTION_PREFLIGHT, "funcion", "Preflight y salidas de imprenta del motor de producción"),
     (WS_TATTOO_ACCESS, "workspace", "Entrar en TATTOO STUDIO"),
     (WS_CELEBRATION_ACCESS, "workspace", "Entrar en CELEBRATION STUDIO"),
+    (WS_DTF_ACCESS, "workspace", "Entrar en DTF PRODUCTION"),
+    (WS_NIGHTLIFE_ACCESS, "workspace", "Entrar en NIGHTLIFE STUDIO"),
+    (WS_SIGNAGE_ACCESS, "workspace", "Entrar en SIGNAGE STUDIO"),
     (WS_PRODUCT_ACCESS, "workspace", "Entrar en PRODUCT STUDIO"),
+    (WS_SPORTS_ACCESS, "workspace", "Entrar en SPORTS STUDIO"),
+    (WS_ENGRAVING_ACCESS, "workspace", "Entrar en ENGRAVING STUDIO"),
+    (WS_BRAND_ACCESS, "workspace", "Entrar en BRAND STUDIO"),
+    (WS_PORTRAIT_ACCESS, "workspace", "Entrar en PORTRAIT STUDIO"),
+    (WS_REAL_ESTATE_ACCESS, "workspace", "Entrar en REAL ESTATE STUDIO"),
 )
 
 # Información para «Tu licencia» y para ofrecer ampliaciones. Nunca para autorizar.
 PRODUCT_INFO = {"PF-PHO": "product.photography", "PF-DES": "product.design", "PF-FSH": "product.fashion",
                 "PF-CRV": "product.creative", "PF-ALL": "product.complete", "WS-TATTOO": "workspace.tattoo",
-                "WS-CELEBRATION": "workspace.celebration", "WS-PRODUCT": "workspace.product"}
+                "WS-CELEBRATION": "workspace.celebration", "WS-DTF": "workspace.dtf",
+                "WS-NIGHTLIFE": "workspace.nightlife",
+                "WS-SIGNAGE": "workspace.signage", "WS-PRODUCT": "workspace.product",
+                "WS-SPORTS": "workspace.sports",
+                "WS-ENGRAVING": "workspace.engraving", "WS-BRAND": "workspace.brand",
+                "WS-PORTRAIT": "workspace.portrait",
+                "WS-REAL-ESTATE": "workspace.real-estate"}
 
 PRINCIPAL, WORKSPACE, SERVICIO = "principal", "workspace", "servicio"
 
@@ -78,22 +104,65 @@ CATALOGO_V1 = {
         # fase 1 de 8 (docs/celebration_studio_arquitectura.md): aún no se vende
         ("WS-CELEBRATION", "CELEBRATION STUDIO", WORKSPACE, False, 120, [EVENTS],
          "Especialización para bodas, bautizos, comuniones y celebraciones sobre Events."),
+        # fase 1 de 8 (docs/dtf_production_auditoria.md): aún no se vende
+        ("WS-DTF", "DTF PRODUCTION", WORKSPACE, False, 130, [GRAPHICS, VECTOR],
+         "Preparación de diseños y planchas para impresión DTF sobre Graphics y Vector."),
+        # N1 de 9 (docs/nightlife_studio_arquitectura.md): aún sin looks nocturnos, no se vende
+        ("WS-NIGHTLIFE", "NIGHTLIFE STUDIO", WORKSPACE, False, 140, [EVENTS, STUDIO, EDITS],
+         "Especialización para fotografía nocturna, discotecas, conciertos y festivales sobre Events, Studio y Edits."),
+        # fase 1 de 8 (docs/signage_studio_arquitectura.md): aún no se vende
+        ("WS-SIGNAGE", "SIGNAGE STUDIO", WORKSPACE, False, 150, [GRAPHICS, VECTOR],
+         "Rotulación de vehículos y señalética sobre Graphics y Vector."),
         # fase 1 de 9 (docs/product_studio_arquitectura.md): aún no se vende
         ("WS-PRODUCT", "PRODUCT STUDIO", WORKSPACE, False, 170, [STUDIO, EDITS],
          "Fotografía y producción visual de producto (fondos, escenas, ecommerce) sobre Studio y Edits."),
+        # fase 2 de 8 (docs/sports_studio_auditoria.md): aún no se vende. Solo exige Events: las galerías usan el
+        # motor de Flow sin abrir el entorno, y los carteles de Graphics se ofrecen a quien tenga Graphics
+        ("WS-SPORTS", "SPORTS STUDIO", WORKSPACE, False, 160, [EVENTS],
+         "Fotografía deportiva sobre Events: eventos, equipos, deportistas, galerías y entrega."),
+        # fase 1 de 8 (docs/engraving_studio_arquitectura.md): aún no se vende. Sin compatibilidades ni inclusión
+        # en COMPLETE hasta que David apruebe la configuración comercial (propuesta: PF-DES y PF-FSH opcional,
+        # PF-ALL incluido)
+        ("WS-ENGRAVING", "ENGRAVING STUDIO", WORKSPACE, False, 180, [VECTOR],
+         "Grabado y marcaje láser sobre Vector: piezas a tamaño real, preparación y producción."),
+        # fase 1 de 7 (docs/brand_studio_arquitectura.md): aún no se vende. Regla aprobada por David (15/12/2026):
+        # añadido opcional de PF-CRV y PF-DES, incluido en PF-ALL
+        ("WS-BRAND", "BRAND STUDIO", WORKSPACE, False, 190, [GRAPHICS, VECTOR],
+         "Identidad corporativa y gestión de marca sobre Graphics y Vector (manual de marca con Flow)."),
+        # fase 1 de 7 (docs/portrait_studio_arquitectura.md): aún no se vende. Regla aprobada por David
+        # (15/12/2026): **incluido** en PF-PHO y en PF-ALL (en su composición; sin compatibilidades: no es un
+        # añadido). Exige Studio y Edits; Events es opcional. Las galerías usan el motor de Flow sin el entorno
+        ("WS-PORTRAIT", "PORTRAIT STUDIO", WORKSPACE, False, 200, [STUDIO, EDITS],
+         "Fotografía de retrato sobre Studio y Edits: sesiones y clientes, selección, retoque, luz y entrega."),
+        # fase 1 de 9 (docs/real_estate_studio_arquitectura.md): propiedades, HDR y perspectiva; aún no se vende
+        ("WS-REAL-ESTATE", "REAL ESTATE STUDIO", WORKSPACE, False, 200, [STUDIO, EDITS],
+         "Fotografía inmobiliaria sobre Studio y Edits: propiedades, HDR, perspectiva, staging y entrega."),
     ],
     "composiciones": {
-        "PF-PHO": _PHO,
+        "PF-PHO": [*_PHO, WS_PORTRAIT_ACCESS],
         "PF-DES": _DES,
         "PF-FSH": [FASHION, *_DES, PRODUCTION_PREFLIGHT],
         "PF-CRV": [*_DES, FLOW, PRODUCTION_PREFLIGHT],
-        "PF-ALL": [*ENV_GRANTS, *FEATURES, WS_TATTOO_ACCESS, WS_CELEBRATION_ACCESS, WS_PRODUCT_ACCESS],
+        "PF-ALL": [*ENV_GRANTS, *FEATURES, WS_TATTOO_ACCESS, WS_CELEBRATION_ACCESS,
+                   WS_DTF_ACCESS, WS_NIGHTLIFE_ACCESS, WS_SIGNAGE_ACCESS, WS_PRODUCT_ACCESS,
+                   WS_SPORTS_ACCESS, WS_PORTRAIT_ACCESS, WS_REAL_ESTATE_ACCESS, WS_BRAND_ACCESS],
         "WS-TATTOO": [WS_TATTOO_ACCESS],
-        "WS-CELEBRATION": [WS_CELEBRATION_ACCESS],
+        "WS-SIGNAGE": [WS_SIGNAGE_ACCESS],
         "WS-PRODUCT": [WS_PRODUCT_ACCESS],
+        "WS-SPORTS": [WS_SPORTS_ACCESS],
+        "WS-CELEBRATION": [WS_CELEBRATION_ACCESS],
+        "WS-DTF": [WS_DTF_ACCESS],
+        "WS-NIGHTLIFE": [WS_NIGHTLIFE_ACCESS],
+        "WS-ENGRAVING": [WS_ENGRAVING_ACCESS],
+        "WS-BRAND": [WS_BRAND_ACCESS],
+        "WS-REAL-ESTATE": [WS_REAL_ESTATE_ACCESS],
+        "WS-PORTRAIT": [WS_PORTRAIT_ACCESS],
     },
     # dónde se puede comprar un workspace como añadido (lo incluido va en la composición del producto)
-    "compatibles": {"WS-TATTOO": ["PF-DES"], "WS-CELEBRATION": ["PF-PHO"], "WS-PRODUCT": ["PF-PHO"]},
+    "compatibles": {"WS-TATTOO": ["PF-DES"], "WS-CELEBRATION": ["PF-PHO"],
+                    "WS-DTF": ["PF-DES", "PF-FSH"], "WS-NIGHTLIFE": ["PF-PHO"], "WS-SIGNAGE": ["PF-DES"],
+                    "WS-PRODUCT": ["PF-PHO"], "WS-SPORTS": ["PF-PHO"], "WS-REAL-ESTATE": ["PF-PHO"],
+                    "WS-BRAND": ["PF-CRV", "PF-DES"]},
 }
 
 
@@ -158,6 +227,29 @@ def _vence(c: dict, ahora: float) -> float | None:
 
 def _out(v: float) -> float | None:
     return None if v == INF else v
+
+
+# Primera versión de PC que respeta los derechos del token v2: las anteriores (ya publicadas) los ignoran y lo abren
+# todo. El servidor no da token a esas versiones si la licencia no incluye todos los entornos.
+VERSION_DERECHOS = "0.12.3"
+
+
+def _ver(v: str) -> tuple[int, ...]:
+    out = []
+    for x in str(v or "").split("."):
+        m = re.match(r"\d+", x)
+        out.append(int(m.group()) if m else 0)
+    return tuple(out) or (0,)
+
+
+def needs_update(derechos: dict, version: str) -> bool:
+    """¿Hay que pedir actualizar antes de dar el token? Solo si la licencia no da todos los entornos y la versión
+    es anterior a VERSION_DERECHOS (sin versión = antigua). Con todo incluido, cualquier versión vale."""
+    if all(g in derechos for g in ENV_GRANTS):
+        return False
+    a, b = _ver(version), _ver(VERSION_DERECHOS)
+    n = max(len(a), len(b))
+    return a + (0,) * (n - len(a)) < b + (0,) * (n - len(b))
 
 
 def resolve(licencia: dict, contrataciones: list[dict], concesiones: list[dict], catalogo: dict,
