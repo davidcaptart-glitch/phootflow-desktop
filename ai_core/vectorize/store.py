@@ -11,6 +11,7 @@ import hashlib
 import json
 import os
 import shutil
+import threading
 import time
 
 import numpy as np
@@ -28,11 +29,29 @@ def library_dir(base: str) -> str:
     return os.path.join(os.path.dirname(base), "vectores")
 
 
+# En Windows no se puede reemplazar un archivo que otro hilo tiene abierto (WinError 5): las lecturas y escrituras
+# del motor y de la interfaz pasan por este candado, y el reemplazo se reintenta por si lo abre otro programa
+# (antivirus, indexador) un instante.
+_IO_LOCK = threading.RLock()
+
+
+def _replace(tmp: str, path: str) -> None:
+    for i in range(20):
+        try:
+            os.replace(tmp, path)
+            return
+        except PermissionError:
+            if i == 19:
+                raise
+            time.sleep(0.05)
+
+
 def _atomic_write(path: str, data: bytes) -> None:
-    tmp = path + ".part"
-    with open(tmp, "wb") as f:
-        f.write(data)
-    os.replace(tmp, path)
+    tmp = f"{path}.{threading.get_ident()}.part"
+    with _IO_LOCK:
+        with open(tmp, "wb") as f:
+            f.write(data)
+        _replace(tmp, path)
 
 
 def write_json(path: str, obj) -> None:
@@ -41,7 +60,7 @@ def write_json(path: str, obj) -> None:
 
 def read_json(path: str, default=None):
     try:
-        with open(path, encoding="utf-8") as f:
+        with _IO_LOCK, open(path, encoding="utf-8") as f:
             return json.load(f)
     except (OSError, ValueError):
         return default
@@ -53,9 +72,10 @@ def write_text(path: str, text: str) -> None:
 
 def write_png(path: str, img: np.ndarray) -> None:
     from PIL import Image
-    tmp = path + ".part.png"
+    tmp = f"{path}.{threading.get_ident()}.part.png"
     Image.fromarray(np.ascontiguousarray(img)).save(tmp, optimize=False)
-    os.replace(tmp, path)
+    with _IO_LOCK:
+        _replace(tmp, path)
 
 
 def cache_key(img: np.ndarray, profile: str, params: dict, provider: str, version: str) -> str:

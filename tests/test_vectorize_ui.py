@@ -47,11 +47,17 @@ def pump_until(cond, timeout=60.0):
 
 class _EngineCase(unittest.TestCase):
     def setUp(self):
+        # la silueta usa el modelo de personas si otra prueba lo dejó configurado: aquí, siempre sin él
+        import masks
+        self._masks_dir = masks._CFG.get("model_dir")
+        masks._CFG["model_dir"] = None
         self.tmp = tempfile.TemporaryDirectory()
         self.eng = VE.VectorizeEngine(os.path.join(self.tmp.name, "ia", "vectorizar"))
         self._old, VE._ENGINE = VE._ENGINE, self.eng
 
     def tearDown(self):
+        import masks
+        masks._CFG["model_dir"] = self._masks_dir
         VE._ENGINE = self._old
         self.eng.shutdown()
         self.tmp.cleanup()

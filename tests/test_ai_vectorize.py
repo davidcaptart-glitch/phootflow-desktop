@@ -96,11 +96,16 @@ class TestSanitize(unittest.TestCase):
 
 class TestEngine(unittest.TestCase):
     def setUp(self):
+        import masks  # resultados que no dependan de si otra prueba configuró el modelo de personas
+        self._masks_dir = masks._CFG.get("model_dir")
+        masks._CFG["model_dir"] = None
         self.tmp = tempfile.TemporaryDirectory()
         self.base = os.path.join(self.tmp.name, "ia", "vectorizar")
         self.eng = VectorizeEngine(self.base)
 
     def tearDown(self):
+        import masks
+        masks._CFG["model_dir"] = self._masks_dir
         self.eng.shutdown()
         self.tmp.cleanup()
 
