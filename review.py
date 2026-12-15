@@ -93,6 +93,9 @@ class StripDelegate(QStyledItemDelegate):
         if self.dlg.is_studio(ph):
             p.setPen(QColor(T.ACCENT))
             p.drawText(r.adjusted(4, 2, -4, -2), Qt.AlignRight | Qt.AlignTop, "S")
+        if getattr(ph, "fav", False):
+            p.setPen(QColor(T.ACCENT))
+            p.drawText(r.adjusted(4, 2, -4, -2), Qt.AlignHCenter | Qt.AlignTop, "★")
         if getattr(ph, "enhance", None) or getattr(ph, "fix", None):  # IA: elegida (color) o sugerida (gris)
             p.setPen(QColor(T.ACCENT if ph.enhance else T.MUTED))
             p.drawText(r.adjusted(4, 2, -4, -2), Qt.AlignLeft | Qt.AlignTop, "IA")
@@ -287,6 +290,8 @@ class ReviewDialog(QDialog):
             b_.setIconSize(QSize(18, 18))
             b_.setCheckable(True)
             b_.setMinimumWidth(150)
+        self.b_fav = _ibtn("star", "Favorita (F): para filtrarlas y 5 estrellas en el XMP", checkable=True)
+        self.b_fav.clicked.connect(lambda on: self.set_fav(on))
         self.b_ok.clicked.connect(lambda: self.decide(True))
         self.b_no.clicked.connect(lambda: self.decide(False))
         row.addWidget(self.b_ok)
@@ -446,6 +451,7 @@ class ReviewDialog(QDialog):
         # el dock: aprobar / rechazar, y las acciones de esta foto como iconos
         dk.addWidget(self.b_ok)
         dk.addWidget(self.b_no)
+        dk.addWidget(self.b_fav)
         sep = QLabel("│")
         sep.setObjectName("stepLine")
         dk.addWidget(sep)
@@ -501,6 +507,7 @@ class ReviewDialog(QDialog):
         v.addWidget(self.strip)
 
         for k, fn in (("A", lambda: self.decide(True)), ("R", lambda: self.decide(False)), ("B", self.b_bw.toggle),
+                      ("F", lambda: self.cur() and self.set_fav(not self.cur().fav)),
                       ("\\", lambda: self.set_compare("off" if self.big.cmp.mode == "full" else "full")),
                       ("Y", lambda: (self.big.cmp.next_split(), self.set_compare(self.big.cmp.mode))),
                       ("Z", lambda: self.big.zoom.toggle(None, self.big._area(), self.big.pm.size())
@@ -546,6 +553,7 @@ class ReviewDialog(QDialog):
         rev = bool(ph and ph.reviewed)
         self.b_ok.setChecked(bool(ph and rev and ph.keep))
         self.b_no.setChecked(bool(ph and rev and not ph.keep))
+        self.b_fav.setChecked(bool(ph and getattr(ph, "fav", False)))
 
     def refresh_counts(self):
         ok = sum(p.keep for p in self.photos)
@@ -1048,6 +1056,15 @@ class ReviewDialog(QDialog):
         self.refresh_counts()
         self.strip.viewport().update()
         self.step(1)
+        self._state_buttons()
+
+    def set_fav(self, on: bool):
+        ph = self.cur()
+        if not ph:
+            return
+        ph.fav = bool(on)
+        self.on_change()
+        self.strip.viewport().update()
         self._state_buttons()
 
     def set_bw(self, on):

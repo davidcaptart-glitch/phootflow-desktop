@@ -158,10 +158,7 @@ composiciones versionadas, planes, contrataciones, concesiones, historial; las l
 pasan a PF-ALL sin fin), la función con token v2 (derechos efectivos) y `derechos.py`/`entitlements.py` en la app.
 Orden para desplegar: migración → función → app. En la ventana de licencias, con la migración aplicada,
 aparecen el panel «Contratación» de cada licencia y las pestañas «Catálogo» y «Planes»
-(`docs/modelo_comercial.md` §4 bis); al crear una licencia se eligen sus productos y sus espacios (workspaces).
-La app ya respeta los derechos (entornos con candado). Las versiones de PC anteriores a la 0.12.3 los ignoran: el
-servidor les pide actualizar si la licencia no da todos los entornos (las de siempre, PF-ALL, siguen igual).
-**El primer release con esto tiene que ser la 0.12.3 o posterior** (`derechos.VERSION_DERECHOS`). Falta: Stripe.
+(`docs/modelo_comercial.md` §4 bis). Falta: Stripe e integración con las pantallas de la app.
 
 ## Supabase: cosas a vigilar
 

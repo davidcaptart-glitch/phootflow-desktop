@@ -151,7 +151,8 @@ class PeopleBar(QFrame):
     def rebuild(self, regroup: bool = False):
         """Agrupa de nuevo con lo guardado en personas.json (lo hecho a mano se respeta)."""
         photos = [p for p in self.main.photos if p.thumb and not p.error]
-        with_faces = [p for p in photos if p.people]
+        # «Reconocer caras» apagado (por defecto): el panel no se usa aunque la sesión guarde caras de antes
+        with_faces = [p for p in photos if p.people] if E.faces_enabled() else []
         if not with_faces:
             self.people = None
             self.selected = []
@@ -284,7 +285,7 @@ class PeopleBar(QFrame):
         a.setEnabled(bool(self.known and self.known.names()))
         missing = sum(1 for p in self.main.photos if p.thumb and not p.error and not p.people)
         a = m.addAction(f"Buscar caras en las fotos sin mirar ({missing})", self.backfill_requested.emit)
-        a.setEnabled(bool(missing) and E.FACES["ready"])
+        a.setEnabled(bool(missing) and E.FACES["ready"] and E.faces_enabled())
         m.exec(self.b_more.mapToGlobal(self.b_more.rect().bottomLeft()))
 
     # ---------------------------------------------------------- cambios a mano

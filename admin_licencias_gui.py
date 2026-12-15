@@ -17,7 +17,7 @@ import tempfile
 from PySide6.QtCore import QDate, Qt
 from PySide6.QtGui import QColor, QGuiApplication, QIcon
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComboBox, QDateEdit, QDialog,
-                               QDialogButtonBox, QFormLayout, QGridLayout, QHBoxLayout, QHeaderView, QLabel,
+                               QDialogButtonBox, QFormLayout, QHBoxLayout, QHeaderView, QLabel,
                                QLineEdit, QMessageBox, QPlainTextEdit, QPushButton, QTabWidget,
                                QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
@@ -103,7 +103,7 @@ class LicenciaDialog(QDialog):
         super().__init__(parent)
         self.lic = lic
         self.setWindowTitle("Editar licencia" if lic else "Nueva licencia")
-        self.setMinimumWidth(600 if catalogo and not lic else 460)
+        self.setMinimumWidth(460)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(22, 20, 22, 18)
         lay.setSpacing(12)
@@ -159,27 +159,8 @@ class LicenciaDialog(QDialog):
             self.prods_row.setLayout(box)
             box.setContentsMargins(0, 0, 0, 0)
             form.addRow("Contrata", self.prods_row)
-            # Specialized Workspaces: se pueden añadir los que admite un producto marcado; los que ya incluye
-            # uno marcado (PF-ALL, Portrait en PF-PHO…) se ven como incluidos y no se contratan aparte
-            self.catalogo = catalogo
-            self.ws: dict[str, QCheckBox] = {}
-            grid = QGridLayout()
-            grid.setContentsMargins(0, 0, 0, 0)
-            grid.setHorizontalSpacing(14)
-            for i, c in enumerate(AC.workspaces_al_alta(catalogo, [])):
-                info = catalogo["productos"][c]
-                cb = QCheckBox(info.get("nombre") or c)
-                cb.setProperty("nombre", info.get("nombre") or c)
-                self.ws[c] = cb
-                grid.addWidget(cb, i // 2, i % 2)
-            self.ws_row = QWidget()
-            self.ws_row.setLayout(grid)
-            if self.ws:
-                form.addRow("Espacios", self.ws_row)
-            for cb in self.prods.values():
-                cb.toggled.connect(self._sync_ws)
-            self._sync_ws()
-            self.producto.currentIndexChanged.connect(self._sync_ws)
+            self.producto.currentIndexChanged.connect(
+                lambda: self.prods_row.setEnabled(self.producto.currentData() == "escritorio"))
         lay.addLayout(form)
         hint = QLabel("La clave se genera sola y sirve para un solo equipo (un PC o un móvil, según el producto). "
                       "Puedes terminarla cuando quieras.")
@@ -193,32 +174,6 @@ class LicenciaDialog(QDialog):
         bb.accepted.connect(self._ok)
         bb.rejected.connect(self.reject)
         lay.addWidget(bb)
-
-    def _sync_ws(self):
-        """Qué workspaces se pueden marcar con los productos marcados."""
-        pc = self.producto.currentData() == "escritorio"
-        self.prods_row.setEnabled(pc)
-        self.ws_row.setEnabled(pc)
-        estado = AC.workspaces_al_alta(self.catalogo, [c for c, cb in self.prods.items() if cb.isChecked()])
-        for c, cb in self.ws.items():
-            e = estado.get(c, "sin_producto")
-            nombre = cb.property("nombre")
-            info = self.catalogo["productos"][c]
-            compat = ", ".join(self.catalogo["compatibles"].get(c, [])) or "ningún producto"
-            if e == "incluido":
-                cb.setChecked(True)
-                cb.setText(f"{nombre} (incluido)")
-                cb.setToolTip("Ya lo incluye un producto marcado: no se contrata aparte.")
-            else:
-                if cb.text() != nombre:  # venía de «incluido»
-                    cb.setChecked(False)
-                cb.setText(nombre)
-                cb.setToolTip(f"Se añade a {compat}." if e == "opcional" else f"Solo se puede añadir a {compat}.")
-                if e == "sin_producto":
-                    cb.setChecked(False)
-            if not info.get("vendible"):
-                cb.setToolTip(cb.toolTip() + " Aún no se vende: solo para pruebas.")
-            cb.setEnabled(e == "opcional")
 
     def _ok(self):
         if not self.titular.text().strip():
@@ -245,8 +200,6 @@ class LicenciaDialog(QDialog):
             d["producto"] = self.producto.currentData()
             if d["producto"] == "escritorio" and self.prods:
                 d["contrata"] = [c for c, cb in self.prods.items() if cb.isChecked()]
-                # primero los productos: un workspace necesita uno vigente que lo admita
-                d["contrata"] += [c for c, cb in self.ws.items() if cb.isChecked() and cb.isEnabled()]
         f = self.fin()
         if f != "mantener":
             d["caduca"] = f

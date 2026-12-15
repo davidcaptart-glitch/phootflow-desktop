@@ -198,7 +198,7 @@ def leaves(doc: dict, ids) -> list[dict]:
     for nid in top_level(doc, ids):
         n, _, _ = VM.find(doc, nid)
         for x, _, _ in VM.walk(n):
-            if x.get("type") not in ("group", "image", "raster") and x not in out:
+            if x.get("type") not in ("group", "image") and x not in out:
                 out.append(x)
     return out
 

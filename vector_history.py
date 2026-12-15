@@ -5,7 +5,6 @@ Todo cambio del documento pasa por una transacción con operaciones que saben de
     ("set", obj, clave, antes, después)     obj es el dict (nodo, mesa, documento) que cambia
     ("ins", lista, índice, elemento)
     ("del", lista, índice, elemento)
-    ("fn", deshacer, rehacer)              cambios fuera del documento (píxeles de un nodo raster, vector_raster)
 
 Se guardan referencias a los propios dicts: al deshacer un borrado vuelve a la lista el mismo objeto, así que las
 referencias de las operaciones anteriores siguen valiendo. Un arrastre entero es una sola transacción (las
@@ -83,11 +82,6 @@ class Transaction:
         lst.pop(index)
         self.ops.append(("del", lst, index, item))
 
-    def custom(self, undo, redo) -> None:
-        """Un cambio que no está en los dicts del documento (las teselas de un raster): ya hecho; deshacer llama
-        a `undo()` y rehacer a `redo()`."""
-        self.ops.append(("fn", undo, redo))
-
     def move(self, src: list, item, dst: list, index: int) -> None:
         self.remove(src, item)
         self.insert(dst, index, item)
@@ -130,8 +124,6 @@ def _undo_ops(ops):
         elif kind == "del":
             _, lst, i, item = op
             lst.insert(i, item)
-        elif kind == "fn":
-            op[1]()
 
 
 def _redo_ops(ops):
@@ -152,8 +144,6 @@ def _redo_ops(ops):
                 if x is item:
                     lst.pop(k)
                     break
-        elif kind == "fn":
-            op[2]()
 
 
 class History:

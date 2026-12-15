@@ -826,7 +826,10 @@ class TattooView(QWidget):
         has = self.doc is not None
         self.p_form.setVisible(has)
         self.p_empty.setVisible(not has)
-        VK.clear_layout(self.steps_row)
+        while self.steps_row.count():
+            w = self.steps_row.takeAt(0).widget()
+            if w:
+                w.deleteLater()
         if not has:
             self.p_title.setText("Tattoo Studio")
             self.p_summary.setText("")

@@ -7,14 +7,14 @@
 -- El catálogo sembrado debe coincidir con derechos.CATALOGO_V1 (lo comprueban las pruebas).
 
 create table if not exists public.derechos (
-    codigo       text primary key check (codigo ~ '^[a-z_]+(\.[a-z_]+(-[a-z_]+)*)+$'),
+    codigo       text primary key check (codigo ~ '^[a-z_]+(\.[a-z_]+)+$'),
     tipo         text not null check (tipo in ('entorno', 'funcion', 'workspace')),
     descripcion  text not null default '',
     activo       boolean not null default true
 );
 
 create table if not exists public.productos (
-    codigo          text primary key check (codigo ~ '^(PF|WS|SV)-[A-Z0-9]+(-[A-Z0-9]+)*$'),
+    codigo          text primary key check (codigo ~ '^(PF|WS|SV)-[A-Z0-9]+$'),
     nombre          text not null,
     categoria       text not null check (categoria in ('principal', 'workspace', 'servicio')),
     descripcion     text not null default '',
@@ -148,15 +148,8 @@ insert into public.derechos (codigo, tipo, descripcion) values
     ('production.preflight', 'funcion', 'Preflight y salidas de imprenta del motor de producción'),
     ('workspace.tattoo.access', 'workspace', 'Entrar en TATTOO STUDIO'),
     ('workspace.celebration.access', 'workspace', 'Entrar en CELEBRATION STUDIO'),
-    ('workspace.dtf.access', 'workspace', 'Entrar en DTF PRODUCTION'),
-    ('workspace.nightlife.access', 'workspace', 'Entrar en NIGHTLIFE STUDIO'),
-    ('workspace.signage.access', 'workspace', 'Entrar en SIGNAGE STUDIO'),
     ('workspace.product.access', 'workspace', 'Entrar en PRODUCT STUDIO'),
-    ('workspace.sports.access', 'workspace', 'Entrar en SPORTS STUDIO'),
-    ('workspace.engraving.access', 'workspace', 'Entrar en ENGRAVING STUDIO'),
-    ('workspace.brand.access', 'workspace', 'Entrar en BRAND STUDIO'),
-    ('workspace.portrait.access', 'workspace', 'Entrar en PORTRAIT STUDIO'),
-    ('workspace.real-estate.access', 'workspace', 'Entrar en REAL ESTATE STUDIO')
+    ('workspace.sports.access', 'workspace', 'Entrar en SPORTS STUDIO')
 on conflict (codigo) do nothing;
 
 insert into public.productos (codigo, nombre, categoria, vendible, orden, requiere, descripcion) values
@@ -176,38 +169,17 @@ insert into public.productos (codigo, nombre, categoria, vendible, orden, requie
     ('WS-CELEBRATION', 'CELEBRATION STUDIO', 'workspace', false, 120,
      array['environment.events.access'],
      'Especialización para bodas, bautizos, comuniones y celebraciones sobre Events.'),
-    ('WS-DTF', 'DTF PRODUCTION', 'workspace', false, 130,
-     array['environment.graphics.access', 'environment.vector.access'],
-     'Preparación de diseños y planchas para impresión DTF sobre Graphics y Vector.'),
-    ('WS-NIGHTLIFE', 'NIGHTLIFE STUDIO', 'workspace', false, 140,
-     array['environment.events.access', 'environment.studio.access', 'environment.edits.access'],
-     'Especialización para fotografía nocturna, discotecas, conciertos y festivales sobre Events, Studio y Edits.'),
-    ('WS-SIGNAGE', 'SIGNAGE STUDIO', 'workspace', false, 150,
-     array['environment.graphics.access', 'environment.vector.access'],
-     'Rotulación de vehículos y señalética sobre Graphics y Vector.'),
     ('WS-PRODUCT', 'PRODUCT STUDIO', 'workspace', false, 170,
      array['environment.studio.access', 'environment.edits.access'],
      'Fotografía y producción visual de producto (fondos, escenas, ecommerce) sobre Studio y Edits.'),
     ('WS-SPORTS', 'SPORTS STUDIO', 'workspace', false, 160,
      array['environment.events.access'],
-     'Fotografía deportiva sobre Events: eventos, equipos, deportistas, galerías y entrega.'),
-    ('WS-ENGRAVING', 'ENGRAVING STUDIO', 'workspace', false, 180,
-     array['environment.vector.access'],
-     'Grabado y marcaje láser sobre Vector: piezas a tamaño real, preparación y producción.'),
-    ('WS-BRAND', 'BRAND STUDIO', 'workspace', false, 190,
-     array['environment.graphics.access', 'environment.vector.access'],
-     'Identidad corporativa y gestión de marca sobre Graphics y Vector (manual de marca con Flow).'),
-    ('WS-PORTRAIT', 'PORTRAIT STUDIO', 'workspace', false, 200,
-     array['environment.studio.access', 'environment.edits.access'],
-     'Fotografía de retrato sobre Studio y Edits: sesiones y clientes, selección, retoque, luz y entrega.'),
-    ('WS-REAL-ESTATE', 'REAL ESTATE STUDIO', 'workspace', false, 200,
-     array['environment.studio.access', 'environment.edits.access'],
-     'Fotografía inmobiliaria sobre Studio y Edits: propiedades, HDR, perspectiva, staging y entrega.')
+     'Fotografía deportiva sobre Events: eventos, equipos, deportistas, galerías y entrega.')
 on conflict (codigo) do nothing;
 
 insert into public.composiciones (producto, version, derechos, nota) values
     ('PF-PHO', 1, array['environment.events.access', 'environment.studio.access', 'environment.edits.access',
-                        'ai.enhance', 'workspace.portrait.access'], 'catálogo v1'),
+                        'ai.enhance'], 'catálogo v1'),
     ('PF-DES', 1, array['environment.graphics.access', 'environment.vector.access', 'ai.vectorization'],
      'catálogo v1'),
     ('PF-FSH', 1, array['environment.fashion.access', 'environment.graphics.access', 'environment.vector.access',
@@ -217,36 +189,20 @@ insert into public.composiciones (producto, version, derechos, nota) values
     ('PF-ALL', 1, array['environment.events.access', 'environment.studio.access', 'environment.edits.access',
                         'environment.graphics.access', 'environment.vector.access', 'environment.fashion.access',
                         'environment.flow.access', 'ai.enhance', 'ai.vectorization', 'production.preflight',
-                        'workspace.tattoo.access', 'workspace.celebration.access', 'workspace.dtf.access',
-                        'workspace.nightlife.access', 'workspace.signage.access',
-                        'workspace.product.access', 'workspace.sports.access', 'workspace.portrait.access', 'workspace.real-estate.access',
-                        'workspace.brand.access'],
+                        'workspace.tattoo.access', 'workspace.celebration.access', 'workspace.product.access',
+                        'workspace.sports.access'],
      'catálogo v1'),
     ('WS-TATTOO', 1, array['workspace.tattoo.access'], 'catálogo v1'),
     ('WS-CELEBRATION', 1, array['workspace.celebration.access'], 'catálogo v1'),
-    ('WS-DTF', 1, array['workspace.dtf.access'], 'catálogo v1'),
-    ('WS-NIGHTLIFE', 1, array['workspace.nightlife.access'], 'catálogo v1'),
-    ('WS-SIGNAGE', 1, array['workspace.signage.access'], 'catálogo v1'),
     ('WS-PRODUCT', 1, array['workspace.product.access'], 'catálogo v1'),
-    ('WS-SPORTS', 1, array['workspace.sports.access'], 'catálogo v1'),
-    ('WS-ENGRAVING', 1, array['workspace.engraving.access'], 'catálogo v1'),
-    ('WS-BRAND', 1, array['workspace.brand.access'], 'catálogo v1'),
-    ('WS-PORTRAIT', 1, array['workspace.portrait.access'], 'catálogo v1'),
-    ('WS-REAL-ESTATE', 1, array['workspace.real-estate.access'], 'catálogo v1')
+    ('WS-SPORTS', 1, array['workspace.sports.access'], 'catálogo v1')
 on conflict (producto, version) do nothing;
 
 insert into public.workspace_compatibles (workspace, producto) values
     ('WS-TATTOO', 'PF-DES'),
     ('WS-CELEBRATION', 'PF-PHO'),
-    ('WS-DTF', 'PF-DES'),
-    ('WS-DTF', 'PF-FSH'),
-    ('WS-NIGHTLIFE', 'PF-PHO'),
-    ('WS-SIGNAGE', 'PF-DES'),
     ('WS-PRODUCT', 'PF-PHO'),
-    ('WS-SPORTS', 'PF-PHO'),
-    ('WS-REAL-ESTATE', 'PF-PHO'),
-    ('WS-BRAND', 'PF-CRV'),
-    ('WS-BRAND', 'PF-DES')
+    ('WS-SPORTS', 'PF-PHO')
 on conflict do nothing;
 
 -- ------------------------------------------------------------------ clientes actuales

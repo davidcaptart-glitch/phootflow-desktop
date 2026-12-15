@@ -1451,6 +1451,7 @@ class CropAndReview(unittest.TestCase):
         photos[0].keep, photos[0].reviewed = False, True
         photos[1].crops[E.CUSTOM_CROP] = (0.1, 0.1, 0.8, 0.9)
         photos[1].best, photos[1].reviewed, photos[1].look = E.CUSTOM_CROP, True, "Cálido"
+        photos[2].fav = True  # favorita sin revisar: se guarda igual
         E.save_review(photos, d)
         fresh = [E.Photo(p.path) for p in photos]
         for ph in fresh:
@@ -1461,6 +1462,14 @@ class CropAndReview(unittest.TestCase):
         self.assertEqual(fresh[1].crops[E.CUSTOM_CROP], (0.1, 0.1, 0.8, 0.9))
         self.assertEqual(fresh[1].look, "Cálido")
         self.assertFalse(fresh[2].reviewed)
+        self.assertEqual([p.fav for p in fresh], [False, False, True])
+
+    def test_xmp_favorite_is_five_stars(self):
+        d = tempfile.mkdtemp()
+        raw = os.path.join(d, "f.ARW")
+        open(raw, "wb").write(b"0")
+        ph = E.Photo(path=raw, name="f", crops={"Original": (0, 0, 1, 1)}, fav=True)
+        self.assertIn('xmp:Rating="5"', open(E.xmp_sidecar(ph, E.Settings()), encoding="utf-8").read())
 
     def test_propagate_studio_groups(self):
         import propagate as P

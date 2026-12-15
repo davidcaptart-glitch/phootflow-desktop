@@ -213,6 +213,7 @@ class Photo:
     keep: bool = True
     reason: str = ""
     reviewed: bool = False  # decidida a mano en la revisión (se guarda en revision.json)
+    fav: bool = False       # favorita (★, tecla F): en revision.json y en el XMP con 5 estrellas
     thumb: bytes = b""
     preview: bytes = b""        # vista previa grande (sin recortar, ya girada) si no hay caché en disco
     preview_path: str = ""      # … o su ruta en la caché
@@ -722,8 +723,30 @@ def _make_sface():
 _MAKERS = {"yunet": _make_yunet, "haar": _haar("haarcascade_frontalface_default.xml"),
            "eye": _haar("haarcascade_eye_tree_eyeglasses.xml"), "sface": _make_sface}
 
-# --- reconocer personas (SFace): opcional; sin el modelo, Events funciona igual sin el panel «Personas»
-FACES = {"ready": False, "path": ""}
+# --- reconocer personas (SFace): opcional; sin el modelo, Events funciona igual sin el panel «Personas».
+# Es identificación biométrica: **apagado por defecto en todo PhootFlow** (`enabled`). Apagado no se calculan
+# vectores de caras al analizar ni se completan las sesiones antiguas; lo guardado solo se borra si se pide
+# (`forget_faces`, `people.forget_all`). La app lo enciende desde ⚙ › Privacidad (`Main.c_faces`).
+FACES = {"ready": False, "path": "", "enabled": False}
+
+
+def faces_enabled() -> bool:
+    """¿Está encendido «Reconocer caras (Personas)»? (Lo decide la persona; por defecto, no.)"""
+    return bool(FACES.get("enabled"))
+
+
+def enable_faces(on: bool) -> None:
+    FACES["enabled"] = bool(on)
+
+
+def forget_faces(photos: list) -> int:
+    """Quita de las fotos los vectores de caras para reconocer personas. Devuelve cuántas tenían."""
+    n = 0
+    for ph in photos:
+        if ph.people:
+            ph.people = {}
+            n += 1
+    return n
 
 
 def setup_faces(model_dir: str, progress=None) -> bool:
@@ -758,8 +781,8 @@ def _sface():
 
 
 def face_ids(rgb: np.ndarray, raw: list) -> dict:
-    """Caras de la imagen de análisis para reconocer personas ({} si no hay modelo o no hay YuNet)."""
-    if not FACES["ready"]:
+    """Caras de la imagen de análisis para reconocer personas ({} si está apagado, no hay modelo o no hay YuNet)."""
+    if not (FACES["ready"] and FACES.get("enabled")):
         return {}
     rec = _sface()
     if rec is False:
@@ -796,7 +819,7 @@ def face_pass(ph: "Photo") -> "Photo":
 def face_pass_many(photos: list, workers: int = 2, on_done=None, cancelled=lambda: False) -> int:
     """`face_pass` en paralelo de las fotos analizadas que aún no tienen las caras para reconocer."""
     todo = [p for p in photos if p.thumb and not p.error and not p.people]
-    if not FACES["ready"] or not todo:
+    if not (FACES["ready"] and FACES.get("enabled")) or not todo:
         return 0
 
     def one(p):
@@ -2029,7 +2052,8 @@ def xmp_sidecar(ph: Photo, st: Settings) -> str:
     """XMP de Lightroom/Camera Raw con exposición, giro, recorte sugerido y reducción de ruido.
 
     Se escribe junto al RAW solo si no existe ya uno (nunca se pisa el trabajo hecho en Lightroom).
-    Los descartes se marcan como rechazadas (Rating -1). Devuelve la ruta, o "" si no se escribió.
+    Los descartes se marcan como rechazadas (Rating -1) y las favoritas con 5 estrellas. Devuelve la ruta, o "" si
+    no se escribió.
     """
     if not is_raw(ph.path):
         return ""
@@ -2046,7 +2070,7 @@ def xmp_sidecar(ph: Photo, st: Settings) -> str:
     xmlns:xmp="http://ns.adobe.com/xap/1.0/"
     xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/"
    xmp:CreatorTool="{SOFTWARE}"
-   xmp:Rating="{1 if ph.keep else -1}"
+   xmp:Rating="{(5 if ph.fav else 1) if ph.keep else -1}"
    crs:Version="15.0"
    crs:ProcessVersion="11.0"
    crs:HasSettings="True"
@@ -2111,7 +2135,7 @@ def save_session(photos: list[Photo], st: Settings, work_dir: str) -> None:
 
 CUSTOM_CROP = "Personalizado"  # recorte dibujado a mano en la revisión
 _REVIEW_FIELDS = ("keep", "reviewed", "reason", "best", "look", "bw_style", "lut_strength", "enhance", "bokeh",
-                  "speed", "retouch")
+                  "speed", "retouch", "fav")
 
 
 def has_saved_work(work_dir: str) -> bool:
@@ -2168,6 +2192,7 @@ def load_review(photos: list[Photo], work_dir: str) -> int:
         ph.enhance = dict(r.get("enhance") or {})
         ph.bokeh, ph.speed = r.get("bokeh") or "", dict(r.get("speed") or {})
         ph.retouch = r.get("retouch") or ""
+        ph.fav = bool(r.get("fav"))
         if r.get("reviewed"):
             ph.keep, ph.reason, ph.reviewed = bool(r.get("keep")), r.get("reason") or "", True
             n += 1

@@ -1,0 +1,36 @@
+{
+  "categories": {
+    "prebenjamin": "Prebenjamín", "benjamin": "Benjamín", "alevin": "Alevín", "infantil": "Infantil",
+    "cadete": "Cadete", "juvenil": "Juvenil", "junior": "Júnior", "sub23": "Sub-23", "senior": "Sénior",
+    "veteranos": "Veteranos", "escuela": "Escuela", "otra": "Otra"
+  },
+  "disciplines": [
+    {"id": "futbol", "name": "Fútbol", "team": true, "ball": true, "event": "partido",
+     "positions": ["Portero", "Defensa", "Centrocampista", "Delantero"]},
+    {"id": "futbol_sala", "name": "Fútbol sala", "team": true, "ball": true, "event": "partido",
+     "positions": ["Portero", "Cierre", "Ala", "Pívot"]},
+    {"id": "baloncesto", "name": "Baloncesto", "team": true, "ball": true, "event": "partido",
+     "positions": ["Base", "Escolta", "Alero", "Ala-pívot", "Pívot"]},
+    {"id": "balonmano", "name": "Balonmano", "team": true, "ball": true, "event": "partido",
+     "positions": ["Portero", "Extremo", "Lateral", "Central", "Pivote"]},
+    {"id": "voleibol", "name": "Voleibol", "team": true, "ball": true, "event": "partido",
+     "positions": ["Colocador", "Opuesto", "Central", "Receptor", "Líbero"]},
+    {"id": "rugby", "name": "Rugby", "team": true, "ball": true, "event": "partido",
+     "positions": ["Delantero", "Medio de melé", "Apertura", "Centro", "Ala", "Zaguero"]},
+    {"id": "hockey", "name": "Hockey", "team": true, "ball": true, "event": "partido",
+     "positions": ["Portero", "Defensa", "Medio", "Delantero"]},
+    {"id": "waterpolo", "name": "Waterpolo", "team": true, "ball": true, "event": "partido",
+     "positions": ["Portero", "Boya", "Defensa", "Extremo"]},
+    {"id": "tenis", "name": "Tenis", "team": false, "ball": true, "event": "partido", "positions": []},
+    {"id": "padel", "name": "Pádel", "team": false, "ball": true, "event": "partido", "positions": ["Drive", "Revés"]},
+    {"id": "atletismo", "name": "Atletismo", "team": false, "ball": false, "event": "prueba", "positions": []},
+    {"id": "running", "name": "Carreras populares", "team": false, "ball": false, "event": "carrera", "positions": []},
+    {"id": "ciclismo", "name": "Ciclismo", "team": false, "ball": false, "event": "carrera", "positions": []},
+    {"id": "natacion", "name": "Natación", "team": false, "ball": false, "event": "prueba", "positions": []},
+    {"id": "gimnasia", "name": "Gimnasia", "team": false, "ball": false, "event": "prueba", "positions": []},
+    {"id": "artes_marciales", "name": "Artes marciales", "team": false, "ball": false, "event": "combate",
+     "positions": []},
+    {"id": "motor", "name": "Motor", "team": false, "ball": false, "event": "carrera", "positions": ["Piloto"]},
+    {"id": "otro", "name": "Otro deporte", "team": true, "ball": false, "event": "partido", "positions": []}
+  ]
+}

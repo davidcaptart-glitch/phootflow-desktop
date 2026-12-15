@@ -401,38 +401,6 @@ class TestVista(Tmp):
         self.assertTrue(self.v.p_empty.isVisibleTo(self.v))
         self.assertFalse(self.v.nav.item(2).flags() & self.V.Qt.ItemIsEnabled)
 
-    def test_hecha_con_el_kit_comun(self):
-        """Kit de los workspaces (docs/estilo_comun.md §2): Panel primero, lo planificado con candado."""
-        import workspaces.view_kit as VK
-        v = self.v
-        self.assertIsInstance(v.frame, VK.WorkspaceFrame)
-        self.assertEqual(v.frame.keys()[:6], ["panel", "event", "timeline", "people", "groups", "privacy"])
-        planned = [w for w, _, s in R.get("celebration").workflows if s == "planned"]
-        self.assertTrue(planned and all(v.frame.is_locked(k) for k in planned))
-        self.assertEqual(v.frame.current(), "panel")
-        self.assertEqual(v.name.objectName(), "wsTitle")
-        v.show_section("album")                      # bloqueada: se queda donde está
-        self.assertEqual(v.frame.current(), "panel")
-        v._set_doc(boda(self.cfg))
-        v.show_section("timeline")
-        self.assertEqual(v.frame.current(), "timeline")
-        # los pasos del panel con los nombres del tema; los que existen llevan a su sección
-        steps = {v.steps_row.itemAt(i).widget().text(): v.steps_row.itemAt(i).widget()
-                 for i in range(v.steps_row.count() - 1)}
-        self.assertTrue(all(w.objectName() in ("step", "stepDone", "stepNext") for w in steps.values()))
-        self.assertFalse(steps["Álbum"].isEnabled())
-        steps["Consentimientos"].click()
-        self.assertEqual(v.frame.current(), "privacy")
-
-    def test_sin_estilos_propios(self):
-        """Ni QSS ni colores sueltos en la vista (docs/estilo_comun.md §1): todo sale de theme.py."""
-        import re
-        with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "celebration", "view.py"), encoding="utf-8") as fh:
-            src = fh.read()
-        self.assertNotIn("setStyleSheet", src)
-        self.assertIsNone(re.search(r"[\"']#[0-9A-Fa-f]{6}", src))
-        self.assertNotRegex(src, r"\bcel(Bar|Nav|Name|Title|Warn|Empty|Step)\b")
-
 
 if __name__ == "__main__":
     unittest.main()

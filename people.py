@@ -543,6 +543,25 @@ class Known:
         os.replace(self.path + ".tmp", self.path)
 
 
+def forget_all(path: str = "") -> bool:
+    """Borra todas las personas conocidas de este equipo (`conocidas.json`). True si había algo."""
+    path = path or library_path()
+    try:
+        os.remove(path)
+        return True
+    except FileNotFoundError:
+        return False
+
+
+def forget_session(work_dir: str) -> bool:
+    """Borra lo decidido a mano en una sesión (`personas.json`: nombres y grupos). True si había algo."""
+    try:
+        os.remove(os.path.join(work_dir, FILE))
+        return True
+    except FileNotFoundError:
+        return False
+
+
 # ---------------------------------------------------------------- exportar
 
 _BAD = re.compile(r'[<>:"/\\|?*\x00-\x1f]')

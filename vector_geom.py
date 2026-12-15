@@ -150,10 +150,6 @@ def shape_subs(n: dict) -> list[dict]:
         return rect_subs(n["x"], n["y"], n["w"], n["h"], n.get("rx", 0.0))
     if t == "image":
         return rect_subs(n["x"], n["y"], n["w"], n["h"])
-    if t == "raster":  # la caja de lo pintado (sin pintar: nada)
-        import vector_raster as VRA
-        b = VRA.local_box(n)
-        return rect_subs(b[0], b[1], b[2] - b[0], b[3] - b[1]) if b else []
     if t == "ellipse":
         return ellipse_subs(n["cx"], n["cy"], n["rx"], n["ry"])
     if t == "polygon":
@@ -584,7 +580,7 @@ def baked(node: dict) -> dict:
     """
     t = node.get("type")
     m = node.get("transform", VM.IDENTITY)
-    if t in ("group", "raster") or is_identity(m):  # los píxeles no se remuestrean al escalar: matriz
+    if t == "group" or is_identity(m):
         return {}
     if t == "text":  # solo la escala uniforme pasa al tamaño de letra; estirado, se queda en la matriz
         dc = decompose(m)
@@ -625,7 +621,7 @@ def baked(node: dict) -> dict:
 
 def to_path(node: dict) -> dict:
     """La forma paramétrica como trazado editable (mismo id, estilo y transformación)."""
-    if node.get("type") in ("path", "group", "image", "raster"):
+    if node.get("type") in ("path", "group", "image"):
         return node
     n = {k: copy.deepcopy(v) for k, v in node.items()
          if k not in ("x", "y", "w", "h", "rx", "ry", "cx", "cy", "sides", "star", "angle",

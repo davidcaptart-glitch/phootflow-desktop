@@ -234,5 +234,48 @@ class PeopleTest(unittest.TestCase):
         self.assertEqual(E.face_ids(np.zeros((10, 10, 3)), []), {})
 
 
+class FaceRecognitionSwitchTest(unittest.TestCase):
+    """Reconocer caras es biometría: apagado por defecto en todo PhootFlow y se puede borrar lo guardado."""
+
+    def setUp(self):
+        self._faces = dict(E.FACES)
+
+    def tearDown(self):
+        E.FACES.clear()
+        E.FACES.update(self._faces)
+
+    def test_off_by_default(self):
+        import subprocess
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        out = subprocess.run([sys.executable, "-c", "import engine; print(engine.faces_enabled())"], cwd=root,
+                             capture_output=True, text=True, timeout=120)
+        self.assertEqual(out.stdout.strip(), "False", out.stderr)
+
+    def test_off_means_no_vectors_even_with_model(self):
+        E.FACES.update(ready=True, enabled=False)
+        self.assertEqual(E.face_ids(np.zeros((10, 10, 3)), [np.zeros(15)]), {})
+        ph = photo("a", [])
+        ph.people = {}
+        self.assertEqual(E.face_pass_many([ph]), 0)
+
+    def test_forget_faces_clears_vectors(self):
+        ps = session({"A": [0], "B": [], "C": [1, 2]})
+        self.assertEqual(E.forget_faces(ps), 3)
+        self.assertTrue(all(p.people == {} for p in ps))
+
+    def test_forget_known_and_session(self):
+        with tempfile.TemporaryDirectory() as d:
+            lib = os.path.join(d, "conocidas.json")
+            k = P.Known(lib)
+            k.people = {"Ana": {"s": P.encode(IDS[[0]])}}
+            k.save()
+            self.assertTrue(P.forget_all(lib))
+            self.assertFalse(os.path.exists(lib))
+            self.assertFalse(P.forget_all(lib))
+            open(os.path.join(d, P.FILE), "w").write("{}")
+            self.assertTrue(P.forget_session(d))
+            self.assertFalse(P.forget_session(d))
+
+
 if __name__ == "__main__":
     unittest.main()

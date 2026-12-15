@@ -806,6 +806,8 @@ class ThumbDelegate(QStyledItemDelegate):
             tags.append(("✓ Aprobada" if ph.keep else "✕ Rechazada", T.OK if ph.keep else T.DANGER))
         elif not ph.keep and ph.thumb:
             tags.append(("Descartada", T.DANGER))
+        if ph.fav:
+            tags.append(("★", T.ACCENT))
         if ph.warn:
             tags.append(("Revisar", T.WARN))
         for text, col in tags:
@@ -937,6 +939,7 @@ class Main(QMainWindow):
     request_studio = Signal(object)    # la revisión pide retocar esta foto en Studio
     request_edits = Signal(object)     # … o retocarla en Edits
     models_status = Signal(str)        # mensajes de la descarga/carga de los modelos de IA
+    faces_ready = Signal()             # el modelo de personas cargó tras encender «Reconocer caras»
     enh_ready = Signal(object)         # vista previa «Mejorar con IA» calculada en segundo plano
 
     def __init__(self):
@@ -945,6 +948,8 @@ class Main(QMainWindow):
         self.setWindowIcon(QIcon(E.asset("icon.ico")))
         self.resize(1440, 900)
         self.s = QSettings(APP, APP)
+        # reconocer caras (Personas) es biometría: apagado salvo que se haya encendido en ⚙ › Privacidad
+        E.enable_faces(self.s.value("privacy/faces", False, type=bool))
         self.photos, self.worker, self.filter = [], None, "all"
         self._threads: set = set()
         self._thumbs: OrderedDict[int, QPixmap] = OrderedDict()
@@ -967,6 +972,7 @@ class Main(QMainWindow):
         self.update_found.connect(self.on_update_found)
         QShortcut(QKeySequence("P"), self, lambda: self.set_keep(True))
         QShortcut(QKeySequence("X"), self, lambda: self.set_keep(False))
+        QShortcut(QKeySequence("F"), self, lambda: self.cur and self.set_fav(not self.cur.fav))
         QShortcut(QKeySequence(Qt.Key_Space), self, lambda: self.cur and self.set_keep(not self.cur.keep))
         self.upd_timer = QTimer(self)
         self.upd_timer.timeout.connect(lambda: self.check_update(False))
@@ -974,6 +980,8 @@ class Main(QMainWindow):
         QTimer.singleShot(1500, lambda: self.check_update(False))
         self.recalibrated.connect(self.on_recalibrated)
         self.models_status.connect(lambda t: self.status.setText(t))
+        self.faces_ready.connect(lambda: any(p.thumb and not p.error and not p.people for p in self.photos)
+                                 and self.find_faces())
         QTimer.singleShot(800, self.load_models)
 
     # ---------------------------------------------------------- construcción
@@ -1072,6 +1080,12 @@ class Main(QMainWindow):
                                      "y ojos, en todos los formatos y en B/N. En la revisión se quita o se pone\n"
                                      "foto a foto.")
         self.c_portrait.setChecked(True)
+        self.c_faces = UI.as_chip(QCheckBox("Reconocer caras (Personas)"), "eyes",
+                                  "Agrupa las caras de la sesión por persona y recuerda a las que nombras en\n"
+                                  "otras sesiones. Son datos biométricos: apagado por defecto en todo PhootFlow.\n"
+                                  "Encendido, se calculan al analizar y se guardan en este equipo.")
+        self.c_faces.setChecked(E.faces_enabled())  # ajuste del equipo, no de la sesión (no va en los perfiles)
+        self.c_faces.toggled.connect(self.set_faces)
         self.c_focus = QCheckBox("Desenfocadas")
         self.c_exp = QCheckBox("Mal expuestas")
         self.c_dup = QCheckBox("Repetidas")
@@ -1292,6 +1306,13 @@ class Main(QMainWindow):
         cv.addWidget(self.cloud_btn)
         cv.addWidget(UI.flow([self.c_up_orig]))
         self.sheet.add(c)
+        c, cv = card("Privacidad")
+        b_forget = button("  Borrar datos de caras…", "ghost",
+                          "Borra los vectores de caras de esta sesión, sus nombres y las personas conocidas")
+        b_forget.setIcon(I.icon("trash", 16))
+        b_forget.clicked.connect(self.forget_faces)
+        cv.addWidget(UI.flow([self.c_faces, b_forget]))
+        self.sheet.add(c)
         self.sheet.lay.addStretch(1)
         return side
 
@@ -1381,7 +1402,8 @@ class Main(QMainWindow):
         sh.setSpacing(2)
         self.seg_group = QButtonGroup(self)
         self.seg_btn = {}
-        for key, text in [("all", "Todas"), ("keep", "Para editar"), ("drop", "Descartadas"), ("warn", "Avisos")]:
+        for key, text in [("all", "Todas"), ("keep", "Para editar"), ("fav", "★"), ("drop", "Descartadas"),
+                          ("warn", "Avisos")]:
             b = button(text, "seg")
             b.setCheckable(True)
             b.clicked.connect(lambda _, k=key: self.set_filter(k))
@@ -1890,16 +1912,84 @@ class Main(QMainWindow):
             E.setup_scene_ai(model_dir, prog)
             E.setup_detector(model_dir, lambda a, b: b and self.models_status.emit(
                 f"Descargando el modelo de IA de recorte ({a * 100 // b} %)…"))
-            E.setup_faces(model_dir, lambda a, b: b and self.models_status.emit(
-                f"Descargando el modelo de IA de personas ({a * 100 // b} %)…"))
+            if E.faces_enabled():
+                self._setup_faces(model_dir)
             bits = ["ojos cerrados" if E.EYES["ready"] else "", "tipo de evento" if E.AI["ready"] else "",
-                    "recorte inteligente" if E.DET["ready"] else "", "personas" if E.FACES["ready"] else ""]
+                    "recorte inteligente" if E.DET["ready"] else "", "personas" if E.FACES["ready"] and E.faces_enabled() else ""]
             bits = [b for b in bits if b]
             self.models_status.emit("IA lista: " + ", ".join(bits[:-1]) + (" y " if len(bits) > 1 else "")
                                     + bits[-1] + "." if bits else
                                     "IA no disponible (sin conexión la primera vez): se usan los métodos clásicos.")
 
         threading.Thread(target=job, daemon=True).start()
+
+    def _setup_faces(self, model_dir: str) -> bool:
+        return E.setup_faces(model_dir, lambda a, b: b and self.models_status.emit(
+            f"Descargando el modelo de IA de personas ({a * 100 // b} %)…"))
+
+    # ---------------------------------------------------------- privacidad: reconocer caras
+    def set_faces(self, on: bool):
+        """Encender o apagar «Reconocer caras (Personas)» en todo PhootFlow (ajuste del equipo)."""
+        if on and not E.faces_enabled():
+            ok = QMessageBox.question(
+                self, "Reconocer caras",
+                "PhootFlow calculará una huella de cada cara al analizar para agruparlas por persona, y recordará "
+                "en otras sesiones a las personas que nombres.\n\nSon datos biométricos: úsalo solo si tienes el "
+                "consentimiento de las personas fotografiadas (de sus tutores si son menores). Todo se queda en "
+                "este equipo y se puede borrar en ⚙ › Privacidad.\n\n¿Encenderlo?") == QMessageBox.Yes
+            if not ok:
+                self.c_faces.blockSignals(True)
+                self.c_faces.setChecked(False)
+                self.c_faces.blockSignals(False)
+                return
+        E.enable_faces(on)
+        self.s.setValue("privacy/faces", bool(on))
+        if not on:
+            self.people_bar.rebuild()
+            self.apply_filter()
+            self.status.setText("Reconocer caras, apagado: no se calcularán más. Lo ya guardado se borra en "
+                                "⚙ › Privacidad › «Borrar datos de caras».")
+            return
+        model_dir = os.path.join(CFG_DIR, "modelos")
+
+        def job():
+            if self._setup_faces(model_dir):
+                self.models_status.emit("Reconocer caras, encendido.")
+                self.faces_ready.emit()  # busca las caras de la sesión abierta, si la hay
+            else:
+                self.models_status.emit("No se pudo cargar el modelo de personas: " + E.FACES.get("error", ""))
+
+        threading.Thread(target=job, daemon=True).start()
+        self.people_bar.rebuild()
+
+    def forget_faces(self):
+        """Borra los datos de caras: vectores de esta sesión, sus nombres (personas.json) y personas conocidas."""
+        import people as PE
+        n_ph = sum(1 for p in self.photos if p.people)
+        known = os.path.exists(PE.library_path())
+        if QMessageBox.question(
+                self, "Borrar datos de caras",
+                f"Se borrarán las caras para reconocer personas de esta sesión ({n_ph} fotos), los nombres que "
+                f"les pusiste y {'todas las personas conocidas de otras sesiones' if known else 'nada más'}.\n\n"
+                "Las fotos, los recortes y la revisión no se tocan. No se puede deshacer. ¿Borrar?") \
+                != QMessageBox.Yes:
+            return
+        E.forget_faces(self.photos)
+        msgs = []
+        try:
+            if self.out_dir():
+                wd = work_dir(self.out_dir())
+                if n_ph and os.path.isdir(wd):
+                    E.save_session(self.photos, self.settings(), wd)
+                PE.forget_session(wd)
+            if PE.forget_all():
+                msgs.append("personas conocidas")
+        except OSError as e:
+            return self.status.setText(f"No se pudo borrar todo: {e}")
+        self.people_bar.rebuild()
+        self.apply_filter()
+        self.status.setText(f"Datos de caras borrados ({n_ph} fotos" + (", " + ", ".join(msgs) if msgs else "")
+                            + ").")
 
     def on_style_changed(self, name):
         if name == S.AUTO:
@@ -1978,7 +2068,7 @@ class Main(QMainWindow):
         return pm
 
     def visible(self, ph: E.Photo) -> bool:
-        return {"all": True, "keep": ph.keep, "drop": not ph.keep and bool(ph.thumb or ph.error),
+        return {"all": True, "keep": ph.keep, "fav": ph.fav, "drop": not ph.keep and bool(ph.thumb or ph.error),
                 "warn": bool(ph.warn)}[self.filter] and self.people_bar.match(ph)
 
     def set_filter(self, key):
@@ -2008,8 +2098,10 @@ class Main(QMainWindow):
         warn = sum(1 for p in done if p.warn)
         for c in (self.chip_keep, self.chip_drop, self.chip_warn):
             c.hide()
-        n = {"all": len(self.photos), "keep": keep, "drop": len(done) - keep, "warn": warn}
-        for k, t in (("all", "Todas"), ("keep", "Para editar"), ("drop", "Descartadas"), ("warn", "Avisos")):
+        fav = sum(1 for p in done if p.fav)
+        n = {"all": len(self.photos), "keep": keep, "fav": fav, "drop": len(done) - keep, "warn": warn}
+        for k, t in (("all", "Todas"), ("keep", "Para editar"), ("fav", "★"), ("drop", "Descartadas"),
+                     ("warn", "Avisos")):
             self.seg_btn[k].setText(f"{t}  {n[k]}" if self.photos else t)
         self.update_steps()
 
@@ -2311,6 +2403,17 @@ class Main(QMainWindow):
         self.grid.viewport().update()
         self.b_ex.setEnabled(any(p.keep for p in self.photos))
 
+    def set_fav(self, on: bool):
+        """Favorita (★, F): no cambia si se exporta; sirve para filtrar y llega al XMP con 5 estrellas."""
+        ph = self.cur
+        if not ph or ph.error or not ph.thumb or self.worker:
+            return
+        ph.fav = bool(on)
+        self.refresh_counts()
+        self.apply_filter()
+        self.grid.viewport().update()
+        self.save_review()
+
     # ---------------------------------------------------------- acciones
     def busy(self, on: bool):
         self.b_an.setEnabled(not on)
@@ -2452,7 +2555,7 @@ class Main(QMainWindow):
 
     def find_faces(self):
         """Busca las caras para reconocer personas en las fotos analizadas con una versión anterior."""
-        if self.worker or not E.FACES["ready"]:
+        if self.worker or not (E.FACES["ready"] and E.faces_enabled()):
             return
         self.run(Worker("faces", self.photos, self.settings(), self.src.text().strip(), self.out_dir()))
 
@@ -3396,7 +3499,13 @@ def selftest() -> int:
         v = PE._unit(np.ones((1, 128), np.float32))
         for p_ in ps[:2]:
             p_.people = {"v": 1, "b": [[0.1, 0.1, 0.3, 0.3, 80, 0.95, 200]], "e": PE.encode(v)}
+        faces_before = E.faces_enabled()
+        E.enable_faces(False)  # apagado (por defecto): el panel no se usa aunque haya caras guardadas
         m.people_bar.rebuild()
+        assert m.people_bar.people is None
+        E.enable_faces(True)
+        m.people_bar.rebuild()
+        E.enable_faces(faces_before)
         assert m.people_bar.people is not None and len(m.people_bar.people.groups()) == 1
         m.people_bar._toggle(m.people_bar.people.groups()[0], True)
         assert sum(not m.grid.item(i).isHidden() for i in range(m.grid.count())) == 2
@@ -3633,6 +3742,43 @@ def selftest() -> int:
         assert len(csaved["moments"]) >= 10 and csaved["participants"][0]["minor"]
         cv.undo()
         assert not cv.doc["participants"] and cv.tables["moments"][0].t.rowCount() == len(cdoc["moments"])
+        # SPORTS STUDIO: sin el complemento no entra; con todo, un club con plantilla CSV (dorsal repetido y
+        # menores), un partido con su sesión de Events, caras que no se encienden, guardar y deshacer
+        import sports.model as SPM
+        import sports.store as SPS
+        denied.clear()
+        sh._entitlements = lambda: EN.Entitlements({"environment.events.access": None})
+        sh.switch("ws:sports")
+        assert sh.env != "ws:sports" and denied and "SPORTS STUDIO" in denied[0]
+        sh._entitlements = lambda: EN.Entitlements(None)
+        sh.switch("ws:sports")
+        spv = sh.stack.currentWidget()
+        assert sh.env == "ws:sports" and spv is sh._ws_views()["ws:sports"]
+        spv.cfg = os.path.join(d, "cfg")
+        spv.qs = QSettings(os.path.join(d, "sports.ini"), QSettings.IniFormat)
+        smsgs = []
+        spv._info, spv._ask = smsgs.append, (lambda text: True)
+        spv._run_import_dialog = lambda dlg: dlg.plan is not None
+        spv.create_club("CD Prueba", "club", ["futbol"])
+        spcsv = os.path.join(d, "plantilla.csv")
+        with open(spcsv, "w", encoding="utf-8") as f:
+            f.write("Nombre;Apellidos;Dorsal;Equipo;Año\nAna;López;10;Infantil A;2013\nLeo;Ruiz;10;Infantil A;2012\n")
+        spv.import_roster(spcsv)
+        assert len(spv.doc["athletes"]) == 2 and all(a["minor"] for a in spv.doc["athletes"])
+        assert "dorsal 10" in spv.p_warn.text() and spv.doc["teams"][0]["name"] == "Infantil A"
+        spe = SPM.add(spv.doc, "events", rival="CF Rival", teams=[spv.doc["teams"][0]["id"]])
+        spv._changed("Evento")
+        spv._refresh_all(select={"events": spe["id"]})
+        spv.link_session(d, who="")
+        assert spv.t_sess.rowCount() == 1 and int(spv.t_sess.item(0, 2).text()) >= 1
+        spv.c_faces.setChecked(True)
+        assert not spv.doc["privacy"]["face_recognition"] and "aceptado todos" in smsgs[-1]
+        for i in range(spv.nav.count()):
+            spv.nav.setCurrentRow(i)
+        spv.save_now()
+        assert len(SPS.STORE.load(spv.cfg, spv.doc["id"])["events"][0]["sessions"]) == 1
+        spv.undo()
+        assert not spv.doc["events"][0]["sessions"]
         sh.switch(ENV_EVENTS)
         assert sh.stack.currentWidget() is sh.events
         # licencias: sin red ni licencia (el build no tiene clave); solo que el módulo y sus diálogos cargan

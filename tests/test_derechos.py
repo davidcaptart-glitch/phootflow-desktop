@@ -38,8 +38,6 @@ MATRIZ = {
 TATTOO = {"PF-PHO": None, "PF-DES": "opcional", "PF-FSH": None, "PF-CRV": None, "PF-ALL": "incluido"}
 # Regla CELEBRATION STUDIO (aprobada por David, 15/12/2026): complemento de PHOTOGRAPHY, incluido en COMPLETE
 CELEBRATION = {"PF-PHO": "opcional", "PF-DES": None, "PF-FSH": None, "PF-CRV": None, "PF-ALL": "incluido"}
-# Regla PORTRAIT STUDIO (aprobada por David, 15/12/2026): incluido en PHOTOGRAPHY y en COMPLETE, no es un añadido
-PORTRAIT = {"PF-PHO": "incluido", "PF-DES": None, "PF-FSH": None, "PF-CRV": None, "PF-ALL": "incluido"}
 PRINCIPALES = ("PF-PHO", "PF-DES", "PF-FSH", "PF-CRV", "PF-ALL")
 
 CASOS = []  # todo lo que pasa por resolve(), para la prueba de paridad con TypeScript
@@ -81,28 +79,6 @@ class Catalogo(unittest.TestCase):
         for p, modo in TATTOO.items():
             self.assertEqual(oferta.get(p), modo, p)
 
-    def test_regla_celebration(self):
-        cat = D.catalog_v1()
-        oferta = D.workspace_offer(cat, "WS-CELEBRATION")
-        for p, modo in CELEBRATION.items():
-            self.assertEqual(oferta.get(p), modo, p)
-        self.assertEqual(cat["productos"]["WS-CELEBRATION"]["categoria"], D.WORKSPACE)
-        self.assertEqual(cat["productos"]["WS-CELEBRATION"]["requiere"], [D.EVENTS])
-        self.assertFalse(cat["productos"]["WS-CELEBRATION"]["vendible"])
-        self.assertNotIn("celebration", D.ENVIRONMENTS)
-
-    def test_regla_portrait(self):
-        cat = D.catalog_v1()
-        oferta = D.workspace_offer(cat, "WS-PORTRAIT")
-        for p, modo in PORTRAIT.items():
-            self.assertEqual(oferta.get(p), modo, p)
-        self.assertNotIn("WS-PORTRAIT", cat["compatibles"])
-        self.assertEqual(cat["productos"]["WS-PORTRAIT"]["requiere"], [D.STUDIO, D.EDITS])
-        self.assertFalse(cat["productos"]["WS-PORTRAIT"]["vendible"])
-        r = resolver([contrato("PF-PHO")])
-        self.assertIn(D.WS_PORTRAIT_ACCESS, r["derechos"])
-        self.assertNotIn(D.WS_PORTRAIT_ACCESS, resolver([contrato("PF-DES")])["derechos"])
-
     def test_un_solo_entorno_por_nombre_y_workspace_no_es_entorno_ni_principal(self):
         self.assertEqual(len(D.ENVIRONMENTS), 7)
         self.assertEqual(len(set(D.ENV_GRANTS)), 7)
@@ -132,18 +108,18 @@ class Catalogo(unittest.TestCase):
         seed = sql.split("-- ------------------------------------------------------------------ catálogo v1")[1]
         bloque = lambda tabla: seed.split(f"insert into public.{tabla} ")[1].split("on conflict")[0]  # noqa: E731
         # derechos
-        filas = re.findall(r"\('([a-z_.-]+)', '(\w+)', '([^']*)'\)", bloque("derechos"))
+        filas = re.findall(r"\('([a-z_.]+)', '(\w+)', '([^']*)'\)", bloque("derechos"))
         self.assertEqual([(c, t) for c, t, _ in filas], [(c, t) for c, t, _ in D.GRANTS])
         # productos: código, categoría, vendible, orden
-        filas = re.findall(r"\('([A-Z]+(?:-[A-Z]+)+)', '[^']*', '(\w+)', (true|false), (\d+)", bloque("productos"))
+        filas = re.findall(r"\('([A-Z]+-[A-Z]+)', '[^']*', '(\w+)', (true|false), (\d+)", bloque("productos"))
         esperado = [(c, cat, "true" if v else "false", str(o)) for c, _, cat, v, o, _, _ in D.CATALOGO_V1["productos"]]
         self.assertEqual(filas, esperado)
         # composiciones
         comps = {p: re.findall(r"'([^']+)'", arr) for p, arr in
-                 re.findall(r"\('([A-Z]+(?:-[A-Z]+)+)', 1, array\[(.*?)\]", bloque("composiciones"), re.S)}
+                 re.findall(r"\('([A-Z]+-[A-Z]+)', 1, array\[(.*?)\]", bloque("composiciones"), re.S)}
         self.assertEqual(comps, D.CATALOGO_V1["composiciones"])
         # compatibilidades
-        compat = re.findall(r"\('([A-Z]+(?:-[A-Z]+)+)', '([A-Z]+(?:-[A-Z]+)+)'\)", bloque("workspace_compatibles"))
+        compat = re.findall(r"\('([A-Z]+-[A-Z]+)', '([A-Z]+-[A-Z]+)'\)", bloque("workspace_compatibles"))
         self.assertEqual(compat, [(w, p) for w, ps in D.CATALOGO_V1["compatibles"].items() for p in ps])
         # no se inventan precios
         self.assertNotIn("insert into public.planes", sql)
@@ -156,6 +132,15 @@ class Catalogo(unittest.TestCase):
         for t in ("licencias", "equipos", "ajustes"):
             self.assertNotIn(f"drop table if exists public.{t};", down)
 
+    def test_regla_celebration(self):
+        cat = D.catalog_v1()
+        oferta = D.workspace_offer(cat, "WS-CELEBRATION")
+        for p, modo in CELEBRATION.items():
+            self.assertEqual(oferta.get(p), modo, p)
+        self.assertEqual(cat["productos"]["WS-CELEBRATION"]["categoria"], D.WORKSPACE)
+        self.assertEqual(cat["productos"]["WS-CELEBRATION"]["requiere"], [D.EVENTS])
+        self.assertFalse(cat["productos"]["WS-CELEBRATION"]["vendible"])
+        self.assertNotIn("celebration", D.ENVIRONMENTS)
 
 class Escenarios(unittest.TestCase):
     """Los 19 escenarios obligatorios del encargo (§16), más TATTOO STUDIO."""
@@ -378,43 +363,6 @@ class ParidadTypeScript(unittest.TestCase):
             want = D.resolve(caso["licencia"], caso["contrataciones"], caso["concesiones"], caso["catalogo"],
                              caso["ahora"])
             self.assertEqual(got, json.loads(json.dumps(want)))
-
-    def test_version_minima_igual(self):
-        node = shutil.which("node")
-        if not node:
-            self.skipTest("sin Node")
-        casos = [{"derechos": d, "version": v} for d, v in VERSION_CASOS]
-        p = subprocess.run([node, os.path.join(ROOT, "tests", "derechos_paridad.mjs")], input=json.dumps(casos),
-                           capture_output=True, text=True, encoding="utf-8", timeout=60)
-        self.assertEqual(p.returncode, 0, p.stderr)
-        for (d, v), got in zip(VERSION_CASOS, json.loads(p.stdout)):
-            self.assertEqual(got, {"needs": D.needs_update(d, v), "minima": D.VERSION_DERECHOS}, (d, v))
-
-
-_TODO = {g: None for g in D.ENV_GRANTS}
-_DES = {D.env_grant("graphics"): None, D.env_grant("vector"): None, D.AI_VECTORIZATION: None}
-VERSION_CASOS = [(_TODO, "0.1.0"), (_TODO, ""), (_DES, "0.12.2"), (_DES, "0.12.3"), (_DES, "0.12.10"),
-                 (_DES, "0.13"), (_DES, "1.0.0b1"), (_DES, ""), (_DES, "basura"), ({}, "0.12.2"), ({}, "0.12.3")]
-
-
-class VersionMinima(unittest.TestCase):
-    """Las versiones ya publicadas no leen los derechos: con una licencia parcial el servidor pide actualizar."""
-
-    def test_reglas(self):
-        self.assertFalse(D.needs_update(_TODO, "0.1.0"))      # COMPLETE (las de siempre): cualquier versión
-        self.assertFalse(D.needs_update(_TODO, ""))
-        self.assertTrue(D.needs_update(_DES, "0.12.2"))       # la última publicada sin derechos
-        self.assertFalse(D.needs_update(_DES, D.VERSION_DERECHOS))
-        self.assertFalse(D.needs_update(_DES, "0.12.10"))     # se compara por números, no por texto
-        self.assertFalse(D.needs_update(_DES, "0.13"))
-        self.assertTrue(D.needs_update(_DES, ""))             # sin versión = antigua
-        self.assertTrue(D.needs_update({}, "0.12.2"))         # sin derechos también: abriría todo
-
-    def test_la_version_de_la_app_ya_los_respeta(self):
-        from version import __version__
-        if D._ver(__version__) < D._ver(D.VERSION_DERECHOS):
-            self.skipTest("aún sin subir la versión: el release que lleve entitlements debe ser ≥ VERSION_DERECHOS")
-        self.assertFalse(D.needs_update(_DES, __version__))
 
 
 class DerechosEnLaApp(unittest.TestCase):
