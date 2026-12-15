@@ -147,7 +147,8 @@ insert into public.derechos (codigo, tipo, descripcion) values
     ('ai.vectorization', 'funcion', 'Vectorizar con el AI Core'),
     ('production.preflight', 'funcion', 'Preflight y salidas de imprenta del motor de producción'),
     ('workspace.tattoo.access', 'workspace', 'Entrar en TATTOO STUDIO'),
-    ('workspace.celebration.access', 'workspace', 'Entrar en CELEBRATION STUDIO')
+    ('workspace.celebration.access', 'workspace', 'Entrar en CELEBRATION STUDIO'),
+    ('workspace.product.access', 'workspace', 'Entrar en PRODUCT STUDIO')
 on conflict (codigo) do nothing;
 
 insert into public.productos (codigo, nombre, categoria, vendible, orden, requiere, descripcion) values
@@ -166,7 +167,10 @@ insert into public.productos (codigo, nombre, categoria, vendible, orden, requie
      'Especialización para tatuadores sobre Graphics y Vector.'),
     ('WS-CELEBRATION', 'CELEBRATION STUDIO', 'workspace', false, 120,
      array['environment.events.access'],
-     'Especialización para bodas, bautizos, comuniones y celebraciones sobre Events.')
+     'Especialización para bodas, bautizos, comuniones y celebraciones sobre Events.'),
+    ('WS-PRODUCT', 'PRODUCT STUDIO', 'workspace', false, 170,
+     array['environment.studio.access', 'environment.edits.access'],
+     'Fotografía y producción visual de producto (fondos, escenas, ecommerce) sobre Studio y Edits.')
 on conflict (codigo) do nothing;
 
 insert into public.composiciones (producto, version, derechos, nota) values
@@ -181,14 +185,17 @@ insert into public.composiciones (producto, version, derechos, nota) values
     ('PF-ALL', 1, array['environment.events.access', 'environment.studio.access', 'environment.edits.access',
                         'environment.graphics.access', 'environment.vector.access', 'environment.fashion.access',
                         'environment.flow.access', 'ai.enhance', 'ai.vectorization', 'production.preflight',
-                        'workspace.tattoo.access', 'workspace.celebration.access'], 'catálogo v1'),
+                        'workspace.tattoo.access', 'workspace.celebration.access', 'workspace.product.access'],
+     'catálogo v1'),
     ('WS-TATTOO', 1, array['workspace.tattoo.access'], 'catálogo v1'),
-    ('WS-CELEBRATION', 1, array['workspace.celebration.access'], 'catálogo v1')
+    ('WS-CELEBRATION', 1, array['workspace.celebration.access'], 'catálogo v1'),
+    ('WS-PRODUCT', 1, array['workspace.product.access'], 'catálogo v1')
 on conflict (producto, version) do nothing;
 
 insert into public.workspace_compatibles (workspace, producto) values
     ('WS-TATTOO', 'PF-DES'),
-    ('WS-CELEBRATION', 'PF-PHO')
+    ('WS-CELEBRATION', 'PF-PHO'),
+    ('WS-PRODUCT', 'PF-PHO')
 on conflict do nothing;
 
 -- ------------------------------------------------------------------ clientes actuales

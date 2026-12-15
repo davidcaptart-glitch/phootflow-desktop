@@ -3551,6 +3551,35 @@ def selftest() -> int:
         tv.close_designer()
         assert sh.stack.indexOf(sh.vector) >= 0 and tv.pages.currentIndex() == 1
         assert tv.d_list.count() == 1 and tv.s_list.count() >= 14
+        # PRODUCT STUDIO: sin el complemento no entra; con él, proyecto, foto copiada a Originales y abrir en Studio
+        import product.model as PRM
+        import product.store as PRS
+        denied.clear()
+        sh._entitlements = lambda: EN.Entitlements({"environment.studio.access": None,
+                                                    "environment.edits.access": None})
+        sh.switch("ws:product")
+        assert sh.env != "ws:product" and denied and "PRODUCT STUDIO" in denied[0]
+        sh._entitlements = lambda: EN.Entitlements(None)
+        sh.switch("ws:product")
+        pv = sh.stack.currentWidget()
+        assert sh.env == "ws:product" and pv is sh._ws_views()["ws:product"]
+        pv.cfg = os.path.join(d, "cfg")
+        pv.qs = QSettings(os.path.join(d, "product.ini"), QSettings.IniFormat)
+        ppj = PRS.create(pv.cfg, "Catálogo de prueba", os.path.join(d, "producto"), "cosmetica")
+        pv._set_doc(ppj)
+        pprod = PRM.add_product(pv.doc, "Sérum 30 ml", sku="SR-30")
+        pim = PRM.import_photos(pv.doc, pprod["id"], [os.path.join(d, "t0.jpg")])
+        assert len(pim) == 1 and os.path.isfile(PRM.image_path(pv.doc, pim[0]))
+        assert os.path.isfile(os.path.join(d, "t0.jpg"))   # el de partida no se toca
+        pv._changed("Importar")
+        pv._refresh_products(pprod["id"])
+        pv.im_list.setCurrentRow(0)
+        pv.open_image("studio")
+        assert sh.env == ENV_STUDIO
+        assert PRS.STORE.load(pv.cfg, ppj["id"])["products"][0]["sku"] == "SR-30"
+        sh.switch("ws:product")
+        pv.undo()
+        assert not pv.doc["products"]   # producto y foto, en un solo paso
         # H4: la misma puerta para los 7 entornos (workspaces.gate)
         import derechos as D_
         cat1 = D_.catalog_v1()

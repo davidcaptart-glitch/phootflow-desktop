@@ -548,6 +548,21 @@ python -m unittest discover -s tests   # 516 pruebas, sin fotos reales ni red
   desde un proyecto), `celebration/store.py` (`ProjectStore`; duplicar no copia consentimientos ni `privado/`) y
   `celebration/view.py` (`CelebrationView`: Panel, Evento, Cronología, Personas, Grupos y fotos, Privacidad, con
   `RecordDialog`/`RecordTable` comunes; avisos por `_info`/`_ask`). Pruebas en `tests/test_celebration.py`.
+- `product/` — **PRODUCT STUDIO** (WS-PRODUCT: complemento de PF-PHO, incluido en PF-ALL, `vendible = false`;
+  exige studio + edits). Auditoría, arquitectura, decisiones y roadmap en 9 fases en
+  `docs/product_studio_arquitectura.md` (la escena = documento de Edits con capas nuevas; luz de escena común;
+  la capa del producto nunca la toca la IA). Fase 1 hecha: `product/model.py` (proyecto `.pfproduct`: marca,
+  cliente, colección, categoría, **carpeta de fotos** `folder` elegida por el usuario; productos con SKU, atributos
+  `[[clave, valor]]`, variantes, etiquetas e imágenes por referencia con papel `ROLES` —una sola principal—,
+  origen `ORIGINS` —solo photo/edited son documentales—, variante y ángulo; `import_photos` **copia** a
+  `<folder>/Originales/<producto>/` sin pisar ni repetir y sin tocar el de partida; `rel` + `rebase` si la carpeta se
+  mueve; `edit_state` = ajustes de Studio / capas de Edits junto a la foto; `pipeline`; `products_table` para
+  `flow_merge`), `product/store.py` (`ProjectStore` en `%APPDATA%\PhootFlow\product`; borrar no toca las fotos),
+  `product/profiles.py` + `assets/product/categorias.json` (20 categorías como datos: proporciones, tomas,
+  flujos de fotografía, escenas, luces, `preflight`; las del usuario en `product\categorias\<id>.json` mandan por id
+  y conservan claves desconocidas), `product/thumbs.py` y `product/view.py` (`ProductView`: Panel, Productos —abrir
+  una foto en Studio o Edits con `open_from_flow`—, Categorías; Fondos y escenas, Iluminación, Ecommerce,
+  Variantes, 3D y Catálogos se ven pero no se pulsan). Pruebas en `tests/test_product.py`.
 - `.github/workflows/build.yml` — en etiquetas `v*`: pruebas, PyInstaller, selftest del .exe, zip de código,
   sumas y release.
 

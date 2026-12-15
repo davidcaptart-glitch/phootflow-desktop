@@ -34,7 +34,8 @@ FEATURES = (AI_ENHANCE, AI_VECTORIZATION, PRODUCTION_PREFLIGHT)
 
 WS_TATTOO_ACCESS = "workspace.tattoo.access"
 WS_CELEBRATION_ACCESS = "workspace.celebration.access"
-WORKSPACE_GRANTS = (WS_TATTOO_ACCESS, WS_CELEBRATION_ACCESS)
+WS_PRODUCT_ACCESS = "workspace.product.access"
+WORKSPACE_GRANTS = (WS_TATTOO_ACCESS, WS_CELEBRATION_ACCESS, WS_PRODUCT_ACCESS)
 
 # (código, tipo, descripción): lo mismo que siembra la migración en la tabla `derechos`
 GRANTS = (
@@ -44,12 +45,13 @@ GRANTS = (
     (PRODUCTION_PREFLIGHT, "funcion", "Preflight y salidas de imprenta del motor de producción"),
     (WS_TATTOO_ACCESS, "workspace", "Entrar en TATTOO STUDIO"),
     (WS_CELEBRATION_ACCESS, "workspace", "Entrar en CELEBRATION STUDIO"),
+    (WS_PRODUCT_ACCESS, "workspace", "Entrar en PRODUCT STUDIO"),
 )
 
 # Información para «Tu licencia» y para ofrecer ampliaciones. Nunca para autorizar.
 PRODUCT_INFO = {"PF-PHO": "product.photography", "PF-DES": "product.design", "PF-FSH": "product.fashion",
                 "PF-CRV": "product.creative", "PF-ALL": "product.complete", "WS-TATTOO": "workspace.tattoo",
-                "WS-CELEBRATION": "workspace.celebration"}
+                "WS-CELEBRATION": "workspace.celebration", "WS-PRODUCT": "workspace.product"}
 
 PRINCIPAL, WORKSPACE, SERVICIO = "principal", "workspace", "servicio"
 
@@ -76,18 +78,22 @@ CATALOGO_V1 = {
         # fase 1 de 8 (docs/celebration_studio_arquitectura.md): aún no se vende
         ("WS-CELEBRATION", "CELEBRATION STUDIO", WORKSPACE, False, 120, [EVENTS],
          "Especialización para bodas, bautizos, comuniones y celebraciones sobre Events."),
+        # fase 1 de 9 (docs/product_studio_arquitectura.md): aún no se vende
+        ("WS-PRODUCT", "PRODUCT STUDIO", WORKSPACE, False, 170, [STUDIO, EDITS],
+         "Fotografía y producción visual de producto (fondos, escenas, ecommerce) sobre Studio y Edits."),
     ],
     "composiciones": {
         "PF-PHO": _PHO,
         "PF-DES": _DES,
         "PF-FSH": [FASHION, *_DES, PRODUCTION_PREFLIGHT],
         "PF-CRV": [*_DES, FLOW, PRODUCTION_PREFLIGHT],
-        "PF-ALL": [*ENV_GRANTS, *FEATURES, WS_TATTOO_ACCESS, WS_CELEBRATION_ACCESS],
+        "PF-ALL": [*ENV_GRANTS, *FEATURES, WS_TATTOO_ACCESS, WS_CELEBRATION_ACCESS, WS_PRODUCT_ACCESS],
         "WS-TATTOO": [WS_TATTOO_ACCESS],
         "WS-CELEBRATION": [WS_CELEBRATION_ACCESS],
+        "WS-PRODUCT": [WS_PRODUCT_ACCESS],
     },
     # dónde se puede comprar un workspace como añadido (lo incluido va en la composición del producto)
-    "compatibles": {"WS-TATTOO": ["PF-DES"], "WS-CELEBRATION": ["PF-PHO"]},
+    "compatibles": {"WS-TATTOO": ["PF-DES"], "WS-CELEBRATION": ["PF-PHO"], "WS-PRODUCT": ["PF-PHO"]},
 }
 
 

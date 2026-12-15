@@ -1,0 +1,902 @@
+{
+ "schema": 1,
+ "categories": [
+  {
+   "id": "cosmetica",
+   "name": "Cosmética",
+   "ratios": [
+    [
+     1,
+     1
+    ],
+    [
+     4,
+     5
+    ]
+   ],
+   "shots": [
+    "principal",
+    "secundaria",
+    "detalle",
+    "uso",
+    "caracteristicas"
+   ],
+   "workflows": [
+    "fondo_blanco",
+    "publicitaria",
+    "detalle",
+    "macro",
+    "premium"
+   ],
+   "scenes": [
+    "minimal",
+    "beauty",
+    "glass",
+    "natural"
+   ],
+   "lighting": [
+    "difusa_envolvente",
+    "rim",
+    "degradado_fondo"
+   ],
+   "preflight": {
+    "min_long_px": 2000,
+    "fill_min": 60,
+    "fill_max": 85,
+    "background": "white"
+   },
+   "notes": "Envases con texto: la etiqueta tiene que leerse. Cuidado con los reflejos en cristal y metal."
+  },
+  {
+   "id": "perfumeria",
+   "name": "Perfumería",
+   "ratios": [
+    [
+     4,
+     5
+    ],
+    [
+     1,
+     1
+    ],
+    [
+     2,
+     3
+    ]
+   ],
+   "shots": [
+    "principal",
+    "secundaria",
+    "detalle",
+    "promocional"
+   ],
+   "workflows": [
+    "publicitaria",
+    "premium",
+    "fondo_blanco"
+   ],
+   "scenes": [
+    "luxury",
+    "glass",
+    "dark_studio",
+    "cinematic"
+   ],
+   "lighting": [
+    "contraluz",
+    "rim",
+    "dura_lateral"
+   ],
+   "preflight": {
+    "min_long_px": 2400,
+    "fill_min": 50,
+    "fill_max": 80,
+    "background": "any"
+   },
+   "notes": "El cristal se define con contraluz y bordes: no recortar los reflejos del frasco."
+  },
+  {
+   "id": "joyeria",
+   "name": "Joyería",
+   "ratios": [
+    [
+     1,
+     1
+    ],
+    [
+     4,
+     5
+    ]
+   ],
+   "shots": [
+    "principal",
+    "secundaria",
+    "detalle",
+    "escala",
+    "uso"
+   ],
+   "workflows": [
+    "fondo_blanco",
+    "macro",
+    "detalle",
+    "premium"
+   ],
+   "scenes": [
+    "luxury",
+    "minimal",
+    "dark_studio"
+   ],
+   "lighting": [
+    "difusa_envolvente",
+    "destellos"
+   ],
+   "preflight": {
+    "min_long_px": 2400,
+    "fill_min": 55,
+    "fill_max": 85,
+    "background": "white",
+    "sharp_min": 0.6
+   },
+   "notes": "Piezas pequeñas: macro con apilado de enfoque si hace falta. Brillo controlado, sin quemar el metal."
+  },
+  {
+   "id": "relojeria",
+   "name": "Relojería",
+   "ratios": [
+    [
+     1,
+     1
+    ],
+    [
+     4,
+     5
+    ],
+    [
+     4,
+     3
+    ]
+   ],
+   "shots": [
+    "principal",
+    "secundaria",
+    "detalle",
+    "escala",
+    "caracteristicas"
+   ],
+   "workflows": [
+    "premium",
+    "detalle",
+    "macro",
+    "fondo_blanco"
+   ],
+   "scenes": [
+    "luxury",
+    "dark_studio",
+    "metallic"
+   ],
+   "lighting": [
+    "dura_lateral",
+    "rim",
+    "degradado_fondo"
+   ],
+   "preflight": {
+    "min_long_px": 2400,
+    "fill_min": 55,
+    "fill_max": 85,
+    "background": "any",
+    "sharp_min": 0.6
+   },
+   "notes": "La esfera y la hora de presentación (10:10) se respetan tal cual se fotografiaron."
+  },
+  {
+   "id": "electronica",
+   "name": "Electrónica",
+   "ratios": [
+    [
+     1,
+     1
+    ],
+    [
+     4,
+     3
+    ],
+    [
+     16,
+     9
+    ]
+   ],
+   "shots": [
+    "principal",
+    "secundaria",
+    "detalle",
+    "caracteristicas",
+    "escala",
+    "comparativa"
+   ],
+   "workflows": [
+    "fondo_blanco",
+    "catalogo",
+    "publicitaria"
+   ],
+   "scenes": [
+    "futuristic",
+    "minimal",
+    "tech"
+   ],
+   "lighting": [
+    "difusa_envolvente",
+    "rim",
+    "luz_color"
+   ],
+   "preflight": {
+    "min_long_px": 2000,
+    "fill_min": 60,
+    "fill_max": 85,
+    "background": "white"
+   },
+   "notes": "Pantallas: el contenido que se muestre tiene que ser real o estar rotulado como simulado."
+  },
+  {
+   "id": "alimentacion",
+   "name": "Alimentación",
+   "ratios": [
+    [
+     1,
+     1
+    ],
+    [
+     4,
+     5
+    ],
+    [
+     4,
+     3
+    ]
+   ],
+   "shots": [
+    "principal",
+    "secundaria",
+    "detalle",
+    "uso"
+   ],
+   "workflows": [
+    "lifestyle",
+    "publicitaria",
+    "fondo_blanco"
+   ],
+   "scenes": [
+    "natural",
+    "organic",
+    "editorial"
+   ],
+   "lighting": [
+    "lateral_suave",
+    "contraluz"
+   ],
+   "preflight": {
+    "min_long_px": 2000,
+    "fill_min": 50,
+    "fill_max": 85,
+    "background": "any"
+   },
+   "notes": "No cambiar el aspecto del alimento (color, frescura, ración) respecto a la foto."
+  },
+  {
+   "id": "bebidas",
+   "name": "Bebidas",
+   "ratios": [
+    [
+     4,
+     5
+    ],
+    [
+     2,
+     3
+    ],
+    [
+     1,
+     1
+    ]
+   ],
+   "shots": [
+    "principal",
+    "secundaria",
+    "detalle",
+    "promocional"
+   ],
+   "workflows": [
+    "publicitaria",
+    "fondo_blanco",
+    "premium"
+   ],
+   "scenes": [
+    "glass",
+    "cinematic",
+    "color_pop",
+    "natural"
+   ],
+   "lighting": [
+    "contraluz",
+    "rim",
+    "destellos"
+   ],
+   "preflight": {
+    "min_long_px": 2000,
+    "fill_min": 45,
+    "fill_max": 80,
+    "background": "any"
+   },
+   "notes": "Gotas, hielo y salpicaduras son elementos añadidos: se rotulan como composición."
+  },
+  {
+   "id": "calzado",
+   "name": "Calzado",
+   "ratios": [
+    [
+     1,
+     1
+    ],
+    [
+     4,
+     3
+    ],
+    [
+     3,
+     2
+    ]
+   ],
+   "shots": [
+    "principal",
+    "secundaria",
+    "detalle",
+    "uso",
+    "detalle"
+   ],
+   "workflows": [
+    "fondo_blanco",
+    "catalogo",
+    "lifestyle"
+   ],
+   "scenes": [
+    "minimal",
+    "urban",
+    "color_pop"
+   ],
+   "lighting": [
+    "difusa_envolvente",
+    "sombra_contacto"
+   ],
+   "preflight": {
+    "min_long_px": 2000,
+    "fill_min": 60,
+    "fill_max": 85,
+    "background": "white"
+   },
+   "notes": "Vista lateral del pie exterior como principal habitual; suela y talón como secundarias."
+  },
+  {
+   "id": "moda",
+   "name": "Moda",
+   "ratios": [
+    [
+     4,
+     5
+    ],
+    [
+     2,
+     3
+    ]
+   ],
+   "shots": [
+    "principal",
+    "secundaria",
+    "detalle",
+    "uso"
+   ],
+   "workflows": [
+    "fondo_blanco",
+    "catalogo",
+    "lifestyle",
+    "editorial"
+   ],
+   "scenes": [
+    "editorial",
+    "minimal",
+    "natural"
+   ],
+   "lighting": [
+    "difusa_envolvente",
+    "lateral_suave"
+   ],
+   "preflight": {
+    "min_long_px": 2000,
+    "fill_min": 60,
+    "fill_max": 90,
+    "background": "white"
+   },
+   "notes": "Prenda plana, maniquí invisible o con modelo: el color tiene que coincidir con la tela real."
+  },
+  {
+   "id": "accesorios",
+   "name": "Accesorios",
+   "ratios": [
+    [
+     1,
+     1
+    ],
+    [
+     4,
+     5
+    ]
+   ],
+   "shots": [
+    "principal",
+    "secundaria",
+    "detalle",
+    "escala",
+    "uso"
+   ],
+   "workflows": [
+    "fondo_blanco",
+    "detalle",
+    "lifestyle"
+   ],
+   "scenes": [
+    "minimal",
+    "luxury",
+    "natural"
+   ],
+   "lighting": [
+    "difusa_envolvente",
+    "rim"
+   ],
+   "preflight": {
+    "min_long_px": 2000,
+    "fill_min": 55,
+    "fill_max": 85,
+    "background": "white"
+   },
+   "notes": "Bolsos, gafas, cinturones: herrajes y costuras en los detalles."
+  },
+  {
+   "id": "mobiliario",
+   "name": "Mobiliario",
+   "ratios": [
+    [
+     4,
+     3
+    ],
+    [
+     3,
+     2
+    ],
+    [
+     1,
+     1
+    ]
+   ],
+   "shots": [
+    "principal",
+    "secundaria",
+    "detalle",
+    "uso",
+    "escala"
+   ],
+   "workflows": [
+    "catalogo",
+    "lifestyle",
+    "fondo_blanco"
+   ],
+   "scenes": [
+    "interior",
+    "natural",
+    "minimal"
+   ],
+   "lighting": [
+    "ventana",
+    "ambiente"
+   ],
+   "preflight": {
+    "min_long_px": 2400,
+    "fill_min": 55,
+    "fill_max": 90,
+    "background": "any"
+   },
+   "notes": "Escala real: en un escenario la perspectiva y la altura de cámara tienen que coincidir."
+  },
+  {
+   "id": "decoracion",
+   "name": "Decoración",
+   "ratios": [
+    [
+     1,
+     1
+    ],
+    [
+     4,
+     5
+    ],
+    [
+     4,
+     3
+    ]
+   ],
+   "shots": [
+    "principal",
+    "secundaria",
+    "detalle",
+    "uso"
+   ],
+   "workflows": [
+    "lifestyle",
+    "fondo_blanco",
+    "catalogo"
+   ],
+   "scenes": [
+    "interior",
+    "natural",
+    "organic"
+   ],
+   "lighting": [
+    "ventana",
+    "lateral_suave"
+   ],
+   "preflight": {
+    "min_long_px": 2000,
+    "fill_min": 50,
+    "fill_max": 85,
+    "background": "any"
+   },
+   "notes": "Textura del material visible en un detalle."
+  },
+  {
+   "id": "herramientas",
+   "name": "Herramientas",
+   "ratios": [
+    [
+     1,
+     1
+    ],
+    [
+     4,
+     3
+    ]
+   ],
+   "shots": [
+    "principal",
+    "secundaria",
+    "detalle",
+    "caracteristicas",
+    "uso"
+   ],
+   "workflows": [
+    "fondo_blanco",
+    "catalogo",
+    "detalle"
+   ],
+   "scenes": [
+    "industrial",
+    "minimal"
+   ],
+   "lighting": [
+    "difusa_envolvente",
+    "dura_lateral"
+   ],
+   "preflight": {
+    "min_long_px": 2000,
+    "fill_min": 60,
+    "fill_max": 90,
+    "background": "white"
+   },
+   "notes": "Rótulos de potencia, medidas y homologaciones: nunca se retocan."
+  },
+  {
+   "id": "maquinaria",
+   "name": "Maquinaria",
+   "ratios": [
+    [
+     4,
+     3
+    ],
+    [
+     3,
+     2
+    ],
+    [
+     16,
+     9
+    ]
+   ],
+   "shots": [
+    "principal",
+    "secundaria",
+    "detalle",
+    "caracteristicas",
+    "escala"
+   ],
+   "workflows": [
+    "catalogo",
+    "publicitaria"
+   ],
+   "scenes": [
+    "industrial",
+    "tech"
+   ],
+   "lighting": [
+    "difusa_envolvente",
+    "ambiente"
+   ],
+   "preflight": {
+    "min_long_px": 2400,
+    "fill_min": 55,
+    "fill_max": 90,
+    "background": "any"
+   },
+   "notes": "Placas de características y seguridad tal cual."
+  },
+  {
+   "id": "industrial",
+   "name": "Productos industriales",
+   "ratios": [
+    [
+     1,
+     1
+    ],
+    [
+     4,
+     3
+    ]
+   ],
+   "shots": [
+    "principal",
+    "secundaria",
+    "detalle",
+    "caracteristicas"
+   ],
+   "workflows": [
+    "fondo_blanco",
+    "catalogo",
+    "detalle"
+   ],
+   "scenes": [
+    "industrial",
+    "minimal"
+   ],
+   "lighting": [
+    "difusa_envolvente"
+   ],
+   "preflight": {
+    "min_long_px": 2000,
+    "fill_min": 60,
+    "fill_max": 90,
+    "background": "white"
+   },
+   "notes": "Fichas técnicas: medidas y referencias del fabricante, no inventadas."
+  },
+  {
+   "id": "automocion",
+   "name": "Automoción",
+   "ratios": [
+    [
+     16,
+     9
+    ],
+    [
+     3,
+     2
+    ],
+    [
+     4,
+     3
+    ]
+   ],
+   "shots": [
+    "principal",
+    "secundaria",
+    "detalle",
+    "detalle",
+    "uso"
+   ],
+   "workflows": [
+    "publicitaria",
+    "premium",
+    "catalogo"
+   ],
+   "scenes": [
+    "cinematic",
+    "urban",
+    "dark_studio",
+    "metallic"
+   ],
+   "lighting": [
+    "rim",
+    "dura_lateral",
+    "degradado_fondo"
+   ],
+   "preflight": {
+    "min_long_px": 2400,
+    "fill_min": 50,
+    "fill_max": 90,
+    "background": "any"
+   },
+   "notes": "Pintura y llantas: reflejos coherentes con la escena."
+  },
+  {
+   "id": "deportes",
+   "name": "Deportes",
+   "ratios": [
+    [
+     1,
+     1
+    ],
+    [
+     4,
+     5
+    ],
+    [
+     4,
+     3
+    ]
+   ],
+   "shots": [
+    "principal",
+    "secundaria",
+    "detalle",
+    "uso"
+   ],
+   "workflows": [
+    "fondo_blanco",
+    "lifestyle",
+    "publicitaria"
+   ],
+   "scenes": [
+    "color_pop",
+    "urban",
+    "natural"
+   ],
+   "lighting": [
+    "dura_lateral",
+    "rim"
+   ],
+   "preflight": {
+    "min_long_px": 2000,
+    "fill_min": 55,
+    "fill_max": 85,
+    "background": "white"
+   },
+   "notes": "Producto en uso con deportista: derechos de imagen de las personas."
+  },
+  {
+   "id": "juguetes",
+   "name": "Juguetes",
+   "ratios": [
+    [
+     1,
+     1
+    ],
+    [
+     4,
+     3
+    ]
+   ],
+   "shots": [
+    "principal",
+    "secundaria",
+    "detalle",
+    "escala",
+    "uso",
+    "caracteristicas"
+   ],
+   "workflows": [
+    "fondo_blanco",
+    "catalogo",
+    "lifestyle"
+   ],
+   "scenes": [
+    "color_pop",
+    "playful",
+    "minimal"
+   ],
+   "lighting": [
+    "difusa_envolvente"
+   ],
+   "preflight": {
+    "min_long_px": 2000,
+    "fill_min": 55,
+    "fill_max": 85,
+    "background": "white"
+   },
+   "notes": "Edad recomendada y advertencias del envase tal cual. Escala con objetos de referencia."
+  },
+  {
+   "id": "sanitarios",
+   "name": "Productos sanitarios",
+   "ratios": [
+    [
+     1,
+     1
+    ],
+    [
+     4,
+     5
+    ]
+   ],
+   "shots": [
+    "principal",
+    "secundaria",
+    "detalle",
+    "caracteristicas"
+   ],
+   "workflows": [
+    "fondo_blanco",
+    "catalogo",
+    "detalle"
+   ],
+   "scenes": [
+    "minimal",
+    "clinical"
+   ],
+   "lighting": [
+    "difusa_envolvente"
+   ],
+   "preflight": {
+    "min_long_px": 2000,
+    "fill_min": 60,
+    "fill_max": 85,
+    "background": "white"
+   },
+   "notes": "Etiquetado regulado: textos, marcados y advertencias no se modifican."
+  },
+  {
+   "id": "otros",
+   "name": "Otros",
+   "ratios": [
+    [
+     1,
+     1
+    ],
+    [
+     4,
+     5
+    ],
+    [
+     4,
+     3
+    ]
+   ],
+   "shots": [
+    "principal",
+    "secundaria",
+    "detalle"
+   ],
+   "workflows": [
+    "fondo_blanco",
+    "catalogo",
+    "publicitaria",
+    "lifestyle"
+   ],
+   "scenes": [
+    "minimal"
+   ],
+   "lighting": [
+    "difusa_envolvente"
+   ],
+   "preflight": {
+    "min_long_px": 1600,
+    "fill_min": 50,
+    "fill_max": 90,
+    "background": "any"
+   },
+   "notes": "Perfil genérico."
+  }
+ ],
+ "workflows": {
+  "catalogo": "Fotografía de catálogo",
+  "publicitaria": "Fotografía publicitaria",
+  "detalle": "Fotografía de detalle",
+  "macro": "Fotografía macro",
+  "fondo_blanco": "Fondo blanco",
+  "lifestyle": "Lifestyle",
+  "premium": "Producto premium",
+  "editorial": "Editorial"
+ }
+}
