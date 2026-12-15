@@ -156,6 +156,16 @@ python -m unittest discover -s tests   # 516 pruebas, sin fotos reales ni red
   existe: `tests/test_academy_guides.py` comprueba que validan, que los JSON son los del generador, que los nombres de
   botón y menú están en el código y que las teclas de Graphics son las del registro. Al cambiar una función o una
   tecla que cite una guía, actualiza su guía.
+  C1 hecha (sin interfaz): recetas = pasos **declarativos** (`academy.recipe`: `{kind manual|assisted|automated, env,
+  action, params, text_md, confirm}`; nunca código). `validate` contra el registro (acción, su entorno, parámetros
+  con el esquema `Action.params`: type number/int/bool/str/choice, min, max, choices, required). Lo pedido no es lo
+  que se hace: `effective_kind`/`plan` rebajan (acción desconocida o gesto → manual; `disk`/`destructive` o documento
+  sin `undo="history"` → asistido; receta ni incluida ni propia y sin revisar → asistido; `confirm` → asistido).
+  `required_grants`, `envs_of`, `too_new`. Almacén: `academy\recetas\<id>\receta.json` (el id es la carpeta: se
+  comprueba), versiones anteriores `v<n>.json` (últimas `VERSIONS`), `restore_recipe_version`, `set_reviewed`,
+  `duplicate_recipe` (una sin revisar sigue sin revisar), `.pfrecipe` (al exportar no viaja `reviewed`; al importar,
+  «importada» y sin revisar), incluidas en `assets/academy/recetas/<id>.json`. Pruebas en
+  `tests/test_academy_recipes.py`.
 - `updater.py` — modos `exe` (sustituye el .exe con un .bat), `source` (descarga `PhootFlow-src.zip`,
   verifica SHA-256, copia encima, pip si cambió `requirements.txt`, reinicia) y `dev` (clon git: solo avisa).
 - `studio.py` / `studio_engine.py` — entorno **Studio** (tipo Lightroom): `StudioView` (biblioteca, lienzo con

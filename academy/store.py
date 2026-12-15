@@ -5,6 +5,9 @@
     tutoriales/<id>.json   fichas propias o importadas; una con el id de una incluida la sustituye
     categorias.json        categorías añadidas (o que cambian el nombre de una incluida)
     mi_aprendizaje.json    favoritos, «para luego», vistos, progreso e historial
+    recetas/<id>/receta.json   recetas propias o importadas (una con el id de una incluida la sustituye)
+    recetas/<id>/v<n>.json     versiones anteriores (las últimas `VERSIONS`)
+- Recetas incluidas: `assets/academy/recetas/<id>.json`.
 
 Escritura atómica (temporal + `os.replace`). Un JSON dañado se aparta (`.dañado-<fecha>`) y no tumba la biblioteca.
 """
@@ -12,14 +15,22 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import time
 
+import shutil
+
 from academy import model as M
+from academy import recipe as R
 
 ASSETS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets", "academy")
 EXT = ".json"
 FILE_EXT = ".pftutorial"   # una ficha suelta para compartir (es el mismo JSON)
 HISTORY = 50               # entradas del historial que se guardan
+RECIPE_EXT = ".pfrecipe"   # una receta suelta para compartir
+VERSIONS = 20              # versiones anteriores de cada receta que se guardan
+MAX_IMPORT = 2 * 1024 * 1024
+_RID = re.compile(r"^[a-z0-9][a-z0-9\-]{0,80}$")
 
 
 def _write_json(path: str, data) -> None:
@@ -52,6 +63,7 @@ class Store:
         self.root = os.path.join(cfg_dir, "academy")
         self.builtin = builtin_dir if builtin_dir is not None else ASSETS
         self._cache: dict[str, dict] | None = None
+        self._rcache: dict[str, dict] | None = None
 
     # ---------------------------------------------------------------- rutas
     @property
@@ -245,5 +257,174 @@ class Store:
         """`model.validate` con las categorías, workspaces y acciones que hay de verdad."""
         import actions as A
         import workspaces as W
-        return M.validate(t, categories=self.categories(), workspaces={w.id for w in W.all_workspaces()},
-                          action_exists=lambda a: A.get(a) is not None)
+        p = M.validate(t, categories=self.categories(), workspaces={w.id for w in W.all_workspaces()},
+                       action_exists=lambda a: A.get(a) is not None)
+        known = {r["id"] for r in self.recipes()}
+        return p + [f"receta desconocida: {r}" for r in t.get("recipes", []) if r not in known]
+
+    # ---------------------------------------------------------------- recetas
+    @property
+    def user_recipes_dir(self) -> str:
+        return os.path.join(self.root, "recetas")
+
+    def _recipe_dir(self, rid: str) -> str:
+        if not isinstance(rid, str) or not _RID.fullmatch(rid):      # el id es el nombre de la carpeta
+            raise ValueError(f"id de receta no válido: {rid!r}")
+        return os.path.join(self.user_recipes_dir, rid)
+
+    def _recipe_path(self, rid: str) -> str:
+        return os.path.join(self._recipe_dir(rid), "receta" + EXT)
+
+    def recipes(self) -> list[dict]:
+        """Incluidas y del usuario (estas mandan con el mismo id), por nombre."""
+        if self._rcache is None:
+            d = {}
+            folder = os.path.join(self.builtin, "recetas")
+            if os.path.isdir(folder):
+                for fn in sorted(os.listdir(folder)):
+                    if fn.endswith(EXT):
+                        x = _read_json(os.path.join(folder, fn), None)
+                        if isinstance(x, dict):
+                            r = R.clean_recipe({**x, "id": x.get("id") or fn[:-len(EXT)]})
+                            r["origin"], r["reviewed"] = "incluida", True
+                            d[r["id"]] = r
+            if os.path.isdir(self.user_recipes_dir):
+                for rid in sorted(os.listdir(self.user_recipes_dir)):
+                    if not _RID.fullmatch(rid):
+                        continue
+                    x = _read_json(self._recipe_path(rid), None)
+                    if isinstance(x, dict):
+                        r = R.clean_recipe({**x, "id": rid})
+                        d[r["id"]] = r
+            self._rcache = d
+        return sorted(self._rcache.values(), key=lambda r: M.fold(r["name"]))
+
+    def get_recipe(self, rid: str) -> dict | None:
+        self.recipes()
+        return self._rcache.get(rid)
+
+    def is_builtin_recipe(self, rid: str) -> bool:
+        return os.path.isfile(os.path.join(self.builtin, "recetas", rid + EXT))
+
+    def is_user_recipe(self, rid: str) -> bool:
+        return isinstance(rid, str) and bool(_RID.fullmatch(rid)) and os.path.isfile(self._recipe_path(rid))
+
+    def save_recipe(self, r: dict) -> dict:
+        """Guarda una receta del usuario. Si cambia algo, la anterior pasa a `v<n>.json` y sube la versión.
+        Editar una incluida guarda una copia propia que la sustituye (borrarla la devuelve)."""
+        r = R.clean_recipe(r)
+        if not r["name"]:
+            raise ValueError("la receta necesita un nombre")
+        if any(x.startswith("id no válido") for x in R.validate(r, lookup=lambda a: None)):
+            raise ValueError(f"id de receta no válido: {r['id']!r}")
+        if r["origin"] == "incluida":
+            r["origin"], r["reviewed"] = "propia", True
+        old = self.get_recipe(r["id"])
+        if old is not None:
+            r["created"] = old["created"]
+            skip = ("modified", "version", "origin", "reviewed")
+            same = {k: v for k, v in old.items() if k not in skip} == {k: v for k, v in r.items() if k not in skip}
+            r["version"] = old["version"] if same else old["version"] + 1
+            if not same and self.is_user_recipe(r["id"]):
+                _write_json(os.path.join(self._recipe_dir(r["id"]), f"v{old['version']}{EXT}"), old)
+                self._prune_versions(r["id"])
+        r["modified"] = time.time()
+        _write_json(self._recipe_path(r["id"]), r)
+        self._rcache = None
+        return r
+
+    def _prune_versions(self, rid: str) -> None:
+        for n in self.recipe_versions(rid)[:-VERSIONS]:
+            try:
+                os.remove(os.path.join(self._recipe_dir(rid), f"v{n}{EXT}"))
+            except OSError:
+                pass
+
+    def recipe_versions(self, rid: str) -> list[int]:
+        """Números de las versiones anteriores guardadas, de la más antigua a la más reciente."""
+        folder = self._recipe_dir(rid) if _RID.fullmatch(rid or "") else ""
+        if not folder or not os.path.isdir(folder):
+            return []
+        out = []
+        for fn in os.listdir(folder):
+            m = re.match(r"^v(\d+)\.json$", fn)
+            if m:
+                out.append(int(m.group(1)))
+        return sorted(out)
+
+    def recipe_version(self, rid: str, n: int) -> dict | None:
+        x = _read_json(os.path.join(self._recipe_dir(rid), f"v{int(n)}{EXT}"), None)
+        return R.clean_recipe({**x, "id": rid}) if isinstance(x, dict) else None
+
+    def restore_recipe_version(self, rid: str, n: int) -> dict:
+        """Vuelve a una versión anterior como versión nueva (la actual queda guardada)."""
+        old = self.recipe_version(rid, n)
+        cur = self.get_recipe(rid)
+        if old is None or cur is None:
+            raise KeyError(f"{rid} v{n}")
+        return self.save_recipe({**old, "origin": cur["origin"], "reviewed": cur["reviewed"]})
+
+    def set_reviewed(self, rid: str, on: bool = True) -> dict:
+        """El usuario la ha revisado: sus pasos automáticos ya pueden hacerse solos."""
+        r = self.get_recipe(rid)
+        if r is None:
+            raise KeyError(rid)
+        return self.save_recipe({**r, "reviewed": bool(on)})
+
+    def delete_recipe(self, rid: str) -> bool:
+        """Borra la receta del usuario con sus versiones (las incluidas no: borrar su copia la restaura)."""
+        if not self.is_user_recipe(rid):
+            return False
+        shutil.rmtree(self._recipe_dir(rid), ignore_errors=True)
+        self._rcache = None
+        return True
+
+    def duplicate_recipe(self, rid: str) -> dict:
+        """Copia con otro id y sin versiones. Una sin revisar sigue sin revisar: copiarla no la hace de fiar."""
+        r = self.get_recipe(rid)
+        if r is None:
+            raise KeyError(rid)
+        ok = R.trusted(r)
+        copy = {**r, "id": M.make_id(r["name"]), "name": r["name"] + " (copia)",
+                "origin": "propia" if ok else r["origin"], "reviewed": ok, "version": 1, "created": time.time()}
+        return self.save_recipe(copy)
+
+    def export_recipe(self, rid: str, path: str) -> str:
+        r = self.get_recipe(rid)
+        if r is None:
+            raise KeyError(rid)
+        _write_json(path, {k: v for k, v in r.items() if k != "reviewed"})
+        return path
+
+    def import_recipe(self, path: str) -> dict:
+        """Importa una receta. Entra «importada» y **sin revisar** (sus pasos automáticos piden confirmación);
+        con un id que ya existe, con otro (no pisa nada). Solo datos: un paso nunca es código."""
+        if os.path.getsize(path) > MAX_IMPORT:
+            raise ValueError("el archivo es demasiado grande para ser una receta")
+        with open(path, encoding="utf-8") as f:
+            d = json.load(f)
+        if not isinstance(d, dict) or not isinstance(d.get("name"), str) or not d["name"].strip() \
+                or not isinstance(d.get("steps"), list):
+            raise ValueError("no es una receta de PhootFlow")
+        r = R.clean_recipe(d)
+        bad_id = any(x.startswith("id no válido") for x in R.validate(r, lookup=lambda a: None))
+        if bad_id or self.get_recipe(r["id"]) is not None:
+            r["id"] = M.make_id(r["name"])
+        r.update(origin="importada", reviewed=False, version=1)
+        r.pop("created", None)
+        r = R.clean_recipe(r)
+        _write_json(self._recipe_path(r["id"]), r)
+        self._rcache = None
+        return r
+
+    def recipes_for(self, tid: str) -> list[dict]:
+        """Recetas de un tutorial: las que lo nombran y las que el tutorial nombra."""
+        t = self.get(tid)
+        ids = set(t["recipes"]) if t else set()
+        return [r for r in self.recipes() if r["id"] in ids or tid in r["tutorials"]]
+
+    def recipe_problems(self, r: dict) -> list[str]:
+        """`recipe.validate` con las acciones, workspaces y tutoriales que hay de verdad."""
+        import workspaces as W
+        return R.validate(r, workspaces={w.id for w in W.all_workspaces()},
+                          tutorials={t["id"] for t in self.tutorials()})
