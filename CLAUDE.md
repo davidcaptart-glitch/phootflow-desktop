@@ -144,6 +144,13 @@ python -m unittest discover -s tests   # 516 pruebas, sin fotos reales ni red
   `editor.TutorialEditor`: no guarda sin título, con URL no http(s) o fuente sin autor ni título; conserva acciones,
   categorías y fuentes que no conoce. Shell: botón «Academy» junto a «Espacios», Ctrl+K y `Shell.open_academy`
   (una sola ventana). Pruebas en `tests/test_academy_ui.py`.
+  B3 hecha: `academy.sources` (sin Qt) — `canonical` (YouTube a `watch?v=`, sin parámetros de rastreo), `fetch_metadata`
+  por oEmbed público de YouTube y Vimeo (`OEMBED`; solo título y autor —no pisa lo escrito salvo `overwrite`—,
+  duración y miniatura de `THUMB_HOSTS`; el `html` nunca; 404/401/403/410 = `availability` missing; sin red = lo
+  guardado), `refresh_tutorial` (una incluida sin copia no se guarda) y `fetch_thumbnail` (https, hosts conocidos,
+  JPEG/PNG/WebP, solo en memoria). Instagram, TikTok y el resto: solo enlace. En la interfaz, en un hilo
+  (`academy.ui.bg.Background`): «Rellenar desde el enlace» en el editor y miniatura + «Actualizar datos» en la ficha.
+  Pruebas con un servidor local en `tests/test_academy_sources.py`.
 - `updater.py` — modos `exe` (sustituye el .exe con un .bat), `source` (descarga `PhootFlow-src.zip`,
   verifica SHA-256, copia encima, pip si cambió `requirements.txt`, reinicia) y `dev` (clon git: solo avisa).
 - `studio.py` / `studio_engine.py` — entorno **Studio** (tipo Lightroom): `StudioView` (biblioteca, lienzo con

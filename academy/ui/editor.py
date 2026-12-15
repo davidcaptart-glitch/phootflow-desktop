@@ -7,14 +7,18 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout, QLabel, QLineEdit,
-                               QListWidget, QListWidgetItem, QMessageBox, QPlainTextEdit, QSpinBox, QTabWidget,
+                               QListWidget, QListWidgetItem, QMessageBox, QPlainTextEdit, QPushButton, QSpinBox,
+                               QTabWidget,
                                QTextBrowser, QVBoxLayout, QWidget)
 
 import actions as A
 import actions.bind as AB
+import icons as I
 import ui as UI
 from academy import model as M
+from academy import sources as SRC
 from academy import store as S
+from academy.ui.bg import Background
 from academy.ui.library import GUIDE_QSS, LEVEL_NAMES, env_name, workspace_names
 
 ENVS = ("events", "studio", "edits", "graphics", "vector", "flow", "fashion")
@@ -29,6 +33,9 @@ class TutorialEditor(QDialog):
     def __init__(self, store: S.Store, tutorial: dict | None = None, parent=None):
         super().__init__(parent)
         self.store, self.saved = store, None
+        self._fetched = None            # lo que trajo «Rellenar desde el enlace» (miniatura, duración…)
+        self.bg = Background(self)
+        self.bg.done.connect(self._fetch_done)
         self.t = dict(tutorial) if tutorial else M.new_tutorial("")
         builtin = tutorial is not None and store.is_builtin(self.t["id"]) and not store.is_user(self.t["id"])
         self.setWindowTitle("Editar el tutorial" if tutorial else "Nuevo tutorial")
@@ -139,7 +146,13 @@ class TutorialEditor(QDialog):
         self.s_license = QLineEdit(src.get("license_note", ""))
         self.s_license.setPlaceholderText("Condiciones, si las conoces")
         f.addRow("Enlace", self.s_url)
+        self.b_fetch = QPushButton("  Rellenar desde el enlace")
+        self.b_fetch.setObjectName("ghost")
+        self.b_fetch.setIcon(I.icon("refresh", 16))
+        self.b_fetch.setToolTip("Pide a la plataforma el título y el autor (solo se envía el enlace)")
+        self.b_fetch.clicked.connect(self.fetch)
         f.addRow("", self.s_plat)
+        f.addRow("", self.b_fetch)
         f.addRow("Autor", self.s_creator)
         f.addRow("Título", self.s_title)
         f.addRow("Licencia", self.s_license)
@@ -160,9 +173,40 @@ class TutorialEditor(QDialog):
             self.s_plat.setText("Tiene que empezar por https://")
             return
         s = M.new_source(url.strip())
-        how = "se abre en el navegador" + (" (la plataforma no da sus datos: escríbelos a mano)"
-                                           if s["embed"] == "link_only" else "")
+        can = s["platform"] in SRC.OEMBED
+        how = "se abre en el navegador" + (" · sus datos se pueden traer del enlace" if can else
+                                           " · la plataforma no da sus datos: escríbelos a mano")
         self.s_plat.setText(f"{s['platform'].capitalize()} · {how}")
+        if hasattr(self, "b_fetch"):
+            self.b_fetch.setEnabled(can)
+
+    def fetch(self):
+        """Título, autor, duración y miniatura desde el oEmbed público, en segundo plano. Rellena lo vacío."""
+        url = SRC.canonical(self.s_url.text().strip())
+        if not M.valid_url(url):
+            return
+        src = M.new_source(url, creator=self.s_creator.text().strip(), title=self.s_title.text().strip())
+        self.b_fetch.setEnabled(False)
+        self.s_plat.setText("Pidiendo los datos…")
+        self.bg.run(("fetch", url), lambda: SRC.fetch_metadata(src))
+
+    def _fetch_done(self, tag, res):
+        if tag[0] != "fetch":
+            return
+        self.b_fetch.setEnabled(True)
+        if isinstance(res, Exception):
+            self.s_plat.setText(SRC.STATUS_TEXT[SRC.ERROR])
+            return
+        new, status = res
+        self.s_plat.setText(SRC.STATUS_TEXT[status])
+        if SRC.canonical(self.s_url.text().strip()) != tag[1]:
+            return                      # se cambió el enlace mientras tanto
+        if status in (SRC.OK, SRC.MISSING):
+            self._fetched = new
+            if not self.s_creator.text().strip():
+                self.s_creator.setText(new["creator"])
+            if not self.s_title.text().strip():
+                self.s_title.setText(new["title"])
 
     def _build_tools(self) -> QWidget:
         w = QWidget()
@@ -238,14 +282,16 @@ class TutorialEditor(QDialog):
             [c for c in self.t["categories"] if c not in listed]
         t["actions"] = [self.e_actions.item(i).data(Qt.UserRole) for i in range(self.e_actions.count())
                         if self.e_actions.item(i).checkState() == Qt.Checked] + self.unknown_actions
-        url = self.s_url.text().strip()
+        url = SRC.canonical(self.s_url.text().strip())
         rest = self.t["sources"][1:]
         if url:
             first = M.new_source(url, creator=self.s_creator.text().strip(), title=self.s_title.text().strip(),
                                  license_note=self.s_license.text().strip())
             old = (self.t["sources"] or [{}])[0]
-            if old.get("url") == url:   # conserva lo que no se edita aquí (duración, miniatura…)
-                first = {**old, **{k: first[k] for k in ("creator", "title", "license_note")}}
+            for prev in (old, self._fetched or {}):   # conserva lo que no se edita aquí (duración, miniatura…)
+                if prev.get("url") and SRC.canonical(prev["url"]) == url:
+                    first = {**first, **{k: prev[k] for k in ("thumbnail", "duration", "availability", "fetched")
+                                         if prev.get(k) not in (None, "", "unknown")}}
             t["sources"] = [first] + rest
         else:
             t["sources"] = rest

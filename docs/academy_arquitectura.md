@@ -414,7 +414,7 @@ Cada entrega es pequeña, se prueba sola y no deja nada roto.
 | A | Auditoría y diseño | Este documento | — | Hecha |
 | B1 | Modelo y almacén | **Hecho (15/12/2026):** `academy/model.py`, `store.py`, categorías como datos, «Mi aprendizaje»; pruebas | — | Baja |
 | B2 | Biblioteca y fichas | **Hecho (15/12/2026):** ventana no modal (Descubrir, Tutoriales, Mi aprendizaje), filtros por entorno, workspace, categoría y nivel, favoritos, «para luego», historial, relacionados; guías en Markdown; botón «Academy» y Ctrl+K | B1 | Media |
-| B3 | Fuentes externas | `sources.py`: plataforma por URL, oEmbed de YouTube por `net`, Instagram y otras solo enlace; atribución; sin red = lo guardado | B1 | Baja-media |
+| B3 | Fuentes externas | **Hecho (15/12/2026):** `academy/sources.py`: URL canónica sin rastreo, oEmbed público de YouTube y Vimeo (solo título, autor, miniatura de hosts conocidos y duración; nunca el `html`), Instagram, TikTok y otras solo enlace; «Rellenar desde el enlace» en el editor (no pisa lo escrito) y «Actualizar datos» en la ficha, en segundo plano; borrado/privado = «No disponible»; sin red = lo guardado; miniaturas solo en memoria | B1 | Baja-media |
 | B4 | Contenido propio inicial | 10–15 guías escritas sobre funciones que **ya existen** (Events, Studio, Edits, Graphics, Vector) | B2 | Baja (trabajo editorial) |
 | C0 | Registro de acciones | **Hecho (15/12/2026):** `actions/registry.py` + `bind.py`; piloto Graphics (sus atajos, menús y ayuda salen del registro, mismas teclas); Ctrl+K desde el registro | — | Alta |
 | C1 | Recetas | Formato, validación contra el registro, versiones, duplicar, exportar/importar `.pfrecipe` | B1, C0 | Media |

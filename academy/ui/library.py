@@ -12,7 +12,7 @@ import html
 import os
 
 from PySide6.QtCore import QSize, Qt, QUrl, Signal
-from PySide6.QtGui import QDesktopServices
+from PySide6.QtGui import QDesktopServices, QPixmap
 from PySide6.QtWidgets import (QButtonGroup, QComboBox, QDialog, QFileDialog, QFrame, QHBoxLayout, QLabel,
                                QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QPushButton, QScrollArea,
                                QSplitter, QStackedWidget, QTextBrowser, QVBoxLayout, QWidget)
@@ -23,7 +23,9 @@ import icons as I
 import theme as T
 import ui as UI
 from academy import model as M
+from academy import sources as SRC
 from academy import store as S
+from academy.ui.bg import Background
 
 PAGES = (("discover", "Descubrir", "star"), ("tutorials", "Tutoriales", "academy"),
          ("learning", "Mi aprendizaje", "check"))
@@ -84,6 +86,9 @@ class TutorialCard(QWidget):
     def __init__(self, store: S.Store, host=None):
         super().__init__()
         self.store, self.host, self.t = store, host, None
+        self.bg = Background(self)
+        self.bg.done.connect(self._bg_done)
+        self._thumbs: dict[str, QLabel] = {}
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         sc = QScrollArea()
@@ -125,9 +130,11 @@ class TutorialCard(QWidget):
         self.c.addWidget(lab)
         return lab
 
-    def show_tutorial(self, tid: str | None):
+    def show_tutorial(self, tid: str | None, data: dict | None = None):
+        """`data`: la ficha ya en memoria (p. ej. una incluida con los datos de su fuente recién pedidos)."""
         self._clear()
-        self.t = self.store.get(tid) if tid else None
+        self._thumbs = {}
+        self.t = data if data is not None else (self.store.get(tid) if tid else None)
         self.empty.setVisible(self.t is None)
         self.content.setVisible(self.t is not None)
         if self.t is None:
@@ -234,12 +241,22 @@ class TutorialCard(QWidget):
         f.setObjectName("card")
         h = QHBoxLayout(f)
         h.setContentsMargins(0, 4, 0, 8)
+        if SRC.thumb_ok(src.get("thumbnail")):
+            th = QLabel()
+            th.setFixedSize(128, 72)
+            th.setScaledContents(False)
+            th.hide()                                  # aparece cuando llega (no se guarda en disco)
+            h.addWidget(th, 0, Qt.AlignTop)
+            self._thumbs[src["thumbnail"]] = th
+            self.bg.run(("thumb", self.t["id"], src["thumbnail"]), lambda u=src["thumbnail"]: SRC.fetch_thumbnail(u))
         who = src["creator"] or "autor sin indicar"
         title = src["title"] or src["url"]
         plat = PLATFORM_NAMES.get(src["platform"], src["platform"])
         lab = QLabel(f"<b>{html.escape(title)}</b><br><span>{html.escape(who)} · {html.escape(plat)}"
                      + (f" · {int(src['duration'] // 60)} min" if src.get("duration") else "")
-                     + (f"<br>{html.escape(src['license_note'])}" if src["license_note"] else "") + "</span>")
+                     + (f"<br>{html.escape(src['license_note'])}" if src["license_note"] else "")
+                     + ("<br>No disponible: borrado o privado." if src["availability"] == "missing" else "")
+                     + "</span>")
         lab.setTextFormat(Qt.RichText)
         lab.setWordWrap(True)
         h.addWidget(lab, 1)
@@ -249,8 +266,47 @@ class TutorialCard(QWidget):
         b.setToolTip(src["url"] + "\nSe abre en el navegador: el contenido es de su autor.")
         b.setEnabled(safe_url(src["url"]))
         b.clicked.connect(lambda: open_external(src["url"]))
-        h.addWidget(b, 0, Qt.AlignTop)
+        col = QVBoxLayout()
+        col.addWidget(b)
+        if src["platform"] in SRC.OEMBED:
+            up = QPushButton("  Actualizar datos")
+            up.setObjectName("ghost")
+            up.setIcon(I.icon("refresh", 16))
+            up.setToolTip("Pide a la plataforma título, autor y si sigue disponible (solo se envía el enlace)")
+            up.clicked.connect(lambda: self.refresh_sources(up))
+            col.addWidget(up)
+        col.addStretch(1)
+        h.addLayout(col)
         self.c.addWidget(f)
+
+    def refresh_sources(self, button=None):
+        if self.t is None:
+            return
+        if button is not None:
+            button.setEnabled(False)
+            button.setText("  Pidiendo…")
+        tid = self.t["id"]
+        self.bg.run(("refresh", tid), lambda: SRC.refresh_tutorial(self.store, tid))
+
+    def _bg_done(self, tag, res):
+        if self.t is None or tag[1] != self.t["id"]:
+            return                                   # la ficha ya es otra
+        if tag[0] == "thumb":
+            lab = self._thumbs.get(tag[2])
+            pm = QPixmap()
+            if lab is not None and isinstance(res, bytes) and pm.loadFromData(res):
+                lab.setPixmap(pm.scaled(lab.size(), Qt.KeepAspectRatio, Qt.SmoothTransformation))
+                lab.show()
+        elif tag[0] == "refresh":
+            if isinstance(res, Exception):
+                QMessageBox.warning(self, "Academy", f"No se pudieron actualizar los datos: {res}")
+                return
+            t, states = res
+            self.show_tutorial(tag[1], t)
+            self.changed.emit()
+            bad = [SRC.STATUS_TEXT[st] for st in states if st != SRC.OK]
+            if bad:
+                QMessageBox.information(self, "Academy", "\n".join(dict.fromkeys(bad)))
 
     # -------------------------------------------------------------- acciones
     def run_action(self, aid: str):
