@@ -1,6 +1,6 @@
 # Modelo comercial modular: diagnóstico y propuesta (fase 1)
 
-Estado: **fases 2, 3, 3 bis y 4 hechas** (catálogo, motor, workspaces y administración, con pruebas en
+Estado: **fases 2, 3, 3 bis, 4 y 6 hechas** (catálogo, motor, workspaces, administración e integración, con pruebas en
 `tests/test_derechos.py` y `tests/test_admin_comercial.py`);
 la migración y la función **no están desplegadas**. Auditoría hecha el 12/12/2026 y ampliada el 15/12/2026 con los Specialized Workspaces sobre el repo y la base de datos real
 (Supabase `phootflow`, `exlegzodfrydddgcvbrp`).
@@ -191,6 +191,13 @@ cambia; cada derecho caduca solo aunque no haya red.
   leer el análisis o las exportaciones de otro entorno desde disco, ni lo ya exportado.
 
 ### 3.5 Consumo y servicios: separados de los derechos
+  **Hecho (H4, 15/12)** en `workspaces/gate.py` (sin Qt, la misma `Access` que los workspaces): `env_access`,
+  `target_access` (entorno o `ws:<id>`), `short_offer`, `first_allowed`, `next_allowed` (Ctrl+Tab salta los
+  cerrados) y `workspace_for_file` (doble clic en `.pftattoo`). En el `Shell`: `switch()` devuelve si entró y los
+  saltos («ir a X y hacer Y») solo siguen si entró; `apply_rights()` pone candado y «Incluido en …» en los botones
+  (se pueden pulsar: explican por qué no); `refresh_rights()` cada 10 min relee el token que renueva `watch()` y, si
+  el entorno actual ya no está, pasa al primero permitido. Pruebas en `tests/test_workspaces.py` (sin depender de
+  ningún workspace) y en el selftest con licencias PF-PHO, PF-DES y v1.
 
 Hoy **no hay ningún consumo que medir**: todo el procesado (IA incluida: Real-ESRGAN, GFPGAN, YOLOX, CLIP) va en
 el equipo del cliente; Pexels usa la clave del propio usuario; Iconify, Openverse y Fontsource son gratis. Por eso
@@ -289,7 +296,7 @@ gratis se pausa (ya hay keep-alive); vender PF-FSH sin que exista FASHION.
 | 3 bis ✓ | Workspaces: compatibilidades, inclusión por composición, versionado de COMPLETE, derechos latentes y redundantes | 3 |
 | 4 ✓ | Administración: `admin_licencias_comercial.py` (operaciones) y `admin_licencias_comercial_gui.py`; pestañas Catálogo y Planes y panel «Contratación» por licencia en la ventana de licencias; pruebas en `tests/test_admin_comercial.py` | 3 bis |
 | — | TATTOO STUDIO como especialización real (diseño aparte, como `docs/fashion_arquitectura.md`); hasta entonces, no vendible | decisión de David |
-| 6 | Integración con el `Shell` y las pasarelas; versión mínima en el servidor | 3 |
+| 6 ✓ | Integración con el `Shell` y las pasarelas (`workspaces/gate.py`, §3.4); versión mínima en el servidor: `derechos.VERSION_DERECHOS` / `needs_update` (y `needsUpdate` en `derechos.ts`, paridad con Node): si la licencia no da todos los entornos y la app es anterior, la función responde 426 `actualizar` y `license.py` pide actualizar | 3 |
 | 7 | Migración en producción y prueba con las 3 licencias reales | 6 |
 | 5 | Pagos con Stripe (§4) y página comercial (catálogo con precios desde `planes`) | 4 |
 | 8 | Documentación final (`LICENCIAS.md`, `CLAUDE.md`) | todas |

@@ -571,3 +571,7 @@ python -m unittest discover -s tests   # 516 pruebas, sin fotos reales ni red
 Events: edición uniforme por sesión, LUT por tipo, IA de tipo de evento (15/15 sesiones reales) y ojos cerrados.
 Studio: primera versión; fórmulas propias, por afinar con las de LightCraft (Apache-2.0,
 github.com/storytold/lightcraft, crates/pipeline). Sin probar: sesión de 2000 fotos, Drive con cuenta real.
+  Puerta común de los 7 entornos y los workspaces (H4): `workspaces/gate.py` (sin Qt: `env_access`, `target_access`,
+  `first_allowed`, `next_allowed`, `workspace_for_file`); `Shell.switch` devuelve bool y los saltos solo siguen si
+  entró; botones en gris con candado (`apply_rights`), arranque en el primer entorno permitido, `refresh_rights`
+  cada 10 min y `.pftattoo` por argumento (`open_workspace_file`). Pruebas en `tests/test_workspaces.py`.

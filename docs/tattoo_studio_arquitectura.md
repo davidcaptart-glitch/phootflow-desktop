@@ -284,6 +284,10 @@ edita en Vector/Graphics; nunca sustituye al original.
 
 ## 7. Body Mapping 3D (fase 7) — evaluación
 
+> **Sustituido el 15/12 por §13** (Body Mapping 3D Pro): la calcomanía proyectada queda como respaldo; el método
+> principal es una malla humana real con UV, *morphs* y esqueleto, colocación por mapa geodésico horneada a UV y
+> tinta bajo la piel.
+
 - **Three.js / React Three Fiber: no.** Obligaría a QtWebEngine (PySide6-Addons, ~300 MB) y a un puente
   JS↔Python; y, como dice el encargo, solo pintan: la deformación sobre piel no la resuelven. Misma decisión que
   Fashion.
@@ -399,3 +403,427 @@ espacios).
 - Pruebas: `tests/test_vector_symmetry.py` (15: matrices, ejes, expandir, pintado real de las copias, no se eligen,
   SVG de ida y vuelta, deshacer, unidad mm y menú en una VectorView) y el selftest (Designer con la VectorView del
   Shell, trazo del estilo y devolución al cambiar de entorno).
+
+---
+
+## 13. Body Mapping 3D Pro — ampliación del encargo (15/12), propuesta
+
+Objetivo: que el tatuador enseñe al cliente un tatuaje sobre un cuerpo 3D, lo gire y se acerque hasta ver la piel.
+No es una calcomanía sobre un maniquí: es tinta **bajo** una piel creíble, que sigue el volumen sin estirarse,
+con cuatro niveles de zoom. **Cambia la decisión de §7.** La calcomanía proyectada sin UV deforma y no da
+continuidad entre zonas. El encargo pide además *morph targets*, poses y validar con modelos y texturas reales
+(§12). Por eso la base es una **malla humana real** y la proyección queda como respaldo.
+
+### 13.1 Lo que ya hay y sirve
+
+- `fashion_gl.py`: visor OpenGL 3.3 probado en este equipo. Tiene cámara, sombras PCF, tono ACES, FBO fuera de
+  pantalla, escenas y fondos (`SCENES`), sombras de ambiente (`GOBOS`) y arte mezclado en el *shader*. Se saca a
+  `gl_viewer.py` común (ya previsto en §7). Hay que hacerlo **con la sesión de Fashion**, que lo está cambiando.
+- `fashion_sim.BodyShape`: un cuerpo por secciones elípticas. Sirve de colisión, pero no da una piel creíble.
+- `fashion_design.art_textures`: convierte capas en mm en una textura por pieza. Es el mismo esquema que «capas de
+  tatuaje → textura de tinta».
+- `vector_render`: los diseños son vectoriales, así que se pueden repintar a la resolución que pida el zoom.
+- `flow_history.History`: deshacer por instantáneas. Lo usa Fashion.
+- **No hay**:
+  - lectores glTF ni OBJ;
+  - esqueleto, *morphs* ni piel;
+  - mallas de cuerpo, manos o pies;
+  - texturas de piel con licencia.
+
+### 13.2 Modelos y *asset pipeline* (§1, §6, §10)
+
+- **Formato: glTF 2.0 binario (`.glb`)**. Trae malla, UV, normales, materiales y texturas (base, normal,
+  rugosidad), *morph targets*, esqueleto con pesos y varios niveles de detalle. Lector propio en numpy
+  (`tattoo/gltf.py`, sin Qt). Es lo que cada pieza del encargo necesita, sin dependencias nuevas. Se sanea al leer:
+  - tamaño máximo;
+  - índices dentro de rango;
+  - sin URI externas ni `data:` que no sean imagen;
+  - número de vértices acotado.
+- **Ficha de modelo** (`tattoo/bodies.py`, como datos y sin Qt). Un modelo sin ficha completa no entra en el
+  catálogo. La ficha guarda (§10):
+  - `id`, `version`, `category` (cuerpo completo, mano, pie…);
+  - `variants`, `lods` (resoluciones disponibles);
+  - `materials` (texturas base, normal y rugosidad);
+  - `landmarks` (puntos anatómicos con nombre: acromion, epicóndilo, estiloides…);
+  - `zones` (§13.3), `morphs`, `skeleton` y `poses`;
+  - `compat` (versión mínima de PhootFlow y del lector);
+  - `license` (texto, URL, autor; con `verified: true` puesto a mano tras revisarla);
+  - `sha256` del archivo.
+- **Dónde se guardan**:
+  - catálogo en `%APPDATA%\PhootFlow\tattoo\modelos\<id>\<versión>\`;
+  - los del usuario, con el mismo esquema;
+  - modelos grandes descargados con SHA-256, como YOLOX y SFace (no van en el repo).
+- **Fuente del primer modelo: es la decisión clave**. La mejor candidata es **MakeHuman**: malla base con UV
+  limpias, cientos de *targets* (complexión, músculo, proporciones de brazo, pierna y torso) y esqueleto. Su
+  proyecto publica la base, los *targets* y lo exportado como **CC0**; **hay que verificarlo en la versión
+  concreta** antes de incluir nada (§10 «comprobar licencias»). Alternativas:
+  - modelos comprados con licencia de redistribución dentro de una aplicación (hay que leer cada licencia; muchas
+    lo prohíben);
+  - mallas propias.
+- **Texturas de piel reales** (§2, §12): hacen falta texturas escaneadas para la piel de cerca. Las mejores son de
+  pago y casi nunca permiten redistribuirlas dentro de una app; hay que buscar CC0 (Poly Haven y similares) y
+  verificar. Mientras tanto, el detalle de poro procedural (§13.4) cubre el macro sin texturas.
+- **Variantes corporales (§6)**: son *morphs* con un regulador cada uno:
+  - ancho del brazo y largo del antebrazo;
+  - bíceps y tríceps;
+  - hombros y torso;
+  - piernas y proporciones generales.
+
+  Un *morph* mueve vértices, **no cambia las UV**, así que el tatuaje horneado en UV sigue en su sitio. Al mover
+  un regulador se vuelve a hornear (§13.5) para corregir la escala.
+- **Partes independientes (§1)**: brazo, hombro, bíceps, tríceps, antebrazo interior y exterior, muñeca, mano,
+  dedos, pecho, espalda, abdomen, costillas, cuello, muslo, rodilla, pantorrilla, gemelo, tobillo y pie. Son
+  **zonas del mismo cuerpo** (conjuntos de caras con nombre, encuadre de cámara y medida en cm), no mallas sueltas.
+  Así un diseño del brazo al antebrazo es continuo. «Elegir una parte» = aislar la zona y encuadrarla. Mano y pie
+  tienen su propio nivel de detalle más denso.
+- Vistas de cuerpo completo (frontal, trasera, lateral, tres cuartos): cámaras guardadas en la ficha.
+- **Tonos de piel**: parámetros físicos (melanina, hemoglobina, subtono) que tiñen la textura base, con una escala
+  de referencias. Nunca se usan nombres de etnia.
+
+### 13.3 Poses (§7)
+
+- Esqueleto del glTF con **skinning lineal** (LBS) en el *shader*. Las poses son datos: rotaciones por hueso en
+  `assets/tattoo/poses/*.json`:
+  - brazo extendido, flexionado y relajado;
+  - mano abierta y cerrada;
+  - pierna extendida y flexionada;
+  - giros de torso.
+- El tatuaje está horneado en UV, así que **acompaña a la piel** al cambiar de postura, sin volver a calcularlo.
+- LBS estrecha el codo y la muñeca muy doblados. Se puede corregir con *dual quaternion* o *morphs* correctivos más
+  adelante. La arquitectura (huesos, pesos, poses como datos) ya deja sitio a articulaciones y deformación de malla
+  (§7: «no hace falta animación avanzada en la primera entrega»).
+
+### 13.4 Piel realista (§2) y modos de apariencia (§5)
+
+- **Material de piel** en el *shader*:
+  - textura base teñida por el tono;
+  - mapas de normales y rugosidad del modelo;
+  - **detalle procedural a escala real** encima: poros de ≈0,05–0,2 mm, microrrelieve y variación de rugosidad,
+    con ruido celular y fBm en mm de la superficie.
+
+  El detalle es procedural, así que no se pixela en el nivel macro.
+- **Iluminación**:
+  - especular GGX con dos lóbulos (brillo fino de la grasa y otro ancho) y Fresnel;
+  - **subsurface scattering** aproximado: difuso con *wrap* y perfil por canal, más rojo en la penumbra. Más
+    adelante, desenfoque en pantalla guiado por la profundidad si el equipo lo aguanta;
+  - sombras PCF de Fashion.
+- **Tinta bajo la piel**, para que no parezca una pegatina:
+  - el pigmento entra en el **albedo** de forma sustractiva y lo atenúa la epidermis según el tono (en una piel
+    oscura el negro pierde contraste y los colores se apagan);
+  - **encima** quedan los poros, el relieve, la rugosidad y el brillo, que no cambian;
+  - la línea se difunde unos micrones según la calidad.
+- **Modos de apariencia**:
+  - **A. Cicatrizado** (por defecto): lo de arriba, sin relieve.
+  - **B. Reciente, simulación**: enrojecimiento regulable alrededor de la tinta, inflamación opcional muy sutil
+    (solo normal, sin geometría) y más brillo. Rótulo fijo: «Simulación visual orientativa, no es una predicción
+    médica».
+  - **C. Superposición de diseño**: el diseño plano con opacidad, contornos, guías, referencias y zonas de
+    colocación.
+  - **D. Detalle de piel**: iluminación rasante y cámara macro sobre el borde del diseño.
+
+### 13.5 Integración del tatuaje (§3) y Composer (§11)
+
+- **Colocación sin estirar: mapa exponencial discreto**.
+  - Desde el punto de colocación se calculan geodésicas por la superficie (Dijkstra sobre la malla con el marco
+    transportado) y cada vértice cercano recibe sus coordenadas en mm sobre la piel.
+  - El diseño se coloca ahí a su **tamaño real**, con giro y escala.
+  - El mapa sigue la superficie, no la cámara, así que cruza sin cortes las uniones de UV y de zonas (brazo →
+    antebrazo, hombro → pecho).
+  - Lo que se deforma de verdad (curvatura de hombro y codo) se mide por triángulo y se avisa.
+- **Horneado a UV**: cada colocación se pinta (con `vector_render`, desde el original vectorial) en una textura de
+  tinta en el espacio UV del modelo. Así el *shader* solo lee una textura, y *morphs* y poses no la mueven. Las
+  costuras de UV se rellenan con un margen (*dilation*).
+- **Capas**:
+  - varias colocaciones por propuesta, cada una con opacidad visual, variación de pigmento, mezcla y orden;
+  - mover, editar o borrar una no toca las demás;
+  - las líneas y las sombras del diseño se integran con la misma tinta.
+- **Proyecto común con Composer (§11)**: es el `BodyMap` de §3, ampliado. La propuesta corporal guarda:
+  `{model: id+versión, morphs, pose, skin, appearance, lighting, camera_views, placements: [{design: ref +
+  versión, zone, anchor: {tri, bary}, scale_mm, rotation, transform, layers, opacity}]}`.
+  - el ancla es una posición en la malla (triángulo + baricéntricas), así que sobrevive a *morphs* y poses;
+  - varias propuestas por proyecto son copias del mapa (§3);
+  - el diseño original sigue vinculado (`flow_assets`): editarlo en Vector y volver vuelve a hornear.
+
+### 13.6 Zoom extremo (§4, prioritario)
+
+- **Cuatro niveles**, con cámaras automáticas y transiciones suaves:
+  1. vista general;
+  2. anatómica (zona elegida);
+  3. primer plano (encuadre del diseño);
+  4. macro (unos cm de piel).
+
+  Clic en una zona o en un tatuaje → la cámara va sola. Cámara libre en todo momento.
+- **Tinta**: textura virtual con teselas en UV, varios niveles y caché LRU. Al acercarse se repinta solo lo visible
+  desde el vector, hasta ~40 px/mm, con prioridad a lo que entra en pantalla y un borrador mientras se mueve (como
+  `PPM_DRAG`/`PPM_VIEW` de Fashion).
+- **Piel**: texturas del modelo con *mipmaps* y anisótropo. El macro lo da el detalle procedural.
+- **Geometría**:
+  - niveles de detalle de la ficha;
+  - normales suaves;
+  - teselado o malla más densa solo en la zona encuadrada si hace falta;
+  - plano cercano de la cámara que sigue a la distancia.
+- **Rendimiento**: objetivo de 60 fps en la vista general y ≥30 fps en el macro en este equipo, medido con una
+  herramienta de rendimiento como `tools/bench_draw.py`.
+
+### 13.7 Iluminación y presentación (§8)
+
+- **Modos de luz** como datos, sobre las luces y escenas de `gl_viewer`: neutra, estudio fotográfico, lateral,
+  frontal, suave, contraste y detalle (rasante).
+- **Presentación**:
+  - fondo y giro del modelo;
+  - cámaras y vistas guardadas en la propuesta;
+  - capturas y render de presentación a alta resolución con el FBO fuera de pantalla, en teselas si pasa del
+    máximo de la GPU;
+  - exportar con `export_formats`, con el rótulo «Simulación orientativa».
+
+### 13.8 Referencia corporal del cliente (§9): solo arquitectura, futuro
+
+- Fotos del cliente con las reglas de §6:
+  - consentimiento antes de importar;
+  - aisladas en el proyecto (`privado/`);
+  - borrado completo;
+  - nunca para entrenar IA.
+- **Ajuste aproximado del modelo**: *morphs* a partir de medidas o de puntos marcados en la foto.
+- **Comparar**: la foto con el render desde la misma cámara, superpuestos.
+- **Transferir el diseño**: entre el modelo y la foto con el `warp.py` de la fase 6.
+- Reconstrucción desde varias fotos o escáner: solo evaluación. Si llega, se rotula como **aproximación, no
+  réplica anatómica**.
+
+### 13.9 Criterios de aceptación (§12) y cómo se prueban
+
+| # | Criterio | Cómo |
+|---|---|---|
+| 1–2 | Elegir modelo y zona | Ficha validada; zona → encuadre (pruebas sin Qt de fichas y zonas) |
+| 3–4 | Importar y colocar | Diseño de `flow_assets` → colocación con ancla (prueba de modelo) |
+| 5 | Sigue la curvatura | Cuadrado de 50 mm sobre un cilindro y una esfera sintéticos: lados de 50 ± 1 mm en geodésica; distorsión medida |
+| 6–7 | Girar y primer plano | Render fuera de pantalla en los 4 niveles |
+| 8–9 | Piel visible, no pegatina | Captura macro: varianza de alta frecuencia dentro de la tinta ≈ fuera (los poros siguen sobre la tinta) |
+| 10–11 | Propuestas y editabilidad | Copiar propuesta; editar el vector y volver a hornear |
+| 12 | Rendimiento | Herramienta de rendimiento con el modelo real |
+
+Las mallas sintéticas sirven para las pruebas automáticas (el repo es público y no lleva modelos grandes). **La
+validación de calidad del §12 se hace con el modelo y las texturas reales** del catálogo, en este equipo, con
+capturas en el documento.
+
+### 13.10 Fases (sustituyen a la 7), por la prioridad del §13
+
+| Fase | Entrega | Prioridad |
+|---|---|---|
+| 7a | `gl_viewer.py` común (con Fashion); `tattoo/gltf.py` y fichas de modelo; primer modelo real con licencia verificada; zonas y cámaras; girar y encuadrar | Alta |
+| 7b | Colocación por mapa exponencial, horneado a UV, capas, propuestas en el proyecto (Composer) | Alta |
+| 7c | Piel: material con mapas del modelo + poro procedural + GGX doble + SSS aproximado; tinta bajo la piel; modo cicatrizado | Alta |
+| 7d | Zoom en 4 niveles con teselas de tinta virtuales y LOD; rendimiento medido | Alta |
+| 7e | *Morphs* (variantes corporales), tonos de piel, modos reciente/superposición/detalle | Media |
+| 7f | Esqueleto y poses (LBS) | Media |
+| 7g | Iluminación de presentación, vistas guardadas, render y exportación | Media |
+| futuro | Referencia del cliente (§13.8), reconstrucción, escáner, deformación dinámica | Futura |
+
+Depende de la fase 3 (diseños vectoriales), **no** de Stencil ni de Body Mapping 2D: se puede adelantar.
+
+### 13.11 Decisiones para David
+
+1. **Orden**: ¿Body Mapping 3D (7a–7d) antes que Stencil (fase 4)?
+2. **Primer modelo**: ¿MakeHuman (verificando la licencia CC0 de la versión concreta), un modelo comprado (con
+   licencia que permita distribuirlo dentro de PhootFlow) o mallas propias? Sin modelo real no se cumple §12.
+3. **Texturas de piel reales**: ¿buscar CC0 verificadas o comprar con licencia de redistribución?
+4. **Dónde viven los modelos**: descarga a `%APPDATA%` con SHA-256 (como YOLOX/SFace) en vez de dentro del
+   instalador. Es lo que propongo.
+
+---
+
+## 14. Character & Animation Tattooing — auditoría y arquitectura (15/12), propuesta
+
+Extiende §13 a personajes humanos y ficticios en 3D, ilustraciones 2D y personajes animados. Es **el mismo
+motor** que el Body Mapping 3D con más tipos de soporte, no una herramienta aparte. Aquí está la auditoría que pide
+el §9 del encargo, hecha sobre el código y sobre las librerías instaladas de verdad (15/12).
+
+### 14.1 Auditoría (§9)
+
+| Capacidad | Hay | Falta / no verificado |
+|---|---|---|
+| Visor 3D | `fashion_gl.py`: OpenGL 3.3 core con `QOpenGLWidget` (PySide6-Essentials), sombras, ACES, escenas, FBO fuera de pantalla, textura de arte por pieza en el *shader* | Cargar mallas ajenas, materiales PBR con texturas, *skinning* |
+| Geometría | Fashion genera sus mallas (patrón → 3D, cada vértice con su punto en mm); `distortion`, `pick`, normales, AO por vóxeles | Mallas importadas, geodésicas, desenrollado UV |
+| Lectores 3D | **Ninguno** (ni OBJ, ni glTF, ni FBX). No hay `trimesh`, `pygltflib`, `pyassimp`, Qt3D, QtQuick3D ni QtWebEngine | Todo |
+| Rig y animación | Fashion: postura por construcción (`POSES`), no esqueleto | Huesos, pesos, LBS, reproducir clips |
+| Composición 2D | Edits: capas con máscara, recorte (`clip`), transformación libre de 4 esquinas (`quad`), licuar, 20 modos de fusión (`edits_adjust.BLEND_MODES`/`blend`). Vector y Graphics: el diseño vectorial y su pintor. `perspective.py`: homografías | Malla de deformación libre (prevista en `warp.py`, fase 6), mapa de sombreado del dibujo |
+| Exportación | `export_formats`: PNG, TIFF 8/16, WebP, PDF… | PSD por capas (sin librería), glTF escrito, texturas por motor |
+| Activos y versiones | `flow_assets.Library` (referencias, vínculos ok/modified/missing), `ProjectStore` (versiones, recuperación), `flow_history` | Tipo «personaje» |
+| Librerías útiles | numpy, scipy (dispersas: LSCM, Dijkstra), OpenCV, Pillow | — |
+
+**Three.js / React Three Fiber**: **no**, por lo mismo de §7. Exigen QtWebEngine (~300 MB, no está instalado) y
+un puente JS↔Python, y no resuelven UV, colocación ni horneado: solo pintan.
+
+**Formatos** (§3, verificado):
+
+- **glTF 2.0 / GLB**: abierto y bien especificado (JSON + búferes). Trae malla, UV, PBR, esqueleto, pesos,
+  *morphs* y animaciones. Blender, Unity (glTFast) y Unreal (Interchange) lo leen y escriben. **Formato nativo**:
+  lector y escritor propios en numpy, sin dependencias nativas.
+- **OBJ (+ MTL)**: trivial, solo malla, UV y material simple. Lector propio.
+- **FBX: no directamente**. El SDK de Autodesk tiene licencia propietaria y no está en pip. `pyassimp` necesita una
+  DLL nativa, y en el PC de David **Smart App Control** ya bloqueó una (rawpy 0.28). La vía real es convertir con
+  Blender (gratuito, importa FBX y exporta glTF): PhootFlow puede lanzar el Blender instalado en segundo plano con
+  un script de conversión, como hace con el Adobe DNG Converter. Si no está, se le dice al usuario cómo exportar a
+  GLB.
+
+**Lo que «importar un modelo» NO da (§9)**, y cómo se cubre:
+
+- **UV que se solapan**: en personajes de juego es habitual reflejar las UV (los dos brazos comparten textura) o
+  apilar piezas. Un tatuaje horneado en esas UV aparecería en los dos brazos. Se **detecta** (rasterizando los
+  triángulos en UV y contando solapes) y, si toca la zona del tatuaje, se genera **un segundo juego de UV**
+  (`TEXCOORD_1`) solo para la capa de tatuaje con **LSCM** (mínimos cuadrados conformes, con las dispersas de
+  scipy) por islas. La textura original no se toca.
+- **Sin UV**: el mismo LSCM, en toda la malla.
+- **Sin rig**: el tatuaje se ve y se exporta igual; lo de animación no aplica.
+- **Mallas sin cerrar, normales malas o escalas raras**: se avisa en la ficha del modelo (unidades a mm por la
+  escala del glTF o por la estatura que dé el usuario).
+
+### 14.2 Character Tattoo Engine (§2): un modelo de colocación, varios soportes
+
+```
+tattoo/character/            (sin Qt)
+  placement.py   Placement: diseño (ref flow_assets + versión), soporte, ancla, escala en mm, giro, deformación,
+                 color (tinte, saturación), opacidad, modo de fusión, capa, variante. Nunca guarda píxeles del
+                 diseño: se vuelve a pintar desde el vector (vector_render / G.paint_element).
+  surface3d.py   Soporte 3D: mapa exponencial discreto (geodésicas) desde el ancla → coordenadas en mm en la piel
+                 → horneado en el juego de UV elegido (UV0, o UV1 del LSCM), margen en las costuras, distorsión.
+  uv.py          Detección de solapes, LSCM por islas, empaquetado.
+  illus2d.py     Soporte 2D: malla de deformación (warp.py de la fase 6) + perspectiva (perspective.py) +
+                 integración con el dibujo (abajo).
+  bake.py        Textura de tinta por capa y compuesta, teselas para el zoom (§13.6).
+  gltf.py        Lector/escritor glTF 2.0 (también skin, morphs y animaciones). obj.py: lector OBJ.
+  export.py      Paquetes por destino (§14.6).
+```
+
+- **No se toca el original.** El modelo o la ilustración se referencian (`flow_assets`, con SHA-256 para detectar
+  cambios). El tatuaje es la lista de `Placement` del proyecto. Lo horneado es caché y se puede regenerar.
+- **Ancla estable** = triángulo + baricéntricas en 3D, o punto en el lienzo 2D. Sobrevive a *morphs*, poses y
+  animación porque va pegada a la malla.
+- **Se comparte, no se duplica** (§8 del encargo):
+  - Designer (Vector), Styles, Stencil (fase 4) y Composer (§13.5: una propuesta = lista de colocaciones);
+  - AI Core (vectorizar referencias);
+  - `flow_assets` y `ProjectStore` (versiones);
+  - `gl_viewer.py` (el visor sacado de Fashion);
+  - `export_formats`;
+  - `edits_adjust.blend` (fusiones).
+
+### 14.3 Personajes 3D importados (§3)
+
+- Abrir glTF, GLB u OBJ (FBX vía Blender) → ficha del personaje con lo que de verdad trae: malla, UV (solapes),
+  materiales, texturas, rig y clips. Lo que falta se dice, no se finge.
+- **Regiones**:
+  - en humanos con las zonas de §13.2 (o con los grupos o materiales del archivo);
+  - en cualquier personaje, pintando la región con un pincel sobre la malla (conjunto de caras con nombre).
+- Colocación interactiva:
+  - clic en la superficie = ancla;
+  - asas de escala, giro y deformación en el plano tangente;
+  - capas, variantes y el zoom de §13.6.
+- Materiales del personaje **conservados**: la tinta va en una capa aparte en el *shader* (albedo × tinta antes de
+  la iluminación, como §13.4). En estilos no realistas (*toon*, *cel*), la tinta se compone en el color base sin
+  inventar piel.
+
+### 14.4 Ilustración 2D (§4)
+
+- **Documento de Edits como soporte**, que ya da capas, máscaras, recorte, fusiones, historial y exportación:
+  - la ilustración va en una capa **bloqueada** que nunca se modifica (o varias capas si viene por capas: PSD de
+    entrada por la misma librería que falta, ver §14.6);
+  - cada tatuaje es una capa nueva **vinculada** a su diseño vectorial y a su `Placement`.
+- **Zona corporal a mano**: selección o máscara con las herramientas de Edits (lazo, varita, pincel). El tatuaje se
+  recorta a ella.
+- **Adaptación**:
+  - perspectiva (4 esquinas, ya existe `quad`);
+  - malla libre 4×4 Bézier y curvatura cilíndrica (`warp.py` de la fase 6);
+  - inclinación y proporciones.
+- **Integración con el dibujo**:
+  - **modo de fusión** (multiplicar por defecto; los 20 de Edits);
+  - **sombreado del dibujo**: la luminancia de la ilustración suavizada, normalizada en la zona, modula la tinta
+    (las sombras del dibujo oscurecen el tatuaje y las luces lo aclaran);
+  - **línea encima**: una máscara de las líneas del dibujo (umbral de oscuridad + grosor) recorta la tinta, para
+    que el entintado del personaje quede por encima como en el cómic. Todo ajustable y por capa.
+- **Exportación**: la composición plana (PNG/TIFF con alfa por `export_formats`), el tatuaje solo con transparencia
+  y el formato por capas (§14.6).
+
+### 14.5 Animación (§5): preparar, no animar
+
+- No hay motor de animación propio. Como la tinta está **horneada en el espacio UV** del modelo, la deforma el
+  *skinning* del motor externo igual que la piel: sigue articulaciones y *morphs* sin desplazarse. Es la forma
+  estándar de llevar un tatuaje a Blender, Unity o Unreal.
+- **Comprobación real en PhootFlow**:
+  - el visor reproduce los clips del glTF con LBS en el *shader* (muestreo de canales de animación);
+  - se puede recorrer el clip y ver que la tinta no se mueve respecto a la piel;
+  - prueba automática: un punto de la tinta mapeado a su vértice sigue a ese vértice en todos los fotogramas.
+- Riesgos verificables:
+  - estiramiento en articulaciones muy dobladas (es del rig, no del tatuaje: se avisa con el mapa de distorsión por
+    fotograma);
+  - UV solapadas (resueltas con UV1, §14.1). Si el motor de destino no admite un segundo juego de UV en ese
+    material, se exporta el color base compuesto en UV0 **solo si no hay solape** en la zona; si lo hay, se avisa.
+
+### 14.6 Exportación (§7)
+
+- **3D**:
+  - textura de tinta RGBA (color + alfa) en la resolución elegida (2K, 4K, 8K);
+  - color base compuesto (original + tinta);
+  - máscara de tinta;
+  - UV1 si se creó;
+  - **GLB modificado**: copia del original con el material ampliado (textura compuesta, o capa extra con
+    `KHR_texture_transform`/UV1), sin tocar el archivo de partida.
+- **Paquetes por motor**:
+  - Blender: GLB, más un script `.py` opcional que monta el nodo de mezcla;
+  - Unity: PNG y un `.mat` orientativo para URP/HDRP con el *decal* o la capa;
+  - Unreal: PNG con la convención de nombres e instrucciones del Material Instance.
+
+  Hay que **probarlos de verdad** en cada programa antes de anunciarlos (criterio del encargo: nada simulado).
+- **2D**: PNG y TIFF con alfa, composición plana y tatuaje solo.
+- **Por capas**:
+  - **OpenRaster (`.ora`)**: zip de PNG + XML, abierto, lo abren Krita, GIMP y MyPaint; se escribe y se verifica
+    leyéndolo;
+  - **PSD**: no hay librería instalada. Se propone un escritor propio mínimo (capas RGBA sin comprimir o RLE,
+    nombres, opacidad, fusión): el formato está documentado por Adobe. Se valida abriéndolo en Photoshop o
+    Photopea antes de darlo por hecho;
+  - la alternativa es `psd-tools` (MIT, Python puro para leer; escribir capas es limitado).
+- **Animación**: lo de 3D (textura y UV1 en el GLB, compatibles con el rig) más un informe de qué incluye el
+  paquete.
+
+### 14.7 Biblioteca de personajes (§6)
+
+- `flow_assets.Library` con `kind="character"`, más una ficha en `tattoo\personajes\<id>\`:
+  - origen (ref + SHA-256);
+  - tipo 3D/2D;
+  - versión;
+  - lo verificado (UV, solapes, rig, clips, materiales, texturas);
+  - licencia y procedencia (**obligatorias**: un personaje sin ellas no se exporta, porque puede ser propiedad de
+    otro estudio);
+  - proyecto.
+- Las propuestas de tatuaje de un personaje viven en los proyectos `.pftattoo`, así se pueden recuperar,
+  versionar (`ProjectStore`) y hacer variantes.
+- Texturas y mapas generados en `tattoo\personajes\<id>\horneado\` (caché regenerable).
+
+### 14.8 Fases (las del §10 del encargo, sobre las de §13.10)
+
+| Fase del encargo | Fases internas | Notas |
+|---|---|---|
+| 1 Human 3D | 7a–7d (§13.10) | El motor de colocación nace general: el modelo humano es el primer soporte |
+| 2 Personajes 3D importados | 8a `gltf.py` escritor + `obj.py`; 8b UV: solapes, LSCM, UV1; 8c regiones pintadas, materiales conservados, *toon*; 8d exportación de texturas y GLB; conversión FBX con Blender | Cada exportación, probada en Blender |
+| 3 Ilustración 2D | 9a `warp.py` (compartido con Body Mapping 2D, fase 6) + soporte Edits; 9b integración con el dibujo; 9c OpenRaster y PSD | PSD solo si se valida en Photoshop o Photopea |
+| 4 Animación | 10a esqueleto, LBS y clips en el visor; 10b comprobación de seguimiento y distorsión por fotograma; 10c paquetes Unity/Unreal probados | Sin motor de animación propio |
+
+### 14.9 Criterios de aceptación (§11) y cómo se prueban
+
+| Criterio | Prueba |
+|---|---|
+| Importar personaje 3D | GLB sintético con UV, rig y clip, generado por la prueba (sin modelos en el repo); archivos rotos rechazados |
+| Región y aplicar | Región pintada → caras; colocación → textura de tinta no vacía solo dentro de la región |
+| Adaptado a la geometría | Cuadrado de 50 mm en un cilindro y una esfera: 50 ± 1 mm en geodésica |
+| Girar con continuidad | Diseño sobre una costura UV: sin salto de color a los dos lados (render fuera de pantalla) |
+| Zoom | Nitidez de línea de 0,3 mm en primer plano |
+| Modelo original intacto | SHA-256 del archivo y bytes de las texturas originales iguales tras colocar y exportar |
+| Exportar texturas | GLB exportado → se vuelve a leer con nuestro lector y con Blender en segundo plano si está instalado |
+| Ilustración 2D | Capa de la ilustración idéntica píxel a píxel tras trabajar; exportación por capas que se relee |
+| Animación | El punto de tinta sigue a su vértice en todos los fotogramas del clip |
+
+### 14.10 Decisiones para David
+
+1. **FBX**: ¿vale «a través de Blender instalado» (sin dependencia nativa), o hace falta FBX directo (assimp, con
+   el riesgo de Smart App Control)?
+2. **PSD**: ¿escritor propio validado en Photoshop o Photopea, o basta OpenRaster de entrada?
+3. **Licencia de personajes**: exigir procedencia y licencia en la ficha antes de exportar (propuesta: sí).
+4. Lo de §13.11 sigue abierto (orden respecto a Stencil y el primer modelo humano real).

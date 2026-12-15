@@ -39,6 +39,7 @@ import icons as I
 import ui as UI
 import updater
 import workspaces as WS
+import workspaces.gate as WG
 from version import __version__
 
 APP = "PhootFlow"
@@ -2925,17 +2926,17 @@ class Shell(QMainWindow):
         b_menu = UI.icon_button("gear", "Ajustes, licencia y actualizaciones")
         b_menu.setPopupMode(QToolButton.InstantPopup)
         menu = QMenu(b_menu)
-        menu.addAction(I.icon("wand", 16), "¿Cómo editar esta sesión?…", lambda: (self.switch(ENV_EVENTS),
-                                                                          self.events.open_setup()))
-        menu.addAction(I.icon("sliders", 16), "Ajustes de la sesión…", lambda: (self.switch(ENV_EVENTS),
-                                                                             self.events.open_settings()))
+        menu.addAction(I.icon("wand", 16), "¿Cómo editar esta sesión?…", lambda: self.switch(ENV_EVENTS)
+                       and self.events.open_setup())
+        menu.addAction(I.icon("sliders", 16), "Ajustes de la sesión…", lambda: self.switch(ENV_EVENTS)
+                       and self.events.open_settings())
         menu.addAction(I.icon("save", 16), "Guardar el trabajo  (Ctrl+S)", lambda: self.events.save_now())
         self.a_autosave = menu.addAction("Autoguardado (cada decisión se guarda al momento)")
         self.a_autosave.setCheckable(True)
         self.a_autosave.toggled.connect(lambda on: self.events.set_autosave(on))
         menu.addSeparator()
         menu.addAction(I.icon("key", 16), "Licencia…", lambda: LIC.show_status(self))
-        menu.addAction(I.icon("refresh", 16), "Buscar actualizaciones", lambda: (self.switch(ENV_EVENTS),
+        menu.addAction(I.icon("refresh", 16), "Buscar actualizaciones", lambda: (self.switch(ENV_EVENTS, quiet=True),
                                                                               self.events.check_update(True)))
         menu.addSeparator()
         menu.addAction(I.icon("info", 16), f"PhootFlow {__version__}").setEnabled(False)
@@ -2979,17 +2980,20 @@ class Shell(QMainWindow):
         QShortcut(QKeySequence("Ctrl+O"), self, self.open_folder)
         QShortcut(QKeySequence("Ctrl+K"), self, self.command_palette)
         QShortcut(QKeySequence("Ctrl+Tab"), self, lambda: self.switch(
-            ENVS[(ENVS.index(self.env) + 1) % len(ENVS)] if self.env in ENVS else ENV_EVENTS))
+            WG.next_allowed(ENVS, self.env, self._entitlements()) or self.env or ENV_EVENTS))
         self.folder = self.events.src.text().strip()
         self.env = ""
-        self.switch(ENV_EVENTS)  # se arranca en blanco, en Events
+        self.apply_rights()
+        self.switch(self._first_env(), quiet=True)  # sin aviso al abrir: en Events o en el primer entorno de la licencia
+        self._rights_timer = QTimer(self, interval=10 * 60 * 1000, timeout=self.refresh_rights)
+        self._rights_timer.start()  # license.watch renueva el token; aquí se vuelven a aplicar los derechos
 
     def command_palette(self):
         """Ctrl+K: todas las acciones a mano escribiendo lo que se quiere hacer."""
         ev = self.events
 
         def in_events(fn):
-            return lambda: (self.switch(ENV_EVENTS), fn())
+            return lambda: self.switch(ENV_EVENTS) and fn()
 
         acts = [("events", "Ir a Events", "modulo sesiones automatico", lambda: self.switch(ENV_EVENTS)),
                 ("studio", "Ir a Studio", "modulo lightroom revelado", lambda: self.switch(ENV_STUDIO)),
@@ -3021,8 +3025,8 @@ class Shell(QMainWindow):
                 ("vector", "Convertir la foto en vector…", "vectorizar ilustracion svg silueta album recuerdo "
                  "grafico dibujo", in_events(ev.convert_to_vector)),
                 ("wand", "Aprender mi estilo…", "preset aprender", in_events(ev.learn_style)),
-                ("crop", "Recortar en Studio", "recorte encuadre", lambda: (self.switch(ENV_STUDIO),
-                                                                            self.studio.b_crop.setChecked(True))),
+                ("crop", "Recortar en Studio", "recorte encuadre", lambda: self.switch(ENV_STUDIO)
+                 and self.studio.b_crop.setChecked(True)),
                 ("key", "Licencia", "clave activar", lambda: LIC.show_status(self)),
                 ("refresh", "Buscar actualizaciones", "actualizar version", in_events(lambda: ev.check_update(True))),
                 ("academy", "Academy: aprender una técnica…", "aprender tutorial curso guia academia ayuda "
@@ -3043,8 +3047,9 @@ class Shell(QMainWindow):
             src, out = SF.read(path) if os.path.isfile(path) else (os.path.normpath(path), "")
         except (OSError, ValueError) as e:
             return QMessageBox.warning(self, APP, f"No se pudo abrir la sesión:\n{e}")
+        if not self.switch(ENV_EVENTS):
+            return None
         self.folder = src
-        self.switch(ENV_EVENTS)
         self.events.open_session(src, out)
         self.events.save()
 
@@ -3055,6 +3060,8 @@ class Shell(QMainWindow):
         d = os.path.normpath(d)
         dlg = ModeDialog(self, d)
         if dlg.exec() != QDialog.Accepted or not dlg.choice:
+            return
+        if not self._can_enter(dlg.choice):
             return
         self.folder = d
         if dlg.choice == ENV_EVENTS:
@@ -3073,14 +3080,15 @@ class Shell(QMainWindow):
             self.edits.open_folder(d)
         self.switch(dlg.choice)
 
-    def switch(self, env: str):
-        """Cambia de entorno conservando la carpeta: lo de un lado se ve en el otro."""
+    def switch(self, env: str, quiet: bool = False) -> bool:
+        """Cambia de entorno conservando la carpeta: lo de un lado se ve en el otro. Es la única puerta: si la
+        licencia no da ese entorno o workspace (workspaces.gate), avisa (salvo `quiet`) y devuelve False."""
         ws = WS.get(env) if env.startswith("ws:") else None
-        if ws is not None and not self._workspace_allowed(ws):
-            return  # la puerta de los Specialized Workspaces: derecho del workspace y de sus entornos
+        env = env if (env in ENVS or ws is not None) else ENV_EVENTS
+        if not self._can_enter(ws.env if ws is not None else env, quiet):
+            return False
         if env != self.env:
             self.return_views()  # lo que un workspace tenía prestado vuelve a su entorno
-        env = env if (env in ENVS or ws is not None) else ENV_EVENTS
         folder = self.events.src.text().strip() or self.folder
         if self.env.startswith("ws:") and env != self.env and self.env in self._ws_views():
             self._ws_views()[self.env].save_now()
@@ -3118,6 +3126,7 @@ class Shell(QMainWindow):
         self.folder_lbl.setText(os.path.basename(folder) if folder else "")
         self._folder_chip(folder)
         self.s.setValue("env", env)
+        return True
 
     # ---------------------------------------------------------------- ACADEMY (academy/)
     def open_academy(self):
@@ -3151,15 +3160,53 @@ class Shell(QMainWindow):
             a.setToolTip(w.tip if acc.ok else acc.message)
 
     def _entitlements(self):
-        """Derechos de este equipo (token firmado de la licencia). El selftest lo sustituye."""
-        import entitlements as EN
-        return EN.current()
+        """Derechos de este equipo (token firmado de la licencia), leídos una vez; `refresh_rights` los renueva.
+        El selftest lo sustituye."""
+        if "_ent" not in self.__dict__:
+            import entitlements as EN
+            self._ent = EN.current()
+        return self._ent
 
-    def _workspace_allowed(self, w) -> bool:
-        acc = WS.access(w, self._entitlements())
-        if not acc.ok:
-            self._notify(w.name, acc.message)
+    def _can_enter(self, target: str, quiet: bool = False) -> bool:
+        """La puerta de entornos y workspaces (workspaces.gate), con el mensaje de por qué no."""
+        acc = WG.target_access(target, self._entitlements())
+        if not acc.ok and not quiet:
+            ws = WS.get(target) if target.startswith("ws:") else None
+            self._notify(ws.name if ws is not None else WG.ENV_LABEL.get(target, APP), acc.message)
         return acc.ok
+
+    def _first_env(self) -> str:
+        return WG.first_allowed(ENVS, self._entitlements(), prefer=ENV_EVENTS) or ENV_EVENTS
+
+    def apply_rights(self) -> None:
+        """Botones de entorno: los que la licencia no da, en gris con candado y «Incluido en …» (se pueden
+        pulsar: dicen por qué no)."""
+        ent = self._entitlements()
+        for env, b in self.env_btn.items():
+            acc = WG.env_access(env, ent)
+            if "tip0" not in b.__dict__:
+                b.tip0, b.icon0 = b.toolTip(), b.icon()
+            b.setProperty("locked", not acc.ok)
+            b.setIcon(b.icon0 if acc.ok else I.icon("lock", 16))
+            b.setToolTip(b.tip0 if acc.ok else f"{WG.short_offer(acc)}. {acc.message}")
+            b.setStyleSheet("" if acc.ok else "QPushButton { color: #5A6275; }")
+        self.stack.setEnabled(bool(WG.allowed_envs(ENVS, ent)))  # sin ningún entorno: nada que usar
+
+    def refresh_rights(self) -> None:
+        """Vuelve a leer los derechos (token renovado por license.watch) y los aplica; si el entorno actual ya no
+        está, pasa al primero permitido."""
+        self.__dict__.pop("_ent", None)
+        self.apply_rights()
+        if self.env and not WG.target_access(self.env, self._entitlements()).ok:
+            self.switch(self._first_env(), quiet=True)
+
+    def open_workspace_file(self, path: str) -> bool:
+        """Doble clic en el documento de un workspace (.pftattoo): por la misma puerta que todo lo demás."""
+        ws = WG.workspace_for_file(path)
+        if ws is None or not self.switch(ws.env):
+            return False
+        view = self._ws_views().get(ws.env)
+        return bool(view is not None and hasattr(view, "open_path") and view.open_path(path))
 
     def _notify(self, title: str, text: str) -> None:
         QMessageBox.information(self, title, text)
@@ -3209,19 +3256,22 @@ class Shell(QMainWindow):
     def edit_in_studio(self, ph):
         """Desde la revisión: retocar esta foto en Studio partiendo de la edición de Events."""
         init = self.events_settings(ph)
-        self.switch(ENV_STUDIO)
+        if not self.switch(ENV_STUDIO):
+            return
         self.studio.edit_for_events(ph.path, init, lambda: self.back_to_review(ph, True),
                                     lambda: self.back_to_review(ph, False))
 
     def edit_in_edits(self, ph):
         """Desde la revisión: retocar esta foto en Edits partiendo de la edición de Events."""
-        self.switch(ENV_EDITS)
+        if not self.switch(ENV_EDITS):
+            return
         self.edits.edit_for_events(ph.path, self.events_settings(ph), lambda: self.back_to_review(ph, True),
                                    lambda: self.back_to_review(ph, False))
 
     def open_from_flow(self, env: str, path: str):
         """Desde Flow: abrir un recurso de su biblioteca en el módulo que lo edita."""
-        self.switch(env)
+        if not self.switch(env):
+            return
         if env == ENV_STUDIO:
             self.studio.open_folder(os.path.dirname(path))
             key = os.path.normcase(os.path.abspath(path))
@@ -3239,8 +3289,8 @@ class Shell(QMainWindow):
     def studio_to_edits(self, path: str):
         """Desde Studio: seguir con esta foto en Edits, partiendo de su revelado de Studio."""
         self.studio._save_cur()
-        self.switch(ENV_EDITS)
-        self.edits.open_photo(path)
+        if self.switch(ENV_EDITS):
+            self.edits.open_photo(path)
 
     def back_to_review(self, ph, use: bool):
         if use:
@@ -3353,6 +3403,8 @@ def selftest() -> int:
         m.people_bar.clear()
         # los dos entornos y el interruptor
         global _SELFTEST_SHELL
+        import entitlements as EN0
+        Shell._entitlements = lambda self: EN0.Entitlements(None)  # el selftest no usa licencia: todo abierto
         sh = _SELFTEST_SHELL = Shell()
         sh.events.src.setText(d)
         sh.switch(ENV_STUDIO)
@@ -3499,6 +3551,29 @@ def selftest() -> int:
         tv.close_designer()
         assert sh.stack.indexOf(sh.vector) >= 0 and tv.pages.currentIndex() == 1
         assert tv.d_list.count() == 1 and tv.s_list.count() >= 14
+        # H4: la misma puerta para los 7 entornos (workspaces.gate)
+        import derechos as D_
+        cat1 = D_.catalog_v1()
+
+        def rights(code):
+            return EN.Entitlements({g: None for g in D_.current_composition(cat1, code)["derechos"]})
+        denied.clear()
+        sh.switch(ENV_EVENTS)
+        sh._entitlements = lambda: rights("PF-PHO")
+        sh.apply_rights()
+        assert sh.env_btn[ENV_VECTOR].property("locked") and not sh.env_btn[ENV_STUDIO].property("locked")
+        assert "Incluido en" in sh.env_btn[ENV_VECTOR].toolTip()
+        assert sh.switch(ENV_VECTOR) is False and sh.env == ENV_EVENTS and "VECTOR" in denied[-1]
+        assert sh.switch(ENV_STUDIO) is True and sh.env == ENV_STUDIO
+        assert sh.open_workspace_file(os.path.join(d, "x.pftattoo")) is False and sh.env == ENV_STUDIO
+        sh.open_from_flow(ENV_GRAPHICS, os.path.join(d, "no.json"))
+        assert sh.env == ENV_STUDIO
+        sh._entitlements = lambda: rights("PF-DES")
+        sh.refresh_rights()   # ya no tiene Studio: pasa al primer entorno permitido
+        assert sh.env == ENV_GRAPHICS and sh._first_env() == ENV_GRAPHICS
+        sh._entitlements = lambda: EN.Entitlements(None)
+        sh.apply_rights()
+        assert not any(b.property("locked") for b in sh.env_btn.values())
         # CELEBRATION STUDIO: con EVENTS sin el complemento no entra; con todo, boda del perfil, persona menor sin
         # quién firma (no cuenta), caras que no se pueden encender, guardar y deshacer
         import celebration.model as CLM
@@ -3562,6 +3637,10 @@ def main():
     arg = SF.session_arg(sys.argv)
     if arg:
         QTimer.singleShot(0, lambda w=m: w.open_session_file(arg))  # su propia referencia: luego va «del m»
+    ws_arg = next((a for a in sys.argv[1:] if not a.startswith("--") and os.path.isfile(a)
+                   and WG.workspace_for_file(a)), "")
+    if ws_arg:  # documento de un workspace (.pftattoo): por la misma puerta
+        QTimer.singleShot(0, lambda w=m: w.open_workspace_file(os.path.abspath(ws_arg)))
     LIC.watch(m)
     code = app.exec()
     del m
