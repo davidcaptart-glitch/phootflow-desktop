@@ -1,0 +1,438 @@
+"""Kit común de vista para los Specialized Workspaces (docs/estilo_comun.md §2).
+
+Todos los workspaces se ven igual: cabecera con el logo y el nombre del espacio, navegación vertical con «Panel»
+primero, páginas en tarjetas con un `h1` y una línea de explicación, como mucho una acción principal por página,
+secciones futuras con candado y «Próximamente» (se ven, no se pulsan) y una banda fina del color del espacio con «Volver»
+sobre la vista de un módulo prestada (`Shell.borrow_view`).
+
+Sin QSS propio: solo `objectName` de `theme.QSS` (los de este kit los pone la sesión del estilo común; ver
+`OBJECT_NAMES`) y el color del espacio de `shell_spaces.color`, que se pinta (es distinto en cada espacio).
+
+    frame = VK.WorkspaceFrame(ws)                  # ws = workspaces.registry.Workspace o su id
+    frame.header_left(nombre_editable); frame.header_right(botón)
+    panel = VK.Page("Panel", "Lo que hay en este proyecto y lo siguiente.")
+    panel.card("Estado").add(...)
+    frame.add_page("panel", "Panel", "info", panel)
+    frame.add_page("designs", "Diseños", "pen", página)
+    frame.add_planned()                            # las secciones `planned` del catálogo, bloqueadas
+    frame.add_hidden("designer", banda_y_vista)    # fuera de la navegación
+    frame.go("designs")
+"""
+from __future__ import annotations
+
+from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtGui import QColor, QPainter
+from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QPushButton,
+                               QScrollArea, QStackedWidget, QVBoxLayout, QWidget)
+
+import icons as I
+
+# los objectName del kit (en theme.QSS, de la sesión del estilo común)
+OBJECT_NAMES = ("wsHeader", "wsNav", "wsCard", "wsBand", "wsTitle", "warn", "empty")
+NOTE_KINDS = ("warn", "empty", "muted", "faint")
+LOCKED_TEXT = "Próximamente"
+NAV_WIDTH = 190
+KEY_ROLE = Qt.UserRole + 1
+
+
+def _ws(ws):
+    if isinstance(ws, str):
+        from workspaces import registry as R
+        found = R.get(ws)
+        if found is None:
+            raise KeyError(f"no hay ningún workspace «{ws}»")
+        return found
+    return ws
+
+
+def space_color(ws) -> str:
+    """El color del espacio (brand_icons vía shell_spaces); nunca se usa como fondo grande."""
+    try:
+        import shell_spaces as SS
+        return SS.color(ws)
+    except ImportError:   # sin la parte visual del Shell (pruebas mínimas): el acento de la app
+        import theme
+        return theme.ACCENT
+
+
+def space_name(ws) -> str:
+    try:
+        import shell_spaces as SS
+        return SS.nice_name(ws)
+    except ImportError:
+        return ws.name
+
+
+def note(text: str, kind: str = "muted") -> QLabel:
+    """Aviso o texto secundario: «warn» (algo que revisar), «empty» (no hay nada aún), «muted», «faint»."""
+    if kind not in NOTE_KINDS:
+        raise ValueError(f"tipo de nota desconocido: {kind!r}")
+    lab = QLabel(text)
+    lab.setObjectName(kind)
+    lab.setWordWrap(True)
+    if kind == "empty":
+        lab.setAlignment(Qt.AlignCenter)
+    return lab
+
+
+def button(text: str, kind: str = "ghost", icon: str | None = None, tip: str = "") -> QPushButton:
+    if kind not in ("primary", "ghost", "flat", "small"):
+        raise ValueError(f"tipo de botón desconocido: {kind!r}")
+    b = QPushButton(text)
+    b.setObjectName(kind)
+    b.setCursor(Qt.PointingHandCursor)
+    if icon:
+        b.setIcon(I.icon(icon, 16))
+    if tip:
+        b.setToolTip(tip)
+    return b
+
+
+class Card(QFrame):
+    """Tarjeta SURFACE_2 (radio 12) con su rótulo opcional en `cardTitle`."""
+
+    def __init__(self, title: str = ""):
+        super().__init__()
+        self.setObjectName("wsCard")
+        self.lay = QVBoxLayout(self)
+        self.lay.setContentsMargins(18, 16, 18, 16)
+        self.lay.setSpacing(8)
+        self.title = None
+        if title:
+            self.title = QLabel(title.upper())
+            self.title.setObjectName("cardTitle")
+            self.lay.addWidget(self.title)
+
+    def add(self, w, stretch: int = 0):
+        if isinstance(w, QWidget):
+            self.lay.addWidget(w, stretch)
+        else:
+            self.lay.addLayout(w, stretch)
+        return w
+
+
+class Page(QScrollArea):
+    """Página de un workspace: `h1`, una línea `muted` y tarjetas en columna (o en filas con `row`)."""
+
+    def __init__(self, title: str, subtitle: str = ""):
+        super().__init__()
+        self.setWidgetResizable(True)
+        self.setFrameShape(QFrame.NoFrame)
+        body = QWidget()
+        self.lay = QVBoxLayout(body)
+        self.lay.setContentsMargins(28, 24, 28, 24)
+        self.lay.setSpacing(16)
+        self.h1 = QLabel(title)
+        self.h1.setObjectName("h1")
+        self.h1.setWordWrap(True)
+        self.sub = note(subtitle, "muted")
+        self.sub.setVisible(bool(subtitle))
+        head = QVBoxLayout()
+        head.setSpacing(4)
+        head.addWidget(self.h1)
+        head.addWidget(self.sub)
+        self.head_row = QHBoxLayout()
+        self.head_row.setSpacing(8)
+        self.head_row.addLayout(head, 1)
+        self.lay.addLayout(self.head_row)
+        self._cards = QVBoxLayout()
+        self._cards.setSpacing(16)
+        self.lay.addLayout(self._cards)
+        self.lay.addStretch(1)
+        self.setWidget(body)
+        self._primary: QPushButton | None = None
+
+    def set_title(self, title: str, subtitle: str | None = None) -> None:
+        self.h1.setText(title)
+        if subtitle is not None:
+            self.sub.setText(subtitle)
+            self.sub.setVisible(bool(subtitle))
+
+    def card(self, title: str = "", stretch: int = 0) -> Card:
+        c = Card(title)
+        self._cards.addWidget(c, stretch)
+        return c
+
+    def row(self, *cards_titles: str, stretches: tuple = ()) -> list[Card]:
+        """Tarjetas lado a lado."""
+        h = QHBoxLayout()
+        h.setSpacing(16)
+        out = []
+        for i, t in enumerate(cards_titles):
+            c = Card(t)
+            h.addWidget(c, stretches[i] if i < len(stretches) else 1)
+            out.append(c)
+        self._cards.addLayout(h)
+        return out
+
+    def add(self, w, stretch: int = 0):
+        """Algo suelto entre las tarjetas (una nota, una fila de botones)."""
+        if isinstance(w, QWidget):
+            self._cards.addWidget(w, stretch)
+        else:
+            self._cards.addLayout(w, stretch)
+        return w
+
+    def primary(self, text: str, icon: str | None = None, tip: str = "") -> QPushButton:
+        """La acción principal de la página (degradado), arriba a la derecha. Solo una."""
+        if self._primary is not None:
+            raise ValueError("una página solo tiene una acción principal")
+        self._primary = button(text, "primary", icon, tip)
+        self.head_row.addWidget(self._primary, 0, Qt.AlignTop)
+        return self._primary
+
+    def ghost(self, text: str, icon: str | None = None, tip: str = "") -> QPushButton:
+        """Acción secundaria junto a la principal."""
+        b = button(text, "ghost", icon, tip)
+        self.head_row.insertWidget(self.head_row.count() - (1 if self._primary else 0), b, 0, Qt.AlignTop)
+        return b
+
+
+class WorkspaceFrame(QWidget):
+    """Esqueleto de un workspace: cabecera, navegación (Panel primero) y páginas."""
+
+    pageChanged = Signal(str)
+
+    def __init__(self, ws, parent=None):
+        super().__init__(parent)
+        self.ws = _ws(ws)
+        self._keys: list[str] = []          # una por fila de la navegación (None en los bloqueados)
+        self._index: dict[str, int] = {}    # clave → índice en `pages`
+        self._locked: set[str] = set()
+        v = QVBoxLayout(self)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.setSpacing(0)
+        self.header = QFrame()
+        self.header.setObjectName("wsHeader")
+        h = QHBoxLayout(self.header)
+        h.setContentsMargins(14, 6, 10, 6)
+        h.setSpacing(8)
+        self.badge = QLabel()
+        try:
+            import shell_spaces as SS
+            self.badge.setPixmap(SS.badge(self.ws, 22))
+        except ImportError:
+            pass
+        self.space_lbl = QLabel(space_name(self.ws))
+        self.space_lbl.setObjectName("meta")
+        h.addWidget(self.badge)
+        h.addWidget(self.space_lbl)
+        self._left = QHBoxLayout()
+        self._left.setSpacing(6)
+        h.addLayout(self._left)
+        h.addStretch(1)
+        self._right = QHBoxLayout()
+        self._right.setSpacing(4)
+        h.addLayout(self._right)
+        v.addWidget(self.header)
+        body = QHBoxLayout()
+        body.setContentsMargins(0, 0, 0, 0)
+        body.setSpacing(0)
+        self.nav = QListWidget()
+        self.nav.setObjectName("wsNav")
+        self.nav.setIconSize(QSize(18, 18))
+        self.nav.setFixedWidth(NAV_WIDTH)
+        self.nav.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.nav.setTextElideMode(Qt.ElideRight)
+        self.nav.setWordWrap(True)
+        self.pages = QStackedWidget()
+        body.addWidget(self.nav)
+        body.addWidget(self.pages, 1)
+        v.addLayout(body, 1)
+        self.nav.currentRowChanged.connect(self._row_changed)
+
+    # ---------------------------------------------------------------- cabecera
+    def header_left(self, w: QWidget) -> QWidget:
+        """Junto al nombre del espacio: el título del documento (QLineEdit#wsTitle) y su estado."""
+        self._left.addWidget(w)
+        return w
+
+    def header_right(self, w: QWidget) -> QWidget:
+        self._right.addWidget(w)
+        return w
+
+    # ---------------------------------------------------------------- páginas
+    def add_page(self, key: str, title: str, icon: str, widget: QWidget) -> QWidget:
+        if key in self._index or key in self._locked:
+            raise ValueError(f"la página «{key}» ya existe")
+        if not self._keys and key != "panel":
+            raise ValueError("la primera página de un workspace es el Panel (clave «panel»)")
+        it = QListWidgetItem(I.icon(icon, 18), title)
+        it.setData(KEY_ROLE, key)
+        self.nav.addItem(it)
+        self._keys.append(key)
+        self._index[key] = self.pages.addWidget(widget)
+        return widget
+
+    def add_locked(self, key: str, title: str, icon: str = "lock") -> None:
+        """Sección que todavía no existe: se ve con el candado y «Próximamente» (en FAINT), no se pulsa."""
+        if key in self._index or key in self._locked:
+            raise ValueError(f"la página «{key}» ya existe")
+        short = self.nav.fontMetrics().elidedText(title, Qt.ElideRight, NAV_WIDTH - 64)   # una línea: título
+        it = QListWidgetItem(I.icon(icon, 18), f"{short}\n{LOCKED_TEXT}")
+        it.setData(KEY_ROLE, key)
+        it.setData(KEY_ROLE + 1, title)
+        it.setFlags(Qt.NoItemFlags)
+        it.setToolTip(f"{title}: todavía no está en esta versión de {space_name(self.ws)}.")
+        self.nav.addItem(it)
+        self._keys.append(key)
+        self._locked.add(key)
+
+    def add_planned(self, icon: str = "lock") -> list[str]:
+        """Las secciones `planned` del catálogo del workspace (sus `workflows`), bloqueadas. Así la lista vive en un
+        solo sitio: al dar código a una, se cambia su estado en el catálogo y se registra con `unlock`."""
+        out = []
+        for wid, name, status in getattr(self.ws, "workflows", ()):
+            if status == "planned" and wid not in self._index and wid not in self._locked:
+                self.add_locked(wid, name, icon)
+                out.append(wid)
+        return out
+
+    def unlock(self, key: str, widget: QWidget, title: str | None = None, icon: str | None = None) -> QWidget:
+        """Una sección bloqueada que ya existe: misma fila, ahora con su página."""
+        if key not in self._locked:
+            raise KeyError(f"«{key}» no está bloqueada")
+        row = self._keys.index(key)
+        it = self.nav.item(row)
+        it.setText(title or it.data(KEY_ROLE + 1))
+        if icon:
+            it.setIcon(I.icon(icon, 18))
+        it.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable)
+        it.setToolTip("")
+        self._locked.discard(key)
+        self._index[key] = self.pages.addWidget(widget)
+        return widget
+
+    def add_hidden(self, key: str, widget: QWidget) -> QWidget:
+        """Página fuera de la navegación (la vista prestada de un módulo, un asistente)."""
+        if key in self._index or key in self._locked:
+            raise ValueError(f"la página «{key}» ya existe")
+        self._index[key] = self.pages.addWidget(widget)
+        return widget
+
+    def set_enabled(self, key: str, on: bool) -> None:
+        """Deshabilita una página que existe (por ejemplo, sin proyecto abierto); no es «Próximamente»."""
+        if key in self._locked:
+            return
+        row = self._keys.index(key)
+        it = self.nav.item(row)
+        it.setFlags(it.flags() | Qt.ItemIsEnabled if on else it.flags() & ~Qt.ItemIsEnabled)
+        if not on and self.current() == key:
+            self.go(self._keys[0])
+
+    def is_locked(self, key: str) -> bool:
+        return key in self._locked
+
+    def keys(self) -> list[str]:
+        return list(self._keys)
+
+    def page(self, key: str) -> QWidget:
+        return self.pages.widget(self._index[key])
+
+    def current(self) -> str:
+        w = self.pages.currentWidget()
+        return next((k for k, i in self._index.items() if self.pages.widget(i) is w), "")
+
+    def go(self, key: str) -> None:
+        if key in self._locked:
+            return
+        if key not in self._index:
+            raise KeyError(key)
+        if key in self._keys:
+            row = self._keys.index(key)
+            if self.nav.currentRow() == row:
+                self._show(key)
+            else:
+                self.nav.setCurrentRow(row)   # → _row_changed → _show
+        else:   # oculta: sin fila elegida en la navegación
+            self.nav.blockSignals(True)
+            self.nav.clearSelection()
+            self.nav.setCurrentRow(-1)
+            self.nav.blockSignals(False)
+            self._show(key)
+
+    def _row_changed(self, row: int) -> None:
+        if 0 <= row < len(self._keys) and self._keys[row] in self._index:
+            self._show(self._keys[row])
+
+    def _show(self, key: str) -> None:
+        self.pages.setCurrentIndex(self._index[key])
+        self.pageChanged.emit(key)
+
+
+class _Strip(QWidget):
+    """La franja del color del espacio, debajo de la banda (2 px)."""
+
+    def __init__(self, color: str):
+        super().__init__()
+        self.color = QColor(color)
+        self.setFixedHeight(2)
+
+    def paintEvent(self, _e):
+        p = QPainter(self)
+        p.fillRect(self.rect(), self.color)
+        p.end()
+
+
+class BorrowBand(QWidget):
+    """Banda fina con «Volver» encima de la vista prestada de un módulo (`Shell.borrow_view`), y la vista debajo.
+
+    `attach(vista)` la coloca; `detach()` la suelta (setParent(None)) para que el Shell la devuelva a su sitio."""
+
+    back = Signal()
+
+    def __init__(self, ws, back_text: str = "Volver"):
+        super().__init__()
+        self.ws = _ws(ws)
+        self.view = None
+        v = QVBoxLayout(self)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.setSpacing(0)
+        self.band = QFrame()
+        self.band.setObjectName("wsBand")
+        h = QHBoxLayout(self.band)
+        h.setContentsMargins(10, 5, 10, 5)
+        h.setSpacing(8)
+        self.b_back = button("  " + back_text, "ghost", "undo")
+        self.b_back.clicked.connect(self.back.emit)
+        h.addWidget(self.b_back)
+        self.title = QLabel("")
+        self.title.setObjectName("h1")
+        h.addWidget(self.title)
+        self.meta = QLabel("")
+        self.meta.setObjectName("muted")
+        h.addWidget(self.meta)
+        h.addStretch(1)
+        self._opts = QHBoxLayout()
+        self._opts.setSpacing(8)
+        h.addLayout(self._opts)
+        v.addWidget(self.band)
+        self.strip = _Strip(space_color(self.ws))
+        v.addWidget(self.strip)
+        self.slot = QVBoxLayout()
+        self.slot.setContentsMargins(0, 0, 0, 0)
+        v.addLayout(self.slot, 1)
+
+    def option(self, w: QWidget) -> QWidget:
+        """Un ajuste del espacio en la banda (no herramientas: esas son del módulo)."""
+        self._opts.addWidget(w)
+        return w
+
+    def set_text(self, title: str, meta: str = "") -> None:
+        self.title.setText(title)
+        self.meta.setText(meta)
+
+    def attach(self, view: QWidget) -> None:
+        if self.view is not None and self.view is not view:
+            raise ValueError("la banda ya tiene una vista: suéltala antes con detach()")
+        self.view = view
+        self.slot.addWidget(view)
+        view.show()
+
+    def detach(self):
+        view, self.view = self.view, None
+        if view is None:
+            return None
+        self.slot.removeWidget(view)
+        view.setParent(None)
+        return view

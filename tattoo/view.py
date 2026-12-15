@@ -1,10 +1,13 @@
 """TATTOO STUDIO: la ventana del espacio (Qt). Lógica en tattoo/model, store y styles.
 
 Secciones de esta versión (las que existen de verdad; el resto de pasos del flujo se ven, pero no se pulsan):
-- Proyecto: los pasos del flujo con su estado real, alias del cliente, notas, estilo y la lista de proyectos.
+- Panel: los pasos del flujo con su estado real, alias del cliente, notas, estilo y la lista de proyectos.
 - Diseños: los diseños del proyecto (por referencia), su estilo, zona, tamaño en mm y estado; se crean en Vector y
   se abren en su editor de siempre (Vector, Graphics o Edits) con el `open_in` del Shell.
 - Estilos: los 14 predefinidos y los propios; editar y guardar crea un estilo propio.
+
+Se monta con el kit común de los workspaces (`workspaces.view_kit`, docs/estilo_comun.md §2): sin QSS propio; las
+secciones planificadas del catálogo salen bloqueadas, con «Próximamente».
 """
 from __future__ import annotations
 
@@ -14,9 +17,9 @@ import time
 from PySide6.QtCore import QSettings, QSize, Qt, QTimer
 from PySide6.QtGui import QIcon, QKeySequence, QPixmap, QShortcut
 from PySide6.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFileDialog, QFormLayout,
-                               QFrame, QGridLayout, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListWidget,
-                               QListWidgetItem, QMenu, QMessageBox, QPlainTextEdit, QPushButton, QScrollArea,
-                               QSplitter, QStackedWidget, QToolButton, QVBoxLayout, QWidget)
+                               QGridLayout, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListWidget,
+                               QListWidgetItem, QMenu, QMessageBox, QPlainTextEdit, QPushButton, QToolButton,
+                               QVBoxLayout, QWidget)
 
 import flow_history as FH
 import icons as I
@@ -26,6 +29,7 @@ import tattoo.store as TS
 import tattoo.styles as ST
 import tattoo.thumbs as TT
 import ui as UI
+import workspaces.view_kit as VK
 
 APP = "PhootFlow"
 OPEN_ENV = {"vector": "vector", "design": "graphics", "image": "edits", "photo": "edits"}
@@ -33,17 +37,6 @@ OPEN_NAME = {"vector": "Vector", "graphics": "Graphics", "edits": "Edits"}
 LINK_TEXT = {"ok": "", "modified": "El archivo ha cambiado desde que se añadió.",
              "missing": "No se encuentra el archivo (se movió o se borró)."}
 
-QSS = """
-QFrame#tatBar { background: #0B0F1A; border-bottom: 1px solid #1B2133; }
-QLineEdit#tatName { background: transparent; border: none; font-size: 12pt; font-weight: 600; }
-QLineEdit#tatName:focus { background: #121826; border-radius: 4px; }
-QListWidget#tatNav { background: #0B0F1A; border: none; border-right: 1px solid #1B2133; padding-top: 8px; }
-QListWidget#tatNav::item { padding: 9px 14px; color: #9AA3B8; }
-QListWidget#tatNav::item:selected { background: rgba(245, 13, 138, 0.14); color: #FFFFFF; border-radius: 0; }
-QLabel#tatTitle { font-size: 14pt; font-weight: 600; }
-QLabel#tatWarn { color: #F2C14E; }
-QLabel#tatEmpty { color: #7D869C; font-size: 11pt; }
-"""
 
 
 def _btn(text: str, kind: str = "ghost", icon: str | None = None, tip: str = "") -> QPushButton:
@@ -90,7 +83,6 @@ class TattooView(QWidget):
         self.cfg = cfg_dir
         self.host = host
         self.open_in = getattr(host, "open_from_flow", None)
-        self.setStyleSheet(QSS)
         self.qs = QSettings(APP, APP)
         self.doc: dict | None = None
         self.hist: FH.History | None = None
@@ -100,42 +92,31 @@ class TattooView(QWidget):
         v = QVBoxLayout(self)
         v.setContentsMargins(0, 0, 0, 0)
         v.setSpacing(0)
-        v.addWidget(self._topbar())
-        split = QSplitter(Qt.Horizontal)
-        self.nav = QListWidget()
-        self.nav.setObjectName("tatNav")
-        self.nav.setIconSize(QSize(18, 18))
-        for icon, text in (("info", "Proyecto"), ("pen", "Diseños"), ("palette", "Estilos")):
-            self.nav.addItem(QListWidgetItem(I.icon(icon, 18), text))
-        self.nav.setFixedWidth(170)
-        self.pages = QStackedWidget()
-        self.pages.addWidget(self._project_page())
-        self.pages.addWidget(self._designs_page())
-        self.pages.addWidget(self._styles_page())
+        self.frame = VK.WorkspaceFrame("tattoo")
+        v.addWidget(self.frame)
+        self._topbar()
+        self.nav, self.pages = self.frame.nav, self.frame.pages
+        self.frame.add_page("panel", "Panel", "info", self._project_page())
+        self.frame.add_page("designs", "Diseños", "pen", self._designs_page())
+        self.frame.add_page("styles", "Estilos", "palette", self._styles_page())
+        self.frame.add_planned()
         self.designer = TD.DesignerPage()
         self.designer.back.connect(self.close_designer)
-        self.pages.addWidget(self.designer)   # 3: fuera de la navegación; se entra al abrir un diseño vectorial
+        self.frame.add_hidden("designer", self.designer)   # se entra al abrir un diseño vectorial
         self._designing: str | None = None
-        self.nav.currentRowChanged.connect(self._go)
-        split.addWidget(self.nav)
-        split.addWidget(self.pages)
-        split.setStretchFactor(1, 1)
-        v.addWidget(split, 1)
+        self.frame.pageChanged.connect(self._go)
         for seq, fn in ((QKeySequence.Undo, self.undo), (QKeySequence.Redo, self.redo),
                         (QKeySequence("Ctrl+Shift+Z"), self.redo), (QKeySequence.Save, self.save_version)):
             QShortcut(seq, self, fn, context=Qt.WidgetWithChildrenShortcut)
-        self.nav.setCurrentRow(0)
+        self.frame.go("panel")
         self._fill_styles()
         self._refresh_all()
         QTimer.singleShot(0, self._open_last)
 
     # ------------------------------------------------------------------ construcción
-    def _topbar(self) -> QWidget:
-        bar = QFrame()
-        bar.setObjectName("tatBar")
-        h = QHBoxLayout(bar)
-        h.setContentsMargins(10, 6, 10, 6)
-        h.setSpacing(6)
+    def _topbar(self) -> None:
+        """Cabecera del kit: proyectos, nombre editable, estado de guardado, deshacer y rehacer."""
+        fr = self.frame
         b = UI.icon_button("folder", "Proyectos: nuevo, abrir, duplicar, eliminar, versiones")
         b.setPopupMode(QToolButton.InstantPopup)
         m = QMenu(b)
@@ -149,39 +130,36 @@ class TattooView(QWidget):
         m.addAction(I.icon("trash", 16), "Eliminar este proyecto (a la papelera)", self.delete_project)
         m.addAction("Recuperar un proyecto eliminado…", self.restore_deleted)
         b.setMenu(m)
-        b.setStyleSheet("QToolButton::menu-indicator { image: none; }")
-        h.addWidget(b)
+        fr.header_left(b)
         self.name = QLineEdit()
-        self.name.setObjectName("tatName")
+        self.name.setObjectName("wsTitle")
         self.name.setMinimumWidth(260)
         self.name.setToolTip("Nombre del proyecto")
+        self.name.setPlaceholderText("Sin proyecto abierto")
         self.name.editingFinished.connect(self._rename)
-        h.addWidget(self.name)
+        fr.header_left(self.name)
         self.saved_lbl = _label("", "faint")
         self.saved_lbl.setWordWrap(False)
-        h.addWidget(self.saved_lbl)
-        h.addStretch(1)
+        fr.header_left(self.saved_lbl)
         self.b_undo = UI.icon_button("undo", "Deshacer (Ctrl+Z)")
         self.b_undo.clicked.connect(self.undo)
         self.b_redo = UI.icon_button("redo", "Rehacer (Ctrl+Y)")
         self.b_redo.clicked.connect(self.redo)
-        h.addWidget(self.b_undo)
-        h.addWidget(self.b_redo)
-        return bar
+        fr.header_right(self.b_undo)
+        fr.header_right(self.b_redo)
 
     def _project_page(self) -> QWidget:
-        page = QWidget()
-        g = QHBoxLayout(page)
-        g.setContentsMargins(24, 20, 24, 20)
-        g.setSpacing(28)
-        left = QVBoxLayout()
-        self.p_title = _label("", "tatTitle")
-        left.addWidget(self.p_title)
+        page = VK.Page("Tattoo Studio", "El proyecto abierto: en qué paso está, para quién es y con qué estilo.")
+        self.p_page = page
+        self.p_title = page.h1
+        b_new = page.primary("  Nuevo proyecto", "plus")
+        b_new.clicked.connect(self.new_project)
+        main, side = page.row("Estado", "Proyectos", stretches=(3, 2))
         self.steps_row = QHBoxLayout()
         self.steps_row.setSpacing(6)
-        left.addLayout(self.steps_row)
+        main.add(self.steps_row)
         self.p_summary = _label("", "muted")
-        left.addWidget(self.p_summary)
+        main.add(self.p_summary)
         self.p_form = QWidget()
         f = QFormLayout(self.p_form)
         f.setContentsMargins(0, 12, 0, 0)
@@ -197,24 +175,15 @@ class TattooView(QWidget):
         f.addRow("Cliente", self.alias)
         f.addRow("Notas", self.p_notes)
         f.addRow("Estilo del proyecto", self.p_style)
-        left.addWidget(self.p_form)
-        self.p_empty = QWidget()
-        ev = QVBoxLayout(self.p_empty)
-        ev.addWidget(_label("Todavía no hay ningún proyecto abierto. Un proyecto reúne los diseños de un tatuaje "
-                            "o de un cliente: créalo y añade o dibuja el primer diseño.", "tatEmpty"))
-        b_new = _btn("  Nuevo proyecto", "primary", "plus")
-        b_new.clicked.connect(self.new_project)
-        ev.addWidget(b_new, 0, Qt.AlignLeft)
-        left.addWidget(self.p_empty)
-        left.addStretch(1)
-        g.addLayout(left, 3)
-
-        right = QVBoxLayout()
-        right.addWidget(_label("PROYECTOS", "blockTitle"))
+        main.add(self.p_form)
+        self.p_empty = VK.note("Todavía no hay ningún proyecto abierto. Un proyecto reúne los diseños de un tatuaje "
+                               "o de un cliente: créalo y añade o dibuja el primer diseño.", "empty")
+        main.add(self.p_empty)
+        main.lay.addStretch(1)
         self.proj_list = QListWidget()
         self.proj_list.setObjectName("list")
         self.proj_list.itemDoubleClicked.connect(lambda it: self.open_project(it.data(Qt.UserRole)))
-        right.addWidget(self.proj_list, 1)
+        side.add(self.proj_list, 1)
         row = QHBoxLayout()
         b_open = _btn("Abrir", "ghost", "open")
         b_open.clicked.connect(lambda: self.proj_list.currentItem() and
@@ -224,27 +193,19 @@ class TattooView(QWidget):
         row.addWidget(b_open)
         row.addWidget(b_new2)
         row.addStretch(1)
-        right.addLayout(row)
-        g.addLayout(right, 2)
+        side.add(row)
         return page
 
     def _designs_page(self) -> QWidget:
-        page = QWidget()
-        v = QVBoxLayout(page)
-        v.setContentsMargins(20, 16, 20, 16)
-        row = QHBoxLayout()
-        row.addWidget(_label("Diseños", "tatTitle"))
-        row.addStretch(1)
-        self.b_new_design = _btn("  Nuevo diseño en Vector…", "primary", "plus",
-                                 "Documento de Vector con una mesa de trabajo del tamaño real del tatuaje")
-        self.b_new_design.clicked.connect(self.new_design)
-        self.b_add = _btn("  Añadir archivos…", "ghost", "image",
-                          "Vectores (.pfvector, .svg), diseños de Graphics o imágenes. Se enlazan: no se copian")
+        page = VK.Page("Diseños", "Los diseños del proyecto, a tamaño real. Se enlazan: el archivo sigue donde está "
+                                  "y se edita en su módulo.")
+        self.b_add = page.ghost("  Añadir archivos…", "image",
+                                "Vectores (.pfvector, .svg), diseños de Graphics o imágenes. Se enlazan: no se copian")
         self.b_add.clicked.connect(self.add_files)
-        row.addWidget(self.b_new_design)
-        row.addWidget(self.b_add)
-        v.addLayout(row)
-        split = QSplitter(Qt.Horizontal)
+        self.b_new_design = page.primary("  Nuevo diseño en Vector…", "plus",
+                                         "Documento de Vector con una mesa de trabajo del tamaño real del tatuaje")
+        self.b_new_design.clicked.connect(self.new_design)
+        c_list, c_props = page.row("", "Diseño elegido", stretches=(3, 2))
         self.d_list = QListWidget()
         self.d_list.setObjectName("grid")
         self.d_list.setViewMode(QListWidget.IconMode)
@@ -255,13 +216,14 @@ class TattooView(QWidget):
         self.d_list.setWordWrap(True)
         self.d_list.currentItemChanged.connect(lambda *_: self._load_design_props())
         self.d_list.itemDoubleClicked.connect(lambda *_: self.open_design())
-        split.addWidget(self.d_list)
+        self.d_list.setMinimumHeight(360)
+        c_list.add(self.d_list, 1)
 
         props = QWidget()
         pv = QVBoxLayout(props)
-        pv.setContentsMargins(12, 0, 0, 0)
-        self.d_empty = _label("Aún no hay diseños en este proyecto. Crea uno en Vector o añade archivos que ya "
-                              "tengas.", "tatEmpty")
+        pv.setContentsMargins(0, 0, 0, 0)
+        self.d_empty = VK.note("Aún no hay diseños en este proyecto. Crea uno en Vector o añade archivos que ya "
+                               "tengas.", "empty")
         pv.addWidget(self.d_empty)
         self.d_form = QWidget()
         f = QFormLayout(self.d_form)
@@ -302,7 +264,7 @@ class TattooView(QWidget):
         f.addRow("Notas", self.d_notes)
         f.addRow("Archivo", self.d_file)
         pv.addWidget(self.d_form)
-        self.d_link = _label("", "tatWarn")
+        self.d_link = VK.note("", "warn")
         pv.addWidget(self.d_link)
         lrow = QHBoxLayout()
         self.b_accept = _btn("Aceptar el cambio", "ghost", "check")
@@ -314,7 +276,7 @@ class TattooView(QWidget):
         lrow.addStretch(1)
         pv.addLayout(lrow)
         arow = QHBoxLayout()
-        self.b_open = _btn("Abrir en su editor", "primary", "open")
+        self.b_open = _btn("Abrir en su editor", "ghost", "open")
         self.b_open.clicked.connect(self.open_design)
         self.b_remove = _btn("Quitar del proyecto", "ghost", "x", "El archivo no se borra: solo deja de estar "
                                                                    "en este proyecto")
@@ -324,32 +286,20 @@ class TattooView(QWidget):
         arow.addStretch(1)
         pv.addLayout(arow)
         pv.addStretch(1)
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QFrame.NoFrame)
-        scroll.setWidget(props)
-        scroll.setMinimumWidth(320)
-        split.addWidget(scroll)
-        split.setStretchFactor(0, 3)
-        split.setStretchFactor(1, 2)
-        v.addWidget(split, 1)
+        props.setMinimumWidth(300)
+        c_props.add(props, 1)
         return page
 
     def _styles_page(self) -> QWidget:
-        page = QWidget()
-        g = QHBoxLayout(page)
-        g.setContentsMargins(20, 16, 20, 16)
-        g.setSpacing(20)
-        lv = QVBoxLayout()
-        lv.addWidget(_label("Estilos", "tatTitle"))
-        lv.addWidget(_label("Perfiles de trabajo: fijan grosores, color y el punto de partida del stencil. No "
-                            "cambian ningún diseño. Los predefinidos son valores de partida: ajústalos a tu "
-                            "forma de trabajar.", "muted"))
+        page = VK.Page("Estilos", "Perfiles de trabajo: fijan grosores, color y el punto de partida del stencil. No "
+                                  "cambian ningún diseño. Los predefinidos son valores de partida: ajústalos a tu "
+                                  "forma de trabajar.")
+        c_list, c_form = page.row("Estilos", "Ajustes", stretches=(2, 3))
         self.s_list = QListWidget()
         self.s_list.setObjectName("list")
+        self.s_list.setMinimumHeight(420)
         self.s_list.currentItemChanged.connect(lambda *_: self._load_style())
-        lv.addWidget(self.s_list, 1)
-        g.addLayout(lv, 2)
+        c_list.add(self.s_list, 1)
 
         form = QWidget()
         f = QGridLayout(form)
@@ -391,7 +341,7 @@ class TattooView(QWidget):
         self.s_kind = _label("", "meta")
         f.addWidget(self.s_kind, len(rows), 0, 1, 2)
         brow = QHBoxLayout()
-        self.b_s_save = _btn("Guardar", "primary", "save", "Guarda el estilo como tuyo (un predefinido "
+        self.b_s_save = page.primary("Guardar", "save", "Guarda el estilo como tuyo (un predefinido "
                                                           "modificado sustituye al de fábrica)")
         self.b_s_save.clicked.connect(self._save_style)
         self.b_s_dup = _btn("Duplicar", "ghost", "plus")
@@ -401,26 +351,25 @@ class TattooView(QWidget):
         self.b_s_use = _btn("Usar en este proyecto", "ghost", "check")
         self.b_s_use.clicked.connect(lambda: self.s_list.currentItem() and
                                      self._set_project_style(self.s_list.currentItem().data(Qt.UserRole)))
-        for b in (self.b_s_save, self.b_s_dup, self.b_s_del, self.b_s_use):
+        for b in (self.b_s_dup, self.b_s_del, self.b_s_use):
             brow.addWidget(b)
         brow.addStretch(1)
         f.addLayout(brow, len(rows) + 1, 0, 1, 2)
         f.setRowStretch(len(rows) + 2, 1)
-        g.addWidget(form, 3)
+        c_form.add(form, 1)
         return page
 
     # ------------------------------------------------------------------ navegación
-    def _go(self, row: int) -> None:
-        if row < 0:
+    def _go(self, key: str) -> None:
+        if key == "designer":
             return
         if self._designing:
             self.close_designer(go=False)
-        self.pages.setCurrentIndex(row)
-        if row == 0:
+        if key == "panel":
             self._fill_projects()
 
     def show_section(self, key: str) -> None:
-        self.nav.setCurrentRow({"project": 0, "design": 1, "styles": 2}.get(key, 0))
+        self.frame.go({"project": "panel", "design": "designs"}.get(key, key))
 
     # ------------------------------------------------------------------ proyectos
     def _open_last(self) -> None:
@@ -690,11 +639,7 @@ class TattooView(QWidget):
             return False
         self.designer.attach(view, d, ST.get(self.cfg, d["style"]), self.doc["name"])
         self._designing = d["id"]
-        self.pages.setCurrentWidget(self.designer)
-        self.nav.blockSignals(True)
-        self.nav.clearSelection()
-        self.nav.setCurrentRow(-1)
-        self.nav.blockSignals(False)
+        self.frame.go("designer")
         return True
 
     def release_view(self, env: str, view) -> None:
@@ -861,14 +806,10 @@ class TattooView(QWidget):
     def _refresh_all(self) -> None:
         has = self.doc is not None
         self.name.setEnabled(has)
-        self.name.setText(self.doc["name"] if has else "TATTOO STUDIO")
+        self.name.setText(self.doc["name"] if has else "")
         if not has:
             self.saved_lbl.setText("")
-        for i in (1,):
-            self.nav.item(i).setFlags(self.nav.item(i).flags() | Qt.ItemIsEnabled if has
-                                      else self.nav.item(i).flags() & ~Qt.ItemIsEnabled)
-        if not has and self.nav.currentRow() == 1:
-            self.nav.setCurrentRow(0)
+        self.frame.set_enabled("designs", has)
         self._refresh_project()
         self._refresh_designs()
         self._fill_projects()
@@ -890,7 +831,7 @@ class TattooView(QWidget):
             if w:
                 w.deleteLater()
         if not has:
-            self.p_title.setText("TATTOO STUDIO")
+            self.p_title.setText("Tattoo Studio")
             self.p_summary.setText("")
             return
         self._loading = True

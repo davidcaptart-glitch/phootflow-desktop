@@ -610,3 +610,10 @@ github.com/storytold/lightcraft, crates/pipeline). Sin probar: sesión de 2000 f
   `first_allowed`, `next_allowed`, `workspace_for_file`); `Shell.switch` devuelve bool y los saltos solo siguen si
   entró; botones en gris con candado (`apply_rights`), arranque en el primer entorno permitido, `refresh_rights`
   cada 10 min y `.pftattoo` por argumento (`open_workspace_file`). Pruebas en `tests/test_workspaces.py`.
+  Kit común de vista de los workspaces (`workspaces/view_kit.py`, docs/estilo_comun.md §2; sin QSS propio, nombres
+  `wsHeader`/`wsNav`/`wsCard`/`wsBand`/`wsTitle`/`warn`/`empty` en `theme.QSS`): `WorkspaceFrame(ws)` (cabecera con
+  `shell_spaces.badge`/`nice_name`, navegación con «Panel» primero —`add_page`, `add_locked`, `add_planned` = las
+  secciones `planned` del catálogo con candado y «Próximamente», `unlock`, `add_hidden`, `set_enabled`, `go`—),
+  `Page` (h1 + muted, tarjetas `card`/`row`, una sola `primary`), `note(texto, warn|empty|muted|faint)` y
+  `BorrowBand` (banda con «Volver» y franja del color del espacio sobre la vista prestada). Primer uso: Tattoo
+  (`TattooView.frame`, `DesignerPage` es una `BorrowBand`). Pruebas en `tests/test_view_kit.py`.
