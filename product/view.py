@@ -1,7 +1,8 @@
 """PRODUCT STUDIO: la ventana del espacio (Qt). Lógica en product/model, store y profiles.
 
-Secciones de esta versión (las que existen de verdad; las de las fases siguientes se ven en la navegación, pero no
-se pueden pulsar):
+Se monta con el kit común de los workspaces (`workspaces.view_kit`, docs/estilo_comun.md §2): sin QSS ni colores
+propios. Secciones de esta versión (las de las fases siguientes salen del catálogo con `add_planned`: se ven con el
+candado y «Próximamente», no se pulsan):
 - Panel: los pasos del flujo con su estado real, marca, cliente, colección, categoría, carpeta de fotos, notas y la
   lista de proyectos.
 - Productos: productos con SKU, categoría, atributos, variantes y etiquetas; sus fotos (importar copia a la carpeta
@@ -17,10 +18,9 @@ import time
 from PySide6.QtCore import QSettings, QSize, Qt, QTimer
 from PySide6.QtGui import QIcon, QKeySequence, QPixmap, QShortcut
 from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout,
-                               QFrame, QHBoxLayout, QHeaderView, QInputDialog, QLabel, QLineEdit, QListWidget,
-                               QListWidgetItem, QMenu, QMessageBox, QPlainTextEdit, QPushButton, QScrollArea,
-                               QSplitter, QStackedWidget, QTableWidget, QTableWidgetItem, QToolButton, QVBoxLayout,
-                               QWidget)
+                               QHBoxLayout, QHeaderView, QInputDialog, QLabel, QLineEdit, QListWidget,
+                               QListWidgetItem, QMenu, QMessageBox, QPlainTextEdit, QPushButton, QTableWidget,
+                               QTableWidgetItem, QToolButton, QVBoxLayout, QWidget)
 
 import flow_assets as FA
 import flow_history as FH
@@ -29,45 +29,21 @@ import product.model as PM
 import product.profiles as PP
 import product.store as PS
 import product.thumbs as PT
+import theme
 import ui as UI
+import workspaces.view_kit as VK
 
 APP = "PhootFlow"
 TITLE = "PRODUCT STUDIO"
 LINK_TEXT = {"ok": "", "modified": "La foto ha cambiado desde que se importó.",
              "missing": "No se encuentra la foto (se movió o se borró)."}
 PHOTO_FILTER = "Fotos (" + " ".join("*" + e for e in sorted(FA.PHOTO_EXT | FA.IMAGE_EXT)) + ");;Todos los archivos (*)"
-# Secciones (las que no están disponibles llevan la fase en la que llegan)
-SECTIONS = (("dashboard", "info", "Panel", ""), ("products", "image", "Productos", ""),
-            ("categories", "sliders", "Categorías", ""),
-            ("scenes", "layers", "Fondos y escenas", "Fase 3"), ("light", "sun", "Iluminación virtual", "Fase 4"),
-            ("ecommerce", "export", "Ecommerce", "Fase 5"), ("variants", "swap", "Variantes", "Fase 6"),
-            ("viewer3d", "fashion", "Visualización 3D", "Fase 7"), ("catalogs", "flow", "Mockups y catálogos", "Fase 8"))
-LIVE = 3   # las primeras LIVE secciones existen
-
-QSS = """
-QFrame#prdBar { background: #0B0F1A; border-bottom: 1px solid #1B2133; }
-QLineEdit#prdName { background: transparent; border: none; font-size: 12pt; font-weight: 600; }
-QLineEdit#prdName:focus { background: #121826; border-radius: 4px; }
-QListWidget#prdNav { background: #0B0F1A; border: none; border-right: 1px solid #1B2133; padding-top: 8px; }
-QListWidget#prdNav::item { padding: 9px 14px; color: #9AA3B8; }
-QListWidget#prdNav::item:selected { background: rgba(245, 13, 138, 0.14); color: #FFFFFF; border-radius: 0; }
-QListWidget#prdNav::item:disabled { color: #4A5266; }
-QLabel#prdTitle { font-size: 14pt; font-weight: 600; }
-QLabel#prdSub { font-size: 11pt; font-weight: 600; }
-QLabel#prdWarn { color: #F2C14E; }
-QLabel#prdEmpty { color: #7D869C; font-size: 11pt; }
-"""
+# claves antiguas de sección → páginas del kit
+SECTION_KEYS = {"dashboard": "panel", "project": "panel"}
 
 
 def _btn(text: str, kind: str = "ghost", icon: str | None = None, tip: str = "") -> QPushButton:
-    b = QPushButton(text)
-    b.setObjectName(kind)
-    b.setCursor(Qt.PointingHandCursor)
-    if icon:
-        b.setIcon(I.icon(icon, 16))
-    if tip:
-        b.setToolTip(tip)
-    return b
+    return VK.button(text, kind, icon, tip)
 
 
 def _label(text: str, kind: str = "") -> QLabel:
@@ -76,16 +52,6 @@ def _label(text: str, kind: str = "") -> QLabel:
         lab.setObjectName(kind)
     lab.setWordWrap(True)
     return lab
-
-
-def _scroll(w: QWidget, min_w: int = 0) -> QScrollArea:
-    s = QScrollArea()
-    s.setWidgetResizable(True)
-    s.setFrameShape(QFrame.NoFrame)
-    s.setWidget(w)
-    if min_w:
-        s.setMinimumWidth(min_w)
-    return s
 
 
 class NewProjectDialog(QDialog):
@@ -140,7 +106,6 @@ class ProductView(QWidget):
         self.cfg = cfg_dir
         self.host = host
         self.open_in = getattr(host, "open_from_flow", None)
-        self.setStyleSheet(QSS)
         self.qs = QSettings(APP, APP)
         self.doc: dict | None = None
         self.hist: FH.History | None = None
@@ -151,42 +116,27 @@ class ProductView(QWidget):
         v = QVBoxLayout(self)
         v.setContentsMargins(0, 0, 0, 0)
         v.setSpacing(0)
-        v.addWidget(self._topbar())
-        split = QSplitter(Qt.Horizontal)
-        self.nav = QListWidget()
-        self.nav.setObjectName("prdNav")
-        self.nav.setIconSize(QSize(18, 18))
-        for i, (key, icon, text, phase) in enumerate(SECTIONS):
-            it = QListWidgetItem(I.icon(icon, 18), text)
-            if i >= LIVE:
-                it.setFlags(it.flags() & ~Qt.ItemIsEnabled)
-                it.setToolTip(f"Llega en la {phase} de PRODUCT STUDIO (docs/product_studio_arquitectura.md)")
-            self.nav.addItem(it)
-        self.nav.setFixedWidth(190)
-        self.pages = QStackedWidget()
-        self.pages.addWidget(self._dashboard_page())
-        self.pages.addWidget(self._products_page())
-        self.pages.addWidget(self._categories_page())
-        self.nav.currentRowChanged.connect(self._go)
-        split.addWidget(self.nav)
-        split.addWidget(self.pages)
-        split.setStretchFactor(1, 1)
-        v.addWidget(split, 1)
+        self.frame = VK.WorkspaceFrame("product")
+        v.addWidget(self.frame)
+        self._topbar()
+        self.nav, self.pages = self.frame.nav, self.frame.pages
+        self.frame.add_page("panel", "Panel", "info", self._dashboard_page())
+        self.frame.add_page("products", "Productos", "image", self._products_page())
+        self.frame.add_page("categories", "Categorías", "sliders", self._categories_page())
+        self.frame.add_planned()
+        self.frame.pageChanged.connect(self._go)
         for seq, fn in ((QKeySequence.Undo, self.undo), (QKeySequence.Redo, self.redo),
                         (QKeySequence("Ctrl+Shift+Z"), self.redo), (QKeySequence.Save, self.save_version)):
             QShortcut(seq, self, fn, context=Qt.WidgetWithChildrenShortcut)
-        self.nav.setCurrentRow(0)
+        self.frame.go("panel")
         self._fill_categories()
         self._refresh_all()
         QTimer.singleShot(0, self._open_last)
 
     # ------------------------------------------------------------------ construcción
-    def _topbar(self) -> QWidget:
-        bar = QFrame()
-        bar.setObjectName("prdBar")
-        h = QHBoxLayout(bar)
-        h.setContentsMargins(10, 6, 10, 6)
-        h.setSpacing(6)
+    def _topbar(self) -> None:
+        """Cabecera del kit: proyectos, nombre editable, estado de guardado, deshacer y rehacer."""
+        fr = self.frame
         b = UI.icon_button("folder", "Proyectos: nuevo, abrir, duplicar, eliminar, versiones")
         b.setPopupMode(QToolButton.InstantPopup)
         m = QMenu(b)
@@ -200,39 +150,37 @@ class ProductView(QWidget):
         m.addAction(I.icon("trash", 16), "Eliminar este proyecto (a la papelera)", self.delete_project)
         m.addAction("Recuperar un proyecto eliminado…", self.restore_deleted)
         b.setMenu(m)
-        b.setStyleSheet("QToolButton::menu-indicator { image: none; }")
-        h.addWidget(b)
+        fr.header_left(b)
         self.name = QLineEdit()
-        self.name.setObjectName("prdName")
+        self.name.setObjectName("wsTitle")
         self.name.setMinimumWidth(260)
         self.name.setToolTip("Nombre del proyecto")
+        self.name.setPlaceholderText("Sin proyecto abierto")
         self.name.editingFinished.connect(self._rename)
-        h.addWidget(self.name)
+        fr.header_left(self.name)
         self.saved_lbl = _label("", "faint")
         self.saved_lbl.setWordWrap(False)
-        h.addWidget(self.saved_lbl)
-        h.addStretch(1)
+        fr.header_left(self.saved_lbl)
         self.b_undo = UI.icon_button("undo", "Deshacer (Ctrl+Z)")
         self.b_undo.clicked.connect(self.undo)
         self.b_redo = UI.icon_button("redo", "Rehacer (Ctrl+Y)")
         self.b_redo.clicked.connect(self.redo)
-        h.addWidget(self.b_undo)
-        h.addWidget(self.b_redo)
-        return bar
+        fr.header_right(self.b_undo)
+        fr.header_right(self.b_redo)
 
     def _dashboard_page(self) -> QWidget:
-        page = QWidget()
-        g = QHBoxLayout(page)
-        g.setContentsMargins(24, 20, 24, 20)
-        g.setSpacing(28)
-        left = QVBoxLayout()
-        self.p_title = _label("", "prdTitle")
-        left.addWidget(self.p_title)
+        page = VK.Page("Product Studio", "El proyecto abierto: en qué paso está, de qué marca es y dónde viven sus "
+                                         "fotos.")
+        self.p_page = page
+        self.p_title = page.h1
+        b_new = page.primary("  Nuevo proyecto", "plus")
+        b_new.clicked.connect(self.new_project)
+        main, side = page.row("Estado", "Proyectos", stretches=(3, 2))
         self.steps_row = QHBoxLayout()
         self.steps_row.setSpacing(6)
-        left.addLayout(self.steps_row)
+        main.add(self.steps_row)
         self.p_summary = _label("", "muted")
-        left.addWidget(self.p_summary)
+        main.add(self.p_summary)
         self.p_form = QWidget()
         f = QFormLayout(self.p_form)
         f.setContentsMargins(0, 12, 0, 0)
@@ -260,25 +208,16 @@ class ProductView(QWidget):
         self.p_notes.setMaximumHeight(140)
         self.p_notes.textChanged.connect(lambda: self._set_field("notes", self.p_notes.toPlainText(), merge=True))
         f.addRow("Notas", self.p_notes)
-        left.addWidget(self.p_form)
-        self.p_empty = QWidget()
-        ev = QVBoxLayout(self.p_empty)
-        ev.addWidget(_label("Todavía no hay ningún proyecto abierto. Un proyecto reúne los productos de una marca, "
-                            "un cliente o una colección con sus fotos: créalo y registra el primer producto.",
-                            "prdEmpty"))
-        b_new = _btn("  Nuevo proyecto", "primary", "plus")
-        b_new.clicked.connect(self.new_project)
-        ev.addWidget(b_new, 0, Qt.AlignLeft)
-        left.addWidget(self.p_empty)
-        left.addStretch(1)
-        g.addLayout(left, 3)
-
-        right = QVBoxLayout()
-        right.addWidget(_label("PROYECTOS", "blockTitle"))
+        main.add(self.p_form)
+        self.p_empty = VK.note("Todavía no hay ningún proyecto abierto. Un proyecto reúne los productos de una marca, "
+                               "un cliente o una colección con sus fotos: créalo y registra el primer producto.",
+                               "empty")
+        main.add(self.p_empty)
+        main.lay.addStretch(1)
         self.proj_list = QListWidget()
         self.proj_list.setObjectName("list")
         self.proj_list.itemDoubleClicked.connect(lambda it: self.open_project(it.data(Qt.UserRole)))
-        right.addWidget(self.proj_list, 1)
+        side.add(self.proj_list, 1)
         row = QHBoxLayout()
         b_open = _btn("Abrir", "ghost", "open")
         b_open.clicked.connect(lambda: self.proj_list.currentItem() and
@@ -288,42 +227,32 @@ class ProductView(QWidget):
         row.addWidget(b_open)
         row.addWidget(b_new2)
         row.addStretch(1)
-        right.addLayout(row)
-        g.addLayout(right, 2)
+        side.add(row)
         return page
 
     def _products_page(self) -> QWidget:
-        page = QWidget()
-        v = QVBoxLayout(page)
-        v.setContentsMargins(20, 16, 20, 16)
-        split = QSplitter(Qt.Horizontal)
+        page = VK.Page("Productos", "Cada producto con su SKU, atributos y variantes, y sus fotos. Las fotos se copian a "
+                                    "«Originales» de la carpeta del proyecto y se revelan o retocan en Studio y Edits.")
+        self.b_new_prod = page.primary("  Nuevo producto", "plus")
+        self.b_new_prod.clicked.connect(self.new_product)
+        lw, fw, iw = page.row("Productos", "Ficha", "Fotos", stretches=(2, 3, 4))
 
         # --- lista de productos
-        lw = QWidget()
-        lv = QVBoxLayout(lw)
-        lv.setContentsMargins(0, 0, 8, 0)
-        lv.addWidget(_label("Productos", "prdTitle"))
         self.pr_list = QListWidget()
         self.pr_list.setObjectName("list")
         self.pr_list.currentItemChanged.connect(lambda *_: self._load_product())
-        lv.addWidget(self.pr_list, 1)
+        self.pr_list.setMinimumHeight(360)
+        lw.add(self.pr_list, 1)
         r = QHBoxLayout()
-        self.b_new_prod = _btn("  Nuevo producto", "primary", "plus")
-        self.b_new_prod.clicked.connect(self.new_product)
         self.b_del_prod = _btn("", "ghost", "trash", "Quitar el producto del proyecto (sus fotos no se borran)")
         self.b_del_prod.clicked.connect(self.remove_product)
-        r.addWidget(self.b_new_prod)
         r.addWidget(self.b_del_prod)
         r.addStretch(1)
-        lv.addLayout(r)
-        split.addWidget(lw)
+        lw.add(r)
 
         # --- ficha del producto
-        fw = QWidget()
-        fv = QVBoxLayout(fw)
-        fv.setContentsMargins(8, 0, 8, 0)
-        self.pr_empty = _label("Registra un producto para empezar: nombre, SKU, categoría y sus fotos.", "prdEmpty")
-        fv.addWidget(self.pr_empty)
+        self.pr_empty = VK.note("Registra un producto para empezar: nombre, SKU, categoría y sus fotos.", "empty")
+        fw.add(self.pr_empty)
         self.pr_form = QWidget()
         f = QFormLayout(self.pr_form)
         f.setContentsMargins(0, 0, 0, 0)
@@ -386,18 +315,14 @@ class ProductView(QWidget):
         f.addRow("Notas", self.pr_notes)
         self.pr_profile = _label("", "muted")
         f.addRow("", self.pr_profile)
-        fv.addWidget(self.pr_form)
-        fv.addStretch(1)
-        split.addWidget(_scroll(fw, 340))
+        fw.add(self.pr_form)
+        fw.lay.addStretch(1)
 
         # --- fotos
-        iw = QWidget()
-        iv = QVBoxLayout(iw)
-        iv.setContentsMargins(8, 0, 0, 0)
+        iv = iw.lay
         ir = QHBoxLayout()
-        ir.addWidget(_label("Fotos", "prdSub"))
         ir.addStretch(1)
-        self.b_import = _btn("  Importar fotos…", "primary", "image",
+        self.b_import = _btn("  Importar fotos…", "ghost", "image",
                              "RAW, JPG, TIFF, PNG… Se copian a «Originales» de la carpeta del proyecto")
         self.b_import.clicked.connect(self.import_photos)
         ir.addWidget(self.b_import)
@@ -441,7 +366,7 @@ class ProductView(QWidget):
         g.addRow("Edición", self.im_state)
         g.addRow("Archivo", self.im_file)
         iv.addWidget(self.im_form)
-        self.im_link = _label("", "prdWarn")
+        self.im_link = VK.note("", "warn")
         iv.addWidget(self.im_link)
         lrow = QHBoxLayout()
         self.b_accept = _btn("Aceptar el cambio", "ghost", "check")
@@ -465,50 +390,38 @@ class ProductView(QWidget):
         brow.addStretch(1)
         brow.addWidget(self.b_rm_img)
         iv.addLayout(brow)
-        split.addWidget(iw)
-        split.setStretchFactor(0, 2)
-        split.setStretchFactor(1, 3)
-        split.setStretchFactor(2, 4)
-        v.addWidget(split, 1)
         return page
 
     def _categories_page(self) -> QWidget:
-        page = QWidget()
-        g = QHBoxLayout(page)
-        g.setContentsMargins(20, 16, 20, 16)
-        g.setSpacing(20)
-        lv = QVBoxLayout()
-        lv.addWidget(_label("Categorías", "prdTitle"))
-        lv.addWidget(_label("Perfiles por tipo de producto: proporciones, tomas recomendadas, requisitos de imagen y "
-                            "flujos de fotografía. Son datos, no reglas fijas: los incluidos son un punto de "
-                            "partida.", "muted"))
+        page = VK.Page("Categorías", "Perfiles por tipo de producto: proporciones, tomas recomendadas, requisitos de "
+                                     "imagen y flujos de fotografía. Son datos, no reglas fijas: los incluidos son un "
+                                     "punto de partida.")
+        self.b_use_cat = page.ghost("Usar en este proyecto", "check")
+        self.b_use_cat.clicked.connect(lambda: self.c_list.currentItem() and
+                                       self._set_field("category", self.c_list.currentItem().data(Qt.UserRole)))
+        lv, rv = page.row("Categorías", "Perfil", stretches=(2, 3))
         self.c_list = QListWidget()
         self.c_list.setObjectName("list")
         self.c_list.currentItemChanged.connect(lambda *_: self._load_category())
-        lv.addWidget(self.c_list, 1)
-        g.addLayout(lv, 2)
-        rv = QVBoxLayout()
+        self.c_list.setMinimumHeight(360)
+        lv.add(self.c_list, 1)
         self.c_detail = _label("", "")
         self.c_detail.setTextFormat(Qt.RichText)
         self.c_detail.setAlignment(Qt.AlignTop | Qt.AlignLeft)
-        rv.addWidget(_scroll(self.c_detail), 1)
-        self.b_use_cat = _btn("Usar en este proyecto", "ghost", "check")
-        self.b_use_cat.clicked.connect(lambda: self.c_list.currentItem() and
-                                       self._set_field("category", self.c_list.currentItem().data(Qt.UserRole)))
-        rv.addWidget(self.b_use_cat, 0, Qt.AlignLeft)
-        g.addLayout(rv, 3)
+        rv.add(self.c_detail, 1)
         return page
 
     # ------------------------------------------------------------------ navegación
-    def _go(self, row: int) -> None:
-        if 0 <= row < LIVE:
-            self.pages.setCurrentIndex(row)
-            if row == 0:
-                self._fill_projects()
+    def _go(self, key: str) -> None:
+        if key == "panel":
+            self._fill_projects()
 
     def show_section(self, key: str) -> None:
-        keys = [s[0] for s in SECTIONS[:LIVE]]
-        self.nav.setCurrentRow(keys.index(key) if key in keys else 0)
+        key = SECTION_KEYS.get(key, key)
+        if key in self.frame.keys() and not self.frame.is_locked(key):
+            self.frame.go(key)
+        else:
+            self.frame.go("panel")
 
     # ------------------------------------------------------------------ proyectos
     def _open_last(self) -> None:
@@ -901,10 +814,10 @@ class ProductView(QWidget):
                 ("Fondo", PP.BACKGROUNDS[pf["background"]]),
                 ("Escenas (fase 3)", ", ".join(p["scenes"]) or "—"),
                 ("Iluminación (fase 4)", ", ".join(p["lighting"]) or "—")]
-        body = "".join(f"<tr><td style='color:#9AA3B8;padding:3px 14px 3px 0'>{k}</td><td>{v}</td></tr>"
+        body = "".join(f"<tr><td style='color:{theme.MUTED};padding:3px 14px 3px 0'>{k}</td><td>{v}</td></tr>"
                        for k, v in rows)
-        return (f"<h3>{p['name']}</h3><table>{body}</table><p style='color:#9AA3B8'>{p['notes']}</p>"
-                f"<p style='color:#7D869C'>Los requisitos se comprobarán en el preflight (fase 5); los de cada "
+        return (f"<h3>{p['name']}</h3><table>{body}</table><p style='color:{theme.MUTED}'>{p['notes']}</p>"
+                f"<p style='color:{theme.FAINT}'>Los requisitos se comprobarán en el preflight (fase 5); los de cada "
                 f"tienda online se configuran aparte: no hay requisitos universales.</p>")
 
     def _load_category(self) -> None:
@@ -917,13 +830,10 @@ class ProductView(QWidget):
     def _refresh_all(self) -> None:
         has = self.doc is not None
         self.name.setEnabled(has)
-        self.name.setText(self.doc["name"] if has else TITLE)
+        self.name.setText(self.doc["name"] if has else "")
         if not has:
             self.saved_lbl.setText("")
-        it = self.nav.item(1)
-        it.setFlags(it.flags() | Qt.ItemIsEnabled if has else it.flags() & ~Qt.ItemIsEnabled)
-        if not has and self.nav.currentRow() == 1:
-            self.nav.setCurrentRow(0)
+        self.frame.set_enabled("products", has)
         self._refresh_dashboard()
         self._refresh_products()
         self._fill_projects()
@@ -944,9 +854,10 @@ class ProductView(QWidget):
         while self.steps_row.count():
             w = self.steps_row.takeAt(0).widget()
             if w:
+                w.hide()          # fuera del diseño, pero visible hasta que Qt lo borra
                 w.deleteLater()
         if not has:
-            self.p_title.setText(TITLE)
+            self.p_title.setText("Product Studio")
             self.p_summary.setText("")
             return
         self._loading = True
