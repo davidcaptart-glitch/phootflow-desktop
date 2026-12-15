@@ -18,7 +18,7 @@ import json
 import os
 
 from PySide6.QtCore import QByteArray, QPointF, QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QIcon, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtGui import QColor, QIcon, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap, QPolygonF
 from PySide6.QtWidgets import (QCheckBox, QDockWidget, QFrame, QHBoxLayout, QLabel, QLineEdit,
                                QListWidget, QListWidgetItem, QMainWindow, QMenu, QPushButton, QSizePolicy, QSlider,
                                QTabWidget, QToolButton, QVBoxLayout, QWidget)
@@ -839,12 +839,12 @@ class _NavView(QWidget):
         if self._map is not None:
             s, dx, dy, _ = self._map
             c = self.nav.canvas
-            x0, y0 = c.to_world(0, 0)
-            x1, y1 = c.to_world(c.width(), c.height())
-            r = QRectF(x0 * s + dx, y0 * s + dy, (x1 - x0) * s, (y1 - y0) * s)
+            corners = [c.to_world(x, y) for x, y in ((0, 0), (c.width(), 0), (c.width(), c.height()),
+                                                     (0, c.height()))]  # con la vista girada, un rombo
+            poly = QPolygonF([QPointF(x * s + dx, y * s + dy) for x, y in corners])
             p.setPen(QPen(QColor(ACC), 1.5))
             p.setBrush(QColor(245, 13, 138, 30))
-            p.drawRect(r)
+            p.drawPolygon(poly)
         p.end()
 
     def _center_at(self, pos):
@@ -1274,7 +1274,7 @@ PERSONAS = {
                "docks": [["color", "swatches", "stroke", "gradient", "brushes"],
                          ["layers", "transform", "history", "nav"]]},
     "brush": {"name": "Pincel", "icon": "brush_persona", "tip": "Pincel: dibujar a mano alzada",
-              "tools": ["select", "brush", "pencil", "pen", "line", "erase", "width", "fill", "perspective",
+              "tools": ["select", "brush", "paint", "pencil", "pen", "line", "erase", "width", "fill", "perspective",
                         "eyedropper", "hand", "zoom"],
               "docks": [["brushes", "color", "swatches"], ["layers", "stroke", "nav"]]},
     "export": {"name": "Exportar", "icon": "export_persona", "tip": "Exportar: mesas a PNG y SVG por lotes",

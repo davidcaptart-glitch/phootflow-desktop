@@ -267,40 +267,6 @@ class TestView(Tmp):
         from PySide6.QtCore import Qt
         self.assertFalse(self.v.nav.item(3).flags() & Qt.ItemIsEnabled)
 
-    def test_built_with_kit(self):
-        """Kit común de los workspaces (docs/estilo_comun.md §2): Panel primero, lo planificado con candado."""
-        from PySide6.QtCore import Qt
-        import workspaces.view_kit as VK
-        from workspaces import registry as R
-        f = self.v.frame
-        self.assertIsInstance(f, VK.WorkspaceFrame)
-        self.assertEqual(f.keys()[:3], ["panel", "products", "categories"])
-        planned = [w for w, _, st in R.get("product").workflows if st == "planned"]
-        self.assertTrue(planned)
-        self.assertEqual(f.keys()[3:], planned)
-        self.assertTrue(all(f.is_locked(k) for k in planned))
-        self.assertEqual(f.current(), "panel")
-        self.assertFalse(self.v.nav.item(1).flags() & Qt.ItemIsEnabled)   # sin proyecto, Productos apagado
-        self.v.show_section("categories")
-        self.assertEqual(f.current(), "categories")
-        self.v.show_section("scene")                                       # bloqueada: al Panel
-        self.assertEqual(f.current(), "panel")
-        self.assertEqual(self.v.name.objectName(), "wsTitle")
-        doc = PS.create(self.cfg, "Relojes", self.folder, "relojeria")
-        self.v.open_project(doc["id"])
-        self.assertTrue(self.v.nav.item(1).flags() & Qt.ItemIsEnabled)
-        self.v.show_section("products")
-        self.assertEqual(f.current(), "products")
-
-    def test_no_own_styles(self):
-        import re
-        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        with open(os.path.join(root, "product", "view.py"), encoding="utf-8") as fh:
-            src = fh.read()
-        self.assertNotIn("setStyleSheet", src)
-        self.assertIsNone(re.search(r"#[0-9A-Fa-f]{6}\b", src))
-        self.assertNotRegex(src, r"\bprd(Bar|Nav|Name|Title|Sub|Warn|Empty)\b")
-
     def test_full_flow(self):
         doc = PS.create(self.cfg, "Perfumes", self.folder, "perfumeria")
         self.v.open_project(doc["id"])

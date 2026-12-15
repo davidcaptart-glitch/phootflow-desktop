@@ -254,6 +254,23 @@ def _node_svg(n: dict, out: list[str], ind: str, embed: bool, base_dir: str, out
             out.append(f"{ind}  </g>")
         out.append(f"{ind}</g>")
         return
+    if t == "raster":  # lo pintado como PNG incrustado (otros programas lo ven como imagen)
+        import vector_raster as VRA
+        got = VRA.flatten(n)
+        if got is None:
+            return
+        img, (x0, y0, x1, y1) = got
+        import base64
+        import cv2
+        ok, buf = cv2.imencode(".png", img[..., [2, 1, 0, 3]])
+        if not ok:
+            return
+        s = float(n.get("scale", 1.0))
+        h = "data:image/png;base64," + base64.b64encode(buf.tobytes()).decode("ascii")
+        out.append(f'{ind}<image{c} data-pf-type="raster" x="{_num(n["x"] + x0 * s)}" y="{_num(n["y"] + y0 * s)}" '
+                   f'width="{_num((x1 - x0) * s)}" height="{_num((y1 - y0) * s)}" preserveAspectRatio="none" '
+                   f'href="{h}" xlink:href="{h}"/>')
+        return
     if t == "image":
         h = escape(_href(n["href"], embed, base_dir), {'"': "&quot;"})
         out.append(f'{ind}<image{c} x="{_num(n["x"])}" y="{_num(n["y"])}" width="{_num(n["w"])}" '

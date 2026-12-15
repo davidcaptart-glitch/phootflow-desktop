@@ -71,6 +71,9 @@ I._P.update({
                    '<circle cx="12" cy="13" r="1.6" fill="COLOR"/>',
     "brush_persona": '<path d="M19 3l2 2-9.5 9.5-2-2z" fill="COLOR"/><path d="M9.5 12.5c-2 0-3.5 1.5-3.5 3.5 0 1.5-1 '
                      '2.5-3 3 3 1.5 8 1 8.5-2.5.3-1.8-.5-3-2-4z"/>',
+    "paint_tool": '<rect x="3" y="13" width="9" height="8" rx="1" fill="COLOR" opacity=".35"/>'
+                  '<path d="M20.5 3.5c-1-1-5 2.6-9.4 7.4l2 2c4.8-4.4 8.4-8.4 7.4-9.4z"/>'
+                  '<path d="M10.2 12.1c-2 0-3.4 1.6-3.4 3.6" />',
     "brush_tool": '<path d="M20.5 3.5c-1-1-5 2.6-9.4 7.4l2 2c4.8-4.4 8.4-8.4 7.4-9.4z"/><path d="M10.2 12.1c-2.2-.2-4 1.4-4.2 3.5-.2 1.6-1 2.6-2.5 3.2 2.8 1.6 7.6 1.4 8.6-2 .4-1.6-.3-3.4-1.9-4.7z" fill="COLOR"/>',
     "erase_tool": '<path d="M8.5 20H20M4.6 15.4l9.9-9.9a2 2 0 0 1 2.8 0l2.2 2.2a2 2 0 0 1 0 2.8L11 19H8.2z"/>'
                   '<path d="M9 11l5 5" />',
@@ -104,14 +107,14 @@ I._P.update({
 })
 
 IMG_EXT = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".tif", ".tiff")
-TOOL_ICONS = {"select": "cursor", "direct": "direct", "pen": "pen", "pencil": "pencil", "brush": "brush_tool", "erase": "erase_tool", "width": "width_tool", "fill": "fill_tool",
+TOOL_ICONS = {"select": "cursor", "direct": "direct", "pen": "pen", "pencil": "pencil", "brush": "brush_tool", "paint": "paint_tool", "erase": "erase_tool", "width": "width_tool", "fill": "fill_tool",
               "builder": "builder_tool", "perspective": "persp_tool", "rect": "rect",
               "ellipse": "ellipse", "polygon": "polygon", "line": "line", "text": "text", "eyedropper": "dropper",
               "gradient": "gradient", "artboard": "artboard", "hand": "hand", "zoom": "zoom"}
 WEIGHTS = [(100, "Fina"), (300, "Ligera"), (400, "Normal"), (500, "Media"), (600, "Seminegrita"),
            (700, "Negrita"), (900, "Black")]
 # bloques de la barra de herramientas; dentro, cada lista es un botón (con varias = grupo con menú)
-TOOL_GROUPS = [[["select"], ["direct"]], [["pen"], ["brush"], ["pencil"], ["text"]], [["erase"], ["width"]],
+TOOL_GROUPS = [[["select"], ["direct"]], [["pen"], ["brush"], ["paint"], ["pencil"], ["text"]], [["erase"], ["width"]],
                [["rect", "ellipse", "polygon", "line"]], [["builder"]],
                [["fill"], ["eyedropper"], ["gradient"], ["artboard"], ["perspective"]],
                [["hand"], ["zoom"]]]
@@ -690,6 +693,31 @@ class VectorView(QWidget):
         ctx.add_group("perspective", [*p_btns, b_off, None, self.p_show, self.p_snap])
         ctx.add_group("brush", [self.b_preset, ("Tamaño", self.b_size), ("Estabilizador", self.b_stab),
                                 ("Opacidad", self.b_op)])
+        # pintar píxeles (ILLUSTRATION: draw.dabs.BASIC)
+        from draw import dabs as DB
+        self.r_preset = QComboBox()
+        for k_, pr in DB.BASIC.items():
+            self.r_preset.addItem(pr["name"], k_)
+        self.r_preset.setFixedWidth(130)
+        self.r_preset.activated.connect(lambda i: self._raster_set(key=self.r_preset.itemData(i)))
+        self.r_size = _spin(0.5, 2000, 1, " px")
+        self.r_size.setFixedWidth(84)
+        self.r_size.setToolTip("Tamaño en píxeles de la pintura ([ y ] lo cambian mientras pintas)")
+        self.r_size.valueChanged.connect(lambda v: self._raster_set(size=float(v)))
+        self.r_op = QSpinBox()
+        self.r_op.setRange(1, 100)
+        self.r_op.setSuffix(" %")
+        self.r_op.setFixedWidth(64)
+        self.r_op.setToolTip("Opacidad del trazo (el tope: pasar dos veces en el mismo trazo no oscurece más)")
+        self.r_op.valueChanged.connect(lambda v: self._raster_set(opacity=v / 100))
+        self.r_flow = QSpinBox()
+        self.r_flow.setRange(1, 100)
+        self.r_flow.setSuffix(" %")
+        self.r_flow.setFixedWidth(64)
+        self.r_flow.setToolTip("Flujo: cuánta pintura deja cada toque (se acumula hasta la opacidad)")
+        self.r_flow.valueChanged.connect(lambda v: self._raster_set(flow=v / 100))
+        ctx.add_group("paint", [self.r_preset, ("Tamaño", self.r_size), ("Opacidad", self.r_op),
+                                ("Flujo", self.r_flow)])
         # mesa de trabajo
         self.ab_name = QLineEdit()
         self.ab_name.setFixedWidth(140)
@@ -1015,6 +1043,28 @@ class VectorView(QWidget):
             b.update({k: v for k, v in saved.items() if k in b or k in VB.PARAM_KEYS})
         return b
 
+    def _raster_ui(self) -> None:
+        rt = self.canvas.raster
+        for w, v in ((self.r_size, rt.brush["size"]), (self.r_op, round(rt.brush.get("opacity", 1) * 100)),
+                     (self.r_flow, round(rt.brush.get("flow", 1) * 100))):
+            w.blockSignals(True)
+            w.setValue(v)
+            w.blockSignals(False)
+        i = self.r_preset.findData(rt.brush_key)
+        if i >= 0:
+            self.r_preset.setCurrentIndex(i)
+
+    def _raster_set(self, key=None, **kw) -> None:
+        rt = self.canvas.raster
+        if key:
+            rt.set_brush(key)
+            self._raster_ui()
+            return
+        if "size" in kw:
+            rt.set_size(kw.pop("size"))
+        rt.brush.update(kw)
+        self.canvas.update()
+
     def _brush_ui(self, b: dict) -> None:
         """Pone los valores en la barra de contexto y el panel sin disparar cambios."""
         ws = (self.b_preset, self.b_size, self.b_stab, self.b_op)
@@ -1183,6 +1233,8 @@ class VectorView(QWidget):
             ("Ctrl+0", c.fit_all), ("Ctrl+Shift+0", lambda: c.fit_artboard()), ("Ctrl+1", lambda: c.set_zoom(1.0)),
             ("Ctrl+=", lambda: c.set_zoom(c.zoom * 1.25)), ("Ctrl++", lambda: c.set_zoom(c.zoom * 1.25)),
             ("Ctrl+-", lambda: c.set_zoom(c.zoom / 1.25)),
+            ("Ctrl+Alt+Left", lambda: c.rotate_view(-15)), ("Ctrl+Alt+Right", lambda: c.rotate_view(15)),
+            ("Ctrl+Alt+0", lambda: c.set_rotation(0)),
             ("Ctrl+Shift+O", self.canvas_convert), ("Shift+X", self.swap_fill_stroke), ("D", self.default_colors),
             ("Ctrl+Shift+T", self.convert_to_vector),
             ("Ctrl+Alt+L", self.simplify),
@@ -1246,6 +1298,11 @@ class VectorView(QWidget):
         m.addAction("Guías en lo elegido (o en la mesa)", c.guides_from_selection)
         m.addAction("Borrar todas las guías", c.clear_guides).setEnabled(bool(self.doc.get("guides")))
         m.addAction("Tamaño de la cuadrícula…", self.grid_dialog)
+        m.addSeparator()
+        m.addAction("Girar la vista 15° a la izquierda  (Ctrl+Alt+←)", lambda: c.rotate_view(-15))
+        m.addAction("Girar la vista 15° a la derecha  (Ctrl+Alt+→)", lambda: c.rotate_view(15))
+        m.addAction(f"Enderezar la vista  (Ctrl+Alt+0){'' if not c.rotation else f' · ahora {c.rotation:+.0f}°'}",
+                    lambda: c.set_rotation(0)).setEnabled(bool(c.rotation))
         m.addSeparator()
         VSYU.add_unit_menu(self, m)
         pm = m.addMenu("Paneles")
@@ -1414,6 +1471,8 @@ class VectorView(QWidget):
         if not self.path or not self.history.dirty:
             return
         try:
+            import vector_raster as VRA
+            VRA.save_all(self.doc, os.path.join(self.dir, "recursos"))  # teselas cambiadas de la pintura
             VM.save(self.doc, self.path)
             self.history.mark_saved()
             self.st_msg.setText("Guardado")
@@ -1825,10 +1884,13 @@ class VectorView(QWidget):
             elif c.tool in ("hand", "zoom"):
                 ctx.add("view")
             elif (nodes and c.tool not in ("erase", "width", "brush", "perspective")) or \
-                    c.tool in ("rect", "ellipse", "polygon", "line", "pen", "pencil", "text", "fill"):
+                    c.tool in ("rect", "ellipse", "polygon", "line", "pen", "pencil", "text", "fill", "paint"):
                 ctx.add("style")
             if c.tool == "pencil":
                 ctx.add("pencil")
+            if c.tool == "paint":
+                ctx.add("paint")
+                self._raster_ui()
             if c.tool in ("erase", "width", "fill"):
                 ctx.add(c.tool)
             if c.tool == "perspective":
