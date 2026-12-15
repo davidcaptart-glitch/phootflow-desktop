@@ -22,7 +22,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QColor, QPainter
-from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QPushButton,
+from PySide6.QtWidgets import (QFormLayout, QFrame, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QPushButton,
                                QScrollArea, QStackedWidget, QVBoxLayout, QWidget)
 
 import icons as I
@@ -77,9 +77,12 @@ def note(text: str, kind: str = "muted") -> QLabel:
 
 def clear_layout(lay) -> None:
     """Vacía una fila o columna (también las de dentro). Esconde cada widget antes de `deleteLater`: si no, se sigue
-    viendo hasta que Qt lo borra, encima de lo nuevo."""
-    while lay.count():
-        it = lay.takeAt(0)
+    viendo hasta que Qt lo borra, encima de lo nuevo. En un QFormLayout quita también las filas: `takeAt` deja el
+    hueco y las filas vacías se acumulan. Sin `removeRow`, que borra en el acto (un botón de la fila que se está
+    pulsando se borraría bajo su propia señal)."""
+    def drop(it):
+        if it is None:
+            return
         w, sub = it.widget(), it.layout()
         if w is not None:
             w.hide()
@@ -88,6 +91,15 @@ def clear_layout(lay) -> None:
         elif sub is not None:
             clear_layout(sub)
             sub.deleteLater()
+
+    if isinstance(lay, QFormLayout):
+        while lay.rowCount():
+            row = lay.takeRow(0)
+            drop(row.labelItem)
+            drop(row.fieldItem)
+        return
+    while lay.count():
+        drop(lay.takeAt(0))
 
 
 def button(text: str, kind: str = "ghost", icon: str | None = None, tip: str = "") -> QPushButton:

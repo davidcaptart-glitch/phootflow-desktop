@@ -150,6 +150,23 @@ class TestHelpers(unittest.TestCase):
         self.assertIsNone(a.parent())
 
 
+    def test_clear_form_layout_drops_rows(self):
+        from PySide6.QtWidgets import QFormLayout, QLineEdit
+        host = QWidget()
+        form = QFormLayout(host)
+        host.show()
+        for _ in range(5):
+            VK.clear_layout(form)
+            for i in range(3):
+                form.addRow(f"Fila {i}", QLineEdit())
+            self.assertEqual(form.rowCount(), 3)
+            self.assertEqual(form.count(), 6)
+        old = form.itemAt(0, QFormLayout.FieldRole).widget()
+        VK.clear_layout(form)
+        self.assertEqual((form.rowCount(), form.count()), (0, 0))
+        self.assertFalse(old.isVisible())
+
+
 class TestBand(unittest.TestCase):
     def test_attach_detach(self):
         band = VK.BorrowBand("tattoo", "Volver al proyecto")
