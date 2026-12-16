@@ -195,17 +195,22 @@ def fill_frames(doc: dict, photos: list[dict], start: int = 0, window: int = 4) 
 
 def build(doc: dict, recs: list[dict], at: int | None = None, density: str = "normal", heroes: float = 0.1,
           by: str = "time", gap_min: float = 40, chapter_pages: bool = True, names: list[str] | None = None,
-          size_of=None, title_role: str = "title", fill: bool = True) -> dict:
+          size_of=None, title_role: str = "title", fill: bool = True, info: dict | None = None) -> dict:
     """Añade al documento las páginas del álbum detrás de la página `at` (al final si None). Devuelve
     {pages: [índices nuevos], chapters: n, photos: n, filled: en marcos que ya había, loss: pérdida media}.
-    Con `fill`, primero rellena los marcos vacíos desde la página `at` (una plantilla) y maqueta el resto."""
+    Con `fill`, primero rellena los marcos vacíos desde la página `at` (una plantilla) y maqueta el resto.
+    Con `info` (`flow_moments.analyze`), capítulos por momento con su nombre y la foto que abre cada uno, sola."""
     photos = sort_photos(photo_info(recs, size_of), by)
     filled = 0
     if fill:
         rest = fill_frames(doc, photos, 0 if at is None else at)
         filled = len(photos) - len(rest)
         photos = rest
-    chs = chapters(photos, gap_min if by == "time" else 0, names) if photos else []
+    if info and photos:
+        import flow_moments as FMO
+        chs = FMO.boost(FMO.chapters(photos, info, gap_min if by == "time" else 0, names), info)
+    else:
+        chs = chapters(photos, gap_min if by == "time" else 0, names) if photos else []
     pos = len(doc["pages"]) if at is None else at + 1
     master = doc["pages"][min(at if at is not None else len(doc["pages"]) - 1, len(doc["pages"]) - 1)].get("master") \
         if doc["pages"] else None

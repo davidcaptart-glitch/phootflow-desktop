@@ -79,7 +79,7 @@ Lo que **no** hace, a propósito:
 | 3 Creative modules | **Casi hecha**: álbumes (cubierta y lomo con el fabricante), presentación a pantalla completa (sección 6), diagramas con conectores (sección 6), BRAND con interfaz (sección 6). STORY: maquetar con fotos por capítulos (sección 9). Pendiente: línea temporal visual. |
 | 4 Ecosystem | **Hecha**: Events (con su análisis), Studio, Edits, Graphics y Vector a la biblioteca; vínculos con aviso de cambios; una página a Graphics; abrir un recurso en su módulo (doble clic en el lienzo o «Abrir en…» en la biblioteca; `Shell.open_from_flow`). Pendiente: arrastrar desde otro entorno directamente a Flow. |
 | 5 Collaboration | **Hecha con Google Drive** (sección 5): GALLERY (el cliente elige favoritas) y REVIEW (aprueba o pide cambios por página). Sin probar con una cuenta real de Drive. |
-| 6 Export & Intelligence | **Hecha la imprenta** (sección 3) **y DELIVERY** para pantalla (sección 6). Pendiente: sugerencias de composición e IA narrativa con los modelos locales. |
+| 6 Export & Intelligence | **Hecha la imprenta** (sección 3) **y DELIVERY** para pantalla (sección 6). Pendiente: sugerencias de composición (`flow_suggest`); IA narrativa hecha como motor (sección 13). |
 
 Pruebas: `tests/test_flow.py` (27: modelo, historial, guardado y recuperación, biblioteca, vínculos, render y
 archivos exportados reales), `tests/test_flow_compose.py` (8: conectores, marca, entrega, presentación, abrir en su
@@ -256,5 +256,20 @@ Pruebas: `tests/test_flow_extras.py`.
 STORY por pausas de hora), su hora, su nombre y sus mejores fotos alternando arriba y abajo; elementos normales
 marcados `timeline` (y `timeline_page` en sus páginas) y agrupados por hito. En lienzo libre, una página que se
 alarga; en los demás, `per_page` hitos por página. `remove` la quita con solo sus páginas. Pruebas en
-`tests/test_flow_timeline.py`. Pendiente: arrastrar desde otro entorno (espera a la vista dividida del Shell) e IA
-narrativa (los momentos con un clasificador local, como las estancias de Real Estate).
+`tests/test_flow_timeline.py`. Pendiente: arrastrar desde otro entorno (espera a la vista dividida del Shell).
+
+## 13. IA narrativa (sin interfaz todavía)
+
+`flow_moments.py`: qué momento del evento cuenta cada foto (`MOMENTS`: preparativos, detalles, ceremonia religiosa o
+civil, salida, pareja, familia y amigos, cóctel, banquete, discursos, tarta, primer baile, fiesta, niños, el lugar)
+con la IA de escena local de Events (CLIP ViT-B/32, `scene_ai`) y los textos ya calculados en
+`assets/flow/momentos_embeddings.*` (se rehacen con `tools/crear_embeddings_momentos.py`). Sin modelo, `classifier`
+da None y todo sigue como antes. `analyze(photos, ai)` codifica cada foto a 448 px (de un RAW, su JPEG incrustado;
+≈0,1 s por foto) con caché en `%APPDATA%\PhootFlow\flow\momentos.json` por ruta + fecha + tamaño; `chapters` parte
+los capítulos de STORY donde el momento cambia de forma sostenida (`MIN_RUN` fotos seguidas tras suavizar) y los
+nombra («Ceremonia», «Cóctel»…; solo con media ≥ `NAME_MIN`, si no la hora de siempre; dos seguidos iguales llevan
+la hora; los nombres escritos mandan); `hero` elige la foto que abre cada capítulo y `boost` la pone sola en STORY;
+`diverse` escoge fotos distintas entre sí. `flow_story.build(…, info=)` y `flow_timeline.build(…, info=)` lo usan si
+se les pasa `info` (el resultado de `analyze`). Solo propone: lo que queda en el documento es texto y fotos normales.
+Enganche en la ventana: casilla «Capítulos por momento (IA)» en «Maquetar con fotos…» y en la línea temporal, con
+`analyze` en un hilo. Pruebas en `tests/test_flow_moments.py`.

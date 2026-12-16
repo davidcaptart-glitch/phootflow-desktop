@@ -1,0 +1,94 @@
+{
+ "model": "Xenova/clip-vit-base-patch32 (openai/clip-vit-base-patch32)",
+ "logit_scale": 100.0,
+ "keys": [
+  "preparativos",
+  "detalles",
+  "ceremonia",
+  "ceremonia_civil",
+  "salida",
+  "pareja",
+  "grupos",
+  "coctel",
+  "banquete",
+  "discursos",
+  "tarta",
+  "primer_baile",
+  "fiesta",
+  "ninos",
+  "exterior"
+ ],
+ "prompts": {
+  "preparativos": [
+   "a bride getting ready, doing her makeup and hair",
+   "a groom putting on his suit and tie",
+   "getting dressed before a wedding in a hotel room"
+  ],
+  "detalles": [
+   "a close-up of wedding rings",
+   "a close-up of a bouquet of flowers",
+   "wedding decoration details on a table",
+   "a close-up of shoes and a dress hanging"
+  ],
+  "ceremonia": [
+   "a wedding ceremony in a church",
+   "a couple at the altar during a wedding ceremony",
+   "guests seated during a ceremony",
+   "a priest during a religious ceremony"
+  ],
+  "ceremonia_civil": [
+   "an outdoor civil wedding ceremony with chairs in a garden",
+   "a couple exchanging vows outdoors in front of guests"
+  ],
+  "salida": [
+   "guests throwing rice and confetti at the newlyweds",
+   "the couple walking out of the church"
+  ],
+  "pareja": [
+   "a romantic portrait of a bride and groom",
+   "a couple posing together outdoors at sunset",
+   "a portrait of a couple kissing"
+  ],
+  "grupos": [
+   "a large group photo of people posing",
+   "a family group portrait at a wedding",
+   "friends posing in a row for a photo"
+  ],
+  "coctel": [
+   "guests standing with drinks at a cocktail party",
+   "people chatting and holding glasses outdoors",
+   "waiters serving appetizers to standing guests"
+  ],
+  "banquete": [
+   "guests seated at round tables at a wedding dinner",
+   "a banquet hall with tables and food",
+   "people eating dinner at a celebration"
+  ],
+  "discursos": [
+   "a person giving a speech with a microphone",
+   "a toast with raised glasses at a table"
+  ],
+  "tarta": [
+   "cutting the wedding cake",
+   "a big decorated celebration cake"
+  ],
+  "primer_baile": [
+   "a couple dancing their first dance alone on the dance floor",
+   "a bride and groom dancing together under lights"
+  ],
+  "fiesta": [
+   "people dancing at a party at night with colorful lights",
+   "a crowded dance floor at a party",
+   "a dj party with guests dancing"
+  ],
+  "ninos": [
+   "children playing at a celebration",
+   "a portrait of a small child at a party"
+  ],
+  "exterior": [
+   "the outside of a church or a venue",
+   "a landscape with a building and gardens",
+   "an empty venue before the guests arrive"
+  ]
+ }
+}

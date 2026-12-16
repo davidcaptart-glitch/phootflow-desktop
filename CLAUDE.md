@@ -549,6 +549,7 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   interfaz, a enganchar en la ventana nueva (sección 10 de `docs/flow.md`).
   Cuadrícula base (`flow_baseline.py`), EPUB 3 de diseño fijo (`flow_epub.py`) y comentarios sin leer de las
   comparticiones (`flow_notify.py`): motores sin interfaz (sección 11 de `docs/flow.md`).
+  Línea temporal (`flow_timeline.py`) e IA narrativa (`flow_moments.py`: momentos del evento con CLIP local y `assets/flow/momentos_embeddings.*`; capítulos con nombre, foto que abre cada uno; `info=` en STORY y en la línea temporal): motores sin interfaz (secciones 12 y 13).
   Detalle y pendientes en `docs/flow.md`. Vista: `flow.py` (`FlowView`).
 - `fashion*.py` — entorno **Fashion** (séptimo, `ENV_FASHION`): diseño de prendas. Diseño y fases en
   `docs/fashion_arquitectura.md` (fase 1 hecha; el motor DTF es la fase 6). Sin Qt: `fashion_pattern` (patrones 2D

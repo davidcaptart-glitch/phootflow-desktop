@@ -19,14 +19,26 @@ import flow_text as FT
 STYLE = {"line": "#1F2534", "dot": "#F50D8A", "line_w": 0.004, "dot_r": 0.012}
 
 
-def moments(recs: list[dict], gap_min: float = 40, names: list[str] | None = None, size_of=None) -> list[dict]:
-    """[{name, start, end, photos (de mejor a peor)}] en orden de hora."""
+def moments(recs: list[dict], gap_min: float = 40, names: list[str] | None = None, size_of=None,
+            info: dict | None = None) -> list[dict]:
+    """[{name, start, end, photos (de mejor a peor)}] en orden de hora. Con `info` (`flow_moments.analyze`): paradas
+    por momento con su nombre, la foto típica delante y las demás, distintas entre sí."""
     photos = FS.sort_photos(FS.photo_info(recs, size_of), "time")
+    if info and photos:
+        import flow_moments as FMO
+        chs = FMO.chapters(photos, info, gap_min, names)
+    else:
+        chs = FS.chapters(photos, gap_min, names)
     out = []
-    for ch in FS.chapters(photos, gap_min, names):
+    for ch in chs:
         ps = ch["photos"]
+        best = sorted(ps, key=lambda p: -p["score"])
+        if info:
+            first = FMO.hero(ps, info, ch.get("moment", ""))
+            pick = FMO.diverse(best, info, len(best), first)
+            best = pick
         out.append({"name": ch["name"], "start": ps[0]["time"], "end": ps[-1]["time"],
-                    "photos": sorted(ps, key=lambda p: -p["score"]), "count": len(ps)})
+                    "photos": best, "count": len(ps)})
     return out
 
 
@@ -72,10 +84,10 @@ def _stop(doc, j, tid, m, cx, axis_y, span, up, per_stop, style, area):
 
 def build(doc: dict, recs: list[dict], at: int | None = None, gap_min: float = 40, per_page: int = 5,
           per_stop: int = 2, title: str = "", names: list[str] | None = None, size_of=None,
-          style: dict | None = None) -> dict:
+          style: dict | None = None, info: dict | None = None) -> dict:
     """Añade la línea temporal detrás de la página `at` (al final si None). Devuelve {id, pages, moments, photos}."""
     st = dict(STYLE, **(style or {}))
-    ms = moments(recs, gap_min, names, size_of)
+    ms = moments(recs, gap_min, names, size_of, info)
     if not ms:
         return {"id": "", "pages": [], "moments": 0, "photos": 0}
     FT.ensure_styles(doc)
