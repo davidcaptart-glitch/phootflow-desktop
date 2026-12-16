@@ -53,6 +53,7 @@ def _layout(pieces: list) -> dict:
 
 class PatternCanvas(QWidget):
     layerSelected = Signal(str)                 # "" = ninguna
+    selectionChanged = Signal(list)             # ids elegidos (la principal primero), al cambiar con Ctrl/Mayús
     layerEdited = Signal(str, bool)             # id, final (soltar el ratón: guardar en el historial)
     pieceClicked = Signal(str)
     filesDropped = Signal(list, str, float, float)   # rutas, pieza ("" fuera), x, y (mm del patrón)
@@ -61,6 +62,8 @@ class PatternCanvas(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.nudged = False                     # el último layerEdited vino de las flechas
+        self.multi: list[str] = []              # además de `sel`, las otras capas elegidas
+        self._start: dict = {}                  # estado de partida del conjunto al arrastrar
         self.setMouseTracking(True)
         self.setAcceptDrops(True)
         self.setFocusPolicy(Qt.StrongFocus)
@@ -99,9 +102,30 @@ class PatternCanvas(QWidget):
                 self.tex[k] = v
         self.update()
 
-    def set_selected(self, lid: str | None) -> None:
+    def set_selected(self, lid: str | None, others: list | None = None) -> None:
         self.sel = lid
+        self.multi = [i for i in (others or []) if i != lid] if lid else []
         self.update()
+
+    def selection(self) -> list[str]:
+        """Ids elegidos que siguen existiendo; el primero es el de las asas."""
+        ids = {L["id"] for L in self.layers}
+        return [i for i in ([self.sel] if self.sel else []) + self.multi if i in ids]
+
+    def _sel_layers(self) -> list[dict]:
+        ids = self.selection()
+        return [L for L in self.layers if L["id"] in ids]
+
+    def _toggle(self, lid: str) -> None:
+        cur = self.selection()
+        if lid in cur:
+            cur.remove(lid)
+        else:
+            cur.append(lid)
+        self.sel = cur[0] if cur else None
+        self.multi = cur[1:]
+        self.layerSelected.emit(self.sel or "")
+        self.selectionChanged.emit(cur)
 
     def set_scope(self, pid: str | None) -> None:
         self.scope = pid
@@ -243,6 +267,12 @@ class PatternCanvas(QWidget):
                    f"{pc['name']} · {w_cm:.1f} × {h_cm:.1f} cm".replace(".", ","))
 
     def _selection(self, p: QPainter) -> None:
+        p.setPen(QPen(QColor(T.ACCENT), 1.2, Qt.DashLine))   # el resto del conjunto: solo el marco
+        p.setBrush(Qt.NoBrush)
+        for o in self._sel_layers():
+            if o["id"] != self.sel and o["piece"] in self.lay:
+                c = self.to_screen(o["piece"], DZ.corners(o, self.lay[o["piece"]]["piece"]))
+                p.drawPolygon(QPolygonF([QPointF(*v) for v in c]))
         L = self._sel_layer()
         if L is None or L["piece"] not in self.lay:
             return
@@ -335,25 +365,39 @@ class PatternCanvas(QWidget):
             if np.hypot(*(np.array([sp.x(), sp.y()]) - rot)) < 9:
                 a0 = math.degrees(math.atan2(sp.y() - ctr[1], sp.x() - ctr[0]))
                 self._drag = ("rot", ctr, a0, L.get("rot", 0.0))
+                self._start = DZ.snapshot_many(self._sel_layers())
                 return
             for v in c:
                 if np.hypot(sp.x() - v[0], sp.y() - v[1]) < 9:
                     d0 = np.hypot(sp.x() - ctr[0], sp.y() - ctr[1])
                     self._drag = ("scale", ctr, d0, L["w"])
+                    self._start = DZ.snapshot_many(self._sel_layers())
                     return
         hitL = self.layer_at(sp)
+        add = bool(e.modifiers() & (Qt.ControlModifier | Qt.ShiftModifier))
+        if hitL is not None and add:
+            self._toggle(hitL["id"])                  # Ctrl o Mayús: añadir o quitar del conjunto
+            self.update()
+            return
         if hitL is not None:
-            if hitL["id"] != self.sel:
-                self.sel = hitL["id"]
+            if hitL["id"] not in self.selection():
+                self.sel, self.multi = hitL["id"], []
                 self.layerSelected.emit(self.sel)
+                self.selectionChanged.emit([self.sel])
+            elif hitL["id"] != self.sel:              # agarrar otra del conjunto: pasa a ser la principal
+                rest = [i for i in self.selection() if i != hitL["id"]]
+                self.sel, self.multi = hitL["id"], rest
+                self.layerSelected.emit(self.sel)
+            self._start = DZ.snapshot_many(self._sel_layers())
             if DZ.movable(hitL):
                 q = self.to_pattern(hitL["piece"], sp)
                 self._drag = ("move", np.array([hitL["x"], hitL["y"]]) - q)
             self.update()
             return
-        if self.sel is not None:
-            self.sel = None
+        if self.sel is not None and not add:
+            self.sel, self.multi = None, []
             self.layerSelected.emit("")
+            self.selectionChanged.emit([])
         pid = self.piece_at(sp)
         self.pieceClicked.emit(pid or "")
         self._drag = ("pan", sp, QPointF(self.pan)) if pid is None else None
@@ -393,10 +437,12 @@ class PatternCanvas(QWidget):
                 q[0] = 0.0                            # imán al centro delantero / espalda
                 self._snap_x = 0.0
             L["x"], L["y"] = float(q[0]), float(q[1])
+            self._carry(L)
         elif kind == "scale":
             ctr, d0, w0 = self._drag[1], self._drag[2], self._drag[3]
             d = np.hypot(sp.x() - ctr[0], sp.y() - ctr[1])
             DZ.set_width(L, max(5.0, w0 * d / max(d0, 1e-6)))
+            self._carry(L, k=L["w"] / max(w0, 1e-6))
         elif kind == "rot":
             ctr, a0, r0 = self._drag[1], self._drag[2], self._drag[3]
             a = math.degrees(math.atan2(sp.y() - ctr[1], sp.x() - ctr[0]))
@@ -406,8 +452,18 @@ class PatternCanvas(QWidget):
                     if abs(r - snap) < 3:
                         r = snap
             L["rot"] = float(r)
+            self._carry(L, dang=r - r0)
         self.layerEdited.emit(L["id"], False)
         self.update()
+
+    def _carry(self, L: dict, k: float = 1.0, dang: float = 0.0) -> None:
+        """Lleva el resto del conjunto con la principal: mismo desplazamiento, escala y giro alrededor de ella."""
+        st = self._start.get(L["id"])
+        others = [o for o in self._sel_layers() if o["id"] != L["id"]]
+        if st is None or not others or L["piece"] != st["piece"]:
+            return                                    # la principal cambió de pieza: el resto se queda
+        dx, dy = (L["x"] - st["x"], L["y"] - st["y"]) if k == 1.0 and not dang else (0.0, 0.0)
+        DZ.transform_many(others, self._start, st["piece"], (st["x"], st["y"]), dx, dy, k, dang)
 
     def mouseReleaseEvent(self, e) -> None:
         d, self._drag = self._drag, None
@@ -438,8 +494,10 @@ class PatternCanvas(QWidget):
         step = 10.0 if e.modifiers() & Qt.ShiftModifier else 1.0
         d = {Qt.Key_Left: (-step, 0), Qt.Key_Right: (step, 0), Qt.Key_Up: (0, step), Qt.Key_Down: (0, -step)}
         if e.key() in d and DZ.movable(L):
-            L["x"] += d[e.key()][0]
-            L["y"] += d[e.key()][1]
+            for o in self._sel_layers():
+                if DZ.movable(o):
+                    o["x"] += d[e.key()][0]
+                    o["y"] += d[e.key()][1]
             self.nudged = True
             self.layerEdited.emit(L["id"], True)
             self.update()

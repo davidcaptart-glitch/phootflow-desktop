@@ -148,5 +148,7 @@ ficha técnica, el arte nunca se rasteriza para siempre, y no se dice «listo pa
   «Enviar al PC» lo devuelve; «Traer los cambios del móvil…» los pone en la prenda (deshacer con Ctrl+Z). Pendiente:
   cambiar talla o prenda en el móvil (exige simular: se haría en el PC), texto editable allí, maniquí y fondos de
   estudio, y abrir el `.pffashion` entero en lugar de prenda a prenda.
-- Pendiente de la fase 2: varias capas a la vez, deshacer agrupado al escribir en los campos, colocar a lo largo de
-  una costura (estampado que cruza piezas).
+- Fase 2, flecos hechos: deshacer agrupado (escribir en un campo o mover con las flechas = un paso mientras sigue el
+  foco, `GroupedHistory`) y varias capas a la vez (Ctrl/Mayús en el lienzo y en la lista; se mueven, escalan y giran
+  alrededor de la principal con `DZ.snapshot_many`/`transform_many`; ocultar, bloquear y quitar actúan sobre todas).
+  Pendiente: colocar a lo largo de una costura (estampado que cruza piezas).

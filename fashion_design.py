@@ -236,6 +236,38 @@ def movable(layer: dict) -> bool:
     return not layer.get("locked") and layer["type"] != "trim"
 
 
+def snapshot_many(layers_: list) -> dict:
+    """Estado de partida (pieza, x, y, w, h, rot) de varias capas, para mover, escalar o girar el conjunto."""
+    return {L["id"]: {k: L.get(k) for k in ("piece", "x", "y", "w", "h", "rot")} for L in layers_}
+
+
+def transform_many(layers_: list, start: dict, piece: str, center, dx: float = 0.0, dy: float = 0.0,
+                   k: float = 1.0, dang: float = 0.0) -> None:
+    """Mueve, escala y gira varias capas como un conjunto desde `start` (de `snapshot_many`).
+
+    Las de `piece` giran y escalan alrededor de `center` (mm del patrón); las de otras piezas (otro sistema de
+    coordenadas) solo se desplazan y escalan y giran en su sitio. El giro es en el sentido de las agujas del reloj,
+    como `rot`. Las bloqueadas y los ribetes no se tocan."""
+    a = math.radians(dang)
+    c, s_ = math.cos(a), math.sin(a)
+    cx, cy = float(center[0]), float(center[1])
+    for L in layers_:
+        st = start.get(L["id"])
+        if st is None or not movable(L):
+            continue
+        x, y = float(st["x"]), float(st["y"])
+        if st["piece"] == piece:
+            vx, vy = (x - cx) * k, (y - cy) * k
+            x, y = cx + vx * c + vy * s_, cy - vx * s_ + vy * c
+        L["x"], L["y"] = x + dx, y + dy
+        L["w"] = float(st["w"])
+        if st.get("h") is not None:
+            L["h"] = float(st["h"])
+        if k != 1.0:
+            set_width(L, float(st["w"]) * k)
+        L["rot"] = (float(st.get("rot") or 0.0) + dang + 180.0) % 360.0 - 180.0
+
+
 def layer_image(layer: dict, px_w: int) -> QImage:
     """Contenido de la capa (recortado) a unos `px_w` px de ancho; en caché por recurso, recorte y tamaño."""
     px_w = int(max(8, min(px_w, 6000)))

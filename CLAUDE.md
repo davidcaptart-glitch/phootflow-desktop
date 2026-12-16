@@ -583,7 +583,8 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   `art_textures` = una textura RGBA por pieza, fila 0 = arriba de la pieza, recortada al contorno). El visor la mezcla
   en las caras de fuera (`uArt`, `uArtRect`, `set_art`) y `artDragged` mueve la capa elegida arrastrando sobre la
   prenda (`FM.pick`). `fashion_canvas.PatternCanvas`: piezas en plano a escala con regla en cm, asas de mover/escalar/
-  girar, imán al centro, flechas = 1 mm, soltar archivos. En la ventana: Patrón / Dividida / 3D y pestañas Arte /
+  girar, imán al centro, flechas = 1 mm, soltar archivos; varias capas con Ctrl/Mayús (`selection`; el
+  conjunto se mueve, escala y gira con `DZ.transform_many`) y deshacer agrupado al escribir (`GroupedHistory`). En la ventana: Patrón / Dividida / 3D y pestañas Arte /
   Prenda; texturas a `PPM_DRAG` mientras se arrastra y a `PPM_VIEW` al soltar.
   Fase 3 (caída): choque de la tela consigo misma (`_close_pairs`, rejilla sin scipy, `SELF_RADIUS`; no se repelen
   vecinos en el patrón ni lo que empieza junto), pasos finos al caer (`FALL_FACTOR`, estiramiento ≈2 %), brazos por

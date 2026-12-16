@@ -581,6 +581,46 @@ class DesignCanvas(unittest.TestCase):
         self.assertAlmostEqual(L["y"], 380.0, delta=2 / cv.zoom + 1)
         self.assertEqual(edits[-1], True, "al soltar se pide guardar el paso")
 
+    def test_several_layers_move_scale_and_turn_together(self):
+        _qapp()
+        from PySide6.QtCore import QPoint, Qt
+        from PySide6.QtTest import QTest
+        import fashion_canvas as FC
+        import fashion_design as DZ
+        pcs = FG.pieces(CAT["tee-classic"], "M")
+        A = DZ.new_layer("text", "front", text="A", x=-80.0, y=400.0, w=60.0)
+        B = DZ.new_layer("text", "front", text="B", x=80.0, y=400.0, w=60.0)
+        C = DZ.new_layer("text", "front", text="C", x=0.0, y=250.0, w=60.0)
+        cv = FC.PatternCanvas()
+        cv.resize(900, 700)
+        cv.set_garment(pcs, {}, [A, B, C], refit=True)
+        cv.fit()
+        sels = []
+        cv.selectionChanged.connect(sels.append)
+        pa = cv.to_screen("front", [(A["x"], A["y"])])[0]
+        pb = cv.to_screen("front", [(B["x"], B["y"])])[0]
+        QTest.mouseClick(cv, Qt.LeftButton, Qt.NoModifier, QPoint(int(pa[0]), int(pa[1])))
+        QTest.mouseClick(cv, Qt.LeftButton, Qt.ControlModifier, QPoint(int(pb[0]), int(pb[1])))
+        self.assertEqual(cv.selection(), [A["id"], B["id"]])
+        self.assertEqual(sels[-1], [A["id"], B["id"]])
+        dst = cv.to_screen("front", [(A["x"] + 40, A["y"] - 30)])[0]
+        QTest.mousePress(cv, Qt.LeftButton, Qt.NoModifier, QPoint(int(pa[0]), int(pa[1])))
+        QTest.mouseMove(cv, QPoint(int(dst[0]), int(dst[1])))
+        QTest.mouseRelease(cv, Qt.LeftButton, Qt.NoModifier, QPoint(int(dst[0]), int(dst[1])))
+        tol = 2 / cv.zoom + 1
+        self.assertAlmostEqual(B["x"] - A["x"], 160.0, delta=tol, msg="se mueven juntas")
+        self.assertAlmostEqual(B["y"], 370.0, delta=tol)
+        self.assertEqual((C["x"], C["y"]), (0.0, 250.0), "la no elegida se queda")
+        QTest.keyClick(cv, Qt.Key_Right)
+        self.assertAlmostEqual(B["x"] - A["x"], 160.0, delta=tol)
+        # escalar y girar el conjunto alrededor de la principal
+        st = DZ.snapshot_many([A, B])
+        DZ.transform_many([B], st, "front", (A["x"], A["y"]), k=2.0, dang=90.0)
+        self.assertAlmostEqual(B["w"], 120.0)
+        self.assertAlmostEqual(B["rot"], 90.0)
+        self.assertAlmostEqual(B["x"], A["x"], delta=1e-6)
+        self.assertAlmostEqual(B["y"], A["y"] - 320.0, delta=1e-6, msg="a la derecha, girado 90° a favor del reloj")
+
 
 class ArtRender(unittest.TestCase):
     def test_art_on_the_3d_garment(self):

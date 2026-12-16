@@ -258,7 +258,8 @@ class FashionView(QWidget):
         self.manns: dict = {}
         self.loading: set = set()
         self.scope: str | None = None      # None = toda la prenda; si no, id de pieza
-        self.sel_layer: str | None = None  # capa de arte elegida
+        self.sel_layer: str | None = None  # capa de arte elegida (la de las asas y las propiedades)
+        self.sel_multi: list[str] = []     # otras capas elegidas con ella (Ctrl/Mayús)
         self.view_mode = "split"           # "3d", "split" (patrón + 3D) o "2d"
         self._pieces_cache: dict = {}
         self._dirty_art: set = set()
@@ -446,6 +447,7 @@ class FashionView(QWidget):
         self.viewer.artDragged.connect(self._art_dragged_3d)
         self.canvas = FC.PatternCanvas()
         self.canvas.layerSelected.connect(self._select_layer)
+        self.canvas.selectionChanged.connect(self._canvas_selection)
         self.canvas.layerEdited.connect(self._layer_edited)
         self.canvas.pieceClicked.connect(lambda pid: self._set_scope(pid or None))
         self.canvas.filesDropped.connect(self._files_dropped)
@@ -597,8 +599,8 @@ class FashionView(QWidget):
         self.llist.setObjectName("fashList")
         self.llist.setMinimumHeight(120)
         self.llist.setMaximumHeight(200)
-        self.llist.currentItemChanged.connect(
-            lambda it, _p: self._select_layer(it.data(Qt.UserRole) if it else "", from_list=True))
+        self.llist.setSelectionMode(QAbstractItemView.ExtendedSelection)    # Ctrl/Mayús: varias capas
+        self.llist.itemSelectionChanged.connect(self._list_selection)
         self.llist.itemChanged.connect(self._layer_check)
         sv.addWidget(self.llist)
         row = QHBoxLayout()
@@ -1188,6 +1190,7 @@ class FashionView(QWidget):
             self.stack.setCurrentWidget(self.nogl if not self.gl_ok else self.empty)
             self.viewer.set_scene(None, {}, None)
             self.sel_layer = None
+            self.sel_multi = []
             self._update_canvas(refit=True)
             self._fill_layers()
             self._fill_layer_props()
@@ -1483,7 +1486,7 @@ class FashionView(QWidget):
         colors = {p["id"]: MA.resolve(g, d, p["id"], p.get("default_material"))["color"] for p in pcs}
         self.canvas.set_garment(pcs, colors, DZ.layers(g), refit=refit)
         self.canvas.set_scope(self.scope)
-        self.canvas.set_selected(self.sel_layer)
+        self.canvas.set_selected(self.sel_layer, self.sel_multi)
 
     def _refresh_art(self, pids: set | None = None, fast: bool = False) -> None:
         g = self.cur()
@@ -1509,11 +1512,34 @@ class FashionView(QWidget):
         g = self.cur()
         return DZ.find(g, self.sel_layer) if g else None
 
+    def _sel_ids(self) -> list[str]:
+        """Capas elegidas (la principal primero) que siguen en la prenda."""
+        g = self.cur()
+        ids = {L["id"] for L in DZ.layers(g)} if g else set()
+        out = [self.sel_layer] if self.sel_layer else []
+        return [i for i in out + [m for m in self.sel_multi if m != self.sel_layer] if i in ids]
+
+    def _list_selection(self) -> None:
+        if self._building_ui:
+            return
+        ids = [it.data(Qt.UserRole) for it in self.llist.selectedItems()]
+        cur = self.llist.currentItem()
+        main = cur.data(Qt.UserRole) if cur is not None and cur.data(Qt.UserRole) in ids else (ids[0] if ids else "")
+        self.sel_multi = [i for i in ids if i != main]
+        self._select_layer(main, from_list=True)
+
+    def _canvas_selection(self, ids: list) -> None:
+        self.sel_multi = list(ids[1:])
+        self.sel_layer = ids[0] if ids else None
+        self._fill_layers()
+
     def _select_layer(self, lid: str, from_list: bool = False) -> None:
         if self._building_ui:
             return
         self.sel_layer = lid or None
-        self.canvas.set_selected(self.sel_layer)
+        if not self.sel_layer:
+            self.sel_multi = []
+        self.canvas.set_selected(self.sel_layer, self.sel_multi)
         if not from_list:
             self._fill_layers()
         self._fill_layer_props()
@@ -1537,6 +1563,10 @@ class FashionView(QWidget):
             self.llist.addItem(it)
             if L["id"] == self.sel_layer:
                 self.llist.setCurrentItem(it)
+        sel = set(self._sel_ids())
+        for i in range(self.llist.count()):
+            it = self.llist.item(i)
+            it.setSelected(it.data(Qt.UserRole) in sel)
         self._building_ui = False
 
     def _fill_layer_props(self) -> None:
@@ -1608,6 +1638,10 @@ class FashionView(QWidget):
             return
         last = getattr(self, "_live_piece", {}).get(lid, L["piece"])
         self._dirty_art |= {L["piece"], last}
+        for i in self._sel_ids():                 # el resto del conjunto se movió con ella
+            o = DZ.find(g, i)
+            if o is not None:
+                self._dirty_art.add(o["piece"])
         self._live_piece = {lid: L["piece"]}
         if final:
             self._live_piece = {}
@@ -1670,6 +1704,7 @@ class FashionView(QWidget):
                 L["color"] = ink
         DZ.add_layer(g, L)
         self.sel_layer = L["id"]
+        self.sel_multi = []
         self.commit(f"Añadir {L['name'].lower()}", what="art")
 
     def add_trim(self, motif: str) -> None:
@@ -1686,6 +1721,7 @@ class FashionView(QWidget):
         L = DZ.new_layer("trim", piece, edge=edges[0][0], motif=motif, color=ink, color2=accent)
         DZ.add_layer(g, L)
         self.sel_layer = L["id"]
+        self.sel_multi = []
         self.commit("Añadir ribete", what="art")
 
     def add_jersey(self) -> None:
@@ -1698,6 +1734,7 @@ class FashionView(QWidget):
         new = DZ.add_jersey(g, self.pieces_of(g), **dlg.values())
         if new:
             self.sel_layer = new[0]["id"]
+            self.sel_multi = []
             self.commit("Añadir dorsal", what="art")
 
     def _colorway(self, op: str, cid: str) -> None:
@@ -1745,9 +1782,13 @@ class FashionView(QWidget):
         if L is None:
             return
         vis = it.checkState() == Qt.Checked
-        if L.get("visible", True) != vis:
-            L["visible"] = vis
-            self.commit(("Mostrar" if vis else "Ocultar") + f" «{L['name']}»", what="art")
+        group = self._sel_ids() if L["id"] in self._sel_ids() else [L["id"]]
+        Ls = [x for x in (DZ.find(g, i) for i in group) if x is not None and x.get("visible", True) != vis]
+        if Ls:
+            for x in Ls:
+                x["visible"] = vis
+            what = f"«{Ls[0]['name']}»" if len(Ls) == 1 else f"{len(Ls)} capas"
+            self.commit(("Mostrar " if vis else "Ocultar ") + what, what="art")
 
     def _layer_op(self, op: str, lid: str | None = None) -> None:
         g = self.cur()
@@ -1763,13 +1804,20 @@ class FashionView(QWidget):
             new = DZ.duplicate(g, L["id"])
             label = "Duplicar capa"
         elif op == "lock":
-            L["locked"] = not L.get("locked")
-            label = ("Bloquear" if L["locked"] else "Desbloquear") + " capa"
+            group = self._sel_ids() if L["id"] in self._sel_ids() else [L["id"]]
+            lock = not L.get("locked")
+            for i in group:
+                x = DZ.find(g, i)
+                if x is not None:
+                    x["locked"] = lock
+            label = ("Bloquear" if lock else "Desbloquear") + (" capa" if len(group) == 1 else f" {len(group)} capas")
         elif op == "delete":
-            DZ.remove_layer(g, L["id"])
-            self.sel_layer = None
+            group = self._sel_ids() if L["id"] in self._sel_ids() else [L["id"]]
+            for i in group:
+                DZ.remove_layer(g, i)
+            self.sel_layer, self.sel_multi = None, []
             self.canvas.set_selected(None)
-            label = f"Quitar «{L['name']}»"
+            label = f"Quitar «{L['name']}»" if len(group) == 1 else f"Quitar {len(group)} capas"
         elif op == "back":
             new = DZ.copy_to_back(g, L["id"], pcs)
             label = "Copiar a la espalda"
@@ -1792,6 +1840,7 @@ class FashionView(QWidget):
             return
         if new is not None:
             self.sel_layer = new["id"]
+            self.sel_multi = []
         self.commit(label, what="art")
 
     def _place(self, where) -> None:
@@ -1887,6 +1936,7 @@ class FashionView(QWidget):
         self._auto_place(L)
         DZ.add_layer(g, L)
         self.sel_layer = L["id"]
+        self.sel_multi = []
         self.commit("Añadir texto", what="art")
 
     def _text_color(self) -> None:
