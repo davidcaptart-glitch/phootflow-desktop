@@ -364,3 +364,9 @@ recolorear y editar nodos»).
 - **15-12-2026, fase 3 (parte):** Graphics, Edits, Studio y Events usan el diálogo común (ver tabla de la
   sección 11; Events por Ctrl+K, porque la rejilla no tiene menú contextual). **Flow y Fashion quedan
   pendientes**: otras sesiones los están cambiando ahora mismo.
+- **16-12-2026, fase 3, Flow:** `flow_vectorize.py` (como Graphics): la foto elegida en el lienzo, con el
+  encuadre de su marco, pasa por el diálogo común y entra como elemento `vector` encima de ella o en su lugar,
+  con caja, giro y opacidad, y `el["vectorized"]` = trabajo, origen (y recurso de la biblioteca) y perfil; un paso
+  del historial. Atajo Ctrl+Mayús+T con `attach(view)`; el menú lo pone la sesión que rehace la ventana de Flow.
+  Desde la biblioteca de Flow está además «Convertir en vector…» que coloca el SVG como recurso. Pruebas en
+  `tests/test_flow_vectorize.py`.
