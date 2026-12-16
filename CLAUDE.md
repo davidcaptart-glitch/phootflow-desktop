@@ -180,6 +180,13 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   `_token_palette`, hasta que `theme.QSS` tenga regla para QPlainTextEdit). Entrada provisional: Ctrl+K
   «Academy: crear una receta…» (`Shell.new_recipe`); la ventana de Academy (escaparate A) es de la sesión del estilo.
   Pruebas en `tests/test_academy_builder.py`.
+  D1 hecha: ejecutor guiado `academy.runner.Runner` (sin Qt; estados ready/running/paused/finished/cancelled,
+  hecho/saltar/atrás/ir a, `blocked` con el derecho del entorno o de la acción y `offered_by`; `take_me` = entorno +
+  la acción solo si es de vista, si cambia el documento dice la herramienta y las teclas; registro JSONL de ids y
+  hechos en `academy\ejecuciones\`, `Store.run_logger`/`runs`, últimos `RUNS`) y panel flotante
+  `academy.ui.runner_panel.RunnerPanel` («Llévame» por `Shell.switch`, la puerta; cerrar a medias = cancelada).
+  Entrada: Ctrl+K «Academy: seguir una receta…» (`Shell.run_recipe`). `academy.ui.common.token_palette` para los
+  cuadros de texto. Automatizar pasos que cambian el documento es D2. Pruebas en `tests/test_academy_runner.py`.
 - `updater.py` — modos `exe` (sustituye el .exe con un .bat), `source` (descarga `PhootFlow-src.zip`,
   verifica SHA-256, copia encima, pip si cambió `requirements.txt`, reinicia) y `dev` (clon git: solo avisa).
 - `studio.py` / `studio_engine.py` — entorno **Studio** (tipo Lightroom): `StudioView` (biblioteca, lienzo con

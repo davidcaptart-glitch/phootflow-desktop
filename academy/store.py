@@ -7,6 +7,7 @@
     mi_aprendizaje.json    favoritos, «para luego», vistos, progreso e historial
     recetas/<id>/receta.json   recetas propias o importadas (una con el id de una incluida la sustituye)
     recetas/<id>/v<n>.json     versiones anteriores (las últimas `VERSIONS`)
+    ejecuciones/<fecha>_<id>.jsonl   registro de cada vez que se sigue una receta (las últimas `RUNS`)
 - Recetas incluidas: `assets/academy/recetas/<id>.json`.
 
 Escritura atómica (temporal + `os.replace`). Un JSON dañado se aparta (`.dañado-<fecha>`) y no tumba la biblioteca.
@@ -30,6 +31,7 @@ HISTORY = 50               # entradas del historial que se guardan
 RECIPE_EXT = ".pfrecipe"   # una receta suelta para compartir
 VERSIONS = 20              # versiones anteriores de cada receta que se guardan
 MAX_IMPORT = 2 * 1024 * 1024
+RUNS = 100                 # registros de ejecución que se guardan
 _RID = re.compile(r"^[a-z0-9][a-z0-9\-]{0,80}$")
 
 
@@ -428,3 +430,54 @@ class Store:
         import workspaces as W
         return R.validate(r, workspaces={w.id for w in W.all_workspaces()},
                           tutorials={t["id"] for t in self.tutorials()})
+
+    # ---------------------------------------------------------------- registro de ejecuciones
+    @property
+    def runs_dir(self) -> str:
+        return os.path.join(self.root, "ejecuciones")
+
+    def run_logger(self, rid: str):
+        """Función `log(entry)` que añade líneas JSON a un archivo nuevo de esta ejecución. Solo guarda lo que
+        el ejecutor le da (ids, tipos, hechos); se conservan los `RUNS` registros más recientes."""
+        if not _RID.fullmatch(rid or ""):
+            raise ValueError(f"id de receta no válido: {rid!r}")
+        os.makedirs(self.runs_dir, exist_ok=True)
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        path = os.path.join(self.runs_dir, f"{stamp}_{rid}.jsonl")
+        n = 1
+        while os.path.exists(path):
+            n += 1
+            path = os.path.join(self.runs_dir, f"{stamp}-{n}_{rid}.jsonl")
+        old = sorted(f for f in os.listdir(self.runs_dir) if f.endswith(".jsonl"))
+        for f in old[:max(0, len(old) - RUNS + 1)]:
+            try:
+                os.remove(os.path.join(self.runs_dir, f))
+            except OSError:
+                pass
+
+        def log(entry: dict):
+            with open(path, "a", encoding="utf-8") as fh:
+                fh.write(json.dumps(entry, ensure_ascii=False) + "\n")
+        log.path = path
+        return log
+
+    def runs(self, rid: str | None = None) -> list[list[dict]]:
+        """Registros guardados (de una receta, si se da), del más reciente al más antiguo."""
+        if not os.path.isdir(self.runs_dir):
+            return []
+        out = []
+        for f in sorted(os.listdir(self.runs_dir), reverse=True):
+            if not f.endswith(".jsonl") or (rid and not f.endswith(f"_{rid}.jsonl")):
+                continue
+            rows = []
+            try:
+                with open(os.path.join(self.runs_dir, f), encoding="utf-8") as fh:
+                    for line in fh:
+                        try:
+                            rows.append(json.loads(line))
+                        except ValueError:
+                            pass
+            except OSError:
+                continue
+            out.append(rows)
+        return out

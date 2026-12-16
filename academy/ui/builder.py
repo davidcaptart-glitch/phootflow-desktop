@@ -23,6 +23,7 @@ import ui as UI
 from academy import model as M
 from academy import recipe as R
 from academy import store as S
+from academy.ui.common import token_palette
 
 KIND_NAMES = {R.MANUAL: "Manual", R.ASSISTED: "Asistido", R.AUTOMATED: "Automático"}
 KIND_HELP = {R.MANUAL: "Se lee y lo haces tú. No cambia nada.",
@@ -53,17 +54,6 @@ def env_choices() -> list[str]:
     except Exception:
         pass
     return out
-
-
-def _token_palette(w: QWidget) -> None:
-    """Colores de `theme` para un cuadro de texto de varias líneas: `theme.QSS` aún no trae regla para
-    QPlainTextEdit (pedida a la sesión del estilo común). Solo tokens, sin QSS propio."""
-    import theme as T
-    from PySide6.QtGui import QColor, QPalette
-    pal = w.palette()
-    for role, tok in ((QPalette.Base, T.SURFACE_2), (QPalette.Text, T.TEXT), (QPalette.PlaceholderText, T.FAINT)):
-        pal.setColor(role, QColor(tok))
-    w.setPalette(pal)
 
 
 class ParamsForm(QWidget):
@@ -393,7 +383,7 @@ class RecipeEditor(QDialog):
         t.setObjectName("meta")
         lay.addWidget(t)
         self.e_text = QPlainTextEdit()
-        _token_palette(self.e_text)
+        token_palette(self.e_text)
         self.e_text.setPlaceholderText("Qué hacer en este paso, con tus palabras. Lo verá quien siga la receta.")
         self.e_text.textChanged.connect(self._step_edited)
         lay.addWidget(self.e_text, 1)

@@ -3140,6 +3140,8 @@ class Shell(QMainWindow):
                  "como se hace video", self.open_academy),
                 ("academy", "Academy: crear una receta…", "receta flujo de trabajo pasos workflow academia",
                  self.new_recipe),
+                ("academy", "Academy: seguir una receta…", "receta seguir paso a paso guiado ejecutar academia",
+                 self.run_recipe),
                 # y las de cada entorno que ya están en el registro común de acciones (actions/)
                 *AB.palette_entries(go=self.switch)]
         UI.CommandPalette(self, acts).show_centered()
@@ -3246,13 +3248,35 @@ class Shell(QMainWindow):
         self._academy.show()
         self._academy.raise_()
         self._academy.activateWindow()
+        return self._academy
+
     def new_recipe(self):
         """Editor de recetas de Academy (C2). Hasta que la ventana de Academy tenga su sitio de recetas, se abre aquí."""
         from academy.store import Store
         from academy.ui.builder import edit_recipe
         return edit_recipe(Store(CFG_DIR), None, self)
 
-        return self._academy
+    def run_recipe(self, rid: str | None = None):
+        """Ejecutor guiado de Academy (D1): panel flotante con los pasos; sin `rid`, se elige la receta."""
+        from academy.store import Store
+        from academy.ui.runner_panel import run_recipe
+        st = Store(CFG_DIR)
+        recipes = st.recipes()
+        r = st.get_recipe(rid) if rid else None
+        if r is None:
+            if not recipes:
+                QMessageBox.information(self, "Academy", "Aún no hay recetas. Crea una con Ctrl+K › "
+                                        "«Academy: crear una receta…».")
+                return None
+            names = [x["name"] for x in recipes]
+            name, ok = QInputDialog.getItem(self, "Academy", "Receta que quieres seguir:", names, 0, False)
+            if not ok:
+                return None
+            r = recipes[names.index(name)]
+        if getattr(self, "_runner", None) is not None:
+            self._runner.close()
+        self._runner = run_recipe(st, r, host=self, parent=self, app_version=__version__)
+        return self._runner
 
     # ---------------------------------------------------------------- Specialized Workspaces (workspaces/)
     def _workspace_button(self) -> QPushButton:
