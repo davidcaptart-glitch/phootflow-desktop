@@ -17,6 +17,7 @@ import urllib.request
 
 import net
 import webbrowser
+from storage.secrets import SecretFile
 
 API = "https://www.googleapis.com/drive/v3"
 UPLOAD = "https://www.googleapis.com/upload/drive/v3"
@@ -45,7 +46,8 @@ class Drive:
         self.cfg = cfg_dir
         os.makedirs(cfg_dir, exist_ok=True)
         self.client_path = os.path.join(cfg_dir, "client_secret.json")
-        self.token_path = os.path.join(cfg_dir, "drive_token.json")
+        self.token_path = os.path.join(cfg_dir, "drive_token.json")   # antiguo, en claro: se migra al leerlo
+        self.secret = SecretFile(os.path.join(cfg_dir, "drive_token.bin"))  # cifrado con DPAPI (decisión D-06)
         self._tok = None
 
     # ---- credenciales
@@ -83,10 +85,11 @@ class Drive:
             return json.load(f)["installed"]
 
     def connected(self) -> bool:
-        return self.has_client() and os.path.exists(self.token_path)
+        return self.has_client() and (self.secret.exists() or os.path.exists(self.token_path))
 
     def disconnect(self) -> None:
         self._tok = None
+        self.secret.delete()
         if os.path.exists(self.token_path):
             os.remove(self.token_path)
 
@@ -143,15 +146,25 @@ class Drive:
     def _store(self, tok: dict) -> None:
         tok["expires_at"] = time.time() + int(tok.get("expires_in", 3600)) - 60
         self._tok = tok
-        with open(self.token_path, "w", encoding="utf-8") as f:
-            json.dump(tok, f)
+        self.secret.write(tok)
+        if os.path.exists(self.token_path):   # el de antes, en claro, ya no hace falta
+            os.remove(self.token_path)
+
+    def _load_token(self) -> dict:
+        """El permiso guardado; el antiguo en claro (`drive_token.json`) se pasa al cifrado y se borra."""
+        tok = self.secret.read()
+        if tok is None and os.path.exists(self.token_path):
+            with open(self.token_path, encoding="utf-8") as f:
+                tok = json.load(f)
+            self.secret.write(tok)
+            os.remove(self.token_path)
+        if tok is None:
+            raise DriveError("Google Drive no está conectado")
+        return tok
 
     def _access(self) -> str:
         if self._tok is None:
-            if not os.path.exists(self.token_path):
-                raise DriveError("Google Drive no está conectado")
-            with open(self.token_path, encoding="utf-8") as f:
-                self._tok = json.load(f)
+            self._tok = self._load_token()
         if time.time() >= self._tok.get("expires_at", 0):
             c = self._client()
             new = self._post_form(c["token_uri"], {
@@ -275,3 +288,65 @@ class Drive:
     def link(self, file_id: str) -> str:
         d, _ = self._call("GET", f"{API}/files/{file_id}?fields=webViewLink&supportsAllDrives=true")
         return d["webViewLink"]
+
+    # ---- explorar, descargar y mover (lo usa storage/providers/gdrive.py)
+    FIELDS = "id,name,mimeType,size,modifiedTime,md5Checksum,parents,trashed"
+
+    def metadata(self, file_id: str) -> dict:
+        d, _ = self._call("GET", f"{API}/files/{file_id}?fields={self.FIELDS}&supportsAllDrives=true")
+        return d
+
+    def children(self, parent: str, name: str | None = None) -> list[dict]:
+        """Lo que hay dentro de `parent` (sin la papelera), todas las páginas; con `name`, solo los que se llaman así."""
+        q = f"'{parent}' in parents and trashed = false"
+        if name is not None:
+            q += f" and name = '{name.replace(chr(92), chr(92) * 2).replace(chr(39), chr(92) + chr(39))}'"
+        out, token = [], ""
+        while True:
+            args = {"q": q, "fields": f"nextPageToken,files({self.FIELDS})", "pageSize": "1000",
+                    "supportsAllDrives": "true", "includeItemsFromAllDrives": "true"}
+            if token:
+                args["pageToken"] = token
+            d, _ = self._call("GET", f"{API}/files?" + urllib.parse.urlencode(args))
+            out += d.get("files", [])
+            token = d.get("nextPageToken", "")
+            if not token:
+                return out
+
+    def download(self, file_id: str, path: str, progress=None) -> str:
+        """Descarga a `path` (se escribe en «.part» y se renombra al terminar)."""
+        req = urllib.request.Request(f"{API}/files/{file_id}?alt=media&supportsAllDrives=true",
+                                     headers={"Authorization": "Bearer " + self._access()})
+        tmp, done = path + ".part", 0
+        os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+        try:
+            try:
+                r = net.urlopen(req, timeout=120)
+            except urllib.error.HTTPError as e:
+                raise DriveError(f"Drive respondió {e.code}: {e.read().decode(errors='replace')[:300]}")
+            total = int(r.headers.get("Content-Length") or 0)
+            with r, open(tmp, "wb") as f:
+                for b in iter(lambda: r.read(CHUNK), b""):
+                    f.write(b)
+                    done += len(b)
+                    if progress:
+                        progress(done, total)
+            os.replace(tmp, path)
+        finally:
+            if os.path.exists(tmp):
+                os.remove(tmp)
+        return path
+
+    def move(self, file_id: str, new_parent: str | None = None, old_parent: str | None = None,
+             new_name: str | None = None) -> dict:
+        args = {"supportsAllDrives": "true", "fields": self.FIELDS}
+        if new_parent and old_parent and new_parent != old_parent:
+            args.update(addParents=new_parent, removeParents=old_parent)
+        d, _ = self._call("PATCH", f"{API}/files/{file_id}?" + urllib.parse.urlencode(args),
+                          {"name": new_name} if new_name else {})
+        return d
+
+    def quota(self) -> dict:
+        """{limit, usage} en bytes (limit falta si la cuenta no tiene límite)."""
+        d, _ = self._call("GET", f"{API}/about?fields=storageQuota")
+        return d.get("storageQuota", {})

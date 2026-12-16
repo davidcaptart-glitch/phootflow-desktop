@@ -1606,7 +1606,10 @@ class Drive(unittest.TestCase):
         self.assertEqual(d.share_link("NEW"), "https://drive.google.com/drive/folders/EDIT")
         perm = [c for c in FakeGoogle.store["calls"] if c[0] == "POST" and "/permissions" in c[1]][0]
         self.assertEqual(json.loads(perm[2]), {"role": "reader", "type": "anyone"})
-        self.assertEqual(json.load(open(d.token_path))["refresh_token"], "r")
+        # el token antiguo en claro se pasa al archivo cifrado (DPAPI) y desaparece
+        self.assertFalse(os.path.exists(d.token_path))
+        self.assertEqual(d.secret.read()["refresh_token"], "r")
+        self.assertNotIn(b"refresh_token", open(d.secret.path, "rb").read())
         srv.shutdown()
 
     def test_folder_id_parsing(self):

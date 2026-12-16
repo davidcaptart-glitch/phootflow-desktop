@@ -1,16 +1,17 @@
 """Proveedores de almacenamiento. `make(account)` crea el de una cuenta de almacenamiento.json.
 
-Hoy: «local» y «synced». Google Drive por su API entra en la etapa S3 (`gdrive`), OneDrive/Dropbox/S3 en la S5.
+Hoy: «local», «synced» y «gdrive» (Google Drive por su API). OneDrive/Dropbox/S3 en la etapa S5.
 """
 from __future__ import annotations
 
 from .base import (CAPS, Account, Conflict, Entry, NotFound, PathError, ProviderError, Quota, StorageProvider,
                    Unsupported, clean_path, join)
+from .gdrive import GoogleDriveProvider
 from .local import LocalProvider
 from .synced import SyncedFolderProvider, detect
 
-PROVIDERS = {"local": LocalProvider, "synced": SyncedFolderProvider}
-LABELS = {"local": "Este equipo", "synced": "Carpeta sincronizada"}
+PROVIDERS = {"local": LocalProvider, "synced": SyncedFolderProvider, "gdrive": GoogleDriveProvider}
+LABELS = {"local": "Este equipo", "synced": "Carpeta sincronizada", "gdrive": "Google Drive"}
 
 
 def make(account: Account | dict, **kw) -> StorageProvider:
@@ -24,5 +25,5 @@ def make(account: Account | dict, **kw) -> StorageProvider:
 
 
 __all__ = ["CAPS", "Account", "Conflict", "Entry", "NotFound", "PathError", "ProviderError", "Quota",
-           "StorageProvider", "Unsupported", "clean_path", "join", "LocalProvider", "SyncedFolderProvider",
+           "StorageProvider", "Unsupported", "clean_path", "join", "GoogleDriveProvider", "LocalProvider", "SyncedFolderProvider",
            "detect", "PROVIDERS", "LABELS", "make"]

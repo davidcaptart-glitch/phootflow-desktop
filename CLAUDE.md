@@ -1174,6 +1174,13 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   (cuentas sin secretos + reglas global/product/workspace/project × categoría; `resolve` campo a campo, `why`,
   `destination`, `problems`; sin reglas = como hoy). Events copia a la «carpeta sincronizada» con el proveedor
   (`Worker.upload`). Pruebas en `tests/test_storage_providers.py`.
+  Etapa S3 hecha (sin el cambio de permiso): `storage/secrets.py` (`SecretFile`, JSON cifrado con DPAPI del usuario
+  de Windows). El permiso de Drive va en `drive_token.bin` cifrado; el `drive_token.json` en claro de antes se migra
+  al leerlo y se borra. `drive.py` añade `metadata`, `children`, `download`, `move`, `quota`.
+  `storage/providers/gdrive.py` (`GoogleDriveProvider`, «gdrive»): rutas de nombres sobre ids (caché solo de
+  carpetas), MD5 de Drive para no pisar (`overwrite=True` sustituye el contenido del mismo archivo: mismo enlace y
+  comentarios), papelera de Drive, `duplicates_in`. `SCOPE` sigue siendo `drive` completo: pasar a `drive.file`
+  (D-05) rompe subir a carpetas pegadas por enlace y lo decide David. Pruebas en `tests/test_storage_gdrive.py`.
 - `library/` — **PHOOTFLOW LIBRARY** (sin Qt; diseño y auditoría en `docs/library_arquitectura.md`): catálogo
   universal de activos, entidades y relaciones. Fase 1 hecha (motor): `schema` (tipos de activo con subtipos
   «padre.hijo» y metadatos por tipo, tipos de entidad con las secciones de su ficha y predicados con sujeto/objeto y
