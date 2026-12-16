@@ -226,6 +226,12 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   píxeles del original (`native_long`; la vista reducida se parece a la exportación reducida; una zona ampliada pasa
   `ppl` de la foto entera) y una foto ya revelada (`is_display`: JPEG/PNG/TIFF o RAW solo con su JPEG) usa la curva
   `_display_lut` (sin cambios en neutro) y el hombro de la exposición. `StudioView._dev(ruta)` da esos argumentos.
+  Curvas de puntos (S2, `tests/test_studio_curves.py`): `curve_pts` (maestra, conserva el tono como el
+  `hue_preserving` de LightCraft) y `curve_r`/`curve_g`/`curve_b` (`CURVE_KEYS`, [[x, y]…] en sRGB 0..1; `curve_lut` =
+  cúbica monótona de Fritsch–Carlson, plana fuera de los puntos; `point_curves` al final de `color_stage`); editor
+  `studio.CurveEditor` encima de los cuatro deslizadores de «Curva tonal» (clic añade, arrastrar mueve, sacarlo o
+  doble clic lo quita). `lightroom_to_settings` trae `ToneCurvePV2012[Red|Green|Blue]` (.xmp y .lrtemplate), la nitidez
+  con Detalle y Máscara.
   Máscaras (`masks.py`): zonas en `m["parts"]` de cualquier tipo que suman, restan o intersecan (`build` combina,
   `build_one` una zona), `invert` por zona e `invert_all` para la máscara; color dentro de la máscara (HSL por
   colores, gradación por tonos, presencia y curva tonal); guías sobre el lienzo (`_paint_gizmo`: líneas de la lineal,

@@ -32,6 +32,8 @@ import masks as M
 import theme as T
 
 DRAFT_PX, FULL_PX = 860, 1600
+CURVE_NAMES = {"curve_pts": "Curva de puntos", "curve_r": "Curva roja", "curve_g": "Curva verde",
+               "curve_b": "Curva azul"}
 ROLE = Qt.UserRole + 7
 
 
@@ -420,6 +422,199 @@ class Section(QWidget):
 
 
 # ------------------------------------------------------------------ vista Studio
+
+class CurveEditor(QWidget):
+    """Curva de puntos (S2) como la de Lightroom: maestra (conserva el tono) y por canal. Clic en la curva o en el
+    hueco añade un punto, arrastrar lo mueve, sacarlo por un lado, doble clic o clic derecho lo quita. Los extremos
+    se mueven pero no se quitan."""
+    changed = Signal(str, object, bool)  # clave, puntos, ¿definitivo?
+    CHANNELS = (("curve_pts", "RGB", T.TEXT), ("curve_r", "R", "#e5484d"), ("curve_g", "G", "#4cc38a"),
+                ("curve_b", "B", "#4a8ff0"))
+    HIT = 7
+
+    def __init__(self):
+        super().__init__()
+        v = QVBoxLayout(self)
+        v.setContentsMargins(0, 0, 0, 4)
+        v.setSpacing(4)
+        row = QHBoxLayout()
+        row.setSpacing(4)
+        self.btns = {}
+        for key, label, color in self.CHANNELS:
+            b = QPushButton(label)
+            b.setCheckable(True)
+            b.setFixedHeight(22)
+            b.setToolTip("Curva de todos los canales, conservando el tono" if key == "curve_pts"
+                         else f"Curva del canal {label}")
+            b.setStyleSheet(f"QPushButton:checked {{ color: {color}; border-bottom: 2px solid {color}; }}")
+            b.clicked.connect(lambda _, k=key: self.set_channel(k))
+            row.addWidget(b)
+            self.btns[key] = b
+        row.addStretch(1)
+        reset = _btn("Restablecer", "small", "Vuelve esta curva a la diagonal")
+        reset.clicked.connect(self.reset)
+        row.addWidget(reset)
+        v.addLayout(row)
+        self.area = QWidget()
+        self.area.setMinimumHeight(200)
+        self.area.setMouseTracking(True)
+        self.area.paintEvent = self._paint
+        self.area.mousePressEvent = self._press
+        self.area.mouseMoveEvent = self._move
+        self.area.mouseReleaseEvent = self._release
+        self.area.mouseDoubleClickEvent = self._double
+        v.addWidget(self.area)
+        self.curves = {k: [list(p) for p in SE.IDENTITY] for k, *_ in self.CHANNELS}
+        self.key = "curve_pts"
+        self.btns[self.key].setChecked(True)
+        self.drag = None
+        self.hist = None  # histograma de la vista (luminancia, 0..1)
+
+    # ------------------------------------------------------------------ estado
+    def set_settings(self, s: dict):
+        for k, *_ in self.CHANNELS:
+            self.curves[k] = SE.clean_points(s.get(k) or SE.IDENTITY)
+        self._mark()
+        self.area.update()
+
+    def set_channel(self, key):
+        self.key = key
+        for k, b in self.btns.items():
+            b.setChecked(k == key)
+        self.area.update()
+
+    def _mark(self):  # el canal con curva lleva un punto en su botón
+        for k, label, _ in self.CHANNELS:
+            self.btns[k].setText(label + ("" if SE.is_identity(self.curves[k]) else " •"))
+
+    def reset(self):
+        self.curves[self.key] = [list(p) for p in SE.IDENTITY]
+        self._mark()
+        self.area.update()
+        self.changed.emit(self.key, [list(p) for p in SE.IDENTITY], True)
+
+    # ------------------------------------------------------------------ geometría
+    def _box(self):
+        r = self.area.rect().adjusted(4, 4, -4, -4)
+        side = min(r.width(), r.height())
+        return QRectF(r.x() + (r.width() - side) / 2, r.y(), side, side)
+
+    def _to_px(self, x, y):
+        b = self._box()
+        return QPointF(b.x() + x * b.width(), b.y() + (1 - y) * b.height())
+
+    def _from_px(self, p):
+        b = self._box()
+        return (p.x() - b.x()) / max(b.width(), 1), 1 - (p.y() - b.y()) / max(b.height(), 1)
+
+    def _hit(self, pos):
+        pts = self.curves[self.key]
+        for i, (x, y) in enumerate(pts):
+            q = self._to_px(x, y)
+            if abs(q.x() - pos.x()) <= self.HIT and abs(q.y() - pos.y()) <= self.HIT:
+                return i
+        return None
+
+    # ------------------------------------------------------------------ ratón
+    def _press(self, e):
+        pos = e.position()
+        i = self._hit(pos)
+        pts = self.curves[self.key]
+        if e.button() == Qt.RightButton:
+            if i is not None and 0 < i < len(pts) - 1:
+                del pts[i]
+                self._emit(True)
+            return
+        if i is None:
+            x, y = self._from_px(pos)
+            if not 0 <= x <= 1:
+                return
+            x = min(max(x, 0.0), 1.0)
+            if any(abs(x - px) < 0.02 for px, _ in pts):
+                return
+            pts.append([round(x, 4), min(max(y, 0.0), 1.0)])
+            pts.sort()
+            i = next(k for k, p in enumerate(pts) if abs(p[0] - round(x, 4)) < 1e-9)
+            self._emit(False)
+        self.drag = i
+
+    def _move(self, e):
+        if self.drag is None:
+            self.area.setCursor(Qt.PointingHandCursor if self._hit(e.position()) is not None else Qt.CrossCursor)
+            return
+        pts = self.curves[self.key]
+        i = self.drag
+        x, y = self._from_px(e.position())
+        lo = pts[i - 1][0] + 0.01 if i > 0 else 0.0
+        hi = pts[i + 1][0] - 0.01 if i < len(pts) - 1 else 1.0
+        inner = 0 < i < len(pts) - 1
+        if inner and (y < -0.08 or y > 1.08 or x < lo - 0.06 or x > hi + 0.06):  # sacado de la curva: se quita
+            del pts[i]
+            self.drag = None
+            self._emit(False)
+            return
+        pts[i] = [round(min(max(x, lo), hi), 4), min(max(y, 0.0), 1.0)]
+        self._emit(False)
+
+    def _release(self, e):
+        if self.drag is not None or e.button() == Qt.LeftButton:
+            self.drag = None
+            self._emit(True)
+
+    def _double(self, e):
+        i = self._hit(e.position())
+        pts = self.curves[self.key]
+        if i is not None and 0 < i < len(pts) - 1:
+            del pts[i]
+            self.drag = None
+            self._emit(True)
+
+    def _emit(self, final):
+        self._mark()
+        self.area.update()
+        self.changed.emit(self.key, [list(p) for p in self.curves[self.key]], final)
+
+    # ------------------------------------------------------------------ dibujo
+    def _paint(self, _e):
+        p = QPainter(self.area)
+        p.setRenderHint(QPainter.Antialiasing)
+        b = self._box()
+        p.fillRect(b, QColor(T.SURFACE))
+        if self.hist is not None and len(self.hist):
+            h = np.asarray(self.hist, np.float32)
+            h = h / max(float(h.max()), 1e-6)
+            path = QPainterPath(QPointF(b.left(), b.bottom()))
+            for i, v in enumerate(h):
+                path.lineTo(b.left() + i / (len(h) - 1) * b.width(), b.bottom() - v * b.height() * 0.9)
+            path.lineTo(b.right(), b.bottom())
+            p.fillPath(path, QColor(255, 255, 255, 22))
+        p.setPen(QPen(QColor(T.LINE), 1))
+        for k in range(1, 4):
+            p.drawLine(QPointF(b.left() + b.width() * k / 4, b.top()), QPointF(b.left() + b.width() * k / 4, b.bottom()))
+            p.drawLine(QPointF(b.left(), b.top() + b.height() * k / 4), QPointF(b.right(), b.top() + b.height() * k / 4))
+        p.setPen(QPen(QColor(T.FAINT), 1, Qt.DashLine))
+        p.drawLine(self._to_px(0, 0), self._to_px(1, 1))
+        color = next(c for k, _, c in self.CHANNELS if k == self.key)
+        for k, _, c in self.CHANNELS:  # las otras curvas, tenues
+            if k != self.key and not SE.is_identity(self.curves[k]):
+                self._draw_curve(p, self.curves[k], QColor(c), 1, 90)
+        self._draw_curve(p, self.curves[self.key], QColor(color), 2, 255)
+        p.setPen(QPen(QColor(color), 1.5))
+        p.setBrush(QColor(T.SURFACE))
+        for x, y in self.curves[self.key]:
+            p.drawEllipse(self._to_px(x, y), 4, 4)
+        p.end()
+
+    def _draw_curve(self, p, pts, col, width, alpha):
+        lut = SE.curve_lut(pts, 256)
+        col.setAlpha(alpha)
+        p.setPen(QPen(col, width))
+        p.setBrush(Qt.NoBrush)
+        path = QPainterPath(self._to_px(0, float(lut[0])))
+        for i in range(1, 256):
+            path.lineTo(self._to_px(i / 255, float(lut[i])))
+        p.drawPath(path)
+
 
 class StudioView(QWidget):
     rendered = Signal(int, object, object, bool)  # nº de petición, imagen, «antes», ¿borrador?
@@ -826,6 +1021,10 @@ class StudioView(QWidget):
                     self._hsl_sec, self._hsl_tabs = hsl, tb
                 else:
                     sec = Section(t)
+                    if t == "Curva tonal":  # curva de puntos encima de las cuatro regiones (S2)
+                        self.curve_ed = CurveEditor()
+                        self.curve_ed.changed.connect(self._set)
+                        sec.lay.addWidget(self.curve_ed)
                     sliders(sec, panels[t])
                     bv.addWidget(sec)
             bv.addStretch(1)
@@ -2030,6 +2229,9 @@ class StudioView(QWidget):
                 self.canvas.crop.target = self._cur_angle()
         self.canvas.set(pm=pm, msg="" if not draft else "vista rápida")
         self.hist.set(img)
+        if hasattr(self, "curve_ed") and self.curve_ed.isVisible():
+            self.curve_ed.hist = np.histogram(img[::4, ::4].mean(-1), 64, (0, 1))[0]
+            self.curve_ed.area.update()
         self.nav.setPixmap(pm.scaled(self.nav.width() - 4, 150, Qt.KeepAspectRatio, Qt.SmoothTransformation))
 
     # ---------------------------------------------------------- blanco y negro
@@ -2536,6 +2738,8 @@ class StudioView(QWidget):
         self._sync_blur_ui()
         self._sync_film_ui()
         self._sync_ai_ui()
+        if hasattr(self, "curve_ed"):
+            self.curve_ed.set_settings(s)
         if hasattr(self, "crop_angle"):
             self._sync_angle_rows(float(s.get("angle", 0) or 0))
         i = self.lut_cb.findData(s.get("lut") or None)
@@ -2555,7 +2759,7 @@ class StudioView(QWidget):
             return
         if final:
             r = self.rows.get(key)
-            name = r.lab.text() if r else key
+            name = r.lab.text() if r else CURVE_NAMES.get(key, key)
             self._push_history(f"{name} {value:+g}" if isinstance(value, (int, float)) and not isinstance(value, bool)
                                else f"{name}")
         self.cur.settings[key] = value

@@ -17,7 +17,7 @@ def _panel_keys(*names) -> list[str]:
 
 
 _LIGHT = [k for k in _panel_keys("Básico", "Presencia", "Curva tonal")
-          if k not in ("exposure", "temp", "tint", "vibrance", "saturation")]
+          if k not in ("exposure", "temp", "tint", "vibrance", "saturation")] + list(SE.CURVE_KEYS)
 STUDIO_GROUPS: list[tuple[str, str, list[str], bool]] = [
     ("light", "Luz: contraste, luces, sombras, presencia y curva", _LIGHT, True),
     ("exposure", "Exposición", ["exposure"], False),

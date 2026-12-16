@@ -82,6 +82,7 @@ SPEED_CTRLS = [("speed", "Velocidad (barrido)", 0, 100, 1, 0), ("speed_angle", "
                ("speed_trail", "Estela", 0, 100, 1, 50)]
 DEFAULTS.update({c[0]: c[5] for c in BOKEH_CTRLS + SPEED_CTRLS})
 DEFAULTS.update({"blur_subject": "auto", "blur_mask": 0, "speed_auto": True})
+DEFAULTS.update({k: [[0.0, 0.0], [1.0, 1.0]] for k in ("curve_pts", "curve_r", "curve_g", "curve_b")})
 DEFAULTS.update({"masks": [], "bw_style": "Editorial", "bw": False, "crop": [0.0, 0.0, 1.0, 1.0], "crop_ratio": "Original", "lut": "", "lut_strength": 100,
                  "rating": 0, "flag": 0, "profile": "Neutro"})
 
@@ -259,6 +260,81 @@ def _tonemap_lut(contrast, whites, blacks, n=4096):
 
 
 _SRGB_LUT = _srgb(np.linspace(0, 1, 65536, dtype=np.float32)).astype(np.float32)
+
+
+# Curvas de puntos (S2): maestra y por canal, en sRGB codificado 0..1, como en Lightroom. [[x, y], …] ordenados.
+CURVE_KEYS = ("curve_pts", "curve_r", "curve_g", "curve_b")
+IDENTITY = [[0.0, 0.0], [1.0, 1.0]]
+
+
+def clean_points(pts) -> list:
+    """Puntos válidos de una curva: dentro de 0..1, ordenados, sin dos con la misma x y con los extremos."""
+    out = {}
+    for p in pts or []:
+        try:
+            x, y = float(p[0]), float(p[1])
+        except (TypeError, ValueError, IndexError):
+            continue
+        if math.isfinite(x) and math.isfinite(y):
+            out[round(min(max(x, 0.0), 1.0), 4)] = min(max(y, 0.0), 1.0)
+    if len(out) < 2:
+        return [list(p) for p in IDENTITY]
+    return [[x, out[x]] for x in sorted(out)]
+
+
+def is_identity(pts) -> bool:
+    return all(abs(x - y) < 1e-4 for x, y in clean_points(pts))
+
+
+def curve_lut(pts, n: int = 1024) -> np.ndarray:
+    """Tabla de una curva de puntos: cúbica monótona (Fritsch–Carlson, como `MonotoneCurve` de LightCraft) entre
+    los puntos y plana fuera de ellos. Nunca invierte el orden de los tonos entre dos puntos que no lo inviertan."""
+    p = np.array(clean_points(pts), np.float64)
+    xs, ys = p[:, 0], p[:, 1]
+    x = np.linspace(0, 1, n)
+    if len(xs) == 2:
+        return np.interp(x, xs, ys).astype(np.float32)
+    h = np.diff(xs)
+    d = np.diff(ys) / h
+    m = np.zeros_like(ys)
+    m[0], m[-1] = d[0], d[-1]
+    for k in range(1, len(xs) - 1):
+        if d[k - 1] * d[k] > 0:
+            w1, w2 = 2 * h[k] + h[k - 1], h[k] + 2 * h[k - 1]
+            m[k] = (w1 + w2) / (w1 / d[k - 1] + w2 / d[k])
+    i = np.clip(np.searchsorted(xs, x, side="right") - 1, 0, len(xs) - 2)
+    t = (x - xs[i]) / h[i]
+    t2, t3 = t * t, t * t * t
+    y = ((2 * t3 - 3 * t2 + 1) * ys[i] + (t3 - 2 * t2 + t) * h[i] * m[i] + (-2 * t3 + 3 * t2) * ys[i + 1]
+         + (t3 - t2) * h[i] * m[i + 1])
+    y = np.where(x < xs[0], ys[0], np.where(x > xs[-1], ys[-1], y))
+    return np.clip(y, 0, 1).astype(np.float32)
+
+
+def _lut_at(lut, v):
+    f = np.clip(v, 0, 1) * (len(lut) - 1)
+    i = np.minimum(f.astype(np.int32), len(lut) - 2)
+    return lut[i] + (lut[i + 1] - lut[i]) * (f - i)
+
+
+def point_curves(y: np.ndarray, s: dict) -> np.ndarray:
+    """Curva maestra conservando el tono (la del canal más alto y el más bajo, el del medio en su sitio, en lineal:
+    `curve_stage.rs` `hue_preserving`) y luego las de rojo, verde y azul, cada una en su canal."""
+    master = s.get("curve_pts")
+    if master and not is_identity(master):
+        lut = curve_lut(master)
+        lin = _lin(np.clip(y, 0, 1))
+        hi, lo = lin.max(-1), lin.min(-1)
+        la, lb = _lin(_lut_at(lut, y.max(-1))), _lin(_lut_at(lut, y.min(-1)))
+        t = (lin - lo[..., None]) / np.maximum(hi - lo, 1e-9)[..., None]
+        t = np.where((hi > lo)[..., None], t, 1.0)  # gris: los tres canales son el «más alto»
+        y = _srgb(np.clip(lb[..., None] + (la - lb)[..., None] * t, 0, 1)).astype(np.float32)
+    for k, key in enumerate(("curve_r", "curve_g", "curve_b")):
+        pts = s.get(key)
+        if pts and not is_identity(pts):
+            y = y.copy() if k == 0 else y
+            y[..., k] = _lut_at(curve_lut(pts), y[..., k])
+    return y
 
 
 def _param_curve_lut(s, n=4096):
@@ -505,6 +581,8 @@ def color_stage(d: np.ndarray, s: dict) -> np.ndarray:
     if any(s[c] for c in ("curve_highlights", "curve_lights", "curve_darks", "curve_shadows")):
         lut = _param_curve_lut(s)
         y = lut.astype(np.float32)[(np.clip(y, 0, 1) * (len(lut) - 1) + 0.5).astype(np.int32)]
+    if any(s.get(k) for k in CURVE_KEYS):
+        y = point_curves(y, s)
     return np.clip(y, 0, 1).astype(np.float32)
 
 
@@ -944,6 +1022,27 @@ _LR_BANDS = {"Red": "red", "Orange": "orange", "Yellow": "yellow", "Green": "gre
 _RANGES = {c[0]: (c[2], c[3]) for _, ctrls in PANELS for c in ctrls}
 
 
+_LR_CURVES = {"ToneCurvePV2012": "curve_pts", "ToneCurvePV2012Red": "curve_r", "ToneCurvePV2012Green": "curve_g",
+              "ToneCurvePV2012Blue": "curve_b"}
+
+
+def _lr_curve(text: str, name: str) -> list | None:
+    """Curva de puntos de un preset: `<crs:Nombre><rdf:Seq><rdf:li>x, y</rdf:li>…` (.xmp) o
+    `Nombre = { x, y, x, y, }` (.lrtemplate), de 0 a 255."""
+    m = re.search(rf"<crs:{name}>(.*?)</crs:{name}>", text, re.S)
+    if m:
+        nums = [float(v) for li in re.findall(r"<rdf:li>([^<]*)</rdf:li>", m.group(1))
+                for v in re.findall(r"-?[\d.]+", li)]
+    else:
+        m = re.search(rf"\b{name}\s*=\s*\{{([^}}]*)\}}", text)
+        if not m:
+            return None
+        nums = [float(v) for v in re.findall(r"-?[\d.]+", m.group(1))]
+    if len(nums) < 4:
+        return None
+    return clean_points([[nums[i] / 255, nums[i + 1] / 255] for i in range(0, len(nums) - 1, 2)])
+
+
 def lightroom_to_settings(text: str) -> tuple[dict, str, int]:
     """Lee un preset de Lightroom (.xmp o .lrtemplate). Devuelve (ajustes de Studio, nombre, ajustes que
     no tienen equivalente y se ignoran). Solo trae lo que el preset fija, como en Lightroom."""
@@ -962,6 +1061,10 @@ def lightroom_to_settings(text: str) -> tuple[dict, str, int]:
         name = m.group(1).strip()
     out: dict = {}
     ignored = 0
+    for lr, key in _LR_CURVES.items():  # curvas de puntos (0..255) -> 0..1
+        pts = _lr_curve(text, lr)
+        if pts and not is_identity(pts):
+            out[key] = pts
     for k, v in vals.items():
         key = _LR_SIMPLE.get(k)
         if key is None:
