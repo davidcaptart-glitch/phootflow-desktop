@@ -145,8 +145,8 @@ una página por espacio con sus ventanas de hoy y las propuestas A, B y C. David
 | Portrait | barra izquierda de A + entorno de C | ídem, con la shot list en la tira |
 | Nightlife | barra izquierda de A + entorno de C | ídem, con el horario en la tira (David confirmó que «barra derecha» era la izquierda de A) |
 | Real Estate | barra izquierda de A + entorno de B | secciones a la izquierda; lienzo de Studio y panel del espacio a la derecha (ídem) |
-| Signage | barra izquierda de A + dos vistas como Fashion | lámina 2D a escala y vehículo 3D interactivos, a la vez |
-| Tattoo | ninguna: dos vistas como Fashion | el diseño en 2D y cómo queda sobre el cuerpo en 3D, interactivos |
+| Signage | D (como Tattoo) | menú izquierdo como Graphics (Canva: categorías + panel), lámina 2D a escala y vehículo 3D interactivos a la vez, capas con propiedades a la derecha |
+| Tattoo | D | menú izquierdo como Graphics (Canva: categorías + panel), diseño 2D y brazo 3D interactivos a la vez, capas con propiedades a la derecha |
 | Engraving | barra izquierda de A + entorno de C | secciones a la izquierda; capas en la tira, trabajo y propiedades de C |
 | Sports | barra izquierda de A + entorno de B | secciones a la izquierda; lienzo de Events y panel del espacio a la derecha |
 
