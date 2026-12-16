@@ -444,4 +444,9 @@ recolorear y editar nodos»).
   aplana: `svg_to_graphics_vector` los pasa a `grad` (métrica `gradients`) y el diálogo deja de avisar.
   Tanda B (cuando Graphics esté partido en G12): usar `set_path_fill` donde hoy se cambia el relleno de un trazado
   (propiedades, paletas, Estilos, Marca).
+- **16-12-2026, degradados en Graphics (tanda B, tras G12).** Elegir un color para un trazado en Propiedades
+  (`graphics_view_props._set_path`, con «(degradado)» junto al color si lo tiene) o con la Marca
+  (`graphics_view_brand.apply_color`) usa `G.set_path_fill`: color plano, sin degradado. Los Estilos y paletas
+  (`graphics_magic._walk_colors`) recolorean también las paradas del degradado, que así cambia con el resto.
+  `brand_core` (apply, applications, logos, check) no toca los trazados de un vector de Graphics: no hace falta.
 

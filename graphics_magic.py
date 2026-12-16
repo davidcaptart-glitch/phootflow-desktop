@@ -93,6 +93,10 @@ def _walk_colors(d: dict):
                 for k in ("fill", "stroke"):
                     if isinstance(sp.get(k), str):
                         yield sp, k
+                g = sp.get("grad")   # degradado del trazado: sus paradas cambian con la paleta
+                for st in (g.get("stops") or []) if isinstance(g, dict) else []:
+                    if isinstance(st.get("c"), str):
+                        yield st, "c"
             for r in e.get("runs", []) or []:
                 if isinstance(r.get("color"), str):
                     yield r, "color"

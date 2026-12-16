@@ -156,6 +156,31 @@ class TestGraphicsPaint(unittest.TestCase):
         self.assertNotIn("grad", el["paths"][0])
         self.assertEqual(self.paint(el).pixelColor(100, 50).name(), "#00ff00")
 
+    def test_props_color_drops_gradient(self):
+        import types
+        from graphics_view_props import PropsMixin
+        el = self.el()
+        el["id"] = "v1"
+        host = types.SimpleNamespace(items={"v1": types.SimpleNamespace(update=lambda: None)},
+                                     commit=lambda coalesce=None: None)
+        PropsMixin._set_path(host, el, 0, "fill", "#00FF00")     # elegir un color en Propiedades
+        self.assertEqual(el["paths"][0], {"fill": "#00FF00", "d": el["paths"][0]["d"]})
+        el = self.el()
+        el["id"] = "v1"
+        PropsMixin._set_path(host, el, 0, "stroke", "#000000")   # el trazo no toca el degradado
+        self.assertIn("grad", el["paths"][0])
+
+    def test_restyle_recolors_stops(self):
+        import graphics_engine as G
+        import graphics_magic as M
+        d = G.new_design(200, 100)
+        d["elements"].append(self.el())
+        before = [st["c"] for st in d["elements"][0]["paths"][0]["grad"]["stops"]]
+        M.restyle(d, M.STYLES[0])
+        after = [st["c"] for st in d["elements"][0]["paths"][0]["grad"]["stops"]]
+        self.assertNotEqual(before, after)
+        self.assertTrue(all(c.startswith("#") for c in after))
+
     def test_bad_gradient_falls_back(self):
         el = self.el()
         el["paths"][0]["grad"] = {"type": "linear", "stops": [{"o": 0, "c": "#FF0000"}, {"o": 1, "c": "#0000FF"}]}

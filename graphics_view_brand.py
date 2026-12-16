@@ -309,7 +309,7 @@ class BrandMixin:
                 e["fill" if e.get("shape") != "line" else "stroke"] = col
             elif e["type"] == "vector":
                 for sp in e["paths"][-1:]:
-                    sp["fill"] = col
+                    G.set_path_fill(sp, col)
             self.items[e["id"]].update()
         self.commit()
         self.build_props()

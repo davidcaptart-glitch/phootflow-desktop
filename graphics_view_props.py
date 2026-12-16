@@ -332,7 +332,8 @@ class PropsMixin:
             for i, sp in enumerate(paths[:16]):
                 cb = ColorButton(sp["fill"], True, self.design_colors)
                 cb.changed.connect(lambda c, i=i: self._set_path(el, i, "fill", c))
-                self._row("Relleno" if len(paths) == 1 else f"Color {i + 1}", cb)
+                label = "Relleno" if len(paths) == 1 else f"Color {i + 1}"
+                self._row(label + (" (degradado)" if sp.get("grad") else ""), cb)   # elegir un color lo quita
             if len(paths) > 16:
                 note = QLabel(f"… y {len(paths) - 16} colores más")
                 note.setObjectName("faint")
@@ -473,7 +474,10 @@ class PropsMixin:
     def _set_path(self, el, i, key, val):
         for j, sp in enumerate(el["paths"]):
             if i is None or j == i:
-                sp[key] = val
+                if key == "fill":
+                    G.set_path_fill(sp, val)   # color plano: quita el degradado del trazado
+                else:
+                    sp[key] = val
         if key == "fill" and i is not None:
             el.pop("grad", None)
         self.items[el["id"]].update()
