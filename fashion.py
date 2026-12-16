@@ -365,6 +365,10 @@ class FashionView(QWidget):
                      "export")
         b_dtf.clicked.connect(self.send_to_dtf)
         h.addWidget(b_dtf)
+        b_tp = _btn("Ficha técnica…", "ghost", "PDF para el taller: tela, colores, medidas y cada zona acotada, según la "
+                    "técnica (DTF, serigrafía, bordado, sublimación)", "review")
+        b_tp.clicked.connect(self.export_techpack)
+        h.addWidget(b_tp)
         b_mob = _btn("Móvil", "ghost", "Llevar la prenda a PhootFlow Pro en el móvil y traer lo que cambies allí", "sync")
         mm = QMenu(b_mob)
         mm.addAction("Exportar la prenda para el móvil…", self.export_mobile)
@@ -2041,6 +2045,48 @@ class FashionView(QWidget):
                 return
         QMessageBox.information(self, "Enviar a DTF", f"{len(dlg.result_zones)} zonas en el trabajo «{job['name']}» "
                                 "de DTF PRODUCTION.")
+
+    def export_techpack(self) -> None:
+        """Ficha técnica en PDF de la prenda para la técnica elegida (fashion_techpack.py)."""
+        import fashion_shots as SH
+        import fashion_techpack as TP
+        g = self.cur()
+        if self.doc is None or g is None or self.defn(g) is None:
+            QMessageBox.information(self, "Ficha técnica", "Elige primero una prenda.")
+            return
+        ids = list(TP.TECHNIQUES)
+        names = [TP.TECHNIQUES[t]["name"] for t in ids]
+        name, ok = QInputDialog.getItem(self, "Ficha técnica", "Técnica de estampado:", names, 0, False)
+        if not ok:
+            return
+        tech = ids[names.index(name)]
+        fn, _ = QFileDialog.getSaveFileName(
+            self, "Guardar la ficha técnica",
+            os.path.join(os.path.expanduser("~"), "Documents", f"{g['name']} - ficha {name.split(' ')[0].lower()}.pdf"),
+            "PDF (*.pdf)")
+        if not fn:
+            return
+        QGuiApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            renders = None
+            mesh = self.meshes.get(self._key(g))
+            if mesh is not None and self.gl_ok:        # frente y espalda para la portada, si hay OpenGL
+                if not hasattr(self, "_off"):
+                    self._off = FGL.OffscreenRenderer()
+                if self._off.ok:
+                    renders = SH.product_shots(self._off, g, self.defn(g), mesh, self.pieces_of(g),
+                                               dict(self.viewer.r.opts), long_side=1400,
+                                               views=[("front", "frente"), ("back", "espalda")])
+            s = TP.export(fn, self.doc, g, self.defn(g), tech, self.pieces_of(g), renders)
+        except OSError as e:
+            QGuiApplication.restoreOverrideCursor()
+            QMessageBox.warning(self, "Ficha técnica", f"No se pudo guardar: {e}")
+            return
+        QGuiApplication.restoreOverrideCursor()
+        msg = f"Ficha de {name} con {len(s['zones'])} zona(s)."
+        if s["warnings"]:
+            msg += "\n\nAvisos:\n• " + "\n• ".join(s["warnings"][:8])
+        QMessageBox.information(self, "Ficha técnica", msg)
 
     def export_mobile(self) -> None:
         """Fase 6: la prenda ya caída, con su arte, a un `.pfgarment` para PhootFlow Pro (fashion_mobile.py)."""

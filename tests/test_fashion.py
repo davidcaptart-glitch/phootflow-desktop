@@ -1243,3 +1243,39 @@ class Shots(unittest.TestCase):
                 self.assertNotEqual(a, b, "no pisa lo que ya había")
         finally:
             r.close()
+
+
+class TechPack(unittest.TestCase):
+    def test_sheet_per_technique(self):
+        _qapp()
+        import fashion_design as DZ
+        import fashion_techpack as TP
+        d = CAT["tee-classic"]
+        doc = FD.new_project("Club")
+        g = FD.add_garment(doc, d)
+        g["material"]["color"] = "#1D3557"
+        DZ.add_layer(g, DZ.new_layer("shape", "front", x=60.0, y=420.0, w=70.0, h=70.0, color="#FFD166"))
+        DZ.add_layer(g, DZ.new_layer("text", "back", text="10", x=0.0, y=330.0, w=180.0, color="#FFFFFF",
+                                     outline="#C8102E", outline_w=6.0))
+        DZ.add_layer(g, DZ.new_layer("text", "back", text="GARCÍA", x=0.0, y=470.0, w=200.0, color="#FFFFFF"))
+        DZ.add_layer(g, DZ.new_layer("text", "back", text="club", x=0.0, y=150.0, w=12.0, color="#FFFFFF"))
+        scr = TP.summary(doc, g, d, "screen")
+        num = next(z for z in scr["zones"] if "#C8102E" in z["colors"])
+        self.assertEqual(num["screens"], 3, "blanco, rojo y la base blanca en prenda oscura")
+        emb = TP.summary(doc, g, d, "embroidery")
+        self.assertTrue(all(z["stitches"] > 0 for z in emb["zones"]))
+        self.assertTrue(any("5 mm" in w for w in emb["warnings"]), "texto demasiado pequeño para bordar")
+        sub = TP.summary(doc, g, d, "sublimation")
+        self.assertTrue(any("poliéster" in w for w in sub["warnings"]))
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "ficha.pdf")
+            s = TP.export(path, doc, g, d, "dtf")
+            with open(path, "rb") as f:
+                pdf = f.read()
+            self.assertTrue(pdf.startswith(b"%PDF"))
+            import re
+            self.assertEqual(len(re.findall(rb"/Type\s*/Page(?!s)", pdf)), 3 + len(s["zones"]))
+        pages = TP.preview(doc, g, d, "dtf", width=200)
+        self.assertEqual(len(pages), 3 + len(s["zones"]))
+        with self.assertRaises(ValueError):
+            TP.summary(doc, g, d, "vinilo")

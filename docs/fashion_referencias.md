@@ -151,6 +151,14 @@ ficha técnica, el arte nunca se rasteriza para siempre, y no se dice «listo pa
   largo con la cámara, fondo y luz del visor, `view_shot`) o fotos de producto en 4K: frente, perfil y espalda sobre
   blanco, sin maniquí, a 4:5 (3072 × 3840; `product_shots`), con el arte repintado a la resolución que pide el tamaño
   (`art_ppm`, hasta 8 px/mm). Sin pisar archivos (`save_all`). El GLB para Product Studio queda para después.
+- **Ficha técnica en PDF (`fashion_techpack.py`, botón «Ficha técnica…»):** una por técnica (`TECHNIQUES`: DTF,
+  serigrafía, bordado, sublimación). A4: portada (proyecto, modelo, talla, tela con su ficha, color de cada pieza,
+  lavado; frente y espalda renderizados si hay OpenGL), medidas por talla con la elegida marcada, una página por zona
+  (las mismas de «Enviar a DTF»: pieza en su color con el arte, zona en rojo, cotas al escote y al centro, tamaño,
+  colores, ppp) y notas de producción. Comprobaciones orientativas (`summary`): ppp para DTF, pantallas para
+  serigrafía (base blanca en prenda oscura; fotos/degradados = cuatricromía), bordado (puntadas ≈ 3/mm² de la
+  superficie con tinta, bastidor 30 × 35 cm, texto ≥ 5 mm, sin fotos) y sublimación (poliéster y prenda clara).
+  `preview` = las mismas páginas como imágenes.
 - **Fase 6 (móvil):** Fashion › Móvil › «Exportar la prenda para el móvil…» escribe un `.pfgarment` con la prenda
   ya caída, su arte capa a capa (cada una en su marco, para moverla sin repintarla) y las combinaciones; PhootFlow Pro
   lo abre en «Moda» (3D con el mismo sombreado, girar y pellizcar, vistas; piezas abajo; hojas de Color, Lavado,
