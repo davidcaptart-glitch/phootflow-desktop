@@ -252,6 +252,12 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   grupos, imán, texto curvo, pluma y nodos, Buscatrazos, QR, quitar fondo
   (PNG aparte en `diseños\recortes`), vectorizar (OpenCV) y PDF de imprenta (sangrado, marcas, CMYK simple).
   Un solo pintor (`paint_element`) para lienzo y exportación.
+  Ventana repartida (G12): `graphics.py` = `GraphicsView` (construcción, menús, documento, historial, añadir y
+  editar), que hereda de `PropsMixin` (`graphics_view_props`: Propiedades y Capas), `ToolsMixin`
+  (`graphics_view_tools`: efectos, quitar fondo, vectorizar, exportar, páginas) y `BrandMixin`
+  (`graphics_view_brand`: panel Marca); `graphics_style` (VC, QSS, iconos), `graphics_color` (ColorButton),
+  `graphics_canvas` (ElementItem, Canvas), `graphics_widgets` (TaskBar, PhotoList) y `graphics_dialogs`
+  (Vectorize/Background/ExportDialog). `graphics` los reexporta: `graphics.<nombre>` sigue valiendo.
   Páginas seguidas en el lienzo como en Canva: la activa en (0, 0) con sus elementos vivos, las demás encima y
   debajo como imágenes en caché (`Canvas.page_rect`/`_page_image`); clic o desplazarse a otra la activa sin saltar
   (`keep_view_switch`). Rueda = desplazar, Ctrl+rueda = zoom. Cuadrícula para ordenarlas (`graphics_pages.py`).
