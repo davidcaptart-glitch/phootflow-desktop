@@ -968,6 +968,54 @@ class SvgDrop(unittest.TestCase):
             self.assertEqual([([os.path.normpath(p) for p in ps], pid) for ps, pid in got], [([src], "front")])
 
 
+class OpenPath(unittest.TestCase):
+    """`FashionView.open_path`: el punto de entrada para abrir un .pffashion desde el Shell, Library o Windows."""
+    def test_resolve_never_overwrites(self):
+        with tempfile.TemporaryDirectory() as cfg:
+            d = FD.new_project("Club")
+            FD.save(cfg, d, version=False)
+            self.assertEqual(FD.resolve_path(cfg, FD.path_of(cfg, d["id"])), (d["id"], ""))
+            out = os.path.join(cfg, "fuera")
+            os.makedirs(out)
+            same = os.path.join(out, "club.pffashion")
+            with open(same, "w", encoding="utf-8") as f:
+                json.dump(FD.read(FD.path_of(cfg, d["id"])), f)
+            self.assertEqual(FD.resolve_path(cfg, same)[0], d["id"], "la misma: se abre la tuya")
+            other = copy.deepcopy(FD.read(same))
+            other["name"], other["modified"] = "Club (de otro PC)", other["modified"] + 60
+            with open(same, "w", encoding="utf-8") as f:
+                json.dump(other, f)
+            pid, note = FD.resolve_path(cfg, same)
+            self.assertNotEqual(pid, d["id"], "otra con el mismo id entra como copia")
+            self.assertTrue(note)
+            self.assertEqual(FD.read(FD.path_of(cfg, d["id"]))["name"], "Club", "la tuya no se toca")
+            new = FD.new_project("Nueva")
+            p = os.path.join(out, "nueva.pffashion")
+            with open(p, "w", encoding="utf-8") as f:
+                json.dump(new, f)
+            self.assertEqual(FD.resolve_path(cfg, p), (new["id"], ""))
+            self.assertTrue(os.path.exists(FD.path_of(cfg, new["id"])), "se trae a tus proyectos")
+            bad = os.path.join(out, "roto.pffashion")
+            with open(bad, "w", encoding="utf-8") as f:
+                f.write("{no")
+            with self.assertRaises(ValueError):
+                FD.resolve_path(cfg, bad)
+
+    def test_view_opens_a_file(self):
+        _qapp()
+        import fashion as F
+        with tempfile.TemporaryDirectory() as cfg:
+            v = F.FashionView(cfg)
+            d = FD.new_project("Fuera")
+            p = os.path.join(cfg, "fuera.pffashion")
+            with open(p, "w", encoding="utf-8") as f:
+                json.dump(d, f)
+            self.assertTrue(v.open_path(p, quiet=True))
+            self.assertEqual(v.doc["id"], d["id"])
+            self.assertFalse(v.open_path(os.path.join(cfg, "no.pffashion"), quiet=True))
+            self.assertEqual(v.doc["id"], d["id"], "si falla, sigue lo que había")
+
+
 if __name__ == "__main__":
     unittest.main()
 

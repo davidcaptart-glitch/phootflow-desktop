@@ -683,7 +683,9 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   separación real) y guarda en caché `fashion\cache\caida\<prenda>-<talla>-<hash>.npz`, ≈5–9 s la primera vez;
   maniquí visible = el cuerpo, `mannequin`), `fashion_materials` (simulación
   visual separada de la ficha técnica orientativa) y `fashion_doc` (proyecto `.pffashion` en `fashion\proyectos`,
-  versiones en `fashion\versiones`, borrar = mover a `fashion\eliminados`, dañado → última versión). Visor
+  versiones en `fashion\versiones`, borrar = mover a `fashion\eliminados`, dañado → última versión; `resolve_path` trae a `proyectos/` un .pffashion de fuera sin pisar ninguno: si
+  ya hay otro con su id, como copia). Abrir un archivo: `FashionView.open_path(ruta)` (punto de entrada para la
+  rama ENV_FASHION del Shell en P1, Library y el doble clic). Visor
   `fashion_gl` (OpenGL 3.3 core con QOpenGLWidget: sombras PCF, punto de malla procedural, surco de costura y
   pespunte doble en el shader, tono ACES; escenas de estudio `SCENES` —fondo curvo que gira con la cámara, degradado
   y textura— y sombras de ambiente `GOBOS` —ventana, persiana, hojas, palmera, ramas, foco— de la luz principal sobre

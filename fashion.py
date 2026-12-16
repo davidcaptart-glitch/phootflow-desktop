@@ -997,6 +997,23 @@ class FashionView(QWidget):
             return
         self.set_doc(doc, warn=warn)
 
+    def open_path(self, path: str, quiet: bool = False) -> bool:
+        """Abre un archivo .pffashion (punto de entrada para el Shell, Library o el doble clic): el de `proyectos/`
+        tal cual, uno de fuera traído a tus proyectos sin pisar ninguno (`FD.resolve_path`)."""
+        try:
+            pid, note = FD.resolve_path(self.cfg, path)
+        except (OSError, ValueError, KeyError, TypeError) as e:
+            if not quiet:
+                QMessageBox.warning(self, "FASHION", f"No se pudo abrir el proyecto:\n{e}")
+            return False
+        if self.doc is not None and self.doc.get("id") == pid:
+            return True
+        self.save_now()
+        self.load_project(pid)
+        if note and not quiet:
+            QTimer.singleShot(100, lambda: QMessageBox.information(self, "FASHION", note))
+        return self.doc is not None and self.doc.get("id") == pid
+
     def new_project(self) -> None:
         name, ok = QInputDialog.getText(self, "Nuevo proyecto", "Nombre del proyecto:", text="Nueva colección")
         if ok:

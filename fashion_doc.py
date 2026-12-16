@@ -537,6 +537,32 @@ def duplicate_project(cfg_dir: str, doc: dict) -> dict:
     return d
 
 
+def resolve_path(cfg_dir: str, path: str) -> tuple[str, str]:
+    """Id del proyecto que hay que abrir para el archivo `path` (.pffashion) y un aviso. Los de `proyectos/` se
+    abren tal cual; uno de fuera (copiado, de Library, de otro PC) se trae a `proyectos/` sin pisar nunca uno
+    propio: si ya hay otro con su id y no es el mismo, entra como copia con id nuevo."""
+    if os.path.normcase(os.path.abspath(path)) == os.path.normcase(os.path.abspath(
+            os.path.join(projects_dir(cfg_dir), os.path.basename(path)))):
+        pid = os.path.basename(path)[:-len(EXT)] if path.lower().endswith(EXT) else ""
+        if pid:
+            return pid, ""
+    doc = read(path)                                   # ValueError/OSError si no es un proyecto de FASHION
+    if doc.get("format") not in (None, FORMAT):
+        raise ValueError("No es un proyecto de FASHION")
+    mine = path_of(cfg_dir, doc["id"])
+    if os.path.exists(mine):
+        try:
+            same = read(mine).get("modified") == doc.get("modified")
+        except (OSError, ValueError, KeyError, TypeError):
+            same = False
+        if same:
+            return doc["id"], ""
+        d = duplicate_project(cfg_dir, doc)
+        return d["id"], f"Ya tenías «{doc['name']}» con otros cambios: este se abre como «{d['name']}»."
+    save(cfg_dir, doc, version=False)
+    return doc["id"], ""
+
+
 def delete_project(cfg_dir: str, pid: str) -> None:
     """A `eliminados/` (no se borra): `restore_deleted` lo devuelve."""
     p = path_of(cfg_dir, pid)
