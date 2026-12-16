@@ -6,7 +6,7 @@ import shutil
 import tempfile
 import unittest
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+import tests._qt_env  # noqa: E402,F401  (offscreen + fuentes de Windows)
 
 from PySide6.QtCore import QSettings  # noqa: E402
 from PySide6.QtWidgets import QWidget  # noqa: E402

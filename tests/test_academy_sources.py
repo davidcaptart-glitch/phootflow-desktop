@@ -12,7 +12,7 @@ from unittest import mock
 from urllib.parse import parse_qs, urlparse
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+import tests._qt_env  # noqa: E402,F401  (offscreen + fuentes de Windows)
 
 from academy import model as M  # noqa: E402
 from academy import sources as SRC  # noqa: E402

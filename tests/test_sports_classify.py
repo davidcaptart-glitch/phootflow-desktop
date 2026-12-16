@@ -211,7 +211,7 @@ if __name__ == "__main__":
 
 class VistaClasificar(Base):
     def test_pagina(self):
-        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        import tests._qt_env  # noqa: E402,F401  (offscreen + fuentes de Windows)
         from PySide6.QtCore import QSettings
         from PySide6.QtWidgets import QApplication
         QApplication.instance() or QApplication([])

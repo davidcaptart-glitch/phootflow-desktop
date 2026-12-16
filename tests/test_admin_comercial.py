@@ -11,7 +11,7 @@ import urllib.parse
 import uuid
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+import tests._qt_env  # noqa: E402,F401  (offscreen + fuentes de Windows)
 
 import admin_licencias as AL  # noqa: E402
 import admin_licencias_comercial as AC  # noqa: E402

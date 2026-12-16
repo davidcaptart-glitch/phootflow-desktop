@@ -10,7 +10,7 @@ from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+import tests._qt_env  # noqa: E402,F401  (offscreen + fuentes de Windows)
 
 import entitlements as EN  # noqa: E402
 from academy import recipe as R  # noqa: E402

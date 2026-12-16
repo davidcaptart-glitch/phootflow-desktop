@@ -399,7 +399,7 @@ class VistaDeStudio(unittest.TestCase):
         import shutil
         import tempfile
         import time
-        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        import tests._qt_env  # noqa: E402,F401  (offscreen + fuentes de Windows)
         from PySide6.QtCore import QEvent
         from PySide6.QtWidgets import QApplication
         app = QApplication.instance() or QApplication([])

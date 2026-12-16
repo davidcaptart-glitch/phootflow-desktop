@@ -15,6 +15,7 @@ import numpy as np
 from PIL import Image
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import tests._qt_env  # noqa: E402,F401  (offscreen + fuentes de Windows)
 import admin_licencias  # noqa: E402
 import drive  # noqa: E402
 import engine as E  # noqa: E402

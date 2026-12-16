@@ -27,7 +27,7 @@ Tamaño: S = menos de medio día, M = 1–3 días, L = más. Prioridad: **B** = 
 - **Los 4 módulos son monolitos de interfaz** (`app.py` 4249 líneas, `graphics.py` 5687, `edits.py` 3986,
   `studio.py` 2955). Dos sesiones no pueden tocar el mismo archivo a la vez; ver el reparto al final.
 
-### Diagnóstico: `test_all.Graphics.test_templates_fit_long_texts_without_overlap` (sin arreglar)
+### Diagnóstico: `test_all.Graphics.test_templates_fit_long_texts_without_overlap` (arreglado con `tests/_qt_env.py`)
 
 Falla según qué pruebas se importen antes. **Reproducido:**
 
@@ -160,7 +160,7 @@ Estado: «el más completo»; todas las pruebas pasan salvo la dependencia de en
 
 | # | Qué falta | Dónde | Tam. | Tipo | Prior. |
 |---|---|---|---|---|---|
-| G1 | **Prueba de plantillas frágil** (depende de las fuentes del entorno): fijar `QT_QPA_FONTDIR` en un módulo común de pruebas | `tests/test_all.py:1303`, ver §0 | S | Mot | **B** (la suite sale en rojo según el orden) |
+| G1 | ✅ **Hecho** (`tests/_qt_env.py`, sesión A). **Prueba de plantillas frágil** (depende de las fuentes del entorno): fijar `QT_QPA_FONTDIR` en un módulo común de pruebas | `tests/test_all.py:1303`, ver §0 | S | Mot | **B** (la suite sale en rojo según el orden) |
 | G2 | **«Comprobar marca» dentro de Graphics** (la comprobación existe en `brand_core/check.py`, falta el botón en la ventana) | `CLAUDE.md` BRAND fase 5 «Pendiente»; `graphics.py` menú Ver/Diseño | M | UI | M |
 | G3 | **Dos Buscatrazos, dos importadores SVG, dos exportadores SVG, dos imanes y dos historiales entre Graphics y Vector** (la matriz lo marca como duplicidad). Solo conviene unir si Vector va a heredar mejoras de Graphics | matriz H0–H2 §A.4–A.5; `graphics_engine.py` (`pathfinder`, `export_svg`), `vector_bool.py`, `vector_svg.py` | L | Mot | O |
 | G4 | **CMYK «simple» en el PDF de imprenta** (sin gestión de color común; tres caminos a CMYK) | `graphics_engine.py`, `production.py`, `export_formats.py`; matriz §A.3 «Color» | M | Mot | M |
@@ -176,7 +176,7 @@ Estado: «el más completo»; todas las pruebas pasan salvo la dependencia de en
 | # | Qué falta | Dónde | Tam. | Tipo | Prior. |
 |---|---|---|---|---|---|
 | T1 | **Registro común de acciones**: Events, Studio y Edits siguen con tuplas; solo Graphics y Vector usan `actions/` (docs `academy_arquitectura.md` §4.1, pendiente «C3») | `actions/` | M cada uno | UI | M |
-| T2 | **Entorno de pruebas Qt común** (`tests/_qt_env.py`): plataforma, fuentes y `QApplication` en un solo sitio | `tests/` | S | Mot | **B** |
+| T2 | ✅ **Hecho**: `tests/_qt_env.py` (offscreen + `QT_QPA_FONTDIR`); lo importan `test_all` y las 31 pruebas que ponían offscreen sin fuentes. **Entorno de pruebas Qt común** (`tests/_qt_env.py`): plataforma, fuentes y `QApplication` en un solo sitio | `tests/` | S | Mot | **B** |
 | T3 | **Los 4 módulos tienen que enchufar lo que haga la sesión de diseño** (vistas Una/Dividida/Cuatro, «Exportar lo que ves», paneles plegables, distribución por módulo): no se cuenta como pendiente, pero cada cambio toca `app.py`, `studio.py`, `edits.py` y `graphics.py` | `docs/estilo_comun.md:127-132` | — | UI | — |
 
 ---

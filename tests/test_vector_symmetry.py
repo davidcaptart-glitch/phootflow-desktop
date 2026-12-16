@@ -99,7 +99,7 @@ def _doc_with_rect(sym):
 class TestSymmetryInVector(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        import tests._qt_env  # noqa: E402,F401  (offscreen + fuentes de Windows)
         from PySide6.QtWidgets import QApplication
         cls.app = QApplication.instance() or QApplication([])
 
@@ -168,7 +168,7 @@ class TestSymmetryInVector(unittest.TestCase):
 class TestSymmetryUI(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        import tests._qt_env  # noqa: E402,F401  (offscreen + fuentes de Windows)
         from PySide6.QtWidgets import QApplication
         cls.app = QApplication.instance() or QApplication([])
 

@@ -252,7 +252,7 @@ class EventsSyncedUploadTest(unittest.TestCase):
     """Events copia la entrega a la carpeta sincronizada con el proveedor común (`app.Worker.upload`, kind 2)."""
 
     def test_worker_upload_synced(self):
-        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        import tests._qt_env  # noqa: E402,F401  (offscreen + fuentes de Windows)
         try:
             import app
             import engine as E
