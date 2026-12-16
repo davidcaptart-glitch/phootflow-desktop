@@ -12,11 +12,14 @@ Secciones de la fase 1 (docs/brand_studio_arquitectura.md §11):
   dicho), referencias tipo Pantone solo escritas a mano, tintes, usos y restricciones.
 - Tipografía: familias con papel, pesos y licencia; jerarquía (título, subtítulo, texto, pie…) con muestra.
 - Recursos: los archivos de la marca por referencia, con categoría, soporte, estado, versión, idioma y campaña.
-Manual, aplicaciones, mockups, coherencia y portal se ven en la navegación, pero aún no se pulsan.
+- Manual, Aplicaciones, Coherencia y Portal (paquete de marca y enlace de Drive de solo lectura). Mockups se ve en
+  la navegación con candado.
+- Familias: una submarca hereda de su madre lo que se marque en Identidad (`brand_core.family`).
 """
 from __future__ import annotations
 
 import os
+import time
 
 from PySide6.QtCore import QSettings, QSize, Qt, QTimer
 from PySide6.QtGui import QColor, QFont, QIcon, QKeySequence, QPixmap, QShortcut
@@ -33,12 +36,14 @@ import ui as UI
 import workspaces.view_kit as VK
 from brand_core import applications as BA
 from brand_core import check as CK
+from brand_core import family as BF
 from brand_core import color as C
 from brand_core import guidelines as GL
 from brand_core import kit as BK
 from brand_core import logos as BL
 from brand_core import migrate as MG
 from brand_core import model as BM
+from brand_core import package as PK
 from brand_core import refs as RF
 from brand_core import store as BS
 
@@ -50,7 +55,7 @@ LINK_TEXT = {"ok": "", "modified": "El archivo ha cambiado desde que se añadió
 SECTIONS = (("panel", "info", "Panel"), ("identity", "star", "Identidad"), ("logos", "vector", "Logotipos"),
             ("colors", "palette", "Color"), ("type", "text", "Tipografía"), ("assets", "folder", "Recursos"),
             ("guidelines", "flow", "Manual de marca"), ("applications", "graphics", "Aplicaciones"),
-            ("consistency", "check", "Coherencia"))
+            ("consistency", "check", "Coherencia"), ("portal", "cloud", "Portal"))
 SECTION_KEYS = tuple(k for k, _i, _t in SECTIONS)
 MANUAL_STATUS = {"draft": "Borrador", "in_review": "En revisión", "approved": "Aprobado", "published": "Publicado",
                  "archived": "Archivado"}
@@ -169,10 +174,11 @@ class BrandStudioView(QWidget):
         self.nav, self.pages = self.frame.nav, self.frame.pages
         self._topbar()
         builders = (self._dash_page, self._identity_page, self._logos_page, self._color_page, self._type_page,
-                    self._assets_page, self._manual_page, self._apps_page, self._check_page)
+                    self._assets_page, self._manual_page, self._apps_page, self._check_page,
+                    self._portal_page)
         for (key, icon, title), build in zip(SECTIONS, builders):
             self.frame.add_page(key, title, icon, build())
-        self.frame.add_planned()             # aplicaciones, mockups, coherencia, portal: del catálogo, con candado
+        self.frame.add_planned()             # mockups: del catálogo, con candado
         self.designer = DesignerPage()
         self.designer.back.connect(self.close_designer)
         self.frame.add_hidden("designer", self.designer)
@@ -291,6 +297,8 @@ class BrandStudioView(QWidget):
         self._fill_manuals()
         self._fill_apps()
         self._fill_rules()
+        self._fill_portal()
+        self._fill_inherit_notes()
         self._fill_dash()
         self._saved_text()
 
@@ -552,6 +560,8 @@ class BrandStudioView(QWidget):
     def warnings(self) -> list[str]:
         b = self.b
         out = []
+        for sh in PK.due(b):
+            out.append(f"El enlace «{sh['name']}» caducó el {sh['expires']} y sigue abierto: ciérralo en Portal.")
         if not b["logos"]:
             out.append("La marca no tiene logotipos.")
         elif not BM.logos_by_variant(b, "principal"):
@@ -590,6 +600,20 @@ class BrandStudioView(QWidget):
         r.addWidget(QLabel("de"))
         r.addWidget(self.i_parent, 1)
         f.addRow("Relación", r)
+        inh = QWidget()
+        g = QGridLayout(inh)
+        g.setContentsMargins(0, 0, 0, 0)
+        self.i_inh: dict[str, QCheckBox] = {}
+        for n, (area, text) in enumerate(BM.INHERIT.items()):
+            cb = QCheckBox(text)
+            cb.setToolTip("Se toma de la marca madre y sigue sus cambios. Si lo cambias en esta marca, pasa a ser "
+                          "suyo. Quitar la marca conserva lo que ves como copia propia.")
+            cb.toggled.connect(lambda on, area=area: self._set_inherit(area, on))
+            g.addWidget(cb, n // 3, n % 3)
+            self.i_inh[area] = cb
+        f.addRow("Hereda", inh)
+        self.i_from = _label("", "muted")
+        f.addRow("", self.i_from)
         self.i_fields = {}
         for key, lab, multi in (("tagline", "Eslogan", False), ("description", "Descripción institucional", True),
                                 ("story", "Historia y concepto", True), ("mission", "Misión", True),
@@ -636,6 +660,13 @@ class BrandStudioView(QWidget):
             if r["id"] not in banned:
                 self.i_parent.addItem(r["name"], r["id"])
         self.i_parent.setCurrentIndex(max(0, self.i_parent.findData(b["parent"])))
+        for area, cb in self.i_inh.items():
+            cb.setEnabled(bool(b["parent"]))
+            cb.setChecked(area in (b.get("inherit") or []))
+        src = BF.source(b)
+        self.i_from.setText(f"Lo marcado se toma de «{src['name']}» y sigue sus cambios." if src else
+                            "Sin marca madre: no hereda nada." if not b["parent"] else
+                            "No se encuentra la marca madre: se usa lo que tiene esta marca.")
         for key, w in self.i_fields.items():
             val = b["identity"].get(key, "")
             text = "\n".join(val) if isinstance(val, list) else val
@@ -672,9 +703,12 @@ class BrandStudioView(QWidget):
             rel = "sub"
         if not parent:
             rel = ""
+        if parent and not self.b.get("parent"):
+            self.b["inherit"] = BF.default_inherit(self.b)   # hereda lo que aún no tiene
         self.b["parent"], self.b["relation"] = parent, rel
         self._changed("Relación")
         self.save_now()
+        self._reload()
         self._fill_pick(self.b["id"])
         self._loading = True
         self.i_rel.setCurrentIndex(max(0, self.i_rel.findData(rel)))
@@ -704,6 +738,7 @@ class BrandStudioView(QWidget):
     def _logos_page(self) -> QWidget:
         sc, v = _page("Logotipos", "Cada logotipo es un archivo de la biblioteca (por referencia: nunca se copia). Se "
                                    "dibujan en Vector; las variantes de color se crean en un archivo nuevo.")
+        v.addWidget(self._inh_note("logos"))
         h = QHBoxLayout()
         self.l_list = QListWidget()
         self.l_list.setViewMode(QListWidget.IconMode)
@@ -1000,6 +1035,7 @@ class BrandStudioView(QWidget):
         sc, v = _page("Color", "Colores con nombre y papel. El CMYK con el perfil ICC de tu imprenta es el fiable; "
                                "sin perfil es una aproximación y se dice. Pantone y otras referencias: solo las que "
                                "escribas tú (márcalas como verificadas cuando las compruebes con la carta).")
+        v.addWidget(self._inh_note("colors"))
         h = QHBoxLayout()
         left = QVBoxLayout()
         self.c_list = QListWidget()
@@ -1267,6 +1303,7 @@ class BrandStudioView(QWidget):
     def _type_page(self) -> QWidget:
         sc, v = _page("Tipografía", "Familias de la marca y su jerarquía. «Título» y «Texto» son las que Graphics y "
                                     "Flow ponen al aplicar la marca. Respeta la licencia de cada fuente.")
+        v.addWidget(self._inh_note("typography"))
         h = QHBoxLayout()
         left = QVBoxLayout()
         left.addWidget(_label("FAMILIAS", "cardTitle"))
@@ -2248,3 +2285,296 @@ class BrandStudioView(QWidget):
         if self.open_in is not None:
             self.save_now()
             self.open_in(env, cur[0])
+
+    # ------------------------------------------------------------------ familias (fase 6)
+    def _inh_note(self, area: str):
+        if not hasattr(self, "inh_notes"):
+            self.inh_notes = {}
+        lab = VK.note("", "muted")
+        lab.setVisible(False)
+        self.inh_notes[area] = lab
+        return lab
+
+    def _fill_inherit_notes(self) -> None:
+        src = BF.source(self.b) if self.b else {}
+        for area, lab in getattr(self, "inh_notes", {}).items():
+            on = bool(src) and area in BF.inherited(self.b)
+            lab.setVisible(on)
+            if on:
+                lab.setText(f"{BM.INHERIT[area]}: heredado de «{src['name']}». Si lo cambias aquí, pasa a ser de "
+                            "esta marca y deja de seguir a la madre.")
+
+    def _reload(self) -> None:
+        """Vuelve a leer la marca (efectiva) tras cambiar la herencia o la madre."""
+        if self.b is None:
+            return
+        b = BS.load(self.cfg, self.b["id"])
+        if b is not None:
+            self.b = b
+            self.hist = FH.History(b)
+            self._rev = b["revision"]
+            self._show_all()
+
+    def _set_inherit(self, area: str, on: bool) -> None:
+        if self.b is None or self._loading:
+            return
+        if BF.set_inherit(self.b, area, on):
+            self._changed("Herencia")
+            self.save_now()
+            self._reload()
+
+    # ------------------------------------------------------------------ Portal (fase 6)
+    def _portal_page(self) -> QWidget:
+        sc, v = _page("Portal de marca", "Un paquete con lo que otros necesitan para usar la marca sin PhootFlow "
+                                         "(logotipos, paleta, tipografía, manual en PDF, plantillas y recursos "
+                                         "aprobados) y un enlace de Google Drive de solo lectura para compartirlo. "
+                                         "Las fuentes nunca se copian. La caducidad es un recordatorio: el enlace "
+                                         "solo se cierra al pulsar «Dejar de compartir».")
+        h = QHBoxLayout()
+        left = QVBoxLayout()
+        left.addWidget(_label("PAQUETE", "cardTitle"))
+        g = QGridLayout()
+        self.pt_contents: dict[str, QCheckBox] = {}
+        for n, (k, text) in enumerate(PK.CONTENTS.items()):
+            cb = QCheckBox(text)
+            cb.setChecked(True)
+            g.addWidget(cb, n // 2, n % 2)
+            self.pt_contents[k] = cb
+        left.addLayout(g)
+        r = QHBoxLayout()
+        r.addWidget(_btn("Preparar paquete", "primary", "export", "Carpeta y ZIP en tu equipo", self.build_package))
+        r.addWidget(_btn("Abrir la carpeta", "ghost", "folder", "", self.open_package))
+        r.addWidget(_btn("Quitar de la lista", "ghost", None, "La carpeta y el ZIP se quedan en el disco",
+                         self.forget_package))
+        left.addLayout(r)
+        self.pt_pkgs = QListWidget()
+        self.pt_pkgs.currentRowChanged.connect(lambda _r: self._pkg_info())
+        left.addWidget(self.pt_pkgs, 1)
+        self.pt_pkg_info = _label("", "muted")
+        left.addWidget(self.pt_pkg_info)
+        h.addLayout(left, 1)
+        right = QVBoxLayout()
+        right.addWidget(_label("ENLACES DE DRIVE", "cardTitle"))
+        self.pt_drive = _label("", "muted")
+        right.addWidget(self.pt_drive)
+        f = QFormLayout()
+        self.pt_expires = QLineEdit()
+        self.pt_expires.setPlaceholderText("AAAA-MM-DD (vacío = sin fecha)")
+        f.addRow("Caduca el", self.pt_expires)
+        right.addLayout(f)
+        g2 = QGridLayout()
+        for i, (t, icon, tip, fn) in enumerate((
+                ("Compartir el paquete…", "cloud", "Carpeta nueva en Drive, enlace de solo lectura", self.share_pkg),
+                ("Poner al día", "export", "El paquete elegido en el mismo enlace", self.update_share),
+                ("Copiar enlace", None, "", self.copy_link),
+                ("Cambiar caducidad", None, "La fecha escrita arriba", self.set_expiry),
+                ("Dejar de compartir…", "stop", "Quita el acceso con el enlace", self.stop_share),
+                ("Quitar de la lista", None, "Solo los detenidos", self.forget_share))):
+            g2.addWidget(_btn(t, "ghost", icon, tip, fn), i // 2, i % 2)
+        right.addLayout(g2)
+        self.pt_shares = QListWidget()
+        self.pt_shares.currentRowChanged.connect(lambda _r: self._share_sel())
+        right.addWidget(self.pt_shares, 1)
+        self.pt_busy = _label("", "muted")
+        right.addWidget(self.pt_busy)
+        h.addLayout(right, 1)
+        v.addLayout(h, 1)
+        from academy.ui.bg import Background
+        self._bg = Background(self)
+        self._bg.done.connect(self._drive_done)
+        return sc
+
+    def _gdrive(self):
+        if not hasattr(self, "_drive_obj"):
+            import drive as gdrive
+            self._drive_obj = gdrive.Drive(self.cfg)
+        return self._drive_obj
+
+    def _fill_portal(self, pkg: str = "", sid: str = "") -> None:
+        if self.b is None or not hasattr(self, "pt_pkgs"):
+            return
+        cur = pkg or (self.pt_pkgs.currentItem().data(Qt.UserRole) if self.pt_pkgs.currentItem() else "")
+        self.pt_pkgs.clear()
+        for p in PK.packages(self.b):
+            when = time.strftime("%d/%m/%Y %H:%M", time.localtime(p.get("created", 0)))
+            it = QListWidgetItem(f"{p['name']} · revisión {p.get('revision', 1)} · {when}"
+                                 + ("  ·  la marca ha cambiado" if PK.outdated(self.b, p) else ""))
+            it.setData(Qt.UserRole, p["id"])
+            self.pt_pkgs.addItem(it)
+            if p["id"] == cur:
+                self.pt_pkgs.setCurrentItem(it)
+        if self.pt_pkgs.currentRow() < 0 and self.pt_pkgs.count():
+            self.pt_pkgs.setCurrentRow(0)
+        cur = sid or (self.pt_shares.currentItem().data(Qt.UserRole) if self.pt_shares.currentItem() else "")
+        self.pt_shares.clear()
+        for s in PK.shares(self.b):
+            st = PK.status(s)
+            it = QListWidgetItem(f"{PK.SHARE_STATUS[st]} · {s['name']}\n"
+                                 + (f"caduca el {s['expires']}" if s.get("expires") else "sin fecha de caducidad")
+                                 + f" · revisión {s.get('revision', 1)}")
+            if st == "expired":
+                it.setForeground(QColor(theme.WARN))
+            it.setData(Qt.UserRole, s["id"])
+            self.pt_shares.addItem(it)
+            if s["id"] == cur:
+                self.pt_shares.setCurrentItem(it)
+        try:
+            ok = self._gdrive().connected()
+        except Exception:  # noqa: BLE001
+            ok = False
+        self.pt_drive.setText("Google Drive conectado ✓" if ok else
+                              "Google Drive sin conectar: se conecta en Events (⚙ › Nube) o en Flow (Compartir).")
+        self._pkg_info()
+
+    def _cur_pkg(self) -> dict | None:
+        it = self.pt_pkgs.currentItem()
+        return PK.package(self.b, it.data(Qt.UserRole)) if it is not None and self.b else None
+
+    def _cur_share(self) -> dict | None:
+        it = self.pt_shares.currentItem()
+        return PK.share(self.b, it.data(Qt.UserRole)) if it is not None and self.b else None
+
+    def _pkg_info(self) -> None:
+        p = self._cur_pkg()
+        if p is None:
+            self.pt_pkg_info.setText("Todavía no hay paquetes.")
+            return
+        txt = f"{len(p.get('files', []))} archivos: " + ", ".join(PK.CONTENTS[k].lower() for k in p["contents"])
+        if p.get("notes"):
+            txt += "\n" + "\n".join("· " + n for n in p["notes"])
+        self.pt_pkg_info.setText(txt)
+
+    def _share_sel(self) -> None:
+        s = self._cur_share()
+        if s is not None:
+            self.pt_expires.setText(s.get("expires", ""))
+
+    def build_package(self) -> dict | None:
+        if self.b is None:
+            return None
+        self.save_now()
+        contents = [k for k, cb in self.pt_contents.items() if cb.isChecked()]
+        from PySide6.QtWidgets import QApplication
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            pkg = PK.build(self.cfg, self.b, contents)
+        except (OSError, ValueError) as e:
+            QMessageBox.warning(self, "BRAND STUDIO", f"No se pudo preparar el paquete:\n{e}")
+            return None
+        finally:
+            QApplication.restoreOverrideCursor()
+        self._changed("Paquete de marca")
+        self.save_now()
+        self._fill_portal(pkg=pkg["id"])
+        return pkg
+
+    def open_package(self) -> None:
+        p = self._cur_pkg()
+        if p and os.path.isdir(p["folder"]):
+            from PySide6.QtCore import QUrl
+            from PySide6.QtGui import QDesktopServices
+            QDesktopServices.openUrl(QUrl.fromLocalFile(p["folder"]))
+
+    def forget_package(self) -> None:
+        p = self._cur_pkg()
+        if p and PK.forget_package(self.b, p["id"]):
+            self._changed("Paquete de marca")
+            self._fill_portal()
+
+    def _drive_ready(self) -> bool:
+        d = self._gdrive()
+        if not d.connected():
+            QMessageBox.information(self, "BRAND STUDIO", "Conecta Google Drive primero: en Events (⚙ › Nube › "
+                                    "Conectar Google Drive) o en Flow, pestaña «Compartir».")
+            return False
+        if getattr(self, "_drive_running", False):
+            return False
+        return True
+
+    def _run_drive(self, tag: str, fn) -> None:
+        self._drive_running = True
+        self.pt_busy.setText("Hablando con Google Drive…")
+        self._bg.run(tag, fn)
+
+    def _drive_done(self, tag, res) -> None:
+        self._drive_running = False
+        self.pt_busy.setText("")
+        if isinstance(res, Exception):
+            QMessageBox.warning(self, "BRAND STUDIO", f"Google Drive: {res}")
+        self._changed("Portal de marca")
+        self.save_now()
+        self._fill_portal()
+
+    def share_pkg(self) -> None:
+        p = self._cur_pkg()
+        if self.b is None or p is None:
+            QMessageBox.information(self, "BRAND STUDIO", "Prepara (o elige) un paquete primero.")
+            return
+        try:
+            exp = PK.valid_date(self.pt_expires.text())
+        except ValueError:
+            QMessageBox.warning(self, "BRAND STUDIO", "La fecha va como AAAA-MM-DD (por ejemplo 2027-01-31).")
+            return
+        if not self._drive_ready():
+            return
+        if PK.outdated(self.b, p) and QMessageBox.question(
+                self, "BRAND STUDIO", "La marca ha cambiado desde que se preparó este paquete. ¿Compartirlo igual?"
+        ) != QMessageBox.Yes:
+            return
+        if QMessageBox.question(self, "BRAND STUDIO", "Se subirá el paquete a una carpeta nueva de tu Google Drive y "
+                                "cualquiera con el enlace podrá verla y descargarla (no cambiarla). ¿Compartir?"
+                                ) != QMessageBox.Yes:
+            return
+        d, b = self._gdrive(), self.b
+        self._run_drive("share", lambda: PK.share_package(d, b, p, exp))
+
+    def update_share(self) -> None:
+        s, p = self._cur_share(), self._cur_pkg()
+        if s is None or p is None or not self._drive_ready():
+            return
+        if QMessageBox.question(self, "BRAND STUDIO", f"¿Poner «{p['name']}» (revisión {p.get('revision', 1)}) en "
+                                "este enlace? Quien lo tenga verá el paquete nuevo; lo que ya no va pasa a la "
+                                "papelera de Drive.") != QMessageBox.Yes:
+            return
+        d, b = self._gdrive(), self.b
+        self._run_drive("update", lambda: PK.update_share(d, b, s["id"], p))
+
+    def stop_share(self) -> None:
+        s = self._cur_share()
+        if s is None or s.get("status") == "stopped" or not self._drive_ready():
+            return
+        box = QMessageBox(QMessageBox.Question, "Dejar de compartir",
+                          "Quien tenga el enlace dejará de ver el paquete. ¿Qué hago con la carpeta de Drive?",
+                          parent=self)
+        keep = box.addButton("Dejarla en mi Drive", QMessageBox.AcceptRole)
+        trash = box.addButton("Mandarla a la papelera de Drive", QMessageBox.DestructiveRole)
+        box.addButton(QMessageBox.Cancel)
+        box.exec()
+        if box.clickedButton() not in (keep, trash):
+            return
+        d, b, t = self._gdrive(), self.b, box.clickedButton() is trash
+        self._run_drive("stop", lambda: PK.stop_share(d, b, s["id"], trash=t))
+
+    def copy_link(self) -> None:
+        s = self._cur_share()
+        if s and s.get("link") and s.get("status") != "stopped":
+            from PySide6.QtWidgets import QApplication
+            QApplication.clipboard().setText(s["link"])
+            self.pt_busy.setText("Enlace copiado.")
+
+    def set_expiry(self) -> None:
+        s = self._cur_share()
+        if s is None:
+            return
+        try:
+            if PK.set_expiry(self.b, s["id"], self.pt_expires.text()):
+                self._changed("Caducidad del enlace")
+                self._fill_portal()
+        except ValueError:
+            QMessageBox.warning(self, "BRAND STUDIO", "La fecha va como AAAA-MM-DD (por ejemplo 2027-01-31).")
+
+    def forget_share(self) -> None:
+        s = self._cur_share()
+        if s and PK.forget_share(self.b, s["id"]):
+            self._changed("Portal de marca")
+            self._fill_portal()

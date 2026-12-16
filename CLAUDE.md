@@ -676,7 +676,7 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   en archivo nuevo). Graphics: selector de marca en la pestaña Marca (`brand_reload` al entrar). Flow: `BrandDialog`
   sobre brand_core y «⚠ cambió» en la marca del documento. Vista `brand_studio/view.py` (`BrandStudioView`: Panel con
   avisos y documentos de Flow desfasados, Identidad y voz, Logotipos con la VectorView prestada, Color, Tipografía,
-  Recursos, Manual, Aplicaciones y Coherencia; Mockups y Portal se ven bloqueados; kit común `view_kit`). Pruebas en
+  Recursos, Manual, Aplicaciones, Coherencia y Portal; Mockups se ve bloqueado; kit común `view_kit`). Pruebas en
   `tests/test_brand_core.py`.
   Fase 2 hecha, manual de marca (`brand_core/guidelines.py`): la marca → documento **de Flow** (`.pfflow`, preset
   «Manual A4», en `flow\documentos`) con 15 secciones generadas (`SECTIONS`: portada, índice con páginas, marca,
@@ -713,6 +713,20 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   Flow con versión con nombre). Vista: sección «Coherencia» (reglas, comprobar los que usan la marca o un archivo,
   corregir uno, abrir). Pendiente: «Comprobar marca» dentro de Graphics/Flow/Vector (su interfaz). Pruebas en
   `tests/test_brand_check.py`.
+  Fase 6 hecha, familias y portal. Herencia (`brand_core/family.py`, sin Qt): una submarca hereda de su madre las
+  partes de `b["inherit"]` (`BM.INHERIT`: colores y paletas, tipografía, logos, voz, contacto, reglas); lo heredado
+  **no se copia**: `BS.load` da la marca efectiva (`_inherited`/`_from`/`_sig`, hasta `MAX_DEPTH` niveles, sin
+  ciclos: `would_cycle`, `save` los rechaza) y `BS.save` guarda lo propio (`BF.own`): lo heredado sin tocar vuelve a
+  lo del archivo, lo cambiado desde la submarca pasa a ser suyo; quitar una casilla deja copia; borrar la madre deja
+  copia en las hijas. `load_raw` = el archivo tal cual. La huella es la de la efectiva: un cambio en la madre desfasa
+  los documentos de las hijas. Paquete y portal (`brand_core/package.py`): `build` = carpeta + ZIP en
+  `marcas\paquetes\<marca>` (logos con PNG/SVG, paleta JSON/CSS/ASE/PNG/TXT con lo comprobado y lo que no,
+  tipografía solo nombres y licencias —nunca archivos de fuente—, manual en PDF, plantillas **aprobadas** en PNG y
+  PDF, recursos aprobados, `LEEME.txt` con avisos); `share_package` lo sube a Drive con enlace de solo lectura,
+  `update_share` en el mismo enlace (lo que sobra, a la papelera de Drive), `stop_share`; caducidad **manual**
+  (`status`/`due`: pasada la fecha, aviso en el panel; nunca se cierra solo). En `b["portal"]`. Vista: casillas
+  «Hereda» en Identidad, aviso en Color/Tipografía/Logotipos y sección «Portal» (Drive en un hilo). Pruebas en
+  `tests/test_brand_family.py` (Drive falso).
 - `signage/` — **SIGNAGE STUDIO** (WS-SIGNAGE: complemento de PF-DES, incluido en PF-ALL, `vendible = false`;
   exige graphics + vector, flow opcional). Auditoría del 3D de Fashion, arquitectura y 8 fases en
   `docs/signage_studio_arquitectura.md` (la lámina por cara a 1:1 es la única fuente; el 3D es una vista; producción

@@ -30,7 +30,7 @@ BRAND = register(Workspace(
                ("applications", "Aplicaciones de marca", DEVELOPMENT),
                ("mockups", "Mockup Studio", PLANNED),
                ("consistency", "Coherencia de marca", DEVELOPMENT),
-               ("portal", "Portal de marca", PLANNED)),
+               ("portal", "Portal de marca", DEVELOPMENT)),
     integrations=(("graphics", "La pestaña «Marca» de Graphics es la marca activa de brand_core", DEVELOPMENT),
                   ("flow", "«Marcas…» de Flow y aviso de marca desactualizada", DEVELOPMENT),
                   ("vector", "Logotipos en la VectorView prestada", DEVELOPMENT),

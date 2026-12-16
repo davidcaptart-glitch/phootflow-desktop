@@ -63,6 +63,9 @@ DEFAULT_HIERARCHY = (("titulo", "Título", "primary", 700, 32.0, 1.1),
                      ("cuerpo", "Texto", "secondary", 400, 10.0, 1.4),
                      ("pie", "Pie y notas", "secondary", 400, 8.0, 1.3))
 AREAS = {"colors": "colores", "fonts": "tipografía", "logos": "logotipos"}
+# Lo que una submarca puede heredar de su marca madre (`inherit`, ver brand_core.family).
+INHERIT = {"colors": "Colores y paletas", "typography": "Tipografía", "logos": "Logotipos",
+           "voice": "Voz y mensajes", "contact": "Datos de contacto", "rules": "Reglas de coherencia"}
 
 
 def new_id(prefix: str = "br") -> str:
@@ -243,6 +246,7 @@ def normalize(d: dict) -> dict:
     out["parent"] = _s(d.get("parent"), 40)
     out["relation"] = _pick(d.get("relation"), RELATIONS, "sub" if out["parent"] else "")
     out["org"] = _s(d.get("org"), 80)
+    out["inherit"] = [a for a in dict.fromkeys(d.get("inherit") or []) if a in INHERIT] if out["parent"] else []
     ident = d.get("identity") if isinstance(d.get("identity"), dict) else {}
     out["identity"] = dict(ident, **{k: _s(ident.get(k)) for k in
                                      ("tagline", "description", "story", "mission", "vision")},

@@ -369,7 +369,9 @@ permitidas, variante de logo inadecuada para el fondo, tamaño mínimo, área de
 márgenes, recursos desactualizados), severidad por regla, integrado en el panel de preflight de Flow y en un
 «Comprobar marca» de Graphics/Vector. Nunca corrige solo; «Corregir» por incidencia con deshacer.
 
-**Fase 6 — Multi-brand y Portal**: relaciones y herencia; paquete de marca (logos aprobados, paleta, manual,
+**Fase 6 — Multi-brand y Portal** (**hecha**, 16/12/2026: herencia por partes con `brand_core/family.py`,
+paquete y enlace de Drive con `brand_core/package.py`, sección «Portal»; falta lo que necesita usuarios en el
+servidor): relaciones y herencia; paquete de marca (logos aprobados, paleta, manual,
 plantillas) compartido por Drive en solo lectura con caducidad manual (`flow_share`, `unshare`). Permisos reales,
 cuando el servidor tenga usuarios.
 
