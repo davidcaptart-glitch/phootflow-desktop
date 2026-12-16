@@ -45,11 +45,28 @@ def _clip(b: np.ndarray, piece: dict) -> np.ndarray | None:
     return r if r[2] - r[0] > 0.5 and r[3] - r[1] > 0.5 else None
 
 
+def _reaches(L: dict, src: dict, M: np.ndarray, piece: dict) -> bool:
+    """¿La capa sobresale de verdad de su pieza hacia `piece`? (alguna esquina, ya llevada, cae dentro de ella)."""
+    c = DZ.corners(L, src)
+    q = (np.c_[c, np.ones(len(c))] @ M.T)[:, :2]
+    o = np.asarray(P.outline(piece), float)
+    path = QPainterPath()
+    path.addPolygon(QPolygonF([QPointF(float(a), float(b)) for a, b in o]))
+    path.closeSubpath()
+    if any(path.contains(QPointF(float(a), float(b))) for a, b in q):
+        return True
+    box = QPainterPath()
+    box.addPolygon(QPolygonF([QPointF(float(a), float(b)) for a, b in q]))
+    box.closeSubpath()
+    return path.intersects(box)
+
+
 def zones(g: dict, pieces: list) -> list[dict]:
     """Zonas de impresión de la prenda: por pieza, las capas visibles que se tocan o están a menos de `ZONE_GAP`
     forman una zona. Ordenadas por pieza (como el patrón) y de arriba abajo."""
     out = []
     order = {p["id"]: i for i, p in enumerate(pieces)}
+    by = {p["id"]: p for p in pieces}
     for piece in pieces:
         mine = [L for L in DZ.layers(g) if L["piece"] == piece["id"] and L.get("visible", True)]
         boxes = []
@@ -57,6 +74,15 @@ def zones(g: dict, pieces: list) -> list[dict]:
             b = _clip(_layer_box(L, piece), piece)
             if b is not None:
                 boxes.append((L["id"], b))
+        wrap = {}                                  # lo que llega de la pieza vecina por una costura (capas con wrap)
+        for L, M in DZ.wraps_into(piece, DZ.layers(g), pieces):
+            b0 = _layer_box(L, by[L["piece"]])
+            c = np.array([[b0[0], b0[1], 1], [b0[2], b0[1], 1], [b0[2], b0[3], 1], [b0[0], b0[3], 1.0]]) @ M.T
+            b = _clip(np.r_[c[:, :2].min(axis=0), c[:, :2].max(axis=0)], piece)
+            if b is not None and _reaches(L, by[L["piece"]], M, piece):
+                boxes.append((L["id"], b))
+                wrap[L["id"]] = M
+                mine.append(L)
         # unir cajas cercanas (unión de conjuntos sencilla: son pocas)
         groups = [[lid] for lid, _ in boxes]
         gb = [b.copy() for _, b in boxes]
@@ -77,12 +103,14 @@ def zones(g: dict, pieces: list) -> list[dict]:
                     break
         idx = sorted(range(len(gb)), key=lambda k: -gb[k][3])
         names = {L["id"]: L["name"] for L in mine}
+        stack = {L["id"]: i for i, L in enumerate(DZ.layers(g))}
         for n, k in enumerate(idx, 1):
-            lids = [L["id"] for L in mine if L["id"] in groups[k]]          # en el orden de la pila
+            lids = sorted({x for x in groups[k]}, key=lambda x: stack[x])   # en el orden de la pila
             label = piece["name"] + (f" {n}" if len(idx) > 1 else "")
+            zw = {x: wrap[x].tolist() for x in lids if x in wrap}
             out.append({"id": f"{piece['id']}-{n}", "piece": piece["id"], "name": label,
                         "detail": ", ".join(names[x] for x in lids[:3]) + ("…" if len(lids) > 3 else ""),
-                        "bbox": [float(v) for v in gb[k]], "layers": lids})
+                        "bbox": [float(v) for v in gb[k]], "layers": lids, **({"wrap": zw} if zw else {})})
     out.sort(key=lambda z: (order.get(z["piece"], 99), -z["bbox"][3]))
     return out
 
@@ -151,8 +179,10 @@ def render_zone(g: dict, piece: dict, z: dict, dpi: float = DPI) -> QImage:
     clip.addPolygon(QPolygonF([QPointF(float(a), float(b)) for a, b in dev]))
     clip.closeSubpath()
     p.setClipPath(clip)
-    ls = [L for L in DZ.layers(g) if L["id"] in z["layers"]]
-    DZ.paint_layers(p, ls, D, ppm, piece=piece)
+    wrap = z.get("wrap") or {}
+    for L in [L for L in DZ.layers(g) if L["id"] in z["layers"]]:
+        M = np.asarray(wrap[L["id"]], float) if L["id"] in wrap else None
+        DZ.paint_layers(p, [L], D if M is None else D @ M, ppm, piece=piece)
     p.end()
     img = img.convertToFormat(QImage.Format_RGBA8888)
     # recortar al contenido

@@ -660,6 +660,11 @@ class FashionView(QWidget):
         self.c_flip = UI.chip("Voltear en horizontal")
         self.c_flip.clicked.connect(lambda on: self._layer_set("flip_h", bool(on), "Voltear"))
         sv.addWidget(self.c_flip)
+        self.c_wrap = UI.chip("Seguir por las costuras")
+        self.c_wrap.setToolTip("Lo que sobresale por un costado, un hombro o el bajo de la manga sigue en la pieza de "
+                               "al lado, como si la prenda estuviera cosida")
+        self.c_wrap.clicked.connect(lambda on: self._layer_set("wrap", bool(on), "Seguir por las costuras"))
+        sv.addWidget(self.c_wrap)
         av.addWidget(sec)
 
         sec, sv = UI.section("Ayudas")
@@ -1614,6 +1619,8 @@ class FashionView(QWidget):
         self.size_lbl.setText(txt)
         self.opac.setValue(int(round(L.get("opacity", 1.0) * 100)))
         self.c_flip.setChecked(bool(L.get("flip_h")))
+        self.c_wrap.setChecked(bool(L.get("wrap")))
+        self.c_wrap.setEnabled(L["type"] != "trim")
         self.b_back.setVisible(L["piece"] == "front" and any(p["id"] == "back" for p in pcs))
         self.b_twin.setVisible(L["piece"] in DZ.MIRROR and any(p["id"] == DZ.MIRROR[L["piece"]] for p in pcs))
         self.b_trim.setVisible(L["type"] == "image")
@@ -1645,10 +1652,13 @@ class FashionView(QWidget):
             return
         last = getattr(self, "_live_piece", {}).get(lid, L["piece"])
         self._dirty_art |= {L["piece"], last}
-        for i in self._sel_ids():                 # el resto del conjunto se movió con ella
+        pcs = self.pieces_of(g)
+        for i in self._sel_ids() + [lid]:         # el resto del conjunto se movió con ella
             o = DZ.find(g, i)
             if o is not None:
-                self._dirty_art.add(o["piece"])
+                self._dirty_art |= DZ.affected_pieces(o, pcs)
+        if L.get("wrap"):                         # venía de otra pieza: su vecina también cambia
+            self._dirty_art |= DZ.affected_pieces(dict(L, piece=last), pcs)
         self._live_piece = {lid: L["piece"]}
         if final:
             self._live_piece = {}

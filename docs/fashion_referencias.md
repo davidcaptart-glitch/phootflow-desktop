@@ -143,7 +143,8 @@ ficha técnica, el arte nunca se rasteriza para siempre, y no se dice «listo pa
 - **Fase 5 («Enviar a DTF»):** cada zona con arte (capas cercanas de una pieza) sale como PNG transparente a tamaño
   real y 300 ppp, compuesta desde las capas y recortada a la costura, y entra por referencia en un trabajo de WS-DTF
   nuevo o abierto, con su posición respecto al escote; reenviar actualiza el diseño sin duplicarlo. Espejo, tinta
-  blanca, planchas y preflight son de DTF. Pendiente: estampado que cruza piezas y SVG/PDF cuando todo es vectorial.
+  blanca, planchas y preflight son de DTF. Lo que cruza un costado sale
+  también en la zona de la pieza vecina (`zone["wrap"]`). Pendiente: SVG/PDF cuando todo es vectorial.
 - **Fase 6 (móvil):** Fashion › Móvil › «Exportar la prenda para el móvil…» escribe un `.pfgarment` con la prenda
   ya caída, su arte capa a capa (cada una en su marco, para moverla sin repintarla) y las combinaciones; PhootFlow Pro
   lo abre en «Moda» (3D con el mismo sombreado, girar y pellizcar, vistas; piezas abajo; hojas de Color, Lavado,
@@ -154,4 +155,7 @@ ficha técnica, el arte nunca se rasteriza para siempre, y no se dice «listo pa
 - Fase 2, flecos hechos: deshacer agrupado (escribir en un campo o mover con las flechas = un paso mientras sigue el
   foco, `GroupedHistory`) y varias capas a la vez (Ctrl/Mayús en el lienzo y en la lista; se mueven, escalan y giran
   alrededor de la principal con `DZ.snapshot_many`/`transform_many`; ocultar, bloquear y quitar actúan sobre todas).
-  Pendiente: colocar a lo largo de una costura (estampado que cruza piezas).
+  Estampado que cruza piezas: «Seguir por las costuras» (`L["wrap"]`) lleva lo que sobresale por un costado, un
+  hombro o el bajo de la manga a la pieza de al lado (`DZ.seam_pairs`, solo costuras rectas; `seam_transform` cose
+  el inicio de un borde con el final del otro), en el lienzo, el 3D y DTF. La sisa y la capucha (curvas) no; el
+  visor del móvil aún no lo pinta.

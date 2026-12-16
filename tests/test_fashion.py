@@ -1124,3 +1124,46 @@ class Gobos(unittest.TestCase):
                     gain.append(spot.pixelColor(x, y).lightness() - base.pixelColor(x, y).lightness())
         self.assertTrue(gain)
         self.assertGreater(sum(gain) / len(gain), 10, "el charco de luz del foco se ve sobre el fondo oscuro")
+
+
+class WrapAcrossSeams(unittest.TestCase):
+    """Fleco de la fase 2: un arte que pasa por el costado sigue en la espalda (y sale en su zona de DTF)."""
+
+    def test_art_follows_the_side_seam(self):
+        _qapp()
+        import fashion_design as DZ
+        import fashion_dtf as FX
+        import fashion_pattern as P
+        d = CAT["tee-classic"]
+        pcs = FG.pieces(d, "M")
+        by = {p["id"]: p for p in pcs}
+        side = np.asarray(P.edge(by["front"], "side_r"), float)
+        x_side, y_mid = float(side[:, 0].mean()), float(side[:, 1].mean())
+        g = {}
+        L = DZ.add_layer(g, DZ.new_layer("shape", "front", x=x_side, y=y_mid, w=120.0, h=80.0, color="#C8102E"))
+        self.assertIsNone(DZ.art_textures(g, pcs)["back"], "sin «seguir», la espalda no lleva nada")
+        self.assertEqual([z["piece"] for z in FX.zones(g, pcs)], ["front"])
+        L["wrap"] = True
+        self.assertEqual(DZ.affected_pieces(L, pcs), {"front", "back"})
+        tex = DZ.art_textures(g, pcs)
+        img, rect = tex["back"]
+        # lo que sobresale del costado derecho del delantero cae junto al costado izquierdo de la espalda
+        bs = np.asarray(P.edge(by["back"], "side_l"), float)
+        ppm = img.width() / (rect[2] - rect[0])
+        px = int((float(bs[:, 0].mean()) + 20.0 * np.sign(-float(bs[:, 0].mean())) - rect[0]) * ppm)
+        py = int((rect[3] - y_mid) * ppm)
+        self.assertGreater(img.pixelColor(px, py).alpha(), 200)
+        zs = FX.zones(g, pcs)
+        self.assertEqual(sorted(z["piece"] for z in zs), ["back", "front"])
+        zb = next(z for z in zs if z["piece"] == "back")
+        self.assertIn(L["id"], zb["wrap"])
+        out = FX.render_zone(g, by["back"], zb, 100)
+        self.assertGreater(out.width(), 5)
+        w_back = zb["bbox"][2] - zb["bbox"][0]
+        zf = next(z for z in zs if z["piece"] == "front")
+        FX.render_zone(g, by["front"], zf, 100)
+        w_front = zf["bbox"][2] - zf["bbox"][0]
+        self.assertAlmostEqual(w_back + w_front, 120.0, delta=4.0, msg="las dos mitades suman el ancho")
+        self.assertIn(("sleeve_l", "under_r", "sleeve_l", "under_l"), DZ.seam_pairs(pcs))
+        hood = FG.pieces(CAT["hoodie"], "M")
+        self.assertFalse([s for s in DZ.seam_pairs(hood) if s[1] == "seam"], "la costura curva de la capucha no")

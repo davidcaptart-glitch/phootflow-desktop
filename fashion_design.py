@@ -918,11 +918,82 @@ def size_text(L: dict) -> str:
     return f"{L['w'] / 10:.1f} × {height_mm(L) / 10:.1f} cm".replace(".", ",")
 
 
-def render_piece(piece: dict, ls: list, ppm: float = PPM_VIEW) -> tuple[QImage, tuple] | None:
+# ------------------------------------------------------------------ arte que sigue por las costuras
+# Una capa con `wrap` sigue al otro lado de las costuras rectas de su pieza: lo que sobresale de un costado aparece en
+# la espalda, lo de un hombro en el otro lado y lo de la costura bajo el brazo en el otro borde de la manga. Cada pieza
+# se ve desde fuera y antihoraria, así que los bordes cosidos van en sentido contrario: el extremo inicial de uno se
+# cose con el final del otro. La sisa y la copa (curvas de largo distinto) no se cruzan.
+SEAMS_2D = [("front", "side_r", "back", "side_l"), ("front", "side_l", "back", "side_r"),
+            ("front", "shoulder_r", "back", "shoulder_l"), ("front", "shoulder_l", "back", "shoulder_r")]
+
+
+STRAIGHT_MM = 3.0       # un borde «recto» no se separa más que esto de la línea entre sus extremos
+
+
+def _straight(piece: dict, name: str) -> bool:
+    e = np.asarray(P.edge(piece, name), float)
+    d = e[-1] - e[0]
+    L = float(np.hypot(*d))
+    return L > 1e-6 and float(np.abs((e - e[0]) @ np.array([-d[1], d[0]]) / L).max()) <= STRAIGHT_MM
+
+
+def seam_pairs(pieces: list) -> list[tuple[str, str, str, str]]:
+    """Costuras rectas entre bordes de las piezas que hay: costados, hombros y bajo brazo de cada manga (las curvas,
+    como el centro de la capucha, no: se doblarían)."""
+    by = {p["id"]: p for p in pieces}
+    names = {pid: {n for n, _e in p.get("edges", [])} for pid, p in by.items()}
+    out = [s for s in SEAMS_2D if s[0] in by and s[2] in by and s[1] in names[s[0]] and s[3] in names[s[2]]]
+    out += [(pid, "under_r", pid, "under_l") for pid in by if {"under_r", "under_l"} <= names[pid]]
+    return [s for s in out if _straight(by[s[0]], s[1]) and _straight(by[s[2]], s[3])]
+
+
+def seam_transform(a: dict, ea: str, b: dict, eb: str) -> np.ndarray:
+    """Afín 3×3 rígida: mm de la pieza `a` → mm de la pieza `b`, con el borde `ea` cosido al `eb` (el inicio de uno con
+    el final del otro). Lo que en `a` queda fuera de `ea` cae dentro de `b`."""
+    pa, pb = np.asarray(P.edge(a, ea), float), np.asarray(P.edge(b, eb), float)
+    a0, a1, b0, b1 = pa[0], pa[-1], pb[-1], pb[0]
+    da, db = a1 - a0, b1 - b0
+    ang = math.atan2(db[1], db[0]) - math.atan2(da[1], da[0])
+    c, s_ = math.cos(ang), math.sin(ang)
+    R = np.array([[c, -s_], [s_, c]])
+    M = np.eye(3)
+    M[:2, :2] = R
+    M[:2, 2] = b0 - R @ a0
+    return M
+
+
+def wraps_into(piece: dict, ls: list, pieces: list) -> list[tuple[dict, np.ndarray]]:
+    """[(capa, afín mm de su pieza → mm de `piece`)] de las capas con `wrap` que pasan a `piece` por una costura."""
+    by = {p["id"]: p for p in pieces}
+    out = []
+    for L in ls:
+        if not L.get("wrap") or not L.get("visible", True) or L["type"] == "trim" or L["piece"] not in by:
+            continue
+        for pa, ea, pb, eb in seam_pairs(pieces):
+            for src, es, dst, ed in ((pa, ea, pb, eb), (pb, eb, pa, ea)):
+                if src == L["piece"] and dst == piece["id"]:
+                    out.append((L, seam_transform(by[src], es, by[dst], ed)))
+    return out
+
+
+def affected_pieces(L: dict, pieces: list) -> set:
+    """Piezas cuya textura cambia si cambia la capa (la suya y, con `wrap`, las del otro lado de sus costuras)."""
+    out = {L["piece"]}
+    if L.get("wrap"):
+        for pa, _ea, pb, _eb in seam_pairs(pieces):
+            if L["piece"] in (pa, pb):
+                out |= {pa, pb}
+    return out
+
+
+def render_piece(piece: dict, ls: list, ppm: float = PPM_VIEW,
+                 pieces: list | None = None) -> tuple[QImage, tuple] | None:
     """Textura del arte de una pieza (RGBA, recortada a su contorno) y su rectángulo en mm (x0, y0, x1, y1).
-    Fila 0 de la imagen = y1 (arriba del patrón). None si la pieza no tiene capas visibles."""
+    Fila 0 de la imagen = y1 (arriba del patrón). None si la pieza no tiene capas visibles. Con `pieces`, también lo
+    que le llega por las costuras de las capas con `wrap` de las piezas vecinas."""
     mine = [L for L in ls if L["piece"] == piece["id"] and L.get("visible", True)]
-    if not mine:
+    incoming = wraps_into(piece, ls, pieces) if pieces else []
+    if not mine and not incoming:
         return None
     x0, y0, x1, y1 = piece_rect(piece)
     W = max(4, int(math.ceil((x1 - x0) * ppm)))
@@ -939,7 +1010,10 @@ def render_piece(piece: dict, ls: list, ppm: float = PPM_VIEW) -> tuple[QImage, 
     clip.closeSubpath()
     # el arte llega hasta el borde de corte (un poco más: el margen de costura queda dentro)
     p.setClipPath(_expand(clip, 2.0 * ppm))
-    paint_layers(p, mine, D, ppm, piece=piece)
+    order = {L["id"]: i for i, L in enumerate(ls)}
+    jobs = [(order[L["id"]], L, None) for L in mine] + [(order[L["id"]], L, M) for L, M in incoming]
+    for _i, L, M in sorted(jobs, key=lambda j: j[0]):          # el orden de la pila, venga de donde venga
+        paint_layers(p, [L], D if M is None else D @ M, ppm, piece=piece)
     p.end()
     return img, (x0, y0, x1, y1)
 
@@ -957,7 +1031,7 @@ def art_textures(g: dict, pieces: list, ppm: float = PPM_VIEW, only: set | None 
     for p in pieces:
         if only is not None and p["id"] not in only:
             continue
-        r = render_piece(p, ls, ppm)
+        r = render_piece(p, ls, ppm, pieces)
         out[p["id"]] = r
     return out
 
