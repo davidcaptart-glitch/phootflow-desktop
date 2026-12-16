@@ -20,6 +20,7 @@ import numpy as np
 
 import engine as E
 import luts as L
+import night_fx as NF
 import styles as S
 
 # ------------------------------------------------------------------ controles
@@ -88,13 +89,15 @@ DEFAULTS.update({"masks": [], "bw_style": "Editorial", "bw": False, "crop": [0.0
 # definitiva (no en la rápida) y se aplica al exportar, sobre el revelado y antes del desenfoque, el LUT y el B/N.
 AI_CTRLS = [("ai_amount", "Intensidad", 0, 100, 1, 60)]
 AI_KEYS = ("ai", "ai_detail", "ai_faces", "ai_light", "ai_amount")
+# Grano orgánico y película/óptica (night_fx): sin tocarlos, el revelado es el de siempre
+DEFAULTS.update(NF.DEFAULTS)
 DEFAULTS.update({"ai": False, "ai_detail": True, "ai_faces": True, "ai_light": False, "ai_amount": 60})
 
 
 _AI_CACHE: dict = {}
 # lo que va DESPUÉS de la IA en el revelado: cambiarlo no obliga a repetirla
-_AI_AFTER = ("lut", "bw", "splash", "vignette", "grain", "angle", "crop", "bokeh", "speed", "blur", "rating", "flag",
-             "_")
+_AI_AFTER = ("lut", "bw", "splash", "vignette", "grain", "halation", "bloom", "glow_", "chroma_ab", "film_age",
+             "film_texture", "angle", "crop", "bokeh", "speed", "blur", "rating", "flag", "_")
 
 
 def ai_stage(y: np.ndarray, s: dict, key: str = "") -> np.ndarray:
@@ -429,7 +432,7 @@ def detail_stage(y: np.ndarray, s: dict) -> np.ndarray:
     return y
 
 
-def effects_stage(y: np.ndarray, s: dict, seed: int = 0) -> np.ndarray:
+def effects_stage(y: np.ndarray, s: dict, seed: int = 0, key: str = "") -> np.ndarray:
     h, w = y.shape[:2]
     if s["vignette"]:
         yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
@@ -437,11 +440,14 @@ def effects_stage(y: np.ndarray, s: dict, seed: int = 0) -> np.ndarray:
         f = 1 + (s["vignette"] / 100.0) * 0.8 * _smooth(r, 0.35, 1.0)
         y = np.clip(y * f[..., None], 0, 1)
     if s["grain"]:
-        rng = np.random.default_rng(seed)
-        g = cv2.GaussianBlur(rng.standard_normal((h, w)).astype(np.float32), (0, 0), 0.7 * max(h, w) / 2048 + 0.3)
-        g /= g.std() + 1e-6
-        lum = 0.2126 * y[..., 0] + 0.7152 * y[..., 1] + 0.0722 * y[..., 2]
-        y = np.clip(y + (g * 0.04 * s["grain"] / 100.0 * (1 - np.abs(lum - 0.5) * 1.2))[..., None], 0, 1)
+        mask = None
+        mi = int(s.get("grain_mask", -1) if s.get("grain_mask") is not None else -1)
+        if 0 <= mi < len(s.get("masks") or []):     # grano solo donde marca una máscara de Studio
+            import masks as M
+            mask = M.build(s["masks"][mi], y, key)
+        y = NF.grain_stage(y, s, seed, mask)
+    if (s.get("film_texture") or "none") != "none":  # polvo, arañazos, fugas de luz… (night_fx), encima de todo
+        y = NF.texture_stage(y, s, seed)
     return y
 
 
@@ -550,6 +556,8 @@ def render(lin: np.ndarray, s: dict, seed: int = 0, crop: bool = True, key: str 
     `ai`: aplicar «Mejorar con IA» si está activo en `s` (lento: vista definitiva y exportar)."""
     import masks as M
     s = dict(DEFAULTS, **s)
+    if NF.flash_active(s):  # flash simulado y recuperación de luces del sujeto (night_fx), sobre el lineal
+        lin = NF.flash_stage(lin, s, key)
     y = tone_stage(lin, s)
     y = presence_stage(y, s)
     y = color_stage(y, s)
@@ -560,6 +568,8 @@ def render(lin: np.ndarray, s: dict, seed: int = 0, crop: bool = True, key: str 
         y = ai_stage(y, s, key)
     if s.get("bokeh") or s.get("speed"):
         y = blur_stage(y, s, key)
+    if NF.is_active(s):  # óptica y película (night_fx): aberración, halation, bloom, película caducada
+        y = NF.film_stage(y, s, seed)
     if s.get("lut"):
         try:
             y = L.apply(y, s["lut"], s.get("lut_strength", 100) / 100.0)
@@ -569,7 +579,7 @@ def render(lin: np.ndarray, s: dict, seed: int = 0, crop: bool = True, key: str 
         y = splash_stage(y, s, seed, key, view=bool(s.get("_splash_view")))
     elif s["bw"]:
         y = E.bw_editorial(y, seed=seed, style=s.get("bw_style") or "Editorial")
-    y = effects_stage(y, s, seed)
+    y = effects_stage(y, s, seed, key)
     if show_mask is not None and 0 <= show_mask < len(s.get("masks") or []):
         y = M.overlay(M.build(s["masks"][show_mask], y, key), y)
     if s["angle"]:

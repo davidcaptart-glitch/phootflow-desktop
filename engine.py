@@ -1745,12 +1745,9 @@ def bw_editorial(rgb: np.ndarray, seed: int = 0, style: str = "Editorial") -> np
         yy, xx = np.ogrid[0:h, 0:w]
         r = np.hypot((xx - w / 2) / (w / 2), (yy - h / 2) / (h / 2)) / math.sqrt(2)
         y = y * (1 - p["vignette"] * np.clip((r - 0.35) / 0.65, 0, 1) ** 2)
-    if p["grain"]:
-        rng = np.random.default_rng(seed)
-        g = rng.standard_normal((h, w)).astype(np.float32)
-        g = cv2.GaussianBlur(g, (0, 0), (0.6 + 0.0002 * max(h, w)) * p["grain_size"])
-        g /= g.std() + 1e-6
-        y = y + g * p["grain"] * (0.35 + np.clip(mid, 0, 1))
+    if p["grain"]:  # el grano común (night_fx), el mismo de siempre
+        import night_fx as NF
+        y = NF.bw_classic(y, p["grain"], p["grain_size"], mid, seed)
     y = np.clip(y, 0, 1).astype(np.float32)
     out = np.repeat(y[..., None], 3, axis=2)
     if any(p["tone_sh"]) or any(p["tone_hi"]):

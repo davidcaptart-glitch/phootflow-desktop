@@ -914,6 +914,36 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   cielo `sky_mask`/`replace_sky`, `interior`) y `RP.dark_candidates`/`run_lighting`: «composite» solo si se cambió
   el cielo. Vista
   con `workspaces/view_kit.py`. Pruebas en `tests/test_realestate.py`.
+- `nightlife/` + `workspaces/photo_sessions.py` — **NIGHTLIFE STUDIO** (WS-NIGHTLIFE: complemento de PF-PHO,
+  incluido en PF-ALL, `vendible = false`, en `CATALOGO_V1` y la 003; exige events + studio + edits; flow y graphics
+  opcionales). Auditoría, 5 decisiones y fases N1–N9 en `docs/nightlife_studio_arquitectura.md` (no limpiar la noche:
+  flash directo, grano y sombras son decisiones creativas; menores = marca manual, sin estimar edades con IA; los
+  looks serán ajustes de Studio por foto). Fase N1 hecha: `nightlife/model.py` (evento `.pfnight`: 14 tipos
+  `EVENT_TYPES`, fecha y fin —`valid_date`, fin antes del inicio se vacía—, recinto, promotor, organizador,
+  fotógrafos, etiquetas, artistas con papel `ROLES` y franja HH:MM, horario `sorted_schedule` —antes de las 12 va
+  después de medianoche—, `privacy` private/minors, `galleries`/`deliveries` guardados para N7; `pipeline` con
+  look/galería/entrega «no disponible»), `nightlife/store.py` (`ProjectStore` en `%APPDATA%\PhootFlow\nightlife`) y
+  `nightlife/view.py` (`NightlifeView`: Panel, Evento, Fotos; Look, Galerías y Presets se ven pero no se pulsan;
+  «Abrir en EVENTS» con `Shell.open_session_file`). Común y sin Qt, `workspaces/photo_sessions.py`: sesiones de
+  Events **por referencia** (`link`, sin repetir carpeta; `stats` lee `analisis.json`, `revision.json` —`keep` no
+  va en la caché— y `exportadas.txt`; carpeta perdida = aviso) e `import_photos` que **copia** desde la tarjeta
+  (`.part` + `os.replace`, salta lo idéntico, renombra -2 con su `.xmp`, nunca mueve ni borra; carpetas ocultas y
+  `.phootflow` fuera). Pruebas en `tests/test_nightlife.py`.
+  Fase N2: `night_fx.py` (sin Qt) = **el único grano de PhootFlow** y los efectos de película y óptica. Los tres
+  granos de antes (Studio `studio_classic`, B/N de Events `bw_classic`, «Granulado» de Edits `cell_grain`) dan lo
+  mismo bit a bit (pruebas contra copias del código viejo). Grano «orgánico» (`grain_model`): racimos, color aparte,
+  respuesta sombras/medios/luces, máscara de Studio (`grain_mask`). `film_stage` antes del LUT: aberración lateral
+  (`chroma_ab`), halation y bloom (luces por el canal más alto, resplandor a ≤ 1024 px) y película caducada
+  (`film_age`). En Studio: `DEFAULTS` + `NF.DEFAULTS` (sin tocarlos, el revelado de siempre), sección «Grano y
+  película» en Detalle, `_AI_AFTER` y grupo «Efectos» de `propagate`. Pruebas en `tests/test_night_fx.py`.
+  Fase N3: flash **simulado** (`NF.flash`, 7 `FLASH_MODES`) sobre el lineal antes del tono (`flash_stage` en
+  `SE.render`): sujeto de `bokeh.subject_lowres` (vista con la exposición subida, `_detect_view`) y caída con
+  `bokeh.depth_map`; aplanado solo en el sujeto, sombra arrojada que nunca cae sobre él, cono, color, focos encendidos.
+  `recover_highlights` (`hl_recover`): solo el sujeto, nunca las fuentes de luz pequeñas. 8 `TEXTURES`
+  (`film_texture`, con el ruido de `fx_engine`; campos suaves a ≤ 1024 px con `_field`). `night_looks.py` (sin Qt):
+  12 `COLORS` y 15 `PRESETS` como ajustes parciales de Studio, combinables por `GROUPS` (cada grupo que trae va
+  completo, `group_values`; nunca exposición, recorte, valoración ni máscaras); en Studio, grupos «Noche» y «Noche ·
+  Color» de presets y controles en la sección «Flash, grano y película».
 - `engraving/` — **ENGRAVING STUDIO** (WS-ENGRAVING, `vendible = false`, sin compatibles ni inclusión en PF-ALL hasta
   que David lo apruebe: con un token v2 no se entra; con el v1, sí). Grabado y marcaje láser sobre Vector; máquina de
   referencia: **láser de diodo GRBL**. Auditoría, decisiones y fases en `docs/engraving_studio_arquitectura.md`.

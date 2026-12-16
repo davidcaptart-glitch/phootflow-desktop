@@ -3970,6 +3970,29 @@ def selftest() -> int:
         sh._entitlements = lambda: EN.Entitlements(None)
         sh.apply_rights()
         assert not any(b.property("locked") for b in sh.env_btn.values())
+        # NIGHTLIFE STUDIO: evento con una sesión importada por copia (el origen no se toca) y su recuento
+        import nightlife.model as NLM
+        import nightlife.store as NLS
+        sh.switch("ws:nightlife")
+        nv = sh.stack.currentWidget()
+        assert sh.env == "ws:nightlife" and nv is sh._ws_views()["ws:nightlife"]
+        nv.cfg = os.path.join(d, "cfg")
+        nv.qs = QSettings(os.path.join(d, "nightlife.ini"), QSettings.IniFormat)
+        ncard = os.path.join(d, "tarjeta", "DCIM", "100MSDCF")
+        os.makedirs(ncard)
+        for nn in ("DSC0001", "DSC0002"):
+            Image.fromarray(np.full((40, 60, 3), 30, np.uint8)).save(os.path.join(ncard, nn + ".jpg"))
+        nev = NLM.new_event("Noche de prueba", "concert", "2026-12-31")
+        NLM.add_artist(nev, "DJ de prueba", "dj", "23:30", "01:00")
+        nrep = NLM.import_photos(os.path.join(d, "tarjeta"), os.path.join(d, "noche"))
+        assert nrep["copied"] == 2 and len(os.listdir(ncard)) == 2
+        NLM.link_session(nev, os.path.join(d, "noche"), photographer="Ana", origin="import")
+        nv._set_doc(nev)
+        nv._set_field("venue.name", "Sala de prueba")
+        nv.save_now()
+        nsaved = NLS.STORE.load(nv.cfg, nev["id"])
+        assert nsaved["venue"]["name"] == "Sala de prueba" and nsaved["artists"][0]["role"] == "dj"
+        assert NLM.totals(nv._stats)["photos"] == 2 and nv.t_sess.rowCount() == 1
         # ENGRAVING STUDIO: pieza a tamaño real, diseño en la VectorView prestada y SVG con medidas en mm
         import engraving.model as EGM
         import engraving.store as EGS

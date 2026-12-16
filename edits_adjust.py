@@ -455,26 +455,10 @@ def dehaze(img, amount):
 
 
 def grain(img, amount, size, rough, color, seed):
-    """Grano de película: más visible en los medios tonos, del mismo aspecto a cualquier resolución."""
-    import cv2
-    if amount <= 0:
-        return img
-    H, W = img.shape[:2]
-    cell = max(0.4, float(size)) * max(H, W) / 3000.0  # píxeles por grano
-    gh, gw = max(2, int(round(H / cell))), max(2, int(round(W / cell)))
-    rng = np.random.default_rng(int(seed))
-    nc = 3 if color > 0 else 1
-    n = rng.standard_normal((gh, gw, nc), dtype=np.float32)
-    soft = 0.6 + (1 - float(rough) / 100.0) * 1.2  # menos rugosidad: grano más redondo
-    n = cv2.GaussianBlur(n, (0, 0), soft).reshape(gh, gw, nc)
-    n /= n.std() + 1e-6
-    g = cv2.resize(n, (W, H), interpolation=cv2.INTER_CUBIC if cell > 1 else cv2.INTER_AREA).reshape(H, W, nc)
-    if nc == 3:
-        mono = g.mean(-1, keepdims=True)
-        g = mono + (g - mono) * (float(color) / 100.0)
-    y = lum(img)[..., None]
-    w = 0.25 + 3.0 * y * (1 - y)
-    return np.clip(img + float(amount) / 100.0 * 0.11 * g * w, 0, 1).astype(np.float32)
+    """Grano de película: más visible en los medios tonos, del mismo aspecto a cualquier resolución.
+    Es el grano común de PhootFlow (`night_fx.cell_grain`)."""
+    import night_fx as NF
+    return NF.cell_grain(img, amount, size, rough, color, seed)
 
 
 def relight(img, p):

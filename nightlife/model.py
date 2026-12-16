@@ -1,0 +1,289 @@
+"""Evento de NIGHTLIFE STUDIO (sin Qt).
+
+Un evento guarda **datos y relaciones**, no fotos: las fotos son sesiones de Events (una carpeta con sus RAW/JPG y
+su salida «Editadas»), enlazadas por su ruta. Enlazar una sesión no copia ni mueve nada. «Importar fotos» sí copia
+(nunca mueve ni borra) desde una tarjeta o carpeta a una carpeta nueva, que queda enlazada.
+
+Enlazar, contar (fotos, analizadas, revisadas, conservadas, exportadas) e importar es común a los workspaces de
+fotografía: `workspaces.photo_sessions`.
+
+`galleries` y `deliveries` (N7) ya están en el formato para que un evento de hoy se abra igual mañana.
+`privacy` lleva desde ya «evento privado» y «hay menores» (marca manual; nunca se estima la edad con IA).
+Diseño: docs/nightlife_studio_arquitectura.md.
+"""
+from __future__ import annotations
+
+import copy
+import os
+import re
+import time
+import uuid
+
+from workspaces import photo_sessions as PS
+
+FORMAT = "phootflow-nightlife"
+VERSION = 1
+EXT = ".pfnight"
+
+EVENT_TYPES = {
+    "club": "Discoteca", "club_night": "Club", "concert": "Concierto", "festival": "Festival", "rave": "Rave",
+    "dj_set": "Sesión de DJ", "electronic": "Música electrónica", "live_music": "Música en directo",
+    "private_party": "Fiesta privada", "corporate": "Evento corporativo nocturno", "beach_club": "Beach club",
+    "afterparty": "Afterparty", "cultural": "Evento cultural", "show": "Actuación o espectáculo",
+}
+DEFAULT_TYPE = "club"
+ROLES = {"artist": "Artista", "dj": "DJ", "band": "Grupo", "host": "Presentador", "performer": "Actuación"}
+
+_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_TIME = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
+
+
+def new_id(prefix: str = "n") -> str:
+    return prefix + uuid.uuid4().hex[:10]
+
+
+def new_event(name: str = "Evento sin título", kind: str = DEFAULT_TYPE, date: str = "") -> dict:
+    now = time.time()
+    return normalize({"format": FORMAT, "version": VERSION, "id": new_id("ne"), "name": name, "created": now,
+                      "modified": now, "type": kind, "date": date or time.strftime("%Y-%m-%d")})
+
+
+# ------------------------------------------------------------------ saneado
+def _num(v, default=None):
+    try:
+        v = float(v)
+    except (TypeError, ValueError):
+        return default
+    return default if v != v else v
+
+
+def _text(v, limit: int = 200) -> str:
+    return str(v or "").strip()[:limit]
+
+
+def _date(v) -> str:
+    v = _text(v, 10)
+    if not _DATE.match(v):
+        return ""
+    try:
+        time.strptime(v, "%Y-%m-%d")
+    except ValueError:
+        return ""
+    return v
+
+
+def valid_date(v) -> bool:
+    """¿Es una fecha real AAAA-MM-DD?"""
+    return bool(v) and _date(v) == v
+
+
+def _time(v) -> str:
+    v = _text(v, 5)
+    return v if _TIME.match(v) else ""
+
+
+def _id(v, prefix: str) -> str:
+    return v if isinstance(v, str) and re.fullmatch(r"[A-Za-z0-9_-]{3,40}", v) else new_id(prefix)
+
+
+def _artist(a) -> dict | None:
+    if not isinstance(a, dict) or not _text(a.get("name")):
+        return None
+    return {"id": _id(a.get("id"), "a"), "name": _text(a.get("name"), 120),
+            "role": a.get("role") if a.get("role") in ROLES else "artist",
+            "start": _time(a.get("start")), "end": _time(a.get("end")), "stage": _text(a.get("stage"), 80),
+            "notes": _text(a.get("notes"), 2000)}
+
+
+def _slot(s) -> dict | None:
+    if not isinstance(s, dict) or not (_text(s.get("label")) or _time(s.get("start"))):
+        return None
+    return {"id": _id(s.get("id"), "h"), "label": _text(s.get("label"), 120), "start": _time(s.get("start")),
+            "end": _time(s.get("end")), "stage": _text(s.get("stage"), 80)}
+
+
+def normalize(doc: dict) -> dict:
+    """Completa y sanea un evento leído de disco (o recién creado). No inventa ni borra sesiones."""
+    if not isinstance(doc, dict) or doc.get("format") not in (None, FORMAT):
+        raise ValueError("No es un evento de NIGHTLIFE STUDIO.")
+    if int(_num(doc.get("version"), VERSION)) > VERSION:
+        raise ValueError("Este evento es de una versión más nueva de PhootFlow. Actualiza para abrirlo.")
+    d = copy.deepcopy(doc)
+    d["format"], d["version"] = FORMAT, VERSION
+    d["id"] = _id(d.get("id"), "ne")
+    d["name"] = _text(d.get("name"), 120) or "Evento sin título"
+    now = time.time()
+    d["created"] = _num(d.get("created"), now)
+    d["modified"] = _num(d.get("modified"), d["created"])
+    d["type"] = d.get("type") if d.get("type") in EVENT_TYPES else DEFAULT_TYPE
+    d["date"] = _date(d.get("date"))
+    d["end_date"] = _date(d.get("end_date"))
+    if d["end_date"] and d["date"] and d["end_date"] < d["date"]:
+        d["end_date"] = ""
+    v = d.get("venue") if isinstance(d.get("venue"), dict) else {}
+    d["venue"] = {"name": _text(v.get("name"), 120), "room": _text(v.get("room"), 120),
+                  "location": _text(v.get("location"), 200)}
+    for k in ("promoter", "organizer"):
+        d[k] = _text(d.get(k), 120)
+    d["photographers"] = [p for p in (_text(x, 120) for x in d.get("photographers") or []) if p]
+    d["tags"] = sorted({t for t in (_text(x, 40).lower() for x in d.get("tags") or []) if t})
+    seen: set = set()
+
+    def uniq(items):
+        out = []
+        for x in items:
+            if x and x["id"] not in seen:
+                seen.add(x["id"])
+                out.append(x)
+        return out
+
+    d["artists"] = uniq(_artist(a) for a in d.get("artists") or [])
+    d["schedule"] = uniq(_slot(s) for s in d.get("schedule") or [])
+    sessions, folders = [], set()
+    for s in d.get("sessions") or []:
+        s = PS.clean(s)
+        if s and s["id"] not in seen and os.path.normcase(s["folder"]) not in folders:
+            seen.add(s["id"])
+            folders.add(os.path.normcase(s["folder"]))
+            sessions.append(s)
+    d["sessions"] = sessions
+    p = d.get("privacy") if isinstance(d.get("privacy"), dict) else {}
+    d["privacy"] = {"private": bool(p.get("private", False)), "minors": bool(p.get("minors", False)),
+                    "notes": str(p.get("notes") or "")[:2000]}
+    for k in ("galleries", "deliveries"):
+        d[k] = [x for x in d.get(k) or [] if isinstance(x, dict)]
+    d["notes"] = str(d.get("notes") or "")[:20000]   # sin recortar espacios: se escribe tecla a tecla
+    return d
+
+
+# ------------------------------------------------------------------ artistas y horario
+def _find(items: list, iid: str) -> dict | None:
+    return next((x for x in items if x["id"] == iid), None)
+
+
+def add_artist(doc: dict, name: str, role: str = "artist", start: str = "", end: str = "", stage: str = "") -> dict:
+    a = _artist({"name": name, "role": role, "start": start, "end": end, "stage": stage})
+    if a is None:
+        raise ValueError("El artista necesita un nombre.")
+    doc["artists"].append(a)
+    return a
+
+
+def add_slot(doc: dict, label: str, start: str = "", end: str = "", stage: str = "") -> dict:
+    s = _slot({"label": label, "start": start, "end": end, "stage": stage})
+    if s is None:
+        raise ValueError("La franja necesita un nombre o una hora.")
+    doc["schedule"].append(s)
+    return s
+
+
+def set_item(doc: dict, key: str, iid: str, **fields) -> dict:
+    """Cambia un artista (`key`="artists") o una franja («schedule»), saneando como al leer."""
+    x = _find(doc[key], iid)
+    if x is None:
+        raise KeyError(iid)
+    new = (_artist if key == "artists" else _slot)(dict(x, **fields))
+    if new is None:
+        raise ValueError("Falta el nombre.")
+    x.clear()
+    x.update(new)
+    return x
+
+
+def remove_item(doc: dict, key: str, iid: str) -> bool:
+    x = _find(doc[key], iid)
+    if x is None:
+        return False
+    doc[key].remove(x)
+    return True
+
+
+def sorted_schedule(doc: dict) -> list[dict]:
+    """Franjas por hora; las de después de medianoche (antes de las 12:00) van al final, como en una noche."""
+    def key(s):
+        t = s["start"]
+        if not t:
+            return (2, "")
+        return (1 if t < "12:00" else 0, t)
+    return sorted(doc["schedule"], key=key)
+
+
+# ------------------------------------------------------------------ sesiones de Events (workspaces.photo_sessions)
+def session(doc: dict, sid: str) -> dict | None:
+    return _find(doc["sessions"], sid)
+
+
+def link_session(doc: dict, folder: str, label: str = "", photographer: str = "", out: str = "",
+                 origin: str = "link") -> dict:
+    """Enlaza una carpeta de sesión (no se copia ni se toca). Si ya estaba enlazada devuelve la que había."""
+    s = PS.link(doc["sessions"], folder, label=label, photographer=photographer, out=out, origin=origin)
+    if photographer and photographer not in doc["photographers"]:
+        doc["photographers"].append(photographer)
+    return s
+
+
+def unlink_session(doc: dict, sid: str) -> bool:
+    """Quita el enlace. Las fotos y lo editado siguen en su carpeta."""
+    return remove_item(doc, "sessions", sid)
+
+
+session_stats = PS.stats
+totals = PS.totals
+import_photos = PS.import_photos
+
+
+def import_folder_name(doc: dict, label: str = "") -> str:
+    """Nombre de carpeta para importar: «2026-12-15 Nombre del evento[ - etiqueta]» sin caracteres prohibidos."""
+    name = " ".join(x for x in (doc["date"], doc["name"]) if x)
+    if label:
+        name += " - " + label
+    return re.sub(r'[<>:"/\\|?*\x00-\x1f]+', "", name).strip(" .") or "Evento"
+
+
+# ------------------------------------------------------------------ estado del flujo
+STEPS = (("event", "Evento"), ("photos", "Fotos"), ("analysis", "Análisis"), ("look", "Look nocturno"),
+         ("export", "Exportación"), ("delivery", "Galería y entrega"))
+AVAILABLE = {"event", "photos", "analysis", "export"}   # los demás llegan en N2–N7
+
+
+def pipeline(doc: dict, stats: list[dict] | None = None) -> list[dict]:
+    """Estado real de cada paso: «done», «next» (lo siguiente que toca), «todo» o «unavailable»."""
+    t = totals(stats if stats is not None else [session_stats(s) for s in doc["sessions"]])
+    done = {"event": bool(doc["name"] and (doc["date"] or doc["venue"]["name"])),
+            "photos": t["photos"] > 0, "analysis": t["analyzed"] > 0, "look": False,
+            "export": t["exported"] > 0, "delivery": bool(doc["deliveries"])}
+    detail = {"event": " · ".join(x for x in (doc["date"], doc["venue"]["name"]) if x) or "Pon la fecha o el recinto",
+              "photos": f"{t['photos']} foto(s) en {t['sessions']} sesión(es)" if t["photos"]
+              else "Importa o enlaza una sesión",
+              "analysis": f"{t['analyzed']} analizada(s)" + (f", {t['kept']} conservada(s)" if t["kept"] else "")
+              if t["analyzed"]
+              else "Abre la sesión en EVENTS",
+              "look": "Llega con el motor nocturno", "export": f"{t['exported']} exportada(s)" if t["exported"]
+              else "Exporta desde EVENTS", "delivery": "Llega con las galerías"}
+    out, nxt = [], False
+    for key, label in STEPS:
+        if done[key]:
+            state = "done"
+        elif key not in AVAILABLE:
+            state = "unavailable"
+        elif not nxt:
+            state, nxt = "next", True
+        else:
+            state = "todo"
+        out.append({"key": key, "label": label, "state": state, "detail": detail[key]})
+    return out
+
+
+def summary(doc: dict) -> dict:
+    """Lo que enseña la lista de eventos (sin leer las sesiones)."""
+    return {"type": doc["type"], "date": doc["date"], "venue": doc["venue"]["name"], "sessions": len(doc["sessions"]),
+            "artists": len(doc["artists"])}
+
+
+def search(rows: list[dict], text: str) -> list[dict]:
+    """Filtra la lista de eventos por nombre, recinto, tipo o fecha."""
+    t = text.strip().lower()
+    if not t:
+        return rows
+    return [r for r in rows if t in " ".join(str(r.get(k, "")) for k in ("name", "venue", "date")).lower()
+            or t in EVENT_TYPES.get(r.get("type"), "").lower()]

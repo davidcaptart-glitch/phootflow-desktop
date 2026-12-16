@@ -1,0 +1,841 @@
+"""NIGHTLIFE STUDIO: la ventana del espacio (Qt). Lógica en nightlife/model, nightlife/store y
+workspaces/photo_sessions. Hecha con el kit común de los workspaces (`workspaces/view_kit.py`,
+docs/estilo_comun.md §2): sin QSS ni colores propios; el color del espacio solo está en el logo de la cabecera.
+
+Secciones (docs/nightlife_studio_arquitectura.md). Las que aún no existen salen del catálogo (`add_planned`) con
+candado y «Próximamente»:
+- Panel: los pasos del flujo con su estado real, el resumen de fotos y la lista de eventos (buscar, abrir, nuevo).
+- Evento: tipo, fechas, recinto, promotor, organizador, fotógrafos, artistas y DJs con su franja, horario de la
+  noche, privacidad (evento privado, hay menores) y notas.
+- Fotos: las sesiones de Events del evento. «Importar fotos» copia desde una tarjeta o carpeta (nunca mueve ni
+  borra); «Enlazar» añade una carpeta que ya existe; «Abrir en EVENTS» la analiza, revisa y exporta como siempre.
+- Looks, selección, galerías, entregas y presets: fases siguientes (los looks ya están en Studio, `night_looks`).
+"""
+from __future__ import annotations
+
+import os
+import time
+
+from PySide6.QtCore import QSettings, Qt, QThread, QTimer, QUrl, Signal
+from PySide6.QtGui import QDesktopServices, QKeySequence, QShortcut
+from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QFileDialog, QFormLayout, QHBoxLayout,
+                               QHeaderView, QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMenu,
+                               QMessageBox, QPlainTextEdit, QProgressDialog, QPushButton, QTableWidget,
+                               QTableWidgetItem, QToolButton, QVBoxLayout, QWidget)
+
+import flow_history as FH
+import icons as I
+import nightlife.model as NM
+import ui as UI
+from nightlife.store import STORE
+from workspaces import photo_sessions as PS
+from workspaces import view_kit as VK
+
+APP = "PhootFlow"
+TITLE = "NIGHTLIFE STUDIO"
+SESSION_COLS = ("Sesión", "Fotógrafo/a", "Fotos", "Analizadas", "Conservadas", "Exportadas", "Carpeta")
+
+
+def _label(text: str, kind: str = "") -> QLabel:
+    lab = QLabel(text)
+    if kind:
+        lab.setObjectName(kind)
+    lab.setWordWrap(True)
+    return lab
+
+
+def _split(text: str) -> list[str]:
+    return [x.strip() for x in text.replace(";", ",").split(",") if x.strip()]
+
+
+def _buttons(*specs) -> QHBoxLayout:
+    """Fila de botones secundarios: (texto, icono, función, ayuda)."""
+    row = QHBoxLayout()
+    for text, icon, fn, tip in specs:
+        b = VK.button(text, "ghost", icon, tip)
+        b.clicked.connect(fn)
+        row.addWidget(b)
+    row.addStretch(1)
+    return row
+
+
+class _ImportThread(QThread):
+    """Copia en segundo plano (miles de RAW tardan minutos): `photo_sessions.import_photos`."""
+    progress = Signal(int, int)
+
+    def __init__(self, sources, dest):
+        super().__init__()
+        self.sources, self.dest = sources, dest
+        self.report: dict | None = None
+        self.error = ""
+        self._cancel = False
+
+    def cancel(self):
+        self._cancel = True
+
+    def run(self):
+        try:
+            self.report = PS.import_photos(self.sources, self.dest, progress=lambda a, b: self.progress.emit(a, b),
+                                           cancel=lambda: self._cancel)
+        except OSError as e:
+            self.error = str(e)
+
+
+class NightlifeView(QWidget):
+    def __init__(self, cfg_dir: str, host=None):
+        super().__init__()
+        self.cfg = cfg_dir
+        self.host = host
+        self.qs = QSettings(APP, APP)
+        self.doc: dict | None = None
+        self.hist: FH.History | None = None
+        self._loading = False
+        self._stats: list[dict] = []
+        self._thread: _ImportThread | None = None
+        self.save_timer = QTimer(self, singleShot=True, interval=1200, timeout=self.save_now)
+
+        v = QVBoxLayout(self)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.setSpacing(0)
+        self.frame = VK.WorkspaceFrame("nightlife")
+        v.addWidget(self.frame)
+        self._topbar()
+        self.nav, self.pages = self.frame.nav, self.frame.pages
+        self.frame.add_page("panel", "Panel", "party", self._panel_page())
+        self.frame.add_page("event", "Evento", "info", self._event_page())
+        self.frame.add_page("photos", "Fotos", "image", self._photos_page())
+        self.frame.add_planned()
+        self.frame.pageChanged.connect(self._go)
+        for seq, fn in ((QKeySequence.Undo, self.undo), (QKeySequence.Redo, self.redo),
+                        (QKeySequence("Ctrl+Shift+Z"), self.redo), (QKeySequence.Save, self.save_version)):
+            QShortcut(seq, self, fn, context=Qt.WidgetWithChildrenShortcut)
+        self.frame.go("panel")
+        self._refresh_all()
+        QTimer.singleShot(0, self._open_last)
+
+    # ------------------------------------------------------------------ construcción
+    def _topbar(self) -> None:
+        """Cabecera del kit: eventos, nombre editable, estado de guardado, deshacer y rehacer."""
+        fr = self.frame
+        b = UI.icon_button("folder", "Eventos: nuevo, abrir, duplicar, eliminar, versiones")
+        b.setPopupMode(QToolButton.InstantPopup)
+        m = QMenu(b)
+        m.addAction(I.icon("plus", 16), "Nuevo evento", self.new_event)
+        m.addAction(I.icon("open", 16), "Abrir un archivo de evento…", self.open_file)
+        m.addAction("Duplicar este evento (sin sus sesiones)", self.duplicate_event)
+        m.addSeparator()
+        m.addAction(I.icon("save", 16), "Guardar versión con nombre…  (Ctrl+S)", self.save_version)
+        m.addAction(I.icon("refresh", 16), "Volver a una versión…", self.open_versions)
+        m.addSeparator()
+        m.addAction(I.icon("trash", 16), "Eliminar este evento (a la papelera)", self.delete_event)
+        m.addAction("Recuperar un evento eliminado…", self.restore_deleted)
+        b.setMenu(m)
+        fr.header_left(b)
+        self.name = QLineEdit()
+        self.name.setObjectName("wsTitle")
+        self.name.setMinimumWidth(280)
+        self.name.setToolTip("Nombre del evento")
+        self.name.setPlaceholderText("Sin evento abierto")
+        self.name.editingFinished.connect(lambda: self.doc and self._set(
+            "name", self.name.text().strip() or self.doc["name"], "Cambiar el nombre"))
+        fr.header_left(self.name)
+        self.saved_lbl = _label("", "faint")
+        self.saved_lbl.setWordWrap(False)
+        fr.header_left(self.saved_lbl)
+        self.b_undo = UI.icon_button("undo", "Deshacer (Ctrl+Z)")
+        self.b_undo.clicked.connect(self.undo)
+        self.b_redo = UI.icon_button("redo", "Rehacer (Ctrl+Y)")
+        self.b_redo.clicked.connect(self.redo)
+        fr.header_right(self.b_undo)
+        fr.header_right(self.b_redo)
+
+    def _panel_page(self) -> QWidget:
+        page = VK.Page(TITLE, "La noche entera: recinto, artistas, horario y las sesiones de cada fotógrafo.")
+        self.p_page = page
+        self.p_title, self.p_meta = page.h1, page.sub
+        b_new = page.primary("  Nuevo evento", "plus")
+        b_new.clicked.connect(self.new_event)
+        main, side = page.row("Estado", "Eventos", stretches=(3, 2))
+        self.steps_row = QHBoxLayout()
+        self.steps_row.setSpacing(6)
+        main.add(self.steps_row)
+        self.p_summary = _label("", "muted")
+        main.add(self.p_summary)
+        self.p_warn = VK.note("", "warn")
+        main.add(self.p_warn)
+        self.p_actions = QWidget()
+        acts = _buttons(
+            ("  Importar fotos…", "down", self.import_photos,
+             "Copia las fotos de una tarjeta o carpeta a una carpeta nueva del evento (no borra nada)"),
+            ("  Enlazar una sesión…", "folder", self.link_session,
+             "Añade una carpeta de sesión que ya tienes (no se copia ni se toca)"),
+            ("  Ficha del evento", "info", lambda: self.show_section("event"), ""))
+        acts.setContentsMargins(0, 10, 0, 0)
+        self.p_actions.setLayout(acts)
+        main.add(self.p_actions)
+        self.p_empty = VK.note("Todavía no hay ningún evento abierto. Un evento reúne la noche entera: recinto, "
+                               "artistas y DJs, horario y las sesiones de fotos de cada fotógrafo. Las fotos se "
+                               "analizan, revisan y exportan en EVENTS, como siempre; aquí se organizan.", "empty")
+        main.add(self.p_empty)
+        main.lay.addStretch(1)
+        self.search = QLineEdit()
+        self.search.setPlaceholderText("Buscar por nombre, recinto, tipo o fecha")
+        self.search.setClearButtonEnabled(True)
+        self.search.textChanged.connect(lambda _: self._fill_events())
+        side.add(self.search)
+        self.ev_list = QListWidget()
+        self.ev_list.setObjectName("list")
+        self.ev_list.itemDoubleClicked.connect(lambda it: self.open_event(it.data(Qt.UserRole)))
+        side.add(self.ev_list, 1)
+        side.add(_buttons(("Abrir", "open", lambda: self.ev_list.currentItem() and
+                           self.open_event(self.ev_list.currentItem().data(Qt.UserRole)), ""),
+                          ("Nuevo", "plus", self.new_event, "")))
+        return page
+
+    def _event_page(self) -> QWidget:
+        page = VK.Page("Evento", "La ficha de la noche: lo que sirve para nombrar sesiones, galerías y entregas.")
+        card = page.card("Ficha del evento")
+        f = QFormLayout()
+        self.e_type = QComboBox()
+        for k, name in NM.EVENT_TYPES.items():
+            self.e_type.addItem(name, k)
+        self.e_type.activated.connect(lambda _: self._set("type", self.e_type.currentData(), "Cambiar el tipo"))
+        f.addRow("Tipo", self.e_type)
+        self.fields: dict[str, QLineEdit] = {}
+        for key, label, hint in (("date", "Fecha", "AAAA-MM-DD"), ("end_date", "Termina", "AAAA-MM-DD (si dura más de un día)"),
+                                 ("venue.name", "Recinto", "Sala, club o recinto"), ("venue.room", "Sala o escenario", ""),
+                                 ("venue.location", "Ubicación", "Ciudad o dirección"),
+                                 ("promoter", "Promotor", ""), ("organizer", "Organizador", ""),
+                                 ("photographers", "Fotógrafos", "Separados por comas"),
+                                 ("tags", "Etiquetas", "Separadas por comas")):
+            e = QLineEdit()
+            e.setPlaceholderText(hint)
+            e.editingFinished.connect(lambda key=key, e=e: self._set_field(key, e.text()))
+            self.fields[key] = e
+            f.addRow(label, e)
+        card.add(f)
+        self.e_warn = VK.note("", "warn")
+        card.add(self.e_warn)
+
+        card = page.card("Artistas y DJs")
+        self.t_art = self._table(("Nombre", "Papel", "Empieza", "Termina", "Escenario"))
+        self.t_art.itemChanged.connect(lambda it: self._table_edit("artists", self.t_art, it))
+        card.add(self.t_art)
+        card.add(_buttons(("  Añadir artista o DJ", "plus", self.add_artist, ""),
+                          ("  Quitar", "trash", lambda: self._remove_row("artists", self.t_art, "Quitar el artista"),
+                           "")))
+
+        card = page.card("Horario de la noche")
+        self.t_sched = self._table(("Franja", "Empieza", "Termina", "Escenario"))
+        self.t_sched.itemChanged.connect(lambda it: self._table_edit("schedule", self.t_sched, it))
+        card.add(self.t_sched)
+        card.add(_buttons(("  Añadir franja", "plus", self.add_slot, ""),
+                          ("  Quitar", "trash", lambda: self._remove_row("schedule", self.t_sched, "Quitar la franja"),
+                           "")))
+
+        card = page.card("Privacidad")
+        self.c_private = QCheckBox("Evento privado (las fotos no se publican sin permiso)")
+        self.c_private.toggled.connect(lambda on: self._set("privacy.private", on, "Evento privado"))
+        self.c_minors = QCheckBox("Hay menores en el evento (se marca a mano; PhootFlow no estima edades)")
+        self.c_minors.toggled.connect(lambda on: self._set("privacy.minors", on, "Hay menores"))
+        card.add(self.c_private)
+        card.add(self.c_minors)
+        card = page.card("Notas")
+        self.e_notes = QPlainTextEdit()
+        self.e_notes.setPlaceholderText("Acreditación, accesos, restricciones del recinto o del artista, contactos…")
+        self.e_notes.setMaximumHeight(140)
+        self.e_notes.textChanged.connect(lambda: self._set("notes", self.e_notes.toPlainText(), "Notas", "notes"))
+        card.add(self.e_notes)
+        return page
+
+    def _table(self, cols) -> QTableWidget:
+        t = QTableWidget(0, len(cols))
+        t.setHorizontalHeaderLabels(cols)
+        t.verticalHeader().setVisible(False)
+        t.setSelectionBehavior(QAbstractItemView.SelectRows)
+        t.setSelectionMode(QAbstractItemView.SingleSelection)
+        t.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
+        t.setMinimumHeight(150)
+        return t
+
+    def _photos_page(self) -> QWidget:
+        page = VK.Page("Fotos", "Cada sesión es una carpeta de EVENTS (una por fotógrafo o por parte de la noche). "
+                                "Enlazarla no copia ni mueve nada; importar copia desde la tarjeta y nunca borra el "
+                                "origen. El análisis, la revisión y la exportación se hacen en EVENTS.")
+        b = page.primary("  Importar fotos…", "down", "Copiar desde una tarjeta o carpeta")
+        b.clicked.connect(self.import_photos)
+        card = page.card("Sesiones de fotos", 1)
+        self.t_sess = QTableWidget(0, len(SESSION_COLS))
+        self.t_sess.setHorizontalHeaderLabels(SESSION_COLS)
+        self.t_sess.verticalHeader().setVisible(False)
+        self.t_sess.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.t_sess.setSelectionMode(QAbstractItemView.SingleSelection)
+        self.t_sess.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.t_sess.horizontalHeader().setSectionResizeMode(len(SESSION_COLS) - 1, QHeaderView.Stretch)
+        self.t_sess.setMinimumHeight(240)
+        self.t_sess.doubleClicked.connect(lambda _: self.open_in_events())
+        card.add(self.t_sess, 1)
+        self.s_total = _label("", "muted")
+        card.add(self.s_total)
+        card.add(_buttons(
+            ("  Enlazar carpeta…", "folder", self.link_session, "Una sesión que ya está en el disco"),
+            ("  Abrir en EVENTS", "open", self.open_in_events, "Analizar, revisar y exportar"),
+            ("  Ver carpeta", "folder", self.reveal_session, ""),
+            ("  Quitar enlace", "trash", self.unlink_session, "Las fotos siguen en su carpeta"),
+            ("  Actualizar", "refresh", self._refresh_photos, "")))
+        return page
+
+    # ------------------------------------------------------------------ navegación
+    def _go(self, key: str) -> None:
+        if key in ("panel", "photos"):
+            self._refresh_stats()
+
+    def show_section(self, key: str) -> None:
+        self.frame.go(key if key in self.frame.keys() else "panel")
+
+    # ------------------------------------------------------------------ eventos
+    def _open_last(self) -> None:
+        if self.doc is not None:
+            return
+        last = self.qs.value("nightlife/last", "")
+        if last in {p["id"] for p in STORE.list_projects(self.cfg)}:
+            self.open_event(last)
+        else:
+            self._fill_events()
+
+    def _set_doc(self, doc: dict | None) -> None:
+        self.doc = doc
+        self.hist = FH.History(doc) if doc is not None else None
+        if doc is not None:
+            self.qs.setValue("nightlife/last", doc["id"])
+        self._stats = []
+        self._refresh_stats(redraw=False)
+        self._refresh_all()
+
+    def new_event(self) -> None:
+        self.save_now()
+        name, ok = QInputDialog.getText(self, "Nuevo evento", "Nombre del evento:", text="Evento sin título")
+        if not ok:
+            return
+        types = list(NM.EVENT_TYPES.values())
+        kind, ok = QInputDialog.getItem(self, "Nuevo evento", "Tipo de evento:", types, 0, False)
+        if not ok:
+            return
+        doc = NM.new_event(name.strip() or "Evento sin título", list(NM.EVENT_TYPES)[types.index(kind)])
+        STORE.save(self.cfg, doc)
+        self._set_doc(doc)
+        self.show_section("event")
+
+    def open_event(self, pid: str) -> None:
+        if not pid:
+            return
+        self.save_now()
+        try:
+            doc = STORE.load(self.cfg, pid)
+        except (OSError, ValueError) as e:
+            QMessageBox.warning(self, TITLE, f"No se pudo abrir el evento:\n{e}")
+            return
+        rec = STORE.recovery(self.cfg, pid)
+        if rec is not None:
+            r = QMessageBox.question(self, TITLE, "Este evento tiene cambios que no se llegaron a guardar "
+                                     "(PhootFlow se cerró antes). ¿Recuperarlos?")
+            if r == QMessageBox.Yes:
+                doc = rec
+            STORE.discard_recovery(self.cfg, pid)
+        self._set_doc(doc)
+        if rec is not None and doc is rec:
+            self._changed("Recuperar cambios")
+
+    def open_path(self, path: str) -> bool:
+        """Abrir un .pfnight (doble clic o «Abrir un archivo»). Si no está en la biblioteca se importa."""
+        try:
+            doc = STORE.import_file(self.cfg, path)
+        except (OSError, ValueError) as e:
+            QMessageBox.warning(self, TITLE, f"No se pudo abrir el archivo:\n{e}")
+            return False
+        self.open_event(doc["id"])
+        return True
+
+    def open_file(self) -> None:
+        p, _ = QFileDialog.getOpenFileName(self, "Abrir evento", "", f"Eventos nocturnos (*{NM.EXT})")
+        if p:
+            self.open_path(p)
+
+    def duplicate_event(self) -> None:
+        """Para la misma sala otra noche: se copian ficha, artistas y horario; las sesiones no (son otras fotos)."""
+        if not self.doc:
+            return
+        self.save_now()
+        self._set_doc(STORE.duplicate(self.cfg, self.doc, clean=lambda d: d.update(sessions=[], galleries=[],
+                                                                                   deliveries=[])))
+
+    def delete_event(self) -> None:
+        if not self.doc:
+            return
+        r = QMessageBox.question(self, TITLE, f"¿Mover «{self.doc['name']}» a la papelera de NIGHTLIFE STUDIO? "
+                                 "Se puede recuperar desde el menú de eventos. Las fotos de sus sesiones no se tocan.")
+        if r != QMessageBox.Yes:
+            return
+        self.save_timer.stop()
+        STORE.save(self.cfg, self.doc, version=False)
+        STORE.delete(self.cfg, self.doc["id"])
+        self.qs.remove("nightlife/last")
+        self._set_doc(None)
+        self.show_section("panel")
+
+    def restore_deleted(self) -> None:
+        items = STORE.deleted_projects(self.cfg)
+        if not items:
+            QMessageBox.information(self, TITLE, "La papelera de NIGHTLIFE STUDIO está vacía.")
+            return
+        names = [f"{r['name']}  ·  {time.strftime('%d/%m/%Y %H:%M', time.localtime(r['deleted']))}" for r in items]
+        choice, ok = QInputDialog.getItem(self, "Recuperar evento", "Evento eliminado:", names, 0, False)
+        if not ok:
+            return
+        r = items[names.index(choice)]
+        try:
+            STORE.restore_deleted(self.cfg, r["folder"])
+        except (OSError, ValueError) as e:
+            QMessageBox.warning(self, TITLE, str(e))
+            return
+        self.open_event(r["id"])
+
+    def save_version(self) -> None:
+        if not self.doc:
+            return
+        label, ok = QInputDialog.getText(self, "Guardar versión", "Nombre de la versión:")
+        if ok:
+            self.save_now()
+            STORE.snapshot(self.cfg, self.doc, label.strip())
+            self.saved_lbl.setText("Versión guardada")
+
+    def open_versions(self) -> None:
+        if not self.doc:
+            return
+        vs = STORE.versions(self.cfg, self.doc["id"])
+        if not vs:
+            QMessageBox.information(self, TITLE, "Este evento todavía no tiene versiones guardadas.")
+            return
+        names = [time.strftime("%d/%m/%Y %H:%M", time.localtime(x["when"])) + (f"  ·  {x['label']}" if x["label"]
+                                                                                 else "") for x in vs]
+        choice, ok = QInputDialog.getItem(self, "Volver a una versión", "Versión:", names, 0, False)
+        if not ok:
+            return
+        self.save_now()
+        STORE.snapshot(self.cfg, self.doc, "Antes de volver a una versión")
+        doc = STORE.restore_version(vs[names.index(choice)]["path"])
+        doc["id"] = self.doc["id"]
+        self.doc.clear()
+        self.doc.update(doc)
+        self._changed("Volver a una versión")
+        self._refresh_all()
+
+    # ------------------------------------------------------------------ cambios, deshacer, guardar
+    def _changed(self, label: str, key: str | None = None) -> None:
+        if self.doc is None or self.hist is None:
+            return
+        if self.hist.commit(self.doc, label, key):
+            self.saved_lbl.setText("Cambios sin guardar…")
+            self.save_timer.start()
+        self._refresh_actions()
+
+    def undo(self) -> None:
+        self._swap(self.hist.undo() if self.hist else None)
+
+    def redo(self) -> None:
+        self._swap(self.hist.redo() if self.hist else None)
+
+    def _swap(self, doc: dict | None) -> None:
+        if doc is None:
+            return
+        self.doc.clear()
+        self.doc.update(NM.normalize(doc))
+        self.save_timer.start()
+        self._refresh_stats(redraw=False)
+        self._refresh_all()
+
+    def save_now(self) -> None:
+        self.save_timer.stop()
+        if self.doc is None or self.hist is None or not self.hist.dirty():
+            return
+        try:
+            STORE.save(self.cfg, self.doc)
+            self.hist.mark_saved()
+            self.saved_lbl.setText("Guardado " + time.strftime("%H:%M"))
+        except OSError as e:
+            STORE.autosave(self.cfg, self.doc)
+            self.saved_lbl.setText(f"No se pudo guardar: {e}")
+
+    def shutdown(self) -> None:
+        if self._thread is not None:
+            self._thread.cancel()
+            self._thread.wait(5000)
+        self.save_now()
+
+    # ------------------------------------------------------------------ ficha
+    def _set(self, path: str, value, label: str, key: str | None = None) -> None:
+        """Cambia `path` («venue.name», «privacy.minors»…) y pasa el evento por `normalize` (lo inválido se limpia)."""
+        if self._loading or self.doc is None:
+            return
+        *parents, last = path.split(".")
+        target = self.doc
+        for p in parents:
+            target = target[p]
+        if target.get(last) == value:
+            return
+        target[last] = value
+        clean = NM.normalize(self.doc)
+        self.doc.clear()
+        self.doc.update(clean)
+        self._changed(label, key or path)
+        if path != "notes":
+            self._refresh_all()
+
+    def _set_field(self, key: str, text: str) -> None:
+        if key in ("photographers", "tags"):
+            value = _split(text)
+        else:
+            value = text.strip()
+        if key in ("date", "end_date") and value:
+            start = value if key == "date" else self.doc["date"]
+            end = value if key == "end_date" else self.doc["end_date"]
+            if not NM.valid_date(value) or (start and end and end < start):
+                self.e_warn.setText("La fecha tiene que ser AAAA-MM-DD (y la de fin, igual o posterior). "
+                                    "Se queda la que había.")
+                self.fields[key].setText(self.doc[key])
+                return
+        self.e_warn.setText("")
+        label = {"date": "Cambiar la fecha", "end_date": "Cambiar la fecha de fin"}.get(key, "Cambiar la ficha")
+        self._set(key, value, label)
+
+    def add_artist(self) -> None:
+        if not self.doc:
+            return
+        name, ok = QInputDialog.getText(self, "Artista o DJ", "Nombre:")
+        if not ok or not name.strip():
+            return
+        roles = list(NM.ROLES.values())
+        role, ok = QInputDialog.getItem(self, "Artista o DJ", "Papel:", roles, 1, False)
+        if not ok:
+            return
+        NM.add_artist(self.doc, name.strip(), list(NM.ROLES)[roles.index(role)])
+        self._changed("Añadir artista")
+        self._refresh_event()
+        self._refresh_panel()
+
+    def add_slot(self) -> None:
+        if not self.doc:
+            return
+        label, ok = QInputDialog.getText(self, "Franja del horario", "Nombre (apertura, warm-up, cabeza de cartel…):")
+        if not ok or not label.strip():
+            return
+        NM.add_slot(self.doc, label.strip())
+        self._changed("Añadir franja")
+        self._refresh_event()
+
+    def _remove_row(self, coll: str, table: QTableWidget, label: str) -> None:
+        r = table.currentRow()
+        if self.doc is None or r < 0:
+            return
+        iid = table.item(r, 0).data(Qt.UserRole)
+        if NM.remove_item(self.doc, coll, iid):
+            self._changed(label)
+            self._refresh_event()
+
+    def _table_edit(self, coll: str, table: QTableWidget, it: QTableWidgetItem) -> None:
+        if self._loading or self.doc is None:
+            return
+        iid = table.item(it.row(), 0).data(Qt.UserRole)
+        keys = ("name", None, "start", "end", "stage") if coll == "artists" else ("label", "start", "end", "stage")
+        k = keys[it.column()]
+        if k is None:
+            return
+        try:
+            NM.set_item(self.doc, coll, iid, **{k: it.text().strip()})
+        except (KeyError, ValueError):
+            pass
+        self._changed("Cambiar " + ("el artista" if coll == "artists" else "el horario"), f"{coll}.{iid}.{k}")
+        QTimer.singleShot(0, self._refresh_event)   # vuelve a pintar con lo saneado (horas no válidas = vacías)
+
+    def _set_role(self, iid: str, role: str) -> None:
+        if self._loading or self.doc is None:
+            return
+        NM.set_item(self.doc, "artists", iid, role=role)
+        self._changed("Cambiar el papel")
+
+    # ------------------------------------------------------------------ fotos
+    def _cur_session(self) -> dict | None:
+        r = self.t_sess.currentRow()
+        if self.doc is None or r < 0 or r >= len(self.doc["sessions"]):
+            return None
+        return self.doc["sessions"][r]
+
+    def _ask_photographer(self) -> tuple[str, bool]:
+        names = self.doc["photographers"] or [""]
+        p, ok = QInputDialog.getItem(self, "Fotógrafo/a", "¿Quién hizo estas fotos? (puede quedar vacío)",
+                                     names, 0, True)
+        return p.strip(), ok
+
+    def link_session(self) -> None:
+        if not self.doc:
+            return
+        d = QFileDialog.getExistingDirectory(self, "Carpeta de la sesión", self.qs.value("nightlife/dir", ""))
+        if not d:
+            return
+        who, ok = self._ask_photographer()
+        if not ok:
+            return
+        try:
+            NM.link_session(self.doc, d, photographer=who)
+        except ValueError as e:
+            QMessageBox.warning(self, TITLE, str(e))
+            return
+        self.qs.setValue("nightlife/dir", os.path.dirname(d))
+        self._changed("Enlazar una sesión")
+        self._refresh_stats()
+        self.show_section("photos")
+
+    def import_photos(self) -> None:
+        if not self.doc or self._thread is not None:
+            return
+        src = QFileDialog.getExistingDirectory(self, "¿De dónde se importan? (tarjeta o carpeta)", "")
+        if not src:
+            return
+        base = QFileDialog.getExistingDirectory(self, "¿Dónde se guarda la carpeta del evento?",
+                                                self.qs.value("nightlife/dir", ""))
+        if not base:
+            return
+        who, ok = self._ask_photographer()
+        if not ok:
+            return
+        n = len(PS.import_candidates(src))
+        if not n:
+            QMessageBox.information(self, TITLE, "No hay fotos en esa carpeta.")
+            return
+        dest = os.path.join(base, NM.import_folder_name(self.doc, who))
+        if os.path.normcase(os.path.abspath(dest)).startswith(os.path.normcase(os.path.abspath(src)) + os.sep):
+            QMessageBox.warning(self, TITLE, "La carpeta de destino no puede estar dentro de la de origen.")
+            return
+        self.qs.setValue("nightlife/dir", base)
+        dlg = QProgressDialog(f"Copiando {n} archivo(s) a\n{dest}", "Cancelar", 0, n, self)
+        dlg.setWindowTitle("Importar fotos")
+        dlg.setWindowModality(Qt.WindowModal)
+        dlg.setMinimumDuration(300)
+        th = _ImportThread(src, dest)
+        self._thread = th
+        th.progress.connect(lambda a, b: dlg.setValue(a))
+        dlg.canceled.connect(th.cancel)
+        th.finished.connect(lambda: self._import_done(th, dlg, dest, who))
+        th.start()
+
+    def _import_done(self, th: _ImportThread, dlg: QProgressDialog, dest: str, who: str) -> None:
+        self._thread = None
+        dlg.close()
+        rep = th.report
+        if th.error or rep is None:
+            QMessageBox.warning(self, TITLE, f"No se pudo importar:\n{th.error}")
+            return
+        if self.doc is not None and (rep["copied"] or rep["skipped"]) and os.path.isdir(dest):
+            NM.link_session(self.doc, dest, photographer=who, origin="import")
+            self._changed("Importar fotos")
+        msg = f"Copiadas: {rep['copied']}  ·  ya estaban: {rep['skipped']}"
+        if rep["renamed"]:
+            msg += f"  ·  con otro nombre (ya había otra con el mismo): {rep['renamed']}"
+        if rep["errors"]:
+            msg += f"\n\n{len(rep['errors'])} con error:\n" + "\n".join(rep["errors"][:8])
+        if rep["copied"] + rep["skipped"] < rep["total"] and not rep["errors"]:
+            msg += "\n\nImportación cancelada: lo copiado se queda y se puede seguir importando más tarde."
+        msg += "\n\nLos originales no se han tocado. ¿Abrir ahora la sesión en EVENTS para analizarla?"
+        self._refresh_stats()
+        self.show_section("photos")
+        if QMessageBox.question(self, "Importar fotos", msg) == QMessageBox.Yes:
+            row = next((i for i, s in enumerate(self.doc["sessions"])
+                        if os.path.normcase(s["folder"]) == os.path.normcase(os.path.abspath(dest))), -1)
+            if row >= 0:
+                self.t_sess.selectRow(row)
+                self.open_in_events()
+
+    def open_in_events(self) -> None:
+        s = self._cur_session()
+        if s is None:
+            return
+        if not os.path.isdir(s["folder"]):
+            QMessageBox.warning(self, TITLE, f"No se encuentra la carpeta:\n{s['folder']}")
+            return
+        if self.host is None or not hasattr(self.host, "open_session_file"):
+            return
+        self.save_now()
+        self.host.open_session_file(PS.open_target(s))
+
+    def reveal_session(self) -> None:
+        s = self._cur_session()
+        if s and os.path.isdir(s["folder"]):
+            QDesktopServices.openUrl(QUrl.fromLocalFile(s["folder"]))
+
+    def unlink_session(self) -> None:
+        s = self._cur_session()
+        if s is None:
+            return
+        r = QMessageBox.question(self, TITLE, f"¿Quitar «{s['label']}» del evento? Las fotos y lo editado siguen "
+                                 f"en su carpeta:\n{s['folder']}")
+        if r == QMessageBox.Yes and NM.unlink_session(self.doc, s["id"]):
+            self._changed("Quitar una sesión")
+            self._refresh_stats()
+
+    # ------------------------------------------------------------------ pintar
+    def _refresh_stats(self, redraw: bool = True) -> None:
+        self._stats = [NM.session_stats(s) for s in self.doc["sessions"]] if self.doc else []
+        if redraw:
+            self._refresh_panel()
+            self._refresh_photos(recount=False)
+
+    def _refresh_all(self) -> None:
+        has = self.doc is not None
+        self.name.setEnabled(has)
+        self.name.setText(self.doc["name"] if has else "")
+        if not has:
+            self.saved_lbl.setText("")
+        for key in ("event", "photos"):
+            self.frame.set_enabled(key, has)
+        self._refresh_panel()
+        self._refresh_event()
+        self._refresh_photos(recount=False)
+        self._fill_events()
+        self._refresh_actions()
+
+    def _refresh_actions(self) -> None:
+        self.b_undo.setEnabled(bool(self.hist and self.hist.can_undo()))
+        self.b_redo.setEnabled(bool(self.hist and self.hist.can_redo()))
+        if self.hist:
+            self.b_undo.setToolTip("Deshacer " + self.hist.next_undo().lower() + " (Ctrl+Z)")
+            self.b_redo.setToolTip("Rehacer " + self.hist.next_redo().lower() + " (Ctrl+Y)")
+
+    def _refresh_panel(self) -> None:
+        has = self.doc is not None
+        self.p_actions.setVisible(has)
+        self.p_empty.setVisible(not has)
+        VK.clear_layout(self.steps_row)
+        if not has:
+            self.p_page.set_title(TITLE, "La noche entera: recinto, artistas, horario y las sesiones de cada fotógrafo.")
+            for lab in (self.p_summary, self.p_warn):
+                lab.setText("")
+            self.p_warn.setVisible(False)
+            return
+        d = self.doc
+        when = d["date"] + (f" → {d['end_date']}" if d["end_date"] else "")
+        place = ", ".join(x for x in (d["venue"]["name"], d["venue"]["room"], d["venue"]["location"]) if x)
+        self.p_page.set_title(d["name"], "  ·  ".join(x for x in (NM.EVENT_TYPES[d["type"]], when, place) if x))
+        for i, step in enumerate(NM.pipeline(d, self._stats)):
+            if i:
+                self.steps_row.addWidget(_label("›", "stepLine"))
+            b = QPushButton(("✓ " if step["state"] == "done" else "") + step["label"])
+            b.setObjectName({"done": "stepDone", "next": "stepNext"}.get(step["state"], "step"))
+            b.setEnabled(step["state"] != "unavailable")
+            b.setToolTip(step["detail"])
+            target = {"event": "event", "photos": "photos", "analysis": "photos", "export": "photos"}.get(step["key"])
+            if target:
+                b.clicked.connect(lambda _=False, t=target: self.show_section(t))
+            self.steps_row.addWidget(b)
+        self.steps_row.addStretch(1)
+        t = NM.totals(self._stats)
+        parts = [f"{t['sessions']} sesión(es)", f"{t['photos']} foto(s)"]
+        if t["analyzed"]:
+            parts.append(f"{t['analyzed']} analizada(s)")
+        if t["reviewed"]:
+            parts.append(f"{t['kept']} conservada(s)")
+        if t["exported"]:
+            parts.append(f"{t['exported']} exportada(s)")
+        if d["artists"]:
+            parts.append(f"{len(d['artists'])} artista(s)")
+        self.p_summary.setText("  ·  ".join(parts))
+        warn = []
+        if t["missing"]:
+            warn.append(f"⚠ {t['missing']} sesión(es) con la carpeta movida o desconectada")
+        if d["privacy"]["minors"]:
+            warn.append("Hay menores en el evento: revisa la publicación de cada foto")
+        self.p_warn.setText("\n".join(warn))
+        self.p_warn.setVisible(bool(warn))
+
+    def _refresh_event(self) -> None:
+        if self.doc is None:
+            return
+        self._loading = True
+        d = self.doc
+        self.e_type.setCurrentIndex(max(0, self.e_type.findData(d["type"])))
+        vals = {"date": d["date"], "end_date": d["end_date"], "venue.name": d["venue"]["name"],
+                "venue.room": d["venue"]["room"], "venue.location": d["venue"]["location"],
+                "promoter": d["promoter"], "organizer": d["organizer"],
+                "photographers": ", ".join(d["photographers"]), "tags": ", ".join(d["tags"])}
+        for k, e in self.fields.items():
+            if not e.hasFocus():
+                e.setText(vals[k])
+        self.c_private.setChecked(d["privacy"]["private"])
+        self.c_minors.setChecked(d["privacy"]["minors"])
+        if self.e_notes.toPlainText() != d["notes"]:
+            self.e_notes.setPlainText(d["notes"])
+        self.t_art.setRowCount(0)
+        for a in d["artists"]:
+            r = self.t_art.rowCount()
+            self.t_art.insertRow(r)
+            for c, val in enumerate((a["name"], "", a["start"], a["end"], a["stage"])):
+                it = QTableWidgetItem(val)
+                if c == 0:
+                    it.setData(Qt.UserRole, a["id"])
+                if c == 1:
+                    it.setFlags(it.flags() & ~Qt.ItemIsEditable)
+                self.t_art.setItem(r, c, it)
+            cb = QComboBox()
+            for k, name in NM.ROLES.items():
+                cb.addItem(name, k)
+            cb.setCurrentIndex(max(0, cb.findData(a["role"])))
+            cb.activated.connect(lambda _, cb=cb, iid=a["id"]: self._set_role(iid, cb.currentData()))
+            self.t_art.setCellWidget(r, 1, cb)
+        self.t_sched.setRowCount(0)
+        for s in NM.sorted_schedule(d):
+            r = self.t_sched.rowCount()
+            self.t_sched.insertRow(r)
+            for c, val in enumerate((s["label"], s["start"], s["end"], s["stage"])):
+                it = QTableWidgetItem(val)
+                if c == 0:
+                    it.setData(Qt.UserRole, s["id"])
+                self.t_sched.setItem(r, c, it)
+        self._loading = False
+
+    def _refresh_photos(self, recount: bool = True) -> None:
+        if recount:
+            self._refresh_stats(redraw=False)
+            self._refresh_panel()
+        sessions = self.doc["sessions"] if self.doc else []
+        stats = self._stats if len(self._stats) == len(sessions) else [NM.session_stats(s) for s in sessions]
+        self._stats = stats
+        self.t_sess.setRowCount(0)
+        for s, st in zip(sessions, stats):
+            r = self.t_sess.rowCount()
+            self.t_sess.insertRow(r)
+            kept = str(st["kept"]) if st["reviewed"] else "—"
+            vals = (s["label"], s["photographer"], str(st["photos"]), str(st["analyzed"]), kept,
+                    str(st["exported"]), s["folder"] if st["exists"] else "⚠ no se encuentra: " + s["folder"])
+            for c, val in enumerate(vals):
+                it = QTableWidgetItem(val)
+                if c == 4 and not st["reviewed"]:
+                    it.setToolTip("Se sabe al revisar la sesión en EVENTS")
+                if c == 6:
+                    it.setToolTip(f"Fotos: {s['folder']}\nEditadas: {st['out']}")
+                self.t_sess.setItem(r, c, it)
+        t = NM.totals(stats)
+        self.s_total.setText(f"{t['sessions']} sesión(es) · {t['photos']} foto(s) · {t['analyzed']} analizada(s) · "
+                             f"{t['exported']} exportada(s)" if sessions else
+                             "Sin sesiones todavía: importa las fotos de la tarjeta o enlaza una carpeta.")
+
+    def _fill_events(self) -> None:
+        self.ev_list.clear()
+        rows = NM.search(STORE.list_projects(self.cfg), self.search.text())
+        for p in rows:
+            bits = [x for x in (p.get("date"), NM.EVENT_TYPES.get(p.get("type"), ""), p.get("venue")) if x]
+            it = QListWidgetItem(f"{p['name']}\n{' · '.join(bits)}  ·  {p.get('sessions', 0)} sesión(es)")
+            it.setData(Qt.UserRole, p["id"])
+            if self.doc and p["id"] == self.doc["id"]:
+                f = it.font()
+                f.setBold(True)
+                it.setFont(f)
+            self.ev_list.addItem(it)

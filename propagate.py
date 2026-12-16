@@ -25,7 +25,8 @@ STUDIO_GROUPS: list[tuple[str, str, list[str], bool]] = [
      ["temp", "tint", "vibrance", "saturation"] + [k for k in SE.DEFAULTS if k.startswith("hsl_")]
      + _panel_keys("Gradación de color"), True),
     ("detail", "Detalle: nitidez y ruido", _panel_keys("Detalle"), True),
-    ("effects", "Efectos: viñeta y grano", _panel_keys("Efectos"), True),
+    ("effects", "Efectos: viñeta, grano y película",
+     _panel_keys("Efectos") + list(__import__("night_fx").DEFAULTS), True),
     ("profile", "Perfil, LUT y blanco y negro", ["profile", "lut", "lut_strength", "bw", "bw_style"], True),
     ("splash", "Color selectivo (un color se queda, el resto en B/N)",
      [k for k in SE.DEFAULTS if k.startswith("splash")], False),

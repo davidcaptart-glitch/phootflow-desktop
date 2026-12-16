@@ -513,7 +513,7 @@ class StudioView(QWidget):
         pre = Section("Presets")
         row = QHBoxLayout()
         self.preset_search = QComboBox()
-        self.preset_search.addItems(["Todos", "Mis presets", "LightCraft"])
+        self.preset_search.addItems(["Todos", "Mis presets", "LightCraft", "Noche"])
         self.preset_search.currentIndexChanged.connect(self.reload_presets)
         b_save = _btn("＋", "small", "Guardar los ajustes actuales como preset")
         b_save.setFixedWidth(30)
@@ -759,7 +759,7 @@ class StudioView(QWidget):
         panels = dict(SE.PANELS)
         layout = [("sun", "Luz", ["Básico", "Presencia", "Curva tonal"]),
                   ("palette", "Color", ["_color", "_splash", "_hsl", "Gradación de color"]),
-                  ("detail", "Detalle", ["_ai", "Detalle", "Efectos", "_blur"]),
+                  ("detail", "Detalle", ["_ai", "Detalle", "Efectos", "_film", "_blur"]),
                   ("mask", "Máscaras", ["_masks"]),
                   ("crop", "Recorte y geometría", ["_crop", "Geometría"])]
         self._tab_btns = []
@@ -774,6 +774,8 @@ class StudioView(QWidget):
                     bv.addWidget(self._build_splash())
                 elif t == "_blur":
                     bv.addWidget(self._build_blur())
+                elif t == "_film":
+                    bv.addWidget(self._build_film())
                 elif t == "_ai":
                     bv.addWidget(self._build_ai())
                 elif t == "_color":
@@ -2236,6 +2238,99 @@ class StudioView(QWidget):
             sec.lay.addWidget(r)
         return sec
 
+    def _build_film(self):
+        """Grano y película (night_fx): el tipo de grano y sus ajustes (la cantidad es «Grano» en Efectos), dónde
+        va, y halation, bloom, aberración cromática y película caducada."""
+        import night_fx as NF
+        sec = Section("Flash, grano y película", open_=False)
+        intro = QLabel("Para la noche y el aspecto analógico: no arreglan la foto, la llevan a la película. "
+                       "El flash es una simulación sobre la persona que se detecta. La cantidad de grano es "
+                       "«Grano» en Efectos.")
+        intro.setWordWrap(True)
+        intro.setObjectName("meta")
+        sec.lay.addWidget(intro)
+        row = QHBoxLayout()
+        row.addWidget(QLabel("Flash simulado"))
+        self.flash_mode = QComboBox()
+        for k, v in NF.FLASH_MODES.items():
+            self.flash_mode.addItem(v, k)
+        self.flash_mode.activated.connect(
+            lambda _: (self._set("flash_mode", self.flash_mode.currentData(), True), self._sync_film_ui()))
+        row.addWidget(self.flash_mode, 1)
+        sec.lay.addLayout(row)
+        for c in NF.FLASH_CTRLS:
+            r = SliderRow(*c)
+            r.changed.connect(self._set)
+            self.rows[c[0]] = r
+            sec.lay.addWidget(r)
+        row = QHBoxLayout()
+        row.addWidget(QLabel("Grano"))
+        self.grain_model = QComboBox()
+        for k, v in NF.GRAIN_MODELS.items():
+            self.grain_model.addItem(v, k)
+        self.grain_model.setToolTip("Clásico: el de siempre. Orgánico: grano de película con racimos, color y "
+                                    "respuesta en sombras y luces")
+        self.grain_model.activated.connect(
+            lambda _: (self._set("grain_model", self.grain_model.currentData(), True), self._sync_film_ui()))
+        row.addWidget(self.grain_model, 1)
+        sec.lay.addLayout(row)
+        row = QHBoxLayout()
+        row.addWidget(QLabel("Dónde"))
+        self.grain_mask = QComboBox()
+        self.grain_mask.setToolTip("Toda la foto o solo lo que marca una máscara de la pestaña Máscaras")
+        self.grain_mask.activated.connect(lambda i: self._set("grain_mask", int(i) - 1, True))
+        row.addWidget(self.grain_mask, 1)
+        sec.lay.addLayout(row)
+        for c in NF.GRAIN_CTRLS + NF.FILM_CTRLS:
+            r = SliderRow(*c)
+            r.changed.connect(self._set)
+            self.rows[c[0]] = r
+            sec.lay.addWidget(r)
+        row = QHBoxLayout()
+        row.addWidget(QLabel("Textura"))
+        self.film_texture = QComboBox()
+        for k, v in NF.TEXTURES.items():
+            self.film_texture.addItem(v, k)
+        self.film_texture.activated.connect(
+            lambda _: (self._set("film_texture", self.film_texture.currentData(), True), self._sync_film_ui()))
+        row.addWidget(self.film_texture, 1)
+        sec.lay.addLayout(row)
+        for c in NF.TEXTURE_CTRLS:
+            r = SliderRow(*c)
+            r.changed.connect(self._set)
+            self.rows[c[0]] = r
+            sec.lay.addWidget(r)
+        return sec
+
+    def _sync_film_ui(self):
+        if not hasattr(self, "grain_model"):
+            return
+        import night_fx as NF
+        s = self.cur.settings if self.cur else {}
+        organic = (s.get("grain_model") or "classic") == "organic"
+        self.grain_model.setCurrentIndex(max(0, self.grain_model.findData(s.get("grain_model") or "classic")))
+        self.grain_mask.blockSignals(True)
+        self.grain_mask.clear()
+        self.grain_mask.addItem("Toda la foto")
+        ms = s.get("masks") or []
+        for i, m in enumerate(ms):
+            self.grain_mask.addItem(f"{i + 1}. {m.get('name', 'Máscara')}")
+        mi = int(s.get("grain_mask", -1) if s.get("grain_mask") is not None else -1)
+        self.grain_mask.setCurrentIndex(mi + 1 if 0 <= mi < len(ms) else 0)
+        self.grain_mask.blockSignals(False)
+        self.grain_mask.setEnabled(bool(ms))
+        for c in NF.GRAIN_CTRLS:
+            self.rows[c[0]].setEnabled(organic)
+        fm = s.get("flash_mode") or "none"
+        self.flash_mode.setCurrentIndex(max(0, self.flash_mode.findData(fm)))
+        for c in NF.FLASH_CTRLS:
+            if c[0] != "hl_recover":            # recuperar luces vale también sin flash simulado
+                self.rows[c[0]].setEnabled(fm != "none")
+        self.rows["flash_angle"].setEnabled(fm in ("side", "direct", "front", "overflash", "compact", "snapshot"))
+        tx = s.get("film_texture") or "none"
+        self.film_texture.setCurrentIndex(max(0, self.film_texture.findData(tx)))
+        self.rows["film_texture_amount"].setEnabled(tx != "none")
+
     def _sync_blur_ui(self):
         if not hasattr(self, "blur_subject"):
             return
@@ -2427,6 +2522,7 @@ class StudioView(QWidget):
         self._sync_bw_ui(bool(s.get("bw")))
         self._sync_splash_ui()
         self._sync_blur_ui()
+        self._sync_film_ui()
         self._sync_ai_ui()
         if hasattr(self, "crop_angle"):
             self._sync_angle_rows(float(s.get("angle", 0) or 0))
@@ -2609,6 +2705,10 @@ class StudioView(QWidget):
                 groups.append(("MIS PRESETS", SE.list_presets(self.cfg_dir)))
             if which in (0, 2):
                 groups.append(("LIGHTCRAFT", SE.LIGHTCRAFT_PRESETS))
+            if which in (0, 3):  # looks nocturnos (night_looks): combinables por grupos
+                import night_looks as NL
+                groups.append(("NOCHE", NL.PRESETS))
+                groups.append(("NOCHE · COLOR", {n: NL.color_look(n) for n in NL.COLORS}))
             for title, items in groups:
                 head = QListWidgetItem(title)
                 head.setFlags(Qt.NoItemFlags)
@@ -2628,6 +2728,9 @@ class StudioView(QWidget):
             self.preset_cb.addItem(name, s)
         for name, s in SE.LIGHTCRAFT_PRESETS.items():  # integrados (LightCraft, Apache-2.0)
             self.preset_cb.addItem("LightCraft · " + name, s)
+        import night_looks as NL
+        for name, s in NL.PRESETS.items():
+            self.preset_cb.addItem("Noche · " + name, s)
 
     def apply_preset(self, i):
         s = self.preset_cb.itemData(i)
