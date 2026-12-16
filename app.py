@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QComboBox,
 
 import drive as gdrive
 import session_file as SF
+import shell_open as SO
 import session_presets as SP
 import session_setup as SSU
 import actions.bind as AB
@@ -2993,6 +2994,7 @@ class ModeDialog(QDialog):
 
 class Shell(QMainWindow):
     """Ventana principal: cabecera con la marca, el interruptor de entorno y «Abrir carpeta»."""
+    opens_fashion = True   # open_in abre un .pffashion en Fashion (LIBRARY lo mira antes de pedirlo)
 
     def __init__(self):
         super().__init__()
@@ -3566,46 +3568,33 @@ class Shell(QMainWindow):
         """Ajustes de Studio equivalentes a la edición de Events de esta foto."""
         return studio_start(ph, self.events.settings().style)
 
+    def open_in(self, destino, ref, desde=None, volver=None, **kw) -> bool:
+        """La puerta única para llevar algo a otro módulo (shell_open): destino = entorno, «ws:<id>», «library» o
+        None (su sitio); ref = ruta, id de LIBRARY o entidad; volver = ida y vuelta (ver `go_back`)."""
+        return SO.open_in(self, destino, ref, desde, volver, **kw)
+
+    def go_back(self, use: bool = True) -> bool:
+        """Cierra la ida y vuelta pendiente (`shell_open.trip`)."""
+        return SO.go_back(self, use)
+
     def edit_in_studio(self, ph):
-        """Desde la revisión: retocar esta foto en Studio partiendo de la edición de Events."""
-        init = self.events_settings(ph)
-        if not self.switch(ENV_STUDIO):
-            return
-        self.studio.edit_for_events(ph.path, init, lambda: self.back_to_review(ph, True),
-                                    lambda: self.back_to_review(ph, False))
+        """Desde la revisión: retocar esta foto en Studio partiendo de la edición de Events (alias de open_in)."""
+        return self.open_in(ENV_STUDIO, ph.path, ENV_EVENTS, lambda use: self.back_to_review(ph, use),
+                            init=self.events_settings(ph))
 
     def edit_in_edits(self, ph):
-        """Desde la revisión: retocar esta foto en Edits partiendo de la edición de Events."""
-        if not self.switch(ENV_EDITS):
-            return
-        self.edits.edit_for_events(ph.path, self.events_settings(ph), lambda: self.back_to_review(ph, True),
-                                   lambda: self.back_to_review(ph, False))
+        """Desde la revisión: retocar esta foto en Edits partiendo de la edición de Events (alias de open_in)."""
+        return self.open_in(ENV_EDITS, ph.path, ENV_EVENTS, lambda use: self.back_to_review(ph, use),
+                            init=self.events_settings(ph))
 
     def open_from_flow(self, env: str, path: str):
-        """Desde Flow: abrir un recurso de su biblioteca en el módulo que lo edita."""
-        if not self.switch(env):
-            return
-        if env == ENV_STUDIO:
-            self.studio.open_folder(os.path.dirname(path))
-            key = os.path.normcase(os.path.abspath(path))
-            row = next((r for r, it in enumerate(self.studio.items)
-                        if os.path.normcase(os.path.abspath(it.path)) == key), -1)
-            if row >= 0:
-                self.studio.film.setCurrentRow(row)
-        elif env == ENV_EDITS:
-            self.edits.open_photo(path)
-        elif env == ENV_GRAPHICS:
-            self.graphics.open_path(path)
-        elif env == ENV_VECTOR:
-            self.vector.open_path(path)
-        elif env == ENV_FLOW:
-            self.flow.open_path(path)      # p. ej. el manual de marca desde BRAND STUDIO
+        """Abrir un archivo en el módulo que lo edita (alias de open_in; lo usan Flow, LIBRARY y BRAND STUDIO)."""
+        return self.open_in(env, path)
 
     def studio_to_edits(self, path: str):
-        """Desde Studio: seguir con esta foto en Edits, partiendo de su revelado de Studio."""
+        """Desde Studio: seguir con esta foto en Edits, partiendo de su revelado de Studio (alias de open_in)."""
         self.studio._save_cur()
-        if self.switch(ENV_EDITS):
-            self.edits.open_photo(path)
+        return self.open_in(ENV_EDITS, path, ENV_STUDIO)
 
     def back_to_review(self, ph, use: bool):
         if use:

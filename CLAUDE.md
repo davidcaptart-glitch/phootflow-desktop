@@ -127,6 +127,13 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   y nombre o el motivo; `export(task, progress, cancelled)`); `plan` (una tarea por panel, nombres que nunca pisan,
   el mismo documento una vez) y `run` (en orden, progreso total, cancelar, un fallo no para lo demás), `summary`.
   Pruebas en `tests/test_shell_views.py` y `tests/test_export_visible.py`.
+- `shell_open.py` — la puerta única del Shell (sin Qt; `Shell.open_in(destino, ref, desde, volver, init=)` la llama):
+  destino = entorno, «ws:<id>», «library» (`shell_wiring.show_library`) o None = su sitio (`library.link.open_target`
+  / `entity_target`; sin catálogo, por la extensión con `place_of`); ref = ruta, id de LIBRARY, entidad o lista. Edits
+  abre antes la carpeta de la foto; Fashion con `FashionView.open_path` si existe (`Shell.opens_fashion`). Ida y
+  vuelta: `volver` True (regresa a `desde`) o función `volver(use)`; `trip(shell)` = el viaje pendiente para la
+  banda, `go_back(shell, use)` lo cierra. `open_from_flow`, `edit_in_studio`/`edit_in_edits` (con `init` de Events y
+  `back_to_review`) y `studio_to_edits` son alias. Pruebas en `tests/test_shell_open.py`.
 - `theme.py` — QSS: interfaz negro azulado del logo (`#05070F`), lienzo neutro, chips y degradado magenta→violeta.
 - `icons.py` (iconos SVG propios, `icon(nombre)`) y `ui.py` (chips, `ComboChips` ligado a un QComboBox, `SideSheet` ⚙,
   `CommandPalette` Ctrl+K, `FlowLayout`). En Events los controles de siempre guardan el estado; los chips son su cara visible.

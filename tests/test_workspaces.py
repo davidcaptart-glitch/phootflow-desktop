@@ -140,7 +140,11 @@ class TestShellUsesTheDoor(unittest.TestCase):
         self.assertNotRegex(self.shell, r"\(self\.switch\(ENV_\w+\),")
         for name in ("open_session_file", "open_from_flow", "edit_in_studio", "edit_in_edits", "open_workspace_file"):
             body = re.search(rf"\n    def {name}\(.*?(?=\n    def )", self.shell, re.S).group(0)
+            if "self.open_in(" in body:   # alias de la puerta única: la comprobación vive en shell_open
+                continue
             self.assertRegex(body, r"(if not self\.switch\(|or not self\.switch\()", name)
+        with open(os.path.join(ROOT, "shell_open.py"), encoding="utf-8") as f:
+            self.assertIn("if not shell.switch(env):", f.read())
 
 
 if __name__ == "__main__":
