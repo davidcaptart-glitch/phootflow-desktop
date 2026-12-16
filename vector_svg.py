@@ -752,6 +752,7 @@ class ImportReport:
 class _Importer:
     SKIP = {"defs", "title", "desc", "metadata", "style", "script", "linearGradient", "radialGradient",
             "clipPath", "mask", "pattern", "filter", "symbol", "marker", "namedview", "sodipodi:namedview"}
+    untrusted = False   # SVG de fuera (internet, IA, portapapeles): las imágenes solo pueden ir dentro (data:)
 
     def __init__(self, root: ET.Element, base_dir: str, report: ImportReport):
         self.base_dir = base_dir
@@ -958,6 +959,9 @@ class _Importer:
             if n is not None:
                 return n
         if not href.startswith("data:"):
+            if self.untrusted:   # nunca se lee un archivo del equipo por lo que diga un SVG de fuera
+                self.report.skip("imagen externa (no se lee del disco)")
+                return None
             if href.startswith("file:"):
                 href = href[5:].lstrip("/")
             if not os.path.isabs(href):
@@ -1137,17 +1141,46 @@ def _float(v, default: float) -> float:
         return default
 
 
-def parse_svg(text: str | bytes, base_dir: str = "") -> tuple[dict, ImportReport]:
-    """SVG → (grupo con todo, ya en píxeles del documento, informe). El grupo tiene ancho y alto en «_size»."""
+UNTRUSTED_MAX_BYTES = 20 * 1024 * 1024
+UNTRUSTED_MAX_ELEMENTS = 200_000
+UNTRUSTED_MAX_DEPTH = 64
+
+
+def _check_untrusted(root: ET.Element) -> None:
+    """Límites de un SVG de fuera: elementos y anidado (sin recursión: un SVG hondo no tumba Python)."""
+    n = 0
+    stack = [(root, 0)]
+    while stack:
+        el, depth = stack.pop()
+        n += 1
+        if n > UNTRUSTED_MAX_ELEMENTS:
+            raise ValueError("El SVG tiene demasiados elementos")
+        if depth > UNTRUSTED_MAX_DEPTH:
+            raise ValueError("El SVG está anidado demasiado hondo")
+        stack.extend((c, depth + 1) for c in el)
+
+
+def parse_svg(text: str | bytes, base_dir: str = "", untrusted: bool = False) -> tuple[dict, ImportReport]:
+    """SVG → (grupo con todo, ya en píxeles del documento, informe). El grupo tiene ancho y alto en «_size».
+    `untrusted` (SVG de internet, de la IA o del portapapeles): DOCTYPE y entidades rechazados en todo el texto,
+    límites de tamaño, elementos y anidado, e imágenes solo dentro del SVG (`data:`), nunca del disco."""
     if isinstance(text, str):
         text = text.encode("utf-8")
     if b"<!ENTITY" in text[:4096]:
         raise ValueError("El SVG declara entidades: no se abre por seguridad")
+    if untrusted:
+        if len(text) > UNTRUSTED_MAX_BYTES:
+            raise ValueError("El SVG es demasiado grande para abrirlo")
+        if re.search(rb"<!(DOCTYPE|ENTITY)", text, re.I):
+            raise ValueError("El SVG declara DOCTYPE o entidades: no se abre por seguridad")
     root = ET.fromstring(text)
     if _local(root.tag) != "svg":
         raise ValueError("No es un archivo SVG")
+    if untrusted:
+        _check_untrusted(root)
     rep = ImportReport()
     imp = _Importer(root, base_dir, rep)
+    imp.untrusted = untrusted
     vb = [float(v) for v in re.findall(_NUM, root.get("viewBox") or "")]
     w = length(root.get("width"), default=vb[2] if len(vb) == 4 else 300)
     h = length(root.get("height"), default=vb[3] if len(vb) == 4 else 150)

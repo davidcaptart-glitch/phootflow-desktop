@@ -428,4 +428,11 @@ recolorear y editar nodos»).
   (un acierto de la caché toca `job.json`, así que cuenta como uso). Nunca borra lo importado como vector editable
   (Graphics, VECTOR), lo guardado en la biblioteca ni lo que está en cola o en marcha; la entrada de la caché de un
   trabajo borrado desaparece con él. Se llama al crear el motor.
+- **16-12-2026, fase 4 · F4.4: `vector_svg.parse_svg(…, untrusted=True)`** (el refuerzo del §7; avisada antes la
+  sesión de VECTOR). Sin el parámetro todo sigue igual. Con él: DOCTYPE y entidades rechazados en todo el texto
+  (no solo en los primeros 4 KB), límites de 20 MB, 200 000 elementos y 64 niveles (`_check_untrusted`, sin
+  recursión) e imágenes solo dentro del SVG (`data:`): una ruta o `file:` nunca se lee del disco y queda en el
+  informe como «imagen externa». El motor lo usa en `import_as("vector_nodes")`, aunque el SVG ya venga saneado.
+  Propuesto a VECTOR para el SVG pegado del portapapeles (`vector_canvas`), que es suyo. Pruebas en
+  `tests/test_vector_svg_untrusted.py`. **Con esto la fase 4 queda cerrada** (F4.1–F4.5).
 

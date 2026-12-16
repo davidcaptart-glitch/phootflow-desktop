@@ -312,7 +312,7 @@ class VectorizeEngine:
             out = svg_to_graphics_vector(svg)
         elif target == "vector_nodes":
             import vector_svg
-            out = vector_svg.parse_svg(svg)  # ya saneado: sin imágenes, enlaces ni entidades
+            out = vector_svg.parse_svg(svg, untrusted=True)  # ya saneado; y aun así, como SVG de fuera
         elif target == "file_svg":
             if not dest:
                 raise VectorizeError("Falta el archivo de destino")
