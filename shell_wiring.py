@@ -106,6 +106,11 @@ def _fill_photo_extras(shell, menu) -> None:
         for a in SL.fill_photo_menu(shell.studio, menu, shell):
             a.setProperty("pf_extra", True)
         return
+    if env == "edits" and hasattr(getattr(shell, "edits", None), "ed_right"):
+        import edits_layout as EDL
+        for a in EDL.fill_photo_menu(shell.edits, menu, shell):
+            a.setProperty("pf_extra", True)
+        return
     m = getattr(shell, "events", None)
     if m is None or not hasattr(m, "p_bw") or env != "events":
         return
@@ -170,6 +175,12 @@ def _fill_window_extras(shell, menu) -> None:
         sep = menu.addSeparator()
         sep.setProperty("pf_extra", True)
         for a in SL.fill_window_menu(shell.studio, menu):
+            a.setProperty("pf_extra", True)
+    if getattr(shell, "env", "") == "edits" and hasattr(getattr(shell, "edits", None), "ed_right"):
+        import edits_layout as EDL
+        sep = menu.addSeparator()
+        sep.setProperty("pf_extra", True)
+        for a in EDL.fill_window_menu(shell.edits, menu):
             a.setProperty("pf_extra", True)
 
 

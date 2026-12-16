@@ -146,6 +146,7 @@ class BarSlider(_BaseRow):
     restablece y doble clic sobre el valor deja escribirlo. Misma interfaz que studio.SliderRow."""
 
     H = 44
+    ACCENT = GOLD   # el color del módulo (Edits lo cambia por su azul)
 
     def __init__(self, key, label, lo, hi, step, neutral):
         super().__init__(key, label, lo, hi, step, neutral)
@@ -191,9 +192,10 @@ class BarSlider(_BaseRow):
         p.setClipPath(path)
         w = r.width() * self._frac()
         hot = self._hot or self._dragging
-        p.fillRect(QRectF(r.x(), r.y(), w, r.height()),
-                   QColor(232, 176, 74, 82) if hot else QColor(90, 98, 120, 71))
-        p.fillRect(QRectF(r.x() + w - 2, r.y(), 2, r.height()), QColor(GOLD if hot else "#5A6278"))
+        fill = QColor(self.ACCENT)
+        fill.setAlpha(82)
+        p.fillRect(QRectF(r.x(), r.y(), w, r.height()), fill if hot else QColor(90, 98, 120, 71))
+        p.fillRect(QRectF(r.x() + w - 2, r.y(), 2, r.height()), QColor(self.ACCENT if hot else "#5A6278"))
         p.restore()
         p.setPen(QPen(QColor("#2A3144"), 1))
         p.setBrush(Qt.NoBrush)
@@ -253,7 +255,7 @@ class BarSlider(_BaseRow):
         if e.position().x() > self.width() * 0.62:
             self.val.setGeometry(self.width() - 96, 7, 82, self.H - 14)
             self.val.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-            self.val.setStyleSheet("QLineEdit { background: #0D1018; border: 1px solid #E8B04A; border-radius: 6px;"
+            self.val.setStyleSheet(f"QLineEdit {{ background: #0D1018; border: 1px solid {self.ACCENT}; border-radius: 6px;"
                                    " color: #FFFFFF; padding: 0 8px; font-size: 13px; }")
             self.val.setText(f"{self.value():.{self.dec}f}".replace(".", ","))
             self.val.show()

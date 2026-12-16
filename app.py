@@ -3102,10 +3102,12 @@ class Shell(QMainWindow):
         self.stack.addWidget(self.events)
         self.stack.addWidget(self.studio)
         import edits
-        self.edits = edits.EditsView(CFG_DIR, self.events_photo)
+        import edits_layout as EDL  # distribución aprobada (EditsMezcla)
+        self.edits = EDL.make_view(CFG_DIR, self.events_photo)
         self.stack.addWidget(self.edits)
         edits.attach_studio_button(self.studio, self.studio_to_edits)
         SL.install(self.studio, self)
+        EDL.install(self.edits, self)
         import graphics
         self.graphics = graphics.GraphicsView(CFG_DIR)
         self.stack.addWidget(self.graphics)

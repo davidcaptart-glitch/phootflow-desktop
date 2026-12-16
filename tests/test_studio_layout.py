@@ -69,12 +69,9 @@ class TestView(unittest.TestCase):
         r.set_value(-8 * 0.05)
         self.assertTrue(r.text_value().startswith("−"))
 
-    def test_edits_keeps_its_sliders(self):
-        import edits
+    def test_studio_slider_restored(self):
         import studio
-        self.assertIs(edits.SliderRow, studio.SliderRow)
-        self.assertNotEqual(studio.SliderRow.__name__, "BarSlider")
-
+        self.assertNotEqual(studio.SliderRow.__name__, "BarSlider")   # Studio no deja el suyo puesto
 
 if __name__ == "__main__":
     unittest.main()
