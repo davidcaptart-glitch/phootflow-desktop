@@ -695,6 +695,8 @@ class LibraryList(QListWidget):
         lib = self.view.lib
         m = QMenu(self)
         m.addAction("Colocar en la página", lambda: [self.view.place_asset(lib.assets[i]) for i in ids])
+        if len(ids) == 1 and lib.assets[ids[0]].get("kind") in ("photo", "image"):
+            m.addAction("Convertir en vector…", lambda: self.view.convert_to_vector(lib.assets[ids[0]]))
         fav = all(lib.assets[i].get("favorite") for i in ids)
         m.addAction("Quitar de favoritos" if fav else "Marcar como favorito",
                     lambda: (lib.set_meta(ids, favorite=not fav), self.view.refresh_library()))
@@ -2510,6 +2512,26 @@ class FlowView(QWidget):
         self.canvas.update()
 
     # ---------------------------------------------------------- recursos en el documento
+    def convert_to_vector(self, rec: dict):
+        """Una foto de la biblioteca → diálogo común «Convertir en vector» (AI Core). El SVG queda en la biblioteca
+        (con su origen) y, con «Colocar en la página», se coloca como recurso vectorial enlazado."""
+        import vectorize_ui as VU
+        from ai_core.vectorize import get_engine
+        acts = (("place", "Colocar en la página"),) if self.doc else ()
+        action, job_id = VU.convert_to_vector(self, rec["path"], "flow", acts, name=rec.get("name") or "",
+                                              origin={"path": rec["path"], "asset": rec.get("id")})
+        if action != "place" or not job_id:
+            self.refresh_library()
+            return
+        try:
+            new = get_engine().import_as(job_id, "library", name=os.path.splitext(rec.get("name") or "")[0],
+                                         library=self.lib)
+        except (OSError, ValueError) as e:
+            QMessageBox.warning(self, "Convertir en vector", str(e))
+            return
+        self.refresh_library()
+        self.place_asset(new)
+
     def place_asset(self, rec: dict, at: QPointF | None = None, target: dict | None = None):
         if not self.doc:
             return

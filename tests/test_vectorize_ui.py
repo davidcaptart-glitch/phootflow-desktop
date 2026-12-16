@@ -207,8 +207,10 @@ class TestModules(_EngineCase):
     def test_edits_adds_layer(self):
         import edits
         v = edits.EditsView(os.path.join(self.tmp.name, "cfg"))
+        hints = []
+        v.hints_ready.connect(lambda *a: hints.append(a))   # el hilo de sugerencias no debe emitir ya destruida
         v.open_folder(self.photos)
-        pump_until(lambda: v.cur is not None and v.doc is not None, 30)
+        pump_until(lambda: v.cur is not None and v.doc is not None and hints, 60)
         n = len(v.doc["layers"])
         v.convert_to_vector()
         self.assertEqual(self.calls[0][0], "edits")
@@ -230,6 +232,47 @@ class TestModules(_EngineCase):
         self.assertEqual((module, actions), ("studio", []))
         self.assertEqual(kw["origin"]["path"], self.jpg)
         dispose(v)
+
+    def test_flow_places_library_vector(self):
+        import flow
+        import flow_model as FM
+        import flow_store as FS
+        cfg = os.path.join(self.tmp.name, "cfg")
+        v = flow.FlowView(cfg, lambda: "")
+        doc = FM.new_document("Prueba", FM.PRESENTATION)
+        v.load_doc(doc, FS.doc_path(cfg, doc["id"]))
+        rec = v.lib.import_files([self.jpg])[0]
+        v.convert_to_vector(rec)
+        self.assertEqual(self.calls[0][:2], ("flow", ["place"]))
+        vec = [a for a in v.lib.assets.values() if a.get("kind") == "vector"]
+        self.assertEqual(len(vec), 1)
+        self.assertTrue(vec[0]["path"].endswith(".svg") and os.path.exists(vec[0]["path"]))
+        els = v.doc["pages"][v.page]["elements"]
+        self.assertTrue(any(e.get("asset") == vec[0]["id"] for e in els))
+        dispose(v)
+
+    def test_fashion_adds_svg_layer(self):
+        import fashion
+        from PySide6.QtWidgets import QFileDialog
+        added = []
+
+        class Fake:                       # sin el visor 3D: solo lo que usa add_vectorized
+            cur = staticmethod(lambda: {"id": "g1"})
+            defn = staticmethod(lambda g: {})
+            _default_piece = staticmethod(lambda: "front")
+            _add_files = staticmethod(lambda paths, piece, at: added.append((paths, piece)))
+
+        old = QFileDialog.getOpenFileName
+        QFileDialog.getOpenFileName = staticmethod(lambda *a, **k: (self.jpg, ""))
+        try:
+            fashion.FashionView.add_vectorized(Fake())
+        finally:
+            QFileDialog.getOpenFileName = old
+        module, actions, kw = self.calls[0]
+        self.assertEqual((module, actions, kw["profile"]), ("fashion", ["place"], "logo_icon"))
+        (paths, piece), = added
+        self.assertEqual(piece, "front")
+        self.assertTrue(paths[0].endswith(".svg") and os.path.exists(paths[0]))
 
 
 if __name__ == "__main__":

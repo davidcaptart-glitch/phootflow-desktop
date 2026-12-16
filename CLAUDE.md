@@ -419,7 +419,7 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   «Convertir en vector (ilustración)…»: la foto con sus capas → capa de imagen con el vector pintado a tamaño de
   foto en `edits/capas/vector_*.png`, `lay["vectorized"]`), Studio (botón «Versión ilustrada» junto a Exportar:
   el revelado a media resolución, sin tocar ajustes) y Events (Ctrl+K «Convertir la foto en vector…»: el JPG de
-  Entrega si existe, si no la vista con la edición; silueta si hay caras). Flow: `flow_vectorize.py` (la foto elegida → elemento `vector` encima o en su lugar, Ctrl+Mayús+T con `attach`). Pendiente: Fashion.
+  Entrega si existe, si no la vista con la edición; silueta si hay caras). Flow: `flow_vectorize.py` (la foto elegida → elemento `vector` encima o en su lugar, Ctrl+Mayús+T con `attach`; desde la biblioteca, clic derecho › «Convertir en vector…»: el SVG a la biblioteca y colocado como recurso). Fashion: botón «Vector…» junto a «Imagen…» y «Texto» (`add_vectorized`, perfil Logo o icono): el SVG a `ia\vectores` y como capa de arte en la pieza.
 - `export_formats.py` — formatos de salida comunes (sin Qt salvo `qimage_to_array`): imagen (JPG, PNG, WebP, AVIF,
   TIFF LZW 8/16 bits o CMYK, GIF, BMP, PDF de imagen), GIF/WebP animado (páginas = fotogramas) y el vectorizado
   (`graphics_engine.vectorize`) a SVG, PDF y EPS escritos a mano (CMYK real con `k`/`setcmykcolor`) y DXF R12 en mm

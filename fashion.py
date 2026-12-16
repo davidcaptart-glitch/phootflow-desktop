@@ -527,8 +527,11 @@ class FashionView(QWidget):
         b_img.clicked.connect(self.add_image)
         b_txt = _btn("Texto", "ghost", "Texto con la fuente que quieras", "text")
         b_txt.clicked.connect(self.add_text)
+        b_vec = _btn("Vector…", "ghost", "Convertir una foto o un logo en vector para estamparlo (AI Core)", "vector")
+        b_vec.clicked.connect(self.add_vectorized)
         row.addWidget(b_img, 1)
         row.addWidget(b_txt, 1)
+        row.addWidget(b_vec, 1)
         sv.addLayout(row)
         from PySide6.QtWidgets import QMenu
         grid = QGridLayout()
@@ -1777,6 +1780,30 @@ class FashionView(QWidget):
                                               "Imágenes (*.png *.jpg *.jpeg *.webp *.bmp *.tif *.tiff *.svg)")
         if fns:
             self._add_files(fns, self._default_piece(), None)
+
+    def add_vectorized(self) -> None:
+        """Foto o logo del disco → diálogo común «Convertir en vector» → capa SVG en la pieza (para estampar: el
+        perfil de partida quita el fondo). El SVG queda en la biblioteca de vectores de AI Core y en el proyecto."""
+        g = self.cur()
+        if not g or self.defn(g) is None:
+            return
+        fn, _ = QFileDialog.getOpenFileName(self, "Convertir en vector", os.path.expanduser("~"),
+                                            "Imágenes (*.png *.jpg *.jpeg *.webp *.bmp *.tif *.tiff)")
+        if not fn:
+            return
+        import vectorize_ui as VU
+        from ai_core.vectorize import get_engine, profiles as VP
+        name = os.path.splitext(os.path.basename(fn))[0]
+        action, job_id = VU.convert_to_vector(self, fn, "fashion", (("place", "Colocar en la prenda"),), name=name,
+                                              origin={"path": fn, "garment": g.get("id")}, profile=VP.LOGO)
+        if action != "place" or not job_id:
+            return
+        try:
+            rec = get_engine().import_as(job_id, "library", name=name)
+        except (OSError, ValueError) as e:
+            QMessageBox.warning(self, "Convertir en vector", str(e))
+            return
+        self._add_files([rec["path"]], self._default_piece(), None)
 
     def _files_dropped(self, paths: list, pid: str, x: float, y: float) -> None:
         self._add_files(paths, pid or self._default_piece(), (x, y) if pid else None)
