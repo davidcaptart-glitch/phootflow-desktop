@@ -3831,6 +3831,13 @@ def selftest() -> int:
         assert sh.env == ENV_STUDIO
         assert PRS.STORE.load(pv.cfg, ppj["id"])["products"][0]["sku"] == "SR-30"
         sh.switch("ws:product")
+        # fase 2: recorte clásico (sin descargar nada) → imagen nueva en «Recortes», el original intacto
+        import product.cutout as PRC
+        pcut = PRC.save(pv.doc, pprod["id"], pim[0]["id"], {"method": "classic"})
+        assert pcut and pcut[0]["process"] == "cutout" and os.path.isfile(PRM.image_path(pv.doc, pcut[0]))
+        assert os.sep + PRM.CUTOUTS + os.sep in PRM.image_path(pv.doc, pcut[0])
+        pv._changed("Recorte")
+        pv.undo()
         pv.undo()
         assert not pv.doc["products"]   # producto y foto, en un solo paso
         # H4: la misma puerta para los 7 entornos (workspaces.gate)

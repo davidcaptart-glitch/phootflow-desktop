@@ -25,10 +25,12 @@ from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDialog, QDialogBut
 import flow_assets as FA
 import flow_history as FH
 import icons as I
+import product.cutout_ui as CUI
 import product.model as PM
 import product.profiles as PP
 import product.store as PS
 import product.thumbs as PT
+import product.workflows as W
 import theme
 import ui as UI
 import workspaces.view_kit as VK
@@ -110,6 +112,7 @@ class ProductView(QWidget):
         self.doc: dict | None = None
         self.hist: FH.History | None = None
         self._loading = False
+        self._wf_undo: dict = {}        # imagen → ajustes de Studio de antes del flujo (esta sesión)
         self.save_timer = QTimer(self, singleShot=True, interval=1200, timeout=self.save_now)
         self.profiles = PP.all_profiles(cfg_dir)
 
@@ -122,6 +125,8 @@ class ProductView(QWidget):
         self.nav, self.pages = self.frame.nav, self.frame.pages
         self.frame.add_page("panel", "Panel", "info", self._dashboard_page())
         self.frame.add_page("products", "Productos", "image", self._products_page())
+        self.cutout = CUI.CutoutPage(self)
+        self.frame.add_page("cutout", "Recorte", "crop", self.cutout)
         self.frame.add_page("categories", "Categorías", "sliders", self._categories_page())
         self.frame.add_planned()
         self.frame.pageChanged.connect(self._go)
@@ -364,6 +369,21 @@ class ProductView(QWidget):
         g.addRow("Variante", self.im_variant)
         g.addRow("Ángulo", self.im_angle)
         g.addRow("Edición", self.im_state)
+        wrow = QHBoxLayout()
+        self.im_flow = QComboBox()
+        for wid, w in W.all_workflows().items():
+            self.im_flow.addItem(w["name"], wid)
+            self.im_flow.setItemData(self.im_flow.count() - 1, w["description"], Qt.ToolTipRole)
+        self.b_flow = _btn("Aplicar en Studio", "ghost", "studio",
+                           "Escribe los ajustes de revelado del flujo en la foto (solo esos; lo demás de Studio "
+                           "se conserva)")
+        self.b_flow.clicked.connect(self.apply_workflow)
+        self.b_flow_undo = _btn("", "ghost", "undo", "Dejar los ajustes de Studio como estaban antes del flujo")
+        self.b_flow_undo.clicked.connect(self.undo_workflow)
+        wrow.addWidget(self.im_flow, 1)
+        wrow.addWidget(self.b_flow)
+        wrow.addWidget(self.b_flow_undo)
+        g.addRow("Flujo", wrow)
         g.addRow("Archivo", self.im_file)
         iv.addWidget(self.im_form)
         self.im_link = VK.note("", "warn")
@@ -383,10 +403,13 @@ class ProductView(QWidget):
         self.b_studio.clicked.connect(lambda: self.open_image("studio"))
         self.b_edits = _btn("Retocar en Edits", "ghost", "edits", "Capas, máscaras, retoque y quitar fondo")
         self.b_edits.clicked.connect(lambda: self.open_image("edits"))
+        self.b_cut = _btn("Recortar el fondo", "ghost", "crop", "Separar el producto del fondo (página Recorte)")
+        self.b_cut.clicked.connect(self.open_cutout)
         self.b_rm_img = _btn("", "ghost", "x", "Quitar la foto de la ficha (el archivo no se borra)")
         self.b_rm_img.clicked.connect(self.remove_image)
         brow.addWidget(self.b_studio)
         brow.addWidget(self.b_edits)
+        brow.addWidget(self.b_cut)
         brow.addStretch(1)
         brow.addWidget(self.b_rm_img)
         iv.addLayout(brow)
@@ -413,6 +436,8 @@ class ProductView(QWidget):
 
     # ------------------------------------------------------------------ navegación
     def _go(self, key: str) -> None:
+        if key == "cutout":
+            self.cutout.refresh()
         if key == "panel":
             self._fill_projects()
 
@@ -786,6 +811,52 @@ class ProductView(QWidget):
             self._changed("Volver a enlazar")
             self._refresh_images(select=im["id"])
 
+    def open_cutout(self) -> None:
+        p, im = self._cur_product(), self._cur_image()
+        if p and im and not im["process"]:
+            self.frame.go("cutout")
+            self.cutout.select(p["id"], im["id"])
+
+    def _default_workflow(self, p: dict) -> str:
+        flows = (self.profiles.get(p["category"]) or {}).get("workflows", [])
+        ids = [f for f in flows if f in W.all_workflows()]
+        return ids[0] if ids else "catalogo"
+
+    def apply_workflow(self) -> None:
+        p, im = self._cur_product(), self._cur_image()
+        wid = self.im_flow.currentData()
+        if not (p and im and wid) or im["process"]:
+            return
+        path = PM.image_path(self.doc, im)
+        ch = W.changes(path, wid)
+        if PM.edit_state(path)["studio"] and ch:
+            ask = QMessageBox.question(
+                self, TITLE, f"La foto ya tiene revelado en Studio. El flujo «{W.get(wid)['name']}» cambia "
+                             f"{len(ch)} ajuste(s) ({', '.join(sorted(ch))}); el resto se conserva.\n\n¿Aplicarlo?")
+            if ask != QMessageBox.Yes:
+                return
+        try:
+            prev = W.apply(path, wid)
+        except OSError as e:
+            QMessageBox.warning(self, TITLE, f"No se pudieron guardar los ajustes de Studio:\n{e}")
+            return
+        self._wf_undo.setdefault(im["id"], prev)
+        PM.set_image(self.doc, p["id"], im["id"], workflow=wid)
+        self._changed("Aplicar flujo")
+        self._load_image()
+        self._refresh_dashboard()
+        self.saved_lbl.setText(f"Flujo «{W.get(wid)['name']}» aplicado: ábrela en Studio para afinarlo")
+
+    def undo_workflow(self) -> None:
+        p, im = self._cur_product(), self._cur_image()
+        if not (p and im) or im["id"] not in self._wf_undo:
+            return
+        W.restore(PM.image_path(self.doc, im), self._wf_undo.pop(im["id"]))
+        PM.set_image(self.doc, p["id"], im["id"], workflow="")
+        self._changed("Quitar flujo")
+        self._load_image()
+        self._refresh_dashboard()
+
     # ------------------------------------------------------------------ categorías
     def _fill_categories(self) -> None:
         self.profiles = PP.all_profiles(self.cfg)
@@ -834,8 +905,10 @@ class ProductView(QWidget):
         if not has:
             self.saved_lbl.setText("")
         self.frame.set_enabled("products", has)
+        self.frame.set_enabled("cutout", has)
         self._refresh_dashboard()
         self._refresh_products()
+        self.cutout.refresh()
         self._fill_projects()
         self._load_category()
         self._refresh_actions()
@@ -989,7 +1062,7 @@ class ProductView(QWidget):
 
     def _load_image(self) -> None:
         im = self._cur_image()
-        for w in (self.im_form, self.b_studio, self.b_edits, self.b_rm_img):
+        for w in (self.im_form, self.b_studio, self.b_edits, self.b_cut, self.b_rm_img):
             w.setVisible(im is not None)
         if im is None:
             self.im_link.setText("")
@@ -1012,6 +1085,10 @@ class ProductView(QWidget):
         self.im_state.setText(" · ".join(x for x, on in (("Revelado en Studio", st["studio"]),
                                                           ("Capas en Edits", st["edits"])) if on) or "Sin editar")
         self.im_file.setText(path)
+        self.im_flow.setCurrentIndex(max(0, self.im_flow.findData(im["workflow"] or self._default_workflow(p))))
+        self.b_flow_undo.setEnabled(im["id"] in self._wf_undo)
+        for w in (self.im_flow, self.b_flow, self.b_cut):
+            w.setEnabled(not im["process"])
         link = PM.links(self.doc)[im["id"]]
         self.im_link.setText(LINK_TEXT[link])
         self.b_accept.setVisible(link == "modified")

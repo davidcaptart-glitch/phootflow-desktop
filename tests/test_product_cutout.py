@@ -1,0 +1,240 @@
+"""PRODUCT STUDIO, fase 2: flujos como ajustes de Studio, recorte del producto (IS-Net con una sesión falsa y el
+método clásico), pincel, resultados derivados y la página «Recorte». Imágenes sintéticas; sin red ni modelo real."""
+import json
+import os
+import shutil
+import tempfile
+import unittest
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+import cv2  # noqa: E402
+import numpy as np  # noqa: E402
+from PySide6.QtWidgets import QApplication  # noqa: E402
+
+app = QApplication.instance() or QApplication([])
+
+import product.cutout as C  # noqa: E402
+import product.model as PM  # noqa: E402
+import product.profiles as PP  # noqa: E402
+import product.store as PS  # noqa: E402
+import product.workflows as W  # noqa: E402
+import ratings as RT  # noqa: E402
+import studio_engine as SE  # noqa: E402
+
+
+def product_photo(path, size=(480, 640)):
+    """Frasco azul con letras blancas sobre un fondo claro de estudio."""
+    h, w = size
+    img = np.full((h, w, 3), (236, 232, 226), np.uint8)
+    cv2.rectangle(img, (w * 2 // 5, h // 4), (w * 3 // 5, h * 5 // 6), (40, 90, 170), -1)
+    cv2.putText(img, "AB", (w * 2 // 5 + 10, h // 2), cv2.FONT_HERSHEY_SIMPLEX, 1.2, (250, 250, 250), 3)
+    cv2.imencode(".png", img[..., ::-1])[1].tofile(path)
+    gt = np.zeros((h, w), bool)
+    gt[h // 4:h * 5 // 6 + 1, w * 2 // 5:w * 3 // 5 + 1] = True
+    return img, gt
+
+
+class FakeSession:
+    """Lo que hace IS-Net, sin el modelo: «objeto» = lo que no es claro. Comprueba la entrada."""
+    def __init__(self, test):
+        self.t = test
+        self.calls = 0
+
+    def get_inputs(self):
+        class I:
+            name = "input_image"
+        return [I()]
+
+    def run(self, _out, feeds):
+        self.calls += 1
+        x = feeds["input_image"]
+        self.t.assertEqual(x.shape, (1, 3, C.MODEL_SIDE, C.MODEL_SIDE))
+        self.t.assertLessEqual(float(x.max()), 0.5 + 1e-6)          # im / max − 0,5
+        y = (x[0].mean(0) < 0.2).astype(np.float32) * 7 - 3         # sin normalizar: el min-max lo deja en 0..1
+        return [y[None, None]]
+
+
+class Tmp(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.cfg = os.path.join(self.dir, "cfg")
+        self.folder = os.path.join(self.dir, "Fotos de producto")
+        os.makedirs(os.path.join(self.dir, "tarjeta"))
+        self.src = os.path.join(self.dir, "tarjeta", "sérum.png")
+        self.img, self.gt = product_photo(self.src)
+        C.configure(os.path.join(self.dir, "modelos"))
+
+    def tearDown(self):
+        C.configure("")
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+    def project(self):
+        doc = PM.new_project("Cosmética", "cosmetica", self.folder)
+        p = PM.add_product(doc, "Sérum")
+        im = PM.import_photos(doc, p["id"], [self.src])[0]
+        return doc, p, im
+
+    def iou(self, a):
+        m = a > 0.5
+        return (m & self.gt).sum() / (m | self.gt).sum()
+
+
+class TestWorkflows(Tmp):
+    def test_catalog(self):
+        flows = W.all_workflows()
+        self.assertEqual(set(flows), set(PP.workflows()))
+        for wid, w in flows.items():
+            self.assertTrue(w["name"] and w["description"], wid)
+            self.assertIn(w["background"], W.BACKGROUNDS)
+            self.assertEqual([k for k in w["studio"] if k not in SE.DEFAULTS], [], wid)
+        for p in PP.all_profiles(self.cfg).values():
+            self.assertTrue(set(p["workflows"]) <= set(flows), p["id"])
+
+    def test_apply_restore_keeps_other_settings(self):
+        photo = self.src
+        os.makedirs(os.path.dirname(RT.settings_path(photo)), exist_ok=True)
+        with open(RT.settings_path(photo), "w", encoding="utf-8") as fh:
+            json.dump({"exposure": 0.7, "contrast": -3, "rating": 4}, fh)
+        self.assertIn("contrast", W.changes(photo, "premium"))
+        prev = W.apply(photo, "premium")
+        with open(RT.settings_path(photo), encoding="utf-8") as fh:
+            now = json.load(fh)
+        self.assertEqual(now["exposure"], 0.7)                    # no es del flujo: se queda
+        self.assertEqual(now["rating"], 4)
+        self.assertEqual(now["contrast"], W.get("premium")["studio"]["contrast"])
+        self.assertEqual(W.changes(photo, "premium"), {})
+        W.restore(photo, prev)
+        with open(RT.settings_path(photo), encoding="utf-8") as fh:
+            self.assertEqual(json.load(fh), {"exposure": 0.7, "contrast": -3, "rating": 4})
+
+
+class TestEngine(Tmp):
+    def test_predict_pre_and_post(self):
+        s = FakeSession(self)
+        a = C.predict(self.img, s)
+        self.assertEqual(a.shape, (C.MODEL_SIDE, C.MODEL_SIDE))
+        self.assertAlmostEqual(float(a.min()), 0.0)
+        self.assertAlmostEqual(float(a.max()), 1.0)
+        big = cv2.resize(a, (self.img.shape[1], self.img.shape[0]))
+        self.assertGreater(self.iou(big), 0.9)
+
+    def test_ai_without_model(self):
+        self.assertFalse(C.model_ready())
+        with self.assertRaises(C.ModelMissing):
+            C.cutout(self.src, {"method": "ai"})
+
+    def test_classic_and_cache(self):
+        rgb, a = C.cutout(self.src, {"method": "classic"})
+        self.assertEqual(a.shape, rgb.shape[:2])
+        self.assertGreater(self.iou(a), 0.9)
+        cache = os.path.join(os.path.dirname(self.src), C.CACHE_DIR)
+        self.assertEqual(len(os.listdir(cache)), 1)                # ruta con tilde: se lee y se escribe
+        _, b = C.cutout(self.src, {"method": "classic"})
+        np.testing.assert_allclose(a, b, atol=1e-6)
+
+    def test_refine_and_strokes(self):
+        rgb = self.img
+        base = self.gt.astype(np.float32)
+        base[10:20, 10:20] = 1                                      # mota suelta
+        base[200:203, 300:303] = 0                                  # agujerito dentro
+        plain = C.refine(rgb, base, {**PM.CUTOUT_DEFAULTS, "edge": False})
+        self.assertLess(plain[15, 15], 0.5)                         # solo el producto principal
+        self.assertGreater(plain[201, 301], 0.5)                    # motas tapadas
+        grown = C.refine(rgb, base, {**PM.CUTOUT_DEFAULTS, "edge": False, "shift": 10})
+        shrunk = C.refine(rgb, base, {**PM.CUTOUT_DEFAULTS, "edge": False, "shift": -10})
+        self.assertGreater((grown > .5).sum(), (plain > .5).sum())
+        self.assertLess((shrunk > .5).sum(), (plain > .5).sum())
+        st = PM.clean_cutout({"strokes": [{"op": "remove", "r": 0.02, "pts": [[0.5, 0.5]]},
+                                          {"op": "add", "r": 0.02, "pts": [[0.1, 0.9], [0.2, 0.9]]}]})
+        out = C.refine(rgb, base, {**st, "edge": False})
+        h, w = base.shape
+        self.assertLess(out[h // 2, w // 2], 0.1)
+        self.assertGreater(out[int(0.9 * h), int(0.15 * w)], 0.9)
+
+    def test_save_derived_never_touches_original(self):
+        doc, p, im = self.project()
+        photo = PM.image_path(doc, im)
+        with open(photo, "rb") as fh:
+            before = fh.read()
+        out = C.save(doc, p["id"], im["id"], {"method": "classic"}, ("transparent", "white"))
+        with open(photo, "rb") as fh:
+            self.assertEqual(fh.read(), before)
+        self.assertEqual([o["process"] for o in out], ["cutout", "cutout"])
+        self.assertTrue(all(o["derived_from"] == im["id"] and o["origin"] == "edited" for o in out))
+        paths = [PM.image_path(doc, o) for o in out]
+        self.assertTrue(all(os.sep + PM.CUTOUTS + os.sep in q for q in paths))
+        rgba = cv2.imdecode(np.fromfile(paths[0], np.uint8), cv2.IMREAD_UNCHANGED)[..., [2, 1, 0, 3]]
+        src = cv2.imdecode(np.fromfile(photo, np.uint8), cv2.IMREAD_COLOR)[..., ::-1]
+        vis = rgba[..., 3] > 0
+        self.assertEqual(int(np.abs(rgba[..., :3][vis].astype(int) - src[vis].astype(int)).max()), 0)
+        self.assertEqual(im["cutout"]["method"], "classic")
+        again = C.save(doc, p["id"], im["id"], {"method": "classic", "shift": 3})
+        self.assertEqual(again[0]["id"], out[0]["id"])              # rehacer: mismo archivo, misma ficha
+        self.assertEqual(len(p["images"]), 3)
+        with self.assertRaises(ValueError):
+            C.save(doc, p["id"], out[0]["id"], {})
+        steps = {s["key"]: s for s in PM.pipeline(doc)}
+        self.assertEqual(steps["cutout"]["state"], "done")
+        self.assertEqual(steps["photos"]["detail"], "1 foto(s)")    # los resultados no cuentan como fotos
+
+
+class TestPage(Tmp):
+    def setUp(self):
+        super().setUp()
+        from PySide6.QtCore import QSettings
+        import product.view as PV
+        self.v = PV.ProductView(self.cfg, None)
+        self.v.qs = QSettings(os.path.join(self.dir, "p.ini"), QSettings.IniFormat)
+        self.v.cutout.sync = True
+
+    def tearDown(self):
+        self.v.close()
+        self.v.deleteLater()
+        super().tearDown()
+
+    def test_cutout_page(self):
+        doc = PS.create(self.cfg, "Cosmética", self.folder, "cosmetica")
+        self.v.open_project(doc["id"])
+        p = PM.add_product(self.v.doc, "Sérum")
+        im = PM.import_photos(self.v.doc, p["id"], [self.src])[0]
+        im["cutout"] = PM.clean_cutout({"method": "classic"})
+        self.v._changed("Importar")
+        self.v._refresh_products(select=p["id"])
+        self.v._refresh_images(select=im["id"])
+        self.v.open_cutout()
+        pg = self.v.cutout
+        self.assertEqual(self.v.frame.current(), "cutout")
+        self.assertEqual(pg.c_photo.currentData(), im["id"])
+        self.assertIsNotNone(pg.result)
+        n = (pg.result[1] > .5).sum()
+        pg.sliders["shift"].setValue(8)
+        self.assertGreater((pg.result[1] > .5).sum(), n)
+        pg.canvas.mode = "remove"
+        pg._stroke({"op": "remove", "r": 0.05, "pts": [[0.5, 0.5]]})
+        self.assertEqual(len(pg.s["strokes"]), 1)
+        pg._undo_stroke()
+        self.assertEqual(pg.s["strokes"], [])
+        pg.ch_jpg.setChecked(True)
+        pg.save()
+        self.assertEqual(len(PM.derived(self.v.doc, p["id"], im["id"], "cutout")), 2)
+        self.assertEqual(pg.c_photo.count(), 1)                     # los resultados no se recortan
+        self.v._refresh_images(select=im["id"])
+        self.v.im_flow.setCurrentIndex(self.v.im_flow.findData("fondo_blanco"))
+        self.v.apply_workflow()
+        self.assertEqual(self.v.doc["products"][0]["images"][0]["workflow"], "fondo_blanco")
+        self.assertTrue(PM.edit_state(PM.image_path(self.v.doc, im))["studio"])
+        self.v.undo_workflow()
+        self.assertEqual(self.v.doc["products"][0]["images"][0]["workflow"], "")
+
+    def test_no_own_styles(self):
+        import re
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        with open(os.path.join(root, "product", "cutout_ui.py"), encoding="utf-8") as fh:
+            src = fh.read()
+        self.assertNotIn("setStyleSheet", src)
+        self.assertIsNone(re.search(r"#[0-9A-Fa-f]{6}\b", src))
+
+
+if __name__ == "__main__":
+    unittest.main()

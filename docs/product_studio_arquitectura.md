@@ -104,3 +104,30 @@ Riesgos: calidad del recorte en cristal y joyería; rendimiento del relight a re
 - `product/view.py`: Panel (datos del proyecto, pasos, proyectos recientes) y Productos (lista, ficha, atributos,
   variantes, imágenes con miniatura, abrir en Studio o Edits); Categorías (perfil de cada una, solo lectura).
 - Pruebas: `tests/test_product.py`.
+
+## 7. Fase 2 (hecha): flujos y recorte del producto
+
+- **Flujos por tipo = ajustes de Studio** (`assets/product/flujos.json`, `product/workflows.py`): catálogo, fondo
+  blanco, detalle, macro, publicitaria, lifestyle, premium y editorial, cada uno con unas pocas claves de
+  `studio_engine.DEFAULTS` (las pruebas lo comprueban). `apply` escribe solo esas claves en el archivo de Studio de la
+  foto y devuelve lo anterior; `restore` lo deshace. No duplica Studio: la foto se afina allí. En la ficha de la
+  foto: «Flujo» (por defecto, el primero de la categoría) + «Aplicar en Studio» (pide confirmación si ya tenía
+  revelado) y deshacer en la sesión; `im["workflow"]` recuerda cuál.
+- **Recorte** (`product/cutout.py`, sin Qt): máscara de partida con **IS-Net general** (Apache-2.0, ONNX de las
+  releases de rembg, 179 MB con SHA-256; se descarga solo si se pide) o, sin IA, el quitar fondo de Graphics
+  (`G.remove_background`: color del fondo de estudio o GrabCut). Caché de la máscara en `.phootflow/product/mascaras/`
+  junto a la foto (por tamaño y fecha). Refinado `refine`: borde con el filtro guiado de `bokeh.subject_alpha`,
+  objeto principal (piezas ≥ 5 % se conservan), tapar motas (`bokeh.fill_enclosed`, ≤ 0,3 %), suavizar, crecer o
+  encoger y difuminar, en px a 1000 px de lado largo. Pincel añadir/quitar en coordenadas 0..1 (`im["cutout"]`,
+  `PM.clean_cutout`).
+- **Fidelidad**: el recorte solo da la transparencia; el color de cada píxel visible es el de la foto (prueba
+  `test_save_derived_never_touches_original`). Cristal y líquidos: a mano.
+- **Resultados derivados**: `cutout.save` escribe `<carpeta>/Recortes/<producto>/<foto>-recorte.png` y/o
+  `-fondo-blanco.jpg` y los registra con `PM.add_derived` (`derived_from`, `process="cutout"`, origen «editada»;
+  rehacer reutiliza la ficha y el archivo). Nunca escribe en `Originales/`; un resultado no se vuelve a recortar.
+  En el progreso del proyecto los resultados no cuentan como fotos.
+- **Página «Recorte»** (`product/cutout_ui.py`, kit común): producto y foto, vista previa sobre cuadros o blanco,
+  antes/después, pincel con tamaño, ajustes y «Guardar recorte» (PNG y/o JPG). Cálculo en un hilo con contador de
+  generación; la vista previa nunca pregunta: sin el modelo enseña la foto y «Descargar el modelo…».
+- Pendiente para la fase 3 (escenas): sombra de contacto y fondos; el catálogo mantiene «Escenas y fondos» como
+  planificado. Pruebas en `tests/test_product_cutout.py`.

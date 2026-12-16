@@ -14,7 +14,12 @@ como con cualquier carpeta. El proyecto solo guarda fichas de
     producto = {"id", "name", "sku", "category" ("" = la del proyecto), "attributes": [[clave, valor]],
                 "variants": [{"id", "name", "attributes": [[clave, valor]]}], "tags", "notes", "created",
                 "images": [imagen]}
-    imagen   = {"id", "asset", "role", "origin", "variant" (id o ""), "angle", "notes", "added"}
+    imagen   = {"id", "asset", "role", "origin", "variant" (id o ""), "angle", "notes", "added",
+                "workflow" (flujo de fotografía aplicado o ""), "cutout" (ajustes del recorte o None),
+                "derived_from" (id de la imagen de la que sale o ""), "process" ("" o "cutout")}
+
+Una imagen **derivada** (el recorte de otra, en `<folder>/Recortes/<producto>/`) sabe de qué imagen sale y con qué
+proceso; se rehace al volver a guardar el recorte y nunca sustituye a la foto de partida.
 
 El **origen** de cada imagen dice qué es documental (foto o foto editada) y qué no (generada con IA, render 3D,
 reconstrucción aproximada): nunca se presenta una imagen generada como fotografía del producto real.
@@ -35,6 +40,15 @@ FORMAT = "phootflow-product"
 VERSION = 1
 EXT = ".pfproduct"
 ORIGINALS = "Originales"
+CUTOUTS = "Recortes"
+PROCESSES = {"cutout": "Recorte del fondo"}
+# Ajustes del recorte de una foto (product/cutout.py los aplica). Los píxeles del producto no se tocan nunca: el
+# recorte solo decide la transparencia.
+CUTOUT_METHODS = {"ai": "IA (IS-Net)", "classic": "Clásico (sin IA)"}
+CUTOUT_DEFAULTS = {"method": "ai", "edge": True, "shift": 0.0, "feather": 0.0, "smooth": 0.0, "fill": True,
+                   "largest": True, "strokes": []}
+MAX_STROKES = 400
+MAX_POINTS = 4000
 
 # Papel de cada imagen dentro de la ficha del producto (los de una tienda online y los de trabajo)
 ROLES = {
@@ -90,6 +104,36 @@ def new_project(name: str = "Proyecto sin título", category: str = "otros", fol
                       "category": category, "folder": folder})
 
 
+def _stroke(st) -> dict | None:
+    if not isinstance(st, dict) or st.get("op") not in ("add", "remove"):
+        return None
+    pts = []
+    for q in st.get("pts") or []:
+        if isinstance(q, (list, tuple)) and len(q) == 2:
+            u, v = _num(q[0]), _num(q[1])
+            if u is not None and v is not None:
+                pts.append([round(min(1.5, max(-0.5, u)), 5), round(min(1.5, max(-0.5, v)), 5)])
+    if not pts:
+        return None
+    r = _num(st.get("r"), 0.02)
+    return {"op": st["op"], "r": round(min(0.25, max(0.001, r)), 5), "pts": pts[:MAX_POINTS]}
+
+
+def clean_cutout(c) -> dict | None:
+    """Ajustes del recorte saneados (None = la foto no se ha recortado)."""
+    if not isinstance(c, dict):
+        return None
+    d = dict(CUTOUT_DEFAULTS)
+    d["method"] = c.get("method") if c.get("method") in CUTOUT_METHODS else "ai"
+    for k in ("edge", "fill", "largest"):
+        d[k] = bool(c.get(k, CUTOUT_DEFAULTS[k]))
+    d["shift"] = min(20.0, max(-20.0, _num(c.get("shift"), 0.0)))      # px a 1000 px de lado largo: + crece
+    d["feather"] = min(20.0, max(0.0, _num(c.get("feather"), 0.0)))    # px a 1000 px
+    d["smooth"] = min(100.0, max(0.0, _num(c.get("smooth"), 0.0)))     # 0..100
+    d["strokes"] = [x for x in (_stroke(st) for st in (c.get("strokes") or [])[:MAX_STROKES]) if x]
+    return d
+
+
 def _image(x: dict, variants: set) -> dict | None:
     if not isinstance(x, dict) or not isinstance(x.get("asset"), str):
         return None
@@ -98,7 +142,10 @@ def _image(x: dict, variants: set) -> dict | None:
             "origin": x.get("origin") if x.get("origin") in ORIGINS else "photo",
             "variant": x.get("variant") if x.get("variant") in variants else "",
             "angle": _txt(x.get("angle"), 60), "notes": _txt(x.get("notes"), MAX_TEXT),
-            "added": _num(x.get("added"), time.time())}
+            "added": _num(x.get("added"), time.time()),
+            "workflow": _txt(x.get("workflow"), 40), "cutout": clean_cutout(x.get("cutout")),
+            "derived_from": _txt(x.get("derived_from"), 40),
+            "process": x.get("process") if x.get("process") in PROCESSES else ""}
 
 
 def _product(p: dict, assets: dict) -> dict | None:
@@ -317,6 +364,7 @@ def set_image(doc: dict, pid: str, iid: str, **fields) -> dict:
         raise KeyError(iid)
     new = _image(dict(im, **fields), {v["id"] for v in p["variants"]})
     new["id"], new["asset"], new["added"] = im["id"], im["asset"], im["added"]
+    new["derived_from"], new["process"] = im["derived_from"], im["process"]
     if new["role"] == "principal":   # una sola principal por producto
         for o in p["images"]:
             if o is not im and o["role"] == "principal":
@@ -342,6 +390,45 @@ def _drop_unused(doc: dict) -> None:
     used |= {s.get("asset") for s in doc["scenes"]} | {o.get("asset") for o in doc["outputs"]}
     for aid in [a for a in doc["assets"] if a not in used]:
         del doc["assets"][aid]
+
+
+def cutout_folder(folder: str, prod: dict) -> str:
+    return os.path.join(folder, CUTOUTS, safe_name(prod["name"]))
+
+
+def derived(doc: dict, pid: str, src_iid: str, process: str | None = None) -> list[dict]:
+    """Las imágenes que salen de `src_iid` (de un proceso o de todos)."""
+    p = product(doc, pid)
+    return [im for im in (p["images"] if p else []) if im["derived_from"] == src_iid
+            and (process is None or im["process"] == process)]
+
+
+def add_derived(doc: dict, pid: str, src_iid: str, path: str, process: str) -> dict:
+    """Registra (o actualiza, si ya estaba) la imagen `path` hecha a partir de `src_iid`: misma variante y ángulo,
+    origen «Fotografía editada» si la de partida era documental (recortar no inventa nada) y la ficha al día."""
+    if process not in PROCESSES:
+        raise ValueError(process)
+    p = product(doc, pid)
+    src = image(doc, pid, src_iid)
+    if src is None:
+        raise KeyError(src_iid)
+    path = os.path.abspath(path)
+    aid = FA.asset_id(path)
+    rec = FA.asset_record(path, module="product")
+    if aid in doc["assets"]:
+        doc["assets"][aid].update({k: rec[k] for k in ("mtime", "size", "path")})
+    else:
+        FA.place(doc, rec)
+        doc["assets"][aid]["source"] = ""
+    doc["assets"][aid]["rel"] = _rel(path, doc["folder"]) if doc["folder"] else ""
+    old = next((im for im in p["images"] if im["asset"] == aid), None)
+    if old is not None:
+        return old
+    im = _image({"asset": aid, "role": "secundaria", "origin": "edited" if is_documentary(src) else src["origin"],
+                 "variant": src["variant"], "angle": src["angle"], "derived_from": src_iid, "process": process},
+                {v["id"] for v in p["variants"]})
+    p["images"].insert(p["images"].index(src) + 1, im)
+    return im
 
 
 def links(doc: dict) -> dict:
@@ -376,26 +463,29 @@ def is_documentary(im: dict) -> bool:
 # ------------------------------------------------------------------ estado del flujo
 # Los pasos de PRODUCT STUDIO (docs/product_studio_arquitectura.md §5). `AVAILABLE` dice cuáles existen ya; los
 # demás se ven, pero no se pueden pulsar.
-STEPS = (("products", "Productos"), ("photos", "Fotos"), ("edit", "Revelado y retoque"), ("scene", "Escena"),
-         ("light", "Iluminación"), ("ecommerce", "Ecommerce"), ("export", "Exportar"))
-AVAILABLE = {"products", "photos", "edit"}
+STEPS = (("products", "Productos"), ("photos", "Fotos"), ("edit", "Revelado y retoque"), ("cutout", "Recorte"),
+         ("scene", "Escena"), ("light", "Iluminación"), ("ecommerce", "Ecommerce"), ("export", "Exportar"))
+AVAILABLE = {"products", "photos", "edit", "cutout"}
 
 
 def pipeline(doc: dict) -> list[dict]:
     """Estado real de cada paso: «done», «next» (lo siguiente que toca), «todo» o «unavailable»."""
     prods = doc["products"]
-    imgs = [(p, im) for p in prods for im in p["images"]]
+    every = [(p, im) for p in prods for im in p["images"]]
+    imgs = [(p, im) for p, im in every if not im["process"]]      # las fotos; los resultados van aparte
     edited = sum(1 for _, im in imgs if im["origin"] == "edited" or any(edit_state(image_path(doc, im)).values()))
+    cut = sum(1 for _, im in every if im["process"] == "cutout")
     done = {"products": bool(prods),
-            "photos": bool(prods) and all(p["images"] for p in prods),
-            "edit": bool(imgs) and edited > 0,
+            "photos": bool(prods) and all(any(not im["process"] for im in p["images"]) for p in prods),
+            "edit": bool(imgs) and edited > 0, "cutout": cut > 0,
             "scene": bool(doc["scenes"]), "light": False,
             "ecommerce": any(o.get("kind") == "ecommerce" for o in doc["outputs"]),
             "export": bool(doc["outputs"])}
-    no_photos = sum(1 for p in prods if not p["images"])
+    no_photos = sum(1 for p in prods if not any(not im["process"] for im in p["images"]))
     detail = {"products": f"{len(prods)} producto(s)" if prods else "Registra el primer producto",
               "photos": f"{len(imgs)} foto(s)" + (f", {no_photos} producto(s) sin fotos" if no_photos else "")
               if prods else "", "edit": f"{edited} de {len(imgs)} con revelado o retoque" if imgs else "",
+              "cutout": f"{cut} recorte(s)" if cut else ("Quita el fondo de las fotos" if imgs else ""),
               "scene": "", "light": "", "ecommerce": "", "export": ""}
     out, nxt = [], False
     for key, label in STEPS:

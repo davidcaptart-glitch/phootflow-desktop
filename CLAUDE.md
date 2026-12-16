@@ -816,6 +816,13 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   y conservan claves desconocidas), `product/thumbs.py` y `product/view.py` (`ProductView`: Panel, Productos —abrir
   una foto en Studio o Edits con `open_from_flow`—, Categorías; Fondos y escenas, Iluminación, Ecommerce,
   Variantes, 3D y Catálogos se ven pero no se pulsan). Pruebas en `tests/test_product.py`.
+  Fase 2 hecha (§7 del documento): flujos de fotografía como ajustes parciales de Studio (`assets/product/flujos.json`,
+  `product/workflows.py`: `apply` solo escribe sus claves y devuelve lo anterior, `restore`) y página «Recorte»
+  (`product/cutout.py` sin Qt + `cutout_ui.py`): IS-Net general (Apache-2.0, 179 MB, SHA-256, se descarga al pedirlo)
+  o el quitar fondo de Graphics, máscara en caché junto a la foto, `refine` (filtro guiado de `bokeh`, objeto
+  principal, motas, suavizar, crecer/encoger, difuminar) y pincel; el recorte solo da la transparencia (color tal
+  cual). `save` → `Recortes/<producto>/` como imágenes derivadas (`PM.add_derived`, `process="cutout"`); nunca en
+  `Originales/`. Pruebas en `tests/test_product_cutout.py`.
 - `realestate/` + `perspective.py` + `stack.py` — **REAL ESTATE STUDIO** (WS-REAL-ESTATE, `real-estate`:
   complemento de PF-PHO, incluido en PF-ALL, `vendible = false`; exige studio + edits; events, flow y graphics
   opcionales). Auditoría, decisiones (staging 2D con recursos reales, sin IA generativa en la v1), motores de FOOD

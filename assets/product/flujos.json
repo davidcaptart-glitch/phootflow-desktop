@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "workflows": {
+    "catalogo": {"name": "Fotografía de catálogo", "description": "Color fiel y luz pareja: lo que se ve tiene que ser lo que llega. Contraste suave, sombras abiertas, nitidez de entrega.",
+                 "studio": {"contrast": 5, "highlights": -10, "shadows": 12, "whites": 6, "sharpen": 50, "nr_color": 25}, "background": "white"},
+    "fondo_blanco": {"name": "Fondo blanco", "description": "Blanco limpio sin quemar el producto: sube los blancos y la exposición un poco; el recorte deja el fondo en blanco puro.",
+                     "studio": {"exposure": 0.15, "whites": 30, "blacks": -5, "contrast": 5, "highlights": -5, "sharpen": 50, "nr_color": 25}, "background": "white"},
+    "detalle": {"name": "Fotografía de detalle", "description": "Textura y acabados: más microcontraste y nitidez, ruido controlado.",
+                "studio": {"texture": 20, "clarity": 10, "sharpen": 70, "nr_luma": 10, "nr_color": 25}, "background": "keep"},
+    "macro": {"name": "Fotografía macro", "description": "Detalle muy cercano: nitidez fina de radio corto y algo de reducción de ruido para la poca profundidad de campo.",
+              "studio": {"texture": 15, "sharpen": 60, "sharpen_radius": 0.8, "nr_luma": 15, "nr_color": 30, "dehaze": 5}, "background": "keep"},
+    "publicitaria": {"name": "Fotografía publicitaria", "description": "Más presencia: contraste, color vivo sin saturar, luces contenidas y una viñeta suave.",
+                     "studio": {"contrast": 20, "clarity": 10, "vibrance": 15, "highlights": -15, "shadows": 10, "vignette": -10, "sharpen": 50}, "background": "keep"},
+    "lifestyle": {"name": "Lifestyle", "description": "El producto en uso, con luz natural: algo más cálido, sombras abiertas y color agradable.",
+                  "studio": {"temp": 5, "contrast": 5, "shadows": 15, "vibrance": 10, "sharpen": 40}, "background": "keep"},
+    "premium": {"name": "Producto premium", "description": "Sobrio y profundo: negros densos, luces controladas y viñeta marcada.",
+                "studio": {"contrast": 25, "blacks": -15, "highlights": -20, "clarity": 15, "vibrance": 5, "vignette": -20, "sharpen": 55}, "background": "keep"},
+    "editorial": {"name": "Editorial", "description": "Tono de revista: color contenido, algo de grano y viñeta suave.",
+                  "studio": {"contrast": 10, "saturation": -10, "grain": 10, "vignette": -10, "sharpen": 40}, "background": "keep"}
+  }
+}
