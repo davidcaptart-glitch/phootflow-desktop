@@ -1565,7 +1565,6 @@ def image_patch(shape, lay: dict, frame=None):
     volteo y transformación libre. `frame` = (x, y, ancho, alto) en píxeles del encuadre dentro de `shape` (por
     defecto, toda la imagen): posiciones y tamaños se miden sobre él.
     Devuelve (RGBA float del trozo visible, x0, y0 del trozo, caja completa (x0, y0, x1, y1)) o None."""
-    from PIL import Image
     p = lay.get("path") or ""
     if not os.path.isfile(p):
         return None
@@ -1661,16 +1660,6 @@ def _warp_patch(im, shape, quad, flip=False):
     out[..., :3] = np.where(a > 1e-4, out[..., :3] / np.maximum(a, 1e-4), 0)
     return np.clip(out, 0, 1).astype(np.float32), x0, y0, (int(bx0), int(by0), int(bx1), int(by1))
 
-
-def _warp_rgba(im, shape, quad, flip=False):
-    r = _warp_patch(im, shape, quad, flip)
-    H, W = shape
-    out = np.zeros((H, W, 4), np.float32)
-    if r is None:
-        return out, tuple(int(v) for v in (*np.float32(quad).min(0), *np.float32(quad).max(0)))
-    patch, x0, y0, box = r
-    out[y0:y0 + patch.shape[0], x0:x0 + patch.shape[1]] = patch
-    return out, box
 
 
 def image_quad(shape, lay: dict) -> list:
@@ -1886,13 +1875,6 @@ def layer_patch(shape, lay: dict, frame=None):
     """Píxeles propios de una capa de imagen o de pintura, solo en su caja: (RGBA, x0, y0, caja) o None."""
     return paint_patch(shape, lay) if lay["kind"] == "paint" else image_patch(shape, lay, frame)
 
-
-def layer_rgba(shape, lay: dict, frame=None) -> np.ndarray | None:
-    """Píxeles propios de una capa de imagen o de pintura (RGBA del tamaño de `shape`)."""
-    if lay["kind"] == "paint":
-        return paint_rgba(shape, lay)
-    r = image_rgba(shape, lay, frame)
-    return r[0] if r else None
 
 
 def _frame(shape, box) -> tuple:

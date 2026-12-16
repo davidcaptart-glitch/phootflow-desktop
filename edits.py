@@ -366,9 +366,6 @@ class EditCanvas(QWidget):
             self.zoom.toggle(anchor, self._area(), self.pm.size())
             self._zoomed()
 
-    def zoom_label(self) -> str:
-        return self.zoom.label(self._area(), self.pm.size()) if self.pm is not None else "Encajar"
-
     # ---- ratón y teclado
     def wheelEvent(self, e):
         steps = e.angleDelta().y() / 120.0
