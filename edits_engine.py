@@ -258,7 +258,26 @@ def render_base(path: str, s: dict, full: bool, max_px: int | None = None, key: 
         f = max_px / max(lin.shape[:2])
         if f < 1:
             lin = cv2.resize(lin, None, fx=f, fy=f, interpolation=cv2.INTER_AREA)
-    return SE.render(lin.astype(np.float32), s, seed=hash(os.path.basename(path)) & 0xFFFF, crop=False, key=key)
+    # como Studio (`StudioView._dev`): nitidez y ruido en píxeles del original, y un JPEG/PNG/TIFF con su curva
+    # de foto ya revelada (no la de RAW)
+    return SE.render(lin.astype(np.float32), s, seed=hash(os.path.basename(path)) & 0xFFFF, crop=False, key=key,
+                     native=_native_long(path) or None, display=SE.is_display(path))
+
+
+_NATIVE: dict = {}
+
+
+def _native_long(path: str) -> int:
+    """`SE.native_long` en caché por archivo y fecha (abrir la cabecera de un RAW en cada repintado no sale gratis)."""
+    try:
+        k = (path, os.stat(path).st_mtime)
+    except OSError:
+        return 0
+    if k not in _NATIVE:
+        if len(_NATIVE) > 256:
+            _NATIVE.clear()
+        _NATIVE[k] = SE.native_long(path)
+    return _NATIVE[k]
 
 
 def auto_base(lin: np.ndarray) -> dict:
