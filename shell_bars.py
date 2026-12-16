@@ -303,6 +303,26 @@ class SessionTabs(QFrame):
         self.session.style().unpolish(self.session)
         self.session.style().polish(self.session)
 
+    def show_screen(self, key: str, title: str, pixmap=None) -> None:
+        """Una pantalla del Shell que no es un módulo (Library): su pestaña, activa, sin tocar el recorrido."""
+        t = self.tabs.get(key)
+        if t is None:
+            t = _DocTab(key, self)
+            if pixmap is not None:
+                t.icon.setPixmap(pixmap)
+            self._tabs_box.addWidget(t)
+            self.tabs[key] = t
+        t.name.setText(title)
+        t.setToolTip(title)
+        self.current = key
+        for k, c in self.chips.items():
+            c.set_current(False)
+        for k, tb in self.tabs.items():
+            tb.set_active(k == key)
+        self.session.setProperty("active", False)
+        self.session.style().unpolish(self.session)
+        self.session.style().polish(self.session)
+
     def set_title(self, key: str, title: str) -> None:
         t = self.tabs.get(key)
         if t is not None:

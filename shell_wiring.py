@@ -54,6 +54,8 @@ def show_spaces(shell) -> None:
     shell.spaces.show_for(shell._entitlements(), _pins(shell), current_space(shell))
     shell.stack.setCurrentWidget(shell.spaces)
     shell.tabs.show_module("")   # ninguna pestaña activa
+    if hasattr(shell, "rail"):
+        shell.rail.set_library_active(False)
 
 
 def fill_space_menu(shell, menu) -> None:
@@ -195,11 +197,60 @@ def _fill_window_extras(shell, menu) -> None:
             a.setProperty("pf_extra", True)
 
 
+def show_library(shell, ref=None) -> bool:
+    """Library como pantalla del Shell (propuesta C aprobada): sustituye la zona de trabajo, con su pestaña
+    «Library · <entidad>» y el botón del carril marcado. Se crea la primera vez; False si no se puede."""
+    scr = getattr(shell, "library_screen", None)
+    if scr is None:
+        try:
+            import library_ui as LU
+            scr = LU.LibraryScreen(LU._cfg_dir(shell), shell)
+        except Exception:
+            return False
+        shell.library_screen = scr
+        shell.stack.addWidget(scr)
+        scr.titleChanged.connect(lambda t: _library_tab(shell, t))
+        app = QApplication.instance()
+        if app is not None:
+            app.aboutToQuit.connect(scr.shutdown)   # para el hilo de miniaturas y cierra el catálogo
+    shell.stack.setCurrentWidget(scr)
+    if ref is not None:
+        scr.show_entity(ref)
+    if hasattr(shell, "env_group"):   # ningún módulo marcado mientras se ve Library
+        shell.env_group.setExclusive(False)
+        for b in shell.env_btn.values():
+            b.setChecked(False)
+        shell.env_group.setExclusive(True)
+    if hasattr(shell, "rail"):
+        shell.rail.set_library_active(True)
+    _library_tab(shell, getattr(scr, "pf_tab_title", "") or "Library")
+    return True
+
+
+def _library_tab(shell, title: str) -> None:
+    scr = getattr(shell, "library_screen", None)
+    if scr is not None:
+        scr.pf_tab_title = title
+    if scr is None or shell.stack.currentWidget() is not scr or not hasattr(shell, "tabs"):
+        return
+    import icons as I
+    shell.tabs.show_screen("library", title or "Library", I.icon("library", 18).pixmap(18, 18))
+
+
+def _tab_activated(shell, key: str) -> None:
+    if key == "library":
+        open_library(shell)
+    else:
+        shell.switch(key)
+
+
 def open_library(shell) -> None:
-    """Botón Library del carril. La ventana la pone la sesión de Library: registra `shell.library_opener`
-    (una función que recibe el Shell) o un módulo `library_ui` con `open_library(shell)`. Mientras no exista, lo
-    dice en vez de no hacer nada."""
+    """Botón Library del carril: la pantalla de Library en el Shell. Si alguien registró `shell.library_opener`
+    (una función que recibe el Shell), manda ella; si la pantalla no se puede crear, la ventana de `library_ui`;
+    y si no hay Library, lo dice en vez de no hacer nada."""
     fn = getattr(shell, "library_opener", None)
+    if fn is None and show_library(shell):
+        return
     if fn is None:
         try:
             import library_ui
@@ -279,7 +330,7 @@ def install(shell, v) -> None:
     shell.menus.input.changed.connect(lambda m: set_input_mode(shell, m))
     shell.tabs = SB.SessionTabs()
     shell.tabs.session_clicked.connect(shell.open_folder)
-    shell.tabs.activated.connect(lambda k: shell.switch(k))
+    shell.tabs.activated.connect(lambda k: _tab_activated(shell, k))
     v.insertWidget(0, shell.menus)
     v.insertWidget(1, shell.tabs)
     if mode != "mouse":
@@ -319,6 +370,8 @@ def add_spaces_screen(shell) -> None:
 
 def on_switch(shell, env: str, ws) -> None:
     """Tras entrar: pestaña del módulo (o ninguna en un espacio) y el selector con el espacio."""
+    if hasattr(shell, "rail"):
+        shell.rail.set_library_active(False)
     if ws is None:
         shell.tabs.show_module(env, _doc_title(shell, env))
         shell.s.setValue("last_module", env)

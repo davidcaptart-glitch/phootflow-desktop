@@ -23,6 +23,7 @@ QToolButton#railAcademy, QToolButton#railLibrary { min-width: 64px; max-width: 6
     border: 1px solid #2A3144; border-radius: 10px; background: #0D1018; color: #D9DCE6; font-size: 10.5px;
     font-weight: 600; }
 QToolButton#railAcademy:hover, QToolButton#railLibrary:hover { border-color: #3A4258; color: #FFFFFF; }
+QToolButton#railLibrary[active="true"] { background: #1A1F2D; border-color: #34405A; color: #FFFFFF; }
 QToolButton#railExport { min-width: 64px; max-width: 64px; min-height: 58px; max-height: 58px; padding: 0;
     border: 0; border-radius: 10px; color: #FFFFFF; font-size: 10.5px; font-weight: 600;
     background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #F50D8A, stop:1 #7B2FF7); }
@@ -96,6 +97,12 @@ class ModuleRail(QFrame):
 
     def set_library_icon(self, icon) -> None:
         self.b_library.setIcon(icon)
+
+    def set_library_active(self, on: bool) -> None:
+        """Library a la vista (pantalla en el Shell): su botón marcado."""
+        self.b_library.setProperty("active", bool(on))
+        self.b_library.style().unpolish(self.b_library)
+        self.b_library.style().polish(self.b_library)
 
     def set_academy_icon(self, icon) -> None:
         self.b_academy.setIcon(icon)
