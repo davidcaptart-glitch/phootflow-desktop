@@ -1,0 +1,43 @@
+{
+ "format": "phootflow-vehicle",
+ "schema": 1,
+ "model_version": 1,
+ "maker": null,
+ "category": "van",
+ "origin": "parametric",
+ "precision": {
+  "vehicle": "illustrative"
+ },
+ "license": {
+  "name": "PhootFlow",
+  "author": "PhootFlow",
+  "source": "Generado por signage/parametric.py"
+ },
+ "notes": "Modelo genérico orientativo: la silueta y las medidas no son las de ningún vehículo comercial. Sirve para diseñar y presentar; para producir hay que medir el vehículo real.",
+ "id": "van_large_high_roof_generic",
+ "name": "Furgoneta grande de techo elevado genérica",
+ "subcategory": "high_roof",
+ "body": "cargo",
+ "params": {
+  "template": "van",
+  "length": 5950,
+  "width": 2050,
+  "height": 2550,
+  "wheelbase": 3650,
+  "front_overhang": 1000,
+  "ground_clearance": 220,
+  "wheel_radius": 360,
+  "nose_height": 800,
+  "hood_length": 650,
+  "hood_height": 1150,
+  "windscreen_run": 850,
+  "roof_width": 1950,
+  "bumper_height": 420,
+  "front_door_width": 1050,
+  "sliding_door": "both",
+  "sliding_door_width": 1300,
+  "rear_doors": "barn",
+  "side_windows": false,
+  "rear_windows": false
+ }
+}

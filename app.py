@@ -3696,6 +3696,50 @@ def selftest() -> int:
         tv.close_designer()
         assert sh.stack.indexOf(sh.vector) >= 0 and tv.pages.currentIndex() == 1
         assert tv.d_list.count() == 1 and tv.s_list.count() >= 14
+        # SIGNAGE STUDIO: con DESIGN sin el complemento no entra; con todo, proyecto, aprobación bloqueada y deshacer
+        import signage.model as SGM
+        import signage.store as SGS
+        denied.clear()
+        sh._entitlements = lambda: EN.Entitlements({"environment.graphics.access": None,
+                                                    "environment.vector.access": None})
+        sh.switch("ws:signage")
+        assert sh.env != "ws:signage" and denied and "SIGNAGE STUDIO" in denied[0]
+        sh._entitlements = lambda: EN.Entitlements(None)
+        sh.switch("ws:signage")
+        sv = sh.stack.currentWidget()
+        assert sh.env == "ws:signage" and sv is sh._ws_views()["ws:signage"]
+        sv.cfg = os.path.join(d, "cfg")
+        sv.qs = QSettings(os.path.join(d, "signage.ini"), QSettings.IniFormat)
+        sv.ask = False
+        spj = sv.new_project("Flota de prueba")
+        # fase 2: las furgonetas genéricas del catálogo se construyen, se dibujan y se eligen
+        svan = next(sv.cat_tree.topLevelItem(0).child(j) for j in range(sv.cat_tree.topLevelItem(0).childCount())
+                    if sv.cat_tree.topLevelItem(0).child(j).data(0, Qt.UserRole) == "van_medium_generic")
+        sv.cat_tree.setCurrentItem(svan)
+        assert sv.v_face.count() == 5 and not sv.v_img.pixmap().isNull()
+        sv.use_vehicle()
+        assert spj["vehicle"]["id"] == "van_medium_generic" and spj["vehicle"]["precision"] == "illustrative"
+        sv.add_variant()
+        sv.set_status("approved")
+        sv.save_now()
+        ssaved = SGS.STORE.load(sv.cfg, spj["id"])
+        assert ssaved["status"] == "approved" and SGM.is_locked(SGM.active_variant(ssaved))
+        sv.undo()
+        assert sv.doc["status"] == "draft"
+        # fase 2b: lámina por cara con la vista de Graphics del Shell (guarda en la lámina; Graphics recupera lo suyo)
+        import graphics_engine as SGG
+        import signage.sheet as SGH
+        sh.graphics.ddir = SGG.designs_dir(os.path.join(d, "gcfg"))   # nada en los diseños reales del equipo
+        sgprev = sh.graphics.d
+        assert len(sv.create_sheet()) == 5 and sv.open_face("left")
+        assert sh.stack.indexOf(sh.graphics) < 0 and sv.gband.view is sh.graphics
+        sh.graphics.d["elements"].insert(0, SGG.base_el("shape", 900, 600, 1200, 400, shape="rect", name="Franja"))
+        sh.graphics.commit()
+        sv.close_face()
+        assert sh.stack.indexOf(sh.graphics) >= 0 and sh.graphics.d is sgprev and sv.gband.view is None
+        sgleft = SGH.load_face(sv.cfg, spj["id"], SGM.active_variant(sv.doc)["id"], "left")
+        assert [e["name"] for e in SGH.art_elements(sgleft)] == ["Franja"]
+        assert os.path.getsize(sv.export_proof(os.path.join(d, "signage_prueba.pdf"))) > 1000
         # PRODUCT STUDIO: sin el complemento no entra; con él, proyecto, foto copiada a Originales y abrir en Studio
         import product.model as PRM
         import product.store as PRS

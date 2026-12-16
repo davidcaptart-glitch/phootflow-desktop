@@ -490,7 +490,11 @@ class ElementItem(QGraphicsItem):
         self.setTransformOriginPoint(e["w"] / 2, e["h"] / 2)
         self.setRotation(e.get("rot", 0.0))
         self.setPos(e["x"], e["y"])
-        self.setFlag(QGraphicsItem.ItemIsMovable, not e.get("locked"))
+        self.setFlag(QGraphicsItem.ItemIsMovable, not e.get("locked") and not e.get("guide"))
+        if e.get("guide"):   # guía de un espacio (plantilla de SIGNAGE): se ve, no se toca, el clic pasa a lo de debajo
+            self.setFlag(QGraphicsItem.ItemIsSelectable, False)
+            self.setAcceptedMouseButtons(Qt.NoButton)
+            self.setAcceptHoverEvents(False)
         self.setVisible(not e.get("hidden"))
         self.update()
 

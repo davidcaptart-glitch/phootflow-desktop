@@ -83,6 +83,8 @@ _P = {
     # VECTOR
     "vector": '<path d="M12 3l6 9-6 9-6-9z"/><circle cx="12" cy="12" r="1.6"/><path d="M12 3v7.4"/>',
     "fashion": '<path d="M8.5 3.5L3.5 6.5l2 4 2-1V20.5h9V9.5l2 1 2-4-5-3c-.6 1.6-2 2.5-3.5 2.5S9.1 5.1 8.5 3.5z"/>',
+    "vehicle": '<path d="M2.5 16.5V8.5a2 2 0 0 1 2-2h10l4.5 4.5 2 1v4.5h-2M7.5 16.5h7"/><path d="M14.5 6.5v5h6"/>'
+               '<circle cx="5.5" cy="16.5" r="2"/><circle cx="16.5" cy="16.5" r="2"/>',
     "flow": '<rect x="3" y="5" width="8" height="14" rx="1.5"/><rect x="13" y="5" width="8" height="14" rx="1.5"/>'
             '<path d="M6 9h2M6 12h2M16 9h2M16 12h2M16 15h2"/>',
     "cursor": '<path d="M5 3l14 8-6.2 1.6L10 19z"/>',

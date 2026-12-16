@@ -1,0 +1,43 @@
+{
+ "format": "phootflow-vehicle",
+ "schema": 1,
+ "model_version": 1,
+ "maker": null,
+ "category": "van",
+ "origin": "parametric",
+ "precision": {
+  "vehicle": "illustrative"
+ },
+ "license": {
+  "name": "PhootFlow",
+  "author": "PhootFlow",
+  "source": "Generado por signage/parametric.py"
+ },
+ "notes": "Modelo genérico orientativo: la silueta y las medidas no son las de ningún vehículo comercial. Sirve para diseñar y presentar; para producir hay que medir el vehículo real.",
+ "id": "van_medium_generic",
+ "name": "Furgoneta mediana genérica",
+ "subcategory": "medium",
+ "body": "cargo",
+ "params": {
+  "template": "van",
+  "length": 5000,
+  "width": 1950,
+  "height": 1950,
+  "wheelbase": 3100,
+  "front_overhang": 950,
+  "ground_clearance": 200,
+  "wheel_radius": 330,
+  "nose_height": 750,
+  "hood_length": 650,
+  "hood_height": 1050,
+  "windscreen_run": 800,
+  "roof_width": 1750,
+  "bumper_height": 400,
+  "front_door_width": 1000,
+  "sliding_door": "right",
+  "sliding_door_width": 1050,
+  "rear_doors": "barn",
+  "side_windows": false,
+  "rear_windows": true
+ }
+}

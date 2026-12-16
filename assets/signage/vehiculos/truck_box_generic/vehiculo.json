@@ -1,0 +1,40 @@
+{
+ "format": "phootflow-vehicle",
+ "schema": 1,
+ "model_version": 1,
+ "maker": null,
+ "origin": "parametric",
+ "precision": {
+  "vehicle": "illustrative"
+ },
+ "notes": "Modelo genérico orientativo: la silueta y las medidas no son las de ningún vehículo comercial. Sirve para diseñar y presentar; para producir hay que medir el vehículo real.",
+ "license": {
+  "name": "PhootFlow",
+  "author": "PhootFlow",
+  "source": "Generado por signage/parametric.py"
+ },
+ "id": "truck_box_generic",
+ "name": "Camión con caja genérico",
+ "category": "industrial",
+ "subcategory": "box_truck",
+ "body": "box",
+ "params": {
+  "template": "box_truck",
+  "length": 7200,
+  "width": 2450,
+  "height": 3300,
+  "wheelbase": 4000,
+  "front_overhang": 1250,
+  "ground_clearance": 350,
+  "wheel_radius": 450,
+  "bumper_height": 400,
+  "cab_length": 1700,
+  "cab_height": 2500,
+  "cab_width": 2100,
+  "windscreen_bottom": 1500,
+  "box_floor": 1150,
+  "box_gap": 100,
+  "roof_width": 1950,
+  "rear_doors": "shutter"
+ }
+}

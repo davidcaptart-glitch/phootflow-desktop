@@ -1,0 +1,44 @@
+{
+ "format": "phootflow-vehicle",
+ "schema": 1,
+ "model_version": 1,
+ "maker": null,
+ "origin": "parametric",
+ "precision": {
+  "vehicle": "illustrative"
+ },
+ "notes": "Modelo genérico orientativo: la silueta y las medidas no son las de ningún vehículo comercial. Sirve para diseñar y presentar; para producir hay que medir el vehículo real.",
+ "license": {
+  "name": "PhootFlow",
+  "author": "PhootFlow",
+  "source": "Generado por signage/parametric.py"
+ },
+ "id": "car_compact_generic",
+ "name": "Turismo compacto genérico",
+ "category": "car",
+ "subcategory": "compact",
+ "body": "hatchback",
+ "params": {
+  "template": "car",
+  "length": 4100,
+  "width": 1750,
+  "height": 1480,
+  "wheelbase": 2560,
+  "front_overhang": 830,
+  "ground_clearance": 150,
+  "wheel_radius": 310,
+  "bumper_height": 380,
+  "nose_height": 650,
+  "hood_length": 1250,
+  "hood_height": 950,
+  "windscreen_run": 800,
+  "roof_length": 1300,
+  "rear_window_run": 450,
+  "deck_height": 1000,
+  "roof_width": 1350,
+  "doors": 2,
+  "front_door_width": 1000,
+  "rear_door_width": 750,
+  "rear_style": "hatch"
+ }
+}

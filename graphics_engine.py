@@ -236,7 +236,8 @@ def design_from_preset(name: str) -> dict:
 
 def size_label(d: dict) -> str:
     if d.get("unit") == "mm":
-        return f"{px_to_mm(d['w']):.0f} × {px_to_mm(d['h']):.0f} mm"
+        dpi = d.get("dpi", PRINT_DPI)
+        return f"{px_to_mm(d['w'], dpi):.0f} × {px_to_mm(d['h'], dpi):.0f} mm"
     return f"{d['w']:.0f} × {d['h']:.0f} px"
 
 
@@ -2047,6 +2048,8 @@ def paint_element(p, el: dict, cache: ImageCache, editing: bool = False, img_px:
     from PySide6.QtGui import QColor, QFont, QPainterPath, QPen
     w, h = el["w"], el["h"]
     if el.get("hidden") or w <= 0 or h <= 0:
+        return
+    if el.get("guide") and not editing:   # guías de un espacio (plantilla): se ven al editar, nunca se imprimen
         return
     p.save()
     p.setOpacity(p.opacity() * float(el.get("opacity", 1.0)))

@@ -637,6 +637,41 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   desde un proyecto), `celebration/store.py` (`ProjectStore`; duplicar no copia consentimientos ni `privado/`) y
   `celebration/view.py` (`CelebrationView`: Panel, Evento, Cronología, Personas, Grupos y fotos, Privacidad, con
   `RecordDialog`/`RecordTable` comunes; avisos por `_info`/`_ask`). Pruebas en `tests/test_celebration.py`.
+- `signage/` — **SIGNAGE STUDIO** (WS-SIGNAGE: complemento de PF-DES, incluido en PF-ALL, `vendible = false`;
+  exige graphics + vector, flow opcional). Auditoría del 3D de Fashion, arquitectura y 8 fases en
+  `docs/signage_studio_arquitectura.md` (la lámina por cara a 1:1 es la única fuente; el 3D es una vista; producción
+  nunca sale de una textura UV). Fase 1 hecha: `signage/catalog.py` (fichas `vehiculo.json` en
+  `assets/signage/vehiculos/<id>/` y `signage\vehiculos\<id>\` del usuario, que mandan por id; categorías como
+  datos, orígenes parametric/imported/oem —un genérico nunca lleva fabricante ni precisión `oem`—, precisión por
+  vehículo y por cara `PRECISION` con `production_ready`, dimensiones desconocidas = None (nada inventado),
+  `problems`, huella `sha256` de la geometría o de los parámetros, `ref_of`/`check_ref`, `check_catalog`,
+  `printable_area`), `signage/model.py` (proyecto `.pfsignage`: cliente, estado `STATUSES` draft…archived con `log`, vehículo
+  por referencia, variantes —al aprobar, la activa queda bloqueada hasta `unlock_variant`; duplicar crea una libre—,
+  fotos de referencia por `flow_assets` (presentación, nunca medidas), panelado `roll_mm`/`overlap_mm`/`excess_mm`
+  en None hasta que el taller los ponga, `pipeline`), `signage/store.py` (`ProjectStore` en
+  `%APPDATA%\PhootFlow\signage`), `signage/workspace.py` y `signage/view.py` (`SignageView`: Proyecto, Vehículo,
+  Diseño y Producción; aprobar guarda una versión con nombre; `ask=False` sin diálogos para pruebas). Icono
+  `vehicle`. Fase 2 hecha: `signage/parametric.py` (sin Qt; `GENERATORS[plantilla] = (versión, función, parámetros)`:
+  `van`, `car` —maletero o portón, 1 o 2 puertas por lado—, `box_truck` —cabina avanzada, bastidor no rotulable,
+  caja; dos hojas o persiana como zona `restricted`— y `bus` —banda de ventanas, puertas a la derecha, indicador de
+  destino—; los tres últimos con las piezas comunes `_Body`, la furgoneta conserva su código): la ficha de un paramétrico lleva solo `params` —**sin valores por defecto**: falta uno o son
+  incoherentes = la ficha no carga— y al cargar (`C.apply_parametric`) se construyen medidas, caras (coordenadas
+  `proj` en mm vistas desde fuera, `u` a la derecha de quien mira, `v` arriba, origen en el suelo y entre ejes;
+  techo con `v` hacia el frente), paneles que cubren el contorno sin huecos (`clip_rect` Sutherland–Hodgman, nombre,
+  caja, m², rotulable), zonas `glass`/`no_print`/`obstacle` (cristales, manillas, faros, rejilla, matrícula, pilotos,
+  ruedas, retrovisores) y juntas entre paneles vecinos; siempre `illustrative`, y la versión del generador entra en la
+  huella. 10 incluidos en `assets/signage/vehiculos/`, todos «genéricos»: 3 furgonetas, compacto, berlina, SUV,
+  camión con caja, camión rígido grande, minibús y autobús urbano. `signage/drawing.py` (sin Qt): `face_image` (BGRA con OpenCV) y `face_svg` (plantilla a 1:1 en mm, capas
+  contorno/paneles/juntas/zonas/aviso; «NO APTA PARA PRODUCCIÓN» si la cara no es de producción). En la vista,
+  página Vehículo: cara dibujada, paneles y m² rotulables, «Exportar plantilla SVG…». Sin generador todavía: pick-up,
+  articulado, motos, remolques. Fase 2b hecha, lámina (`signage/sheet.py`): un diseño **de Graphics** por cara en
+  `laminas/<variante>/<cara>.json` (no Flow: Graphics no admite páginas de tamaños distintos), a **1 px = 1 mm**
+  (`SHEET_DPI` 25,4, unidad mm), página = `rect_mm` de la cara; plantilla = elementos vector con `guide: True` encima
+  del arte (Graphics los pinta solo al editar, no se eligen ni se imprimen), `sync` la rehace sin mover el arte en el
+  vehículo, `zone_hits` avisa de arte sobre cristales/zonas, `duplicate` con la variante; pruebas `export_proof_pdf`
+  (1:10, marcada) y `export_face_png`. Vista: página Diseño y Graphics prestado (`borrow_view("graphics")`) bajo una
+  `BorrowBand`: guarda en la lámina (`ddir`) y al devolverlo recupera su carpeta, su diseño y su pantalla.
+  Pruebas en `tests/test_signage.py`.
 - `sports/` — **SPORTS STUDIO** (WS-SPORTS: complemento de PF-PHO, incluido en PF-ALL, `vendible = false`; exige
   events; studio y graphics opcionales). Auditoría, decisiones y fases en `docs/sports_studio_auditoria.md`. Fase 2
   hecha: **un archivo `.pfsports` por club** (decisión de David: los clubes no se mezclan; «Guardar una copia para

@@ -1,0 +1,44 @@
+{
+ "format": "phootflow-vehicle",
+ "schema": 1,
+ "model_version": 1,
+ "maker": null,
+ "origin": "parametric",
+ "precision": {
+  "vehicle": "illustrative"
+ },
+ "notes": "Modelo genérico orientativo: la silueta y las medidas no son las de ningún vehículo comercial. Sirve para diseñar y presentar; para producir hay que medir el vehículo real.",
+ "license": {
+  "name": "PhootFlow",
+  "author": "PhootFlow",
+  "source": "Generado por signage/parametric.py"
+ },
+ "id": "car_sedan_generic",
+ "name": "Berlina genérica",
+ "category": "car",
+ "subcategory": "sedan",
+ "body": "sedan",
+ "params": {
+  "template": "car",
+  "length": 4700,
+  "width": 1820,
+  "height": 1450,
+  "wheelbase": 2800,
+  "front_overhang": 900,
+  "ground_clearance": 140,
+  "wheel_radius": 320,
+  "bumper_height": 400,
+  "nose_height": 650,
+  "hood_length": 1400,
+  "hood_height": 930,
+  "windscreen_run": 850,
+  "roof_length": 1300,
+  "rear_window_run": 600,
+  "deck_height": 1020,
+  "roof_width": 1400,
+  "doors": 2,
+  "front_door_width": 1050,
+  "rear_door_width": 850,
+  "rear_style": "trunk"
+ }
+}

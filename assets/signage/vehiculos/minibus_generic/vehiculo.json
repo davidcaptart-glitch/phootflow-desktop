@@ -1,0 +1,41 @@
+{
+ "format": "phootflow-vehicle",
+ "schema": 1,
+ "model_version": 1,
+ "maker": null,
+ "origin": "parametric",
+ "precision": {
+  "vehicle": "illustrative"
+ },
+ "notes": "Modelo genérico orientativo: la silueta y las medidas no son las de ningún vehículo comercial. Sirve para diseñar y presentar; para producir hay que medir el vehículo real.",
+ "license": {
+  "name": "PhootFlow",
+  "author": "PhootFlow",
+  "source": "Generado por signage/parametric.py"
+ },
+ "id": "minibus_generic",
+ "name": "Minibús genérico",
+ "category": "transport",
+ "subcategory": "minibus",
+ "body": "minibus",
+ "params": {
+  "template": "bus",
+  "length": 7000,
+  "width": 2100,
+  "height": 2700,
+  "wheelbase": 4300,
+  "front_overhang": 1050,
+  "ground_clearance": 220,
+  "wheel_radius": 380,
+  "bumper_height": 450,
+  "windscreen_bottom": 1100,
+  "front_rake": 350,
+  "window_bottom": 1300,
+  "window_top": 2450,
+  "roof_width": 2000,
+  "door_start": 1600,
+  "door_width": 900,
+  "doors": 1,
+  "rear_window": true
+ }
+}

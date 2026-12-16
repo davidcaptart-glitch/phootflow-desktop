@@ -1,0 +1,44 @@
+{
+ "format": "phootflow-vehicle",
+ "schema": 1,
+ "model_version": 1,
+ "maker": null,
+ "origin": "parametric",
+ "precision": {
+  "vehicle": "illustrative"
+ },
+ "notes": "Modelo genérico orientativo: la silueta y las medidas no son las de ningún vehículo comercial. Sirve para diseñar y presentar; para producir hay que medir el vehículo real.",
+ "license": {
+  "name": "PhootFlow",
+  "author": "PhootFlow",
+  "source": "Generado por signage/parametric.py"
+ },
+ "id": "car_suv_generic",
+ "name": "SUV genérico",
+ "category": "car",
+ "subcategory": "suv",
+ "body": "suv",
+ "params": {
+  "template": "car",
+  "length": 4600,
+  "width": 1880,
+  "height": 1700,
+  "wheelbase": 2700,
+  "front_overhang": 900,
+  "ground_clearance": 200,
+  "wheel_radius": 360,
+  "bumper_height": 450,
+  "nose_height": 800,
+  "hood_length": 1350,
+  "hood_height": 1100,
+  "windscreen_run": 800,
+  "roof_length": 1700,
+  "rear_window_run": 350,
+  "deck_height": 1150,
+  "roof_width": 1500,
+  "doors": 2,
+  "front_door_width": 1000,
+  "rear_door_width": 850,
+  "rear_style": "hatch"
+ }
+}

@@ -1,0 +1,41 @@
+{
+ "format": "phootflow-vehicle",
+ "schema": 1,
+ "model_version": 1,
+ "maker": null,
+ "origin": "parametric",
+ "precision": {
+  "vehicle": "illustrative"
+ },
+ "notes": "Modelo genérico orientativo: la silueta y las medidas no son las de ningún vehículo comercial. Sirve para diseñar y presentar; para producir hay que medir el vehículo real.",
+ "license": {
+  "name": "PhootFlow",
+  "author": "PhootFlow",
+  "source": "Generado por signage/parametric.py"
+ },
+ "id": "bus_city_generic",
+ "name": "Autobús urbano genérico",
+ "category": "transport",
+ "subcategory": "bus",
+ "body": "city_bus",
+ "params": {
+  "template": "bus",
+  "length": 12000,
+  "width": 2550,
+  "height": 3200,
+  "wheelbase": 5900,
+  "front_overhang": 2700,
+  "ground_clearance": 300,
+  "wheel_radius": 500,
+  "bumper_height": 500,
+  "windscreen_bottom": 900,
+  "front_rake": 150,
+  "window_bottom": 1250,
+  "window_top": 2750,
+  "roof_width": 2500,
+  "door_start": 300,
+  "door_width": 1200,
+  "doors": 2,
+  "rear_window": true
+ }
+}

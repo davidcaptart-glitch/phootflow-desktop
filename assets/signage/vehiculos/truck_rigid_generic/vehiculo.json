@@ -1,0 +1,40 @@
+{
+ "format": "phootflow-vehicle",
+ "schema": 1,
+ "model_version": 1,
+ "maker": null,
+ "origin": "parametric",
+ "precision": {
+  "vehicle": "illustrative"
+ },
+ "notes": "Modelo genérico orientativo: la silueta y las medidas no son las de ningún vehículo comercial. Sirve para diseñar y presentar; para producir hay que medir el vehículo real.",
+ "license": {
+  "name": "PhootFlow",
+  "author": "PhootFlow",
+  "source": "Generado por signage/parametric.py"
+ },
+ "id": "truck_rigid_generic",
+ "name": "Camión rígido grande genérico",
+ "category": "industrial",
+ "subcategory": "rigid_truck",
+ "body": "box",
+ "params": {
+  "template": "box_truck",
+  "length": 9500,
+  "width": 2550,
+  "height": 3800,
+  "wheelbase": 5300,
+  "front_overhang": 1400,
+  "ground_clearance": 380,
+  "wheel_radius": 500,
+  "bumper_height": 450,
+  "cab_length": 2000,
+  "cab_height": 3000,
+  "cab_width": 2450,
+  "windscreen_bottom": 1800,
+  "box_floor": 1300,
+  "box_gap": 150,
+  "roof_width": 2300,
+  "rear_doors": "barn"
+ }
+}
