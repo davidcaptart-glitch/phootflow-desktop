@@ -637,6 +637,59 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   desde un proyecto), `celebration/store.py` (`ProjectStore`; duplicar no copia consentimientos ni `privado/`) y
   `celebration/view.py` (`CelebrationView`: Panel, Evento, Cronología, Personas, Grupos y fotos, Privacidad, con
   `RecordDialog`/`RecordTable` comunes; avisos por `_info`/`_ask`). Pruebas en `tests/test_celebration.py`.
+- `brand_core/` + `brand_studio/` — **BRAND STUDIO** (WS-BRAND: complemento de PF-CRV y PF-DES, incluido en PF-ALL,
+  `vendible = false`; exige graphics + vector, flow opcional). Auditoría, propuesta y fases en
+  `docs/brand_studio_arquitectura.md`. Fase 1 hecha: **una sola marca para todo PhootFlow** (sin Qt): `brand_core.model`
+  (`.pfbrand`: estado, revisión, submarcas `parent`/`relation`, identidad, voz, colores con nombre/papel/CMYK/
+  referencias escritas a mano con `verified`/tintes, familias con licencia y jerarquía tipográfica, logotipos con
+  variante/fondo/tamaño mínimo/área de protección, recursos con categoría/soporte/estado; fichas de `flow_assets`
+  **dentro** de la marca, no en biblioteca.json; `ref`/`fingerprint`/`stale` = qué partes cambiaron desde que un
+  documento la tomó: avisa, nunca reaplica), `color` (WCAG, Lab, tintes; CMYK con el ICC de la imprenta vía LittleCMS
+  o aproximado y dicho), `store` (`ProjectStore` en `%APPDATA%\PhootFlow\marcas`), `migrate` (idempotente,
+  `marcas\migracion.json`: las marcas de la biblioteca de Flow con su mismo id y el kit de Graphics → «Marca de
+  Graphics»; lo antiguo no se borra), `kit` (el kit de Graphics = vista de la marca activa, `marca.json["active"]`),
+  `apply` (la única aplicación: `FM.apply_brand` y `G.apply_brand` delegan; guardan `doc["brand"] = ref`) y `logos`
+  (documento de Vector con la paleta en muestras en `vectores\marcas\<marca>`, variantes monocromo/negativo/positivo
+  en archivo nuevo). Graphics: selector de marca en la pestaña Marca (`brand_reload` al entrar). Flow: `BrandDialog`
+  sobre brand_core y «⚠ cambió» en la marca del documento. Vista `brand_studio/view.py` (`BrandStudioView`: Panel con
+  avisos y documentos de Flow desfasados, Identidad y voz, Logotipos con la VectorView prestada, Color, Tipografía,
+  Recursos, Manual, Aplicaciones y Coherencia; Mockups y Portal se ven bloqueados; kit común `view_kit`). Pruebas en
+  `tests/test_brand_core.py`.
+  Fase 2 hecha, manual de marca (`brand_core/guidelines.py`): la marca → documento **de Flow** (`.pfflow`, preset
+  «Manual A4», en `flow\documentos`) con 15 secciones generadas (`SECTIONS`: portada, índice con páginas, marca,
+  misión, voz, logotipo, variantes, área de protección y mínimo, usos incorrectos, paleta con CMYK y aviso pantalla/
+  imprenta, tintes y contraste, tipografía, jerarquía, recursos aprobados, normas; sin datos = sin páginas). Páginas
+  con `brand_section`, elementos con `bg_key` (dato) y `bg_sig` (huella al generarlo): `update` sustituye lo
+  generado que nadie tocó y **conserva** lo editado a mano, lo añadido y las páginas propias (detrás de su
+  sección); `changes`/`changes_text` = «qué cambiaría» sin tocar nada. En la marca, `b["guidelines"]` = [{id, doc,
+  status, brand_revision, brand_hash, sections, approved_version}]; `state` = current/outdated/missing por
+  `brand_hash` (contenido; guardar la lista no desfasa). `update_manual` guarda antes una versión con nombre
+  (`flow_store.snapshot`) y deja el manual en borrador (el aprobado queda en `approved_version`). PDF con
+  `production.export_print_pdf` + `preflight` (`export_pdf`). Logotipos por referencia (`FA.place`). Vista: sección
+  «Manual de marca» (crear con secciones, estado, qué cambiaría, actualizar, abrir en Flow —`Shell.open_from_flow`
+  admite `flow`—, PDF). Pruebas en `tests/test_brand_guidelines.py`.
+  Fase 3 hecha, aplicaciones (`brand_core/applications.py`): papelería, redes e impresión = **diseños de Graphics**
+  (`KINDS`: tarjeta con reverso, carta A4, sobre DL, firma de correo, publicación cuadrada/4:5/historia, banners de
+  LinkedIn y Facebook, cartel A3; o cualquier plantilla de Graphics con la marca, `TEMPLATE`). Datos de contacto en
+  `identity.contact` (`contact`/`set_contact`; vacíos no se ponen). Enlace: `d["brand"]` + `d["brand_applied"]`
+  (paleta y fuentes usadas), textos `el["brand"]`/`brand_text`, logo `brand="logo"`/`brand_logo`/`brand_bg` (los
+  .pfvector/SVG a PNG en `marcas\aplicaciones\<marca>`, `logo_png`). `state`/`outdated` (colores, fuentes, logos,
+  textos), `changes` sin tocar nada, `update_application` solo al pedirlo: color n.º i de la paleta aplicada → n.º i
+  de la nueva, fuente de título/texto → la nueva, textos y logos solo si nadie los cambió; copia de seguridad antes;
+  **aprobada o publicada → copia nueva en borrador** (`replaces`). `notes` avisa del logo sin variante para fondo
+  oscuro. `brand_core/refs.py`: qué diseños de Graphics y documentos de Flow usan la marca y cuáles se quedaron atrás
+  (panel). Vista: sección «Aplicaciones». Pruebas en `tests/test_brand_applications.py`.
+  Fase 5 hecha, coherencia (`brand_core/check.py`, sin Qt): 9 reglas `RULES` (colores fuera de la paleta por ΔE76
+  con neutros admitidos, fuentes que no son de la marca, licencia de fuente sin comprobar/personal, logo para fondo
+  claro sobre oscuro o al revés, tamaño mínimo en mm o px, área de protección invadida —unidad «x» ≈ ¼ del alto del
+  logo, como el manual—, contraste WCAG, margen en mm, marca desfasada); en la marca solo lo que cambia
+  (`b["rules"]`, `rules`/`set_rule`: activa, gravedad, umbral). `check(doc, b)` sobre diseños de Graphics y
+  documentos de Flow (con maestras) → incidencias como las del preflight; lo de debajo = forma opaca que cubre el
+  centro o el fondo; con una foto debajo no se juzga. Nunca corrige solo: `fix` solo colores (el más parecido de la
+  paleta) y fuentes (título/texto), y `save` deja antes copia (Graphics en `marcas\aplicaciones\<marca>\copias`,
+  Flow con versión con nombre). Vista: sección «Coherencia» (reglas, comprobar los que usan la marca o un archivo,
+  corregir uno, abrir). Pendiente: «Comprobar marca» dentro de Graphics/Flow/Vector (su interfaz). Pruebas en
+  `tests/test_brand_check.py`.
 - `signage/` — **SIGNAGE STUDIO** (WS-SIGNAGE: complemento de PF-DES, incluido en PF-ALL, `vendible = false`;
   exige graphics + vector, flow opcional). Auditoría del 3D de Fashion, arquitectura y 8 fases en
   `docs/signage_studio_arquitectura.md` (la lámina por cara a 1:1 es la única fuente; el 3D es una vista; producción

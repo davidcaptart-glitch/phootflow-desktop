@@ -16,8 +16,8 @@ import numpy as np
 SIDE = 180
 
 
-def cache_dir(cfg_dir: str) -> str:
-    d = os.path.join(cfg_dir, "tattoo", "miniaturas")
+def cache_dir(cfg_dir: str, sub: str = "tattoo") -> str:
+    d = os.path.join(cfg_dir, sub, "miniaturas")
     os.makedirs(d, exist_ok=True)
     return d
 
@@ -58,8 +58,9 @@ def _image(src: str, out: str) -> None:
         im.save(out)
 
 
-def thumbnail(cfg_dir: str, rec: dict) -> str | None:
-    """Ruta de la miniatura del recurso `rec` (ficha de flow_assets) o None si no se puede hacer."""
+def thumbnail(cfg_dir: str, rec: dict, sub: str = "tattoo") -> str | None:
+    """Ruta de la miniatura del recurso `rec` (ficha de flow_assets) o None si no se puede hacer. `sub`: carpeta
+    de la caché (cada workspace la suya: BRAND STUDIO usa «marcas»)."""
     src = rec.get("path", "")
     if not os.path.isfile(src):
         return None
@@ -71,14 +72,14 @@ def thumbnail(cfg_dir: str, rec: dict) -> str | None:
         return None
     stamp = int(os.path.getmtime(src))
     key = rec.get("id") or "x"
-    out = os.path.join(cache_dir(cfg_dir), f"{key}-{stamp}.png")
+    out = os.path.join(cache_dir(cfg_dir, sub), f"{key}-{stamp}.png")
     if os.path.exists(out):
         return out
     try:
         fn(src, out)
     except Exception:  # noqa: BLE001 — una miniatura que no sale no debe romper la vista
         return None
-    for old in glob.glob(os.path.join(cache_dir(cfg_dir), f"{key}-*.png")):
+    for old in glob.glob(os.path.join(cache_dir(cfg_dir, sub), f"{key}-*.png")):
         if old != out:
             try:
                 os.remove(old)

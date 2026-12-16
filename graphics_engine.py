@@ -741,21 +741,11 @@ def save_brand(cfg_dir: str, kit: dict) -> None:
         json.dump(kit, f, ensure_ascii=False, indent=1)
 
 
-def apply_brand(d: dict, kit: dict) -> int:
-    """Pone las fuentes de la marca en todos los textos (títulos: los grandes; el resto, cuerpo). Devuelve cuántos."""
-    n = 0
-    sync_page(d)
-    m = min(d["w"], d["h"])
-    for pg in d["pages"]:
-        for e in pg["elements"]:
-            if e["type"] != "text":
-                continue
-            f = kit.get("title_font") if e.get("size", 0) >= 0.06 * m else kit.get("body_font")
-            if f:
-                e["font"] = f
-                fit_text(e)
-                n += 1
-    return n
+def apply_brand(d: dict, kit: dict, recolor: bool = False) -> int:
+    """Pone las fuentes de la marca en todos los textos (títulos: los grandes; el resto, cuerpo). Devuelve cuántos.
+    `kit` puede ser el kit de Graphics o una marca de brand_core: ver `brand_core.apply.apply_graphics`."""
+    from brand_core.apply import apply_graphics
+    return apply_graphics(d, kit, recolor=recolor)
 
 
 # ------------------------------------------------------------------ guardar / abrir

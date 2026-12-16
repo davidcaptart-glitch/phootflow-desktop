@@ -1819,8 +1819,20 @@ class FlowView(QWidget):
 
     def refresh_brand(self):
         b = (self.doc or {}).get("brand") or {}
-        if hasattr(self, "brand_lbl"):
-            self.brand_lbl.setText(f"Marca: {b['name']}" if b.get("name") else "Sin marca aplicada")
+        if not hasattr(self, "brand_lbl"):
+            return
+        text, tip = (f"Marca: {b['name']}" if b.get("name") else "Sin marca aplicada"), ""
+        if b.get("id"):
+            import brand_core.model as BKM
+            import brand_core.store as BKS
+            cur = BKS.load(self.cfg_dir, b["id"])
+            late = BKM.stale(b, cur) if cur else []
+            if late:   # la marca cambió después de aplicarla: se avisa, no se reaplica sola
+                text += "  ·  ⚠ cambió"
+                tip = ("Desde que se aplicó han cambiado: " + ", ".join(BKM.AREAS[k] for k in late)
+                       + ". «Marcas…» → «Aplicar al documento» la pone al día (Ctrl+Z lo deshace).")
+        self.brand_lbl.setText(text)
+        self.brand_lbl.setToolTip(tip)
 
     def connect_selected(self, chain: bool = False):
         if not self.doc:
@@ -3495,12 +3507,15 @@ def _numbered(path: str, i: int) -> str:
 
 # ------------------------------------------------------------------ marcas (BRAND)
 class BrandDialog(QDialog):
-    """Marcas de la biblioteca (compartidas por todos los documentos de Flow): nombre, paleta, tipografías de
+    """Marcas de PhootFlow (brand_core: las mismas de Graphics y BRAND STUDIO): nombre, paleta, tipografías de
     títulos y de texto, logotipos (recursos de la biblioteca) y notas de uso; aplicar al documento."""
 
     def __init__(self, view: "FlowView"):
         super().__init__(view)
-        self.view, self.lib = view, view.lib
+        import brand_core.migrate as BKG
+        BKG.migrate(view.cfg_dir)     # el kit de Graphics y las marcas antiguas de la biblioteca, una vez
+        self.view, self.lib, self.cfg = view, view.lib, view.cfg_dir
+        self.b: dict | None = None
         self.setWindowTitle("Marcas")
         self.resize(760, 520)
         h = QHBoxLayout(self)
@@ -3508,10 +3523,13 @@ class BrandDialog(QDialog):
         self.lst = QListWidget()
         self.lst.currentRowChanged.connect(self._load)
         left.addWidget(self.lst, 1)
-        for t, fn in (("Nueva", self._new), ("Desde el kit de Graphics", self._from_graphics), ("Borrar", self._delete)):
+        for t, fn in (("Nueva", self._new), ("Borrar", self._delete)):
             b = _btn(t, "small")
             b.clicked.connect(fn)
             left.addWidget(b)
+        hint = _label("Las mismas marcas que Graphics y BRAND STUDIO.", "meta")
+        hint.setWordWrap(True)
+        left.addWidget(hint)
         h.addLayout(left, 1)
         right = QVBoxLayout()
         f = QFormLayout()
@@ -3583,17 +3601,17 @@ class BrandDialog(QDialog):
         self._reload((view.doc.get("brand") or {}).get("id"))
 
     def _cur(self) -> dict | None:
-        it = self.lst.currentItem()
-        return self.lib.brand(it.data(Qt.UserRole)) if it else None
+        return self.b
 
     def _reload(self, select: str | None = None):
+        import brand_core.store as BKS
         self.lst.blockSignals(True)
         self.lst.clear()
-        for b in self.lib.brands():
-            it = QListWidgetItem(b.get("name") or "Sin nombre")
-            it.setData(Qt.UserRole, b["id"])
+        for r in BKS.list_brands(self.cfg):
+            it = QListWidgetItem(r.get("name") or "Sin nombre")
+            it.setData(Qt.UserRole, r["id"])
             self.lst.addItem(it)
-            if b["id"] == select:
+            if r["id"] == select:
                 self.lst.setCurrentItem(it)
         self.lst.blockSignals(False)
         if self.lst.currentRow() < 0 and self.lst.count():
@@ -3601,7 +3619,11 @@ class BrandDialog(QDialog):
         self._load()
 
     def _load(self, *_):
-        b = self._cur()
+        import brand_core.model as BKM
+        import brand_core.store as BKS
+        it = self.lst.currentItem()
+        self.b = BKS.load(self.cfg, it.data(Qt.UserRole)) if it else None
+        b = self.b
         self._loading = True
         for w in (self.name, self.colors, self.f_title, self.f_body, self.logos, self.notes):
             w.setEnabled(b is not None)
@@ -3609,70 +3631,72 @@ class BrandDialog(QDialog):
         self.logos.clear()
         if b:
             self.name.setText(b.get("name", ""))
-            for c in b.get("colors", []):
-                pm = QPixmap(28, 28)
-                pm.fill(QColor(c[:7]))
-                it = QListWidgetItem(QIcon(pm), "")
-                it.setData(Qt.UserRole, c)
-                it.setToolTip(c)
-                self.colors.addItem(it)
-            fonts = b.get("fonts") or {}
+            for c in BKM.palette(b):
+                self._color_item(c)
+            fonts = BKM.fonts_for(b)
             self.f_title.setCurrentFont(QFont(fonts.get("title") or "Segoe UI"))
             self.f_body.setCurrentFont(QFont(fonts.get("body") or "Segoe UI"))
-            for aid in b.get("logos", []):
+            for lg in b.get("logos", []):
+                aid = lg["asset"].get("id", "")
                 rec = self.lib.assets.get(aid)
-                it = QListWidgetItem(rec["name"] if rec else f"(falta en la biblioteca: {aid})")
-                it.setData(Qt.UserRole, aid)
-                self.logos.addItem(it)
+                name = rec["name"] if rec else lg["asset"].get("name") or f"(falta en la biblioteca: {aid})"
+                li = QListWidgetItem(f"{name}  ·  {BKM.LOGO_VARIANTS[lg['variant']]}")
+                li.setData(Qt.UserRole, lg["id"])
+                self.logos.addItem(li)
             if self.notes.toPlainText() != b.get("notes", ""):
                 self.notes.setPlainText(b.get("notes", ""))
         self._loading = False
 
+    def _color_item(self, c: str):
+        pm = QPixmap(28, 28)
+        pm.fill(QColor(c[:7]))
+        it = QListWidgetItem(QIcon(pm), "")
+        it.setData(Qt.UserRole, c)
+        it.setToolTip(c)
+        self.colors.addItem(it)
+
     def _save(self, quiet: bool = False):
-        b = self._cur()
+        import brand_core.model as BKM
+        import brand_core.store as BKS
+        b = self.b
         if not b or self._loading:
             return
         b["name"] = self.name.text().strip() or b.get("name", "")
-        b["colors"] = [self.colors.item(n).data(Qt.UserRole) for n in range(self.colors.count())]
-        b["fonts"] = {"title": self.f_title.currentFont().family(), "body": self.f_body.currentFont().family()}
-        b["logos"] = [self.logos.item(n).data(Qt.UserRole) for n in range(self.logos.count())]
+        have = {c["hex"]: c for c in b.get("colors") or []}
+        cols = []
+        for n in range(self.colors.count()):
+            hx = BKM.C.norm_hex(self.colors.item(n).data(Qt.UserRole))
+            if hx and hx not in [c["hex"] for c in cols]:
+                cols.append(have.get(hx) or BKM.new_color(hx, "", "primary" if not cols else "secondary"))
+        b["colors"] = cols
+        BKM.set_fonts(b, self.f_title.currentFont().family(), self.f_body.currentFont().family())
+        keep = [self.logos.item(n).data(Qt.UserRole) for n in range(self.logos.count())]
+        by_id = {lg["id"]: lg for lg in b.get("logos") or []}
+        b["logos"] = [by_id[i] for i in keep if i in by_id]
         b["notes"] = self.notes.toPlainText()
-        self.lib.save_brand(b)
-        if not quiet:
-            self.lst.currentItem().setText(b["name"] or "Sin nombre")
+        self.b = BKS.save(self.cfg, b)
+        if not quiet and self.lst.currentItem() is not None:
+            self.lst.currentItem().setText(self.b["name"] or "Sin nombre")
 
     def _new(self):
+        import brand_core.store as BKS
         name, ok = QInputDialog.getText(self, "Nueva marca", "Nombre:")
         if ok and name.strip():
-            b = self.lib.save_brand(FA.new_brand(name.strip()))
+            b = BKS.create(self.cfg, name.strip())
             self._reload(b["id"])
 
-    def _from_graphics(self):
-        b = FA.brand_from_graphics(self.view.cfg_dir)
-        paths = b.pop("_logo_paths", [])
-        if not b["colors"] and not paths and not any(b["fonts"].values()):
-            return QMessageBox.information(self, "Marcas", "El kit de marca de Graphics está vacío.")
-        if paths:
-            self.lib.add_many([FA.asset_record(p, "graphics") for p in paths])
-        b = self.lib.save_brand(b)
-        self._reload(b["id"])
-
     def _delete(self):
-        b = self._cur()
-        if b and QMessageBox.question(self, "Marcas", f"¿Borrar la marca «{b['name']}»? Los documentos que la "
-                                      "usan no cambian.") == QMessageBox.Yes:
-            self.lib.delete_brand(b["id"])
+        import brand_core.store as BKS
+        b = self.b
+        if b and QMessageBox.question(self, "Marcas", f"¿Llevar la marca «{b['name']}» a la papelera de marcas? Los "
+                                      "documentos que la usan no cambian.") == QMessageBox.Yes:
+            BKS.delete(self.cfg, b["id"])
             self._reload()
 
     def _add_color(self):
         c = QColorDialog.getColor(QColor("#F50D8A"), self, "Color de la marca")
         if c.isValid():
-            pm = QPixmap(28, 28)
-            pm.fill(c)
-            it = QListWidgetItem(QIcon(pm), "")
-            it.setData(Qt.UserRole, c.name().upper())
-            it.setToolTip(c.name().upper())
-            self.colors.addItem(it)
+            self._color_item(c.name().upper())
             self._save()
 
     def _edit_color(self, it):
@@ -3690,14 +3714,20 @@ class BrandDialog(QDialog):
         self._save()
 
     def _add_logos(self):
-        have = {self.logos.item(n).data(Qt.UserRole) for n in range(self.logos.count())}
+        import brand_core.model as BKM
+        if not self.b:
+            return
+        have = {lg["asset"].get("id") for lg in self.b.get("logos") or []}
+        added = False
         for i in self.view.lib_list.selectedItems():
             aid = i.data(Qt.UserRole)
             if aid in self.lib.assets and aid not in have:
-                it = QListWidgetItem(self.lib.assets[aid]["name"])
-                it.setData(Qt.UserRole, aid)
-                self.logos.addItem(it)
-        self._save()
+                self.b.setdefault("logos", []).append(
+                    BKM.new_logo(self.lib.assets[aid], "principal" if not self.b.get("logos") else "secundario"))
+                added = True
+        if added:
+            self._save()
+            self._load()
 
     def _del_logo(self):
         for it in self.logos.selectedItems():
@@ -3706,16 +3736,19 @@ class BrandDialog(QDialog):
 
     def _insert_logo(self):
         it = self.logos.currentItem() or (self.logos.item(0) if self.logos.count() else None)
-        rec = self.lib.assets.get(it.data(Qt.UserRole)) if it else None
+        lg = next((x for x in (self.b or {}).get("logos") or [] if it and x["id"] == it.data(Qt.UserRole)), None)
+        rec = (self.lib.assets.get(lg["asset"].get("id")) or (lg["asset"] if lg["asset"].get("path") else None)) \
+            if lg else None
         if not rec:
             return QMessageBox.information(self, "Marcas", "Añade un logotipo de la biblioteca primero.")
         self.view.place_asset(rec)
 
     def _apply(self):
-        b = self._cur()
+        b = self.b
         if not b:
             return
         self._save()
+        b = self.b
         doc = self.view.doc
         pages = [self.view.page] if self.c_page.isChecked() else None
         n = FM.apply_brand(doc, b, pages, fonts=self.c_fonts.isChecked(), recolor=self.c_recolor.isChecked())

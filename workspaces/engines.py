@@ -42,7 +42,7 @@ ENGINES = {e.id: e for e in (
            ("vector_brush", "vector_symmetry")),
     Engine("vectorize", "Vectorizar (AI Core)", EXISTS, ("ai_core.vectorize",)),
     Engine("ai_jobs", "Cola de trabajos de IA (AI Core)", EXISTS, ("ai_core.jobs",)),
-    Engine("brand", "Marca (colores, fuentes, logos)", PARTIAL, ("graphics_engine", "flow_assets", "flow_model"),
+    Engine("brand", "Marca (colores, fuentes, logos)", EXISTS, ("brand_core",),
            "Triplicada: kit de Graphics, marcas de flow_assets y doc[\"brand\"] de Flow."),
     # ---------------------------------------------------------------- documentos, recursos y salida
     Engine("asset_management", "Biblioteca de recursos y vínculos", PARTIAL, ("flow_assets",),

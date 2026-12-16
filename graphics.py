@@ -5382,10 +5382,19 @@ class GraphicsView(QWidget):
 
     # ---------------------------------------------------------- kit de marca
     def _build_brand(self):
-        self.brand = G.load_brand(self.cfg_dir)
+        import brand_core.kit as BK
+        self.brand = BK.load(self.cfg_dir)     # la marca activa de brand_core (o el kit de siempre si no hay)
         w = QWidget()
         v = QVBoxLayout(w)
         v.setContentsMargins(4, 8, 4, 4)
+        t = QLabel("MARCA")
+        t.setObjectName("cardTitle")
+        v.addWidget(t)
+        self.brand_pick = QComboBox()
+        self.brand_pick.setToolTip("La marca de este equipo con la que trabaja Graphics. Es la misma que ven Flow y "
+                                   "BRAND STUDIO: lo que cambies aquí cambia allí.")
+        self.brand_pick.activated.connect(self._brand_pick)
+        v.addWidget(self.brand_pick)
         t = QLabel("COLORES")
         t.setObjectName("cardTitle")
         v.addWidget(t)
@@ -5411,7 +5420,8 @@ class GraphicsView(QWidget):
         for cb, key, lab in ((self.brand_title, "title_font", "Títulos"), (self.brand_body, "body_font", "Texto")):
             if self.brand.get(key):
                 cb.setCurrentText(self.brand[key])
-            cb.currentFontChanged.connect(lambda f, key=key: self._brand_set(key, f.family()))
+            cb.currentFontChanged.connect(lambda f, key=key: self._brand_set(key, f.family())
+                                          if not getattr(self, "_brand_loading", False) else None)
             r = QHBoxLayout()
             lb = QLabel(lab)
             lb.setFixedWidth(50)
@@ -5457,7 +5467,50 @@ class GraphicsView(QWidget):
         self._brand_refresh()
         return w
 
+    def _brand_fill_pick(self):
+        import brand_core.store as BS
+        self.brand_pick.blockSignals(True)
+        self.brand_pick.clear()
+        for r in BS.list_brands(self.cfg_dir):
+            self.brand_pick.addItem(r["name"], r["id"])
+        if not self.brand.get("brand_id"):
+            self.brand_pick.insertItem(0, "Kit de Graphics (sin marca)", "")
+        self.brand_pick.addItem("＋ Nueva marca…", "__new__")
+        i = self.brand_pick.findData(self.brand.get("brand_id", ""))
+        self.brand_pick.setCurrentIndex(max(0, i))
+        self.brand_pick.blockSignals(False)
+
+    def _brand_pick(self, i):
+        import brand_core.kit as BK
+        import brand_core.store as BS
+        bid = self.brand_pick.itemData(i)
+        if bid == "__new__":
+            name, ok = QInputDialog.getText(self, "Nueva marca", "Nombre de la marca:")
+            if not ok or not name.strip():
+                return self._brand_fill_pick()
+            b = BS.create(self.cfg_dir, name.strip())
+            if not self.brand.get("brand_id"):      # el kit sin marca pasa a la marca nueva: no se pierde nada
+                b = BS.save(self.cfg_dir, BK.update_brand(b, self.brand))
+            bid = b["id"]
+        BK.set_active(self.cfg_dir, bid)
+        self.brand_reload()
+
+    def brand_reload(self):
+        """Vuelve a leer la marca activa (otro entorno o BRAND STUDIO pueden haberla cambiado)."""
+        import brand_core.kit as BK
+        self.brand = BK.load(self.cfg_dir)
+        if not hasattr(self, "brand_title"):
+            return
+        self._brand_loading = True
+        for cb, key in ((self.brand_title, "title_font"), (self.brand_body, "body_font")):
+            if self.brand.get(key):
+                cb.setCurrentText(self.brand[key])
+        self._brand_loading = False
+        self._brand_refresh()
+
     def _brand_refresh(self):
+        if hasattr(self, "brand_pick"):
+            self._brand_fill_pick()
         if hasattr(self, "brand_pals"):
             self.brand_pals.clear()
             for i, pal in enumerate(self.brand.get("palettes", [])):
@@ -5485,9 +5538,10 @@ class GraphicsView(QWidget):
             self.brand_logos.addItem(it)
 
     def _brand_save(self):
+        import brand_core.kit as BK
         try:
-            G.save_brand(self.cfg_dir, self.brand)
-        except OSError as ex:
+            self.brand = BK.save(self.cfg_dir, self.brand)
+        except (OSError, ValueError) as ex:
             QMessageBox.warning(self, "Marca", f"No se pudo guardar: {ex}")
         self._brand_refresh()
 
@@ -5562,7 +5616,8 @@ class GraphicsView(QWidget):
         if not (self.brand.get("title_font") or self.brand.get("body_font")):
             QMessageBox.information(self, "Marca", "Elige primero las fuentes de la marca.")
             return
-        n = G.apply_brand(self.d, self.brand)
+        import brand_core.kit as BK
+        n = G.apply_brand(self.d, BK.active(self.cfg_dir) or self.brand)   # con la marca: queda su referencia
         G.ensure_pages(self.d)
         self.rebuild()
         self.commit()

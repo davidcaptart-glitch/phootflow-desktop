@@ -729,89 +729,12 @@ def refresh_connectors(pg: dict) -> None:
 
 
 # ------------------------------------------------------------------ marca (BRAND)
-def text_role(el: dict) -> str:
-    """title / subtitle / body: el guardado al crearlo o, en textos antiguos, por su aspecto."""
-    if el.get("role") in ("title", "subtitle", "body"):
-        return el["role"]
-    size = float(el.get("size", 0))
-    return "title" if el.get("bold") and size >= 40 else "subtitle" if size >= 40 else "body"
-
-
-def _rgb(c: str):
-    c = (c or "").lstrip("#")
-    if len(c) < 6:
-        return None
-    try:
-        return tuple(int(c[k:k + 2], 16) for k in (0, 2, 4))
-    except ValueError:
-        return None
-
-
-def nearest_color(c: str, palette: list[str]) -> str:
-    """El color de la paleta más parecido (distancia «redmean», cercana a la percepción). Conserva el alfa."""
-    a = _rgb(c)
-    pal = [(p, _rgb(p)) for p in palette if _rgb(p)]
-    if a is None or not pal:
-        return c
-    def dist(b):
-        rm = (a[0] + b[0]) / 2
-        dr, dg, db = a[0] - b[0], a[1] - b[1], a[2] - b[2]
-        return (2 + rm / 256) * dr * dr + 4 * dg * dg + (2 + (255 - rm) / 256) * db * db
-    best = min(pal, key=lambda pb: dist(pb[1]))[0][:7]
-    alpha = c.lstrip("#")[6:8]
-    return best + alpha if alpha and alpha.upper() != "FF" else best
+# Una sola implementación para todo PhootFlow: brand_core.apply (docs/brand_studio_arquitectura.md).
+from brand_core.apply import _rgb, nearest_color, text_role  # noqa: E402,F401  (se usan como FM.*)
 
 
 def apply_brand(doc: dict, brand: dict, pages: list[int] | None = None, fonts: bool = True,
                 recolor: bool = False) -> int:
-    """Aplica la marca: tipografía de títulos y de texto según el papel de cada texto y, si se pide, lleva los
-    colores de textos, formas, conectores y fondos al color de la paleta más parecido. Las fotos y los recursos
-    enlazados no se tocan; lo transparente sigue transparente. Devuelve cuántos elementos cambiaron."""
-    idx = range(len(doc["pages"])) if pages is None else pages
-    bf = brand.get("fonts") or {}
-    pal = [c for c in brand.get("colors") or [] if _rgb(c)]
-    n = 0
-    targets = [doc["pages"][i] for i in idx] + (doc["masters"] if pages is None else [])
-    for pg in targets:
-        if recolor and pal and "bg" in pg:
-            pg["bg"] = nearest_color(pg["bg"], pal)
-        for e in pg["elements"]:
-            if e.get("tech") or e.get("asset"):
-                continue
-            before = (e.get("font"), e.get("color"), e.get("fill"), e.get("stroke"))
-            if fonts and e.get("type") == "text":
-                f = bf.get("title") if text_role(e) in ("title", "subtitle") else bf.get("body")
-                if f:
-                    e["font"] = f
-                    if not e.get("story"):      # los marcos enlazados no crecen: el texto pasa al siguiente
-                        e["h"] = max(e["h"], G.text_height(e))
-            if recolor and pal:
-                for k in ("color", "fill", "stroke"):
-                    v = e.get(k)
-                    transparent = isinstance(v, str) and len(v.lstrip("#")) == 8 and v.endswith("00")
-                    if isinstance(v, str) and _rgb(v) and not transparent:
-                        e[k] = nearest_color(v, pal)
-            if before != (e.get("font"), e.get("color"), e.get("fill"), e.get("stroke")):
-                n += 1
-    doc["brand"] = {"id": brand.get("id", ""), "name": brand.get("name", ""), "colors": pal,
-                    "fonts": {"title": bf.get("title", ""), "body": bf.get("body", "")}}
-    st = doc.get("styles") if isinstance(doc.get("styles"), dict) else {}
-    if (fonts and (bf.get("title") or bf.get("body"))) or (recolor and pal):
-        for ps in st.get("para") or []:     # los estilos de párrafo también: si no, los textos volverían atrás
-            if fonts and "font" in ps:
-                f = bf.get("title") if ps["id"] in ("titulo", "subtitulo") else bf.get("body")
-                ps["font"] = f or ps["font"]
-            if fonts and ps["id"] in ("titulo", "subtitulo") and bf.get("title") and "font" not in ps:
-                ps["font"] = bf["title"]
-            if recolor and pal and isinstance(ps.get("color"), str) and _rgb(ps["color"]):
-                ps["color"] = nearest_color(ps["color"], pal)
-        for story in (doc.get("stories") or {}).values():
-            fmt = story.setdefault("fmt", {})
-            if fonts and bf.get("body") and not story.get("pstyle"):
-                fmt["font"] = bf["body"]
-            if recolor and pal and isinstance(fmt.get("color"), str) and _rgb(fmt["color"]):
-                fmt["color"] = nearest_color(fmt["color"], pal)
-        if st.get("para") or doc.get("stories"):
-            import flow_text as FT
-            FT.apply_styles(doc)
-    return n
+    """Aplica la marca (de brand_core o una marca antigua): ver `brand_core.apply.apply_flow`."""
+    from brand_core.apply import apply_flow
+    return apply_flow(doc, brand, pages, fonts=fonts, recolor=recolor)

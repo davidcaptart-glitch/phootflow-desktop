@@ -3221,6 +3221,10 @@ class Shell(QMainWindow):
         self.env = env
         if env == ENV_GRAPHICS and folder and os.path.isdir(folder):
             self.graphics.set_folder(folder)
+        if env == ENV_GRAPHICS and hasattr(self.graphics, "brand_reload"):
+            self.graphics.brand_reload()   # la marca activa (brand_core) puede haber cambiado en BRAND STUDIO o Flow
+        if env == ENV_FLOW and hasattr(self.flow, "refresh_brand"):
+            self.flow.refresh_brand()      # avisa si la marca del documento cambió después de aplicarla
         self.stack.setCurrentWidget(self._workspace_view(ws) if ws is not None else {
             ENV_EVENTS: self.events, ENV_STUDIO: self.studio, ENV_EDITS: self.edits, ENV_GRAPHICS: self.graphics,
             ENV_VECTOR: self.vector, ENV_FLOW: self.flow, ENV_FASHION: self.fashion}[env])
@@ -3424,6 +3428,8 @@ class Shell(QMainWindow):
             self.graphics.open_path(path)
         elif env == ENV_VECTOR:
             self.vector.open_path(path)
+        elif env == ENV_FLOW:
+            self.flow.open_path(path)      # p. ej. el manual de marca desde BRAND STUDIO
 
     def studio_to_edits(self, path: str):
         """Desde Studio: seguir con esta foto en Edits, partiendo de su revelado de Studio."""
