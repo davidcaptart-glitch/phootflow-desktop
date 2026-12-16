@@ -30,6 +30,12 @@ class TestFrame(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.f.add_page("panel", "Otra", "info", QWidget())
 
+    def test_panel_icon_is_common(self):
+        self.f.add_page("panel", "Panel", "party", QWidget())   # el icono pedido no cuenta: es el común
+        got = self.f.nav.item(0).icon().pixmap(18, 18).toImage()
+        want = VK.I.icon(VK.PANEL_ICON, 18).pixmap(18, 18).toImage()
+        self.assertEqual(got, want)
+
     def test_navigation_and_hidden(self):
         a, b, h = QWidget(), QWidget(), QWidget()
         self.f.add_page("panel", "Panel", "info", a)

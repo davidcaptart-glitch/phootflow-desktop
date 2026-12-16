@@ -31,6 +31,7 @@ import icons as I
 OBJECT_NAMES = ("wsHeader", "wsNav", "wsCard", "wsBand", "wsTitle", "warn", "empty")
 NOTE_KINDS = ("warn", "empty", "muted", "faint")
 LOCKED_TEXT = "Próximamente"
+PANEL_ICON = "info"      # el Panel lleva el mismo icono en todos los espacios
 NAV_WIDTH = 190
 KEY_ROLE = Qt.UserRole + 1
 
@@ -287,6 +288,8 @@ class WorkspaceFrame(QWidget):
             raise ValueError(f"la página «{key}» ya existe")
         if not self._keys and key != "panel":
             raise ValueError("la primera página de un workspace es el Panel (clave «panel»)")
+        if key == "panel":
+            icon = PANEL_ICON
         it = QListWidgetItem(I.icon(icon, 18), title)
         it.setData(KEY_ROLE, key)
         self.nav.addItem(it)
