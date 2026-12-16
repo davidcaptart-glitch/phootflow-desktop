@@ -241,6 +241,7 @@ def _build_ctx(v) -> QFrame:
     v.ctx.setFixedHeight(40)
     v.ctx.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)   # no ensancha la ventana: lo que no cabe se corta
     v.ctx.lay.addStretch(1)
+    v.b_topath.setText("A trazado")   # cabe con las demás opciones (la ayuda lo dice entero)
     h.addWidget(v.ctx, 1)
     v.vx_prec = _menu_chip("Precisión: reglas y cuadrícula", v.view_menu, "Reglas, guías, cuadrícula e imán")
     v.vx_sym = _menu_chip("Simetría: no", v.sym_menu, "Simetría en vivo (en el grupo elegido o en la capa)")
