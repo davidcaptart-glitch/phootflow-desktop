@@ -88,7 +88,8 @@ TOOL_LAYER = {k: lay for k, _, _, _, lay in TOOLS}
 LIGHT_MODES = [("dodge", "Aclarar (ojeras)"), ("whiten", "Blanquear (dientes, ojos)"), ("burn", "Oscurecer")]
 # corrector por frecuencias, como las dos capas (color y textura) del retoque a mano
 HEAL_MODES = [("both", "Color y textura"), ("color", "Solo color (rojeces, ojeras)"),
-              ("texture", "Solo textura (poros, arrugas)")]
+              ("texture", "Solo textura (poros, arrugas)"),
+              ("hairs", "Pelos sueltos (pasa la brocha por el borde del pelo)")]
 # atajos de «Pelo y barba»: (parte de la máscara, nombre, parámetros)
 HAIR_PRESETS = {"hair": ("Pelo sedoso", dict(smooth=45, shine=30, define=20, density=0)),
                 "beard": ("Barba", dict(smooth=15, shine=10, define=40, density=35))}
@@ -2180,6 +2181,10 @@ class EditsView(QWidget):
             sel["mask"]["strokes"] += [[p[0], p[1], round(r, 5), sign] for p in self._decimate(pts, max(1.0, rp / 2))]
             return self._commit(f"{sel['name']}: máscara")
         lay = sel if t == "skin" and sel and sel["kind"] == "background" else self._tool_layer(TOOL_LAYER[t])
+        if t == "heal" and self.mode.get("heal") == "hairs":
+            # solo se borran las líneas finas que hay dentro del trazo, no el pelo de la persona
+            lay["ops"].append({"id": uuid.uuid4().hex[:6], "tool": "hairs", "r": round(r, 5), "pts": pts})
+            return self._commit("Pelos sueltos")
         if t in ("heal", "clone", "fill"):
             op = {"id": uuid.uuid4().hex[:6], "tool": t, "r": round(r, 5), "pts": pts,
                   "src": [round(self.clone_off[0], 5), round(self.clone_off[1], 5)] if t == "clone" else None}

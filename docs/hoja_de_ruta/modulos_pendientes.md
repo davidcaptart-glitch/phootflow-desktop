@@ -144,14 +144,14 @@ La sesión de diseño tiene Edits como la siguiente ventana a rehacer (`edits_la
 
 | # | Qué falta | Dónde | Tam. | Tipo | Prior. |
 |---|---|---|---|---|---|
-| D1 | **Pincel «Pelos sueltos»** propuesto en el informe y no hecho (fila 8) | `docs/retoques_whitewall.md` fila 8; no hay código | M | Mot + UI | M |
+| D1 | ✅ **Hecho** (sesión C): modo «Pelos sueltos» del Corrector (J): solo las líneas finas dentro del trazo (black-hat/top-hat × alargadas, sin la melena de MediaPipe), relleno con `cv2.inpaint`; `tests/test_edits_hairs.py`. Antes: **Pincel «Pelos sueltos»** propuesto en el informe y no hecho (fila 8) | `docs/retoques_whitewall.md` fila 8; no hay código | M | Mot + UI | M |
 | D2 | **Quitar elementos grandes con relleno generativo**: el relleno usa LaMa (`_apply_lama`), pero no hay «selección → quitar» de un clic con sugerencia de zona (fila 17 «Parcial») | `edits_engine.py` (`_apply_lama`, `heal`), `docs/retoques_whitewall.md` fila 17 | M | Mot + UI | O |
 | D3 | **Sin objetos inteligentes** (capa que mantiene la foto original enlazada) ni ajustes de capa reutilizables entre fotos; `propagate.py` solo copia a Events | `edits_engine.py` `KINDS` (línea 66), `propagate.py` | L | Mot | O |
 | D4 | **Sin texto en trazado ni texto enriquecido** (Graphics y Vector sí): la capa `text` es de una fuente y un tamaño | `edits_engine.py` KINDS `text`, `graphics_richtext_ui.py` (para reutilizar) | M | Mot + UI | O |
-| D6 | **Función sin uso**: `edits_engine.layer_rgba` (`edits_engine.py:1745`) y `EditsView.zoom_label` (`edits.py:369`) | los de la izquierda | S | Mot/UI | O (limpieza) |
-| D7 | **Edits no pasa por el registro común de acciones** (tuplas en `edits.py`, p. ej. `edits.py:1005`, `edits.py:1058` ayuda «?» escrita a mano): la ayuda y los atajos pueden desfasarse | `actions/` (falta `edits.py`), `edits.py:1005-1060` | M | UI | M |
+| D6 | ✅ **Hecho** (sesión C, 0f17f2e; también `_warp_rgba`). Antes: **Función sin uso**: `edits_engine.layer_rgba` (`edits_engine.py:1745`) y `EditsView.zoom_label` (`edits.py:369`) | los de la izquierda | S | Mot/UI | O (limpieza) |
+| D7 | ✅ **Hecho** (sesión C, 4f2c64a): `actions/edits.py` (82) + `edits_actions.attach`; ayuda «?» del registro. Antes: **Edits no pasa por el registro común de acciones** (tuplas en `edits.py`, p. ej. `edits.py:1005`, `edits.py:1058` ayuda «?» escrita a mano): la ayuda y los atajos pueden desfasarse | `actions/` (falta `edits.py`), `edits.py:1005-1060` | M | UI | M |
 | D8 | **Historial propio duplicado** (cuatro implementaciones en total según la matriz H0–H2: `undo_st`, `flow_history`, `vector_history`, y Studio/Edits). Unificar sobre `vector_history` es el único cambio estructural | `docs/hoja_de_ruta/H0-H2_auditoria_arquitectura_matriz.md` §A.3 | L | Mot | O |
-| D9 | **Rendimiento con muchas capas de imagen en fotos de 26 MP**: la caché por prefijo existe (`Compositor.focus`); falta medirla con 30+ capas (sin prueba de tiempo) | `edits_engine.py` `Compositor` | S | Mot | M |
+| D9 | ✅ **Hecho** (sesión C, 3a281d8): 30 capas de 26 MP, primera vista 21 → 2,1 s, cambiar la de abajo 20 → 0,6 s; `tools/bench_edits.py`. Antes: **Rendimiento con muchas capas de imagen en fotos de 26 MP**: la caché por prefijo existe (`Compositor.focus`); falta medirla con 30+ capas (sin prueba de tiempo) | `edits_engine.py` `Compositor` | S | Mot | M |
 | D10 | `edits_layout.py` (nuevo, sin confirmar) rompió una vez la prueba de `studio_layout` por la clase `EditsBar`: dejar un acuerdo con diseño sobre qué comparten Studio y Edits | `edits_layout.py`, `tests/test_studio_layout.py:75` | S | UI | M |
 
 ## 4. GRAPHICS (`graphics.py` y 10 `graphics_*.py`)

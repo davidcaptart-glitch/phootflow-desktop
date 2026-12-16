@@ -253,7 +253,8 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   retrato) sobre el revelado de Events, en todos los formatos y en el B/N; con caras de ≥ 5 % del ancho
   (`photo_retouch`). Informe: `docs/retoques_whitewall.md`. Selecciones
   y máscaras por partes con IA (`{"type": "part"}`, `EE.PARTS`; la barba es `masks.beard_alpha`), ajustes
-  `sharpen`, `vignette` y `hair` (Pelo y barba) y corrector con `freq` color/textura. Las imágenes y pinturas se componen solo en su caja; la caché retoma el paso guardado
+  `sharpen`, `vignette` y `hair` (Pelo y barba) y corrector con `freq` color/textura; modo «Pelos sueltos» del corrector (op `hairs`: `stray_hair_mask` = líneas finas por
+  `hair_lines`, sin el pelo de MediaPipe `_main_hair`, rellenas con `cv2.inpaint`; `tests/test_edits_hairs.py`). Las imágenes y pinturas se componen solo en su caja; la caché retoma el paso guardado
   más alto y guarda el de debajo de la capa elegida (`Compositor.focus`); al arrastrar, borrador a 1024 px. `attach_studio_button` añade «Editar en Edits» a Studio sin tocar
   studio.py.
   Interfaz al estilo de PhotoCraft (ArtCraft): `edits_ui.py` (panel de capas, Curvas/Niveles, pestañas) y

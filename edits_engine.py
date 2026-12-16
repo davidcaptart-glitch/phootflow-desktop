@@ -623,12 +623,103 @@ def _apply_lama(img: np.ndarray, op: dict, hard: np.ndarray, r: float) -> np.nda
     return out
 
 
+# ------------------------------------------------------------------ pelos sueltos (pincel semiautomático)
+
+HAIR_W = 0.0008          # ancho de un pelo suelto, en fracción del lado mayor (≈5 px en una foto de 26 MP)
+HAIR_K = 5.0             # umbral: mediana + K·MAD de la respuesta dentro del trazo (los pelos son pocos)
+HAIR_FLOOR = 0.03        # y nunca por debajo de esto (piel lisa: no hay nada que quitar)
+_HAIR_PROB: dict = {}
+
+
+def hair_lines(lum: np.ndarray, width: float) -> np.ndarray:
+    """Fuerza de «línea fina» (oscura o clara) de una luminancia 0..1 de unos `width` px de ancho: black-hat y
+    top-hat con un elemento de ~3 anchos (solo responde lo más estrecho que él: el borde de la melena o de la cara,
+    no) por lo alargado que es según el hessiano (un poro o un grano, redondos, apenas cuentan)."""
+    lum = np.ascontiguousarray(lum, dtype=np.float32)
+    k = int(round(3 * width)) | 1
+    se = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (max(3, k), max(3, k)))
+    bh = cv2.morphologyEx(lum, cv2.MORPH_BLACKHAT, se)
+    th = cv2.morphologyEx(lum, cv2.MORPH_TOPHAT, se)
+    sg = max(0.7, width / 2.0)
+    g = cv2.GaussianBlur(lum, (0, 0), sg)
+    lxx = cv2.Sobel(g, cv2.CV_32F, 2, 0, ksize=3)
+    lyy = cv2.Sobel(g, cv2.CV_32F, 0, 2, ksize=3)
+    lxy = cv2.Sobel(g, cv2.CV_32F, 1, 1, ksize=3)
+    tmp = np.sqrt((lxx - lyy) ** 2 + 4 * lxy ** 2)
+    a1, a2 = np.abs((lxx + lyy + tmp) / 2), np.abs((lxx + lyy - tmp) / 2)
+    big, small = np.maximum(a1, a2), np.minimum(a1, a2)
+    aniso = cv2.GaussianBlur((big - small) / (big + small + 1e-6), (0, 0), sg)
+    return np.maximum(bh, th) * np.clip(aniso, 0, 1)
+
+
+def _main_hair(img: np.ndarray) -> np.ndarray | None:
+    """Probabilidad de pelo (MediaPipe) de la foto, en caché por imagen: lo que se protege del pincel."""
+    k = (img.shape, float(img[::61, ::61].sum()))
+    if k not in _HAIR_PROB:
+        pr = person_probs(img)
+        _HAIR_PROB.clear()
+        _HAIR_PROB[k] = None if pr is None else pr[..., 1].astype(np.float32)
+    return _HAIR_PROB[k]
+
+
+def stray_hair_mask(img: np.ndarray, hard: np.ndarray, width: float, protect=None) -> np.ndarray:
+    """Lo que el pincel «Pelos sueltos» borra dentro de `hard` (0..1): líneas finas por encima del umbral, sin lo
+    que es pelo de verdad (`protect`, 0..1) y un poco engordadas para tapar su borde."""
+    lum = img[..., 0] * 0.2126 + img[..., 1] * 0.7152 + img[..., 2] * 0.0722
+    st = hair_lines(lum, width)
+    inside = hard > 0.5
+    if not inside.any():
+        return np.zeros(hard.shape, np.float32)
+    v = st[inside]
+    med = float(np.median(v))
+    mad = float(np.median(np.abs(v - med))) + 1e-6
+    det = ((st > max(HAIR_FLOOR, med + HAIR_K * mad)) & inside).astype(np.uint8)
+    n, lab, stats, _ = cv2.connectedComponentsWithStats(det, 8)
+    keep = np.zeros(n, bool)
+    for i in range(1, n):                               # sin motas: un pelo es largo
+        bw, bh, area = stats[i, cv2.CC_STAT_WIDTH], stats[i, cv2.CC_STAT_HEIGHT], stats[i, cv2.CC_STAT_AREA]
+        keep[i] = max(bw, bh) >= 4 * width and area >= 2 * width
+    det = keep[lab].astype(np.uint8)
+    k = max(1, int(round(width * 0.8)))
+    det = cv2.dilate(det, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * k + 1, 2 * k + 1))).astype(np.float32)
+    if protect is not None:
+        guard = cv2.dilate((protect > 0.5).astype(np.uint8), cv2.getStructuringElement(
+            cv2.MORPH_ELLIPSE, (int(4 * width) | 1, int(4 * width) | 1)))
+        det *= 1.0 - guard
+    return det * np.clip(hard, 0, 1)
+
+
+def _apply_hairs(img: np.ndarray, op: dict, hard: np.ndarray, r: float) -> np.ndarray:
+    h, w = img.shape[:2]
+    width = max(1.2, float(op.get("w", HAIR_W)) * max(h, w))
+    bb = _bbox(hard, int(r + 4 * width) + 2)
+    if bb is None:
+        return img
+    x0, y0, x1, y1 = bb
+    crop = img[y0:y1, x0:x1]
+    prot = _main_hair(img) if op.get("protect", True) else None
+    m = stray_hair_mask(crop, hard[y0:y1, x0:x1], width, None if prot is None else prot[y0:y1, x0:x1])
+    if float(m.max()) <= 0:
+        return img
+    hole = (m > 0.05).astype(np.uint8)
+    res = np.empty_like(crop)
+    for c in range(3):                                  # en 16 bits (ver `_inpaint_low`)
+        ch = (np.clip(crop[..., c], 0, 1) * 65535 + 0.5).astype(np.uint16)
+        res[..., c] = cv2.inpaint(ch, hole, max(2.0, 2 * width), cv2.INPAINT_TELEA).astype(np.float32) / 65535.0
+    a = np.clip(_soft(m, width * 0.4), 0, 1)[..., None]
+    out = img.copy()
+    out[y0:y1, x0:x1] = crop * (1 - a) + res * a
+    return out
+
+
 def _apply_op(img: np.ndarray, op: dict) -> np.ndarray:
     h, w = img.shape[:2]
     side = max(h, w)
     r = max(1.0, float(op["r"]) * side)
     tool = op.get("tool", "heal")
     hard = _op_mask(img, op, r)
+    if tool == "hairs":
+        return _apply_hairs(img, op, hard, r)
     if tool == "fill" and op.get("ai", True) and lama_ready():
         try:
             return _apply_lama(img, op, hard, r)
@@ -1661,7 +1752,6 @@ def _warp_patch(im, shape, quad, flip=False):
     return np.clip(out, 0, 1).astype(np.float32), x0, y0, (int(bx0), int(by0), int(bx1), int(by1))
 
 
-
 def image_quad(shape, lay: dict) -> list:
     """Las 4 esquinas actuales de una capa de imagen (0..1 del encuadre de tamaño `shape`), para empezar a
     transformarla libremente desde donde está."""
@@ -1874,7 +1964,6 @@ def paint_patch(shape, lay: dict):
 def layer_patch(shape, lay: dict, frame=None):
     """Píxeles propios de una capa de imagen o de pintura, solo en su caja: (RGBA, x0, y0, caja) o None."""
     return paint_patch(shape, lay) if lay["kind"] == "paint" else image_patch(shape, lay, frame)
-
 
 
 def _frame(shape, box) -> tuple:
