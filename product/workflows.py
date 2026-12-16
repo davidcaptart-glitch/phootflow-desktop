@@ -4,7 +4,7 @@ premium y editorial.
 Cada flujo es un punto de partida de **revelado en STUDIO** (sus ajustes, como datos en
 `assets/product/flujos.json`) y dice qué fondo le va al recorte (`background`: «white» o «keep»). No es un motor
 aparte: aplicar un flujo escribe solo sus claves en el archivo de ajustes de Studio de la foto
-(`<carpeta>/.phootflow/studio/<foto>.json`, `ratings.settings_path`) y deja lo demás como estaba; `apply` devuelve lo
+(`<carpeta>/.phootflow/studio/<foto>.json`, `studio_path`) y deja lo demás como estaba; `apply` devuelve lo
 que había para poder deshacerlo con `restore`.
 """
 from __future__ import annotations
@@ -12,11 +12,16 @@ from __future__ import annotations
 import json
 import os
 
-import ratings as RT
 
 ASSET = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets", "product", "flujos.json")
 BACKGROUNDS = ("white", "keep")
 _CACHE: dict = {}
+
+
+def studio_path(photo: str) -> str:
+    """Archivo de ajustes de Studio de la foto (el mismo que mira `product.model.edit_state`)."""
+    folder, name = os.path.split(os.path.abspath(photo))
+    return os.path.join(folder, ".phootflow", "studio", name + ".json")
 
 
 def all_workflows() -> dict:
@@ -57,7 +62,7 @@ def changes(photo: str, wid: str) -> dict:
     w = get(wid)
     if w is None:
         raise KeyError(wid)
-    cur = _read(RT.settings_path(photo))
+    cur = _read(studio_path(photo))
     return {k: (cur.get(k), v) for k, v in w["studio"].items() if cur.get(k) != v}
 
 
@@ -67,7 +72,7 @@ def apply(photo: str, wid: str) -> dict:
     w = get(wid)
     if w is None:
         raise KeyError(wid)
-    p = RT.settings_path(photo)
+    p = studio_path(photo)
     cur = _read(p)
     prev = {k: cur.get(k) for k in w["studio"]}
     cur.update(w["studio"])
@@ -77,7 +82,7 @@ def apply(photo: str, wid: str) -> dict:
 
 def restore(photo: str, prev: dict) -> None:
     """Deshace `apply`: las claves vuelven a su valor anterior (o se quitan si no estaban)."""
-    p = RT.settings_path(photo)
+    p = studio_path(photo)
     cur = _read(p)
     for k, v in prev.items():
         if v is None:

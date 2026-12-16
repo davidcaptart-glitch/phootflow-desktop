@@ -19,7 +19,6 @@ import product.model as PM  # noqa: E402
 import product.profiles as PP  # noqa: E402
 import product.store as PS  # noqa: E402
 import product.workflows as W  # noqa: E402
-import ratings as RT  # noqa: E402
 import studio_engine as SE  # noqa: E402
 
 
@@ -93,19 +92,19 @@ class TestWorkflows(Tmp):
 
     def test_apply_restore_keeps_other_settings(self):
         photo = self.src
-        os.makedirs(os.path.dirname(RT.settings_path(photo)), exist_ok=True)
-        with open(RT.settings_path(photo), "w", encoding="utf-8") as fh:
+        os.makedirs(os.path.dirname(W.studio_path(photo)), exist_ok=True)
+        with open(W.studio_path(photo), "w", encoding="utf-8") as fh:
             json.dump({"exposure": 0.7, "contrast": -3, "rating": 4}, fh)
         self.assertIn("contrast", W.changes(photo, "premium"))
         prev = W.apply(photo, "premium")
-        with open(RT.settings_path(photo), encoding="utf-8") as fh:
+        with open(W.studio_path(photo), encoding="utf-8") as fh:
             now = json.load(fh)
         self.assertEqual(now["exposure"], 0.7)                    # no es del flujo: se queda
         self.assertEqual(now["rating"], 4)
         self.assertEqual(now["contrast"], W.get("premium")["studio"]["contrast"])
         self.assertEqual(W.changes(photo, "premium"), {})
         W.restore(photo, prev)
-        with open(RT.settings_path(photo), encoding="utf-8") as fh:
+        with open(W.studio_path(photo), encoding="utf-8") as fh:
             self.assertEqual(json.load(fh), {"exposure": 0.7, "contrast": -3, "rating": 4})
 
 
