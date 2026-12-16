@@ -21,7 +21,6 @@ from PySide6.QtWidgets import (QDialog, QFrame, QMessageBox, QHBoxLayout, QLabel
 import icons as I
 from academy import recipe as R
 from academy import runner as RN
-from academy.ui.common import token_palette
 
 KIND_NAMES = {R.MANUAL: "Manual", R.ASSISTED: "Asistido", R.AUTOMATED: "Automático"}
 STATE_ICON = {RN.PENDING: "info", RN.DONE: "check", RN.SKIPPED: "minus"}
@@ -85,7 +84,6 @@ class RunnerPanel(QDialog):
 
         self.text = QTextBrowser()
         self.text.setOpenLinks(False)
-        token_palette(self.text)
         v.addWidget(self.text, 1)
         self.hint = QLabel()
         self.hint.setObjectName("muted")

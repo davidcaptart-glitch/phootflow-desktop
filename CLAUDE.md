@@ -176,8 +176,7 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   C2 hecha: editor de recetas `academy.ui.builder` (`RecipeEditor(store, receta, parent)`, `edit_recipe` → la guardada
   o None): pasos a la izquierda; a la derecha tipo pedido (segmentado `seg`), entorno, acción del registro con
   buscador, parámetros del esquema (`ParamsForm`, conserva los que no conoce) y texto; cada paso dice cómo se hará
-  de verdad (`recipe.plan`). Solo estilo de `docs/estilo_comun.md` (el cuadro de texto toma los tokens por paleta,
-  `_token_palette`, hasta que `theme.QSS` tenga regla para QPlainTextEdit). Entrada provisional: Ctrl+K
+  de verdad (`recipe.plan`). Solo estilo de `docs/estilo_comun.md`. Entrada provisional: Ctrl+K
   «Academy: crear una receta…» (`Shell.new_recipe`); la ventana de Academy (escaparate A) es de la sesión del estilo.
   Pruebas en `tests/test_academy_builder.py`.
   D1 hecha: ejecutor guiado `academy.runner.Runner` (sin Qt; estados ready/running/paused/finished/cancelled,
@@ -185,8 +184,7 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   la acción solo si es de vista, si cambia el documento dice la herramienta y las teclas; registro JSONL de ids y
   hechos en `academy\ejecuciones\`, `Store.run_logger`/`runs`, últimos `RUNS`) y panel flotante
   `academy.ui.runner_panel.RunnerPanel` («Llévame» por `Shell.switch`, la puerta; cerrar a medias = cancelada).
-  Entrada: Ctrl+K «Academy: seguir una receta…» (`Shell.run_recipe`). `academy.ui.common.token_palette` para los
-  cuadros de texto. Pruebas en `tests/test_academy_runner.py`.
+  Entrada: Ctrl+K «Academy: seguir una receta…» (`Shell.run_recipe`). Pruebas en `tests/test_academy_runner.py`.
   D2 hecha para Graphics: «Hazlo por mí» (`Runner.mode` AUTO/CONFIRM, `apply`, siempre con un clic; asistido, disco
   y lo que no se deshace se preguntan; aviso del documento antes del primer cambio, `needs_warning`/`arm`; si no
   cambió nada no cuenta como hecho) y «Deshacer la receta» (`undo_recipe` a los `checkpoints` por entorno). Historial

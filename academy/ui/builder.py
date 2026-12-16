@@ -23,7 +23,6 @@ import ui as UI
 from academy import model as M
 from academy import recipe as R
 from academy import store as S
-from academy.ui.common import token_palette
 
 KIND_NAMES = {R.MANUAL: "Manual", R.ASSISTED: "Asistido", R.AUTOMATED: "Automático"}
 KIND_HELP = {R.MANUAL: "Se lee y lo haces tú. No cambia nada.",
@@ -383,7 +382,6 @@ class RecipeEditor(QDialog):
         t.setObjectName("meta")
         lay.addWidget(t)
         self.e_text = QPlainTextEdit()
-        token_palette(self.e_text)
         self.e_text.setPlaceholderText("Qué hacer en este paso, con tus palabras. Lo verá quien siga la receta.")
         self.e_text.textChanged.connect(self._step_edited)
         lay.addWidget(self.e_text, 1)
