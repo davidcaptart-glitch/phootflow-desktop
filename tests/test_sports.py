@@ -9,6 +9,7 @@ import unittest
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import QSettings  # noqa: E402
+from PySide6.QtWidgets import QWidget  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 app = QApplication.instance() or QApplication([])
@@ -293,6 +294,20 @@ class Vista(Tmp):
         self.assertEqual((v.tables["teams"].t.rowCount(), v.tables["events"].t.rowCount()), (0, 0))
         v.save_now()
         self.assertEqual(SS.STORE.load(self.cfg, v.doc["id"])["city"], "Sevilla")
+
+
+    def test_kit_comun(self):
+        v = self.v
+        self.assertEqual(v.frame.keys()[0], "panel")
+        for k in ("classify", "finder", "galleries", "sales"):
+            self.assertTrue(v.frame.is_locked(k), k)
+        self.assertEqual(v.styleSheet(), "")
+        self.assertFalse([w for w in v.findChildren(QWidget) if w.objectName().startswith("sp")])
+        v.show_section("teams")          # sin club: las páginas están apagadas y se queda en el Panel
+        self.assertEqual(v.frame.current(), "panel")
+        v.create_club("CD Kit", "club", ["futbol"])
+        v.show_section("teams")
+        self.assertEqual(v.frame.current(), "teams")
 
 
 class Registro(unittest.TestCase):

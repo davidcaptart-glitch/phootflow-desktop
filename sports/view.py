@@ -18,12 +18,12 @@ import datetime as dt
 import os
 import time
 
-from PySide6.QtCore import QSettings, QSize, Qt, QThread, QTimer, QUrl, Signal
+from PySide6.QtCore import QSettings, Qt, QThread, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, QKeySequence, QShortcut
 from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog,
-                               QFormLayout, QFrame, QHBoxLayout, QHeaderView, QInputDialog, QLabel, QLineEdit,
+                               QFormLayout, QHBoxLayout, QHeaderView, QInputDialog, QLineEdit,
                                QListWidget, QListWidgetItem, QMenu, QMessageBox, QPlainTextEdit, QProgressDialog,
-                               QPushButton, QScrollArea, QSplitter, QStackedWidget, QTableWidget, QTableWidgetItem,
+                               QPushButton, QTableWidget, QTableWidgetItem,
                                QToolButton, QVBoxLayout, QWidget)
 
 import flow_history as FH
@@ -32,38 +32,15 @@ import sports.catalog as SC
 import sports.model as SM
 import sports.roster as RO
 import ui as UI
-from celebration.view import SPEC as CEL_SPEC, RecordDialog, RecordTable, _btn, _label
+from workspaces import view_kit as VK
+from celebration.view import SPEC as CEL_SPEC, RecordDialog, RecordTable, _label
 from sports.store import STORE, duplicate, export_copy
 from workspaces import photo_sessions as PS
 
 APP = "PhootFlow"
 TITLE = "SPORTS STUDIO"
 
-QSS = """
-QFrame#spBar { background: #06100C; border-bottom: 1px solid #14281F; }
-QLineEdit#spName { background: transparent; border: none; font-size: 12pt; font-weight: 600; }
-QLineEdit#spName:focus { background: #0D1C16; border-radius: 4px; }
-QListWidget#spNav { background: #06100C; border: none; border-right: 1px solid #14281F; padding-top: 8px; }
-QListWidget#spNav::item { padding: 9px 14px; color: #93A89E; }
-QListWidget#spNav::item:selected { background: rgba(40, 200, 120, 0.14); color: #FFFFFF; border-left: 2px solid #2BD47F; }
-QListWidget#spNav::item:disabled { color: #3F5249; }
-QLabel#spTitle { font-size: 14pt; font-weight: 600; }
-QLabel#spWarn { color: #F2C14E; }
-QLabel#spEmpty { color: #7A8D84; font-size: 11pt; }
-QLabel#spStep { border: 1px solid #14281F; border-radius: 10px; padding: 3px 10px; color: #93A89E; }
-QLabel#spStep[state="done"] { color: #7FD6A4; border-color: #2B5A41; }
-QLabel#spStep[state="next"] { color: #FFFFFF; border-color: #2BD47F; }
-QLabel#spStep[state="unavailable"] { color: #3F5249; border-style: dashed; }
-"""
-
-# (clave, icono, texto, aviso si aún no existe)
-NAV = (("panel", "sport", "Panel", ""), ("club", "info", "Club", ""), ("teams", "group", "Equipos", ""),
-       ("athletes", "group", "Deportistas", ""), ("events", "events", "Eventos", ""),
-       ("privacy", "lock", "Privacidad", ""),
-       ("classify", "zap", "Clasificar", "Disciplina, dorsales y equipación de cada foto: llega en la fase 3"),
-       ("finder", "search", "Buscar fotos", "Las fotos de un deportista: llega en la fase 4"),
-       ("galleries", "cloud", "Galerías", "Galerías por partido, equipo y deportista: llegan en la fase 5"))
-PAGES = [k for k, _i, _t, later in NAV if not later]
+PAGES = ("panel", "club", "teams", "athletes", "events", "privacy")
 SESSION_COLS = ("Sesión", "Fotógrafo/a", "Fotos", "Analizadas", "Conservadas", "Exportadas", "Carpeta")
 
 
@@ -166,7 +143,6 @@ class SportsView(QWidget):
         super().__init__()
         self.cfg = cfg_dir
         self.host = host
-        self.setStyleSheet(QSS)
         self.qs = QSettings(APP, APP)
         self.doc: dict | None = None
         self.hist: FH.History | None = None
@@ -180,32 +156,24 @@ class SportsView(QWidget):
         v = QVBoxLayout(self)
         v.setContentsMargins(0, 0, 0, 0)
         v.setSpacing(0)
-        v.addWidget(self._topbar())
-        split = QSplitter(Qt.Horizontal)
-        self.nav = QListWidget()
-        self.nav.setObjectName("spNav")
-        self.nav.setIconSize(QSize(18, 18))
-        for _k, icon, text, later in NAV:
-            it = QListWidgetItem(I.icon(icon, 18), text)
-            if later:
-                it.setFlags(it.flags() & ~Qt.ItemIsEnabled)
-                it.setToolTip(later)
-            self.nav.addItem(it)
-        self.nav.setFixedWidth(190)
-        self.pages = QStackedWidget()
+        self.frame = VK.WorkspaceFrame("sports")
+        v.addWidget(self.frame)
+        self._topbar()
+        self.nav, self.pages = self.frame.nav, self.frame.pages
         self.tables: dict = {}
-        for build in (self._panel_page, self._club_page, self._teams_page, self._athletes_page, self._events_page,
-                      self._privacy_page):
-            self.pages.addWidget(build())
-        self.nav.currentRowChanged.connect(self._go)
-        split.addWidget(self.nav)
-        split.addWidget(self.pages)
-        split.setStretchFactor(1, 1)
-        v.addWidget(split, 1)
+        for key, title, icon, build in (("panel", "Panel", "sport", self._panel_page),
+                                        ("club", "Club", "info", self._club_page),
+                                        ("teams", "Equipos", "group", self._teams_page),
+                                        ("athletes", "Deportistas", "group", self._athletes_page),
+                                        ("events", "Eventos", "events", self._events_page),
+                                        ("privacy", "Privacidad", "lock", self._privacy_page)):
+            self.frame.add_page(key, title, icon, build())
+        self.frame.add_planned()      # clasificar, buscar fotos, galerías y venta: del catálogo, con candado
+        self.frame.pageChanged.connect(self._go)
         for seq, fn in ((QKeySequence.Undo, self.undo), (QKeySequence.Redo, self.redo),
                         (QKeySequence("Ctrl+Shift+Z"), self.redo), (QKeySequence.Save, self.save_version)):
             QShortcut(seq, self, fn, context=Qt.WidgetWithChildrenShortcut)
-        self.nav.setCurrentRow(0)
+        self.frame.go("panel")
         self._refresh_all()
         QTimer.singleShot(0, self._open_last)
 
@@ -242,12 +210,9 @@ class SportsView(QWidget):
         }
 
     # ------------------------------------------------------------------ construcción
-    def _topbar(self) -> QWidget:
-        bar = QFrame()
-        bar.setObjectName("spBar")
-        h = QHBoxLayout(bar)
-        h.setContentsMargins(10, 6, 10, 6)
-        h.setSpacing(6)
+    def _topbar(self) -> None:
+        """Cabecera del kit: clubes, nombre editable, temporada, estado de guardado, deshacer y rehacer."""
+        fr = self.frame
         b = UI.icon_button("folder", "Clubes: nuevo, abrir, copiar a otro PC, versiones, eliminar")
         b.setPopupMode(QToolButton.InstantPopup)
         m = QMenu(b)
@@ -262,111 +227,85 @@ class SportsView(QWidget):
         m.addAction(I.icon("trash", 16), "Eliminar este club (a la papelera)", self.delete_club)
         m.addAction("Recuperar un club eliminado…", self.restore_deleted)
         b.setMenu(m)
-        b.setStyleSheet("QToolButton::menu-indicator { image: none; }")
-        h.addWidget(b)
+        fr.header_left(b)
         self.name = QLineEdit()
-        self.name.setObjectName("spName")
+        self.name.setObjectName("wsTitle")
         self.name.setMinimumWidth(260)
         self.name.setToolTip("Nombre del club")
+        self.name.setPlaceholderText("Sin club abierto")
         self.name.editingFinished.connect(self._rename)
-        h.addWidget(self.name)
-        h.addWidget(_label("Temporada", "faint"))
+        fr.header_left(self.name)
+        fr.header_left(_label("Temporada", "faint"))
         self.season = QComboBox()
         self.season.setMinimumWidth(110)
         self.season.setToolTip("La temporada que se ve en Equipos, Deportistas y Eventos")
         self.season.currentIndexChanged.connect(self._season_changed)
-        h.addWidget(self.season)
+        fr.header_left(self.season)
         self.saved_lbl = _label("", "faint")
         self.saved_lbl.setWordWrap(False)
-        h.addWidget(self.saved_lbl)
-        h.addStretch(1)
+        fr.header_left(self.saved_lbl)
         self.b_undo = UI.icon_button("undo", "Deshacer (Ctrl+Z)")
         self.b_undo.clicked.connect(self.undo)
         self.b_redo = UI.icon_button("redo", "Rehacer (Ctrl+Y)")
         self.b_redo.clicked.connect(self.redo)
-        h.addWidget(self.b_undo)
-        h.addWidget(self.b_redo)
-        return bar
-
-    @staticmethod
-    def _scroll(inner: QWidget) -> QScrollArea:
-        sc = QScrollArea()
-        sc.setWidgetResizable(True)
-        sc.setFrameShape(QFrame.NoFrame)
-        sc.setWidget(inner)
-        return sc
+        fr.header_right(self.b_undo)
+        fr.header_right(self.b_redo)
 
     def _panel_page(self) -> QWidget:
-        page = QWidget()
-        g = QHBoxLayout(page)
-        g.setContentsMargins(24, 20, 24, 20)
-        g.setSpacing(28)
-        left = QVBoxLayout()
-        self.p_title = _label("", "spTitle")
-        left.addWidget(self.p_title)
-        self.p_meta = _label("", "muted")
-        left.addWidget(self.p_meta)
+        page = VK.Page(TITLE, "El club abierto: en qué paso está, los próximos eventos y lo que hay que revisar.")
+        self.p_title = page.h1
+        self.p_meta = page.sub
+        self.b_new = page.primary("  Nuevo club", "plus")
+        self.b_new.clicked.connect(self.new_club)
+        main, side = page.row("Estado", "Clubes", stretches=(3, 2))
         self.steps_row = QHBoxLayout()
         self.steps_row.setSpacing(6)
-        left.addLayout(self.steps_row)
+        main.add(self.steps_row)
         self.p_next = _label("", "")
-        left.addWidget(self.p_next)
-        self.p_warn = _label("", "spWarn")
-        left.addWidget(self.p_warn)
+        main.add(self.p_next)
+        self.p_warn = VK.note("", "warn")
+        main.add(self.p_warn)
         self.p_actions = QWidget()
         row = QHBoxLayout(self.p_actions)
         row.setContentsMargins(0, 10, 0, 0)
-        for text, kind, icon, fn in (("  Añadir un evento", "primary", "plus", lambda: self.add_record("events")),
-                                     ("  Importar plantilla…", "ghost", "down", self.import_roster),
-                                     ("  Equipos", "ghost", "group", lambda: self.show_section("teams"))):
-            b = _btn(text, kind, icon)
+        for text, icon, fn in (("  Añadir un evento", "plus", lambda: self.add_record("events")),
+                               ("  Importar plantilla…", "down", self.import_roster),
+                               ("  Equipos", "group", lambda: self.show_section("teams"))):
+            b = VK.button(text, "ghost", icon)
             b.clicked.connect(fn)
             row.addWidget(b)
         row.addStretch(1)
-        left.addWidget(self.p_actions)
-        self.p_empty = QWidget()
-        ev = QVBoxLayout(self.p_empty)
-        ev.setContentsMargins(0, 12, 0, 0)
-        ev.addWidget(_label("Todavía no hay ningún club abierto. Cada club es un archivo propio con sus temporadas, "
-                            "equipos, deportistas (con su consentimiento) y eventos; los datos de clubes distintos no "
-                            "se mezclan y el archivo se puede llevar a otro PC. Las fotos se analizan, revisan y "
-                            "exportan en EVENTS, como siempre; aquí se organizan.", "spEmpty"))
-        b_new = _btn("  Nuevo club", "primary", "plus")
-        b_new.clicked.connect(self.new_club)
-        ev.addWidget(b_new, 0, Qt.AlignLeft)
-        left.addWidget(self.p_empty)
-        left.addStretch(1)
-        g.addLayout(left, 3)
-
-        right = QVBoxLayout()
-        right.addWidget(_label("CLUBES", "blockTitle"))
+        main.add(self.p_actions)
+        self.p_empty = VK.note("Todavía no hay ningún club abierto. Cada club es un archivo propio con sus temporadas, "
+                               "equipos, deportistas (con su consentimiento) y eventos; los datos de clubes distintos "
+                               "no se mezclan y el archivo se puede llevar a otro PC. Las fotos se analizan, revisan y "
+                               "exportan en EVENTS, como siempre; aquí se organizan.", "empty")
+        main.add(self.p_empty)
+        main.lay.addStretch(1)
         self.search = QLineEdit()
         self.search.setPlaceholderText("Buscar por nombre, ciudad, tipo o temporada")
         self.search.setClearButtonEnabled(True)
         self.search.textChanged.connect(lambda _: self._fill_clubs())
-        right.addWidget(self.search)
+        side.add(self.search)
         self.club_list = QListWidget()
         self.club_list.setObjectName("list")
         self.club_list.itemDoubleClicked.connect(lambda it: self.open_club(it.data(Qt.UserRole)))
-        right.addWidget(self.club_list, 1)
+        side.add(self.club_list, 1)
         row = QHBoxLayout()
-        b_open = _btn("Abrir", "ghost", "open")
+        b_open = VK.button("Abrir", "ghost", "open")
         b_open.clicked.connect(lambda: self.club_list.currentItem() and
                                self.open_club(self.club_list.currentItem().data(Qt.UserRole)))
-        b_new2 = _btn("Nuevo", "ghost", "plus")
+        b_new2 = VK.button("Nuevo", "ghost", "plus")
         b_new2.clicked.connect(self.new_club)
         row.addWidget(b_open)
         row.addWidget(b_new2)
         row.addStretch(1)
-        right.addLayout(row)
-        g.addLayout(right, 2)
+        side.add(row)
         return page
 
     def _club_page(self) -> QWidget:
-        inner = QWidget()
-        v = QVBoxLayout(inner)
-        v.setContentsMargins(24, 20, 24, 20)
-        v.addWidget(_label("FICHA DEL CLUB", "blockTitle"))
+        page = VK.Page("Club", "La ficha del club y sus temporadas. Una temporada agrupa equipos y eventos.")
+        card = page.card("Ficha del club")
         f = QFormLayout()
         self.kind = QComboBox()
         for k, text in SM.ORG_KINDS.items():
@@ -387,21 +326,19 @@ class SportsView(QWidget):
         self.notes.setMaximumHeight(110)
         self.notes.textChanged.connect(lambda: self._set("notes", self.notes.toPlainText(), "Notas", "notes"))
         f.addRow("Notas", self.notes)
-        v.addLayout(f)
+        card.add(f)
         t = RecordTable(self, "seasons", "Temporadas", [
             ("Temporada", lambda s: s["name"]), ("Empieza", lambda s: s["start"]), ("Termina", lambda s: s["end"]),
             ("Equipos", lambda s: sum(1 for x in self.doc["teams"] if x["season"] == s["id"])),
             ("Eventos", lambda s: sum(1 for x in self.doc["events"] if x["season"] == s["id"]))], add_text="Nueva")
         t.setMinimumHeight(180)
         self.tables["seasons"] = t
-        v.addWidget(t)
-        v.addStretch(1)
-        return self._scroll(inner)
+        page.card("Temporadas").add(t)
+        return page
 
     def _teams_page(self) -> QWidget:
-        page = QWidget()
-        v = QVBoxLayout(page)
-        v.setContentsMargins(24, 20, 24, 20)
+        page = VK.Page("Equipos", "Los equipos de la temporada elegida arriba, con su deporte, categoría y plantilla.")
+        card = page.card()
         t = RecordTable(self, "teams", "Equipos de la temporada", [
             ("Equipo", lambda x: x["name"]), ("Deporte", lambda x: self.sports.get(x["sport"], x["sport"])),
             ("Categoría", lambda x: SC.categories().get(x["category"], "")),
@@ -409,20 +346,19 @@ class SportsView(QWidget):
             ("Deportistas", lambda x: len(SM.athletes_of(self.doc, x["id"], active_only=True))),
             ("Entrenador/a", lambda x: x["coach"]), ("Colores", lambda x: x["colors"])],
             rows=lambda: SM.teams_in(self.doc), add_text="Añadir equipo")
+        t.setMinimumHeight(320)
         self.tables["teams"] = t
-        v.addWidget(t, 1)
-        row = QHBoxLayout()
-        b = _btn("  Ver sus deportistas", "ghost", "group")
+        card.add(t, 1)
+        b = page.ghost("  Ver sus deportistas", "group")
         b.clicked.connect(self._team_athletes)
-        row.addWidget(b)
-        row.addStretch(1)
-        v.addLayout(row)
         return page
 
     def _athletes_page(self) -> QWidget:
-        page = QWidget()
-        v = QVBoxLayout(page)
-        v.setContentsMargins(24, 20, 24, 20)
+        page = VK.Page("Deportistas", "Plantilla del club: dorsal, equipos y consentimiento. Una baja no se borra.")
+        b_imp = page.primary("  Importar plantilla…", "down", "CSV o Excel: vista previa antes de aplicar")
+        b_imp.clicked.connect(self.import_roster)
+        b = page.ghost("  Consentimiento…", "lock")
+        card = page.card()
         row = QHBoxLayout()
         self.f_team = QComboBox()
         self.f_team.currentIndexChanged.connect(lambda _: self.tables["athletes"].refresh())
@@ -435,30 +371,22 @@ class SportsView(QWidget):
         self.f_inactive = QCheckBox("Ver las bajas")
         self.f_inactive.toggled.connect(lambda _: self.tables["athletes"].refresh())
         row.addWidget(self.f_inactive)
-        b_imp = _btn("  Importar plantilla…", "primary", "down", "CSV o Excel: vista previa antes de aplicar")
-        b_imp.clicked.connect(self.import_roster)
-        row.addWidget(b_imp)
-        v.addLayout(row)
+        card.add(row)
         t = RecordTable(self, "athletes", "Deportistas", [
             ("Nombre", lambda a: a["name"] + ("" if a["active"] else "  (baja)")), ("Dorsal", lambda a: a["number"]),
             ("Posición", lambda a: a["position"]),
             ("Equipos", lambda a: ", ".join(x["name"] for x in self.doc["teams"] if x["id"] in a["teams"])),
             ("Menor", lambda a: _yes(a["minor"])), ("Consentimiento", lambda a: SM.CONSENT_TEXT[SM.consent_state(a)])],
             rows=self._athlete_rows, add_text="Añadir deportista")
+        t.setMinimumHeight(320)
         self.tables["athletes"] = t
-        v.addWidget(t, 1)
-        row = QHBoxLayout()
-        b = _btn("  Consentimiento…", "ghost", "lock")
+        card.add(t, 1)
         b.clicked.connect(lambda: self.edit_consent(t.current()))
-        row.addWidget(b)
-        row.addStretch(1)
-        v.addLayout(row)
         return page
 
     def _events_page(self) -> QWidget:
-        page = QWidget()
-        v = QVBoxLayout(page)
-        v.setContentsMargins(24, 20, 24, 20)
+        page = VK.Page("Eventos", "Partidos, torneos y entrenamientos de la temporada, con sus sesiones de fotos. "
+                                  "Las fotos se analizan y exportan en EVENTS.")
         t = RecordTable(self, "events", "Eventos de la temporada", [
             ("Evento", lambda e: SM.event_title(self.doc, e)), ("Tipo", lambda e: SM.EVENT_KINDS[e["kind"]]),
             ("Fecha", lambda e: (e["date"] + " " + e["time"]).strip()), ("Lugar", lambda e: e["place"]),
@@ -466,10 +394,11 @@ class SportsView(QWidget):
             ("Estado", lambda e: SM.EVENT_STATUS[e["status"]] + (f"  {e['score']}" if e["score"] else "")),
             ("Sesiones", lambda e: len(e["sessions"]))], rows=lambda: SM.events_in(self.doc),
             add_text="Añadir evento")
+        t.setMinimumHeight(260)
         self.tables["events"] = t
-        v.addWidget(t, 2)
-        self.s_title = _label("SESIONES DE FOTOS", "blockTitle")
-        v.addWidget(self.s_title)
+        page.card().add(t, 1)
+        card = page.card("Sesiones de fotos")
+        self.s_title = card.title
         self.t_sess = QTableWidget(0, len(SESSION_COLS))
         self.t_sess.setHorizontalHeaderLabels(SESSION_COLS)
         self.t_sess.verticalHeader().setVisible(False)
@@ -477,40 +406,39 @@ class SportsView(QWidget):
         self.t_sess.setSelectionMode(QAbstractItemView.SingleSelection)
         self.t_sess.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.t_sess.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
+        self.t_sess.setMinimumHeight(180)
         self.t_sess.cellDoubleClicked.connect(lambda *_: self.open_in_events())
-        v.addWidget(self.t_sess, 1)
+        card.add(self.t_sess, 1)
         row = QHBoxLayout()
         self.sess_btns = []
-        for text, kind, icon, fn, tip in (
-                ("  Importar fotos…", "primary", "down", self.import_photos,
+        for text, icon, fn, tip in (
+                ("  Importar fotos…", "down", self.import_photos,
                  "Copia las fotos de una tarjeta o carpeta a una carpeta nueva del evento (no borra nada)"),
-                ("  Enlazar una sesión…", "ghost", "folder", self.link_session,
+                ("  Enlazar una sesión…", "folder", self.link_session,
                  "Añade una carpeta de sesión que ya tienes (no se copia ni se toca)"),
-                ("  Abrir en EVENTS", "ghost", "open", self.open_in_events, "Analizar, revisar y exportar"),
-                ("  Mostrar la carpeta", "ghost", "folder", self.reveal_session, ""),
-                ("  Quitar del evento", "ghost", "trash", self.unlink_session, "Las fotos no se tocan")):
-            b = _btn(text, kind, icon, tip)
+                ("  Abrir en EVENTS", "open", self.open_in_events, "Analizar, revisar y exportar"),
+                ("  Mostrar la carpeta", "folder", self.reveal_session, ""),
+                ("  Quitar del evento", "trash", self.unlink_session, "Las fotos no se tocan")):
+            b = VK.button(text, "ghost", icon, tip)
             b.clicked.connect(fn)
             row.addWidget(b)
             self.sess_btns.append(b)
         row.addStretch(1)
-        v.addLayout(row)
+        card.add(row)
         return page
 
     def _privacy_page(self) -> QWidget:
-        inner = QWidget()
-        v = QVBoxLayout(inner)
-        v.setContentsMargins(24, 20, 24, 20)
-        v.addWidget(_label("RECONOCIMIENTO DE CARAS", "blockTitle"))
-        v.addWidget(_label("Apagado por defecto. En este club solo se puede encender si todos los deportistas lo han "
-                           "aceptado (en los menores, constando quién firma), y además hace falta el interruptor "
-                           "general de PhootFlow (⚙ › Privacidad en EVENTS). Si alguien retira su sí, se apaga solo. "
-                           "Las fotos de menores nunca se usan para entrenar IA.", "muted"))
+        page = VK.Page("Privacidad", "Consentimiento de cada deportista, reconocimiento de caras y registro de cambios.")
+        card = page.card("Reconocimiento de caras")
+        card.add(VK.note("Apagado por defecto. En este club solo se puede encender si todos los deportistas lo han "
+                         "aceptado (en los menores, constando quién firma), y además hace falta el interruptor "
+                         "general de PhootFlow (⚙ › Privacidad en EVENTS). Si alguien retira su sí, se apaga solo. "
+                         "Las fotos de menores nunca se usan para entrenar IA.", "muted"))
         self.c_faces = QCheckBox("Usar el reconocimiento de caras con este club")
         self.c_faces.toggled.connect(self._faces_toggled)
-        v.addWidget(self.c_faces)
-        self.pr_state = _label("", "spWarn")
-        v.addWidget(self.pr_state)
+        card.add(self.c_faces)
+        self.pr_state = VK.note("", "warn")
+        card.add(self.pr_state)
         t = RecordTable(self, "consent", "Consentimientos", [
             ("Deportista", lambda a: a["name"]), ("Menor", lambda a: _yes(a["minor"])),
             ("Imagen", lambda a: SM.CONSENT[a["consent"]["image"]]),
@@ -522,26 +450,22 @@ class SportsView(QWidget):
         t.b_del.hide()
         t.setMinimumHeight(260)
         self.tables["consent"] = t
-        v.addWidget(t)
-        v.addWidget(_label("REGISTRO", "blockTitle"))
-        v.addWidget(_label("Lo que cambia los datos personales o las fotos del club (consentimientos, plantillas, "
-                           "sesiones, caras). Solo se añade; viaja con el archivo del club.", "muted"))
+        page.card("Consentimientos").add(t)
+        card = page.card("Registro")
+        card.add(VK.note("Lo que cambia los datos personales o las fotos del club (consentimientos, plantillas, "
+                         "sesiones, caras). Solo se añade; viaja con el archivo del club.", "muted"))
         self.log_list = QListWidget()
         self.log_list.setMinimumHeight(160)
-        v.addWidget(self.log_list)
-        v.addStretch(1)
-        return self._scroll(inner)
+        card.add(self.log_list)
+        return page
 
     # ------------------------------------------------------------------ navegación
-    def _go(self, row: int) -> None:
-        if row < 0 or row >= self.pages.count():
-            return
-        self.pages.setCurrentIndex(row)
-        if PAGES[row] in ("panel", "events"):
+    def _go(self, key: str) -> None:
+        if key in ("panel", "events"):
             self._refresh_stats()
 
     def show_section(self, key: str) -> None:
-        self.nav.setCurrentRow(PAGES.index(key) if key in PAGES else 0)
+        self.frame.go(key if key in PAGES and self.doc is not None else "panel")
 
     def _athlete_rows(self) -> list:
         if not self.doc:
@@ -1065,9 +989,8 @@ class SportsView(QWidget):
                     self.season.addItem(s["name"], s["id"])
                 self.season.setCurrentIndex(max(0, self.season.findData(self.doc["current"])))
             self.season.setEnabled(has)
-            for i in range(1, len(PAGES)):
-                it = self.nav.item(i)
-                it.setFlags(it.flags() | Qt.ItemIsEnabled if has else it.flags() & ~Qt.ItemIsEnabled)
+            for key in PAGES[1:]:
+                self.frame.set_enabled(key, has)
             cur_team = self.f_team.currentData()
             self.f_team.clear()
             self.f_team.addItem("Todos los equipos", "")
@@ -1079,8 +1002,6 @@ class SportsView(QWidget):
             self._refresh_privacy()
         finally:
             self._loading = False
-        if not has and self.nav.currentRow() > 0:
-            self.nav.setCurrentRow(0)
         for coll, t in self.tables.items():
             t.refresh(select.get(coll))
         self._refresh_panel()
@@ -1133,16 +1054,13 @@ class SportsView(QWidget):
         has = self.doc is not None
         self.p_actions.setVisible(has)
         self.p_empty.setVisible(not has)
-        while self.steps_row.count():
-            w = self.steps_row.takeAt(0).widget()
-            if w:
-                w.hide()               # deleteLater espera al bucle de eventos: mientras, se vería encima
-                w.setParent(None)
-                w.deleteLater()
+        VK.clear_layout(self.steps_row)
         if not has:
             self.p_title.setText(TITLE)
-            for lab in (self.p_meta, self.p_next, self.p_warn):
+            self.p_meta.setText("El club abierto: en qué paso está, los próximos eventos y lo que hay que revisar.")
+            for lab in (self.p_next, self.p_warn):
                 lab.setText("")
+            self.p_warn.hide()
             return
         d = self.doc
         self.p_title.setText(d["name"])
@@ -1153,11 +1071,14 @@ class SportsView(QWidget):
         for i, step in enumerate(SM.pipeline(d, list(self._stats.values()))):
             if i:
                 self.steps_row.addWidget(_label("›", "stepLine"))
-            lab = QLabel(("✓ " if step["state"] == "done" else "") + step["label"])
-            lab.setObjectName("spStep")
-            lab.setProperty("state", step["state"])
-            lab.setToolTip(step["detail"])
-            self.steps_row.addWidget(lab)
+            b = QPushButton(("✓ " if step["state"] == "done" else "") + step["label"])
+            b.setObjectName({"done": "stepDone", "next": "stepNext"}.get(step["state"], "step"))
+            b.setEnabled(step["state"] != "unavailable")
+            b.setToolTip(step["detail"] if step["state"] != "unavailable"
+                         else f"Todavía no está en esta versión de {TITLE}")
+            if step["key"] in PAGES:
+                b.clicked.connect(lambda _=False, k=step["key"]: self.show_section(k))
+            self.steps_row.addWidget(b)
         self.steps_row.addStretch(1)
         nxt = SM.next_events(d)
         self.p_next.setText("Próximos: " + "  ·  ".join(
@@ -1173,6 +1094,7 @@ class SportsView(QWidget):
         for t, n, xs in SM.number_clashes(d)[:3]:
             warn.append(f"dorsal {n} repetido en {t['name']} ({', '.join(a['name'] for a in xs)})")
         self.p_warn.setText("⚠ " + "; ".join(warn) + "." if warn else "")
+        self.p_warn.setVisible(bool(warn))
 
     def _refresh_sessions(self) -> None:
         e = self._cur_event()
