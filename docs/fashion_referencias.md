@@ -141,5 +141,12 @@ ficha técnica, el arte nunca se rasteriza para siempre, y no se dice «listo pa
   real y 300 ppp, compuesta desde las capas y recortada a la costura, y entra por referencia en un trabajo de WS-DTF
   nuevo o abierto, con su posición respecto al escote; reenviar actualiza el diseño sin duplicarlo. Espejo, tinta
   blanca, planchas y preflight son de DTF. Pendiente: estampado que cruza piezas y SVG/PDF cuando todo es vectorial.
+- **Fase 6 (móvil):** Fashion › Móvil › «Exportar la prenda para el móvil…» escribe un `.pfgarment` con la prenda
+  ya caída, su arte capa a capa (cada una en su marco, para moverla sin repintarla) y las combinaciones; PhootFlow Pro
+  lo abre en «Moda» (3D con el mismo sombreado, girar y pellizcar, vistas; piezas abajo; hojas de Color, Lavado,
+  Arrugas y Arte con la pieza en plano para arrastrar el arte con el dedo, ancho, giro, ocultar y añadir imágenes) y
+  «Enviar al PC» lo devuelve; «Traer los cambios del móvil…» los pone en la prenda (deshacer con Ctrl+Z). Pendiente:
+  cambiar talla o prenda en el móvil (exige simular: se haría en el PC), texto editable allí, maniquí y fondos de
+  estudio, y abrir el `.pffashion` entero en lugar de prenda a prenda.
 - Pendiente de la fase 2: varias capas a la vez, deshacer agrupado al escribir en los campos, colocar a lo largo de
   una costura (estampado que cruza piezas).

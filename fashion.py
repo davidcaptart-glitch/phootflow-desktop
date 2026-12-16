@@ -19,7 +19,7 @@ import threading
 import time
 
 from PySide6.QtCore import QObject, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QFont, QIcon, QKeySequence, QPixmap, QShortcut
+from PySide6.QtGui import QColor, QFont, QGuiApplication, QIcon, QKeySequence, QPixmap, QShortcut
 from PySide6.QtWidgets import (QAbstractItemView, QColorDialog, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox,
                                QFileDialog, QFontComboBox, QPlainTextEdit,
                                QFrame, QGridLayout, QHBoxLayout, QHeaderView, QInputDialog, QLabel, QLineEdit,
@@ -339,6 +339,12 @@ class FashionView(QWidget):
                      "export")
         b_dtf.clicked.connect(self.send_to_dtf)
         h.addWidget(b_dtf)
+        b_mob = _btn("Móvil", "ghost", "Llevar la prenda a PhootFlow Pro en el móvil y traer lo que cambies allí", "sync")
+        mm = QMenu(b_mob)
+        mm.addAction("Exportar la prenda para el móvil…", self.export_mobile)
+        mm.addAction("Traer los cambios del móvil…", self.import_mobile)
+        b_mob.setMenu(mm)
+        h.addWidget(b_mob)
         return bar
 
     def _left(self) -> QWidget:
@@ -1925,6 +1931,61 @@ class FashionView(QWidget):
                 return
         QMessageBox.information(self, "Enviar a DTF", f"{len(dlg.result_zones)} zonas en el trabajo «{job['name']}» "
                                 "de DTF PRODUCTION.")
+
+    def export_mobile(self) -> None:
+        """Fase 6: la prenda ya caída, con su arte, a un `.pfgarment` para PhootFlow Pro (fashion_mobile.py)."""
+        g = self.cur()
+        if self.doc is None or g is None or self.defn(g) is None:
+            QMessageBox.information(self, "Exportar para el móvil", "Elige primero una prenda.")
+            return
+        import fashion_mobile as MO
+        safe = "".join(c if c.isalnum() or c in " -_" else "_" for c in g["name"]).strip() or "prenda"
+        fn, _ = QFileDialog.getSaveFileName(self, "Exportar la prenda para el móvil",
+                                            os.path.join(os.path.expanduser("~"), "Documents", safe + MO.EXT),
+                                            f"Prenda de PhootFlow (*{MO.EXT})")
+        if not fn:
+            return
+        QGuiApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            MO.export_file(fn, self.doc, g, self.defn(g), self.meshes.get(self._key(g)), self.drape_dir)
+        except Exception as e:      # se informa
+            QGuiApplication.restoreOverrideCursor()
+            QMessageBox.warning(self, "Exportar para el móvil", f"No se pudo exportar la prenda: {e}")
+            return
+        QGuiApplication.restoreOverrideCursor()
+        QMessageBox.information(self, "Exportar para el móvil",
+                                f"«{os.path.basename(fn)}» está listo ({os.path.getsize(fn) // 1024} KB).\n\n"
+                                "Ábrelo en PhootFlow Pro › Moda. Cuando lo cambies allí, guárdalo y tráelo aquí con "
+                                "Móvil › «Traer los cambios del móvil…».")
+
+    def import_mobile(self) -> None:
+        if self.doc is None:
+            return
+        import fashion_mobile as MO
+        fn, _ = QFileDialog.getOpenFileName(self, "Traer los cambios del móvil", os.path.expanduser("~"),
+                                            f"Prenda de PhootFlow (*{MO.EXT})")
+        if not fn:
+            return
+        try:
+            with open(fn, "rb") as f:
+                data = f.read()
+            head, _ = MO.unpack(data)
+            proj = head.get("project") or {}
+            if proj.get("id") != self.doc.get("id"):
+                raise ValueError(f"Esta prenda es del proyecto «{proj.get('name') or '?'}». Ábrelo primero y vuelve a "
+                                 "traer los cambios.")
+            g, done = MO.apply_changes(self.cfg, self.doc, data)
+        except (OSError, ValueError) as e:
+            QMessageBox.warning(self, "Traer los cambios del móvil", str(e))
+            return
+        if not done:
+            QMessageBox.information(self, "Traer los cambios del móvil", "La prenda no tiene cambios del móvil.")
+            return
+        self.doc["active"] = g["id"]
+        self.commit("Cambios del móvil", what="all")
+        QMessageBox.information(self, "Traer los cambios del móvil",
+                                f"«{g['name']}»: " + ", ".join(done) + ".\n\n"
+                                "Con Ctrl+Z vuelve a como estaba.")
 
     def save_image(self) -> None:
         g = self.cur()

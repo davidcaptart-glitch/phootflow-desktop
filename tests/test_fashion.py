@@ -878,3 +878,114 @@ class SendToDtf(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ToMobile(unittest.TestCase):
+    """Fase 6: la prenda caída a `.pfgarment` para PhootFlow Pro y lo cambiado allí de vuelta."""
+
+    @classmethod
+    def setUpClass(cls):
+        _qapp()
+        import fashion_design as DZ
+        import fashion_mobile as MO
+        cls.DZ, cls.MO = DZ, MO
+        cls.defn = CAT["hoodie"]
+        cls.mesh = FM.build(cls.defn, "M", spacing=16)
+
+    def setUp(self):
+        DZ = self.DZ
+        self.cfg = tempfile.mkdtemp()
+        self.doc = FD.new_project("Colección")
+        self.g = FD.add_garment(self.doc, self.defn)
+        pcs = FG.pieces(self.defn, self.g["size"])
+        self.text = DZ.add_layer(self.g, DZ.new_layer("text", "front", text="CLUB", arc=20, color="#C8102E"))
+        DZ.place(self.text, "chest", pcs)
+        self.text["rot"] = 15.0
+        self.star = DZ.add_layer(self.g, DZ.new_layer("shape", "back", shape="star", w=120, h=80, color="#1D3557"))
+        self.trim = DZ.add_layer(self.g, DZ.new_layer("trim", "cuff_l", edge="top", width=10))
+        FD.add_colorway(self.g, "Original")
+        self.data = self.MO.export_garment(self.doc, self.g, self.defn, self.mesh)
+
+    def test_file_holds_the_mesh_and_the_art(self):
+        MO = self.MO
+        h, blob = MO.unpack(self.data)
+        self.assertEqual(h["garment"]["id"], self.g["id"])
+        self.assertEqual(len(h["pieces"]), len(self.mesh["pieces"]))
+        for p in h["pieces"]:
+            n = p["count"]
+            self.assertEqual(p["pos"][1], n * 12)
+            self.assertEqual(p["uv"][1], n * 8)
+            self.assertEqual(p["edge"][1], n * 2)
+            self.assertEqual(p["tri"][1], p["tris"] * 3 * (2 if p["index"] == "u16" else 4))
+            self.assertEqual(p["pos"][0] % 4, 0)                         # alineado para Float32Array
+            pos = np.frombuffer(MO.chunk(blob, p["pos"]), np.float32).reshape(-1, 3)
+            self.assertTrue(np.allclose(pos, self.mesh["pieces"][p["id"]]["pos"], atol=1e-3))
+        pocket = next(p for p in h["pieces"] if p["id"] == "pocket")
+        self.assertEqual(set(pocket["levels"]), set(FS.WRINKLE))     # los bolsillos van ya colocados
+        by = {L["id"]: L for L in h["layers"]}
+        self.assertEqual(set(by), {self.text["id"], self.star["id"], self.trim["id"]})
+        self.assertTrue(by[self.trim["id"]]["fixed"])
+        star = by[self.star["id"]]
+        self.assertFalse(star["fixed"])
+        self.assertEqual(star["box"], [-60.0, -40.0, 60.0, 40.0])     # su marco, sin girar ni mover
+        from PySide6.QtGui import QImage
+        img = QImage.fromData(MO.chunk(blob, star["png"]), "PNG")
+        self.assertAlmostEqual(img.width() / img.height(), 1.5, delta=0.03)
+        self.assertEqual(h["state"]["layers"][self.text["id"]]["rot"], 15.0)
+
+    def test_changes_from_the_phone_come_back(self):
+        MO = self.MO
+        h, blob = MO.unpack(self.data)
+        h["state"]["color"] = "#1d3557"
+        h["state"]["pieces"] = {"hood_l": "#FFFFFF"}
+        h["state"]["wash"] = {"id": "vintage", "amount": 0.5}
+        h["state"]["lining"] = "#C8102E"
+        h["state"]["wrinkles"] = "strong"
+        st = h["state"]["layers"]
+        st[self.text["id"]].update(x=st[self.text["id"]]["x"] + 25, rot=0)
+        st[self.star["id"]]["visible"] = False
+        st[self.trim["id"]]["x"] = 999                                  # los ribetes no se mueven
+        st["no-existe"] = {"x": 1}
+        png = MO.chunk(blob, h["layers"][0]["png"])
+        extra = bytearray(blob)
+        extra += b"\0" * (-len(extra) % 4)
+        h["added"] = [{"piece": "back", "name": "Logo", "img": [len(extra), len(png)], "x": 0, "y": 300, "w": 90, "rot": 0},
+                      {"piece": "back", "name": "Roto", "img": [0, 4], "x": 0, "y": 0, "w": 10, "rot": 0}]
+        extra += png
+        x0 = self.text["x"]
+        g, done = MO.apply_changes(self.cfg, self.doc, MO.pack(h, bytes(extra)))
+        self.assertIs(g, self.g)
+        self.assertEqual(g["material"]["color"], "#1D3557")
+        self.assertEqual(g["pieces"]["hood_l"]["color"], "#FFFFFF")
+        self.assertEqual(g["wash"], {"id": "vintage", "amount": 0.5})
+        self.assertEqual(g["lining"], "#C8102E")
+        self.assertEqual(g["view"]["wrinkles"], "strong")
+        self.assertAlmostEqual(self.text["x"], x0 + 25)
+        self.assertEqual(self.text["rot"], 0.0)
+        self.assertFalse(self.star["visible"])
+        self.assertNotEqual(self.trim.get("x"), 999)
+        added = [L for L in self.DZ.layers(g) if L["name"] == "Logo"]
+        self.assertEqual(len(added), 1)                                  # la dañada no entra
+        self.assertTrue(os.path.exists(added[0]["src"]))
+        self.assertEqual((added[0]["piece"], added[0]["w"]), ("back", 90.0))
+        self.assertIn("1 imagen nueva", done)
+        # traerlo otra vez no cambia nada más que volver a añadir: lo ya puesto no se repite como cambio
+        _, again = MO.apply_changes(self.cfg, self.doc, self.MO.export_garment(self.doc, g, self.defn, self.mesh))
+        self.assertEqual(again, [])
+
+    def test_colorway_and_wrong_files(self):
+        MO = self.MO
+        FD.set_color(self.g, "#00FF00")
+        h, blob = MO.unpack(self.data)
+        h["colorway"] = self.g["colorways"][0]["id"]
+        _, done = MO.apply_changes(self.cfg, self.doc, MO.pack(h, blob))
+        self.assertEqual(self.g["material"]["color"], "#F4F4F1")
+        self.assertTrue(done[0].startswith("Combinación «Original»"))
+        with self.assertRaises(ValueError):
+            MO.unpack(b"no es una prenda")
+        other = FD.new_project("Otro")
+        with self.assertRaises(ValueError):
+            MO.apply_changes(self.cfg, other, self.data)
+        h["version"] = MO.VERSION + 1
+        with self.assertRaisesRegex(ValueError, "más nueva"):
+            MO.unpack(MO.pack(h, blob))

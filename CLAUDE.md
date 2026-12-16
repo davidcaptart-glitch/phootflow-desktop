@@ -598,6 +598,14 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   distancia al escote (va en las notas del diseño); `send` las añade por referencia a un trabajo de `dtf/` nuevo o
   abierto (origen «fashion» con proyecto, prenda, talla, pieza y zona) y reenviar actualiza tamaño, copias y vínculo
   sin duplicar. Sin espejo, lavado ni blanco: eso lo decide DTF. Abre el trabajo con `Shell.open_workspace_file`.
+  Fase 6 (móvil, `fashion_mobile.py`; botón «Móvil» de la barra): `export_garment` escribe un `.pfgarment` (MAGIC +
+  cabecera JSON + bloque binario alineado a 4) con la prenda **ya caída** (por pieza `pos`/`base`/`wr`, `uv`, `edge`
+  y `ao` en uint8, triángulos, contorno, aspecto; bolsillos y etiquetas con `levels` por nivel de arrugas), cada capa
+  como PNG en su propio marco (`box` en mm locales; ribetes `fixed` en su sitio), combinaciones y `state`. PhootFlow
+  Pro (`../PhootFlow-Mobile`, `packages/core/src/fashion` + `apps/pro/src/Fashion.tsx`, sección «Moda») lo pinta
+  con WebGL2 y el sombreado de `fashion_gl`, y cambia color (prenda/pieza), combinación, lavado, forro, arrugas y
+  sitio/ancho/giro/visibilidad de las capas, o añade imágenes (`added`). `apply_changes` lo trae a la prenda del
+  mismo proyecto (con Ctrl+Z); una combinación elegida allí se aplica entera aquí. Nada se simula ni repinta en el móvil.
 - `workspaces/` + `tattoo/` — **Specialized Workspaces** sobre los entornos; el primero, **TATTOO STUDIO**
   (WS-TATTOO: complemento de PF-DES, incluido en PF-ALL; diseño en `docs/tattoo_studio_arquitectura.md`).
   `workspaces.registry` (sin Qt): `Workspace` y `access(ws, entitlements)` (derecho del workspace + entornos que
