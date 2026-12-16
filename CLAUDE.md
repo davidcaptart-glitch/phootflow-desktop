@@ -466,7 +466,8 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   Pruebas en `tests/test_vectorize_optimize.py`.
   Degradados (`gradients.py`, parámetro `gradients` del Clásico en Fiel y Máximo detalle, casilla en el diálogo):
   degradado lineal por zona visible de cada capa y fusión de franjas del k-medias; VECTOR los recibe nativos,
-  Graphics el color medio (`flat_gradients`). Pruebas en `tests/test_vectorize_gradients.py`.
+  Graphics y Flow en `sp["grad"]` de cada trazado (coordenadas del viewbox; `fill` = color medio de respaldo), que
+  pinta `G.path_brush`; `G.set_path_fill` vuelve a color plano. Pruebas en `tests/test_vectorize_gradients.py`.
   VECTOR importa el resultado con `vector_svg.parse_svg(…, untrusted=True)` (sin leer el disco, sin entidades, con
   límites; `tests/test_vector_svg_untrusted.py`): úsalo con todo SVG que venga de fuera.
   Batería (`ai_core/vectorize/battery.py`, sección 14): 10 imágenes sintéticas con su perfil (`SAMPLES`), `ssim`,

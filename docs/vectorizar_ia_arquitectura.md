@@ -435,4 +435,13 @@ recolorear y editar nodos»).
   informe como «imagen externa». El motor lo usa en `import_as("vector_nodes")`, aunque el SVG ya venga saneado.
   Propuesto a VECTOR para el SVG pegado del portapapeles (`vector_canvas`), que es suyo. Pruebas en
   `tests/test_vector_svg_untrusted.py`. **Con esto la fase 4 queda cerrada** (F4.1–F4.5).
+- **16-12-2026, degradados en Graphics (tanda A).** El elemento `vector` de Graphics admite un degradado por
+  trazado: `sp["grad"]` = {type linear (x1, y1, x2, y2) o radial (cx, cy, r, fx, fy), stops [{o, c}]} en
+  coordenadas del viewbox (sigue al escalar y voltear sin más); `sp["fill"]` guarda siempre el color medio, que usa
+  lo que no sabe de degradados (Buscatrazos, contornos, comprobar marca, versiones anteriores). Lo pinta
+  `graphics_engine.path_brush` en `paint_element`, así que llega a lienzo, PNG/JPG, PDF, SVG y Flow; un `grad` mal
+  formado vuelve al color plano. `G.set_path_fill(sp, color)` = color plano sin degradado. El vectorizado ya no los
+  aplana: `svg_to_graphics_vector` los pasa a `grad` (métrica `gradients`) y el diálogo deja de avisar.
+  Tanda B (cuando Graphics esté partido en G12): usar `set_path_fill` donde hoy se cambia el relleno de un trazado
+  (propiedades, paletas, Estilos, Marca).
 

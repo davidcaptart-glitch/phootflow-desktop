@@ -2030,6 +2030,35 @@ def make_brush(fill, grad, rect):
     return QBrush(qcolor(fill or "#00000000"))
 
 
+def path_brush(sp: dict, grad=None, rect=None):
+    """Relleno de un trazado de un elemento `vector`. Con `sp["grad"]` (degradado del trazado, en coordenadas del
+    viewbox: {"type": "linear", x1, y1, x2, y2 | "radial", cx, cy, r, fx, fy; "stops": [{"o", "c"}]}) se pinta el
+    degradado; si no, `make_brush` (color plano o el degradado de dos colores del elemento). `sp["fill"]` guarda
+    siempre el color medio: lo usa lo que no sabe de degradados."""
+    g = sp.get("grad")
+    stops = (g or {}).get("stops") or []
+    if not isinstance(g, dict) or len(stops) < 2:
+        return make_brush(sp.get("fill"), grad, rect)
+    from PySide6.QtCore import QPointF
+    from PySide6.QtGui import QBrush, QLinearGradient, QRadialGradient
+    try:
+        if g.get("type") == "radial":
+            q = QRadialGradient(QPointF(float(g["cx"]), float(g["cy"])), float(g["r"]),
+                                QPointF(float(g.get("fx", g["cx"])), float(g.get("fy", g["cy"]))))
+        else:
+            q = QLinearGradient(float(g["x1"]), float(g["y1"]), float(g["x2"]), float(g["y2"]))
+        q.setStops([(min(1.0, max(0.0, float(s["o"]))), qcolor(s["c"])) for s in stops])
+    except (KeyError, TypeError, ValueError):
+        return make_brush(sp.get("fill"), grad, rect)
+    return QBrush(q)
+
+
+def set_path_fill(sp: dict, color: str) -> None:
+    """Color plano en un trazado de un elemento `vector`: quita su degradado (si lo tenía)."""
+    sp["fill"] = color
+    sp.pop("grad", None)
+
+
 def paint_element(p, el: dict, cache: ImageCache, editing: bool = False, img_px: float = 1.0,
                   max_img: int = 1600, wait: bool = True) -> None:
     """Dibuja un elemento en sus coordenadas locales (0, 0, w, h); quien llama pone la posición y el giro.
@@ -2152,7 +2181,7 @@ def paint_element(p, el: dict, cache: ImageCache, editing: bool = False, img_px:
         p.scale(w / max(vw, 1e-6), h / max(vh, 1e-6))
         for sp in el.get("paths", []):
             path = _qpath(sp["d"], sp.get("rule", "evenodd"))
-            p.setBrush(make_brush(sp.get("fill"), el.get("grad") if len(el.get("paths", [])) == 1 else None,
+            p.setBrush(path_brush(sp, el.get("grad") if len(el.get("paths", [])) == 1 else None,
                                   QRectF(0, 0, vw, vh)))
             sw = float(sp.get("stroke_w", 0.0))
             if sw > 0:

@@ -450,9 +450,7 @@ class ConvertToVectorDialog(QDialog):
                 + (f", forma {m['ssim'] * 100:.0f}/100" if m.get("ssim") is not None else "")
                 + f" · {m.get('seconds', 0):.1f} s"
                 + (" · del caché" if rec.get("cached_from") else "")
-                + (f"\n{m['gradients']} degradados"
-                   + (" (en Graphics quedan en su color medio: sus vectores no tienen degradados)"
-                      if self.module == "graphics" else "") if m.get("gradients") else ""))
+                + (f"\n{m['gradients']} degradados" if m.get("gradients") else ""))
             self.status.setText("Listo")
             self._set_ready(True)
         elif job.status == "cancelled":

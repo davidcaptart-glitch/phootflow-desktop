@@ -12,6 +12,7 @@ GET /profiles) en un programa de escritorio. El original nunca se toca: solo se 
 """
 from __future__ import annotations
 
+import copy
 import os
 import shutil
 import threading
@@ -97,36 +98,50 @@ def load_source(source, crop=None) -> tuple[np.ndarray, dict]:
 
 
 def svg_to_graphics_vector(svg: str) -> dict:
-    """SVG saneado → elemento `vector` de Graphics ({"viewbox", "paths": [{fill, d}]}), si es solo trazados
-    rellenos sin transformaciones (lo que da el proveedor clásico). Si no, VectorizeError. Los vectores de Graphics
-    no tienen degradados: un relleno con degradado lineal pasa al color medio de sus paradas y se cuenta en
-    `"flat_gradients"`."""
+    """SVG saneado → elemento `vector` de Graphics ({"viewbox", "paths": [{fill, d[, grad]}]}), si es solo trazados
+    rellenos sin transformaciones (lo que da el proveedor clásico). Si no, VectorizeError. Un relleno con degradado
+    lineal pasa a `grad` del trazado (en coordenadas del viewbox, lo pinta `graphics_engine.path_brush`) y `fill`
+    queda con el color medio de sus paradas, para lo que no sabe de degradados; se cuentan en `"gradients"`."""
     import xml.etree.ElementTree as ET
     root = ET.fromstring(svg.split("?>", 1)[-1])
     vb = [float(v) for v in root.get("viewBox").split()]
-    means: dict[str, str] = {}
+    grads: dict[str, dict] = {}
     for el in root.iter():
         if S._local(el.tag) == "linearGradient" and el.get("id"):
-            cols = [c.get("stop-color", "") for c in el if S._local(c.tag) == "stop"]
-            rgb = [[int(c[i:i + 2], 16) for i in (1, 3, 5)] for c in cols if len(c) == 7 and c.startswith("#")]
-            if rgb:
-                means[el.get("id")] = "#%02X%02X%02X" % tuple(round(v) for v in np.mean(rgb, 0))
-    paths, flat = [], 0
+            stops = []
+            for c in el:
+                col = c.get("stop-color", "")
+                if S._local(c.tag) != "stop" or not (len(col) == 7 and col.startswith("#")):
+                    continue
+                off = c.get("offset", "0").strip()
+                o = float(off[:-1]) / 100 if off.endswith("%") else float(off or 0)
+                stops.append({"o": min(1.0, max(0.0, o)), "c": col.upper()})
+            if len(stops) >= 2 and el.get("gradientUnits") == "userSpaceOnUse":
+                rgb = [[int(s["c"][i:i + 2], 16) for i in (1, 3, 5)] for s in stops]
+                g = {"type": "linear", "stops": stops}
+                for k in ("x1", "y1", "x2", "y2"):
+                    g[k] = float(el.get(k, "0"))
+                grads[el.get("id")] = {"grad": g, "mean": "#%02X%02X%02X" % tuple(round(v) for v in np.mean(rgb, 0))}
+    paths, n_grad = [], 0
     for el in root.iter():
         name = S._local(el.tag)
         if name in ("svg", "defs", "linearGradient", "stop"):
             continue
-        fill = el.get("fill") or ""
-        if fill.startswith("url(#") and fill[5:-1] in means:
-            fill, flat = means[fill[5:-1]], flat + 1
+        fill, grad = el.get("fill") or "", None
+        if fill.startswith("url(#") and fill[5:-1] in grads:
+            ref = grads[fill[5:-1]]
+            fill, grad, n_grad = ref["mean"], copy.deepcopy(ref["grad"]), n_grad + 1
         if name != "path" or el.get("transform") or not fill.startswith("#") or len(el):
             raise VectorizeError("Este SVG tiene partes que Graphics no edita como trazados: insértalo como SVG")
-        paths.append({"fill": fill, "d": OPT.to_abs(el.get("d")) or el.get("d")})  # Graphics lee absoluto
+        sp = {"fill": fill, "d": OPT.to_abs(el.get("d")) or el.get("d")}  # Graphics lee absoluto
+        if grad:
+            sp["grad"] = grad
+        paths.append(sp)
     if vb[0] or vb[1]:
         raise VectorizeError("viewBox desplazado: insértalo como SVG")
     out = {"viewbox": [vb[2], vb[3]], "paths": paths}
-    if flat:
-        out["flat_gradients"] = flat
+    if n_grad:
+        out["gradients"] = n_grad
     return out
 
 

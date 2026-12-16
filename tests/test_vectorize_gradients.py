@@ -103,8 +103,73 @@ class TestEngine(unittest.TestCase):
         fills = [(n.get("style") or {}).get("fill") for n, *_ in VM.walk(g) if n.get("type") == "path"]
         self.assertTrue(any(isinstance(f, dict) and f.get("type") == "linear" for f in fills))
         vec = self.eng.import_as(rec["id"], "graphics_vector", module="graphics")
-        self.assertGreaterEqual(vec["flat_gradients"], 1)
-        self.assertTrue(all(p["fill"].startswith("#") for p in vec["paths"]))
+        self.assertGreaterEqual(vec["gradients"], 1)
+        self.assertTrue(all(p["fill"].startswith("#") for p in vec["paths"]))   # el color medio, de respaldo
+        gp = [p for p in vec["paths"] if p.get("grad")]
+        self.assertEqual(len(gp), vec["gradients"])
+        self.assertEqual(gp[0]["grad"]["type"], "linear")
+        self.assertGreaterEqual(len(gp[0]["grad"]["stops"]), 2)
+
+
+class TestGraphicsPaint(unittest.TestCase):
+    """graphics_engine pinta el degradado de cada trazado: en el lienzo y en lo que exporta (todo pasa por
+    paint_element)."""
+
+    @classmethod
+    def setUpClass(cls):
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from PySide6.QtWidgets import QApplication
+        cls.app = QApplication.instance() or QApplication([])
+
+    def el(self, grad=True):
+        import graphics_engine as G
+        sp = {"fill": "#808080", "d": "M 0 0 L 100 0 L 100 50 L 0 50 Z"}
+        if grad:
+            sp["grad"] = {"type": "linear", "x1": 0, "y1": 0, "x2": 100, "y2": 0,
+                          "stops": [{"o": 0, "c": "#FF0000"}, {"o": 1, "c": "#0000FF"}]}
+        return G.base_el("vector", 0, 0, 200, 100, viewbox=[100, 50], paths=[sp])
+
+    def paint(self, el):
+        import graphics_engine as G
+        from PySide6.QtGui import QImage, QPainter
+        img = QImage(200, 100, QImage.Format_ARGB32)
+        img.fill(0xFFFFFFFF)
+        p = QPainter(img)
+        G.paint_element(p, el, G.ImageCache())
+        p.end()
+        return img
+
+    def test_paints_gradient_and_flat_fallback(self):
+        img = self.paint(self.el())
+        left, right = img.pixelColor(5, 50), img.pixelColor(195, 50)
+        self.assertGreater(left.red(), 200)
+        self.assertLess(left.blue(), 60)
+        self.assertGreater(right.blue(), 200)
+        self.assertLess(right.red(), 60)
+        flat = self.paint(self.el(grad=False))                 # sin degradado: como siempre
+        self.assertEqual(flat.pixelColor(100, 50).name(), "#808080")
+
+    def test_set_path_fill_drops_gradient(self):
+        import graphics_engine as G
+        el = self.el()
+        G.set_path_fill(el["paths"][0], "#00FF00")
+        self.assertNotIn("grad", el["paths"][0])
+        self.assertEqual(self.paint(el).pixelColor(100, 50).name(), "#00ff00")
+
+    def test_bad_gradient_falls_back(self):
+        el = self.el()
+        el["paths"][0]["grad"] = {"type": "linear", "stops": [{"o": 0, "c": "#FF0000"}, {"o": 1, "c": "#0000FF"}]}
+        self.assertEqual(self.paint(el).pixelColor(100, 50).name(), "#808080")
+
+    def test_svg_export_keeps_gradient(self):
+        import tempfile
+        import graphics_engine as G
+        d = G.new_design(200, 100)
+        d["elements"].append(self.el())
+        path = os.path.join(tempfile.mkdtemp(), "t.svg")
+        G.export_svg(d, path, G.ImageCache())
+        with open(path, encoding="utf-8") as f:
+            self.assertIn("linearGradient", f.read())
 
 
 if __name__ == "__main__":
