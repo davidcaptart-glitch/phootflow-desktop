@@ -35,6 +35,7 @@ import export_formats as EF
 import fx_engine as FX
 import fx_ui as FXU
 import graphics_engine as G
+import graphics_history as GH
 import graphics_textfx as TFX
 import icons as I
 import theme as T
@@ -3519,11 +3520,12 @@ class GraphicsView(QWidget):
         self.place_taskbar()
 
     # ---------------------------------------------------------- historial
-    def _snap(self) -> str:
-        """Paso del historial: el diseño sin la página activa (cambiar de página no es un cambio que deshacer) ni
-        la copia de sus elementos (ya van en «pages»)."""
+    def _snap(self):
+        """Paso del historial (`graphics_history.Snap`): el diseño sin la página activa (cambiar de página no es un
+        cambio que deshacer) ni la copia de sus elementos; las páginas que no cambian se comparten con el paso
+        anterior."""
         G.sync_page(self.d)
-        return json.dumps({k: v for k, v in self.d.items() if k not in ("page", "elements", "bg")}, sort_keys=True)
+        return GH.snap(self.d, self._last)
 
     def commit(self, coalesce: str | None = None):
         js = self._snap()
@@ -3532,10 +3534,7 @@ class GraphicsView(QWidget):
         now = time.time()
         if not (coalesce and self._co[0] == coalesce and now - self._co[1] < 1.2):
             self.undo_st.append(self._last)
-            del self.undo_st[:-200]
-            tot = sum(map(len, self.undo_st))   # y no más de ~120 MB (diseños con vectorizados grandes)
-            while len(self.undo_st) > 1 and tot > 120_000_000:
-                tot -= len(self.undo_st.pop(0))
+            GH.trim(self.undo_st, 200, 120_000_000, [js])   # y no más de ~120 MB (vectorizados grandes)
         self._co = (coalesce, now)
         self._last = js
         self.redo_st.clear()
@@ -3549,14 +3548,11 @@ class GraphicsView(QWidget):
 
     def _restore(self, js):
         sel = [i.el["id"] for i in self.canvas.sc.selectedItems()]
-        old = self.d.get("pages") or []
         cur = self.d.get("page", 0)
-        nd = json.loads(js)
+        nd = GH.load(js)
         new = nd.get("pages") or []
         # ir a la página que cambia con este paso (si no cambia ninguna, quedarse en la misma)
-        diff = [j for j in range(max(len(old), len(new)))
-                if j >= len(old) or j >= len(new) or json.dumps(old[j], sort_keys=True) !=
-                json.dumps(new[j], sort_keys=True)]
+        diff = GH.changed_pages(self._last, js)
         nd["page"] = min(diff[0] if diff else cur, max(0, len(new) - 1))
         self.d = G.ensure_pages(nd)
         self._last = js

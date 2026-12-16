@@ -250,6 +250,9 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   debajo como imágenes en caché (`Canvas.page_rect`/`_page_image`); clic o desplazarse a otra la activa sin saltar
   (`keep_view_switch`). Rueda = desplazar, Ctrl+rueda = zoom. Cuadrícula para ordenarlas (`graphics_pages.py`).
   El historial no guarda la página activa (`_snap`); deshacer va a la página que cambia.
+  Cada paso es un `graphics_history.Snap` (cabecera + JSON por página): las páginas que no cambian comparten
+  el texto con el paso anterior (30 páginas y 200 pasos: de 70 MB a 2,4 MB, igual de rápido;
+  `tools/bench_graphics_history.py`); `changed_pages` sin volver a serializar, `trim` = 200 pasos / 120 MB.
   Texto enriquecido: `el["runs"]` (tramos con b/i/u/s/color/k; si no suman `el["text"]` se ignoran) y
   `el["list"]` (viñetas o números con sangría francesa), en `_text_layout` con FormatRange; contornos por color
   (`text_color_paths`). Editor en Propiedades: `graphics_richtext_ui.py`.
