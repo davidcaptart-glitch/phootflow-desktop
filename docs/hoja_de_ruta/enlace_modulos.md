@@ -304,16 +304,18 @@ Orden propuesto:
 
 ## 5. Decisiones para David
 
-| # | Decisión | Opciones | Recomendación |
-|---|---|---|---|
-| **D1** | **¿Unificar los tres catálogos?** | **A** · una sola base que sustituya las tres: L+, rompe Flow y el registro a la vez. **B** · *conviven con el mismo id, y LIBRARY es el que se ve*: LIBRARY lee y no escribe, `biblioteca.json` sigue siendo de Flow (sus colecciones) y el registro queda debajo para identidad y versiones cuando se retome Storage. **C** · además, que el panel de biblioteca de Flow pase a ser una vista sobre LIBRARY | **B** (coincide con la sesión de Library y ya está así). Comparten el id, así que no hay nada que migrar. A no compensa: el registro (bytes, versiones, Drive) y Library (significado, entidades) responden a preguntas distintas. C es decisión de Flow y de David, para más adelante. |
-| D2 | ¿Library en otra ventana o dentro del Shell? | ventana aparte (hoy) / pantalla en la zona de trabajo + Dividida | **Dentro del Shell**, que es lo aprobado (C); «Desacoplar» para un segundo monitor |
-| D3 | ¿Cubrir lo exportado fuera de las carpetas de los módulos? | no: se añade la carpeta a Library a mano (hoy) / `record_export` opcional, usado por «Exportar lo que ves» | **`record_export` opcional**, solo para ese hueco; lo demás sigue leído |
-| D4 | Arrastrar de Library a un módulo: ¿enlace o copia? | enlace / copia | **Enlace** (como ya hace). Solo copian los módulos que ya copian hoy (Fashion `recursos`, Edits `capas`) |
-| D5 | Abrir una foto desde Library: ¿dónde? | Studio, o Edits si tiene capas (hoy) / su sesión de Events si la tiene / preguntar | **Lo de hoy por defecto**, y en «Abrir en ▾» la opción «en su sesión de Events» con la foto elegida |
-| D6 | ¿Recordar el recorrido al reabrir la carpeta? | sí / no | **Sí** (ya está en `contexto.json`), y con la sugerencia «Seguir en ›» discreta |
-| D7 | Graphics → Fashion: ¿capa viva o imagen enlazada? | volver a pintar el diseño en vivo / PNG o SVG enlazado con aviso «cambió» | **Enlazado con aviso**, como Fashion hace ya con los archivos; vivo es L y obliga a cargar Graphics dentro de Fashion |
-| D8 | Graphics ↔ Vector: ¿unir motores (G3) para enlazarlos? | unir / enlazar por `.pfvector` + SVG | **Enlazar**, sin unir los motores; la unión queda opcional para después |
+**Aprobadas por David el 16-12-2026** (las 8, tal como se recomiendan; versión d4c0a5c).
+
+| # | Decisión | Opciones | Recomendación | Estado |
+|---|---|---|---|---|
+| **D1** | **¿Unificar los tres catálogos?** | **A** · una sola base que sustituya las tres: L+, rompe Flow y el registro a la vez. **B** · *conviven con el mismo id, y LIBRARY es el que se ve*: LIBRARY lee y no escribe, `biblioteca.json` sigue siendo de Flow (sus colecciones) y el registro queda debajo para identidad y versiones cuando se retome Storage. **C** · además, que el panel de biblioteca de Flow pase a ser una vista sobre LIBRARY | **B** (coincide con la sesión de Library y ya está así). Comparten el id, así que no hay nada que migrar. A no compensa: el registro (bytes, versiones, Drive) y Library (significado, entidades) responden a preguntas distintas. C es decisión de Flow y de David, para más adelante. | ✅ Aprobada (16-12-2026) |
+| D2 | ¿Library en otra ventana o dentro del Shell? | ventana aparte (hoy) / pantalla en la zona de trabajo + Dividida | **Dentro del Shell**, que es lo aprobado (C); «Desacoplar» para un segundo monitor | ✅ Aprobada (16-12-2026) |
+| D3 | ¿Cubrir lo exportado fuera de las carpetas de los módulos? | no: se añade la carpeta a Library a mano (hoy) / `record_export` opcional, usado por «Exportar lo que ves» | **`record_export` opcional**, solo para ese hueco; lo demás sigue leído | ✅ Aprobada (16-12-2026) |
+| D4 | Arrastrar de Library a un módulo: ¿enlace o copia? | enlace / copia | **Enlace** (como ya hace). Solo copian los módulos que ya copian hoy (Fashion `recursos`, Edits `capas`) | ✅ Aprobada (16-12-2026) |
+| D5 | Abrir una foto desde Library: ¿dónde? | Studio, o Edits si tiene capas (hoy) / su sesión de Events si la tiene / preguntar | **Lo de hoy por defecto**, y en «Abrir en ▾» la opción «en su sesión de Events» con la foto elegida | ✅ Aprobada (16-12-2026) |
+| D6 | ¿Recordar el recorrido al reabrir la carpeta? | sí / no | **Sí** (ya está en `contexto.json`), y con la sugerencia «Seguir en ›» discreta | ✅ Aprobada (16-12-2026) |
+| D7 | Graphics → Fashion: ¿capa viva o imagen enlazada? | volver a pintar el diseño en vivo / PNG o SVG enlazado con aviso «cambió» | **Enlazado con aviso**, como Fashion hace ya con los archivos; vivo es L y obliga a cargar Graphics dentro de Fashion | ✅ Aprobada (16-12-2026) |
+| D8 | Graphics ↔ Vector: ¿unir motores (G3) para enlazarlos? | unir / enlazar por `.pfvector` + SVG | **Enlazar**, sin unir los motores; la unión queda opcional para después | ✅ Aprobada (16-12-2026) |
 
 ---
 
