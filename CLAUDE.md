@@ -408,6 +408,12 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   da otra enlazada. Enganche de la ventana: `VSYM.install(self.history, lambda: self.doc)` al crear el historial.
   Acciones y panel en `vector_symbols_ui.py` (`create`, `place`, `detach`, `selected_instance`, `SymbolsPanel`); los
   menús y el panel acoplado, la sesión de diseño. Pruebas en `tests/test_vector_symbols.py`.
+  Acciones en el registro común (`actions/vector.py`, 86: archivo, edición, objeto, alinear, Buscatrazos, ver,
+  modos y las 21 herramientas con las teclas de hoy, todas `via="host"` porque las instala aún la ventana) y su
+  enlace en `vector_actions.py`: `handlers(view)`, `RecipeHistory` (token = el documento sin `view` en JSON;
+  `rollback` = un paso más del historial; los píxeles raster no vuelven) y `attach(view)` = `AB.bind("vector", …)`.
+  Enganche de la ventana: `VA.attach(self)` al final de `VectorView.__init__` (Ctrl+K, recetas, «Hazlo por mí»).
+  Pruebas en `tests/test_vector_actions.py` (todas enlazadas, teclas = las de la ventana, rollback).
 - `ai_core/` — PHOOTFLOW AI CORE (sin Qt): `jobs.py` (cola de trabajos en hilos, `Job` con progreso, avisos y
   cancelación) y `vectorize/` (AI Vectorization Engine, diseño en `docs/vectorizar_ia_arquitectura.md`). Los
   entornos solo usan `get_engine()`: `submit(origen, perfil, módulo)`, `record`, `cancel`, `profiles()` e

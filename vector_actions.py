@@ -1,0 +1,120 @@
+"""VECTOR: qué hace cada acción del registro común (`actions/vector.py`) y el historial para las recetas.
+
+Enganche de la ventana (lo pone la sesión de diseño, una línea al final de `VectorView.__init__`):
+
+    import vector_actions as VA; VA.attach(self)
+
+Con eso Vector sale en Ctrl+K del Shell, las recetas de Academy pueden lanzar sus acciones («Hazlo por mí») y
+«Deshacer la receta» vuelve atrás con `RecipeHistory`. No instala teclas: las sigue poniendo `_shortcuts` (por eso
+las acciones van con `via="host"`); `AB.install_shortcuts(view, "vector")` servirá cuando pasen a `shortcut`.
+"""
+from __future__ import annotations
+
+import copy
+import json
+
+from actions import bind as AB
+from actions import registry as R
+
+_NOT_UNDONE = ("view",)  # claves del documento que no pasan por el historial
+
+
+def handlers(view) -> dict:
+    c = view.canvas
+    import vector_offset_ui as VOFU
+    import vector_pdf_ui as VPU
+    import vector_symbols_ui as VSU
+    import vector_textpath_ui as VTU
+    import actions.vector as AV
+    h = {
+        "vector.file.new": view.new_document, "vector.file.save": view.save_now,
+        "vector.file.save_as": view.save_as, "vector.file.import": view.import_dialog,
+        "vector.file.export": view.export_dialog, "vector.file.export_pdf": lambda: VPU.export_dialog(view),
+        "vector.file.vectorize": view.convert_to_vector,
+        "vector.edit.undo": view.undo, "vector.edit.redo": view.redo,
+        "vector.edit.copy": c.copy_selection, "vector.edit.cut": lambda: c.copy_selection(cut=True),
+        "vector.edit.paste": c.paste, "vector.edit.paste_in_place": lambda: c.paste(in_place=True),
+        "vector.edit.duplicate": c.duplicate, "vector.edit.delete": c.delete_selection,
+        "vector.edit.select_all": c.select_all,
+        "vector.object.group": c.group, "vector.object.ungroup": c.ungroup,
+        "vector.arrange.forward": lambda: c.reorder("forward"), "vector.arrange.backward": lambda: c.reorder("backward"),
+        "vector.arrange.front": lambda: c.reorder("front"), "vector.arrange.back": lambda: c.reorder("back"),
+        "vector.object.to_path": view.canvas_convert, "vector.object.compound": c.make_compound,
+        "vector.object.release_compound": c.release_compound, "vector.object.simplify": view.simplify,
+        "vector.object.expand_stroke": lambda: VOFU.expand(view),
+        "vector.object.offset_path": lambda: VOFU.offset_dialog(view),
+        "vector.object.symbol_create": lambda: VSU.create(view),
+        "vector.object.symbol_detach": lambda: VSU.detach(view),
+        "vector.text.on_path": lambda: VTU.place(view),
+        "vector.text.on_path_options": lambda: VTU.options_dialog(view),
+        "vector.text.release_path": lambda: VTU.release(view),
+        "vector.style.swap": view.swap_fill_stroke, "vector.style.default": view.default_colors,
+        "vector.view.zoom_in": lambda: c.set_zoom(c.zoom * 1.25),
+        "vector.view.zoom_out": lambda: c.set_zoom(c.zoom / 1.25),
+        "vector.view.fit": c.fit_all, "vector.view.fit_artboard": lambda: c.fit_artboard(),
+        "vector.view.actual": lambda: c.set_zoom(1.0),
+        "vector.view.rotate_left": lambda: c.rotate_view(-15), "vector.view.rotate_right": lambda: c.rotate_view(15),
+        "vector.view.rotate_reset": lambda: c.set_rotation(0),
+    }
+    for k, _n in AV.ALIGN:
+        h["vector.align." + k] = lambda k=k: c.align(k)
+    for k, _n in AV.BOOL:
+        h["vector.bool." + k] = lambda k=k: c.boolean(k)
+    for k, _n, _keys in AV.VIEW:
+        h["vector.view." + k] = lambda k=k: view.toggle_view(k)
+    for k, _n, _keys in AV.PERSONAS:
+        h["vector.persona." + k] = lambda k=k: view.set_persona(k)
+    for k, _n, _keys, _kw in AV.TOOLS:
+        h["vector.tool." + k] = lambda k=k: c.set_tool(k)
+    return h
+
+
+def _state(doc: dict) -> dict:
+    return {k: v for k, v in doc.items() if k not in _NOT_UNDONE}
+
+
+class RecipeHistory:
+    """Historial de Vector para `actions.bind` (recetas de Academy): token, rollback y describe.
+
+    El token es el documento abierto (sin la vista) como JSON: igual = no cambió nada. `rollback` lo devuelve como
+    **un paso más** del historial (Ctrl+Z lo rehace). Los píxeles de las capas de pintura (raster) viven en
+    teselas fuera del documento y no vuelven con el rollback: los cambia su propio Ctrl+Z."""
+
+    def __init__(self, view):
+        self.view = view
+
+    def token(self):
+        doc = self.view.doc
+        if doc is None:
+            return None
+        return (id(doc), json.dumps(_state(doc), sort_keys=True, separators=(",", ":")))
+
+    def rollback(self, token) -> bool:
+        doc = self.view.doc
+        if not token or doc is None or token[0] != id(doc):
+            return False
+        if token == self.token():
+            return True
+        old = json.loads(token[1])
+        c = self.view.canvas
+
+        def fn(tx):
+            for k in [k for k in doc if k not in old and k not in _NOT_UNDONE]:
+                tx.unset(doc, k)
+            for k, v in old.items():
+                if doc.get(k) != v:
+                    tx.set(doc, k, copy.deepcopy(v))
+        c.do("Deshacer la receta", fn)
+        c.set_selection([])
+        return True
+
+    def describe(self) -> str:
+        doc = self.view.doc or {}
+        return f"el documento «{doc.get('name') or 'sin nombre'}»"
+
+
+def attach(view) -> None:
+    """Enlaza las acciones de Vector con esta ventana (Ctrl+K, recetas). `prepare` no hace falta: Vector es una
+    sola vista."""
+    R.load_builtin()
+    AB.bind("vector", handlers(view), history=RecipeHistory(view))
