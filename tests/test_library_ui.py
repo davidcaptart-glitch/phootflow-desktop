@@ -263,6 +263,15 @@ class LibraryWindowTest(unittest.TestCase):
         self.assertEqual(rows[0]["id"], self.photo["id"])
         self.assertEqual(rows[0]["ref"], "asset:" + self.photo["id"])
 
+    def test_open_in_menu(self):
+        self.win.pick_asset(self.photo["id"])
+        p = self.win.panel
+        p._fill_more()
+        names = [a.text() for a in p.more_menu.actions()]
+        self.assertEqual(names[:2], ["Abrir en Studio", "Abrir en Edits"])
+        p.more_menu.actions()[1].trigger()
+        self.assertEqual(self.host.opened[-1], ("edits", self.photo["path"]))
+
     def test_session_opens_in_events(self):
         ses = os.path.join(self.tmp, "Sesion")
         os.makedirs(ses)

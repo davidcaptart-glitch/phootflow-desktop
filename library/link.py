@@ -5,7 +5,8 @@ Contrato (detalle en `docs/library_arquitectura.md`, «Cómo se enlaza un módul
 - **Ids**: el de un archivo es `catalog.asset_id(ruta)` = `flow_assets.asset_id` = `storage.registry.legacy_asset_id`;
   su referencia en relaciones, `asset:<id>`. Un módulo no necesita guardarlos: LIBRARY lee sus documentos
   (`library.modules`) y deduce el resto.
-- **Abrir**: `open_target(cat, aid)` → `Target(kind, env, path)`. `kind` "env" = `Shell.open_from_flow(env, path)`;
+- **Abrir**: `open_target(cat, aid)` → `Target(kind, env, path)` (lo de siempre); `open_choices` = el menú
+  «Abrir en ▾» con los demás destinos (también «en su sesión de Events» y con Windows). `kind` "env" = `Shell.open_from_flow(env, path)`;
   "session" = `Shell.open_session_file(path)` (archivo «.phootflow» o la carpeta); "system" = con su programa;
   None = no se encuentra. Las entidades con casa en un módulo o espacio: `entity_target`.
 - **Arrastrar**: `drag_payload(cat, ids)` → rutas (como `text/uri-list`, que ya aceptan todos los lienzos) y
@@ -30,11 +31,18 @@ DOC_EXT_ENV = {".pfvector": "vector", ".svg": "vector", ".pfflow": "flow", ".pff
 ENVS = ("events", "studio", "edits", "graphics", "vector", "flow", "fashion")
 
 
+ENV_NAME = {"events": "Events", "studio": "Studio", "edits": "Edits", "graphics": "Graphics", "vector": "Vector",
+            "flow": "Flow", "fashion": "Fashion"}
+# además del suyo, dónde más se puede abrir cada raíz de tipo (menú «Abrir en ▾»)
+ALSO_ENV = {"photo": ("studio", "edits"), "image": ("edits",)}
+
+
 @dataclass
 class Target:
     kind: str           # "env" | "session" | "workspace" | "system"
     env: str = ""       # entorno («studio»…) o «ws:<id>»
     path: str = ""
+    label: str = ""     # para el menú: «Abrir en Studio», «En su sesión de Events»…
 
 
 def open_target(cat: C.Catalog, aid: str, prefer: str = "") -> Target | None:
@@ -53,6 +61,39 @@ def open_target(cat: C.Catalog, aid: str, prefer: str = "") -> Target | None:
     if root == "photo" and (a["meta"].get("edits") or {}).get("edited"):
         env = "edits"               # ya tiene capas de Edits: se sigue allí
     return Target("env", env, path) if env else Target("system", "", path)
+
+
+def _label(t: Target) -> Target:
+    if not t.label:
+        t.label = {"session": "En su sesión de Events", "system": "Con su programa de Windows"}.get(
+            t.kind, f"Abrir en {ENV_NAME.get(t.env, t.env)}")
+    return t
+
+
+def open_choices(cat: C.Catalog, aid: str) -> list[Target]:
+    """Todo lo que ofrece el menú «Abrir en ▾» de un archivo; el primero es lo de `open_target` (lo de siempre).
+    Una foto de una sesión de Events, también «en su sesión» (`Shell.open_session_file`); al final, con Windows."""
+    first = open_target(cat, aid)
+    if first is None:
+        return []
+    a = cat.asset(aid)
+    out = [_label(first)]
+    root = cat.schema.root(a["type"])
+    for env in ALSO_ENV.get(root, ()):
+        out.append(_label(Target("env", env, a["path"])))
+    if root in ("photo", "image"):
+        for r in cat.relations(a["ref"], "belongs_to", direction="out"):
+            t = entity_target(cat, r["object"]) if cat.type_of(r["object"]) == "session" else None
+            if t is not None and t.kind == "session":
+                out.append(_label(Target("session", "events", t.path)))
+                break
+    out.append(_label(Target("system", "", a["path"])))
+    seen, uniq = set(), []
+    for t in out:
+        if (t.kind, t.env) not in seen:
+            seen.add((t.kind, t.env))
+            uniq.append(t)
+    return uniq
 
 
 def entity_target(cat: C.Catalog, ref: str) -> Target | None:

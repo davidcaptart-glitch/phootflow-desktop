@@ -57,6 +57,25 @@ class LinkTest(unittest.TestCase):
         self.assertIsNone(LK.open_target(self.cat, a["id"]))
         self.assertIsNone(LK.open_target(self.cat, "a000000000000"))
 
+    def test_open_choices(self):
+        ses = os.path.join(self.tmp, "Sesion")
+        os.makedirs(ses)
+        e = self.cat.create_entity("session", "Sesión")
+        self.cat.update_entity(e["ref"], data={"folder": ses})
+        a = self.cat.add_asset(self.f("a.ARW"))
+        self.cat.relate(a["ref"], "belongs_to", e["ref"])
+        ch = LK.open_choices(self.cat, a["id"])
+        self.assertEqual([(t.kind, t.env) for t in ch],
+                         [("env", "studio"), ("env", "edits"), ("session", "events"), ("system", "")])
+        self.assertEqual(ch[0].label, "Abrir en Studio")                 # lo de siempre, primero
+        self.assertEqual(ch[2].label, "En su sesión de Events")
+        self.assertEqual(ch[2].path, ses)
+        v = self.cat.add_asset(self.f("v.pfvector"))
+        self.assertEqual([(t.kind, t.env) for t in LK.open_choices(self.cat, v["id"])],
+                         [("env", "vector"), ("system", "")])
+        os.remove(v["path"])
+        self.assertEqual(LK.open_choices(self.cat, v["id"]), [])
+
     def test_entity_targets(self):
         ses = os.path.join(self.tmp, "Sesion")
         _w(os.path.join(ses, "Sesion.phootflow"), b"{}")

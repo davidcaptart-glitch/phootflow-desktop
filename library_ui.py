@@ -454,8 +454,19 @@ class AssetPanel(QScrollArea):
         row = QHBoxLayout()
         row.setSpacing(8)
         self.b_open = _button("Abrir", "ghost", lambda: self.aid and self.win.open_asset(self.aid), "open")
+        self.b_more = QPushButton("▾")              # «Abrir en ▾»: los demás destinos (`library.link.open_choices`)
+        self.b_more.setObjectName("ghost")
+        self.b_more.setToolTip("Abrir en otro sitio")
+        self.b_more.setFixedWidth(28)
+        self.more_menu = QMenu(self.b_more)
+        self.more_menu.aboutToShow.connect(self._fill_more)
+        self.b_more.setMenu(self.more_menu)
         self.b_show = _button("Mostrar", "ghost", self.reveal, "folder")
-        row.addWidget(self.b_open)
+        open_row = QHBoxLayout()
+        open_row.setSpacing(0)
+        open_row.addWidget(self.b_open)
+        open_row.addWidget(self.b_more)
+        row.addLayout(open_row)
         row.addWidget(self.b_show)
         row.addStretch(1)
         for w in (self.preview, self.title, self.where):
@@ -575,7 +586,7 @@ class AssetPanel(QScrollArea):
                 card = self.cat.asset_card(aid)
             except C.CatalogError:
                 card = None
-        for w in (self.b_open, self.b_show, self.details, self.b_details):
+        for w in (self.b_open, self.b_more, self.b_show, self.details, self.b_details):
             w.setEnabled(card is not None)
         if not card:
             self.title.setText("Elige un archivo")
@@ -755,6 +766,13 @@ class AssetPanel(QScrollArea):
         (self.cat.confirm if yes else self.cat.reject)(it.data(Qt.UserRole))
         self.show_asset(self.aid)
         self.win.refresh_pending()
+
+    def _fill_more(self) -> None:
+        self.more_menu.clear()
+        for t in LK.open_choices(self.win.cat, self.aid) if self.aid else []:
+            act = self.more_menu.addAction(t.label, lambda t=t: self.win.open_choice(t))
+            if t.kind in ("env", "session") and (t.env or "events") in BI.GRADIENT:
+                act.setIcon(QIcon(BI.pixmap(t.env or "events", 16)))
 
     def reveal(self) -> None:
         a = self.cat.asset(self.aid) if self.aid else None
@@ -1769,13 +1787,24 @@ class LibraryScreen(QWidget):
         if not a or not os.path.exists(a["path"]):
             self.info("No se encuentra el archivo.")
             return
-        env = self.module_for(a)
-        if env == "fashion" and not getattr(self.host, "opens_fashion", False):
-            env = None                       # el Shell aún no abre prendas (docs/library_arquitectura.md §8)
-        if env and self.host is not None and hasattr(self.host, "open_from_flow"):
-            self.host.open_from_flow(env, a["path"])
-        elif sys.platform == "win32":
-            os.startfile(a["path"])          # noqa: S606 — el archivo del propio usuario, con su programa
+        self.open_choice(LK.open_target(self.cat, aid))
+
+    def open_choice(self, t: "LK.Target | None") -> None:
+        """Abre un destino de `library.link` (el de siempre o uno del menú «Abrir en ▾»)."""
+        if t is None:
+            self.info("No se encuentra el archivo.")
+            return
+        h = self.host
+        if t.kind == "env" and t.env == "fashion" and not getattr(h, "opens_fashion", False):
+            t = LK.Target("system", "", t.path)  # el Shell aún no abre prendas (docs/library_arquitectura.md §8)
+        if t.kind == "env" and h is not None and hasattr(h, "open_from_flow"):
+            h.open_from_flow(t.env, t.path)
+        elif t.kind == "session" and h is not None and hasattr(h, "open_session_file"):
+            h.open_session_file(t.path)
+        elif t.kind == "workspace" and h is not None and hasattr(h, "switch"):
+            h.switch(t.env)
+        elif sys.platform == "win32" and t.path:
+            os.startfile(t.path)             # noqa: S606 — el archivo del propio usuario, con su programa
 
     def pick_asset(self, aid: str, step: dict | None = None) -> None:
         self.panel.set_context(self.board.ref if self.page == "entities" else None, step)
