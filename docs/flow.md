@@ -273,3 +273,17 @@ la hora; los nombres escritos mandan); `hero` elige la foto que abre cada capít
 se les pasa `info` (el resultado de `analyze`). Solo propone: lo que queda en el documento es texto y fotos normales.
 Enganche en la ventana: casilla «Capítulos por momento (IA)» en «Maquetar con fotos…» y en la línea temporal, con
 `analyze` en un hilo. Pruebas en `tests/test_flow_moments.py`.
+
+## 14. Vídeo y tipografías (sin interfaz todavía)
+
+`flow_media.py`. Vídeo: un vídeo de la biblioteca se coloca como marco de imagen cuyo `path` es su cartel (fotograma
+PNG en `%APPDATA%\PhootFlow\flow\carteles`, en caché por archivo + fecha + instante; por defecto al 10 %, como mucho
+3 s) con `el["asset"]` = el vídeo y `el["video"]` = {t, loop, muted, autoplay, controls, duration}. Lienzo, PDF,
+imprenta y miniaturas pintan el cartel sin saber de vídeo; `relink` del vídeo no toca el cartel (`video_path` lo busca
+en `doc["assets"]`). `add_video`, `set_poster`, `refresh_posters` (otro equipo), `videos`, `notices` (en papel sale el
+cartel, falta el archivo, formato que el EPUB no abre). El EPUB (`flow_epub`) mete los MP4/WebM y un `<video>` encima
+de su cartel. Tipografías: `attach_fonts` anota en `doc["fonts"]` = {familia: recurso} las fuentes de la biblioteca y
+las registra en Qt; `load_fonts` al abrir; `used_families`, `available` (para `production.preflight(..., fonts=)`),
+`missing`, `unused_fonts` y `collect` (copia los archivos a la carpeta del paquete, sin pisar; la licencia es cosa de
+quien entrega). Enganche en la ventana: Insertar › Vídeo, cartel en el panel derecho, reproducir en la presentación
+(QMediaPlayer), `load_fonts` al abrir y `collect` en «Empaquetar». Pruebas en `tests/test_flow_media.py`.
