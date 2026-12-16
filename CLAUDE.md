@@ -118,6 +118,15 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   general con «quedan ~», fotos en curso y terminadas con su miniatura, Cancelar, Abrir la carpeta, seguir en
   segundo plano; «Ver progreso» la vuelve a abrir). El `Worker` emite `plan`, `step` e `item`
   (`E.export_many(on_event=…)`, `EE.events_todo`).
+- `shell_views.py` + `export_visible.py` — motores sin Qt de las vistas del Shell (la ventana, la sesión de diseño).
+  `shell_views`: estado `{mode one|split|quad, panes [{env, doc, ws, readonly}], active, ratios}`; `open_in` (con la
+  puerta `workspaces.gate` si se da `ent`), `set_mode` (al encoger queda el activo y los que le siguen; al crecer,
+  vacíos del entorno del activo), `swap`, `set_active`, `set_ratios`, `make_editable`; un documento nunca está en dos
+  paneles editables (el segundo, de solo lectura); `to_dict`/`from_dict` para QSettings (arregla lo que no valga).
+  `export_visible`: «Exportar lo que ves» con un exportador por entorno o workspace (`describe(pane, opts)` → formato
+  y nombre o el motivo; `export(task, progress, cancelled)`); `plan` (una tarea por panel, nombres que nunca pisan,
+  el mismo documento una vez) y `run` (en orden, progreso total, cancelar, un fallo no para lo demás), `summary`.
+  Pruebas en `tests/test_shell_views.py` y `tests/test_export_visible.py`.
 - `theme.py` — QSS: interfaz negro azulado del logo (`#05070F`), lienzo neutro, chips y degradado magenta→violeta.
 - `icons.py` (iconos SVG propios, `icon(nombre)`) y `ui.py` (chips, `ComboChips` ligado a un QComboBox, `SideSheet` ⚙,
   `CommandPalette` Ctrl+K, `FlowLayout`). En Events los controles de siempre guardan el estado; los chips son su cara visible.
