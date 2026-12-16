@@ -357,7 +357,8 @@ class FashionView(QWidget):
             mg.addAction(name, lambda n=name: self._view_opt("gobo", n))
         b_view.setMenu(mv)
         h.addWidget(b_view)
-        b_img = _btn("Guardar imagen…", "ghost", "Render de la vista actual al doble de tamaño (PNG)", "image")
+        b_img = _btn("Guardar imagen…", "ghost", "La vista actual al doble o en 4K, o fotos de producto sobre blanco (PNG)",
+                     "image")
         b_img.clicked.connect(self.save_image)
         h.addWidget(b_img)
         b_dtf = _btn("Enviar a DTF…", "ghost", "Las zonas con arte, a tamaño real, a un trabajo de DTF PRODUCTION",
@@ -2100,10 +2101,60 @@ class FashionView(QWidget):
         g = self.cur()
         if not g or not self.gl_ok or self.stack.currentWidget() is not self.viewer:
             return
-        fn, _ = QFileDialog.getSaveFileName(self, "Guardar imagen de la prenda",
-                                            os.path.join(os.path.expanduser("~"), "Pictures", f"{g['name']}.png"),
+        import fashion_shots as SH
+        kinds = ["Como se ve, al doble de tamaño", f"Como se ve, en 4K ({SH.LONG_SIDE} px)",
+                 "Fotos de producto en 4K: frente, perfil y espalda sobre blanco"]
+        kind, ok = QInputDialog.getItem(self, "Guardar imagen", "¿Qué imagen?", kinds, 0, False)
+        if not ok:
+            return
+        pics = os.path.join(os.path.expanduser("~"), "Pictures")
+        if kind == kinds[2]:
+            self._save_product_shots(g, pics)
+            return
+        fn, _ = QFileDialog.getSaveFileName(self, "Guardar imagen de la prenda", os.path.join(pics, f"{g['name']}.png"),
                                             "PNG (*.png)")
-        if fn:
-            img = self.viewer.grab_image(2.0)
-            if img.save(fn):
-                self.saved_lbl.setText(f"Imagen guardada ({img.width()}×{img.height()} px)")
+        if not fn:
+            return
+        QGuiApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            mesh = self.meshes.get(self._key(g))
+            if kind == kinds[1] and mesh is not None:
+                if not hasattr(self, "_off"):
+                    self._off = FGL.OffscreenRenderer()
+                mann = self.manns.get(self._key(g)) if (g["view"].get("mannequin")
+                                                        or mesh.get("pose") == "hanging") else None
+                img = SH.view_shot(self._off, g, self.defn(g), mesh, self.pieces_of(g), self.viewer.cam,
+                                   (self.viewer.width(), self.viewer.height()), self.viewer.r.opts, mann) \
+                    if self._off.ok else self.viewer.grab_image(SH.scale_for(self.viewer.width(), self.viewer.height()))
+            else:
+                img = self.viewer.grab_image(2.0)
+        finally:
+            QGuiApplication.restoreOverrideCursor()
+        if img.save(fn):
+            self.saved_lbl.setText(f"Imagen guardada ({img.width()}×{img.height()} px)")
+
+    def _save_product_shots(self, g: dict, start: str) -> None:
+        import fashion_shots as SH
+        mesh = self.meshes.get(self._key(g))
+        if mesh is None:
+            QMessageBox.information(self, "Fotos de producto", "Espera a que la prenda termine de caer.")
+            return
+        folder = QFileDialog.getExistingDirectory(self, "Carpeta para las fotos de producto", start)
+        if not folder:
+            return
+        if not hasattr(self, "_off"):
+            self._off = FGL.OffscreenRenderer()
+        if not self._off.ok:
+            QMessageBox.warning(self, "Fotos de producto", "No se pudo abrir OpenGL para pintar las fotos.")
+            return
+        QGuiApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            shots = SH.product_shots(self._off, g, self.defn(g), mesh, self.pieces_of(g), dict(self.viewer.r.opts))
+            paths = SH.save_all(shots, folder, g["name"])
+        except OSError as e:
+            QGuiApplication.restoreOverrideCursor()
+            QMessageBox.warning(self, "Fotos de producto", str(e))
+            return
+        QGuiApplication.restoreOverrideCursor()
+        QMessageBox.information(self, "Fotos de producto", f"{len(paths)} fotos de "
+                                f"{SH.product_size().width()}×{SH.product_size().height()} px en «{folder}».")

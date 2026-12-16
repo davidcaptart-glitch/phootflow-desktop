@@ -1208,3 +1208,38 @@ class VectorZones(unittest.TestCase):
                 self.assertNotIn("<image", f.read(), "el SVG sigue siendo vectorial")
             photo = next(z for z in zs.values() if z["piece"] == "back" and z["bbox"][3] < 300)
             self.assertNotIn("svg", photo, "con una foto, solo PNG")
+
+
+class Shots(unittest.TestCase):
+    def test_product_shots_and_4k_view(self):
+        _qapp()
+        import fashion_design as DZ
+        import fashion_gl as GL
+        import fashion_shots as SH
+        r = GL.OffscreenRenderer()
+        if not r.ok:
+            self.skipTest("sin OpenGL 3.3: " + str(r.err))
+        try:
+            d = CAT["tee-classic"]
+            m = FM.build(d, "M", spacing=16)
+            pcs = FG.pieces(d, "M")
+            g = FD.new_garment(d, color="#1D3557")
+            DZ.add_layer(g, DZ.new_layer("shape", "front", x=0.0, y=380.0, w=160.0, h=90.0, color="#C8102E"))
+            self.assertGreaterEqual(SH.art_ppm(m, 3840), 4.0)
+            self.assertEqual(SH.art_ppm(m, 100), DZ.PPM_VIEW)
+            shots = SH.product_shots(r, g, d, m, pcs, long_side=500)
+            self.assertEqual([n for n, _ in shots], ["frente", "perfil", "espalda"])
+            img = shots[0][1]
+            self.assertEqual((img.width(), img.height()), (400, 500))
+            self.assertGreater(img.pixelColor(4, 4).lightness(), 240, "fondo blanco")
+            cam = GL.Camera()
+            cam.yaw, cam.pitch = GL.VIEWS["three_quarter"]
+            cam.fit(m["bbox"])
+            v = SH.view_shot(r, g, d, m, pcs, cam, (300, 200), {"bg": "#16171A"}, long_side=600)
+            self.assertEqual((v.width(), v.height()), (600, 400))
+            with tempfile.TemporaryDirectory() as tmp:
+                a = SH.save_all(shots[:1], tmp, "Camiseta")
+                b = SH.save_all(shots[:1], tmp, "Camiseta")
+                self.assertNotEqual(a, b, "no pisa lo que ya había")
+        finally:
+            r.close()

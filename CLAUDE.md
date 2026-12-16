@@ -633,7 +633,9 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   abierto (origen «fashion» con proyecto, prenda, talla, pieza y zona) y reenviar actualiza tamaño, copias y vínculo
   sin duplicar. Sin espejo, lavado ni blanco: eso lo decide DTF. Abre el trabajo con `Shell.open_workspace_file`.
   Arte que cruza costuras: con `L["wrap"]` lo que sobresale por un costado, hombro o bajo de manga sigue en la pieza
-  de al lado (`DZ.seam_pairs` rectas, `seam_transform`, `wraps_into`); `render_piece` y las zonas de DTF (`z["wrap"]`) lo pintan. Zonas sin fotos (`DZ.is_vector`): también SVG y PDF en mm
+  de al lado (`DZ.seam_pairs` rectas, `seam_transform`, `wraps_into`); `render_piece` y las zonas de DTF (`z["wrap"]`) lo pintan.
+  Imágenes grandes (`fashion_shots.py`, «Guardar imagen…»): la vista en 4K (`view_shot`) y fotos de producto en 4K sobre
+  blanco, frente/perfil/espalda a 4:5 (`product_shots`), con el arte a `art_ppm`. Zonas sin fotos (`DZ.is_vector`): también SVG y PDF en mm
   (`FX.write_zone_vector`, `paint_layers(vector=True)` con textos y SVG como trazados).
   Fase 6 (móvil, `fashion_mobile.py`; botón «Móvil» de la barra): `export_garment` escribe un `.pfgarment` (MAGIC +
   cabecera JSON + bloque binario alineado a 4) con la prenda **ya caída** (por pieza `pos`/`base`/`wr`, `uv`, `edge`

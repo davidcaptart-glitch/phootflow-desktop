@@ -147,6 +147,10 @@ ficha técnica, el arte nunca se rasteriza para siempre, y no se dice «listo pa
   también en la zona de la pieza vecina (`zone["wrap"]`). Una zona sin fotos (formas, rayas, texturas
   salvo camuflaje, ribetes, textos, SVG) sale además en SVG y PDF a tamaño real en mm, recortada a la costura
   (`zone_is_vector`, `write_zone_vector`; el SVG lleva el recorte como `clipPath`, que QSvgGenerator no escribe).
+- **Imágenes 4K (`fashion_shots.py`):** «Guardar imagen…» da la vista al doble, la vista en 4K (3840 px de lado
+  largo con la cámara, fondo y luz del visor, `view_shot`) o fotos de producto en 4K: frente, perfil y espalda sobre
+  blanco, sin maniquí, a 4:5 (3072 × 3840; `product_shots`), con el arte repintado a la resolución que pide el tamaño
+  (`art_ppm`, hasta 8 px/mm). Sin pisar archivos (`save_all`). El GLB para Product Studio queda para después.
 - **Fase 6 (móvil):** Fashion › Móvil › «Exportar la prenda para el móvil…» escribe un `.pfgarment` con la prenda
   ya caída, su arte capa a capa (cada una en su marco, para moverla sin repintarla) y las combinaciones; PhootFlow Pro
   lo abre en «Moda» (3D con el mismo sombreado, girar y pellizcar, vistas; piezas abajo; hojas de Color, Lavado,
