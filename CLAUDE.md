@@ -1127,11 +1127,17 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   tipos, texto, módulo, estado y fechas; `entity_view`, `asset_card` con las entidades como facetas; `privacy` por
   `depicts` confirmado y consentimiento, sin caras) y `adapters` (marcas de brand_core, clubes de SPORTS con sus
   fotos **confirmadas**, productos de PRODUCT: se leen, no se copian ni se editan aquí, `editable_in`). Nunca toca
-  archivos ni `flow_assets.py`/`storage/registry.py`. Ventana `library_ui.py` (`open_library(shell)`, botón del carril;
-  una sola, no modal): Explorar (texto, tipo con subtipos, varias entidades a la vez, sugeridas, publicables;
-  miniaturas en un hilo), Entidades con la ficha de ENTITY HUB (áreas, proyectos, colaboradores, portal, actividad;
-  las de un workspace se abren en él), Por decidir (confirmar/«No es») y Añadir (carpeta, archivos, Flow, espacios,
-  duplicados); a la derecha la ficha del archivo. Pruebas en `tests/test_library.py` y `tests/test_library_ui.py`.
+  archivos ni `flow_assets.py`/`storage/registry.py`. Pantalla `library_ui.LibraryScreen(cfg_dir, shell)` (propuesta
+  C aprobada, «Pantalla en el Shell»: la pone el Shell en su zona de trabajo; `titleChanged` = «Library · <entidad>»;
+  sin ese enganche, `open_library(shell)` la abre en una ventana): izquierda 248 px (Entidades / Explorar / Por decidir
+  en `segBar`, árbol por grupos con las áreas de entidades de la elegida y su número, aviso de lo pendiente), centro
+  con la cabecera de la entidad (su color y logo, «Abrir en <espacio>», «Compartir portal»), chips de proyectos y de
+  áreas con algo (las vacías en «Más áreas») y el tablero del proyecto (`ProjectBoard`: tarjetas `StepCard` de
+  252×262, 3 por fila, con sus archivos, resumen, último comentario y «Abrir en <módulo>»; clic derecho = estado;
+  «Y después»), o el área con la ficha de ENTITY HUB (`EntityView(chrome=False)`); derecha 286 px (`AssetPanel`:
+  archivo elegido, entidades en chips, quién lo ve, revisión como «Tú» = `entity_hub.hub.OWNER`, y «Detalles»).
+  «Añadir» (carpeta, archivos, Flow, espacios, duplicados) está en Explorar. Pruebas en `tests/test_library.py` y
+  `tests/test_library_ui.py`.
 - `entity_hub/` — **ENTITY HUB** (sin Qt; `docs/entity_hub_arquitectura.md`): gestión creativa de una entidad sobre
   LIBRARY, sin entidades ni activos propios. Solo guarda su configuración por entidad
   (`entity_hub\entidades\<huella>.json`: plantilla, áreas, miembros, portal, revisiones, registro). Áreas = consultas

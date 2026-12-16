@@ -1,15 +1,19 @@
-"""Ventana de PHOOTFLOW LIBRARY (y la ficha de ENTITY HUB de cada entidad).
+"""Pantalla de PHOOTFLOW LIBRARY (propuesta C aprobada: «Pantalla en el Shell») y la ficha de ENTITY HUB.
 
-La abre el botón «Library» del carril: `shell_wiring.open_library(shell)` → `open_library(shell)`. Una sola ventana,
-no modal, como Academy: el proyecto abierto sigue detrás.
+`LibraryScreen(cfg_dir, shell)` es la vista que el Shell pone en su zona de trabajo (con la pestaña
+«Library · <entidad>» de `titleChanged`). Mientras el Shell no la enganche, `open_library(shell)` la abre en una
+ventana aparte, una sola y no modal, como Academy.
+
+- Entidades (izquierda, 248 px): árbol por grupos (clubes, marcas, clientes y eventos) con las áreas de la elegida y
+  su número. En el centro, su cabecera con su color y logo, chips de proyectos y áreas, y el tablero del proyecto
+  (tarjetas por paso con sus archivos, último comentario y el módulo donde se hace).
 
 - Explorar: buscar por texto, tipo (con subtipos) y **relaciones** (todas las entidades elegidas a la vez), con
   sugeridas o solo publicables.
-- Entidades: las propias de LIBRARY y las de los workspaces (marcas, clubes, productos); la ficha es la de ENTITY HUB
-  (áreas de su plantilla, proyectos, colaboradores, portal, actividad).
 - Por decidir: lo sugerido (por el nombre, la IA…), que solo cuenta al confirmarlo.
-- Añadir: indexar carpetas o archivos (por referencia), leer la biblioteca de Flow y los workspaces, duplicados.
-- A la derecha, la ficha del archivo: tipo, estado, visibilidad, etiquetas, entidades, sugerencias, privacidad.
+- «Añadir» en Explorar: carpetas o archivos (por referencia), la biblioteca de Flow, los espacios, duplicados.
+- Derecha (286 px): el archivo elegido, sus entidades, quién lo ve, su revisión (aprobar / pedir cambios como «Tú»,
+  `entity_hub.hub.OWNER`) y, plegado, tipo, estado, visibilidad, etiquetas, sugerencias e historial.
 
 Estilo: solo tokens y objectNames de `theme.py` (docs/estilo_comun.md). Nada aquí toca un archivo del usuario.
 """
@@ -21,20 +25,24 @@ import re
 import sys
 import time
 
-from PySide6.QtCore import QSize, Qt, QThread, QTimer, Signal
-from PySide6.QtGui import QIcon, QImage, QImageReader, QPixmap
-from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog,
-                               QFormLayout, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QListWidget,
-                               QListWidgetItem, QMessageBox, QPushButton, QScrollArea, QSplitter, QStackedWidget,
-                               QTextEdit, QVBoxLayout, QWidget)
+from PySide6.QtCore import QRectF, QSize, Qt, QThread, QTimer, Signal
+from PySide6.QtGui import (QColor, QFont, QIcon, QImage, QImageReader, QLinearGradient, QPainter, QPainterPath,
+                           QPixmap)
+from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QCheckBox, QComboBox, QDialog, QDialogButtonBox,
+                               QFileDialog, QFormLayout, QFrame, QGridLayout, QHBoxLayout, QInputDialog, QLabel,
+                               QLineEdit, QListWidget, QListWidgetItem, QMenu, QMessageBox, QProgressBar, QPushButton,
+                               QScrollArea, QSplitter, QStackedWidget, QTextEdit, QToolButton, QTreeWidget,
+                               QTreeWidgetItem, QVBoxLayout, QWidget)
 
+import brand_icons as BI
 import icons as IC
+import theme as T
+import ui as UI
 from entity_hub import hub as H
 from library import catalog as C
 from library import schema as S
 
-PAGES = (("explore", "Explorar", "search"), ("entities", "Entidades", "group"),
-         ("pending", "Por decidir", "review"), ("add", "Añadir", "plus"))
+PAGES = (("entities", "Entidades", "group"), ("explore", "Explorar", "search"), ("pending", "Por decidir", "review"))
 THUMB = 132
 THUMB_EXT = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".gif", ".tif", ".tiff"}
 TYPE_ICON = {"photo": "image", "image": "image", "video": "events", "animation": "events", "vector": "vector",
@@ -43,6 +51,8 @@ TYPE_ICON = {"photo": "image", "image": "image", "video": "events", "animation":
              "pattern": "fashion", "production": "export", "font": "text", "resource": "lut", "template": "layers",
              "project_file": "folder", "file": "folder"}
 OPEN_ENV = {"photo": "studio", "design": "graphics", "vector": "vector"}
+MODULE_NAME = {"events": "Events", "studio": "Studio", "edits": "Edits", "graphics": "Graphics", "vector": "Vector",
+               "flow": "Flow", "fashion": "Fashion"}
 _WINDOW = None
 
 
@@ -80,6 +90,45 @@ def _button(text: str, name: str = "ghost", fn=None, icon: str | None = None) ->
     if fn:
         b.clicked.connect(fn)
     return b
+
+
+def _rule() -> QFrame:
+    f = QFrame()
+    f.setObjectName("block")          # solo su borde inferior (LINE): una línea fina
+    f.setFixedHeight(1)
+    return f
+
+
+def _bold(lb: QLabel, grow: float = 0.5) -> None:
+    f = lb.font()
+    f.setBold(True)
+    f.setPointSizeF(f.pointSizeF() + grow)
+    lb.setFont(f)
+
+
+def _icon_btn(name: str, tip: str, fn) -> QToolButton:
+    b = UI.icon_button(name, tip)
+    b.clicked.connect(fn)
+    return b
+
+
+def _avatar(name: str) -> QLabel:
+    words = [w for w in str(name).split() if w[:1].isalnum()]
+    lb = QLabel("".join(w[0] for w in words[:2]).upper() or "?")
+    lb.setObjectName("pill")
+    lb.setAlignment(Qt.AlignCenter)
+    lb.setFixedWidth(28)
+    return lb
+
+
+def _clear(layout) -> None:
+    while layout.count():
+        it = layout.takeAt(0)
+        w = it.widget()
+        if w is not None:
+            w.deleteLater()
+        elif it.layout() is not None:
+            _clear(it.layout())
 
 
 def _when(t: float) -> str:
@@ -128,7 +177,7 @@ class AssetGrid(QListWidget):
     """Rejilla de activos (miniatura o icono del tipo). Emite el id del elegido."""
     picked = Signal(str)
 
-    def __init__(self, win: "LibraryWindow"):
+    def __init__(self, win: "LibraryScreen"):
         super().__init__()
         self.win = win
         self.setObjectName("grid")
@@ -335,40 +384,123 @@ class MemberDialog(QDialog):
 
 
 # ====================================================================== ficha del activo
-class AssetPanel(QScrollArea):
-    """Panel derecho: el archivo elegido, sus entidades, sugerencias, privacidad y rastro."""
 
-    def __init__(self, win: "LibraryWindow"):
+
+# ====================================================================== ficha del activo
+class AssetPanel(QScrollArea):
+    """Columna derecha (286 px en la pantalla): el archivo elegido, sus entidades, quién lo ve y su revisión. Debajo,
+    «Detalles» con tipo, estado, visibilidad, etiquetas, sugerencias e historial."""
+
+    WIDTH = 286
+
+    def __init__(self, win: "LibraryScreen"):
         super().__init__()
         self.win = win
         self.cat = win.cat
         self.aid: str | None = None
+        self.ref: str | None = None          # la entidad abierta en el centro (para quién lo ve y la revisión)
+        self.step: dict | None = None        # el paso del proyecto al que pertenece, si lo hay
+        self.setObjectName("sidebar")
         self.setWidgetResizable(True)
-        self.setMinimumWidth(320)
-        self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.setFixedWidth(self.WIDTH)
         self.setFrameShape(QFrame.NoFrame)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self._busy = False
         body = QWidget()
         self.v = QVBoxLayout(body)
-        self.v.setContentsMargins(18, 18, 18, 18)
-        self.v.setSpacing(8)
+        self.v.setContentsMargins(16, 16, 16, 16)
+        self.v.setSpacing(10)
+        self.v.addWidget(_label("ARCHIVO ELEGIDO", "cardTitle"))
         self.preview = QLabel()
+        self.preview.setObjectName("card")
         self.preview.setAlignment(Qt.AlignCenter)
-        self.preview.setMinimumHeight(160)
-        self.title = _label("Elige un archivo", "h1", True)
+        self.preview.setFixedSize(254, 150)
+        self.title = _label("Elige un archivo", "", True)
+        self.title.setObjectName("h1")
+        self.where = _label("", "meta", True)
         self.path = _label("", "faint", True)
         self.path.setMinimumWidth(1)
         self.path.setTextInteractionFlags(Qt.TextSelectableByMouse)
         row = QHBoxLayout()
+        row.setSpacing(8)
         self.b_open = _button("Abrir", "ghost", lambda: self.aid and self.win.open_asset(self.aid), "open")
-        self.b_show = _button("Mostrar en la carpeta", "ghost", self.reveal, "folder")
+        self.b_show = _button("Mostrar", "ghost", self.reveal, "folder")
         row.addWidget(self.b_open)
         row.addWidget(self.b_show)
         row.addStretch(1)
-        form = QFormLayout()
+        for w in (self.preview, self.title, self.where):
+            self.v.addWidget(w)
+        self.v.addLayout(row)
+        self.link = _label("", "warn", True)
+        self.privacy = _label("", "warn", True)
+        self.v.addWidget(self.link)
+        self.v.addWidget(self.privacy)
+        # ---- entidades
+        self.v.addWidget(_rule())
+        head = QHBoxLayout()
+        head.addWidget(_label("ENTIDADES", "cardTitle"))
+        head.addStretch(1)
+        head.addWidget(_icon_btn("plus", "Relacionar con una entidad…", self.relate))
+        self.v.addLayout(head)
+        self.ent_box = QWidget()
+        self.ent_flow = UI.FlowLayout(self.ent_box, 6)
+        self.v.addWidget(self.ent_box)
+        # ---- quién lo ve
+        self.who_head = _label("QUIÉN LO VE", "cardTitle")
+        self.who_rule = _rule()
+        self.who = QVBoxLayout()
+        self.who.setSpacing(8)
+        self.v.addWidget(self.who_rule)
+        self.v.addWidget(self.who_head)
+        self.v.addLayout(self.who)
+        # ---- revisión
+        self.rev_rule = _rule()
+        self.rev_head = _label("REVISIÓN", "cardTitle")
+        self.rev_state = _label("", "meta", True)
+        self.rev_last = _label("", "muted", True)
+        rrow = QHBoxLayout()
+        rrow.setSpacing(8)
+        self.b_approve = _button("Aprobar", "primary", lambda: self.decide("approved"))
+        self.b_changes = _button("Pedir cambios", "ghost", lambda: self.decide("changes"))
+        rrow.addWidget(self.b_approve)
+        rrow.addWidget(self.b_changes)
+        rrow.addStretch(1)
+        for w in (self.rev_rule, self.rev_head, self.rev_state, self.rev_last):
+            self.v.addWidget(w)
+        self.v.addLayout(rrow)
+        # ---- sugerencias
+        self.sug_head = _label("SUGERENCIAS", "cardTitle")
+        self.pending = QListWidget()
+        self.pending.setObjectName("list")
+        self.pending.setMaximumHeight(110)
+        prow = QHBoxLayout()
+        self.b_yes = _button("Confirmar", "ghost", lambda: self._decide(True), "check")
+        self.b_no = _button("No es", "ghost", lambda: self._decide(False), "x")
+        prow.addWidget(self.b_yes)
+        prow.addWidget(self.b_no)
+        prow.addStretch(1)
+        self.sug_box = QWidget()
+        sv = QVBoxLayout(self.sug_box)
+        sv.setContentsMargins(0, 0, 0, 0)
+        sv.addWidget(_rule())
+        sv.addWidget(self.sug_head)
+        sv.addWidget(self.pending)
+        sv.addLayout(prow)
+        self.v.addWidget(self.sug_box)
+        # ---- detalles (lo de siempre, plegado)
+        self.v.addWidget(_rule())
+        self.b_details = QPushButton("Detalles")
+        self.b_details.setObjectName("flat")
+        self.b_details.setCheckable(True)
+        self.b_details.setIcon(IC.icon("down", 14))
+        self.v.addWidget(self.b_details)
+        self.details = QWidget()
+        form = QFormLayout(self.details)
+        form.setContentsMargins(0, 0, 0, 0)
         self.type = QComboBox()
-        for t in sorted(self.cat.schema.assets, key=lambda t: (self.cat.schema.root(t), self.cat.schema.depth(t), t)):
-            self.type.addItem(("    " * self.cat.schema.depth(t)) + self.cat.schema.asset_label(t), t)
+        sch = self.cat.schema
+        for t in sorted(sch.assets, key=lambda t: (sch.root(t), sch.depth(t), t)):
+            self.type.addItem(sch.asset_label(t), t)
         self.type.activated.connect(self.change_type)
         self.status = QComboBox()
         for k, lb in C.STATUSES.items():
@@ -383,46 +515,27 @@ class AssetPanel(QScrollArea):
         self.tags.editingFinished.connect(
             lambda: self._update(tags=[t.strip() for t in self.tags.text().split(",") if t.strip()]))
         for w in (self.type, self.status, self.vis, self.tags):
-            w.setMinimumWidth(80)
-            w.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon) if isinstance(w, QComboBox) else None
+            w.setMinimumWidth(60)
         form.addRow("Tipo", self.type)
         form.addRow("Estado", self.status)
         form.addRow("Visible para", self.vis)
         form.addRow("Etiquetas", self.tags)
-        self.privacy = _label("", "warn", True)
-        self.link = _label("", "meta")
-        ent_head = QHBoxLayout()
-        ent_head.addWidget(_label("ENTIDADES", "cardTitle"))
-        ent_head.addStretch(1)
-        ent_head.addWidget(_button("Relacionar…", "ghost", self.relate, "plus"))
-        self.facets = QListWidget()
-        self.facets.setObjectName("list")
-        self.facets.setMaximumHeight(170)
-        self.facets.itemDoubleClicked.connect(lambda it: self.win.show_entity(it.data(Qt.UserRole)))
-        self.pending = QListWidget()
-        self.pending.setObjectName("list")
-        self.pending.setMaximumHeight(120)
-        prow = QHBoxLayout()
-        prow.addWidget(_button("Confirmar", "ghost", lambda: self._decide(True), "check"))
-        prow.addWidget(_button("No es", "ghost", lambda: self._decide(False), "x"))
-        prow.addStretch(1)
+        self.origin = _label("", "faint", True)
         self.trail = _label("", "faint", True)
-        for w in (self.preview, self.title, self.path):
-            self.v.addWidget(w)
-        self.v.addLayout(row)
-        self.v.addLayout(form)
-        self.v.addWidget(self.link)
-        self.v.addWidget(self.privacy)
-        self.v.addLayout(ent_head)
-        self.v.addWidget(self.facets)
-        self.v.addWidget(_label("SUGERENCIAS", "cardTitle"))
-        self.v.addWidget(self.pending)
-        self.v.addLayout(prow)
-        self.v.addWidget(_label("HISTORIAL", "cardTitle"))
-        self.v.addWidget(self.trail)
+        form.addRow(self.path)
+        form.addRow(self.origin)
+        form.addRow(self.trail)
+        self.details.setVisible(False)
+        self.b_details.toggled.connect(self.details.setVisible)
+        self.v.addWidget(self.details)
         self.v.addStretch(1)
         self.setWidget(body)
         self.show_asset(None)
+
+    # ---------------------------------------------------------- contenido
+    def set_context(self, ref: str | None, step: dict | None = None) -> None:
+        """La entidad (y el paso) desde donde se mira: cambia «quién lo ve», la revisión y la línea de dónde está."""
+        self.ref, self.step = ref, step
 
     def show_asset(self, aid: str | None) -> None:
         self.aid = aid
@@ -432,55 +545,154 @@ class AssetPanel(QScrollArea):
                 card = self.cat.asset_card(aid)
             except C.CatalogError:
                 card = None
-        for w in (self.b_open, self.b_show, self.type, self.status, self.vis, self.tags, self.facets, self.pending):
+        for w in (self.b_open, self.b_show, self.details, self.b_details):
             w.setEnabled(card is not None)
         if not card:
             self.title.setText("Elige un archivo")
-            for w in (self.path, self.link, self.privacy, self.trail):
+            for w in (self.where, self.path, self.link, self.privacy, self.trail, self.origin):
                 w.setText("")
+            self.link.hide()
+            self.privacy.hide()
             self.preview.clear()
-            self.facets.clear()
-            self.pending.clear()
+            self.preview.setText("")
+            _clear(self.ent_flow)
+            _clear(self.who)
+            self.sug_box.hide()
+            for w in (self.who_rule, self.who_head, self.rev_rule, self.rev_head, self.rev_state, self.rev_last,
+                      self.b_approve, self.b_changes):
+                w.hide()
             return
         a = card["asset"]
+        sch = self.cat.schema
         self._busy = True
         self.title.setText(a["name"])
         self.path.setText(a["path"])
         pm = self.win.thumbs.get(a["id"])
-        self.preview.setPixmap(pm if pm is not None else self.win.type_icon(a["type"]).pixmap(64, 64))
+        if pm is not None:
+            self.preview.setPixmap(pm.scaled(254, 150, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+        else:
+            self.preview.setPixmap(self.win.type_icon(a["type"]).pixmap(56, 56))
+            self.win.loader.want(a["id"], a["path"])
+        bits = [sch.asset_label(a["type"])]
+        if self.ref:
+            areas = self.win.hub.areas_of_asset(self.ref, a["id"])
+            names = {x["id"]: x["label"] for x in self.win.hub.areas(self.ref)}
+            bits += [names.get(x, x) for x in areas[:2]]
+        if self.step:
+            bits.append(f"paso {self.step['n']} del proyecto")
+        self.where.setText(" · ".join(bits))
+        env = self.win.module_for(a)
+        self.b_open.setText(f"Abrir en {MODULE_NAME.get(env, env.title())}" if env else "Abrir")
+        if env in BI.GRADIENT:
+            self.b_open.setIcon(QIcon(BI.pixmap(env, 16)))
+        else:
+            self.b_open.setIcon(IC.icon("open", 16))
+        self.link.setText({"modified": "Cambió desde que se añadió.",
+                           "missing": "No se encuentra el archivo."}.get(card["link"], ""))
+        self.link.setVisible(card["link"] != "ok")
+        pv = card["privacy"]
+        self.privacy.setText("No se puede publicar: " + " ".join(pv["reasons"]) if pv["blocked"] else "")
+        self.privacy.setVisible(pv["blocked"])
+        # entidades, como chips que llevan a su ficha
+        _clear(self.ent_flow)
+        seen = set()
+        for etype, items in card["facets"].items():
+            for x in items:
+                e = x["entity"]
+                if e["ref"] in seen:
+                    continue
+                seen.add(e["ref"])
+                how = "" if x["predicate"] in ("belongs_to", "via", "depicts") else \
+                    f" ({sch.predicates.get(x['predicate'], {}).get('label', x['predicate'])})"
+                b = QPushButton(e["name"] + how)
+                b.setObjectName("chip")
+                b.setToolTip(sch.entity_label(etype))
+                b.clicked.connect(lambda _=False, r=e["ref"]: self.win.show_entity(r))
+                self.ent_flow.addWidget(b)
+        if not seen:
+            self.ent_flow.addWidget(_label("Sin entidades todavía.", "faint"))
+        self._fill_who(a)
+        self._fill_review(a)
+        # sugerencias
+        self.pending.clear()
+        for r in card["pending"]:
+            e = self.cat.entity(r["object"])
+            it = QListWidgetItem(f"{sch.predicates.get(r['predicate'], {}).get('label', '')} "
+                                 f"{e['name'] if e else r['object']} · {int(r['score'] * 100)} %")
+            it.setData(Qt.UserRole, r["id"])
+            it.setToolTip(C.SOURCES.get(r["source"], r["source"]))
+            self.pending.addItem(it)
+        self.sug_box.setVisible(bool(card["pending"]))
+        # detalles
         self.type.setCurrentIndex(max(0, self.type.findData(a["type"])))
         self.status.setCurrentIndex(max(0, self.status.findData(a["status"])))
         self.vis.setCurrentIndex(max(0, self.vis.findData(a["perms"].get("visibility", "private"))))
         self.tags.setText(", ".join(a["tags"]))
-        origin = a["workspace"] or a["module"]
-        link = {"ok": "", "modified": " · cambió desde que se indexó", "missing": " · no se encuentra el archivo"}
-        self.link.setText(f"De {origin} · añadido {_when(a['added'])}{link.get(card['link'], '')}")
-        pv = card["privacy"]
-        self.privacy.setText("No se puede publicar: " + " ".join(pv["reasons"]) if pv["blocked"] else "")
-        self.privacy.setVisible(pv["blocked"])
-        self.facets.clear()
-        for etype, items in card["facets"].items():
-            for x in items:
-                e = x["entity"]
-                how = "por estar en" if x["predicate"] == "via" else \
-                    self.cat.schema.predicates.get(x["predicate"], {}).get("label", x["predicate"])
-                it = QListWidgetItem(f"{self.cat.schema.entity_label(etype)}: {e['name']}   ({how})")
-                it.setData(Qt.UserRole, e["ref"])
-                self.facets.addItem(it)
-        self.pending.clear()
-        for r in card["pending"]:
-            e = self.cat.entity(r["object"])
-            it = QListWidgetItem(f"{self.cat.schema.predicates.get(r['predicate'], {}).get('label', '')} "
-                                 f"{e['name'] if e else r['object']} · {C.SOURCES.get(r['source'], r['source'])} "
-                                 f"{int(r['score'] * 100)} %")
-            it.setData(Qt.UserRole, r["id"])
-            self.pending.addItem(it)
+        self.origin.setText(f"De {a['workspace'] or a['module']} · añadido {_when(a['added'])}")
         lines = []
-        for t in card["trail"][-6:]:
+        for t in card["trail"][-5:]:
             who = t["by"] or C.SOURCES.get(t["source"], t["source"])
             lines.append(f"{_when(t['at'])} · {t['field']}: {t['old'] or '—'} → {t['new']} ({who})")
         self.trail.setText("\n".join(lines))
         self._busy = False
+
+    def _fill_who(self, a: dict) -> None:
+        _clear(self.who)
+        on = self.ref is not None
+        for w in (self.who_rule, self.who_head):
+            w.setVisible(on)
+        if not on:
+            return
+        hub = self.win.hub
+        rows = [("Tú", "Gestionas la entidad")]
+        for m in hub.config(self.ref)["members"]:
+            try:
+                if a["id"] in hub.visible_assets(self.ref, m["id"]):
+                    rows.append((m["name"], hub.roles.get(m["role"], {}).get("label", m["role"])))
+            except H.HubError:
+                continue
+        for name, role in rows:
+            r = QHBoxLayout()
+            r.setSpacing(8)
+            r.addWidget(_avatar(name))
+            r.addWidget(_label(f"{name} · {role}", "muted", True), 1)
+            self.who.addLayout(r)
+        if len(rows) == 1:
+            self.who.addWidget(_label("Nadie más: el portal no lo comparte con ningún colaborador.", "faint", True))
+
+    def _fill_review(self, a: dict) -> None:
+        on = self.ref is not None
+        for w in (self.rev_rule, self.rev_head, self.rev_state, self.rev_last, self.b_approve, self.b_changes):
+            w.setVisible(on)
+        if not on:
+            return
+        hub = self.win.hub
+        state = hub.review_state(self.ref, a["id"])
+        self.rev_state.setText({"approved": "Aprobado", "changes": "Se pidieron cambios", "rejected": "Rechazado",
+                                "pending": "Sin decidir"}.get(state, state))
+        last = [r for r in hub.reviews(self.ref, a["id"]) if r.get("text")]
+        if last:
+            r = last[-1]
+            self.rev_last.setText(f"«{r['text']}» · {r['by']}")
+        else:
+            self.rev_last.setText("Sin comentarios.")
+        self.b_approve.setEnabled(state != "approved")
+
+    # ---------------------------------------------------------- acciones
+    def decide(self, decision: str) -> None:
+        if not (self.aid and self.ref):
+            return
+        text = ""
+        if decision == "changes":
+            text = self.win.ask_text("Pedir cambios", "¿Qué hay que cambiar?")
+            if text is None:
+                return
+        try:
+            self.win.hub.decide(self.ref, H.OWNER, self.aid, decision, text)
+        except H.HubError as exc:
+            self.win.info(str(exc))
+        self.show_asset(self.aid)
+        self.win.refresh_board()
 
     def _update(self, **kw) -> None:
         if self._busy or not self.aid:
@@ -523,7 +735,10 @@ class AssetPanel(QScrollArea):
 
 # ====================================================================== ficha de la entidad (ENTITY HUB)
 class EntityView(QWidget):
-    def __init__(self, win: "LibraryWindow"):
+    """La ficha de ENTITY HUB. Con `chrome=False` (en la pantalla) solo pinta el contenido del área: la cabecera y
+    los chips los pone `EntityBoard`."""
+
+    def __init__(self, win: "LibraryScreen", chrome: bool = True):
         super().__init__()
         self.win = win
         self.cat, self.hub = win.cat, win.hub
@@ -561,6 +776,11 @@ class EntityView(QWidget):
         split.addWidget(self.body)
         split.setStretchFactor(1, 1)
         v.addWidget(split, 1)
+        self.chrome = chrome
+        if not chrome:
+            v.setContentsMargins(0, 0, 0, 0)
+            for w in (self.title, self.sub, self.b_edit, self.b_ws, self.b_rel, self.b_proj, self.tpl, self.areas):
+                w.hide()
         self.set_entity(None)
 
     def set_entity(self, ref: str | None) -> None:
@@ -568,6 +788,7 @@ class EntityView(QWidget):
         e = self.cat.entity(ref) if ref else None
         for w in (self.b_edit, self.b_ws, self.b_rel, self.b_proj, self.tpl):
             w.setEnabled(e is not None)
+        chrome = getattr(self, "chrome", True)
         self.areas.clear()
         if not e:
             self.title.setText("Elige una entidad")
@@ -579,15 +800,16 @@ class EntityView(QWidget):
                                                           "product": "PRODUCT STUDIO"}.get(e["source"], e["source"])
         self.sub.setText(f"{self.cat.schema.entity_label(e['type'])} · de {src}"
                          + (f" · {e['description']}" if e.get("description") else ""))
-        self.b_edit.setVisible(e["source"] == "library")
-        self.b_ws.setVisible(bool(e.get("editable_in")))
+        self.b_edit.setVisible(chrome and e["source"] == "library")
+        self.b_ws.setVisible(chrome and bool(e.get("editable_in")))
         cfg = self.hub.config(ref)
         self.tpl.setCurrentIndex(max(0, self.tpl.findData(cfg["template"])))
         for a in self.hub.areas(ref, cfg):
             it = QListWidgetItem(a["label"])
             it.setData(Qt.UserRole, a["id"])
             self.areas.addItem(it)
-        self.areas.setCurrentRow(0)
+        if chrome:
+            self.areas.setCurrentRow(0)
 
     def _set_body(self, w: QWidget) -> None:
         while self.body.count():
@@ -737,7 +959,7 @@ class EntityView(QWidget):
         if c["area"]["kind"] in ("assets", "archive"):
             v.addWidget(_label(f"{len(c['assets'])} archivos · el mismo archivo puede salir en varias áreas", "meta"))
             grid = AssetGrid(self.win)
-            grid.picked.connect(self.win.panel.show_asset)
+            grid.picked.connect(lambda aid: self.win.pick_asset(aid))
             self.win.grids.append(grid)
             grid.fill(c["assets"])
             v.addWidget(grid, 1)
@@ -812,15 +1034,16 @@ class EntityView(QWidget):
                                        data={"email": vals["data"].get("email"), "phone": vals["data"].get("phone")})
             except C.CatalogError as exc:
                 self.win.info(str(exc))
-            self.set_entity(self.ref)
+            if self.chrome:
+                self.set_entity(self.ref)
+            else:
+                self.win.board.set_entity(self.ref)
             self.win.refresh_entities()
 
     def open_ws(self) -> None:
         e = self.cat.entity(self.ref)
-        host = self.win.host
-        if e and e.get("editable_in") and host is not None and hasattr(host, "switch"):
-            host.switch(e["editable_in"])
-            host.raise_()
+        if e and e.get("editable_in"):
+            self.win.open_target(e["editable_in"])
 
     def relate(self) -> None:
         d = RelateDialog(self.cat, self.ref, self)
@@ -848,7 +1071,11 @@ class EntityView(QWidget):
         if d.exec() and name.text().strip():
             try:
                 p = self.hub.new_project(self.ref, name.text().strip(), tpl.currentData())
-                self.win.show_entity(p["ref"])
+                if self.chrome:
+                    self.win.show_entity(p["ref"])
+                else:
+                    self.win.board.set_entity(self.ref)
+                    self.win.board.show_project(p["ref"])
             except (H.HubError, C.CatalogError) as exc:
                 self.win.info(str(exc))
 
@@ -856,6 +1083,8 @@ class EntityView(QWidget):
         if self.ref:
             self.hub.set_template(self.ref, self.tpl.currentData())
             self.set_entity(self.ref)
+            if not self.chrome:
+                self.win.board.set_entity(self.ref)
 
     def add_member(self) -> None:
         d = MemberDialog(self.hub, self.ref, self)
@@ -891,41 +1120,529 @@ class EntityView(QWidget):
 
 
 # ====================================================================== ventana
-class LibraryWindow(QDialog):
-    def __init__(self, cfg_dir: str, host=None, catalog: C.Catalog | None = None, parent=None):
-        super().__init__(parent, Qt.Window)
-        self.setWindowTitle("Library · PhootFlow")
-        self.setModal(False)
-        self.resize(1280, 800)
+
+
+# ====================================================================== tablero de la entidad (propuesta C)
+STEP_DOT = {"done": "OK", "doing": "WARN", "pending": "FAINT", "skipped": "MUTED"}
+CARD_W, CARD_H = 252, 262
+ALWAYS_SHOWN = ("overview", "collaboration", "activity")
+
+
+def _dot(state: str, size: int = 8) -> QLabel:
+    color = getattr(T, STEP_DOT.get(state, "FAINT"))
+    pm = QPixmap(size * 2, size * 2)
+    pm.setDevicePixelRatio(2.0)
+    pm.fill(Qt.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.Antialiasing)
+    p.setBrush(QColor(color))
+    p.setPen(Qt.NoPen)
+    p.drawEllipse(0, 0, size, size)
+    p.end()
+    lb = QLabel()
+    lb.setPixmap(pm)
+    lb.setFixedSize(size, size)
+    return lb
+
+
+def _monogram(name: str, color: str, size: int = 54) -> QPixmap:
+    """Insignia de una entidad sin logo: sus iniciales sobre su color."""
+    pm = QPixmap(size * 2, size * 2)
+    pm.setDevicePixelRatio(2.0)
+    pm.fill(Qt.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.Antialiasing)
+    c = QColor(color)
+    g = QLinearGradient(0, 0, size, size)
+    g.setColorAt(0, c)
+    g.setColorAt(1, c.darker(160))
+    path = QPainterPath()
+    path.addRoundedRect(QRectF(0, 0, size, size), size * 0.26, size * 0.26)
+    p.fillPath(path, g)
+    f = QFont()
+    f.setPixelSize(int(size * 0.36))
+    f.setBold(True)
+    p.setFont(f)
+    p.setPen(QColor(T.TEXT_STRONG))
+    words = [w for w in str(name).split() if w[:1].isalnum()]
+    p.drawText(QRectF(0, 0, size, size), Qt.AlignCenter, "".join(w[0] for w in words[:2]).upper() or "?")
+    p.end()
+    return pm
+
+
+def _entity_color(appearance: dict) -> str:
+    cols = appearance.get("colors") or []
+    c = cols[0] if cols else ""
+    if isinstance(c, dict):
+        c = c.get("hex", "")
+    return c if QColor(c).isValid() and c else T.ACCENT
+
+
+class StepCard(QFrame):
+    """Un paso del proyecto: estado, nombre, miniaturas de sus archivos, resumen, último comentario y su módulo."""
+
+    def __init__(self, scr: "LibraryScreen", ref: str, project_ref: str, step: dict):
+        super().__init__()
+        self.setObjectName("wsCard")
+        self.setFixedSize(CARD_W, CARD_H)
+        self.scr, self.step = scr, step
+        v = QVBoxLayout(self)
+        v.setContentsMargins(12, 12, 12, 12)
+        v.setSpacing(8)
+        head = QHBoxLayout()
+        head.setSpacing(7)
+        head.addWidget(_dot(step["state"]))
+        head.addWidget(_label(H.STEP_STATES.get(step["state"], step["state"]), "meta"))
+        head.addStretch(1)
+        head.addWidget(_label(f"{step['n']}", "faint"))
+        v.addLayout(head)
+        name = _label(step.get("label", step["id"]), "", True)
+        _bold(name)
+        v.addWidget(name)
+        aids = step.get("assets") or []
+        thumbs = QGridLayout()
+        thumbs.setSpacing(6)
+        if not aids:
+            empty = _label("Aún nada", "empty")
+            empty.setAlignment(Qt.AlignCenter)
+            empty.setFixedHeight(118)
+            v.addWidget(empty)
+        else:
+            big = len(aids) == 1
+            for i, aid in enumerate(aids[:1 if big else 4]):
+                tb = QToolButton()
+                tb.setObjectName("flat")
+                tb.setFixedSize(QSize(226, 118) if big else QSize(110, 56))
+                tb.setIconSize(tb.size())
+                tb.setToolTip(scr.cat.asset(aid)["name"])
+                tb.clicked.connect(lambda _=False, a=aid: scr.pick_asset(a, step))
+                scr.thumb_button(tb, aid)
+                thumbs.addWidget(tb, i // 2, i % 2)
+            v.addLayout(thumbs)
+        rows = scr.cat.assets(aids)
+        approved = sum(1 for a in rows if a["status"] == "approved")
+        blocked = sum(1 for a in rows if scr.cat.privacy(a["id"])["blocked"])
+        bits = [f"{len(rows)} archivo{'s' if len(rows) != 1 else ''}"] if rows else []
+        if approved:
+            bits.append(f"{approved} aprobado{'s' if approved != 1 else ''}")
+        if blocked:
+            bits.append(f"{blocked} bloqueado{'s' if blocked != 1 else ''} por privacidad")
+        if bits:
+            v.addWidget(_label(" · ".join(bits), "meta", True))
+        last = [r for r in scr.hub.reviews(ref) if r["asset"] in set(aids) and r.get("text")]
+        if last:
+            c = _label(f"«{last[-1]['text']}» · {last[-1]['by']}", "muted", True)
+            c.setMaximumHeight(34)
+            v.addWidget(c)
+        v.addStretch(1)
+        target = step.get("workspace") or ""
+        if target:
+            go = QPushButton(f"Abrir en {scr.target_name(target)}")
+            go.setObjectName("flat")
+            env = target.split(":", 1)[1] if target.startswith("env:") else ""
+            go.setIcon(QIcon(BI.pixmap(env, 14)) if env in BI.GRADIENT else IC.icon("open", 14))
+            go.clicked.connect(lambda: scr.open_target(target))
+            v.addWidget(go, 0, Qt.AlignLeft)
+        self.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.customContextMenuRequested.connect(lambda pos: self._menu(project_ref, pos))
+
+    def _menu(self, project_ref: str, pos) -> None:
+        m = QMenu(self)
+        for k, lb in H.STEP_STATES.items():
+            act = m.addAction(lb)
+            act.setCheckable(True)
+            act.setChecked(k == self.step["state"])
+            act.triggered.connect(lambda _=False, s=k: self.scr.set_step(project_ref, self.step["id"], s))
+        m.exec(self.mapToGlobal(pos))
+
+
+class ProjectBoard(QWidget):
+    """El proyecto como tablero: título, avance, tarjetas de los pasos (3 por fila) y «Y después»."""
+    SHOWN = 6
+
+    def __init__(self, scr: "LibraryScreen"):
+        super().__init__()
+        self.scr = scr
+        self.ref = self.project = None
+        self.as_list = False
+        v = QVBoxLayout(self)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.setSpacing(12)
+        top = QHBoxLayout()
+        top.setSpacing(12)
+        self.title = _label("", "")
+        _bold(self.title, 1.5)
+        self.bar = QProgressBar()
+        self.bar.setRange(0, 100)
+        self.bar.setFixedWidth(160)
+        self.bar.setTextVisible(False)
+        self.count = _label("", "muted")
+        self.b_list = QPushButton("Ver como lista")
+        self.b_list.setObjectName("chip")
+        self.b_list.setCheckable(True)
+        self.b_list.toggled.connect(self._toggle)
+        for w in (self.title, self.bar, self.count):
+            top.addWidget(w)
+        top.addStretch(1)
+        top.addWidget(self.b_list)
+        v.addLayout(top)
+        self.scroll = QScrollArea()
+        self.scroll.setWidgetResizable(True)
+        self.scroll.setFrameShape(QFrame.NoFrame)
+        v.addWidget(self.scroll, 1)
+        self.after = _label("", "meta", True)
+        v.addWidget(self.after)
+
+    def set_project(self, ref: str, project_ref: str) -> None:
+        self.ref, self.project = ref, project_ref
+        self.refresh()
+
+    def _toggle(self, on: bool) -> None:
+        self.as_list = on
+        self.b_list.setText("Ver como tablero" if on else "Ver como lista")
+        self.refresh()
+
+    def refresh(self) -> None:
+        if not self.project:
+            return
+        st = self.scr.hub.project_status(self.project)
+        p = st["project"]
+        steps = st["steps"]
+        for i, s in enumerate(steps, 1):
+            s["n"] = i
+        done = sum(1 for s in steps if s["state"] in ("done", "skipped"))
+        self.title.setText(p["name"])
+        self.bar.setValue(int(st["progress"] * 100))
+        due = p.get("data", {}).get("due")
+        self.count.setText(f"{done} de {len(steps)}" + (f" · entrega {_due(due)}" if due else ""))
+        inner = QWidget()
+        if self.as_list:
+            lv = QVBoxLayout(inner)
+            lv.setContentsMargins(0, 0, 0, 0)
+            lst = QListWidget()
+            lst.setObjectName("list")
+            for s in steps:
+                it = QListWidgetItem(f"{s['n']}. {s.get('label', s['id'])}   ·   "
+                                     f"{H.STEP_STATES.get(s['state'], s['state'])}   ·   {len(s['assets'])} archivos")
+                lst.addItem(it)
+            lv.addWidget(lst)
+            self.after.setText("")
+        else:
+            grid = QGridLayout(inner)
+            grid.setContentsMargins(0, 0, 0, 0)
+            grid.setSpacing(10)
+            shown = steps[:self.SHOWN]
+            for i, s in enumerate(shown):
+                grid.addWidget(StepCard(self.scr, self.ref, self.project, s), i // 3, i % 3)
+            grid.setColumnStretch(3, 1)
+            grid.setRowStretch((len(shown) + 2) // 3, 1)
+            rest = steps[self.SHOWN:]
+            self.after.setText("Y después: " + " · ".join(s.get("label", s["id"]) for s in rest) if rest else "")
+        self.scroll.setWidget(inner)
+        if not steps:
+            self.after.setText("Este proyecto no tiene pasos.")
+
+
+class EntityBoard(QWidget):
+    """Centro de la pantalla para una entidad: cabecera con su color, chips de proyectos y áreas, y debajo el
+    tablero del proyecto o el contenido del área (el de ENTITY HUB)."""
+
+    def __init__(self, scr: "LibraryScreen"):
+        super().__init__()
+        self.scr = scr
+        self.cat, self.hub = scr.cat, scr.hub
+        self.ref: str | None = None
+        v = QVBoxLayout(self)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.setSpacing(0)
+        self.header = QFrame()
+        self.header.setObjectName("libHeader")
+        h = QHBoxLayout(self.header)
+        h.setContentsMargins(20, 16, 20, 16)
+        h.setSpacing(14)
+        self.badge = QLabel()
+        self.badge.setFixedSize(54, 54)
+        self.badge.setAlignment(Qt.AlignCenter)
+        txt = QVBoxLayout()
+        txt.setSpacing(3)
+        self.name = _label("", "h1")
+        self.sub = _label("", "muted")
+        txt.addWidget(self.name)
+        txt.addWidget(self.sub)
+        self.b_ws = _button("Abrir en…", "ghost", self.open_ws, "open")
+        self.b_edit = _button("Editar…", "ghost", lambda: self.areas_view.edit(), "pencil")
+        self.b_portal = _button("Compartir portal", "primary", self.portal)
+        h.addWidget(self.badge)
+        h.addLayout(txt)
+        h.addStretch(1)
+        h.addWidget(self.b_edit)
+        h.addWidget(self.b_ws)
+        h.addWidget(self.b_portal)
+        v.addWidget(self.header)
+        body = QWidget()
+        bv = QVBoxLayout(body)
+        bv.setContentsMargins(20, 16, 20, 12)
+        bv.setSpacing(12)
+        self.chips_box = QWidget()
+        self.chips = UI.FlowLayout(self.chips_box, 6)
+        self.chip_group = QButtonGroup(self)
+        self.chip_group.setExclusive(True)
+        bv.addWidget(self.chips_box)
+        self.stack = QStackedWidget()
+        self.board = ProjectBoard(scr)
+        self.areas_view = EntityView(scr, chrome=False)
+        self.empty = _label("", "empty", True)
+        self.empty.setAlignment(Qt.AlignCenter)
+        for w in (self.board, self.areas_view, self.empty):
+            self.stack.addWidget(w)
+        bv.addWidget(self.stack, 1)
+        v.addWidget(body, 1)
+        self.set_entity(None)
+
+    def set_entity(self, ref: str | None, area: str | None = None) -> None:
+        self.ref = ref
+        e = self.cat.entity(ref) if ref else None
+        _clear(self.chips)
+        for b in self.chip_group.buttons():
+            self.chip_group.removeButton(b)
+        self.header.setVisible(e is not None)
+        if not e:
+            self.empty.setText("Elige una entidad a la izquierda: un club, una marca, un cliente…\n"
+                               "Verás sus proyectos, sus áreas y todo lo suyo, venga del espacio que venga.")
+            self.stack.setCurrentWidget(self.empty)
+            self.scr.panel.set_context(None)
+            return
+        self.areas_view.set_entity(ref)
+        ap = self.hub.appearance(ref)
+        color = _entity_color(ap)
+        self.header.setStyleSheet(
+            f"QFrame#libHeader {{ border-bottom: 1px solid {T.LINE}; background: qlineargradient(x1:0, y1:0, x2:1,"
+            f" y2:0, stop:0 {QColor(color).name()}40, stop:0.6 transparent); }}")
+        logo = ap.get("logo")
+        pm = self.scr.thumbs.get(logo) if logo else None
+        if logo and pm is None:
+            a = self.cat.asset(logo)
+            if a:
+                self.scr.loader.want(logo, a["path"])
+        self.badge.setPixmap(pm.scaled(54, 54, Qt.KeepAspectRatio, Qt.SmoothTransformation) if pm is not None
+                             else _monogram(e["name"], color))
+        self._logo = logo
+        ov = self.hub.overview(ref)
+        cfg = self.hub.config(ref)
+        areas = self.hub.areas(ref, cfg)
+        portal = "portal preparado" if cfg["portal"].get("enabled") else "sin portal"
+        self.name.setText(e["name"])
+        self.sub.setText(f"{self.cat.schema.entity_label(e['type'])} · {ov['asset_total']} archivos · "
+                         f"{len(areas)} áreas · {portal}")
+        ws = e.get("editable_in")
+        self.b_ws.setVisible(bool(ws))
+        if ws:
+            self.b_ws.setText(f"Abrir en {self.scr.target_name(ws)}")
+        self.b_edit.setVisible(e["source"] == "library")
+        # chips: proyectos primero, luego las áreas con su número
+        first = None
+        for p in ov["projects"]:
+            b = self._chip(f"Proyecto: {p['name']}", lambda _=False, r=p["ref"]: self.show_project(r))
+            first = first or (b, p["ref"])
+        more = []
+        for a in areas:
+            n = ov["areas"].get(a["id"])
+            if n or a["kind"] in ALWAYS_SHOWN:
+                b = self._chip(a["label"] + (f" · {n}" if n else ""), lambda _=False, i=a["id"]: self.show_area(i))
+                b.setProperty("area", a["id"])
+            else:
+                more.append(a)
+        if more:                              # las áreas vacías, en un menú: la fila no crece con la plantilla
+            mb = self._chip(f"Más áreas · {len(more)}", None, checkable=False)
+            menu = QMenu(mb)
+            for a in more:
+                menu.addAction(a["label"], lambda i=a["id"]: self.show_area(i))
+            mb.setMenu(menu)
+        self._chip("＋ Proyecto", lambda _=False: self.new_project(), checkable=False)
+        if area:
+            self.show_area(area)
+        elif first:
+            first[0].setChecked(True)
+            self.show_project(first[1])
+        else:
+            self.show_area(areas[0]["id"] if areas else "overview")
+        self.scr.panel.set_context(ref)
+
+    def _chip(self, text: str, fn, checkable: bool = True) -> QPushButton:
+        b = QPushButton(text)
+        b.setObjectName("chip")
+        b.setCheckable(checkable)
+        if fn is not None:
+            b.clicked.connect(fn)
+        if checkable:
+            self.chip_group.addButton(b)
+        self.chips.addWidget(b)
+        return b
+
+    def _check(self, area: str) -> None:
+        for b in self.chip_group.buttons():
+            if b.property("area") == area:
+                b.setChecked(True)
+
+    def show_project(self, pref: str) -> None:
+        self.board.set_project(self.ref, pref)
+        self.stack.setCurrentWidget(self.board)
+
+    def show_area(self, area: str) -> None:
+        self._check(area)
+        self.areas_view.show_area(area)
+        self.stack.setCurrentWidget(self.areas_view)
+        self.scr.panel.set_context(self.ref)
+
+    def refresh(self) -> None:
+        if self.stack.currentWidget() is self.board:
+            self.board.refresh()
+
+    def logo_ready(self, aid: str, pm: QPixmap) -> None:
+        if self.ref and getattr(self, "_logo", None) == aid:
+            self.badge.setPixmap(pm.scaled(54, 54, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+
+    def open_ws(self) -> None:
+        e = self.cat.entity(self.ref) if self.ref else None
+        if e and e.get("editable_in"):
+            self.scr.open_target(e["editable_in"])
+
+    def portal(self) -> None:
+        area = next((a["id"] for a in self.hub.areas(self.ref) if a["kind"] == "collaboration"), None)
+        if area:
+            self.show_area(area)
+        else:
+            self.areas_view._set_body(self.areas_view._collab(
+                {"members": self.hub.config(self.ref)["members"], "portal": self.hub.config(self.ref)["portal"],
+                 "pending_reviews": self.hub.pending_reviews(self.ref)}))
+            self.stack.setCurrentWidget(self.areas_view)
+
+    def new_project(self) -> None:
+        self.areas_view.ref = self.ref
+        self.areas_view.new_project()
+
+
+class EntityTree(QTreeWidget):
+    """Árbol de entidades por grupos (clubes, marcas, clientes y eventos); la elegida se despliega con sus áreas de
+    entidades y su número (Equipos · 6, Deportistas · 64…)."""
+    GROUPS = (("Clubes", ("sports_club",)), ("Marcas", ("brand",)),
+              ("Clientes y eventos", ("client", "company", "organization", "event", "person")),
+              ("Proyectos", ("project", "campaign")))
+    picked = Signal(str, str)        # (entidad, área o "")
+
+    def __init__(self, scr: "LibraryScreen"):
+        super().__init__()
+        self.scr = scr
+        self.setObjectName("libTree")
+        self.setHeaderHidden(True)
+        self.setRootIsDecorated(False)
+        self.setIndentation(14)
+        self.setFrameShape(QFrame.NoFrame)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.itemClicked.connect(self._clicked)
+        self.text = ""
+
+    def fill(self, select: str | None = None) -> None:
+        self.clear()
+        cat = self.scr.cat
+        sel_item = None
+        for title, types in self.GROUPS:
+            ents = [e for t in types for e in cat.entities(type=t, text=self.text)]
+            if not ents:
+                continue
+            g = QTreeWidgetItem([title.upper()])
+            g.setFlags(Qt.ItemIsEnabled)
+            g.setData(0, Qt.UserRole, None)
+            f = g.font(0)
+            f.setPointSizeF(max(7.0, f.pointSizeF() - 1.5))
+            f.setBold(True)
+            g.setFont(0, f)
+            g.setForeground(0, QColor(T.MUTED))
+            self.addTopLevelItem(g)
+            for e in sorted(ents, key=lambda e: e["name"].lower()):
+                it = QTreeWidgetItem([e["name"]])
+                it.setData(0, Qt.UserRole, e["ref"])
+                it.setToolTip(0, cat.schema.entity_label(e["type"]))
+                g.addChild(it)
+                if e["ref"] == select:
+                    sel_item = it
+            g.setExpanded(True)
+        if sel_item is not None:
+            self._expand(sel_item)
+            self.setCurrentItem(sel_item)
+
+    def _expand(self, it: QTreeWidgetItem) -> None:
+        """Las áreas de entidades de la elegida, con su número (las vacías no salen)."""
+        it.takeChildren()
+        ref = it.data(0, Qt.UserRole)
+        hub = self.scr.hub
+        try:
+            counts = hub.overview(ref)["areas"]
+            areas = hub.areas(ref)
+        except (H.HubError, C.CatalogError):
+            return
+        for a in areas:
+            if a["kind"] in ("entities", "people", "projects") and counts.get(a["id"]):
+                ch = QTreeWidgetItem([f"{a['label']} · {counts[a['id']]}"])
+                ch.setData(0, Qt.UserRole, ref)
+                ch.setData(0, Qt.UserRole + 1, a["id"])
+                ch.setForeground(0, QColor(T.MUTED))
+                it.addChild(ch)
+        it.setExpanded(True)
+
+    def _clicked(self, it: QTreeWidgetItem, _col: int) -> None:
+        ref = it.data(0, Qt.UserRole)
+        if not ref:
+            return
+        area = it.data(0, Qt.UserRole + 1) or ""
+        if not area:
+            for i in range(self.topLevelItemCount()):
+                g = self.topLevelItem(i)
+                for j in range(g.childCount()):
+                    if g.child(j) is not it:
+                        g.child(j).takeChildren()
+            self._expand(it)
+        self.picked.emit(ref, area)
+
+
+# ====================================================================== pantalla
+class LibraryScreen(QWidget):
+    """LIBRARY en la zona de trabajo del Shell (propuesta C aprobada): izquierda 248 px con las entidades, centro con
+    el tablero de la entidad (o Explorar / Por decidir) y derecha 286 px con el archivo elegido.
+
+    El Shell la pone en su pila de pantallas; `titleChanged` da el texto de la pestaña («Library · <entidad>»)."""
+    titleChanged = Signal(str)
+    LEFT = 248
+
+    def __init__(self, cfg_dir: str, shell=None, catalog: C.Catalog | None = None, parent=None):
+        super().__init__(parent)
         self.cfg = cfg_dir
-        self.host = host
+        self.host = shell
         self.cat = catalog or C.Catalog.for_cfg(cfg_dir)
         self.hub = H.Hub(self.cat, cfg_dir)
         self._closed = False
         self.thumbs: dict[str, QPixmap] = {}
+        self._thumb_btns: dict[str, list] = {}
         self.grids: list[AssetGrid] = []
         self.related: list[str] = []
+        self.page = "entities"
         self.loader = ThumbLoader(self)
         self.loader.ready.connect(self._thumb_ready)
         self.loader.start()
         root = QHBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(0)
-        root.addWidget(self._build_nav())
-        split = QSplitter(Qt.Horizontal)
-        self.pages = QStackedWidget()
         self.panel = AssetPanel(self)
-        self.pages.addWidget(self._build_explore())
-        self.pages.addWidget(self._build_entities())
-        self.pages.addWidget(self._build_pending())
-        self.pages.addWidget(self._build_add())
-        split.addWidget(self.pages)
-        split.addWidget(self.panel)
-        split.setStretchFactor(0, 1)
-        split.setCollapsible(1, False)
-        split.setSizes([900, 340])
-        root.addWidget(split, 1)
-        self.go("explore")
+        root.addWidget(self._build_left())
+        self.center = QStackedWidget()
+        self.board = EntityBoard(self)
+        self.entity_view = self.board.areas_view
+        self.center.addWidget(self.board)
+        self.center.addWidget(self._build_explore())
+        self.center.addWidget(self._build_pending())
+        root.addWidget(self.center, 1)
+        root.addWidget(self.panel)
+        self.go("entities")
         QTimer.singleShot(0, self.reload_workspaces)
 
     # ---------------------------------------------------------- utilidades
@@ -935,20 +1652,67 @@ class LibraryWindow(QDialog):
     def ask(self, text: str) -> bool:
         return QMessageBox.question(self, "Library", text) == QMessageBox.Yes
 
+    def ask_text(self, title: str, label: str) -> str | None:
+        text, ok = QInputDialog.getMultiLineText(self, title, label)
+        return text.strip() if ok else None
+
     def type_icon(self, tid: str) -> QIcon:
         return IC.icon(TYPE_ICON.get(self.cat.schema.root(tid), "folder"), 40)
 
+    def target_name(self, target: str) -> str:
+        """«env:fashion» → «Fashion», «ws:brand» → «Brand Studio»."""
+        kind, _, tid = target.partition(":")
+        if kind == "env" or not tid:
+            return MODULE_NAME.get(tid or kind, (tid or kind).title())
+        try:
+            from workspaces import registry as R
+            import shell_spaces as SS
+            w = R.get(tid)
+            if w:
+                return SS.nice_name(w)
+        except Exception:                      # noqa: BLE001 — un catálogo roto no impide nombrarlo
+            pass
+        return tid.replace("-", " ").title()
+
+    def open_target(self, target: str) -> None:
+        kind, _, tid = target.partition(":")
+        if self.host is not None and hasattr(self.host, "switch"):
+            self.host.switch(tid if kind == "env" else target)
+
+    def module_for(self, a: dict) -> str | None:
+        root = self.cat.schema.root(a["type"])
+        if a["type"] == "document.layout":
+            return "flow"
+        env = OPEN_ENV.get(root)
+        if root == "vector" and not a["path"].lower().endswith((".pfvector", ".svg")):
+            return None
+        return env
+
+    def thumb_button(self, tb: QToolButton, aid: str) -> None:
+        pm = self.thumbs.get(aid)
+        if pm is not None:
+            tb.setIcon(QIcon(_cover(pm, tb.size())))
+        else:
+            a = self.cat.asset(aid)
+            tb.setIcon(self.type_icon(a["type"]) if a else IC.icon("image", 24))
+            if a:
+                self.loader.want(aid, a["path"])
+            self._thumb_btns.setdefault(aid, []).append(tb)
+
     def _thumb_ready(self, aid: str, img: QImage) -> None:
+        if self._closed:
+            return
         pm = QPixmap.fromImage(img)
         self.thumbs[aid] = pm
         self.grids = [g for g in self.grids if _alive(g)]
         for g in self.grids:
             g.set_thumb(aid, pm)
+        for tb in self._thumb_btns.pop(aid, []):
+            if _alive(tb):
+                tb.setIcon(QIcon(_cover(pm, tb.size())))
         if self.panel.aid == aid:
-            self.panel.preview.setPixmap(pm)
-
-    def closeEvent(self, ev) -> None:
-        super().closeEvent(ev)
+            self.panel.preview.setPixmap(pm.scaled(254, 150, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+        self.board.logo_ready(aid, pm)
 
     def shutdown(self) -> None:
         """Al cerrar PhootFlow (o en las pruebas): para el hilo y los temporizadores y cierra el catálogo."""
@@ -963,56 +1727,127 @@ class LibraryWindow(QDialog):
         if not a or not os.path.exists(a["path"]):
             self.info("No se encuentra el archivo.")
             return
-        root = self.cat.schema.root(a["type"])
-        env = OPEN_ENV.get(root)
-        if a["type"] == "document.layout":
-            env = "flow"
-        if root == "vector" and not a["path"].lower().endswith((".pfvector", ".svg")):
-            env = None
+        env = self.module_for(a)
         if env and self.host is not None and hasattr(self.host, "open_from_flow"):
             self.host.open_from_flow(env, a["path"])
-            self.host.raise_()
         elif sys.platform == "win32":
             os.startfile(a["path"])          # noqa: S606 — el archivo del propio usuario, con su programa
 
-    # ---------------------------------------------------------- navegación
-    def _build_nav(self) -> QWidget:
+    def pick_asset(self, aid: str, step: dict | None = None) -> None:
+        self.panel.set_context(self.board.ref if self.page == "entities" else None, step)
+        self.panel.show_asset(aid)
+
+    def set_step(self, project_ref: str, step_id: str, state: str) -> None:
+        self.hub.set_step(project_ref, step_id, state)
+        self.refresh_board()
+
+    def refresh_board(self) -> None:
+        if not self._closed and self.page == "entities":
+            self.board.refresh()
+
+    # ---------------------------------------------------------- izquierda
+    def _build_left(self) -> QWidget:
         nav = QFrame()
         nav.setObjectName("sidebar")
-        nav.setFixedWidth(200)
+        nav.setFixedWidth(self.LEFT)
         v = QVBoxLayout(nav)
-        v.setContentsMargins(12, 16, 12, 12)
-        v.setSpacing(4)
-        v.addWidget(_label("Library", "h1"))
-        v.addWidget(_label("Todo lo tuyo y de quién es, sin copias.", "muted", True))
-        v.addSpacing(10)
-        self.nav = QListWidget()
-        self.nav.setObjectName("wsNav")
-        self.nav.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        for key, name, ic in PAGES:
-            it = QListWidgetItem(IC.icon(ic, 16), name)
-            it.setData(Qt.UserRole, key)
-            self.nav.addItem(it)
-        self.nav.currentItemChanged.connect(lambda it, _p: it and self.go(it.data(Qt.UserRole)))
-        v.addWidget(self.nav, 1)
+        v.setContentsMargins(10, 16, 10, 12)
+        v.setSpacing(6)
+        t = _label("Library", "h1")
+        t.setContentsMargins(6, 0, 6, 0)
+        v.addWidget(t)
+        sub = _label("Todo lo tuyo y de quién es, sin copias.", "muted", True)
+        sub.setContentsMargins(6, 0, 6, 6)
+        v.addWidget(sub)
+        bar = QFrame()
+        bar.setObjectName("segBar")
+        row = QHBoxLayout(bar)
+        row.setContentsMargins(2, 2, 2, 2)
+        row.setSpacing(2)
+        self.seg = QButtonGroup(self)
+        self.nav_btn: dict[str, QPushButton] = {}
+        for key, name, _ic in PAGES:
+            b = QPushButton(name)
+            b.setObjectName("seg")
+            b.setCheckable(True)
+            b.clicked.connect(lambda _=False, k=key: self.go(k))
+            self.seg.addButton(b)
+            row.addWidget(b, 1)
+            self.nav_btn[key] = b
+        v.addWidget(bar)
+        srow = QHBoxLayout()
+        self.eq = QLineEdit()
+        self.eq.setPlaceholderText("Buscar entidad…")
+        self.eq.setClearButtonEnabled(True)
+        self.eq.textChanged.connect(self._tree_filter)
+        srow.addWidget(self.eq, 1)
+        srow.addWidget(_icon_btn("plus", "Nueva entidad…", self.new_entity))
+        v.addLayout(srow)
+        self.tree = EntityTree(self)
+        self.tree.picked.connect(self._tree_picked)
+        v.addWidget(self.tree, 1)
+        self.pend_card = QPushButton("")
+        self.pend_card.setObjectName("ghost")
+        self.pend_card.setIcon(IC.icon("review", 16))
+        self.pend_card.clicked.connect(lambda: self.go("pending"))
+        v.addWidget(self.pend_card)
         self.stats = _label("", "faint", True)
         v.addWidget(self.stats)
         return nav
 
-    def go(self, page: str) -> None:
-        keys = [k for k, _, _ in PAGES]
-        i = keys.index(page)
-        if self.nav.currentRow() != i:
-            self.nav.setCurrentRow(i)
-            return
-        self.pages.setCurrentIndex(i)
-        {"explore": self.refresh_results, "entities": self.refresh_entities, "pending": self.refresh_pending,
-         "add": self.refresh_stats}[page]()
+    def _tree_filter(self, text: str) -> None:
+        self.tree.text = text
+        self.tree.fill(self.board.ref)
 
-    def show_entity(self, ref: str) -> None:
+    def _tree_picked(self, ref: str, area: str) -> None:
+        if self.page != "entities":
+            self.go("entities")
+        if area:
+            if self.board.ref != ref:
+                self.board.set_entity(ref, area)
+            else:
+                self.board.show_area(area)
+        elif self.board.ref != ref:
+            self.board.set_entity(ref)
+        self._title()
+
+    def _title(self) -> None:
+        e = self.cat.entity(self.board.ref) if self.board.ref else None
+        self.titleChanged.emit(f"Library · {e['name']}" if e and self.page == "entities" else "Library")
+
+    def go(self, page: str) -> None:
+        self.page = page
+        self.nav_btn[page].setChecked(True)
+        self.center.setCurrentIndex([k for k, _, _ in PAGES].index(page))
+        if page == "entities":
+            self.tree.fill(self.board.ref)
+            self.panel.set_context(self.board.ref)
+        else:
+            self.panel.set_context(None)
+        {"entities": self.refresh_board, "explore": self.refresh_results, "pending": self.refresh_pending}[page]()
+        self.refresh_stats()
+        self._title()
+
+    def show_entity(self, ref: str, area: str | None = None) -> None:
         self.go("entities")
-        self.refresh_entities(select=ref)
-        self.entity_view.set_entity(ref)
+        self.board.set_entity(ref, area)
+        self.tree.fill(ref)
+        self._title()
+
+    def refresh_entities(self, select: str | None = None) -> None:
+        if not self._closed:
+            self.tree.fill(select or self.board.ref)
+
+    def new_entity(self) -> None:
+        d = NewEntityDialog(self.cat, self)
+        if d.exec():
+            vals = d.values()
+            try:
+                e = self.cat.create_entity(vals["type"], vals["name"], vals["description"], data=vals["data"])
+            except C.CatalogError as exc:
+                self.info(str(exc))
+                return
+            self.show_entity(e["ref"])
 
     # ---------------------------------------------------------- explorar
     def _build_explore(self) -> QWidget:
@@ -1020,8 +1855,23 @@ class LibraryWindow(QDialog):
         v = QVBoxLayout(w)
         v.setContentsMargins(20, 18, 20, 12)
         v.setSpacing(8)
-        v.addWidget(_label("Explorar", "h1"))
-        v.addWidget(_label("Busca por texto, tipo y relaciones: «fotos de este club y de esta temporada».", "muted"))
+        head = QHBoxLayout()
+        head.addWidget(_label("Explorar", "h1"))
+        head.addStretch(1)
+        add = QPushButton("Añadir")
+        add.setObjectName("ghost")
+        add.setIcon(IC.icon("plus", 16))
+        menu = QMenu(add)
+        for text, fn in (("Una carpeta…", self.add_folder), ("Archivos sueltos…", self.add_files),
+                         ("Leer la biblioteca de Flow", self.sync_flow), ("Volver a leer los espacios",
+                                                                        self.reload_workspaces),
+                         ("Buscar duplicados", self.find_dupes)):
+            menu.addAction(text, fn)
+        add.setMenu(menu)
+        head.addWidget(add)
+        v.addLayout(head)
+        v.addWidget(_label("Busca por texto, tipo y relaciones: «fotos de este club y de esta temporada». Library "
+                           "solo guarda dónde está cada archivo: no copia, no mueve ni borra nada.", "muted", True))
         row = QHBoxLayout()
         self.q = QLineEdit()
         self.q.setPlaceholderText("Buscar…")
@@ -1052,7 +1902,7 @@ class LibraryWindow(QDialog):
         self.count = _label("", "meta")
         v.addWidget(self.count)
         self.results = AssetGrid(self)
-        self.results.picked.connect(self.panel.show_asset)
+        self.results.picked.connect(lambda aid: self.pick_asset(aid))
         self.grids.append(self.results)
         v.addWidget(self.results, 1)
         self._debounce = QTimer(self)
@@ -1074,10 +1924,7 @@ class LibraryWindow(QDialog):
             self.refresh_results()
 
     def _fill_related(self) -> None:
-        while self.rel_box.count():
-            it = self.rel_box.takeAt(0)
-            if it.widget():
-                it.widget().deleteLater()
+        _clear(self.rel_box)
         for ref in self.related:
             e = self.cat.entity(ref)
             b = QPushButton(f"{e['name'] if e else ref}  ×")
@@ -1097,60 +1944,6 @@ class LibraryWindow(QDialog):
         self.count.setText(f"{len(rows)} archivos" + (" (los primeros 2000)" if len(rows) == 2000 else ""))
         self.refresh_stats()
 
-    # ---------------------------------------------------------- entidades
-    def _build_entities(self) -> QWidget:
-        split = QSplitter(Qt.Horizontal)
-        left = QWidget()
-        v = QVBoxLayout(left)
-        v.setContentsMargins(14, 18, 8, 12)
-        self.eq = QLineEdit()
-        self.eq.setPlaceholderText("Buscar entidad…")
-        self.ekind = QComboBox()
-        self.ekind.addItem("Todas", "")
-        for t in sorted(self.cat.schema.entities, key=self.cat.schema.entity_label):
-            self.ekind.addItem(self.cat.schema.entity_label(t), t)
-        self.elist = QListWidget()
-        self.elist.setObjectName("list")
-        self.elist.currentItemChanged.connect(
-            lambda it, _p: it and it.data(Qt.UserRole) and self.entity_view.set_entity(it.data(Qt.UserRole)))
-        v.addWidget(self.eq)
-        v.addWidget(self.ekind)
-        v.addWidget(self.elist, 1)
-        v.addWidget(_button("Nueva entidad…", "primary", self.new_entity))
-        self.eq.textChanged.connect(lambda _: self.refresh_entities())
-        self.ekind.currentIndexChanged.connect(lambda _: self.refresh_entities())
-        left.setMinimumWidth(230)
-        split.addWidget(left)
-        self.entity_view = EntityView(self)
-        split.addWidget(self.entity_view)
-        split.setStretchFactor(1, 1)
-        split.setSizes([260, 700])
-        return split
-
-    def refresh_entities(self, select: str | None = None) -> None:
-        cur = select or (self.elist.currentItem().data(Qt.UserRole) if self.elist.currentItem() else None)
-        self.elist.blockSignals(True)
-        self.elist.clear()
-        t = self.ekind.currentData() or None
-        for e in self.cat.entities(type=t, text=self.eq.text()):
-            it = QListWidgetItem(f"{e['name']}\n{self.cat.schema.entity_label(e['type'])}")
-            it.setData(Qt.UserRole, e["ref"])
-            self.elist.addItem(it)
-            if e["ref"] == cur:
-                self.elist.setCurrentItem(it)
-        self.elist.blockSignals(False)
-
-    def new_entity(self) -> None:
-        d = NewEntityDialog(self.cat, self)
-        if d.exec():
-            vals = d.values()
-            try:
-                e = self.cat.create_entity(vals["type"], vals["name"], vals["description"], data=vals["data"])
-            except C.CatalogError as exc:
-                self.info(str(exc))
-                return
-            self.show_entity(e["ref"])
-
     # ---------------------------------------------------------- por decidir
     def _build_pending(self) -> QWidget:
         w = QWidget()
@@ -1162,7 +1955,8 @@ class LibraryWindow(QDialog):
         self.plist = QListWidget()
         self.plist.setObjectName("list")
         self.plist.setSelectionMode(QAbstractItemView.ExtendedSelection)
-        self.plist.currentItemChanged.connect(lambda it, _p: it and self.panel.show_asset(it.data(Qt.UserRole + 1)))
+        self.plist.currentItemChanged.connect(
+            lambda it, _p: it and it.data(Qt.UserRole + 1) and self.pick_asset(it.data(Qt.UserRole + 1)))
         v.addWidget(self.plist, 1)
         row = QHBoxLayout()
         row.addWidget(_button("Confirmar las elegidas", "ghost", lambda: self._decide(True), "check"))
@@ -1173,6 +1967,8 @@ class LibraryWindow(QDialog):
         return w
 
     def refresh_pending(self) -> None:
+        if self._closed:
+            return
         self.plist.clear()
         for r in self.cat.pending():
             a = self.cat.asset(r["subject"]) if C.is_asset_ref(r["subject"]) else None
@@ -1204,43 +2000,12 @@ class LibraryWindow(QDialog):
         self.info(f"{n} propuestas nuevas. Ninguna cuenta hasta que la confirmes.")
 
     # ---------------------------------------------------------- añadir
-    def _build_add(self) -> QWidget:
-        w = QWidget()
-        v = QVBoxLayout(w)
-        v.setContentsMargins(20, 18, 20, 12)
-        v.setSpacing(10)
-        v.addWidget(_label("Añadir", "h1"))
-        v.addWidget(_label("Library guarda dónde están tus archivos y de quién son: no copia, no mueve ni borra nada.",
-                           "muted", True))
-        for title, text, btn, fn, name in (
-                ("Una carpeta", "Todo lo de dentro (sin .phootflow ni ocultas).", "Añadir una carpeta…",
-                 self.add_folder, "primary"),
-                ("Archivos sueltos", "Logos, documentos, modelos 3D…", "Añadir archivos…", self.add_files, "ghost"),
-                ("Biblioteca de Flow", "Sus recursos, con el mismo id (las colecciones siguen en Flow).",
-                 "Leer la biblioteca de Flow", self.sync_flow, "ghost"),
-                ("Espacios", "Marcas de BRAND STUDIO, clubes de SPORTS y productos de PRODUCT, sin copiarlos.",
-                 "Volver a leerlos", self.reload_workspaces, "ghost"),
-                ("Duplicados", "Archivos con el mismo contenido. Solo te lo dice: tú decides.", "Buscar duplicados",
-                 self.find_dupes, "ghost")):
-            f = QFrame()
-            f.setObjectName("card")
-            h = QHBoxLayout(f)
-            h.setContentsMargins(14, 12, 14, 12)
-            col = QVBoxLayout()
-            col.addWidget(_label(title.upper(), "cardTitle"))
-            col.addWidget(_label(text, "muted", True))
-            h.addLayout(col, 1)
-            h.addWidget(_button(btn, name, fn))
-            v.addWidget(f)
-        v.addStretch(1)
-        return w
-
     def add_folder(self) -> None:
         d = QFileDialog.getExistingDirectory(self, "Añadir una carpeta a Library")
         if d:
             n = self.cat.index_folder(d)
             self.info(f"{n} archivos en Library (por referencia).")
-            self.refresh_stats()
+            self.refresh_results()
 
     def add_files(self) -> None:
         paths, _ = QFileDialog.getOpenFileNames(self, "Añadir archivos a Library")
@@ -1248,7 +2013,7 @@ class LibraryWindow(QDialog):
             self.cat.add_asset(p)
         if paths:
             self.info(f"{len(paths)} archivos en Library.")
-            self.refresh_stats()
+            self.refresh_results()
 
     def sync_flow(self) -> None:
         n = self.cat.sync_flow_library(os.path.join(self.cfg, "flow", "biblioteca.json"))
@@ -1256,29 +2021,62 @@ class LibraryWindow(QDialog):
         self.refresh_stats()
 
     def reload_workspaces(self) -> None:
+        if self._closed:
+            return
         errors = self.cat.refresh()
+        self.refresh_stats()
         if errors:
             self.stats.setText("No se pudo leer: " + "; ".join(errors))
-        self.refresh_stats()
-        if self.pages.currentIndex() == 1:
-            self.refresh_entities()
+        if self.page == "entities":
+            self.tree.fill(self.board.ref)
 
     def find_dupes(self) -> None:
         groups = self.cat.duplicates()
         if not groups:
             self.info("No hay archivos repetidos.")
             return
-        lines = []
-        for g in groups[:20]:
-            lines.append(" = ".join(a["name"] for a in self.cat.assets(g)))
+        lines = [" = ".join(a["name"] for a in self.cat.assets(g)) for g in groups[:20]]
         self.info(f"{len(groups)} grupos de archivos iguales:\n" + "\n".join(lines))
 
     def refresh_stats(self) -> None:
         if self._closed:
             return
-        n = self.cat.count_assets()
-        ents = len(self.cat.entities())
-        self.stats.setText(f"{n} archivos · {ents} entidades")
+        n = len(self.cat.pending())
+        self.pend_card.setText(f"{n} por decidir: lo que parece de alguna entidad" if n else "Nada por decidir")
+        self.pend_card.setVisible(bool(n))
+        self.stats.setText(f"{self.cat.count_assets()} archivos · {len(self.cat.entities())} entidades")
+
+
+class LibraryWindow(QDialog):
+    """La pantalla en una ventana aparte, mientras el Shell no la tenga en su zona de trabajo."""
+
+    def __init__(self, cfg_dir: str, host=None, catalog: C.Catalog | None = None, parent=None):
+        super().__init__(parent, Qt.Window)
+        self.setWindowTitle("Library · PhootFlow")
+        self.setModal(False)
+        self.resize(1360, 820)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        self.screen = LibraryScreen(cfg_dir, host, catalog, self)
+        self.screen.titleChanged.connect(lambda t: self.setWindowTitle(f"{t} · PhootFlow"))
+        lay.addWidget(self.screen)
+
+    def shutdown(self) -> None:
+        self.screen.shutdown()
+
+
+def _cover(pm: QPixmap, size: QSize) -> QPixmap:
+    """La miniatura llenando el hueco (recortada al centro), como en las tarjetas del tablero."""
+    s = pm.scaled(size, Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation)
+    x, y = max(0, (s.width() - size.width()) // 2), max(0, (s.height() - size.height()) // 2)
+    return s.copy(x, y, size.width(), size.height())
+
+
+def _due(v) -> str:
+    if isinstance(v, (int, float)):
+        return time.strftime("%d/%m", time.localtime(v))
+    s = str(v)
+    return f"{s[8:10]}/{s[5:7]}" if len(s) >= 10 and s[4] == "-" else s
 
 
 def _alive(w) -> bool:

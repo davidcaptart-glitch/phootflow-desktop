@@ -1,4 +1,5 @@
-"""Ventana de LIBRARY y ficha de ENTITY HUB (Qt offscreen). Sin red ni fotos reales; los diálogos se simulan."""
+"""Pantalla de LIBRARY (propuesta C) y ficha de ENTITY HUB (Qt offscreen). Sin red ni fotos reales; los diálogos se
+simulan."""
 import os
 import shutil
 import sys
@@ -58,7 +59,7 @@ class LibraryWindowTest(unittest.TestCase):
         c.relate(self.crest["ref"], "belongs_to", self.club["ref"])
         self.other = c.add_asset(_png(os.path.join(self.tmp, "f", "otra.png")))
         self.host = Host()
-        self.win = LU.LibraryWindow(self.cfg, host=self.host, catalog=self.cat)
+        self.win = LU.LibraryScreen(self.cfg, self.host, catalog=self.cat)
         self.msgs = []
         self.win.info = self.msgs.append
         self.win.ask = lambda _t: True
@@ -98,7 +99,7 @@ class LibraryWindowTest(unittest.TestCase):
         p.tags.editingFinished.emit()
         self.assertEqual(self.cat.asset(self.other["id"])["tags"], ["oficial", "2027"])
         p.show_asset(self.photo["id"])
-        facets = {p.facets.item(i).text() for i in range(p.facets.count())}
+        facets = {p.ent_flow.itemAt(i).widget().text() for i in range(p.ent_flow.count())}
         self.assertTrue(any("Alevín A" in f for f in facets))
         self.assertTrue(any("CD Sintético" in f for f in facets))          # por estar en el equipo
         p.show_asset(None)
@@ -121,8 +122,8 @@ class LibraryWindowTest(unittest.TestCase):
     def test_entity_hub_sheet(self):
         self.win.show_entity(self.club["ref"])
         ev = self.win.entity_view
-        self.assertEqual(ev.title.text(), "CD Sintético")
-        areas = [ev.areas.item(i).data(Qt.UserRole) for i in range(ev.areas.count())]
+        self.assertEqual(self.win.board.name.text(), "CD Sintético")
+        areas = [a["id"] for a in self.win.hub.areas(self.club["ref"])]
         self.assertEqual(areas[0], "overview")
         self.assertIn("athletes", areas)                                 # plantilla de club
         ev.show_area("teams")
@@ -155,10 +156,11 @@ class LibraryWindowTest(unittest.TestCase):
             self.win.new_entity()
         ref = self.win.entity_view.ref
         self.assertEqual(self.cat.entity(ref)["name"], "Cliente Uno")
-        self.assertTrue(self.win.entity_view.b_edit.isVisibleTo(self.win))
+        self.assertTrue(self.win.board.b_edit.isVisibleTo(self.win))
         p = self.win.hub.new_project(ref, "Feria", "campaign")
-        self.win.show_entity(p["ref"])
-        self.assertEqual(self.win.entity_view.title.text(), "Feria")
+        self.win.show_entity(ref)
+        self.assertIs(self.win.board.stack.currentWidget(), self.win.board.board)     # el proyecto, primero
+        self.assertEqual(self.win.board.board.title.text(), "Feria")
 
     def test_workspace_entity_opens_its_space(self):
         e = {"ref": "brand:b1", "type": "brand", "name": "Marca", "description": "", "image": "", "data": {},
@@ -166,12 +168,13 @@ class LibraryWindowTest(unittest.TestCase):
              "privacy": {"publish": True}, "archived": False}
         self.cat._implicit = {"entities": {"brand:b1": e}, "relations": [], "by_s": {}, "by_o": {}, "errors": []}
         self.win.show_entity("brand:b1")
-        self.assertFalse(self.win.entity_view.b_edit.isVisibleTo(self.win))
-        self.win.entity_view.open_ws()
+        self.assertFalse(self.win.board.b_edit.isVisibleTo(self.win))
+        self.assertTrue(self.win.board.b_ws.isVisibleTo(self.win))
+        self.win.board.open_ws()
         self.assertEqual(self.host.went, ["ws:brand"])
 
     def test_add_page(self):
-        self.win.go("add")
+        self.win.go("explore")
         self.win.sync_flow()
         self.win.find_dupes()
         self.assertTrue(self.msgs)
@@ -179,6 +182,70 @@ class LibraryWindowTest(unittest.TestCase):
         with mock.patch.object(LU.QFileDialog, "getExistingDirectory", return_value=os.path.join(self.tmp, "nueva")):
             self.win.add_folder()
         self.assertEqual(self.cat.count_assets(), 4)
+
+    def test_tree_groups_and_entity_areas(self):
+        self.win.go("entities")
+        tree = self.win.tree
+        groups = [tree.topLevelItem(i).text(0) for i in range(tree.topLevelItemCount())]
+        self.assertIn("CLUBES", groups)
+        club = tree.topLevelItem(groups.index("CLUBES")).child(0)
+        self.assertEqual(club.text(0), "CD Sintético")
+        tree._clicked(club, 0)
+        self.assertEqual(self.win.board.ref, self.club["ref"])
+        kids = [club.child(i).text(0) for i in range(club.childCount())]
+        self.assertIn("Equipos · 1", kids)                                   # sus áreas de entidades con número
+        tree._clicked(club.child(kids.index("Equipos · 1")), 0)
+        self.assertIs(self.win.board.stack.currentWidget(), self.win.board.areas_view)
+        titles = []
+        self.win.titleChanged.connect(titles.append)
+        self.win.go("explore")
+        self.win.go("entities")
+        self.assertEqual(titles, ["Library", "Library · CD Sintético"])
+
+    def test_project_board_steps_and_review(self):
+        p = self.win.hub.new_project(self.club["ref"], "Lanzamiento", "kit_launch")
+        self.cat.relate(self.crest["ref"], "belongs_to", p["ref"])
+        self.win.show_entity(self.club["ref"])
+        board = self.win.board.board
+        self.assertEqual(board.title.text(), "Lanzamiento")
+        self.assertTrue(board.count.text().startswith("0 de "))
+        cards = board.scroll.widget().findChildren(LU.StepCard)
+        self.assertEqual(len(cards), LU.ProjectBoard.SHOWN)
+        self.assertTrue(board.after.text().startswith("Y después:"))
+        identity = next(c for c in cards if c.step["id"] == "identity")
+        self.assertEqual(identity.step["assets"], [self.crest["id"]])     # el escudo es de la identidad
+        self.win.set_step(p["ref"], "identity", "done")
+        self.assertTrue(board.count.text().startswith("1 de "))
+        # el archivo, desde su paso: dónde está, quién lo ve y la revisión como «Tú»
+        self.win.pick_asset(self.crest["id"], identity.step)
+        panel = self.win.panel
+        self.assertIn("paso 1 del proyecto", panel.where.text())
+        self.assertTrue(panel.b_approve.isVisibleTo(self.win))
+        with mock.patch.object(self.win, "ask_text", return_value="El escudo más grande"):
+            panel.decide("changes")
+        self.assertIn("El escudo más grande", panel.rev_last.text())
+        panel.decide("approved")
+        self.assertEqual(self.cat.asset(self.crest["id"])["status"], "approved")
+        self.assertFalse(panel.b_approve.isEnabled())
+        board.b_list.setChecked(True)
+        self.assertEqual(board.after.text(), "")
+        # «Abrir en …» del paso lleva a su espacio o módulo
+        self.win.open_target("env:fashion")
+        self.win.open_target("ws:brand")
+        self.assertEqual(self.host.went, ["fashion", "ws:brand"])
+
+    def test_who_sees_follows_member_scope(self):
+        hub = self.win.hub
+        hub.add_member(self.club["ref"], "Prensa", "communication", areas=["crests"])
+        self.win.show_entity(self.club["ref"])
+        self.win.pick_asset(self.crest["id"])
+        texts = [self.win.panel.who.itemAt(i).layout().itemAt(1).widget().text()
+                 for i in range(self.win.panel.who.count()) if self.win.panel.who.itemAt(i).layout()]
+        self.assertTrue(any(t.startswith("Prensa") for t in texts))
+        self.win.pick_asset(self.photo["id"])
+        texts = [self.win.panel.who.itemAt(i).layout().itemAt(1).widget().text()
+                 for i in range(self.win.panel.who.count()) if self.win.panel.who.itemAt(i).layout()]
+        self.assertFalse(any(t.startswith("Prensa") for t in texts))      # la foto no está en su área
 
 
 class OpenLibraryTest(unittest.TestCase):

@@ -39,6 +39,7 @@ AREA_KINDS = ("overview", "assets", "entities", "projects", "people", "collabora
 ASSET_KINDS = ("assets",)
 DECISIONS = {"approved": "Aprobado", "changes": "Pide cambios", "rejected": "Rechazado"}
 STEP_STATES = {"pending": "Pendiente", "doing": "En curso", "done": "Hecho", "skipped": "No hace falta"}
+OWNER = "owner"          # quien gestiona la entidad en este equipo («Tú»): no es un colaborador y lo puede todo
 MAX_LOG = 2000
 
 
@@ -264,6 +265,8 @@ class Hub:
         for a in self.areas(ref, cfg):
             if a["kind"] in ASSET_KINDS + ("archive",):
                 counts[a["id"]] = len(self._area_assets(a, pool))
+            elif a["kind"] in ("entities", "people", "projects"):
+                counts[a["id"]] = len(self.area_content(ref, a["id"], pool)["entities"])
         ws = {}
         for r in rows:
             k = r["workspace"] or r["module"]
@@ -361,6 +364,8 @@ class Hub:
 
     # ================================================================== miembros y permisos
     def member_permissions(self, m: dict) -> set[str]:
+        if m.get("id") == OWNER:
+            return set(self.perms)
         r = self.roles.get(m.get("role"), {})
         perms = set(r.get("permissions") or []) | set(m.get("extra") or [])
         return {p for p in perms - set(m.get("denied") or []) if p in self.perms}
@@ -408,6 +413,9 @@ class Hub:
             self.save(cfg)
 
     def member(self, ref: str, mid: str, cfg: dict | None = None) -> dict:
+        if mid == OWNER:
+            return {"id": OWNER, "name": "Tú", "role": OWNER, "areas": ["*"], "projects": [], "entities": [],
+                    "extra": [], "denied": [], "email": "", "person": ""}
         cfg = cfg or self.config(ref)
         m = next((x for x in cfg["members"] if x["id"] == mid), None)
         if not m:
