@@ -49,6 +49,15 @@ def leaf_order(doc: dict) -> list[str]:
     return out
 
 
+def mask_owner(doc: dict, sel, layer_id: str | None):
+    """Lo elegido con máscara de pintura (el primero) o, si no, la capa activa si tiene."""
+    for i in list(sel or ()) + ([layer_id] if layer_id else []):
+        n = VM.find(doc, i)[0]
+        if n is not None and isinstance(n.get("mask"), dict) and n["mask"].get("type") == "raster":
+            return n
+    return None
+
+
 def top_raster(doc: dict, layer_id: str | None):
     """El nodo raster visible y sin bloquear más alto de la capa (sin entrar en grupos)."""
     lay = VM.find(doc, layer_id)[0] if layer_id else None
@@ -67,6 +76,7 @@ class RasterTool:
         self.brushes = {k: dict(v) for k, v in DB.BASIC.items()}
         self.color = "#05070F"
         self.erase = False          # modo borrador de la herramienta (además de la punta trasera del lápiz)
+        self.mask_mode = False      # pintar en la máscara de pintura de lo elegido o de la capa activa
         self.d = None               # trazo en curso
         self.below = self.above = None
 
@@ -103,19 +113,31 @@ class RasterTool:
         erase = self.erase or s.eraser
         c = cv.brush_color()
         self.color = c if isinstance(c, str) else self.color   # con degradado en el relleno: el último plano
-        tx = cv.begin("Borrar píxeles" if erase else "Pintar")
-        node = top_raster(cv.doc, cv.active_layer)
-        if node is None:
-            if erase:
-                tx.cancel()
-                cv.message.emit("No hay pintura en la capa activa")
+        if self.mask_mode:
+            owner = mask_owner(cv.doc, cv.sel, cv.active_layer)
+            if owner is None:
+                cv.message.emit("Lo elegido (o la capa activa) no tiene máscara de pintura")
                 return False
-            node = self._new_node(tx, wx, wy)
-        m = VG.world_matrix(cv.doc, node["id"])
+            tx = cv.begin("Borrar en la máscara" if erase else "Pintar en la máscara")
+            node = owner["mask"]
+            m = VG.mul(VG.world_matrix(cv.doc, owner["id"]), node.get("transform", VM.IDENTITY))
+            color = "#000000"
+        else:
+            tx = cv.begin("Borrar píxeles" if erase else "Pintar")
+            node = top_raster(cv.doc, cv.active_layer)
+            if node is None:
+                if erase:
+                    tx.cancel()
+                    cv.message.emit("No hay pintura en la capa activa")
+                    return False
+                node = self._new_node(tx, wx, wy)
+            owner = node
+            m = VG.world_matrix(cv.doc, node["id"])
+            color = self.color
         brush = dict(self.brush)   # tamaño en píxeles del nodo (como en cualquier programa de pintura)
-        self.d = {"tx": tx, "node": node, "m": m, "stroke": VRA.begin(node, brush, self.color, erase),
-                  "stab": Stabilizer(int(brush.get("stab", 0)))}
-        self._cache_parts(node["id"])
+        self.d = {"tx": tx, "node": node, "owner": owner, "m": m,
+                  "stroke": VRA.begin(node, brush, color, erase), "stab": Stabilizer(int(brush.get("stab", 0)))}
+        self._cache_parts(owner["id"])
         self.move(wx, wy, s)
         return True
 
@@ -179,8 +201,11 @@ class RasterTool:
     def _cache_parts(self, nid: str) -> None:
         cv = self.cv
         order = leaf_order(cv.doc)
-        i = order.index(nid) if nid in order else len(order)
-        before, after = set(order[:i]), set(order[i + 1:])
+        own = VM.find(cv.doc, nid)[0]
+        mine = {x["id"] for x, _, _ in VM.walk(own)} if own is not None else {nid}  # un grupo o capa: sus hojas
+        idx = [k for k, x in enumerate(order) if x in mine]
+        i0, i1 = (idx[0], idx[-1]) if idx else (len(order), len(order) - 1)
+        before, after = set(order[:i0]), set(order[i1 + 1:])
         dpr = cv.devicePixelRatioF()
         size = (round(cv.width() * dpr), round(cv.height() * dpr))
 
@@ -210,11 +235,12 @@ class RasterTool:
         p.drawPixmap(0, 0, self.below)
         p.save()
         p.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform)
-        p.setTransform(VR.qtransform(VG.mul(cv.view(), d["m"])))
-        op = float(d["node"].get("opacity", 1.0))
-        for a in VM.parent_chain(cv.doc, d["node"]["id"]):   # opacidad de los grupos que lo contienen
+        own = d["owner"]
+        p.setTransform(VR.qtransform(VG.mul(cv.view(), VG.parent_matrix(cv.doc, own["id"]))))
+        op = 1.0
+        for a in VM.parent_chain(cv.doc, own["id"]):   # opacidad de los grupos que lo contienen
             op *= float(a.get("opacity", 1.0))
-        VRA.paint(p, d["node"], op)
+        VR.paint_node(p, own, op)   # con su fusión y su máscara
         p.restore()
         p.drawPixmap(0, 0, self.above)
         return True

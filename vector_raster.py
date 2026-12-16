@@ -77,10 +77,22 @@ _PIXELS: dict[str, Pixels] = {}
 
 
 def pixels(n: dict) -> Pixels:
-    """Los píxeles del nodo (se leen del disco la primera vez)."""
+    """Los píxeles del nodo (se leen del disco la primera vez).
+
+    `n["pix_of"]` = de qué nodo son los píxeles: una copia (duplicar, pegar, portapapeles propio) lleva el id del
+    original y la primera vez copia sus teselas en memoria (aunque el original aún no se haya guardado)."""
     p = _PIXELS.get(n["id"])
     if p is None:
-        p = _PIXELS[n["id"]] = Pixels(n.get("src", ""))
+        src_id = n.get("pix_of")
+        orig = _PIXELS.get(src_id) if src_id and src_id != n["id"] else None
+        if orig is not None:
+            p = Pixels()
+            p.surface.tiles = {k: t.copy() for k, t in orig.surface.tiles.items()}
+            p.touch(list(p.surface.tiles))
+        else:
+            p = Pixels(n.get("src", ""))
+        _PIXELS[n["id"]] = p
+        n["pix_of"] = n["id"]
     return p
 
 
@@ -98,7 +110,29 @@ def adopt(n: dict, surface: DR.TileSurface) -> None:
     p.surface = surface
     p.touch(list(surface.tiles))
     _PIXELS[n["id"]] = p
+    n["pix_of"] = n["id"]
     n["bounds"] = _bounds(surface)
+
+
+def from_rgba(n: dict, rgba: np.ndarray, x0: int = 0, y0: int = 0) -> None:
+    """Pone una imagen RGBA (alfa normal, uint8) como píxeles del nodo, con su esquina en el píxel (x0, y0)."""
+    a = rgba[..., 3:4].astype(np.float32) / 255.0
+    pm = np.concatenate([np.rint(rgba[..., :3].astype(np.float32) * a), rgba[..., 3:4]], -1).astype(np.uint8)
+    surf = DR.TileSurface()
+    h, w = pm.shape[:2]
+    for ty in range(y0 // DR.TILE, (y0 + h - 1) // DR.TILE + 1):
+        for tx in range(x0 // DR.TILE, (x0 + w - 1) // DR.TILE + 1):
+            X, Y = tx * DR.TILE, ty * DR.TILE
+            sx0, sy0 = max(X, x0), max(Y, y0)
+            sx1, sy1 = min(X + DR.TILE, x0 + w), min(Y + DR.TILE, y0 + h)
+            if sx1 <= sx0 or sy1 <= sy0:
+                continue
+            part = pm[sy0 - y0:sy1 - y0, sx0 - x0:sx1 - x0]
+            if not part[..., 3].any():
+                continue
+            t = surf.tile((tx, ty), create=True)
+            t[sy0 - Y:sy1 - Y, sx0 - X:sx1 - X] = part
+    adopt(n, surf)
 
 
 # ------------------------------------------------------------------ coordenadas
@@ -257,6 +291,9 @@ def raster_nodes(doc: dict):
     def rec(n):
         if n.get("type") == "raster":
             out.append(n)
+        mk = n.get("mask")
+        if isinstance(mk, dict) and mk.get("type") == "raster":   # máscaras de pintura (vector_layer_ops)
+            out.append(mk)
         for c in n.get("children", ()):
             rec(c)
     rec(doc["root"])

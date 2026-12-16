@@ -624,6 +624,14 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   tableta por `draw/qt_input.py`, `Stabilizer` en `draw/stabilize.py` y giro de la vista
   (`VectorCanvas.rotation`, Ctrl+Alt+←/→/0; mesas, cuadrícula y guías en el plano con `_flat_painter`; sin reglas
   con giro). Detalle en §17 del documento. Pruebas en `tests/test_vector_raster.py`.
+  Fase 2 (motor hecho, sin interfaz): `vector_compose.py` (grupos y capas aislados con opacidad < 1, fusión o
+  máscara —también en los documentos de antes—; 16 modos `blend`, los no separables con `edits_adjust.blend`;
+  `mask` = nodo forma o raster en coordenadas del nodo, `invert`; `clip` = recortar a la base, también entre capas;
+  en PDF/impresora sin capas aparte: máscaras y recortes de forma como trazado de recorte) y
+  `vector_layer_ops.py` (sin Qt, con deshacer: `set_blend`, `set_clip`, `set_lock_alpha`, `add_paint_mask`,
+  `mask_from_shape`, …; `RasterTool.mask_mode` pinta en la máscara). Raster: duplicar/pegar sin guardar copia los
+  píxeles (`pix_of`), el SVG con `data-pf-type="raster"` se reabre como raster (`VRA.from_rgba`). §18 del documento.
+  Pruebas en `tests/test_vector_compose.py`.
   `celebration/profiles.py` + `assets/celebration/perfiles/*.json` (boda, bautizo, comunión, cumpleaños,
   quinceañera y general como datos; los del usuario en `celebration\perfiles` mandan por id; «Guardar como perfil»
   desde un proyecto), `celebration/store.py` (`ProjectStore`; duplicar no copia consentimientos ni `privado/`) y

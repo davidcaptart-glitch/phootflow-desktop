@@ -103,8 +103,9 @@ class TestRaster(unittest.TestCase):
         self.assertEqual(tuple(img[img.shape[0] // 2, img.shape[1] // 2]), (0, 255, 0, 255))
 
     def test_qt_paint(self):
-        from PySide6.QtGui import QGuiApplication, QImage, QPainter, QTransform
-        QGuiApplication.instance() or QGuiApplication([])
+        from PySide6.QtGui import QImage, QPainter, QTransform
+        from PySide6.QtWidgets import QApplication
+        QApplication.instance() or QApplication([])
         n = VRA.make(0, 0, 300, 300)
         stroke(n, [(20, 40), (280, 40)], {"size": 20, "hardness": 1}, "#FF0000")
         img = QImage(300, 300, QImage.Format_ARGB32_Premultiplied)

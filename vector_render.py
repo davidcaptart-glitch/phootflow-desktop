@@ -261,19 +261,36 @@ def paint_node(p: QPainter, n: dict, opacity: float = 1.0, skip: set | None = No
     op = opacity * float(n.get("opacity", 1.0))
     if op <= 0.001:
         return
+    import vector_compose as VCP
+    vec_mask = False
+    if VCP.needs_layer(n, opacity):  # grupo aislado, fusión no separable o máscara: en una imagen aparte
+        if not VCP.is_raster_device(p) and (not n.get("mask") or n["mask"].get("type") in VCP.VECTOR_SHAPES):
+            vec_mask = True   # PDF/impresora: sin capa aparte (seguiría siendo vector); máscara = recorte
+        elif VCP.paint_isolated(p, n, opacity, lambda q: _paint_content(q, n, 1.0, skip)):
+            return
     p.save()
     p.setTransform(qtransform(n.get("transform", VM.IDENTITY)), True)
+    if vec_mask:
+        VCP.vector_clip(p, n)
+    b = VCP.blend_of(n)
+    if b != "normal" and n.get("type") != "group":
+        p.setCompositionMode(VCP.QT_MODES.get(b, QPainter.CompositionMode_SourceOver))
+    _paint_content(p, n, op, skip)
+    p.restore()
+
+
+def _paint_content(p: QPainter, n: dict, op: float, skip: set | None) -> None:
+    """Lo que dibuja el nodo, con su matriz ya puesta en `p` y la opacidad acumulada `op`."""
     t = n.get("type")
     if t == "group":
-        for c in n.get("children", ()):
-            paint_node(p, c, op, skip)
+        import vector_compose as VCP
+        VCP.paint_children(p, n.get("children", ()), op, skip, paint_node)
         if n.get("symmetry"):  # simetría en vivo: las copias se pintan, no son nodos (vector_symmetry)
             import vector_symmetry as VSY
             for m in VSY.transforms(n["symmetry"]):
                 p.save()
                 p.setTransform(qtransform(m), True)
-                for c in n.get("children", ()):
-                    paint_node(p, c, op, skip)
+                VCP.paint_children(p, n.get("children", ()), op, skip, paint_node)
                 p.restore()
     elif t == "raster":
         import vector_raster as VRA
@@ -298,12 +315,11 @@ def paint_node(p: QPainter, n: dict, opacity: float = 1.0, skip: set | None = No
             p.fillPath(path, paint_brush(st["fill"], box))
         if st.get("stroke") and st.get("stroke_w", 1.0) > 0:
             p.strokePath(path, stroke_pen(st, box=box))
-    p.restore()
 
 
 def paint_document(p: QPainter, doc: dict, skip: set | None = None) -> None:
-    for lay in VM.layers(doc):
-        paint_node(p, lay, 1.0, skip)
+    import vector_compose as VCP
+    VCP.paint_children(p, VM.layers(doc), 1.0, skip, paint_node)  # una capa también puede recortar a la de debajo
 
 
 def render_image(doc: dict, artboard: int | None = 0, scale: float = 1.0, transparent: bool = False) -> QImage:

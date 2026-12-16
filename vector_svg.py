@@ -868,7 +868,7 @@ class _Importer:
             return None
         if node is None:
             return None
-        if node.get("type") not in ("group", "image"):
+        if node.get("type") not in ("group", "image", "raster"):
             self._resolve(node)
         if el.get("id") and node.get("name") in ("", VM.TYPE_NAMES.get(node["type"])):
             node["name"] = el.get("data-name") or el.get("id")
@@ -898,6 +898,10 @@ class _Importer:
         href = el.get(f"{{{XLINK}}}href") or el.get("href") or ""
         if not href:
             return None
+        if el.get("data-pf-type") == "raster" and href.startswith("data:image/png;base64,"):
+            n = _raster_from_png(href, el)   # pintura de PhootFlow: vuelve a ser pintable
+            if n is not None:
+                return n
         if not href.startswith("data:"):
             if href.startswith("file:"):
                 href = href[5:].lstrip("/")
@@ -1091,3 +1095,26 @@ def open_svg_as_document(path: str) -> tuple[dict, ImportReport]:
     doc = VM.new_document(rep.width or 1080, rep.height or 1080, os.path.splitext(os.path.basename(path))[0])
     doc["root"]["children"] = import_layers(g) or [VM.group(name="Capa 1", layer=True)]
     return VM.normalize(doc), rep
+
+
+def _raster_from_png(href: str, el):
+    """<image data-pf-type="raster"> con el PNG incrustado -> nodo raster con esos píxeles."""
+    import cv2
+    import numpy as np
+
+    import vector_raster as VRA
+    try:
+        data = np.frombuffer(base64.b64decode(href.split(",", 1)[1]), np.uint8)
+        img = cv2.imdecode(data, cv2.IMREAD_UNCHANGED)
+    except (ValueError, IndexError):
+        return None
+    if img is None or img.ndim != 3:
+        return None
+    if img.shape[2] == 3:
+        img = np.concatenate([img, np.full(img.shape[:2] + (1,), 255, np.uint8)], -1)
+    rgba = img[..., [2, 1, 0, 3]]
+    h, w = rgba.shape[:2]
+    W = length(el.get("width"), default=w)
+    n = VRA.make(length(el.get("x")), length(el.get("y")), w, h, scale=(W / w) if w else 1.0)
+    VRA.from_rgba(n, rgba)
+    return n

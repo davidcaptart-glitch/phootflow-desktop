@@ -487,3 +487,19 @@ Pintura de píxeles dentro de VECTOR, sin workspace propio todavía:
 
 Pendiente: pegar pintura de un nodo nunca guardado entre documentos (llega vacía), reabrir el SVG exportado como
 raster, modos de fusión y aislamiento de grupos (fase 2), y la prueba con tabletas reales.
+
+## 18. Fase 2: en curso (15-12-2026)
+
+Hecho (motor, sin interfaz todavía; la interfaz la coordina la sesión de diseño de Vector):
+- `vector_compose.py`: grupos aislados (opacidad < 1, fusión o máscara → imagen aparte del tamaño de su caja,
+  también en documentos existentes), 16 modos de fusión (12 con QPainter, tono/saturación/color/luminosidad con
+  `edits_adjust.blend`), máscara `mask` (forma o raster; `invert`), recorte `clip` a la base (también entre capas).
+  En PDF/impresora no hay capas aparte: máscaras y recortes de forma son trazados de recorte (sigue siendo vector).
+- `vector_layer_ops.py` (sin Qt, con deshacer): `set_blend`, `set_clip`, `set_lock_alpha`, `add_paint_mask`,
+  `mask_from_shape`, `remove_mask`, `invert_mask`, `set_mask_visible`. `RasterTool.mask_mode` pinta en la máscara.
+- Raster en las operaciones: duplicar/pegar sin guardar copia los píxeles (`pix_of`); el SVG exportado vuelve a
+  abrirse como raster (`data-pf-type="raster"`).
+- Pruebas: `tests/test_vector_compose.py`.
+
+Falta: registrar el workspace (ya está planificado en `workspaces/catalog.py`; el derecho espera la decisión de
+PF-CRV), interfaz (fusión, recorte, máscara en Capas), color, `.pfvector` 2 y `doc_store`.
