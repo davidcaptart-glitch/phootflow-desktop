@@ -3214,6 +3214,7 @@ class GraphicsView(QWidget):
             "graphics.brand.apply_fonts": self.apply_brand,
             "graphics.brand.apply_palette": self.apply_current_palette,
             "graphics.brand.save_palette": self._brand_add_palette,
+            "graphics.brand.check": self.check_brand,
             **{f"graphics.textfx.{k}": (lambda k=k: self.apply_text_fx(k)) for k in TFX.FX},
             **{f"graphics.tool.{t}": (lambda t=t: self.set_tool(t))
                for t in ("select", "direct", "pen", "text", "rect", "ellipse", "hand", "zoom")},
@@ -3236,6 +3237,12 @@ class GraphicsView(QWidget):
             self.commit()
             self.build_props()
         return len(els)
+
+    def check_brand(self):
+        """«Comprobar marca» (G2): el diseño contra la marca activa (`graphics_brandcheck_ui`)."""
+        import graphics_brandcheck_ui as BCU
+        self._brand_check = BCU.open_dialog(self)
+        return self._brand_check
 
     def apply_current_palette(self):
         """La paleta elegida en el panel Marca o, si no hay ninguna elegida, la primera."""

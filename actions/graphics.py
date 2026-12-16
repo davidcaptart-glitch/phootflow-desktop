@@ -95,6 +95,8 @@ ACTIONS = [
     _doc("brand.apply_fonts", "Marca: aplicar sus fuentes a este diseño", keywords="tipografia titulos texto"),
     _doc("brand.apply_palette", "Marca: aplicar la paleta elegida (o la primera) a todo el diseño",
          keywords="colores estilo"),
+    _a("brand.check", "Marca: comprobar este diseño", kind="panel",
+       keywords="coherencia colores fuentes logotipo contraste revisar"),
     _a("brand.save_palette", "Marca: guardar los colores de este diseño como paleta", effect="disk",
        keywords="colores"),
     # Efectos de texto (a los textos elegidos; el panel Propiedades los ajusta)
