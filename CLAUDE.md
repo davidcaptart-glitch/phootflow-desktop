@@ -409,6 +409,10 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   pintarse (`render.py`, QtSvg sin ventana) o importarse. Trabajos en `%APPDATA%\PhootFlow\ia\vectorizar\<id>\`
   (job.json, input.png, raw.svg intacto, clean.svg, preview.png; caché por hash, limpieza a 14 días) y biblioteca en
   `ia\vectores\` (+ `flow_assets.Library` si se pasa). Pruebas en `tests/test_ai_vectorize.py`.
+  Batería (`ai_core/vectorize/battery.py`, sección 14): 10 imágenes sintéticas con su perfil (`SAMPLES`), `ssim`,
+  `vector_check` (mover, recolorear y editar nodos en VECTOR), memoria de pico, `run` (también una carpeta de
+  fotos del usuario, que no sale de su equipo) e informe `report_md`/`report_csv`; `python tools/bateria_vectorizar.py`
+  lo guarda en `%APPDATA%\PhootFlow\ia\bateria\<fecha>`. Umbrales de SSIM en `tests/test_vectorize_battery.py`.
   Diálogo común `vectorize_ui.py` (`convert_to_vector(parent, origen, módulo, acciones)` → (acción, job_id); perfiles,
   ajustes, antes/después con línea, rueda y «Lado a lado», progreso, cancelar; biblioteca/SVG/PNG los resuelve él).
   VECTOR: Archivo › «Convertir … en vector» (Ctrl+Mayús+T) con la imagen elegida o una del disco;

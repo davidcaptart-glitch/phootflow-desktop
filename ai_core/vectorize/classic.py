@@ -36,6 +36,14 @@ def _lab(hexcol: str) -> np.ndarray:
     return cv2.cvtColor(c, cv2.COLOR_RGB2LAB)[0, 0].astype(np.float32) * np.array([100 / 255, 1, 1], np.float32)
 
 
+def _clear_border(alpha: np.ndarray) -> bool:
+    """True si el borde de la imagen es sobre todo transparente (no hay un fondo pintado que quitar)."""
+    h, w = alpha.shape[:2]
+    b = max(1, min(h, w) // 50)
+    edge = np.concatenate([alpha[:b].ravel(), alpha[-b:].ravel(), alpha[:, :b].ravel(), alpha[:, -b:].ravel()])
+    return float((edge <= 127).mean()) > 0.5
+
+
 def merge_close_colors(vec: dict, max_de: float) -> tuple[dict, int]:
     """Las capas de `vectorize` son acumuladas (cada una contiene las de encima): quitar una capa pinta su zona
     con el color de la de debajo. Se quita la que se parezca a la de debajo menos de `max_de` (ΔE76 en Lab)."""
@@ -206,8 +214,11 @@ class ClassicProvider:
             if alpha is not None:
                 src = np.dstack([src, alpha])
             progress(0.3, "Separando colores")
+            drop = bool(p.get("drop_bg", False))
+            if drop and alpha is not None and _clear_border(alpha):
+                drop = False   # el fondo ya es transparente: quitar «el fondo» se llevaría el color más grande
             vec = G.vectorize(src, mode="color", colors=int(p.get("colors", 8)), detail=detail,
-                              drop_bg=bool(p.get("drop_bg", False)), curves=bool(p.get("curves", True)),
+                              drop_bg=drop, curves=bool(p.get("curves", True)),
                               max_side=side)
             _check(cancel)
             if p.get("outline"):

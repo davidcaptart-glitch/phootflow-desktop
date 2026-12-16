@@ -374,3 +374,18 @@ recolorear y editar nodos»).
   logo del disco pasa por el diálogo común con el perfil «Logo o icono» (quita el fondo, para estampar) y, con
   «Colocar en la prenda», el SVG se guarda en la biblioteca de vectores de AI Core y entra como capa de imagen en
   la pieza (`fashion_design.import_asset` lo copia al proyecto). Con esto la fase 3 llega a los siete módulos.
+- **16-12-2026, fase 2 cerrada: batería de la sección 14.** `ai_core/vectorize/battery.py` dibuja 10 imágenes
+  sintéticas (logo sencillo y complejo, icono, dibujo a línea, ilustración plana, texto, transparencia, dibujo
+  animado, silueta y degradados con ruido) y mide cada conversión: SSIM en gris a 256 px, parecido ΔE, trazados,
+  nodos, colores, bytes, segundos, memoria de pico (`tracemalloc`) y si VECTOR puede moverla, recolorearla y editar
+  sus nodos. `tools/bateria_vectorizar.py` la pasa (o una carpeta de fotos de David, que se quedan en su equipo) y
+  guarda informe y resultados en `%APPDATA%\PhootFlow\ia\bateria\<fecha>`. Resultado con el Clásico, cada imagen
+  con su perfil: **10/10 convertidas y editables en VECTOR, SSIM medio 0,928, 4 s en total** (la más lenta,
+  «Degradados y ruido» con Máximo detalle: 1 s, 8 890 nodos, 291 KB). Lo que enseñó:
+  - **Arreglado**: con transparencia, «Logo o icono» tomaba el color más grande por fondo y lo quitaba (el logo
+    perdía el naranja; SSIM 0,89 → 0,98). Si el borde es transparente ya no se quita nada (`classic._clear_border`).
+  - La silueta sin modelo de personas (GrabCut) muerde un poco los bordes; su SSIM (0,66) es bajo a propósito: el
+    fondo texturado pasa a blanco.
+  - En fotos con degradados el Clásico hace escalones de color y SVG grandes: es lo que la fase 4 tiene que mejorar.
+  Los umbrales de SSIM por imagen quedan en `tests/test_vectorize_battery.py` (lo medido menos ~0,04).
+
