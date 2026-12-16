@@ -1,10 +1,10 @@
 # NIGHTLIFE STUDIO — auditoría y arquitectura
 
-Estado: **fase 0 aprobada (15/12/2026), N1, N2 y N3 hechas**. N1: registro del workspace con su derecho y su fila del catálogo
+Estado: **fase 0 aprobada (15/12/2026), N1, N2, N3 y N4 hechas**. N1: registro del workspace con su derecho y su fila del catálogo
 (WS-NIGHTLIFE: complemento de PF-PHO, incluido en PF-ALL, en el catálogo v1 y la migración 003 sin desplegar),
 eventos nocturnos (`.pfnight`) con sesiones de Events enlazadas e importación de fotos por copia, y la ventana del
 workspace (Panel, Evento, Fotos). N2: `night_fx` (grano común y efectos de película y óptica en Studio, §5b). N3: flash simulado, recuperación
-selectiva de luces, texturas y looks nocturnos (§5c).
+selectiva de luces, texturas y looks nocturnos (§5c). N4: atmósfera y movimiento como capas de Edits (§5d).
 
 Specialized Workspace para discotecas, clubs, conciertos, festivales y eventos nocturnos. No es un entorno: es
 una capa de flujo de trabajo sobre EVENTS, STUDIO y EDITS (y FLOW y GRAPHICS cuando la licencia los tiene).
@@ -155,6 +155,35 @@ con el `ProjectStore` común: versiones, papelera, autoguardado y recuperación 
 - Coste a 26 MP (exportar): flash ≈ 3,8 s, recuperar ≈ 3,7 s, texturas 1,8–6 s; en la vista de 2048 px, una
   fracción.
 
+## 5d. Atmósfera y movimiento (N4)
+
+Lo que se **añade** a la foto (luz que no estaba, movimiento) va en **capas de Edits**, no en el revelado de
+Studio: se ven, se ocultan, llevan máscara y opacidad de capa y se deshacen como cualquier otra. Motor sin Qt
+`night_atmos.py`; páginas de propiedades y menús en `night_atmos_ui.py`; enganche puntual en `edits_engine`
+(tipos `atmosphere` y `motion` en `KINDS` y `PIXEL_ORDER`, valores de `new_layer`, `apply_pixel_layer`) y en
+`edits.py` (`NAU.build`, `NAU.load`, `NAU.fill_menu` en Capa › Nueva capa y en el botón ＋).
+
+- Todo en luz lineal (tablas de 65 536 valores para sRGB ↔ lineal, error < 2·10⁻⁵) y vuelta a sRGB; los campos
+  de luz se calculan a ≤ 2048 px (`WORK_SIDE`) o ≤ 1024 px (`SOFT_SIDE`, humo y resplandores) y se amplían.
+- **Protección**: `protect` (0..100) × el sujeto (`bokeh.subject_lowres`) y, con `faces` (por defecto sí), las caras de
+  YuNet (`engine.faces_raw_shared`, elipses) siempre. La protección se aplica al campo de luz (un canal) antes de
+  sumarlo: lo protegido queda como estaba.
+- **Atmósfera** (`atmo`): `laser` (haces desde un emisor `x`, `y`, `angle`, `spread`, `count`, grosor `size`, color;
+  cada haz es una línea dibujada por tramos que se apaga con la distancia y se desenfoca —mismo perfil gaussiano
+  que la distancia a la recta—, con núcleo blanco y punteado por el humo), `neon` (solo desde luces saturadas y
+  brillantes: resplandor a varias escalas + baño de color; una imagen gris no cambia), `haze` (humo o niebla con
+  `fbm`, más denso lejos del sujeto con `bokeh.depth_map` y teñido por las luces de la escena; baja el contraste) y
+  `spot` (conos de foco con su caída). 8 looks en `PRESETS` (verde de club, rojo cruzado, azul desde el escenario,
+  neón que desborda, humo de pista, niebla cálida de concierto, focos blancos, focos de colores); cada tipo dice qué
+  reguladores usa (`ATMOS_CTRLS`) y la página solo enseña esos.
+- **Movimiento** (`motion`): `zoom` (explosión hacia `x`, `y`), `drag` (arrastre de cámara con el flash: fondo
+  barrido y las luces largas también por encima del sujeto, que queda nítido), `trails` (estelas de las luces por
+  encima de `threshold`, máscara por el canal más alto: conservan su color), `ghosts` (copias del sujeto detrás de
+  la dirección del movimiento, la cara nunca) y `burst` (ráfaga: otras fotos alineadas con `stack.align` y
+  combinadas en media o aclarar, `burst_blend`; caché de los fotogramas alineados; las que no se alinean se saltan).
+- Coste a 26 MP (exportar): atmósfera 3–5 s, movimiento 4–8 s; en la vista de Edits, menos de 1 s.
+- Pendiente de N6/N7: proponer la atmósfera desde la página «Look nocturno» del workspace; en Events, por ahora no.
+
 ## 6. Roadmap
 
 | Fase | Contenido | Estado |
@@ -162,7 +191,7 @@ con el `ProjectStore` común: versiones, papelera, autoguardado y recuperación 
 | N1 | Registro, derecho, catálogo v1 + 003; eventos, sesiones (`photo_sessions`), importación; Panel, Evento y Fotos; 18 pruebas en `tests/test_nightlife.py` y bloque del selftest | **Hecha** |
 | N2 | `night_fx`: grano orgánico (tamaño, racimos, luminancia/color, respuesta en sombras/medios/luces, por máscara), halation, bloom, aberración cromática, película caducada; los tres granos unificados e idénticos; sección «Grano y película» de Studio; 20 pruebas en `tests/test_night_fx.py` | **Hecha** |
 | N3 | Flash simulado (directo, frontal, lateral, rebotado, sobreflash, compacta, snapshot; caída con la máscara de persona y `depth_map`), recuperación selectiva de luces; 8 texturas, 12 colores, 15 presets (`night_looks`); en Studio; 33 pruebas en `tests/test_night_fx.py` | **Hecha** |
-| N4 | Atmósfera (capas de Edits: láser, neón, niebla/humo, focos) y movimiento (zoom, arrastre, estelas, fantasmas, ráfaga alineada) protegiendo caras | — |
+| N4 | Atmósfera (capas de Edits: láser, neón, niebla/humo, focos; 8 looks) y movimiento (zoom, arrastre, estelas, fantasmas, ráfaga alineada) protegiendo sujeto y caras (`night_atmos`, `night_atmos_ui`); 21 pruebas en `tests/test_night_atmos.py` | **Hecha** |
 | N5 | Descarte nocturno técnico/creativo, control de calidad, presets de concierto por género | — |
 | N6 | Asistente: CLIP (escenario, DJ, público, club), similares, propuestas de look con intensidad, variantes. Nada generativo | — |
 | N7 | Galerías y entrega: marcas de agua, perfiles de entrega (promotor, sala, artista), por artista con Personas, Drive directo con PF-PHO y Flow si está | — |

@@ -944,6 +944,12 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   12 `COLORS` y 15 `PRESETS` como ajustes parciales de Studio, combinables por `GROUPS` (cada grupo que trae va
   completo, `group_values`; nunca exposición, recorte, valoración ni máscaras); en Studio, grupos «Noche» y «Noche ·
   Color» de presets y controles en la sección «Flash, grano y película».
+  Fase N4: atmósfera y movimiento como **capas de Edits** (`night_atmos.py` sin Qt + `night_atmos_ui.py`; tipos
+  `atmosphere` y `motion` en `EE.KINDS`/`PIXEL_ORDER`, Capa › Nueva capa y ＋): láser, neón (solo desde luces
+  saturadas), humo/niebla (más lejos del sujeto con `depth_map`) y focos, con 8 `PRESETS`; zoom, arrastre, estelas
+  (conservan el color de la luz), fantasmas y ráfaga alineada (`stack.align`). En lineal con tablas sRGB; campos a
+  ≤ 2048/1024 px; `protect` × sujeto y caras de YuNet (`faces`) protegidas aplicando la protección al campo de luz.
+  Pruebas en `tests/test_night_atmos.py`.
 - `engraving/` — **ENGRAVING STUDIO** (WS-ENGRAVING, `vendible = false`, sin compatibles ni inclusión en PF-ALL hasta
   que David lo apruebe: con un token v2 no se entra; con el v1, sí). Grabado y marcaje láser sobre Vector; máquina de
   referencia: **láser de diodo GRBL**. Auditoría, decisiones y fases en `docs/engraving_studio_arquitectura.md`.

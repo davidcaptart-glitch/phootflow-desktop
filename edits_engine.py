@@ -30,6 +30,10 @@ resolución (vista de 2048 px o exportación a tamaño completo):
                color o pop art; amount, detail. Como cualquier capa, admite máscara y opacidad.
   "speed"      velocidad (bokeh.speed): sujeto nítido y el resto barrido con estela; amount, auto, angle, trail,
                detect = auto | person | object.
+  "atmosphere" atmósfera nocturna (night_atmos): atmo = laser | neon | haze | spot, amount, color, x, y, angle,
+               spread, count, size, density, seed; protect (personas, 0..100) y faces: nunca cae sobre las caras.
+  "motion"     movimiento nocturno (night_atmos): motion = zoom | drag | trails | ghosts | burst, amount, x, y,
+               angle, count, threshold, protect, faces; burst = otras fotos de la ráfaga en `paths`, alineadas.
   "group"      grupo de capas: las capas con "parent": id del grupo se componen juntas y el grupo les aplica su
                visibilidad, opacidad, modo de fusión y máscara. En la lista, el grupo va encima de sus capas.
   Una capa de ajuste, imagen o pintura con "clip": True se recorta a la imagen o pintura de debajo (máscara de
@@ -62,7 +66,8 @@ DOC_VERSION = 1
 KINDS = {"liquify": "Licuar", "retouch": "Retoque", "skin": "Piel", "light": "Ojos y luz", "portrait": "Retrato",
          "background": "Fondo", "text": "Texto", "logo": "Logo", "image": "Imagen", "adjust": "Ajuste",
          "paint": "Pintura", "group": "Grupo", "rays": "Rayos de luz", "particles": "Partículas",
-         "artistic": "Filtro artístico", "speed": "Velocidad", "enhance": "Mejorar con IA"}
+         "artistic": "Filtro artístico", "speed": "Velocidad", "enhance": "Mejorar con IA",
+         "atmosphere": "Atmósfera", "motion": "Movimiento"}
 OVERLAY = ("text", "logo")
 CLIPPABLE = ("adjust", "image", "paint")  # lo que puede ir recortado a una imagen o pintura
 CLIP_BASES = ("image", "paint")  # capas con píxeles propios: base de una máscara de recorte
@@ -70,7 +75,7 @@ IMAGE_EXT = tuple(sorted(E.IMG_EXT))  # JPEG, PNG, TIFF, WebP, BMP, AVIF y HEIF 
 CUTS = {"none": "No quitar el fondo", "color": "Logo o fondo liso (por color)",
         "object": "Objeto o producto (automático)", "person": "Persona (IA)"}
 PIXEL_ORDER = ("liquify", "retouch", "enhance", "skin", "light", "portrait", "background", "adjust", "artistic", "image", "paint",
-               "rays", "particles", "speed", "group")
+               "rays", "particles", "speed", "atmosphere", "motion", "group")
 # efectos de capa (imagen y pintura). Tamaños y distancias en % del lado largo; ángulos en grados
 FX_DEFAULTS = {"shadow": {"on": False, "color": "#000000", "opacity": 60, "angle": 120, "distance": 1.0,
                           "size": 1.5},
@@ -126,7 +131,9 @@ def new_layer(kind: str, **kw) -> dict:
          "particles": dict(p=_fx().particle_defaults("snow")),
          "artistic": dict(art="watercolor", amount=100.0, detail=50.0),
          "speed": dict(amount=50.0, auto=True, angle=0.0, trail=50.0, detect="auto"),
-         "enhance": dict(detail=True, faces=True, light=False, amount=60.0)}[kind]
+         "enhance": dict(detail=True, faces=True, light=False, amount=60.0),
+         "atmosphere": _night().atmos_defaults(),
+         "motion": _night().motion_defaults()}[kind]
     p.update(kw)
     lay = {"id": uuid.uuid4().hex[:8], "kind": kind, "name": KINDS[kind], "visible": True, "opacity": 100,
            "blend": "normal", **p}
@@ -1575,6 +1582,7 @@ def _layer_active(l: dict) -> bool:
             "particles": float((l.get("p") or {}).get("density", 0)) > 0,
             "artistic": bool(l.get("art")) and float(l.get("amount", 0)) > 0,
             "speed": float(l.get("amount", 0)) > 0,
+            "atmosphere": float(l.get("amount", 0)) > 0, "motion": float(l.get("amount", 0)) > 0,
             "enhance": float(l.get("amount", 0)) > 0 and any(l.get(x) for x in ("detail", "faces", "light")),
             }.get(k, False)
 
@@ -1971,6 +1979,11 @@ def _fx():
     return FX
 
 
+def _night():
+    import night_atmos as NA
+    return NA
+
+
 def apply_particles(img: np.ndarray, lay: dict, frame=None) -> np.ndarray:
     """Partículas en el encuadre (frame = x, y, w, h de la foto recortada dentro de la imagen sin recortar)."""
     FX = _fx()
@@ -2009,6 +2022,10 @@ def apply_pixel_layer(img: np.ndarray, lay: dict, key: str = "", frame=None):
         import bokeh as BK
         out = BK.speed(img, float(lay.get("amount", 50)), None if lay.get("auto", True) else float(lay.get("angle", 0)),
                        float(lay.get("trail", 50)), lay.get("detect", "auto"), key)
+    elif k == "atmosphere":  # láser, neón, humo, focos (NIGHTLIFE, night_atmos): nunca sobre las caras
+        out = _night().atmosphere(img, lay, key)
+    elif k == "motion":  # zoom, arrastre, estelas, fantasmas, ráfaga (night_atmos): sujeto y caras nítidos
+        out = _night().motion(img, lay, key)
     elif k == "enhance":  # Mejorar con IA (fx_engine.enhance): enfocar y limpiar, caras y aclarar
         out = E.enhance_photo(np.clip(img, 0, 1).astype(np.float32),
                               {x: lay.get(x) for x in ("detail", "faces", "light", "amount")})

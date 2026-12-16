@@ -979,6 +979,7 @@ class EditsView(QWidget):
         self._act(new, "Filtro artístico (acuarela, óleo, cómic…)", lambda: self.add_layer("artistic"))
         self._act(new, "Mejorar con IA (enfocar, ruido, caras)", self.add_enhance_layer)
         self._act(new, "Velocidad (barrido)", lambda: self.add_layer("speed"))
+        __import__("night_atmos_ui").fill_menu(self, new)
         self._act(new, "Doble exposición…", self.double_exposure)
         self._act(new, "Convertir en vector (ilustración)…", self.convert_to_vector)
         adj = c.addMenu("Nueva capa de ajuste")
@@ -1377,6 +1378,7 @@ class EditsView(QWidget):
         mnew.addAction("Filtro artístico (acuarela, óleo, cómic…)", lambda: self.add_layer("artistic"))
         mnew.addAction("Mejorar con IA (enfocar, ruido, caras)", self.add_enhance_layer)
         mnew.addAction("Velocidad (barrido)", lambda: self.add_layer("speed"))
+        __import__("night_atmos_ui").fill_menu(self, mnew)
         mnew.addAction("Doble exposición…", self.double_exposure)
         mnew.addAction("Grupo (con las capas elegidas)", self.group_layers)
         mnew.addSeparator()
@@ -1755,6 +1757,9 @@ class EditsView(QWidget):
             self.speed_w[key] = sr
         lay.addWidget(self._label("El sujeto queda nítido y el resto se barre en la dirección del movimiento, con "
                                   "una estela suave detrás. Pinta su máscara (Mayús+B) para afinar."))
+
+        import night_atmos_ui as NAU  # NIGHTLIFE: capas de atmósfera y movimiento
+        NAU.build(self, page)
 
         self.fx_box = self._build_fx_box()
         self.prop_lay.addWidget(self.fx_box)
@@ -2684,7 +2689,8 @@ class EditsView(QWidget):
                    "rays": "Rayos de luz", "portrait": "Retrato (IA)",
                    "particles": FX.PARTICLES.get((l.get("p") or {}).get("kind"), "Partículas"),
                    "artistic": FX.ARTISTIC.get(l.get("art"), "Filtro artístico"),
-                   "speed": "Velocidad (barrido)", "enhance": "Mejorar con IA"}.get(l["kind"], "")
+                   "speed": "Velocidad (barrido)", "enhance": "Mejorar con IA",
+                   "atmosphere": "Atmósfera nocturna", "motion": "Movimiento nocturno"}.get(l["kind"], "")
         if n:
             sub += " · " + _count(n, "trazo")
         if l.get("blend", "normal") != "normal":
@@ -2901,6 +2907,9 @@ class EditsView(QWidget):
             self.speed_auto.blockSignals(False)
             for key, sr in self.speed_w.items():
                 sr.set_value(lay.get(key, sr.neutral))
+        elif kind in ("atmosphere", "motion"):
+            import night_atmos_ui as NAU
+            NAU.load(self, lay)
         elif kind == "enhance":
             for key, c in self.enh_w.items():
                 c.blockSignals(True)
