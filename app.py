@@ -2893,40 +2893,39 @@ ENVS = (ENV_EVENTS, ENV_STUDIO, ENV_EDITS, ENV_GRAPHICS, ENV_VECTOR, ENV_FLOW, E
 
 
 class ModeDialog(QDialog):
-    """Al abrir una carpeta: ¿en qué entorno la usamos?"""
+    """Al abrir una carpeta: ¿dónde la trabajamos? El selector contextual (workspace_context_ui.ContextPicker)
+    recomienda un entorno, un workspace o un tipo de sesión de Events por lo que hay en la carpeta, y enseña los
+    demás que la licencia deja abrir. `choice` = lo que recibe `Shell.switch`; `target` = el destino elegido."""
 
-    def __init__(self, parent, folder: str):
+    def __init__(self, parent, folder: str, ent=None, saved: str = ""):
         super().__init__(parent)
+        import entitlements as EN
+        import workspace_context_ui as WCU
         self.setWindowTitle("Abrir carpeta")
         self.choice = ""
+        self.target = None
+        self.resize(720, 640)
         v = QVBoxLayout(self)
         v.setSpacing(12)
         t = QLabel(f"<b>{os.path.basename(os.path.normpath(folder))}</b>")
         t.setObjectName("h1")
-        sub = QLabel("¿Cómo quieres trabajar con esta carpeta? Puedes cambiar de entorno cuando quieras.")
+        sub = QLabel("¿Dónde quieres trabajar con esta carpeta? Las fotos no se copian: puedes cambiar de "
+                     "entorno o de espacio cuando quieras.")
         sub.setObjectName("muted")
         sub.setWordWrap(True)
         v.addWidget(t)
         v.addWidget(sub)
-        row = QHBoxLayout()
-        row.setSpacing(12)
-        for key, title, text in (
-                (ENV_EVENTS, "Events", "Edición automática de la sesión completa: selección, revelado uniforme, "
-                                       "formatos y exportación de cientos de fotos de una vez."),
-                (ENV_STUDIO, "Studio", "Edición foto a foto, como Lightroom: sliders de revelado, curva, color, "
-                                       "antes/después, presets y LUT."),
-                (ENV_EDITS, "Edits", "Retoque tipo Photoshop: corrector, tampón, relleno, piel, licuar, fondo, "
-                                     "texto y logo, por capas."),
-                (ENV_GRAPHICS, "Graphics", "Diseño como Canva e Illustrator: posts, flyers, invitaciones y "
-                                           "tarjetas con tus fotos; vectorizar y PDF para imprenta.")):
-            b = QPushButton(f"{title}\n\n{text}")
-            b.setObjectName("primary" if key == ENV_EVENTS else "")
-            b.setMinimumSize(250, 140)
-            b.setStyleSheet("QPushButton { text-align: left; padding: 14px; font-weight: 500; }")
-            b.setCursor(Qt.PointingHandCursor)
-            b.clicked.connect(lambda _, k=key: (setattr(self, "choice", k), self.accept()))
-            row.addWidget(b)
-        v.addLayout(row)
+        from workspace_context import profiles as WP
+        self.profile = None   # perfil de trabajo elegido (workspace_context.profiles), o None
+        self.picker = WCU.ContextPicker(folder, ent if ent is not None else EN.Entitlements(None), self,
+                                        saved=saved, store=WP.Store(CFG_DIR), rules_dir=CFG_DIR)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.NoFrame)
+        scroll.setWidget(self.picker)
+        v.addWidget(scroll, 1)
+        self.picker.chosen.connect(lambda _t: self._sync())
+        self.picker.activated.connect(lambda _t: self._open())
         # ajustes de Events con los que abrir la sesión (LUT, exportar, nube, calidad…)
         own = SP.load_for_session(os.path.join(folder, "Editadas", ".phootflow"))
         self.preset = QComboBox()
@@ -2953,6 +2952,40 @@ class ModeDialog(QDialog):
         v.addLayout(prow)
         v.addWidget(pinfo)
         self.preset.currentIndexChanged.emit(0)
+        row = QHBoxLayout()
+        row.addStretch(1)
+        b_cancel = QPushButton("Cancelar")
+        b_cancel.setObjectName("ghost")
+        b_cancel.clicked.connect(self.reject)
+        self.b_open = QPushButton("Abrir")
+        self.b_open.setObjectName("primary")
+        self.b_open.setDefault(True)
+        self.b_open.clicked.connect(self._open)
+        row.addWidget(b_cancel)
+        row.addWidget(self.b_open)
+        v.addLayout(row)
+        self._sync()
+
+    def _sync(self):
+        t = self.picker.selected()
+        self.b_open.setEnabled(t is not None)
+        self.b_open.setText(f"Abrir en {t.name}" if t is not None else "Abrir")
+        p = self.picker.selected_profile()
+        pre = p["events"]["preset"] if p is not None else ""
+        if pre and hasattr(self, "preset") and self.preset.findData(pre) >= 0:
+            self.preset.setCurrentIndex(self.preset.findData(pre))   # el perfil trae sus ajustes guardados
+
+    def _open(self):
+        t = self.picker.selected()
+        if t is None:
+            return
+        self.target, self.choice = t, t.open
+        self.profile = self.picker.selected_profile()
+        self.accept()
+
+    def session_type(self) -> str:
+        """Tipo de sesión de Events elegido («disco»), o ''."""
+        return self.target.session_type if self.target is not None else ""
 
     def preset_choice(self) -> str:
         return self.preset.currentData() or SP.KEEP
@@ -3119,6 +3152,8 @@ class Shell(QMainWindow):
                 *[(w.icon, f"Ir a {w.name}", "espacio especializado " + w.keywords,
                    lambda w=w: self.switch(w.env)) for w in WS.all_workspaces()],
                 ("folder", "Abrir carpeta…", "sesion elegir", self.open_folder),
+                ("folder", "Abrir esta carpeta en…", "cambiar espacio entorno workspace donde trabajar "
+                 "recomendado contexto", self.open_folder_elsewhere),
                 ("scan", "Analizar la sesión", "analisis empezar", in_events(lambda: ev.start_analyze(False))),
                 ("review", "Revisar una a una", "revision aprobar rechazar seguir", in_events(ev.open_review)),
                 ("export", "Exportar", "guardar jpg", in_events(ev.start_export)),
@@ -3168,32 +3203,102 @@ class Shell(QMainWindow):
         self.events.open_session(src, out)
         self.events.save()
 
-    def open_folder(self):
-        d = QFileDialog.getExistingDirectory(self, "Elegir carpeta de la sesión", self.folder)
+    def open_folder(self, folder: str = "", ask: bool = False):
+        """«Abrir carpeta»: si la carpeta ya se trabajó (workspace_context.project) se abre donde se dejó, sin
+        preguntar; si no, o con `ask`, el selector contextual (ModeDialog)."""
+        from workspace_context import project as PC
+        from workspace_context import recommend as RC
+        from workspace_context import targets as TG
+        d = folder or QFileDialog.getExistingDirectory(self, "Elegir carpeta de la sesión", self.folder)
         if not d:
             return
         d = os.path.normpath(d)
-        dlg = ModeDialog(self, d)
+        ent = self._entitlements()
+        saved = PC.current(d)
+        if saved and not ask:
+            rec = RC._project(saved, TG.discover(ent))
+            if rec is not None and rec.target is not None:
+                t = rec.target
+                self.open_folder_in(d, t.open, SP.KEEP, t.session_type)
+                self._opened_where_left(t.name)
+                return
+        if not ask:   # una regla tuya con «Abrir sin preguntar» (workspace_context.rules)
+            from workspace_context import profiles as WP
+            from workspace_context import rules as RU
+            from workspace_context import signals as WS_SIG
+            hit, _notes = RU.evaluate(RU.load(CFG_DIR), d, WS_SIG.collect(d, deep=False).exts, TG.discover(ent))
+            if hit is not None and hit.rule.get("direct"):
+                prof = WP.Store(CFG_DIR).get(hit.rule["then"].get("profile", "")) if hit.rule["then"].get(
+                    "profile") else None
+                pre = (prof or {}).get("events", {}).get("preset") or SP.KEEP
+                t = hit.target
+                self.open_folder_in(d, t.open, pre, t.session_type, prof)
+                self._opened_where_left(t.name, f"por tu regla «{hit.rule['name']}»")
+                return
+        dlg = ModeDialog(self, d, ent, saved)
         if dlg.exec() != QDialog.Accepted or not dlg.choice:
             return
-        if not self._can_enter(dlg.choice):
+        PC.note_recommendation(d, dlg.picker.rec)
+        t = dlg.picker.selected()
+        if t is not None:   # lo que eliges aquí se aprende para carpetas parecidas (workspace_context.memory)
+            from workspace_context import memory as MM
+            MM.record(CFG_DIR, d, t.id, (getattr(dlg, "profile", None) or {}).get("id", ""))
+        self.open_folder_in(d, dlg.choice, dlg.preset_choice(), dlg.session_type(), getattr(dlg, "profile", None))
+
+    def _opened_where_left(self, name: str, why: str = "donde la dejaste"):
+        """Aviso discreto junto a la carpeta: se abrió donde se dejó, y cómo cambiarlo."""
+        from PySide6.QtWidgets import QToolTip
+        msg = f"Abierta en {name}, {why}.\nPara abrirla en otro sitio: Ctrl+K › «Abrir esta carpeta en…»"
+        w = getattr(getattr(self, "tabs", None), "pill", None) or self.b_folder   # la pestaña de la sesión
+        if w.isVisible():
+            QTimer.singleShot(0, lambda: QToolTip.showText(w.mapToGlobal(w.rect().bottomLeft()), msg, w))
+
+    def open_folder_elsewhere(self):
+        """Ctrl+K: vuelve a elegir dónde trabajar la carpeta actual (o otra, si no hay)."""
+        folder = self.events.src.text().strip() or self.folder
+        self.open_folder(folder if folder and os.path.isdir(folder) else "", ask=True)
+
+    def _note_use(self, folder: str, choice: str, session_type: str = "", profile: str = ""):
+        from workspace_context import project as PC
+        if not folder or not os.path.isdir(folder):
+            return
+        target = (f"events:{session_type}" if choice == ENV_EVENTS and session_type
+                  else choice if choice.startswith("ws:") else f"env:{choice}")
+        PC.note_use(folder, target, profile=profile)
+
+    def open_folder_in(self, d: str, choice: str, preset: str = SP.KEEP, session_type: str = "",
+                       profile: dict | None = None):
+        """Abre la carpeta `d` en `choice` (entorno o «ws:<id>») con los ajustes `preset`. `session_type`: tipo
+        de sesión de Events elegido en el selector; en una sesión nueva, el panel «¿Cómo editar?» lo trae marcado
+        (con lo que propone si no se eligió un perfil de ajustes; si se eligió, solo el tipo). `profile`: perfil de
+        trabajo (workspace_context.profiles); en una sesión nueva sus claves de Events van encima."""
+        if not self._can_enter(choice):
             return
         self.folder = d
-        if dlg.choice == ENV_EVENTS:
-            self.events.open_session(d, preset=dlg.preset_choice())  # recupera el trabajo guardado, si lo hay
+        if choice == ENV_EVENTS:
+            self.events.open_session(d, preset=preset)  # recupera el trabajo guardado, si lo hay
             ev = self.events
             if not (E.has_saved_work(work_dir(ev.out_dir())) or E.archived_missing(d, ev.out_dir())):
+                st = SSU.BY_KEY.get(session_type)
+                if st is not None:
+                    ev.apply_snapshot(SSU.propose(st.key, ev.snapshot()) if preset in (SP.KEEP, SP.OWN)
+                                      else {"style": st.style})
+                vals = (profile or {}).get("events", {}).get("values") or {}
+                if vals:
+                    ev.apply_snapshot({k: v for k, v in vals.items() if k in SP.KEYS})
                 QTimer.singleShot(0, lambda: ev.open_setup(start=True))  # sesión nueva: ¿cómo editarla?
         else:
             self.events.src.setText(d)
-            if dlg.preset_choice() not in (SP.KEEP, SP.OWN):
-                self.events.apply_preset(dlg.preset_choice())
+            if preset not in (SP.KEEP, SP.OWN):
+                self.events.apply_preset(preset)
         self.events.save()
-        if dlg.choice == ENV_STUDIO:
+        if choice == ENV_STUDIO:
             self.studio.open_folder(d)
-        if dlg.choice == ENV_EDITS:
+        if choice == ENV_EDITS:
             self.edits.open_folder(d)
-        self.switch(dlg.choice)
+        if self.switch(choice):
+            self._note_use(d, choice, session_type,  # la carpeta recuerda dónde se trabajó (contexto.json)
+                           (profile or {}).get("id", ""))
 
     def switch(self, env: str, quiet: bool = False) -> bool:
         """Cambia de entorno conservando la carpeta: lo de un lado se ve en el otro. Es la única puerta: si la
@@ -3246,6 +3351,8 @@ class Shell(QMainWindow):
         self.folder_lbl.setText(os.path.basename(folder) if folder else "")
         self._folder_chip(folder)
         self.s.setValue("env", env)
+        if env in (ENV_EVENTS, ENV_STUDIO, ENV_EDITS, ENV_GRAPHICS) and getattr(self, "_started", False):
+            self._note_use(folder, env)   # los que trabajan con la carpeta: se abrirá aquí la próxima vez
         return True
 
     # ---------------------------------------------------------------- ACADEMY (academy/)

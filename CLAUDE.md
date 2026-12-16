@@ -620,6 +620,71 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   registrarlo en su paquete con el mismo id y `product` y añadir el módulo a `_BUILTIN` **después** de
   `workspaces.catalog`; sustituye la entrada planificada y hereda lo que no declare. Ids con guion (`real-estate`).
   `load_builtin` no se cae si un módulo falla (`load_errors()`). Pruebas en `tests/test_workspaces_catalog.py`.
+- `workspace_context/` — **WORKSPACE CONTEXT ENGINE** (sin Qt): qué destino encaja con una carpeta. Diseño, modelo
+  de datos y fases en `docs/workspace_context_arquitectura.md`. Fase 1 hecha: `model` (`normalize`/`words`,
+  `Signals` = palabras, escenas de la IA de Events, extensiones, objetos y peso; `Target` con id estable
+  `env:<entorno>` / `ws:<id>` / `events:<tipo>` y `open` = lo que recibe `Shell.switch`; `Availability`) y
+  `targets` (`all_targets` = los 7 entornos + los tipos de `session_setup.TYPES` sin «Automático» + `R.catalog()`;
+  `discover(ent)` → `available` / `locked` (existe y la licencia no lo incluye, con el motivo de `registry.access`)
+  / `planned` (no funcional: nunca disponible)). Cada destino declara sus señales donde vive: el workspace con
+  `keywords`, `file_ext`, el `tipo_sesion` de su perfil y `extra["context"]`; el tipo de sesión con `keywords`,
+  `objects` y su `style` como escena. Decisión de David: mientras un workspace no se pueda abrir, se recomienda su
+  tipo de sesión de Events (`Discovery.stand_in`: NIGHTLIFE → `events:disco`). Fase 2 hecha: `signals.collect`
+  (solo lectura: palabras de la carpeta, de sus dos de arriba y de descripción/etiquetas; primer nivel de archivos
+  con RAW + JPG gemelo = una foto y documentos de PhootFlow; EXIF de ≤ 24 fotos repartidas con `E.read_meta`
+  —cámaras, días, ISO y focal medianas, orientación por cabecera—; `analisis.json` de Events leído tal cual:
+  reparto de escenas por voto, objetos ≥ `OBJ_MIN`, caras; `with_ai` = nivel 4 opcional, quien llama decide) y
+  `recommend.recommend(sig, discovery, extra, saved)` → `Recommendation` (destino, confianza, fuente, motivos,
+  alternativas, `auto`, `stands_in_for`, `missed`). Evidencias por destino con fuerza 0..1 × `SOURCE_WEIGHT`
+  (proyecto > regla > archivos > memoria = nombre = análisis > IA > metadatos); lo de un workspace que no se abre
+  pasa a su sustituto; un workspace y el tipo de sesión de su perfil son la misma familia y no se restan
+  confianza. Sin destacar nada por debajo de `SUGGEST_MIN` o si solo hay metadatos; `auto` solo con proyecto o
+  regla (nunca IA); lo que encajaría pero no se abre ni tiene sustituto va a `missed` con su motivo. `extra` =
+  `Evidence` de reglas y memoria (fases 6-7), `saved` = destino del proyecto (fase 4). `recommend_folder` junta
+  todo. < 300 ms con 2000 archivos sin EXIF. Pruebas en `tests/test_workspace_context.py`.
+  Fase 3 hecha: «Abrir carpeta» (`ModeDialog(parent, carpeta, derechos)`, el mismo desde cualquier entorno) muestra
+  `workspace_context_ui.ContextPicker` en lugar de los 4 botones fijos: tarjeta del recomendado (motivos, «Confianza
+  N % · por …», doble clic = abrir), chips de lo demás que la licencia abre por familias, y en gris lo que encajaría
+  sin poder abrirse (`missed`). Recomienda con lo instantáneo y lee el EXIF en un hilo (`_deep_done`: cambia la
+  elección solo si el usuario no ha tocado nada). Sin pistas: Events marcado, como antes. `ModeDialog.choice` =
+  `target.open`, `target`, `session_type()`. `Shell.open_folder_in(carpeta, choice, preset, session_type)`: en una
+  sesión nueva de Events aplica el tipo elegido antes del panel «¿Cómo editar?» (`SSU.propose` si no hay perfil de
+  ajustes; con perfil, solo `style`); con trabajo guardado no toca nada; workspaces por `switch`. Pruebas en
+  `tests/test_workspace_context_ui.py`.
+  Fase 4 hecha: `workspace_context.project` — la carpeta recuerda dónde se trabajó en `<carpeta>/.phootflow/
+  contexto.json` (solo un índice: `current`, `used` con primera/última vez y veces, última `recommendation`; JSON
+  dañado → `contexto.dañado.json`; claves desconocidas se conservan; escritura atómica; sin carpeta o de solo
+  lectura no pasa nada). `note_use` al abrir con el selector (`Shell._note_use`) y al pasar a Events/Studio/Edits/
+  Graphics con la carpeta (no en el arranque, `_started`); volver a Events no pierde el tipo de sesión. «Abrir
+  carpeta» con contexto guardado abre directamente allí (`RC._project`, o su sustituto) y lo dice junto al chip de
+  la carpeta; si la licencia ya no lo da, sale el selector con lo guardado. Ctrl+K «Abrir esta carpeta en…»
+  (`open_folder_elsewhere`) vuelve a preguntar.
+  Fase 5 hecha: perfiles de trabajo (`workspace_context.profiles`): destino (`target`, id de `targets`) + ajustes
+  guardados de Events por nombre (`events.preset`) + claves sueltas de `SP.KEYS` encima (`events.values`); nada
+  duplicado. 6 incluidos en `assets/workspaces/perfiles/`, los tuyos en `%APPDATA%\PhootFlow\workspaces\perfiles`
+  (mandan por id; borrar restaura), `.pfperfil` al importar sin pisar ids y sin `DANGEROUS` (`del_disc`,
+  `trash_orig`); claves desconocidas se conservan; dañado → `.dañado`. Un perfil no concede nada (`access`; el
+  sustituto si el workspace aún no se abre). Selector: sección «Perfiles de trabajo» (`ContextPicker(store=)`,
+  `selected_profile`; los que la licencia no abre, desactivados) y `ProfileManager`/`ProfileEditor` (nuevo, desde un
+  tipo de sesión, editar, duplicar, borrar/restaurar, exportar, importar). Elegir uno pone sus ajustes en el combo
+  de «Abrir carpeta»; `open_folder_in(…, profile)` aplica `events.values` en sesiones nuevas y `contexto.json`
+  guarda el perfil.
+  Fase 6 hecha: reglas del usuario (`workspace_context.rules`, `%APPDATA%\PhootFlow\workspaces\reglas.json`):
+  `when` = `name_contains`/`path_contains`/`exts` (una de cada grupo, todos los grupos; sin tildes ni mayúsculas;
+  sin condiciones no coincide), `then` = `target` + `profile`, `direct` = abrir sin el selector; el orden es la
+  prioridad, interruptor general `enabled`. Solo eligen destino y perfil, nunca ejecutan nada. `evaluate` → la
+  primera que coincide y se abre (o su sustituto); las de un destino sin licencia se ignoran y se dicen
+  (`Recommendation.notes`). `RC.apply_rule` manda sobre lo adivinado (confianza 1, fuente «regla», lo adivinado
+  queda en alternativas, `rec.profile` preselecciona el perfil) pero no sobre el contexto guardado. Selector:
+  «Reglas…» (`RulesManager`, `RuleEditor`: nueva, desde esta carpeta con `suggest_from_folder`, editar, activar,
+  subir/bajar, borrar); `Shell.open_folder` abre directamente con una regla `direct`.
+  Fase 7 hecha: memoria de elecciones (`workspace_context.memory`, `%APPDATA%\PhootFlow\workspaces\memoria.json`):
+  lo que eliges en el selector (`Shell.open_folder` → `MM.record`, nunca lo que se abrió solo) se cuenta por palabra
+  del nombre de la carpeta (las de las dos de arriba valen la mitad; sin números, relleno ni `tmp`) → destino y
+  perfil, con fecha (lo antiguo pesa menos, `HALF_LIFE_DAYS`; como mucho `MAX_WORDS`). `evidence` → `Evidence` de
+  fuente «memoria» para `recommend(extra=)` desde `MIN_TIMES` veces; `preferred_profile` preselecciona el perfil.
+  Nunca da `auto` ni toca perfiles o reglas; reglas y contexto guardado mandan. «Lo aprendido…» en el selector
+  (`MemoryDialog`: apagar, olvidar una palabra o todo); apagada no escribe ni sugiere.
 - `celebration/` — **CELEBRATION STUDIO** (WS-CELEBRATION: complemento de PF-PHO, incluido en PF-ALL, `vendible =
   false`; exige events; studio, edits y flow opcionales). Auditoría, decisiones y 8 fases en
   `docs/celebration_studio_arquitectura.md` (ojo: PF-PHO no trae FLOW; decidir antes de álbumes y galerías). Fase 1

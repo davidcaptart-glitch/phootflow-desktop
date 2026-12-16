@@ -1,0 +1,18 @@
+{
+ "id": "boda-completa",
+ "name": "Boda completa",
+ "icon": "wedding",
+ "category": "Events",
+ "target": "events:boda",
+ "desc": "Sesión de boda con los ajustes guardados «Boda»: revisión, B/N editorial y formatos para álbum.",
+ "events": {
+  "preset": "Boda",
+  "values": {}
+ },
+ "tags": [
+  "boda"
+ ],
+ "schema": 1,
+ "origin": "incluido",
+ "version": 1
+}

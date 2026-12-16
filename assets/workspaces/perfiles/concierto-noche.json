@@ -1,0 +1,21 @@
+{
+ "id": "concierto-noche",
+ "name": "Concierto o noche en B/N",
+ "icon": "party",
+ "category": "Events",
+ "target": "events:disco",
+ "desc": "Discoteca o concierto: lo que propone «Discoteca / noche» y además la versión en blanco y negro.",
+ "events": {
+  "preset": "",
+  "values": {
+   "bw": true
+  }
+ },
+ "tags": [
+  "concierto",
+  "noche"
+ ],
+ "schema": 1,
+ "origin": "incluido",
+ "version": 1
+}

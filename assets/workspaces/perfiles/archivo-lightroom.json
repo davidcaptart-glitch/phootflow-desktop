@@ -1,0 +1,16 @@
+{
+ "id": "archivo-lightroom",
+ "name": "Archivo para Lightroom",
+ "icon": "archive",
+ "category": "Events",
+ "target": "env:events",
+ "desc": "Cualquier sesión con «Archivo completo (Lightroom)»: XMP, ZIP de originales y todo guardado.",
+ "events": {
+  "preset": "Archivo completo (Lightroom)",
+  "values": {}
+ },
+ "tags": [],
+ "schema": 1,
+ "origin": "incluido",
+ "version": 1
+}

@@ -1,0 +1,18 @@
+{
+ "id": "retrato-revelado",
+ "name": "Retrato a mano en Studio",
+ "icon": "studio_photo",
+ "category": "Studio",
+ "target": "env:studio",
+ "desc": "Abre la carpeta en Studio para revelar retratos foto a foto.",
+ "events": {
+  "preset": "",
+  "values": {}
+ },
+ "tags": [
+  "retrato"
+ ],
+ "schema": 1,
+ "origin": "incluido",
+ "version": 1
+}

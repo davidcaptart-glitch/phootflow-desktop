@@ -1,0 +1,16 @@
+{
+ "id": "entrega-rapida",
+ "name": "Entrega rápida",
+ "icon": "zap",
+ "category": "Events",
+ "target": "env:events",
+ "desc": "Cualquier sesión con «Entrega rápida (redes)»: sin revisión, lista para publicar.",
+ "events": {
+  "preset": "Entrega rápida (redes)",
+  "values": {}
+ },
+ "tags": [],
+ "schema": 1,
+ "origin": "incluido",
+ "version": 1
+}

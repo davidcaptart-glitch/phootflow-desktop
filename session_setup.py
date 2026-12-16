@@ -21,6 +21,10 @@ class SessionType:
     icon: str           # icons.py
     text: str           # qué hace, en una frase
     values: dict = field(default_factory=dict)  # lo que propone (claves de session_presets.KEYS)
+    # señales para el WORKSPACE CONTEXT ENGINE (workspace_context.targets): palabras del nombre de la carpeta y
+    # objetos del análisis que hacen pensar en este tipo. La escena de la IA es `style`.
+    keywords: str = ""
+    objects: tuple = ()
 
 
 # Lo común: recorte inteligente, descartes, color de la cámara, máxima + 2048 px y ZIP de originales.
@@ -36,26 +40,34 @@ TYPES: tuple[SessionType, ...] = (
                 {}),
     SessionType("boda", "Boda", "Boda", "wedding",
                 "Piel cálida y suave, B/N editorial, retratos retocados y la pareja en el centro del encuadre.",
-                {"bw": True, "portrait": True, "bokeh": "Suave", "xmp": True, "eyes": False}),
+                {"bw": True, "portrait": True, "bokeh": "Suave", "xmp": True, "eyes": False},
+                keywords="boda bodas novios novia novio enlace ceremonia banquete preboda postboda"),
     SessionType("comunion", "Comunión / bautizo", "Boda", "communion",
                 "Luz de iglesia limpia y cálida, retratos retocados, B/N clásico y fondo algo desenfocado.",
-                {"bw": True, "bw_style": "Película clásica", "portrait": True, "bokeh": "Suave", "nr": "Fuerte"}),
+                {"bw": True, "bw_style": "Película clásica", "portrait": True, "bokeh": "Suave", "nr": "Fuerte"},
+                keywords="comunion comuniones bautizo bautismo confirmacion iglesia"),
     SessionType("cumple", "Cumpleaños / fiesta", "Cumpleaños / fiesta", "birthday",
                 "Color vivo, grano fuerte para interiores, B/N y 1080 px para compartir en redes.",
-                {"bw": True, "nr": "Fuerte", "sizes": ["max", "1080"], "portrait": True}),
+                {"bw": True, "nr": "Fuerte", "sizes": ["max", "1080"], "portrait": True},
+                keywords="cumple cumpleanos aniversario fiesta infantil celebracion"),
     SessionType("disco", "Discoteca / noche", "Discoteca / noche", "party",
                 "Luces de colores con contraste, grano fuerte y exigencia alta con las movidas.",
                 {"nr": "Fuerte", "look": "Vivo", "sens": "Alta", "sizes": ["max", "1080"], "ratios": ["4:5", "9:16"],
-                 "enhance": True}),
+                 "enhance": True},
+                keywords="discoteca disco noche club concierto festival dj nightlife"),
     SessionType("deporte", "Deporte", "Deporte", "sport",
                 "Ráfagas: fuera repetidas y movidas; recorte a la pelota y a quien la disputa, sin B/N.",
-                {"look": "Vivo", "sens": "Alta", "sizes": ["max", "1080"], "zip": True}),
+                {"look": "Vivo", "sens": "Alta", "sizes": ["max", "1080"], "zip": True},
+                keywords="deporte futbol baloncesto partido liga torneo campeonato carrera atletismo padel tenis "
+                         "balonmano voleibol rugby", objects=("pelota",)),
     SessionType("retrato", "Retrato / estudio", "Retrato / estudio", "studio_photo",
                 "Piel retocada, fondo desenfocado, B/N editorial y descarte estricto de ojos cerrados.",
-                {"bw": True, "portrait": True, "bokeh": "Medio", "eyes": True, "xmp": True, "sens": "Alta"}),
+                {"bw": True, "portrait": True, "bokeh": "Medio", "eyes": True, "xmp": True, "sens": "Alta"},
+                keywords="retrato retratos estudio book headshot corporativo modelo"),
     SessionType("exterior", "Exterior / paisaje", "Exterior / paisaje", "sun",
                 "Color y nitidez para exteriores, horizonte recto, grano suave y formatos apaisados.",
-                {"nr": "Suave", "look": "Vivo", "ratios": ["3:2", "16:9"]}),
+                {"nr": "Suave", "look": "Vivo", "ratios": ["3:2", "16:9"]},
+                keywords="exterior paisaje naturaleza montana playa viaje"),
 )
 BY_KEY = {t.key: t for t in TYPES}
 
