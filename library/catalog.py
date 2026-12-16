@@ -166,6 +166,7 @@ class Catalog:
             raise CatalogError("Este catálogo es de una versión más nueva de PhootFlow.")
         self.db.execute("insert or ignore into meta values ('schema', ?)", (str(SCHEMA_VERSION),))
         self._implicit: dict | None = None
+        self._implicit_lock = threading.Lock()
 
     @classmethod
     def for_cfg(cls, cfg_dir: str, with_adapters: bool = True) -> "Catalog":
@@ -574,36 +575,52 @@ class Catalog:
 
     # ================================================================== adaptadores
     def _implicit_data(self) -> dict:
-        if self._implicit is None:
-            ents, rels, errors = {}, [], []
-            for ad in self.adapters:
+        data = self._implicit
+        if data is None:
+            with self._implicit_lock:              # una sola lectura aunque la pidan dos hilos
+                if self._implicit is None:
+                    self._implicit = self._collect()
+                data = self._implicit
+        return data
+
+    def _collect(self) -> dict:
+        ents, rels, errors = {}, [], []
+        for ad in self.adapters:
+            try:
+                data = ad.collect()
+            except Exception as exc:          # un workspace roto no tumba LIBRARY
+                errors.append(f"{ad.name}: {exc}")
+                continue
+            for e in data.get("entities", []):
+                ents[e["ref"]] = e
+            for path, meta in data.get("assets", []):
                 try:
-                    data = ad.collect()
-                except Exception as exc:          # un workspace roto no tumba LIBRARY
-                    errors.append(f"{ad.name}: {exc}")
-                    continue
-                for e in data.get("entities", []):
-                    ents[e["ref"]] = e
-                for path, meta in data.get("assets", []):
-                    try:
-                        self.add_asset(path, source="workspace", **meta)
-                    except (OSError, CatalogError):
-                        pass
-                for s, p, o in data.get("relations", []):
-                    rels.append({"id": "", "subject": s, "predicate": p, "object": o, "state": "confirmed",
-                                 "source": "workspace", "origin": ad.name, "score": 1.0, "by": "", "note": "",
-                                 "implicit": True})
-            by_s, by_o = {}, {}
-            for r in rels:
-                by_s.setdefault(r["subject"], []).append(r)
-                by_o.setdefault(r["object"], []).append(r)
-            self._implicit = {"entities": ents, "relations": rels, "by_s": by_s, "by_o": by_o, "errors": errors}
-        return self._implicit
+                    self.add_asset(path, source="workspace", **meta)
+                except (OSError, CatalogError):
+                    pass
+            for s, p, o in data.get("relations", []):
+                rels.append({"id": "", "subject": s, "predicate": p, "object": o, "state": "confirmed",
+                             "source": "workspace", "origin": ad.name, "score": 1.0, "by": "", "note": "",
+                             "implicit": True})
+        by_s, by_o = {}, {}
+        for r in rels:
+            by_s.setdefault(r["subject"], []).append(r)
+            by_o.setdefault(r["object"], []).append(r)
+        return {"entities": ents, "relations": rels, "by_s": by_s, "by_o": by_o, "errors": errors}
 
     def refresh(self) -> list[str]:
-        """Vuelve a leer los workspaces (marcas, clubes, productos…). Devuelve los errores de lectura."""
-        self._implicit = None
-        return self._implicit_data()["errors"]
+        """Vuelve a leer los módulos y workspaces (marcas, clubes, sesiones…). Devuelve los errores de lectura.
+        Mientras lee, lo de antes sigue valiendo: se puede llamar desde un hilo sin bloquear a quien consulta."""
+        with self._implicit_lock:
+            data = self._collect()
+            self._implicit = data
+        return data["errors"]
+
+    def defer_adapters(self) -> None:
+        """Hasta el próximo `refresh`, nada de módulos ni workspaces (sin leerlos): para abrir una pantalla al
+        momento y ponerla al día en un hilo."""
+        if self._implicit is None:
+            self._implicit = {"entities": {}, "relations": [], "by_s": {}, "by_o": {}, "errors": []}
 
     # ================================================================== relaciones
     def _rel_row(self, r) -> dict:

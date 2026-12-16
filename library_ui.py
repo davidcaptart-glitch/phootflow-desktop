@@ -135,6 +135,24 @@ def _when(t: float) -> str:
     return time.strftime("%d/%m/%Y %H:%M", time.localtime(t)) if t else ""
 
 
+# ====================================================================== puesta al día
+class RefreshThread(QThread):
+    """Vuelve a leer los 7 módulos y los workspaces (`Catalog.refresh`) sin parar la ventana. Mientras lee, el
+    catálogo sigue respondiendo con lo de antes."""
+    done = Signal(list)
+
+    def __init__(self, cat: C.Catalog):
+        super().__init__()
+        self.cat = cat
+
+    def run(self) -> None:
+        try:
+            errors = self.cat.refresh()
+        except Exception as exc:                     # noqa: BLE001  (un catálogo cerrado o roto: se dice)
+            errors = [str(exc)]
+        self.done.emit(errors)
+
+
 # ====================================================================== miniaturas
 class ThumbLoader(QThread):
     """Miniaturas de las imágenes en un hilo (solo lee el archivo, nunca el catálogo)."""
@@ -1628,8 +1646,14 @@ class LibraryScreen(QWidget):
         self.cfg = cfg_dir
         self.host = shell
         self.cat = catalog or C.Catalog.for_cfg(cfg_dir)
+        if catalog is None:
+            self.cat.defer_adapters()                # se abre al momento; los módulos llegan del hilo
         self.hub = H.Hub(self.cat, cfg_dir)
         self._closed = False
+        self.sync_refresh = False                    # las pruebas leen sin hilo
+        self._refresher: RefreshThread | None = None
+        self._refresh_again = False
+        self._refreshed_at = 0.0
         self.thumbs: dict[str, QPixmap] = {}
         self._thumb_btns: dict[str, list] = {}
         self.grids: list[AssetGrid] = []
@@ -1735,6 +1759,8 @@ class LibraryScreen(QWidget):
         self._closed = True
         self._debounce.stop()
         self.loader.stop()
+        if self._refresher is not None:
+            self._refresher.wait(15000)              # no se cierra el catálogo a medio escribir
         self.cat.close()
 
     def open_asset(self, aid: str) -> None:
@@ -2044,15 +2070,45 @@ class LibraryScreen(QWidget):
         self.info(f"{n} recursos leídos de la biblioteca de Flow.")
         self.refresh_stats()
 
+    REFRESH_EVERY = 60                               # s: al volver a la pantalla, si hace más, se pone al día
+
     def reload_workspaces(self) -> None:
+        """Pone LIBRARY al día con los módulos y workspaces, en un hilo (`sync_refresh` = aquí mismo)."""
         if self._closed:
             return
-        errors = self.cat.refresh()
+        if self.sync_refresh:
+            self._refreshed(self.cat.refresh())
+            return
+        if self._refresher is not None and self._refresher.isRunning():
+            self._refresh_again = True               # algo cambió mientras leía: otra vuelta al acabar
+            return
+        self.stats.setText("Poniendo Library al día…")
+        self._refresher = RefreshThread(self.cat)
+        self._refresher.done.connect(self._refreshed)
+        self._refresher.start()
+
+    def _refreshed(self, errors: list) -> None:
+        if self._closed:
+            return
+        self._refreshed_at = time.time()
         self.refresh_stats()
         if errors:
             self.stats.setText("No se pudo leer: " + "; ".join(errors))
-        if self.page == "entities":
-            self.tree.fill(self.board.ref)
+        self.tree.fill(self.board.ref)
+        if self.board.ref and self.cat.entity(self.board.ref):
+            self.board.refresh()
+        if self.page == "explore":
+            self.refresh_results()
+        elif self.page == "pending":
+            self.refresh_pending()
+        if self._refresh_again:
+            self._refresh_again = False
+            QTimer.singleShot(0, self.reload_workspaces)
+
+    def showEvent(self, e) -> None:
+        super().showEvent(e)
+        if self._refreshed_at and time.time() - self._refreshed_at > self.REFRESH_EVERY:
+            self.reload_workspaces()
 
     def find_dupes(self) -> None:
         groups = self.cat.duplicates()

@@ -8,7 +8,7 @@ import unittest
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-import tests._qt_env  # noqa: E402,F401  (offscreen + fuentes de Windows)
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtGui import QImage  # noqa: E402
@@ -66,6 +66,7 @@ class LibraryWindowTest(unittest.TestCase):
         self.msgs = []
         self.win.info = self.msgs.append
         self.win.ask = lambda _t: True
+        self.win.sync_refresh = True
 
     def tearDown(self):
         self.win.shutdown()
@@ -269,6 +270,26 @@ class LibraryWindowTest(unittest.TestCase):
         self.cat.update_entity(e["ref"], data={"folder": ses})
         self.win.open_entity(e["ref"])
         self.assertEqual(self.host.opened, [("session", ses)])
+
+
+    def test_refresh_in_background(self):
+        from library import modules as LM
+        ses = os.path.join(self.tmp, "Sesion")
+        os.makedirs(os.path.join(ses, "Editadas", ".phootflow"))
+        with open(os.path.join(ses, "Editadas", ".phootflow", "analisis.json"), "w", encoding="utf-8") as f:
+            f.write("{}")
+        LM.add_session(self.cfg, ses)
+        scr = LU.LibraryScreen(self.cfg, self.host)          # su propio catálogo: se abre sin leer los módulos
+        try:
+            from library import adapters as A
+            self.assertIsNone(scr.cat.entity(A.session_ref(ses)))
+            scr.reload_workspaces()
+            self.assertTrue(scr._refresher.wait(20000))
+            app.processEvents()
+            self.assertIsNotNone(scr.cat.entity(A.session_ref(ses)))
+            self.assertGreater(scr._refreshed_at, 0)
+        finally:
+            scr.shutdown()
 
 
 

@@ -1195,6 +1195,9 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   lo exportado, con Windows), `entity_target` (sesión → `Shell.open_session_file`), `drag_payload`/`read_payload`:
   la rejilla arrastra rutas + `application/x-phootflow-library` (JSON con id, ref, ruta, tipo). Fashion solo se abre
   allí si el Shell tiene `opens_fashion`. Pruebas en `tests/test_library_link.py`.
+  Puesta al día en un hilo (`library_ui.RefreshThread`): la pantalla abre su catálogo con `defer_adapters` (sin
+  leer los módulos) y lo pone al día al crearse, con «Volver a leer» y al volver a la pantalla tras `REFRESH_EVERY`
+  s; `Catalog.refresh` lee y luego sustituye, así que mientras lee responde con lo de antes (`sync_refresh` en pruebas).
 - `entity_hub/` — **ENTITY HUB** (sin Qt; `docs/entity_hub_arquitectura.md`): gestión creativa de una entidad sobre
   LIBRARY, sin entidades ni activos propios. Solo guarda su configuración por entidad
   (`entity_hub\entidades\<huella>.json`: plantilla, áreas, miembros, portal, revisiones, registro). Áreas = consultas
