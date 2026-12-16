@@ -230,6 +230,10 @@ vec3 washed(vec3 c) {
     }
     return mix(c, b, clamp(m, 0.0, 1.0) * uWashAmt);
 }
+float segD(vec2 p, vec2 a, vec2 b) {
+    vec2 pa = p - a, ba = b - a;
+    return length(pa - ba * clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0));
+}
 float goboLit(vec2 q) {
     if (uGobo == 1) {                                   // ventana de cuatro hojas, algo girada
         vec2 r = mat2(0.96, 0.28, -0.28, 0.96) * (q - vec2(0.15, 0.1));
@@ -246,21 +250,58 @@ float goboLit(vec2 q) {
         float n = fbm(q * 3.2 + vec2(7.0, 3.0));
         return smoothstep(0.50, 0.58, n);
     }
-    if (uGobo == 4) {                                   // palmera: hojas largas desde un punto
-        vec2 c = q - vec2(0.9, 1.1);
-        float r = length(c);
-        float ang = atan(c.y, c.x);
-        float fr = abs(fract(ang * 1.4 + 0.25 * r) - 0.5) * 2.0;           // eje de cada hoja
-        float leaflets = 0.5 + 0.5 * sin(r * 70.0 + ang * 3.0);            // foliolos
-        float w = mix(0.10, 0.32, leaflets) * smoothstep(0.1, 0.7, r) * (1.0 - smoothstep(1.9, 2.4, r));
-        return smoothstep(w, w + 0.06, fr);
+    if (uGobo == 4) {                                   // palmera: hojas que cuelgan de la copa, con foliolos
+        vec2 O = vec2(0.7, 0.95);                      // copa, arriba a la derecha (el tronco sale del cuadro)
+        float lit = smoothstep(0.05, 0.08, segD(q, O, O + vec2(0.35, 1.6)));
+        for (int i = 0; i < 7; i++) {
+            float fi = float(i);
+            float a = radians(145.0 + fi * 27.0 + 8.0 * sin(fi * 2.3));
+            vec2 dir = vec2(cos(a), sin(a));
+            vec2 d = q - O;
+            float L = 1.75 + 0.35 * sin(fi * 1.7 + 0.5);
+            float x = dot(d, dir);
+            d.y += 0.32 * x * x / L;                     // la hoja se dobla hacia abajo
+            float y = dot(d, vec2(-dir.y, dir.x));
+            x = dot(d, dir);
+            if (x < 0.0 || x > L) continue;
+            float t = x / L;
+            float w = 0.30 * sin(3.14159 * min(t * 1.08, 1.0)) * (0.55 + 0.45 * t);
+            float ph = x * 15.0 - abs(y) * 11.0 + 0.7 * fbm(q * 4.0 + fi);   // foliolos en V
+            float blade = max(1.0 - smoothstep(0.33, 0.47, abs(fract(ph) - 0.5)), 1.0 - smoothstep(0.12, 0.3, t));
+            float inF = 1.0 - smoothstep(w * 0.7, w * 1.05 + 0.03, abs(y) + 0.05 * fbm(q * 9.0 + fi));
+            float rach = (1.0 - smoothstep(0.006, 0.018, abs(y))) * (1.0 - t * 0.5);
+            lit = min(lit, 1.0 - max(inF * blade, rach));
+        }
+        return lit;
     }
-    if (uGobo == 5) {                                   // ramas finas
-        vec2 w = q + 0.35 * vec2(fbm(q * 2.2 + 1.7), fbm(q * 2.2 + 8.3));
-        float big = abs(fbm(w * 0.9 + vec2(2.0, 9.0)) - 0.5);                // ramas gruesas
-        float twig = abs(fbm(w * 2.4 + vec2(5.0, 1.0)) - 0.5);               // ramitas
-        float leaf = smoothstep(0.60, 0.66, fbm(q * 4.5 + 3.0));             // alguna hoja
-        return smoothstep(0.012, 0.03, big) * smoothstep(0.006, 0.016, twig) * (1.0 - 0.8 * leaf);
+    if (uGobo == 5) {                                   // ramas: tres que entran por la izquierda, ramitas y hojas
+        float lit = 1.0;
+        for (int i = 0; i < 3; i++) {
+            float fi = float(i);
+            vec2 p0 = vec2(-1.5, 0.85 - fi * 0.6 + 0.12 * sin(fi * 3.1));
+            vec2 dir = normalize(vec2(1.0, -0.22 + 0.25 * sin(fi * 1.9)));
+            float th = 0.05 - fi * 0.008;
+            for (int k = 0; k < 6; k++) {
+                float fk = float(k);
+                vec2 p1 = p0 + 0.42 * normalize(dir + vec2(0.0, 0.22 * sin(fk * 1.3 + fi * 2.0)));
+                float tk = th * (1.0 - fk / 7.5);
+                lit = min(lit, smoothstep(tk, tk + 0.02, segD(q, p0, p1)));
+                float sd = (mod(fk + fi, 2.0) < 1.0) ? 1.0 : -1.0;
+                vec2 td = normalize(dir + sd * vec2(-dir.y, dir.x) * (0.9 + 0.3 * sin(fk + fi)));
+                vec2 p2 = p1 + (0.22 + 0.08 * sin(fk * 2.0 + fi)) * td;
+                lit = min(lit, smoothstep(tk * 0.4, tk * 0.4 + 0.015, segD(q, p1, p2)));
+                for (int j = 0; j < 4; j++) {               // hojas en la punta de la ramita
+                    float fj = float(j) + fk * 1.7 + fi;
+                    vec2 ld = vec2(cos(fj * 2.4), sin(fj * 2.4));
+                    vec2 c = p2 + 0.075 * ld;
+                    vec2 r = q - c;
+                    r = vec2(dot(r, ld), dot(r, vec2(-ld.y, ld.x)));
+                    lit = min(lit, smoothstep(0.03, 0.05, length(r * vec2(0.8, 1.9))));
+                }
+                p0 = p1;
+            }
+        }
+        return lit;
     }
     if (uGobo == 6) {                                   // foco circular
         return 1.0 - smoothstep(0.55, 0.95, length(q - vec2(0.05, 0.15)));
@@ -291,6 +332,11 @@ void main() {
         }
         float nl = max(dot(Nb, L0), 0.0);
         vec3 col = alb * (0.42 * uAmb / 0.45 + 0.85 * uI.x * nl * sh + 0.25 * uI.y * max(dot(Nb, L1), 0.0));
+        if (uGobo == 6) {                               // charco de luz detrás de la prenda: también sobre un fondo oscuro
+            vec2 sp = (gl_FragCoord.xy / uViewport - vec2(0.5, 0.55)) * vec2(uViewport.x / uViewport.y, 1.0);
+            float pool = (1.0 - smoothstep(0.12, 0.48, length(sp))) * uGoboS * uI.x;   // detrás de la prenda
+            col += pool * (0.045 + 0.6 * alb) * (1.0 - smoothstep(0.05, 0.4, dot(alb, vec3(0.333))));
+        }
         vec2 sc = gl_FragCoord.xy / uViewport - 0.5;
         col *= 1.0 - 0.35 * smoothstep(0.25, 0.85, length(sc * vec2(1.0, 0.8)));          // viñeta suave
         col = clamp((col * (2.51 * col + 0.03)) / (col * (2.43 * col + 0.59) + 0.14), 0.0, 1.0);
@@ -698,6 +744,8 @@ class SceneRenderer:
         f.glBindFramebuffer(GL_FRAMEBUFFER, target_fbo)
         f.glViewport(0, 0, w, h)
         scene = SCENES.get(self.opts.get("scene") or "")
+        if not scene and (self.opts.get("gobo") or "Ninguna") != "Ninguna":
+            scene = {"top": bg.name(), "bottom": bg.name(), "tex": 0}    # el gobo necesita una pared donde caer
         if scene:
             bg = QColor(scene["top"])
         f.glClearColor(bg.redF(), bg.greenF(), bg.blueF(), 1.0)

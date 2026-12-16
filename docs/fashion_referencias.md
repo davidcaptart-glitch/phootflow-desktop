@@ -117,8 +117,9 @@ ficha técnica, el arte nunca se rasteriza para siempre, y no se dice «listo pa
 - **Escenas y sombras de ambiente** (de la fase 4, adelantadas): 9 fondos de estudio y 6 gobos en Vista › Fondo y
   Vista › Sombras de ambiente; también en «Guardar imagen».
 - Pendiente de esta parte: arrugas de compresión salidas de la simulación (hoy son las procedurales sobre la caída),
-  puños de la sudadera, bordes del cuello polo por detrás, gobos «Palmera» y «Ramas» más naturales, foco visible en
-  fondos oscuros.
+  puños de la sudadera, bordes del cuello polo por detrás. Hecho después: gobos «Palmera» (hojas que cuelgan de la
+  copa, con foliolos) y «Ramas» (ramas, ramitas y hojas) dibujados como formas, y el «Foco» con un charco de luz detrás
+  de la prenda que se ve también en fondos oscuros; con fondo liso y un gobo, el fondo se pinta como escena.
 - **Fase 2 hecha: diseñar sobre las piezas con el 3D al lado.** Vista Patrón / Dividida / 3D; las piezas en plano a
   escala con regla en cm, margen de costura y medidas; capas de imagen (PNG, JPG, WebP, TIFF, SVG) y texto que se
   mueven, escalan y giran en el patrón o se arrastran directamente sobre la prenda 3D (pasan de una pieza a otra);
@@ -138,8 +139,7 @@ ficha técnica, el arte nunca se rasteriza para siempre, y no se dice «listo pa
   mineral) y forro de la capucha en el 3D; la etiqueta del cuello como posición de impresión. Forma de la etiqueta hecha
   (`FD.LABEL_SHAPES`: rectangular, redondeada, ovalada, bandera, arco; recorta el contorno en el patrón, el arte, DTF
   y el móvil con `FD.garment_pieces`, y el visor descarta lo de fuera con `uCut`; la malla no cambia, no se simula
-  otra vez; el visor del móvil aún la pinta rectangular). Pendiente: gobos «Palmera» y «Ramas» más naturales y foco
-  visible en fondos oscuros.
+  otra vez; el visor del móvil aún la pinta rectangular). Gobos «Palmera», «Ramas» y «Foco» rehechos (ver arriba).
 - **Fase 5 («Enviar a DTF»):** cada zona con arte (capas cercanas de una pieza) sale como PNG transparente a tamaño
   real y 300 ppp, compuesta desde las capas y recortada a la costura, y entra por referencia en un trabajo de WS-DTF
   nuevo o abierto, con su posición respecto al escote; reenviar actualiza el diseño sin duplicarlo. Espejo, tinta

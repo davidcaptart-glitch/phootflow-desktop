@@ -581,7 +581,8 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   `fashion_gl` (OpenGL 3.3 core con QOpenGLWidget: sombras PCF, punto de malla procedural, surco de costura y
   pespunte doble en el shader, tono ACES; escenas de estudio `SCENES` —fondo curvo que gira con la cámara, degradado
   y textura— y sombras de ambiente `GOBOS` —ventana, persiana, hojas, palmera, ramas, foco— de la luz principal sobre
-  prenda y fondo, en `view["bg"]`/`view["gobo"]` del proyecto; `OffscreenRenderer` para miniaturas y pruebas). Ventana `fashion.py`
+  prenda y fondo —con fondo liso y gobo, el fondo se pinta como escena; el foco deja un charco de luz detrás—, en
+  `view["bg"]`/`view["gobo"]` del proyecto; `OffscreenRenderer` para miniaturas y pruebas). Ventana `fashion.py`
   (`FashionView`, deshacer con `flow_history.History`). Pruebas en `tests/test_fashion.py`.
   Fase 2, arte sobre las piezas: `fashion_design` (sin ventana; capas `g["layers"]` de imagen o texto en mm del
   patrón, `layer_matrix` = T·R·S de (u, v) ∈ [-0,5, 0,5] con v hacia abajo y giro en el sentido de las agujas;

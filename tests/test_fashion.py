@@ -1096,3 +1096,31 @@ class LabelShape(unittest.TestCase):
             self.assertFalse(img.isNull())
         finally:
             r.close()
+
+
+class Gobos(unittest.TestCase):
+    def test_spot_shows_on_a_dark_plain_background(self):
+        _qapp()
+        from PySide6.QtCore import QSize
+        import fashion_gl as GL
+        r = GL.OffscreenRenderer()
+        if not r.ok:
+            self.skipTest("sin OpenGL 3.3: " + str(r.err))
+        try:
+            d = CAT["tee-classic"]
+            m = FM.build(d, "M", spacing=16)
+            lk = FD.looks(FD.new_garment(d), d, m)
+            size = QSize(160, 200)
+            base = r.render(m, lk, None, "front", size, {"bg": "#16171A"})
+            spot = r.render(m, lk, None, "front", size, {"bg": "#16171A", "gobo": "Foco"})
+            for name in ("Palmera", "Ramas"):
+                self.assertFalse(r.render(m, lk, None, "front", size, {"gobo": name, "scene": "Papel blanco"}).isNull())
+        finally:
+            r.close()
+        gain = []                                      # fondo (oscuro sin foco) cerca del centro
+        for y in range(0, 200, 4):
+            for x in range(0, 160, 4):
+                if base.pixelColor(x, y).lightness() < 40 and (x - 80) ** 2 + (y - 90) ** 2 < 70 ** 2:
+                    gain.append(spot.pixelColor(x, y).lightness() - base.pixelColor(x, y).lightness())
+        self.assertTrue(gain)
+        self.assertGreater(sum(gain) / len(gain), 10, "el charco de luz del foco se ve sobre el fondo oscuro")
