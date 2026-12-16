@@ -186,7 +186,13 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   hechos en `academy\ejecuciones\`, `Store.run_logger`/`runs`, últimos `RUNS`) y panel flotante
   `academy.ui.runner_panel.RunnerPanel` («Llévame» por `Shell.switch`, la puerta; cerrar a medias = cancelada).
   Entrada: Ctrl+K «Academy: seguir una receta…» (`Shell.run_recipe`). `academy.ui.common.token_palette` para los
-  cuadros de texto. Automatizar pasos que cambian el documento es D2. Pruebas en `tests/test_academy_runner.py`.
+  cuadros de texto. Pruebas en `tests/test_academy_runner.py`.
+  D2 hecha para Graphics: «Hazlo por mí» (`Runner.mode` AUTO/CONFIRM, `apply`, siempre con un clic; asistido, disco
+  y lo que no se deshace se preguntan; aviso del documento antes del primer cambio, `needs_warning`/`arm`; si no
+  cambió nada no cuenta como hecho) y «Deshacer la receta» (`undo_recipe` a los `checkpoints` por entorno). Historial
+  común en `actions.bind`: `bind(…, history=)` con `token()`/`rollback(token)`/`describe()`, `AB.history(env)`;
+  Graphics: `_RecipeHistory` + `history_token`/`history_rollback` (el rollback es un paso más: Ctrl+Z lo rehace).
+  Vector y los demás, cuando entren en el registro (C3).
 - `updater.py` — modos `exe` (sustituye el .exe con un .bat), `source` (descarga `PhootFlow-src.zip`,
   verifica SHA-256, copia encima, pip si cambió `requirements.txt`, reinicia) y `dev` (clon git: solo avisa).
 - `studio.py` / `studio_engine.py` — entorno **Studio** (tipo Lightroom): `StudioView` (biblioteca, lienzo con

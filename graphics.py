@@ -2184,6 +2184,23 @@ class ExportDialog(QDialog):
 
 # ------------------------------------------------------------------ entorno
 
+class _RecipeHistory:
+    """Historial de Graphics para `actions.bind` (recetas de Academy): token, rollback y describe."""
+
+    def __init__(self, view):
+        self.view = view
+
+    def token(self):
+        return self.view.history_token()
+
+    def rollback(self, token) -> bool:
+        return self.view.history_rollback(token)
+
+    def describe(self) -> str:
+        d = self.view.d or {}
+        return f"el diseño «{d.get('name') or 'sin nombre'}»"
+
+
 class GraphicsView(QWidget):
     thumbs_ready = Signal(int, bytes)
 
@@ -3206,7 +3223,7 @@ class GraphicsView(QWidget):
     def _shortcuts(self):
         # en todo el editor (no solo con el foco en el lienzo): los cuadros de texto y números se quedan sus
         # teclas (Supr, flechas, letras…) porque las piden antes (ShortcutOverride)
-        AB.bind("graphics", self.action_handlers(), prepare=self._show_editor)
+        AB.bind("graphics", self.action_handlers(), prepare=self._show_editor, history=_RecipeHistory(self))
         AB.install_shortcuts(self.editor, "graphics")
 
     def zoom_by(self, f):
@@ -3553,6 +3570,23 @@ class GraphicsView(QWidget):
         self.refresh_pages()
         if hasattr(self, "styles"):
             self.styles.schedule()
+
+    def history_token(self):
+        """Para las recetas de Academy (D2): el diseño abierto y su estado, o None."""
+        if not self._last or not self.d:
+            return None
+        return (self.d.get("id"), self._last)
+
+    def history_rollback(self, token) -> bool:
+        """Volver al estado `token` como un paso más del historial (Ctrl+Z lo rehace). False si es otro diseño."""
+        if not token or self.history_token() is None or token[0] != self.d.get("id"):
+            return False
+        if token[1] != self._last:
+            self.undo_st.append(self._last)
+            self.redo_st.clear()
+            self._restore(token[1])
+            self.saved_lbl.setText("Sin guardar…")
+        return True
 
     def undo(self):
         if self.undo_st:

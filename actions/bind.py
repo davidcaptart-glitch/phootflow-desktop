@@ -13,6 +13,7 @@ from actions import registry as R
 
 _HANDLERS: dict[str, object] = {}
 _PREPARE: dict[str, object] = {}
+_HISTORY: dict[str, object] = {}
 
 ENV_NAMES = {"events": "Events", "studio": "Studio", "edits": "Edits", "graphics": "Graphics",
              "vector": "Vector", "flow": "Flow", "fashion": "Fashion", R.SHELL: "PhootFlow"}
@@ -24,10 +25,15 @@ def keys_for(action_id: str) -> tuple:
     return a.keys if a is not None and a.bindable else ()
 
 
-def bind(env: str, handlers: dict, prepare=None) -> None:
+def bind(env: str, handlers: dict, prepare=None, history=None) -> None:
     """`handlers`: id → función sin argumentos. Un id que no esté registrado, o de otro entorno, es un error de
     programación: falla en el acto. `prepare`: se llama antes de una acción lanzada desde fuera de la vista
-    (Ctrl+K, recetas), p. ej. para mostrar el editor."""
+    (Ctrl+K, recetas), p. ej. para mostrar el editor. `history`: el historial de la vista para las recetas
+    (Academy D2), un objeto con:
+      token() -> estado del documento abierto (comparable con ==) o None si no hay ninguno;
+      rollback(token) -> bool: volver a ese estado como un paso más del historial (Ctrl+Z lo rehace); False si el
+                         documento ya no es el mismo;
+      describe() -> str: el nombre del documento, para avisar de qué se va a cambiar."""
     for aid, fn in handlers.items():
         a = R.get(aid)
         if a is None:
@@ -39,6 +45,16 @@ def bind(env: str, handlers: dict, prepare=None) -> None:
         _HANDLERS[aid] = fn
     if prepare is not None:
         _PREPARE[env] = prepare
+    if history is not None:
+        for m in ("token", "rollback", "describe"):
+            if not callable(getattr(history, m, None)):
+                raise TypeError(f"historial de «{env}» sin {m}()")
+        _HISTORY[env] = history
+
+
+def history(env: str):
+    """El adaptador de historial del entorno o None (sin él, una receta no puede deshacer lo que haga allí)."""
+    return _HISTORY.get(env)
 
 
 def handler(action_id: str):

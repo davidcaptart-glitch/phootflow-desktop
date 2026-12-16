@@ -1,17 +1,21 @@
-"""ACADEMY: panel flotante del ejecutor de recetas (D1). Estilo de `docs/estilo_comun.md`.
+"""ACADEMY: panel flotante del ejecutor de recetas (D1 y D2). Estilo de `docs/estilo_comun.md`.
 
 `RunnerPanel(store, receta, host)` es una ventana de herramienta pegada al lado derecho del Shell: el proyecto
 sigue delante y el usuario trabaja mientras lee. Enseña el paso actual (texto, tipo, por qué se rebajó, derechos),
 «Llévame» (abre el entorno con `host.switch` —la puerta de la licencia— y, si la acción solo cambia la vista, la
 lanza con `actions.bind.run`), Atrás, Saltar y Hecho; abajo, todos los pasos para saltar a cualquiera. Cerrar con la
-receta a medias la cancela (queda en el registro). No cambia el documento: eso es D2.
+receta a medias la cancela (queda en el registro).
+
+D2: «Hazlo por mí» hace el paso con la función del entorno (`actions.bind.run`) tras abrirlo; los asistidos y los
+de disco se preguntan antes, y antes del primer cambio se avisa de qué documento se va a tocar. «Deshacer la receta»
+vuelve cada entorno tocado al punto de antes (con su historial: Ctrl+Z lo rehace).
 """
 from __future__ import annotations
 
 import re
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import (QDialog, QFrame, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QProgressBar, QPushButton,
+from PySide6.QtWidgets import (QDialog, QFrame, QMessageBox, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QProgressBar, QPushButton,
                                QTextBrowser, QVBoxLayout, QWidget)
 
 import icons as I
@@ -35,7 +39,9 @@ def _place(env: str) -> str:
 
 
 class RunnerPanel(QDialog):
-    def __init__(self, store, recipe: dict, host=None, parent=None, ent=None, app_version: str | None = None):
+    def __init__(self, store, recipe: dict, host=None, parent=None, ent=None, app_version: str | None = None,
+                 execute=None, history=None):
+        """`execute(action_id) -> bool` y `history(env)`: por defecto, los de `actions.bind`."""
         super().__init__(parent, Qt.Tool)       # diálogo (lo pinta el tema) y no modal: se trabaja con él abierto
         self.setModal(False)
         self.store, self.host = store, host
@@ -43,7 +49,9 @@ class RunnerPanel(QDialog):
             ent = host._entitlements()
         log = store.run_logger(recipe["id"]) if recipe.get("id") else None
         import entitlements as EN
-        self.run = RN.Runner(recipe, ent=ent, log=log, app_version=app_version, offered_by=EN.offered_by)
+        import actions.bind as AB
+        self.run = RN.Runner(recipe, ent=ent, log=log, app_version=app_version, offered_by=EN.offered_by,
+                             execute=execute or (lambda aid: AB.run(aid)), history=history or AB.history)
         self.setWindowTitle("Academy · " + (recipe.get("name") or "Receta"))
         self.resize(380, 620)
 
@@ -104,10 +112,18 @@ class RunnerPanel(QDialog):
         row.addWidget(self.b_back)
         row.addWidget(self.b_skip)
         v.addLayout(row)
+        self.b_apply = QPushButton("  Hazlo por mí")
+        self.b_apply.setIcon(I.icon("wand", 16))
+        self.b_apply.clicked.connect(self.apply_step)
+        v.addWidget(self.b_apply)
         self.b_done = QPushButton("Hecho, siguiente")
-        self.b_done.setObjectName("primary")
         self.b_done.clicked.connect(self._done_or_close)
         v.addWidget(self.b_done)
+        self.b_undo = QPushButton("  Deshacer la receta")
+        self.b_undo.setIcon(I.icon("undo", 16))
+        self.b_undo.setObjectName("ghost")
+        self.b_undo.clicked.connect(self.undo_recipe)
+        v.addWidget(self.b_undo)
 
         t = QLabel("PASOS")
         t.setObjectName("cardTitle")
@@ -122,6 +138,64 @@ class RunnerPanel(QDialog):
         self.refresh()
 
     # ---------------------------------------------------------------- acciones
+    def _ask(self, title: str, text: str) -> bool:
+        """Pregunta sí/no (las pruebas la sustituyen)."""
+        return QMessageBox.question(self, title, text) == QMessageBox.Yes
+
+    def _open_env(self, env: str) -> bool:
+        if env and self.host is not None and hasattr(self.host, "switch"):
+            return bool(self.host.switch(env))
+        return True
+
+    def apply_step(self) -> bool:
+        """«Hazlo por mí»: abre el entorno, avisa la primera vez de qué se va a cambiar, pregunta si toca y hace."""
+        c = self.run.current()
+        if c is None or c["mode"] is None or self.run.status not in (RN.RUNNING, RN.PAUSED):
+            return False
+        a, env = c["action"], self.run.env_of(c["i"])
+        if not self._open_env(env):
+            self.hint.setText(f"No se pudo abrir {_place(env)}.")
+            return False
+        if self.run.needs_warning():
+            what = self.run.target() or f"lo que tengas abierto en {_place(env)}"
+            if not self._ask("Academy", f"Esta receta va a cambiar {what}.\n\nPodrás volver a como estaba con "
+                                        "«Deshacer la receta»."):
+                return False
+            self.run.arm()
+        confirmed = False
+        if c["mode"] == RN.CONFIRM:
+            extra = ("" if a.effect in RN.SAFE_EFFECTS or (a.effect == "document" and self.run.history(env))
+                     else "\n\nEsto no se deshace con «Deshacer la receta».")
+            if not self._ask("Academy", f"¿Hacer «{a.name}» ahora?{extra}"):
+                return False
+            confirmed = True
+        ok, why = self.run.apply(confirmed)
+        self.refresh()
+        if not ok:
+            self.hint.setText(why)
+        return ok
+
+    def undo_recipe(self) -> bool:
+        if not self.run.can_undo:
+            return False
+        if not self._ask("Academy", "¿Volver a como estaba todo antes de la receta? También se pierde lo que hayas "
+                                    "cambiado tú en esos documentos mientras tanto (Ctrl+Z lo recupera)."):
+            return False
+        res = self.run.undo_recipe()
+        self.refresh()
+        bad = [_place(e) for e, ok in res if not ok]
+        self.hint.setText("No se pudo deshacer en " + ", ".join(bad) + ": ese documento ya no está abierto."
+                          if bad else "Deshecho: todo está como antes de la receta.")
+        return not bad
+
+    def _primary(self, b: QPushButton):
+        """Un solo botón principal: «Hazlo por mí» si se puede, si no «Hecho»."""
+        for x in (self.b_apply, self.b_done):
+            name = "primary" if x is b else ("ghost" if x is self.b_apply else "")
+            if x.objectName() != name:
+                x.setObjectName(name)
+                x.style().unpolish(x)
+                x.style().polish(x)
     def _do(self, fn):
         if self.run.status in (RN.RUNNING, RN.PAUSED):
             fn()
@@ -164,6 +238,9 @@ class RunnerPanel(QDialog):
             for b in (self.b_take, self.b_back, self.b_skip):
                 b.setEnabled(False)
             self.b_done.setText("Cerrar")
+            self.b_apply.hide()
+            self._primary(self.b_done)
+            self.b_undo.setVisible(self.run.can_undo)
             return
         c = self.run.current()
         if c is None:
@@ -171,6 +248,8 @@ class RunnerPanel(QDialog):
             for b in (self.b_take, self.b_back, self.b_skip, self.b_done):
                 b.setEnabled(False)
             self.banner.hide()
+            self.b_apply.hide()
+            self.b_undo.hide()
             return
         env = self.run.env_of(c["i"])
         self.meta.setText(f"Paso {c['i'] + 1} de {c['n']} · {KIND_NAMES[c['kind']]}" +
@@ -180,9 +259,14 @@ class RunnerPanel(QDialog):
         self.text.setMarkdown(body)
         tm = c["take_me"]
         hint = tm["hint"]
-        if c["kind"] != R.MANUAL and a is not None and a.effect not in RN.SAFE_EFFECTS:
-            hint = (hint + " " if hint else "") + "Por ahora lo haces tú: PhootFlow te lleva a la herramienta."
+        if c["mode"] == RN.AUTO:
+            hint = "PhootFlow puede hacerlo por ti."
+        elif c["mode"] == RN.CONFIRM:
+            hint = "PhootFlow puede hacerlo por ti: te preguntará antes."
         self.hint.setText(hint)
+        self.b_apply.setVisible(c["mode"] is not None)
+        self._primary(self.b_apply if c["mode"] is not None else self.b_done)
+        self.b_undo.setVisible(self.run.can_undo)
         self.why.setText(f"Pedido como {KIND_NAMES[c['step']['kind']].lower()}: {c['reason']}." if c["reason"] else "")
         if c["blocked"]:
             self.banner_lab.setText(c["blocked"] + (f" Lo incluye: {', '.join(c['offer'])}." if c["offer"] else ""))

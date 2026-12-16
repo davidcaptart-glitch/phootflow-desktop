@@ -223,6 +223,18 @@ flotante anclado al lado del entorno activo.
 - El ejecutor comprueba `can_enter` y el `grant` de cada acción antes de ofrecer el paso. Si falta, explica qué
   producto lo incluye (`entitlements.offered_by`), como hacen los workspaces.
 
+**Cómo quedó en D2 (16/12/2026).**
+- «Hazlo por mí» siempre necesita un clic: un paso automático no pregunta, pero tampoco se encadena solo con el
+  siguiente. Asistido, `disk` y lo que no se puede deshacer con la receta se preguntan antes.
+- Protocolo de historial en `actions.bind`: `bind(env, …, history=objeto)` con `token()` (documento abierto y su
+  estado, o None), `rollback(token)` (vuelve a ese estado **como un paso más** del historial de la vista: Ctrl+Z lo
+  rehace; False si el documento ya es otro) y `describe()` (para el aviso). Hoy solo Graphics lo pone
+  (`graphics._RecipeHistory`); un entorno sin él hace preguntar sus pasos de documento y no se deshacen con la receta.
+- Si la acción no cambió el documento (agrupar sin nada elegido), el paso no se da por hecho y se dice por qué.
+- «Deshacer la receta» vuelve al estado de antes del primer cambio: también se pierde lo que el usuario hiciera a
+  mano en ese documento mientras tanto (se avisa; Ctrl+Z lo recupera).
+- Los parámetros de los pasos todavía no se pasan: ninguna acción del registro los declara (llegará con C3).
+
 ### 4.6. Disposición contextual — PROPUESTA
 
 No hay hoy un sistema de paneles. Se propone un protocolo opcional por vista:
@@ -421,7 +433,7 @@ Cada entrega es pequeña, se prueba sola y no deja nada roto.
 | C2 | Editor secuencial | **Hecho (15/12/2026):** `academy/ui/builder.py` (`RecipeEditor`, `edit_recipe`): datos y tutoriales de la receta, pasos (añadir, duplicar, subir, bajar, quitar, arrastrar), tipo pedido, entorno, acción del registro con buscador, parámetros generados del esquema (`ParamsForm`), texto Markdown, «pedir confirmación» y, por paso, **cómo se hará de verdad** con su motivo; conserva lo que no conoce; no guarda sin nombre y avisa del resto. Estilo de `docs/estilo_comun.md`. Entrada provisional: Ctrl+K «Academy: crear una receta…» (`Shell.new_recipe`); el sitio de recetas en la ventana lo pone la sesión del estilo con la ventana A | C1 | Media |
 | C3 | Más entornos en el registro | Vector, Studio, Edits, luego Flow, Fashion, Events y workspaces | C0 | Alta (repartida) |
 | D1 | Ejecutor guiado | Máquina de estados, panel flotante, pasos MANUAL y «Llévame» con `Shell.open_in`, derechos | C1 | Hecho (16/12/2026) |
-| D2 | Adaptadores con deshacer | Pasos ASSISTED y AUTOMATED para Graphics y Vector primero; deshacer la receta; registro de ejecuciones | D1, C3 | Alta |
+| D2 | Adaptadores con deshacer | Pasos ASSISTED y AUTOMATED para Graphics y Vector primero; deshacer la receta; registro de ejecuciones | D1, C3 | Hecho para Graphics (16/12/2026); Vector y los demás, con C3 |
 | E1 | Gestor de atajos | Perfiles, conflictos, editor de teclas, ayuda generada | C0, C3 | Media |
 | E2 | Perfiles «parecidos a…» | Mapas de teclas escritos a mano y probados sin conflictos | E1 | Media |
 | E3 | Equivalencias | Datos + búsqueda «¿Dónde está…?» + prueba de ids | C0 | Media |

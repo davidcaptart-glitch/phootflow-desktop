@@ -7,8 +7,16 @@ y sabe a dónde llevar al usuario («Llévame»), que hace el panel con el anfit
 Qué hace «Llévame» en D1 (`take_me`):
 - abre el entorno o workspace del paso (o el de su acción);
 - si la acción solo cambia la vista (elegir herramienta, zoom, un panel: `effect` none/view), la lanza;
-- si cambia el documento, **no** la lanza: el panel dice qué herramienta y qué teclas usar. Hacerlo por el usuario
-  (asistido con confirmación y automático con deshacer) es D2.
+- si cambia el documento, **no** la lanza: el panel dice qué herramienta y qué teclas usar.
+
+D2, «Hazlo por mí» (`mode`, `apply`): un paso asistido o automático se hace con la función del entorno
+(`execute(id) -> bool`, la de `actions.bind.run`). Asistido = el panel pregunta antes; automático = sin pregunta, pero
+siempre con un clic del usuario (nada se encadena solo). Lo que cambia el documento necesita el historial del entorno
+(`history(env)` → adaptador con `token()`, `rollback(token)`, `describe()`; `actions.bind.history`): sin él, el paso
+se pregunta como asistido. Antes del primer cambio se guarda un punto por entorno (`checkpoints`) y
+`undo_recipe` vuelve a él (con el propio historial de la vista: Ctrl+Z lo rehace). Si la acción no cambió nada
+(p. ej. agrupar sin nada elegido), el paso no se da por hecho. Lo de disco (`disk`) se pregunta siempre y no se
+deshace con la receta.
 
 Derechos: el entorno (`environment.<env>.access`), el workspace (`workspace.<id>.access`) y el `grant` de la acción.
 Los códigos que el catálogo todavía no define (los `academy.*` propuestos) no se exigen.
@@ -26,7 +34,8 @@ from academy import recipe as R
 
 PENDING, DONE, SKIPPED = "pending", "done", "skipped"
 READY, RUNNING, PAUSED, FINISHED, CANCELLED = "ready", "running", "paused", "finished", "cancelled"
-SAFE_EFFECTS = ("none", "view")       # lo que «Llévame» puede lanzar sin preguntar en D1
+SAFE_EFFECTS = ("none", "view")       # lo que «Llévame» puede lanzar sin preguntar
+AUTO, CONFIRM = "auto", "confirm"     # cómo se hace un paso con «Hazlo por mí» (`mode`)
 _KNOWN_GRANTS = {code for code, _, _ in D.GRANTS}
 
 
@@ -51,9 +60,11 @@ def _place_name(env: str) -> str:
 
 class Runner:
     def __init__(self, recipe: dict, lookup=None, ent=None, app_version: str | None = None, log=None,
-                 clock=time.time, offered_by=None):
+                 clock=time.time, offered_by=None, execute=None, history=None):
         """`lookup(id) -> Action | None` (el registro por defecto); `ent`: `entitlements.Entitlements` o None
-        (= no se comprueba, como en las pruebas); `log(entry)`; `offered_by(code) -> [productos]`."""
+        (= no se comprueba, como en las pruebas); `log(entry)`; `offered_by(code) -> [productos]`;
+        `execute(action_id) -> bool` y `history(env) -> adaptador | None` para «Hazlo por mí» (sin `execute`, no
+        se hace nada por el usuario)."""
         if lookup is None:
             import actions as A
             lookup = A.get
@@ -68,6 +79,11 @@ class Runner:
         self.index = 0
         self.status = READY
         self.too_new = bool(app_version) and R.too_new(self.recipe, app_version)
+        self.execute = execute
+        self.history = history
+        self.checkpoints: dict[str, object] = {}     # entorno → punto de su historial antes del primer cambio
+        self.applied: list[int] = []                 # pasos hechos por PhootFlow (vuelven a pendientes al deshacer)
+        self.armed = False                           # el usuario ya sabe qué documento se va a tocar
 
     # ---------------------------------------------------------------- lectura
     @property
@@ -123,6 +139,39 @@ class Runner:
             hint = "La herramienta de este paso no existe en esta versión: sigue el texto."
         return {"env": env, "run": run, "hint": hint}
 
+    def _history(self, env: str):
+        return self.history(env) if (self.history is not None and env) else None
+
+    def mode(self, i: int | None = None) -> str | None:
+        """«Hazlo por mí»: AUTO (sin pregunta), CONFIRM (se pregunta) o None (lo hace el usuario)."""
+        i = self.index if i is None else i
+        p = self.plan[i]
+        a = p["action"]
+        if (self.execute is None or a is None or a.kind == "gesture" or p["kind"] == R.MANUAL
+                or self.blocked(i)[0]):
+            return None
+        if p["kind"] == R.ASSISTED or a.effect not in SAFE_EFFECTS + ("document",):
+            return CONFIRM
+        if a.effect == "document" and (a.undo != "history" or self._history(self.env_of(i)) is None):
+            return CONFIRM                           # sin poder deshacerlo con la receta: se pregunta
+        return AUTO
+
+    def changes_document(self, i: int | None = None) -> bool:
+        a = self.plan[self.index if i is None else i]["action"]
+        return a is not None and a.effect not in SAFE_EFFECTS
+
+    def needs_warning(self, i: int | None = None) -> bool:
+        """Antes del primer paso que cambia algo: decir qué documento se va a tocar."""
+        return not self.armed and self.changes_document(i)
+
+    def target(self, i: int | None = None) -> str:
+        """Qué documento tocaría el paso, según su entorno ("" si no se sabe)."""
+        h = self._history(self.env_of(self.index if i is None else i))
+        try:
+            return h.describe() if h is not None else ""
+        except Exception:
+            return ""
+
     def current(self) -> dict | None:
         """Todo lo que el panel enseña del paso actual."""
         if not self.plan:
@@ -132,7 +181,8 @@ class Runner:
         why, offer = self.blocked(i)
         return {"i": i, "n": self.total, "step": p["step"], "kind": p["kind"], "reason": p["reason"],
                 "action": p["action"], "state": self.states[i], "blocked": why, "offer": offer,
-                "take_me": self.take_me(i), "first": i == 0, "last": i == self.total - 1}
+                "take_me": self.take_me(i), "first": i == 0, "last": i == self.total - 1,
+                "mode": self.mode(i)}
 
     # ---------------------------------------------------------------- cambios
     def _log(self, event: str, i: int | None = None, **kw):
@@ -206,6 +256,74 @@ class Runner:
     def took_me(self, ok: bool, ran: str | None = None):
         """El panel avisa de lo que hizo «Llévame» (para el registro)."""
         self._log("take_me", self.index, ok=bool(ok), ran=ran)
+
+    def arm(self):
+        """El usuario aceptó el aviso de qué se va a cambiar."""
+        self.armed = True
+        self._log("arm", self.index)
+
+    def apply(self, confirmed: bool = False) -> tuple[bool, str]:
+        """Hace el paso actual por el usuario. (hecho, por qué no). El panel ya ha abierto su entorno."""
+        self._active()
+        i = self.index
+        mode = self.mode(i)
+        if mode is None:
+            return False, "Este paso lo haces tú."
+        if mode == CONFIRM and not confirmed:
+            return False, "Falta confirmarlo."
+        a = self.plan[i]["action"]
+        env = self.env_of(i)
+        h = self._history(env) if a.effect == "document" else None
+        before = None
+        if h is not None:
+            before = h.token()
+            if before is None:
+                return False, f"No hay ningún documento abierto en {_place_name(env)}."
+            self.checkpoints.setdefault(env, before)
+        try:
+            ok = bool(self.execute(a.id))
+        except Exception as e:                       # la función del entorno falló: se dice y no se da por hecho
+            self._log("fail", i, error=type(e).__name__)
+            return False, f"No se pudo hacer «{a.name}»: {e}"
+        if not ok:
+            self._log("fail", i, error="unavailable")
+            return False, f"«{a.name}» no se puede hacer desde aquí ahora: hazlo tú en {_place_name(env)}."
+        if h is not None and h.token() == before:
+            self._log("no_change", i)
+            return False, f"«{a.name}» no cambió nada: quizá falta elegir algo antes."
+        self.states[i] = DONE
+        if i not in self.applied:
+            self.applied.append(i)
+        self._log("apply", i, confirmed=bool(confirmed))
+        self._advance()
+        return True, ""
+
+    @property
+    def can_undo(self) -> bool:
+        return bool(self.checkpoints)
+
+    def undo_recipe(self) -> list[tuple[str, bool]]:
+        """Vuelve cada entorno tocado al punto de antes del primer cambio. [(entorno, se pudo)]. Los pasos que hizo
+        PhootFlow vuelven a pendientes y la receta sigue en el primero de ellos."""
+        out = []
+        for env, tok in self.checkpoints.items():
+            h = self._history(env)
+            try:
+                ok = bool(h.rollback(tok)) if h is not None else False
+            except Exception:
+                ok = False
+            out.append((env, ok))
+        self._log("undo_recipe", ok=all(ok for _, ok in out), envs=[e for e, _ in out])
+        if all(ok for _, ok in out):
+            self.checkpoints.clear()
+            for i in self.applied:
+                self.states[i] = PENDING
+            if self.applied:
+                self.index = min(self.applied)
+                if self.status == FINISHED:
+                    self.status = RUNNING
+            self.applied = []
+        return out
 
     def pause(self):
         if self.status == RUNNING:
