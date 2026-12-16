@@ -233,3 +233,19 @@ Motores listos; los enganchará la sesión de diseño en la distribución nueva 
   `better` frente a lo que hay. `apply` solo cambia la caja de los marcos (encuadre centrado); nada de IA en la nube.
 
 Pruebas: `tests/test_flow_layout_tools.py`.
+
+## 11. Cuadrícula base, EPUB y comentarios sin leer (sin interfaz todavía)
+
+- `flow_baseline.py`: `doc["layout"]["baseline"]` = {size, offset, show} (`set_grid`, `suggest_size` = paso de
+  línea del cuerpo, `lines(doc, i)` para pintarla). `snap_text`/`snap_page` ponen un interlineado múltiplo del paso y
+  bajan el marco hasta que la primera línea base cae en la cuadrícula (con estilo, en `over`; una historia, entera);
+  `snap_styles` lo hace en los estilos de párrafo; `on_grid` comprueba. Medido con las mismas métricas que pinta
+  Graphics (`G._text_layout`: líneas cada alto de fuente × `line`).
+- `flow_epub.py`: EPUB 3 de diseño fijo (`pre-paginated`): cada página como JPEG con el pintor del PDF y su texto en
+  una capa transparente (buscar, seleccionar, leer en voz alta); índice desde `flow_toc.entries` o las páginas;
+  dobles páginas con `page-spread-*`; `doc["epub_id"]` se conserva entre exportaciones. No es refluible.
+- `flow_notify.py`: comentarios y respuestas de otros sin leer por compartición (`s["seen"]`; lo que había al
+  empezar a vigilar se da por visto), `check(drive, doc)` sincroniza las publicadas y no para si una falla,
+  `message` = la línea del aviso, `mark_seen` por compartición o archivo.
+
+Pruebas: `tests/test_flow_extras.py`.

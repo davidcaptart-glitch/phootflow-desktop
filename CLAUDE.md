@@ -519,6 +519,8 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   Índice de contenidos (`flow_toc.py`, textos `toc` que se rehacen), tablas como grupo de elementos de Graphics
   (`flow_table.py`, `doc["tables"]`) y sugerencias de composición por página (`flow_suggest.py`): motores sin
   interfaz, a enganchar en la ventana nueva (sección 10 de `docs/flow.md`).
+  Cuadrícula base (`flow_baseline.py`), EPUB 3 de diseño fijo (`flow_epub.py`) y comentarios sin leer de las
+  comparticiones (`flow_notify.py`): motores sin interfaz (sección 11 de `docs/flow.md`).
   Detalle y pendientes en `docs/flow.md`. Vista: `flow.py` (`FlowView`).
 - `fashion*.py` — entorno **Fashion** (séptimo, `ENV_FASHION`): diseño de prendas. Diseño y fases en
   `docs/fashion_arquitectura.md` (fase 1 hecha; el motor DTF es la fase 6). Sin Qt: `fashion_pattern` (patrones 2D
