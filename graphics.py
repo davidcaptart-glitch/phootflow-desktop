@@ -3210,11 +3210,37 @@ class GraphicsView(QWidget):
             "graphics.view.grid": self.grid_dialog, "graphics.view.page_grid": self.show_page_grid,
             "graphics.view.fullscreen": self.toggle_fullscreen, "graphics.window.layer_info": self.show_layer_info,
             "graphics.help.shortcuts": self.show_shortcuts,
+            "graphics.brand.panel": lambda: self.show_library(5),
+            "graphics.brand.apply_fonts": self.apply_brand,
+            "graphics.brand.apply_palette": self.apply_current_palette,
+            "graphics.brand.save_palette": self._brand_add_palette,
+            **{f"graphics.textfx.{k}": (lambda k=k: self.apply_text_fx(k)) for k in TFX.FX},
             **{f"graphics.tool.{t}": (lambda t=t: self.set_tool(t))
                for t in ("select", "direct", "pen", "text", "rect", "ellipse", "hand", "zoom")},
             **{f"graphics.nudge.{k}{'10' if n == 10 else ''}": (lambda dx=dx * n, dy=dy * n: self.nudge(dx, dy))
                for k, dx, dy in (("left", -1, 0), ("right", 1, 0), ("up", 0, -1), ("down", 0, 1)) for n in (1, 10)},
         }
+
+    def apply_text_fx(self, kind: str) -> int:
+        """Efecto de texto `kind` (`graphics_textfx.FX`; "none" lo quita) en los textos elegidos sin candado, en un
+        solo paso del historial. Si ya tenían ese efecto, conservan sus ajustes. Devuelve cuántos cambió."""
+        els = [e for e in self.selected() if e.get("type") == "text" and not e.get("locked")]
+        for el in els:
+            old = el.get("tfx") or {}
+            el["tfx"] = None if kind == "none" else (dict(old) if old.get("type") == kind else {"type": kind})
+            it = self.items.get(el["id"])
+            if it:
+                it.sync()
+        if els:
+            self.canvas.viewport().update()
+            self.commit()
+            self.build_props()
+        return len(els)
+
+    def apply_current_palette(self):
+        """La paleta elegida en el panel Marca o, si no hay ninguna elegida, la primera."""
+        it = self.brand_pals.currentItem() if hasattr(self, "brand_pals") else None
+        self.apply_palette(it.data(Qt.UserRole) if it is not None else 0)
 
     def _show_editor(self):
         """Antes de una acción lanzada desde fuera (Ctrl+K, recetas): el editor a la vista, no el inicio."""

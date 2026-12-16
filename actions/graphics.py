@@ -3,6 +3,7 @@
 `via="menu"`: la tecla la lleva la acción del menú (Archivo, Edición, Ver…), que la toma de aquí.
 """
 from actions.registry import Action, register_all
+from graphics_textfx import FX as _TEXT_FX
 
 E = "graphics"
 
@@ -89,6 +90,16 @@ ACTIONS = [
     _nudge("right10", "Mover a la derecha 10 px", ("Shift+Right",)),
     _nudge("up10", "Mover arriba 10 px", ("Shift+Up",)),
     _nudge("down10", "Mover abajo 10 px", ("Shift+Down",)),
+    # Marca (panel Marca; la marca es la de brand_core, la misma de Flow y BRAND STUDIO)
+    _a("brand.panel", "Marca: abrir el panel", kind="panel", keywords="colores fuentes logos paletas identidad"),
+    _doc("brand.apply_fonts", "Marca: aplicar sus fuentes a este diseño", keywords="tipografia titulos texto"),
+    _doc("brand.apply_palette", "Marca: aplicar la paleta elegida (o la primera) a todo el diseño",
+         keywords="colores estilo"),
+    _a("brand.save_palette", "Marca: guardar los colores de este diseño como paleta", effect="disk",
+       keywords="colores"),
+    # Efectos de texto (a los textos elegidos; el panel Propiedades los ajusta)
+    *[_doc("textfx." + k, "Efecto de texto: " + (label if k != "none" else "quitar"),
+           keywords="texto efecto " + label.lower()) for k, (label, _) in _TEXT_FX.items()],
     # Ratón (solo ayuda)
     _gesture("alt_drag", "Alt+arrastrar", "Duplicar arrastrando"),
     _gesture("wheel", "Rueda", "Desplazar (Mayús: en horizontal)"),

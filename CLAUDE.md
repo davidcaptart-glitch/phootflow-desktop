@@ -130,6 +130,9 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   `help_rows`, `palette_entries` (Ctrl+K del Shell las añade). Piloto: Graphics (`GraphicsView.action_handlers`;
   sus atajos, menús con teclas y la ayuda «?» salen del registro). Los demás entornos siguen con sus tuplas.
   Pruebas en `tests/test_actions.py` (incluida la lista de teclas que Graphics tenía antes).
+  Graphics registra también Marca (`graphics.brand.*`: abrir el panel, aplicar fuentes y paleta, guardar
+  paleta) y Efectos de texto (`graphics.textfx.<efecto>` de `graphics_textfx.FX`, a los textos elegidos en un
+  paso, `GraphicsView.apply_text_fx`): salen en Ctrl+K y valen para recetas (`tests/test_graphics_actions.py`).
 - `academy/` — PHOOTFLOW ACADEMY, capa transversal de aprendizaje (no es un entorno; diseño y entregas en
   `docs/academy_arquitectura.md`). B1 hecha, sin Qt: `academy.model` (ficha de tutorial JSON `schema` 1: título,
   resumen, guía Markdown `body_md`, nivel, minutos, resultado, `categories`/`envs`/`workspaces`/`actions` (ids del
