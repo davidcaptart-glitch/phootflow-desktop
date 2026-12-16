@@ -781,5 +781,100 @@ class Kit(unittest.TestCase):
             r.close()
 
 
+class SendToDtf(unittest.TestCase):
+    """Fase 5: las zonas de impresión, compuestas desde las capas a tamaño real, a un trabajo de WS-DTF."""
+
+    @classmethod
+    def setUpClass(cls):
+        _qapp()
+        import fashion_design as DZ
+        import fashion_dtf as FX
+        cls.DZ, cls.FX = DZ, FX
+
+    def setUp(self):
+        self.cfg = tempfile.mkdtemp()
+        self.defn = CAT["tee-sport"]
+        self.doc = FD.new_project("Club")
+        self.g = FD.add_garment(self.doc, self.defn)
+        self.pcs = FG.pieces(self.defn, self.g["size"])
+        DZ = self.DZ
+        self.chest = DZ.add_layer(self.g, DZ.new_layer("shape", "front", shape="rect", color="#FF0000", w=100, h=60))
+        DZ.place(self.chest, "chest", self.pcs)
+        near = DZ.add_layer(self.g, DZ.new_layer("shape", "front", shape="round", color="#00FF00", w=40, h=40))
+        near["x"], near["y"] = self.chest["x"] + 60, self.chest["y"]               # se toca con el del pecho
+        far = DZ.add_layer(self.g, DZ.new_layer("shape", "front", shape="rect", color="#0000FF", w=50, h=50))
+        far["x"], far["y"] = self.chest["x"], self.chest["y"] - 350                 # lejos: otra zona
+        hidden = DZ.add_layer(self.g, DZ.new_layer("shape", "back", w=80, h=80))
+        hidden["visible"] = False
+
+    def test_zones_group_near_layers_and_skip_hidden(self):
+        zs = self.FX.zones(self.g, self.pcs)
+        self.assertEqual([z["piece"] for z in zs], ["front", "front"])
+        self.assertEqual(len(zs[0]["layers"]), 2)              # pecho + el redondo de al lado
+        self.assertEqual(len(zs[1]["layers"]), 1)
+        self.assertGreater(zs[0]["bbox"][3], zs[1]["bbox"][3])  # de arriba abajo
+
+    def test_zone_png_is_real_size_with_its_dpi(self):
+        from PIL import Image
+        out = self.FX.export_zones(self.cfg, self.doc, self.g, self.pcs, dpi=300)
+        z = out[1]                                              # el cuadrado azul de 50 mm, solo
+        self.assertAlmostEqual(z["size_mm"][0], 50, delta=0.5)
+        with Image.open(z["path"]) as im:
+            self.assertEqual(im.mode, "RGBA")
+            self.assertAlmostEqual(im.size[0], 50 / 25.4 * 300, delta=3)
+            self.assertAlmostEqual(float(im.info["dpi"][0]), 300, delta=0.5)
+            a = np.asarray(im)
+        self.assertGreater(a[a.shape[0] // 2, a.shape[1] // 2, 2], 200)   # azul en el centro
+        self.assertEqual(int(a[a.shape[0] // 2, a.shape[1] // 2, 3]), 255)
+        self.assertIn("escote", z["where"])
+
+    def test_zone_is_clipped_to_the_seam(self):
+        front = next(p for p in self.pcs if p["id"] == "front")
+        big = self.DZ.add_layer(self.g, self.DZ.new_layer("shape", "back", w=3000, h=3000))
+        back = next(p for p in self.pcs if p["id"] == "back")
+        z = next(z for z in self.FX.zones(self.g, self.pcs) if big["id"] in z["layers"])
+        x0, y0, x1, y1 = P.bbox(back)
+        self.assertGreaterEqual(z["bbox"][0], x0 - 0.01)
+        self.assertLessEqual(z["bbox"][2], x1 + 0.01)
+        img = self.FX.render_zone(self.g, back, z, 20)
+        self.assertEqual(img.pixelColor(0, 0).alpha(), 0)   # esquina fuera de la pieza (hombro): transparente
+        self.assertIsNotNone(front)
+
+    def test_send_creates_a_job_and_resend_updates_it(self):
+        import dtf.model as DM
+        from dtf.store import STORE
+        job, zs = self.FX.send(self.cfg, self.doc, self.g, self.defn, qty=2)
+        self.assertEqual(len(job["designs"]), 2)
+        d = job["designs"][0]
+        self.assertEqual(d["origin"]["kind"], "fashion")
+        self.assertEqual(d["origin"]["garment"], self.g["id"])
+        self.assertEqual(d["qty"], 2)
+        self.assertEqual(STORE.load(self.cfg, job["id"])["designs"][0]["asset"], d["asset"])
+        self.assertIn(job["id"], [j["id"] for j in self.FX.open_jobs(self.cfg)])
+        # mover el arte y reenviar solo una zona al mismo trabajo: no duplica y el vínculo queda al día
+        self.DZ.set_width(self.chest, self.chest["w"] + 40)
+        job2, _ = self.FX.send(self.cfg, self.doc, self.g, self.defn, selected=[zs[0]["id"]], job_id=job["id"], qty=5)
+        self.assertEqual(len(job2["designs"]), 2)
+        d2 = DM.design(job2, d["id"])
+        self.assertGreater(d2["size_mm"][0], d["size_mm"][0])
+        self.assertEqual(d2["qty"], 5)
+        self.assertEqual(set(DM.links(job2).values()), {"ok"})
+
+    def test_nothing_to_print(self):
+        g = FD.add_garment(self.doc, self.defn)
+        with self.assertRaises(ValueError):
+            self.FX.send(self.cfg, self.doc, g, self.defn)
+
+    def test_dialog_sends_the_checked_zones(self):
+        from PySide6.QtCore import Qt
+        import fashion_dtf_ui as XU
+        dlg = XU.SendDialog(self.cfg, self.doc, self.g, self.defn)
+        self.assertEqual(dlg.list.count(), 2)
+        dlg.list.item(1).setCheckState(Qt.Unchecked)
+        dlg._send()
+        self.assertEqual(len(dlg.result_job["designs"]), 1)
+        dlg.close()
+
+
 if __name__ == "__main__":
     unittest.main()

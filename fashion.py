@@ -335,6 +335,10 @@ class FashionView(QWidget):
         b_img = _btn("Guardar imagen…", "ghost", "Render de la vista actual al doble de tamaño (PNG)", "image")
         b_img.clicked.connect(self.save_image)
         h.addWidget(b_img)
+        b_dtf = _btn("Enviar a DTF…", "ghost", "Las zonas con arte, a tamaño real, a un trabajo de DTF PRODUCTION",
+                     "export")
+        b_dtf.clicked.connect(self.send_to_dtf)
+        h.addWidget(b_dtf)
         return bar
 
     def _left(self) -> QWidget:
@@ -1875,6 +1879,25 @@ class FashionView(QWidget):
                           f"(controlador de vídeo antiguo o escritorio remoto).\n\n{msg[:300]}\n\n"
                           "El proyecto, el color, el material y las medidas siguen funcionando.")
         self.stack.setCurrentWidget(self.nogl)
+
+    def send_to_dtf(self) -> None:
+        """Fase 5: las zonas de impresión de la prenda elegida a un trabajo de WS-DTF (fashion_dtf.py)."""
+        g = self.cur()
+        if self.doc is None or g is None:
+            QMessageBox.information(self, "Enviar a DTF", "Elige primero una prenda.")
+            return
+        import fashion_dtf_ui as XU
+        dlg = XU.SendDialog(self.cfg, self.doc, g, self.defn(g), self)
+        if dlg.exec() != QDialog.Accepted or not dlg.result_job:
+            return
+        job = dlg.result_job
+        shell = self.window()
+        if dlg.open_after.isChecked() and hasattr(shell, "open_workspace_file"):
+            from dtf.store import STORE
+            if shell.open_workspace_file(STORE.path_of(self.cfg, job["id"])):
+                return
+        QMessageBox.information(self, "Enviar a DTF", f"{len(dlg.result_zones)} zonas en el trabajo «{job['name']}» "
+                                "de DTF PRODUCTION.")
 
     def save_image(self) -> None:
         g = self.cur()

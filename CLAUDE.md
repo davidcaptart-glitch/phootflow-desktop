@@ -568,6 +568,13 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   que no es imagen), lavado (`WASHES`, `set_wash`) y forro de la capucha (`lining`), que `looks` pasa al visor
   (`washed()` en el shader, cara de dentro con `uInside`). Paneles en `fashion_kit_ui.py` (`StylePanel`,
   `ColorwaysBox`, `WashBox`, `LiningBox`, `JerseyDialog`).
+  Fase 5 («Enviar a DTF», `fashion_dtf.py` sin widgets + `fashion_dtf_ui.SendDialog`, botón junto a «Guardar imagen»):
+  `zones` = capas visibles de cada pieza a menos de `ZONE_GAP` mm; `render_zone` las compone **desde las capas 2D**
+  (nunca el visor) a los ppp pedidos (300; menos si pasa de `MAX_PX`), recortadas a la costura y al contenido, PNG
+  RGBA con sus ppp en `fashion\dtf\<proyecto>\<prenda>\<zona>.png`; `position`/`describe_position` = medida y
+  distancia al escote (va en las notas del diseño); `send` las añade por referencia a un trabajo de `dtf/` nuevo o
+  abierto (origen «fashion» con proyecto, prenda, talla, pieza y zona) y reenviar actualiza tamaño, copias y vínculo
+  sin duplicar. Sin espejo, lavado ni blanco: eso lo decide DTF. Abre el trabajo con `Shell.open_workspace_file`.
 - `workspaces/` + `tattoo/` — **Specialized Workspaces** sobre los entornos; el primero, **TATTOO STUDIO**
   (WS-TATTOO: complemento de PF-DES, incluido en PF-ALL; diseño en `docs/tattoo_studio_arquitectura.md`).
   `workspaces.registry` (sin Qt): `Workspace` y `access(ws, entitlements)` (derecho del workspace + entornos que

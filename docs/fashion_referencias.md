@@ -137,5 +137,9 @@ ficha técnica, el arte nunca se rasteriza para siempre, y no se dice «listo pa
   «Dorsal…» con nombre y número; combinaciones de color guardadas por prenda; lavados (vintage, desteñido, ácido,
   mineral) y forro de la capucha en el 3D; la etiqueta del cuello como posición de impresión. Pendiente: forma de la
   etiqueta, gobos «Palmera» y «Ramas» más naturales y foco visible en fondos oscuros.
+- **Fase 5 («Enviar a DTF»):** cada zona con arte (capas cercanas de una pieza) sale como PNG transparente a tamaño
+  real y 300 ppp, compuesta desde las capas y recortada a la costura, y entra por referencia en un trabajo de WS-DTF
+  nuevo o abierto, con su posición respecto al escote; reenviar actualiza el diseño sin duplicarlo. Espejo, tinta
+  blanca, planchas y preflight son de DTF. Pendiente: estampado que cruza piezas y SVG/PDF cuando todo es vectorial.
 - Pendiente de la fase 2: varias capas a la vez, deshacer agrupado al escribir en los campos, colocar a lo largo de
-  una costura (estampado que cruza piezas) y exportar las piezas con el arte para producción (eso es WS-DTF).
+  una costura (estampado que cruza piezas).

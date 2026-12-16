@@ -1,0 +1,237 @@
+"""FASHION · «Enviar a DTF» (fase 5): las zonas de impresión de una prenda, a tamaño real, a un trabajo de WS-DTF.
+
+DTF es un workspace aparte (`dtf/`, docs/dtf_production_auditoria.md); FASHION solo le pasa lo que hay que imprimir.
+Cada zona se compone **otra vez desde sus capas 2D** (nunca desde el visor 3D) a su tamaño físico y a la
+resolución pedida (300 ppp de partida), con transparencia real, recortada a la línea de costura de su pieza y a su
+contenido. No lleva espejo, lavado ni tinta blanca: eso lo decide DTF con el perfil del RIP.
+
+zona = {"id": "<pieza>-<n>", "piece", "name", "bbox": [x0, y0, x1, y1] (mm del patrón), "layers": [ids]}
+
+Los PNG van a `%APPDATA%\\PhootFlow\\fashion\\dtf\\<proyecto>\\<prenda>\\<zona>.png` (con sus ppp en el archivo) y el
+trabajo de DTF los enlaza por referencia (`dtf.model.add_design`, origen «fashion»). Volver a enviar rehace el mismo
+archivo y actualiza su ficha en el trabajo (tamaño y vínculo), sin duplicarla. Usa QtGui, ningún widget.
+"""
+from __future__ import annotations
+
+import math
+import os
+
+import numpy as np
+from PySide6.QtCore import QPointF, Qt
+from PySide6.QtGui import QImage, QPainter, QPainterPath, QPolygonF
+
+import fashion_design as DZ
+import fashion_garments as FG
+import fashion_pattern as P
+
+DPI = 300.0
+ZONE_GAP = 25.0          # mm: capas más cerca que esto van en la misma zona (un logo con su texto)
+MAX_PX = 12000           # lado máximo de un PNG; una zona mayor baja de ppp (y se avisa)
+
+
+# ------------------------------------------------------------------ zonas
+
+def _layer_box(L: dict, piece: dict) -> np.ndarray:
+    c = DZ.corners(L, piece)
+    if L["type"] == "trim":
+        pad = 1.0
+        return np.r_[c.min(axis=0) - pad, c.max(axis=0) + pad]
+    return np.r_[c.min(axis=0), c.max(axis=0)]
+
+
+def _clip(b: np.ndarray, piece: dict) -> np.ndarray | None:
+    x0, y0, x1, y1 = P.bbox(piece)
+    r = np.array([max(b[0], x0), max(b[1], y0), min(b[2], x1), min(b[3], y1)])
+    return r if r[2] - r[0] > 0.5 and r[3] - r[1] > 0.5 else None
+
+
+def zones(g: dict, pieces: list) -> list[dict]:
+    """Zonas de impresión de la prenda: por pieza, las capas visibles que se tocan o están a menos de `ZONE_GAP`
+    forman una zona. Ordenadas por pieza (como el patrón) y de arriba abajo."""
+    out = []
+    order = {p["id"]: i for i, p in enumerate(pieces)}
+    for piece in pieces:
+        mine = [L for L in DZ.layers(g) if L["piece"] == piece["id"] and L.get("visible", True)]
+        boxes = []
+        for L in mine:
+            b = _clip(_layer_box(L, piece), piece)
+            if b is not None:
+                boxes.append((L["id"], b))
+        # unir cajas cercanas (unión de conjuntos sencilla: son pocas)
+        groups = [[lid] for lid, _ in boxes]
+        gb = [b.copy() for _, b in boxes]
+        merged = True
+        while merged:
+            merged = False
+            for i in range(len(gb)):
+                for j in range(i + 1, len(gb)):
+                    a, b = gb[i], gb[j]
+                    if a[0] - ZONE_GAP <= b[2] and b[0] - ZONE_GAP <= a[2] and a[1] - ZONE_GAP <= b[3] \
+                            and b[1] - ZONE_GAP <= a[3]:
+                        gb[i] = np.r_[np.minimum(a[:2], b[:2]), np.maximum(a[2:], b[2:])]
+                        groups[i] += groups.pop(j)
+                        gb.pop(j)
+                        merged = True
+                        break
+                if merged:
+                    break
+        idx = sorted(range(len(gb)), key=lambda k: -gb[k][3])
+        names = {L["id"]: L["name"] for L in mine}
+        for n, k in enumerate(idx, 1):
+            lids = [L["id"] for L in mine if L["id"] in groups[k]]          # en el orden de la pila
+            label = piece["name"] + (f" {n}" if len(idx) > 1 else "")
+            out.append({"id": f"{piece['id']}-{n}", "piece": piece["id"], "name": label,
+                        "detail": ", ".join(names[x] for x in lids[:3]) + ("…" if len(lids) > 3 else ""),
+                        "bbox": [float(v) for v in gb[k]], "layers": lids})
+    out.sort(key=lambda z: (order.get(z["piece"], 99), -z["bbox"][3]))
+    return out
+
+
+def zone_dpi(z: dict, dpi: float = DPI) -> float:
+    """Resolución con que sale la zona: la pedida, salvo que pase de `MAX_PX` px de lado."""
+    w, h = z["bbox"][2] - z["bbox"][0], z["bbox"][3] - z["bbox"][1]
+    return min(dpi, MAX_PX / (max(w, h) / 25.4))
+
+
+def zone_min_dpi(g: dict, z: dict) -> float | None:
+    """Los ppp efectivos más bajos de las imágenes de la zona a su tamaño (None si todo es vectorial o texto)."""
+    vals = [DZ.effective_dpi(L) for L in DZ.layers(g) if L["id"] in z["layers"]]
+    vals = [v for v in vals if v]
+    return min(vals) if vals else None
+
+
+def position(z: dict, piece: dict) -> dict:
+    """Dónde va la zona en la prenda: distancia del borde de arriba al escote (o al borde superior de la pieza) y
+    del centro de la zona al centro de la pieza, en mm. Para la ficha técnica y para quien la planche."""
+    x0, y0, x1, y1 = z["bbox"]
+    try:
+        ref = float(np.asarray(P.edge(piece, "neck"))[:, 1].min())
+        ref_name = "escote"
+    except KeyError:
+        ref = P.bbox(piece)[3]
+        ref_name = "borde superior"
+    return {"from": ref_name, "below_mm": round(ref - y1, 1), "center_mm": round((x0 + x1) / 2, 1),
+            "size_mm": [round(x1 - x0, 1), round(y1 - y0, 1)]}
+
+
+def describe_position(z: dict, piece: dict) -> str:
+    p = position(z, piece)
+    c = p["center_mm"]
+    if abs(c) < 3:
+        side = "centrado"
+    elif piece["id"] in ("front", "back"):
+        # delantero: +x = lado izquierdo de quien la lleva; espalda (vista por fuera): al revés
+        left = (c > 0) == (piece["id"] == "front")
+        side = f"{abs(c) / 10:.1f} cm hacia el lado {'izquierdo' if left else 'derecho'} de quien la lleva"
+    else:
+        side = f"{abs(c) / 10:.1f} cm del centro de la pieza"
+    txt = f"{piece['name']}: {p['size_mm'][0] / 10:.1f} × {p['size_mm'][1] / 10:.1f} cm, a {p['below_mm'] / 10:.1f} cm " \
+          f"del {p['from']}, {side}"
+    return txt.replace(".", ",")
+
+
+# ------------------------------------------------------------------ composición a tamaño real
+
+def render_zone(g: dict, piece: dict, z: dict, dpi: float = DPI) -> QImage:
+    """Zona compuesta desde sus capas a `dpi`, recortada a la línea de costura de la pieza y al contenido.
+    Actualiza `z["bbox"]` con la caja real del contenido. QImage RGBA (no premultiplicada) con sus ppp."""
+    dpi = zone_dpi(z, dpi)
+    ppm = dpi / 25.4
+    x0, y0, x1, y1 = z["bbox"]
+    W = max(1, int(math.ceil((x1 - x0) * ppm)))
+    H = max(1, int(math.ceil((y1 - y0) * ppm)))
+    img = QImage(W, H, QImage.Format_ARGB32_Premultiplied)
+    img.fill(Qt.transparent)
+    D = np.array([[ppm, 0, -x0 * ppm], [0, -ppm, y1 * ppm], [0, 0, 1.0]])
+    p = QPainter(img)
+    p.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform)
+    o = np.asarray(P.outline(piece), float)
+    dev = (D @ np.c_[o, np.ones(len(o))].T).T[:, :2]
+    clip = QPainterPath()
+    clip.addPolygon(QPolygonF([QPointF(float(a), float(b)) for a, b in dev]))
+    clip.closeSubpath()
+    p.setClipPath(clip)
+    ls = [L for L in DZ.layers(g) if L["id"] in z["layers"]]
+    DZ.paint_layers(p, ls, D, ppm, piece=piece)
+    p.end()
+    img = img.convertToFormat(QImage.Format_RGBA8888)
+    # recortar al contenido
+    a = np.frombuffer(img.constBits(), np.uint8).reshape(H, img.bytesPerLine() // 4, 4)[:, :W, 3]
+    ys, xs = np.nonzero(a > 2)
+    if len(xs):
+        l, t, r, b = int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1
+        if (l, t, r, b) != (0, 0, W, H):
+            img = img.copy(l, t, r - l, b - t)
+            z["bbox"] = [x0 + l / ppm, y1 - b / ppm, x0 + r / ppm, y1 - t / ppm]
+    dpm = int(round(dpi / 0.0254))
+    img.setDotsPerMeterX(dpm)
+    img.setDotsPerMeterY(dpm)
+    z["dpi"] = dpi
+    return img
+
+
+def out_dir(cfg_dir: str, doc: dict, g: dict) -> str:
+    d = os.path.join(cfg_dir, "fashion", "dtf", doc["id"], g["id"])
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
+def export_zones(cfg_dir: str, doc: dict, g: dict, pieces: list, selected: list[str] | None = None,
+                 dpi: float = DPI, folder: str | None = None) -> list[dict]:
+    """Escribe un PNG por zona (las de `selected`, o todas) y devuelve las zonas con `path`, `size_mm` y `dpi`."""
+    folder = folder or out_dir(cfg_dir, doc, g)
+    os.makedirs(folder, exist_ok=True)
+    by_id = {p["id"]: p for p in pieces}
+    out = []
+    for z in zones(g, pieces):
+        if selected is not None and z["id"] not in selected:
+            continue
+        piece = by_id[z["piece"]]
+        img = render_zone(g, piece, z, dpi)
+        path = os.path.join(folder, f"{z['id']}.png")
+        tmp = path + ".tmp.png"
+        if not img.save(tmp, "PNG"):
+            raise OSError(f"No se pudo escribir {path}")
+        os.replace(tmp, path)
+        z.update(path=path, size_mm=[round(z["bbox"][2] - z["bbox"][0], 1), round(z["bbox"][3] - z["bbox"][1], 1)],
+                 position=position(z, piece), where=describe_position(z, piece))
+        out.append(z)
+    return out
+
+
+# ------------------------------------------------------------------ trabajo de DTF
+
+def open_jobs(cfg_dir: str) -> list[dict]:
+    """Trabajos de DTF que siguen abiertos (resúmenes de su almacén), el más reciente primero."""
+    import dtf.model as DM
+    from dtf.store import STORE
+    return [j for j in STORE.list_projects(cfg_dir) if j.get("status", "draft") in DM.OPEN_STATUSES]
+
+
+def send(cfg_dir: str, doc: dict, g: dict, defn: dict, selected: list[str] | None = None, job_id: str | None = None,
+         job_name: str = "", qty: int = 1, dpi: float = DPI) -> tuple[dict, list[dict]]:
+    """Exporta las zonas y las añade a un trabajo de DTF (el de `job_id` o uno nuevo con `job_name`), lo guarda y
+    devuelve (trabajo, zonas). Una zona que ya estaba en el trabajo actualiza su ficha; no se duplica."""
+    import dtf.model as DM
+    from dtf.store import STORE
+    pieces = FG.pieces(defn, g["size"])
+    zs = export_zones(cfg_dir, doc, g, pieces, selected, dpi)
+    if not zs:
+        raise ValueError("Esta prenda no tiene arte que imprimir.")
+    if job_id:
+        job = STORE.load(cfg_dir, job_id)
+    else:
+        job = DM.new_job(job_name.strip() or f"{doc.get('name', 'Fashion')} · {g['name']}")
+    for z in zs:
+        origin = {"kind": "fashion", "project": doc["id"], "project_name": doc.get("name", ""), "garment": g["id"],
+                  "garment_name": g["name"], "model": g["garment"], "size": g["size"], "piece": z["piece"],
+                  "zone": z["id"], "position": z["position"]}
+        d = DM.add_design(job, z["path"], module="fashion", size_mm=z["size_mm"], qty=qty, origin=origin,
+                          name=f"{g['name']} · {z['name']}")
+        # ya estaba: el archivo se acaba de rehacer, así que su ficha pasa a la versión nueva
+        d = DM.set_design(job, d["id"], size_mm=z["size_mm"], qty=qty, notes=z["where"])
+        d["origin"] = origin                                   # set_design conserva el origen de antes
+        DM.accept_change(job, d["id"])
+        z["design"] = d["id"]
+    STORE.save(cfg_dir, job)
+    return job, zs
