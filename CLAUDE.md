@@ -1207,6 +1207,8 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   allí si el Shell tiene `opens_fashion`. Pruebas en `tests/test_library_link.py`.
   `open_choices` = el menú «Abrir en ▾» del archivo elegido (lo de siempre primero, Studio/Edits para fotos, «En su
   sesión de Events», con Windows; `LibraryScreen.open_choice`).
+  Lo exportado fuera de esas carpetas: `library.exports.record_export(ruta, derived_from, module)` (D3; cola con su
+  hilo y su conexión, nunca bloquea ni lanza, `derived_from` confirmada; §8.5). Pruebas en `tests/test_library_exports.py`.
   Puesta al día en un hilo (`library_ui.RefreshThread`): la pantalla abre su catálogo con `defer_adapters` (sin
   leer los módulos) y lo pone al día al crearse, con «Volver a leer» y al volver a la pantalla tras `REFRESH_EVERY`
   s; `Catalog.refresh` lee y luego sustituye, así que mientras lee responde con lo de antes (`sync_refresh` en pruebas).

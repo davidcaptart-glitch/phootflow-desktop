@@ -149,3 +149,12 @@ Lo que falta en el Shell (`app.Shell.open_from_flow`, de la sesión de diseño) 
 
 Pruebas del lado de LIBRARY: `tests/test_library_link.py` (destinos, arrastre, ids) y `tests/test_library_ui.py`
 (arrastre desde la rejilla, sesión abierta en Events).
+
+### 8.5 Lo exportado fuera de lo que LIBRARY lee (D3, hecho del lado de LIBRARY)
+
+`library.exports.record_export(ruta, derived_from=ruta_o_lista, module="graphics", workspace="")`: una sola llamada
+tras guardar el archivo exportado, para lo que va **fuera** de las carpetas de §8.2 (el escritorio, la carpeta del
+cliente; la usará «Exportar lo que ves»). Cola con un hilo y su propia conexión al catálogo: nunca bloquea ni lanza;
+lo que falla queda en `exports.errors()`. Alta por referencia + `derived_from` **confirmada** (fuente «Al exportar»).
+Llamarla para algo que LIBRARY ya lee no hace daño (mismo id). `exports.flush()` al cerrar o en pruebas. Pruebas en
+`tests/test_library_exports.py`.

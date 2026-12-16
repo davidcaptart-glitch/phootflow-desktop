@@ -37,7 +37,7 @@ from library import schema as S
 SCHEMA_VERSION = 1
 STATES = {"suggested": "Sugerida", "confirmed": "Confirmada", "rejected": "Rechazada"}
 SOURCES = {"manual": "A mano", "workspace": "Del workspace", "rule": "Regla", "name": "Por el nombre",
-           "ai": "IA", "metadata": "Metadatos", "import": "Importación"}
+           "ai": "IA", "metadata": "Metadatos", "import": "Importación", "export": "Al exportar"}
 STATUSES = {"active": "Activo", "draft": "Borrador", "approved": "Aprobado", "delivered": "Entregado",
             "archived": "Archivado"}
 VISIBILITY = {"private": "Solo yo", "team": "Equipo", "client": "Cliente", "public": "Público"}
