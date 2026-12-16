@@ -124,6 +124,33 @@ de tu documento en la pestaña: hoy sale de `shell_wiring._doc_title`), pídelo.
 | Academy | AcademyA | escaparate: «Sigue donde lo dejaste», «Para lo que tienes abierto», novedades, disciplinas a la izquierda |
 | Espacios | EspaciosB + EspaciosC | selector arriba con «Ver todos los espacios…» y pantalla de espacios por oficio |
 
+## 6. Qué propuesta es la referencia de cada espacio
+
+Lienzo «PhootFlow · Espacios de trabajo: ventanas y 3 propuestas» (https://claude.ai/artifact/XZCYizZRuapKgR4tr9y7Jp):
+una página por espacio con sus ventanas de hoy y las propuestas A, B y C. David eligió el 16/12/2026:
+
+- **A**: secciones en una barra a la izquierda (el logo del espacio arriba y lo pendiente con 🔒 debajo), tarjetas en
+  el centro.
+- **B**: el espacio sobre el lienzo de su módulo, con las secciones en una banda del color del espacio y el «panel
+  del espacio» a la derecha.
+- **C**: recorrido numerado arriba, tira de elementos a la izquierda, zona de trabajo con herramientas en chips y
+  propiedades a la derecha con el siguiente paso.
+
+| Espacio | Elegido | En pocas palabras |
+|---|---|---|
+| DTF | C | recorrido arriba, diseños en la tira, propiedades a la derecha |
+| Product | C | ídem, con los productos en la tira |
+| Celebration | barra izquierda de A + entorno de C | secciones a la izquierda; momentos en la tira, trabajo y propiedades de C |
+| Brand | barra izquierda de A + entorno de C | ídem, con los logotipos en la tira |
+| Portrait | barra izquierda de A + entorno de C | ídem, con la shot list en la tira |
+| Nightlife | barra izquierda de A + entorno de C | ídem, con el horario en la tira (David confirmó que «barra derecha» era la izquierda de A) |
+| Real Estate | barra izquierda de A + entorno de B | secciones a la izquierda; lienzo de Studio y panel del espacio a la derecha (ídem) |
+| Signage | barra izquierda de A + dos vistas como Fashion | lámina 2D a escala y vehículo 3D interactivos, a la vez |
+| Tattoo | ninguna: dos vistas como Fashion | el diseño en 2D y cómo queda sobre el cuerpo en 3D, interactivos |
+| Sports, Engraving | por elegir | — |
+
+Mientras se terminan los 7 módulos, la coordinadora mantiene en pausa llevar esto al código.
+
 Pendiente de implantar (fases siguientes, de la sesión del estilo):
 - vistas Una/Dividida/Cuatro;
 - la ventana «Exportar lo que ves»;
