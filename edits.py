@@ -18,7 +18,7 @@ import uuid
 import cv2
 import numpy as np
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QKeySequence, QPainter, QPen, QShortcut
+from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QCheckBox, QColorDialog, QComboBox, QFileDialog,
                                QFrame, QGridLayout, QHBoxLayout, QInputDialog, QLabel, QListView, QListWidget,
                                QListWidgetItem, QMenu, QMenuBar, QPlainTextEdit, QProgressBar, QPushButton,
@@ -698,28 +698,8 @@ class EditsView(QWidget):
         self.export_progress.connect(self._on_export_progress)
         self.lama_done.connect(self._on_lama_done)
         self._lama_dl = False
-        for k, fn in (("Ctrl+Z", self.undo), ("Ctrl+Y", self.redo), ("Ctrl+Shift+Z", self.redo),
-                      ("\\", self.toggle_before), ("Y", self.next_split), ("Ctrl+E", self.export_current),
-                      ("[", lambda: self._nudge_size(1 / 1.2)), ("]", lambda: self._nudge_size(1.2)),
-                      ("Ctrl+0", lambda: self.canvas.set_zoom(None)), ("Ctrl+1", lambda: self.canvas.set_zoom(1.0)),
-                      ("Ctrl++", lambda: self._zoom_step(1)), ("Ctrl+=", lambda: self._zoom_step(1)),
-                      ("Ctrl+-", lambda: self._zoom_step(-1)),
-                      ("Z", lambda: self.canvas.toggle_zoom(
-                          self.canvas.cursor if self.canvas.cursor is not None
-                          and self.canvas.img_rect.contains(self.canvas.cursor) else None)),
-                      ("Ctrl+A", self.select_all), ("Ctrl+D", self.deselect), ("Ctrl+Shift+I", self.invert_selection),
-                      ("Shift+F6", self.feather_selection), ("Ctrl+J", self.duplicate_layer),
-                      ("Shift+Del", self.fill_selection), ("Shift+Backspace", self.fill_selection),
-                      (Qt.Key_Delete, self._delete_key), ("X", self.swatches.swap), ("D", self.swatches.reset),
-                      ("Ctrl+]", lambda: self.move_layer(1)), ("Ctrl+[", lambda: self.move_layer(-1)),
-                      ("Ctrl+T", self.free_transform), ("Ctrl+Alt+G", self.toggle_clip),
-                      ("Ctrl+N", self.new_canvas), ("Ctrl+G", self.group_layers),
-                      ("Ctrl+Shift+G", self.ungroup),
-                      ("Escape", self.deselect)):
-            QShortcut(QKeySequence(k), self, fn)
-        for key, _, _, sc, _ in TOOLS:
-            if sc:
-                QShortcut(QKeySequence(sc), self, lambda k=key: self.set_tool(k))
+        import edits_actions as EA   # teclas, Ctrl+K y recetas: del registro común (actions/edits.py)
+        self.shortcuts = EA.attach(self)
         self.set_tool("heal")
         self._refresh_layers()
         self.setAcceptDrops(True)
@@ -1054,16 +1034,8 @@ class EditsView(QWidget):
 
     def _show_shortcuts(self):
         from PySide6.QtWidgets import QMessageBox
-        rows = [f"{sc or '—'}  ·  {tip.split(':')[0]}" for _, _, tip, sc, _ in TOOLS]
-        rows += ["Ctrl+A / Ctrl+D / Mayús+Ctrl+I  ·  todo / deseleccionar / invertir",
-                 "Mayús+Supr  ·  rellenar la selección según contenido", "Ctrl+J  ·  duplicar capa",
-                 "Ctrl+G / Mayús+Ctrl+G  ·  agrupar / desagrupar (Ctrl+clic en Capas: varias)",
-                 "Ctrl+T  ·  transformación libre", "Alt+Ctrl+G  ·  máscara de recorte",
-                 "Ctrl+N  ·  nuevo lienzo", "Ctrl+[ / Ctrl+]  ·  bajar / subir capa (entra y sale de grupos)",
-                 "Ctrl+Z / Mayús+Ctrl+Z  ·  deshacer / rehacer", "[ ]  ·  tamaño del pincel",
-                 "Rueda · Z · Ctrl+0 · Ctrl+1  ·  zoom", "Espacio + arrastrar  ·  mano",
-                 "X / D  ·  intercambiar / restablecer colores", "\\ · Y  ·  antes / después"]
-        QMessageBox.information(self, "Atajos de Edits", "\n".join(rows))
+        import edits_actions as EA
+        QMessageBox.information(self, "Atajos de Edits", EA.help_text())
 
     def _build_doc_tab(self):
         bar = QFrame()

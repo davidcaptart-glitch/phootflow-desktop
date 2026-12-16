@@ -128,7 +128,10 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   `actions/<entorno>.py` (importes explícitos en `load_builtin`). `actions.bind` (Qt): `bind(env, {id: fn}, prepare)`,
   `install_shortcuts`, `menu_action` (teclas del registro en un QAction), `keys_for` (aquí entrarán los perfiles),
   `help_rows`, `palette_entries` (Ctrl+K del Shell las añade). Piloto: Graphics (`GraphicsView.action_handlers`;
-  sus atajos, menús con teclas y la ayuda «?» salen del registro). Los demás entornos siguen con sus tuplas.
+  sus atajos, menús con teclas y la ayuda «?» salen del registro). Edits igual (`actions/edits.py`, 82 acciones;
+  `edits_actions.attach(view)` en `EditsView.__init__` enlaza, instala las teclas con contexto de ventana y da la
+  ayuda `help_text`; `RecipeHistory` = foto + documento de capas, el rollback es un paso más). Events y Studio siguen
+  con sus tuplas.
   Pruebas en `tests/test_actions.py` (incluida la lista de teclas que Graphics tenía antes).
   Graphics registra también Marca (`graphics.brand.*`: abrir el panel, aplicar fuentes y paleta, guardar
   paleta) y Efectos de texto (`graphics.textfx.<efecto>` de `graphics_textfx.FX`, a los textos elegidos en un

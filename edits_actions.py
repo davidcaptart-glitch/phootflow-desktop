@@ -1,0 +1,103 @@
+"""EDITS: qué hace cada acción del registro común (`actions/edits.py`), sus teclas y el historial para las recetas.
+
+`attach(view)` (lo llama `EditsView.__init__`) enlaza las acciones (Ctrl+K del Shell, recetas de Academy, «Hazlo
+por mí») e instala las teclas `via="shortcut"` del registro en la vista. La ayuda de atajos sale de `help_text()`.
+"""
+from __future__ import annotations
+
+import json
+
+from PySide6.QtCore import Qt
+
+from actions import bind as AB
+from actions import registry as R
+
+
+def handlers(view) -> dict:
+    import actions.edits as AE
+    v = view
+    c = v.canvas
+    h = {
+        "edits.file.new_canvas": v.new_canvas, "edits.file.export": v.export_current,
+        "edits.file.export_selected": v.export_selected, "edits.file.place_image": v._pick_image,
+        "edits.file.reset_photo": v.reset_photo,
+        "edits.edit.undo": v.undo, "edits.edit.redo": v.redo,
+        "edits.edit.transform": v.free_transform, "edits.edit.reset_transform": v.reset_transform,
+        "edits.edit.fill": v.fill_selection, "edits.edit.delete": v._delete_key,
+        "edits.edit.remove_background": v.remove_background,
+        "edits.layer.duplicate": v.duplicate_layer, "edits.layer.group": v.group_layers, "edits.layer.ungroup": v.ungroup,
+        "edits.layer.delete": v.delete_layer, "edits.layer.up": lambda: v.move_layer(1),
+        "edits.layer.down": lambda: v.move_layer(-1), "edits.layer.clip": v.toggle_clip,
+        "edits.layer.mask_from_selection": v.add_mask_from_selection, "edits.layer.mask_invert": v.invert_mask,
+        "edits.layer.mask_delete": v.delete_mask, "edits.layer.paint": v.add_paint_layer,
+        "edits.layer.enhance": v.add_enhance_layer, "edits.layer.double_exposure": v.double_exposure,
+        "edits.layer.vectorize": v.convert_to_vector,
+        "edits.select.all": v.select_all, "edits.select.none": v.deselect, "edits.select.invert": v.invert_selection,
+        "edits.select.feather": v.feather_selection, "edits.select.subject": v.select_subject,
+        "edits.filter.portrait_one_click": v.portrait_one_click, "edits.filter.auto_blemishes": v.auto_blemishes,
+        "edits.color.swap": v.swatches.swap, "edits.color.reset": v.swatches.reset,
+        "edits.brush.smaller": lambda: v._nudge_size(1 / 1.2), "edits.brush.larger": lambda: v._nudge_size(1.2),
+        "edits.view.before": v.toggle_before, "edits.view.split": v.next_split,
+        "edits.view.fit": lambda: c.set_zoom(None), "edits.view.actual": lambda: c.set_zoom(1.0),
+        "edits.view.zoom_in": lambda: v._zoom_step(1), "edits.view.zoom_out": lambda: v._zoom_step(-1),
+        "edits.view.zoom_toggle": lambda: c.toggle_zoom(
+            c.cursor if c.cursor is not None and c.img_rect.contains(c.cursor) else None),
+        "edits.help.shortcuts": v._show_shortcuts,
+    }
+    for k, _n in AE.NEW_LAYERS:
+        h["edits.layer.new." + k] = lambda k=k: v.add_layer(k)
+    for k, _n, _keys, _kw in AE.TOOLS:
+        h["edits.tool." + k] = lambda k=k: v.set_tool(k)
+    return h
+
+
+def help_rows() -> list[tuple[str, str]]:
+    """(qué hace, teclas) de Edits y del Shell, en el orden del registro."""
+    R.load_builtin()
+    return AB.help_rows(("edits", "shell"))
+
+
+def help_text() -> str:
+    return "\n".join(f"{k}  ·  {name}" for name, k in help_rows())
+
+
+class RecipeHistory:
+    """Historial de Edits para `actions.bind` (recetas de Academy): token, rollback y describe.
+
+    El token es la foto abierta y su documento de capas como JSON. `rollback` lo devuelve como **un paso más** del
+    historial (Ctrl+Z lo rehace). Los PNG de las capas (pintura, imágenes) viven aparte y no vuelven."""
+
+    def __init__(self, view):
+        self.view = view
+
+    def token(self):
+        v = self.view
+        if v.doc is None or v.cur is None:
+            return None
+        return (v.cur.path, json.dumps(v.doc, sort_keys=True, separators=(",", ":"), default=str))
+
+    def rollback(self, token) -> bool:
+        v = self.view
+        if not token or v.doc is None or v.cur is None or token[0] != v.cur.path:
+            return False
+        if token == self.token():
+            return True
+        v.doc = json.loads(token[1])
+        if not any(L.get("id") == v.layer_id for L in v.doc.get("layers", [])):
+            v.layer_id = v.doc["layers"][-1]["id"] if v.doc.get("layers") else None
+        v._adj_force = True
+        v._commit("Deshacer la receta")
+        return True
+
+    def describe(self) -> str:
+        import os
+        v = self.view
+        return f"la foto «{os.path.basename(v.cur.path)}»" if v.cur is not None else "la foto abierta"
+
+
+def attach(view) -> list:
+    """Enlaza las acciones con la vista e instala sus teclas (contexto de ventana, como los QShortcut de antes).
+    Devuelve los QShortcut creados."""
+    R.load_builtin()
+    AB.bind("edits", handlers(view), history=RecipeHistory(view))
+    return AB.install_shortcuts(view, "edits", context=Qt.WindowShortcut)
