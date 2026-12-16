@@ -232,6 +232,13 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   `studio.CurveEditor` encima de los cuatro deslizadores de «Curva tonal» (clic añade, arrastrar mueve, sacarlo o
   doble clic lo quita). `lightroom_to_settings` trae `ToneCurvePV2012[Red|Green|Blue]` (.xmp y .lrtemplate), la nitidez
   con Detalle y Máscara.
+  Geometría (S3, `tests/test_studio_geometry.py`): Vertical, Horizontal, Distorsión, Aspecto, Escala y Desplazamiento
+  X/Y (`GEO_KEYS`) con la cámara virtual de `perspective.py` (`geo_params`: ±100 = ±40°, Vertical negativo abre lo de
+  arriba como en Lightroom; `persp_focal` = focal de la toma, se guarda al tocarlos). Con alguno activo,
+  `geometry_stage` (giro incluido) sustituye a `engine.rotate`; fuera de la foto, blanco. `geo_size` = tamaño para
+  la proporción del marco, `geo_region` = zona ampliada a resolución completa (igual al píxel), `geo_auto` = Upright
+  (botones Nivel, Verticales, Completo y Quitar; aviso de proporciones de `proportion_report`). En los presets solo
+  entra la distorsión; de Lightroom, `Perspective*` y `LensManualDistortionAmount`; `propagate` los copia con la geometría.
   Máscaras (`masks.py`): zonas en `m["parts"]` de cualquier tipo que suman, restan o intersecan (`build` combina,
   `build_one` una zona), `invert` por zona e `invert_all` para la máscara; color dentro de la máscara (HSL por
   colores, gradación por tonos, presencia y curva tonal); guías sobre el lienzo (`_paint_gizmo`: líneas de la lineal,

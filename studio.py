@@ -1026,6 +1026,8 @@ class StudioView(QWidget):
                         self.curve_ed.changed.connect(self._set)
                         sec.lay.addWidget(self.curve_ed)
                     sliders(sec, panels[t])
+                    if t == "Geometría":  # «Upright» de perspective.py y aviso de proporciones (S3)
+                        self._build_upright(sec)
                     bv.addWidget(sec)
             bv.addStretch(1)
             b = QPushButton()
@@ -1606,8 +1608,7 @@ class StudioView(QWidget):
 
     def _view_size(self):
         fw, fh = E.full_size(self.cur.path) if self.cur else (3, 2)
-        x0, y0, x1, y1 = E._safe_rect(fw or 3, fh or 2, float(self.cur.settings.get("angle", 0) if self.cur else 0))
-        return max(1, x1 - x0), max(1, y1 - y0)
+        return SE.geo_size(fw or 3, fh or 2, self.cur.settings if self.cur else {})
 
     def _ratio(self):
         size = self._view_size()
@@ -2175,11 +2176,12 @@ class StudioView(QWidget):
                 continue
             before = None
             if want_before:
-                key = (path, lin.shape, tuple(s.get("crop", (0, 0, 1, 1))), s.get("angle", 0), cropped)
+                geo = {k: s.get(k, SE.DEFAULTS[k]) for k in ("angle", "persp_focal") + SE.GEO_KEYS}
+                key = (path, lin.shape, tuple(s.get("crop", (0, 0, 1, 1))), tuple(geo.values()), cropped)
                 before = self._before_cache.get(key)
                 if before is None:
                     try:
-                        neutral = SE.new_settings(crop=s.get("crop", [0.0, 0.0, 1.0, 1.0]), angle=s.get("angle", 0))
+                        neutral = SE.new_settings(crop=s.get("crop", [0.0, 0.0, 1.0, 1.0]), **geo)
                         before = SE.render(lin, neutral, crop=cropped, **self._dev(path))
                         self._before_cache.clear()
                         self._before_cache[key] = before
@@ -2200,7 +2202,11 @@ class StudioView(QWidget):
         c = (self._view_crop or [0.0, 0.0, 1.0, 1.0])
         box_rot = (c[0] + box[0] * (c[2] - c[0]), c[1] + box[1] * (c[3] - c[1]),
                    c[0] + box[2] * (c[2] - c[0]), c[1] + box[3] * (c[3] - c[1]))
-        flat = dict(s, angle=0, crop=[0.0, 0.0, 1.0, 1.0])
+        flat = dict(s, angle=0, crop=[0.0, 0.0, 1.0, 1.0], **{k: SE.DEFAULTS[k] for k in SE.GEO_KEYS})
+        if SE.geo_active(s):
+            return SE.geo_region(lin, s, box_rot,
+                                 lambda part: SE.render(part, flat, seed=hash(it.path) & 0xFFFF, key=it.path + "#zona",
+                                                        ai=True, **self._dev(it.path, lin)))
         return Z.region(lin, float(s.get("angle", 0)), box_rot,
                         lambda part: SE.render(part, flat, seed=hash(it.path) & 0xFFFF, key=it.path + "#zona", ai=True,
                                                **self._dev(it.path, lin)),
@@ -2740,6 +2746,7 @@ class StudioView(QWidget):
         self._sync_ai_ui()
         if hasattr(self, "curve_ed"):
             self.curve_ed.set_settings(s)
+        self._geo_note()
         if hasattr(self, "crop_angle"):
             self._sync_angle_rows(float(s.get("angle", 0) or 0))
         i = self.lut_cb.findData(s.get("lut") or None)
@@ -2763,6 +2770,8 @@ class StudioView(QWidget):
             self._push_history(f"{name} {value:+g}" if isinstance(value, (int, float)) and not isinstance(value, bool)
                                else f"{name}")
         self.cur.settings[key] = value
+        if key in SE.GEO_KEYS:
+            self._geo_changed()
         if key == "angle":
             if self.crop_mode:
                 self.canvas.crop.target = float(value)
@@ -2774,6 +2783,76 @@ class StudioView(QWidget):
         self.request(draft=not final)
         self._save_timer.start(600)
         self.film.viewport().update()
+
+    # ---------------------------------------------------------- geometría: perspectiva (S3, perspective.py)
+    def _build_upright(self, sec):
+        row = QHBoxLayout()
+        row.setSpacing(4)
+        for mode, label, tip in (("level", "Nivel", "Endereza con las líneas verticales de la foto"),
+                                 ("vertical", "Verticales", "Verticales paralelas y enderezar (arquitectura)"),
+                                 ("full", "Completo", "Verticales y horizontales (fachadas de frente)"),
+                                 ("off", "Quitar", "Quita la perspectiva, la distorsión y el desplazamiento")):
+            b = _btn(label, "small", tip)
+            b.clicked.connect(lambda _=False, m=mode: self.upright(m))
+            row.addWidget(b)
+        sec.lay.addLayout(row)
+        self.geo_note = QLabel("")
+        self.geo_note.setObjectName("muted")
+        self.geo_note.setWordWrap(True)
+        sec.lay.addWidget(self.geo_note)
+
+    def _geo_changed(self):
+        """Al tocar la perspectiva por primera vez se guarda la focal de la toma (la cámara virtual la usa)."""
+        st = self.cur.settings
+        if SE.geo_active(st) and not st.get("persp_focal"):
+            import perspective as PSP
+            f = PSP.exif_focal35(self.cur.path)
+            if f:
+                st["persp_focal"] = f
+        self._geo_note()
+
+    def _geo_note(self):
+        if not hasattr(self, "geo_note"):
+            return
+        txt = ""
+        if self.cur and SE.geo_active(self.cur.settings):
+            import perspective as PSP
+            fw, fh = E.full_size(self.cur.path)
+            rep = PSP.proportion_report(fw or 3, fh or 2, SE.geo_params(self.cur.settings))
+            txt = rep.get("warning") or ""
+            if not self.cur.settings.get("persp_focal"):
+                txt = (txt + " " if txt else "") + "Sin focal en los datos de la foto: se supone un 24 mm."
+        self.geo_note.setText(txt)
+        self.geo_note.setVisible(bool(txt))
+
+    def upright(self, mode):
+        """Perspectiva automática («Upright»): nivel, verticales o completo; «off» la quita."""
+        if not self.cur or self.cur.path not in self._proxy:
+            return
+        st = self.cur.settings
+        if mode == "off":
+            ch, why = {k: SE.DEFAULTS[k] for k in SE.GEO_KEYS}, "Geometría restablecida (el giro se queda)."
+        else:
+            self._geo_changed()
+            ch, why = SE.geo_auto(self._proxy[self.cur.path][0], st, mode)
+        if not ch:
+            self.status.setText(why or "No hay una corrección clara.")
+            return
+        self._push_history({"off": "Quitar perspectiva", "level": "Nivel"}.get(mode, "Perspectiva automática"))
+        st.update(ch)
+        for k, v in ch.items():
+            r = self.rows.get(k)
+            if r is not None:
+                r.blockSignals(True)
+                r.set_value(v)
+                r.blockSignals(False)
+        if "angle" in ch:
+            self._sync_angle_rows(float(ch["angle"]))
+        self._geo_note()
+        self._refresh_history()
+        self.status.setText(why)
+        self.request(draft=False)
+        self._save_timer.start(400)
 
     def _save_cur(self):
         if self.cur and self.folder and self.cur.settings is not None:

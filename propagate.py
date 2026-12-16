@@ -31,7 +31,8 @@ STUDIO_GROUPS: list[tuple[str, str, list[str], bool]] = [
     ("splash", "Color selectivo (un color se queda, el resto en B/N)",
      [k for k in SE.DEFAULTS if k.startswith("splash")], False),
     ("masks", "Máscaras (las de IA se recalculan en cada foto)", ["masks"], False),
-    ("geometry", "Recorte y enderezado", ["crop", "crop_ratio", "angle"], False),
+    ("geometry", "Recorte, enderezado y perspectiva", ["crop", "crop_ratio", "angle", "persp_focal", *SE.GEO_KEYS],
+     False),
 ]
 # capas de Edits que valen para otra foto (las de IA se recalculan; texto y logo se colocan igual)
 EDITS_COPYABLE = ("adjust", "skin", "light", "portrait", "background", "text", "logo", "image")

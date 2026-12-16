@@ -58,6 +58,10 @@ PANELS: list[tuple[str, list[tuple[str, str, float, float, float, float]]]] = [
     ]),
     ("Geometría", [
         ("angle", "Enderezar", -45, 45, 0.1, 0),
+        ("persp_v", "Vertical", -100, 100, 1, 0), ("persp_h", "Horizontal", -100, 100, 1, 0),
+        ("lens_dist", "Distorsión", -100, 100, 1, 0), ("persp_aspect", "Aspecto", -100, 100, 1, 0),
+        ("persp_scale", "Escala", 50, 150, 1, 100),
+        ("persp_x", "Desplazamiento X", -100, 100, 1, 0), ("persp_y", "Desplazamiento Y", -100, 100, 1, 0),
     ]),
 ]
 HSL_BANDS = [("red", "Rojo", 0), ("orange", "Naranja", 30), ("yellow", "Amarillo", 60), ("green", "Verde", 120),
@@ -791,12 +795,158 @@ def render(lin: np.ndarray, s: dict, seed: int = 0, crop: bool = True, key: str 
     y = effects_stage(y, s, seed, key)
     if show_mask is not None and 0 <= show_mask < len(s.get("masks") or []):
         y = M.overlay(M.build(s["masks"][show_mask], y, key), y)
-    if s["angle"]:
+    if geo_active(s):  # perspectiva, distorsión, aspecto, escala, desplazamiento (y el giro con ellos)
+        y = geometry_stage(y, s)
+    elif s["angle"]:
         y = E.rotate(y, s["angle"])
     if crop and s["crop"] != [0.0, 0.0, 1.0, 1.0]:
         hh, ww = y.shape[:2]
         y = _cut(y, fit_ratio(s["crop"], s.get("crop_ratio"), ww, hh))
     return np.clip(y, 0, 1).astype(np.float32)
+
+
+# ------------------------------------------------------------------ geometría (S3): cámara virtual de perspective.py
+GEO_KEYS = ("persp_v", "persp_h", "lens_dist", "persp_aspect", "persp_scale", "persp_x", "persp_y")
+GEO_DEG = 0.4      # Vertical y Horizontal ±100 -> ±40° de cabeceo / guiñada de la cámara virtual. Vertical
+#                    negativo abre lo de arriba (corrige edificios que «caen hacia atrás»), como en Lightroom
+GEO_DIST = 0.3     # Distorsión ±100 -> distorsión de perspective.py ±30 (k1 ±0,3; + quita el barril)
+GEO_OFFSET = 0.5   # Desplazamiento ±100 -> medio recorte
+GEO_FILL = 1.0     # lo que queda fuera de la foto (escala < 100 o desplazada): blanco, como Lightroom
+
+
+def geo_active(s: dict) -> bool:
+    """¿Hay algo de geometría además del giro? (Solo con el giro se usa engine.rotate, como siempre.)"""
+    for k in GEO_KEYS:
+        d = DEFAULTS[k]
+        try:
+            if abs(float(s.get(k, d)) - d) > 1e-6:
+                return True
+        except (TypeError, ValueError):
+            pass
+    return False
+
+
+def geo_params(s: dict) -> dict:
+    """Ajustes de Studio -> parámetros de perspective.py (el giro va con ellos)."""
+    s = dict(DEFAULTS, **s)
+    return {"vertical": -float(s["persp_v"]) * GEO_DEG, "horizontal": float(s["persp_h"]) * GEO_DEG,
+            "rotate": float(s["angle"] or 0), "distortion": float(s["lens_dist"]) * GEO_DIST,
+            "aspect": float(s["persp_aspect"]), "scale": float(s["persp_scale"]),
+            "focal35": float(s.get("persp_focal") or 0), "crop": "auto"}
+
+
+def geo_rect(w: int, h: int, s: dict) -> tuple:
+    """(homografía, (x0, y0, x1, y1)): el rectángulo de salida en el plano corregido, ya desplazado."""
+    import perspective as PSP
+    q = geo_params(s)
+    H = PSP.matrix(w, h, q)
+    x0, y0, x1, y1 = PSP.crop_rect(w, h, q)
+    dx = -float(s.get("persp_x", 0) or 0) / 100 * GEO_OFFSET * (x1 - x0)  # + = la foto a la derecha
+    dy = float(s.get("persp_y", 0) or 0) / 100 * GEO_OFFSET * (y1 - y0)   # + = la foto hacia arriba
+    return H, (x0 + dx, y0 + dy, x1 + dx, y1 + dy)
+
+
+def geo_size(w: int, h: int, s: dict) -> tuple:
+    """Ancho y alto de la foto tras la geometría (antes del recorte), para la proporción del marco."""
+    if geo_active(s):
+        _, (x0, y0, x1, y1) = geo_rect(w, h, s)
+        return max(1, int(round(x1 - x0))), max(1, int(round(y1 - y0)))
+    x0, y0, x1, y1 = E._safe_rect(w, h, float(s.get("angle", 0) or 0))
+    return max(1, x1 - x0), max(1, y1 - y0)
+
+
+def _dist_src(xx: np.ndarray, yy: np.ndarray, w: int, h: int, k1: float):
+    """Dónde leer en la foto cada punto de la foto sin distorsión (el modelo de perspective.py, Newton)."""
+    r0 = math.hypot(w, h) / 2
+    dx, dy = (xx - w / 2) / r0, (yy - h / 2) / r0
+    ru = np.sqrt(dx * dx + dy * dy)
+    r = ru.copy()
+    for _ in range(6):            # r·(1 + k1·r²) = ru
+        r -= (r * (1 + k1 * r * r) - ru) / (1 + 3 * k1 * r * r)
+    f = np.where(ru > 1e-9, r / np.maximum(ru, 1e-9), 1.0)
+    return (dx * f * r0 + w / 2).astype(np.float32), (dy * f * r0 + h / 2).astype(np.float32)
+
+
+def _undistort(src: np.ndarray, w: int, h: int, k1: float, ox: float = 0, oy: float = 0, ow: int = 0,
+               oh: int = 0, sx: float = 0, sy: float = 0) -> np.ndarray:
+    """La zona (ox, oy, ow, oh) de la foto sin distorsión, leída de `src` (que empieza en sx, sy de la foto).
+    Por franjas: con 61 MP los mapas enteros ocuparían más de 1 GB."""
+    ow, oh = ow or w, oh or h
+    out = np.empty((oh, ow) + src.shape[2:], np.float32)
+    xs = np.arange(ow, dtype=np.float32) + ox
+    for r0 in range(0, oh, 256):
+        r1 = min(oh, r0 + 256)
+        xx, yy = np.meshgrid(xs, np.arange(r0, r1, dtype=np.float32) + oy)
+        mx, my = _dist_src(xx, yy, w, h, k1)
+        out[r0:r1] = cv2.remap(src, mx - sx, my - sy, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT,
+                               borderValue=(GEO_FILL,) * 4)
+    return out
+
+
+def geometry_stage(y: np.ndarray, s: dict) -> np.ndarray:
+    """Perspectiva vertical/horizontal, distorsión, aspecto, escala, desplazamiento y giro (perspective.py)."""
+    h, w = y.shape[:2]
+    H, (x0, y0, x1, y1) = geo_rect(w, h, s)
+    k1 = geo_params(s)["distortion"] / 100
+    src = _undistort(np.ascontiguousarray(y, np.float32), w, h, k1) if abs(k1) > 1e-9 else y
+    cw, ch = max(1, int(round(x1 - x0))), max(1, int(round(y1 - y0)))
+    M = np.array([[1, 0, -x0], [0, 1, -y0], [0, 0, 1.0]]) @ H
+    return cv2.warpPerspective(np.ascontiguousarray(src, np.float32), M, (cw, ch), flags=cv2.INTER_LANCZOS4,
+                               borderMode=cv2.BORDER_CONSTANT, borderValue=(GEO_FILL,) * 4)
+
+
+def geo_region(lin_full: np.ndarray, s: dict, box: tuple, develop_fn, margin: int = 24) -> np.ndarray:
+    """Como zoomview.region, con la geometría: revela solo lo que hace falta de la foto para la zona `box`
+    (0..1 del rectángulo de salida) a resolución completa. `develop_fn(lin_zona)` revela sin geometría."""
+    h, w = lin_full.shape[:2]
+    H, (x0, y0, x1, y1) = geo_rect(w, h, s)
+    k1 = geo_params(s)["distortion"] / 100
+    u0, v0 = x0 + round(box[0] * (x1 - x0)), y0 + round(box[1] * (y1 - y0))
+    u1, v1 = x0 + round(box[2] * (x1 - x0)), y0 + round(box[3] * (y1 - y0))
+    ow, oh = max(1, int(round(u1 - u0))), max(1, int(round(v1 - v0)))
+    t = np.linspace(0, 1, 9)
+    edge = np.r_[np.c_[u0 + t * (u1 - u0), np.full(9, v0)], np.c_[u0 + t * (u1 - u0), np.full(9, v1)],
+                 np.c_[np.full(9, u0), v0 + t * (v1 - v0)], np.c_[np.full(9, u1), v0 + t * (v1 - v0)]]
+    p = np.c_[edge, np.ones(len(edge))] @ np.linalg.inv(H).T
+    und = p[:, :2] / p[:, 2:3]  # la zona en la foto sin distorsión
+    ux0, uy0 = np.floor(und.min(0)) - margin
+    ux1, uy1 = np.ceil(und.max(0)) + margin
+    ux0, uy0, ux1, uy1 = int(max(0, ux0)), int(max(0, uy0)), int(min(w, ux1)), int(min(h, uy1))
+    if ux1 <= ux0 or uy1 <= uy0:
+        return np.full((oh, ow, 3), GEO_FILL, np.float32)
+    if abs(k1) > 1e-9:
+        bx, by = _dist_src(np.array([ux0, ux1, ux0, ux1, (ux0 + ux1) / 2, (ux0 + ux1) / 2, ux0, ux1], np.float32),
+                           np.array([uy0, uy0, uy1, uy1, uy0, uy1, (uy0 + uy1) / 2, (uy0 + uy1) / 2], np.float32),
+                           w, h, k1)
+        sx0, sy0 = int(max(0, np.floor(bx.min()) - margin)), int(max(0, np.floor(by.min()) - margin))
+        sx1, sy1 = int(min(w, np.ceil(bx.max()) + margin)), int(min(h, np.ceil(by.max()) + margin))
+    else:
+        sx0, sy0, sx1, sy1 = ux0, uy0, ux1, uy1
+    if sx1 <= sx0 or sy1 <= sy0:
+        return np.full((oh, ow, 3), GEO_FILL, np.float32)
+    dev = np.ascontiguousarray(develop_fn(lin_full[sy0:sy1, sx0:sx1]), np.float32)
+    if abs(k1) > 1e-9:
+        dev = _undistort(dev, w, h, k1, ux0, uy0, ux1 - ux0, uy1 - uy0, sx0, sy0)
+        ox, oy = ux0, uy0
+    else:
+        ox, oy = sx0, sy0
+    M = np.array([[1, 0, -u0], [0, 1, -v0], [0, 0, 1.0]]) @ H @ np.array([[1, 0, ox], [0, 1, oy], [0, 0, 1.0]])
+    out = cv2.warpPerspective(dev, M, (ow, oh), flags=cv2.INTER_LANCZOS4, borderMode=cv2.BORDER_CONSTANT,
+                              borderValue=(GEO_FILL,) * 4)
+    return np.clip(out, 0, 1)
+
+
+def geo_auto(lin: np.ndarray, s: dict, mode: str) -> tuple[dict, str]:
+    """«Upright»: propone giro, Vertical y Horizontal con perspective.auto (mode = level, vertical, full).
+    Devuelve (ajustes que cambian, explicación); vacío si no hay una corrección clara."""
+    import perspective as PSP
+    f = 1024 / max(lin.shape[:2])
+    small = cv2.resize(lin, None, fx=f, fy=f, interpolation=cv2.INTER_AREA) if f < 1 else lin
+    r = PSP.auto(np.clip(small, 0, 1).astype(np.float32), mode, float(s.get("persp_focal") or 0))
+    if not r.get("ok"):
+        return {}, r.get("why", "")
+    return {"angle": round(float(r["rotate"]), 2), "persp_v": float(round(-float(r["vertical"]) / GEO_DEG)),
+            "persp_h": float(round(float(r["horizontal"]) / GEO_DEG))}, r.get("why", "")  # paso 1, como el regulador
 
 
 def is_display(path: str) -> bool:
@@ -948,7 +1098,7 @@ def list_presets(cfg_dir: str) -> dict[str, dict]:
     return out
 
 
-PRESET_KEYS_EXCLUDED = {"crop", "crop_ratio", "angle", "rating", "flag", "label", "client", "exposure", *AI_KEYS}
+PRESET_KEYS_EXCLUDED = {"crop", "crop_ratio", "angle", "persp_v", "persp_h", "persp_x", "persp_y", "persp_focal", "rating", "flag", "label", "client", "exposure", *AI_KEYS}
 
 
 def _preset_file(cfg_dir: str, name: str) -> str:
@@ -999,6 +1149,9 @@ def export_preset(cfg_dir: str, name: str, dest: str) -> None:
 
 # --- presets de Lightroom / Camera Raw (.xmp y .lrtemplate antiguos) -> ajustes de Studio
 _LR_SIMPLE = {  # clave de Lightroom -> clave de Studio (misma escala)
+    "PerspectiveVertical": "persp_v", "PerspectiveHorizontal": "persp_h", "PerspectiveAspect": "persp_aspect",
+    "PerspectiveScale": "persp_scale", "PerspectiveX": "persp_x", "PerspectiveY": "persp_y",
+    "LensManualDistortionAmount": "lens_dist",
     "Exposure2012": "exposure", "Contrast2012": "contrast", "Highlights2012": "highlights",
     "Shadows2012": "shadows", "Whites2012": "whites", "Blacks2012": "blacks", "Texture": "texture",
     "Clarity2012": "clarity", "Dehaze": "dehaze", "Vibrance": "vibrance", "Saturation": "saturation",
