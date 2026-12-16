@@ -1,0 +1,104 @@
+{
+  "schema": 1,
+  "types": [
+    {"id": "photo", "label": "Fotografía", "icon": "photo",
+     "ext": [".arw", ".srf", ".sr2", ".cr2", ".cr3", ".crw", ".nef", ".nrw", ".raf", ".dng", ".orf", ".rw2", ".raw", ".pef", ".srw", ".x3f", ".3fr", ".iiq", ".jpg", ".jpeg", ".jpe", ".jfif", ".tif", ".tiff", ".heic", ".heif", ".hif", ".avif"],
+     "meta": [
+       {"key": "captured", "label": "Fecha de captura", "type": "date"},
+       {"key": "camera", "label": "Cámara", "type": "str"},
+       {"key": "lens", "label": "Objetivo", "type": "str"},
+       {"key": "width", "label": "Ancho (px)", "type": "int"},
+       {"key": "height", "label": "Alto (px)", "type": "int"},
+       {"key": "orientation", "label": "Orientación", "type": "choice", "choices": ["horizontal", "vertical", "cuadrada"]},
+       {"key": "exif", "label": "EXIF", "type": "dict"}
+     ]},
+    {"id": "photo.raw", "parent": "photo", "label": "RAW",
+     "ext": [".arw", ".srf", ".sr2", ".cr2", ".cr3", ".crw", ".nef", ".nrw", ".raf", ".dng", ".orf", ".rw2", ".raw", ".pef", ".srw", ".x3f", ".3fr", ".iiq"]},
+    {"id": "photo.jpeg", "parent": "photo", "label": "JPEG", "ext": [".jpg", ".jpeg", ".jpe", ".jfif"]},
+    {"id": "photo.tiff", "parent": "photo", "label": "TIFF", "ext": [".tif", ".tiff"]},
+    {"id": "photo.heif", "parent": "photo", "label": "HEIF / AVIF", "ext": [".heic", ".heif", ".hif", ".avif"]},
+    {"id": "photo.product", "parent": "photo", "label": "Fotografía de producto"},
+
+    {"id": "image", "label": "Imagen", "icon": "image", "ext": [".png", ".webp", ".gif", ".bmp"],
+     "meta": [{"key": "width", "label": "Ancho (px)", "type": "int"}, {"key": "height", "label": "Alto (px)", "type": "int"}]},
+    {"id": "image.cutout", "parent": "image", "label": "Recorte"},
+
+    {"id": "video", "label": "Vídeo", "icon": "video", "ext": [".mp4", ".mov", ".m4v", ".avi", ".mkv", ".webm"],
+     "meta": [{"key": "duration", "label": "Duración (s)", "type": "number"}, {"key": "width", "label": "Ancho (px)", "type": "int"}, {"key": "height", "label": "Alto (px)", "type": "int"}]},
+    {"id": "animation", "label": "Animación", "icon": "video", "ext": [".lottie"],
+     "meta": [{"key": "duration", "label": "Duración (s)", "type": "number"}, {"key": "frames", "label": "Fotogramas", "type": "int"}]},
+
+    {"id": "vector", "label": "Archivo vectorial", "icon": "vector", "ext": [".pfvector", ".svg", ".eps", ".ai"]},
+    {"id": "vector.logo", "parent": "vector", "label": "Logotipo",
+     "meta": [
+       {"key": "variant", "label": "Variante", "type": "choice", "choices": ["principal", "secundario", "simbolo", "monocromo", "negativo", "positivo", "otra"]},
+       {"key": "background", "label": "Para fondo", "type": "choice", "choices": ["claro", "oscuro", "any"]},
+       {"key": "colors", "label": "Colores", "type": "list"},
+       {"key": "version", "label": "Versión", "type": "str"}
+     ]},
+    {"id": "vector.crest", "parent": "vector", "label": "Escudo", "meta_from": "vector.logo"},
+    {"id": "vector.icon", "parent": "vector", "label": "Icono"},
+    {"id": "vector.illustration", "parent": "vector", "label": "Ilustración"},
+    {"id": "vector.pattern", "parent": "vector", "label": "Patrón"},
+
+    {"id": "design", "label": "Diseño gráfico", "icon": "design", "ext": [".pfdesign"],
+     "meta": [{"key": "width", "label": "Ancho", "type": "number"}, {"key": "height", "label": "Alto", "type": "number"}, {"key": "pages", "label": "Páginas", "type": "int"}]},
+    {"id": "design.poster", "parent": "design", "label": "Cartel"},
+    {"id": "design.social", "parent": "design", "label": "Publicación para redes"},
+    {"id": "design.stationery", "parent": "design", "label": "Papelería"},
+
+    {"id": "document", "label": "Documento", "icon": "document", "ext": [".pdf", ".docx", ".doc", ".txt", ".md", ".odt", ".rtf", ".pfflow", ".xlsx", ".csv"],
+     "meta": [{"key": "pages", "label": "Páginas", "type": "int"}, {"key": "lang", "label": "Idioma", "type": "str"}]},
+    {"id": "document.brand_manual", "parent": "document", "label": "Manual de marca"},
+    {"id": "document.tech_sheet", "parent": "document", "label": "Ficha técnica"},
+    {"id": "document.contract", "parent": "document", "label": "Contrato o consentimiento", "sensitive": true},
+    {"id": "document.layout", "parent": "document", "label": "Maquetación de Flow", "ext": [".pfflow"]},
+
+    {"id": "garment", "label": "Prenda", "icon": "garment", "ext": [".pffashion", ".pfgarment"],
+     "meta": [
+       {"key": "garment_type", "label": "Tipo de prenda", "type": "str"},
+       {"key": "size", "label": "Talla", "type": "str"},
+       {"key": "color", "label": "Color", "type": "str"},
+       {"key": "material", "label": "Material", "type": "str"}
+     ]},
+    {"id": "garment.tshirt", "parent": "garment", "label": "Camiseta"},
+    {"id": "garment.jersey", "parent": "garment", "label": "Equipación"},
+    {"id": "garment.trousers", "parent": "garment", "label": "Pantalón"},
+    {"id": "garment.sweatshirt", "parent": "garment", "label": "Sudadera"},
+    {"id": "footwear", "label": "Calzado", "icon": "garment", "meta_from": "garment"},
+    {"id": "accessory", "label": "Accesorio", "icon": "garment", "meta_from": "garment"},
+    {"id": "accessory.bag", "parent": "accessory", "label": "Bolso"},
+
+    {"id": "product", "label": "Producto", "icon": "product", "ext": [".pfproduct"],
+     "meta": [{"key": "sku", "label": "SKU", "type": "str"}, {"key": "variant", "label": "Variante", "type": "str"}]},
+
+    {"id": "model3d", "label": "Modelo 3D", "icon": "cube", "ext": [".glb", ".gltf", ".obj", ".fbx", ".stl", ".3mf", ".usdz", ".ply"],
+     "meta": [{"key": "triangles", "label": "Triángulos", "type": "int"}, {"key": "units", "label": "Unidades", "type": "str"}]},
+    {"id": "material", "label": "Material o textura", "icon": "texture", "ext": [".sbsar", ".mtlx", ".exr", ".hdr"],
+     "meta": [{"key": "tileable", "label": "Repetible", "type": "bool"}, {"key": "scale_mm", "label": "Escala (mm)", "type": "number"}]},
+    {"id": "material.texture", "parent": "material", "label": "Textura"},
+    {"id": "material.pattern", "parent": "material", "label": "Patrón de tejido"},
+    {"id": "pattern", "label": "Patrón de corte", "icon": "pattern", "ext": [".dxf-aama", ".hpgl"]},
+
+    {"id": "production", "label": "Archivo de producción", "icon": "production", "ext": [".dxf", ".plt", ".gcode", ".nc"],
+     "meta": [{"key": "width_mm", "label": "Ancho (mm)", "type": "number"}, {"key": "height_mm", "label": "Alto (mm)", "type": "number"}, {"key": "dpi", "label": "ppp", "type": "int"}, {"key": "machine", "label": "Máquina", "type": "str"}]},
+    {"id": "production.dtf", "parent": "production", "label": "DTF", "ext": [".pfdtf"]},
+    {"id": "production.engraving", "parent": "production", "label": "Grabado", "ext": [".pfengrave", ".gcode", ".nc"]},
+    {"id": "production.signage", "parent": "production", "label": "Rotulación", "ext": [".pfsignage"]},
+    {"id": "production.print", "parent": "production", "label": "Impresión"},
+    {"id": "production.cut", "parent": "production", "label": "Corte", "ext": [".dxf", ".plt"]},
+
+    {"id": "font", "label": "Tipografía", "icon": "font", "ext": [".ttf", ".otf", ".woff", ".woff2"],
+     "meta": [{"key": "family", "label": "Familia", "type": "str"}, {"key": "license", "label": "Licencia", "type": "str"}]},
+    {"id": "resource", "label": "Recurso", "icon": "resource", "ext": [".cube", ".xmp", ".lrtemplate", ".pfbrush", ".pfbrushpack", ".pftutorial", ".pfrecipe", ".pfperfil"]},
+    {"id": "resource.lut", "parent": "resource", "label": "LUT", "ext": [".cube"]},
+    {"id": "resource.preset", "parent": "resource", "label": "Preset", "ext": [".xmp", ".lrtemplate"]},
+    {"id": "resource.brush", "parent": "resource", "label": "Pincel", "ext": [".pfbrush", ".pfbrushpack"]},
+    {"id": "template", "label": "Plantilla", "icon": "template"},
+
+    {"id": "project_file", "label": "Proyecto de PhootFlow", "icon": "project",
+     "ext": [".phootflow", ".pftattoo", ".pfsports", ".pfcelebration", ".pfportrait", ".pfnight", ".pfproperty", ".pfbrand"]},
+
+    {"id": "file", "label": "Otro archivo", "icon": "file"}
+  ]
+}
