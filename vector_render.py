@@ -92,6 +92,10 @@ def _text_key(n: dict) -> tuple:
 
 
 def text_qpath(n: dict) -> QPainterPath:
+    if n.get("on_path"):  # texto sobre un trazado
+        import vector_textpath as VTP
+        if VTP.get(n):
+            return VTP.qpath(n)
     return _text_path(*_text_key(n))
 
 
@@ -134,6 +138,9 @@ _SUBS_CACHE: dict = {}
 def text_subs(n: dict) -> list[dict]:
     """Contorno del texto como subtrazados (en caché: las cajas y el clic lo piden a menudo; no modificar)."""
     key = _text_key(n)
+    if n.get("on_path"):
+        import vector_textpath as VTP
+        key += (VTP.signature(n),)
     subs = _SUBS_CACHE.get(key)
     if subs is None:
         subs = qpath_to_subs(text_qpath(n))

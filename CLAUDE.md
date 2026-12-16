@@ -391,6 +391,16 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   corte, TrimBox/BleedBox con `production.add_page_boxes` (página en puntos enteros, el sobrante a la derecha y
   abajo) e informe `production.inspect_pdf`. RGB, sin PDF/X. `preview` = la página como imagen. Diálogo en
   `vector_pdf_ui.py` (`export_dialog`); el menú lo pone la sesión de diseño. Pruebas en `tests/test_vector_pdf.py`.
+  Texto en trazado (`vector_textpath.py`, QtGui sin ventanas): un texto con `n["on_path"]` = {`subs` (copia de la
+  curva en coordenadas del texto: la forma de partida puede borrarse), `start` 0..1, `flip`, `shift` px} se escribe
+  letra a letra sobre la curva (centro de cada letra en la curva, girada con la tangente; `align` = el texto empieza,
+  se centra o acaba en `start`; cerrada = da la vuelta, abierta = lo que no cabe no se pinta, `overflow`). Lo pinta
+  `VR.text_qpath`, así que caja, clic, a trazado, PDF y Buscatrazos valen sin más; escalar lo horna también
+  (`bake_scale`). `x`, `y` = punto de anclaje (ahí abre el editor del lienzo). `put_on_path` (en una cerrada,
+  centrado arriba), `set_params`, `release` (vuelve a texto en línea y deja la curva). SVG: `<textPath>` con la curva
+  en `<defs>` y `data-pf-onpath` para reabrirlo igual; se leen los `<textPath>` de otros programas (startOffset, side,
+  text-anchor). Acciones en `vector_textpath_ui.py` (`place`, `options_dialog`, `release`); los menús, la sesión de
+  diseño. Pruebas en `tests/test_vector_textpath.py`.
 - `ai_core/` — PHOOTFLOW AI CORE (sin Qt): `jobs.py` (cola de trabajos en hilos, `Job` con progreso, avisos y
   cancelación) y `vectorize/` (AI Vectorization Engine, diseño en `docs/vectorizar_ia_arquitectura.md`). Los
   entornos solo usan `get_engine()`: `submit(origen, perfil, módulo)`, `record`, `cancel`, `profiles()` e

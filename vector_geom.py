@@ -593,8 +593,12 @@ def baked(node: dict) -> dict:
             return {}
         s = dc["sx"]
         flip = -1.0 if dc["sy"] < 0 else 1.0
-        return {"transform": mul_all(translate(dc["tx"], dc["ty"]), rotate(dc["angle"]), scale(1.0, flip)),
-                "x": node["x"] * s, "y": node["y"] * s, "size": node["size"] * s}
+        out = {"transform": mul_all(translate(dc["tx"], dc["ty"]), rotate(dc["angle"]), scale(1.0, flip)),
+               "x": node["x"] * s, "y": node["y"] * s, "size": node["size"] * s}
+        if node.get("on_path"):  # texto sobre un trazado: la curva también
+            import vector_textpath as VTP
+            out["on_path"] = VTP.bake_scale(node["on_path"], s)
+        return out
     if t == "path":
         return {"subs": transform_subs(node["subs"], m), "transform": list(VM.IDENTITY)}
     if t == "brush":  # la línea central absorbe la matriz; el grosor, su escala media

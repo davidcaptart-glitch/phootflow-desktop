@@ -232,6 +232,40 @@ def _text_svg(n: dict, c: str, st: str, ind: str) -> str:
     return f"{ind}<text{c}{attrs} {st}>{body}</text>"
 
 
+def _textpath_svg(n: dict, c: str, st: str, ind: str, defs: list | None) -> str:
+    """<text><textPath> con la curva en <defs>; `data-pf-onpath` guarda lo exacto para reabrirlo aquí."""
+    import vector_textpath as VTP
+    op = VTP.get(n)
+    if op is None or defs is None:
+        d = subs_to_d(VG.shape_subs(n))
+        return f'{ind}<path{c} data-pf-text={quoteattr(n.get("text", ""))} d="{d}" {st}/>' if d else ""
+    pid = f'{n["id"]}-curva'
+    sub = op["subs"][0]
+    if op.get("flip"):  # el SVG 1.1 no tiene «al otro lado»: la curva va al revés
+        sub = {"nodes": [{"p": q["p"], "i": q["o"], "o": q["i"]} for q in reversed(sub["nodes"])],
+               "closed": sub.get("closed")}
+    defs.append(f'<path id="{pid}" d="{subs_to_d([sub])}"/>')
+    anchor = {"center": "middle", "right": "end"}.get(n.get("align"), "start")
+    start = float(op.get("start", 0))
+    start = 1 - start if op.get("flip") else start
+    attrs = f' font-family={quoteattr(n.get("family", ""))} font-size="{_num(n["size"])}"'
+    if int(n.get("weight", 400)) != 400:
+        attrs += f' font-weight="{int(n["weight"])}"'
+    if n.get("italic"):
+        attrs += ' font-style="italic"'
+    if anchor != "start":
+        attrs += f' text-anchor="{anchor}"'
+    if n.get("tracking"):
+        attrs += f' letter-spacing="{_num(n["tracking"] / 1000 * n["size"])}"'
+    meta = {k: v for k, v in op.items() if k != "subs"}
+    meta["subs"] = op["subs"]
+    attrs += f' data-pf-onpath={quoteattr(json.dumps(meta, separators=(",", ":")))} xml:space="preserve"'
+    dy = f' dy="{_num(-float(op.get("shift", 0)))}"' if op.get("shift") else ""
+    txt = escape(" ".join((n.get("text") or "").split("\n")))
+    return (f'{ind}<text{c}{attrs} {st}><textPath href="#{pid}" xlink:href="#{pid}" '
+            f'startOffset="{_num(start * 100)}%"{dy}>{txt}</textPath></text>')
+
+
 def _node_svg(n: dict, out: list[str], ind: str, embed: bool, base_dir: str, outline: bool = False,
               defs: list | None = None) -> None:
     t = n["type"]
@@ -311,6 +345,8 @@ def _node_svg(n: dict, out: list[str], ind: str, embed: bool, base_dir: str, out
             d = subs_to_d(VG.shape_subs(n))
             if d:
                 out.append(f'{ind}<path{c} data-pf-text={quoteattr(n.get("text", ""))} d="{d}" {st}/>')
+        elif n.get("text") and n.get("on_path"):  # texto en trazado: <textPath> (o contornos si no hay <defs>)
+            out.append(_textpath_svg(n, c, st, ind, defs))
         elif n.get("text"):
             out.append(_text_svg(n, c, st, ind))
 
@@ -929,10 +965,66 @@ class _Importer:
         return VM.image(href, length(el.get("x")), length(el.get("y")), length(el.get("width"), default=100),
                         length(el.get("height"), default=100), name=el.get("id") or "")
 
+    def text_on_path(self, el, p, tp):
+        """<text><textPath href="#curva">: texto en trazado con la curva copiada (en su sistema de coordenadas;
+        la transformación propia de la curva no se aplica). Lo nuestro trae `data-pf-onpath` exacto."""
+        import vector_textpath as VTP
+        txt = " ".join("".join(tp.itertext()).split()) if el.get(
+            "{http://www.w3.org/XML/1998/namespace}space") != "preserve" else "".join(tp.itertext())
+        if not txt.strip():
+            return None
+        op = None
+        try:
+            meta = json.loads(el.get("data-pf-onpath") or "null")
+            if isinstance(meta, dict) and meta.get("subs"):
+                op = dict(VTP.DEFAULT, **{k: meta[k] for k in ("subs", "start", "flip", "shift") if k in meta})
+        except ValueError:
+            op = None
+        if op is None:
+            ref = (tp.get("href") or tp.get("{http://www.w3.org/1999/xlink}href") or "").lstrip("#")
+            src = self.ids.get(ref)
+            if src is None:
+                self.report.skip("texto en trazado sin su curva")
+                return None
+            if _local(src.tag) == "path":
+                subs = parse_d(src.get("d") or "")
+            else:
+                shp = self.shape(src, _local(src.tag), {})
+                self.report.shapes -= 1 if shp is not None else 0
+                subs = VG.shape_subs(shp) if shp is not None else []
+            if not subs:
+                self.report.skip("texto en trazado sin su curva")
+                return None
+            so = str(tp.get("startOffset") or "0").strip()
+            sub = subs[0]
+            if so.endswith("%"):
+                start = _float(so, 0.0)
+            else:
+                L = VTP._sub_qpath(sub, False).length()
+                start = (length(so) / L) if L else 0.0
+            flip = tp.get("side") == "right"
+            op = dict(VTP.DEFAULT, subs=[sub], start=(1 - start) if flip else start, flip=flip,
+                      shift=-length(tp.get("dy")) if tp.get("dy") else 0.0)
+        tmp = ET.Element("text", {k: v for k, v in el.attrib.items()})
+        tmp.text = txt
+        tmp.set("{http://www.w3.org/XML/1998/namespace}space", "preserve")
+        n = self.text(tmp, p)
+        if n is None:
+            return None
+        anchor = tp.get("text-anchor") or _decls(tp.get("style") or "").get("text-anchor")
+        if anchor:  # Inkscape y otros lo ponen en el propio <textPath>
+            n["align"] = {"middle": "center", "end": "right"}.get(anchor, "left")
+        n["on_path"] = op
+        n["x"], n["y"] = VTP.anchor_point(n)
+        return n
+
     def text(self, el, p):
         """<text> con sus <tspan>: un tspan con x, y o dy empieza otra línea (así lo escriben Illustrator,
         Inkscape y Figma); los demás siguen en la misma."""
         size = length(p.get("font-size"), default=16.0)
+        tp = next((ch for ch in el if _local(ch.tag) == "textPath"), None)
+        if tp is not None:
+            return self.text_on_path(el, p, tp)
         lines, cur = [], [(el.text or "")]
         x0, y0 = length(el.get("x")), length(el.get("y"))
         first_y, dys = None, []
