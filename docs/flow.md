@@ -213,3 +213,23 @@ párrafo dentro de un mismo artículo, cuadrícula base, tablas, notas al pie, �
   respuestas; filtro por estado. `preview_pages` pinta lo mismo en QImage (pruebas).
 
 Pruebas: `tests/test_flow_story.py`.
+
+## 10. Índice de contenidos, tablas y sugerencias de composición (sin interfaz todavía)
+
+Motores listos; los enganchará la sesión de diseño en la distribución nueva de `FlowView` (no se toca `flow.py`).
+
+- `flow_toc.py`: índice generado desde el nombre de sección de las páginas y los textos con estilo «titulo» o
+  «subtitulo» (en un artículo, su primer marco). Son textos normales marcados `toc` (entrada con sangría por nivel y
+  número a la derecha, `toc_ref` = id de la página: sobrevive a reordenar). `build(doc, i)` lo pone en la página i y
+  sigue en páginas nuevas (`toc_page`) si no cabe; `outdated` dice si ha cambiado algo; `update` lo rehace donde
+  estaba; `remove` lo quita con sus páginas vacías. `doc["toc"]` guarda sitio y niveles.
+- `flow_table.py`: tabla en `doc["tables"][id]` (filas, anchos en fracciones, cabecera, estilo `STYLE`) dibujada
+  como un grupo de rectángulos y textos de Graphics marcados `table`/`cell`: la pintan, exportan y llevan al PDF
+  todos sin saber de tablas. El alto de cada fila es el del texto más alto. Filas, columnas, celdas, anchos, estilo,
+  `from_sheet` (CSV/XLSX con `flow_merge.read_table`), `sync_from_elements` (lo movido o escrito en el lienzo pasa
+  a la tabla) y `prune` (tablas sin elementos tras borrar).
+- `flow_suggest.py`: para las fotos de una página, otras distribuciones (las de STORY para 1–4, cuadrículas para
+  más) con el orden de fotos que menos recorta, dentro del hueco que dejan los textos de arriba o abajo; `loss` y
+  `better` frente a lo que hay. `apply` solo cambia la caja de los marcos (encuadre centrado); nada de IA en la nube.
+
+Pruebas: `tests/test_flow_layout_tools.py`.

@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, 
                                QSpinBox, QVBoxLayout)
 
 import flow_model as FM
+import theme as T
 import flow_review as RV
 import flow_story as ST
 import flow_templates as TP
@@ -103,7 +104,7 @@ def template_preview(doc: dict, cache, side: int = 220) -> QPixmap:
     d = copy.deepcopy(doc)
     for pg in d["pages"][:1]:
         holes = [G.shape_el({"w": d["w"], "h": d["h"]}, "rect", x=e["x"], y=e["y"], w=e["w"], h=e["h"],
-                            fill="#D9DCE4", stroke="#00000000")
+                            fill=T.TEXT, stroke="#00000000")   # hueco: gris claro del tema
                  for e in pg["elements"] if e.get("type") == "image" and not e.get("path")]
         pg["elements"] = holes + pg["elements"]
     img = FR.render_page(d, 0, cache, side / max(d["w"], d["h"]), opaque=True)
@@ -111,7 +112,7 @@ def template_preview(doc: dict, cache, side: int = 220) -> QPixmap:
     pm.fill(QColor(0, 0, 0, 0))
     p = QPainter(pm)
     p.drawImage((side - img.width()) // 2, (side - img.height()) // 2, img)
-    p.setPen(QColor("#3A3F52"))
+    p.setPen(QColor(T.LINE))
     p.drawRect((side - img.width()) // 2, (side - img.height()) // 2, img.width() - 1, img.height() - 1)
     p.end()
     return pm

@@ -512,6 +512,13 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   Texto alrededor de fotos y formas (`el["wrap"]` box/shape → `wrap_ex` en los textos, `G._wrap_slot`: hueco más
   ancho de cada línea) y combinar datos (`flow_merge.py`: CSV/XLSX, `{{Campo}}`, `el["field"]` en marcos de foto,
   varios registros por página; crea un documento nuevo).
+  STORY (`flow_story.py`, «Maquetar con fotos…»: capítulos por pausa en la hora EXIF, plantilla de página que menos
+  recorta, destacadas solas, rellena antes los marcos vacíos), plantillas de documento (`flow_templates.py`, «Desde
+  plantilla…»: 8 propias, dos para combinar datos) e informe de revisión en PDF de una compartición
+  (`flow_review.py`); ventanas en `flow_story_ui.py`.
+  Índice de contenidos (`flow_toc.py`, textos `toc` que se rehacen), tablas como grupo de elementos de Graphics
+  (`flow_table.py`, `doc["tables"]`) y sugerencias de composición por página (`flow_suggest.py`): motores sin
+  interfaz, a enganchar en la ventana nueva (sección 10 de `docs/flow.md`).
   Detalle y pendientes en `docs/flow.md`. Vista: `flow.py` (`FlowView`).
 - `fashion*.py` — entorno **Fashion** (séptimo, `ENV_FASHION`): diseño de prendas. Diseño y fases en
   `docs/fashion_arquitectura.md` (fase 1 hecha; el motor DTF es la fase 6). Sin Qt: `fashion_pattern` (patrones 2D
