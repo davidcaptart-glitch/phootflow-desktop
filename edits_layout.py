@@ -112,6 +112,7 @@ def make_view(cfg_dir: str, events_lookup=None):
 
 class VSlider(QWidget):
     """Regulador vertical de la maqueta (34 × 170, la parte rellena es el valor) con su nombre y valor debajo."""
+    ACCENT = BLUE   # el color del módulo (Vector lo cambia por su verde)
 
     def __init__(self, label: str, lo: float, hi: float, on_change):
         super().__init__()
@@ -142,8 +143,10 @@ class VSlider(QWidget):
         p.setClipPath(path)
         f = (self.value - self.lo) / ((self.hi - self.lo) or 1)
         h = r.height() * max(0.0, min(1.0, f))
-        p.fillRect(QRectF(r.x(), r.bottom() - h, r.width(), h), QColor(76, 141, 246, 90))
-        p.fillRect(QRectF(r.x(), r.bottom() - h, r.width(), 2), QColor(BLUE))
+        fill = QColor(self.ACCENT)
+        fill.setAlpha(90)
+        p.fillRect(QRectF(r.x(), r.bottom() - h, r.width(), h), fill)
+        p.fillRect(QRectF(r.x(), r.bottom() - h, r.width(), 2), QColor(self.ACCENT))
         p.restore()
         p.setPen(QPen(QColor("#2A3144"), 1))
         p.drawPath(path)

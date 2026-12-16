@@ -1,0 +1,812 @@
+"""Vector con la distribución aprobada (maqueta «VectorMezcla» del lienzo «PhootFlow · Estilo común por módulos»:
+«B + precisión de C»).
+
+Encima, la barra de contexto: DIBUJO con los grupos Dibujar · Formas · Nodos · Texto · Color · Combinar (el elegido
+en verde, el color de Vector), las opciones de la herramienta y a la derecha «Precisión: reglas y cuadrícula»,
+«Simetría: …», «Imán ✓», Deshacer y Rehacer. Debajo, el lienzo entero con reglas y cuadrícula; flotando sobre él, la
+paleta de herramientas del grupo (botones de 48 px), el regulador vertical del trazo (o del tamaño del pincel), la
+tarjeta de lo elegido (X, Y, An, Al, relleno y trazo, plano/lineal/radial, grosor y los colores del documento) junto
+a la selección, la píldora de la herramienta abajo en el centro y «Capas ▴» abajo a la derecha, que despliega las capas.
+
+No reescribe vector.py: coloca sus piezas (los mismos controles, menús y métodos) donde dice la maqueta. Los menús
+de la barra de Vector (Archivo, Ver, Simetría, Perspectiva, Alinear, ordenar, Buscatrazos…) quedan en el menú Foto
+del Shell; los paneles acoplables y los modos (Vector, Pincel, Exportar), en Ventana.
+"""
+from __future__ import annotations
+
+from PySide6.QtCore import QEvent, QObject, QRectF, QSettings, QSize, Qt, QTimer
+from PySide6.QtGui import QColor, QKeySequence, QPainter, QPainterPath, QPen, QShortcut
+from PySide6.QtWidgets import (QButtonGroup, QDoubleSpinBox, QFrame, QGridLayout, QHBoxLayout,
+                               QInputDialog, QLabel, QMenu, QPushButton, QSizePolicy, QToolButton, QVBoxLayout,
+                               QWidget)
+
+import edits_layout as EDL
+import graphics_color as GC
+import icons as I
+import studio_layout as SL
+import vector as VEC
+import vector_canvas as VC
+import vector_model as VM
+import vector_ops as VO
+import vector_studio as VST
+import vector_symmetry as VSY
+import vector_symmetry_ui as VSYU
+
+GREEN = "#4CC38A"
+
+# grupo: (nombre, herramientas de la paleta flotante)
+GROUPS = [("draw", "Dibujar", ["select", "direct", "pen", "pencil", "brush", "paint", "erase", "width"]),
+          ("shapes", "Formas", ["select", "rect", "ellipse", "polygon", "line", "artboard", "perspective"]),
+          ("nodes", "Nodos", ["direct", "select", "pen", "width", "erase"]),
+          ("text", "Texto", ["select", "text"]),
+          ("color", "Color", ["select", "fill", "eyedropper", "gradient"]),
+          ("combine", "Combinar", ["select", "builder"])]
+TOOL_GROUP: dict[str, str] = {}
+for _g, _n, _tools in GROUPS:
+    for _t in _tools:
+        TOOL_GROUP.setdefault(_t, _g)
+TOOL_GROUP.update(hand="draw", zoom="draw")
+STYLE_TOOLS = {"rect", "ellipse", "polygon", "line", "pen", "pencil", "text", "fill"}
+SYM_SHORT = {"v": "vertical", "h": "horizontal", "vh": "los dos ejes", "radial": "radial", "kaleido": "caleidoscopio"}
+
+QSS = f"""
+QFrame#vxCtx {{ background: #0D1018; border-bottom: 1px solid #1F2534; }}
+QFrame#vxCtx QFrame#vecCtx {{ background: transparent; border: 0; }}
+QLabel#vxLbl {{ color: #8A90A2; font-size: 10.5px; font-weight: 600; letter-spacing: 1px; }}
+QFrame#vxSeg {{ background: #05070F; border: 1px solid #1F2534; border-radius: 10px; }}
+QPushButton#vxGroup {{ height: 34px; min-height: 34px; padding: 0 16px; border: 0; border-radius: 7px;
+    background: transparent; color: #AEB3C2; font-size: 13px; font-weight: 600; }}
+QPushButton#vxGroup:hover {{ color: #FFFFFF; }}
+QPushButton#vxGroup:checked {{ background: {GREEN}; color: #05070F; }}
+QPushButton#vxChip, QToolButton#vxChip {{ height: 28px; min-height: 28px; padding: 0 11px; border-radius: 7px;
+    border: 1px solid #2A3144; background: #121622; color: #C3C7D3; font-size: 12px; }}
+QPushButton#vxChip:hover, QToolButton#vxChip:hover {{ color: #FFFFFF; border-color: #3A4258; }}
+QPushButton#vxChip:disabled {{ color: #555B6E; }}
+QToolButton#vxChipOn {{ height: 28px; min-height: 28px; padding: 0 11px; border-radius: 7px;
+    border: 1px solid {GREEN}; background: #121622; color: #FFFFFF; font-size: 12px; }}
+QToolButton#vxChip::menu-indicator, QToolButton#vxChipOn::menu-indicator {{ image: none; }}
+QFrame#vxPalette {{ background: rgba(13,16,24,235); border: 1px solid #2A3144; border-radius: 14px; }}
+QPushButton#vxTool {{ padding: 0; margin: 0; border: 0; border-radius: 9px; background: transparent; }}
+QPushButton#vxTool:hover {{ background: #1A1F2D; }}
+QPushButton#vxTool:checked {{ background: #242B3D; border: 1px solid {GREEN}; }}
+QFrame#vxCard {{ background: #0D1018; border: 1px solid #2A3144; border-radius: 14px; }}
+QFrame#vxCard QLabel {{ color: #C3C7D3; font-size: 12px; }}
+QFrame#vxField {{ background: #121622; border: 1px solid #2A3144; border-radius: 7px; }}
+QFrame#vxField QLabel {{ color: #8A90A2; font-size: 12px; }}
+QFrame#vxField QDoubleSpinBox {{ background: transparent; border: 0; color: #F5F6FA; font-size: 12px; padding: 0; }}
+QPushButton#vxKind {{ height: 44px; min-height: 44px; border-radius: 10px; border: 1px solid #2A3144;
+    background: #121622; color: #C3C7D3; font-size: 12px; }}
+QPushButton#vxKind:checked {{ border: 1px solid {GREEN}; background: #1A1F2D; color: #FFFFFF; }}
+QToolButton#vxAlign {{ border: 0; background: transparent; color: #8A90A2; font-size: 11px; padding: 0; }}
+QToolButton#vxAlign:hover {{ color: #FFFFFF; }}
+QToolButton#vxAlign::menu-indicator {{ image: none; }}
+QFrame#vxPill {{ background: rgba(13,16,24,240); border: 1px solid {GREEN}; border-radius: 18px; }}
+QPushButton#vxLayersBtn {{ background: rgba(13,16,24,240); border: 1px solid #2A3144; border-radius: 12px;
+    color: #C3C7D3; font-size: 12px; padding: 8px 12px; }}
+QPushButton#vxLayersBtn:hover {{ color: #FFFFFF; border-color: #3A4258; }}
+QFrame#vxLayers {{ background: #0D1018; border: 1px solid #2A3144; border-radius: 14px; }}
+QLabel#vxToast {{ background: rgba(13,16,24,240); border: 1px solid #2A3144; border-radius: 16px; color: #D9DCE6;
+    padding: 7px 14px; font-size: 12px; }}
+"""
+
+
+class VectorVSlider(EDL.VSlider):
+    ACCENT = GREEN
+
+
+class VectorBar(SL.BarSlider):
+    ACCENT = GREEN
+
+
+class _Swatch(GC.ColorButton):
+    """Cuadrado de color de 30 px de la tarjeta (relleno o trazo); el borde verde = el que se edita."""
+
+    def __init__(self, value, active=False):
+        super().__init__(value, allow_none=True)
+        self.active = active
+        self.setFixedSize(30, 30)
+        self.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+
+    def set(self, v):
+        self.value = v or "#00000000"
+        self.setText("")
+        self.update()
+
+    def paintEvent(self, e):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        r = QRectF(3, 3, self.width() - 6, self.height() - 6)
+        path = QPainterPath()
+        path.addRoundedRect(r, 5, 5)
+        c = QColor(self.value)
+        if c.alpha() == 0:   # sin color: blanco con la raya roja
+            p.fillPath(path, QColor("#F5F6FA"))
+            p.setPen(QPen(QColor("#E5484D"), 2))
+            p.drawLine(r.bottomLeft(), r.topRight())
+        else:
+            p.fillPath(path, c)
+        on = getattr(self, "active", False)
+        p.setPen(QPen(QColor(GREEN if on else "#34405A"), 2 if on else 1))
+        p.drawRoundedRect(QRectF(1, 1, self.width() - 2, self.height() - 2) if on else r, 6, 6)
+
+
+class _CanvasFilter(QObject):
+    def __init__(self, view):
+        super().__init__(view)
+        self.view = view
+
+    def eventFilter(self, obj, ev):
+        if ev.type() == QEvent.Resize:
+            place(self.view)
+        elif ev.type() == QEvent.EnabledChange and obj in (self.view.b_undo, self.view.b_redo):
+            _sync_undo(self.view)
+        return False
+
+
+# ------------------------------------------------------------------ montaje
+
+def _chip(text, fn=None, tip="", name="vxChip") -> QPushButton:
+    b = QPushButton(text)
+    b.setObjectName(name)
+    b.setCursor(Qt.PointingHandCursor)
+    if tip:
+        b.setToolTip(tip)
+    if fn:
+        b.clicked.connect(lambda *_: fn())
+    return b
+
+
+def _menu_chip(text, menu, tip="") -> QToolButton:
+    b = QToolButton()
+    b.setObjectName("vxChip")
+    b.setText(text)
+    b.setToolTip(tip)
+    b.setCursor(Qt.PointingHandCursor)
+    b.setPopupMode(QToolButton.InstantPopup)
+    b.setMenu(menu)
+    return b
+
+
+def install(view, shell=None) -> None:
+    v = view
+    v.vx_shell = shell
+    v.setStyleSheet((v.styleSheet() or "") + QSS)
+    v.vx_settings = QSettings("PhootFlow", "PhootFlow")
+    v.vx_group = "draw"
+    v.vx_target = "fill"
+    root = v.layout()
+    top = root.itemAt(0).widget()     # barra de arriba de vector.py (menús, modos, orden, Buscatrazos…)
+    status = root.itemAt(3).widget()  # barra de estado
+    v.vx_top = top
+    v.vx_top_items = [w for cls in (QToolButton, QPushButton) for w in top.findChildren(cls) if w.parent() is top]
+    v.vx_top_items.sort(key=lambda w: top.layout().indexOf(w))
+    for w in (top, status, v.ctx):
+        root.removeWidget(w)
+    top.hide()
+    status.hide()
+    old_pal = v.host.centralWidget().layout().itemAt(0).widget()   # barra de herramientas de la izquierda
+    old_pal.hide()
+    v.vx_old = [top, status, old_pal]
+    root.insertWidget(0, _build_ctx(v))
+    v.canvas.setStyleSheet("")
+    _take_layers(v)
+    _build_floating(v)
+    _wire(v)
+    select_group(v, v.vx_settings.value("vector/group", "draw") or "draw")
+    _apply_docks(v)
+    refresh(v)
+
+
+def _build_ctx(v) -> QFrame:
+    bar = QFrame()
+    bar.setObjectName("vxCtx")
+    bar.setFixedHeight(46)
+    h = QHBoxLayout(bar)
+    h.setContentsMargins(14, 0, 14, 0)
+    h.setSpacing(8)
+    lb = QLabel("DIBUJO")
+    lb.setObjectName("vxLbl")
+    h.addWidget(lb)
+    seg = QFrame()
+    seg.setObjectName("vxSeg")
+    sh = QHBoxLayout(seg)
+    sh.setContentsMargins(3, 3, 3, 3)
+    sh.setSpacing(2)
+    g = QButtonGroup(bar)
+    v.vx_group_btn = {}
+    for key, name, _tools in GROUPS:
+        b = QPushButton(name)
+        b.setObjectName("vxGroup")
+        b.setCheckable(True)
+        b.setCursor(Qt.PointingHandCursor)
+        b.clicked.connect(lambda _=False, k=key: select_group(v, k))
+        g.addButton(b)
+        sh.addWidget(b)
+        v.vx_group_btn[key] = b
+    h.addWidget(seg)
+    # lo propio del grupo: Combinar = Buscatrazos y trazado compuesto
+    comb = QWidget()
+    ch = QHBoxLayout(comb)
+    ch.setContentsMargins(4, 0, 0, 0)
+    ch.setSpacing(2)
+    for b in v.pf_btns:
+        b.setParent(comb)
+        ch.addWidget(b)
+        b.show()
+    v.vx_group_extra = {"combine": comb}
+    h.addWidget(comb)
+    # opciones de la herramienta (la barra de contexto de vector.py, sin su título ni su pista: van en la píldora)
+    v.ctx.title.hide()
+    v.ctx.hint.hide()
+    v.ctx.setFixedHeight(40)
+    v.ctx.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)   # no ensancha la ventana: lo que no cabe se corta
+    v.ctx.lay.addStretch(1)
+    h.addWidget(v.ctx, 1)
+    v.vx_prec = _menu_chip("Precisión: reglas y cuadrícula", v.view_menu, "Reglas, guías, cuadrícula e imán")
+    v.vx_sym = _menu_chip("Simetría: no", v.sym_menu, "Simetría en vivo (en el grupo elegido o en la capa)")
+    v.vx_snap = _chip("Imán ✓", lambda: v.toggle_view("snap"), "Imán (Ctrl+U)")
+    v.vx_undo = _chip("Deshacer", v.undo, "Deshacer (Ctrl+Z)")
+    v.vx_redo = _chip("Rehacer", v.redo, "Rehacer (Ctrl+Mayús+Z)")
+    for w in (v.vx_prec, v.vx_sym, v.vx_snap, v.vx_undo, v.vx_redo):
+        h.addWidget(w)
+    return bar
+
+
+def _take_layers(v) -> None:
+    """El panel Capas sale de los paneles acoplables: se despliega desde «Capas ▴» abajo a la derecha."""
+    d = v.host.docks.pop("layers", None)
+    card = QFrame(v.canvas)
+    card.setObjectName("vxLayers")
+    lay = QVBoxLayout(card)
+    lay.setContentsMargins(8, 8, 8, 8)
+    if d is not None:
+        w = d.widget()
+        v.host.removeDockWidget(d)
+        d.hide()
+        w.setParent(card)
+        lay.addWidget(w)
+        w.show()
+        v.vx_layers_dock = d
+    card.resize(300, 380)
+    card.hide()
+    v.vx_layers = card
+    btn = QPushButton("Capas ▴", v.canvas)
+    btn.setObjectName("vxLayersBtn")
+    btn.setCursor(Qt.PointingHandCursor)
+    btn.setToolTip("Capas: ordenar, agrupar, ocultar y bloquear")
+    btn.clicked.connect(lambda: toggle_layers(v))
+    v.vx_layers_btn = btn
+
+
+def toggle_layers(v, on=None) -> None:
+    on = (not v.vx_layers.isVisible()) if on is None else on
+    v.vx_layers.setVisible(on)
+    v.vx_settings.setValue("vector/layers", on)
+    refresh_layers_btn(v)
+    place(v)
+
+
+def refresh_layers_btn(v) -> None:
+    n = len(VM.layers(v.doc)) if v.doc else 0
+    v.vx_layers_btn.setText(f"Capas {'▾' if v.vx_layers.isVisible() else '▴'}   {n}")
+    v.vx_layers_btn.adjustSize()
+
+
+def _field(text, spin) -> QFrame:
+    f = QFrame()
+    f.setObjectName("vxField")
+    f.setFixedHeight(30)
+    h = QHBoxLayout(f)
+    h.setContentsMargins(8, 0, 8, 0)
+    h.setSpacing(6)
+    lab = QLabel(text)
+    lab.setMinimumWidth(16)
+    h.addWidget(lab)
+    h.addWidget(spin, 1)
+    return f
+
+
+def _spin() -> QDoubleSpinBox:
+    s = QDoubleSpinBox()
+    s.setRange(-1e6, 1e6)
+    s.setDecimals(1)
+    # (con NoButtons el tema deja el campo de 1 px: se quitan las flechas por QSS)
+    s.setKeyboardTracking(False)
+    s.setMinimumWidth(30)
+    s.setStyleSheet("QDoubleSpinBox { background: transparent; border: 0; padding: 0; margin: 0; color: #F5F6FA; "
+                    "font-size: 12px; } QDoubleSpinBox::up-button, QDoubleSpinBox::down-button { width: 0; border: 0; }")
+    return s
+
+
+def _build_floating(v) -> None:
+    c = v.canvas
+    # paleta de herramientas
+    pal = QFrame(c)
+    pal.setObjectName("vxPalette")
+    pv = QVBoxLayout(pal)
+    pv.setContentsMargins(6, 6, 6, 6)
+    pv.setSpacing(4)
+    pv.setSizeConstraint(QVBoxLayout.SetFixedSize)
+    v.vx_tools_lay = pv
+    v.vx_tool_btn = {}
+    v.vx_palette = pal
+    # regulador vertical: grosor del trazo, o el tamaño del pincel, la pintura, el borrador o el grosor
+    vc = QFrame(c)
+    vc.setObjectName("vxPalette")
+    vh = QHBoxLayout(vc)
+    vh.setContentsMargins(8, 10, 8, 10)
+    v.vx_vs = VectorVSlider("Trazo", 0, 50, lambda val: _vset(v, val))
+    vh.addWidget(v.vx_vs)
+    v.vx_vcard = vc
+    # tarjeta de lo elegido
+    card = QFrame(c)
+    card.setObjectName("vxCard")
+    card.setFixedWidth(250)
+    cv = QVBoxLayout(card)
+    cv.setContentsMargins(14, 14, 14, 14)
+    cv.setSpacing(10)
+    head = QHBoxLayout()
+    v.vx_card_title = QLabel("")
+    v.vx_card_title.setObjectName("vxLbl")
+    head.addWidget(v.vx_card_title, 1)
+    al = QToolButton()
+    al.setObjectName("vxAlign")
+    al.setText("▾ Alinear")
+    al.setCursor(Qt.PointingHandCursor)
+    al.setPopupMode(QToolButton.InstantPopup)
+    al.setMenu(v.align_menu)
+    al.setToolTip("Alinear y distribuir")
+    head.addWidget(al)
+    cv.addLayout(head)
+    grid = QGridLayout()
+    grid.setSpacing(6)
+    v.vx_box = {}
+    for k, (key, text) in enumerate((("x", "X"), ("y", "Y"), ("w", "An"), ("h", "Al"))):
+        s = _spin()
+        s.setToolTip({"x": "Posición horizontal", "y": "Posición vertical", "w": "Ancho", "h": "Alto"}[key])
+        s.valueChanged.connect(lambda val, key=key: v._set_box(**{key: val}))
+        v.vx_box[key] = s
+        grid.addWidget(_field(text, s), k // 2, k % 2)
+    cv.addLayout(grid)
+    row = QHBoxLayout()
+    row.setSpacing(8)
+    v.vx_fill = _Swatch("#7E9A6C", active=True)
+    v.vx_fill.setToolTip("Relleno: clic para elegir el color")
+    v.vx_fill.changed.connect(lambda col: v._color_from_panel("fill", VEC._from_btn(col), ""))
+    v.vx_stroke = _Swatch("#5F7A52")
+    v.vx_stroke.setToolTip("Trazo: clic para elegir el color")
+    v.vx_stroke.changed.connect(lambda col: v._color_from_panel("stroke", col, ""))
+    for sw, key in ((v.vx_fill, "fill"), (v.vx_stroke, "stroke")):
+        sw.pressed.connect(lambda key=key: _target(v, key))
+    lf = QLabel("Relleno")
+    lt = QLabel("Trazo")
+    row.addWidget(v.vx_fill)
+    row.addWidget(lf, 1)
+    row.addWidget(v.vx_stroke)
+    row.addWidget(lt)
+    cv.addLayout(row)
+    kinds = QHBoxLayout()
+    kinds.setSpacing(6)
+    kg = QButtonGroup(card)
+    v.vx_kind = {}
+    for key, text in (("flat", "Plano"), ("linear", "Lineal"), ("radial", "Radial")):
+        b = QPushButton(text)
+        b.setObjectName("vxKind")
+        b.setCheckable(True)
+        b.setCursor(Qt.PointingHandCursor)
+        b.setToolTip({"flat": "Color plano", "linear": "Degradado lineal", "radial": "Degradado radial"}[key])
+        b.clicked.connect(lambda _=False, k=key: (v._set_paint_target(v.vx_target), v._paint_kind(k)))
+        kg.addButton(b)
+        kinds.addWidget(b)
+        v.vx_kind[key] = b
+    cv.addLayout(kinds)
+    v.vx_width = VectorBar("stroke_w", "Grosor", 0, 50, 0.5, 1.0)
+    v.vx_width.changed.connect(lambda _k, val, _f: v.f_sw.setValue(val))
+    cv.addWidget(v.vx_width)
+    sw_row = QHBoxLayout()
+    sw_row.setSpacing(6)
+    v.vx_sw_row = sw_row
+    v.vx_doc_sw = []
+    for _ in range(6):
+        b = _Swatch("#00000000")
+        b.setFixedSize(30, 30)
+        b.clicked.disconnect()
+        b.clicked.connect(lambda _=False, b=b: v._color_from_panel(v.vx_target, b.value, ""))
+        sw_row.addWidget(b)
+        v.vx_doc_sw.append(b)
+    sw_row.addStretch(1)
+    cv.addLayout(sw_row)
+    card.hide()
+    v.vx_card = card
+    # píldora de la herramienta
+    pill = QFrame(c)
+    pill.setObjectName("vxPill")
+    ph = QHBoxLayout(pill)
+    ph.setContentsMargins(16, 10, 16, 10)
+    ph.setSpacing(12)
+    v.vx_pill_name = QLabel("")
+    v.vx_pill_name.setStyleSheet("color: #FFFFFF; font-weight: 600; font-size: 13px;")
+    v.vx_pill_hint = QLabel("")
+    v.vx_pill_hint.setStyleSheet("color: #8A90A2; font-size: 13px;")
+    ph.addWidget(v.vx_pill_name)
+    ph.addWidget(v.vx_pill_hint)
+    v.vx_pill = pill
+    # avisos (la barra de estado de vector.py)
+    toast = QLabel(c)
+    toast.setObjectName("vxToast")
+    toast.hide()
+    v.vx_toast = toast
+    v.vx_toast_t = QTimer(v)
+    v.vx_toast_t.setSingleShot(True)
+    v.vx_toast_t.timeout.connect(toast.hide)
+    v.vx_filter = _CanvasFilter(v)
+    c.installEventFilter(v.vx_filter)
+    v.b_undo.installEventFilter(v.vx_filter)
+    v.b_redo.installEventFilter(v.vx_filter)
+    for w in (pal, vc, card, pill, v.vx_layers, v.vx_layers_btn):
+        w.raise_()
+
+
+def _target(v, key: str) -> None:
+    """Relleno o trazo: el que editan Plano/Lineal/Radial y los colores del documento."""
+    v.vx_target = key
+    v.vx_fill.active = key == "fill"
+    v.vx_stroke.active = key == "stroke"
+    v.vx_fill.update()
+    v.vx_stroke.update()
+    v._set_paint_target(key)
+    refresh(v)
+
+
+def _vslider_target(v):
+    """(nombre, widget de vector.py) que mueve el regulador vertical con la herramienta actual."""
+    t = v.canvas.tool
+    if t == "brush":
+        return "Tamaño", v.b_size
+    if t == "paint":
+        return "Tamaño", v.r_size
+    if t == "erase":
+        return "Tamaño", v.e_size
+    if t == "width":
+        return "Tamaño", v.w_size
+    if t in STYLE_TOOLS or (t in ("select", "direct") and v.canvas.sel):
+        return "Trazo", v.f_sw
+    return None, None
+
+
+def _vset(v, val) -> None:
+    _name, w = _vslider_target(v)
+    if w is not None:
+        w.setValue(val)
+
+
+def _unit(v) -> str:
+    return VSYU.UNITS.get(VSYU.unit(v.doc), ("px",))[0]
+
+
+def place(v) -> None:
+    if not hasattr(v, "vx_card"):
+        return
+    c = v.canvas
+    left = 34 if c.view_opt("rulers") else 14
+    v.vx_palette.adjustSize()
+    v.vx_palette.move(left, left)
+    v.vx_vcard.adjustSize()
+    v.vx_vcard.move(left, left + v.vx_palette.height() + 14)
+    v.vx_pill.adjustSize()
+    v.vx_pill.move((c.width() - v.vx_pill.width()) // 2, c.height() - v.vx_pill.height() - 18)
+    v.vx_layers_btn.adjustSize()
+    bx = c.width() - v.vx_layers_btn.width() - 18
+    by = c.height() - v.vx_layers_btn.height() - 18
+    v.vx_layers_btn.move(bx, by)
+    h = min(420, max(220, c.height() - 140))
+    v.vx_layers.setGeometry(c.width() - 300 - 18, by - h - 8, 300, h)
+    # la tarjeta, junto a lo elegido (a su derecha; si no cabe, a su izquierda); sin nada elegido, arriba a la derecha
+    card = v.vx_card
+    card.adjustSize()
+    cw, ch = card.width(), card.height()
+    x, y = c.width() - cw - 18, left
+    box = VO.bbox_of(v.doc, c.sel) if (v.doc and c.sel) else None
+    if box:
+        pts = [c.to_screen(px, py) for px in (box[0], box[2]) for py in (box[1], box[3])]
+        sx0, sx1 = min(p[0] for p in pts), max(p[0] for p in pts)
+        sy0 = min(p[1] for p in pts)
+        x = sx1 + 40 if sx1 + 40 + cw < c.width() - 12 else sx0 - 40 - cw
+        y = sy0
+    x = max(left + 70, min(int(x), c.width() - cw - 12))
+    y = max(left, min(int(y), c.height() - ch - 70))
+    card.move(x, y)
+    v.vx_toast.adjustSize()
+    v.vx_toast.move((c.width() - v.vx_toast.width()) // 2, left + 4)
+    for w in (v.vx_palette, v.vx_vcard, card, v.vx_pill, v.vx_layers, v.vx_layers_btn, v.vx_toast):
+        w.raise_()
+
+
+def select_group(v, key: str) -> None:
+    if key not in v.vx_group_btn:
+        key = "draw"
+    v.vx_group = key
+    v.vx_group_btn[key].setChecked(True)
+    v.vx_settings.setValue("vector/group", key)
+    for k, w in v.vx_group_extra.items():
+        w.setVisible(k == key)
+    allowed = VST.PERSONAS.get(v.persona or "vector", {}).get("tools")
+    tools = [t for t in next(t for g, _, t in GROUPS if g == key) if allowed is None or t in allowed]
+    lay = v.vx_tools_lay
+    while lay.count():
+        it = lay.takeAt(0)
+        if it.widget() is not None:
+            it.widget().hide()
+    g = QButtonGroup(v.vx_palette)
+    for t in tools:
+        b = v.vx_tool_btn.get(t)
+        if b is None:
+            b = QPushButton(v.vx_palette)
+            b.setObjectName("vxTool")
+            b.setFixedSize(48, 48)
+            b.setCheckable(True)
+            b.setIcon(I.icon(VEC.TOOL_ICONS.get(t, "cursor"), 22, "#D9DCE6"))
+            b.setIconSize(QSize(22, 22))
+            b.setCursor(Qt.PointingHandCursor)
+            name, key_ = VC.TOOLS.get(t, (t, ""))
+            b.setToolTip(f"{name} ({key_.replace('Shift', 'Mayús')})" if key_ else name)
+            b.clicked.connect(lambda _=False, k=t: v.canvas.set_tool(k))
+            v.vx_tool_btn[t] = b
+        g.addButton(b)
+        lay.addWidget(b)
+        b.show()
+    v.vx_tool_group = g
+    if tools and v.canvas.tool not in tools:
+        v.canvas.set_tool(tools[0])
+    else:
+        refresh(v)
+
+
+def _on_tool(v, tool: str) -> None:
+    cur = next(t for g, _, t in GROUPS if g == v.vx_group)
+    if tool not in cur and tool in TOOL_GROUP:
+        select_group(v, TOOL_GROUP[tool])
+        return
+    refresh(v)
+
+
+def _sync_undo(v) -> None:
+    v.vx_undo.setEnabled(v.b_undo.isEnabled())
+    v.vx_redo.setEnabled(v.b_redo.isEnabled())
+    v.vx_undo.setToolTip(v.b_undo.toolTip())
+    v.vx_redo.setToolTip(v.b_redo.toolTip())
+
+
+def refresh(v) -> None:
+    """Pone al día lo flotante con lo que tiene vector.py (después de su _refresh_panels)."""
+    if not hasattr(v, "vx_card"):
+        return
+    c = v.canvas
+    t = c.tool
+    for k, b in v.vx_tool_btn.items():
+        b.setChecked(k == t)
+    # píldora
+    name, _key = VC.TOOLS.get(t, ("", ""))
+    v.vx_pill_name.setText(name.split(" (")[0])
+    hint = VC.HINTS.get(t, "")
+    fm = v.vx_pill_hint.fontMetrics()
+    v.vx_pill_hint.setText(fm.elidedText(hint, Qt.ElideRight, max(120, c.width() - 420)))
+    v.vx_pill_hint.setToolTip(hint)
+    v.vx_pill_hint.setVisible(bool(hint))
+    # regulador vertical
+    label, w = _vslider_target(v)
+    if w is not None:
+        hi = 50.0 if w is v.f_sw else min(w.maximum(), 400.0)
+        v.vx_vs.set(label, w.minimum(), hi, w.value(), " " + _unit(v) if w is v.f_sw else " px")
+    v.vx_vcard.setVisible(w is not None)
+    # tarjeta
+    nodes = c.selected_nodes() if v.doc else []
+    show = bool(nodes) or t in STYLE_TOOLS
+    if show:
+        if nodes:
+            n0 = nodes[0]
+            title = (n0.get("name") or VM.TYPE_NAMES.get(n0.get("type"), "Objeto")) if len(nodes) == 1 \
+                else f"{len(nodes)} objetos"
+        else:
+            title = "Estilo de " + name.split(" (")[0].lower()
+        v.vx_card_title.setText(title.upper())
+        for key, src in (("x", v.f_x), ("y", v.f_y), ("w", v.f_w), ("h", v.f_h)):
+            s = v.vx_box[key]
+            s.blockSignals(True)
+            s.setValue(src.value())
+            s.setEnabled(bool(nodes))
+            s.blockSignals(False)
+        st = v._current_style()
+        import vector_paint as VP
+        for sw, key in ((v.vx_fill, "fill"), (v.vx_stroke, "stroke")):
+            val = st.get(key)
+            sw.set(VP.main_color(val) if VP.is_grad(val) else VEC._to_btn(val))
+        cur = st.get(v.vx_target)
+        kind = cur.get("type") if VP.is_grad(cur) else "flat"
+        if kind in v.vx_kind:
+            v.vx_kind[kind].setChecked(True)
+        v.vx_width.set_value(v.f_sw.value())
+        cols = (list(v.doc.get("swatches", [])) + VM.doc_colors(v.doc)) if v.doc else []
+        seen = []
+        for col in cols:
+            if isinstance(col, str) and col not in seen:
+                seen.append(col)
+        for b, col in zip(v.vx_doc_sw, seen[:6] + [None] * 6):
+            b.setVisible(col is not None)
+            if col:
+                b.set(col)
+                b.setToolTip(col)
+    v.vx_card.setVisible(show)
+    # chips
+    v.vx_snap.setText("Imán ✓" if c.view_opt("snap") else "Imán")
+    prec = bool(c.view_opt("rulers") or c.view_opt("grid"))
+    v.vx_prec.setObjectName("vxChipOn" if prec else "vxChip")
+    sym = None
+    try:
+        g = VSYU.target(v)
+        sym = VSY.normalize(g.get("symmetry")) if g else None
+    except Exception:
+        sym = None
+    v.vx_sym.setText("Simetría: " + (SYM_SHORT.get(sym["mode"], sym["mode"]) if sym else "no"))
+    for w in (v.vx_prec, v.vx_sym):
+        w.style().unpolish(w)
+        w.style().polish(w)
+    # opciones de la herramienta: el estilo va en la tarjeta
+    g_style = v.ctx.groups.get("style")
+    if g_style is not None:
+        g_style.hide()
+    refresh_layers_btn(v)
+    _sync_undo(v)
+    place(v)
+
+
+def _toast(v, text: str) -> None:
+    if text:
+        v.vx_toast.setText(text)
+        v.vx_toast.show()
+        v.vx_toast.raise_()
+        place(v)
+        v.vx_toast_t.start(4500)
+    else:
+        v.vx_toast.hide()
+
+
+def _apply_docks(v) -> None:
+    """Paneles acoplables: ocultos salvo los que se abrieron desde Ventana (y los propios del modo)."""
+    opened = set(str(v.vx_settings.value("vector/docks", "") or "").split(",")) - {""}
+    own = set(VST.PERSONAS.get(v.persona or "vector", {}).get("own", ()))
+    for k, d in v.host.docks.items():
+        d.setVisible(k in opened or k in own)
+
+
+def toggle_dock(v, key: str) -> None:
+    d = v.host.docks.get(key)
+    if d is None:
+        return
+    opened = set(str(v.vx_settings.value("vector/docks", "") or "").split(",")) - {""}
+    on = not d.isVisible()
+    if on:
+        opened.add(key)
+        if d.isFloating() or v.host.dockWidgetArea(d) == Qt.NoDockWidgetArea:
+            v.host.addDockWidget(Qt.RightDockWidgetArea, d)
+    else:
+        opened.discard(key)
+    d.setVisible(on)
+    if on:
+        d.raise_()
+    v.vx_settings.setValue("vector/docks", ",".join(sorted(opened)))
+    v.host.fix_tabs()
+
+
+def _wire(v) -> None:
+    c = v.canvas
+    c.toolChanged.connect(lambda tool: _on_tool(v, tool))
+    c.selectionChanged.connect(lambda *_: refresh(v))
+    c.viewChanged.connect(lambda *_: place(v))
+    c.viewOptionsChanged.connect(lambda *_: refresh(v))
+    c.docChanged.connect(lambda *_: QTimer.singleShot(0, lambda: refresh(v)))
+    lbl_set = v.st_msg.setText
+
+    def status(text):
+        lbl_set(text)
+        _toast(v, text)
+    v.st_msg.setText = status
+    orig_persona = v.set_persona
+
+    def set_persona(key):
+        orig_persona(key)
+        if hasattr(v, "vx_group_btn"):
+            _apply_docks(v)
+            select_group(v, v.vx_group)
+    v.set_persona = set_persona
+    orig_refresh = v._refresh_panels
+
+    def refresh_panels():
+        orig_refresh()
+        refresh(v)
+    v._refresh_panels = refresh_panels
+    orig_open = v.open_path
+
+    def open_path(*a, **k):
+        r = orig_open(*a, **k)
+        refresh(v)
+        return r
+    v.open_path = open_path
+    QShortcut(QKeySequence("F7"), v, lambda: toggle_layers(v)).setContext(Qt.WidgetWithChildrenShortcut)
+    on = v.vx_settings.value("vector/layers", False)
+    v.vx_layers.setVisible(str(on).lower() in ("true", "1"))
+
+
+# ------------------------------------------------------------------ menús del Shell
+
+def _short(tip: str) -> str:
+    t = tip.split("(")[0].split(":")[0].strip()
+    return t or tip
+
+
+def fill_photo_menu(v, menu, shell=None) -> list:
+    """Menú Foto del Shell en Vector: los menús y botones de la barra de arriba de vector.py (que no se ve), en orden."""
+    out = []
+    loose = None
+    after_align = False   # los botones de alinear sueltos repiten «Alinear y distribuir»
+    has_pf = False
+    skip = {v.b_undo, v.b_redo, v.b_snap, *v.persona_btn.values()}
+    for w in v.vx_top_items:
+        if w in skip:
+            continue
+        m = w.menu() if isinstance(w, QToolButton) else None
+        if m is not None:
+            m.setTitle(_short(w.toolTip()))
+            if m.icon().isNull() and not w.icon().isNull():
+                m.setIcon(w.icon())
+            m.aboutToShow.emit()   # se rellenan al abrirse: así se sabe qué traen
+            has_pf = has_pf or any(a.text() == "Buscatrazos" for a in m.actions())
+            out.append(menu.addMenu(m))
+            loose = None
+            after_align = m is v.align_menu
+            continue
+        if isinstance(w, QPushButton) and w.objectName() == "primary":
+            out.append(menu.addAction(w.icon(), "Exportar…  (Ctrl+E)", w.click))
+            continue
+        if w in v.pf_btns or after_align or isinstance(w, QPushButton):
+            continue   # Buscatrazos: en la barra de contexto (grupo Combinar)
+        if loose is None:
+            loose = QMenu("Ordenar", menu)
+            out.append(menu.addMenu(loose))
+        loose.addAction(w.icon(), w.toolTip(), w.click)
+    if not has_pf:
+        comb = QMenu("Buscatrazos", menu)
+        for b in v.pf_btns:
+            a = comb.addAction(b.icon(), b.toolTip(), b.click)
+            a.setEnabled(b.isEnabled())
+        out.append(menu.addMenu(comb))
+    out.append(menu.addSeparator())
+    out.append(menu.addAction("Cambiar el nombre del documento…", lambda: rename(v)))
+    return out
+
+
+def rename(v) -> None:
+    name, ok = QInputDialog.getText(v, "Nombre del documento", "Nombre:", text=v.doc.get("name", "") if v.doc else "")
+    if ok and name.strip():
+        v.name_edit.setText(name.strip())
+        v._rename()
+
+
+def fill_window_menu(v, menu) -> list:
+    out = []
+    a = menu.addAction("Capas  (F7)", lambda: toggle_layers(v))
+    a.setCheckable(True)
+    a.setChecked(v.vx_layers.isVisible())
+    out.append(a)
+    for key, d in v.host.docks.items():
+        b = menu.addAction(d.windowTitle(), lambda key=key: toggle_dock(v, key))
+        b.setCheckable(True)
+        b.setChecked(d.isVisible())
+        out.append(b)
+    out.append(menu.addSeparator())
+    for k, (key, p) in enumerate(VST.PERSONAS.items()):
+        b = menu.addAction(f"Modo {p['name']}  (Ctrl+Alt+{k + 1})", lambda key=key: v.set_persona(key))
+        b.setCheckable(True)
+        b.setChecked(v.persona == key)
+        out.append(b)
+    return out

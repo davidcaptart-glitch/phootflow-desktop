@@ -3114,6 +3114,8 @@ class Shell(QMainWindow):
         import vector
         self.vector = vector.VectorView(CFG_DIR)
         self.stack.addWidget(self.vector)
+        import vector_layout as VXL  # distribución aprobada (VectorMezcla)
+        VXL.install(self.vector, self)
         import flow
         self.flow = flow.FlowView(CFG_DIR, lambda: self.events.src.text().strip() or self.folder)
         self.flow.open_in = self.open_from_flow
