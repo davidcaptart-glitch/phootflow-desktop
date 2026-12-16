@@ -272,7 +272,8 @@ class TestConsentimientos(unittest.TestCase):
         doc = CM.new_project("X", "boda")
         steps = {s["key"]: s["state"] for s in CM.pipeline(doc)}
         self.assertEqual(steps["event"], "next")
-        self.assertEqual(steps["photos"], "unavailable")
+        self.assertEqual(steps["photos"], "todo")              # fase 2: ya existe
+        self.assertEqual(steps["selection"], "unavailable")
         CM.add(doc, "places", name="Finca")
         doc["date"] = "2027-06-12"
         p = CM.add(doc, "participants", name="Ana")
@@ -432,6 +433,248 @@ class TestVista(Tmp):
         self.assertNotIn("setStyleSheet", src)
         self.assertIsNone(re.search(r"[\"']#[0-9A-Fa-f]{6}", src))
         self.assertNotRegex(src, r"\bcel(Bar|Nav|Name|Title|Warn|Empty|Step)\b")
+
+
+# ------------------------------------------------------------------ fase 2: fuentes de fotos
+def fake_session(root, name, photos, review=None):
+    """Una sesión de Events analizada, sin fotos de verdad: la carpeta y su caché (`Editadas/.phootflow`).
+    `photos` = [(nombre, «AAAA-MM-DDTHH:MM:SS», marca, modelo)]."""
+    folder = os.path.join(root, name)
+    work = os.path.join(folder, "Editadas", ".phootflow")
+    os.makedirs(work)
+    rows = {n: {"sig": "x", "data": {"when": w, "meta": {"make": mk, "model": md}, "sharp": 1.0, "faces": 1,
+                                     "keep": True}} for n, w, mk, md in photos}
+    with open(os.path.join(work, "analisis.json"), "w", encoding="utf-8") as f:
+        json.dump(rows, f)
+    if review:
+        with open(os.path.join(work, "revision.json"), "w", encoding="utf-8") as f:
+            json.dump(review, f)
+    return folder
+
+
+class Sesiones(Tmp):
+    """Una boda con cronología y dos sesiones de Events falsas (cámara A bien de hora, B atrasada)."""
+
+    def setUp(self):
+        super().setUp()
+        import celebration.photos as PH
+        self.PH = PH
+        self.doc = CM.new_project("Boda", "boda", "2027-06-12")
+        d = self.doc
+        self.cer = CM.add(d, "moments", name="Ceremonia", kind="ceremonia", start="12:30", end="13:15")
+        self.rings = CM.add(d, "moments", name="Anillos", kind="anillos", start="12:55", end="13:00")
+        self.cock = CM.add(d, "moments", name="Cóctel", kind="coctel", start="14:00")
+        self.party = CM.add(d, "moments", name="Fiesta", kind="fiesta", start="23:00")
+        self.late = CM.add(d, "moments", name="Recena", kind="otro", start="01:30")
+        self.ana = CM.add(d, "participants", name="Ana", role="pareja")
+        self.leo = CM.add(d, "participants", name="Leo", role="familia")
+        CM.update(d, "moments", self.rings["id"], people=[self.ana["id"]])
+        self.luis = CM.add(d, "team", name="Luis", role="principal")
+        # cámara A (bien de hora) y cámara B (va 1 h y 2 s atrasada) en otra carpeta
+        self.fa = fake_session(self.dir, "A", [
+            ("A1.ARW", "2027-06-12T12:40:00.500000", "SONY", "ILCE-6700"),
+            ("A2.ARW", "2027-06-12T12:57:00", "SONY", "ILCE-6700"),
+            ("A3.ARW", "2027-06-12T14:30:00", "SONY", "ILCE-6700"),
+            ("A4.ARW", "2027-06-13T01:45:00", "SONY", "ILCE-6700"),
+            ("A5.ARW", "2027-06-12T10:00:00", "SONY", "ILCE-6700")],
+            review={"A2.ARW": {"keep": True, "fav": True, "reviewed": True}, "A3.ARW": {"keep": False}})
+        self.fb = fake_session(self.dir, "B", [
+            ("B1.NEF", "2027-06-12T11:39:58", "NIKON CORPORATION", "NIKON Z 6_2")])
+
+
+
+class TestFuentes(Sesiones):
+    def test_enlazar_y_sanear(self):
+        d = self.doc
+        a = CM.link_source(d, self.fa, team=self.luis["id"])
+        self.assertEqual((a["photographer"], a["team"], a["offsets"]), ("Luis", self.luis["id"], {}))
+        self.assertIs(CM.link_source(d, self.fa), a)                  # la misma carpeta no se repite
+        with self.assertRaises(ValueError):
+            CM.link_source(d, os.path.join(self.dir, "no"))
+        CM.set_offset(d, a["id"], "SONY ILCE-6700", 90)
+        CM.set_offset(d, a["id"], "otra", 0)
+        self.assertEqual(a["offsets"], {"SONY ILCE-6700": 90})
+        raw = dict(d, sources=d["sources"] + [{"folder": ""}, dict(a)],
+                   photo_moments={f"{a['id']}/A1.ARW": self.cock["id"], "x/A1": self.cock["id"],
+                                  f"{a['id']}/A2.ARW": "no-existe", "sin-barra": ""})
+        n = CM.normalize(raw)
+        self.assertEqual(len(n["sources"]), 1)                        # sin carpeta y repetida, fuera
+        self.assertEqual(n["photo_moments"], {f"{a['id']}/A1.ARW": self.cock["id"]})
+        CM.remove(d, "team", self.luis["id"])
+        self.assertEqual(a["team"], "")
+        d["photo_moments"][f"{a['id']}/A1.ARW"] = ""
+        CM.remove_source(d, a["id"])
+        self.assertEqual((d["sources"], d["photo_moments"]), ([], {}))
+        self.assertTrue(os.path.isdir(self.fa))                       # quitar la fuente no toca nada
+
+    def test_madrugada_despues_de_la_noche(self):
+        names = [m["name"] for m in self.doc["moments"]]
+        self.assertEqual(names, ["Ceremonia", "Anillos", "Cóctel", "Fiesta", "Recena"])
+        self.assertEqual(CM.clock(self.doc, "01:30"), 25 * 60 + 30)
+        solo = CM.new_project("Desayuno", "otra")
+        CM.add(solo, "moments", name="Desayuno", start="05:00")
+        self.assertEqual(CM.clock(solo, "05:00"), 300)                # sin tarde no hay madrugada
+
+    def test_fotos_por_momento(self):
+        PH, d = self.PH, self.doc
+        a = CM.link_source(d, self.fa)
+        CM.link_source(d, self.fb)
+        photos = PH.collect(d)
+        self.assertEqual(len(photos), 6)
+        p = {x["name"]: x for x in photos}
+        self.assertEqual(p["A1.ARW"]["camera"], "SONY ILCE-6700")
+        self.assertEqual(p["B1.NEF"]["camera"], "NIKON Z 6_2")
+        self.assertEqual((p["A2.ARW"]["fav"], p["A3.ARW"]["keep"]), (True, False))   # de revision.json
+        got = PH.assign(d, photos)
+        self.assertEqual(got[p["A1.ARW"]["key"]], self.cer["id"])
+        self.assertEqual(got[p["A2.ARW"]["key"]], self.rings["id"])   # dentro de la ceremonia: el más concreto
+        self.assertEqual(got[p["A3.ARW"]["key"]], self.cock["id"])    # sin fin: hasta el siguiente
+        self.assertEqual(got[p["A4.ARW"]["key"]], self.late["id"])    # 01:45 del día siguiente
+        self.assertEqual(got[p["A5.ARW"]["key"]], PH.NO_MOMENT)       # antes de todo
+        self.assertEqual(got[p["B1.NEF"]["key"]], PH.NO_MOMENT)       # reloj atrasado: cae a las 11:39
+        self.assertTrue(PH.clock_warnings(d, photos) == [] or "NIKON" in PH.clock_warnings(d, photos)[0])
+        # sincronizar: B1 y A1 son el mismo instante
+        secs = PH.sync_offset(d, p["A1.ARW"], p["B1.NEF"])
+        self.assertEqual(secs, 3602)                                  # 12:40:00,5 − 11:39:58, redondeado
+        photos = PH.collect(d)
+        p = {x["name"]: x for x in photos}
+        self.assertEqual(PH.assign(d, photos)[p["B1.NEF"]["key"]], self.cer["id"])
+        with self.assertRaises(ValueError):
+            PH.sync_offset(d, p["A1.ARW"], p["A2.ARW"])               # misma cámara
+        # a mano: a otro momento, a ninguno y vuelta a la hora
+        CM.assign_photos(d, [p["A1.ARW"]["key"]], self.cock["id"])
+        CM.assign_photos(d, [p["A3.ARW"]["key"]], "")
+        got = PH.assign(d, photos)
+        self.assertEqual((got[p["A1.ARW"]["key"]], got[p["A3.ARW"]["key"]]), (self.cock["id"], PH.NO_MOMENT))
+        CM.assign_photos(d, [p["A1.ARW"]["key"]], None)
+        self.assertEqual(PH.assign(d, photos)[p["A1.ARW"]["key"]], self.cer["id"])
+        with self.assertRaises(KeyError):
+            CM.assign_photos(d, ["x"], "no-existe")
+        # un momento omitido no recibe fotos
+        CM.update(d, "moments", self.rings["id"], status="omitido")
+        self.assertEqual(PH.assign(d, photos)[p["A2.ARW"]["key"]], self.cer["id"])
+        counts = PH.moment_counts(d, photos)
+        self.assertEqual(counts[self.cer["id"]][0], 3)                # A1 (a la hora otra vez), A2, B1
+        s = PH.summary(d, photos)
+        self.assertEqual((s["photos"], s["cameras"], s["manual"]), (6, 2, 1))
+        self.assertEqual(a["offsets"], {})
+
+    def test_filtros_y_personas(self):
+        PH, d = self.PH, self.doc
+        CM.link_source(d, self.fa)
+        photos = PH.collect(d)
+        got = PH.assign(d, photos)
+        names = lambda ps: sorted(x["name"] for x in ps)  # noqa: E731
+        self.assertEqual(names(PH.select(d, photos, got, person=self.ana["id"])), ["A2.ARW"])
+        self.assertEqual(PH.select(d, photos, got, person=self.leo["id"]), [])
+        CM.add(d, "group_shots", title="Con Leo", members=[self.leo["id"]], moment=self.cock["id"])
+        self.assertEqual(names(PH.select(d, photos, got, person=self.leo["id"])), ["A3.ARW"])
+        self.assertEqual(names(PH.select(d, photos, got, kept=True, moment=self.cock["id"])), [])
+        self.assertEqual(names(PH.select(d, photos, got, fav=True)), ["A2.ARW"])
+        self.assertEqual(names(PH.select(d, photos, got, moment=PH.NO_MOMENT)), ["A5.ARW"])
+        groups = PH.by_moment(d, photos, got)
+        self.assertIsNone(groups[-1][0])
+        self.assertEqual([m["name"] for m, _ in groups[:-1]], [m["name"] for m in d["moments"]])
+
+    def test_sin_fecha_el_dia_de_las_fotos(self):
+        d = self.doc
+        d["date"] = ""
+        CM.link_source(d, self.fa)
+        photos = self.PH.collect(d)
+        self.assertEqual(self.PH.base_date(d, photos), dt.date(2027, 6, 12))   # 01:45 cuenta en el día anterior
+
+    def test_sin_analizar(self):
+        empty = os.path.join(self.dir, "vacia")
+        os.makedirs(empty)
+        CM.link_source(self.doc, empty)
+        self.assertEqual(self.PH.collect(self.doc), [])
+        self.assertEqual(self.PH.camera_name({}), "Cámara desconocida")
+        self.assertEqual(self.PH.camera_name({"make": "Canon", "model": "EOS R6"}), "Canon EOS R6")
+
+    def test_duplicar_no_lleva_las_fotos(self):
+        CM.link_source(self.doc, self.fa)
+        self.doc["photo_moments"]["x/y"] = ""
+        CS.save(self.cfg, self.doc)
+        dup = CS.duplicate(self.cfg, self.doc, "Plantilla")
+        self.assertEqual((dup["sources"], dup["photo_moments"]), ([], {}))
+
+
+class TestVistaFotos(Sesiones):
+    """La sección «Fotos» de la ventana, con las mismas sesiones falsas."""
+
+    def setUp(self):
+        super().setUp()
+        import celebration.photos_view as PV
+        import celebration.view as V
+        self.PV, self.V = PV, V
+        self.msgs, self.opened = [], []
+        self.v = V.CelebrationView(self.cfg, host=type("H", (), {"open_session_file": self.opened.append})())
+        self.v.qs = QSettings(os.path.join(self.dir, "c.ini"), QSettings.IniFormat)
+        self.v._info = self.msgs.append
+        self.v._ask = lambda text: True
+        CS.save(self.cfg, self.doc)
+        self.v._set_doc(self.doc)
+        self.v.show_section("photos")
+
+    def tearDown(self):
+        self.v.deleteLater()
+        super().tearDown()
+
+    def test_desfases_texto(self):
+        PV = self.PV
+        for secs in (0, 2, -30, 3602, -86400 - 61):
+            self.assertEqual(PV.parse_offset(PV.format_offset(secs)), secs)
+        self.assertEqual(PV.parse_offset("-0:30"), -30)
+        self.assertEqual(PV.parse_offset("+1:00:02"), 3602)
+        for bad in ("hola", "1:99", "+-3"):
+            with self.assertRaises(ValueError):
+                PV.parse_offset(bad)
+
+    def test_fuentes_y_rejilla(self):
+        v, ph = self.v, self.v.photos
+        self.assertEqual(v.frame.current(), "photos")
+        self.assertTrue(ph.empty.isVisible() or not v.isVisible())
+        a = ph.link_session(self.fa, team=self.luis["id"])
+        b = ph.link_session(self.fb, team="")
+        self.assertEqual(ph.t.rowCount(), 2)
+        self.assertEqual(len(ph.photos), 6)
+        self.assertEqual(ph.grid.count(), 6)
+        self.assertEqual(ph.warn.text(), "")                    # B va 1 h atrasada: aún cae cerca de la boda
+        # sincronizar: B1 y A1 son el mismo instante
+        secs = ph.sync(f"{a['id']}/A1.ARW", f"{b['id']}/B1.NEF")
+        self.assertEqual(secs, 3602)
+        self.assertEqual(self.doc["sources"][1]["offsets"], {"NIKON Z 6_2": 3602})
+        self.assertIn("+1:00:02", ph.t.item(1, 6).text())
+        # filtrar por momento: Anillos tiene A2
+        ph.f_moment.setCurrentIndex(ph.f_moment.findData(self.rings["id"]))
+        ph.fill_grid()
+        self.assertEqual([it.data(0x0100) for it in (ph.grid.item(i) for i in range(ph.grid.count()))],
+                         [f"{a['id']}/A2.ARW"])
+        # pasar a mano A2 al cóctel y deshacer
+        ph.assign([f"{a['id']}/A2.ARW"], self.cock["id"])
+        self.assertEqual(ph.grid.count(), 0)
+        self.assertEqual(self.doc["photo_moments"], {f"{a['id']}/A2.ARW": self.cock["id"]})
+        v.undo()
+        self.assertEqual(v.doc["photo_moments"], {})
+        # solo ★ en todos los momentos
+        ph.f_moment.setCurrentIndex(0)
+        ph.f_fav.setChecked(True)
+        self.assertEqual(ph.grid.count(), 1)
+        ph.f_fav.setChecked(False)
+        # abrir en Events pasa por el anfitrión; quitar no toca la carpeta
+        ph.t.selectRow(0)
+        ph.open_in_events()
+        self.assertEqual(len(self.opened), 1)
+        ph.remove_source()
+        self.assertEqual(len(v.doc["sources"]), 1)
+        self.assertTrue(os.path.isdir(self.fa))
+
+    def test_panel_lleva_a_fotos(self):
+        self.v.show_section("panel")
+        steps = {st["key"]: st for st in CM.pipeline(self.v.doc)}
+        self.assertEqual(steps["photos"]["state"], "todo")
+        self.v.show_section(self.V.STEP_SECTION["photos"])
+        self.assertEqual(self.v.frame.current(), "photos")
 
 
 if __name__ == "__main__":

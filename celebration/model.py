@@ -3,8 +3,10 @@
 Diseño y fases en docs/celebration_studio_arquitectura.md. Un proyecto guarda la **organización** del evento, no
 fotos: ficha (tipo, fecha, lugares, cliente y contactos, equipo, servicios, estado), cronología de momentos,
 participantes, grupos, lista de fotos de grupo y consentimientos. Las fotos siguen en sus sesiones de Events y los
-álbumes y galerías en Flow; aquí solo irán sus referencias (`sources`, `albums`, `galleries`, `deliverables`, que
-se rellenan en las fases siguientes y ya están en el formato).
+álbumes y galerías en Flow; aquí solo van sus referencias. Fase 2: `sources` = sesiones de Events enlazadas
+(`workspaces.photo_sessions`) con quién del equipo las hizo y el desfase de hora de cada cámara (`offsets`, en
+segundos), y `photo_moments` = las fotos que se han pasado a mano a otro momento (lo demás se reparte por la hora,
+`celebration.photos`). `albums`, `galleries` y `deliverables` se rellenan en las fases siguientes.
 
 Personas: asociaciones **manuales**. El reconocimiento de caras está apagado en cada proyecto
 (`privacy["face_recognition"]`) y solo se podrá encender con el consentimiento de todas las personas registradas
@@ -18,10 +20,13 @@ from __future__ import annotations
 
 import copy
 import datetime as dt
+import os
 import re
 import time
 import unicodedata
 import uuid
+
+import workspaces.photo_sessions as PS
 
 FORMAT = "phootflow-celebration"
 VERSION = 1
@@ -209,10 +214,25 @@ def _minutes(t: str) -> int | None:
     return int(t[:2]) * 60 + int(t[3:]) if t else None
 
 
+DAY_START = 6 * 60   # antes de esta hora, en una cronología que sigue por la tarde, es ya la madrugada siguiente
+
+
+def clock(doc: dict, t: str) -> int | None:
+    """Minutos desde las 0:00 del día del evento: «00:30» de una boda que empieza por la tarde es 24:30."""
+    m = _minutes(t)
+    if m is not None and m < DAY_START and any(
+            (x := _minutes(o["start"])) is not None and x >= 12 * 60 for o in doc["moments"]):
+        m += 24 * 60
+    return m
+
+
 def sort_moments(doc: dict) -> None:
-    """Orden de la cronología: por hora; los que no tienen hora, al final en el orden en que estaban."""
-    order = {m["id"]: i for i, m in enumerate(doc["moments"])}
-    doc["moments"].sort(key=lambda m: (_minutes(m["start"]) is None, _minutes(m["start"]) or 0, order[m["id"]]))
+    """Orden de la cronología: por hora (la madrugada después de la noche); los que no tienen hora, al final en el
+    orden en que estaban."""
+    # las claves antes de ordenar: mientras `sort` trabaja, la lista está vacía para `clock`
+    key = {m["id"]: (clock(doc, m["start"]) is None, clock(doc, m["start"]) or 0, i)
+           for i, m in enumerate(doc["moments"])}
+    doc["moments"].sort(key=lambda m: key[m["id"]])
 
 
 def _clean_refs(doc: dict) -> None:
@@ -231,7 +251,37 @@ def _clean_refs(doc: dict) -> None:
         f["groups"] = [g for g in f["groups"] if g in ids["groups"]]
         if f["moment"] not in ids["moments"]:
             f["moment"] = ""
+    for src in doc.get("sources", []):
+        if src["team"] not in ids["team"]:
+            src["team"] = ""
+    sids = {src["id"] for src in doc.get("sources", [])}
+    pm = doc.get("photo_moments", {})
+    for k in [k for k, v in pm.items() if k.split("/", 1)[0] not in sids or (v and v not in ids["moments"])]:
+        del pm[k]
 
+
+# ------------------------------------------------------------------ fuentes de fotos (fase 2)
+MAX_OFFSET = 7 * 24 * 3600   # un reloj de cámara puede ir días mal (batería cambiada), no más
+
+
+def _source(d: dict) -> dict | None:
+    """Una sesión de Events enlazada (`photo_sessions.clean`) + quién del equipo la hizo y el desfase de hora de
+    cada cámara de la carpeta ({«Marca Modelo»: segundos}; lo que falta es 0)."""
+    s = PS.clean(d)
+    if s is None:
+        return None
+    offs = d.get("offsets") if isinstance(d.get("offsets"), dict) else {}
+    s["team"] = d.get("team") if isinstance(d.get("team"), str) else ""
+    s["offsets"] = {str(k)[:80]: int(max(-MAX_OFFSET, min(MAX_OFFSET, _num(v, 0)))) for k, v in offs.items()
+                    if isinstance(k, str) and _num(v, 0)}
+    return s
+
+
+def _photo_moments(v) -> dict:
+    """{«fuente/foto»: momento} de las fotos pasadas a mano; «» = a mano fuera de cualquier momento."""
+    if not isinstance(v, dict):
+        return {}
+    return {k: m for k, m in v.items() if isinstance(k, str) and "/" in k and len(k) < 300 and isinstance(m, str)}
 
 def normalize(doc: dict) -> dict:
     """Completa y sanea un proyecto leído de disco (o recién creado). No inventa fichas ni borra las buenas."""
@@ -261,13 +311,21 @@ def normalize(doc: dict) -> dict:
                     seen.add(x["id"])
                     items.append(x)
         d[k] = items
+    seen, srcs = set(), []
+    for x in d.get("sources") or []:
+        x = _source(x) if isinstance(x, dict) else None
+        if x and x["id"] not in seen and os.path.normcase(x["folder"]) not in seen:
+            seen |= {x["id"], os.path.normcase(x["folder"])}
+            srcs.append(x)
+    d["sources"] = srcs
+    d["photo_moments"] = _photo_moments(d.get("photo_moments"))
     _clean_refs(d)
     sort_moments(d)
     p = d.get("privacy") if isinstance(d.get("privacy"), dict) else {}
     d["privacy"] = {"face_recognition": bool(p.get("face_recognition", False)),
                     "retention_until": _date(p.get("retention_until")), "notes": _s(p.get("notes"), MAX_TEXT)}
-    # referencias de las fases siguientes (sesiones de Events, álbumes y galerías de Flow, entregas)
-    for k in ("sources", "albums", "galleries", "deliverables"):
+    # referencias de las fases siguientes (álbumes y galerías de Flow, entregas)
+    for k in ("albums", "galleries", "deliverables"):
         d[k] = [x for x in d.get(k) or [] if isinstance(x, dict)]
     d["notes"] = _s(d.get("notes"), MAX_TEXT * 4)
     return d
@@ -366,6 +424,69 @@ def move(doc: dict, coll: str, iid: str, step: int) -> bool:
     if coll == "moments":
         sort_moments(doc)
     return lst.index(x) != i
+
+
+def source(doc: dict, sid: str) -> dict | None:
+    return next((s for s in doc["sources"] if s["id"] == sid), None)
+
+
+def link_source(doc: dict, folder: str, label: str = "", team: str = "", origin: str = "link") -> dict:
+    """Enlaza una carpeta de sesión de Events (no se copia ni se toca nada). La persona del equipo pone el nombre
+    de quien hizo las fotos. Si ya estaba enlazada, devuelve la que había."""
+    member = item(doc, "team", team) if team else None
+    lst = list(doc["sources"])
+    s = PS.link(lst, folder, label=label, photographer=member["name"] if member else "", origin=origin)
+    if s in doc["sources"]:
+        return s
+    s = _source(dict(s, team=team if member else ""))
+    doc["sources"].append(s)
+    return s
+
+
+def update_source(doc: dict, sid: str, label: str | None = None, team: str | None = None) -> dict:
+    s = source(doc, sid)
+    if s is None:
+        raise KeyError(sid)
+    if label is not None:
+        s["label"] = str(label).strip()[:120] or os.path.basename(s["folder"])
+    if team is not None:
+        member = item(doc, "team", team)
+        s["team"] = member["id"] if member else ""
+        s["photographer"] = member["name"] if member else ""
+    return s
+
+
+def remove_source(doc: dict, sid: str) -> bool:
+    """Deja de enlazar la carpeta (las fotos y su trabajo en Events no se tocan) y olvida sus fotos movidas a mano."""
+    s = source(doc, sid)
+    if s is None:
+        return False
+    doc["sources"].remove(s)
+    _clean_refs(doc)
+    return True
+
+
+def set_offset(doc: dict, sid: str, camera: str, seconds: float) -> None:
+    """Desfase de hora de una cámara de la fuente: lo que hay que sumar a su reloj para ir a la hora real."""
+    s = source(doc, sid)
+    if s is None:
+        raise KeyError(sid)
+    v = int(round(max(-MAX_OFFSET, min(MAX_OFFSET, seconds))))
+    if v:
+        s["offsets"][camera] = v
+    else:
+        s["offsets"].pop(camera, None)
+
+
+def assign_photos(doc: dict, keys, moment: str | None) -> None:
+    """Pasa fotos a mano a un momento («» = a ninguno); None = que vuelvan a repartirse por la hora."""
+    if moment and item(doc, "moments", moment) is None:
+        raise KeyError(moment)
+    for k in keys:
+        if moment is None:
+            doc["photo_moments"].pop(k, None)
+        else:
+            doc["photo_moments"][k] = moment
 
 
 # ------------------------------------------------------------------ personas
@@ -470,8 +591,10 @@ def set_face_recognition(doc: dict, on: bool) -> None:
 def overlaps(doc: dict) -> list[tuple[dict, dict]]:
     """Momentos del mismo responsable que se pisan (sin hora de fin cuentan `DEFAULT_MINUTES`)."""
     def span(m):
-        a = _minutes(m["start"])
-        b = _minutes(m["end"]) if m["end"] else None
+        a = clock(doc, m["start"])
+        b = clock(doc, m["end"]) if m["end"] else None
+        if b is not None and b <= a:
+            b += 24 * 60
         return a, (b if b is not None and b > a else a + DEFAULT_MINUTES)
     timed = [m for m in doc["moments"] if m["start"] and m["assignee"] and m["status"] != "omitido"]
     out = []
@@ -502,12 +625,12 @@ def days_left(doc: dict, today: dt.date | None = None) -> int | None:
 
 
 # ------------------------------------------------------------------ estado del flujo
-# Pasos de la producción de una celebración. AVAILABLE = los que existen en esta versión (fase 1); el resto se ve,
+# Pasos de la producción de una celebración. AVAILABLE = los que existen en esta versión (fases 1 y 2); el resto se ve,
 # pero no se pulsa (docs/celebration_studio_arquitectura.md §4).
 STEPS = (("event", "Ficha"), ("timeline", "Cronología"), ("people", "Personas"), ("consent", "Consentimientos"),
          ("photos", "Fotos"), ("selection", "Selección"), ("gallery", "Galería"), ("album", "Álbum"),
          ("delivery", "Entrega"))
-AVAILABLE = {"event", "timeline", "people", "consent"}
+AVAILABLE = {"event", "timeline", "people", "consent", "photos"}
 
 
 def pipeline(doc: dict) -> list[dict]:
@@ -524,7 +647,8 @@ def pipeline(doc: dict) -> list[dict]:
               "timeline": f"{len(doc['moments'])} momento(s)" if doc["moments"] else "Añade los momentos",
               "people": f"{len(people)} persona(s)" if people else "Añade a los protagonistas",
               "consent": f"{len(pend)} pendiente(s)" if pend else ("" if people else "Sin personas"),
-              "photos": "", "selection": "", "gallery": "", "album": "", "delivery": ""}
+              "photos": f"{len(doc['sources'])} fuente(s)" if doc["sources"] else "Enlaza las sesiones de Events",
+              "selection": "", "gallery": "", "album": "", "delivery": ""}
     out, nxt = [], False
     for key, label in STEPS:
         if done[key]:

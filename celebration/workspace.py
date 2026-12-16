@@ -26,7 +26,7 @@ CELEBRATION = register(Workspace(
     workflows=(("event", "Ficha del evento", "development"), ("timeline", "Cronología y plan de fotos", "development"),
                ("people", "Personas, grupos y fotos de grupo", "development"),
                ("consent", "Consentimientos y privacidad", "development"),
-               ("photos", "Fuentes de fotos (cámaras y fotógrafos)", "planned"),
+               ("photos", "Fuentes de fotos (cámaras y fotógrafos)", "development"),
                ("curation", "Curaduría asistida y narrativa", "planned"),
                ("album", "Álbum en Flow", "planned"), ("gallery", "Galerías del cliente", "planned"),
                ("delivery", "Entrega", "planned")),

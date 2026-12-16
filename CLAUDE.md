@@ -660,6 +660,11 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   desde un proyecto), `celebration/store.py` (`ProjectStore`; duplicar no copia consentimientos ni `privado/`) y
   `celebration/view.py` (`CelebrationView`: Panel, Evento, Cronología, Personas, Grupos y fotos, Privacidad, con
   `RecordDialog`/`RecordTable` comunes; avisos por `_info`/`_ask`). Pruebas en `tests/test_celebration.py`.
+  Fase 2 hecha, fuentes de fotos: `doc["sources"]` = sesiones de Events por `workspaces.photo_sessions` (enlazar o
+  importar de una tarjeta copiando) con persona del equipo y desfase por cámara (`offsets`); `celebration/photos.py`
+  (sin Qt) lee solo la caché de Events, hora corregida, reparto por momentos (el más concreto; madrugada tras la
+  noche con `CM.clock`), `doc["photo_moments"]` a mano, `sync_offset` con dos fotos del mismo instante, avisos de
+  reloj y filtro por persona por sus momentos (sin caras); sección «Fotos» en `celebration/photos_view.py`.
 - `brand_core/` + `brand_studio/` — **BRAND STUDIO** (WS-BRAND: complemento de PF-CRV y PF-DES, incluido en PF-ALL,
   `vendible = false`; exige graphics + vector, flow opcional). Auditoría, propuesta y fases en
   `docs/brand_studio_arquitectura.md`. Fase 1 hecha: **una sola marca para todo PhootFlow** (sin Qt): `brand_core.model`

@@ -1,6 +1,6 @@
 """CELEBRATION STUDIO: la ventana del espacio (Qt). Lógica en celebration/model, profiles y store.
 
-Secciones de esta versión (fase 1; las demás del flujo se ven en el panel, pero no se pulsan):
+Secciones de esta versión (fases 1 y 2; las demás del flujo se ven en el panel, pero no se pulsan):
 - Panel: los pasos del flujo con su estado real, lo siguiente de la cronología, avisos y la lista de proyectos.
 - Evento: tipo, perfil (aplicar o guardar como perfil propio), fecha, estado, cliente, lugares, contactos, equipo y
   servicios.
@@ -10,6 +10,7 @@ Secciones de esta versión (fase 1; las demás del flujo se ven en el panel, per
 - Grupos: grupos familiares y de amigos y la lista de fotos de grupo (quién sale, sumando personas, grupos y papeles).
 - Privacidad: consentimiento de cada persona (menores: quién firma), publicación y reconocimiento de caras
   (apagado; solo se enciende con el consentimiento de todos), conservación de los datos.
+- Fotos (celebration/photos_view): sesiones de Events de cada cámara y fotógrafo, desfases de hora y vista unificada.
 Todo se edita con el mismo diálogo de ficha (`RecordDialog`) y la misma tabla (`RecordTable`).
 """
 from __future__ import annotations
@@ -26,6 +27,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDateEdi
                                QTableWidgetItem, QToolButton, QVBoxLayout, QWidget)
 
 import celebration.model as CM
+import celebration.photos_view as CPV
 import celebration.profiles as CP
 import celebration.store as CS
 import flow_history as FH
@@ -36,11 +38,13 @@ import workspaces.view_kit as VK
 APP = "PhootFlow"
 TITLE = "CELEBRATION STUDIO"
 
-# secciones de la fase 1 (las del flujo que aún no existen las pone el kit desde el catálogo, con candado)
+# secciones de las fases 1 y 2 (las del flujo que aún no existen las pone el kit desde el catálogo, con candado)
 NAV = (("panel", "info", "Panel"), ("event", "wedding", "Evento"), ("timeline", "events", "Cronología"),
-       ("people", "group", "Personas"), ("groups", "studio_photo", "Grupos y fotos"), ("privacy", "lock", "Privacidad"))
+       ("people", "group", "Personas"), ("groups", "studio_photo", "Grupos y fotos"), ("privacy", "lock", "Privacidad"),
+       ("photos", "image", "Fotos"))
 # paso del flujo (CM.STEPS) → sección donde se trabaja
-STEP_SECTION = {"event": "event", "timeline": "timeline", "people": "people", "consent": "privacy"}
+STEP_SECTION = {"event": "event", "timeline": "timeline", "people": "people", "consent": "privacy",
+                "photos": "photos"}
 STEP_NAME = {"done": "stepDone", "next": "stepNext", "todo": "step", "unavailable": "step"}
 
 # Ficha de cada colección: (clave, etiqueta, tipo, opciones). Tipos: text, long, choice, bool, time, date,
@@ -364,8 +368,10 @@ class CelebrationView(QWidget):
         v.addWidget(self.frame)
         self._topbar()
         self.nav, self.pages = self.frame.nav, self.frame.pages
+        self.photos = CPV.PhotosSection(self)
         builders = {"panel": self._panel_page, "event": self._event_page, "timeline": self._timeline_page,
-                    "people": self._people_page, "groups": self._groups_page, "privacy": self._privacy_page}
+                    "people": self._people_page, "groups": self._groups_page, "privacy": self._privacy_page,
+                    "photos": lambda: self.photos.page}
         for key, icon, text in NAV:
             self.frame.add_page(key, text, icon, builders[key]())
         self.frame.add_planned()
@@ -638,6 +644,8 @@ class CelebrationView(QWidget):
     def _go(self, key: str) -> None:
         if key == "panel":
             self._fill_projects()
+        elif key == "photos":
+            self.photos.reload()      # lo que se haya analizado en Events mientras tanto
 
     def show_section(self, key: str) -> None:
         self.frame.go(key if key in self.frame.keys() and not self.frame.is_locked(key) else "panel")
@@ -1058,6 +1066,8 @@ class CelebrationView(QWidget):
             self._refresh_groups_filter()
             self._refresh_privacy()
             self._refresh_tables(select=select)
+            if self.frame.current() == "photos" or self.doc is None:
+                self.photos.reload()
             self._refresh_panel()
             self._refresh_actions()
         finally:

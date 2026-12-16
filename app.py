@@ -3913,6 +3913,15 @@ def selftest() -> int:
         assert len(csaved["moments"]) >= 10 and csaved["participants"][0]["minor"]
         cv.undo()
         assert not cv.doc["participants"] and cv.tables["moments"][0].t.rowCount() == len(cdoc["moments"])
+        # fase 2: una sesión de Events analizada (sin fotos de verdad) enlazada como fuente, en la sección Fotos
+        import json
+        cwork = os.path.join(d, "cel_fotos", "Editadas", ".phootflow")
+        os.makedirs(cwork)
+        with open(os.path.join(cwork, "analisis.json"), "w", encoding="utf-8") as f:
+            json.dump({"F1.ARW": {"sig": "x", "data": {"when": "2027-06-12T12:40:00", "keep": True,
+                                                       "meta": {"make": "SONY", "model": "ILCE-6700"}}}}, f)
+        cv.show_section("photos")
+        assert cv.photos.link_session(os.path.join(d, "cel_fotos"), team="") and cv.photos.grid.count() == 1
         # SPORTS STUDIO: sin el complemento no entra; con todo, un club con plantilla CSV (dorsal repetido y
         # menores), un partido con su sesión de Events, caras que no se encienden, guardar y deshacer
         import sports.model as SPM

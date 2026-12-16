@@ -85,12 +85,36 @@ sin tildes, papel y grupo; en qué momentos, grupos y fotos está cada uno), Gru
 rehacer (`flow_history`), guardado automático, versiones con nombre, papelera. Avisos y preguntas pasan por
 `_info`/`_ask` (sustituibles en pruebas). Pruebas: `tests/test_celebration.py`; selftest en `app.selftest`.
 
+## 3b. Fuentes de fotos (fase 2)
+
+- **Fuentes** (`doc["sources"]`): cada carpeta es una sesión de Events, enlazada por referencia con
+  `workspaces/photo_sessions.link` o importada de una tarjeta (`PS.import_photos`: copia, nunca mueve ni borra el
+  origen). Guardan quién del equipo hizo las fotos (`team`, el nombre en `photographer`) y el desfase de cada cámara
+  (`offsets` = {cámara: segundos que se suman a su reloj}, hasta una semana). Quitar una fuente no toca la carpeta.
+- **Lectura** (`celebration/photos.py`, sin Qt): solo la caché de Events (`analisis.json`, `revision.json` y las
+  miniaturas `<foto>.thumb.jpg` de `<salida>/.phootflow`), con memo por fecha y tamaño. Una sesión sin analizar no
+  aporta fotos (aviso: «ábrela en Events»). Cámara = marca + modelo sin repetir la marca (`camera_name`).
+- **Hora corregida y momentos**: `time` = hora de la cámara + desfase. Cada momento con hora y no omitido abarca
+  de su inicio a su fin, o hasta el siguiente, o `OPEN_END` minutos si es el último; la madrugada va después de la
+  noche (`CM.clock`, `DAY_START` = 06:00). Una foto va al momento que la contiene que empezó más tarde (los anillos
+  dentro de la ceremonia). Sin fecha en la ficha, el día con más fotos.
+- **A mano** (`doc["photo_moments"]` = {«fuente/foto»: momento o «» = ninguno}): manda sobre la hora; «Por la hora»
+  lo quita. Se limpia al quitar momentos o fuentes; duplicar como plantilla no lo lleva.
+- **Relojes**: «Sincronizar dos cámaras» (`sync_offset`: la misma escena en dos cámaras, la de la izquierda
+  manda) y desfase escrito a mano (`±H:MM:SS`); `clock_warnings` avisa de una cámara cuyas fotos caen a más de
+  2 h de la cronología.
+- **Persona**: sin caras. Las fotos de una persona son las de los momentos en que está nombrada, por sus grupos o
+  en una foto de grupo de ese momento (`person_moments`).
+- **Vista** (`celebration/photos_view.py`, `PhotosSection`, sección «Fotos»): fuentes con fotos, analizadas,
+  conservadas y desfases; abrir en Events; rejilla de miniaturas (hasta `MAX_SHOWN`, con filtros de momento,
+  cámara, persona, conservadas y ★) y «Pasar a un momento…». Se vuelve a leer al entrar en la sección.
+
 ## 4. Fases
 
 | Fase | Contenido | Criterios de aceptación |
 |---|---|---|
 | 1 ✓ | Gestión: registro y puerta, modelo y almacén, perfiles, panel, ficha, cronología, personas y grupos, fotos de grupo, consentimientos | 1–4 |
-| 2 | Fuentes de fotos: varias carpetas/cámaras/fotógrafos por evento con desfase de hora, cada una su sesión de Events (abrir con `Shell.open_session_file`; revisar `workspaces/photo_sessions.py`, que ha aparecido para Nightlife); vista unificada por momento, cámara o persona; asignar fotos a momentos por `ph.when` | 5–6 |
+| 2 ✓ | Fuentes de fotos: varias carpetas/cámaras/fotógrafos por evento con desfase de hora, cada una su sesión de Events (abrir con `Shell.open_session_file`, enlazar con `workspaces/photo_sessions.py`); vista unificada por momento, cámara o persona; asignar fotos a momentos por la hora | 5–6 |
 | 3 | Curaduría: destacadas por momento, secuencias, narrativa (orden `story` del perfil), todo propuesto y revisable | 6 |
 | 4 | Álbum en Flow desde la narrativa y galerías con `flow_share` con la puerta de consentimiento; favoritas → álbum | 7–9 |
 | 5 | Entrega: exportación de Events + ZIP + Drive + entregables en el proyecto | 10 |
