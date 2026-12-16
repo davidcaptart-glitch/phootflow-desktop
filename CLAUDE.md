@@ -247,6 +247,12 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   (op `heal` con `sel` y `src`), «Armonizar» en capas de imagen (`harmonize`, Lab), pinceles de medios naturales
   (`BRUSHES`, `st["b"]`) y exportar «Ampliar ×2» (`upscale`, Lanczos + borde, por franjas). Pruebas en
   `tests/test_edits_tools.py`.
+  Muchas capas de imagen (D9, `python tools/bench_edits.py`): la imagen de cada capa se guarda una vez como RGBA
+  uint8 ≤ `SRC_MAX` (`_cutout_arr`; JPEG por OpenCV ya reducido, `_read_jpeg`) en una caché por memoria
+  (`CUT_CACHE_MB`) y el trozo escalado en otra (`_PATCH_CACHE`); escalar y girar premultiplicado con OpenCV
+  (`_resize_rgba`, `_rotate_rgba`); `prefetch` abre en hilos las que faltan; `Compositor(limit=0)` al exportar y tope
+  `MAX_MB`. 30 capas de 26 MP: primera vista 21 → 2,1 s, cambiar la de abajo 20 → 0,6 s, exportar 7,8 s y 1,9 GB.
+  Pruebas en `tests/test_edits_perf.py`.
 - `graphics.py` / `graphics_engine.py` — entorno **Graphics** (Canva + Illustrator): diseños JSON en
   `%APPDATA%\PhootFlow\diseños`, varias páginas, kit de marca (`diseños\marca.json`), plantillas, capas,
   grupos, imán, texto curvo, pluma y nodos, Buscatrazos, QR, quitar fondo

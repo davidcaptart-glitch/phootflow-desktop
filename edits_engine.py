@@ -54,6 +54,7 @@ import copy
 import hashlib
 import json
 import os
+import threading
 import uuid
 
 import cv2
@@ -1404,30 +1405,87 @@ def text_rgba(shape, lay: dict) -> tuple[np.ndarray, tuple] | None:
 
 
 _CUT_CACHE: dict = {}
+CUT_CACHE_MB = 900       # imágenes de las capas ya abiertas (y sin fondo): por memoria, no por número de capas
+_PATCH_CACHE: dict = {}
+PATCH_CACHE_MB = 300     # trozos ya escalados de las capas que no cambian (vista, borrador y exportar)
+SRC_MAX = 3000           # lado mayor con que se guarda la imagen de una capa
 
 
-def _cutout(path: str, cut: str, tol: float):
-    """Imagen RGBA (PIL) del archivo, con el fondo quitado según `cut`. Con caché: GrabCut o la IA no se
-    repiten en cada repintado."""
+def _nbytes(im) -> int:
+    return im.width * im.height * 4 if hasattr(im, "width") else int(getattr(im, "nbytes", 0))
+
+
+_CACHE_LOCK = threading.Lock()   # la vista compone en un hilo, las sugerencias en otro y `prefetch` en varios
+
+
+def _cache_put(cache: dict, key, val, limit_mb: float) -> None:
+    """Guarda al final (la más reciente) y saca las más antiguas hasta caber en `limit_mb` (siempre queda una)."""
+    with _CACHE_LOCK:
+        cache.pop(key, None)
+        cache[key] = val
+        total = sum(_nbytes(v) for v in cache.values())
+        while len(cache) > 1 and total > limit_mb * 2**20:
+            old = cache.pop(next(iter(cache)))
+            total -= _nbytes(old)
+
+
+def _cache_get(cache: dict, key):
+    with _CACHE_LOCK:
+        v = cache.pop(key, None)
+        if v is not None:
+            cache[key] = v    # usada: pasa a ser la más reciente
+        return v
+
+
+def _resize_rgba(arr: np.ndarray, size: tuple) -> np.ndarray:
+    """RGBA (uint8 o float 0..1) a `size` = (ancho, alto), premultiplicado para que el color de lo transparente no
+    manche los bordes. Área al reducir, Lanczos al ampliar. Devuelve float32 0..1 sin premultiplicar."""
+    w, h = size
+    shrink = w < arr.shape[1] or h < arr.shape[0]
+    interp = cv2.INTER_AREA if shrink else cv2.INTER_LANCZOS4
+    opaque = arr[..., 3].min() >= (255 if arr.dtype == np.uint8 else 1.0)
+    if opaque:                                  # sin transparencia no hace falta premultiplicar (fotos): uint8 directo
+        out = cv2.resize(arr, (int(w), int(h)), interpolation=interp)
+        out = out.astype(np.float32) / 255.0 if out.dtype == np.uint8 else np.clip(out, 0, 1).astype(np.float32)
+        out[..., 3] = 1.0
+        return out
+    a = arr.astype(np.float32) / 255.0 if arr.dtype == np.uint8 else arr.astype(np.float32, copy=False)
+    pre = np.dstack([a[..., :3] * a[..., 3:4], a[..., 3]])
+    out = cv2.resize(pre, (int(w), int(h)), interpolation=interp)
+    out = np.clip(out, 0, 1)
+    al = out[..., 3:4]
+    out[..., :3] = np.where(al > 1e-4, out[..., :3] / np.maximum(al, 1e-4), 0)
+    return np.clip(out, 0, 1).astype(np.float32)
+
+
+def _cutout_arr(path: str, cut: str, tol: float) -> np.ndarray | None:
+    """Imagen RGBA uint8 del archivo (lado mayor ≤ SRC_MAX), con el fondo quitado según `cut`. Con caché por
+    memoria (`CUT_CACHE_MB`): ni el archivo ni GrabCut o la IA se repiten en cada repintado."""
     from PIL import Image
     try:
         st = os.stat(path)
     except OSError:
         return None
     ck = (path, st.st_mtime, cut, round(float(tol), 1))
-    if ck in _CUT_CACHE:
-        return _CUT_CACHE[ck]
-    try:
-        im = Image.open(path)
-        im.draft("RGB", (3000, 3000))
-        im = im.convert("RGBA")
-    except Exception:
-        return None
-    if max(im.size) > 3000:
-        im.thumbnail((3000, 3000), Image.LANCZOS)
+    hit = _cache_get(_CUT_CACHE, ck)
+    if hit is not None:
+        return hit
+    arr = _read_jpeg(path)
+    if arr is None:
+        try:
+            im = Image.open(path)
+            im.draft("RGB", (SRC_MAX, SRC_MAX))     # JPEG: se decodifica ya reducido (1/2, 1/4…)
+            arr = np.asarray(im.convert("RGBA"))
+        except Exception:
+            return None
+    if max(arr.shape[:2]) > SRC_MAX:            # con OpenCV: igual de fino que Lanczos y ~20× más rápido
+        f = SRC_MAX / max(arr.shape[:2])
+        size = (max(1, round(arr.shape[1] * f)), max(1, round(arr.shape[0] * f)))
+        arr = cv2.resize(arr, size, interpolation=cv2.INTER_AREA) if arr[..., 3].min() == 255 else \
+            (_resize_rgba(arr, size) * 255 + 0.5).astype(np.uint8)
     if cut and cut != "none":
-        arr = np.asarray(im, np.float32) / 255.0
-        rgb = np.ascontiguousarray(arr[..., :3])
+        f32 = arr.astype(np.float32) / 255.0
+        rgb = np.ascontiguousarray(f32[..., :3])
         if cut == "color":
             a, bg = key_alpha(rgb, None, tol, 8)
             rgb = decontaminate(rgb, a, bg)
@@ -1437,11 +1495,69 @@ def _cutout(path: str, cut: str, tol: float):
             pr = person_probs(rgb, "capa:" + path)
             a = _refine(np.clip(1 - pr[..., 0], 0, 1).astype(np.float32), rgb) if pr is not None else \
                 np.ones(rgb.shape[:2], np.float32)
-        im = Image.fromarray((np.dstack([rgb, arr[..., 3] * a]) * 255 + 0.5).astype(np.uint8), "RGBA")
-    _CUT_CACHE[ck] = im
-    while len(_CUT_CACHE) > 12:
-        _CUT_CACHE.pop(next(iter(_CUT_CACHE)))
-    return im
+        arr = (np.dstack([rgb, f32[..., 3] * a]) * 255 + 0.5).astype(np.uint8)
+    arr = np.ascontiguousarray(arr)
+    arr.flags.writeable = False                 # compartida: nadie la cambia
+    _cache_put(_CUT_CACHE, ck, arr, CUT_CACHE_MB)
+    return arr
+
+
+def _read_jpeg(path: str) -> np.ndarray | None:
+    """Un JPEG decodificado por OpenCV ya reducido (1/2, 1/4, 1/8, como `draft` de PIL: el mayor que deje el lado
+    mayor ≥ SRC_MAX) y sin girar por el EXIF (igual que PIL). RGBA uint8, o None si no es JPEG o falla."""
+    if os.path.splitext(path)[1].lower() not in (".jpg", ".jpeg", ".jpe"):
+        return None
+    try:
+        from PIL import Image
+        with Image.open(path) as im:
+            if im.format != "JPEG" or im.mode not in ("RGB", "L"):
+                return None
+            big = max(im.size)
+        data = np.fromfile(path, np.uint8)          # rutas con tildes: imread no las abre en Windows
+    except Exception:
+        return None
+    flag = cv2.IMREAD_COLOR
+    for k, f in ((8, cv2.IMREAD_REDUCED_COLOR_8), (4, cv2.IMREAD_REDUCED_COLOR_4), (2, cv2.IMREAD_REDUCED_COLOR_2)):
+        if big / k >= SRC_MAX:
+            flag = f
+            break
+    bgr = cv2.imdecode(data, flag | cv2.IMREAD_IGNORE_ORIENTATION)
+    if bgr is None:
+        return None
+    return cv2.cvtColor(bgr, cv2.COLOR_BGR2RGBA)
+
+
+def prefetch(layers: list, workers: int = 4) -> None:
+    """Abre a la vez (hilos) las imágenes de las capas que aún no están en la caché: la primera composición de un
+    documento con muchas capas de imagen no las lee una a una."""
+    todo, seen = [], set()
+    for lay in layers:
+        if lay.get("kind") != "image" or not _layer_active(lay):
+            continue
+        p = lay.get("path") or ""
+        cut = lay.get("cut") or ("color" if lay.get("knockout") else "none")
+        k = (p, cut, round(float(lay.get("tol", 12)), 1))
+        try:
+            ck = (p, os.stat(p).st_mtime, k[1], k[2])
+        except OSError:
+            continue
+        if k[1] == "none" and ck not in _CUT_CACHE and k not in seen:   # quitar fondo (IA, GrabCut): de uno en uno
+            seen.add(k)
+            todo.append(k)
+    if len(todo) < 2:
+        return
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=min(workers, len(todo))) as ex:
+        list(ex.map(lambda k: _cutout_arr(*k), todo))
+
+
+def _cutout(path: str, cut: str, tol: float):
+    """La misma imagen que `_cutout_arr` como PIL RGBA (comparte la memoria de la caché: no la cambies)."""
+    from PIL import Image
+    arr = _cutout_arr(path, cut, tol)
+    if arr is None:
+        return None
+    return Image.frombuffer("RGBA", (arr.shape[1], arr.shape[0]), arr, "raw", "RGBA", 0, 1)
 
 
 def image_patch(shape, lay: dict, frame=None):
@@ -1454,24 +1570,33 @@ def image_patch(shape, lay: dict, frame=None):
     if not os.path.isfile(p):
         return None
     cut = lay.get("cut") or ("color" if lay.get("knockout") else "none")
-    im = _cutout(p, cut, lay.get("tol", 12))
-    if im is None:
+    src = _cutout_arr(p, cut, lay.get("tol", 12))
+    if src is None:
         return None
     H, W = shape[:2]
     fx, fy, fw, fh = frame if frame is not None else (0, 0, W, H)
     if lay.get("quad"):
-        return _warp_patch(im, (H, W), [(fx + qx * fw, fy + qy * fh) for qx, qy in lay["quad"]], lay.get("flip"))
+        return _warp_patch(src, (H, W), [(fx + qx * fw, fy + qy * fh) for qx, qy in lay["quad"]], lay.get("flip"))
     tw = max(4, int(round(float(lay.get("width", 16)) / 100.0 * fw)))
-    th = max(1, int(round(im.height * tw / im.width)))
-    im = im.resize((tw, th), Image.LANCZOS)
-    if lay.get("flip"):
-        im = im.transpose(Image.FLIP_LEFT_RIGHT)
-    if lay.get("angle"):
-        im = im.rotate(float(lay["angle"]), Image.BICUBIC, expand=True)
-        tw, th = im.size
+    th = max(1, int(round(src.shape[0] * tw / src.shape[1])))
+    try:
+        mt = os.stat(p).st_mtime
+    except OSError:
+        return None
+    pk = (p, mt, cut, round(float(lay.get("tol", 12)), 1), tw, th, bool(lay.get("flip")),
+          float(lay.get("angle") or 0))
+    arr = _cache_get(_PATCH_CACHE, pk)
+    if arr is None:
+        arr = _resize_rgba(src, (tw, th))
+        if lay.get("flip"):
+            arr = np.ascontiguousarray(arr[:, ::-1])
+        if lay.get("angle"):
+            arr = _rotate_rgba(arr, float(lay["angle"]))
+        arr.flags.writeable = False             # compartida entre repintados: nadie la cambia
+        _cache_put(_PATCH_CACHE, pk, arr, PATCH_CACHE_MB)
+    th, tw = arr.shape[:2]
     x, y = _place(fw, fh, tw, th, lay)
     x, y = x + int(fx), y + int(fy)
-    arr = np.asarray(im, np.float32) / 255.0
     x0, y0, x1, y1 = max(0, x), max(0, y), min(W, x + tw), min(H, y + th)
     if x1 <= x0 or y1 <= y0:
         return None
@@ -1489,6 +1614,25 @@ def image_rgba(shape, lay: dict, frame=None) -> tuple[np.ndarray, tuple] | None:
     return out, box
 
 
+def _rotate_rgba(arr: np.ndarray, angle: float) -> np.ndarray:
+    """Gira en sentido antihorario `angle` grados con la caja ampliada para que quepa (como PIL
+    `rotate(expand=True)`), premultiplicado y bicúbico."""
+    h, w = arr.shape[:2]
+    a = np.deg2rad(angle)
+    c, s_ = abs(np.cos(a)), abs(np.sin(a))
+    nw, nh = int(np.ceil(w * c + h * s_ - 1e-6)), int(np.ceil(w * s_ + h * c - 1e-6))
+    M = cv2.getRotationMatrix2D((w / 2, h / 2), angle, 1.0)
+    M[0, 2] += nw / 2 - w / 2
+    M[1, 2] += nh / 2 - h / 2
+    pre = np.dstack([arr[..., :3] * arr[..., 3:4], arr[..., 3]])
+    out = cv2.warpAffine(pre, M, (nw, nh), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_CONSTANT,
+                         borderValue=(0, 0, 0, 0))
+    out = np.clip(out, 0, 1)
+    al = out[..., 3:4]
+    out[..., :3] = np.where(al > 1e-4, out[..., :3] / np.maximum(al, 1e-4), 0)
+    return np.clip(out, 0, 1).astype(np.float32)
+
+
 def _warp_patch(im, shape, quad, flip=False):
     """La imagen (PIL RGBA) deformada en perspectiva hasta las 4 esquinas `quad` (píxeles de `shape`), solo en
     la caja de las esquinas. Mismo formato que `image_patch`."""
@@ -1501,10 +1645,11 @@ def _warp_patch(im, shape, quad, flip=False):
         return None
     # se reduce antes al tamaño de destino (sin dientes de sierra al encoger) y se deforma premultiplicada
     side = max(np.linalg.norm(q[1] - q[0]), np.linalg.norm(q[2] - q[3]), 4.0)
-    f = min(1.0, side / im.width)
     arr = np.asarray(im, np.float32) / 255.0
+    iw, ih = arr.shape[1], arr.shape[0]
+    f = min(1.0, side / iw)
     if f < 1:
-        arr = cv2.resize(arr, (max(2, int(im.width * f)), max(2, int(im.height * f))), interpolation=cv2.INTER_AREA)
+        arr = _resize_rgba(arr, (max(2, int(iw * f)), max(2, int(ih * f))))
     if flip:
         arr = arr[:, ::-1]
     h, w = arr.shape[:2]
@@ -2075,8 +2220,11 @@ class Compositor:
     """Composición con caché por prefijo: al pintar en la capa N solo se recalcula de la N hacia arriba."""
 
     LIMIT = 10
+    MAX_MB = 1500            # además del número: a resolución completa 10 etapas serían ~4 GB
 
-    def __init__(self):
+    def __init__(self, limit: int | None = None):
+        if limit is not None:
+            self.LIMIT = limit   # 0 = sin caché (una composición suelta, como al exportar)
         self.key = ""
         self.base_sig = ""
         self.stack: list = []  # [(firma acumulada, imagen, alfa)], de la menos a la más usada
@@ -2095,6 +2243,7 @@ class Compositor:
         pix = [l for l in layers if l["kind"] not in OVERLAY]
         if upto is not None:
             pix = pix[:upto]
+        prefetch(pix)
         img, alpha, _ = self._run(_nodes(pix), img, alpha, sig, frame, key)
         return img, alpha
 
@@ -2106,8 +2255,13 @@ class Compositor:
         return None
 
     def _push(self, sig, img, alpha):
+        if self.LIMIT <= 0:
+            return
         self.stack.append((sig, img, alpha))
-        while len(self.stack) > self.LIMIT:
+
+        def size():
+            return sum(c[1].nbytes + (c[2].nbytes if c[2] is not None else 0) for c in self.stack)
+        while len(self.stack) > self.LIMIT or (len(self.stack) > 1 and size() > self.MAX_MB * 2**20):
             i = next((j for j, c in enumerate(self.stack) if c[0] != self._pin), 0)
             self.stack.pop(i)
 
@@ -2260,7 +2414,7 @@ def finish(img, alpha, doc: dict, box):
 
 def compose(base: np.ndarray, doc: dict, box, key: str = ""):
     """Composición completa sin caché: (sRGB 0..1 recortada, alfa | None)."""
-    return Compositor().render(base, doc, box, key)
+    return Compositor(limit=0).render(base, doc, box, key)
 
 
 def layer_input(comp: Compositor, base: np.ndarray, doc: dict, layer: dict, key: str = "", box=None) -> np.ndarray:
