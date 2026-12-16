@@ -97,7 +97,7 @@ DEFAULTS.update({"ai": False, "ai_detail": True, "ai_faces": True, "ai_light": F
 _AI_CACHE: dict = {}
 # lo que va DESPUÉS de la IA en el revelado: cambiarlo no obliga a repetirla
 _AI_AFTER = ("lut", "bw", "splash", "vignette", "grain", "halation", "bloom", "glow_", "chroma_ab", "film_age",
-             "film_texture", "angle", "crop", "bokeh", "speed", "blur", "rating", "flag", "_")
+             "film_texture", "angle", "crop", "bokeh", "speed", "blur", "rating", "flag", "label", "client", "_")
 
 
 def ai_stage(y: np.ndarray, s: dict, key: str = "") -> np.ndarray:
@@ -719,7 +719,7 @@ def list_presets(cfg_dir: str) -> dict[str, dict]:
     return out
 
 
-PRESET_KEYS_EXCLUDED = {"crop", "crop_ratio", "angle", "rating", "flag", "exposure", *AI_KEYS}
+PRESET_KEYS_EXCLUDED = {"crop", "crop_ratio", "angle", "rating", "flag", "label", "client", "exposure", *AI_KEYS}
 
 
 def _preset_file(cfg_dir: str, name: str) -> str:

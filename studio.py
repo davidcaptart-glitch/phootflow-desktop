@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComb
 
 import engine as E
 import luts as L
+import ratings as RT
 import studio_engine as SE
 import compare as CMP
 import zoomview as Z
@@ -876,7 +877,7 @@ class StudioView(QWidget):
         row = self.hist_list.row(item)
         idx = len(tl) - 1 - row  # la lista va de lo más reciente a lo más antiguo
         target = copy.deepcopy(tl[idx][1]) if 0 <= idx < len(tl) else SE.new_settings(
-            **{k: it.settings.get(k) for k in ("rating", "flag")})
+            **{k: it.settings.get(k) for k in RT.MARK_KEYS})
         it.history.append(copy.deepcopy(it.settings))
         it.settings = target
         self._load_controls(refresh_history=False)
@@ -2589,7 +2590,7 @@ class StudioView(QWidget):
     def reset(self):
         if self.cur:
             self._push_history()
-            keep = {k: self.cur.settings.get(k) for k in ("rating", "flag")}
+            keep = {k: self.cur.settings.get(k) for k in RT.MARK_KEYS}   # la valoración no es un ajuste
             self.cur.settings = SE.new_settings(**keep)
             self._load_controls()
             self.request(draft=False)
@@ -2604,7 +2605,7 @@ class StudioView(QWidget):
             ph = E.Photo(path=self.cur.path, name=self.cur.name)
             E.analyze(ph, E.Settings())
         self._push_history()
-        keep = {k: self.cur.settings.get(k) for k in ("rating", "flag", "lut", "lut_strength", "bw")}
+        keep = {k: self.cur.settings.get(k) for k in (*RT.MARK_KEYS, "lut", "lut_strength", "bw")}
         self.cur.settings = dict(SE.auto_settings(ph), **keep)
         self._load_controls()
         self.request(draft=False)
@@ -2613,7 +2614,7 @@ class StudioView(QWidget):
 
     def copy_settings(self):
         if self.cur:
-            self.clip = {k: v for k, v in self.cur.settings.items() if k not in ("rating", "flag", "crop", "crop_ratio")}
+            self.clip = {k: v for k, v in self.cur.settings.items() if k not in (*RT.MARK_KEYS, "crop", "crop_ratio")}
             self.status.setText("Ajustes copiados.")
 
     def _targets(self):

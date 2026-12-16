@@ -1,0 +1,101 @@
+{
+  "schema": 1,
+  "profiles": [
+    {
+      "id": "studio", "name": "Retrato de estudio",
+      "description": "Retrato clásico con fondo de estudio y luz controlada.",
+      "ratios": ["4:5", "2:3", "1:1"], "retouch": "natural", "studio_preset": "Soft Skin", "bw": false,
+      "lighting": ["loop", "rembrandt", "clamshell", "butterfly"],
+      "backgrounds": ["Papel gris medio", "Papel blanco", "Papel negro"],
+      "shots": [{"title": "Plano medio de frente", "ratio": "4:5"}, {"title": "Primer plano tres cuartos", "ratio": "4:5"},
+                {"title": "Perfil", "ratio": "2:3"}, {"title": "Plano americano", "ratio": "2:3"}],
+      "exports": ["web", "instagram_portrait", "print_20x30"], "events_type": "retrato", "sensitive": false
+    },
+    {
+      "id": "fashion", "name": "Retrato de moda",
+      "description": "Editorial y lookbook: la ropa manda tanto como la persona.",
+      "ratios": ["2:3", "4:5", "16:9"], "retouch": "editorial", "studio_preset": "Cinematic", "bw": false,
+      "lighting": ["butterfly", "rim", "split", "high_key"],
+      "backgrounds": ["Ciclorama blanco", "Color plano", "Exterior urbano"],
+      "shots": [{"title": "Cuerpo entero (look completo)", "ratio": "2:3"}, {"title": "Plano medio", "ratio": "4:5"},
+                {"title": "Detalle de prenda", "ratio": "4:5"}, {"title": "Editorial horizontal", "ratio": "16:9"}],
+      "exports": ["web", "instagram_portrait", "print_20x30"], "events_type": "retrato", "sensitive": false
+    },
+    {
+      "id": "corporate", "name": "Retrato corporativo",
+      "description": "Headshots y equipos: cercanía, coherencia entre personas y fondo uniforme.",
+      "ratios": ["1:1", "4:5", "3:2"], "retouch": "natural", "studio_preset": "", "bw": false,
+      "lighting": ["loop", "clamshell", "broad"],
+      "backgrounds": ["Gris claro", "Fondo de oficina desenfocado", "Blanco"],
+      "shots": [{"title": "Headshot de frente", "ratio": "1:1"}, {"title": "Headshot tres cuartos", "ratio": "4:5"},
+                {"title": "Plano medio con brazos cruzados", "ratio": "4:5"}, {"title": "En su puesto de trabajo", "ratio": "3:2"}],
+      "exports": ["linkedin", "web", "corporate_web"], "events_type": "retrato", "sensitive": false
+    },
+    {
+      "id": "outdoor", "name": "Retrato en exterior",
+      "description": "Luz natural, hora dorada y entornos reales.",
+      "ratios": ["2:3", "4:5", "3:2"], "retouch": "natural", "studio_preset": "Golden Hour", "bw": false,
+      "lighting": ["natural", "backlight", "window"],
+      "backgrounds": ["Parque", "Calle", "Playa"],
+      "shots": [{"title": "Contraluz en hora dorada", "ratio": "2:3"}, {"title": "Plano medio a la sombra", "ratio": "4:5"},
+                {"title": "Entorno amplio", "ratio": "3:2"}],
+      "exports": ["web", "instagram_portrait", "print_20x30"], "events_type": "exterior", "sensitive": false
+    },
+    {
+      "id": "fine_art", "name": "Retrato fine art",
+      "description": "Retrato de autor: atmósfera, clave baja y blanco y negro.",
+      "ratios": ["4:5", "1:1", "2:3"], "retouch": "editorial", "studio_preset": "Moody", "bw": true,
+      "lighting": ["low_key", "rembrandt", "split", "window"],
+      "backgrounds": ["Fondo pintado oscuro", "Tela con textura"],
+      "shots": [{"title": "Clave baja, luz lateral", "ratio": "4:5"}, {"title": "Cuadrado de autor", "ratio": "1:1"}],
+      "exports": ["web", "print_30x40"], "events_type": "retrato", "sensitive": false
+    },
+    {
+      "id": "boudoir", "name": "Boudoir",
+      "description": "Sesión íntima: el proyecto se marca como sensible y la IA pide consentimiento.",
+      "ratios": ["2:3", "4:5"], "retouch": "natural", "studio_preset": "Soft Pastel", "bw": false,
+      "lighting": ["window", "rembrandt", "low_key"],
+      "backgrounds": ["Dormitorio con luz de ventana", "Telas"],
+      "shots": [{"title": "Luz de ventana, plano medio", "ratio": "4:5"}, {"title": "Detalle", "ratio": "2:3"}],
+      "exports": ["web", "print_20x30"], "events_type": "retrato", "sensitive": true
+    },
+    {
+      "id": "family", "name": "Retrato de familia",
+      "description": "Grupos: que se vean todas las caras y nadie quede cortado.",
+      "ratios": ["3:2", "4:5", "1:1"], "retouch": "natural", "studio_preset": "Warm Film", "bw": false,
+      "lighting": ["broad", "natural", "high_key"],
+      "backgrounds": ["Papel blanco", "Exterior", "En casa"],
+      "shots": [{"title": "Todos juntos", "ratio": "3:2"}, {"title": "Padres", "ratio": "4:5"},
+                {"title": "Cada hijo", "ratio": "4:5"}, {"title": "Hermanos", "ratio": "3:2"}],
+      "exports": ["web", "print_20x30", "print_30x40"], "events_type": "retrato", "sensitive": false
+    },
+    {
+      "id": "actor_model", "name": "Book de actor o modelo",
+      "description": "Headshots de casting y book: naturalidad, sin retoque que cambie a la persona.",
+      "ratios": ["4:5", "2:3"], "retouch": "natural", "studio_preset": "", "bw": false,
+      "lighting": ["loop", "clamshell", "natural"],
+      "backgrounds": ["Gris neutro", "Exterior neutro"],
+      "shots": [{"title": "Headshot comercial (sonrisa)", "ratio": "4:5"}, {"title": "Headshot dramático (serio)", "ratio": "4:5"},
+                {"title": "Plano medio", "ratio": "2:3"}, {"title": "Cuerpo entero", "ratio": "2:3"}],
+      "exports": ["web", "comp_card", "casting"], "events_type": "retrato", "sensitive": false
+    },
+    {
+      "id": "maternity", "name": "Retrato de embarazo",
+      "description": "Embarazo: luz suave y siluetas.",
+      "ratios": ["2:3", "4:5"], "retouch": "natural", "studio_preset": "Soft Pastel", "bw": false,
+      "lighting": ["window", "rim", "high_key"],
+      "backgrounds": ["Blanco", "Exterior", "Tela"],
+      "shots": [{"title": "Perfil con silueta", "ratio": "2:3"}, {"title": "Con la pareja", "ratio": "4:5"}],
+      "exports": ["web", "print_20x30"], "events_type": "retrato", "sensitive": false
+    },
+    {
+      "id": "beauty", "name": "Retrato de belleza",
+      "description": "Maquillaje y piel en primer plano: retoque más cuidado, sin perder textura.",
+      "ratios": ["4:5", "1:1"], "retouch": "beauty", "studio_preset": "Soft Skin", "bw": false,
+      "lighting": ["clamshell", "butterfly"],
+      "backgrounds": ["Blanco", "Color plano"],
+      "shots": [{"title": "Primer plano de frente", "ratio": "4:5"}, {"title": "Detalle de ojos y labios", "ratio": "1:1"}],
+      "exports": ["web", "instagram_portrait", "print_20x30"], "events_type": "retrato", "sensitive": false
+    }
+  ]
+}

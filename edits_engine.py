@@ -882,6 +882,14 @@ def apply_background(img: np.ndarray, lay: dict, key: str = ""):
     elif mode == "bw":
         g = (0.2126 * img[..., 0] + 0.7152 * img[..., 1] + 0.0722 * img[..., 2])[..., None]
         bg = np.repeat(g, 3, 2)
+    elif mode == "replace":  # fondo de estudio procedural (backdrops.py) con sombra de contacto
+        import backdrops as BD
+        bd = lay.get("backdrop") or {}
+        kind = bd.get("kind", "paper")
+        bg = BD.render(kind if kind in BD.KINDS else "paper", img.shape[0], img.shape[1], bd,
+                       seed=int(bd.get("seed", 0)))
+        return BD.compose(img, a, bg, float(lay.get("shadow", 40)), float(lay.get("shadow_soft", 50)),
+                          float(lay.get("match", 0))), None
     else:
         bg = np.broadcast_to(_hex(lay.get("color", "#ffffff")), img.shape)
     return np.clip(img * a3 + bg * (1 - a3), 0, 1), None

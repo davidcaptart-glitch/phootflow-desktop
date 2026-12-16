@@ -3997,6 +3997,52 @@ def selftest() -> int:
         nsaved = NLS.STORE.load(nv.cfg, nev["id"])
         assert nsaved["venue"]["name"] == "Sala de prueba" and nsaved["artists"][0]["role"] == "dj"
         assert NLM.totals(nv._stats)["photos"] == 2 and nv.t_sess.rowCount() == 1
+        # PORTRAIT STUDIO: sesión de retrato con su shot list, luces del esquema y una carpeta de fotos enlazada
+        import portrait.store as PRS
+        sh.switch("ws:portrait")
+        pv = sh.stack.currentWidget()
+        assert sh.env == "ws:portrait" and pv is sh._ws_views()["ws:portrait"]
+        pv.cfg = os.path.join(d, "cfg")
+        pv.qs = QSettings(os.path.join(d, "portrait.ini"), QSettings.IniFormat)
+        pv.ask = False
+        pdoc = pv.create_project("Retrato de prueba", "corporate", "2026-12-20", "Cliente de prueba")
+        pv.l_scheme.setCurrentIndex(pv.l_scheme.findData("rembrandt"))
+        pv._apply_recipe()
+        pfold = os.path.join(d, "retrato")
+        os.makedirs(pfold)
+        from PIL import Image as PImage
+        for pn, pc in (("r1.jpg", (180, 140, 120)), ("r2.jpg", (150, 120, 100))):
+            PImage.new("RGB", (320, 240), pc).save(os.path.join(pfold, pn), quality=90)
+        pv.link_folder(pfold)
+        pv.save_now()
+        psaved = PRS.STORE.load(pv.cfg, pdoc["id"])
+        assert psaved["shots"] and len(psaved["lighting"]["lights"]) == 2 and len(psaved["sessions"]) == 1
+        assert pv.t_sess.rowCount() == 1 and pv._stats[0]["photos"] == 2
+        import ratings as PRT
+        pv.show_section("selection")
+        assert pv.s_grid.count() == 2
+        pv.s_grid.setCurrentRow(0)
+        pv.apply_marks(None, rating=4, flag=1)
+        pfirst = pv._rows[0]["path"]
+        assert PRT.read(pfirst)["rating"] == 4 and pv._picked == 1
+        pv.undo()
+        assert not PRT.has_marks(pfirst)
+        import portrait.retouch as PRTC
+        PRT.write(pfirst, flag=1)
+        pv.show_section("retouch")
+        assert pv.r_list.count() == 1
+        pv._set_level("natural")
+        assert pv.apply_retouch(wait=True) == 1 and PRTC.photo_level(pfirst) == "natural"
+        pv.undo()
+        assert PRTC.photo_level(pfirst) == ""
+        import portrait.lighting as PLT
+        pv.show_section("light")                     # Luz, color y fondo: fondo de estudio en una capa de EDITS
+        assert pv.l_list.count() == 1 and pv.apply_light("backdrop", wait=True) == 1
+        assert PLT.photo_marks(pfirst) == {"backdrop"}
+        pv.undo()
+        assert PLT.photo_marks(pfirst) == set()
+        pv.show_section("assistant")                 # Asistente: solo propone; aceptar se deshace
+        assert pv.frame.current() == "assistant" and pv.a_list is not None
         # ENGRAVING STUDIO: pieza a tamaño real, diseño en la VectorView prestada y SVG con medidas en mm
         import engraving.model as EGM
         import engraving.store as EGS

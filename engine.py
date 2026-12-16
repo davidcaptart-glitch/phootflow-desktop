@@ -1515,6 +1515,33 @@ def face_points_shared(rgb: np.ndarray) -> list:
         return [] if det is False else face_points(rgb, det=det)
 
 
+def faces_raw_shared(rgb: np.ndarray, min_score: float = 0.75) -> np.ndarray:
+    """Caras de YuNet sin procesar (N x 15: caja, 5 puntos, confianza) en los píxeles de `rgb`, desde cualquier
+    hilo (el mismo YuNet compartido que `face_points_shared`). Es lo que piden `eyes.*` para el FaceLandmarker."""
+    h, w = rgb.shape[:2]
+    s = min(1.0, 1600 / max(h, w))
+    a = rgb[..., :3]
+    a8 = a if a.dtype == np.uint8 else (np.clip(a, 0, 1) * 255).astype(np.uint8)
+    small = cv2.resize(a8, (max(1, int(w * s)), max(1, int(h * s))), interpolation=cv2.INTER_AREA) if s < 1 else a8
+    bgr = np.ascontiguousarray(small[..., ::-1])
+    with _SHARED_YUNET["lock"]:
+        if _SHARED_YUNET["det"] is None:
+            d = _make_yunet()
+            _KEEP.append(d)
+            _SHARED_YUNET["det"] = d
+        det = _SHARED_YUNET["det"]
+        if det is False:
+            return np.zeros((0, 15), np.float32)
+        det.setInputSize((bgr.shape[1], bgr.shape[0]))
+        _, found = det.detect(bgr)
+    if found is None or not len(found):
+        return np.zeros((0, 15), np.float32)
+    found = np.asarray(found, np.float32)
+    found = found[found[:, 14] >= min_score].copy()
+    found[:, :14] /= s
+    return found
+
+
 def enhance_photo(img: np.ndarray, opts: dict, progress=None, cancel=None) -> np.ndarray:
     """Aplica «Mejorar con IA» al revelado (RGB 0..1). Sin modelos descargados devuelve lo que pueda (o igual)."""
     import fx_engine as FX
@@ -2052,8 +2079,9 @@ def xmp_sidecar(ph: Photo, st: Settings) -> str:
     """XMP de Lightroom/Camera Raw con exposición, giro, recorte sugerido y reducción de ruido.
 
     Se escribe junto al RAW solo si no existe ya uno (nunca se pisa el trabajo hecho en Lightroom).
-    Los descartes se marcan como rechazadas (Rating -1) y las favoritas con 5 estrellas. Devuelve la ruta, o "" si
-    no se escribió.
+    Los descartes se marcan como rechazadas (Rating -1) y las favoritas con 5 estrellas, salvo que la foto tenga
+    valoración en Studio (`ratings`): entonces sus estrellas, su rechazo y su etiqueta de color. Devuelve la ruta,
+    o "" si no se escribió.
     """
     if not is_raw(ph.path):
         return ""
@@ -2064,13 +2092,18 @@ def xmp_sidecar(ph: Photo, st: Settings) -> str:
     nr = {"Suave": 15, "Normal": 25, "Fuerte": 40}.get(st.nr, 25)
     boost = int(min(30, max(0.0, math.log2(max(ph.iso, 100) / 800)) * 8))
     has_crop = ph.best != "Original" or bool(ph.angle)
+    import ratings as RT   # valoración única: si la foto tiene estrellas o marca en Studio, mandan
+    rating = RT.xmp_rating(ph.path)
+    rating = ((5 if ph.fav else 1) if ph.keep else -1) if rating is None else rating
+    label = RT.xmp_label(ph.path)
+    label = f'\n   xmp:Label="{label}"' if label else ""
     body = f"""<x:xmpmeta xmlns:x="adobe:ns:meta/" x:xmptk="{SOFTWARE}">
  <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
   <rdf:Description rdf:about=""
     xmlns:xmp="http://ns.adobe.com/xap/1.0/"
     xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/"
    xmp:CreatorTool="{SOFTWARE}"
-   xmp:Rating="{(5 if ph.fav else 1) if ph.keep else -1}"
+   xmp:Rating="{rating}"{label}
    crs:Version="15.0"
    crs:ProcessVersion="11.0"
    crs:HasSettings="True"

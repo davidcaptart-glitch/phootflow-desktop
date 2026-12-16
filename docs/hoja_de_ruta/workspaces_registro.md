@@ -90,7 +90,7 @@ contratar FASHION para usar un visor 3D que vive dentro de él. Por eso esos wor
 | 10 | `food` | WS-FOOD | planned | studio, edits | graphics opcional | revelado, capas, IA, bokeh, maquetación | — | PF-PHO, PF-ALL |
 | 11 | `celebration` | WS-CELEBRATION | planned | events, studio | edits y flow opcionales | flujo de fotos (tipos boda/comunión/cumple), personas, retrato, IA, álbumes, compartir | — | PF-PHO, PF-ALL |
 | 12 | `nightlife` | WS-NIGHTLIFE | planned | events, studio | — | flujo de fotos (tipo «disco»), LUT, grano, IA | — | PF-PHO, PF-ALL |
-| 13 | `portrait` | WS-PORTRAIT | planned | studio, edits | events opcional | revelado, retrato automático, IA, bokeh | — | PF-PHO, PF-ALL |
+| 13 | `portrait` | WS-PORTRAIT | development (fases 1–5, `portrait/`) | studio, edits | events y flow opcionales | revelado, retrato automático, IA, bokeh | — | PF-PHO, PF-ALL |
 | 14 | `footwear` | WS-FOOTWEAR | planned | graphics, vector | FASHION → solo motores `viewer_3d` y `material`; fashion opcional | visor 3D (de prendas), materiales visuales, biblioteca, exportar | importar modelos 3D; el 3D actual sale de patrones de prenda | PF-FSH, PF-ALL |
 | 15 | `accessory` | WS-ACCESSORY | planned | graphics, vector | igual que footwear | igual que footwear | importar modelos 3D | PF-FSH, PF-ALL |
 | 16 | `automotive` | WS-AUTOMOTIVE | planned | studio, edits, graphics, vector | PHOTOGRAPHY → studio + edits; FASHION → motor `viewer_3d`; usa SIGNAGE (vinilos) | revelado, capas, maquetación, vector, exportar | importar modelos 3D, escena de producto, warp | PF-ALL (pide PF-PHO y PF-DES a la vez) |

@@ -94,7 +94,7 @@ HAIR_PRESETS = {"hair": ("Pelo sedoso", dict(smooth=45, shine=30, define=20, den
                 "beard": ("Barba", dict(smooth=15, shine=10, define=40, density=35))}
 LIQ_MODES = [("push", "Empujar"), ("bloat", "Inflar"), ("pucker", "Encoger")]
 BG_MODES = [("blur", "Desenfocar"), ("bw", "Blanco y negro"), ("color", "Color liso"),
-            ("transparent", "Transparente (PNG)")]
+            ("transparent", "Transparente (PNG)"), ("replace", "Fondo de estudio (backdrops)")]
 POSITIONS = [("rb", "Abajo derecha", 0.97, 0.965), ("mb", "Abajo centro", 0.5, 0.965),
              ("lb", "Abajo izquierda", 0.03, 0.965), ("rt", "Arriba derecha", 0.97, 0.035),
              ("lt", "Arriba izquierda", 0.03, 0.035), ("mm", "Centro", 0.5, 0.5)]

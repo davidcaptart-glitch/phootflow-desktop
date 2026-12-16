@@ -109,6 +109,43 @@ def _mediapipe():
         return _mp
 
 
+# ------------------------------------------------------------------ expresión (de los mismos blendshapes)
+
+EXPR_SMILE = 0.35          # sonrisa (media de las dos comisuras)
+EXPR_HALF_MOUTH = (0.14, 0.5)   # mandíbula entreabierta sin sonrisa = «boca a medias» (más abierta: risa o habla)
+EXPR_GAZE = 0.5            # mirada a un lado, arriba o abajo
+EXPR_FROWN = 0.5           # ceño (cejas abajo) sin sonrisa
+EXPR_ISSUES = {"eyes": "Ojos cerrados", "half_mouth": "Boca a medias", "gaze": "Mirada fuera",
+               "frown": "Ceño fruncido"}
+
+
+def expression(bs: dict) -> dict:
+    """Lectura de la expresión a partir de los blendshapes de MediaPipe (0..1). Solo describe: no decide nada.
+    `issues` usa las claves de `EXPR_ISSUES`."""
+    def g(k):
+        return float(bs.get(k, 0.0) or 0.0)
+    lo, hi = sorted((g("eyeBlinkLeft"), g("eyeBlinkRight")))
+    eyes_open = float(np.clip(1.0 - (0.65 * lo + 0.35 * hi), 0.0, 1.0))
+    smile = (g("mouthSmileLeft") + g("mouthSmileRight")) / 2
+    jaw = g("jawOpen")
+    side = max((g("eyeLookOutLeft") + g("eyeLookInRight")) / 2, (g("eyeLookInLeft") + g("eyeLookOutRight")) / 2)
+    gaze = max(side, (g("eyeLookUpLeft") + g("eyeLookUpRight")) / 2,
+               (g("eyeLookDownLeft") + g("eyeLookDownRight")) / 2)
+    frown = (g("browDownLeft") + g("browDownRight")) / 2
+    issues = []
+    if eyes_open < THRESHOLD:
+        issues.append("eyes")
+    if EXPR_HALF_MOUTH[0] <= jaw < EXPR_HALF_MOUTH[1] and smile < EXPR_SMILE:
+        issues.append("half_mouth")
+    if gaze >= EXPR_GAZE and "eyes" not in issues:
+        issues.append("gaze")
+    if frown >= EXPR_FROWN and smile < 0.2:
+        issues.append("frown")
+    r = lambda v: round(float(v), 3)  # noqa: E731
+    return {"eyes": r(eyes_open), "smile": r(smile), "mouth": r(jaw), "gaze": r(gaze), "frown": r(frown),
+            "issues": issues}
+
+
 # ------------------------------------------------------------------ detector
 
 class EyeScorer:
@@ -208,10 +245,21 @@ class EyeScorer:
         closed = 0.65 * lo + 0.35 * hi
         score = float(np.clip(1.0 - closed, 0.0, 1.0))
         if detail:
-            return score, dict(q, blinkL=bl, blinkR=br, crop=crop,
+            return score, dict(q, blinkL=bl, blinkR=br, crop=crop, bs=bs,
                                smile=(bs.get("mouthSmileLeft", 0) + bs.get("mouthSmileRight", 0)) / 2,
                                squint=(bs.get("eyeSquintLeft", 0) + bs.get("eyeSquintRight", 0)) / 2)
         return score
+
+    def expressions(self, rgb01: np.ndarray, faces_yunet: np.ndarray) -> list:
+        """Por cara: `expression(...)` de sus blendshapes, o None si no se puede juzgar."""
+        if faces_yunet is None or len(faces_yunet) == 0:
+            return []
+        img8 = (np.clip(rgb01[..., :3], 0, 1) * 255 + 0.5).astype(np.uint8)
+        out = []
+        for f in faces_yunet:
+            r = self.score_face(img8, np.asarray(f, np.float32), detail=True)
+            out.append(expression(r[1]["bs"]) if r is not None else None)
+        return out
 
     def scores(self, rgb01: np.ndarray, faces_yunet: np.ndarray) -> list:
         if faces_yunet is None or len(faces_yunet) == 0:
@@ -241,6 +289,11 @@ def get_scorer() -> EyeScorer:
             _KEEP.append(d)
         _TLS.scorer = d
     return d
+
+
+def face_expressions(rgb01: np.ndarray, faces_yunet: np.ndarray) -> list:
+    """Por cara: expresión (ver `expression`) o None. Mismo modelo y mismas reglas de calidad que los ojos."""
+    return get_scorer().expressions(rgb01, faces_yunet)
 
 
 def eyes_open_scores(rgb01: np.ndarray, faces_yunet: np.ndarray) -> list[float]:

@@ -220,7 +220,19 @@ class Library:
             for k in ("favorite", "rating", "tags", "name"):
                 if k in kw:
                     r[k] = kw[k]
+            if "rating" in kw and r["kind"] == "photo" and os.path.isfile(r["path"]):
+                import ratings as RT   # valoración única: las estrellas de una foto son las de Studio
+                RT.write(r["path"], rating=int(kw["rating"]))
         self.save()
+
+    @staticmethod
+    def rating_of(r: dict) -> int:
+        """Estrellas del recurso: en las fotos con valoración en Studio, las de Studio (valoración única)."""
+        if r.get("kind") == "photo" and r.get("path"):
+            import ratings as RT
+            if RT.has_marks(r["path"]):
+                return RT.read(r["path"])["rating"]
+        return int(r.get("rating", 0) or 0)
 
     def tags(self) -> list[str]:
         return sorted({t for r in self.assets.values() for t in r.get("tags", [])}, key=str.lower)
@@ -303,7 +315,7 @@ class Library:
                 continue
             if tag and tag not in r.get("tags", []):
                 continue
-            if favorite and not r.get("favorite") or int(r.get("rating", 0)) < min_rating:
+            if favorite and not r.get("favorite") or min_rating and self.rating_of(r) < min_rating:
                 continue
             if since_days and now - float(r.get("added", 0)) > since_days * 86400:
                 continue
@@ -313,7 +325,7 @@ class Library:
                 if not all(w in hay for w in words):
                     continue
             out.append(r)
-        key = {"name": lambda r: r["name"].lower(), "rating": lambda r: -int(r.get("rating", 0)),
+        key = {"name": lambda r: r["name"].lower(), "rating": lambda r: -self.rating_of(r),
                "score": lambda r: -float((r.get("meta") or {}).get("score", 0))}.get(
             sort, lambda r: -float(r.get("added", 0)))
         return sorted(out, key=key)

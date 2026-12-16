@@ -818,6 +818,39 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   (`status`/`due`: pasada la fecha, aviso en el panel; nunca se cierra solo). En `b["portal"]`. Vista: casillas
   «Hereda» en Identidad, aviso en Color/Tipografía/Logotipos y sección «Portal» (Drive en un hilo). Pruebas en
   `tests/test_brand_family.py` (Drive falso).
+- `portrait/` — **PORTRAIT STUDIO** (WS-PORTRAIT: **incluido** en PF-PHO y PF-ALL —composición v1 y 003—,
+  `vendible = false`; exige studio + edits, events y flow opcionales). Auditoría, decisiones de David y 7 fases en
+  `docs/portrait_studio_arquitectura.md` (valoración única = estrellas/marca de Studio; galerías con `flow_share` sin
+  exigir FLOW, enlace abierto; sin IA generativa). Fase 1 hecha: `portrait/model.py` (`.pfportrait`: tipo, estado,
+  cliente, shot list, vestuario, fondos, iluminación con luces y `LIGHT_RECIPES` por esquema, referencias por
+  `flow_assets`, sesiones de Events con `workspaces.photo_sessions` —importar copia—, privacidad: sensible,
+  consentimientos por uso, registro, `ai_allowed`), `portrait/profiles.py` + `assets/portrait/perfiles.json`
+  (10 tipos como datos; los del usuario en `portrait\perfiles` mandan por id), `portrait/store.py`
+  (`ProjectStore`; duplicar sin cliente, fotos ni consentimientos) y `portrait/view.py` (`PortraitView`: Panel,
+  Planificación, Fotos —abrir en Events con `open_session_file`, en Studio/Edits con `open_from_flow`—,
+  Privacidad, Tipos de retrato; Entrega bloqueada desde el catálogo con `add_planned`; hecha con
+  `workspaces/view_kit`, sin QSS propio). Fase 2 (selección):
+  `portrait/selection.py` (filas con el análisis y la revisión de Events, `recommend` con motivos y ráfagas por
+  dHash —solo propone—, aceptar sugerencias y deshacer, expresión en `<carpeta>/.phootflow/portrait/
+  expresion.json`) y sección «Selección» (rejilla, filtros, comparar 2–4, teclas 0–5 P X U C). Fase 3
+  (retoque): `portrait/retouch.py`, niveles Natural/Editorial/Beauty como capas de Edits marcadas
+  `portrait_studio` (piel con `texture` ≥ 40, retrato sin color de iris ni labios, imperfecciones y enfoque de la
+  cara salvo en Natural; nunca licuar), `texture_kept` ≥ 0,65, lotes con deshacer (`apply_many`, `undo`) y
+  sección «Retoque» (antes/después, quitar solo lo de Portrait, entregar desde Events con `_events_override`). Fase 4 (luz, color
+  y fondo): `portrait/lighting.py` (lee patrón, relación, luz ancha/corta y reflejos de los ojos; relleno, recorte y
+  fondo como capas de Edits marcadas `portrait_light`, «Ajuste fotográfico» o «Simulación»), `portrait/skin_color.py`
+  (dominante de la piel solo fuera de la franja habitual, igualar la sesión; temperatura/matiz/exposición de Studio
+  con deshacer) y `backdrops.py` común (fondos procedurales y sombra de contacto; modo `replace` del fondo de Edits). Fase 5
+  (asistente, `portrait/assistant.py`): une selección, `retouch_hints`, luz y piel en sugerencias por foto (elegir,
+  marcar descartada, retocar, rellenar, corregir piel) que solo se aplican al aceptarlas y se deshacen; medidas en
+  `.phootflow/portrait/asistente.json`, sin IA generativa.
+  Pruebas en `tests/test_portrait.py`.
+- `ratings.py` — **valoración única** de las fotos (sin Qt): `rating`, `flag`, `label` (colores de Lightroom) y
+  `client` en el archivo de Studio de la foto (`RT.write` solo cambia esas claves y devuelve lo anterior para
+  `restore`). La leen Studio (fuera de presets y conservadas al restablecer o copiar), el XMP de Events
+  (`xmp:Rating`/`xmp:Label` si la foto está valorada) y la biblioteca de Flow (`Library.rating_of`).
+  Expresión: `eyes.expression` (blendshapes → ojos, sonrisa, boca a medias, mirada, ceño) y
+  `engine.faces_raw_shared`.
 - `signage/` — **SIGNAGE STUDIO** (WS-SIGNAGE: complemento de PF-DES, incluido en PF-ALL, `vendible = false`;
   exige graphics + vector, flow opcional). Auditoría del 3D de Fashion, arquitectura y 8 fases en
   `docs/signage_studio_arquitectura.md` (la lámina por cara a 1:1 es la única fuente; el 3D es una vista; producción
