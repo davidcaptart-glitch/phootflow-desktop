@@ -1,0 +1,151 @@
+{
+  "schema": 1,
+  "_doc": "Plantillas de áreas de ENTITY HUB. Un área es una CONSULTA a LIBRARY, no una carpeta: un activo sale en todas las áreas que encajan. kind: overview | assets | entities | projects | people | collaboration | activity | archive. asset_types incluye los subtipos; workspaces filtra por el workspace o módulo de origen; entity_types = entidades relacionadas (y las que contienen); predicates limita la relación.",
+  "templates": [
+    {"id": "generic", "label": "General", "default_for": ["client", "organization", "person", "supplier"],
+     "areas": [
+       {"id": "overview", "label": "Resumen", "kind": "overview"},
+       {"id": "brand_identity", "label": "Identidad de marca", "kind": "assets", "asset_types": ["vector.logo", "vector.crest", "document.brand_manual", "font"], "entity_types": ["brand"]},
+       {"id": "creative_assets", "label": "Recursos creativos", "kind": "assets", "asset_types": ["vector", "image", "material", "resource", "template"]},
+       {"id": "photography", "label": "Fotografía y medios", "kind": "assets", "asset_types": ["photo", "video", "animation"]},
+       {"id": "design", "label": "Diseño y gráficos", "kind": "assets", "asset_types": ["design", "vector.illustration"]},
+       {"id": "products", "label": "Productos y colecciones", "kind": "assets", "asset_types": ["product", "photo.product", "model3d"], "entity_types": ["product", "collection"]},
+       {"id": "apparel", "label": "Ropa y accesorios", "kind": "assets", "asset_types": ["garment", "footwear", "accessory", "pattern"]},
+       {"id": "production", "label": "Producción y fabricación", "kind": "assets", "asset_types": ["production"]},
+       {"id": "projects", "label": "Proyectos y campañas", "kind": "projects", "entity_types": ["project", "campaign", "event"]},
+       {"id": "people", "label": "Personas y equipos", "kind": "people", "entity_types": ["person", "team", "athlete", "coach"]},
+       {"id": "documents", "label": "Documentos", "kind": "assets", "asset_types": ["document"]},
+       {"id": "collaboration", "label": "Colaboración", "kind": "collaboration"},
+       {"id": "activity", "label": "Actividad", "kind": "activity"},
+       {"id": "archive", "label": "Archivo", "kind": "archive"}
+     ]},
+
+    {"id": "sports_club", "label": "Club deportivo", "default_for": ["sports_club", "team"],
+     "areas": [
+       {"id": "overview", "label": "Resumen", "kind": "overview"},
+       {"id": "identity", "label": "Identidad", "kind": "assets", "asset_types": ["document.brand_manual", "font"], "entity_types": ["brand"]},
+       {"id": "crests", "label": "Escudo y logos", "kind": "assets", "asset_types": ["vector.crest", "vector.logo"]},
+       {"id": "branding", "label": "Branding", "kind": "assets", "asset_types": ["design.stationery", "vector.icon", "vector.pattern"]},
+       {"id": "sponsors", "label": "Patrocinadores", "kind": "entities", "entity_types": ["company", "brand"], "predicates": ["sponsors"]},
+       {"id": "sports", "label": "Deportes", "kind": "entities", "entity_types": ["sport"]},
+       {"id": "teams", "label": "Equipos", "kind": "entities", "entity_types": ["team"]},
+       {"id": "categories", "label": "Categorías", "kind": "entities", "entity_types": ["team"], "group_by": "category"},
+       {"id": "seasons", "label": "Temporadas", "kind": "entities", "entity_types": ["season"]},
+       {"id": "competitions", "label": "Competiciones", "kind": "entities", "entity_types": ["competition"]},
+       {"id": "athletes", "label": "Deportistas", "kind": "people", "entity_types": ["athlete"]},
+       {"id": "coaches", "label": "Entrenadores", "kind": "people", "entity_types": ["coach"]},
+       {"id": "sessions", "label": "Sesiones fotográficas", "kind": "entities", "entity_types": ["session", "event"]},
+       {"id": "photography", "label": "Fotografía deportiva", "kind": "assets", "asset_types": ["photo", "image"]},
+       {"id": "videos", "label": "Vídeos", "kind": "assets", "asset_types": ["video", "animation"]},
+       {"id": "kits", "label": "Equipaciones", "kind": "assets", "asset_types": ["garment.jersey", "garment"]},
+       {"id": "merch", "label": "Merchandising", "kind": "assets", "asset_types": ["accessory", "garment.tshirt", "garment.sweatshirt", "product"]},
+       {"id": "posters", "label": "Cartelería", "kind": "assets", "asset_types": ["design.poster", "design.social"]},
+       {"id": "campaigns", "label": "Campañas", "kind": "projects", "entity_types": ["campaign", "project"]},
+       {"id": "documents", "label": "Documentación", "kind": "assets", "asset_types": ["document"]},
+       {"id": "collaboration", "label": "Colaboración", "kind": "collaboration"},
+       {"id": "activity", "label": "Actividad", "kind": "activity"},
+       {"id": "archive", "label": "Archivo", "kind": "archive"}
+     ]},
+
+    {"id": "company", "label": "Empresa", "default_for": ["company"],
+     "areas": [
+       {"id": "overview", "label": "Resumen", "kind": "overview"},
+       {"id": "identity", "label": "Identidad corporativa", "kind": "assets", "asset_types": ["vector.logo", "document.brand_manual", "font", "design.stationery"]},
+       {"id": "brands", "label": "Marcas", "kind": "entities", "entity_types": ["brand"]},
+       {"id": "team", "label": "Equipo", "kind": "people", "entity_types": ["person"]},
+       {"id": "photography", "label": "Fotografía corporativa", "kind": "assets", "asset_types": ["photo", "video"]},
+       {"id": "products", "label": "Productos", "kind": "assets", "asset_types": ["product", "photo.product", "model3d"], "entity_types": ["product", "collection"]},
+       {"id": "catalogs", "label": "Catálogos", "kind": "assets", "asset_types": ["document.catalog", "document.layout"]},
+       {"id": "campaigns", "label": "Campañas", "kind": "projects", "entity_types": ["campaign", "project"]},
+       {"id": "documents", "label": "Documentación", "kind": "assets", "asset_types": ["document"]},
+       {"id": "design", "label": "Diseño gráfico", "kind": "assets", "asset_types": ["design", "vector.illustration"]},
+       {"id": "uniforms", "label": "Uniformes", "kind": "assets", "asset_types": ["garment"]},
+       {"id": "wayfinding", "label": "Señalética", "kind": "assets", "asset_types": ["production.wayfinding"]},
+       {"id": "signage", "label": "Rotulación", "kind": "assets", "asset_types": ["production.signage"]},
+       {"id": "production", "label": "Producción", "kind": "assets", "asset_types": ["production"]},
+       {"id": "collaboration", "label": "Colaboración", "kind": "collaboration"},
+       {"id": "activity", "label": "Actividad", "kind": "activity"},
+       {"id": "archive", "label": "Archivo", "kind": "archive"}
+     ]},
+
+    {"id": "restaurant", "label": "Restaurante", "default_for": [],
+     "areas": [
+       {"id": "overview", "label": "Resumen", "kind": "overview"},
+       {"id": "branding", "label": "Branding", "kind": "assets", "asset_types": ["document.brand_manual", "font", "design.stationery"], "entity_types": ["brand"]},
+       {"id": "logo", "label": "Logotipo", "kind": "assets", "asset_types": ["vector.logo"]},
+       {"id": "food", "label": "Fotografía gastronómica", "kind": "assets", "asset_types": ["photo.food", "photo"]},
+       {"id": "menu", "label": "Carta", "kind": "assets", "asset_types": ["design.menu"]},
+       {"id": "menus", "label": "Menús", "kind": "assets", "asset_types": ["design.menu", "document"]},
+       {"id": "campaigns", "label": "Campañas", "kind": "projects", "entity_types": ["campaign", "project"]},
+       {"id": "social", "label": "Redes sociales", "kind": "assets", "asset_types": ["design.social", "video", "animation"]},
+       {"id": "uniforms", "label": "Uniformes", "kind": "assets", "asset_types": ["garment"]},
+       {"id": "packaging", "label": "Packaging", "kind": "assets", "asset_types": ["design.packaging"]},
+       {"id": "wayfinding", "label": "Señalética", "kind": "assets", "asset_types": ["production.wayfinding", "production.signage"]},
+       {"id": "documents", "label": "Documentación", "kind": "assets", "asset_types": ["document"]},
+       {"id": "collaboration", "label": "Colaboración", "kind": "collaboration"},
+       {"id": "activity", "label": "Actividad", "kind": "activity"},
+       {"id": "archive", "label": "Archivo", "kind": "archive"}
+     ]},
+
+    {"id": "fashion_brand", "label": "Marca de moda", "default_for": ["brand", "collection"],
+     "areas": [
+       {"id": "overview", "label": "Resumen", "kind": "overview"},
+       {"id": "branding", "label": "Branding", "kind": "assets", "asset_types": ["vector.logo", "document.brand_manual", "font"]},
+       {"id": "collections", "label": "Colecciones", "kind": "entities", "entity_types": ["collection"]},
+       {"id": "garments", "label": "Prendas", "kind": "assets", "asset_types": ["garment", "pattern"]},
+       {"id": "footwear", "label": "Calzado", "kind": "assets", "asset_types": ["footwear"]},
+       {"id": "accessories", "label": "Accesorios", "kind": "assets", "asset_types": ["accessory"]},
+       {"id": "materials", "label": "Materiales", "kind": "assets", "asset_types": ["material"]},
+       {"id": "photography", "label": "Fotografía", "kind": "assets", "asset_types": ["photo", "video"]},
+       {"id": "campaigns", "label": "Campañas", "kind": "projects", "entity_types": ["campaign", "project"]},
+       {"id": "catalogs", "label": "Catálogos", "kind": "assets", "asset_types": ["document.catalog", "document.layout"]},
+       {"id": "production", "label": "Producción", "kind": "assets", "asset_types": ["production", "document.tech_sheet"]},
+       {"id": "collaboration", "label": "Colaboración", "kind": "collaboration"},
+       {"id": "activity", "label": "Actividad", "kind": "activity"},
+       {"id": "archive", "label": "Archivo", "kind": "archive"}
+     ]},
+
+    {"id": "artist", "label": "Artista o estudio", "default_for": [],
+     "areas": [
+       {"id": "overview", "label": "Resumen", "kind": "overview"},
+       {"id": "identity", "label": "Identidad", "kind": "assets", "asset_types": ["vector.logo", "document.brand_manual", "font"]},
+       {"id": "work", "label": "Obra", "kind": "assets", "asset_types": ["vector.illustration", "design", "image"]},
+       {"id": "photography", "label": "Fotografía y medios", "kind": "assets", "asset_types": ["photo", "video", "animation"]},
+       {"id": "merch", "label": "Merchandising", "kind": "assets", "asset_types": ["garment", "accessory", "product"]},
+       {"id": "projects", "label": "Proyectos", "kind": "projects", "entity_types": ["project", "campaign", "event"]},
+       {"id": "documents", "label": "Documentos", "kind": "assets", "asset_types": ["document"]},
+       {"id": "collaboration", "label": "Colaboración", "kind": "collaboration"},
+       {"id": "activity", "label": "Actividad", "kind": "activity"},
+       {"id": "archive", "label": "Archivo", "kind": "archive"}
+     ]}
+  ],
+
+  "project_templates": [
+    {"id": "kit_launch", "label": "Lanzamiento de equipación", "kind": "campaign",
+     "steps": [
+       {"id": "identity", "label": "Identidad de campaña", "workspace": "ws:brand", "asset_types": ["vector", "design"]},
+       {"id": "shirts", "label": "Diseño de camisetas", "workspace": "env:fashion", "asset_types": ["garment"]},
+       {"id": "mockups", "label": "Mockups 3D", "workspace": "env:fashion", "asset_types": ["model3d", "image"]},
+       {"id": "shoot", "label": "Sesión fotográfica", "workspace": "env:events", "asset_types": ["photo"]},
+       {"id": "posters", "label": "Cartelería", "workspace": "env:graphics", "asset_types": ["design.poster"]},
+       {"id": "video", "label": "Vídeo promocional", "workspace": "env:graphics", "asset_types": ["video", "animation"]},
+       {"id": "social", "label": "Publicaciones", "workspace": "env:graphics", "asset_types": ["design.social"]},
+       {"id": "production", "label": "Archivos de producción", "workspace": "ws:dtf", "asset_types": ["production"]},
+       {"id": "approval", "label": "Aprobación del club", "kind": "approval"},
+       {"id": "delivery", "label": "Entrega final", "kind": "delivery"}
+     ]},
+    {"id": "campaign", "label": "Campaña", "kind": "campaign",
+     "steps": [
+       {"id": "concept", "label": "Concepto", "asset_types": ["design", "document"]},
+       {"id": "shoot", "label": "Fotografía", "workspace": "env:events", "asset_types": ["photo"]},
+       {"id": "pieces", "label": "Piezas", "workspace": "env:graphics", "asset_types": ["design"]},
+       {"id": "approval", "label": "Aprobación", "kind": "approval"},
+       {"id": "delivery", "label": "Entrega", "kind": "delivery"}
+     ]},
+    {"id": "project", "label": "Proyecto", "kind": "project", "steps": [
+       {"id": "work", "label": "Trabajo"},
+       {"id": "approval", "label": "Aprobación", "kind": "approval"},
+       {"id": "delivery", "label": "Entrega", "kind": "delivery"}
+     ]}
+  ]
+}

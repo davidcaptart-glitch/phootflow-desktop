@@ -1,0 +1,620 @@
+"""ENTITY HUB: gestión creativa completa de una entidad, sobre LIBRARY (sin Qt). Diseño en
+docs/entity_hub_arquitectura.md.
+
+No es un entorno ni un segundo sistema: las entidades, los proyectos, los activos y sus relaciones son los de
+LIBRARY (`library.catalog`), que a su vez lee marcas, clubes y productos de sus workspaces sin copiarlos. ENTITY HUB
+solo guarda **su configuración** por entidad:
+
+    %APPDATA%\\PhootFlow\\entity_hub\\entidades\\<huella de la ref>.json
+    {"ref", "template", "areas": {"hidden": [], "extra": [área], "order": []}, "members": [miembro],
+     "portal": {...}, "reviews": [revisión], "log": [entrada]}
+
+- Áreas = **consultas** a LIBRARY (plantillas por tipo de entidad en `assets/entity_hub/plantillas.json`, las del
+  usuario en `entity_hub\\plantillas\\*.json` mandan por id). Un activo sale en todas las áreas que encajan: nada se
+  copia y un cambio o una versión nueva del archivo se ve en todas a la vez.
+- Proyectos y campañas = entidades de LIBRARY relacionadas con la entidad, con pasos (`project_templates`).
+- Miembros con rol (`assets/entity_hub/roles.json`, vocabulario de permisos de COLLABORATION). Pertenecer no da
+  nada: cada miembro ve **solo su alcance** (áreas, proyectos o entidades —su equipo, él mismo—). Lo que la
+  privacidad no deja publicar solo lo ve quien gestiona o la persona que sale en ello.
+- Revisión: comentarios y decisiones (aprobar, cambios, rechazar) por miembro y con su permiso; una aprobación pone
+  el activo «aprobado» en LIBRARY (con rastro).
+- Portal = `portal_plan`: la lista explícita de elementos y los permisos por miembro, con la apariencia de la marca,
+  en la forma de un Share de COLLABORATION. Publicarlo es de COLLABORATION (aún sin hacer): aquí no se sube nada.
+"""
+from __future__ import annotations
+
+import copy
+import hashlib
+import json
+import os
+import time
+import uuid
+
+from library import catalog as C
+from library import schema as S
+
+ASSETS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets", "entity_hub")
+ROOT = "entity_hub"
+AREA_KINDS = ("overview", "assets", "entities", "projects", "people", "collaboration", "activity", "archive")
+ASSET_KINDS = ("assets",)
+DECISIONS = {"approved": "Aprobado", "changes": "Pide cambios", "rejected": "Rechazado"}
+STEP_STATES = {"pending": "Pendiente", "doing": "En curso", "done": "Hecho", "skipped": "No hace falta"}
+MAX_LOG = 2000
+
+
+class HubError(ValueError):
+    pass
+
+
+def _read_list(path: str, key: str) -> list[dict]:
+    try:
+        with open(path, encoding="utf-8") as f:
+            d = json.load(f)
+    except (OSError, ValueError):
+        return []
+    items = d.get(key) if isinstance(d, dict) and isinstance(d.get(key), list) else (
+        [d] if isinstance(d, dict) and d.get("id") else [])
+    return [x for x in items if isinstance(x, dict) and isinstance(x.get("id"), str) and x["id"]]
+
+
+def _load_data(cfg_dir: str | None, fname: str, key: str, user_sub: str) -> dict[str, dict]:
+    out = {x["id"]: x for x in _read_list(os.path.join(ASSETS, fname), key)}
+    d = os.path.join(cfg_dir, ROOT, user_sub) if cfg_dir else ""
+    for n in sorted(os.listdir(d)) if d and os.path.isdir(d) else []:
+        if n.lower().endswith(".json"):
+            for x in _read_list(os.path.join(d, n), key):
+                out[x["id"]] = x
+    return out
+
+
+def templates(cfg_dir: str | None = None) -> dict[str, dict]:
+    return _load_data(cfg_dir, "plantillas.json", "templates", "plantillas")
+
+
+def project_templates(cfg_dir: str | None = None) -> dict[str, dict]:
+    return _load_data(cfg_dir, "plantillas.json", "project_templates", "proyectos")
+
+
+def roles(cfg_dir: str | None = None) -> dict[str, dict]:
+    return _load_data(cfg_dir, "roles.json", "roles", "roles")
+
+
+def permissions() -> list[str]:
+    try:
+        with open(os.path.join(ASSETS, "roles.json"), encoding="utf-8") as f:
+            return list(json.load(f)["permissions"])
+    except (OSError, ValueError, KeyError):
+        return ["view"]
+
+
+def _clean_area(a) -> dict | None:
+    if not isinstance(a, dict) or not a.get("id"):
+        return None
+    out = dict(a)
+    out["label"] = str(a.get("label") or a["id"])
+    out["kind"] = a.get("kind") if a.get("kind") in AREA_KINDS else "assets"
+    for k in ("asset_types", "entity_types", "predicates", "workspaces"):
+        out[k] = [str(x) for x in a.get(k) or []]
+    return out
+
+
+class Hub:
+    def __init__(self, catalog: C.Catalog, cfg_dir: str):
+        self.cat = catalog
+        self.cfg = cfg_dir
+        self.dir = os.path.join(cfg_dir, ROOT, "entidades")
+        os.makedirs(self.dir, exist_ok=True)
+        self.templates = templates(cfg_dir)
+        self.project_templates = project_templates(cfg_dir)
+        self.roles = roles(cfg_dir)
+        self.perms = permissions()
+
+    # ================================================================== configuración
+    def _path(self, ref: str) -> str:
+        return os.path.join(self.dir, hashlib.sha1(ref.encode("utf-8")).hexdigest()[:16] + ".json")
+
+    def _entity(self, ref: str) -> dict:
+        e = self.cat.entity(ref)
+        if not e:
+            raise HubError("No existe esa entidad.")
+        return e
+
+    def config(self, ref: str) -> dict:
+        """Configuración del hub de la entidad (la de siempre si no hay). Un JSON dañado se aparta."""
+        e = self._entity(ref)
+        p = self._path(ref)
+        d: dict = {}
+        if os.path.exists(p):
+            try:
+                with open(p, encoding="utf-8") as f:
+                    d = json.load(f)
+                if not isinstance(d, dict):
+                    raise ValueError
+            except (OSError, ValueError):
+                try:
+                    os.replace(p, p + f".dañado-{int(time.time())}")
+                except OSError:
+                    pass
+                d = {}
+        d = copy.deepcopy(d)
+        d["ref"] = ref
+        if d.get("template") not in self.templates:
+            d["template"] = self.default_template(e["type"])
+        a = d.get("areas") if isinstance(d.get("areas"), dict) else {}
+        d["areas"] = {"hidden": [str(x) for x in a.get("hidden") or []],
+                      "extra": [x for x in (_clean_area(x) for x in a.get("extra") or []) if x],
+                      "order": [str(x) for x in a.get("order") or []]}
+        for k in ("members", "reviews", "log"):
+            d[k] = [x for x in d.get(k) or [] if isinstance(x, dict)]
+        d["portal"] = d.get("portal") if isinstance(d.get("portal"), dict) else {}
+        return d
+
+    def save(self, cfg: dict) -> None:
+        cfg["log"] = cfg["log"][-MAX_LOG:]
+        p = self._path(cfg["ref"])
+        tmp = p + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(cfg, f, ensure_ascii=False, indent=1)
+        os.replace(tmp, p)
+
+    @staticmethod
+    def _log(cfg: dict, action: str, detail: str = "", by: str = "") -> None:
+        cfg["log"].append({"at": time.time(), "action": action, "detail": detail, "by": by})
+
+    def default_template(self, entity_type: str) -> str:
+        for t in reversed(list(self.templates.values())):      # las del usuario (cargadas después) mandan
+            if entity_type in (t.get("default_for") or []):
+                return t["id"]
+        return "generic" if "generic" in self.templates else next(iter(self.templates))
+
+    def set_template(self, ref: str, tid: str, by: str = "") -> dict:
+        """Cambia la estructura (p. ej. una empresa que es un restaurante). No mueve ni borra nada."""
+        if tid not in self.templates:
+            raise HubError(f"No existe la plantilla «{tid}».")
+        cfg = self.config(ref)
+        old = cfg["template"]
+        cfg["template"] = tid
+        self._log(cfg, "template", f"{old} → {tid}", by)
+        self.save(cfg)
+        return cfg
+
+    # ================================================================== áreas
+    def areas(self, ref: str, cfg: dict | None = None) -> list[dict]:
+        """Las áreas de la entidad: las de su plantilla + las propias, sin las ocultas, en su orden."""
+        cfg = cfg or self.config(ref)
+        base = [x for x in (_clean_area(a) for a in self.templates[cfg["template"]].get("areas") or []) if x]
+        ids = {a["id"] for a in base}
+        allx = base + [a for a in cfg["areas"]["extra"] if a["id"] not in ids]
+        allx = [a for a in allx if a["id"] not in cfg["areas"]["hidden"]]
+        order = {k: i for i, k in enumerate(cfg["areas"]["order"])}
+        return sorted(allx, key=lambda a: order.get(a["id"], len(order) + allx.index(a)))
+
+    def customize_areas(self, ref: str, hidden=None, extra=None, order=None, by: str = "") -> dict:
+        cfg = self.config(ref)
+        if hidden is not None:
+            cfg["areas"]["hidden"] = [str(x) for x in hidden if x != "overview"]
+        if extra is not None:
+            cfg["areas"]["extra"] = [x for x in (_clean_area(a) for a in extra) if x]
+        if order is not None:
+            cfg["areas"]["order"] = [str(x) for x in order]
+        self._log(cfg, "areas", "", by)
+        self.save(cfg)
+        return cfg
+
+    def area(self, ref: str, area_id: str) -> dict:
+        a = next((a for a in self.areas(ref) if a["id"] == area_id), None)
+        if not a:
+            raise HubError(f"La entidad no tiene el área «{area_id}».")
+        return a
+
+    def _area_assets(self, area: dict, pool: set[str]) -> list[dict]:
+        if area["kind"] == "archive":
+            rows = self.cat.find(status=["archived"])
+        elif area["kind"] in ASSET_KINDS:
+            st = [k for k in C.STATUSES if k != "archived"]
+            rows = self.cat.find(types=area["asset_types"] or [S.ANY], status=area.get("status") or st)
+        else:
+            return []
+        rows = [r for r in rows if r["id"] in pool]
+        if area["workspaces"]:
+            rows = [r for r in rows if r["workspace"] in area["workspaces"] or r["module"] in area["workspaces"]]
+        return rows
+
+    def area_content(self, ref: str, area_id: str, pool: set[str] | None = None) -> dict:
+        """Lo que hay en un área: activos (consulta a LIBRARY sobre los de la entidad) y entidades relacionadas."""
+        area = self.area(ref, area_id)
+        pool = self.cat.assets_of(ref) if pool is None else pool
+        out = {"area": area, "assets": [], "entities": [], "groups": {}}
+        if area["kind"] in ASSET_KINDS + ("archive",):
+            out["assets"] = self._area_assets(area, pool)
+        if area["entity_types"] and area["kind"] in ("assets", "entities", "people", "projects"):
+            pred = area["predicates"][0] if len(area["predicates"]) == 1 else None
+            out["entities"] = self.cat.find_entities(types=area["entity_types"], related_to=ref, deep=True,
+                                                     predicate=pred)
+            if area.get("group_by"):
+                for e in out["entities"]:
+                    out["groups"].setdefault(str(e.get("data", {}).get(area["group_by"]) or "—"), []).append(e)
+        if area["kind"] == "collaboration":
+            cfg = self.config(ref)
+            out["members"] = cfg["members"]
+            out["portal"] = cfg["portal"]
+            out["pending_reviews"] = self.pending_reviews(ref)
+        if area["kind"] == "activity":
+            out["activity"] = self.activity(ref)
+        if area["kind"] == "overview":
+            out["overview"] = self.overview(ref)
+        return out
+
+    def areas_of_asset(self, ref: str, aid: str) -> list[str]:
+        """En qué áreas de la entidad sale un activo (puede ser en varias: es el mismo archivo)."""
+        aid = C.aid_of(aid)
+        pool = self.cat.assets_of(ref)
+        if aid not in pool:
+            return []
+        return [a["id"] for a in self.areas(ref) if any(r["id"] == aid for r in self._area_assets(a, {aid}))]
+
+    # ================================================================== resumen y actividad
+    def overview(self, ref: str) -> dict:
+        e = self._entity(ref)
+        cfg = self.config(ref)
+        pool = self.cat.assets_of(ref)
+        rows = self.cat.assets(pool)
+        rel = lambda types: self.cat.find_entities(types=types, related_to=ref, deep=True)  # noqa: E731
+        counts = {}
+        for a in self.areas(ref, cfg):
+            if a["kind"] in ASSET_KINDS + ("archive",):
+                counts[a["id"]] = len(self._area_assets(a, pool))
+        ws = {}
+        for r in rows:
+            k = r["workspace"] or r["module"]
+            ws[k] = ws.get(k, 0) + 1
+        managers = [m for m in cfg["members"] if "manage" in self.member_permissions(m) or m["role"] == "direction"]
+        portal = cfg["portal"]
+        return {"entity": e, "template": cfg["template"], "type_label": self.cat.schema.entity_label(e["type"]),
+                "contact": {k: e.get("data", {}).get(k, "") for k in ("email", "phone", "web", "city")},
+                "responsible": managers, "brands": rel(["brand"]), "projects": rel(["project", "campaign"]),
+                "products": rel(["product"]), "collections": rel(["collection"]), "asset_total": len(rows),
+                "areas": counts, "workspaces": dict(sorted(ws.items(), key=lambda kv: -kv[1])),
+                "activity": self.activity(ref, limit=12), "members": cfg["members"],
+                "collaboration": {"portal": bool(portal.get("enabled")), "members": len(cfg["members"]),
+                                  "pending": len(self.pending_reviews(ref)),
+                                  "expired": bool(portal.get("expires") and portal["expires"] < time.time())}}
+
+    def activity(self, ref: str, limit: int = 100, since: float | None = None) -> list[dict]:
+        """Actividad junta: activos nuevos y cambiados, cambios de tipo/estado, relaciones, entidades, proyectos,
+        revisiones, miembros, permisos y portal. La más reciente primero."""
+        out = []
+        for r in self.cat.closure(ref):
+            for h in self.cat.history(r):
+                out.append({"at": h["at"], "kind": "entity." + h["action"], "ref": r, "detail": h["detail"],
+                            "by": h["by"]})
+        for a in self.cat.assets(self.cat.assets_of(ref)):
+            out.append({"at": a["added"], "kind": "asset.new", "ref": a["ref"], "detail": a["name"], "by": ""})
+            if a["mtime"] and a["mtime"] > a["added"] + 1:
+                out.append({"at": a["mtime"], "kind": "asset.updated", "ref": a["ref"], "detail": a["name"], "by": ""})
+            for t in self.cat.trail(a["id"]):
+                if t["old"] is not None:
+                    out.append({"at": t["at"], "kind": f"asset.{t['field']}", "ref": a["ref"],
+                                "detail": f"{a['name']}: {t['old']} → {t['new']}", "by": t["by"]})
+        for x in self.config(ref)["log"]:
+            out.append({"at": x["at"], "kind": "hub." + x["action"], "ref": ref, "detail": x["detail"],
+                        "by": x.get("by", "")})
+        if since is not None:
+            out = [x for x in out if x["at"] >= since]
+        out.sort(key=lambda x: -x["at"])
+        return out[:limit] if limit else out
+
+    # ================================================================== proyectos
+    def new_project(self, ref: str, name: str, template: str = "project", by: str = "") -> dict:
+        """Proyecto o campaña de la entidad: una entidad de LIBRARY con sus pasos, relacionada con la entidad."""
+        if template not in self.project_templates:
+            raise HubError(f"No existe la plantilla de proyecto «{template}».")
+        e = self._entity(ref)
+        t = self.project_templates[template]
+        kind = t.get("kind") if t.get("kind") in ("project", "campaign") else "project"
+        steps = [{"id": s["id"], "label": s.get("label", s["id"]), "kind": s.get("kind", "work"),
+                  "workspace": s.get("workspace", ""), "asset_types": list(s.get("asset_types") or []),
+                  "state": "pending"} for s in t.get("steps") or [] if isinstance(s, dict) and s.get("id")]
+        p = self.cat.create_entity(kind, name, data={"template": template, "steps": steps, "entity": ref}, by=by)
+        pred = next((x for x in ("owns", "has") if self.cat.schema.allowed(x, e["type"], kind)), None)
+        if not pred:
+            self.cat.delete_entity(p["ref"], by=by)
+            raise HubError(f"Un/a {self.cat.schema.entity_label(e['type'])} no puede tener proyectos en LIBRARY.")
+        self.cat.relate(ref, pred, p["ref"], by=by)
+        cfg = self.config(ref)
+        self._log(cfg, "project", name, by)
+        self.save(cfg)
+        return p
+
+    def add_to_project(self, project_ref: str, aids, by: str = "") -> int:
+        n = 0
+        for aid in aids:
+            self.cat.relate(C.asset_ref(C.aid_of(aid)), "belongs_to", project_ref, by=by)
+            n += 1
+        return n
+
+    def project_status(self, project_ref: str) -> dict:
+        """Pasos del proyecto con los activos que ya hay de cada uno (por tipo) y lo que falta."""
+        p = self.cat.entity(project_ref)
+        if not p:
+            raise HubError("No existe ese proyecto.")
+        pool = self.cat.assets_of(project_ref)
+        rows = self.cat.assets(pool)
+        steps = []
+        for s in p.get("data", {}).get("steps") or []:
+            found = [r for r in rows if s.get("asset_types") and any(
+                self.cat.schema.is_a(r["type"], t) for t in s["asset_types"])]
+            steps.append(dict(s, assets=[r["id"] for r in found]))
+        done = sum(1 for s in steps if s["state"] in ("done", "skipped"))
+        return {"project": p, "steps": steps, "progress": done / len(steps) if steps else 1.0, "assets": len(rows)}
+
+    def set_step(self, project_ref: str, step_id: str, state: str, by: str = "") -> dict:
+        if state not in STEP_STATES:
+            raise HubError(f"Estado desconocido: «{state}».")
+        p = self.cat.entity(project_ref)
+        steps = copy.deepcopy(p["data"].get("steps") or [])
+        st = next((s for s in steps if s["id"] == step_id), None)
+        if not st:
+            raise HubError("Ese paso no existe.")
+        st["state"] = state
+        return self.cat.update_entity(project_ref, data={"steps": steps}, by=by)
+
+    # ================================================================== miembros y permisos
+    def member_permissions(self, m: dict) -> set[str]:
+        r = self.roles.get(m.get("role"), {})
+        perms = set(r.get("permissions") or []) | set(m.get("extra") or [])
+        return {p for p in perms - set(m.get("denied") or []) if p in self.perms}
+
+    def add_member(self, ref: str, name: str, role: str, areas=None, projects=(), entities=(), email: str = "",
+                   person: str = "", by: str = "") -> dict:
+        """Añade un colaborador. Sin `areas` se proponen las del rol, que pueden ser ninguna: pertenecer a la entidad
+        no da acceso a nada por sí solo. `entities` = su equipo, él mismo…"""
+        if role not in self.roles:
+            raise HubError(f"No existe el rol «{role}».")
+        if not str(name).strip():
+            raise HubError("Falta el nombre.")
+        cfg = self.config(ref)
+        valid = {a["id"] for a in self.areas(ref, cfg)}
+        if areas is None:
+            areas = [a for a in self.roles[role].get("default_areas") or [] if a == "*" or a in valid]
+        m = {"id": "m" + uuid.uuid4().hex[:10], "name": str(name).strip(), "email": email, "person": person,
+             "role": role, "areas": [str(a) for a in areas], "projects": [str(p) for p in projects],
+             "entities": [str(e) for e in entities], "extra": [], "denied": [], "added": time.time()}
+        cfg["members"].append(m)
+        self._log(cfg, "member.add", f"{m['name']} ({self.roles[role].get('label', role)})", by)
+        self.save(cfg)
+        return m
+
+    def update_member(self, ref: str, mid: str, by: str = "", **fields) -> dict:
+        cfg = self.config(ref)
+        m = next((x for x in cfg["members"] if x["id"] == mid), None)
+        if not m:
+            raise HubError("Ese colaborador no está.")
+        if "role" in fields and fields["role"] not in self.roles:
+            raise HubError(f"No existe el rol «{fields['role']}».")
+        for k in ("name", "email", "role", "areas", "projects", "entities", "extra", "denied"):
+            if k in fields:
+                m[k] = fields[k]
+        self._log(cfg, "member.permissions", f"{m['name']}: {', '.join(k for k in fields)}", by)
+        self.save(cfg)
+        return m
+
+    def remove_member(self, ref: str, mid: str, by: str = "") -> None:
+        cfg = self.config(ref)
+        m = next((x for x in cfg["members"] if x["id"] == mid), None)
+        if m:
+            cfg["members"].remove(m)
+            self._log(cfg, "member.remove", m["name"], by)
+            self.save(cfg)
+
+    def member(self, ref: str, mid: str, cfg: dict | None = None) -> dict:
+        cfg = cfg or self.config(ref)
+        m = next((x for x in cfg["members"] if x["id"] == mid), None)
+        if not m:
+            raise HubError("Ese colaborador no está.")
+        return m
+
+    def visible_assets(self, ref: str, mid: str) -> set[str]:
+        """Lo que un miembro puede ver: su alcance (áreas, proyectos, entidades) dentro de la entidad, menos lo que la
+        privacidad o el propio archivo (`perms.portal = false`) no dejan, salvo a quien gestiona."""
+        cfg = self.config(ref)
+        m = self.member(ref, mid, cfg)
+        perms = self.member_permissions(m)
+        if "view" not in perms:
+            return set()
+        pool = self.cat.assets_of(ref)
+        allowed: set[str] = set()
+        areas = self.areas(ref, cfg)
+        for a in areas:
+            if "*" in m["areas"] or a["id"] in m["areas"]:
+                allowed |= {r["id"] for r in self._area_assets(a, pool)}
+        for p in m["projects"]:
+            allowed |= self.cat.assets_of(p) & pool
+        for e in m["entities"]:
+            allowed |= self.cat.assets_of(e) & pool
+        if "manage" in perms:
+            return allowed
+        out = set()
+        mine = set(m["entities"]) | ({m["person"]} if m.get("person") else set())
+        for a in self.cat.assets(allowed):
+            if a["perms"].get("portal") is False:
+                continue
+            if self.cat.privacy(a["id"])["blocked"]:
+                shows = {r["object"] for r in self.cat.relations(a["ref"], predicate="depicts", direction="out")}
+                if not (shows & mine):
+                    continue
+            out.add(a["id"])
+        return out
+
+    def can(self, ref: str, mid: str, action: str, aid: str | None = None, area: str | None = None) -> tuple[bool, str]:
+        """¿Puede este miembro hacer esto (sobre este activo o área)? (sí/no, por qué)."""
+        m = self.member(ref, mid)
+        if action not in self.perms:
+            return False, f"Acción desconocida: «{action}»."
+        if action not in self.member_permissions(m):
+            return False, f"Su rol ({self.roles[m['role']].get('label', m['role'])}) no permite «{action}»."
+        if area is not None and not ("*" in m["areas"] or area in m["areas"]):
+            return False, "Esa área no está en su alcance."
+        if aid is not None and C.aid_of(aid) not in self.visible_assets(ref, mid):
+            return False, "Ese archivo no está en su alcance."
+        return True, ""
+
+    # ================================================================== revisión
+    def comment(self, ref: str, mid: str, aid: str, text: str, region=None) -> dict:
+        ok, why = self.can(ref, mid, "comment", aid)
+        if not ok:
+            raise HubError(why)
+        cfg = self.config(ref)
+        m = self.member(ref, mid, cfg)
+        r = {"id": "v" + uuid.uuid4().hex[:10], "kind": "comment", "asset": C.aid_of(aid), "member": mid,
+             "by": m["name"], "text": str(text)[:4000], "region": region, "at": time.time()}
+        cfg["reviews"].append(r)
+        self._log(cfg, "comment", self.cat.asset(aid)["name"], m["name"])
+        self.save(cfg)
+        return r
+
+    def decide(self, ref: str, mid: str, aid: str, decision: str, text: str = "") -> dict:
+        """Aprobar, pedir cambios o rechazar. Solo con permiso «approve» (o «review» para pedir cambios). Aprobar
+        deja el activo «aprobado» en LIBRARY; nunca lo cambia ni lo mueve."""
+        if decision not in DECISIONS:
+            raise HubError(f"Decisión desconocida: «{decision}».")
+        ok, why = self.can(ref, mid, "approve" if decision == "approved" else "review", aid)
+        if not ok and decision != "approved":
+            ok, why = self.can(ref, mid, "approve", aid)
+        if not ok:
+            raise HubError(why)
+        cfg = self.config(ref)
+        m = self.member(ref, mid, cfg)
+        a = self.cat.asset(aid)
+        r = {"id": "v" + uuid.uuid4().hex[:10], "kind": "decision", "decision": decision, "asset": a["id"],
+             "mtime": a["mtime"], "member": mid, "by": m["name"], "text": str(text)[:4000], "at": time.time()}
+        cfg["reviews"].append(r)
+        self._log(cfg, "decision", f"{a['name']}: {DECISIONS[decision]}", m["name"])
+        self.save(cfg)
+        if decision == "approved":
+            self.cat.update_asset(a["id"], status="approved", by=m["name"], source="review")
+        return r
+
+    def reviews(self, ref: str, aid: str | None = None) -> list[dict]:
+        rs = self.config(ref)["reviews"]
+        return [r for r in rs if aid is None or r["asset"] == C.aid_of(aid)]
+
+    def review_state(self, ref: str, aid: str) -> str:
+        """La última decisión vale mientras el archivo no cambie: si cambió después, vuelve a «pending»."""
+        a = self.cat.asset(aid)
+        ds = [r for r in self.reviews(ref, aid) if r["kind"] == "decision"]
+        if not ds or not a:
+            return "pending"
+        last = ds[-1]
+        return last["decision"] if abs(last.get("mtime", 0) - a["mtime"]) < 0.01 else "pending"
+
+    def pending_reviews(self, ref: str) -> list[str]:
+        """Activos en el portal con alguien que puede aprobar y sin decisión vigente."""
+        cfg = self.config(ref)
+        if not cfg["portal"].get("enabled"):
+            return []
+        approvers = [m for m in cfg["members"] if "approve" in self.member_permissions(m)]
+        if not approvers:
+            return []
+        items = {i["asset"] for i in self.portal_plan(ref)["items"]}
+        return sorted(a for a in items if self.review_state(ref, a) == "pending")
+
+    # ================================================================== portal
+    def set_portal(self, ref: str, enabled: bool = True, areas=None, projects=None, title: str | None = None,
+                   appearance: str | None = None, expires: float | None = None, include=None, exclude=None,
+                   by: str = "") -> dict:
+        """Qué se comparte de la entidad: áreas y proyectos enteros, más/menos archivos sueltos. Caducidad manual
+        (se avisa, no se cierra sola). `appearance` = "entity" (la marca de la entidad) o "studio" (la tuya)."""
+        cfg = self.config(ref)
+        p = dict(cfg["portal"])
+        p["enabled"] = bool(enabled)
+        for k, v in (("areas", areas), ("projects", projects), ("include", include), ("exclude", exclude)):
+            if v is not None:
+                p[k] = [C.aid_of(x) if k in ("include", "exclude") else str(x) for x in v]
+        if title is not None:
+            p["title"] = str(title)
+        if appearance is not None:
+            p["appearance"] = appearance if appearance in ("entity", "studio") else "entity"
+        if expires is not None:
+            p["expires"] = float(expires) or None
+        cfg["portal"] = p
+        self._log(cfg, "portal", "activado" if p["enabled"] else "desactivado", by)
+        self.save(cfg)
+        return p
+
+    def appearance(self, ref: str, mode: str = "entity") -> dict:
+        """Colores y logo del portal: los de la marca de la entidad (BRAND STUDIO) o, si no hay, neutros."""
+        e = self._entity(ref)
+        out = {"source": mode, "name": e["name"], "colors": [], "logo": ""}
+        if mode != "entity":
+            return out
+        brands = ([e] if e["type"] == "brand" else []) + self.cat.find_entities(types=["brand"], related_to=ref,
+                                                                                deep=True)
+        for b in brands:
+            if b["ref"].startswith("brand:"):
+                try:
+                    from brand_core import model as BM, store as BS
+                    bd = BS.load(self.cfg, b["ref"].split(":", 1)[1])
+                    if bd:
+                        out["colors"] = BM.palette(bd)[:6]
+                        lg = BM.logo_for(bd, "light") if hasattr(BM, "logo_for") else None
+                        lg = lg or (bd.get("logos") or [None])[0]
+                        if lg and (lg.get("asset") or {}).get("path"):
+                            out["logo"] = C.asset_id(lg["asset"]["path"])
+                        out["brand"] = b["ref"]
+                        break
+                except Exception:          # una marca dañada no impide el portal
+                    continue
+        if not out["logo"]:
+            logos = self.cat.find(types=["vector.logo", "vector.crest"])
+            pool = self.cat.assets_of(ref)
+            mine = [a for a in logos if a["id"] in pool]
+            out["logo"] = mine[0]["id"] if mine else ""
+        return out
+
+    def portal_plan(self, ref: str) -> dict:
+        """El portal como Share de COLLABORATION: lista **explícita** de elementos (fijada al publicar) y un permiso
+        por miembro, nunca más allá de su alcance. Lo que la privacidad no deja publicar se queda fuera."""
+        cfg = self.config(ref)
+        p = cfg["portal"]
+        pool = self.cat.assets_of(ref)
+        areas = {a["id"]: a for a in self.areas(ref, cfg)}
+        item_areas: dict[str, list[str]] = {}
+        for aid_ in p.get("areas") or []:
+            if aid_ in areas:
+                for r in self._area_assets(areas[aid_], pool):
+                    item_areas.setdefault(r["id"], []).append(aid_)
+        for pr in p.get("projects") or []:
+            for a in self.cat.assets_of(pr) & pool:
+                item_areas.setdefault(a, []).append(pr)
+        for a in p.get("include") or []:
+            if a in pool:
+                item_areas.setdefault(a, []).append("include")
+        notes = []
+        blocked = 0
+        items = []
+        for a in self.cat.assets(item_areas):
+            if a["id"] in (p.get("exclude") or []) or a["perms"].get("portal") is False:
+                continue
+            if self.cat.privacy(a["id"])["blocked"]:
+                blocked += 1
+                continue
+            items.append({"asset": a["id"], "name": a["name"], "type": a["type"], "where": item_areas[a["id"]],
+                          "version": a["mtime"], "state": self.review_state(ref, a["id"])})
+        if blocked:
+            notes.append(f"{blocked} archivo(s) fuera del portal por privacidad (personas sin permiso de publicar).")
+        if p.get("expires") and p["expires"] < time.time():
+            notes.append("El portal ha caducado: sigue abierto hasta que lo cierres.")
+        ids = {i["asset"] for i in items}
+        grants = []
+        for m in cfg["members"]:
+            vis = self.visible_assets(ref, m["id"]) & ids
+            perms = sorted(self.member_permissions(m))
+            if vis and perms:
+                grants.append({"principal": m["id"], "display": m["name"], "role": m["role"], "permissions": perms,
+                               "items": sorted(vis)})
+        return {"enabled": bool(p.get("enabled")), "title": p.get("title") or self._entity(ref)["name"],
+                "appearance": self.appearance(ref, p.get("appearance", "entity")), "scope": {
+                    "areas": p.get("areas") or [], "projects": p.get("projects") or []},
+                "items": items, "grants": grants, "expires": p.get("expires"), "notes": notes,
+                "transport": None}

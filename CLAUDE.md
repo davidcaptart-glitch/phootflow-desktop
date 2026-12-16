@@ -1042,6 +1042,30 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   (cuentas sin secretos + reglas global/product/workspace/project × categoría; `resolve` campo a campo, `why`,
   `destination`, `problems`; sin reglas = como hoy). Events copia a la «carpeta sincronizada» con el proveedor
   (`Worker.upload`). Pruebas en `tests/test_storage_providers.py`.
+- `library/` — **PHOOTFLOW LIBRARY** (sin Qt; diseño y auditoría en `docs/library_arquitectura.md`): catálogo
+  universal de activos, entidades y relaciones. Fase 1 hecha (motor): `schema` (tipos de activo con subtipos
+  «padre.hijo» y metadatos por tipo, tipos de entidad con las secciones de su ficha y predicados con sujeto/objeto y
+  `contains`, todo **como datos** en `assets/library/`; los del usuario en `biblioteca\{tipos_activo,tipos_entidad,
+  relaciones}\*.json` mandan por id), `catalog` (`%APPDATA%\PhootFlow\biblioteca\catalogo.db`: activos **por
+  referencia** con el mismo id que `flow_assets.asset_id`/`storage.registry.legacy_asset_id`, procedencia, permisos,
+  estado, etiquetas y rastro `trail`; entidades propias `lib:<id>` solo donde no había casa —cliente, empresa,
+  persona, campaña, proveedor—; relaciones suggested/confirmed/rejected: nada inferido se confirma solo, lo rechazado
+  no vuelve; `closure`/`assets_of` bajan por `contains` y por la carpeta `data["folder"]`; `find` combina relaciones,
+  tipos, texto, módulo, estado y fechas; `entity_view`, `asset_card` con las entidades como facetas; `privacy` por
+  `depicts` confirmado y consentimiento, sin caras) y `adapters` (marcas de brand_core, clubes de SPORTS con sus
+  fotos **confirmadas**, productos de PRODUCT: se leen, no se copian ni se editan aquí, `editable_in`). Nunca toca
+  archivos ni `flow_assets.py`/`storage/registry.py`. Ventana: `library_ui.open_library(shell)` (botón del carril,
+  aún sin hacer). Pruebas en `tests/test_library.py`.
+- `entity_hub/` — **ENTITY HUB** (sin Qt; `docs/entity_hub_arquitectura.md`): gestión creativa de una entidad sobre
+  LIBRARY, sin entidades ni activos propios. Solo guarda su configuración por entidad
+  (`entity_hub\entidades\<huella>.json`: plantilla, áreas, miembros, portal, revisiones, registro). Áreas = consultas
+  a LIBRARY por plantilla (`assets/entity_hub/plantillas.json`: General, Club deportivo, Empresa, Restaurante, Marca
+  de moda, Artista; las del usuario mandan): un activo sale en todas las que encajan. Proyectos/campañas = entidades
+  de LIBRARY con pasos (`project_templates`). Roles con el vocabulario de permisos de COLLABORATION
+  (`assets/entity_hub/roles.json`); pertenecer no da nada (alcance explícito por áreas, proyectos o entidades); lo
+  privado solo lo ve quien gestiona o quien sale. Comentar y decidir con permiso (aprobar = «aprobado» en LIBRARY;
+  vuelve a pendiente si el archivo cambia). `portal_plan` = Share de COLLABORATION (lista explícita + grants,
+  apariencia de BRAND STUDIO); publicarlo es de COLLABORATION, aún sin hacer. Pruebas en `tests/test_entity_hub.py`.
 - `.github/workflows/build.yml` — en etiquetas `v*`: pruebas, PyInstaller, selftest del .exe, zip de código,
   sumas y release.
 

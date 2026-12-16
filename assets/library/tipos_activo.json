@@ -18,6 +18,8 @@
     {"id": "photo.tiff", "parent": "photo", "label": "TIFF", "ext": [".tif", ".tiff"]},
     {"id": "photo.heif", "parent": "photo", "label": "HEIF / AVIF", "ext": [".heic", ".heif", ".hif", ".avif"]},
     {"id": "photo.product", "parent": "photo", "label": "Fotografía de producto"},
+    {"id": "photo.food", "parent": "photo", "label": "Fotografía gastronómica"},
+    {"id": "photo.corporate", "parent": "photo", "label": "Fotografía corporativa"},
 
     {"id": "image", "label": "Imagen", "icon": "image", "ext": [".png", ".webp", ".gif", ".bmp"],
      "meta": [{"key": "width", "label": "Ancho (px)", "type": "int"}, {"key": "height", "label": "Alto (px)", "type": "int"}]},
@@ -46,6 +48,8 @@
     {"id": "design.poster", "parent": "design", "label": "Cartel"},
     {"id": "design.social", "parent": "design", "label": "Publicación para redes"},
     {"id": "design.stationery", "parent": "design", "label": "Papelería"},
+    {"id": "design.packaging", "parent": "design", "label": "Packaging"},
+    {"id": "design.menu", "parent": "design", "label": "Carta o menú"},
 
     {"id": "document", "label": "Documento", "icon": "document", "ext": [".pdf", ".docx", ".doc", ".txt", ".md", ".odt", ".rtf", ".pfflow", ".xlsx", ".csv"],
      "meta": [{"key": "pages", "label": "Páginas", "type": "int"}, {"key": "lang", "label": "Idioma", "type": "str"}]},
@@ -53,6 +57,7 @@
     {"id": "document.tech_sheet", "parent": "document", "label": "Ficha técnica"},
     {"id": "document.contract", "parent": "document", "label": "Contrato o consentimiento", "sensitive": true},
     {"id": "document.layout", "parent": "document", "label": "Maquetación de Flow", "ext": [".pfflow"]},
+    {"id": "document.catalog", "parent": "document", "label": "Catálogo"},
 
     {"id": "garment", "label": "Prenda", "icon": "garment", "ext": [".pffashion", ".pfgarment"],
      "meta": [
@@ -85,6 +90,7 @@
     {"id": "production.dtf", "parent": "production", "label": "DTF", "ext": [".pfdtf"]},
     {"id": "production.engraving", "parent": "production", "label": "Grabado", "ext": [".pfengrave", ".gcode", ".nc"]},
     {"id": "production.signage", "parent": "production", "label": "Rotulación", "ext": [".pfsignage"]},
+    {"id": "production.wayfinding", "parent": "production", "label": "Señalética"},
     {"id": "production.print", "parent": "production", "label": "Impresión"},
     {"id": "production.cut", "parent": "production", "label": "Corte", "ext": [".dxf", ".plt"]},
 
