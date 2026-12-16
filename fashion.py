@@ -781,6 +781,11 @@ class FashionView(QWidget):
         self.lining_box.lining.connect(self._lining)
         sv.addWidget(self.lining_box)
         v.addWidget(self.lining_sec)
+        self.label_sec, sv = UI.section("Etiqueta del cuello")
+        self.label_box = KU.LabelBox()
+        self.label_box.shape.connect(self._label_shape)
+        sv.addWidget(self.label_box)
+        v.addWidget(self.label_sec)
 
         sec, sv = UI.section("Aplicar a")
         self.scope_cb = QComboBox()
@@ -1292,6 +1297,8 @@ class FashionView(QWidget):
             self.wash_box.fill(g)
             self.lining_box.fill(g)
             self.lining_sec.setVisible(any(p["id"].startswith("hood") for p in self.pieces_of(g)))
+            self.label_box.fill(g)
+            self.label_sec.setVisible(any(p["id"] == FD.LABEL_PIECE for p in self.pieces_of(g)))
             self.model_lbl.setText(f"<b>{g['name']}</b><br><span style='color:{T.MUTED}'>"
                                    f"{d['name']} · {FG.CATEGORIES.get(d['category'], '')}<br>{d['description']}</span>")
             self.size.clear()
@@ -1462,9 +1469,9 @@ class FashionView(QWidget):
         d = self.defn(g) if g else None
         if d is None:
             return []
-        key = (g["garment"], g["size"], d.get("version", 1))
+        key = (g["garment"], g["size"], d.get("version", 1), FD.label_shape(g))
         if key not in self._pieces_cache:
-            self._pieces_cache[key] = FG.pieces(d, g["size"])
+            self._pieces_cache[key] = FD.garment_pieces(g, d)
         return self._pieces_cache[key]
 
     def set_view_mode(self, mode: str) -> None:
@@ -1773,6 +1780,14 @@ class FashionView(QWidget):
         if g:
             FD.set_lining(g, color or None)
             self.commit("Forro de la capucha" if color else "Quitar el forro", what="look")
+
+    def _label_shape(self, shape: str) -> None:
+        g = self.cur()
+        if g and FD.label_shape(g) != shape:
+            FD.set_label_shape(g, shape)
+            self._dirty_art.add(FD.LABEL_PIECE)
+            self.commit("Forma de la etiqueta", what="all")
+            self._refresh_art({FD.LABEL_PIECE})
 
     def _layer_check(self, it) -> None:
         if self._building_ui:

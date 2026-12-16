@@ -135,8 +135,11 @@ ficha técnica, el arte nunca se rasteriza para siempre, y no se dice «listo pa
   cuadros, panal, camuflaje, ondas) recortadas a cada pieza; ribetes y cenefas a lo largo del bajo, el escote, los
   puños o la capucha (liso, doble, tres franjas, olas, zigzag, puntos, damero); texto en arco con dos contornos;
   «Dorsal…» con nombre y número; combinaciones de color guardadas por prenda; lavados (vintage, desteñido, ácido,
-  mineral) y forro de la capucha en el 3D; la etiqueta del cuello como posición de impresión. Pendiente: forma de la
-  etiqueta, gobos «Palmera» y «Ramas» más naturales y foco visible en fondos oscuros.
+  mineral) y forro de la capucha en el 3D; la etiqueta del cuello como posición de impresión. Forma de la etiqueta hecha
+  (`FD.LABEL_SHAPES`: rectangular, redondeada, ovalada, bandera, arco; recorta el contorno en el patrón, el arte, DTF
+  y el móvil con `FD.garment_pieces`, y el visor descarta lo de fuera con `uCut`; la malla no cambia, no se simula
+  otra vez; el visor del móvil aún la pinta rectangular). Pendiente: gobos «Palmera» y «Ramas» más naturales y foco
+  visible en fondos oscuros.
 - **Fase 5 («Enviar a DTF»):** cada zona con arte (capas cercanas de una pieza) sale como PNG transparente a tamaño
   real y 300 ppp, compuesta desde las capas y recortada a la costura, y entra por referencia en un trabajo de WS-DTF
   nuevo o abierto, con su posición respecto al escote; reenviar actualiza el diseño sin duplicarlo. Espejo, tinta

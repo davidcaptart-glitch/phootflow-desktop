@@ -36,6 +36,7 @@ from PySide6.QtGui import QImage, QPainter
 
 import fashion_design as DZ
 import fashion_doc as FD
+import fashion_pattern as P
 import fashion_sim as FS
 
 MAGIC = b"PFGARMENT1\n"
@@ -169,6 +170,8 @@ def export_garment(doc: dict, g: dict, defn: dict, mesh: dict | None = None, cac
         FS.apply_wrinkles(mesh, cur)
     blob = _Blob()
     pieces = []
+    shaped = {p["id"]: p for p in FD.garment_pieces(g, defn, [pc["piece"] for pc in mesh["pieces"].values()
+                                                               if pc.get("piece")])}
     for pid, pc in mesh["pieces"].items():
         n = len(pc["pos"])
         base = pc.get("base", pc["pos"])
@@ -187,7 +190,8 @@ def export_garment(doc: dict, g: dict, defn: dict, mesh: dict | None = None, cac
         pieces.append({
             "id": pid, "name": pc.get("name", pid), "role": pc.get("role"), "draft": pc.get("draft"),
             "inside": bool(pc.get("inside")),
-            "outline": np.round(np.asarray(pc["outline"], float), 2).tolist(),
+            "outline": np.round(np.asarray(P.outline(shaped[pid]) if pid in shaped and shaped[pid] is not pc.get("piece")
+                                           else pc["outline"], float), 2).tolist(),
             "look": {"color": lk["color"], "material": lk.get("material"), "visual": lk.get("visual", {})},
             "count": n, "tris": len(tri), "index": "u16" if idx.dtype == np.uint16 else "u32",
             "pos": blob.add(np.ascontiguousarray(pc["pos"], np.float32).tobytes()),
@@ -199,7 +203,7 @@ def export_garment(doc: dict, g: dict, defn: dict, mesh: dict | None = None, cac
             "tri": blob.add(np.ascontiguousarray(idx).tobytes()),
             "levels": {lv: blob.add(a.tobytes()) for lv, a in patch_pos.get(pid, {}).items()},
             "has_piece": bool(piece)})
-    by_id = {pid: pc.get("piece") for pid, pc in mesh["pieces"].items()}
+    by_id = {pid: shaped.get(pid) or pc.get("piece") for pid, pc in mesh["pieces"].items()}
     layers = []
     for L in DZ.layers(g):
         piece = by_id.get(L["piece"])

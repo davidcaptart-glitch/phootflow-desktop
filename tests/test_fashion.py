@@ -1050,3 +1050,49 @@ class GroupedUndo(unittest.TestCase):
         self.assertEqual(len(h.undo_stack), 2)
         self.assertEqual(h.undo()["w"], 1200)
         self.assertIsNone(h.hold)
+
+
+class LabelShape(unittest.TestCase):
+    def test_shape_cuts_the_label_everywhere_but_the_mesh(self):
+        import fashion_pattern as P
+        d = CAT["hoodie"]
+        g = FD.new_garment(d)
+        plain = {p["id"]: p for p in FD.garment_pieces(g, d)}
+        rect = FD.label_rect(plain["label_in"])
+        for shape, _n in FD.LABEL_SHAPES:
+            poly = np.array(FD.label_poly(shape, rect))
+            u = (poly[:, 0] - rect[0]) / (rect[2] - rect[0])
+            t = (rect[3] - poly[:, 1]) / (rect[3] - rect[1])
+            self.assertTrue(FD.inside_label(shape, u, t).all(), shape)
+            self.assertTrue(FD.inside_label(shape, 0.5, 0.05), shape + ": la costura de arriba sigue")
+        self.assertFalse(FD.inside_label("pennant", 0.5, 0.9))
+        self.assertFalse(FD.inside_label("oval", 0.02, 0.02))
+        with self.assertRaises(ValueError):
+            FD.set_label_shape(g, "estrella")
+        FD.set_label_shape(g, "pennant")
+        shaped = {p["id"]: p for p in FD.garment_pieces(g, d)}
+        self.assertTrue(np.allclose(P.outline(shaped["front"]), P.outline(plain["front"])))
+        a0, a1 = abs(P.area(P.outline(plain["label_in"]))), abs(P.area(P.outline(shaped["label_in"])))
+        self.assertAlmostEqual(a1 / a0, 0.85, delta=0.01)
+        self.assertGreater(P.area(P.outline(shaped["label_in"])), 0, "antihoraria, como las demás")
+        m = FM.build(d, "M", spacing=16)
+        lk = FD.looks(g, d, m)
+        self.assertEqual(lk["label_in"]["cut"][0], FD.LABEL_ID["pennant"])
+        self.assertNotIn("cut", lk["front"])
+
+    def test_viewer_draws_the_cut_label(self):
+        _qapp()
+        from PySide6.QtCore import QSize
+        import fashion_gl as GL
+        r = GL.OffscreenRenderer()
+        if not r.ok:
+            self.skipTest("sin OpenGL 3.3: " + str(r.err))
+        try:
+            d = CAT["tee-classic"]
+            m = FM.build(d, "M", spacing=16)
+            g = FD.new_garment(d)
+            FD.set_label_shape(g, "oval")
+            img = r.render(m, FD.looks(g, d, m), None, "back", QSize(120, 150), {"bg": "#5A5C61"})
+            self.assertFalse(img.isNull())
+        finally:
+            r.close()

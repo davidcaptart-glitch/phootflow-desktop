@@ -123,6 +123,8 @@ def looks(g: dict, defn: dict, mesh: dict) -> dict:
         # el lavado tiñe toda la tela de la prenda, no la etiqueta; el forro es la cara de dentro de la capucha
         lk["wash"] = wash if pid != "label_in" else (0, 0.0)
         lk["inside"] = g.get("lining") if pid.startswith("hood") else None
+        if pid == LABEL_PIECE and label_shape(g) != "rect":
+            lk["cut"] = (LABEL_ID[label_shape(g)], label_rect(pc["piece"]) if pc.get("piece") else None)
         out[pid] = lk
     return out
 
@@ -277,6 +279,97 @@ def set_lining(g: dict, color: str | None) -> None:
         if not (len(color) == 7 and color.startswith("#")):
             raise ValueError(f"color no válido «{color}»")
     g["lining"] = color
+
+
+# ------------------------------------------------------------------ forma de la etiqueta del cuello
+# La pieza sigue siendo el mismo rectángulo (no se vuelve a simular): la forma recorta su contorno en el patrón (lienzo,
+# arte, DTF) y el visor descarta lo de fuera (`uCut`). (u, t) = posición en la caja: u de izquierda a derecha, t de
+# arriba (la costura del cuello) abajo, ambos 0..1.
+LABEL_SHAPES = [("rect", "Rectangular"), ("rounded", "Redondeada"), ("oval", "Ovalada"), ("pennant", "Bandera"),
+                ("arch", "Arco")]
+LABEL_ID = {k: i for i, (k, _n) in enumerate(LABEL_SHAPES)}
+LABEL_PIECE = "label_in"
+
+
+def label_shape(g: dict) -> str:
+    s = g.get("label_shape") or "rect"
+    return s if s in LABEL_ID else "rect"
+
+
+def set_label_shape(g: dict, shape: str) -> None:
+    if shape not in LABEL_ID:
+        raise ValueError(f"forma de etiqueta desconocida «{shape}»")
+    g["label_shape"] = shape
+
+
+def inside_label(shape: str, u, t):
+    """True dentro de la forma (numpy o escalares). La misma regla que el shader del visor."""
+    import numpy as np
+    u, t = np.asarray(u, float), np.asarray(t, float)
+    box = (u >= 0) & (u <= 1) & (t >= 0) & (t <= 1)
+    if shape == "rounded":
+        r = 0.25
+        cu, ct = np.clip(u, r, 1 - r), np.clip(t, r, 1 - r)
+        return box & ((u - cu) ** 2 + (t - ct) ** 2 <= r * r + 1e-9)
+    if shape == "oval":
+        return (u - 0.5) ** 2 / 0.25 + (t - 0.5) ** 2 / 0.25 <= 1.0 + 1e-9
+    if shape == "pennant":
+        return box & (t <= 0.7 + 0.3 * np.abs(2 * u - 1) + 1e-9)
+    if shape == "arch":
+        return box & ((t <= 0.5) | ((u - 0.5) ** 2 / 0.25 + (t - 0.5) ** 2 / 0.25 <= 1.0 + 1e-9))
+    return box
+
+
+def label_poly(shape: str, rect) -> list:
+    """Contorno de la forma en mm del patrón dentro de `rect` = (x0, y0, x1, y1)."""
+    import math
+    x0, y0, x1, y1 = rect
+
+    def arc(cu, ct, ru, rt, a0, a1, n):
+        return [(cu + ru * math.cos(math.radians(a0 + (a1 - a0) * i / n)),
+                 ct + rt * math.sin(math.radians(a0 + (a1 - a0) * i / n))) for i in range(n + 1)]
+
+    if shape == "rounded":
+        r = 0.25
+        ut = (arc(1 - r, r, r, r, -90, 0, 6) + arc(1 - r, 1 - r, r, r, 0, 90, 6) + arc(r, 1 - r, r, r, 90, 180, 6)
+              + arc(r, r, r, r, 180, 270, 6))
+    elif shape == "oval":
+        ut = arc(0.5, 0.5, 0.5, 0.5, 0, 360, 48)[:-1]
+    elif shape == "pennant":
+        ut = [(0, 0), (1, 0), (1, 1), (0.5, 0.7), (0, 1)]
+    elif shape == "arch":
+        ut = [(0, 0), (1, 0)] + arc(0.5, 0.5, 0.5, 0.5, 0, 180, 24)
+    else:
+        ut = [(0, 0), (1, 0), (1, 1), (0, 1)]
+    return [(x0 + u * (x1 - x0), y1 - t * (y1 - y0)) for u, t in ut]
+
+
+def label_rect(piece: dict) -> tuple:
+    """Caja (x0, y0, x1, y1) de la etiqueta tal como sale del patrón (antes de darle forma)."""
+    import fashion_pattern as P
+    o = P.outline(piece)
+    return (float(o[:, 0].min()), float(o[:, 1].min()), float(o[:, 0].max()), float(o[:, 1].max()))
+
+
+def garment_pieces(g: dict, defn: dict, pieces: list | None = None) -> list:
+    """Piezas de patrón de la prenda con lo que cambia el contorno sin cambiar la malla (la forma de la etiqueta).
+    Las usan el lienzo, el arte, DTF y el móvil; la caída sigue con `FG.pieces`."""
+    import fashion_pattern as P
+    pcs = pieces if pieces is not None else FG.pieces(defn, g["size"])
+    shape = label_shape(g)
+    if shape == "rect":
+        return pcs
+    out = []
+    for pc in pcs:
+        if pc["id"] == LABEL_PIECE:
+            rect = pc.get("label_rect") or label_rect(pc)
+            new = P.patch(pc["id"], pc["name"], label_poly(shape, rect), pc.get("host", "back"),
+                          role=pc.get("role", "label"), inside=pc.get("inside", True))
+            new.update({k: v for k, v in pc.items() if k not in new})
+            new["label_rect"] = rect
+            pc = new
+        out.append(pc)
+    return out
 
 
 def set_size(g: dict, defn: dict, size: str) -> None:

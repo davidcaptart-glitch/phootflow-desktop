@@ -610,7 +610,8 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   borde hacia dentro; no se mueve: `movable`; `hit`/`corners` necesitan la pieza)—; texto en arco (`arc`) con dos
   contornos; `add_jersey` (nombre en arco + número en la espalda y pequeño delante); posición «Etiqueta del cuello».
   En `fashion_doc`: combinaciones de color (`colorways`: `capture_colors`/`apply_colorway`, también colores del arte
-  que no es imagen), lavado (`WASHES`, `set_wash`) y forro de la capucha (`lining`), que `looks` pasa al visor
+  que no es imagen), lavado (`WASHES`, `set_wash`), forro de la capucha (`lining`) y forma de la etiqueta (`label_shape`,
+  `garment_pieces` recorta su contorno sin tocar la malla; `uCut` en el visor), que `looks` pasa al visor
   (`washed()` en el shader, cara de dentro con `uInside`). Paneles en `fashion_kit_ui.py` (`StylePanel`,
   `ColorwaysBox`, `WashBox`, `LiningBox`, `JerseyDialog`).
   Fase 5 («Enviar a DTF», `fashion_dtf.py` sin widgets + `fashion_dtf_ui.SendDialog`, botón junto a «Guardar imagen»):

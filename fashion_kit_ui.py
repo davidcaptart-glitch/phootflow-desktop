@@ -435,6 +435,26 @@ class LiningBox(QWidget):
         self.btn.set_color(g.get("lining"))
 
 
+class LabelBox(QWidget):
+    """Forma de la etiqueta del cuello (fashion_doc.LABEL_SHAPES)."""
+    shape = Signal(str)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        row = QHBoxLayout(self)
+        row.setContentsMargins(0, 0, 0, 0)
+        self.cb = QComboBox()
+        for k, n in FD.LABEL_SHAPES:
+            self.cb.addItem(n, k)
+        self.cb.currentIndexChanged.connect(lambda _i: self.shape.emit(self.cb.currentData()))
+        row.addWidget(self.cb, 1)
+
+    def fill(self, g: dict) -> None:
+        self.cb.blockSignals(True)
+        self.cb.setCurrentIndex(max(0, self.cb.findData(FD.label_shape(g))))
+        self.cb.blockSignals(False)
+
+
 # ------------------------------------------------------------------ dorsal
 
 class JerseyDialog(QDialog):

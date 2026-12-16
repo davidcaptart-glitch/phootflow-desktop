@@ -214,7 +214,8 @@ def send(cfg_dir: str, doc: dict, g: dict, defn: dict, selected: list[str] | Non
     devuelve (trabajo, zonas). Una zona que ya estaba en el trabajo actualiza su ficha; no se duplica."""
     import dtf.model as DM
     from dtf.store import STORE
-    pieces = FG.pieces(defn, g["size"])
+    import fashion_doc as FD
+    pieces = FD.garment_pieces(g, defn)
     zs = export_zones(cfg_dir, doc, g, pieces, selected, dpi)
     if not zs:
         raise ValueError("Esta prenda no tiene arte que imprimir.")
