@@ -2004,7 +2004,13 @@ class LibraryScreen(QWidget):
         d = QFileDialog.getExistingDirectory(self, "Añadir una carpeta a Library")
         if d:
             n = self.cat.index_folder(d)
-            self.info(f"{n} archivos en Library (por referencia).")
+            from library import modules as LM
+            ses = LM.add_sessions_under(self.cfg, d)      # sus sesiones de Events, con lo decidido en la revisión
+            if ses:
+                self.cat.refresh()
+                self.refresh_entities()
+            extra = f" y {len(ses)} sesiones de Events" if len(ses) > 1 else (" y su sesión de Events" if ses else "")
+            self.info(f"{n} archivos en Library (por referencia){extra}.")
             self.refresh_results()
 
     def add_files(self) -> None:

@@ -152,6 +152,9 @@ class Catalog:
         self.path = db_path
         self.schema = schema or S.Schema()
         self.adapters = list(adapters or [])
+        for ad in self.adapters:
+            if hasattr(ad, "catalog"):
+                ad.catalog = self             # los de los módulos miran qué ya está indexado (`library.modules`)
         self._lock = threading.RLock()
         self.db = sqlite3.connect(db_path, check_same_thread=False, isolation_level=None)
         self.db.row_factory = sqlite3.Row

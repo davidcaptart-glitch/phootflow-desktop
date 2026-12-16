@@ -1,0 +1,526 @@
+"""Los 7 módulos en LIBRARY (sin Qt, solo lectura): lo que hace cada uno, visto sin copiarlo ni tocarlo.
+
+Como los adaptadores de los workspaces (`library.adapters`), cada uno devuelve con `collect()` entidades, relaciones
+implícitas (se calculan al leer, no se guardan) y archivos que el catálogo indexa por referencia:
+
+- **Events**: cada sesión es una entidad `session:<huella de la carpeta>` (la de `adapters.session_ref`), con su
+  carpeta en `data["folder"]` (así sus archivos son suyos). Las fotos son las del análisis (`analisis.json`; RAW +
+  JPG gemelo = una, como en Events), con lo decidido en la revisión en `meta["events"]` (conservada, revisada,
+  favorita) y la fecha de captura; las de Entrega (`Entrega/Color` y `Blanco y negro`) son derivadas de su original.
+  Qué sesiones: las de `biblioteca\\sesiones_events.json` (`add_session`, al añadir una carpeta que lo es) y las
+  carpetas de fotos ya indexadas que tienen trabajo de Events.
+- **Studio / Edits**: su trabajo por foto (`.phootflow/studio/<foto>.json`, `.phootflow/edits/<foto>.json`) en las
+  carpetas de las sesiones y de las fotos indexadas: la foto recibe `meta["studio"]` (editada y su valoración de
+  `ratings`) y `meta["edits"]` (editada y cuántas capas); las imágenes que Edits coloca en capas, «se usa en» la foto.
+- **Graphics**: diseños de `diseños\\*.json`; **Vector**: `vectores\\*.pfvector`; **Flow**: `flow\\documentos\\*.pfflow`
+  (también los que solo tienen autoguardado); **Fashion**: `fashion\\proyectos\\*.pffashion`. Cada documento es un
+  archivo de su módulo; las fotos e imágenes que coloca «se usan en» él; su marca (brand_core) lo «tiene».
+
+Nada de esto crea carpetas ni escribe en los módulos. Para no rehacer el trabajo en cada arranque, cada fuente se
+recuerda por su firma (fechas y tamaños) en `biblioteca\\modulos_cache.json`: si no cambió y sus archivos siguen en el
+catálogo, se reutiliza lo leído sin volver a indexar.
+"""
+from __future__ import annotations
+
+import json
+import os
+import threading
+
+from library import catalog as C
+from library.adapters import Adapter, _ent, session_ref
+
+SESSIONS_FILE = "sesiones_events.json"
+CACHE_FILE = "modulos_cache.json"
+CACHE_VERSION = 1
+DELIVERY = (("Entrega", "Color"), ("Entrega", "Blanco y negro"))
+IMG_EXT = {".jpg", ".jpeg", ".png", ".webp", ".tif", ".tiff", ".bmp", ".gif", ".heic", ".heif", ".avif", ".svg"}
+MAX_FILES = 20000                    # tope por fuente: una carpeta enorme no bloquea LIBRARY
+
+
+def lib_dir(cfg_dir: str) -> str:
+    return os.path.join(cfg_dir, "biblioteca")
+
+
+def _read_json(path: str):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None
+
+
+def _write_json(path: str, data) -> None:
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False)
+    os.replace(tmp, path)
+
+
+def _sig(*paths: str) -> list:
+    """Firma de unos archivos o carpetas: fecha y tamaño de cada uno (0 si no existe)."""
+    out = []
+    for p in paths:
+        try:
+            st = os.stat(p)
+            out.append([round(st.st_mtime, 3), st.st_size])
+        except OSError:
+            out.append([0, -1])
+    return out
+
+
+# ================================================================== sesiones de Events
+
+def session_out(folder: str) -> str:
+    """Carpeta de salida de una sesión (la de su archivo «.phootflow», si no «Editadas»), sin escribir nada."""
+    try:
+        import session_file as SF
+        f = SF.find(folder)
+        if f:
+            return SF.read(f)[1]
+    except (OSError, ValueError, ImportError):
+        pass
+    return os.path.join(folder, "Editadas")
+
+
+def is_session(folder: str) -> bool:
+    """¿Tiene la carpeta trabajo de Events (su archivo de sesión o un análisis guardado)?"""
+    if not os.path.isdir(folder):
+        return False
+    try:
+        import session_file as SF
+        if SF.find(folder):
+            return True
+    except ImportError:
+        pass
+    return os.path.isfile(os.path.join(session_out(folder), ".phootflow", "analisis.json"))
+
+
+def known_sessions(cfg_dir: str) -> list[str]:
+    d = _read_json(os.path.join(lib_dir(cfg_dir), SESSIONS_FILE))
+    rows = d.get("folders") if isinstance(d, dict) else None
+    return [os.path.normpath(f) for f in rows or [] if isinstance(f, str) and f.strip()]
+
+
+def add_session(cfg_dir: str, folder: str) -> bool:
+    """Recuerda una carpeta de sesión de Events. False si no lo es o ya estaba."""
+    folder = os.path.normpath(os.path.abspath(folder))
+    if not is_session(folder):
+        return False
+    rows = known_sessions(cfg_dir)
+    if any(C.norm_path(f) == C.norm_path(folder) for f in rows):
+        return False
+    _write_json(os.path.join(lib_dir(cfg_dir), SESSIONS_FILE), {"folders": rows + [folder]})
+    return True
+
+
+def remove_session(cfg_dir: str, folder: str) -> bool:
+    rows = known_sessions(cfg_dir)
+    keep = [f for f in rows if C.norm_path(f) != C.norm_path(folder)]
+    if len(keep) == len(rows):
+        return False
+    _write_json(os.path.join(lib_dir(cfg_dir), SESSIONS_FILE), {"folders": keep})
+    return True
+
+
+def add_sessions_under(cfg_dir: str, root: str, depth: int = 3) -> list[str]:
+    """Las sesiones de Events de una carpeta y sus subcarpetas (hasta `depth` niveles); devuelve las nuevas."""
+    new = []
+    root = os.path.abspath(root)
+    base = root.count(os.sep)
+    for d, subs, _files in os.walk(root):
+        subs[:] = [s for s in subs if s not in C.SKIP_DIRS and not s.startswith(".")]
+        if d.count(os.sep) - base >= depth:
+            subs[:] = []
+        if add_session(cfg_dir, d):
+            new.append(d)
+    return new
+
+
+# ================================================================== base con caché
+
+class ModuleAdapter(Adapter):
+    """Adaptador de un módulo: recorre sus fuentes (`sources`) y lee cada una (`read`) solo si cambió."""
+    module = ""
+    _lock = threading.Lock()
+
+    def __init__(self, cfg_dir: str):
+        super().__init__(cfg_dir)
+        self.catalog = None           # lo pone el catálogo (`Catalog.__init__`): para saber qué ya está indexado
+
+    # --- lo que pone cada módulo
+    def sources(self) -> list[tuple[str, list]]:
+        """[(clave, firma)] de lo que hay que leer."""
+        raise NotImplementedError
+
+    def read(self, key: str) -> dict:
+        raise NotImplementedError
+
+    # --- común
+    def _cache_path(self) -> str:
+        return os.path.join(lib_dir(self.cfg), CACHE_FILE)
+
+    def _indexed(self, ids: list[str]) -> bool:
+        if not ids:
+            return True
+        if self.catalog is None:
+            return False
+        try:
+            with self.catalog._lock:
+                n = 0
+                for i in range(0, len(ids), 500):
+                    part = ids[i:i + 500]
+                    n += self.catalog.db.execute(
+                        f"select count(*) from asset where id in ({','.join('?' * len(part))})", part).fetchone()[0]
+            return n == len(set(ids))
+        except Exception:                         # noqa: BLE001  (sin catálogo usable: se vuelve a leer)
+            return False
+
+    def collect(self) -> dict:
+        out = {"entities": [], "relations": [], "assets": []}
+        with ModuleAdapter._lock:
+            cache = _read_json(self._cache_path())
+            if not isinstance(cache, dict) or cache.get("version") != CACHE_VERSION:
+                cache = {"version": CACHE_VERSION, "sources": {}}
+            mine = cache["sources"].setdefault(self.module, {})
+            seen, changed = set(), False
+            for key, sig in self.sources():
+                seen.add(key)
+                hit = mine.get(key)
+                if hit and hit.get("sig") == sig and self._indexed(hit.get("ids", [])):
+                    data = hit["data"]
+                    out["entities"] += data["entities"]
+                    out["relations"] += [tuple(r) for r in data["relations"]]
+                    continue
+                try:
+                    data = self.read(key)
+                except Exception:                 # noqa: BLE001  (un archivo dañado de un módulo se salta)
+                    continue
+                out["entities"] += data["entities"]
+                out["relations"] += data["relations"]
+                out["assets"] += data["assets"]
+                ids = [C.asset_id(p) for p, _m in data["assets"]]
+                mine[key] = {"sig": sig, "ids": ids, "data": {"entities": data["entities"],
+                                                              "relations": [list(r) for r in data["relations"]]}}
+                changed = True
+            for k in [k for k in mine if k not in seen]:
+                del mine[k]
+                changed = True
+            if changed:
+                try:
+                    _write_json(self._cache_path(), cache)
+                except OSError:
+                    pass
+        return out
+
+    def photo_folders(self) -> list[str]:
+        """Carpetas de las sesiones conocidas y de las fotos ya indexadas (donde Studio y Edits guardan)."""
+        out = {C.norm_path(f): f for f in known_sessions(self.cfg)}
+        if self.catalog is not None:
+            try:
+                with self.catalog._lock:
+                    rows = self.catalog.db.execute(
+                        "select distinct path from asset where provider='local' and type like 'photo%'").fetchall()
+                for (p,) in rows:
+                    d = os.path.dirname(p)
+                    out.setdefault(C.norm_path(d), d)
+            except Exception:                     # noqa: BLE001
+                pass
+        return [d for d in out.values() if os.path.isdir(d)]
+
+
+def _empty() -> dict:
+    return {"entities": [], "relations": [], "assets": []}
+
+
+# ================================================================== Events
+
+class EventsAdapter(ModuleAdapter):
+    name, module, editable_in = "events", "events", "env:events"
+
+    def _folders(self) -> list[str]:
+        rows = {C.norm_path(f): f for f in known_sessions(self.cfg)}
+        for d in ModuleAdapter.photo_folders(self):
+            if C.norm_path(d) not in rows and is_session(d):
+                rows[C.norm_path(d)] = d
+        return [f for f in rows.values() if os.path.isdir(f)]
+
+    def sources(self):
+        out = []
+        for f in self._folders():
+            o = session_out(f)
+            w = os.path.join(o, ".phootflow")
+            dl = [os.path.join(o, *p) for p in DELIVERY]
+            out.append((f, _sig(os.path.join(w, "analisis.json"), os.path.join(w, "revision.json"),
+                                os.path.join(w, "ajustes.json"), *dl)))
+        return out
+
+    def read(self, folder: str) -> dict:
+        res = _empty()
+        out = session_out(folder)
+        work = os.path.join(out, ".phootflow")
+        rows = _read_json(os.path.join(work, "analisis.json"))
+        rows = rows if isinstance(rows, dict) else {}
+        rev = _read_json(os.path.join(work, "revision.json"))
+        rev = rev if isinstance(rev, dict) else {}
+        aj = _read_json(os.path.join(work, "ajustes.json"))
+        style = ""
+        if isinstance(aj, dict):
+            v = aj.get("values") if isinstance(aj.get("values"), dict) else aj
+            style = str(v.get("style") or "") if isinstance(v, dict) else ""
+        sref = session_ref(folder)
+        res["entities"].append(_ent(sref, "session", os.path.basename(folder) or folder, self.name,
+                                    self.editable_in, data={"folder": folder, "out": out, "style": style,
+                                                            "photos": len(rows)},
+                                    tags=[style] if style else []))
+        stems = {}
+        for name in list(rows)[:MAX_FILES]:
+            p = os.path.join(folder, name)
+            if not os.path.isfile(p):
+                continue
+            data = (rows[name] or {}).get("data") or {}
+            r = rev.get(name) if isinstance(rev.get(name), dict) else {}
+            ev = {"kept": bool(r.get("keep", data.get("keep", True))), "reviewed": bool(r.get("reviewed")),
+                  "fav": bool(r.get("fav"))}
+            meta = {"events": ev}
+            if data.get("when"):
+                meta["captured"] = str(data["when"])[:19]
+            res["assets"].append((p, {"module": "events", "meta": meta}))
+            aref = C.asset_ref(C.asset_id(p))
+            res["relations"].append((aref, "belongs_to", sref))
+            stems[os.path.splitext(name)[0].lower()] = aref
+        for parts in DELIVERY:
+            d = os.path.join(out, *parts)
+            try:
+                names = sorted(os.listdir(d))[:MAX_FILES]
+            except OSError:
+                continue
+            for n in names:
+                if os.path.splitext(n)[1].lower() not in IMG_EXT:
+                    continue
+                p = os.path.join(d, n)
+                res["assets"].append((p, {"module": "events", "tags": ["entrega"],
+                                          "meta": {"delivery": parts[-1]}}))
+                aref = C.asset_ref(C.asset_id(p))
+                res["relations"].append((aref, "belongs_to", sref))
+                src = stems.get(os.path.splitext(n)[0].lower())
+                if src:
+                    res["relations"].append((aref, "derived_from", src))
+        return res
+
+
+# ================================================================== Studio y Edits
+
+class _PhotoWorkAdapter(ModuleAdapter):
+    sub = ""
+
+    def sources(self):
+        out = []
+        for d in self.photo_folders():
+            w = os.path.join(d, ".phootflow", self.sub)
+            if os.path.isdir(w):
+                try:
+                    names = sorted(n for n in os.listdir(w) if n.endswith(".json"))
+                except OSError:
+                    continue
+                out.append((d, _sig(w) + [len(names)] + _sig(*[os.path.join(w, n) for n in names[:MAX_FILES]])))
+        return out
+
+    def read(self, folder: str) -> dict:
+        res = _empty()
+        w = os.path.join(folder, ".phootflow", self.sub)
+        for n in sorted(os.listdir(w))[:MAX_FILES]:
+            if not n.endswith(".json"):
+                continue
+            photo = os.path.join(folder, n[:-5])
+            if not os.path.isfile(photo):
+                continue
+            doc = _read_json(os.path.join(w, n))
+            if not isinstance(doc, dict):
+                continue
+            self.photo(res, photo, doc)
+        return res
+
+    def photo(self, res: dict, photo: str, doc: dict) -> None:
+        raise NotImplementedError
+
+
+class StudioAdapter(_PhotoWorkAdapter):
+    name, module, sub, editable_in = "studio", "studio", "studio", "env:studio"
+
+    def photo(self, res, photo, doc):
+        st = {k: doc[k] for k in ("rating", "flag", "label", "client") if doc.get(k) not in (None, "", 0)}
+        res["assets"].append((photo, {"module": "studio", "meta": {"studio": dict(st, edited=True)}}))
+
+
+class EditsAdapter(_PhotoWorkAdapter):
+    name, module, sub, editable_in = "edits", "edits", "edits", "env:edits"
+
+    def photo(self, res, photo, doc):
+        n = len([x for x in doc.get("layers") or [] if isinstance(x, dict)])
+        res["assets"].append((photo, {"module": "edits", "meta": {"edits": {"edited": True, "layers": n}}}))
+        pref = C.asset_ref(C.asset_id(photo))
+        for lay in doc.get("layers") or []:
+            p = lay.get("path") if isinstance(lay, dict) else None
+            if isinstance(p, str) and p and os.path.isfile(p):
+                res["assets"].append((p, {"module": "edits"}))
+                ref = C.asset_ref(C.asset_id(p))
+                if ref != pref:
+                    res["relations"].append((ref, "used_in", pref))
+
+
+# ================================================================== documentos de Graphics, Vector, Flow, Fashion
+
+def _brand_ref(v) -> str:
+    if isinstance(v, dict) and v.get("id"):
+        return f"brand:{v['id']}"
+    if isinstance(v, str) and v.strip():
+        return v if v.startswith("brand:") else f"brand:{v}"
+    return ""
+
+
+class _DocsAdapter(ModuleAdapter):
+    folder: tuple = ()
+    ext = ""
+    doc_type = ""
+
+    def root(self) -> str:
+        return os.path.join(self.cfg, *self.folder)
+
+    def files(self) -> list[str]:
+        d = self.root()
+        try:
+            names = sorted(os.listdir(d))
+        except OSError:
+            return []
+        return [os.path.join(d, n) for n in names if n.endswith(self.ext)][:MAX_FILES]
+
+    def sources(self):
+        return [(p, _sig(p)) for p in self.files()]
+
+    def load(self, path: str):
+        return _read_json(path)
+
+    def read(self, path: str) -> dict:
+        res = _empty()
+        doc = self.load(path)
+        if not isinstance(doc, dict):
+            return res
+        meta = self.meta(doc)
+        res["assets"].append((path, {"type": self.doc_type, "module": self.module, "meta": meta,
+                                     "name": str(doc.get("name") or doc.get("title") or "")[:120]}))
+        dref = C.asset_ref(C.asset_id(path))
+        for p in dict.fromkeys(self.used(doc)):
+            if isinstance(p, str) and p and os.path.isabs(p) and os.path.isfile(p):
+                res["assets"].append((p, {}))
+                ref = C.asset_ref(C.asset_id(p))
+                if ref != dref:
+                    res["relations"].append((ref, "used_in", dref))
+        b = _brand_ref(doc.get("brand"))
+        if b:
+            res["relations"].append((dref, "belongs_to", b))
+        return res
+
+    def meta(self, doc: dict) -> dict:
+        return {}
+
+    def used(self, doc: dict) -> list[str]:
+        return []
+
+
+def _elements(doc: dict):
+    for pg in (doc.get("pages") or []) + (doc.get("masters") or []):
+        if isinstance(pg, dict):
+            yield from _walk_els(pg.get("elements") or [])
+    yield from _walk_els(doc.get("elements") or [])
+
+
+def _walk_els(els):
+    for e in els:
+        if isinstance(e, dict):
+            yield e
+            yield from _walk_els(e.get("children") or [])
+
+
+class GraphicsAdapter(_DocsAdapter):
+    name, module, editable_in = "graphics", "graphics", "env:graphics"
+    folder, ext, doc_type = ("diseños",), ".json", "design"
+
+    def load(self, path):
+        d = _read_json(path)
+        return d if isinstance(d, dict) and "elements" in d and "w" in d else None
+
+    def meta(self, doc):
+        return {"width": doc.get("w"), "height": doc.get("h"), "pages": len(doc.get("pages") or []) or 1}
+
+    def used(self, doc):
+        return [e.get("path") for e in _elements(doc)]
+
+
+class VectorAdapter(_DocsAdapter):
+    name, module, editable_in = "vector", "vector", "env:vector"
+    folder, ext, doc_type = ("vectores",), ".pfvector", "vector"
+
+    def used(self, doc):
+        out = []
+
+        def walk(n):
+            if isinstance(n, dict):
+                if n.get("type") == "image" and isinstance(n.get("href"), str):
+                    out.append(n["href"])
+                for c in n.get("children") or []:
+                    walk(c)
+        walk(doc.get("root") or {})
+        return out
+
+
+class FlowAdapter(_DocsAdapter):
+    name, module, editable_in = "flow", "flow", "env:flow"
+    folder, ext, doc_type = ("flow", "documentos"), ".pfflow", "document.layout"
+
+    def files(self):
+        d = self.root()
+        try:
+            names = sorted(os.listdir(d))
+        except OSError:
+            return []
+        out = []
+        for n in names:
+            if n.endswith(self.ext):
+                out.append(os.path.join(d, n))
+            elif n.endswith(self.ext + ".autosave") and not os.path.exists(os.path.join(d, n[:-9])):
+                out.append(os.path.join(d, n))
+        return out[:MAX_FILES]
+
+    def meta(self, doc):
+        return {"pages": len(doc.get("pages") or [])}
+
+    def used(self, doc):
+        recs = doc.get("assets") if isinstance(doc.get("assets"), dict) else {}
+        return [r.get("path") for r in recs.values() if isinstance(r, dict)] + [e.get("path") for e in _elements(doc)]
+
+
+class FashionAdapter(_DocsAdapter):
+    name, module, editable_in = "fashion", "fashion", "env:fashion"
+    folder, ext, doc_type = ("fashion", "proyectos"), ".pffashion", "garment"
+
+    def meta(self, doc):
+        g = [x for x in doc.get("garments") or [] if isinstance(x, dict)]
+        return {"garment_type": ", ".join(dict.fromkeys(str(x.get("garment") or "") for x in g if x.get("garment"))),
+                "size": ", ".join(dict.fromkeys(str(x.get("size") or "") for x in g if x.get("size")))}
+
+    def used(self, doc):
+        out = []
+        for g in doc.get("garments") or []:
+            for pc in (g.get("pieces") or {}).values() if isinstance(g.get("pieces"), dict) else []:
+                for L in (pc.get("layers") or []) if isinstance(pc, dict) else []:
+                    if isinstance(L, dict):
+                        out += [L.get("orig"), L.get("src")]
+            for L in g.get("layers") or []:
+                if isinstance(L, dict):
+                    out += [L.get("orig"), L.get("src")]
+        return out
+
+
+MODULE_ADAPTERS = (EventsAdapter, StudioAdapter, EditsAdapter, GraphicsAdapter, VectorAdapter, FlowAdapter,
+                   FashionAdapter)

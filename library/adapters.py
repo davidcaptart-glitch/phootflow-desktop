@@ -232,4 +232,7 @@ ADAPTERS = (BrandAdapter, SportsAdapter, ProductAdapter)
 
 
 def default_adapters(cfg_dir: str) -> list[Adapter]:
-    return [cls(cfg_dir) for cls in ADAPTERS]
+    """Los de los 7 módulos primero (`library.modules`: Events, Studio, Edits, Graphics, Vector, Flow, Fashion) y
+    luego los de los workspaces."""
+    from library import modules as M
+    return [cls(cfg_dir) for cls in M.MODULE_ADAPTERS + ADAPTERS]

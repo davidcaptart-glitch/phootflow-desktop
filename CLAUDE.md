@@ -1172,6 +1172,16 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   archivo elegido, entidades en chips, quién lo ve, revisión como «Tú» = `entity_hub.hub.OWNER`, y «Detalles»).
   «Añadir» (carpeta, archivos, Flow, espacios, duplicados) está en Explorar. Pruebas en `tests/test_library.py` y
   `tests/test_library_ui.py`.
+  Los 7 módulos (`library/modules.py`, sin Qt, solo lectura; van antes que los de workspaces en `default_adapters`):
+  Events = sesión `session:<huella>` con sus fotos del análisis (lo de la revisión en `meta["events"]`, fecha de
+  captura) y las de Entrega derivadas de su original; sesiones de `biblioteca\sesiones_events.json` (`add_session`,
+  `add_sessions_under` al añadir una carpeta) y carpetas de fotos indexadas con trabajo de Events. Studio y Edits =
+  `meta["studio"]`/`meta["edits"]` en la foto (valoración de `ratings`; capas de imagen «se usa en» la foto).
+  Graphics (`diseños\*.json`), Vector (`*.pfvector`), Flow (`flow\documentos`, también solo autoguardado) y Fashion
+  (`*.pffashion`) = un archivo de su módulo; lo que colocan «se usa en» él; su marca. Nunca crea carpetas de los
+  módulos. Caché por firma de cada fuente en `biblioteca\modulos_cache.json` (2000 fotos: 2,3 s la primera vez,
+  0,04 s después). `flow_assets` (biblioteca.json) y `storage/registry` conviven: mismo id de archivo, LIBRARY los
+  lee y no escribe. Pruebas en `tests/test_library_modules.py`.
 - `entity_hub/` — **ENTITY HUB** (sin Qt; `docs/entity_hub_arquitectura.md`): gestión creativa de una entidad sobre
   LIBRARY, sin entidades ni activos propios. Solo guarda su configuración por entidad
   (`entity_hub\entidades\<huella>.json`: plantilla, áreas, miembros, portal, revisiones, registro). Áreas = consultas
