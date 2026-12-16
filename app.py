@@ -3012,6 +3012,8 @@ class Shell(QMainWindow):
         self.rail = ModuleRail(E.asset("mark.png"))
         self.rail.set_academy_icon(I.icon("academy", 22))
         self.rail.set_export_icon(I.icon("export", 22))
+        self.rail.set_library_icon(I.icon("library", 22))
+        self.rail.library.connect(lambda: __import__("shell_wiring").open_library(self))
         self.rail.academy.connect(self.open_academy)
         self.rail.export_clicked.connect(self.export_current)
         hroot.addWidget(self.rail)

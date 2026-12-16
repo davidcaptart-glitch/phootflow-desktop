@@ -176,3 +176,4 @@ def for_style(name: str) -> str:
         if any(k in n for k in keys):
             return ic
     return "star"
+    "library": '<rect x="3" y="4" width="4" height="16" rx="1"/><rect x="9" y="4" width="4" height="16" rx="1"/><path d="M15.5 5.2l3.6-1 3 15.4-3.7 1z"/>',

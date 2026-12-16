@@ -47,6 +47,11 @@ class TestRail(unittest.TestCase):
         self.assertTrue(r.buttons["studio"].isChecked() and not r.buttons["events"].isChecked())
         got = []
         r.academy.connect(lambda: got.append("a"))
+        r.library.connect(lambda: got.append("l"))
+        r.b_library.click()
+        self.assertEqual(got.pop(), "l")
+        lay = r.v
+        self.assertLess(lay.indexOf(r.b_library), lay.indexOf(r.b_academy))   # Library encima de Academy
         r.export_clicked.connect(lambda: got.append("e"))
         r.b_academy.click()
         r.b_export.click()

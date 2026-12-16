@@ -1,5 +1,5 @@
 """Carril de módulos del Shell (diseño común aprobado, al estilo de la suite Affinity): a la izquierda, de arriba
-abajo, la P de PhootFlow, los siete módulos con su logo (brand_icons, familia C), Academy, una línea y Exportar.
+abajo, la P de PhootFlow, los siete módulos con su logo (brand_icons, familia C), Library, Academy, una línea y Exportar.
 
 Solo interfaz: el Shell decide qué hace cada botón (`add_module` devuelve el botón para su QButtonGroup)."""
 from __future__ import annotations
@@ -19,10 +19,10 @@ QToolButton#railBtn { min-width: 64px; max-width: 64px; min-height: 58px; max-he
 QToolButton#railBtn:hover { background: #121622; color: #D9DCE6; }
 QToolButton#railBtn:checked { background: #1A1F2D; color: #FFFFFF; }
 QToolButton#railBtn[locked="true"] { color: #5A6275; }
-QToolButton#railAcademy { min-width: 64px; max-width: 64px; min-height: 58px; max-height: 58px; padding: 0;
+QToolButton#railAcademy, QToolButton#railLibrary { min-width: 64px; max-width: 64px; min-height: 58px; max-height: 58px; padding: 0;
     border: 1px solid #2A3144; border-radius: 10px; background: #0D1018; color: #D9DCE6; font-size: 10.5px;
     font-weight: 600; }
-QToolButton#railAcademy:hover { border-color: #3A4258; color: #FFFFFF; }
+QToolButton#railAcademy:hover, QToolButton#railLibrary:hover { border-color: #3A4258; color: #FFFFFF; }
 QToolButton#railExport { min-width: 64px; max-width: 64px; min-height: 58px; max-height: 58px; padding: 0;
     border: 0; border-radius: 10px; color: #FFFFFF; font-size: 10.5px; font-weight: 600;
     background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #F50D8A, stop:1 #7B2FF7); }
@@ -45,8 +45,9 @@ def _rail_button(text: str, tip: str, name: str = "railBtn") -> QToolButton:
 
 
 class ModuleRail(QFrame):
-    """El carril. Señales: `academy` y `export_clicked` (lo que hacen lo decide el Shell)."""
+    """El carril. Señales: `library`, `academy` y `export_clicked` (lo que hacen lo decide el Shell)."""
 
+    library = Signal()
     academy = Signal()
     export_clicked = Signal()
 
@@ -74,6 +75,10 @@ class ModuleRail(QFrame):
         self._mods.setSpacing(4)
         v.addLayout(self._mods)
         v.addStretch(1)
+        self.b_library = _rail_button("Library", "Library: todos tus recursos de PhootFlow (fotos, diseños, vectores, "
+                                      "marcas…) en un solo catálogo", "railLibrary")
+        self.b_library.clicked.connect(self.library)
+        v.addWidget(self.b_library, 0, Qt.AlignHCenter)
         self.b_academy = _rail_button("Academy", "Aprende una técnica y hazla en PhootFlow: tutoriales y guías",
                                       "railAcademy")
         self.b_academy.clicked.connect(self.academy)
@@ -88,6 +93,9 @@ class ModuleRail(QFrame):
         self.b_export.clicked.connect(self.export_clicked)
         v.addWidget(self.b_export, 0, Qt.AlignHCenter)
         self.buttons: dict[str, QToolButton] = {}
+
+    def set_library_icon(self, icon) -> None:
+        self.b_library.setIcon(icon)
 
     def set_academy_icon(self, icon) -> None:
         self.b_academy.setIcon(icon)

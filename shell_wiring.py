@@ -173,6 +173,25 @@ def _fill_window_extras(shell, menu) -> None:
             a.setProperty("pf_extra", True)
 
 
+def open_library(shell) -> None:
+    """Botón Library del carril. La ventana la pone la sesión de Library: registra `shell.library_opener`
+    (una función que recibe el Shell) o un módulo `library_ui` con `open_library(shell)`. Mientras no exista, lo
+    dice en vez de no hacer nada."""
+    fn = getattr(shell, "library_opener", None)
+    if fn is None:
+        try:
+            import library_ui
+            fn = getattr(library_ui, "open_library", None)
+        except ImportError:
+            fn = None
+    if fn is not None:
+        fn(shell)
+        return
+    from PySide6.QtWidgets import QMessageBox
+    QMessageBox.information(shell, "Library", "Library, el catálogo de todos tus recursos de PhootFlow, está en "
+                            "desarrollo: este botón la abrirá en cuanto esté.")
+
+
 def _menus(shell, mb) -> None:
     """Archivo · Editar · Sesión · Foto · Ver · Espacios · Ventana · Ayuda, como en las maquetas aprobadas."""
     f = mb.addMenu("Archivo")
