@@ -94,6 +94,9 @@ class Transaction:
 
     # ---- fin
     def commit(self) -> None:
+        for hook in list(self.history.before_commit):  # p. ej. los símbolos: copias al día en el mismo paso
+            if self.ops:
+                hook(self)
         self.history._commit(self)
 
     def cancel(self) -> None:
@@ -161,6 +164,7 @@ class History:
         self.undo_stack: list[Transaction] = []
         self.redo_stack: list[Transaction] = []
         self.on_change = on_change
+        self.before_commit: list = []  # fn(tx) antes de guardar cada paso (puede añadir operaciones)
         self._active: Transaction | None = None
         self._last_time = 0.0
         self.saved_marker: Transaction | None = None

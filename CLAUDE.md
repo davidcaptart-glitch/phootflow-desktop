@@ -399,6 +399,15 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   en `<defs>` y `data-pf-onpath` para reabrirlo igual; se leen los `<textPath>` de otros programas (startOffset, side,
   text-anchor). Acciones en `vector_textpath_ui.py` (`place`, `options_dialog`, `release`); los menús, la sesión de
   diseño. Pruebas en `tests/test_vector_textpath.py`.
+  Símbolos (`vector_symbols.py`, sin Qt): `doc["symbols"]` = {id: {id, name, children}}; una copia es un grupo
+  normal con `g["symbol"]` (se elige, pinta, exporta y edita por dentro como cualquier grupo; su matriz, opacidad y
+  nombre son solo suyos). `vector_history.History.before_commit` llama a `sync` al cerrar cada paso: si cambió algo
+  dentro de una copia, el original y las demás copias pasan a ser iguales en el mismo paso (Ctrl+Z lo deshace todo);
+  `adopt` crea el símbolo de las copias que llegan pegadas o de un SVG (`data-pf-symbol`). `create` (un grupo tal
+  cual o agrupa), `place`, `detach`, `rename`, `delete_symbol` (las copias quedan sueltas). Duplicar o pegar una copia
+  da otra enlazada. Enganche de la ventana: `VSYM.install(self.history, lambda: self.doc)` al crear el historial.
+  Acciones y panel en `vector_symbols_ui.py` (`create`, `place`, `detach`, `selected_instance`, `SymbolsPanel`); los
+  menús y el panel acoplado, la sesión de diseño. Pruebas en `tests/test_vector_symbols.py`.
 - `ai_core/` — PHOOTFLOW AI CORE (sin Qt): `jobs.py` (cola de trabajos en hilos, `Job` con progreso, avisos y
   cancelación) y `vectorize/` (AI Vectorization Engine, diseño en `docs/vectorizar_ia_arquitectura.md`). Los
   entornos solo usan `get_engine()`: `submit(origen, perfil, módulo)`, `record`, `cancel`, `profiles()` e

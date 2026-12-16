@@ -278,6 +278,8 @@ def _node_svg(n: dict, out: list[str], ind: str, embed: bool, base_dir: str, out
         sym = VSY.to_attr(n.get("symmetry"))
         if sym:
             extra += f" {VSY.ATTR}={quoteattr(sym)}"
+        if n.get("symbol"):  # copia de un símbolo: al reabrirlo vuelve a estar enlazada
+            extra += f' data-pf-symbol={quoteattr(n["symbol"])}'
         out.append(f"{ind}<g{c}{extra}>")
         for ch in n.get("children", ()):
             _node_svg(ch, out, ind + "  ", embed, base_dir, outline, defs)
@@ -893,6 +895,8 @@ class _Importer:
             sym = VSY.from_attr(el.get(VSY.ATTR))
             if sym:
                 node["symmetry"] = sym
+            if el.get("data-pf-symbol"):  # el documento lo enlaza al guardar el paso (vector_symbols.adopt)
+                node["symbol"] = el.get("data-pf-symbol")
         elif tag == "svg":  # <svg> anidado: su x/y como traslación
             kids = [c for c in (self.convert(ch, p, depth + 1) for ch in el) if c is not None]
             if not kids:
