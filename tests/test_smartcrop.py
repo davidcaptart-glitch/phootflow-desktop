@@ -110,6 +110,27 @@ class Plan(unittest.TestCase):
         _, _, best, why = SC.plan(A, [], [], np.ones((32, 48), np.float32), "", E.RATIOS)
         self.assertEqual((best, why), ("Original", ""))  # todo interesa por igual: no se recorta
 
+    def test_persona_principal_pequena_y_grupo(self):
+        # (antes en test_all con engine.plan_crops, que ya no existe: cajas en píxeles de una foto de 1600×1067)
+        w, h = 1600, 1067
+        sal = SC.saliency(np.zeros((h, w, 3), np.float32))
+
+        def boxes(faces):
+            return [(x / w, y / h, (x + fw) / w, (y + fh) / h) for (x, y, fw, fh) in faces]
+
+        face = (1100, 380, 70, 80)  # una persona pequeña a la derecha
+        crops, _, best, _ = SC.plan(w / h, boxes([face, (200, 400, 30, 34)]), [], sal, "", E.RATIOS)
+        self.assertNotEqual(best, "Original")
+        x0, y0, x1, y1 = crops[best]
+        self.assertLessEqual(y0 * h, face[1] - 0.5 * face[3])               # no corta la cabeza
+        self.assertTrue(x0 * w < face[0] and x1 * w > face[0] + face[2])    # la persona dentro
+        self.assertGreaterEqual(area(crops[best]), SC.DEFAULT_RULE["min_area"] - 0.01)  # con entorno
+        self.assertLess(area(crops[best]), 0.7)                             # y acercándose de verdad
+        group = [(100 + 230 * i, 400, 60, 70) for i in range(6)]
+        crops, _, best, _ = SC.plan(w / h, boxes(group), [], sal, "", E.RATIOS)
+        x0, y0, x1, y1 = crops[best]
+        self.assertTrue(all(x0 * w <= f[0] and f[0] + f[2] <= x1 * w for f in group))  # grupo: que salgan todos
+
     def test_sujeto_que_llena_la_foto_no_se_recorta(self):
         objs = [person(0.02, 0.02, 0.98, 0.99)]
         _, _, best, _ = SC.plan(A, [], objs, FLAT, "Cumpleaños / fiesta", E.RATIOS)

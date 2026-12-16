@@ -460,11 +460,11 @@ def camera_profile_for(path: str, name: str | None = None) -> "dcp.Profile | Non
     name = CAMERA_PROFILE if name is None else name
     if not name or name == dcp.NONE:
         return None
-    mk, mo, st = _camera_info(path)
+    mk, mo = camera_of(path)
     if not mo:
         return None
     if name == dcp.AUTO:
-        return dcp.style_profile(mk, mo, st)
+        return dcp.style_profile(mk, mo, camera_style(path))
     return dcp.find(mk, mo, name)
 
 
@@ -1055,22 +1055,6 @@ def _dhash(gray: np.ndarray) -> int:
     s = cv2.resize(gray, (9, 8), interpolation=cv2.INTER_AREA)
     bits = (s[:, 1:] > s[:, :-1]).ravel()
     return int("".join("1" if b else "0" for b in bits), 2)
-
-
-SUBJECT_MIN_AREA = SC.DEFAULT_RULE["min_area"]  # no acercar más: se pierde resolución y el ambiente
-
-
-def plan_crops(gray: np.ndarray, faces: list, objects: list | None = None, scene: str = "",
-               sal: np.ndarray | None = None) -> tuple[dict, dict, str]:
-    """Para cada formato, el recorte colocado donde está lo destacado (`smartcrop.plan`): la persona o pareja
-    principal, el grupo, la pelota y los jugadores que la disputan… con aire alrededor; sin nadie, el más grande
-    de ese formato hacia lo que destaca. `faces` en píxeles (x, y, w, h) de `gray`."""
-    h, w = gray.shape[:2]
-    fb = [(x / w, y / h, (x + fw) / w, (y + fh) / h) for (x, y, fw, fh) in faces]
-    if sal is None:
-        sal = SC.saliency(np.repeat(gray[..., None], 3, axis=2))
-    crops, scores, best, _ = SC.plan(w / h, fb, objects or [], sal, scene, RATIOS)
-    return crops, scores, best
 
 
 def photo_scene(ph: Photo) -> str:

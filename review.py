@@ -1254,10 +1254,6 @@ class ReviewDialog(QDialog):
             self.show_photo()
             self.prop_info.setText(f"Edición aplicada a {n} foto(s). Se exportarán con ella.")
 
-    def current_index(self) -> int:
-        ph = self.cur()
-        return self.photos.index(ph) if ph in self.photos else 0
-
 
 class CopyDialog(QDialog):
     """Qué copiar de la edición de esta foto (como «Copiar ajustes» de Lightroom)."""
