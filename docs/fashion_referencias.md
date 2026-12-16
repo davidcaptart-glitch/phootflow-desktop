@@ -144,7 +144,9 @@ ficha técnica, el arte nunca se rasteriza para siempre, y no se dice «listo pa
   real y 300 ppp, compuesta desde las capas y recortada a la costura, y entra por referencia en un trabajo de WS-DTF
   nuevo o abierto, con su posición respecto al escote; reenviar actualiza el diseño sin duplicarlo. Espejo, tinta
   blanca, planchas y preflight son de DTF. Lo que cruza un costado sale
-  también en la zona de la pieza vecina (`zone["wrap"]`). Pendiente: SVG/PDF cuando todo es vectorial.
+  también en la zona de la pieza vecina (`zone["wrap"]`). Una zona sin fotos (formas, rayas, texturas
+  salvo camuflaje, ribetes, textos, SVG) sale además en SVG y PDF a tamaño real en mm, recortada a la costura
+  (`zone_is_vector`, `write_zone_vector`; el SVG lleva el recorte como `clipPath`, que QSvgGenerator no escribe).
 - **Fase 6 (móvil):** Fashion › Móvil › «Exportar la prenda para el móvil…» escribe un `.pfgarment` con la prenda
   ya caída, su arte capa a capa (cada una en su marco, para moverla sin repintarla) y las combinaciones; PhootFlow Pro
   lo abre en «Moda» (3D con el mismo sombreado, girar y pellizcar, vistas; piezas abajo; hojas de Color, Lavado,

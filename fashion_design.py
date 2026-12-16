@@ -31,7 +31,7 @@ import time
 import uuid
 
 import numpy as np
-from PySide6.QtCore import QPointF, Qt
+from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPainterPath, QPainterPathStroker, QPolygonF, QTransform
 
 import fashion_pattern as P
@@ -631,9 +631,51 @@ def _qtransform(M: np.ndarray) -> QTransform:
     return QTransform(M[0, 0], M[1, 0], M[0, 1], M[1, 1], M[0, 2], M[1, 2])
 
 
+def is_vector(L: dict) -> bool:
+    """La capa se puede escribir como vectores (SVG/PDF): formas, rayas, texturas salvo el camuflaje, ribetes, textos
+    e imágenes SVG."""
+    if L["type"] in ("shape", "stripes", "trim", "text"):
+        return True
+    if L["type"] == "pattern":
+        return L.get("pattern") != "camo"
+    return L["type"] == "image" and str(L.get("src", "")).lower().endswith(".svg")
+
+
+def _paint_text_vector(p: QPainter, L: dict, to_device: np.ndarray) -> None:
+    path = _text_path(L)
+    r = _text_bounds(L)
+    T = np.array([[1.0 / max(r.width(), 1e-6), 0, -r.x() / max(r.width(), 1e-6) - 0.5],
+                  [0, 1.0 / max(r.height(), 1e-6), -r.y() / max(r.height(), 1e-6) - 0.5], [0, 0, 1.0]])
+    p.setTransform(_qtransform(to_device @ layer_matrix(L) @ T))
+    for col, wd in _outlines(L):
+        st = QPainterPathStroker()
+        st.setWidth(wd)
+        st.setJoinStyle(Qt.RoundJoin)
+        st.setCapStyle(Qt.RoundCap)
+        p.fillPath(st.createStroke(path).united(path), QColor(col))
+    p.fillPath(path, QColor(L.get("color") or "#111111"))
+
+
+def _paint_svg_vector(p: QPainter, L: dict, to_device: np.ndarray) -> None:
+    from PySide6.QtSvg import QSvgRenderer
+    r = QSvgRenderer(L["src"])
+    if not r.isValid():
+        return
+    p.setTransform(_qtransform(to_device @ layer_matrix(L)))
+    c = L.get("crop")
+    if c:
+        sw, sh = source_size(dict(L, crop=None))
+        cw, ch = max(c[2] - c[0], 1e-6), max(c[3] - c[1], 1e-6)
+        p.setClipRect(QRectF(-0.5, -0.5, 1.0, 1.0), Qt.IntersectClip)
+        r.render(p, QRectF(-0.5 - c[0] / cw, -0.5 - c[1] / ch, sw / cw, sh / ch))
+    else:
+        r.render(p, QRectF(-0.5, -0.5, 1.0, 1.0))
+
+
 def paint_layers(p: QPainter, ls: list, to_device: np.ndarray, ppm: float, skip: str | None = None,
-                 piece: dict | None = None) -> None:
-    """Pinta las capas con `to_device` (3×3: mm → píxel). `ppm` = px por mm (resolución a la que rasterizar)."""
+                 piece: dict | None = None, vector: bool = False) -> None:
+    """Pinta las capas con `to_device` (3×3: mm → píxel). `ppm` = px por mm (resolución a la que rasterizar).
+    Con `vector`, textos e imágenes SVG van como trazados (para escribir SVG o PDF), no como imagen."""
     for L in ls:
         if not L.get("visible", True) or L["id"] == skip:
             continue
@@ -646,6 +688,10 @@ def paint_layers(p: QPainter, ls: list, to_device: np.ndarray, ppm: float, skip:
         elif L["type"] in VECTOR_KINDS:
             p.setTransform(_qtransform(to_device @ local_matrix(L)))
             _paint_vector(p, L, ppm)
+        elif vector and L["type"] == "text":
+            _paint_text_vector(p, L, to_device)
+        elif vector and is_vector(L):
+            _paint_svg_vector(p, L, to_device)
         else:
             px_w = int(L["w"] * ppm * 1.25) + 2
             img = layer_image(L, px_w)

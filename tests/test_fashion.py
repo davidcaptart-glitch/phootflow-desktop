@@ -1167,3 +1167,44 @@ class WrapAcrossSeams(unittest.TestCase):
         self.assertIn(("sleeve_l", "under_r", "sleeve_l", "under_l"), DZ.seam_pairs(pcs))
         hood = FG.pieces(CAT["hoodie"], "M")
         self.assertFalse([s for s in DZ.seam_pairs(hood) if s[1] == "seam"], "la costura curva de la capucha no")
+
+
+class VectorZones(unittest.TestCase):
+    def test_vector_zone_also_goes_out_as_svg_and_pdf(self):
+        _qapp()
+        import re
+        import fashion_design as DZ
+        import fashion_dtf as FX
+        d = CAT["tee-classic"]
+        pcs = FG.pieces(d, "M")
+        with tempfile.TemporaryDirectory() as cfg:
+            doc = FD.new_project("Vectores")
+            g = FD.add_garment(doc, d)
+            DZ.add_layer(g, DZ.new_layer("shape", "front", x=0.0, y=380.0, w=160.0, h=90.0, shape="star"))
+            DZ.add_layer(g, DZ.new_layer("text", "front", text="PF", x=0.0, y=300.0, w=80.0))
+            src = os.path.join(cfg, "logo.svg")
+            with open(src, "w", encoding="utf-8") as f:
+                f.write('<svg xmlns="http://www.w3.org/2000/svg" width="100" height="50" viewBox="0 0 100 50">'
+                        '<rect width="100" height="50" fill="#1D3557"/></svg>')
+            DZ.add_layer(g, DZ.new_layer("image", "back", x=0.0, y=380.0, w=120.0, **DZ.import_asset(cfg, src)))
+            png = os.path.join(cfg, "foto.png")
+            _two_tone_png(png)
+            DZ.add_layer(g, DZ.new_layer("image", "back", x=0.0, y=100.0, w=100.0, **DZ.import_asset(cfg, png)))
+            zs = {z["id"]: z for z in FX.export_zones(cfg, doc, g, pcs, folder=os.path.join(cfg, "out"))}
+            front = zs["front-1"]
+            self.assertTrue(os.path.exists(front["svg"]) and os.path.exists(front["pdf"]))
+            with open(front["svg"], encoding="utf-8") as f:
+                svg = f.read()
+            self.assertNotIn("<image", svg, "todo en trazados")
+            self.assertIn('clip-path="url(#pf-seam)"', svg)
+            wmm = float(re.search(r'width="([0-9.]+)mm"', svg).group(1))
+            self.assertAlmostEqual(wmm, front["size_mm"][0], delta=0.2)
+            with open(front["pdf"], "rb") as f:
+                pdf = f.read()
+            self.assertTrue(pdf.startswith(b"%PDF"))
+            self.assertNotIn(b"/Subtype /Image", pdf)
+            logo = next(z for z in zs.values() if z["piece"] == "back" and z["bbox"][3] > 300)
+            with open(logo["svg"], encoding="utf-8") as f:
+                self.assertNotIn("<image", f.read(), "el SVG sigue siendo vectorial")
+            photo = next(z for z in zs.values() if z["piece"] == "back" and z["bbox"][3] < 300)
+            self.assertNotIn("svg", photo, "con una foto, solo PNG")

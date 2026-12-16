@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import math
 import os
+import re
 
 import numpy as np
 from PySide6.QtCore import QPointF, Qt
@@ -200,6 +201,85 @@ def render_zone(g: dict, piece: dict, z: dict, dpi: float = DPI) -> QImage:
     return img
 
 
+def zone_is_vector(g: dict, z: dict) -> bool:
+    """Todas las capas de la zona se pueden escribir como vectores (sin fotos ni camuflaje)."""
+    ls = [L for L in DZ.layers(g) if L["id"] in z["layers"]]
+    return bool(ls) and all(DZ.is_vector(L) for L in ls)
+
+
+VEC_PPM = 10.0          # unidades por mm del SVG y del PDF (254 ppp): el tamaño real va en mm
+
+
+def _paint_zone_vector(p: QPainter, g: dict, piece: dict, z: dict, clip: bool) -> QPainterPath:
+    """Pinta la zona como vectores en unidades de VEC_PPM por mm; devuelve el contorno de la pieza en esas unidades."""
+    x0, y0, x1, y1 = z["bbox"]
+    k = VEC_PPM
+    D = np.array([[k, 0, -x0 * k], [0, -k, y1 * k], [0, 0, 1.0]])
+    o = np.asarray(P.outline(piece), float)
+    dev = (D @ np.c_[o, np.ones(len(o))].T).T[:, :2]
+    path = QPainterPath()
+    path.addPolygon(QPolygonF([QPointF(float(a), float(b)) for a, b in dev]))
+    path.closeSubpath()
+    p.setRenderHints(QPainter.Antialiasing)
+    if clip:
+        p.setClipPath(path)
+    wrap = z.get("wrap") or {}
+    for L in [L for L in DZ.layers(g) if L["id"] in z["layers"]]:
+        M = np.asarray(wrap[L["id"]], float) if L["id"] in wrap else None
+        DZ.paint_layers(p, [L], D if M is None else D @ M, k, piece=piece, vector=True)
+    return path
+
+
+def write_zone_vector(g: dict, piece: dict, z: dict, svg_path: str, pdf_path: str) -> None:
+    """SVG y PDF de la zona a tamaño real (mm), con los mismos límites que el PNG (`z["bbox"]` de `render_zone`),
+    recortados a la línea de costura. Solo para zonas vectoriales (`zone_is_vector`)."""
+    from PySide6.QtCore import QBuffer, QIODevice, QMarginsF, QRectF, QSize, QSizeF
+    from PySide6.QtGui import QPageLayout, QPageSize, QPdfWriter
+    from PySide6.QtSvg import QSvgGenerator
+    x0, y0, x1, y1 = z["bbox"]
+    wmm, hmm = x1 - x0, y1 - y0
+    W, H = max(1, int(round(wmm * VEC_PPM))), max(1, int(round(hmm * VEC_PPM)))
+    # SVG: QSvgGenerator no escribe recortes; el contorno de la pieza se añade como clipPath
+    buf = QBuffer()
+    buf.open(QIODevice.WriteOnly)
+    gen = QSvgGenerator()
+    gen.setOutputDevice(buf)
+    gen.setSize(QSize(W, H))
+    gen.setViewBox(QRectF(0, 0, W, H))
+    gen.setResolution(int(round(VEC_PPM * 25.4)))
+    gen.setTitle(z.get("name", "Zona"))
+    p = QPainter(gen)
+    clip = _paint_zone_vector(p, g, piece, z, clip=False)
+    p.end()
+    svg = bytes(buf.data()).decode("utf-8")
+    d = []
+    for i in range(clip.elementCount()):
+        e = clip.elementAt(i)
+        d.append(("M" if e.isMoveTo() else "L") + f"{e.x:.2f},{e.y:.2f}")
+    defs = f'<defs>\n<clipPath id="pf-seam"><path d="{" ".join(d)} Z"/></clipPath>\n</defs>\n<g clip-path="url(#pf-seam)">'
+    i = svg.index("<defs>")
+    j = svg.index("</defs>", i) + len("</defs>")
+    svg = svg[:i] + defs + svg[j:]
+    svg = svg[:svg.rindex("</svg>")] + "</g>\n</svg>\n"
+    svg = re.sub(r'<svg width="[^"]*" height="[^"]*"', f'<svg width="{wmm:.2f}mm" height="{hmm:.2f}mm"', svg, count=1)
+    svg = svg.replace('version="1.2" baseProfile="tiny"', 'version="1.1"')
+    tmp = svg_path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write(svg)
+    os.replace(tmp, svg_path)
+    # PDF: una página del tamaño de la zona, sin márgenes
+    tmp = pdf_path + ".tmp"
+    pw = QPdfWriter(tmp)
+    pw.setResolution(int(round(VEC_PPM * 25.4)))
+    pw.setPageLayout(QPageLayout(QPageSize(QSizeF(wmm, hmm), QPageSize.Millimeter, z.get("name", "Zona")),
+                                 QPageLayout.Portrait, QMarginsF(0, 0, 0, 0)))
+    pw.setTitle(z.get("name", "Zona"))
+    p = QPainter(pw)
+    _paint_zone_vector(p, g, piece, z, clip=True)
+    p.end()
+    os.replace(tmp, pdf_path)
+
+
 def out_dir(cfg_dir: str, doc: dict, g: dict) -> str:
     d = os.path.join(cfg_dir, "fashion", "dtf", doc["id"], g["id"])
     os.makedirs(d, exist_ok=True)
@@ -225,6 +305,10 @@ def export_zones(cfg_dir: str, doc: dict, g: dict, pieces: list, selected: list[
         os.replace(tmp, path)
         z.update(path=path, size_mm=[round(z["bbox"][2] - z["bbox"][0], 1), round(z["bbox"][3] - z["bbox"][1], 1)],
                  position=position(z, piece), where=describe_position(z, piece))
+        if zone_is_vector(g, z):              # además en vectores, al mismo tamaño y con los mismos límites
+            base = os.path.splitext(path)[0]
+            write_zone_vector(g, piece, z, base + ".svg", base + ".pdf")
+            z.update(svg=base + ".svg", pdf=base + ".pdf")
         out.append(z)
     return out
 
