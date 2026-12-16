@@ -762,6 +762,25 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   y conservan claves desconocidas), `product/thumbs.py` y `product/view.py` (`ProductView`: Panel, Productos —abrir
   una foto en Studio o Edits con `open_from_flow`—, Categorías; Fondos y escenas, Iluminación, Ecommerce,
   Variantes, 3D y Catálogos se ven pero no se pulsan). Pruebas en `tests/test_product.py`.
+- `engraving/` — **ENGRAVING STUDIO** (WS-ENGRAVING, `vendible = false`, sin compatibles ni inclusión en PF-ALL hasta
+  que David lo apruebe: con un token v2 no se entra; con el v1, sí). Grabado y marcaje láser sobre Vector; máquina de
+  referencia: **láser de diodo GRBL**. Auditoría, decisiones y fases en `docs/engraving_studio_arquitectura.md`.
+  Fase 1 hecha: `products.py` (sin Qt; 20 plantillas de pieza en mm —rect/circle/cylinder; el cilindro se desarrolla
+  a π·d × alto—, zona de grabado, agujeros; las propias en `engraving\plantillas\*.json`; `guide_layer` = capa
+  bloqueada `pf_role` con la pieza que nunca se exporta, `apply_to_vector`/`strip_guides`), `model.py` (trabajo
+  `.pfengrave`: pieza, diseño `.pfvector` por referencia con `flow_assets` —estado ok/modified/missing, aceptar,
+  reenlazar—, importar SVG a su tamaño o imagen por sus ppp —sin ppp, encajada en la zona; se copia a `recursos/`—,
+  `export_svg` en mm sin la guía y con el texto en contornos; `material`/`machine`/`operations`/… vacíos hasta sus
+  fases; `pipeline`), `store.py` (`ProjectStore` en `%APPDATA%\PhootFlow\engraving`; `duplicate` reenlaza diseño
+  e imágenes a la copia), `designer.py` + `view.py` (`EngravingView`: Trabajo, Pieza, Diseño, Exportar; el diseño se
+  edita en la **misma** VectorView prestada, como Tattoo; vista hecha con `workspaces.view_kit`: Panel, Pieza, Diseño, Imagen, Exportar y las secciones `planned` del catálogo con «Próximamente»; el Designer es una `BorrowBand`). `vector_svg.to_svg(units="mm"|"cm"|"in"|"pt")` escribe
+  width/height con unidad (por defecto, px como siempre). Nada de enviar a la máquina en esta fase.
+  Fase 2 hecha, foto → grabado: motor común **`dither.py`** (sin Qt, para cualquier entorno; `process` → 0 = grabar,
+  a tamaño real × ppp; Jarvis, Stucki, Floyd–Steinberg, Atkinson, Sierra por frentes diagonales en numpy, Bayer,
+  semitono, umbral y grises; `PRESETS` solo de imagen, nunca potencia; `save_png` 1 bit con ppp),
+  `engraving/imageprep.py` (ajustes por id de nodo en `doc["images"]`, tamaño por la matriz del mundo, el SVG lleva
+  las fotos tramadas; la foto y el diseño no cambian) y página «Imagen» (`image_page.py`, vista previa en un hilo).
+  Pruebas en `tests/test_engraving.py` y `tests/test_dither.py`.
 - `storage/` — **STORAGE MANAGER** (sin Qt; con COLLABORATION y CONTENT PROTECTION, diseño, auditoría y etapas en
   `docs/PHOOTFLOW_STORAGE_COLLABORATION_ARCHITECTURE.md`, decisiones D-01…D-12 en `docs/PHOOTFLOW_ARCHITECTURE_DECISIONS.md`:
   local primero, PhootFlow Cloud —Supabase— después; Drive pasará a `drive.file` con el token en DPAPI). Etapa S1 hecha:

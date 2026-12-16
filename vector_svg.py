@@ -346,9 +346,19 @@ def content_bbox(doc: dict):
     return box
 
 
+# unidades físicas del ancho/alto del SVG (el viewBox sigue en unidades de Vector, 96 por pulgada)
+PHYS_UNITS = {"px": 1.0, "mm": 25.4 / 96, "cm": 2.54 / 96, "in": 1 / 96, "pt": 72 / 96}
+
+
 def to_svg(doc: dict, artboard: int | None = 0, embed_images: bool = True, base_dir: str = "",
-           background: bool = False, outline_text: bool = False) -> str:
-    """SVG del documento. artboard = índice de la mesa que hace de lienzo; None = todo lo dibujado."""
+           background: bool = False, outline_text: bool = False, units: str = "px") -> str:
+    """SVG del documento. artboard = índice de la mesa que hace de lienzo; None = todo lo dibujado.
+
+    units: «px» (como siempre: width/height sin unidad) o «mm», «cm», «in», «pt»: width/height con la unidad
+    física, para que LightBurn, Inkscape o Illustrator lo abran a su tamaño real (sin unidad, unos suponen 96 ppp y
+    otros 72). El viewBox no cambia, así que la geometría es idéntica."""
+    if units not in PHYS_UNITS:
+        raise ValueError(f"unidad desconocida: {units!r}")
     if artboard is not None and 0 <= artboard < len(doc["artboards"]):
         ab = doc["artboards"][artboard]
         x, y, w, h = ab["x"], ab["y"], ab["w"], ab["h"]
@@ -358,7 +368,7 @@ def to_svg(doc: dict, artboard: int | None = 0, embed_images: bool = True, base_
         x, y, w, h = b[0], b[1], max(1.0, b[2] - b[0]), max(1.0, b[3] - b[1])
     out = ['<?xml version="1.0" encoding="UTF-8"?>',
            f'<svg xmlns="{SVG_NS}" xmlns:xlink="{XLINK}" xmlns:inkscape="{INKSCAPE}" version="1.1" '
-           f'width="{_num(w)}" height="{_num(h)}" viewBox="{_num(x)} {_num(y)} {_num(w)} {_num(h)}">',
+           f'width="{_size(w, units)}" height="{_size(h, units)}" viewBox="{_num(x)} {_num(y)} {_num(w)} {_num(h)}">',
            f"  <title>{escape(doc.get('name', ''))}</title>",
            "  <desc>PhootFlow Vector</desc>"]
     if ab is not None and background and ab.get("bg"):
@@ -380,9 +390,14 @@ def to_svg(doc: dict, artboard: int | None = 0, embed_images: bool = True, base_
     return "\n".join(out) + "\n"
 
 
+def _size(v: float, units: str) -> str:
+    return _num(v) if units == "px" else _num(v * PHYS_UNITS[units], 4) + units
+
+
 def export_svg(doc: dict, path: str, artboard: int | None = 0, embed_images: bool = True,
-               background: bool = False, outline_text: bool = False) -> str:
-    txt = to_svg(doc, artboard, embed_images, os.path.dirname(os.path.abspath(path)), background, outline_text)
+               background: bool = False, outline_text: bool = False, units: str = "px") -> str:
+    txt = to_svg(doc, artboard, embed_images, os.path.dirname(os.path.abspath(path)), background, outline_text,
+                 units)
     with open(path, "w", encoding="utf-8") as f:
         f.write(txt)
     return path

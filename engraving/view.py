@@ -1,0 +1,906 @@
+"""ENGRAVING STUDIO: la ventana del espacio (Qt). Lógica en engraving/model, products, imageprep y store.
+
+Hecha con el kit común de los workspaces (`workspaces.view_kit`: cabecera, navegación con «Panel» primero, páginas
+en tarjetas, una acción principal por página; las secciones `planned` del catálogo se ven con «Próximamente»):
+- Panel: pasos del trabajo con su estado real, notas y la lista de trabajos.
+- Pieza: plantilla de producto (incluidas y propias), forma, medidas reales en mm, esquinas, margen de la zona de
+  grabado y agujeros; se ajustan la mesa y la guía del diseño.
+- Diseño: crear el diseño en Vector a tamaño real, abrirlo en el Designer (la VectorView del Shell), importar SVG
+  o imágenes (copiadas: el original no se toca) o usar un .pfvector existente.
+- Imagen: foto → grabado (tramado a la resolución de la máquina y al tamaño real; engraving/image_page).
+- Exportar: SVG con medidas en mm para LightBurn y otros programas de láser (con las fotos ya tramadas).
+"""
+from __future__ import annotations
+
+import os
+import time
+
+from PySide6.QtCore import QPointF, QRectF, QSettings, QSize, Qt, QTimer
+from PySide6.QtGui import QColor, QKeySequence, QPainter, QPen, QShortcut
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog, QFormLayout, QHBoxLayout,
+                               QHeaderView, QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMenu,
+                               QMessageBox, QPlainTextEdit, QPushButton, QTableWidget, QTableWidgetItem, QToolButton,
+                               QVBoxLayout, QWidget)
+
+import flow_history as FH
+import icons as I
+import theme
+import ui as UI
+import workspaces.view_kit as VK
+from engraving import designer as ED
+from engraving import image_page as EIP
+from engraving import model as EM
+from engraving import products as PR
+from engraving import store as ES
+
+APP = "PhootFlow"
+TITLE = "ENGRAVING STUDIO"
+LINK_TEXT = {"none": "Este trabajo todavía no tiene diseño.", "ok": "",
+             "modified": "El diseño se ha cambiado fuera de este trabajo (en Vector).",
+             "missing": "No se encuentra el archivo del diseño (se movió o se borró)."}
+SECTIONS = ("panel", "piece", "design", "image", "export")
+
+
+def _btn(text: str, kind: str = "ghost", icon: str | None = None, tip: str = "") -> QPushButton:
+    return VK.button(text, kind, icon, tip)
+
+
+def _label(text: str, kind: str = "") -> QLabel:
+    lab = QLabel(text)
+    if kind:
+        lab.setObjectName(kind)
+    lab.setWordWrap(True)
+    return lab
+
+
+class PiecePreview(QWidget):
+    """Dibujo a escala de la pieza: contorno, zona de grabado (discontinua) y agujeros, con sus medidas."""
+
+    def __init__(self):
+        super().__init__()
+        self.p: dict | None = None
+        self.setMinimumSize(QSize(260, 200))
+
+    def set_piece(self, p: dict | None) -> None:
+        self.p = p
+        self.update()
+
+    def paintEvent(self, _e) -> None:
+        if not self.p:
+            return
+        g = QPainter(self)
+        g.setRenderHint(QPainter.Antialiasing)
+        w, h = PR.flat_size_mm(self.p)
+        pad = 28
+        s = min((self.width() - 2 * pad) / w, (self.height() - 2 * pad) / h)
+        ox, oy = (self.width() - w * s) / 2, (self.height() - h * s) / 2
+        r = QRectF(ox, oy, w * s, h * s)
+        g.setPen(QPen(QColor(PR.GUIDE_COLORS["piece"]), 1.4))
+        g.setBrush(QColor(255, 255, 255, 18))
+        if self.p["shape"] == "circle":
+            g.drawEllipse(r)
+        else:
+            rr = self.p["radius_mm"] * s
+            g.drawRoundedRect(r, rr, rr)
+        zx, zy, zw, zh = PR.zone_rect_mm(self.p)
+        if self.p["margin_mm"] > 0 and zw > 0 and zh > 0:
+            pen = QPen(QColor(PR.GUIDE_COLORS["zone"]), 1.0, Qt.DashLine)
+            g.setPen(pen)
+            g.setBrush(Qt.NoBrush)
+            z = QRectF(ox + zx * s, oy + zy * s, zw * s, zh * s)
+            if self.p["shape"] == "circle":
+                g.drawEllipse(z)
+            else:
+                zr = max(0.0, self.p["radius_mm"] - self.p["margin_mm"]) * s
+                g.drawRoundedRect(z, zr, zr)
+        g.setPen(QPen(QColor(PR.GUIDE_COLORS["hole"]), 1.2))
+        for hx, hy, hd in self.p["holes"]:
+            g.drawEllipse(QPointF(ox + hx * s, oy + hy * s), hd * s / 2, hd * s / 2)
+        g.setPen(QColor(theme.MUTED))
+        g.drawText(QRectF(ox, oy + h * s + 4, w * s, 18), Qt.AlignHCenter, f"{w:g} mm" if not PR.rotary(self.p)
+                   else f"{w:.1f} mm (perímetro de Ø {self.p['w_mm']:g})")
+        g.save()
+        g.translate(ox - 6, oy + h * s / 2)
+        g.rotate(-90)
+        g.drawText(QRectF(-60, -16, 120, 16), Qt.AlignHCenter, f"{h:g} mm")
+        g.restore()
+        g.end()
+
+
+class EngravingView(QWidget):
+    def __init__(self, cfg_dir: str, host=None):
+        super().__init__()
+        self.cfg = cfg_dir
+        self.host = host
+        self.qs = QSettings(APP, APP)
+        self.doc: dict | None = None
+        self.hist: FH.History | None = None
+        self._loading = False
+        self.save_timer = QTimer(self, singleShot=True, interval=1200, timeout=self.save_now)
+
+        v = QVBoxLayout(self)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.setSpacing(0)
+        self.frame = VK.WorkspaceFrame("engraving")
+        v.addWidget(self.frame)
+        self._topbar()
+        self.nav, self.pages = self.frame.nav, self.frame.pages
+        self.frame.add_page("panel", "Panel", "info", self._project_page())
+        self.frame.add_page("piece", "Pieza", "layers", self._piece_page())
+        self.frame.add_page("design", "Diseño", "pen", self._design_page())
+        self.image_page = EIP.ImagePage(self)
+        self.frame.add_page("image", "Imagen", "image", self.image_page)
+        self.frame.add_page("export", "Exportar", "save", self._export_page())
+        self.frame.add_planned()                           # materiales, máquina, preflight, lotes: «Próximamente»
+        self.designer = ED.DesignerPage()
+        self.designer.back.connect(self.close_designer)
+        self.designer.export_svg.connect(self.export_svg)
+        self.frame.add_hidden("designer", self.designer)   # fuera de la navegación: se entra al abrir el diseño
+        self.frame.pageChanged.connect(self._go)
+        for seq, fn in ((QKeySequence.Undo, self.undo), (QKeySequence.Redo, self.redo),
+                        (QKeySequence("Ctrl+Shift+Z"), self.redo), (QKeySequence.Save, self.save_version)):
+            QShortcut(seq, self, fn, context=Qt.WidgetWithChildrenShortcut)
+        self.frame.go("panel")
+        self._fill_templates()
+        self._refresh_all()
+        QTimer.singleShot(0, self._open_last)
+
+    # ------------------------------------------------------------------ construcción
+    def _topbar(self) -> None:
+        """Cabecera del kit: trabajos, nombre editable, estado de guardado, deshacer y rehacer."""
+        fr = self.frame
+        b = UI.icon_button("folder", "Trabajos: nuevo, abrir, duplicar, eliminar, versiones")
+        b.setPopupMode(QToolButton.InstantPopup)
+        m = QMenu(b)
+        m.addAction(I.icon("plus", 16), "Nuevo trabajo", self.new_project)
+        m.addAction(I.icon("open", 16), "Abrir un archivo de trabajo…", self.open_file)
+        m.addAction("Duplicar este trabajo", self.duplicate_project)
+        m.addSeparator()
+        m.addAction(I.icon("save", 16), "Guardar versión con nombre…  (Ctrl+S)", self.save_version)
+        m.addAction(I.icon("refresh", 16), "Volver a una versión…", self.open_versions)
+        m.addSeparator()
+        m.addAction(I.icon("trash", 16), "Eliminar este trabajo (a la papelera)", self.delete_project)
+        m.addAction("Recuperar un trabajo eliminado…", self.restore_deleted)
+        b.setMenu(m)
+        fr.header_left(b)
+        self.name = QLineEdit()
+        self.name.setObjectName("wsTitle")
+        self.name.setMinimumWidth(260)
+        self.name.setToolTip("Nombre del trabajo")
+        self.name.setPlaceholderText("Sin trabajo abierto")
+        self.name.editingFinished.connect(self._rename)
+        fr.header_left(self.name)
+        self.saved_lbl = _label("", "faint")
+        self.saved_lbl.setWordWrap(False)
+        fr.header_left(self.saved_lbl)
+        self.b_undo = UI.icon_button("undo", "Deshacer (Ctrl+Z)")
+        self.b_undo.clicked.connect(self.undo)
+        self.b_redo = UI.icon_button("redo", "Rehacer (Ctrl+Y)")
+        self.b_redo.clicked.connect(self.redo)
+        fr.header_right(self.b_undo)
+        fr.header_right(self.b_redo)
+
+    def _project_page(self) -> QWidget:
+        page = VK.Page("Engraving Studio", "El trabajo abierto: la pieza, en qué paso está y lo siguiente.")
+        self.p_page = page
+        self.p_title = page.h1
+        b_new = page.primary("  Nuevo trabajo", "plus")
+        b_new.clicked.connect(self.new_project)
+        main, side = page.row("Estado", "Trabajos", stretches=(3, 2))
+        self.steps_row = QHBoxLayout()
+        self.steps_row.setSpacing(6)
+        main.add(self.steps_row)
+        self.p_summary = _label("", "muted")
+        main.add(self.p_summary)
+        self.p_form = QWidget()
+        f = QFormLayout(self.p_form)
+        f.setContentsMargins(0, 12, 0, 0)
+        self.p_notes = QPlainTextEdit()
+        self.p_notes.setPlaceholderText("Cliente o pedido, cantidad, material previsto, observaciones de producción…")
+        self.p_notes.setMaximumHeight(150)
+        self.p_notes.textChanged.connect(self._set_notes)
+        f.addRow("Notas", self.p_notes)
+        main.add(self.p_form)
+        self.p_empty = VK.note("No hay ningún trabajo abierto. Un trabajo es una pieza (placa, llavero, vaso…) con "
+                               "sus medidas reales y su diseño: créalo y elige la pieza.", "empty")
+        main.add(self.p_empty)
+        main.lay.addStretch(1)
+        self.proj_list = QListWidget()
+        self.proj_list.setObjectName("list")
+        self.proj_list.itemDoubleClicked.connect(lambda it: self.open_project(it.data(Qt.UserRole)))
+        side.add(self.proj_list, 1)
+        row = QHBoxLayout()
+        b_open = _btn("Abrir", "ghost", "open")
+        b_open.clicked.connect(lambda: self.proj_list.currentItem() and
+                               self.open_project(self.proj_list.currentItem().data(Qt.UserRole)))
+        b_new2 = _btn("Nuevo", "ghost", "plus")
+        b_new2.clicked.connect(self.new_project)
+        row.addWidget(b_open)
+        row.addWidget(b_new2)
+        row.addStretch(1)
+        side.add(row)
+        return page
+
+    def _piece_page(self) -> QWidget:
+        page = VK.Page("Pieza", "Medidas habituales como punto de partida: mide tu pieza y corrígelas. La mesa del "
+                                "diseño y su guía se ajustan solas; el dibujo no se mueve.")
+        card, view_card = page.row("Medidas", "Vista a escala", stretches=(3, 2))
+        left = QVBoxLayout()
+        f = QFormLayout()
+        self.t_combo = QComboBox()
+        self.t_combo.activated.connect(lambda _: self._pick_template())
+        f.addRow("Plantilla", self.t_combo)
+        self.k_shape = QComboBox()
+        for k, n in PR.SHAPES.items():
+            self.k_shape.addItem(n, k)
+        self.k_shape.activated.connect(lambda _: self._piece_changed())
+        f.addRow("Forma", self.k_shape)
+
+        def spin(maxi=PR.MAX_MM, dec=2):
+            s = QDoubleSpinBox(decimals=dec, minimum=0.0, maximum=maxi, suffix=" mm")
+            s.setKeyboardTracking(False)
+            s.valueChanged.connect(lambda _: self._piece_changed())
+            return s
+
+        self.k_w, self.k_h, self.k_r, self.k_m = spin(), spin(), spin(500), spin(500)
+        self.lbl_w, self.lbl_h = QLabel("Ancho"), QLabel("Alto")
+        f.addRow(self.lbl_w, self.k_w)
+        f.addRow(self.lbl_h, self.k_h)
+        self.lbl_r = QLabel("Radio de las esquinas")
+        f.addRow(self.lbl_r, self.k_r)
+        f.addRow("Margen de la zona de grabado", self.k_m)
+        left.addLayout(f)
+        left.addWidget(_label("Agujeros (x e y desde la esquina superior izquierda, Ø)", "muted"))
+        self.holes = QTableWidget(0, 3)
+        self.holes.setHorizontalHeaderLabels(["x (mm)", "y (mm)", "Ø (mm)"])
+        self.holes.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+        self.holes.verticalHeader().hide()
+        self.holes.setMaximumHeight(130)
+        self.holes.itemChanged.connect(lambda _: self._piece_changed())
+        left.addWidget(self.holes)
+        row = QHBoxLayout()
+        b_add = _btn("Añadir agujero", "ghost", "plus")
+        b_add.clicked.connect(self._add_hole)
+        b_del = _btn("Quitar", "ghost", "trash")
+        b_del.clicked.connect(self._del_hole)
+        self.b_save_tpl = _btn("Guardar como plantilla propia…", "ghost", "save")
+        self.b_save_tpl.clicked.connect(self._save_template)
+        self.b_del_tpl = _btn("Borrar plantilla propia", "ghost", "trash")
+        self.b_del_tpl.clicked.connect(self._delete_template)
+        for b in (b_add, b_del):
+            row.addWidget(b)
+        row.addStretch(1)
+        row.addWidget(self.b_save_tpl)
+        row.addWidget(self.b_del_tpl)
+        left.addLayout(row)
+        self.k_note = _label("", "muted")
+        left.addWidget(self.k_note)
+        card.add(left)
+        self.preview = PiecePreview()
+        view_card.add(self.preview, 1)
+        return page
+
+    def _design_page(self) -> QWidget:
+        page = VK.Page("Diseño", "El diseño es un documento de Vector a tamaño real: texto, formas, logotipos, capas, "
+                                 "alinear y distribuir, simetría y trazados, con las herramientas de Vector. Arrastra "
+                                 "SVG o imágenes al lienzo, o impórtalos desde aquí (la imagen se copia al trabajo).")
+        self.b_main = page.primary("  Crear el diseño", "plus")
+        self.b_main.clicked.connect(self._design_main)
+        self.b_import = page.ghost("  Importar SVG o imagen…", "open")
+        self.b_import.clicked.connect(self.import_file)
+        card = page.card("Archivo del diseño")
+        self.d_state = _label("", "")
+        card.add(self.d_state)
+        self.d_link = VK.note("", "warn")
+        card.add(self.d_link)
+        self.d_file = VK.note("", "faint")
+        card.add(self.d_file)
+        row = QHBoxLayout()
+        self.b_use = _btn("Usar un .pfvector existente…", "ghost")
+        self.b_use.clicked.connect(self.use_existing)
+        self.b_accept = _btn("Aceptar el cambio", "ghost")
+        self.b_accept.clicked.connect(self._accept_change)
+        self.b_relink = _btn("Buscar el archivo…", "ghost")
+        self.b_relink.clicked.connect(self._relink)
+        for b in (self.b_use, self.b_accept, self.b_relink):
+            row.addWidget(b)
+        row.addStretch(1)
+        card.add(row)
+        return page
+
+    def _design_main(self) -> None:
+        """La acción principal de «Diseño»: crearlo si no hay; si lo hay, abrirlo en el Designer."""
+        if self.doc and EM.design_status(self.doc) == "none":
+            self.create_design()
+        else:
+            self.open_design()
+
+    def _export_page(self) -> QWidget:
+        page = VK.Page("Exportar", "SVG a tamaño real (ancho y alto en mm), sin la guía de la pieza: lo abren "
+                                   "LightBurn, Inkscape e Illustrator a su medida exacta. Las fotos preparadas en "
+                                   "«Imagen» van ya tramadas a su resolución. Material, operaciones, perfil de "
+                                   "máquina, preflight y G-code para láser de diodo GRBL llegan en las fases "
+                                   "siguientes.")
+        self.b_export = page.primary("  Exportar SVG a tamaño real…", "save")
+        self.b_export.clicked.connect(self.export_svg)
+        opts = page.card("Opciones")
+        self.x_outline = QCheckBox("Convertir el texto en contornos (recomendado: la máquina no tiene tus fuentes)")
+        self.x_outline.setChecked(True)
+        opts.add(self.x_outline)
+        done = page.card("Exportaciones de este trabajo", stretch=1)
+        self.x_list = QListWidget()
+        self.x_list.setObjectName("list")
+        self.x_list.setMinimumHeight(180)
+        done.add(self.x_list, 1)
+        return page
+
+    # ------------------------------------------------------------------ navegación
+    def _go(self, key: str) -> None:
+        if key == "designer":
+            return
+        if self.designer.view is not None:
+            self.close_designer(go=False)
+        if key == "panel":
+            self._fill_projects()
+        elif key == "image":
+            self.image_page.refresh()
+
+    def show_section(self, key: str) -> None:
+        self.frame.go({"project": "panel"}.get(key, key))
+
+    # ------------------------------------------------------------------ trabajos
+    def _open_last(self) -> None:
+        if self.doc is not None:
+            return
+        last = self.qs.value("engraving/last", "")
+        if last in {p["id"] for p in ES.list_projects(self.cfg)}:
+            self.open_project(last)
+        else:
+            self._fill_projects()
+
+    def _set_doc(self, doc: dict | None) -> None:
+        self.doc = doc
+        self.hist = FH.History(doc) if doc is not None else None
+        if doc is not None:
+            self.qs.setValue("engraving/last", doc["id"])
+        self._refresh_all()
+
+    def _pdir(self) -> str:
+        return ES.project_dir(self.cfg, self.doc["id"])
+
+    def new_project(self) -> None:
+        self.save_now()
+        name, ok = QInputDialog.getText(self, "Nuevo trabajo", "Nombre del trabajo:", text="Trabajo sin título")
+        if not ok:
+            return
+        doc = EM.new_project(name.strip() or "Trabajo sin título", self.t_combo.currentData() or PR.DEFAULT,
+                             self.cfg)
+        ES.save(self.cfg, doc)
+        self._set_doc(doc)
+        self.show_section("piece")
+
+    def open_project(self, pid: str) -> None:
+        if not pid:
+            return
+        self.save_now()
+        try:
+            doc = ES.load(self.cfg, pid)
+        except (OSError, ValueError) as e:
+            QMessageBox.warning(self, TITLE, f"No se pudo abrir el trabajo:\n{e}")
+            return
+        rec = ES.recovery(self.cfg, pid)
+        if rec is not None:
+            r = QMessageBox.question(self, TITLE, "Este trabajo tiene cambios que no se llegaron a guardar "
+                                     "(PhootFlow se cerró antes). ¿Recuperarlos?")
+            if r == QMessageBox.Yes:
+                doc = rec
+            ES.discard_recovery(self.cfg, pid)
+        self._set_doc(doc)
+        if rec is not None and doc is rec:
+            self._changed("Recuperar cambios")
+
+    def open_path(self, path: str) -> bool:
+        """Abrir un .pfengrave de fuera: entra en la biblioteca (con otro id si ya hay uno igual)."""
+        try:
+            doc = ES.STORE.import_file(self.cfg, path)
+        except (OSError, ValueError) as e:
+            QMessageBox.warning(self, TITLE, f"No se pudo abrir el archivo:\n{e}")
+            return False
+        self.open_project(doc["id"])
+        return True
+
+    def open_file(self) -> None:
+        p, _ = QFileDialog.getOpenFileName(self, "Abrir trabajo", "", f"Trabajos de grabado (*{EM.EXT})")
+        if p:
+            self.open_path(p)
+
+    def duplicate_project(self) -> None:
+        if not self.doc:
+            return
+        self.save_now()
+        self._set_doc(ES.duplicate(self.cfg, self.doc))
+
+    def delete_project(self) -> None:
+        if not self.doc:
+            return
+        r = QMessageBox.question(self, TITLE, f"¿Mover «{self.doc['name']}» a la papelera de ENGRAVING STUDIO? Se "
+                                 "puede recuperar desde el menú de trabajos (con su diseño). Los archivos enlazados "
+                                 "desde fuera del trabajo no se tocan.")
+        if r != QMessageBox.Yes:
+            return
+        self.save_timer.stop()
+        ES.save(self.cfg, self.doc, version=False)
+        ES.delete(self.cfg, self.doc["id"])
+        self.qs.remove("engraving/last")
+        self._set_doc(None)
+        self.show_section("project")
+
+    def restore_deleted(self) -> None:
+        items = ES.deleted_projects(self.cfg)
+        if not items:
+            QMessageBox.information(self, TITLE, "La papelera de ENGRAVING STUDIO está vacía.")
+            return
+        names = [f"{r['name']}  ·  {time.strftime('%d/%m/%Y %H:%M', time.localtime(r['deleted']))}" for r in items]
+        choice, ok = QInputDialog.getItem(self, "Recuperar trabajo", "Trabajo eliminado:", names, 0, False)
+        if not ok:
+            return
+        r = items[names.index(choice)]
+        try:
+            ES.restore_deleted(self.cfg, r["folder"])
+        except (OSError, ValueError) as e:
+            QMessageBox.warning(self, TITLE, str(e))
+            return
+        self.open_project(r["id"])
+
+    def save_version(self) -> None:
+        if not self.doc:
+            return
+        label, ok = QInputDialog.getText(self, "Guardar versión", "Nombre de la versión:")
+        if ok:
+            self.save_now()
+            ES.snapshot(self.cfg, self.doc, label.strip())
+            self.saved_lbl.setText("Versión guardada")
+
+    def open_versions(self) -> None:
+        if not self.doc:
+            return
+        vs = ES.versions(self.cfg, self.doc["id"])
+        if not vs:
+            QMessageBox.information(self, TITLE, "Este trabajo todavía no tiene versiones guardadas.")
+            return
+        names = [time.strftime("%d/%m/%Y %H:%M", time.localtime(x["when"])) + (f"  ·  {x['label']}" if x["label"]
+                                                                                 else "") for x in vs]
+        choice, ok = QInputDialog.getItem(self, "Volver a una versión", "Versión:", names, 0, False)
+        if not ok:
+            return
+        self.save_now()
+        ES.snapshot(self.cfg, self.doc, "Antes de volver a una versión")
+        doc = ES.restore_version(vs[names.index(choice)]["path"])
+        doc["id"] = self.doc["id"]
+        self.doc.clear()
+        self.doc.update(doc)
+        self._changed("Volver a una versión")
+        self._refresh_all()
+
+    # ------------------------------------------------------------------ cambios, deshacer, guardar
+    def _changed(self, label: str, key: str | None = None) -> None:
+        if self.doc is None or self.hist is None:
+            return
+        if self.hist.commit(self.doc, label, key):
+            self.saved_lbl.setText("Cambios sin guardar…")
+            self.save_timer.start()
+        self._refresh_actions()
+
+    def undo(self) -> None:
+        self._swap(self.hist.undo() if self.hist else None)
+
+    def redo(self) -> None:
+        self._swap(self.hist.redo() if self.hist else None)
+
+    def _swap(self, doc: dict | None) -> None:
+        if doc is None:
+            return
+        piece_before = dict(self.doc["product"])
+        self.doc.clear()
+        self.doc.update(EM.normalize(doc))
+        if self.doc["product"] != piece_before and EM.design_status(self.doc) in ("ok", "modified"):
+            EM.set_product(self.doc, self.doc["product"])   # la mesa del diseño sigue a la pieza
+        self.save_timer.start()
+        self._refresh_all()
+
+    def save_now(self) -> None:
+        self.save_timer.stop()
+        if self.doc is None or self.hist is None or not self.hist.dirty():
+            return
+        try:
+            ES.save(self.cfg, self.doc)
+            self.hist.mark_saved()
+            self.saved_lbl.setText("Guardado " + time.strftime("%H:%M"))
+        except OSError as e:
+            ES.autosave(self.cfg, self.doc)
+            self.saved_lbl.setText(f"No se pudo guardar: {e}")
+
+    def shutdown(self) -> None:
+        if self.designer.view is not None:
+            self.close_designer(go=False)
+        self.save_now()
+
+    def _rename(self) -> None:
+        if self.doc and self.name.text().strip() and self.name.text().strip() != self.doc["name"]:
+            self.doc["name"] = self.name.text().strip()[:120]
+            self._changed("Renombrar")
+            self._refresh_project()
+
+    def _set_notes(self) -> None:
+        if self._loading or not self.doc or self.doc["notes"] == self.p_notes.toPlainText():
+            return
+        self.doc["notes"] = self.p_notes.toPlainText()
+        self._changed("Notas", key="notes")
+
+    # ------------------------------------------------------------------ pieza
+    def _fill_templates(self, select: str | None = None) -> None:
+        self.t_combo.blockSignals(True)
+        self.t_combo.clear()
+        group = None
+        for t in PR.all_templates(self.cfg):
+            if t["group"] != group:
+                group = t["group"]
+                self.t_combo.addItem(f"— {group} —")
+                self.t_combo.model().item(self.t_combo.count() - 1).setEnabled(False)
+            self.t_combo.addItem(t["name"] + ("  (propia)" if t.get("user") else ""), t["id"])
+        i = self.t_combo.findData(select or (self.doc["product"]["id"] if self.doc else PR.DEFAULT))
+        self.t_combo.setCurrentIndex(max(0, i))
+        self.t_combo.blockSignals(False)
+
+    def _template(self, tid: str) -> dict | None:
+        return next((t for t in PR.all_templates(self.cfg) if t["id"] == tid), None)
+
+    def _pick_template(self) -> None:
+        t = self._template(self.t_combo.currentData())
+        if not self.doc or t is None:
+            return
+        self._apply_piece(t, "Cambiar de pieza")
+
+    def _piece_from_form(self) -> dict:
+        holes = []
+        for r in range(self.holes.rowCount()):
+            try:
+                holes.append([float(self.holes.item(r, c).text().replace(",", ".")) for c in range(3)])
+            except (AttributeError, ValueError):
+                continue
+        return dict(self.doc["product"], shape=self.k_shape.currentData(), w_mm=self.k_w.value(),
+                    h_mm=self.k_h.value(), radius_mm=self.k_r.value(), margin_mm=self.k_m.value(), holes=holes)
+
+    def _piece_changed(self) -> None:
+        if self._loading or not self.doc:
+            return
+        self._apply_piece(self._piece_from_form(), "Medidas de la pieza", key="piece")
+
+    def _apply_piece(self, p: dict, label: str, key: str | None = None) -> None:
+        new = PR.normalize(p)
+        if new == self.doc["product"]:
+            return
+        try:
+            EM.set_product(self.doc, new)
+        except (OSError, ValueError) as e:
+            QMessageBox.warning(self, TITLE, f"No se pudo ajustar el diseño a la pieza:\n{e}")
+            self.doc["product"] = new
+        self._changed(label, key)
+        self._load_piece()
+        self._refresh_project()
+
+    def _add_hole(self) -> None:
+        if not self.doc:
+            return
+        w, h = PR.flat_size_mm(self.doc["product"])
+        p = self.doc["product"]
+        self._apply_piece(dict(p, holes=p["holes"] + [[round(min(6.0, w / 2), 2), round(h / 2, 2), 4.0]]),
+                          "Añadir agujero")
+
+    def _del_hole(self) -> None:
+        r = self.holes.currentRow()
+        if not self.doc or r < 0 or r >= len(self.doc["product"]["holes"]):
+            return
+        p = self.doc["product"]
+        self._apply_piece(dict(p, holes=[x for i, x in enumerate(p["holes"]) if i != r]), "Quitar agujero")
+
+    def _save_template(self) -> None:
+        if not self.doc:
+            return
+        name, ok = QInputDialog.getText(self, "Plantilla propia", "Nombre de la plantilla:",
+                                        text=self.doc["product"]["name"])
+        if not ok or not name.strip():
+            return
+        t = PR.save_user_template(self.cfg, self.doc["product"], name.strip())
+        self.doc["product"]["id"], self.doc["product"]["name"] = t["id"], t["name"]
+        self._changed("Guardar plantilla")
+        self._fill_templates(t["id"])
+        self._load_piece()
+
+    def _delete_template(self) -> None:
+        tid = self.t_combo.currentData()
+        t = self._template(tid) if tid else None
+        if not t or not t.get("user"):
+            return
+        if QMessageBox.question(self, TITLE, f"¿Borrar la plantilla propia «{t['name']}»? Los trabajos que la usan "
+                                "conservan sus medidas.") != QMessageBox.Yes:
+            return
+        PR.delete_user_template(self.cfg, tid)
+        self._fill_templates()
+        self._load_piece()
+
+    def _load_piece(self) -> None:
+        has = self.doc is not None
+        for w in (self.t_combo, self.k_shape, self.k_w, self.k_h, self.k_r, self.k_m, self.holes):
+            w.setEnabled(has)
+        self.b_save_tpl.setEnabled(has)
+        if not has:
+            self.preview.set_piece(None)
+            return
+        self._loading = True
+        p = self.doc["product"]
+        i = self.t_combo.findData(p["id"])
+        if i >= 0:
+            self.t_combo.setCurrentIndex(i)
+        t = self._template(p["id"])
+        self.b_del_tpl.setVisible(bool(t and t.get("user")))
+        self.k_shape.setCurrentIndex(max(0, self.k_shape.findData(p["shape"])))
+        cyl, circ = p["shape"] == "cylinder", p["shape"] == "circle"
+        self.lbl_w.setText("Diámetro" if (cyl or circ) else "Ancho")
+        self.lbl_h.setText("Alto de la zona de grabado" if cyl else "Alto")
+        self.k_h.setVisible(not circ)
+        self.lbl_h.setVisible(not circ)
+        self.k_r.setVisible(p["shape"] == "rect")
+        self.lbl_r.setVisible(p["shape"] == "rect")
+        self.k_w.setValue(p["w_mm"])
+        self.k_h.setValue(p["h_mm"])
+        self.k_r.setValue(p["radius_mm"])
+        self.k_m.setValue(p["margin_mm"])
+        self.holes.blockSignals(True)
+        self.holes.setRowCount(len(p["holes"]))
+        for r, hole in enumerate(p["holes"]):
+            for c, val in enumerate(hole):
+                self.holes.setItem(r, c, QTableWidgetItem(f"{val:g}"))
+        self.holes.blockSignals(False)
+        note = p["note"]
+        if cyl:
+            note = (note + " " if note else "") + (f"Se diseña desarrollado: {PR.flat_size_mm(p)[0]:.1f} mm de "
+                                                  "perímetro. Hace falta rotativo en la máquina.")
+        self.k_note.setText(note)
+        self.preview.set_piece(p)
+        self._loading = False
+
+    # ------------------------------------------------------------------ diseño
+    def create_design(self) -> None:
+        if not self.doc:
+            return
+        try:
+            EM.create_design(self.doc, self._pdir())
+        except (OSError, ValueError) as e:
+            QMessageBox.warning(self, TITLE, f"No se pudo crear el diseño:\n{e}")
+            return
+        self._changed("Crear diseño")
+        self.save_now()
+        self._refresh_design()
+        self.open_design()
+
+    def import_file(self) -> None:
+        if not self.doc:
+            return
+        exts = " ".join("*" + e for e in EM.IMPORT_EXT)
+        p, _ = QFileDialog.getOpenFileName(self, "Importar al diseño", "", f"SVG e imágenes ({exts})")
+        if not p:
+            return
+        if self.designer.view is not None:
+            self.close_designer(go=False)
+        try:
+            r = EM.import_into_design(self.doc, self._pdir(), p)
+        except (OSError, ValueError, SyntaxError) as e:
+            QMessageBox.warning(self, TITLE, f"No se pudo importar:\n{e}")
+            return
+        self._changed("Importar al diseño")
+        self.save_now()
+        msg = f"Importado en la capa «{', '.join(r['layers'])}»"
+        if r["size_mm"]:
+            msg += f" · {r['size_mm'][0]:.1f} × {r['size_mm'][1]:.1f} mm"
+        if r["fitted"]:
+            msg += " (ajustado a la zona de grabado: la imagen no traía su tamaño real o no cabía)"
+        self.saved_lbl.setText(msg)
+        self._refresh_design()
+
+    def use_existing(self) -> None:
+        if not self.doc:
+            return
+        p, _ = QFileDialog.getOpenFileName(self, "Usar un diseño de Vector", "", "PhootFlow Vector (*.pfvector)")
+        if not p:
+            return
+        try:
+            EM.set_design_file(self.doc, p)
+            EM.set_product(self.doc, self.doc["product"])   # mesa y guía de la pieza en ese documento
+        except (OSError, ValueError) as e:
+            QMessageBox.warning(self, TITLE, str(e))
+            return
+        self._changed("Usar un diseño existente")
+        self._refresh_design()
+
+    def open_design(self) -> bool:
+        if not self.doc or EM.design_status(self.doc) not in ("ok", "modified"):
+            return False
+        borrow = getattr(self.host, "borrow_view", None)
+        view = borrow("vector", self) if borrow else None
+        if view is None:
+            return False   # sin Shell (pruebas) o sin Vector
+        self.save_now()
+        if not view.open_path(EM.design_path(self.doc)):
+            self.host.return_views()
+            return False
+        self.designer.attach(view, self.doc)
+        self.frame.go("designer")
+        return True
+
+    def release_view(self, env: str, view) -> None:
+        """El Shell recoge la vista prestada (al cambiar de entorno o con «Volver al trabajo»)."""
+        if self.designer.view is view:
+            view.save_now()
+            self.designer.detach()
+            self._after_design()
+
+    def close_designer(self, go: bool = True) -> None:
+        if self.designer.view is not None and hasattr(self.host, "return_views"):
+            self.host.return_views()
+        elif self.designer.view is not None:
+            self.designer.view.save_now()
+            self.designer.detach()
+            self._after_design()
+        if go:
+            self.show_section("design")
+
+    def _after_design(self) -> None:
+        if self.doc and self.doc.get("design"):
+            EM.accept_change(self.doc)   # lo cambiado en el Designer no es «archivo cambiado fuera»
+            self._changed("Editar diseño", key="edit-design")
+            self._refresh_design()
+
+    def _accept_change(self) -> None:
+        if self.doc:
+            EM.accept_change(self.doc)
+            self._changed("Aceptar cambio del diseño")
+            self._refresh_design()
+
+    def _relink(self) -> None:
+        if not self.doc or not self.doc.get("design"):
+            return
+        p, _ = QFileDialog.getOpenFileName(self, "Buscar el diseño", "", "PhootFlow Vector (*.pfvector)")
+        if p:
+            try:
+                EM.relink(self.doc, p)
+            except ValueError as e:
+                QMessageBox.warning(self, TITLE, str(e))
+                return
+            self._changed("Volver a enlazar")
+            self._refresh_design()
+
+    # ------------------------------------------------------------------ exportar
+    def export_svg(self) -> None:
+        if not self.doc or EM.design_status(self.doc) == "none":
+            QMessageBox.information(self, TITLE, "Primero crea el diseño del trabajo.")
+            return
+        if self.designer.view is not None:
+            self.designer.view.save_now()
+            EM.accept_change(self.doc)
+        last = self.qs.value("engraving/export_dir", os.path.expanduser("~"))
+        base = EM._safe_name(self.doc["name"]) + ".svg"
+        p, _ = QFileDialog.getSaveFileName(self, "Exportar SVG a tamaño real", os.path.join(last, base), "SVG (*.svg)")
+        if not p:
+            return
+        try:
+            rec = EM.export_svg(self.doc, p, outline_text=self.x_outline.isChecked())
+        except (OSError, ValueError) as e:
+            QMessageBox.warning(self, TITLE, f"No se pudo exportar:\n{e}")
+            return
+        self.qs.setValue("engraving/export_dir", os.path.dirname(p))
+        self._changed("Exportar SVG")
+        self.save_now()
+        self.saved_lbl.setText(f"SVG exportado · {rec['size_mm'][0]:g} × {rec['size_mm'][1]:g} mm")
+        self._refresh_exports()
+        self._refresh_project()
+
+    # ------------------------------------------------------------------ refrescar
+    def _refresh_all(self) -> None:
+        has = self.doc is not None
+        self.name.setEnabled(has)
+        self.name.setText(self.doc["name"] if has else "")
+        if not has:
+            self.saved_lbl.setText("")
+        for key in SECTIONS[1:]:
+            self.frame.set_enabled(key, has)
+        self._loading = True
+        if has and self.p_notes.toPlainText() != self.doc["notes"]:
+            self.p_notes.setPlainText(self.doc["notes"])
+        self._loading = False
+        self._refresh_project()
+        self._load_piece()
+        self._refresh_design()
+        self._refresh_exports()
+        self._fill_projects()
+        if self.frame.current() == "image":
+            self.image_page.refresh()
+        self._refresh_actions()
+
+    def _refresh_actions(self) -> None:
+        self.b_undo.setEnabled(bool(self.hist and self.hist.can_undo()))
+        self.b_redo.setEnabled(bool(self.hist and self.hist.can_redo()))
+        if self.hist:
+            self.b_undo.setToolTip("Deshacer " + self.hist.next_undo().lower() + " (Ctrl+Z)")
+            self.b_redo.setToolTip("Rehacer " + self.hist.next_redo().lower() + " (Ctrl+Y)")
+
+    def _refresh_project(self) -> None:
+        has = self.doc is not None
+        self.p_form.setVisible(has)
+        self.p_empty.setVisible(not has)
+        VK.clear_layout(self.steps_row)
+        if not has:
+            self.p_title.setText("Engraving Studio")
+            self.p_summary.setText("")
+            return
+        self.p_title.setText(self.doc["name"])
+        go = {"design": "design", "image": "image", "export": "export"}
+        for i, step in enumerate(EM.pipeline(self.doc)):
+            if i:
+                self.steps_row.addWidget(_label("›", "stepLine"))
+            b = QPushButton(("✓ " if step["state"] == "done" else "") + step["label"])
+            b.setObjectName({"done": "stepDone", "next": "stepNext"}.get(step["state"], "step"))
+            b.setEnabled(step["state"] != "unavailable")
+            b.setToolTip(step["detail"] if step["state"] != "unavailable"
+                         else "Todavía no está en esta versión de ENGRAVING STUDIO")
+            if step["key"] in go:
+                b.clicked.connect(lambda _=False, k=go[step["key"]]: self.show_section(k))
+            self.steps_row.addWidget(b)
+        self.steps_row.addStretch(1)
+        s = EM.summary(self.doc)
+        parts = [f"{s['product']}: {s['size']}"]
+        if s["design"] in ("modified", "missing"):
+            parts.append("⚠ " + LINK_TEXT[s["design"]])
+        if s["exports"]:
+            parts.append(f"{s['exports']} exportación(es)")
+        self.p_summary.setText("  ·  ".join(parts))
+
+    def _fill_projects(self) -> None:
+        self.proj_list.clear()
+        for p in ES.list_projects(self.cfg):
+            when = time.strftime("%d/%m/%Y", time.localtime(p["modified"]))
+            it = QListWidgetItem(f"{p['name']}\n{p['product']} · {when}")
+            it.setData(Qt.UserRole, p["id"])
+            if self.doc and p["id"] == self.doc["id"]:
+                f = it.font()
+                f.setBold(True)
+                it.setFont(f)
+            self.proj_list.addItem(it)
+
+    def _refresh_design(self) -> None:
+        has = self.doc is not None
+        st = EM.design_status(self.doc) if has else "none"
+        self.b_main.setText("  Crear el diseño" if st == "none" else "  Abrir en el Designer")
+        self.b_main.setIcon(I.icon("plus" if st == "none" else "pen", 16))
+        self.b_main.setEnabled(has and st != "missing")
+        self.b_import.setEnabled(has and st != "missing")
+        self.b_use.setEnabled(has)
+        self.b_accept.setVisible(st == "modified")
+        self.b_relink.setVisible(st == "missing")
+        self.d_state.setText("" if not has else (f"Pieza: {self.doc['product']['name']} · "
+                                                 f"{PR.describe(self.doc['product'])}"))
+        self.d_link.setText(LINK_TEXT[st] if has else "")
+        self.d_file.setText(EM.design_path(self.doc) or "" if has else "")
+        self.b_export.setEnabled(st in ("ok", "modified"))
+        self._refresh_project()
+
+    def _refresh_exports(self) -> None:
+        self.x_list.clear()
+        for e in reversed(self.doc["exports"] if self.doc else []):
+            when = time.strftime("%d/%m/%Y %H:%M", time.localtime(e.get("when", 0)))
+            size = e.get("size_mm") or ["?", "?"]
+            it = QListWidgetItem(f"{os.path.basename(e.get('path', ''))}  ·  {e.get('format', '').upper()}  ·  "
+                                 f"{size[0]:g} × {size[1]:g} mm  ·  {when}")
+            it.setToolTip(e.get("path", ""))
+            self.x_list.addItem(it)
+

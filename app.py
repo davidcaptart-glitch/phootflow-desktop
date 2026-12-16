@@ -3798,6 +3798,33 @@ def selftest() -> int:
         sh._entitlements = lambda: EN.Entitlements(None)
         sh.apply_rights()
         assert not any(b.property("locked") for b in sh.env_btn.values())
+        # ENGRAVING STUDIO: pieza a tamaño real, diseño en la VectorView prestada y SVG con medidas en mm
+        import engraving.model as EGM
+        import engraving.store as EGS
+        sh.switch("ws:engraving")
+        ev = sh.stack.currentWidget()
+        assert sh.env == "ws:engraving" and ev is sh._ws_views()["ws:engraving"]
+        ev.cfg = os.path.join(d, "cfg")
+        ev.qs = QSettings(os.path.join(d, "engraving.ini"), QSettings.IniFormat)
+        ejob = EGM.new_project("Llavero de prueba", "llavero_rect")
+        EGS.save(ev.cfg, ejob)
+        ev.open_project(ejob["id"])
+        ev.create_design()
+        assert ev.designer.view is sh.vector and sh.stack.indexOf(sh.vector) < 0
+        ev.close_designer()
+        assert sh.stack.indexOf(sh.vector) >= 0 and ev.designer.view is None
+        Image.fromarray(np.tile(np.linspace(0, 255, 200).astype(np.uint8), (100, 1))).save(
+            os.path.join(d, "grabar.png"), dpi=(254, 254))   # 20 × 10 mm: foto → grabado con el motor común
+        EGM.import_into_design(ev.doc, ev._pdir(), os.path.join(d, "grabar.png"))
+        ev.show_section("image")
+        ev.image_page.refresh()
+        ev.image_page._apply_preset()
+        ev.image_page.compute_now()
+        assert ev.image_page.result.px == (200, 100) and 0.4 < ev.image_page.result.coverage < 0.6
+        erec = EGM.export_svg(ev.doc, os.path.join(d, "llavero.svg"))
+        assert erec["images"][0]["px"] == [200, 100]
+        with open(os.path.join(d, "llavero.svg"), encoding="utf-8") as f:
+            assert 'width="50mm" height="30mm"' in f.read()
         # CELEBRATION STUDIO: con EVENTS sin el complemento no entra; con todo, boda del perfil, persona menor sin
         # quién firma (no cuenta), caras que no se pueden encender, guardar y deshacer
         import celebration.model as CLM
