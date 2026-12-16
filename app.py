@@ -2971,7 +2971,20 @@ class Shell(QMainWindow):
         root = QWidget()
         root.setObjectName("root")
         self.setCentralWidget(root)
-        v = QVBoxLayout(root)
+        # carril de módulos a la izquierda (shell_rail: logos de cada módulo, Academy y Exportar), como Affinity
+        from shell_rail import ModuleRail
+        hroot = QHBoxLayout(root)
+        hroot.setContentsMargins(0, 0, 0, 0)
+        hroot.setSpacing(0)
+        self.rail = ModuleRail(E.asset("mark.png"))
+        self.rail.set_academy_icon(I.icon("academy", 22))
+        self.rail.set_export_icon(I.icon("export", 22))
+        self.rail.academy.connect(self.open_academy)
+        self.rail.export_clicked.connect(self.export_current)
+        hroot.addWidget(self.rail)
+        col = QWidget()
+        hroot.addWidget(col, 1)
+        v = QVBoxLayout(col)
         v.setContentsMargins(0, 0, 0, 0)
         v.setSpacing(0)
 
@@ -2981,12 +2994,8 @@ class Shell(QMainWindow):
         head.setFixedHeight(48)
         hh = QHBoxLayout(head)
         hh.setContentsMargins(16, 6, 18, 6)
-        mark = QLabel()
-        mark.setPixmap(QPixmap(E.asset("mark.png")).scaledToHeight(24, Qt.SmoothTransformation))
-        word = QLabel()
+        word = QLabel()  # la P va arriba del carril; aquí, solo el nombre
         word.setPixmap(QPixmap(E.asset("wordmark.png")).scaledToHeight(15, Qt.SmoothTransformation))
-        hh.addWidget(mark)
-        hh.addSpacing(8)
         hh.addWidget(word)
         hh.addSpacing(18)
         self.folder_lbl = QLabel("")  # (compatibilidad: el nombre se ve en el chip de la carpeta)
@@ -2996,11 +3005,6 @@ class Shell(QMainWindow):
         self.b_folder.clicked.connect(self.open_folder)
         hh.addWidget(self.b_folder)
         hh.addStretch(1)
-        pill = QFrame()
-        pill.setObjectName("modulePill")
-        ph = QHBoxLayout(pill)
-        ph.setContentsMargins(3, 3, 3, 3)
-        ph.setSpacing(2)
         self.env_btn = {}
         group = self.env_group = QButtonGroup(self)
         for key, text, ic, tip in ((ENV_EVENTS, "Events", "events", "Edición automática de sesiones completas"),
@@ -3012,20 +3016,11 @@ class Shell(QMainWindow):
                                                               "presentaciones, moodboards e imprenta"),
                                    (ENV_FASHION, "Fashion", "fashion", "Diseño de prendas: catálogo, patrones y "
                                                                        "visor 3D")):
-            b = button("  " + text, "pill", tip + " (Ctrl+Tab)")
-            b.setCheckable(True)
-            b.setIcon(I.icon(ic, 16))
+            b = self.rail.add_module(key, text, tip + " (Ctrl+Tab)")  # con el logo del módulo (brand_icons)
             b.clicked.connect(lambda _, k=key: self.switch(k))
             group.addButton(b)
-            ph.addWidget(b)
             self.env_btn[key] = b
-        hh.addWidget(pill)
-        hh.addSpacing(6)
         hh.addWidget(self._workspace_button())
-        b_acad = button("  Academy", "chip", "Aprende una técnica y hazla en PhootFlow: tutoriales y guías")
-        b_acad.setIcon(I.icon("academy", 16))
-        b_acad.clicked.connect(self.open_academy)
-        hh.addWidget(b_acad)
         hh.addStretch(1)
         b_cmd = UI.icon_button("search", "Buscar una acción (Ctrl+K)")
         b_cmd.clicked.connect(self.command_palette)
@@ -3041,6 +3036,7 @@ class Shell(QMainWindow):
         self.a_autosave = menu.addAction("Autoguardado (cada decisión se guarda al momento)")
         self.a_autosave.setCheckable(True)
         self.a_autosave.toggled.connect(lambda on: self.events.set_autosave(on))
+        self._start_menu(menu.addMenu(I.icon("open", 16), "Pantalla al abrir PhootFlow"))
         menu.addSeparator()
         menu.addAction(I.icon("key", 16), "Licencia…", lambda: LIC.show_status(self))
         menu.addAction(I.icon("refresh", 16), "Buscar actualizaciones", lambda: (self.switch(ENV_EVENTS, quiet=True),
@@ -3052,11 +3048,16 @@ class Shell(QMainWindow):
         hh.addWidget(b_cmd)
         hh.addWidget(b_menu)
         v.addWidget(head)
+        import shell_wiring as SW  # fase 2 del estilo común: menús, Ratón/Lápiz/Táctil, espacio y pestañas
+        SW.install(self, v)
+        SW.place_header(self, head, b_cmd, b_menu)
 
         from PySide6.QtWidgets import QStackedWidget
         self.stack = QStackedWidget()
         self.events = Main()
         self.events.brand.hide()  # la marca ya está en la cabecera
+        import events_layout as EVL  # distribución aprobada: barra de revisión, foto grande, tira y ficha
+        EVL.install(self.events)
         self.events.src.textChanged.connect(self._folder_chip)
         self.a_autosave.blockSignals(True)
         self.a_autosave.setChecked(self.events.autosave)
@@ -3084,6 +3085,7 @@ class Shell(QMainWindow):
         self.events.request_studio.connect(self.edit_in_studio)
         self.events.request_edits.connect(self.edit_in_edits)
         v.addWidget(self.stack, 1)
+        SW.add_spaces_screen(self)  # «Ver todos los espacios…»
         QShortcut(QKeySequence("Ctrl+O"), self, self.open_folder)
         QShortcut(QKeySequence("Ctrl+K"), self, self.command_palette)
         QShortcut(QKeySequence("Ctrl+Tab"), self, lambda: self.switch(
@@ -3091,7 +3093,9 @@ class Shell(QMainWindow):
         self.folder = self.events.src.text().strip()
         self.env = ""
         self.apply_rights()
-        self.switch(self._first_env(), quiet=True)  # sin aviso al abrir: en Events o en el primer entorno de la licencia
+        self._started = False  # el cambio de entorno del arranque no anota la carpeta (contexto.json)
+        self.switch(self._start_env(), quiet=True)  # sin aviso al abrir; la pantalla elegida; si no, la última usada; si no, la primera de la licencia
+        self._started = True
         self._rights_timer = QTimer(self, interval=10 * 60 * 1000, timeout=self.refresh_rights)
         self._rights_timer.start()  # license.watch renueva el token; aquí se vuelven a aplicar los derechos
 
@@ -3235,8 +3239,9 @@ class Shell(QMainWindow):
             for b in self.env_btn.values():
                 b.setChecked(False)
             self.env_group.setExclusive(True)
-        self.ws_btn.setText("  " + (ws.name if ws is not None else "Espacios"))
         self.ws_btn.setProperty("active", ws is not None)
+        import shell_wiring as SW
+        SW.on_switch(self, env, ws)
         self.folder = folder
         self.folder_lbl.setText(os.path.basename(folder) if folder else "")
         self._folder_chip(folder)
@@ -3244,6 +3249,53 @@ class Shell(QMainWindow):
         return True
 
     # ---------------------------------------------------------------- ACADEMY (academy/)
+    # ---------------------------------------------------------------- carril: inicio y Exportar
+    remember_start = True  # el selftest lo apaga: siempre arranca igual, sin mirar los ajustes del equipo
+
+    def _start_env(self) -> str:
+        """Al abrir: la pantalla que eligió el usuario (⚙ › Pantalla al abrir PhootFlow); si no eligió ninguna, la
+        última en la que trabajó; si la licencia no la da, la primera que da."""
+        ent = self._entitlements()
+        for cand in () if not self.remember_start else (str(self.s.value("start_env", "") or ""), str(self.s.value("env", "") or "")):
+            if cand in ENVS and WG.env_access(cand, ent).ok:
+                return cand
+        return self._first_env()
+
+    def _start_menu(self, sub) -> None:
+        from PySide6.QtGui import QActionGroup
+        grp = QActionGroup(sub)
+        cur = str(self.s.value("start_env", "") or "")
+        for key, text in (("", "La última en la que trabajé"), (ENV_EVENTS, "Events"), (ENV_STUDIO, "Studio"),
+                          (ENV_EDITS, "Edits"), (ENV_GRAPHICS, "Graphics"), (ENV_VECTOR, "Vector"),
+                          (ENV_FLOW, "Flow"), (ENV_FASHION, "Fashion")):
+            a = sub.addAction(text, lambda k=key: self.s.setValue("start_env", k))
+            a.setCheckable(True)
+            a.setChecked(key == cur)
+            grp.addAction(a)
+            if not key:
+                sub.addSeparator()
+
+    def export_current(self) -> None:
+        """Exportar del carril: lo que se está viendo, con el exportar de cada módulo. (La ventana común
+        «Exportar lo que ves» llegará en otra fase.)"""
+        view = self.stack.currentWidget()
+        fn = {ENV_EVENTS: getattr(self.events, "start_export", None),
+              ENV_STUDIO: getattr(self.studio, "export_dialog", None),
+              ENV_EDITS: getattr(self.edits, "export_current", None),
+              ENV_GRAPHICS: getattr(self.graphics, "export", None),
+              ENV_VECTOR: getattr(self.vector, "export_dialog", None),
+              ENV_FLOW: getattr(self.flow, "export_dialog", None)}.get(self.env)
+        if fn is None:
+            for name in ("export_current", "export_dialog", "export"):
+                fn = getattr(view, name, None)
+                if callable(fn):
+                    break
+        if callable(fn):
+            fn()
+        else:
+            self._notify(APP, "Este módulo todavía no tiene exportar. Llegará con la ventana común «Exportar lo "
+                              "que ves».")
+
     def open_academy(self):
         """La biblioteca de Academy en su propia ventana: el proyecto abierto sigue detrás, intacto."""
         if getattr(self, "_academy", None) is None:
@@ -3295,12 +3347,8 @@ class Shell(QMainWindow):
         return b
 
     def _fill_workspace_menu(self, menu) -> None:
-        menu.clear()
-        ent = self._entitlements()
-        for w in WS.all_workspaces():
-            acc = WS.access(w, ent)
-            a = menu.addAction(I.icon(w.icon if acc.ok else "lock", 16), w.name, lambda w=w: self.switch(w.env))
-            a.setToolTip(w.tip if acc.ok else acc.message)
+        import shell_wiring as SW  # selector aprobado: sin espacio, fijados, por oficio y «Ver todos los espacios…»
+        SW.fill_space_menu(self, menu)
 
     def _entitlements(self):
         """Derechos de este equipo (token firmado de la licencia), leídos una vez; `refresh_rights` los renueva.
@@ -3332,8 +3380,12 @@ class Shell(QMainWindow):
             b.setProperty("locked", not acc.ok)
             b.setIcon(b.icon0 if acc.ok else I.icon("lock", 16))
             b.setToolTip(b.tip0 if acc.ok else f"{WG.short_offer(acc)}. {acc.message}")
-            b.setStyleSheet("" if acc.ok else "QPushButton { color: #5A6275; }")
-        self.stack.setEnabled(bool(WG.allowed_envs(ENVS, ent)))  # sin ningún entorno: nada que usar
+            b.style().unpolish(b)  # el carril pinta en gris los que tienen `locked` (shell_rail.QSS)
+            b.style().polish(b)
+        if not WG.allowed_envs(ENVS, ent):
+            self.stack.setEnabled(False)   # sin ningún entorno (licencia sin derechos): nada que usar
+        else:
+            self.stack.setEnabled(True)
 
     def refresh_rights(self) -> None:
         """Vuelve a leer los derechos (token renovado por license.watch) y los aplica; si el entorno actual ya no
@@ -3391,6 +3443,9 @@ class Shell(QMainWindow):
         folder = (folder or "").strip()
         self.b_folder.setText("  " + (os.path.basename(folder.rstrip("\\/")) if folder else "Abrir carpeta…"))
         self.b_folder.setToolTip((folder + "\n" if folder else "") + "Elegir otra sesión (Ctrl+O)")
+        if hasattr(self, "tabs"):
+            import shell_wiring as SW
+            SW.on_folder(self, folder)
 
     def events_settings(self, ph) -> dict:
         """Ajustes de Studio equivalentes a la edición de Events de esta foto."""
@@ -3554,9 +3609,12 @@ def selftest() -> int:
         m.people_bar.clear()
         # los dos entornos y el interruptor
         global _SELFTEST_SHELL
+        Shell.remember_start = False
         import entitlements as EN0
         Shell._entitlements = lambda self: EN0.Entitlements(None)  # el selftest no usa licencia: todo abierto
         sh = _SELFTEST_SHELL = Shell()
+        import entitlements as EN
+        sh._ent = EN.Entitlements(None)  # el selftest no usa licencia: acceso completo (como un token v1)
         sh.events.src.setText(d)
         sh.switch(ENV_STUDIO)
         assert sh.studio.items and sh.stack.currentWidget() is sh.studio

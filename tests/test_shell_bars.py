@@ -1,0 +1,103 @@
+"""Fase 2 del estilo común: menús con Ratón / Lápiz / Táctil, pestañas de la sesión, selector y pantalla de
+espacios, y los logos de los espacios (brand_icons, familia C con su módulo)."""
+import os
+import unittest
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+os.environ.setdefault("QT_QPA_FONTDIR", os.path.join(os.environ.get("WINDIR", r"C:\\Windows"), "Fonts"))
+
+from PySide6.QtWidgets import QApplication, QMenu  # noqa: E402
+
+import brand_icons as BI  # noqa: E402
+import shell_bars as SB  # noqa: E402
+import shell_spaces as SS  # noqa: E402
+
+APP = QApplication.instance() or QApplication([])
+
+
+class _Ent:
+    """Derechos de prueba: deja todo."""
+
+    def allowed(self, *_a, **_k):
+        return True
+
+    def __getattr__(self, name):
+        return lambda *a, **k: True
+
+
+class TestSpaceLogos(unittest.TestCase):
+    def test_svg_of_every_space(self):
+        from PySide6.QtCore import QByteArray
+        from PySide6.QtSvg import QSvgRenderer
+        for k in BI.SPACES:
+            self.assertIn(BI.SPACE_BASE[k], BI.MODULES)
+            for muted in (False, True):
+                r = QSvgRenderer(QByteArray(BI.svg(k, 32, muted).encode()))
+                self.assertTrue(r.isValid(), k)
+            self.assertFalse(BI.pixmap(k, 24).isNull())
+
+    def test_catalog_spaces_have_logo(self):
+        import workspaces.registry as R
+        R.load_builtin()
+        for w in R.catalog():
+            self.assertIn(SS.short_id(w), BI.SPACES, w.id)
+
+
+class TestBars(unittest.TestCase):
+    def test_input_mode(self):
+        m = SB.InputMode("pen")
+        got = []
+        m.changed.connect(got.append)
+        self.assertEqual(m.mode, "pen")
+        m.buttons["touch"].click()
+        self.assertEqual((m.mode, got), ("touch", ["touch"]))
+        self.assertEqual(SB.input_mode_qss("mouse"), "")
+        self.assertIn("44px", SB.input_mode_qss("touch"))
+
+    def test_session_tabs_journey(self):
+        t = SB.SessionTabs()
+        t.set_session("Boda")
+        self.assertIn("Boda", t.pill.text())
+        t.show_module("events")
+        t.show_module("studio")
+        t.show_module("vector", "Logo club")
+        t.show_module("events")
+        self.assertEqual(t.order, ["events", "studio", "vector"])
+        self.assertEqual(list(t.tabs), ["vector"])          # solo los módulos con documento propio
+        self.assertEqual(t.tabs["vector"].name.text(), "Logo club")
+        self.assertTrue(t.session.property("active"))
+        self.assertEqual(set(t.chips), {"events", "studio", "vector"})
+        t.show_module("vector")
+        self.assertTrue(t.tabs["vector"].property("active"))
+        self.assertFalse(t.session.property("active"))
+        t.show_module("")  # un espacio: nada activo
+        self.assertFalse(t.session.property("active"))
+        self.assertFalse(t.view_buttons["split"].isEnabled())
+        t.reset()
+        self.assertEqual((t.tabs, t.order, t.chips), ({}, [], {}))
+
+
+class TestSpaces(unittest.TestCase):
+    def test_screen_and_menu(self):
+        s = SS.SpacesScreen()
+        s.resize(1300, 800)
+        s.show_for(_Ent(), ["tattoo"], "tattoo")
+        self.assertTrue(s.cards)
+        pins = []
+        s.pins_changed.connect(pins.append)
+        first = next(iter(s.cards.values()))
+        if first.pin.isVisible() or first.st != "soon":
+            first.pin.setChecked(not first.pin.isChecked())
+            self.assertTrue(pins)
+        chosen = []
+        m = QMenu()
+        SS.fill_menu(m, _Ent(), ["tattoo"], "", chosen.append, lambda: chosen.append("none"),
+                     lambda: chosen.append("all"))
+        texts = [a.text() for a in m.actions()]
+        self.assertEqual(texts[-1], "Ver todos los espacios…")
+        m.actions()[-1].trigger()
+        self.assertEqual(chosen, ["all"])
+
+
+if __name__ == "__main__":
+    unittest.main()

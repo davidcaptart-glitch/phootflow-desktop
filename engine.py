@@ -1683,6 +1683,9 @@ def develop_lin(lin: np.ndarray, ph: Photo, st: Settings, color_stats: dict | No
         k = float(sty.get("cube_strength", 1.0)) if ph.lut_strength is None else float(ph.lut_strength)
         out = luts.apply(out, sty["cube"], k)
     out = apply_look(out, photo_look(ph, st))
+    if sty.get("grain_s"):  # «Grano» de los ajustes de la sesión (barra derecha de Events): el grano común
+        import night_fx as NF
+        out = NF.studio_classic(out, float(sty["grain_s"]), seed=ph.dhash & 0xFFFFFFFF)
     if sty.get("bw"):
         bws = photo_bw_style(ph, st)
         if bws != BW_NONE:

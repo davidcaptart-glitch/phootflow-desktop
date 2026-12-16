@@ -1,0 +1,175 @@
+"""Logos de los módulos de PhootFlow (familia C aprobada: degradado propio + pictograma blanco + la muesca de la
+P de arriba a la izquierda). Sin Qt para los SVG; `qicon`/`pixmap` los pintan con QtSvg.
+
+El logo de PhootFlow es siempre el real (`assets/mark.png`): aquí no se redibuja."""
+from __future__ import annotations
+
+MODULES = ("events", "studio", "edits", "graphics", "vector", "flow", "fashion")
+
+# degradado de cada módulo: (oscuro, claro). El oscuro es el color «principal» del módulo.
+GRADIENT = {
+    "events": ("#F50D8A", "#FF6BB0"),
+    "studio": ("#F5A524", "#FFD86E"),
+    "edits": ("#2F6BFF", "#62B4FF"),
+    "graphics": ("#7B2FF7", "#B886FF"),
+    "vector": ("#12A36B", "#5FE3A6"),
+    "flow": ("#0AA5C0", "#66E6F2"),
+    "fashion": ("#FF4D3D", "#FFA06B"),
+}
+
+# acento de la interfaz (bordes, selección): los tonos que ya usaban las pantallas, legibles sobre el fondo oscuro
+ACCENT = {
+    "events": "#F50D8A", "studio": "#E8B04A", "edits": "#4C8DF6", "graphics": "#9B6BFF",
+    "vector": "#4CC38A", "flow": "#2EC4D6", "fashion": "#FF7A59",
+}
+
+# pictograma en una rejilla de 48: trazo blanco; las piezas con «FILL» van rellenas
+_GLYPH = {
+    "events": '<rect x="9" y="17" width="24" height="19" rx="3"/><circle cx="17" cy="25" r="2.6"/>'
+              '<path d="M33 31l-6-5-9 8"/><path d="M15 12h21a3 3 0 0 1 3 3v15"/>',
+    "studio": '<path d="M9 15h30M9 24h30M9 33h30"/><g fill="#fff"><circle cx="30" cy="15" r="4"/>'
+              '<circle cx="17" cy="24" r="4"/><circle cx="26" cy="33" r="4"/></g>',
+    "edits": '<path d="M9 26l15 8 15-8"/><path d="M9 33l15 8 15-8"/><path d="M24 9 39 17 24 25 9 17Z"/>',
+    "graphics": '<rect x="22" y="22" width="16" height="16" rx="2.5"/><circle cx="18" cy="18" r="8.5"/>',
+    "vector": '<path d="M10 35C14 15 34 15 38 35"/><path d="M13 13h22"/><g fill="#fff"><rect x="7" y="32" width="6" '
+              'height="6"/><rect x="35" y="32" width="6" height="6"/><circle cx="13" cy="13" r="2.5"/>'
+              '<circle cx="35" cy="13" r="2.5"/></g>',
+    "flow": '<path d="M24 14c-4-3-9-4-14-3v25c5-1 10 0 14 3 4-3 9-4 14-3V11c-5-1-10 0-14 3z"/><path d="M24 14v25"/>',
+    "fashion": '<path d="M18 10l-9 5 3.5 7.5 4.5-2.5v19h14V20l4.5 2.5L39 15l-9-5"/>'
+               '<path d="M18 10c1 3.5 3 5 6 5s5-1.5 6-5"/>',
+}
+
+
+def svg(module: str, size: int = 48, muted: bool = False) -> str:
+    """SVG del logo de un módulo. `muted` = apagado (módulo no elegido o sin licencia): gris con el pictograma."""
+    if module in SPACE_GRADIENT:
+        return _space_svg(module, size, muted)
+    if module not in _GLYPH:
+        raise KeyError(module)
+    dark, light = ("#3A4258", "#5A6278") if muted else GRADIENT[module]
+    gid = "g_" + module
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" width="{size}" height="{size}" viewBox="0 0 48 48">'
+            f'<defs><linearGradient id="{gid}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="{light}"/>'
+            f'<stop offset="1" stop-color="{dark}"/></linearGradient></defs>'
+            f'<path d="M12 1 H36 Q47 1 47 12 V36 Q47 47 36 47 H12 Q1 47 1 36 V12 Z" fill="url(#{gid})"/>'
+            '<path d="M1 13 L13 1 H1 Z" fill="#07090F"/>'
+            '<g fill="none" stroke="#fff" stroke-linecap="round" stroke-linejoin="round" stroke-width="3">'
+            f'{_GLYPH[module]}</g></svg>')
+
+
+# ---------------------------------------------------------------- logos de los espacios (aprobada la «C · Insignia con
+# su módulo»): círculo con el degradado del espacio y pictograma blanco; abajo a la derecha, el logo del módulo sobre
+# el que trabaja. Se piden con el id del workspace sin «ws:» (`svg("tattoo")`, `pixmap("tattoo", 24)`).
+SPACE_GRADIENT = {
+    "tattoo": ("#C2183F", "#FF6F8E"),
+    "dtf": ("#E0431F", "#FFA06B"),
+    "brand": ("#6A2BD9", "#C39BFF"),
+    "signage": ("#0A8FA6", "#6DE6F2"),
+    "engraving": ("#9C7440", "#E6C38F"),
+    "illustration": ("#2F7BE0", "#8CCBFF"),
+    "portrait": ("#D99A1E", "#FFD86E"),
+    "product": ("#2F6BFF", "#7FB8FF"),
+    "real-estate": ("#12A36B", "#6EE6AE"),
+    "food": ("#E08A10", "#FFD06B"),
+    "celebration": ("#D60D78", "#FF79BC"),
+    "nightlife": ("#7A2BE0", "#D08BFF"),
+    "sports": ("#0E8A5A", "#5FE3A6"),
+    "accessory": ("#B8336A", "#FF8FB8"),
+    "footwear": ("#C2571F", "#FFA66B"),
+    "jewelry": ("#1F8FA6", "#8FEFFF"),
+    "interior-design": ("#5B6B2F", "#C6D96B"),
+    "automotive": ("#3A4C8F", "#8FA6FF"),
+}
+SPACE_BASE = {
+    "tattoo": "vector",
+    "dtf": "graphics",
+    "brand": "graphics",
+    "signage": "graphics",
+    "engraving": "vector",
+    "illustration": "vector",
+    "portrait": "studio",
+    "product": "studio",
+    "real-estate": "studio",
+    "food": "studio",
+    "celebration": "events",
+    "nightlife": "events",
+    "sports": "events",
+    "accessory": "graphics",
+    "footwear": "graphics",
+    "jewelry": "graphics",
+    "interior-design": "graphics",
+    "automotive": "studio",
+}
+_SPACE_GLYPH = {
+    "tattoo": '<path d="M14 34 L30 18"/><path d="M27 15 l6 6"/><path d="M31 13 l4 4"/><path d="M14 34 l-3 3"/><path d="M20 28 l-4 -4"/>',
+    "dtf": '<path d="M17 13 l-6 4 3 6 3-2 v14 h14 V21 l3 2 3-6 -6-4 q-4 4 -14 0z"/><path d="M20 26 h8"/><path d="M20 30 h5"/>',
+    "brand": '<path d="M24 11 l4 9 9 1 -7 6 2 9 -8-5 -8 5 2-9 -7-6 9-1z"/>',
+    "signage": '<path d="M9 30 V18 h20 l6 6 4 2 v4 z"/><circle cx="16" cy="32" r="3"/><circle cx="32" cy="32" r="3"/><path d="M29 18 v7 h9"/>',
+    "engraving": '<path d="M18 11 h12 v8 l-6 6 -6-6z"/><path d="M24 25 v6"/><path d="M14 36 h20"/><path d="M20 31 l4 5 4-5"/>',
+    "illustration": '<path d="M33 11 l4 4 -14 14 -5 1 1-5z"/><path d="M18 30 q-6 2 -6 7 q5 0 7-5"/>',
+    "portrait": '<circle cx="24" cy="19" r="6"/><path d="M13 36 q2-9 11-9 q9 0 11 9"/>',
+    "product": '<path d="M24 11 l12 6 v14 l-12 6 -12-6 V17z"/><path d="M12 17 l12 6 12-6"/><path d="M24 23 v14"/>',
+    "real-estate": '<path d="M11 23 L24 12 37 23"/><path d="M15 20 v16 h18 V20"/><path d="M21 36 v-8 h6 v8"/>',
+    "food": '<circle cx="26" cy="25" r="9"/><path d="M12 12 v8 q0 3 3 3 v13"/><path d="M15 12 v6"/>',
+    "celebration": '<circle cx="19" cy="27" r="7"/><circle cx="29" cy="27" r="7"/><path d="M22 12 l2 3 2-3"/>',
+    "nightlife": '<circle cx="24" cy="27" r="9"/><path d="M15 27 h18"/><path d="M24 18 q-5 9 0 18 q5-9 0-18"/><path d="M24 18 v-7"/>',
+    "sports": '<circle cx="24" cy="24" r="12"/><path d="M24 17 l6 4 -2 7 h-8 l-2-7z"/><path d="M24 17 v-5"/><path d="M30 21 l6-2"/><path d="M18 21 l-6-2"/>',
+    "accessory": '<path d="M13 19 h22 l-2 17 H15z"/><path d="M19 19 v-2 a5 5 0 0 1 10 0 v2"/>',
+    "footwear": '<path d="M10 32 V18 h7 l3 6 q8 1 13 4 q4 2 4 4 z"/><path d="M10 32 h27"/>',
+    "jewelry": '<path d="M16 13 h16 l5 7 -13 16 -13-16z"/><path d="M11 20 h26"/><path d="M20 13 l4 7 4-7"/>',
+    "interior-design": '<path d="M12 26 v-6 a3 3 0 0 1 6 0 v4 h12 v-4 a3 3 0 0 1 6 0 v6 v6 H12z"/><path d="M14 32 v4"/><path d="M34 32 v4"/>',
+    "automotive": '<path d="M10 30 v-5 l4-7 h18 l5 7 v5z"/><circle cx="17" cy="31" r="3"/><circle cx="31" cy="31" r="3"/><path d="M14 23 h21"/>',
+}
+SPACES = tuple(SPACE_GRADIENT)
+
+
+def _space_svg(space: str, size: int, muted: bool) -> str:
+    dark, light = ("#3A4258", "#5A6278") if muted else SPACE_GRADIENT[space]
+    gid = "s_" + space.replace("-", "_")
+    mod = svg(SPACE_BASE[space], 48, muted)
+    inner = mod[mod.index(">") + 1:mod.rindex("</svg>")].replace('id="g_', 'id="sm_').replace("url(#g_", "url(#sm_")
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" width="{size}" height="{size}" viewBox="0 0 48 48">'
+            f'<defs><linearGradient id="{gid}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="{light}"/>'
+            f'<stop offset="1" stop-color="{dark}"/></linearGradient></defs>'
+            f'<circle cx="23" cy="23" r="22" fill="url(#{gid})"/>'
+            '<g fill="none" stroke="#fff" stroke-linecap="round" stroke-linejoin="round" stroke-width="3" '
+            f'transform="translate(23 23) scale(.86) translate(-24 -24)">{_SPACE_GLYPH[space]}</g>'
+            '<g transform="translate(30 30) scale(.375)"><rect x="-3" y="-3" width="54" height="54" rx="15" '
+            f'fill="#07090F"/>{inner}</g></svg>')
+
+
+_CACHE: dict = {}
+
+
+def pixmap(module: str, size: int, muted: bool = False, dpr: float = 2.0, opacity: float = 1.0):
+    """QPixmap nítido (pintado a `size`·`dpr`); `opacity` < 1 = atenuado (módulo no elegido en el carril)."""
+    key = (module, size, muted, dpr, opacity)
+    if key not in _CACHE:
+        from PySide6.QtCore import QByteArray, Qt
+        from PySide6.QtGui import QPainter, QPixmap
+        from PySide6.QtSvg import QSvgRenderer
+        px = int(round(size * dpr))
+        pm = QPixmap(px, px)
+        pm.fill(Qt.transparent)
+        p = QPainter(pm)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setOpacity(opacity)
+        QSvgRenderer(QByteArray(svg(module, size, muted).encode())).render(p)
+        p.end()
+        pm.setDevicePixelRatio(dpr)
+        _CACHE[key] = pm
+    return _CACHE[key]
+
+
+def qicon(module: str, size: int = 24, dim_off: bool = False):
+    """QIcon con el logo: a color marcado; sin marcar, a color o atenuado (`dim_off`, como en el carril);
+    apagado en gris si el botón está desactivado."""
+    from PySide6.QtGui import QIcon
+    ic = QIcon()
+    off = pixmap(module, size, opacity=.5 if dim_off else 1.0)
+    for mode in (QIcon.Normal, QIcon.Active, QIcon.Selected):
+        ic.addPixmap(pixmap(module, size), mode, QIcon.On)
+        ic.addPixmap(off if mode == QIcon.Normal else pixmap(module, size), mode, QIcon.Off)
+    ic.addPixmap(pixmap(module, size, muted=True), QIcon.Disabled, QIcon.Off)
+    ic.addPixmap(pixmap(module, size, muted=True), QIcon.Disabled, QIcon.On)
+    return ic

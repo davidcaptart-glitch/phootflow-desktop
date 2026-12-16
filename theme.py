@@ -57,6 +57,20 @@ QLabel#cardTitle {{ color: {MUTED}; font-size: 8pt; font-weight: 600; letter-spa
 QLabel {{ background: transparent; }}
 QLabel#muted, QLabel#version {{ color: {MUTED}; }}
 QLabel#faint {{ color: {FAINT}; }}
+QLabel#warn {{ color: {WARN}; }}
+QLabel#empty {{ color: {MUTED}; font-size: 11pt; }}
+/* kit común de los workspaces (workspaces/view_kit.py, docs/estilo_comun.md §2) */
+QFrame#wsHeader, QFrame#wsBand {{ background: {CHROME}; border: none; border-bottom: 1px solid {LINE}; }}
+QListWidget#wsNav {{ background: {SURFACE}; border: none; border-right: 1px solid {LINE}; padding-top: 8px; outline: 0; }}
+QListWidget#wsNav::item {{ padding: 9px 14px; color: {MUTED}; border-left: 2px solid transparent; }}
+QListWidget#wsNav::item:hover {{ color: {TEXT_STRONG}; }}
+QListWidget#wsNav::item:selected {{ background: rgba(245, 13, 138, 0.14); color: {TEXT_STRONG};
+    border-left: 2px solid {ACCENT}; }}
+QListWidget#wsNav::item:disabled {{ color: {FAINT}; }}
+QFrame#wsCard {{ background: {SURFACE_2}; border: none; border-radius: 12px; }}
+QLineEdit#wsTitle {{ background: transparent; border: none; font-size: 12pt; font-weight: 600; color: {TEXT_STRONG};
+    padding: 2px 6px; }}
+QLineEdit#wsTitle:focus {{ background: {SURFACE_2}; border-radius: 6px; }}
 QLabel#h1 {{ font-size: 12.5pt; font-weight: 600; color: {TEXT_STRONG}; }}
 QLabel#meta {{ color: {MUTED}; font-size: 8.5pt; }}
 QLabel#chip {{ background: {SURFACE_3}; border-radius: 3px; padding: 2px 8px; color: {MUTED}; font-size: 8.5pt; }}
@@ -77,6 +91,22 @@ QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox {{
     selection-background-color: {ACCENT};
 }}
 QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus {{ border: 1px solid rgba(245, 13, 138, 0.6); }}
+QPlainTextEdit, QTextEdit {{ background: {SURFACE_2}; color: {TEXT}; border: 1px solid {LINE}; border-radius: 6px;
+    padding: 4px; selection-background-color: rgba(245, 13, 138, 0.35); }}
+QPlainTextEdit:focus, QTextEdit:focus, QDateEdit:focus, QTimeEdit:focus {{ border: 1px solid rgba(245, 13, 138, 0.6); }}
+QDateEdit, QTimeEdit, QDateTimeEdit {{ background: {SURFACE_2}; color: {TEXT}; border: 1px solid {LINE};
+    border-radius: 6px; padding: 3px 6px; min-height: 22px; }}
+QDateEdit::drop-down, QDateEdit::up-button, QDateEdit::down-button, QTimeEdit::up-button, QTimeEdit::down-button {{
+    background: {SURFACE_3}; border: none; width: 16px; }}
+QCalendarWidget QWidget {{ background: {SURFACE_2}; color: {TEXT}; alternate-background-color: {SURFACE}; }}
+QTableWidget, QTableView, QTreeView {{ background: {SURFACE}; alternate-background-color: {SURFACE_2}; color: {TEXT};
+    border: 1px solid {LINE}; border-radius: 8px; gridline-color: {LINE};
+    selection-background-color: rgba(245, 13, 138, 0.18); selection-color: {TEXT_STRONG}; }}
+QTableWidget::item, QTableView::item {{ padding: 3px 6px; }}
+QHeaderView {{ background: {SURFACE}; border: none; }}
+QHeaderView::section {{ background: {SURFACE_2}; color: {MUTED}; border: none; border-bottom: 1px solid {LINE};
+    border-right: 1px solid {LINE}; padding: 5px 8px; font-weight: 600; }}
+QTableCornerButton::section {{ background: {SURFACE_2}; border: none; }}
 QComboBox::drop-down {{ border: none; width: 18px; }}
 QComboBox QAbstractItemView {{ background: {SURFACE_2}; border: 1px solid {LINE}; selection-background-color: {SURFACE_3};
                                selection-color: {TEXT_STRONG}; outline: none; }}

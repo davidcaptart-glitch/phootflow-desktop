@@ -128,6 +128,8 @@ class ComboChips(QWidget):
     def rebuild(self):
         for b in self.buttons.values():
             self.group.removeButton(b)
+            self.lay.removeWidget(b)  # fuera ya del reparto: deleteLater tarda y se veían repetidos
+            b.hide()
             b.deleteLater()
         self.buttons = {}
         for i in range(self.combo.count()):

@@ -1,0 +1,287 @@
+"""Fase 2 del estilo común en el Shell: menús arriba con Ratón / Lápiz / Táctil, selector de espacio (aprobado
+«B · Selector arriba»), pantalla de espacios («C», desde «Ver todos los espacios…») y pestañas de la sesión con el
+recorrido. Aparte de app.py para tocarlo lo mínimo: el Shell llama a `install`, `on_switch` y `on_folder`.
+
+Las acciones siguen siendo las del Shell (`switch`, `open_folder`, `open_academy`, `export_current`…): aquí solo
+se colocan."""
+from __future__ import annotations
+
+import json
+import os
+
+from PySide6.QtGui import QIcon
+from PySide6.QtWidgets import QApplication, QLabel, QMenu
+
+import shell_bars as SB
+import shell_spaces as SS
+
+ENV_ORDER = ("events", "studio", "edits", "graphics", "vector", "flow", "fashion")
+
+
+def _pins(shell) -> list[str]:
+    try:
+        v = json.loads(shell.s.value("ws_pins", "[]") or "[]")
+        return [p for p in v if isinstance(p, str)]
+    except (TypeError, ValueError):
+        return []
+
+
+def _set_pins(shell, pins: list[str]) -> None:
+    shell.s.setValue("ws_pins", json.dumps(pins))
+
+
+def current_space(shell) -> str:
+    env = getattr(shell, "env", "") or ""
+    return env[3:] if env.startswith("ws:") else ""
+
+
+def choose_space(shell, wid: str) -> bool:
+    return shell.switch(wid if wid.startswith("ws:") else "ws:" + wid)
+
+
+def leave_space(shell) -> bool:
+    """«Sin espacio»: vuelve al módulo sobre el que trabaja el espacio (o al último módulo)."""
+    ws = current_space(shell)
+    base = ""
+    if ws:
+        import workspaces.registry as R
+        w = R.get("ws:" + ws)
+        base = w.requires[0] if w is not None and w.requires else ""
+    return shell.switch(base or shell.s.value("last_module", "") or "events")
+
+
+def show_spaces(shell) -> None:
+    shell.spaces.show_for(shell._entitlements(), _pins(shell), current_space(shell))
+    shell.stack.setCurrentWidget(shell.spaces)
+    shell.tabs.show_module("")   # ninguna pestaña activa
+
+
+def fill_space_menu(shell, menu) -> None:
+    SS.fill_menu(menu, shell._entitlements(), _pins(shell), current_space(shell),
+                 lambda wid: choose_space(shell, wid), lambda: leave_space(shell), lambda: show_spaces(shell))
+
+
+def set_input_mode(shell, mode: str) -> None:
+    shell.s.setValue("input_mode", mode)
+    SB.apply_input_mode(mode, shell._base_qss)
+    import events_layout as EVL
+    EVL.set_input_mode(shell.events, mode)
+
+
+def _view(shell):
+    return shell.stack.currentWidget()
+
+
+def _call(shell, name: str):
+    """Llama a `name` en la vista que se ve (deshacer, rehacer…) si la tiene."""
+    def run():
+        fn = getattr(_view(shell), name, None)
+        if callable(fn):
+            fn()
+    return run
+
+
+def _events_photo(shell, fn):
+    """Acción de Foto sobre la foto elegida en Events (si no se está en Events, va a Events)."""
+    def run():
+        if shell.env != "events" and not shell.switch("events"):
+            return
+        fn(shell.events)
+    return run
+
+
+def _fill_photo_extras(shell, menu) -> None:
+    """Lo de cada foto que la maqueta de Events no pone a la vista: exposición, look, B/N, LUT, antes/después y
+    qué fotos se ven. Se rehace al abrir el menú (con los valores de la foto elegida)."""
+    for a in list(menu.actions()):
+        if a.property("pf_extra"):
+            menu.removeAction(a)
+            a.deleteLater()
+    m = getattr(shell, "events", None)
+    if m is None or not hasattr(m, "p_bw"):
+        return
+
+    def add(act):
+        act.setProperty("pf_extra", True)
+        return act
+
+    def combo_menu(title, combo):
+        sub = QMenu(title, menu)
+        for i in range(combo.count()):
+            a = sub.addAction(combo.itemText(i), lambda i=i: _events_photo(shell, lambda mm: combo.setCurrentIndex(i))())
+            a.setCheckable(True)
+            a.setChecked(i == combo.currentIndex())
+        sub.setEnabled(m.cur is not None)
+        add(menu.addMenu(sub))
+
+    def step(spin, d):
+        return lambda: _events_photo(shell, lambda mm: spin.setValue(spin.value() + d))()
+
+    ev = QMenu("Exposición de esta foto", menu)
+    ev.addAction("+0,1 EV", step(m.p_ev, 0.1))
+    ev.addAction("−0,1 EV", step(m.p_ev, -0.1))
+    ev.addAction("+0,5 EV", step(m.p_ev, 0.5))
+    ev.addAction("−0,5 EV", step(m.p_ev, -0.5))
+    ev.setEnabled(m.cur is not None)
+    add(menu.addMenu(ev))
+    combo_menu("Look de esta foto", m.p_look)
+    combo_menu("Blanco y negro de esta foto", m.p_bw)
+    lut = QMenu("Intensidad del LUT en esta foto", menu)
+    for v in (0, 25, 50, 75, 100):
+        a = lut.addAction(f"{v} %", lambda v=v: _events_photo(shell, lambda mm: m.p_lut.setValue(v))())
+        a.setCheckable(True)
+        a.setChecked(m.p_lut.value() == v)
+    lut.setEnabled(m.cur is not None and m.p_lut.isEnabled())
+    add(menu.addMenu(lut))
+    add(menu.addSeparator())
+    cmp_ = add(menu.addAction("Antes / después  (Y)", _events_photo(
+        shell, lambda mm: mm.set_compare("off" if mm.preview.cmp.active else "split"))))
+    cmp_.setCheckable(True)
+    cmp_.setChecked(bool(m.preview.cmp.active))
+    fav = add(menu.addAction("Favorita ★  (F)", _events_photo(shell, lambda mm: mm.cur and mm.set_fav(not mm.cur.fav))))
+    fav.setEnabled(m.cur is not None)
+    add(menu.addSeparator())
+    show = QMenu("Mostrar", menu)
+    for key, b in m.seg_btn.items():
+        a = show.addAction(b.text(), lambda k=key: _events_photo(shell, lambda mm: (mm.seg_btn[k].setChecked(True),
+                                                                                       mm.set_filter(k)))())
+        a.setCheckable(True)
+        a.setChecked(b.isChecked())
+    add(menu.addMenu(show))
+
+
+def _menus(shell, mb) -> None:
+    """Archivo · Editar · Sesión · Foto · Ver · Espacios · Ventana · Ayuda, como en las maquetas aprobadas."""
+    f = mb.addMenu("Archivo")
+    f.addAction("Abrir carpeta…  (Ctrl+O)", shell.open_folder)  # la tecla ya es un QShortcut del Shell
+    f.addAction("Guardar el trabajo", lambda: shell.events.save_now())
+    f.addSeparator()
+    f.addAction("Exportar lo que ves…", shell.export_current)
+    f.addSeparator()
+    f.addAction("Salir", shell.close)
+    e = mb.addMenu("Editar")
+    e.addAction("Deshacer", _call(shell, "undo"))
+    e.addAction("Rehacer", _call(shell, "redo"))
+    e.addSeparator()
+    e.addAction("Buscar una acción…  (Ctrl+K)", shell.command_palette)
+    shell._session_menu = mb.addMenu("Sesión")   # pasos de Events y, detrás, lo del antiguo ⚙ (place_header)
+    se = shell._session_menu
+    se.addAction("Analizar la sesión", _events_photo(shell, lambda m: m.b_an.click()))
+    se.addAction("Revisar las fotos…", _events_photo(shell, lambda m: m.b_rev.click()))
+    se.addAction("Exportar la sesión  (Ctrl+E)", _events_photo(shell, lambda m: m.b_ex.click()))
+    se.addAction("Procesar todo sin parar", _events_photo(shell, lambda m: m.b_auto.click()))
+    se.addAction("Ver el progreso", _events_photo(shell, lambda m: m.show_progress()))
+    se.addAction("Cancelar lo que está haciendo", _events_photo(shell, lambda m: m.do_cancel()))
+    se.addSeparator()
+    se.addAction("¿Cómo editar esta sesión?  (Ctrl+Mayús+E)", _events_photo(shell, lambda m: m.open_setup()))
+    se.addAction("Abrir la carpeta de salida", _events_photo(shell, lambda m: m.b_open.click()))
+    se.addSeparator()
+    ph = mb.addMenu("Foto")
+    ph.addAction("Conservar", _events_photo(shell, lambda m: m.set_keep(True)))
+    ph.addAction("Descartar", _events_photo(shell, lambda m: m.set_keep(False)))
+    ph.addSeparator()
+    ph.addAction("Revisar las fotos…", _events_photo(shell, lambda m: m.open_review()))
+    ph.addAction("Retocar en Studio", _events_photo(shell, lambda m: m.cur and m.request_studio.emit(m.cur)))
+    ph.addAction("Retocar en Edits", _events_photo(shell, lambda m: m.cur and m.request_edits.emit(m.cur)))
+    ph.addSeparator()
+    ph.aboutToShow.connect(lambda: _fill_photo_extras(shell, ph))
+    v = mb.addMenu("Ver")
+    for env in ENV_ORDER:
+        v.addAction(QIcon(SB.BI.pixmap(env, 16)), SB.NAMES[env], lambda e=env: shell.switch(e))
+    sp = mb.addMenu("Espacios")
+    sp.aboutToShow.connect(lambda: fill_space_menu(shell, sp))
+    w = mb.addMenu("Ventana")
+    full = w.addAction("Pantalla completa")
+    full.setCheckable(True)
+    full.toggled.connect(lambda on: shell.showFullScreen() if on else shell.showNormal())
+    w.addSeparator()
+    w.addAction("Vista: Una", lambda: None).setEnabled(False)
+    w.addAction("Vista: Dividida (llega en la fase 3)", lambda: None).setEnabled(False)
+    w.addAction("Vista: Cuatro (llega en la fase 3)", lambda: None).setEnabled(False)
+    h = mb.addMenu("Ayuda")
+    h.addAction("PhootFlow Academy", shell.open_academy)
+    shell._help_menu = h
+
+
+def install(shell, v) -> None:
+    """Pone la fila de menús y las pestañas encima del contenido (`v` = la columna del Shell)."""
+    shell._base_qss = QApplication.instance().styleSheet() if QApplication.instance() else ""
+    mode = shell.s.value("input_mode", "mouse") or "mouse"
+    shell.menus = SB.MenuStrip(mode)
+    _menus(shell, shell.menus.menubar)
+    shell.menus.input.changed.connect(lambda m: set_input_mode(shell, m))
+    shell.tabs = SB.SessionTabs()
+    shell.tabs.session_clicked.connect(shell.open_folder)
+    shell.tabs.activated.connect(lambda k: shell.switch(k))
+    v.insertWidget(0, shell.menus)
+    v.insertWidget(1, shell.tabs)
+    if mode != "mouse":
+        SB.apply_input_mode(mode, shell._base_qss)
+    if hasattr(shell, "events"):
+        import events_layout as EVL
+        EVL.set_input_mode(shell.events, mode)
+
+
+def place_header(shell, head, b_cmd, b_menu) -> None:
+    """La cabecera antigua se retira, como en las maquetas: el selector de espacio va arriba a la derecha y lo que
+    había en ⚙ pasa a los menús (licencia, actualizaciones y versión a Ayuda; el resto a Sesión). La lupa es
+    Editar › Buscar una acción (Ctrl+K)."""
+    lbl = QLabel("Espacio")
+    lbl.setStyleSheet("color: #8A90A2; font-size: 11.5px;")
+    shell.menus.add_right(lbl)
+    shell.menus.add_right(shell.ws_btn)
+    help_words = ("Licencia", "Buscar actualizaciones", "PhootFlow ")
+    for act in b_menu.menu().actions():
+        if act.isSeparator():
+            shell._session_menu.addSeparator()
+        elif any(act.text().startswith(wd) for wd in help_words):
+            shell._help_menu.addAction(act)
+        else:
+            shell._session_menu.addAction(act)
+    b_cmd.hide()
+    b_menu.hide()
+    head.hide()
+
+
+def add_spaces_screen(shell) -> None:
+    shell.spaces = SS.SpacesScreen()
+    shell.spaces.chosen.connect(lambda wid: choose_space(shell, wid))
+    shell.spaces.pins_changed.connect(lambda p: _set_pins(shell, p))
+    shell.stack.addWidget(shell.spaces)
+
+
+def on_switch(shell, env: str, ws) -> None:
+    """Tras entrar: pestaña del módulo (o ninguna en un espacio) y el selector con el espacio."""
+    if ws is None:
+        shell.tabs.show_module(env, _doc_title(shell, env))
+        shell.s.setValue("last_module", env)
+        shell.ws_btn.setText("  Ninguno")
+        shell.ws_btn.setIcon(QIcon())
+    else:
+        shell.tabs.show_module("")
+        shell.ws_btn.setText("  " + SS.nice_name(ws))
+        shell.ws_btn.setIcon(QIcon(SS.badge(ws, 18)))
+
+
+def on_folder(shell, folder: str) -> None:
+    folder = (folder or "").strip()
+    shell.tabs.set_session(os.path.basename(folder.rstrip("\\/")) if folder else "")
+    shell.tabs.pill.setToolTip((folder + "\n" if folder else "") + "Elegir otra sesión (Ctrl+O)")
+
+
+def _doc_title(shell, env: str) -> str:
+    """Nombre de lo que tiene abierto el módulo, si se sabe (si no, el del módulo)."""
+    view = getattr(shell, env, None)
+    try:
+        if env == "graphics":
+            return (view.d or {}).get("name", "") or ""
+        if env in ("vector", "flow", "fashion"):
+            p = getattr(view, "path", "") or ""
+            return os.path.splitext(os.path.basename(p))[0] if p else ""
+        if env in ("studio", "edits"):
+            cur = getattr(view, "cur", None)
+            p = getattr(cur, "path", "") if cur is not None else ""
+            return os.path.basename(p) if p else ""
+    except Exception:
+        return ""
+    return ""

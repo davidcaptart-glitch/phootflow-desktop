@@ -1,0 +1,328 @@
+"""Barras de arriba del Shell (diseño común aprobado, al estilo de la suite Affinity):
+
+- `MenuStrip`: menús de la aplicación (los rellena el Shell) y, a la derecha, el modo de entrada
+  Ratón / Lápiz / Táctil (`InputMode`), que agranda lo que se toca con lápiz o con el dedo.
+- `SessionTabs`: la sesión abierta y una pestaña por cada módulo en el que se ha trabajado en ella, con su logo y el
+  nombre de lo que tiene abierto; la pestaña activa enseña el recorrido (Events › Studio › Graphics…).
+
+Solo interfaz y estado sencillo: qué hace cada cosa lo decide el Shell."""
+from __future__ import annotations
+
+from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtWidgets import (QApplication, QButtonGroup, QFrame, QHBoxLayout, QLabel, QMenuBar, QPushButton,
+                               QToolButton, QWidget)
+
+import brand_icons as BI
+
+MODES = (("mouse", "Ratón", "Ratón y teclado: controles compactos"),
+         ("pen", "Lápiz", "Tableta o pantalla con lápiz: controles más grandes y herramientas a mano"),
+         ("touch", "Táctil", "Con el dedo: controles grandes"))
+
+# altura mínima de lo que se pulsa en cada modo (px); el ratón deja el tema como está
+MIN_HIT = {"mouse": 0, "pen": 36, "touch": 44}
+
+NAMES = {"events": "Events", "studio": "Studio", "edits": "Edits", "graphics": "Graphics", "vector": "Vector",
+         "flow": "Flow", "fashion": "Fashion"}
+
+QSS = """
+QFrame#menuStrip { background: #05070F; border-bottom: 1px solid #141927; }
+QFrame#menuStrip QMenuBar { background: transparent; color: #C3C7D3; font-size: 12.5px; }
+QFrame#menuStrip QMenuBar::item { padding: 5px 9px; background: transparent; border-radius: 5px; }
+QFrame#menuStrip QMenuBar::item:selected { background: #1A1F2D; color: #FFFFFF; }
+QFrame#inputSeg { border: 1px solid #1F2534; border-radius: 7px; }
+QPushButton#segBtn { height: 24px; padding: 0 10px; border: 0; border-radius: 5px; background: transparent;
+    color: #8A90A2; font-size: 11.5px; }
+QPushButton#segBtn:checked { background: #1A1F2D; color: #FFFFFF; }
+QFrame#sessionTabs { background: #0D1018; border-bottom: 1px solid #1F2534; }
+QToolButton#sessionName { border: 0; background: transparent; color: #FFFFFF; font-size: 12.5px; font-weight: 600;
+    padding: 0 4px 0 0; }
+QLabel#viewLbl { color: #8A90A2; font-size: 10.5px; font-weight: 600; letter-spacing: 1px; margin: 0 4px 0 10px; }
+QFrame#docTab { border-radius: 8px; background: transparent; }
+QFrame#docTab[active="true"] { background: #1A1F2D; border: 1px solid #2A3144; }
+QFrame#docTab QLabel#docName { color: #8A90A2; font-size: 12.5px; }
+QFrame#docTab[active="true"] QLabel#docName { color: #FFFFFF; font-weight: 600; }
+QToolButton#docClose { border: 0; background: transparent; color: #555B6E; font-size: 13px; padding: 0 2px; }
+QToolButton#docClose:hover { color: #FFFFFF; }
+"""
+
+
+class InputMode(QFrame):
+    """Ratón / Lápiz / Táctil. `changed(modo)`."""
+
+    changed = Signal(str)
+
+    def __init__(self, mode: str = "mouse", parent: QWidget | None = None):
+        super().__init__(parent)
+        self.setObjectName("inputSeg")
+        h = QHBoxLayout(self)
+        h.setContentsMargins(2, 2, 2, 2)
+        h.setSpacing(2)
+        self.group = QButtonGroup(self)
+        self.buttons = {}
+        for key, text, tip in MODES:
+            b = QPushButton(text)
+            b.setObjectName("segBtn")
+            b.setCheckable(True)
+            b.setToolTip(tip)
+            b.setCursor(Qt.PointingHandCursor)
+            b.clicked.connect(lambda _, k=key: self.set_mode(k, emit=True))
+            self.group.addButton(b)
+            h.addWidget(b)
+            self.buttons[key] = b
+        self.mode = ""
+        self.set_mode(mode if mode in self.buttons else "mouse")
+
+    def set_mode(self, mode: str, emit: bool = False) -> None:
+        if mode not in self.buttons:
+            return
+        self.buttons[mode].setChecked(True)
+        if mode != self.mode:
+            self.mode = mode
+            if emit:
+                self.changed.emit(mode)
+
+
+def input_mode_qss(mode: str) -> str:
+    """Hoja de estilo que se añade a la de la aplicación en el modo de lápiz o táctil (vacía con ratón)."""
+    h = MIN_HIT.get(mode, 0)
+    if not h:
+        return ""
+    return (f"\nQPushButton, QToolButton {{ min-height: {h}px; }}"
+            f"\nQComboBox, QLineEdit, QSpinBox, QDoubleSpinBox {{ min-height: {h - 4}px; }}"
+            f"\nQSlider::handle:horizontal {{ width: {h // 2}px; margin: -{h // 4}px 0; }}"
+            f"\nQScrollBar:vertical {{ width: {h // 2}px; }} QScrollBar:horizontal {{ height: {h // 2}px; }}")
+
+
+class MenuStrip(QFrame):
+    """Fila de menús (`menubar`, la rellena el Shell) + modo de entrada a la derecha."""
+
+    def __init__(self, mode: str = "mouse", parent: QWidget | None = None):
+        super().__init__(parent)
+        self.setObjectName("menuStrip")
+        self.setStyleSheet(QSS)
+        self.setFixedHeight(34)
+        h = QHBoxLayout(self)
+        h.setContentsMargins(6, 0, 8, 0)
+        h.setSpacing(6)
+        self.menubar = QMenuBar()
+        self.menubar.setNativeMenuBar(False)
+        h.addWidget(self.menubar)
+        h.addStretch(1)
+        self.extra = QHBoxLayout()
+        self.extra.setSpacing(4)
+        h.addLayout(self.extra)
+        self.input = InputMode(mode)
+        h.addWidget(self.input)
+
+    def add_right(self, w: QWidget) -> None:
+        """Algo más a la derecha, antes del modo de entrada (la lupa de Ctrl+K…)."""
+        self.extra.addWidget(w)
+
+
+SESSION_MODULES = ("events", "studio", "edits")   # trabajan con las fotos de la sesión: van en sus chips
+DOC_MODULES = ("graphics", "vector", "flow", "fashion")  # con documento propio: pestaña aparte si tienen uno
+
+
+class _Chip(QToolButton):
+    """Chip del recorrido dentro de la pestaña de la sesión (maqueta aprobada: logo + nombre, relleno el actual)."""
+
+    def __init__(self, key: str, owner: "SessionTabs"):
+        super().__init__()
+        self.key = key
+        self.setObjectName("journeyChip")
+        self.setText(NAMES.get(key, key))
+        self.setIcon(BI.qicon(key, 14))
+        self.setIconSize(QSize(13, 13))
+        self.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setToolTip(f"Ir a {NAMES.get(key, key)}")
+        self.clicked.connect(lambda: owner.activated.emit(key))
+
+    def set_current(self, on: bool) -> None:
+        c = BI.ACCENT.get(self.key, "#8A90A2")
+        self.setStyleSheet(
+            f"QToolButton#journeyChip {{ height: 20px; padding: 0 6px; border-radius: 5px; font-size: 11px; "
+            f"border: 1px solid {c}; color: {'#05070F' if on else c}; background: {c if on else 'transparent'}; "
+            f"font-weight: {'700' if on else '500'}; }}")
+
+
+class _DocTab(QFrame):
+    """Pestaña de un documento abierto en un módulo (Graphics, Vector, Flow, Fashion): logo + nombre + ×."""
+
+    def __init__(self, key: str, owner: "SessionTabs"):
+        super().__init__()
+        self.setObjectName("docTab")
+        self.key = key
+        self.owner = owner
+        self.setCursor(Qt.PointingHandCursor)
+        self.setFixedHeight(32)
+        h = QHBoxLayout(self)
+        h.setContentsMargins(10, 0, 6, 0)
+        h.setSpacing(8)
+        self.icon = QLabel()
+        if key in BI.MODULES:
+            self.icon.setPixmap(BI.pixmap(key, 18))
+        h.addWidget(self.icon)
+        self.name = QLabel(NAMES.get(key, key))
+        self.name.setObjectName("docName")
+        h.addWidget(self.name)
+        self.journey = QLabel()   # (compatibilidad: el recorrido va en la pestaña de la sesión)
+        self.journey.hide()
+        self.close = QToolButton()
+        self.close.setObjectName("docClose")
+        self.close.setText("×")
+        self.close.setToolTip("Quitar la pestaña (el documento no se cierra)")
+        self.close.clicked.connect(lambda: owner.remove(key))
+        h.addWidget(self.close)
+
+    def mousePressEvent(self, e):
+        if e.button() == Qt.LeftButton:
+            self.owner.activated.emit(self.key)
+        super().mousePressEvent(e)
+
+    def set_active(self, on: bool) -> None:
+        self.setProperty("active", on)
+        for w in (self, self.name):
+            w.style().unpolish(w)
+            w.style().polish(w)
+
+
+class SessionTabs(QFrame):
+    """Pestañas como en las maquetas aprobadas: la primera es la sesión, con el recorrido en chips
+    (Events › Studio › Graphics…, el actual relleno); detrás, una pestaña por documento abierto en Graphics, Vector,
+    Flow o Fashion; a la derecha, VISTA Una / Dividida / Cuatro. Señales: `activated(módulo)`, `session_clicked()`,
+    `view_mode(modo)`."""
+
+    activated = Signal(str)
+    session_clicked = Signal()
+    view_mode = Signal(str)
+
+    def __init__(self, parent: QWidget | None = None):
+        super().__init__(parent)
+        self.setObjectName("sessionTabs")
+        self.setStyleSheet(QSS)
+        self.setFixedHeight(42)
+        h = QHBoxLayout(self)
+        h.setContentsMargins(8, 0, 8, 0)
+        h.setSpacing(4)
+        self.session = QFrame()
+        self.session.setObjectName("docTab")
+        self.session.setFixedHeight(32)
+        sh = QHBoxLayout(self.session)
+        sh.setContentsMargins(10, 0, 8, 0)
+        sh.setSpacing(6)
+        self.pill = QToolButton()
+        self.pill.setObjectName("sessionName")
+        self.pill.setToolTip("Elegir otra sesión (Ctrl+O)")
+        self.pill.setCursor(Qt.PointingHandCursor)
+        self.pill.clicked.connect(self.session_clicked)
+        sh.addWidget(self.pill)
+        self._chips_box = QHBoxLayout()
+        self._chips_box.setSpacing(3)
+        sh.addLayout(self._chips_box)
+        h.addWidget(self.session)
+        h.addSpacing(4)
+        self._tabs_box = QHBoxLayout()
+        self._tabs_box.setSpacing(2)
+        h.addLayout(self._tabs_box)
+        h.addStretch(1)
+        self.right = QHBoxLayout()
+        self.right.setSpacing(6)
+        h.addLayout(self.right)
+        lbl = QLabel("VISTA")
+        lbl.setObjectName("viewLbl")
+        h.addWidget(lbl)
+        seg = QFrame()
+        seg.setObjectName("inputSeg")
+        sg = QHBoxLayout(seg)
+        sg.setContentsMargins(2, 2, 2, 2)
+        sg.setSpacing(2)
+        self.view_group = QButtonGroup(self)
+        self.view_buttons = {}
+        for key, text, tip in (("one", "Una", "Un módulo a pantalla completa"),
+                               ("split", "Dividida", "Dos módulos lado a lado (llega en la fase 3)"),
+                               ("four", "Cuatro", "Cuatro a la vez (llega en la fase 3)")):
+            b = QPushButton(text)
+            b.setObjectName("segBtn")
+            b.setCheckable(True)
+            b.setToolTip(tip)
+            b.setEnabled(key == "one")
+            b.clicked.connect(lambda _, k=key: self.view_mode.emit(k))
+            self.view_group.addButton(b)
+            sg.addWidget(b)
+            self.view_buttons[key] = b
+        self.view_buttons["one"].setChecked(True)
+        h.addWidget(seg)
+        self.chips: dict[str, _Chip] = {}
+        self.tabs: dict[str, _DocTab] = {}
+        self.order: list[str] = []   # recorrido: módulos en el orden en que se ha trabajado en la sesión
+        self.current = ""
+        self.set_session("")
+
+    def set_session(self, name: str) -> None:
+        self.pill.setText(name or "Abrir carpeta…")
+
+    def reset(self) -> None:
+        """Sesión nueva: sin recorrido ni pestañas de documento."""
+        for k in list(self.tabs):
+            self.remove(k, emit=False)
+        for c in self.chips.values():
+            for w in (c, getattr(c, "sep", None)):
+                if w is not None:
+                    self._chips_box.removeWidget(w)
+                    w.deleteLater()
+        self.chips.clear()
+        self.order.clear()
+
+    def show_module(self, key: str, title: str = "") -> None:
+        """Entrar en un módulo: entra en el recorrido; si tiene documento propio con nombre, su pestaña."""
+        self.current = key
+        if key in NAMES:
+            if key not in self.order:
+                self.order.append(key)
+            if key not in self.chips:
+                c = _Chip(key, self)
+                if self.chips:   # «›» entre los pasos del recorrido, como en la maqueta
+                    sep = QLabel("›")
+                    sep.setStyleSheet("color: #555B6E; font-size: 12px;")
+                    self._chips_box.addWidget(sep)
+                    c.sep = sep
+                self._chips_box.addWidget(c)
+                self.chips[key] = c
+            if key in DOC_MODULES and key not in self.tabs:
+                t = _DocTab(key, self)
+                self._tabs_box.addWidget(t)
+                self.tabs[key] = t
+            self.set_title(key, title)
+        for k, c in self.chips.items():
+            c.set_current(k == key)
+        for k, t in self.tabs.items():
+            t.set_active(k == key)
+        on_session = key in NAMES and key not in self.tabs
+        self.session.setProperty("active", on_session)
+        self.session.style().unpolish(self.session)
+        self.session.style().polish(self.session)
+
+    def set_title(self, key: str, title: str) -> None:
+        t = self.tabs.get(key)
+        if t is not None:
+            t.name.setText(title or NAMES.get(key, key))
+            t.setToolTip(f"{NAMES.get(key, key)} · {title}" if title else NAMES.get(key, key))
+
+    def remove(self, key: str, emit: bool = True) -> None:
+        t = self.tabs.pop(key, None)
+        if t is None:
+            return
+        self._tabs_box.removeWidget(t)
+        t.deleteLater()
+
+    def add_right(self, w: QWidget) -> None:
+        self.right.addWidget(w)
+
+
+def apply_input_mode(mode: str, base_qss: str) -> None:
+    """Pone en la aplicación la hoja base + lo del modo (lápiz y táctil: más grande)."""
+    app = QApplication.instance()
+    if app is not None:
+        app.setProperty("inputMode", mode)
+        app.setStyleSheet(base_qss + input_mode_qss(mode))

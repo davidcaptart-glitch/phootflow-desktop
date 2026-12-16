@@ -1788,6 +1788,7 @@ class StudioView(QWidget):
         self._save_cur()
         self.folder = folder
         files = [p.path for p in E.list_photos(folder)]
+        self.film.clear()  # antes de cambiar la lista: al vaciarse, la tira avisa con filas de la carpeta anterior
         self.items = [Item(p) for p in files]
         for it in self.items:
             it.settings = SE.load(folder, it.path)
@@ -1843,7 +1844,10 @@ class StudioView(QWidget):
         if self.crop_mode:
             self.b_crop.setChecked(False)
         self._save_cur()
-        self.cur = self.items[self.film.item(row).data(ROLE)]
+        idx = self.film.item(row).data(ROLE)
+        if idx is None or idx >= len(self.items):
+            return
+        self.cur = self.items[idx]
         it = self.cur
         if it.settings is None:
             it.settings = self._initial_settings(it)
