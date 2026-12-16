@@ -398,6 +398,14 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   corte, TrimBox/BleedBox con `production.add_page_boxes` (página en puntos enteros, el sobrante a la derecha y
   abajo) e informe `production.inspect_pdf`. RGB, sin PDF/X. `preview` = la página como imagen. Diálogo en
   `vector_pdf_ui.py` (`export_dialog`); el menú lo pone la sesión de diseño. Pruebas en `tests/test_vector_pdf.py`.
+  EPS, PostScript y DXF (`vector_export.py`, QtGui sin ventanas; entrada `export(doc, ruta, boards, separate, cmyk,
+  icc, res)` → (archivos, `Report`), formato por la extensión): recorre el documento con las reglas de `vector_render`
+  (visibilidad, simetría, `clip`, máscaras de forma, texto en contornos). EPS = una mesa por archivo (`-<mesa>.eps`),
+  .ps = una página por mesa; trazados, trazo completo, degradados nativos (LanguageLevel 3, `shfill`), imágenes con su
+  transparencia como recorte, RGB o CMYK (`color_cmyk`); sin transparencias (el informe las cuenta). DXF R12 en mm:
+  un contorno por objeto en una capa por color, recortes aplicados a los rellenos; un archivo por mesa o todas en uno
+  (`separate=False`, capa MESAS). Reutiliza `export_formats` (`_aci`, `_write`). El menú, la sesión de diseño.
+  Pruebas en `tests/test_vector_export.py` (un intérprete mínimo del PostScript escrito lo compara con `render_image`).
   Texto en trazado (`vector_textpath.py`, QtGui sin ventanas): un texto con `n["on_path"]` = {`subs` (copia de la
   curva en coordenadas del texto: la forma de partida puede borrarse), `start` 0..1, `flip`, `shift` px} se escribe
   letra a letra sobre la curva (centro de cada letra en la curva, girada con la tangente; `align` = el texto empieza,
