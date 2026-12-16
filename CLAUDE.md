@@ -685,7 +685,8 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   (`FashionView`, deshacer con `flow_history.History`). Pruebas en `tests/test_fashion.py`.
   Fase 2, arte sobre las piezas: `fashion_design` (sin ventana; capas `g["layers"]` de imagen o texto en mm del
   patrón, `layer_matrix` = T·R·S de (u, v) ∈ [-0,5, 0,5] con v hacia abajo y giro en el sentido de las agujas;
-  `import_asset` copia a `fashion\recursos\<sha16>.<ext>` y recuerda ruta y fecha del original para
+  `import_asset` copia a `fashion\recursos\<sha16>.<ext>` (un SVG, saneado con `ai_core.vectorize.sanitize`; también al
+  soltarlo en el patrón) y recuerda ruta y fecha del original para
   `original_changed`/`update_from_original`; `placements`/`place` = posiciones de impresión relativas al escote;
   `copy_to_back`, `mirror_to_twin` —no voltea: el texto se lee—, `trim` no destructivo con `crop`; `render_piece`/
   `art_textures` = una textura RGBA por pieza, fila 0 = arriba de la pieza, recortada al contorno). El visor la mezcla

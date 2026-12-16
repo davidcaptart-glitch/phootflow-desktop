@@ -916,6 +916,58 @@ class SendToDtf(unittest.TestCase):
         dlg.close()
 
 
+class SvgDrop(unittest.TestCase):
+    """Un SVG soltado en el patrón entra como arte, y saneado: lo de fuera no se guarda tal cual."""
+    SVG = ('<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="200" '
+           'height="100" viewBox="0 0 200 100" onload="alert(1)"><script>alert(2)</script>'
+           '<image xlink:href="http://example.com/x.png" width="10" height="10"/>'
+           '<rect x="10" y="10" width="180" height="80" fill="#C8102E"/></svg>')
+
+    def test_import_keeps_a_clean_copy(self):
+        _qapp()
+        import fashion_design as DZ
+        with tempfile.TemporaryDirectory() as cfg:
+            src = os.path.join(cfg, "logo.svg")
+            with open(src, "w", encoding="utf-8") as f:
+                f.write(self.SVG)
+            L = DZ.new_layer("image", "front", **DZ.import_asset(cfg, src))
+            with open(L["src"], encoding="utf-8") as f:
+                kept = f.read()
+            for bad in ("<script", "onload", "example.com"):
+                self.assertNotIn(bad, kept)
+            self.assertIn("#C8102E".lower(), kept.lower())
+            self.assertEqual(L["orig"], os.path.abspath(src), "recuerda el original para «cambió»")
+            img = DZ.layer_image(L, 200)
+            self.assertFalse(img.isNull())
+            self.assertGreater(img.pixelColor(img.width() // 2, img.height() // 2).red(), 150)
+            bad = os.path.join(cfg, "malo.svg")
+            with open(bad, "w", encoding="utf-8") as f:
+                f.write('<!DOCTYPE svg [<!ENTITY x "y">]><svg xmlns="http://www.w3.org/2000/svg">&x;</svg>')
+            with self.assertRaises(ValueError):
+                DZ.import_asset(cfg, bad)
+
+    def test_canvas_accepts_svg_drop(self):
+        _qapp()
+        from PySide6.QtCore import QMimeData, QPointF, Qt, QUrl
+        from PySide6.QtGui import QDropEvent
+        import fashion_canvas as FC
+        with tempfile.TemporaryDirectory() as cfg:
+            src = os.path.join(cfg, "logo.svg")
+            with open(src, "w", encoding="utf-8") as f:
+                f.write(self.SVG)
+            cv = FC.PatternCanvas()
+            cv.resize(900, 700)
+            cv.set_garment(FG.pieces(CAT["tee-classic"], "M"), {}, [], refit=True)
+            cv.fit()
+            got = []
+            cv.filesDropped.connect(lambda paths, pid, x, y: got.append((paths, pid)))
+            md = QMimeData()
+            md.setUrls([QUrl.fromLocalFile(src)])
+            at = QPointF(*cv.to_screen("front", [(0.0, 400.0)])[0])
+            cv.dropEvent(QDropEvent(at, Qt.CopyAction, md, Qt.LeftButton, Qt.NoModifier))
+            self.assertEqual([([os.path.normpath(p) for p in ps], pid) for ps, pid in got], [([src], "front")])
+
+
 if __name__ == "__main__":
     unittest.main()
 

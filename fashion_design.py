@@ -84,7 +84,16 @@ def import_asset(cfg_dir: str, path: str) -> dict:
     dst = os.path.join(resources_dir(cfg_dir), sha[:16] + ext)
     if not os.path.exists(dst):
         tmp = dst + ".tmp"
-        shutil.copyfile(path, tmp)
+        if ext == ".svg":
+            # un SVG de fuera (soltado, «Imagen…», Library) se guarda saneado: sin scripts, entidades, enlaces
+            # externos ni imágenes incrustadas (ai_core.vectorize.sanitize, la lista blanca de todo PhootFlow)
+            from ai_core.vectorize.sanitize import sanitize
+            with open(path, "rb") as f:
+                clean = sanitize(f.read(), optimize=False).svg     # SvgRejected es un ValueError
+            with open(tmp, "w", encoding="utf-8") as f:
+                f.write(clean)
+        else:
+            shutil.copyfile(path, tmp)
         os.replace(tmp, dst)
     return {"src": dst, "orig": os.path.abspath(path), "orig_mtime": os.path.getmtime(path), "sha": sha}
 
