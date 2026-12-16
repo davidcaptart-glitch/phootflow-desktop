@@ -503,3 +503,35 @@ Hecho (motor, sin interfaz todavía; la interfaz la coordina la sesión de dise�
 
 Falta: registrar el workspace (ya está planificado en `workspaces/catalog.py`; el derecho espera la decisión de
 PF-CRV), interfaz (fusión, recorte, máscara en Capas), color, `.pfvector` 2 y `doc_store`.
+
+## 19. Fase 3a: definición de pincel y biblioteca (16-12-2026)
+
+La fase 3 se reparte en tres entregas: **3a** definición, dinámicas, grano, puntas de imagen y biblioteca (hecha);
+**3b** mezcla húmeda (smudge, acuarela, óleo, carga de color), que se juzga con la vista de David; **3c** importar
+pinceles de otros programas (`.abr`, Procreate, GIMP, Krita) y que Edits use el motor.
+
+- `draw/brush.py` (sin Qt): `BrushDef` como dict JSON `schema` 1 (§5), `clean` (corrige límites, conserva claves
+  desconocidas, avisa), `resolve` (preset = `based_on` + `over`), `params_of` (parámetros planos del trazo; los
+  dicts de la fase 1 con `min_size`/`min_flow` se leen como dinámicas de presión y dan los mismos toques).
+  Dinámicas `{in, out, curve, min, max}`: entradas presión, velocidad, inclinación, dirección de la inclinación,
+  dirección del trazo, giro del lápiz, aleatorio y desvanecer; salidas tamaño, flujo, redondez y dispersión
+  (multiplican) y ángulo (suma grados). `jitter`, `scatter`, `count`, `blend` normal/erase.
+- `draw/dabs.py`: `DabPath(brush, seed)` evalúa las dinámicas por toque; lo aleatorio sale de un generador con
+  semilla (el mismo trazo da los mismos toques). `Dab.ratio` por toque.
+- `draw/tips.py`: puntas de imagen (`image_tip_at`: PNG/JPG en gris, blanco = tinta, `invert`; con alfa, el alfa
+  es la forma) y generadas sin distribuir imágenes (`BUILTIN_TIPS`: tiza, cerdas, salpicadura, plana). Diámetro
+  cuantizado al 2 % y ángulo a 2°, caché de 4096 puntas y la reducción con área hecha una vez por tamaño.
+- `draw/grain.py`: grano del papel en el espacio del lienzo, repetible sin costura (ruido filtrado por FFT;
+  imagen del usuario fundiendo sus bordes); `BUILTIN` papel, acuarela grano fino, rugoso, lienzo y arena. El toque
+  se multiplica por `1 − profundidad · (1 − grano)`.
+- `draw/library.py`: `Library(cfg_dir)` con los incluidos de `assets/pinceles/*.json` (pack «Básicos»: 12
+  pinceles, con los 4 de la fase 1 como `pf.pencil`, `pf.ink`, `pf.airbrush`, `pf.eraser`), los propios en
+  `pinceles\<id>.json` (uno con el id de un incluido lo sustituye; borrarlo lo restaura; dañado → `.dañado`),
+  recursos en `pinceles\recursos\<sha16>.<ext>`, favoritos/recientes/activo en `pinceles\_estado.json`,
+  `duplicate`, `make_preset`, `search`, `categories`. `.pfbrush`/`.pfbrushpack` = zip con `pack.json` y sus
+  imágenes; al importar, «importado», sin pisar ids, solo PNG/JPG dentro del zip, tamaño limitado.
+- VECTOR: `RasterTool` toma los pinceles de la biblioteca de la ventana (`cfg_dir`); las claves de la fase 1 siguen
+  valiendo (`ALIASES`, la barra de hoy no cambia); `brush_choices()` para el selector que ponga la sesión de diseño,
+  `reset_brush()`. Sin ventana (pruebas) no escribe recientes.
+- Medida (200 muestras/s, 1500 px/s): todos los incluidos ≤ 6 ms de p95 por fotograma.
+- Pruebas: `tests/test_draw_brushes.py`.

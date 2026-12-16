@@ -13,6 +13,7 @@ Vive aparte de `vector_canvas` para que el lienzo solo tenga que llamarla (pocas
 from __future__ import annotations
 
 import math
+import os
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QPainter, QPixmap
@@ -23,10 +24,12 @@ import vector_ops as VO
 import vector_raster as VRA
 import vector_render as VR
 from draw import dabs as DB
+from draw import library as DL
 from draw.input import Sample
 from draw.stabilize import Stabilizer
 
-DEFAULT_BRUSH = "pencil"
+DEFAULT_BRUSH = "pf.pencil"
+ALIASES = {"pencil": "pf.pencil", "ink": "pf.ink", "airbrush": "pf.airbrush", "eraser": "pf.eraser"}  # fase 1
 
 
 def _canvas_bg() -> str:
@@ -72,8 +75,10 @@ def top_raster(doc: dict, layer_id: str | None):
 class RasterTool:
     def __init__(self, canvas):
         self.cv = canvas
-        self.brush_key = DEFAULT_BRUSH
-        self.brushes = {k: dict(v) for k, v in DB.BASIC.items()}
+        self._bid = DEFAULT_BRUSH
+        self._lib_own = False                # biblioteca de la ventana (se recuerdan los recientes)
+        self.brushes: dict[str, dict] = {}   # copias de trabajo (tamaño, opacidad y flujo tocados en la barra)
+        self._lib = None
         self.color = "#05070F"
         self.erase = False          # modo borrador de la herramienta (además de la punta trasera del lápiz)
         self.mask_mode = False      # pintar en la máscara de pintura de lo elegido o de la capa activa
@@ -82,13 +87,73 @@ class RasterTool:
 
     # ---- pincel
     @property
+    def library(self) -> DL.Library:
+        """La biblioteca de pinceles (`draw.library`) en la carpeta de configuración de la ventana."""
+        if self._lib is None:
+            w, cfg = self.cv, None
+            while w is not None and cfg is None:
+                cfg = getattr(w, "cfg_dir", None)
+                w = w.parent() if hasattr(w, "parent") else None
+            self._lib_own = cfg is not None
+            if cfg is None:   # sin ventana (pruebas): solo los incluidos, sin escribir nada
+                self._lib = DL.Library(os.path.join(os.path.dirname(DL.BUILTIN_DIR), "_ninguna_"))
+            else:
+                self._lib = DL.Library(cfg)
+        return self._lib
+
+    @property
+    def brush_key(self) -> str:
+        """El pincel activo: la clave de la fase 1 si la tiene (la barra de Vector la usa), si no su id."""
+        return next((k for k, v in ALIASES.items() if v == self._bid), self._bid)
+
+    @brush_key.setter
+    def brush_key(self, key: str) -> None:
+        self._bid = ALIASES.get(key, key)
+
+    def set_library(self, lib: DL.Library) -> None:
+        self._lib, self._lib_own = lib, True
+        self.brushes.clear()
+
+    def _working(self, bid: str) -> dict | None:
+        b = self.brushes.get(bid)
+        if b is None:
+            d = self.library.get(bid)
+            if d is None:
+                legacy = next((k for k, v in ALIASES.items() if v == bid), None)
+                d = dict(DB.BASIC[legacy], id=bid) if legacy else None   # sin biblioteca: los de la fase 1
+            if d is None:
+                return None
+            b = self.brushes[bid] = d
+        return b
+
+    @property
     def brush(self) -> dict:
-        return self.brushes[self.brush_key]
+        b = self._working(self._bid)
+        if b is None:
+            self._bid = DEFAULT_BRUSH
+            b = self._working(DEFAULT_BRUSH) or dict(DB.BASIC["pencil"], id=DEFAULT_BRUSH)
+        return b
+
+    def brush_choices(self) -> list[tuple[str, str, str]]:
+        """(id, nombre, categoría) de todos los pinceles de la biblioteca, para un selector."""
+        return [(b["id"], b["name"], b.get("category") or "Otros") for b in self.library.all()]
 
     def set_brush(self, key: str) -> None:
-        if key in self.brushes:
-            self.brush_key = key
-            self.erase = key == "eraser"
+        """Elige pincel por id de la biblioteca (o por la clave de la fase 1: pencil, ink, airbrush, eraser)."""
+        bid = ALIASES.get(key, key)
+        if self._working(bid) is None:
+            return
+        self._bid = bid
+        self.erase = self.brush.get("blend") == "erase"
+        if self._lib is not None and self._lib_own:
+            try:
+                self._lib.used(bid)
+            except OSError:
+                pass
+
+    def reset_brush(self) -> None:
+        """Deshace los cambios de la barra en el pincel activo (vuelve al de la biblioteca)."""
+        self.brushes.pop(self._bid, None)
 
     def set_size(self, size: float) -> None:
         self.brush["size"] = max(0.5, min(2000.0, float(size)))

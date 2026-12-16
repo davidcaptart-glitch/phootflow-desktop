@@ -13,9 +13,10 @@ from __future__ import annotations
 import cv2
 import numpy as np
 
+from draw import grain as GR
 from draw.dabs import DabPath, brush_params
 from draw.raster import TILE, TileSurface, tiles_in
-from draw.tips import tip_at
+from draw.tips import image_tip_at, tip_at
 
 
 def _hex_rgb(c) -> np.ndarray:
@@ -46,11 +47,22 @@ class Edit:
 
 class Stroke:
     def __init__(self, surface: TileSurface, brush: dict | None, color="#000000", erase: bool = False,
-                 lock_alpha: bool = False):
+                 lock_alpha: bool = False, seed: int = 1):
         self.s = surface
         self.b = brush_params(brush)
-        self.path = DabPath(self.b)
-        self.erase = erase
+        self.path = DabPath(self.b, seed)
+        self.erase = erase or self.b.get("erase", False)
+        tip = self.b["tip"]
+        kind = tip.get("kind", "round")
+        self.tip_key = None
+        if kind == "builtin" and tip.get("name"):
+            self.tip_key = "builtin:" + tip["name"]
+        elif kind == "image" and tip.get("src"):
+            self.tip_key = tip["src"]
+        self.tip_invert = bool(tip.get("invert"))
+        g = self.b.get("grain")
+        self.grain = GR.texture(g) if g else None
+        self.grain_depth = float(g.get("depth", 0.5)) if g else 0.0
         self.lock_alpha = lock_alpha
         rgb = _hex_rgb(color)
         self.src = np.concatenate([rgb, [1.0]]).astype(np.float32) * 255.0   # premultiplicado, alfa 1
@@ -72,7 +84,12 @@ class Stroke:
         return len(dabs)
 
     def _stamp(self, d) -> None:
-        a, x0, y0 = tip_at(d.x, d.y, d.r, self.b["hardness"], self.b["ratio"], d.angle)
+        if self.tip_key:
+            a, x0, y0 = image_tip_at(d.x, d.y, d.r, self.tip_key, d.ratio, d.angle, self.tip_invert)
+        else:
+            a, x0, y0 = tip_at(d.x, d.y, d.r, self.b["hardness"], d.ratio, d.angle)
+        if self.grain is not None and self.grain_depth > 0:
+            a = a * GR.factor(self.grain, self.grain_depth, x0, y0, a.shape[1], a.shape[0])
         h, w = a.shape
         x1, y1 = x0 + w, y0 + h
         flow = float(d.flow)

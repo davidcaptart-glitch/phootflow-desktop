@@ -655,6 +655,15 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   `mask_from_shape`, …; `RasterTool.mask_mode` pinta en la máscara). Raster: duplicar/pegar sin guardar copia los
   píxeles (`pix_of`), el SVG con `data-pf-type="raster"` se reabre como raster (`VRA.from_rgba`). §18 del documento.
   Pruebas en `tests/test_vector_compose.py`.
+  Fase 3a (pinceles, sin interfaz propia): `draw/brush.py` (`BrushDef` JSON: punta round/image/builtin, grano,
+  dinámicas `{in, out, curve, min, max}` de presión, velocidad, inclinación, dirección, giro, aleatorio y
+  desvanecer a tamaño/flujo/redondez/dispersión/ángulo, `jitter`, `scatter`, `count`, `blend` erase; `resolve` =
+  `based_on` + `over`; los dicts de la fase 1 dan los mismos toques), `draw/tips.py` (puntas de imagen y
+  `BUILTIN_TIPS`), `draw/grain.py` (grano del papel repetible) y `draw/library.py` (`Library`: incluidos en
+  `assets/pinceles/*.json`, propios en `pinceles\<id>.json` que mandan por id, recursos con huella, favoritos y
+  recientes, `.pfbrush`/`.pfbrushpack`). `RasterTool` los toma de la biblioteca (`ALIASES` para las claves de la
+  fase 1, `brush_choices`). Mezcla húmeda = 3b; importar .abr/Procreate/GIMP y Edits = 3c. §19 del documento.
+  Pruebas en `tests/test_draw_brushes.py`.
   `celebration/profiles.py` + `assets/celebration/perfiles/*.json` (boda, bautizo, comunión, cumpleaños,
   quinceañera y general como datos; los del usuario en `celebration\perfiles` mandan por id; «Guardar como perfil»
   desde un proyecto), `celebration/store.py` (`ProjectStore`; duplicar no copia consentimientos ni `privado/`) y
