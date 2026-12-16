@@ -246,6 +246,12 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   la proporción del marco, `geo_region` = zona ampliada a resolución completa (igual al píxel), `geo_auto` = Upright
   (botones Nivel, Verticales, Completo y Quitar; aviso de proporciones de `proportion_report`). En los presets solo
   entra la distorsión; de Lightroom, `Perspective*` y `LensManualDistortionAmount`; `propagate` los copia con la geometría.
+  Copias virtuales e instantáneas (S6, `tests/test_studio_snapshots.py`): una copia virtual es otra edición de la misma
+  foto (`Item.copy` ≥ 1, «nombre (copia n)», Ctrl+' o clic derecho en la tira; ajustes en `studio/copias/<foto>.<n>.json`,
+  `SE.settings_file`/`list_copies`/`new_copy`/`delete_copy`; solo la foto, no las copias, va a Events y al XMP). Las
+  instantáneas son estados con nombre por foto o copia en `studio/instantaneas/` (`add_snapshot`, `apply_snapshot`
+  conserva la valoración; sección «Instantáneas» bajo el historial: ＋, clic = volver con deshacer, clic derecho =
+  actualizar, renombrar, borrar). Las dos van en subcarpetas: quien recorre `studio/*.json` solo ve fotos.
   Máscaras (`masks.py`): zonas en `m["parts"]` de cualquier tipo que suman, restan o intersecan (`build` combina,
   `build_one` una zona), `invert` por zona e `invert_all` para la máscara; color dentro de la máscara (HSL por
   colores, gradación por tonos, presencia y curva tonal); guías sobre el lienzo (`_paint_gizmo`: líneas de la lineal,

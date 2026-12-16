@@ -84,9 +84,10 @@ def quick_thumb(path: str, size: int = 320) -> bytes:
 
 
 class Item:
-    def __init__(self, path):
+    def __init__(self, path, copy: int = 0):
         self.path = path
-        self.name = os.path.splitext(os.path.basename(path))[0]
+        self.copy = int(copy)  # 0 = la foto; 1, 2… = copias virtuales (otra edición de la misma foto, S6)
+        self.name = SE.copy_name(os.path.splitext(os.path.basename(path))[0], self.copy)
         self.thumb = b""
         self.settings: dict | None = None
         self.history: list[dict] = []
@@ -670,7 +671,8 @@ class StudioView(QWidget):
         self.proxy_ready.connect(self._on_proxy)
         self.export_progress.connect(self._on_export_progress)
         for k, fn in (("Ctrl+Z", self.undo), ("Ctrl+Y", self.redo), ("Ctrl+Shift+C", self.copy_settings),
-                      ("Ctrl+Shift+V", self.paste_settings), ("\\", self.toggle_before),
+                      ("Ctrl+Shift+V", self.paste_settings),
+                      ("Ctrl+'", self.new_virtual_copy), ("\\", self.toggle_before),
                       ("P", lambda: self.set_flag(1)), ("X", lambda: self.set_flag(-1)), ("U", lambda: self.set_flag(0)),
                       ("Ctrl+E", self.export_dialog), ("Y", self.next_split),
                       ("R", lambda: self.b_crop.toggle()),
@@ -746,6 +748,23 @@ class StudioView(QWidget):
         self.hist_list.itemClicked.connect(self._history_jump)
         his.lay.addWidget(self.hist_list)
         v.addWidget(his)
+        snp = Section("Instantáneas")
+        row = QHBoxLayout()
+        row.addWidget(QLabel("Estados con nombre de esta foto"), 1)
+        b_snap = _btn("＋", "small", "Guardar los ajustes de ahora como instantánea")
+        b_snap.clicked.connect(self.take_snapshot)
+        row.addWidget(b_snap)
+        snp.lay.addLayout(row)
+        self.snap_list = QListWidget()
+        self.snap_list.setObjectName("list")
+        self.snap_list.setMaximumHeight(120)
+        self.snap_list.setToolTip("Clic para volver a una instantánea (se puede deshacer).\n"
+                                  "Clic derecho: actualizar, renombrar o borrar.")
+        self.snap_list.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.snap_list.customContextMenuRequested.connect(self._snap_menu)
+        self.snap_list.itemClicked.connect(self.apply_snapshot)
+        snp.lay.addWidget(self.snap_list)
+        v.addWidget(snp)
         self.preset_cb = QComboBox()  # compatibilidad: algunos atajos aplican por índice
         self.preset_cb.hide()
         return w
@@ -783,6 +802,8 @@ class StudioView(QWidget):
         self.film.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self.film.setItemDelegate(FilmDelegate(self))
         self.film.currentRowChanged.connect(self.select)
+        self.film.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.film.customContextMenuRequested.connect(self._film_menu)
         v.addWidget(self.film, 1)
         return w
 
@@ -1084,7 +1105,7 @@ class StudioView(QWidget):
         it.settings = target
         self._load_controls(refresh_history=False)
         self.request(draft=False)
-        SE.save(self.folder, it.path, it.settings)
+        SE.save(self.folder, it.path, it.settings, it.copy)
 
     # ---------------------------------------------------------- máscaras
     def _build_masks(self):
@@ -1993,23 +2014,150 @@ class StudioView(QWidget):
         self.folder = folder
         files = [p.path for p in E.list_photos(folder)]
         self.film.clear()  # antes de cambiar la lista: al vaciarse, la tira avisa con filas de la carpeta anterior
-        self.items = [Item(p) for p in files]
+        self.items = [Item(p, n) for p in files for n in [0, *SE.list_copies(folder, p)]]
         for it in self.items:
-            it.settings = SE.load(folder, it.path)
+            it.settings = SE.load(folder, it.path, it.copy)
         self._pm_cache.clear()
-        self.film.clear()
-        for i, it in enumerate(self.items):
-            li = QListWidgetItem()
-            li.setData(ROLE, i)
-            li.setSizeHint(QSize(126, 96))
-            self.film.addItem(li)
-        self.lib_info.setText(f"{os.path.basename(folder)} · {len(self.items)} fotos")
+        self._fill_film()
+        self.lib_info.setText(f"{os.path.basename(folder)} · {len(files)} fotos")
         self.title.setText(os.path.basename(folder))
         self.cur = None
         self.canvas.set(msg="Elige una foto")
         threading.Thread(target=self._thumb_loop, args=(list(self.items),), daemon=True).start()
         if self.items:
             self.film.setCurrentRow(0)
+
+    def _fill_film(self):
+        self.film.clear()
+        for i, it in enumerate(self.items):
+            li = QListWidgetItem()
+            li.setData(ROLE, i)
+            li.setSizeHint(QSize(126, 96))
+            self.film.addItem(li)
+
+    # ---------------------------------------------------------- copias virtuales (S6)
+    def new_virtual_copy(self):
+        """Otra edición de la foto actual que empieza con sus ajustes de ahora (Ctrl+'), como en Lightroom."""
+        it = self.cur
+        if not it or not self.folder:
+            return
+        self._save_cur()
+        s = SE.copy_settings(it.settings or SE.new_settings())
+        s.pop("_events_override", None)
+        n = SE.new_copy(self.folder, it.path, s)
+        new = Item(it.path, n)
+        new.settings = SE.load(self.folder, it.path, n)
+        new.thumb = it.thumb
+        last = max(i for i, x in enumerate(self.items) if x.path == it.path)
+        self.items.insert(last + 1, new)
+        self._fill_film()
+        self.apply_filter()
+        self.film.setCurrentRow(last + 1)
+        self.status.setText(f"Copia virtual creada: {new.name}. La foto no se duplica.")
+
+    def delete_virtual_copy(self, it=None):
+        it = it or self.cur
+        if not it or not it.copy:
+            return
+        if QMessageBox.question(self, "Quitar copia virtual",
+                                f"¿Quitar «{it.name}»? Se pierden su edición y sus instantáneas; la foto no se toca."
+                                ) != QMessageBox.Yes:
+            return
+        self._save_timer.stop()
+        SE.delete_copy(self.folder, it.path, it.copy)
+        idx = self.items.index(it)
+        self.cur = None
+        del self.items[idx]
+        self._fill_film()
+        self.apply_filter()
+        self.film.setCurrentRow(max(0, idx - 1))
+
+    def _film_menu(self, pos):
+        li = self.film.itemAt(pos)
+        if li is None:
+            return
+        it = self.items[li.data(ROLE)]
+        if it is not self.cur:
+            self.film.setCurrentItem(li)
+        m = QMenu(self)
+        m.addAction("Crear copia virtual\tCtrl+'", self.new_virtual_copy)
+        if it.copy:
+            m.addAction("Quitar esta copia virtual", lambda: self.delete_virtual_copy(it))
+        m.exec(self.film.viewport().mapToGlobal(pos))
+
+    # ---------------------------------------------------------- instantáneas (S6)
+    def _refresh_snapshots(self):
+        if not hasattr(self, "snap_list"):
+            return
+        self.snap_list.clear()
+        if not self.cur or not self.folder:
+            return
+        for sn in reversed(SE.load_snapshots(self.folder, self.cur.path, self.cur.copy)):
+            li = QListWidgetItem(sn.get("name", ""))
+            li.setData(ROLE, sn.get("name", ""))
+            li.setToolTip(f"Guardada el {sn.get('date', '').replace('T', ' a las ')}. Clic para volver a ella.")
+            self.snap_list.addItem(li)
+
+    def take_snapshot(self):
+        if not self.cur or not self.folder:
+            return
+        it = self.cur
+        names = {x.get("name") for x in SE.load_snapshots(self.folder, it.path, it.copy)}
+        n = 1
+        while f"Instantánea {n}" in names:
+            n += 1
+        name, ok = QInputDialog.getText(self, "Instantánea", "Nombre:", text=f"Instantánea {n}")
+        if not ok or not name.strip():
+            return
+        name = name.strip()
+        if name in names and QMessageBox.question(
+                self, "Instantánea", f"Ya hay una «{name}». ¿Sustituirla por los ajustes de ahora?") != QMessageBox.Yes:
+            return
+        SE.add_snapshot(self.folder, it.path, name, it.settings, it.copy)
+        self._refresh_snapshots()
+        self.status.setText(f"Instantánea «{name}» guardada.")
+
+    def apply_snapshot(self, li):
+        it = self.cur
+        if not it or li is None:
+            return
+        sn = next((x for x in SE.load_snapshots(self.folder, it.path, it.copy) if x.get("name") == li.data(ROLE)),
+                  None)
+        if sn is None:
+            return
+        self._push_history(f"Instantánea «{sn['name']}»")
+        it.settings = SE.apply_snapshot(it.settings, sn)
+        self._load_controls()
+        self.request(draft=False)
+        self._save_timer.start(300)
+
+    def _snap_menu(self, pos):
+        li = self.snap_list.itemAt(pos)
+        it = self.cur
+        if li is None or not it:
+            return
+        name = li.data(ROLE)
+        snaps = SE.load_snapshots(self.folder, it.path, it.copy)
+
+        def store(new):
+            SE.save_snapshots(self.folder, it.path, new, it.copy)
+            self._refresh_snapshots()
+
+        def rename():
+            new, ok = QInputDialog.getText(self, "Renombrar instantánea", "Nombre:", text=name)
+            new = new.strip()
+            if ok and new and new != name and all(x.get("name") != new for x in snaps):
+                store([dict(x, name=new) if x.get("name") == name else x for x in snaps])
+
+        def update():
+            store([dict(x, settings=SE.copy_settings(it.settings)) if x.get("name") == name else x for x in snaps])
+
+        m = QMenu(self)
+        m.addAction("Volver a ella", lambda: self.apply_snapshot(li))
+        m.addAction("Actualizar con los ajustes de ahora", update)
+        m.addAction("Renombrar…", rename)
+        m.addAction("Borrar", lambda: store([x for x in snaps if x.get("name") != name]))
+        m.exec(self.snap_list.viewport().mapToGlobal(pos))
 
     def _thumb_loop(self, items):
         for i, it in enumerate(items):
@@ -2733,6 +2881,7 @@ class StudioView(QWidget):
         s = self.cur.settings
         if refresh_history:
             self._refresh_history()
+            self._refresh_snapshots()
         for k, r in self.rows.items():
             r.set_value(s.get(k, SE.DEFAULTS.get(k, 0)))
         self.bw_cb.blockSignals(True)
@@ -2856,7 +3005,7 @@ class StudioView(QWidget):
 
     def _save_cur(self):
         if self.cur and self.folder and self.cur.settings is not None:
-            SE.save(self.folder, self.cur.path, self.cur.settings)
+            SE.save(self.folder, self.cur.path, self.cur.settings, self.cur.copy)
             tl = self.cur.__dict__.setdefault("timeline", [])
             if not tl or tl[-1][1] != self.cur.settings:
                 tl.append((self._last_label or "Ajuste", copy.deepcopy(self.cur.settings)))
@@ -2924,7 +3073,7 @@ class StudioView(QWidget):
             base = it.settings or SE.new_settings()
             it.history.append(copy.deepcopy(base))
             it.settings = dict(base, **copy.deepcopy(src))
-            SE.save(self.folder, it.path, it.settings)
+            SE.save(self.folder, it.path, it.settings, it.copy)
             n += 1
         if self.cur:
             self._load_controls()
@@ -2960,7 +3109,7 @@ class StudioView(QWidget):
         for it in self._targets():
             it.settings = it.settings or SE.new_settings()
             it.settings["rating"] = n
-            SE.save(self.folder, it.path, it.settings)
+            SE.save(self.folder, it.path, it.settings, it.copy)
         self._show_rating()
         self.film.viewport().update()
 
@@ -2968,7 +3117,7 @@ class StudioView(QWidget):
         for it in self._targets():
             it.settings = it.settings or SE.new_settings()
             it.settings["flag"] = f
-            SE.save(self.folder, it.path, it.settings)
+            SE.save(self.folder, it.path, it.settings, it.copy)
         self._show_rating()
         self.film.viewport().update()
 

@@ -1062,22 +1062,118 @@ def settings_dir(folder: str) -> str:
     return os.path.join(folder, ".phootflow", "studio")
 
 
-def load(folder: str, photo_path: str) -> dict | None:
-    p = os.path.join(settings_dir(folder), os.path.basename(photo_path) + ".json")
+def settings_file(folder: str, photo_path: str, copy: int = 0) -> str:
+    """Archivo de ajustes de la foto (`copy` = 0) o de una de sus copias virtuales (1, 2…; S6). Las copias van en
+    `studio/copias/` para que quien recorre `studio/*.json` (Events, Portrait, la revisión) solo vea fotos."""
+    base = os.path.basename(photo_path)
+    if copy:
+        return os.path.join(settings_dir(folder), "copias", f"{base}.{int(copy)}.json")
+    return os.path.join(settings_dir(folder), base + ".json")
+
+
+def load(folder: str, photo_path: str, copy: int = 0) -> dict | None:
     try:
-        with open(p, encoding="utf-8") as f:
+        with open(settings_file(folder, photo_path, copy), encoding="utf-8") as f:
             return dict(DEFAULTS, **json.load(f))
     except (OSError, ValueError):
         return None
 
 
-def save(folder: str, photo_path: str, s: dict) -> None:
-    d = settings_dir(folder)
-    os.makedirs(d, exist_ok=True)
-    p = os.path.join(d, os.path.basename(photo_path) + ".json")
+def _write_json(p: str, data) -> None:
+    os.makedirs(os.path.dirname(p), exist_ok=True)
     with open(p + ".tmp", "w", encoding="utf-8") as f:
-        json.dump(s, f, ensure_ascii=False)
+        json.dump(data, f, ensure_ascii=False)
     os.replace(p + ".tmp", p)
+
+
+def save(folder: str, photo_path: str, s: dict, copy: int = 0) -> None:
+    _write_json(settings_file(folder, photo_path, copy), s)
+
+
+# --- copias virtuales (S6): otra edición de la misma foto, sin duplicar el archivo
+def list_copies(folder: str, photo_path: str) -> list[int]:
+    d = os.path.join(settings_dir(folder), "copias")
+    base = os.path.basename(photo_path) + "."
+    out = []
+    try:
+        for f in os.listdir(d):
+            if f.startswith(base) and f.endswith(".json") and f[len(base):-5].isdigit():
+                out.append(int(f[len(base):-5]))
+    except OSError:
+        pass
+    return sorted(n for n in out if n > 0)
+
+
+def new_copy(folder: str, photo_path: str, s: dict | None = None) -> int:
+    """Crea una copia virtual con los ajustes `s` (por defecto, sin editar) y devuelve su número."""
+    n = max(list_copies(folder, photo_path) or [0]) + 1
+    save(folder, photo_path, copy.deepcopy(s) if s is not None else new_settings(), n)
+    return n
+
+
+def delete_copy(folder: str, photo_path: str, n: int) -> None:
+    """Quita una copia virtual (solo sus ajustes y sus instantáneas: la foto no se toca)."""
+    if n:
+        for p in (settings_file(folder, photo_path, n), snapshots_file(folder, photo_path, n)):
+            try:
+                os.remove(p)
+            except OSError:
+                pass
+
+
+def copy_name(name: str, n: int) -> str:
+    return f"{name} (copia {n})" if n else name
+
+
+# --- instantáneas (S6): estados con nombre de una foto o copia, aparte del historial
+def snapshots_file(folder: str, photo_path: str, copy: int = 0) -> str:
+    base = os.path.basename(photo_path) + (f".{int(copy)}" if copy else "")
+    return os.path.join(settings_dir(folder), "instantaneas", base + ".json")
+
+
+def load_snapshots(folder: str, photo_path: str, copy: int = 0) -> list[dict]:
+    """[{name, date, settings}], de la más antigua a la más nueva."""
+    try:
+        with open(snapshots_file(folder, photo_path, copy), encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return []
+    return [d for d in data if isinstance(d, dict) and isinstance(d.get("settings"), dict)] \
+        if isinstance(data, list) else []
+
+
+def save_snapshots(folder: str, photo_path: str, snaps: list[dict], copy: int = 0) -> None:
+    p = snapshots_file(folder, photo_path, copy)
+    if snaps:
+        _write_json(p, snaps)
+    elif os.path.isfile(p):
+        os.remove(p)
+
+
+def add_snapshot(folder: str, photo_path: str, name: str, s: dict, copy: int = 0) -> list[dict]:
+    """Guarda el estado `s` con un nombre (otro con el mismo nombre se sustituye)."""
+    import datetime
+    snaps = [x for x in load_snapshots(folder, photo_path, copy) if x.get("name") != name]
+    snaps.append({"name": name, "date": datetime.datetime.now().isoformat(timespec="seconds"),
+                  "settings": copy_settings(s)})
+    save_snapshots(folder, photo_path, snaps, copy)
+    return snaps
+
+
+def copy_settings(s: dict) -> dict:
+    """Los ajustes que guarda una instantánea: todo menos lo temporal de la vista (claves con «_»)."""
+    import copy as _copy
+    return {k: _copy.deepcopy(v) for k, v in s.items() if not k.startswith("_")}
+
+
+def apply_snapshot(current: dict, snap: dict) -> dict:
+    """Ajustes de la instantánea conservando la valoración de ahora (no es un ajuste) y lo de Events."""
+    import ratings as RT
+    out = dict(DEFAULTS, **copy.deepcopy(snap.get("settings") or {}))
+    for k in (*RT.MARK_KEYS, "_events_override"):
+        if k in current:
+            out[k] = current[k]
+    return out
 
 
 def user_presets_dir(cfg_dir: str) -> str:
