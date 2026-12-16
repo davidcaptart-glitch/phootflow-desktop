@@ -34,6 +34,10 @@ ENGINES = {e.id: e for e in (
            "Incluye retrato automático, pintura, quitar fondo y transformación libre de 4 esquinas."),
     Engine("ai_enhance", "Mejorar y ampliar con IA, efectos", EXISTS, ("fx_engine",)),
     Engine("bokeh", "Desenfocar fondo y velocidad", EXISTS, ("bokeh",)),
+    Engine("hdr_merge", "Varias tomas → una: HDR de horquillados y apilado de enfoque", EXISTS, ("stack",),
+           "Agrupar series por EXIF, alinear (fase + ECC), radiancia con antifantasmas y tono local, o Mertens."),
+    Engine("perspective", "Perspectiva y lente: verticales, horizontales, distorsión", EXISTS, ("perspective",),
+           "Cámara virtual (H = K·R·K⁻¹), auto por líneas o guiada, recorte sin bordes y aviso de proporciones."),
     # ---------------------------------------------------------------- diseño
     Engine("graphics_layout", "Composición y plantillas (Graphics)", EXISTS, ("graphics_engine", "graphics_templates")),
     Engine("vector_geometry", "Geometría vectorial (Vector)", EXISTS,
@@ -73,7 +77,6 @@ ENGINES = {e.id: e for e in (
     Engine("laser_profiles", "Perfiles de material para láser", MISSING),
     Engine("ocr_bib", "Lectura de dorsales", MISSING),
     Engine("image_sales", "Venta de fotos", MISSING),
-    Engine("hdr_merge", "Fusión HDR de horquillados", MISSING),
     Engine("workspace_context", "WORKSPACE CONTEXT ENGINE", MISSING, (),
            "Consumirá workspaces.registry.snapshot()."),
 )}

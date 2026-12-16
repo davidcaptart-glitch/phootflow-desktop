@@ -1,0 +1,106 @@
+{
+ "model": "Xenova/clip-vit-base-patch32 (openai/clip-vit-base-patch32)",
+ "logit_scale": 100.0,
+ "keys": [
+  "salon",
+  "comedor",
+  "cocina",
+  "dormitorio",
+  "bano",
+  "recibidor",
+  "pasillo",
+  "despacho",
+  "terraza",
+  "balcon",
+  "jardin",
+  "piscina",
+  "fachada",
+  "vistas",
+  "garaje",
+  "trastero",
+  "comunes",
+  "local"
+ ],
+ "prompts": {
+  "salon": [
+   "a photo of a living room",
+   "a living room with a sofa and a coffee table",
+   "an interior photo of a bright living room in an apartment"
+  ],
+  "comedor": [
+   "a photo of a dining room",
+   "a dining table with chairs in a home"
+  ],
+  "cocina": [
+   "a photo of a kitchen",
+   "a modern kitchen with cabinets and countertops",
+   "a kitchen with an oven and a sink in an apartment"
+  ],
+  "dormitorio": [
+   "a photo of a bedroom",
+   "a bedroom with a bed and nightstands",
+   "a bedroom in a house"
+  ],
+  "bano": [
+   "a photo of a bathroom",
+   "a bathroom with a sink, a toilet and a shower",
+   "a bathtub in a bathroom"
+  ],
+  "recibidor": [
+   "a photo of an entrance hall",
+   "the front door and the hallway of a home"
+  ],
+  "pasillo": [
+   "a photo of a corridor in a house",
+   "a narrow hallway with doors"
+  ],
+  "despacho": [
+   "a photo of a home office",
+   "an office room with a desk and a computer"
+  ],
+  "terraza": [
+   "a photo of a terrace",
+   "a rooftop terrace with outdoor furniture"
+  ],
+  "balcon": [
+   "a photo of a balcony",
+   "a small balcony with a railing"
+  ],
+  "jardin": [
+   "a photo of a garden",
+   "a backyard with grass and plants"
+  ],
+  "piscina": [
+   "a photo of a swimming pool",
+   "an outdoor swimming pool at a house"
+  ],
+  "fachada": [
+   "the facade of a building",
+   "the exterior of a house seen from the street",
+   "a photo of an apartment building from outside"
+  ],
+  "vistas": [
+   "a view from a window",
+   "a panoramic view of the city from a balcony",
+   "a landscape view"
+  ],
+  "garaje": [
+   "a photo of a garage",
+   "a parking space in an underground garage"
+  ],
+  "trastero": [
+   "a photo of a storage room",
+   "an empty storage room with shelves"
+  ],
+  "comunes": [
+   "the lobby of an apartment building",
+   "a shared staircase in a residential building",
+   "a community gym or common area"
+  ],
+  "local": [
+   "an empty commercial premises",
+   "a retail shop interior",
+   "an empty warehouse interior"
+  ]
+ }
+}

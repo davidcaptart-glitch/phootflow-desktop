@@ -764,6 +764,32 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   y conservan claves desconocidas), `product/thumbs.py` y `product/view.py` (`ProductView`: Panel, Productos —abrir
   una foto en Studio o Edits con `open_from_flow`—, Categorías; Fondos y escenas, Iluminación, Ecommerce,
   Variantes, 3D y Catálogos se ven pero no se pulsan). Pruebas en `tests/test_product.py`.
+- `realestate/` + `perspective.py` + `stack.py` — **REAL ESTATE STUDIO** (WS-REAL-ESTATE, `real-estate`:
+  complemento de PF-PHO, incluido en PF-ALL, `vendible = false`; exige studio + edits; events, flow y graphics
+  opcionales). Auditoría, decisiones (staging 2D con recursos reales, sin IA generativa en la v1), motores de FOOD
+  compartidos y fases F1–F9 en `docs/real_estate_studio_arquitectura.md`. Fase 1 hecha: `realestate/model.py`
+  (propiedad `.pfproperty`: tipo, estado comercial, dirección, **datos verificados** `FACTS` con su fuente —lo que
+  falta no se inventa ni se deduce de las fotos—, cliente; fichas por referencia con `flow_assets`: foto/vídeo/
+  plano/documento, estancia, tipo de cambio `EDITS` original/photo/composite/generative con aviso `disclosure`,
+  `derived_from` + `process`; el tipo más fuerte se contagia, un resultado nunca vuelve a original; quitar no borra
+  el archivo), `store.py` (`ProjectStore` en `%APPDATA%\PhootFlow\inmobiliaria`, `results_dir`, `unique_path`,
+  `duplicate`), `process.py` (HDR y perspectiva sobre fichas → TIFF 16 bits nuevo en resultados; sesión de
+  Events) y `view.py` (`RealEstateView`: Panel, Propiedad, Fotografías, HDR, Perspectiva). Motores compartidos (sin
+  Qt): `perspective.py` (cámara virtual H = K·R·K⁻¹ con la focal de los EXIF, lente k1, aspecto, recorte sin
+  bordes, `auto` level/vertical/full o guiado con líneas, `proportion_report` avisa con estiramiento ≥ 1,2) y
+  `stack.py` (horquillados por EXIF `group_brackets`, alinear fase + ECC a 800 px con guarda, radiancia con
+  antifantasmas, relación de exposición medida —el EXIF manda solo si discrepa > 1 EV—, tono natural o Mertens,
+  apilado de enfoque, `save_tiff16` nunca pisa). Fase 2 (página «Selección»): `item["pick"]` yes/no/"" (descartar
+  no mueve ni borra) y `realestate/qc.py` (sin Qt: medidas a 900 px en `item["qc"]` con la firma del archivo —nitidez
+  como en Events, quemado, giro y verticales de `perspective.auto`, lado corto, dHash—; `issues`, gemelas sin los
+  orígenes de un HDR, `suggest_picks` solo entre las sin decidir; lista de tomas por tipo en
+  `assets/realestate/tomas.json` con «una por dormitorio/baño» del dato verificado; estancia con CLIP con los textos incluidos
+  `assets/realestate/estancias_embeddings.*` —se rehacen con `tools/crear_embeddings_estancias.py`—, marcada `room_auto`). Fase 3 (página «Luz»):
+  `scene_light.py` (sin Qt, común: ventanas quemadas `window_mask` + vista traída de una toma más oscura de la misma
+  serie `window_pull` —sin ella solo suaviza—, tinte de la luz quitado por zonas medido en paredes `wall_neutral`,
+  cielo `sky_mask`/`replace_sky`, `interior`) y `RP.dark_candidates`/`run_lighting`: «composite» solo si se cambió
+  el cielo. Vista
+  con `workspaces/view_kit.py`. Pruebas en `tests/test_realestate.py`.
 - `engraving/` — **ENGRAVING STUDIO** (WS-ENGRAVING, `vendible = false`, sin compatibles ni inclusión en PF-ALL hasta
   que David lo apruebe: con un token v2 no se entra; con el v1, sí). Grabado y marcaje láser sobre Vector; máquina de
   referencia: **láser de diodo GRBL**. Auditoría, decisiones y fases en `docs/engraving_studio_arquitectura.md`.

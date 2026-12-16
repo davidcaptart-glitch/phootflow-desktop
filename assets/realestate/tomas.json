@@ -1,0 +1,400 @@
+{
+ "schema": 1,
+ "_doc": "Lista de tomas por tipo de inmueble (REAL ESTATE STUDIO). min = fotos mínimas; per = dato verificado que multiplica (una por dormitorio, por baño); optional = se sugiere, no cuenta como falta. Las del usuario en %APPDATA%\\PhootFlow\\inmobiliaria\\tomas.json mandan por tipo.",
+ "types": {
+  "vivienda": [
+   {
+    "room": "fachada",
+    "min": 1,
+    "optional": true,
+    "note": "Si el edificio o la casa lo merece"
+   },
+   {
+    "room": "recibidor",
+    "min": 1,
+    "optional": true
+   },
+   {
+    "room": "salon",
+    "min": 2,
+    "note": "Dos ángulos: desde la entrada y hacia la ventana"
+   },
+   {
+    "room": "comedor",
+    "min": 1,
+    "optional": true
+   },
+   {
+    "room": "cocina",
+    "min": 2
+   },
+   {
+    "room": "dormitorio",
+    "min": 1,
+    "per": "bedrooms",
+    "note": "Al menos una por dormitorio (de los datos verificados)"
+   },
+   {
+    "room": "bano",
+    "min": 1,
+    "per": "bathrooms",
+    "note": "Una por baño"
+   },
+   {
+    "room": "terraza",
+    "min": 1,
+    "optional": true
+   },
+   {
+    "room": "vistas",
+    "min": 1,
+    "optional": true
+   }
+  ],
+  "piso": [
+   {
+    "room": "fachada",
+    "min": 1,
+    "optional": true,
+    "note": "Si el edificio o la casa lo merece"
+   },
+   {
+    "room": "recibidor",
+    "min": 1,
+    "optional": true
+   },
+   {
+    "room": "salon",
+    "min": 2,
+    "note": "Dos ángulos: desde la entrada y hacia la ventana"
+   },
+   {
+    "room": "comedor",
+    "min": 1,
+    "optional": true
+   },
+   {
+    "room": "cocina",
+    "min": 2
+   },
+   {
+    "room": "dormitorio",
+    "min": 1,
+    "per": "bedrooms",
+    "note": "Al menos una por dormitorio (de los datos verificados)"
+   },
+   {
+    "room": "bano",
+    "min": 1,
+    "per": "bathrooms",
+    "note": "Una por baño"
+   },
+   {
+    "room": "terraza",
+    "min": 1,
+    "optional": true
+   },
+   {
+    "room": "vistas",
+    "min": 1,
+    "optional": true
+   }
+  ],
+  "casa": [
+   {
+    "room": "fachada",
+    "min": 2,
+    "note": "De frente y en tres cuartos"
+   },
+   {
+    "room": "jardin",
+    "min": 1,
+    "optional": true
+   },
+   {
+    "room": "piscina",
+    "min": 1,
+    "optional": true
+   },
+   {
+    "room": "recibidor",
+    "min": 1,
+    "optional": true
+   },
+   {
+    "room": "salon",
+    "min": 2,
+    "note": "Dos ángulos: desde la entrada y hacia la ventana"
+   },
+   {
+    "room": "comedor",
+    "min": 1,
+    "optional": true
+   },
+   {
+    "room": "cocina",
+    "min": 2
+   },
+   {
+    "room": "dormitorio",
+    "min": 1,
+    "per": "bedrooms",
+    "note": "Al menos una por dormitorio (de los datos verificados)"
+   },
+   {
+    "room": "bano",
+    "min": 1,
+    "per": "bathrooms",
+    "note": "Una por baño"
+   },
+   {
+    "room": "terraza",
+    "min": 1,
+    "optional": true
+   },
+   {
+    "room": "vistas",
+    "min": 1,
+    "optional": true
+   },
+   {
+    "room": "garaje",
+    "min": 1,
+    "optional": true
+   }
+  ],
+  "chalet": [
+   {
+    "room": "fachada",
+    "min": 2,
+    "note": "De frente y en tres cuartos"
+   },
+   {
+    "room": "jardin",
+    "min": 1,
+    "optional": true
+   },
+   {
+    "room": "piscina",
+    "min": 1,
+    "optional": true
+   },
+   {
+    "room": "recibidor",
+    "min": 1,
+    "optional": true
+   },
+   {
+    "room": "salon",
+    "min": 2,
+    "note": "Dos ángulos: desde la entrada y hacia la ventana"
+   },
+   {
+    "room": "comedor",
+    "min": 1,
+    "optional": true
+   },
+   {
+    "room": "cocina",
+    "min": 2
+   },
+   {
+    "room": "dormitorio",
+    "min": 1,
+    "per": "bedrooms",
+    "note": "Al menos una por dormitorio (de los datos verificados)"
+   },
+   {
+    "room": "bano",
+    "min": 1,
+    "per": "bathrooms",
+    "note": "Una por baño"
+   },
+   {
+    "room": "terraza",
+    "min": 1,
+    "optional": true
+   },
+   {
+    "room": "vistas",
+    "min": 1,
+    "optional": true
+   },
+   {
+    "room": "garaje",
+    "min": 1,
+    "optional": true
+   }
+  ],
+  "local": [
+   {
+    "room": "fachada",
+    "min": 2,
+    "note": "Escaparate y acceso"
+   },
+   {
+    "room": "local",
+    "min": 3,
+    "note": "Desde la puerta y desde el fondo"
+   },
+   {
+    "room": "bano",
+    "min": 1,
+    "optional": true
+   },
+   {
+    "room": "trastero",
+    "min": 1,
+    "optional": true
+   }
+  ],
+  "oficina": [
+   {
+    "room": "fachada",
+    "min": 1,
+    "optional": true
+   },
+   {
+    "room": "recibidor",
+    "min": 1
+   },
+   {
+    "room": "despacho",
+    "min": 2
+   },
+   {
+    "room": "comunes",
+    "min": 1,
+    "optional": true
+   },
+   {
+    "room": "bano",
+    "min": 1,
+    "per": "bathrooms"
+   },
+   {
+    "room": "vistas",
+    "min": 1,
+    "optional": true
+   }
+  ],
+  "nave": [
+   {
+    "room": "fachada",
+    "min": 2
+   },
+   {
+    "room": "local",
+    "min": 3,
+    "note": "Interior: amplitud y altura libre"
+   },
+   {
+    "room": "otro",
+    "min": 1,
+    "optional": true,
+    "note": "Muelles, oficinas o accesos"
+   }
+  ],
+  "hotel": [
+   {
+    "room": "fachada",
+    "min": 2
+   },
+   {
+    "room": "recibidor",
+    "min": 1
+   },
+   {
+    "room": "dormitorio",
+    "min": 3,
+    "note": "Cada tipo de habitación"
+   },
+   {
+    "room": "bano",
+    "min": 1
+   },
+   {
+    "room": "comunes",
+    "min": 2
+   },
+   {
+    "room": "piscina",
+    "min": 1,
+    "optional": true
+   },
+   {
+    "room": "vistas",
+    "min": 1,
+    "optional": true
+   }
+  ],
+  "terreno": [
+   {
+    "room": "vistas",
+    "min": 3,
+    "note": "Desde varios puntos del terreno"
+   },
+   {
+    "room": "fachada",
+    "min": 1,
+    "optional": true,
+    "note": "Acceso o linde"
+   }
+  ],
+  "edificio": [
+   {
+    "room": "fachada",
+    "min": 3
+   },
+   {
+    "room": "comunes",
+    "min": 2
+   },
+   {
+    "room": "recibidor",
+    "min": 1
+   },
+   {
+    "room": "vistas",
+    "min": 1,
+    "optional": true
+   }
+  ],
+  "promocion": [
+   {
+    "room": "fachada",
+    "min": 2
+   },
+   {
+    "room": "comunes",
+    "min": 2
+   },
+   {
+    "room": "salon",
+    "min": 1
+   },
+   {
+    "room": "cocina",
+    "min": 1
+   },
+   {
+    "room": "dormitorio",
+    "min": 1
+   },
+   {
+    "room": "bano",
+    "min": 1
+   },
+   {
+    "room": "piscina",
+    "min": 1,
+    "optional": true
+   },
+   {
+    "room": "vistas",
+    "min": 1,
+    "optional": true
+   }
+  ]
+ }
+}
