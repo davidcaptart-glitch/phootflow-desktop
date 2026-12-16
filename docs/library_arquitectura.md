@@ -87,10 +87,10 @@ carpeta>` (`library.adapters.session_ref`). Ningún módulo tiene que guardar es
 |---|---|---|---|---|
 | Events | sesión (`session`), fotos `photo.*` del análisis, entregas JPG `photo.jpeg` | RAW/JPG de la tarjeta | `analisis.json`, `revision.json`, `ajustes.json`, `Entrega/` | foto `belongs_to` sesión; entrega `derived_from` foto; revisión en `meta["events"]` |
 | Studio | la misma foto con su revelado | fotos | `.phootflow/studio/<foto>.json` | `meta["studio"]` (editada, valoración de `ratings`) |
-| Edits | la misma foto con capas; imágenes colocadas | fotos, imágenes | `.phootflow/edits/<foto>.json` | imagen de capa `used_in` foto; `meta["edits"]` |
-| Graphics | diseño `design` (`diseños\*.json`) | fotos, imágenes, SVG | `el["path"]` de los elementos | foto `used_in` diseño; diseño `belongs_to` su marca |
-| Vector | `vector` (`vectores\*.pfvector`) | imágenes | nodos `image` (`href`) | imagen `used_in` vector |
-| Flow | `document.layout` (`flow\documentos\*.pfflow`, también solo autoguardado) | todo lo de su biblioteca | `doc["assets"]` y `el["path"]` | recurso `used_in` documento; su marca |
+| Edits | la misma foto con capas; imágenes colocadas | fotos, imágenes | `.phootflow/edits/<foto>.json` | imagen de capa `used_in` foto (y `derived_from` si es la foto vectorizada); `meta["edits"]` |
+| Graphics | diseño `design` (`diseños\*.json`) | fotos, imágenes, SVG | `el["path"]` de los elementos | foto `used_in` diseño; diseño `belongs_to` su marca; `derived_from` la foto vectorizada (`el["vectorized"]`) |
+| Vector | `vector` (`vectores\*.pfvector`) | imágenes | nodos `image` (`href`) | imagen `used_in` vector; `derived_from` la foto vectorizada (`g["vectorized"]`) |
+| Flow | `document.layout` (`flow\documentos\*.pfflow`, también solo autoguardado) | todo lo de su biblioteca | `doc["assets"]` y `el["path"]` | recurso `used_in` documento; su marca; `derived_from` la foto vectorizada |
 | Fashion | `garment` (`fashion\proyectos\*.pffashion`) | imágenes, SVG | capas de las prendas (`orig`/`src`) | arte `used_in` proyecto |
 
 Sesiones de Events que se leen: las de `biblioteca\sesiones_events.json` (se añaden al «Añadir carpeta» de LIBRARY,

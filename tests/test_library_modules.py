@@ -44,7 +44,8 @@ class ModulesTest(unittest.TestCase):
         _w(os.path.join(self.ses, ".phootflow", "studio", "IMG_1.ARW.json"), {"exposure": 0.3, "rating": 4})
         self.layer = _w(os.path.join(self.ses, ".phootflow", "edits", "capas", "logo.png"))
         _w(os.path.join(self.ses, ".phootflow", "edits", "IMG_1.ARW.json"),
-           {"version": 1, "layers": [{"type": "image", "path": self.layer}, {"type": "skin"}]})
+           {"version": 1, "layers": [{"type": "image", "path": self.layer, "vectorized": {"job": "j"}},
+                                     {"type": "skin"}]})
         # documentos de los módulos de diseño, que colocan la foto entregada
         self.design = _w(os.path.join(self.cfg, "diseños", "d1.json"),
                          {"id": "d1", "name": "Cartel", "w": 100, "h": 100, "elements": [],
@@ -52,7 +53,8 @@ class ModulesTest(unittest.TestCase):
                           "brand": {"id": "b1", "name": "Marca"}})
         self.vec = _w(os.path.join(self.cfg, "vectores", "logo.pfvector"),
                       {"format": "phootflow-vector", "name": "Logo", "root": {"id": "root", "type": "group",
-                       "children": [{"type": "group", "children": [{"type": "image", "href": self.deliv}]}]}})
+                       "children": [{"type": "group", "children": [{"type": "image", "href": self.deliv}]},
+                                    {"type": "group", "vectorized": {"job": "j", "source": self.p2}}]}})
         self.flow = _w(os.path.join(self.cfg, "flow", "documentos", "album.pfflow"),
                        {"name": "Álbum", "pages": [{"elements": []}], "masters": [],
                         "assets": {"a": {"path": self.p1}}})
@@ -94,6 +96,7 @@ class ModulesTest(unittest.TestCase):
         self.assertEqual(a1["module"], "events")          # ya era de Events: no se cambia
         lay = self.cat.by_path(self.layer)
         self.assertIn(("used_in", a1["ref"]), self.rels(lay["ref"]))
+        self.assertIn(("derived_from", a1["ref"]), self.rels(lay["ref"]))      # la ilustración sale de la foto
 
     def test_design_documents(self):
         d = self.cat.by_path(self.deliv)
@@ -109,6 +112,8 @@ class ModulesTest(unittest.TestCase):
         self.assertIn(("used_in", self.cat.by_path(self.flow)["ref"]),
                       self.rels(self.cat.by_path(self.p1)["ref"]))
         self.assertIn(("belongs_to", "brand:b1"), self.rels(self.cat.by_path(self.design)["ref"]))
+        self.assertIn(("derived_from", self.cat.by_path(self.p2)["ref"]),        # vectorizado de la foto 2
+                      self.rels(self.cat.by_path(self.vec)["ref"]))
 
     def test_cache_reuses_and_notices_changes(self):
         self.cat.entity(A.session_ref(self.ses))

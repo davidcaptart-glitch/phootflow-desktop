@@ -14,7 +14,8 @@ implícitas (se calculan al leer, no se guardan) y archivos que el catálogo ind
   `ratings`) y `meta["edits"]` (editada y cuántas capas); las imágenes que Edits coloca en capas, «se usa en» la foto.
 - **Graphics**: diseños de `diseños\\*.json`; **Vector**: `vectores\\*.pfvector`; **Flow**: `flow\\documentos\\*.pfflow`
   (también los que solo tienen autoguardado); **Fashion**: `fashion\\proyectos\\*.pffashion`. Cada documento es un
-  archivo de su módulo; las fotos e imágenes que coloca «se usan en» él; su marca (brand_core) lo «tiene».
+  archivo de su módulo; las fotos e imágenes que coloca «se usan en» él; su marca (brand_core) lo «tiene»; si
+  lleva un vectorizado de AI Core (`vectorized["source"]` en un nodo, elemento o capa de Edits), «sale de» esa foto.
 
 Nada de esto crea carpetas ni escribe en los módulos. Para no rehacer el trabajo en cada arranque, cada fuente se
 recuerda por su firma (fechas y tamaños) en `biblioteca\\modulos_cache.json`: si no cambió y sus archivos siguen en el
@@ -31,7 +32,7 @@ from library.adapters import Adapter, _ent, session_ref
 
 SESSIONS_FILE = "sesiones_events.json"
 CACHE_FILE = "modulos_cache.json"
-CACHE_VERSION = 1
+CACHE_VERSION = 2                    # sube al cambiar lo que se deduce: lo guardado se vuelve a leer
 DELIVERY = (("Entrega", "Color"), ("Entrega", "Blanco y negro"))
 IMG_EXT = {".jpg", ".jpeg", ".png", ".webp", ".tif", ".tiff", ".bmp", ".gif", ".heic", ".heif", ".avif", ".svg"}
 MAX_FILES = 20000                    # tope por fuente: una carpeta enorme no bloquea LIBRARY
@@ -367,6 +368,8 @@ class EditsAdapter(_PhotoWorkAdapter):
                 ref = C.asset_ref(C.asset_id(p))
                 if ref != pref:
                     res["relations"].append((ref, "used_in", pref))
+                    if isinstance(lay.get("vectorized"), dict):      # la foto convertida en ilustración
+                        res["relations"].append((ref, "derived_from", pref))
 
 
 # ================================================================== documentos de Graphics, Vector, Flow, Fashion
@@ -416,6 +419,12 @@ class _DocsAdapter(ModuleAdapter):
                 ref = C.asset_ref(C.asset_id(p))
                 if ref != dref:
                     res["relations"].append((ref, "used_in", dref))
+        for p in dict.fromkeys(self.derived(doc)):           # vectorizado de una foto: «sale de» ella
+            if isinstance(p, str) and p and os.path.isabs(p) and os.path.isfile(p):
+                res["assets"].append((p, {}))
+                ref = C.asset_ref(C.asset_id(p))
+                if ref != dref:
+                    res["relations"].append((dref, "derived_from", ref))
         b = _brand_ref(doc.get("brand"))
         if b:
             res["relations"].append((dref, "belongs_to", b))
@@ -426,6 +435,15 @@ class _DocsAdapter(ModuleAdapter):
 
     def used(self, doc: dict) -> list[str]:
         return []
+
+    def derived(self, doc: dict) -> list[str]:
+        """Fotos de las que sale el documento (vectorizados: `vectorized["source"]` de AI Core)."""
+        return [_vsource(e) for e in _elements(doc)]
+
+
+def _vsource(n) -> str:
+    v = n.get("vectorized") if isinstance(n, dict) else None
+    return v.get("source") or "" if isinstance(v, dict) else ""
 
 
 def _elements(doc: dict):
@@ -468,6 +486,17 @@ class VectorAdapter(_DocsAdapter):
             if isinstance(n, dict):
                 if n.get("type") == "image" and isinstance(n.get("href"), str):
                     out.append(n["href"])
+                for c in n.get("children") or []:
+                    walk(c)
+        walk(doc.get("root") or {})
+        return out
+
+    def derived(self, doc):
+        out = []
+
+        def walk(n):
+            if isinstance(n, dict):
+                out.append(_vsource(n))
                 for c in n.get("children") or []:
                     walk(c)
         walk(doc.get("root") or {})
