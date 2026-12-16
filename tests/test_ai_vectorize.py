@@ -209,6 +209,27 @@ class TestEngine(unittest.TestCase):
         self.assertIsNone(self.eng.store.load_job(old["id"]))
         self.assertIsNotNone(self.eng.store.load_job(rec["id"]))
 
+    def test_cleanup_size_cap_lru(self):
+        a = self.run_job(logo(), "flat")
+        b = self.run_job(illustration(), "flat")
+        kept = self.run_job(logo(), "logo_icon")
+        self.eng.import_as(kept["id"], "graphics_vector", module="graphics")   # importado: no se borra nunca
+        st = self.eng.store
+        jj = lambda r: st.path(r["id"], "job.json")  # noqa: E731
+        os.utime(jj(a), (time.time() - 500, time.time() - 500))
+        os.utime(jj(b), (time.time() - 100, time.time() - 100))
+        self.assertEqual(st.cleanup(), 0)                                # por debajo del tope
+        key = "k"
+        st.cache_put(key, a["id"])
+        self.assertEqual(st.cache_get(key), a["id"])                     # acierto = uso: ahora a es el más nuevo
+        size_a = st._size(os.path.join(st.base, a["id"]))
+        self.assertEqual(st.cleanup(max_bytes=size_a + 10), 1)            # cabe a sola: se va b, la más antigua
+        self.assertIsNone(st.load_job(b["id"]))
+        self.assertIsNotNone(st.load_job(a["id"]))
+        self.assertEqual(st.cleanup(max_bytes=0), 1)                     # a también; el importado queda
+        self.assertIsNotNone(st.load_job(kept["id"]))
+        self.assertIsNone(st.cache_get(key))
+
     def test_interrupted_jobs_marked_failed(self):
         self.eng.store.save_job({"id": "vz_20260101_000000_abcdef", "status": "running", "created": time.time()})
         self.assertEqual(self.eng.store.mark_interrupted(), 1)

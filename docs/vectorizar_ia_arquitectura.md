@@ -423,4 +423,9 @@ recolorear y editar nodos»).
   con SSIM de 0,957 a 0,991; en la batería, «Degradados y ruido» de SSIM 0,869 a 0,888, de 32 a 18 trazados y
   −43 % de bytes; las demás no cambian. La meta de 0,92 no se alcanza en esa imagen: su ruido no es vectorizable
   y domina el SSIM; el umbral de la prueba sube a 0,85.
+- **16-12-2026, fase 4 · F4.5: tope de la caché.** `Store.cleanup` además de la edad (14 días; fallidos 1 día)
+  pone un tope de 1 GB (`MAX_BYTES`) a los trabajos temporales: si se pasa, borra los de último uso más antiguo
+  (un acierto de la caché toca `job.json`, así que cuenta como uso). Nunca borra lo importado como vector editable
+  (Graphics, VECTOR), lo guardado en la biblioteca ni lo que está en cola o en marcha; la entrada de la caché de un
+  trabajo borrado desaparece con él. Se llama al crear el motor.
 

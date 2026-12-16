@@ -3,7 +3,9 @@
 `<base>/<job_id>/`: job.json (ficha), input.png (lo que se mandó al proveedor), raw.svg (salida intacta del
 proveedor; nunca se pinta ni se importa), clean.svg (saneado) y preview.png. `<base>/cache.json` lleva la caché
 (hash de entrada + perfil + params + proveedor + versión → job_id). `cleanup()` borra lo temporal: trabajos ni
-guardados en la biblioteca ni importados (14 días) y fallidos o cancelados (1 día). Solo borra dentro de `base`.
+guardados en la biblioteca ni importados (14 días) y fallidos o cancelados (1 día); y si lo temporal que queda pasa
+de `MAX_BYTES`, los de uso más antiguo (un acierto de la caché cuenta como uso). Lo importado, lo guardado en la
+biblioteca y lo que está en marcha no se borra nunca. Solo borra dentro de `base`.
 """
 from __future__ import annotations
 
@@ -18,6 +20,7 @@ import numpy as np
 
 KEEP_DAYS = 14
 KEEP_FAILED_DAYS = 1
+MAX_BYTES = 1024 * 1024 * 1024   # tope de los trabajos temporales (los que no se importaron ni guardaron)
 
 
 def default_base() -> str:
@@ -124,6 +127,10 @@ class Store:
         if job_id and os.path.exists(self.path(job_id, "clean.svg")):
             rec = self.load_job(job_id)
             if rec and rec.get("status") == "done":
+                try:
+                    os.utime(self.path(job_id, "job.json"))   # último uso: lo mira el tope de tamaño
+                except OSError:
+                    pass
                 return job_id
         return None
 
@@ -145,10 +152,30 @@ class Store:
                 n += 1
         return n
 
-    def cleanup(self, now: float | None = None) -> int:
+    def _remove(self, job_id: str) -> bool:
+        d = os.path.join(self.base, job_id)
+        if os.path.dirname(os.path.abspath(d)) != self.base:
+            return False
+        shutil.rmtree(d, ignore_errors=True)
+        return True
+
+    @staticmethod
+    def _size(d: str) -> int:
+        total = 0
+        for root, _, files in os.walk(d):
+            for f in files:
+                try:
+                    total += os.path.getsize(os.path.join(root, f))
+                except OSError:
+                    pass
+        return total
+
+    def cleanup(self, now: float | None = None, max_bytes: int | None = None) -> int:
         now = now or time.time()
+        cap = MAX_BYTES if max_bytes is None else max_bytes
         removed = 0
         alive = set()
+        temp = []   # (último uso, bytes, id) de lo que se puede borrar por tamaño
         for rec in self.list_jobs():
             age = (now - float(rec.get("created", now))) / 86400
             keep = rec.get("saved_to_library") or rec.get("imported_into")
@@ -156,12 +183,24 @@ class Store:
             dead = (st in ("failed", "cancelled") and age > KEEP_FAILED_DAYS) or \
                    (not keep and st == "done" and age > KEEP_DAYS)
             if dead:
+                removed += self._remove(rec["id"])
+                continue
+            alive.add(rec["id"])
+            if not keep and st not in ("queued", "running"):
                 d = os.path.join(self.base, rec["id"])
-                if os.path.dirname(os.path.abspath(d)) == self.base:
-                    shutil.rmtree(d, ignore_errors=True)
-                    removed += 1
-            else:
-                alive.add(rec["id"])
+                try:
+                    used = max(float(rec.get("created", 0)), os.path.getmtime(os.path.join(d, "job.json")))
+                except OSError:
+                    used = float(rec.get("created", 0))
+                temp.append((used, self._size(d), rec["id"]))
+        total = sum(t[1] for t in temp)
+        for used, size, job_id in sorted(temp):
+            if total <= cap:
+                break
+            if self._remove(job_id):
+                alive.discard(job_id)
+                total -= size
+                removed += 1
         p = os.path.join(self.base, "cache.json")
         c = read_json(p, {}) or {}
         c2 = {k: v for k, v in c.items() if v in alive}

@@ -428,7 +428,8 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   Unlimited-SVG por ahora). 8 perfiles en `profiles.py` (estrategias explícitas, no del modelo). Todo SVG pasa por
   `sanitize.py` (lista blanca, sin DOCTYPE/entidades, enlaces externos ni imágenes, repara los cortados) antes de
   pintarse (`render.py`, QtSvg sin ventana) o importarse. Trabajos en `%APPDATA%\PhootFlow\ia\vectorizar\<id>\`
-  (job.json, input.png, raw.svg intacto, clean.svg, preview.png; caché por hash, limpieza a 14 días) y biblioteca en
+  (job.json, input.png, raw.svg intacto, clean.svg, preview.png; caché por hash, limpieza a 14 días y tope de 1 GB por
+  último uso) y biblioteca en
   `ia\vectores\` (+ `flow_assets.Library` si se pasa). Pruebas en `tests/test_ai_vectorize.py`.
   Cada trabajo mide `fidelity` (ΔE) y `ssim` (`render.ssim`) y avisa «poco fiel» por `min_fidelity`/`min_ssim` del perfil.
   Optimizador (`optimize.py`, `sanitize(…, simplify=)` con `Profile.simplify` en ‰ del lado largo): menos nodos dentro
