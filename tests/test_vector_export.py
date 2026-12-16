@@ -312,6 +312,31 @@ class EpsTest(unittest.TestCase):
         self.assertIn("/DeviceCMYK", body)
         self.compare(doc, outs[0], tol=6.0)                             # la fórmula simple, sin perfil
 
+    def test_variable_width_and_effects(self):
+        doc = VM.new_document(300, 160, "Ancho")
+        ln = VM.path([{"nodes": [VM.corner(30, 80), VM.corner(270, 80)], "closed": False}],
+                     st=VM.style(stroke="#1D3557", stroke_w=40))
+        ln["style"]["width"] = [[0, 0.1], [0.5, 1.0], [1, 0.1]]      # huso: fino, grueso, fino
+        ln["style"]["fill"] = None
+        doc_l = VM.layers(doc)[0]["children"]
+        doc_l.append(ln)
+        sq = VM.rect(20, 10, 40, 40, st=VM.style(fill="#E63946"))
+        sq["fx"] = [{"type": "shadow", "on": True}]
+        doc_l.append(sq)
+        outs, rep = VX.export(doc, os.path.join(self.dir, "w.eps"))
+        with open(outs[0], encoding="ascii") as f:
+            text = f.read()
+        body = text.split("%%EndProlog")[1]
+        self.assertNotIn(" S\n", body)                                  # el huso no es un trazo uniforme
+        self.assertTrue(any("efectos de apariencia" in k for k in rep.ignored))
+        got = _arr(render_ps(text, 1, 1 / VX.PT_PER_PX))
+        self.assertLess(got[80, 40].sum(), got[80, 150].sum() + 400)    # existe en los extremos…
+        self.assertEqual(tuple(got[62, 150]), (29, 53, 87))             # …y es gruesa en el centro
+        self.assertEqual(tuple(got[62, 40]), (255, 255, 255))           # pero no en el extremo
+        outs, _ = VX.export(doc, os.path.join(self.dir, "w.dxf"))
+        (closed, _pts), = read_dxf(outs[0])["C_1D3557"]                 # en DXF, su contorno cerrado
+        self.assertTrue(closed)
+
     def test_report_and_errors(self):
         doc = scene()
         VM.layers(doc)[0]["children"][0]["opacity"] = 0.5

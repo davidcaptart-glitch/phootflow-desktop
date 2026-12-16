@@ -9,7 +9,8 @@ Entrada: `export(doc, path, …)` → (archivos escritos, `Report`). El formato 
 
 Lo que se pinta es lo de `vector_render` (el único pintor), recorrido con sus mismas reglas: visibilidad,
 opacidad acumulada, simetría en vivo, recortes a la base (`clip`), máscaras de forma (también invertidas) y el
-texto, siempre en contornos (`VR.node_qpath`). EPS/PS: trazados con sus curvas, relleno par-impar o no nulo,
+texto, siempre en contornos (`VR.node_qpath`); el trazo de ancho variable va como su contorno
+relleno (`vector_width.outline`) y los efectos de apariencia (`vector_effects`, píxeles) no se exportan: se avisa. EPS/PS: trazados con sus curvas, relleno par-impar o no nulo,
 trazo con grosor, puntas, uniones y discontinuo, degradados lineales y radiales **nativos** (LanguageLevel 3,
 `shfill`; `reflect`/`repeat` se aproximan como `pad`), imágenes y pintura incrustadas (la transparencia de una
 imagen pasa a trazado de recorte) y RGB o CMYK (`color_cmyk`, con el perfil si se da). PostScript no tiene
@@ -208,7 +209,16 @@ class _Walker:
                     self.rep.note("transparencia en un degradado (no se aplica)")
             elif paint and _alpha_of(paint) < 0.999:
                 self.rep.note("color con transparencia (se pinta opaco)")
+        import vector_effects as VFX
+        if VFX.active(n):
+            self.rep.note("efectos de apariencia (sombra, resplandor, desenfoque: no se exportan)")
         box = VR.geometry_box(n) if (VP.is_grad(fill) or (stroke and VP.is_grad(stroke.get("stroke")))) else None
+        import vector_width as VW
+        if stroke and t != "text" and VW.has_profile(stroke):   # ancho variable: el contorno, relleno (como el pintor)
+            if fill:
+                self.ops.append(_Draw(VR.node_qpath(n), m, fill, None, box))
+            self.ops.append(_Draw(VW.outline(n), m, stroke["stroke"], None, box))
+            return
         self.ops.append(_Draw(VR.node_qpath(n), m, fill, stroke, box))
 
     def raster(self, nodes, m, paint) -> None:
