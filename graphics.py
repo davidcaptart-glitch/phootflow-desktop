@@ -2927,9 +2927,6 @@ class GraphicsView(QWidget):
         self.refresh_mine()
         return True
 
-    def template_icon(self, name, side=110):
-        return self._template_icon(name, side)
-
     def _build_menubar(self):
         mb = QMenuBar()
         mb.setNativeMenuBar(False)
