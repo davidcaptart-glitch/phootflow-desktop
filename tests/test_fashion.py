@@ -989,3 +989,24 @@ class ToMobile(unittest.TestCase):
         h["version"] = MO.VERSION + 1
         with self.assertRaisesRegex(ValueError, "más nueva"):
             MO.unpack(MO.pack(h, blob))
+
+
+class GroupedUndo(unittest.TestCase):
+    def test_typing_in_a_field_is_one_step(self):
+        import time as _t
+        from fashion import GroupedHistory
+        doc = {"w": 1}
+        h = GroupedHistory(doc)
+        h.hold = "w-a"
+        for v in (12, 120, 1200):
+            doc["w"] = v
+            h._last_t -= 5            # más de merge_s entre tecla y tecla
+            h.commit(doc, "Ancho", "w-a")
+        self.assertEqual(len(h.undo_stack), 1)
+        h.hold = None
+        doc["w"] = 7
+        h._last_t -= 5
+        h.commit(doc, "Ancho", "w-a")
+        self.assertEqual(len(h.undo_stack), 2)
+        self.assertEqual(h.undo()["w"], 1200)
+        self.assertIsNone(h.hold)

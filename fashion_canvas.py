@@ -60,6 +60,7 @@ class PatternCanvas(QWidget):
 
     def __init__(self, parent=None):
         super().__init__(parent)
+        self.nudged = False                     # el último layerEdited vino de las flechas
         self.setMouseTracking(True)
         self.setAcceptDrops(True)
         self.setFocusPolicy(Qt.StrongFocus)
@@ -439,6 +440,7 @@ class PatternCanvas(QWidget):
         if e.key() in d and DZ.movable(L):
             L["x"] += d[e.key()][0]
             L["y"] += d[e.key()][1]
+            self.nudged = True
             self.layerEdited.emit(L["id"], True)
             self.update()
             return

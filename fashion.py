@@ -20,7 +20,7 @@ import time
 
 from PySide6.QtCore import QObject, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QGuiApplication, QIcon, QKeySequence, QPixmap, QShortcut
-from PySide6.QtWidgets import (QAbstractItemView, QColorDialog, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox,
+from PySide6.QtWidgets import (QAbstractItemView, QAbstractSpinBox, QApplication, QColorDialog, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox,
                                QFileDialog, QFontComboBox, QPlainTextEdit,
                                QFrame, QGridLayout, QHBoxLayout, QHeaderView, QInputDialog, QLabel, QLineEdit,
                                QListWidget, QListWidgetItem, QMenu, QMessageBox, QPushButton, QScrollArea,
@@ -222,6 +222,29 @@ class VersionsDialog(QDialog):
             self.accept()
 
 
+class GroupedHistory(History):
+    """El historial de Flow, más «hold»: mientras se sigue escribiendo en el mismo campo (o moviendo con las flechas),
+    los pasos con su `key` se funden en uno aunque pase más de `merge_s` entre tecla y tecla. `hold` lo pone la vista
+    al cambiar un campo con el foco y lo quita cuando el foco se va a otro sitio."""
+
+    def __init__(self, doc: dict, **kw):
+        super().__init__(doc, **kw)
+        self.hold: str | None = None
+
+    def commit(self, doc: dict, label: str, key: str | None = None) -> bool:
+        if key and key == self.hold and key == self._last_key and self.undo_stack:
+            self._last_t = time.monotonic()      # sigue dentro de la ventana de fundir
+        return super().commit(doc, label, key)
+
+    def undo(self):
+        self.hold = None
+        return super().undo()
+
+    def redo(self):
+        self.hold = None
+        return super().redo()
+
+
 class FashionView(QWidget):
     def __init__(self, cfg_dir: str):
         super().__init__()
@@ -229,8 +252,9 @@ class FashionView(QWidget):
         self.setStyleSheet(QSS)
         self.cat = FG.catalog(cfg_dir)
         self.doc: dict | None = None
-        self.hist: History | None = None
+        self.hist: GroupedHistory | None = None
         self.meshes: dict = {}
+        QApplication.instance().focusChanged.connect(self._focus_moved)
         self.manns: dict = {}
         self.loading: set = set()
         self.scope: str | None = None      # None = toda la prenda; si no, id de pieza
@@ -937,7 +961,7 @@ class FashionView(QWidget):
 
     def set_doc(self, doc: dict, new: bool = False, warn: str = "") -> None:
         self.doc = doc
-        self.hist = History(doc)
+        self.hist = GroupedHistory(doc)
         self.scope = None
         if new:
             FD.save(self.cfg, doc, version=False)
@@ -1020,6 +1044,10 @@ class FashionView(QWidget):
 
     # ------------------------------------------------------------------ historial
     def commit(self, label: str, key: str | None = None, what: str = "look") -> None:
+        if self.hist and key:
+            fw = QApplication.focusWidget()
+            typing = isinstance(fw, (QAbstractSpinBox, QLineEdit, QPlainTextEdit)) or fw is self.canvas
+            self.hist.hold = key if typing else None
         if self.hist and self.hist.commit(self.doc, label, key):
             self.save_timer.start()
             self.saved_lbl.setText("Cambios sin guardar…")
@@ -1040,6 +1068,10 @@ class FashionView(QWidget):
             self._fill_layers()
             self._fill_layer_props()
         self._fill_history()
+
+    def _focus_moved(self, *_a) -> None:
+        if self.hist:
+            self.hist.hold = None        # se dejó de escribir en ese campo: el siguiente cambio es otro paso
 
     def undo(self) -> None:
         if self.hist and self.hist.can_undo():
@@ -1579,7 +1611,9 @@ class FashionView(QWidget):
         self._live_piece = {lid: L["piece"]}
         if final:
             self._live_piece = {}
-            self.commit(f"Colocar «{L['name']}»", what="art")
+            nudge = self.canvas.nudged          # flechas del teclado: seguidas, un solo paso
+            self.canvas.nudged = False
+            self.commit(f"Colocar «{L['name']}»", key=f"nudge-{lid}" if nudge else None, what="art")
         else:
             self.art_timer.start()
             self._fill_layer_props()
