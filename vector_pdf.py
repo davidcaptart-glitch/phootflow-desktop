@@ -4,7 +4,7 @@ Cada mesa de trabajo es una página a su tamaño real (el documento está en px 
 mesas «Tarjeta 85×55 mm»). Se pinta con el mismo pintor del lienzo (`vector_render.paint_document`), así que el PDF
 es lo que se ve: formas, trazos y degradados quedan como vectores; el texto va en contornos (Vector lo dibuja
 así: sin fuentes que incrustar ni licencias que revisar); las fotos, la pintura raster y lo que se compone aparte
-(grupos con opacidad, máscaras, modos de fusión) van como imagen a `res` ppp.
+(grupos con opacidad, máscaras, modos de fusión, efectos de apariencia) van como imagen a `res` ppp.
 
 Imprenta: `bleed_mm` de sangrado alrededor del corte (se pinta lo que sale de la mesa, con el fondo de la mesa
 extendido), marcas de corte fuera del sangrado con una línea de datos, y /TrimBox y /BleedBox en cada página
@@ -182,4 +182,8 @@ def has_raster(doc: dict) -> bool:
                 return True
             if n.get("type") == "group" and float(n.get("opacity", 1.0)) < 0.999:
                 return True
+            if n.get("fx"):
+                import vector_effects as VFX
+                if VFX.active(n):
+                    return True
     return False

@@ -268,6 +268,10 @@ def paint_node(p: QPainter, n: dict, opacity: float = 1.0, skip: set | None = No
     op = opacity * float(n.get("opacity", 1.0))
     if op <= 0.001:
         return
+    if n.get("fx"):  # efectos de apariencia (sombra, resplandor, desenfoque): vector_effects
+        import vector_effects as VFX
+        if VFX.paint(p, n, opacity, skip):
+            return
     import vector_compose as VCP
     vec_mask = False
     if VCP.needs_layer(n, opacity):  # grupo aislado, fusión no separable o máscara: en una imagen aparte

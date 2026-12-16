@@ -423,6 +423,15 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   `rollback` = un paso más del historial; los píxeles raster no vuelven) y `attach(view)` = `AB.bind("vector", …)`.
   Enganche de la ventana: `VA.attach(self)` al final de `VectorView.__init__` (Ctrl+K, recetas, «Hazlo por mí»).
   Pruebas en `tests/test_vector_actions.py` (todas enlazadas, teclas = las de la ventana, rollback).
+  Efectos de apariencia (`vector_effects.py`): `n["fx"]` = lista de efectos editables en cualquier nodo (sombra,
+  sombra interior, resplandor exterior e interior, desenfoque; `on`, `dx`/`dy`, `blur` = radio, `spread`, `color`,
+  `opacity`), sin tocar la geometría. En unidades del documento como el trazo; el desplazamiento de la sombra va en los
+  ejes de la página. `VR.paint_node` los pinta con `VFX.paint`: el nodo en una `vector_compose.Layer` (en PDF, a sus
+  ppp: `has_raster` lo cuenta), efectos con OpenCV desde su alfa, y el conjunto con la opacidad y fusión del nodo.
+  Ops con historial (`set_fx`, `add`, `update`, `remove`, `move`; nunca en su sitio). SVG: `data-pf-fx` exacto y un
+  `<filter>` para otros programas (sombra, resplandor exterior, desenfoque). Acciones `vector.fx.*` y panel
+  `vector_effects_ui.EffectsPanel(view)`; menús y panel acoplado, la sesión de diseño. Pruebas en
+  `tests/test_vector_effects.py`.
 - `ai_core/` — PHOOTFLOW AI CORE (sin Qt): `jobs.py` (cola de trabajos en hilos, `Job` con progreso, avisos y
   cancelación) y `vectorize/` (AI Vectorization Engine, diseño en `docs/vectorizar_ia_arquitectura.md`). Los
   entornos solo usan `get_engine()`: `submit(origen, perfil, módulo)`, `record`, `cancel`, `profiles()` e

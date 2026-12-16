@@ -21,6 +21,8 @@ _NOT_UNDONE = ("view",)  # claves del documento que no pasan por el historial
 
 def handlers(view) -> dict:
     c = view.canvas
+    import vector_effects as VFX
+    import vector_effects_ui as VFU
     import vector_offset_ui as VOFU
     import vector_pdf_ui as VPU
     import vector_symbols_ui as VSU
@@ -56,6 +58,9 @@ def handlers(view) -> dict:
         "vector.view.rotate_left": lambda: c.rotate_view(-15), "vector.view.rotate_right": lambda: c.rotate_view(15),
         "vector.view.rotate_reset": lambda: c.set_rotation(0),
     }
+    for k in VFX.TYPES:
+        h["vector.fx." + k] = lambda k=k: VFU.add(view, k)
+    h["vector.fx.clear"] = lambda: VFU.clear(view)
     for k, _n in AV.ALIGN:
         h["vector.align." + k] = lambda k=k: c.align(k)
     for k, _n in AV.BOOL:

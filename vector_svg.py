@@ -270,6 +270,15 @@ def _node_svg(n: dict, out: list[str], ind: str, embed: bool, base_dir: str, out
               defs: list | None = None) -> None:
     t = n["type"]
     c = _common(n)
+    if n.get("fx"):  # efectos: exactos en data-pf-fx; sombra, resplandor y desenfoque también como <filter>
+        import vector_effects as VFX
+        fxa = VFX.to_attr(n)
+        if fxa:
+            c += f" {VFX.ATTR}={quoteattr(fxa)}"
+            flt = VFX.svg_filter(n, n["id"] + "-fx") if defs is not None else None
+            if flt:
+                defs.append(flt)
+                c += f' filter="url(#{n["id"]}-fx)"'
     if t == "group":
         extra = ""
         if n.get("layer"):
@@ -936,6 +945,11 @@ class _Importer:
             node["visible"] = False
         if el.get("data-pf-locked") == "1":
             node["locked"] = True
+        if el.get("data-pf-fx"):  # efectos de PhootFlow (el <filter> que los acompaña se ignora)
+            import vector_effects as VFX
+            fx = VFX.from_attr(el.get("data-pf-fx"))
+            if fx:
+                node["fx"] = fx
         return node
 
     def convert_any(self, el, p, depth):
