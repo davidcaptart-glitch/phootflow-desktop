@@ -61,6 +61,9 @@ def handlers(view) -> dict:
     for k in VFX.TYPES:
         h["vector.fx." + k] = lambda k=k: VFU.add(view, k)
     h["vector.fx.clear"] = lambda: VFU.clear(view)
+    import vector_width_ui as VWU
+    for k, _n in AV.WIDTH:
+        h["vector.stroke.width_" + k] = lambda k=k: VWU.apply(view, k)
     for k, _n in AV.ALIGN:
         h["vector.align." + k] = lambda k=k: c.align(k)
     for k, _n in AV.BOOL:

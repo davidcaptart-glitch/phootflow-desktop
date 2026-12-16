@@ -279,6 +279,22 @@ def _node_svg(n: dict, out: list[str], ind: str, embed: bool, base_dir: str, out
             if flt:
                 defs.append(flt)
                 c += f' filter="url(#{n["id"]}-fx)"'
+    if t != "group" and (n.get("style") or {}).get("width"):  # ancho variable: forma sin trazo + el contorno
+        import vector_width as VW
+        st0 = n["style"]
+        if VW.has_profile(st0) and VW.can_carry(n):
+            keep = {k: v for k, v in st0.items() if k not in ("fill", "fill_rule", "width")}
+            out.append(f'{ind}<g{c} data-pf-type="vwidth" {VW.ATTR}={quoteattr(VW.to_attr(st0))} '
+                       f'data-pf-stroke={quoteattr(json.dumps(keep, separators=(",", ":")))}>')
+            body = dict(n, id=n["id"] + "-body", name=VM.TYPE_NAMES.get(t, t), opacity=1.0, visible=True,
+                        locked=False, transform=list(VM.IDENTITY), fx=None,
+                        style={k: v for k, v in st0.items() if k not in ("width",)} | {"stroke": None})
+            _node_svg(body, out, ind + "  ", embed, base_dir, outline, defs)   # siempre: guarda la forma
+            paint, alpha = _paint_attr(st0["stroke"], n, "stroke", defs)
+            op = f' fill-opacity="{_num(alpha)}"' if alpha < 0.999 else ""
+            out.append(f'{ind}  <path {VW.OUTLINE_ATTR}="1" d="{VW.qpath_to_d(VW.outline(n))}" fill="{paint}"{op}/>')
+            out.append(f"{ind}</g>")
+            return
     if t == "group":
         extra = ""
         if n.get("layer"):
@@ -894,7 +910,27 @@ class _Importer:
             return None
         tf = parse_transform(el.get("transform"))
         node = None
-        if tag in ("g", "a", "switch"):
+        if tag == "g" and el.get("data-pf-type") == "vwidth":  # trazo de ancho variable de PhootFlow
+            import vector_width as VW
+            body = next((ch for ch in el if _local(ch.tag) != "path" or not ch.get(VW.OUTLINE_ATTR)), None)
+            node = self.convert(body, p, depth + 1) if body is not None else None
+            if node is None or node.get("type") == "group":
+                node = None
+            else:
+                try:
+                    keep = json.loads(el.get("data-pf-stroke") or "{}")
+                except ValueError:
+                    keep = {}
+                st = dict(node.get("style") or {})
+                st.update({k: v for k, v in keep.items() if isinstance(k, str)} if isinstance(keep, dict) else {})
+                prof = VW.from_attr(el.get(VW.ATTR))
+                if prof:
+                    st["width"] = prof
+                node["style"] = st
+                node["id"] = VM.new_id()
+        if node is not None:
+            pass
+        elif tag in ("g", "a", "switch"):
             if el.get("data-pf-symcopy"):  # copias de una simetría nuestra: las rehace la propia simetría
                 return None
             kids = [c for c in (self.convert(ch, p, depth + 1) for ch in el) if c is not None]

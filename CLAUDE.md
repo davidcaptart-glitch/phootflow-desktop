@@ -440,6 +440,15 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   `<filter>` para otros programas (sombra, resplandor exterior, desenfoque). Acciones `vector.fx.*` y panel
   `vector_effects_ui.EffectsPanel(view)`; menús y panel acoplado, la sesión de diseño. Pruebas en
   `tests/test_vector_effects.py`.
+  Trazo de ancho variable (`vector_width.py`): `style["width"]` = perfil `[[t, w]…]` (t a lo largo de cada
+  subtrazado, w = fracción de `stroke_w`, que es el grosor máximo; transición suave; sin perfil = el trazo de
+  siempre) en trazados, líneas y formas. `outline` (en caché) = el contorno como relleno con unión en punta limitada
+  y puntas planas o redondas; `VR._paint_content` lo rellena con la pintura del trazo (en PDF sigue en vector),
+  «Expandir trazo» lo usa y el SVG escribe la forma sin trazo + el contorno relleno dentro de un `<g data-pf-type=
+  "vwidth">` con `data-pf-width`/`data-pf-stroke` para reabrirlo igual. Sin discontinuo con perfil. 7 `PRESETS`,
+  `set_profile` con deshacer. Acciones `vector.stroke.width_*` y editor `vector_width_ui.WidthProfileEditor(view)`
+  (franja con puntos que se arrastran; doble clic añade, clic derecho quita; un arrastre = un paso); menús y panel,
+  la sesión de diseño. Pruebas en `tests/test_vector_width.py`.
 - `ai_core/` — PHOOTFLOW AI CORE (sin Qt): `jobs.py` (cola de trabajos en hilos, `Job` con progreso, avisos y
   cancelación) y `vectorize/` (AI Vectorization Engine, diseño en `docs/vectorizar_ia_arquitectura.md`). Los
   entornos solo usan `get_engine()`: `submit(origen, perfil, módulo)`, `record`, `cancel`, `profiles()` e

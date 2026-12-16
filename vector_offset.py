@@ -118,8 +118,12 @@ def stroke_subs(doc: dict, nid: str) -> list[dict]:
     # el trazo se hace en local (como al pintar) pero agrandado k veces para que las curvas salgan finas
     k = VBO.WORK / max(lb.width() + w, lb.height() + w, 1e-9)
     big = QTransform(k, 0, 0, k, 0, 0).map(local)
-    dash = [v / max(w, 1e-6) for v in st.get("dash") or []]
-    out = _stroker(w * k, st.get("cap", "butt"), st.get("join", "miter"), 4.0, dash).createStroke(big)
+    import vector_width as VW
+    if VW.has_profile(st) and n.get("type") != "text":   # ancho variable: su contorno
+        out = VW.outline_qpath(big, st, w * k)
+    else:
+        dash = [v / max(w, 1e-6) for v in st.get("dash") or []]
+        out = _stroker(w * k, st.get("cap", "butt"), st.get("join", "miter"), 4.0, dash).createStroke(big)
     W = VG.mul(VG.parent_matrix(doc, nid), n.get("transform", VM.IDENTITY))
     world = VR.qtransform(VG.mul(W, [1 / k, 0, 0, 1 / k, 0, 0])).map(out)
     r = world.boundingRect()

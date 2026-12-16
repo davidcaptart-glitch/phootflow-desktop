@@ -325,6 +325,11 @@ def _paint_content(p: QPainter, n: dict, op: float, skip: set | None) -> None:
         if st.get("fill") and t != "line":
             p.fillPath(path, paint_brush(st["fill"], box))
         if st.get("stroke") and st.get("stroke_w", 1.0) > 0:
+            if st.get("width") and t != "text":   # ancho variable: el contorno, relleno (vector_width)
+                import vector_width as VW
+                if VW.has_profile(st):
+                    p.fillPath(VW.outline(n), paint_brush(st["stroke"], box))
+                    return
             p.strokePath(path, stroke_pen(st, box=box))
 
 

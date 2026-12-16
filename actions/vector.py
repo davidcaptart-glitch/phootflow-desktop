@@ -59,6 +59,9 @@ VIEW = (("rulers", "Reglas", ("Ctrl+R",)), ("guides", "Ver las guías", ("Ctrl+A
         ("lock_guides", "Bloquear las guías", ()), ("grid", "Cuadrícula", ("Ctrl+'",)),
         ("snap", "Imán", ("Ctrl+U",)), ("snap_points", "Imán a nodos y objetos", ()),
         ("snap_grid", "Imán a la cuadrícula", ("Ctrl+Shift+'",)))
+WIDTH = (("uniform", "Uniforme"), ("taper", "Afilado en los extremos"), ("taper_start", "Afilado al principio"),
+         ("taper_end", "Afilado al final"), ("bulge", "Engrosado en el centro"),
+         ("pinch", "Estrechado en el centro"), ("brush", "Pincelada"))
 PERSONAS = (("vector", "Modo Vector", ("Ctrl+Alt+1",)), ("brush", "Modo Pincel", ("Ctrl+Alt+2",)),
             ("export", "Modo Exportar", ("Ctrl+Alt+3",)))
 
@@ -107,6 +110,8 @@ ACTIONS = [
     _doc("fx.inner_glow", "Añadir resplandor interior", keywords="efecto brillo"),
     _doc("fx.blur", "Añadir desenfoque", keywords="efecto difuminar"),
     _doc("fx.clear", "Quitar los efectos", keywords="efecto sombra"),
+] + [_doc("stroke.width_" + k, "Ancho del trazo: " + n.lower(), keywords="perfil anchura grosor variable afilar")
+     for k, n in WIDTH] + [
     _doc("style.swap", "Intercambiar relleno y trazo", ("Shift+X",), keywords="color"),
     _doc("style.default", "Colores por defecto", ("D",), keywords="negro blanco"),
 ] + [_doc("align." + k, n, keywords="alinear") for k, n in ALIGN] \
