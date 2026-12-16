@@ -303,13 +303,21 @@ gratis se pausa (ya hay keep-alive); vender PF-FSH sin que exista FASHION.
 | 4 ✓ | Administración: `admin_licencias_comercial.py` (operaciones) y `admin_licencias_comercial_gui.py`; pestañas Catálogo y Planes y panel «Contratación» por licencia en la ventana de licencias; pruebas en `tests/test_admin_comercial.py` | 3 bis |
 | — | TATTOO STUDIO como especialización real (diseño aparte, como `docs/fashion_arquitectura.md`); hasta entonces, no vendible | decisión de David |
 | 6 ✓ | Integración con el `Shell` y las pasarelas (`workspaces/gate.py`, §3.4); versión mínima en el servidor: `derechos.VERSION_DERECHOS` / `needs_update` (y `needsUpdate` en `derechos.ts`, paridad con Node): si la licencia no da todos los entornos y la app es anterior, la función responde 426 `actualizar` y `license.py` pide actualizar | 3 |
-| 7 | Migración en producción y prueba con las 3 licencias reales | 6 |
+| 7 ✓ | Migración en producción (15/12/2026): las 3 licencias de escritorio pasan a PF-ALL `legado` sin fin; función `licencias` v4 desplegada | 6 |
 | 5 | Pagos con Stripe (§4) y página comercial (catálogo con precios desde `planes`) | 4 |
 | 8 | Documentación final (`LICENCIAS.md`, `CLAUDE.md`) | todas |
 
 Pagos va después de la administración: todo funciona antes con contrataciones manuales, y Stripe solo las crea
 y modifica.
 
-**Desplegar (fase 7, no hecho):** migración 003 → función `licencias` (con `derechos.ts`) → app. Mientras la
+**Desplegar (fase 7, hecho el 15/12/2026):** migración 003 → función `licencias` (con `derechos.ts`) → app 0.12.3. Mientras la
 migración no esté, la función nueva emite el token v1 de siempre; con ella, cualquier error leyendo el catálogo
 responde 500 (la app sigue con su último token) y nunca da acceso completo por un fallo pasajero.
+
+**Cambios del catálogo desde el despliegue.** La 003 ya está aplicada en producción: no se vuelve a editar. Un
+workspace nuevo, una composición nueva o un cambio de compatibilidades se pide a la sesión del modelo comercial, que
+es la dueña de `derechos.py` y de `servidor_licencias/migraciones/`. Esa sesión cambia `derechos.CATALOGO_V1` y
+escribe una migración nueva (`004_…`, idempotente y con su `_down`), y las pruebas comprueban que el catálogo
+sembrado sigue coincidiendo. Aplicarla en Supabase necesita el sí de David cada vez. Cambiar lo que concede un
+producto ya vendido = **versión nueva** de su composición (los clientes se pasan con `migrar_clientes`), nunca
+editar la v1.

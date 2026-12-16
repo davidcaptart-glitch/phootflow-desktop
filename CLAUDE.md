@@ -470,7 +470,7 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   por el producto; token v1 = acceso completo. Nunca se condicionan los motores compartidos ni importar archivos.
   PF-FSH y WS-TATTOO, no vendibles hasta que existan. WS-SPORTS (fases 1 y 2 de
   `docs/sports_studio_auditoria.md`): solo exige Events, opcional con PF-PHO, incluido en PF-ALL; vista en
-  `sports/` (abajo). Pagos: Stripe (por hacer). Migración y función sin desplegar.
+  `sports/` (abajo). Pagos: Stripe (por hacer). Migración 003 y función desplegadas (15/12/2026).
   Administración comercial (no va en el paquete): `admin_licencias_comercial.py` (`Comercial`: catálogo, versiones
   con `migrar_clientes`, planes sin cambiar precio, contratar con la regla de workspaces, retirar, pasar a COMPLETE,
   concesiones, historial) y `admin_licencias_comercial_gui.py` (panel «Contratación» y pestañas Catálogo y Planes

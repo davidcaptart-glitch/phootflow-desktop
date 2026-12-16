@@ -150,10 +150,10 @@ Cuando existan las apps nativas (Capacitor sobre el mismo código):
 
 Apple obliga a vender dentro de la app de iOS con su sistema de compras. La PWA, en cambio, se vende con claves.
 
-## Productos comerciales y derechos (en preparación)
+## Productos comerciales y derechos
 
 El modelo comercial (PF-PHO, PF-DES, PF-FSH, PF-CRV, PF-ALL y los Specialized Workspaces como TATTOO STUDIO) está
-en `docs/modelo_comercial.md`. Hecho y probado, **sin desplegar**: migración `003_catalogo.sql` (catálogo,
+en `docs/modelo_comercial.md`. Hecho, probado y **desplegado el 15/12/2026** (función `licencias` v4): migración `003_catalogo.sql` (catálogo,
 composiciones versionadas, planes, contrataciones, concesiones, historial; las licencias de escritorio actuales
 pasan a PF-ALL sin fin), la función con token v2 (derechos efectivos) y `derechos.py`/`entitlements.py` en la app.
 Orden para desplegar: migración → función → app. En la ventana de licencias, con la migración aplicada,
