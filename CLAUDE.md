@@ -1062,8 +1062,11 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   tipos, texto, módulo, estado y fechas; `entity_view`, `asset_card` con las entidades como facetas; `privacy` por
   `depicts` confirmado y consentimiento, sin caras) y `adapters` (marcas de brand_core, clubes de SPORTS con sus
   fotos **confirmadas**, productos de PRODUCT: se leen, no se copian ni se editan aquí, `editable_in`). Nunca toca
-  archivos ni `flow_assets.py`/`storage/registry.py`. Ventana: `library_ui.open_library(shell)` (botón del carril,
-  aún sin hacer). Pruebas en `tests/test_library.py`.
+  archivos ni `flow_assets.py`/`storage/registry.py`. Ventana `library_ui.py` (`open_library(shell)`, botón del carril;
+  una sola, no modal): Explorar (texto, tipo con subtipos, varias entidades a la vez, sugeridas, publicables;
+  miniaturas en un hilo), Entidades con la ficha de ENTITY HUB (áreas, proyectos, colaboradores, portal, actividad;
+  las de un workspace se abren en él), Por decidir (confirmar/«No es») y Añadir (carpeta, archivos, Flow, espacios,
+  duplicados); a la derecha la ficha del archivo. Pruebas en `tests/test_library.py` y `tests/test_library_ui.py`.
 - `entity_hub/` — **ENTITY HUB** (sin Qt; `docs/entity_hub_arquitectura.md`): gestión creativa de una entidad sobre
   LIBRARY, sin entidades ni activos propios. Solo guarda su configuración por entidad
   (`entity_hub\entidades\<huella>.json`: plantilla, áreas, miembros, portal, revisiones, registro). Áreas = consultas
