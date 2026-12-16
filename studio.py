@@ -437,6 +437,7 @@ class StudioView(QWidget):
         self.clip: dict | None = None
         self._pm_cache: OrderedDict = OrderedDict()
         self._proxy: OrderedDict = OrderedDict()  # ruta -> (proxy lineal, antes sRGB)
+        self._native: dict = {}  # ruta -> lado largo del original (nitidez y ruido en sus píxeles)
         self._req = 0
         self._jobs: queue.Queue = queue.Queue()
         self._before_cache: dict = {}
@@ -1900,13 +1901,22 @@ class StudioView(QWidget):
         ph = self.events_lookup(it.path)
         return SE.auto_settings(ph) if ph is not None and ph.thumb else SE.new_settings()
 
+    def _dev(self, path: str, full: np.ndarray | None = None) -> dict:
+        """Cómo revelar esta foto: lado largo del original y si ya viene revelada (JPEG…). Con `full` (la foto a
+        resolución completa, para una zona ampliada) los planos se miden en la foto entera, no en la zona."""
+        kw = {"native": self._native.get(path) or None, "display": SE.is_display(path)}
+        if full is not None:
+            kw["ppl"] = kw["native"] = max(full.shape[:2])
+        return kw
+
     def _load_proxy(self, path):
         try:
             lin = E.load_linear(path, half=True)
             f = FULL_PX / max(lin.shape[:2])
             if f < 1:
                 lin = cv2.resize(lin, None, fx=f, fy=f, interpolation=cv2.INTER_AREA)
-            before = SE.render(lin, SE.new_settings(), crop=False)
+            self._native[path] = SE.native_long(path, max(lin.shape[:2]))
+            before = SE.render(lin, SE.new_settings(), crop=False, **self._dev(path))
             self._proxy[path] = (lin.astype(np.float32), before)
             while len(self._proxy) > 6:
                 self._proxy.popitem(last=False)
@@ -1960,7 +1970,7 @@ class StudioView(QWidget):
             t = time.time()
             try:
                 img = SE.render(lin, s, seed=hash(path) & 0xFFFF, key=path, show_mask=show,
-                                crop=cropped, ai=not draft and show is None)
+                                crop=cropped, ai=not draft and show is None, **self._dev(path))
             except Exception as e:
                 self.rendered.emit(n, None, f"{type(e).__name__}: {e}", draft)
                 continue
@@ -1971,7 +1981,7 @@ class StudioView(QWidget):
                 if before is None:
                     try:
                         neutral = SE.new_settings(crop=s.get("crop", [0.0, 0.0, 1.0, 1.0]), angle=s.get("angle", 0))
-                        before = SE.render(lin, neutral, crop=cropped)
+                        before = SE.render(lin, neutral, crop=cropped, **self._dev(path))
                         self._before_cache.clear()
                         self._before_cache[key] = before
                     except Exception:
@@ -1993,7 +2003,8 @@ class StudioView(QWidget):
                    c[0] + box[2] * (c[2] - c[0]), c[1] + box[3] * (c[3] - c[1]))
         flat = dict(s, angle=0, crop=[0.0, 0.0, 1.0, 1.0])
         return Z.region(lin, float(s.get("angle", 0)), box_rot,
-                        lambda part: SE.render(part, flat, seed=hash(it.path) & 0xFFFF, key=it.path + "#zona", ai=True),
+                        lambda part: SE.render(part, flat, seed=hash(it.path) & 0xFFFF, key=it.path + "#zona", ai=True,
+                                               **self._dev(it.path, lin)),
                         E._safe_rect)
 
     def _on_rendered(self, n, img, info, draft):
@@ -2401,7 +2412,7 @@ class StudioView(QWidget):
         small = cv2.resize(lin, None, fx=f, fy=f, interpolation=cv2.INTER_AREA) if f < 1 else lin
         s = dict(copy.deepcopy(it.settings), splash=False, bw=False, nr_luma=0)
         try:
-            img = SE.render(small, s, crop=False, key=it.path)
+            img = SE.render(small, s, crop=False, key=it.path, **self._dev(it.path))
         except Exception as e:
             self.status.setText(f"No se pudo leer el color: {e}")
             return
@@ -2904,7 +2915,7 @@ class StudioView(QWidget):
         try:
             lin = E.load_linear(it.path, half=True)
             img = SE.render(lin, it.settings or SE.new_settings(), seed=hash(os.path.basename(it.path)) & 0xFFFF,
-                            key=it.path + "#vector")
+                            key=it.path + "#vector", **self._dev(it.path))
             rgb = (np.clip(img, 0, 1) * 255 + 0.5).astype(np.uint8)
         except Exception as e:
             QApplication.restoreOverrideCursor()

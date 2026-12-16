@@ -79,7 +79,7 @@ Estado: «primera versión; fórmulas propias, por afinar con las de LightCraft�
 
 | # | Qué falta | Dónde | Tam. | Tipo | Prior. |
 |---|---|---|---|---|---|
-| S1 | **Afinar el revelado contra LightCraft** (exposición, contraste, sombras/luces, claridad, textura, dehaze, color): comparar con LightCraft (`crates/pipeline`, Apache-2.0) y ajustar fórmulas con fotos de David | `studio_engine.py:289-300` (claridad, textura, dehaze), `studio_engine.py:417-431` (ruido/nitidez), `CLAUDE.md` «Estado» | L | Mot | **B** (es lo que más se nota) |
+| S1 | ✅ **Hecho** (sesión B; resultado y cambios de aspecto en «S1 — resultado», abajo). **Afinar el revelado contra LightCraft** (exposición, contraste, sombras/luces, claridad, textura, dehaze, color): comparar con LightCraft (`crates/pipeline`, Apache-2.0) y ajustar fórmulas con fotos de David | `studio_engine.py` `tone_stage`, `detail_stage`; `tools/medir_studio.py`; `tests/test_studio_develop.py` | L | Mot | **B** (es lo que más se nota) |
 | S2 | **Sin curva tonal de puntos ni curvas por canal**: solo 4 deslizadores paramétricos (`curve_*`) | `studio_engine.py:41-44`, `studio.py` panel «Curva tonal» | M | Mot + UI | M |
 | S3 | **Geometría solo con «Enderezar»**: faltan perspectiva vertical/horizontal, aspecto, escala y desplazamiento (en Edits existe `quad`/Ctrl+T, `perspective.py` ya es común) | `studio_engine.py:57-59`, `studio.py:1313-1405` (Nivel/Auto) | M | Mot + UI | M |
 | S4 | **Sin corrección de lente** (distorsión, viñeteo, aberración cromática de lente) ni perfiles de lente | no existe; `night_fx.chroma_ab` es un efecto, no una corrección | L | Mot | M |
@@ -91,6 +91,51 @@ Estado: «primera versión; fórmulas propias, por afinar con las de LightCraft�
 | S10 | **Marco de recorte: `CropView.set_target` y `rotating` no los llama nadie** (restos de una primera versión del enderezado) | `cropview.py:157`, `cropview.py:165` | S | UI | O (limpieza) |
 | S11 | **Los ajustes de Studio no pasan por el registro común de acciones** (teclas y menús con tuplas) | `studio.py` atajos (`QShortcut`), `actions/` | M | UI | M |
 | S12 | **Exportar de Studio ×2 con IA y 16 bits sin medir en archivos grandes** (memoria con 26–61 MP) | `studio.py:2845` `export_dialog`, `fx_engine.upscale` | S | Mot | M |
+
+### S1 — resultado (16-12-2026)
+
+Comparado con LightCraft de hoy (`crates/pipeline` + `craft-libs/crates/develop`, MIT o Apache-2.0; el port de la
+0.4.0 era de una versión anterior). El color (OkLCh, HSL, intensidad, saturación, gradación) y la curva base genérica
+ya eran los suyos y siguen igual. Lo adoptado, citado en el código:
+
+- **Orden del proceso V8**: BB → ruido de luminancia → exposición → neblina → tono local en luminancia log → curva.
+- **Neblina**: velo limitado al propio píxel, aire del canal oscuro (percentil 99,5), 0,95; la negativa añade velo
+  hacia el aire (antes, una mezcla lineal).
+- **Base de altas luces/sombras** sin el detalle más fino que 0,15 % del lado largo (antes, mediana fija de 3 px).
+- **Claridad** (±2,5 EV, peso de medios tonos gaussiano centrado en el gris) y **textura** (domada en bordes fuertes;
+  la negativa al 67 %, medido por ellos contra Lightroom).
+- **Nitidez de Lightroom** en log: Cantidad/150 × 7, Radio en píxeles del original, **Detalle** (`sharpen_detail`,
+  25) y **Máscara** (`sharpen_mask`, 0), nuevos en el panel y en los presets de Lightroom (`SharpenDetail`,
+  `SharpenEdgeMasking`).
+- **Ruido de luminancia**: filtro guiado de la luminancia log en lineal (antes NLM sobre sRGB).
+- **Escala**: nitidez y ruido en píxeles del original (`render(…, native=)`), la vista reducida se parece a la
+  exportación reducida. **Foto ya revelada** (JPEG, PNG, TIFF): curva que no la cambia en neutro y hombro de la
+  exposición (proceso V22). **Viñeta** en lineal (aclarar va hacia blanco). **Fuera de gama**: hacia la luminancia.
+- No adoptado: su ruido de color simple (desenfoque de la cromaticidad) deja más ruido que nuestro bilateral (PSNR
+  31,5 frente a 38,4 dB); se queda el bilateral, con el radio en píxeles del original. Su ruido de color bueno
+  (`nrc_joint`) queda para otra vez.
+
+Medidas (`python tools/medir_studio.py`, sintéticas; antes → después):
+
+| Medida | Antes | Después |
+|---|---|---|
+| Nitidez 40 a 24 MP: halo (anchura · altura) | 9 px · 0,041 | 3 px · 0,020 |
+| Nitidez 40 a 24 MP: realce del detalle fino | ×1,44 | ×1,41 |
+| Vista ÷ exportación reducida: nitidez · ruido de luminancia · ruido de color | 0,10 · 1,30 · 1,33 | 1,48 · 0,71 · 0,93 |
+| Ruido de luminancia 80: detalle conservado (correlación) | 0,923 | 0,977 |
+| Ruido l50 + c50: PSNR | 43,3 dB | 40,6 dB |
+| Saturación +50: desvío de tono de la carta | 2,6° | 1,2° |
+| Neblina +100: contraste recuperado | 0,374 | 0,389 |
+| Claridad ±100: halo junto a un borde fuerte | 0,033 / 0,040 | 0,044 / 0,056 |
+| JPEG en neutro: diferencia con el original | curva base (+0,35) | < 0,0001 |
+| JPEG a +1 EV: quemado | 22 % | 1,4 % |
+
+**Cambia el aspecto por defecto** de los ajustes que ya había (una foto ya editada en Studio se verá algo distinta):
+la nitidez por defecto (40) ahora se ve igual en la vista que al exportar, con menos halo; los JPEG/PNG/TIFF ya no
+llevan la curva base de los RAW (en neutro se ven como son); claridad y textura positivas realzan algo más (≈ +10 %)
+y con un poco más de halo, la textura negativa suaviza menos; la neblina negativa añade velo en vez de bajar el
+contraste; la viñeta positiva va hacia blanco sin quemar; el ruido de luminancia suaviza menos la textura con valores
+altos. Edits y Events, al llamar a `SE.render` sin `display`/`native`, siguen revelando los JPEG con la curva de RAW.
 
 ## 3. EDITS (`edits.py`, `edits_engine.py`, `edits_ui.py`, `edits_adjust.py`)
 

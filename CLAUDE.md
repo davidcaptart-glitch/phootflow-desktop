@@ -208,6 +208,15 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   Events (`_events_override`) se exportan con `export_events`: recorte de Studio en Entrega, los
   demás formatos en Formatos, como el resto; `fit_ratio` mantiene la proporción aunque cambie el giro. Proxy de 2048 px y
   borrador de 1024 px mientras se arrastra. `Shell` (app.py) aloja Events (`Main`) y Studio con el interruptor.
+  Revelado afinado con LightCraft (S1, cifras en `docs/hoja_de_ruta/modulos_pendientes.md`; se mide con
+  `python tools/medir_studio.py`, pruebas en `tests/test_studio_develop.py`): como su proceso V8, BB → ruido de
+  luminancia (filtro guiado de la luminancia log) → exposición → neblina (velo limitado al propio píxel) → tono local
+  en luminancia log (base de luces/sombras sin detalle fino `tone_base`, claridad, textura con la negativa al 67 %,
+  nitidez de Lightroom con Cantidad/Radio/Detalle/Máscara `sharpen_detail`/`sharpen_mask`) → curva base; ruido de
+  color = bilateral propio (mejor que el simple de LightCraft). `render(…, ppl, native, display)`: nitidez y ruido en
+  píxeles del original (`native_long`; la vista reducida se parece a la exportación reducida; una zona ampliada pasa
+  `ppl` de la foto entera) y una foto ya revelada (`is_display`: JPEG/PNG/TIFF o RAW solo con su JPEG) usa la curva
+  `_display_lut` (sin cambios en neutro) y el hombro de la exposición. `StudioView._dev(ruta)` da esos argumentos.
   Máscaras (`masks.py`): zonas en `m["parts"]` de cualquier tipo que suman, restan o intersecan (`build` combina,
   `build_one` una zona), `invert` por zona e `invert_all` para la máscara; color dentro de la máscara (HSL por
   colores, gradación por tonos, presencia y curva tonal); guías sobre el lienzo (`_paint_gizmo`: líneas de la lineal,
@@ -1185,8 +1194,8 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
 ## Estado (v0.4.0, en curso)
 
 Events: edición uniforme por sesión, LUT por tipo, IA de tipo de evento (15/15 sesiones reales) y ojos cerrados.
-Studio: primera versión; fórmulas propias, por afinar con las de LightCraft (Apache-2.0,
-github.com/storytold/lightcraft, crates/pipeline). Sin probar: sesión de 2000 fotos, Drive con cuenta real.
+Studio: revelado alineado con LightCraft (proceso V8; MIT o Apache-2.0, github.com/storytold/lightcraft,
+crates/pipeline + craft-libs/crates/develop). Sin probar: sesión de 2000 fotos, Drive con cuenta real.
   Puerta común de los 7 entornos y los workspaces (H4): `workspaces/gate.py` (sin Qt: `env_access`, `target_access`,
   `first_allowed`, `next_allowed`, `workspace_for_file`); `Shell.switch` devuelve bool y los saltos solo siguen si
   entró; botones en gris con candado (`apply_rights`), arranque en el primer entorno permitido, `refresh_rights`

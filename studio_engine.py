@@ -50,6 +50,7 @@ PANELS: list[tuple[str, list[tuple[str, str, float, float, float, float]]]] = [
     ]),
     ("Detalle", [
         ("sharpen", "Nitidez", 0, 150, 1, 40), ("sharpen_radius", "Radio", 0.5, 3.0, 0.1, 1.0),
+        ("sharpen_detail", "Detalle", 0, 100, 1, 25), ("sharpen_mask", "Máscara", 0, 100, 1, 0),
         ("nr_luma", "Reducción de ruido", 0, 100, 1, 0), ("nr_color", "Ruido de color", 0, 100, 1, 25),
     ]),
     ("Efectos", [
@@ -169,8 +170,11 @@ def _hue_weights(h: np.ndarray, center: float, width: float = 45.0) -> np.ndarra
 
 # ------------------------------------------------------------------ revelado
 
-# Fórmulas portadas de LightCraft (https://github.com/storytold/lightcraft, Apache-2.0, © sus autores):
-# crates/pipeline/src/{finish.rs, tone.rs, local.rs, colorops.rs, curve.rs}. Adaptadas a numpy y a sRGB lineal.
+# Fórmulas portadas de LightCraft (https://github.com/storytold/lightcraft, MIT o Apache-2.0, © ArtCraft Team y
+# colaboradores): crates/pipeline/src/{finish.rs, tone.rs, local.rs, colorops.rs, curve.rs} y, desde S1 (16-12-2026),
+# craft-libs (https://github.com/storytold/craft-libs) crates/develop/src/{tone.rs, local.rs, finish.rs}: proceso V8
+# (neblina, base de luces/sombras, claridad, textura, nitidez, ruido de luminancia, curva de fotos reveladas).
+# Adaptadas a numpy y a sRGB lineal.
 
 _M1 = np.array([[0.4122214708, 0.5363325363, 0.0514459929],   # sRGB lineal → LMS (Ottosson)
                 [0.2119034982, 0.6806995451, 0.1073969566],
@@ -270,45 +274,167 @@ def _param_curve_lut(s, n=4096):
     return np.maximum.accumulate(np.clip(x + d * 4 * x * (1 - x), 0, 1))
 
 
-def tone_stage(lin: np.ndarray, s: dict) -> np.ndarray:
-    """Luz: BB, exposición, tono local (altas luces, sombras, claridad, textura) y curva base.
-    Devuelve sRGB lineal de pantalla (0..1) para la etapa de color."""
+def _display_lut(contrast, whites, blacks, n=4096):
+    """Curva base de una foto ya revelada (JPEG, PNG, TIFF): la identidad con los ajustes en cero; Contraste,
+    Blancos y Negros se aplican en gamma 2,2, con hombro hacia el blanco. `craft_develop::tone::ToneMap::display`."""
+    c, w, b = contrast / 100, whites / 100, blacks / 100
+    ev = np.linspace(-14, 10, n)
+    y = 0.18 * 2 ** ev
+    p = y ** (1 / 2.2)
+    m = 0.18 ** (1 / 2.2)
+    inside = p <= 1
+    q = p + c * 0.35 * (p - m) * (1 - (2 * p - 1) ** 2)
+    q = q + w * 0.12 * _smoothstep(0.45, 1.0, q) * (1 - q * 0.5)
+    q = q + b * 0.07 * (1 - _smoothstep(0.0, 0.45, q)) * np.minimum(q * 2, 1)
+    p = np.where(inside, q, p + w * 0.12 * 0.5)
+    o = np.maximum(p, 0) ** 2.2
+    if c or w or b:
+        d = np.minimum(o - 0.95, 0.1)
+        o = np.where(o > 0.95, 0.95 + d - d * d / 0.2, o)
+    return ev.astype(np.float32), np.clip(o, 0, 1).astype(np.float32)
+
+
+# Planos espaciales en fracciones del lado largo de la foto entera (`craft_develop::local::plane_sigmas`)
+BASE_SIGMA, BASE_DETAIL, BASE_DETAIL_MAX = 0.015, 0.0015, 24   # base de altas luces / sombras
+CLARITY_SIGMA, DARK_SIGMA, TEXTURE_SIGMA = 0.012, 0.02, 0.0018
+
+
+def _median_at(l, r):
+    """Mediana de radio `r` px; por encima de 2 px, en pequeño y vuelta (la base solo necesita su forma)."""
+    if r <= 2:
+        return cv2.medianBlur(l, 2 * max(1, r) + 1)
+    f = 2.0 / r
+    sm = cv2.resize(l, None, fx=f, fy=f, interpolation=cv2.INTER_AREA)
+    return cv2.resize(cv2.medianBlur(sm, 5), (l.shape[1], l.shape[0]), interpolation=cv2.INTER_LINEAR)
+
+
+def tone_base(l, ppl):
+    """Base de Altas luces y Sombras: luminancia log sin detalle más fino que ~0,15 % del lado largo y filtrada
+    sin cruzar bordes. Una rama o una línea toma el tono de lo que la rodea (no se aclara ni oscurece aparte, sin
+    halos); el hueco entre dos trazos conserva el suyo (`local.rs` `tone_base` + `detail_free`, proceso V8)."""
+    r = min(BASE_DETAIL_MAX, int(round(BASE_DETAIL * ppl)))
+    if r >= 1:
+        fine, coarse = _median_at(l, r), _median_at(l, 3 * r)
+        l = np.clip(l, np.minimum(fine, coarse), np.maximum(fine, coarse))
+    return guided(l, max(1.0, BASE_SIGMA * ppl), 0.35)
+
+
+def _nr_scene(c, s, scale):
+    """Reducción de ruido sobre el lineal de la escena, antes del tono (`local.rs` `nr_params`/`apply_nr`).
+    El ruido está en los píxeles del original: radios × `scale` y la varianza que se toma por ruido × `scale²`, así
+    la vista reducida se parece a la exportación reducida. Solo la luminancia: filtro guiado de la luminancia log
+    (el color, en `detail_stage`: el desenfoque simple de LightCraft deja más ruido de color que el bilateral)."""
+    lum = s["nr_luma"] / 100
+
+    def radius(sig):  # por debajo de 1 px: el desenfoque más pequeño, mezclado por la relación de varianzas
+        return (sig, 1.0) if sig >= 1 else (1.0, min(1.0, (sig / 0.82) ** 2))
+    if lum > 0:
+        sig, wt = radius((1 + 2.5 * lum) * scale)
+        if wt >= 0.01:
+            eps = max((0.002 + lum * lum * 0.25 * 0.85) * scale * scale, 1e-7)  # Detalle de ruido 50
+            Y = np.maximum(E._luma(c), 1e-6)
+            l = np.log2(Y).astype(np.float32)
+            g = guided(l, sig, eps)
+            c = c * np.exp2((g - l) * math.sqrt(lum) * wt)[..., None]
+    return c.astype(np.float32)
+
+
+def _sharpen_gain(raw):
+    """Por debajo de medio píxel el desenfoque mínimo no corta igual: corrige su respuesta en Nyquist
+    (`local.rs` `sharpen_gain`)."""
+    if raw >= 1:
+        return 1.0
+    if raw <= 0:
+        return 0.0
+    sig = max(raw, 0.5)
+    rad = max(1, int(math.ceil(3 * sig)))
+    taps = np.exp(-0.5 * (np.arange(-rad, rad + 1) / sig) ** 2)
+    taps /= taps.sum()
+    resp = float(sum(t if (i + rad) % 2 == 0 else -t for i, t in enumerate(taps)))
+    desired = -math.expm1(-0.5 * math.pi ** 2 * raw * raw)
+    ratio = desired / max(1 - resp, 1e-6)
+    return 1 + (ratio - 1) * min(1.0, max(0.0, (1 - raw) / 0.5))
+
+
+def tone_stage(lin: np.ndarray, s: dict, ppl: float | None = None, scale: float = 1.0,
+               display: bool = False) -> np.ndarray:
+    """Luz, como el proceso V8 de LightCraft (`finish.rs` `adjust_scene_pixel` + `local_tone_delta`):
+    BB → ruido → exposición → neblina → tono local en luminancia log (altas luces, sombras, claridad, textura,
+    nitidez) → curva base. `ppl` = píxeles del lado largo de la foto entera a esta escala (una zona ampliada pasa el
+    de la foto); `scale` = píxeles de salida por píxel del original (≤ 1); `display` = foto ya revelada (JPEG…):
+    curva que no la cambia con los ajustes en cero y hombro de la exposición. Devuelve sRGB lineal de pantalla."""
     h, w = lin.shape[:2]
-    ppl = max(h, w)
+    ppl = float(ppl or max(h, w))
     c = lin * _wb_gains(s["temp"], s["tint"])[None, None, :]
+    if s["nr_luma"]:
+        c = _nr_scene(c, s, scale)
     Y = np.maximum(E._luma(c), 1e-6)
-    l = np.log2(Y / 0.18).astype(np.float32)  # plano log sin exposición (finish.rs: los planos no la llevan)
+    l = np.log2(Y / 0.18).astype(np.float32)  # plano log sin exposición (los planos no la llevan)
     ev = float(s["exposure"])
-    delta = np.zeros_like(l)
-    if s["highlights"] or s["shadows"]:
-        base = guided(cv2.medianBlur(l, 3), max(1.0, 0.015 * ppl), 0.35)
-        B = base + ev
-        ws = 1 - _smoothstep(-4.8, 0.3, B)
-        wh = _smoothstep(-1.0, 2.8, B)
-        delta += (s["shadows"] / 100) * 1.7 * ws * np.sqrt(ws) + (s["highlights"] / 100) * 1.7 * wh
-    if s["clarity"]:
-        base = guided(l, max(1.0, 0.012 * ppl), 0.8)
-        mid = 1 - np.clip(np.abs(l + ev + 1.0) / 4.0, 0, 1)  # más en medios tonos
-        delta += (s["clarity"] / 100) * 0.9 * np.clip(l - base, -1.5, 1.5) * (0.35 + 0.65 * mid)
-    if s["texture"]:
-        fine = l - cv2.GaussianBlur(l, (0, 0), max(0.6, 0.0018 * ppl))
-        delta += (s["texture"] / 100) * 1.1 * np.clip(fine, -1, 1) * 0.6
-    gain = (2 ** (ev + delta)).astype(np.float32)
-    c = c * gain[..., None]
-    if s["dehaze"]:
+    gain = 2.0 ** ev
+    c = c * gain
+    shoulder = None
+    if display and gain > 1:  # V22: lo que la exposición sube por encima de 0,5 entra en un hombro, no se quema
+        knee = 0.5
+        yv = c.max(-1)
+        m = yv / gain
+        zw = (gain - knee) / (1 - knee)
+        z = (yv - knee) / (1 - knee)
+        f = np.where(m >= 1, 1 + (m - 1) * gain, knee + (1 - knee) * z * (1 + z / (zw * zw)) / (1 + z))
+        shoulder = np.where(yv > knee, f / np.maximum(yv, 1e-9), 1.0).astype(np.float32)
+    shift = 0.0
+    if s["dehaze"]:  # canal oscuro (He et al.) con el velo limitado al propio píxel; antes del tono local
         k = s["dehaze"] / 100
-        dark = _gauss(c.min(-1), max(1.0, 0.02 * ppl))
-        air = max(float(np.percentile(E._luma(c[::4, ::4]), 99.5)), 1e-3)
+        mn = c.min(-1)
+        dark = _gauss(mn, max(1.0, DARK_SIGMA * ppl))
+        air = max(float(np.percentile(dark[::7, ::7] if dark.size > 49 else dark, 99.5)), 0.05 * gain)
+        veil = np.clip(np.minimum(dark, mn) / air, 0, 1)
+        before = np.maximum(E._luma(c), 1e-9)
         if k > 0:
-            t = np.maximum(1 - 0.9 * k * dark / air, 0.12)[..., None]
+            t = np.maximum(1 - 0.95 * min(k, 1.0) * veil, 0.12)[..., None]
             c = np.maximum((c - air * (1 - t)) / t, 0)
         else:
-            c = c * (1 + 0.35 * k) - 0.35 * k * air
-    # curva base sobre la luminancia, conservando las proporciones RGB (finish.rs:544-557)
-    xs, ys = _tonemap_lut(s["contrast"], s["whites"], s["blacks"])
+            amt = (min(-k, 1.0) * 0.7 * (0.35 + 0.65 * veil))[..., None]
+            c = c + (air * 0.9 - c) * amt
+        shift = np.log2(np.maximum(E._luma(c), 1e-9) / before).astype(np.float32)
+    if shoulder is not None:
+        c = c * shoulder[..., None]
+    delta = np.zeros_like(l)
+    base = None
+    if s["highlights"] or s["shadows"]:
+        base = tone_base(l, ppl) + ev + shift
+        ws = 1 - _smoothstep(-4.8, 0.3, base)
+        wh = _smoothstep(-1.0, 2.8, base)
+        delta += (s["shadows"] / 100) * 1.7 * ws * np.sqrt(ws) + (s["highlights"] / 100) * 1.7 * wh
+    if s["clarity"]:
+        cb = guided(l, max(1.0, CLARITY_SIGMA * ppl), 0.8)
+        b = base if base is not None else cb + ev + shift
+        mid = np.exp(-(b / 3.2) ** 2)
+        delta += (s["clarity"] / 100) * 0.85 * np.clip(l - cb, -2.5, 2.5) * (0.35 + 0.65 * mid)
+    tex, sharp = s["texture"] / 100, s["sharpen"] / 150
+    if tex < 0:
+        tex *= 0.67  # V13: la textura negativa suaviza al 67 % (medido contra Lightroom)
+    if tex:
+        fine = l - cv2.GaussianBlur(l, (0, 0), max(0.6, TEXTURE_SIGMA * ppl))
+        tame = 1 - 0.6 * _smoothstep(0.4, 1.6, np.abs(fine))
+        delta += tex * 1.1 * np.clip(fine, -1, 1) * tame
+    if sharp:  # nitidez de Lightroom en la escala del píxel del original (V3: Cantidad, Radio, Detalle, Máscara)
+        raw = float(s["sharpen_radius"]) * scale
+        g = _sharpen_gain(raw)
+        if g > 0:
+            det = l - cv2.GaussianBlur(l, (0, 0), min(max(raw, 0.5), 25.0))
+            limit = 0.03 * 50 ** (min(max(s.get("sharpen_detail", 25), 0), 100) / 100)
+            mk = s.get("sharpen_mask", 0) / 100
+            mw = _smoothstep(mk * 0.1, mk * 0.1 + 0.06, np.abs(det)) if mk > 0 else 1.0
+            delta += sharp * g * 7.0 * mw * det / (1 + np.abs(det) / limit)
+    if np.any(delta):
+        c = c * np.exp2(delta)[..., None]
+    # curva base sobre la luminancia, conservando las proporciones RGB (finish.rs `luminance_tone`)
+    xs, ys = (_display_lut if display else _tonemap_lut)(s["contrast"], s["whites"], s["blacks"])
     Yc = np.maximum(E._luma(c), 1e-9)
     idx = np.clip((np.log2(Yc / 0.18) + 14.0) * ((len(ys) - 1) / 24.0), 0, len(ys) - 1)
-    o = ys[(idx + 0.5).astype(np.int32)]  # tabla de 4096 puntos en 24 EV: ~0,006 EV por paso
+    i0 = np.minimum(idx.astype(np.int32), len(ys) - 2)  # tabla de 4096 puntos en 24 EV, interpolada
+    o = ys[i0] + (ys[i0 + 1] - ys[i0]) * (idx - i0)
     d = c * (o / Yc)[..., None]
     mx = d.max(-1)
     t = np.clip((mx - 1) / np.maximum(mx - o, 1e-6), 0, 1)[..., None]  # desatura hacia blanco lo que se sale
@@ -369,9 +495,12 @@ def color_stage(d: np.ndarray, s: dict) -> np.ndarray:
                     k = s[sk] / 100 * 0.09
                     A = A + wt * k * math.cos(hh)
                     Bc = Bc + wt * k * math.sin(hh)
-        d = np.clip(from_oklab(np.stack([L, A, Bc], -1)), 0, None)
-        mx = d.max(-1, keepdims=True)
-        d = np.where(mx > 1, d / mx, d)  # gamut simple
+        d = from_oklab(np.stack([L, A, Bc], -1))
+        yl = np.clip(E._luma(d), 0, 1)[..., None]  # fuera de gama: hacia su luminancia, sin oscurecer (finish.rs)
+        mx, mn = d.max(-1, keepdims=True), d.min(-1, keepdims=True)
+        t = np.maximum(np.where(mx > 1, (mx - 1) / np.maximum(mx - yl, 1e-6), 0),
+                       np.where(mn < 0, -mn / np.maximum(yl - mn, 1e-6), 0))
+        d = np.clip(d + (yl - d) * np.clip(t, 0, 1), 0, 1)
     y = _SRGB_LUT[(np.clip(d, 0, 1) * (len(_SRGB_LUT) - 1) + 0.5).astype(np.int32)]
     if any(s[c] for c in ("curve_highlights", "curve_lights", "curve_darks", "curve_shadows")):
         lut = _param_curve_lut(s)
@@ -411,34 +540,29 @@ LIGHTCRAFT_PRESETS = {
 }
 
 
-def detail_stage(y: np.ndarray, s: dict) -> np.ndarray:
-    h, w = y.shape[:2]
-    scale = max(h, w) / 2048.0
-    if s["nr_color"] or s["nr_luma"]:
+def detail_stage(y: np.ndarray, s: dict, scale: float = 1.0, native: float = 2048) -> np.ndarray:
+    """Ruido de color: bilateral sobre el croma (YCrCb) con el radio en píxeles del original × `scale`, así la
+    vista reducida y la exportación se parecen. (Luminancia y nitidez van en tone_stage, como en LightCraft.)"""
+    if s["nr_color"]:
+        k = s["nr_color"] / 100
+        r = (2 + 6 * k * native / 2048) * scale  # el de siempre a 2048 px, ahora medido en el original
+        d = 2 * max(1, int(round(r))) + 1
         ycc = cv2.cvtColor(y, cv2.COLOR_RGB2YCrCb)
-        if s["nr_color"]:
-            r = int(2 + 6 * s["nr_color"] / 100 * scale) * 2 + 1
-            for i in (1, 2):
-                ycc[..., i] = cv2.bilateralFilter(ycc[..., i], r, 0.05 + 0.1 * s["nr_color"] / 100, r)
-        if s["nr_luma"]:
-            hval = 1.0 + 9.0 * s["nr_luma"] / 100.0
-            ycc[..., 0] = E._nlm(ycc[..., 0], hval, 11 if scale < 1.5 else 15)
+        for i in (1, 2):
+            ycc[..., i] = cv2.bilateralFilter(ycc[..., i], d, 0.05 + 0.1 * k, max(1.0, r))
         y = np.clip(cv2.cvtColor(ycc, cv2.COLOR_YCrCb2RGB), 0, 1)
-    if s["sharpen"]:
-        rad = s["sharpen_radius"] * scale
-        lum = 0.2126 * y[..., 0] + 0.7152 * y[..., 1] + 0.0722 * y[..., 2]
-        det = lum - cv2.GaussianBlur(lum, (0, 0), max(0.3, rad))
-        y = np.clip(y + (det * s["sharpen"] / 100.0 * 1.2)[..., None], 0, 1)
     return y
 
 
 def effects_stage(y: np.ndarray, s: dict, seed: int = 0, key: str = "") -> np.ndarray:
     h, w = y.shape[:2]
-    if s["vignette"]:
+    if s["vignette"]:  # en lineal de pantalla: oscurecer multiplica, aclarar va hacia blanco sin quemar (finish.rs)
         yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
         r = np.hypot((xx - w / 2) / (w / 2), (yy - h / 2) / (h / 2)) / math.sqrt(2)
-        f = 1 + (s["vignette"] / 100.0) * 0.8 * _smooth(r, 0.35, 1.0)
-        y = np.clip(y * f[..., None], 0, 1)
+        t = (_smooth(r, 0.35, 1.0) * abs(s["vignette"]) / 100.0)[..., None]
+        d = _lin(np.clip(y, 0, 1))
+        d = d * (1 - 0.95 * t) if s["vignette"] < 0 else d + (1 - d) * t * 0.85
+        y = np.clip(_srgb(d), 0, 1).astype(np.float32)
     if s["grain"]:
         mask = None
         mi = int(s.get("grain_mask", -1) if s.get("grain_mask") is not None else -1)
@@ -550,18 +674,25 @@ def blur_stage(y: np.ndarray, s: dict, key: str = "") -> np.ndarray:
 
 
 def render(lin: np.ndarray, s: dict, seed: int = 0, crop: bool = True, key: str = "",
-           show_mask: int | None = None, ai: bool = False) -> np.ndarray:
+           show_mask: int | None = None, ai: bool = False, ppl: float | None = None, native: float | None = None,
+           display: bool = False) -> np.ndarray:
     """Revelado completo. `lin`: sRGB lineal float32 (de engine.load_linear). Devuelve sRGB 0..1.
     `key` identifica la foto (caché de las máscaras de IA); `show_mask`: índice de máscara a superponer;
-    `ai`: aplicar «Mejorar con IA» si está activo en `s` (lento: vista definitiva y exportar)."""
+    `ai`: aplicar «Mejorar con IA» si está activo en `s` (lento: vista definitiva y exportar).
+    `ppl`: lado largo de la foto entera a esta escala (por defecto, el de `lin`; una zona ampliada pasa el de la
+    foto); `native`: lado largo del original (por defecto `ppl`): nitidez y ruido se calculan en sus píxeles, así
+    la vista reducida se parece a la exportación. `display`: la foto ya viene revelada (JPEG, PNG, TIFF):
+    `is_display(ruta)`."""
     import masks as M
     s = dict(DEFAULTS, **s)
     if NF.flash_active(s):  # flash simulado y recuperación de luces del sujeto (night_fx), sobre el lineal
         lin = NF.flash_stage(lin, s, key)
-    y = tone_stage(lin, s)
+    ppl = float(ppl or max(lin.shape[:2]))
+    scale = min(1.0, ppl / float(native or ppl))
+    y = tone_stage(lin, s, ppl, scale, display)
     y = presence_stage(y, s)
     y = color_stage(y, s)
-    y = detail_stage(y, s)
+    y = detail_stage(y, s, scale, float(native or ppl))
     if s.get("masks"):
         y = M.apply_all(y, s["masks"], key)
     if ai and s.get("ai"):
@@ -588,6 +719,25 @@ def render(lin: np.ndarray, s: dict, seed: int = 0, crop: bool = True, key: str 
         hh, ww = y.shape[:2]
         y = _cut(y, fit_ratio(s["crop"], s.get("crop_ratio"), ww, hh))
     return np.clip(y, 0, 1).astype(np.float32)
+
+
+def is_display(path: str) -> bool:
+    """La foto ya viene revelada (JPEG, PNG, TIFF…, o un RAW del que solo se puede leer su JPEG incrustado)."""
+    return not E.is_raw(path) or path in E.PREVIEW_ONLY
+
+
+def native_long(path: str, fallback: int = 0) -> int:
+    """Lado largo del original en píxeles, sin revelarlo (para que la vista y la exportación coincidan)."""
+    try:
+        if E.is_raw(path) and path not in E.PREVIEW_ONLY:
+            import rawpy
+            with rawpy.imread(path) as r:
+                return int(max(r.sizes.width, r.sizes.height))
+        from PIL import Image
+        with Image.open(path) as im:
+            return int(max(im.size))
+    except Exception:
+        return int(fallback)
 
 
 def _cut(y: np.ndarray, rect) -> np.ndarray:
@@ -628,7 +778,8 @@ def export_events(ph: E.Photo, s: dict, st: E.Settings, out_dir: str, version: s
     """Exporta una foto retocada en Studio igual que Events: su recorte de Studio en «Entrega/Color» (o en
     «Blanco y negro» si en Studio es B/N), los demás formatos en «Formatos» y la versión B/N en «Entrega»."""
     lin = E.load_linear(ph.path, half=False, rebuild_highlights=True)
-    full = render(lin, s, seed=hash(os.path.basename(ph.path)) & 0xFFFF, crop=False, key=ph.path + "#full", ai=True)
+    full = render(lin, s, seed=hash(os.path.basename(ph.path)) & 0xFFFF, crop=False, key=ph.path + "#full", ai=True,
+                  display=is_display(ph.path))
     del lin
     H, W = full.shape[:2]
     exif = E.build_exif(ph, version) if st.keep_exif else b""
@@ -775,6 +926,7 @@ _LR_SIMPLE = {  # clave de Lightroom -> clave de Studio (misma escala)
     "Clarity2012": "clarity", "Dehaze": "dehaze", "Vibrance": "vibrance", "Saturation": "saturation",
     "ParametricShadows": "curve_shadows", "ParametricDarks": "curve_darks", "ParametricLights": "curve_lights",
     "ParametricHighlights": "curve_highlights", "Sharpness": "sharpen", "SharpenRadius": "sharpen_radius",
+    "SharpenDetail": "sharpen_detail", "SharpenEdgeMasking": "sharpen_mask",
     "LuminanceSmoothing": "nr_luma", "ColorNoiseReduction": "nr_color", "PostCropVignetteAmount": "vignette",
     "GrainAmount": "grain", "IncrementalTemperature": "temp", "IncrementalTint": "tint",
     "ColorGradeShadowHue": "grade_sh_hue", "ColorGradeShadowSat": "grade_sh_sat",
@@ -859,7 +1011,8 @@ def export(photo_path: str, s: dict, out_path: str, quality: int = 95, long_side
            upscale: float = 1.0, progress=None) -> str:
     """Revela y guarda. `upscale` > 1 amplía con IA (Real-ESRGAN, fx_engine) para copias grandes."""
     lin = E.load_linear(photo_path, half=False, rebuild_highlights=True)
-    img = render(lin, s, seed=hash(os.path.basename(photo_path)) & 0xFFFF, key=photo_path + "#full", ai=True)
+    img = render(lin, s, seed=hash(os.path.basename(photo_path)) & 0xFFFF, key=photo_path + "#full", ai=True,
+                 display=is_display(photo_path))
     if upscale and upscale > 1:
         import fx_engine as FX
         if not FX.upscaler_ready():
