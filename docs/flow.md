@@ -249,3 +249,12 @@ Pruebas: `tests/test_flow_layout_tools.py`.
   `message` = la línea del aviso, `mark_seen` por compartición o archivo.
 
 Pruebas: `tests/test_flow_extras.py`.
+
+## 12. Línea temporal visual (sin interfaz todavía)
+
+`flow_timeline.py`: `build(doc, recs, …)` dibuja la jornada como una línea con un hito por momento (capítulos de
+STORY por pausas de hora), su hora, su nombre y sus mejores fotos alternando arriba y abajo; elementos normales
+marcados `timeline` (y `timeline_page` en sus páginas) y agrupados por hito. En lienzo libre, una página que se
+alarga; en los demás, `per_page` hitos por página. `remove` la quita con solo sus páginas. Pruebas en
+`tests/test_flow_timeline.py`. Pendiente: arrastrar desde otro entorno (espera a la vista dividida del Shell) e IA
+narrativa (los momentos con un clasificador local, como las estancias de Real Estate).
