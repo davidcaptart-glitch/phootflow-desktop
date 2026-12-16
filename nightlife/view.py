@@ -33,6 +33,7 @@ from workspaces import view_kit as VK
 
 APP = "PhootFlow"
 TITLE = "NIGHTLIFE STUDIO"
+PANEL_TITLE = "Nightlife Studio"    # h1 del Panel sin evento: el nombre del espacio, como los demás
 SESSION_COLS = ("Sesión", "Fotógrafo/a", "Fotos", "Analizadas", "Conservadas", "Exportadas", "Carpeta")
 
 
@@ -150,7 +151,7 @@ class NightlifeView(QWidget):
         fr.header_right(self.b_redo)
 
     def _panel_page(self) -> QWidget:
-        page = VK.Page(TITLE, "La noche entera: recinto, artistas, horario y las sesiones de cada fotógrafo.")
+        page = VK.Page(PANEL_TITLE, "La noche entera: recinto, artistas, horario y las sesiones de cada fotógrafo.")
         self.p_page = page
         self.p_title, self.p_meta = page.h1, page.sub
         b_new = page.primary("  Nuevo evento", "plus")
@@ -716,7 +717,7 @@ class NightlifeView(QWidget):
         self.p_empty.setVisible(not has)
         VK.clear_layout(self.steps_row)
         if not has:
-            self.p_page.set_title(TITLE, "La noche entera: recinto, artistas, horario y las sesiones de cada fotógrafo.")
+            self.p_page.set_title(PANEL_TITLE, "La noche entera: recinto, artistas, horario y las sesiones de cada fotógrafo.")
             for lab in (self.p_summary, self.p_warn):
                 lab.setText("")
             self.p_warn.setVisible(False)
