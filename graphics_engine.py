@@ -2288,16 +2288,26 @@ def render_image(d: dict, cache: ImageCache, scale: float = 1.0, opaque: bool = 
     return img
 
 
+def print_icc(d: dict, icc: str | None = None) -> str:
+    """El perfil CMYK con que exportar: el que se pasa o el del diseño (`d["icc"]`), solo si es un perfil CMYK que
+    existe; "" = fórmula simple (`color_cmyk`)."""
+    import color_cmyk as CC
+    path = d.get("icc", "") if icc is None else icc
+    return path if CC.is_cmyk_profile(path) else ""
+
+
 def export_raster(d: dict, path: str, cache: ImageCache, scale: float = 1.0, quality: int = 92,
-                  cmyk: bool = False) -> str:
+                  cmyk: bool = False, icc: str | None = None) -> str:
     """Imagen a `scale` veces el tamaño del diseño; el formato sale de la extensión (JPG, PNG, WebP, AVIF, TIFF,
-    GIF, BMP o PDF de imagen, ver export_formats.RASTER). Guarda la resolución (ppp) para la imprenta."""
+    GIF, BMP o PDF de imagen, ver export_formats.RASTER). Guarda la resolución (ppp) para la imprenta. CMYK (TIFF,
+    PDF) con el perfil de `print_icc` si lo hay."""
     import export_formats as EF
     ext = os.path.splitext(path)[1].lower()
     opaque = ext in (".jpg", ".jpeg", ".bmp") or (cmyk and ext in (".tif", ".tiff", ".pdf"))
     img = render_image(d, cache, scale, opaque)
     arr = EF.qimage_to_array(img)
-    EF.save_raster(arr, path, quality=quality, dpi=d.get("dpi", SCREEN_DPI) * scale, cmyk=cmyk)
+    EF.save_raster(arr, path, quality=quality, dpi=d.get("dpi", SCREEN_DPI) * scale, cmyk=cmyk,
+                   cmyk_icc=print_icc(d, icc) if cmyk else "")
     return path
 
 
@@ -2420,11 +2430,12 @@ def export_animation(d: dict, path: str, cache: ImageCache, scale: float = 1.0, 
     return EF.save_animation(fr, path, duration_ms, quality=quality)
 
 
-def export_vectorized(d: dict, path: str, cache: ImageCache, cmyk: bool = False, **params) -> str:
+def export_vectorized(d: dict, path: str, cache: ImageCache, cmyk: bool = False, icc: str | None = None,
+                      **params) -> str:
     """El diseño entero pasado a trazados (sin fotos ni fuentes): SVG, PDF, EPS o DXF al tamaño real."""
     import export_formats as EF
     vec = vectorize_design(d, cache, **params)
-    return EF.save_vector(vec, path, design_width_mm(d), cmyk, d.get("name", ""))
+    return EF.save_vector(vec, path, design_width_mm(d), cmyk, d.get("name", ""), print_icc(d, icc) if cmyk else "")
 
 
 def design_rgba(d: dict, cache: ImageCache, long_side: int = 2400) -> np.ndarray:
@@ -2438,13 +2449,17 @@ def vectorize_design(d: dict, cache: ImageCache, max_side: int = 1400, **params)
     return vectorize(design_rgba(d, cache), max_side=max_side, **params)
 
 
-def export_image_pdf(d: dict, path: str, cache: ImageCache, scale: float = 1.0, cmyk: bool = False) -> str:
-    """PDF con cada página como una imagen (sin vectores), a la resolución del diseño × `scale`."""
+def export_image_pdf(d: dict, path: str, cache: ImageCache, scale: float = 1.0, cmyk: bool = False,
+                     icc: str | None = None) -> str:
+    """PDF con cada página como una imagen (sin vectores), a la resolución del diseño × `scale`. CMYK con
+    `color_cmyk` (el perfil de `print_icc` o la fórmula con negro)."""
+    import color_cmyk as CC
     import export_formats as EF
     ims = [EF._flatten(EF._pil(EF.qimage_to_array(render_image(v, cache, scale, opaque=True))))
            for v in page_views(d)]
     if cmyk:
-        ims = [i.convert("CMYK") for i in ims]
+        prof = print_icc(d, icc)
+        ims = [CC.to_cmyk_image(i, prof) for i in ims]
     tmp = path + ".part"
     ims[0].save(tmp, "PDF", resolution=float(d.get("dpi", SCREEN_DPI) * scale), save_all=True,
                 append_images=ims[1:])
@@ -2480,8 +2495,9 @@ def export_pdf(d: dict, path: str, cache: ImageCache, bleed_mm: float = 3.0, mar
                cmyk: bool = False, res: int = PRINT_DPI) -> str:
     """PDF de imprenta: vectorial (texto, formas y vectorizados), fotos a `res` ppp, sangrado y marcas de corte.
 
-    CMYK: Qt convierte los colores con la fórmula simple (sin perfil ICC de la imprenta): sirve para imprentas que
-    piden CMYK, pero el color exacto depende de su perfil.
+    CMYK: Qt convierte los colores con la fórmula simple (`color_cmyk.simple`, la misma que TIFF y vectorizados sin
+    perfil; sin perfil ICC de la imprenta): sirve para imprentas que piden CMYK, pero el color exacto depende de su
+    perfil. Con perfil, lo exacto es el TIFF o el PDF de imagen (`export_raster`/`export_image_pdf`).
     """
     from PySide6.QtCore import QMarginsF, QSizeF
     from PySide6.QtGui import QPageLayout, QPageSize, QPainter, QPdfWriter

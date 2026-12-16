@@ -446,6 +446,12 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   (una capa por color). Graphics: `ExportDialog`/`EXPORT_FORMATS` (incluye «Vectorizado para imprenta»: la página
   entera a trazados con `VectorizeDialog(export_only=True)` al ancho real en mm). Edits: `EE.FORMATS` ampliado,
   `EE.render_final` y botón «Vectorizar para imprenta…».
+  CMYK común (`color_cmyk.py`, sin Qt): todo RGB → CMYK pasa por ahí. Sin perfil, `simple` = la fórmula con
+  negro de Qt (antes las imágenes usaban `PIL.convert("CMYK")`: negro de 300 % y grises sin K); con el perfil
+  CMYK del fabricante, LittleCMS (`to_cmyk_image`, `color`, intención relativa + punto negro, en caché) y se
+  incrusta. `EF.save_raster(cmyk_icc=)`, `save_vector(icc=)`; Graphics: `G.print_icc(d)` (`d["icc"]`, solo si
+  es CMYK) en `export_raster`, `export_image_pdf` y `export_vectorized`. El PDF vectorial de Qt sigue con la
+  fórmula. Pruebas en `tests/test_graphics_cmyk.py` (RSWOP.icm de Windows si está).
 - `fx_engine.py` / `fx_ui.py` — efectos «de plugin» (ideas de plugins de Photoshop, código propio): ampliar con IA
   (Real-ESRGAN General x4v3, BSD-3, ONNX de Qualcomm AI Hub, 5 MB en `modelos/`, bloques de 128 px con solape; sin
   modelo, Lanczos), partículas (nieve, lluvia, confeti, pétalos, bokeh, destellos, polvo, corazones), filtros

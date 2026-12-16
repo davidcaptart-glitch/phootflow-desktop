@@ -15,6 +15,8 @@ import zlib
 import numpy as np
 from PIL import Image
 
+import color_cmyk as CC
+
 MM_PER_IN = 25.4
 PT_PER_MM = 72.0 / MM_PER_IN
 
@@ -70,8 +72,11 @@ def _flatten(im: Image.Image, bg=(255, 255, 255)) -> Image.Image:
 
 def save_raster(img: np.ndarray, path: str, alpha: np.ndarray | None = None, quality: int = 92,
                 dpi: float = 300.0, cmyk: bool = False, bits16: bool = False, exif: bytes = b"",
-                icc: bytes | None = None) -> str:
+                icc: bytes | None = None, cmyk_icc: str = "", intent: str = "relative") -> str:
     """Guarda una imagen en el formato de la extensión de `path` (ver RASTER).
+
+    CMYK (TIFF y PDF de imagen) con `color_cmyk`: con `cmyk_icc` (perfil CMYK del fabricante) se convierte con él y
+    se incrusta; sin él, la fórmula con negro de siempre (la de Qt), nunca la de Pillow (negro de 300 %).
 
     Lo que no admite transparencia (JPG, BMP, PDF, TIFF CMYK) se aplana sobre blanco. Escribe en un temporal y
     lo cambia al final: un corte a medias no deja un archivo roto.
@@ -123,8 +128,10 @@ def save_raster(img: np.ndarray, path: str, alpha: np.ndarray | None = None, qua
         fmt = "AVIF"
     elif ext == "tif":
         if cmyk:
-            im = _flatten(im).convert("CMYK")
+            im = CC.to_cmyk_image(im, cmyk_icc, intent)
         kw = dict(compression="tiff_lzw", dpi=d)
+        if cmyk and cmyk_icc:
+            kw["icc_profile"] = CC.icc_bytes(cmyk_icc)
         fmt = "TIFF"
     elif ext == "gif":
         im = _gif_frame(im)
@@ -133,9 +140,7 @@ def save_raster(img: np.ndarray, path: str, alpha: np.ndarray | None = None, qua
         im = _flatten(im)
         fmt = "BMP"
     else:  # pdf
-        im = _flatten(im)
-        if cmyk:
-            im = im.convert("CMYK")
+        im = CC.to_cmyk_image(im, cmyk_icc, intent) if cmyk else _flatten(im)
         kw = dict(resolution=float(dpi))
         fmt = "PDF"
     if icc and fmt in ("JPEG", "PNG", "TIFF", "WEBP") and im.mode in ("RGB", "RGBA"):
@@ -224,11 +229,8 @@ def _rgb(hexcol: str) -> tuple[float, float, float]:
 
 
 def rgb_to_cmyk(r: float, g: float, b: float) -> tuple[float, float, float, float]:
-    """Conversión simple (sin perfil ICC). Para el color exacto, la imprenta aplica su perfil."""
-    k = 1 - max(r, g, b)
-    if k >= 0.9999:
-        return 0.0, 0.0, 0.0, 1.0
-    return (1 - r - k) / (1 - k), (1 - g - k) / (1 - k), (1 - b - k) / (1 - k), k
+    """Conversión simple (sin perfil ICC; `color_cmyk.simple`). Para el color exacto, la imprenta aplica su perfil."""
+    return CC.simple(r, g, b)
 
 
 def _size_pt(vec: dict, width_mm: float | None) -> tuple[float, float, float]:
@@ -241,7 +243,7 @@ def _size_pt(vec: dict, width_mm: float | None) -> tuple[float, float, float]:
     return vw * s, vh * s, s
 
 
-def _ps_paths(vec: dict, s: float, H: float, cmyk: bool, eps: bool) -> str:
+def _ps_paths(vec: dict, s: float, H: float, cmyk: bool, eps: bool, icc: str = "") -> str:
     """Operadores PDF/PostScript de los trazados (eje y hacia arriba)."""
     out = []
     fmt = lambda v: f"{v:.3f}".rstrip("0").rstrip(".")  # noqa: E731
@@ -250,7 +252,7 @@ def _ps_paths(vec: dict, s: float, H: float, cmyk: bool, eps: bool) -> str:
     for p in vec["paths"]:
         r, g, b = _rgb(p["fill"])
         if cmyk:
-            c, m, y, k = rgb_to_cmyk(r, g, b)
+            c, m, y, k = CC.color((r, g, b), icc)
             out.append(f"{fmt(c)} {fmt(m)} {fmt(y)} {fmt(k)} " + ("setcmykcolor" if eps else "k"))
         else:
             out.append(f"{fmt(r)} {fmt(g)} {fmt(b)} " + ("setrgbcolor" if eps else "rg"))
@@ -270,9 +272,10 @@ def _ps_paths(vec: dict, s: float, H: float, cmyk: bool, eps: bool) -> str:
     return "\n".join(out) + "\n"
 
 
-def vector_pdf(vec: dict, path: str, width_mm: float | None = None, cmyk: bool = False, title: str = "") -> str:
+def vector_pdf(vec: dict, path: str, width_mm: float | None = None, cmyk: bool = False, title: str = "",
+               icc: str = "") -> str:
     W, H, s = _size_pt(vec, width_mm)
-    content = zlib.compress(_ps_paths(vec, s, H, cmyk, eps=False).encode("ascii"))
+    content = zlib.compress(_ps_paths(vec, s, H, cmyk, eps=False, icc=icc).encode("ascii"))
     t = "".join(c if 32 <= ord(c) < 127 and c not in "()\\" else "?" for c in title) or "PhootFlow"
     objs = [
         "<< /Type /Catalog /Pages 2 0 R >>",
@@ -300,7 +303,8 @@ def vector_pdf(vec: dict, path: str, width_mm: float | None = None, cmyk: bool =
     return path
 
 
-def vector_eps(vec: dict, path: str, width_mm: float | None = None, cmyk: bool = False, title: str = "") -> str:
+def vector_eps(vec: dict, path: str, width_mm: float | None = None, cmyk: bool = False, title: str = "",
+               icc: str = "") -> str:
     W, H, s = _size_pt(vec, width_mm)
     t = "".join(c for c in title if 32 <= ord(c) < 127) or "PhootFlow"
     head = ("%!PS-Adobe-3.0 EPSF-3.0\n"
@@ -308,7 +312,7 @@ def vector_eps(vec: dict, path: str, width_mm: float | None = None, cmyk: bool =
             f"%%HiResBoundingBox: 0 0 {W:.3f} {H:.3f}\n"
             f"%%Title: {t}\n%%Creator: PhootFlow\n%%LanguageLevel: 2\n%%Pages: 1\n%%EndComments\n"
             "%%Page: 1 1\ngsave\n")
-    body = _ps_paths(vec, s, H, cmyk, eps=True)
+    body = _ps_paths(vec, s, H, cmyk, eps=True, icc=icc)
     _write(path, (head + body + "grestore\nshowpage\n%%EOF\n").encode("ascii"))
     return path
 
@@ -395,15 +399,17 @@ def vector_dxf(vec: dict, path: str, width_mm: float | None = None, skip_white: 
     return path
 
 
-def save_vector(vec: dict, path: str, width_mm: float | None = None, cmyk: bool = False, title: str = "") -> str:
-    """Guarda un vectorizado en el formato de la extensión (svg, pdf, eps, dxf)."""
+def save_vector(vec: dict, path: str, width_mm: float | None = None, cmyk: bool = False, title: str = "",
+                icc: str = "") -> str:
+    """Guarda un vectorizado en el formato de la extensión (svg, pdf, eps, dxf). CMYK con `icc` (perfil CMYK del
+    fabricante) o con la fórmula simple."""
     ext = os.path.splitext(path)[1].lower().lstrip(".")
     if ext == "svg":
         return vector_svg(vec, path, width_mm, title)
     if ext == "pdf":
-        return vector_pdf(vec, path, width_mm, cmyk, title)
+        return vector_pdf(vec, path, width_mm, cmyk, title, icc)
     if ext in ("eps", "ps"):
-        return vector_eps(vec, path, width_mm, cmyk, title)
+        return vector_eps(vec, path, width_mm, cmyk, title, icc)
     if ext == "dxf":
         return vector_dxf(vec, path, width_mm)
     raise ValueError(f"Formato vectorial no admitido: .{ext}")
