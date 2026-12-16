@@ -97,8 +97,17 @@ def _fill_photo_extras(shell, menu) -> None:
         if a.property("pf_extra"):
             menu.removeAction(a)
             a.deleteLater()
+    env = getattr(shell, "env", "events")
+    for a in menu.actions():
+        if a.property("pf_events"):
+            a.setVisible(env == "events")
+    if env == "studio" and hasattr(getattr(shell, "studio", None), "st_panel"):
+        import studio_layout as SL
+        for a in SL.fill_photo_menu(shell.studio, menu, shell):
+            a.setProperty("pf_extra", True)
+        return
     m = getattr(shell, "events", None)
-    if m is None or not hasattr(m, "p_bw"):
+    if m is None or not hasattr(m, "p_bw") or env != "events":
         return
 
     def add(act):
@@ -150,6 +159,20 @@ def _fill_photo_extras(shell, menu) -> None:
     add(menu.addMenu(show))
 
 
+def _fill_window_extras(shell, menu) -> None:
+    """Ventana: los paneles que cada módulo deja guardados fuera de la vista (Studio: presets e historial, tira)."""
+    for a in list(menu.actions()):
+        if a.property("pf_extra"):
+            menu.removeAction(a)
+            a.deleteLater()
+    if getattr(shell, "env", "") == "studio" and hasattr(getattr(shell, "studio", None), "st_panel"):
+        import studio_layout as SL
+        sep = menu.addSeparator()
+        sep.setProperty("pf_extra", True)
+        for a in SL.fill_window_menu(shell.studio, menu):
+            a.setProperty("pf_extra", True)
+
+
 def _menus(shell, mb) -> None:
     """Archivo · Editar · Sesión · Foto · Ver · Espacios · Ventana · Ayuda, como en las maquetas aprobadas."""
     f = mb.addMenu("Archivo")
@@ -184,6 +207,8 @@ def _menus(shell, mb) -> None:
     ph.addAction("Retocar en Studio", _events_photo(shell, lambda m: m.cur and m.request_studio.emit(m.cur)))
     ph.addAction("Retocar en Edits", _events_photo(shell, lambda m: m.cur and m.request_edits.emit(m.cur)))
     ph.addSeparator()
+    for a in ph.actions():
+        a.setProperty("pf_events", True)   # lo de Events: en otro módulo el menú Foto es el suyo
     ph.aboutToShow.connect(lambda: _fill_photo_extras(shell, ph))
     v = mb.addMenu("Ver")
     for env in ENV_ORDER:
@@ -191,6 +216,7 @@ def _menus(shell, mb) -> None:
     sp = mb.addMenu("Espacios")
     sp.aboutToShow.connect(lambda: fill_space_menu(shell, sp))
     w = mb.addMenu("Ventana")
+    w.aboutToShow.connect(lambda: _fill_window_extras(shell, w))
     full = w.addAction("Pantalla completa")
     full.setCheckable(True)
     full.toggled.connect(lambda on: shell.showFullScreen() if on else shell.showNormal())

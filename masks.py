@@ -8,7 +8,8 @@ Una máscara es un diccionario guardado en los ajustes de la foto (`settings["ma
 Tipos:
 - "radial"  params: cx, cy, rx, ry (0..1 sobre la foto), feather (0..100)
 - "linear"  params: x0, y0, x1, y1 (de lleno a nada), 0..1
-- "brush"   params: strokes = [[x, y, r], ...] (0..1; r relativo al lado largo), feather
+- "brush"   params: strokes = [[x, y, r, signo, presión], ...] (0..1; r relativo al lado largo; signo −1 =
+            borrar; presión 0..1 opcional: cuánto cubre el trazo), feather
 - "luma"    params: lo, hi (0..100 de luminosidad), feather
 - "color"   params: hue (0..360), range (grados), sat_min (0..100)
 - "point"   punto de control (como U Point de Nik): params cx, cy (0..1), size (alcance 1..100 % del lado
@@ -505,7 +506,18 @@ def build_one(m: dict, base: np.ndarray, key: str = "") -> np.ndarray:
         for st in p.get("strokes", []):
             x, y, r = st[:3]
             val = 0.0 if len(st) > 3 and st[3] < 0 else 1.0  # trazos de borrar
-            cv2.circle(a, (int(x * (w - 1)), int(y * (h - 1))), max(1, int(r * side)), val, -1, cv2.LINE_AA)
+            cx, cy, rad = int(x * (w - 1)), int(y * (h - 1)), max(1, int(r * side))
+            if len(st) > 4 and st[4] < 1:  # presión del lápiz (Studio): el trazo cubre solo en parte
+                x0, y0, x1, y1 = max(0, cx - rad - 1), max(0, cy - rad - 1), min(w, cx + rad + 2), min(h, cy + rad + 2)
+                if x1 <= x0 or y1 <= y0:
+                    continue
+                dab = np.zeros((y1 - y0, x1 - x0), np.float32)
+                cv2.circle(dab, (cx - x0, cy - y0), rad, 1.0, -1, cv2.LINE_AA)
+                dab *= float(st[4])
+                roi = a[y0:y1, x0:x1]
+                a[y0:y1, x0:x1] = roi * (1 - dab) if val == 0.0 else np.maximum(roi, dab)
+                continue
+            cv2.circle(a, (cx, cy), rad, val, -1, cv2.LINE_AA)
         f = p.get("feather", 50) / 100
         if f > 0:
             rr = np.mean([s[2] for s in p["strokes"]]) * side if p.get("strokes") else 4

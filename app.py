@@ -3095,13 +3095,15 @@ class Shell(QMainWindow):
         self.a_autosave.blockSignals(True)
         self.a_autosave.setChecked(self.events.autosave)
         self.a_autosave.blockSignals(False)
-        self.studio = studio.StudioView(CFG_DIR, self.events_photo)
+        import studio_layout as SL  # distribución aprobada: grupos arriba, foto con herramientas flotantes, panel
+        self.studio = SL.make_view(CFG_DIR, self.events_photo)
         self.stack.addWidget(self.events)
         self.stack.addWidget(self.studio)
         import edits
         self.edits = edits.EditsView(CFG_DIR, self.events_photo)
         self.stack.addWidget(self.edits)
         edits.attach_studio_button(self.studio, self.studio_to_edits)
+        SL.install(self.studio, self)
         import graphics
         self.graphics = graphics.GraphicsView(CFG_DIR)
         self.stack.addWidget(self.graphics)
