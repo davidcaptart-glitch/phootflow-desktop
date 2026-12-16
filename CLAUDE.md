@@ -648,6 +648,7 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   comparticiones (`flow_notify.py`): motores sin interfaz (sección 11 de `docs/flow.md`).
   Línea temporal (`flow_timeline.py`) e IA narrativa (`flow_moments.py`: momentos del evento con CLIP local y `assets/flow/momentos_embeddings.*`; capítulos con nombre, foto que abre cada uno; `info=` en STORY y en la línea temporal): motores sin interfaz (secciones 12 y 13).
   Vídeo y tipografías (`flow_media.py`: vídeo = marco con su cartel PNG y `el["video"]`, `<video>` en el EPUB; fuentes de la biblioteca en `doc["fonts"]`, `load_fonts`, `missing`, `collect`): motor sin interfaz (sección 14).
+  Notas al pie (`flow_notes.py`): llamada = tramo `{"fn": id, "sup": True}` con su número (volado en `G._run_format`; `RUN_KEYS` con `sup` y `fn`), textos en `s["notes"]`; `flow_text.reflow` las pone al pie del marco donde cae la llamada (`FN.fit`/`place`: elementos `fn_of` bloqueados + raya; la llamada que no cabe con su nota pasa al marco siguiente) y sin notas no toca nada; `add_note`, `set_note`, `remove_note`, `renumber`, `orphans`: motor sin interfaz (sección 15).
   Detalle y pendientes en `docs/flow.md`. Vista: `flow.py` (`FlowView`).
 - `fashion*.py` — entorno **Fashion** (séptimo, `ENV_FASHION`): diseño de prendas. Diseño y fases en
   `docs/fashion_arquitectura.md` (fase 1 hecha; el motor DTF es la fase 6). Sin Qt: `fashion_pattern` (patrones 2D

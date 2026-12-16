@@ -1725,7 +1725,7 @@ def _align_flag(el):
 # el["runs"] = [{"t": texto, "b"/"i"/"u"/"s": negrita/cursiva/subrayado/tachado, "color": "#RRGGBB",
 #               "k": tamaño relativo}, …] con "".join(t) == el["text"] (si no coincide, se ignoran: el resto del
 # código puede cambiar «text» sin saber nada de los tramos). el["list"] = "" | "bullet" | "number".
-RUN_KEYS = ("b", "i", "u", "s", "color", "k")
+RUN_KEYS = ("b", "i", "u", "s", "color", "k", "sup", "fn")   # sup = volado; fn = llamada de nota al pie (Flow)
 LIST_KINDS = {"": "Sin lista", "bullet": "Viñetas", "number": "Numerada"}
 
 
@@ -1745,7 +1745,7 @@ def clean_runs(runs: list[dict]) -> list[dict] | None:
             continue
         fmt = {k: r[k] for k in RUN_KEYS
                if r.get(k) is not None and r.get(k) != "" and not (k == "k" and abs(float(r[k]) - 1.0) < 1e-3)
-               and not (k in ("u", "s") and not r[k])}
+               and not (k in ("u", "s", "sup") and not r[k])}
         if out and {k: out[-1].get(k) for k in RUN_KEYS if out[-1].get(k) is not None} == fmt:
             out[-1]["t"] += r["t"]
         else:
@@ -1780,6 +1780,8 @@ def _run_format(r: dict, el: dict, scale: float):
         fmt.setFontUnderline(True)
     if r.get("s"):
         fmt.setFontStrikeOut(True)
+    if r.get("sup"):
+        fmt.setVerticalAlignment(QTextCharFormat.AlignSuperScript)
     if r.get("color"):
         fmt.setForeground(qcolor(r["color"]))
     return fmt

@@ -287,3 +287,18 @@ las registra en Qt; `load_fonts` al abrir; `used_families`, `available` (para `p
 `missing`, `unused_fonts` y `collect` (copia los archivos a la carpeta del paquete, sin pisar; la licencia es cosa de
 quien entrega). Enganche en la ventana: Insertar › Vídeo, cartel en el panel derecho, reproducir en la presentación
 (QMediaPlayer), `load_fonts` al abrir y `collect` en «Empaquetar». Pruebas en `tests/test_flow_media.py`.
+
+## 15. Notas al pie (sin interfaz todavía)
+
+`flow_notes.py`. La llamada es un tramo del texto de la historia `{"t": "3", "fn": id, "sup": True}`: Graphics
+pinta `sup` volado (`QTextCharFormat.AlignSuperScript` en `_run_format`; `RUN_KEYS` admite `sup` y `fn`, así que
+la llamada sobrevive a `clean_runs`). El texto de cada nota va en `s["notes"]` = {id: {text}}; `renumber` numera
+por orden de aparición en la historia. `flow_text.reflow`, si la historia tiene notas, mide cada marco con `FN.fit`:
+las notas de las llamadas que caen en él van a su pie y el texto cabe en el alto que dejan (tope `MAX_SHARE` del
+marco); si una llamada no cabe con su nota, el marco se llena hasta justo antes y la llamada pasa al siguiente.
+`place` crea o actualiza un elemento de texto bloqueado `fn_of` = marco (tamaño `NOTE_SCALE` del marco) y una raya
+`fn_rule`, y los quita cuando ya no hay notas. Sin notas en ninguna historia, `reflow` no cambia nada (Graphics
+tampoco: sin tramos `sup` el maquetado es el de siempre). Una nota cuya llamada desaparece no se borra: `orphans` y
+`preflight`. Enganche en la ventana: Texto › «Insertar nota al pie» en el cursor del editor de artículos (que debe
+conservar los tramos `fn`), lista de notas para editarlas y el aviso en el preflight. Pruebas en
+`tests/test_flow_notes.py`.

@@ -503,6 +503,8 @@ def reflow(doc: dict) -> None:
         return
     _prune(doc)
     idx = _frame_index(doc)
+    import flow_notes as FN
+    placed: dict[str, list[str]] = {}       # notas al pie de cada marco (solo si alguna historia tiene)
     for s in stories(doc).values():
         text = s.get("text", "")
         runs = _story_runs(s)
@@ -525,6 +527,10 @@ def reflow(doc: dict) -> None:
                 if len(chunk) >= len(rest) or n < len(chunk) - 400:
                     break
                 limit *= 3
+            if s.get("notes"):
+                def _fit(frame, k_max, rest=rest, pos=pos):
+                    return fit_chars(frame, rest[:k_max], _slice_runs(runs, pos, pos + k_max) if rich else None)
+                n, placed[fid] = FN.fit(s, fr, rest, runs, pos, n, _fit)
             fr["text"] = rest[:n]
             part = _slice_runs(runs, pos, pos + n) if rich else None
             if part:
@@ -534,6 +540,8 @@ def reflow(doc: dict) -> None:
             pos += n
         s["overflow"] = bool(text[pos:].strip())
         s["shown"] = pos
+    if placed or any(e.get("fn_of") for pg in doc["pages"] for e in pg["elements"]):
+        FN.place(doc, placed)
 
 
 def overflowing(doc: dict) -> list[dict]:
