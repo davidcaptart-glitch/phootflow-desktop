@@ -9,6 +9,9 @@ las demás del flujo se ven en la navegación, pero no se pulsan):
   «Importar plantilla…» desde CSV/XLSX con vista previa (`roster.plan`) antes de aplicar.
 - Eventos: partidos, pruebas o carreras y sus sesiones de Events («Importar fotos» copia y nunca borra; «Enlazar»;
   «Abrir en EVENTS» para analizar, revisar y exportar como siempre).
+- Clasificar (fase 3): sugerencias de equipo por la equipación y de deportista por el dorsal en las fotos de un
+  evento (`sports.classify`, sobre el análisis de Events), con su origen y su confianza; confirmar, rechazar o
+  asignar a mano (`sports.assign`, guardado junto a la sesión). Nada se confirma solo.
 - Privacidad: consentimiento de cada deportista, reconocimiento de caras del club (apagado; solo con el sí de
   todos) y el registro.
 """
@@ -18,17 +21,20 @@ import datetime as dt
 import os
 import time
 
-from PySide6.QtCore import QSettings, Qt, QThread, QTimer, QUrl, Signal
-from PySide6.QtGui import QDesktopServices, QKeySequence, QShortcut
+from PySide6.QtCore import QSettings, QSize, Qt, QThread, QTimer, QUrl, Signal
+from PySide6.QtGui import QDesktopServices, QIcon, QKeySequence, QPixmap, QShortcut
 from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog,
                                QFormLayout, QHBoxLayout, QHeaderView, QInputDialog, QLineEdit,
                                QListWidget, QListWidgetItem, QMenu, QMessageBox, QPlainTextEdit, QProgressDialog,
                                QPushButton, QTableWidget, QTableWidgetItem,
                                QToolButton, QVBoxLayout, QWidget)
 
+import ai_core.ocr as OCR
 import flow_history as FH
 import icons as I
+import sports.assign as SA
 import sports.catalog as SC
+import sports.classify as SCL
 import sports.model as SM
 import sports.roster as RO
 import ui as UI
@@ -40,7 +46,9 @@ from workspaces import photo_sessions as PS
 APP = "PhootFlow"
 TITLE = "SPORTS STUDIO"
 
-PAGES = ("panel", "club", "teams", "athletes", "events", "privacy")
+PAGES = ("panel", "club", "teams", "athletes", "events", "classify", "privacy")
+CLASS_COLS = ("Foto", "Qué", "Origen", "Confianza", "Estado", "Secuencia", "Sesión")
+CONFIRM_FROM = 0.8
 SESSION_COLS = ("Sesión", "Fotógrafo/a", "Fotos", "Analizadas", "Conservadas", "Exportadas", "Carpeta")
 
 
@@ -138,6 +146,36 @@ class ImportDialog(QDialog):
                                                                                     self.deact.isChecked()))
 
 
+class ClassifyThread(QThread):
+    """Clasifica las sesiones de un evento en segundo plano (`classify.classify_session`). Lee el análisis de Events
+    y las vistas previas; no revela RAW ni toca nada de Events."""
+    progress = Signal(int, int, str)
+
+    def __init__(self, doc: dict, event: dict, sessions: list, force: bool = False):
+        super().__init__()
+        self.doc, self.event, self.sessions, self.force = doc, event, sessions, force
+        self.reports: list = []
+        self.error = ""
+        self._cancel = False
+
+    def cancel(self):
+        self._cancel = True
+
+    def run(self):
+        try:
+            ai = SCL.discipline_ai()
+            reader = OCR.reader()
+            for s in self.sessions:
+                if self._cancel:
+                    break
+                rep = SCL.classify_session(self.doc, self.event, s, ai=ai, reader=reader, force=self.force,
+                                           progress=lambda a, b, lbl=s["label"]: self.progress.emit(a, b, lbl),
+                                           cancelled=lambda: self._cancel)
+                self.reports.append(rep)
+        except Exception as e:          # una sesión dañada no tumba la ventana
+            self.error = f"{type(e).__name__}: {e}"
+
+
 class SportsView(QWidget):
     def __init__(self, cfg_dir: str, host=None):
         super().__init__()
@@ -149,6 +187,9 @@ class SportsView(QWidget):
         self._loading = False
         self._stats: dict = {}            # id de sesión -> estadísticas de Events
         self._thread: ImportThread | None = None
+        self._cthread: ClassifyThread | None = None
+        self._cls: dict = {}              # id de sesión -> asignaciones (sports.json) cargadas
+        self._cls_view: list = []
         self.save_timer = QTimer(self, singleShot=True, interval=1200, timeout=self.save_now)
         self.sports = SC.names(cfg_dir)
         self.spec = self._make_spec()
@@ -166,6 +207,7 @@ class SportsView(QWidget):
                                         ("teams", "Equipos", "group", self._teams_page),
                                         ("athletes", "Deportistas", "group", self._athletes_page),
                                         ("events", "Eventos", "events", self._events_page),
+                                        ("classify", "Clasificar", "wand", self._classify_page),
                                         ("privacy", "Privacidad", "lock", self._privacy_page)):
             self.frame.add_page(key, title, icon, build())
         self.frame.add_planned()      # clasificar, buscar fotos, galerías y venta: del catálogo, con candado
@@ -202,6 +244,7 @@ class SportsView(QWidget):
             "events": [("name", "Nombre (vacío = equipos y rival)", "text"), ("kind", "Tipo", "choice", SM.EVENT_KINDS),
                        ("date", "Fecha (AAAA-MM-DD)", "date"), ("time", "Hora (HH:MM)", "time"),
                        ("teams", "Equipos del club", "refs", "teams"), ("rival", "Rival", "text"),
+                       ("rival_colors", "Colores del rival", "text"),
                        ("home", "En casa", "bool"), ("place", "Lugar", "text"), ("competition", "Competición", "text"),
                        ("round", "Jornada o ronda", "text"), ("sport", "Deporte", "choice", sports),
                        ("status", "Estado", "choice", SM.EVENT_STATUS), ("score", "Resultado", "text"),
@@ -427,6 +470,76 @@ class SportsView(QWidget):
         card.add(row)
         return page
 
+    def _classify_page(self) -> QWidget:
+        page = VK.Page("Clasificar", "Sugiere de qué equipo y de qué deportista es cada foto de un evento, a partir "
+                                     "del análisis de EVENTS. Nada se da por bueno sin que lo confirmes.")
+        card = page.card("Qué clasificar")
+        row = QHBoxLayout()
+        self.c_event = QComboBox()
+        self.c_event.setMinimumWidth(280)
+        self.c_event.currentIndexChanged.connect(lambda _i: self._load_classes())
+        row.addWidget(self.c_event, 1)
+        self.b_classify = page.primary("Clasificar fotos")
+        self.b_classify.setToolTip("Equipo por el color de la equipación, deportista por el dorsal y secuencias "
+                                   "de disparos. Sin caras.")
+        self.b_classify.clicked.connect(lambda: self.classify_event())
+        row.addWidget(self.b_classify)
+        card.add(row)
+        card.add(VK.note("Equipación: se compara el color del torso con los «Colores de la equipación» de cada "
+                         "equipo y los «Colores del rival» del evento (p. ej. «rojo y blanco», «azulgrana», "
+                         "«#0A2A6C»). Dorsal: el número leído se cruza con la plantilla. No se miran caras.",
+                         "muted"))
+        self.cl_tools = VK.note("", "muted")
+        card.add(self.cl_tools)
+        self.cl_warn = VK.note("", "warn")
+        card.add(self.cl_warn)
+        self.cl_sum = VK.note("", "muted")
+        card.add(self.cl_sum)
+        card = page.card("Sugerencias")
+        row = QHBoxLayout()
+        self.f_state = QComboBox()
+        for k, v in (("suggested", "Sugeridas"), ("confirmed", "Confirmadas"), ("rejected", "Rechazadas"),
+                     ("", "Todas")):
+            self.f_state.addItem(v, k)
+        self.f_kind = QComboBox()
+        for k, v in (("", "Equipos y deportistas"), ("team", "Equipos"), ("athlete", "Deportistas")):
+            self.f_kind.addItem(v, k)
+        for c in (self.f_state, self.f_kind):
+            c.currentIndexChanged.connect(lambda _i: self._refresh_classes())
+            row.addWidget(c)
+        row.addStretch(1)
+        card.add(row)
+        self.t_cls = QTableWidget(0, len(CLASS_COLS))
+        self.t_cls.setHorizontalHeaderLabels(CLASS_COLS)
+        self.t_cls.verticalHeader().setVisible(False)
+        self.t_cls.verticalHeader().setDefaultSectionSize(52)
+        self.t_cls.setIconSize(QSize(72, 48))
+        self.t_cls.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.t_cls.setSelectionMode(QAbstractItemView.ExtendedSelection)
+        self.t_cls.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.t_cls.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
+        self.t_cls.setMinimumHeight(320)
+        self.t_cls.itemSelectionChanged.connect(self._cls_buttons)
+        card.add(self.t_cls, 1)
+        row = QHBoxLayout()
+        self.cls_btns = {}
+        for key, text, icon, fn, tip in (
+                ("confirm", "  Confirmar", "check", lambda: self.decide_selected("confirmed"), "Es correcta"),
+                ("reject", "  Rechazar", "x", lambda: self.decide_selected("rejected"),
+                 "No es: no se volverá a sugerir"),
+                ("reopen", "  Deshacer", "undo", lambda: self.decide_selected("suggested"),
+                 "Vuelve a sugerida (la asignada a mano se quita)"),
+                ("manual", "  Asignar a mano…", "group", lambda: self.assign_manual(), "Esta foto es de…"),
+                ("high", f"  Confirmar las de ≥ {int(CONFIRM_FROM * 100)} %", "check", self.confirm_high,
+                 "Las sugeridas que se ven en la tabla con esa confianza o más")):
+            b = VK.button(text, "ghost", icon, tip)
+            b.clicked.connect(fn)
+            row.addWidget(b)
+            self.cls_btns[key] = b
+        row.addStretch(1)
+        card.add(row)
+        return page
+
     def _privacy_page(self) -> QWidget:
         page = VK.Page("Privacidad", "Consentimiento de cada deportista, reconocimiento de caras y registro de cambios.")
         card = page.card("Reconocimiento de caras")
@@ -463,6 +576,8 @@ class SportsView(QWidget):
     def _go(self, key: str) -> None:
         if key in ("panel", "events"):
             self._refresh_stats()
+        if key == "classify":
+            self._fill_cls_events()
 
     def show_section(self, key: str) -> None:
         self.frame.go(key if key in PAGES and self.doc is not None else "panel")
@@ -967,6 +1082,228 @@ class SportsView(QWidget):
             self._changed("Quitar una sesión")
             self._refresh_stats()
 
+    # ------------------------------------------------------------------ clasificar
+    def _cls_event(self) -> dict | None:
+        eid = self.c_event.currentData() if self.doc else None
+        return SM.item(self.doc, "events", eid) if eid else None
+
+    def _fill_cls_events(self) -> None:
+        cur = self.c_event.currentData() or (self._cur_event() or {}).get("id")
+        self.c_event.blockSignals(True)
+        self.c_event.clear()
+        for e in (SM.events_in(self.doc) if self.doc else []):
+            if e["sessions"]:
+                self.c_event.addItem(f"{SM.event_title(self.doc, e)}  ·  {e['date'] or 'sin fecha'}  ·  "
+                                     f"{len(e['sessions'])} sesión(es)", e["id"])
+        if not self.c_event.count():
+            self.c_event.addItem("Ningún evento con fotos: añade una sesión en Eventos", "")
+        self.c_event.setCurrentIndex(max(0, self.c_event.findData(cur)))
+        self.c_event.blockSignals(False)
+        self._load_classes()
+
+    def _load_classes(self) -> None:
+        e = self._cls_event()
+        self._cls = {s["id"]: SA.load(PS.out_dir(s), self.doc["id"], e["id"]) for s in e["sessions"]} if e else {}
+        ai_ok = SCL.disciplines_available() and SCL.discipline_ai() is not None
+        self.cl_tools.setText("Disciplina por foto: " + ("con la IA de escena" if ai_ok else
+                                                         "no (falta el modelo de escena de EVENTS)") +
+                              "  ·  Dorsales: " + ("sí" if OCR.reader() is not None else
+                                                   "todavía no hay lector de dorsales instalado") + ".")
+        miss = SCL.missing_colors(self.doc, e) if e else []
+        self.cl_warn.setText("⚠ Sin colores reconocibles: " + ", ".join(miss) +
+                             ". Ponlos en la ficha del equipo o del evento para sugerir por la equipación."
+                             if miss else "")
+        self.cl_warn.setVisible(bool(miss))
+        self.b_classify.setEnabled(e is not None and self._cthread is None)
+        self._refresh_classes()
+
+    def _team_label(self, e: dict, ref: str) -> str:
+        return SCL.team_name(self.doc, e, ref)
+
+    def _cls_rows(self) -> list:
+        e = self._cls_event()
+        if e is None:
+            return []
+        st, kind = self.f_state.currentData(), self.f_kind.currentData()
+        rows = []
+        for s in e["sessions"]:
+            d = self._cls.get(s["id"])
+            if not d:
+                continue
+            for a in d["assign"]:
+                if (not st or a["state"] == st) and (not kind or a["kind"] == kind):
+                    rows.append((s, d, a))
+        rows.sort(key=lambda r: (r[2]["photo"], r[2]["kind"], -r[2]["score"]))
+        return rows
+
+    def _refresh_classes(self) -> None:
+        e = self._cls_event()
+        rows = self._cls_rows()
+        self._cls_view = rows
+        self.t_cls.setRowCount(len(rows))
+        thumbs: dict = {}
+        for r, (s, d, a) in enumerate(rows):
+            if a["kind"] == "team":
+                what = "Equipo · " + self._team_label(e, a["ref"])
+            else:
+                ath = SM.item(self.doc, "athletes", a["ref"])
+                what = (ath["name"] + (f" ({ath['number']})" if ath["number"] else "")) if ath else "?"
+            seq = (d["photos"].get(a["photo"]) or {}).get("seq") or ""
+            vals = (a["photo"], what + (f"  ·  {a['note']}" if a["note"] else ""), SA.SOURCES[a["source"]],
+                    f"{round(a['score'] * 100)} %", SA.STATES[a["state"]], seq, s["label"])
+            for c, val in enumerate(vals):
+                it = QTableWidgetItem(str(val))
+                if c == 0:
+                    tp = os.path.join(PS.out_dir(s), ".phootflow", a["photo"] + ".thumb.jpg")
+                    if tp not in thumbs:
+                        pm = QPixmap(tp)
+                        thumbs[tp] = QIcon(pm.scaled(72, 48, Qt.KeepAspectRatio, Qt.SmoothTransformation)) \
+                            if not pm.isNull() else QIcon()
+                    it.setIcon(thumbs[tp])
+                self.t_cls.setItem(r, c, it)
+        tot = {k: 0 for k in SA.STATES}
+        for d in self._cls.values():
+            for k, v in SA.counts(d).items():
+                tot[k] += v
+        done = sum(1 for d in self._cls.values() if d["classified"])
+        self.cl_sum.setText(f"{done} de {len(self._cls)} sesión(es) clasificada(s)  ·  {tot['suggested']} "
+                            f"sugerida(s), {tot['confirmed']} confirmada(s), {tot['rejected']} rechazada(s)."
+                            if self._cls else "")
+        self._cls_buttons()
+
+    def _cls_selected(self) -> list:
+        rows = sorted({i.row() for i in self.t_cls.selectedIndexes()})
+        return [self._cls_view[r] for r in rows if r < len(self._cls_view)]
+
+    def _cls_buttons(self) -> None:
+        sel = self._cls_selected()
+        for k in ("confirm", "reject", "reopen"):
+            self.cls_btns[k].setEnabled(bool(sel))
+        self.cls_btns["manual"].setEnabled(len({(s["id"], a["photo"]) for s, _, a in sel}) == 1)
+        self.cls_btns["high"].setEnabled(any(a["state"] == "suggested" and a["score"] >= CONFIRM_FROM
+                                             for _, _, a in self._cls_view))
+
+    def _save_cls(self, sessions: set, label: str) -> None:
+        e = self._cls_event()
+        for s in e["sessions"] if e else []:
+            if s["id"] in sessions:
+                SA.save(PS.out_dir(s), self._cls[s["id"]])
+        SM.log(self.doc, "clasificar", f"{SM.event_title(self.doc, e)}: {label}")
+        self._changed(label)
+        self._refresh_classes()
+
+    def decide_selected(self, state: str) -> int:
+        touched, n = set(), 0
+        for s, d, a in self._cls_selected():
+            if state == "confirmed" and a["state"] != "confirmed":
+                SA.confirm(d, a["id"])
+            elif state == "rejected" and a["state"] != "rejected":
+                SA.reject(d, a["id"])
+            elif state == "suggested" and (a["state"] != "suggested" or a["source"] == "manual"):
+                SA.reopen(d, a["id"])
+            else:
+                continue
+            touched.add(s["id"])
+            n += 1
+        if n:
+            word = {"confirmed": "confirmada(s)", "rejected": "rechazada(s)", "suggested": "vuelta(s) a sugerir"}
+            self._save_cls(touched, f"{n} asignación(es) {word[state]}")
+        return n
+
+    def confirm_high(self) -> int:
+        n, touched = 0, set()
+        for s, d, a in list(self._cls_view):
+            if a["state"] == "suggested" and a["score"] >= CONFIRM_FROM:
+                SA.confirm(d, a["id"])
+                touched.add(s["id"])
+                n += 1
+        if n:
+            self._save_cls(touched, f"{n} asignación(es) confirmada(s) con ≥ {int(CONFIRM_FROM * 100)} %")
+        return n
+
+    def _choose_target(self, e: dict) -> tuple[str, str] | None:
+        opts = [(f"Equipo · {self._team_label(e, r)}", "team", r) for r in SCL.palettes(self.doc, e)]
+        opts += [(a["name"] + (f" ({a['number']})" if a["number"] else ""), "athlete", a["id"])
+                 for a in SCL.event_athletes(self.doc, e)]
+        if not opts:
+            self._info("Este evento no tiene equipos ni deportistas.")
+            return None
+        text, ok = QInputDialog.getItem(self, "Asignar a mano", "Esta foto es de:", [o[0] for o in opts], 0, False)
+        if not ok:
+            return None
+        o = next(o for o in opts if o[0] == text)
+        return o[1], o[2]
+
+    def assign_manual(self, target: tuple[str, str] | None = None) -> bool:
+        sel = self._cls_selected()
+        e = self._cls_event()
+        if not sel or e is None:
+            return False
+        s, d, a = sel[0]
+        target = target or self._choose_target(e)
+        if not target:
+            return False
+        SA.set_manual(d, a["photo"], target[0], target[1])
+        self._save_cls({s["id"]}, f"{a['photo']} asignada a mano")
+        return True
+
+    def classify_event(self, force: bool = False, wait: bool = False) -> None:
+        """`wait` (pruebas): espera al hilo y termina aquí mismo."""
+        e = self._cls_event()
+        if e is None or self._cthread is not None:
+            return
+        sessions = [s for s in e["sessions"] if os.path.isdir(s["folder"])]
+        if not any(SCL.analysis_rows(s) for s in sessions):
+            self._info("Ninguna sesión de este evento está analizada todavía. Ábrela en EVENTS y analízala primero.")
+            return
+        self.save_now()
+        dlg = QProgressDialog("Clasificando…", "Cancelar", 0, 0, self)
+        dlg.setWindowTitle("Clasificar fotos")
+        dlg.setWindowModality(Qt.WindowModal)
+        dlg.setMinimumDuration(400)
+        th = ClassifyThread(self.doc, e, sessions, force)
+        self._cthread = th
+        self.b_classify.setEnabled(False)
+
+        def prog(a, b, label):
+            dlg.setMaximum(b)
+            dlg.setValue(a)
+            dlg.setLabelText(f"Clasificando {label}: {a} de {b}")
+        th.progress.connect(prog)
+        dlg.canceled.connect(th.cancel)
+        th.finished.connect(lambda: self._classify_done(th, dlg, e["id"]))
+        th.start()
+        if wait:
+            th.wait()
+            self._classify_done(th, dlg, e["id"])
+
+    def _classify_done(self, th: ClassifyThread, dlg: QProgressDialog, eid: str) -> None:
+        if self._cthread is not th:
+            return
+        self._cthread = None
+        dlg.close()
+        if th.error:
+            self._info(f"No se pudo clasificar:\n{th.error}")
+        e = SM.item(self.doc, "events", eid) if self.doc is not None else None
+        if e is None:
+            return
+        reps = th.reports
+        if reps:
+            teams: dict = {}
+            for r in reps:
+                for k, v in r["teams"].items():
+                    teams[k] = teams.get(k, 0) + v
+            bits = [f"{sum(r['photos'] for r in reps)} foto(s)",
+                    ", ".join(f"{self._team_label(e, k)}: {v}" for k, v in teams.items()) or "sin equipo sugerido",
+                    f"{sum(r['athletes'] for r in reps)} con deportista sugerido",
+                    f"{sum(r['sequences'] for r in reps)} secuencia(s)"]
+            other = sum(len(r["other_sport"]) for r in reps)
+            if other:
+                bits.append(f"{other} parecen de otro deporte")
+            SM.log(self.doc, "clasificar", f"{SM.event_title(self.doc, e)}: " + " · ".join(bits))
+            self._changed("Clasificar fotos")
+        self._load_classes()
+
     # ------------------------------------------------------------------ pintar
     def _refresh_stats(self, redraw: bool = True) -> None:
         self._stats = {s["id"]: SM.session_stats(s) for s in SM.all_sessions(self.doc)} if self.doc else {}
@@ -1006,6 +1343,8 @@ class SportsView(QWidget):
             t.refresh(select.get(coll))
         self._refresh_panel()
         self._refresh_sessions()
+        if self.frame.current() == "classify":
+            self._fill_cls_events()
         self._fill_clubs()
         self._refresh_actions()
 

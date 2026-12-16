@@ -157,6 +157,7 @@ def _event(d: dict) -> dict:
             "season": _s(d.get("season"), 40), "sport": _s(d.get("sport"), 40), "date": _date(d.get("date")),
             "time": _time(d.get("time")), "place": _s(d.get("place"), 200), "competition": _s(d.get("competition"), 120),
             "round": _s(d.get("round"), 60), "teams": _ids(d.get("teams")), "rival": _s(d.get("rival"), 120),
+            "rival_colors": _s(d.get("rival_colors"), 120),
             "home": bool(d.get("home", True)), "score": _s(d.get("score"), 40),
             "status": _choice(d.get("status"), EVENT_STATUS, "previsto"), "sessions": sessions,
             "notes": _s(d.get("notes"), MAX_TEXT)}
@@ -461,7 +462,7 @@ def all_sessions(doc: dict) -> list[dict]:
 STEPS = (("club", "Club"), ("teams", "Equipos"), ("athletes", "Deportistas"), ("consent", "Consentimientos"),
          ("events", "Eventos"), ("photos", "Fotos"), ("analysis", "Análisis"), ("classify", "Clasificar"),
          ("galleries", "Galerías"))
-AVAILABLE = {"club", "teams", "athletes", "consent", "events", "photos", "analysis"}   # el resto, fases 3–5
+AVAILABLE = {"club", "teams", "athletes", "consent", "events", "photos", "analysis", "classify"}   # galerías: fase 5
 
 
 def pipeline(doc: dict, stats: list[dict] | None = None) -> list[dict]:
@@ -469,9 +470,11 @@ def pipeline(doc: dict, stats: list[dict] | None = None) -> list[dict]:
     t = totals(stats if stats is not None else [session_stats(s) for s in all_sessions(doc)])
     active = [a for a in doc["athletes"] if a["active"]]
     pending = [a for a in active if consent_state(a) in ("pending", "tutor")]
+    classified = sum(1 for s in all_sessions(doc) if os.path.isfile(os.path.join(PS.out_dir(s), ".phootflow",
+                                                                                 "sports.json")))
     done = {"club": bool(doc["name"] and (doc["sports"] or doc["city"])), "teams": bool(teams_in(doc)),
             "athletes": bool(active), "consent": bool(active) and not pending, "events": bool(events_in(doc)),
-            "photos": t["photos"] > 0, "analysis": t["analyzed"] > 0, "classify": False,
+            "photos": t["photos"] > 0, "analysis": t["analyzed"] > 0, "classify": classified > 0,
             "galleries": bool(doc["galleries"])}
     detail = {"club": doc["city"] or "Pon la ciudad y los deportes",
               "teams": f"{len(teams_in(doc))} equipo(s)" if teams_in(doc) else "Añade los equipos de la temporada",
@@ -481,7 +484,8 @@ def pipeline(doc: dict, stats: list[dict] | None = None) -> list[dict]:
               "photos": f"{t['photos']} foto(s) en {t['sessions']} sesión(es)" if t["photos"]
               else "Importa o enlaza las fotos de un evento",
               "analysis": f"{t['analyzed']} analizada(s)" if t["analyzed"] else "Abre la sesión en EVENTS",
-              "classify": "Llega en la fase 3", "galleries": "Llegan en la fase 5"}
+              "classify": f"{classified} sesión(es) clasificada(s)" if classified
+              else "Sugerir equipo y deportista de cada foto", "galleries": "Llegan en la fase 5"}
     out, nxt = [], False
     for key, label in STEPS:
         if done[key]:

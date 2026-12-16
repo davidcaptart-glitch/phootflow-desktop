@@ -275,7 +275,7 @@ la lea; las selecciones por galería (lo que elige el club) quedan en la compart
 | **0 ✓** | Esta auditoría | Este documento |
 | **1 — Consolidar** | Interruptor de reconocimiento facial y «olvidar»; ★ en Events; corregir `modelo_comercial.md`; `WS-SPORTS` en `derechos` (no vendible) + registro del workspace con vista mínima **útil** (lista de sesiones de Events del tipo Deporte con sus datos ya existentes) | Pruebas: sin vectores con el interruptor apagado; acceso con y sin derecho |
 | **2 — Eventos, clubes, equipos** | `catalog`, `model`, `store`, `roster`, `consent`, `audit`; asociar sesiones de Events a partidos | Criterios 1, 2, 3 (importar = sesión de Events asociada) |
-| **3 — Clasificación** | Disciplina por foto (CLIP), color de equipación, secuencias, **OCR de dorsales** (proveedor AI Core), panel de sugerencias con confianza | Criterios 4, 5 |
+| **3 ✓ — Clasificación** | Disciplina por foto (CLIP), color de equipación, secuencias, **OCR de dorsales** (proveedor AI Core), panel de sugerencias con confianza | Criterios 4, 5 |
 | **4 — Photo Finder** | Buscar por equipo/deportista/dorsal, confirmar/rechazar, galería individual | Criterio 6 |
 | **5 — Galerías** | Tipos de galería sobre `flow_share`, marca de agua, bloqueo de descarga, consentimiento obligatorio, portada; prueba con cuenta real de Drive | Criterios 7, 8, 10 |
 | **6 — Venta** | Solo tras decidir §7.3; lo mínimo: pedidos manuales (club pide lista de fotos → entrega por Drive) | Criterio 9 |
@@ -306,7 +306,30 @@ la lea; las selecciones por galería (lo que elige el club) quedan en la compart
   registro de solo añadir), `sports/store.py` (`ProjectStore` + copia para otro PC), `sports/catalog.py` +
   `assets/sports/disciplinas.json`, `sports/roster.py` (CSV/XLSX con plan antes de aplicar; nunca importa
   consentimientos ni borra fichas), `sports/view.py` y registro `development` en `sports/workspace.py`.
-- Pendiente: `assign`, `classify` (fase 3) y lo demás de §6.
+- La vista usa el kit común de los workspaces (`workspaces/view_kit.py`).
+
+### 6.3 Fase 3: qué se hizo (16/12/2026)
+
+- `sports/assign.py`: asignaciones foto ↔ deportista o equipo en `<salida>/.phootflow/sports.json`, **junto a la
+  sesión** (viajan con ella; de otro club o evento no se mezclan). Origen manual/dorsal/equipación/contexto/cara y
+  estado sugerida/confirmada/rechazada. Volver a clasificar nunca confirma, no resucita lo rechazado ni toca lo
+  confirmado; «Asignar a mano» manda.
+- `sports/classify.py`: sobre el análisis de Events (personas de YOLOX, hora, vista previa), sin revelar RAW ni
+  tocar Events; las descartadas en la revisión se saltan y lo que no cambió no se vuelve a medir. Disciplina por foto
+  con la IA de escena (CLIP) y `assets/sports/disciplinas_embeddings.*` (`tools/crear_embeddings_disciplinas.py`;
+  ≈40 ms por foto): marca las que parecen de otro deporte. Secuencias de ≥ 3 disparos con ≤ 2 s entre ellos.
+- `sports/kits.py`: color del torso (k-means en Lab) contra los colores escritos en la ficha del equipo y los nuevos
+  «Colores del rival» del evento (`rival_colors`; nombres en español, compuestos como «azulgrana», `#hex`). Sin
+  sugerencia si dos equipos visten parecido. **No mira caras.**
+- `sports/bibs.py` + `ai_core/ocr/` (interfaz de proveedores locales de lectura de números): el dorsal leído se cruza
+  con la plantilla de los equipos del evento (o la equipación, si la hay); un dorsal del rival no se asigna. **Aún sin
+  proveedor**: falta la decisión §7.7 (modelo de ≈10–20 MB) y elegir modelo y licencia. Sin él se clasifica sin
+  dorsales y la vista lo dice.
+- Vista: sección «Clasificar» (evento, «Clasificar fotos» en un hilo, avisos de colores que faltan, tabla con
+  miniatura, origen, confianza y secuencia; confirmar, rechazar, deshacer, asignar a mano, confirmar las de ≥ 80 %).
+  Cada acción va al registro del club.
+- Pendiente: proveedor de dorsales; contexto por la hora dentro del calendario del evento (pruebas y mangas); medir
+  en sesiones reales de David (fuera del repo).
 
 Encaje con la hoja de ruta: SPORTS estaba en H7 detrás de TATTOO y DTF. La fase 1 (privacidad) conviene
 hacerla ya aunque SPORTS espere, porque afecta a Events tal cual está.

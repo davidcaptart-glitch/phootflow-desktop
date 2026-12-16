@@ -136,7 +136,8 @@ class Modelo(Tmp):
         self.assertEqual((len(e1["sessions"]), e1["score"]), (1, "2-1"))
         self.assertEqual(SM.event_of_folder(d, folder), e1)
         st = SM.pipeline(d, [SM.session_stats(s)])
-        self.assertEqual({x["key"]: x["state"] for x in st}["classify"], "unavailable")
+        self.assertEqual({x["key"]: x["state"] for x in st}["galleries"], "unavailable")
+        self.assertEqual({x["key"]: x["state"] for x in st}["classify"], "todo")
         self.assertTrue(SM.unlink_session(d, e1["id"], s["id"]))
         self.assertTrue(os.path.isdir(folder))                    # quitar el enlace no toca la carpeta
         self.assertEqual([x["action"] for x in d["log"]], ["sesion", "sesion"])
@@ -299,7 +300,8 @@ class Vista(Tmp):
     def test_kit_comun(self):
         v = self.v
         self.assertEqual(v.frame.keys()[0], "panel")
-        for k in ("classify", "finder", "galleries", "sales"):
+        self.assertFalse(v.frame.is_locked("classify"))
+        for k in ("finder", "galleries", "sales"):
             self.assertTrue(v.frame.is_locked(k), k)
         self.assertEqual(v.styleSheet(), "")
         self.assertFalse([w for w in v.findChildren(QWidget) if w.objectName().startswith("sp")])

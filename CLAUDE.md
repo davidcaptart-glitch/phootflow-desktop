@@ -780,8 +780,18 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   mandan por id), `sports/roster.py` (CSV/XLSX con `flow_merge.read_table`: `guess_mapping`, `plan` sin tocar
   nada, `apply`; reconoce por licencia o nombre único; una celda vacía no borra; nunca importa consentimientos;
   solo el año = menor si puede no tener 18) y `sports/view.py` (`SportsView`: Panel, Club, Equipos, Deportistas,
-  Eventos con sesiones, Privacidad; reutiliza `RecordDialog`/`RecordTable` de CELEBRATION y el hilo de importar
-  de NIGHTLIFE). Pruebas en `tests/test_sports.py`.
+  Eventos con sesiones, Clasificar, Privacidad; kit común `workspaces/view_kit.py`; reutiliza `RecordDialog`/
+  `RecordTable` de CELEBRATION). Pruebas en `tests/test_sports.py`.
+  Fase 3 hecha (clasificar, sin caras): `sports/assign.py` (asignaciones foto ↔ deportista/equipo en
+  `<salida>/.phootflow/sports.json` junto a la sesión, de un club y un evento; origen manual/bib/kit/context/face,
+  estado suggested/confirmed/rejected: **nada se confirma solo**, lo rechazado no vuelve, lo manual manda),
+  `sports/classify.py` (sobre `analisis.json` de Events sin revelar ni tocar nada; salta las descartadas; disciplina
+  por foto con CLIP y `assets/sports/disciplinas_embeddings.*` de `tools/crear_embeddings_disciplinas.py`;
+  secuencias de ≥ 3 disparos a ≤ 2 s), `sports/kits.py` (color del torso de las personas de YOLOX contra los colores
+  escritos del equipo y `rival_colors` del evento; nada si dos equipos visten parecido) y `sports/bibs.py` +
+  `ai_core/ocr/` (proveedores locales de lectura de números; **aún ninguno**: el modelo espera la decisión §7.7).
+  Sección «Clasificar» de la vista (hilo `ClassifyThread`, confirmar/rechazar/deshacer/a mano, cada acción al `log`).
+  Pruebas en `tests/test_sports_classify.py`.
 - `product/` — **PRODUCT STUDIO** (WS-PRODUCT: complemento de PF-PHO, incluido en PF-ALL, `vendible = false`;
   exige studio + edits). Auditoría, arquitectura, decisiones y roadmap en 9 fases en
   `docs/product_studio_arquitectura.md` (la escena = documento de Edits con capas nuevas; luz de escena común;
