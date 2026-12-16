@@ -449,4 +449,10 @@ recolorear y editar nodos»).
   (`graphics_view_brand.apply_color`) usa `G.set_path_fill`: color plano, sin degradado. Los Estilos y paletas
   (`graphics_magic._walk_colors`) recolorean también las paradas del degradado, que así cambia con el resto.
   `brand_core` (apply, applications, logos, check) no toca los trazados de un vector de Graphics: no hace falta.
+- **16-12-2026, Iconify con degradados.** `graphics_online.svg_to_vector` ya no rasteriza los gráficos con un
+  degradado lineal o radial simple en el relleno: `_svg_gradients` los lee (paradas con color, opacidad y estilo,
+  href heredado, objectBoundingBox o userSpaceOnUse, gradientTransform) y `_grad_for_graphics` los pasa a
+  `sp["grad"]` en el viewbox (lineal exacto con cualquier afín; radial solo sin deformar), con `fill` = color medio.
+  Siguen a PNG: máscaras, recortes, filtros, degradados en el trazo, `spreadMethod` reflect/repeat y radiales
+  deformados. Pruebas en `tests/test_graphics_online_gradients.py` (QtSvg contra `paint_element`).
 

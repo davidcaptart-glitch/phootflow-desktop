@@ -683,9 +683,130 @@ def _with_alpha(col: str, a: float) -> str:
     return col if a >= 0.999 else col + f"{round(a * 255):02X}"
 
 
+_NUM_RE = r"[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?"
+
+
+def _svg_gradients(root, color: str) -> dict:
+    """Degradados del SVG por id: {"type", coordenadas, "units", "gt" (gradientTransform), "stops": [{o, c}]},
+    con lo heredado por href. Los que no se pueden pasar a Graphics (spreadMethod que no es pad, menos de una
+    parada) quedan como None: usarlos lanza `Unsupported` (y el icono se rasteriza, como antes)."""
+    raw = {}
+    for e in root.iter():
+        t = e.tag.split("}", 1)[-1]
+        if t in ("linearGradient", "radialGradient") and e.get("id"):
+            raw[e.get("id")] = (t, e)
+
+    def attr(e, k, seen=()):
+        if e.get(k) is not None:
+            return e.get(k)
+        ref = (e.get("{http://www.w3.org/1999/xlink}href") or e.get("href") or "").lstrip("#")
+        if ref in raw and ref not in seen:
+            return attr(raw[ref][1], k, seen + (ref,))
+        return None
+
+    def stops(e, seen=()):
+        out = []
+        for s in e:
+            if s.tag.split("}", 1)[-1] != "stop":
+                continue
+            st = _style(s, {"stop-color": "#000000", "stop-opacity": "1"})
+            for part in (s.get("style") or "").split(";"):
+                if ":" in part:
+                    k, v = part.split(":", 1)
+                    st[k.strip()] = v.strip()
+            for k in ("stop-color", "stop-opacity"):
+                if s.get(k) is not None:
+                    st[k] = s.get(k)
+            off = (s.get("offset") or "0").strip()
+            o = _num(off[:-1], 0) / 100 if off.endswith("%") else _num(off, 0)
+            c = _color(st.get("stop-color", "#000000"), color) or "#000000"
+            out.append({"o": min(1.0, max(out[-1]["o"] if out else 0.0, o)),
+                        "c": _with_alpha(c, _num(st.get("stop-opacity"), 1.0))})
+        if out:
+            return out
+        ref = (e.get("{http://www.w3.org/1999/xlink}href") or e.get("href") or "").lstrip("#")
+        return stops(raw[ref][1], seen + (ref,)) if ref in raw and ref not in seen else []
+
+    out = {}
+    for gid, (t, e) in raw.items():
+        try:
+            st = stops(e)
+            if (attr(e, "spreadMethod") or "pad") != "pad" or not st:
+                out[gid] = None
+                continue
+            if len(st) == 1:
+                st = [dict(st[0], o=0.0), dict(st[0], o=1.0)]
+            units = attr(e, "gradientUnits") or "objectBoundingBox"
+
+            def L(k, dv, e=e, units=units):
+                v = attr(e, k)
+                if v is None:
+                    return dv
+                v = v.strip()
+                return _num(v[:-1], 0) / 100 if v.endswith("%") else _num(v, dv)
+            g = {"units": units, "stops": st,
+                 "gt": _transform(attr(e, "gradientTransform")) if attr(e, "gradientTransform") else ID}
+            if t == "linearGradient":
+                g.update(type="linear", x1=L("x1", 0.0), y1=L("y1", 0.0), x2=L("x2", 1.0), y2=L("y2", 0.0))
+            else:
+                cx, cy = L("cx", 0.5), L("cy", 0.5)
+                g.update(type="radial", cx=cx, cy=cy, r=L("r", 0.5), fx=L("fx", cx), fy=L("fy", cy))
+            out[gid] = g
+        except (ValueError, TypeError, Unsupported):
+            out[gid] = None
+    return out
+
+
+def _apply_m(m, x, y):
+    return m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]
+
+
+def _grad_for_graphics(g: dict, local_box, m) -> dict:
+    """Degradado SVG del relleno de un trazado → `sp["grad"]` de Graphics en las coordenadas del viewbox
+    (`m` = matriz del trazado al viewbox, `local_box` = su caja en coordenadas propias, para objectBoundingBox).
+    Lineal: exacto con cualquier afín (el vector se lleva con la inversa traspuesta). Radial: solo si la matriz no
+    deforma (Graphics no tiene radiales elípticos); si no, `Unsupported`."""
+    A = g["gt"]
+    if g["units"] != "userSpaceOnUse":
+        x0, y0, x1, y1 = local_box
+        A = _mat_mul((x1 - x0, 0, 0, y1 - y0, x0, y0), A)
+    A = _mat_mul(m, A)
+    a, b, c, d = A[:4]
+    det = a * d - b * c
+    if abs(det) < 1e-12:
+        raise Unsupported("degradado plano")
+    if g["type"] == "linear":
+        p1, p2 = (g["x1"], g["y1"]), (g["x2"], g["y2"])
+        vx, vy = p2[0] - p1[0], p2[1] - p1[1]
+        vv = vx * vx + vy * vy
+        if vv < 1e-18:
+            raise Unsupported("degradado sin dirección")
+        # t(q) = <A⁻¹q − p1, v>/|v|² → en el viewbox la dirección es n = A⁻ᵀ v / |v|²
+        nx, ny = (d * vx - b * vy) / det / vv, (-c * vx + a * vy) / det / vv
+        nn = nx * nx + ny * ny
+        P1 = _apply_m(A, *p1)
+        out = {"type": "linear", "x1": P1[0], "y1": P1[1], "x2": P1[0] + nx / nn, "y2": P1[1] + ny / nn}
+    else:
+        if abs((a * a + b * b) - (c * c + d * d)) > 1e-6 * max(1.0, a * a + b * b) or abs(a * c + b * d) > 1e-6 * \
+                max(1.0, a * a + b * b):
+            raise Unsupported("degradado radial deformado")
+        C, F = _apply_m(A, g["cx"], g["cy"]), _apply_m(A, g["fx"], g["fy"])
+        out = {"type": "radial", "cx": C[0], "cy": C[1], "r": g["r"] * math.sqrt(abs(det)), "fx": F[0], "fy": F[1]}
+    out = {k: (round(v, 4) if isinstance(v, float) else v) for k, v in out.items()}
+    out["stops"] = [dict(s) for s in g["stops"]]
+    return out
+
+
+def _mean_stop(stops: list[dict]) -> str:
+    cs = [[int(s["c"][i:i + 2], 16) for i in (1, 3, 5)] for s in stops]
+    return "#%02X%02X%02X" % tuple(round(sum(c[i] for c in cs) / len(cs)) for i in range(3))
+
+
 def svg_to_vector(svg: str, color: str = "#05070F") -> dict:
-    """SVG (icono) → {"viewbox": [w, h], "paths": [{fill, d, rule, stroke, stroke_w}]} en coordenadas 0..w.
-    Lanza `Unsupported` con degradados, máscaras, recortes, <use>, texto o imágenes: entonces se rasteriza."""
+    """SVG (icono) → {"viewbox": [w, h], "paths": [{fill, d, rule, stroke, stroke_w[, grad]}]} en coordenadas
+    0..w. Un relleno con degradado lineal o radial simple pasa a `grad` del trazado (lo pinta Graphics; `fill` =
+    color medio). Lanza `Unsupported` con máscaras, recortes, filtros, degradados en el trazo, radiales deformados,
+    <use>, texto o imágenes: entonces se rasteriza."""
     try:
         root = ET.fromstring(svg)
     except ET.ParseError as ex:
@@ -693,6 +814,7 @@ def svg_to_vector(svg: str, color: str = "#05070F") -> dict:
 
     def tag(e):
         return e.tag.split("}", 1)[-1]
+    grads = _svg_gradients(root, color)
 
     vb = [float(x) for x in re.findall(r"[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?", root.get("viewBox", ""))]
     if len(vb) == 4:
@@ -711,7 +833,9 @@ def svg_to_vector(svg: str, color: str = "#05070F") -> dict:
             return
         if t in ("use", "image", "text", "foreignObject", "pattern", "filter", "style", "switch"):
             raise Unsupported(t)
-        if e.get("mask") or e.get("clip-path") or e.get("filter") or "url(" in (e.get("style") or ""):
+        css = re.sub(r"\s+", "", (e.get("style") or "").lower())
+        if e.get("mask") or e.get("clip-path") or e.get("filter") or \
+                any(k in css for k in ("mask:", "clip-path:", "filter:")):
             raise Unsupported("máscara")
         st = _style(e, st)
         if st.get("display") == "none" or st.get("visibility") == "hidden":
@@ -726,7 +850,16 @@ def svg_to_vector(svg: str, color: str = "#05070F") -> dict:
         if not d:
             return
         cur = _color(st.get("color", color), color) or color
-        fill = _color(st.get("fill", "#000000"), cur)
+        fv = (st.get("fill") or "").strip()
+        gm = re.match(r"url\(\s*['\"]?#([^)'\"]+)['\"]?\s*\)", fv)
+        grad = None
+        if gm:
+            grad = grads.get(gm.group(1))
+            if grad is None:
+                raise Unsupported("degradado")
+            fill = _mean_stop(grad["stops"])
+        else:
+            fill = _color(st.get("fill", "#000000"), cur)
         stroke = _color(st.get("stroke", "none"), cur)
         sw = _num(st.get("stroke-width"), 1.0)
         if t in ("line", "polyline"):
@@ -741,6 +874,16 @@ def svg_to_vector(svg: str, color: str = "#05070F") -> dict:
         sp = {"d": segments_d(segs, mm),
               "fill": _with_alpha(fill, op * _num(st.get("fill-opacity"), 1.0)) if fill else "#00000000",
               "rule": "evenodd" if st.get("fill-rule", "nonzero").strip() == "evenodd" else "nonzero"}
+        if grad is not None and fill:
+            pts = [(float(v[0]), float(v[1])) for v in
+                   zip(*[iter(re.findall(_NUM_RE, segments_d(segs, ID)))] * 2)]
+            box = (min(p[0] for p in pts), min(p[1] for p in pts), max(p[0] for p in pts), max(p[1] for p in pts))
+            g = _grad_for_graphics(grad, box, mm)
+            k = op * _num(st.get("fill-opacity"), 1.0)
+            if k < 0.999:   # la opacidad del relleno pasa a cada parada
+                g["stops"] = [dict(s, c=_with_alpha(s["c"][:7], k * (int(s["c"][7:9], 16) / 255 if len(s["c"]) == 9
+                                                                      else 1.0))) for s in g["stops"]]
+            sp["grad"] = g
         if stroke and sw > 0:
             scale = math.sqrt(abs(mm[0] * mm[3] - mm[1] * mm[2])) or 1.0
             sp["stroke"] = _with_alpha(stroke, op * _num(st.get("stroke-opacity"), 1.0))

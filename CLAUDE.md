@@ -291,7 +291,7 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   impresión, copias) con fuentes de Windows; se registran en `G.TEMPLATES`/`TEMPLATE_SIZE`/`TEMPLATE_GROUP`.
   Pestaña **Elementos** (`graphics_elements.py` + `graphics_online.py`): gráficos y stickers de Iconify (solo
   colecciones de licencia comercial; GPL y animadas fuera), convertidos a vector editable con `svg_to_vector`
-  (degradados/máscaras → PNG), fotos de Openverse (CC comercial) y Pexels (clave del usuario), fuentes de Google
+  (degradados lineales/radiales simples → `sp["grad"]`; máscaras, filtros y el resto → PNG), fotos de Openverse (CC comercial) y Pexels (clave del usuario), fuentes de Google
   Fonts (TTF); caché en `%APPDATA%\PhootFlow\online`, crédito de autor y licencia en `el["credit"]`.
   Fuentes: catálogo completo de Fontsource (~2 000, Google y otras libres) + Fontshare (ITF FFL), cada nombre
   pintado con una muestra TTF que se baja al verse; «Mías» (`online\fuentes\_mias`, licencia «libre/personal/?»
