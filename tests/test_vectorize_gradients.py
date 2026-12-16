@@ -9,7 +9,7 @@ import cv2
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+import tests._qt_env  # noqa: E402,F401
 
 from ai_core.vectorize import gradients as GR  # noqa: E402
 from ai_core.vectorize import render as R  # noqa: E402
@@ -117,7 +117,7 @@ class TestGraphicsPaint(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        import tests._qt_env  # noqa: F401
         from PySide6.QtWidgets import QApplication
         cls.app = QApplication.instance() or QApplication([])
 
