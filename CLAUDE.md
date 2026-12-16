@@ -431,6 +431,9 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   Optimizador (`optimize.py`, `sanitize(…, simplify=)` con `Profile.simplify` en ‰ del lado largo): menos nodos dentro
   de la tolerancia y `d` compacto en relativo; Graphics recibe `d` absoluto (`optimize.to_abs` en `svg_to_graphics_vector`).
   Pruebas en `tests/test_vectorize_optimize.py`.
+  Degradados (`gradients.py`, parámetro `gradients` del Clásico en Fiel y Máximo detalle, casilla en el diálogo):
+  degradado lineal por zona visible de cada capa y fusión de franjas del k-medias; VECTOR los recibe nativos,
+  Graphics el color medio (`flat_gradients`). Pruebas en `tests/test_vectorize_gradients.py`.
   Batería (`ai_core/vectorize/battery.py`, sección 14): 10 imágenes sintéticas con su perfil (`SAMPLES`), `ssim`,
   `vector_check` (mover, recolorear y editar nodos en VECTOR), memoria de pico, `run` (también una carpeta de
   fotos del usuario, que no sale de su equipo) e informe `report_md`/`report_csv`; `python tools/bateria_vectorizar.py`

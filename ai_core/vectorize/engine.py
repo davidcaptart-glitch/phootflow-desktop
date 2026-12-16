@@ -98,21 +98,36 @@ def load_source(source, crop=None) -> tuple[np.ndarray, dict]:
 
 def svg_to_graphics_vector(svg: str) -> dict:
     """SVG saneado → elemento `vector` de Graphics ({"viewbox", "paths": [{fill, d}]}), si es solo trazados
-    rellenos sin transformaciones ni degradados (lo que da el proveedor clásico). Si no, VectorizeError."""
+    rellenos sin transformaciones (lo que da el proveedor clásico). Si no, VectorizeError. Los vectores de Graphics
+    no tienen degradados: un relleno con degradado lineal pasa al color medio de sus paradas y se cuenta en
+    `"flat_gradients"`."""
     import xml.etree.ElementTree as ET
     root = ET.fromstring(svg.split("?>", 1)[-1])
     vb = [float(v) for v in root.get("viewBox").split()]
-    paths = []
+    means: dict[str, str] = {}
+    for el in root.iter():
+        if S._local(el.tag) == "linearGradient" and el.get("id"):
+            cols = [c.get("stop-color", "") for c in el if S._local(c.tag) == "stop"]
+            rgb = [[int(c[i:i + 2], 16) for i in (1, 3, 5)] for c in cols if len(c) == 7 and c.startswith("#")]
+            if rgb:
+                means[el.get("id")] = "#%02X%02X%02X" % tuple(round(v) for v in np.mean(rgb, 0))
+    paths, flat = [], 0
     for el in root.iter():
         name = S._local(el.tag)
-        if name == "svg":
+        if name in ("svg", "defs", "linearGradient", "stop"):
             continue
-        if name != "path" or el.get("transform") or not (el.get("fill") or "").startswith("#") or len(el):
+        fill = el.get("fill") or ""
+        if fill.startswith("url(#") and fill[5:-1] in means:
+            fill, flat = means[fill[5:-1]], flat + 1
+        if name != "path" or el.get("transform") or not fill.startswith("#") or len(el):
             raise VectorizeError("Este SVG tiene partes que Graphics no edita como trazados: insértalo como SVG")
-        paths.append({"fill": el.get("fill"), "d": OPT.to_abs(el.get("d")) or el.get("d")})  # Graphics lee absoluto
+        paths.append({"fill": fill, "d": OPT.to_abs(el.get("d")) or el.get("d")})  # Graphics lee absoluto
     if vb[0] or vb[1]:
         raise VectorizeError("viewBox desplazado: insértalo como SVG")
-    return {"viewbox": [vb[2], vb[3]], "paths": paths}
+    out = {"viewbox": [vb[2], vb[3]], "paths": paths}
+    if flat:
+        out["flat_gradients"] = flat
+    return out
 
 
 class VectorizeEngine:

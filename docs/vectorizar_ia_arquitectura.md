@@ -408,4 +408,19 @@ recolorear y editar nodos»).
   mucho −0,0018**; 10/10 siguen editables. Coste: 1,8 s con 8 890 nodos (el Clásico, ~1 s). Se descartó usar
   `vector_geom.fit_curve` tal cual: junta algo más pero tarda el triple con miles de nodos. Ojo: los segundos del
   informe de la batería salen inflados, porque `tracemalloc` encarece el código Python.
+- **16-12-2026, fase 4 · F4.3: degradados en el Clásico** (`ai_core/vectorize/gradients.py`, sin Qt). Con
+  `gradients` (Fiel y Máximo detalle por defecto; casilla «Degradados» en el diálogo; no en Plano —su estilo es
+  de colores planos— ni en Dibujo animado): se rasteriza cada trazado (`path_mask`, par-impar) y se saca la zona
+  que se ve de cada capa (son acumuladas: su trazado menos los de encima). En cada zona, color en Lab ~ lineal en
+  (x, y); dirección = la de más cambio (primer vector singular del jacobiano); 5 paradas por tramos a lo largo de
+  ella (SVG interpola en sRGB: con 3 se notaba). Solo si gana ≥ 2,5 ΔE de media al color plano y recorre ≥ 8 ΔE.
+  Lo que más aporta es **fundir franjas**: el k-medias parte un degradado en bandas, y quitar una capa deja ver
+  la de debajo en su zona, así que se quita si un degradado sobre las dos zonas explica el color casi igual
+  (`MERGE_SLACK` 1,5 ΔE). SVG: `linearGradient` en `userSpaceOnUse`. VECTOR lo recibe como degradado nativo
+  (`vector_paint`), editable con su editor; Graphics no tiene degradados en sus vectores: `svg_to_graphics_vector`
+  pone el color medio de las paradas y lo cuenta (`flat_gradients`), y el diálogo lo avisa. Proveedor versión 2
+  (no reutiliza cachés anteriores). Resultados: un cielo con sol pasa de 12 trazados y 5 KB a 2 trazados y 1 KB,
+  con SSIM de 0,957 a 0,991; en la batería, «Degradados y ruido» de SSIM 0,869 a 0,888, de 32 a 18 trazados y
+  −43 % de bytes; las demás no cambian. La meta de 0,92 no se alcanza en esa imagen: su ruido no es vectorizable
+  y domina el SSIM; el umbral de la prueba sube a 0,85.
 

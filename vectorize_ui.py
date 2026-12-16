@@ -343,6 +343,11 @@ class ConvertToVectorDialog(QDialog):
         self.drop_bg = QCheckBox("Quitar el fondo")
         self.drop_bg.toggled.connect(self._changed)
         v.addWidget(self.drop_bg)
+        self.grads = QCheckBox("Degradados")
+        self.grads.setToolTip("Rellena con un degradado las zonas de color que cambian poco a poco (cielos, "
+                              "fondos de estudio) en lugar de partirlas en franjas")
+        self.grads.toggled.connect(self._changed)
+        v.addWidget(self.grads)
         self._profile_changed(start=False)
         return w
 
@@ -368,11 +373,13 @@ class ConvertToVectorDialog(QDialog):
             wdg.blockSignals(True)
             wdg.setValue(val)
             wdg.blockSignals(False)
-        self.drop_bg.blockSignals(True)
-        self.drop_bg.setChecked(bool(cp.get("drop_bg", False)))
-        self.drop_bg.blockSignals(False)
+        for box, key in ((self.drop_bg, "drop_bg"), (self.grads, "gradients")):
+            box.blockSignals(True)
+            box.setChecked(bool(cp.get(key, False)))
+            box.blockSignals(False)
         self.colors.setEnabled(color)
         self.drop_bg.setEnabled(color)
+        self.grads.setEnabled(color and not cp.get("outline"))
         if start:
             self.convert()
 
@@ -382,6 +389,8 @@ class ConvertToVectorDialog(QDialog):
         out = {"detail": self.detail.value()}
         if cp.get("mode", "color") in COLOR_MODES:
             out.update(colors=self.colors.value(), drop_bg=self.drop_bg.isChecked())
+            if not cp.get("outline"):
+                out["gradients"] = self.grads.isChecked()
         px = self.res.currentData()
         if px:
             out["max_side"] = int(px)
@@ -440,7 +449,10 @@ class ConvertToVectorDialog(QDialog):
                 f"{kb:.0f} KB · parecido: color {m.get('fidelity', 0):.0f}/100"
                 + (f", forma {m['ssim'] * 100:.0f}/100" if m.get("ssim") is not None else "")
                 + f" · {m.get('seconds', 0):.1f} s"
-                + (" · del caché" if rec.get("cached_from") else ""))
+                + (" · del caché" if rec.get("cached_from") else "")
+                + (f"\n{m['gradients']} degradados"
+                   + (" (en Graphics quedan en su color medio: sus vectores no tienen degradados)"
+                      if self.module == "graphics" else "") if m.get("gradients") else ""))
             self.status.setText("Listo")
             self._set_ready(True)
         elif job.status == "cancelled":

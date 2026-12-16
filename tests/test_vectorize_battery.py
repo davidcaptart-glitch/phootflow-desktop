@@ -16,7 +16,7 @@ from ai_core.vectorize import engine as VE  # noqa: E402
 
 # SSIM mínimo por imagen (medido el 16-12-2026 menos ~0,04)
 MIN_SSIM = {"logo_simple": 0.94, "logo_complex": 0.93, "icon": 0.95, "drawing": 0.94, "illustration": 0.89,
-            "text": 0.94, "transparency": 0.90, "cartoon": 0.87, "silhouette": 0.6, "detailed": 0.83}
+            "text": 0.94, "transparency": 0.90, "cartoon": 0.87, "silhouette": 0.6, "detailed": 0.85}
 
 
 class TestBattery(unittest.TestCase):

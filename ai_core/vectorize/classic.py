@@ -4,7 +4,8 @@ La base es `graphics_engine.vectorize` (k-medias en Lab o tinta por Otsu, capas 
 perfil es una estrategia explícita encima de eso:
 
 - color (Fiel, Simplificado, Plano, Logo, Máximo detalle): preprocesado `pre` («smooth»: bilateral; «flat»:
-  bilateral fuerte + posterizado) y `vectorize(mode="color")`.
+  bilateral fuerte + posterizado) y `vectorize(mode="color")`. Con `gradients` (Fiel y Máximo detalle), cada capa
+  que lo pida pasa a degradado lineal (`gradients.py`).
 - Dibujo animado: lo anterior + una capa de contornos negros (bordes de Canny engrosados) encima.
 - Dibujo de líneas: umbral adaptativo (las líneas, no las masas) → tinta negra sin fondo.
 - Silueta: máscara del sujeto (la que se pase, el alfa de la imagen, la segmentación de personas si su modelo
@@ -169,7 +170,7 @@ class ClassicProvider:
     id = "classic"
     name = "Clásico (local)"
     model = "phootflow-classic"
-    version = "1"
+    version = "2"   # 2: degradados
     local = True
 
     def available(self) -> tuple[bool, str]:
@@ -233,7 +234,15 @@ class ClassicProvider:
             vec, merged = merge_close_colors(vec, profile.merge_de)
         if not vec["paths"]:
             warns.append("No ha salido ningún trazado: prueba otro perfil o más detalle")
+        grads: list = []
+        if mode == "color" and p.get("gradients") and vec["paths"]:
+            progress(0.8, "Buscando degradados")
+            from . import gradients as GR
+            vec, grads, fused = GR.apply(vec, rgb, alpha)
+            merged += fused
+            _check(cancel)
         progress(0.9, "Escribiendo el SVG")
-        svg = G.vector_svg(vec)
+        n_grad = sum(1 for g in grads if g)
+        svg = GR.svg(vec, grads) if n_grad else G.vector_svg(vec)
         return RawResult(svg, {"seconds": round(time.perf_counter() - t0, 2), "work_size": list(vec["viewbox"]),
-                               "merged_colors": merged}, warns)
+                               "merged_colors": merged, "gradients": n_grad}, warns)

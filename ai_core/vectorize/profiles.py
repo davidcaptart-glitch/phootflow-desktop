@@ -41,7 +41,8 @@ HIGH_DETAIL = "high_detail"
 
 PROFILES: dict[str, Profile] = {p.id: p for p in (
     Profile(FAITHFUL, "Fiel al original", "Lo más parecido posible: conserva detalle, formas y colores.",
-            "image", {"classic": {"mode": "color", "colors": 12, "detail": 85, "max_side": 1400}},
+            "image", {"classic": {"mode": "color", "colors": 12, "detail": 85, "max_side": 1400,
+                                  "gradients": True}},
             min_fidelity=80, min_ssim=0.55, simplify=1.0),
     Profile(SIMPLIFIED, "Simplificado", "Menos nodos y formas más limpias, con los colores principales.",
             "polygon", {"classic": {"mode": "color", "colors": 6, "detail": 45, "max_side": 1000, "pre": "smooth"}},
@@ -62,7 +63,8 @@ PROFILES: dict[str, Profile] = {p.id: p for p in (
                                  "pre": "smooth"}},
             merge_de=12.0),
     Profile(HIGH_DETAIL, "Máximo detalle", "Todo el detalle posible; trazados más complejos y archivo mayor.",
-            "zoom", {"classic": {"mode": "color", "colors": 16, "detail": 100, "max_side": 2000}},
+            "zoom", {"classic": {"mode": "color", "colors": 16, "detail": 100, "max_side": 2000,
+                                 "gradients": True}},
             min_fidelity=85, min_ssim=0.6, simplify=0.6),
 )}
 

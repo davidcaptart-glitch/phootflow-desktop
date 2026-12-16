@@ -178,13 +178,14 @@ ssim = R.ssim
 
 def vector_check(svg: str) -> dict:
     """¿Se puede editar en VECTOR? Lo importa con `vector_svg.parse_svg` y mira lo que haría falta para mover
-    (matriz por objeto), recolorear (relleno o trazo de color liso) y editar nodos (trazados con nodos)."""
+    (matriz por objeto), recolorear (relleno o trazo de color liso, o un degradado: su editor) y editar nodos
+    (trazados con nodos)."""
     import vector_model as VM
     import vector_svg as VS
     doc, rep = VS.parse_svg(svg)
     shapes = [n for n, *_ in VM.walk(doc) if n.get("type") not in ("group", None)]
     movable = bool(shapes) and all(len(n.get("transform") or []) == 6 for n in shapes)
-    plain = lambda v: isinstance(v, str) and v.startswith("#")  # noqa: E731
+    plain = lambda v: (isinstance(v, str) and v.startswith("#")) or isinstance(v, dict)  # noqa: E731  degradado: su editor
     recolor = bool(shapes) and all(plain((n.get("style") or {}).get("fill")) or
                                    plain((n.get("style") or {}).get("stroke")) for n in shapes)
     nodes = sum(len(s.get("nodes") or s) if isinstance(s, (dict, list)) else 0
