@@ -468,7 +468,7 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   negro de Qt (antes las imágenes usaban `PIL.convert("CMYK")`: negro de 300 % y grises sin K); con el perfil
   CMYK del fabricante, LittleCMS (`to_cmyk_image`, `color`, intención relativa + punto negro, en caché) y se
   incrusta. `EF.save_raster(cmyk_icc=)`, `save_vector(icc=)`; Graphics: `G.print_icc(d)` (`d["icc"]`, solo si
-  es CMYK) en `export_raster`, `export_image_pdf` y `export_vectorized`. El PDF vectorial de Qt sigue con la
+  es CMYK; se elige en Exportar, «Perfil de la imprenta (ICC)…», solo con CMYK) en `export_raster`, `export_image_pdf` y `export_vectorized`. El PDF vectorial de Qt sigue con la
   fórmula. Pruebas en `tests/test_graphics_cmyk.py` (RSWOP.icm de Windows si está).
 - `fx_engine.py` / `fx_ui.py` — efectos «de plugin» (ideas de plugins de Photoshop, código propio): ampliar con IA
   (Real-ESRGAN General x4v3, BSD-3, ONNX de Qualcomm AI Hub, 5 MB en `modelos/`, bloques de 128 px con solape; sin
@@ -854,7 +854,7 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   centro o el fondo; con una foto debajo no se juzga. Nunca corrige solo: `fix` solo colores (el más parecido de la
   paleta) y fuentes (título/texto), y `save` deja antes copia (Graphics en `marcas\aplicaciones\<marca>\copias`,
   Flow con versión con nombre). Vista: sección «Coherencia» (reglas, comprobar los que usan la marca o un archivo,
-  corregir uno, abrir). En Graphics: `graphics.brand.check` (Ctrl+K) abre `graphics_brandcheck_ui` (ir al elemento, corregir en un paso de Ctrl+Z); el botón visible, con la sesión de diseño. Pendiente: Flow y Vector. Pruebas en
+  corregir uno, abrir). En Graphics: `graphics.brand.check` (Ctrl+K, botón al pie del panel Marca y Archivo › «Comprobar marca…») abre `graphics_brandcheck_ui` (ir al elemento, corregir en un paso de Ctrl+Z). Pendiente: Flow y Vector. Pruebas en
   `tests/test_brand_check.py`.
   Fase 6 hecha, familias y portal. Herencia (`brand_core/family.py`, sin Qt): una submarca hereda de su madre las
   partes de `b["inherit"]` (`BM.INHERIT`: colores y paletas, tipografía, logos, voz, contacto, reglas); lo heredado

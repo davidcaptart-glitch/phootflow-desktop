@@ -64,6 +64,40 @@ class BrandCheckTest(unittest.TestCase):
         self.assertTrue(AB.run("graphics.brand.check"))
         v._brand_check.close()
 
+    def test_visible_entries(self):
+        from PySide6.QtWidgets import QPushButton
+        v = self.v
+        texts = [b.text() for b in v.findChildren(QPushButton)]
+        self.assertIn("Comprobar marca…", texts, "botón al pie del panel Marca")
+        acts = [a.text() for m in v.findChildren(__import__("PySide6.QtWidgets", fromlist=["QMenu"]).QMenu)
+                for a in m.actions()]
+        self.assertIn("Comprobar marca…", acts, "entrada de menú")
+
+
+class IccExportTest(unittest.TestCase):
+    def test_icc_only_with_cmyk_and_saved(self):
+        import graphics
+        icc = os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "System32", "spool", "drivers", "color",
+                           "RSWOP.icm")
+        with tempfile.TemporaryDirectory() as cfg:
+            v = graphics.GraphicsView(cfg)
+            v.new_from_preset("Instagram cuadrado")
+            dlg = graphics.ExportDialog(v, v.d, v.canvas.cache)
+            dlg.fmt.setCurrentIndex(dlg.fmt.findData("pdf"))
+            dlg.cmyk.setChecked(False)
+            self.assertFalse(dlg.icc_btn.isEnabled(), "solo con CMYK")
+            dlg.cmyk.setChecked(True)
+            self.assertTrue(dlg.icc_btn.isEnabled())
+            dlg.fmt.setCurrentIndex(dlg.fmt.findData("png"))
+            self.assertFalse(dlg.icc_btn.isEnabled(), "PNG no lleva CMYK")
+            if os.path.isfile(icc):
+                dlg.fmt.setCurrentIndex(dlg.fmt.findData("pdf"))
+                dlg._set_icc(icc)
+                self.assertTrue(dlg.icc_clear.isEnabled())
+                self.assertTrue(dlg.icc_lbl.text().startswith("Perfil:"))
+            dlg.deleteLater()
+            v.deleteLater()
+
 
 if __name__ == "__main__":
     unittest.main()

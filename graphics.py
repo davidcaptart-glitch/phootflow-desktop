@@ -2091,7 +2091,17 @@ class ExportDialog(QDialog):
         self.bleed.setSuffix(" mm")
         self.marks = QCheckBox("Marcas de corte")
         self.marks.setChecked(d.get("unit") == "mm")
-        self.cmyk = QCheckBox("CMYK (conversión simple; para color exacto, la imprenta usa su perfil)")
+        self.cmyk = QCheckBox("CMYK (sin perfil, conversión simple; con el de la imprenta, color exacto)")
+        self.icc = d.get("icc", "") or ""
+        self.icc_btn = QPushButton("Perfil de la imprenta (ICC)…")
+        self.icc_btn.setToolTip("El perfil CMYK que te da la imprenta (FOGRA, GRACoL…): se usa para convertir y "
+                                "va incrustado. Se guarda con el diseño")
+        self.icc_btn.clicked.connect(self._pick_icc)
+        self.icc_clear = QPushButton("Quitar")
+        self.icc_clear.clicked.connect(lambda: self._set_icc(""))
+        self.icc_lbl = QLabel()
+        self.icc_lbl.setObjectName("meta")
+        self.icc_lbl.setWordWrap(True)
         self.outline = QCheckBox("Convertir textos a contornos (la imprenta no necesita las fuentes)")
         self.outline.setChecked(True)
         self.scale = QComboBox()
@@ -2108,6 +2118,13 @@ class ExportDialog(QDialog):
         f.addRow("Sangrado", self.bleed)
         f.addRow("", self.marks)
         f.addRow("", self.cmyk)
+        ir = QHBoxLayout()
+        ir.addWidget(self.icc_btn)
+        ir.addWidget(self.icc_clear)
+        ir.addStretch(1)
+        f.addRow("", ir)
+        f.addRow("", self.icc_lbl)
+        self.cmyk.toggled.connect(self._upd)
         f.addRow("", self.outline)
         f.addRow("Escala", self.scale)
         f.addRow("Calidad", self.quality)
@@ -2140,6 +2157,31 @@ class ExportDialog(QDialog):
     def key(self) -> str:
         return self.fmt.currentData()
 
+    def _icc_text(self):
+        import color_cmyk as CC
+        if not self.icc:
+            self.icc_lbl.setText("Sin perfil: conversión simple.")
+        elif CC.is_cmyk_profile(self.icc):
+            self.icc_lbl.setText("Perfil: " + CC.icc_info(self.icc)["name"])
+        else:
+            self.icc_lbl.setText("El perfil guardado ya no está o no es CMYK: conversión simple.")
+
+    def _set_icc(self, path: str):
+        self.icc = path
+        self._upd()
+
+    def _pick_icc(self):
+        import color_cmyk as CC
+        start = os.path.dirname(self.icc) if self.icc else os.path.join(
+            os.environ.get("WINDIR", r"C:\Windows"), "System32", "spool", "drivers", "color")
+        path, _ = QFileDialog.getOpenFileName(self, "Perfil de la imprenta", start, "Perfiles ICC (*.icc *.icm)")
+        if not path:
+            return
+        if not CC.is_cmyk_profile(path):
+            QMessageBox.warning(self, "Perfil de la imprenta", "Ese archivo no es un perfil CMYK.")
+            return
+        self._set_icc(path)
+
     def page_list(self) -> list[int]:
         """Índices de las páginas a exportar."""
         n = len(self.d.get("pages") or [1])
@@ -2168,6 +2210,11 @@ class ExportDialog(QDialog):
         for w_ in (self.bleed, self.marks, self.outline):
             w_.setEnabled(k == "pdf")
         self.cmyk.setEnabled(k in ("pdf", "tif", "pdfimg"))
+        on = self.cmyk.isEnabled() and self.cmyk.isChecked()
+        self.icc_btn.setEnabled(on)
+        self.icc_clear.setEnabled(on and bool(self.icc))
+        self.icc_lbl.setEnabled(on)
+        self._icc_text()
         self.animate.setEnabled(k in EF.ANIMATED and (multi or G.animated(self.d)))
         self.duration.setEnabled(k in EF.ANIMATED and multi and self.animate.isChecked())
         self.scale.setEnabled(k not in ("pdf", "svg", "vec"))
@@ -2962,6 +3009,7 @@ class GraphicsView(QWidget):
             ("Duplicar diseño", self.duplicate_design), None,
             ("Añadir imagen o logo…", self.add_file), None,
             ("Guardar", "graphics.file.save"),
+            ("Comprobar marca…", "graphics.brand.check"),
             ("Exportar…", "graphics.file.export")])
         ed = menu("Edición", [
             ("Deshacer", "graphics.edit.undo"), ("Rehacer", "graphics.edit.redo"), None,
@@ -5225,6 +5273,12 @@ class GraphicsView(QWidget):
         dlg = ExportDialog(self, self.d, self.canvas.cache)
         if dlg.exec() != QDialog.Accepted:
             return
+        if dlg.icc != (self.d.get("icc") or ""):
+            if dlg.icc:
+                self.d["icc"] = dlg.icc
+            else:
+                self.d.pop("icc", None)
+            self.commit()
         k = dlg.key()
         base = os.path.join(self.folder, "Diseños") if self.folder else os.path.expanduser("~\\Documents")
         os.makedirs(base, exist_ok=True)
@@ -5524,6 +5578,9 @@ class GraphicsView(QWidget):
                          self._brand_add_logo))
         r.addWidget(_btn("Quitar", "small", "", self._brand_del_logo))
         v.addLayout(r)
+        v.addWidget(_btn("Comprobar marca…", "", "Este diseño contra la marca: colores, fuentes, logotipos, "
+                                                 "contraste y márgenes. Corregir se deshace con Ctrl+Z",
+                         lambda: AB.run("graphics.brand.check", external=False)))
         self._brand_refresh()
         return w
 
