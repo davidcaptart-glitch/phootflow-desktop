@@ -11,9 +11,8 @@ import tempfile
 import unittest
 import zlib
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-os.environ.setdefault("QT_QPA_FONTDIR", os.path.join(os.environ.get("WINDIR", "C:/Windows"), "Fonts"))
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import tests._qt_env  # noqa: E402,F401
 
 import numpy as np  # noqa: E402
 from PySide6.QtCore import QPointF, QRectF, Qt  # noqa: E402
