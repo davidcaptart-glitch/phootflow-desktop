@@ -393,4 +393,19 @@ recolorear y editar nodos»).
   `min_ssim` además de `min_fidelity` (Fiel 0,55, Simplificado y Plano 0,45, Máximo detalle 0,6): basta con que
   falle uno para avisar «Poco fiel al original (color …, forma …)». Son umbrales bajos a propósito: una foto con
   mucho ruido saca 0,59–0,64 y no debe avisar; avisan las conversiones rotas. El diálogo enseña los dos parecidos.
+- **16-12-2026, fase 4 · F4.2: optimizador de trazados** (`ai_core/vectorize/optimize.py`, sin Qt; paso 8 de
+  `sanitize(…, simplify=)`). Por trazado: quita segmentos vacíos, pasa a recta las curvas que lo son, junta rectas
+  casi alineadas (Douglas–Peucker) y, en cada tramo sin esquinas (giro ≤ 25°), junta curvas vecinas mientras la
+  nueva pase a menos de la tolerancia de las que sustituye, medido en los dos sentidos contra las polilíneas
+  (De Casteljau al revés o mínimos cuadrados con las tangentes fijas y dos pasos de reparametrización, como
+  Schneider; hasta 16 curvas en una). Escribe el `d` compacto (relativo, sin letras repetidas, 1 decimal desde
+  100 unidades), calculado desde los puntos ya redondeados: el redondeo no se acumula. Con arcos el trazado se
+  queda como venía. La tolerancia es de cada perfil (`Profile.simplify`, milésimas del lado largo: Fiel 1, Máximo
+  detalle 0,6, Plano 2, Simplificado 3, el resto 1,2) y la versión del optimizador entra en la clave del caché.
+  Graphics solo lee «M x y C … L … Z» absoluto: `svg_to_graphics_vector` lo devuelve así (`optimize.to_abs`);
+  VECTOR, QtSvg y el respaldo de Graphics (`graphics_online.svg_to_vector`) leen el compacto. `stats["nodes_in"]`
+  = nodos antes de optimizar. En la batería, frente a la fase 2: **nodos −44 %, bytes −62 % de media, SSIM como
+  mucho −0,0018**; 10/10 siguen editables. Coste: 1,8 s con 8 890 nodos (el Clásico, ~1 s). Se descartó usar
+  `vector_geom.fit_curve` tal cual: junta algo más pero tarda el triple con miles de nodos. Ojo: los segundos del
+  informe de la batería salen inflados, porque `tracemalloc` encarece el código Python.
 

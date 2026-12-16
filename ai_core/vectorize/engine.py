@@ -24,6 +24,7 @@ from ai_core.jobs import DONE, Job, JobQueue, new_id
 
 from . import profiles as P
 from . import render as R
+from . import optimize as OPT
 from . import sanitize as S
 from .classic import ClassicProvider
 from .store import Store, cache_key, library_dir, write_png, write_text
@@ -108,7 +109,7 @@ def svg_to_graphics_vector(svg: str) -> dict:
             continue
         if name != "path" or el.get("transform") or not (el.get("fill") or "").startswith("#") or len(el):
             raise VectorizeError("Este SVG tiene partes que Graphics no edita como trazados: insértalo como SVG")
-        paths.append({"fill": el.get("fill"), "d": el.get("d")})
+        paths.append({"fill": el.get("fill"), "d": OPT.to_abs(el.get("d")) or el.get("d")})  # Graphics lee absoluto
     if vb[0] or vb[1]:
         raise VectorizeError("viewBox desplazado: insértalo como SVG")
     return {"viewbox": [vb[2], vb[3]], "paths": paths}
@@ -196,7 +197,7 @@ class VectorizeEngine:
         d = self.store.job_dir(job.id)
         write_png(os.path.join(d, "input.png"), img)
 
-        key = cache_key(img, prof.id, rec["params"], prov.id, prov.version)
+        key = cache_key(img, prof.id, rec["params"], prov.id, f"{prov.version}+opt{OPT.VERSION}")
         hit = self.store.cache_get(key) if not any(isinstance(v, np.ndarray) for v in params.values()) else None
         if hit:
             for name in ("raw.svg", "clean.svg", "preview.png"):
@@ -216,7 +217,7 @@ class VectorizeEngine:
             for wtxt in raw.warnings:
                 job.warn(wtxt)
             job.report(0.82, "Validando y limpiando el SVG")
-            res = S.sanitize(raw.svg, size=(w, h))
+            res = S.sanitize(raw.svg, size=(w, h), simplify=prof.simplify)
             for wtxt in res.warnings:
                 job.warn(wtxt)
             write_text(os.path.join(d, "clean.svg"), res.svg)

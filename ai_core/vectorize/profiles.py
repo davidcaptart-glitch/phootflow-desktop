@@ -20,6 +20,7 @@ class Profile:
     merge_de: float = 0.0       # posprocesado: fundir colores vecinos más parecidos que esto (ΔE en Lab)
     min_fidelity: float = 0.0   # por debajo se avisa «poco fiel»; 0 = el perfil se aparta del original a propósito
     min_ssim: float = 0.0       # lo mismo con la estructura (SSIM en gris, `render.ssim`); 0 = no se avisa
+    simplify: float = 1.2       # tolerancia del optimizador en milésimas del lado largo (`optimize.py`); 0 = no
 
     def supports(self, provider: str) -> bool:
         return provider in self.params
@@ -40,13 +41,14 @@ HIGH_DETAIL = "high_detail"
 
 PROFILES: dict[str, Profile] = {p.id: p for p in (
     Profile(FAITHFUL, "Fiel al original", "Lo más parecido posible: conserva detalle, formas y colores.",
-            "image", {"classic": {"mode": "color", "colors": 12, "detail": 85, "max_side": 1400}}, min_fidelity=80, min_ssim=0.55),
+            "image", {"classic": {"mode": "color", "colors": 12, "detail": 85, "max_side": 1400}},
+            min_fidelity=80, min_ssim=0.55, simplify=1.0),
     Profile(SIMPLIFIED, "Simplificado", "Menos nodos y formas más limpias, con los colores principales.",
             "polygon", {"classic": {"mode": "color", "colors": 6, "detail": 45, "max_side": 1000, "pre": "smooth"}},
-            merge_de=8.0, min_fidelity=70, min_ssim=0.45),
+            merge_de=8.0, min_fidelity=70, min_ssim=0.45, simplify=3.0),
     Profile(FLAT, "Ilustración plana", "Colores planos y formas bien definidas, aspecto gráfico.",
             "palette", {"classic": {"mode": "color", "colors": 7, "detail": 55, "max_side": 1200, "pre": "flat"}},
-            merge_de=10.0, min_fidelity=65, min_ssim=0.45),
+            merge_de=10.0, min_fidelity=65, min_ssim=0.45, simplify=2.0),
     Profile(CARTOON, "Dibujo animado", "Rellenos simplificados con contorno negro encima.",
             "pencil", {"classic": {"mode": "color", "colors": 6, "detail": 50, "max_side": 1200, "pre": "flat",
                                   "outline": True}},
@@ -60,7 +62,8 @@ PROFILES: dict[str, Profile] = {p.id: p for p in (
                                  "pre": "smooth"}},
             merge_de=12.0),
     Profile(HIGH_DETAIL, "Máximo detalle", "Todo el detalle posible; trazados más complejos y archivo mayor.",
-            "zoom", {"classic": {"mode": "color", "colors": 16, "detail": 100, "max_side": 2000}}, min_fidelity=85, min_ssim=0.6),
+            "zoom", {"classic": {"mode": "color", "colors": 16, "detail": 100, "max_side": 2000}},
+            min_fidelity=85, min_ssim=0.6, simplify=0.6),
 )}
 
 DEFAULT = FAITHFUL

@@ -425,6 +425,9 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   (job.json, input.png, raw.svg intacto, clean.svg, preview.png; caché por hash, limpieza a 14 días) y biblioteca en
   `ia\vectores\` (+ `flow_assets.Library` si se pasa). Pruebas en `tests/test_ai_vectorize.py`.
   Cada trabajo mide `fidelity` (ΔE) y `ssim` (`render.ssim`) y avisa «poco fiel» por `min_fidelity`/`min_ssim` del perfil.
+  Optimizador (`optimize.py`, `sanitize(…, simplify=)` con `Profile.simplify` en ‰ del lado largo): menos nodos dentro
+  de la tolerancia y `d` compacto en relativo; Graphics recibe `d` absoluto (`optimize.to_abs` en `svg_to_graphics_vector`).
+  Pruebas en `tests/test_vectorize_optimize.py`.
   Batería (`ai_core/vectorize/battery.py`, sección 14): 10 imágenes sintéticas con su perfil (`SAMPLES`), `ssim`,
   `vector_check` (mover, recolorear y editar nodos en VECTOR), memoria de pico, `run` (también una carpeta de
   fotos del usuario, que no sale de su equipo) e informe `report_md`/`report_csv`; `python tools/bateria_vectorizar.py`

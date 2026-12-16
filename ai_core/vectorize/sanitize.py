@@ -13,6 +13,8 @@ import re
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 
+from . import optimize as OPT
+
 SVG_NS = "http://www.w3.org/2000/svg"
 XLINK_NS = "http://www.w3.org/1999/xlink"
 
@@ -177,8 +179,11 @@ def _length(v: str | None) -> float | None:
     return x if math.isfinite(x) and x > 0 else None
 
 
-def sanitize(text: str | bytes, size: tuple[float, float] | None = None, optimize: bool = True) -> SanitizeResult:
-    """SVG generado → SVG seguro y listo para importar. `size` = (ancho, alto) en px del original."""
+def sanitize(text: str | bytes, size: tuple[float, float] | None = None, optimize: bool = True,
+             simplify: float = 0.0) -> SanitizeResult:
+    """SVG generado → SVG seguro y listo para importar. `size` = (ancho, alto) en px del original.
+    `simplify` > 0 (en milésimas del lado largo del viewBox) pasa cada trazado por el optimizador (`optimize.py`):
+    menos nodos dentro de esa tolerancia y `d` compacto en relativo."""
     if isinstance(text, bytes):
         text = text.decode("utf-8", "replace")
     if len(text.encode("utf-8")) > MAX_BYTES:
@@ -217,6 +222,14 @@ def sanitize(text: str | bytes, size: tuple[float, float] | None = None, optimiz
            if _local(el.tag) in ("linearGradient", "radialGradient", "clipPath") and el.get("id")}
 
     stats = {"paths": 0, "shapes": 0, "nodes": 0, "groups": 0}
+    tol = 0.0
+    if optimize and simplify > 0:
+        vb0 = [float(x) for x in _NUM.findall(root.get("viewBox") or "")]
+        side = max(vb0[2:4]) if len(vb0) == 4 else max(_length(root.get("width")) or 0,
+                                                         _length(root.get("height")) or 0, *(size or (0, 0)))
+        tol = simplify / 1000 * side if side and math.isfinite(side) else 0.0
+        dec = 1 if side >= 100 else 2
+        stats["nodes_in"] = 0
     colors: set[str] = set()
 
     def clean(el, parent_name: str) -> ET.Element | None:
@@ -264,7 +277,16 @@ def sanitize(text: str | bytes, size: tuple[float, float] | None = None, optimiz
             if not ok:
                 rm["trazado no válido"] = rm.get("trazado no válido", 0) + 1
                 return None
-            new.set("d", _round_numbers(d) if optimize else d)
+            subs = OPT.parse(d) if tol > 0 else None
+            if subs is not None:
+                stats["nodes_in"] += nodes
+                subs = OPT.simplify(subs, tol)
+                nodes = OPT.count(subs)
+                new.set("d", OPT.to_d(subs, dec))
+            else:
+                if tol > 0:
+                    stats["nodes_in"] += nodes
+                new.set("d", _round_numbers(d) if optimize else d)
             stats["paths"] += 1
             stats["nodes"] += nodes
         if name in SHAPES:
