@@ -455,6 +455,16 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   `set_profile` con deshacer. Acciones `vector.stroke.width_*` y editor `vector_width_ui.WidthProfileEditor(view)`
   (franja con puntos que se arrastran; doble clic añade, clic derecho quita; un arrastre = un paso); menús y panel,
   la sesión de diseño. Pruebas en `tests/test_vector_width.py`.
+  Enganches de la ventana (`vector_hooks.py`; `VectorView` solo llama a `install`, `fill_object_menu`,
+  `fill_file_extras`, `add_panels`): `install` = `VSYM.install` + `VA.attach` al final de `__init__`; botón «Objeto»
+  (`object_menu`) con trazo, ancho, texto en trazado, símbolos, efectos, Buscatrazos y «Capa y máscara» (fusión,
+  recortar a la de abajo, bloquear la transparencia, máscaras de `vector_layer_ops`, pintar en la máscara); Archivo
+  con Exportar PDF… y Exportar EPS / PS / DXF… (`export_eps_dialog`, el informe con `summary()`). Cada entrada sale
+  del registro (`entry`: nombre, teclas y la función enlazada; las sin teclas, `via="menu"`). Paneles del DockHost
+  `symbols`, `effects`, `paint_brushes` (`PaintBrushPanel`: biblioteca de `draw.library` con buscar, categorías,
+  favoritos, recientes, duplicar, borrar, exportar, importar y «Pintar en la máscara»; la barra de contexto ve todos
+  los pinceles) y el perfil de anchura dentro de «Trazo» (`view.width_editor`); en `PERSONAS`. Diálogos por
+  `_ask_path`/`_info` (sustituibles). Pruebas en `tests/test_vector_hooks.py`.
 - `ai_core/` — PHOOTFLOW AI CORE (sin Qt): `jobs.py` (cola de trabajos en hilos, `Job` con progreso, avisos y
   cancelación) y `vectorize/` (AI Vectorization Engine, diseño en `docs/vectorizar_ia_arquitectura.md`). Los
   entornos solo usan `get_engine()`: `submit(origen, perfil, módulo)`, `record`, `cancel`, `profiles()` e

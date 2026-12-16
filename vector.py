@@ -35,6 +35,7 @@ import vector_canvas as VC
 import vector_geom as VG
 import vector_gradient_ui as VGU
 import vector_history as VH
+import vector_hooks as VHK
 import vector_model as VM
 import vector_ops as VO
 import vector_paint as VP
@@ -359,6 +360,7 @@ class VectorView(QWidget):
         self.canvas.set_tool("select")
         self.set_persona(self.ui_state.get("persona") if self.ui_state.get("persona") in VST.PERSONAS
                          else "vector")
+        VHK.install(self)   # símbolos al día y acciones del registro (Ctrl+K, recetas de Academy)
 
     # ------------------------------------------------------------------ interfaz
     def _menu_button(self, icon: str, tip: str, fill) -> tuple[QToolButton, QMenu]:
@@ -379,6 +381,9 @@ class VectorView(QWidget):
         h.setSpacing(3)
         b_file, self.file_menu = self._menu_button("menu", "Archivo", self._fill_file_menu)
         h.addWidget(b_file)
+        b_obj, self.object_menu = self._menu_button(  # trazo, texto en trazado, símbolos, efectos, capa y máscara
+            "group", "Objeto", lambda: VHK.fill_object_menu(self, self.object_menu))
+        h.addWidget(b_obj)
         h.addSpacing(4)
         # modos, como las «personas» de Affinity
         self.persona_btn = {}
@@ -989,6 +994,7 @@ class VectorView(QWidget):
         self.brush_panel = VST.BrushPanel()
         self.brush_panel.changed.connect(lambda b: self._brush_set(merge="b-panel", **b))
         host.add_panel("brushes", "Pinceles", self.brush_panel)
+        VHK.add_panels(self, host)   # Símbolos, Efectos, Pinceles de pintura y el ancho del trazo en «Trazo»
         self._brush_set(record=False, **self._saved_brush())
 
     @staticmethod
@@ -1272,6 +1278,7 @@ class VectorView(QWidget):
         m.addAction(I.icon("wand", 16), self._vectorize_label() + "  (Ctrl+Mayús+T)", self.convert_to_vector)
         m.addSeparator()
         m.addAction(I.icon("export", 16), "Exportar…  (Ctrl+E)", self.export_dialog)
+        VHK.fill_file_extras(self, m)   # Exportar PDF…, Exportar EPS / PS / DXF…
         m.addSeparator()
         m.addAction(I.icon("open", 16), "Abrir la carpeta de documentos", self._open_dir)
         m.addAction(I.icon("trash", 16), "Borrar este documento…", self.delete_document)

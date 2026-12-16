@@ -1272,11 +1272,11 @@ PERSONAS = {
     "vector": {"name": "Vector", "icon": "vec_persona", "tip": "Vector: dibujar y editar formas",
                "tools": None,  # todas
                "docks": [["color", "swatches", "stroke", "gradient", "brushes"],
-                         ["layers", "transform", "history", "nav"]]},
+                         ["layers", "transform", "effects", "symbols", "history", "nav"]]},
     "brush": {"name": "Pincel", "icon": "brush_persona", "tip": "Pincel: dibujar a mano alzada",
               "tools": ["select", "brush", "paint", "pencil", "pen", "line", "erase", "width", "fill", "perspective",
                         "eyedropper", "hand", "zoom"],
-              "docks": [["brushes", "color", "swatches"], ["layers", "stroke", "nav"]]},
+              "docks": [["brushes", "paint_brushes", "color", "swatches"], ["layers", "stroke", "effects", "nav"]]},
     "export": {"name": "Exportar", "icon": "export_persona", "tip": "Exportar: mesas a PNG y SVG por lotes",
                "tools": ["select", "artboard", "hand", "zoom"],
                "docks": [["export"], ["layers", "nav"]], "own": ["export"]},

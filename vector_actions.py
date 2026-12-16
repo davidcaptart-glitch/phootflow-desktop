@@ -74,6 +74,8 @@ def handlers(view) -> dict:
         h["vector.persona." + k] = lambda k=k: view.set_persona(k)
     for k, _n, _keys, _kw in AV.TOOLS:
         h["vector.tool." + k] = lambda k=k: c.set_tool(k)
+    import vector_hooks as VHK
+    h.update(VHK.layer_handlers(view))   # capa y máscara, EPS/PS/DXF
     return h
 
 

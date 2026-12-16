@@ -2,7 +2,8 @@
 `vector_actions.attach(view)` (Ctrl+K, recetas de Academy, «Hazlo por mí»).
 
 Las teclas de hoy las instala aún la propia ventana (`VectorView._shortcuts`, las herramientas el lienzo): por eso
-van con `via="host"`. Cuando la sesión de diseño pase los atajos al registro, cambian a `via="shortcut"` o «menu»
+van con `via="host"`. Las que solo están en un menú (sin teclas) van con `via="menu"`: los menús de la ventana
+(`vector_hooks`) las sacan de aquí. Cuando la sesión de diseño pase los atajos al registro, cambian a `via="shortcut"` o «menu»
 sin cambiar ningún id.
 """
 from actions.registry import Action, register_all
@@ -59,6 +60,11 @@ VIEW = (("rulers", "Reglas", ("Ctrl+R",)), ("guides", "Ver las guías", ("Ctrl+A
         ("lock_guides", "Bloquear las guías", ()), ("grid", "Cuadrícula", ("Ctrl+'",)),
         ("snap", "Imán", ("Ctrl+U",)), ("snap_points", "Imán a nodos y objetos", ()),
         ("snap_grid", "Imán a la cuadrícula", ("Ctrl+Shift+'",)))
+BLEND = (("normal", "Normal"), ("multiply", "Multiplicar"), ("screen", "Trama"), ("overlay", "Superponer"),
+         ("darken", "Oscurecer"), ("lighten", "Aclarar"), ("color_dodge", "Sobreexponer color"),
+         ("color_burn", "Subexponer color"), ("hard_light", "Luz fuerte"), ("soft_light", "Luz suave"),
+         ("difference", "Diferencia"), ("exclusion", "Exclusión"), ("hue", "Tono"), ("saturation", "Saturación"),
+         ("color", "Color"), ("luminosity", "Luminosidad"))
 WIDTH = (("uniform", "Uniforme"), ("taper", "Afilado en los extremos"), ("taper_start", "Afilado al principio"),
          ("taper_end", "Afilado al final"), ("bulge", "Engrosado en el centro"),
          ("pinch", "Estrechado en el centro"), ("brush", "Pincelada"))
@@ -72,7 +78,9 @@ ACTIONS = [
     _a("file.save_as", "Guardar como…", ("Ctrl+Shift+S",), effect="disk"),
     _doc("file.import", "Importar SVG o imagen…", ("Ctrl+Shift+I",), keywords="abrir colocar svg png"),
     _a("file.export", "Exportar…", ("Ctrl+E",), effect="disk", keywords="exportar png svg"),
-    _a("file.export_pdf", "Exportar PDF…", effect="disk", keywords="pdf imprenta sangrado marcas corte"),
+    _a("file.export_pdf", "Exportar PDF…", effect="disk", via="menu", keywords="pdf imprenta sangrado marcas corte"),
+    _a("file.export_eps", "Exportar EPS / PS / DXF…", effect="disk", via="menu",
+       keywords="eps postscript dxf corte cad plotter imprenta"),
     _doc("file.vectorize", "Convertir una imagen en vector…", ("Ctrl+Shift+T",), grant="ai.vectorization",
          keywords="vectorizar calcar trazar imagen"),
     # Edición
@@ -97,25 +105,36 @@ ACTIONS = [
     _doc("object.compound", "Crear trazado compuesto", ("Ctrl+8",), keywords="agujero"),
     _doc("object.release_compound", "Liberar trazado compuesto", ("Ctrl+Alt+Shift+8",)),
     _doc("object.simplify", "Simplificar", ("Ctrl+Alt+L",), keywords="menos nodos suavizar"),
-    _doc("object.expand_stroke", "Expandir trazo", keywords="contorno trazo a forma"),
-    _doc("object.offset_path", "Desplazar trazado…", keywords="contorno paralelo margen"),
-    _doc("object.symbol_create", "Crear símbolo", keywords="copias enlazadas componente"),
-    _doc("object.symbol_detach", "Desvincular del símbolo", keywords="soltar copia"),
-    _doc("text.on_path", "Texto en trazado", keywords="curva circulo arco"),
-    _doc("text.on_path_options", "Opciones de texto en trazado…", keywords="curva circulo"),
-    _doc("text.release_path", "Soltar texto del trazado", keywords="curva"),
-    _doc("fx.shadow", "Añadir sombra", keywords="efecto sombra paralela"),
-    _doc("fx.inner_shadow", "Añadir sombra interior", keywords="efecto"),
-    _doc("fx.glow", "Añadir resplandor exterior", keywords="efecto brillo neon"),
-    _doc("fx.inner_glow", "Añadir resplandor interior", keywords="efecto brillo"),
-    _doc("fx.blur", "Añadir desenfoque", keywords="efecto difuminar"),
-    _doc("fx.clear", "Quitar los efectos", keywords="efecto sombra"),
-] + [_doc("stroke.width_" + k, "Ancho del trazo: " + n.lower(), keywords="perfil anchura grosor variable afilar")
-     for k, n in WIDTH] + [
+    _doc("object.expand_stroke", "Expandir trazo", keywords="contorno trazo a forma", via="menu"),
+    _doc("object.offset_path", "Desplazar trazado…", keywords="contorno paralelo margen", via="menu"),
+    _doc("object.symbol_create", "Crear símbolo", keywords="copias enlazadas componente", via="menu"),
+    _doc("object.symbol_detach", "Desvincular del símbolo", keywords="soltar copia", via="menu"),
+    _doc("text.on_path", "Texto en trazado", keywords="curva circulo arco", via="menu"),
+    _doc("text.on_path_options", "Opciones de texto en trazado…", keywords="curva circulo", via="menu"),
+    _doc("text.release_path", "Soltar texto del trazado", keywords="curva", via="menu"),
+    _doc("fx.shadow", "Añadir sombra", keywords="efecto sombra paralela", via="menu"),
+    _doc("fx.inner_shadow", "Añadir sombra interior", keywords="efecto", via="menu"),
+    _doc("fx.glow", "Añadir resplandor exterior", keywords="efecto brillo neon", via="menu"),
+    _doc("fx.inner_glow", "Añadir resplandor interior", keywords="efecto brillo", via="menu"),
+    _doc("fx.blur", "Añadir desenfoque", keywords="efecto difuminar", via="menu"),
+    _doc("fx.clear", "Quitar los efectos", keywords="efecto sombra", via="menu"),
+] + [_doc("stroke.width_" + k, "Ancho del trazo: " + n.lower(), keywords="perfil anchura grosor variable afilar",
+          via="menu") for k, n in WIDTH] + [
     _doc("style.swap", "Intercambiar relleno y trazo", ("Shift+X",), keywords="color"),
     _doc("style.default", "Colores por defecto", ("D",), keywords="negro blanco"),
 ] + [_doc("align." + k, n, keywords="alinear") for k, n in ALIGN] \
-  + [_doc("bool." + k, n, keywords="buscatrazos booleana") for k, n in BOOL] + [
+  + [_doc("bool." + k, n, keywords="buscatrazos booleana", via="menu") for k, n in BOOL] \
+  + [_doc("layer.blend_" + k, "Fusión: " + n, kind="toggle", keywords="modo fusion capa", via="menu")
+     for k, n in BLEND] + [
+    _doc("layer.clip", "Recortar a la de abajo", kind="toggle", keywords="mascara recorte capa", via="menu"),
+    _doc("layer.lock_alpha", "Bloquear la transparencia", kind="toggle", keywords="pintura alfa capa", via="menu"),
+    _doc("layer.mask_paint", "Añadir máscara de pintura", keywords="mascara capa ocultar", via="menu"),
+    _doc("layer.mask_from_shape", "Máscara con la forma de encima", keywords="mascara recorte forma", via="menu"),
+    _doc("layer.mask_invert", "Invertir la máscara", keywords="mascara", via="menu"),
+    _doc("layer.mask_toggle", "Ver u ocultar la máscara", kind="toggle", keywords="mascara", via="menu"),
+    _doc("layer.mask_remove", "Quitar la máscara", keywords="mascara", via="menu"),
+    _a("layer.mask_mode", "Pintar en la máscara", kind="toggle", keywords="mascara pintura pincel", via="menu"),
+] + [
     # Ver
     _a("view.zoom_in", "Acercar", ("Ctrl+=", "Ctrl++"), keywords="zoom"),
     _a("view.zoom_out", "Alejar", ("Ctrl+-",), keywords="zoom"),
