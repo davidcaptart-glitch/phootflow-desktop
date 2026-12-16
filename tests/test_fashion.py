@@ -1016,6 +1016,45 @@ class OpenPath(unittest.TestCase):
             self.assertEqual(v.doc["id"], d["id"], "si falla, sigue lo que había")
 
 
+class VectorizedSource(unittest.TestCase):
+    """La capa de «Vector…» guarda de qué foto sale (`vectorized`), como Vector, Graphics y Edits: Library la
+    enlaza como «sale de»."""
+    def test_add_vectorized_records_the_photo(self):
+        _qapp()
+        from unittest import mock
+        import fashion as F
+        import vectorize_ui as VU
+        from ai_core import vectorize as AV
+        with tempfile.TemporaryDirectory() as cfg:
+            photo = os.path.join(cfg, "logo.png")
+            from PySide6.QtGui import QColor, QImage
+            im = QImage(64, 64, QImage.Format_ARGB32)
+            im.fill(QColor("#C8102E"))
+            im.save(photo)
+            svg = os.path.join(cfg, "logo.svg")
+            with open(svg, "w", encoding="utf-8") as f:
+                f.write('<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64">'
+                        '<rect width="64" height="64" fill="#C8102E"/></svg>')
+            eng = mock.Mock()
+            eng.import_as.return_value = {"path": svg}
+            eng.record.return_value = {"profile": "logo"}
+            v = F.FashionView(cfg)
+            v.set_doc(FD.new_project("Club"), new=True)
+            g = FD.new_garment(CAT["tee-classic"])
+            v.doc["garments"].append(g)
+            v.cur = lambda: g
+            with mock.patch.object(F.QFileDialog, "getOpenFileName", return_value=(photo, "")), \
+                    mock.patch.object(VU, "convert_to_vector", return_value=("place", "job1")), \
+                    mock.patch.object(AV, "get_engine", return_value=eng):
+                v.add_vectorized()
+            L = g["layers"][-1]
+            self.assertEqual(L["vectorized"], {"job": "job1", "source": os.path.abspath(photo), "profile": "logo"})
+            FD.save(cfg, v.doc, version=False)
+            again = FD.read(FD.path_of(cfg, v.doc["id"]))
+            self.assertEqual(again["garments"][-1]["layers"][-1]["vectorized"]["source"], os.path.abspath(photo),
+                             "se guarda con el proyecto")
+
+
 if __name__ == "__main__":
     unittest.main()
 

@@ -14,6 +14,7 @@ modelo y talla.
 """
 from __future__ import annotations
 
+import copy
 import os
 import threading
 import time
@@ -1939,12 +1940,15 @@ class FashionView(QWidget):
         except (OSError, ValueError) as e:
             QMessageBox.warning(self, "Convertir en vector", str(e))
             return
-        self._add_files([rec["path"]], self._default_piece(), None)
+        # de qué foto sale (como Vector, Graphics y Edits): Library lo enlaza como «sale de»
+        prof = (get_engine().record(job_id) or {}).get("profile")
+        self._add_files([rec["path"]], self._default_piece(), None,
+                        extra={"vectorized": {"job": job_id, "source": os.path.abspath(fn), "profile": prof}})
 
     def _files_dropped(self, paths: list, pid: str, x: float, y: float) -> None:
         self._add_files(paths, pid or self._default_piece(), (x, y) if pid else None)
 
-    def _add_files(self, paths: list, piece: str | None, at) -> None:
+    def _add_files(self, paths: list, piece: str | None, at, extra: dict | None = None) -> None:
         g = self.cur()
         if not g or piece is None:
             return
@@ -1955,6 +1959,8 @@ class FashionView(QWidget):
                                  **DZ.import_asset(self.cfg, fn))
                 if DZ.layer_image(L, 64).isNull():
                     raise ValueError("no se puede leer la imagen")
+                if extra:
+                    L.update(copy.deepcopy(extra))
             except (OSError, ValueError) as e:
                 errors.append(f"{os.path.basename(fn)}: {e}")
                 continue
