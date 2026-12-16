@@ -35,6 +35,9 @@ class Host(QWidget):
     def open_from_flow(self, env, path):
         self.opened.append((env, path))
 
+    def open_session_file(self, path):
+        self.opened.append(("session", path))
+
 
 def _png(path, color=0xFF3366):
     os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -246,6 +249,27 @@ class LibraryWindowTest(unittest.TestCase):
         texts = [self.win.panel.who.itemAt(i).layout().itemAt(1).widget().text()
                  for i in range(self.win.panel.who.count()) if self.win.panel.who.itemAt(i).layout()]
         self.assertFalse(any(t.startswith("Prensa") for t in texts))      # la foto no está en su área
+
+    def test_drag_carries_paths_and_library_card(self):
+        from library import link as LK
+        self.win.go("explore")
+        self.win.refresh_results()
+        grid = self.win.results
+        it = next(grid.item(i) for i in range(grid.count()) if grid.item(i).data(Qt.UserRole) == self.photo["id"])
+        md = grid.mimeData([it])
+        self.assertEqual([u.toLocalFile() for u in md.urls()], [self.photo["path"].replace("\\", "/")])
+        rows = LK.read_payload(bytes(md.data(LK.MIME)))
+        self.assertEqual(rows[0]["id"], self.photo["id"])
+        self.assertEqual(rows[0]["ref"], "asset:" + self.photo["id"])
+
+    def test_session_opens_in_events(self):
+        ses = os.path.join(self.tmp, "Sesion")
+        os.makedirs(ses)
+        e = self.cat.create_entity("session", "Sesión")       # una propia, con su carpeta
+        self.cat.update_entity(e["ref"], data={"folder": ses})
+        self.win.open_entity(e["ref"])
+        self.assertEqual(self.host.opened, [("session", ses)])
+
 
 
 class OpenLibraryTest(unittest.TestCase):

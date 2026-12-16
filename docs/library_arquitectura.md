@@ -64,3 +64,88 @@ CELEBRATION/SPORTS (`consent_state`), personas propias sin `consent_publish = "s
 3. Ventana `library_ui` (búsqueda por relaciones, ficha de entidad, ficha de activo, sugerencias por decidir).
 4. Metadatos EXIF y de contenido en segundo plano; CLIP de AI Core para clasificar (siempre sugerido).
 5. ENTITY HUB encima (áreas, plantillas, roles, actividad, portal) — ver `docs/entity_hub_arquitectura.md`.
+6. Los 7 módulos (hecho, `library/modules.py`) y su enlace (hecho del lado de LIBRARY, `library/link.py`):
+   ver §8.
+
+## 8. Cómo se enlaza un módulo
+
+Decisión (16/12/2026): **los módulos no escriben en LIBRARY**. LIBRARY lee lo que cada uno ya guarda
+(`library/modules.py`, solo lectura, caché por firma) y deduce altas, versiones y «derivada de» / «se usa en». Así un
+módulo no tiene que acordarse de avisar y nada se desincroniza. Lo que sí toca a cada módulo es poco: **aceptar lo
+que se arrastra desde LIBRARY** (casi todos ya lo hacen) y **dejarse abrir** desde LIBRARY por el Shell.
+
+### 8.1 Ids
+
+Un archivo tiene el mismo id en todas partes: `library.catalog.asset_id(ruta)` = `flow_assets.asset_id(ruta)` =
+`storage.registry.legacy_asset_id(ruta)` (sha1 de la ruta normalizada; lo comprueba `tests/test_library_link.py`).
+En las relaciones se escribe `asset:<id>`. Las entidades de un módulo: la sesión de Events = `session:<huella de la
+carpeta>` (`library.adapters.session_ref`). Ningún módulo tiene que guardar estos ids.
+
+### 8.2 Qué lee LIBRARY de cada módulo (hecho, `library/modules.py`)
+
+| Módulo | Produce (tipo en LIBRARY) | Consume | Cómo lo sabe LIBRARY | Relaciones que deduce |
+|---|---|---|---|---|
+| Events | sesión (`session`), fotos `photo.*` del análisis, entregas JPG `photo.jpeg` | RAW/JPG de la tarjeta | `analisis.json`, `revision.json`, `ajustes.json`, `Entrega/` | foto `belongs_to` sesión; entrega `derived_from` foto; revisión en `meta["events"]` |
+| Studio | la misma foto con su revelado | fotos | `.phootflow/studio/<foto>.json` | `meta["studio"]` (editada, valoración de `ratings`) |
+| Edits | la misma foto con capas; imágenes colocadas | fotos, imágenes | `.phootflow/edits/<foto>.json` | imagen de capa `used_in` foto; `meta["edits"]` |
+| Graphics | diseño `design` (`diseños\*.json`) | fotos, imágenes, SVG | `el["path"]` de los elementos | foto `used_in` diseño; diseño `belongs_to` su marca |
+| Vector | `vector` (`vectores\*.pfvector`) | imágenes | nodos `image` (`href`) | imagen `used_in` vector |
+| Flow | `document.layout` (`flow\documentos\*.pfflow`, también solo autoguardado) | todo lo de su biblioteca | `doc["assets"]` y `el["path"]` | recurso `used_in` documento; su marca |
+| Fashion | `garment` (`fashion\proyectos\*.pffashion`) | imágenes, SVG | capas de las prendas (`orig`/`src`) | arte `used_in` proyecto |
+
+Sesiones de Events que se leen: las de `biblioteca\sesiones_events.json` (se añaden al «Añadir carpeta» de LIBRARY,
+`modules.add_sessions_under`) y las carpetas de fotos indexadas con trabajo de Events. Lo exportado fuera de estos
+sitios (un PNG de Graphics guardado en el escritorio) entra si su carpeta se añade a LIBRARY; no hay más «alta».
+
+### 8.3 Arrastrar desde LIBRARY (hecho del lado de LIBRARY)
+
+LIBRARY arrastra un `QMimeData` con:
+
+- `text/uri-list`: las rutas locales que existen (`QUrl.fromLocalFile`). **Basta con esto**: los lienzos de
+  Graphics (`graphics_canvas.Canvas.dropEvent`), Flow (`flow.py`, `import_files` le da el mismo id), Vector
+  (`vector_canvas`), Edits (`edits.py`) y Fashion (`fashion_canvas`, solo imágenes) ya aceptan archivos.
+- `application/x-phootflow-library` (`library.link.MIME`): JSON `{"v": 1, "assets": [{"id", "ref", "path", "type",
+  "name", "module"}]}`. Opcional: quien quiera saber qué es (p. ej. abrir un `.pfvector` como documento y no como
+  imagen) lo lee con `library.link.read_payload(bytes(md.data(MIME)))`. No usar el MIME de Flow
+  (`application/x-phootflow-asset`): son ids de *su* biblioteca y uno que no tenga no se coloca.
+
+Pendiente en los módulos (de cada sesión, en sus archivos; ninguno es obligatorio para que funcione):
+
+| Módulo | Qué falta | Tamaño |
+|---|---|---|
+| Events | nada: no tiene lienzo que reciba | — |
+| Studio | soltar una foto = abrir su carpeta y elegirla (hoy no acepta soltar) | S |
+| Edits | nada (acepta archivos); opcional: un `.pfvector`/SVG soltado como capa vectorizada | S |
+| Graphics | nada; opcional: un `.pfvector` soltado como elemento `vector` y no como imagen | S |
+| Vector | nada (coloca imágenes); opcional: un `.pfvector` soltado = pegar su contenido | S |
+| Flow | nada (importa a su biblioteca con el mismo id) | — |
+| Fashion | aceptar también SVG (hoy solo `DZ.IMAGE_EXT`) si se quiere arte vectorial | S |
+
+### 8.4 Abrir desde LIBRARY (`library.link.open_target` / `entity_target`)
+
+LIBRARY decide dónde se abre y llama al Shell; los módulos no llaman a LIBRARY:
+
+| Qué | Destino | Llamada al Shell | Estado |
+|---|---|---|---|
+| foto (`photo.*`) | Studio; Edits si ya tiene capas (`meta["edits"]`) | `open_from_flow("studio"/"edits", ruta)` | Studio hecho; **Edits falta** |
+| imagen recortada `image.cutout` | Edits | `open_from_flow("edits", ruta)` | **falta** |
+| diseño `.json` | Graphics | `open_from_flow("graphics", ruta)` | hecho |
+| `.pfvector` / `.svg` | Vector | `open_from_flow("vector", ruta)` | hecho |
+| `.pfflow` | Flow | `open_from_flow("flow", ruta)` | hecho |
+| `.pffashion` | Fashion | `open_from_flow("fashion", ruta)` | **falta** |
+| sesión de Events (entidad) | Events | `open_session_file(archivo .phootflow o carpeta)` | hecho (ya existía) |
+| marca, club, producto… | su espacio | `switch("ws:<id>")` | hecho |
+| PDF, PNG exportado, otros | su programa de Windows | `os.startfile` | hecho |
+
+Lo que falta en el Shell (`app.Shell.open_from_flow`, de la sesión de diseño) y en dos módulos:
+
+1. **Edits** (S, Shell): antes de `self.edits.open_photo(path)`, abrir su carpeta como hace la rama de Studio:
+   `self.edits.open_folder(os.path.dirname(path))`; hoy `open_photo` devuelve False si la foto no es de la carpeta
+   abierta.
+2. **Fashion** (S, Fashion + Shell): `FashionView.open_path(ruta)` que lea el `.pffashion` (su `id`) y llame a
+   `load_project(id)`; en el Shell, `elif env == ENV_FASHION: self.fashion.open_path(path)` y el atributo
+   `opens_fashion = True` en el Shell. Hasta que exista ese atributo, LIBRARY abre el `.pffashion` con Windows en
+   lugar de cambiar a Fashion sin abrir nada.
+
+Pruebas del lado de LIBRARY: `tests/test_library_link.py` (destinos, arrastre, ids) y `tests/test_library_ui.py`
+(arrastre desde la rejilla, sesión abierta en Events).

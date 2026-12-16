@@ -1183,6 +1183,11 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   módulos. Caché por firma de cada fuente en `biblioteca\modulos_cache.json` (2000 fotos: 2,3 s la primera vez,
   0,04 s después). `flow_assets` (biblioteca.json) y `storage/registry` conviven: mismo id de archivo, LIBRARY los
   lee y no escribe. Pruebas en `tests/test_library_modules.py`.
+  Enlace (`library/link.py`, sin Qt; contrato en §8 de `docs/library_arquitectura.md`): los módulos no escriben en
+  LIBRARY. `open_target(cat, id)` = dónde se abre (foto → Studio, o Edits si tiene capas; diseño → Graphics; …;
+  lo exportado, con Windows), `entity_target` (sesión → `Shell.open_session_file`), `drag_payload`/`read_payload`:
+  la rejilla arrastra rutas + `application/x-phootflow-library` (JSON con id, ref, ruta, tipo). Fashion solo se abre
+  allí si el Shell tiene `opens_fashion`. Pruebas en `tests/test_library_link.py`.
 - `entity_hub/` — **ENTITY HUB** (sin Qt; `docs/entity_hub_arquitectura.md`): gestión creativa de una entidad sobre
   LIBRARY, sin entidades ni activos propios. Solo guarda su configuración por entidad
   (`entity_hub\entidades\<huella>.json`: plantilla, áreas, miembros, portal, revisiones, registro). Áreas = consultas

@@ -25,7 +25,7 @@ import re
 import sys
 import time
 
-from PySide6.QtCore import QRectF, QSize, Qt, QThread, QTimer, Signal
+from PySide6.QtCore import QMimeData, QRectF, QSize, Qt, QThread, QTimer, QUrl, Signal
 from PySide6.QtGui import (QColor, QFont, QIcon, QImage, QImageReader, QLinearGradient, QPainter, QPainterPath,
                            QPixmap)
 from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QCheckBox, QComboBox, QDialog, QDialogButtonBox,
@@ -40,6 +40,7 @@ import theme as T
 import ui as UI
 from entity_hub import hub as H
 from library import catalog as C
+from library import link as LK
 from library import schema as S
 
 PAGES = (("entities", "Entidades", "group"), ("explore", "Explorar", "search"), ("pending", "Por decidir", "review"))
@@ -50,7 +51,6 @@ TYPE_ICON = {"photo": "image", "image": "image", "video": "events", "animation":
              "accessory": "fashion", "product": "studio_photo", "model3d": "layers", "material": "palette",
              "pattern": "fashion", "production": "export", "font": "text", "resource": "lut", "template": "layers",
              "project_file": "folder", "file": "folder"}
-OPEN_ENV = {"photo": "studio", "design": "graphics", "vector": "vector"}
 MODULE_NAME = {"events": "Events", "studio": "Studio", "edits": "Edits", "graphics": "Graphics", "vector": "Vector",
                "flow": "Flow", "fashion": "Fashion"}
 _WINDOW = None
@@ -191,6 +191,18 @@ class AssetGrid(QListWidget):
         self.currentItemChanged.connect(lambda it, _p: it and self.picked.emit(it.data(Qt.UserRole)))
         self.itemDoubleClicked.connect(lambda it: self.win.open_asset(it.data(Qt.UserRole)))
         self._items: dict[str, QListWidgetItem] = {}
+        self.setDragEnabled(True)            # a Graphics, Flow, Vector, Edits o Fashion (`library.link`)
+        self.setDragDropMode(QAbstractItemView.DragOnly)
+
+    def mimeTypes(self) -> list[str]:
+        return ["text/uri-list", LK.MIME]
+
+    def mimeData(self, items) -> QMimeData:
+        paths, data = LK.drag_payload(self.win.cat, [it.data(Qt.UserRole) for it in items])
+        md = QMimeData()
+        md.setUrls([QUrl.fromLocalFile(p) for p in paths])
+        md.setData(LK.MIME, data)
+        return md
 
     def fill(self, rows: list[dict]) -> None:
         self.clear()
@@ -1041,9 +1053,7 @@ class EntityView(QWidget):
             self.win.refresh_entities()
 
     def open_ws(self) -> None:
-        e = self.cat.entity(self.ref)
-        if e and e.get("editable_in"):
-            self.win.open_target(e["editable_in"])
+        self.win.open_entity(self.ref)
 
     def relate(self) -> None:
         d = RelateDialog(self.cat, self.ref, self)
@@ -1503,9 +1513,8 @@ class EntityBoard(QWidget):
             self.badge.setPixmap(pm.scaled(54, 54, Qt.KeepAspectRatio, Qt.SmoothTransformation))
 
     def open_ws(self) -> None:
-        e = self.cat.entity(self.ref) if self.ref else None
-        if e and e.get("editable_in"):
-            self.scr.open_target(e["editable_in"])
+        if self.ref:
+            self.scr.open_entity(self.ref)
 
     def portal(self) -> None:
         area = next((a["id"] for a in self.hub.areas(self.ref) if a["kind"] == "collaboration"), None)
@@ -1679,14 +1688,21 @@ class LibraryScreen(QWidget):
         if self.host is not None and hasattr(self.host, "switch"):
             self.host.switch(tid if kind == "env" else target)
 
+    def open_entity(self, ref: str) -> None:
+        """La entidad en su casa: una sesión en Events con su archivo, una marca o un club en su espacio."""
+        t = LK.entity_target(self.cat, ref)
+        if t is None or self.host is None:
+            return
+        if t.kind == "session" and hasattr(self.host, "open_session_file"):
+            self.host.open_session_file(t.path)
+        elif t.kind == "env":
+            self.open_target("env:" + t.env)
+        elif t.kind == "workspace":
+            self.open_target(t.env)
+
     def module_for(self, a: dict) -> str | None:
-        root = self.cat.schema.root(a["type"])
-        if a["type"] == "document.layout":
-            return "flow"
-        env = OPEN_ENV.get(root)
-        if root == "vector" and not a["path"].lower().endswith((".pfvector", ".svg")):
-            return None
-        return env
+        t = LK.open_target(self.cat, a["id"])
+        return t.env if t is not None and t.kind == "env" else None
 
     def thumb_button(self, tb: QToolButton, aid: str) -> None:
         pm = self.thumbs.get(aid)
@@ -1728,6 +1744,8 @@ class LibraryScreen(QWidget):
             self.info("No se encuentra el archivo.")
             return
         env = self.module_for(a)
+        if env == "fashion" and not getattr(self.host, "opens_fashion", False):
+            env = None                       # el Shell aún no abre prendas (docs/library_arquitectura.md §8)
         if env and self.host is not None and hasattr(self.host, "open_from_flow"):
             self.host.open_from_flow(env, a["path"])
         elif sys.platform == "win32":
