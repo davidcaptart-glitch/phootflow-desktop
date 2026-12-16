@@ -695,7 +695,7 @@ class VectorCanvas(QWidget):
             import vector_svg as VS
             raw = bytes(md.data("image/svg+xml")) if md.hasFormat("image/svg+xml") else md.text().encode()
             try:
-                g, _rep = VS.parse_svg(raw)
+                g, _rep = VS.parse_svg(raw, untrusted=True)  # del portapapeles: de cualquier programa
                 nodes = [g]
             except (ValueError, SyntaxError) as e:
                 self.message.emit(f"No se pudo pegar el SVG: {e}")
