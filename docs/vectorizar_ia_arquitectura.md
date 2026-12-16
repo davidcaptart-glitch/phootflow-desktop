@@ -388,4 +388,9 @@ recolorear y editar nodos»).
     fondo texturado pasa a blanco.
   - En fotos con degradados el Clásico hace escalones de color y SVG grandes: es lo que la fase 4 tiene que mejorar.
   Los umbrales de SSIM por imagen quedan en `tests/test_vectorize_battery.py` (lo medido menos ~0,04).
+- **16-12-2026, fase 4 · F4.1: SSIM en cada trabajo.** `render.ssim` (salió de la batería) se mide sobre la vista
+  previa y se guarda en `metrics["ssim"]` junto al parecido de color. Los perfiles que deben parecerse llevan
+  `min_ssim` además de `min_fidelity` (Fiel 0,55, Simplificado y Plano 0,45, Máximo detalle 0,6): basta con que
+  falle uno para avisar «Poco fiel al original (color …, forma …)». Son umbrales bajos a propósito: una foto con
+  mucho ruido saca 0,59–0,64 y no debe avisar; avisan las conversiones rotas. El diálogo enseña los dos parecidos.
 

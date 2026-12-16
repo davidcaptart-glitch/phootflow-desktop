@@ -437,7 +437,9 @@ class ConvertToVectorDialog(QDialog):
             kb = m.get("bytes", 0) / 1024
             self.stats.setText(
                 f"{m.get('paths', 0)} trazados · {m.get('nodes', 0)} nodos · {m.get('colors', 0)} colores · "
-                f"{kb:.0f} KB · parecido {m.get('fidelity', 0):.0f}/100 · {m.get('seconds', 0):.1f} s"
+                f"{kb:.0f} KB · parecido: color {m.get('fidelity', 0):.0f}/100"
+                + (f", forma {m['ssim'] * 100:.0f}/100" if m.get("ssim") is not None else "")
+                + f" · {m.get('seconds', 0):.1f} s"
                 + (" · del caché" if rec.get("cached_from") else ""))
             self.status.setText("Listo")
             self._set_ready(True)

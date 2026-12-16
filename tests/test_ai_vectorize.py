@@ -136,6 +136,24 @@ class TestEngine(unittest.TestCase):
         self.assertGreater(R.fidelity(logo(), prev), 90)
         self.assertEqual(self.eng.store.load_job(rec["id"])["imported_into"][0]["module"], "graphics")
 
+    def test_ssim_metric_and_warning(self):
+        rec = self.run_job(illustration(), "flat")
+        self.assertGreater(rec["metrics"]["ssim"], 0.8)          # se mide en cada trabajo
+        self.assertFalse(any("Poco fiel" in w for w in rec["warnings"]))
+        again = self.run_job(illustration(), "flat")             # del caché: la medida viaja con él
+        self.assertEqual(again["metrics"]["ssim"], rec["metrics"]["ssim"])
+        import dataclasses
+        from ai_core.vectorize import profiles as VP
+        strict = dataclasses.replace(VP.PROFILES["simplified"], min_ssim=0.999)
+        old = VP.PROFILES["simplified"]
+        VP.PROFILES["simplified"] = strict
+        try:
+            rec = self.run_job(illustration(), "simplified")
+        finally:
+            VP.PROFILES["simplified"] = old
+        self.assertTrue(any("forma" in w and "Poco fiel" in w for w in rec["warnings"]), rec["warnings"])
+        self.assertEqual(R.ssim(logo(), logo()), 1.0)
+
     def test_silhouette_uses_alpha(self):
         rec = self.run_job(subject_rgba(), "silhouette")
         prev = R.render(self.eng.clean_svg(rec["id"]), 300, 300)

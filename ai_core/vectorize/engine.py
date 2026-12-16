@@ -225,9 +225,11 @@ class VectorizeEngine:
             prev = R.render(res.svg, pw, ph)
             write_png(os.path.join(d, "preview.png"), prev)
             fid = R.fidelity(img, prev)
-            if prof.min_fidelity and fid < prof.min_fidelity:
-                job.warn(f"Poco fiel al original ({fid:.0f}/100): prueba «Fiel al original» o «Máximo detalle»")
-            rec["metrics"] = {**raw.metrics, **res.stats, "fidelity": fid, "truncated": res.truncated,
+            sim = R.ssim(img, prev)
+            if (prof.min_fidelity and fid < prof.min_fidelity) or (prof.min_ssim and sim < prof.min_ssim):
+                job.warn(f"Poco fiel al original (color {fid:.0f}/100, forma {sim * 100:.0f}/100): prueba "
+                         "«Fiel al original» o «Máximo detalle»")
+            rec["metrics"] = {**raw.metrics, **res.stats, "fidelity": fid, "ssim": sim, "truncated": res.truncated,
                               "bytes_raw": len(raw.svg.encode("utf-8"))}
             self.store.cache_put(key, job.id)
         rec["outputs"] = {"raw": "raw.svg", "clean": "clean.svg", "preview": "preview.png", "input": "input.png"}

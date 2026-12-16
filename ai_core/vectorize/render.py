@@ -47,3 +47,32 @@ def fidelity(original: np.ndarray, rendered: np.ndarray, side: int = 256) -> flo
         b = cv2.resize(b, (a.shape[1], a.shape[0]), interpolation=cv2.INTER_AREA)
     de = float(np.linalg.norm(a - b, axis=2).mean())
     return round(max(0.0, 100.0 - de), 1)
+
+
+def _flat_rgb(img: np.ndarray) -> np.ndarray:
+    img = np.asarray(img)
+    rgb = img[..., :3].astype(np.float32)
+    if img.ndim == 3 and img.shape[2] == 4:
+        a = img[..., 3:4].astype(np.float32) / 255.0
+        rgb = rgb * a + 255.0 * (1 - a)
+    return rgb.clip(0, 255).astype(np.uint8)
+
+
+def ssim(original: np.ndarray, rendered: np.ndarray, side: int = 256) -> float:
+    """SSIM en gris a `side` px por el lado largo (ventana gaussiana 11/1,5, como Wang et al. 2004), sobre blanco
+    los dos. 1 = igual."""
+    def prep(img):
+        g = cv2.cvtColor(_flat_rgb(img), cv2.COLOR_RGB2GRAY)
+        h, w = g.shape
+        k = side / max(h, w)
+        return cv2.resize(g, (max(1, round(w * k)), max(1, round(h * k))), interpolation=cv2.INTER_AREA)
+    a = prep(original).astype(np.float64)
+    b = prep(rendered).astype(np.float64)
+    if a.shape != b.shape:
+        b = cv2.resize(b, (a.shape[1], a.shape[0]), interpolation=cv2.INTER_AREA)
+    c1, c2 = (0.01 * 255) ** 2, (0.03 * 255) ** 2
+    blur = lambda x: cv2.GaussianBlur(x, (11, 11), 1.5)  # noqa: E731
+    mu_a, mu_b = blur(a), blur(b)
+    va, vb, cov = blur(a * a) - mu_a ** 2, blur(b * b) - mu_b ** 2, blur(a * b) - mu_a * mu_b
+    m = ((2 * mu_a * mu_b + c1) * (2 * cov + c2)) / ((mu_a ** 2 + mu_b ** 2 + c1) * (va + vb + c2))
+    return round(float(m.mean()), 4)

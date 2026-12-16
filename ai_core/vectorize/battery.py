@@ -26,6 +26,7 @@ import cv2
 import numpy as np
 
 from . import profiles as VP
+from . import render as R
 
 W, H = 512, 384
 PHOTO_EXT = (".jpg", ".jpeg", ".png", ".webp", ".tif", ".tiff", ".bmp")
@@ -171,33 +172,8 @@ def images() -> dict[str, np.ndarray]:
 
 
 # ------------------------------------------------------------------ medidas
-def _flat_rgb(img: np.ndarray) -> np.ndarray:
-    img = np.asarray(img)
-    rgb = img[..., :3].astype(np.float32)
-    if img.ndim == 3 and img.shape[2] == 4:
-        a = img[..., 3:4].astype(np.float32) / 255.0
-        rgb = rgb * a + 255.0 * (1 - a)
-    return rgb.clip(0, 255).astype(np.uint8)
-
-
-def ssim(original: np.ndarray, rendered: np.ndarray, side: int = 256) -> float:
-    """SSIM en gris a `side` px por el lado largo (ventana gaussiana 11/1,5, como Wang et al. 2004), sobre blanco
-    los dos. 1 = igual."""
-    def prep(img):
-        g = cv2.cvtColor(_flat_rgb(img), cv2.COLOR_RGB2GRAY)
-        h, w = g.shape
-        k = side / max(h, w)
-        return cv2.resize(g, (max(1, round(w * k)), max(1, round(h * k))), interpolation=cv2.INTER_AREA)
-    a = prep(original).astype(np.float64)
-    b = prep(rendered).astype(np.float64)
-    if a.shape != b.shape:
-        b = cv2.resize(b, (a.shape[1], a.shape[0]), interpolation=cv2.INTER_AREA)
-    c1, c2 = (0.01 * 255) ** 2, (0.03 * 255) ** 2
-    blur = lambda x: cv2.GaussianBlur(x, (11, 11), 1.5)  # noqa: E731
-    mu_a, mu_b = blur(a), blur(b)
-    va, vb, cov = blur(a * a) - mu_a ** 2, blur(b * b) - mu_b ** 2, blur(a * b) - mu_a * mu_b
-    m = ((2 * mu_a * mu_b + c1) * (2 * cov + c2)) / ((mu_a ** 2 + mu_b ** 2 + c1) * (va + vb + c2))
-    return round(float(m.mean()), 4)
+# SSIM vive en render.py (el motor lo mide en cada trabajo); se reexporta para quien use la batería.
+ssim = R.ssim
 
 
 def vector_check(svg: str) -> dict:
@@ -234,7 +210,6 @@ def _measure(eng, img, profile: str, name: str, module: str = "vector") -> dict:
         row["error"] = rec.get("error") or ""
         return row
     m = rec.get("metrics") or {}
-    from . import render as R
     preview = np.asarray(R.render(eng.clean_svg(job.id), img.shape[1], img.shape[0], (255, 255, 255)))
     row.update(ssim=ssim(img, preview), fidelity=m.get("fidelity"), paths=m.get("paths", 0) + m.get("shapes", 0),
                nodes=m.get("nodes"), colors=m.get("colors"), bytes=m.get("bytes"), cached=bool(rec.get("cached_from")),
