@@ -1,6 +1,10 @@
 # PHOOTFLOW · Roadmap técnico de COLLABORATION
 
-Estado: **aprobado el 17/12/2026** (C0 hecha; C1 y P1 en curso; C2 espera aviso al coordinador y D-05). Arquitectura en
+Estado: **aprobado el 17/12/2026** (C0, C1 —89738d2— y P1 —218a669— hechas; C2 espera aviso al coordinador).
+**Ajustado el 17/12/2026 a la regla 0** y al estudio de escala aprobado (`docs/PHOOTFLOW_ESCALA.md`, ES-15/ES-16):
+K1 sin bucket, K2 desde el almacenamiento del cliente, K5 solo en el perfil «máximo» (arquitectura §14). El trabajo
+en equipo con cuenta (organizaciones, Workspaces, PDM) va en las fases W0–W8 de
+`PhootFlow Capture Live/docs/16_COLLABORATION_IMPLEMENTATION_PLAN.md`. Arquitectura en
 `docs/PHOOTFLOW_COLLABORATION_ARCHITECTURE.md`; etapas de Storage (S…) y Protection (P…) en
 `docs/PHOOTFLOW_STORAGE_COLLABORATION_ARCHITECTURE.md` §4 y `docs/hoja_de_ruta/plan_almacenamiento_S4.md`.
 
@@ -20,11 +24,11 @@ permisos por persona.
 | C4 | Revisión y aprobación: `review_request`, participantes, modos any/all/quorum, estados DRAFT…ARCHIVED, aprobación por `version_id`, `FINAL` bloquea en el registro; adaptadores de Flow (migración de estados), Brand, Signage, Tattoo; informe PDF común (`flow_review`); comentarios sin ancla con hilos, menciones, resolver/reabrir | F4 + F3 (comentarios) | C3 | L | Drive (sin verificar) |
 | C5 | ENTITY HUB sobre `collab` (D-14): miembros → participants, revisiones → `collab.review`, `portal_plan` → `collab.shares.plan`; publicar el portal por Drive como carpetas por rol (limitado, dicho en la interfaz) | F5 (parcial) | C4 | M | Drive |
 | C6 | Contextual en los 7 módulos: acción `shell.share` y panel de colaboración en el registro de acciones; `ShareSource` de Events, Studio, Edits, Graphics, Vector, Flow, Fashion; pantalla COLLABORATION HUB en el Shell; visor de revisión con antes/después | — | C4 | L | Drive |
-| K1 | PhootFlow Cloud (D-03/D-04): migraciones 004 (`cuentas`, `organizaciones`, `miembros`) y 005 (tablas de colaboración con RLS con políticas), función `compartir` (política en TS con paridad), bucket privado de renditions, invitaciones por enlace mágico, revocación inmediata, caducidad y contraseña, actividad; transporte `cloud` | F2 (invitados) | C6, D-17…D-19 | XL | Cloud |
-| K2 | Portal web (`PhootFlow-Mobile/apps/portal`): galería con selección real, comentarios y anotaciones por región (anclas §7.5), aprobación verificada, descargas por política; portales de ENTITY HUB con apariencia de marca y secciones configurables | F5 + F3 (anotaciones) | K1 | XL | Cloud |
-| K3 | Notificaciones fuera de PhootFlow: correo transaccional desde la función, preferencias por persona y proyecto, resumen diario/semanal; Realtime para la bandeja | F6 (parte) | K1, D-17 | M | Cloud |
+| K1 | PhootFlow Cloud (D-03 sin Storage de clientes, ES-15): migraciones `006_organizaciones` y `007_colaboracion` (ID-14; `organizacion_id not null` en todo, organización personal ES-04, cuotas de coordinación ES-05), función `compartir` (política en TS con paridad; devuelve metadatos y **enlaces del firmante** A/B/C por lotes, estado «galería en pausa»; **sin bucket**: las renditions con marca se suben al almacenamiento del cliente), invitaciones por enlace mágico emitido por COLLABORATION (D-48), revocación inmediata, caducidad en el servidor y contraseña, actividad; transporte `cloud` | F2 (invitados) | C6, D-17, D-18 | XL | Cloud (metadatos) |
+| K2 | Portal web (`PhootFlow-Mobile/apps/portal`): galería con selección real que **carga imágenes y descargas desde el almacenamiento del cliente** (URL firmada), comentarios y anotaciones por región (anclas §7.5), aprobación verificada, descargas por política; portales de ENTITY HUB con apariencia de marca y secciones configurables | F5 + F3 (anotaciones) | K1 | XL | Cloud (metadatos) |
+| K3 | Notificaciones fuera de PhootFlow: correo transaccional desde la función, preferencias por persona y proyecto, resumen diario/semanal; **Broadcast desde la base en canales privados** para la bandeja (ES-10) | F6 (parte) | K1, D-17 | M | Cloud |
 | K4 | Team Workspace: miembros con cuenta en la organización, tareas con responsable y fecha ligadas a activos/revisiones/pasos de ENTITY HUB, equipos | F6 | K1 | L | Cloud |
-| K5 | Protección avanzada: marca dinámica por invitado, código de prueba, id de proyecto, registro de descargas, sesiones | F7 | K2 | M | Cloud |
+| K5 | Protección avanzada: marca dinámica por invitado **solo en el perfil «máximo»** y con aviso del coste para el cliente (una vista por invitado en su almacenamiento; ES-16, R-16), código de prueba, id de proyecto, registro de descargas, sesiones | F7 | K2 | M | Cloud (metadatos) |
 | W | Workspaces por `ShareSource` (Sports, Celebration, Portrait, Nightlife, Brand, Signage, DTF, Product, Tattoo, Real Estate, Engraving…) | F8 | C6 (local) / K2 | S c/u | Los dos |
 
 ## Criterios de aceptación por fase
@@ -38,11 +42,11 @@ permisos por persona.
 | C4 | Reexportar una foto aprobada deja la aprobación en la versión vieja y el elemento «Listo para revisión»; modo `all` con dos aprobadores; `FINAL` bloquea la versión; informe PDF de una revisión de Events |
 | C5 | `tests/test_entity_hub.py` sigue verde con ENTITY HUB sobre `collab`; miembros y decisiones antiguos migrados; el botón de Library publica de verdad o dice por qué no |
 | C6 | «Compartir…» desde los 7 módulos con el mismo diálogo; el panel muestra comentarios y revisión del objeto; abrir desde la bandeja lleva al módulo con `Shell.open_in` |
-| K1 | Invitado sin cuenta de Google comenta y selecciona; revocar corta en la siguiente petición; caducidad y contraseña en servidor; paridad de política Python/TS; aislamiento entre dos licencias probado con RLS |
+| K1 | Invitado sin cuenta de Google comenta y selecciona; revocar corta en la siguiente petición; caducidad y contraseña en servidor; paridad de política Python/TS; aislamiento entre dos organizaciones probado con RLS; **ningún byte de un cliente pasa por Cloud** (almacén de ensayo que registra quién escribe); prueba de carga con 1.000 usuarios sintéticos y monitorización con alertas antes de abrir (ES-13) |
 | K2 | Los flujos A, B y C completos con Cloud falso + uno real; anotación por región en foto, por elemento en Graphics y en el patrón en Fashion |
 | K3 | Correo de invitación y de «selección recibida» con preferencias respetadas |
 | K4 | Tarea asignada a un miembro ligada a una revisión, visible en su bandeja |
-| K5 | Marca distinta por invitado y trazable a él; registro de descargas |
+| K5 | Con el perfil «máximo», marca distinta por invitado y trazable a él, avisando del coste; con los demás perfiles, una vista por versión y perfil; registro de descargas |
 
 ## Qué hace cada sesión (para no pisarnos)
 
@@ -55,10 +59,11 @@ permisos por persona.
 | `entity_hub/hub.py` (C5) | Sesión de ENTITY HUB/Library, con `collab` |
 | `storage.status`, SyncManager | Sesión de Storage (S4) |
 | Distribución visual del HUB y del panel | Sesión de diseño «Photoflow UI design inspirado en Affinity» |
-| Migraciones 004/005, función `compartir` | Sesión de COLLABORATION con aprobación expresa de David (nunca tocar 003) |
+| Migraciones 006/007 (ID-14), función `compartir` | Sesión de COLLABORATION con aprobación expresa de David (nunca tocar 003) |
 
 ## Decisiones que bloquean
 
 - **C1–C6**: ninguna nueva salvo aprobar esta arquitectura y D-13, D-14, D-15, D-16, D-20. D-05 (`drive.file`)
   conviene en C2: todo lo compartido lo crea la app.
-- **K1+**: D-17 (correo), D-18 (portal), D-19 (identidad del invitado), D-21 (retención), cuotas y precio.
+- **K1+**: D-17 (correo), D-18 (portal), D-21 (retención: por ES-17 queda solo para metadatos y actividad) y el
+  precio. D-19 quedó resuelta por D-48; las cuotas son de coordinación (ES-05).

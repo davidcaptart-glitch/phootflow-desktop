@@ -1,7 +1,11 @@
 # PHOOTFLOW COLLABORATION · Auditoría (Fase 0) y arquitectura propuesta
 
 Estado: **arquitectura aprobada por David el 17/12/2026**, con D-13, D-14, D-15, D-16 y D-20. Siguen pendientes
-D-17, D-18, D-19, D-21, D-05, cuotas y precio. En curso: C1 (núcleo `collab/`) y P1 (marca de agua básica).
+D-17, D-18, D-21, el momento de D-05 y el precio. Hechas: C1 (núcleo `collab/`, 89738d2) y P1 (marca de agua básica,
+218a669). **Ajustado el 17/12/2026 a la regla 0** (PhootFlow Cloud no aloja archivos de clientes ni sus derivados) y
+al estudio de escala aprobado (`docs/PHOOTFLOW_ESCALA.md`, ES-01…ES-22): lo que cambia está en §14 y manda sobre lo
+que diga el resto del documento. Trabajo en equipo con cuenta (organizaciones, Workspaces, PDM):
+`PhootFlow Capture Live/docs/16_*` (D-43…D-48).
 Fecha: 17/12/2026, sobre el árbol de trabajo de `main` (con cambios sin commit de otras sesiones).
 
 Este documento **amplía** (no sustituye) `docs/PHOOTFLOW_STORAGE_COLLABORATION_ARCHITECTURE.md` (arquitectura
@@ -228,7 +232,7 @@ flowchart TB
   CORE --> REG[storage.registry<br/>file_ref · version_id]
   CORE --> PRO[protection/<br/>renditions · watermark · perfiles]
   TR --> DRV[Drive · flow_share + gdrive]
-  TR --> CLD[PhootFlow Cloud<br/>Auth · Postgres RLS · Storage · función compartir]
+  TR --> CLD[PhootFlow Cloud<br/>Auth · Postgres RLS · función compartir<br/>sin archivos de clientes: regla 0]
   CLD --> POR[Portal web de invitados]
   LIC[derechos / entitlements] -.puerta comercial.-> CORE
 ```
@@ -272,7 +276,9 @@ CollabRef = {
 
 ### 7.4 Modelo de datos
 
-Amplía el de la arquitectura común (§2.4, «Colaboración»). Mismo esquema en local (`colab.db`) y en Cloud (005).
+Amplía el de la arquitectura común (§2.4, «Colaboración»). Mismo esquema en local (`colab.db`) y en Cloud (007,
+ID-14). En Cloud, `owner_scope` es **`organizacion_id not null`** en **todas** las tablas (la organización personal
+para quien trabaja solo, ES-04; R-14) y `activity.seq` es por organización (R-03). En local puede seguir igual.
 
 ```text
 space          (id, owner_scope, kind entity|project|session|document|adhoc, context CollabRef, title, created,
@@ -359,13 +365,13 @@ DRAFT → READY_FOR_REVIEW → IN_REVIEW → CHANGES_REQUESTED → (nueva versi�
 
 | Capacidad | Drive (C2, sin servidor) | PhootFlow Cloud (K1+) |
 |---|---|---|
-| Ver con marca y resolución limitada | Sí (rendition subida) | Sí (URL firmada corta) |
+| Ver con marca y resolución limitada | Sí (rendition subida a su Drive) | Sí: rendition en el almacenamiento del cliente, URL firmada por su firmante (§14) |
 | Comentar | Sí, con cuenta de Google | Sí, con enlace mágico o código |
 | Elegir con un botón | No (se deduce del comentario y lo confirma el fotógrafo) | Sí |
 | Aprobar con identidad | No verificable | Sí (cuenta o invitación con correo verificado) |
 | Anotar una región | No | Sí |
 | Permisos distintos por persona | Solo con una carpeta por persona y correo (rol de Drive) | Sí (grants) |
-| Caducidad | Solo para personas por correo; los enlaces abiertos los revoca PhootFlow **cuando está abierto** | Sí, en el servidor |
+| Caducidad | Solo para personas por correo; los enlaces abiertos los revoca PhootFlow **cuando está abierto** | Sí, en el servidor: `share.expires` en cada llamada y URLs firmadas más cortas que lo que queda (R-18); el enlace ya copiado vive hasta su caducidad en el proveedor |
 | Contraseña | No | Sí |
 | Revocar a una persona | Solo si se compartió por correo | Sí, inmediata |
 | Registro de quién vio | No | Sí |
@@ -407,7 +413,7 @@ DRAFT → READY_FOR_REVIEW → IN_REVIEW → CHANGES_REQUESTED → (nueva versi�
 - **Barreras, en orden**: (1) derecho comercial (`collab.*`); (2) privacidad de LIBRARY y consentimientos;
   (3) techo de visibilidad del activo; (4) lista explícita del Share; (5) grant del principal; (6) política de
   protección y descarga; (7) en Cloud, RLS + función `compartir` en cada petición. La interfaz nunca es la única.
-- **Aislamiento**: en Cloud, todo cuelga de `owner_scope` (licencia u organización) y la RLS filtra por él; los
+- **Aislamiento**: en Cloud, todo cuelga de `organizacion_id` (la personal o la de la empresa) y la RLS filtra por él; los
   invitados no tienen fila en `auth.users`: token corto firmado con `share_id` + `principal_id` + `exp`,
   comprobado contra `revoked_at` en cada llamada (arquitectura común §2.4).
 - **Ids opacos** (128 bits) y **URLs firmadas ≤ 10 min**; nunca rutas, nombres de carpetas del equipo ni ids de
@@ -420,8 +426,9 @@ DRAFT → READY_FOR_REVIEW → IN_REVIEW → CHANGES_REQUESTED → (nueva versi�
   de `collab` y en su prueba.
 - **Capturas**: nunca se promete impedirlas; se disuade (marca, resolución) y se traza (marca dinámica, registro).
 - **Secretos**: tokens de Drive con DPAPI (S3, hecho); en Cloud, la clave de servicio solo en la función.
-- **Retención**: Cloud borra renditions al caducar + 30 días (propuesta, D-21); el registro de actividad se
-  conserva el tiempo que diga el plan.
+- **Retención** (ES-17, ES-09): en Cloud solo hay metadatos y actividad (2 años, particiones mensuales); las
+  renditions están en el almacenamiento del cliente y las limpia su firmante al caducar el Share + 30 días (a la
+  papelera del proveedor, con aviso).
 
 ## 10. Licencias y modelo comercial
 
@@ -437,7 +444,8 @@ Sin sistema paralelo (D-12). Propuesta de códigos y cuotas (la composición por
 | `collab.guests` | recurso | Invitados activos | Cuota por plan |
 | `collab.portals` | recurso | Portales activos | Cuota |
 | `collab.seats` | recurso | Miembros con cuenta en la organización | Cuota (no es `max_equipos`) |
-| `storage.gb` | recurso | Almacenamiento en Cloud (renditions y entregas) | Cuota (plan S4 §6b) |
+| `storage.gb` | recurso | **Reservado** para la ampliación de pago (ES-21, Escala §8): hoy Cloud no guarda archivos | — |
+| Cuotas de coordinación | recurso | Workspaces, miembros, archivos registrados, Shares vivos, invitaciones al día, peticiones por minuto (ES-05) | Por organización desde el primer día |
 | `collab.retention_days` | recurso | Días de vida de lo compartido en Cloud | Por plan |
 
 Tipos de persona: **interno** (la licencia), **miembro** (cuenta en la organización, consume asiento),
@@ -453,7 +461,8 @@ Tipos de persona: **interno** (la licencia), **miembro** (cuenta en la organizac
 | Migrar `doc["shares"]` de Flow y ENTITY HUB sin perder comentarios/decisiones | Media | Alto | Migración idempotente que lee y deja el original; pruebas con documentos de ejemplo |
 | Hashear lo compartido (sesión de 10.000 → selección de 400) | Media | Medio | Solo lo compartido, en segundo plano, `quick_hash` de prefiltro |
 | Paridad del motor de permisos Python/TS | Media | Alto | Casos de prueba en JSON compartidos y ejecutados por los dos (como `test_derechos`) |
-| RGPD y coste de Cloud | Alta | Alto | Solo renditions, región UE, caducidad por defecto, cuotas; decisión D-03 ya tomada con estas condiciones |
+| RGPD y coste de Cloud | Media | Medio | Regla 0: Cloud no guarda fotos (ni renditions); solo metadatos, comentarios y correos, en la UE; coste = plano de control (Escala §3.5) |
+| Galería en pausa con el PC del dueño apagado (firmante A) | Media | Medio | Enlaces con la caducidad máxima del proveedor y renovación diaria; aviso «galería en pausa»; B o C (Escala §3.4) |
 | Identidad de comentarios de Drive | Alta | Medio | Principal sin verificar; nada con efecto sin confirmación |
 | Tocar `flow.py`, `app.py`, `library_ui.py`, `entity_hub/hub.py` con otras sesiones activas | Alta | Medio | Motor nuevo aislado; enganches pequeños por la sesión dueña |
 | Alcance enorme (el encargo cubre un Frame.io + Pixieset + Basecamp) | Alta | Alto | Fases cortas con valor propio; tareas mínimas, no gestor de proyectos |
@@ -493,4 +502,44 @@ operación continua.
 | D-18 | Portal web | `PhootFlow-Mobile/apps/portal` (React, mismo monorepo y licencia) |
 | D-19 | Identidad del invitado | Enlace mágico al correo (verificado) para seleccionar, aprobar y descargar; enlace abierto solo para ver |
 | D-20 | Veredictos deducidos del texto | Solo sugerencia; nunca aprobación con efecto |
-| D-21 | Retención por defecto en Cloud | Renditions: caducidad del Share + 30 días; actividad: 2 años |
+| D-21 | Retención por defecto en Cloud | Por ES-17: solo metadatos y actividad (2 años); las renditions, el firmante en el almacenamiento del cliente |
+
+## 14. Regla 0 y escala (aprobadas por David el 17/12/2026)
+
+**Regla 0:** PhootFlow Cloud no aloja los diseños ni las imágenes de los clientes, **tampoco sus derivados**
+(vistas, renditions con marca, miniaturas). Solo guarda coordinación: cuentas, organizaciones, permisos, Shares como
+listas, versiones como huellas, comentarios, anotaciones, selecciones, aprobaciones y actividad. Los bytes están
+siempre donde elige el cliente. Detalle, cifras y evidencia de cada proveedor: `docs/PHOOTFLOW_ESCALA.md` §3.
+Manda sobre lo que diga el resto de este documento.
+
+**Quién firma los enlaces** (Escala §3.2; cada almacenamiento conectado declara el suyo):
+- **A · el programa del dueño** (por defecto): credenciales con DPAPI en su PC; al publicar, firma por lotes y manda
+  a Cloud **las cadenas** de solo lectura; las renueva mientras está encendido. Con el PC apagado, lo publicado vive
+  hasta que caducan sus enlaces (7 días en S3/R2; sin caducidad en un enlace abierto de Drive o Dropbox); después,
+  «galería en pausa».
+- **B · el servidor de la empresa** (D-45): firma al momento.
+- **C · credencial delegada** (ES-19): opcional, con el sí explícito del cliente, solo S3/R2, solo el prefijo
+  `PhootFlow/<organización>/`, lectura (y escritura solo en la espera si quiere el nivel seguro del PDM), cifrada y
+  revocable por él; preferir AssumeRole (AWS) o credenciales temporales de R2. **Nunca** el OAuth de Drive, OneDrive
+  o Dropbox.
+
+**Cambios en lo de este documento y en el roadmap** (cada fila de Escala §5.2 que me toca):
+
+| Qué | Cómo queda |
+|---|---|
+| D-03 (ES-15) | Cloud = Auth, Postgres, funciones, portal, región UE, **sin Storage de archivos de clientes**; Supabase Storage solo para foto de perfil y logo de la organización (ES-20) |
+| K1 (ES-16) | **Sin bucket de renditions**. La función `compartir` entrega la lista del Share y los enlaces del firmante (A, B o C), y el estado «galería en pausa» si caducaron |
+| K2 (ES-16) | El portal carga imágenes y descargas **desde el almacenamiento del cliente** (`<img>` con la URL firmada; las anotaciones son coordenadas, no hace falta leer píxeles); selección, comentarios y aprobaciones siguen en Cloud |
+| K5 (ES-16, R-16) | Marca por invitado (`rendition.guest_id`, `dynamic_mark`) **solo en el perfil «máximo»** y avisando del coste para el cliente: por defecto, **una vista por versión y perfil**, compartida por todos los invitados del Share (caché del CDN y un enlace por objeto, no por invitado) |
+| R-14 | En Cloud, `organizacion_id not null` en `space`, `share`, `share_item`, `comment`, `review_request`, `approval`, `notification`…; clave de la rendition en el almacenamiento del cliente `PhootFlow/<organizacion_id>/rend/<version_id>/<perfil>.jpg`: estable, deduplicada y buena clave de caché |
+| R-15 | La función `compartir` **solo** devuelve metadatos y URLs firmadas por lotes (páginas de 100); nunca pide, recibe ni sirve bytes |
+| R-18 | En Cloud, la caducidad la cumple el servidor: `share.expires` en cada llamada, y las URLs firmadas nunca duran más que lo que le queda al Share. Lo que la cumple el programa del dueño (S4 §12) queda para Drive y para quitar permisos en el proveedor |
+| R-03 | `activity.seq` por organización (`(organizacion_id, seq)`), actividad particionada por mes |
+| R-01, R-02, R-04…R-10, R-27, R-28 | En los documentos del trabajo en equipo (`PhootFlow Capture Live/docs/16_COLLABORATION_DATA_MODEL.md`, `…_API_CONTRACTS.md`, `16_PDM_FILE_CONTROL_SPECIFICATION.md`, `16_STORAGE_PROVIDER_COMPATIBILITY.md`): `organizacion_id` en todo, organización personal (ES-04), objetos por contenido con la espera como estado, hash validado fuera de la confirmación, latido por dispositivo (ES-03), índice de vencimiento, listas paginadas, cuotas (ES-05), Broadcast en canales privados (ES-10), interfaz de objetos que firma y no recibe, credenciales solo en el firmante |
+| D-21 (ES-17) | Solo metadatos y actividad (2 años); las renditions las limpia el firmante (ES-09) |
+| D-12 | `storage.*` reservado para la ampliación de pago (ES-21, Escala §8); las cuotas de hoy son de coordinación (ES-05) |
+| Regla 7 (ES-13) | Antes de abrir Cloud a gente de fuera: prueba de carga con 1.000 usuarios sintéticos (k6) en un proyecto de ensayo y monitorización con alertas. Criterio de salida de K1 |
+
+**Lo que no cambia:** D-07 (la marca se quema en el escritorio; ahora la rendition se sube al almacenamiento del
+cliente), D-08, D-16 y C2–C6 (Drive del usuario: es el firmante A), y P1 (`protection/` ya renderiza en local).
+
