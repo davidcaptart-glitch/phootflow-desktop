@@ -258,6 +258,8 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   actualizar, renombrar, borrar). Las dos van en subcarpetas: quien recorre `studio/*.json` solo ve fotos.
   Acciones (S11, `tests/test_studio_actions.py`): `actions/studio.py` (33, con las teclas de antes) y `studio_actions`
   (`handlers`, `RecipeHistory`, `attach` en `StudioView.__init__`): Ctrl+K, recetas de Academy y «Hazlo por mí».
+  Memoria al exportar (S12): `python tools/medir_exportar_studio.py --mp 12 26 --x2 3 6` (cada caso en su proceso,
+  pico de Windows); ≈ 250 B por píxel de la foto al exportar ×1.
   Máscaras (`masks.py`): zonas en `m["parts"]` de cualquier tipo que suman, restan o intersecan (`build` combina,
   `build_one` una zona), `invert` por zona e `invert_all` para la máscara; color dentro de la máscara (HSL por
   colores, gradación por tonos, presencia y curva tonal); guías sobre el lienzo (`_paint_gizmo`: líneas de la lineal,
