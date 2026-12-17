@@ -95,5 +95,51 @@ class TestRules(unittest.TestCase):
         self.assertFalse(st.auto_enhance)
 
 
+class TestUndereye(unittest.TestCase):
+    """E6: ojeras del retoque de retratos en lote como regla de sesión."""
+
+    def setUp(self):
+        import edits_engine as EE
+        self.EE, self.calls = EE, []
+        self._orig = (EE.auto_portrait, EE.apply_skin, EE.apply_portrait)
+        EE.auto_portrait = lambda img, key="": (self.calls.append(("auto", None)), img)[1]
+        EE.apply_skin = lambda img, lay, key="": img
+        EE.apply_portrait = lambda img, lay, key="": (self.calls.append(("portrait", lay["undereye"])), img)[1]
+
+    def tearDown(self):
+        self.EE.auto_portrait, self.EE.apply_skin, self.EE.apply_portrait = self._orig
+
+    def run_fx(self, level):
+        import numpy as np
+        ph = photo(faces=1, face_boxes=[(0.3, 0.2, 0.5, 0.5, 0.0)])
+        st = E.Settings(portrait=True) if level is None else E.Settings(portrait=True, undereye=level)
+        self.calls.clear()
+        E.portrait_fx(np.zeros((8, 8, 3), np.float32), ph, st)
+        return list(self.calls)
+
+    def test_default_is_what_events_did(self):
+        self.assertEqual(E.Settings().undereye, E.UNDEREYE_DEFAULT)
+        self.assertEqual(E.UNDEREYE_LEVELS[E.UNDEREYE_DEFAULT], self.EE.PORTRAIT_DEFAULTS["undereye"])
+        self.assertEqual(self.run_fx(None), [("auto", None)])        # sin cambiar nada: auto_portrait tal cual
+        self.assertEqual(self.run_fx("Normal"), [("auto", None)])
+
+    def test_levels_reach_the_portrait_layer(self):
+        self.assertEqual(self.run_fx("No"), [("portrait", 0)])
+        self.assertEqual(self.run_fx("Fuerte"), [("portrait", E.UNDEREYE_LEVELS["Fuerte"])])
+        self.assertEqual(self.run_fx("raro"), [("auto", None)])     # desconocido = el de siempre
+
+    def test_without_portrait_nothing(self):
+        import numpy as np
+        st = E.Settings(portrait=False, undereye="Fuerte")
+        E.portrait_fx(np.zeros((8, 8, 3), np.float32), photo(faces=1), st)
+        self.assertEqual(self.calls, [])
+
+    def test_saved_and_summarised(self):
+        self.assertIn("undereye", SP.KEYS)
+        self.assertIn("ojeras: fuerte", SS.summary({"portrait": True, "undereye": "Fuerte"}))
+        self.assertNotIn("ojeras", SS.summary({"portrait": True, "undereye": "Normal"}))
+        self.assertNotIn("ojeras", SS.summary({"portrait": False, "undereye": "Fuerte"}))
+
+
 if __name__ == "__main__":
     unittest.main()

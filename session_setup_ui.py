@@ -138,6 +138,7 @@ class SessionSetupDialog(QDialog):
         self.v.setdefault("crop", True)
         self.v.setdefault("enhance", False)
         self.v.setdefault("portrait", False)
+        self.v.setdefault("undereye", E.UNDEREYE_DEFAULT)
         self.preset_name = getattr(main, "preset_name", "") or ""
         self.clouds = clouds or []
         self._busy = False
@@ -344,6 +345,10 @@ class SessionSetupDialog(QDialog):
                          "Enfoca y limpia las fotos blandas, con ruido o caras poco nítidas que lo piden "
                          "(lento: ≈1 min por foto)."),
         ], 8))
+        v.addWidget(_meta("Ojeras en los retratos retocados (aclara y empareja con el pómulo la media luna bajo el ojo)"))
+        self.choices["undereye"] = ChipChoice([(k, k) for k in E.UNDEREYE_LEVELS],
+                                              lambda val: self._set("undereye", val))
+        v.addWidget(self.choices["undereye"])
         v.addWidget(_meta("Desenfocar el fondo (solo retratos y parejas; el sujeto queda nítido)"))
         import bokeh as BK
         self.choices["bokeh"] = ChipChoice([("", "No")] + [(lv, f"{lv} ≈{BK.LEVEL_FSTOP[lv]}") for lv in BK.LEVELS],
@@ -509,6 +514,7 @@ class SessionSetupDialog(QDialog):
             for k, ch in self.choices.items():
                 ch.set(self.v.get(k, ""))
             self.choices["bw_style"].setEnabled(bool(self.v.get("bw")))
+            self.choices["undereye"].setEnabled(bool(self.v.get("portrait")))
             ratios = self.v.get("ratios") or []
             for r, b in self.ratio_chips.items():
                 b.setChecked(bool(self.v.get("orig")) if r == "orig" else r in ratios)

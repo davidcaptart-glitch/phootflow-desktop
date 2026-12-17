@@ -98,7 +98,9 @@ def summary(v: dict) -> str:
     bits = []
     bits.append("recorte inteligente" if v.get("crop", True) else "sin recorte")
     if v.get("portrait"):
-        bits.append("retratos retocados")
+        import engine as E
+        ue = v.get("undereye") or E.UNDEREYE_DEFAULT
+        bits.append("retratos retocados" + ("" if ue == E.UNDEREYE_DEFAULT else f" (ojeras: {ue.lower()})"))
     if v.get("enhance"):
         bits.append("mejorar con IA")
     if v.get("bokeh"):

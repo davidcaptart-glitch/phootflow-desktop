@@ -1085,6 +1085,7 @@ class Main(QMainWindow):
                                      "y ojos, en todos los formatos y en B/N. En la revisión se quita o se pone\n"
                                      "foto a foto.")
         self.c_portrait.setChecked(True)
+        self.undereye = E.UNDEREYE_DEFAULT  # ojeras de ese retoque (lo elige «¿Cómo editar esta sesión?»)
         self.c_faces = UI.as_chip(QCheckBox("Reconocer caras (Personas)"), "eyes",
                                   "Agrupa las caras de la sesión por persona y recuerda a las que nombras en\n"
                                   "otras sesiones. Son datos biométricos: apagado por defecto en todo PhootFlow.\n"
@@ -1673,7 +1674,7 @@ class Main(QMainWindow):
             write_xmp=self.c_xmp.isChecked(), workers=self.workers.value(), bw=self.c_bw.isChecked(),
             bw_style=self.bw_style_cb.currentText(), look=self.look_cb.currentText(),
             bokeh=self.bokeh_cb.currentData() or "", portrait=self.c_portrait.isChecked(),
-            smart_crop=self.c_crop.isChecked(), auto_enhance=self.c_enh.isChecked(),
+            undereye=self.undereye, smart_crop=self.c_crop.isChecked(), auto_enhance=self.c_enh.isChecked(),
             cache_dir=os.path.join(work_dir(self.out_dir()), "previas"), resume=True)
 
     # ---------------------------------------------------- ajustes guardados
@@ -1693,6 +1694,7 @@ class Main(QMainWindow):
             "trash_orig": self.c_trash.isChecked(), "del_disc": self.c_del_disc.isChecked(),
             "cloud": self.cloud.currentIndex(), "cloud_folder": self.cloud_folder.text(),
             "up_orig": self.c_up_orig.isChecked(), "portrait": self.c_portrait.isChecked(),
+            "undereye": self.undereye,
             "lut": self.lut_cb.currentData() or "", "lutk": self.lut_k.value(),
             "cam_prof": self.camera_profile(), "bokeh": self.bokeh_cb.currentData() or "",
             "crop": self.c_crop.isChecked(), "enhance": self.c_enh.isChecked()}
@@ -1714,6 +1716,8 @@ class Main(QMainWindow):
         for k, w_ in checks.items():
             if k in d:
                 w_.setChecked(bool(d[k]))
+        if d.get("undereye") in E.UNDEREYE_LEVELS:
+            self.undereye = d["undereye"]
         if "ratios" in d:
             for k, c in self.ratio_cb.items():
                 c.setChecked(k in d["ratios"])

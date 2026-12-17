@@ -23,7 +23,7 @@ OWN = "Los de esta sesión"         # opción de «Abrir carpeta»: los que guar
 KEYS = ("style", "look", "nr", "evc", "straight", "uniform", "cam", "focus", "exp", "dup", "eyes", "sens",
         "ratios", "sizes", "orig", "bw", "bw_style", "quality", "workers", "review", "move", "exif", "xmp",
         "zip", "trash_orig", "del_disc", "cloud", "cloud_folder", "up_orig", "lut", "lutk", "cam_prof",
-        "portrait", "bokeh")
+        "portrait", "bokeh", "undereye")
 
 BUILTIN: dict[str, dict] = {
     "Boda": {

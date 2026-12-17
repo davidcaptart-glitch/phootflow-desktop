@@ -181,6 +181,7 @@ class Settings:
     camera_profile: str = dcp.AUTO  # perfil DCP de los RAW (AUTO = el estilo de la cámara; NONE = LibRaw)
     bokeh: str = ""         # desenfocar fondo en las fotos con sujeto claro (bokeh.LEVELS; "" = no)
     portrait: bool = False  # «Retocar retratos»: piel, volumen, ojeras, dientes y ojos en las de caras grandes
+    undereye: str = "Normal"  # ojeras de ese retoque (UNDEREYE_LEVELS)
     smart_crop: bool = True     # la entrega con el recorte inteligente (False: con la proporción de la cámara)
     auto_enhance: bool = False  # «Mejorar con IA» en las que lo sugieren, sin esperar a la revisión
 
@@ -1953,6 +1954,10 @@ def blur_fx(img: np.ndarray, ph: Photo, st: Settings) -> np.ndarray:
 
 RETOUCH_NONE, RETOUCH_ON = "no", "si"
 PORTRAIT_MIN_FACE = 0.05  # ancho de la cara más grande (fracción del ancho) para que se note el retoque
+# ojeras del retoque de retratos en lote (regulador «Ojeras» de la capa `portrait` de Edits); «Normal» = el de
+# Edits (30), lo que hacía Events antes de poder elegirlo
+UNDEREYE_LEVELS = {"No": 0, "Suave": 20, "Normal": 30, "Fuerte": 50}
+UNDEREYE_DEFAULT = "Normal"
 
 
 def photo_retouch(ph: Photo, st: Settings) -> bool:
@@ -1972,7 +1977,13 @@ def portrait_fx(img: np.ndarray, ph: Photo, st: Settings, key: str = "") -> np.n
         return img
     try:
         import edits_engine as EE
-        return EE.auto_portrait(img, key or ph.path + "#events")
+        key = key or ph.path + "#events"
+        amount = UNDEREYE_LEVELS.get(st.undereye, UNDEREYE_LEVELS[UNDEREYE_DEFAULT])
+        if amount == EE.PORTRAIT_DEFAULTS["undereye"]:
+            return EE.auto_portrait(img, key)
+        # lo mismo que auto_portrait con otras ojeras
+        img = EE.apply_skin(np.ascontiguousarray(img, dtype=np.float32), EE.new_layer("skin", **EE.AUTO_SKIN), key)
+        return EE.apply_portrait(img, EE.new_layer("portrait", undereye=amount), key)
     except Exception as e:  # sin el retoque antes que sin la foto
         print("portrait_fx:", type(e).__name__, e)
         return img
