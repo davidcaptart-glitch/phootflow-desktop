@@ -28,8 +28,9 @@ import theme as T
 
 tr = SL.tr
 ENVS = ("events", "studio", "edits", "graphics", "vector", "flow", "fashion")
+CHOICES = ENVS + ("library",)            # lo que se puede poner en un panel (LIBRARY = destino especial, SV.SPECIAL)
 NAMES = {"events": "Events", "studio": "Studio", "edits": "Edits", "graphics": "Graphics", "vector": "Vector",
-         "flow": "Flow", "fashion": "Fashion"}
+         "flow": "Flow", "fashion": "Fashion", "library": "Library"}
 KEY = "views/state"
 UI_MODE = {"one": "one", "split": "split", "four": "quad", "quad": "quad"}   # botones de SessionTabs → shell_views
 
@@ -57,8 +58,29 @@ QPushButton#exportRow:disabled {{ color: {T.FAINT}; }}
 """
 
 
-def _views(shell) -> dict:
-    return {e: getattr(shell, e) for e in ENVS if getattr(shell, e, None) is not None}
+def _views(shell, create: str = "") -> dict:
+    """Las vistas que pueden ir en un panel: los módulos y, si existe (o se pide con `create`), LIBRARY."""
+    out = {e: getattr(shell, e) for e in ENVS if getattr(shell, e, None) is not None}
+    scr = getattr(shell, "library_screen", None)
+    if scr is None and create == "library":
+        import shell_wiring as SW
+        scr = SW.library_screen(shell)
+    if scr is not None:
+        out["library"] = scr
+    return out
+
+
+def _icon(env: str, size: int):
+    if env in BI.ACCENT:
+        return BI.qicon(env, size)
+    import icons as I
+    return I.icon(env, size)
+
+
+def _pixmap(env: str, size: int):
+    if env in BI.ACCENT:
+        return BI.pixmap(env, size)
+    return _icon(env, size).pixmap(size, size)
 
 
 def exporters(shell) -> dict:
@@ -81,6 +103,9 @@ def exporters(shell) -> dict:
 
 def doc_text(shell, env: str) -> str:
     """Lo que tiene abierto ese módulo, para la cabecera del panel (la pestaña del documento si la hay)."""
+    if env == "library":
+        t = getattr(getattr(shell, "library_screen", None), "pf_tab_title", "") or ""
+        return t.split(" · ", 1)[1] if " · " in t else ""
     tab = getattr(getattr(shell, "tabs", None), "tabs", {}).get(env)
     for attr in ("title", "doc_title"):
         lb = getattr(tab, attr, None)
@@ -137,6 +162,7 @@ class PaneFrame(QFrame):
         v.addLayout(self.body, 1)
         self.empty = self._empty_view()
         self.body.addWidget(self.empty)
+        self.setAcceptDrops(True)          # soltar aquí lo arrastrado desde LIBRARY = abrirlo en este panel
 
     def _empty_view(self) -> QWidget:
         w = QWidget()
@@ -148,10 +174,10 @@ class PaneFrame(QFrame):
         lb.setAlignment(Qt.AlignCenter)
         g.addWidget(lb)
         self.pick_buttons = {}
-        for env in ENVS:
+        for env in CHOICES:
             b = QPushButton(NAMES[env])
             b.setObjectName("panePick")
-            b.setIcon(BI.qicon(env, 18))
+            b.setIcon(_icon(env, 18))
             b.setFixedWidth(200)
             b.setCursor(Qt.PointingHandCursor)
             b.clicked.connect(lambda _=False, e=env: self.pick.emit(self.index, e))
@@ -159,10 +185,30 @@ class PaneFrame(QFrame):
             self.pick_buttons[env] = b
         return w
 
+    @staticmethod
+    def _library_rows(e) -> list:
+        from library import link as LK
+        md = e.mimeData()
+        return LK.read_payload(bytes(md.data(LK.MIME))) if md is not None and md.hasFormat(LK.MIME) else []
+
+    def dragEnterEvent(self, e):
+        if self._library_rows(e):
+            e.acceptProposedAction()
+
+    def dragMoveEvent(self, e):
+        if self._library_rows(e):
+            e.acceptProposedAction()
+
+    def dropEvent(self, e):
+        rows = self._library_rows(e)
+        if rows and self.env != "library":
+            e.acceptProposedAction()
+            self.host.open_here(self.index, rows[0])
+
     def _fill_menu(self) -> None:
         self.menu.clear()
-        for env in ENVS:
-            a = self.menu.addAction(BI.qicon(env, 16), NAMES[env], lambda e=env: self.pick.emit(self.index, e))
+        for env in CHOICES:
+            a = self.menu.addAction(_icon(env, 16), NAMES[env], lambda e=env: self.pick.emit(self.index, e))
             a.setEnabled(self.host.can_use(env))
             a.setCheckable(True)
             a.setChecked(env == self.env)
@@ -185,7 +231,7 @@ class PaneFrame(QFrame):
 
     def refresh(self) -> None:
         if self.env:
-            self.icon.setPixmap(BI.pixmap(self.env, 18))
+            self.icon.setPixmap(_pixmap(self.env, 18))
             self.name.setText(NAMES[self.env])
             d = doc_text(self.host.shell, self.env)
             self.doc.setText(f"· {d}" if d else "")
@@ -216,9 +262,13 @@ class PaneHost(QWidget):
         self.lay.setContentsMargins(0, 0, 0, 0)
         self.split: QSplitter | None = None
         self._busy = False
+        self.last = None               # el último panel enfocado que no es LIBRARY (adonde va lo que se abre en ella)
+        self.pending = None            # panel elegido al soltar desde LIBRARY
 
     # -------------------------------------------------------------- consultas
     def can_use(self, env: str) -> bool:
+        if env in SV.SPECIAL:
+            return True                 # sin puerta: lo que se abre desde ella pasa por la del Shell
         fn = getattr(self.shell, "_can_enter", None)
         return bool(fn(env, True)) if callable(fn) else True
 
@@ -235,12 +285,16 @@ class PaneHost(QWidget):
     def mode(self) -> str:
         return self.state["mode"]
 
+    def active_env(self) -> str:
+        a = self.state["active"]
+        return self.frames[a].env if 0 <= a < len(self.frames) else ""
+
     # -------------------------------------------------------------- construir
     def build(self, state: dict) -> None:
         """Monta los paneles del estado: saca de `shell.stack` las vistas que van en un panel."""
         self.release()
         self.state = state
-        views = _views(self.shell)
+        views = _views(self.shell, "library" if any(p["env"] == "library" for p in state["panes"]) else "")
         n = SV.COUNT[state["mode"]]
         self.frames = [PaneFrame(i, self) for i in range(n)]
         for f in self.frames:
@@ -312,7 +366,7 @@ class PaneHost(QWidget):
         if not self.can_use(env):
             self.shell._can_enter(env)          # dice por qué
             return
-        views = _views(self.shell)
+        views = _views(self.shell, env)
         w = views.get(env)
         if w is None:
             return
@@ -343,7 +397,16 @@ class PaneHost(QWidget):
         self.state = SV.set_active(self.state, index)
         self._paint_active()
         env = self.frames[index].env
-        if env and env != getattr(self.shell, "env", ""):
+        if env and env not in SV.SPECIAL:
+            self.last = index
+        if env == "library":
+            self._busy = True
+            try:
+                import shell_wiring as SW
+                SW.show_library(self.shell)
+            finally:
+                self._busy = False
+        elif env and (env != getattr(self.shell, "env", "") or self._screen_shown()):
             self._busy = True
             try:
                 self.shell.switch(env, quiet=True)
@@ -351,9 +414,34 @@ class PaneHost(QWidget):
                 self._busy = False
         self.save()
 
+    def _screen_shown(self) -> bool:
+        """¿Se veía LIBRARY (activa) en vez del módulo? Entonces hay que volver a él aunque sea el mismo."""
+        rail = getattr(self.shell, "rail", None)
+        return bool(rail is not None and rail.b_library.property("active"))
+
     def follow(self, env: str) -> None:
         """El Shell cambió de módulo (carril, Ctrl+K…): si está en un panel, ese panel pasa a ser el activo; si no,
-        entra en el panel activo."""
+        entra en el panel activo. Lo que se abre desde LIBRARY va a otro panel (`SV.target_from`) o al que se soltó."""
+        if self.pending is not None and env not in SV.SPECIAL:
+            i, self.pending = self.pending, None
+            if not self._busy:
+                self._busy = True
+                try:
+                    self.put(i, env)
+                finally:
+                    self._busy = False
+            return
+        a = self.state["active"]
+        if env not in SV.SPECIAL and 0 <= a < len(self.frames) and self.frames[a].env in SV.SPECIAL and \
+                not any(f.env == env for f in self.frames):
+            st, i = SV.target_from(self.state, a, self.last)
+            if not self._busy:
+                self._busy = True
+                try:
+                    self.put(i, env)
+                finally:
+                    self._busy = False
+            return
         for f in self.frames:
             if f.env == env:
                 self.state = SV.set_active(self.state, f.index)
@@ -366,6 +454,18 @@ class PaneHost(QWidget):
                 self.put(self.state["active"], env)
             finally:
                 self._busy = False
+
+    def open_here(self, index: int, row: dict) -> None:
+        """Lo soltado desde LIBRARY se abre en este panel (por la puerta de siempre: LIBRARY y `Shell.open_in`)."""
+        self.pending = index
+        scr = getattr(self.shell, "library_screen", None)
+        try:
+            if scr is not None and hasattr(scr, "open_asset"):
+                scr.open_asset(row["id"])
+            elif hasattr(self.shell, "open_in"):
+                self.shell.open_in(None, row["path"])
+        finally:
+            self.pending = None
 
     def _paint_active(self) -> None:
         for f in self.frames:
@@ -530,15 +630,23 @@ class Panes:
         cur = getattr(self.shell, "env", "events")
         if mode == "one":
             if st.indexOf(self.host) >= 0:
+                lib = self.host.active_env() == "library"
                 self.host.release()
                 st.removeWidget(self.host)
                 self.host.state = SV.set_mode(self.host.state, "one")
                 self.host.save()
-                self.shell.switch(cur if cur in ENVS else "events", quiet=True)
+                if lib:
+                    import shell_wiring as SW
+                    SW.show_library(self.shell)
+                else:
+                    self.shell.switch(cur if cur in ENVS else "events", quiet=True)
             self.panel.hide()
         else:
             base = self.host.state
-            if not any(p["env"] == cur for p in base["panes"]) and cur in ENVS:
+            scr = getattr(self.shell, "library_screen", None)
+            if scr is not None and st.currentWidget() is scr:      # se veía LIBRARY: va al panel activo
+                cur = "library"
+            if not any(p["env"] == cur for p in base["panes"]) and cur in CHOICES:
                 base = SV.open_in(base, base["active"], cur)
             state = SV.set_mode(base, mode)
             state = self._fill_new(state)
@@ -583,7 +691,7 @@ class Panes:
             self.host.follow(env)
             self._real_set(self.host)
             return
-        if self.shell.stack.indexOf(self.host) >= 0 and w in _views(self.shell).values():
+        if self.shell.stack.indexOf(self.host) >= 0 and self.active() and w in _views(self.shell).values():
             self.host.follow(next(e for e, v in _views(self.shell).items() if v is w))
             self._real_set(self.host)
             return
@@ -592,6 +700,10 @@ class Panes:
     # -------------------------------------------------------------- exportar
     def plan(self, folder: str = "") -> list:
         state = self.host.state if self.active() else SV.new(getattr(self.shell, "env", "events"))
+        panes = [p for p in state["panes"] if p["env"] not in SV.SPECIAL]   # LIBRARY no exporta: lo de los módulos
+        if not panes:
+            return []
+        state = dict(state, panes=panes, active=0)
         return EV.plan(state, exporters(self.shell), folder or self._default_folder())
 
     def _default_folder(self) -> str:

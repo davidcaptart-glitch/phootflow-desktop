@@ -252,19 +252,9 @@ def _fill_window_extras(shell, menu) -> None:
 def show_library(shell, ref=None) -> bool:
     """Library como pantalla del Shell (propuesta C aprobada): sustituye la zona de trabajo, con su pestaña
     «Library · <entidad>» y el botón del carril marcado. Se crea la primera vez; False si no se puede."""
-    scr = getattr(shell, "library_screen", None)
+    scr = library_screen(shell)
     if scr is None:
-        try:
-            import library_ui as LU
-            scr = LU.LibraryScreen(LU._cfg_dir(shell), shell)
-        except Exception:
-            return False
-        shell.library_screen = scr
-        shell.stack.addWidget(scr)
-        scr.titleChanged.connect(lambda t: _library_tab(shell, t))
-        app = QApplication.instance()
-        if app is not None:
-            app.aboutToQuit.connect(scr.shutdown)   # para el hilo de miniaturas y cierra el catálogo
+        return False
     shell.stack.setCurrentWidget(scr)
     if ref is not None:
         scr.show_entity(ref)
@@ -280,11 +270,36 @@ def show_library(shell, ref=None) -> bool:
     return True
 
 
+def library_screen(shell):
+    """La única pantalla de Library del Shell (`shell.library_screen`), creada la primera vez; None si no se puede.
+    Vive en `shell.stack` o en un panel de la vista Dividida/Cuatro (`shell_panes`), nunca en dos sitios."""
+    scr = getattr(shell, "library_screen", None)
+    if scr is None:
+        try:
+            import library_ui as LU
+            scr = LU.LibraryScreen(LU._cfg_dir(shell), shell)
+        except Exception:
+            return None
+        shell.library_screen = scr
+        shell.stack.addWidget(scr)
+        scr.titleChanged.connect(lambda t: _library_tab(shell, t))
+        app = QApplication.instance()
+        if app is not None:
+            app.aboutToQuit.connect(scr.shutdown)   # para el hilo de miniaturas y cierra el catálogo
+    return scr
+
+
 def _library_tab(shell, title: str) -> None:
     scr = getattr(shell, "library_screen", None)
     if scr is not None:
         scr.pf_tab_title = title
-    if scr is None or shell.stack.currentWidget() is not scr or not hasattr(shell, "tabs"):
+    panes = getattr(shell, "panes", None)
+    if panes is not None and scr is not None and panes.host.holds(scr):
+        panes.host.refresh()                        # en un panel: su cabecera dice la entidad
+    shown = scr is not None and (shell.stack.currentWidget() is scr or
+                                 (panes is not None and panes.host.holds(scr) and
+                                  panes.host.active_env() == "library"))
+    if not shown or not hasattr(shell, "tabs"):
         return
     import icons as I
     shell.tabs.show_screen("library", title or "Library", I.icon("library", 18).pixmap(18, 18))

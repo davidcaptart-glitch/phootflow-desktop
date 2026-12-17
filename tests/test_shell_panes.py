@@ -68,6 +68,50 @@ class TestPanes(unittest.TestCase):
             self.assertGreaterEqual(sh.stack.indexOf(getattr(sh, env)), 0, env)
         self.assertIs(sh.stack.currentWidget(), getattr(sh, sh.env))
 
+    def test_library_en_un_panel(self):
+        import shell_wiring as SW
+        sh, p = self.sh, self.p
+        p.set_mode("split")
+        p.host.put(1, "library")
+        scr = sh.library_screen
+        self.assertIs(p.host.frames[1].widget, scr)
+        self.assertEqual(sh.stack.indexOf(scr), -1)              # una sola: vive en el panel
+        self.assertEqual(p.host.state["panes"][1]["env"], "library")
+        # pedirla desde el carril con Library en un panel la activa allí, no crea otra
+        SW.show_library(sh)
+        self.assertEqual(p.host.state["active"], 1)
+        self.assertIs(sh.stack.currentWidget(), p.host)
+        # lo que se abre desde ella va al otro panel; nunca la sustituye
+        other = p.host.frames[0].env
+        target = "vector" if other != "vector" else "flow"
+        sh.switch(target, quiet=True)
+        self.assertEqual(p.host.frames[0].env, target)
+        self.assertEqual(p.host.frames[1].env, "library")
+        # soltar desde LIBRARY en un panel lo abre en ese panel
+        calls = []
+        orig = scr.open_asset
+
+        def fake_open(aid):
+            calls.append(aid)
+            sh.switch("graphics", quiet=True)
+        scr.open_asset = fake_open
+        try:
+            p.host.open_here(0, {"id": "x", "path": "C:/no.json"})
+        finally:
+            scr.open_asset = orig
+        self.assertEqual(calls, ["x"])
+        self.assertEqual(p.host.frames[0].env, "graphics")
+        # el exportar no cuenta LIBRARY
+        self.assertEqual([t.env for t in p.plan(tempfile.mkdtemp())], ["graphics"])
+        # volver a Una con Library activa: Library a pantalla completa, de vuelta en el stack
+        p.host.activate(1)
+        p.set_mode("one")
+        self.assertIs(sh.stack.currentWidget(), scr)
+        self.assertGreaterEqual(sh.stack.indexOf(scr), 0)
+        # y de Una (viendo Library) a Dividida: Library entra en un panel
+        p.set_mode("split")
+        self.assertIn("library", [f.env for f in p.host.frames])
+
     def test_cuatro(self):
         self.sh.tabs.view_buttons["four"].click()
         envs = [f.env for f in self.p.host.frames]

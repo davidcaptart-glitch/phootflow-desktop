@@ -96,6 +96,26 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   distribución objetivo). Estilos en `%APPDATA%\PhootFlow\estilos\*.json`.
 - `app.py` — ventana `Main` (barra lateral + rejilla con `ThumbDelegate` + vista previa), `Worker`
   (`analyze`/`export`/`auto`/`people`/`faces`), `LearnDialog`, banner de actualización, `selftest()`.
+  Estilo común nuevo (maquetas aprobadas en el lienzo «PhootFlow · Estilo común por módulos», al estilo Affinity;
+  se implanta por fases). Fase 1 hecha: carril a la izquierda del `Shell` (`shell_rail.ModuleRail`: la P real
+  `assets/mark.png`, los 7 módulos con su logo, Academy, línea y Exportar con el degradado; `env_btn` son sus
+  botones, `locked` los pinta en gris) y logos de los módulos en `brand_icons.py` (familia C: degradado propio
+  `GRADIENT` + pictograma blanco + muesca de la P; `ACCENT` = tonos de interfaz; `svg`/`pixmap`/`qicon`). Al abrir:
+  la pantalla de ⚙ › «Pantalla al abrir PhootFlow» (`start_env` en QSettings), si no la última (`env`), si no la
+  primera de la licencia (`Shell._start_env`; el selftest pone `Shell.remember_start = False`). Exportar del carril
+  = el exportar de cada módulo (`Shell.export_current`). Pruebas en `tests/test_shell_rail.py`.
+  Fase 2 hecha (`shell_wiring.py` engancha; app.py solo llama a `install`/`place_header`/`add_spaces_screen`/
+  `on_switch`/`on_folder`/`fill_space_menu`): `shell_bars.MenuStrip` (Archivo, Ver, Espacios, Ayuda; Ratón/Lápiz/
+  Táctil `InputMode` → `input_mode` en QSettings, `input_mode_qss` agranda lo que se pulsa) y `SessionTabs` (píldora
+  de la sesión + una pestaña por módulo usado con el nombre de lo abierto y el recorrido Events › Studio…). Espacios
+  (aprobado «B · Selector arriba» + «C · Pantalla»): selector arriba a la derecha (`ws_btn`, `shell_spaces.fill_menu`:
+  sin espacio, fijados, por oficio, «Ver todos los espacios…») y `shell_spaces.SpacesScreen` (todo el catálogo:
+  disponible / candado con el motivo / próximamente; fijar → `ws_pins`). Logos de los espacios en `brand_icons`
+  (familia aprobada C: círculo con su degradado `SPACE_GRADIENT` + pictograma y el logo del módulo `SPACE_BASE` en la
+  esquina; `svg("tattoo")`); un workspace nuevo necesita su entrada ahí (lo comprueba `tests/test_shell_bars.py`).
+  Hecho también: Academy «A · Escaparate» (`academy/ui/library.py`), vistas Una/Dividida/Cuatro y «Exportar lo que
+  ves» (`shell_panes.py`, con LIBRARY como panel) y la distribución aprobada de cada módulo (`*_layout.py`).
+  Pendiente, con maquetas antes: varias pantallas y paneles plegables en Events, Studio, Edits y Vector.
 - `people.py` (sin Qt) / `people_ui.py` — **Personas** de Events. **Biometría: apagada por defecto en todo
   PhootFlow** (`E.FACES["enabled"]`, `E.faces_enabled`/`enable_faces`; ajuste del equipo `privacy/faces` en
   QSettings, chip «Reconocer caras (Personas)» en ⚙ › Privacidad, `Main.set_faces` pide confirmación al
@@ -136,6 +156,10 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   panel con `export_visible.plan`; sin exportador común abre el exportar de su módulo; «Todo lo que ves a una
   carpeta…» con `run` en un hilo). Exportadores: `shell_panes.exporters` (Events y el `visible_exporter()` que traiga
   una vista). Lo instala `shell_wiring._install_panes`. Pruebas en `tests/test_shell_panes.py`.
+  LIBRARY en un panel (P4): destino especial `shell_views.SPECIAL` (sin puerta, sin documento, en un solo panel:
+  pedirla en otro la mueve); una sola `shell.library_screen` (`shell_wiring.library_screen`); lo que se abre desde
+  ella va al último panel enfocado que no es ella (`target_from`; en Una, pasa a Dividida) y soltar desde LIBRARY
+  en un panel lo abre ahí (`PaneHost.open_here`, `library.link.MIME`). El exportar no la cuenta.
   Lo exportado se cuenta a LIBRARY (P6): `export_visible.note_exports(archivos, origen, módulo)` →
   `library.exports.record_export` (nunca falla); lo llaman `run`, Graphics, Vector, Studio, Edits, Fashion y Flow (`flow_extras.note_exports`).
 - `shell_open.py` — la puerta única del Shell (sin Qt; `Shell.open_in(destino, ref, desde, volver, init=)` la llama):

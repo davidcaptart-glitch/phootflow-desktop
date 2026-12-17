@@ -13,6 +13,9 @@ Reglas:
   que le siguen (de Cuatro a Una queda el activo).
 - Un panel muestra un entorno (`env`, de `derechos.ENVIRONMENTS`) o un workspace (`ws`, «ws:<id>»), con o sin
   documento. Abrir pasa por la misma puerta que el Shell (`workspaces.gate.target_access`) si se da `ent`.
+- Destinos especiales (`SPECIAL`: «library»): una pantalla del Shell en un panel. No pasan por la licencia (lo que
+  se abre desde ella sí, por `Shell.open_in`), nunca llevan documento ni cuentan como editables, están en un solo
+  panel (abrirla en otro la mueve) y lo que se abre desde ella va a otro panel (`target_from`).
 - Un mismo documento no puede estar en dos paneles **editables**: el segundo se abre de solo lectura o se rechaza
   (`ViewError`). `from_dict` arregla lo que llegue mal (entornos que ya no existen, duplicados) sin fallar.
 
@@ -30,6 +33,7 @@ COUNT = {"one": 1, "split": 2, "quad": 4}
 MODE_NAMES = {"one": "Una", "split": "Dividida", "quad": "Cuatro"}
 RATIO_MIN, RATIO_MAX = 0.15, 0.85
 DEFAULT_ENV = "events"
+SPECIAL = frozenset({"library"})
 
 
 class ViewError(ValueError):
@@ -44,6 +48,8 @@ def _norm_doc(doc) -> str | None:
 
 
 def pane(env: str = DEFAULT_ENV, doc: str | None = None, ws: str | None = None, readonly: bool = False) -> dict:
+    if env in SPECIAL:                      # una pantalla: sin documento, nunca editable ni de solo lectura
+        return {"env": env, "doc": None, "ws": None, "readonly": False}
     return {"env": env, "doc": doc or None, "ws": ws or None, "readonly": bool(readonly)}
 
 
@@ -72,6 +78,10 @@ def target_of(p: dict) -> str:
 
 def check_target(env: str, ws: str | None = None, ent=None) -> None:
     """¿Existe (y, con `ent`, deja la licencia entrar)? Si no, `ViewError` con el motivo de la puerta."""
+    if env in SPECIAL:
+        if ws is not None:
+            raise ViewError(f"«{env}» no lleva espacio.")
+        return                              # sin puerta: lo que se abre desde ahí pasa por la del Shell
     if env not in D.ENVIRONMENTS:
         raise ViewError(f"No existe el entorno «{env}».")
     if ws is not None:
@@ -93,7 +103,7 @@ def editable_elsewhere(state: dict, doc: str | None, but: int | None = None) -> 
     if d is None:
         return None
     for i, p in enumerate(state["panes"]):
-        if i != but and not p.get("readonly") and _norm_doc(p.get("doc")) == d:
+        if i != but and p.get("env") not in SPECIAL and not p.get("readonly") and _norm_doc(p.get("doc")) == d:
             return i
     return None
 
@@ -110,6 +120,13 @@ def open_in(state: dict, index: int | None, env: str, doc: str | None = None, ws
     if not 0 <= i < len(st["panes"]):
         raise ViewError(f"No hay panel {i + 1} en la vista {MODE_NAMES[st['mode']]}.")
     check_target(env, ws, ent)
+    if env in SPECIAL:                      # en un solo panel: si ya estaba en otro, se mueve (lo de aquí pasa allí)
+        j = next((k for k, p in enumerate(st["panes"]) if k != i and p.get("env") == env), None)
+        if j is not None:
+            st["panes"][j] = st["panes"][i]
+        st["panes"][i] = pane(env)
+        st["active"] = i
+        return st
     other = editable_elsewhere(st, doc, but=i)
     if other is not None and not readonly:
         if not allow_readonly:
@@ -138,6 +155,8 @@ def set_mode(state: dict, mode: str) -> dict:
         st["active"] = 0
     else:
         base = panes[a] if panes else pane()
+        if base["env"] in SPECIAL:          # una pantalla especial no se repite: los nuevos, el de siempre
+            base = pane(DEFAULT_ENV)
         while len(st["panes"]) < n:
             st["panes"].append(pane(base["env"], ws=base.get("ws")))
     st["mode"] = mode
@@ -195,11 +214,39 @@ def _fix_editable(st: dict) -> dict:
     for i in [st["active"]] + [k for k in range(len(st["panes"])) if k != st["active"]]:
         p = st["panes"][i]
         d = _norm_doc(p.get("doc"))
-        if d is None or p.get("readonly"):
+        if d is None or p.get("readonly") or p.get("env") in SPECIAL:
             continue
         if d in seen:
             p["readonly"] = True
         seen.add(d)
+    return st
+
+
+def target_from(state: dict, src: int, last: int | None = None) -> tuple[dict, int]:
+    """Dónde se abre lo que se pide desde el panel especial `src` (LIBRARY nunca se sustituye a sí misma):
+    `last` (el último enfocado) si es otro y no especial; si no, el primero que no es especial; si solo está ella
+    (Una), la vista pasa a Dividida con ella a la izquierda y el destino a la derecha. → (estado, índice)."""
+    st = copy.deepcopy(state)
+    n = len(st["panes"])
+    if last is not None and 0 <= last < n and last != src and st["panes"][last]["env"] not in SPECIAL:
+        return st, last
+    for i, p in enumerate(st["panes"]):
+        if i != src and p["env"] not in SPECIAL:
+            return st, i
+    if st["mode"] == "one":
+        st = set_mode(st, "split")      # ella a la izquierda y el destino al otro lado
+        return st, 1
+    i = next(k for k in range(n) if k != src)          # Cuatro, todo especial: imposible hoy, pero sin fallar
+    return st, i
+
+
+def _dedupe_special(st: dict) -> dict:
+    seen = set()
+    for i, p in enumerate(st["panes"]):
+        if p["env"] in SPECIAL:
+            if p["env"] in seen:
+                st["panes"][i] = pane(DEFAULT_ENV)
+            seen.add(p["env"])
     return st
 
 
@@ -248,7 +295,7 @@ def from_dict(d, ent=None) -> dict:
             st["panes"] = st["panes"][:2]
             st["active"] = min(st["active"], 1)
         st["ratios"] = _ratios(st["mode"], d.get("ratios"))
-    return _fix_editable(st)
+    return _fix_editable(_dedupe_special(st))
 
 
 def _fallback_env(ent) -> str:

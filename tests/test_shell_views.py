@@ -90,6 +90,32 @@ class ViewsTest(unittest.TestCase):
         dup = SV.from_dict({"mode": "split", "panes": [{"env": "vector", "doc": "a"}, {"env": "vector", "doc": "a"}]})
         self.assertEqual([p["readonly"] for p in dup["panes"]], [False, True])
 
+    def test_library_special(self):
+        ent = FakeEnt(["studio"])
+        s = SV.open_in(SV.set_mode(SV.new("studio"), "split"), 1, "library", doc="C:/x.jpg", ent=ent)
+        self.assertEqual(s["panes"][1], {"env": "library", "doc": None, "ws": None, "readonly": False})
+        with self.assertRaises(SV.ViewError):
+            SV.open_in(SV.new(), 0, "library", ws="ws:tattoo")
+        # nunca cuenta como editable: el mismo documento en dos paneles de módulo sigue la regla de siempre
+        self.assertIsNone(SV.editable_elsewhere(s, None))
+        # en un solo panel: pedirla en otro la mueve y lo de allí pasa a su antiguo sitio
+        m = SV.open_in(s, 0, "library")
+        self.assertEqual([p["env"] for p in m["panes"]], ["library", "studio"])
+        # al crecer no se repite
+        q = SV.set_mode(SV.set_active(m, 0), "quad")
+        self.assertEqual([p["env"] for p in q["panes"]].count("library"), 1)
+        # lo que se abre desde ella va a otro panel: el último enfocado, si no el primero que no es ella
+        self.assertEqual(SV.target_from(q, 0, last=2)[1], 2)
+        self.assertEqual(SV.target_from(q, 0, last=0)[1], 1)
+        one = SV.open_in(SV.new(), 0, "library")
+        st, i = SV.target_from(one, 0)
+        self.assertEqual((st["mode"], i, st["panes"][0]["env"]), ("split", 1, "library"))
+        self.assertNotEqual(st["panes"][1]["env"], "library")
+        # se guarda y se lee; dos Library guardadas por error → una
+        self.assertEqual(SV.from_dict(SV.to_dict(m)), m)
+        dup = SV.from_dict({"mode": "split", "panes": [{"env": "library"}, {"env": "library"}]})
+        self.assertEqual([p["env"] for p in dup["panes"]], ["library", SV.DEFAULT_ENV])
+
 
 if __name__ == "__main__":
     unittest.main()
