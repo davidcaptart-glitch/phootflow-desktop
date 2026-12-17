@@ -1,6 +1,6 @@
 # PHOOTFLOW · Registro de errores con envío a la nube y backoffice
 
-**Estado:** fase 1 (diseño), pendiente de la aprobación de David. Sin código todavía.
+**Estado:** diseño **aprobado por David el 17/12/2026** (ER-01…ER-11, §11). Fase 2 (capturador local) en curso.
 **Pedido por David (17/12/2026):** «tener un registro de los errores que surgen en la plataforma con los usuarios …
 que automáticamente nos enviara a la nube, a nuestro backoffice, los errores que tienen los usuarios para poderlos
 corregir en código en nuevas versiones».
@@ -361,7 +361,9 @@ Opciones:
 - La base jurídica del envío es el **consentimiento** (art. 6.1.a) y se puede retirar en cualquier momento; los datos
   van seudonimizados y minimizados (art. 5.1.c, art. 25). Es el mismo criterio que la biometría de Personas
   (apagada por defecto, se pide al encender).
-- **Una revisión legal breve** del texto antes de publicar (no soy abogado): ER-06.
+- Sin revisión legal (ER-06, decisión de David). El texto de §7.2–7.3 dice quién trata los datos (PhootFlow, de
+  David), para qué (corregir errores), con qué base (consentimiento, art. 6.1.a RGPD), cuánto tiempo (§8.4), que se
+  retira en ⚙ › Privacidad en un clic sin perder nada, y cómo ejercer acceso y supresión (id de informes, §7.4).
 
 ### 7.2 Texto en ⚙ › Privacidad (tarjeta «Informes de errores»)
 
@@ -716,6 +718,11 @@ versiones, nunca comentarios, rastro ni contexto. Se decide más adelante (ER-10
 ---
 
 ## 11. Decisiones para David
+
+**Respuestas de David (17/12/2026):** ER-01 C, aprobada · ER-02 aprobada · ER-03 «Sí, aparte» · ER-04 «Sí, código
+aleatorio» · ER-05 «Sí, sin organización» · ER-06 **«No hace falta»** revisión legal: el texto de §7 se redacta con
+cuidado (claro, concreto, fácil de retirar, conforme a RGPD/LOPDGDD) · ER-07 aprobada · ER-08 **sí** a la pestaña
+provisional (cada paso con su sí) · ER-09 aprobada · ER-10 «Más adelante» · ER-11 opción b, decidida con ES-22 (D-70).
 
 | Id | Pregunta | Opciones | Recomendación |
 |---|---|---|---|
