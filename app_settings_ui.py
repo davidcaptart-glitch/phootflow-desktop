@@ -19,8 +19,14 @@ from PySide6.QtWidgets import (QAbstractButton, QButtonGroup, QComboBox, QFileDi
                                QWidget)
 
 import app_settings as AS
+import theme as T
 
-PINK, VIOLET = "#F50D8A", "#7B2FF7"
+PINK, VIOLET = T.ACCENT, T.VIOLET
+WHITE = "#FFFFFF"
+# Sin token en theme.py todavía (los mismos tonos que el carril y las maquetas). Lista para la fase de temas:
+PANEL_DEEP, FIELD, EDGE, SELECTED = "#0B0E15", "#121622", "#2A3144", "#1A1F2D"
+EDGE_HI, EDGE_HOVER, TEXT_SOFT, DIM = "#34405A", "#3A4258", "#C3C7D3", "#5A6278"
+PINK_SOFT, VIOLET_SOFT = "#FF6BB0", "#B886FF"
 
 ICONS = {
     "general": '<path d="M3 10 12 3l9 7v10a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
@@ -46,7 +52,7 @@ ICONS = {
 }
 
 
-def svg_pixmap(name: str, size: int, color: str = "#AEB3C2") -> QPixmap:
+def svg_pixmap(name: str, size: int, color: str = T.ICON) -> QPixmap:
     from PySide6.QtSvg import QSvgRenderer
     body = ICONS.get(name, ICONS["gear"])
     data = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="{color}" '
@@ -60,72 +66,73 @@ def svg_pixmap(name: str, size: int, color: str = "#AEB3C2") -> QPixmap:
     return pm
 
 
-def gear_icon(size: int = 22, color: str = "#AEB3C2"):
+def gear_icon(size: int = 22, color: str = T.ICON):
     from PySide6.QtGui import QIcon
     ic = QIcon()
     ic.addPixmap(svg_pixmap("gear", size, color), QIcon.Normal, QIcon.Off)
-    ic.addPixmap(svg_pixmap("gear", size, "#FF6BB0"), QIcon.Normal, QIcon.On)
+    ic.addPixmap(svg_pixmap("gear", size, PINK_SOFT), QIcon.Normal, QIcon.On)
     return ic
 
 
 QSS = f"""
-QWidget#ajScreen {{ background: #07090F; }}
-QFrame#ajNav {{ background: #0B0E15; border-right: 1px solid #1F2534; }}
-QFrame#ajHelp {{ background: #0B0E15; border-left: 1px solid #1F2534; }}
-QFrame#ajSearch {{ background: #121622; border: 1px solid #2A3144; border-radius: 9px; }}
+QWidget#ajScreen {{ background: {T.CHROME}; }}
+QFrame#ajNav {{ background: {PANEL_DEEP}; border-right: 1px solid {T.LINE}; }}
+QFrame#ajHelp {{ background: {PANEL_DEEP}; border-left: 1px solid {T.LINE}; }}
+QFrame#ajSearch {{ background: {FIELD}; border: 1px solid {EDGE}; border-radius: 9px; }}
 QFrame#ajSearch[on="true"] {{ border-color: {PINK}; }}
-QFrame#ajSearch QLineEdit {{ background: transparent; border: 0; color: #FFFFFF; font-size: 12.5px; padding: 0; }}
-QToolButton#ajNavBtn {{ border: 0; border-radius: 8px; padding: 0 10px; color: #AEB3C2; font-size: 13px;
+QFrame#ajSearch QLineEdit {{ background: transparent; border: 0; color: {WHITE}; font-size: 12.5px; padding: 0; }}
+QToolButton#ajNavBtn {{ border: 0; border-radius: 8px; padding: 0 10px; color: {T.ICON}; font-size: 13px;
     text-align: left; min-height: 36px; max-height: 36px; }}
-QToolButton#ajNavBtn:hover {{ background: #121622; color: #FFFFFF; }}
-QToolButton#ajNavBtn:checked {{ background: #1A1F2D; color: #FFFFFF; border-left: 3px solid {PINK}; }}
-QToolButton#ajNavBtn[dim="true"] {{ color: #5A6278; }}
-QLabel#ajCount {{ background: #2A3144; color: #FFFFFF; font-size: 11px; border-radius: 8px; padding: 1px 7px; }}
-QLabel#ajH1 {{ color: #FFFFFF; font-size: 21px; font-weight: 700; }}
-QLabel#ajSub {{ color: #8A90A2; font-size: 12.5px; }}
-QLabel#ajLbl {{ color: #8A90A2; font-size: 10.5px; font-weight: 600; letter-spacing: 1px; }}
-QFrame#ajRow {{ border: 0; border-bottom: 1px solid #1A1F2D; }}
+QToolButton#ajNavBtn:hover {{ background: {FIELD}; color: {WHITE}; }}
+QToolButton#ajNavBtn:checked {{ background: {SELECTED}; color: {WHITE}; border-left: 3px solid {PINK}; }}
+QToolButton#ajNavBtn[dim="true"] {{ color: {DIM}; }}
+QLabel#ajCount {{ background: {EDGE}; color: {WHITE}; font-size: 11px; border-radius: 8px; padding: 1px 7px; }}
+QLabel#ajH1 {{ color: {WHITE}; font-size: 21px; font-weight: 700; }}
+QLabel#ajSub {{ color: {T.MUTED}; font-size: 12.5px; }}
+QLabel#ajLbl {{ color: {T.MUTED}; font-size: 10.5px; font-weight: 600; letter-spacing: 1px; }}
+QFrame#ajRow {{ border: 0; border-bottom: 1px solid {SELECTED}; }}
 QFrame#ajRow[last="true"] {{ border-bottom: 0; }}
-QLabel#ajTitle {{ color: #F5F6FA; font-size: 13.5px; font-weight: 600; }}
-QLabel#ajDesc {{ color: #8A90A2; font-size: 12px; }}
-QLabel#ajMoved {{ border: 1px solid rgba(245,13,138,0.55); color: #FF6BB0; font-size: 10.5px; font-weight: 600;
+QFrame#ajRow[hl="true"] {{ background: rgba(245,13,138,0.10); border-radius: 8px; }}
+QLabel#ajTitle {{ color: {T.TEXT_STRONG}; font-size: 13.5px; font-weight: 600; }}
+QLabel#ajDesc {{ color: {T.MUTED}; font-size: 12px; }}
+QLabel#ajMoved {{ border: 1px solid rgba(245,13,138,0.55); color: {PINK_SOFT}; font-size: 10.5px; font-weight: 600;
     border-radius: 9px; padding: 1px 7px; }}
-QLabel#ajNew {{ background: rgba(123,47,247,0.22); color: #B886FF; font-size: 10.5px; font-weight: 700;
+QLabel#ajNew {{ background: rgba(123,47,247,0.22); color: {VIOLET_SOFT}; font-size: 10.5px; font-weight: 700;
     border-radius: 9px; padding: 1px 7px; }}
-QComboBox#ajSelect, QLineEdit#ajField {{ min-height: 32px; max-height: 32px; border: 1px solid #2A3144;
-    border-radius: 8px; background: #121622; color: #F5F6FA; font-size: 12.5px; padding: 0 10px; }}
+QComboBox#ajSelect, QLineEdit#ajField {{ min-height: 32px; max-height: 32px; border: 1px solid {EDGE};
+    border-radius: 8px; background: {FIELD}; color: {T.TEXT_STRONG}; font-size: 12.5px; padding: 0 10px; }}
 QComboBox#ajSelect::drop-down {{ border: 0; width: 22px; }}
-QComboBox#ajSelect:disabled {{ color: #8A90A2; }}
-QPushButton#ajBtn {{ min-height: 30px; max-height: 34px; border: 1px solid #2A3144; border-radius: 8px;
-    background: #121622; color: #D9DCE6; font-size: 12.5px; font-weight: 600; padding: 0 13px; }}
-QPushButton#ajBtn:hover {{ border-color: #3A4258; color: #FFFFFF; }}
-QPushButton#ajBtn:disabled {{ color: #5A6278; }}
-QFrame#ajSeg {{ border: 1px solid #2A3144; border-radius: 8px; }}
-QFrame#ajSeg QPushButton {{ border: 0; border-radius: 6px; padding: 5px 11px; color: #8A90A2; font-size: 12px;
+QComboBox#ajSelect:disabled {{ color: {T.MUTED}; }}
+QPushButton#ajBtn {{ min-height: 30px; max-height: 34px; border: 1px solid {EDGE}; border-radius: 8px;
+    background: {FIELD}; color: {T.TEXT}; font-size: 12.5px; font-weight: 600; padding: 0 13px; }}
+QPushButton#ajBtn:hover {{ border-color: {EDGE_HOVER}; color: {WHITE}; }}
+QPushButton#ajBtn:disabled {{ color: {DIM}; }}
+QFrame#ajSeg {{ border: 1px solid {EDGE}; border-radius: 8px; }}
+QFrame#ajSeg QPushButton {{ border: 0; border-radius: 6px; padding: 5px 11px; color: {T.MUTED}; font-size: 12px;
     background: transparent; }}
-QFrame#ajSeg QPushButton:checked {{ background: #1A1F2D; color: #FFFFFF; border: 1px solid #34405A; }}
-QSlider#ajSlider::groove:horizontal {{ height: 4px; border-radius: 2px; background: #2A3144; }}
+QFrame#ajSeg QPushButton:checked {{ background: {SELECTED}; color: {WHITE}; border: 1px solid {EDGE_HI}; }}
+QSlider#ajSlider::groove:horizontal {{ height: 4px; border-radius: 2px; background: {EDGE}; }}
 QSlider#ajSlider::sub-page:horizontal {{ height: 4px; border-radius: 2px;
     background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 {PINK}, stop:1 {VIOLET}); }}
 QSlider#ajSlider::handle:horizontal {{ width: 16px; height: 16px; margin: -6px 0; border-radius: 8px;
-    background: #FFFFFF; }}
-QSlider#ajSlider:disabled::sub-page:horizontal {{ background: #2A3144; }}
-QLabel#ajVal {{ color: #D9DCE6; font-size: 12px; }}
-QFrame#ajNote {{ background: #0D1018; border: 1px solid #1F2534; border-radius: 10px; }}
-QLabel#ajNoteText {{ color: #AEB3C2; font-size: 12px; }}
-QLabel#ajHelpText {{ color: #AEB3C2; font-size: 12.5px; }}
-QFrame#ajItem {{ background: #121622; border: 1px solid #1F2534; border-radius: 9px; }}
-QLabel#ajItemText {{ color: #C3C7D3; font-size: 12px; }}
-QLabel#ajLegend {{ color: #5A6278; font-size: 11.5px; }}
-QFrame#ajTable {{ border: 1px solid #1F2534; border-radius: 10px; }}
-QFrame#ajTableRow {{ border: 0; border-top: 1px solid #1A1F2D; }}
+    background: {WHITE}; }}
+QSlider#ajSlider:disabled::sub-page:horizontal {{ background: {EDGE}; }}
+QLabel#ajVal {{ color: {T.TEXT}; font-size: 12px; }}
+QFrame#ajNote {{ background: {T.SURFACE}; border: 1px solid {T.LINE}; border-radius: 10px; }}
+QLabel#ajNoteText {{ color: {T.ICON}; font-size: 12px; }}
+QLabel#ajHelpText {{ color: {T.ICON}; font-size: 12.5px; }}
+QFrame#ajItem {{ background: {FIELD}; border: 1px solid {T.LINE}; border-radius: 9px; }}
+QLabel#ajItemText {{ color: {TEXT_SOFT}; font-size: 12px; }}
+QLabel#ajLegend {{ color: {DIM}; font-size: 11.5px; }}
+QFrame#ajTable {{ border: 1px solid {T.LINE}; border-radius: 10px; }}
+QFrame#ajTableRow {{ border: 0; border-top: 1px solid {SELECTED}; }}
 QFrame#ajTableRow[first="true"] {{ border-top: 0; }}
-QLabel#ajCell {{ color: #F5F6FA; font-size: 12.5px; }}
-QLabel#ajCellMuted {{ color: #8A90A2; font-size: 12px; }}
-QTableWidget#ajKeys {{ background: #07090F; border: 1px solid #1F2534; border-radius: 10px; color: #F5F6FA;
-    font-size: 12.5px; gridline-color: #1A1F2D; }}
-QTableWidget#ajKeys QHeaderView::section {{ background: #0D1018; color: #8A90A2; border: 0;
-    border-bottom: 1px solid #1F2534; padding: 6px 8px; font-size: 11px; font-weight: 600; }}
+QLabel#ajCell {{ color: {T.TEXT_STRONG}; font-size: 12.5px; }}
+QLabel#ajCellMuted {{ color: {T.MUTED}; font-size: 12px; }}
+QTableWidget#ajKeys {{ background: {T.CHROME}; border: 1px solid {T.LINE}; border-radius: 10px; color: {T.TEXT_STRONG};
+    font-size: 12.5px; gridline-color: {SELECTED}; }}
+QTableWidget#ajKeys QHeaderView::section {{ background: {T.SURFACE}; color: {T.MUTED}; border: 0;
+    border-bottom: 1px solid {T.LINE}; padding: 6px 8px; font-size: 11px; font-weight: 600; }}
 QScrollArea#ajScroll {{ background: transparent; border: 0; }}
 QWidget#ajPage {{ background: transparent; }}
 """
@@ -155,12 +162,12 @@ class Toggle(QAbstractButton):
             g.setColorAt(1, QColor(VIOLET))
             p.setBrush(g)
         else:
-            p.setBrush(QColor("#2A3144"))
+            p.setBrush(QColor(EDGE))
         p.setPen(Qt.NoPen)
         if not self.isEnabled():
             p.setOpacity(0.45)
         p.drawRoundedRect(r, 10, 10)
-        p.setBrush(QColor("#FFFFFF"))
+        p.setBrush(QColor(WHITE))
         p.drawEllipse(QRectF(18 if self.isChecked() else 2, 2, 16, 16))
         p.end()
 
@@ -206,7 +213,7 @@ class Select(QComboBox):
     def paintEvent(self, e):
         super().paintEvent(e)
         p = QPainter(self)
-        p.setPen(QColor("#8A90A2" if self.isEnabled() else "#5A6278"))
+        p.setPen(QColor(T.MUTED if self.isEnabled() else DIM))
         p.drawText(self.rect().adjusted(0, 0, -11, 0), Qt.AlignRight | Qt.AlignVCenter, "▾")
         p.end()
 
@@ -272,9 +279,11 @@ def tag(kind: str) -> QLabel | None:
 class Row(QFrame):
     """Una fila: título (+ etiqueta), descripción y el control a la derecha."""
 
-    def __init__(self, title: str, desc: str, control: QWidget | None = None, kind: str = "", group: str = ""):
+    def __init__(self, title: str, desc: str, control: QWidget | None = None, kind: str = "", group: str = "",
+                 key: str = ""):
         super().__init__()
         self.setObjectName("ajRow")
+        self.key = key
         self.words = (title, desc, group)
         h = QHBoxLayout(self)
         h.setContentsMargins(0, 13, 0, 13)
@@ -318,8 +327,8 @@ class Group(QWidget):
         self.extra: list[QWidget] = []
         self.v = v
 
-    def add(self, title, desc, control=None, kind="") -> Row:
-        r = Row(title, desc, control, kind, self.title)
+    def add(self, title, desc, control=None, kind="", key="") -> Row:
+        r = Row(title, desc, control, kind, self.title, key)
         self.rows.append(r)
         self.v.addWidget(r)
         self._last()
@@ -350,7 +359,7 @@ class Page(QWidget):
         head.setContentsMargins(0, 16, 0, 2)
         head.setSpacing(12)
         ic = QLabel()
-        ic.setPixmap(svg_pixmap(key, 24, "#FF6BB0"))
+        ic.setPixmap(svg_pixmap(key, 24, PINK_SOFT))
         head.addWidget(ic, 0, Qt.AlignTop)
         tv = QVBoxLayout()
         tv.setSpacing(3)
@@ -410,7 +419,7 @@ def work_note() -> QFrame:
     h.setContentsMargins(12, 10, 12, 10)
     h.setSpacing(10)
     ic = QLabel()
-    ic.setPixmap(svg_pixmap("gear", 16, "#8A90A2"))
+    ic.setPixmap(svg_pixmap("gear", 16, T.MUTED))
     h.addWidget(ic, 0, Qt.AlignTop)
     t = label("<b style='color:#fff'>Aquí, cómo funciona PhootFlow.</b> Cómo se edita cada trabajo (LUT, revelado, "
               "B/N, formatos, qué exportar) sigue en ⚙ de su sesión, con sus perfiles.", "ajNoteText", True)
@@ -456,6 +465,7 @@ class SettingsScreen(QWidget):
             self.stack.addWidget(p)
             self.help.addWidget(self._help(key))
         self.current = ""
+        self.rows_by_key = {r.key: (k, r) for k, pg in self.pages.items() for r in pg.rows() if r.key}
         self.show_section("general")
 
     # ---------------------------------------------------------- columnas
@@ -473,7 +483,7 @@ class SettingsScreen(QWidget):
         sh.setContentsMargins(10, 0, 10, 0)
         sh.setSpacing(8)
         self.search_icon = QLabel()
-        self.search_icon.setPixmap(svg_pixmap("search", 15, "#8A90A2"))
+        self.search_icon.setPixmap(svg_pixmap("search", 15, T.MUTED))
         sh.addWidget(self.search_icon)
         self.search = QLineEdit()
         self.search.setPlaceholderText("Buscar un ajuste…")
@@ -514,9 +524,9 @@ class SettingsScreen(QWidget):
     def _nav_icon(key: str):
         from PySide6.QtGui import QIcon
         ic = QIcon()
-        ic.addPixmap(svg_pixmap(key, 17, "#AEB3C2"), QIcon.Normal, QIcon.Off)
-        ic.addPixmap(svg_pixmap(key, 17, "#FF6BB0"), QIcon.Normal, QIcon.On)
-        ic.addPixmap(svg_pixmap(key, 17, "#FF6BB0"), QIcon.Active, QIcon.On)
+        ic.addPixmap(svg_pixmap(key, 17, T.ICON), QIcon.Normal, QIcon.Off)
+        ic.addPixmap(svg_pixmap(key, 17, PINK_SOFT), QIcon.Normal, QIcon.On)
+        ic.addPixmap(svg_pixmap(key, 17, PINK_SOFT), QIcon.Active, QIcon.On)
         return ic
 
     def _help(self, key: str) -> QFrame:
@@ -547,8 +557,8 @@ class SettingsScreen(QWidget):
                 ih.addWidget(label(t, "ajItemText", True), 1)
                 v.addWidget(it)
         v.addStretch(1)
-        v.addWidget(label("<b style='color:#FF6BB0'>antes en ⚙ de Events</b> = se muda a Ajustes y deja de estar en "
-                          "el panel de la sesión. <b style='color:#B886FF'>NUEVO</b> = ya existe por dentro y aquí "
+        v.addWidget(label(f"<b style='color:{PINK_SOFT}'>antes en ⚙ de Events</b> = se muda a Ajustes y deja de estar en "
+                          f"el panel de la sesión. <b style='color:{VIOLET_SOFT}'>NUEVO</b> = ya existe por dentro y aquí "
                           "tiene por fin dónde cambiarse.", "ajLegend", True))
         return f
 
@@ -565,6 +575,28 @@ class SettingsScreen(QWidget):
             refresh()
         self.titleChanged.emit(self.title())
 
+    def highlight(self, key: str) -> bool:
+        """Lleva a la sección del ajuste `key`, lo enseña y lo resalta un momento (lo usa `settings_link`)."""
+        hit = self.rows_by_key.get(key or "")
+        if hit is None:
+            return False
+        sec, row = hit
+        if self.search.text():
+            self.search.clear()
+        if sec != self.current:
+            self.show_section(sec)
+        self.pages[sec].scroll.ensureWidgetVisible(row, 0, 60)
+        row.setProperty("hl", True)
+        row.style().unpolish(row)
+        row.style().polish(row)
+
+        def off():
+            row.setProperty("hl", False)
+            row.style().unpolish(row)
+            row.style().polish(row)
+        QTimer.singleShot(2600, off)
+        return True
+
     def title(self) -> str:
         return "Ajustes · " + AS.TITLES.get(self.current, "")
 
@@ -573,7 +605,7 @@ class SettingsScreen(QWidget):
         self.search_box.setProperty("on", bool(q))
         self.search_box.style().unpolish(self.search_box)
         self.search_box.style().polish(self.search_box)
-        self.search_icon.setPixmap(svg_pixmap("search", 15, "#FF6BB0" if q else "#8A90A2"))
+        self.search_icon.setPixmap(svg_pixmap("search", 15, PINK_SOFT if q else T.MUTED))
         first = ""
         for key, _t, _s in AS.SECTIONS:
             n = self.pages[key].filter(q)
@@ -622,25 +654,31 @@ class SettingsScreen(QWidget):
         self.w_start = select(items, cur, 250)
         self.w_start.currentIndexChanged.connect(lambda _i: self._s().setValue("start_env", self.w_start.currentData()))
         g.add("Pantalla al abrir PhootFlow", "La bienvenida, la última en la que trabajaste o un módulo concreto",
-              self.w_start)
+              self.w_start, key="start_env")
         self.w_wstyle = Seg([(k, t) for k, t, _d in SWL.STYLES], SWL.style_of(s.value(SWL.STYLE_KEY, SWL.DEFAULT_STYLE)))
         self.w_wstyle.changed.connect(self._set_welcome_style)
         g.add("Estilo de la bienvenida", "El que elegiste la primera vez; se cambia también desde la propia bienvenida",
-              self.w_wstyle)
+              self.w_wstyle, key="welcome_style")
         self.w_name = QLineEdit(str(s.value("user_name", "") or ""))
         self.w_name.setObjectName("ajField")
         self.w_name.setFixedWidth(230)
         self.w_name.setPlaceholderText("Cómo quieres que te salude")
         self.w_name.editingFinished.connect(lambda: self._s().setValue("user_name", self.w_name.text().strip()))
-        g.add("Tu nombre", "Para el saludo de la bienvenida", self.w_name, "new")
+        g.add("Tu nombre", "Para el saludo de la bienvenida", self.w_name, "new", key="user_name")
         g = p.group("Trabajo")
         ev = self._events()
         self.w_autosave = Toggle(bool(getattr(ev, "autosave", str(s.value("autosave", True)).lower() in ("true", "1"))))
         self.w_autosave.toggled.connect(self._set_autosave)
-        g.add("Autoguardado", "Cada decisión se guarda al momento, en todos los módulos", self.w_autosave)
+        g.add("Autoguardado", "Cada decisión se guarda al momento, en todos los módulos", self.w_autosave,
+              key="autosave")
+        # Idioma y Apariencia: solo lectura hasta que haya inglés al 100 % y modo claro o temas (David, 17/12)
         lang = select([("es", "Español")], "es", 160)
-        lang.setToolTip("Por ahora PhootFlow está solo en español")
-        g.add("Idioma", "Por ahora PhootFlow está en español", lang)
+        lang.setEnabled(False)
+        g.add("Idioma", "Por ahora PhootFlow está en español; el inglés llegará cuando esté completo", lang,
+              key="language")
+        look = select([("dark", "Oscuro")], "dark", 160)
+        look.setEnabled(False)
+        g.add("Apariencia", "Oscuro por defecto; el modo claro y otros temas, más adelante", look, key="appearance")
         g = p.group("Actualizaciones")
         try:
             import updater
@@ -711,17 +749,19 @@ class SettingsScreen(QWidget):
         self.w_input = Seg([(SB.AUTO, "Automático")] + [(k, t) for k, t, _d in SB.MODES], mode)
         self.w_input.changed.connect(self._set_input)
         g.add("Modo de entrada", "Automático cambia solo al tocar con el lápiz o el dedo; los fijos agrandan lo que "
-              "se pulsa", self.w_input)
+              "se pulsa", self.w_input, key="input_mode")
         self.g_tablet = p.group("Tableta detectada (Windows Ink)")
         self.w_curve = Slider(0, 100, 50, lambda v: AS.curve_label(v / 100))
         self.w_curve.s.sliderReleased.connect(lambda: AS.apply_tablet(self.cfg, amount=self.w_curve.s.value() / 100))
-        self.g_tablet.add("Curva de presión", "Cuánta presión hace falta para el trazo más grueso", self.w_curve, "new")
+        self.g_tablet.add("Curva de presión", "Cuánta presión hace falta para el trazo más grueso", self.w_curve, "new",
+              key="pressure")
         self.w_thr = Slider(0, 30, 0, lambda v: f"{v} %")
         self.w_thr.s.sliderReleased.connect(lambda: AS.apply_tablet(self.cfg, threshold=self.w_thr.s.value() / 100))
-        self.g_tablet.add("Umbral", "Por debajo, la punta no pinta", self.w_thr, "new")
+        self.g_tablet.add("Umbral", "Por debajo, la punta no pinta", self.w_thr, "new", key="threshold")
         self.w_eraser = Toggle(True)
         self.w_eraser.toggled.connect(lambda on: AS.apply_tablet(self.cfg, eraser="tip" if on else "none"))
-        self.g_tablet.add("Borrador con la punta de atrás", "Y con el botón de abajo del lápiz", self.w_eraser, "new")
+        self.g_tablet.add("Borrador con la punta de atrás", "Y con el botón de abajo del lápiz", self.w_eraser, "new",
+              key="eraser")
 
     def _refresh_input(self) -> None:
         import shell_bars as SB
@@ -770,36 +810,38 @@ class SettingsScreen(QWidget):
         g = p.group("Dónde se guarda")
         self.w_proj = select(AS.account_choices(cfg), AS.projects_account(cfg), 240)
         self.w_proj.currentIndexChanged.connect(self._set_projects_account)
-        g.add("Proyectos y documentos", "Graphics, Vector, Flow, Fashion y los espacios", self.w_proj)
+        g.add("Proyectos y documentos", "Graphics, Vector, Flow, Fashion y los espacios", self.w_proj, key="projects")
         ev = self._events()
         import app_settings_events as ASE
         self.w_cloud = select(list(enumerate(ASE.clouds(ev))), ASE.cloud_index(ev), 240)
         self.w_cloud.currentIndexChanged.connect(lambda i: ASE.set_cloud(ev, i))
-        g.add("Copia de lo que se entrega", "Lo que exportas de Events y Flow", self.w_cloud, "moved")
+        g.add("Copia de lo que se entrega", "Lo que exportas de Events y Flow", self.w_cloud, "moved", key="cloud")
         self.cloud_box = g.add_widget(ASE.cloud_details(ev))
         if ev is not None and hasattr(ev, "cloud"):
             ev.cloud.currentIndexChanged.connect(self._sync_cloud)
         self.w_keep = Seg([("all", "Todo"), ("working", "Lo que uso"), ("none", "Nada")], AS.keep_local(cfg))
         self.w_keep.changed.connect(self._set_keep)
-        g.add("Copia de trabajo en el equipo", "Qué se queda en el disco cuando la nube lo tiene", self.w_keep, "new")
+        g.add("Copia de trabajo en el equipo", "Qué se queda en el disco cuando la nube lo tiene", self.w_keep, "new",
+              key="keep_local")
         g = p.group("Cuentas y carpetas")
         self.w_drive_btn = button("Desconectar")
         self.w_drive_btn.clicked.connect(self._drive_disconnect)
-        self.r_drive = g.add("Google Drive", "", self.w_drive_btn)
+        self.r_drive = g.add("Google Drive", "", self.w_drive_btn, key="drive")
         b = button("Añadir carpeta…")
         b.clicked.connect(self._add_synced)
-        self.r_synced = g.add("Carpetas sincronizadas", "", b, "new")
+        self.r_synced = g.add("Carpetas sincronizadas", "", b, "new", key="synced")
         g = p.group("Historial de versiones")
         pr = AS.load_prefs(self.cfg)["history"]
         steps = AS.HISTORY_PER_FILE
         self.w_hfile = Slider(0, len(steps) - 1, _nearest(steps, pr.get("per_file_mb", 250)),
                               lambda i: AS.human_size(steps[i] * 1024 * 1024))
         self.w_hfile.s.valueChanged.connect(lambda i: AS.set_pref(self.cfg, "history", "per_file_mb", steps[i]))
-        g.add("Espacio por archivo", "Las versiones más antiguas se juntan antes de borrarse", self.w_hfile, "new")
+        g.add("Espacio por archivo", "Las versiones más antiguas se juntan antes de borrarse", self.w_hfile, "new",
+              key="history_file")
         tot = AS.HISTORY_TOTAL
         self.w_htot = Slider(0, len(tot) - 1, _nearest(tot, pr.get("total_gb", 5)), lambda i: f"{tot[i]} GB")
         self.w_htot.s.valueChanged.connect(lambda i: AS.set_pref(self.cfg, "history", "total_gb", tot[i]))
-        self.r_htot = g.add("Espacio total", "", self.w_htot, "new")
+        self.r_htot = g.add("Espacio total", "", self.w_htot, "new", key="history_total")
 
     def _refresh_storage(self) -> None:
         try:
@@ -890,12 +932,12 @@ class SettingsScreen(QWidget):
             w = select(days, cur.get(kind), 130)
             w.currentIndexChanged.connect(lambda _i, k=kind, w=w: self._set_expiry(k, w.currentData()))
             self.w_exp[kind] = w
-            g.add(title, desc, w, "new")
+            g.add(title, desc, w, "new", key="expiry_" + kind)
         pr = AS.load_prefs(self.cfg).get("share", {})
         self.w_warn = select([(3, "3 días"), (7, "7 días"), (14, "14 días")], int(pr.get("warn_days", 7)), 130)
         self.w_warn.currentIndexChanged.connect(
             lambda _i: AS.set_pref(self.cfg, "share", "warn_days", self.w_warn.currentData()))
-        g.add("Avisar antes", "En Library y en la sesión", self.w_warn, "new")
+        g.add("Avisar antes", "En Library y en la sesión", self.w_warn, "new", key="warn")
         g = p.group("Marca de agua en lo que compartes")
         try:
             from collab.transport import protection_prefs as PPF
@@ -905,14 +947,14 @@ class SettingsScreen(QWidget):
             ch, dfl = [], {}
         self.w_mark = {}
         for kind, title, desc in (("gallery", "Galería", "Copia reducida con la marca quemada; el original no se toca"),
-                                  ("review", "Revisión", "")):
+                                  ("review", "Revisión", "Páginas de Flow que mandas a revisar")):
             w = select(ch, dfl.get(kind), 170)
             w.currentIndexChanged.connect(lambda _i, k=kind, w=w: self._set_mark(k, w.currentData()))
             self.w_mark[kind] = w
-            g.add(title, desc, w, "new")
+            g.add(title, desc, w, "new", key="mark_" + kind)
         final = select([("none", "Sin marca")], "none", 170)
         final.setEnabled(False)
-        g.add("Entrega final", "Nunca lleva marca", final)
+        g.add("Entrega final", "Nunca lleva marca", final, key="mark_delivery")
 
     def _link_defaults(self) -> dict:
         from collab.transport import drive as CD
@@ -950,11 +992,16 @@ class SettingsScreen(QWidget):
         if ev is not None and hasattr(ev, "c_faces"):
             ev.c_faces.toggled.connect(self._sync_faces)
         g.add("Reconocer caras (Personas)", "Apagado por defecto. Solo en este equipo; nada sale de él", self.w_faces,
-              "moved")
+              "moved", key="faces")
         b = button("Borrar…")
         b.clicked.connect(lambda: ev.forget_faces() if ev is not None else None)
         b.setEnabled(ev is not None)
-        g.add("Borrar datos de caras…", "De esta sesión y de las personas conocidas", b, "moved")
+        g.add("Borrar datos de caras…", "De esta sesión y de las personas conocidas", b, "moved", key="forget_faces")
+        g = p.group("Errores")
+        self.w_errors = Toggle(False)
+        self.w_errors.setEnabled(False)       # hueco para ER-08 (envío de informes de errores), aún sin hacer
+        self.r_errors = g.add("Enviar informes de errores", "Próximamente: nada sale de este equipo sin que lo "
+                              "elijas", self.w_errors, key="errors")
 
     def _set_faces(self, on: bool) -> None:
         ev = self._events()
@@ -1012,7 +1059,7 @@ class SettingsScreen(QWidget):
         g = p.group("Espacio")
         b = button("Abrir la carpeta")
         b.clicked.connect(self._open_models)
-        self.r_models = g.add("Carpeta de los modelos", AS.models_dir(self.cfg), b)
+        self.r_models = g.add("Carpeta de los modelos", AS.models_dir(self.cfg), b, key="models")
 
     def _faces_on(self) -> bool:
         ev = self._events()
@@ -1027,7 +1074,7 @@ class SettingsScreen(QWidget):
             size.setText(AS.human_size(r["bytes"]) if r["bytes"] else
                          (f"{r['mb']:g} MB".replace(".", ",")))
             state = "descargando…" if r["id"] in self._busy else r["state"]
-            color = {"descargado": "#4CC38A", "apagado": "#5A6278"}.get(state, "#8A90A2")
+            color = {"descargado": T.OK, "apagado": DIM}.get(state, T.MUTED)
             st.setText(state)
             st.setStyleSheet(f"color: {color}; font-size: 12px;")
             if r["kind"] == "bundled" or (r["kind"] == "faces" and state == "apagado") or r["id"] in self._busy:
@@ -1088,11 +1135,12 @@ class SettingsScreen(QWidget):
         lo, hi = (wk.minimum(), wk.maximum()) if wk is not None else (1, max(1, min(8, os.cpu_count() or 2)))
         self.w_workers = Slider(lo, hi, wk.value() if wk is not None else 3,
                                 lambda v: f"{v} hilo" + ("" if v == 1 else "s"))
-        g.add("Fotos a la vez", "Más va más rápido y usa más memoria", self.w_workers, "moved")
+        g.add("Fotos a la vez", "Más va más rápido y usa más memoria", self.w_workers, "moved", key="workers")
         q = getattr(ev, "q", None)
         self.w_quality = Slider(q.minimum() if q is not None else 60, q.maximum() if q is not None else 100,
                                 q.value() if q is not None else 92, str)
-        g.add("Calidad del JPG de entrega", "", self.w_quality, "moved")
+        g.add("Calidad del JPG de entrega", "La de Entrega/Color y B/N al exportar en Events; más = archivos más "
+              "grandes", self.w_quality, "moved", key="quality")
         if wk is not None:
             _link_spin(self.w_workers.s, wk)
         if q is not None:
@@ -1103,7 +1151,7 @@ class SettingsScreen(QWidget):
         g = p.group("Licencia")
         b = button("Ver la licencia…")
         b.clicked.connect(self._show_license)
-        self.r_lic = g.add("Licencia", "", b)
+        self.r_lic = g.add("Licencia", "", b, key="license")
         self.r_key = g.add("Clave", "")
         self.r_until = g.add("Válida hasta", "")
         g = p.group("Este equipo")
@@ -1141,17 +1189,18 @@ class SettingsScreen(QWidget):
         g = p.group("Espacios")
         b = button("Ver todos los espacios…")
         b.clicked.connect(self._show_spaces)
-        self.r_pins = g.add("Espacios fijados", "", b)
+        self.r_pins = g.add("Espacios fijados", "", b, key="pins")
         g = p.group("Al abrir una carpeta")
-        for title, desc, fn in (("Perfiles de trabajo", "Destino y ajustes guardados que se aplican al abrir",
+        for key, (title, desc, fn) in zip(("profiles", "rules", "memory"), (
+                                ("Perfiles de trabajo", "Destino y ajustes guardados que se aplican al abrir",
                                  self._profiles),
                                 ("Reglas de carpetas", "Si el nombre o la ruta dicen algo, se abre siempre en un sitio",
                                  self._rules),
                                 ("Lo aprendido", "Lo que PhootFlow recuerda de tus elecciones; se puede olvidar",
-                                 self._memory)):
+                                 self._memory))):
             bb = button("Abrir…")
             bb.clicked.connect(fn)
-            g.add(title, desc, bb)
+            g.add(title, desc, bb, key=key)
 
     def _refresh_modules(self) -> None:
         try:
@@ -1198,7 +1247,8 @@ class SettingsScreen(QWidget):
             pass
         self.w_kenv = select([("", "Todos")] + [(e, AS.ENV_NAMES.get(e, e)) for e in envs], "", 170)
         self.w_kenv.currentIndexChanged.connect(lambda _i: self._fill_keys(self.search.text()))
-        g.add("Módulo", "Las teclas de cada módulo y las de todo PhootFlow", self.w_kenv)
+        g.add("Módulo", "Las teclas de cada módulo y las de todo PhootFlow. Por ahora solo se consultan; no se "
+              "pueden cambiar", self.w_kenv, key="keys")
         self.keys = QTableWidget(0, 3)
         self.keys.setObjectName("ajKeys")
         self.keys.setHorizontalHeaderLabels(["MÓDULO", "ACCIÓN", "TECLAS"])
@@ -1233,7 +1283,7 @@ class SettingsScreen(QWidget):
             for j, t in enumerate((r["module"], r["name"], r["keys"])):
                 it = QTableWidgetItem(t)
                 if j != 1:
-                    it.setForeground(QColor("#AEB3C2" if j == 0 else "#FFFFFF"))
+                    it.setForeground(QColor(T.ICON if j == 0 else WHITE))
                 self.keys.setItem(i, j, it)
         self._keys_filled = True
         return len(rows)

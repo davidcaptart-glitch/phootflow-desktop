@@ -1,0 +1,19 @@
+"""Acciones de Ajustes de PhootFlow (env «shell», ids «shell.settings.*»): abrir la pantalla o una sección. Las enlaza
+`shell_wiring._install_settings`; salen en Ctrl+K y valen para las recetas de Academy (`settings_link.open_settings`)."""
+from actions.registry import SHELL, Action, register_all
+
+SECTIONS = (("general", "General", "inicio bienvenida nombre autoguardado idioma apariencia version"),
+            ("input", "Entrada y tableta", "raton lapiz tactil presion wacom"),
+            ("storage", "Almacenamiento y nube", "drive onedrive dropbox carpeta sincronizada historial espacio"),
+            ("share", "Compartir y protección", "enlaces caducidad marca de agua galeria revision"),
+            ("privacy", "Privacidad", "caras personas biometria errores"),
+            ("ai", "IA y modelos", "descargar modelos onnx"),
+            ("perf", "Rendimiento", "hilos fotos a la vez calidad jpg memoria"),
+            ("account", "Cuenta y licencia", "licencia clave equipo"),
+            ("modules", "Módulos y espacios", "espacios perfiles reglas memoria"),
+            ("keys", "Atajos de teclado", "teclas atajos combinaciones"))
+
+register_all([Action("shell.settings.open", SHELL, "Ajustes de PhootFlow", kind="navigate", effect="view", via="menu",
+                     icon="sliders", keywords="ajustes preferencias configuracion opciones")]
+             + [Action("shell.settings." + k, SHELL, "Ajustes: " + t, kind="navigate", effect="view", via="menu",
+                       icon="sliders", keywords="ajustes preferencias " + w) for k, t, w in SECTIONS])

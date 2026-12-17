@@ -1,0 +1,174 @@
+"""Llevar a Ajustes de PhootFlow desde donde un ajuste decide algo (pieza común; regla de David: «es importante que
+hayan avisos y anotaciones que te lleven a ajustes…»).
+
+- `open_settings(sección, clave)`: abre la pantalla de Ajustes en esa sección con ese ajuste resaltado. La función
+  real la pone el Shell (`set_opener`); sin Shell no hace nada y devuelve False. Vale para cualquier módulo, Ctrl+K
+  (acciones `shell.settings.*`) y las recetas de Academy.
+- `link(texto, sección, clave)`: el enlace discreto «Cambiar en Ajustes ›» (texto pequeño y gris).
+- Avisos que saltan solos (`NoticeBar` + `notices()`): espacio del historial, enlaces a punto de caducar, licencia,
+  cada uno con «Ir a Ajustes ›» y «No volver a mostrar» (`dismissed/<id>` en QSettings). Sin agobiar: una barra fina
+  encima de la zona de trabajo, solo cuando hay que actuar.
+
+Los textos pasan por `tr()` (un solo sitio para traducir más adelante) y los colores son los de `theme.py`."""
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+
+from PySide6.QtCore import QCoreApplication, Qt, Signal
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton
+
+import theme as T
+
+_OPENER = {"fn": None}
+
+
+def tr(text: str) -> str:
+    """Punto único de traducción de los textos nuevos (hoy devuelve el español tal cual)."""
+    return QCoreApplication.translate("PhootFlow", text)
+
+
+def set_opener(fn) -> None:
+    """El Shell registra aquí cómo abrir Ajustes: fn(sección, clave) -> bool."""
+    _OPENER["fn"] = fn
+
+
+def open_settings(section: str = "", key: str = "") -> bool:
+    fn = _OPENER["fn"]
+    if fn is None:
+        return False
+    return bool(fn(section or None, key or None))
+
+
+LINK_QSS = (f"QPushButton#settingsLink {{ border: 0; background: transparent; padding: 0; color: {T.MUTED};"
+            f" font-size: 11.5px; text-align: left; }}"
+            f"QPushButton#settingsLink:hover {{ color: {T.ACCENT_HOVER}; text-decoration: underline; }}")
+
+
+def link(text: str = "", section: str = "", key: str = "", tip: str = "") -> QPushButton:
+    """«Cambiar en Ajustes ›»: abre Ajustes en `sección` con `clave` resaltada."""
+    b = QPushButton(text or tr("Cambiar en Ajustes ›"))
+    b.setObjectName("settingsLink")
+    b.setStyleSheet(LINK_QSS)
+    b.setCursor(Qt.PointingHandCursor)
+    b.setFlat(True)
+    b.setToolTip(tip or tr("Abre Ajustes de PhootFlow (Ctrl+,)"))
+    b.clicked.connect(lambda: open_settings(section, key))
+    return b
+
+
+# ------------------------------------------------------------------ avisos que saltan solos
+@dataclass
+class Notice:
+    id: str              # estable: «no volver a mostrar» se guarda por él
+    text: str
+    section: str
+    key: str = ""
+    level: str = "warn"  # warn | danger
+
+
+def notices(cfg_dir: str, now: float | None = None) -> list[Notice]:
+    """Lo que pide actuar ahora. Solo lee: sin colab.db no la crea."""
+    import time
+    out: list[Notice] = []
+    import app_settings as AS
+    try:   # historial de versiones por encima del tope
+        tot = float(AS.load_prefs(cfg_dir)["history"].get("total_gb", 5)) * 1024 ** 3
+        used = AS.versions_usage(cfg_dir)
+        if tot and used >= 0.9 * tot:
+            out.append(Notice("history.full", tr("El historial de versiones ocupa {u} de {t}.").format(
+                u=AS.human_size(used), t=AS.human_size(tot)), "storage", "history_total",
+                "danger" if used >= tot else "warn"))
+    except Exception:
+        pass
+    try:   # enlaces de Drive a punto de caducar
+        if os.path.exists(os.path.join(cfg_dir, "colaboracion", "colab.db")):
+            from collab.transport import drive as LD
+            ln = LD.Links.for_cfg(cfg_dir)
+            try:
+                soon = ln.expiring()
+            finally:
+                ln.close()
+            if soon:
+                n = len(soon)
+                out.append(Notice("links.expiring." + time.strftime("%Y%m%d", time.localtime(now)),
+                                  tr("{n} enlace(s) compartido(s) caducan en 7 días o menos.").format(n=n),
+                                  "share", "expiry_delivery"))
+    except Exception:
+        pass
+    try:   # licencia que hay que renovar
+        import license as LIC
+        e = LIC.evaluate()
+        if e.codigo in ("vencida", "caducada") or (e.ok and e.hasta and e.hasta - (now or time.time()) < 3 * 86400):
+            out.append(Notice("license." + e.codigo, tr("Tu licencia necesita conectarse o renovarse pronto."),
+                              "account", "license", "danger" if not e.ok else "warn"))
+    except Exception:
+        pass
+    return out
+
+
+class NoticeBar(QFrame):
+    """Barra fina con un aviso: texto, «Ir a Ajustes ›», «No volver a mostrar» y ×. `settings` = QSettings."""
+    changed = Signal()
+
+    def __init__(self, settings, parent=None):
+        super().__init__(parent)
+        self.s = settings
+        self.queue: list[Notice] = []
+        self.cur: Notice | None = None
+        self.setObjectName("noticeBar")
+        h = QHBoxLayout(self)
+        h.setContentsMargins(14, 6, 10, 6)
+        h.setSpacing(12)
+        self.text = QLabel()
+        h.addWidget(self.text, 1)
+        self.go = QPushButton(tr("Ir a Ajustes ›"))
+        self.never = QPushButton(tr("No volver a mostrar"))
+        self.close_btn = QPushButton("×")
+        for b in (self.go, self.never, self.close_btn):
+            b.setObjectName("noticeBtn")
+            b.setCursor(Qt.PointingHandCursor)
+            h.addWidget(b)
+        self.go.clicked.connect(self._go)
+        self.never.clicked.connect(self._never)
+        self.close_btn.clicked.connect(self.next)
+        self.hide()
+
+    def _qss(self, level: str) -> str:
+        c = T.DANGER if level == "danger" else T.WARN
+        return (f"QFrame#noticeBar {{ background: {T.SURFACE}; border-bottom: 1px solid {T.LINE};"
+                f" border-left: 3px solid {c}; }}"
+                f"QFrame#noticeBar QLabel {{ color: {T.TEXT}; font-size: 12px; }}"
+                f"QPushButton#noticeBtn {{ border: 0; background: transparent; color: {T.MUTED}; font-size: 12px;"
+                f" padding: 2px 4px; }}"
+                f"QPushButton#noticeBtn:hover {{ color: {T.ACCENT_HOVER}; }}")
+
+    def dismissed(self, nid: str) -> bool:
+        return str(self.s.value("dismissed/" + nid, "")).lower() in ("true", "1")
+
+    def show_notices(self, items: list[Notice]) -> None:
+        self.queue = [n for n in items if not self.dismissed(n.id)]
+        self.next()
+
+    def next(self) -> None:
+        if not self.queue:
+            self.cur = None
+            self.hide()
+            self.changed.emit()
+            return
+        self.cur = self.queue.pop(0)
+        self.setStyleSheet(self._qss(self.cur.level))
+        self.text.setText(self.cur.text)
+        self.show()
+        self.changed.emit()
+
+    def _go(self) -> None:
+        n = self.cur
+        self.next()
+        if n is not None:
+            open_settings(n.section, n.key)
+
+    def _never(self) -> None:
+        if self.cur is not None:
+            self.s.setValue("dismissed/" + self.cur.id, True)
+        self.next()

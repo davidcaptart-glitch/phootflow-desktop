@@ -63,8 +63,9 @@ def _card_of(w):
     return w
 
 
-def strip_sheet(ev) -> None:
-    """Quita del ⚙ de Events las tarjetas Nube y Privacidad y, de «Blanco y negro y calidad», la calidad y los hilos."""
+def strip_sheet(ev, open_settings=None) -> None:
+    """Quita del ⚙ de Events las tarjetas Nube y Privacidad y, de «Blanco y negro y calidad», la calidad y los hilos.
+    Con `open_settings(sección)` deja al final de la hoja el enlace «En Ajustes ›» a donde se mudaron."""
     if ev is None or getattr(ev, "_settings_moved", False):
         return
     ev._settings_moved = True
@@ -91,3 +92,12 @@ def strip_sheet(ev) -> None:
                 h.setText(("▾   " if on else "▸   ") + "Blanco y negro")
             title(head.isChecked())
             head.toggled.connect(title)
+    lay = getattr(getattr(ev, "sheet", None), "lay", None)
+    if open_settings is not None and lay is not None:
+        import settings_link as SL
+        link = SL.link(SL.tr("Caras, nube, calidad JPG y fotos a la vez: ahora en Ajustes ›"),
+                       tip=SL.tr("Se mudaron a Ajustes de PhootFlow (Ctrl+,)"))
+        link.clicked.disconnect()
+        link.clicked.connect(lambda: (ev.sheet.hide(), open_settings("perf", "quality")))
+        ev.settings_link = link
+        lay.insertWidget(max(0, lay.count() - 1), link)

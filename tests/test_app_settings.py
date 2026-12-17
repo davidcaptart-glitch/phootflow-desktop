@@ -187,7 +187,7 @@ class Pantalla(unittest.TestCase):
         self.assertTrue(self.scr.nav_btns["storage"].property("dim"))
         self.assertEqual(self.scr.current, "privacy")
         rows = self.scr.pages["privacy"].rows()
-        self.assertTrue(all(r.isVisibleTo(self.scr) for r in rows))
+        self.assertEqual(len([r for r in rows if r.isVisibleTo(self.scr)]), 2)   # «informes de errores» se oculta
         self.scr.search.setText("")
         self.assertFalse(self.scr.nav_btns["storage"].property("dim"))
 
@@ -304,12 +304,86 @@ class EnElShell(unittest.TestCase):
         self.assertFalse(bw.isHidden())
         from PySide6.QtWidgets import QPushButton
         self.assertTrue(bw.findChild(QPushButton, "section").text().endswith("Blanco y negro"))
+        self.assertIn("en Ajustes", ev.settings_link.text())       # el enlace a donde se mudaron
+        ev.settings_link.click()
+        self.assertIs(self.sh.stack.currentWidget(), self.sh.settings_screen)
+        self.assertEqual(self.sh.settings_screen.current, "perf")      # va a Calidad del JPG
+        self.assertFalse(self.sh.settings_screen.w_errors.isEnabled())   # hueco de ER-08
+        self.sh.switch("events")
+
+    def test_llevar_a_un_ajuste(self):
+        import settings_link as SL
+        from actions import bind as AB
+        self.assertTrue(SL.open_settings("share", "mark_gallery"))
+        self.assertEqual(self.sh.settings_screen.current, "share")
+        self.assertTrue(AB.run("shell.settings.keys"))
+        self.assertEqual(self.sh.settings_screen.current, "keys")
+        self.assertIsNotNone(self.sh.notice_bar)
+        SL.open_settings("general")
+        self.sh.switch("events")
 
     def test_ctrl_coma(self):
         from PySide6.QtGui import QKeySequence
         self.assertEqual(self.sh._settings_shortcut.key(), QKeySequence("Ctrl+,"))
         from actions import registry as R
         self.assertEqual(R.get("events.session.settings").keys, ())
+
+
+class Llevar(unittest.TestCase):
+    """Pieza común «llevar a Ajustes»: abrir con el ajuste resaltado, Ctrl+K y avisos."""
+
+    @classmethod
+    def setUpClass(cls):
+        from PySide6.QtWidgets import QApplication
+        cls.app = QApplication.instance() or QApplication([])
+
+    def test_sin_shell_no_hace_nada(self):
+        import settings_link as SL
+        old = SL._OPENER["fn"]
+        SL.set_opener(None)
+        try:
+            self.assertFalse(SL.open_settings("privacy", "faces"))
+        finally:
+            SL.set_opener(old)
+
+    def test_resaltar(self):
+        import app_settings_ui as ASU
+        scr = ASU.SettingsScreen(tempfile.mkdtemp(), _FakeShell(tempfile.mkdtemp()))
+        self.assertTrue(scr.highlight("quality"))
+        self.assertEqual(scr.current, "perf")
+        self.assertTrue(scr.rows_by_key["quality"][1].property("hl"))
+        self.assertFalse(scr.highlight("no-existe"))
+        for k in ("language", "appearance", "errors", "welcome_style", "expiry_gallery", "mark_review"):
+            self.assertIn(k, scr.rows_by_key)
+
+    def test_avisos(self):
+        import settings_link as SL
+        from PySide6.QtCore import QSettings
+        cfg = tempfile.mkdtemp()
+        AS.set_pref(cfg, "history", "total_gb", 1)
+        d = os.path.join(cfg, "flow", "versiones")
+        os.makedirs(d)
+        with open(os.path.join(d, "a.bin"), "wb") as f:
+            f.truncate(1024 ** 3)     # disperso: no ocupa disco
+        ns = [n for n in SL.notices(cfg) if n.id == "history.full"]
+        self.assertEqual((len(ns), ns[0].section, ns[0].level), (1, "storage", "danger"))
+        s = QSettings(os.path.join(cfg, "s.ini"), QSettings.IniFormat)
+        bar = SL.NoticeBar(s)
+        opened = []
+        old = SL._OPENER["fn"]
+        SL.set_opener(lambda sec, key: opened.append((sec, key)) or True)
+        try:
+            bar.show_notices(ns)
+            self.assertFalse(bar.isHidden())
+            bar.go.click()
+            self.assertEqual(opened, [("storage", "history_total")])
+            bar.show_notices(ns)
+            bar.never.click()
+            self.assertTrue(bar.isHidden())
+            bar.show_notices(ns)                     # no volver a mostrar
+            self.assertTrue(bar.isHidden())
+        finally:
+            SL.set_opener(old)
 
 
 if __name__ == "__main__":

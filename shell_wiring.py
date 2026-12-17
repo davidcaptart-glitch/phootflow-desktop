@@ -291,9 +291,10 @@ def _library_tab(shell, title: str) -> None:
 
 
 # ------------------------------------------------------------------ Ajustes (propuesta B: pantalla en el Shell)
-def show_settings(shell, section: str | None = None) -> bool:
+def show_settings(shell, section: str | None = None, key: str | None = None) -> bool:
     """Ajustes de PhootFlow como pantalla del Shell: sustituye la zona de trabajo, con su pestaña «Ajustes · <sección>»
-    y el botón del carril marcado. Se crea la primera vez; False si no se puede."""
+    y el botón del carril marcado. Con `key`, va a la sección de ese ajuste y lo resalta (`settings_link`). Se crea la
+    primera vez; False si no se puede."""
     scr = getattr(shell, "settings_screen", None)
     if scr is None:
         try:
@@ -321,6 +322,8 @@ def show_settings(shell, section: str | None = None) -> bool:
         shell.rail.set_library_active(False)
         if hasattr(shell.rail, "set_settings_active"):
             shell.rail.set_settings_active(True)
+    if key:
+        scr.highlight(key)
     _settings_tab(shell, scr.title())
     return True
 
@@ -345,20 +348,61 @@ def _install_settings(shell) -> None:
     from PySide6.QtGui import QKeySequence, QShortcut
     rail = getattr(shell, "rail", None)
     if rail is not None and hasattr(rail, "settings"):
-        rail.set_settings_icons(ASU.gear_icon(20, "#AEB3C2"), ASU.gear_icon(20, "#FF6BB0"))
+        rail.set_settings_icons(ASU.gear_icon(20, ASU.T.ICON), ASU.gear_icon(20, ASU.PINK_SOFT))
         rail.settings.connect(lambda: show_settings(shell))
     sc = QShortcut(QKeySequence("Ctrl+,"), shell)
     sc.setContext(Qt.ApplicationShortcut)
     sc.activated.connect(lambda: show_settings(shell))
     shell._settings_shortcut = sc
+    # «Llevar a Ajustes» desde cualquier módulo, Ctrl+K y Academy
+    import settings_link as SL
+    import weakref
+    ref = weakref.ref(shell)
+    SL.set_opener(lambda sec, key: bool(ref()) and show_settings(ref(), sec, key))
+    try:
+        from actions import bind as AB, registry as R, settings as RS
+        R.load_builtin()
+        h = {"shell.settings.open": lambda: SL.open_settings()}
+        h.update({"shell.settings." + k: (lambda k=k: SL.open_settings(k)) for k, _t, _w in RS.SECTIONS})
+        AB.bind(R.SHELL, h)
+    except Exception:
+        import traceback
+        traceback.print_exc()
     from PySide6.QtCore import QTimer
-    QTimer.singleShot(0, lambda: _strip_events(shell))   # Events se crea después de install
+    QTimer.singleShot(0, lambda: (_strip_events(shell), _add_notice_bar(shell)))   # Events y la zona, después
+    QTimer.singleShot(4000, lambda: _check_notices(shell))
+
+
+def _add_notice_bar(shell) -> None:
+    """Barra de avisos que piden actuar (historial lleno, enlaces que caducan, licencia) encima de la zona de trabajo."""
+    if getattr(shell, "notice_bar", None) is not None or not hasattr(shell, "stack"):
+        return
+    try:
+        import settings_link as SL
+        lay = shell.stack.parentWidget().layout()
+        bar = SL.NoticeBar(shell.s)
+        lay.insertWidget(lay.indexOf(shell.stack), bar)
+        shell.notice_bar = bar
+    except Exception:
+        shell.notice_bar = None
+
+
+def _check_notices(shell) -> None:
+    bar = getattr(shell, "notice_bar", None)
+    if bar is None:
+        return
+    try:
+        import library_ui as LU
+        import settings_link as SL
+        bar.show_notices(SL.notices(LU._cfg_dir(shell)))
+    except Exception:
+        pass
 
 
 def _strip_events(shell) -> None:
     if getattr(shell, "events", None) is not None:
         import app_settings_events as ASE
-        ASE.strip_sheet(shell.events)
+        ASE.strip_sheet(shell.events, lambda sec, key=None: show_settings(shell, sec, key))
 
 
 def _tab_activated(shell, key: str) -> None:

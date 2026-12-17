@@ -164,6 +164,13 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   Modelos de IA (`AS.MODELS`): estado, descargar con la función de su módulo, quitar = Papelera. Atajos = lista de solo
   lectura del registro. Ctrl+, era de «Ajustes de la sesión» de Events: ya no tiene tecla. Pruebas en
   `tests/test_app_settings.py`.
+  «Llevar a Ajustes» (pieza común, `settings_link.py`): `open_settings(sección, clave)` abre la pantalla con ese ajuste
+  resaltado (`SettingsScreen.highlight`, claves `Row.key`); sin Shell no hace nada. Acciones `shell.settings.open` y
+  `shell.settings.<sección>` (`actions/settings.py`) para Ctrl+K y Academy. `link(texto, sección, clave)` = el enlace
+  gris «Cambiar en Ajustes ›» (en la bienvenida y «ahora en Ajustes ›» en el ⚙ de Events). Avisos que piden actuar
+  (`notices`: historial por encima del 90 %, enlaces que caducan en ≤ 7 días, licencia) en `NoticeBar` encima de la
+  zona de trabajo, con «Ir a Ajustes ›» y «No volver a mostrar» (`dismissed/<id>`). Textos nuevos por `SL.tr()`
+  y colores de `theme.py`. Idioma (Español) y Apariencia (Oscuro) quedan como lectura hasta inglés y temas.
 - `theme.py` — QSS: interfaz negro azulado del logo (`#05070F`), lienzo neutro, chips y degradado magenta→violeta.
 - `icons.py` (iconos SVG propios, `icon(nombre)`) y `ui.py` (chips, `ComboChips` ligado a un QComboBox, `SideSheet` ⚙,
   `CommandPalette` Ctrl+K, `FlowLayout`). En Events los controles de siempre guardan el estado; los chips son su cara visible.

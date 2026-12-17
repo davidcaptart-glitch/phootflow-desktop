@@ -248,6 +248,10 @@ class WelcomeScreen(QWidget):
         self.never_box.setChecked(self.never)
         self.never_box.toggled.connect(self._never)
         h.addWidget(self.never_box)
+        import settings_link as SL   # la pantalla de inicio y su estilo se cambian también en Ajustes › General
+        self.settings_link = SL.link(SL.tr("Cambiar en Ajustes ›"), "general", "welcome_style",
+                                     SL.tr("Estilo de la bienvenida y pantalla al abrir, en Ajustes de PhootFlow"))
+        h.addWidget(self.settings_link)
         h.addWidget(_label("· se cambia en ⚙ › Pantalla al abrir PhootFlow", "wcFaint"))
         h.addStretch(1)
         h.addWidget(_label("🔒  Lo que tu licencia no incluye sale con candado", "wcMuted"))
