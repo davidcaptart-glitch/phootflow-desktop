@@ -19,6 +19,18 @@ sustituida). Las decisiones anteriores siguen en el documento de cada módulo (`
 | D-10 | `flow_share` pasa a ser el transporte Drive de `collab`; Events deja de subir por su cuenta | Aprobada |
 | D-11 | Registro local en SQLite | Aprobada |
 | D-12 | Derechos `storage.*`, `collab.*`, `protection.*` y cuotas en el catálogo existente | Aprobada |
+| D-13 | Verdad de la colaboración: `colab.db` local + espejo en Cloud; lo de invitados manda en Cloud | Aprobada (17/12/2026) |
+| D-14 | ENTITY HUB delega miembros, revisiones y portal en `collab` | Aprobada (17/12/2026) |
+| D-15 | Ancla de versión única = SHA-256 del registro (`sig` y `mtime` solo para migrar) | Aprobada (17/12/2026) |
+| D-16 | Drive: una carpeta por Share; por correo para caducar/revocar por persona; abierto solo para ver | Aprobada (17/12/2026) |
+| D-17 | Correo transaccional desde la función de Cloud (proveedor a elegir) | Propuesta, decide David |
+| D-18 | Portal web en `PhootFlow-Mobile/apps/portal` | Propuesta, decide David |
+| D-19 | Invitado = enlace mágico al correo para elegir, aprobar y descargar | Propuesta, decide David |
+| D-20 | Veredicto deducido del texto = solo sugerencia | Aprobada (17/12/2026) |
+| D-21 | Retención en Cloud: caducidad + 30 días (renditions), 2 años (actividad) | Propuesta, decide David |
+
+Las D-13…D-21 salen de la auditoría de COLLABORATION (`docs/PHOOTFLOW_COLLABORATION_ARCHITECTURE.md` §13), donde
+está el contexto y las alternativas.
 
 ---
 

@@ -3,6 +3,9 @@
 Estado: **arquitectura aprobada por David el 15/12/2026, con PhootFlow Cloud después de las etapas locales.**
 Decisiones en `docs/PHOOTFLOW_ARCHITECTURE_DECISIONS.md`. Etapas S1, S2 y S3 hechas (S3 sin el cambio de permiso: ver §6).
 Fecha de la auditoría: 15/12/2026, sobre el árbol de trabajo (con cambios sin commit de otras sesiones).
+COLLABORATION en detalle (auditoría del 17/12/2026, con LIBRARY y ENTITY HUB): `docs/PHOOTFLOW_COLLABORATION_ARCHITECTURE.md`,
+`PHOOTFLOW_PERMISSION_MODEL.md`, `PHOOTFLOW_COLLABORATION_FLOWS.md`, `PHOOTFLOW_COLLABORATION_ROADMAP.md`; estado de
+plataforma en `PHOOTFLOW_PLATFORM_STATUS.md`. Sus fases C1…C6/K1…K5 sustituyen a las C1…C4/K1…K2 de §4.
 
 ---
 
