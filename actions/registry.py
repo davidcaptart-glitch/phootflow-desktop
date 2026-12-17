@@ -104,7 +104,7 @@ def load_builtin() -> None:
     global _loaded
     if _loaded:
         return
-    from actions import edits, graphics, shell, vector  # noqa: F401  (se registran al importarse)
+    from actions import edits, graphics, library, shell, vector  # noqa: F401  (se registran al importarse)
     _loaded = True
 
 

@@ -1835,6 +1835,12 @@ class LibraryScreen(QWidget):
         super().__init__(parent)
         self.cfg = cfg_dir
         self.host = shell
+        if shell is not None:                        # Ctrl+K «Library: …» (por si el Shell aún no las enlazó)
+            try:
+                import library_actions as LA
+                LA.attach(shell)
+            except Exception:                        # noqa: BLE001  (sin acciones, la pantalla funciona igual)
+                pass
         self.cat = catalog or C.Catalog.for_cfg(cfg_dir)
         if catalog is None:
             self.cat.defer_adapters()                # se abre al momento; los módulos llegan del hilo

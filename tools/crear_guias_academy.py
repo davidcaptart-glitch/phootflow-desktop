@@ -366,6 +366,39 @@ Clic dentro de una zona rodeada de líneas: se rellena con el color de relleno a
 ## Bueno saber
 Todo se hace en tu equipo, sin subir nada. Los trabajos se guardan y se limpian a los 14 días.
 """),
+    dict(id="library-todo-junto", title="Library: tus sesiones, diseños y clientes en un solo sitio",
+         envs=["shell", "events"], categories=["fotografia.eventos", "diseno_grafico"], level="inicial", minutes=6,
+         techniques=["organización", "catálogo", "archivo"], programs=["Lightroom", "Bridge"],
+         actions=["library.open", "library.explore", "library.pending", "library.add_folder",
+                  "library.duplicates", "library.refresh"],
+         summary="Library reúne lo que hacen los siete módulos sin copiar nada: cada sesión por sus fotos "
+                 "editadas, los diseños, los documentos y a quién pertenece cada cosa.",
+         result="Tus sesiones y diseños localizados, abiertos en su módulo y con los originales archivados a mano.",
+         body_md="""## Qué es
+Library no guarda copias: apunta a los archivos donde ya están y deduce de qué sesión, diseño o cliente es
+cada uno. Lo que hagas en Events, Studio, Edits, Graphics, Vector, Flow o Fashion aparece solo.
+Ábrela con el botón **Library** del carril o con Ctrl+K › Library: abrir.
+
+## Una sesión se ve por lo editado
+Al elegir una sesión de fotos salen delante las fotos de Entrega en color (**Editadas**); en sus chips, las de
+**Blanco y negro** y, si siguen en la carpeta, los **Originales** conservados. Las descartadas no se muestran.
+
+## Originales archivados
+Si Events guardó los RAW en Originales.zip, la ficha dice cuántos hay y cuánto ocupa. **Recuperar originales**
+devuelve a la carpeta los que faltan, con su fecha de antes, sin pisar nada: el análisis y los retoques
+vuelven a valer.
+
+## Buscar y añadir
+- **Entidades**: clientes, marcas, clubes y sesiones, con todo lo suyo.
+- **Explorar**: busca en todos los archivos. Su botón **Añadir** lee **Una carpeta…** (con sus sesiones de Events)
+  o **Archivos sueltos…**.
+- **Por decidir**: lo que Library sugiere relacionar; nada se confirma solo.
+
+## Llevar un archivo a su módulo
+Doble clic lo abre donde se edita (una foto en Studio, o en Edits si tiene capas; un diseño en Graphics). El
+botón **▾** junto a **Abrir** da las demás opciones, también «En su sesión de Events». También puedes
+arrastrar las miniaturas a cualquier lienzo.
+"""),
 ]
 
 

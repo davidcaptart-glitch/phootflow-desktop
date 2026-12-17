@@ -84,6 +84,18 @@ class Guides(unittest.TestCase):
         all_bold = {b for t in self.guides for b in re.findall(r"\*\*([^*]+)\*\*", t["body_md"])}
         self.assertIn("Proteger la piel", all_bold)
 
+    def test_library_guide(self):
+        """La guía de Library cita acciones registradas y botones que existen en `library_ui.py`."""
+        from actions import registry as R
+        R.load_builtin()
+        t = next(g for g in self.guides if g["id"] == "library-todo-junto")
+        for aid in t["actions"]:
+            self.assertIsNotNone(R.get(aid), aid)
+        with open(os.path.join(ROOT, "library_ui.py"), encoding="utf-8") as f:
+            src = f.read()
+        for label in re.findall(r"\*\*([^*]+)\*\*", t["body_md"]):
+            self.assertIn(label, src, label)
+
 
 if __name__ == "__main__":
     unittest.main()

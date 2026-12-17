@@ -168,3 +168,12 @@ ven los originales conservados. Banda «Originales archivados (N, tamaño)» le�
 rutas que `engine.originals_zip`/`_existing_zip`; rápido con 10 000 fotos) con cuántos están solo en el ZIP, y
 «Recuperar originales» = `engine.restore_originals` en un hilo (con su fecha de antes, sin pisar nada); después,
 LIBRARY se pone al día (la firma de la sesión incluye su carpeta). Pruebas en `tests/test_library_sessions.py`.
+
+### 8.7 Library en Ctrl+K y en Academy
+
+`actions/library.py`: acciones `library.*` del Shell (env «shell», sin teclas: abrir, buscar en todo, por decidir,
+añadir carpeta o archivos, nueva entidad, repetidos, volver a leer). `library_actions.attach(shell)` las enlaza:
+cada una enseña la pantalla (`shell_wiring.show_library`) y hace lo suyo. La llama `LibraryScreen` al crearse; para
+que estén en Ctrl+K desde el arranque, el Shell debe llamarla una vez al instalarse (`shell_wiring.install`).
+Guía de Academy `library-todo-junto` (en `tools/crear_guias_academy.py`). Pruebas en `tests/test_library_actions.py`
+y `tests/test_academy_guides.py`.

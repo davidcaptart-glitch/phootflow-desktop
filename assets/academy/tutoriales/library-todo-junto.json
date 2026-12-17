@@ -1,0 +1,45 @@
+{
+ "id": "library-todo-junto",
+ "schema": 1,
+ "title": "Library: tus sesiones, diseños y clientes en un solo sitio",
+ "summary": "Library reúne lo que hacen los siete módulos sin copiar nada: cada sesión por sus fotos editadas, los diseños, los documentos y a quién pertenece cada cosa.",
+ "body_md": "## Qué es\nLibrary no guarda copias: apunta a los archivos donde ya están y deduce de qué sesión, diseño o cliente es\ncada uno. Lo que hagas en Events, Studio, Edits, Graphics, Vector, Flow o Fashion aparece solo.\nÁbrela con el botón **Library** del carril o con Ctrl+K › Library: abrir.\n\n## Una sesión se ve por lo editado\nAl elegir una sesión de fotos salen delante las fotos de Entrega en color (**Editadas**); en sus chips, las de\n**Blanco y negro** y, si siguen en la carpeta, los **Originales** conservados. Las descartadas no se muestran.\n\n## Originales archivados\nSi Events guardó los RAW en Originales.zip, la ficha dice cuántos hay y cuánto ocupa. **Recuperar originales**\ndevuelve a la carpeta los que faltan, con su fecha de antes, sin pisar nada: el análisis y los retoques\nvuelven a valer.\n\n## Buscar y añadir\n- **Entidades**: clientes, marcas, clubes y sesiones, con todo lo suyo.\n- **Explorar**: busca en todos los archivos. Su botón **Añadir** lee **Una carpeta…** (con sus sesiones de Events)\n  o **Archivos sueltos…**.\n- **Por decidir**: lo que Library sugiere relacionar; nada se confirma solo.\n\n## Llevar un archivo a su módulo\nDoble clic lo abre donde se edita (una foto en Studio, o en Edits si tiene capas; un diseño en Graphics). El\nbotón **▾** junto a **Abrir** da las demás opciones, también «En su sesión de Events». También puedes\narrastrar las miniaturas a cualquier lienzo.",
+ "level": "inicial",
+ "minutes": 6,
+ "result": "Tus sesiones y diseños localizados, abiertos en su módulo y con los originales archivados a mano.",
+ "author": "PhootFlow",
+ "origin": "incluida",
+ "premium": false,
+ "version": 1,
+ "created": 1797292800.0,
+ "modified": 1797292800.0,
+ "categories": [
+  "fotografia.eventos",
+  "diseno_grafico"
+ ],
+ "envs": [
+  "shell",
+  "events"
+ ],
+ "workspaces": [],
+ "actions": [
+  "library.open",
+  "library.explore",
+  "library.pending",
+  "library.add_folder",
+  "library.duplicates",
+  "library.refresh"
+ ],
+ "techniques": [
+  "organización",
+  "catálogo",
+  "archivo"
+ ],
+ "programs": [
+  "Lightroom",
+  "Bridge"
+ ],
+ "recipes": [],
+ "tags": [],
+ "sources": []
+}
