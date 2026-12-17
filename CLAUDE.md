@@ -67,7 +67,7 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   PhootFlow en esa sesión (`SF.register()` asocia la extensión en HKCU al arrancar; `main()` lee el argumento y
   `Shell.open_session_file`). Se escribe tras analizar y exportar y oculta las carpetas `.phootflow`.
   `Originales.zip` va junto a «Editadas» (`E.originals_zip`; el de dentro de Editadas de versiones anteriores se
-  traslada), con RAW, JPG gemelo y XMP; solo de las aprobadas: de un ZIP anterior no pasan las que ahora están descartadas;
+  traslada), con RAW, JPG gemelo y XMP (RAW y JPG sin comprimir, XMP con deflate: `E.zip_compression`); solo de las aprobadas: de un ZIP anterior no pasan las que ahora están descartadas;
   `originales.json` guarda la fecha de cada uno para que `restore_originals`
   los devuelva tal cual y el análisis valga («Recuperar sesión desde el ZIP», o se ofrece al abrir).
 - `session_presets.py` — «Ajustes guardados» de Events (sin Qt): perfiles con nombre de LUT, revelado, B/N,
