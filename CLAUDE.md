@@ -1244,7 +1244,8 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   va **quemada** en una copia reducida; capturas de pantalla no se pueden impedir). `profiles` (perfiles como datos en
   `assets/protection/perfiles.json`: basic, medium —`DEFAULT`—, high, maximum y delivery sin marca; `max_px`, calidad,
   marcas `corner`/`center`/`tiled` con texto con plantilla `{studio}`/`{guest}`/`{code}`/`{project}`/`{date}`, logo,
-  opacidad, tamaño, ángulo, y qué se puede descargar; los del usuario en `proteccion\perfiles\*.json` mandan por id),
+  opacidad, tamaño, ángulo, y qué se puede descargar; los del usuario en `proteccion\perfiles\*.json` mandan por id;
+  `{guest}` —una vista por invitado— solo en maximum, ES-16: los demás, una vista por versión y perfil para todos),
   `watermark` (`fill` quita separadores de lo que falta; `apply` devuelve otra imagen, nunca pinta en la de entrada) y
   `renditions` (`render(src, perfil, caché, version_id, fields)`: lee JPEG/PNG/TIFF 8-16 bits/WebP/BMP —los RAW y
   documentos los convierte antes su módulo—, orientación EXIF, transparencia sobre blanco, reduce sin ampliar, marca,

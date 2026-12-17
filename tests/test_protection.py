@@ -54,6 +54,10 @@ class ProfilesTest(unittest.TestCase):
         for pid in ("basic", "medium", "high", "maximum", "delivery"):
             self.assertIn(pid, ps)
         self.assertEqual(ps["delivery"]["marks"], [])
+        # ES-16 / R-16: la marca por invitado solo en «maximum» (una vista por invitado cuesta al cliente).
+        for pid, p in ps.items():
+            per_guest = any("{guest}" in m.get("text", "") for m in p["marks"])
+            self.assertEqual(per_guest, pid == "maximum", pid)
         self.assertTrue(ps["delivery"]["download"]["final"])
         self.assertFalse(ps["maximum"]["download"]["final"])
         self.assertIn(PP.DEFAULT, ps)
