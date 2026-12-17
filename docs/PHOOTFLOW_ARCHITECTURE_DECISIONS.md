@@ -19,13 +19,13 @@ sustituida). Las decisiones anteriores siguen en el documento de cada módulo (`
 | D-10 | `flow_share` pasa a ser el transporte Drive de `collab`; Events deja de subir por su cuenta | Aprobada |
 | D-11 | Registro local en SQLite | Aprobada |
 | D-12 | Derechos `storage.*`, `collab.*`, `protection.*` y cuotas en el catálogo existente | Aprobada |
-| D-13 | Verdad de la colaboración: `colab.db` local + espejo en Cloud; lo de invitados manda en Cloud | Aprobada (17/12/2026) |
+| D-13 | Verdad de la colaboración: `colab.db` local + espejo en Cloud; lo de invitados manda en Cloud | Aprobada (17/12/2026); **sustituida en parte por D-43** (CO-04): lo compartido por Drive sigue en `colab.db` |
 | D-14 | ENTITY HUB delega miembros, revisiones y portal en `collab` | Aprobada (17/12/2026) |
 | D-15 | Ancla de versión única = SHA-256 del registro (`sig` y `mtime` solo para migrar) | Aprobada (17/12/2026) |
 | D-16 | Drive: una carpeta por Share; por correo para caducar/revocar por persona; abierto solo para ver | Aprobada (17/12/2026) |
 | D-17 | Correo transaccional desde la función de Cloud (proveedor a elegir) | Propuesta, decide David |
 | D-18 | Portal web en `PhootFlow-Mobile/apps/portal` | Propuesta, decide David |
-| D-19 | Invitado = enlace mágico al correo para elegir, aprobar y descargar | Propuesta, decide David |
+| D-19 | Invitado = enlace mágico al correo para elegir, aprobar y descargar | **Modificada por D-48** (CO-18, 17/12/2026): el enlace lo emite COLLABORATION, no Supabase Auth (ID-09) |
 | D-20 | Veredicto deducido del texto = solo sugerencia | Aprobada (17/12/2026) |
 | D-21 | Retención en Cloud: caducidad + 30 días (renditions), 2 años (actividad) | Propuesta, decide David |
 | D-22 | ID-01 · Una sola tabla de usuarios: `auth.users` de Supabase (`PhootFlow Capture Live/docs/15_IDENTITY_DECISIONS.md`) | Aprobada 17/12/2026 |
@@ -49,6 +49,12 @@ sustituida). Las decisiones anteriores siguen en el documento de cada módulo (`
 | D-40 | ID-19 · Un servidor se vincula a una organización como instalación propia, no como dispositivo de una persona (`PhootFlow Capture Live/docs/15_IDENTITY_DECISIONS.md`) | Aprobada 17/12/2026 |
 | D-41 | ID-20 · Sin identidad totalmente local en la primera versión (`PhootFlow Capture Live/docs/15_IDENTITY_DECISIONS.md`) | Aprobada 17/12/2026 |
 | D-42 | Servidor de PhootFlow Cloud = Supabase (Auth, Postgres con RLS, Storage, Edge Functions); no AWS Amplify | Aprobada por David el 17/12/2026 |
+| D-43 | CO-04 · El trabajo en equipo (organizaciones, Workspaces, reservas) se guarda en el servidor (nube o empresa); lo compartido por Drive sigue en `colab.db` (`PhootFlow Capture Live/docs/16_COLLABORATION_DECISIONS.md`) | Aprobada 17/12/2026 |
+| D-44 | CO-10 · Servicio de colaboración en TypeScript/Deno (Edge Function en Cloud, `deno compile` en la empresa), reglas en SQL, pruebas de paridad Python↔TS como en `derechos` (`PhootFlow Capture Live/docs/16_COLLABORATION_DECISIONS.md`) | Aprobada 17/12/2026 |
+| D-45 | CO-11 · Servidor de la empresa después de que funcione la nube; primero Docker con el asistente, el instalador de Windows más adelante (`PhootFlow Capture Live/docs/16_COLLABORATION_DECISIONS.md`) | Aprobada 17/12/2026 |
+| D-46 | CO-05 · Plazos por defecto de las reservas: lease de 15 min (latido cada 60 s) y retención de 2 h antes de pasar a recuperación (`PhootFlow Capture Live/docs/16_COLLABORATION_DECISIONS.md`) | Aprobada 17/12/2026 |
+| D-47 | CO-20 · Workspace personal en el almacenamiento de un participante: siempre «con detección», nunca en una organización, avisando de que no es bloqueo seguro (`PhootFlow Capture Live/docs/16_COLLABORATION_DECISIONS.md`) | Aprobada 17/12/2026 |
+| D-48 | CO-18 · Miembro (con cuenta) e invitado (sin cuenta); el enlace del invitado lo emite COLLABORATION (modifica D-19) (`PhootFlow Capture Live/docs/16_COLLABORATION_DECISIONS.md`) | Aprobada 17/12/2026 |
 
 Las D-13…D-21 salen de la auditoría de COLLABORATION (`docs/PHOOTFLOW_COLLABORATION_ARCHITECTURE.md` §13), donde
 está el contexto y las alternativas.
@@ -57,6 +63,10 @@ Las D-22…D-41 son las decisiones ID-01…ID-20 de IDENTITY, aprobadas por Davi
 alternativas y las consecuencias están en `PhootFlow Capture Live/docs/15_IDENTITY_DECISIONS.md` (y la arquitectura
 en `15_PHOOTFLOW_IDENTITY.md`). D-04 queda modificada por ID-03 (métodos de acceso) e ID-04 (la licencia apunta a
 la cuenta o a la organización, no hay tabla `cuentas` propia).
+
+Las D-43…D-48 son decisiones del documento 16 de COLLABORATION (Workspaces, organizaciones y PDM), aprobadas por
+David el 17/12/2026; contexto en `PhootFlow Capture Live/docs/16_COLLABORATION_DECISIONS.md`. Siguen abiertas D-17,
+D-18, D-21, el momento de D-05, cuotas y precio; el resto de CO-xx sigue como propuesta.
 
 ---
 
