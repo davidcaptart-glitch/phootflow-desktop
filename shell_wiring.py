@@ -118,6 +118,11 @@ def _fill_photo_extras(shell, menu) -> None:
         for a in VXL.fill_photo_menu(shell.vector, menu, shell):
             a.setProperty("pf_extra", True)
         return
+    if env == "flow" and hasattr(getattr(shell, "flow", None), "fl_right"):
+        import flow_layout as FLL
+        for a in FLL.fill_photo_menu(shell.flow, menu, shell):
+            a.setProperty("pf_extra", True)
+        return
     m = getattr(shell, "events", None)
     if m is None or not hasattr(m, "p_bw") or env != "events":
         return
@@ -194,6 +199,12 @@ def _fill_window_extras(shell, menu) -> None:
         sep = menu.addSeparator()
         sep.setProperty("pf_extra", True)
         for a in VXL.fill_window_menu(shell.vector, menu):
+            a.setProperty("pf_extra", True)
+    if getattr(shell, "env", "") == "flow" and hasattr(getattr(shell, "flow", None), "fl_right"):
+        import flow_layout as FLL
+        sep = menu.addSeparator()
+        sep.setProperty("pf_extra", True)
+        for a in FLL.fill_window_menu(shell.flow, menu):
             a.setProperty("pf_extra", True)
 
 
