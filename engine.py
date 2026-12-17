@@ -365,8 +365,10 @@ def load_linear(path: str, half: bool, rebuild_highlights: bool = False) -> np.n
                         pass
                 x = _raw_preview(path, half)
                 if x is None:
-                    raise RuntimeError(f"Este RAW no se puede leer ({type(e).__name__}: {e}). "
-                                       "Instala el Adobe DNG Converter (gratis) y PhootFlow lo convertirá solo.") from e
+                    hint = ("El Adobe DNG Converter tampoco ha podido convertirlo: ¿está dañado o es de una cámara "
+                            "que tu versión del conversor aún no conoce?" if dng_converter() else
+                            "Instala el Adobe DNG Converter (gratis) y PhootFlow lo convertirá solo.")
+                    raise RuntimeError(f"Este RAW no se puede leer ({type(e).__name__}: {e}). {hint}") from e
                 PREVIEW_ONLY.add(path)
                 return x
         x = _raw_preview(path, half)

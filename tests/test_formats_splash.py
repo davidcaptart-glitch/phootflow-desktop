@@ -122,6 +122,22 @@ class HighEfficiencyNef(unittest.TestCase):
         E.load_linear(p, half=True)
         self.assertEqual(len(self.calls), 1)
 
+    def test_error_says_whether_the_converter_is_there(self):
+        # sin vista previa y sin DNG: con el conversor instalado no se pide instalarlo (E9)
+        d = tempfile.mkdtemp()
+        p = os.path.join(d, "DSC_0002.NEF")
+        with open(p, "wb") as f:
+            f.write(b"nef he roto")
+        E._run_converter = lambda *a: None  # el conversor no consigue nada
+        with self.assertRaises(RuntimeError) as cm:
+            E.load_linear(p, half=True)
+        self.assertIn("tampoco ha podido", str(cm.exception))
+        self.assertNotIn("Instala", str(cm.exception))
+        E.dng_converter = lambda: ""
+        with self.assertRaises(RuntimeError) as cm:
+            E.load_linear(p, half=True)
+        self.assertIn("Instala el Adobe DNG Converter", str(cm.exception))
+
 
 class Splash(unittest.TestCase):
     def setUp(self):
