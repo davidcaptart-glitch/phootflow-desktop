@@ -29,6 +29,7 @@ permisos por persona.
 | K3 | Notificaciones fuera de PhootFlow: correo transaccional desde la función, preferencias por persona y proyecto, resumen diario/semanal; **Broadcast desde la base en canales privados** para la bandeja (ES-10) | F6 (parte) | K1, D-17 | M | Cloud |
 | K4 | Team Workspace: miembros con cuenta en la organización, tareas con responsable y fecha ligadas a activos/revisiones/pasos de ENTITY HUB, equipos | F6 | K1 | L | Cloud |
 | K5 | Protección avanzada: marca dinámica por invitado **solo en el perfil «máximo»** y con aviso del coste para el cliente (una vista por invitado en su almacenamiento; ES-16, R-16), código de prueba, id de proyecto, registro de descargas, sesiones | F7 | K2 | M | Cloud (metadatos) |
+| H1–H5 | Historial, hitos y ramas de cada archivo (arquitectura §15, `16_PDM_HISTORY_AND_BRANCHES.md` §10): H1 motor `history/` sobre `storage/registry` + importar versiones de Flow/Fashion/workspaces; H2 panel común y adaptadores de los 7 módulos; H3 ramas (y Studio); H4 proponer alternativas al cliente; H5 en Workspaces (reserva por rama) | — | S1 (H1), maqueta (H2), C4 (H4), W4 (H5) | L | Local (H5: Workspace) |
 | W | Workspaces por `ShareSource` (Sports, Celebration, Portrait, Nightlife, Brand, Signage, DTF, Product, Tattoo, Real Estate, Engraving…) | F8 | C6 (local) / K2 | S c/u | Los dos |
 
 ## Criterios de aceptación por fase
@@ -65,5 +66,7 @@ permisos por persona.
 
 - **C1–C6**: ninguna nueva salvo aprobar esta arquitectura y D-13, D-14, D-15, D-16, D-20. D-05 (`drive.file`)
   conviene en C2: todo lo compartido lo crea la app.
+- **H1–H5**: CO-21…CO-28 (historial común, limpieza, copias, ramas sin fusión, reserva por rama, privacidad del
+  historial, Studio, eliminar ramas).
 - **K1+**: D-17 (correo), D-18 (portal), D-21 (retención: por ES-17 queda solo para metadatos y actividad) y el
   precio. D-19 quedó resuelta por D-48; las cuotas son de coordinación (ES-05).
