@@ -1,6 +1,6 @@
 # Licencias en la web: venta sin intervención y backoffice (fase 1, diseño)
 
-Estado: **solo diseño, pendiente de aprobación de David** (17/12/2026). No hay código, ni migraciones, ni cuentas
+Estado: **diseño con las 17 decisiones respondidas por David el 17/12/2026 (§11)**; pagos con Stripe. L2 empieza solo cuando avise la sesión coordinadora, después de IDENTITY. No hay código, ni migraciones, ni cuentas
 creadas. Cada fase siguiente (web y pago en modo de pruebas, backoffice, inicio de sesión en el programa) necesita su
 «sí» explícito; cada migración, despliegue o cuenta nueva (proveedor de pagos, hosting) la crea o aprueba David.
 
@@ -17,11 +17,10 @@ correo, ID-13 CAPTCHA, ID-14 migraciones) y `docs/PHOOTFLOW_ESCALA.md` (siete re
 1. **El cliente lo hace todo solo:** precios → elige plan → crea su cuenta → paga → la licencia está activa en
    segundos → descarga PhootFlow → «Iniciar sesión con PhootFlow» (sin clave). En «Mi cuenta» cambia de plan, compra
    asientos, ve facturas, cambia la tarjeta, cancela y libera sus propios equipos.
-2. **Proveedor de pagos:** recomiendo **Paddle**, un *merchant of record* sin cuota mensual (5 % + 0,50 $ por
-   venta; Lemon Squeezy ya no admite altas y cierra en marzo de 2027) (§4): él es el vendedor ante el cliente, cobra y
-   declara el IVA de todos los países y emite las facturas. Tú facturas una sola vez al mes al MoR. Cuesta más por
-   venta que Stripe, pero te quita el alta en la ventanilla única (OSS), las facturas a particulares y las
-   devoluciones bancarias. La comparación con cifras y enlaces está en §4.
+2. **Proveedor de pagos: Stripe, con David como vendedor** (decidido el 17/12/2026). Se usan Checkout, Billing,
+   Customer Portal y Stripe Tax. No hay cuota mensual: Stripe cobra ≈ 4 % por cada venta de 19 €. Tu asesor lleva
+   la OSS y el modelo 369 y VERI\*FACTU. Paddle y Stripe Managed Payments quedan como alternativas detrás de un
+   adaptador. La comparación con cifras y enlaces está en §4.
 3. **Por dentro no cambia la regla de oro:** el acceso lo sigue decidiendo `resolve` sobre `contrataciones`. El pago
    solo crea y modifica contrataciones, nunca da derechos por su cuenta. Las apps instaladas no notan nada.
 4. **Webhook idempotente** en una Edge Function `pagos` nueva: firma verificada, cada evento una vez, y el estado se
@@ -31,11 +30,12 @@ correo, ID-13 CAPTCHA, ID-14 migraciones) y `docs/PHOOTFLOW_ESCALA.md` (siete re
    `admin_licencias_gui.py`, que queda solo como emergencia.
 6. **Las licencias de hoy siguen valiendo para siempre** con su clave, y se pueden añadir a una cuenta (§9).
 7. **Coste fijo ≈ 0 € en la etapa 0** (tu condición): el Supabase Free de hoy, las webs en Cloudflare gratis,
-   Paddle solo cobra por venta y el backoffice es una web estática más. Los riesgos del plan gratis (pausa, sin
-   copias) se cubren con el aviso que ya existe, una reconciliación diaria con Paddle y una copia diaria. Según
+   Stripe solo cobra por venta y el backoffice es una web estática más. Los riesgos del plan gratis (pausa, sin
+   copias) se cubren con el aviso que ya existe, una reconciliación diaria con Stripe y una copia diaria cifrada. Según
    **ES-22** (aprobada), se pasa a Supabase Pro (25 $/mes) **con el primer cliente que paga**, antes del primer
    invitado de fuera o al 80 % de una cuota gratuita; el salto no reescribe nada (§7.2).
-8. Te quedan **las decisiones de §11** (proveedor, precios, gracia, prueba gratuita, licencias de amigos…).
+8. **Las 17 decisiones de §11 están respondidas** (17/12/2026). Quedan para el final los precios y la revisión
+   con tu asesor, antes de la primera venta real.
 
 ---
 
@@ -67,7 +67,7 @@ la verificación en Python puro de `license.py`.
 | 2 | **Elegir** | ídem | Al pulsar «Empezar» se guarda la elección en la URL (`?plan=<id de planes>`) y se va a la cuenta. Nada de pago todavía |
 | 3 | **Crear cuenta / Entrar** | `cuenta.phootflow.com` (IDENTITY, D-18/§10 del doc 15) | Correo + contraseña o enlace mágico (ID-03), CAPTCHA (ID-13), verificar el correo. Si ya tiene cuenta, entra. Respuestas que no revelan si el correo existe |
 | 4 | **Resumen** | `cuenta.phootflow.com/comprar?plan=…` | Producto, periodo, precio, qué incluye, condiciones (desistimiento, §6.4), casilla «Empiezo a usarlo ya y pierdo el desistimiento» si la ley lo exige. Si ya tiene un producto que este contiene (PF-DES → PF-CRV), se ofrece **como cambio** con prorrateo, no como añadido (`modelo_comercial.md` §4). Workspace sin producto compatible: no se deja comprar |
-| 5 | **Pago** | Checkout del proveedor (ventana superpuesta o página suya) | La función `tienda` crea la sesión de pago en el servidor con el precio de `planes` y `custom_data = {cuenta, licencia, plan, peticion}`; el navegador nunca elige importes. El proveedor pide país, NIF si es empresa (factura sin IVA intracomunitario), tarjeta/PayPal/… |
+| 5 | **Pago** | Stripe Checkout (página de Stripe con el nombre y el logo de PhootFlow) | La función `tienda` crea la sesión en el servidor con el `stripe_price` del plan, Stripe Tax y `metadata = {cuenta, licencia, plan, peticion}` (§4.5). El navegador nunca elige importes. Stripe pide la dirección de facturación, el NIF-IVA si es empresa (inversión del sujeto pasivo), la aceptación de las condiciones y la tarjeta (u otros métodos que active David) |
 | 6 | **Listo** | `cuenta.phootflow.com/listo` | Espera a que llegue el webhook (consulta cada 2 s su licencia por la función `tienda`, máx. 60 s). Al llegar: «Ya tienes PHOOTFLOW PHOTOGRAPHY», botón **Descargar para Windows**, y cómo entrar. Si tarda: «Estamos confirmando el pago; te avisamos por correo» (el correo sale igualmente) |
 | 7 | **Correo de bienvenida** | proveedor de correo (D-17/ID-12) | Enlace de descarga, «entra con tu cuenta», la **clave** (para PCs sin navegador o la app móvil) y la factura (del proveedor) |
 | 8 | **Instalar y entrar** | PhootFlow | Primera vez: diálogo de licencia con dos botones: **«Iniciar sesión con PhootFlow»** (recomendado) y «Tengo una clave». El primero abre el navegador (ID-07, §6) y vuelve con el token. La app arranca con sus módulos |
@@ -76,12 +76,33 @@ Cada compra de una persona crea (o reutiliza) **su licencia personal**: una por 
 clave generada como hoy (compatibilidad: la clave sigue sirviendo y la app móvil la usa). Comprar otro producto
 añade una contratación a la misma licencia, como ya prevé el modelo (una suscripción con varios elementos).
 
+### 2.1 bis Prueba gratuita (decidida: 14 días, sin tarjeta, una por cuenta y por equipo)
+
+1. En «Precios», botón «Probar 14 días gratis» → crear cuenta (como 2.1) → descargar.
+2. En PhootFlow, «Iniciar sesión con PhootFlow» (§6). Si la cuenta no tiene ninguna licencia, la función `licencias`
+   (acción `token`) ofrece la prueba: «Empieza tu prueba de 14 días de PHOOTFLOW COMPLETE».
+3. Al aceptarla, la función SQL `prueba_empezar(cuenta, huella)`:
+   - comprueba, con bloqueo, que **ni la cuenta ni ese equipo** (la huella de `license.py`, la misma que ya registra
+     `equipos`) hayan tenido una prueba;
+   - crea la licencia personal de la cuenta (con clave, `origen = 'web'`);
+   - le da los derechos de la composición vigente de PF-ALL como **concesiones** `hasta = ahora + 14 días`, motivo
+     «prueba».
+   Sin Stripe ni tarjeta. Así sale una sola prueba aunque se creen cuentas nuevas en el mismo PC, o se use la misma
+   cuenta en otro PC.
+4. La tabla `pruebas (cuenta_id unique, huella unique, licencia_id, desde, hasta)` va en la 005. La huella se guarda
+   igual que en `equipos` (SHA-256 del `MachineGuid`, nunca el dato en claro).
+5. Durante la prueba, PhootFlow y «Mi cuenta» dicen cuántos días quedan y llevan a «Precios». Al comprar, la
+   contratación se añade a **la misma licencia** y las concesiones de prueba siguen hasta su fecha: no se pierde
+   ningún día. Al acabar sin comprar, `resolve` ya no da nada y la app pide comprar; los archivos del usuario no se
+   tocan.
+6. El backoffice puede alargar una prueba o dar otra (concesión con motivo, auditada).
+
 ### 2.2 Comprar para un equipo (organización, `modelo_comercial.md` §7)
 
 1. «Para equipos» → tabla de asientos: productos × cantidad (mínimo §11, n.º 7).
 2. Crear cuenta (como 2.1) y **crear la organización** (COLLABORATION, migración 006): nombre, NIF opcional.
    Quien la crea es su propietaria y puede gestionar licencias (`org.licencias.gestionar`).
-3. Pago como 2.1 con `custom_data.organizacion`. La licencia de la organización tiene una contratación por producto
+3. Pago como 2.1 con `metadata.organizacion` y `quantity` = asientos. La licencia de la organización tiene una contratación por producto
    con `cantidad` = asientos.
 4. «Mi organización › Licencias»: asientos libres y ocupados por producto, **asignar** a un miembro (invitación de
    COLLABORATION si aún no lo es), quitar, comprar más o menos asientos (bajar por debajo de lo asignado se
@@ -138,7 +159,8 @@ PhootFlow (PC) ── «Iniciar sesión» ──► navegador ──► Supabase
 Todo lo de esta sección se leyó en las páginas oficiales el **17/12/2026**. Lo que no aparecía en ellas va marcado
 **«no verificado»**. Las cuentas fiscales que dependen de la situación de David van marcadas **«confirmar con el
 asesor»**. Condición de David (17/12/2026): **sin cuota mensual**, que solo cobre por venta. Las cuatro opciones de
-abajo la cumplen, salvo Stripe Tax Complete.
+abajo la cumplen, salvo Stripe Tax Complete. **Decisión: Stripe como vendedor (§4.4).** Las comparaciones de §4.1–4.3
+se conservan como referencia.
 
 ### 4.1 Vendedor o *merchant of record*
 
@@ -229,32 +251,77 @@ Un MoR cuesta unos **0,6 € más al mes** y **4,5–5,7 € más al año** por 
 no incluye lo que Stripe como vendedor añade aparte: el gestor que lleva la OSS, el programa VERI\*FACTU, las
 disputas y, si no quieres presentar tú el IVA, Tax Complete desde 80 €/mes.
 
-### 4.4 Recomendación: **Paddle**, y el código preparado para cambiar de proveedor
+### 4.4 Decisión de David: **Stripe como vendedor** (17/12/2026)
 
-1. **Un MoR**, con pocos clientes y una sola persona. Los 3 puntos de más te ahorran el IVA de cada país, la OSS,
-   VERI\*FACTU para estas ventas, el desistimiento y las disputas. Con 100 clientes al mes de 19 €, son unos 60 € al
-   mes: menos de lo que cuesta un gestor que lleve la OSS.
-2. **Paddle antes que Stripe Managed Payments**, aunque la diferencia de precio sea de céntimos:
-   - **Integración.** Managed Payments solo admite Checkout y Payment Links, y las suscripciones creadas desde
-     Checkout. Cambiar de plan, ajustar los asientos de una organización (`quantity`) o vender un espacio aparte
-     puede chocar con esa limitación. Paddle lo hace todo por API.
-   - **Reembolsos.** En Managed Payments, Stripe puede reembolsar por su cuenta hasta 60 días o si no contestas en
-     48 h. Para una persona sola, eso es un riesgo.
-   - **Cómo lo ve el cliente.** Con Managed Payments ve «Link» como vendedor. Con Paddle, la página es de PhootFlow
-     y Paddle sale como revendedor.
-   - **Madurez.** Paddle es un MoR veterano, con portal del cliente propio y webhooks bien documentados. Managed
-     Payments es nuevo y depende de una revisión de elegibilidad.
-   - **Lo que juega en contra de Paddle:** cobras una vez al mes (antes del día 15, con un mínimo de 100 €). Y la
-     elección ya hecha (Stripe, 15/12/2026, `modelo_comercial.md` §4) dejó columnas `stripe_*` en la 003. No se
-     tocan: la 008 añade las genéricas (§5.3).
-3. **El código no queda atado a Paddle.** `pagos` y `tienda` hablan con un **adaptador** (`proveedor.ts`:
-   `crearCheckout`, `verificarFirma`, `leerSuscripcion`, `cambiarPlan`, `enlacePortal`, `reembolsar`) y aplican
-   siempre el mismo estado normalizado (§5.2). Pasar a Stripe, a Stripe como vendedor cuando haya volumen, o a
-   otro MoR, es escribir otro adaptador. No cambian ni las tablas ni `resolve`.
-4. **Esto reabre una decisión tuya**: el 15/12 elegiste Stripe (§11, n.º 1). Si prefieres seguir con Stripe, la
-   opción equivalente sin papeleo fiscal es **Managed Payments**, con las limitaciones de arriba.
-5. **Antes de abrir la venta**, con el asesor (§11, n.º 3): cómo se factura al MoR y que tu alta de autónomo cubre
-   la venta de software.
+David eligió **Stripe normal**: «Mantener Stripe», y a la pregunta de si Stripe como vendedor o Stripe Managed
+Payments contestó «Stripe normal».
+
+- **David es el vendedor.**
+- **Stripe Tax** calcula y cobra el IVA.
+- **El asesor de David** lleva el alta en la OSS y el modelo 369, el IAE y VERI\*FACTU. Revisa también los textos
+  legales y el contrato de encargado del tratamiento antes de la primera venta real (§11, n.º 3).
+- **Paddle** y **Stripe Managed Payments** quedan como alternativas detrás del adaptador (§4.6).
+
+Cada venta de 19 € deja unos 0,6 € más que con un MoR (§4.3). A cambio, el trabajo fiscal es de David y su asesor.
+
+### 4.5 Cómo se usa Stripe
+
+| Pieza de Stripe | Para qué | Detalle |
+|---|---|---|
+| **Products y Prices** | Catálogo | Un Product por fila vendible de `productos` (`stripe_product`, ya en la 003) y un Price recurrente por fila de `planes` (`stripe_price`, ya en la 003), mensual o anual, en EUR e **IVA incluido** (`tax_behavior = inclusive`, como se muestra en la web). El código fiscal de cada Product es el de software descargable de Stripe Tax: `txcd_10202000` o el que diga el asesor. Los Prices se crean en Stripe y la administración solo pega el id; la función lo comprueba antes de guardarlo (§8.1). Un precio nunca se edita: se crea otro (regla actual de Planes) |
+| **Customer** | Titular | Uno por cuenta o por organización (`clientes_pago`). Lo crea `tienda` la primera vez, con `metadata = {cuenta | organizacion}` |
+| **Checkout** (`mode = subscription`) | Primera compra | Lo crea `tienda` en el servidor con:<br>• `customer`<br>• `line_items` = el `stripe_price` del plan (× `quantity` asientos en las organizaciones)<br>• `automatic_tax[enabled] = true`<br>• `tax_id_collection[enabled] = true` (empresas de la UE con NIF-IVA: inversión del sujeto pasivo)<br>• `billing_address_collection = required`<br>• `consent_collection[terms_of_service] = required` y `custom_text` con el aviso de desistimiento (§6.4)<br>• `client_reference_id` = id de `peticiones_checkout`<br>• `subscription_data.metadata = {licencia, cuenta | organizacion, plan, peticion}`<br>• `success_url` = «Listo» y `cancel_url` = «Precios».<br>El navegador solo recibe la URL de la sesión |
+| **Billing** (Subscriptions) | Suscripción | **Una suscripción por titular**, con un *subscription item* por producto o espacio (`ref_proveedor` = `si_…`, como ya prevé la 003). Asientos = `quantity` del item. Añadir un producto o un espacio, subir de PF-DES a PF-CRV o cambiar asientos lo hace `tienda` por la API (`subscriptions.update` con prorrateo `create_prorations`), **nunca el portal**, para aplicar las reglas (no cobrar dos veces lo contenido, workspaces con producto compatible, no bajar de los asientos asignados, mínimo 2) |
+| **Customer Portal** | Autoservicio | Configuración propia:<br>• Sí: cambiar el método de pago, ver y descargar facturas, actualizar los datos fiscales y el NIF, y **cancelar al final del periodo**.<br>• No: cambiar de plan ni de cantidad. Eso se hace en «Mi cuenta», por `tienda`.<br>`tienda` crea la sesión del portal (`billing_portal.sessions`) con `return_url` a «Mi cuenta» |
+| **Stripe Tax** | IVA | Registros en Stripe Tax: España y **OSS de la Unión** (los da de alta David con su asesor; Stripe solo calcula). Por debajo de 10.000 € al año en ventas a consumidores de otros países de la UE, el asesor decide si se aplica el IVA español o el del destino (AEAT). Fuera de la UE, Stripe Tax avisa al acercarse a un umbral (EE. UU., Reino Unido…) y el asesor decide |
+| **Facturas** | Factura al cliente | Stripe emite la factura de cada cobro (Billing). **Si vale como factura española y para VERI\*FACTU no está verificado**: lo decide el asesor antes de la primera venta. Si no vale, el webhook `invoice.paid` alimenta el programa de facturación VERI\*FACTU que use el asesor (plazo de adaptación: 06/10/2028; factura electrónica B2B: 06/10/2028). El diseño guarda en `facturas` lo necesario (número de Stripe, importe, impuesto, país, NIF del cliente) para cualquiera de los dos caminos |
+| **Smart Retries y correos de Stripe** | Impago | Reintentos de cobro durante **14 días** (la gracia decidida, §11 n.º 5). Al acabar sin cobrar, la suscripción pasa a `canceled` y el webhook la termina. Correos de Stripe de pago fallido y de tarjeta caducada activados |
+| **Radar** | Fraude | El estándar incluido |
+| **Webhooks** | §5 | Un endpoint (la función `pagos`) con el secreto `whsec_…` en los secretos de Supabase. Eventos suscritos en §4.7 |
+| **Modo de pruebas** | L2–L4 | Claves `sk_test_…` y `whsec_…` de pruebas **solo** en el proyecto `phootflow-pruebas`. Tarjetas de prueba, *test clocks* para simular renovaciones, impagos de 14 días y fin de periodo sin esperar, y `stripe trigger` / `stripe listen` en local |
+
+Claves y secretos: `STRIPE_SECRET_KEY` (*restricted key* con solo los permisos que usan `tienda`, `pagos` y `admin`)
+y `STRIPE_WEBHOOK_SECRET`. Van en los secretos de las funciones de Supabase, nunca en el repo ni en las webs. Los
+crea y los pega David.
+
+Comisiones por venta (§4.2, 17/12/2026): tarjeta EEE 1,5 % + 0,25 € (premium 2,8 %), internacional 3,15 % + 0,25 €
+(+2 % si hay conversión), Billing 0,7 %, Tax Basic 0,5 %. Sin cuota mensual. **No** se contrata Tax Complete
+(80 €/mes): las declaraciones las hace el asesor.
+
+### 4.6 El adaptador
+
+`pagos`, `tienda` y `admin` no llaman a Stripe directamente, sino a `proveedor.ts`, una interfaz con estas
+operaciones:
+
+- `crearCheckout`
+- `verificarFirma`
+- `leerSuscripcion` (devuelve el estado **normalizado** de §5.2)
+- `cambiarSuscripcion`
+- `enlacePortal`
+- `reembolsar`
+- `eventosDesde`, para `reconciliar`
+
+La primera implementación es `proveedor_stripe.ts`. Paddle o Managed Payments serían otro archivo, más una
+migración que añada sus columnas y su valor de `origen`: no cambian las tablas de contrataciones ni `resolve`.
+
+### 4.7 Eventos de Stripe que escucha `pagos`
+
+| Evento | Qué hace |
+|---|---|
+| `checkout.session.completed` | Casa la sesión con `peticiones_checkout` (`client_reference_id`), guarda el Customer y la suscripción y aplica la suscripción (pidiéndola a la API) |
+| `customer.subscription.created` / `updated` / `deleted` | Pide la suscripción y la aplica (§5.2): items, `quantity`, estado, `current_period_end`, `cancel_at_period_end` |
+| `invoice.paid` | Registra la factura (`facturas`) y vuelve a aplicar la suscripción (renovación) |
+| `invoice.payment_failed` | Registra el intento. La suscripción pasa a `past_due` y su `updated` la deja `impagada` con la gracia |
+| `charge.refunded` | Registra la devolución. Si es total, termina las contrataciones de esa factura (§11 n.º 6) y cancela la suscripción si sigue viva |
+| `charge.dispute.created` / `charge.dispute.closed` | Disputa: `suspendida` con motivo; al cerrarse ganada, vuelve. Aviso en el backoffice |
+| `customer.updated`, `customer.tax_id.*` | Guarda los datos fiscales que necesita la factura (§4.5) |
+
+Firma: cabecera `Stripe-Signature` (`t=`, `v1=` = HMAC-SHA256 de `t.cuerpo` con `whsec_…`), comparación en tiempo
+constante y tolerancia de 5 min. Stripe reintenta hasta 3 días (`docs.stripe.com/webhooks`).
+
+`reconciliar` (diario, §7.1) pide a Stripe los eventos de las últimas 72 h (`events.list` con `created[gte]`; Stripe
+los guarda 30 días) y las suscripciones con cambios. Cada una se aplica con la misma función SQL: lo que ya estaba
+aplicado no cambia nada.
 
 ---
 
@@ -281,25 +348,28 @@ disputas y, si no quieres presentar tú el IVA, Tax Complete desde 80 €/mes.
    `legado` **nunca** la toca el webhook.
 7. **Red de seguridad:** acción `reconciliar` (diaria, §7.1): pide al proveedor lo cambiado en los últimos días y
    lo aplica igual. Un webhook perdido (proyecto pausado, fallo largo) se corrige solo al día siguiente.
-8. **A quién pertenece:** lo dice el `custom_data` que puso `tienda` al crear el checkout (cuenta, licencia u
-   organización, plan). El webhook no confía en el correo del checkout para encontrar al cliente. Un pago sin
-   `custom_data` válido queda como «huérfano» en el backoffice (no se pierde ni da nada).
+8. **A quién pertenece:** lo dicen el `metadata` de la suscripción y el `client_reference_id` que puso `tienda` al
+   crear el Checkout (cuenta, licencia u organización, plan, petición). El webhook no confía en el correo del
+   checkout para encontrar al cliente. Un pago sin esos datos válidos queda como «huérfano» en el backoffice (no se
+   pierde ni da nada).
 
 ### 5.2 Mapeo de estados
 
-| Estado de la suscripción en el proveedor | Contratación | Notas |
+| Estado de la suscripción en el proveedor (Stripe) | Contratación | Notas |
 |---|---|---|
-| activa / en prueba | `activa`, `fin_periodo` = fin del periodo pagado | Renovación = solo avanza `fin_periodo` |
-| cancelación programada al final del periodo | `activa`, `cancelar_al_final = true` | «Cancelar» en Mi cuenta |
-| impagada (cobro fallido, el proveedor reintenta) | `impagada`, `gracia_hasta` = primer fallo + gracia (§11, n.º 5) | `resolve` ya la respeta |
-| pausada | `suspendida` | Si se permite pausar (§11) |
-| cancelada / terminada | `terminada`, `fin_periodo` = fecha efectiva | Al final del periodo, no antes |
+| `active` (o `trialing`, si un día se usan pruebas de Stripe) | `activa`, `fin_periodo` = `current_period_end` | Renovación = solo avanza `fin_periodo` |
+| `cancel_at_period_end = true` | `activa`, `cancelar_al_final = true` | «Cancelar» en Mi cuenta o en el portal |
+| `past_due` (cobro fallido; Smart Retries reintenta) | `impagada`, `gracia_hasta` = primer fallo + **14 días** (§11, n.º 5) | `resolve` ya la respeta |
+| `unpaid` | `impagada` sin alargar la gracia | No debería darse: al acabar los reintentos se cancela |
+| `paused` | `suspendida` | No se ofrece pausar |
+| `incomplete` / `incomplete_expired` | nada / `terminada` | Primer cobro sin completar (3-D Secure abandonado): no da derechos |
+| `canceled` | `terminada`, `fin_periodo` = `ended_at` | Al final del periodo, no antes |
 | elemento quitado de la suscripción | `terminada` esa contratación | Las demás siguen |
 | elemento añadido | contratación nueva, `origen` = proveedor, `ref_proveedor` = id del elemento | Con la composición vigente del producto |
 | cambio de plan del mismo producto (mensual→anual) | misma contratación, nuevo `plan_id` | Sin cortar derechos |
 | subida PF-DES → PF-CRV | PF-DES `terminada` y PF-CRV nueva en la misma transacción | Sin hueco de derechos |
 | `quantity` cambia | `cantidad` = `quantity` | Si queda por debajo de las asignaciones vivas: no se quita a nadie automáticamente; aviso al administrador y al backoffice |
-| reembolso total | según §11, n.º 6 (recomendado: `terminada` ya, motivo «reembolso») | Lo inicia el backoffice o el cliente vía el proveedor |
+| reembolso total (`charge.refunded` por el total) | `terminada` ya, motivo «reembolso» (§11, n.º 6) | Lo inicia el backoffice; la cortesía, si se quiere, es una concesión manual con motivo |
 | reembolso parcial | nada | Solo se registra la factura |
 | contracargo (disputa) | `suspendida` con motivo «disputa»; si se gana, vuelve a `activa` | Aviso en el backoffice |
 
@@ -312,7 +382,7 @@ Todas idempotentes, con su `_down.sql`, sin tocar la 003, aplicadas solo con el 
 | N.º | Dueño | Contenido |
 |---|---|---|
 | 004 | IDENTITY | `perfiles`, `dispositivos`, … (ya diseñada en `15_IDENTITY_DATA_MODEL.md`) |
-| **005_licencia_cuenta** | LICENSING | `licencias.cuenta_id uuid null references auth.users on delete set null` + índice; función SQL `licencia_vincular(clave, cuenta)` (solo si `cuenta_id is null`, historial); `licencia_equipo(licencia, huella, nombre, version, usuario)` con bloqueo (R-23); `equipos.usuario_id uuid null`; contador de intentos por IP para claves (R-24) |
+| **005_licencia_cuenta** | LICENSING | `licencias.cuenta_id uuid null references auth.users on delete set null` + índice; función SQL `licencia_vincular(clave, cuenta)` (solo si `cuenta_id is null`, historial); `licencia_equipo(licencia, huella, nombre, version, usuario)` con bloqueo (R-23); `equipos.usuario_id uuid null`; contador de intentos por IP para claves (R-24); `pruebas` y `prueba_empezar` (§2.1 bis); límite de liberaciones de equipo (3 cada 30 días, contadas en `historial`) |
 | 006 | COLLABORATION | organizaciones, miembros, invitaciones |
 | 007 | COLLABORATION | colaboración |
 | **008_pagos** | LICENSING | ver abajo |
@@ -321,11 +391,10 @@ Todas idempotentes, con su `_down.sql`, sin tocar la 003, aplicadas solo con el 
 
 `008_pagos.sql`:
 
-- `proveedores_pago`-independiente: columnas genéricas en vez de `stripe_*` (que siguen en la 003 y se ignoran si el
-  proveedor no es Stripe): `productos.ref_pago text`, `planes.ref_pago text unique` (id del precio en el proveedor)
-  y `planes.proveedor text`.
-- Amplía los `check` de `contrataciones.origen` y `licencias.origen` con el proveedor elegido (p. ej. `paddle`)
-  — `alter table … drop constraint … add constraint …` en la 008, **sin editar la 003**.
+- Con Stripe **no hace falta tocar el catálogo**: la 003 ya tiene `productos.stripe_product`, `planes.stripe_price`,
+  `contrataciones.origen = 'stripe'` y `ref_proveedor` (si_…). Solo `licencias.origen` necesita admitir `'stripe'`
+  (hoy: `manual`, `google_play`, `app_store`, `web`): se usa `'web'`, que ya existe, para las licencias creadas al
+  comprar. Si un día se cambia de proveedor, su migración añade sus columnas y su `origen`, **sin editar la 003**.
 - `clientes_pago (id, proveedor, ref_cliente unique, cuenta_id, organizacion_id, creado)`: el cliente del
   proveedor de cada titular (uno por cuenta u organización).
 - `suscripciones (id, proveedor, ref unique, licencia_id, cliente_id, estado, periodo_fin, cancelar_al_final,
@@ -338,6 +407,8 @@ Todas idempotentes, con su `_down.sql`, sin tocar la 003, aplicadas solo con el 
 - `devoluciones (id, factura_id, importe_cent, motivo, pedida_por, estado, ref_proveedor, creada)`.
 - `peticiones_checkout (id, cuenta_id, organizacion_id, plan_id, creada, ref_proveedor, estado)`: lo que `tienda`
   preparó, para casar el webhook y para la pantalla «Listo».
+- `facturas` lleva además `pais`, `nif_cliente` y `numero` (el de Stripe) para que el asesor pueda volcarlas a su
+  programa VERI\*FACTU si las de Stripe no le valen (§4.5).
 - Funciones SQL `pago_aplicar_suscripcion(jsonb)`, `pago_registrar_factura(jsonb)`, `pago_evento_marcar(id, error)`.
 
 `derechos.py`/`derechos.ts`: `contrataciones_de_persona` (§7.3 del modelo) con pruebas de paridad, como hoy. Las
@@ -350,7 +421,7 @@ falso PostgREST de `tests/test_admin_comercial.py`).
 |---|---|---|
 | R-20 | Asignar un asiento comprobando y luego insertando deja pasar dos a la vez | Función SQL `asiento_asignar(contratacion, usuario, por, motivo)` en la 009: `select … for update` de la contratación, cuenta las asignaciones vivas e inserta **en la misma transacción**; si no queda, `sin_asientos`. Igual para bajar `quantity` (§5.2): la misma función bloquea antes de comprobar. Ni `tienda` ni `admin` insertan asignaciones directamente |
 | R-21 | Cuotas de almacenamiento | **No aplica**: regla 0 (PhootFlow no aloja archivos de clientes); LICENSING no tiene cuotas de bytes |
-| R-22 | El webhook puede llegar repetido y desordenado | `pagos_eventos (id primary key)` con el id del evento del proveedor (`event_id` de Paddle o `evt_…` de Stripe: tabla genérica, no `stripe_eventos`); el estado se **pide al proveedor** y se aplica solo si su `updated_at`/`occurred_at` es posterior a `suscripciones.actualizada_proveedor`, nunca por orden de llegada (§5.1, puntos 2–3). Más `reconciliar` diario (punto 7) |
+| R-22 | El webhook puede llegar repetido y desordenado | `pagos_eventos (id primary key)` con el id del evento del proveedor (`evt_…` de Stripe; tabla genérica, no `stripe_eventos`, por el adaptador); el estado se **pide al proveedor** y se aplica solo si su `updated_at`/`occurred_at` es posterior a `suscripciones.actualizada_proveedor`, nunca por orden de llegada (§5.1, puntos 2–3). Más `reconciliar` diario (punto 7) |
 | R-23 | Alta de equipo en llamadas separadas: dos PCs a la vez pasan `max_equipos` | Función SQL `licencia_equipo(licencia, huella, nombre, version, usuario)` en la 005: bloquea la licencia (o, con cuenta, la persona), cuenta e inserta o actualiza en una transacción; `licencias` la llama por `rpc` en los dos caminos (clave y cuenta). «Liberar» (web, backoffice) usa el mismo bloqueo |
 | R-24 | Sin límite de peticiones: se pueden probar claves sin freno | Tabla `limites_peticion (clave_hmac, ventana, n)` en la 005: HMAC-SHA256 de la IP con un secreto de la función (nunca la IP en claro), ventana de 1 h; más de 20 claves que no existen desde la misma IP → 429 `demasiadas` durante la ventana. Se aplica a la acción con clave, a `vincular` y a la consulta de la pantalla «Listo» de `tienda`. Respuesta igual para «no existe» y «limitado» tras el corte. Las filas viejas las borra la misma función (sin tareas aparte) |
 | R-25 | La clave de firma vive en `ajustes` y se crea en la primera petición | Escrito en §3 y §7.2: LICENSING e IDENTITY **solo en el proyecto central**; ninguna celda tiene `ajustes` ni firma. **La tabla `ajustes` no se toca**: ninguna migración de este documento la lee, la cambia ni la copia; la copia de seguridad de la clave la guarda David a mano (ES-22, §7.1) |
@@ -398,9 +469,12 @@ liberan.
 ### 6.4 Legal del cliente (desistimiento de contenido digital)
 
 Un consumidor de la UE tiene 14 días de desistimiento, que se pierde si empieza a usar un contenido digital con su
-consentimiento expreso y reconocimiento. Si el proveedor es MoR, el vendedor es él y sus condiciones cubren esto;
-con Stripe, el texto y la casilla son de David (y conviene revisarlo con su asesor). En ambos casos la pantalla 4
-de §2.1 lo muestra.
+consentimiento expreso y reconocimiento. Con Stripe como vendedor **esto es de David**:
+- en la pantalla 4 de §2.1, casilla obligatoria «Quiero empezar a usar PhootFlow ya y sé que pierdo el derecho de
+  desistimiento», guardada en `peticiones_checkout` con fecha;
+- en Checkout, `consent_collection[terms_of_service] = required` y `custom_text` con el mismo aviso;
+- el texto, las condiciones, la política de privacidad y la de reembolsos los revisa el asesor antes de la primera
+  venta real (§11, n.º 3), y se publican en `phootflow.com`.
 
 ---
 
@@ -443,11 +517,11 @@ que prever escalarlo.»
   modo solo lectura el 17/12/2026, sin tocar nada. Se sigue con él: Edge Functions, Auth y Postgres. No hay VPS, ni
   contenedores, ni servidores propios.
 - **Webs**: en Cloudflare, gratis (arriba).
-- **Pagos**: Paddle, que cobra por venta y no tiene cuota mensual (§4).
+- **Pagos**: Stripe, que cobra por venta y no tiene cuota mensual (§4.5; sin Tax Complete).
 - **Backoffice**: la web estática `admin.phootflow.com` (§8), también gratis: Supabase Auth con TOTP y la función
   `admin`. **Mientras no exista** (hasta L3), sigue la ventana local `admin_licencias_gui.py` tal como está. No
-  hace falta adelantar la web: con pocos clientes, la ventana basta para dar cortesías y liberar equipos, y Paddle
-  lleva sus propios pagos y reembolsos en su panel.
+  hace falta adelantar la web: con pocos clientes, la ventana basta para dar cortesías y liberar equipos, y los
+  reembolsos se pueden hacer en el panel de Stripe (el webhook los aplica igual).
 
 Cuotas del plan **Free** y cuánto se acercaría PhootFlow a ellas (https://supabase.com/pricing, 17/12/2026):
 
@@ -475,17 +549,35 @@ Riesgos de la etapa 0 y cómo se cubren sin pagar:
    (`.github/workflows/licencias_despierto.yml`, cada 3 días) y las renovaciones de los propios clientes. Con
    clientes de pago, el proyecto nunca está una semana parado. Supabase no documenta qué responde un proyecto
    pausado, así que **no se debe suponer que los webhooks esperan**:
-   - Paddle reintenta hasta 60 veces durante unos 2 días.
-   - Para lo que se pierda, `pagos` tiene la acción **`reconciliar`**, que pide a Paddle las suscripciones cambiadas
+   - Stripe reintenta durante un máximo de 3 días.
+   - Para lo que se pierda, `pagos` tiene la acción **`reconciliar`**, que pide a Stripe los eventos y las suscripciones cambiadas
      en los últimos N días y aplica su estado con la misma función SQL (§5.1, punto 3). La lanza el mismo flujo
      programado de GitHub una vez al día, con un secreto propio. Así nunca se pierde un pago, aunque falle un
      webhook.
 2. **Sin copias de seguridad en Free.**
-   - Las suscripciones se pueden rehacer desde Paddle con `reconciliar`.
-   - Las licencias, los equipos y las cortesías no, así que se propone una **copia diaria** con `pg_dump`, cifrada,
-     desde un flujo de GitHub Actions a un repositorio privado o a la nube de David. Necesita la contraseña de la
-     base de datos como secreto de GitHub. Esa credencial la pone David, si lo aprueba (§11). Es la «exportación
-     periódica de las tablas de licencias» de ES-22.
+   - Las suscripciones se pueden rehacer desde Stripe con `reconciliar`.
+   - Las licencias, los equipos y las cortesías no: **copia diaria cifrada** (aprobada, §11 n.º 14). Es la
+     «exportación periódica de las tablas de licencias» de ES-22. Cómo:
+     - **Dónde corre:** un repositorio **privado aparte**, `phootflow-copias`, que crea David. Nunca en
+       `phootflow-desktop` ni en otro repo público: ni el flujo con sus secretos ni las copias tocan un repo público.
+       En él va también el flujo diario de `reconciliar`.
+     - **Qué hace:** cada día, `pg_dump` del esquema `public` de las tablas de LICENSING (licencias, equipos,
+       contrataciones, concesiones, historial, planes, catálogo, pagos), y de `errores` si esa sesión lo pide.
+       **Excluye siempre la tabla `ajustes`** (`--exclude-table=public.ajustes`): la clave de firma tiene su propia
+       copia, guardada a mano por David (abajo).
+     - **Cifrado:** con `age` a la clave pública de David. La clave privada solo está en su gestor de contraseñas,
+       nunca en GitHub. Sin ella, la copia no se puede leer.
+     - **A dónde va:** el archivo cifrado sube a una carpeta privada del Drive de David con `rclone` (token en un
+       secreto del repo privado). Se guardan los últimos 30 días y uno por mes durante un año. Como segunda copia,
+       artefacto del flujo con retención de 7 días.
+     - **Secretos** (los pone David en el repo privado): `SUPABASE_DB_URL` (cadena de conexión con la contraseña
+       de la base), `RCLONE_CONF` (Drive), `AGE_RECIPIENT` (clave pública, no secreta) y
+       `RECONCILIAR_TOKEN` (para llamar a `pagos`).
+     - **Prueba de restauración:** una vez al mes, a mano, sobre `phootflow-pruebas`, con el procedimiento escrito
+       en `LICENCIAS.md`.
+     - **Coste:** 0 €. Unos 2 min al día de GitHub Actions en un repo privado, dentro del cupo gratuito.
+     - **Al pasar a Supabase Pro** (ES-22) se puede dejar como segunda copia, porque Pro hace sus propias copias de
+       7 días.
    - **Clave de firma:** ES-22 pide además una copia de la clave de firma **fuera de Supabase, guardada por David**
      (en su gestor de contraseñas o un medio sin conexión). Se lee una vez, por David, desde el panel; **la tabla
      `ajustes` no se toca ni se reescribe**. Si se perdiera el proyecto, con esa copia todas las apps instaladas
@@ -512,11 +604,12 @@ hace solo.
 | Hosting de las webs | Solo si Cloudflare limitara el uso comercial en su plan gratuito (pendiente de comprobar en sus términos) | Workers Paid desde 5 $/mes (**no verificado hoy**) o Netlify Personal 9 $/mes |
 | Correo | Al superar el nivel gratuito del proveedor que se elija | Según el proveedor (D-17) |
 | Cloudflare Access | Más de 50 personas en el backoffice | 7 $ por usuario y mes |
-| Pagos | Con volumen (p. ej. > 5 000 €/mes), Stripe como vendedor ahorra ≈ 3 puntos: unos 150 €/mes a esa cifra, frente al coste de llevar la OSS y VERI\*FACTU | Cambiar el adaptador (§4.4), sin tocar las tablas |
+| Pagos | Si un día el trabajo fiscal pesa más que los ≈ 3 puntos de un MoR (OSS en muchos países, sales tax de EE. UU.), se puede pasar a Paddle o Managed Payments | Otro adaptador (§4.6) y su migración, sin tocar contrataciones ni `resolve` |
+| Stripe Tax Complete | Solo si el asesor no quiere presentar las declaraciones de fuera de España | Desde 80 €/mes |
 | Escalas mayores | Las de `docs/PHOOTFLOW_ESCALA.md` §3–4 (compute Small, réplicas, celdas). LICENSING es menos del 10 % del plano de control | Allí |
 
 Coste fijo mensual de la etapa 0 (hoy, pruebas): **0 €**, más el correo si su nivel gratuito no basta. Desde el
-primer cliente de pago: **≈ 25 $/mes** de Supabase Pro + las comisiones de Paddle por venta.
+primer cliente de pago: **≈ 25 $/mes** de Supabase Pro + las comisiones de Stripe por venta (≈ 4 % en una de 19 €).
 
 **Dónde vive LICENSING al crecer (ES-06, aprobada; R-25):** LICENSING e IDENTITY viven **solo en el proyecto
 central** (plano de control). Si un día una organización grande pasa a su propia celda (proyecto o servidor de
@@ -625,32 +718,34 @@ Acordado con esa sesión el 17/12/2026 (también en `docs/registro_errores.md` �
 | Fase | Qué | Depende de | Sin dinero real |
 |---|---|---|---|
 | L1 | Este documento | — | — |
-| L2 | Cuenta del proveedor **en modo pruebas** (la crea David), migraciones 005 y 008 en una **rama de Supabase** o proyecto de pruebas, funciones `tienda` y `pagos`, páginas de precios, comprar, «Listo» y «Mi cuenta» básica; pruebas automáticas del webhook (repetidos, desordenados, firma mala) | IDENTITY I1–I2 (004 y web de cuenta) | Sí: tarjetas de prueba del proveedor |
+| L2 | Cuenta de **Stripe en modo de pruebas** (la crea David), proyecto `phootflow-pruebas` (lo crea David), migraciones 005 y 008 solo allí, repo privado `phootflow-copias` con la copia y `reconciliar`, prueba gratuita, funciones `tienda` y `pagos`, páginas de precios, comprar, «Listo» y «Mi cuenta» básica; pruebas automáticas del webhook (repetidos, desordenados, firma mala) | IDENTITY I1–I2 (004 y web de cuenta) | Sí: tarjetas de prueba del proveedor |
 | L3 | Backoffice (con «Registro de errores»): 010, función `admin`, secciones de licencias, contratación, pagos y auditoría | L2 | Sí |
 | L4 | Inicio de sesión con cuenta en PhootFlow (`license.py` + acción `token` de `licencias`), «Mis equipos» | IDENTITY I3 (ID-07) | Sí |
-| L5 | Abrir la venta: **Supabase Pro con tope de gasto y alertas** (ES-22, ES-08), `reconciliar` funcionando, cuenta real del proveedor, precios reales, textos legales revisados por el asesor, prueba de carga (regla 7 de ESCALA) | L2–L4 y las decisiones de §11 | **No** |
+| L5 | Abrir la venta: **Supabase Pro con tope de gasto y alertas** (ES-22, ES-08), `reconciliar` funcionando, cuenta de Stripe en modo real con Stripe Tax y los registros que diga el asesor, precios y Prices reales, revisión del asesor (§11 n.º 3–4), prueba de carga (regla 7 de ESCALA) | L2–L4 y las decisiones de §11 | **No** |
 | L6 | Organizaciones y asientos (009, «Mi organización») | COLLABORATION 006 | Sí, luego real |
 
 ---
 
-## 11. Decisiones para David
+## 11. Decisiones de David (respondidas el 17/12/2026)
 
-| # | Pregunta | Recomendación |
-|---|---|---|
-| 1 | Proveedor de pagos (reabre el «Stripe» del 15/12/2026) | **Paddle** (MoR, sin cuota, 5 % + 0,50 $), con el adaptador para poder cambiar. Alternativa: Stripe Managed Payments (§4.4) |
-| 2 | ~~Etapa 0 y salto~~ | **Decidido por ES-22** (17/12/2026): Free mientras sean pruebas y licencias de hoy; Pro con el primer cliente de pago |
-| 3 | Revisar con tu asesor: cómo facturas al MoR, si tu alta de autónomo cubre la venta de software y los textos legales (términos, privacidad, reembolsos: Paddle los exige publicados en la web) | Antes de L5 |
-| 4 | Precios: los de cada producto (mensual y anual) y las nueve preguntas de `modelo_comercial.md` §7.8 | Pendiente tuyo; el diseño no depende de las cifras |
-| 5 | Gracia en caso de impago (`gracia_hasta`) | 14 días desde el primer fallo (Paddle sigue reintentando el cobro) |
-| 6 | Reembolso total: ¿se quita el acceso ya o al final del periodo pagado? | Ya (motivo «reembolso»), salvo que lo concedas tú como cortesía desde el backoffice |
-| 7 | Prueba gratuita | 14 días sin tarjeta, con una concesión temporal (`concesiones`, hasta la fecha), sin pasar por Paddle; una por cuenta |
-| 8 | Mínimo de asientos para una organización | 2 (ya propuesto en §7.8) |
-| 9 | Cuántas veces puede un cliente liberar un equipo él mismo | 3 cada 30 días; más, por soporte |
-| 10 | Licencias antiguas gratuitas (amigos, PF-ALL «legado»): ¿para siempre o con fecha? | Siguen como están; las revisas una a una en el backoffice cuando quieras |
-| 11 | Mover `phootflow.com` de GitHub Pages a Cloudflare y crear `cuenta.` y `admin.` (y el DNS) | Sí, en L2; lo creas tú |
-| 12 | ¿Vender también Lite y Pro (móvil) en la web? | Más adelante; primero el escritorio |
-| 13 | Correo transaccional (D-17/ID-12) | Un proveedor con nivel gratuito y dominio propio; decídelo con IDENTITY |
-| 14 | Copia diaria de la base con `pg_dump` desde GitHub Actions (necesita la contraseña de la base como secreto, que pones tú) y copia de la clave de firma guardada por ti (ES-22) | Sí, mientras sea Free |
-| 15 | Entorno de pruebas: segundo proyecto Free `phootflow-pruebas` o Supabase local en tu PC | Segundo proyecto Free |
-| 16 | Días sin conexión para el token pedido con cuenta | 7, igual que con clave |
-| 17 | ¿Apruebas empezar L2 (web y pago en modo de pruebas)? | Cuando IDENTITY tenga la 004 y la web de cuenta (I1–I2) |
+Presentadas una a una por la sesión coordinadora; sus palabras, entre comillas.
+
+| # | Pregunta | Respuesta de David | Dónde queda |
+|---|---|---|---|
+| 1 | Proveedor de pagos | **Stripe normal, David como vendedor**: «Mantener Stripe», y «Stripe normal» frente a Managed Payments | §4.4–4.7. Paddle y Managed Payments, detrás del adaptador |
+| 2 | Etapa 0 sin coste fijo, con reconciliación y copia diarias | «Sí, apruébalo» | §7.1; salto a Pro según ES-22 (§7.2) |
+| 3 | Revisión con el asesor antes de la primera venta real: IAE, IVA (OSS/369), VERI\*FACTU y si valen las facturas de Stripe, textos legales (condiciones, privacidad, reembolsos, desistimiento) y contrato de encargado del tratamiento | «Sí, tarea mía» | Requisito de L5 |
+| 4 | Precios y las nueve preguntas de `modelo_comercial.md` §7.8 | «Sí, al final» (justo antes de abrir la venta) | Requisito de L5; los Prices de Stripe se crean entonces |
+| 5 | Gracia por impago | «Sí, 14 días» | Smart Retries 14 días y `gracia_hasta` (§4.5, §5.2) |
+| 6 | Reembolso total | «Sí, quitarlo» (el acceso se quita ya; cortesía manual desde el backoffice) | §5.2, §4.7 |
+| 7 | Prueba gratuita | «Sí, 14 días», sin tarjeta, **una por cuenta y por equipo** | §2.1 bis |
+| 8 | Mínimo de asientos de una organización | «Sí, mínimo 2» | §2.2, `tienda` lo comprueba |
+| 9 | Liberaciones de equipo por el cliente | «Sí, 3 cada 30 días» (más, por soporte) | §2.3, 005 |
+| 10 | Licencias gratuitas actuales | «Siguen como están» | §9 |
+| 11 | `phootflow.com` a Cloudflare + `cuenta.` y `admin.` | «Sí, apruébalo»; al empezar L2, las cuentas y el DNS los crea David | §7 |
+| 12 | Lite y Pro (móvil) en la web | «Sí, más adelante» | Fuera de L2–L5 |
+| 13 | Correo transaccional | «Sí, apruébalo»: proveedor con nivel gratuito y dominio propio, tras la comparación de IDENTITY | D-17/ID-12 |
+| 14 | Copia diaria con GitHub Actions | «Sí, apruébala»: la contraseña la pone David como secreto; las copias **nunca** en un repo público, cifradas a un sitio privado | §7.1, punto 2 (repo privado `phootflow-copias`, `age`, Drive) |
+| 15 | Entorno de pruebas | «Sí, apruébalo»: segundo proyecto Free `phootflow-pruebas`, que crea David | §7.1, punto 4 |
+| 16 | Días sin conexión del token con cuenta | «Sí, 7 días» | §6.1 |
+| 17 | Orden | «Sí, ese orden»: primero IDENTITY (la 004 en pruebas y la web de cuenta), después L2 | §10. **L2 no empieza hasta el aviso de la sesión coordinadora** |
