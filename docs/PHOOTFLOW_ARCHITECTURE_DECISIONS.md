@@ -10,7 +10,7 @@ sustituida). Las decisiones anteriores siguen en el documento de cada módulo (`
 | D-01 | Local primero: los motores leen archivos locales; la nube es destino y transporte | Aprobada |
 | D-02 | Identidad de archivo = UUID (`FileRef`) + versión por SHA-256; `asset_id` por ruta queda como alias | Aprobada |
 | D-03 | PhootFlow Cloud (Supabase) para invitados y portal, después de lo local | Aprobada (15/12/2026), después de las etapas locales |
-| D-04 | Cuentas de usuario con Supabase Auth ligadas a `licencias` | Aprobada con D-03 |
+| D-04 | Cuentas de usuario con Supabase Auth ligadas a `licencias` | Aprobada con D-03; **modificada por ID-03 e ID-04** (D-24, D-25) |
 | D-05 | Drive con alcance `drive.file` y cliente OAuth de PhootFlow | Aprobada |
 | D-06 | Tokens de proveedores en el Administrador de credenciales (DPAPI) | Aprobada |
 | D-07 | La marca de agua se quema en una rendition en el escritorio; nunca solo en el navegador | Aprobada |
@@ -28,9 +28,35 @@ sustituida). Las decisiones anteriores siguen en el documento de cada módulo (`
 | D-19 | Invitado = enlace mágico al correo para elegir, aprobar y descargar | Propuesta, decide David |
 | D-20 | Veredicto deducido del texto = solo sugerencia | Aprobada (17/12/2026) |
 | D-21 | Retención en Cloud: caducidad + 30 días (renditions), 2 años (actividad) | Propuesta, decide David |
+| D-22 | ID-01 · Una sola tabla de usuarios: `auth.users` de Supabase (`PhootFlow Capture Live/docs/15_IDENTITY_DECISIONS.md`) | Aprobada 17/12/2026 |
+| D-23 | ID-02 · IDENTITY es un dominio lógico, no un servicio (`PhootFlow Capture Live/docs/15_IDENTITY_DECISIONS.md`) | Aprobada 17/12/2026 |
+| D-24 | ID-03 · Métodos de acceso: correo + contraseña y enlace mágico; lo demás por fases (`PhootFlow Capture Live/docs/15_IDENTITY_DECISIONS.md`) | Aprobada 17/12/2026 |
+| D-25 | ID-04 · Cuenta ≠ licencia: la licencia apunta a la cuenta o a la organización (`PhootFlow Capture Live/docs/15_IDENTITY_DECISIONS.md`) | Aprobada 17/12/2026 |
+| D-26 | ID-05 · IDENTITY no decide permisos ni capacidades (`PhootFlow Capture Live/docs/15_IDENTITY_DECISIONS.md`) | Aprobada 17/12/2026 |
+| D-27 | ID-06 · Perfil en dos niveles: privado y público (`PhootFlow Capture Live/docs/15_IDENTITY_DECISIONS.md`) | Aprobada 17/12/2026 |
+| D-28 | ID-07 · Escritorio: «Iniciar sesión con PHOOTFLOW» por el navegador con PKCE (`PhootFlow Capture Live/docs/15_IDENTITY_DECISIONS.md`) | Aprobada 17/12/2026 |
+| D-29 | ID-08 · Dispositivos = sesiones de Auth con nombre (`PhootFlow Capture Live/docs/15_IDENTITY_DECISIONS.md`) | Aprobada 17/12/2026 |
+| D-30 | ID-09 · Invitados sin cuenta: nunca filas en `auth.users` (`PhootFlow Capture Live/docs/15_IDENTITY_DECISIONS.md`) | Aprobada 17/12/2026 |
+| D-31 | ID-10 · Estados de cuenta en el perfil, aplicados en el servidor (`PhootFlow Capture Live/docs/15_IDENTITY_DECISIONS.md`) | Aprobada 17/12/2026 |
+| D-32 | ID-11 · Baja en dos tiempos y sin destruir lo compartido (`PhootFlow Capture Live/docs/15_IDENTITY_DECISIONS.md`) | Aprobada 17/12/2026 |
+| D-33 | ID-12 · Correo transaccional propio desde el primer día (`PhootFlow Capture Live/docs/15_IDENTITY_DECISIONS.md`) | Aprobada 17/12/2026 |
+| D-34 | ID-13 · Antiabuso: CAPTCHA en registro y recuperación, límites del servidor (`PhootFlow Capture Live/docs/15_IDENTITY_DECISIONS.md`) | Aprobada 17/12/2026 |
+| D-35 | ID-14 · Reparto de las migraciones de Cloud (`PhootFlow Capture Live/docs/15_IDENTITY_DECISIONS.md`) | Aprobada 17/12/2026 |
+| D-36 | ID-15 · Organizaciones = COLLABORATION (`PhootFlow Capture Live/docs/15_IDENTITY_DECISIONS.md`) | Aprobada 17/12/2026 |
+| D-37 | ID-16 · Dispositivos y sesiones para las reservas (check-out) (`PhootFlow Capture Live/docs/15_IDENTITY_DECISIONS.md`) | Aprobada 17/12/2026 |
+| D-38 | ID-17 · Registro desde una invitación (`PhootFlow Capture Live/docs/15_IDENTITY_DECISIONS.md`) | Aprobada 17/12/2026 |
+| D-39 | ID-18 · El servidor de la empresa confía en IDENTITY sin llamar a Cloud en cada petición (`PhootFlow Capture Live/docs/15_IDENTITY_DECISIONS.md`) | Aprobada 17/12/2026 |
+| D-40 | ID-19 · Un servidor se vincula a una organización como instalación propia, no como dispositivo de una persona (`PhootFlow Capture Live/docs/15_IDENTITY_DECISIONS.md`) | Aprobada 17/12/2026 |
+| D-41 | ID-20 · Sin identidad totalmente local en la primera versión (`PhootFlow Capture Live/docs/15_IDENTITY_DECISIONS.md`) | Aprobada 17/12/2026 |
+| D-42 | Servidor de PhootFlow Cloud = Supabase (Auth, Postgres con RLS, Storage, Edge Functions); no AWS Amplify | Aprobada por David el 17/12/2026 |
 
 Las D-13…D-21 salen de la auditoría de COLLABORATION (`docs/PHOOTFLOW_COLLABORATION_ARCHITECTURE.md` §13), donde
 está el contexto y las alternativas.
+
+Las D-22…D-41 son las decisiones ID-01…ID-20 de IDENTITY, aprobadas por David el 17/12/2026; el contexto, las
+alternativas y las consecuencias están en `PhootFlow Capture Live/docs/15_IDENTITY_DECISIONS.md` (y la arquitectura
+en `15_PHOOTFLOW_IDENTITY.md`). D-04 queda modificada por ID-03 (métodos de acceso) e ID-04 (la licencia apunta a
+la cuenta o a la organización, no hay tabla `cuentas` propia).
 
 ---
 
@@ -94,3 +120,11 @@ biblioteca estándar). Los documentos `.pf*` siguen en JSON.
 ### D-12 · Comercial
 Sin sistema paralelo: códigos nuevos en `derechos.GRANTS` + paridad en `derechos.ts` + migración; cuotas con
 `recursos/cuotas/consumos`. Local y carpeta sincronizada nunca se condicionan; los invitados no consumen licencia.
+
+### D-42 · Servidor de PhootFlow Cloud = Supabase (aprobada por David el 17/12/2026)
+**Contexto.** David preguntó si hacía falta Supabase si todo se montara en AWS Amplify.
+**Decisión.** Seguir con Supabase (Auth, Postgres con RLS, Storage, Edge Functions); no AWS Amplify.
+**Motivos.** Ya en uso (licencias, PWA); modelo relacional; se puede instalar en el servidor de la empresa con
+Docker (mismo código que la nube); las decisiones aprobadas ID-01 (D-22) y D-03 ya lo daban por hecho.
+**Queda abierto.** Alojar la web (portal, PWA) en cualquier hosting, y S3 como proveedor de Storage si conviene por
+coste.
