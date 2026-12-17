@@ -543,17 +543,19 @@ Manda sobre lo que diga el resto de este documento.
 **Lo que no cambia:** D-07 (la marca se quema en el escritorio; ahora la rendition se sube al almacenamiento del
 cliente), D-08, D-16 y C2–C6 (Drive del usuario: es el firmante A), y P1 (`protection/` ya renderiza en local).
 
-## 15. Historial, hitos y ramas de un archivo (requisito de David, 17/12/2026; propuesta)
+## 15. Historial, hitos y ramas de un archivo (requisito de David; aprobado el 17/12/2026, D-95…D-102)
 
 Especificación completa: `PhootFlow Capture Live/docs/16_PDM_HISTORY_AND_BRANCHES.md`; decisiones CO-21…CO-28 en
-`16_COLLABORATION_DECISIONS.md` (pendientes de David). Resumen:
+`16_COLLABORATION_DECISIONS.md` (aprobadas el 17/12/2026; CO-22 cambiada y CO-25 en contra de la recomendación).
+Resumen:
 
 - **Para todos los módulos y también en local, sin nube.** Cada archivo (por su `file_ref`, así que moverlo no pierde
   nada) tiene una línea de tiempo con miniaturas: puntos por autoguardado (≤ 1 por minuto y solo si cambió), al
   guardar, antes de algo automático (recetas «Hazlo por mí», presets a todo, vectorizar, restaurar) y en cada
   check-in. **Hitos** con nombre que nunca se borran.
 - **Limpieza escalonada** (CO-22): todos la última hora, 1 por hora del día, 1 por día del mes, 1 por semana hasta 6
-  meses; nunca hitos, cabezas de rama, check-ins ni versiones aprobadas. 1 GB por archivo, 10 GB o 5 % del disco.
+  meses; nunca hitos, cabezas de rama, check-ins ni versiones aprobadas. **250 MB por archivo y 5 GB o el 3 % del
+  disco** en total (decisión de David), ajustable en ⚙.
 - **Ramas** (alternativas de un mismo diseño): «Recuperar como rama nueva» desde cualquier punto, mantener varias,
   comparar, proponer varias al cliente en un Share y aprobar una por su `version_id` (C4); descartar = archivar;
   eliminar = explícito y nunca lo aprobado, lo compartido ni el tramo común. Sin fusión en la v1 (CO-24).
@@ -564,7 +566,8 @@ Especificación completa: `PhootFlow Capture Live/docs/16_PDM_HISTORY_AND_BRANCH
 - **Espacio** (CO-23): documentos JSON como copia completa comprimida por contenido; recursos (teselas raster,
   imágenes colocadas, capas) una sola vez por contenido; TIFF/PSD sin autoguardados (solo guardados, hitos y
   check-ins); los RAW nunca se copian.
-- **Con el PDM**: reserva por rama (CO-25); autoguardados locales y privados, al Workspace solo check-ins y lo que se
+- **Con el PDM**: la reserva es **del archivo entero** (CO-25, decisión de David): una persona edita a la vez, en la
+  rama que quiera, y el check-in crea la versión en esa rama; autoguardados locales y privados, al Workspace solo check-ins y lo que se
   publique (CO-26); regla 0: versiones en el equipo o en el almacenamiento del cliente, metadatos en la nube.
 - **Interfaz común**: panel «Historial y versiones» del Shell (acciones `shell.history.*`); la maqueta, de la sesión
   de diseño.

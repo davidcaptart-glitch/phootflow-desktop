@@ -101,6 +101,14 @@ sustituida). Las decisiones anteriores siguen en el documento de cada módulo (`
 | D-92 | ER-08 · Pestaña provisional en `admin_licencias_gui.py` hasta que exista `apps/admin` (`docs/registro_errores.md` §11) | Aprobada 17/12/2026 |
 | D-93 | ER-09 · Backoffice único: `apps/admin` + Edge Function `admin`, TOTP, roles y auditoría (`docs/registro_errores.md` §11) | Aprobada 17/12/2026 |
 | D-94 | ER-10 · Issues de GitHub desde el backoffice: más adelante (apagado) (`docs/registro_errores.md` §11) | Aprobada 17/12/2026 |
+| D-95 | CO-21 · Historial común de cada archivo: servicio `history/` sobre `storage/registry`, también en local y sin nube; las versiones de Flow, Fashion y workspaces lo usan (`PhootFlow Capture Live/docs/16_PDM_HISTORY_AND_BRANCHES.md`) | Aprobada 17/12/2026 |
+| D-96 | CO-22 · Limpieza escalonada (todos la última hora, 1/hora del día, 1/día del mes, 1/semana hasta 6 meses; nunca hitos, cabezas, check-ins ni aprobadas); **250 MB por archivo y 5 GB o el 3 % del disco** en total; ajustable en ⚙ (cambiada por David: 1 GB era mucho) (`PhootFlow Capture Live/docs/16_PDM_HISTORY_AND_BRANCHES.md`) | Aprobada 17/12/2026 |
+| D-97 | CO-23 · Copia completa comprimida por contenido para los documentos; recursos una sola vez por contenido; TIFF/PSD sin autoguardados; sin deltas (`PhootFlow Capture Live/docs/16_PDM_HISTORY_AND_BRANCHES.md`) | Aprobada 17/12/2026 |
+| D-98 | CO-24 · Sin fusión de ramas en la primera versión (`PhootFlow Capture Live/docs/16_PDM_HISTORY_AND_BRANCHES.md`) | Aprobada 17/12/2026 |
+| D-99 | CO-25 · La reserva del PDM es **del archivo entero**, no por rama: una persona edita a la vez, en la rama que sea (David, en contra de la recomendación) (`PhootFlow Capture Live/docs/16_PDM_HISTORY_AND_BRANCHES.md`) | Aprobada 17/12/2026 |
+| D-100 | CO-26 · Autoguardados locales y privados; al Workspace solo check-ins y los hitos y ramas que se publiquen (`PhootFlow Capture Live/docs/16_PDM_HISTORY_AND_BRANCHES.md`) | Aprobada 17/12/2026 |
+| D-101 | CO-27 · Copias virtuales e instantáneas de Studio = ramas e hitos de los ajustes de la foto (`PhootFlow Capture Live/docs/16_PDM_HISTORY_AND_BRANCHES.md`) | Aprobada 17/12/2026 |
+| D-102 | CO-28 · Descartar una rama = archivarla; eliminar = explícito, con confirmación, sin tocar lo aprobado, lo compartido ni el tramo común (`PhootFlow Capture Live/docs/16_PDM_HISTORY_AND_BRANCHES.md`) | Aprobada 17/12/2026 |
 
 Las D-13…D-21 salen de la auditoría de COLLABORATION (`docs/PHOOTFLOW_COLLABORATION_ARCHITECTURE.md` §13), donde
 está el contexto y las alternativas.
@@ -119,6 +127,10 @@ D-(48 + nn)), aprobadas por David el 17/12/2026 una a una con la recomendación;
 documento. Parten de la **regla 0** (D-49). Modifican D-03 (D-63), D-21 (D-65, que queda aprobada así), D-43 en el
 nivel seguro de CO-07 (D-66) y precisan D-47 (D-52); D-12 sigue, con las cuotas de bytes `storage.*` reservadas para
 la ampliación D-69. El gasto de PITR (D-60) y de la prueba de carga (D-61) se pregunta con su precio antes de hacerlo.
+
+Las D-95…D-102 son las decisiones CO-21…CO-28 de COLLABORATION (historial, hitos y ramas de cada archivo),
+aprobadas por David el 17/12/2026 una a una; contexto en `PhootFlow Capture Live/docs/16_PDM_HISTORY_AND_BRANCHES.md`
+y `16_COLLABORATION_DECISIONS.md`. D-96 (CO-22) quedó en 250 MB por archivo; D-99 (CO-25), reserva del archivo entero.
 
 Las D-71…D-84 son las decisiones de LICENCIAS WEB (`docs/licencias_web.md` §11) y las D-85…D-94, ER-01…ER-10 del
 REGISTRO DE ERRORES (`docs/registro_errores.md` §11); todas aprobadas por David el 17/12/2026. ER-11 (plan gratuito
