@@ -2503,6 +2503,9 @@ class Main(QMainWindow):
         except Exception as e:
             QMessageBox.warning(self, APP, str(e))
             return None
+        import share_ui as SHU   # ventana C de la entrega: sin marca, tamaño completo; solo la caducidad
+        if cloud["kind"] == 1 and not SHU.events_before(self, cloud):
+            return None
         return cloud
 
     def confirm_delete_discards(self, st, known: bool = True) -> bool:
@@ -2769,6 +2772,8 @@ class Main(QMainWindow):
         if self.grid.currentRow() >= 0:
             self.on_select(self.grid.currentRow())
         if link:
+            import share_ui as SHU
+            SHU.events_published(self, link)
             QApplication.clipboard().setText(link)
             QMessageBox.information(self, APP, f"{msg}\n\nEnlace para compartir (ya copiado al portapapeles):\n{link}")
         if self.pending_update and not self.worker:
