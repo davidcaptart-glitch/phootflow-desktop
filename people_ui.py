@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog,
 import engine as E
 import icons as I
 import people as P
+import theme as T
 import ui as UI
 
 FACE = 52          # lado de la cara de muestra en el panel
@@ -153,6 +154,7 @@ class PeopleBar(QFrame):
         photos = [p for p in self.main.photos if p.thumb and not p.error]
         # «Reconocer caras» apagado (por defecto): el panel no se usa aunque la sesión guarde caras de antes
         with_faces = [p for p in photos if p.people] if E.faces_enabled() else []
+        self._faces_off_note(bool(photos) and not E.faces_enabled())
         if not with_faces:
             self.people = None
             self.selected = []
@@ -170,6 +172,51 @@ class PeopleBar(QFrame):
         self.render()
         self.show()
         self._refilter()
+
+    OFF_KEY = "dismissed/faces.off"
+
+    def _faces_off_note(self, show: bool) -> None:
+        """Con «Reconocer caras» apagado, una línea gris donde saldría Personas: «… · Activar en Ajustes ›» y ×
+        (no vuelve a salir). Se crea la primera vez que hace falta, junto a la barra."""
+        st = getattr(self.main, "s", None)
+        if show and st is not None and str(st.value(self.OFF_KEY, "")).lower() in ("true", "1"):
+            show = False
+        note = getattr(self, "off_note", None)
+        if note is None:
+            if not show:
+                return
+            lay = self.parentWidget().layout() if self.parentWidget() is not None else None
+            if lay is None:
+                return
+            import settings_link as SL
+            note = QFrame()
+            note.setObjectName("facesOffNote")
+            h = QHBoxLayout(note)
+            h.setContentsMargins(10, 2, 6, 2)
+            h.setSpacing(6)
+            lb = QLabel(SL.tr("El reconocimiento de caras está desactivado"))
+            lb.setStyleSheet(f"color: {T.MUTED}; font-size: 11.5px;")
+            h.addWidget(lb)
+            h.addWidget(SL.link(SL.tr("Activar en Ajustes ›"), "privacy", "faces"))
+            h.addStretch(1)
+            x = QPushButton("×")
+            x.setFlat(True)
+            x.setCursor(Qt.PointingHandCursor)
+            x.setToolTip(SL.tr("No volver a mostrar"))
+            x.setStyleSheet(f"QPushButton {{ border: 0; color: {T.FAINT}; }}"
+                            f"QPushButton:hover {{ color: {T.TEXT}; }}")
+            x.clicked.connect(self._dismiss_off_note)
+            h.addWidget(x)
+            lay.insertWidget(lay.indexOf(self) + 1, note)
+            self.off_note = note
+        note.setVisible(show)
+
+    def _dismiss_off_note(self) -> None:
+        st = getattr(self.main, "s", None)
+        if st is not None:
+            st.setValue(self.OFF_KEY, True)
+        if getattr(self, "off_note", None) is not None:
+            self.off_note.hide()
 
     def _save(self):
         if self.people is not None:

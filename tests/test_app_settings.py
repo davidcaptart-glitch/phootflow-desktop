@@ -385,6 +385,70 @@ class Llevar(unittest.TestCase):
         finally:
             SL.set_opener(old)
 
+    def test_modelo_que_falta(self):
+        import settings_link as SL
+        SL._NEEDED.clear()
+        got = []
+        SL.set_notice_sink(got.append)
+        try:
+            n = SL.need_model("gfpgan", "«Mejorar con IA»")
+            self.assertIsNone(SL.need_model("gfpgan"))            # un aviso por modelo
+            self.assertEqual((n.section, n.key), ("ai", "models"))
+            self.assertIn("GFPGAN", n.text)
+            self.assertEqual(got, [n])
+            self.assertIn(n, SL.notices(tempfile.mkdtemp()))
+            self.assertIsNone(SL.need_model("no-existe"))
+        finally:
+            SL.set_notice_sink(None)
+            SL._NEEDED.clear()
+
+    def test_menu_del_modo_de_entrada(self):
+        import settings_link as SL
+        import shell_bars as SB
+        w = SB.InputMode("pen")
+        m = w.context_menu()
+        acts = [a for a in m.actions() if not a.isSeparator()]
+        self.assertEqual([a.text() for a in acts][:4], ["Automático", "Ratón", "Lápiz", "Táctil"])
+        self.assertTrue(acts[2].isChecked())
+        opened = []
+        old = SL._OPENER["fn"]
+        SL.set_opener(lambda sec, key: opened.append((sec, key)) or True)
+        try:
+            acts[-1].trigger()
+        finally:
+            SL.set_opener(old)
+        self.assertEqual(opened, [("input", "input_mode")])
+        acts[0].trigger()
+        self.assertEqual(w.mode, "auto")
+
+    def test_personas_apagado(self):
+        from types import SimpleNamespace
+        from PySide6.QtCore import QSettings
+        from PySide6.QtWidgets import QVBoxLayout, QWidget
+        import engine as E
+        import people_ui as PUI
+        host = QWidget()
+        lay = QVBoxLayout(host)
+        cfg = tempfile.mkdtemp()
+        main = SimpleNamespace(photos=[SimpleNamespace(thumb=object(), error=None, people=[])],
+                               s=QSettings(os.path.join(cfg, "s.ini"), QSettings.IniFormat), out_dir=cfg)
+        bar = PUI.PeopleBar.__new__(PUI.PeopleBar)
+        PUI.QFrame.__init__(bar)
+        bar.main = main
+        lay.addWidget(bar)
+        old = E.FACES.get("enabled")
+        E.FACES["enabled"] = False
+        try:
+            bar._faces_off_note(bool(main.photos) and not E.faces_enabled())
+            self.assertFalse(bar.off_note.isHidden())
+            self.assertEqual(lay.indexOf(bar.off_note), lay.indexOf(bar) + 1)
+            bar._dismiss_off_note()
+            self.assertTrue(bar.off_note.isHidden())
+            bar._faces_off_note(True)                              # no vuelve a salir
+            self.assertTrue(bar.off_note.isHidden())
+        finally:
+            E.FACES["enabled"] = old
+
 
 if __name__ == "__main__":
     unittest.main()

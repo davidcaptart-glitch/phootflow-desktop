@@ -67,10 +67,38 @@ class Notice:
     level: str = "warn"  # warn | danger
 
 
+_NEEDED: dict[str, Notice] = {}
+_BAR = {"fn": None}
+
+
+def set_notice_sink(fn) -> None:
+    """El Shell registra aquí cómo enseñar un aviso al momento: fn(Notice)."""
+    _BAR["fn"] = fn
+
+
+def need_model(model_id: str, why: str = "") -> Notice | None:
+    """Una función ha pedido un modelo de IA que falta (y no se ha descargado): aviso con «Ir a Ajustes ›» a IA y
+    modelos. Solo cuando se pide, nunca al arrancar; un aviso por modelo y sesión."""
+    import app_settings as AS
+    m = next((x for x in AS.MODELS if x.id == model_id), None)
+    if m is None or model_id in _NEEDED:
+        return None
+    text = tr("Falta el modelo «{name}»").format(name=m.name) + (" " + tr("para {why}").format(why=why) if why else "") \
+        + ". " + tr("Puedes descargarlo cuando quieras en IA y modelos.")
+    n = Notice("model." + model_id, text, "ai", "models")
+    _NEEDED[model_id] = n
+    if _BAR["fn"] is not None:
+        try:
+            _BAR["fn"](n)
+        except Exception:
+            pass
+    return n
+
+
 def notices(cfg_dir: str, now: float | None = None) -> list[Notice]:
     """Lo que pide actuar ahora. Solo lee: sin colab.db no la crea."""
     import time
-    out: list[Notice] = []
+    out: list[Notice] = list(_NEEDED.values())
     import app_settings as AS
     try:   # historial de versiones por encima del tope
         tot = float(AS.load_prefs(cfg_dir)["history"].get("total_gb", 5)) * 1024 ** 3
@@ -149,6 +177,14 @@ class NoticeBar(QFrame):
     def show_notices(self, items: list[Notice]) -> None:
         self.queue = [n for n in items if not self.dismissed(n.id)]
         self.next()
+
+    def push(self, n: Notice) -> None:
+        """Un aviso más sin quitar el que se ve."""
+        if self.dismissed(n.id) or (self.cur is not None and self.cur.id == n.id) or n in self.queue:
+            return
+        self.queue.append(n)
+        if self.cur is None:
+            self.next()
 
     def next(self) -> None:
         if not self.queue:

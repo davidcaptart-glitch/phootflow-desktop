@@ -383,6 +383,7 @@ def _add_notice_bar(shell) -> None:
         bar = SL.NoticeBar(shell.s)
         lay.insertWidget(lay.indexOf(shell.stack), bar)
         shell.notice_bar = bar
+        SL.set_notice_sink(bar.push)
     except Exception:
         shell.notice_bar = None
 

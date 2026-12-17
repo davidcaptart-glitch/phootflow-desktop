@@ -603,6 +603,10 @@ def ensure_enhance_models(parent, opts_list) -> bool:
     if QMessageBox.question(parent, "Mejorar con IA", "Hay que descargar una vez:\n\n" + "\n".join(what) +
                             "\n\nSe guardan en la carpeta de modelos de PhootFlow. ¿Descargar ahora?") \
             != QMessageBox.Yes:
+        import settings_link as SL   # que sepa dónde descargarlos luego
+        for mid, need in (("upscale", up), ("gfpgan", fc)):
+            if need:
+                SL.need_model(mid, SL.tr("«Mejorar con IA»"))
         return False
     from PySide6.QtWidgets import QApplication, QProgressDialog
     dlg = QProgressDialog("Descargando los modelos de IA…", "Cancelar", 0, 1000, parent)

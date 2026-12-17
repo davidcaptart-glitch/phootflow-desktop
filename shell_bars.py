@@ -87,6 +87,24 @@ class InputMode(QFrame):
         self.mode = ""
         self.active = "mouse"
         self.set_mode(mode if mode in self.buttons or mode == AUTO else AUTO)
+        # clic derecho en cualquiera de los botones: lo mismo y «Entrada y tableta en Ajustes ›»
+        for w in (self, self.auto_btn, *self.buttons.values()):
+            w.setContextMenuPolicy(Qt.CustomContextMenu)
+            w.customContextMenuRequested.connect(lambda pos, w=w: self.context_menu().exec(w.mapToGlobal(pos)))
+        self.auto_btn.setToolTip(self.auto_btn.toolTip() + "\nClic derecho: presión de la tableta y más, en Ajustes")
+
+    def context_menu(self):
+        """Menú del selector: los cuatro modos y el enlace a Ajustes › Entrada y tableta (`settings_link`)."""
+        from PySide6.QtWidgets import QMenu
+        import settings_link as SL
+        m = QMenu(self)
+        for key, text in ((AUTO, SL.tr("Automático")), *((k, t) for k, t, _ in MODES)):
+            a = m.addAction(text, lambda k=key: self.set_mode(k, emit=True))
+            a.setCheckable(True)
+            a.setChecked(self.mode == key)
+        m.addSeparator()
+        m.addAction(SL.tr("Entrada y tableta en Ajustes ›"), lambda: SL.open_settings("input", "input_mode"))
+        return m
 
     def set_mode(self, mode: str, emit: bool = False) -> None:
         if mode != AUTO and mode not in self.buttons:
