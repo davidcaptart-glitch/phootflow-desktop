@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "_doc": "Perfiles de CONTENT PROTECTION (protection/profiles.py). max_px = lado largo máximo de la vista que sale del equipo (nunca se amplía). mark = marca de agua quemada en la vista (D-07): mode none|corner|center|tiled; text admite {studio}, {guest}, {code}, {project}, {date}; logo = ruta de una imagen (PNG con transparencia) o vacío. download = qué se puede bajar por defecto con este perfil (la compartición puede restringir más). Los del usuario en %APPDATA%\\PhootFlow\\proteccion\\perfiles\\*.json mandan por id. Nunca se promete impedir capturas de pantalla: la marca disuade y traza.",
+  "profiles": [
+    {"id": "basic", "label": "Básica", "level": 1, "max_px": 2048, "quality": 88,
+     "marks": [{"mode": "corner", "text": "© {studio}", "opacity": 0.55, "size": 0.025, "corner": "br"}],
+     "download": {"preview": true, "final": false, "original": false}},
+    {"id": "medium", "label": "Media", "level": 2, "max_px": 2048, "quality": 86,
+     "marks": [{"mode": "center", "text": "© {studio}", "opacity": 0.35, "size": 0.06}],
+     "download": {"preview": true, "final": false, "original": false}},
+    {"id": "high", "label": "Alta", "level": 3, "max_px": 1600, "quality": 84,
+     "marks": [{"mode": "tiled", "text": "© {studio}", "opacity": 0.22, "size": 0.035, "angle": -30, "gap": 1.6},
+               {"mode": "corner", "text": "{guest}", "opacity": 0.6, "size": 0.022, "corner": "bl"}],
+     "download": {"preview": false, "final": false, "original": false}},
+    {"id": "maximum", "label": "Máxima", "level": 4, "max_px": 1200, "quality": 80,
+     "marks": [{"mode": "tiled", "text": "© {studio} · {guest} · {code}", "opacity": 0.3, "size": 0.03, "angle": -30, "gap": 1.2},
+               {"mode": "center", "text": "VISTA PREVIA", "opacity": 0.3, "size": 0.08}],
+     "download": {"preview": false, "final": false, "original": false}},
+    {"id": "delivery", "label": "Entrega (sin marca)", "level": 0, "max_px": 0, "quality": 92,
+     "marks": [],
+     "download": {"preview": true, "final": true, "original": false}}
+  ]
+}

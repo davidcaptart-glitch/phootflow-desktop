@@ -1222,6 +1222,16 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   motivo lo bloqueado por `privacy`, lo marcado `perms.share/portal = false` y lo que no está en LIBRARY; grants
   —a «*» solo ver/comentar/vista con marca—; `can`/`visible`; `status_many` para LIBRARY). `core.Collab.for_cfg`
   junta todo. `transport` sigue «local» hasta C2. Pruebas en `tests/test_collab.py`.
+- `protection/` — **CONTENT PROTECTION** (sin Qt; fase P1 de `docs/PHOOTFLOW_COLLABORATION_ROADMAP.md`, D-07: la marca
+  va **quemada** en una copia reducida; capturas de pantalla no se pueden impedir). `profiles` (perfiles como datos en
+  `assets/protection/perfiles.json`: basic, medium —`DEFAULT`—, high, maximum y delivery sin marca; `max_px`, calidad,
+  marcas `corner`/`center`/`tiled` con texto con plantilla `{studio}`/`{guest}`/`{code}`/`{project}`/`{date}`, logo,
+  opacidad, tamaño, ángulo, y qué se puede descargar; los del usuario en `proteccion\perfiles\*.json` mandan por id),
+  `watermark` (`fill` quita separadores de lo que falta; `apply` devuelve otra imagen, nunca pinta en la de entrada) y
+  `renditions` (`render(src, perfil, caché, version_id, fields)`: lee JPEG/PNG/TIFF 8-16 bits/WebP/BMP —los RAW y
+  documentos los convierte antes su módulo—, orientación EXIF, transparencia sobre blanco, reduce sin ampliar, marca,
+  JPEG **sin metadatos** en la caché `proteccion\vistas` con nombre = huella de versión + perfil + datos; `prune` borra
+  lo menos usado). El original no se toca. Aún sin uso en los entornos (C2). Pruebas en `tests/test_protection.py`.
 - `library/` — **PHOOTFLOW LIBRARY** (sin Qt; diseño y auditoría en `docs/library_arquitectura.md`): catálogo
   universal de activos, entidades y relaciones. Fase 1 hecha (motor): `schema` (tipos de activo con subtipos
   «padre.hijo» y metadatos por tipo, tipos de entidad con las secciones de su ficha y predicados con sujeto/objeto y
