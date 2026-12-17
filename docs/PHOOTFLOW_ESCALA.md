@@ -40,6 +40,11 @@ o compatible. Esta versión del estudio la aplica a todo (§3); la revisión de 
   avisan. Falta sobre todo **`organizacion_id` en todas las tablas**, **cuotas por organización**, **latido por
   dispositivo** y que nadie mueva ni relea bytes al confirmar una versión (§5).
 - **Ampliación futura, no ahora**: un almacenamiento de PhootFlow opcional y de pago, como un proveedor más (§8).
+- **Etapa 0, hoy: coste fijo 0 $** (comprobado sin tocar nada: proyecto `phootflow` en el plan **gratuito**, Fráncfort,
+  solo la función `licencias`). Se queda así mientras seamos pocos; se pasa a **Pro (≈ 25 $/mes)** con el **primer
+  cliente que paga** o antes de abrir la colaboración a gente de fuera, porque el plan gratuito **se pausa tras una
+  semana sin actividad** y **no tiene copias de seguridad** (y ahí vive la clave que firma las licencias). Límites y
+  cifras de cambio en §1.6 (ES-22).
 - **Antes de abrir la nube**: prueba de carga con 1.000 usuarios sintéticos en un proyecto de ensayo con k6 y
   monitorización con alertas (§6).
 
@@ -88,12 +93,12 @@ Las cifras de previas y del análisis por foto de S4 son estimadas por su sesió
 
 ### 1.4 Usuarios por etapa
 
-| | Etapa 1 | Etapa 2 | Etapa 3 |
-|---|---|---|---|
-| Profesionales con cuenta | 0–100 | 100–2.000 | 2.000–30.000 |
-| Simultáneos en hora punta (cuentas) | ≤ 25 | ≤ 400 | **≥ 5.000** («miles a la vez») |
-| Visitas de invitados al mes | ≤ 60.000 | ≤ 1,2 M | ≤ 18 M |
-| Invitados a la vez en un pico (galería publicada el lunes) | ≤ 100 | ≤ 1.500 | ≤ 20.000 |
+| | Etapa 0 (hoy, §1.6) | Etapa 1 | Etapa 2 | Etapa 3 |
+|---|---|---|---|---|
+| Profesionales con cuenta | pocos (David y primeros usuarios), sin cobrar | 0–100 | 100–2.000 | 2.000–30.000 |
+| Simultáneos en hora punta (cuentas) | ≤ 5 | ≤ 25 | ≤ 400 | **≥ 5.000** («miles a la vez») |
+| Visitas de invitados al mes | 0 (aún sin portal) | ≤ 60.000 | ≤ 1,2 M | ≤ 18 M |
+| Invitados a la vez en un pico (galería publicada el lunes) | 0 | ≤ 100 | ≤ 1.500 | ≤ 20.000 |
 
 ### 1.5 Peticiones por segundo del plano de control
 
@@ -138,6 +143,72 @@ almacenamiento de cada cliente (§3.6); a la nube solo le llega la salida de la 
 **Lectura:** el plano de control de la etapa 3 equivale a un servicio pequeño; la salida de bytes equivale a un
 CDN mediano, repartido entre los almacenamientos de los clientes. Una sesión abierta en modo «nube con caché» (S4 §11) son 200 MB para empezar y 2,5 GB si se miran
 todas las vistas: tráfico de la propia cuenta, que también cuenta como salida si el almacén la cobra.
+
+### 1.6 Etapa 0 (hoy): sin servidor y con coste fijo cero
+
+Decisión de David (17/12/2026): «por el momento vamos a ser pocos usuarios… no quiero pagar un servidor para
+alojarlo todo. De momento vamos sin servidor, como está funcionando ahora. Pero hay que prever escalarlo». La etapa 0
+es **lo de hoy**: el escritorio hace todo el trabajo y los archivos están en el PC o el Drive de cada uno (S4); la
+nube solo valida licencias. Las etapas 1–3 son el plan de crecimiento y no cambian.
+
+**Estado comprobado el 17/12/2026, solo leyendo, sin tocar nada** (conector de Supabase: lista de proyectos,
+organización y funciones):
+
+| Dato | Valor |
+|---|---|
+| Plan de la organización | **Free** (`tier_free`) |
+| Proyecto de PhootFlow | `phootflow`, región **eu-central-1 (Fráncfort)**, activo, Postgres 17 |
+| Funciones | Una: `licencias` (versión 4, sin verificación JWT: la protege su propio token) |
+| Otros proyectos de la organización | 5 de otros trabajos, todos **pausados**. El plan gratuito permite **2 proyectos activos** por organización y los pausados no cuentan: hoy queda **un hueco** (p. ej. para el proyecto de ensayo de §6, encendido solo para la prueba) |
+
+**Límites del plan gratuito** (https://supabase.com/pricing, https://supabase.com/docs/guides/platform/billing-on-supabase,
+https://supabase.com/docs/guides/platform/billing-faq; consultados el 17/12/2026):
+
+| Límite Free | Cifra | Qué consume PhootFlow en la etapa 0 |
+|---|---|---|
+| Base de datos | 500 MB por proyecto, CPU compartida y 500 MB de RAM | Licencias, equipos, catálogo: unos pocos MB |
+| Salida (egress) | 5 GB/mes (+ 5 GB desde caché) | Respuestas de `licencias`: KB al día |
+| Usuarios activos al mes (Auth) | 50.000 | Aún sin Auth (licencias por clave) |
+| Invocaciones de Edge Functions | 500.000/mes; 150 s como máximo por petición | `license.watch` cada 6 h + arranques: ≈ 5 al día por PC → **≈ 150 al mes por PC**: caben ≈ 3.000 PCs |
+| Realtime | 200 conexiones a la vez, 2 M mensajes/mes | No se usa |
+| Storage | 1 GB, 50 MB por archivo | No se usa (regla 0) |
+| Registros | 1 día | — |
+| **Copias de seguridad automáticas** | **No incluidas** | **Riesgo**: la tabla `ajustes` guarda la clave que firma todas las licencias |
+| **Pausa por inactividad** | **Tras 1 semana sin actividad** («Free projects are paused after 1 week of inactivity»); qué cuenta como actividad, qué devuelve la API pausada y hasta cuándo se puede restaurar: **NO VERIFICADO** | **Riesgo**: si ningún PhootFlow valida en una semana (vacaciones con pocos usuarios), se pausa; los tokens aguantan 7 días sin conexión y luego los PCs no podrían renovar hasta reactivarlo a mano |
+| Al pasar una cuota | Aviso; si sigue, «service restrictions»: pausar el proyecto, base de datos de solo lectura, respuestas 402. Hay un periodo de gracia de duración **NO VERIFICADA**; se levanta al empezar el ciclo siguiente o al pasar a Pro | — |
+
+**Web estática gratuita** (página de PhootFlow, descargas, más adelante el portal de galerías, que es código sin
+datos):
+
+| Opción | Límites gratuitos | Para qué |
+|---|---|---|
+| **Cloudflare Pages** | 500 compilaciones al mes, 20.000 archivos por sitio, 25 MiB por archivo, 100 dominios propios por proyecto; los archivos estáticos son «free and unlimited» (cifra de ancho de banda de Pages: NO VERIFICADO); si se usan Pages Functions, cuentan en el límite de Workers Free: **100.000 peticiones al día** | **Recomendada**: web y portal estático; el portal llama a las funciones de Supabase, no a Workers. https://developers.cloudflare.com/pages/platform/limits/ · https://developers.cloudflare.com/workers/platform/pricing/ |
+| GitHub Pages | 1 GB por sitio, 100 GB/mes de ancho de banda (límite blando), 10 compilaciones por hora; **no permite** usarlo para un negocio en línea o un SaaS | Solo la página del repositorio o documentación; **no** para el portal. https://docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits |
+
+**Cuándo pasar a Pro (25 $/mes; los 10 $ de créditos cubren un Micro, así que el total es ≈ 25 $):** lo que llegue
+antes de esto:
+
+| Disparador | Cifra | Por qué |
+|---|---|---|
+| **Primer cliente que paga** (licencias vendidas con Stripe) | 1 | Un cliente que paga no puede quedarse sin licencia por una pausa, y la clave de firma no puede vivir sin copias. **Es el disparador realista** |
+| Se abre la colaboración o el portal de galerías a gente de fuera | Antes del primer invitado | Comentarios y aprobaciones de clientes no pueden depender de la pausa ni quedarse sin copias; y PITR (100 $) antes del trabajo en equipo (ES-12) |
+| Funciones | > 400.000 invocaciones/mes (80 % de 500.000) | ≈ 2.500 PCs solo con licencias; con colaboración, ≈ 800 profesionales (≈ 0,05 M/mes por cada 100, etapa 1 de §1.5): antes saltan otros disparadores |
+| Salida de la API | > 4 GB/mes | Con galerías: cada visita de invitado ≈ 180 KB de listas → ≈ 25.000 visitas al mes (≈ 40 profesionales con 4 bodas) |
+| Realtime | > 150 conexiones a la vez | ≈ 110 clientes abiertos a la vez |
+| Base de datos | > 400 MB | Actividad y versiones de la colaboración (≈ 1 KB por fila): ≈ 400.000 filas |
+| Necesitar más de 2 proyectos activos | Ensayo + producción + otro trabajo de David | El plan gratuito permite 2 activos por organización |
+
+Mientras tanto, sin pagar (todo opcional, ninguna acción ahora):
+- **Copia de la clave de firma fuera de Supabase**, guardada por David (p. ej. en `%APPDATA%\PhootFlow\admin.env`, que
+  ya existe y no va al repositorio, o en su gestor de contraseñas). Es la única pieza que no se puede rehacer: sin
+  ella, todas las licencias emitidas dejan de validar. Hacerlo **sin borrar ni cambiar** la tabla `ajustes`.
+- **Exportación periódica** de las tablas de licencias (`pg_dump` o el CSV del panel) mientras no haya copias.
+- **Evitar la pausa**: el propio uso de PhootFlow (validaciones cada 6 h) la evita en cuanto hay usuarios a diario;
+  si hace falta antes, una llamada programada semanal desde fuera (p. ej. GitHub Actions, que ya se usa para el
+  build). Que esa llamada cuente como actividad: **NO VERIFICADO**; probarlo antes de fiarse.
+- Tener ya escrito (sin hacer) el cambio a Pro: es un clic en el panel y no cambia URLs, claves ni código.
+
+Coste fijo de la etapa 0: **0 $** (Supabase Free + Cloudflare Pages Free + GitHub Actions del repositorio público).
 
 ## 2. Límites de Supabase comprobados
 
@@ -360,18 +431,18 @@ Lo que sale de esta tabla:
 
 ### 3.5 Coste del plano de control (lo único que paga PhootFlow)
 
-| Concepto | Arranque (10) | Etapa 1 (100) | Etapa 2 (2.000) | Etapa 3 (30.000) |
-|---|---|---|---|---|
-| Plan | Pro 25 $ | Pro 25 $ | Pro 25 $ | Team 599 $ |
-| Compute (− 10 $ de créditos) | Micro: 0 $ | Small: 5 $ | Large: 100 $ + 1 réplica 110 $ | 4XL: 950 $ + 2 réplicas 1.920 $ |
-| PITR (7 días) | — | 100 $ | 100 $ | 100 $ |
-| Realtime (pico y mensajes por encima de lo incluido) | 0 $ | 0 $ | ≈ 20 $ | ≈ 200 $ |
-| Funciones (≈ 0,05 / 0,7 / 10 M invocaciones) | 0 $ | 0 $ | 0 $ | ≈ 16 $ |
-| Salida de la API (respuestas JSON; listas de galería con sus enlaces ≈ 30 KB por página) | 0 $ | 0 $ | ≈ 0 $ (≈ 200 GB, dentro de los 250) | ≈ 250 $ (≈ 3 TB) |
-| MAU (profesionales + colaboradores; invitados no cuentan, D-30) | 0 $ | 0 $ | 0 $ | 0 $ (≈ 60.000 < 100.000) |
-| Logos y fotos de perfil (§3.7; ≤ 1 MB) | 0 $ | 0 $ | 0 $ | ≈ 5 $ |
-| **Total al mes** | **≈ 25 $** | **≈ 130 $** | **≈ 355–370 $** | **≈ 4.050–4.100 $** |
-| Por profesional | 2,5 $ | 1,3 $ | 0,18 $ | 0,14 $ |
+| Concepto | Etapa 0 (hoy, §1.6) | Arranque (10) | Etapa 1 (100) | Etapa 2 (2.000) | Etapa 3 (30.000) |
+|---|---|---|---|---|---|
+| Plan | **Free 0 $** | Pro 25 $ | Pro 25 $ | Pro 25 $ | Team 599 $ |
+| Compute (− 10 $ de créditos) | Compartido: 0 $ | Micro: 0 $ | Small: 5 $ | Large: 100 $ + 1 réplica 110 $ | 4XL: 950 $ + 2 réplicas 1.920 $ |
+| PITR (7 días) | — | — | 100 $ | 100 $ | 100 $ |
+| Realtime (pico y mensajes por encima de lo incluido) | — | 0 $ | 0 $ | ≈ 20 $ | ≈ 200 $ |
+| Funciones (≈ 0,05 / 0,7 / 10 M invocaciones) | 0 $ (≈ 150 al mes por PC) | 0 $ | 0 $ | 0 $ | ≈ 16 $ |
+| Salida de la API (respuestas JSON; listas de galería con sus enlaces ≈ 30 KB por página) | 0 $ | 0 $ | 0 $ | ≈ 0 $ (≈ 200 GB, dentro de los 250) | ≈ 250 $ (≈ 3 TB) |
+| MAU (profesionales + colaboradores; invitados no cuentan, D-30) | — | 0 $ | 0 $ | 0 $ | 0 $ (≈ 60.000 < 100.000) |
+| Logos y fotos de perfil (§3.7; ≤ 1 MB) | — | 0 $ | 0 $ | 0 $ | ≈ 5 $ |
+| **Total al mes** | **0 $** | **≈ 25 $** | **≈ 130 $** | **≈ 355–370 $** | **≈ 4.050–4.100 $** |
+| Por profesional | 0 $ | 2,5 $ | 1,3 $ | 0,18 $ | 0,14 $ |
 
 Precios de §2. Cuentas: compute de §2.1 menos los 10 $ de créditos; salida de la API = (GB − 250) × 0,09 $;
 funciones = (M − 2) × 2 $. Antes de la regla 0 el estudio daba ≈ 250 $ / 2.800 $ / 40.000 $ con las galerías en R2
@@ -441,6 +512,12 @@ Datos técnicos que cambian el diseño:
   no se consultó. No hace falta para empezar: con salida gratis, las URLs prefirmadas directas a R2 bastan.
 
 ## 4. Dónde se rompe primero cada etapa y qué se cambia entonces
+
+### 4.0 Etapa 0 (hoy): se rompe por la pausa o por perder la clave, no por carga
+
+La carga de hoy (licencias) usa menos del 1 % de cada cuota gratuita. Lo que puede fallar: la **pausa tras una
+semana sin actividad** y que **no hay copias** de la clave de firma de `ajustes`. Se pasa a Pro con el primer
+cliente que paga o antes de abrir la colaboración a gente de fuera (§1.6, ES-22).
 
 ### 4.1 Etapa 1 (0–100): se rompen los casos raros, no el servidor
 
@@ -613,7 +690,7 @@ y en el plan de IDENTITY (I8).
 ## 7. Decisiones para David
 
 Ninguna toca Supabase hoy: son para cuando se construya la nube. Prefijo **ES-** para el registro. Con la regla 0,
-ES-01, ES-02, ES-05, ES-08 y ES-09 cambian respecto a la primera versión (349f557); ES-15…ES-21 son nuevas.
+ES-01, ES-02, ES-05, ES-08 y ES-09 cambian respecto a la primera versión (349f557); ES-15…ES-22 son nuevas.
 
 | # | Pregunta | Opciones | Recomendación |
 |---|---|---|---|
@@ -638,6 +715,7 @@ ES-01, ES-02, ES-05, ES-08 y ES-09 cambian respecto a la primera versión (349f5
 | **ES-19** | Credencial delegada (firmante C) | (a) No ofrecerla; (b) **opcional**, con el sí explícito del cliente, solo lectura (y escritura en `espera/` si quiere el nivel seguro), solo del prefijo `PhootFlow/<organización>/`, cifrada, revocable por él en su proveedor; preferir AssumeRole (AWS) o credenciales temporales de R2 emitidas por su programa; **nunca** el OAuth de Drive/OneDrive/Dropbox | **(b)**. Es lo único que hace que una galería no dependa de un PC sin pedir un servidor; guarda un secreto del cliente, por eso no es el defecto |
 | **ES-20** | ¿Qué alojamos? | (a) Nada; (b) **foto de perfil y logo de la organización** (≤ 1 MB, saneados); (c) además miniaturas | **(b)**: son de nuestro usuario, no de su cliente, y el portal y los correos deben verse con el PC apagado. **Nunca (c)** |
 | **ES-21** | Almacenamiento de PhootFlow opcional y de pago (§8) | (a) Ahora; (b) **ampliación, no ahora**; (c) nunca | **(b)**: se puede añadir después sin rehacer nada si se respeta lo de §8.1; se decide con datos de uso reales y el contrato de encargado listo |
+| **ES-22** | Etapa 0: ¿cuándo se deja el plan gratuito? | (a) Ya; (b) **Free mientras seamos pocos; Pro con el primer cliente que paga, antes del primer invitado de fuera o al 80 % de una cuota gratuita (§1.6)**; (c) esperar a que se rompa | **(b)**. Mientras tanto, sin coste: copia de la clave de firma fuera de Supabase guardada por David (sin tocar `ajustes`), exportación periódica de las tablas de licencias y comprobar que el uso diario evita la pausa. Web y portal en Cloudflare Pages gratis; GitHub Pages no vale para el portal (prohíbe uso comercial) |
 
 ## 8. Ampliación futura: almacenamiento de PhootFlow (opcional, de pago)
 
