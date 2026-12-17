@@ -3815,6 +3815,7 @@ class Presenter(QWidget):
         self.timer = QTimer(self, singleShot=True, timeout=self.next)
         self.setCursor(Qt.BlankCursor)
         self._arm()
+        QTimer.singleShot(0, self, lambda: FX.present_page(self))
 
     def _image(self, i: int):
         size = (self.width(), self.height(), round(self.devicePixelRatioF() * 100))
@@ -3859,6 +3860,7 @@ class Presenter(QWidget):
             self.i = i
             self.black = False
             self.update()
+            FX.present_page(self)
         self._arm()
 
     def _arm(self):
@@ -3889,6 +3891,7 @@ class Presenter(QWidget):
             self.update()
         elif k in (Qt.Key_B, Qt.Key_Period):
             self.black = not self.black
+            FX.place_videos(self)
             self.update()
         elif k in (Qt.Key_Escape, Qt.Key_F5):
             self.close()
@@ -3910,10 +3913,12 @@ class Presenter(QWidget):
 
     def resizeEvent(self, e):
         self._img.clear()
+        FX.place_videos(self)
         super().resizeEvent(e)
 
     def closeEvent(self, e):
         self.timer.stop()
+        FX.stop_videos(self)
         if 0 <= self.i < len(self.view.doc["pages"]) and self.view.doc is self.doc:
             self.view.set_page(self.i)        # al salir, el editor queda en la página donde se terminó
         super().closeEvent(e)

@@ -834,11 +834,120 @@ def video_at(presenter, pos) -> dict | None:
     return None
 
 
+def multimedia() -> bool:
+    """¿Trae esta instalación QtMultimedia (PySide6-Addons)? Sin él, los vídeos se abren con el reproductor de
+    Windows."""
+    try:
+        from PySide6 import QtMultimedia, QtMultimediaWidgets   # noqa: F401
+        return True
+    except Exception:
+        return False
+
+
+def _screen_rect(presenter, el: dict):
+    from PySide6.QtCore import QRect
+    doc, i = presenter.doc, presenter.i
+    pw, ph = FM.page_size(doc, doc["pages"][i])
+    s = min(presenter.width() / pw, presenter.height() / ph)
+    ox, oy = (presenter.width() - pw * s) / 2, (presenter.height() - ph * s) / 2
+    return QRect(round(ox + el["x"] * s), round(oy + el["y"] * s), max(1, round(el["w"] * s)),
+                 max(1, round(el["h"] * s)))
+
+
+def start_video(presenter, el: dict):
+    """Reproduce el vídeo encima de su cartel, en su sitio de la página (QtMultimedia). Devuelve el reproductor."""
+    import os
+    from PySide6.QtCore import QUrl
+    from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
+    from PySide6.QtMultimediaWidgets import QVideoWidget
+    path = _media().video_path(presenter.doc, el)
+    if not os.path.isfile(path):
+        return None
+    clips = presenter.__dict__.setdefault("_clips", {})
+    old = clips.pop(el["id"], None)
+    if old:
+        _drop(old)
+    vd = el.get("video") or {}
+    w = QVideoWidget(presenter)
+    w.setAspectRatioMode(Qt.KeepAspectRatioByExpanding)     # como el marco: llena y recorta
+    w.setGeometry(_screen_rect(presenter, el))
+    w.setCursor(Qt.BlankCursor)
+    w.mousePressEvent = lambda e, el=el: (toggle_video(presenter, el) if e.button() == Qt.LeftButton
+                                          else presenter.mousePressEvent(e))
+    player = QMediaPlayer(presenter)
+    audio = QAudioOutput(presenter)
+    audio.setMuted(bool(vd.get("muted", True)))
+    player.setAudioOutput(audio)
+    player.setVideoOutput(w)
+    player.setLoops(QMediaPlayer.Infinite if vd.get("loop") else 1)
+    player.setSource(QUrl.fromLocalFile(path))
+    if vd.get("t"):
+        player.setPosition(int(float(vd["t"]) * 1000))
+    w.setVisible(not presenter.black)
+    player.play()
+    clips[el["id"]] = {"el": el, "player": player, "audio": audio, "widget": w}
+    return player
+
+
+def _drop(clip: dict) -> None:
+    """Para y borra un vídeo. El reproductor suelta antes su salida y su archivo, y se borra en el acto: con
+    `deleteLater`, si otro reproductor empezaba antes de que se borrara (cerrar y abrir otra presentación, pasar de
+    página con vídeos en las dos), el hilo de FFmpeg de QtMultimedia abortaba el proceso."""
+    from PySide6.QtCore import QUrl
+    p = clip["player"]
+    p.stop()
+    p.setVideoOutput(None)
+    p.setAudioOutput(None)
+    p.setSource(QUrl())
+    clip["widget"].hide()
+    import shiboken6        # al momento, no con deleteLater: uno que se borra mientras otro empieza aborta FFmpeg
+    for o in (p, clip["audio"], clip["widget"]):
+        if shiboken6.isValid(o):
+            shiboken6.delete(o)
+
+
+def toggle_video(presenter, el: dict) -> None:
+    from PySide6.QtMultimedia import QMediaPlayer
+    clip = presenter.__dict__.get("_clips", {}).get(el["id"])
+    if clip is None:
+        start_video(presenter, el)
+    elif clip["player"].playbackState() == QMediaPlayer.PlayingState:
+        clip["player"].pause()
+    else:
+        clip["player"].play()
+
+
+def stop_videos(presenter) -> None:
+    for clip in presenter.__dict__.pop("_clips", {}).values():
+        _drop(clip)
+
+
+def present_page(presenter) -> None:
+    """Al cambiar de página: se paran los vídeos de la anterior y empiezan los que tienen «Empezar solo»."""
+    stop_videos(presenter)
+    if not multimedia():
+        return
+    for el in presenter.doc["pages"][presenter.i]["elements"]:
+        if _media().is_video(el) and (el.get("video") or {}).get("autoplay"):
+            start_video(presenter, el)
+
+
+def place_videos(presenter) -> None:
+    """Tras cambiar de tamaño o con la pantalla en negro."""
+    for clip in presenter.__dict__.get("_clips", {}).values():
+        clip["widget"].setGeometry(_screen_rect(presenter, clip["el"]))
+        clip["widget"].setVisible(not presenter.black)
+
+
 def play_video(presenter, el: dict) -> bool:
-    """Reproduce el vídeo con el reproductor del sistema (esta instalación de Qt no trae QtMultimedia)."""
+    """Clic en un vídeo al presentar: se reproduce (o se pausa) en su sitio; sin QtMultimedia, con el reproductor
+    de Windows."""
     import os
     from PySide6.QtCore import QUrl
     from PySide6.QtGui import QDesktopServices
+    if multimedia():
+        toggle_video(presenter, el)
+        return True
     p = _media().video_path(presenter.doc, el)
     if not os.path.isfile(p):
         return False

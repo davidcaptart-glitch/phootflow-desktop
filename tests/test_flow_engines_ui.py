@@ -344,6 +344,90 @@ class TestFlowEnginesUI(unittest.TestCase):
         v.undo()
         self.assertIn(nid, st["notes"] if st.get("notes") else v.doc["stories"][st["id"]]["notes"])
 
+    def _wait(self, cond, secs=3.0):
+        import time
+        end = time.time() + secs
+        while not cond() and time.time() < end:
+            self.qa.processEvents()
+            time.sleep(0.02)
+
+    def _presenter_with_video(self, autoplay):
+        import flow as F
+        v = self.v
+        el = self.FX.place_video(v, self._video())
+        el["video"]["autoplay"] = autoplay
+        v.commit("Vídeo")
+        pr = F.Presenter(v, v.page)
+        pr.resize(800, 800)
+        self.qa.processEvents()
+        return pr, el
+
+    @unittest.skipUnless(__import__("flow_extras").multimedia(), "sin PySide6-Addons (QtMultimedia)")
+    def test_presenter_plays_video(self):
+        from PySide6.QtMultimedia import QMediaPlayer
+        pr, el = self._presenter_with_video(autoplay=True)
+        clip = pr._clips[el["id"]]
+        self._wait(lambda: clip["player"].playbackState() == QMediaPlayer.PlayingState)
+        self.assertEqual(clip["player"].playbackState(), QMediaPlayer.PlayingState)
+        self.assertEqual(clip["widget"].geometry(), self.FX._screen_rect(pr, el))
+        self.assertTrue(clip["audio"].isMuted())
+        self.FX.play_video(pr, el)                      # clic = pausa
+        self.assertEqual(clip["player"].playbackState(), QMediaPlayer.PausedState)
+        pr.black = True
+        self.FX.place_videos(pr)
+        self.assertTrue(clip["widget"].isHidden())
+        pr.go(pr.i + 1 if pr.i + 1 < len(pr.doc["pages"]) else pr.i - 1)   # otra página: se para
+        self.assertFalse(getattr(pr, "_clips", {}))
+        pr.close()
+
+    @unittest.skipUnless(__import__("flow_extras").multimedia(), "sin PySide6-Addons (QtMultimedia)")
+    def test_presenter_click_starts_video(self):
+        pr, el = self._presenter_with_video(autoplay=False)
+        self.assertFalse(getattr(pr, "_clips", {}))
+        self.assertTrue(self.FX.play_video(pr, el))
+        self.assertIn(el["id"], pr._clips)
+        pr.close()
+        self.assertFalse(getattr(pr, "_clips", {}))
+
+    @unittest.skipUnless(__import__("flow_extras").multimedia(), "sin PySide6-Addons (QtMultimedia)")
+    def test_presenter_page_to_page_videos(self):
+        """De una página con vídeo a otra con vídeo, sin esperar: uno se borra mientras el otro empieza."""
+        import flow as F
+        from PySide6.QtMultimedia import QMediaPlayer
+        v = self.v
+        ids = []
+        for k in (0, 1):
+            v.set_page(k)
+            el = self.FX.place_video(v, self._video())
+            el["video"]["autoplay"] = True
+            ids.append(el["id"])
+        v.commit("Vídeos")
+        pr = F.Presenter(v, 0)
+        pr.resize(800, 800)
+        self.qa.processEvents()
+        for _ in range(3):
+            pr.go(1)
+            pr.go(0)
+        pr.go(1)
+        clip = pr._clips[ids[1]]
+        self._wait(lambda: clip["player"].playbackState() == QMediaPlayer.PlayingState)
+        self.assertEqual(list(pr._clips), [ids[1]])
+        pr.close()
+        pr2 = F.Presenter(v, 0)
+        pr2.resize(800, 800)
+        self.qa.processEvents()
+        self.assertIn(ids[0], pr2._clips)
+        pr2.close()
+
+    def test_video_without_multimedia(self):
+        pr = type("P", (), {"doc": self.v.doc, "i": 0})()
+        old = self.FX.multimedia
+        self.FX.multimedia = lambda: False
+        try:
+            self.assertFalse(self.FX.play_video(pr, {"type": "image", "asset": "nada", "video": {}}))
+        finally:
+            self.FX.multimedia = old
+
 
 if __name__ == "__main__":
     unittest.main()

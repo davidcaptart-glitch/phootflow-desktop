@@ -307,8 +307,13 @@ elegido en Fotos o uno del disco, «Cartel y opciones…» con el segundo del ca
 controles; un paso de deshacer) y «Tipografías del documento» (grupo Producción: «Añadir fuentes…» de Fotos o del
 disco, «Revisar fuentes» y el aviso de las que faltan). Al abrir, `on_open` = `load_fonts` + `refresh_posters`. El
 preflight de la ventana pasa `fonts=` las disponibles y añade los avisos de vídeo (`extra_issues`). «Paquete de
-producción» copia las fuentes usadas a `Fuentes/` y las mete en el ZIP (`package_fonts`). En la presentación, clic
-sobre un vídeo lo abre con el reproductor del sistema: el PySide6 instalado no trae QtMultimedia. Pruebas en
+producción» copia las fuentes usadas a `Fuentes/` y las mete en el ZIP (`package_fonts`). En la presentación
+(`Presenter`), los vídeos se reproducen en su sitio, encima del cartel, con QtMultimedia (`PySide6-Addons`, en
+`requirements.txt` y como `--hidden-import` en el build; el .exe crece ≈10 MB, la carpeta ≈22 MB, la instalación desde
+el código ≈100 MB): los de «Empezar solo» al llegar a la página, los demás con un clic, que luego pausa y sigue; al
+cambiar de página o salir se paran. Cada reproductor se borra en el acto tras soltar su salida y su archivo
+(`_drop`): con `deleteLater`, uno que se borraba mientras otro empezaba abortaba el proceso en el hilo de FFmpeg. Sin
+Addons, el clic abre el vídeo con el reproductor del sistema. Pruebas en
 `tests/test_flow_media.py` y, de la ventana, `tests/test_flow_engines_ui.py`.
 
 ## 15. Notas al pie
