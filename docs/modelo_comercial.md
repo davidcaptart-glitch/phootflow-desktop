@@ -22,7 +22,7 @@ que hay.** PhootFlow es una app de escritorio (PySide6) con un servidor de licen
 | Autorización en la app | **Una sola comprobación, binaria**: `LIC.ensure()` al arrancar y `LIC.watch()` cada 6 h. Si vale, se abre **todo**; si no, nada. | `license.py`, `app.py:main` |
 | Pagos | **Ninguno.** Ni Stripe, ni Lemon Squeezy, ni webhooks (`LICENCIAS.md`, «Cobro: desactivado»). | — |
 | Administración | `admin_licencias.py` (consola) y `admin_licencias_gui.py` (ventana): crear, revocar, reactivar, caducidad, liberar equipos, producto. | solo en el PC de David |
-| Usuarios / organizaciones / roles | **No existen.** Una licencia = una persona = N equipos. | — |
+| Usuarios / organizaciones / roles | **No existen.** Una licencia = una persona = N equipos. Diseño de la licencia de organización con asientos por producto: §7. | — |
 | Cuotas de consumo | **No existen** (todo se procesa en local). | — |
 
 Datos reales: **5 licencias**, todas `activa`, `origen = manual`, sin caducidad: 3 `escritorio`, 1 `lite`, 1 `pro`.
@@ -225,7 +225,8 @@ primer servicio con coste (IA en la nube, render remoto, almacenamiento):
 - Las versiones instaladas anteriores ignoran los derechos y abrirían todo con cualquier producto. Solución: el
   servidor exige versión mínima a las licencias **sin** PF-ALL (`error: actualizar`), y el actualizador ya existe.
 - Organizaciones y roles: no hay cuentas de usuario en la app. Se propone **aplazarlo**; los asientos siguen en
-  `max_equipos`. Diseñar organizaciones ahora sería una entidad sin uso.
+  `max_equipos`. Diseñar organizaciones ahora sería una entidad sin uso. **Superado el 17/12/2026:** modelo de
+  organización aprobado, diseño en §7.
 
 ---
 
@@ -321,3 +322,130 @@ escribe una migración nueva (`004_…`, idempotente y con su `_down`), y las pr
 sembrado sigue coincidiendo. Aplicarla en Supabase necesita el sí de David cada vez. Cambiar lo que concede un
 producto ya vendido = **versión nueva** de su composición (los clientes se pasan con `migrar_clientes`), nunca
 editar la v1.
+
+---
+
+## 7. Licencia de organización y asientos por producto (diseño, 17/12/2026)
+
+David aprobó el 17/12/2026 el modelo de organización (vía la sesión coordinadora; detalle en
+`../PhootFlow Capture Live/docs/15_IDENTITY_DECISIONS.md`, «Modelo de organización», ID-04 e ID-14). Esta sección
+es **solo diseño**: no hay código ni migración, y todo depende de PhootFlow Cloud (D-03). Sustituye a lo que §1 y
+§3.6 decían de las organizaciones («una licencia = una persona = N equipos», aplazarlas): eso sigue valiendo para
+las licencias personales.
+
+Caso: un estudio con fotógrafos, project managers, maquetadores, community managers, diseñadores e ilustradores,
+cada uno con productos distintos, bajo la misma empresa.
+
+### 7.1 Quién es dueño de qué
+
+| Pieza | Dueño | Aquí |
+|---|---|---|
+| Cuenta de cada persona (`auth.users`, perfiles, dispositivos) | IDENTITY | solo se usa su `usuario_id` |
+| Organización, miembros, administradores, equipos | COLLABORATION | solo se pregunta «¿es miembro?» y «¿puede gestionar licencias?» |
+| Licencia de la organización, asientos, asignaciones, derechos efectivos, pago | **LICENSING** (esta sesión) | todo lo de abajo |
+| Nube de la empresa | STORAGE MANAGER | sin relación con los asientos |
+
+IDENTITY no guarda referencias a licencias ni a asientos, y COLLABORATION no da derechos de programa. «Usar un
+programa» (licencia) y «tocar este archivo» (permiso de colaboración) son independientes.
+
+### 7.2 Modelo de datos (migraciones de LICENSING, nunca en la 003)
+
+- `licencias.cuenta_id uuid null → auth.users` (ID-04, primera migración de LICENSING, `005_licencia_cuenta.sql`
+  según ID-14) y, cuando exista la tabla de organizaciones de COLLABORATION, `licencias.organizacion_id uuid null`
+  con `check (cuenta_id is null or organizacion_id is null)`: **un titular**, la persona o la organización. Una
+  licencia sin ninguno de los dos es la de hoy (solo clave) y sigue funcionando igual.
+- **Asientos = cantidad de una contratación.** `contrataciones.cantidad int not null default 1 check (cantidad >= 1)`.
+  Una licencia de organización con 4 PF-PHO, 3 PF-DES y 1 PF-ALL tiene tres contrataciones con cantidad 4, 3 y 1.
+  No hace falta otra tabla de «fondo de asientos»: el fondo es `cantidad − asignaciones vivas`. Encaja con Stripe,
+  donde el elemento de la suscripción ya lleva `quantity` (§4). En las licencias personales `cantidad` es siempre 1.
+- `asignaciones (id, contratacion_id → contrataciones, usuario_id → auth.users, desde, hasta null, asignado_por,
+  motivo)`. Una persona tiene como mucho una asignación viva por contratación (índice único parcial
+  `where hasta is null`). El servidor rechaza asignar si `vivas ≥ cantidad` (`sin_asientos`). Quitar un asiento
+  pone `hasta`; nunca se borra la fila (historial).
+- Una persona puede tener asientos de varios productos de la misma organización (PF-PHO + WS-PORTRAIT, por
+  ejemplo). La administración avisa con los mismos `redundantes` de `resolve` si un asiento no le añade nada.
+- Todo cambio de asientos va a `historial`, como hoy.
+
+### 7.3 Derechos efectivos de una persona
+
+`D.resolve` **no cambia**: sigue recibiendo una lista de contrataciones y concesiones. Lo nuevo es cómo se arma esa
+lista (`contrataciones_de_persona`, en Python y en `derechos.ts`, con paridad como hoy):
+
+1. Contrataciones de las licencias cuyo titular es la cuenta (`cuenta_id`).
+2. Más las contrataciones de la licencia de la **organización activa** en las que la persona tiene asignación viva
+   y sigue siendo miembro (pregunta a COLLABORATION). Cada una entra con el estado y las fechas de la contratación
+   de la organización: si la empresa deja de pagar, la gracia y el corte valen para todos sus asientos.
+3. La unión y los vencimientos los da `resolve` como siempre (conjunto, vence el más lejano).
+
+Workspaces: un asiento de WS-… solo aporta si **la misma persona** tiene un producto compatible vigente (si no,
+`latentes`, como hoy). Que ese producto pueda venir de su licencia propia es una decisión de David (§7.8, n.º 6).
+
+Un autónomo con licencia propia **no ocupa asiento**: las asignaciones son explícitas, nunca automáticas. Si el
+administrador le da uno, la administración avisa de que es redundante y no le cuenta nada nuevo.
+
+Ver, comentar y aprobar en el visor de revisión **no pide derechos**: es colaboración (cuenta o invitación), no
+uso de un programa. No se crea ningún derecho para eso.
+
+### 7.4 Equipos (`max_equipos`) y asientos: dos cosas distintas
+
+- Un **asiento** es «una persona puede usar el producto». `max_equipos` es «en cuántos ordenadores».
+- Licencia personal: igual que hoy (`max_equipos` por licencia).
+- Licencia de organización: `max_equipos` se lee **por persona con asiento** (p. ej. 2 = su PC del estudio y su
+  portátil). `equipos` gana `usuario_id null`: los equipos de una licencia de organización se cuentan por
+  (licencia, persona); los de una personal, como hoy. El límite total de la organización = asientos × max_equipos.
+- Quitar el asiento a alguien libera sus equipos de esa licencia.
+
+### 7.5 Token y apps
+
+- **Sin cuenta, como hoy**: clave + huella → token. Las licencias personales siguen así; nada se rompe.
+- **Con cuenta**: la app inicia sesión con IDENTITY y pide el token a la función `licencias` con el JWT de Supabase
+  y la organización activa elegida en la app (ID-15; no va en el JWT). El servidor calcula §7.3 y devuelve un token
+  **v2 con el mismo formato** (`derechos`, `productos`, `hasta`) y dos campos más que la app actual ignora:
+  `usuario` (sub) y `org` (id de la organización activa o null). Cambiar de organización activa = pedir otro token.
+- **Tokens v1**: nunca se emiten para una licencia de organización ni para una petición con cuenta. Las apps que
+  inicien sesión con cuenta ya son posteriores a 0.12.3, así que siempre leen los derechos. La regla de versión
+  mínima (426 `actualizar`) se mantiene para las claves.
+- **Salir de la empresa**: COLLABORATION quita la membresía; LICENSING pone `hasta` en sus asignaciones y el asiento
+  vuelve al fondo. La persona conserva su cuenta y sus licencias propias. El token que ya tiene vale hasta su
+  `hasta` (modo sin conexión): hoy 7 días. Acortarlo para las organizaciones es decisión de David (§7.8, n.º 4).
+
+### 7.6 Quién paga
+
+- La **organización** paga su licencia: un Customer de Stripe por organización y una suscripción con un elemento
+  por producto o workspace, `quantity` = asientos (§4 sin cambios: `ref_proveedor` = si_…, el webhook cambia
+  `cantidad` y estado). Bajar `quantity` por debajo de las asignaciones vivas se rechaza en la administración:
+  primero hay que liberar asientos.
+- Cada **persona** paga sus licencias propias, como hoy. Un autónomo que entra en un estudio no cambia de pago.
+- Quién compra y asigna asientos en la organización lo dice COLLABORATION con un permiso propio (p. ej.
+  `org.licencias.gestionar`, normalmente el propietario y los administradores); LICENSING lo comprueba antes de
+  cada cambio.
+- Cuotas (§3.5), cuando existan: el saldo de servicios con coste (créditos de IA en la nube…) se lleva **por
+  organización**, con límite opcional por persona. El almacenamiento de la empresa es su propia nube (STORAGE
+  MANAGER), no una cuota de PhootFlow.
+
+### 7.7 Orden y dependencias
+
+1. IDENTITY (cuentas) y la migración `licencias.cuenta_id` de LICENSING; «Añadir esta licencia a mi cuenta».
+2. Organizaciones y miembros de COLLABORATION.
+3. Migración de LICENSING: `organizacion_id`, `contrataciones.cantidad`, `asignaciones`, `equipos.usuario_id`;
+   `contrataciones_de_persona` en `derechos.py` y `derechos.ts` con pruebas de paridad; acción de token con cuenta.
+4. Administración: asientos en el panel «Contratación» (cantidad, asignar, liberar, avisos de redundancia) y, más
+   adelante, la misma pantalla para el administrador de la organización.
+5. Stripe con `quantity`.
+
+Los números de migración los fija quien escriba primero (ID-14); cada una idempotente, con su `_down`, y aplicada
+solo con el sí de David.
+
+### 7.8 Decisiones que le quedan a David
+
+| # | Pregunta | Recomendación |
+|---|---|---|
+| 1 | Precio por asiento de cada producto y workspace, y si hay descuento por volumen | Precio por asiento = el personal; descuento por tramos más adelante |
+| 2 | Mínimo de asientos para una licencia de organización | 2 (con 1, licencia personal) |
+| 3 | Equipos por asiento (`max_equipos` en organización) | 2 |
+| 4 | Días sin conexión de los tokens de organización (cuánto dura el acceso tras quitar un asiento) | 3 días (personal sigue en 7) |
+| 5 | Cada cuánto se puede pasar un asiento de una persona a otra (evitar compartir uno rotándolo) | Sin límite al principio; 1 cambio por asiento cada 7 días si se abusa |
+| 6 | ¿Un asiento de workspace de la empresa vale con el producto compatible de la licencia **propia** de la persona? | Sí (la regla ya es «producto vigente compatible») |
+| 7 | Impago de la organización: gracia igual que las personales | Sí, la misma `gracia_hasta` para todos sus asientos |
+| 8 | Cuotas de servicios con coste: por organización, por persona o las dos | Por organización con límite opcional por persona |
+| 9 | ¿Prueba gratuita de asientos? | No al principio |
