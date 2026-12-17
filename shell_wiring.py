@@ -64,10 +64,28 @@ def fill_space_menu(shell, menu) -> None:
 
 
 def set_input_mode(shell, mode: str) -> None:
+    """Lo elegido en la barra: «auto» (lo detectado manda) o un modo fijo."""
     shell.s.setValue("input_mode", mode)
-    SB.apply_input_mode(mode, shell._base_qss)
-    import events_layout as EVL
-    EVL.set_input_mode(shell.events, mode)
+    auto = getattr(shell, "input_auto", None)
+    if auto is not None:
+        auto.enabled = mode == SB.AUTO
+    _apply_input(shell, auto.active if mode == SB.AUTO and auto is not None else
+                 ("mouse" if mode == SB.AUTO else mode))
+
+
+def _apply_input(shell, eff: str) -> None:
+    """Pone el modo efectivo (mouse/pen/touch): hoja de estilo, Events y lo marcado en la barra."""
+    SB.apply_input_mode(eff, shell._base_qss)
+    if hasattr(shell, "events"):
+        import events_layout as EVL
+        EVL.set_input_mode(shell.events, eff)
+    if hasattr(shell, "menus"):
+        shell.menus.input.set_active(eff)
+
+
+def _detected(shell, eff: str) -> None:
+    if (shell.s.value("input_mode", SB.AUTO) or SB.AUTO) == SB.AUTO:
+        _apply_input(shell, eff)
 
 
 def _view(shell):
@@ -346,20 +364,27 @@ def _menus(shell, mb) -> None:
 def install(shell, v) -> None:
     """Pone la fila de menús y las pestañas encima del contenido (`v` = la columna del Shell)."""
     shell._base_qss = QApplication.instance().styleSheet() if QApplication.instance() else ""
-    mode = shell.s.value("input_mode", "mouse") or "mouse"
+    mode = shell.s.value("input_mode", SB.AUTO) or SB.AUTO
     shell.menus = SB.MenuStrip(mode)
     _menus(shell, shell.menus.menubar)
     shell.menus.input.changed.connect(lambda m: set_input_mode(shell, m))
+    import input_auto as IA   # «A»: ratón, lápiz o dedo según lo que se use (filtro de toda la aplicación)
+    shell.input_auto = IA.AutoInput("mouse", shell)
+    shell.input_auto.enabled = mode == SB.AUTO
+    shell.input_auto.detected.connect(lambda m: _detected(shell, m))
+    if QApplication.instance() is not None:
+        QApplication.instance().installEventFilter(shell.input_auto)
     shell.tabs = SB.SessionTabs()
     shell.tabs.session_clicked.connect(shell.open_folder)
     shell.tabs.activated.connect(lambda k: _tab_activated(shell, k))
     v.insertWidget(0, shell.menus)
     v.insertWidget(1, shell.tabs)
-    if mode != "mouse":
-        SB.apply_input_mode(mode, shell._base_qss)
+    eff = "mouse" if mode == SB.AUTO else mode
+    if eff != "mouse":
+        SB.apply_input_mode(eff, shell._base_qss)
     if hasattr(shell, "events"):
         import events_layout as EVL
-        EVL.set_input_mode(shell.events, mode)
+        EVL.set_input_mode(shell.events, eff)
     try:   # acciones library.* en Ctrl+K desde el arranque, sin abrir antes Library
         import library_actions as LA
         LA.attach(shell)

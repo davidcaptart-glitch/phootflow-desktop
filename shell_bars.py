@@ -1,7 +1,8 @@
 """Barras de arriba del Shell (diseño común aprobado, al estilo de la suite Affinity):
 
 - `MenuStrip`: menús de la aplicación (los rellena el Shell) y, a la derecha, el modo de entrada
-  Ratón / Lápiz / Táctil (`InputMode`), que agranda lo que se toca con lápiz o con el dedo.
+  Ratón / Lápiz / Táctil (`InputMode`), que agranda lo que se toca con lápiz o con el dedo; con la «A»
+  (automático, por defecto) cambia solo según lo que uses (`input_auto.AutoInput`).
 - `SessionTabs`: la sesión abierta y una pestaña por cada módulo en el que se ha trabajado en ella, con su logo y el
   nombre de lo que tiene abierto; la pestaña activa enseña el recorrido (Events › Studio › Graphics…).
 
@@ -33,6 +34,9 @@ QFrame#inputSeg { border: 1px solid #1F2534; border-radius: 7px; }
 QPushButton#segBtn { height: 24px; padding: 0 10px; border: 0; border-radius: 5px; background: transparent;
     color: #8A90A2; font-size: 11.5px; }
 QPushButton#segBtn:checked { background: #1A1F2D; color: #FFFFFF; }
+QPushButton#segAuto { width: 18px; min-width: 18px; height: 24px; padding: 0; border: 0; border-radius: 5px;
+    background: transparent; color: #5A6278; font-size: 9.5px; font-weight: 700; }
+QPushButton#segAuto:checked { color: #FF6BB0; }
 QFrame#sessionTabs { background: #0D1018; border-bottom: 1px solid #1F2534; }
 QToolButton#sessionName { border: 0; background: transparent; color: #FFFFFF; font-size: 12.5px; font-weight: 600;
     padding: 0 4px 0 0; }
@@ -46,17 +50,28 @@ QToolButton#docClose:hover { color: #FFFFFF; }
 """
 
 
+AUTO = "auto"
+
+
 class InputMode(QFrame):
-    """Ratón / Lápiz / Táctil. `changed(modo)`."""
+    """«A» (automático) + Ratón / Lápiz / Táctil. `changed(modo)` con lo elegido («auto» o uno fijo); `mode` = lo
+    elegido; `active` = lo que se ve marcado (en automático, lo detectado: `set_active`)."""
 
     changed = Signal(str)
 
-    def __init__(self, mode: str = "mouse", parent: QWidget | None = None):
+    def __init__(self, mode: str = AUTO, parent: QWidget | None = None):
         super().__init__(parent)
         self.setObjectName("inputSeg")
         h = QHBoxLayout(self)
         h.setContentsMargins(2, 2, 2, 2)
         h.setSpacing(2)
+        self.auto_btn = QPushButton("A")
+        self.auto_btn.setObjectName("segAuto")
+        self.auto_btn.setCheckable(True)
+        self.auto_btn.setCursor(Qt.PointingHandCursor)
+        self.auto_btn.setToolTip("Automático: cambia solo según uses el ratón, el lápiz o el dedo")
+        self.auto_btn.clicked.connect(lambda: self.set_mode(AUTO, emit=True))
+        h.addWidget(self.auto_btn)
         self.group = QButtonGroup(self)
         self.buttons = {}
         for key, text, tip in MODES:
@@ -70,16 +85,34 @@ class InputMode(QFrame):
             h.addWidget(b)
             self.buttons[key] = b
         self.mode = ""
-        self.set_mode(mode if mode in self.buttons else "mouse")
+        self.active = "mouse"
+        self.set_mode(mode if mode in self.buttons or mode == AUTO else AUTO)
 
     def set_mode(self, mode: str, emit: bool = False) -> None:
-        if mode not in self.buttons:
+        if mode != AUTO and mode not in self.buttons:
             return
-        self.buttons[mode].setChecked(True)
+        self.auto_btn.setChecked(mode == AUTO)
+        if mode != AUTO:
+            self.active = mode
+        self.buttons[self.active].setChecked(True)
+        self._tips()
         if mode != self.mode:
             self.mode = mode
             if emit:
                 self.changed.emit(mode)
+
+    def set_active(self, mode: str) -> None:
+        """Lo que se marca en automático (lo detectado); con un modo fijo no hace nada."""
+        if self.mode != AUTO or mode not in self.buttons:
+            return
+        self.active = mode
+        self.buttons[mode].setChecked(True)
+        self._tips()
+
+    def _tips(self) -> None:
+        for key, text, tip in MODES:
+            self.buttons[key].setToolTip(tip + ("\nAhora en automático: púlsalo para dejarlo fijo"
+                                                if self.mode == AUTO and key == self.active else ""))
 
 
 def input_mode_qss(mode: str) -> str:
@@ -96,7 +129,7 @@ def input_mode_qss(mode: str) -> str:
 class MenuStrip(QFrame):
     """Fila de menús (`menubar`, la rellena el Shell) + modo de entrada a la derecha."""
 
-    def __init__(self, mode: str = "mouse", parent: QWidget | None = None):
+    def __init__(self, mode: str = AUTO, parent: QWidget | None = None):
         super().__init__(parent)
         self.setObjectName("menuStrip")
         self.setStyleSheet(QSS)
@@ -344,5 +377,8 @@ def apply_input_mode(mode: str, base_qss: str) -> None:
     """Pone en la aplicación la hoja base + lo del modo (lápiz y táctil: más grande)."""
     app = QApplication.instance()
     if app is not None:
+        if app.property("inputMode") == mode and app.property("inputBase") == hash(base_qss):
+            return   # sin cambios: rehacer la hoja de toda la aplicación es caro
         app.setProperty("inputMode", mode)
+        app.setProperty("inputBase", hash(base_qss))
         app.setStyleSheet(base_qss + input_mode_qss(mode))
