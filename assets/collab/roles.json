@@ -1,0 +1,28 @@
+{
+  "schema": 1,
+  "_doc": "Vocabulario único de permisos de COLLABORATION (docs/PHOOTFLOW_PERMISSION_MODEL.md) y roles = conjuntos con nombre. implies se expande al calcular, nunca se guarda expandido. Los roles de ENTITY HUB van como roles incluidos (scope_by = el alcance es una entidad). Los del usuario en %APPDATA%\\PhootFlow\\colaboracion\\roles\\*.json mandan por id.",
+  "permissions": ["view", "favorite", "select", "comment", "annotate", "review", "approve", "download.preview",
+                  "download.final", "download.original", "upload", "edit", "task", "invite", "manage"],
+  "implies": {
+    "favorite": ["view"], "select": ["view"], "comment": ["view"], "annotate": ["comment"],
+    "review": ["comment"], "approve": ["review"], "download.preview": ["view"], "download.final": ["view"],
+    "download.original": ["download.final"], "upload": ["view"], "edit": ["upload"], "task": ["view"],
+    "invite": ["view"],
+    "manage": ["view", "favorite", "select", "comment", "annotate", "review", "approve", "download.preview",
+               "download.final", "download.original", "upload", "edit", "task", "invite"]
+  },
+  "roles": [
+    {"id": "admin", "label": "Administración", "permissions": ["manage"]},
+    {"id": "client", "label": "Cliente", "permissions": ["view", "favorite", "select", "comment", "annotate", "review", "approve", "download.preview", "download.final"]},
+    {"id": "reviewer", "label": "Revisión", "permissions": ["view", "comment", "annotate", "review", "download.preview"]},
+    {"id": "editor", "label": "Edición", "permissions": ["view", "comment", "annotate", "review", "upload", "edit", "download.final", "task"]},
+    {"id": "production", "label": "Proveedor de producción", "permissions": ["view", "comment", "download.final", "download.original"]},
+    {"id": "viewer", "label": "Solo ver", "permissions": ["view"]},
+    {"id": "direction", "label": "Dirección", "permissions": ["view", "select", "comment", "annotate", "review", "approve", "download.preview", "download.final", "manage"], "default_areas": ["*"]},
+    {"id": "communication", "label": "Responsable de comunicación", "permissions": ["view", "select", "comment", "annotate", "review", "download.preview", "download.final", "upload"], "default_areas": ["identity", "crests", "branding", "brand_identity", "posters", "campaigns", "social", "design", "photography"]},
+    {"id": "coach", "label": "Entrenador/a", "permissions": ["view", "select", "comment", "download.preview"], "default_areas": [], "scope_by": "team"},
+    {"id": "athlete", "label": "Deportista", "permissions": ["view", "download.preview"], "default_areas": [], "scope_by": "athlete"},
+    {"id": "kit_supplier", "label": "Proveedor de equipaciones", "permissions": ["view", "comment", "download.final", "download.original"], "default_areas": ["kits", "merch", "apparel", "uniforms", "production"]},
+    {"id": "photographer", "label": "Fotógrafo/a", "permissions": ["view", "comment", "upload", "download.original"], "default_areas": ["sessions", "photography", "food"]}
+  ]
+}

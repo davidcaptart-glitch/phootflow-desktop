@@ -1,0 +1,49 @@
+{
+  "_doc": "Casos del motor de permisos de COLLABORATION (collab/policy.py). Los ejecutan Python (tests/test_collab.py) y, cuando exista, la función de Cloud en TypeScript: misma entrada, mismo código de respuesta. Cada caso = base + patch (por clave de primer nivel: un dict se combina un nivel, lo demás se sustituye).",
+  "base": {
+    "now": 1000.0,
+    "roles": {
+      "client": {"permissions": ["view", "favorite", "select", "comment", "annotate", "review", "approve", "download.preview", "download.final"]},
+      "viewer": {"permissions": ["view"]},
+      "production": {"permissions": ["view", "comment", "download.final", "download.original"]}
+    },
+    "principal": {"id": "p1", "kind": "guest", "verified": true, "revoked_at": null},
+    "participant": {"role": "client", "extra": [], "denied": [], "accepted": true, "expires": null, "revoked_at": null, "scope": null},
+    "share": {"id": "s1", "revoked_at": null, "expires": null, "published": true, "transport": "drive",
+              "download": {"preview": true, "final": false, "original": false},
+              "items": {"f1": "v1", "f2": "v2"}},
+    "grants": [{"principal": "p1", "permissions": ["view", "select", "comment", "approve", "download.preview", "download.final"], "include": [], "exclude": []}],
+    "item": {"key": "f1", "version_id": "v1", "privacy": {"blocked": false, "shows": []}},
+    "principal_entities": [],
+    "owner_rights": null
+  },
+  "cases": [
+    {"name": "ver lo compartido", "action": "view", "patch": {}, "expect": "ok"},
+    {"name": "el dueño lo puede todo", "action": "manage", "patch": {"principal": {"kind": "owner"}, "participant": null}, "expect": "owner"},
+    {"name": "acción desconocida", "action": "borrar_todo", "patch": {}, "expect": "unknown_action"},
+    {"name": "persona revocada", "action": "view", "patch": {"principal": {"revoked_at": 5.0}}, "expect": "revoked"},
+    {"name": "sin participar", "action": "view", "patch": {"participant": null}, "expect": "not_participant"},
+    {"name": "invitación sin aceptar", "action": "view", "patch": {"participant": {"accepted": false}}, "expect": "not_accepted"},
+    {"name": "acceso caducado", "action": "view", "patch": {"participant": {"expires": 999.0}}, "expect": "expired"},
+    {"name": "el rol no deja aprobar", "action": "approve", "patch": {"participant": {"role": "viewer"}}, "expect": "role"},
+    {"name": "denegar comentar quita aprobar", "action": "approve", "patch": {"participant": {"denied": ["comment"]}}, "expect": "role"},
+    {"name": "fuera de su alcance", "action": "view", "patch": {"participant": {"scope": ["f2"]}}, "expect": "scope"},
+    {"name": "elemento no compartido", "action": "view", "patch": {"item": {"key": "f9"}}, "expect": "not_in_share"},
+    {"name": "otra versión", "action": "view", "patch": {"item": {"version_id": "v0"}}, "expect": "other_version"},
+    {"name": "compartición cerrada", "action": "view", "patch": {"share": {"revoked_at": 10.0}}, "expect": "share_revoked"},
+    {"name": "compartición caducada", "action": "view", "patch": {"share": {"expires": 500.0}}, "expect": "share_expired"},
+    {"name": "sin publicar", "action": "view", "patch": {"share": {"published": false}}, "expect": "not_published"},
+    {"name": "excluido por el grant", "action": "view", "patch": {"grants": [{"principal": "p1", "permissions": ["view"], "include": [], "exclude": ["f1"]}]}, "expect": "no_grant"},
+    {"name": "el grant no da ese permiso", "action": "approve", "patch": {"grants": [{"principal": "p1", "permissions": ["view", "comment"], "include": [], "exclude": []}]}, "expect": "no_grant"},
+    {"name": "grant a cualquiera con el enlace", "action": "view", "patch": {"grants": [{"principal": "*", "permissions": ["view"], "include": [], "exclude": []}]}, "expect": "ok"},
+    {"name": "privacidad bloquea", "action": "view", "patch": {"item": {"privacy": {"blocked": true, "shows": ["lib:menor"]}}}, "expect": "privacy"},
+    {"name": "se ve a sí mismo", "action": "view", "patch": {"item": {"privacy": {"blocked": true, "shows": ["lib:menor"]}}, "principal_entities": ["lib:menor"]}, "expect": "ok"},
+    {"name": "descarga final no permitida", "action": "download.final", "patch": {}, "expect": "download_policy"},
+    {"name": "descarga de la vista", "action": "download.preview", "patch": {}, "expect": "ok"},
+    {"name": "aprobar sin identidad verificada", "action": "approve", "patch": {"principal": {"verified": false}}, "expect": "unverified"},
+    {"name": "comentar sin verificar sí", "action": "comment", "patch": {"principal": {"verified": false}}, "expect": "ok"},
+    {"name": "Cloud sin el derecho", "action": "view", "patch": {"share": {"transport": "cloud"}, "owner_rights": ["collab.share"]}, "expect": "plan"},
+    {"name": "Cloud con el derecho", "action": "view", "patch": {"share": {"transport": "cloud"}, "owner_rights": ["collab.share", "collab.cloud"]}, "expect": "ok"},
+    {"name": "permiso del espacio sin elemento", "action": "comment", "patch": {"item": null}, "expect": "ok"}
+  ]
+}

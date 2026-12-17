@@ -1206,6 +1206,22 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   carpetas), MD5 de Drive para no pisar (`overwrite=True` sustituye el contenido del mismo archivo: mismo enlace y
   comentarios), papelera de Drive, `duplicates_in`. `SCOPE` sigue siendo `drive` completo: pasar a `drive.file`
   (D-05) rompe subir a carpetas pegadas por enlace y lo decide David. Pruebas en `tests/test_storage_gdrive.py`.
+- `collab/` — **COLLABORATION** (sin Qt; auditoría, arquitectura y fases en `docs/PHOOTFLOW_COLLABORATION_ARCHITECTURE.md`,
+  permisos en `PHOOTFLOW_PERMISSION_MODEL.md`, roadmap en `PHOOTFLOW_COLLABORATION_ROADMAP.md`; D-13…D-21). Fase C1
+  hecha (núcleo local, aún sin transporte ni interfaz): `model` (vocabulario, ids opacos de 128 bits, `CollabRef` =
+  activo de LIBRARY + `file_ref` y `version_id` del registro de Storage, D-15; `ref_key` estable por archivo lógico),
+  `roles` (fuente única `assets/collab/roles.json`: permisos con `implies`, `expand`, `subtract` —denegar un permiso
+  quita los que lo implican—, roles plantilla + los de ENTITY HUB; los del usuario en `colaboracion\roles`),
+  `policy` (**puro**: `decide(ctx, acción)` → `Decision(ok, code, reason)` con ctx serializable; casos comunes en
+  `tests/data/collab_policy_cases.json` para la paridad con la futura función de Cloud), `store`
+  (`%APPDATA%\PhootFlow\colaboracion\colab.db`, SQLite WAL; actividad solo-añadir con disparadores), `refs` (alta
+  perezosa en el registro de **solo lo compartido**; ruta actual aunque se mueva), `spaces` (espacios anclados a su
+  contexto; personas; pertenecer no da nada; invitaciones con token devuelto una vez y guardado como huella; aceptar
+  por correo verifica; `represents` = entidades que es la persona) y `shares` (`plan` sin tocar nada; `publish` fija
+  la lista con la versión de cada archivo —una carpeta da lo que había dentro, `follow` re-resuelve—; fuera con
+  motivo lo bloqueado por `privacy`, lo marcado `perms.share/portal = false` y lo que no está en LIBRARY; grants
+  —a «*» solo ver/comentar/vista con marca—; `can`/`visible`; `status_many` para LIBRARY). `core.Collab.for_cfg`
+  junta todo. `transport` sigue «local» hasta C2. Pruebas en `tests/test_collab.py`.
 - `library/` — **PHOOTFLOW LIBRARY** (sin Qt; diseño y auditoría en `docs/library_arquitectura.md`): catálogo
   universal de activos, entidades y relaciones. Fase 1 hecha (motor): `schema` (tipos de activo con subtipos
   «padre.hijo» y metadatos por tipo, tipos de entidad con las secciones de su ficha y predicados con sujeto/objeto y
