@@ -1566,3 +1566,36 @@ class TechPack(unittest.TestCase):
         self.assertEqual(len(pages), 3 + len(s["zones"]))
         with self.assertRaises(ValueError):
             TP.summary(doc, g, d, "vinilo")
+
+    def test_technique_chosen_per_art(self):
+        """La técnica elegida en la barra de arte (`L["tech"]`, FashionMezcla) manda en su zona: la ficha mezcla
+        técnicas y «Enviar a DTF» deja sin marcar lo que no es DTF."""
+        _qapp()
+        import fashion_design as DZ
+        import fashion_dtf as FX
+        import fashion_dtf_ui as FXU
+        import fashion_techpack as TP
+        d = CAT["tee-classic"]
+        doc = FD.new_project("Club")
+        g = FD.add_garment(doc, d)
+        DZ.add_layer(g, DZ.new_layer("shape", "front", x=60.0, y=420.0, w=70.0, h=70.0, color="#FFD166",
+                                     tech="embroidery"))
+        DZ.add_layer(g, DZ.new_layer("text", "back", text="10", x=0.0, y=330.0, w=180.0, color="#C8102E"))
+        s = TP.summary(doc, g, d, "dtf")
+        self.assertEqual(sorted(z["technique"] for z in s["zones"]), ["dtf", "embroidery"])
+        self.assertEqual(s["techniques"], ["dtf", "embroidery"])
+        self.assertTrue(all(z["stitches"] > 0 for z in s["zones"] if z["technique"] == "embroidery"))
+        self.assertEqual(TP.summary(doc, g, d, "screen")["techniques"], ["screen", "embroidery"])
+        with tempfile.TemporaryDirectory() as tmp:
+            TP.export(os.path.join(tmp, "ficha.pdf"), doc, g, d, "dtf")
+        try:
+            import dtf.model  # noqa: F401  («Enviar a DTF» necesita el workspace DTF)
+        except ImportError:
+            self.skipTest("sin dtf/")
+        with tempfile.TemporaryDirectory() as cfg:
+            dlg = FXU.SendDialog(cfg, doc, g, d)
+            checked = {dlg.list.item(i).data(FXU.Qt.UserRole): dlg.list.item(i).checkState() == FXU.Qt.Checked
+                       for i in range(dlg.list.count())}
+            tech = {z["id"]: FX.zone_tech(g, z) for z in dlg.zones}
+            self.assertEqual(checked, {k: t is None for k, t in tech.items()})
+            self.assertFalse(dlg.all.isChecked())

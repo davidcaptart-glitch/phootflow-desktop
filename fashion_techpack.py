@@ -167,16 +167,21 @@ def summary(doc: dict, g: dict, defn: dict, technique: str, pieces: list | None 
         by = {p["id"]: p for p in pieces}
         zinfo = []
         for z in zs:
-            info = zone_info(g, z, technique, base["color"])
-            info.update(zone=z, where=FX.describe_position(z, by[z["piece"]]),
+            t = FX.zone_tech(g, z) or technique     # la técnica elegida para ese arte manda (L["tech"])
+            info = zone_info(g, z, t, base["color"])
+            info.update(zone=z, technique=t, where=FX.describe_position(z, by[z["piece"]]),
                         position=FX.position(z, by[z["piece"]]))
             zinfo.append(info)
     finally:
         g.pop("_pieces", None)
-    return {"technique": technique, "name": TECHNIQUES[technique]["name"], "project": doc.get("name", ""),
+    used = list(dict.fromkeys([technique] + [i["technique"] for i in zinfo]))
+    if zinfo and technique not in [i["technique"] for i in zinfo]:
+        used.remove(technique)
+    return {"technique": technique, "techniques": used, "name": " + ".join(TECHNIQUES[t]["name"] for t in used),
+            "project": doc.get("name", ""),
             "garment": g["name"], "model": defn.get("name", defn["id"]), "size": g["size"],
             "material": base["material"], "color": base["color"], "wash": (g.get("wash") or {}).get("id", "none"),
-            "zones": zinfo, "warnings": garment_warnings(g, defn, technique)
+            "zones": zinfo, "warnings": [w for t in used for w in garment_warnings(g, defn, t)]
             + [f"{i['zone']['name']}: {w}" for i in zinfo for w in i["warn"]]}
 
 
@@ -402,6 +407,8 @@ def _paint(p: QPainter, new_page, s: dict, g: dict, defn: dict, technique: str, 
             pg.y += 146
             w, h = info["size"]
             pg.para(f"Tamaño: {w / 10:.1f} × {h / 10:.1f} cm".replace(".", ","), 10, True)
+            if len(s["techniques"]) > 1:
+                pg.para("Técnica: " + TECHNIQUES[info["technique"]]["name"], 9, True)
             pg.para(info["where"], 9)
             pg.para("Capas: " + z.get("detail", ""), 9)
             if info["dpi"] is not None:
@@ -428,8 +435,11 @@ def _paint(p: QPainter, new_page, s: dict, g: dict, defn: dict, technique: str, 
         # 4) notas
         new_page()
         _header(pg, s, f"Producción: {s['name']}")
-        for n in TECHNIQUES[technique]["notes"]:
-            pg.para("• " + n, 9, gap=2.5)
+        for t in s["techniques"]:
+            if len(s["techniques"]) > 1:
+                pg.para(TECHNIQUES[t]["name"], 10, True)
+            for n in TECHNIQUES[t]["notes"]:
+                pg.para("• " + n, 9, gap=2.5)
         if s["warnings"]:
             pg.y += 3
             pg.para("Avisos", 11, True)

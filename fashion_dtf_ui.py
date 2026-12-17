@@ -13,6 +13,8 @@ import fashion_garments as FG
 import theme as T
 from icons import icon
 
+TECH_NAMES = {"screen": "Serigrafía", "embroidery": "Bordado", "sublimation": "Sublimación"}
+
 THUMB = 96                 # px del lado de la miniatura de cada zona
 THUMB_DPI = 25.0           # basta para verla; el PNG de verdad sale a los ppp elegidos
 
@@ -73,9 +75,12 @@ class SendDialog(QDialog):
             low = FX.zone_min_dpi(g, z)
             if low and low < 150:
                 text += f"\n⚠ Una imagen queda a {low:.0f} ppp a este tamaño"
+            tech = FX.zone_tech(g, z)
+            if tech not in (None, "dtf"):     # arte marcado para serigrafía o bordado: se ve, sin marcar
+                text += f"\nTécnica elegida: {TECH_NAMES.get(tech, tech)} (no se envía salvo que la marques)"
             it = QListWidgetItem(QIcon(_thumb(img)), text)
             it.setFlags(it.flags() | Qt.ItemIsUserCheckable)
-            it.setCheckState(Qt.Checked)
+            it.setCheckState(Qt.Checked if tech in (None, "dtf") else Qt.Unchecked)
             it.setData(Qt.UserRole, z["id"])
             it.setToolTip(f"{w / 10:.1f} × {h / 10:.1f} cm (antes de recortar al contenido)")
             self.list.addItem(it)
@@ -88,7 +93,7 @@ class SendDialog(QDialog):
             v.addWidget(self.list, 1)
             row = QHBoxLayout()
             self.all = QCheckBox("Todas las zonas")
-            self.all.setChecked(True)
+            self.all.setChecked(all(self.list.item(i).checkState() == Qt.Checked for i in range(self.list.count())))
             self.all.toggled.connect(lambda on: [self.list.item(i).setCheckState(Qt.Checked if on else Qt.Unchecked)
                                                  for i in range(self.list.count())])
             row.addWidget(self.all)

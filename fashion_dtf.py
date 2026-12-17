@@ -62,6 +62,13 @@ def _reaches(L: dict, src: dict, M: np.ndarray, piece: dict) -> bool:
     return path.intersects(box)
 
 
+def zone_tech(g: dict, z: dict) -> str | None:
+    """La técnica que se eligió para el arte de la zona (`L["tech"]`: dtf, screen, embroidery; la pone la barra de
+    arte de Fashion); con varias, la más repetida; None si ninguna capa la dice."""
+    ts = [L.get("tech") for L in DZ.layers(g) if L["id"] in z["layers"] and L.get("tech")]
+    return max(dict.fromkeys(ts), key=ts.count) if ts else None
+
+
 def zones(g: dict, pieces: list) -> list[dict]:
     """Zonas de impresión de la prenda: por pieza, las capas visibles que se tocan o están a menos de `ZONE_GAP`
     forman una zona. Ordenadas por pieza (como el patrón) y de arriba abajo."""
