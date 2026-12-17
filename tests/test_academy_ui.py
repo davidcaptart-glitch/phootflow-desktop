@@ -30,6 +30,7 @@ class Host:
     """Lo que la ventana usa del Shell."""
     def __init__(self):
         self.went = []
+        self.env, self.folder = "", ""
 
     def switch(self, env):
         self.went.append(env)
@@ -68,9 +69,36 @@ class Library(unittest.TestCase):
     def test_non_modal_and_pages(self):
         self.assertFalse(self.w.isModal())
         self.assertEqual(self.w.pages.currentIndex(), 0)
-        self.assertEqual(len(self._ids(self.w.disc_new)), 3)
+        # escaparate: el destacado no se repite en Novedades
+        self.assertEqual(len(self._ids(self.w.disc_new)) + 1, 3)
+        self.assertNotIn(self.w._hero_tid, self._ids(self.w.disc_new))
         self.w.go("learning")
         self.assertEqual(self.w.pages.currentIndex(), 2)
+
+    def test_escaparate(self):
+        w = self.w
+        self.assertEqual(w.windowFlags() & Qt.FramelessWindowHint, Qt.FramelessWindowHint)
+        # sigue donde lo dejaste: el último a medias, con el paso de su guía
+        self.store.mark_opened("retrato-1", 0.5)
+        w.refresh()
+        self.assertEqual(w._hero_tid, "retrato-1")
+        self.assertEqual(w.hero_kicker.text(), "SIGUE DONDE LO DEJASTE")   # su guía tiene un solo paso
+        self.assertEqual(w.hero_do.text().strip(), "Hacerlo en Studio")
+        w.hero_do.click()
+        self.assertEqual(self.host.went[-1], "studio")
+        # para lo que tienes abierto: lo del módulo del Shell primero
+        self.host.env, self.host.folder = "graphics", r"C:\fotos\Boda Laura y Pablo"
+        w.refresh()
+        self.assertEqual(w.ctx_sub.text(), "Graphics · Boda Laura y Pablo")
+        self.assertEqual(self._ids(w.disc_context)[0], "logo-1")
+        # buscar lleva a Tutoriales con el texto; una disciplina, a su filtro
+        w.search.setText("lightroom")
+        w.search.returnPressed.emit()
+        self.assertEqual(w.pages.currentIndex(), 1)
+        self.assertEqual(self._ids(w.lst), ["retrato-1"])
+        # una tarjeta abre la ficha a la derecha
+        w.disc_new.chosen.emit("grad-1")
+        self.assertFalse(w.side.isHidden())
 
     def test_filters(self):
         self.w.go("tutorials")

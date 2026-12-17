@@ -234,6 +234,11 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   `editor.TutorialEditor`: no guarda sin título, con URL no http(s) o fuente sin autor ni título; conserva acciones,
   categorías y fuentes que no conoce. Shell: botón «Academy» junto a «Espacios», Ctrl+K y `Shell.open_academy`
   (una sola ventana). Pruebas en `tests/test_academy_ui.py`.
+  Escaparate (aprobado «A · Escaparate»): ventana sin marco con su barra (`TitleBar`), a la izquierda Descubrir /
+  Tutoriales / Mi aprendizaje y las disciplinas con su número; Descubrir = buscador, destacado «Sigue donde lo
+  dejaste · paso k de n» (`resume_text`, pasos = líneas numeradas de la guía) con «Hacerlo en <módulo>», «Para lo
+  que tienes abierto» (módulo y carpeta del Shell) y Novedades; tarjetas `Tile`/`TileGrid` (imagen pintada con el
+  degradado del módulo, `paint_thumb`); la ficha se abre a la derecha (`side`).
   B3 hecha: `academy.sources` (sin Qt) — `canonical` (YouTube a `watch?v=`, sin parámetros de rastreo), `fetch_metadata`
   por oEmbed público de YouTube y Vimeo (`OEMBED`; solo título y autor —no pisa lo escrito salvo `overwrite`—,
   duración y miniatura de `THUMB_HOSTS`; el `html` nunca; 404/401/403/410 = `availability` missing; sin red = lo

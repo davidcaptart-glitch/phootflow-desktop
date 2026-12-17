@@ -343,67 +343,406 @@ class TutorialCard(QWidget):
         self.show_tutorial(tid if builtin else None)
 
 
+# ======================================================================= escaparate (aprobado «A · Escaparate»)
+GRID_W, GRID_H = 280, 236          # celda de una tarjeta (262 × 146 de imagen + título y datos)
+THUMB = (262, 146)
+TILE_QSS = f"""
+QFrame#acTitle {{ background: {T.CHROME}; border-bottom: 1px solid {T.LINE}; }}
+QLabel#acName {{ color: {T.TEXT_STRONG}; font-size: 13px; font-weight: 700; }}
+QLabel#acHint {{ color: {T.FAINT}; font-size: 11.5px; }}
+QToolButton#acWin {{ border: 0; background: transparent; padding: 4px 8px; }}
+QToolButton#acWin:hover {{ background: {T.LINE}; border-radius: 5px; }}
+QFrame#acNav {{ background: {T.CHROME}; border-right: 1px solid {T.LINE}; }}
+QPushButton#acPage {{ text-align: left; padding: 0 14px; min-height: 40px; border: 0; border-radius: 9px;
+  background: transparent; color: {T.TEXT}; font-size: 13.5px; }}
+QPushButton#acPage:hover {{ background: {T.SURFACE}; }}
+QPushButton#acPage:checked {{ background: {T.SURFACE}; color: {T.TEXT_STRONG}; font-weight: 700;
+  border-left: 3px solid {T.ACCENT}; }}
+QLabel#acSection {{ color: {T.MUTED}; font-size: 10.5px; font-weight: 700; letter-spacing: 1px; }}
+QPushButton#acDisc {{ text-align: left; padding: 0 12px; min-height: 32px; border: 0; border-radius: 7px;
+  background: transparent; color: {T.TEXT}; font-size: 12.5px; }}
+QPushButton#acDisc:hover {{ background: {T.SURFACE}; }}
+QLabel#acCount {{ color: {T.FAINT}; font-size: 12px; }}
+QLineEdit#acSearch {{ min-height: 42px; border: 1px solid {T.LINE}; border-radius: 10px; background: {T.CHROME};
+  color: {T.TEXT_STRONG}; padding: 0 12px; font-size: 13px; }}
+QLineEdit#acSearch:focus {{ border-color: {T.ACCENT}; }}
+QFrame#acHero {{ border: 1px solid {T.LINE}; border-radius: 16px;
+  background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #1a0b1c, stop:0.55 {T.SURFACE}, stop:1 #120b22); }}
+QLabel#acKicker {{ color: {T.ACCENT}; font-size: 11px; font-weight: 700; letter-spacing: 1px; }}
+QLabel#acHeroTitle {{ color: {T.TEXT_STRONG}; font-size: 26px; font-weight: 800; }}
+QLabel#acHeroText {{ color: {T.TEXT}; font-size: 13.5px; }}
+QPushButton#acGhost {{ min-height: 40px; padding: 0 16px; border: 1px solid {T.LINE}; border-radius: 9px;
+  background: {T.CHROME}; color: {T.TEXT_STRONG}; font-size: 13px; }}
+QPushButton#acGhost:hover {{ border-color: {T.ACCENT}; }}
+QLabel#acRowTitle {{ color: {T.TEXT_STRONG}; font-size: 16px; font-weight: 800; }}
+QLabel#acRowSub {{ color: {T.MUTED}; font-size: 12px; }}
+QLabel#acTileTitle {{ color: {T.TEXT_STRONG}; font-size: 12.5px; font-weight: 700; }}
+QLabel#acTileMeta {{ color: {T.MUTED}; font-size: 11.5px; }}
+QListWidget#acGrid {{ background: transparent; border: 0; outline: 0; }}
+QListWidget#acGrid::item, QListWidget#acGrid::item:selected, QListWidget#acGrid::item:hover {{
+  background: transparent; border: 0; }}
+QFrame#acSide {{ background: {T.CHROME}; border-left: 1px solid {T.LINE}; }}
+"""
+
+
+def _shade(hex_color: str, k: float):
+    from PySide6.QtGui import QColor
+    c = QColor(hex_color)
+    return QColor(int(c.red() * k), int(c.green() * k), int(c.blue() * k))
+
+
+def paint_thumb(p, rect, env: str, minutes: int = 0, progress: float = 0.0, seen: bool = False, big: bool = False):
+    """La imagen de una tarjeta: degradado del módulo, su logo, duración, «Hecho», reproducir y el avance."""
+    from PySide6.QtCore import QRectF
+    from PySide6.QtGui import QBrush, QColor, QFont, QLinearGradient, QPainterPath, QPen
+    import brand_icons as BI
+    acc = BI.ACCENT.get(env.split(":")[0] if not env.startswith("ws:") else "", T.VIOLET)
+    r = QRectF(rect)
+    path = QPainterPath()
+    path.addRoundedRect(r, 10, 10)
+    g = QLinearGradient(r.topLeft(), r.bottomRight())
+    g.setColorAt(0, _shade(acc, 0.78))
+    g.setColorAt(0.6, _shade(acc, 0.32))
+    g.setColorAt(1, QColor(T.SURFACE))
+    p.save()
+    p.setClipPath(path)
+    p.fillPath(path, QBrush(g))
+    s = 22 if not big else 26
+    mod = env if env in BI.ACCENT else ""
+    if mod:
+        p.drawPixmap(int(r.left() + 10), int(r.top() + 10), BI.pixmap(mod, s))
+    f = QFont(p.font())
+    f.setPixelSize(11)
+    f.setBold(True)
+    p.setFont(f)
+    x = r.right() - 10
+
+    def pill(text, bg, fg):
+        nonlocal x
+        w = p.fontMetrics().horizontalAdvance(text) + 14
+        pr = QRectF(x - w, r.top() + 10, w, 20)
+        pp = QPainterPath()
+        pp.addRoundedRect(pr, 10, 10)
+        p.fillPath(pp, QColor(bg))
+        p.setPen(QColor(fg))
+        p.drawText(pr, Qt.AlignCenter, text)
+        x -= w + 4
+    if minutes:
+        pill(f"{minutes} min", "#0B0D14", T.TEXT_STRONG)
+    if seen:
+        pill("✓ Hecho", T.OK, "#FFFFFF")
+    d = 54 if big else 38
+    c = QRectF(r.center().x() - d / 2, r.center().y() - d / 2, d, d)
+    p.setPen(Qt.NoPen)
+    p.setBrush(QColor(0, 0, 0, 120))
+    p.drawEllipse(c)
+    from PySide6.QtGui import QPolygonF
+    from PySide6.QtCore import QPointF
+    k = d / 38
+    tri = QPolygonF([QPointF(c.center().x() - 4 * k, c.center().y() - 6 * k),
+                     QPointF(c.center().x() - 4 * k, c.center().y() + 6 * k),
+                     QPointF(c.center().x() + 6 * k, c.center().y())])
+    p.setBrush(QColor("#FFFFFF"))
+    p.drawPolygon(tri)
+    if seen or progress > 0:
+        bar = QRectF(r.left(), r.bottom() - 3, r.width() * (1.0 if seen else min(1.0, progress)), 3)
+        if seen:
+            p.fillRect(bar, QColor(T.OK))
+        else:
+            gb = QLinearGradient(bar.topLeft(), bar.topRight())
+            gb.setColorAt(0, QColor(T.ACCENT))
+            gb.setColorAt(1, QColor(T.VIOLET))
+            p.fillRect(bar, QBrush(gb))
+    p.restore()
+
+
+class Thumb(QWidget):
+    def __init__(self, t: dict, b: dict, size=THUMB, big: bool = False):
+        super().__init__()
+        self.t, self.b, self.big = t, b, big
+        self.setFixedSize(*size)
+
+    def paintEvent(self, _e):
+        from PySide6.QtGui import QPainter
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        env = (self.t.get("envs") or [""])[0]
+        paint_thumb(p, self.rect().adjusted(0, 0, -1, -1), env, self.t.get("minutes") or 0,
+                    float(self.b.get("progress") or 0), bool(self.b.get("seen")), self.big)
+        p.end()
+
+
+class Tile(QWidget):
+    """Una tarjeta del escaparate: imagen, título y «Módulo · Nivel»."""
+    clicked = Signal(str)
+
+    def __init__(self, t: dict, b: dict):
+        super().__init__()
+        self.tid = t["id"]
+        self.setCursor(Qt.PointingHandCursor)
+        self.setToolTip(t.get("summary") or "")
+        v = QVBoxLayout(self)
+        v.setContentsMargins(0, 0, GRID_W - THUMB[0], 0)   # la separación va a la derecha: alineada con el resto
+        v.setSpacing(6)
+        v.addWidget(Thumb(t, b))
+        title = QLabel(t["title"])
+        title.setObjectName("acTileTitle")
+        title.setWordWrap(True)
+        title.setFixedWidth(THUMB[0])
+        v.addWidget(title)
+        env = (t.get("envs") or [""])[0]
+        bits = [env_name(env)] if env else []
+        bits.append(LEVEL_NAMES.get(t["level"], t["level"]))
+        if t.get("premium"):
+            bits.append("Premium")
+        meta = QLabel(" · ".join(bits))
+        meta.setObjectName("acTileMeta")
+        v.addWidget(meta)
+        v.addStretch(1)
+
+    def mouseReleaseEvent(self, e):
+        if e.button() == Qt.LeftButton and self.rect().contains(e.position().toPoint()):
+            self.clicked.emit(self.tid)
+
+
+class TileGrid(QListWidget):
+    """Rejilla de tarjetas. `fit`: sin barra propia, tan alta como sus filas (dentro de una página que desplaza)."""
+    chosen = Signal(str)
+
+    def __init__(self, fit: bool = False):
+        super().__init__()
+        self.setObjectName("acGrid")
+        self.fit = fit
+        self.setViewMode(QListWidget.IconMode)
+        self.setFlow(QListWidget.LeftToRight)
+        self.setWrapping(True)
+        self.setResizeMode(QListWidget.Adjust)
+        self.setMovement(QListWidget.Static)
+        self.setUniformItemSizes(True)
+        self.setGridSize(QSize(GRID_W, GRID_H))
+        self.setSelectionMode(QListWidget.NoSelection)
+        self.setFocusPolicy(Qt.NoFocus)
+        if fit:
+            self.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+            self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+
+    def set_tutorials(self, tutorials, learning: dict, empty: str = ""):
+        self.clear()
+        for t in tutorials:
+            it = QListWidgetItem()
+            it.setData(Qt.UserRole, t["id"])
+            it.setSizeHint(QSize(GRID_W, GRID_H))
+            self.addItem(it)
+            tile = Tile(t, learning.get(t["id"], {}))
+            tile.clicked.connect(self.chosen)
+            self.setItemWidget(it, tile)
+        if not tutorials and empty:
+            it = QListWidgetItem(empty)
+            it.setFlags(Qt.NoItemFlags)
+            it.setSizeHint(QSize(GRID_W * 2, 40))
+            self.addItem(it)
+        self._fit()
+
+    def _fit(self):
+        if not self.fit:
+            return
+        cols = max(1, (self.viewport().width() or GRID_W * 4) // GRID_W)
+        rows = max(1, -(-self.count() // cols))
+        self.setFixedHeight(rows * GRID_H + 6)
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self._fit()
+
+
+def guide_steps(t: dict) -> int:
+    """Los pasos de la guía: las líneas numeradas de su Markdown."""
+    import re
+    return len(re.findall(r"(?m)^\s*\d+[.)]\s", t.get("body_md") or ""))
+
+
+def resume_text(t: dict, b: dict) -> tuple[str, str]:
+    """(«SIGUE DONDE LO DEJASTE · PASO 3 DE 5», «Te quedan 2 pasos (≈ 2 min).»)"""
+    p = float(b.get("progress") or 0)
+    n = guide_steps(t)
+    kicker = "Sigue donde lo dejaste"
+    rest = ""
+    if n >= 2:
+        k = min(n, int(p * n) + 1)
+        kicker += f" · paso {k} de {n}"
+        left = n - k
+        if left > 0:
+            mins = round((t.get("minutes") or 0) * left / n)
+            rest = (f"Te quedan {left} pasos" if left != 1 else "Te queda 1 paso") + \
+                (f" (≈ {mins} min)." if mins else ".")
+    return kicker.upper(), rest
+
+
+class TitleBar(QFrame):
+    """Barra propia de la ventana (sin marco): logo, nombre, la pista y minimizar / maximizar / cerrar."""
+
+    def __init__(self, win: QWidget):
+        super().__init__()
+        self.win = win
+        self.setObjectName("acTitle")
+        self.setFixedHeight(40)
+        h = QHBoxLayout(self)
+        h.setContentsMargins(14, 0, 6, 0)
+        h.setSpacing(10)
+        logo = QLabel()
+        logo.setPixmap(_logo_pixmap(22))
+        h.addWidget(logo)
+        name = QLabel("PhootFlow Academy")
+        name.setObjectName("acName")
+        h.addWidget(name)
+        h.addStretch(1)
+        hint = QLabel("ventana aparte · tu trabajo sigue detrás")
+        hint.setObjectName("acHint")
+        h.addWidget(hint)
+        h.addSpacing(10)
+        from PySide6.QtWidgets import QToolButton
+        for ic, tip, fn in (("minus", "Minimizar", win.showMinimized), ("square", "Maximizar", self._toggle),
+                            ("x", "Cerrar", win.close)):
+            b = QToolButton()
+            b.setObjectName("acWin")
+            b.setToolTip(tip)
+            if ic == "square":
+                b.setText("▢")
+                b.setStyleSheet(f"color: {T.MUTED};")
+            else:
+                b.setIcon(I.icon(ic, 14, T.MUTED))
+            b.clicked.connect(fn)
+            h.addWidget(b)
+
+    def _toggle(self):
+        self.win.showNormal() if self.win.isMaximized() else self.win.showMaximized()
+
+    def mousePressEvent(self, e):
+        if e.button() == Qt.LeftButton and self.win.windowHandle() is not None:
+            self.win.windowHandle().startSystemMove()
+
+    def mouseDoubleClickEvent(self, _e):
+        self._toggle()
+
+
+def _logo_pixmap(size: int) -> QPixmap:
+    """El logo de Academy del carril: cuadrado con el degradado y el birrete blanco."""
+    from PySide6.QtGui import QBrush, QColor, QLinearGradient, QPainter, QPainterPath
+    pm = QPixmap(size * 2, size * 2)
+    pm.setDevicePixelRatio(2)
+    pm.fill(Qt.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.Antialiasing)
+    g = QLinearGradient(0, 0, size, size)
+    g.setColorAt(0, QColor(T.ACCENT))
+    g.setColorAt(1, QColor(T.VIOLET))
+    path = QPainterPath()
+    path.addRoundedRect(0, 0, size, size, 6, 6)
+    p.fillPath(path, QBrush(g))
+    k = int(size * 0.64)
+    p.drawPixmap((size - k) // 2, (size - k) // 2, I.pixmap("academy", k, "#FFFFFF"))
+    p.end()
+    return pm
+
+
 class AcademyWindow(QDialog):
-    """La biblioteca. `host`: el Shell (para «Ir a…» y lanzar acciones); sin él, solo se consulta."""
+    """La biblioteca, ventana aparte y no modal (el proyecto sigue detrás). `host`: el Shell (para «Ir a…»,
+    «Hacerlo en…», lo que tienes abierto y lanzar acciones); sin él, solo se consulta."""
 
     def __init__(self, cfg_dir: str, host=None, store: S.Store | None = None, parent=None):
-        super().__init__(parent, Qt.Window)
+        super().__init__(parent, Qt.Window | Qt.FramelessWindowHint)
         self.setWindowTitle("Academy · PhootFlow")
         self.setModal(False)
-        self.resize(1180, 760)
+        self.resize(1440, 900)
+        self.setStyleSheet(TILE_QSS)
         self.store = store or S.Store(cfg_dir)
         self.host = host
-        root = QHBoxLayout(self)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+        outer.addWidget(TitleBar(self))
+        root = QHBoxLayout()
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(0)
+        outer.addLayout(root, 1)
         root.addWidget(self._build_nav())
-        split = QSplitter(Qt.Horizontal)
         self.pages = QStackedWidget()
         self.pages.addWidget(self._build_discover())
         self.pages.addWidget(self._build_tutorials())
         self.pages.addWidget(self._build_learning())
-        split.addWidget(self.pages)
+        root.addWidget(self.pages, 1)
+        self.side = QFrame()                       # la ficha, a la derecha cuando se abre un tutorial
+        self.side.setObjectName("acSide")
+        self.side.setFixedWidth(460)
+        sv = QVBoxLayout(self.side)
+        sv.setContentsMargins(0, 6, 0, 0)
+        sv.setSpacing(0)
+        top = QHBoxLayout()
+        top.setContentsMargins(12, 0, 8, 0)
+        top.addStretch(1)
+        from PySide6.QtWidgets import QSizeGrip, QToolButton
+        x = QToolButton()
+        x.setObjectName("acWin")
+        x.setIcon(I.icon("x", 14, T.MUTED))
+        x.setToolTip("Cerrar la ficha")
+        x.clicked.connect(self.side.hide)
+        top.addWidget(x)
+        sv.addLayout(top)
         self.card = TutorialCard(self.store, host)
         self.card.changed.connect(self.refresh)
         self.card.open_tutorial.connect(self.open_tutorial)
         self.card.edit_requested.connect(self.edit_tutorial)
-        split.addWidget(self.card)
-        split.setSizes([560, 620])
-        root.addWidget(split, 1)
+        sv.addWidget(self.card, 1)
+        root.addWidget(self.side)
+        self.side.hide()
+        grip = QSizeGrip(self)                     # sin marco: la esquina para cambiar el tamaño
+        grip.setFixedSize(14, 14)
+        self._grip = grip
         self.go("discover")
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self._grip.move(self.width() - 14, self.height() - 14)
+        self._grip.raise_()
 
     # -------------------------------------------------------------- navegación
     def _build_nav(self) -> QWidget:
         nav = QFrame()
-        nav.setObjectName("sidebar")
-        nav.setFixedWidth(200)
+        nav.setObjectName("acNav")
+        nav.setFixedWidth(232)
         v = QVBoxLayout(nav)
         v.setContentsMargins(12, 16, 12, 12)
         v.setSpacing(4)
-        t = QLabel("Academy")
-        t.setObjectName("h1")
-        v.addWidget(t)
-        sub = QLabel("Aprende una técnica y hazla en PhootFlow.")
-        sub.setObjectName("muted")
-        sub.setWordWrap(True)
-        v.addWidget(sub)
-        v.addSpacing(10)
         self.nav_btn: dict[str, QPushButton] = {}
         grp = QButtonGroup(self)
-        for key, name, ic in PAGES:
-            b = UI.chip("  " + name, ic)
+        for key, name, ic in (("discover", "Descubrir", "star"), ("tutorials", "Tutoriales", "academy"),
+                              ("learning", "Mi aprendizaje", "check")):
+            b = QPushButton("  " + name)
+            b.setObjectName("acPage")
+            b.setIcon(I.icon(ic, 16))
             b.setCheckable(True)
+            b.setCursor(Qt.PointingHandCursor)
             b.clicked.connect(lambda _=False, k=key: self.go(k))
             grp.addButton(b)
             v.addWidget(b)
             self.nav_btn[key] = b
+        v.addSpacing(18)
+        t = QLabel("DISCIPLINAS")
+        t.setObjectName("acSection")
+        t.setContentsMargins(12, 0, 0, 6)
+        v.addWidget(t)
+        self.disc_box = QWidget()
+        self.disc_lay = QVBoxLayout(self.disc_box)
+        self.disc_lay.setContentsMargins(0, 0, 0, 0)
+        self.disc_lay.setSpacing(2)
+        v.addWidget(self.disc_box)
         v.addStretch(1)
         new = QPushButton("  Nuevo tutorial")
-        new.setObjectName("primary")
+        new.setObjectName("acGhost")
         new.clicked.connect(lambda: self.edit_tutorial(None))
         v.addWidget(new)
         imp = QPushButton("  Importar…")
-        imp.setObjectName("ghost")
+        imp.setObjectName("acGhost")
         imp.clicked.connect(self.import_tutorial)
         v.addWidget(imp)
         return nav
@@ -415,108 +754,232 @@ class AcademyWindow(QDialog):
         self.refresh()
 
     def refresh(self):
+        self._fill_disciplines()
         self._fill_discover()
         self._fill_tutorials()
         self._fill_learning()
 
-    # -------------------------------------------------------------- listas
-    @staticmethod
-    def _list() -> QListWidget:
-        lst = QListWidget()
-        lst.setObjectName("list")
-        lst.setIconSize(QSize(16, 16))
-        lst.setWordWrap(True)
-        return lst
-
-    def _fill(self, lst: QListWidget, tutorials, empty: str):
-        cats = self.store.categories()
-        learning = self.store.learning()
-        lst.clear()
-        for t in tutorials:
-            b = learning.get(t["id"], {})
-            mark = "★ " if b.get("favorite") else ("✓ " if b.get("seen") else "")
-            it = QListWidgetItem(f"{mark}{t['title']}\n{meta_line(t, cats)}")
-            it.setData(Qt.UserRole, t["id"])
-            it.setToolTip(t["summary"])
-            lst.addItem(it)
-        if not tutorials:
-            it = QListWidgetItem(empty)
-            it.setFlags(Qt.NoItemFlags)
-            lst.addItem(it)
-
-    def _connect(self, lst: QListWidget):
-        lst.currentItemChanged.connect(lambda it, _: it is not None and it.data(Qt.UserRole) and
-                                       self.card.show_tutorial(it.data(Qt.UserRole)))
-
-    # -------------------------------------------------------------- Descubrir
-    def _build_discover(self) -> QWidget:
-        w = QWidget()
-        v = QVBoxLayout(w)
-        v.setContentsMargins(16, 16, 16, 16)
-        v.setSpacing(10)
-        h = QLabel("Descubrir")
-        h.setObjectName("h1")
-        v.addWidget(h)
-        t = QLabel("DISCIPLINAS")
-        t.setObjectName("cardTitle")
-        v.addWidget(t)
-        self.disc_box = QWidget()
-        self.disc_lay = UI.FlowLayout(self.disc_box, 6)
-        v.addWidget(self.disc_box)
-        t = QLabel("SIGUE DONDE LO DEJASTE")
-        t.setObjectName("cardTitle")
-        v.addWidget(t)
-        self.disc_continue = self._list()
-        self.disc_continue.setMaximumHeight(170)
-        self._connect(self.disc_continue)
-        v.addWidget(self.disc_continue)
-        t = QLabel("NOVEDADES")
-        t.setObjectName("cardTitle")
-        v.addWidget(t)
-        self.disc_new = self._list()
-        self._connect(self.disc_new)
-        v.addWidget(self.disc_new, 1)
-        return w
-
-    def _fill_discover(self):
+    def _fill_disciplines(self):
         while self.disc_lay.count():
             it = self.disc_lay.takeAt(0)
-            if it.widget() is not None:
-                it.widget().deleteLater()
+            if it.widget() is not None:            # fuera en el acto: con deleteLater se pintaban encima
+                it.widget().hide()
+                it.widget().setParent(None)
         cats = self.store.categories()
         tuts = self.store.tutorials()
         for c in M.roots(cats):
             n = len(M.search(tuts, category=c["id"], categories=cats))
-            b = UI.chip(f"{c['name']}  {n}", c["icon"] or None, checkable=False)
+            b = QPushButton(c["name"])
+            b.setObjectName("acDisc")
+            b.setCursor(Qt.PointingHandCursor)
+            h = QHBoxLayout(b)
+            h.setContentsMargins(0, 0, 12, 0)
+            h.addStretch(1)
+            cnt = QLabel(str(n))
+            cnt.setObjectName("acCount")
+            h.addWidget(cnt)
             b.clicked.connect(lambda _=False, cid=c["id"]: self.show_category(cid))
             self.disc_lay.addWidget(b)
-        self._fill(self.disc_continue, self.store.history(5), "Aún no has abierto ningún tutorial.")
-        newest = sorted(tuts, key=lambda t: t["modified"], reverse=True)[:12]
-        self._fill(self.disc_new, newest, "Todavía no hay tutoriales. Crea el primero con «Nuevo tutorial».")
+
+    # -------------------------------------------------------------- listas
+    @staticmethod
+    def _list() -> TileGrid:
+        return TileGrid()
+
+    def _fill(self, lst: TileGrid, tutorials, empty: str):
+        lst.set_tutorials(list(tutorials), self.store.learning(), empty)
+
+    def _connect(self, lst: TileGrid):
+        lst.chosen.connect(self.open_tutorial)
+
+    # -------------------------------------------------------------- Descubrir
+    def _build_discover(self) -> QWidget:
+        sc = QScrollArea()
+        sc.setWidgetResizable(True)
+        sc.setFrameShape(QFrame.NoFrame)
+        w = QWidget()
+        sc.setWidget(w)
+        v = QVBoxLayout(w)
+        v.setContentsMargins(28, 22, 28, 22)
+        v.setSpacing(14)
+        self.search = QLineEdit()
+        self.search.setObjectName("acSearch")
+        self.search.setPlaceholderText("Busca una técnica: «cielo dramático», «piel», «logo con la pluma»…")
+        self.search.addAction(I.icon("search", 16, T.MUTED), QLineEdit.LeadingPosition)
+        self.search.returnPressed.connect(self._search)
+        v.addWidget(self.search)
+        v.addSpacing(8)
+        self.hero = QFrame()
+        self.hero.setObjectName("acHero")
+        hh = QHBoxLayout(self.hero)
+        hh.setContentsMargins(20, 20, 28, 20)
+        hh.setSpacing(24)
+        self.hero_img = QWidget()
+        self.hero_img.setFixedSize(440, 246)
+        self.hero_img_l = QVBoxLayout(self.hero_img)
+        self.hero_img_l.setContentsMargins(0, 0, 0, 0)
+        hh.addWidget(self.hero_img)
+        hv = QVBoxLayout()
+        hv.setSpacing(10)
+        hv.addStretch(1)
+        self.hero_kicker = QLabel()
+        self.hero_kicker.setObjectName("acKicker")
+        hv.addWidget(self.hero_kicker)
+        self.hero_title = QLabel()
+        self.hero_title.setObjectName("acHeroTitle")
+        self.hero_title.setWordWrap(True)
+        hv.addWidget(self.hero_title)
+        self.hero_text = QLabel()
+        self.hero_text.setObjectName("acHeroText")
+        self.hero_text.setWordWrap(True)
+        hv.addWidget(self.hero_text)
+        hb = QHBoxLayout()
+        hb.setSpacing(10)
+        self.hero_go = QPushButton("Continuar el tutorial")
+        self.hero_go.setObjectName("primary")
+        self.hero_go.setMinimumHeight(42)
+        self.hero_go.setStyleSheet("font-size: 14px; font-weight: 700; padding: 0 20px;")
+        self.hero_go.clicked.connect(lambda: self._hero_tid and self.open_tutorial(self._hero_tid))
+        hb.addWidget(self.hero_go)
+        self.hero_do = QPushButton()
+        self.hero_do.setObjectName("acGhost")
+        self.hero_do.clicked.connect(self._hero_do)
+        hb.addWidget(self.hero_do)
+        hb.addStretch(1)
+        hv.addLayout(hb)
+        hv.addStretch(1)
+        hh.addLayout(hv, 1)
+        v.addWidget(self.hero)
+        self._hero_tid = None
+        self._hero_env = ""
+        v.addSpacing(8)
+        self.ctx_head, self.ctx_sub = self._row_head(v, "Para lo que tienes abierto")
+        self.disc_context = TileGrid(fit=True)
+        self._connect(self.disc_context)
+        v.addWidget(self.disc_context)
+        self.new_head, _ = self._row_head(v, "Novedades")
+        self.disc_new = TileGrid(fit=True)
+        self._connect(self.disc_new)
+        v.addWidget(self.disc_new)
+        self.disc_continue = self.disc_context     # (compatibilidad: «sigue donde lo dejaste» es el destacado)
+        v.addStretch(1)
+        return sc
+
+    @staticmethod
+    def _row_head(v, title: str):
+        box = QWidget()
+        h = QHBoxLayout(box)
+        h.setContentsMargins(0, 6, 0, 0)
+        h.setSpacing(10)
+        t = QLabel(title)
+        t.setObjectName("acRowTitle")
+        h.addWidget(t)
+        sub = QLabel()
+        sub.setObjectName("acRowSub")
+        h.addWidget(sub, 0, Qt.AlignBottom)
+        h.addStretch(1)
+        v.addWidget(box)
+        return box, sub
+
+    def _search(self):
+        text = self.search.text().strip()
+        self.go("tutorials")
+        self.q.setText(text)
+        self.q.setFocus()
+
+    def _hero_do(self):
+        if self.host is not None and self._hero_env and hasattr(self.host, "switch"):
+            self.host.switch(self._hero_env)
+
+    def _open_context(self) -> tuple[str, str]:
+        """(entorno, «Studio · Boda Laura y Pablo») de lo que tiene abierto el Shell."""
+        h = self.host
+        env = getattr(h, "env", "") if h is not None else ""
+        if not isinstance(env, str) or not env:
+            return "", ""
+        folder = getattr(h, "folder", "") or ""
+        name = os.path.basename(os.path.normpath(folder)) if isinstance(folder, str) and folder else ""
+        return env, " · ".join(x for x in (env_name(env), name) if x)
+
+    def _fill_discover(self):
+        tuts = self.store.tutorials()
+        learning = self.store.learning()
+        by_id = {t["id"]: t for t in tuts}
+        # destacado: el último a medias; si no hay, el más nuevo para empezar
+        hero = next((t for t in self.store.history(20) if not learning.get(t["id"], {}).get("seen")
+                     and t["id"] in by_id), None)
+        newest = sorted(tuts, key=lambda t: t["modified"], reverse=True)
+        if hero is not None:
+            kicker, rest = resume_text(hero, learning.get(hero["id"], {}))
+            go = "Continuar el tutorial"
+        elif newest:
+            hero, kicker, rest, go = newest[0], "EMPIEZA POR AQUÍ", "", "Ver el tutorial"
+        self.hero.setVisible(bool(hero))
+        self._hero_tid = hero["id"] if hero else None
+        if hero:
+            while self.hero_img_l.count():
+                it = self.hero_img_l.takeAt(0)
+                if it.widget():
+                    it.widget().hide()
+                    it.widget().setParent(None)
+            self.hero_img_l.addWidget(Thumb(hero, learning.get(hero["id"], {}), (440, 246), big=True))
+            self.hero_kicker.setText(kicker)
+            self.hero_title.setText(hero["title"])
+            self.hero_text.setText(" ".join(x for x in (hero.get("summary") or "", rest) if x))
+            self.hero_go.setText(go)
+            self._hero_env = (hero.get("envs") or [""])[0]
+            can = bool(self._hero_env) and self.host is not None
+            self.hero_do.setVisible(can)
+            if can:
+                self.hero_do.setText(f"  Hacerlo en {env_name(self._hero_env)}")
+                mod = self._hero_env if not self._hero_env.startswith("ws:") else ""
+                try:
+                    import brand_icons as BI
+                    self.hero_do.setIcon(BI.qicon(mod, 18) if mod in BI.ACCENT else I.icon("academy", 16))
+                except Exception:   # noqa: BLE001
+                    pass
+        # para lo que tienes abierto: los de ese módulo primero
+        env, label = self._open_context()
+        rest_t = [t for t in newest if t["id"] != self._hero_tid]
+        ctx = []
+        if env:
+            ctx = [t for t in rest_t if env in t["envs"]]
+            ctx += [t for t in rest_t if t not in ctx]
+        ctx = ctx[:4]
+        self.ctx_head.setVisible(bool(ctx))
+        self.disc_context.setVisible(bool(ctx))
+        self.ctx_sub.setText(label)
+        self.disc_context.set_tutorials(ctx, learning)
+        shown = {t["id"] for t in ctx} | {self._hero_tid}
+        news = [t for t in newest if t["id"] not in shown][:8] or newest[:8]
+        self.disc_new.set_tutorials(news, learning,
+                                    "Todavía no hay tutoriales. Crea el primero con «Nuevo tutorial».")
 
     def show_category(self, cid: str):
         self.go("tutorials")
         i = self.f_cat.findData(cid)
         self.f_cat.setCurrentIndex(max(0, i))
 
-    # -------------------------------------------------------------- Tutoriales
     def _combo(self, items) -> QComboBox:
-        cb = QComboBox()
-        for text, data in items:
-            cb.addItem(text, data)
-        cb.currentIndexChanged.connect(self._fill_tutorials)
-        return cb
+        c = QComboBox()
+        for name, data in items:
+            c.addItem(name, data)
+        c.currentIndexChanged.connect(self._fill_tutorials)
+        return c
 
+    # -------------------------------------------------------------- Tutoriales
     def _build_tutorials(self) -> QWidget:
         w = QWidget()
         v = QVBoxLayout(w)
-        v.setContentsMargins(16, 16, 16, 16)
-        v.setSpacing(8)
+        v.setContentsMargins(28, 22, 28, 22)
+        v.setSpacing(10)
         h = QLabel("Tutoriales")
-        h.setObjectName("h1")
+        h.setObjectName("acRowTitle")
         v.addWidget(h)
         self.q = QLineEdit()
+        self.q.setObjectName("acSearch")
         self.q.setPlaceholderText("Buscar: máscara, retrato, logo, Lightroom…")
+        self.q.addAction(I.icon("search", 16, T.MUTED), QLineEdit.LeadingPosition)
         self.q.setClearButtonEnabled(True)
         self.q.textChanged.connect(self._fill_tutorials)
         v.addWidget(self.q)
@@ -531,7 +994,7 @@ class AcademyWindow(QDialog):
         self.f_free.toggled.connect(self._fill_tutorials)
         v.addWidget(UI.flow([self.f_env, self.f_ws, self.f_cat, self.f_level, self.f_free]))
         self.count = QLabel("")
-        self.count.setObjectName("meta")
+        self.count.setObjectName("acRowSub")
         v.addWidget(self.count)
         self.lst = self._list()
         self._connect(self.lst)
@@ -569,23 +1032,28 @@ class AcademyWindow(QDialog):
 
     # -------------------------------------------------------------- Mi aprendizaje
     def _build_learning(self) -> QWidget:
+        sc = QScrollArea()
+        sc.setWidgetResizable(True)
+        sc.setFrameShape(QFrame.NoFrame)
         w = QWidget()
+        sc.setWidget(w)
         v = QVBoxLayout(w)
-        v.setContentsMargins(16, 16, 16, 16)
-        v.setSpacing(8)
+        v.setContentsMargins(28, 22, 28, 22)
+        v.setSpacing(10)
         h = QLabel("Mi aprendizaje")
-        h.setObjectName("h1")
+        h.setObjectName("acRowTitle")
         v.addWidget(h)
         self.ml_lists = {}
-        for key, title in (("favorites", "FAVORITOS"), ("later", "PARA LUEGO"), ("history", "HISTORIAL")):
+        for key, title in (("favorites", "Favoritos"), ("later", "Para luego"), ("history", "Historial")):
             t = QLabel(title)
-            t.setObjectName("cardTitle")
+            t.setObjectName("acRowSub")
             v.addWidget(t)
-            lst = self._list()
+            lst = TileGrid(fit=True)
             self._connect(lst)
-            v.addWidget(lst, 1)
+            v.addWidget(lst)
             self.ml_lists[key] = lst
-        return w
+        v.addStretch(1)
+        return sc
 
     def _fill_learning(self):
         self._fill(self.ml_lists["favorites"], self.store.favorites(), "Marca un tutorial con «Favorito».")
@@ -594,6 +1062,7 @@ class AcademyWindow(QDialog):
 
     # -------------------------------------------------------------- fichas
     def open_tutorial(self, tid: str):
+        self.side.show()
         self.card.show_tutorial(tid)
         self.refresh()
 
@@ -603,7 +1072,7 @@ class AcademyWindow(QDialog):
         dlg = TutorialEditor(self.store, t, self)
         if dlg.exec() == QDialog.Accepted and dlg.saved is not None:
             self.refresh()
-            self.card.show_tutorial(dlg.saved["id"])
+            self.open_tutorial(dlg.saved["id"])
 
     def import_tutorial(self):
         path, _ = QFileDialog.getOpenFileName(self, "Importar un tutorial", os.path.expanduser("~"),
@@ -616,7 +1085,6 @@ class AcademyWindow(QDialog):
             QMessageBox.warning(self, "Academy", f"No se pudo importar: {e}")
             return
         warn = self.store.problems(t)
-        self.refresh()
-        self.card.show_tutorial(t["id"])
+        self.open_tutorial(t["id"])
         if warn:
             QMessageBox.information(self, "Academy", "Importado, con avisos:\n• " + "\n• ".join(warn))
