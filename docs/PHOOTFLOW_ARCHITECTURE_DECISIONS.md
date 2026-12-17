@@ -133,6 +133,13 @@ sustituida). Las decisiones anteriores siguen en el documento de cada módulo (`
 | D-124 | C2 · Caducidad de los enlaces de Drive: entrega de Events 90 días, galería y revisión de Flow 30; aviso 7 días antes; prórroga o «sin caducidad» por enlace; valores por defecto en ⚙; al caducar solo se quita el acceso público; republicar un enlace vivo no alarga su caducidad (`collab/transport/drive.py`) | Aprobada 17/12/2026 |
 | D-125 | C2 · Las revisiones de páginas de Flow llevan marca de agua (perfil `medium`, como las galerías); la entrega final aprobada, sin marca y a tamaño completo (`delivery`). Las comparticiones de antes no cambian hasta que se les ponga un perfil (`collab/transport/flow_compat.py`) | Aprobada 17/12/2026 |
 | D-126 | C2 · Quien comparte puede quitar la marca de agua: «solo esta vez» (esa compartición sigue sin marca al republicarla) o «siempre» (el perfil por defecto de ese tipo pasa a «sin marca», `clean`: reducida a 2048 px y sin descarga final); en ⚙ › Compartir, el perfil por defecto de cada tipo. La entrega de Events, siempre sin marca y completa; «Máxima» (`{guest}`) no se quita con este atajo. Queda en la actividad quién y cuándo (`collab/transport/protection_prefs.py`) | Requisito de David 17/12/2026; la reducción en «sin marca» («Sí, reducida») y «Máxima» fuera del atajo («Sí, fuera»), confirmados por David el 17/12/2026 |
+| D-127 | CO-29 · La línea de tiempo del historial enseña acciones con nombre (agrupadas por tipo, sesión y hora), no autoguardados; hitos, ramas, check-ins y aprobado como marcas (`PhootFlow Capture Live/docs/16_PDM_HISTORY_AND_BRANCHES.md` §11) | Aprobada 17/12/2026 |
+| D-128 | CO-30 · Cada acción se guarda como punto completo cada 50 acciones / 10 min / al guardar + delta reversible entre medias (Vector: sus operaciones). **Matiza D-97**: copias completas solo en esos puntos, cadena ≤ 49 deltas (`PhootFlow Capture Live/docs/16_PDM_HISTORY_AND_BRANCHES.md` §11) | Aprobada 17/12/2026 |
+| D-129 | CO-31 · Detalle por acción 30 días (pintura raster 7), ajustable en ⚙; después, los tramos de D-96 y solo el nombre de cada acción. **Cambia D-96** (antes: todos la última hora y 1 por hora); mismo presupuesto 250 MB / 5 GB / 3 % (`PhootFlow Capture Live/docs/16_PDM_HISTORY_AND_BRANCHES.md` §11) | Aprobada 17/12/2026 |
+| D-130 | CO-32 · Deshacer que sobrevive a cerrar y reabrir el archivo (`PhootFlow Capture Live/docs/16_PDM_HISTORY_AND_BRANCHES.md` §11) | Aprobada 17/12/2026 |
+| D-131 | CO-33 · Ctrl+S como marca pequeña en la línea; los autoguardados, ocultos (`PhootFlow Capture Live/docs/16_PDM_HISTORY_AND_BRANCHES.md` §11) | Aprobada 17/12/2026 |
+| D-132 | CO-34 · La lista de acciones es privada; al Workspace solo versiones, hitos y ramas publicadas. **Extiende D-100** (`PhootFlow Capture Live/docs/16_PDM_HISTORY_AND_BRANCHES.md` §11) | Aprobada 17/12/2026 |
+| D-133 | CO-35 · Rehacer siempre (también tras reabrir); deshacer y hacer algo nuevo guarda lo deshecho como rama automática local y privada, sin reserva extra (D-99); sin tocar, se archiva y limpia a los 30 días (raster 7) (`PhootFlow Capture Live/docs/16_PDM_HISTORY_AND_BRANCHES.md` §11) | Aprobada 17/12/2026 |
 
 Las D-13…D-21 salen de la auditoría de COLLABORATION (`docs/PHOOTFLOW_COLLABORATION_ARCHITECTURE.md` §13), donde
 está el contexto y las alternativas.
@@ -159,6 +166,11 @@ y `16_COLLABORATION_DECISIONS.md`. D-96 (CO-22) quedó en 250 MB por archivo; D-
 Las D-71…D-84 son las decisiones de LICENCIAS WEB (`docs/licencias_web.md` §11) y las D-85…D-94, ER-01…ER-10 del
 REGISTRO DE ERRORES (`docs/registro_errores.md` §11); todas aprobadas por David el 17/12/2026. ER-11 (plan gratuito
 de Supabase y cuándo pagar) es la misma decisión que D-70.
+
+Las D-127…D-133 son CO-29…CO-35 de COLLABORATION (historial por acciones), aprobadas por David el 17/12/2026:
+CO-29…CO-32 «Sí, apruébalo», CO-33 «si, y además también aunque deshagas puedes volver hacia adelante también, por
+si te has equivocado» (de ahí CO-35), CO-34 «Sí, privada». D-128 matiza D-97, D-129 cambia D-96 y D-132 extiende
+D-100.
 
 La D-126 es el requisito de David del 17/12/2026 sobre la marca de agua en lo compartido (C2).
 

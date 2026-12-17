@@ -572,7 +572,7 @@ Resumen:
 - **Interfaz común**: panel «Historial y versiones» del Shell (acciones `shell.history.*`); la maqueta, de la sesión
   de diseño.
 
-**Cambio de enfoque (David, 17/12/2026; propuesta, CO-29…CO-34 pendientes):** «en el historial creo que es más
+**Cambio de enfoque (David, 17/12/2026; aprobado, CO-29…CO-35 = D-127…D-133):** «en el historial creo que es más
 importante no los momentos de guardado si no las acciones que has ido realizando». Detalle en §11 de la
 especificación.
 - **Lo que se ve es la acción**: la línea de tiempo enseña acciones con nombre («Mover capa», «Aplicar preset Boda»),
@@ -586,4 +586,8 @@ especificación.
   ≈ 3–8 MB por día intenso en documentos de diseño; la pintura raster, 100–300 MB.
 - **Limpieza** (CO-31, cambia D-96): detalle por acción 30 días (raster 7); después, los puntos de CO-22 y solo el
   nombre de cada acción. Mismos 250 MB por archivo y 5 GB / 3 %. La lista de acciones es privada (CO-34).
+- **Rehacer que no se pierde** (CO-35, a petición de David: «aunque deshagas puedes volver hacia adelante también,
+  por si te has equivocado»): rehacer siempre, también tras reabrir; deshacer y hacer algo nuevo guarda lo deshecho
+  como rama automática («Alternativa n»), local y privada, sin reserva extra. Solo sus deltas cuentan en los 250 MB.
+  Sin tocar, se archiva y se limpia a los 30 días (raster 7); con nombre, hito o compartida, queda protegida.
 
