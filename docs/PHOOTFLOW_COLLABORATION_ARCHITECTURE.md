@@ -572,3 +572,18 @@ Resumen:
 - **Interfaz común**: panel «Historial y versiones» del Shell (acciones `shell.history.*`); la maqueta, de la sesión
   de diseño.
 
+**Cambio de enfoque (David, 17/12/2026; propuesta, CO-29…CO-34 pendientes):** «en el historial creo que es más
+importante no los momentos de guardado si no las acciones que has ido realizando». Detalle en §11 de la
+especificación.
+- **Lo que se ve es la acción**: la línea de tiempo enseña acciones con nombre («Mover capa», «Aplicar preset Boda»),
+  de `vector_history`, `flow_history`, `RecipeHistory` de Edits y Studio, Fashion y el registro de `actions`. Graphics
+  necesita pasar el nombre a `commit`. Las acciones van agrupadas por tipo (un arrastre = una), sesión y hora. Hitos,
+  ramas, check-ins y lo aprobado son marcas en esa línea. Los autoguardados no se ven.
+- **Volver a cualquier acción** y crear una rama desde ella, también tras cerrar y reabrir; Ctrl+Z sobrevive al cierre
+  (CO-32).
+- **Por dentro** (CO-30, recomendada): copia completa cada 50 acciones, cada 10 min o al guardar, más el delta
+  reversible de cada acción (Vector: sus propias operaciones). Una acción = el punto anterior + ≤ 49 deltas. Cuesta
+  ≈ 3–8 MB por día intenso en documentos de diseño; la pintura raster, 100–300 MB.
+- **Limpieza** (CO-31, cambia D-96): detalle por acción 30 días (raster 7); después, los puntos de CO-22 y solo el
+  nombre de cada acción. Mismos 250 MB por archivo y 5 GB / 3 %. La lista de acciones es privada (CO-34).
+

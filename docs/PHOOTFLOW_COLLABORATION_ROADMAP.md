@@ -66,6 +66,7 @@ permisos por persona.
 
 - **C1–C6**: ninguna nueva salvo aprobar esta arquitectura y D-13, D-14, D-15, D-16, D-20. D-05 (`drive.file`)
   conviene en C2: todo lo compartido lo crea la app.
-- **H1–H5**: ninguna; CO-21…CO-28 aprobadas el 17/12/2026 (D-95…D-102).
+- **H1–H5**: CO-21…CO-28 aprobadas el 17/12/2026 (D-95…D-102); **CO-29…CO-34** (historial por acciones, arquitectura
+  §15) pendientes: cambian H1 (acciones, puntos cada 50 + deltas, limpieza con detalle 30 días) y H2 (nombres de Graphics).
 - **K1+**: D-17 (correo), D-18 (portal), D-21 (retención: por ES-17 queda solo para metadatos y actividad) y el
   precio. D-19 quedó resuelta por D-48; las cuotas son de coordinación (ES-05).
