@@ -366,6 +366,39 @@ Clic dentro de una zona rodeada de líneas: se rellena con el color de relleno a
 ## Bueno saber
 Todo se hace en tu equipo, sin subir nada. Los trabajos se guardan y se limpian a los 14 días.
 """),
+    dict(id="fashion-prenda-estampada", title="Una camiseta estampada: del diseño de Graphics al taller",
+         envs=["fashion", "graphics"], categories=["moda", "diseno_grafico"], level="inicial", minutes=10,
+         techniques=["estampado", "DTF", "serigrafía", "bordado", "ficha técnica"], programs=["CLO 3D", "Illustrator"],
+         actions=["graphics.file.to_garment", "fashion.art.image", "fashion.art.jersey", "fashion.layer.to_back",
+                  "fashion.layer.update", "fashion.view.split", "fashion.file.techpack", "fashion.file.send_dtf",
+                  "fashion.file.save_image"],
+         summary="Lleva un logo de Graphics a una prenda, colócalo en el pecho o la espalda, elige la técnica de "
+                 "cada arte y saca la ficha para el taller y los archivos para DTF.",
+         result="La prenda en 3D con su arte, la ficha técnica en PDF y las zonas listas para imprimir en DTF.",
+         body_md="""## 1. El diseño, desde Graphics
+En Graphics, Archivo › **Llevar a una prenda…** guarda el diseño y lo abre en Fashion como arte **enlazado**: si
+lo cambias luego en Graphics, Fashion avisa y **Actualizar desde el original** lo vuelve a poner al día. Si la
+página es solo formas y textos, entra como vector; con fotos, como imagen a 300 ppp. El fondo de la página no se
+estampa.
+
+## 2. Colocarlo en la prenda
+En el grupo **Estampado**, **Archivos de la sesión** lista lo hecho en Graphics, Vector y las fotos de la sesión:
+tocar uno lo coloca en la pieza elegida. **Añadir desde** trae fotos, elementos, texto o un archivo (**Subir**).
+También puedes soltar el archivo sobre el patrón. Para una equipación, **Nombre y número** pone el nombre en arco y
+el dorsal. **Copiar a la espalda** repite el arte detrás.
+
+## 3. Ver y elegir la técnica
+La vista **Dividida** enseña el patrón y la prenda 3D a la vez. En **Patrón a escala**, debajo, eliges la técnica
+de cada arte: **DTF**, **Serigrafía** o **Bordado**.
+
+## 4. Al taller
+- **Ficha técnica…**: PDF con medidas por talla, una página por zona acotada y los avisos de cada técnica.
+- **Enviar a DTF**: las zonas a tamaño real; las de serigrafía o bordado salen sin marcar.
+- **Foto de producto**: la prenda en grande o fotos sobre blanco (frente, perfil y espalda).
+
+## Consejo
+Ctrl+K busca cualquier acción de Fashion (añadir rayas, ribete, quitar una capa…) y Ctrl+S guarda una versión.
+"""),
     dict(id="library-todo-junto", title="Library: tus sesiones, diseños y clientes en un solo sitio",
          envs=["shell", "events"], categories=["fotografia.eventos", "diseno_grafico"], level="inicial", minutes=6,
          techniques=["organización", "catálogo", "archivo"], programs=["Lightroom", "Bridge"],

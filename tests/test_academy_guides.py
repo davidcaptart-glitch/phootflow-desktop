@@ -97,5 +97,21 @@ class Guides(unittest.TestCase):
             self.assertIn(label, src, label)
 
 
+    def test_fashion_guide(self):
+        """La guía de Fashion cita acciones registradas (con su tecla) y botones que existen."""
+        from actions import registry as R
+        R.load_builtin()
+        t = next(g for g in self.guides if g["id"] == "fashion-prenda-estampada")
+        for aid in t["actions"]:
+            self.assertIsNotNone(R.get(aid), aid)
+        self.assertIn("Ctrl+S", R.get("fashion.file.save_version").keys)
+        src = ""
+        for name in ("fashion.py", "fashion_layout.py", "fashion_kit_ui.py", "graphics.py"):
+            with open(os.path.join(ROOT, name), encoding="utf-8") as f:
+                src += f.read()
+        for label in re.findall(r"\*\*([^*]+)\*\*", t["body_md"]):
+            if label != "enlazado":
+                self.assertIn(label, src, label)
+
 if __name__ == "__main__":
     unittest.main()
