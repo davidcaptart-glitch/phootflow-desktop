@@ -1795,6 +1795,7 @@ class FlowView(QWidget):
         if dlg.exec():
             text, runs = dlg.result_text()
             FT.set_story_text(self.doc, story, text, runs)
+            FX.store_notes(self.doc, story, dlg.notes)
             if dlg.pstyle() != story.get("pstyle", ""):
                 FT.set_para_style(self.doc, story, dlg.pstyle() or None)
             self.commit("Editar artículo")
@@ -4164,6 +4165,7 @@ class ProfilesDialog(QDialog):
 
 # ---------------------------------------------------------------------- estilos de texto
 _UP_CS, _UP_K = 0x100000, 0x100001          # QTextFormat.UserProperty (+1): estilo de carácter y tamaño relativo
+_UP_FN = 0x100002                          # id de la nota al pie de una llamada
 
 
 class TextStylesDialog(QDialog):
@@ -4504,6 +4506,9 @@ class StoryEditor(QDialog):
         b.clicked.connect(lambda: self._apply_cs(clear=True))
         top.addWidget(b)
         top.addStretch(1)
+        b = _btn("Nota al pie…", "small", "Llamada en el cursor y su nota al pie del marco donde caiga")
+        b.clicked.connect(lambda: FX.insert_note(self))
+        top.addWidget(b)
         b = _btn("Importar texto…", "small", ".txt, .md o .docx: sustituye el texto")
         b.clicked.connect(self._import)
         top.addWidget(b)
@@ -4513,6 +4518,8 @@ class StoryEditor(QDialog):
         self.ed.setStyleSheet("QTextEdit { background: #f5f6fa; color: #05070F; border: 1px solid #1f2534; "
                               "border-radius: 4px; font-size: 11pt; padding: 8px; }")
         v.addWidget(self.ed, 1)
+        self.notes = copy.deepcopy(story.get("notes") or {})
+        FX.notes_panel(self, v)
         self.info = _label("", "meta")
         v.addWidget(self.info)
         bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
@@ -4536,6 +4543,10 @@ class StoryEditor(QDialog):
             f.setForeground(QColor("#05070F"))
         f.setProperty(_UP_CS, r.get("cs") or "")
         f.setProperty(_UP_K, float(r.get("k") or 0.0))
+        f.setProperty(_UP_FN, r.get("fn") or "")
+        if r.get("fn"):
+            from PySide6.QtGui import QTextCharFormat
+            f.setVerticalAlignment(QTextCharFormat.AlignSuperScript)
         return f
 
     def _load(self, text, runs):
@@ -4574,6 +4585,15 @@ class StoryEditor(QDialog):
                     r["cs"] = f.property(_UP_CS)
                 if f.property(_UP_K):
                     r["k"] = float(f.property(_UP_K))
+                if f.property(_UP_FN):         # llamada de nota: el número; lo escrito pegado a ella, texto normal
+                    num = len(r["t"]) - len(r["t"].lstrip("0123456789"))
+                    rest = r["t"][num:]
+                    r.update(t=r["t"][:num] or "0", fn=f.property(_UP_FN), sup=True)
+                    runs.append(r)
+                    if rest:
+                        runs.append({k: x for k, x in r.items() if k not in ("fn", "sup")} | {"t": rest})
+                    it += 1
+                    continue
                 runs.append(r)
                 it += 1
             b = b.next()

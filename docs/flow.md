@@ -311,7 +311,7 @@ producción» copia las fuentes usadas a `Fuentes/` y las mete en el ZIP (`packa
 sobre un vídeo lo abre con el reproductor del sistema: el PySide6 instalado no trae QtMultimedia. Pruebas en
 `tests/test_flow_media.py` y, de la ventana, `tests/test_flow_engines_ui.py`.
 
-## 15. Notas al pie (sin interfaz todavía)
+## 15. Notas al pie
 
 `flow_notes.py`. La llamada es un tramo del texto de la historia `{"t": "3", "fn": id, "sup": True}`: Graphics
 pinta `sup` volado (`QTextCharFormat.AlignSuperScript` en `_run_format`; `RUN_KEYS` admite `sup` y `fn`, así que
@@ -322,6 +322,9 @@ marco); si una llamada no cabe con su nota, el marco se llena hasta justo antes 
 `place` crea o actualiza un elemento de texto bloqueado `fn_of` = marco (tamaño `NOTE_SCALE` del marco) y una raya
 `fn_rule`, y los quita cuando ya no hay notas. Sin notas en ninguna historia, `reflow` no cambia nada (Graphics
 tampoco: sin tramos `sup` el maquetado es el de siempre). Una nota cuya llamada desaparece no se borra: `orphans` y
-`preflight`. Enganche en la ventana: Texto › «Insertar nota al pie» en el cursor del editor de artículos (que debe
-conservar los tramos `fn`), lista de notas para editarlas y el aviso en el preflight. Pruebas en
-`tests/test_flow_notes.py`.
+`preflight`. En la ventana: el editor de artículos conserva las llamadas (propiedad `_UP_FN` del formato, volado;
+lo que se escribe pegado detrás de una llamada sale como texto normal), con «Nota al pie…» en el cursor y la lista de
+notas debajo (doble clic = editar, «Quitar nota» = nota y llamada; los números se rehacen solos); al aceptar,
+`flow_extras.store_notes`. Sección «Notas al pie» de Elementos (grupo Texto: abrir el editor del artículo elegido o
+«Notas del artículo…» para editar y quitar sin abrirlo) y los avisos de `preflight` en el de la ventana
+(`extra_issues`). Pruebas en `tests/test_flow_notes.py` y, de la ventana, `tests/test_flow_engines_ui.py`.

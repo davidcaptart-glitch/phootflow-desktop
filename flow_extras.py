@@ -31,10 +31,12 @@ BASELINE_TITLE = "CUADRÍCULA BASE"
 TIMELINE_TITLE = "LÍNEA TEMPORAL"
 VIDEO_TITLE = "VÍDEO"
 FONTS_TITLE = "TIPOGRAFÍAS DEL DOCUMENTO"
+NOTES_TITLE = "NOTAS AL PIE"
 
 # título de sección → grupo de FlowMezcla (para `flow_layout.SECTION_GROUP`)
 GROUPS = {TOC_TITLE: "text", SUGGEST_TITLE: "design", BASELINE_TITLE: "text",
-          TIMELINE_TITLE: "design", VIDEO_TITLE: "design", FONTS_TITLE: "production"}
+          TIMELINE_TITLE: "design", VIDEO_TITLE: "design", FONTS_TITLE: "production",
+          NOTES_TITLE: "text"}
 
 
 def _ui():
@@ -66,6 +68,12 @@ def add_sections(v, lay) -> None:
         ("Editar tabla…", "Celdas, filas y columnas de la tabla elegida", lambda: edit_table(v)))))
     v.fx_toc_lbl = label("", "meta")
     lay.addWidget(v.fx_toc_lbl)
+    lay.addSpacing(8)
+    lay.addWidget(label(NOTES_TITLE, "blockTitle"))
+    lay.addLayout(_grid(v, (
+        ("Nota al pie…", "En el editor del artículo elegido: la llamada va donde esté el cursor",
+         lambda: note_in_editor(v)),
+        ("Notas del artículo…", "Editar o quitar las notas del artículo elegido", lambda: notes_dialog(v)))))
     _baseline_section(v, lay)
     lay.addSpacing(8)
     lay.addWidget(label(SUGGEST_TITLE, "blockTitle"))
@@ -940,4 +948,207 @@ def extra_issues(doc: dict, target: str = "pdf") -> list[dict]:
         out += video_notices(doc, target)
     except Exception:
         pass
+    try:
+        import flow_notes as FN
+        out += [{"level": "warning", "message": f"Notas al pie: {m}.", "code": "footnotes"} for m in FN.preflight(doc)]
+    except Exception:
+        pass
     return out
+
+
+# ================================================================ notas al pie
+def _sel_story(v):
+    el, story = v._story_sel() if v.doc else (None, None)
+    return story
+
+
+def note_in_editor(v) -> None:
+    if not _sel_story(v):
+        return _info(v, "Elige un marco de artículo (texto largo) y escribe la nota en su editor, donde vaya la "
+                        "llamada.")
+    v.edit_story()
+
+
+def _call_fragments(ed):
+    """[(QTextCursor que abarca la llamada, nid)] del editor, en orden."""
+    from PySide6.QtGui import QTextCursor
+    import flow as F
+    out = []
+    b = ed.document().begin()
+    while b.isValid():
+        it = b.begin()
+        while not it.atEnd():
+            fr = it.fragment()
+            nid = fr.charFormat().property(F._UP_FN)
+            if nid:
+                c = QTextCursor(ed.document())
+                c.setPosition(fr.position())
+                c.setPosition(fr.position() + fr.length(), QTextCursor.KeepAnchor)
+                out.append((c, nid))
+            it += 1
+        b = b.next()
+    return out
+
+
+def renumber_editor(editor) -> None:
+    """Números de las llamadas del editor por orden de aparición."""
+    for n, (c, nid) in enumerate(_call_fragments(editor.ed), 1):
+        if c.selectedText() != str(n):
+            c.insertText(str(n), editor._fmt({"fn": nid, "sup": True}))
+    _notes_fill(editor)
+
+
+def insert_note(editor, text: str | None = None) -> str | None:
+    """Llamada en el cursor del editor de artículos y su nota (`editor.notes`, se guarda al aceptar)."""
+    from PySide6.QtWidgets import QInputDialog
+    if text is None:
+        text, ok = QInputDialog.getMultiLineText(editor, "Nota al pie", "Texto de la nota")
+        if not ok:
+            return None
+    text = (text or "").strip()
+    if not text:
+        return None
+    import flow_notes as FN
+    nid = FN._nid({"notes": editor.notes})
+    editor.notes[nid] = {"text": text}
+    c = editor.ed.textCursor()
+    c.clearSelection()
+    c.insertText("0", editor._fmt({"fn": nid, "sup": True}))
+    editor.ed.setTextCursor(c)
+    editor.ed.setCurrentCharFormat(editor._fmt({}))      # lo que se escriba después no es parte de la llamada
+    renumber_editor(editor)
+    return nid
+
+
+def notes_panel(editor, lay) -> None:
+    """Lista de las notas en el editor de artículos: doble clic edita, «Quitar nota» quita nota y llamada."""
+    btn, label = _ui()
+    editor.notes_list = QListWidget()
+    editor.notes_list.setMaximumHeight(110)
+    editor.notes_list.setWordWrap(True)
+    editor.notes_list.itemDoubleClicked.connect(lambda it: edit_note(editor, it.data(Qt.UserRole)))
+    h = QHBoxLayout()
+    h.addWidget(label("Notas al pie", "meta"))
+    h.addStretch(1)
+    b = btn("Quitar nota", "small", "La nota elegida y su llamada")
+    b.clicked.connect(lambda: editor.notes_list.currentItem() and
+                      remove_note_editor(editor, editor.notes_list.currentItem().data(Qt.UserRole)))
+    h.addWidget(b)
+    lay.addLayout(h)
+    lay.addWidget(editor.notes_list)
+    _notes_fill(editor)
+
+
+def _notes_fill(editor) -> None:
+    lst = getattr(editor, "notes_list", None)
+    if lst is None:
+        return
+    lst.clear()
+    called = [nid for _, nid in _call_fragments(editor.ed)]
+    for n, nid in enumerate(called, 1):
+        it = QListWidgetItem(f"{n}. {editor.notes.get(nid, {}).get('text', '(sin texto)')}")
+        it.setData(Qt.UserRole, nid)
+        lst.addItem(it)
+    for nid, note in editor.notes.items():
+        if nid not in called:
+            it = QListWidgetItem(f"— (sin llamada) {note.get('text', '')}")
+            it.setData(Qt.UserRole, nid)
+            lst.addItem(it)
+    lst.setVisible(bool(lst.count()))
+
+
+def edit_note(editor, nid: str, text: str | None = None) -> None:
+    from PySide6.QtWidgets import QInputDialog
+    if text is None:
+        text, ok = QInputDialog.getMultiLineText(editor, "Nota al pie", "Texto de la nota",
+                                                 editor.notes.get(nid, {}).get("text", ""))
+        if not ok:
+            return
+    editor.notes[nid] = dict(editor.notes.get(nid) or {}, text=text.strip())
+    _notes_fill(editor)
+
+
+def remove_note_editor(editor, nid: str) -> None:
+    for c, k in reversed(_call_fragments(editor.ed)):
+        if k == nid:
+            c.removeSelectedText()
+    editor.notes.pop(nid, None)
+    renumber_editor(editor)
+
+
+def store_notes(doc: dict, story: dict, notes: dict) -> None:
+    """Al aceptar el editor: las notas del artículo y los números de las llamadas."""
+    import flow_notes as FN
+    if notes:
+        story["notes"] = notes
+    else:
+        story.pop("notes", None)
+    FN.renumber(story)
+
+
+def notes_dialog(v) -> None:
+    """Las notas del artículo elegido, para cambiar su texto o quitarlas (con su llamada)."""
+    import flow_notes as FN
+    story = _sel_story(v)
+    if not story:
+        return _info(v, "Elige un marco de artículo (texto largo).")
+    if not story.get("notes"):
+        return _info(v, "Este artículo no tiene notas: añádelas con «Nota al pie…».")
+    dlg = QDialog(v)
+    dlg.setWindowTitle("Notas al pie")
+    dlg.resize(520, 360)
+    lay = QVBoxLayout(dlg)
+    lst = QListWidget()
+    lst.setWordWrap(True)
+    lay.addWidget(lst, 1)
+
+    def fill():
+        lst.clear()
+        for n, nid, text in FN.notes_list(story):
+            it = QListWidgetItem(f"{n}. {text}")
+            it.setData(Qt.UserRole, nid)
+            lst.addItem(it)
+        for nid in FN.orphans(story):
+            it = QListWidgetItem(f"— (sin llamada) {story['notes'][nid].get('text', '')}")
+            it.setData(Qt.UserRole, nid)
+            lst.addItem(it)
+
+    def edit(it):
+        from PySide6.QtWidgets import QInputDialog
+        nid = it.data(Qt.UserRole)
+        text, ok = QInputDialog.getMultiLineText(dlg, "Nota al pie", "Texto de la nota",
+                                                 story["notes"].get(nid, {}).get("text", ""))
+        if ok:
+            set_note(v, story, nid, text)
+            fill()
+
+    def remove():
+        it = lst.currentItem()
+        if it:
+            remove_note(v, story, it.data(Qt.UserRole))
+            fill()
+    lst.itemDoubleClicked.connect(edit)
+    btn, _ = _ui()
+    h = QHBoxLayout()
+    b = btn("Quitar nota", "small", "La nota y su llamada")
+    b.clicked.connect(remove)
+    h.addWidget(b)
+    h.addStretch(1)
+    bb = QDialogButtonBox(QDialogButtonBox.Close)
+    bb.rejected.connect(dlg.reject)
+    h.addWidget(bb)
+    lay.addLayout(h)
+    fill()
+    dlg.exec()
+
+
+def set_note(v, story: dict, nid: str, text: str) -> None:
+    import flow_notes as FN
+    FN.set_note(v.doc, story["id"], nid, text.strip())
+    _done(v, "Nota al pie")
+
+
+def remove_note(v, story: dict, nid: str) -> None:
+    import flow_notes as FN
+    FN.remove_note(v.doc, story["id"], nid)
+    _done(v, "Quitar nota al pie")

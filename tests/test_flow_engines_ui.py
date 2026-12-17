@@ -279,6 +279,71 @@ class TestFlowEnginesUI(unittest.TestCase):
         self.assertIn("Fuentes/mia.ttf", zipfile.ZipFile(zp).namelist())
         self.assertEqual(self.FX.on_open(v), [])
 
+    def _story(self, text="Primera frase del artículo. Segunda frase con más texto para la nota."):
+        v = self.v
+        v.add_story_frame()
+        el = v.doc["pages"][v.page]["elements"][-1]
+        import flow_text as FT
+        st = FT.story_of(v.doc, el)
+        FT.set_story_text(v.doc, st, text)
+        v.canvas.sel = [el["id"]]
+        v.commit("Texto")
+        return el, st
+
+    def test_footnotes_editor(self):
+        import flow as F
+        import flow_notes as FN
+        from PySide6.QtGui import QTextCursor
+        v = self.v
+        el, st = self._story()
+        dlg = F.StoryEditor(v, st)
+        c = dlg.ed.textCursor()
+        c.setPosition(len("Primera frase del artículo."))
+        dlg.ed.setTextCursor(c)
+        n2 = self.FX.insert_note(dlg, "Fuente: archivo municipal.")
+        c.movePosition(QTextCursor.Start)
+        c.setPosition(len("Primera"))
+        dlg.ed.setTextCursor(c)
+        n1 = self.FX.insert_note(dlg, "Nota primera.")
+        self.assertEqual(dlg.notes_list.count(), 2)
+        self.assertTrue(dlg.notes_list.item(0).text().startswith("1. Nota primera"))
+        # lo que se escribe justo detrás de una llamada no entra en ella
+        c = dlg.ed.textCursor()
+        c.insertText("X")
+        text, runs = dlg.result_text()
+        calls = [r for r in runs if r.get("fn")]
+        self.assertEqual([(r["t"], r["fn"], r["sup"]) for r in calls], [("1", n1, True), ("2", n2, True)])
+        self.assertIn("X", text)
+        FT = __import__("flow_text")
+        FT.set_story_text(v.doc, st, text, runs)
+        self.FX.store_notes(v.doc, st, dlg.notes)
+        v.commit("Editar artículo")
+        self.assertEqual([n for n, _, _ in FN.notes_list(st)], [1, 2])
+        self.assertTrue(any(e.get("fn_of") for e in v.doc["pages"][v.page]["elements"]))
+        # al reabrir el editor, las llamadas siguen siendo llamadas
+        dlg2 = F.StoryEditor(v, st)
+        self.assertEqual([r.get("fn") for r in dlg2.result_text()[1] if r.get("fn")], [n1, n2])
+        self.FX.remove_note_editor(dlg2, n1)
+        self.assertNotIn(n1, dlg2.notes)
+        self.assertEqual([r["t"] for r in dlg2.result_text()[1] if r.get("fn")], ["1"])
+
+    def test_footnotes_panel_and_preflight(self):
+        import flow_notes as FN
+        v = self.v
+        el, st = self._story()
+        nid = FN.add_note(v.doc, st["id"], 7, "Una nota")
+        v.commit("Nota")
+        self.FX.set_note(v, st, nid, "Otra nota")
+        self.assertEqual(st["notes"][nid]["text"], "Otra nota")
+        self.assertFalse([i for i in self.FX.extra_issues(v.doc) if i["code"] == "footnotes"])
+        st["runs"] = [r for r in st["runs"] if not r.get("fn")]
+        st["text"] = "".join(r["t"] for r in st["runs"])
+        self.assertTrue([i for i in self.FX.extra_issues(v.doc) if i["code"] == "footnotes"])
+        self.FX.remove_note(v, st, nid)
+        self.assertFalse(st.get("notes"))
+        v.undo()
+        self.assertIn(nid, st["notes"] if st.get("notes") else v.doc["stories"][st["id"]]["notes"])
+
 
 if __name__ == "__main__":
     unittest.main()
