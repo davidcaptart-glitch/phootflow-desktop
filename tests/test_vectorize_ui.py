@@ -260,7 +260,7 @@ class TestModules(_EngineCase):
             cur = staticmethod(lambda: {"id": "g1"})
             defn = staticmethod(lambda g: {})
             _default_piece = staticmethod(lambda: "front")
-            _add_files = staticmethod(lambda paths, piece, at: added.append((paths, piece)))
+            _add_files = staticmethod(lambda paths, piece, at, extra=None: added.append((paths, piece, extra)))
 
         old = QFileDialog.getOpenFileName
         QFileDialog.getOpenFileName = staticmethod(lambda *a, **k: (self.jpg, ""))
@@ -270,9 +270,13 @@ class TestModules(_EngineCase):
             QFileDialog.getOpenFileName = old
         module, actions, kw = self.calls[0]
         self.assertEqual((module, actions, kw["profile"]), ("fashion", ["place"], "logo_icon"))
-        (paths, piece), = added
+        (paths, piece, extra), = added
         self.assertEqual(piece, "front")
         self.assertTrue(paths[0].endswith(".svg") and os.path.exists(paths[0]))
+        v = extra["vectorized"]                       # de qué foto sale (Library: «sale de»)
+        self.assertEqual(set(v), {"job", "source", "profile"})
+        self.assertTrue(v["job"])
+        self.assertEqual(os.path.normcase(v["source"]), os.path.normcase(os.path.abspath(self.jpg)))
 
 
 if __name__ == "__main__":
