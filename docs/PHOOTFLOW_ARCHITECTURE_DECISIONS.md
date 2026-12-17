@@ -130,6 +130,8 @@ sustituida). Las decisiones anteriores siguen en el documento de cada módulo (`
 | D-121 | AP-19 · Copia propia en las releases solo de los modelos de licencia permisiva; GFPGAN y LaMa no, hasta aclararlo («Sí, copia propia») (`PhootFlow Capture Live/docs/17_AI_TO_PRODUCTION_TECHNICAL_DECISIONS.md`) | Aprobada 17/12/2026 |
 | D-122 | AP-20 · El OCR se decide junto con SPORTS §7.7; v1 sin OCR («Sí, junto con SPORTS») (`PhootFlow Capture Live/docs/17_AI_TO_PRODUCTION_TECHNICAL_DECISIONS.md`) | Aprobada 17/12/2026 |
 | D-123 | AP-21 · Sin PDF/X hasta tener validador; «PDF de imprenta con cajas e ICC» (`PhootFlow Capture Live/docs/17_AI_TO_PRODUCTION_TECHNICAL_DECISIONS.md`) | Aprobada 17/12/2026 |
+| D-124 | C2 · Caducidad de los enlaces de Drive: entrega de Events 90 días, galería y revisión de Flow 30; aviso 7 días antes; prórroga o «sin caducidad» por enlace; valores por defecto en ⚙; al caducar solo se quita el acceso público; republicar un enlace vivo no alarga su caducidad (`collab/transport/drive.py`) | Aprobada 17/12/2026 |
+| D-125 | C2 · Las revisiones de páginas de Flow llevan marca de agua (perfil `medium`, como las galerías); la entrega final aprobada, sin marca y a tamaño completo (`delivery`). Las comparticiones de antes no cambian hasta que se les ponga un perfil (`collab/transport/flow_compat.py`) | Aprobada 17/12/2026 |
 
 Las D-13…D-21 salen de la auditoría de COLLABORATION (`docs/PHOOTFLOW_COLLABORATION_ARCHITECTURE.md` §13), donde
 está el contexto y las alternativas.
@@ -156,6 +158,9 @@ y `16_COLLABORATION_DECISIONS.md`. D-96 (CO-22) quedó en 250 MB por archivo; D-
 Las D-71…D-84 son las decisiones de LICENCIAS WEB (`docs/licencias_web.md` §11) y las D-85…D-94, ER-01…ER-10 del
 REGISTRO DE ERRORES (`docs/registro_errores.md` §11); todas aprobadas por David el 17/12/2026. ER-11 (plan gratuito
 de Supabase y cuándo pagar) es la misma decisión que D-70.
+
+Las D-124 y D-125 son las dos dudas de COLLABORATION C2 (caducidad de los enlaces y marca en las revisiones de
+páginas de Flow), respondidas por David el 17/12/2026: «Sí, apruébalo» y «Sí, con marca».
 
 Las D-103…D-123 son las decisiones AP-01…AP-21 de AI TO PRODUCTION (AP-nn = D-(102 + nn)), respondidas por David
 el 17/12/2026 una a una; contexto, opciones y consecuencias en `PhootFlow Capture Live/docs/17_AI_TO_PRODUCTION_TECHNICAL_DECISIONS.md`

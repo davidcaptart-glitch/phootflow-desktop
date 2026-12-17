@@ -5,14 +5,17 @@ revisiones de Flow) queda anotado en `colab.db` (tabla `drive_link`) con su orig
 **caducidad**. `enforce_expiry` quita el enlace público de los caducados (no borra nada en Drive: volver a publicar
 lo comparte de nuevo) y lo apunta en la actividad.
 
-La caducidad por defecto está **pendiente de David**: `EXPIRY_DAYS` = None (no caduca, como hasta ahora) para los
-tres tipos hasta que la decida. Cada enlace se puede cambiar o prorrogar con `Links.extend`.
+Caducidad (David, 17/12/2026): entrega 90 días, galería y revisión de Flow 30 (`EXPIRY_DAYS`); los valores por
+defecto se cambian en ⚙ (`Links.defaults`/`set_defaults`, guardados en `colab.db`); cada enlace se prorroga o
+queda sin caducidad con `Links.extend`; aviso `WARN_DAYS` = 7 días antes (`expiring`, `status`). Al caducar solo se
+quita el acceso público; republicar un enlace vivo no alarga su caducidad.
 
 Entrega ≠ revisión: la entrega final («Editadas» de Events) nunca lleva marca de agua ni se reduce (perfil
 `delivery`); solo las galerías de revisión pasan por un perfil de protección (`protection/`).
 """
 from __future__ import annotations
 
+import json
 import os
 import threading
 import time
@@ -22,9 +25,13 @@ from collab.store import Store
 
 KINDS = {"delivery": "Entrega", "gallery": "Galería de revisión", "review": "Revisión"}
 ORIGINS = ("events", "flow")
-# Días hasta que caduca un enlace nuevo de cada tipo; None = no caduca. PENDIENTE DE DAVID (no fijar sin él).
-EXPIRY_DAYS: dict[str, int | None] = {"delivery": None, "gallery": None, "review": None}
+# Días hasta que caduca un enlace nuevo de cada tipo (None = no caduca). Aprobado por David el 17/12/2026.
+EXPIRY_DAYS: dict[str, int | None] = {"delivery": 90, "gallery": 30, "review": 30}
+WARN_DAYS = 7
 DAY = 86400.0
+STATES = {"none": "Sin caducidad", "ok": "Activo", "expiring": "Caduca pronto", "expired": "Caducado",
+          "revoked": "Sin acceso público"}
+_META_KEY = "link_expiry_days"
 
 _DDL = """
 create table if not exists drive_link (
@@ -59,6 +66,32 @@ class Links:
     def close(self) -> None:
         self.st.close()
 
+    # ------------------------------------------------------------------ valores por defecto (⚙)
+    def defaults(self) -> dict[str, int | None]:
+        """Días por tipo: los de ⚙ si se cambiaron, si no `EXPIRY_DAYS`."""
+        out = dict(EXPIRY_DAYS)
+        row = self.st.one("select v from meta where k = ?", (_META_KEY,))
+        if row:
+            try:
+                for k, v in json.loads(row["v"]).items():
+                    if k in KINDS:
+                        out[k] = None if v is None else max(1, int(v))
+            except (ValueError, TypeError, AttributeError):
+                pass
+        return out
+
+    def set_defaults(self, days: dict) -> dict[str, int | None]:
+        """Cambia los días por defecto (solo para enlaces nuevos). None = no caduca."""
+        cur = self.defaults()
+        for k, v in (days or {}).items():
+            if k not in KINDS:
+                raise ValueError(f"Tipo de enlace desconocido: {k}")
+            cur[k] = None if v is None else max(1, int(v))
+        with self.st.tx() as db:
+            db.execute("insert or replace into meta values (?, ?)", (_META_KEY, json.dumps(cur)))
+            self.st.log(db, "link.defaults", "", "owner", "", json.dumps(cur))
+        return cur
+
     # ------------------------------------------------------------------ leer
     def get(self, lid: str) -> dict | None:
         return self.st.one("select * from drive_link where id = ?", (lid,))
@@ -70,12 +103,28 @@ class Links:
         sql = "select * from drive_link" + (" where revoked_at is null" if active_only else "")
         return self.st.q(sql + " order by created")
 
+    def expiring(self, within_days: float = WARN_DAYS, now: float | None = None) -> list[dict]:
+        """Vivos que caducan en los próximos `within_days` días (el aviso de 7 días), los más urgentes primero."""
+        now = time.time() if now is None else now
+        return self.st.q("select * from drive_link where revoked_at is null and expires is not null "
+                         "and expires > ? and expires <= ? order by expires", (now, now + within_days * DAY))
+
     def expired(self, now: float | None = None) -> list[dict]:
         now = time.time() if now is None else now
         return self.st.q("select * from drive_link where revoked_at is null and expires is not null "
                          "and expires <= ? order by expires", (now,))
 
     # ------------------------------------------------------------------ escribir
+    def revoke(self, lid: str, drive) -> int:
+        """«Quitar el acceso público» a mano: quita el enlace en Drive (nada se borra) y lo apunta."""
+        rec = self.get(lid)
+        if not rec:
+            raise ValueError("Ese enlace no existe.")
+        n = drive.unshare(rec["folder_id"]) if rec["folder_id"] else 0
+        if rec["revoked_at"] is None:
+            self.mark_revoked(lid, "manual")
+        return n
+
     def record(self, origin: str, origin_ref: str, kind: str, title: str, folder_id: str, url: str,
                role: str = "reader", protection: str = "", now: float | None = None,
                days: dict | None = None) -> dict:
@@ -89,7 +138,8 @@ class Links:
             if old is None:
                 rec = {"id": M.new_id("ln"), "origin": origin, "origin_ref": origin_ref, "kind": kind,
                        "title": title, "folder_id": folder_id, "url": url, "role": role, "protection": protection,
-                       "created": now, "updated": now, "expires": expiry_for(kind, now, days)}
+                       "created": now, "updated": now,
+                       "expires": expiry_for(kind, now, days if days is not None else self.defaults())}
                 self.st.insert(db, "drive_link", rec)
                 self.st.log(db, "link.create", "", "owner", rec["id"], f"{origin} · {kind} · {title}")
                 lid = rec["id"]
@@ -98,7 +148,8 @@ class Links:
                 sets = {"title": title, "folder_id": folder_id, "url": url, "role": role, "protection": protection,
                         "updated": now, "kind": kind}
                 if old["revoked_at"] is not None:
-                    sets.update(revoked_at=None, revoked_why="", expires=expiry_for(kind, now, days))
+                    sets.update(revoked_at=None, revoked_why="",
+                                expires=expiry_for(kind, now, days if days is not None else self.defaults()))
                     self.st.log(db, "link.reshare", "", "owner", lid, f"{origin} · {kind} · {title}")
                 self.st.update(db, "drive_link", {"id": lid}, sets)
         return self.get(lid)
@@ -118,6 +169,20 @@ class Links:
             self.st.update(db, "drive_link", {"id": lid},
                            {"revoked_at": time.time() if now is None else now, "revoked_why": why})
             self.st.log(db, "link.revoke", "", "owner", lid, why)
+
+
+def status(rec: dict, now: float | None = None) -> dict:
+    """Estado para la interfaz: {state (clave de STATES), label, days_left (None sin caducidad), expires}."""
+    now = time.time() if now is None else now
+    if rec.get("revoked_at") is not None:
+        st, left = "revoked", None
+    elif rec.get("expires") is None:
+        st, left = "none", None
+    else:
+        left = (rec["expires"] - now) / DAY
+        st = "expired" if left <= 0 else "expiring" if left <= WARN_DAYS else "ok"
+    return {"state": st, "label": STATES[st], "days_left": None if left is None else max(0, int(-(-left // 1))),
+            "expires": rec.get("expires")}
 
 
 def enforce_expiry(cfg_dir: str | None = None, drive=None, now: float | None = None, links: Links | None = None) -> int:

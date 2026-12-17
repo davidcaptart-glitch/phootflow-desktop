@@ -32,10 +32,12 @@ class Base(unittest.TestCase):
         self.drive = FakeDrive()
         self.drive.cfg = self.cfg
         SH.cfg_dir = self.cfg
+        self._days = dict(LD.EXPIRY_DAYS)
 
     def tearDown(self):
         SH.cfg_dir = None
-        LD.EXPIRY_DAYS.update({"delivery": None, "gallery": None, "review": None})
+        LD.EXPIRY_DAYS.clear()
+        LD.EXPIRY_DAYS.update(self._days)
         shutil.rmtree(self.tmp, ignore_errors=True)
 
     def links(self):
@@ -45,10 +47,37 @@ class Base(unittest.TestCase):
 
 
 class LinksTest(Base):
-    def test_default_no_expiry_until_david_decides(self):
-        self.assertEqual(LD.EXPIRY_DAYS, {"delivery": None, "gallery": None, "review": None})
-        rec = self.links().record("events", "x", "delivery", "Boda", "f1", "https://l")
-        self.assertIsNone(rec["expires"])
+    def test_defaults_approved_and_changeable(self):
+        self.assertEqual(LD.EXPIRY_DAYS, {"delivery": 90, "gallery": 30, "review": 30})   # David, 17/12/2026
+        self.assertEqual(LD.WARN_DAYS, 7)
+        ln = self.links()
+        rec = ln.record("events", "x", "delivery", "Boda", "f1", "https://l", now=0.0)
+        self.assertAlmostEqual(rec["expires"], 90 * LD.DAY)
+        self.assertEqual(ln.set_defaults({"review": 15, "delivery": None})["review"], 15)   # ⚙
+        ln2 = self.links()                                            # se guarda en colab.db
+        self.assertEqual(ln2.defaults(), {"delivery": None, "gallery": 30, "review": 15})
+        self.assertIsNone(ln2.record("events", "y", "delivery", "B", "f2", "u", now=0.0)["expires"])
+        self.assertAlmostEqual(ln2.record("flow", "s", "review", "R", "f3", "u", now=0.0)["expires"], 15 * LD.DAY)
+        self.assertAlmostEqual(ln2.get(rec["id"])["expires"], 90 * LD.DAY)   # los ya creados no cambian
+        with self.assertRaises(ValueError):
+            ln2.set_defaults({"otro": 3})
+
+    def test_warning_status_and_manual_revoke(self):
+        ln = self.links()
+        a = ln.record("flow", "a", "review", "A", "fa", "u", now=0.0)          # caduca el día 30
+        b = ln.record("events", "b", "delivery", "B", "fb", "u", now=0.0)      # el día 90
+        ln.extend(ln.record("flow", "c", "gallery", "C", "fc", "u", now=0.0)["id"], None)
+        now = 24 * LD.DAY
+        self.assertEqual([x["id"] for x in ln.expiring(now=now)], [a["id"]])
+        self.assertEqual(LD.status(ln.get(a["id"]), now), {"state": "expiring", "label": "Caduca pronto",
+                                                          "days_left": 6, "expires": 30 * LD.DAY})
+        self.assertEqual(LD.status(ln.get(b["id"]), now)["state"], "ok")
+        self.assertEqual(LD.status(ln.find("flow", "c"), now)["state"], "none")
+        self.assertEqual(LD.status(ln.get(a["id"]), 31 * LD.DAY)["state"], "expired")
+        self.drive.perms["fb"] = ["reader"]
+        ln.revoke(b["id"], self.drive)
+        self.assertNotIn("fb", self.drive.perms)
+        self.assertEqual(LD.status(ln.get(b["id"]), now)["state"], "revoked")
 
     def test_expiry_parameter_extend_and_enforce(self):
         ln = self.links()
@@ -133,12 +162,16 @@ class FlowCompatTest(Base):
         public = {n for n in dir(FS) if not n.startswith("_")}
         self.assertLessEqual(public, set(dir(SH)))
 
-    def test_new_gallery_is_protected_review_untouched(self):
+    def test_new_gallery_and_review_are_protected(self):
         doc = {"pages": [{"id": 1}], "shares": []}
         g = SH.new_share(doc, "gallery", "Galería")
         r = SH.new_share(doc, "review", "Rev")
-        self.assertEqual(g["protection"], "medium")
-        self.assertNotIn("protection", r)
+        self.assertEqual((g["protection"], r["protection"]), ("medium", "medium"))   # David, 17/12/2026
+        page = _jpg(os.path.join(self.tmp, "pag.jpg"), seed=7)
+        SH.publish(self.drive, r, [{"key": "p1", "name": "001.jpg", "page": 1}], lambda it: page)
+        with open(page, "rb") as f:
+            self.assertNotEqual(self.drive.files[r["items"][0]["file_id"]]["data"], f.read())
+        self.assertEqual(self.links().find("flow", r["id"])["protection"], "medium")
         items = self.gallery_items()
         SH.publish(self.drive, g, items, lambda it: it["src"])
         for it in g["items"]:
@@ -165,6 +198,24 @@ class FlowCompatTest(Base):
         self.assertEqual(old["comments"][fid][0]["text"], "Me encanta")
         self.assertEqual(SH.item_status(old, old["items"][0]), "approved")
         self.assertEqual(self.links().find("flow", old["id"])["protection"], "delivery")
+        # el usuario le pone un perfil: al publicar se sustituye cada archivo en su sitio, con sus comentarios
+        SH.set_protection(old, "medium", self.drive)
+        st = SH.publish(self.drive, old, items, lambda it: it["src"])
+        self.assertEqual((st["updated"], st["uploaded"]), (2, 0))
+        self.assertEqual(old["items"][0]["file_id"], fid)
+        self.assertEqual(old["link"], before["link"])
+        SH.sync(self.drive, old)
+        self.assertEqual(old["comments"][fid][0]["text"], "Me encanta")
+        with self.assertRaises(Exception):
+            SH.set_protection(old, "no-existe", self.drive)
+
+    def test_existing_review_stays_unmarked(self):
+        doc = {"pages": [{"id": 1}], "shares": []}
+        old = FS.new_share(doc, "review", "Rev antigua")
+        page = _jpg(os.path.join(self.tmp, "pag.jpg"), seed=3)
+        it = [{"key": "p1", "name": "001.jpg", "page": 1}]
+        FS.publish(self.drive, old, it, lambda x: page)
+        self.assertEqual(SH.publish(self.drive, old, it, lambda x: page)["unchanged"], 1)
 
     def test_expired_link_reflected_and_stop(self):
         LD.EXPIRY_DAYS["review"] = 1

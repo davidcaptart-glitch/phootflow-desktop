@@ -3,10 +3,12 @@
 flow.py lo importa como `SH` en lugar de `flow_share`. Todo lo de `flow_share` sigue igual (las comparticiones que
 ya existen funcionan sin migrar nada: mismos enlaces, carpetas y comentarios); además:
 
-- `publish` anota el enlace en `collab.transport.drive` (caducidad) y, en las **galerías de revisión** con perfil
-  de protección (`s["protection"]`), sube la vista protegida (`protection.renditions`, reducida y con marca) en
-  lugar de la foto. Las galerías nuevas llevan `protection.profiles.DEFAULT`; las de antes, sin esa clave, siguen
-  sin marca hasta que se les ponga un perfil. Las revisiones de páginas no cambian.
+- `publish` anota el enlace en `collab.transport.drive` (caducidad) y, en las comparticiones con perfil de
+  protección (`s["protection"]`), sube la vista protegida (`protection.renditions`, reducida y con marca) en lugar
+  del JPG. Las galerías y revisiones de páginas **nuevas** llevan `protection.profiles.DEFAULT` («medium»; David,
+  17/12/2026). Las de antes, sin esa clave, siguen sin marca aunque se republiquen, hasta que el usuario les ponga
+  un perfil (`set_protection`); entonces, al publicar, cada archivo se sustituye en su sitio (mismo enlace y mismos
+  comentarios). La entrega final no se comparte por aquí: va sin marca (`delivery`).
 - `sync` refleja en la compartición un enlace que caducó (`shared` False, sin `link`): publicar lo vuelve a dar.
 - `stop` lo apunta como quitado.
 Si COLLABORATION falla, Flow sigue como antes.
@@ -43,16 +45,23 @@ def _links(drive=None):
 
 def new_share(doc: dict, kind: str, name: str) -> dict:
     s = _FS.new_share(doc, kind, name)
-    if kind == "gallery":
-        from protection import profiles as PP
-        s["protection"] = PP.DEFAULT
+    from protection import profiles as PP
+    s["protection"] = PP.DEFAULT
     return s
 
 
+def set_protection(s: dict, pid: str, drive=None) -> None:
+    """Perfil de una compartición («delivery» = sin marca). Se aplica al publicar la próxima vez."""
+    from protection import profiles as PP
+    if pid != NO_PROTECTION:
+        PP.get(pid, _cfg(drive))            # valida, también los perfiles propios (lanza si no existe)
+    s["protection"] = pid
+
+
 def protection_of(s: dict) -> str:
-    """Perfil que se aplica al subir: solo galerías; sin perfil = sin marca (las de antes)."""
+    """Perfil que se aplica al subir; sin perfil (las de antes) o «delivery» = sin marca."""
     p = s.get("protection") or ""
-    return p if s.get("kind") == "gallery" and p and p != NO_PROTECTION else ""
+    return p if p and p != NO_PROTECTION else ""
 
 
 def _protected_render(s: dict, render, drive):
