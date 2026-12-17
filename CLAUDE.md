@@ -140,6 +140,15 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   Ruta y «Seguir en ›» (P5, `shell_route.py`, sin Qt): `route(carpeta)` = módulos de `contexto.json["used"]` por
   la primera vez (claves de `SessionTabs`, `key_of`), para `SessionTabs.order`; `next_steps(actual, done, allowed)`
   = la tabla `NEXT` de siguientes pasos habituales, primero lo no usado. La cinta y su menú, la sesión de diseño.
+- `input_auto.py` — modo de entrada automático (Shell, por defecto «A» en `shell_bars.InputMode`): `AutoInput` mira
+  el dispositivo de cada evento (ratón, lápiz, táctil; sin el ratón que Windows sintetiza), cambia el modo al soltar,
+  nunca a mitad de un trazo, y necesita movimiento real para volver a Ratón (histéresis). Ratón/Lápiz/Táctil siguen
+  como fijos. Pruebas en `tests/test_input_auto.py`.
+- `shell_welcome*.py` — bienvenida al abrir PhootFlow (decisión de David: las tres pantallas aprobadas, A «¿Qué quieres
+  hacer hoy?», B pestaña compacta y C «Describe o suelta»; cada usuario elige la suya la primera vez, `welcome_style` en
+  QSettings, y la cambia después). `shell_welcome` (sin Qt: opciones, recientes, perfiles), `shell_welcome_ui` (las
+  tres vistas) y `shell_welcome_host` (enganche); «Bienvenida» en ⚙ › Pantalla al abrir. Pruebas en
+  `tests/test_shell_welcome.py`.
 - `theme.py` — QSS: interfaz negro azulado del logo (`#05070F`), lienzo neutro, chips y degradado magenta→violeta.
 - `icons.py` (iconos SVG propios, `icon(nombre)`) y `ui.py` (chips, `ComboChips` ligado a un QComboBox, `SideSheet` ⚙,
   `CommandPalette` Ctrl+K, `FlowLayout`). En Events los controles de siempre guardan el estado; los chips son su cara visible.
