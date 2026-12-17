@@ -253,6 +253,17 @@ class SessionTabs(QFrame):
         self._chips_box = QHBoxLayout()
         self._chips_box.setSpacing(3)
         sh.addLayout(self._chips_box)
+        self.follow = QToolButton()   # «Seguir en ›»: los siguientes pasos habituales (shell_route.next_steps)
+        self.follow.setObjectName("followBtn")
+        self.follow.setText("Seguir en ›")
+        self.follow.setToolTip("Lo que se suele hacer después con esta sesión")
+        self.follow.setCursor(Qt.PointingHandCursor)
+        self.follow.setPopupMode(QToolButton.InstantPopup)
+        self.follow.setStyleSheet("QToolButton#followBtn { border: 0; background: transparent; color: #8A90A2; "
+                                  "font-size: 11px; padding: 0 4px; } QToolButton#followBtn:hover { color: #FF6BB0; }"
+                                  " QToolButton#followBtn::menu-indicator { image: none; }")
+        self.follow.hide()
+        sh.addWidget(self.follow)
         h.addWidget(self.session)
         h.addSpacing(4)
         self._tabs_box = QHBoxLayout()
@@ -290,6 +301,7 @@ class SessionTabs(QFrame):
         self.tabs: dict[str, _DocTab] = {}
         self.order: list[str] = []   # recorrido: módulos en el orden en que se ha trabajado en la sesión
         self.current = ""
+        self.next_keys: list[str] = []
         self.set_session("")
 
     def set_session(self, name: str) -> None:
@@ -307,21 +319,47 @@ class SessionTabs(QFrame):
         self.chips.clear()
         self.order.clear()
 
+    def _add_chip(self, key: str) -> None:
+        if key not in self.order:
+            self.order.append(key)
+        if key in self.chips:
+            return
+        c = _Chip(key, self)
+        if self.chips:   # «›» entre los pasos del recorrido, como en la maqueta
+            sep = QLabel("›")
+            sep.setStyleSheet("color: #555B6E; font-size: 12px;")
+            self._chips_box.addWidget(sep)
+            c.sep = sep
+        self._chips_box.addWidget(c)
+        self.chips[key] = c
+        c.set_current(key == self.current)
+
+    def set_route(self, keys) -> None:
+        """La ruta guardada de la sesión (shell_route.route): sus módulos en chips, en el orden en que se usaron."""
+        for k in keys:
+            if k in NAMES:
+                self._add_chip(k)
+
+    def set_next(self, items) -> None:
+        """«Seguir en ›»: [(clave, nombre)…]; cada una emite `activated(clave)`. Sin nada, no se ve."""
+        from PySide6.QtWidgets import QMenu
+        m = QMenu(self.follow)
+        for key, label in items:
+            a = m.addAction(label, lambda k=key: self.activated.emit(k))
+            if key in BI.MODULES:
+                a.setIcon(BI.qicon(key, 16))
+        old = self.follow.menu()
+        self.follow.setMenu(m)
+        if old is not None:
+            old.deleteLater()
+        self.follow.setVisible(bool(items))
+        self.next_keys = [k for k, _ in items]
+
     def show_module(self, key: str, title: str = "") -> None:
         """Entrar en un módulo: entra en el recorrido; si tiene documento propio con nombre, su pestaña."""
         self.current = key
         if key in NAMES:
-            if key not in self.order:
-                self.order.append(key)
-            if key not in self.chips:
-                c = _Chip(key, self)
-                if self.chips:   # «›» entre los pasos del recorrido, como en la maqueta
-                    sep = QLabel("›")
-                    sep.setStyleSheet("color: #555B6E; font-size: 12px;")
-                    self._chips_box.addWidget(sep)
-                    c.sep = sep
-                self._chips_box.addWidget(c)
-                self.chips[key] = c
+            self._add_chip(key)
             if key in DOC_MODULES and key not in self.tabs:
                 t = _DocTab(key, self)
                 self._tabs_box.addWidget(t)

@@ -445,10 +445,45 @@ def on_switch(shell, env: str, ws) -> None:
         shell.tabs.show_module("")
         shell.ws_btn.setText("  " + SS.nice_name(ws))
         shell.ws_btn.setIcon(QIcon(SS.badge(ws, 18)))
+    _next_steps(shell, env)
+
+
+def _next_steps(shell, env: str) -> None:
+    """«Seguir en ›» desde el módulo o espacio actual (shell_route.next_steps), sin lo que la licencia no abre."""
+    import shell_route as SR
+    try:
+        import workspaces.gate as WG
+        ent = shell._entitlements()
+        allowed = (lambda k: k == "library" or WG.target_access(k, ent).ok)
+    except Exception:
+        allowed = None
+    keys = SR.next_steps(env, shell.tabs.order, allowed)
+    shell.tabs.set_next([(k, _step_name(k)) for k in keys])
+
+
+def _step_name(key: str) -> str:
+    if key == "library":
+        return "Library"
+    if key.startswith("ws:"):
+        import workspaces.registry as R
+        w = R.get(key)
+        return SS.nice_name(w) if w is not None else key[3:]
+    return SB.NAMES.get(key, key)
 
 
 def on_folder(shell, folder: str) -> None:
     folder = (folder or "").strip()
+    if getattr(shell, "_route_folder", None) != folder:   # sesión nueva: su ruta guardada (shell_route.route)
+        shell._route_folder = folder
+        import shell_route as SR
+        cur = shell.tabs.current
+        shell.tabs.reset()
+        shell.tabs.set_route(SR.route(folder))
+        if cur in SB.NAMES:
+            shell.tabs.show_module(cur, _doc_title(shell, cur))
+        env = getattr(shell, "env", "") or ""
+        if env:
+            _next_steps(shell, env)
     shell.tabs.set_session(os.path.basename(folder.rstrip("\\/")) if folder else "")
     shell.tabs.pill.setToolTip((folder + "\n" if folder else "") + "Elegir otra sesión (Ctrl+O)")
 
