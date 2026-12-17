@@ -990,10 +990,6 @@ class Main(QMainWindow):
         self.cloud_ui()
         self.busy(False)
         self.update_found.connect(self.on_update_found)
-        QShortcut(QKeySequence("P"), self, lambda: self.set_keep(True))
-        QShortcut(QKeySequence("X"), self, lambda: self.set_keep(False))
-        QShortcut(QKeySequence("F"), self, lambda: self.cur and self.set_fav(not self.cur.fav))
-        QShortcut(QKeySequence(Qt.Key_Space), self, lambda: self.cur and self.set_keep(not self.cur.keep))
         self.upd_timer = QTimer(self)
         self.upd_timer.timeout.connect(lambda: self.check_update(False))
         self.upd_timer.start(UPDATE_EVERY_MS)
@@ -1003,6 +999,8 @@ class Main(QMainWindow):
         self.faces_ready.connect(lambda: any(p.thumb and not p.error and not p.people for p in self.photos)
                                  and self.find_faces())
         QTimer.singleShot(800, self.load_models)
+        import events_actions
+        events_actions.attach(self)  # teclas, Ctrl+K y recetas desde el registro común (actions/events.py)
 
     # ---------------------------------------------------------- construcción
     def build_sidebar(self) -> QWidget:
@@ -1219,7 +1217,6 @@ class Main(QMainWindow):
         self.b_setup.setIcon(I.icon("wand", 16))
         self.b_setup.clicked.connect(lambda: self.open_setup())
         bv.addWidget(self.b_setup)
-        QShortcut(QKeySequence("Ctrl+Shift+E"), self, lambda: self.open_setup())
         v.addWidget(blk)
         blk, bv = UI.section("Look")
         bv.addWidget(UI.ComboChips(self.look_cb))
@@ -1255,7 +1252,6 @@ class Main(QMainWindow):
         b_set.clicked.connect(self.open_settings)
         fh.addWidget(b_set, 1)
         outer.addWidget(foot)
-        QShortcut(QKeySequence("Ctrl+,"), self, self.open_settings)
 
         # --- panel ⚙: lo que no se toca en cada sesión
         self.sheet = UI.SideSheet(self, "Ajustes de la sesión", 420)
@@ -1397,7 +1393,6 @@ class Main(QMainWindow):
         self.b_open.clicked.connect(lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(self.out_dir())))
         self.b_save = UI.icon_button("save", "Guardar el trabajo (Ctrl+S)", checkable=True)
         self.b_save.clicked.connect(lambda: (self.save_now(), self._save_hint()))
-        QShortcut(QKeySequence("Ctrl+S"), self, self.save_now)
         head.addWidget(self.b_save)
         head.addWidget(self.b_open)
         head.addWidget(self.b_prog)
@@ -1500,10 +1495,6 @@ class Main(QMainWindow):
         row.addWidget(self.cmp_bar)
         v.addLayout(row)
         v.addWidget(self.preview, 1)
-        QShortcut(QKeySequence("Y"), self, lambda: (self.preview.cmp.next_split(),
-                                                    self.set_compare(self.preview.cmp.mode)))
-        QShortcut(QKeySequence("Z"), self, lambda: self.preview.zoom.toggle(
-            None, self.preview._area(), self.preview.pm.size()) if self.preview.pm is not None else None)
         self.p_title = QLabel("")
         self.p_title.setObjectName("h1")
         self.p_info = QLabel("")
@@ -3156,12 +3147,8 @@ class Shell(QMainWindow):
         self._rights_timer.start()  # license.watch renueva el token; aquí se vuelven a aplicar los derechos
 
     def command_palette(self):
-        """Ctrl+K: todas las acciones a mano escribiendo lo que se quiere hacer."""
-        ev = self.events
-
-        def in_events(fn):
-            return lambda: self.switch(ENV_EVENTS) and fn()
-
+        """Ctrl+K: todas las acciones a mano escribiendo lo que se quiere hacer. Las de Events, Studio, Edits…
+        salen del registro común (`AB.palette_entries`)."""
         acts = [("events", "Ir a Events", "modulo sesiones automatico", lambda: self.switch(ENV_EVENTS)),
                 ("studio", "Ir a Studio", "modulo lightroom revelado", lambda: self.switch(ENV_STUDIO)),
                 ("edits", "Ir a Edits", "modulo retoque photoshop piel", lambda: self.switch(ENV_EDITS)),
@@ -3177,27 +3164,9 @@ class Shell(QMainWindow):
                 ("folder", "Abrir carpeta…", "sesion elegir", self.open_folder),
                 ("folder", "Abrir esta carpeta en…", "cambiar espacio entorno workspace donde trabajar "
                  "recomendado contexto", self.open_folder_elsewhere),
-                ("scan", "Analizar la sesión", "analisis empezar", in_events(lambda: ev.start_analyze(False))),
-                ("review", "Revisar una a una", "revision aprobar rechazar seguir", in_events(ev.open_review)),
-                ("export", "Exportar", "guardar jpg", in_events(ev.start_export)),
-                ("zap", "Procesar todo", "automatico desatendido", in_events(lambda: ev.start_analyze(True))),
-                ("open", "Abrir la carpeta de salida", "editadas resultado",
-                 lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(ev.out_dir()))),
-                ("wand", "¿Cómo editar esta sesión?", "panel tipo recorte retrato mejorar ia desenfoque bokeh lut "
-                 "color camara blanco negro descartes exportar perfil preconfiguracion", in_events(ev.open_setup)),
-                ("sliders", "Ajustes de la sesión", "configuracion grano exposicion calidad lightroom xmp zip nube",
-                 in_events(ev.open_settings)),
-                ("archive", "Recuperar sesión desde el ZIP", "originales raw descomprimir restaurar volver editar",
-                 in_events(ev.restore_session)),
-                ("bw", "Versión en blanco y negro (activar / desactivar)", "b/n byn bn", in_events(ev.c_bw.toggle)),
-                ("lut", "Importar LUT…", "cube color", in_events(ev.import_luts)),
-                ("vector", "Convertir la foto en vector…", "vectorizar ilustracion svg silueta album recuerdo "
-                 "grafico dibujo", in_events(ev.convert_to_vector)),
-                ("wand", "Aprender mi estilo…", "preset aprender", in_events(ev.learn_style)),
                 ("crop", "Recortar en Studio", "recorte encuadre", lambda: self.switch(ENV_STUDIO)
                  and self.studio.b_crop.setChecked(True)),
                 ("key", "Licencia", "clave activar", lambda: LIC.show_status(self)),
-                ("refresh", "Buscar actualizaciones", "actualizar version", in_events(lambda: ev.check_update(True))),
                 ("academy", "Academy: aprender una técnica…", "aprender tutorial curso guia academia ayuda "
                  "como se hace video", self.open_academy),
                 ("academy", "Academy: crear una receta…", "receta flujo de trabajo pasos workflow academia",

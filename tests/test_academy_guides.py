@@ -71,7 +71,7 @@ class Guides(unittest.TestCase):
         """Los nombres de menú y botón entre negritas que más se citan existen en el código."""
         src = ""
         for name in ("app.py", "review.py", "studio.py", "edits.py", "graphics.py", "vector.py",
-                     "vector_canvas.py", "session_setup_ui.py"):
+                     "vector_canvas.py", "session_setup_ui.py", os.path.join("actions", "events.py")):
             with open(os.path.join(ROOT, name), encoding="utf-8") as f:
                 src += f.read()
         for label in ("Abrir carpeta…", "¿Cómo editar esta sesión?", "Analizar", "Revisar", "Exportar",
