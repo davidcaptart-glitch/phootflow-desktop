@@ -260,6 +260,12 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   (`handlers`, `RecipeHistory`, `attach` en `StudioView.__init__`): Ctrl+K, recetas de Academy y «Hazlo por mí».
   Memoria al exportar (S12): `python tools/medir_exportar_studio.py --mp 12 26 --x2 3 6` (cada caso en su proceso,
   pico de Windows); ≈ 250 B por píxel de la foto al exportar ×1.
+  Corrección de lente (S4, `lens.py` sin Qt, `tests/test_studio_lens.py`): sección «Corrección de lente» antes de
+  Geometría; `LN.lens_stage` al principio de `render`, sobre el lineal de la foto entera (las zonas ampliadas se
+  corrigen antes de recortar, `StudioView._lens_full`). Viñeteo de la lente (`lens_vig` en EV hacia la esquina,
+  `lens_vig_mid`) y aberración cromática lateral (`ca_red`/`ca_blue`, rojo y azul reescalados desde el centro;
+  «Quitar la aberración cromática» = `lens_ca`, la mide `estimate_ca` por mínimos cuadrados en los bordes de fuera).
+  La distorsión sigue en Geometría. `propagate`: grupo «lens».
   Máscaras (`masks.py`): zonas en `m["parts"]` de cualquier tipo que suman, restan o intersecan (`build` combina,
   `build_one` una zona), `invert` por zona e `invert_all` para la máscara; color dentro de la máscara (HSL por
   colores, gradación por tonos, presencia y curva tonal); guías sobre el lienzo (`_paint_gizmo`: líneas de la lineal,

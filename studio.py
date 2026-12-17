@@ -968,7 +968,7 @@ class StudioView(QWidget):
                   ("palette", "Color", ["_color", "_splash", "_hsl", "Gradación de color"]),
                   ("detail", "Detalle", ["_ai", "Detalle", "Efectos", "_film", "_blur"]),
                   ("mask", "Máscaras", ["_masks"]),
-                  ("crop", "Recorte y geometría", ["_crop", "Geometría"])]
+                  ("crop", "Recorte y geometría", ["_crop", "Corrección de lente", "Geometría"])]
         self._tab_btns = []
         for i, (icon, name, secs) in enumerate(layout):
             bv = page(name)
@@ -1035,6 +1035,8 @@ class StudioView(QWidget):
                         self.curve_ed = CurveEditor()
                         self.curve_ed.changed.connect(self._set)
                         sec.lay.addWidget(self.curve_ed)
+                    if t == "Corrección de lente":  # S4 (lens.py)
+                        self._build_lens(sec)
                     sliders(sec, panels[t])
                     if t == "Geometría":  # «Upright» de perspective.py y aviso de proporciones (S3)
                         self._build_upright(sec)
@@ -2332,12 +2334,12 @@ class StudioView(QWidget):
             return None
         if self._full is None or self._full[0] != it.path:
             self._full = (it.path, E.load_linear(it.path, half=False, rebuild_highlights=True))
-        lin = self._full[1]
         s = copy.deepcopy(it.settings)
+        lin = self._lens_full(it.path, self._full[1], s)  # la lente se corrige en la foto entera (S4)
         c = (self._view_crop or [0.0, 0.0, 1.0, 1.0])
         box_rot = (c[0] + box[0] * (c[2] - c[0]), c[1] + box[1] * (c[3] - c[1]),
                    c[0] + box[2] * (c[2] - c[0]), c[1] + box[3] * (c[3] - c[1]))
-        flat = dict(s, angle=0, crop=[0.0, 0.0, 1.0, 1.0], **{k: SE.DEFAULTS[k] for k in SE.GEO_KEYS})
+        flat = dict(s, angle=0, crop=[0.0, 0.0, 1.0, 1.0], **{k: SE.DEFAULTS[k] for k in (*SE.GEO_KEYS, *SE.LN.KEYS)})
         if SE.geo_active(s):
             return SE.geo_region(lin, s, box_rot,
                                  lambda part: SE.render(part, flat, seed=hash(it.path) & 0xFFFF, key=it.path + "#zona",
@@ -2883,6 +2885,10 @@ class StudioView(QWidget):
         if hasattr(self, "curve_ed"):
             self.curve_ed.set_settings(s)
         self._geo_note()
+        if hasattr(self, "ca_cb"):
+            self.ca_cb.blockSignals(True)
+            self.ca_cb.setChecked(bool(s.get("lens_ca")))
+            self.ca_cb.blockSignals(False)
         if hasattr(self, "crop_angle"):
             self._sync_angle_rows(float(s.get("angle", 0) or 0))
         i = self.lut_cb.findData(s.get("lut") or None)
@@ -2919,6 +2925,48 @@ class StudioView(QWidget):
         self.request(draft=not final)
         self._save_timer.start(600)
         self.film.viewport().update()
+
+    # ---------------------------------------------------------- corrección de lente (S4, lens.py)
+    def _build_lens(self, sec):
+        self.ca_cb = QCheckBox("Quitar la aberración cromática")
+        self.ca_cb.setToolTip("Mide en los bordes de la foto cuánto se separan el rojo y el azul del verde y lo corrige")
+        self.ca_cb.toggled.connect(self.auto_ca)
+        sec.lay.addWidget(self.ca_cb)
+
+    def auto_ca(self, on: bool):
+        """«Quitar la aberración cromática»: la mide en la foto (lens.estimate_ca) y pone Rojo/cian y Azul/amarillo."""
+        if not self.cur or self.cur.path not in self._proxy:
+            return
+        st = self.cur.settings
+        if on:
+            import lens as LN
+            red, blue = LN.estimate_ca(self._proxy[self.cur.path][0])
+            why = (f"Aberración cromática: rojo {red:+d}, azul {blue:+d}." if red or blue
+                   else "No se ve aberración cromática en los bordes.")
+        else:
+            red, blue, why = 0, 0, "Aberración cromática sin corregir."
+        self._push_history("Quitar la aberración cromática" if on else "Aberración cromática")
+        st.update(lens_ca=bool(on), ca_red=red, ca_blue=blue)
+        for k, v in (("ca_red", red), ("ca_blue", blue)):
+            r = self.rows.get(k)
+            if r is not None:
+                r.blockSignals(True)
+                r.set_value(v)
+                r.blockSignals(False)
+        self._refresh_history()
+        self.status.setText(why)
+        self.request(draft=False)
+        self._save_timer.start(300)
+
+    def _lens_full(self, path, lin, s):
+        """La foto entera con la corrección de lente, para las zonas ampliadas (en caché por ajustes)."""
+        import lens as LN
+        if not LN.active(s):
+            return lin
+        key = (path, tuple(s.get(k, LN.DEFAULTS[k]) for k in LN.KEYS))
+        if getattr(self, "_lens_cache", (None,))[0] != key:
+            self._lens_cache = (key, LN.lens_stage(lin, s))
+        return self._lens_cache[1]
 
     # ---------------------------------------------------------- geometría: perspectiva (S3, perspective.py)
     def _build_upright(self, sec):

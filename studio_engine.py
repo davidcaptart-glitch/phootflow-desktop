@@ -19,6 +19,7 @@ import cv2
 import numpy as np
 
 import engine as E
+import lens as LN
 import luts as L
 import night_fx as NF
 import styles as S
@@ -56,6 +57,7 @@ PANELS: list[tuple[str, list[tuple[str, str, float, float, float, float]]]] = [
     ("Efectos", [
         ("vignette", "Viñeta", -100, 100, 1, 0), ("grain", "Grano", 0, 100, 1, 0),
     ]),
+    ("Corrección de lente", list(LN.CTRLS)),
     ("Geometría", [
         ("angle", "Enderezar", -45, 45, 0.1, 0),
         ("persp_v", "Vertical", -100, 100, 1, 0), ("persp_h", "Horizontal", -100, 100, 1, 0),
@@ -97,6 +99,7 @@ AI_CTRLS = [("ai_amount", "Intensidad", 0, 100, 1, 60)]
 AI_KEYS = ("ai", "ai_detail", "ai_faces", "ai_light", "ai_amount")
 # Grano orgánico y película/óptica (night_fx): sin tocarlos, el revelado es el de siempre
 DEFAULTS.update(NF.DEFAULTS)
+DEFAULTS.update(LN.DEFAULTS)
 DEFAULTS.update({"ai": False, "ai_detail": True, "ai_faces": True, "ai_light": False, "ai_amount": 60})
 
 
@@ -767,6 +770,8 @@ def render(lin: np.ndarray, s: dict, seed: int = 0, crop: bool = True, key: str 
     `is_display(ruta)`."""
     import masks as M
     s = dict(DEFAULTS, **s)
+    if LN.active(s):  # corrección de lente (S4): viñeteo y aberración cromática, sobre el lineal de la foto entera
+        lin = LN.lens_stage(lin, s)
     if NF.flash_active(s):  # flash simulado y recuperación de luces del sujeto (night_fx), sobre el lineal
         lin = NF.flash_stage(lin, s, key)
     ppl = float(ppl or max(lin.shape[:2]))

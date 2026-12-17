@@ -31,6 +31,7 @@ STUDIO_GROUPS: list[tuple[str, str, list[str], bool]] = [
     ("splash", "Color selectivo (un color se queda, el resto en B/N)",
      [k for k in SE.DEFAULTS if k.startswith("splash")], False),
     ("masks", "Máscaras (las de IA se recalculan en cada foto)", ["masks"], False),
+    ("lens", "Corrección de lente: viñeteo y aberración cromática", [*__import__("lens").KEYS, "lens_ca"], False),
     ("geometry", "Recorte, enderezado y perspectiva", ["crop", "crop_ratio", "angle", "persp_focal", *SE.GEO_KEYS],
      False),
 ]
