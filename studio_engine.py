@@ -1010,6 +1010,7 @@ def fit_ratio(crop, name, w: int, h: int) -> list:
 def export_events(ph: E.Photo, s: dict, st: E.Settings, out_dir: str, version: str = "") -> list[str]:
     """Exporta una foto retocada en Studio igual que Events: su recorte de Studio en «Entrega/Color» (o en
     «Blanco y negro» si en Studio es B/N), los demás formatos en «Formatos» y la versión B/N en «Entrega»."""
+    s = LN.ensure(dict(s), ph.path)          # perfil de lente de esta foto (S4)
     lin = E.load_linear(ph.path, half=False, rebuild_highlights=True)
     full = render(lin, s, seed=hash(os.path.basename(ph.path)) & 0xFFFF, crop=False, key=ph.path + "#full", ai=True,
                   display=is_display(ph.path))
@@ -1199,7 +1200,7 @@ def list_presets(cfg_dir: str) -> dict[str, dict]:
     return out
 
 
-PRESET_KEYS_EXCLUDED = {"crop", "crop_ratio", "angle", "persp_v", "persp_h", "persp_x", "persp_y", "persp_focal", "rating", "flag", "label", "client", "exposure", *AI_KEYS}
+PRESET_KEYS_EXCLUDED = {"crop", "crop_ratio", "angle", "persp_v", "persp_h", "persp_x", "persp_y", "persp_focal", "lens_prof_data", "rating", "flag", "label", "client", "exposure", *AI_KEYS}
 
 
 def _preset_file(cfg_dir: str, name: str) -> str:
@@ -1367,6 +1368,7 @@ def import_preset_file(cfg_dir: str, path: str) -> tuple[str, int]:
 def export(photo_path: str, s: dict, out_path: str, quality: int = 95, long_side: int | None = None,
            upscale: float = 1.0, progress=None) -> str:
     """Revela y guarda. `upscale` > 1 amplía con IA (Real-ESRGAN, fx_engine) para copias grandes."""
+    s = LN.ensure(dict(s), photo_path)       # perfil de lente de esta foto (S4)
     lin = E.load_linear(photo_path, half=False, rebuild_highlights=True)
     img = render(lin, s, seed=hash(os.path.basename(photo_path)) & 0xFFFF, key=photo_path + "#full", ai=True,
                  display=is_display(photo_path))

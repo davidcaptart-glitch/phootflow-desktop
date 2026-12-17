@@ -33,7 +33,8 @@ def _num(s: dict, k: str) -> float:
 
 
 def active(s: dict) -> bool:
-    return bool(_num(s, "lens_vig") or _num(s, "ca_red") or _num(s, "ca_blue"))
+    return bool(_num(s, "lens_vig") or _num(s, "ca_red") or _num(s, "ca_blue")
+                or (s.get("lens_prof") and isinstance(s.get("lens_prof_data"), dict)))
 
 
 def _radius(h: int, w: int, rows: slice | None = None) -> np.ndarray:
@@ -95,10 +96,12 @@ def chromatic(lin: np.ndarray, red: float, blue: float) -> np.ndarray:
 
 
 def lens_stage(lin: np.ndarray, s: dict) -> np.ndarray:
-    """Todo lo de la lente sobre el lineal de la foto entera (Studio: al principio de `render`)."""
+    """Todo lo de la lente sobre el lineal de la foto entera (Studio: al principio de `render`): el perfil y
+    después lo manual."""
     if not active(s):
         return lin
-    y = chromatic(lin, _num(s, "ca_red"), _num(s, "ca_blue"))
+    y = profile_stage(lin, s)            # perfil del objetivo (.lcp): viñeteo, distorsión y aberración medidos
+    y = chromatic(y, _num(s, "ca_red"), _num(s, "ca_blue"))
     return vignette(y, _num(s, "lens_vig"), _num(s, "lens_vig_mid"))
 
 
@@ -150,3 +153,375 @@ def estimate_ca(lin: np.ndarray, size: int = 1600) -> tuple[int, int]:
     weight = weight.astype(np.float32)
     # el paso se mide en la foto pequeña: la escala relativa es la misma a cualquier tamaño
     return int(round(_best_scale(r, g, weight))), int(round(_best_scale(b, g, weight)))
+
+
+# ------------------------------------------------------------------ perfiles de lente de Adobe (.lcp)
+# Los que instala el Adobe DNG Converter o Lightroom (como los DCP de dcp.py) y los que el usuario copie a
+# `%AppData%\PhootFlow\perfiles_lente`. No se incluye ninguna base de datos de lentes: solo se leen los instalados.
+# Modelo («Adobe Camera Model»): coordenadas normalizadas x = (u − cx)/fx con fx = FocalLengthX·máx(ancho, alto) y
+# cx = ImageXCenter·ancho; distorsión radial k1..k3 y tangencial; viñeteo 1 + a1·r² + a2·r⁴ + a3·r⁶; aberración =
+# rojo y azul reescalados (ScaleFactor y su radial) respecto a donde cae el verde. Sin FocalLengthX, la focal de la
+# toma sobre 35 mm equivalentes (como RawTherapee).
+import json
+import os
+import re
+import xml.etree.ElementTree as ET
+
+LCP_EXT = ".lcp"
+PROFILE_CTRLS = [("lens_prof_dist", "Distorsión del perfil", 0, 200, 1, 100),
+                 ("lens_prof_vig", "Viñeteo del perfil", 0, 200, 1, 100)]
+CTRLS += PROFILE_CTRLS
+KEYS = KEYS + ("lens_prof", "lens_prof_dist", "lens_prof_vig", "lens_prof_data")
+DEFAULTS.update({"lens_prof": False, "lens_prof_dist": 100, "lens_prof_vig": 100, "lens_prof_data": None})
+_ST = "{http://ns.adobe.com/photoshop/1.0/camera-profile}"
+_RDF = "{http://www.w3.org/1999/02/22-rdf-syntax-ns#}"
+_HEAD = re.compile(r'stCamera:(Make|Model|Lens|LensPrettyName|CameraRawProfile)(?:="([^"]*)"|>([^<]*)<)')
+_INDEX: dict = {}
+
+
+def lcp_dirs() -> list[str]:
+    pd = os.environ.get("ProgramData", r"C:\ProgramData")
+    ad = os.environ.get("APPDATA", os.path.expanduser("~"))
+    return [os.path.join(pd, "Adobe", "CameraRaw", "LensProfiles", "1.0"),
+            os.path.join(ad, "Adobe", "CameraRaw", "LensProfiles", "1.0"),
+            os.path.join(ad, "PhootFlow", "perfiles_lente")]
+
+
+def _norm(t: str) -> str:
+    return re.sub(r"[^a-z0-9.]+", "", (t or "").lower().replace("f/", "f"))
+
+
+def _head(path: str) -> dict | None:
+    try:
+        with open(path, "rb") as f:
+            txt = f.read(6000).decode("utf-8", "replace")
+    except OSError:
+        return None
+    d = {}
+    for k, a, b in _HEAD.findall(txt):
+        d.setdefault(k, (a or b).strip())
+    if not d:
+        return None
+    return {"make": d.get("Make", ""), "model": d.get("Model", ""), "lens": d.get("Lens", ""),
+            "pretty": d.get("LensPrettyName", ""), "raw": d.get("CameraRawProfile", "True").lower() == "true"}
+
+
+def index(dirs: list[str] | None = None, cache: str | None = None) -> list[dict]:
+    """Todos los perfiles instalados: [{path, make, model, lens, pretty, raw}]. Solo se lee el principio de cada
+    archivo; con `cache` (JSON) se recuerda por ruta, fecha y tamaño."""
+    dirs = lcp_dirs() if dirs is None else dirs
+    old = {}
+    if cache and os.path.exists(cache):
+        try:
+            with open(cache, encoding="utf-8") as f:
+                old = json.load(f)
+        except (OSError, ValueError):
+            old = {}
+    out, new = [], {}
+    for d in dirs:
+        for root, _dirs, files in os.walk(d):
+            for n in files:
+                if not n.lower().endswith(LCP_EXT):
+                    continue
+                p = os.path.join(root, n)
+                try:
+                    st = os.stat(p)
+                except OSError:
+                    continue
+                sig = [int(st.st_mtime), st.st_size]
+                e = old.get(p)
+                h = e[1] if e and e[0] == sig else _head(p)
+                if h:
+                    new[p] = [sig, h]
+                    out.append(dict(h, path=p))
+    if cache and new != old:
+        try:
+            os.makedirs(os.path.dirname(cache), exist_ok=True)
+            with open(cache, "w", encoding="utf-8") as f:
+                json.dump(new, f)
+        except OSError:
+            pass
+    return out
+
+
+def find(entries: list[dict], make: str, model: str, lens: str, raw: bool = True) -> dict | None:
+    """El perfil del objetivo `lens` (nombre EXIF LensModel); mejor el de esta cámara y el de RAW si es RAW."""
+    nl = _norm(lens)
+    if not nl:
+        return None
+    best, score = None, 0
+    for e in entries:
+        s = 0
+        if _norm(e["lens"]) == nl:
+            s = 100
+        elif nl and (_norm(e["pretty"]).endswith(nl) or nl.endswith(_norm(e["lens"]) or "\0")):
+            s = 60
+        if not s:
+            continue
+        if make and _norm(e["make"]) and _norm(make).startswith(_norm(e["make"])[:4]):
+            s += 10
+        if model and _norm(e["model"]) == _norm(model):
+            s += 5
+        if e["raw"] == raw:
+            s += 20
+        if s > score:
+            best, score = e, s
+    return best
+
+
+def _props(el) -> dict:
+    """Propiedades stCamera de un elemento en cualquiera de las tres formas del RDF (atributos, hijos con texto,
+    rdf:Description anidado); los modelos (PerspectiveModel…) quedan como dicts anidados."""
+    d = {k[len(_ST):]: v for k, v in el.attrib.items() if k.startswith(_ST)}
+    for ch in el:
+        if ch.tag == _RDF + "Description":
+            d.update(_props(ch))
+        elif ch.tag.startswith(_ST):
+            name = ch.tag[len(_ST):]
+            if name.endswith("Model"):
+                d[name] = _props(ch)
+            elif len(ch) == 0:
+                d[name] = (ch.text or "").strip()
+    return d
+
+
+def _f(d: dict, k: str, default=None):
+    try:
+        return float(d[k])
+    except (KeyError, TypeError, ValueError):
+        return default
+
+
+def parse(path: str) -> list[dict]:
+    """Las tomas medidas del perfil: [{focal, aperture, dist, raw, persp, vig, green, red, blue}]."""
+    with open(path, "rb") as f:
+        data = f.read()
+    if b"<!ENTITY" in data or b"<!DOCTYPE" in data:
+        raise ValueError("perfil de lente no válido")
+    root = ET.fromstring(data)
+    out = []
+    for li in root.iter(_RDF + "li"):
+        d = _props(li)
+        pm = d.get("PerspectiveModel")
+        if not isinstance(pm, dict):
+            continue
+        out.append({"focal": _f(d, "FocalLength"), "aperture": _f(d, "ApertureValue"),
+                    "dist": _f(d, "FocusDistance"), "crop": _f(d, "SensorFormatFactor", 1.0),
+                    "raw": str(d.get("CameraRawProfile", "True")).lower() == "true",
+                    "name": d.get("LensPrettyName") or d.get("Lens") or "",
+                    "persp": pm, "vig": pm.get("VignetteModel"), "green": pm.get("ChromaticGreenModel"),
+                    "red": pm.get("ChromaticRedGreenModel"), "blue": pm.get("ChromaticBlueGreenModel")})
+    return out
+
+
+def _model(m: dict | None, focal: float, crop: float, kind: str) -> list | None:
+    """Un modelo del perfil como lista de números (para interpolar): [fx, fy, cx, cy, k1, k2, k3, t1, t2, escala]."""
+    if not isinstance(m, dict):
+        return None
+    f0 = (focal or 35.0) * (crop or 1.0) / 35.0                 # sin FocalLengthX: focal en 35 mm / 35
+    fx = _f(m, "FocalLengthX", f0)
+    p = "VignetteModelParam" if kind == "vig" else "RadialDistortParam"
+    return [fx, _f(m, "FocalLengthY", fx), _f(m, "ImageXCenter", 0.5), _f(m, "ImageYCenter", 0.5),
+            _f(m, p + "1", 0.0), _f(m, p + "2", 0.0), _f(m, p + "3", 0.0),
+            _f(m, "TangentialDistortParam1", 0.0), _f(m, "TangentialDistortParam2", 0.0),
+            _f(m, "ScaleFactor", 1.0)]
+
+
+def _pick(entries: list[dict], focal: float, aperture: float, need: str) -> list | None:
+    """El modelo `need` a esta focal y diafragma: entre las dos focales medidas más cercanas (lineal en la focal),
+    y en cada una la toma de diafragma más parecido y la de enfoque más lejano."""
+    have = [e for e in entries if e.get(need)]
+    if not have:
+        return None
+    fs = sorted({e["focal"] or 0.0 for e in have})
+    f = focal or fs[len(fs) // 2]
+    lo = max([x for x in fs if x <= f], default=fs[0])
+    hi = min([x for x in fs if x >= f], default=fs[-1])
+
+    def at(fl):
+        c = [e for e in have if (e["focal"] or 0.0) == fl]
+        av = 2 * math.log2(aperture) if aperture else None   # ApertureValue (APEX) del número f
+        c.sort(key=lambda e: (abs((e["aperture"] or 0) - av) if av is not None and need == "vig" else 0,
+                              -(e["dist"] or 0)))
+        return _model(c[0][need], fl, c[0]["crop"], need)
+    a, b = at(lo), at(hi)
+    if hi == lo or a is None or b is None:
+        return a or b
+    t = (f - lo) / (hi - lo)
+    return [x + (y - x) * t for x, y in zip(a, b)]
+
+
+def resolve(path: str, focal: float, fnumber: float, raw: bool = True) -> dict | None:
+    """Los modelos del perfil `path` para una toma (focal en mm, número f): lo que guarda Studio en
+    `lens_prof_data`."""
+    entries = parse(path)
+    same = [e for e in entries if e["raw"] == raw] or entries
+    if not same:
+        return None
+    data = {"profile": os.path.basename(path), "name": same[0]["name"], "focal": focal, "fnumber": fnumber}
+    for k in ("persp", "vig", "green", "red", "blue"):
+        data[k] = _pick(same, focal, fnumber, k)
+    return data if data["persp"] or data["vig"] else None
+
+
+def _num_meta(v) -> float:
+    try:
+        while isinstance(v, (list, tuple)):      # exifread: [Ratio], a veces [(18.0,)]
+            v = v[0] if v else 0
+        if hasattr(v, "num") and hasattr(v, "den"):
+            return v.num / v.den if v.den else 0.0
+        s = str(v)
+        if "/" in s:
+            a, b = s.split("/")
+            return float(a) / float(b)
+        return float(s)
+    except (TypeError, ValueError, ZeroDivisionError):
+        return 0.0
+
+
+def profile_for_photo(photo_path: str, cache: str | None = None) -> tuple[dict | None, str]:
+    """(datos del perfil, por qué) para la foto: objetivo, focal y diafragma de sus EXIF."""
+    import engine as E
+    ph = E.Photo(path=photo_path, name=os.path.basename(photo_path))
+    E.read_meta(ph)
+    m = ph.meta
+    lens = str(m.get("lens") or "").strip()
+    if not lens:
+        return None, "La foto no dice qué objetivo se usó."
+    entries = _INDEX.get("entries")
+    if entries is None:
+        entries = _INDEX["entries"] = index(cache=cache)
+    hit = find(entries, str(m.get("make") or ""), str(m.get("model") or ""), lens, E.is_raw(photo_path))
+    if hit is None:
+        why = ("No hay perfiles de lente instalados (los instala el Adobe DNG Converter)." if not entries
+               else f"No hay perfil instalado para «{lens}».")
+        return None, why
+    try:
+        data = resolve(hit["path"], _num_meta(m.get("focal")), _num_meta(m.get("fnumber")),
+                       E.is_raw(photo_path))
+    except (OSError, ValueError, ET.ParseError):
+        return None, "El perfil de lente no se puede leer."
+    if data is None:
+        return None, f"El perfil de «{lens}» no trae correcciones."
+    data["for"] = os.path.basename(photo_path)
+    return data, f"Perfil: {data['name'] or hit['pretty']}."
+
+
+# ------------------------------------------------------------------ aplicar un perfil
+def _coords(m: list, w: int, h: int):
+    D = max(w, h)
+    return m[0] * D, m[1] * D, m[2] * w, m[3] * h
+
+
+def _dist_fn(m: list, w: int, h: int, amount: float = 1.0):
+    """(x, y) de la foto corregida -> (x, y) en la foto tal cual (Adobe Camera Model)."""
+    fx, fy, cx, cy = _coords(m, w, h)
+    k1, k2, k3, t1, t2 = (v * amount for v in m[4:9])
+
+    def f(x, y):
+        xd, yd = (x - cx) / fx, (y - cy) / fy
+        r2 = xd * xd + yd * yd
+        c = ((k3 * r2 + k2) * r2 + k1) * r2 + 1 + 2 * (t1 * yd + t2 * xd)
+        return (xd * c + t2 * r2) * fx + cx, (yd * c + t1 * r2) * fy + cy
+    return f
+
+
+def _ca_fn(m: list, w: int, h: int, amount: float = 1.0):
+    """Dónde leer un canal (rojo o azul) a partir de dónde se lee el verde."""
+    fx, fy, cx, cy = _coords(m, w, h)
+    k1, k2, k3 = (v * amount for v in m[4:7])
+    sc = 1 + (m[9] - 1) * amount
+
+    def f(x, y):
+        xd, yd = (x - cx) / fx, (y - cy) / fy
+        r2 = xd * xd + yd * yd
+        c = sc * (((k3 * r2 + k2) * r2 + k1) * r2 + 1)
+        return xd * c * fx + cx, yd * c * fy + cy
+    return f
+
+
+def _fill_zoom(dist, w: int, h: int) -> float:
+    """Zoom ≤ 1,5 que deja la foto corregida sin bordes vacíos (el mayor que cabe)."""
+    t = np.linspace(0, 1, 33)
+    bx = np.r_[t * (w - 1), t * (w - 1), np.zeros(33), np.full(33, w - 1.0)]
+    by = np.r_[np.zeros(33), np.full(33, h - 1.0), t * (h - 1), t * (h - 1)]
+    cx, cy = (w - 1) / 2, (h - 1) / 2
+
+    def inside(z):
+        x, y = dist(cx + (bx - cx) * z, cy + (by - cy) * z)
+        return bool((x >= -0.5).all() and (x <= w - 0.5).all() and (y >= -0.5).all() and (y <= h - 0.5).all())
+    lo, hi = 0.3, 1.5
+    if inside(hi):
+        return hi
+    for _ in range(30):
+        mid = (lo + hi) / 2
+        lo, hi = (mid, hi) if inside(mid) else (lo, mid)
+    return lo
+
+
+def profile_vignette(lin: np.ndarray, m: list, amount: float = 1.0) -> np.ndarray:
+    h, w = lin.shape[:2]
+    fx, fy, cx, cy = _coords(m, w, h)
+    a1, a2, a3 = m[4:7]
+    out = np.empty_like(lin, dtype=np.float32)
+    xs = ((np.arange(w, dtype=np.float32) - cx) / fx) ** 2
+    for a in range(0, h, 512):
+        b = min(h, a + 512)
+        r2 = ((np.arange(a, b, dtype=np.float32) - cy) / fy)[:, None] ** 2 + xs[None, :]
+        v = 1 + r2 * (a1 + r2 * (a2 + r2 * a3))
+        g = np.exp(-np.log(np.clip(v, 0.05, None)) * amount).astype(np.float32)   # 1/v elevado a la cantidad
+        out[a:b] = lin[a:b] * g[..., None]
+    return out
+
+
+def profile_geometry(lin: np.ndarray, data: dict, amount: float = 1.0, ca: bool = True) -> np.ndarray:
+    """Distorsión (con el zoom que la deja sin bordes vacíos) y aberración cromática del perfil, por franjas."""
+    h, w = lin.shape[:2]
+    persp = data.get("persp")
+    dist = _dist_fn(persp, w, h, amount) if persp and amount else (lambda x, y: (x, y))
+    z = _fill_zoom(dist, w, h) if persp and amount else 1.0
+    red = _ca_fn(data["red"], w, h) if ca and data.get("red") else None
+    blue = _ca_fn(data["blue"], w, h) if ca and data.get("blue") else None
+    src = np.ascontiguousarray(lin, np.float32)
+    out = np.empty((h, w, lin.shape[2]), np.float32)
+    cx, cy = (w - 1) / 2, (h - 1) / 2
+    xs = np.arange(w, dtype=np.float32)
+    for a in range(0, h, 256):
+        b = min(h, a + 256)
+        xx, yy = np.meshgrid(cx + (xs - cx) * z, cy + (np.arange(a, b, dtype=np.float32) - cy) * z)
+        mx, my = dist(xx, yy)
+        mx, my = mx.astype(np.float32), my.astype(np.float32)
+        out[a:b] = cv2.remap(src, mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE).reshape(b - a, w, -1)
+        for ch, fn in ((0, red), (2, blue)):
+            if fn is not None:
+                rx, ry = fn(mx, my)
+                out[a:b, :, ch] = cv2.remap(src[..., ch], rx.astype(np.float32), ry.astype(np.float32),
+                                            cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+    return out
+
+
+def profile_stage(lin: np.ndarray, s: dict) -> np.ndarray:
+    data = s.get("lens_prof_data")
+    if not s.get("lens_prof") or not isinstance(data, dict):
+        return lin
+    vig = _num(s, "lens_prof_vig") / 100.0
+    dist = _num(s, "lens_prof_dist") / 100.0
+    if data.get("vig") and vig:
+        lin = profile_vignette(lin, data["vig"], vig)
+    if (data.get("persp") and dist) or data.get("red") or data.get("blue"):
+        lin = profile_geometry(lin, data, dist)
+    return lin
+
+
+def ensure(s: dict, photo_path: str) -> dict:
+    """Con «Usar el perfil del objetivo», los datos del perfil son los de esta foto (los ajustes pueden venir de otra
+    foto copiados o propagados). Devuelve `s` (cambiado en su sitio)."""
+    if s.get("lens_prof"):
+        data = s.get("lens_prof_data")
+        if not isinstance(data, dict) or data.get("for") != os.path.basename(photo_path):
+            s["lens_prof_data"] = profile_for_photo(photo_path, default_cache())[0]
+    return s
+
+
+def default_cache() -> str:
+    return os.path.join(os.environ.get("APPDATA", os.path.expanduser("~")), "PhootFlow", "lentes_lcp.json")

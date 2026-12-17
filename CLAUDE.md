@@ -266,6 +266,15 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   `lens_vig_mid`) y aberración cromática lateral (`ca_red`/`ca_blue`, rojo y azul reescalados desde el centro;
   «Quitar la aberración cromática» = `lens_ca`, la mide `estimate_ca` por mínimos cuadrados en los bordes de fuera).
   La distorsión sigue en Geometría. `propagate`: grupo «lens».
+  Perfiles de lente de Adobe (`tests/test_studio_lcp.py`): solo los .lcp **instalados** (`LN.lcp_dirs`: los del
+  DNG Converter en `%ProgramData%\Adobe\CameraRaw\LensProfiles`, los del usuario y `%AppData%\PhootFlow\
+  perfiles_lente`; ninguna base de datos de terceros). `index` (cabeceras, caché `lentes_lcp.json`), `find` por el
+  LensModel de los EXIF (mejor el de la cámara y el de RAW o JPEG según la foto), `parse` (las tres formas del RDF),
+  `resolve` = modelos a la focal (lineal entre las dos medidas) y al diafragma más parecido (ApertureValue en APEX).
+  «Usar el perfil del objetivo» guarda `lens_prof` + `lens_prof_data` (con `for` = la foto; `LN.ensure` lo rehace
+  si los ajustes vienen de otra foto, también al exportar; fuera de los presets) y Distorsión/Viñeteo del perfil
+  (`lens_prof_dist`/`lens_prof_vig`, 0..200). `profile_stage`: viñeteo, distorsión con el zoom que no deja bordes
+  vacíos (`_fill_zoom`) y aberración del perfil, antes de lo manual.
   Máscaras (`masks.py`): zonas en `m["parts"]` de cualquier tipo que suman, restan o intersecan (`build` combina,
   `build_one` una zona), `invert` por zona e `invert_all` para la máscara; color dentro de la máscara (HSL por
   colores, gradación por tonos, presencia y curva tonal); guías sobre el lienzo (`_paint_gizmo`: líneas de la lineal,

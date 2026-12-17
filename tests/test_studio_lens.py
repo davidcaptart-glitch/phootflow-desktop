@@ -112,6 +112,10 @@ class Ventana(unittest.TestCase):
             self.assertEqual(v.rows["ca_red"].value(), st["ca_red"])
             v.undo()
             self.assertEqual(v.cur.settings["ca_red"], 0)
+            v.prof_cb.setChecked(True)                    # sin datos del objetivo: lo dice y no corrige nada
+            self.assertTrue(v.cur.settings["lens_prof"])
+            self.assertIsNone(v.cur.settings["lens_prof_data"])
+            self.assertIn("objetivo", v.prof_note.text())
             t0 = time.time()
             while time.time() - t0 < 1.5:
                 app.processEvents()

@@ -2885,6 +2885,16 @@ class StudioView(QWidget):
         if hasattr(self, "curve_ed"):
             self.curve_ed.set_settings(s)
         self._geo_note()
+        if hasattr(self, "prof_cb"):
+            import lens as LN
+            had = s.get("lens_prof_data")
+            LN.ensure(s, self.cur.path)  # ajustes copiados de otra foto: el perfil a la focal de esta
+            self.prof_cb.blockSignals(True)
+            self.prof_cb.setChecked(bool(s.get("lens_prof")))
+            self.prof_cb.blockSignals(False)
+            self._lens_note("" if s.get("lens_prof_data") or not s.get("lens_prof") else "Sin perfil para esta foto.")
+            if had is not s.get("lens_prof_data"):
+                self._save_timer.start(600)
         if hasattr(self, "ca_cb"):
             self.ca_cb.blockSignals(True)
             self.ca_cb.setChecked(bool(s.get("lens_ca")))
@@ -2928,10 +2938,51 @@ class StudioView(QWidget):
 
     # ---------------------------------------------------------- corrección de lente (S4, lens.py)
     def _build_lens(self, sec):
+        self.prof_cb = QCheckBox("Usar el perfil del objetivo")
+        self.prof_cb.setToolTip("Perfiles de lente de Adobe que ya tengas instalados (los pone el Adobe DNG "
+                                "Converter): distorsión, viñeteo y aberración medidos para tu objetivo")
+        self.prof_cb.toggled.connect(self.use_lens_profile)
+        sec.lay.addWidget(self.prof_cb)
+        self.prof_note = QLabel("")
+        self.prof_note.setObjectName("muted")
+        self.prof_note.setWordWrap(True)
+        self.prof_note.hide()
+        sec.lay.addWidget(self.prof_note)
         self.ca_cb = QCheckBox("Quitar la aberración cromática")
         self.ca_cb.setToolTip("Mide en los bordes de la foto cuánto se separan el rojo y el azul del verde y lo corrige")
         self.ca_cb.toggled.connect(self.auto_ca)
         sec.lay.addWidget(self.ca_cb)
+
+    def use_lens_profile(self, on: bool):
+        """«Usar el perfil del objetivo»: busca el .lcp del objetivo de la foto y guarda sus datos a esta focal."""
+        if not self.cur:
+            return
+        import lens as LN
+        st = self.cur.settings
+        self._push_history("Perfil del objetivo" if on else "Sin perfil del objetivo")
+        st["lens_prof"] = bool(on)
+        st["lens_prof_data"] = None
+        why = ""
+        if on:
+            self.status.setText("Buscando el perfil del objetivo…")
+            QApplication.processEvents()
+            st["lens_prof_data"], why = LN.profile_for_photo(self.cur.path, LN.default_cache())
+        self._lens_note(why)
+        self._refresh_history()
+        self.status.setText(why or "Sin perfil del objetivo.")
+        self.request(draft=False)
+        self._save_timer.start(300)
+
+    def _lens_note(self, why: str = ""):
+        if not hasattr(self, "prof_note"):
+            return
+        st = self.cur.settings if self.cur else {}
+        data = st.get("lens_prof_data")
+        if st.get("lens_prof") and isinstance(data, dict):
+            parts = [p for k, p in (("persp", "distorsión"), ("vig", "viñeteo"), ("red", "aberración")) if data.get(k)]
+            why = f"{data.get('name') or data.get('profile')}: {', '.join(parts)}."
+        self.prof_note.setText(why if st.get("lens_prof") else "")
+        self.prof_note.setVisible(bool(st.get("lens_prof") and why))
 
     def auto_ca(self, on: bool):
         """«Quitar la aberración cromática»: la mide en la foto (lens.estimate_ca) y pone Rojo/cian y Azul/amarillo."""
@@ -2963,7 +3014,8 @@ class StudioView(QWidget):
         import lens as LN
         if not LN.active(s):
             return lin
-        key = (path, tuple(s.get(k, LN.DEFAULTS[k]) for k in LN.KEYS))
+        import json
+        key = (path, json.dumps([s.get(k, LN.DEFAULTS.get(k)) for k in LN.KEYS], sort_keys=True, default=str))
         if getattr(self, "_lens_cache", (None,))[0] != key:
             self._lens_cache = (key, LN.lens_stage(lin, s))
         return self._lens_cache[1]
