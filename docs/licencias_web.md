@@ -8,7 +8,7 @@ Parte de: `LICENCIAS.md`, `license.py`, `derechos.py`/`derechos.ts`, `entitlemen
 migraciones 001–003, `docs/modelo_comercial.md` (§4 Stripe, §7 organizaciones y asientos), las decisiones D-03,
 D-04, D-17, D-18 y D-22…D-48 (`docs/PHOOTFLOW_ARCHITECTURE_DECISIONS.md`), IDENTITY
 (`../PhootFlow Capture Live/docs/15_*.md`: ID-04 cuenta ≠ licencia, ID-07 inicio de sesión del escritorio, ID-12
-correo, ID-13 CAPTCHA, ID-14 migraciones) y `docs/PHOOTFLOW_ESCALA.md` (siete reglas; R-20, R-22…R-25).
+correo, ID-13 CAPTCHA, ID-14 migraciones) y `docs/PHOOTFLOW_ESCALA.md` (siete reglas; R-20…R-25 en §5.4; ES-06, ES-08 y ES-22 aprobadas).
 
 ---
 
@@ -32,8 +32,9 @@ correo, ID-13 CAPTCHA, ID-14 migraciones) y `docs/PHOOTFLOW_ESCALA.md` (siete re
 6. **Las licencias de hoy siguen valiendo para siempre** con su clave, y se pueden añadir a una cuenta (§9).
 7. **Coste fijo ≈ 0 € en la etapa 0** (tu condición): el Supabase Free de hoy, las webs en Cloudflare gratis,
    Paddle solo cobra por venta y el backoffice es una web estática más. Los riesgos del plan gratis (pausa, sin
-   copias) se cubren con el aviso que ya existe, una reconciliación diaria con Paddle y una copia diaria. El salto a
-   Supabase Pro (25 $/mes) no reescribe nada; §7.2 dice en qué cifra darlo.
+   copias) se cubren con el aviso que ya existe, una reconciliación diaria con Paddle y una copia diaria. Según
+   **ES-22** (aprobada), se pasa a Supabase Pro (25 $/mes) **con el primer cliente que paga**, antes del primer
+   invitado de fuera o al 80 % de una cuota gratuita; el salto no reescribe nada (§7.2).
 8. Te quedan **las decisiones de §11** (proveedor, precios, gracia, prueba gratuita, licencias de amigos…).
 
 ---
@@ -343,6 +344,20 @@ Todas idempotentes, con su `_down.sql`, sin tocar la 003, aplicadas solo con el 
 pruebas del webhook: un falso proveedor que firma eventos, repetidos y desordenados, sobre Postgres local (o el
 falso PostgREST de `tests/test_admin_comercial.py`).
 
+### 5.4 Correcciones del estudio de escala (R-20…R-25, `docs/PHOOTFLOW_ESCALA.md` §5)
+
+| # | Qué decía el estudio | Cómo queda aquí |
+|---|---|---|
+| R-20 | Asignar un asiento comprobando y luego insertando deja pasar dos a la vez | Función SQL `asiento_asignar(contratacion, usuario, por, motivo)` en la 009: `select … for update` de la contratación, cuenta las asignaciones vivas e inserta **en la misma transacción**; si no queda, `sin_asientos`. Igual para bajar `quantity` (§5.2): la misma función bloquea antes de comprobar. Ni `tienda` ni `admin` insertan asignaciones directamente |
+| R-21 | Cuotas de almacenamiento | **No aplica**: regla 0 (PhootFlow no aloja archivos de clientes); LICENSING no tiene cuotas de bytes |
+| R-22 | El webhook puede llegar repetido y desordenado | `pagos_eventos (id primary key)` con el id del evento del proveedor (`event_id` de Paddle o `evt_…` de Stripe: tabla genérica, no `stripe_eventos`); el estado se **pide al proveedor** y se aplica solo si su `updated_at`/`occurred_at` es posterior a `suscripciones.actualizada_proveedor`, nunca por orden de llegada (§5.1, puntos 2–3). Más `reconciliar` diario (punto 7) |
+| R-23 | Alta de equipo en llamadas separadas: dos PCs a la vez pasan `max_equipos` | Función SQL `licencia_equipo(licencia, huella, nombre, version, usuario)` en la 005: bloquea la licencia (o, con cuenta, la persona), cuenta e inserta o actualiza en una transacción; `licencias` la llama por `rpc` en los dos caminos (clave y cuenta). «Liberar» (web, backoffice) usa el mismo bloqueo |
+| R-24 | Sin límite de peticiones: se pueden probar claves sin freno | Tabla `limites_peticion (clave_hmac, ventana, n)` en la 005: HMAC-SHA256 de la IP con un secreto de la función (nunca la IP en claro), ventana de 1 h; más de 20 claves que no existen desde la misma IP → 429 `demasiadas` durante la ventana. Se aplica a la acción con clave, a `vincular` y a la consulta de la pantalla «Listo» de `tienda`. Respuesta igual para «no existe» y «limitado» tras el corte. Las filas viejas las borra la misma función (sin tareas aparte) |
+| R-25 | La clave de firma vive en `ajustes` y se crea en la primera petición | Escrito en §3 y §7.2: LICENSING e IDENTITY **solo en el proyecto central**; ninguna celda tiene `ajustes` ni firma. **La tabla `ajustes` no se toca**: ninguna migración de este documento la lee, la cambia ni la copia; la copia de seguridad de la clave la guarda David a mano (ES-22, §7.1) |
+
+Y una más del mismo estudio: el 409 `limite_equipos` de hoy devuelve los **nombres de los otros PCs** a quien
+presenta la clave. Con la web, ese detalle va a «Mis equipos» (con sesión) y el 409 solo dice cuántos hay.
+
 ---
 
 ## 6. Inicio de sesión con cuenta en el escritorio
@@ -450,6 +465,9 @@ Si una cuota se pasa en Free, hay un aviso y un plazo de gracia. Después, Supab
 la base de datos a solo lectura o contestar 402
 (https://supabase.com/docs/guides/platform/billing-faq).
 
+La etapa 0 en Free cubre **lo de hoy** (licencias por clave, amigos y legado) y **todas las pruebas sin dinero
+real** (L2–L4). Con el primer cobro real se pasa a Pro (ES-22, §7.2): los riesgos de abajo dejan de ser de la venta.
+
 Riesgos de la etapa 0 y cómo se cubren sin pagar:
 
 1. **Pausa por inactividad** (una semana sin actividad,
@@ -466,7 +484,12 @@ Riesgos de la etapa 0 y cómo se cubren sin pagar:
    - Las suscripciones se pueden rehacer desde Paddle con `reconciliar`.
    - Las licencias, los equipos y las cortesías no, así que se propone una **copia diaria** con `pg_dump`, cifrada,
      desde un flujo de GitHub Actions a un repositorio privado o a la nube de David. Necesita la contraseña de la
-     base de datos como secreto de GitHub. Esa credencial la pone David, si lo aprueba (§11).
+     base de datos como secreto de GitHub. Esa credencial la pone David, si lo aprueba (§11). Es la «exportación
+     periódica de las tablas de licencias» de ES-22.
+   - **Clave de firma:** ES-22 pide además una copia de la clave de firma **fuera de Supabase, guardada por David**
+     (en su gestor de contraseñas o un medio sin conexión). Se lee una vez, por David, desde el panel; **la tabla
+     `ajustes` no se toca ni se reescribe**. Si se perdiera el proyecto, con esa copia todas las apps instaladas
+     seguirían aceptando los tokens.
 3. **Registros de 1 día.** La tabla `pagos_eventos` (§5.3) guarda tipo, estado, error e intentos de cada evento,
    así que el backoffice ve lo que pasó sin depender de los registros de Supabase.
 4. **Pruebas sin dinero real** (L2–L4). La rama de base de datos de Supabase es de pago, así que se proponen:
@@ -485,15 +508,20 @@ hace solo.
 
 | Salto | Cuándo (lo primero que ocurra) | Coste |
 |---|---|---|
-| **Supabase Free → Pro** | Llegar al **80 % de cualquier cuota** de arriba: 400 MB de base de datos, 400 000 invocaciones al mes, 40 000 MAU o 4 GB de salida. O **que los ingresos netos pasen de ≈ 50 € al mes**: más o menos 4 clientes anuales o 4–5 mensuales con los precios del ejemplo; a partir de ahí, las copias de 7 días y los registros de 7 días valen más que lo que cuestan. O el primer incidente que no se pueda reconstruir con `reconciliar` | **25 $/mes**. Incluye 8 GB de base de datos, 2 M de invocaciones, 100 000 MAU, 250 GB de salida, copias de 7 días, registros de 7 días y tope de gasto activado por defecto. Por encima: 2 $ por millón de invocaciones y 0,00325 $ por MAU |
+| **Supabase Free → Pro** (ES-22, aprobada) | Lo primero que ocurra: **el primer cliente que paga** (es decir, al abrir la venta real, L5); **antes del primer invitado de fuera** (colaboración); o el **80 % de cualquier cuota** gratuita: 400 MB de base de datos, 400 000 invocaciones al mes, 40 000 MAU o 4 GB de salida. Con el primer cobro, los 25 $ salen de los ingresos y a cambio hay copias y registros de 7 días: la cifra de «≈ 50 € netos al mes» de la primera versión de este documento queda sustituida por esta regla, más prudente | **25 $/mes**. Incluye 8 GB de base de datos, 2 M de invocaciones, 100 000 MAU, 250 GB de salida, copias de 7 días, registros de 7 días. **Tope de gasto activado con alertas al 80 %** (ES-08): pasada una cuota se corta ese recurso en vez de cobrar; en LICENSING lo que podría cortarse es poco (respuestas JSON). Por encima, si un día se quita el tope: 2 $ por millón de invocaciones y 0,00325 $ por MAU | **25 $/mes**. Incluye 8 GB de base de datos, 2 M de invocaciones, 100 000 MAU, 250 GB de salida, copias de 7 días, registros de 7 días y tope de gasto activado por defecto. Por encima: 2 $ por millón de invocaciones y 0,00325 $ por MAU |
 | Hosting de las webs | Solo si Cloudflare limitara el uso comercial en su plan gratuito (pendiente de comprobar en sus términos) | Workers Paid desde 5 $/mes (**no verificado hoy**) o Netlify Personal 9 $/mes |
 | Correo | Al superar el nivel gratuito del proveedor que se elija | Según el proveedor (D-17) |
 | Cloudflare Access | Más de 50 personas en el backoffice | 7 $ por usuario y mes |
 | Pagos | Con volumen (p. ej. > 5 000 €/mes), Stripe como vendedor ahorra ≈ 3 puntos: unos 150 €/mes a esa cifra, frente al coste de llevar la OSS y VERI\*FACTU | Cambiar el adaptador (§4.4), sin tocar las tablas |
 | Escalas mayores | Las de `docs/PHOOTFLOW_ESCALA.md` §3–4 (compute Small, réplicas, celdas). LICENSING es menos del 10 % del plano de control | Allí |
 
-Coste fijo mensual de la etapa 0: **0 €**, más el correo si su nivel gratuito no basta. Solo se pagan las
-comisiones de Paddle por venta. Al dar el salto: **≈ 25 $/mes**.
+Coste fijo mensual de la etapa 0 (hoy, pruebas): **0 €**, más el correo si su nivel gratuito no basta. Desde el
+primer cliente de pago: **≈ 25 $/mes** de Supabase Pro + las comisiones de Paddle por venta.
+
+**Dónde vive LICENSING al crecer (ES-06, aprobada; R-25):** LICENSING e IDENTITY viven **solo en el proyecto
+central** (plano de control). Si un día una organización grande pasa a su propia celda (proyecto o servidor de
+datos), esa celda **nunca** tiene `ajustes`, ni firma licencias, ni recibe webhooks de pago: las funciones
+`licencias`, `tienda`, `pagos` y `admin` siguen en el central. La clave de firma no se mueve ni se regenera.
 
 ---
 
@@ -600,7 +628,7 @@ Acordado con esa sesión el 17/12/2026 (también en `docs/registro_errores.md` �
 | L2 | Cuenta del proveedor **en modo pruebas** (la crea David), migraciones 005 y 008 en una **rama de Supabase** o proyecto de pruebas, funciones `tienda` y `pagos`, páginas de precios, comprar, «Listo» y «Mi cuenta» básica; pruebas automáticas del webhook (repetidos, desordenados, firma mala) | IDENTITY I1–I2 (004 y web de cuenta) | Sí: tarjetas de prueba del proveedor |
 | L3 | Backoffice (con «Registro de errores»): 010, función `admin`, secciones de licencias, contratación, pagos y auditoría | L2 | Sí |
 | L4 | Inicio de sesión con cuenta en PhootFlow (`license.py` + acción `token` de `licencias`), «Mis equipos» | IDENTITY I3 (ID-07) | Sí |
-| L5 | Abrir la venta: copia diaria y `reconciliar` funcionando (o Supabase Pro si ya toca, §7.2), cuenta real del proveedor, precios reales, textos legales revisados por el asesor, prueba de carga (regla 7 de ESCALA) | L2–L4 y las decisiones de §11 | **No** |
+| L5 | Abrir la venta: **Supabase Pro con tope de gasto y alertas** (ES-22, ES-08), `reconciliar` funcionando, cuenta real del proveedor, precios reales, textos legales revisados por el asesor, prueba de carga (regla 7 de ESCALA) | L2–L4 y las decisiones de §11 | **No** |
 | L6 | Organizaciones y asientos (009, «Mi organización») | COLLABORATION 006 | Sí, luego real |
 
 ---
@@ -610,7 +638,7 @@ Acordado con esa sesión el 17/12/2026 (también en `docs/registro_errores.md` �
 | # | Pregunta | Recomendación |
 |---|---|---|
 | 1 | Proveedor de pagos (reabre el «Stripe» del 15/12/2026) | **Paddle** (MoR, sin cuota, 5 % + 0,50 $), con el adaptador para poder cambiar. Alternativa: Stripe Managed Payments (§4.4) |
-| 2 | ¿Apruebas la etapa 0 (Supabase Free + Cloudflare gratis + backoffice estático) con el salto de §7.2? | Sí |
+| 2 | ~~Etapa 0 y salto~~ | **Decidido por ES-22** (17/12/2026): Free mientras sean pruebas y licencias de hoy; Pro con el primer cliente de pago |
 | 3 | Revisar con tu asesor: cómo facturas al MoR, si tu alta de autónomo cubre la venta de software y los textos legales (términos, privacidad, reembolsos: Paddle los exige publicados en la web) | Antes de L5 |
 | 4 | Precios: los de cada producto (mensual y anual) y las nueve preguntas de `modelo_comercial.md` §7.8 | Pendiente tuyo; el diseño no depende de las cifras |
 | 5 | Gracia en caso de impago (`gracia_hasta`) | 14 días desde el primer fallo (Paddle sigue reintentando el cobro) |
@@ -622,7 +650,7 @@ Acordado con esa sesión el 17/12/2026 (también en `docs/registro_errores.md` �
 | 11 | Mover `phootflow.com` de GitHub Pages a Cloudflare y crear `cuenta.` y `admin.` (y el DNS) | Sí, en L2; lo creas tú |
 | 12 | ¿Vender también Lite y Pro (móvil) en la web? | Más adelante; primero el escritorio |
 | 13 | Correo transaccional (D-17/ID-12) | Un proveedor con nivel gratuito y dominio propio; decídelo con IDENTITY |
-| 14 | Copia diaria de la base con `pg_dump` desde GitHub Actions (necesita la contraseña de la base como secreto, que pones tú) | Sí, mientras sea Free |
+| 14 | Copia diaria de la base con `pg_dump` desde GitHub Actions (necesita la contraseña de la base como secreto, que pones tú) y copia de la clave de firma guardada por ti (ES-22) | Sí, mientras sea Free |
 | 15 | Entorno de pruebas: segundo proyecto Free `phootflow-pruebas` o Supabase local en tu PC | Segundo proyecto Free |
 | 16 | Días sin conexión para el token pedido con cuenta | 7, igual que con clave |
 | 17 | ¿Apruebas empezar L2 (web y pago en modo de pruebas)? | Cuando IDENTITY tenga la 004 y la web de cuenta (I1–I2) |
