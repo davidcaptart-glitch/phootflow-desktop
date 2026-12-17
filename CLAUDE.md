@@ -676,7 +676,8 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   `docs/flow.md`. Enganche en la ventana: `flow_extras.py` (secciones de Elementos con su `blockTitle`, `GROUPS` =
   grupo de FlowMezcla; `add_sections`, `after_change` en `commit`, `refresh` del aviso del índice).
   Cuadrícula base (`flow_baseline.py`), EPUB 3 de diseño fijo (`flow_epub.py`) y comentarios sin leer de las
-  comparticiones (`flow_notify.py`): motores sin interfaz (sección 11 de `docs/flow.md`).
+  comparticiones (`flow_notify.py`), sección 11 de `docs/flow.md`; en la ventana con `flow_extras` (sección
+  «Cuadrícula base», EPUB en Exportar, comentarios leídos al verlos y comprobados en segundo plano al abrir).
   Línea temporal (`flow_timeline.py`) e IA narrativa (`flow_moments.py`: momentos del evento con CLIP local y `assets/flow/momentos_embeddings.*`; capítulos con nombre, foto que abre cada uno; `info=` en STORY y en la línea temporal): motores sin interfaz (secciones 12 y 13).
   Vídeo y tipografías (`flow_media.py`: vídeo = marco con su cartel PNG y `el["video"]`, `<video>` en el EPUB; fuentes de la biblioteca en `doc["fonts"]`, `load_fonts`, `missing`, `collect`): motor sin interfaz (sección 14).
   Notas al pie (`flow_notes.py`): llamada = tramo `{"fn": id, "sup": True}` con su número (volado en `G._run_format`; `RUN_KEYS` con `sup` y `fn`), textos en `s["notes"]`; `flow_text.reflow` las pone al pie del marco donde cae la llamada (`FN.fit`/`place`: elementos `fn_of` bloqueados + raya; la llamada que no cabe con su nota pasa al marco siguiente) y sin notas no toca nada; `add_note`, `set_note`, `remove_note`, `renumber`, `orphans`: motor sin interfaz (sección 15).

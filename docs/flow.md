@@ -239,7 +239,14 @@ tablas borradas se olvidan (`prune`). Pruebas de la ventana en `tests/test_flow_
 
 Pruebas: `tests/test_flow_layout_tools.py`.
 
-## 11. Cuadrícula base, EPUB y comentarios sin leer (sin interfaz todavía)
+## 11. Cuadrícula base, EPUB y comentarios sin leer
+
+Enganche en la ventana (`flow_extras.py`): sección «Cuadrícula base» de Elementos (grupo Texto: «Usar» con el paso,
+que empieza en `suggest_size`, «Ver» las líneas en el lienzo dentro de los márgenes —no se exportan—, «Ajustar textos
+de la página» y «Ajustar estilos de párrafo»; cada cambio es un paso de deshacer); «Libro electrónico EPUB 3 (diseño
+fijo)…» en Exportar, con las páginas elegidas; los comentarios de un archivo compartido cuentan como leídos al verlos
+en Compartir (`mark_seen`), y al abrir un documento con comparticiones, si Drive ya está conectado (nunca pide
+permiso), `check` lee en segundo plano y lo nuevo sale en el estado del documento (`message`).
 
 - `flow_baseline.py`: `doc["layout"]["baseline"]` = {size, offset, show} (`set_grid`, `suggest_size` = paso de
   línea del cuerpo, `lines(doc, i)` para pintarla). `snap_text`/`snap_page` ponen un interlineado múltiplo del paso y

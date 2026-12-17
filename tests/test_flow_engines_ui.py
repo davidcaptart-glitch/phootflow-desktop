@@ -113,6 +113,51 @@ class TestFlowEnginesUI(unittest.TestCase):
         icon = self.FX._preview(v, v.page, out[0])
         self.assertFalse(icon.isNull())
 
+    def test_baseline(self):
+        import flow_baseline as FBL
+        from PySide6.QtGui import QImage, QPainter
+        v = self.v
+        self.assertFalse(v.fx_bl_on.isChecked())
+        g = self.FX.set_baseline(v, True, size=18)
+        self.assertEqual(g["size"], 18.0)
+        self.assertTrue(v.fx_bl_on.isChecked())
+        self.assertEqual(v.fx_bl_size.value(), 18.0)
+        v.add_text("body")
+        el = v.doc["pages"][v.page]["elements"][-1]
+        el["y"] += 3.3
+        self.assertGreaterEqual(self.FX.snap_page(v), 1)
+        self.assertTrue(FBL.on_grid(v.doc, v.page, el))
+        img = QImage(200, 200, QImage.Format_ARGB32)
+        p = QPainter(img)
+        self.FX.paint_baseline(v.canvas, p, v.page, 3000)
+        p.end()
+        self.FX.set_baseline(v, False)
+        self.assertIsNone(FBL.grid(v.doc))
+        v.undo()
+        self.assertIsNotNone(FBL.grid(v.doc))
+        self.assertTrue(v.fx_bl_on.isChecked())
+
+    def test_epub(self):
+        import zipfile
+        self._photo(400, 300)
+        p = os.path.join(tempfile.mkdtemp(), "libro.epub")
+        r = self.FX.export_epub(self.v, [0, 1], path=p)
+        self.assertEqual(r["pages"], 2)
+        self.assertIn("mimetype", zipfile.ZipFile(p).namelist())
+        self.assertTrue(self.v.doc.get("epub_id"))
+
+    def test_comments(self):
+        import flow_notify as FNO
+        v = self.v
+        self.assertFalse(self.FX.check_comments(v))          # sin compartir no se mira Drive
+        s = {"id": "s1", "name": "Revisión", "items": [{"file_id": "f1", "name": "p1.jpg"}],
+             "comments": {"f1": [{"id": "c1", "author": "Ana", "text": "Más luz", "time": "2026-12-17T10:00",
+                                  "replies": [], "resolved": False, "verdict": "change"}]}, "seen": {}}
+        v.doc["shares"] = [s]
+        self.assertEqual(FNO.unread_count(v.doc), 1)
+        self.assertEqual(self.FX.mark_seen(v, s, "f1"), 1)
+        self.assertEqual(FNO.unread_count(v.doc), 0)
+
 
 if __name__ == "__main__":
     unittest.main()

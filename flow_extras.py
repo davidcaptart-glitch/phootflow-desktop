@@ -19,15 +19,18 @@ from PySide6.QtWidgets import (QCheckBox, QDialog, QDialogButtonBox, QFileDialog
                                QHBoxLayout, QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QTableWidget,
                                QTableWidgetItem, QVBoxLayout)
 
+import flow_baseline as FBL
+import flow_model as FM
 import flow_suggest as FSG
 import flow_table as FTB
 import flow_toc as FTOC
 
 TOC_TITLE = "ÍNDICE Y TABLAS"
 SUGGEST_TITLE = "SUGERENCIAS DE COMPOSICIÓN"
+BASELINE_TITLE = "CUADRÍCULA BASE"
 
 # título de sección → grupo de FlowMezcla (para `flow_layout.SECTION_GROUP`)
-GROUPS = {TOC_TITLE: "text", SUGGEST_TITLE: "design"}
+GROUPS = {TOC_TITLE: "text", SUGGEST_TITLE: "design", BASELINE_TITLE: "text"}
 
 
 def _ui():
@@ -59,6 +62,7 @@ def add_sections(v, lay) -> None:
         ("Editar tabla…", "Celdas, filas y columnas de la tabla elegida", lambda: edit_table(v)))))
     v.fx_toc_lbl = label("", "meta")
     lay.addWidget(v.fx_toc_lbl)
+    _baseline_section(v, lay)
     lay.addSpacing(8)
     lay.addWidget(label(SUGGEST_TITLE, "blockTitle"))
     lay.addLayout(_grid(v, (
@@ -80,6 +84,7 @@ def after_change(v) -> None:
 
 
 def refresh(v) -> None:
+    _baseline_refresh(v)
     lbl = getattr(v, "fx_toc_lbl", None)
     if lbl is None:
         return
@@ -361,3 +366,198 @@ def suggest_dialog(v) -> None:
     lay.addWidget(bb)
     if dlg.exec() == QDialog.Accepted and lst.currentItem():
         apply_suggestion(v, lst.currentItem().data(Qt.UserRole))
+
+
+# ================================================================ cuadrícula base
+def _baseline_section(v, lay) -> None:
+    from PySide6.QtWidgets import QDoubleSpinBox
+    btn, label = _ui()
+    lay.addSpacing(8)
+    lay.addWidget(label(BASELINE_TITLE, "blockTitle"))
+    h = QHBoxLayout()
+    v.fx_bl_on = QCheckBox("Usar")
+    v.fx_bl_on.setToolTip("Líneas horizontales cada tantos px desde el margen de arriba: el texto se alinea a ellas")
+    v.fx_bl_size = QDoubleSpinBox()
+    v.fx_bl_size.setRange(1, 400)
+    v.fx_bl_size.setDecimals(1)
+    v.fx_bl_size.setSuffix(" px")
+    v.fx_bl_size.setToolTip("Paso de la cuadrícula (lo habitual: el interlineado del cuerpo)")
+    v.fx_bl_show = QCheckBox("Ver")
+    v.fx_bl_show.setToolTip("Enseñar las líneas en el lienzo (no se imprimen)")
+    for w in (v.fx_bl_on, v.fx_bl_size, v.fx_bl_show):
+        h.addWidget(w)
+    h.addStretch(1)
+    lay.addLayout(h)
+    v.fx_bl_on.toggled.connect(lambda on: set_baseline(v, on))
+    v.fx_bl_size.editingFinished.connect(lambda: set_baseline(v, True))
+    v.fx_bl_show.toggled.connect(lambda on: set_baseline(v, True, show=on))
+    lay.addLayout(_grid(v, (
+        ("Ajustar textos de la página", "Interlineado múltiplo del paso y primera línea en la cuadrícula",
+         lambda: snap_page(v)),
+        ("Ajustar estilos de párrafo", "El interlineado de cada estilo, múltiplo del paso", lambda: snap_styles(v)))))
+
+
+def _baseline_refresh(v) -> None:
+    if not hasattr(v, "fx_bl_on"):
+        return
+    g = FBL.grid(v.doc) if v.doc else None
+    for w in (v.fx_bl_on, v.fx_bl_size, v.fx_bl_show):
+        w.blockSignals(True)
+    v.fx_bl_on.setChecked(bool(g))
+    v.fx_bl_size.setEnabled(bool(g))
+    v.fx_bl_show.setEnabled(bool(g))
+    v.fx_bl_show.setChecked(bool(g and g.get("show", True)))
+    if g:
+        v.fx_bl_size.setValue(float(g["size"]))
+    elif v.doc:
+        v.fx_bl_size.setValue(FBL.suggest_size(v.doc))
+    for w in (v.fx_bl_on, v.fx_bl_size, v.fx_bl_show):
+        w.blockSignals(False)
+
+
+def set_baseline(v, on: bool, size: float | None = None, show: bool | None = None) -> dict | None:
+    """Pone o quita la cuadrícula base del documento (un paso de deshacer)."""
+    if not v.doc:
+        return None
+    old = FBL.grid(v.doc)
+    if not on:
+        if old is None:
+            return None
+        FBL.set_grid(v.doc, None)
+    else:
+        size = size or (v.fx_bl_size.value() if hasattr(v, "fx_bl_size") else 0) or FBL.suggest_size(v.doc)
+        show = (old.get("show", True) if old else True) if show is None else show
+        offset = old.get("offset", 0.0) if old else 0.0
+        if old and (old["size"], old.get("show", True)) == (float(size), bool(show)):
+            return old
+        FBL.set_grid(v.doc, size, offset, show)
+    _done(v, "Cuadrícula base")
+    return FBL.grid(v.doc)
+
+
+def _need_grid(v) -> bool:
+    if v.doc and FBL.grid(v.doc):
+        return True
+    if v.doc:
+        _info(v, "Activa antes la cuadrícula base («Usar»).")
+    return False
+
+
+def snap_page(v) -> int:
+    if not _need_grid(v):
+        return 0
+    n = FBL.snap_page(v.doc, v.page)
+    if n:
+        _done(v, "Ajustar a la cuadrícula base")
+    return n
+
+
+def snap_styles(v) -> list[str]:
+    if not _need_grid(v):
+        return []
+    out = FBL.snap_styles(v.doc)
+    if out:
+        _done(v, "Estilos a la cuadrícula base")
+    return out
+
+
+def paint_baseline(v, p, j: int, w: float) -> None:   # v = el lienzo (tiene doc y scale)
+    """Las líneas de la cuadrícula en la página j del lienzo (no se exportan)."""
+    g = FBL.grid(v.doc) if v.doc else None
+    if not g or not g.get("show", True) or g["size"] * v.scale < 4:
+        return
+    from PySide6.QtCore import QPointF
+    from PySide6.QtGui import QColor, QPen
+    import theme as T
+    c = QColor(T.OK)
+    c.setAlpha(70)
+    p.setPen(QPen(c, 1.0 / v.scale))
+    t, r, b, l = FM.margins(v.doc, j)
+    for y in FBL.lines(v.doc, j):
+        p.drawLine(QPointF(l, y), QPointF(w - r, y))
+
+
+# ================================================================ EPUB
+EPUB_KEY = "epub"
+EPUB_NAME = "Libro electrónico EPUB 3 (diseño fijo)…"
+
+
+def export_epub(v, pages: list[int] | None = None, path: str | None = None) -> dict | None:
+    """EPUB de diseño fijo: cada página como imagen con su texto en una capa invisible (buscar, leer en voz alta)."""
+    import os
+    import flow_epub as FEP
+    from PySide6.QtWidgets import QApplication, QProgressDialog
+    if not v.doc:
+        return None
+    if not path:
+        base = v.doc.get("name") or "documento"
+        path, _ = QFileDialog.getSaveFileName(v, "Exportar EPUB", os.path.join(os.path.expanduser("~"),
+                                                                              f"{base}.epub"), "EPUB (*.epub)")
+        if not path:
+            return None
+    n = len(pages) if pages else len(v.doc["pages"])
+    dlg = QProgressDialog("Escribiendo el EPUB…", "", 0, n, v)
+    dlg.setCancelButton(None)
+    dlg.setMinimumDuration(400)
+
+    def prog(k, total):
+        dlg.setMaximum(total)
+        dlg.setValue(k)
+        QApplication.processEvents()
+    try:
+        r = FEP.export(v.doc, path, v.cache, pages=pages, progress=prog)
+    except Exception as ex:
+        dlg.close()
+        QMessageBox.warning(v, "Flow", f"No se pudo escribir el EPUB:\n{ex}")
+        return None
+    dlg.close()
+    v.commit("Exportar EPUB")     # guarda el id del libro (`epub_id`) para la próxima vez
+    return r
+
+
+# ================================================================ comentarios sin leer
+def mark_seen(v, share: dict | None, file_id: str | None) -> int:
+    """Al ver los comentarios de un archivo compartido, dejan de contar como sin leer."""
+    import flow_notify as FNO
+    if not v.doc or not share or not file_id:
+        return 0
+    n = FNO.mark_seen(share, file_id)
+    if n:
+        v.autosave_timer.start()     # lo compartido no pasa por deshacer
+    return n
+
+
+def check_comments(v, on_found=None) -> bool:
+    """Si Google Drive ya está conectado, lee en segundo plano los comentarios de las comparticiones publicadas
+    (nunca pide permiso ni abre el navegador). Lo nuevo se anuncia en el estado del documento."""
+    import flow_notify as FNO
+    import flow_share as SH
+    doc = v.doc
+    if not doc or not SH.shares(doc):
+        return False
+    try:
+        d = v._drive()
+        if not d.connected():
+            return False
+    except Exception:
+        return False
+    work = {"shares": copy.deepcopy(doc.get("shares"))}
+    import flow as F
+
+    def ok(found):
+        if v.doc is not doc:
+            return
+        doc["shares"] = work["shares"]
+        v.autosave_timer.start()
+        msg = FNO.message(doc, found)
+        if msg:
+            v.state_lbl.setText(msg)
+            v.state_lbl.setToolTip(msg)
+        if on_found:
+            on_found(found)
+        try:
+            v.refresh_shares()
+        except Exception:
+            pass
+    v._notify_task = F._Task(v, lambda: FNO.check(d, work), ok, lambda m: None)
+    return True

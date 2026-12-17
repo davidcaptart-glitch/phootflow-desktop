@@ -402,6 +402,7 @@ class Canvas(QWidget):
             while y < h:
                 p.drawLine(QPointF(0, y), QPointF(w, y))
                 y += s
+        FX.paint_baseline(self, p, j, w)
 
     def _paint_selection(self, p):
         o = self.page_origin(self.view.page)
@@ -1000,6 +1001,7 @@ class FlowView(QWidget):
         self.refresh_shares()
         self.refresh_brand()
         FX.refresh(self)
+        FX.check_comments(self)
         QTimer.singleShot(0, self.canvas.fit)
 
     def go_home(self):
@@ -2832,6 +2834,7 @@ class FlowView(QWidget):
             if k not in PR.AVAILABLE:
                 fmt.model().item(fmt.count() - 1).setEnabled(False)
         fmt.insertItem(0, "Entrega para web y redes (JPG sRGB)…", "delivery")
+        fmt.addItem(FX.EPUB_NAME, FX.EPUB_KEY)
         fmt.setCurrentIndex(1)
         prof = QComboBox()
         for p in self.profiles.all():
@@ -2866,6 +2869,8 @@ class FlowView(QWidget):
         idx = _parse_pages(pages.text(), len(self.doc["pages"]))
         if kind == "delivery":
             return self.delivery_dialog(idx)
+        if kind == FX.EPUB_KEY:
+            return FX.export_epub(self, idx)
         if kind in ("pdf", "zip", "tiff") and not self.preflight_dialog(kind if kind != "zip" else "pdf"):
             return
         profile = self._profile()
@@ -3078,6 +3083,7 @@ class FlowView(QWidget):
         s, it = self._cur_share(), self._share_item()
         if not s or not it:
             return
+        FX.mark_seen(self, s, it.get("file_id"))
         for c in sorted(SH.item_comments(s, it), key=lambda c: c["time"]):
             lines = [f"{'✓ ' if c['resolved'] else ''}{c['author'] or 'Cliente'} · {c['time'][:16].replace('T', ' ')}"
                      f" · {SH.VERDICTS[c['verdict']]}", c["text"]]
