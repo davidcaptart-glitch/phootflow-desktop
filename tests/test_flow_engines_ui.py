@@ -419,6 +419,23 @@ class TestFlowEnginesUI(unittest.TestCase):
         self.assertIn(ids[0], pr2._clips)
         pr2.close()
 
+    def test_exports_counted_in_library(self):
+        """P6: lo exportado se cuenta a LIBRARY derivado del .pfflow (EPUB con un exportar falso)."""
+        import export_visible as EV
+        import flow_epub as FEP
+        calls = []
+        old_note, old_exp = EV.note_exports, FEP.export
+        EV.note_exports = lambda files, src=None, module="": calls.append((list(files), src, module))
+        FEP.export = lambda doc, path, cache, pages=None, progress=None: {"path": path}
+        try:
+            out = os.path.join(tempfile.mkdtemp(), "libro.epub")
+            self.FX.export_epub(self.v, [0], out)
+            self.FX.note_exports(self.v, [None, out])
+        finally:
+            EV.note_exports, FEP.export = old_note, old_exp
+        self.assertEqual(calls[0], ([out], self.v.path or None, "flow"))
+        self.assertEqual(calls[1][0], [out])
+
     def test_video_without_multimedia(self):
         pr = type("P", (), {"doc": self.v.doc, "i": 0})()
         old = self.FX.multimedia

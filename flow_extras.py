@@ -518,6 +518,15 @@ EPUB_KEY = "epub"
 EPUB_NAME = "Libro electrónico EPUB 3 (diseño fijo)…"
 
 
+def note_exports(v, files) -> None:
+    """Cuenta a LIBRARY lo que Flow acaba de exportar, derivado del `.pfflow` (P6). Nunca falla."""
+    try:
+        import export_visible as EV
+        EV.note_exports([f for f in files or () if f], getattr(v, "path", "") or None, "flow")
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def export_epub(v, pages: list[int] | None = None, path: str | None = None) -> dict | None:
     """EPUB de diseño fijo: cada página como imagen con su texto en una capa invisible (buscar, leer en voz alta)."""
     import os
@@ -548,6 +557,7 @@ def export_epub(v, pages: list[int] | None = None, path: str | None = None) -> d
         return None
     dlg.close()
     v.commit("Exportar EPUB")     # guarda el id del libro (`epub_id`) para la próxima vez
+    note_exports(v, [path])
     return r
 
 

@@ -2887,6 +2887,7 @@ class FlowView(QWidget):
                 fmts = [x for x in ("pdf", "tiff", "jpg") if x in profile.get("formats", [])] or ["pdf"]
                 r = PR.export_package(self.doc, folder, self.cache, profile, assets.isChecked(), fmts)
                 FX.package_fonts(self, r, folder)
+                FX.note_exports(self, [r.get("zip")])
                 return QMessageBox.information(self, "Flow", f"Paquete listo:\n{r['zip']}\n\n"
                                                              f"{len(r['files'])} archivos. Informe en preflight.txt.")
             ext = {"pdf": "pdf", "svg": "svg", "eps": "eps", "tiff": "tif", "png": "png", "jpg": "jpg",
@@ -2897,6 +2898,7 @@ class FlowView(QWidget):
                 return
             if kind == "pdf":
                 r = PR.export_print_pdf(self.doc, path, self.cache, profile, pages=idx)
+                FX.note_exports(self, [path])
                 msg = (f"PDF de {r['pages']} páginas · {r['fonts_embedded']} fuentes incrustadas · "
                        f"TrimBox {'sí' if all(r['trim_pt']) else 'no'} · estructura "
                        f"{'correcta' if r['ok'] else 'con errores: ' + '; '.join(r['errors'])}")
@@ -2911,6 +2913,7 @@ class FlowView(QWidget):
                         p = path if len(idx) == 1 else _numbered(path, i)
                         fn(self.doc, i, p, profile)
                         outs.append(p)
+                FX.note_exports(self, outs)
                 msg = f"{len(outs)} archivo(s) de capas técnicas." if outs else "No hay capas técnicas en esas páginas."
             else:
                 outs = []
@@ -2925,6 +2928,7 @@ class FlowView(QWidget):
                                          icc=icc if kind in ("tiff", "jpg") and profile.get("color") == "cmyk"
                                          and icc else "")
                     outs.append(p)
+                FX.note_exports(self, outs)
                 msg = f"{len(outs)} archivo(s) exportados."
             QMessageBox.information(self, "Flow", msg)
         except Exception as e:
@@ -3497,6 +3501,7 @@ class FlowView(QWidget):
         except Exception as e:      # noqa: BLE001
             return QMessageBox.warning(self, "Flow", f"No se pudo preparar la entrega:\n{e}")
         prog.setValue(prog.maximum())
+        FX.note_exports(self, [r.get("path") for r in out])
         over = [r for r in out if r["over"]]
         lines = [f"{FR.DELIVERY[k]['name']}: {sum(1 for r in out if r['profile'] == k)} archivos" for k in profs]
         msg = f"Entrega lista en:\n{d}\n\n" + "\n".join(lines)
