@@ -2139,28 +2139,108 @@ def _sig(ph: Photo, st: Settings) -> str:
     return hashlib.sha1(base.encode()).hexdigest()[:16]
 
 
-def save_session(photos: list[Photo], st: Settings, work_dir: str) -> None:
-    """Guarda el análisis (sin imágenes) para no repetirlo si se cierra el programa o se reanuda."""
+_JOURNAL = "analisis.parcial.jsonl"  # lo analizado desde el último analisis.json completo (una línea por foto)
+_journaled: dict[str, set[str]] = {}  # carpeta de trabajo -> fotos que ya están en el diario o en analisis.json
+_journal_lock = threading.Lock()
+
+
+def _wd_key(work_dir: str) -> str:
+    return os.path.normcase(os.path.abspath(work_dir))
+
+
+def _names_in(folder: str) -> set[str]:
+    """Nombres de una carpeta de una vez (con 10 000 fotos, un os.path.exists por foto se nota)."""
+    try:
+        return set(os.listdir(folder))
+    except OSError:
+        return set()
+
+
+def _cache_row(ph: Photo, st: Settings) -> dict | None:
+    sig = _sig(ph, st)
+    if not sig:
+        return None
+    d = {k: v for k, v in ph.__dict__.items() if k not in _CACHE_SKIP}
+    d["when"] = ph.when.isoformat() if ph.when else None
+    d["meta"] = {k: str(v) if not isinstance(v, (int, float, str)) else v for k, v in ph.meta.items()}
+    return {"sig": sig, "data": d}
+
+
+def _write_thumb(ph: Photo, work_dir: str, have: set[str] | None) -> None:
+    name = os.path.basename(ph.path) + ".thumb.jpg"
+    if have is not None and name in have:
+        return
+    tp = os.path.join(work_dir, name)
+    if have is None and os.path.exists(tp):
+        return
+    with open(tp, "wb") as f:
+        f.write(ph.thumb)
+
+
+def save_session(photos: list[Photo], st: Settings, work_dir: str, partial: bool = False) -> None:
+    """Guarda el análisis (sin imágenes) para no repetirlo si se cierra el programa o se reanuda.
+    `partial=True` (durante el análisis): solo añade al diario `analisis.parcial.jsonl` las fotos nuevas, sin
+    reescribir analisis.json (con 10 000 fotos, reescribirlo cada 50 eran ~200 escrituras de ~45 MB). Sin
+    `partial`, analisis.json completo y fuera el diario: es lo que leen los demás módulos."""
     os.makedirs(work_dir, exist_ok=True)
+    key = _wd_key(work_dir)
+    jpath = os.path.join(work_dir, _JOURNAL)
+    if partial:
+        with _journal_lock:
+            done = _journaled.setdefault(key, set())
+            lines = []
+            for ph in photos:
+                name = os.path.basename(ph.path)
+                if not ph.thumb or ph.error or name in done:
+                    continue
+                row = _cache_row(ph, st)
+                if row is None:
+                    continue
+                _write_thumb(ph, work_dir, None)
+                lines.append(json.dumps(dict(row, n=name)))
+                done.add(name)
+            if lines:
+                with open(jpath, "a", encoding="utf-8") as f:
+                    f.write("\n".join(lines) + "\n")
+                    f.flush()
+                    os.fsync(f.fileno())
+        return
+    have = _names_in(work_dir)
     rows = {}
     for ph in photos:
         if not ph.thumb or ph.error:
             continue
-        sig = _sig(ph, st)
-        if not sig:
+        row = _cache_row(ph, st)
+        if row is None:
             continue
-        d = {k: v for k, v in ph.__dict__.items() if k not in _CACHE_SKIP}
-        d["when"] = ph.when.isoformat() if ph.when else None
-        d["meta"] = {k: str(v) if not isinstance(v, (int, float, str)) else v for k, v in ph.meta.items()}
-        rows[os.path.basename(ph.path)] = {"sig": sig, "data": d}
-        tp = os.path.join(work_dir, os.path.basename(ph.path) + ".thumb.jpg")
-        if not os.path.exists(tp):
-            with open(tp, "wb") as f:
-                f.write(ph.thumb)
+        rows[os.path.basename(ph.path)] = row
+        _write_thumb(ph, work_dir, have)
     tmp = os.path.join(work_dir, "analisis.json.tmp")
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(rows, f)
-    os.replace(tmp, os.path.join(work_dir, "analisis.json"))
+    with _journal_lock:
+        os.replace(tmp, os.path.join(work_dir, "analisis.json"))
+        try:
+            os.remove(jpath)
+        except OSError:
+            pass
+        _journaled[key] = set(rows)
+
+
+def _read_journal(work_dir: str) -> dict:
+    """Las filas del diario (la última de cada foto manda); una línea cortada por un cierre a medias se salta."""
+    rows = {}
+    try:
+        with open(os.path.join(work_dir, _JOURNAL), encoding="utf-8") as f:
+            for line in f:
+                try:
+                    r = json.loads(line)
+                    rows[r.pop("n")] = r
+                except (ValueError, KeyError, TypeError, AttributeError):
+                    continue
+    except OSError:
+        pass
+    return rows
 
 
 CUSTOM_CROP = "Personalizado"  # recorte dibujado a mano en la revisión
@@ -2170,7 +2250,7 @@ _REVIEW_FIELDS = ("keep", "reviewed", "reason", "best", "look", "bw_style", "lut
 
 def has_saved_work(work_dir: str) -> bool:
     """¿Hay un trabajo guardado de esta sesión (análisis en caché) que se pueda recuperar sin analizar?"""
-    return os.path.exists(os.path.join(work_dir, "analisis.json"))
+    return any(os.path.exists(os.path.join(work_dir, n)) for n in ("analisis.json", _JOURNAL))
 
 
 def review_meta(work_dir: str) -> dict:
@@ -2230,29 +2310,45 @@ def load_review(photos: list[Photo], work_dir: str) -> int:
 
 
 def load_session(photos: list[Photo], st: Settings, work_dir: str) -> int:
-    """Recupera el análisis guardado de las fotos que no han cambiado. Devuelve cuántas se recuperaron."""
+    """Recupera el análisis guardado de las fotos que no han cambiado (analisis.json y, encima, el diario de un
+    análisis que no llegó a acabar). Devuelve cuántas se recuperaron."""
     try:
         with open(os.path.join(work_dir, "analisis.json"), encoding="utf-8") as f:
             rows = json.load(f)
     except (OSError, ValueError):
+        rows = {}
+    rows.update(_read_journal(work_dir))
+    if not rows:
         return 0
-    n = 0
+    have = _names_in(work_dir)
+    dirs: dict[str, set[str]] = {}  # carpetas de las vistas previas: se listan una vez
+
+    def exists(path: str) -> bool:
+        folder, name = os.path.split(path)
+        if folder not in dirs:
+            dirs[folder] = _names_in(folder)
+        return name in dirs[folder]
+
+    n, loaded = 0, set()
     for ph in photos:
-        r = rows.get(os.path.basename(ph.path))
-        tp = os.path.join(work_dir, os.path.basename(ph.path) + ".thumb.jpg")
-        if not r or r["sig"] != _sig(ph, st) or not os.path.exists(tp):
+        name = os.path.basename(ph.path)
+        r = rows.get(name)
+        if not r or (name + ".thumb.jpg") not in have or r.get("sig") != _sig(ph, st):
             continue
         d = r["data"]
-        if d.get("preview_path") and not os.path.exists(d["preview_path"]):
+        if d.get("preview_path") and not exists(d["preview_path"]):
             continue
         for k, v in d.items():
             if hasattr(ph, k):
                 setattr(ph, k, v)
         ph.when = dt.datetime.fromisoformat(d["when"]) if d.get("when") else None
         ph.crops = {k: tuple(v) for k, v in d.get("crops", {}).items()}
-        with open(tp, "rb") as f:
+        with open(os.path.join(work_dir, name + ".thumb.jpg"), "rb") as f:
             ph.thumb = f.read()
+        loaded.add(name)
         n += 1
+    with _journal_lock:  # lo recuperado ya está guardado: el diario solo recibirá lo nuevo
+        _journaled[_wd_key(work_dir)] = loaded
     return n
 
 

@@ -146,8 +146,8 @@ class Worker(QThread):
                 left = (time.time() - t0) / k * (todo - k)
                 self.progress.emit(k, todo, f"Analizando {k}/{todo} · quedan ~{_fmt_time(left)}")
                 self.photo.emit(i)
-                if k % 50 == 0:
-                    E.save_session(self.photos, self.st, wd)
+                if k % 50 == 0:  # solo lo nuevo, al diario; el analisis.json completo, al acabar
+                    E.save_session(self.photos, self.st, wd, partial=True)
 
         extra = f" ({reused} recuperadas de la vez anterior)" if reused else ""
         self.progress.emit(0, max(todo, 1), f"Analizando {todo} fotos{extra}…")
