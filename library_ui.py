@@ -46,6 +46,7 @@ from library import schema as S
 
 PAGES = (("entities", "Entidades", "group"), ("explore", "Explorar", "search"), ("pending", "Por decidir", "review"))
 THUMB = 132
+THUMB_CACHE = 1500                   # miniaturas en memoria (≈100 MB); las demás se vuelven a leer al verse
 THUMB_EXT = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".gif", ".tif", ".tiff"}
 TYPE_ICON = {"photo": "image", "image": "image", "video": "events", "animation": "events", "vector": "vector",
              "design": "graphics", "document": "text", "garment": "fashion", "footwear": "fashion",
@@ -161,7 +162,7 @@ class ThumbLoader(QThread):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.q: queue.Queue = queue.Queue()
+        self.q: queue.Queue = queue.LifoQueue()      # lo último pedido (lo que se ve ahora) primero
         self.done: set[str] = set()
         self._stop = False
 
@@ -169,6 +170,10 @@ class ThumbLoader(QThread):
         if aid not in self.done and os.path.splitext(path)[1].lower() in THUMB_EXT:
             self.done.add(aid)
             self.q.put((aid, path))
+
+    def forget(self, aid: str) -> None:
+        """La miniatura salió de la memoria: se podrá volver a pedir."""
+        self.done.discard(aid)
 
     def stop(self) -> None:
         self._stop = True
@@ -212,6 +217,15 @@ class AssetGrid(QListWidget):
         self._items: dict[str, QListWidgetItem] = {}
         self.setDragEnabled(True)            # a Graphics, Flow, Vector, Edits o Fashion (`library.link`)
         self.setDragDropMode(QAbstractItemView.DragOnly)
+        self.setUniformItemSizes(True)       # miles de fotos (una sesión de 10 000) sin medir cada una
+        self.setLayoutMode(QListWidget.Batched)
+        self.setBatchSize(400)
+        self._paths: dict[str, str] = {}
+        self._kick = QTimer(self)            # las miniaturas se piden solo para lo que se ve
+        self._kick.setSingleShot(True)
+        self._kick.setInterval(60)
+        self._kick.timeout.connect(self.want_visible)
+        self.verticalScrollBar().valueChanged.connect(lambda _v: self._kick.start())
 
     def mimeTypes(self) -> list[str]:
         return ["text/uri-list", LK.MIME]
@@ -224,19 +238,60 @@ class AssetGrid(QListWidget):
         return md
 
     def fill(self, rows: list[dict]) -> None:
+        self.setUpdatesEnabled(False)
         self.clear()
         self._items = {}
+        self._paths = {}
+        icons: dict[str, QIcon] = {}
         for r in rows:
-            it = QListWidgetItem(self.win.type_icon(r["type"]), r["name"])
+            ic = icons.get(r["type"])
+            if ic is None:
+                ic = icons[r["type"]] = self.win.type_icon(r["type"])
+            it = QListWidgetItem(ic, r["name"])
             it.setData(Qt.UserRole, r["id"])
             it.setToolTip(f"{r['name']}\n{self.win.cat.schema.asset_label(r['type'])}\n{r['path']}")
             pm = self.win.thumbs.get(r["id"])
             if pm is not None:
                 it.setIcon(QIcon(pm))
-            else:
-                self.win.loader.want(r["id"], r["path"])
             self.addItem(it)
             self._items[r["id"]] = it
+            self._paths[r["id"]] = r["path"]
+        self.setUpdatesEnabled(True)
+        self._kick.start()
+
+    def visible_ids(self) -> list[str]:
+        """Ids de lo que se ve (y una fila más): búsqueda binaria de la primera fila a la vista."""
+        n = self.count()
+        if not n:
+            return []
+        h = self.viewport().height() + self.gridSize().height()
+        lo, hi = 0, n - 1
+        while lo < hi:
+            mid = (lo + hi) // 2
+            if self.visualItemRect(self.item(mid)).bottom() < 0:
+                lo = mid + 1
+            else:
+                hi = mid
+        out = []
+        for i in range(lo, n):
+            it = self.item(i)
+            if self.visualItemRect(it).top() > h:
+                break
+            out.append(it.data(Qt.UserRole))
+        return out
+
+    def want_visible(self) -> None:
+        for aid in self.visible_ids():
+            if self.win.thumbs.get(aid) is None:
+                self.win.loader.want(aid, self._paths.get(aid, ""))
+
+    def resizeEvent(self, e) -> None:
+        super().resizeEvent(e)
+        self._kick.start()
+
+    def showEvent(self, e) -> None:
+        super().showEvent(e)
+        self._kick.start()
 
     def set_thumb(self, aid: str, pm: QPixmap) -> None:
         it = self._items.get(aid)
@@ -1636,6 +1691,21 @@ class EntityBoard(QWidget):
         self.badge.setPixmap(pm.scaled(54, 54, Qt.KeepAspectRatio, Qt.SmoothTransformation) if pm is not None
                              else _monogram(e["name"], color))
         self._logo = logo
+        self.name.setText(e["name"])
+        self.b_portal.setVisible(e["type"] != "session")
+        if e["type"] == "session":            # una sesión de Events: lo editado delante, sin áreas ni proyectos
+            ws = e.get("editable_in")
+            self.b_ws.setVisible(bool(ws))
+            if ws:
+                self.b_ws.setText(f"Abrir en {self.scr.target_name(ws)}")
+            self.b_edit.setVisible(False)
+            self.chips_box.setVisible(False)
+            self.session.set_session(ref)
+            self.sub.setText("Sesión de fotos · " + self.session.summary())
+            self.stack.setCurrentWidget(self.session)
+            self.scr.panel.set_context(ref)
+            return
+        self.chips_box.setVisible(True)
         ov = self.hub.overview(ref)
         cfg = self.hub.config(ref)
         areas = self.hub.areas(ref, cfg)
@@ -1648,13 +1718,6 @@ class EntityBoard(QWidget):
         if ws:
             self.b_ws.setText(f"Abrir en {self.scr.target_name(ws)}")
         self.b_edit.setVisible(e["source"] == "library")
-        self.chips_box.setVisible(e["type"] != "session")
-        if e["type"] == "session":            # una sesión de Events: lo editado delante, sin áreas ni proyectos
-            self.session.set_session(ref)
-            self.sub.setText("Sesión de fotos · " + self.session.summary())
-            self.stack.setCurrentWidget(self.session)
-            self.scr.panel.set_context(ref)
-            return
         # chips: proyectos primero, luego las áreas con su número
         first = None
         for p in ov["projects"]:
@@ -1940,6 +2003,10 @@ class LibraryScreen(QWidget):
             return
         pm = QPixmap.fromImage(img)
         self.thumbs[aid] = pm
+        while len(self.thumbs) > THUMB_CACHE:        # la más antigua fuera (los dict guardan el orden)
+            old = next(iter(self.thumbs))
+            self.thumbs.pop(old)
+            self.loader.forget(old)
         self.grids = [g for g in self.grids if _alive(g)]
         for g in self.grids:
             g.set_thumb(aid, pm)

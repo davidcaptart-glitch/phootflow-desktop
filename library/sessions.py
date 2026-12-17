@@ -83,15 +83,15 @@ def sheet(cat: C.Catalog, ref: str) -> dict:
     folder, out = data.get("folder", ""), data.get("out", "")
     ids = cat.assets_of(ref, deep=False, predicates=("belongs_to",))
     edited, bw, originals, discarded = [], [], [], 0
-    for a in cat.assets(ids):
-        meta = a.get("meta") or {}
+    for a in cat.briefs(ids, meta={"delivery": "$.delivery", "events": "$.events", "kept": "$.events.kept"}):
+        meta = a["meta"]
         d = meta.get("delivery")
         if d == COLOR:
             edited.append(a)
         elif d == BW:
             bw.append(a)
-        elif "events" in meta:
-            if meta["events"].get("kept", True):
+        elif meta.get("events") is not None:
+            if meta.get("kept") in (None, 1, True):
                 originals.append(a)
             else:
                 discarded += 1

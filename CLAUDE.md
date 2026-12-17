@@ -1239,6 +1239,8 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   Ctrl+K y Academy (§8.7): acciones `library.*` del Shell en `actions/library.py`, enlazadas por
   `library_actions.attach(shell)` (la llama la pantalla; el Shell debería llamarla al instalarse); guía
   `library-todo-junto`. Pruebas en `tests/test_library_actions.py`.
+  Rendimiento (§8.8, `python tools/bench_library.py`): 10 000 fotos, lectura 25 → ≈6–9 s en el hilo y abrir la
+  sesión 12 → ≈0,9 s (escritura por lotes `BATCH`, `Catalog.briefs`, miniaturas de lo visible, `THUMB_CACHE`).
   Puesta al día en un hilo (`library_ui.RefreshThread`): la pantalla abre su catálogo con `defer_adapters` (sin
   leer los módulos) y lo pone al día al crearse, con «Volver a leer» y al volver a la pantalla tras `REFRESH_EVERY`
   s; `Catalog.refresh` lee y luego sustituye, así que mientras lee responde con lo de antes (`sync_refresh` en pruebas).

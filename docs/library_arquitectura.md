@@ -177,3 +177,12 @@ cada una enseña la pantalla (`shell_wiring.show_library`) y hace lo suyo. La ll
 que estén en Ctrl+K desde el arranque, el Shell debe llamarla una vez al instalarse (`shell_wiring.install`).
 Guía de Academy `library-todo-junto` (en `tools/crear_guias_academy.py`). Pruebas en `tests/test_library_actions.py`
 y `tests/test_academy_guides.py`.
+
+### 8.8 Rendimiento con sesiones de 10 000 fotos (`python tools/bench_library.py [N]`)
+
+Sesión sintética de 10 000 fotos (8 000 entregadas, 2 000 descartadas): primera lectura de los módulos (en el hilo)
+25 s → ≈6–9 s, siguientes 1,4 → ≈0,8 s; abrir la sesión en la pantalla 12 s → ≈0,9 s. Cómo: los activos que traen los
+módulos se escriben por lotes (`catalog.BATCH` por transacción, `_tx` anidable) y un activo sin cambios no se
+reescribe; la ficha de la sesión no calcula el resumen de ENTITY HUB y lee con `Catalog.briefs` (solo las columnas y
+claves de `meta` que usa, con `json_extract`); la rejilla pide miniaturas solo de lo que se ve (`want_visible`, pila
+LIFO del cargador) y guarda en memoria como mucho `THUMB_CACHE`.

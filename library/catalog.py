@@ -38,6 +38,7 @@ SCHEMA_VERSION = 1
 STATES = {"suggested": "Sugerida", "confirmed": "Confirmada", "rejected": "Rechazada"}
 SOURCES = {"manual": "A mano", "workspace": "Del workspace", "rule": "Regla", "name": "Por el nombre",
            "ai": "IA", "metadata": "Metadatos", "import": "Importación", "export": "Al exportar"}
+BATCH = 400                           # activos por transacción al leer los módulos (cede el catálogo entre lotes)
 STATUSES = {"active": "Activo", "draft": "Borrador", "approved": "Aprobado", "delivered": "Entregado",
             "archived": "Archivado"}
 VISIBILITY = {"private": "Solo yo", "team": "Equipo", "client": "Cliente", "public": "Público"}
@@ -156,6 +157,7 @@ class Catalog:
             if hasattr(ad, "catalog"):
                 ad.catalog = self             # los de los módulos miran qué ya está indexado (`library.modules`)
         self._lock = threading.RLock()
+        self._depth = 0                       # transacciones anidadas: solo la de fuera abre y cierra
         self.db = sqlite3.connect(db_path, check_same_thread=False, isolation_level=None)
         self.db.row_factory = sqlite3.Row
         self.db.execute("pragma journal_mode=wal")
@@ -186,12 +188,21 @@ class Catalog:
         class _T:
             def __enter__(self):
                 cat._lock.acquire()
-                cat.db.execute("begin immediate")
+                cat._depth += 1
+                if cat._depth == 1:
+                    try:
+                        cat.db.execute("begin immediate")
+                    except BaseException:
+                        cat._depth -= 1
+                        cat._lock.release()
+                        raise
                 return cat.db
 
             def __exit__(self, et, ev, tb):
                 try:
-                    cat.db.execute("rollback" if et else "commit")
+                    cat._depth -= 1
+                    if cat._depth == 0:
+                        cat.db.execute("rollback" if et else "commit")
                 finally:
                     cat._lock.release()
         return _T()
@@ -229,7 +240,7 @@ class Catalog:
                   name: str = "", meta: dict | None = None, provider: tuple[str, str] = LOCAL, owner: str = "",
                   org: str = "", status: str = "active", perms: dict | None = None, origin: dict | None = None,
                   tags=(), source: str = "import", by: str = "", flow_kind: str | None = None,
-                  file_ref: str = "") -> dict:
+                  file_ref: str = "", fetch: bool = True) -> dict | None:
         """Añade o actualiza un activo (misma ruta = mismo id). Nunca toca el archivo. Lo que el usuario cambió (tipo
         fijado a mano, etiquetas, metadatos, estado, permisos) se conserva al volver a indexar."""
         if provider == LOCAL:
@@ -257,6 +268,13 @@ class Catalog:
                 tg = list(dict.fromkeys(o["tags"] + [str(t) for t in tags]))
                 orig = o["origin"] or (origin or {})
                 nm = o["name"] if o["name"] and not name else (name or os.path.basename(path))
+                np = norm_path(path) if provider == LOCAL else ""
+                same = (type == o["type"] and nm == o["name"] and path == o["path"] and np == o["npath"]
+                        and mtime == o["mtime"] and size == o["size"] and m == o["meta"] and tg == o["tags"]
+                        and orig == o["origin"] and (o["module"] != "file" or module == "file")
+                        and (o["workspace"] or not workspace) and (not file_ref or file_ref == o["file_ref"]))
+                if same:                      # nada que cambiar (volver a leer 10 000 fotos sin escribir)
+                    return self._row(old) if fetch else None
                 db.execute("""update asset set type=?, name=?, path=?, npath=?, mtime=?, size=?, meta=?, tags=?,
                               module=case when module='file' then ? else module end,
                               workspace=case when workspace='' then ? else workspace end, origin=?,
@@ -281,7 +299,7 @@ class Catalog:
                             _j(dict({"visibility": "private"}, **(perms or {}))), _j(orig), _j(tg), file_ref, now,
                             self._search_text(nm, path, "", tg, type)))
                 self._trail(db, aid, "type", None, type, source, None, by)
-        return self.asset(aid)
+        return self.asset(aid) if fetch else None
 
     def asset(self, aid: str) -> dict | None:
         r = self._q("select * from asset where id=?", (aid_of(aid),))
@@ -296,6 +314,23 @@ class Catalog:
                 f"select * from asset where id in ({','.join('?' * len(chunk))})", chunk)]
         order = {a: n for n, a in enumerate(ids)}
         return sorted(out, key=lambda a: order.get(a["id"], 0))
+
+    def briefs(self, ids, meta: dict | None = None) -> list[dict]:
+        """Lo justo para pintar muchos activos (id, ref, name, path, type, module, meta), sin el orden de `ids`:
+        para listas de miles (una sesión de 10 000 fotos) sin decodificar permisos, procedencia ni etiquetas.
+        `meta` = {clave: ruta JSON («$.events.kept»)}: solo esos valores, sacados por SQLite (sin decodificar)."""
+        ids = [aid_of(i) for i in ids]
+        keys = list((meta or {}).items())
+        cols = "".join(f", json_extract(meta, ?) as m{n}" for n in range(len(keys))) if keys else ", meta"
+        out = []
+        for i in range(0, len(ids), 900):
+            chunk = ids[i:i + 900]
+            for r in self._q(f"select id, name, path, type, module{cols} from asset where id in "
+                             f"({','.join('?' * len(chunk))})", [p for _k, p in keys] + chunk):
+                m = {k: r[f"m{n}"] for n, (k, _p) in enumerate(keys)} if keys else _l(r["meta"], {})
+                out.append({"id": r["id"], "ref": asset_ref(r["id"]), "name": r["name"], "path": r["path"],
+                            "type": r["type"], "module": r["module"], "meta": m})
+        return out
 
     def count_assets(self) -> int:
         return self._q("select count(*) from asset")[0][0]
@@ -593,11 +628,14 @@ class Catalog:
                 continue
             for e in data.get("entities", []):
                 ents[e["ref"]] = e
-            for path, meta in data.get("assets", []):
-                try:
-                    self.add_asset(path, source="workspace", **meta)
-                except (OSError, CatalogError):
-                    pass
+            items = data.get("assets", [])
+            for i in range(0, len(items), BATCH):    # por lotes: una transacción cada BATCH, no una por archivo
+                with self._tx():
+                    for path, meta in items[i:i + BATCH]:
+                        try:
+                            self.add_asset(path, source="workspace", fetch=False, **meta)
+                        except (OSError, CatalogError):
+                            pass
             for s, p, o in data.get("relations", []):
                 rels.append({"id": "", "subject": s, "predicate": p, "object": o, "state": "confirmed",
                              "source": "workspace", "origin": ad.name, "score": 1.0, "by": "", "note": "",
