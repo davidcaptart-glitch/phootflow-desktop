@@ -137,6 +137,9 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   Acciones de enlace (P7, `actions/shell_links.py` + `shell_open_actions.attach` en `shell_wiring.install`):
   `shell.open_in.<entorno>` (lo que tienes a la vista, `current_ref`, en otro módulo), `shell.send.<destino>` (con
   ida y vuelta; también `library`) y `shell.back`; sin teclas, para Ctrl+K y las recetas de Academy.
+  Ruta y «Seguir en ›» (P5, `shell_route.py`, sin Qt): `route(carpeta)` = módulos de `contexto.json["used"]` por
+  la primera vez (claves de `SessionTabs`, `key_of`), para `SessionTabs.order`; `next_steps(actual, done, allowed)`
+  = la tabla `NEXT` de siguientes pasos habituales, primero lo no usado. La cinta y su menú, la sesión de diseño.
 - `theme.py` — QSS: interfaz negro azulado del logo (`#05070F`), lienzo neutro, chips y degradado magenta→violeta.
 - `icons.py` (iconos SVG propios, `icon(nombre)`) y `ui.py` (chips, `ComboChips` ligado a un QComboBox, `SideSheet` ⚙,
   `CommandPalette` Ctrl+K, `FlowLayout`). En Events los controles de siempre guardan el estado; los chips son su cara visible.
