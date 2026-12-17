@@ -163,7 +163,9 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   `edits_actions.attach(view)` en `EditsView.__init__` enlaza, instala las teclas con contexto de ventana y da la
   ayuda `help_text`; `RecipeHistory` = foto + documento de capas, el rollback es un paso más). Studio igual (S11,
   `actions/studio.py` + `studio_actions.attach`: las teclas de antes, `RecipeHistory` = foto o copia + ajustes; Intro y
-  Esc del recorte siguen en la ventana). Events sigue con sus tuplas.
+  Esc del recorte siguen en la ventana). Fashion igual (`actions/fashion.py`, 35, todas las teclas `via="host"`: las
+  ponen la ventana y el lienzo; `fashion_actions.attach` al final de `FashionView.__init__`; `RecipeHistory` = el
+  proyecto en JSON, el rollback es un paso más; los menús son de `fashion_layout`). Events sigue con sus tuplas.
   Pruebas en `tests/test_actions.py` (incluida la lista de teclas que Graphics tenía antes).
   Graphics registra también Marca (`graphics.brand.*`: abrir el panel, aplicar fuentes y paleta, guardar
   paleta) y Efectos de texto (`graphics.textfx.<efecto>` de `graphics_textfx.FX`, a los textos elegidos en un

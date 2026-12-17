@@ -299,6 +299,8 @@ class FashionView(QWidget):
         self._fill_catalog()
         self.set_view_mode("split")
         QTimer.singleShot(0, self._open_last)
+        import fashion_actions as FA      # Ctrl+K, recetas de Academy y «Hazlo por mí» (registro común)
+        FA.attach(self)
 
     # ------------------------------------------------------------------ construcción de la interfaz
     def _topbar(self) -> QWidget:
