@@ -134,6 +134,9 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   vuelta: `volver` True (regresa a `desde`) o función `volver(use)`; `trip(shell)` = el viaje pendiente para la
   banda, `go_back(shell, use)` lo cierra. `open_from_flow`, `edit_in_studio`/`edit_in_edits` (con `init` de Events y
   `back_to_review`) y `studio_to_edits` son alias. Pruebas en `tests/test_shell_open.py`.
+  Acciones de enlace (P7, `actions/shell_links.py` + `shell_open_actions.attach` en `shell_wiring.install`):
+  `shell.open_in.<entorno>` (lo que tienes a la vista, `current_ref`, en otro módulo), `shell.send.<destino>` (con
+  ida y vuelta; también `library`) y `shell.back`; sin teclas, para Ctrl+K y las recetas de Academy.
 - `theme.py` — QSS: interfaz negro azulado del logo (`#05070F`), lienzo neutro, chips y degradado magenta→violeta.
 - `icons.py` (iconos SVG propios, `icon(nombre)`) y `ui.py` (chips, `ComboChips` ligado a un QComboBox, `SideSheet` ⚙,
   `CommandPalette` Ctrl+K, `FlowLayout`). En Events los controles de siempre guardan el estado; los chips son su cara visible.

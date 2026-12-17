@@ -155,6 +155,37 @@ def current(shell) -> str:
     return getattr(shell, "env", "") or ""
 
 
+def current_ref(shell) -> str | None:
+    """«Lo que tienes a la vista»: el archivo elegido en Library («asset:<id>»), la foto de Events, Studio o Edits, el
+    diseño de Graphics o el documento de Vector, Flow o Fashion. None si no hay nada (las acciones solo cambian)."""
+    where = current(shell)
+    try:
+        if where == LIBRARY:
+            aid = getattr(getattr(shell.library_screen, "panel", None), "aid", None)
+            return f"asset:{aid}" if aid else None
+        view = getattr(shell, where, None) if where in ENVS else None
+        if view is None:
+            return None
+        if where in ("events", "studio", "edits"):
+            cur = getattr(view, "cur", None)
+            return getattr(cur, "path", None) or None
+        if where == "graphics":
+            d = getattr(view, "d", None) or {}
+            p = os.path.join(getattr(view, "ddir", ""), f"{d.get('id', '')}.json")
+            return p if d.get("id") and os.path.isfile(p) else None
+        if where == "fashion":
+            doc = getattr(view, "doc", None)
+            if not doc:
+                return None
+            import fashion_doc as FD
+            p = FD.path_of(view.cfg, doc["id"])
+            return p if os.path.isfile(p) else None
+        p = getattr(view, "path", None)        # vector, flow
+        return p if p and os.path.isfile(p) else None
+    except Exception:  # noqa: BLE001  (una vista a medio crear: nada a la vista)
+        return None
+
+
 # ------------------------------------------------------------------ la puerta
 def open_in(shell, destino, ref, desde: str | None = None, volver=None, init: dict | None = None) -> bool:
     """Abre `ref` en `destino` (ver el módulo). True si se abrió."""

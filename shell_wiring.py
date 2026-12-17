@@ -354,6 +354,11 @@ def install(shell, v) -> None:
         LA.attach(shell)
     except Exception:
         pass
+    try:   # shell.open_in.*, shell.send.* y shell.back (enlace entre módulos) en Ctrl+K y para Academy
+        import shell_open_actions as SOA
+        SOA.attach(shell)
+    except Exception:
+        pass
 
 
 def place_header(shell, head, b_cmd, b_menu) -> None:

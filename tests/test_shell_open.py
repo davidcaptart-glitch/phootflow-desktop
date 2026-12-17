@@ -199,5 +199,45 @@ class ShellAliasesTest(unittest.TestCase):
         self.assertTrue(app.Shell.opens_fashion)
 
 
+class LinkActionsTest(unittest.TestCase):
+    """P7: shell.open_in.*, shell.send.* y shell.back en el registro, enlazadas sobre open_in."""
+
+    def test_registered_and_bound(self):
+        import tests._qt_env  # noqa: F401
+        from actions import bind as AB
+        from actions import registry as R
+        import actions.shell_links as SL
+        import shell_open_actions as SOA
+        R.load_builtin()
+        ids = [f"shell.open_in.{k}" for k, _ in SL.ENVS] + [f"shell.send.{k}" for k, _ in SL.SEND] + ["shell.back"]
+        for aid in ids:
+            a = R.get(aid)
+            self.assertIsNotNone(a, aid)
+            self.assertEqual((a.env, a.via, a.keys), ("shell", "menu", ()))
+        self.assertEqual(R.conflicts(), [])
+        sh = FakeShell()
+        d = _files("a.jpg", "b.pfvector")
+        sh.studio.open_folder(d)
+        sh.studio.cur = types.SimpleNamespace(path=os.path.join(d, "a.jpg"))
+        sh.env = "studio"
+        SOA.attach(sh)
+        self.assertEqual([aid for aid in ids if AB.handler(aid) is None], [])
+        self.assertEqual(SO.current_ref(sh), os.path.join(d, "a.jpg"))
+        AB.run("shell.send.edits")                       # la foto de Studio a Edits, con vuelta
+        self.assertEqual(sh.env, "edits")
+        self.assertEqual(SO.trip(sh)["desde"], "studio")
+        AB.run("shell.back")
+        self.assertEqual(sh.env, "studio")
+        sh.vector.path = os.path.join(d, "b.pfvector")
+        sh.env = "vector"
+        AB.run("shell.open_in.flow")                     # un .pfvector en Flow: Flow lo abre (open_path)
+        self.assertEqual(sh.flow.calls[-1], ("open_path", os.path.join(d, "b.pfvector")))
+        self.assertIsNone(SO.trip(sh))
+        sh.vector.path = ""
+        sh.env = "vector"
+        AB.run("shell.open_in.graphics")                 # sin nada a la vista: solo cambia de módulo
+        self.assertEqual(sh.env, "graphics")
+
+
 if __name__ == "__main__":
     unittest.main()
