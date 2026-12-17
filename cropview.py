@@ -154,17 +154,6 @@ class CropTool:
             self.target = self.angle
         self.w.update()
 
-    def set_target(self, angle: float, final: bool = True):
-        """Poner un ángulo desde fuera (regulador, Auto, 0°) con la misma vista previa."""
-        self.target = max(-MAX_ANGLE, min(MAX_ANGLE, float(angle)))
-        if final and self.on_angle:
-            self.on_angle(self.target, "end")
-        self.w.update()
-
-    @property
-    def rotating(self) -> bool:
-        return self._rot is not None or self._level is not None or abs(self.preview) > 1e-3
-
     def paint_image(self, p: QPainter, r: QRectF, pm) -> bool:
         """Dibuja la imagen girada por lo que falta por revelar. False si no hay giro pendiente (dibuja el anfitrión)."""
         d = self.preview
