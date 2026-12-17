@@ -1057,6 +1057,21 @@ def rename(v) -> None:
         v._rename_project()
 
 
+def _reg(v, menu, label: str, aid: str, icon: str | None = None):
+    """Entrada de menú desde el registro común: su función (`fashion_actions.handlers`) y sus teclas en la columna
+    de atajos. Las teclas las pone la ventana de Fashion (`via="host"`): aquí solo se muestran, sin repetirlas."""
+    import actions.bind as AB
+    import fashion_actions as FA
+    fn = FA.handlers(v).get(aid)
+    keys = AB.keys_for(aid)
+    text = label + ("\t" + AB.display_keys(keys) if keys else "")
+    a = menu.addAction(I.icon(icon, 16), text) if icon else menu.addAction(text)
+    if fn is not None:
+        a.triggered.connect(lambda _=False: fn())
+    a.setData(aid)
+    return a
+
+
 def fill_photo_menu(v, menu, shell=None) -> list:
     """Menú Foto del Shell en Fashion: lo de la barra de arriba de fashion.py (proyectos, nombre, deshacer, vista,
     guardar imagen, DTF, ficha técnica y móvil) y añadir arte."""
@@ -1066,21 +1081,21 @@ def fill_photo_menu(v, menu, shell=None) -> list:
         out.append(menu.addMenu(_mirror(mm["projects"], "Proyecto", menu)))
     out.append(menu.addAction("Cambiar el nombre del proyecto…", lambda: rename(v)))
     out.append(menu.addSeparator())
-    out.append(menu.addAction(I.icon("undo", 16), "Deshacer  (Ctrl+Z)", v.undo))
-    out.append(menu.addAction(I.icon("redo", 16), "Rehacer  (Ctrl+Y)", v.redo))
+    out.append(_reg(v, menu, "Deshacer", "fashion.edit.undo", "undo"))
+    out.append(_reg(v, menu, "Rehacer", "fashion.edit.redo", "redo"))
     out.append(menu.addSeparator())
     add = QMenu("Añadir a la pieza", menu)
-    add.addAction("Imagen o SVG…", v.add_image)
-    add.addAction("Convertir en vector…", v.add_vectorized)
-    add.addAction("Texto…", v.add_text)
-    add.addAction("Dorsal (nombre y número)…", v.add_jersey)
+    _reg(v, add, "Imagen o SVG…", "fashion.art.image")
+    _reg(v, add, "Convertir en vector…", "fashion.art.vectorize")
+    _reg(v, add, "Texto…", "fashion.art.text")
+    _reg(v, add, "Dorsal (nombre y número)…", "fashion.art.jersey")
     out.append(menu.addMenu(add))
     if "view" in mm:
         out.append(menu.addMenu(_mirror(mm["view"], "Vista, fondo y sombras", menu)))
     out.append(menu.addSeparator())
-    out.append(menu.addAction(I.icon("image", 16), "Guardar imagen…", v.save_image))
-    out.append(menu.addAction(I.icon("export", 16), "Enviar a DTF…", v.send_to_dtf))
-    out.append(menu.addAction(I.icon("review", 16), "Ficha técnica…", v.export_techpack))
+    out.append(_reg(v, menu, "Guardar imagen…", "fashion.file.save_image", "image"))
+    out.append(_reg(v, menu, "Enviar a DTF…", "fashion.file.send_dtf", "export"))
+    out.append(_reg(v, menu, "Ficha técnica…", "fashion.file.techpack", "review"))
     if "mobile" in mm:
         out.append(menu.addMenu(_mirror(mm["mobile"], "Móvil", menu)))
     return out

@@ -138,6 +138,23 @@ class TestFashionLayout(unittest.TestCase):
         texts = [a.text() for a in acts]
         for t in ("Proyecto", "Guardar imagen…", "Enviar a DTF…", "Ficha técnica…", "Añadir a la pieza"):
             self.assertIn(t, texts)
+        # del registro común: su id y sus teclas en la columna de atajos, sin atajo propio (los pone la ventana)
+        undo = next(a for a in acts if a.data() == "fashion.edit.undo")
+        self.assertEqual(undo.text(), "Deshacer\tCtrl+Z")
+        self.assertTrue(undo.shortcut().isEmpty())
+        redo = next(a for a in acts if a.data() == "fashion.edit.redo")
+        self.assertEqual(redo.text(), "Rehacer\tCtrl+Y · Ctrl+Mayús+Z")
+        called = []
+        orig = v.add_text
+        v.add_text = lambda: called.append("text")
+        try:
+            m2 = QMenu()
+            acts2 = self.FAL.fill_photo_menu(v, m2)
+            add = next(a for a in acts2 if a.text() == "Añadir a la pieza").menu()
+            next(a for a in add.actions() if a.data() == "fashion.art.text").trigger()
+        finally:
+            v.add_text = orig
+        self.assertEqual(called, ["text"])
         w = QMenu()
         texts = [a.text() for a in self.FAL.fill_window_menu(v, w)]
         self.assertIn("Patrón a escala", texts)
