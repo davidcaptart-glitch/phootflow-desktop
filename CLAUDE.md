@@ -274,7 +274,10 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   «Usar el perfil del objetivo» guarda `lens_prof` + `lens_prof_data` (con `for` = la foto; `LN.ensure` lo rehace
   si los ajustes vienen de otra foto, también al exportar; fuera de los presets) y Distorsión/Viñeteo del perfil
   (`lens_prof_dist`/`lens_prof_vig`, 0..200). `profile_stage`: viñeteo, distorsión con el zoom que no deja bordes
-  vacíos (`_fill_zoom`) y aberración del perfil, antes de lo manual.
+  vacíos (`_fill_zoom`) y aberración del perfil, antes de lo manual. Un DNG que trae el perfil de su objetivo
+  (`tests/test_studio_dng_lens.py`) lo usa antes que un .lcp: `dng_profile` lee OpcodeList3/2/1 del IFD0 y sus
+  SubIFD (`_tiff_tags`, sin librerías): WarpRectilinear (un plano por canal = también aberración, `dng_warp`) y
+  FixVignetteRadial (`dng_vignette`), con las cantidades del perfil. Los ARW/NEF no traen nada de esto legible.
   Máscaras (`masks.py`): zonas en `m["parts"]` de cualquier tipo que suman, restan o intersecan (`build` combina,
   `build_one` una zona), `invert` por zona e `invert_all` para la máscara; color dentro de la máscara (HSL por
   colores, gradación por tonos, presencia y curva tonal); guías sobre el lienzo (`_paint_gizmo`: líneas de la lineal,

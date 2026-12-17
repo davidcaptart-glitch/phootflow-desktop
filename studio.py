@@ -2979,7 +2979,10 @@ class StudioView(QWidget):
         st = self.cur.settings if self.cur else {}
         data = st.get("lens_prof_data")
         if st.get("lens_prof") and isinstance(data, dict):
-            parts = [p for k, p in (("persp", "distorsión"), ("vig", "viñeteo"), ("red", "aberración")) if data.get(k)]
+            parts = [p for k, p in (("persp", "distorsión"), ("dng_warp", "distorsión"), ("vig", "viñeteo"),
+                                     ("dng_vig", "viñeteo"), ("red", "aberración")) if data.get(k)]
+            if len(data.get("dng_warp") or []) > 1:
+                parts.append("aberración")
             why = f"{data.get('name') or data.get('profile')}: {', '.join(parts)}."
         self.prof_note.setText(why if st.get("lens_prof") else "")
         self.prof_note.setVisible(bool(st.get("lens_prof") and why))

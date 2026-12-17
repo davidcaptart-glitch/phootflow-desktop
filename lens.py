@@ -382,6 +382,11 @@ def _num_meta(v) -> float:
 def profile_for_photo(photo_path: str, cache: str | None = None) -> tuple[dict | None, str]:
     """(datos del perfil, por qué) para la foto: objetivo, focal y diafragma de sus EXIF."""
     import engine as E
+    if photo_path.lower().endswith(".dng"):               # el DNG manda: trae el perfil de su objetivo
+        data = dng_profile(photo_path)
+        if data:
+            data.update({"for": os.path.basename(photo_path), "name": "Perfil del DNG"})
+            return data, "Perfil que trae el DNG."
     ph = E.Photo(path=photo_path, name=os.path.basename(photo_path))
     E.read_meta(ph)
     m = ph.meta
@@ -449,14 +454,15 @@ def _fill_zoom(dist, w: int, h: int) -> float:
 
     def inside(z):
         x, y = dist(cx + (bx - cx) * z, cy + (by - cy) * z)
-        return bool((x >= -0.5).all() and (x <= w - 0.5).all() and (y >= -0.5).all() and (y <= h - 0.5).all())
+        return bool((x >= -1e-6).all() and (x <= w - 1 + 1e-6).all() and (y >= -1e-6).all()
+                    and (y <= h - 1 + 1e-6).all())
     lo, hi = 0.3, 1.5
     if inside(hi):
         return hi
     for _ in range(30):
         mid = (lo + hi) / 2
         lo, hi = (mid, hi) if inside(mid) else (lo, mid)
-    return lo
+    return 1.0 if abs(lo - 1) < 2e-3 and inside(1.0) else lo     # sin distorsión: la foto tal cual
 
 
 def profile_vignette(lin: np.ndarray, m: list, amount: float = 1.0) -> np.ndarray:
@@ -506,6 +512,12 @@ def profile_stage(lin: np.ndarray, s: dict) -> np.ndarray:
         return lin
     vig = _num(s, "lens_prof_vig") / 100.0
     dist = _num(s, "lens_prof_dist") / 100.0
+    if data.get("dng_vig") or data.get("dng_warp"):       # el perfil que trae el propio DNG
+        if data.get("dng_vig") and vig:
+            lin = dng_vignette(lin, data["dng_vig"], vig)
+        if data.get("dng_warp") and dist:
+            lin = dng_warp(lin, data, dist)
+        return lin
     if data.get("vig") and vig:
         lin = profile_vignette(lin, data["vig"], vig)
     if (data.get("persp") and dist) or data.get("red") or data.get("blue"):
@@ -525,3 +537,140 @@ def ensure(s: dict, photo_path: str) -> dict:
 
 def default_cache() -> str:
     return os.path.join(os.environ.get("APPDATA", os.path.expanduser("~")), "PhootFlow", "lentes_lcp.json")
+
+
+# ------------------------------------------------------------------ perfiles que trae el propio DNG (opcodes)
+# DNG 1.3+: OpcodeList3 (tag 51022, tras el revelado) con WarpRectilinear (id 1: distorsión radial y tangencial por
+# plano, así que también la aberración cromática) y FixVignetteRadial (id 3). Los traen muchos DNG de móvil y de
+# cámaras con objetivo fijo. Se leen del IFD principal y de sus SubIFD, sin librerías.
+import struct
+
+_TYPES = {1: 1, 2: 1, 3: 2, 4: 4, 5: 8, 6: 1, 7: 1, 8: 2, 9: 4, 10: 8, 11: 4, 12: 8, 13: 4, 16: 8, 17: 8, 18: 8}
+DNG_TAGS = (51022, 51009, 51008)        # OpcodeList3, 2, 1
+
+
+def _tiff_tags(path: str, want=DNG_TAGS, max_ifds: int = 16) -> dict:
+    """{tag: bytes} de los tags `want` del TIFF/DNG (IFD0, los siguientes y los SubIFD). Vacío si no es TIFF."""
+    try:
+        with open(path, "rb") as f:
+            b = f.read()
+    except OSError:
+        return {}
+    if b[:2] not in (b"II", b"MM") or len(b) < 8:
+        return {}
+    e = "<" if b[:2] == b"II" else ">"
+    if struct.unpack_from(e + "H", b, 2)[0] != 42:
+        return {}
+    out, seen, todo = {}, set(), [struct.unpack_from(e + "I", b, 4)[0]]
+    while todo and len(seen) < max_ifds:
+        off = todo.pop(0)
+        if off in seen or off <= 0 or off + 2 > len(b):
+            continue
+        seen.add(off)
+        n = struct.unpack_from(e + "H", b, off)[0]
+        for i in range(n):
+            p = off + 2 + 12 * i
+            if p + 12 > len(b):
+                break
+            tag, typ, cnt = struct.unpack_from(e + "HHI", b, p)
+            size = _TYPES.get(typ, 1) * cnt
+            pos = struct.unpack_from(e + "I", b, p + 8)[0] if size > 4 else p + 8
+            if tag in want and tag not in out and pos + size <= len(b):
+                out[tag] = b[pos:pos + size]
+            elif tag == 330:                                   # SubIFDs
+                k = 4 if typ in (4, 13) else 2
+                fmt = "I" if k == 4 else "H"
+                todo += [struct.unpack_from(e + fmt, b, pos + k * j)[0] for j in range(min(cnt, 8))
+                         if pos + k * (j + 1) <= len(b)]
+        nxt = off + 2 + 12 * n
+        if nxt + 4 <= len(b):
+            todo.append(struct.unpack_from(e + "I", b, nxt)[0])
+    return out
+
+
+def parse_opcodes(data: bytes) -> list[tuple[int, bytes]]:
+    """[(id, parámetros)] de una OpcodeList (siempre big-endian)."""
+    out = []
+    if len(data) < 4:
+        return out
+    n = struct.unpack_from(">I", data, 0)[0]
+    p = 4
+    for _ in range(min(n, 64)):
+        if p + 16 > len(data):
+            break
+        oid, _ver, _flags, size = struct.unpack_from(">IIII", data, p)
+        out.append((oid, data[p + 16:p + 16 + size]))
+        p += 16 + size
+    return out
+
+
+def dng_profile(path: str) -> dict | None:
+    """Distorsión y viñeteo que el DNG trae para su objetivo: {"dng_warp": [[kr0..kr3, kt0, kt1]…], "dng_center":
+    [cx, cy], "dng_vig": [k0..k4, cx, cy]} o None."""
+    tags = _tiff_tags(path)
+    data = {}
+    for tag in DNG_TAGS:
+        for oid, prm in parse_opcodes(tags.get(tag, b"")):
+            if oid == 1 and "dng_warp" not in data and len(prm) >= 4:
+                planes = struct.unpack_from(">I", prm, 0)[0]
+                if 1 <= planes <= 4 and len(prm) >= 4 + planes * 48 + 16:
+                    data["dng_warp"] = [list(struct.unpack_from(">6d", prm, 4 + 48 * i)) for i in range(planes)]
+                    data["dng_center"] = list(struct.unpack_from(">2d", prm, 4 + 48 * planes))
+            elif oid == 3 and "dng_vig" not in data and len(prm) >= 56:
+                data["dng_vig"] = list(struct.unpack_from(">7d", prm, 0))
+    return data or None
+
+
+def _dng_m(w: int, h: int, cx: float, cy: float) -> float:
+    """Distancia del centro a la esquina más lejana (la unidad de los opcodes)."""
+    return max(math.hypot(x - cx, y - cy) for x in (0, w - 1) for y in (0, h - 1)) or 1.0
+
+
+def dng_vignette(lin: np.ndarray, k: list, amount: float = 1.0) -> np.ndarray:
+    h, w = lin.shape[:2]
+    cx, cy = k[5] * (w - 1), k[6] * (h - 1)
+    m = _dng_m(w, h, cx, cy)
+    out = np.empty_like(lin, dtype=np.float32)
+    xs = ((np.arange(w, dtype=np.float32) - cx) / m) ** 2
+    for a in range(0, h, 512):
+        b = min(h, a + 512)
+        r2 = ((np.arange(a, b, dtype=np.float32) - cy) / m)[:, None] ** 2 + xs[None, :]
+        g = 1 + r2 * (k[0] + r2 * (k[1] + r2 * (k[2] + r2 * (k[3] + r2 * k[4]))))
+        out[a:b] = lin[a:b] * np.exp(np.log(np.clip(g, 0.05, None)) * amount)[..., None].astype(np.float32)
+    return out
+
+
+def _warp_fn(kp: list, cx: float, cy: float, m: float, amount: float = 1.0):
+    kr0, kr1, kr2, kr3, kt0, kt1 = kp
+    kr0 = 1 + (kr0 - 1) * amount
+    kr1, kr2, kr3, kt0, kt1 = (v * amount for v in (kr1, kr2, kr3, kt0, kt1))
+
+    def f(x, y):
+        dx, dy = (x - cx) / m, (y - cy) / m
+        r2 = dx * dx + dy * dy
+        fr = kr0 + r2 * (kr1 + r2 * (kr2 + r2 * kr3))
+        return (cx + m * (fr * dx + kt0 * 2 * dx * dy + kt1 * (r2 + 2 * dx * dx)),
+                cy + m * (fr * dy + kt1 * 2 * dx * dy + kt0 * (r2 + 2 * dy * dy)))
+    return f
+
+
+def dng_warp(lin: np.ndarray, data: dict, amount: float = 1.0) -> np.ndarray:
+    """WarpRectilinear: un plano para todos los canales o uno por canal (aberración), con el zoom sin bordes."""
+    h, w = lin.shape[:2]
+    cx, cy = data["dng_center"][0] * (w - 1), data["dng_center"][1] * (h - 1)
+    m = _dng_m(w, h, cx, cy)
+    planes = data["dng_warp"]
+    fns = [_warp_fn(planes[min(c, len(planes) - 1)], cx, cy, m, amount) for c in range(lin.shape[2])]
+    z = min(_fill_zoom(fn, w, h) for fn in fns[:3])
+    src = np.ascontiguousarray(lin, np.float32)
+    out = np.empty_like(src)
+    xs = np.arange(w, dtype=np.float32)
+    ccx, ccy = (w - 1) / 2, (h - 1) / 2
+    for a in range(0, h, 256):
+        b = min(h, a + 256)
+        xx, yy = np.meshgrid(ccx + (xs - ccx) * z, ccy + (np.arange(a, b, dtype=np.float32) - ccy) * z)
+        for c in range(lin.shape[2]):
+            mx, my = fns[c](xx, yy)
+            out[a:b, :, c] = cv2.remap(src[..., c], mx.astype(np.float32), my.astype(np.float32), cv2.INTER_LINEAR,
+                                       borderMode=cv2.BORDER_REPLICATE)
+    return out
