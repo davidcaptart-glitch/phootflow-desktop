@@ -1078,8 +1078,8 @@ class GraphicsArt(unittest.TestCase):
         import fashion_design as DZ
         with tempfile.TemporaryDirectory() as cfg:
             G, d, path = self._design(cfg)
-            f = DZ.import_design(cfg, path)
-            self.assertEqual(f["design"]["page"], 0)
+            f = DZ.import_design(cfg, path, vector=False)
+            self.assertEqual((f["design"]["page"], f["design"]["format"]), (0, "png"))
             self.assertEqual(f["sha"], DZ.design_sig(path))
             w, c = self._px(f["src"], 0.5, 0.5)
             self.assertEqual(w, round(400 * 300 / 96))
@@ -1102,9 +1102,45 @@ class GraphicsArt(unittest.TestCase):
             old = L["src"]
             DZ.update_from_original(cfg, L)
             self.assertNotEqual(L["src"], old)
-            self.assertEqual(self._px(L["src"], 0.5, 0.5)[1].name(), "#1040c0")
+            im = DZ.layer_image(L, 400)     # al actualizar vuelve a elegir: ahora es todo vector → SVG
+            self.assertEqual((L["design"]["format"], im.pixelColor(200, 100).name()), ("svg", "#1040c0"))
             self.assertFalse(DZ.original_changed(L))
             self.assertTrue(os.path.exists(old), "la copia de antes sigue (otro proyecto puede usarla)")
+
+    def test_all_vector_page_goes_as_svg(self):
+        """Formas y textos lisos → SVG con los textos en contornos (DTF y la ficha lo escriben en vectores); con una
+        foto o un efecto de texto, PNG."""
+        _qapp()
+        import fashion_design as DZ
+        with tempfile.TemporaryDirectory() as cfg:
+            G, d, path = self._design(cfg)
+            d["elements"].append(dict(G.base_el("text", 20, 10, 300, 40), text="CLUB", size=30, color="#112233",
+                                      font="Arial"))
+            G.save(d, cfg)
+            f = DZ.import_design(cfg, path)
+            self.assertEqual(f["design"]["format"], "svg")
+            self.assertTrue(f["src"].endswith(".svg"))
+            with open(f["src"], encoding="utf-8") as fh:
+                svg = fh.read()
+            self.assertIn('width="400" height="200"', svg, "la proporción exacta de la página")
+            self.assertNotIn("<text", svg, "textos en contornos")
+            L = DZ.new_layer("image", "front", **f)
+            self.assertTrue(DZ.is_vector(L))
+            self.assertEqual(DZ.source_size(L), (512.0, 256.0))
+            im = DZ.layer_image(L, 400)
+            self.assertEqual(im.pixelColor(im.width() // 2, im.height() * 6 // 10).name(), "#c8102e")
+            self.assertEqual(im.pixelColor(2, im.height() - 2).alpha(), 0)
+            # un efecto de texto o una foto → PNG; lo oculto no cuenta
+            d["elements"][-1]["tfx"] = {"type": "neon"}
+            G.save(d, cfg)
+            self.assertEqual(DZ.import_design(cfg, path)["design"]["format"], "png")
+            d["elements"][-1].pop("tfx")
+            d["elements"].append(G.base_el("image", 0, 0, 50, 50, path=""))
+            G.save(d, cfg)
+            self.assertEqual(DZ.import_design(cfg, path)["design"]["format"], "png")
+            d["elements"][-1]["hidden"] = True
+            G.save(d, cfg)
+            self.assertEqual(DZ.import_design(cfg, path)["design"]["format"], "svg")
 
     def test_keep_background_and_not_a_design(self):
         _qapp()

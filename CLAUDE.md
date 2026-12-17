@@ -710,9 +710,11 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   versiones en `fashion\versiones`, borrar = mover a `fashion\eliminados`, dañado → última versión; `resolve_path` trae a `proyectos/` un .pffashion de fuera sin pisar ninguno: si
   ya hay otro con su id, como copia). Abrir un archivo: `FashionView.open_path(ruta)` (punto de entrada para la
   rama ENV_FASHION del Shell en P1, Library y el doble clic; un diseño de Graphics `.json` se añade como arte). Diseños
-  de Graphics como arte **enlazado** (R3): `DZ.import_design` pinta la página a `DESIGN_DPI` 300 (PNG sin el fondo de
-  la página salvo `keep_bg`, en los recursos) y la capa guarda `orig` = el .json, `sha` = `design_sig` (lo que se ve
-  de esa página: guardar sin cambiarla no avisa) y `design` {page, dpi, w_mm, keep_bg}; `original_changed` avisa «El
+  de Graphics como arte **enlazado** (R3): `DZ.import_design` escribe la página en los recursos sin su fondo (salvo
+  `keep_bg`): **SVG** si es todo vector (`design_is_vector`: formas, vectorizados y textos sin efecto ni degradado,
+  en contornos; saneado y con el ancho y alto de la página; DTF y la ficha la escriben en vectores), si no PNG a
+  `DESIGN_DPI` 300. La capa guarda `orig` = el .json, `sha` = `design_sig` (lo que se ve de esa página: guardar sin
+  cambiarla no avisa) y `design` {page, dpi, w_mm, keep_bg, format}; `original_changed` avisa «El
   diseño de Graphics ha cambiado» y `update_from_original` lo vuelve a pintar. Entra por Archivo › «Llevar a una
   prenda…» de Graphics (`graphics.file.to_garment` → `Shell.open_in("fashion", …, volver=True)`), soltándolo en el
   patrón (`DROP_EXT`) o `FashionView.add_design`. Visor

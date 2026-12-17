@@ -236,13 +236,13 @@ motores duplicados (G3) para esto.
 | # | Qué ve | Gesto | Library (leyendo) | ¿Existe? |
 |---|---|---|---|---|
 | 1 | Graphics: el diseño (logo del club, dorsal) | Archivo › «Llevar a una prenda…» o arrastrarlo a Fashion en Dividida | — | ✔ (menú; soltar el .json en el patrón también) |
-| 2 | Fashion: la página de Graphics como capa de arte (PNG a 300 ppp sin el fondo de la página), **enlazada** al diseño (`original_changed` como hoy) | colocar en el pecho o la espalda (`placements`) | el arte `used_in` el proyecto | ✔ (`fashion_design.import_design`; SVG si es todo vector: pendiente) |
+| 2 | Fashion: la página de Graphics como capa de arte (SVG si es todo vector, si no PNG a 300 ppp; sin el fondo de la página), **enlazada** al diseño (`original_changed` como hoy) | colocar en el pecho o la espalda (`placements`) | el arte `used_in` el proyecto | ✔ (`fashion_design.import_design`, `design_is_vector`) |
 | 3 | El diseño cambia en Graphics → Fashion avisa: «El diseño de Graphics ha cambiado» | `update_from_original` (lo vuelve a pintar) | — | ✔ (solo si cambia lo que se ve de esa página: `design_sig`) |
 | 4 | «Enviar a DTF» → zonas a 300 ppp → abre el trabajo DTF | botón existente | lo leerá el adaptador de DTF (Library fase 2) | ✔ |
 
 **Hecho** (D7): «Llevar a una prenda…» en Graphics (`graphics.file.to_garment`, por `Shell.open_in` con vuelta),
-Fashion acepta SVG saneado y diseños `.json` al soltar, y la página se pinta con `G.render_image`. **Queda**: escribir
-SVG cuando la página sea todo vector (hoy siempre PNG a 300 ppp) y que Library lea el arte como `used_in`.
+Fashion acepta SVG saneado y diseños `.json` al soltar; la página va como SVG (textos en contornos) si es todo vector
+y si no se pinta con `G.render_image` a 300 ppp. **Queda**: que Library lea el arte como `used_in` (sesión de Library).
 
 ### R4 · Library como eje: buscar, abrir y arrastrar
 

@@ -27,6 +27,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import shutil
 import time
 import uuid
@@ -121,14 +122,52 @@ def original_missing(layer: dict) -> bool:
 
 
 # ------------------------------------------------------------------ diseños de Graphics como arte enlazado
-# Una página de un diseño de Graphics (.json de `diseños`) entra como capa de imagen: se pinta a `DESIGN_DPI` (PNG
-# transparente en los recursos) y queda enlazada al diseño (`orig` = el .json, `sha` = la huella de lo que se ve de
-# esa página, `design` = {page, dpi, w_mm, keep_bg}). El fondo de la página no se estampa salvo `keep_bg` (un logo
-# sobre fondo blanco en Graphics no debe dejar un recuadro blanco en la camiseta). Guardar el diseño sin cambiar la página (otra página activa, la fecha)
-# no cuenta como cambio. «Actualizar» lo vuelve a pintar (`update_from_original`).
+# Una página de un diseño de Graphics (.json de `diseños`) entra como capa de imagen en los recursos: **SVG** si la
+# página es todo vector (`design_is_vector`: formas, vectorizados y textos sin efecto de texto ni degradado, que se
+# pasan a contornos; así DTF y la ficha técnica la escriben como vectores) y si no, PNG transparente a `DESIGN_DPI`.
+# Queda enlazada al diseño (`orig` = el .json, `sha` = la huella de lo que se ve de esa página, `design` = {page, dpi,
+# w_mm, keep_bg, format}). El fondo de la página no se estampa salvo `keep_bg` (un logo sobre fondo blanco en
+# Graphics no debe dejar un recuadro blanco en la camiseta). Guardar el diseño sin cambiar la página (otra página
+# activa, la fecha) no cuenta como cambio. «Actualizar» lo vuelve a pintar (`update_from_original`).
 DESIGN_DPI = 300
 DESIGN_MAX_PX = 8000     # lado largo como mucho (un cartel A1 a 300 ppp serían 9900 px)
 _DESIGN_KEYS = ("w", "h", "unit", "dpi", "bg", "elements")
+_VECTOR_ELS = ("shape", "vector", "text")
+
+
+def _visible(v: dict) -> list:
+    return [e for e in v.get("elements", []) if not e.get("hidden") and not e.get("guide")]
+
+
+def design_is_vector(v: dict) -> bool:
+    """La página (un diseño de una página, `G.page_views`) se puede escribir como SVG sin perder nada: solo formas,
+    vectorizados y textos sin efecto de texto ni degradado (los efectos pueden desenfocar: van en PNG)."""
+    import graphics_engine as G
+    els = _visible(v)
+    return bool(els) and all(e.get("type") in _VECTOR_ELS and not (e["type"] == "text" and G._textfx_active(e))
+                             for e in els)
+
+
+def _write_design_svg(G, v: dict, dst: str) -> None:
+    """La página como SVG con los textos en contornos (no depende de las fuentes del equipo que la abra), saneado
+    con la lista blanca de PhootFlow como cualquier SVG que entra en los recursos."""
+    from ai_core.vectorize.sanitize import sanitize
+    flat = dict(v, elements=[G.outline_text_el(e) if e["type"] == "text" else e for e in _visible(v)])
+    tmp = dst + ".tmp.svg"
+    G.export_svg(flat, tmp, G.ImageCache())
+    try:
+        with open(tmp, "rb") as f:
+            clean = sanitize(f.read(), optimize=False).svg
+    finally:
+        os.remove(tmp)
+    # Qt escribe el ancho y el alto en mm redondeados: con los de la página la proporción es exacta
+    w, h = f'{float(v["w"]):g}', f'{float(v["h"]):g}'
+    clean = re.sub(r"<svg\b[^>]*>", lambda m: re.sub(r'\bheight="[^"]*"', f'height="{h}"',
+                                                     re.sub(r'\bwidth="[^"]*"', f'width="{w}"', m.group(0))),
+                   clean, count=1)
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write(clean)
+    os.replace(tmp, dst)
 
 
 def is_design_file(path: str) -> bool:
@@ -163,17 +202,24 @@ def design_name(path: str) -> str:
 
 
 def import_design(cfg_dir: str, path: str, page: int | None = None, dpi: int = DESIGN_DPI,
-                  keep_bg: bool = False) -> dict:
-    """Pinta la página del diseño de Graphics a `dpi` (transparente si el fondo lo es) en los recursos y devuelve los
-    campos de la capa que lo enlazan: src, orig, orig_mtime, sha (de la página) y design. ValueError si no es un
-    diseño de PhootFlow."""
+                  keep_bg: bool = False, vector: bool = True) -> dict:
+    """Escribe la página del diseño de Graphics en los recursos (SVG si es todo vector y `vector`; si no, PNG a `dpi`,
+    transparente si el fondo lo es) y devuelve los campos de la capa que lo enlazan: src, orig, orig_mtime, sha (de
+    la página) y design. ValueError si no es un diseño de PhootFlow."""
     G, v, i = _design_page(path, page, keep_bg)
     sig = _page_sig(v)
     src_dpi = float(v.get("dpi") or (G.PRINT_DPI if v.get("unit") == "mm" else G.SCREEN_DPI))
     w_mm = float(G.design_width_mm(v))
     scale = float(dpi) / src_dpi
     scale = min(scale, DESIGN_MAX_PX / max(float(v["w"]), float(v["h"]), 1.0))
-    dst = os.path.join(resources_dir(cfg_dir), f"design_{sig[:16]}_{int(dpi)}.png")   # misma página = mismo PNG
+    if vector and design_is_vector(v):
+        dst = os.path.join(resources_dir(cfg_dir), f"design_{sig[:16]}.svg")   # misma página = mismo archivo
+        if not os.path.exists(dst):
+            _write_design_svg(G, v, dst)
+        fmt = "svg"
+    else:
+        dst = os.path.join(resources_dir(cfg_dir), f"design_{sig[:16]}_{int(dpi)}.png")
+        fmt = "png"
     if not os.path.exists(dst):
         img = G.render_image(v, G.ImageCache(), scale)
         if img.isNull():
@@ -183,7 +229,7 @@ def import_design(cfg_dir: str, path: str, page: int | None = None, dpi: int = D
             raise OSError("no se pudo guardar la imagen del diseño")
         os.replace(tmp, dst)
     return {"src": dst, "orig": os.path.abspath(path), "orig_mtime": os.path.getmtime(path), "sha": sig,
-            "design": {"page": i, "dpi": int(dpi), "w_mm": round(w_mm, 2), "keep_bg": bool(keep_bg)}}
+            "design": {"page": i, "dpi": int(dpi), "w_mm": round(w_mm, 2), "keep_bg": bool(keep_bg), "format": fmt}}
 
 
 # ------------------------------------------------------------------ imágenes de las capas
