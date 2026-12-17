@@ -23,7 +23,7 @@ ENGRAVING = register(Workspace(
     status=DEVELOPMENT,
     workflows=(("designer", "Designer a tamaño real con plantillas de pieza", DEVELOPMENT),
                ("photo_engrave", "Grabado de foto (tramado)", DEVELOPMENT),
-               ("material_profiles", "Materiales y operaciones", PLANNED),
+               ("material_profiles", "Materiales, operaciones y rejilla de prueba", DEVELOPMENT),
                ("machine", "Máquina GRBL y G-code", PLANNED),
                ("output", "Salida de fabricación (SVG en mm; G-code GRBL)", DEVELOPMENT),
                ("preflight", "Preflight de grabado", PLANNED),

@@ -8,7 +8,10 @@ en tarjetas, una acción principal por página; las secciones `planned` del cat�
 - Diseño: crear el diseño en Vector a tamaño real, abrirlo en el Designer (la VectorView del Shell), importar SVG
   o imágenes (copiadas: el original no se toca) o usar un .pfvector existente.
 - Imagen: foto → grabado (tramado a la resolución de la máquina y al tamaño real; engraving/image_page).
-- Exportar: SVG con medidas en mm para LightBurn y otros programas de láser (con las fotos ya tramadas).
+- Material y Operaciones: biblioteca de materiales sin valores inventados, rejilla de prueba y el diseño repartido
+  por colores con potencia, velocidad y pasadas (engraving/material_page).
+- Exportar: SVG con medidas en mm para LightBurn y otros programas de láser (con las fotos ya tramadas) y la tabla
+  de operaciones en CSV.
 """
 from __future__ import annotations
 
@@ -29,7 +32,9 @@ import ui as UI
 import workspaces.view_kit as VK
 from engraving import designer as ED
 from engraving import image_page as EIP
+from engraving import material_page as EMP
 from engraving import model as EM
+from engraving import operations as OP
 from engraving import products as PR
 from engraving import store as ES
 
@@ -38,7 +43,7 @@ TITLE = "ENGRAVING STUDIO"
 LINK_TEXT = {"none": "Este trabajo todavía no tiene diseño.", "ok": "",
              "modified": "El diseño se ha cambiado fuera de este trabajo (en Vector).",
              "missing": "No se encuentra el archivo del diseño (se movió o se borró)."}
-SECTIONS = ("panel", "piece", "design", "image", "export")
+SECTIONS = ("panel", "piece", "design", "image", "material", "operations", "export")
 
 
 def _btn(text: str, kind: str = "ghost", icon: str | None = None, tip: str = "") -> QPushButton:
@@ -130,8 +135,12 @@ class EngravingView(QWidget):
         self.frame.add_page("design", "Diseño", "pen", self._design_page())
         self.image_page = EIP.ImagePage(self)
         self.frame.add_page("image", "Imagen", "image", self.image_page)
+        self.material_page = EMP.MaterialPage(self)
+        self.frame.add_page("material", "Material", "palette", self.material_page)
+        self.ops_page = EMP.OperationsPage(self)
+        self.frame.add_page("operations", "Operaciones", "sliders", self.ops_page)
         self.frame.add_page("export", "Exportar", "save", self._export_page())
-        self.frame.add_planned()                           # materiales, máquina, preflight, lotes: «Próximamente»
+        self.frame.add_planned()                           # máquina, preflight, lotes: «Próximamente»
         self.designer = ED.DesignerPage()
         self.designer.back.connect(self.close_designer)
         self.designer.export_svg.connect(self.export_svg)
@@ -318,8 +327,9 @@ class EngravingView(QWidget):
     def _export_page(self) -> QWidget:
         page = VK.Page("Exportar", "SVG a tamaño real (ancho y alto en mm), sin la guía de la pieza: lo abren "
                                    "LightBurn, Inkscape e Illustrator a su medida exacta. Las fotos preparadas en "
-                                   "«Imagen» van ya tramadas a su resolución. Material, operaciones, perfil de "
-                                   "máquina, preflight y G-code para láser de diodo GRBL llegan en las fases "
+                                   "«Imagen» van ya tramadas a su resolución, y la tabla de operaciones lleva la "
+                                   "potencia, velocidad y pasadas de cada color. El perfil de máquina, el "
+                                   "preflight y el G-code para láser de diodo GRBL llegan en las fases "
                                    "siguientes.")
         self.b_export = page.primary("  Exportar SVG a tamaño real…", "save")
         self.b_export.clicked.connect(self.export_svg)
@@ -327,6 +337,10 @@ class EngravingView(QWidget):
         self.x_outline = QCheckBox("Convertir el texto en contornos (recomendado: la máquina no tiene tus fuentes)")
         self.x_outline.setChecked(True)
         opts.add(self.x_outline)
+        self.x_csv = QCheckBox("Guardar también la tabla de operaciones (CSV) junto al SVG, para pasar los valores "
+                               "a tu programa de láser")
+        self.x_csv.setChecked(True)
+        opts.add(self.x_csv)
         done = page.card("Exportaciones de este trabajo", stretch=1)
         self.x_list = QListWidget()
         self.x_list.setObjectName("list")
@@ -344,6 +358,24 @@ class EngravingView(QWidget):
             self._fill_projects()
         elif key == "image":
             self.image_page.refresh()
+        elif key == "material":
+            self.material_page.refresh()
+        elif key == "operations":
+            self.ops_page.refresh()
+
+    def sync_operations(self) -> dict | None:
+        """Pone las operaciones al día con el diseño (colores nuevos o que ya no están). → el diseño, o None."""
+        if self.doc is None or EM.design_status(self.doc) not in ("ok", "modified"):
+            return None
+        try:
+            vd = EM.load_design(self.doc)
+        except (OSError, ValueError):
+            return None
+        before = [(o.get("key"), o.get("missing")) for o in self.doc["operations"]]
+        OP.sync(self.doc, vd)
+        if [(o["key"], o["missing"]) for o in self.doc["operations"]] != before:
+            self._changed("Operaciones al día con el diseño", key="ops:sync")
+        return vd
 
     def show_section(self, key: str) -> None:
         self.frame.go({"project": "panel"}.get(key, key))
@@ -799,9 +831,16 @@ class EngravingView(QWidget):
             QMessageBox.warning(self, TITLE, f"No se pudo exportar:\n{e}")
             return
         self.qs.setValue("engraving/export_dir", os.path.dirname(p))
+        csv_note = ""
+        if self.x_csv.isChecked() and self.sync_operations() is not None and OP.table(self.doc):
+            try:
+                OP.export_csv(self.doc, os.path.splitext(p)[0] + "_operaciones.csv")
+                csv_note = " + tabla de operaciones"
+            except OSError as e:
+                QMessageBox.warning(self, TITLE, f"El SVG está guardado, pero no la tabla de operaciones:\n{e}")
         self._changed("Exportar SVG")
         self.save_now()
-        self.saved_lbl.setText(f"SVG exportado · {rec['size_mm'][0]:g} × {rec['size_mm'][1]:g} mm")
+        self.saved_lbl.setText(f"SVG exportado · {rec['size_mm'][0]:g} × {rec['size_mm'][1]:g} mm{csv_note}")
         self._refresh_exports()
         self._refresh_project()
 
@@ -823,8 +862,13 @@ class EngravingView(QWidget):
         self._refresh_design()
         self._refresh_exports()
         self._fill_projects()
-        if self.frame.current() == "image":
+        cur = self.frame.current()
+        if cur == "image":
             self.image_page.refresh()
+        elif cur == "material":
+            self.material_page.refresh()
+        elif cur == "operations":
+            self.ops_page.refresh()
         self._refresh_actions()
 
     def _refresh_actions(self) -> None:
@@ -844,7 +888,7 @@ class EngravingView(QWidget):
             self.p_summary.setText("")
             return
         self.p_title.setText(self.doc["name"])
-        go = {"design": "design", "image": "image", "export": "export"}
+        go = {k: k for k in ("design", "image", "material", "operations", "export")}
         for i, step in enumerate(EM.pipeline(self.doc)):
             if i:
                 self.steps_row.addWidget(_label("›", "stepLine"))

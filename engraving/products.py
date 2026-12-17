@@ -24,7 +24,7 @@ MM_PX = 96 / 25.4          # unidades de Vector por mm (las del importador de SV
 SHAPES = {"rect": "Rectángulo", "circle": "Círculo", "cylinder": "Cilindro (desarrollado, con rotativo)"}
 MAX_MM = 3000.0
 GUIDE_ROLE = "engrave_guide"
-GUIDE_COLORS = {"piece": "#8A93A6", "zone": "#2BB0ED", "hole": "#E5007E"}
+GUIDE_COLORS = {"piece": "#8A93A6", "zone": "#2BB0ED", "hole": "#F50D8A"}   # agujeros = ACCENT de theme.py (sin Qt aquí)
 
 GROUPS = ("Placas", "Llaveros", "Trofeos", "Vasos y termos", "Botellas", "Joyas y accesorios", "Cuero",
           "Señalética", "Industrial", "Decoración", "Promocional", "Libre")

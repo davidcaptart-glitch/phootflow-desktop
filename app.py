@@ -4073,6 +4073,16 @@ def selftest() -> int:
         assert erec["images"][0]["px"] == [200, 100]
         with open(os.path.join(d, "llavero.svg"), encoding="utf-8") as f:
             assert 'width="50mm" height="30mm"' in f.read()
+        import engraving.materials as EGMT            # material de la biblioteca → operaciones por color
+        import engraving.operations as EGOP
+        emat = EGMT.new_material("Abedul de prueba", "contrachapado")
+        EGMT.set_recipe(emat, "image", {"power": 40, "speed": 3000})
+        EGMT.Library(ev.cfg).save(emat)
+        ev.show_section("material")
+        ev.material_page.refresh(select=emat["id"])
+        ev.material_page.use_in_job()
+        ev.show_section("operations")
+        assert ev.ops_page.table.rowCount() == 1 and EGOP.by_key(ev.doc, "image")["power"] == 40
         # CELEBRATION STUDIO: con EVENTS sin el complemento no entra; con todo, boda del perfil, persona menor sin
         # quién firma (no cuenta), caras que no se pueden encender, guardar y deshacer
         import celebration.model as CLM

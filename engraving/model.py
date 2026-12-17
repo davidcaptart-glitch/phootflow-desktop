@@ -7,8 +7,10 @@ es un documento de Vector normal (.pfvector) creado en la carpeta del proyecto y
     {"format": "phootflow-engraving", "version": 1, "id", "name", "created", "modified", "notes",
      "product": {pieza: products.normalize},
      "design": id de la ficha del diseño | None, "assets": {id: ficha de flow_assets},
-     "material": None, "machine": None,          # fase 3 y 4 (biblioteca de materiales y perfiles de máquina)
-     "operations": [], "batches": [],             # fases 3 y 7
+     "material": copia del material de la biblioteca | None,   # engraving.operations.snapshot
+     "machine": None, "batches": [],              # fases 4 y 7
+     "operations": [{...}],                       # por color del diseño (engraving.operations)
+     "test": {...},                               # solo en una rejilla de prueba (engraving.testgrid)
      "images": [{"node", "name", "prep"}],         # foto → grabado (engraving.imageprep)
      "exports": [{"path", "format", "when", "units", "size_mm"}]}
 
@@ -278,7 +280,7 @@ def export_svg(doc: dict, path: str, outline_text: bool = True, processed: bool 
 # Pasos del trabajo (docs/engraving_studio_arquitectura.md). `AVAILABLE` = lo que ya existe en esta versión.
 STEPS = (("design", "Diseño"), ("image", "Imagen"), ("material", "Material"), ("operations", "Operaciones"),
          ("machine", "Máquina"), ("preview", "Simulación"), ("preflight", "Preflight"), ("export", "Exportar"))
-AVAILABLE = {"design", "image", "export"}
+AVAILABLE = {"design", "image", "material", "operations", "export"}
 
 
 def pipeline(doc: dict) -> list[dict]:
@@ -294,13 +296,20 @@ def pipeline(doc: dict) -> list[dict]:
         except (OSError, ValueError, KeyError):
             photos = None
     image_done = photos is not None and photos[1] == photos[0]
+    from engraving import operations as OP
+    live = [o for o in doc["operations"] if o.get("enabled") and not o.get("missing")]
+    pending = [o for o in live if not OP.ready(o)]
     done = {"design": st in ("ok", "modified"), "image": image_done, "material": bool(doc["material"]),
-            "operations": bool(doc["operations"]), "machine": bool(doc["machine"]), "preview": False,
+            "operations": bool(live) and not pending, "machine": bool(doc["machine"]), "preview": False,
             "preflight": False, "export": bool(doc["exports"])}
     detail = {"design": {"none": "Crea el diseño de la pieza", "ok": "Diseño listo",
                          "modified": "El diseño cambió fuera del trabajo", "missing": "No se encuentra el diseño"}[st],
               "image": ("Crea el diseño primero" if photos is None else "Sin fotos en el diseño" if not photos[0]
                         else f"{photos[1]} de {photos[0]} foto(s) preparadas para grabar"),
+              "material": doc["material"]["name"] if doc["material"] else "Elige el material de la pieza",
+              "operations": ("Abre la página para repartir el diseño por colores" if not doc["operations"]
+                             else f"{len(pending)} de {len(live)} operación(es) sin valores" if pending
+                             else f"{len(live)} operación(es) listas"),
               "export": f"{len(doc['exports'])} exportación(es)" if doc["exports"] else "SVG a tamaño real"}
     out, nxt = [], False
     for key, label in STEPS:

@@ -51,7 +51,7 @@ máquinas, y en las primeras fases **no se envía nada a la máquina**: se expor
 1. **Hecha** — Registro del workspace, trabajo `.pfengrave` en el almacén común, plantillas de pieza en mm, Designer
    sobre la VectorView prestada, importar SVG/imagen a tamaño real, SVG en mm sin la guía.
 2. **Hecha** — Foto → grabado: motor común `dither.py` y ajustes por foto guardados en el trabajo (§5).
-3. Materiales y operaciones: biblioteca propia, capas → operaciones, rejilla de prueba.
+3. **Hecha** — Materiales y operaciones: biblioteca propia, colores del diseño → operaciones, rejilla de prueba (§7).
 4. Máquina GRBL: perfil, G-code (vector y ráster con sobrebarrido, M4, `$30`), estimación de tiempo.
 5. Preflight de grabado y simulación aproximada.
 6. Vista 3D de la pieza (placa, cilindro).
@@ -102,4 +102,23 @@ espacio, navegación con Panel, Pieza, Diseño, Imagen y Exportar, y las seccion
 principal por página («Crear el diseño» / «Abrir en el Designer» comparten botón); el Designer es una
 `BorrowBand`. Sin QSS ni colores propios (lo comprueba `tests/test_engraving.py`); el dibujo de la pieza y el
 fondo blanco de la vista previa del grabado son contenido.
+
+## 7. Fase 3 en el código: materiales, operaciones y rejilla de prueba
+
+- `assets/engraving/materiales.json`: familias y tipos de material con **solo seguridad** (`laser` ok/caution/no y
+  el motivo: PVC, ABS, policarbonato, PTFE, fibra, cuero sintético = «no»; acrílico transparente, vidrio, metal
+  desnudo… = «caution»). **Ninguna potencia ni velocidad**: cada máquina y cada lote son distintos.
+- `engraving/materials.py` (sin Qt): material del usuario (nombre, tipo, grosor, color, máquina, notas, una receta
+  por tipo `KINDS` línea/relleno/corte/imagen con potencia %, velocidad mm/min, pasadas e intervalo —solo relleno—;
+  lo que falta queda en None, nunca un valor por defecto). `Library` en `engraving\materiales\<id>.json` (dañado →
+  `.dañado`; apartar = `eliminados/`).
+- `engraving/operations.py` (sin Qt): cada color del diseño es una operación (`fill:#…`, `line:#…`, `image`; la
+  guía y lo oculto no cuentan); `sync` añade y marca `missing`, nunca borra; tipo permitido por origen (`ALLOWED`),
+  orden habitual imagen → relleno → línea → corte; el trabajo guarda una **copia** del material (`snapshot`) y
+  `material_stale` avisa si la de la biblioteca cambió; `issues` (material «no» = error), CSV con `;`.
+- `engraving/testgrid.py` (sin Qt): rejilla potencia × velocidad (≤ 12 × 12, ≤ 100 celdas) como un trabajo normal,
+  una celda = un color y una operación con origen «test», etiquetas en negro; `choose` guarda la celda elegida como
+  receta del material (con la prueba de la que sale).
+- Vista: páginas Material (`material_page.MaterialPage`) y Operaciones (`OperationsPage`), y «Guardar la tabla de
+  operaciones (CSV)» al exportar. Nada se manda a una máquina (fase 4).
 

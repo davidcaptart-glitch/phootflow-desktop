@@ -1267,6 +1267,12 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   semitono, umbral y grises; `PRESETS` solo de imagen, nunca potencia; `save_png` 1 bit con ppp),
   `engraving/imageprep.py` (ajustes por id de nodo en `doc["images"]`, tamaño por la matriz del mundo, el SVG lleva
   las fotos tramadas; la foto y el diseño no cambian) y página «Imagen» (`image_page.py`, vista previa en un hilo).
+  Fase 3 hecha, materiales y operaciones (§7 del documento): `assets/engraving/materiales.json` (tipos con **solo
+  seguridad** láser ok/caution/no, ninguna potencia ni velocidad), `materials.py` (biblioteca del usuario en
+  `engraving\materiales`, recetas por línea/relleno/corte/imagen; lo que falta queda en None), `operations.py` (cada
+  color del diseño = una operación; `sync` nunca borra; copia del material en el trabajo con aviso si cambió; CSV),
+  `testgrid.py` (rejilla potencia × velocidad como trabajo normal; `choose` guarda la celda como receta) y páginas
+  Material y Operaciones (`material_page.py`).
   Pruebas en `tests/test_engraving.py` y `tests/test_dither.py`.
 - `storage/` — **STORAGE MANAGER** (sin Qt; con COLLABORATION y CONTENT PROTECTION, diseño, auditoría y etapas en
   `docs/PHOOTFLOW_STORAGE_COLLABORATION_ARCHITECTURE.md`, decisiones D-01…D-12 en `docs/PHOOTFLOW_ARCHITECTURE_DECISIONS.md`:

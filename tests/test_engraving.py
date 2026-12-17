@@ -23,9 +23,12 @@ import vector_model as VM  # noqa: E402
 import vector_svg as VS  # noqa: E402
 import workspaces.registry as WR  # noqa: E402
 from engraving import imageprep as IP  # noqa: E402
+from engraving import materials as MT  # noqa: E402
 from engraving import model as EM  # noqa: E402
+from engraving import operations as OP  # noqa: E402
 from engraving import products as PR  # noqa: E402
 from engraving import store as ES  # noqa: E402
+from engraving import testgrid as TG  # noqa: E402
 
 K = 96 / 25.4
 
@@ -231,9 +234,10 @@ class TestModel(Tmp):
         doc = self.project()
         steps = {s["key"]: s["state"] for s in EM.pipeline(doc)}
         self.assertEqual(steps["design"], "next")
-        self.assertEqual(steps["material"], "unavailable")
+        self.assertEqual(steps["material"], "todo")
+        self.assertEqual(steps["machine"], "unavailable")
         EM.create_design(doc, self.pdir(doc))
-        self.assertEqual({s["key"]: s["state"] for s in EM.pipeline(doc)}["export"], "next")
+        self.assertEqual({s["key"]: s["state"] for s in EM.pipeline(doc)}["material"], "next")
 
 
 class TestSvgMm(Tmp):
@@ -398,7 +402,8 @@ class TestView(Tmp):
         btns = [b for b in btns if b is not None and b.metaObject().className() == "QPushButton"]
         self.assertEqual(len(btns), len(EM.STEPS))
         self.assertEqual(btns[0].objectName(), "stepNext")
-        self.assertFalse(btns[2].isEnabled())   # Material: aún no existe
+        self.assertTrue(btns[2].isEnabled())    # Material
+        self.assertFalse(btns[4].isEnabled())   # Máquina: aún no existe
 
 
 def _photo(path, w=400, h=200, dpi=254):
@@ -506,6 +511,314 @@ class TestImagePage(Tmp):
             v.deleteLater()
 
 
+def _design_with(doc, nodes):
+    vd = EM.load_design(doc)
+    lay = next(n for n in VM.layers(vd) if not PR.is_guide(n))
+    lay["children"] = nodes
+    EM.save_design(doc, VM.normalize(vd))
+    return EM.load_design(doc)
+
+
+class TestMaterials(Tmp):
+    def test_catalogo_sin_valores_y_con_seguridad(self):
+        tys = MT.types()
+        self.assertGreater(len(tys), 20)
+        for t in tys:
+            self.assertIn(t["laser"], MT.LASER)
+            self.assertIn(t["family"], MT.catalog()["families"])
+            self.assertFalse({"power", "speed", "recipes"} & set(t), t["id"])   # nunca valores de fábrica
+        self.assertEqual(MT.type_of("pvc")["laser"], "no")
+        self.assertEqual(MT.type_of("acrilico_transparente")["laser"], "caution")
+        self.assertEqual(MT.type_of("no_existe")["laser"], "caution")
+
+    def test_nuevo_material_sin_recetas(self):
+        m = MT.new_material("Abedul 3 mm", "contrachapado", 3)
+        self.assertEqual(m["recipes"], {})
+        self.assertFalse(MT.complete(m["recipes"].get("fill"), "fill"))
+        self.assertEqual(MT.recipe_text(None, "fill"), "sin ajustar")
+
+    def test_recetas_saneadas(self):
+        m = MT.new_material("x")
+        r = MT.set_recipe(m, "fill", {"power": 140, "speed": "2000", "passes": 0, "interval_mm": 0.1})
+        self.assertEqual((r["power"], r["speed"], r["passes"], r["interval_mm"]), (100.0, 2000.0, 1, 0.1))
+        self.assertTrue(MT.complete(r, "fill"))
+        r = MT.set_recipe(m, "line", {"power": 30, "interval_mm": 0.1})
+        self.assertIsNone(r["speed"])
+        self.assertIsNone(r["interval_mm"])          # la línea no usa intervalo
+        self.assertFalse(MT.complete(r, "line"))
+        self.assertFalse(MT.complete(MT.clean_recipe({"power": 30, "speed": 900}, "fill"), "fill"))  # sin intervalo
+        MT.set_recipe(m, "line", None)
+        self.assertNotIn("line", m["recipes"])
+        with self.assertRaises(ValueError):
+            MT.set_recipe(m, "soldar", {})
+
+    def test_biblioteca(self):
+        lib = MT.Library(self.cfg)
+        m = MT.new_material("Cuero", "cuero_vegetal")
+        m["mio"] = {"x": 1}
+        lib.save(m)
+        self.assertEqual([x["name"] for x in lib.all()], ["Cuero"])
+        self.assertEqual(lib.get(m["id"])["mio"], {"x": 1})        # conserva lo que no conoce
+        c = lib.duplicate(lib.get(m["id"]))
+        self.assertNotEqual(c["id"], m["id"])
+        self.assertEqual(len(lib.all()), 2)
+        with open(os.path.join(lib.dir, "roto.json"), "w", encoding="utf-8") as f:
+            f.write("{no es json")
+        self.assertEqual(len(lib.all()), 2)
+        self.assertTrue(os.path.isfile(os.path.join(lib.dir, "roto.dañado")))
+        self.assertTrue(lib.delete(m["id"]))
+        self.assertIsNone(lib.get(m["id"]))
+        self.assertTrue(os.listdir(os.path.join(lib.dir, "eliminados")))   # apartado, no borrado
+        self.assertIsNone(lib.get("../fuera"))
+
+
+class TestOperations(Tmp):
+    def setUp(self):
+        super().setUp()
+        self.doc = self.project()
+        EM.create_design(self.doc, self.pdir(self.doc))
+
+    def test_por_colores(self):
+        vd = _design_with(self.doc, [
+            VM.rect(0, 0, 10, 10, st=VM.style(fill="#ff0000", stroke=None)),
+            VM.rect(20, 0, 10, 10, st=VM.style(fill="#FF0000", stroke="#0000FF", stroke_w=1)),
+            VM.line(0, 0, 5, 5, st=VM.style(fill=None, stroke="#0000ff", stroke_w=1)),
+            dict(VM.rect(0, 0, 5, 5), visible=False),
+            VM.image("x.png", 0, 0, 10, 10)])
+        keys = [(e["key"], e["count"]) for e in OP.collect(vd)]
+        self.assertEqual(keys, [("fill:#FF0000", 2), ("line:#0000FF", 2), ("image", 1)])   # sin la guía ni lo oculto
+        r = OP.sync(self.doc, vd)
+        self.assertEqual(len(r["added"]), 3)
+        self.assertEqual([o["kind"] for o in self.doc["operations"]], ["image", "fill", "line"])
+        self.assertTrue(all(o["power"] is None and o["speed"] is None for o in self.doc["operations"]))
+
+    def test_sync_conserva_y_marca(self):
+        vd = _design_with(self.doc, [VM.rect(0, 0, 10, 10, st=VM.style(fill="#112233"))])
+        OP.sync(self.doc, vd)
+        o = self.doc["operations"][0]
+        OP.update(self.doc, o["id"], power=40, speed=1200, interval_mm=0.1)
+        self.assertEqual(o["source"], "manual")
+        vd = _design_with(self.doc, [VM.rect(0, 0, 10, 10, st=VM.style(fill="#445566"))])
+        r = OP.sync(self.doc, vd)
+        self.assertEqual(r["missing"], ["fill:#112233"])
+        self.assertEqual(len(self.doc["operations"]), 2)          # nada se borra
+        self.assertTrue(OP.ready(self.doc["operations"][0]))       # lo que falta no se graba
+        vd = _design_with(self.doc, [VM.rect(0, 0, 10, 10, st=VM.style(fill="#112233"))])
+        OP.sync(self.doc, vd)
+        back = OP.by_key(self.doc, "fill:#112233")
+        self.assertFalse(back["missing"])
+        self.assertEqual((back["power"], back["speed"]), (40.0, 1200.0))
+
+    def test_tipo_permitido_y_orden(self):
+        vd = _design_with(self.doc, [VM.rect(0, 0, 10, 10, st=VM.style(fill=None, stroke="#000000", stroke_w=1)),
+                                     VM.rect(0, 0, 10, 10, st=VM.style(fill="#00FF00"))])
+        OP.sync(self.doc, vd)
+        line = OP.by_key(self.doc, "line:#000000")
+        OP.update(self.doc, line["id"], kind="cut")
+        self.assertEqual(line["kind"], "cut")
+        OP.update(self.doc, line["id"], kind="image")              # una línea no puede ser imagen
+        self.assertEqual(line["kind"], "line")
+        OP.update(self.doc, line["id"], kind="cut")
+        self.assertTrue(OP.move(self.doc, line["id"], -1))
+        self.assertEqual(self.doc["operations"][0]["kind"], "cut")
+        OP.sort_default(self.doc)
+        self.assertEqual([o["kind"] for o in self.doc["operations"]], ["fill", "cut"])   # el corte, al final
+
+    def test_material_en_el_trabajo(self):
+        vd = _design_with(self.doc, [VM.rect(0, 0, 10, 10, st=VM.style(fill="#000000", stroke="#FF0000",
+                                                                       stroke_w=1))])
+        OP.sync(self.doc, vd)
+        lib = MT.Library(self.cfg)
+        m = MT.new_material("Abedul", "contrachapado")
+        MT.set_recipe(m, "fill", {"power": 50, "speed": 2000, "interval_mm": 0.1})
+        MT.set_recipe(m, "line", {"power": 70})                     # incompleta: no se usa
+        lib.save(m)
+        line = OP.by_key(self.doc, "line:#FF0000")
+        OP.update(self.doc, line["id"], power=12, speed=300)
+        done = OP.apply_material(self.doc, lib.get(m["id"]), overwrite=False)
+        self.assertEqual(done, ["fill:#000000"])
+        self.assertEqual(OP.by_key(self.doc, "fill:#000000")["source"], "material")
+        self.assertEqual((line["power"], line["speed"]), (12.0, 300.0))        # lo escrito a mano se queda
+        self.assertFalse(OP.material_stale(self.doc, lib))
+        m = lib.get(m["id"])
+        MT.set_recipe(m, "fill", {"power": 55, "speed": 2000, "interval_mm": 0.1})
+        lib.save(m)
+        self.assertTrue(OP.material_stale(self.doc, lib))
+        self.assertEqual(self.doc["material"]["recipes"]["fill"]["power"], 50.0)   # el trabajo guarda su copia
+        lib.delete(m["id"])
+        self.assertIsNone(OP.material_stale(self.doc, lib))
+        # un color nuevo toma el material al aparecer
+        vd = _design_with(self.doc, [VM.rect(0, 0, 10, 10, st=VM.style(fill="#00AA00"))])
+        OP.sync(self.doc, vd)
+        self.assertEqual(OP.by_key(self.doc, "fill:#00AA00")["power"], 50.0)
+
+    def test_avisos_y_csv(self):
+        vd = _design_with(self.doc, [VM.rect(0, 0, 10, 10, st=VM.style(fill="#000000"))])
+        OP.sync(self.doc, vd)
+        texts = [i["text"] for i in OP.issues(self.doc, vd)]
+        self.assertTrue(any("Sin material" in t for t in texts))
+        self.assertTrue(any("falta potencia, velocidad, intervalo" in t for t in texts))
+        OP.apply_material(self.doc, MT.new_material("Vinilo", "pvc"))
+        self.assertEqual(OP.issues(self.doc, vd)[0]["level"], "error")
+        o = self.doc["operations"][0]
+        OP.update(self.doc, o["id"], power=35.5, speed=1500, interval_mm=0.08)
+        path = os.path.join(self.dir, "ops.csv")
+        OP.export_csv(self.doc, path)
+        with open(path, encoding="utf-8-sig") as f:
+            lines = f.read().splitlines()
+        self.assertEqual(lines[0].split(";")[0], "orden")
+        self.assertEqual(lines[1].split(";")[4:], ["35,5", "1500", "1", "0,08"])
+        OP.update(self.doc, o["id"], enabled=False)
+        self.assertEqual(OP.table(self.doc), [])
+        self.assertTrue(any("ninguna operación activa" in i["text"] for i in OP.issues(self.doc)))
+
+    def test_pipeline(self):
+        steps = {s["key"]: s for s in EM.pipeline(self.doc)}
+        self.assertEqual(steps["material"]["state"], "next")
+        self.assertNotEqual(steps["operations"]["state"], "unavailable")
+        vd = _design_with(self.doc, [VM.rect(0, 0, 10, 10, st=VM.style(fill="#000000"))])
+        OP.sync(self.doc, vd)
+        self.assertFalse({s["key"]: s for s in EM.pipeline(self.doc)}["operations"]["state"] == "done")
+        OP.update(self.doc, self.doc["operations"][0]["id"], power=30, speed=1000, interval_mm=0.1)
+        self.assertEqual({s["key"]: s for s in EM.pipeline(self.doc)}["operations"]["state"], "done")
+        doc = EM.normalize(self.doc)
+        self.assertEqual(doc["operations"][0]["power"], 30.0)
+
+
+class TestTestGrid(Tmp):
+    def spec(self, **kw):
+        s = {"kind": "fill", "powers": TG.steps(20, 100, 5, True), "speeds": TG.steps(1000, 3000, 3, True),
+             "interval_mm": 0.1, "passes": 2}
+        s.update(kw)
+        return s
+
+    def test_pasos_y_validar(self):
+        self.assertEqual(TG.steps(20, 100, 5, True), [20.0, 40.0, 60.0, 80.0, 100.0])
+        self.assertEqual(TG.steps(10, 10, 1), [10.0])
+        self.assertEqual(len(TG.steps(1, 2, 99)), TG.MAX_STEPS)
+        self.assertEqual(TG.validate(self.spec()), [])
+        self.assertTrue(TG.validate(self.spec(speeds=[])))           # sin valores propuestos
+        self.assertTrue(TG.validate(self.spec(powers=[0, 50])))
+        self.assertTrue(TG.validate(self.spec(interval_mm=None)))
+        self.assertEqual(TG.validate(self.spec(kind="line", interval_mm=None, labels=False)), [])
+        cols = TG.colors(100)
+        self.assertEqual(len(set(cols)), 100)
+        self.assertNotIn(TG.LABEL_COLOR, cols)
+
+    def test_trabajo_de_prueba_y_elegir(self):
+        lib = MT.Library(self.cfg)
+        m = lib.save(MT.new_material("Abedul", "contrachapado", 3))
+        job = TG.create_job(self.cfg, m, self.spec())
+        lib.save(m)
+        self.assertTrue(TG.is_test(job))
+        self.assertEqual(lib.get(m["id"])["tests"][0]["job"], job["id"])
+        L = TG.layout(self.spec())
+        self.assertEqual((job["product"]["w_mm"], job["product"]["h_mm"]), (L["w"], L["h"]))
+        cells = [o for o in job["operations"] if o["key"] in job["test"]["cells"]]
+        self.assertEqual(len(cells), 15)
+        self.assertEqual({(o["power"], o["speed"]) for o in cells},
+                         {(p, s) for p in job["test"]["powers"] for s in job["test"]["speeds"]})
+        self.assertTrue(all(o["passes"] == 2 and o["interval_mm"] == 0.1 and o["source"] == "test" for o in cells))
+        lab = OP.by_key(job, job["test"]["labels"])
+        self.assertEqual((lab["power"], lab["speed"]), (60.0, 2000.0))   # la celda del medio
+        self.assertEqual(job["operations"][-1]["key"], lab["key"])
+        self.assertEqual({s["key"]: s["state"] for s in EM.pipeline(job)}["operations"], "done")
+        again = ES.load(self.cfg, job["id"])
+        self.assertEqual(again["test"]["cells"], job["test"]["cells"])
+        svg = os.path.join(self.dir, "prueba.svg")
+        EM.export_svg(job, svg)
+        with open(svg, encoding="utf-8") as f:
+            txt = f.read()
+        self.assertIn(f'width="{L["w"]:g}mm"', txt)
+        m2 = TG.choose(job, 3, 2, lib)
+        r = m2["recipes"]["fill"]
+        self.assertEqual((r["power"], r["speed"], r["passes"], r["interval_mm"]), (80.0, 3000.0, 2, 0.1))
+        self.assertEqual((r["source"], r["test"], r["cell"]), ("test", job["id"], [3, 2]))
+        self.assertEqual(job["test"]["chosen"], [3, 2])
+        with self.assertRaises(ValueError):
+            TG.choose(job, 9, 0, lib)
+        lib.delete(m["id"])
+        with self.assertRaises(ValueError):
+            TG.choose(job, 0, 0, lib)
+
+    def test_lineas_sin_etiquetas(self):
+        m = MT.new_material("Cuero", "cuero_vegetal")
+        job = TG.create_job(self.cfg, m, self.spec(kind="cut", interval_mm=None, labels=False,
+                                                    powers=[80, 100], speeds=[200, 300]))
+        self.assertIsNone(job["test"]["labels"])
+        self.assertEqual({o["kind"] for o in job["operations"]}, {"cut"})
+        self.assertTrue(all(o["key"].startswith("line:") for o in job["operations"]))
+        with self.assertRaises(ValueError):
+            TG.create_job(self.cfg, m, self.spec(speeds=[]))
+
+
+class TestMaterialPages(Tmp):
+    def setUp(self):
+        super().setUp()
+        from PySide6.QtCore import QSettings
+        from engraving import view as EV
+        self.v = EV.EngravingView(self.cfg, None)
+        self.v.qs = QSettings(os.path.join(self.dir, "e.ini"), QSettings.IniFormat)   # nunca el de PhootFlow
+
+    def tearDown(self):
+        self.v.save_timer.stop()
+        self.v.close()
+        self.v.deleteLater()
+        super().tearDown()
+
+    def test_material_operaciones_y_prueba(self):
+        v = self.v
+        lib = MT.Library(self.cfg)
+        m = lib.save(MT.new_material("Abedul", "contrachapado"))
+        doc = self.project()
+        v.open_project(doc["id"])
+        v.create_design()
+        v.close_designer()
+        _design_with(v.doc, [VM.rect(0, 0, 10, 10, st=VM.style(fill="#000000"))])
+        v.show_section("material")
+        mp = v.material_page
+        mp.refresh(select=m["id"])
+        self.assertEqual(mp.mat["id"], m["id"])
+        self.assertFalse(mp.res_card.isVisibleTo(mp))
+        w = mp.rec["fill"]
+        w["power"].setValue(45)
+        w["speed"].setValue(1800)
+        w["interval_mm"].setValue(0.1)
+        r = lib.get(m["id"])["recipes"]["fill"]
+        self.assertEqual((r["power"], r["speed"], r["interval_mm"], r["source"]), (45.0, 1800.0, 0.1, "manual"))
+        mp.use_in_job()
+        self.assertEqual(v.doc["material"]["id"], m["id"])
+        self.assertEqual(v.doc["operations"][0]["power"], 45.0)
+        v.show_section("operations")
+        op = v.ops_page
+        self.assertEqual(op.table.rowCount(), 1)
+        op.table.cellWidget(0, 3).setValue(50)
+        self.assertEqual(v.doc["operations"][0]["power"], 50.0)
+        self.assertEqual(v.doc["operations"][0]["source"], "manual")
+        v.undo()
+        self.assertEqual(v.doc["operations"][0]["power"], 45.0)
+        # rejilla de prueba desde la página
+        v.show_section("material")
+        mp.refresh(select=m["id"])
+        mp.t_p0.setValue(20)
+        mp.t_p1.setValue(60)
+        mp.t_pn.setValue(3)
+        mp.t_s0.setValue(1000)
+        mp.t_s1.setValue(2000)
+        mp.t_sn.setValue(2)
+        mp.t_interval.setValue(0.1)
+        self.assertTrue(mp.b_test.isEnabled())
+        mp.create_test()
+        self.assertTrue(TG.is_test(v.doc))
+        self.assertEqual(v.frame.current(), "operations")
+        self.assertEqual(op.table.rowCount(), 7)
+        v.show_section("material")
+        self.assertTrue(mp.res_card.isVisibleTo(mp))
+        mp.choose(1, 1)
+        self.assertEqual(lib.get(m["id"])["recipes"]["fill"]["power"], 40.0)
+        self.assertEqual(lib.get(m["id"])["recipes"]["fill"]["source"], "test")
+
+
 class TestKit(Tmp):
     """La vista sigue el estilo común (docs/estilo_comun.md §2) con workspaces.view_kit, como Tattoo."""
 
@@ -518,16 +831,18 @@ class TestKit(Tmp):
         try:
             self.assertIsInstance(v.frame, VK.WorkspaceFrame)
             keys = v.frame.keys()
-            self.assertEqual(keys[:5], ["panel", "piece", "design", "image", "export"])
+            pages = ["panel", "piece", "design", "image", "material", "operations", "export"]
+            self.assertEqual(keys[:7], pages)
             planned = [w for w, _, st in WR.get("engraving").workflows if st == "planned"]
-            self.assertEqual(keys[5:], planned)
+            self.assertEqual(keys[7:], planned)
+            self.assertNotIn("material_profiles", planned)   # ya existe: «Material» y «Operaciones»
             self.assertTrue(all(v.frame.is_locked(k) for k in planned))
             self.assertNotIn("photo_engrave", planned)    # ya existe: es «Imagen»
             self.assertEqual(v.frame.current(), "panel")
             self.assertFalse(v.nav.item(1).flags() & Qt.ItemIsEnabled)   # sin trabajo, Pieza apagada
             self.assertIsInstance(v.designer, VK.BorrowBand)
             self.assertNotIn("designer", keys)
-            for key in ("panel", "piece", "design", "image", "export"):
+            for key in pages:
                 page = v.frame.page(key)
                 self.assertIsInstance(page, VK.Page, key)
                 prim = [b for b in page.findChildren(QWidget) if b.objectName() == "primary"]
@@ -548,7 +863,8 @@ class TestKit(Tmp):
 
     def test_sin_estilos_ni_colores_propios(self):
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        for rel in ("engraving/view.py", "engraving/designer.py", "engraving/image_page.py"):
+        for rel in ("engraving/view.py", "engraving/designer.py", "engraving/image_page.py",
+                    "engraving/material_page.py"):
             with open(os.path.join(root, rel), encoding="utf-8") as fh:
                 src = fh.read()
             self.assertNotIn("setStyleSheet", src, rel)
