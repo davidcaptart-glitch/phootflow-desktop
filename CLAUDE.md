@@ -151,6 +151,19 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   QSettings, y la cambia después). `shell_welcome` (sin Qt: opciones, recientes, perfiles), `shell_welcome_ui` (las
   tres vistas) y `shell_welcome_host` (enganche); «Bienvenida» en ⚙ › Pantalla al abrir. Pruebas en
   `tests/test_shell_welcome.py`.
+- `app_settings.py` (sin Qt) + `app_settings_ui.py` + `app_settings_events.py` — **Ajustes de PhootFlow** (propuesta B
+  aprobada: pantalla en el Shell, como Library). Botón «Ajustes» del carril entre Academy y la línea (`ModuleRail.settings`,
+  borde magenta con la pantalla a la vista), Ctrl+, y Editar › «Ajustes de PhootFlow…» (`shell_wiring.show_settings`,
+  pestaña «Ajustes · <sección>»). Diez secciones (`AS.SECTIONS`) con buscador (cuenta por sección y atenúa el resto) y
+  ayuda a la derecha con lo que sigue en el ⚙ de cada sesión. Cada control escribe donde vive el ajuste: QSettings del
+  Shell (al abrir, bienvenida, nombre, autoguardado, modo de entrada), los controles de Events —caras, hilos, calidad y
+  nube se quitan de su hoja ⚙ (`ASE.strip_sheet`) y se reflejan en los dos sentidos—, `draw.input.DeviceStore` (curva,
+  umbral y borrador de los lápices conocidos), `storage.config` (regla global: cuenta y copia de trabajo; carpetas
+  sincronizadas), `collab.transport.drive.Links` (caducidad), `protection_prefs` (marca), `license` y los diálogos de
+  `workspace_context_ui`. Sin casa todavía (`ajustes.json`): límites del historial y «Avisar antes»; nadie los lee aún.
+  Modelos de IA (`AS.MODELS`): estado, descargar con la función de su módulo, quitar = Papelera. Atajos = lista de solo
+  lectura del registro. Ctrl+, era de «Ajustes de la sesión» de Events: ya no tiene tecla. Pruebas en
+  `tests/test_app_settings.py`.
 - `theme.py` — QSS: interfaz negro azulado del logo (`#05070F`), lienzo neutro, chips y degradado magenta→violeta.
 - `icons.py` (iconos SVG propios, `icon(nombre)`) y `ui.py` (chips, `ComboChips` ligado a un QComboBox, `SideSheet` ⚙,
   `CommandPalette` Ctrl+K, `FlowLayout`). En Events los controles de siempre guardan el estado; los chips son su cara visible.

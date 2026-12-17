@@ -1,0 +1,1270 @@
+"""Ajustes de PhootFlow: pantalla en el Shell (propuesta B aprobada en el lienzo «Estilo común por módulos»).
+
+Como Library: ocupa la zona de trabajo con su pestaña «Ajustes · <sección>». A la izquierda el buscador y las diez
+secciones; en el centro la sección (título, grupos de filas con su control y la nota «Aquí, cómo funciona PhootFlow»);
+a la derecha la ayuda de la sección, lo que sigue en el ⚙ de cada sesión y la leyenda de las etiquetas.
+
+Los controles leen y escriben donde vive cada ajuste (ver `app_settings`); los que eran del ⚙ de Events se sincronizan
+en los dos sentidos con los controles de Events, que siguen existiendo (los perfiles de ajustes los usan)."""
+from __future__ import annotations
+
+import os
+import threading
+
+from PySide6.QtCore import QByteArray, QObject, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPixmap
+from PySide6.QtWidgets import (QAbstractButton, QButtonGroup, QComboBox, QFileDialog, QFrame, QHBoxLayout,
+                               QHeaderView, QLabel, QLineEdit, QMessageBox, QPushButton, QScrollArea, QSizePolicy,
+                               QSlider, QStackedWidget, QTableWidget, QTableWidgetItem, QToolButton, QVBoxLayout,
+                               QWidget)
+
+import app_settings as AS
+
+PINK, VIOLET = "#F50D8A", "#7B2FF7"
+
+ICONS = {
+    "general": '<path d="M3 10 12 3l9 7v10a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
+    "input": '<path d="M12 19l7-7 3 3-7 7z"/><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18z"/><circle cx="11" cy="11" r="2"/>',
+    "storage": '<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/>'
+               '<path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>',
+    "share": '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/>'
+             '<path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/>',
+    "privacy": '<path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/>',
+    "ai": '<path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6"/>',
+    "perf": '<path d="M12 14l4-4"/><path d="M3.3 19a10 10 0 1 1 17.4 0"/>',
+    "account": '<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/>',
+    "modules": '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/>'
+               '<rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
+    "keys": '<rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/>',
+    "search": '<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>',
+    "gear": '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 '
+            '0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8'
+            '-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1'
+            '.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1'
+            '.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 '
+            '0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
+}
+
+
+def svg_pixmap(name: str, size: int, color: str = "#AEB3C2") -> QPixmap:
+    from PySide6.QtSvg import QSvgRenderer
+    body = ICONS.get(name, ICONS["gear"])
+    data = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="{color}" '
+            f'stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">{body}</svg>').encode()
+    pm = QPixmap(size * 2, size * 2)
+    pm.fill(Qt.transparent)
+    p = QPainter(pm)
+    QSvgRenderer(QByteArray(data)).render(p)
+    p.end()
+    pm.setDevicePixelRatio(2.0)
+    return pm
+
+
+def gear_icon(size: int = 22, color: str = "#AEB3C2"):
+    from PySide6.QtGui import QIcon
+    ic = QIcon()
+    ic.addPixmap(svg_pixmap("gear", size, color), QIcon.Normal, QIcon.Off)
+    ic.addPixmap(svg_pixmap("gear", size, "#FF6BB0"), QIcon.Normal, QIcon.On)
+    return ic
+
+
+QSS = f"""
+QWidget#ajScreen {{ background: #07090F; }}
+QFrame#ajNav {{ background: #0B0E15; border-right: 1px solid #1F2534; }}
+QFrame#ajHelp {{ background: #0B0E15; border-left: 1px solid #1F2534; }}
+QFrame#ajSearch {{ background: #121622; border: 1px solid #2A3144; border-radius: 9px; }}
+QFrame#ajSearch[on="true"] {{ border-color: {PINK}; }}
+QFrame#ajSearch QLineEdit {{ background: transparent; border: 0; color: #FFFFFF; font-size: 12.5px; padding: 0; }}
+QToolButton#ajNavBtn {{ border: 0; border-radius: 8px; padding: 0 10px; color: #AEB3C2; font-size: 13px;
+    text-align: left; min-height: 36px; max-height: 36px; }}
+QToolButton#ajNavBtn:hover {{ background: #121622; color: #FFFFFF; }}
+QToolButton#ajNavBtn:checked {{ background: #1A1F2D; color: #FFFFFF; border-left: 3px solid {PINK}; }}
+QToolButton#ajNavBtn[dim="true"] {{ color: #5A6278; }}
+QLabel#ajCount {{ background: #2A3144; color: #FFFFFF; font-size: 11px; border-radius: 8px; padding: 1px 7px; }}
+QLabel#ajH1 {{ color: #FFFFFF; font-size: 21px; font-weight: 700; }}
+QLabel#ajSub {{ color: #8A90A2; font-size: 12.5px; }}
+QLabel#ajLbl {{ color: #8A90A2; font-size: 10.5px; font-weight: 600; letter-spacing: 1px; }}
+QFrame#ajRow {{ border: 0; border-bottom: 1px solid #1A1F2D; }}
+QFrame#ajRow[last="true"] {{ border-bottom: 0; }}
+QLabel#ajTitle {{ color: #F5F6FA; font-size: 13.5px; font-weight: 600; }}
+QLabel#ajDesc {{ color: #8A90A2; font-size: 12px; }}
+QLabel#ajMoved {{ border: 1px solid rgba(245,13,138,0.55); color: #FF6BB0; font-size: 10.5px; font-weight: 600;
+    border-radius: 9px; padding: 1px 7px; }}
+QLabel#ajNew {{ background: rgba(123,47,247,0.22); color: #B886FF; font-size: 10.5px; font-weight: 700;
+    border-radius: 9px; padding: 1px 7px; }}
+QComboBox#ajSelect, QLineEdit#ajField {{ min-height: 32px; max-height: 32px; border: 1px solid #2A3144;
+    border-radius: 8px; background: #121622; color: #F5F6FA; font-size: 12.5px; padding: 0 10px; }}
+QComboBox#ajSelect::drop-down {{ border: 0; width: 22px; }}
+QComboBox#ajSelect:disabled {{ color: #8A90A2; }}
+QPushButton#ajBtn {{ min-height: 30px; max-height: 34px; border: 1px solid #2A3144; border-radius: 8px;
+    background: #121622; color: #D9DCE6; font-size: 12.5px; font-weight: 600; padding: 0 13px; }}
+QPushButton#ajBtn:hover {{ border-color: #3A4258; color: #FFFFFF; }}
+QPushButton#ajBtn:disabled {{ color: #5A6278; }}
+QFrame#ajSeg {{ border: 1px solid #2A3144; border-radius: 8px; }}
+QFrame#ajSeg QPushButton {{ border: 0; border-radius: 6px; padding: 5px 11px; color: #8A90A2; font-size: 12px;
+    background: transparent; }}
+QFrame#ajSeg QPushButton:checked {{ background: #1A1F2D; color: #FFFFFF; border: 1px solid #34405A; }}
+QSlider#ajSlider::groove:horizontal {{ height: 4px; border-radius: 2px; background: #2A3144; }}
+QSlider#ajSlider::sub-page:horizontal {{ height: 4px; border-radius: 2px;
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 {PINK}, stop:1 {VIOLET}); }}
+QSlider#ajSlider::handle:horizontal {{ width: 16px; height: 16px; margin: -6px 0; border-radius: 8px;
+    background: #FFFFFF; }}
+QSlider#ajSlider:disabled::sub-page:horizontal {{ background: #2A3144; }}
+QLabel#ajVal {{ color: #D9DCE6; font-size: 12px; }}
+QFrame#ajNote {{ background: #0D1018; border: 1px solid #1F2534; border-radius: 10px; }}
+QLabel#ajNoteText {{ color: #AEB3C2; font-size: 12px; }}
+QLabel#ajHelpText {{ color: #AEB3C2; font-size: 12.5px; }}
+QFrame#ajItem {{ background: #121622; border: 1px solid #1F2534; border-radius: 9px; }}
+QLabel#ajItemText {{ color: #C3C7D3; font-size: 12px; }}
+QLabel#ajLegend {{ color: #5A6278; font-size: 11.5px; }}
+QFrame#ajTable {{ border: 1px solid #1F2534; border-radius: 10px; }}
+QFrame#ajTableRow {{ border: 0; border-top: 1px solid #1A1F2D; }}
+QFrame#ajTableRow[first="true"] {{ border-top: 0; }}
+QLabel#ajCell {{ color: #F5F6FA; font-size: 12.5px; }}
+QLabel#ajCellMuted {{ color: #8A90A2; font-size: 12px; }}
+QTableWidget#ajKeys {{ background: #07090F; border: 1px solid #1F2534; border-radius: 10px; color: #F5F6FA;
+    font-size: 12.5px; gridline-color: #1A1F2D; }}
+QTableWidget#ajKeys QHeaderView::section {{ background: #0D1018; color: #8A90A2; border: 0;
+    border-bottom: 1px solid #1F2534; padding: 6px 8px; font-size: 11px; font-weight: 600; }}
+QScrollArea#ajScroll {{ background: transparent; border: 0; }}
+QWidget#ajPage {{ background: transparent; }}
+"""
+
+
+# ------------------------------------------------------------------ piezas
+class Toggle(QAbstractButton):
+    """Interruptor de 36 × 20 con el degradado de PhootFlow cuando está encendido."""
+
+    def __init__(self, on: bool = False, parent=None):
+        super().__init__(parent)
+        self.setCheckable(True)
+        self.setChecked(on)
+        self.setFixedSize(36, 20)
+        self.setCursor(Qt.PointingHandCursor)
+
+    def sizeHint(self):
+        return QSize(36, 20)
+
+    def paintEvent(self, _e):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        r = QRectF(0, 0, 36, 20)
+        if self.isChecked():
+            g = QLinearGradient(0, 0, 36, 20)
+            g.setColorAt(0, QColor(PINK))
+            g.setColorAt(1, QColor(VIOLET))
+            p.setBrush(g)
+        else:
+            p.setBrush(QColor("#2A3144"))
+        p.setPen(Qt.NoPen)
+        if not self.isEnabled():
+            p.setOpacity(0.45)
+        p.drawRoundedRect(r, 10, 10)
+        p.setBrush(QColor("#FFFFFF"))
+        p.drawEllipse(QRectF(18 if self.isChecked() else 2, 2, 16, 16))
+        p.end()
+
+
+class Seg(QFrame):
+    """Segmentado: una opción de varias. `changed(clave)`."""
+    changed = Signal(str)
+
+    def __init__(self, items, current: str = "", parent=None):
+        super().__init__(parent)
+        self.setObjectName("ajSeg")
+        h = QHBoxLayout(self)
+        h.setContentsMargins(2, 2, 2, 2)
+        h.setSpacing(2)
+        self.group = QButtonGroup(self)
+        self.buttons = {}
+        for key, text in items:
+            b = QPushButton(text)
+            b.setCheckable(True)
+            b.setCursor(Qt.PointingHandCursor)
+            b.setChecked(key == current)
+            b.clicked.connect(lambda _=False, k=key: self.changed.emit(k))
+            self.group.addButton(b)
+            self.buttons[key] = b
+            h.addWidget(b)
+        self.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+
+    def set_current(self, key: str) -> None:
+        b = self.buttons.get(key)
+        if b is not None:
+            b.setChecked(True)
+
+    def current(self) -> str:
+        for k, b in self.buttons.items():
+            if b.isChecked():
+                return k
+        return ""
+
+
+class Select(QComboBox):
+    """Desplegable con la flecha «▾» de las maquetas a la derecha."""
+
+    def paintEvent(self, e):
+        super().paintEvent(e)
+        p = QPainter(self)
+        p.setPen(QColor("#8A90A2" if self.isEnabled() else "#5A6278"))
+        p.drawText(self.rect().adjusted(0, 0, -11, 0), Qt.AlignRight | Qt.AlignVCenter, "▾")
+        p.end()
+
+
+def select(items, current=None, width: int = 230) -> QComboBox:
+    """Desplegable con [(dato, texto)]."""
+    c = Select()
+    c.setObjectName("ajSelect")
+    c.setFixedWidth(width)
+    for data, text in items:
+        c.addItem(text, data)
+    if current is not None:
+        i = c.findData(current)
+        if i >= 0:
+            c.setCurrentIndex(i)
+    return c
+
+
+class Slider(QWidget):
+    """Barra con el valor escrito a la derecha. `fmt(valor) -> texto`."""
+
+    def __init__(self, lo: int, hi: int, value: int, fmt=str, width: int = 170, parent=None):
+        super().__init__(parent)
+        h = QHBoxLayout(self)
+        h.setContentsMargins(0, 0, 0, 0)
+        h.setSpacing(10)
+        self.s = QSlider(Qt.Horizontal)
+        self.s.setObjectName("ajSlider")
+        self.s.setFixedWidth(width)
+        self.s.setRange(lo, hi)
+        self.s.setValue(value)
+        self.fmt = fmt
+        self.val = QLabel(fmt(value))
+        self.val.setObjectName("ajVal")
+        self.val.setMinimumWidth(56)
+        self.s.valueChanged.connect(lambda v: self.val.setText(self.fmt(v)))
+        h.addWidget(self.s)
+        h.addWidget(self.val)
+
+
+def button(text: str) -> QPushButton:
+    b = QPushButton(text)
+    b.setObjectName("ajBtn")
+    b.setCursor(Qt.PointingHandCursor)
+    return b
+
+
+def label(text: str, name: str, wrap: bool = False) -> QLabel:
+    lb = QLabel(text)
+    lb.setObjectName(name)
+    lb.setWordWrap(wrap)
+    return lb
+
+
+def tag(kind: str) -> QLabel | None:
+    if kind == "moved":
+        return label(AS.LEGEND[0], "ajMoved")
+    if kind == "new":
+        return label(AS.LEGEND[1], "ajNew")
+    return None
+
+
+class Row(QFrame):
+    """Una fila: título (+ etiqueta), descripción y el control a la derecha."""
+
+    def __init__(self, title: str, desc: str, control: QWidget | None = None, kind: str = "", group: str = ""):
+        super().__init__()
+        self.setObjectName("ajRow")
+        self.words = (title, desc, group)
+        h = QHBoxLayout(self)
+        h.setContentsMargins(0, 13, 0, 13)
+        h.setSpacing(18)
+        col = QVBoxLayout()
+        col.setSpacing(3)
+        top = QHBoxLayout()
+        top.setSpacing(8)
+        self.title = label(title, "ajTitle")
+        top.addWidget(self.title)
+        t = tag(kind)
+        if t is not None:
+            top.addWidget(t)
+        top.addStretch(1)
+        col.addLayout(top)
+        self.desc = label(desc, "ajDesc", True)
+        self.desc.setVisible(bool(desc))
+        col.addWidget(self.desc)
+        h.addLayout(col, 1)
+        self.control = control
+        if control is not None:
+            h.addWidget(control, 0, Qt.AlignVCenter)
+
+    def set_last(self, on: bool) -> None:
+        self.setProperty("last", bool(on))
+        self.style().unpolish(self)
+        self.style().polish(self)
+
+
+class Group(QWidget):
+    def __init__(self, title: str):
+        super().__init__()
+        self.title = title
+        v = QVBoxLayout(self)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.setSpacing(0)
+        self.lbl = label(title.upper(), "ajLbl")
+        self.lbl.setContentsMargins(0, 14, 0, 2)
+        v.addWidget(self.lbl)
+        self.rows: list[Row] = []
+        self.extra: list[QWidget] = []
+        self.v = v
+
+    def add(self, title, desc, control=None, kind="") -> Row:
+        r = Row(title, desc, control, kind, self.title)
+        self.rows.append(r)
+        self.v.addWidget(r)
+        self._last()
+        return r
+
+    def add_widget(self, w: QWidget) -> QWidget:
+        self.extra.append(w)
+        self.v.addWidget(w)
+        return w
+
+    def _last(self) -> None:
+        vis = [r for r in self.rows if not r.isHidden()]
+        for r in self.rows:
+            r.set_last(bool(vis) and r is vis[-1])
+
+
+class Page(QWidget):
+    """Una sección: título grande con su icono, grupos y la nota del pie."""
+
+    def __init__(self, key: str):
+        super().__init__()
+        self.key = key
+        self.setObjectName("ajPage")
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(30, 8, 30, 16)
+        outer.setSpacing(0)
+        head = QHBoxLayout()
+        head.setContentsMargins(0, 16, 0, 2)
+        head.setSpacing(12)
+        ic = QLabel()
+        ic.setPixmap(svg_pixmap(key, 24, "#FF6BB0"))
+        head.addWidget(ic, 0, Qt.AlignTop)
+        tv = QVBoxLayout()
+        tv.setSpacing(3)
+        tv.addWidget(label(AS.TITLES[key], "ajH1"))
+        tv.addWidget(label(AS.SUBTITLES.get(key, ""), "ajSub", True))
+        head.addLayout(tv, 1)
+        outer.addLayout(head)
+        self.scroll = QScrollArea()
+        self.scroll.setObjectName("ajScroll")
+        self.scroll.setWidgetResizable(True)
+        self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.scroll.setFrameShape(QFrame.NoFrame)
+        body = QWidget()
+        body.setObjectName("ajPage")
+        self.body = QVBoxLayout(body)
+        self.body.setContentsMargins(0, 0, 4, 12)
+        self.body.setSpacing(0)
+        self.body.addStretch(1)
+        self.scroll.setWidget(body)
+        outer.addWidget(self.scroll, 1)
+        outer.addSpacing(10)
+        outer.addWidget(work_note())
+        self.groups: list[Group] = []
+
+    def group(self, title: str) -> Group:
+        g = Group(title)
+        self.groups.append(g)
+        self.body.insertWidget(self.body.count() - 1, g)
+        return g
+
+    def add_widget(self, w: QWidget) -> None:
+        self.body.insertWidget(self.body.count() - 1, w)
+
+    def rows(self) -> list[Row]:
+        return [r for g in self.groups for r in g.rows]
+
+    def filter(self, query: str) -> int:
+        n = 0
+        for g in self.groups:
+            k = 0
+            for r in g.rows:
+                ok = not query or AS.matches(query, *r.words)
+                r.setVisible(ok)
+                k += ok
+            for w in g.extra:
+                w.setVisible(not query)
+            g.setVisible(k > 0 or (not query and bool(g.extra)))
+            g._last()
+            n += k
+        return n
+
+
+def work_note() -> QFrame:
+    f = QFrame()
+    f.setObjectName("ajNote")
+    h = QHBoxLayout(f)
+    h.setContentsMargins(12, 10, 12, 10)
+    h.setSpacing(10)
+    ic = QLabel()
+    ic.setPixmap(svg_pixmap("gear", 16, "#8A90A2"))
+    h.addWidget(ic, 0, Qt.AlignTop)
+    t = label("<b style='color:#fff'>Aquí, cómo funciona PhootFlow.</b> Cómo se edita cada trabajo (LUT, revelado, "
+              "B/N, formatos, qué exportar) sigue en ⚙ de su sesión, con sus perfiles.", "ajNoteText", True)
+    h.addWidget(t, 1)
+    return f
+
+
+class _Bridge(QObject):
+    done = Signal(str, str)       # id del modelo, error ('' = bien)
+    progress = Signal(str, int)
+
+
+# ------------------------------------------------------------------ la pantalla
+class SettingsScreen(QWidget):
+    """Ajustes de PhootFlow. `titleChanged` = «Ajustes · <sección>» para la pestaña del Shell."""
+    titleChanged = Signal(str)
+
+    def __init__(self, cfg_dir: str, shell=None, parent=None):
+        super().__init__(parent)
+        self.cfg = cfg_dir
+        self.shell = shell
+        self.setObjectName("ajScreen")
+        self.setAttribute(Qt.WA_StyledBackground, True)
+        self.setStyleSheet(QSS)
+        self._bridge = _Bridge()
+        self._bridge.done.connect(self._model_done)
+        self._bridge.progress.connect(self._model_progress)
+        self._busy: set[str] = set()
+        h = QHBoxLayout(self)
+        h.setContentsMargins(0, 0, 0, 0)
+        h.setSpacing(0)
+        h.addWidget(self._nav())
+        self.stack = QStackedWidget()
+        h.addWidget(self.stack, 1)
+        self.help = QStackedWidget()
+        self.help.setFixedWidth(286)
+        h.addWidget(self.help)
+        self.pages: dict[str, Page] = {}
+        for key, _t, _s in AS.SECTIONS:
+            p = Page(key)
+            getattr(self, "_build_" + key)(p)
+            self.pages[key] = p
+            self.stack.addWidget(p)
+            self.help.addWidget(self._help(key))
+        self.current = ""
+        self.show_section("general")
+
+    # ---------------------------------------------------------- columnas
+    def _nav(self) -> QFrame:
+        nav = QFrame()
+        nav.setObjectName("ajNav")
+        nav.setFixedWidth(248)
+        v = QVBoxLayout(nav)
+        v.setContentsMargins(12, 14, 12, 14)
+        v.setSpacing(2)
+        self.search_box = QFrame()
+        self.search_box.setObjectName("ajSearch")
+        self.search_box.setFixedHeight(36)
+        sh = QHBoxLayout(self.search_box)
+        sh.setContentsMargins(10, 0, 10, 0)
+        sh.setSpacing(8)
+        self.search_icon = QLabel()
+        self.search_icon.setPixmap(svg_pixmap("search", 15, "#8A90A2"))
+        sh.addWidget(self.search_icon)
+        self.search = QLineEdit()
+        self.search.setPlaceholderText("Buscar un ajuste…")
+        self.search.textChanged.connect(self.filter)
+        sh.addWidget(self.search, 1)
+        v.addWidget(self.search_box)
+        v.addSpacing(10)
+        self.nav_btns: dict[str, QToolButton] = {}
+        self.counts: dict[str, QLabel] = {}
+        grp = QButtonGroup(self)
+        grp.setExclusive(True)
+        for key, title, sub in AS.SECTIONS:
+            b = QToolButton()
+            b.setObjectName("ajNavBtn")
+            b.setCheckable(True)
+            b.setToolTip(sub)
+            b.setText("  " + title)
+            b.setIcon(self._nav_icon(key))
+            b.setIconSize(QSize(17, 17))
+            b.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+            b.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+            b.setCursor(Qt.PointingHandCursor)
+            b.clicked.connect(lambda _=False, k=key: self.show_section(k))
+            grp.addButton(b)
+            row = QHBoxLayout(b)
+            row.setContentsMargins(0, 0, 8, 0)
+            row.addStretch(1)
+            c = label("", "ajCount")
+            c.hide()
+            row.addWidget(c)
+            self.counts[key] = c
+            self.nav_btns[key] = b
+            v.addWidget(b)
+        v.addStretch(1)
+        return nav
+
+    @staticmethod
+    def _nav_icon(key: str):
+        from PySide6.QtGui import QIcon
+        ic = QIcon()
+        ic.addPixmap(svg_pixmap(key, 17, "#AEB3C2"), QIcon.Normal, QIcon.Off)
+        ic.addPixmap(svg_pixmap(key, 17, "#FF6BB0"), QIcon.Normal, QIcon.On)
+        ic.addPixmap(svg_pixmap(key, 17, "#FF6BB0"), QIcon.Active, QIcon.On)
+        return ic
+
+    def _help(self, key: str) -> QFrame:
+        title, text, items = AS.HELP[key]
+        f = QFrame()
+        f.setObjectName("ajHelp")
+        v = QVBoxLayout(f)
+        v.setContentsMargins(18, 20, 18, 20)
+        v.setSpacing(12)
+        v.addWidget(label(title.upper(), "ajLbl"))
+        v.addWidget(label(text, "ajHelpText", True))
+        if items:
+            v.addSpacing(10)
+            v.addWidget(label("EN CADA SESIÓN, NO AQUÍ", "ajLbl"))
+            import brand_icons as BI
+            for mod, t in items:
+                it = QFrame()
+                it.setObjectName("ajItem")
+                ih = QHBoxLayout(it)
+                ih.setContentsMargins(10, 8, 10, 8)
+                ih.setSpacing(10)
+                ic = QLabel()
+                try:
+                    ic.setPixmap(BI.pixmap(mod, 18))
+                except Exception:
+                    pass
+                ih.addWidget(ic)
+                ih.addWidget(label(t, "ajItemText", True), 1)
+                v.addWidget(it)
+        v.addStretch(1)
+        v.addWidget(label("<b style='color:#FF6BB0'>antes en ⚙ de Events</b> = se muda a Ajustes y deja de estar en "
+                          "el panel de la sesión. <b style='color:#B886FF'>NUEVO</b> = ya existe por dentro y aquí "
+                          "tiene por fin dónde cambiarse.", "ajLegend", True))
+        return f
+
+    # ---------------------------------------------------------- navegar y buscar
+    def show_section(self, key: str) -> None:
+        if key not in self.pages:
+            return
+        self.current = key
+        self.nav_btns[key].setChecked(True)
+        self.stack.setCurrentWidget(self.pages[key])
+        self.help.setCurrentIndex([k for k, _t, _s in AS.SECTIONS].index(key))
+        refresh = getattr(self, "_refresh_" + key, None)
+        if refresh is not None:
+            refresh()
+        self.titleChanged.emit(self.title())
+
+    def title(self) -> str:
+        return "Ajustes · " + AS.TITLES.get(self.current, "")
+
+    def filter(self, query: str) -> None:
+        q = (query or "").strip()
+        self.search_box.setProperty("on", bool(q))
+        self.search_box.style().unpolish(self.search_box)
+        self.search_box.style().polish(self.search_box)
+        self.search_icon.setPixmap(svg_pixmap("search", 15, "#FF6BB0" if q else "#8A90A2"))
+        first = ""
+        for key, _t, _s in AS.SECTIONS:
+            n = self.pages[key].filter(q)
+            if key == "keys" and q:
+                n += self._filter_keys(q)
+            c = self.counts[key]
+            c.setText(str(n))
+            c.setVisible(bool(q) and n > 0)
+            b = self.nav_btns[key]
+            b.setProperty("dim", bool(q) and n == 0)
+            b.style().unpolish(b)
+            b.style().polish(b)
+            if q and n and not first:
+                first = key
+        if not q:
+            self._filter_keys("")
+        if q and first and not self.counts[self.current].isVisible():
+            self.show_section(first)
+
+    # ---------------------------------------------------------- utilidades
+    def _s(self):
+        sh = self.shell
+        if sh is not None and hasattr(sh, "s"):
+            return sh.s
+        from PySide6.QtCore import QSettings
+        return QSettings("PhootFlow", "PhootFlow")
+
+    def _events(self):
+        return getattr(self.shell, "events", None)
+
+    def _ask(self, title: str, text: str) -> bool:
+        return QMessageBox.question(self, title, text) == QMessageBox.Yes
+
+    def _info(self, title: str, text: str) -> None:
+        QMessageBox.information(self, title, text)
+
+    # ================================================================== secciones
+    # ---------------------------------------------------------- General
+    def _build_general(self, p: Page) -> None:
+        import shell_welcome as SWL
+        s = self._s()
+        g = p.group("Al abrir")
+        cur = SWL.start_value(s.value("start_env") if s.contains("start_env") else None)
+        items = [(SWL.WELCOME, "Bienvenida: ¿qué quieres hacer?"), ("", "La última en la que trabajé")] + \
+                [(k, k.capitalize()) for k in ("events", "studio", "edits", "graphics", "vector", "flow", "fashion")]
+        self.w_start = select(items, cur, 250)
+        self.w_start.currentIndexChanged.connect(lambda _i: self._s().setValue("start_env", self.w_start.currentData()))
+        g.add("Pantalla al abrir PhootFlow", "La bienvenida, la última en la que trabajaste o un módulo concreto",
+              self.w_start)
+        self.w_wstyle = Seg([(k, t) for k, t, _d in SWL.STYLES], SWL.style_of(s.value(SWL.STYLE_KEY, SWL.DEFAULT_STYLE)))
+        self.w_wstyle.changed.connect(self._set_welcome_style)
+        g.add("Estilo de la bienvenida", "El que elegiste la primera vez; se cambia también desde la propia bienvenida",
+              self.w_wstyle)
+        self.w_name = QLineEdit(str(s.value("user_name", "") or ""))
+        self.w_name.setObjectName("ajField")
+        self.w_name.setFixedWidth(230)
+        self.w_name.setPlaceholderText("Cómo quieres que te salude")
+        self.w_name.editingFinished.connect(lambda: self._s().setValue("user_name", self.w_name.text().strip()))
+        g.add("Tu nombre", "Para el saludo de la bienvenida", self.w_name, "new")
+        g = p.group("Trabajo")
+        ev = self._events()
+        self.w_autosave = Toggle(bool(getattr(ev, "autosave", str(s.value("autosave", True)).lower() in ("true", "1"))))
+        self.w_autosave.toggled.connect(self._set_autosave)
+        g.add("Autoguardado", "Cada decisión se guarda al momento, en todos los módulos", self.w_autosave)
+        lang = select([("es", "Español")], "es", 160)
+        lang.setToolTip("Por ahora PhootFlow está solo en español")
+        g.add("Idioma", "Por ahora PhootFlow está en español", lang)
+        g = p.group("Actualizaciones")
+        try:
+            import updater
+            mode = updater.mode()
+        except Exception:
+            mode = ""
+        version = getattr(__import__("sys").modules.get("__main__"), "__version__", "") or self._version()
+        desc = {"source": "Instalado desde el código (modo «source»): las actualizaciones se descargan y comprueban "
+                          "con su huella",
+                "exe": "Programa de un solo archivo: las actualizaciones lo sustituyen al reiniciar",
+                "setup": "Instalado con el instalador: las actualizaciones se descargan y comprueban con su huella",
+                "dev": "Copia de desarrollo (git): solo se avisa de que hay una versión nueva"}.get(mode, "")
+        b = button("Buscar actualizaciones")
+        b.clicked.connect(self._check_update)
+        g.add(f"Versión {version}".strip(), desc, b)
+
+    @staticmethod
+    def _version() -> str:
+        import sys
+        for name in ("__main__", "app"):
+            v = getattr(sys.modules.get(name), "__version__", "")
+            if v:
+                return v
+        return ""
+
+    def _refresh_general(self) -> None:
+        ev = self._events()
+        if ev is not None:
+            self.w_autosave.blockSignals(True)
+            self.w_autosave.setChecked(bool(ev.autosave))
+            self.w_autosave.blockSignals(False)
+            self.w_autosave.update()
+
+    def _set_welcome_style(self, key: str) -> None:
+        import shell_welcome as SWL
+        self._s().setValue(SWL.STYLE_KEY, SWL.style_of(key))
+        scr = getattr(self.shell, "welcome", None)
+        if scr is not None and hasattr(scr, "set_style"):
+            try:
+                scr.set_style(SWL.style_of(key))
+            except Exception:
+                pass
+
+    def _set_autosave(self, on: bool) -> None:
+        ev = self._events()
+        a = getattr(self.shell, "a_autosave", None)
+        if a is not None:
+            a.setChecked(bool(on))     # el menú ⚙ de la cabecera llama a set_autosave de Events
+        elif ev is not None:
+            ev.set_autosave(on)
+        else:
+            self._s().setValue("autosave", bool(on))
+
+    def _check_update(self) -> None:
+        sh = self.shell
+        ev = self._events()
+        if ev is None or not hasattr(ev, "check_update"):
+            return
+        if hasattr(sh, "switch"):
+            sh.switch("events", quiet=True)
+        ev.check_update(True)
+
+    # ---------------------------------------------------------- Entrada y tableta
+    def _build_input(self, p: Page) -> None:
+        import shell_bars as SB
+        g = p.group("Cómo trabajas")
+        mode = self._s().value("input_mode", SB.AUTO) or SB.AUTO
+        self.w_input = Seg([(SB.AUTO, "Automático")] + [(k, t) for k, t, _d in SB.MODES], mode)
+        self.w_input.changed.connect(self._set_input)
+        g.add("Modo de entrada", "Automático cambia solo al tocar con el lápiz o el dedo; los fijos agrandan lo que "
+              "se pulsa", self.w_input)
+        self.g_tablet = p.group("Tableta detectada (Windows Ink)")
+        self.w_curve = Slider(0, 100, 50, lambda v: AS.curve_label(v / 100))
+        self.w_curve.s.sliderReleased.connect(lambda: AS.apply_tablet(self.cfg, amount=self.w_curve.s.value() / 100))
+        self.g_tablet.add("Curva de presión", "Cuánta presión hace falta para el trazo más grueso", self.w_curve, "new")
+        self.w_thr = Slider(0, 30, 0, lambda v: f"{v} %")
+        self.w_thr.s.sliderReleased.connect(lambda: AS.apply_tablet(self.cfg, threshold=self.w_thr.s.value() / 100))
+        self.g_tablet.add("Umbral", "Por debajo, la punta no pinta", self.w_thr, "new")
+        self.w_eraser = Toggle(True)
+        self.w_eraser.toggled.connect(lambda on: AS.apply_tablet(self.cfg, eraser="tip" if on else "none"))
+        self.g_tablet.add("Borrador con la punta de atrás", "Y con el botón de abajo del lápiz", self.w_eraser, "new")
+
+    def _refresh_input(self) -> None:
+        import shell_bars as SB
+        self.w_input.set_current(self._s().value("input_mode", SB.AUTO) or SB.AUTO)
+        try:
+            _st, ps = AS.pens(self.cfg)
+        except Exception:
+            ps = []
+        on = bool(ps)
+        self.g_tablet.lbl.setText(("TABLETA DETECTADA (WINDOWS INK)" if on else
+                                   "TABLETA: AÚN NO HAS DIBUJADO CON UN LÁPIZ EN PHOOTFLOW"))
+        for w in (self.w_curve, self.w_thr, self.w_eraser):
+            w.setEnabled(on)
+        if ps:
+            p0 = ps[0]
+            for w, v in ((self.w_curve.s, int(round(AS.curve_amount(p0.curve.c1, p0.curve.c2) * 100))),
+                         (self.w_thr.s, int(round(p0.threshold * 100)))):
+                w.blockSignals(True)
+                w.setValue(v)
+                w.blockSignals(False)
+            self.w_curve.val.setText(self.w_curve.fmt(self.w_curve.s.value()))
+            self.w_thr.val.setText(self.w_thr.fmt(self.w_thr.s.value()))
+            self.w_eraser.blockSignals(True)
+            self.w_eraser.setChecked(p0.eraser != "none")
+            self.w_eraser.blockSignals(False)
+
+    def _set_input(self, mode: str) -> None:
+        sh = self.shell
+        if sh is not None and hasattr(sh, "menus"):
+            import shell_wiring as SW
+            SW.set_input_mode(sh, mode)
+            try:
+                sh.menus.input.set_mode(mode)
+            except Exception:
+                pass
+        else:
+            self._s().setValue("input_mode", mode)
+
+    # ---------------------------------------------------------- Almacenamiento y nube
+    def _storage_cfg(self) -> dict:
+        import storage.config as SC
+        return SC.load(self.cfg)
+
+    def _build_storage(self, p: Page) -> None:
+        cfg = self._storage_cfg()
+        g = p.group("Dónde se guarda")
+        self.w_proj = select(AS.account_choices(cfg), AS.projects_account(cfg), 240)
+        self.w_proj.currentIndexChanged.connect(self._set_projects_account)
+        g.add("Proyectos y documentos", "Graphics, Vector, Flow, Fashion y los espacios", self.w_proj)
+        ev = self._events()
+        import app_settings_events as ASE
+        self.w_cloud = select(list(enumerate(ASE.clouds(ev))), ASE.cloud_index(ev), 240)
+        self.w_cloud.currentIndexChanged.connect(lambda i: ASE.set_cloud(ev, i))
+        g.add("Copia de lo que se entrega", "Lo que exportas de Events y Flow", self.w_cloud, "moved")
+        self.cloud_box = g.add_widget(ASE.cloud_details(ev))
+        if ev is not None and hasattr(ev, "cloud"):
+            ev.cloud.currentIndexChanged.connect(self._sync_cloud)
+        self.w_keep = Seg([("all", "Todo"), ("working", "Lo que uso"), ("none", "Nada")], AS.keep_local(cfg))
+        self.w_keep.changed.connect(self._set_keep)
+        g.add("Copia de trabajo en el equipo", "Qué se queda en el disco cuando la nube lo tiene", self.w_keep, "new")
+        g = p.group("Cuentas y carpetas")
+        self.w_drive_btn = button("Desconectar")
+        self.w_drive_btn.clicked.connect(self._drive_disconnect)
+        self.r_drive = g.add("Google Drive", "", self.w_drive_btn)
+        b = button("Añadir carpeta…")
+        b.clicked.connect(self._add_synced)
+        self.r_synced = g.add("Carpetas sincronizadas", "", b, "new")
+        g = p.group("Historial de versiones")
+        pr = AS.load_prefs(self.cfg)["history"]
+        steps = AS.HISTORY_PER_FILE
+        self.w_hfile = Slider(0, len(steps) - 1, _nearest(steps, pr.get("per_file_mb", 250)),
+                              lambda i: AS.human_size(steps[i] * 1024 * 1024))
+        self.w_hfile.s.valueChanged.connect(lambda i: AS.set_pref(self.cfg, "history", "per_file_mb", steps[i]))
+        g.add("Espacio por archivo", "Las versiones más antiguas se juntan antes de borrarse", self.w_hfile, "new")
+        tot = AS.HISTORY_TOTAL
+        self.w_htot = Slider(0, len(tot) - 1, _nearest(tot, pr.get("total_gb", 5)), lambda i: f"{tot[i]} GB")
+        self.w_htot.s.valueChanged.connect(lambda i: AS.set_pref(self.cfg, "history", "total_gb", tot[i]))
+        self.r_htot = g.add("Espacio total", "", self.w_htot, "new")
+
+    def _refresh_storage(self) -> None:
+        try:
+            import drive as D
+            on = D.Drive(self.cfg).connected()
+        except Exception:
+            on = False
+        self.r_drive.desc.setText("Conectada · el permiso va cifrado en este equipo" if on else
+                                  "Sin conectar: se pide permiso la primera vez que subes a Drive")
+        self.r_drive.desc.show()
+        self.w_drive_btn.setVisible(on)
+        try:
+            from storage.providers import synced
+            found = synced.detect()
+        except Exception:
+            found = []
+        cfg = self._storage_cfg()
+        mine = [a.get("label") or a.get("root") for a in cfg.get("accounts", []) if a.get("provider") == "synced"]
+        txt = ("Encontradas: " + ", ".join(f["label"] for f in found)) if found else "No se ha encontrado ninguna"
+        if mine:
+            txt += " · Añadidas: " + ", ".join(mine)
+        self.r_synced.desc.setText(txt)
+        self.r_synced.desc.show()
+        self.r_htot.desc.setText(AS.human_size(AS.versions_usage(self.cfg)) + " usados de")
+        self.r_htot.desc.show()
+        self._sync_cloud()
+
+    def _sync_cloud(self, *_a) -> None:
+        import app_settings_events as ASE
+        i = ASE.cloud_index(self._events())
+        if i is not None and i != self.w_cloud.currentIndex():
+            self.w_cloud.blockSignals(True)
+            self.w_cloud.setCurrentIndex(i)
+            self.w_cloud.blockSignals(False)
+
+    def _set_projects_account(self, _i: int) -> None:
+        import storage.config as SC
+        cfg = self._storage_cfg()
+        AS.set_global(cfg, account=self.w_proj.currentData())
+        SC.save(self.cfg, cfg)
+
+    def _set_keep(self, key: str) -> None:
+        import storage.config as SC
+        cfg = self._storage_cfg()
+        AS.set_global(cfg, keep_local=key)
+        SC.save(self.cfg, cfg)
+
+    def _add_synced(self) -> None:
+        import storage.config as SC
+        d = QFileDialog.getExistingDirectory(self, "Carpeta sincronizada (Drive para escritorio, OneDrive, Dropbox…)")
+        if not d:
+            return
+        cfg = self._storage_cfg()
+        AS.add_synced(cfg, d)
+        SC.save(self.cfg, cfg)
+        cur = self.w_proj.currentData()
+        self.w_proj.blockSignals(True)
+        self.w_proj.clear()
+        for data, text in AS.account_choices(cfg):
+            self.w_proj.addItem(text, data)
+        i = self.w_proj.findData(cur)
+        self.w_proj.setCurrentIndex(max(0, i))
+        self.w_proj.blockSignals(False)
+        self._refresh_storage()
+
+    def _drive_disconnect(self) -> None:
+        if not self._ask("Desconectar Google Drive", "PhootFlow olvidará el permiso para subir a tu Drive. Lo que ya "
+                         "subiste y sus enlaces siguen igual. La próxima subida volverá a pedir permiso.\n\n"
+                         "¿Desconectar?"):
+            return
+        try:
+            import drive as D
+            D.Drive(self.cfg).disconnect()
+        except Exception as e:
+            self._info("Google Drive", f"No se pudo desconectar: {e}")
+        self._refresh_storage()
+
+    # ---------------------------------------------------------- Compartir y protección
+    def _build_share(self, p: Page) -> None:
+        days = [(7, "7 días"), (15, "15 días"), (30, "30 días"), (60, "60 días"), (90, "90 días"), (180, "180 días"),
+                (365, "1 año"), (None, "Sin caducidad")]
+        cur = self._link_defaults()
+        g = p.group("Los enlaces caducan")
+        self.w_exp = {}
+        for kind, title, desc in (("delivery", "Entrega de fotos", "Pasada la fecha se quita el enlace; nada se borra"),
+                                  ("gallery", "Galería", "Para que el cliente elija y comente"),
+                                  ("review", "Revisión de páginas", "Álbumes y documentos de Flow")):
+            w = select(days, cur.get(kind), 130)
+            w.currentIndexChanged.connect(lambda _i, k=kind, w=w: self._set_expiry(k, w.currentData()))
+            self.w_exp[kind] = w
+            g.add(title, desc, w, "new")
+        pr = AS.load_prefs(self.cfg).get("share", {})
+        self.w_warn = select([(3, "3 días"), (7, "7 días"), (14, "14 días")], int(pr.get("warn_days", 7)), 130)
+        self.w_warn.currentIndexChanged.connect(
+            lambda _i: AS.set_pref(self.cfg, "share", "warn_days", self.w_warn.currentData()))
+        g.add("Avisar antes", "En Library y en la sesión", self.w_warn, "new")
+        g = p.group("Marca de agua en lo que compartes")
+        try:
+            from collab.transport import protection_prefs as PPF
+            ch = [(c["id"], c["label"]) for c in PPF.choices(self.cfg)]
+            dfl = PPF.defaults(self.cfg)
+        except Exception:
+            ch, dfl = [], {}
+        self.w_mark = {}
+        for kind, title, desc in (("gallery", "Galería", "Copia reducida con la marca quemada; el original no se toca"),
+                                  ("review", "Revisión", "")):
+            w = select(ch, dfl.get(kind), 170)
+            w.currentIndexChanged.connect(lambda _i, k=kind, w=w: self._set_mark(k, w.currentData()))
+            self.w_mark[kind] = w
+            g.add(title, desc, w, "new")
+        final = select([("none", "Sin marca")], "none", 170)
+        final.setEnabled(False)
+        g.add("Entrega final", "Nunca lleva marca", final)
+
+    def _link_defaults(self) -> dict:
+        from collab.transport import drive as CD
+        if not os.path.exists(os.path.join(self.cfg, "colaboracion", "colab.db")):
+            return dict(CD.EXPIRY_DAYS)       # leer no crea la base de datos
+        links = CD.Links.for_cfg(self.cfg)
+        try:
+            return links.defaults()
+        finally:
+            links.close()
+
+    def _set_expiry(self, kind: str, days) -> None:
+        from collab.transport import drive as CD
+        links = CD.Links.for_cfg(self.cfg)
+        try:
+            links.set_defaults({kind: days})
+        finally:
+            links.close()
+
+    def _set_mark(self, kind: str, pid) -> None:
+        if not pid:
+            return
+        from collab.transport import protection_prefs as PPF
+        try:
+            PPF.set_default(self.cfg, kind, pid)
+        except Exception as e:
+            self._info("Marca de agua", str(e))
+
+    # ---------------------------------------------------------- Privacidad
+    def _build_privacy(self, p: Page) -> None:
+        ev = self._events()
+        g = p.group("Caras")
+        self.w_faces = Toggle(bool(getattr(getattr(ev, "c_faces", None), "isChecked", lambda: False)()))
+        self.w_faces.clicked.connect(self._set_faces)
+        if ev is not None and hasattr(ev, "c_faces"):
+            ev.c_faces.toggled.connect(self._sync_faces)
+        g.add("Reconocer caras (Personas)", "Apagado por defecto. Solo en este equipo; nada sale de él", self.w_faces,
+              "moved")
+        b = button("Borrar…")
+        b.clicked.connect(lambda: ev.forget_faces() if ev is not None else None)
+        b.setEnabled(ev is not None)
+        g.add("Borrar datos de caras…", "De esta sesión y de las personas conocidas", b, "moved")
+
+    def _set_faces(self, on: bool) -> None:
+        ev = self._events()
+        if ev is None or not hasattr(ev, "c_faces"):
+            return
+        ev.c_faces.setChecked(bool(on))       # Events pregunta y, si se dice que no, lo vuelve a apagar
+        self._sync_faces()
+
+    def _sync_faces(self, *_a) -> None:
+        ev = self._events()
+        if ev is not None and hasattr(ev, "c_faces"):
+            self.w_faces.blockSignals(True)
+            self.w_faces.setChecked(ev.c_faces.isChecked())
+            self.w_faces.blockSignals(False)
+            self.w_faces.update()
+
+    # ---------------------------------------------------------- IA y modelos
+    def _build_ai(self, p: Page) -> None:
+        g = p.group("Modelos en este equipo")
+        self.table = QFrame()
+        self.table.setObjectName("ajTable")
+        self.table_v = QVBoxLayout(self.table)
+        self.table_v.setContentsMargins(0, 0, 0, 0)
+        self.table_v.setSpacing(0)
+        box = QWidget()
+        bv = QVBoxLayout(box)
+        bv.setContentsMargins(0, 6, 0, 0)
+        bv.addWidget(self.table)
+        g.add_widget(box)
+        self.model_cells: dict[str, tuple] = {}
+        for i, m in enumerate(AS.MODELS):
+            row = QFrame()
+            row.setObjectName("ajTableRow")
+            row.setProperty("first", i == 0)
+            h = QHBoxLayout(row)
+            h.setContentsMargins(12, 9, 12, 9)
+            h.setSpacing(12)
+            h.addWidget(label(m.name, "ajCell"), 1)
+            size = label("", "ajCellMuted")
+            size.setFixedWidth(64)
+            st = label("", "ajCellMuted")
+            st.setFixedWidth(110)
+            act = button("")
+            act.setFixedSize(96, 30)
+            sp = act.sizePolicy()
+            sp.setRetainSizeWhenHidden(True)     # las columnas no se mueven en las filas sin botón
+            act.setSizePolicy(sp)
+            row.setFixedHeight(48)
+            act.clicked.connect(lambda _=False, mid=m.id: self._model_action(mid))
+            h.addWidget(size)
+            h.addWidget(st)
+            h.addWidget(act)
+            self.table_v.addWidget(row)
+            self.model_cells[m.id] = (size, st, act)
+        g = p.group("Espacio")
+        b = button("Abrir la carpeta")
+        b.clicked.connect(self._open_models)
+        self.r_models = g.add("Carpeta de los modelos", AS.models_dir(self.cfg), b)
+
+    def _faces_on(self) -> bool:
+        ev = self._events()
+        return bool(ev is not None and hasattr(ev, "c_faces") and ev.c_faces.isChecked())
+
+    def _refresh_ai(self) -> None:
+        rows = AS.model_rows(self.cfg, self._faces_on())
+        total = 0
+        for r in rows:
+            size, st, act = self.model_cells[r["id"]]
+            total += r["bytes"]
+            size.setText(AS.human_size(r["bytes"]) if r["bytes"] else
+                         (f"{r['mb']:g} MB".replace(".", ",")))
+            state = "descargando…" if r["id"] in self._busy else r["state"]
+            color = {"descargado": "#4CC38A", "apagado": "#5A6278"}.get(state, "#8A90A2")
+            st.setText(state)
+            st.setStyleSheet(f"color: {color}; font-size: 12px;")
+            if r["kind"] == "bundled" or (r["kind"] == "faces" and state == "apagado") or r["id"] in self._busy:
+                act.hide()
+            else:
+                act.show()
+                act.setText("Quitar" if state == "descargado" else "Descargar")
+        self.r_models.desc.setText(f"{AS.models_dir(self.cfg)} · {AS.human_size(total)} en total")
+
+    def _model_action(self, mid: str) -> None:
+        state, _size = AS.model_state(next(m for m in AS.MODELS if m.id == mid), self.cfg, self._faces_on())
+        name = next(m.name for m in AS.MODELS if m.id == mid)
+        if state == "descargado":
+            if not self._ask("Quitar el modelo", f"«{name}» irá a la Papelera. Se volverá a descargar la próxima vez "
+                             "que haga falta.\n\n¿Quitarlo?"):
+                return
+            try:
+                AS.remove_model(mid, self.cfg)
+            except OSError as e:
+                self._info("Quitar el modelo", str(e))
+            self._refresh_ai()
+            return
+        self._busy.add(mid)
+        self._refresh_ai()
+
+        def job():
+            err = ""
+            try:
+                AS.ensure_model(mid, self.cfg, lambda a, b: b and self._bridge.progress.emit(mid, int(a * 100 / b)))
+            except Exception as e:      # sin red, suma que no cuadra…
+                err = f"{type(e).__name__}: {e}"
+            self._bridge.done.emit(mid, err)
+
+        threading.Thread(target=job, daemon=True).start()
+
+    def _model_progress(self, mid: str, pct: int) -> None:
+        cell = self.model_cells.get(mid)
+        if cell is not None:
+            cell[1].setText(f"descargando {pct} %")
+
+    def _model_done(self, mid: str, err: str) -> None:
+        self._busy.discard(mid)
+        self._refresh_ai()
+        if err:
+            self._info("Descargar el modelo", f"No se pudo descargar: {err}")
+
+    def _open_models(self) -> None:
+        d = AS.models_dir(self.cfg)
+        os.makedirs(d, exist_ok=True)
+        if hasattr(os, "startfile"):
+            os.startfile(d)
+
+    # ---------------------------------------------------------- Rendimiento
+    def _build_perf(self, p: Page) -> None:
+        ev = self._events()
+        g = p.group("Velocidad")
+        wk = getattr(ev, "workers", None)
+        lo, hi = (wk.minimum(), wk.maximum()) if wk is not None else (1, max(1, min(8, os.cpu_count() or 2)))
+        self.w_workers = Slider(lo, hi, wk.value() if wk is not None else 3,
+                                lambda v: f"{v} hilo" + ("" if v == 1 else "s"))
+        g.add("Fotos a la vez", "Más va más rápido y usa más memoria", self.w_workers, "moved")
+        q = getattr(ev, "q", None)
+        self.w_quality = Slider(q.minimum() if q is not None else 60, q.maximum() if q is not None else 100,
+                                q.value() if q is not None else 92, str)
+        g.add("Calidad del JPG de entrega", "", self.w_quality, "moved")
+        if wk is not None:
+            _link_spin(self.w_workers.s, wk)
+        if q is not None:
+            _link_spin(self.w_quality.s, q)
+
+    # ---------------------------------------------------------- Cuenta y licencia
+    def _build_account(self, p: Page) -> None:
+        g = p.group("Licencia")
+        b = button("Ver la licencia…")
+        b.clicked.connect(self._show_license)
+        self.r_lic = g.add("Licencia", "", b)
+        self.r_key = g.add("Clave", "")
+        self.r_until = g.add("Válida hasta", "")
+        g = p.group("Este equipo")
+        try:
+            import license as LIC
+            name = LIC.machine_name()
+        except Exception:
+            name = ""
+        self.r_pc = g.add(name or "Este equipo", "La licencia queda ligada a este equipo por su huella; cambiarla de "
+                          "equipo se hace desde «Ver la licencia…»")
+
+    def _refresh_account(self) -> None:
+        try:
+            import license as LIC
+            e = LIC.evaluate()
+        except Exception as ex:
+            self.r_lic.desc.setText(f"No se pudo leer: {ex}")
+            self.r_lic.desc.show()
+            return
+        state = {"activa": "Activa", "sin_licencia": "Sin licencia", "revocada": "Revocada", "caducada": "Caducada",
+                 "vencida": "Hay que conectarse para renovarla", "otro_equipo": "De otro equipo"}.get(e.codigo, e.codigo)
+        self.r_lic.desc.setText(state + (f" · {e.titular}" if e.titular else ""))
+        self.r_key.desc.setText(LIC.mask(e.clave) if e.clave else "—")
+        self.r_until.desc.setText(LIC._fmt(e.hasta) if e.hasta else "—")
+        for r in (self.r_lic, self.r_key, self.r_until):
+            r.desc.show()
+
+    def _show_license(self) -> None:
+        import license as LIC
+        LIC.show_status(self.shell or self)
+        self._refresh_account()
+
+    # ---------------------------------------------------------- Módulos y espacios
+    def _build_modules(self, p: Page) -> None:
+        g = p.group("Espacios")
+        b = button("Ver todos los espacios…")
+        b.clicked.connect(self._show_spaces)
+        self.r_pins = g.add("Espacios fijados", "", b)
+        g = p.group("Al abrir una carpeta")
+        for title, desc, fn in (("Perfiles de trabajo", "Destino y ajustes guardados que se aplican al abrir",
+                                 self._profiles),
+                                ("Reglas de carpetas", "Si el nombre o la ruta dicen algo, se abre siempre en un sitio",
+                                 self._rules),
+                                ("Lo aprendido", "Lo que PhootFlow recuerda de tus elecciones; se puede olvidar",
+                                 self._memory)):
+            bb = button("Abrir…")
+            bb.clicked.connect(fn)
+            g.add(title, desc, bb)
+
+    def _refresh_modules(self) -> None:
+        try:
+            import shell_wiring as SW
+            import shell_spaces as SS
+            pins = SW._pins(self.shell) if self.shell is not None else []
+            names = [SS.nice_name(pid) for pid in pins]
+        except Exception:
+            names = []
+        self.r_pins.desc.setText(", ".join(names) if names else "Ninguno: fíjalos desde «Ver todos los espacios…»")
+        self.r_pins.desc.show()
+
+    def _show_spaces(self) -> None:
+        if self.shell is not None and hasattr(self.shell, "spaces"):
+            import shell_wiring as SW
+            SW.show_spaces(self.shell)
+
+    def _disc(self):
+        import workspace_context.targets as T
+        ent = self.shell._entitlements() if self.shell is not None and hasattr(self.shell, "_entitlements") else None
+        return T.discover(ent)
+
+    def _profiles(self) -> None:
+        import workspace_context.profiles as PF
+        import workspace_context_ui as WCU
+        WCU.ProfileManager(PF.Store(self.cfg), self._disc(), self).exec()
+
+    def _rules(self) -> None:
+        import workspace_context.profiles as PF
+        import workspace_context_ui as WCU
+        WCU.RulesManager(self.cfg, self._disc(), PF.Store(self.cfg), self).exec()
+
+    def _memory(self) -> None:
+        import workspace_context_ui as WCU
+        WCU.MemoryDialog(self.cfg, self).exec()
+
+    # ---------------------------------------------------------- Atajos de teclado
+    def _build_keys(self, p: Page) -> None:
+        g = p.group("Por módulo")
+        envs = []
+        try:
+            envs = AS.key_envs()
+        except Exception:
+            pass
+        self.w_kenv = select([("", "Todos")] + [(e, AS.ENV_NAMES.get(e, e)) for e in envs], "", 170)
+        self.w_kenv.currentIndexChanged.connect(lambda _i: self._fill_keys(self.search.text()))
+        g.add("Módulo", "Las teclas de cada módulo y las de todo PhootFlow", self.w_kenv)
+        self.keys = QTableWidget(0, 3)
+        self.keys.setObjectName("ajKeys")
+        self.keys.setHorizontalHeaderLabels(["MÓDULO", "ACCIÓN", "TECLAS"])
+        self.keys.verticalHeader().hide()
+        self.keys.setShowGrid(False)
+        self.keys.setEditTriggers(QTableWidget.NoEditTriggers)
+        self.keys.setSelectionMode(QTableWidget.NoSelection)
+        self.keys.setFocusPolicy(Qt.NoFocus)
+        hh = self.keys.horizontalHeader()
+        hh.setSectionResizeMode(0, QHeaderView.ResizeToContents)
+        hh.setSectionResizeMode(1, QHeaderView.Stretch)
+        hh.setSectionResizeMode(2, QHeaderView.ResizeToContents)
+        self.keys.setMinimumHeight(420)
+        box = QWidget()
+        bv = QVBoxLayout(box)
+        bv.setContentsMargins(0, 8, 0, 0)
+        bv.addWidget(self.keys)
+        p.add_widget(box)
+        self._keys_filled = False
+
+    def _refresh_keys(self) -> None:
+        if not self._keys_filled:
+            self._fill_keys(self.search.text())
+
+    def _fill_keys(self, query: str = "") -> int:
+        try:
+            rows = AS.key_rows(query, self.w_kenv.currentData() or "")
+        except Exception:
+            rows = []
+        self.keys.setRowCount(len(rows))
+        for i, r in enumerate(rows):
+            for j, t in enumerate((r["module"], r["name"], r["keys"])):
+                it = QTableWidgetItem(t)
+                if j != 1:
+                    it.setForeground(QColor("#AEB3C2" if j == 0 else "#FFFFFF"))
+                self.keys.setItem(i, j, it)
+        self._keys_filled = True
+        return len(rows)
+
+    def _filter_keys(self, query: str) -> int:
+        return self._fill_keys(query) if (query or self._keys_filled) else 0
+
+
+# ------------------------------------------------------------------ ayudas
+def _nearest(steps, value) -> int:
+    try:
+        v = float(value)
+    except (TypeError, ValueError):
+        return 0
+    return min(range(len(steps)), key=lambda i: abs(steps[i] - v))
+
+
+def _link_spin(slider: QSlider, spin) -> None:
+    """Barra de Ajustes ↔ control de Events, en los dos sentidos (los perfiles de sesión siguen usando el de Events)."""
+    def to_spin(v):
+        if spin.value() != v:
+            spin.setValue(v)
+
+    def to_slider(v):
+        if slider.value() != v:
+            slider.blockSignals(True)
+            slider.setValue(v)
+            slider.blockSignals(False)
+            par = slider.parent()
+            if hasattr(par, "val"):
+                par.val.setText(par.fmt(v))
+
+    slider.valueChanged.connect(to_spin)
+    spin.valueChanged.connect(to_slider)

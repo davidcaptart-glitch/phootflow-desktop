@@ -56,6 +56,7 @@ def show_spaces(shell) -> None:
     shell.tabs.show_module("")   # ninguna pestaña activa
     if hasattr(shell, "rail"):
         shell.rail.set_library_active(False)
+        _settings_off(shell)
 
 
 def fill_space_menu(shell, menu) -> None:
@@ -274,6 +275,7 @@ def show_library(shell, ref=None) -> bool:
         shell.env_group.setExclusive(True)
     if hasattr(shell, "rail"):
         shell.rail.set_library_active(True)
+        _settings_off(shell)
     _library_tab(shell, getattr(scr, "pf_tab_title", "") or "Library")
     return True
 
@@ -288,9 +290,82 @@ def _library_tab(shell, title: str) -> None:
     shell.tabs.show_screen("library", title or "Library", I.icon("library", 18).pixmap(18, 18))
 
 
+# ------------------------------------------------------------------ Ajustes (propuesta B: pantalla en el Shell)
+def show_settings(shell, section: str | None = None) -> bool:
+    """Ajustes de PhootFlow como pantalla del Shell: sustituye la zona de trabajo, con su pestaña «Ajustes · <sección>»
+    y el botón del carril marcado. Se crea la primera vez; False si no se puede."""
+    scr = getattr(shell, "settings_screen", None)
+    if scr is None:
+        try:
+            import app_settings_ui as ASU
+            import library_ui as LU
+            scr = ASU.SettingsScreen(LU._cfg_dir(shell), shell)
+        except Exception:
+            import traceback
+            traceback.print_exc()
+            return False
+        shell.settings_screen = scr
+        shell.stack.addWidget(scr)
+        scr.titleChanged.connect(lambda t: _settings_tab(shell, t))
+    shell.stack.setCurrentWidget(scr)
+    if section:
+        scr.show_section(section)
+    elif scr.current:
+        scr.show_section(scr.current)    # vuelve a leer lo que pudo cambiar fuera (Drive, licencia, modelos…)
+    if hasattr(shell, "env_group"):   # ningún módulo marcado mientras se ven los Ajustes
+        shell.env_group.setExclusive(False)
+        for b in shell.env_btn.values():
+            b.setChecked(False)
+        shell.env_group.setExclusive(True)
+    if hasattr(shell, "rail"):
+        shell.rail.set_library_active(False)
+        if hasattr(shell.rail, "set_settings_active"):
+            shell.rail.set_settings_active(True)
+    _settings_tab(shell, scr.title())
+    return True
+
+
+def _settings_tab(shell, title: str) -> None:
+    scr = getattr(shell, "settings_screen", None)
+    if scr is None or shell.stack.currentWidget() is not scr or not hasattr(shell, "tabs"):
+        return
+    import app_settings_ui as ASU
+    shell.tabs.show_screen("settings", title or "Ajustes", ASU.svg_pixmap("gear", 16, "#FF6BB0"))
+
+
+def _settings_off(shell) -> None:
+    if hasattr(shell, "rail") and hasattr(shell.rail, "set_settings_active"):
+        shell.rail.set_settings_active(False)
+
+
+def _install_settings(shell) -> None:
+    """Botón Ajustes del carril, Ctrl+, y lo que se muda del ⚙ de Events (sus tarjetas se quitan de la hoja)."""
+    import app_settings_ui as ASU
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QKeySequence, QShortcut
+    rail = getattr(shell, "rail", None)
+    if rail is not None and hasattr(rail, "settings"):
+        rail.set_settings_icons(ASU.gear_icon(20, "#AEB3C2"), ASU.gear_icon(20, "#FF6BB0"))
+        rail.settings.connect(lambda: show_settings(shell))
+    sc = QShortcut(QKeySequence("Ctrl+,"), shell)
+    sc.setContext(Qt.ApplicationShortcut)
+    sc.activated.connect(lambda: show_settings(shell))
+    shell._settings_shortcut = sc
+    from PySide6.QtCore import QTimer
+    QTimer.singleShot(0, lambda: _strip_events(shell))   # Events se crea después de install
+
+
+def _strip_events(shell) -> None:
+    if getattr(shell, "events", None) is not None:
+        import app_settings_events as ASE
+        ASE.strip_sheet(shell.events)
+
+
 def _tab_activated(shell, key: str) -> None:
     if key == "library":
         open_library(shell)
+    elif key == "settings":
+        show_settings(shell)
     elif key == "welcome":   # la bienvenida (shell_welcome_host)
         import shell_welcome_host as SWH
         SWH.show(shell)
@@ -333,6 +408,8 @@ def _menus(shell, mb) -> None:
     e.addAction("Rehacer", _call(shell, "redo"))
     e.addSeparator()
     e.addAction("Buscar una acción…  (Ctrl+K)", shell.command_palette)
+    e.addSeparator()
+    e.addAction("Ajustes de PhootFlow…  (Ctrl+,)", lambda: show_settings(shell))
     shell._session_menu = mb.addMenu("Sesión")   # pasos de Events y, detrás, lo del antiguo ⚙ (place_header)
     se = shell._session_menu
     se.addAction("Analizar la sesión", _events_photo(shell, lambda m: m.b_an.click()))
@@ -409,6 +486,11 @@ def install(shell, v) -> None:
         SOA.attach(shell)
     except Exception:
         pass
+    try:   # Ajustes de PhootFlow (propuesta B): carril, Ctrl+, y lo que se muda del ⚙ de Events
+        _install_settings(shell)
+    except Exception:
+        import traceback
+        traceback.print_exc()
     try:   # COLLABORATION: quita en un hilo los enlaces de Drive caducados (nunca bloquea ni lanza)
         __import__("collab.transport.drive", fromlist=["x"]).enforce_in_background()
     except Exception:
@@ -447,6 +529,7 @@ def on_switch(shell, env: str, ws) -> None:
     """Tras entrar: pestaña del módulo (o ninguna en un espacio) y el selector con el espacio."""
     if hasattr(shell, "rail"):
         shell.rail.set_library_active(False)
+        _settings_off(shell)
     if ws is None:
         shell.tabs.show_module(env, _doc_title(shell, env))
         shell.s.setValue("last_module", env)

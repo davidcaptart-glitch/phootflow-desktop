@@ -23,7 +23,9 @@ ACTIONS = [
     _a("session.setup", "¿Cómo editar esta sesión?", ("Ctrl+Shift+E",), kind="panel", icon="wand",
        keywords="panel tipo recorte retrato ojeras mejorar ia desenfoque bokeh lut color camara blanco negro "
                 "descartes exportar perfil preconfiguracion"),
-    _a("session.settings", "Ajustes de la sesión", ("Ctrl+,",), kind="panel", icon="sliders",
+    # Ctrl+, pasó a Ajustes de PhootFlow (pantalla del Shell aprobada, propuesta B): este sigue en su botón,
+    # en el menú Sesión y en Ctrl+K
+    _a("session.settings", "Ajustes de la sesión", kind="panel", icon="sliders",
        keywords="configuracion grano exposicion calidad lightroom xmp zip nube"),
     _a("session.save", "Guardar el trabajo", ("Ctrl+S",), effect="disk", icon="save", keywords="guardar revision"),
     _a("session.open_output", "Abrir la carpeta de salida", effect="none", icon="open", keywords="editadas resultado"),

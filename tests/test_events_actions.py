@@ -10,8 +10,8 @@ from PySide6.QtGui import QKeySequence, QShortcut  # noqa: E402
 from actions import bind as AB  # noqa: E402
 from actions import registry as R  # noqa: E402
 
-# las teclas que Main tenía escritas a mano antes de E3 (no deben cambiar)
-OLD_KEYS = {"P", "X", "F", "Space", "Ctrl+Shift+E", "Ctrl+,", "Ctrl+S", "Y", "Z"}
+# las teclas que Main tenía escritas a mano antes de E3 (no deben cambiar); Ctrl+, pasó a Ajustes de PhootFlow
+OLD_KEYS = {"P", "X", "F", "Space", "Ctrl+Shift+E", "Ctrl+S", "Y", "Z"}
 
 
 def _seq(k):

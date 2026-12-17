@@ -1231,8 +1231,8 @@ class Main(QMainWindow):
         foot = QWidget()
         fh = QHBoxLayout(foot)
         fh.setContentsMargins(14, 8, 14, 12)
-        b_set = button("  Ajustes de la sesión", "ghost", "LUT, aprender estilo, grano, exposición, B/N, calidad, "
-                                                          "Lightroom, nube… (Ctrl+,)")
+        b_set = button("  Ajustes de la sesión", "ghost", "LUT, aprender estilo, grano, exposición, B/N, "
+                                                          "Lightroom…")
         b_set.setIcon(I.icon("gear", 16))
         b_set.clicked.connect(self.open_settings)
         fh.addWidget(b_set, 1)
