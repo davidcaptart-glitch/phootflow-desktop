@@ -349,6 +349,11 @@ def install(shell, v) -> None:
     if hasattr(shell, "events"):
         import events_layout as EVL
         EVL.set_input_mode(shell.events, mode)
+    try:   # acciones library.* en Ctrl+K desde el arranque, sin abrir antes Library
+        import library_actions as LA
+        LA.attach(shell)
+    except Exception:
+        pass
 
 
 def place_header(shell, head, b_cmd, b_menu) -> None:
