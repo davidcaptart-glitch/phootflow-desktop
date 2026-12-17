@@ -33,10 +33,19 @@ Tiene en cuenta `docs/PHOOTFLOW_ESCALA.md` (siete reglas, ES-xx), `docs/PHOOTFLO
   defecto), es lo mismo que ya hicimos con las caras, y preguntando en el momento del fallo la mayoría acepta.
 - **Bonus.** La función contesta qué errores **ya están corregidos**: el programa puede decir «Esto está arreglado
   en la 0.13.0, actualiza» y enlazar con el actualizador.
-- **Backoffice (§9).** Recomiendo que el backoffice de PhootFlow sea **una web** (licencias, organizaciones, Cloud y
-  errores juntos), y que **mientras no exista** los errores entren como pestaña «Errores» en
-  `admin_licencias_gui.py`. Las dos leen por las **mismas funciones SQL**, así que no se rehace nada.
-- **Decisiones que te tocan:** ER-01…ER-10 en §11.
+- **Sin servidor y gratis (condición de David, 17/12/2026: «de momento vamos sin servidor … pero hay que prever
+  escalarlo»).** Todo cabe en el **proyecto de Supabase actual (el de licencias) en el plan gratuito**: una Edge
+  Function y unas tablas pequeñas. No se guardan pilas repetidas: de cada error se guarda **una muestra por versión
+  principal** (como mucho 3) y del resto **solo contadores**; el programa ni siquiera vuelve a enviar la pila de un
+  error que ya mandó. Presupuesto: **< 50 MB** de los 500 MB de base de datos y **< 5 %** de las invocaciones del
+  plan gratuito con 200 equipos (§8.5). Hay que pasar a Pro (**25 $/mes**) hacia los **3.000–5.000 equipos
+  activos**, y por los errores será lo último: antes lo pedirán copias de seguridad, la pausa por inactividad o Cloud.
+- **Backoffice (§9).** Uno solo para todo PhootFlow, **acordado con la sesión «Licencias en la web»**: web estática
+  `PhootFlow-Mobile/apps/admin` (sin servidor propio), login de Supabase Auth con TOTP obligatorio y todo por una
+  Edge Function `admin` que comprueba rol y deja auditoría. Errores es una sección suya. Las consultas viven en
+  funciones SQL `errores.admin_*`, así que una pestaña provisional en `admin_licencias_gui.py` (si se quiere antes
+  de la web) usaría lo mismo.
+- **Decisiones que te tocan:** ER-01…ER-11 en §11.
 
 ---
 
@@ -48,7 +57,7 @@ Tiene en cuenta `docs/PHOOTFLOW_ESCALA.md` (siete reglas, ES-xx), `docs/PHOOTFLO
  │ errores/captura.py   (sin Qt)    │           │ Edge Function «errores» (TS/Deno, D-44)  │
  │   excepthook, threading, nativo  │  HTTPS    │   valida, limita, llama a                │
  │ errores/limpiar.py   (sin Qt)    │ ────────▶ │ errores.ingerir(jsonb)  (SQL, 1 trans.)  │
- │ errores/huella.py    (sin Qt)    │  lotes    │ esquema «errores»: grupos, informes,     │
+ │ errores/huella.py    (sin Qt)    │  lotes    │ esquema «errores»: grupos, muestras,     │
  │ errores/cola.py      (sin Qt)    │ ◀──────── │   versiones, equipos, límites, historial │
  │ errores/envio.py     (sin Qt)    │  estados  └──────────────────────────────────────────┘
  │ errores_ui.py  (Qt: aviso,       │                          ▲  errores.admin_*  (SQL)
@@ -282,6 +291,19 @@ licencia, huella de la licencia, correo, IP (la ve la función; no se guarda, §
 - Un informe: ≤ 64 KB (si pasa, se recortan pila y rastro, nunca se manda a medias sin decirlo: `"recortado": true`).
 - Un lote: ≤ 20 informes y ≤ 256 KB.
 
+### 5.3 Pila una vez; después, solo contadores (plan gratuito)
+
+- El programa recuerda en `enviados.jsonl` qué **(huella, versión principal)** ya mandó con pila. La siguiente vez
+  que sale ese error manda solo una **línea de contador**:
+  `{"id", "equipo", "huella", "version", "canal", "veces", "primera", "ultima"}` (≈ 200 bytes).
+- Los pendientes de la misma huella se juntan en una línea (suma `veces`), así que un error que sale 300 veces en
+  un día es **una** línea en el siguiente envío.
+- La pila completa vuelve a ir solo si la función la pide (`"muestras": ["<huella>"]` en la respuesta: p. ej. un
+  error marcado «corregido» que reaparece, para ver si es el mismo caso) o si el usuario pulsa «Enviar informe» con
+  comentario.
+- **Cuándo se envía:** como mucho **una vez al día** por equipo (al arrancar, tras 60 s, si toca), más cada
+  «Enviar informe» del usuario. Nunca al cerrar.
+
 ---
 
 ## 6. Identificación y relación con licencias y selftest
@@ -351,7 +373,8 @@ Opciones:
 > bibliotecas, qué módulo estabas usando y las últimas acciones del programa (sin contenido).
 > **Qué no se envía nunca:** tus fotos, diseños ni archivos; nombres de archivos o carpetas; nombres de clientes;
 > correos; lo que escribes; tu licencia. Las rutas se envían recortadas (`<usuario>\…\*.ARW`).
-> Los informes se guardan 90 días y solo los ve el equipo de PhootFlow.
+> De cada error se guarda una muestra y, del resto, solo cuántas veces sale. Los comentarios se borran a los 30
+> días y todo lo demás como mucho a los 180. Solo lo ve el equipo de PhootFlow.
 >
 > Id de informes: `9f1c7a2e…` [Copiar] [Generar otro]
 > [Ver los informes guardados] [Enviar los pendientes ahora] [Borrar los guardados] [Pedir que se borren los enviados]
@@ -405,8 +428,11 @@ También lo puede hacer David desde el backoffice con el id que le den.
 ```json
 { "aceptados": ["3c1f…"], "duplicados": [], "rechazados": [{"id": "…", "motivo": "demasiado_grande"}],
   "huellas": { "a7e3c0d9…": {"estado": "corregido", "version": "0.13.0"} },
+  "muestras": [],
   "reintentar_en": null }
 ```
+
+`informes` admite las dos formas: informe completo (§5.1) y línea de contador (§5.3).
 
 - `huellas`: solo de las huellas que ha mandado ese lote, y solo si están `corregido` (para el aviso de §7.3).
 - **429** `{ "error": "limite", "reintentar_en": 3600 }` (también en `Retry-After`).
@@ -415,14 +441,18 @@ También lo puede hacer David desde el backoffice con el id que le den.
 
 ### 8.2 Límites (en SQL, `errores.limites`)
 
+Pensados para el plan gratuito (§8.5): lo normal es **una petición al día por equipo**.
+
 | Límite | Valor inicial | Qué pasa al pasarlo |
 |---|---|---|
-| Informes completos por equipo y día | 50 | El resto solo **suma contadores** (grupo, versión, equipo) sin guardar el informe |
-| Informes completos por equipo, huella y día | 5 | Igual: solo contadores |
-| Peticiones por equipo y minuto | 10 | 429 con `reintentar_en` |
-| Peticiones por IP (huella diaria) y hora | 300 | 429 |
-| Informes completos por grupo guardados | 200 (los 20 primeros + los 180 últimos) | Los de en medio se borran al entrar uno nuevo |
-| Todo el servicio, informes por minuto | 2000 | Solo contadores para todos hasta que baje (corta un bucle de un cliente roto en muchos equipos a la vez) |
+| Peticiones por equipo y día | 10 | 429 con `reintentar_en` hasta el día siguiente |
+| Líneas (informes o contadores) por petición | 20 | 413 |
+| Informes **con pila** por equipo y día | 5 | Se guardan solo sus contadores |
+| Muestras automáticas por grupo | 1 por versión principal, como mucho **3** (la primera y las 2 últimas versiones) | La nueva sustituye a la más antigua; el resto solo cuenta |
+| Informes con comentario del usuario por grupo | 20 | Se queda el contador; el comentario más antiguo sale |
+| Peticiones por IP (huella diaria) y hora | 100 | 429 |
+| Todo el servicio, líneas por minuto | 500 | Solo contadores para todos hasta que baje (corta un bucle de un cliente roto en muchos equipos a la vez) |
+| Tamaño del esquema `errores` | 100 MB (aviso a 50 MB en el backoffice) | La purga baja primero las muestras más antiguas |
 
 ### 8.3 Esquema de datos (migración propia, p. ej. `004_errores.sql`; nunca toca la 003 ni `ajustes`)
 
@@ -480,23 +510,30 @@ create table errores.grupo_equipos (
 );
 create index grupo_equipos_equipo_idx on errores.grupo_equipos (equipo);   -- «olvidar» y ficha de un equipo
 
--- Informes completos (limpios), con retención.
-create table errores.informes (
+-- Muestras: NO todos los informes, solo las pilas que hacen falta (§8.2). El resto, contadores arriba.
+create table errores.muestras (
     id          uuid primary key,                -- el del cliente: idempotencia
     grupo_id    uuid not null references errores.grupos(id) on delete cascade,
+    tipo        text not null check (tipo in ('auto','comentario','pedida')),
+    version_principal text not null,
     equipo      text not null,
     recibido    timestamptz not null default now(),
     ocurrido    timestamptz not null,
     version     text not null, canal text not null, nivel text not null,
     entorno     text, accion text,
-    veces       integer not null default 1,
-    comentario  text,                            -- del usuario, limpio, ≤ 1000
+    comentario  text,                            -- del usuario, limpio, ≤ 1000 (solo tipo «comentario»)
     licencia_id uuid,                            -- solo si «contactar»; sin FK para no atar esquemas
-    datos       jsonb not null                   -- el informe entero (§5.1)
+    datos       jsonb not null                   -- el informe entero (§5.1), ≤ 64 KB
 );
-create index informes_grupo_idx    on errores.informes (grupo_id, recibido desc);
-create index informes_recibido_idx on errores.informes (recibido);
-create index informes_equipo_idx   on errores.informes (equipo);
+create index muestras_grupo_idx    on errores.muestras (grupo_id, recibido desc);
+create index muestras_recibido_idx on errores.muestras (recibido);
+create index muestras_equipo_idx   on errores.muestras (equipo);
+
+-- Ids ya vistos de las líneas de contador (idempotencia sin guardar el informe). Se vacía a los 7 días.
+create table errores.recibidos (
+    id       uuid primary key,
+    recibido timestamptz not null default now()
+);
 
 -- Contadores de los límites (se vacían solos).
 create table errores.limites (
@@ -505,6 +542,9 @@ create table errores.limites (
     n      integer not null default 0,
     primary key (clave, ventana)
 );
+
+-- Topes de §8.2 (clave → valor), para cambiarlos sin desplegar.
+create table errores.config (k text primary key, v jsonb not null);
 
 -- Versiones publicadas (para «la última», ordenar y avisar de regresiones).
 create table errores.versiones (
@@ -526,59 +566,102 @@ create table errores.historial (
 **Funciones SQL**
 
 - `errores.version_cmp(a text, b text) → int`: compara `MAYOR.MENOR.PARCHE` numéricamente (y `-beta` antes).
-- `errores.ingerir(lote jsonb, ip_h text) → jsonb`: en una transacción y por informe: límites → `insert … on conflict
-  (id) do nothing` (duplicado) → *upsert* de grupo, versión y equipo → **regresión**: si el grupo está `corregido` y
+- `errores.ingerir(lote jsonb, ip_h text) → jsonb`: en una transacción y por informe: límites → id ya visto en `recibidos`
+  o `muestras` (duplicado) → ¿hace falta muestra? (si trae pila y no hay de esa versión principal, o se pidió) → *upsert* de grupo, versión y equipo → **regresión**: si el grupo está `corregido` y
   `version_cmp(version, corregido_en) >= 0` y `canal <> 'dev'`, pasa a `regresion`, guarda `regresion_en`, escribe en
   `historial` (`quien = 'sistema'`) y queda para el aviso (§9.3). Devuelve la respuesta de §8.1.
-- `errores.olvidar(equipo text)`: borra sus informes y sus `grupo_equipos` y recalcula `equipos` de esos grupos.
+- `errores.olvidar(equipo text)`: borra sus muestras y sus `grupo_equipos` y recalcula `equipos` de esos grupos.
 - `errores.purgar()`: retención (§8.4), por lotes de 5000; con `pg_cron` cada noche.
 - `errores.admin_*` (lectura y cambios del backoffice): `admin_grupos(filtros jsonb)`, `admin_grupo(id)`,
-  `admin_informes(grupo, desde, n)`, `admin_cambiar(id, cambios jsonb, quien)`, `admin_resumen(version)`. Hoy las
-  llama el rol de servicio (pestaña de escritorio); con la web, comprobarán que quien llama es administrador
-  (§9). Así **las dos interfaces usan lo mismo**.
+  `admin_muestras(grupo, desde, n)`, `admin_cambiar(id, cambios jsonb, quien)`, `admin_resumen(version)`,
+  `admin_equipo(equipo)`, `admin_tamano()`. Solo las llama el rol de servicio: desde la Edge Function `admin` del
+  backoffice web, que ya comprobó rol, permiso y TOTP y escribe la auditoría (§9.1), o desde una pestaña provisional
+  de escritorio. Así **cualquier interfaz usa lo mismo**.
 
 ### 8.4 Retención
 
 | Qué | Cuánto |
 |---|---|
-| `informes` (con comentario y, si lo hay, `licencia_id`) | **90 días** desde que se recibe |
-| `grupo_equipos` | **13 meses** desde la última vez (luego solo queda el número en `grupos.equipos`) |
-| `grupos`, `grupo_versiones`, `historial`, `versiones` | Mientras sirvan (no identifican a nadie) |
-| `limites` | 2 días |
+| `muestras` automáticas | Como mucho 3 por grupo (§8.2); además, **180 días** desde que se recibieron |
+| `muestras` con comentario (y, si lo hay, `licencia_id`) | **30 días** |
+| `grupo_equipos` | **90 días** desde la última vez (luego solo queda el número en `grupos.equipos`) |
+| `grupos` y `grupo_versiones` | Mientras sirvan; un grupo `corregido` o `ignorado` sin verse en **1 año** se borra |
+| `historial`, `versiones` | Mientras sirvan (no identifican a nadie) |
+| `limites` | 2 días · `recibidos`: 7 días |
 | IP | **No se guarda.** Solo `sha256(ip + sal del día)` en `limites`, y la sal (en memoria de la función, rotada a diario) no se guarda |
 | Local (`pendientes\`) | 30 días o hasta enviarse; `enviados.jsonl` los últimos 500 |
 
-### 8.5 Carga y coste
+`errores.purgar()` corre cada noche con `pg_cron` (también en el plan gratuito).
 
-Con 1000 equipos y un fallo cada dos días por equipo: ≈ 15.000 informes al mes, ≈ 0,006 peticiones por segundo y
-≈ 120 MB de informes en 90 días (8 KB cada uno). Nada que mover en el plan de Supabase (ESCALA §2.6: invocaciones
-incluidas de sobra). Con los límites de §8.2, un cliente roto en bucle no puede pasar de 50 informes completos al día.
+### 8.5 Carga y coste: sin servidor, en el plan gratuito, y cuándo pagar
+
+**Condición de David (17/12/2026):** de momento pocos usuarios y **sin pagar servidor**: todo en el proyecto de
+Supabase actual (el de licencias), en el **plan gratuito**, previendo escalar.
+
+Cifras del plan gratuito que importan aquí (de `supabase.com/pricing`; **se vuelven a comprobar antes de desplegar**,
+como pide ESCALA §2): base de datos **500 MB**, **500.000** invocaciones de Edge Functions al mes, **5 GB** de salida,
+proyecto **en pausa tras 7 días sin actividad**, registros de 1 día y **sin copias de seguridad**. Pro: **25 $/mes**
+(compute Micro incluido con los 10 $ de crédito), 8 GB de disco, 2 millones de invocaciones, 250 GB de salida, copias
+diarias de 7 días y sin pausa.
+
+Lo que gasta el registro de errores (con §5.3: una petición al día por equipo activo, pila solo la primera vez):
+
+| Equipos activos | Invocaciones/mes (≈ 35 por equipo) | Esquema `errores` en la base | Salida/mes | ¿Cabe en el gratuito? |
+|---|---|---|---|---|
+| 50 | ≈ 2.000 (0,4 %) | < 5 MB | < 10 MB | Sí |
+| 200 | ≈ 7.000 (1,4 %) | ≈ 10–15 MB | < 50 MB | Sí |
+| 1.000 | ≈ 35.000 (7 %) | ≈ 30–40 MB | ≈ 200 MB | Sí |
+| 5.000 | ≈ 175.000 (35 %) | ≈ 60–80 MB | ≈ 1 GB | Sí, pero con licencias y lo demás ya justo |
+| 15.000 | ≈ 525.000 (> 100 %) | ≈ 120 MB | ≈ 3 GB | **No**: Pro |
+
+(Grupos ≈ 1 KB; muestras ≤ 3 × 8 KB por grupo con 2.000 grupos ≈ 50 MB como techo; `grupo_equipos` ≈ 120 B por
+equipo y error.)
+
+**Cuándo pasar a pago.** Por los errores, hacia **10.000–15.000 equipos activos** (invocaciones), con el esquema
+siempre por debajo de 100 MB gracias a los topes. **Pero no será el registro de errores lo que obligue:** el
+gratuito no tiene copias de seguridad, pausa el proyecto si pasa una semana sin peticiones (las comprobaciones de
+licencia lo mantienen despierto mientras haya usuarios) y es el mismo proyecto de **licencias**. Recomiendo pasar a
+**Pro (25 $/mes, ≈ 24 €)** cuando la primera de estas: hay clientes de pago que dependen de las licencias (por las
+copias), se abre IDENTITY/Cloud, el proyecto pasa de 300 MB o las invocaciones del mes pasan de 300.000 (60 %). Por
+encima, el registro de errores sigue igual: Pro le da para ≈ 50.000 equipos; las invocaciones de más cuestan
+≈ 2 $ por millón (**NO VERIFICADO**, comprobar entonces).
+
+**Preparado para escalar:** funciones sin estado y reglas en SQL (regla 3), idempotencia por id (regla 4), esquema
+propio que se puede llevar a otro proyecto sin tocar licencias, y los topes en una tabla de ajustes del esquema
+(`errores.config`) para subirlos sin desplegar.
 
 ---
 
 ## 9. Backoffice
 
-### 9.1 Dónde vive
+### 9.1 Dónde vive (acordado con la sesión «Licencias en la web»)
 
-Habrá un backoffice para **licencias, organizaciones, cuentas (IDENTITY) y Cloud**. Hoy existe
-`admin_licencias_gui.py` (PySide6, con la clave secreta de `admin.env`, no va en el paquete).
+Un **único backoffice web** para todo PhootFlow (licencias, clientes, pagos, errores y, más adelante,
+organizaciones y Cloud), **sin servidor propio** (condición de David):
 
-| | Pestaña en `admin_licencias_gui.py` | Web de backoffice |
+- **App:** `PhootFlow-Mobile/apps/admin` (Vite + TypeScript, como las PWA, con `packages/core`), web estática en un
+  subdominio propio (`admin.phootflow.com`), alojada gratis como la web pública (GitHub Pages o Cloudflare Pages) y
+  sin enlazarla desde la web pública.
+- **Entrar:** Supabase Auth (IDENTITY) con **TOTP obligatorio** (`aal2`). Roles en la tabla `admin_roles
+  (usuario_id, rol)` — `owner`, `soporte`, `finanzas` —, nunca un *flag* en `user_metadata`.
+- **Nunca la clave de servicio en la web.** Todo pasa por la Edge Function **`admin`** (`verify_jwt = true`, de
+  «Licencias en la web»), que comprueba rol + `aal2` + permiso y escribe cada acción en `admin_auditoria` (solo
+  añadir). `admin_roles`/`admin_auditoria` van en una migración común que escribe quien llegue antes.
+- **Sección «Errores»** = un módulo de `apps/admin` (pantallas de §9.2) + un módulo de la función `admin` que llama a
+  `errores.admin_*` con el rol de servicio. Permisos:
+
+| Permiso | Qué deja hacer | Roles (propuesta) |
 |---|---|---|
-| Tiempo | 1–2 días | Más (login, roles, despliegue) |
-| Acceso | Solo en el PC de David | Desde cualquier sitio y el móvil (ver un error que acaba de llegar) |
-| Seguridad | Clave secreta en un `.env` en el disco | Login con Supabase Auth + MFA, rol de administrador en SQL; ninguna clave secreta fuera del servidor |
-| Varias personas (soporte, otro desarrollador) | No | Sí, con permisos |
-| Encaja con lo que viene | Para licencias de hoy sí; para organizaciones/Cloud no | Sí |
+| `errores.ver` | Lista, fichas, muestras sin datos de contacto | owner, soporte |
+| `errores.gestionar` | Estado, «corregido en», responsable, notas, enlace | owner, soporte |
+| `errores.contacto` | Ver titular y correo de la licencia en las muestras con «contactar» (cada vez queda en la auditoría) | owner, soporte |
+| `errores.borrar` | «Borrar los datos de un equipo» (`errores.olvidar`) y borrar grupos | owner |
 
-**Recomendación (ER-08):**
-1. **Ahora (fase 3):** pestaña «Errores» en `admin_licencias_gui.py`, sobre las funciones `errores.admin_*`. Es lo
-   más rápido, es donde David ya administra y no abre nada nuevo hacia fuera.
-2. **Después:** la **web de backoffice** como sitio único de administración (licencias, organizaciones, Cloud,
-   errores), en el monorepo web (`PhootFlow-Mobile/apps/backoffice`, React + el `packages/core` común), con Supabase
-   Auth, MFA y una tabla `backoffice.admins` que las funciones `admin_*` comprueban. Errores es buena **primera
-   página** de esa web porque es casi solo lectura. Como la lógica está en SQL, mover la pestaña a la web no rehace
-   nada. Cuándo, lo decide David junto con el backoffice de organizaciones (ER-09).
+- **Migraciones por dueño:** las de LICENSING son de «Licencias en la web» (005+); la del registro de errores es
+  propia (`servidor_licencias/migraciones/0xx_errores.sql`, número al crearla), solo con el esquema `errores`.
+- **Hasta que exista la web:** si David quiere ver errores antes, una pestaña provisional en
+  `admin_licencias_gui.py` sobre las mismas `errores.admin_*` (1–2 días; usa la clave de `admin.env` que ya usa la
+  pestaña de licencias). Opcional (ER-08).
 
 ### 9.2 Qué se ve
 
@@ -624,11 +707,11 @@ versiones, nunca comentarios, rastro ni contexto. Se decide más adelante (ER-10
 |---|---|---|
 | **1** | Este documento | Aprobación de David |
 | **2** | `errores/` (captura, limpieza, huella, cola; sin Qt), `errores_ui.py` (aviso, «Enviar informe» —sin enviar todavía: deja el informe en la cola marcado «para enviar»—, tarjeta en ⚙ › Privacidad, manejador de mensajes de Qt), enganche mínimo en `app.py main()`/`selftest()`, pruebas sin red, selftest | Avisar al coordinador antes de tocar `app.py` |
-| **3a** | Migración `004_errores.sql` + Edge Function `errores` (+ pruebas de paridad del limpiador Python↔TS, como en `derechos`) | **Sí de David** para crearla y para desplegarla |
+| **3a** | Migración `0xx_errores.sql` (esquema `errores`) + Edge Function `errores` (+ pruebas de paridad del limpiador Python↔TS, como en `derechos`) | **Sí de David** para crearla y para desplegarla |
 | **3b** | `errores/envio.py` (lotes, reintentos con espera 1 min → 6 h, `Retry-After`, `huellas` corregidas → aviso de actualizar) | La función desplegada |
-| **3c** | Pestaña «Errores» en `admin_licencias_gui.py` | **Sí de David** |
+| **3c** | Sección «Errores» de `apps/admin` + su módulo en la función `admin` (con «Licencias en la web»); antes, si se quiere, pestaña provisional en `admin_licencias_gui.py` | **Sí de David**; la función `admin` y `admin_roles` de «Licencias en la web» |
 | **3d** | Paso de CI que registra la versión publicada | **Sí de David** (secreto en GitHub) |
-| Después | Página de errores en la web de backoffice; correo de avisos | ER-09, D-17/D-33 |
+| Después | Correo de avisos (regresión, error nuevo extendido) | D-17/D-33 |
 
 ---
 
@@ -642,9 +725,10 @@ versiones, nunca comentarios, rastro ni contexto. Se decide más adelante (ER-10
 | **ER-04** | ¿Qué id identifica al equipo en los informes? | Huella de la licencia · id derivado de la huella · **id aleatorio de informes** | **Aleatorio** (§6.1): no se puede cruzar con las licencias; la licencia solo va si el usuario marca «contactarme» |
 | **ER-05** | ¿`organizacion_id` en las tablas de errores? | Sí (regla 1) · **No: tabla del fabricante en el proyecto central** | **No** (§1): como LICENSING (R-25); ponerlo identificaría al cliente |
 | **ER-06** | Revisión legal del texto de consentimiento | Sí · No | **Sí**, breve, antes de publicar la versión que envía |
-| **ER-07** | Retención | **90 días informes, 13 meses equipos afectados, agregados sin límite** · otra | **La propuesta** (§8.4) |
-| **ER-08** | ¿Dónde vive la página de errores? | Pestaña en `admin_licencias_gui` · web · **pestaña ahora y web después, sobre las mismas funciones SQL** | **La tercera** (§9.1) |
-| **ER-09** | ¿Cuándo la web de backoffice y dónde? | **`PhootFlow-Mobile/apps/backoffice` cuando se haga el backoffice de organizaciones/Cloud** · antes, solo para errores | **Con organizaciones** (salvo que quieras ver errores desde el móvil antes) |
+| **ER-07** | Retención | **Muestras: ≤ 3 por grupo y 180 días; con comentario, 30 días; equipos afectados, 90 días; agregados mientras sirvan** · otra | **La propuesta** (§8.4), ajustada al plan gratuito |
+| **ER-08** | ¿Pestaña provisional en `admin_licencias_gui.py` hasta que exista `apps/admin`? | Sí · **No, esperar a la web** | **Depende de cuándo llegue la web**: si va a tardar más de un mes, sí (1–2 días, mismas funciones SQL) |
+| **ER-09** | Backoffice | **Uno solo: `apps/admin` + Edge Function `admin`, TOTP, roles y auditoría (acordado con «Licencias en la web»)** · otro | **El acordado** (§9.1) |
 | **ER-10** | ¿Issues de GitHub desde el backoffice? | Sí · **No por ahora** | **No por ahora** (repositorio público) |
+| **ER-11** | ¿Plan gratuito de Supabase y cuándo pagar? | **Gratuito ahora; Pro (25 $/mes) con la primera señal de §8.5** · Pro ya | **Gratuito ahora** (§8.5); por los errores no hará falta pagar hasta ≈ 10.000 equipos; lo decidirán antes licencias y Cloud |
 
-Al aprobarse, ER-01…ER-10 pasan al registro de decisiones (`PHOOTFLOW_ARCHITECTURE_DECISIONS.md`) con su número D-xx.
+Al aprobarse, ER-01…ER-11 pasan al registro de decisiones (`PHOOTFLOW_ARCHITECTURE_DECISIONS.md`) con su número D-xx.
