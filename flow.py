@@ -31,7 +31,7 @@ import flow_history as FH
 import flow_merge as MG
 import flow_model as FM
 import flow_render as FR
-import flow_share as SH
+import collab.transport.flow_compat as SH   # flow_share + COLLABORATION (C2)
 import flow_store as FS
 import flow_text as FT
 import graphics_engine as G

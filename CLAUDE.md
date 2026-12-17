@@ -1248,7 +1248,16 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   la lista con la versión de cada archivo —una carpeta da lo que había dentro, `follow` re-resuelve—; fuera con
   motivo lo bloqueado por `privacy`, lo marcado `perms.share/portal = false` y lo que no está en LIBRARY; grants
   —a «*» solo ver/comentar/vista con marca—; `can`/`visible`; `status_many` para LIBRARY). `core.Collab.for_cfg`
-  junta todo. `transport` sigue «local» hasta C2. Pruebas en `tests/test_collab.py`.
+  junta todo. Pruebas en `tests/test_collab.py`.
+  C2 hecha (Drive, `collab/transport/`): `drive.Links` anota en `colab.db` (tabla `drive_link`) cada enlace de Drive
+  que crea PhootFlow (origen events/flow, tipo delivery/gallery/review, perfil, caducidad); `EXPIRY_DAYS` = None en
+  los tres tipos **hasta que David decida** la caducidad; `extend` prorroga, `enforce_expiry` quita el enlace de los
+  caducados (nada se borra; sin `colab.db` no crea nada) y `shell_wiring.install` lo lanza en un hilo al arrancar.
+  `events.publish_session` = la subida a Drive de `Worker.upload` + el registro: la entrega final nunca lleva marca
+  ni se reduce (perfil `delivery`). `flow_compat` = `flow_share` con el mismo API (flow.py lo importa como `SH`):
+  galerías nuevas con `protection.profiles.DEFAULT` (las de antes, sin la clave, igual que siempre), revisiones de
+  páginas sin cambios, `sync` refleja un enlace caducado. Sin la carpeta de datos (Drive simulado) no anota nada.
+  Pruebas en `tests/test_collab_transport.py`.
 - `protection/` — **CONTENT PROTECTION** (sin Qt; fase P1 de `docs/PHOOTFLOW_COLLABORATION_ROADMAP.md`, D-07: la marca
   va **quemada** en una copia reducida; capturas de pantalla no se pueden impedir). `profiles` (perfiles como datos en
   `assets/protection/perfiles.json`: basic, medium —`DEFAULT`—, high, maximum y delivery sin marca; `max_px`, calidad,

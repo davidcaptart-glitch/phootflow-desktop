@@ -439,25 +439,10 @@ class Worker(QThread):
             return ""
         if kind != 1:
             return ""
-        d = gdrive.Drive(CFG_DIR)
-        root = d.ensure_folder(session, gdrive.folder_id_from(self.cloud["folder"]))
-        edited = d.ensure_folder("Editadas", root)
-        cache = {".": edited}
-        for j, (r, f) in enumerate(tree):
-            rel, parent = os.path.relpath(r, self.out), edited
-            acc = ""
-            for part in rel.split(os.sep):
-                acc = os.path.join(acc, part)
-                if acc not in cache:
-                    cache[acc] = d.ensure_folder(part, parent)
-                parent = cache[acc]
-            self.progress.emit(j, len(tree), f"Subiendo a Drive {f} ({j + 1}/{len(tree)})")
-            d.upload(os.path.join(r, f), parent)
-        if zip_path and self.cloud.get("originals"):
-            orig = d.ensure_folder("Originales", root)
-            d.upload(zip_path, orig, lambda a, b: self.progress.emit(
-                int(a / 2 ** 20), int(b / 2 ** 20), "Subiendo originales comprimidos a Drive (MB)…"))
-        return d.share_link(edited)
+        from collab.transport import events as CTE   # entrega final sin marca; enlace anotado en COLLABORATION
+        return CTE.publish_session(gdrive.Drive(CFG_DIR), session, self.out, tree, zip_path,
+                                   bool(self.cloud.get("originals")), self.progress.emit,
+                                   self.cloud["folder"], CFG_DIR)
 
 
 class LearnWorker(QThread):
