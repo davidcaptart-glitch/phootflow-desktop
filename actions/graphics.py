@@ -34,6 +34,8 @@ ACTIONS = [
     _a("file.save", "Guardar", ("Ctrl+S",), via="menu", effect="disk", keywords="guardar diseño"),
     _a("file.export", "Exportar…", ("Ctrl+E",), via="menu", effect="disk",
        keywords="exportar png jpg pdf svg imprenta video gif"),
+    _a("file.to_garment", "Llevar a una prenda (Fashion)…", kind="navigate", via="menu", effect="disk",
+       keywords="fashion camiseta prenda estampar arte enlazado"),
     _doc("edit.undo", "Deshacer", ("Ctrl+Z",), via="menu", undo="none", keywords="atras"),
     _doc("edit.redo", "Rehacer", ("Ctrl+Y", "Ctrl+Shift+Z"), via="menu", undo="none"),
     _a("edit.copy", "Copiar (también al portapapeles de Windows, como imagen)", ("Ctrl+C",), effect="none"),

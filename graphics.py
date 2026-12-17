@@ -864,7 +864,8 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
             ("Añadir imagen o logo…", self.add_file), None,
             ("Guardar", "graphics.file.save"),
             ("Comprobar marca…", "graphics.brand.check"),
-            ("Exportar…", "graphics.file.export")])
+            ("Exportar…", "graphics.file.export"),
+            ("Llevar a una prenda…", "graphics.file.to_garment")])
         ed = menu("Edición", [
             ("Deshacer", "graphics.edit.undo"), ("Rehacer", "graphics.edit.redo"), None,
             ("Copiar", self.copy), ("Cortar", self.cut), ("Pegar", self.paste), ("Duplicar", self.duplicate),
@@ -1091,6 +1092,7 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
         o, ts = self.order, self.text_style
         return {
             "graphics.file.save": self.save_now, "graphics.file.export": self.export,
+            "graphics.file.to_garment": self.to_garment,
             "graphics.edit.undo": self.undo, "graphics.edit.redo": self.redo,
             "graphics.edit.copy": self.copy, "graphics.edit.cut": self.cut, "graphics.edit.paste": self.paste,
             "graphics.edit.duplicate": self.duplicate, "graphics.edit.delete": self.delete,
@@ -1136,6 +1138,21 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
             self.commit()
             self.build_props()
         return len(els)
+
+    def to_garment(self):
+        """Archivo › «Llevar a una prenda…»: guarda el diseño y lo lleva a Fashion como arte enlazado (la página a
+        la vista, a 300 ppp; avisa allí si cambia aquí). Por la puerta del Shell, con vuelta a Graphics."""
+        G.sync_page(self.d)
+        if not any(pg.get("elements") for pg in self.d.get("pages", [])):
+            QMessageBox.information(self, "Llevar a una prenda", "El diseño está vacío.")
+            return False
+        self.save_now()
+        path = os.path.join(self.ddir, f"{self.d['id']}.json")
+        host = getattr(self, "open_in", None) or getattr(self.window(), "open_in", None)
+        if host is None or not os.path.exists(path):
+            QMessageBox.information(self, "Llevar a una prenda", "Fashion no está disponible aquí.")
+            return False
+        return host("fashion", path, "graphics", True)
 
     def check_brand(self):
         """«Comprobar marca» (G2): el diseño contra la marca activa (`graphics_brandcheck_ui`)."""

@@ -235,13 +235,14 @@ motores duplicados (G3) para esto.
 
 | # | Qué ve | Gesto | Library (leyendo) | ¿Existe? |
 |---|---|---|---|---|
-| 1 | Graphics: el diseño (logo del club, dorsal) | Archivo › «Llevar a una prenda…» o arrastrarlo a Fashion en Dividida | — | ✘ |
-| 2 | Fashion: la página de Graphics como capa de arte (PNG a 300 ppp o SVG si es todo vector), **enlazada** al diseño (`original_changed` como hoy) | colocar en el pecho o la espalda (`placements`) | el arte `used_in` el proyecto | importar archivo ✔ · desde Graphics ✘ |
-| 3 | El diseño cambia en Graphics → Fashion avisa: «El diseño cambió: actualizar» | `update_from_original` | — | ✔ (ya avisa con archivos) |
+| 1 | Graphics: el diseño (logo del club, dorsal) | Archivo › «Llevar a una prenda…» o arrastrarlo a Fashion en Dividida | — | ✔ (menú; soltar el .json en el patrón también) |
+| 2 | Fashion: la página de Graphics como capa de arte (PNG a 300 ppp sin el fondo de la página), **enlazada** al diseño (`original_changed` como hoy) | colocar en el pecho o la espalda (`placements`) | el arte `used_in` el proyecto | ✔ (`fashion_design.import_design`; SVG si es todo vector: pendiente) |
+| 3 | El diseño cambia en Graphics → Fashion avisa: «El diseño de Graphics ha cambiado» | `update_from_original` (lo vuelve a pintar) | — | ✔ (solo si cambia lo que se ve de esa página: `design_sig`) |
 | 4 | «Enviar a DTF» → zonas a 300 ppp → abre el trabajo DTF | botón existente | lo leerá el adaptador de DTF (Library fase 2) | ✔ |
 
-**Qué falta**: «Llevar a una prenda» en Graphics y que Fashion acepte SVG al soltar (M). Para pintar la página sin
-ventana, Graphics ya tiene `paint_element` y `export_raster`.
+**Hecho** (D7): «Llevar a una prenda…» en Graphics (`graphics.file.to_garment`, por `Shell.open_in` con vuelta),
+Fashion acepta SVG saneado y diseños `.json` al soltar, y la página se pinta con `G.render_image`. **Queda**: escribir
+SVG cuando la página sea todo vector (hoy siempre PNG a 300 ppp) y que Library lea el arte como `used_in`.
 
 ### R4 · Library como eje: buscar, abrir y arrastrar
 
@@ -290,7 +291,7 @@ con su original, y una línea `muted` lo dice: «Quedará enlazado a su original
 | Flow | `open_in` en lugar de `flow.open_in` | S | sesión de Flow | P1 |
 | Graphics | colocar un `.pfvector` como elemento enlazado (también al soltarlo) y abrirlo en Vector con doble clic (ida y vuelta); «Llevar a una prenda…» | M | sesión de Flow (lleva Graphics) | P1 |
 | Vector | «Colocar en Graphics / Flow» (Objeto); volver a Graphics si vino de allí; opcional: un `.pfvector` soltado = pegar su contenido | S | sesión de Vector | P1 |
-| Fashion | `FashionView.open_path` (§8.4); aceptar SVG al soltar; diseños de Graphics como arte enlazado | M | Fashion está terminado: la retoma quien coordine | P1 |
+| Fashion | ✅ `FashionView.open_path` (§8.4); ✅ aceptar SVG al soltar; ✅ diseños de Graphics como arte enlazado | M | hecho | P1 |
 | AI Core vectorizar | destino «abrir en Vector» desde cualquier módulo | S | sesión de Vectorizar | P1 |
 | Library | leer el origen de un vectorizado (`g["vectorized"]`, `el["vectorized"]`) como `derived_from`; adaptador de DTF (fase 2) | S | sesión de Library | — |
 

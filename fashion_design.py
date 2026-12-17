@@ -24,6 +24,7 @@ Usa QtGui (QImage, QPainter) y QtSvg, pero ningún widget.
 from __future__ import annotations
 
 import hashlib
+import json
 import math
 import os
 import shutil
@@ -37,6 +38,7 @@ from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPainterPath, QPainte
 import fashion_pattern as P
 
 IMAGE_EXT = (".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff", ".svg")
+DROP_EXT = IMAGE_EXT + (".json",)    # lo que se suelta en el patrón: imágenes y diseños de Graphics
 PPM_VIEW = 2.0          # px por mm de las texturas del visor (≈51 ppp)
 PPM_DRAG = 1.0          # mientras se arrastra
 MIN_DPI = 150           # por debajo, aviso de calidad de impresión
@@ -105,11 +107,83 @@ def original_changed(layer: dict) -> bool:
         return False
     if abs(os.path.getmtime(o) - float(layer.get("orig_mtime", 0))) < 1e-6:
         return False
+    if layer.get("design"):
+        try:
+            dz = layer["design"]
+            return design_sig(o, int(dz.get("page", 0)), bool(dz.get("keep_bg"))) != layer.get("sha")
+        except (OSError, ValueError, KeyError, TypeError):
+            return False
     return _sha(o) != layer.get("sha")
 
 
 def original_missing(layer: dict) -> bool:
     return layer.get("type") == "image" and bool(layer.get("orig")) and not os.path.exists(layer["orig"])
+
+
+# ------------------------------------------------------------------ diseños de Graphics como arte enlazado
+# Una página de un diseño de Graphics (.json de `diseños`) entra como capa de imagen: se pinta a `DESIGN_DPI` (PNG
+# transparente en los recursos) y queda enlazada al diseño (`orig` = el .json, `sha` = la huella de lo que se ve de
+# esa página, `design` = {page, dpi, w_mm, keep_bg}). El fondo de la página no se estampa salvo `keep_bg` (un logo
+# sobre fondo blanco en Graphics no debe dejar un recuadro blanco en la camiseta). Guardar el diseño sin cambiar la página (otra página activa, la fecha)
+# no cuenta como cambio. «Actualizar» lo vuelve a pintar (`update_from_original`).
+DESIGN_DPI = 300
+DESIGN_MAX_PX = 8000     # lado largo como mucho (un cartel A1 a 300 ppp serían 9900 px)
+_DESIGN_KEYS = ("w", "h", "unit", "dpi", "bg", "elements")
+
+
+def is_design_file(path: str) -> bool:
+    return path.lower().endswith(".json")
+
+
+def _design_page(path: str, page: int | None, keep_bg: bool = False):
+    import graphics_engine as G
+    d = G.load(path)
+    views = G.page_views(d)
+    i = min(max(int(d.get("page", 0) if page is None else page), 0), len(views) - 1)   # None = la que estaba a la vista
+    v = views[i] if keep_bg else dict(views[i], bg="#FFFFFF00")
+    return G, v, i
+
+
+def _page_sig(v: dict) -> str:
+    blob = json.dumps({k: v.get(k) for k in _DESIGN_KEYS}, sort_keys=True, ensure_ascii=False, default=str)
+    return hashlib.sha256(blob.encode("utf-8")).hexdigest()
+
+
+def design_sig(path: str, page: int = 0, keep_bg: bool = False) -> str:
+    """Huella de lo que se ve en esa página del diseño (tamaño, elementos y el fondo si se estampa)."""
+    return _page_sig(_design_page(path, page, keep_bg)[1])
+
+
+def design_name(path: str) -> str:
+    try:
+        with open(path, encoding="utf-8") as f:
+            return str(json.load(f).get("name") or "").strip() or os.path.splitext(os.path.basename(path))[0]
+    except (OSError, ValueError, AttributeError):
+        return os.path.splitext(os.path.basename(path))[0]
+
+
+def import_design(cfg_dir: str, path: str, page: int | None = None, dpi: int = DESIGN_DPI,
+                  keep_bg: bool = False) -> dict:
+    """Pinta la página del diseño de Graphics a `dpi` (transparente si el fondo lo es) en los recursos y devuelve los
+    campos de la capa que lo enlazan: src, orig, orig_mtime, sha (de la página) y design. ValueError si no es un
+    diseño de PhootFlow."""
+    G, v, i = _design_page(path, page, keep_bg)
+    sig = _page_sig(v)
+    src_dpi = float(v.get("dpi") or (G.PRINT_DPI if v.get("unit") == "mm" else G.SCREEN_DPI))
+    w_mm = float(G.design_width_mm(v))
+    scale = float(dpi) / src_dpi
+    scale = min(scale, DESIGN_MAX_PX / max(float(v["w"]), float(v["h"]), 1.0))
+    dst = os.path.join(resources_dir(cfg_dir), f"design_{sig[:16]}_{int(dpi)}.png")   # misma página = mismo PNG
+    if not os.path.exists(dst):
+        img = G.render_image(v, G.ImageCache(), scale)
+        if img.isNull():
+            raise ValueError("no se pudo pintar el diseño")
+        tmp = dst + ".tmp.png"
+        if not img.save(tmp, "PNG"):
+            raise OSError("no se pudo guardar la imagen del diseño")
+        os.replace(tmp, dst)
+    return {"src": dst, "orig": os.path.abspath(path), "orig_mtime": os.path.getmtime(path), "sha": sig,
+            "design": {"page": i, "dpi": int(dpi), "w_mm": round(w_mm, 2), "keep_bg": bool(keep_bg)}}
 
 
 # ------------------------------------------------------------------ imágenes de las capas
@@ -482,8 +556,14 @@ def trim(layer: dict) -> bool:
 
 
 def update_from_original(cfg_dir: str, layer: dict) -> None:
-    """Vuelve a copiar el original (lo pide quien diseña): mismo sitio, mismo ancho, sin recorte."""
-    layer.update(import_asset(cfg_dir, layer["orig"]))
+    """Vuelve a copiar el original (lo pide quien diseña): mismo sitio, mismo ancho, sin recorte. Un diseño de
+    Graphics se vuelve a pintar (la misma página, a los mismos ppp)."""
+    dz = layer.get("design")
+    if dz:
+        layer.update(import_design(cfg_dir, layer["orig"], int(dz.get("page", 0)), int(dz.get("dpi", DESIGN_DPI)),
+                                   bool(dz.get("keep_bg"))))
+    else:
+        layer.update(import_asset(cfg_dir, layer["orig"]))
     layer["crop"] = None
 
 

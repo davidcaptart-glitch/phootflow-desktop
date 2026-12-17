@@ -1000,7 +1000,10 @@ class FashionView(QWidget):
 
     def open_path(self, path: str, quiet: bool = False) -> bool:
         """Abre un archivo .pffashion (punto de entrada para el Shell, Library o el doble clic): el de `proyectos/`
-        tal cual, uno de fuera traído a tus proyectos sin pisar ninguno (`FD.resolve_path`)."""
+        tal cual, uno de fuera traído a tus proyectos sin pisar ninguno (`FD.resolve_path`). Un diseño de Graphics
+        (.json, «Llevar a una prenda…») se añade como arte enlazado a la prenda abierta (`add_design`)."""
+        if DZ.is_design_file(path):
+            return self.add_design(path, quiet=quiet)
         try:
             pid, note = FD.resolve_path(self.cfg, path)
         except (OSError, ValueError, KeyError, TypeError) as e:
@@ -1651,11 +1654,13 @@ class FashionView(QWidget):
         self.b_update.setVisible(changed)
         note = ""
         if changed:
-            note = "El original ha cambiado desde que lo añadiste. El proyecto sigue usando su copia."
+            note = ("El diseño de Graphics ha cambiado" if L.get("design") else "El original ha cambiado") + \
+                " desde que lo añadiste. El proyecto sigue usando su copia."
         elif DZ.original_missing(L):
             note = "El original ya no está en su carpeta; el proyecto usa su copia guardada."
         elif L["type"] == "image":
-            note = "Original: " + os.path.basename(L.get("orig") or "")
+            note = ("Diseño de Graphics: " + DZ.design_name(L["orig"])) if L.get("design") and L.get("orig") \
+                else "Original: " + os.path.basename(L.get("orig") or "")
         self.orig_lbl.setText(note)
         self.text_box.setVisible(L["type"] == "text")
         piece = next((p for p in pcs if p["id"] == L["piece"]), None)
@@ -1945,18 +1950,36 @@ class FashionView(QWidget):
         self._add_files([rec["path"]], self._default_piece(), None,
                         extra={"vectorized": {"job": job_id, "source": os.path.abspath(fn), "profile": prof}})
 
+    def add_design(self, path: str, page: int | None = None, quiet: bool = False) -> bool:
+        """Una página de un diseño de Graphics como capa de arte enlazada (`DZ.import_design`): se coloca en la pieza
+        de siempre y avisa «El diseño de Graphics ha cambiado» cuando se cambie allí."""
+        g = self.cur()
+        piece = self._default_piece() if g and self.defn(g) is not None else None
+        if piece is None:
+            if not quiet:
+                QMessageBox.information(self, "FASHION", "Abre o crea un proyecto con una prenda para llevar el "
+                                                         "diseño a ella.")
+            return False
+        n = len(g.get("layers", []))
+        self._add_files([path], piece, None, page=page)
+        return len(g.get("layers", [])) > n
+
     def _files_dropped(self, paths: list, pid: str, x: float, y: float) -> None:
         self._add_files(paths, pid or self._default_piece(), (x, y) if pid else None)
 
-    def _add_files(self, paths: list, piece: str | None, at, extra: dict | None = None) -> None:
+    def _add_files(self, paths: list, piece: str | None, at, extra: dict | None = None,
+                   page: int | None = None) -> None:
         g = self.cur()
         if not g or piece is None:
             return
         added, errors = None, []
         for k, fn in enumerate(paths):
             try:
-                L = DZ.new_layer("image", piece, name=os.path.splitext(os.path.basename(fn))[0],
-                                 **DZ.import_asset(self.cfg, fn))
+                if DZ.is_design_file(fn):     # diseño de Graphics: pintado y enlazado
+                    L = DZ.new_layer("image", piece, name=DZ.design_name(fn), **DZ.import_design(self.cfg, fn, page))
+                else:
+                    L = DZ.new_layer("image", piece, name=os.path.splitext(os.path.basename(fn))[0],
+                                     **DZ.import_asset(self.cfg, fn))
                 if DZ.layer_image(L, 64).isNull():
                     raise ValueError("no se puede leer la imagen")
                 if extra:

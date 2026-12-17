@@ -506,7 +506,7 @@ class PatternCanvas(QWidget):
 
     # ------------------------------------------------------------------ soltar archivos
     def dragEnterEvent(self, e) -> None:
-        if e.mimeData().hasUrls() and any(u.toLocalFile().lower().endswith(DZ.IMAGE_EXT) for u in e.mimeData().urls()):
+        if e.mimeData().hasUrls() and any(u.toLocalFile().lower().endswith(DZ.DROP_EXT) for u in e.mimeData().urls()):
             e.acceptProposedAction()
 
     def dragMoveEvent(self, e) -> None:
@@ -514,7 +514,7 @@ class PatternCanvas(QWidget):
 
     def dropEvent(self, e) -> None:
         paths = [u.toLocalFile() for u in e.mimeData().urls()
-                 if u.toLocalFile().lower().endswith(DZ.IMAGE_EXT) and os.path.isfile(u.toLocalFile())]
+                 if u.toLocalFile().lower().endswith(DZ.DROP_EXT) and os.path.isfile(u.toLocalFile())]
         if not paths:
             return
         sp = e.position()

@@ -1055,6 +1055,118 @@ class VectorizedSource(unittest.TestCase):
                              "se guarda con el proyecto")
 
 
+class GraphicsArt(unittest.TestCase):
+    """Un diseño de Graphics como arte enlazado de una prenda (enlace_modulos R3): se pinta a 300 ppp sin el fondo
+    de la página, avisa solo si cambia lo que se ve y «Actualizar» lo vuelve a pintar."""
+
+    @staticmethod
+    def _design(folder, fill="#C8102E", bg="#FFFFFF"):
+        import graphics_engine as G
+        d = G.new_design(400, 200, name="Escudo del club", bg=bg)
+        d["elements"].append({"id": G.new_id(), "type": "shape", "shape": "rect", "x": 100, "y": 50, "w": 200,
+                              "h": 100, "fill": fill})
+        return G, d, G.save(d, folder)
+
+    @staticmethod
+    def _px(src, fx, fy):
+        from PySide6.QtGui import QImage
+        im = QImage(src)
+        return im.width(), im.pixelColor(int(im.width() * fx), int(im.height() * fy))
+
+    def test_render_link_and_update(self):
+        _qapp()
+        import fashion_design as DZ
+        with tempfile.TemporaryDirectory() as cfg:
+            G, d, path = self._design(cfg)
+            f = DZ.import_design(cfg, path)
+            self.assertEqual(f["design"]["page"], 0)
+            self.assertEqual(f["sha"], DZ.design_sig(path))
+            w, c = self._px(f["src"], 0.5, 0.5)
+            self.assertEqual(w, round(400 * 300 / 96))
+            self.assertEqual(c.name(), "#c8102e")
+            self.assertEqual(self._px(f["src"], 0.05, 0.05)[1].alpha(), 0, "el fondo de la página no se estampa")
+            self.assertEqual(f["design"]["w_mm"], round(400 / 96 * 25.4, 2))
+            L = DZ.new_layer("image", "front", name=DZ.design_name(path), **f)
+            self.assertEqual(L["name"], "Escudo del club")
+            self.assertFalse(DZ.original_changed(L))
+            # guardarlo otra vez sin cambiar lo que se ve (fecha, página activa) no avisa
+            d["page"] = 0
+            G.save(d, cfg)
+            os.utime(path, (L["orig_mtime"] + 5, L["orig_mtime"] + 5))
+            self.assertFalse(DZ.original_changed(L))
+            # cambiar el diseño en Graphics sí
+            d["elements"][0]["fill"] = "#1040C0"
+            G.save(d, cfg)
+            os.utime(path, (L["orig_mtime"] + 10, L["orig_mtime"] + 10))
+            self.assertTrue(DZ.original_changed(L))
+            old = L["src"]
+            DZ.update_from_original(cfg, L)
+            self.assertNotEqual(L["src"], old)
+            self.assertEqual(self._px(L["src"], 0.5, 0.5)[1].name(), "#1040c0")
+            self.assertFalse(DZ.original_changed(L))
+            self.assertTrue(os.path.exists(old), "la copia de antes sigue (otro proyecto puede usarla)")
+
+    def test_keep_background_and_not_a_design(self):
+        _qapp()
+        import fashion_design as DZ
+        with tempfile.TemporaryDirectory() as cfg:
+            _, _, path = self._design(cfg, bg="#00FF00")
+            f = DZ.import_design(cfg, path, keep_bg=True)
+            self.assertEqual(self._px(f["src"], 0.05, 0.05)[1].name(), "#00ff00")
+            self.assertTrue(f["design"]["keep_bg"])
+            bad = os.path.join(cfg, "otro.json")
+            with open(bad, "w", encoding="utf-8") as fh:
+                fh.write('{"a": 1}')
+            with self.assertRaises(ValueError):
+                DZ.import_design(cfg, bad)
+
+    def test_open_path_adds_to_garment(self):
+        _qapp()
+        import fashion as F
+        with tempfile.TemporaryDirectory() as cfg:
+            _, _, path = self._design(cfg)
+            v = F.FashionView(cfg)
+            v.set_doc(FD.new_project("Club"), new=True)
+            g = FD.new_garment(CAT["tee-classic"])
+            v.doc["garments"].append(g)
+            v.cur = lambda: g
+            self.assertTrue(v.open_path(path, quiet=True))
+            L = g["layers"][-1]
+            self.assertEqual((L["type"], L["piece"], L["orig"]), ("image", "front", os.path.abspath(path)))
+            self.assertIn("design", L)
+            v.cur = lambda: None
+            self.assertFalse(v.open_path(path, quiet=True), "sin prenda no se añade")
+
+    def test_graphics_to_garment_goes_through_the_shell(self):
+        _qapp()
+        import graphics
+        import graphics_engine as G
+        calls = []
+        with tempfile.TemporaryDirectory() as cfg:
+            d = G.new_design(400, 200)
+            d["elements"].append({"id": G.new_id(), "type": "shape", "shape": "rect", "x": 0, "y": 0, "w": 10,
+                                  "h": 10, "fill": "#000000"})
+
+            class Fake:
+                ddir = cfg
+
+                def __init__(self):
+                    self.d = d
+
+                def save_now(self):
+                    G.save(self.d, cfg)
+
+                def open_in(self, *a):
+                    calls.append(a)
+                    return True
+
+            self.assertTrue(graphics.GraphicsView.to_garment(Fake()))
+            self.assertEqual(calls, [("fashion", os.path.join(cfg, d["id"] + ".json"), "graphics", True)])
+            from actions import registry as R
+            R.load_builtin()
+            self.assertEqual(R.get("graphics.file.to_garment").env, "graphics")
+
+
 if __name__ == "__main__":
     unittest.main()
 
