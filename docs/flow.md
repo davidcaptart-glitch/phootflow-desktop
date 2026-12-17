@@ -291,7 +291,7 @@ En la ventana: casilla «Capítulos por momento (IA)» en «Maquetar con fotos�
 Cancelar (sin el modelo de CLIP de Events lo dice y sigue por la hora). Pruebas en `tests/test_flow_moments.py` y,
 de la ventana, en `tests/test_flow_engines_ui.py`.
 
-## 14. Vídeo y tipografías (sin interfaz todavía)
+## 14. Vídeo y tipografías
 
 `flow_media.py`. Vídeo: un vídeo de la biblioteca se coloca como marco de imagen cuyo `path` es su cartel (fotograma
 PNG en `%APPDATA%\PhootFlow\flow\carteles`, en caché por archivo + fecha + instante; por defecto al 10 %, como mucho
@@ -302,8 +302,14 @@ cartel, falta el archivo, formato que el EPUB no abre). El EPUB (`flow_epub`) me
 de su cartel. Tipografías: `attach_fonts` anota en `doc["fonts"]` = {familia: recurso} las fuentes de la biblioteca y
 las registra en Qt; `load_fonts` al abrir; `used_families`, `available` (para `production.preflight(..., fonts=)`),
 `missing`, `unused_fonts` y `collect` (copia los archivos a la carpeta del paquete, sin pisar; la licencia es cosa de
-quien entrega). Enganche en la ventana: Insertar › Vídeo, cartel en el panel derecho, reproducir en la presentación
-(QMediaPlayer), `load_fonts` al abrir y `collect` en «Empaquetar». Pruebas en `tests/test_flow_media.py`.
+quien entrega). En la ventana (`flow_extras`): sección «Vídeo» de Elementos (grupo Diseño: «Colocar vídeo…» con el
+elegido en Fotos o uno del disco, «Cartel y opciones…» con el segundo del cartel, empezar solo, bucle, sonido y
+controles; un paso de deshacer) y «Tipografías del documento» (grupo Producción: «Añadir fuentes…» de Fotos o del
+disco, «Revisar fuentes» y el aviso de las que faltan). Al abrir, `on_open` = `load_fonts` + `refresh_posters`. El
+preflight de la ventana pasa `fonts=` las disponibles y añade los avisos de vídeo (`extra_issues`). «Paquete de
+producción» copia las fuentes usadas a `Fuentes/` y las mete en el ZIP (`package_fonts`). En la presentación, clic
+sobre un vídeo lo abre con el reproductor del sistema: el PySide6 instalado no trae QtMultimedia. Pruebas en
+`tests/test_flow_media.py` y, de la ventana, `tests/test_flow_engines_ui.py`.
 
 ## 15. Notas al pie (sin interfaz todavía)
 

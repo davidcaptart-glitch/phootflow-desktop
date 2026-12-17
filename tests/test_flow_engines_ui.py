@@ -22,9 +22,14 @@ class TestFlowEnginesUI(unittest.TestCase):
         import flow_extras as FX
         import flow_layout as FLL
         cls.FX, cls.FLL = FX, FLL
+        cls._info, FX._info = FX._info, lambda v, t: None      # sin ventanas modales en las pruebas
         cls.v = flow.FlowView(tempfile.mkdtemp())
         FLL.install(cls.v)
         cls.v.resize(1440, 860)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.FX._info = cls._info
 
     def setUp(self):
         import flow_model as FM
@@ -204,6 +209,75 @@ class TestFlowEnginesUI(unittest.TestCase):
         self.assertEqual(dlg.ai.isEnabled(), self.FX.moments_ready())
         dlg.order.setCurrentIndex(2)
         self.assertFalse(dlg.ai.isEnabled())
+
+    def _video(self):
+        import flow_assets as FA
+        p = os.path.join(tempfile.mkdtemp(), "clip.mp4")
+        w = cv2.VideoWriter(p, cv2.VideoWriter_fourcc(*"mp4v"), 10, (160, 90))
+        for k in range(30):
+            w.write(np.full((90, 160, 3), 8 * k, np.uint8))
+        w.release()
+        return self.v.lib.add(FA.asset_record(p))
+
+    def test_video(self):
+        import flow_media as FMD
+        from PySide6.QtCore import QPointF
+        v = self.v
+        el = self.FX.place_video(v, self._video())
+        self.assertTrue(FMD.is_video(el))
+        self.assertIs(self.FX.selected_video(v), el)
+        old = el["path"]
+        self.assertTrue(self.FX.set_video(v, el, 2.0, loop=True, muted=False))
+        self.assertNotEqual(el["path"], old)
+        self.assertTrue(el["video"]["loop"])
+        self.assertFalse(el["video"]["muted"])
+        v.undo()
+        el = next(e for e in v.doc["pages"][v.page]["elements"] if FMD.is_video(e))
+        self.assertEqual(el["path"], old)
+        codes = {i["code"] for i in self.FX.extra_issues(v.doc, "pdf")}
+        self.assertIn("video_poster", codes)
+
+        class P:                     # lo que mira video_at de la presentación
+            doc, i = v.doc, v.page
+
+            def width(self):
+                return 1000
+
+            def height(self):
+                return 1000
+        pw, _ = self.FM.page_size(v.doc, v.doc["pages"][v.page])
+        s = 1000 / pw
+        cx, cy = (el["x"] + el["w"] / 2) * s, (el["y"] + el["h"] / 2) * s
+        self.assertIs(self.FX.video_at(P(), QPointF(cx, cy)), el)
+        self.assertIsNone(self.FX.video_at(P(), QPointF(2, 2)))
+
+    @unittest.skipUnless(os.path.isfile(os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts", "arial.ttf")),
+                         "sin arial.ttf")
+    def test_fonts_and_package(self):
+        import shutil
+        import zipfile
+        import flow_assets as FA
+        v = self.v
+        ttf = os.path.join(tempfile.mkdtemp(), "mia.ttf")
+        shutil.copy2(os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts", "arial.ttf"), ttf)
+        rec = v.lib.add(FA.asset_record(ttf, "file"))
+        got = self.FX.add_fonts(v, [rec])
+        self.assertIn("Arial", got)
+        self.assertIn("Arial", v.doc["fonts"])
+        self.assertIn("Arial", self.FX.fonts_available(v.doc))
+        v.add_text("body")
+        v.doc["pages"][v.page]["elements"][-1]["font"] = "Arial"
+        v.commit("Fuente")
+        self.assertIn("Arial", self.FX.fonts_report(v, show=False))
+        folder = os.path.join(tempfile.mkdtemp(), "pack")
+        os.makedirs(folder)
+        zp = os.path.join(os.path.dirname(folder), "pack.zip")
+        with zipfile.ZipFile(zp, "w") as z:
+            z.writestr("informe.txt", "x")
+        out = self.FX.package_fonts(v, {"zip": zp, "files": []}, folder)
+        self.assertEqual([os.path.basename(p) for p in out], ["mia.ttf"])
+        self.assertIn("Fuentes/mia.ttf", zipfile.ZipFile(zp).namelist())
+        self.assertEqual(self.FX.on_open(v), [])
 
 
 if __name__ == "__main__":

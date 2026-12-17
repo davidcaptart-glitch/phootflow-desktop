@@ -1000,6 +1000,7 @@ class FlowView(QWidget):
         self.check_links(quiet=True)
         self.refresh_shares()
         self.refresh_brand()
+        FX.on_open(self)
         FX.refresh(self)
         FX.check_comments(self)
         QTimer.singleShot(0, self.canvas.fit)
@@ -2783,7 +2784,8 @@ class FlowView(QWidget):
             return False
         if self.hist.dirty():
             self.save_now()
-        issues = PR.preflight(self.doc, self._profile(), self.cache, target)
+        issues = PR.preflight(self.doc, self._profile(), self.cache, target, fonts=FX.fonts_available(self.doc)) \
+            + FX.extra_issues(self.doc, target)
         s = PR.summary(issues)
         dlg = QDialog(self)
         dlg.setWindowTitle("Preflight")
@@ -2883,6 +2885,7 @@ class FlowView(QWidget):
                 folder = os.path.join(d, base + "_produccion")
                 fmts = [x for x in ("pdf", "tiff", "jpg") if x in profile.get("formats", [])] or ["pdf"]
                 r = PR.export_package(self.doc, folder, self.cache, profile, assets.isChecked(), fmts)
+                FX.package_fonts(self, r, folder)
                 return QMessageBox.information(self, "Flow", f"Paquete listo:\n{r['zip']}\n\n"
                                                              f"{len(r['files'])} archivos. Informe en preflight.txt.")
             ext = {"pdf": "pdf", "svg": "svg", "eps": "eps", "tiff": "tif", "png": "png", "jpg": "jpg",
@@ -3893,6 +3896,10 @@ class Presenter(QWidget):
 
     def mousePressEvent(self, e):
         if e.button() == Qt.LeftButton:
+            el = FX.video_at(self, e.position())
+            if el is not None:
+                FX.play_video(self, el)
+                return
             self.next()
         elif e.button() == Qt.RightButton:
             self.prev()

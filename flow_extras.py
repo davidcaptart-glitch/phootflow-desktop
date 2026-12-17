@@ -29,10 +29,12 @@ TOC_TITLE = "ÍNDICE Y TABLAS"
 SUGGEST_TITLE = "SUGERENCIAS DE COMPOSICIÓN"
 BASELINE_TITLE = "CUADRÍCULA BASE"
 TIMELINE_TITLE = "LÍNEA TEMPORAL"
+VIDEO_TITLE = "VÍDEO"
+FONTS_TITLE = "TIPOGRAFÍAS DEL DOCUMENTO"
 
 # título de sección → grupo de FlowMezcla (para `flow_layout.SECTION_GROUP`)
 GROUPS = {TOC_TITLE: "text", SUGGEST_TITLE: "design", BASELINE_TITLE: "text",
-          TIMELINE_TITLE: "design"}
+          TIMELINE_TITLE: "design", VIDEO_TITLE: "design", FONTS_TITLE: "production"}
 
 
 def _ui():
@@ -77,6 +79,22 @@ def add_sections(v, lay) -> None:
                             "elegidas en Fotos", lambda: timeline_dialog(v)),
         ("Quitar línea temporal", "La de la selección (o la última), con sus páginas si quedan vacías",
          lambda: remove_timeline(v)))))
+    lay.addSpacing(8)
+    lay.addWidget(label(VIDEO_TITLE, "blockTitle"))
+    lay.addLayout(_grid(v, (
+        ("Colocar vídeo…", "El vídeo elegido en Fotos (o uno del disco) como marco con su cartel; en papel sale el "
+                           "cartel, en el EPUB y al presentar se reproduce", lambda: place_video(v)),
+        ("Cartel y opciones…", "Qué fotograma hace de cartel, bucle, sonido y reproducción del vídeo elegido",
+         lambda: video_dialog(v)))))
+    lay.addSpacing(8)
+    lay.addWidget(label(FONTS_TITLE, "blockTitle"))
+    lay.addLayout(_grid(v, (
+        ("Añadir fuentes…", "Las tipografías elegidas en Fotos (o un archivo .ttf/.otf) viajan con el documento y se "
+                            "copian al empaquetar", lambda: add_fonts(v)),
+        ("Revisar fuentes", "Qué fuentes usa el documento, cuáles faltan en este equipo y cuáles sobran",
+         lambda: fonts_report(v)))))
+    v.fx_fonts_lbl = label("", "meta")
+    lay.addWidget(v.fx_fonts_lbl)
 
 
 def after_change(v) -> None:
@@ -94,6 +112,7 @@ def after_change(v) -> None:
 
 def refresh(v) -> None:
     _baseline_refresh(v)
+    _fonts_refresh(v)
     lbl = getattr(v, "fx_toc_lbl", None)
     if lbl is None:
         return
@@ -711,3 +730,214 @@ def remove_timeline(v, tid: str | None = None) -> int:
     v.canvas.sel = []
     _done(v, "Quitar línea temporal", pages=True)
     return n
+
+
+# ================================================================ vídeo
+def _media():
+    import flow_media as FMD
+    return FMD
+
+
+def selected_video(v) -> dict | None:
+    return next((e for e in v.canvas.selected() if _media().is_video(e)), None)
+
+
+def place_video(v, rec: dict | None = None) -> dict | None:
+    """Coloca el vídeo en el centro de la página actual. Sin `rec`: el elegido en Fotos o uno del disco."""
+    import flow_assets as FA
+    FMD = _media()
+    if not v.doc:
+        return None
+    if rec is None:
+        rec = next((r for r in chosen_recs(v) if r.get("kind") == "video"), None)
+    if rec is None:
+        p, _ = QFileDialog.getOpenFileName(v, "Colocar vídeo", "", "Vídeo (*.mp4 *.m4v *.mov *.webm *.avi *.mkv)")
+        if not p:
+            return None
+        rec = v.lib.add(FA.asset_record(p))
+        v.refresh_library()
+    pw, ph = FM.page_size(v.doc, v.doc["pages"][v.page])
+    el = FMD.add_video(v.doc, v.page, rec, pw * 0.25, ph * 0.25)
+    if el is None:
+        _info(v, "No se pudo leer el vídeo (formato o archivo dañado).")
+        return None
+    el["y"] = max(0.0, (ph - el["h"]) / 2)
+    v._added(el, "Colocar vídeo")
+    return el
+
+
+def set_video(v, el: dict, t: float | None = None, **opts) -> bool:
+    """Cartel en el segundo `t` y opciones (loop, muted, autoplay, controls); un paso de deshacer."""
+    FMD = _media()
+    if t is not None and abs(float(t) - float(el["video"].get("t") or 0)) > 1e-3:
+        if not FMD.set_poster(v.doc, el, t):
+            return False
+    for k, val in opts.items():
+        if k in FMD.VIDEO_DEFAULTS and k != "t":
+            el["video"][k] = bool(val)
+    _done(v, "Vídeo")
+    return True
+
+
+def video_dialog(v) -> None:
+    from PySide6.QtWidgets import QDoubleSpinBox
+    el = selected_video(v) if v.doc else None
+    if not el:
+        return _info(v, "Elige un vídeo en el lienzo.")
+    vd = el["video"]
+    dlg = QDialog(v)
+    dlg.setWindowTitle("Vídeo")
+    f = QFormLayout(dlg)
+    t = QDoubleSpinBox()
+    t.setRange(0, max(0.0, float(vd.get("duration") or 0)))
+    t.setDecimals(1)
+    t.setSuffix(" s")
+    t.setValue(float(vd.get("t") or 0))
+    f.addRow("Cartel en el segundo", t)
+    checks = {}
+    for k, name in (("autoplay", "Empezar solo"), ("loop", "En bucle"), ("muted", "Sin sonido"),
+                    ("controls", "Con controles")):
+        c = QCheckBox(name)
+        c.setChecked(bool(vd.get(k)))
+        checks[k] = c
+        f.addRow("", c)
+    _, label = _ui()
+    f.addRow(label("En papel, PDF e imagen sale el cartel; en el EPUB y en la presentación, el vídeo.", "muted"))
+    bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+    bb.accepted.connect(dlg.accept)
+    bb.rejected.connect(dlg.reject)
+    f.addRow(bb)
+    if dlg.exec() == QDialog.Accepted:
+        if not set_video(v, el, t.value(), **{k: c.isChecked() for k, c in checks.items()}):
+            _info(v, "No se pudo sacar ese fotograma del vídeo.")
+
+
+def video_at(presenter, pos) -> dict | None:
+    """El vídeo de la página de la presentación bajo el punto de la pantalla (o None)."""
+    FMD = _media()
+    doc, i = presenter.doc, presenter.i
+    pw, ph = FM.page_size(doc, doc["pages"][i])
+    s = min(presenter.width() / pw, presenter.height() / ph)
+    ox, oy = (presenter.width() - pw * s) / 2, (presenter.height() - ph * s) / 2
+    x, y = (pos.x() - ox) / s, (pos.y() - oy) / s
+    for el in reversed(doc["pages"][i]["elements"]):
+        if FMD.is_video(el) and el["x"] <= x <= el["x"] + el["w"] and el["y"] <= y <= el["y"] + el["h"]:
+            return el
+    return None
+
+
+def play_video(presenter, el: dict) -> bool:
+    """Reproduce el vídeo con el reproductor del sistema (esta instalación de Qt no trae QtMultimedia)."""
+    import os
+    from PySide6.QtCore import QUrl
+    from PySide6.QtGui import QDesktopServices
+    p = _media().video_path(presenter.doc, el)
+    if not os.path.isfile(p):
+        return False
+    return QDesktopServices.openUrl(QUrl.fromLocalFile(p))
+
+
+def video_notices(doc: dict, target: str) -> list[dict]:
+    """Los avisos de `flow_media.notices` como incidencias del preflight."""
+    return [{"level": n["level"], "message": n["text"], "page": n.get("page"), "element": n.get("element"),
+             "code": n.get("code")} for n in _media().notices(doc, target)]
+
+
+# ================================================================ tipografías
+def on_open(v) -> list[str]:
+    """Al abrir: fuentes del documento registradas y carteles que faltan rehechos. Devuelve las que no cargaron."""
+    FMD = _media()
+    if not v.doc:
+        return []
+    bad = FMD.load_fonts(v.doc)
+    try:
+        FMD.refresh_posters(v.doc)
+    except Exception:
+        pass
+    return bad
+
+
+def add_fonts(v, recs: list[dict] | None = None) -> dict:
+    import flow_assets as FA
+    FMD = _media()
+    if not v.doc:
+        return {}
+    if recs is None:
+        recs = [r for r in chosen_recs(v) if r.get("kind") == "font"]
+        if not recs:
+            ps, _ = QFileDialog.getOpenFileNames(v, "Añadir fuentes", "", "Fuentes (*.ttf *.otf *.ttc)")
+            recs = [v.lib.add(FA.asset_record(p)) for p in ps]
+            if recs:
+                v.refresh_library()
+    if not recs:
+        return {}
+    got = FMD.attach_fonts(v.doc, recs)
+    if got:
+        _done(v, "Fuentes del documento")
+    else:
+        _info(v, "No se reconoció ninguna fuente en esos archivos.")
+    return got
+
+
+def fonts_report(v, show: bool = True) -> str:
+    FMD = _media()
+    if not v.doc:
+        return ""
+    used = sorted(FMD.used_families(v.doc))
+    miss = FMD.missing(v.doc)
+    extra = FMD.unused_fonts(v.doc)
+    mine = sorted((v.doc.get("fonts") or {}).keys())
+    lines = [f"Usa {len(used)}: " + (", ".join(used) or "—")]
+    lines.append("Faltan en este equipo: " + (", ".join(miss) if miss else "ninguna"))
+    lines.append("Viajan con el documento: " + (", ".join(mine) if mine else "ninguna"))
+    if extra:
+        lines.append("Anotadas y sin usar: " + ", ".join(extra))
+    text = "\n".join(lines)
+    if show:
+        _info(v, text)
+    return text
+
+
+def _fonts_refresh(v) -> None:
+    lbl = getattr(v, "fx_fonts_lbl", None)
+    if lbl is None:
+        return
+    miss = _media().missing(v.doc) if v.doc else []
+    lbl.setVisible(bool(miss))
+    lbl.setText(("⚠ Faltan: " + ", ".join(miss)) if miss else "")
+
+
+def package_fonts(v, result: dict, folder: str) -> list[str]:
+    """Tras `production.export_package`: copia las fuentes del documento a «Fuentes» y las añade al ZIP."""
+    import os
+    import zipfile
+    FMD = _media()
+    out = FMD.collect(v.doc, os.path.join(folder, "Fuentes"))
+    if out and result.get("zip") and os.path.isfile(result["zip"]):
+        with zipfile.ZipFile(result["zip"], "a", zipfile.ZIP_DEFLATED) as z:
+            names = set(z.namelist())
+            for p in out:
+                arc = os.path.relpath(p, folder).replace(os.sep, "/")
+                if arc not in names:
+                    z.write(p, arc)
+        result.setdefault("files", []).extend(out)
+    return out
+
+
+# ================================================================ preflight
+def fonts_available(doc: dict) -> set | None:
+    """Las familias que este equipo puede pintar (para `production.preflight(..., fonts=)`)."""
+    try:
+        return _media().available(doc)
+    except Exception:
+        return None
+
+
+def extra_issues(doc: dict, target: str = "pdf") -> list[dict]:
+    """Lo que el preflight de producción no sabe: vídeos (y, más adelante, notas al pie)."""
+    out = []
+    try:
+        out += video_notices(doc, target)
+    except Exception:
+        pass
+    return out
