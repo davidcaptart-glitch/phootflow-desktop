@@ -20,7 +20,7 @@ from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton
 
 import theme as T
 
-_OPENER = {"fn": None}
+_OPENER = {"fn": None, "links": None}
 
 
 def tr(text: str) -> str:
@@ -38,6 +38,20 @@ def open_settings(section: str = "", key: str = "") -> bool:
     if fn is None:
         return False
     return bool(fn(section or None, key or None))
+
+
+def set_links_opener(fn) -> None:
+    """El Shell registra aquí cómo abrir «Enlaces compartidos»: fn() -> bool."""
+    _OPENER["links"] = fn
+
+
+def open_links() -> bool:
+    """La pantalla «Enlaces compartidos» del Shell; sin Shell no hace nada."""
+    fn = _OPENER["links"]
+    return bool(fn()) if fn is not None else False
+
+
+LINKS = "links"          # «sección» de un aviso que lleva a «Enlaces compartidos» y no a Ajustes
 
 
 LINK_QSS = (f"QPushButton#settingsLink {{ border: 0; background: transparent; padding: 0; color: {T.MUTED};"
@@ -121,7 +135,7 @@ def notices(cfg_dir: str, now: float | None = None) -> list[Notice]:
                 n = len(soon)
                 out.append(Notice("links.expiring." + time.strftime("%Y%m%d", time.localtime(now)),
                                   tr("{n} enlace(s) compartido(s) caducan en 7 días o menos.").format(n=n),
-                                  "share", "expiry_delivery"))
+                                  LINKS, ""))
     except Exception:
         pass
     try:   # licencia que hay que renovar
@@ -195,6 +209,7 @@ class NoticeBar(QFrame):
         self.cur = self.queue.pop(0)
         self.setStyleSheet(self._qss(self.cur.level))
         self.text.setText(self.cur.text)
+        self.go.setText(tr("Ver los enlaces ›") if self.cur.section == LINKS else tr("Ir a Ajustes ›"))
         self.show()
         self.changed.emit()
 
@@ -202,7 +217,10 @@ class NoticeBar(QFrame):
         n = self.cur
         self.next()
         if n is not None:
-            open_settings(n.section, n.key)
+            if n.section == LINKS:
+                open_links()
+            else:
+                open_settings(n.section, n.key)
 
     def _never(self) -> None:
         if self.cur is not None:

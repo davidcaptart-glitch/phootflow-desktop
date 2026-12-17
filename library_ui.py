@@ -1505,6 +1505,15 @@ class SessionSheet(QWidget):
         self.b_restore = _button("Recuperar originales", "ghost", self.restore, "open")
         h.addWidget(self.b_restore)
         v.addWidget(self.band)
+        self.share_row = QWidget()        # la entrega compartida (Compartir: «Enlaces compartidos»)
+        sh = QHBoxLayout(self.share_row)
+        sh.setContentsMargins(2, 0, 2, 0)
+        self.share_text = _label("", "muted")
+        sh.addWidget(self.share_text, 1)
+        self.share_go = _button("Enlaces compartidos ›", "ghost", self._open_links)
+        sh.addWidget(self.share_go)
+        self.share_row.hide()
+        v.addWidget(self.share_row)
         self.count = _label("", "meta")
         v.addWidget(self.count)
         self.grid = AssetGrid(scr)
@@ -1542,6 +1551,7 @@ class SessionSheet(QWidget):
             b.setText(f"{label} · {len(d[key])}")
             b.setVisible(bool(d[key]) or key == "edited")
         self._fill_archive()
+        self._fill_share()
         if not self.kind or not d.get(self.kind):
             self.kind = d["main"]
         self.show_kind(self.kind)
@@ -1560,6 +1570,20 @@ class SessionSheet(QWidget):
             self.arch_sub.setText("Los originales también siguen en la carpeta de la sesión.")
         self.b_restore.setVisible(bool(a["count"]))
         self.b_restore.setEnabled(bool(a["missing"]) and not busy)
+
+    def _fill_share(self) -> None:
+        rec = None
+        try:
+            import share_core as SC
+            rec = SC.delivery_of(getattr(self.scr, "cfg", None) or _cfg_dir(None), self.data.get("out", ""))
+            self.share_text.setText(SC.delivery_text(rec) if rec else "")
+        except Exception:   # noqa: BLE001
+            rec = None
+        self.share_row.setVisible(rec is not None)
+
+    def _open_links(self) -> None:
+        import settings_link as SL
+        SL.open_links()
 
     def show_kind(self, kind: str) -> None:
         self.kind = kind

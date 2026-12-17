@@ -3065,8 +3065,11 @@ class FlowView(QWidget):
         when = lambda t: time.strftime("%d/%m %H:%M", time.localtime(t)) if t else "nunca"   # noqa: E731
         state = ("compartida (cualquiera con el enlace puede comentar)" if s.get("shared") else
                  "sin compartir" if s.get("published") else "sin publicar")
+        import share_core as SC
+        off = SC.mark_off_text(s)
         self.sh_info.setText(f"{SH.summary_text(s) if s['items'] else 'Sin archivos todavía'}\n{state} · publicada "
-                             f"{when(s.get('published'))} · comentarios leídos {when(s.get('synced'))}")
+                             f"{when(s.get('published'))} · comentarios leídos {when(s.get('synced'))}"
+                             + (f"\n{off}" if off else ""))
         colors = {"approved": "#4ADE80", "changes": "#F87171", "noted": "#FBBF24", "pending": "#8A93A6"}
         for it in s["items"]:
             st = SH.item_status(s, it)
@@ -3163,11 +3166,7 @@ class FlowView(QWidget):
                 return QMessageBox.information(self, "Flow", "Elige fotos en la Biblioteca (o filtra por una "
                                                "colección): la galería se hace con las seleccionadas o, si no hay, "
                                                "con las que se ven.")
-            name, ok = QInputDialog.getText(self, "Nueva galería", f"Nombre ({len(items)} fotos):",
-                                            text=f"{self.doc.get('name', 'Galería')} · galería")
-            if not ok:
-                return
-            s = SH.new_share(self.doc, "gallery", name)
+            s = SH.new_share(self.doc, "gallery", f"{self.doc.get('name', 'Galería')} · galería")
             s["items"] = items
         else:
             n = len(self.doc["pages"])
@@ -3179,6 +3178,10 @@ class FlowView(QWidget):
             if txt.strip():
                 s["pages"] = [self.doc["pages"][i]["id"] for i in _parse_pages(txt, n)]
             s["items"] = SH.review_items(self.doc, self._review_pages(s))
+        import share_ui as SHU          # ventana C: nombre, protección y caducidad con la vista del cliente
+        if not SHU.flow_new(self, s, len(s["items"])):
+            SH.delete_share(self.doc, s["id"])
+            return
         self._share_changed(s, "Nueva compartición")
 
     def _review_pages(self, s: dict) -> list[int]:
@@ -3240,6 +3243,8 @@ class FlowView(QWidget):
 
         def ok(st):
             self._busy(False)
+            import share_ui as SHU
+            SHU.flow_published(self, work)
             self._share_changed(work, "Publicar en Drive")
             QMessageBox.information(self, "Flow", f"«{work['name']}» en Drive: {st['uploaded']} subidos, "
                                     f"{st['updated']} actualizados, {st['unchanged']} sin cambios"
@@ -3327,11 +3332,27 @@ class FlowView(QWidget):
         m.addAction("Informe de revisión en PDF…", self.share_report_pdf)
         m.addAction("Guardar el informe de comentarios (texto)…", self.share_report)
         m.addAction("Renombrar…", self.share_rename)
+        m.addAction("Protección y caducidad…", self.share_protection)
+        m.addAction("Enlaces compartidos ›", self.share_links)
         m.addSeparator()
         a = m.addAction("Dejar de compartir (quita el enlace; no borra nada)", self.share_stop)
         a.setEnabled(bool(s.get("shared")))
         m.addAction("Quitar de Flow (Drive no se toca)", self.share_forget)
         m.exec(self.sh_more.mapToGlobal(self.sh_more.rect().bottomLeft()))
+
+    def share_protection(self):
+        s = self._cur_share()
+        if not s:
+            return
+        import share_ui as SHU
+        work = copy.deepcopy(s)
+        if SHU.flow_edit(self, work):
+            self._share_changed(work, "Protección y caducidad")
+
+    def share_links(self):
+        import settings_link as SL
+        if not SL.open_links():
+            QMessageBox.information(self, "Flow", "«Enlaces compartidos» se abre desde PhootFlow (Ctrl+K).")
 
     def share_add_selected(self):
         s = self._cur_share()

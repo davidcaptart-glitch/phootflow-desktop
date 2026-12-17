@@ -171,6 +171,18 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   (`notices`: historial por encima del 90 %, enlaces que caducan en ≤ 7 días, licencia) en `NoticeBar` encima de la
   zona de trabajo, con «Ir a Ajustes ›» y «No volver a mostrar» (`dismissed/<id>`). Textos nuevos por `SL.tr()`
   y colores de `theme.py`. Idioma (Español) y Apariencia (Oscuro) quedan como lectura hasta inglés y temas.
+- `share_core.py` (sin Qt) + `share_ui.py` — **Compartir** (aprobado: C para compartir + pantalla B para verlo).
+  `ShareDialog` = ventana en dos pasos (qué y nombre; protección en tarjetas `SC.cards` y caducidad
+  `expiry_choices`) con la vista del cliente a la derecha (`SC.preview`: reducida y con la marca quemada, sobre el
+  recorte del marco); «Quitar la marca de agua…» (solo esta vez / siempre; «Máxima» no). La entrega de Events abre en
+  el paso 2 con `delivery` fijo. Flow: `flow_new` al crear galería o revisión, `flow_edit` («Más › Protección y
+  caducidad…»), `flow_published` pone tras publicar la caducidad elegida (`SC.apply_expiry`, desde ahora); «Sin marca
+  desde…» en la información. Events: `events_before`/`events_published`. `LinksScreen` = «Enlaces compartidos» en el
+  Shell (`shell_wiring.show_links`, pestaña «links», Ctrl+K `shell.links.open`, `SL.open_links`; el aviso de
+  caducidad lleva aquí con «Ver los enlaces ›»): filtros por estado y origen, aviso de los que caducan en 7 días
+  (prorrogar 30), ficha con copiar, abrir, +30/+90/sin caducidad y quitar el acceso público (`Links.revoke`). La ficha
+  de sesión de Library dice si su entrega está compartida (`SC.delivery_of`). Mirar no crea `colab.db`. Pruebas en
+  `tests/test_share.py`.
 - `theme.py` — QSS: interfaz negro azulado del logo (`#05070F`), lienzo neutro, chips y degradado magenta→violeta.
 - `icons.py` (iconos SVG propios, `icon(nombre)`) y `ui.py` (chips, `ComboChips` ligado a un QComboBox, `SideSheet` ⚙,
   `CommandPalette` Ctrl+K, `FlowLayout`). En Events los controles de siempre guardan el estado; los chips son su cara visible.

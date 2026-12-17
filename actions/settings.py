@@ -17,3 +17,6 @@ register_all([Action("shell.settings.open", SHELL, "Ajustes de PhootFlow", kind=
                      icon="sliders", keywords="ajustes preferencias configuracion opciones")]
              + [Action("shell.settings." + k, SHELL, "Ajustes: " + t, kind="navigate", effect="view", via="menu",
                        icon="sliders", keywords="ajustes preferencias " + w) for k, t, w in SECTIONS])
+
+register_all([Action("shell.links.open", SHELL, "Enlaces compartidos", kind="navigate", effect="view", via="menu",
+                     icon="cloud", keywords="compartir enlaces drive galeria revision entrega caducidad marca")])

@@ -336,6 +336,40 @@ def _settings_tab(shell, title: str) -> None:
     shell.tabs.show_screen("settings", title or "Ajustes", ASU.svg_pixmap("gear", 16, "#FF6BB0"))
 
 
+# ------------------------------------------------------------------ Enlaces compartidos (Compartir: pantalla B)
+def show_links(shell) -> bool:
+    """«Enlaces compartidos»: todo lo compartido desde PhootFlow, como pantalla del Shell (pestaña propia, ningún
+    módulo marcado). La abren el aviso de caducidad, Ctrl+K, la ventana de compartir y la ficha de sesión de
+    Library. False si no se puede crear."""
+    scr = getattr(shell, "links_screen", None)
+    if scr is None:
+        try:
+            import library_ui as LU
+            import share_ui as SHU
+            scr = SHU.LinksScreen(LU._cfg_dir(shell), shell)
+        except Exception:
+            import traceback
+            traceback.print_exc()
+            return False
+        shell.links_screen = scr
+        shell.stack.addWidget(scr)
+    else:
+        scr.refresh()
+    shell.stack.setCurrentWidget(scr)
+    if hasattr(shell, "env_group"):
+        shell.env_group.setExclusive(False)
+        for b in shell.env_btn.values():
+            b.setChecked(False)
+        shell.env_group.setExclusive(True)
+    if hasattr(shell, "rail"):
+        shell.rail.set_library_active(False)
+        _settings_off(shell)
+    if hasattr(shell, "tabs"):
+        import share_ui as SHU
+        shell.tabs.show_screen("links", scr.title(), SHU.icon("link", 16, "#FF6BB0"))
+    return True
+
+
 def _settings_off(shell) -> None:
     if hasattr(shell, "rail") and hasattr(shell.rail, "set_settings_active"):
         shell.rail.set_settings_active(False)
@@ -359,10 +393,11 @@ def _install_settings(shell) -> None:
     import weakref
     ref = weakref.ref(shell)
     SL.set_opener(lambda sec, key: bool(ref()) and show_settings(ref(), sec, key))
+    SL.set_links_opener(lambda: bool(ref()) and show_links(ref()))
     try:
         from actions import bind as AB, registry as R, settings as RS
         R.load_builtin()
-        h = {"shell.settings.open": lambda: SL.open_settings()}
+        h = {"shell.settings.open": lambda: SL.open_settings(), "shell.links.open": lambda: SL.open_links()}
         h.update({"shell.settings." + k: (lambda k=k: SL.open_settings(k)) for k, _t, _w in RS.SECTIONS})
         AB.bind(R.SHELL, h)
     except Exception:
@@ -411,6 +446,8 @@ def _tab_activated(shell, key: str) -> None:
         open_library(shell)
     elif key == "settings":
         show_settings(shell)
+    elif key == "links":
+        show_links(shell)
     elif key == "welcome":   # la bienvenida (shell_welcome_host)
         import shell_welcome_host as SWH
         SWH.show(shell)
