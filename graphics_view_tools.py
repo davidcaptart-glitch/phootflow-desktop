@@ -471,6 +471,8 @@ class ToolsMixin:
             QMessageBox.warning(self, "Exportar", f"No se pudo exportar: {ex}")
             return
         QApplication.restoreOverrideCursor()
+        import export_visible as EXV
+        EXV.note_exports(files, os.path.join(self.ddir, f"{self.d.get('id', '')}.json"), "graphics")
         msg = "Exportado:\n" + "\n".join(files)
         if warn:
             msg += "\n\nFotos con poca resolución para imprimir a este tamaño (menos de 200 ppp):\n• " + \

@@ -1733,6 +1733,8 @@ class VectorView(QWidget):
         except (OSError, ValueError) as e:
             QMessageBox.warning(self, "Exportar", f"No se pudo exportar:\n{e}")
             return
+        import export_visible as EXV
+        EXV.note_exports(paths, self.path, "vector")
         self.st_msg.setText(f"Exportado: {', '.join(os.path.basename(p) for p in paths)}")
 
     # ------------------------------------------------------------------ historial y cambios

@@ -2094,6 +2094,12 @@ class FashionView(QWidget):
         QMessageBox.information(self, "Enviar a DTF", f"{len(dlg.result_zones)} zonas en el trabajo «{job['name']}» "
                                 "de DTF PRODUCTION.")
 
+    def _note_export(self, fn: str) -> None:
+        """Lo exportado fuera de `fashion/` se cuenta a LIBRARY, derivado del proyecto (P6)."""
+        import export_visible as EXV
+        src = FD.path_of(self.cfg, self.doc["id"]) if self.doc else None
+        EXV.note_exports([fn], src, "fashion")
+
     def export_techpack(self) -> None:
         """Ficha técnica en PDF de la prenda para la técnica elegida (fashion_techpack.py)."""
         import fashion_shots as SH
@@ -2131,6 +2137,7 @@ class FashionView(QWidget):
             QMessageBox.warning(self, "Ficha técnica", f"No se pudo guardar: {e}")
             return
         QGuiApplication.restoreOverrideCursor()
+        self._note_export(fn)
         msg = f"Ficha de {name} con {len(s['zones'])} zona(s)."
         if s["warnings"]:
             msg += "\n\nAvisos:\n• " + "\n• ".join(s["warnings"][:8])
@@ -2157,6 +2164,7 @@ class FashionView(QWidget):
             QMessageBox.warning(self, "Exportar para el móvil", f"No se pudo exportar la prenda: {e}")
             return
         QGuiApplication.restoreOverrideCursor()
+        self._note_export(fn)
         QMessageBox.information(self, "Exportar para el móvil",
                                 f"«{os.path.basename(fn)}» está listo ({os.path.getsize(fn) // 1024} KB).\n\n"
                                 "Ábrelo en PhootFlow Pro › Moda. Cuando lo cambies allí, guárdalo y tráelo aquí con "

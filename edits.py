@@ -3804,6 +3804,7 @@ class EditsView(QWidget):
             jobs = [(it, self.doc if it is self.cur else d) for it, d in jobs]
         jobs = [(it, copy.deepcopy(d)) for it, d in jobs]
         folder = self.folder
+        import export_visible as EXV
 
         if scale > 1:
             FX.configure(os.path.join(self.cfg_dir, "modelos"))
@@ -3819,6 +3820,7 @@ class EditsView(QWidget):
                 self.export_progress.emit(i, len(jobs), f"Exportando {it.name}…")
                 try:
                     out = EE.export(folder, it.path, doc, self._out_path(it, fmt), fmt, quality, side, scale)
+                    EXV.note_exports([out], it.path, "edits")
                     if not out.endswith("." + EE.format_ext(fmt)[0]):
                         self.export_progress.emit(i, len(jobs), f"{it.name}: con transparencia, se guarda en "
                                                                 f"{os.path.splitext(out)[1][1:].upper()}")

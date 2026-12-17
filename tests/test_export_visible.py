@@ -99,5 +99,27 @@ class RunTest(unittest.TestCase):
         self.assertIn("cancelado", EV.summary(res))
 
 
+class NoteExportsTest(unittest.TestCase):
+    """P6: lo exportado se cuenta a LIBRARY (record_export) con su origen, y nunca falla."""
+
+    def test_note_exports(self):
+        from library import exports as LX
+        calls = []
+        old = LX.record_export
+        LX.record_export = lambda p, derived_from=None, module="": calls.append((p, derived_from, module))
+        try:
+            d = tempfile.mkdtemp()
+            src, out = os.path.join(d, "a.pfvector"), os.path.join(d, "a.png")
+            for p in (src, out):
+                open(p, "w").close()
+            EV.note_exports([out, os.path.join(d, "no.png")], src, "vector")
+            EV.note_exports([out], os.path.join(d, "falta.json"), "graphics")
+            self.assertEqual(calls, [(out, src, "vector"), (out, None, "graphics")])
+            LX.record_export = lambda *a, **k: 1 / 0
+            EV.note_exports([out], src, "vector")          # un fallo no sube
+        finally:
+            LX.record_export = old
+
+
 if __name__ == "__main__":
     unittest.main()

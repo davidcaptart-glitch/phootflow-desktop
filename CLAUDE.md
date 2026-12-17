@@ -127,6 +127,8 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   y nombre o el motivo; `export(task, progress, cancelled)`); `plan` (una tarea por panel, nombres que nunca pisan,
   el mismo documento una vez) y `run` (en orden, progreso total, cancelar, un fallo no para lo demás), `summary`.
   Pruebas en `tests/test_shell_views.py` y `tests/test_export_visible.py`.
+  Lo exportado se cuenta a LIBRARY (P6): `export_visible.note_exports(archivos, origen, módulo)` →
+  `library.exports.record_export` (nunca falla); lo llaman `run`, Graphics, Vector, Studio, Edits y Fashion.
 - `shell_open.py` — la puerta única del Shell (sin Qt; `Shell.open_in(destino, ref, desde, volver, init=)` la llama):
   destino = entorno, «ws:<id>», «library» (`shell_wiring.show_library`) o None = su sitio (`library.link.open_target`
   / `entity_target`; sin catálogo, por la extensión con `place_of`); ref = ruta, id de LIBRARY, entidad o lista. Edits

@@ -3431,16 +3431,19 @@ class StudioView(QWidget):
             FX.configure(os.path.join(self.cfg_dir, "modelos"))
         out = os.path.join(self.folder, "Studio")
         quality = q.value()
+        import export_visible as EXV
 
         def job():
             for i, it in enumerate(targets):
                 self.export_progress.emit(i, len(targets), f"Exportando {it.name}…")
                 try:
-                    SE.export(it.path, it.settings, os.path.join(out, it.name + (".x2.jpg" if upscale > 1 else ".jpg")),
+                    dst = os.path.join(out, it.name + (".x2.jpg" if upscale > 1 else ".jpg"))
+                    SE.export(it.path, it.settings, dst,
                               quality, long_side, upscale,
                               (lambda k, n, i=i, it=it: self.export_progress.emit(
                                   i, len(targets), f"Ampliando {it.name}… {k * 100 // max(n, 1)} %")) if upscale > 1
                               else None)
+                    EXV.note_exports([dst], it.path, "studio")
                 except Exception as e:
                     self.export_progress.emit(i, len(targets), f"Error en {it.name}: {e}")
             self.export_progress.emit(len(targets), len(targets), f"Exportadas {len(targets)} en «Studio».")

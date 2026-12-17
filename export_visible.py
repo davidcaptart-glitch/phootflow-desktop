@@ -110,6 +110,19 @@ def plan(state: dict, exporters: dict, folder: str, opts: dict | None = None) ->
     return tasks
 
 
+def note_exports(files, derived_from=None, module: str = "") -> None:
+    """Cuenta a LIBRARY lo exportado (`library.exports.record_export`, P6): por referencia, «derivada de» su origen.
+    Nunca bloquea ni falla; lo que ya lee LIBRARY da el mismo id."""
+    try:
+        from library import exports as LX
+        src = derived_from if isinstance(derived_from, str) and os.path.isfile(derived_from) else None
+        for f in files or ():
+            if isinstance(f, str) and os.path.isfile(f):
+                LX.record_export(f, derived_from=src, module=module or "")
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def run(tasks: list[Task], exporters: dict, progress=None, cancelled=None) -> Result:
     """Ejecuta las tareas `ok` en orden. `progress(hechas, total, tarea, fracción_total)`; `cancelled()` → True
     para parar (entre tareas y, si el exportador la consulta, dentro de una). Lo que falla no para lo demás."""
@@ -147,6 +160,7 @@ def run(tasks: list[Task], exporters: dict, progress=None, cancelled=None) -> Re
             res.skipped += todo[k + 1:]
             break
         res.done.append((t, files))
+        note_exports(files, t.doc, t.env)
         sub(1.0)
     if progress is not None and not res.cancelled:
         progress(total, total, None, 1.0)
