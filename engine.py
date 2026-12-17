@@ -2460,6 +2460,14 @@ def write_report(photos: list[Photo], out_dir: str) -> str:
 
 
 ZIP_NAME = "Originales.zip"
+# ya comprimidos: deflate apenas les quita un 11 % (ARW de Sony, medido) y tarda 10 veces más -> sin comprimir.
+# XMP, JSON y lo demás (pequeño, texto), con deflate. Decisión de David (17-12-2026).
+ZIP_STORE_EXT = RAW_EXT | {".jpg", ".jpeg", ".jpe", ".jfif", ".png", ".webp", ".avif", ".heic", ".heif", ".hif"}
+
+
+def zip_compression(name: str) -> int:
+    """Cómo va cada archivo en «Originales.zip»: RAW y JPG/imágenes ya comprimidas sin comprimir, el resto deflate."""
+    return zipfile.ZIP_STORED if os.path.splitext(name)[1].lower() in ZIP_STORE_EXT else zipfile.ZIP_DEFLATED
 
 
 def originals_zip(out_dir: str, src_dir: str = "") -> str:
@@ -2487,8 +2495,8 @@ def original_files(ph: Photo) -> list[str]:
 
 
 def archive_originals(photos: list[Photo], out_dir: str, progress=None, src_dir: str = "") -> str:
-    """Guarda los originales de las fotos aprobadas (RAW, JPG gemelo y XMP) en un ZIP sin pérdida y lo verifica.
-    No toca los originales. Las descartadas no entran. De un ZIP anterior pasa al nuevo lo que ya no está en disco
+    """Guarda los originales de las fotos aprobadas (RAW, JPG gemelo y XMP) en un ZIP sin pérdida y lo verifica
+    (RAW y JPG sin comprimir, XMP con deflate: `zip_compression`). No toca los originales. Las descartadas no entran. De un ZIP anterior pasa al nuevo lo que ya no está en disco
     (p. ej. RAW quitados tras el ZIP), salvo lo de las fotos que ahora están descartadas."""
     os.makedirs(out_dir, exist_ok=True)
     path = originals_zip(out_dir, src_dir)
@@ -2508,14 +2516,16 @@ def archive_originals(photos: list[Photo], out_dir: str, progress=None, src_dir:
     tmp = path + ".tmp"
     with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED, compresslevel=6, allowZip64=True) as z:
         for i, p in enumerate(files):
-            z.write(p, os.path.basename(p))
+            z.write(p, os.path.basename(p), compress_type=zip_compression(p))
             manifest[os.path.basename(p)] = os.stat(p).st_mtime_ns
             if progress:
                 progress(i + 1, len(files))
         if carry:
             with zipfile.ZipFile(old_path) as old:
-                for info in carry:
-                    with old.open(info) as src, z.open(info, "w", force_zip64=True) as dst:
+                for info in carry:  # con la compresión de ahora (un ZIP antiguo venía todo en deflate)
+                    zi = zipfile.ZipInfo(info.filename, info.date_time)
+                    zi.compress_type, zi.external_attr = zip_compression(info.filename), info.external_attr
+                    with old.open(info) as src, z.open(zi, "w", force_zip64=True) as dst:
                         shutil.copyfileobj(src, dst, 1 << 20)
     with zipfile.ZipFile(tmp) as z:
         bad = z.testzip()
