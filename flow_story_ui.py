@@ -65,8 +65,16 @@ class StoryDialog(QDialog):
         self.fill.setChecked(bool(empty))
         self.fill.setEnabled(bool(empty))
         f.addRow("", self.fill)
+        import flow_extras as FX
+        self.ai = QCheckBox("Capítulos por momento (IA)")
+        self.ai.setEnabled(FX.moments_ready())
+        self.ai.setToolTip("Local, con la IA de escenas de Events: parte y nombra los capítulos por lo que se ve "
+                           "(ceremonia, cóctel, baile…) y abre cada uno con su foto más típica")
+        f.addRow("", self.ai)
         v.addLayout(f)
-        self.order.currentIndexChanged.connect(lambda _: self.gap.setEnabled(self.order.currentData() == "time"))
+        self.order.currentIndexChanged.connect(lambda _: (self.gap.setEnabled(self.order.currentData() == "time"),
+                                                          self.ai.setEnabled(FX.moments_ready() and
+                                                                             self.order.currentData() == "time")))
         bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         bb.button(QDialogButtonBox.Ok).setText("Maquetar")
         bb.accepted.connect(self.accept)
@@ -77,11 +85,15 @@ class StoryDialog(QDialog):
     def run(self) -> dict:
         doc = self.view.doc
         by = self.order.currentData()
+        size_of = self.view.cache.full_size if hasattr(self.view, "cache") else None
+        info = None
+        if self.ai.isChecked() and self.ai.isEnabled() and by == "time":
+            import flow_extras as FX
+            info = FX.analyze_moments(self.view, self.recs, size_of)
         self.result_info = ST.build(doc, self.recs, at=self.view.page, density=self.density.currentData(),
                                     heroes=self.heroes.value() / 100, by=by if by != "list" else "none",
                                     gap_min=self.gap.value(), chapter_pages=self.titles.isChecked(),
-                                    size_of=self.view.cache.full_size if hasattr(self.view, "cache") else None,
-                                    fill=self.fill.isChecked())
+                                    size_of=size_of, fill=self.fill.isChecked(), info=info or None)
         return self.result_info
 
 

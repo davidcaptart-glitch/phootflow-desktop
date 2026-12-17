@@ -158,6 +158,53 @@ class TestFlowEnginesUI(unittest.TestCase):
         self.assertEqual(self.FX.mark_seen(v, s, "f1"), 1)
         self.assertEqual(FNO.unread_count(v.doc), 0)
 
+    def _recs(self, n=8):
+        import flow_assets as FA
+        d = tempfile.mkdtemp()
+        recs = []
+        for k in range(n):
+            p = os.path.join(d, f"IMG_{k:03d}.jpg")
+            cv2.imwrite(p, np.full((200, 300, 3), 40 + 20 * k, np.uint8))
+            r = self.v.lib.add(FA.asset_record(p, "events", "photo"))
+            r["mtime"] = 1765000000 + (k if k < 4 else 180 + k) * 60      # dos momentos: pausa de 3 h
+            recs.append(r)
+        return recs
+
+    def test_timeline(self):
+        import flow_timeline as FTL
+        v = self.v
+        recs = self._recs()
+        v.refresh_library()
+        n0 = len(v.doc["pages"])
+        r = self.FX.build_timeline(v, recs, per_page=4, title="Boda")
+        self.assertEqual(r["moments"], 2)
+        self.assertEqual(len(v.doc["pages"]), n0 + 1)
+        self.assertEqual(v.page, r["pages"][0])
+        self.assertTrue(FTL.elements(v.doc, r["id"]))
+        self.assertGreater(self.FX.remove_timeline(v), 0)
+        self.assertEqual(len(v.doc["pages"]), n0)
+        v.undo()
+        self.assertEqual(len(v.doc["pages"]), n0 + 1)
+
+    def test_moments_in_thread(self):
+        class FakeAI:
+            def embed(self, rgb):
+                return np.array([float(rgb.mean()), 1.0, 0.5], np.float32)
+
+            def scores_from_embed(self, emb):
+                return {"ceremonia": 0.9} if emb[0] > emb[1] * 0.3 else {"fiesta": 0.9}
+        info = self.FX.analyze_moments(self.v, self._recs(4), ai=FakeAI())
+        self.assertEqual(len(info), 4)
+        self.assertTrue(all("emb" in x and "p" in x for x in info.values()))
+
+    def test_story_dialog_has_ai(self):
+        import flow_story_ui as SU
+        dlg = SU.StoryDialog(self.v, self._recs(2))
+        self.assertEqual(dlg.ai.text(), "Capítulos por momento (IA)")
+        self.assertEqual(dlg.ai.isEnabled(), self.FX.moments_ready())
+        dlg.order.setCurrentIndex(2)
+        self.assertFalse(dlg.ai.isEnabled())
+
 
 if __name__ == "__main__":
     unittest.main()

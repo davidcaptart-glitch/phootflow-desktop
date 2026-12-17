@@ -262,15 +262,18 @@ permiso), `check` lee en segundo plano y lo nuevo sale en el estado del document
 
 Pruebas: `tests/test_flow_extras.py`.
 
-## 12. Línea temporal visual (sin interfaz todavía)
+## 12. Línea temporal visual
 
 `flow_timeline.py`: `build(doc, recs, …)` dibuja la jornada como una línea con un hito por momento (capítulos de
 STORY por pausas de hora), su hora, su nombre y sus mejores fotos alternando arriba y abajo; elementos normales
 marcados `timeline` (y `timeline_page` en sus páginas) y agrupados por hito. En lienzo libre, una página que se
 alarga; en los demás, `per_page` hitos por página. `remove` la quita con solo sus páginas. Pruebas en
-`tests/test_flow_timeline.py`. Pendiente: arrastrar desde otro entorno (espera a la vista dividida del Shell).
+`tests/test_flow_timeline.py`. En la ventana (`flow_extras`): sección «Línea temporal» de Elementos (grupo Diseño)
+con las fotos elegidas en Fotos: título, pausa, momentos por página (no en lienzo libre), fotos por momento y
+«Momentos con la IA»; va detrás de la página actual y salta a ella. «Quitar línea temporal» quita la de la selección
+(o la última). Pendiente: arrastrar desde otro entorno (espera a la vista dividida del Shell).
 
-## 13. IA narrativa (sin interfaz todavía)
+## 13. IA narrativa
 
 `flow_moments.py`: qué momento del evento cuenta cada foto (`MOMENTS`: preparativos, detalles, ceremonia religiosa o
 civil, salida, pareja, familia y amigos, cóctel, banquete, discursos, tarta, primer baile, fiesta, niños, el lugar)
@@ -283,8 +286,10 @@ nombra («Ceremonia», «Cóctel»…; solo con media ≥ `NAME_MIN`, si no la h
 la hora; los nombres escritos mandan); `hero` elige la foto que abre cada capítulo y `boost` la pone sola en STORY;
 `diverse` escoge fotos distintas entre sí. `flow_story.build(…, info=)` y `flow_timeline.build(…, info=)` lo usan si
 se les pasa `info` (el resultado de `analyze`). Solo propone: lo que queda en el documento es texto y fotos normales.
-Enganche en la ventana: casilla «Capítulos por momento (IA)» en «Maquetar con fotos…» y en la línea temporal, con
-`analyze` en un hilo. Pruebas en `tests/test_flow_moments.py`.
+En la ventana: casilla «Capítulos por momento (IA)» en «Maquetar con fotos…» (solo con el orden por la hora) y
+«Momentos con la IA» en la línea temporal; `flow_extras.analyze_moments` corre `analyze` en un hilo con progreso y
+Cancelar (sin el modelo de CLIP de Events lo dice y sigue por la hora). Pruebas en `tests/test_flow_moments.py` y,
+de la ventana, en `tests/test_flow_engines_ui.py`.
 
 ## 14. Vídeo y tipografías (sin interfaz todavía)
 

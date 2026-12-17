@@ -28,9 +28,11 @@ import flow_toc as FTOC
 TOC_TITLE = "ÍNDICE Y TABLAS"
 SUGGEST_TITLE = "SUGERENCIAS DE COMPOSICIÓN"
 BASELINE_TITLE = "CUADRÍCULA BASE"
+TIMELINE_TITLE = "LÍNEA TEMPORAL"
 
 # título de sección → grupo de FlowMezcla (para `flow_layout.SECTION_GROUP`)
-GROUPS = {TOC_TITLE: "text", SUGGEST_TITLE: "design", BASELINE_TITLE: "text"}
+GROUPS = {TOC_TITLE: "text", SUGGEST_TITLE: "design", BASELINE_TITLE: "text",
+          TIMELINE_TITLE: "design"}
 
 
 def _ui():
@@ -68,6 +70,13 @@ def add_sections(v, lay) -> None:
     lay.addLayout(_grid(v, (
         ("Otras distribuciones…", "Para las fotos de esta página: distribuciones que recortan menos",
          lambda: suggest_dialog(v)),)))
+    lay.addSpacing(8)
+    lay.addWidget(label(TIMELINE_TITLE, "blockTitle"))
+    lay.addLayout(_grid(v, (
+        ("Línea temporal…", "La jornada como una línea con sus momentos, su hora y sus mejores fotos, con las fotos "
+                            "elegidas en Fotos", lambda: timeline_dialog(v)),
+        ("Quitar línea temporal", "La de la selección (o la última), con sus páginas si quedan vacías",
+         lambda: remove_timeline(v)))))
 
 
 def after_change(v) -> None:
@@ -561,3 +570,144 @@ def check_comments(v, on_found=None) -> bool:
             pass
     v._notify_task = F._Task(v, lambda: FNO.check(d, work), ok, lambda m: None)
     return True
+
+
+# ================================================================ momentos (IA local) y línea temporal
+def chosen_recs(v) -> list[dict]:
+    """Las fichas elegidas en la biblioteca (pestaña Fotos)."""
+    ids = [it.data(Qt.UserRole) for it in v.lib_list.selectedItems()]
+    return [v.lib.assets[i] for i in ids if i in v.lib.assets]
+
+
+def _size_of(v):
+    return v.cache.full_size if hasattr(v, "cache") else None
+
+
+def moments_ready() -> bool:
+    """¿Están los textos de los momentos? (el modelo de CLIP se busca al usarlo)."""
+    import flow_moments as FMO
+    return FMO.available()
+
+
+def analyze_moments(parent, recs: list[dict], size_of=None, ai=None) -> dict | None:
+    """`flow_moments.analyze` de las fotos en un hilo, con progreso y Cancelar. None si no hay modelo o se cancela."""
+    import threading
+    import flow_moments as FMO
+    import flow_story as FST
+    from PySide6.QtCore import QEventLoop, QTimer
+    from PySide6.QtWidgets import QProgressDialog
+    ai = ai or FMO.classifier()
+    if ai is None:
+        QMessageBox.information(parent, "Flow", "La IA de momentos necesita el modelo de escenas de Events (CLIP). "
+                                                "Se descarga desde Events; mientras, los capítulos van por la hora.")
+        return None
+    photos = FST.photo_info(recs, size_of)
+    if not photos:
+        return {}
+    state = {"n": 0, "done": False, "out": None, "err": None, "cancel": False}
+
+    def work():
+        try:
+            state["out"] = FMO.analyze(photos, ai, cache=FMO.default_cache(),
+                                       progress=lambda n, t: state.__setitem__("n", n),
+                                       cancel=lambda: state["cancel"])
+        except Exception as ex:      # noqa: BLE001 — se enseña tal cual
+            state["err"] = str(ex)
+        state["done"] = True
+    dlg = QProgressDialog("Reconociendo los momentos del evento…", "Cancelar", 0, len(photos), parent)
+    dlg.setMinimumDuration(300)
+    dlg.canceled.connect(lambda: state["done"] or state.__setitem__("cancel", True))   # cerrarla al acabar también lo emite
+    loop = QEventLoop()
+    timer = QTimer()
+    timer.setInterval(80)
+
+    def tick():
+        dlg.setValue(state["n"])
+        if state["done"]:
+            timer.stop()
+            loop.quit()
+    timer.timeout.connect(tick)
+    threading.Thread(target=work, daemon=True).start()
+    timer.start()
+    loop.exec()
+    dlg.close()
+    if state["err"]:
+        QMessageBox.warning(parent, "Flow", f"No se pudieron reconocer los momentos:\n{state['err']}")
+        return None
+    return None if state["cancel"] else state["out"]
+
+
+def build_timeline(v, recs: list[dict], info: dict | None = None, **kw) -> dict:
+    import flow_timeline as FTL
+    r = FTL.build(v.doc, recs, at=v.page, size_of=_size_of(v), info=info, **kw)
+    if r["pages"]:
+        v.commit("Línea temporal")
+        v.refresh_pages()
+        v.set_page(r["pages"][0])
+        refresh(v)
+    return r
+
+
+def timeline_dialog(v) -> dict | None:
+    from PySide6.QtWidgets import QSpinBox
+    if not v.doc:
+        return None
+    recs = chosen_recs(v)
+    if not any(r.get("kind") in ("photo", "image") for r in recs):
+        _info(v, "Elige primero las fotos en Fotos (biblioteca): la línea temporal sale de su hora.")
+        return None
+    dlg = QDialog(v)
+    dlg.setWindowTitle("Línea temporal")
+    f = QFormLayout(dlg)
+    title = QLineEdit(v.doc.get("name", ""))
+    gap = QSpinBox()
+    gap.setRange(5, 600)
+    gap.setValue(40)
+    gap.setSuffix(" min")
+    gap.setToolTip("Un momento nuevo cuando entre dos fotos seguidas pasa más de este tiempo")
+    per_page = QSpinBox()
+    per_page.setRange(1, 12)
+    per_page.setValue(5)
+    per_stop = QSpinBox()
+    per_stop.setRange(0, 6)
+    per_stop.setValue(2)
+    ai = QCheckBox("Momentos con la IA (ceremonia, cóctel, baile…)")
+    ai.setEnabled(moments_ready())
+    ai.setToolTip("Local, con la IA de escenas de Events: nombra y parte los momentos por lo que se ve"
+                  if moments_ready() else "Faltan los textos de los momentos de la IA")
+    f.addRow("Título", title)
+    f.addRow("Momento nuevo tras una pausa de", gap)
+    if v.doc.get("kind") != FM.CANVAS:
+        f.addRow("Momentos por página", per_page)
+    f.addRow("Fotos por momento", per_stop)
+    f.addRow("", ai)
+    bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+    bb.accepted.connect(dlg.accept)
+    bb.rejected.connect(dlg.reject)
+    f.addRow(bb)
+    if dlg.exec() != QDialog.Accepted:
+        return None
+    info = analyze_moments(v, recs, _size_of(v)) if ai.isChecked() else None
+    r = build_timeline(v, recs, info, gap_min=gap.value(), per_page=per_page.value(), per_stop=per_stop.value(),
+                       title=title.text().strip())
+    if not r["pages"]:
+        _info(v, "Las fotos elegidas no tienen hora de la toma.")
+    return r
+
+
+def remove_timeline(v, tid: str | None = None) -> int:
+    import flow_timeline as FTL
+    if not v.doc:
+        return 0
+    if not tid:
+        sel = [e.get("timeline") for e in v.canvas.selected() if e.get("timeline")]
+        ids = [e.get("timeline") for pg in v.doc["pages"] for e in pg["elements"] if e.get("timeline")]
+        tid = (sel or ids[-1:] or [None])[0]
+    if not tid:
+        _info(v, "El documento no tiene línea temporal.")
+        return 0
+    n = FTL.remove(v.doc, tid)
+    v.page = min(v.page, len(v.doc["pages"]) - 1)
+    v.canvas.sel = []
+    _done(v, "Quitar línea temporal", pages=True)
+    return n
