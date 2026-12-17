@@ -567,12 +567,12 @@ Resumen:
   imágenes colocadas, capas) una sola vez por contenido; TIFF/PSD sin autoguardados (solo guardados, hitos y
   check-ins); los RAW nunca se copian.
 - **Con el PDM**: la reserva es **del archivo entero** (CO-25, decisión de David): una persona edita a la vez, en la
-  rama que quiera, y el check-in crea la versión en esa rama; autoguardados locales y privados, al Workspace solo check-ins y lo que se
-  publique (CO-26); regla 0: versiones en el equipo o en el almacenamiento del cliente, metadatos en la nube.
+  rama que quiera, y el check-in crea la versión en esa rama; autoguardados y acciones locales y privados; cada check-in sube su versión y,
+  solas, todas las ramas con nombre con sus versiones e hitos (CO-36); regla 0: versiones en el equipo o en el almacenamiento del cliente, metadatos en la nube.
 - **Interfaz común**: panel «Historial y versiones» del Shell (acciones `shell.history.*`); la maqueta, de la sesión
   de diseño.
 
-**Cambio de enfoque (David, 17/12/2026; aprobado, CO-29…CO-35 = D-127…D-133):** «en el historial creo que es más
+**Cambio de enfoque (David, 17/12/2026; aprobado, CO-29…CO-36 = D-127…D-134):** «en el historial creo que es más
 importante no los momentos de guardado si no las acciones que has ido realizando». Detalle en §11 de la
 especificación.
 - **Lo que se ve es la acción**: la línea de tiempo enseña acciones con nombre («Mover capa», «Aplicar preset Boda»),
@@ -588,6 +588,10 @@ especificación.
   nombre de cada acción. Mismos 250 MB por archivo y 5 GB / 3 %. La lista de acciones es privada (CO-34).
 - **Rehacer que no se pierde** (CO-35, a petición de David: «aunque deshagas puedes volver hacia adelante también,
   por si te has equivocado»): rehacer siempre, también tras reabrir; deshacer y hacer algo nuevo guarda lo deshecho
-  como rama automática («Alternativa n»), local y privada, sin reserva extra. Solo sus deltas cuentan en los 250 MB.
+  como rama automática («Alternativa n»), privada mientras no tenga nombre, sin reserva extra. Solo sus deltas cuentan en los 250 MB.
   Sin tocar, se archiva y se limpia a los 30 días (raster 7); con nombre, hito o compartida, queda protegida.
+- **Qué ve el equipo** (CO-36; David: «pero el equipo debería poder ver las ramas y las versiones», «Sí, al hacer
+  check-in»): versiones de cada check-in, todas las ramas con nombre y sus versiones (aparecen solas al hacer check-in,
+  sin publicarlas una a una), hitos, lo aprobado y la reserva. Privado: cada acción, los autoguardados y las ramas
+  automáticas sin nombre. Sustituye el «lo que se publique» de D-100 y D-132.
 

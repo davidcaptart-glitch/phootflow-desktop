@@ -140,6 +140,7 @@ sustituida). Las decisiones anteriores siguen en el documento de cada módulo (`
 | D-131 | CO-33 · Ctrl+S como marca pequeña en la línea; los autoguardados, ocultos (`PhootFlow Capture Live/docs/16_PDM_HISTORY_AND_BRANCHES.md` §11) | Aprobada 17/12/2026 |
 | D-132 | CO-34 · La lista de acciones es privada; al Workspace solo versiones, hitos y ramas publicadas. **Extiende D-100** (`PhootFlow Capture Live/docs/16_PDM_HISTORY_AND_BRANCHES.md` §11) | Aprobada 17/12/2026 |
 | D-133 | CO-35 · Rehacer siempre (también tras reabrir); deshacer y hacer algo nuevo guarda lo deshecho como rama automática local y privada, sin reserva extra (D-99); sin tocar, se archiva y limpia a los 30 días (raster 7) (`PhootFlow Capture Live/docs/16_PDM_HISTORY_AND_BRANCHES.md` §11) | Aprobada 17/12/2026 |
+| D-134 | CO-36 · El equipo del Workspace ve las versiones (cada check-in), todas las ramas con nombre y sus versiones (solas, al hacer check-in, sin publicarlas una a una), los hitos, lo aprobado y la reserva; privado: cada acción, los autoguardados y las ramas automáticas sin nombre. **Modifica D-100 y D-132** (ya no hay «lo que se publique») (`PhootFlow Capture Live/docs/16_PDM_HISTORY_AND_BRANCHES.md` §11.9) | Aprobada 17/12/2026 |
 
 Las D-13…D-21 salen de la auditoría de COLLABORATION (`docs/PHOOTFLOW_COLLABORATION_ARCHITECTURE.md` §13), donde
 está el contexto y las alternativas.
@@ -166,6 +167,9 @@ y `16_COLLABORATION_DECISIONS.md`. D-96 (CO-22) quedó en 250 MB por archivo; D-
 Las D-71…D-84 son las decisiones de LICENCIAS WEB (`docs/licencias_web.md` §11) y las D-85…D-94, ER-01…ER-10 del
 REGISTRO DE ERRORES (`docs/registro_errores.md` §11); todas aprobadas por David el 17/12/2026. ER-11 (plan gratuito
 de Supabase y cuándo pagar) es la misma decisión que D-70.
+
+La D-134 (CO-36) es la precisión de David del 17/12/2026: «pero el equipo debería poder ver las ramas y las
+versiones» y «Sí, al hacer check-in».
 
 Las D-127…D-133 son CO-29…CO-35 de COLLABORATION (historial por acciones), aprobadas por David el 17/12/2026:
 CO-29…CO-32 «Sí, apruébalo», CO-33 «si, y además también aunque deshagas puedes volver hacia adelante también, por
