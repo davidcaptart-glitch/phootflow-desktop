@@ -1,0 +1,694 @@
+"""Bienvenida al abrir PhootFlow (lienzo «Estilo común», página Bienvenida): las tres pantallas aprobadas, y cada
+usuario elige la suya (queda en QSettings, `shell_welcome.STYLE_KEY`).
+
+- A «Tarjetas»: «¿Qué quieres hacer hoy?» con 3×3 tarjetas, «Continuar donde lo dejaste» y a la derecha Abrir
+  carpeta / archivo, tus perfiles de trabajo y Academy.
+- B «Lista»: pestaña de inicio compacta, todo en listas (Empezar, Recientes, Perfiles, Academy).
+- C «Buscar»: «¿Qué vamos a hacer?» con un buscador que propone opciones, espacios, perfiles y tutoriales; chips de
+  intención y una zona para soltar una carpeta o un archivo.
+
+Solo interfaz: cada elección sale por la señal `act(tipo, dato)` y la resuelve `shell_wiring.welcome_act` por las
+puertas de siempre (`Shell.switch`, `open_folder`, `open_in`…). Los datos, de `shell_welcome`."""
+from __future__ import annotations
+
+import os
+import time
+
+from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtGui import QColor, QImageReader, QLinearGradient, QPainter, QPainterPath, QPixmap
+from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
+                               QPushButton, QScrollArea, QSizePolicy, QStackedWidget, QVBoxLayout,
+                               QWidget)
+
+import shell_welcome as W
+import theme as T
+
+QSS = f"""
+QWidget#welcome {{ background: {T.CHROME}; }}
+QWidget#welcome QLabel {{ background: transparent; }}
+QLabel#wcH1 {{ color: {T.TEXT_STRONG}; font-size: 20pt; font-weight: 700; }}
+QLabel#wcLead {{ color: {T.TEXT}; font-size: 10pt; }}
+QLabel#wcSection {{ color: {T.MUTED}; font-size: 8pt; font-weight: 700; letter-spacing: 1px; }}
+QLabel#wcMuted {{ color: {T.MUTED}; font-size: 9pt; }}
+QLabel#wcFaint {{ color: {T.FAINT}; font-size: 8.5pt; }}
+QFrame#wcCard {{ background: {T.SURFACE}; border: 1px solid {T.LINE}; border-radius: 8px; }}
+QFrame#wcCard:hover {{ border-color: {T.ACCENT}; background: #1a0d1a; }}
+QFrame#wcCard[locked="true"]:hover {{ border-color: {T.LINE}; background: {T.SURFACE}; }}
+QFrame#wcCard QLabel#wcTitle {{ color: {T.TEXT_STRONG}; font-size: 11.5pt; font-weight: 700; }}
+QFrame#wcCard[locked="true"] QLabel#wcTitle {{ color: {T.MUTED}; }}
+QFrame#wcCard QLabel#wcText {{ color: {T.TEXT}; font-size: 9.5pt; }}
+QFrame#wcCard[locked="true"] QLabel#wcText {{ color: {T.FAINT}; }}
+QFrame#wcCard QLabel#wcWhere {{ color: {T.FAINT}; font-size: 8.5pt; }}
+QLabel#wcNew {{ background: #3a0a24; color: {T.ACCENT_HOVER}; border-radius: 6px; padding: 1px 6px;
+               font-size: 7.5pt; font-weight: 700; }}
+QFrame#wcRow {{ background: {T.SURFACE}; border: 1px solid {T.LINE}; border-radius: 6px; }}
+QFrame#wcRow:hover {{ border-color: {T.ACCENT}; }}
+QFrame#wcRow QLabel#wcTitle {{ color: {T.TEXT_STRONG}; font-weight: 600; }}
+QFrame#wcRow QLabel#wcSub {{ color: {T.MUTED}; font-size: 8.5pt; }}
+QFrame#wcLine {{ background: transparent; border: none; border-radius: 6px; }}
+QFrame#wcLine:hover {{ background: {T.SURFACE_2}; }}
+QFrame#wcLine QLabel#wcTitle {{ color: {T.TEXT_STRONG}; }}
+QFrame#wcLine[locked="true"] QLabel#wcTitle {{ color: {T.MUTED}; }}
+QFrame#wcLine QLabel#wcSub {{ color: {T.MUTED}; font-size: 8.5pt; }}
+QFrame#wcRecent {{ background: transparent; border: none; }}
+QFrame#wcRecent QLabel#wcTitle {{ color: {T.TEXT_STRONG}; font-weight: 600; }}
+QFrame#wcRecent QLabel#wcSub {{ color: {T.MUTED}; font-size: 8.5pt; }}
+QWidget#wcSide {{ background: {T.SURFACE}; border-left: 1px solid {T.LINE}; }}
+QPushButton#wcOpen {{ background: {T.SURFACE_2}; border: 1px solid {T.LINE}; border-radius: 6px; color: {T.TEXT_STRONG};
+                      padding: 9px 14px; text-align: left; font-weight: 600; }}
+QPushButton#wcOpen:hover {{ border-color: {T.ACCENT}; }}
+QPushButton#wcLink {{ background: transparent; border: none; color: {T.ACCENT_HOVER}; }}
+QPushButton#wcLink:hover {{ text-decoration: underline; }}
+QPushButton#wcStyle {{ background: transparent; border: none; color: {T.MUTED}; padding: 4px 10px; border-radius: 5px; }}
+QPushButton#wcStyle:checked {{ background: {T.SURFACE_3}; color: {T.TEXT_STRONG}; }}
+QFrame#wcStyles {{ background: {T.SURFACE}; border: 1px solid {T.LINE}; border-radius: 7px; }}
+QLineEdit#wcSearch {{ background: {T.SURFACE}; border: 1px solid {T.LINE}; border-radius: 10px; color: {T.TEXT_STRONG};
+                      font-size: 13pt; padding: 12px 16px; }}
+QLineEdit#wcSearch:focus {{ border-color: {T.ACCENT}; }}
+QPushButton#wcChip {{ background: {T.SURFACE}; border: 1px solid {T.LINE}; border-radius: 14px; color: {T.TEXT};
+                      padding: 5px 12px; }}
+QPushButton#wcChip:hover {{ border-color: {T.ACCENT}; color: {T.TEXT_STRONG}; }}
+QPushButton#wcChip:disabled {{ color: {T.FAINT}; }}
+QFrame#wcDrop {{ background: {T.SURFACE}; border: 1px dashed #3a4258; border-radius: 10px; }}
+QFrame#wcDrop[hot="true"] {{ border-color: {T.ACCENT}; background: #1a0d1a; }}
+QWidget#welcome QScrollArea {{ background: transparent; border: none; }}
+QWidget#welcome QScrollArea > QWidget > QWidget {{ background: transparent; }}
+QCheckBox#wcNever {{ color: {T.TEXT}; }}
+"""
+
+
+# ------------------------------------------------------------------ iconos
+def _rounded(pm: QPixmap, r: float) -> QPixmap:
+    out = QPixmap(pm.size())
+    out.setDevicePixelRatio(pm.devicePixelRatio())
+    out.fill(Qt.transparent)
+    p = QPainter(out)
+    p.setRenderHint(QPainter.Antialiasing)
+    path = QPainterPath()
+    w, h = pm.width() / pm.devicePixelRatio(), pm.height() / pm.devicePixelRatio()
+    path.addRoundedRect(0, 0, w, h, r, r)
+    p.setClipPath(path)
+    p.drawPixmap(0, 0, pm)
+    p.end()
+    return out
+
+
+def icon_pixmap(name: str, size: int = 28, dim: bool = False) -> QPixmap:
+    """Logo de un módulo («events»), de un espacio («ws:tattoo»), Academy o «print» (producción)."""
+    try:
+        import brand_icons as BI
+        if name in BI.GRADIENT:
+            return BI.pixmap(name, size, muted=dim)
+        if name.startswith("ws:"):
+            import shell_spaces as SS
+            import workspaces.registry as R
+            w = R.get(name)
+            if w is not None:
+                return SS.badge(w, size, dim=dim)
+    except Exception:
+        pass
+    dpr = 2.0
+    pm = QPixmap(int(size * dpr), int(size * dpr))
+    pm.setDevicePixelRatio(dpr)
+    pm.fill(Qt.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.Antialiasing)
+    g = QLinearGradient(0, 0, size, size)
+    a, b = (("#3A4258", "#5A6278") if dim else (T.ACCENT, T.VIOLET))
+    g.setColorAt(0, QColor(a))
+    g.setColorAt(1, QColor(b))
+    p.setBrush(g)
+    p.setPen(Qt.NoPen)
+    p.drawRoundedRect(0, 0, size, size, size * 0.28, size * 0.28)
+    import icons as I
+    glyph = {"print": "export", "academy": "academy"}.get(name, "star")
+    ic = I.icon(glyph, int(size * 0.62), color="#ffffff")
+    k = int(size * 0.62)
+    p.drawPixmap(int((size - k) / 2), int((size - k) / 2), ic.pixmap(QSize(k, k)))
+    p.end()
+    return pm
+
+
+def _label(text: str, name: str, wrap: bool = False) -> QLabel:
+    lb = QLabel(text)
+    lb.setObjectName(name)
+    lb.setWordWrap(wrap)
+    return lb
+
+
+def _pic(name: str, size: int, dim: bool = False) -> QLabel:
+    lb = QLabel()
+    lb.setPixmap(icon_pixmap(name, size, dim))
+    lb.setFixedSize(size, size)
+    return lb
+
+
+class _Click(QFrame):
+    """Un marco que se pulsa entero (tarjeta, fila)."""
+    clicked = Signal()
+
+    def __init__(self, name: str, locked: bool = False, parent=None):
+        super().__init__(parent)
+        self.setObjectName(name)
+        self.setProperty("locked", locked)
+        self.setCursor(Qt.PointingHandCursor)
+
+    def mouseReleaseEvent(self, e):
+        if e.button() == Qt.LeftButton and self.rect().contains(e.position().toPoint()):
+            self.clicked.emit()
+        super().mouseReleaseEvent(e)
+
+
+# ------------------------------------------------------------------ la pantalla
+class WelcomeScreen(QWidget):
+    """La bienvenida. `data()` la rellena; `act(tipo, dato)`: intent/recent/profile/tutorial/folder/file/spaces/
+    library/drop/style/never."""
+    act = Signal(str, object)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setObjectName("welcome")
+        self.setAttribute(Qt.WA_StyledBackground, True)
+        self.setStyleSheet(QSS)
+        self.setAcceptDrops(True)
+        self.ent = None
+        self.name = ""
+        self.recents: list[W.Recent] = []
+        self.profiles: list[dict] = []
+        self.tutorials: list[dict] = []
+        self.spaces: list = []
+        self.style = W.DEFAULT_STYLE
+        self.never = False
+        root = QVBoxLayout(self)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(0)
+        self.pages = QStackedWidget()
+        root.addWidget(self.pages, 1)
+        self.page = {}
+
+    # -------------------------------------------------------- datos
+    def set_data(self, ent=None, name: str = "", recents=(), profiles=(), tutorials=(), spaces=(),
+                 style: str = W.DEFAULT_STYLE, never: bool = False) -> None:
+        self.ent, self.name = ent, name
+        self.recents, self.profiles = list(recents), list(profiles)
+        self.tutorials, self.spaces = list(tutorials), list(spaces)
+        self.never = never
+        self.style = W.style_of(style)
+        self.rebuild()
+
+    def set_style(self, style: str) -> None:
+        style = W.style_of(style)
+        if style != self.style:
+            self.style = style
+            self.act.emit("style", style)
+            self.rebuild()
+
+    def rebuild(self) -> None:
+        old = self.pages.currentWidget()
+        build = {"cards": self._build_cards, "list": self._build_list, "search": self._build_search}[self.style]
+        page = build()
+        self.pages.addWidget(page)
+        self.pages.setCurrentWidget(page)
+        if old is not None:
+            self.pages.removeWidget(old)
+            old.deleteLater()
+        self.page = {"style": self.style, "widget": page}
+
+    # -------------------------------------------------------- piezas comunes
+    def _state(self, it: W.Intent) -> tuple[str, str]:
+        return W.availability(it, self.ent)
+
+    def _style_bar(self) -> QFrame:
+        box = QFrame()
+        box.setObjectName("wcStyles")
+        h = QHBoxLayout(box)
+        h.setContentsMargins(3, 3, 3, 3)
+        h.setSpacing(2)
+        grp = QButtonGroup(box)
+        self.style_btn = {}
+        for key, text, tip in W.STYLES:
+            b = QPushButton(text)
+            b.setObjectName("wcStyle")
+            b.setCheckable(True)
+            b.setChecked(key == self.style)
+            b.setToolTip(tip + "\nQueda como tu bienvenida.")
+            b.setCursor(Qt.PointingHandCursor)
+            b.clicked.connect(lambda _=False, k=key: self.set_style(k))
+            grp.addButton(b)
+            h.addWidget(b)
+            self.style_btn[key] = b
+        return box
+
+    def _footer(self) -> QWidget:
+        w = QWidget()
+        h = QHBoxLayout(w)
+        h.setContentsMargins(0, 6, 0, 0)
+        self.never_box = QCheckBox("No volver a mostrar al abrir")
+        self.never_box.setObjectName("wcNever")
+        self.never_box.setChecked(self.never)
+        self.never_box.toggled.connect(self._never)
+        h.addWidget(self.never_box)
+        h.addWidget(_label("· se cambia en ⚙ › Pantalla al abrir PhootFlow", "wcFaint"))
+        h.addStretch(1)
+        h.addWidget(_label("🔒  Lo que tu licencia no incluye sale con candado", "wcMuted"))
+        return w
+
+    def _never(self, on: bool) -> None:
+        self.never = on
+        self.act.emit("never", on)
+
+    def _head(self, title: str, lead: str) -> QWidget:
+        w = QWidget()
+        g = QGridLayout(w)
+        g.setContentsMargins(0, 0, 0, 0)
+        g.setVerticalSpacing(4)
+        g.addWidget(_label(title, "wcH1"), 0, 0)
+        g.addWidget(_label(lead, "wcLead", True), 1, 0)
+        g.addWidget(self._style_bar(), 0, 1, Qt.AlignRight | Qt.AlignTop)
+        g.setColumnStretch(0, 1)
+        return w
+
+    def _greeting(self, q: str) -> str:
+        return f"Hola, {self.name}. {q}" if self.name else q
+
+    def _intent_card(self, it: W.Intent) -> QFrame:
+        st, why = self._state(it)
+        locked = st == "lock"
+        c = _Click("wcCard", locked)
+        c.setMinimumHeight(150)
+        c.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        v = QVBoxLayout(c)
+        v.setContentsMargins(16, 14, 16, 12)
+        v.setSpacing(6)
+        top = QHBoxLayout()
+        top.addWidget(_pic(it.icon, 28, locked))
+        top.addStretch(1)
+        if locked:
+            top.addWidget(_label("🔒  No incluido", "wcFaint"))
+        elif st == "soon":
+            top.addWidget(_label("NUEVO", "wcNew"))
+        v.addLayout(top)
+        v.addWidget(_label(it.title, "wcTitle"))
+        v.addWidget(_label(it.text, "wcText", True))
+        v.addStretch(1)
+        v.addWidget(_label("→ " + it.where, "wcWhere"))
+        c.setToolTip(why or it.text)
+        c.clicked.connect(lambda i=it.id: self.act.emit("intent", i))
+        c.pf_intent = it.id
+        return c
+
+    def _profile_row(self, p: dict) -> QFrame:
+        r = _Click("wcRow")
+        h = QHBoxLayout(r)
+        h.setContentsMargins(10, 8, 10, 8)
+        h.setSpacing(10)
+        h.addWidget(_pic(W._profile_icon(p), 22))
+        col = QVBoxLayout()
+        col.setSpacing(1)
+        col.addWidget(_label(p.get("name", ""), "wcTitle"))
+        col.addWidget(_label(p.get("desc", "") or p.get("category", ""), "wcSub"))
+        h.addLayout(col, 1)
+        r.setToolTip("Elige la carpeta y se abre con este perfil")
+        r.clicked.connect(lambda pid=p.get("id", ""): self.act.emit("profile", pid))
+        return r
+
+    def _tutorial_row(self, t: dict) -> QFrame:
+        r = _Click("wcLine")
+        h = QHBoxLayout(r)
+        h.setContentsMargins(4, 4, 4, 4)
+        h.setSpacing(10)
+        env = (t.get("envs") or ["academy"])[0]
+        h.addWidget(_pic(env if env else "academy", 26))
+        h.addWidget(_label(t.get("title", ""), "wcTitle", True), 1)
+        r.clicked.connect(lambda tid=t.get("id", ""): self.act.emit("tutorial", tid))
+        return r
+
+    def _open_buttons(self, v: QVBoxLayout, primary: bool = True) -> None:
+        import icons as I
+        b = QPushButton("  Abrir carpeta…")
+        b.setObjectName("primary" if primary else "wcOpen")
+        b.setIcon(I.icon("folder", 16, color="#ffffff" if primary else None))
+        b.setMinimumHeight(38)
+        b.setToolTip("PhootFlow recomienda dónde trabajarla (Ctrl+O)")
+        b.clicked.connect(lambda: self.act.emit("folder", None))
+        v.addWidget(b)
+        self.b_folder = b
+        f = QPushButton("  Abrir un archivo…")
+        f.setObjectName("wcOpen")
+        f.setIcon(I.icon("open", 16))
+        f.setMinimumHeight(38)
+        f.clicked.connect(lambda: self.act.emit("file", None))
+        v.addWidget(f)
+        self.b_file = f
+
+    def _recent_tile(self, r: W.Recent, now: float) -> QFrame:
+        c = _Click("wcRecent")
+        c.setFixedWidth(178)
+        v = QVBoxLayout(c)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.setSpacing(4)
+        img = QLabel()
+        img.setFixedSize(178, 84)
+        img.setPixmap(self._thumb(r, 178, 84))
+        v.addWidget(img)
+        v.addWidget(_label(r.name, "wcTitle"))
+        sub = r.sub + (" · " + W.when_text(r.when, now) if r.when else "")
+        v.addWidget(_label(sub, "wcSub"))
+        c.setToolTip(r.path)
+        c.clicked.connect(lambda x=r: self.act.emit("recent", x))
+        return c
+
+    def _thumb(self, r: W.Recent, w: int, h: int) -> QPixmap:
+        """Miniatura de la imagen si es una; si no, el color del módulo con su logo en la esquina."""
+        dpr = 2.0
+        pm = QPixmap(int(w * dpr), int(h * dpr))
+        pm.setDevicePixelRatio(dpr)
+        p = QPainter(pm)
+        p.setRenderHint(QPainter.Antialiasing)
+        base = None
+        if r.path and os.path.splitext(r.path)[1].lower() in (".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif",
+                                                                    ".tiff"):
+            rd = QImageReader(r.path)
+            rd.setAutoTransform(True)
+            sz = rd.size()
+            if sz.isValid() and sz.width() > 0:
+                k = max(w * dpr / sz.width(), h * dpr / sz.height())
+                rd.setScaledSize(QSize(max(1, int(sz.width() * k)), max(1, int(sz.height() * k))))
+                img = rd.read()
+                if not img.isNull():
+                    base = QPixmap.fromImage(img)
+        if base is not None:
+            p.drawPixmap(int((w - base.width() / dpr) / 2), int((h - base.height() / dpr) / 2),
+                         base.width() / dpr, base.height() / dpr, base)
+        else:
+            try:
+                import brand_icons as BI
+                mod = r.icon if r.icon in BI.GRADIENT else "events"
+                a, b = BI.GRADIENT[mod]
+            except Exception:
+                a, b = T.ACCENT, T.VIOLET
+            g = QLinearGradient(0, 0, w, h)
+            g.setColorAt(0, QColor(b).darker(160))
+            g.setColorAt(1, QColor(a).darker(260))
+            p.fillRect(0, 0, w, h, g)
+        p.drawPixmap(8, 8, icon_pixmap(r.icon, 20))
+        p.end()
+        return _rounded(pm, 6)
+
+    def _section(self, text: str) -> QLabel:
+        return _label(text.upper(), "wcSection")
+
+    # -------------------------------------------------------- A · tarjetas
+    def _build_cards(self) -> QWidget:
+        page = QWidget()
+        h = QHBoxLayout(page)
+        h.setContentsMargins(0, 0, 0, 0)
+        h.setSpacing(0)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        body = QWidget()
+        v = QVBoxLayout(body)
+        v.setContentsMargins(30, 24, 30, 16)
+        v.setSpacing(14)
+        v.addWidget(self._head(self._greeting("¿Qué quieres hacer hoy?"),
+                               "Elige y PhootFlow abre el módulo o el espacio preparado para ello. "
+                               "Siempre puedes cambiar desde el carril."))
+        grid = QGridLayout()
+        grid.setSpacing(14)
+        self.cards = {}
+        for n, it in enumerate(W.INTENTS):
+            c = self._intent_card(it)
+            grid.addWidget(c, n // 3, n % 3)
+            self.cards[it.id] = c
+        v.addLayout(grid)
+        if self.recents:
+            row = QHBoxLayout()
+            row.addWidget(self._section("Continuar donde lo dejaste"))
+            row.addStretch(1)
+            more = QPushButton("Ver todo en Library ›")
+            more.setObjectName("wcLink")
+            more.setCursor(Qt.PointingHandCursor)
+            more.clicked.connect(lambda: self.act.emit("library", None))
+            row.addWidget(more)
+            v.addLayout(row)
+            tiles = QHBoxLayout()
+            tiles.setSpacing(16)
+            now = time.time()
+            for r in self.recents[:5]:
+                tiles.addWidget(self._recent_tile(r, now))
+            tiles.addStretch(1)
+            v.addLayout(tiles)
+        v.addStretch(1)
+        v.addWidget(self._footer())
+        scroll.setWidget(body)
+        h.addWidget(scroll, 1)
+        side = QWidget()
+        side.setObjectName("wcSide")
+        side.setAttribute(Qt.WA_StyledBackground, True)
+        side.setFixedWidth(300)
+        s = QVBoxLayout(side)
+        s.setContentsMargins(18, 24, 18, 18)
+        s.setSpacing(10)
+        s.addWidget(self._section("Empezar desde"))
+        self._open_buttons(s)
+        s.addWidget(_label("Al abrir una carpeta, PhootFlow recomienda dónde trabajarla (sus archivos, el nombre, "
+                           "tus reglas).", "wcMuted", True))
+        if self.profiles:
+            s.addSpacing(6)
+            s.addWidget(self._section("Tus perfiles de trabajo"))
+            for p in self.profiles[:3]:
+                s.addWidget(self._profile_row(p))
+        if self.tutorials:
+            s.addSpacing(6)
+            s.addWidget(self._section("Aprende con Academy"))
+            for t in self.tutorials[:3]:
+                s.addWidget(self._tutorial_row(t))
+        s.addStretch(1)
+        h.addWidget(side)
+        return page
+
+    # -------------------------------------------------------- B · lista
+    def _line(self, icon: str, title: str, sub: str, kind: str, data, locked: bool = False, tip: str = "") -> QFrame:
+        r = _Click("wcLine", locked)
+        h = QHBoxLayout(r)
+        h.setContentsMargins(8, 6, 8, 6)
+        h.setSpacing(10)
+        h.addWidget(_pic(icon, 22, locked))
+        h.addWidget(_label(title, "wcTitle"))
+        h.addStretch(1)
+        h.addWidget(_label(("🔒  " if locked else "") + sub, "wcSub"))
+        if tip:
+            r.setToolTip(tip)
+        r.clicked.connect(lambda: self.act.emit(kind, data))
+        return r
+
+    def _build_list(self) -> QWidget:
+        page = QWidget()
+        outer = QVBoxLayout(page)
+        outer.setContentsMargins(0, 0, 0, 0)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        body = QWidget()
+        v = QVBoxLayout(body)
+        v.setContentsMargins(60, 30, 60, 16)
+        v.setSpacing(12)
+        v.addWidget(self._head("PhootFlow", self._greeting("¿Qué quieres hacer?") if self.name else
+                               "Empieza algo nuevo o sigue con lo de antes."))
+        cols = QHBoxLayout()
+        cols.setSpacing(40)
+        left = QVBoxLayout()
+        left.setSpacing(2)
+        left.addWidget(self._section("Empezar"))
+        self.lines = {}
+        for it in W.INTENTS:
+            st, why = self._state(it)
+            ln = self._line(it.icon, it.title, "Próximamente" if st == "soon" else it.where, "intent", it.id,
+                            st == "lock", why or it.text)
+            left.addWidget(ln)
+            self.lines[it.id] = ln
+        left.addSpacing(12)
+        btns = QHBoxLayout()
+        bx = QVBoxLayout()
+        self._open_buttons(bx, primary=False)
+        btns.addLayout(bx)
+        left.addLayout(btns)
+        sp = QPushButton("Ver todos los espacios ›")
+        sp.setObjectName("wcLink")
+        sp.setCursor(Qt.PointingHandCursor)
+        sp.clicked.connect(lambda: self.act.emit("spaces", None))
+        left.addWidget(sp, 0, Qt.AlignLeft)
+        left.addStretch(1)
+        cols.addLayout(left, 5)
+        right = QVBoxLayout()
+        right.setSpacing(2)
+        now = time.time()
+        right.addWidget(self._section("Recientes"))
+        if not self.recents:
+            right.addWidget(_label("Aún nada: lo que abras saldrá aquí.", "wcMuted"))
+        for r in self.recents:
+            right.addWidget(self._line(r.icon, r.name, r.sub + (" · " + W.when_text(r.when, now) if r.when else ""),
+                                       "recent", r, tip=r.path))
+        if self.profiles:
+            right.addSpacing(12)
+            right.addWidget(self._section("Perfiles de trabajo"))
+            for p in self.profiles[:4]:
+                right.addWidget(self._line(W._profile_icon(p), p.get("name", ""), p.get("desc", "")[:48], "profile",
+                                           p.get("id", "")))
+        if self.tutorials:
+            right.addSpacing(12)
+            right.addWidget(self._section("Recorridos de Academy"))
+            for t in self.tutorials[:3]:
+                mins = t.get("minutes")
+                right.addWidget(self._line("academy", t.get("title", ""), f"{mins} min" if mins else "", "tutorial",
+                                           t.get("id", "")))
+        right.addStretch(1)
+        cols.addLayout(right, 6)
+        v.addLayout(cols)
+        v.addStretch(1)
+        v.addWidget(self._footer())
+        scroll.setWidget(body)
+        outer.addWidget(scroll)
+        return page
+
+    # -------------------------------------------------------- C · buscar
+    def _build_search(self) -> QWidget:
+        page = QWidget()
+        outer = QVBoxLayout(page)
+        outer.setContentsMargins(0, 0, 0, 0)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        body = QWidget()
+        v = QVBoxLayout(body)
+        v.setContentsMargins(30, 24, 30, 16)
+        v.setSpacing(12)
+        top = QHBoxLayout()
+        top.addStretch(1)
+        top.addWidget(self._style_bar())
+        v.addLayout(top)
+        mid = QVBoxLayout()
+        mid.setSpacing(12)
+        h1 = _label(self._greeting("¿Qué vamos a hacer?"), "wcH1")
+        h1.setAlignment(Qt.AlignCenter)
+        mid.addWidget(h1)
+        lead = _label("Escríbelo como se lo dirías a alguien, o suelta aquí una carpeta o un archivo.", "wcLead")
+        lead.setAlignment(Qt.AlignCenter)
+        mid.addWidget(lead)
+        self.search = QLineEdit()
+        self.search.setObjectName("wcSearch")
+        self.search.setPlaceholderText("Un tatuaje para un antebrazo, las fotos de una boda, un post…")
+        self.search.textChanged.connect(self._fill_hits)
+        self.search.returnPressed.connect(self._first_hit)
+        mid.addWidget(self.search)
+        self.hits_box = QVBoxLayout()
+        self.hits_box.setSpacing(2)
+        mid.addLayout(self.hits_box)
+        self.chips = {}
+        for it in W.INTENTS:
+            st, why = self._state(it)
+            b = QPushButton(("🔒 " if st == "lock" else "") + it.title.rstrip("…"))
+            b.setObjectName("wcChip")
+            b.setCursor(Qt.PointingHandCursor)
+            b.setToolTip(why or it.where)
+            b.clicked.connect(lambda _=False, i=it.id: self.act.emit("intent", i))
+            self.chips[it.id] = b
+        wrap = QWidget()
+        import ui as UI
+        fl = UI.FlowLayout(wrap, 8)
+        for b in self.chips.values():
+            fl.addWidget(b)
+        mid.addWidget(wrap)
+        self.drop = QFrame()
+        self.drop.setObjectName("wcDrop")
+        self.drop.setMinimumHeight(120)
+        dv = QVBoxLayout(self.drop)
+        dv.addStretch(1)
+        d1 = _label("Suelta aquí una carpeta de fotos o un archivo", "wcTitle")
+        d1.setStyleSheet(f"color: {T.TEXT_STRONG}; font-weight: 600;")
+        d1.setAlignment(Qt.AlignCenter)
+        dv.addWidget(d1)
+        d2 = _label("PhootFlow mira lo que es y te propone dónde trabajarlo", "wcMuted")
+        d2.setAlignment(Qt.AlignCenter)
+        dv.addWidget(d2)
+        row = QHBoxLayout()
+        row.addStretch(1)
+        bx = QHBoxLayout()
+        self._open_buttons(bx, primary=False)
+        row.addLayout(bx)
+        row.addStretch(1)
+        dv.addLayout(row)
+        dv.addStretch(1)
+        mid.addWidget(self.drop)
+        if self.recents:
+            mid.addWidget(self._section("O sigue con"))
+            rr = QHBoxLayout()
+            rr.setSpacing(8)
+            now = time.time()
+            for r in self.recents[:4]:
+                b = QPushButton(r.name)
+                b.setObjectName("wcChip")
+                b.setIcon(icon_pixmap(r.icon, 16))
+                b.setToolTip(f"{r.sub} · {W.when_text(r.when, now)}\n{r.path}")
+                b.clicked.connect(lambda _=False, x=r: self.act.emit("recent", x))
+                rr.addWidget(b)
+            rr.addStretch(1)
+            mid.addLayout(rr)
+        center = QHBoxLayout()
+        center.addStretch(1)
+        holder = QWidget()
+        holder.setMaximumWidth(760)
+        holder.setMinimumWidth(560)
+        holder.setLayout(mid)
+        center.addWidget(holder, 4)
+        center.addStretch(1)
+        v.addLayout(center)
+        v.addStretch(1)
+        v.addWidget(self._footer())
+        scroll.setWidget(body)
+        outer.addWidget(scroll)
+        self.hits: list[W.Hit] = []
+        return page
+
+    def _fill_hits(self, text: str) -> None:
+        while self.hits_box.count():
+            it = self.hits_box.takeAt(0)
+            if it.widget() is not None:
+                it.widget().deleteLater()
+        self.hits = W.search(text, self.ent, self.spaces, self.profiles, self.tutorials)
+        for hit in self.hits:
+            kind = {"intent": "intent", "space": "space", "profile": "profile", "tutorial": "tutorial"}[hit.kind]
+            sub = "Próximamente" if hit.state == "soon" else hit.sub
+            self.hits_box.addWidget(self._line(hit.icon, hit.title, sub, kind, hit.id, hit.state == "lock"))
+        if text.strip() and not self.hits:
+            self.hits_box.addWidget(_label("No sé qué es eso todavía: prueba con otras palabras o elige abajo.",
+                                           "wcMuted"))
+
+    def _first_hit(self) -> None:
+        if self.hits:
+            h = self.hits[0]
+            self.act.emit(h.kind, h.id)
+
+    # -------------------------------------------------------- soltar
+    def dragEnterEvent(self, e):
+        if e.mimeData().hasUrls() and any(u.isLocalFile() for u in e.mimeData().urls()):
+            e.acceptProposedAction()
+            self._hot(True)
+
+    def dragLeaveEvent(self, e):
+        self._hot(False)
+
+    def dropEvent(self, e):
+        self._hot(False)
+        paths = [u.toLocalFile() for u in e.mimeData().urls() if u.isLocalFile()]
+        if paths:
+            e.acceptProposedAction()
+            self.act.emit("drop", paths[0])
+
+    def _hot(self, on: bool) -> None:
+        d = getattr(self, "drop", None)
+        try:
+            if d is not None:
+                d.setProperty("hot", on)
+                d.style().unpolish(d)
+                d.style().polish(d)
+        except RuntimeError:
+            pass

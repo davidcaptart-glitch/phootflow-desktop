@@ -280,6 +280,9 @@ def _library_tab(shell, title: str) -> None:
 def _tab_activated(shell, key: str) -> None:
     if key == "library":
         open_library(shell)
+    elif key == "welcome":   # la bienvenida (shell_welcome_host)
+        import shell_welcome_host as SWH
+        SWH.show(shell)
     else:
         shell.switch(key)
 

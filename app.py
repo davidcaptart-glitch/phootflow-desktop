@@ -3130,6 +3130,8 @@ class Shell(QMainWindow):
         self._started = False  # el cambio de entorno del arranque no anota la carpeta (contexto.json)
         self.switch(self._start_env(), quiet=True)  # sin aviso al abrir; la pantalla elegida; si no, la última usada; si no, la primera de la licencia
         self._started = True
+        import shell_welcome_host as SWH  # bienvenida al abrir (⚙ › Pantalla al abrir PhootFlow) y la P del carril
+        SWH.install(self)
         self._rights_timer = QTimer(self, interval=10 * 60 * 1000, timeout=self.refresh_rights)
         self._rights_timer.start()  # license.watch renueva el token; aquí se vuelven a aplicar los derechos
 
@@ -3350,16 +3352,21 @@ class Shell(QMainWindow):
     def _start_menu(self, sub) -> None:
         from PySide6.QtGui import QActionGroup
         grp = QActionGroup(sub)
-        cur = str(self.s.value("start_env", "") or "")
-        for key, text in (("", "La última en la que trabajé"), (ENV_EVENTS, "Events"), (ENV_STUDIO, "Studio"),
+        import shell_welcome as SWL
+        cur = SWL.start_value(self.s.value("start_env") if self.s.contains("start_env") else None)
+        for key, text in ((SWL.WELCOME, "Bienvenida: ¿qué quieres hacer?"), ("", "La última en la que trabajé"),
+                          (ENV_EVENTS, "Events"), (ENV_STUDIO, "Studio"),
                           (ENV_EDITS, "Edits"), (ENV_GRAPHICS, "Graphics"), (ENV_VECTOR, "Vector"),
                           (ENV_FLOW, "Flow"), (ENV_FASHION, "Fashion")):
             a = sub.addAction(text, lambda k=key: self.s.setValue("start_env", k))
             a.setCheckable(True)
             a.setChecked(key == cur)
+            a.setData(key)
             grp.addAction(a)
             if not key:
                 sub.addSeparator()
+        sub.aboutToShow.connect(lambda: [a.setChecked(a.data() == SWL.start_value(
+            self.s.value("start_env") if self.s.contains("start_env") else None)) for a in grp.actions()])
 
     def export_current(self) -> None:
         """Exportar del carril: lo que se está viendo, con el exportar de cada módulo. (La ventana común
