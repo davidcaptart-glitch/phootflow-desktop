@@ -175,13 +175,46 @@ def upscale_seconds(h: int, w: int) -> float:
     return upscale_tiles(h, w) * 0.11
 
 
-def _esrgan_x4(rgb: np.ndarray, progress=None, cancel=None) -> np.ndarray:
+def _tile_scale(H: int, W: int, size) -> float | None:
+    """Escala de la salida ×4 a `size` (ancho, alto) si cada bloque puede reducirse por su cuenta con área y dar lo
+    mismo que reducir la imagen entera (bordes de bloque alineados): ×1, ×2, ×3 y ×4 siempre. None si no."""
+    if size is None:
+        return 1.0
+    tw, th = size
+    if tw * 4 * H != th * 4 * W:                        # misma escala en los dos ejes
+        return None
+    f = tw / (4 * W)
+    blk = (TILE - 2 * PAD) * 4 * f
+    return f if 0 < f <= 1 and abs(blk - round(blk)) < 1e-9 and abs(f * 4 * W - tw) < 1e-9 else None
+
+
+def _esrgan_x4(rgb: np.ndarray, progress=None, cancel=None, size=None) -> np.ndarray:
+    """Real-ESRGAN ×4 por bloques. `size` = (ancho, alto) final: si cada bloque puede reducirse solo (ver
+    `_tile_scale`), se reduce con área al vuelo y nunca se guarda la imagen ×4 entera (26 MP ×2: de ≈5 GB a ≈1,2 GB
+    en esta salida). Si no, devuelve el ×4 y reduce quien llama."""
     sess = _session()
     H, W = rgb.shape[:2]
     S = TILE - 2 * PAD
     ny, nx = math.ceil(H / S), math.ceil(W / S)
     pad = cv2.copyMakeBorder(np.clip(rgb, 0, 1).astype(np.float32), PAD, ny * S - H + PAD, PAD, nx * S - W + PAD,
                              cv2.BORDER_REFLECT_101)
+    f = _tile_scale(H, W, size)
+    if f is not None and f < 1:
+        B = int(round(S * 4 * f))
+        out = np.zeros((ny * B, nx * B, 3), np.float32)
+        k, n = 0, ny * nx
+        for i in range(ny):
+            for j in range(nx):
+                if cancel and cancel():
+                    raise RuntimeError("Cancelado")
+                t = pad[i * S:i * S + TILE, j * S:j * S + TILE].transpose(2, 0, 1)[None]
+                y = sess.run(None, {"image": np.ascontiguousarray(t)})[0][0].transpose(1, 2, 0)
+                y = np.clip(y[PAD * 4:(PAD + S) * 4, PAD * 4:(PAD + S) * 4], 0, 1)
+                out[i * B:(i + 1) * B, j * B:(j + 1) * B] = cv2.resize(y, (B, B), interpolation=cv2.INTER_AREA)
+                k += 1
+                if progress and (k % 8 == 0 or k == n):
+                    progress(k, n)
+        return out[:size[1], :size[0]]
     out = np.zeros((ny * S * 4, nx * S * 4, 3), np.float32)
     k, n = 0, ny * nx
     for i in range(ny):
@@ -213,7 +246,7 @@ def upscale(img: np.ndarray, factor: float = 2.0, ai: bool = True, progress=None
     h, w = rgb.shape[:2]
     tw, th = int(round(w * factor)), int(round(h * factor))
     if ai and upscaler_ready():
-        big = _esrgan_x4(rgb, progress, cancel)
+        big = _esrgan_x4(rgb, progress, cancel, (tw, th))
         if (tw, th) != (big.shape[1], big.shape[0]):
             big = cv2.resize(big, (tw, th), interpolation=cv2.INTER_AREA)
     else:
@@ -330,8 +363,8 @@ def enhance_detail(rgb: np.ndarray, amount: float = 0.6, progress=None, cancel=N
     """Enfocar y limpiar con Real-ESRGAN (truco ×0,5 → ×4 → ×1), mezclado con la foto según `amount` (0..1)."""
     h, w = rgb.shape[:2]
     small = cv2.resize(rgb.astype(np.float32), (max(8, w // 2), max(8, h // 2)), interpolation=cv2.INTER_AREA)
-    big = _esrgan_x4(small, progress, cancel)
-    out = cv2.resize(big, (w, h), interpolation=cv2.INTER_AREA)
+    big = _esrgan_x4(small, progress, cancel, (w, h))     # reducido al vuelo si w y h son pares
+    out = big if big.shape[:2] == (h, w) else cv2.resize(big, (w, h), interpolation=cv2.INTER_AREA)
     return np.clip(rgb + (out - rgb) * float(amount), 0, 1).astype(np.float32)
 
 

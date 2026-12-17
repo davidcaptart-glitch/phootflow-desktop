@@ -573,8 +573,9 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   es CMYK; se elige en Exportar, «Perfil de la imprenta (ICC)…», solo con CMYK) en `export_raster`, `export_image_pdf` y `export_vectorized`. El PDF vectorial de Qt sigue con la
   fórmula. Pruebas en `tests/test_graphics_cmyk.py` (RSWOP.icm de Windows si está).
 - `fx_engine.py` / `fx_ui.py` — efectos «de plugin» (ideas de plugins de Photoshop, código propio): ampliar con IA
-  (Real-ESRGAN General x4v3, BSD-3, ONNX de Qualcomm AI Hub, 5 MB en `modelos/`, bloques de 128 px con solape; sin
-  modelo, Lanczos), partículas (nieve, lluvia, confeti, pétalos, bokeh, destellos, polvo, corazones), filtros
+  (Real-ESRGAN General x4v3, BSD-3, ONNX de Qualcomm AI Hub, 5 MB en `modelos/`, bloques de 128 px con solape; cada
+  bloque se reduce con área a su tamaño final al vuelo cuando los bordes se alinean —×1 a ×4, `_tile_scale`—: nunca
+  se guarda el ×4 entero, `tests/test_fx_tiles.py`; sin modelo, Lanczos), partículas (nieve, lluvia, confeti, pétalos, bokeh, destellos, polvo, corazones), filtros
   artísticos (acuarela, óleo, cómic, tinta, lápiz, pop art), texturas, efectos tipo Eye Candy (cromo, oro, fuego,
   rayos, hielo, neón), bordes artísticos y doble exposición. Dónde: Studio (máscara «Punto de control», U Point, en
   `masks.py`; exportar ×2 con IA), Graphics (foto: `el["art"]`/`el["edge"]`; Objeto: Ampliar con IA, Texturas,
