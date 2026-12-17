@@ -34,6 +34,8 @@ def handlers(view) -> dict:
         "studio.edit.sync_selected": v.sync_selected,
         "studio.photo.reset": v.reset, "studio.photo.auto": v.auto,
         "studio.photo.virtual_copy": v.new_virtual_copy, "studio.photo.snapshot": v.take_snapshot,
+        "studio.photo.merge_hdr": lambda: v.merge_photos("hdr"),
+        "studio.photo.merge_pano": lambda: v.merge_photos("pano"),
         "studio.rate.pick": lambda: v.set_flag(1), "studio.rate.reject": lambda: v.set_flag(-1),
         "studio.rate.unflag": lambda: v.set_flag(0),
         "studio.develop.crop": lambda: v.b_crop.toggle(),

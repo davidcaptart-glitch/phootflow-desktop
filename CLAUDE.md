@@ -278,6 +278,12 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   (`tests/test_studio_dng_lens.py`) lo usa antes que un .lcp: `dng_profile` lee OpcodeList3/2/1 del IFD0 y sus
   SubIFD (`_tiff_tags`, sin librerías): WarpRectilinear (un plano por canal = también aberración, `dng_warp`) y
   FixVignetteRadial (`dng_vignette`), con las cantidades del perfil. Los ARW/NEF no traen nada de esto legible.
+  Combinar fotos (S8, `studio_merge.py`, `tests/test_studio_merge.py`): con varias elegidas en la tira, clic derecho o
+  Ctrl+K «Combinar en HDR…» (`stack.hdr`, ordenadas por la exposición de los EXIF) o «Combinar en panorama…»
+  (`panorama.py`, común y sin Qt: registro con el Stitcher de OpenCV a ≤ 1600 px, composición propia en lineal float
+  con `cv2.PyRotationWarper` esférica/cilíndrica/plana, fundido hacia los bordes, ganancia por solape `_gains` y el
+  mayor rectángulo sin huecos `inner_rect`). En un hilo; el resultado es un TIFF de 16 bits nuevo junto a las
+  originales (`<primera>-HDR.tif`/`-Pano.tif`, nunca pisa) que entra en la tira detrás de la primera (`add_photo`).
   Máscaras (`masks.py`): zonas en `m["parts"]` de cualquier tipo que suman, restan o intersecan (`build` combina,
   `build_one` una zona), `invert` por zona e `invert_all` para la máscara; color dentro de la máscara (HSL por
   colores, gradación por tonos, presencia y curva tonal); guías sobre el lienzo (`_paint_gizmo`: líneas de la lineal,

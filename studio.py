@@ -2072,7 +2072,31 @@ class StudioView(QWidget):
         m.addAction("Crear copia virtual\tCtrl+'", self.new_virtual_copy)
         if it.copy:
             m.addAction("Quitar esta copia virtual", lambda: self.delete_virtual_copy(it))
+        if len(self.film.selectedItems()) > 1:
+            m.addSeparator()
+            m.addAction("Combinar en HDR…", lambda: self.merge_photos("hdr"))
+            m.addAction("Combinar en panorama…", lambda: self.merge_photos("pano"))
         m.exec(self.film.viewport().mapToGlobal(pos))
+
+    # ---------------------------------------------------------- combinar fotos (S8)
+    def merge_photos(self, kind: str, opts: dict | None = None, ask: bool = True):
+        """HDR o panorama con las fotos elegidas en la tira (`studio_merge`): un TIFF de 16 bits nuevo."""
+        import studio_merge
+        return studio_merge.merge(self, kind, opts, ask)
+
+    def add_photo(self, path: str, after: str | None = None):
+        """Añade a la tira una foto nueva de la carpeta (un HDR o un panorama recién hecho), detrás de `after` (la
+        primera de las que la forman) o al final, y la elige."""
+        if not self.folder or not os.path.isfile(path):
+            return
+        it = Item(path)
+        it.settings = SE.load(self.folder, path, 0)
+        idx = max((i + 1 for i, x in enumerate(self.items) if after and x.path == after), default=len(self.items))
+        self.items.insert(idx, it)
+        self._fill_film()
+        self.apply_filter()
+        self.film.setCurrentRow(idx)
+        threading.Thread(target=self._thumb_loop, args=([it],), daemon=True).start()
 
     # ---------------------------------------------------------- instantáneas (S6)
     def _refresh_snapshots(self):

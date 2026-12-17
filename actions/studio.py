@@ -37,6 +37,8 @@ ACTIONS = [
     _dev("photo.auto", "Ajuste automático", keywords="auto exposicion"),
     _a("photo.virtual_copy", "Crear copia virtual", ("Ctrl+'",), effect="disk", keywords="duplicar version"),
     _a("photo.snapshot", "Guardar una instantánea…", effect="disk", keywords="estado guardar version"),
+    _a("photo.merge_hdr", "Combinar en HDR…", effect="disk", keywords="horquillado exposiciones unir fotos"),
+    _a("photo.merge_pano", "Combinar en panorama…", effect="disk", keywords="panoramica unir coser fotos"),
     # Valorar
     _a("rate.pick", "Marcar como elegida", ("P",), effect="document", keywords="bandera"),
     _a("rate.reject", "Marcar como rechazada", ("X",), effect="document", keywords="bandera descartar"),
