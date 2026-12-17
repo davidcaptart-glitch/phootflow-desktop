@@ -214,9 +214,14 @@ párrafo dentro de un mismo artículo, cuadrícula base, tablas, notas al pie, �
 
 Pruebas: `tests/test_flow_story.py`.
 
-## 10. Índice de contenidos, tablas y sugerencias de composición (sin interfaz todavía)
+## 10. Índice de contenidos, tablas y sugerencias de composición
 
-Motores listos; los enganchará la sesión de diseño en la distribución nueva de `FlowView` (no se toca `flow.py`).
+Enganche en la ventana: `flow_extras.py`, secciones de Elementos «Índice y tablas» (grupo Texto: «Índice…» con los
+niveles y el título, «Actualizar índice» y el aviso «no está al día» con `outdated`; «Tabla…» vacía o desde una hoja,
+«Editar tabla…» con celdas, filas, columnas y cabecera) y «Sugerencias de composición» (grupo Diseño: las
+distribuciones con su vista previa y lo que recortan; aplicar es un paso de deshacer). Al guardar cada paso
+(`FlowView.commit` → `after_change`), lo escrito o movido en el lienzo pasa a su tabla (`sync_from_elements`) y las
+tablas borradas se olvidan (`prune`). Pruebas de la ventana en `tests/test_flow_engines_ui.py`.
 
 - `flow_toc.py`: índice generado desde el nombre de sección de las páginas y los textos con estilo «titulo» o
   «subtitulo» (en un artículo, su primer marco). Son textos normales marcados `toc` (entrada con sangría por nivel y

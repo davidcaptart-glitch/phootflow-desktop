@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QColorDialog, QComb
                                QStackedWidget, QTabWidget, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
 import flow_assets as FA
+import flow_extras as FX
 import flow_history as FH
 import flow_merge as MG
 import flow_model as FM
@@ -998,6 +999,7 @@ class FlowView(QWidget):
         self.check_links(quiet=True)
         self.refresh_shares()
         self.refresh_brand()
+        FX.refresh(self)
         QTimer.singleShot(0, self.canvas.fit)
 
     def go_home(self):
@@ -1674,6 +1676,7 @@ class FlowView(QWidget):
             b.clicked.connect(fn)
             g.addWidget(b, n // 2, n % 2)
         v.addLayout(g)
+        FX.add_sections(self, v)
         v.addStretch(1)
         return w
 
@@ -2647,9 +2650,11 @@ class FlowView(QWidget):
         for pg in self.doc["pages"]:
             if any(e.get("type") == "connector" for e in pg["elements"]):
                 FM.refresh_connectors(pg)
+        FX.after_change(self)
         if self.doc.get("stories") or FT.has_wraps(self.doc):
             FT.reflow(self.doc)
         if self.hist.commit(self.doc, label, key or None):
+            FX.refresh(self)
             self._update_state()
             self.autosave_timer.start()
             if label not in ("Mover", "Cambiar tamaño", "Editar texto"):
@@ -2686,6 +2691,7 @@ class FlowView(QWidget):
         self.refresh_pages()
         self.refresh_props()
         self._update_state()
+        FX.refresh(self)
         self.autosave_timer.start()
         self.canvas.update()
 
