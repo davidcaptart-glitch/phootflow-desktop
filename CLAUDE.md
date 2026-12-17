@@ -1273,7 +1273,10 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   `events.publish_session` = la subida a Drive de `Worker.upload` + el registro: la entrega final nunca lleva marca
   ni se reduce (perfil `delivery`). `flow_compat` = `flow_share` con el mismo API (flow.py lo importa como `SH`):
   galerías y revisiones de páginas nuevas con `protection.profiles.DEFAULT` (D-125; las de antes, sin la clave,
-  igual que siempre hasta `set_protection`), `sync` refleja un enlace caducado. Sin la carpeta de datos (Drive simulado) no anota nada.
+  igual que siempre hasta `set_protection`), `sync` refleja un enlace caducado. Marca (D-126,
+  `protection_prefs`): perfil por defecto de galería y revisión en ⚙ (`choices`, `defaults`, `set_default`, en
+  `colab.db`), «Quitar la marca» `turn_off_mark(s, "once"|"always")` → perfil `clean` (sin marca, 2048 px) y
+  `restore_mark`; «Máxima» no se quita (`can_turn_off`); todo en la actividad (`protection.mark_off`…). Sin la carpeta de datos (Drive simulado) no anota nada.
   Pruebas en `tests/test_collab_transport.py`.
 - `protection/` — **CONTENT PROTECTION** (sin Qt; fase P1 de `docs/PHOOTFLOW_COLLABORATION_ROADMAP.md`, D-07: la marca
   va **quemada** en una copia reducida; capturas de pantalla no se pueden impedir). `profiles` (perfiles como datos en

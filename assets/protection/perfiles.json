@@ -18,6 +18,9 @@
      "download": {"preview": false, "final": false, "original": false}},
     {"id": "delivery", "label": "Entrega (sin marca)", "level": 0, "max_px": 0, "quality": 92,
      "marks": [],
-     "download": {"preview": true, "final": true, "original": false}}
+     "download": {"preview": true, "final": true, "original": false}},
+    {"id": "clean", "label": "Sin marca (vista reducida)", "level": 0, "max_px": 2048, "quality": 88,
+     "marks": [],
+     "download": {"preview": true, "final": false, "original": false}}
   ]
 }

@@ -61,6 +61,9 @@ class ProfilesTest(unittest.TestCase):
         self.assertTrue(ps["delivery"]["download"]["final"])
         self.assertFalse(ps["maximum"]["download"]["final"])
         self.assertIn(PP.DEFAULT, ps)
+        # «Quitar la marca» (D-126): sin marca pero reducida y sin descarga final
+        self.assertEqual((ps["clean"]["marks"], ps["clean"]["max_px"]), ([], 2048))
+        self.assertFalse(ps["clean"]["download"]["final"])
 
     def test_user_profile_overrides_by_id(self):
         p = dict(PP.get("medium"), max_px=800, label="Mío")

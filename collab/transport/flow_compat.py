@@ -9,6 +9,8 @@ ya existen funcionan sin migrar nada: mismos enlaces, carpetas y comentarios); a
   17/12/2026). Las de antes, sin esa clave, siguen sin marca aunque se republiquen, hasta que el usuario les ponga
   un perfil (`set_protection`); entonces, al publicar, cada archivo se sustituye en su sitio (mismo enlace y mismos
   comentarios). La entrega final no se comparte por aquí: va sin marca (`delivery`).
+- Perfil por defecto de cada tipo en ⚙ (`protection_prefs`) y «Quitar la marca» (`turn_off_mark`: solo esta vez o
+  siempre; `restore_mark` la vuelve a poner), con su apunte en la actividad.
 - `sync` refleja en la compartición un enlace que caducó (`shared` False, sin `link`): publicar lo vuelve a dar.
 - `stop` lo apunta como quitado.
 Si COLLABORATION falla, Flow sigue como antes.
@@ -21,6 +23,7 @@ import tempfile
 import flow_share as _FS
 from flow_share import *  # noqa: F401,F403 - mismo API que flow_share
 from collab.transport import drive as LD
+from collab.transport import protection_prefs as PPF
 
 ORIGIN = "flow"
 NO_PROTECTION = "delivery"
@@ -31,6 +34,11 @@ def _cfg(drive=None) -> str | None:
     """Carpeta de datos: la de este módulo o la del objeto Drive. Sin ninguna (un Drive simulado), no se anota
     nada: nunca se escribe en el %APPDATA% real por suposición."""
     return cfg_dir or getattr(drive, "cfg", None)
+
+
+def _prefs_cfg(drive=None) -> str:
+    """Para leer los ajustes de ⚙ basta con la carpeta de datos de siempre (leer no crea nada)."""
+    return _cfg(drive) or LD.default_cfg()
 
 
 def _links(drive=None):
@@ -45,8 +53,7 @@ def _links(drive=None):
 
 def new_share(doc: dict, kind: str, name: str) -> dict:
     s = _FS.new_share(doc, kind, name)
-    from protection import profiles as PP
-    s["protection"] = PP.DEFAULT
+    s["protection"] = PPF.default_for(kind, _prefs_cfg())
     return s
 
 
@@ -56,6 +63,39 @@ def set_protection(s: dict, pid: str, drive=None) -> None:
     if pid != NO_PROTECTION:
         PP.get(pid, _cfg(drive))            # valida, también los perfiles propios (lanza si no existe)
     s["protection"] = pid
+
+
+def turn_off_mark(s: dict, scope: str, by: str = "owner", drive=None) -> dict:
+    """«Quitar la marca de agua» (David, 17/12/2026). `scope` «once» = solo esta compartición (sigue sin marca al
+    republicarla); «always» = además, el perfil por defecto de su tipo pasa a «sin marca» (⚙ lo cambia luego).
+    Mantiene la reducción de tamaño (`PPF.NO_MARK`). Apunta en la actividad quién y cuándo. Devuelve el apunte."""
+    if scope not in PPF.SCOPES:
+        raise ValueError(f"Alcance desconocido: {scope}")
+    cfg = _prefs_cfg(drive)
+    prev = s.get("protection") or NO_PROTECTION
+    ok, why = PPF.can_turn_off(prev, cfg)
+    if not ok:
+        raise ValueError(why)
+    s["protection"] = PPF.NO_MARK
+    s["mark_off"] = PPF.stamp(by, scope, prev)
+    if scope == "always" and s.get("kind") in PPF.KINDS:
+        PPF.set_default(cfg, s["kind"], PPF.NO_MARK, by, "quitar la marca: siempre")
+    PPF.log(cfg, "protection.mark_off", s.get("id", ""), f"{s.get('name', '')} · {PPF.SCOPES[scope]} · {prev}", by)
+    return s["mark_off"]
+
+
+def restore_mark(s: dict, by: str = "owner", drive=None) -> str:
+    """Vuelve a poner la marca que tenía antes de quitarla (o la de ⚙ de su tipo). Devuelve el perfil."""
+    cfg = _prefs_cfg(drive)
+    prev = (s.get("mark_off") or {}).get("from") or ""
+    if not PPF.can_turn_off(prev, cfg)[0] and prev not in PPF.BUILTIN_DEFAULTS.values():
+        prev = PPF.default_for(s.get("kind", ""), cfg)          # lo de ⚙ si lleva marca…
+        if not PPF.can_turn_off(prev, cfg)[0]:
+            prev = PPF.BUILTIN_DEFAULTS.get(s.get("kind", ""), "medium")   # …si no, el de fábrica
+    s["protection"] = prev
+    s.pop("mark_off", None)
+    PPF.log(cfg, "protection.mark_on", s.get("id", ""), f"{s.get('name', '')} · {prev}", by)
+    return prev
 
 
 def protection_of(s: dict) -> str:

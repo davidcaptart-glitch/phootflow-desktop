@@ -16,6 +16,7 @@ import flow_share as FS                              # noqa: E402
 from collab.transport import drive as LD             # noqa: E402
 from collab.transport import events as EV            # noqa: E402
 from collab.transport import flow_compat as SH       # noqa: E402
+from collab.transport import protection_prefs as PPF  # noqa: E402
 from tests.test_flow_share import FakeDrive          # noqa: E402
 
 
@@ -232,6 +233,77 @@ class FlowCompatTest(Base):
         self.assertTrue(s["shared"] and s["link"])                   # volver a publicar lo comparte
         SH.stop(self.drive, s)
         self.assertEqual(self.links().find("flow", s["id"])["revoked_why"], "dejar de compartir")
+
+
+class MarkOffTest(Base):
+    """David, 17/12/2026: quien comparte puede quitar la marca, solo esta vez o siempre, y cambiarlo en ⚙."""
+
+    def items(self):
+        p = _jpg(os.path.join(self.tmp, "g.jpg"), 3000, 2000, seed=5)
+        return [{"key": "k", "name": "g.jpg", "src": p}], p
+
+    def uploaded(self, s):
+        return Image.open(__import__("io").BytesIO(self.drive.files[s["items"][0]["file_id"]]["data"]))
+
+    def test_once_keeps_size_reduction_and_survives_republish(self):
+        doc = {"pages": [], "shares": []}
+        s = SH.new_share(doc, "gallery", "G")
+        it, src = self.items()
+        SH.publish(self.drive, s, it, lambda x: src)
+        marked = self.drive.files[s["items"][0]["file_id"]]["data"]
+        st = SH.turn_off_mark(s, "once", "Ana")
+        self.assertEqual((st["scope"], st["by"], st["from"]), ("once", "Ana", "medium"))
+        self.assertEqual(SH.publish(self.drive, s, it, lambda x: src)["updated"], 1)   # en su sitio
+        self.assertNotEqual(self.drive.files[s["items"][0]["file_id"]]["data"], marked)
+        self.assertEqual(max(self.uploaded(s).size), 2048)                            # sigue reducida
+        self.assertEqual(SH.publish(self.drive, s, it, lambda x: src)["unchanged"], 1)  # republicar: sin marca
+        self.assertEqual(PPF.defaults(self.cfg), {"gallery": "medium", "review": "medium"})   # solo esta vez
+        self.assertEqual(SH.new_share(doc, "gallery", "Otra")["protection"], "medium")
+        acts = self.links().st.activity()
+        off = [a for a in acts if a["action"] == "protection.mark_off"]
+        self.assertEqual((off[0]["principal_id"], off[0]["target"]), ("Ana", s["id"]))
+        self.assertIn("Solo esta vez", off[0]["detail"])
+        self.assertEqual(SH.restore_mark(s, "Ana"), "medium")
+        self.assertNotIn("mark_off", s)
+        self.assertIn("protection.mark_on", [a["action"] for a in self.links().st.activity()])
+
+    def test_always_changes_default_of_that_kind_only(self):
+        doc = {"pages": [{"id": 1}], "shares": []}
+        r = SH.new_share(doc, "review", "R")
+        SH.turn_off_mark(r, "always", "Luis")
+        self.assertEqual(PPF.defaults(self.cfg), {"gallery": "medium", "review": "clean"})
+        self.assertEqual(SH.new_share(doc, "review", "R2")["protection"], "clean")
+        self.assertEqual(SH.new_share(doc, "gallery", "G")["protection"], "medium")
+        acts = [a["action"] for a in self.links().st.activity()]
+        self.assertIn("protection.default", acts)
+        self.assertIn("protection.mark_off", acts)
+
+    def test_settings_choices_and_limits(self):
+        ids = {c["id"]: c for c in PPF.choices(self.cfg)}
+        self.assertEqual(set(ids) >= {"basic", "medium", "high", "maximum", "delivery", "clean"}, True)
+        self.assertFalse(ids["clean"]["marked"])
+        self.assertEqual(ids["clean"]["max_px"], 2048)
+        self.assertEqual(ids["delivery"]["max_px"], 0)
+        self.assertTrue(ids["maximum"]["per_guest"])
+        PPF.set_default(self.cfg, "gallery", "delivery")            # entregar a tamaño completo, a propósito
+        self.assertEqual(PPF.default_for("gallery", self.cfg), "delivery")
+        with self.assertRaises(ValueError):
+            PPF.set_default(self.cfg, "delivery", "clean")           # la entrega de Events no se configura aquí
+        with self.assertRaises(ValueError):
+            PPF.set_default(self.cfg, "gallery", "no-existe")
+        doc = {"pages": [], "shares": []}
+        s = SH.new_share(doc, "gallery", "G")
+        SH.set_protection(s, "maximum", self.drive)
+        with self.assertRaises(ValueError):
+            SH.turn_off_mark(s, "once")                              # «Máxima» no cambia
+        self.assertEqual(s["protection"], "maximum")
+        self.assertEqual(PPF.can_turn_off("clean", self.cfg)[0], False)
+        self.assertEqual(PPF.can_turn_off("medium", self.cfg), (True, ""))
+
+    def test_reading_defaults_creates_nothing(self):
+        other = os.path.join(self.tmp, "vacio")
+        self.assertEqual(PPF.defaults(other), PPF.BUILTIN_DEFAULTS)
+        self.assertFalse(os.path.exists(other))
 
 
 if __name__ == "__main__":
