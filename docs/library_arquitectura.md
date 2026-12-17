@@ -158,3 +158,13 @@ cliente; la usará «Exportar lo que ves»). Cola con un hilo y su propia conexi
 lo que falla queda en `exports.errors()`. Alta por referencia + `derived_from` **confirmada** (fuente «Al exportar»).
 Llamarla para algo que LIBRARY ya lee no hace daño (mismo id). `exports.flush()` al cerrar o en pruebas. Pruebas en
 `tests/test_library_exports.py`.
+
+### 8.6 La ficha de una sesión de Events (decisión de David: en LIBRARY se ve lo editado)
+
+`library.sessions` (sin Qt) + `library_ui.SessionSheet`: una entidad `session` no se pinta con áreas ni proyectos,
+sino con lo **editado** delante (`Entrega/Color`; chips «Blanco y negro» y, solo si quedan en la carpeta,
+«Originales» conservados). Las descartadas nunca se enseñan: solo se cuentan en la cabecera. Sin nada exportado, se
+ven los originales conservados. Banda «Originales archivados (N, tamaño)» leída del índice de `Originales.zip` (mismas
+rutas que `engine.originals_zip`/`_existing_zip`; rápido con 10 000 fotos) con cuántos están solo en el ZIP, y
+«Recuperar originales» = `engine.restore_originals` en un hilo (con su fecha de antes, sin pisar nada); después,
+LIBRARY se pone al día (la firma de la sesión incluye su carpeta). Pruebas en `tests/test_library_sessions.py`.

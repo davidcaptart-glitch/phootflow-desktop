@@ -1229,6 +1229,9 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   sesión de Events», con Windows; `LibraryScreen.open_choice`).
   Lo exportado fuera de esas carpetas: `library.exports.record_export(ruta, derived_from, module)` (D3; cola con su
   hilo y su conexión, nunca bloquea ni lanza, `derived_from` confirmada; §8.5). Pruebas en `tests/test_library_exports.py`.
+  Sesiones de Events (`library.sessions` + `library_ui.SessionSheet`, §8.6): lo editado de Entrega delante (B/N y
+  originales en chips, descartadas nunca), «Originales archivados (N, tamaño)» del índice de Originales.zip y «Recuperar
+  originales» (`engine.restore_originals` en un hilo). Pruebas en `tests/test_library_sessions.py`.
   Puesta al día en un hilo (`library_ui.RefreshThread`): la pantalla abre su catálogo con `defer_adapters` (sin
   leer los módulos) y lo pone al día al crearse, con «Volver a leer» y al volver a la pantalla tras `REFRESH_EVERY`
   s; `Catalog.refresh` lee y luego sustituye, así que mientras lee responde con lo de antes (`sync_refresh` en pruebas).

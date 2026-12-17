@@ -32,7 +32,7 @@ from library.adapters import Adapter, _ent, session_ref
 
 SESSIONS_FILE = "sesiones_events.json"
 CACHE_FILE = "modulos_cache.json"
-CACHE_VERSION = 2                    # sube al cambiar lo que se deduce: lo guardado se vuelve a leer
+CACHE_VERSION = 3                    # sube al cambiar lo que se deduce: lo guardado se vuelve a leer
 DELIVERY = (("Entrega", "Color"), ("Entrega", "Blanco y negro"))
 IMG_EXT = {".jpg", ".jpeg", ".png", ".webp", ".tif", ".tiff", ".bmp", ".gif", ".heic", ".heif", ".avif", ".svg"}
 MAX_FILES = 20000                    # tope por fuente: una carpeta enorme no bloquea LIBRARY
@@ -252,8 +252,9 @@ class EventsAdapter(ModuleAdapter):
             o = session_out(f)
             w = os.path.join(o, ".phootflow")
             dl = [os.path.join(o, *p) for p in DELIVERY]
+            # la carpeta también: al archivar o recuperar los originales cambia qué fotos hay en ella
             out.append((f, _sig(os.path.join(w, "analisis.json"), os.path.join(w, "revision.json"),
-                                os.path.join(w, "ajustes.json"), *dl)))
+                                os.path.join(w, "ajustes.json"), f, *dl)))
         return out
 
     def read(self, folder: str) -> dict:

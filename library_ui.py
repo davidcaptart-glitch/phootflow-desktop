@@ -41,6 +41,7 @@ import ui as UI
 from entity_hub import hub as H
 from library import catalog as C
 from library import link as LK
+from library import sessions as LS
 from library import schema as S
 
 PAGES = (("entities", "Entidades", "group"), ("explore", "Explorar", "search"), ("pending", "Por decidir", "review"))
@@ -1389,6 +1390,167 @@ class ProjectBoard(QWidget):
             self.after.setText("Este proyecto no tiene pasos.")
 
 
+class RestoreThread(QThread):
+    """Saca de Originales.zip los originales que faltan (`library.sessions.restore`), fuera de la ventana."""
+    progress = Signal(int, int)
+    done = Signal(int, str)
+
+    def __init__(self, folder: str, out: str):
+        super().__init__()
+        self.folder, self.out = folder, out
+
+    def run(self) -> None:
+        try:
+            n = LS.restore(self.folder, self.out, lambda i, t: self.progress.emit(i, t))
+            self.done.emit(n, "")
+        except Exception as exc:                 # noqa: BLE001  (se dice en la ficha)
+            self.done.emit(0, str(exc))
+
+
+class SessionSheet(QWidget):
+    """Ficha de una sesión de Events: lo editado delante (Entrega/Color; B/N y originales en sus chips), las
+    descartadas nunca, y «Originales archivados (N, tamaño)» con «Recuperar originales»."""
+
+    def __init__(self, scr: "LibraryScreen"):
+        super().__init__()
+        self.scr = scr
+        self.ref: str | None = None
+        self.data: dict = {}
+        self._thread: RestoreThread | None = None
+        self.sync_restore = False                # pruebas: recuperar aquí mismo
+        v = QVBoxLayout(self)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.setSpacing(10)
+        self.chips_box = QWidget()
+        self.chips = UI.FlowLayout(self.chips_box, 6)
+        self.group = QButtonGroup(self)
+        self.group.setExclusive(True)
+        self.b_kind = {}
+        for key, label in (("edited", "Editadas"), ("bw", "Blanco y negro"), ("originals", "Originales")):
+            b = QPushButton(label)
+            b.setObjectName("chip")
+            b.setCheckable(True)
+            b.clicked.connect(lambda _=False, k=key: self.show_kind(k))
+            self.group.addButton(b)
+            self.chips.addWidget(b)
+            self.b_kind[key] = b
+        v.addWidget(self.chips_box)
+        self.band = QFrame()
+        self.band.setObjectName("wsCard")
+        h = QHBoxLayout(self.band)
+        h.setContentsMargins(14, 10, 14, 10)
+        txt = QVBoxLayout()
+        txt.setSpacing(2)
+        self.arch = _label("", "", True)
+        _bold(self.arch, 0.3)
+        self.arch_sub = _label("", "muted", True)
+        txt.addWidget(self.arch)
+        txt.addWidget(self.arch_sub)
+        h.addLayout(txt, 1)
+        self.b_restore = _button("Recuperar originales", "ghost", self.restore, "open")
+        h.addWidget(self.b_restore)
+        v.addWidget(self.band)
+        self.count = _label("", "meta")
+        v.addWidget(self.count)
+        self.grid = AssetGrid(scr)
+        self.grid.picked.connect(lambda aid: scr.pick_asset(aid))
+        scr.grids.append(self.grid)
+        v.addWidget(self.grid, 1)
+        self.empty = _label("", "empty", True)
+        self.empty.setAlignment(Qt.AlignCenter)
+        v.addWidget(self.empty, 1)
+        self.kind = "edited"
+
+    def set_session(self, ref: str) -> None:
+        if ref != self.ref:
+            self.kind = ""
+        self.ref = ref
+        self.refresh()
+
+    def summary(self) -> str:
+        d = self.data
+        if not d:
+            return ""
+        parts = [f"{len(d['edited'])} editadas"]
+        if d["bw"]:
+            parts.append(f"{len(d['bw'])} en B/N")
+        if d["discarded"]:
+            parts.append(f"{d['discarded']} descartadas (no se muestran)")
+        return " · ".join(parts)
+
+    def refresh(self) -> None:
+        if not self.ref:
+            return
+        self.data = d = LS.sheet(self.scr.cat, self.ref)
+        for key, label in (("edited", "Editadas"), ("bw", "Blanco y negro"), ("originals", "Originales")):
+            b = self.b_kind[key]
+            b.setText(f"{label} · {len(d[key])}")
+            b.setVisible(bool(d[key]) or key == "edited")
+        self._fill_archive()
+        if not self.kind or not d.get(self.kind):
+            self.kind = d["main"]
+        self.show_kind(self.kind)
+
+    def _fill_archive(self) -> None:
+        a = self.data["archive"]
+        busy = self._thread is not None and self._thread.isRunning()
+        self.arch.setText(LS.archive_text(a))
+        if not a["count"]:
+            self.arch_sub.setText("Events guarda los originales aprobados en Originales.zip al exportar, "
+                                  "si así lo eliges.")
+        elif a["missing"]:
+            self.arch_sub.setText("«Recuperar originales» los devuelve a la carpeta con su fecha de antes: "
+                                  "el análisis y los retoques vuelven a valer. No pisa nada.")
+        else:
+            self.arch_sub.setText("Los originales también siguen en la carpeta de la sesión.")
+        self.b_restore.setVisible(bool(a["count"]))
+        self.b_restore.setEnabled(bool(a["missing"]) and not busy)
+
+    def show_kind(self, kind: str) -> None:
+        self.kind = kind
+        self.b_kind[kind].setChecked(True)
+        rows = self.data.get(kind) or []
+        self.grid.fill(rows)
+        what = {"edited": "editadas", "bw": "en blanco y negro", "originals": "originales conservados"}[kind]
+        self.count.setText(f"{len(rows)} {what}")
+        self.grid.setVisible(bool(rows))
+        self.count.setVisible(bool(rows))
+        self.empty.setVisible(not rows)
+        if not rows:
+            self.empty.setText("Esta sesión aún no tiene nada exportado. Ábrela en Events para revisarla y "
+                               "exportar: aquí se verá lo editado." if kind == "edited" else "No hay nada aquí.")
+
+    def restore(self) -> None:
+        d = self.data
+        a = d.get("archive") or {}
+        if not a.get("missing") or not d.get("folder"):
+            return
+        if not self.scr.ask(f"¿Recuperar {a['missing']} originales de {os.path.basename(a['zip'])} a la carpeta de "
+                            f"la sesión?\nNo se pisa nada: solo vuelven los que faltan."):
+            return
+        if self.sync_restore:
+            try:
+                self._restored(LS.restore(d["folder"], d["out"]), "")
+            except Exception as exc:             # noqa: BLE001
+                self._restored(0, str(exc))
+            return
+        self._thread = RestoreThread(d["folder"], d["out"])
+        self._thread.progress.connect(lambda i, t: self.arch_sub.setText(f"Recuperando {i} de {t}…"))
+        self._thread.done.connect(self._restored)
+        self.b_restore.setEnabled(False)
+        self._thread.start()
+
+    def _restored(self, n: int, err: str) -> None:
+        self._thread = None
+        if err:
+            self.scr.info("No se pudieron recuperar los originales: " + err)
+        else:
+            self.scr.info(f"{n} originales de vuelta en la carpeta de la sesión.")
+        self.scr.reload_workspaces()             # los originales vuelven a contar en LIBRARY
+        if self.ref:
+            self.refresh()
+
+
 class EntityBoard(QWidget):
     """Centro de la pantalla para una entidad: cabecera con su color, chips de proyectos y áreas, y debajo el
     tablero del proyecto o el contenido del área (el de ENTITY HUB)."""
@@ -1439,7 +1601,8 @@ class EntityBoard(QWidget):
         self.areas_view = EntityView(scr, chrome=False)
         self.empty = _label("", "empty", True)
         self.empty.setAlignment(Qt.AlignCenter)
-        for w in (self.board, self.areas_view, self.empty):
+        self.session = SessionSheet(scr)
+        for w in (self.board, self.areas_view, self.empty, self.session):
             self.stack.addWidget(w)
         bv.addWidget(self.stack, 1)
         v.addWidget(body, 1)
@@ -1485,6 +1648,13 @@ class EntityBoard(QWidget):
         if ws:
             self.b_ws.setText(f"Abrir en {self.scr.target_name(ws)}")
         self.b_edit.setVisible(e["source"] == "library")
+        self.chips_box.setVisible(e["type"] != "session")
+        if e["type"] == "session":            # una sesión de Events: lo editado delante, sin áreas ni proyectos
+            self.session.set_session(ref)
+            self.sub.setText("Sesión de fotos · " + self.session.summary())
+            self.stack.setCurrentWidget(self.session)
+            self.scr.panel.set_context(ref)
+            return
         # chips: proyectos primero, luego las áreas con su número
         first = None
         for p in ov["projects"]:
@@ -1543,6 +1713,8 @@ class EntityBoard(QWidget):
     def refresh(self) -> None:
         if self.stack.currentWidget() is self.board:
             self.board.refresh()
+        elif self.stack.currentWidget() is self.session:
+            self.session.refresh()
 
     def logo_ready(self, aid: str, pm: QPixmap) -> None:
         if self.ref and getattr(self, "_logo", None) == aid:
