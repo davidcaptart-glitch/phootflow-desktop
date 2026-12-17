@@ -3115,6 +3115,8 @@ class Shell(QMainWindow):
         import graphics
         self.graphics = graphics.GraphicsView(CFG_DIR)
         self.stack.addWidget(self.graphics)
+        import graphics_layout as GRL  # distribución aprobada (GraphicsMezcla)
+        GRL.install(self.graphics, self)
         import vector
         self.vector = vector.VectorView(CFG_DIR)
         self.stack.addWidget(self.vector)

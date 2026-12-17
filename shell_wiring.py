@@ -118,6 +118,11 @@ def _fill_photo_extras(shell, menu) -> None:
         for a in VXL.fill_photo_menu(shell.vector, menu, shell):
             a.setProperty("pf_extra", True)
         return
+    if env == "graphics" and hasattr(getattr(shell, "graphics", None), "gl_left"):
+        import graphics_layout as GRL
+        for a in GRL.fill_photo_menu(shell.graphics, menu, shell):
+            a.setProperty("pf_extra", True)
+        return
     if env == "flow" and hasattr(getattr(shell, "flow", None), "fl_right"):
         import flow_layout as FLL
         for a in FLL.fill_photo_menu(shell.flow, menu, shell):
@@ -199,6 +204,12 @@ def _fill_window_extras(shell, menu) -> None:
         sep = menu.addSeparator()
         sep.setProperty("pf_extra", True)
         for a in VXL.fill_window_menu(shell.vector, menu):
+            a.setProperty("pf_extra", True)
+    if getattr(shell, "env", "") == "graphics" and hasattr(getattr(shell, "graphics", None), "gl_left"):
+        import graphics_layout as GRL
+        sep = menu.addSeparator()
+        sep.setProperty("pf_extra", True)
+        for a in GRL.fill_window_menu(shell.graphics, menu):
             a.setProperty("pf_extra", True)
     if getattr(shell, "env", "") == "flow" and hasattr(getattr(shell, "flow", None), "fl_right"):
         import flow_layout as FLL
@@ -357,6 +368,10 @@ def install(shell, v) -> None:
     try:   # shell.open_in.*, shell.send.* y shell.back (enlace entre módulos) en Ctrl+K y para Academy
         import shell_open_actions as SOA
         SOA.attach(shell)
+    except Exception:
+        pass
+    try:   # COLLABORATION: quita en un hilo los enlaces de Drive caducados (nunca bloquea ni lanza)
+        __import__("collab.transport.drive", fromlist=["x"]).enforce_in_background()
     except Exception:
         pass
 
