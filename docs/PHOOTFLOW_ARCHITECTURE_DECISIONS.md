@@ -109,6 +109,27 @@ sustituida). Las decisiones anteriores siguen en el documento de cada módulo (`
 | D-100 | CO-26 · Autoguardados locales y privados; al Workspace solo check-ins y los hitos y ramas que se publiquen (`PhootFlow Capture Live/docs/16_PDM_HISTORY_AND_BRANCHES.md`) | Aprobada 17/12/2026 |
 | D-101 | CO-27 · Copias virtuales e instantáneas de Studio = ramas e hitos de los ajustes de la foto (`PhootFlow Capture Live/docs/16_PDM_HISTORY_AND_BRANCHES.md`) | Aprobada 17/12/2026 |
 | D-102 | CO-28 · Descartar una rama = archivarla; eliminar = explícito, con confirmación, sin tocar lo aprobado, lo compartido ni el tramo común (`PhootFlow Capture Live/docs/16_PDM_HISTORY_AND_BRANCHES.md`) | Aprobada 17/12/2026 |
+| D-103 | AP-01 · AI TO PRODUCTION = capa transversal sin Qt en `ai_core/production/` + diálogo común + acciones del registro; sin entorno ni workspace nuevo (`PhootFlow Capture Live/docs/17_AI_TO_PRODUCTION_TECHNICAL_DECISIONS.md`) | Aprobada 17/12/2026 |
+| D-104 | AP-02 · Perfil de **proceso** común que referencia los perfiles existentes (fabricantes, DTF, láser), con `verified`; los incluidos solo «Genérico (sin verificar)»; dato ausente = `null`, nunca inventado (`PhootFlow Capture Live/docs/17_AI_TO_PRODUCTION_TECHNICAL_DECISIONS.md`) | Aprobada 17/12/2026 |
+| D-105 | AP-03 · Solo procesado local en la v1; la nube, más adelante, solo opcional con la cuenta y la clave del usuario, nunca por PhootFlow Cloud («Sí, solo local») (`PhootFlow Capture Live/docs/17_AI_TO_PRODUCTION_TECHNICAL_DECISIONS.md`) | Aprobada 17/12/2026 |
+| D-106 | AP-04 · Sin IA generativa en AI TO PRODUCTION («Sin IA generativa») (`PhootFlow Capture Live/docs/17_AI_TO_PRODUCTION_TECHNICAL_DECISIONS.md`) | Aprobada 17/12/2026 |
+| D-107 | AP-05 · Ampliación ×8 = ×4 con Real-ESRGAN + ×2 clásico, marcada; logos y gráficos se vectorizan; ningún modelo nuevo sin prueba (`PhootFlow Capture Live/docs/17_AI_TO_PRODUCTION_TECHNICAL_DECISIONS.md`) | Aprobada 17/12/2026 |
+| D-108 | AP-06 · Fachada única `segment(img, intent)` sobre los 4 quitar-fondo actuales, sin reescribirlos (técnica) (`PhootFlow Capture Live/docs/17_AI_TO_PRODUCTION_TECHNICAL_DECISIONS.md`) | Aprobada 17/12/2026 |
+| D-109 | AP-07 · Revisión de licencias de modelos antes de vender; GFPGAN fuera de lo automático (solo si se pide, con aviso; sustituirlo si no se aclara) («Sí, apruébalo») (`PhootFlow Capture Live/docs/17_AI_TO_PRODUCTION_TECHNICAL_DECISIONS.md`) | Aprobada 17/12/2026 |
+| D-110 | AP-08 · Vectorizado: perfiles nuevos Technical y Engraving sobre el proveedor Clásico (`PhootFlow Capture Live/docs/17_AI_TO_PRODUCTION_TECHNICAL_DECISIONS.md`) | Aprobada 17/12/2026 |
+| D-111 | AP-09 · Estados del resultado (generado, reconstruido, vectorizado, optimizado, validado, listo) y definición técnica de «listo para producción» (`PhootFlow Capture Live/docs/17_AI_TO_PRODUCTION_TECHNICAL_DECISIONS.md`) | Aprobada 17/12/2026 |
+| D-112 | AP-10 · Procedencia: sidecar `.pfprov.json` + LIBRARY + XMP IPTC `DigitalSourceType`; C2PA más adelante (`PhootFlow Capture Live/docs/17_AI_TO_PRODUCTION_TECHNICAL_DECISIONS.md`) | Aprobada 17/12/2026 |
+| D-113 | AP-11 · Un único camino CMYK por `color_cmyk` (técnica) (`PhootFlow Capture Live/docs/17_AI_TO_PRODUCTION_TECHNICAL_DECISIONS.md`) | Aprobada 17/12/2026 |
+| D-114 | AP-12 · Prueba en pantalla (soft proofing) y fuera de gama con LittleCMS (técnica) (`PhootFlow Capture Live/docs/17_AI_TO_PRODUCTION_TECHNICAL_DECISIONS.md`) | Aprobada 17/12/2026 |
+| D-115 | AP-13 · DTF: RIP/proveedor de prueba **pendiente**; se exporta PNG con transparencia, los perfiles DTF quedan «sin comprobar» y el canal de blanco con nombre sigue bloqueado («Dejarlo pendiente») (`PhootFlow Capture Live/docs/17_AI_TO_PRODUCTION_TECHNICAL_DECISIONS.md`) | Aplazada 17/12/2026 |
+| D-116 | AP-14 · PHOOTFLOW AI con plantillas sobre el registro de acciones, sin modelo de lenguaje («Sí, con plantillas») (`PhootFlow Capture Live/docs/17_AI_TO_PRODUCTION_TECHNICAL_DECISIONS.md`) | Aprobada 17/12/2026 |
+| D-117 | AP-15 · «Preparar para producción» como opción de la pantalla de bienvenida (`PhootFlow Capture Live/docs/17_AI_TO_PRODUCTION_TECHNICAL_DECISIONS.md`) | Aprobada 17/12/2026 |
+| D-118 | AP-16 · Derechos: reutilizar los existentes y no comprobarlos en la app (`PhootFlow Capture Live/docs/17_AI_TO_PRODUCTION_TECHNICAL_DECISIONS.md`) | Aprobada 17/12/2026 |
+| D-119 | AP-17 · Orden de destinos: DTF → imprenta y gran formato → vector, grabado y corte → resto («Sí, ese orden») (`PhootFlow Capture Live/docs/17_AI_TO_PRODUCTION_TECHNICAL_DECISIONS.md`) | Aprobada 17/12/2026 |
+| D-120 | AP-18 · Guardar en git `dtf/`, `production_core.py` y Engraving fase 3 antes de construir encima (lo coordina el coordinador con sus sesiones) (`PhootFlow Capture Live/docs/17_AI_TO_PRODUCTION_TECHNICAL_DECISIONS.md`) | Aprobada 17/12/2026 |
+| D-121 | AP-19 · Copia propia en las releases solo de los modelos de licencia permisiva; GFPGAN y LaMa no, hasta aclararlo («Sí, copia propia») (`PhootFlow Capture Live/docs/17_AI_TO_PRODUCTION_TECHNICAL_DECISIONS.md`) | Aprobada 17/12/2026 |
+| D-122 | AP-20 · El OCR se decide junto con SPORTS §7.7; v1 sin OCR («Sí, junto con SPORTS») (`PhootFlow Capture Live/docs/17_AI_TO_PRODUCTION_TECHNICAL_DECISIONS.md`) | Aprobada 17/12/2026 |
+| D-123 | AP-21 · Sin PDF/X hasta tener validador; «PDF de imprenta con cajas e ICC» (`PhootFlow Capture Live/docs/17_AI_TO_PRODUCTION_TECHNICAL_DECISIONS.md`) | Aprobada 17/12/2026 |
 
 Las D-13…D-21 salen de la auditoría de COLLABORATION (`docs/PHOOTFLOW_COLLABORATION_ARCHITECTURE.md` §13), donde
 está el contexto y las alternativas.
@@ -135,6 +156,11 @@ y `16_COLLABORATION_DECISIONS.md`. D-96 (CO-22) quedó en 250 MB por archivo; D-
 Las D-71…D-84 son las decisiones de LICENCIAS WEB (`docs/licencias_web.md` §11) y las D-85…D-94, ER-01…ER-10 del
 REGISTRO DE ERRORES (`docs/registro_errores.md` §11); todas aprobadas por David el 17/12/2026. ER-11 (plan gratuito
 de Supabase y cuándo pagar) es la misma decisión que D-70.
+
+Las D-103…D-123 son las decisiones AP-01…AP-21 de AI TO PRODUCTION (AP-nn = D-(102 + nn)), respondidas por David
+el 17/12/2026 una a una; contexto, opciones y consecuencias en `PhootFlow Capture Live/docs/17_AI_TO_PRODUCTION_TECHNICAL_DECISIONS.md`
+y la serie 17_*. Todas aprobadas salvo D-115 (AP-13, primer RIP de DTF), que queda pendiente. No autorizan empezar la
+implementación: sigue la regla de terminar antes los 7 módulos y LIBRARY.
 
 ---
 
