@@ -146,6 +146,11 @@ def _fill_photo_extras(shell, menu) -> None:
         for a in FLL.fill_photo_menu(shell.flow, menu, shell):
             a.setProperty("pf_extra", True)
         return
+    if env == "fashion" and getattr(getattr(shell, "fashion", None), "fa_ctx", None) is not None:
+        import fashion_layout as FAL
+        for a in FAL.fill_photo_menu(shell.fashion, menu, shell):
+            a.setProperty("pf_extra", True)
+        return
     m = getattr(shell, "events", None)
     if m is None or not hasattr(m, "p_bw") or env != "events":
         return
@@ -234,6 +239,12 @@ def _fill_window_extras(shell, menu) -> None:
         sep = menu.addSeparator()
         sep.setProperty("pf_extra", True)
         for a in FLL.fill_window_menu(shell.flow, menu):
+            a.setProperty("pf_extra", True)
+    if getattr(shell, "env", "") == "fashion" and getattr(getattr(shell, "fashion", None), "fa_ctx", None) is not None:
+        import fashion_layout as FAL
+        sep = menu.addSeparator()
+        sep.setProperty("pf_extra", True)
+        for a in FAL.fill_window_menu(shell.fashion, menu):
             a.setProperty("pf_extra", True)
 
 
@@ -445,6 +456,10 @@ def on_switch(shell, env: str, ws) -> None:
         shell.tabs.show_module("")
         shell.ws_btn.setText("  " + SS.nice_name(ws))
         shell.ws_btn.setIcon(QIcon(SS.badge(ws, 18)))
+    if ws is None and env == "fashion" and getattr(getattr(shell, "fashion", None), "fa_ctx", None) is not None:
+        import fashion_layout as FAL
+        from PySide6.QtCore import QTimer
+        QTimer.singleShot(0, lambda: FAL.refresh(shell.fashion))
     _next_steps(shell, env)
 
 

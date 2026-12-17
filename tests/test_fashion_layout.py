@@ -1,0 +1,155 @@
+"""Fashion con la distribución aprobada (FashionMezcla): barra de contexto con los grupos, panel de la izquierda,
+3D con controles flotantes y puntos por pieza, «Patrón a escala», barra de abajo y menús del Shell."""
+import os
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import tests._qt_env  # noqa: E402,F401
+
+os.environ["APPDATA"] = tempfile.mkdtemp()   # la vista no toca los proyectos de verdad
+
+import numpy as np  # noqa: E402
+from PySide6.QtCore import QSettings  # noqa: E402
+from PySide6.QtWidgets import QApplication, QMenu  # noqa: E402
+
+QSettings.setDefaultFormat(QSettings.IniFormat)   # ni el registro de Windows del usuario
+QSettings.setPath(QSettings.IniFormat, QSettings.UserScope, tempfile.mkdtemp())
+
+
+class TestFashionLayout(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.qa = QApplication.instance() or QApplication([])
+        import fashion
+        import fashion_layout as FAL
+        cls.FAL = FAL
+        cls.cfg = tempfile.mkdtemp()
+        cls.v = fashion.FashionView(cls.cfg)
+        FAL.install(cls.v)
+        cls.v.resize(1440, 860)
+        cls.v.show()
+        cls.qa.processEvents()
+
+    def test_install_once_and_old_bar_hidden(self):
+        v = self.v
+        self.FAL.install(v)                     # la segunda vez no hace nada
+        self.assertFalse(v.fa_old_top.isVisible())
+        self.assertTrue(v.fa_ctx.isVisible())
+        self.assertIn("projects", v.fa_old_menus)
+        self.assertIs(v.size.parent(), v.fa_ctx)
+        self.assertIs(v.mat.parent(), v.fa_ctx)
+        self.assertEqual(len(v.fa_dots), self.FAL.QUICK_COLORS)
+
+    def test_groups_switch_left_panel(self):
+        v = self.v
+        self.assertEqual([n for _, n in self.FAL.GROUPS],
+                         ["Prenda", "Patrón", "Tela", "Estampado", "Tallas", "Producción"])
+        for key, _ in self.FAL.GROUPS:
+            self.FAL.select_group(v, key)
+            self.qa.processEvents()
+            self.assertIs(v.fa_pages.currentWidget(), v.fa_page[key])
+            self.assertEqual(v.fa_left_title.text(), self.FAL.TITLES[key])
+            self.assertTrue(v.fa_group_btn[key].isChecked())
+        self.FAL.select_group(v, "print")
+        self.assertTrue(v.fa_page["print"].isVisible())
+
+    def test_toggle_left(self):
+        v = self.v
+        self.FAL.toggle_left(v, False)
+        self.assertFalse(v.fa_left.isVisible())
+        self.FAL.toggle_left(v)
+        self.assertTrue(v.fa_left.isVisible())
+
+    def test_view_modes(self):
+        v = self.v
+        v.set_view_mode("3d")
+        self.assertFalse(v.fa_pat.isVisibleTo(v))
+        self.assertTrue(v.fa_stage.isVisibleTo(v))
+        v.set_view_mode("2d")
+        self.assertTrue(v.fa_pat.isVisibleTo(v))
+        self.assertFalse(v.fa_stage.isVisibleTo(v))
+        v.mode_chips["split"].click()          # los chips pasan por la envoltura
+        self.assertTrue(v.fa_pat.isVisibleTo(v) and v.fa_stage.isVisibleTo(v))
+
+    def test_camera_controls(self):
+        v = self.v
+        y = v.viewer.cam.yaw
+        self.FAL.rotate(v, 30)
+        self.assertAlmostEqual((v.viewer.cam.yaw - y) % 360, 30)
+        d = v.viewer.cam.dist
+        self.FAL.zoom(v, 1.2)
+        self.assertAlmostEqual(v.viewer.cam.dist, d / 1.2)
+        self.FAL.rotate(v, -30)
+
+    def test_piece_spots(self):
+        from fashion_gl import Camera       # en HEAD vive aquí; con render3d, se reexporta
+        cam = Camera()
+        # dos piezas: una de frente (normales hacia +Z, donde está la cámara) y otra de espaldas
+        quad = np.array([[-100, -100, 0], [100, -100, 0], [100, 100, 0], [-100, 100, 0]], float)
+        mesh = {"pieces": {"front": {"name": "Delantero", "pos": quad, "nrm": np.tile([0, 0, 1.0], (4, 1))},
+                           "back": {"name": "Espalda", "pos": quad, "nrm": np.tile([0, 0, -1.0], (4, 1))}},
+                "bbox": (quad.min(axis=0), quad.max(axis=0))}
+        cam.fit(mesh["bbox"])
+        spots = self.FAL.piece_spots(mesh, cam, 800, 600)
+        self.assertEqual([s[0] for s in spots], ["front"])
+        _, name, x, y = spots[0]
+        self.assertEqual(name, "Delantero")
+        self.assertAlmostEqual(x, 400, delta=2)
+        self.assertAlmostEqual(y, 300, delta=2)
+        self.assertEqual(self.FAL.piece_spots(None, cam, 800, 600), [])
+
+    def test_session_files_photos(self):
+        d = tempfile.mkdtemp()
+        col = os.path.join(d, "Editadas", "Entrega", "Color")
+        os.makedirs(col)
+        for n in ("b.jpg", "a.jpg", "nota.txt"):
+            open(os.path.join(col, n), "wb").close()
+        files = self.FAL.session_files(self.v, cat=None, folder=d)
+        photos = [f for f in files if f["mod"] == "studio"]
+        self.assertEqual([f["name"] for f in photos], ["a", "b"])
+        none = self.FAL.session_files(self.v, cat=None, folder=os.path.join(d, "no"))
+        self.assertFalse([f for f in none if f["mod"] == "studio"])
+
+    def test_vector_to_svg(self):
+        import vector_model as VM
+        doc = VM.new_document(200, 100, "Logo")
+        p = os.path.join(tempfile.mkdtemp(), "Logo.pfvector")
+        VM.save(doc, p)
+        out = self.FAL.vector_to_svg(self.cfg, p)
+        self.assertTrue(out.endswith("Logo.svg"))
+        with open(out, encoding="utf-8") as f:
+            self.assertIn("<svg", f.read())
+
+    def test_header_without_layer(self):
+        v = self.v
+        v._set_scope(None)
+        self.FAL.update_header(v)
+        self.assertEqual(v.fa_piece_lbl.text(), "Toda la prenda")
+        self.assertFalse(v.fa_clear.isEnabled())
+        self.assertFalse(v.fa_banner.isVisible())
+        self.assertFalse(any(b.isEnabled() for b in v.fa_tech.values()))
+
+    def test_shell_menus(self):
+        v = self.v
+        m = QMenu()
+        acts = self.FAL.fill_photo_menu(v, m)
+        texts = [a.text() for a in acts]
+        for t in ("Proyecto", "Guardar imagen…", "Enviar a DTF…", "Ficha técnica…", "Añadir a la pieza"):
+            self.assertIn(t, texts)
+        w = QMenu()
+        texts = [a.text() for a in self.FAL.fill_window_menu(v, w)]
+        self.assertIn("Patrón a escala", texts)
+        self.assertIn("Estampado", texts)
+        # el menú Foto borra lo que añade: los menús de la vista siguen vivos
+        for a in list(m.actions()):
+            m.removeAction(a)
+            if a.menu() is not None:
+                a.menu().deleteLater()
+        self.qa.processEvents()
+        self.assertTrue(v.fa_old_menus["projects"].actions())
+
+
+if __name__ == "__main__":
+    unittest.main()

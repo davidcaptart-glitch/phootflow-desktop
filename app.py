@@ -3116,6 +3116,8 @@ class Shell(QMainWindow):
         import fashion
         self.fashion = fashion.FashionView(CFG_DIR)
         self.stack.addWidget(self.fashion)
+        import fashion_layout as FAL  # distribución aprobada (FashionMezcla)
+        FAL.install(self.fashion, self)
         self.events.request_studio.connect(self.edit_in_studio)
         self.events.request_edits.connect(self.edit_in_edits)
         v.addWidget(self.stack, 1)
