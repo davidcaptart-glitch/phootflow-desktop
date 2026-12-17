@@ -146,8 +146,9 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   `help_rows`, `palette_entries` (Ctrl+K del Shell las añade). Piloto: Graphics (`GraphicsView.action_handlers`;
   sus atajos, menús con teclas y la ayuda «?» salen del registro). Edits igual (`actions/edits.py`, 82 acciones;
   `edits_actions.attach(view)` en `EditsView.__init__` enlaza, instala las teclas con contexto de ventana y da la
-  ayuda `help_text`; `RecipeHistory` = foto + documento de capas, el rollback es un paso más). Events y Studio siguen
-  con sus tuplas.
+  ayuda `help_text`; `RecipeHistory` = foto + documento de capas, el rollback es un paso más). Studio igual (S11,
+  `actions/studio.py` + `studio_actions.attach`: las teclas de antes, `RecipeHistory` = foto o copia + ajustes; Intro y
+  Esc del recorte siguen en la ventana). Events sigue con sus tuplas.
   Pruebas en `tests/test_actions.py` (incluida la lista de teclas que Graphics tenía antes).
   Graphics registra también Marca (`graphics.brand.*`: abrir el panel, aplicar fuentes y paleta, guardar
   paleta) y Efectos de texto (`graphics.textfx.<efecto>` de `graphics_textfx.FX`, a los textos elegidos en un
@@ -252,6 +253,8 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   instantáneas son estados con nombre por foto o copia en `studio/instantaneas/` (`add_snapshot`, `apply_snapshot`
   conserva la valoración; sección «Instantáneas» bajo el historial: ＋, clic = volver con deshacer, clic derecho =
   actualizar, renombrar, borrar). Las dos van en subcarpetas: quien recorre `studio/*.json` solo ve fotos.
+  Acciones (S11, `tests/test_studio_actions.py`): `actions/studio.py` (33, con las teclas de antes) y `studio_actions`
+  (`handlers`, `RecipeHistory`, `attach` en `StudioView.__init__`): Ctrl+K, recetas de Academy y «Hazlo por mí».
   Máscaras (`masks.py`): zonas en `m["parts"]` de cualquier tipo que suman, restan o intersecan (`build` combina,
   `build_one` una zona), `invert` por zona e `invert_all` para la máscara; color dentro de la máscara (HSL por
   colores, gradación por tonos, presencia y curva tonal); guías sobre el lienzo (`_paint_gizmo`: líneas de la lineal,

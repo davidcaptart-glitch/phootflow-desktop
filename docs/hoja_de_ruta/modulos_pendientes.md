@@ -89,7 +89,7 @@ Estado: «primera versión; fórmulas propias, por afinar con las de LightCraft�
 | S8 | **Sin HDR ni panorama** (existen en Real Estate como `stack.py`; Studio podría usarlos) | `stack.py`, `realestate/process.py` | M | Mot + UI | O |
 | S9 | 🟡 **En parte** (sesión B): ya entran las curvas de puntos (`ToneCurvePV2012*`) y Detalle/Máscara de la nitidez; sigue sin equivalente la temperatura absoluta y las máscaras. Nota para quien lleve `propagate.py`: su grupo de luz no incluye `SE.CURVE_KEYS`. Antes: **Importar presets de Lightroom: lo que no tiene equivalente se descarta** (temperatura absoluta, curvas de puntos, máscaras); si se hace S2, ampliar `lightroom_to_settings` | `studio_engine.py:797-823` | S | Mot | O |
 | S10 | **Marco de recorte: `CropView.set_target` y `rotating` no los llama nadie** (restos de una primera versión del enderezado) | `cropview.py:157`, `cropview.py:165` | S | UI | O (limpieza) |
-| S11 | **Los ajustes de Studio no pasan por el registro común de acciones** (teclas y menús con tuplas) | `studio.py` atajos (`QShortcut`), `actions/` | M | UI | M |
+| S11 | ✅ **Hecho** (sesión B): `actions/studio.py` + `studio_actions.py`, teclas desde el registro, Ctrl+K y recetas; `tests/test_studio_actions.py`. Antes: **Los ajustes de Studio no pasan por el registro común de acciones** (teclas y menús con tuplas) | `studio.py` atajos (`QShortcut`), `actions/` | M | UI | M |
 | S12 | **Exportar de Studio ×2 con IA y 16 bits sin medir en archivos grandes** (memoria con 26–61 MP) | `studio.py:2845` `export_dialog`, `fx_engine.upscale` | S | Mot | M |
 
 ### S1 — resultado (16-12-2026)

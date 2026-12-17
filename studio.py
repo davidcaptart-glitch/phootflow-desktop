@@ -670,19 +670,8 @@ class StudioView(QWidget):
         self.thumbs_ready.connect(lambda i: self.film.viewport().update())
         self.proxy_ready.connect(self._on_proxy)
         self.export_progress.connect(self._on_export_progress)
-        for k, fn in (("Ctrl+Z", self.undo), ("Ctrl+Y", self.redo), ("Ctrl+Shift+C", self.copy_settings),
-                      ("Ctrl+Shift+V", self.paste_settings),
-                      ("Ctrl+'", self.new_virtual_copy), ("\\", self.toggle_before),
-                      ("P", lambda: self.set_flag(1)), ("X", lambda: self.set_flag(-1)), ("U", lambda: self.set_flag(0)),
-                      ("Ctrl+E", self.export_dialog), ("Y", self.next_split),
-                      ("R", lambda: self.b_crop.toggle()),
-                      ("V", lambda: self.set_bw_mode(not self.bw_cb.isChecked())),
-                      ("C", lambda: self.set_splash(not self.splash_cb.isChecked())),
-                      ("Z", lambda: (self.canvas.zoom.toggle(None, self.canvas._area(), self.canvas.pm.size())
-                                     if self.canvas.pm is not None else None))):
-            QShortcut(QKeySequence(k), self, fn)
-        for n in range(6):
-            QShortcut(QKeySequence(str(n)), self, lambda n=n: self.set_rating(n))
+        import studio_actions as SA  # teclas, Ctrl+K y recetas desde el registro común (actions/studio.py, S11)
+        SA.attach(self)
         self._crop_keys = []  # solo con el marco de recorte a la vista
         for k, ok in (("Return", True), ("Enter", True), ("Escape", False)):
             sc = QShortcut(QKeySequence(k), self, lambda ok=ok: self._crop_key(ok))
@@ -1231,8 +1220,6 @@ class StudioView(QWidget):
         mb.addWidget(grade)
         self.mask_box.hide()
         sec.lay.addWidget(self.mask_box)
-        QShortcut(QKeySequence("O"), self, lambda: self.b_mshow.toggle())
-        QShortcut(QKeySequence("H"), self, lambda: (self.b_mon.toggle(), self._toggle_mask_on()))
         return sec
 
     def _masks(self) -> list:
