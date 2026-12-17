@@ -77,6 +77,30 @@ sustituida). Las decisiones anteriores siguen en el documento de cada módulo (`
 | D-68 | ES-20 · Solo alojamos la foto de perfil y el logo de la organización (≤ 1 MB, saneados); nunca miniaturas (`docs/PHOOTFLOW_ESCALA.md` §7) | Aprobada 17/12/2026 |
 | D-69 | ES-21 · Almacenamiento de PhootFlow opcional y de pago: ampliación futura, no ahora (`docs/PHOOTFLOW_ESCALA.md` §7) | Aprobada 17/12/2026 |
 | D-70 | ES-22 · Etapa 0: plan gratuito de Supabase mientras seamos pocos; Pro con el primer cliente que paga, antes del primer invitado de fuera o al 80 % de una cuota gratuita (`docs/PHOOTFLOW_ESCALA.md` §7) | Aprobada 17/12/2026 |
+| D-71 | Licencias web · Pagos con **Stripe normal** + Stripe Tax; David es el vendedor (OSS/369, IAE y VERI*FACTU con su asesor); sustituye a la recomendación Paddle, que queda detrás del adaptador (`docs/licencias_web.md` §11) | Aprobada 17/12/2026 |
+| D-72 | Licencias web · Gracia por impago: 14 días (`docs/licencias_web.md` §11) | Aprobada 17/12/2026 |
+| D-73 | Licencias web · Reembolso total = acceso fuera al momento; cortesía manual desde el backoffice (`docs/licencias_web.md` §11) | Aprobada 17/12/2026 |
+| D-74 | Licencias web · Prueba gratuita de 14 días sin tarjeta, una por cuenta y por equipo (`docs/licencias_web.md` §11) | Aprobada 17/12/2026 |
+| D-75 | Licencias web · Organizaciones con un mínimo de 2 asientos (`docs/licencias_web.md` §11) | Aprobada 17/12/2026 |
+| D-76 | Licencias web · El cliente puede liberar 3 equipos cada 30 días (más, por soporte) (`docs/licencias_web.md` §11) | Aprobada 17/12/2026 |
+| D-77 | Licencias web · Las licencias gratuitas actuales siguen sin cambios (`docs/licencias_web.md` §11) | Aprobada 17/12/2026 |
+| D-78 | Licencias web · `phootflow.com` a Cloudflare, con `cuenta.` y `admin.` (`docs/licencias_web.md` §11) | Aprobada 17/12/2026 |
+| D-79 | Licencias web · Lite y Pro (móvil) en la web, más adelante (`docs/licencias_web.md` §11) | Aprobada 17/12/2026 |
+| D-80 | Licencias web · Correo transaccional con proveedor de nivel gratuito y dominio propio (el proveedor concreto sigue pendiente: D-17) (`docs/licencias_web.md` §11) | Aprobada 17/12/2026 |
+| D-81 | Licencias web · Copia diaria cifrada con GitHub Actions, fuera del repositorio público (`docs/licencias_web.md` §11) | Aprobada 17/12/2026 |
+| D-82 | Licencias web · Segundo proyecto Free de pruebas (`phootflow-pruebas`) (`docs/licencias_web.md` §11) | Aprobada 17/12/2026 |
+| D-83 | Licencias web · Token con cuenta: 7 días sin conexión (`docs/licencias_web.md` §11) | Aprobada 17/12/2026 |
+| D-84 | Licencias web · Orden: primero IDENTITY, después L2. Precios pendientes, justo antes de abrir la venta (`docs/licencias_web.md` §11) | Aprobada 17/12/2026 |
+| D-85 | ER-01 · Envío de errores apagado; se pregunta en el primer fallo (opción C); registro local siempre (`docs/registro_errores.md` §11) | Aprobada 17/12/2026 |
+| D-86 | ER-02 · Se capturan las excepciones sin controlar, los fatales de Qt, los cierres nativos y los errores controlados marcados (`errores.report`) (`docs/registro_errores.md` §11) | Aprobada 17/12/2026 |
+| D-87 | ER-03 · La versión no entra en la huella: es una dimensión del grupo (para detectar regresiones) (`docs/registro_errores.md` §11) | Aprobada 17/12/2026 |
+| D-88 | ER-04 · Id aleatorio de informes de 128 bits, que no se deriva de la licencia (`docs/registro_errores.md` §11) | Aprobada 17/12/2026 |
+| D-89 | ER-05 · Sin `organizacion_id` en las tablas de errores: tabla del fabricante en el proyecto central (`docs/registro_errores.md` §11) | Aprobada 17/12/2026 |
+| D-90 | ER-06 · Revisión legal breve del texto de consentimiento antes de publicar la versión que envía (`docs/registro_errores.md` §11) | Aprobada 17/12/2026 |
+| D-91 | ER-07 · Retención propuesta: ≤ 3 muestras por grupo y 180 días; con comentario, 30 días; equipos afectados, 90 días (`docs/registro_errores.md` §11) | Aprobada 17/12/2026 |
+| D-92 | ER-08 · Pestaña provisional en `admin_licencias_gui.py` hasta que exista `apps/admin` (`docs/registro_errores.md` §11) | Aprobada 17/12/2026 |
+| D-93 | ER-09 · Backoffice único: `apps/admin` + Edge Function `admin`, TOTP, roles y auditoría (`docs/registro_errores.md` §11) | Aprobada 17/12/2026 |
+| D-94 | ER-10 · Issues de GitHub desde el backoffice: más adelante (apagado) (`docs/registro_errores.md` §11) | Aprobada 17/12/2026 |
 
 Las D-13…D-21 salen de la auditoría de COLLABORATION (`docs/PHOOTFLOW_COLLABORATION_ARCHITECTURE.md` §13), donde
 está el contexto y las alternativas.
@@ -95,6 +119,10 @@ D-(48 + nn)), aprobadas por David el 17/12/2026 una a una con la recomendación;
 documento. Parten de la **regla 0** (D-49). Modifican D-03 (D-63), D-21 (D-65, que queda aprobada así), D-43 en el
 nivel seguro de CO-07 (D-66) y precisan D-47 (D-52); D-12 sigue, con las cuotas de bytes `storage.*` reservadas para
 la ampliación D-69. El gasto de PITR (D-60) y de la prueba de carga (D-61) se pregunta con su precio antes de hacerlo.
+
+Las D-71…D-84 son las decisiones de LICENCIAS WEB (`docs/licencias_web.md` §11) y las D-85…D-94, ER-01…ER-10 del
+REGISTRO DE ERRORES (`docs/registro_errores.md` §11); todas aprobadas por David el 17/12/2026. ER-11 (plan gratuito
+de Supabase y cuándo pagar) es la misma decisión que D-70.
 
 ---
 
