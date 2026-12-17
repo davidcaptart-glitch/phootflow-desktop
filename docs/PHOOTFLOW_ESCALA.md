@@ -1,13 +1,14 @@
 # PHOOTFLOW · Arquitectura escalable (de pocos usuarios a miles a la vez)
 
-**Estado:** ESTUDIO para decidir. Solo documento: no autoriza código, migraciones, despliegues ni cambios en
-Supabase (ni en el panel, ni en la migración 003, ni en la tabla `ajustes`).
+**Estado:** decisiones **ES-01…ES-22 aprobadas por David el 17/12/2026**, todas con la recomendación de §7; en el
+registro como **D-49…D-70**. Sigue siendo solo documento: no autoriza código, migraciones, despliegues ni cambios en
+Supabase (ni en el panel, ni en la migración 003, ni en la tabla `ajustes`); el gasto de PITR (ES-12) y de la prueba
+de carga (ES-13) se pregunta a David con su precio antes de hacerlo.
 **Fecha:** 17/12/2026. **Encargo:** sesión coordinadora, a petición de David («pocos usuarios activos al principio,
 pero con potencial para miles trabajando a la vez»).
 **Parte de** los principios que David ya aprobó (idea base, cuatro capas, tres etapas y siete reglas) y de lo
 decidido en D-01…D-48 (`docs/PHOOTFLOW_ARCHITECTURE_DECISIONS.md`). La regla 0 de David (17/12/2026: PhootFlow Cloud no aloja archivos de clientes) se aplica en toda esta versión.
-Las decisiones nuevas van en §7 con el prefijo
-**ES-** para que el coordinador las pase al registro.
+Las decisiones de este estudio están en §7 con el prefijo **ES-** y en el registro como D-49…D-70.
 
 ## 0. Resumen para David
 
@@ -689,33 +690,36 @@ y en el plan de IDENTITY (I8).
 
 ## 7. Decisiones para David
 
-Ninguna toca Supabase hoy: son para cuando se construya la nube. Prefijo **ES-** para el registro. Con la regla 0,
+**Aprobadas por David el 17/12/2026, una a una y todas con la recomendación (columna «Recomendación» = lo
+aprobado); en el registro, ES-nn = D-(48 + nn).** Ninguna toca Supabase hoy: son para cuando se construya la nube,
+salvo ES-22, que describe cómo seguir hoy. El gasto de PITR (ES-12) y de la prueba de carga (ES-13) se vuelve a
+preguntar con su precio antes de gastar. Con la regla 0,
 ES-01, ES-02, ES-05, ES-08 y ES-09 cambian respecto a la primera versión (349f557); ES-15…ES-22 son nuevas.
 
-| # | Pregunta | Opciones | Recomendación |
+| # | Pregunta | Opciones | Recomendación (aprobada) |
 |---|---|---|---|
-| **ES-01** | ¿Dónde viven los archivos que se comparten (vistas, galerías, entregas)? | (a) En PhootFlow Cloud; (b) **en el almacenamiento que elige el cliente** (PC/NAS, servidor, Drive, OneDrive, Dropbox, S3/R2/MinIO), con enlaces firmados por el firmante A, B o C (§3.2) | **(b)**, es la regla 0. Cloud guarda la lista del Share y los enlaces de solo lectura ya firmados, nunca los bytes. Sustituye a la ES-01 anterior (R2 nuestro) |
-| **ES-02** | RAW y originales | (a) En la nube del cliente si él quiere; (b) nunca en PhootFlow Cloud | **(b)** por la regla 0; dónde los archiva el cliente (su R2, Glacier, su NAS) es cosa suya, y §3.6 le orienta. Un «archivo» nuestro solo dentro de la ampliación §8 |
-| **ES-03** | Latido de las reservas | (a) Por reserva; (b) **por dispositivo** | **(b)**. No cambia D-46 |
-| **ES-04** | Quien trabaja solo | (a) `organizacion_id` nulo; (b) **organización personal** implícita | **(b)** |
-| **ES-05** | Cuotas por organización | Tabla de límites + contadores en las funciones SQL | **Sí desde el primer día, de coordinación**: Workspaces, miembros, archivos registrados (100.000 por organización para empezar), Shares vivos (200), invitaciones al día (50), peticiones por minuto (600), tamaño de cada lista firmada. Las cuotas de bytes (`storage.*`, D-12) quedan para la ampliación §8 |
-| **ES-06** | Crecer cuando un proyecto no basta | (a) Un proyecto más grande; (b) **plano de control central + celdas por organización** | **(b)**, sin hacer nada hasta la etapa 3. Con la regla 0 la celda es solo base de datos: ningún archivo que mover |
-| **ES-07** | Región | Frankfurt, París, Irlanda | **Frankfurt**. Comprobar antes (sin tocarlo) en qué región está el proyecto de licencias |
-| **ES-08** | Tope de gasto de Supabase | Activado / desactivado | **Activado**, con alertas al 80 %: sin galerías en Supabase, lo que se cortaría al pasar la cuota es poco y nunca los archivos de los clientes |
-| **ES-09** | Retención de lo compartido | (a) La decide Cloud; (b) **la cumple el programa del dueño o el servidor** en el almacenamiento del cliente (al caducar el Share + 30 días, a la papelera del proveedor, con aviso) | **(b)**; Cloud solo borra sus metadatos (ES-17). Sustituye a la ES-09 anterior (R2 Infrequent Access) |
-| **ES-10** | Avisos en vivo | (a) Postgres Changes; (b) **Broadcast desde la base, canales privados** | **(b)** |
-| **ES-11** | Segundo plano de la nube | `pgmq` + `pg_cron` + funciones | **Sí.** Lo pesado, en el escritorio (D-09) |
-| **ES-12** | Plan de Supabase | Pro / Team / Enterprise; PITR | **Pro** en las etapas 1 y 2, **PITR** antes del trabajo en equipo, **Team** en la etapa 3 (§3.5) |
-| **ES-13** | Prueba de carga | Cuándo y dónde | **Antes de abrir la nube**, en un proyecto de ensayo con k6 (§6); el almacenamiento del ensayo es un R2 o MinIO de pruebas que hace de «cliente» |
-| **ES-14** | ¿Quién corrige R-01…R-28? | Cada sesión dueña | COLLABORATION (R-01…R-10, R-14, R-15, R-18, R-27, R-28), IDENTITY (R-11…R-13), STORAGE (R-05, R-17, R-19, R-27), CONTENT PROTECTION (R-16), LICENSING (R-20…R-25) |
-| **ES-15** | D-03 «Storage privado solo con renditions» | (a) Mantenerlo; (b) **D-03 sin Storage de archivos de clientes**: Auth, Postgres, funciones, portal y región UE siguen; Supabase Storage solo para foto de perfil y logo (ES-20) | **(b)**. Corrige la consecuencia de D-03: PhootFlow sigue siendo encargado del tratamiento por los metadatos, comentarios y correos, pero no aloja fotos de personas |
-| **ES-16** | K1, K2 y K5 del roadmap de COLLABORATION | (a) Como están; (b) **K1 sin bucket**: `compartir` entrega los enlaces del firmante y el estado «galería en pausa»; **K2** carga imágenes y descargas desde el almacenamiento del cliente; **K5** (marca por invitado) solo en el perfil «máximo», con aviso del coste para el cliente | **(b)**. El escritorio sigue fabricando las renditions con marca (D-07) y las sube al almacenamiento del cliente |
-| **ES-17** | D-21 (retención) | (a) Como está; (b) **D-21 solo para la actividad y los metadatos** (2 años); las renditions las limpia el firmante (ES-09) | **(b)** |
-| **ES-18** | Nivel «seguro» de la PDM (CO-07) | (a) Con cualquier almacenamiento; (b) **solo con firmante B** (servidor de la empresa) **o C con escritura acotada** a `espera/`; con A, el nivel máximo es «con detección» | **(b)**: sin almacén nuestro, nadie más puede ser el único que escribe. Decirlo en la pantalla de conectar almacenamiento |
-| **ES-19** | Credencial delegada (firmante C) | (a) No ofrecerla; (b) **opcional**, con el sí explícito del cliente, solo lectura (y escritura en `espera/` si quiere el nivel seguro), solo del prefijo `PhootFlow/<organización>/`, cifrada, revocable por él en su proveedor; preferir AssumeRole (AWS) o credenciales temporales de R2 emitidas por su programa; **nunca** el OAuth de Drive/OneDrive/Dropbox | **(b)**. Es lo único que hace que una galería no dependa de un PC sin pedir un servidor; guarda un secreto del cliente, por eso no es el defecto |
-| **ES-20** | ¿Qué alojamos? | (a) Nada; (b) **foto de perfil y logo de la organización** (≤ 1 MB, saneados); (c) además miniaturas | **(b)**: son de nuestro usuario, no de su cliente, y el portal y los correos deben verse con el PC apagado. **Nunca (c)** |
-| **ES-21** | Almacenamiento de PhootFlow opcional y de pago (§8) | (a) Ahora; (b) **ampliación, no ahora**; (c) nunca | **(b)**: se puede añadir después sin rehacer nada si se respeta lo de §8.1; se decide con datos de uso reales y el contrato de encargado listo |
-| **ES-22** | Etapa 0: ¿cuándo se deja el plan gratuito? | (a) Ya; (b) **Free mientras seamos pocos; Pro con el primer cliente que paga, antes del primer invitado de fuera o al 80 % de una cuota gratuita (§1.6)**; (c) esperar a que se rompa | **(b)**. Mientras tanto, sin coste: copia de la clave de firma fuera de Supabase guardada por David (sin tocar `ajustes`), exportación periódica de las tablas de licencias y comprobar que el uso diario evita la pausa. Web y portal en Cloudflare Pages gratis; GitHub Pages no vale para el portal (prohíbe uso comercial) |
+| **ES-01** · D-49 ✓ | ¿Dónde viven los archivos que se comparten (vistas, galerías, entregas)? | (a) En PhootFlow Cloud; (b) **en el almacenamiento que elige el cliente** (PC/NAS, servidor, Drive, OneDrive, Dropbox, S3/R2/MinIO), con enlaces firmados por el firmante A, B o C (§3.2) | **(b)**, es la regla 0. Cloud guarda la lista del Share y los enlaces de solo lectura ya firmados, nunca los bytes. Sustituye a la ES-01 anterior (R2 nuestro) |
+| **ES-02** · D-50 ✓ | RAW y originales | (a) En la nube del cliente si él quiere; (b) nunca en PhootFlow Cloud | **(b)** por la regla 0; dónde los archiva el cliente (su R2, Glacier, su NAS) es cosa suya, y §3.6 le orienta. Un «archivo» nuestro solo dentro de la ampliación §8 |
+| **ES-03** · D-51 ✓ | Latido de las reservas | (a) Por reserva; (b) **por dispositivo** | **(b)**. No cambia D-46 |
+| **ES-04** · D-52 ✓ | Quien trabaja solo | (a) `organizacion_id` nulo; (b) **organización personal** implícita | **(b)** |
+| **ES-05** · D-53 ✓ | Cuotas por organización | Tabla de límites + contadores en las funciones SQL | **Sí desde el primer día, de coordinación**: Workspaces, miembros, archivos registrados (100.000 por organización para empezar), Shares vivos (200), invitaciones al día (50), peticiones por minuto (600), tamaño de cada lista firmada. Las cuotas de bytes (`storage.*`, D-12) quedan para la ampliación §8 |
+| **ES-06** · D-54 ✓ | Crecer cuando un proyecto no basta | (a) Un proyecto más grande; (b) **plano de control central + celdas por organización** | **(b)**, sin hacer nada hasta la etapa 3. Con la regla 0 la celda es solo base de datos: ningún archivo que mover |
+| **ES-07** · D-55 ✓ | Región | Frankfurt, París, Irlanda | **Frankfurt**. Comprobar antes (sin tocarlo) en qué región está el proyecto de licencias |
+| **ES-08** · D-56 ✓ | Tope de gasto de Supabase | Activado / desactivado | **Activado**, con alertas al 80 %: sin galerías en Supabase, lo que se cortaría al pasar la cuota es poco y nunca los archivos de los clientes |
+| **ES-09** · D-57 ✓ | Retención de lo compartido | (a) La decide Cloud; (b) **la cumple el programa del dueño o el servidor** en el almacenamiento del cliente (al caducar el Share + 30 días, a la papelera del proveedor, con aviso) | **(b)**; Cloud solo borra sus metadatos (ES-17). Sustituye a la ES-09 anterior (R2 Infrequent Access) |
+| **ES-10** · D-58 ✓ | Avisos en vivo | (a) Postgres Changes; (b) **Broadcast desde la base, canales privados** | **(b)** |
+| **ES-11** · D-59 ✓ | Segundo plano de la nube | `pgmq` + `pg_cron` + funciones | **Sí.** Lo pesado, en el escritorio (D-09) |
+| **ES-12** · D-60 ✓ | Plan de Supabase | Pro / Team / Enterprise; PITR | **Pro** en las etapas 1 y 2, **PITR** antes del trabajo en equipo, **Team** en la etapa 3 (§3.5) |
+| **ES-13** · D-61 ✓ | Prueba de carga | Cuándo y dónde | **Antes de abrir la nube**, en un proyecto de ensayo con k6 (§6); el almacenamiento del ensayo es un R2 o MinIO de pruebas que hace de «cliente» |
+| **ES-14** · D-62 ✓ | ¿Quién corrige R-01…R-28? | Cada sesión dueña | COLLABORATION (R-01…R-10, R-14, R-15, R-18, R-27, R-28), IDENTITY (R-11…R-13), STORAGE (R-05, R-17, R-19, R-27), CONTENT PROTECTION (R-16), LICENSING (R-20…R-25) |
+| **ES-15** · D-63 ✓ | D-03 «Storage privado solo con renditions» | (a) Mantenerlo; (b) **D-03 sin Storage de archivos de clientes**: Auth, Postgres, funciones, portal y región UE siguen; Supabase Storage solo para foto de perfil y logo (ES-20) | **(b)**. Corrige la consecuencia de D-03: PhootFlow sigue siendo encargado del tratamiento por los metadatos, comentarios y correos, pero no aloja fotos de personas |
+| **ES-16** · D-64 ✓ | K1, K2 y K5 del roadmap de COLLABORATION | (a) Como están; (b) **K1 sin bucket**: `compartir` entrega los enlaces del firmante y el estado «galería en pausa»; **K2** carga imágenes y descargas desde el almacenamiento del cliente; **K5** (marca por invitado) solo en el perfil «máximo», con aviso del coste para el cliente | **(b)**. El escritorio sigue fabricando las renditions con marca (D-07) y las sube al almacenamiento del cliente |
+| **ES-17** · D-65 ✓ | D-21 (retención) | (a) Como está; (b) **D-21 solo para la actividad y los metadatos** (2 años); las renditions las limpia el firmante (ES-09) | **(b)** |
+| **ES-18** · D-66 ✓ | Nivel «seguro» de la PDM (CO-07) | (a) Con cualquier almacenamiento; (b) **solo con firmante B** (servidor de la empresa) **o C con escritura acotada** a `espera/`; con A, el nivel máximo es «con detección» | **(b)**: sin almacén nuestro, nadie más puede ser el único que escribe. Decirlo en la pantalla de conectar almacenamiento |
+| **ES-19** · D-67 ✓ | Credencial delegada (firmante C) | (a) No ofrecerla; (b) **opcional**, con el sí explícito del cliente, solo lectura (y escritura en `espera/` si quiere el nivel seguro), solo del prefijo `PhootFlow/<organización>/`, cifrada, revocable por él en su proveedor; preferir AssumeRole (AWS) o credenciales temporales de R2 emitidas por su programa; **nunca** el OAuth de Drive/OneDrive/Dropbox | **(b)**. Es lo único que hace que una galería no dependa de un PC sin pedir un servidor; guarda un secreto del cliente, por eso no es el defecto |
+| **ES-20** · D-68 ✓ | ¿Qué alojamos? | (a) Nada; (b) **foto de perfil y logo de la organización** (≤ 1 MB, saneados); (c) además miniaturas | **(b)**: son de nuestro usuario, no de su cliente, y el portal y los correos deben verse con el PC apagado. **Nunca (c)** |
+| **ES-21** · D-69 ✓ | Almacenamiento de PhootFlow opcional y de pago (§8) | (a) Ahora; (b) **ampliación, no ahora**; (c) nunca | **(b)**: se puede añadir después sin rehacer nada si se respeta lo de §8.1; se decide con datos de uso reales y el contrato de encargado listo |
+| **ES-22** · D-70 ✓ | Etapa 0: ¿cuándo se deja el plan gratuito? | (a) Ya; (b) **Free mientras seamos pocos; Pro con el primer cliente que paga, antes del primer invitado de fuera o al 80 % de una cuota gratuita (§1.6)**; (c) esperar a que se rompa | **(b)**. Mientras tanto, sin coste: copia de la clave de firma fuera de Supabase guardada por David (sin tocar `ajustes`), exportación periódica de las tablas de licencias y comprobar que el uso diario evita la pausa. Web y portal en Cloudflare Pages gratis; GitHub Pages no vale para el portal (prohíbe uso comercial) |
 
 ## 8. Ampliación futura: almacenamiento de PhootFlow (opcional, de pago)
 

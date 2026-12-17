@@ -9,7 +9,7 @@ sustituida). Las decisiones anteriores siguen en el documento de cada módulo (`
 |---|---|---|
 | D-01 | Local primero: los motores leen archivos locales; la nube es destino y transporte | Aprobada |
 | D-02 | Identidad de archivo = UUID (`FileRef`) + versión por SHA-256; `asset_id` por ruta queda como alias | Aprobada |
-| D-03 | PhootFlow Cloud (Supabase) para invitados y portal, después de lo local | Aprobada (15/12/2026), después de las etapas locales |
+| D-03 | PhootFlow Cloud (Supabase) para invitados y portal, después de lo local | Aprobada (15/12/2026), después de las etapas locales; **modificada por D-63** (ES-15): sin Storage de archivos de clientes |
 | D-04 | Cuentas de usuario con Supabase Auth ligadas a `licencias` | Aprobada con D-03; **modificada por ID-03 e ID-04** (D-24, D-25) |
 | D-05 | Drive con alcance `drive.file` y cliente OAuth de PhootFlow | Aprobada |
 | D-06 | Tokens de proveedores en el Administrador de credenciales (DPAPI) | Aprobada |
@@ -27,7 +27,7 @@ sustituida). Las decisiones anteriores siguen en el documento de cada módulo (`
 | D-18 | Portal web en `PhootFlow-Mobile/apps/portal` | Propuesta, decide David |
 | D-19 | Invitado = enlace mágico al correo para elegir, aprobar y descargar | **Modificada por D-48** (CO-18, 17/12/2026): el enlace lo emite COLLABORATION, no Supabase Auth (ID-09) |
 | D-20 | Veredicto deducido del texto = solo sugerencia | Aprobada (17/12/2026) |
-| D-21 | Retención en Cloud: caducidad + 30 días (renditions), 2 años (actividad) | Propuesta, decide David |
+| D-21 | Retención en Cloud: caducidad + 30 días (renditions), 2 años (actividad) | **Aprobada 17/12/2026 modificada por D-65** (ES-17): solo actividad y metadatos, 2 años; las renditions no están en Cloud y las limpia el firmante (D-57) |
 | D-22 | ID-01 · Una sola tabla de usuarios: `auth.users` de Supabase (`PhootFlow Capture Live/docs/15_IDENTITY_DECISIONS.md`) | Aprobada 17/12/2026 |
 | D-23 | ID-02 · IDENTITY es un dominio lógico, no un servicio (`PhootFlow Capture Live/docs/15_IDENTITY_DECISIONS.md`) | Aprobada 17/12/2026 |
 | D-24 | ID-03 · Métodos de acceso: correo + contraseña y enlace mágico; lo demás por fases (`PhootFlow Capture Live/docs/15_IDENTITY_DECISIONS.md`) | Aprobada 17/12/2026 |
@@ -49,12 +49,34 @@ sustituida). Las decisiones anteriores siguen en el documento de cada módulo (`
 | D-40 | ID-19 · Un servidor se vincula a una organización como instalación propia, no como dispositivo de una persona (`PhootFlow Capture Live/docs/15_IDENTITY_DECISIONS.md`) | Aprobada 17/12/2026 |
 | D-41 | ID-20 · Sin identidad totalmente local en la primera versión (`PhootFlow Capture Live/docs/15_IDENTITY_DECISIONS.md`) | Aprobada 17/12/2026 |
 | D-42 | Servidor de PhootFlow Cloud = Supabase (Auth, Postgres con RLS, Storage, Edge Functions); no AWS Amplify | Aprobada por David el 17/12/2026 |
-| D-43 | CO-04 · El trabajo en equipo (organizaciones, Workspaces, reservas) se guarda en el servidor (nube o empresa); lo compartido por Drive sigue en `colab.db` (`PhootFlow Capture Live/docs/16_COLLABORATION_DECISIONS.md`) | Aprobada 17/12/2026 |
+| D-43 | CO-04 · El trabajo en equipo (organizaciones, Workspaces, reservas) se guarda en el servidor (nube o empresa); lo compartido por Drive sigue en `colab.db` (`PhootFlow Capture Live/docs/16_COLLABORATION_DECISIONS.md`) | Aprobada 17/12/2026; **modificada por D-66** (ES-18) en el nivel «seguro» de CO-07: solo con firmante B o C |
 | D-44 | CO-10 · Servicio de colaboración en TypeScript/Deno (Edge Function en Cloud, `deno compile` en la empresa), reglas en SQL, pruebas de paridad Python↔TS como en `derechos` (`PhootFlow Capture Live/docs/16_COLLABORATION_DECISIONS.md`) | Aprobada 17/12/2026 |
 | D-45 | CO-11 · Servidor de la empresa después de que funcione la nube; primero Docker con el asistente, el instalador de Windows más adelante (`PhootFlow Capture Live/docs/16_COLLABORATION_DECISIONS.md`) | Aprobada 17/12/2026 |
 | D-46 | CO-05 · Plazos por defecto de las reservas: lease de 15 min (latido cada 60 s) y retención de 2 h antes de pasar a recuperación (`PhootFlow Capture Live/docs/16_COLLABORATION_DECISIONS.md`) | Aprobada 17/12/2026 |
-| D-47 | CO-20 · Workspace personal en el almacenamiento de un participante: siempre «con detección», nunca en una organización, avisando de que no es bloqueo seguro (`PhootFlow Capture Live/docs/16_COLLABORATION_DECISIONS.md`) | Aprobada 17/12/2026 |
+| D-47 | CO-20 · Workspace personal en el almacenamiento de un participante: siempre «con detección», nunca en una organización, avisando de que no es bloqueo seguro (`PhootFlow Capture Live/docs/16_COLLABORATION_DECISIONS.md`) | Aprobada 17/12/2026; **precisada por D-52** (ES-04): «nunca en una organización» se mira por el tipo de organización (la personal implícita no cuenta) |
 | D-48 | CO-18 · Miembro (con cuenta) e invitado (sin cuenta); el enlace del invitado lo emite COLLABORATION (modifica D-19) (`PhootFlow Capture Live/docs/16_COLLABORATION_DECISIONS.md`) | Aprobada 17/12/2026 |
+| D-49 | ES-01 · **Regla 0**: PhootFlow Cloud no aloja archivos de clientes ni sus derivados; lo compartido vive en el almacenamiento que elige el cliente, con enlaces firmados por el firmante A (programa del dueño), B (servidor de la empresa) o C (credencial delegada) (`docs/PHOOTFLOW_ESCALA.md` §7) | Aprobada 17/12/2026 |
+| D-50 | ES-02 · RAW y originales nunca en PhootFlow Cloud (`docs/PHOOTFLOW_ESCALA.md` §7) | Aprobada 17/12/2026 |
+| D-51 | ES-03 · Latido de reservas por dispositivo, no por reserva (no cambia D-46) (`docs/PHOOTFLOW_ESCALA.md` §7) | Aprobada 17/12/2026 |
+| D-52 | ES-04 · Organización personal implícita por cuenta; `organizacion_id not null` en todas las tablas de la nube (`docs/PHOOTFLOW_ESCALA.md` §7) | Aprobada 17/12/2026 |
+| D-53 | ES-05 · Cuotas de coordinación por organización desde el primer día (Workspaces, miembros, archivos, Shares, invitaciones, peticiones); las de bytes (`storage.*`) solo con D-69 (`docs/PHOOTFLOW_ESCALA.md` §7) | Aprobada 17/12/2026 |
+| D-54 | ES-06 · Plano de control central (IDENTITY, LICENSING, directorio) + celdas de datos por organización cuando un proyecto no baste (`docs/PHOOTFLOW_ESCALA.md` §7) | Aprobada 17/12/2026 |
+| D-55 | ES-07 · Región Fráncfort (eu-central-1) (`docs/PHOOTFLOW_ESCALA.md` §7) | Aprobada 17/12/2026 |
+| D-56 | ES-08 · Tope de gasto de Supabase activado, con alertas al 80 % (`docs/PHOOTFLOW_ESCALA.md` §7) | Aprobada 17/12/2026 |
+| D-57 | ES-09 · La retención de lo compartido la cumple el firmante en el almacenamiento del cliente (`docs/PHOOTFLOW_ESCALA.md` §7) | Aprobada 17/12/2026 |
+| D-58 | ES-10 · Avisos en vivo con Broadcast desde la base en canales privados; invitados sin Realtime (`docs/PHOOTFLOW_ESCALA.md` §7) | Aprobada 17/12/2026 |
+| D-59 | ES-11 · Segundo plano de la nube con `pgmq` + `pg_cron` + funciones; lo pesado, en el escritorio (`docs/PHOOTFLOW_ESCALA.md` §7) | Aprobada 17/12/2026 |
+| D-60 | ES-12 · Pro en las etapas 1 y 2, PITR antes del trabajo en equipo, Team en la etapa 3 (el gasto se pregunta con su precio antes) (`docs/PHOOTFLOW_ESCALA.md` §7) | Aprobada 17/12/2026 |
+| D-61 | ES-13 · Prueba de carga con 1.000 usuarios sintéticos antes de abrir la nube, en un proyecto de ensayo con k6 (el gasto se pregunta con su precio antes) (`docs/PHOOTFLOW_ESCALA.md` §7) | Aprobada 17/12/2026 |
+| D-62 | ES-14 · Las correcciones R-01…R-28 las hace cada sesión dueña; las reparte el coordinador (`docs/PHOOTFLOW_ESCALA.md` §7) | Aprobada 17/12/2026 |
+| D-63 | ES-15 · D-03 sin Storage de archivos de clientes; Supabase Storage solo para foto de perfil y logo (modifica D-03) (`docs/PHOOTFLOW_ESCALA.md` §7) | Aprobada 17/12/2026 |
+| D-64 | ES-16 · K1 sin bucket de renditions; K2 carga desde el almacenamiento del cliente; K5 (marca por invitado) solo en el perfil «máximo» (`docs/PHOOTFLOW_ESCALA.md` §7) | Aprobada 17/12/2026 |
+| D-65 | ES-17 · D-21 solo para actividad y metadatos (2 años); las renditions las limpia el firmante (modifica y aprueba D-21) (`docs/PHOOTFLOW_ESCALA.md` §7) | Aprobada 17/12/2026 |
+| D-66 | ES-18 · Nivel «seguro» de la PDM (CO-07) solo con firmante B o C con escritura acotada a `espera/`; con A, «con detección» (modifica D-43 en el nivel seguro) (`docs/PHOOTFLOW_ESCALA.md` §7) | Aprobada 17/12/2026 |
+| D-67 | ES-19 · Credencial delegada (firmante C) opcional, desactivada por defecto, con el sí explícito del cliente, mínima y revocable; nunca el OAuth de Drive/OneDrive/Dropbox (`docs/PHOOTFLOW_ESCALA.md` §7) | Aprobada 17/12/2026 |
+| D-68 | ES-20 · Solo alojamos la foto de perfil y el logo de la organización (≤ 1 MB, saneados); nunca miniaturas (`docs/PHOOTFLOW_ESCALA.md` §7) | Aprobada 17/12/2026 |
+| D-69 | ES-21 · Almacenamiento de PhootFlow opcional y de pago: ampliación futura, no ahora (`docs/PHOOTFLOW_ESCALA.md` §7) | Aprobada 17/12/2026 |
+| D-70 | ES-22 · Etapa 0: plan gratuito de Supabase mientras seamos pocos; Pro con el primer cliente que paga, antes del primer invitado de fuera o al 80 % de una cuota gratuita (`docs/PHOOTFLOW_ESCALA.md` §7) | Aprobada 17/12/2026 |
 
 Las D-13…D-21 salen de la auditoría de COLLABORATION (`docs/PHOOTFLOW_COLLABORATION_ARCHITECTURE.md` §13), donde
 está el contexto y las alternativas.
@@ -66,7 +88,13 @@ la cuenta o a la organización, no hay tabla `cuentas` propia).
 
 Las D-43…D-48 son decisiones del documento 16 de COLLABORATION (Workspaces, organizaciones y PDM), aprobadas por
 David el 17/12/2026; contexto en `PhootFlow Capture Live/docs/16_COLLABORATION_DECISIONS.md`. Siguen abiertas D-17,
-D-18, D-21, el momento de D-05, cuotas y precio; el resto de CO-xx sigue como propuesta.
+D-18, el momento de D-05 y el precio; el resto de CO-xx sigue como propuesta.
+
+Las D-49…D-70 son las decisiones ES-01…ES-22 del estudio de escala (`docs/PHOOTFLOW_ESCALA.md` §7; ES-nn =
+D-(48 + nn)), aprobadas por David el 17/12/2026 una a una con la recomendación; contexto, cifras y alternativas en ese
+documento. Parten de la **regla 0** (D-49). Modifican D-03 (D-63), D-21 (D-65, que queda aprobada así), D-43 en el
+nivel seguro de CO-07 (D-66) y precisan D-47 (D-52); D-12 sigue, con las cuotas de bytes `storage.*` reservadas para
+la ampliación D-69. El gasto de PITR (D-60) y de la prueba de carga (D-61) se pregunta con su precio antes de hacerlo.
 
 ---
 
@@ -93,6 +121,10 @@ Auth, Postgres con RLS con políticas, Storage privado solo con renditions, Edge
 (más control; más operación). (c) S3 + función propia (sin ventaja sobre Supabase Storage, que es S3).
 **Consecuencias.** PhootFlow aloja fotos de clientes (encargado del tratamiento, RGPD), coste recurrente,
 cuotas comerciales necesarias.
+**Modificada por D-63 (17/12/2026).** Por la regla 0 (D-49), Cloud no tiene Storage de archivos de clientes: las
+renditions van al almacenamiento del cliente y el portal las pide allí con enlaces firmados; Supabase Storage solo
+para foto de perfil y logo (D-68). Sigue siendo encargado del tratamiento por metadatos, comentarios y correos, pero
+sin fotos de personas. Coste recurrente: solo el plano de control (`docs/PHOOTFLOW_ESCALA.md` §3.5).
 
 ### D-04 · Cuentas
 Cuentas de Supabase Auth (correo + enlace mágico) ligadas a una `licencia` (una licencia, varios miembros cuando
@@ -138,3 +170,12 @@ Sin sistema paralelo: códigos nuevos en `derechos.GRANTS` + paridad en `derecho
 Docker (mismo código que la nube); las decisiones aprobadas ID-01 (D-22) y D-03 ya lo daban por hecho.
 **Queda abierto.** Alojar la web (portal, PWA) en cualquier hosting, y S3 como proveedor de Storage si conviene por
 coste.
+
+### D-49 · Regla 0: PhootFlow Cloud no aloja archivos de clientes (aprobada por David el 17/12/2026)
+**Decisión.** «Nosotros no alojamos los diseños ni las imágenes de los clientes. Cada cliente escoge si hacerlo en su
+servidor, PC, la nube que haya contratado, o lo que quiera» (David). Cloud guarda solo coordinación: cuentas,
+organizaciones, permisos, versiones como metadatos y huellas, reservas, actividad y comentarios; ni originales ni
+derivados (vistas, renditions con marca, miniaturas). Los enlaces los firma el programa del dueño, el servidor de la
+empresa o una credencial delegada opcional (D-67).
+**Consecuencias.** Modifica D-03 (D-63), D-21 (D-65) y el nivel seguro de CO-07 (D-66); un almacenamiento de
+PhootFlow solo como ampliación opcional y de pago (D-69). Detalle y cifras en `docs/PHOOTFLOW_ESCALA.md`.
