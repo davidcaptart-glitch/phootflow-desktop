@@ -69,6 +69,13 @@ class TestFlowLayout(unittest.TestCase):
         names = {b.text() for b in v.fl_left.findChildren(type(v.fl_undo)) if b.isVisibleTo(v.fl_left)}
         self.assertIn("Rectángulo", names)
         self.assertNotIn("Título", names)
+        import flow_extras as FX
+        titles = {t for t, _ in v.fl_sections}
+        for t, g in FX.GROUPS.items():   # las secciones de flow_extras van a su grupo
+            if t.upper() in titles:
+                FLL.select_group(v, g)
+                head = next(items[0].widget() for tt, items in v.fl_sections if tt == t.upper())
+                self.assertTrue(head.isVisibleTo(v.fl_left), t)
         FLL.select_group(v, "production")
         names = {b.text() for b in v.fl_left.findChildren(type(v.fl_undo)) if b.isVisibleTo(v.fl_left)}
         self.assertIn("Taladro Ø 5 mm", names)

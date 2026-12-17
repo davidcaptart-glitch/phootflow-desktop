@@ -37,6 +37,11 @@ GROUP_NAME = dict(GROUPS)
 # Elementos: qué secciones salen en cada grupo (por su título); las que no estén aquí, en Diseño.
 SECTION_GROUP = {"AÑADIR": "design", "TEXTO LARGO Y ARTÍCULOS": "text", "MARCA": "design", "DIAGRAMA": "design",
                  "CAPAS TÉCNICAS": "production"}
+try:   # las secciones que añade la sesión de Flow dicen ellas su grupo
+    import flow_extras as FX
+    SECTION_GROUP.update({k.split("(")[0].strip().upper(): g for k, g in FX.GROUPS.items()})
+except Exception:
+    pass
 TEXT_ADD = {"Título", "Subtítulo", "Texto"}   # de «AÑADIR», los que son texto
 
 TOOLS = [("select", "Seleccionar", '<path d="m5 3 14 8-6 2-2 6z"/>'),
