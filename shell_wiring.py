@@ -404,8 +404,20 @@ def _install_settings(shell) -> None:
         import traceback
         traceback.print_exc()
     from PySide6.QtCore import QTimer
-    QTimer.singleShot(0, lambda: (_strip_events(shell), _add_notice_bar(shell)))   # Events y la zona, después
+    QTimer.singleShot(0, lambda: (_strip_events(shell), _add_notice_bar(shell), _install_panes(shell)))
     QTimer.singleShot(4000, lambda: _check_notices(shell))
+
+
+def _install_panes(shell) -> None:
+    """Vistas Una / Dividida / Cuatro y «Exportar lo que ves» (shell_panes), con la zona de trabajo ya creada."""
+    if getattr(shell, "panes", None) is not None or not hasattr(shell, "stack"):
+        return
+    try:
+        import shell_panes as SP
+        SP.install(shell)
+    except Exception:
+        import traceback
+        traceback.print_exc()
 
 
 def _add_notice_bar(shell) -> None:
@@ -482,7 +494,8 @@ def _menus(shell, mb) -> None:
     f.addAction("Abrir carpeta…  (Ctrl+O)", shell.open_folder)  # la tecla ya es un QShortcut del Shell
     f.addAction("Guardar el trabajo", lambda: shell.events.save_now())
     f.addSeparator()
-    f.addAction("Exportar lo que ves…", shell.export_current)
+    f.addAction("Exportar lo que ves…", lambda: shell.panes.export() if getattr(shell, "panes", None)
+                else shell.export_current())
     f.addSeparator()
     f.addAction("Salir", shell.close)
     e = mb.addMenu("Editar")

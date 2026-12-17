@@ -127,6 +127,15 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   y nombre o el motivo; `export(task, progress, cancelled)`); `plan` (una tarea por panel, nombres que nunca pisan,
   el mismo documento una vez) y `run` (en orden, progreso total, cancelar, un fallo no para lo demás), `summary`.
   Pruebas en `tests/test_shell_views.py` y `tests/test_export_visible.py`.
+  Ventana (`shell_panes.py`, maqueta «B + C · vista dividida»): «VISTA Una · Dividida · Cuatro» de `SessionTabs`;
+  cada panel lleva la vista **real** de su módulo (son únicas: un módulo en un solo panel, el otro ofrece elegir),
+  cabecera con logo, nombre, lo abierto y «enfocado», borde de acento en el activo; clic dentro = ese módulo pasa a
+  ser el actual (`Shell.switch`, la puerta de siempre; `shell.stack.setCurrentWidget` lo sustituye `Panes.set_current`).
+  Al volver a Una las vistas vuelven a `shell.stack`. Estado en QSettings `views/state`. Exportar del carril y
+  Archivo › «Exportar lo que ves…» = `Panes.export`: con varios paneles, el panel flotante (`ExportPanel`, una fila por
+  panel con `export_visible.plan`; sin exportador común abre el exportar de su módulo; «Todo lo que ves a una
+  carpeta…» con `run` en un hilo). Exportadores: `shell_panes.exporters` (Events y el `visible_exporter()` que traiga
+  una vista). Lo instala `shell_wiring._install_panes`. Pruebas en `tests/test_shell_panes.py`.
   Lo exportado se cuenta a LIBRARY (P6): `export_visible.note_exports(archivos, origen, módulo)` →
   `library.exports.record_export` (nunca falla); lo llaman `run`, Graphics, Vector, Studio, Edits, Fashion y Flow (`flow_extras.note_exports`).
 - `shell_open.py` — la puerta única del Shell (sin Qt; `Shell.open_in(destino, ref, desde, volver, init=)` la llama):
