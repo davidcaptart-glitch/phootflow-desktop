@@ -3886,6 +3886,38 @@ def selftest() -> int:
         sgleft = SGH.load_face(sv.cfg, spj["id"], SGM.active_variant(sv.doc)["id"], "left")
         assert [e["name"] for e in SGH.art_elements(sgleft)] == ["Franja"]
         assert os.path.getsize(sv.export_proof(os.path.join(d, "signage_prueba.pdf"))) > 1000
+        # DTF PRODUCTION: trabajo con un diseño a tamaño real (ppp efectivos) y su estado
+        import dtf.model as DTM
+        import dtf.store as DTS
+        sh.switch("ws:dtf")
+        dv = sh.stack.currentWidget()
+        assert sh.env == "ws:dtf" and dv is sh._ws_views()["ws:dtf"]
+        dv.cfg = os.path.join(d, "cfg")
+        dv.qs = QSettings(os.path.join(d, "dtf.ini"), QSettings.IniFormat)
+        Image.fromarray(np.full((591, 1181, 4), 200, np.uint8)).save(os.path.join(d, "dtf.png"), dpi=(300, 300))
+        djob = DTM.new_job("Prueba DTF")
+        dd = DTM.add_design(djob, os.path.join(d, "dtf.png"), qty=2)
+        assert abs(dd["size_mm"][0] - 100) < 0.2 and abs(DTM.effective_dpi(djob, dd) - 300) < 1
+        dv._set_doc(djob)
+        dv._set_status("layout")
+        dv.save_now()
+        assert DTS.STORE.load(dv.cfg, djob["id"])["status"] == "layout" and dv.d_list.count() == 1
+        # DTF: preparación no destructiva (quitar el fondo liso y recortar) con la vista previa sin hilos
+        import dtf.prep as DTP
+        dv.sync_render = True
+        dv.prepare_design()
+        dv.prep.add_step("trim")
+        assert dv.prep.result is not None and dv.prep.result.full_px == (1181, 591)
+        assert DTS.STORE.load(dv.cfg, djob["id"]) and dd["steps"][0]["type"] == "trim"
+        assert DTP.issues(dd, DTM.design_asset(djob, dd), dv.prep.result)
+        # DTF: tinta blanca del trabajo con choke y la vista combinada sobre la prenda
+        dv.show_section("white")
+        dv.white.fields["choke_mm"].setValue(0.2)
+        assert djob["white"]["choke_mm"] == 0.2 and dv.white.white is not None
+        assert dv.white.white.mask.shape == dv.prep.result.img.shape[:2]
+        dv.show_section("sheets")                     # planchas: propuesta automática sin solapes
+        dres = dv.sheets.auto(False)
+        assert dres["placed"] >= 1 and not dres["left"] and not dv.sheets.problems.text()
         # PRODUCT STUDIO: sin el complemento no entra; con él, proyecto, foto copiada a Originales y abrir en Studio
         import product.model as PRM
         import product.store as PRS

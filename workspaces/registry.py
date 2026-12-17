@@ -107,7 +107,7 @@ class Workspace:
 _REGISTRY: dict[str, Workspace] = {}
 # módulos que registran workspaces al importarse. `workspaces.catalog` (los planificados) va primero: el paquete
 # de un workspace con código sustituye después su entrada planificada (mismo id y código)
-_BUILTIN = ("workspaces.catalog", "tattoo.workspace", "celebration.workspace", "nightlife.workspace", "product.workspace",
+_BUILTIN = ("workspaces.catalog", "tattoo.workspace", "dtf.workspace", "celebration.workspace", "nightlife.workspace", "product.workspace",
             "sports.workspace", "signage.workspace", "brand_studio.workspace",
             "engraving.workspace", "realestate.workspace", "portrait.workspace")
 _loaded = False

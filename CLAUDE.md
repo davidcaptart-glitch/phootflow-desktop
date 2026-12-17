@@ -1122,6 +1122,49 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   `ai_core/ocr/` (proveedores locales de lectura de números; **aún ninguno**: el modelo espera la decisión §7.7).
   Sección «Clasificar» de la vista (hilo `ClassifyThread`, confirmar/rechazar/deshacer/a mano, cada acción al `log`).
   Pruebas en `tests/test_sports_classify.py`.
+- `dtf/` — **DTF PRODUCTION** (WS-DTF: complemento de PF-DES y PF-FSH, incluido en PF-ALL, `vendible = false`).
+  Auditoría, arquitectura y plan en 8 fases en `docs/dtf_production_auditoria.md` (decisión de David: va antes que
+  SIGNAGE y TATTOO). Fase 1 hecha: `dtf/model.py` (trabajo `.pfdtf`: cliente, material, perfil de producción de
+  `production.Profiles`, estado `STATUSES` draft…archived con registro `log`, diseños por referencia con
+  `flow_assets` con tamaño de impresión en mm —una imagen toma el de sus ppp, 300 si no trae—, copias, espejo y
+  giro; `effective_dpi` del lado más pobre; `sheets`/`preflight`/`exports` vacíos hasta sus fases; `dashboard`),
+  `dtf/store.py` (`workspaces.project_store.ProjectStore` en `%APPDATA%\PhootFlow\dtf`), `dtf/workspace.py` y
+  `dtf/view.py` (`DtfView`: Panel, Trabajo, Diseños; Planchas, Tinta blanca, Corte, Preflight y Exportar se ven
+  pero no se pulsan). Nada de lo que hay aquí toca los originales. Pruebas en `tests/test_dtf.py`.
+  Fase 2 hecha (preparación): `production_core.py` (sin Qt ni Flow: unidades, `effective_dpi`, `issue` con qué/dónde/
+  por qué/cómo arreglarlo, `alpha_stats`, `alpha_outline`; `production.py` lo usa y reexporta lo que tenía).
+  `dtf/prep.py` (sin Qt al importar): pila no destructiva `design["steps"]` = [{id, type, on, p}] (`STEPS`: quitar
+  fondo con `G.remove_background`, recortar lo transparente, recortar, girar, reflejar, contraste y color, quitar
+  ruido, mejorar resolución con `FX.upscale` —en la vista previa solo multiplica el factor—, transparencias con
+  umbral y motas, limpiar bordes con descontaminación); parámetros en px del original a resolución completa,
+  escalados en la vista previa; `load_source` rasteriza SVG (saneado), `.pfvector` y Graphics a tamaño × ppp del
+  perfil; `natural_size_mm` también de vectores; `prepare` → `Result` (`full_px` a resolución completa);
+  `PrepCache` por prefijo de los pasos lentos; `issues` (falta, cambiado, ppp contra `min_dpi`/`rec_dpi` del
+  perfil, proporción, opaco, semitransparencias, margen, ampliado, vacío); recetas en `dtf\recetas\*.json`.
+  `DM.set_steps`/`fit_size`, `prep_px` (lo usa `effective_dpi`). Página «Preparar» (`dtf/prep_ui.py`, `PrepPage`):
+  fondo de cuadros o color de prenda, ver el original, marcar semitransparencias, pasos con casilla, recetas,
+  copiar a todos, ajustar el alto, «Guardar PNG preparado…» (archivo nuevo con sus ppp, nunca encima del original);
+  vista previa en un hilo con contador de generación (`sync_render` en pruebas). Diseños: «Añadir desde…» la
+  Biblioteca, Graphics y Vector (`sources`, `add_from`). Avisos por `_warn`/`_info`/`_ask` (sustituibles).
+  Fase 3 hecha (tinta blanca): `dtf/white.py` (sin Qt) — `build(rgba preparado, ajustes, px_por_mm)` → `White`
+  (máscara uint8, color tras quitar lo del color de la prenda, `stats`); ajustes `DEFAULTS` = **punto de partida,
+  no universales**: umbral de alfa, `semi` threshold/halftone (trama binaria propia con lineatura en lpp y ángulo,
+  `halftone`)/keep, `choke_mm` (negativo = spread) sin estrechar trazos de menos de `min_line_mm`, densidad,
+  `knockout` del color de la prenda (ΔE76), retoques `edits` (trazos add/sub en 0..1 con radio en mm). Todo en mm:
+  vale igual en la vista previa que a resolución completa. `view` (combinada sobre la prenda, máscara, diseño),
+  `issues` (sin blanco, proporcional, trama fina, trazos perdidos con el choke, spread, knockout, densidad),
+  `save_mask` (PNG L, opción negro = tinta; canal plano con nombre no, hasta verificarlo con un RIP).
+  `doc["white"]` = ajustes del trabajo; `design["white"]` = solo lo que el diseño cambia (`DM.white_settings`,
+  `set_white`, `reset_white`). Página «Tinta blanca» (`dtf/white_ui.py`, `WhitePage`, pincel en `PaintPreview`).
+  Fase 4 hecha (planchas): `dtf/sheet.py` (sin Qt) — `doc["sheets"]` = film de ancho fijo y largo fijo o que crece
+  hasta `max_length_mm`, márgenes, separación, elementos {design, x, y en mm, rot 0/90/180/270, locked};
+  `auto_layout` = **propuesta** MaxRects con giros y 4 ordenaciones (nunca «óptima»; lo bloqueado es obstáculo),
+  `conflicts` (solapes con la separación, fuera, sin tamaño), `missing` por `qty`, edición (duplicar, girar, alinear,
+  repartir, candado, `snap`) y `metrics` (film, aprovechamiento por cajas y por tinta, coste con `price_per_m`).
+  `DM.add_sheet`/`remove_sheet`. Página «Planchas» (`dtf/sheet_ui.py`, `SheetPage`): QGraphicsScene en mm con
+  miniaturas ≤ 512 px en un hilo, solapes en rojo, cifras y lo que falta.
+  Vista sobre `workspaces/view_kit.py` (`VK.WorkspaceFrame("dtf")`, páginas `VK.Page`, pendientes con
+  `add_planned()` desde los `workflows` del catálogo; sin QSS ni colores sueltos: `theme.py`).
 - `product/` — **PRODUCT STUDIO** (WS-PRODUCT: complemento de PF-PHO, incluido en PF-ALL, `vendible = false`;
   exige studio + edits). Auditoría, arquitectura, decisiones y roadmap en 9 fases en
   `docs/product_studio_arquitectura.md` (la escena = documento de Edits con capas nuevas; luz de escena común;

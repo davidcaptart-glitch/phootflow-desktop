@@ -32,19 +32,16 @@ import zipfile
 import flow_model as FM
 import graphics_engine as G
 
-MM_PER_IN = 25.4
-PT_PER_MM = 72.0 / MM_PER_IN
-UNITS = {"mm": 1.0, "cm": 10.0, "m": 1000.0, "in": MM_PER_IN, "pt": 1 / PT_PER_MM}
-
-ERROR, WARNING, INFO = "error", "warning", "info"
+# unidades, niveles y lo que no depende de Flow: production_core (lo usan también los workspaces)
+from production_core import (ERROR, INFO, LEVELS, MM_PER_IN, PT_PER_MM, UNITS, WARNING,  # noqa: F401
+                             from_mm, summary, to_mm)
+import production_core as PC
 NOFILL = "#00000000"   # «sin relleno» de Graphics
 
 
 def has_fill(el: dict) -> bool:
     f = el.get("fill") or ""
     return bool(f) and not (len(f) == 9 and f.endswith("00"))
-LEVELS = {ERROR: "Error", WARNING: "Aviso", INFO: "Recomendación"}
-
 # capas técnicas: nombre, color de pantalla, guion, nombre de tinta plana por defecto
 TECH = {"cut": ("Corte", "#E5007E", None, "CutContour"),
         "crease": ("Hendido", "#00A0E9", [4, 2], "Crease"),
@@ -54,14 +51,6 @@ TECH = {"cut": ("Corte", "#E5007E", None, "CutContour"),
         "guide": ("Guía técnica", "#7F7F7F", [1, 1], "Guide")}
 
 # ------------------------------------------------------------------ unidades
-
-def to_mm(v: float, unit: str) -> float:
-    return float(v) * UNITS[unit]
-
-
-def from_mm(v: float, unit: str) -> float:
-    return float(v) / UNITS[unit]
-
 
 def px_to_mm(doc: dict, px: float) -> float:
     return G.px_to_mm(px, doc.get("dpi", G.PRINT_DPI))
@@ -196,7 +185,6 @@ def artwork_elements(doc: dict, i: int) -> list[dict]:
 def cut_contour_from_image(doc: dict, i: int, el: dict, cache, offset_mm: float = 2.0) -> dict | None:
     """Contorno de corte alrededor de lo opaco de una imagen con transparencia (pegatinas troqueladas), a
     `offset_mm` de la figura. Crea un trazado técnico «cut» nuevo; la imagen no se toca."""
-    import cv2
     import numpy as np
     from PySide6.QtGui import QImage
     rec = doc.get("assets", {}).get(el.get("asset") or "")
@@ -210,20 +198,11 @@ def cut_contour_from_image(doc: dict, i: int, el: dict, cache, offset_mm: float 
     a = np.frombuffer(qi.constBits(), np.uint8).reshape(qi.height(), qi.bytesPerLine() // 4, 4)[:, :qi.width(), 3]
     sx, sy = el["w"] / qi.width(), el["h"] / qi.height()
     off = max(1, int(round(mm_to_px(doc, offset_mm) / max(sx, 1e-6))))
-    pad = off + 4
-    m = cv2.copyMakeBorder((a > 24).astype(np.uint8) * 255, pad, pad, pad, pad, cv2.BORDER_CONSTANT, value=0)
-    m = cv2.dilate(m, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * off + 1, 2 * off + 1)))
-    cs, _ = cv2.findContours(m, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-    if not cs:
-        return None
     subs = []
-    for c in cs:
-        if cv2.contourArea(c) < 16:
-            continue
-        c = cv2.approxPolyDP(c, 0.8, True).reshape(-1, 2)
+    for c in PC.alpha_outline(a, off):
         nodes = []
         for x, y in c:
-            q = [float(x - pad) * sx, float(y - pad) * sy]
+            q = [float(x) * sx, float(y) * sy]
             nodes.append({"p": q, "i": list(q), "o": list(q)})
         subs.append({"nodes": nodes, "closed": True})
     if not subs:
@@ -418,8 +397,8 @@ def effective_dpi(doc: dict, el: dict, cache) -> float | None:
     if not iw:
         return None
     x, y, cw, ch = G.cover_box(iw, ih, el["w"], el["h"], el.get("zoom", 1.0))
-    real_in = px_to_mm(doc, el["w"]) * float(spec(doc).get("scale", 1.0)) / MM_PER_IN
-    return cw / max(real_in, 1e-6)
+    real_mm = px_to_mm(doc, el["w"]) * float(spec(doc).get("scale", 1.0))
+    return cw / max(real_mm / MM_PER_IN, 1e-6)
 
 
 def preflight(doc: dict, profile: dict, cache, target: str = "pdf", fonts: set | None = None) -> list[dict]:
@@ -579,10 +558,6 @@ def preflight(doc: dict, profile: dict, cache, target: str = "pdf", fonts: set |
 def FR_is_vector(doc: dict, el: dict) -> bool:
     rec = doc.get("assets", {}).get(el.get("asset") or "")
     return bool(rec) and rec.get("kind") in ("vector", "design")
-
-
-def summary(issues: list[dict]) -> dict:
-    return {lv: sum(1 for i in issues if i["level"] == lv) for lv in (ERROR, WARNING, INFO)}
 
 
 def report_text(doc: dict, profile: dict, issues: list[dict]) -> str:

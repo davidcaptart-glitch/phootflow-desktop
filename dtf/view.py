@@ -1,0 +1,893 @@
+"""DTF PRODUCTION: la ventana del espacio (Qt). Lógica en dtf/model y dtf/store.
+
+Fases 1 a 4 (docs/dtf_production_auditoria.md §13): lo que existe de verdad.
+- Panel: trabajos por estado, pendientes, recientes, vínculos rotos y perfiles de producción.
+- Trabajo: cliente, material, perfil de producción, estado (con su registro), entrega y notas.
+- Diseños: archivos por referencia con su tamaño de impresión en mm, copias, espejo, giro y ppp efectivos; se abren
+  en su editor de siempre (Vector, Graphics o Edits) con el `open_from_flow` del Shell.
+- Preparar (fase 2, dtf/prep_ui.py): pasos no destructivos con vista previa, avisos y recetas.
+- Tinta blanca (fase 3, dtf/white_ui.py): máscara del trabajo o del diseño, semitono, choke, retoques y vistas.
+- Planchas (fase 4, dtf/sheet_ui.py): film en mm, colocación automática rectangular y edición a mano.
+Las secciones de las fases siguientes (planchas, tinta blanca, preflight, exportar) se ven en la navegación,
+pero no se pueden pulsar hasta que existan.
+"""
+from __future__ import annotations
+
+import os
+import time
+
+from PySide6.QtCore import QSettings, QSize, Qt, QTimer
+from PySide6.QtGui import QImageReader, QKeySequence, QPixmap, QShortcut
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog, QFormLayout, QGridLayout,
+                               QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMenu,
+                               QMessageBox, QPlainTextEdit, QSpinBox, QSplitter,
+                               QToolButton, QVBoxLayout, QWidget)
+
+import dtf.model as DM
+import dtf.prep_ui as DPU
+import dtf.sheet_ui as DSU
+import dtf.white_ui as DWU
+import dtf.store as DS
+import flow_history as FH
+import icons as I
+import ui as UI
+import workspaces.view_kit as VK
+
+APP = "PhootFlow"
+TITLE = "DTF PRODUCTION"
+OPEN_ENV = {"vector": "vector", "design": "graphics", "image": "edits", "photo": "edits"}
+LINK_TEXT = {"ok": "", "modified": "El archivo ha cambiado desde que se añadió.",
+             "missing": "No se encuentra el archivo (se movió o se borró)."}
+# (icono, texto, existe ya): el orden de la especificación (§17)
+SECTION_KEYS = {"dashboard": "panel", "panel": "panel", "job": "job", "designs": "designs", "prep": "prep",
+                "white": "white", "sheets": "gang_sheet", "gang_sheet": "gang_sheet"}
+LOW_DPI, MIN_DPI = 200.0, 150.0   # orientativo hasta que el perfil DTF lo diga (fase 5)
+
+
+def _label(text: str, kind: str = "") -> QLabel:
+    lab = QLabel(text)
+    if kind:
+        lab.setObjectName(kind)
+    lab.setWordWrap(True)
+    return lab
+
+
+def _when(t: float) -> str:
+    return time.strftime("%d/%m/%Y %H:%M", time.localtime(t))
+
+
+def _thumb(path: str, kind: str, size: int = 56):
+    if kind in ("image", "photo") and os.path.isfile(path):
+        r = QImageReader(path)
+        r.setAutoTransform(True)
+        s = r.size()
+        if s.isValid() and s.width() > 0:
+            r.setScaledSize(s.scaled(size, size, Qt.KeepAspectRatio))
+        img = r.read()
+        if not img.isNull():
+            return QPixmap.fromImage(img)
+    return I.icon("vector" if kind == "vector" else "graphics", size).pixmap(size, size)
+
+
+class DtfView(QWidget):
+    def __init__(self, cfg_dir: str, host=None, qs: QSettings | None = None):
+        super().__init__()
+        self.cfg = cfg_dir
+        self.host = host
+        self.open_in = getattr(host, "open_from_flow", None)
+        self.qs = qs if qs is not None else QSettings(APP, APP)   # las pruebas pasan uno propio
+        self.doc: dict | None = None
+        self.hist: FH.History | None = None
+        self._loading = False
+        self.save_timer = QTimer(self, singleShot=True, interval=1200, timeout=self.save_now)
+
+        v = QVBoxLayout(self)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.setSpacing(0)
+        self.frame = VK.WorkspaceFrame("dtf")
+        v.addWidget(self.frame)
+        self._topbar()
+        self.nav, self.pages = self.frame.nav, self.frame.pages
+        self.frame.add_page("panel", "Panel", "star", self._dashboard_page())
+        self.frame.add_page("job", "Trabajo", "info", self._job_page())
+        self.frame.add_page("designs", "Diseños", "image", self._designs_page())
+        self.prep = self.frame.add_page("prep", "Preparar", "wand", DPU.PrepPage(self))
+        self.white = self.frame.add_page("white", "Tinta blanca", "mask", DWU.WhitePage(self))
+        self.sheets = self.frame.add_page("gang_sheet", "Planchas", "layers", DSU.SheetPage(self))
+        self.frame.add_planned()          # Corte y vector, Preflight, Exportar: del catálogo
+        self.frame.pageChanged.connect(self._go)
+        for seq, fn in ((QKeySequence.Undo, self.undo), (QKeySequence.Redo, self.redo),
+                        (QKeySequence("Ctrl+Shift+Z"), self.redo), (QKeySequence.Save, self.save_version)):
+            QShortcut(seq, self, fn, context=Qt.WidgetWithChildrenShortcut)
+        self.frame.go("panel")
+        self._refresh_all()
+        QTimer.singleShot(0, self._open_last)
+
+    # ------------------------------------------------------------------ avisos (sustituibles en las pruebas)
+    def _warn(self, text: str) -> None:
+        QMessageBox.warning(self, TITLE, text)
+
+    def _info(self, text: str) -> None:
+        QMessageBox.information(self, TITLE, text)
+
+    def _ask(self, text: str) -> bool:
+        return QMessageBox.question(self, TITLE, text) == QMessageBox.Yes
+
+    # ------------------------------------------------------------------ construcción
+    def _topbar(self) -> None:
+        """Cabecera del kit: trabajos, nombre editable, estado, guardado, deshacer y rehacer."""
+        fr = self.frame
+        b = UI.icon_button("folder", "Trabajos: nuevo, abrir, duplicar, eliminar, versiones")
+        b.setPopupMode(QToolButton.InstantPopup)
+        m = QMenu(b)
+        m.addAction(I.icon("plus", 16), "Nuevo trabajo", self.new_job)
+        m.addAction(I.icon("open", 16), "Abrir un archivo de trabajo…", self.open_file)
+        m.addAction("Duplicar este trabajo", self.duplicate_job)
+        m.addSeparator()
+        m.addAction(I.icon("save", 16), "Guardar versión con nombre…  (Ctrl+S)", self.save_version)
+        m.addAction(I.icon("refresh", 16), "Volver a una versión…", self.open_versions)
+        m.addSeparator()
+        m.addAction(I.icon("trash", 16), "Eliminar este trabajo (a la papelera)", self.delete_job)
+        m.addAction("Recuperar un trabajo eliminado…", self.restore_deleted)
+        b.setMenu(m)
+        fr.header_left(b)
+        self.name = QLineEdit()
+        self.name.setObjectName("wsTitle")
+        self.name.setMinimumWidth(260)
+        self.name.setPlaceholderText("Sin trabajo abierto")
+        self.name.setToolTip("Nombre del trabajo")
+        self.name.editingFinished.connect(self._rename)
+        fr.header_left(self.name)
+        self.status_lbl = _label("", "muted")
+        self.status_lbl.setWordWrap(False)
+        fr.header_left(self.status_lbl)
+        self.saved_lbl = _label("", "faint")
+        self.saved_lbl.setWordWrap(False)
+        fr.header_left(self.saved_lbl)
+        self.b_undo = UI.icon_button("undo", "Deshacer (Ctrl+Z)")
+        self.b_undo.clicked.connect(self.undo)
+        self.b_redo = UI.icon_button("redo", "Rehacer (Ctrl+Y)")
+        self.b_redo.clicked.connect(self.redo)
+        fr.header_right(self.b_undo)
+        fr.header_right(self.b_redo)
+
+    def _dashboard_page(self) -> QWidget:
+        page = VK.Page("Panel de producción", "Un trabajo reúne los diseños de un cliente o de un pedido, con su "
+                       "perfil de producción. Planchas, preflight y exportación llegan en las fases siguientes.")
+        page.primary("  Nuevo trabajo", "plus").clicked.connect(self.new_job)
+        grid = QGridLayout()
+        grid.setSpacing(10)
+        self.cards = {}
+        keys = [("pending", "Pendientes"), ("total", "Trabajos")] + [(s, lab) for s, lab in DM.STATUSES.items()] + \
+            [("designs", "Diseños guardados"), ("profiles", "Perfiles de producción")]
+        for i, (k, lab) in enumerate(keys):
+            c = VK.Card()
+            n = c.add(_label("0", "h1"))
+            c.add(_label(lab, "muted"))
+            self.cards[k] = n
+            grid.addWidget(c, i // 6, i % 6)
+        page.add(grid)
+        recent, filt = page.row("Trabajos recientes", "Filtrar por estado", stretches=(3, 2))
+        self.recent = QListWidget()
+        self.recent.setObjectName("list")
+        self.recent.setMinimumHeight(220)
+        self.recent.itemDoubleClicked.connect(lambda it: self.open_job(it.data(Qt.UserRole)))
+        recent.add(self.recent, 1)
+        self.f_status = QComboBox()
+        self.f_status.addItem("Pendientes", "_pending")
+        self.f_status.addItem("Todos", "")
+        for s, lab in DM.STATUSES.items():
+            self.f_status.addItem(lab, s)
+        self.f_status.currentIndexChanged.connect(lambda _: self._refresh_dashboard())
+        filt.add(self.f_status)
+        self.dash_warn = filt.add(VK.note("", "warn"))
+        filt.lay.addStretch(1)
+        return page
+
+    def _job_page(self) -> QWidget:
+        page = VK.Page("Trabajo")
+        self.j_page = page
+        self.j_title, self.j_summary = page.h1, page.sub
+        data, hist = page.row("Datos del trabajo", "Historial", stretches=(3, 2))
+        self.j_form = QWidget()
+        f = QFormLayout(self.j_form)
+        f.setContentsMargins(0, 0, 0, 0)
+        self.client = QLineEdit()
+        self.client.setPlaceholderText("Nombre del cliente o de la tienda")
+        self.client.editingFinished.connect(lambda: self._set_field(("client", "name"), self.client.text().strip()))
+        self.client_ref = QLineEdit()
+        self.client_ref.setPlaceholderText("Número de pedido o referencia")
+        self.client_ref.editingFinished.connect(lambda: self._set_field(("client", "ref"),
+                                                                        self.client_ref.text().strip()))
+        self.status = QComboBox()
+        for s, lab in DM.STATUSES.items():
+            self.status.addItem(lab, s)
+        self.status.activated.connect(lambda _: self._set_status(self.status.currentData()))
+        self.profile = QComboBox()
+        self.profile.setToolTip("Perfil de producción (el mismo almacén que los perfiles de fabricante de FLOW). "
+                                "El «Genérico» no es la especificación de nadie.")
+        self.profile.activated.connect(lambda _: self._set_field(("profile",), self.profile.currentData()))
+        self.material = QLineEdit()
+        self.material.setPlaceholderText("Film, polvo, prenda… (texto libre)")
+        self.material.editingFinished.connect(lambda: self._set_field(("material",), self.material.text().strip()))
+        self.due = QLineEdit()
+        self.due.setPlaceholderText("Fecha de entrega (texto libre)")
+        self.due.editingFinished.connect(lambda: self._set_field(("due",), self.due.text().strip()))
+        self.j_notes = QPlainTextEdit()
+        self.j_notes.setPlaceholderText("Observaciones del pedido: colores de prenda, posiciones, urgencias…")
+        self.j_notes.setMaximumHeight(140)
+        self.j_notes.textChanged.connect(lambda: self._set_field(("notes",), self.j_notes.toPlainText(), merge=True))
+        f.addRow("Cliente", self.client)
+        f.addRow("Referencia", self.client_ref)
+        f.addRow("Estado", self.status)
+        f.addRow("Perfil de producción", self.profile)
+        f.addRow("Material", self.material)
+        f.addRow("Entrega", self.due)
+        f.addRow("Observaciones", self.j_notes)
+        data.add(self.j_form)
+        self.j_empty = QWidget()
+        ev = QVBoxLayout(self.j_empty)
+        ev.setContentsMargins(0, 0, 0, 0)
+        ev.addWidget(VK.note("No hay ningún trabajo abierto. Crea uno o ábrelo desde el panel.", "empty"))
+        b = VK.button("  Nuevo trabajo", "ghost", "plus")
+        b.clicked.connect(self.new_job)
+        ev.addWidget(b, 0, Qt.AlignCenter)
+        data.add(self.j_empty)
+        self.j_log = QListWidget()
+        self.j_log.setObjectName("list")
+        self.j_log.setMinimumHeight(160)
+        hist.add(self.j_log, 1)
+        hist.add(_label("ARCHIVOS EXPORTADOS", "blockTitle"))
+        self.j_exports = QListWidget()
+        self.j_exports.setObjectName("list")
+        self.j_exports.setMaximumHeight(120)
+        hist.add(self.j_exports)
+        return page
+
+    def _designs_page(self) -> QWidget:
+        page = VK.Page("Diseños", "Archivos del trabajo a su tamaño de impresión. Se enlazan por referencia: el "
+                       "original no se copia ni se modifica.")
+        self.b_add = page.primary("  Añadir archivos…", "plus",
+                                  "PNG, TIFF, JPEG, WebP, SVG, documentos de Vector y diseños de Graphics.")
+        self.b_add.clicked.connect(self.add_files)
+        self.b_from = page.ghost("Añadir desde…", "folder",
+                                 "Biblioteca de PhootFlow, diseños de Graphics y documentos de Vector")
+        m = QMenu(self.b_from)
+        m.aboutToShow.connect(lambda: self._fill_from_menu(m))
+        self.b_from.setMenu(m)
+        card = page.card(stretch=1)
+        row = QHBoxLayout()
+        self.b_prep = VK.button("Preparar", "ghost", "wand", "Quitar fondo, recortar, transparencias, bordes…")
+        self.b_prep.clicked.connect(self.prepare_design)
+        self.b_dup = VK.button("Duplicar", "ghost", None, "Otra ficha del mismo archivo (otro tamaño, otras copias)")
+        self.b_dup.clicked.connect(self.duplicate_design)
+        self.b_open = VK.button("Abrir en su editor", "ghost", "open")
+        self.b_open.clicked.connect(self.open_design)
+        self.b_remove = VK.button("Quitar", "ghost", "trash", "Quita el diseño del trabajo; el archivo no se borra")
+        self.b_remove.clicked.connect(self.remove_design)
+        for b in (self.b_prep, self.b_dup, self.b_open, self.b_remove):
+            row.addWidget(b)
+        row.addStretch(1)
+        card.add(row)
+        split = QSplitter(Qt.Horizontal)
+        split.setMinimumHeight(460)
+        self.d_list = QListWidget()
+        self.d_list.setObjectName("list")
+        self.d_list.setIconSize(QSize(56, 56))
+        self.d_list.currentItemChanged.connect(lambda *_: self._load_design_props())
+        self.d_list.itemDoubleClicked.connect(lambda _: self.open_design())
+        split.addWidget(self.d_list)
+        props = QWidget()
+        f = QFormLayout(props)
+        f.setContentsMargins(16, 0, 0, 0)
+        self.d_name = QLineEdit()
+        self.d_name.editingFinished.connect(lambda: self._set_design(name=self.d_name.text().strip()))
+        self.d_w = QDoubleSpinBox(decimals=1, minimum=0, maximum=DM.MAX_SIZE_MM, suffix=" mm")
+        self.d_h = QDoubleSpinBox(decimals=1, minimum=0, maximum=DM.MAX_SIZE_MM, suffix=" mm")
+        self.d_lock = QCheckBox("Mantener la proporción")
+        self.d_lock.setChecked(True)
+        self.d_w.editingFinished.connect(lambda: self._set_size("w"))
+        self.d_h.editingFinished.connect(lambda: self._set_size("h"))
+        self.d_qty = QSpinBox(minimum=1, maximum=DM.MAX_QTY)
+        self.d_qty.editingFinished.connect(lambda: self._set_design(qty=self.d_qty.value()))
+        self.d_mirror = QCheckBox("Imprimir en espejo")
+        self.d_mirror.setToolTip("Depende del RIP y del proceso: lo decidirá el perfil de producción (fase 5)")
+        self.d_mirror.toggled.connect(lambda on: self._set_design(mirror=on))
+        self.d_rot = QComboBox()
+        for r in (0, 90, 180, 270):
+            self.d_rot.addItem(f"{r}°", r)
+        self.d_rot.activated.connect(lambda _: self._set_design(rotation=self.d_rot.currentData()))
+        self.d_notes = QPlainTextEdit()
+        self.d_notes.setMaximumHeight(90)
+        self.d_notes.textChanged.connect(lambda: self._set_design(notes=self.d_notes.toPlainText(), merge=True))
+        self.d_info = _label("", "muted")
+        self.d_dpi = _label("", "")
+        self.d_dpi_level = ""
+        self.d_link = VK.note("", "warn")
+        lr = QHBoxLayout()
+        self.b_accept = VK.button("Aceptar el cambio", "ghost")
+        self.b_accept.clicked.connect(self._accept_change)
+        self.b_relink = VK.button("Buscar el archivo…", "ghost")
+        self.b_relink.clicked.connect(self._relink)
+        lr.addWidget(self.b_accept)
+        lr.addWidget(self.b_relink)
+        lr.addStretch(1)
+        f.addRow("Nombre", self.d_name)
+        f.addRow("Ancho", self.d_w)
+        f.addRow("Alto", self.d_h)
+        f.addRow("", self.d_lock)
+        f.addRow("Copias", self.d_qty)
+        f.addRow("Giro", self.d_rot)
+        f.addRow("", self.d_mirror)
+        f.addRow("Notas", self.d_notes)
+        f.addRow(self.d_info)
+        f.addRow(self.d_dpi)
+        f.addRow(self.d_link)
+        f.addRow(lr)
+        self.d_props = props
+        split.addWidget(props)
+        split.setStretchFactor(0, 3)
+        split.setStretchFactor(1, 2)
+        card.add(split, 1)
+        self.d_empty = card.add(VK.note("", "empty"))
+        return page
+
+    # ------------------------------------------------------------------ navegación
+    def _go(self, key: str) -> None:
+        if key == "panel":
+            self._refresh_dashboard()
+        elif key == "prep":
+            self.prep.refresh()
+        elif key == "white":
+            self.white.refresh()
+        elif key == "gang_sheet":
+            self.sheets.refresh()
+
+    def show_section(self, key: str) -> None:
+        self.frame.go(SECTION_KEYS.get(key, "panel"))
+
+    def _open_last(self) -> None:
+        if self.doc is not None:
+            return
+        last = self.qs.value("dtf/last", "")
+        if last in {p["id"] for p in DS.STORE.list_projects(self.cfg)}:
+            self.open_job(last, go=False)
+
+    # ------------------------------------------------------------------ trabajos
+    def _set_doc(self, doc: dict | None) -> None:
+        self.doc = doc
+        self.hist = FH.History(doc) if doc is not None else None
+        if doc is not None:
+            self.qs.setValue("dtf/last", doc["id"])
+        self._refresh_all()
+
+    def new_job(self) -> None:
+        self.save_now()
+        name, ok = QInputDialog.getText(self, "Nuevo trabajo", "Nombre del trabajo:", text="Trabajo sin título")
+        if not ok:
+            return
+        doc = DM.new_job(name.strip() or "Trabajo sin título")
+        DS.STORE.save(self.cfg, doc)
+        self._set_doc(doc)
+        self.show_section("job")
+
+    def open_job(self, pid: str, go: bool = True) -> None:
+        if not pid:
+            return
+        self.save_now()
+        try:
+            doc = DS.STORE.load(self.cfg, pid)
+        except (OSError, ValueError) as e:
+            self._warn(f"No se pudo abrir el trabajo:\n{e}")
+            return
+        rec = DS.STORE.recovery(self.cfg, pid)
+        if rec is not None:
+            if self._ask("Este trabajo tiene cambios que no se llegaron a guardar "
+                         "(PhootFlow se cerró antes). ¿Recuperarlos?"):
+                doc = rec
+            DS.STORE.discard_recovery(self.cfg, pid)
+        self._set_doc(doc)
+        if rec is not None and doc is rec:
+            self._changed("Recuperar cambios")
+        if go:
+            self.show_section("job")
+
+    def open_path(self, path: str) -> bool:
+        """Abrir un .pfdtf (doble clic o «Abrir un archivo»). Si no está en la biblioteca se importa."""
+        try:
+            doc = DS.STORE.import_file(self.cfg, path)
+        except (OSError, ValueError) as e:
+            self._warn(f"No se pudo abrir el archivo:\n{e}")
+            return False
+        self.open_job(doc["id"])
+        return True
+
+    def open_file(self) -> None:
+        p, _ = QFileDialog.getOpenFileName(self, "Abrir trabajo", "", f"Trabajos DTF (*{DM.EXT})")
+        if p:
+            self.open_path(p)
+
+    def duplicate_job(self) -> None:
+        if not self.doc:
+            return
+        self.save_now()
+
+        def clean(d):  # la copia empieza de cero: ni historial de estados ni exportaciones del original
+            d["status"], d["log"], d["exports"], d["preflight"] = "draft", [], [], []
+        self._set_doc(DS.STORE.duplicate(self.cfg, self.doc, clean=clean))
+
+    def delete_job(self) -> None:
+        if not self.doc:
+            return
+        if not self._ask(f"¿Mover «{self.doc['name']}» a la papelera de DTF PRODUCTION? Se puede recuperar "
+                         "desde el menú de trabajos. Los diseños enlazados no se tocan."):
+            return
+        self.save_timer.stop()
+        DS.STORE.save(self.cfg, self.doc, version=False)
+        DS.STORE.delete(self.cfg, self.doc["id"])
+        self.qs.remove("dtf/last")
+        self._set_doc(None)
+        self.show_section("dashboard")
+
+    def restore_deleted(self) -> None:
+        items = DS.STORE.deleted_projects(self.cfg)
+        if not items:
+            self._info("La papelera de DTF PRODUCTION está vacía.")
+            return
+        names = [f"{r['name']}  ·  {_when(r['deleted'])}" for r in items]
+        choice, ok = QInputDialog.getItem(self, "Recuperar trabajo", "Trabajo eliminado:", names, 0, False)
+        if not ok:
+            return
+        r = items[names.index(choice)]
+        try:
+            DS.STORE.restore_deleted(self.cfg, r["folder"])
+        except (OSError, ValueError) as e:
+            self._warn(str(e))
+            return
+        self.open_job(r["id"])
+
+    def save_version(self) -> None:
+        if not self.doc:
+            return
+        label, ok = QInputDialog.getText(self, "Guardar versión", "Nombre de la versión:")
+        if ok:
+            self.save_now()
+            DS.STORE.snapshot(self.cfg, self.doc, label.strip())
+            self.saved_lbl.setText("Versión guardada")
+
+    def open_versions(self) -> None:
+        if not self.doc:
+            return
+        vs = DS.STORE.versions(self.cfg, self.doc["id"])
+        if not vs:
+            self._info("Este trabajo todavía no tiene versiones guardadas.")
+            return
+        names = [_when(x["when"]) + (f"  ·  {x['label']}" if x["label"] else "") for x in vs]
+        choice, ok = QInputDialog.getItem(self, "Volver a una versión", "Versión:", names, 0, False)
+        if not ok:
+            return
+        self.save_now()
+        DS.STORE.snapshot(self.cfg, self.doc, "Antes de volver a una versión")
+        doc = DS.STORE.restore_version(vs[names.index(choice)]["path"])
+        doc["id"] = self.doc["id"]
+        self.doc.clear()
+        self.doc.update(doc)
+        self._changed("Volver a una versión")
+        self._refresh_all()
+
+    # ------------------------------------------------------------------ cambios, deshacer, guardar
+    def _changed(self, label: str, key: str | None = None) -> None:
+        if self.doc is None or self.hist is None:
+            return
+        if self.hist.commit(self.doc, label, key):
+            self.saved_lbl.setText("Cambios sin guardar…")
+            self.save_timer.start()
+        self._refresh_actions()
+
+    def undo(self) -> None:
+        self._swap(self.hist.undo() if self.hist else None)
+
+    def redo(self) -> None:
+        self._swap(self.hist.redo() if self.hist else None)
+
+    def _swap(self, doc: dict | None) -> None:
+        if doc is None:
+            return
+        self.doc.clear()
+        self.doc.update(DM.normalize(doc))
+        self.save_timer.start()
+        self._refresh_all()
+
+    def save_now(self) -> None:
+        self.save_timer.stop()
+        if self.doc is None or self.hist is None or not self.hist.dirty():
+            return
+        try:
+            DS.STORE.save(self.cfg, self.doc)
+            self.hist.mark_saved()
+            self.saved_lbl.setText("Guardado " + time.strftime("%H:%M"))
+        except OSError as e:
+            DS.STORE.autosave(self.cfg, self.doc)
+            self.saved_lbl.setText(f"No se pudo guardar: {e}")
+
+    def shutdown(self) -> None:
+        self.save_now()
+
+    def release_view(self, env: str, view) -> None:  # DTF aún no pide vistas prestadas al Shell
+        pass
+
+    # ------------------------------------------------------------------ datos del trabajo
+    def _rename(self) -> None:
+        if self.doc and self.name.text().strip() and self.name.text().strip() != self.doc["name"]:
+            self.doc["name"] = self.name.text().strip()[:120]
+            self._changed("Renombrar")
+            self._refresh_job()
+
+    def _set_field(self, path: tuple, value, merge: bool = False) -> None:
+        if self._loading or not self.doc:
+            return
+        d = self.doc
+        for k in path[:-1]:
+            d = d[k]
+        if d.get(path[-1]) == value:
+            return
+        d[path[-1]] = value
+        self._changed("Datos del trabajo", key=".".join(path) if merge else None)
+        self._refresh_job(form=False)
+
+    def _set_status(self, status: str) -> None:
+        if self._loading or not self.doc or not DM.set_status(self.doc, status):
+            return
+        self._changed("Estado: " + DM.STATUSES[status])
+        self._refresh_job(form=False)
+
+    # ------------------------------------------------------------------ diseños
+    def _cur_design(self) -> dict | None:
+        it = self.d_list.currentItem()
+        return DM.design(self.doc, it.data(Qt.UserRole)) if (it and self.doc) else None
+
+    def add_files(self) -> None:
+        if not self.doc:
+            return
+        paths, _ = QFileDialog.getOpenFileNames(
+            self, "Añadir diseños", "", "Diseños (*.png *.tif *.tiff *.jpg *.jpeg *.webp *.svg *.pfvector *.json);;"
+                                        "Todos los archivos (*)")
+        self.add_paths(paths)
+
+    def add_paths(self, paths: list[str]) -> list[dict]:
+        bad, added = [], []
+        for p in paths:
+            try:
+                if p.lower().endswith(".svg"):
+                    from ai_core.vectorize.sanitize import sanitize
+                    with open(p, "rb") as f:
+                        sanitize(f.read())   # un SVG roto o peligroso no entra
+                added.append(DM.add_design(self.doc, p))
+            except Exception as e:  # noqa: BLE001
+                bad.append(f"{os.path.basename(p)}: {e}")
+        if added:
+            self._changed("Añadir diseños")
+            self._refresh_designs(select=added[-1]["id"])
+        if bad:
+            self._warn("No se añadieron:\n" + "\n".join(bad))
+        return added
+
+    def sources(self) -> dict:
+        """Lo que se puede añadir sin buscar en el disco: {grupo: [(nombre, ruta, módulo)]}."""
+        out = {"library": [], "graphics": [], "vector": []}
+        try:
+            import flow_assets as FA
+            lib = FA.Library(self.cfg)
+            for k in DM.DESIGN_KINDS:
+                for r in lib.query(kind=k)[:60]:
+                    if os.path.isfile(r.get("path", "")):
+                        out["library"].append((r.get("name") or os.path.basename(r["path"]), r["path"],
+                                               r.get("module") or "library"))
+        except Exception:  # noqa: BLE001 — sin biblioteca no hay nada que ofrecer
+            pass
+        try:
+            import graphics_engine as G
+            for path, d in G.list_designs(G.designs_dir(self.cfg))[:60]:
+                out["graphics"].append((d.get("name") or os.path.basename(path), path, "graphics"))
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            import vector_model as VM
+            folder = VM.docs_dir(self.cfg)
+            cur = getattr(getattr(self.host, "vector", None), "path", None)
+            names = sorted((n for n in os.listdir(folder) if n.endswith(VM.EXT)),
+                           key=lambda n: -os.path.getmtime(os.path.join(folder, n)))
+            paths = ([cur] if cur and os.path.isfile(cur) else []) + \
+                [os.path.join(folder, n) for n in names if os.path.join(folder, n) != cur]
+            for p in paths[:60]:
+                label = os.path.splitext(os.path.basename(p))[0] + ("  (abierto en Vector)" if p == cur else "")
+                out["vector"].append((label, p, "vector"))
+        except Exception:  # noqa: BLE001
+            pass
+        return out
+
+    def _fill_from_menu(self, m: QMenu) -> None:
+        m.clear()
+        titles = {"library": "Biblioteca", "graphics": "Diseños de Graphics", "vector": "Documentos de Vector"}
+        for key, items in self.sources().items():
+            sub = m.addMenu(titles[key])
+            if not items:
+                sub.addAction("(vacío)").setEnabled(False)
+            for name, path, module in items:
+                sub.addAction(name, lambda p=path, mod=module, k=key: self.add_from(p, mod, k))
+
+    def add_from(self, path: str, module: str, origin: str) -> dict | None:
+        if not self.doc:
+            return None
+        try:
+            d = DM.add_design(self.doc, path, module=module, origin={"kind": origin if origin != "library"
+                                                                     else "library"})
+        except ValueError as e:
+            self._warn(str(e))
+            return None
+        self._changed("Añadir diseño")
+        self._refresh_designs(select=d["id"])
+        return d
+
+    def prepare_design(self) -> None:
+        d = self._cur_design()
+        if d is not None:
+            self.prep.did = d["id"]
+            self.show_section("prep")
+
+    def duplicate_design(self) -> None:
+        d = self._cur_design()
+        if d is None:
+            return
+        n = DM.duplicate_design(self.doc, d["id"])
+        self._changed("Duplicar diseño")
+        self._refresh_designs(select=n["id"])
+
+    def open_design(self) -> None:
+        d = self._cur_design()
+        if d is None:
+            return
+        rec = DM.design_asset(self.doc, d)
+        if not os.path.isfile(rec["path"]):
+            self._warn("No se encuentra el archivo. Usa «Buscar el archivo…».")
+            return
+        env = OPEN_ENV.get(rec["kind"])
+        if env is None or self.open_in is None:
+            self._info(rec["path"])
+            return
+        self.save_now()
+        self.open_in(env, rec["path"])
+
+    def remove_design(self) -> None:
+        d = self._cur_design()
+        if d is not None and DM.remove_design(self.doc, d["id"]):
+            self._changed("Quitar diseño")
+            self._refresh_designs()
+
+    def _set_design(self, merge: bool = False, **fields) -> None:
+        d = self._cur_design()
+        if self._loading or d is None or all(d.get(k) == v for k, v in fields.items()):
+            return
+        DM.set_design(self.doc, d["id"], **fields)
+        self._changed("Cambiar diseño", key=("design-" + d["id"] + "-" + ",".join(fields)) if merge else None)
+        self._refresh_designs(select=d["id"], props=False)
+        self._load_design_props(form=False)
+
+    def _set_size(self, edited: str) -> None:
+        d = self._cur_design()
+        if self._loading or d is None:
+            return
+        w, h = self.d_w.value(), self.d_h.value()
+        old = d["size_mm"]
+        if self.d_lock.isChecked() and old and old[0] and old[1]:
+            if edited == "w":
+                h = round(w * old[1] / old[0], 1)
+            else:
+                w = round(h * old[0] / old[1], 1)
+        self._set_design(size_mm=[w, h] if w > 0 and h > 0 else None)
+
+    def _accept_change(self) -> None:
+        d = self._cur_design()
+        if d is not None:
+            DM.accept_change(self.doc, d["id"])
+            self._changed("Aceptar cambio del archivo")
+            self._refresh_designs(select=d["id"])
+
+    def _relink(self) -> None:
+        d = self._cur_design()
+        if d is None:
+            return
+        p, _ = QFileDialog.getOpenFileName(self, "Buscar el archivo", "", "Todos los archivos (*)")
+        if p:
+            try:
+                DM.relink(self.doc, d["id"], p)
+            except ValueError as e:
+                self._warn(str(e))
+                return
+            self._changed("Volver a enlazar")
+            self._refresh_designs(select=d["id"])
+
+    # ------------------------------------------------------------------ refresco
+    def _refresh_all(self) -> None:
+        self._loading = True
+        try:
+            self.name.setText(self.doc["name"] if self.doc else "")
+            self.name.setEnabled(self.doc is not None)
+            self._refresh_job()
+            self._refresh_designs()
+            self._refresh_dashboard()
+            self._refresh_actions()
+            if self.pages.currentWidget() is self.prep:
+                self.prep.refresh()
+            elif self.pages.currentWidget() is self.white:
+                self.white.refresh()
+            elif self.pages.currentWidget() is self.sheets:
+                self.sheets.refresh()
+        finally:
+            self._loading = False
+
+    def _refresh_actions(self) -> None:
+        self.b_undo.setEnabled(bool(self.hist and self.hist.can_undo()))
+        self.b_redo.setEnabled(bool(self.hist and self.hist.can_redo()))
+        has = self.doc is not None
+        for b in (self.b_add, self.b_from):
+            b.setEnabled(has)
+
+    def _profiles(self) -> list[dict]:
+        try:
+            import production as PR
+            return PR.Profiles(self.cfg).all()
+        except Exception:  # noqa: BLE001 — sin perfiles legibles queda el genérico
+            return [{"id": "generico", "name": "Genérico (no es la especificación de ningún fabricante)"}]
+
+    def _refresh_dashboard(self) -> None:
+        jobs = DS.STORE.list_projects(self.cfg)
+        dash = DM.dashboard(jobs)
+        for k, n in self.cards.items():
+            val = {"pending": dash["pending"], "total": dash["total"], "designs": dash["designs"],
+                   "profiles": len(self._profiles())}.get(k, dash["by_status"].get(k, 0))
+            n.setText(str(val))
+        want = self.f_status.currentData()
+        rows = [j for j in jobs if (want == "_pending" and j.get("status") in DM.OPEN_STATUSES) or not want
+                or j.get("status") == want]
+        self.recent.clear()
+        for j in rows:
+            extra = f" · {j['client']}" if j.get("client") else ""
+            it = QListWidgetItem(f"{j['name']}{extra}\n{DM.STATUSES.get(j.get('status'), '')} · "
+                                 f"{j.get('designs', 0)} diseño(s), {j.get('units', 0)} unidad(es) · "
+                                 f"{_when(j['modified'])}" + ("  · ⚠ recuperable" if j.get("recovery") else ""))
+            it.setData(Qt.UserRole, j["id"])
+            self.recent.addItem(it)
+        if not rows:
+            self.recent.addItem(QListWidgetItem("No hay trabajos con este filtro."))
+        self.dash_warn.setText(f"{len(dash['broken'])} trabajo(s) con archivos cambiados o que no se encuentran."
+                               if dash["broken"] else "")
+
+    def _refresh_job(self, form: bool = True) -> None:
+        has = self.doc is not None
+        self.j_form.setVisible(has)
+        self.j_empty.setVisible(not has)
+        self.status_lbl.setText(f"· {DM.STATUSES[self.doc['status']]}" if has else "")
+        if not has:
+            self.j_page.set_title("Trabajo", "")
+            self.j_log.clear()
+            self.j_exports.clear()
+            return
+        s = DM.summary(self.doc)
+        self.j_page.set_title(self.doc["name"],
+                              f"{s['designs']} diseño(s), {s['units']} unidad(es), {s['area_cm2']:g} cm² de cajas "
+                              "impresas" + (f" · {s['no_size']} sin tamaño" if s["no_size"] else "") +
+                              f" · creado el {_when(self.doc['created'])}")
+        if form:
+            was = self._loading
+            self._loading = True
+            try:
+                self.client.setText(self.doc["client"]["name"])
+                self.client_ref.setText(self.doc["client"]["ref"])
+                self.status.setCurrentIndex(max(0, self.status.findData(self.doc["status"])))
+                self.profile.clear()
+                for p in self._profiles():
+                    self.profile.addItem(p.get("name") or p["id"], p["id"])
+                i = self.profile.findData(self.doc["profile"])
+                if i < 0:
+                    self.profile.addItem(f"{self.doc['profile']} (no se encuentra)", self.doc["profile"])
+                    i = self.profile.count() - 1
+                self.profile.setCurrentIndex(i)
+                self.material.setText(self.doc["material"])
+                self.due.setText(self.doc["due"])
+                if self.j_notes.toPlainText() != self.doc["notes"]:
+                    self.j_notes.setPlainText(self.doc["notes"])
+            finally:
+                self._loading = was
+        self.status.setCurrentIndex(max(0, self.status.findData(self.doc["status"])))
+        self.j_log.clear()
+        for e in reversed(self.doc["log"]):
+            self.j_log.addItem(f"{_when(e['when'])}  {DM.STATUSES.get(e.get('from'), '—')} → {DM.STATUSES[e['to']]}"
+                               + (f" · {e['note']}" if e.get("note") else ""))
+        self.j_log.addItem(f"{_when(self.doc['created'])}  Creado")
+        self.j_exports.clear()
+        for x in self.doc["exports"]:
+            self.j_exports.addItem(f"{_when(x.get('when', 0))}  {os.path.basename(x.get('path', ''))}")
+        if not self.doc["exports"]:
+            self.j_exports.addItem("Todavía no se ha exportado nada.")
+
+    def _refresh_designs(self, select: str | None = None, props: bool = True) -> None:
+        cur = select or (self.d_list.currentItem().data(Qt.UserRole) if self.d_list.currentItem() else None)
+        was = self._loading
+        self._loading = True
+        try:
+            self.d_list.clear()
+            if self.doc is None:
+                self.d_empty.setText("Abre o crea un trabajo para añadir diseños.")
+            else:
+                lk = DM.links(self.doc)
+                for d in self.doc["designs"]:
+                    rec = DM.design_asset(self.doc, d)
+                    size = f"{d['size_mm'][0]:g} × {d['size_mm'][1]:g} mm" if d["size_mm"] else "sin tamaño"
+                    warn = {"modified": "  · cambiado", "missing": "  · no se encuentra"}.get(lk[d["id"]], "")
+                    it = QListWidgetItem(f"{d['name']}\n{size} · ×{d['qty']}" + (" · espejo" if d["mirror"] else "")
+                                         + warn)
+                    it.setIcon(QPixmap(_thumb(rec["path"], rec["kind"])))
+                    it.setData(Qt.UserRole, d["id"])
+                    self.d_list.addItem(it)
+                    if d["id"] == cur:
+                        self.d_list.setCurrentItem(it)
+                self.d_empty.setText("" if self.doc["designs"] else
+                                     "Añade los archivos de este trabajo. Se enlazan por referencia: el original no "
+                                     "se copia ni se modifica.")
+                if self.d_list.currentItem() is None and self.d_list.count():
+                    self.d_list.setCurrentRow(0)
+        finally:
+            self._loading = was
+        if props:
+            self._load_design_props()
+
+    def _load_design_props(self, form: bool = True) -> None:
+        d = self._cur_design()
+        self.d_props.setEnabled(d is not None)
+        for b in (self.b_prep, self.b_dup, self.b_open, self.b_remove):
+            b.setEnabled(d is not None)
+        if d is None:
+            self.d_info.setText("")
+            self.d_dpi.setText("")
+            self.d_link.setText("")
+            self.b_accept.setVisible(False)
+            self.b_relink.setVisible(False)
+            return
+        rec = DM.design_asset(self.doc, d)
+        if form:
+            was = self._loading
+            self._loading = True
+            try:
+                self.d_name.setText(d["name"])
+                self.d_w.setValue(d["size_mm"][0] if d["size_mm"] else 0)
+                self.d_h.setValue(d["size_mm"][1] if d["size_mm"] else 0)
+                self.d_qty.setValue(d["qty"])
+                self.d_mirror.setChecked(d["mirror"])
+                self.d_rot.setCurrentIndex(max(0, self.d_rot.findData(d["rotation"])))
+                if self.d_notes.toPlainText() != d["notes"]:
+                    self.d_notes.setPlainText(d["notes"])
+            finally:
+                self._loading = was
+        px = DM.pixel_size(rec["path"]) if rec["kind"] in ("image", "photo") else None
+        self.d_info.setText(f"{rec['path']}\n" + (f"{px[0]} × {px[1]} px" if px else
+                                                  "Vector: el tamaño de impresión lo das tú."))
+        dpi = DM.effective_dpi(self.doc, d)
+        if dpi is None:
+            self.d_dpi.setText("" if rec["kind"] not in ("image", "photo") else "Indica el tamaño de impresión.")
+            self.d_dpi.setObjectName("")
+            self.d_dpi_level = ""
+        else:
+            lvl = "bad" if dpi < MIN_DPI else ("low" if dpi < LOW_DPI else "")
+            why = {"bad": " — insuficiente a este tamaño: se verán los píxeles.",
+                   "low": " — justa: puede verse blanda de cerca."}.get(lvl, "")
+            self.d_dpi.setText(f"Resolución efectiva: {dpi:.0f} ppp a {d['size_mm'][0]:g} × {d['size_mm'][1]:g} mm"
+                               + why)
+            self.d_dpi_level = lvl
+            self.d_dpi.setObjectName("warn" if lvl else "")
+        self.d_dpi.style().unpolish(self.d_dpi)
+        self.d_dpi.style().polish(self.d_dpi)
+        st = DM.links(self.doc)[d["id"]]
+        self.d_link.setText(LINK_TEXT[st])
+        self.b_accept.setVisible(st == "modified")
+        self.b_relink.setVisible(st != "ok")
