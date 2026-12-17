@@ -732,6 +732,21 @@ def render_before(ph: E.Photo) -> np.ndarray:
     return render_preview(c, None)
 
 
+def render_studio_review(path: str, s: dict, bw: bool, long_px: int = 1600) -> np.ndarray:
+    """Vista de la revisión de una foto retocada en Studio: como la revela Studio (`StudioView._dev`), con el lado
+    largo del original y la curva de las ya reveladas (JPEG…); si no, un JPEG saldría con la curva de un RAW.
+    bw=True: tal como se exportará (con su B/N de Studio si lo tiene); el recorte lo aplica la revisión."""
+    import studio_engine as SE
+    lin = E.load_linear(path, half=True)
+    f = long_px / max(lin.shape[:2])
+    if f < 1:
+        import cv2
+        lin = cv2.resize(lin, None, fx=f, fy=f, interpolation=cv2.INTER_AREA)
+    # is_display después de load_linear: un RAW que solo da su JPEG entra entonces en PREVIEW_ONLY
+    return SE.render(lin, s if bw else dict(s, bw=False), crop=False,
+                     display=SE.is_display(path), native=SE.native_long(path) or None)
+
+
 def render_preview(ph: E.Photo, style: dict | None = None) -> np.ndarray:
     """Vista previa con la exposición y el giro actuales, el color de la sesión y el LUT (si hay)."""
     from PIL import Image
@@ -2653,7 +2668,6 @@ class Main(QMainWindow):
     def open_review(self, start: int | None = None):
         import propagate
         import review
-        import studio_engine as SE
         if not any(p.thumb for p in self.photos):
             return QMessageBox.information(self, APP, "Analiza primero la sesión.")
         style = self.settings().style
@@ -2667,14 +2681,7 @@ class Main(QMainWindow):
             return render_preview(ph, dict(style, bw=False, _no_look=True))
 
         def studio_fn(ph, bw):
-            s = overrides[os.path.normcase(ph.path)]
-            lin = E.load_linear(ph.path, half=True)
-            f = 1600 / max(lin.shape[:2])
-            if f < 1:
-                import cv2
-                lin = cv2.resize(lin, None, fx=f, fy=f, interpolation=cv2.INTER_AREA)
-            # bw=True: tal como se exportará (con su B/N de Studio si lo tiene); el recorte lo aplica la revisión
-            return SE.render(lin, s if bw else dict(s, bw=False), crop=False)
+            return render_studio_review(ph.path, overrides[os.path.normcase(ph.path)], bw)
 
         dlg = review.ReviewDialog(self, render_fn, studio_fn,
                                   lambda ph: os.path.normcase(ph.path) in overrides, start,
