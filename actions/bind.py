@@ -156,7 +156,8 @@ def display_keys(keys) -> str:
 
 def help_rows(envs) -> list[tuple[str, str]]:
     """(qué hace, teclas) de los entornos pedidos, en el orden del registro, para la ayuda de atajos."""
-    return [(a.name, display_keys(a.keys)) for e in envs for a in R.actions(e) if a.keys]
+    rows = [(a.name, a.keys if a.kind == "gesture" else keys_for(a.id)) for e in envs for a in R.actions(e)]
+    return [(name, display_keys(keys)) for name, keys in rows if keys]     # los gestos, con su texto
 
 
 def palette_entries(go=None, envs=None) -> list[tuple]:
@@ -167,8 +168,8 @@ def palette_entries(go=None, envs=None) -> list[tuple]:
         if not a.palette or a.kind == "gesture" or a.id not in _HANDLERS or (envs and a.env not in envs):
             continue
         label = f"{ENV_NAMES.get(a.env, a.env)} › {a.name}"
-        if a.keys:
-            label += f"    {display_keys(a.keys[:1])}"
+        if keys_for(a.id):
+            label += f"    {display_keys(keys_for(a.id)[:1])}"
 
         def fn(a=a):
             if go is not None and a.env != R.SHELL:

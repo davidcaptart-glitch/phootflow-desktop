@@ -184,8 +184,8 @@ def help_rows(envs, p: dict | None = None) -> list[tuple[str, str]]:
     out = []
     for e in envs:
         for a in R.actions(e):
-            keys = km.get(a.id, a.keys)
-            if keys and a.kind != "gesture":
+            keys = km.get(a.id, a.keys)          # los gestos («Espacio + arrastrar») salen con su texto
+            if keys:
                 out.append((a.name, AB.display_keys(keys)))
     return out
 
