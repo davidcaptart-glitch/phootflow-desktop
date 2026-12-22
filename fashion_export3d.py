@@ -4,8 +4,8 @@
   visor), una malla por pieza con posiciones en metros (Y arriba, como glTF), normales, UV y su material: color
   (`baseColorFactor`, en lineal) o, si la pieza lleva arte, una textura PNG con el color de la pieza y el arte encima,
   pintada a `ppm` px por mm sobre el rectángulo de la pieza (`fashion_design.piece_rect`, el mismo del visor). Tela
-  mate (rugosidad alta, sin metal) y de dos caras. Escritor propio en numpy: JSON + bloque binario alineado a 4.
-  `read_glb` es el lector mínimo (pruebas, y para comprobar un archivo).
+  mate (rugosidad alta, sin metal) y de dos caras. El contenedor lo escribe y lo lee el motor común `render3d.glb`
+  (`read_glb` y `accessor_array` son los suyos).
 - **Vídeo girando** (MP4 mp4v de OpenCV, como `export_video` de Graphics): una vuelta completa con
   `fashion_gl.OffscreenRenderer`, la cámara alrededor de la prenda.
 
@@ -14,40 +14,23 @@ etiqueta (son del visor); la geometría y el arte, sí.
 """
 from __future__ import annotations
 
-import json
 import math
 import os
-import struct
 
 import numpy as np
 
-GLB_MAGIC = 0x46546C67           # «glTF»
-CHUNK_JSON = 0x4E4F534A
-CHUNK_BIN = 0x004E4942
+from render3d import glb as GLB
+from render3d.glb import accessor_array  # noqa: F401  (lo usan las pruebas y quien compruebe un archivo)
+
 GLB_PPM = 4.0                    # px por mm de las texturas (≈100 ppp: de sobra para verla en una pantalla)
 MAX_TEX = 4096                   # lado máximo de una textura (lo que admite cualquier visor)
 MM = 0.001                       # glTF va en metros
 
-FLOAT, U16, U32 = 5126, 5123, 5125
-ARRAY_BUFFER, ELEMENT_ARRAY_BUFFER = 34962, 34963
+read_glb = GLB.read
+_srgb_to_linear, _rgba = GLB.srgb_to_linear, GLB.rgba
 
 
 # ------------------------------------------------------------------ utilidades
-
-def _srgb_to_linear(c: float) -> float:
-    return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
-
-
-def _rgba(hexcol: str | None) -> list[float]:
-    """«#RRGGBB[AA]» → [r, g, b, a] lineales (lo que pide `baseColorFactor`)."""
-    s = (hexcol or "#FFFFFF").lstrip("#")
-    try:
-        r, g, b = (int(s[i:i + 2], 16) / 255 for i in (0, 2, 4))
-        a = int(s[6:8], 16) / 255 if len(s) >= 8 else 1.0
-    except ValueError:
-        r = g = b = a = 1.0
-    return [round(_srgb_to_linear(r), 5), round(_srgb_to_linear(g), 5), round(_srgb_to_linear(b), 5), round(a, 5)]
-
 
 def _normals(pos: np.ndarray, tri: np.ndarray) -> np.ndarray:
     """Normales por vértice ponderadas por área (con el sentido de los triángulos)."""
@@ -59,32 +42,6 @@ def _normals(pos: np.ndarray, tri: np.ndarray) -> np.ndarray:
     ln = np.linalg.norm(n, axis=1, keepdims=True)
     n = np.where(ln > 1e-12, n / np.maximum(ln, 1e-12), [0.0, 0.0, 1.0])
     return n.astype(np.float32)
-
-
-class _Bin:
-    """Bloque binario del GLB: cada vista empieza alineada a 4 bytes."""
-
-    def __init__(self):
-        self.parts: list[bytes] = []
-        self.size = 0
-        self.views: list[dict] = []
-
-    def view(self, data: bytes, target: int | None = None) -> int:
-        pad = (-self.size) % 4
-        if pad:
-            self.parts.append(b"\0" * pad)
-            self.size += pad
-        v = {"buffer": 0, "byteOffset": self.size, "byteLength": len(data)}
-        if target:
-            v["target"] = target
-        self.parts.append(data)
-        self.size += len(data)
-        self.views.append(v)
-        return len(self.views) - 1
-
-    def bytes(self) -> bytes:
-        out = b"".join(self.parts)
-        return out + b"\0" * ((-len(out)) % 4)
 
 
 def _png(img) -> bytes:
@@ -128,20 +85,9 @@ def glb_bytes(g: dict, defn: dict, mesh: dict, pieces: list | None = None, ppm: 
     looks = FD.looks(g, defn, mesh)
     by_id = {p["id"]: p for p in (pieces or [pc["piece"] for pc in mesh["pieces"].values() if pc.get("piece")])}
     art = DZ.art_textures(g, list(by_id.values()), ppm) if by_id else {}
-    b = _Bin()
-    gl = {"asset": {"version": "2.0", "generator": "PhootFlow Fashion"},
-          "scene": 0, "scenes": [{"name": name or g.get("name", "Prenda"), "nodes": []}],
-          "nodes": [], "meshes": [], "materials": [], "accessors": [], "textures": [], "images": [], "samplers": []}
-
-    def accessor(arr: np.ndarray, kind: str, target: int, minmax: bool = False) -> int:
-        comp = {np.dtype(np.float32): FLOAT, np.dtype(np.uint16): U16, np.dtype(np.uint32): U32}[arr.dtype]
-        a = {"bufferView": b.view(np.ascontiguousarray(arr).tobytes(), target), "componentType": comp,
-             "count": int(arr.shape[0]) if kind != "SCALAR" else int(arr.size), "type": kind}
-        if minmax:
-            a["min"] = [float(v) for v in arr.min(axis=0)]
-            a["max"] = [float(v) for v in arr.max(axis=0)]
-        gl["accessors"].append(a)
-        return len(gl["accessors"]) - 1
+    b = GLB.Writer("PhootFlow Fashion", scene=0, scenes=[{"name": name or g.get("name", "Prenda"), "nodes": []}],
+                   nodes=[], meshes=[], materials=[], accessors=[], textures=[], images=[], samplers=[])
+    gl, accessor = b.gl, b.accessor
 
     for pid, pc in mesh["pieces"].items():
         pos = np.asarray(pc["pos"], np.float64)
@@ -159,14 +105,13 @@ def glb_bytes(g: dict, defn: dict, mesh: dict, pieces: list | None = None, ppm: 
             rect = DZ.piece_rect(piece)
             x0, y0, x1, y1 = rect
             img = piece_texture(lk.get("color"), tex, rect, ppm)
-            gl["images"].append({"bufferView": b.view(_png(img)), "mimeType": "image/png",
-                                 "name": f"{pid}.png"})
+            b.image(_png(img), "image/png", f"{pid}.png")
             if not gl["samplers"]:
                 gl["samplers"].append({"magFilter": 9729, "minFilter": 9987, "wrapS": 33071, "wrapT": 33071})
             gl["textures"].append({"sampler": 0, "source": len(gl["images"]) - 1})
             mat["pbrMetallicRoughness"]["baseColorTexture"] = {"index": len(gl["textures"]) - 1}
             st = np.stack([(uv[:, 0] - x0) / max(x1 - x0, 1e-9), (y1 - uv[:, 1]) / max(y1 - y0, 1e-9)], axis=1)
-            prim.setdefault("attributes", {})["TEXCOORD_0"] = accessor(st.astype(np.float32), "VEC2", ARRAY_BUFFER)
+            prim.setdefault("attributes", {})["TEXCOORD_0"] = accessor(st.astype(np.float32), "VEC2", GLB.ARRAY_BUFFER)
         else:
             mat["pbrMetallicRoughness"]["baseColorFactor"] = _rgba(lk.get("color"))
         gl["materials"].append(mat)
@@ -176,73 +121,20 @@ def glb_bytes(g: dict, defn: dict, mesh: dict, pieces: list | None = None, ppm: 
             (np.asarray(nrm, np.float64) / np.maximum(np.linalg.norm(nrm, axis=1, keepdims=True), 1e-12)) \
             .astype(np.float32)
         attrs = prim.setdefault("attributes", {})
-        attrs["POSITION"] = accessor(p32, "VEC3", ARRAY_BUFFER, minmax=True)
-        attrs["NORMAL"] = accessor(nrm, "VEC3", ARRAY_BUFFER)
-        idx = tri.reshape(-1).astype(np.uint16 if len(pos) < 65536 else np.uint32)
-        prim["indices"] = accessor(idx, "SCALAR", ELEMENT_ARRAY_BUFFER)
+        attrs["POSITION"] = accessor(p32, "VEC3", GLB.ARRAY_BUFFER, minmax=True)
+        attrs["NORMAL"] = accessor(nrm, "VEC3", GLB.ARRAY_BUFFER)
+        prim["indices"] = b.indices(tri, len(pos))
         prim["material"] = len(gl["materials"]) - 1
         gl["meshes"].append({"name": pc.get("name", pid), "primitives": [prim]})
         gl["nodes"].append({"name": pc.get("name", pid), "mesh": len(gl["meshes"]) - 1})
         gl["scenes"][0]["nodes"].append(len(gl["nodes"]) - 1)
     if not gl["meshes"]:
         raise ValueError("La prenda no tiene malla")
-    for k in ("textures", "images", "samplers"):
-        if not gl[k]:
-            del gl[k]
-    binary = b.bytes()
-    gl["buffers"] = [{"byteLength": len(binary)}]
-    gl["bufferViews"] = b.views
-    js = json.dumps(gl, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
-    js += b" " * ((-len(js)) % 4)
-    total = 12 + 8 + len(js) + 8 + len(binary)
-    return (struct.pack("<III", GLB_MAGIC, 2, total) + struct.pack("<II", len(js), CHUNK_JSON) + js
-            + struct.pack("<II", len(binary), CHUNK_BIN) + binary)
+    return b.bytes()
 
 
 def export_glb(path: str, g: dict, defn: dict, mesh: dict, pieces: list | None = None, ppm: float = GLB_PPM) -> str:
-    data = glb_bytes(g, defn, mesh, pieces, ppm)
-    tmp = path + ".part"
-    with open(tmp, "wb") as f:
-        f.write(data)
-    os.replace(tmp, path)
-    return path
-
-
-def read_glb(data: bytes) -> tuple[dict, bytes]:
-    """Lector mínimo: (JSON, bloque binario). Comprueba cabecera, longitudes y que cada vista y accesor cabe."""
-    if len(data) < 20:
-        raise ValueError("GLB demasiado corto")
-    magic, version, total = struct.unpack_from("<III", data, 0)
-    if magic != GLB_MAGIC or version != 2 or total != len(data):
-        raise ValueError("No es un GLB 2.0")
-    ln, kind = struct.unpack_from("<II", data, 12)
-    if kind != CHUNK_JSON or ln % 4:
-        raise ValueError("Falta el bloque JSON")
-    gl = json.loads(data[20:20 + ln].decode("utf-8"))
-    off = 20 + ln
-    binary = b""
-    if off < len(data):
-        bl, bk = struct.unpack_from("<II", data, off)
-        if bk != CHUNK_BIN or bl % 4 or off + 8 + bl != len(data):
-            raise ValueError("Bloque binario mal formado")
-        binary = data[off + 8:off + 8 + bl]
-    for v in gl.get("bufferViews", []):
-        if v.get("byteOffset", 0) + v["byteLength"] > len(binary):
-            raise ValueError("Una vista se sale del bloque binario")
-    return gl, binary
-
-
-def accessor_array(gl: dict, binary: bytes, i: int) -> np.ndarray:
-    a = gl["accessors"][i]
-    v = gl["bufferViews"][a["bufferView"]]
-    dt = {FLOAT: np.float32, U16: np.uint16, U32: np.uint32}[a["componentType"]]
-    n = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4}[a["type"]]
-    start = v.get("byteOffset", 0) + a.get("byteOffset", 0)
-    need = a["count"] * n * np.dtype(dt).itemsize
-    if start + need > v.get("byteOffset", 0) + v["byteLength"]:
-        raise ValueError("Un accesor se sale de su vista")
-    arr = np.frombuffer(binary, dt, a["count"] * n, start)
-    return arr.reshape(-1, n) if n > 1 else arr
+    return GLB.write(path, glb_bytes(g, defn, mesh, pieces, ppm))
 
 
 # ------------------------------------------------------------------ vídeo girando

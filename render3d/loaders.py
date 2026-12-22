@@ -2,8 +2,8 @@
 
 - `load_glb(ruta)`: glTF 2.0 binario. Nodos con su transformación (matriz o TRS) aplicada en cascada, mallas de
   triángulos (modo 4) con posiciones, normales e índices de 8/16/32 bits; los buffers externos y las primitivas que
-  no son triángulos se cuentan en `skipped` y no se cargan. Sin texturas ni materiales (el aspecto lo pone quien
-  carga).
+  no son triángulos se cuentan en `skipped` y no se cargan. El contenedor lo lee `render3d.glb`. Sin texturas ni
+  materiales (el aspecto lo pone quien carga); con ellos, `render3d.scene_glb`.
 - `load_obj(ruta)`: OBJ con grupos (`g`/`o`), caras de 3 o más vértices (en abanico) e índices negativos.
 
 Ambos devuelven `{"nodes": {nombre: {"pos": (n, 3), "nrm": (n, 3) o None, "tri": (m, 3)}}, "skipped": [...]}` en
@@ -11,42 +11,17 @@ las unidades del archivo (glTF: metros). Nunca ejecutan nada del archivo ni sigu
 """
 from __future__ import annotations
 
-import json
-import struct
-
 import numpy as np
 
-MAX_BYTES = 512 * 1024 * 1024          # un .glb de vehículo razonable no pasa de decenas de MB
-_CT = {5120: np.int8, 5121: np.uint8, 5122: np.int16, 5123: np.uint16, 5125: np.uint32, 5126: np.float32}
-_NC = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}
+from render3d import glb as GLB
 
-
-class LoadError(ValueError):
-    pass
+MAX_BYTES = GLB.MAX_BYTES
+LoadError = GLB.GlbError
 
 
 def _accessor(gl: dict, binchunk: bytes, i: int) -> np.ndarray:
-    a = gl["accessors"][i]
-    if "bufferView" not in a:
-        return np.zeros((a["count"], _NC[a["type"]]), _CT[a["componentType"]])
-    bv = gl["bufferViews"][a["bufferView"]]
-    if bv.get("buffer", 0) != 0:
-        raise LoadError("buffer externo")
-    dt = np.dtype(_CT[a["componentType"]])
-    nc = _NC[a["type"]]
-    off = bv.get("byteOffset", 0) + a.get("byteOffset", 0)
-    stride = bv.get("byteStride") or dt.itemsize * nc
-    cnt = a["count"]
-    end = off + stride * (cnt - 1) + dt.itemsize * nc
-    if end > len(binchunk) or cnt < 0:
-        raise LoadError("accesor fuera del buffer")
-    if stride == dt.itemsize * nc:
-        arr = np.frombuffer(binchunk, dt, cnt * nc, off).reshape(cnt, nc)
-    else:
-        arr = np.lib.stride_tricks.as_strided(np.frombuffer(binchunk, np.uint8, end - off, off),
-                                              shape=(cnt, nc * dt.itemsize), strides=(stride, 1))
-        arr = np.ascontiguousarray(arr).view(dt).reshape(cnt, nc)
-    return arr.astype(np.float64 if dt.kind == "f" else np.int64)
+    arr = GLB.accessor_array(gl, binchunk, i)
+    return arr.astype(np.float64 if arr.dtype.kind == "f" else np.int64)
 
 
 def _node_matrix(n: dict) -> np.ndarray:
@@ -69,22 +44,18 @@ def load_glb(path: str) -> dict:
         data = f.read(MAX_BYTES + 1)
     if len(data) > MAX_BYTES:
         raise LoadError("archivo demasiado grande")
-    if len(data) < 20 or data[:4] != b"glTF":
-        raise LoadError("no es un glTF binario")
-    ver, total = struct.unpack_from("<II", data, 4)
-    if ver != 2:
-        raise LoadError(f"glTF {ver} no admitido")
-    off, gl, binchunk = 12, None, b""
-    while off + 8 <= min(total, len(data)):
-        ln, kind = struct.unpack_from("<II", data, off)
-        chunk = data[off + 8:off + 8 + ln]
-        if kind == 0x4E4F534A:
-            gl = json.loads(chunk.decode("utf-8"))
-        elif kind == 0x004E4942:
-            binchunk = chunk
-        off += 8 + ln + (-ln % 4)
-    if gl is None:
-        raise LoadError("sin JSON")
+    return parse_glb(data)
+
+
+def parse_glb(data: bytes) -> dict:
+    gl, binchunk = GLB.read(data, strict=False)
+    try:
+        return _nodes_of(gl, binchunk)
+    except (KeyError, IndexError, TypeError, RecursionError) as e:
+        raise LoadError(f"glTF mal formado ({type(e).__name__})") from None
+
+
+def _nodes_of(gl: dict, binchunk: bytes) -> dict:
     nodes, skipped = {}, []
     scene = gl.get("scenes", [{}])[gl.get("scene", 0)] if gl.get("scenes") else {"nodes": list(range(len(gl.get("nodes", []))))}
     seen = set()
@@ -193,35 +164,12 @@ def vertex_normals(pos: np.ndarray, tri: np.ndarray) -> np.ndarray:
 
 
 def write_glb(path: str, nodes: dict) -> None:
-    """glTF binario mínimo (posiciones e índices de 32 bits, un nodo por malla): para pruebas e intercambio."""
-    gl = {"asset": {"version": "2.0", "generator": "PhootFlow"}, "scene": 0, "scenes": [{"nodes": []}],
-          "nodes": [], "meshes": [], "accessors": [], "bufferViews": [], "buffers": []}
-    blob = bytearray()
+    """glTF binario mínimo (posiciones e índices, un nodo por malla): para pruebas e intercambio."""
+    w = GLB.Writer(scene=0, scenes=[{"nodes": []}], nodes=[], meshes=[])
     for name, nd in nodes.items():
         pos = np.asarray(nd["pos"], np.float32)
-        tri = np.asarray(nd["tri"], np.uint32).reshape(-1)
-        for arr, typ, ct, tgt in ((pos, "VEC3", 5126, 34962), (tri, "SCALAR", 5125, 34963)):
-            while len(blob) % 4:
-                blob.append(0)
-            gl["bufferViews"].append({"buffer": 0, "byteOffset": len(blob), "byteLength": arr.nbytes, "target": tgt})
-            acc = {"bufferView": len(gl["bufferViews"]) - 1, "componentType": ct, "count": int(len(arr)), "type": typ}
-            if typ == "VEC3":
-                acc["min"] = [float(v) for v in pos.min(axis=0)]
-                acc["max"] = [float(v) for v in pos.max(axis=0)]
-            gl["accessors"].append(acc)
-            blob += arr.tobytes()
-        k = len(gl["accessors"])
-        gl["meshes"].append({"name": name, "primitives": [{"attributes": {"POSITION": k - 2}, "indices": k - 1}]})
-        gl["nodes"].append({"name": name, "mesh": len(gl["meshes"]) - 1})
-        gl["scenes"][0]["nodes"].append(len(gl["nodes"]) - 1)
-    while len(blob) % 4:
-        blob.append(0)
-    gl["buffers"].append({"byteLength": len(blob)})
-    js = json.dumps(gl, separators=(",", ":")).encode("utf-8")
-    js += b" " * (-len(js) % 4)
-    total = 12 + 8 + len(js) + 8 + len(blob)
-    with open(path, "wb") as f:
-        f.write(struct.pack("<4sII", b"glTF", 2, total))
-        f.write(struct.pack("<II", len(js), 0x4E4F534A) + js)
-        f.write(struct.pack("<II", len(blob), 0x004E4942) + bytes(blob))
-
+        att = {"POSITION": w.accessor(pos, "VEC3", GLB.ARRAY_BUFFER, minmax=True)}
+        mesh = w.add("meshes", {"name": name, "primitives": [{"attributes": att,
+                                                              "indices": w.indices(nd["tri"], len(pos))}]})
+        w.gl["scenes"][0]["nodes"].append(w.add("nodes", {"name": name, "mesh": mesh}))
+    GLB.write(path, w.bytes())
