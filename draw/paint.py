@@ -83,13 +83,18 @@ class Stroke:
         self.dabs += len(dabs)
         return len(dabs)
 
-    def _stamp(self, d) -> None:
+    def dab_alpha(self, d) -> tuple[np.ndarray, int, int]:
+        """Alfa del toque (punta + grano), sin el flujo: (alfa float32, x0, y0)."""
         if self.tip_key:
             a, x0, y0 = image_tip_at(d.x, d.y, d.r, self.tip_key, d.ratio, d.angle, self.tip_invert)
         else:
             a, x0, y0 = tip_at(d.x, d.y, d.r, self.b["hardness"], d.ratio, d.angle)
         if self.grain is not None and self.grain_depth > 0:
             a = a * GR.factor(self.grain, self.grain_depth, x0, y0, a.shape[1], a.shape[0])
+        return a, x0, y0
+
+    def _stamp(self, d) -> None:
+        a, x0, y0 = self.dab_alpha(d)
         h, w = a.shape
         x1, y1 = x0 + w, y0 + h
         flow = float(d.flow)
@@ -169,3 +174,17 @@ def _same(a, b) -> bool:
     if a is None or b is None:
         return a is b
     return np.array_equal(a, b)
+
+
+def make_stroke(surface: TileSurface, brush: dict | None, color="#000000", erase: bool = False,
+                lock_alpha: bool = False, seed: int = 1):
+    """El trazo que toca según el pincel: mezcla de color (`mix`), acuarela (`water`) o el normal."""
+    p = brush_params(brush)
+    if not (erase or p.get("erase")):
+        if p.get("mix"):
+            from draw.wet import MixStroke
+            return MixStroke(surface, p, color, lock_alpha=lock_alpha, seed=seed)
+        if p.get("water"):
+            from draw.wet import WaterStroke
+            return WaterStroke(surface, p, color, lock_alpha=lock_alpha, seed=seed)
+    return Stroke(surface, p, color, erase=erase, lock_alpha=lock_alpha, seed=seed)

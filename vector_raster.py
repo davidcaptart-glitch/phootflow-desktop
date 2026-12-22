@@ -179,7 +179,8 @@ def alpha_at(n: dict, lx: float, ly: float) -> int:
 
 # ------------------------------------------------------------------ pintar
 def begin(n: dict, brush: dict, color="#000000", erase: bool = False) -> Stroke:
-    return Stroke(pixels(n).surface, brush, color, erase=erase, lock_alpha=bool(n.get("lock_alpha")))
+    from draw.paint import make_stroke   # normal, mezcla de color o acuarela según el pincel
+    return make_stroke(pixels(n).surface, brush, color, erase=erase, lock_alpha=bool(n.get("lock_alpha")))
 
 
 def flushed(n: dict, box) -> list:

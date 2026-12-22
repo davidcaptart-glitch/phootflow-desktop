@@ -535,3 +535,17 @@ pinceles de otros programas (`.abr`, Procreate, GIMP, Krita) y que Edits use el 
   `reset_brush()`. Sin ventana (pruebas) no escribe recientes.
 - Medida (200 muestras/s, 1500 px/s): todos los incluidos ≤ 6 ms de p95 por fotograma.
 - Pruebas: `tests/test_draw_brushes.py`.
+
+## 20. Fase 3b: pintura húmeda (22-12-2026)
+
+- `draw/wet.py`: `MixStroke` (pinceles con `mix` = {`load`, `pull`}) lee bajo la punta el color medio pesado por la
+  punta, lo mezcla con lo que el pincel ya lleva (`pull`) y con la pintura nueva (`load`: 0 = difuminar, 1 = opaca)
+  y lo escribe toque a toque (repasar acumula, como la pintura real; sin tope de opacidad del trazo). `WaterStroke`
+  (`water` = {`edge`, `bleed`, `multiply`}): se acumula como el trazo normal, se compone **multiplicando** y al
+  soltar se seca sobre todo el trazo a la vez: sangrado (`bleed` en diámetros) y pigmento hacia el borde (`edge`).
+- `draw.paint.make_stroke` elige el trazo por el pincel (borrar siempre es el normal) y `vector_raster.begin` lo usa:
+  la herramienta Pintar de VECTOR pinta con los tres sin más cambios; el deshacer son las teselas de siempre.
+- Incluidos en «Básicos», categoría «Mezcla»: `pf.smudge` (Difuminar), `pf.oil` (Óleo) y `pf.watercolor` (Acuarela).
+- Lo que no hace: no hay capa húmeda que siga mezclándose entre trazos ni secado con el tiempo; la calidad se juzga
+  con la vista de David.
+- Pruebas: `tests/test_draw_wet.py`.

@@ -18,6 +18,10 @@ Campos (todos opcionales salvo `id` y `name`; lo que falta toma `DEFAULTS`):
   salidas `OUTPUTS`. `curve` = puntos [[x, y]…] de 0..1 a 0..1 (por defecto la recta); el valor final es
   `min + (max − min) · curva(entrada)`. Tamaño, flujo, redondez y dispersión **multiplican**; el ángulo **suma**
   grados (con `max` = 360 sigue la dirección).
+- `mix`: `{"load", "pull"}` = pintura con color que se mezcla con lo de debajo (`draw.wet.MixStroke`): `load` =
+  cuánta pintura nueva lleva cada toque (0 = difuminar), `pull` = cuánto arrastra el color que ya lleva el pincel.
+- `water`: `{"edge", "bleed", "multiply"}` = acuarela (`draw.wet.WaterStroke`): borde más oscuro al secar, sangrado
+  (en diámetros del pincel) y capas que se multiplican.
 - Ficha: `category`, `tags`, `origin` (incluido/propio/importado), `pack`, `license`, `author`, `premium`, `schema`.
 
 Claves desconocidas se conservan (`clean` no las quita), como en Academy.
@@ -47,7 +51,10 @@ DEFAULTS = {
     "jitter": {"size": 0.0, "angle": 0.0, "flow": 0.0, "ratio": 0.0},
     "dynamics": [],
     "stab": 0, "blend": "normal", "fade_len": 400.0, "speed_max": 3000.0,
+    "mix": None, "water": None,
 }
+MIX_KEYS = {"load": 1.0, "pull": 0.0}                       # mezcla de color (difuminar, óleo, gouache)
+WATER_KEYS = {"edge": 0.6, "bleed": 0.0, "multiply": True}  # acuarela
 LIMITS = {"size": (0.5, 2000.0), "opacity": (0.0, 1.0), "flow": (0.0, 1.0), "spacing": (0.02, 4.0),
           "scatter": (0.0, 10.0), "count": (1, 16), "stab": (0, 20), "fade_len": (1.0, 100000.0),
           "speed_max": (10.0, 100000.0)}
@@ -141,6 +148,20 @@ def clean(b: dict) -> tuple[dict, list[str]]:
         e["max"] = _num(d.get("max", hi_default), -360, 360, hi_default)
         dyn.append(e)
     out["dynamics"] = dyn
+    for part, keys in (("mix", MIX_KEYS), ("water", WATER_KEYS)):
+        v = out.get(part)
+        if v is None:
+            continue
+        if not isinstance(v, dict):
+            out[part] = None
+            continue
+        e = dict(v)
+        for k, d in keys.items():
+            if isinstance(d, bool):
+                e[k] = bool(e.get(k, d))
+            else:
+                e[k] = _num(e.get(k, d), 0.0, 1.0 if k != "bleed" else 2.0, d)
+        out[part] = e
     if out.get("origin") and out["origin"] not in ORIGINS:
         out["origin"] = "importado"
     return out, warn

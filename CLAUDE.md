@@ -1080,7 +1080,11 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   `BUILTIN_TIPS`), `draw/grain.py` (grano del papel repetible) y `draw/library.py` (`Library`: incluidos en
   `assets/pinceles/*.json`, propios en `pinceles\<id>.json` que mandan por id, recursos con huella, favoritos y
   recientes, `.pfbrush`/`.pfbrushpack`). `RasterTool` los toma de la biblioteca (`ALIASES` para las claves de la
-  fase 1, `brush_choices`). Mezcla húmeda = 3b; importar .abr/Procreate/GIMP y Edits = 3c. §19 del documento.
+  fase 1, `brush_choices`). Importar .abr/Procreate/GIMP y Edits = 3c. §19 del documento.
+  Fase 3b hecha (pintura húmeda, `draw/wet.py`, §20): `mix` {load, pull} = `MixStroke` (difuminar, óleo: lee lo de
+  debajo y el pincel se ensucia) y `water` {edge, bleed, multiply} = `WaterStroke` (multiplica y se seca al soltar:
+  sangrado y borde); `draw.paint.make_stroke` elige el trazo y `vector_raster.begin` lo usa. Incluidos `pf.smudge`,
+  `pf.oil`, `pf.watercolor` (categoría «Mezcla»). Pruebas en `tests/test_draw_wet.py`.
   Pruebas en `tests/test_draw_brushes.py`.
   `celebration/profiles.py` + `assets/celebration/perfiles/*.json` (boda, bautizo, comunión, cumpleaños,
   quinceañera y general como datos; los del usuario en `celebration\perfiles` mandan por id; «Guardar como perfil»
