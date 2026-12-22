@@ -142,7 +142,7 @@ def show(v: float, unit: str = "mm") -> str:
 
 # ------------------------------------------------------------------ arrastrar
 class Drag:
-    def __init__(self, sc: dict, ids, tool: str, handle: str, cam, w: int, h: int, x: float, y: float, ax=None, step: float = 0.0):
+    def __init__(self, sc: dict, ids, tool: str, handle: str, cam, w: int, h: int, x: float, y: float, ax=None, step: float = 0.0, at=None):
         self.sc, self.tool, self.handle, self.cam, self.w, self.h = sc, tool, handle, cam, w, h
         by, ids = {n["id"]: n for n in sc["nodes"]}, set(ids)
 
@@ -163,7 +163,7 @@ class Drag:
         self.ax = np.eye(3) if ax is None else np.asarray(ax, float)
         moving = SC.children(sc, self.ids)
         self.box = SC.bbox(sc, moving) or (np.zeros(3), np.zeros(3))
-        self.at = (self.box[0] + self.box[1]) / 2
+        self.at = (self.box[0] + self.box[1]) / 2 if at is None else np.asarray(at, float)      # por donde pasa el eje al girar
         self.step = step
         self.mm = mm_per_px(cam, h, self.at)
         self.guides: list[tuple[int, float]] = []              # (eje, posición) a lo que se ha pegado
@@ -232,14 +232,16 @@ class Drag:
         self._apply()
 
     def _snap(self, v: np.ndarray) -> np.ndarray:
-        world = np.allclose(self.ax, np.eye(3), atol=1e-6)
+        world = np.allclose(np.sort(np.abs(self.ax), axis=0), [[0] * 3, [0] * 3, [1] * 3], atol=1e-6)      # los del mundo, en el orden y sentido que sean
         out = v.copy()
         for i in self.axes:
-            lo, hi = float(self.box[0][i]), float(self.box[1][i])
+            def span(b, a=self.ax[:, i]):
+                return sorted((float(a @ b[0]), float(a @ b[1])))
+            lo, hi = span(self.box)
             best = (NEAR * self.mm, None)
             if world:
                 own = (lo, hi, (lo + hi) / 2)
-                for t in [q for b in self._others for q in (b[0][i], b[1][i], (b[0][i] + b[1][i]) / 2)] + ([0.0] if i == 1 else []):
+                for t in [q for b in map(span, self._others) for q in (*b, (b[0] + b[1]) / 2)] + ([0.0] if abs(self.ax[1, i]) > 0.5 else []):
                     for o in own:
                         d = float(t) - o - v[i]
                         if abs(d) < best[0]:

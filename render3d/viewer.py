@@ -148,15 +148,25 @@ class SceneViewer(QOpenGLWidget):
             self.typing.emit(text)
             self.update()
 
+    # qué se mueve, dónde va el asa y hacia dónde miran sus ejes (cada módulo puede decir otra cosa)
+    def held(self) -> list[str]:
+        return self.nodes
+
+    def pivot(self):
+        return GZ.pivot(self.sc, self.held())
+
+    def basis(self) -> np.ndarray:
+        return GZ.basis(self.sc, self.held(), self.local)
+
     def handles(self, i: int) -> list[dict]:
         """El asa en una vista (px de esa vista)."""
-        if self.tool not in GZ.TOOLS or not self.sc or not self.nodes:
+        if self.tool not in GZ.TOOLS or not self.sc or not self.held():
             return []
-        at = GZ.pivot(self.sc, self.nodes)
+        at = self.pivot()
         if at is None:
             return []
         _x, _y, w, h = self.layout3d.rects(self.width(), self.height())[i]
-        return GZ.handles(self.layout3d.cams[i], w, h, at, GZ.basis(self.sc, self.nodes, self.local), self.tool)
+        return GZ.handles(self.layout3d.cams[i], w, h, at, self.basis(), self.tool)
 
     def _grab(self, i: int, x: float, y: float) -> bool:
         a, b, w, h = self.layout3d.rects(self.width(), self.height())[i]
@@ -164,9 +174,8 @@ class SceneViewer(QOpenGLWidget):
         if not got:
             return False
         cam = self.layout3d.cams[i]
-        step = self.step or grid_step(GZ.mm_per_px(cam, h, GZ.pivot(self.sc, self.nodes)))
-        self._drag = GZ.Drag(self.sc, self.nodes, self.tool, got, cam, w, h, x - a, y - b,
-                             GZ.basis(self.sc, self.nodes, self.local), step)
+        step = self.step or grid_step(GZ.mm_per_px(cam, h, self.pivot()))
+        self._drag = GZ.Drag(self.sc, self.held(), self.tool, got, cam, w, h, x - a, y - b, self.basis(), step, self.pivot())
         self._live = True
         self._type("")
         return True

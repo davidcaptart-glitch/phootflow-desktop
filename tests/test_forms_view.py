@@ -365,6 +365,123 @@ class Ventana(unittest.TestCase):
         self.idle()
         self.assertEqual(w.s.doc["parts"], doc["parts"])
 
+    def pull(self, axis, px=0, free=False):
+        """Tira de una flecha o de un aro de la vista activa `px` píxeles a lo largo (0 = solo la toca)."""
+        v, i = self.v, self.v.layout3d.active
+        x, y, *_ = v.layout3d.rects(v.width(), v.height())[i]
+        h = next(o for o in v.handles(i) if o["id"] == axis)
+        if h["kind"] == "ring":
+            k = int(np.flatnonzero(h["front"][:-1] & h["front"][1:])[3])
+            a, b = h["pts"][k], h["pts"][k + 8 if px else k]
+        else:
+            a = h["pts"].mean(axis=0)
+            b = a + (h["pts"][1] - h["pts"][0]) / np.linalg.norm(h["pts"][1] - h["pts"][0]) * px
+        a, b = (QPoint(round(x + q[0]), round(y + q[1])) for q in (a, b))
+        mod = Qt.ControlModifier if free else Qt.NoModifier
+        QTest.mousePress(v, Qt.LeftButton, mod, a)
+        if px:
+            QTest.mouseMove(v, (a + b) / 2)
+            QTest.mouseMove(v, b)
+        QTest.mouseRelease(v, Qt.LeftButton, mod, b)
+
+    def box_of(self, k):
+        return np.round(self.w.body_box(k), 6).tolist()
+
+    def test_moving_a_body_with_the_mouse_and_with_the_measure(self):
+        w = self.w
+        w.change("Bloque", lambda p: box(p, 0, 0, 60, 40, 20), True)
+        self.idle()
+        w.change("Otro", lambda p: box(p, 100, 10, 20, 20, 20), True)
+        self.idle()
+        a, b = D.alive(w.part)
+        parts = copy.deepcopy(w.s.doc["parts"])
+        w.set_tool("move")
+        self.idle()
+        self.assertEqual(w.mv["body"], b)                                              # el último, el elegido en el árbol
+        w.set_tool("select")
+        w.select("")
+        w.set_tool("move")
+        self.idle()
+        self.assertEqual(w.mv["body"], "")                                             # con dos y sin elegir, se pregunta
+        self.click((110, 20, 20))
+        self.assertEqual(w.mv["body"], b)
+        self.pull("x", 60)
+        far = w.mv["by"][0]
+        self.assertGreater(far, 0)
+        self.assertEqual(w.mv["by"][1:], [0, 0])
+        self.assertEqual(w.s.doc["parts"], parts)                                      # aún no ha cambiado nada
+        m = np.array(next(n for n in self.v.sc["nodes"] if n["id"] == f"body-{b}")["matrix"])
+        self.assertAlmostEqual(m[0, 3], far, places=6)                                 # pero ya se ve ahí
+        QTest.keyClicks(self.v, "-40")                                                 # la medida de ese mismo arrastre
+        QTest.keyClick(self.v, Qt.Key_Return)
+        self.assertEqual(w.mv["by"], [-40, 0, 0])
+        QTest.keyClick(self.v, Qt.Key_Return)
+        self.idle()
+        self.assertEqual((w.tool, w.feature()["type"], w.ui.note(w.feature())), ("select", "move", "X -40 mm"))
+        self.assertEqual(self.box_of(b), [[60, 10, 0], [80, 30, 20]])
+        self.assertEqual(self.box_of(a), [[0, 0, 0], [60, 40, 20]])
+        e = w.ui.fields["by:2"]                                                        # se edita en el árbol
+        e.setText("2 * 5")
+        e.editingFinished.emit()
+        self.idle()
+        self.assertEqual(self.box_of(b), [[60, 10, 10], [80, 30, 30]])
+        w.undo()
+        self.idle()
+        w.undo()
+        self.idle()
+        self.assertEqual(w.s.doc["parts"], parts)
+
+    def test_the_magnet_leaves_it_touching(self):
+        w = self.w
+        w.change("Bloque", lambda p: box(p, 0, 0, 60.123456, 40, 20), True)
+        self.idle()
+        w.change("Otro", lambda p: box(p, 75, 10, 20, 20, 20), True)
+        self.idle()
+        a, b = D.alive(w.part)
+        self.v.set_view("top")
+        w.set_tool("move")
+        i = self.v.layout3d.active
+        px = 14.876544 / self.v._scale(i, (85, 20, 20))
+        self.pull("x", -px + 2)
+        self.assertAlmostEqual(w.mv["by"][0], -14.876544, places=9)
+        w.apply()
+        self.idle()
+        w.change("Unir", lambda p: D.add(p, "combine", op="union", target=a, tools=[b]))
+        self.idle()
+        self.assertFalse(w.s.failed)
+        self.assertAlmostEqual(self.vol, 60.123456 * 800 + 8000, places=4)
+
+    def test_turning_and_why_not(self):
+        w = self.w
+        w.change("Bloque", lambda p: box(p, 0, 0, 60, 40, 20), True)
+        self.idle()
+        a = D.alive(w.part)[0]
+        w.set_tool("rotate")
+        self.idle()
+        self.pull("z", 1)
+        self.assertEqual(w.mv["turns"][0]["axis"], "Z")
+        self.assertEqual(w.mv["turns"][0]["angle"] % 15, 0)
+        self.type("90")
+        self.assertEqual(w.mv["turns"], [{"axis": "Z", "angle": 90}])
+        w.use_move({**w.mv, "turns": [{"axis": "Z", "angle": 360.0}]})
+        self.assertIn("No gira", w.ui.mv_say.text())
+        self.assertFalse(w.ui.mv_go.isEnabled())
+        n = len(w.part["features"])
+        w.apply()
+        self.idle()
+        self.assertEqual(len(w.part["features"]), n)
+        w.use_move({**w.mv, "turns": [{"axis": "Z", "angle": 90.0}, {"axis": "X", "angle": 90.0}]})
+        w.apply()
+        self.idle()
+        self.assertEqual(w.ui.note(w.feature()), "Z 90° · X 90°")
+        self.assertEqual(self.box_of(a), [[10, 10, -20], [50, 30, 40]])                 # alrededor de su centro (30, 20, 10)
+        w.set_tool("move")
+        w.use_move({**w.mv, "by": [5.0, 0.0, 0.0]})
+        QTest.keyClick(self.v, Qt.Key_Escape)                                          # Esc: vuelve a su sitio; otro, suelta la herramienta
+        self.assertEqual((w.mv["by"], w.tool), ([0, 0, 0], "move"))
+        QTest.keyClick(self.v, Qt.Key_Escape)
+        self.assertEqual(w.tool, "select")
+
     def test_choosing_the_bodies_and_why_not(self):
         w = self.w
         a, b = self.bodies()

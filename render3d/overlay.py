@@ -118,11 +118,11 @@ def _guides(p: QPainter, d: GZ.Drag, cam, w: int, h: int) -> None:
     p.setPen(QPen(QColor(T.ACCENT), 1, Qt.DashLine))
     reach = GZ.mm_per_px(cam, h, d.at) * max(w, h)
     for i, v in d.guides:
-        c = d.at + d.amount * 1.0
-        c[i] = v
+        c = d.at + d.ax @ d.amount
+        c = c + d.ax[:, i] * (v - d.ax[:, i] @ c)
         for j in range(3):
             if j != i:
-                e = np.eye(3)[j] * reach
+                e = d.ax[:, j] * reach
                 q, ok = GZ.project(cam, w, h, [c - e, c + e])
                 if ok.all():
                     p.drawLine(QPointF(*map(float, q[0])), QPointF(*map(float, q[1])))
@@ -163,7 +163,7 @@ def paint(p: QPainter, v) -> None:
         hs = v.handles(i)
         _gizmo(p, hs, v.tool, d.handle if v._live else None)
         if hs and d is not None and (v._text or (v._live and mine)) and i == v.layout3d.active:
-            at, ok = GZ.project(cam, w, h, GZ.pivot(v.sc, v.nodes))
+            at, ok = GZ.project(cam, w, h, v.pivot())
             if ok[0]:
                 _label(p, QPointF(*map(float, at[0])), (v._text + "▏") if v._text else d.text(), w, h)
         if v.points:

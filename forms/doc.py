@@ -44,6 +44,9 @@ Se guarda la **receta**; el sólido se rehace. Un número puede ser un número o
 - `combine`: une (`union`), resta (`subtract`) o interseca (`intersect`) cuerpos enteros: `target` = la pieza, que sigue siéndolo; `tools`
   = las herramientas, que se gastan salvo con `keep`. `pieces` = se acepta que salga en trozos sueltos.
 
+- `move` (`by`: [x, y, z]) y `rotate` (`turns`: [{"axis": "X", "angle": 90}…] alrededor de `about`: [x, y, z]): cambian de sitio un cuerpo
+  entero, con lo que tenga hecho (`forms.place`). Lo que se eligió en él antes lo sigue.
+
 **Cuerpos.** Dentro de una pieza puede haber varios sólidos. Cada uno nace con una operación `op: "new"` y se llama como ella; no hay otra
 lista. Lo elegido en un cuerpo que no es el primero lo dice en su referencia (`"body": "f7"`), y la operación trabaja en él. Si no se elige
 nada, en el primero, o en el que diga `body` en la operación. Un ensamblaje no son cuerpos: son piezas en su sitio (`copies`).
@@ -70,18 +73,20 @@ from sketch2d import profile as PR
 
 from . import holes as HO
 from . import params as PA
+from . import place as PL
 from . import solve as SO
 
 FORMAT, VERSION, EXT = "phootflow-form", 2, ".pfform"
 TYPES = ("sketch", "extrude", "hole", "fillet", "push", "chamfer", "revolve", "slot", "shell", "linear", "circular", "mirror",
-         "import", "combine")
+         "import", "combine", "move", "rotate")
 REPEATS = ("extrude", "hole", "push", "revolve", "slot", "linear", "circular", "mirror")      # lo que se puede repetir
 PLANES = ("XY", "XZ", "YZ")
 OPS = ("new", "add", "cut")
 COMBINE = {"union": "Unir", "subtract": "Restar", "intersect": "Intersecar"}
 NAMES = {"sketch": "Croquis", "extrude": "Extrusión", "hole": "Agujero", "fillet": "Redondeo", "push": "Empujar cara",
          "chamfer": "Chaflán", "revolve": "Revolución", "slot": "Ranura", "shell": "Vaciar", "linear": "Patrón lineal",
-         "circular": "Patrón circular", "mirror": "Simetría", "import": "Importado", "combine": "Combinar"}
+         "circular": "Patrón circular", "mirror": "Simetría", "import": "Importado", "combine": "Combinar",
+         "move": "Mover", "rotate": "Girar"}
 MAX_COPIES = 500
 
 
@@ -431,6 +436,13 @@ def _more(s: dict, f: dict, vals: dict, solved: dict, kinds: dict, failed: set) 
                 raise _Lost(f"{who} ya no existe")
             if k in failed:
                 raise ValueError(f"{who} tiene un fallo")
+        return
+    if t in ("move", "rotate"):
+        if s.get("body") and s["body"] not in kinds:
+            raise _Lost("El cuerpo que se mueve ya no existe")
+        if s.get("body") in failed:
+            raise ValueError("El cuerpo que se mueve tiene un fallo")
+        s["m"] = PL.matrix(f, vals)
         return
     if t == "revolve":
         sk, ax = solved[f["sketch"]]["solved"], f.get("axis")

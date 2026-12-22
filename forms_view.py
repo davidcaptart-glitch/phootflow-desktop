@@ -21,6 +21,7 @@ from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QApplication, QColorDialog, QFileDialog, QInputDialog, QMessageBox, QWidget
 
 import forms_combine_card as CC
+import forms_move_card as MC
 import forms_prefs as FPR
 import history.live as HL
 import settings_link as SL
@@ -96,6 +97,8 @@ class FormsView(QWidget):
         self.hole = {"thread": None, "head": None}               # rosca y cabeza del próximo agujero
         self.mix = CC.fresh()                                # lo que se va a combinar
         self.trial: dict | None = None                       # lo que saldría, sin haber cambiado nada
+        self.mv = MC.fresh()                                 # el cuerpo que se mueve o se gira, y cuánto
+        self._mv_was = self.mv                               # antes del último arrastre: escribir su medida lo corrige
         self.sel = ""                                        # la operación elegida en el árbol
         self.tool = "select"
         self.fresh, self._last = True, None
@@ -270,7 +273,12 @@ class FormsView(QWidget):
         if now is self.trial and self.tool == "union":       # la herramienta ya se ve: es parte del resultado
             now = {**now, "ghosts": {}}
         self.v.role_at = {b["id"]: (np.array(b["bbox"][0]) + b["bbox"][1]) / 2 for b in (self.s.shown or {}).get("bodies") or []}
+        self.v.apart = self.tool in MC.TOOLS
         self.v.show_result(now, self._sketches(), refit or first)
+        if self.v.apart:
+            if self.mv["body"] not in D.alive(self.part):
+                self.mv = MC.fresh()
+            self._place()
         self.v.where_bad = [f["where"] for f in self.s.failed if f.get("where")]
         self.v.mark(self.sel)
         self.changed.emit()
@@ -322,6 +330,9 @@ class FormsView(QWidget):
     def _step(self, fn, text: str, way: str) -> None:
         if self.v.cancel():                                  # antes, lo que está a medias
             return
+        if self.tool in MC.TOOLS and not MC.still(self.mv):
+            self.use_move(MC.fresh(self.mv["body"]))
+            return
         if not (self.s._undo if way == "undo" else self.s._redo):    # recién abierta: sigue el historial por acciones
             if not (HL.module_undo if way == "undo" else HL.module_redo)("forms", False) and not self.busy:
                 self.ui.say("No hay nada que deshacer" if way == "undo" else "No hay nada que rehacer")
@@ -352,7 +363,15 @@ class FormsView(QWidget):
             self.v.mark("")
         was, self.tool = self.tool, tool
         picked = [] if self.sel else list(dict.fromkeys(f["body"] for f in self.v.chosen_faces()))      # tocados a mano, no los del árbol
-        if tool in CC.TOOLS:
+        if tool in MC.TOOLS:
+            have = D.alive(self.part)
+            home = self.mv["body"] if was in MC.TOOLS else self.sel if self.sel in have else (self.feature() or {}).get("body", "")
+            on = [k for k in [*have[:len(have) == 1], home, *picked[:len(picked) == 1]] if k in have]
+            left = was in MC.TOOLS and was != tool and not MC.still(self.mv)
+            self.mv = self._mv_was = MC.fresh(on[0] if on else "")
+            if left:
+                self.ui.say("Sin aplicar: el cuerpo ha vuelto a su sitio")
+        if tool in (*CC.TOOLS, *MC.TOOLS):
             self.sel = ""
         if tool in CC.TOOLS and was not in CC.TOOLS:
             have = D.alive(self.part)
@@ -361,12 +380,73 @@ class FormsView(QWidget):
                 self.mix = CC.pressed(self.mix, k)
         self.v.set_work(tool)
         if tool in CC.TOOLS:
+            self.v.apart = False
             self.preview()
-        elif was in CC.TOOLS:
+        elif was in CC.TOOLS or tool in MC.TOOLS or was in MC.TOOLS:
+            if was in MC.TOOLS and tool not in MC.TOOLS and not MC.still(self.mv):
+                self.ui.say("Sin aplicar: el cuerpo ha vuelto a su sitio")
             self.mix, self.trial = CC.fresh(), None
+            self.mv = self.mv if tool in MC.TOOLS else MC.fresh()
             self._show()
         self.v.setFocus()
         self.toolChanged.emit(tool)
+
+    # --- mover y girar un cuerpo
+    def _vals(self) -> dict:
+        try:
+            return D.values(self.part, self.s.doc["params"])
+        except PA.ParamError:
+            return {}
+
+    def body_box(self, k: str) -> np.ndarray | None:
+        return next((np.array(b["bbox"], float) for b in (self.s.shown or {}).get("bodies") or [] if b["id"] == k), None)
+
+    def _center(self):
+        b = self.body_box(self.mv["body"])
+        return np.zeros(3) if b is None or self.mv["center"] == "origin" else b.mean(axis=0)
+
+    def use_move(self, m: dict) -> None:
+        self.mv = self._mv_was = m
+        self.v._drag = None                                  # lo que se escriba ahora ya no corrige el arrastre de antes
+        self._place()
+
+    def _place(self) -> None:
+        """Enseña el cuerpo donde quedaría. No hace falta el motor: solo cambia de sitio."""
+        self.v.hold(self.mv["body"], MC.matrix(self.tool, self.mv, self._center(), self._vals()) if self.mv["body"] else None, self._center())
+        self.changed.emit()
+
+    def move_bad(self) -> str:
+        """Por qué no se puede aplicar, o «»."""
+        return MC.why(self.tool, self.mv, self._center(), self._vals())
+
+    def _dragged(self, d: dict) -> None:
+        if not d["again"]:
+            self._mv_was = self.mv
+        if self.tool == "rotate":
+            self.mv = MC.turned(self._mv_was, d["axes"][0], float(d["amount"]), self._vals())
+        else:
+            self.mv = MC.moved(self._mv_was, d["axes"], d["amount"] if d["exact"] else np.round(d["amount"], 4), self._vals())
+            for i in d["snapped"]:                             # la malla redondea; pegado es pegado
+                self.mv["by"][i] = self._stuck(i, self.mv["by"][i])
+        self._place()
+
+    def _stuck(self, i: int, v: float) -> float:
+        """La distancia exacta que pega un lado o el centro con otro cuerpo o con el suelo, si `v` ya casi lo hace."""
+        def three(b):
+            return b[0][i], b[1][i], (b[0][i] + b[1][i]) / 2
+        own = self.body_box(self.mv["body"])
+        to = [t for k in D.alive(self.part) if k != self.mv["body"] for t in three(self.body_box(k))] + [0.0] * (i == 2)
+        best = min((t - o for t in to for o in three(own)), key=lambda x: abs(x - v), default=v) if own is not None else v
+        return round(float(best), 9) + 0.0 if abs(best - v) < 2e-3 else v
+
+    def _move(self, t: str) -> None:
+        bad = self.move_bad()
+        if bad:
+            raise ValueError(bad)
+        f = MC.step(t, copy.deepcopy(self.mv), self._center())
+        kind = f.pop("type")
+        self.mv = MC.fresh(self.mv["body"])
+        self.change(D.NAMES[t], lambda p: D.add(p, kind, **f), then=lambda: self.set_tool("select"))
 
     def use_mix(self, op: str, m: dict) -> None:
         self.mix = m
@@ -442,6 +522,17 @@ class FormsView(QWidget):
             self.change("Empujar", lambda p: G.push(p, d["face"], d["d"], common) and None)
         elif kind == "pull":
             self.change("Empujar", lambda p: G.pull(p, d["sketch"], d["d"], d["pick"], self.opts["push.op"] == "new"))
+        elif kind == "body" and self.tool in MC.TOOLS:
+            if not MC.still(self.mv):
+                raise ValueError("Aplica antes este movimiento (Intro), o déjalo (Esc)")
+            self.use_move(MC.fresh(d["body"]))
+        elif kind == "placed":
+            self._dragged(d)
+        elif kind == "place_back":
+            if MC.still(self.mv):
+                self.set_tool("select")
+            else:
+                self.use_move(MC.fresh(self.mv["body"]))
         elif kind == "body":
             self.use_mix(self.tool, CC.pressed(self.mix, d["body"]))
         elif kind == "rect":
@@ -519,6 +610,8 @@ class FormsView(QWidget):
         faces, edges = self.v.chosen_faces(), self.v.chosen_edges()
         if t in CC.TOOLS:
             self._combine(t)
+        elif t in MC.TOOLS:
+            self._move(t)
         elif t in ("fillet", "chamfer"):
             v = self.value("fillet.r" if t == "fillet" else "chamfer.d")
             if not edges:
@@ -586,6 +679,9 @@ class FormsView(QWidget):
             f = D.get(p, fid)
             if key.startswith("dim:"):
                 next(d for d in f["sketch"]["dims"] if d["id"] == key[4:])["value"] = value
+            elif key.startswith(("by:", "about:")):
+                name_, k = key.split(":")
+                f[name_][int(k)] = value
             elif key.startswith("pt:"):
                 _, i, k = key.split(":")
                 next(e for e in f["sketch"]["entities"] if e["id"] == i)["p"][int(k)] = PA.number(value, D.values(p))

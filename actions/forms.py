@@ -26,6 +26,8 @@ TOOLS = {
     "polygon": ("draw.polygon", "Dibujar: polígono", ("Y",), "hexagono lados croquis"),
     "push": ("volume.push", "Empujar o tirar", ("P",), "extruir volumen altura sketchup"),
     "revolve": ("volume.revolve", "Revolución", ("Shift+R",), "torno girar eje"),
+    "move": ("edit.move", "Mover un cuerpo", ("M",), "desplazar flechas distancia sitio colocar"),
+    "rotate": ("edit.rotate", "Girar un cuerpo", ("Q",), "rotar grados eje vuelta"),
     "union": ("combine.union", "Unir cuerpos", ("Ctrl+Shift+U",), "sumar fusionar booleana solido"),
     "subtract": ("combine.subtract", "Restar cuerpos", ("Ctrl+Shift+R",), "cortar quitar booleana solido"),
     "intersect": ("combine.intersect", "Intersecar cuerpos", ("Ctrl+Shift+N",), "comun booleana solido"),

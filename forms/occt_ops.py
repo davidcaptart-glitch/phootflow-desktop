@@ -1332,6 +1332,28 @@ def op_mirror(st: State, s: dict) -> None:
     _repeat(st, s, [("m", t)])
 
 
+def op_place(st: State, s: dict) -> None:
+    """Lleva un cuerpo a otro sitio (`s["m"]`, 3 × 4, solo gira y desplaza) con todo lo que va con él: sus roscas, los croquis apoyados
+    en sus caras y lo que hizo cada operación, por si después se repite."""
+    if st.body is None:
+        raise ValueError("Aún no hay ningún cuerpo que mover")
+    tr = gp_Trsf()
+    tr.SetValues(*s["m"])
+    old = st.body
+    st.body = _moved(st, old, tr, "")
+    if abs(volume(st.body.shape) - volume(old.shape)) > 1e-7 * abs(volume(old.shape)):
+        raise ValueError("El motor no sabe mover este cuerpo: su volumen ha cambiado")
+    st.marks = [_mark_moved(m, tr, "") for m in st.marks]
+    for k, b in st.home.items():
+        if st.focus in _chain(st.into, b) and k in st.tools:
+            st.tools[k] = [(op, _moved(st, t, tr, "")) for op, t in st.tools[k]]
+    for k, (fr, sk) in list(st.sketches.items()):
+        pl = sk["plane"]
+        if isinstance(pl, dict) and st.focus in _chain(st.into, pl["face"].get("body") or st.first):
+            o, x, n = gp_Pnt(*fr.o).Transformed(tr), gp_Vec(*fr.x).Transformed(tr), gp_Vec(*fr.n).Transformed(tr)
+            st.sketches[k] = (Frame(_xyz(o), _xyz(x), _xyz(n)), sk)
+
+
 def _common(a: Body, b: Body) -> float:
     """El volumen que comparten dos cuerpos."""
     mk = BRepAlgoAPI_Common(a.shape, b.shape)
@@ -1387,7 +1409,7 @@ def op_combine(st: State, s: dict) -> None:
         st.into[k] = s["target"]
 
 
-APPLY = {"sketch": op_sketch, "combine": op_combine, "import": op_import, "extrude": op_extrude, "hole": op_hole, "push": op_push, "fillet": op_fillet,
+APPLY = {"sketch": op_sketch, "combine": op_combine, "move": op_place, "rotate": op_place, "import": op_import, "extrude": op_extrude, "hole": op_hole, "push": op_push, "fillet": op_fillet,
          "chamfer": op_chamfer, "revolve": op_revolve, "slot": op_slot, "shell": op_shell, "linear": op_linear,
          "circular": op_circular, "mirror": op_mirror}
 _THREADS: collections.OrderedDict[tuple, object] = collections.OrderedDict()

@@ -14,6 +14,7 @@ from PySide6.QtGui import QColor, QPainterPath, QPen, QPolygonF
 
 import brand_icons as BI
 import theme as T
+from forms_move_card import TOOLS as PLACE
 from forms import draft as DR
 from forms import gestures as G
 from forms import halo as HA
@@ -58,6 +59,9 @@ class FormsViewer(SceneViewer):
         self.sides = 6
         self.ready = True                     # False = sin motor: solo se mira
         self.edges: list[int] = []            # aristas elegidas
+        self.apart = False                    # cada cuerpo suelto, para moverlos
+        self.held_body, self.carry, self.center = "", np.eye(4), None      # el que se mueve, cuánto lleva (en la pieza) y por dónde gira
+        self.transformed.connect(self._placed)
         self.role_at: dict[str, np.ndarray] = {}      # dónde está cada cuerpo
         self.roles: dict[str, str] = {}       # al combinar: {cuerpo: «piece» | «tool»}
         self.marked: set[str] = set()         # croquis elegidos en el árbol
@@ -76,13 +80,9 @@ class FormsViewer(SceneViewer):
     # --- lo que se enseña
     def show_result(self, r: dict | None, sketches: dict | None = None, refit: bool = False) -> None:
         self.shown = G.Shown(r) if r and r.get("mesh") else None
-        marks = HA.parts((r or {}).get("threads") or [], bool((r or {}).get("simple")), T.TECH, T.DANGER, self.devicePixelRatioF())
-        for m in marks:
-            m["seg"] = m["seg"] @ UP.T
-        self.set_option("strokes", RS.Strokes(marks) if marks else None)
         self.sketches = sketches or {}
         self.draft, self._push, self._pull, self._free, self._typed, self._hover, self.edges = None, None, None, False, "", {}, []
-        sc = self.shown.scene(self.color)[0] if self.shown else SC.new_scene()
+        sc = self.shown.scene(self.color, self.apart)[0] if self.shown else SC.new_scene()
         for k, (pos, nrm, tri) in (G.refs(r) if r else {}).items():
             mat = SC.add_material(sc, SC.material(color="#7E93B5", opacity=0.35, alpha="blend"))
             SC.add_object(sc, SC.prim(pos, tri, nrm, mat=mat), "Referencia", G.ZUP, oid=f"ref-{k}")
@@ -90,10 +90,65 @@ class FormsViewer(SceneViewer):
             mat = SC.add_material(sc, SC.material(color=T.WARN, opacity=0.28, alpha="blend"))
             SC.add_object(sc, SC.prim(pos, tri, nrm, mat=mat), "Herramienta", G.ZUP, oid=f"ghost-{k}")
         self.nodes, self.faces = [], []
+        self.held_body, self.carry = "", np.eye(4)
         self.set_scene(sc, refit)
+        self._halos()
         self._sel_dirty = True
         self._tell()
         self.chosen.emit()
+
+    def _halos(self) -> None:
+        """El halo de las roscas, con su cuerpo aunque se esté moviendo."""
+        r, marks = (self.shown.result if self.shown else None) or {}, []
+        for mine in (False, True):
+            some = [m for m in r.get("threads") or [] if (m.get("body") == self.held_body) == mine]
+            for m in HA.parts(some, bool(r.get("simple")), T.TECH, T.DANGER, self.devicePixelRatioF()):
+                if mine:
+                    m["seg"] = m["seg"] @ self.carry[:3, :3].T + self.carry[:3, 3]
+                m["seg"] = m["seg"] @ UP.T
+                marks.append(m)
+        self.set_option("strokes", RS.Strokes(marks) if marks else None)
+
+    # --- mover y girar un cuerpo (el asa es la del visor común)
+    def hold(self, body: str, m, center) -> None:
+        """Coge un cuerpo y lo enseña donde diga `m` (3 × 4 en la pieza, None = en su sitio)."""
+        self.held_body, self.center, self.carry = body, center, np.eye(4)
+        if m is not None:
+            self.carry[:3] = np.array(m, float).reshape(3, 4)
+        for n in self.sc["nodes"] if self.sc else ():
+            if str(n["id"]).startswith("body-"):
+                n["matrix"] = (G.ZUP @ (self.carry if n["id"] == f"body-{body}" else np.eye(4))).tolist()
+        self._halos()
+        self.update()
+
+    def held(self) -> list[str]:
+        k = f"body-{self.held_body}"
+        return [k] if self.held_body and self.sc and any(n["id"] == k for n in self.sc["nodes"]) else []
+
+    def pivot(self):
+        return UP @ np.array(self.center, float) if self.tool == "rotate" and self.center is not None else super().pivot()
+
+    def basis(self):
+        return UP                             # X, Y y Z de la pieza
+
+    def _grab(self, i, x, y) -> bool:
+        if self.tool in PLACE and self.held():
+            self.step = fine_step(self._scale(i, TO @ self.pivot()))
+        return super()._grab(i, x, y)
+
+    _exact = False                            # la medida que llega se ha escrito: no se redondea
+
+    def type_amount(self, text: str) -> bool:
+        self._exact = True
+        try:
+            return super().type_amount(text)
+        finally:
+            self._exact = False
+
+    def _placed(self, d: dict) -> None:
+        """Se ha soltado el asa, o se ha escrito su medida (`again` = corrige la de antes)."""
+        g = self._drag
+        self.did.emit("placed", {"axes": g.axes, "amount": g.amount, "exact": self._exact, "again": d["again"], "snapped": [i for i, _v in g.guides]})
 
     def bbox(self):
         """Lo que hay que encuadrar: la pieza y sus croquis."""
@@ -118,7 +173,7 @@ class FormsViewer(SceneViewer):
     def set_work(self, tool: str) -> None:
         self.cancel()
         self.work = tool
-        self.set_tool("measure" if tool == "dim" else "select")
+        self.set_tool("measure" if tool == "dim" else tool if tool in PLACE else "select")
         self.nav = "orbit"
         self._hover = {}
         if tool not in EDGE + ("linear", "circular", "select"):
@@ -464,6 +519,11 @@ class FormsViewer(SceneViewer):
     def _click(self, x: float, y: float, add: bool) -> None:
         """Un clic que no dibuja: elegir caras, aristas o un contorno."""
         w = self.work
+        if w in PLACE:
+            k = self.body_at(x, y)
+            if k and k != self.held_body:
+                self.did.emit("body", {"body": k})
+            return
         if w in MIX:
             k = self.body_at(x, y)
             if k:
@@ -525,6 +585,17 @@ class FormsViewer(SceneViewer):
     def keyPressEvent(self, e) -> None:
         t, k = e.text(), e.key()
         enter = k in (Qt.Key_Return, Qt.Key_Enter)
+        if self.work in PLACE:
+            if enter and not self._text:
+                self.did.emit("enter", "")
+            elif k == Qt.Key_Escape and not (self._live or self._text):
+                self.did.emit("place_back", None)
+            elif self._drag is None and t and t in "0123456789,.-":
+                self.said.emit("Toca antes una flecha: la medida va en ese eje" if self.work == "move" else "Toca antes un aro: los grados van en ese eje")
+            else:
+                super().keyPressEvent(e)
+                self.update()
+            return
         if self.work in ("select", "dim") and not self._typed:
             if k == Qt.Key_Escape and self.work == "select" and (self.faces or self.edges):
                 self.edges = []
@@ -634,6 +705,15 @@ class FormsViewer(SceneViewer):
                 dot(self._lift(s["frame"], [q])[0], ACCENT, 3.0)
         self._over_threads(p, cam, w, h)
         self._over_roles(p, cam, w, h, line)
+        if self.held_body and self.shown:                    # dónde estaba, a trazos; cuál es, con su borde
+            on = [ln for e, ln in zip(self.shown.edges, self.shown.lines) if e.get("body") == self.held_body]
+            now = TO @ np.array(SC.node(self.sc, self.held()[0])["matrix"], float)[:3] if self.held() else None
+            if now is not None:
+                away = not np.allclose(now, np.eye(4)[:3], atol=1e-9)
+                for ln in on:
+                    if away:
+                        line(ln, T.MUTED, 1.2, Qt.DashLine)
+                    line(np.array(ln) @ now[:, :3].T + now[:, 3], ACCENT, 1.8)
         # aristas elegidas y lo que hay bajo el cursor
         for k in self.edges:
             line(self.shown.lines[k], ACCENT, 3.4)
@@ -677,6 +757,8 @@ class FormsViewer(SceneViewer):
             ends = [(m["from"], -n)] + ([(m["to"], n)] if m["through"] else [])
             for z, out in ends:
                 at = np.array(m["at"]) + n * z
+                if m.get("body") == self.held_body:
+                    at = self.carry[:3, :3] @ at + self.carry[:3, 3]
                 if float((eye - (0 if cam.ortho else at)) @ out) <= 0:       # de espaldas no se ve
                     continue
                 if m["key"] not in said:

@@ -66,13 +66,21 @@ class Shown:
         self.pos, self.nrm, self.tri, self.face = _mesh(result["dir"], result["mesh"])
         self.oid = "pieza"
 
-    def scene(self, color: str | None = None) -> tuple[dict, str]:
+    def scene(self, color: str | None = None, apart: bool = False) -> tuple[dict, str]:
+        """La escena. `apart` = cada cuerpo por separado («body-<id>»), para poder moverlos."""
         from render3d import scene as SC
         sc = SC.new_scene()
         mat = SC.add_material(sc, SC.material(**({"color": color} if color else {})))
-        p = SC.prim(self.pos, self.tri, self.nrm, mat=mat, face=self.face)
-        p["lines"] = np.array([q for ln in self.lines for q in zip(ln, ln[1:])], float).reshape(-1, 2, 3)      # el alambre, sin los triángulos
-        SC.add_object(sc, p, "Pieza", ZUP, oid=self.oid)
+        for b in dict.fromkeys(f["body"] for f in self.faces) if apart else (None,):
+            tri, face, pos, nrm = self.tri, self.face, self.pos, self.nrm
+            if apart:
+                on = np.array([f["body"] == b for f in self.faces])[face]
+                used, inv = np.unique(tri[on].reshape(-1), return_inverse=True)
+                tri, face, pos, nrm = inv.reshape(-1, 3), face[on], pos[used], nrm[used]
+            p = SC.prim(pos, tri, nrm, mat=mat, face=face)
+            p["lines"] = np.array([q for e, ln in zip(self.edges, self.lines) if not apart or e["body"] == b for q in zip(ln, ln[1:])],
+                                  float).reshape(-1, 2, 3)              # el alambre, sin los triángulos
+            SC.add_object(sc, p, "Pieza", ZUP, oid=f"body-{b}" if apart else self.oid)
         return sc, self.oid
 
     def prism(self, i: int) -> tuple[np.ndarray, np.ndarray]:
