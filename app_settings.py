@@ -22,6 +22,7 @@ FILE = "ajustes.json"
 SECTIONS = (
     ("general", "General", "Al abrir, bienvenida, autoguardado, actualizaciones"),
     ("input", "Entrada y tableta", "Ratón, lápiz, táctil y presión"),
+    ("screens", "Pantallas", "Ventanas sueltas y varios monitores"),
     ("storage", "Almacenamiento y nube", "Dónde se guarda, Drive, carpetas sincronizadas"),
     ("share", "Compartir y protección", "Caducidad de enlaces y marca de agua"),
     ("privacy", "Privacidad", "Caras y borrar datos"),
@@ -37,6 +38,7 @@ TITLES = {k: t for k, t, _ in SECTIONS}
 SUBTITLES = {
     "general": "Cómo se abre PhootFlow y cómo guarda tu trabajo",
     "input": "Ratón, lápiz o dedo: PhootFlow se adapta a lo que usas",
+    "screens": "Cada módulo en su propia ventana, en esta pantalla o en otra",
     "storage": "Lo que no elijas aquí se guarda como hasta ahora, en este equipo",
     "share": "Lo que mandas a clientes y colaboradores",
     "privacy": "Datos de las personas que salen en tus fotos",
@@ -54,6 +56,9 @@ HELP = {
     "input": ("Entrada y tableta", "En automático, PhootFlow mira con qué tocas cada vez y agranda lo que se pulsa con "
               "el lápiz o el dedo; nunca cambia a mitad de un trazo.",
               [("vector", "Pinceles y su presión"), ("graphics", "Imán y guías del lienzo")]),
+    "screens": ("Pantallas", "PhootFlow recuerda dónde estaba cada ventana para cada combinación de monitores. Al "
+                "desconectar uno, nada se cierra: sus ventanas vuelven a esta pantalla y, al conectarlo otra vez, a su "
+                "sitio.", []),
     "storage": ("Almacenamiento", "Las reglas van de lo general a lo concreto: todo PhootFlow, un producto, un espacio o "
                 "un proyecto. Nunca se pisa un archivo en silencio: si hay otro distinto, se pregunta.",
                 [("events", "Carpeta de la sesión y de salida"), ("events", "Qué exportar y el ZIP de originales"),

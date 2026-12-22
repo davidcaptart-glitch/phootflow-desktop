@@ -20,7 +20,7 @@ class Motor(unittest.TestCase):
 
     def test_secciones_y_ayuda(self):
         keys = [k for k, _t, _s in AS.SECTIONS]
-        self.assertEqual(keys, ["general", "input", "storage", "share", "privacy", "ai", "perf", "account", "modules",
+        self.assertEqual(keys, ["general", "input", "screens", "storage", "share", "privacy", "ai", "perf", "account", "modules",
                                 "keys"])
         for k in keys:
             self.assertIn(k, AS.HELP)
@@ -196,7 +196,7 @@ class Pantalla(unittest.TestCase):
         moved = [lb for lb in self.scr.findChildren(QLabel, "ajMoved")]
         new = [lb for lb in self.scr.findChildren(QLabel, "ajNew")]
         self.assertEqual(len(moved), 5)      # nube, caras ×2, hilos, calidad
-        self.assertEqual(len(new), 14)    # nombre, tableta ×3, almacenamiento ×4, compartir ×6
+        self.assertEqual(len(new), 16)    # nombre, tableta ×3, pantallas ×2, almacenamiento ×4, compartir ×6
 
     def test_sincronia_con_events(self):
         ev = self.sh.events

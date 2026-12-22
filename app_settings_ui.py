@@ -31,6 +31,7 @@ PINK_SOFT, VIOLET_SOFT = "#FF6BB0", "#B886FF"
 ICONS = {
     "general": '<path d="M3 10 12 3l9 7v10a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
     "input": '<path d="M12 19l7-7 3 3-7 7z"/><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18z"/><circle cx="11" cy="11" r="2"/>',
+    "screens": '<rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/>',
     "storage": '<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/>'
                '<path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>',
     "share": '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/>'
@@ -274,6 +275,59 @@ def tag(kind: str) -> QLabel | None:
     if kind == "new":
         return label(AS.LEGEND[1], "ajNew")
     return None
+
+
+class ScreensMap(QWidget):
+    """Los monitores conectados como en la mesa (escala del escritorio virtual), la principal con el acento."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setFixedHeight(150)
+        self.items: list = []
+        self.primary = ""
+
+    def set_screens(self, screens, primary: str) -> None:
+        self.items, self.primary = list(screens), primary
+        self.update()
+
+    def paintEvent(self, _e):
+        from PySide6.QtCore import QRectF
+        from PySide6.QtGui import QColor, QFont, QPainter, QPen
+        pa = QPainter(self)
+        pa.setRenderHint(QPainter.Antialiasing)
+        pa.setPen(QPen(QColor(T.LINE), 1))
+        pa.setBrush(QColor(T.CHROME))
+        pa.drawRoundedRect(QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), 10, 10)
+        if not self.items:
+            return
+        x0 = min(s.x for s in self.items)
+        y0 = min(s.y for s in self.items)
+        x1 = max(s.x + s.w for s in self.items)
+        y1 = max(s.y + s.h for s in self.items)
+        k = min((self.width() - 40) / max(1, x1 - x0), (self.height() - 30) / max(1, y1 - y0))
+        ox = (self.width() - (x1 - x0) * k) / 2
+        oy = (self.height() - (y1 - y0) * k) / 2
+        order = sorted(self.items, key=lambda s: (s.x, s.y))
+        for n, s in enumerate(order, 1):
+            r = QRectF(ox + (s.x - x0) * k + 3, oy + (s.y - y0) * k + 3, s.w * k - 6, s.h * k - 6)
+            on = s.id == self.primary
+            pa.setPen(QPen(QColor(T.ACCENT if on else EDGE_HI), 2))
+            pa.setBrush(QColor(T.SURFACE))
+            pa.drawRoundedRect(r, 7, 7)
+            f = QFont(self.font())
+            f.setPixelSize(20)
+            f.setBold(True)
+            pa.setFont(f)
+            pa.setPen(QColor(T.TEXT_STRONG))
+            pa.drawText(r.adjusted(0, 0, 0, -14), Qt.AlignCenter, str(n))
+            f.setPixelSize(10)
+            f.setBold(False)
+            pa.setFont(f)
+            pa.setPen(QColor(T.MUTED))
+            import shell_detach as SD
+            name = "principal" if on else (SD.display_name(s.id) or f"{s.w} × {s.h}")
+            pa.drawText(r.adjusted(4, 26, -4, 0), Qt.AlignCenter, name[:22])
+        pa.end()
 
 
 class Row(QFrame):
@@ -799,6 +853,70 @@ class SettingsScreen(QWidget):
                 pass
         else:
             self._s().setValue("input_mode", mode)
+
+    # ---------------------------------------------------------- Pantallas (ventanas sueltas, shell_detach)
+    def _build_screens(self, p: Page) -> None:
+        import shell_detach as SD
+        g = p.group("Monitores conectados")
+        self.w_screens_map = ScreensMap()
+        g.add_widget(self.w_screens_map)
+        b = button("Configuración de pantalla de Windows…")
+        b.clicked.connect(self._windows_display)
+        g.add("Colocación de los monitores", "La decide Windows; PhootFlow la sigue y la recuerda", b,
+              key="screens_layout")
+        g = p.group("Ventanas sueltas")
+        self.w_new_win = Seg([("other", "En otra pantalla"), ("same", "En esta pantalla")],
+                             SD.new_window_pref(self._s()))
+        self.w_new_win.changed.connect(lambda k: self._s().setValue(SD.KEY_NEW, k))
+        g.add("Al abrir algo en otra ventana", "Con un solo monitor va siempre encima de PhootFlow", self.w_new_win,
+              "new", key="screens_new")
+        self.w_restore = Toggle(SD.restore_pref(self._s()))
+        self.w_restore.toggled.connect(lambda on: self._s().setValue(SD.KEY_RESTORE, bool(on)))
+        g.add("Al abrir PhootFlow", "Volver a abrir las ventanas sueltas donde estaban", self.w_restore, "new",
+              key="screens_restore")
+        self.w_open = button("Traer todo a la principal")
+        self.w_open.clicked.connect(self._dock_all)
+        self.r_open = g.add("Abiertas ahora", "Ninguna", self.w_open, key="screens_open")
+        g.add("Al desconectar una pantalla", "Sus ventanas vuelven a esta y, al conectarla otra vez, a su sitio. "
+              "Nada se cierra", label("Siempre", "ajVal"), key="screens_unplug")
+        self.w_forget = button("Olvidar…")
+        self.w_forget.clicked.connect(self._forget_screens)
+        self.r_combos = g.add("Combinaciones recordadas", "Ninguna todavía", self.w_forget, key="screens_combos")
+
+    def _refresh_screens(self) -> None:
+        import shell_detach as SD
+        scr, prim = SD.screens()
+        self.w_screens_map.set_screens(scr, prim)
+        self.w_new_win.set_current(SD.new_window_pref(self._s()))
+        self.w_restore.blockSignals(True)
+        self.w_restore.setChecked(SD.restore_pref(self._s()))
+        self.w_restore.blockSignals(False)
+        d = getattr(self.shell, "detach", None)
+        names = SD.open_names(d)
+        self.r_open.desc.setText(", ".join(names) if names else "Ninguna")
+        self.w_open.setEnabled(bool(names))
+        combos = SD.remembered(self._s(), d)
+        self.r_combos.desc.setText(" · ".join(combos) if combos else "Ninguna todavía")
+        self.w_forget.setEnabled(bool(combos))
+
+    def _windows_display(self) -> None:
+        from PySide6.QtCore import QUrl
+        from PySide6.QtGui import QDesktopServices
+        QDesktopServices.openUrl(QUrl("ms-settings:display"))
+
+    def _dock_all(self) -> None:
+        d = getattr(self.shell, "detach", None)
+        if d is not None:
+            d.dock_all()
+        self._refresh_screens()
+
+    def _forget_screens(self) -> None:
+        import shell_detach as SD
+        if not self._ask("Olvidar las combinaciones", "PhootFlow olvidará dónde iban las ventanas en las otras "
+                         "combinaciones de monitores. Las que tienes abiertas siguen como están."):
+            return
+        SD.forget_others(self._s(), getattr(self.shell, "detach", None))
+        self._refresh_screens()
 
     # ---------------------------------------------------------- Almacenamiento y nube
     def _storage_cfg(self) -> dict:

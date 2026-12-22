@@ -34,6 +34,8 @@ import theme as T
 
 tr = SL.tr
 KEY = "views/windows"
+KEY_NEW = "views/new_window"          # «other» (otra pantalla) | «same» (encima de esta)
+KEY_RESTORE = "views/restore_windows"  # volver a abrir las sueltas al arrancar
 SHORT_DETACH = "Ctrl+Shift+Right"
 
 QSS = f"""
@@ -59,24 +61,98 @@ def _names():
     return SP.NAMES
 
 
+def qscreen_id(s) -> str:
+    """Id de un QScreen: «modelo~nombre de Windows@ancho x alto» (dos monitores iguales no se confunden)."""
+    model, name = (s.model() or "").strip(), (s.name() or "").strip()
+    g = s.geometry()
+    return SWN.screen_id(f"{model}~{name}" if model else name, g.width(), g.height())
+
+
+def display_name(sid: str) -> str:
+    """Lo que se enseña de un monitor: su modelo; vacío si Windows solo da «\\\\.\\DISPLAY1»."""
+    n = sid.rsplit("@", 1)[0].split("~", 1)[0].strip()
+    return "" if n.startswith("\\\\") else n
+
+
 def screens() -> tuple[list[SWN.Screen], str]:
     """Las pantallas conectadas (escritorio virtual) y la principal."""
     out = []
     for s in QGuiApplication.screens():
         g = s.geometry()
-        out.append(SWN.Screen(SWN.screen_id(s.name() or s.model(), g.width(), g.height()),
-                              g.x(), g.y(), g.width(), g.height()))
+        out.append(SWN.Screen(qscreen_id(s), g.x(), g.y(), g.width(), g.height()))
     p = QGuiApplication.primaryScreen()
-    prim = SWN.screen_id(p.name() or p.model(), p.geometry().width(), p.geometry().height()) if p else ""
-    return out, prim
+    return out, (qscreen_id(p) if p else "")
+
+
+def _bool(v, default: bool) -> bool:
+    if v is None or v == "":
+        return default
+    return str(v).lower() in ("true", "1", "yes")
+
+
+def new_window_pref(s) -> str:
+    v = str(s.value(KEY_NEW, "other") or "other") if s is not None else "other"
+    return v if v in ("other", "same") else "other"
+
+
+def restore_pref(s) -> bool:
+    return _bool(s.value(KEY_RESTORE, True) if s is not None else True, True)
+
+
+def open_names(d) -> list[str]:
+    """«Library → Pantalla 2», … de las ventanas sueltas abiertas (para Ajustes)."""
+    if d is None:
+        return []
+    scr, _p = screens()
+    out = []
+    for env, win in d.wins.items():
+        rec = SWN.get(d.state, win.wid)
+        out.append(f"{_names().get(env, env)} → {screen_label(rec['screen'], scr).split(' · ')[0]}" if rec
+                   else _names().get(env, env))
+    return out
+
+
+def _layouts(s, d) -> dict:
+    if d is not None:
+        return dict(d.layouts)
+    try:
+        v = json.loads(s.value(KEY, "") or "{}")
+    except (TypeError, ValueError):
+        v = {}
+    return v if isinstance(v, dict) else {}
+
+
+def combo_text(key: str) -> str:
+    """«Portátil + DELL U2720Q» de una clave de combinación."""
+    names = [display_name(p) or tr("pantalla") for p in key.split("|") if p and p != "-"]
+    return " + ".join(names) or tr("una pantalla")
+
+
+def remembered(s, d) -> list[str]:
+    """Las combinaciones de monitores con algo guardado (la actual primero)."""
+    lay = _layouts(s, d)
+    cur = d._combo if d is not None else SWN.combo_key(screens()[0])
+    keys = [k for k, v in lay.items() if isinstance(v, dict) and v.get("windows")]
+    keys.sort(key=lambda k: (k != cur, k))
+    return [combo_text(k) + (" " + tr("(ahora)") if k == cur else "") for k in keys]
+
+
+def forget_others(s, d) -> None:
+    """Olvida lo guardado de las combinaciones que no son la conectada."""
+    cur = d._combo if d is not None else SWN.combo_key(screens()[0])
+    lay = {k: v for k, v in _layouts(s, d).items() if k == cur}
+    if d is not None:
+        d.layouts = lay
+    if s is not None:
+        s.setValue(KEY, json.dumps(lay))
 
 
 def screen_label(sid: str, scr: list) -> str:
     """«Pantalla 2 · DELL U2720Q» (numeradas de izquierda a derecha)."""
     order = sorted(scr, key=lambda s: (s.x, s.y))
     n = next((i + 1 for i, s in enumerate(order) if s.id == sid), 0)
-    name = sid.rsplit("@", 1)[0]
-    return tr("Pantalla {n}").format(n=n) + (f" · {name}" if name and not name.startswith("\\\\") else "")
+    name = display_name(sid)
+    return tr("Pantalla {n}").format(n=n) + (f" · {name}" if name else "")
 
 
 # ======================================================================= la ventana
@@ -358,6 +434,8 @@ class Detach(QObject):
             if st.indexOf(w) >= 0:
                 st.removeWidget(w)
             scr, prim = screens()
+            if screen is None and new_window_pref(getattr(self.shell, "s", None)) == "same":
+                screen = self._main_screen() or prim
             self.state, rec = SWN.open_window(self.state, env, scr, prim, screen)
             win = FloatWindow(self, env, rec["id"])
             win.set_view(w)
@@ -391,6 +469,11 @@ class Detach(QObject):
         if scr is not None and self.shell.stack.currentWidget() is scr:
             return "library"
         return getattr(self.shell, "env", "")
+
+    def _main_screen(self) -> str:
+        h = self.shell.windowHandle() if hasattr(self.shell, "windowHandle") else None
+        s = h.screen() if h is not None else None
+        return qscreen_id(s) if s else ""
 
     def _shown_main(self):
         return self.shell.stack.currentWidget()
@@ -508,8 +591,7 @@ class Detach(QObject):
             g = win.geometry()
         sid, rect = SWN.locate(scr, g.x(), g.y(), g.width(), g.height(), prim)
         if win.isMaximized() and win.windowHandle() is not None and win.windowHandle().screen() is not None:
-            s = win.windowHandle().screen()
-            sid = SWN.screen_id(s.name() or s.model(), s.geometry().width(), s.geometry().height())
+            sid = qscreen_id(win.windowHandle().screen())
         self.state = SWN.set_geometry(self.state, win.wid, sid, rect, win.isMaximized())
         self.save()
         self._tab_pills()
@@ -561,6 +643,8 @@ class Detach(QObject):
             self.layouts = {}
         import shell_panes as SP
         saved = SWN.recall(self.layouts, self._combo, set(SP.CHOICES))
+        if not restore_pref(s):
+            saved = SWN.new()
         scr, _p = screens()
         for rec in saved["windows"]:
             win = self.detach(rec["env"], rec["screen"])
@@ -614,6 +698,8 @@ class Detach(QObject):
             sub.addAction(tr("Devolver a la principal"), lambda e=env: self.dock(e))
         if self.wins:
             keep(menu.addAction(tr("Traer todo a la principal"), self.dock_all))
+        keep(menu.addSeparator())
+        keep(menu.addAction(tr("Pantallas · Cambiar en Ajustes ›"), lambda: SL.open_settings("screens", "screens_new")))
         return out
 
     def move(self, env: str, sid: str) -> None:

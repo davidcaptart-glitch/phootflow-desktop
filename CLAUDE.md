@@ -115,8 +115,8 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   esquina; `svg("tattoo")`); un workspace nuevo necesita su entrada ahí (lo comprueba `tests/test_shell_bars.py`).
   Hecho también: Academy «A · Escaparate» (`academy/ui/library.py`), vistas Una/Dividida/Cuatro y «Exportar lo que
   ves» (`shell_panes.py`, con LIBRARY como panel) y la distribución aprobada de cada módulo (`*_layout.py`).
-  Varias pantallas (aprobada «A · Ventanas sueltas» + paneles plegables, todo modular): ventanas sueltas hechas
-  (`shell_detach`); pendientes Ajustes › «Pantallas» y los paneles plegables de Events, Studio, Edits y Vector.
+  Varias pantallas (aprobada «A · Ventanas sueltas» + paneles plegables, todo modular): ventanas sueltas y Ajustes ›
+  «Pantallas» hechos (`shell_detach`); pendientes los paneles plegables de Events, Studio, Edits y Vector.
 - `people.py` (sin Qt) / `people_ui.py` — **Personas** de Events. **Biometría: apagada por defecto en todo
   PhootFlow** (`E.FACES["enabled"]`, `E.faces_enabled`/`enable_faces`; ajuste del equipo `privacy/faces` en
   QSettings, chip «Reconocer caras (Personas)» en ⚙ › Privacidad, `Main.set_faces` pide confirmación al
@@ -196,7 +196,7 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
 - `app_settings.py` (sin Qt) + `app_settings_ui.py` + `app_settings_events.py` — **Ajustes de PhootFlow** (propuesta B
   aprobada: pantalla en el Shell, como Library). Botón «Ajustes» del carril entre Academy y la línea (`ModuleRail.settings`,
   borde magenta con la pantalla a la vista), Ctrl+, y Editar › «Ajustes de PhootFlow…» (`shell_wiring.show_settings`,
-  pestaña «Ajustes · <sección>»). Diez secciones (`AS.SECTIONS`) con buscador (cuenta por sección y atenúa el resto) y
+  pestaña «Ajustes · <sección>»). Once secciones (`AS.SECTIONS`; «Pantallas» = ventanas sueltas, `shell_detach`) con buscador (cuenta por sección y atenúa el resto) y
   ayuda a la derecha con lo que sigue en el ⚙ de cada sesión. Cada control escribe donde vive el ajuste: QSettings del
   Shell (al abrir, bienvenida, nombre, autoguardado, modo de entrada), los controles de Events —caras, hilos, calidad y
   nube se quitan de su hoja ⚙ (`ASE.strip_sheet`) y se reflejan en los dos sentidos—, `draw.input.DeviceStore` (curva,

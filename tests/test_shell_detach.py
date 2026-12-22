@@ -148,5 +148,42 @@ class TestDetach(unittest.TestCase):
         self.assertIsNotNone(SD.screen_label(rec["screen"], SD.screens()[0]))
 
 
+    def test_ajustes_pantallas(self):
+        import shell_detach as SD
+        import shell_wiring as SWI
+        sh, d = self.sh, self.d
+        d.detach("library")
+        SWI.show_settings(sh, "screens")
+        scr = sh.settings_screen
+        self.assertEqual(scr.current, "screens")
+        self.assertIn("Library", scr.r_open.desc.text())
+        self.assertTrue(scr.w_open.isEnabled())
+        self.assertIn("(ahora)", scr.r_combos.desc.text())
+        scr.w_new_win.set_current("same")
+        scr.w_new_win.changed.emit("same")
+        self.assertEqual(SD.new_window_pref(sh.s), "same")
+        sh.s.setValue(SD.KEY_NEW, "other")
+        scr.w_restore.setChecked(False)
+        self.assertFalse(SD.restore_pref(sh.s))
+        scr.w_restore.setChecked(True)
+        scr._dock_all()
+        self.assertEqual(d.wins, {})
+        self.assertTrue(scr.highlight("screens_new"))
+        d.layouts["otra|combo@1x1"] = {"windows": [{"id": "w1", "env": "studio", "screen": "x", "rect": [0, 0, 9, 9]}]}
+        self.assertIn("otra + combo", SD.remembered(sh.s, d))
+        SD.forget_others(sh.s, d)
+        self.assertNotIn("otra|combo@1x1", d.layouts)
+        from PySide6.QtWidgets import QMenu
+        m = QMenu()
+        d.fill_menu(m)
+        self.assertIn("Pantallas · Cambiar en Ajustes ›", [a.text() for a in m.actions()])
+
+    def test_nombres_de_monitor(self):
+        import shell_detach as SD
+        self.assertEqual(SD.display_name("DELL U2720Q~\\\\.\\DISPLAY2@2560x1440"), "DELL U2720Q")
+        self.assertEqual(SD.display_name("\\\\.\\DISPLAY1@1920x1080"), "")
+        self.assertEqual(SD.combo_text("A~x@1x1|\\\\.\\D2@1x1"), "A + pantalla")
+
+
 if __name__ == "__main__":
     unittest.main()
