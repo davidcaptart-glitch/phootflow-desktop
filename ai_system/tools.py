@@ -91,12 +91,9 @@ def params_hash(params: dict | None) -> str:
 
 
 def default_level(action, task: ToolTask) -> str:
-    """El nivel de una llamada (el Approval Engine completo lo sustituye: `ai_system.levels`)."""
-    if action.never:
-        return NEVER
-    if task.mode == "manual" or task.origin == "untrusted":
-        return CONSULT
-    return action.approval_level
+    """El nivel de una llamada: `ai_system.levels` con la política por defecto."""
+    from ai_system import levels as L
+    return L.decide(action, task.mode, task.origin, L.DEFAULT_POLICY, task.trusted).level
 
 
 class ToolEngine:
@@ -120,6 +117,7 @@ class ToolEngine:
         self.clock = clock
         self._ids = itertools.count(1)
         self.pending: dict[str, dict] = {}        # aprobaciones pedidas: id → {task, tool, phash, view, answer…}
+        self.tasks: dict[str, ToolTask] = {}
 
     # ------------------------------------------------------------------ lo de fuera
     def execute(self, action_id: str, params: dict) -> bool:
@@ -150,6 +148,7 @@ class ToolEngine:
         if origin not in ORIGINS:
             raise ValueError(f"origen desconocido: {origin!r}")
         t = ToolTask(id=task_id or f"t{int(self.clock() * 1000):x}{next(self._ids)}", mode=mode, origin=origin)
+        self.tasks[t.id] = t
         self._audit("task", t, mode=mode, origin=origin)
         return t
 
@@ -276,6 +275,10 @@ class ToolEngine:
         if AP.expired(p["view"], self.clock()):
             return False, "La aprobación ha caducado."
         p.update(answer=response.get("answer"), by=by, via=via)
+        if p["answer"] == "approve" and response.get("scope") == "task_trust" and AP.can_trust(p["view"]):
+            t = self.tasks.get(p["task"])
+            if t is not None:
+                t.trusted = True                  # «Confía en esta tarea»: solo esta tarea, nunca las reglas fijas
         self._audit("approval_answer", None, approval=aid, answer=p["answer"], by=by, via=via, tool=p["tool"])
         return True, ""
 
