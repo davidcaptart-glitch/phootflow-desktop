@@ -425,5 +425,33 @@ class FlowNotifyTest(Base):
         self.assertEqual(self.box.items(states=(IB.NEW,)), [])
 
 
+class XmpTest(unittest.TestCase):
+    """Lo que eligió el cliente va al XMP nuevo como palabra clave, sin estrellas ni color; el que existe no cambia."""
+
+    def test_client_keyword_only_in_new_xmp(self):
+        import xml.dom.minidom
+
+        import engine as E
+        with tempfile.TemporaryDirectory() as d:
+            raw = os.path.join(d, "r.arw")
+            with open(raw, "wb") as f:
+                f.write(b"\0" * 16)
+            ph = E.Photo(path=raw, keep=True)
+            RT.write(raw, client=True)
+            with open(E.xmp_sidecar(ph, E.Settings()), encoding="utf-8") as f:
+                body = f.read()
+            xml.dom.minidom.parseString(body)                               # sigue siendo XML válido
+            self.assertIn(f"<rdf:li>{E.CLIENT_KEYWORD}</rdf:li>", body)
+            self.assertIn('xmp:Rating="1"', body)                           # las estrellas, las de siempre
+            self.assertNotIn("xmp:Label", body)
+            self.assertEqual(E.xmp_sidecar(ph, E.Settings()), "")           # ya existe: no se toca
+            os.remove(os.path.join(d, "r.xmp"))
+            RT.write(raw, client=False)
+            with open(E.xmp_sidecar(ph, E.Settings()), encoding="utf-8") as f:
+                body = f.read()
+            xml.dom.minidom.parseString(body)
+            self.assertNotIn("dc:subject", body)
+
+
 if __name__ == "__main__":
     unittest.main()

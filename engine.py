@@ -2225,6 +2225,9 @@ def save_sizes(c: np.ndarray, folder: str, stem: str, st: Settings, exif: bytes 
 _XMP_OWNER = re.compile(r"""(?:SidecarForExtension\s*(?:=\s*["']|>)\s*|RawFileName\s*(?:=\s*["']|>)[^"'<]*\.)(\w+)""")
 
 
+CLIENT_KEYWORD = "Elegida por el cliente"
+
+
 def _xmp_owner(path: str) -> str:
     """Extensión del RAW al que dice pertenecer un XMP («nef»), o "" si no lo dice o no se puede leer."""
     try:
@@ -2253,8 +2256,9 @@ def xmp_sidecar(ph: Photo, st: Settings) -> str:
 
     Se escribe junto al RAW solo si no existe ya uno (nunca se pisa el trabajo hecho en Lightroom).
     Los descartes se marcan como rechazadas (Rating -1) y las favoritas con 5 estrellas, salvo que la foto tenga
-    valoración en Studio (`ratings`): entonces sus estrellas, su rechazo y su etiqueta de color. Devuelve la ruta,
-    o "" si no se escribió.
+    valoración en Studio (`ratings`): entonces sus estrellas, su rechazo y su etiqueta de color. Si el cliente la
+    eligió (`ratings.client`, confirmado en la bandeja de COLLABORATION) lleva la palabra clave `CLIENT_KEYWORD`
+    (`dc:subject`); los XMP que ya existen no se tocan. Devuelve la ruta, o "" si no se escribió.
     """
     if not is_raw(ph.path):
         return ""
@@ -2270,11 +2274,16 @@ def xmp_sidecar(ph: Photo, st: Settings) -> str:
     rating = ((5 if ph.fav else 1) if ph.keep else -1) if rating is None else rating
     label = RT.xmp_label(ph.path)
     label = f'\n   xmp:Label="{label}"' if label else ""
+    # lo que el cliente eligió (confirmado en la bandeja): una palabra clave, nunca estrellas ni color
+    chosen = bool(RT.read(ph.path).get("client"))
+    tail = (f'>\n   <dc:subject><rdf:Bag><rdf:li>{CLIENT_KEYWORD}</rdf:li></rdf:Bag></dc:subject>\n'
+            f'  </rdf:Description>' if chosen else "/>")
+    dc = '\n    xmlns:dc="http://purl.org/dc/elements/1.1/"' if chosen else ""
     body = f"""<x:xmpmeta xmlns:x="adobe:ns:meta/" x:xmptk="{SOFTWARE}">
  <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
   <rdf:Description rdf:about=""
     xmlns:xmp="http://ns.adobe.com/xap/1.0/"
-    xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/"
+    xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/"{dc}
    xmp:CreatorTool="{SOFTWARE}"
    xmp:Rating="{rating}"{label}
    crs:Version="15.0"
@@ -2292,7 +2301,7 @@ def xmp_sidecar(ph: Photo, st: Settings) -> str:
    crs:CropBottom="{y1:.6f}"
    crs:CropRight="{x1:.6f}"
    crs:CropAngle="{-ph.angle:.2f}"
-   crs:CropConstrainToWarp="0"/>
+   crs:CropConstrainToWarp="0"{tail}
  </rdf:RDF>
 </x:xmpmeta>
 """
