@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (QButtonGroup, QDoubleSpinBox, QFrame, QGridLayout
                                QWidget)
 
 import edits_layout as EDL
+import fold_panel as FP
 import graphics_color as GC
 import icons as I
 import studio_layout as SL
@@ -138,6 +139,10 @@ class _CanvasFilter(QObject):
     def eventFilter(self, obj, ev):
         if ev.type() == QEvent.Resize:
             place(self.view)
+        elif ev.type() == QEvent.MouseButtonPress and obj is self.view.canvas \
+                and getattr(self.view, "vx_fold", None) is not None \
+                and not self.view.vx_layers.geometry().contains(ev.position().toPoint()):
+            self.view.vx_fold.touch()     # tocar el lienzo pliega Capas si no está fijada
         elif ev.type() == QEvent.EnabledChange and obj in (self.view.b_undo, self.view.b_redo):
             _sync_undo(self.view)
         return False
@@ -260,6 +265,7 @@ def _take_layers(v) -> None:
     card.setObjectName("vxLayers")
     lay = QVBoxLayout(card)
     lay.setContentsMargins(8, 8, 8, 8)
+    v.vx_layers_lay = lay
     if d is not None:
         w = d.widget()
         v.host.removeDockWidget(d)
@@ -280,16 +286,25 @@ def _take_layers(v) -> None:
 
 
 def toggle_layers(v, on=None) -> None:
-    on = (not v.vx_layers.isVisible()) if on is None else on
+    f = getattr(v, "vx_fold", None)
+    on = (not v.vx_layers.isVisible()) if on is None else bool(on)
+    if f is not None:
+        f.set_open(on)          # Fold avisa con changed → _layers_changed
+        return
     v.vx_layers.setVisible(on)
-    v.vx_settings.setValue("vector/layers", on)
+    _layers_changed(v)
+
+
+def _layers_changed(v) -> None:
     refresh_layers_btn(v)
     place(v)
 
 
 def refresh_layers_btn(v) -> None:
     n = len(VM.layers(v.doc)) if v.doc else 0
-    v.vx_layers_btn.setText(f"Capas {'▾' if v.vx_layers.isVisible() else '▴'}   {n}")
+    f = getattr(v, "vx_fold", None)
+    on = f.is_open() if f is not None else v.vx_layers.isVisible()
+    v.vx_layers_btn.setText(f"Capas {'▾' if on else '▴'}   {n}")
     v.vx_layers_btn.adjustSize()
 
 
@@ -734,8 +749,14 @@ def _wire(v) -> None:
         return r
     v.open_path = open_path
     QShortcut(QKeySequence("F7"), v, lambda: toggle_layers(v)).setContext(Qt.WidgetWithChildrenShortcut)
-    on = v.vx_settings.value("vector/layers", False)
-    v.vx_layers.setVisible(str(on).lower() in ("true", "1"))
+    v.vx_fold = FP.Fold("vector", "layers", v.vx_layers, "Capas", "right", default_open=False,
+                        legacy_open="vector/layers")
+    v.vx_layers_lay.insertWidget(0, v.vx_fold.title_bar())
+    v.vx_fold.changed.connect(lambda _on: _layers_changed(v))
+    # Tab: Capas y los paneles acoplados, como en Illustrator
+    v.vx_docks_fold = FP.Many(lambda: list(v.host.docks.values()))
+    FP.install_tab(v, [v.vx_fold, v.vx_docks_fold])
+    _layers_changed(v)
 
 
 # ------------------------------------------------------------------ menús del Shell
@@ -797,7 +818,7 @@ def fill_window_menu(v, menu) -> list:
     out = []
     a = menu.addAction("Capas  (F7)", lambda: toggle_layers(v))
     a.setCheckable(True)
-    a.setChecked(v.vx_layers.isVisible())
+    a.setChecked(v.vx_fold.is_open())
     out.append(a)
     for key, d in v.host.docks.items():
         b = menu.addAction(d.windowTitle(), lambda key=key: toggle_dock(v, key))

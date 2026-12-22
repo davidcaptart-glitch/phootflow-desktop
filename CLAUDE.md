@@ -116,7 +116,11 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   Hecho también: Academy «A · Escaparate» (`academy/ui/library.py`), vistas Una/Dividida/Cuatro y «Exportar lo que
   ves» (`shell_panes.py`, con LIBRARY como panel) y la distribución aprobada de cada módulo (`*_layout.py`).
   Varias pantallas (aprobada «A · Ventanas sueltas» + paneles plegables, todo modular): ventanas sueltas y Ajustes ›
-  «Pantallas» hechos (`shell_detach`); pendientes los paneles plegables de Events, Studio, Edits y Vector.
+  «Pantallas» hechos (`shell_detach`) y paneles plegables comunes (`fold_panel`: `Fold` = la tira «› Título · Tab»
+  al lado del panel, «Fijar ‹» en su cabecera, estado por módulo en `fold/<módulo>.<clave>`, `touch` = tocar el lienzo
+  lo pliega si no está fijado, `install_tab` = Tab; `Many` para los acoplados): Events (la tira, fijada; en Rejilla
+  no), Studio (Presets e historial), Edits (Fotos de la sesión) y Vector (Capas + Tab también los acoplados).
+  Pruebas en `tests/test_fold_panel.py`.
 - `people.py` (sin Qt) / `people_ui.py` — **Personas** de Events. **Biometría: apagada por defecto en todo
   PhootFlow** (`E.FACES["enabled"]`, `E.faces_enabled`/`enable_faces`; ajuste del equipo `privacy/faces` en
   QSettings, chip «Reconocer caras (Personas)» en ⚙ › Privacidad, `Main.set_faces` pide confirmación al

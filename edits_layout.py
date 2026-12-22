@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QFrame, QGridLay
                                QMenu, QPushButton, QSizePolicy, QStyle, QToolButton, QVBoxLayout, QWidget)
 
 import edits as ED
+import fold_panel as FP
 import edits_ui as EUI
 import studio as ST
 import studio_layout as SL
@@ -384,6 +385,8 @@ class _CanvasFilter(QObject):
     def eventFilter(self, obj, ev):
         if ev.type() == QEvent.Resize:
             place(self.view)
+        elif ev.type() == QEvent.MouseButtonPress and getattr(self.view, "ed_fold", None) is not None:
+            self.view.ed_fold.touch()      # tocar el lienzo pliega «Fotos de la sesión» si no está fijado
         return False
 
 
@@ -457,8 +460,11 @@ def install(view, shell=None) -> None:
     v.banner_wrap.setVisible(False)
     _build_floating(v)
     _wire(v)
-    left_on = v.ed_settings.value("edits/left", True)
-    v.ed_left.setVisible(str(left_on).lower() not in ("false", "0"))
+    v.ed_fold = FP.Fold("edits", "photos", v.ed_left, "Fotos de la sesión", "left", default_open=True,
+                        legacy_open="edits/left")
+    v.ed_fold.attach_header(v.ed_left_top)
+    v.ed_fold.changed.connect(lambda _on: QTimer.singleShot(0, lambda: place(v)))
+    FP.install_tab(v, [v.ed_fold])
     select_group(v, v.ed_settings.value("edits/group", "retouch") or "retouch")
     place(v)
 
@@ -558,12 +564,7 @@ def _build_left(v) -> QFrame:
     t = QLabel("Fotos de la sesión")
     t.setObjectName("edTitle")
     top.addWidget(t, 1)
-    fold = QPushButton("‹")
-    fold.setObjectName("edFold")
-    fold.setToolTip("Plegar el panel (Ventana › Fotos de la sesión lo vuelve a abrir)")
-    fold.setCursor(Qt.PointingHandCursor)
-    fold.clicked.connect(lambda: toggle_left(v, False))
-    top.addWidget(fold)
+    v.ed_left_top = top            # «Fijar ‹» del panel plegable (fold_panel) se pone aquí en install
     lv.addLayout(top)
     chips = QHBoxLayout()
     chips.setSpacing(6)
@@ -626,9 +627,8 @@ def _filter_lib(v) -> None:
 
 
 def toggle_left(v, on=None) -> None:
-    on = (not v.ed_left.isVisible()) if on is None else on
-    v.ed_left.setVisible(on)
-    v.ed_settings.setValue("edits/left", bool(on))
+    f = v.ed_fold
+    f.set_open((not f.is_open()) if on is None else bool(on))
 
 
 def _fold(title: str, content: QWidget, open_: bool = False) -> QWidget:
@@ -1052,7 +1052,7 @@ def fill_window_menu(v, menu) -> list:
     out = []
     a = menu.addAction("Fotos de la sesión  (Ctrl+Alt+1)", lambda: toggle_left(v))
     a.setCheckable(True)
-    a.setChecked(v.ed_left.isVisible())
+    a.setChecked(v.ed_fold.is_open())
     out.append(a)
     for title, fold in (("Historial", v.ed_hist), ("Exportar", v.ed_export)):
         b = menu.addAction(title, fold.flip)

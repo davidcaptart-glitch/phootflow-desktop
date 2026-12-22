@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QDialog, Q
                                QGridLayout, QHBoxLayout, QInputDialog, QLabel, QMenu, QPushButton,
                                QRadioButton, QScrollArea, QStackedWidget, QVBoxLayout, QWidget)
 
+import fold_panel as FP
 import masks as M
 import studio as ST
 
@@ -349,6 +350,8 @@ class _CanvasFilter(QObject):
             ev.ignore()   # que Qt siga con los eventos de ratón de siempre
             return False
         elif t in (QEvent.MouseButtonPress,) and ev.button() == Qt.LeftButton:
+            if getattr(v, "st_fold", None) is not None:
+                v.st_fold.touch()      # tocar la foto pliega el panel de la izquierda si no está fijado
             if not ev.pointingDevice() or ev.pointingDevice().type().name not in ("Stylus", "Airbrush"):
                 v.st_pressure, v.st_barrel = 1.0, False
         return False
@@ -721,7 +724,11 @@ def install(view, shell=None) -> None:
         _section_restyle(sec)
     dev.hide()
     view.st_left = left
-    left.setVisible(s.value("studio/left", "0") == "1")
+    view.st_fold = FP.Fold("studio", "left", left, "Presets e historial", "left", default_open=False,
+                           legacy_open="studio/left")
+    if left.layout() is not None:
+        left.layout().insertWidget(0, view.st_fold.title_bar())
+    FP.install_tab(view, [view.st_fold])
     film = view.film.parentWidget()
     view.st_strip = film
     film.setVisible(s.value("studio/strip", "0") == "1")
@@ -1235,7 +1242,7 @@ def fill_window_menu(view, menu) -> list:
     acts = []
     a = menu.addAction("Presets, historial y navegador", lambda: _toggle_side(view, "left"))
     a.setCheckable(True)
-    a.setChecked(view.st_left.isVisible())
+    a.setChecked(view.st_fold.is_open())
     acts.append(a)
     a = menu.addAction("Tira de fotos", lambda: _toggle_side(view, "strip"))
     a.setCheckable(True)
@@ -1245,6 +1252,9 @@ def fill_window_menu(view, menu) -> list:
 
 
 def _toggle_side(view, which: str) -> None:
+    if which == "left":
+        view.st_fold.toggle()
+        return
     w = view.st_left if which == "left" else view.st_strip
     w.setVisible(not w.isVisible())
     QSettings("PhootFlow", "PhootFlow").setValue(f"studio/{which}", "1" if w.isVisible() else "0")

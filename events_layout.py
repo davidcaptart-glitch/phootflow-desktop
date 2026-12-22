@@ -23,6 +23,7 @@ import os
 import sys
 
 import numpy as np
+import fold_panel as FP
 from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import (QColor, QFont, QIcon, QImage, QKeySequence, QLinearGradient, QPainter, QPainterPath,
                            QPen, QPixmap, QShortcut)
@@ -537,6 +538,8 @@ class _MouseFilter(QObject):
         t = e.type()
         if t in (QEvent.MouseButtonPress, QEvent.TabletPress):
             b = e.button()
+            if b == Qt.LeftButton and getattr(self.m, "ev_fold", None) is not None:
+                self.m.ev_fold.touch()
             if b == Qt.RightButton:
                 self.m.ev_radial.open_at(obj.mapTo(self.m.ev_center, e.position().toPoint()))
                 return True
@@ -650,6 +653,13 @@ def install(m) -> None:
     m.grid.setFrameShape(QFrame.NoFrame)
     sv.addWidget(m.grid, 1)
     cv.addWidget(m.ev_strip)
+    # la tira se pliega (Tab o ﹀) para revisar a pantalla completa; por defecto, fijada: es donde se trabaja
+    m.ev_fold = FP.Fold("events", "strip", m.ev_strip, "Fotos de la sesión", "bottom", default_open=True,
+                        default_pin=True)
+    ch.addSpacing(6)
+    m.ev_fold.attach_header(ch)
+    m.ev_fold.changed.connect(lambda _on: QTimer.singleShot(0, lambda: place_overlays(m)))
+    FP.install_tab(m, [m.ev_fold])
     body.addWidget(col, 1)
 
     # ---- ficha de la derecha
@@ -1089,6 +1099,8 @@ def set_mode(m, mode: str) -> None:
     m.s.setValue("events_view", mode)
     grid = mode == "grid"
     m.ev_radial.hide()
+    if hasattr(m, "ev_fold"):
+        m.ev_fold.set_enabled(not grid)     # en Rejilla la tira es el contenido: no se pliega
     m.ev_center.setVisible(not grid)
     m.preview.setVisible(mode == "loupe")
     m.ev_cmp2.setVisible(mode == "compare")
