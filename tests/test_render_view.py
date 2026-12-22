@@ -372,6 +372,24 @@ class DeVerdad(Base):
         self.assertEqual(v.save_render(rows[0]), dst)
         self.assertEqual(QImage(dst).height(), 200)
 
+    def test_giro_y_video_entre_camaras(self):
+        v = self.v
+        v.set_output(kind="turntable", photos=8, quality="draft")
+        self.assertTrue(v.render())
+        self.wait(lambda: v.job().is_final, 60)
+        app.processEvents()
+        r = v.renders()[0]
+        self.assertTrue(os.path.isdir(r["path"]))
+        self.assertEqual(len(os.listdir(r["path"])), 8)
+        v.add_camera()
+        v.set_output(kind="path", seconds=1.0, photos=0)
+        self.assertEqual(v.why_not(), "")
+        self.assertTrue(v.render())
+        self.wait(lambda: v.job().is_final, 60)
+        app.processEvents()
+        self.assertTrue(v.renders()[0]["path"].endswith(".mp4"))
+        self.assertGreater(os.path.getsize(v.renders()[0]["path"]), 1000)
+
     def test_pausar_y_cancelar(self):
         v = self.v
         v.edit_shot(size=[2400, 3000])

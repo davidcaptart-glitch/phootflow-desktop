@@ -98,6 +98,23 @@ class EnElShell(unittest.TestCase):
         self.assertTrue(SO.go_back(self.sh))
         self.assertEqual(self.sh.env, "fashion")
 
+    def test_enviar_el_vehiculo_abierto(self):
+        import signage.catalog as C
+        import signage.model as SM
+        self.assertTrue(self.sh.switch("ws:signage"))
+        sv = self.sh.stack.currentWidget()
+        sv.ask = False
+        doc = SM.new_project("Flota")
+        SM.set_vehicle(doc, C.Catalog(sv.cfg).get("van_l2_generic") or C.Catalog(sv.cfg).all()[0])
+        from signage.store import STORE
+        STORE.save(sv.cfg, doc)
+        sv._set_doc(doc)
+        self.assertFalse(sv.b_render.isHidden())
+        self.assertTrue(sv.to_render(), self.said)
+        self.assertEqual(self.sh.env, "render")
+        m = next(iter(self.v.doc["models"].values()))
+        self.assertEqual([m["source"]["kind"], m["source"]["item"]], ["vehicle", SM.active_variant(sv.doc)["id"]])
+
     def test_historial_apunta_y_vuelve(self):
         import history_shell as HSH
         from history import live as HL
