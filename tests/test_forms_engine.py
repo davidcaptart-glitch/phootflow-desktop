@@ -1,0 +1,124 @@
+"""FORMS: el motor de sólidos en su proceso (§9.1, n.º 15 del §11.1). Sin el motor instalado se saltan casi todas."""
+import hashlib
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+
+from forms import engine as E
+
+HAS = E.find() is not None
+
+
+def alive(pid: int) -> bool:
+    out = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH"], capture_output=True, text=True).stdout
+    return str(pid) in out
+
+
+def digest(path: str) -> str:
+    with open(path, "rb") as f:
+        return hashlib.sha256(f.read()).hexdigest()
+
+
+class SinMotor(unittest.TestCase):
+    def test_missing_engine_is_said(self):
+        e = E.Engine()
+        e.packages = None
+        with self.assertRaises(E.EngineError) as c:
+            e.call("check")
+        self.assertEqual(c.exception.code, "missing")
+
+    def test_a_folder_without_the_engine_does_not_start(self):
+        with tempfile.TemporaryDirectory() as d, E.Engine(d) as e, self.assertRaises(E.EngineError) as c:
+            e.start()
+        self.assertEqual(c.exception.code, "start")
+        self.assertIn("OCP", c.exception.detail)
+
+
+@unittest.skipUnless(HAS, "sin el motor de sólidos (PHOOTFLOW_OCCT)")
+class Motor(unittest.TestCase):
+    def setUp(self):
+        self.e = E.Engine(test=True)
+        self.addCleanup(self.e.close)
+
+    def test_starts_and_measures(self):
+        r = self.e.call("check")
+        self.assertTrue(r["valid"])
+        self.assertAlmostEqual(r["volume"], r["expected"], delta=1e-6)
+        self.assertEqual(self.e.info["engine"], "occt")
+        self.assertLess(self.e.start_ms, 3000)
+        pid = self.e.pid
+        self.e.call("check")
+        self.assertEqual(self.e.pid, pid)               # el mismo proceso para todo
+
+    def test_killing_it_half_way_leaves_all_as_it_was(self):
+        with tempfile.TemporaryDirectory() as d:
+            doc = os.path.join(d, "pieza.pfform")
+            with open(doc, "w", encoding="utf-8") as f:
+                json.dump({"format": "phootflow-form"}, f)
+            sha = digest(doc)
+            got = []
+            kill = lambda v, s: subprocess.run(["taskkill", "/F", "/PID", str(self.e.pid)],  # noqa: E731
+                                               capture_output=True)
+            with self.assertRaises(E.EngineError) as c:
+                self.e.call("_hang", {"format": "phootflow-form"},
+                            progress=lambda v, s: (got.append(v), kill(v, s)))
+            self.assertEqual((c.exception.code, got), ("crashed", [0.5]))
+            self.assertEqual(digest(doc), sha)
+        self.assertTrue(self.e.call("check")["valid"])   # arranca otro solo
+        self.assertEqual(self.e.starts, 2)
+
+    def test_a_real_crash(self):
+        with self.assertRaises(E.EngineError) as c:
+            self.e.call("_crash")
+        self.assertIn(c.exception.code, ("crashed", "failed"))
+        self.assertTrue(self.e.call("check")["valid"])
+
+    def test_too_long_and_cancel(self):
+        self.e.start()
+        t = time.monotonic()
+        with self.assertRaises(E.EngineError) as c:
+            self.e.call("_hang", seconds=0.5)
+        self.assertEqual(c.exception.code, "timeout")
+        self.e.start()
+        pid, ev = self.e.pid, threading.Event()
+        threading.Timer(0.3, ev.set).start()
+        with self.assertRaises(E.EngineError) as c:
+            self.e.call("_hang", cancel=ev)
+        self.assertEqual(c.exception.code, "cancelled")
+        self.assertFalse(alive(pid))
+        self.assertLess(time.monotonic() - t, 15)
+
+    def test_memory_has_a_ceiling(self):
+        self.e.mb = 600
+        with self.assertRaises(E.EngineError) as c:
+            self.e.call("_hog", seconds=30)
+        self.assertIn(c.exception.code, ("failed", "crashed"))   # MemoryError o cierre: nunca se come el equipo
+
+    def test_an_unknown_job_fails_without_stopping(self):
+        pid = self.e.start()["pid"]
+        with self.assertRaises(E.EngineError):
+            self.e.call("no_existe")
+        self.assertTrue(self.e.call("check")["valid"])
+        self.assertEqual(self.e.pid, self.e._p.pid)
+        self.assertTrue(alive(pid))
+
+    def test_it_dies_with_phootflow(self):
+        code = ("import sys,os;sys.path.insert(0,sys.argv[1]);from forms import engine as E;"
+                "e=E.Engine();e.start();print(e.pid,flush=True);os._exit(3)")
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        out = subprocess.run([sys.executable, "-c", code, root], capture_output=True, text=True, timeout=60).stdout
+        pid = int(out.strip())
+        for _ in range(40):
+            if not alive(pid):
+                break
+            time.sleep(0.1)
+        self.assertFalse(alive(pid))
+
+
+if __name__ == "__main__":
+    unittest.main()

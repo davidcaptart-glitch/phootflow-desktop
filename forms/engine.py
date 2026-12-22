@@ -1,0 +1,255 @@
+"""El motor de sólidos en su proceso: lanzarlo, hablarle, ponerle límites y matarlo (sin Qt).
+
+Una línea JSON por mensaje; lo grande va en archivos de la carpeta del trabajo (§6.5). Reglas:
+- El trabajador recibe una **copia** de la receta y solo escribe en su carpeta de trabajo: nunca ve el `.pfform`.
+- Un trabajo a la vez. Pasado su tiempo, cancelado o caído, se mata el proceso entero y el siguiente trabajo arranca
+  otro; quien llamó recibe un `EngineError` con `code`, nunca una espera sin fin.
+- En Windows va en un «job» del sistema: muere con PhootFlow (aunque PhootFlow se cierre de golpe) y no pasa de `mb`.
+"""
+from __future__ import annotations
+
+import collections
+import itertools
+import json
+import os
+import queue
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+
+ENV = "PHOOTFLOW_OCCT"
+START_SECONDS = 30.0
+SECONDS, MB = 60.0, 4000
+CODES = {
+    "missing": "El motor de sólidos no está instalado.",
+    "start": "El motor de sólidos no ha podido arrancar.",
+    "crashed": "El motor de sólidos se ha cerrado a mitad del trabajo. Tu documento está intacto: vuelve a intentarlo.",
+    "timeout": "El motor de sólidos ha tardado demasiado y se ha parado. Tu documento está intacto.",
+    "cancelled": "Cancelado.",
+    "failed": "El motor de sólidos no ha podido hacerlo.",
+}
+
+
+class EngineError(RuntimeError):
+    def __init__(self, code: str, detail: str = ""):
+        super().__init__(CODES.get(code, code) + (f" ({detail})" if detail else ""))
+        self.code, self.detail = code, detail
+
+
+def find() -> str | None:
+    """Carpeta de paquetes con OCCT, o None."""
+    for d in (os.environ.get(ENV), os.path.join(os.environ.get("APPDATA") or "", "PhootFlow", "motores", "occt")):
+        if d and os.path.isdir(os.path.join(d, "OCP")):
+            return d
+    return None
+
+
+# ---------------------------------------------------------------------------------------------- «job» de Windows
+def _job_object(pid_handle: int, mb: int):
+    """Mete el proceso en un job que lo mata al cerrarse y le pone techo de memoria. None si no se puede."""
+    if os.name != "nt":
+        return None
+    import ctypes
+    from ctypes import wintypes as W
+
+    class Basic(ctypes.Structure):
+        _fields_ = [("a", ctypes.c_int64), ("b", ctypes.c_int64), ("flags", W.DWORD), ("mi", ctypes.c_size_t),
+                    ("ma", ctypes.c_size_t), ("n", W.DWORD), ("aff", ctypes.c_size_t), ("pri", W.DWORD),
+                    ("sch", W.DWORD)]
+
+    class Ext(ctypes.Structure):
+        _fields_ = [("basic", Basic), ("io", ctypes.c_uint64 * 6), ("proc_mem", ctypes.c_size_t),
+                    ("job_mem", ctypes.c_size_t), ("p1", ctypes.c_size_t), ("p2", ctypes.c_size_t)]
+
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    k.CreateJobObjectW.restype = W.HANDLE
+    k.CreateJobObjectW.argtypes = [ctypes.c_void_p, W.LPCWSTR]
+    k.SetInformationJobObject.argtypes = [W.HANDLE, ctypes.c_int, ctypes.c_void_p, W.DWORD]
+    k.AssignProcessToJobObject.argtypes = [W.HANDLE, W.HANDLE]
+    k.TerminateJobObject.argtypes = [W.HANDLE, W.UINT]
+    k.CloseHandle.argtypes = [W.HANDLE]
+    h = k.CreateJobObjectW(None, None)
+    if not h:
+        return None
+    info = Ext()
+    info.basic.flags = 0x2000 | 0x200                  # KILL_ON_JOB_CLOSE | JOB_MEMORY
+    info.job_mem = int(mb) * 1024 * 1024
+    if (not k.SetInformationJobObject(h, 9, ctypes.byref(info), ctypes.sizeof(info))
+            or not k.AssignProcessToJobObject(h, pid_handle)):
+        k.CloseHandle(h)
+        return None
+    return k, h
+
+
+# ---------------------------------------------------------------------------------------------- motor
+class Engine:
+    def __init__(self, packages: str | None = None, seconds: float = SECONDS, mb: int = MB, test: bool = False):
+        self.packages, self.seconds, self.mb, self.test = packages or find(), seconds, mb, test
+        self.info: dict = {}
+        self.start_ms = 0
+        self.starts = 0
+        self.log: collections.deque[str] = collections.deque(maxlen=200)
+        self._p: subprocess.Popen | None = None
+        self._job = None
+        self._out: queue.Queue = queue.Queue()
+        self._ids = itertools.count(1)
+        self._lock = threading.RLock()
+        self._work = ""
+
+    # --- vida del proceso
+    @property
+    def running(self) -> bool:
+        return self._p is not None and self._p.poll() is None
+
+    @property
+    def pid(self) -> int | None:
+        return self._p.pid if self.running else None
+
+    @property
+    def work_dir(self) -> str:
+        if not self._work or not os.path.isdir(self._work):
+            self._work = tempfile.mkdtemp(prefix="pf_forms_")
+        return self._work
+
+    def start(self) -> dict:
+        """Lo arranca si no está en marcha; devuelve lo que dice de sí mismo."""
+        with self._lock:
+            if self.running:
+                return self.info
+            if not self.packages:
+                raise EngineError("missing")
+            self.kill()
+            t = time.perf_counter()
+            script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "occt_worker.py")
+            args = [sys.executable, "-I", "-u", "-X", "utf8", script, "--packages", self.packages]
+            env = {k: v for k, v in os.environ.items() if not k.upper().startswith("PYTHON")}
+            try:
+                p = subprocess.Popen(args + (["--test"] if self.test else []), stdin=subprocess.PIPE,
+                                     stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=self.work_dir, env=env,
+                                     encoding="utf-8", errors="replace",
+                                     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            except OSError as e:
+                raise EngineError("start", str(e)) from None
+            self._p, self._out = p, queue.Queue()
+            self._job = _job_object(int(p._handle), self.mb) if os.name == "nt" else None
+            threading.Thread(target=self._read, args=(p, self._out), daemon=True, name="forms-out").start()
+            threading.Thread(target=self._read_log, args=(p,), daemon=True, name="forms-log").start()
+            try:
+                msg = self._out.get(timeout=START_SECONDS)
+            except queue.Empty:
+                msg = None
+            if not msg or msg.get("event") != "ready":
+                detail = (msg or {}).get("message") or "".join(list(self.log)[-1:]).strip()
+                self.kill()
+                raise EngineError("start", detail)
+            self.start_ms = round((time.perf_counter() - t) * 1000)
+            self.starts += 1
+            self.info = msg
+            return msg
+
+    @staticmethod
+    def _read(p, out) -> None:
+        with p.stdout:
+            for line in p.stdout:
+                try:
+                    msg = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(msg, dict):
+                    out.put(msg)
+        out.put(None)                                  # se ha cerrado
+
+    def _read_log(self, p) -> None:
+        with p.stderr:
+            for line in p.stderr:
+                self.log.append(line)
+
+    def kill(self) -> None:
+        """Para el proceso y todos sus hijos ya. No falla nunca."""
+        p, job, self._p, self._job = self._p, self._job, None, None
+        if job:
+            k, h = job
+            k.TerminateJobObject(h, 1)
+            k.CloseHandle(h)
+        if p:
+            try:
+                p.kill()
+            except OSError:
+                pass
+            try:
+                p.wait(5)
+            except subprocess.TimeoutExpired:
+                pass
+            try:
+                p.stdin.close()
+            except OSError:
+                pass
+
+    def close(self) -> None:
+        self.kill()
+        if self._work:
+            shutil.rmtree(self._work, ignore_errors=True)
+            self._work = ""
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.close()
+
+    # --- trabajos
+    def call(self, op: str, data: dict | None = None, seconds: float | None = None, progress=None,
+             cancel: threading.Event | None = None) -> dict:
+        """Hace `op` y devuelve su resultado. `progress(valor, texto)`; `cancel` = un `Event` (el de `ai_core.jobs.Job`)."""
+        with self._lock:
+            self.start()
+            n = next(self._ids)
+            job = os.path.join(self.work_dir, f"{n}")
+            os.makedirs(job, exist_ok=True)
+            with open(os.path.join(job, "in.json"), "w", encoding="utf-8") as f:
+                json.dump(data or {}, f, ensure_ascii=False)
+            end = time.monotonic() + (seconds or self.seconds)
+            try:
+                self._p.stdin.write(json.dumps({"id": n, "op": op, "dir": job}) + "\n")
+                self._p.stdin.flush()
+            except (OSError, ValueError):
+                self.kill()
+                raise EngineError("crashed") from None
+            while True:
+                if cancel is not None and cancel.is_set():
+                    self.kill()
+                    raise EngineError("cancelled")
+                left = end - time.monotonic()
+                if left <= 0:
+                    self.kill()
+                    raise EngineError("timeout")
+                try:
+                    msg = self._out.get(timeout=min(left, 0.05 if cancel is not None else left))
+                except queue.Empty:
+                    continue
+                if msg is None:
+                    code = self._p.poll() if self._p else None
+                    self.kill()
+                    raise EngineError("crashed", "" if code is None else f"código {code}")
+                if msg.get("id") != n:
+                    continue
+                if msg.get("event") == "progress":
+                    if progress:
+                        progress(float(msg.get("value") or 0), str(msg.get("text") or ""))
+                elif msg.get("event") == "failed":
+                    raise EngineError("failed", str(msg.get("message") or ""))
+                elif msg.get("event") == "done":
+                    with open(os.path.join(job, "out.json"), encoding="utf-8") as f:
+                        out = json.load(f)
+                    out["dir"] = job
+                    self._trim(n)
+                    return out
+
+    def _trim(self, n: int, keep: int = 3) -> None:
+        """Solo quedan las carpetas de los últimos trabajos."""
+        for d in os.listdir(self.work_dir):
+            if d.isdigit() and int(d) <= n - keep:
+                shutil.rmtree(os.path.join(self.work_dir, d), ignore_errors=True)

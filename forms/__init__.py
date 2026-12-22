@@ -1,0 +1,9 @@
+"""FORMS — sólidos exactos (prueba de concepto del §9.1 de `docs/PHOOTFLOW_3D_FORMS_SCULPT_RENDER.md`; sin Qt ni entorno).
+
+- `engine`: el motor de sólidos (OCCT) en un **proceso aparte** (D-184): si se cae, se cuelga o se mata, PhootFlow
+  sigue y el documento, que nunca sale de aquí, no se toca.
+- `occt_worker`: ese proceso. Es lo único que importa OCCT.
+
+El motor no viene con PhootFlow ni está en `requirements.txt`: se busca en `PHOOTFLOW_OCCT` y en
+`%APPDATA%\\PhootFlow\\motores\\occt` (`engine.find`). Sin él, FORMS lo dice y las pruebas que lo necesitan se saltan.
+"""
