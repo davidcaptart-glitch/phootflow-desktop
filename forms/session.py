@@ -54,6 +54,15 @@ class Session:
             self.shown = r
         return r
 
+    def trial(self, fn) -> dict:
+        """Lo que saldría con `fn(pieza)`, sin cambiar nada. `fn` devuelve la operación que se prueba."""
+        part = copy.deepcopy(self.part)
+        fid = fn(part)
+        r = self.engine.call("rebuild", {**D.plan(part, common=self.doc["params"], files=self.files), "topology": True, "mesh": self.mesh,
+                                         "simple": True, "ghost": fid})
+        r["trial"] = fid
+        return r
+
     def change(self, name: str, fn) -> dict | None:
         """`fn(pieza)` la cambia en un paso que se deshace y se rehace el sólido. Si `fn` falla, no ha pasado nada."""
         new = copy.deepcopy(self.doc)

@@ -28,6 +28,7 @@ AXIS = (QColor("#E5484D"), QColor("#52B65B"), QColor("#4C86EE"))        # X, Y y
 DRAW = ("line", "rect", "circle", "arc", "polygon", "slot")
 ON_FACE = ("slot", "hole")                    # solo en una cara de la pieza
 EDGE = ("fillet", "chamfer")
+MIX = ("union", "subtract", "intersect")
 NEAR = 10                                     # px a los que se coge una arista o un punto
 TO = np.linalg.inv(G.ZUP)[:3, :3]
 UP = G.ZUP[:3, :3]
@@ -57,6 +58,8 @@ class FormsViewer(SceneViewer):
         self.sides = 6
         self.ready = True                     # False = sin motor: solo se mira
         self.edges: list[int] = []            # aristas elegidas
+        self.role_at: dict[str, np.ndarray] = {}      # dónde está cada cuerpo
+        self.roles: dict[str, str] = {}       # al combinar: {cuerpo: «piece» | «tool»}
         self.marked: set[str] = set()         # croquis elegidos en el árbol
         self.where_bad: list = []             # puntos de los fallos
         self.draft: DR.Draft | None = None
@@ -83,6 +86,9 @@ class FormsViewer(SceneViewer):
         for k, (pos, nrm, tri) in (G.refs(r) if r else {}).items():
             mat = SC.add_material(sc, SC.material(color="#7E93B5", opacity=0.35, alpha="blend"))
             SC.add_object(sc, SC.prim(pos, tri, nrm, mat=mat), "Referencia", G.ZUP, oid=f"ref-{k}")
+        for k, (pos, nrm, tri) in (G.refs(r, "ghosts") if r else {}).items():
+            mat = SC.add_material(sc, SC.material(color=T.WARN, opacity=0.28, alpha="blend"))
+            SC.add_object(sc, SC.prim(pos, tri, nrm, mat=mat), "Herramienta", G.ZUP, oid=f"ghost-{k}")
         self.nodes, self.faces = [], []
         self.set_scene(sc, refit)
         self._sel_dirty = True
@@ -153,9 +159,17 @@ class FormsViewer(SceneViewer):
     def face_at(self, x, y) -> tuple[int, np.ndarray] | None:
         """(nº de cara, punto en la pieza)"""
         hit = self.pick(x, y) if self.shown else None
-        if not hit or str(hit["node"]).startswith("ref-") or hit["node"] == "previa":
+        if not hit or str(hit["node"]).startswith(("ref-", "ghost-")) or hit["node"] == "previa":
             return None
         return hit["face"], TO @ hit["point"]
+
+    def body_at(self, x, y) -> str:
+        """El cuerpo que se toca, también una herramienta de la prueba, o «»."""
+        hit = self.pick(x, y) if self.shown else None
+        if hit and str(hit["node"]).startswith("ghost-"):
+            return hit["node"].removeprefix("ghost-")
+        got = self.face_at(x, y)
+        return self.shown.faces[got[0]]["body"] if got else ""
 
     def region_at(self, x, y) -> dict | None:
         """El contorno cerrado de un croquis sin usar que hay bajo el cursor, si no lo tapa la pieza."""
@@ -450,6 +464,11 @@ class FormsViewer(SceneViewer):
     def _click(self, x: float, y: float, add: bool) -> None:
         """Un clic que no dibuja: elegir caras, aristas o un contorno."""
         w = self.work
+        if w in MIX:
+            k = self.body_at(x, y)
+            if k:
+                self.did.emit("body", {"body": k})
+            return
         if w == "revolve":
             reg = self.region_at(x, y)
             if reg:
@@ -614,6 +633,7 @@ class FormsViewer(SceneViewer):
             for q in s["points"]:
                 dot(self._lift(s["frame"], [q])[0], ACCENT, 3.0)
         self._over_threads(p, cam, w, h)
+        self._over_roles(p, cam, w, h, line)
         # aristas elegidas y lo que hay bajo el cursor
         for k in self.edges:
             line(self.shown.lines[k], ACCENT, 3.4)
@@ -632,6 +652,18 @@ class FormsViewer(SceneViewer):
         self._over_draft(p, cam, w, h, line, dot)
         for at in self.where_bad:
             dot(at, T.DANGER, 5.0)
+
+    def _over_roles(self, p, cam, w, h, line) -> None:
+        """Al combinar: cuál es la pieza y cuál la herramienta, con su color y su nombre."""
+        if not self.roles or not self.shown:
+            return
+        look = {"piece": (ACCENT, "Pieza"), "tool": (T.WARN, "Herramienta")}
+        for e, ln in zip(self.shown.edges, self.shown.lines):
+            if e.get("body") in self.roles:
+                line(ln, look[self.roles[e["body"]]][0], 1.8)
+        for k, role in self.roles.items():
+            if k in self.role_at:
+                self._tag(p, cam, w, h, self.role_at[k], look[role][1], look[role][0])
 
     def _over_threads(self, p, cam, w, h) -> None:
         """El nombre de cada rosca, una vez por operación (su halo lo pinta la escena: `forms.halo`)."""

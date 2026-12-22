@@ -15,10 +15,12 @@ import os
 import sys
 import threading
 
+import numpy as np
 from PySide6.QtCore import QObject, QTimer, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QApplication, QColorDialog, QFileDialog, QInputDialog, QMessageBox, QWidget
 
+import forms_combine_card as CC
 import forms_prefs as FPR
 import history.live as HL
 import settings_link as SL
@@ -42,7 +44,7 @@ START = {"polygon.sides": "6", "hole.d": "6", "hole.depth": "", "slot.w": "8", "
          "revolve.axis": "Y", "revolve.op": "add", "fillet.r": "2", "chamfer.d": "1", "shell.t": "2", "linear.dir": "X",
          "linear.step": "20", "linear.count": "3", "linear.dir2": "", "linear.step2": "20", "linear.count2": "2",
          "circular.axis": "Z", "circular.count": "6", "circular.angle": "360", "mirror.plane": "YZ", "mirror.offset": "0",
-         "what": "op"}
+         "what": "op", "push.op": "auto"}
 
 
 class _Bg(QObject):
@@ -92,6 +94,8 @@ class FormsView(QWidget):
         self.cancel = threading.Event()
         self.opts = dict(START)
         self.hole = {"thread": None, "head": None}               # rosca y cabeza del próximo agujero
+        self.mix = CC.fresh()                                # lo que se va a combinar
+        self.trial: dict | None = None                       # lo que saldría, sin haber cambiado nada
         self.sel = ""                                        # la operación elegida en el árbol
         self.tool = "select"
         self.fresh, self._last = True, None
@@ -256,7 +260,17 @@ class FormsView(QWidget):
             self.sel = ""
         first = self.v.shown is None and not self.v.sketches
         self.v.color = self.part.get("color") or D.COLOR
-        self.v.show_result(self.s.shown, self._sketches(), refit or first)
+        if self.trial and self.trial["doc"] is not self.s.doc:      # la receta ha cambiado por debajo: se vuelve a probar
+            have = D.alive(self.part)
+            self.mix = {**self.mix, "target": self.mix["target"] if self.mix["target"] in have else "", "tools": [k for k in self.mix["tools"] if k in have]}
+            self.trial = None
+            QTimer.singleShot(0, self, self.preview)
+        now = self.trial if self.trial and not self.trial_bad() else self.s.shown
+        self.v.roles = {self.mix["target"]: "piece", **{k: "tool" for k in self.mix["tools"]}} if self.tool in CC.TOOLS else {}
+        if now is self.trial and self.tool == "union":       # la herramienta ya se ve: es parte del resultado
+            now = {**now, "ghosts": {}}
+        self.v.role_at = {b["id"]: (np.array(b["bbox"][0]) + b["bbox"][1]) / 2 for b in (self.s.shown or {}).get("bodies") or []}
+        self.v.show_result(now, self._sketches(), refit or first)
         self.v.where_bad = [f["where"] for f in self.s.failed if f.get("where")]
         self.v.mark(self.sel)
         self.changed.emit()
@@ -336,10 +350,65 @@ class FormsView(QWidget):
         if tool == "hole" and (self.feature() or {}).get("type") == "hole":
             self.sel = ""                                      # la tarjeta es la del próximo, no la del que estaba elegido
             self.v.mark("")
-        self.tool = tool
+        was, self.tool = self.tool, tool
+        picked = [] if self.sel else list(dict.fromkeys(f["body"] for f in self.v.chosen_faces()))      # tocados a mano, no los del árbol
+        if tool in CC.TOOLS:
+            self.sel = ""
+        if tool in CC.TOOLS and was not in CC.TOOLS:
+            have = D.alive(self.part)
+            self.mix = CC.fresh()
+            for k in have if len(have) == 2 else picked:       # con dos está claro cuáles son; al revés, con ⇄
+                self.mix = CC.pressed(self.mix, k)
         self.v.set_work(tool)
+        if tool in CC.TOOLS:
+            self.preview()
+        elif was in CC.TOOLS:
+            self.mix, self.trial = CC.fresh(), None
+            self._show()
         self.v.setFocus()
         self.toolChanged.emit(tool)
+
+    def use_mix(self, op: str, m: dict) -> None:
+        self.mix = m
+        self.preview()
+
+    def preview(self) -> None:
+        """Prueba la combinación elegida y la enseña; la receta no cambia hasta «Aplicar»."""
+        op, m = self.tool, self.mix
+        if op not in CC.TOOLS:
+            return
+        if self.busy:                                        # al acabar lo de ahora
+            QTimer.singleShot(100, self, self.preview)
+            return
+        if self.trial and self.trial["asked"] == (op, m):
+            return
+        self.trial = None
+        if not (m["target"] and m["tools"]):
+            self._show()
+            return
+
+        def end(r, err):
+            if (self.tool, self.mix) != (op, m):               # ha cambiado mientras tanto
+                self.preview()
+                return
+            if r:
+                self.trial = {**r, "asked": (op, m), "doc": self.s.doc}
+            self._show()
+            if err:
+                self.ui.say(str(err))
+        self.work(lambda: self.s.trial(lambda p: D.add(p, "combine", op=op, **m)), end)
+
+    def trial_bad(self) -> str:
+        """Por qué no sale lo que se está probando, o «»."""
+        return next((f["message"] for f in self.trial["failed"] if f["feature"] == self.trial["trial"]), "") if self.trial else ""
+
+    def _combine(self, op: str) -> None:
+        m = copy.deepcopy(self.mix)
+        if not (m["target"] and m["tools"]):
+            raise ValueError("Elige antes la pieza y la herramienta")
+        if self.trial_bad():
+            raise ValueError(self.trial_bad())
+        self.change(D.COMBINE[op], lambda p: D.add(p, "combine", op=op, **m), then=lambda: self.set_tool("select"))
 
     def value(self, key: str):
         """Lo escrito en la barra de contexto: un número, o una cuenta con los parámetros. `ValueError` si no vale."""
@@ -372,7 +441,9 @@ class FormsView(QWidget):
         if kind == "push":
             self.change("Empujar", lambda p: G.push(p, d["face"], d["d"], common) and None)
         elif kind == "pull":
-            self.change("Empujar", lambda p: G.pull(p, d["sketch"], d["d"], d["pick"]))
+            self.change("Empujar", lambda p: G.pull(p, d["sketch"], d["d"], d["pick"], self.opts["push.op"] == "new"))
+        elif kind == "body":
+            self.use_mix(self.tool, CC.pressed(self.mix, d["body"]))
         elif kind == "rect":
             self.change("Rectángulo", lambda p: G.draw_rect(p, at, d["a"], d["b"]), then=self._now_push)
         elif kind == "circle":
@@ -446,7 +517,9 @@ class FormsView(QWidget):
 
     def _apply(self, t: str) -> None:
         faces, edges = self.v.chosen_faces(), self.v.chosen_edges()
-        if t in ("fillet", "chamfer"):
+        if t in CC.TOOLS:
+            self._combine(t)
+        elif t in ("fillet", "chamfer"):
             v = self.value("fillet.r" if t == "fillet" else "chamfer.d")
             if not edges:
                 raise ValueError("Toca antes las aristas")
@@ -468,6 +541,12 @@ class FormsView(QWidget):
             if f is None or f["type"] not in D.REPEATS:
                 raise ValueError("Elige en el árbol la operación que se repite (un agujero, una ranura…), o «Toda la pieza»")
             of = [self.sel]
+        have, which = D.alive(self.part), {}
+        if of == "body" and len(have) > 1:                   # varios cuerpos: el elegido en el árbol o el tocado
+            k = self.sel if self.sel in have else next((x["body"] for x in [*faces, *edges]), "")
+            if not k:
+                raise ValueError("Hay varios cuerpos: elige en el árbol el que se repite, o toca una cara suya")
+            which = {"body": k}
 
         def way(v):
             if v != "edge":
@@ -490,7 +569,7 @@ class FormsView(QWidget):
                     raise ValueError("Toca antes una cara plana")
                 pl = {"face": faces[0]["ref"]}
             d = {"plane": pl, "offset": self.value("mirror.offset")}
-        self.change(D.NAMES[t], lambda p: D.add(p, t, of=of, **d))
+        self.change(D.NAMES[t], lambda p: D.add(p, t, of=of, **which, **d))
 
     # ------------------------------------------------------------------ operaciones del árbol
     def select(self, fid: str) -> None:
@@ -564,7 +643,7 @@ class FormsView(QWidget):
     def op_name(self, fid: str) -> str:
         f = D.get(self.part, fid)
         same = [g["id"] for g in self.part["features"] if g["type"] == f["type"]]
-        return f.get("name") or f"{tr(D.NAMES[f['type']])} {same.index(fid) + 1}"
+        return f.get("name") or f"{tr(D.COMBINE.get(f.get('op'), '') or D.NAMES[f['type']])} {same.index(fid) + 1}"
 
     def set_param(self, name: str, text: str, old: str = "") -> bool:
         try:
@@ -679,7 +758,7 @@ class FormsView(QWidget):
             from export_visible import note_exports
             note_exports([path], self.path() if not self.fresh else "", "forms")
             text = tr("Guardado y vuelto a leer: el volumen coincide") + f" ({num(r['volume'] / 1000)} cm³)."
-            for t in r["threads"]:
+            for t in r["say"] + r["threads"]:
                 text += "\n\n" + t
             if r["warnings"]:
                 text += "\n\n" + tr("Se ha exportado sin esto, que tiene un fallo:") + "\n" + "\n".join(r["warnings"])

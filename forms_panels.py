@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QDialog, QDia
 
 import brand_icons as BI
 import fold_panel as FP
+import forms_combine_card as CC
 import forms_hole_card as HC
 import forms_prefs as FPR
 import render_icons as RI
@@ -41,8 +42,8 @@ GROUPS = (
     ("Volumen", (("push", "Empujar / tirar", "Tira de una cara o de un croquis y escribe cuánto", "P", 1),
                  ("offset", "Equidistancia", "", "F", 0), ("sweep", "Sígueme", "", "Shift+P", 0),
                  ("revolve", "Revolución", "Gira un croquis alrededor de un eje", "Shift+R", 1), ("loft", "Solevar", "", "", 0))),
-    ("Combinar y acabar", (("union", "Unir", "", "Ctrl+Shift+U", 0), ("subtract", "Restar", "", "Ctrl+Shift+R", 0),
-                           ("intersect", "Intersecar", "", "Ctrl+Shift+N", 0),
+    ("Combinar y acabar", (("union", "Unir", "Dos o más cuerpos en uno", "Ctrl+Shift+U", 1), ("subtract", "Restar", "Quita a la pieza lo que ocupa otro cuerpo", "Ctrl+Shift+R", 1),
+                           ("intersect", "Intersecar", "Deja solo lo que comparten dos cuerpos", "Ctrl+Shift+N", 1),
                            ("fillet", "Redondeo", "Toca las aristas, escribe el radio y pulsa Intro", "Shift+F", 1),
                            ("chamfer", "Chaflán", "Bisela aristas a 45°", "Shift+C", 1),
                            ("shell", "Vaciado", "Toca las caras que quedan abiertas y pulsa Intro", "", 1),
@@ -57,19 +58,20 @@ GROUPS = (
 )
 INFO = {k: (n, tip, key, ok) for _g, ts in GROUPS for k, n, tip, key, ok in ts} | {"select": ("Elegir", "Clic elige; arrastrar gira la vista", "V", 1)}
 TABS = (("draw", "Dibujar", "rect", ("line", "rect", "circle", "arc", "polygon")), ("volume", "Volumen", "push", ("push", "revolve")),
-        ("combine", "Combinar", "fillet", ("fillet", "chamfer", "shell", "hole", "slot", "linear", "circular", "mirror")), ("dims", "Cotas", "dim", ("dim",)))
+        ("combine", "Combinar", "fillet", (*CC.TOOLS, "fillet", "chamfer", "shell", "hole", "slot", "linear", "circular", "mirror")), ("dims", "Cotas", "dim", ("dim",)))
 WIDE_BAR = 1160                              # px del lienzo desde los que la barra de abajo lleva los rótulos enteros
 STYLES = (("tech", "Técnico"), ("shaded", "Sombreado"), ("wire", "Alambre"), ("xray", "Rayos X"))
 VIEW_BTNS = (("persp", "Perspectiva"), ("top", "Planta"), ("front", "Alzado"), ("left", "Perfil"), ("iso", "Iso"))
 AXES = (("X", "Eje X"), ("Y", "Eje Y"), ("Z", "Eje Z"))
-OPS = (("new", "Empieza la pieza"), ("add", "Suma"), ("cut", "Corta"))
+OPS = (("new", "Cuerpo aparte"), ("add", "Suma"), ("cut", "Corta"))
 # barra de contexto: (clave, rótulo, opciones o None si se escribe, unidad)
 OPTIONS = {
+    "push": (("push.op", "Un croquis", (("auto", "Suma o corta"), ("new", "Cuerpo aparte")), ""),),
     "polygon": (("polygon.sides", "Lados", None, ""),),
     "hole": (("hole.d", "Diámetro", None, "mm"), ("hole.depth", "Fondo", None, "pasante")),
     "slot": (("slot.w", "Ancho", None, "mm"), ("slot.depth", "Fondo", None, "pasante")),
     "revolve": (("revolve.axis", "Eje", (("Y", "Vertical del croquis"), ("X", "Horizontal del croquis"), ("line", "Su línea suelta")), ""),
-                ("revolve.angle", "Ángulo", None, "°"), ("revolve.op", "", (("add", "Suma"), ("cut", "Corta")), "")),
+                ("revolve.angle", "Ángulo", None, "°"), ("revolve.op", "", (("add", "Suma"), ("cut", "Corta"), ("new", "Cuerpo aparte")), "")),
     "fillet": (("fillet.r", "Radio", None, "mm"),), "chamfer": (("chamfer.d", "Chaflán", None, "mm"),),
     "shell": (("shell.t", "Pared", None, "mm"),),
     "linear": (("what", "", (("op", "La operación elegida"), ("body", "Toda la pieza")), ""),
@@ -82,8 +84,8 @@ OPTIONS = {
                ("mirror.plane", "Plano", (("YZ", "Izquierda y derecha"), ("XZ", "Delante y detrás"), ("XY", "Arriba y abajo"), ("face", "La cara elegida")), ""),
                ("mirror.offset", "a", None, "mm")),
 }
-APPLY = ("fillet", "chamfer", "shell", "linear", "circular", "mirror")
-HINT = {"select": "Clic elige una cara o una arista", "push": "Toca una cara o un croquis y tira", "line": "Escribe el largo mientras dibujas",
+APPLY = (*CC.TOOLS, "fillet", "chamfer", "shell", "linear", "circular", "mirror")
+HINT = {**{k: "Toca la pieza y luego la herramienta" for k in CC.TOOLS}, "select": "Clic elige una cara o una arista", "push": "Toca una cara o un croquis y tira", "line": "Escribe el largo mientras dibujas",
         "rect": "Toca una cara o el suelo; escribe 60 × 40", "circle": "Escribe el radio mientras dibujas", "arc": "Inicio, final y por dónde pasa",
         "revolve": "Toca el croquis", "hole": "Toca la cara donde va", "slot": "Marca de punta a punta", "fillet": "Toca las aristas",
         "chamfer": "Toca las aristas", "shell": "Toca las caras abiertas", "dim": "Toca dos puntos"}
@@ -171,6 +173,11 @@ def written(v) -> str:
     return v if isinstance(v, str) else (f"{v:.4f}".rstrip("0").rstrip(".") or "0").replace(".", ",")
 
 
+def num_cm3(mm3: float) -> str:
+    from forms_view import num
+    return f"{num(mm3 / 1000)} cm³"
+
+
 def build(view) -> "Ui":
     return Ui(view)
 
@@ -206,7 +213,7 @@ class BodyDialog(QDialog):
         lay.addWidget(self.list, 1)
         row = QHBoxLayout()
         self.op = QComboBox()
-        for k, t in ((("add", "Se suma a la pieza"), ("cut", "Se resta de la pieza")) if has_body else (("new", "Empieza la pieza"),)):
+        for k, t in ((("add", "Se suma a la pieza"), ("cut", "Se resta de la pieza"), ("new", "Queda como un cuerpo aparte")) if has_body else (("new", "Empieza la pieza"),)):
             self.op.addItem(tr(t), k)
         self.ref = QCheckBox(tr("Solo como referencia: se ve, pero no es parte de la pieza"))
         row.addWidget(self.op)
@@ -463,7 +470,7 @@ class Ui(QObject):
         for k, _t, _f, every in TABS:
             put(self.tabs[k], tool in every)
         self.options()
-        if "hole" in (tool, getattr(self, "_was_tool", "")):      # la tarjeta del próximo agujero viene y se va con la herramienta
+        if {"hole", *CC.TOOLS} & {tool, getattr(self, "_was_tool", "")}:      # la tarjeta del próximo agujero viene y se va con la herramienta
             self._fill_props()
         self._was_tool = tool
         self.empty_show()
@@ -849,7 +856,8 @@ class Ui(QObject):
         t.clear()
         root = QTreeWidgetItem([v.part["name"], ""])
         body = (v.s.shown or {}).get("body")
-        root.setText(1, tr("sólido") if body and body["solids"] == 1 else f"{body['solids']} {tr('sólidos')}" if body else "")
+        n = len((v.s.shown or {}).get("bodies") or [])
+        root.setText(1, f"{n} {tr('cuerpos')}" if n > 1 else tr("sólido") if body and body["solids"] == 1 else f"{body['solids']} {tr('sólidos')}" if body else "")
         root.setIcon(0, RI.icon("cube", ACCENT, 18))
         root.setTextAlignment(1, Qt.AlignRight | Qt.AlignVCenter)
         root.setData(0, Qt.UserRole, "")
@@ -882,7 +890,7 @@ class Ui(QObject):
         if f["type"] == "sketch":
             kinds = {e["type"] for e in f["sketch"]["entities"] if not e.get("construction")} - {"point"}
             return "circle" if kinds == {"circle"} else "vector" if f.get("source") else "rect"
-        return {"extrude": "push", "import": "cube"}.get(f["type"], f["type"])
+        return {"extrude": "push", "import": "cube", "combine": f.get("op")}.get(f["type"], f["type"])
 
     def worth(self, v) -> str:
         """Lo que vale ahora una medida, aunque sea una cuenta."""
@@ -902,6 +910,9 @@ class Ui(QObject):
             return tr("en una cara") if isinstance(on, dict) else tr({"XY": "en el suelo", "XZ": "de frente", "YZ": "de lado"}[on or "XY"])
         if t == "import":
             return tr("referencia") if f.get("ref") else ""
+        if t == "combine":
+            have = [k for k in (f["target"], *f["tools"]) if any(g["id"] == k for g in self.v.part["features"])]
+            return {"union": " + ", "subtract": " − ", "intersect": " ∩ "}[f["op"]].join(self.v.op_name(k) for k in have) if len(have) < 3 else f"{len(have)} {tr('cuerpos')}"
         key = {"extrude": "distance", "push": "distance", "chamfer": "distance", "fillet": "radius", "shell": "thickness", "hole": "diameter",
                "slot": "width", "revolve": "angle"}.get(t)
         if t == "extrude" and f.get("through"):
@@ -988,6 +999,9 @@ class Ui(QObject):
         if self.v.tool == "hole" and self.v.has_engine and (f is None or f["type"] != "hole"):
             self.p_lay.addWidget(label("EL PRÓXIMO AGUJERO", "fmLbl"))
             HC.fill(self, self.v.next_hole(), self.v.use_hole)
+        elif self.v.tool in CC.TOOLS and self.v.has_engine and f is None:
+            self.p_lay.addWidget(label(D.COMBINE[self.v.tool].upper(), "fmLbl"))
+            CC.fill(self, self.v.tool, self.v.mix, D.alive(self.v.part), self.v.use_mix, True)
         elif f is None:
             self._part_props()
         else:
@@ -1005,6 +1019,9 @@ class Ui(QObject):
             self.p_lay.addWidget(label("PIEZA", "fmLbl"))
             self._row("Medidas", label(" × ".join(num(b - a) for a, b in zip(lo, hi)) + " mm"))
             self._row("Volumen", label(f"{num(body['volume'] / 1000)} cm³"))
+            many = v.s.shown.get("bodies") or []
+            for b in many if len(many) > 1 else ():
+                self._row(v.op_name(b["id"]), label(num_cm3(b["volume"])))
             if v.s.shown.get("simple"):
                 self.p_lay.addWidget(label("Cuenta con el agujero simplificado: la hélice de las roscas modeladas se resta al exportar."))
             elif any(m["make"] == "model" for m in v.s.shown.get("threads") or []):
@@ -1078,6 +1095,22 @@ class Ui(QObject):
                 self._field(f"pt:{fixed[0]}:{k}", f"{'Centro' if round_ else 'Inicio'} {ax}", ents[fixed[0]]["p"][k])
         self.p_lay.addWidget(label("Se apoya en una cara y la sigue si cambia." if isinstance(f.get("plane"), dict) else "Dibujado en un plano fijo."))
 
+    def _f_combine(self, f: dict) -> None:
+        fid = f["id"]
+
+        def use(op, m):
+            self.v.change("Cambiar la combinación", lambda p: D.get(p, fid).update(op=op, **m))
+        m = {**CC.fresh(), **{k: f[k] for k in ("target", "tools", "keep", "pieces") if k in f}}
+        CC.fill(self, f["op"], m, D.alive(self.v.part, fid), use)
+        if any(x["make"] == "model" and x["body"] == f["target"] for x in (self.v.s.shown or {}).get("threads") or []):
+            self.p_lay.addWidget(label("Se calcula con el agujero simplificado: la hélice de las roscas modeladas se hace al final, con su mano."))
+
+    def _body_of(self, f: dict) -> None:
+        """Sumar o cortar sin apoyarse en una cara: en cuál de los cuerpos."""
+        have = D.alive(self.v.part, f["id"])
+        if f.get("op") in ("add", "cut") and len(have) > 1 and not isinstance(D.get(self.v.part, f["sketch"]).get("plane"), dict):
+            self._choice("body", "En el cuerpo", f.get("body") or have[0], [(k, self.v.op_name(k)) for k in have])
+
     def _threads_last(self, f: dict) -> None:
         """Al sumar o cortar: con qué agujero se hace la cuenta."""
         if f.get("op") in ("add", "cut") and any((g.get("thread") or {}).get("make") == "model" for g in self.v.part["features"]):
@@ -1087,6 +1120,7 @@ class Ui(QObject):
         if not f.get("through"):
             self._field("distance", "Distancia", f["distance"])
         self._choice("op", "Qué hace", f.get("op", "new"), OPS)
+        self._body_of(f)
         if f.get("op") == "cut":
             fid, c = f["id"], QCheckBox(tr("Atraviesa toda la pieza"))
             c.setChecked(bool(f.get("through")))
@@ -1117,6 +1151,7 @@ class Ui(QObject):
     def _f_revolve(self, f: dict) -> None:
         self._field("angle", "Ángulo", f.get("angle", 360), "°")
         self._choice("op", "Qué hace", f.get("op", "new"), OPS)
+        self._body_of(f)
         self._threads_last(f)
 
     def _of(self, f: dict) -> None:

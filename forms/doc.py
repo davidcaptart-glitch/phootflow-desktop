@@ -150,6 +150,15 @@ def bodies(part: dict) -> list[str]:
     return [f["id"] for i, f in enumerate(fs) if not i or f.get("op", "new") == "new"]
 
 
+def alive(part: dict, before: str = "") -> list[str]:
+    """Los cuerpos que quedan justo antes de la operación `before` (o al final): los que no ha gastado ninguna combinación."""
+    out = bodies(part)
+    ids = [f["id"] for f in part["features"]]
+    upto = ids.index(before) if before in ids else len(ids)
+    gone = {t for f in part["features"][:upto] if f["type"] == "combine" and not f.get("off") and not f.get("keep") for t in f.get("tools") or []}
+    return [k for k in out if ids.index(k) < upto and k not in gone]
+
+
 def uses(part: dict, fid: str) -> list[str]:
     """Las operaciones que se apoyan directamente en `fid`: su croquis, sus caras o lo que repiten."""
     def looks(x) -> bool:

@@ -28,7 +28,7 @@ class GestureError(ValueError):
 
 
 # ---------------------------------------------------------------------------------------------- caras de una malla
-def _mesh(folder: str, head: dict):
+def _read(folder: str, head: dict):
     """(puntos, normales, triángulos, cara de cada triángulo) de una malla del motor."""
     with open(os.path.join(folder, head["file"]), "rb") as f:
         raw = f.read()
@@ -45,9 +45,16 @@ def _mesh(folder: str, head: dict):
     return np.vstack(pos).astype(float), np.vstack(nrm).astype(float), np.vstack(tri), np.concatenate(face)
 
 
-def refs(result: dict) -> dict:
-    """{operación: (puntos, normales, triángulos)} de los cuerpos que solo se miran."""
-    return {k: _mesh(result["dir"], h)[:3] for k, h in (result.get("refs") or {}).items() if any(h["faces"])}
+def _mesh(folder: str, head: dict):
+    """La malla se lee una vez y se queda con su resultado: el motor solo guarda los archivos de sus últimas llamadas."""
+    if "read" not in head:
+        head["read"] = _read(folder, head)
+    return head["read"]
+
+
+def refs(result: dict, what: str = "refs") -> dict:
+    """{operación: (puntos, normales, triángulos)} de los cuerpos que solo se miran (`ghosts`: las herramientas de una prueba)."""
+    return {k: _mesh(result["dir"], h)[:3] for k, h in (result.get(what) or {}).items() if any(h["faces"])}
 
 
 class Shown:
@@ -330,13 +337,13 @@ def groove(doc: dict, face, a, b, width, depth=None) -> str:
     return D.add(doc, "slot", sketch=_on_face(doc, face, sk), width=width, depth=depth)
 
 
-def pull(doc: dict, sketch: str, d: float, pick: list | None = None) -> str:
-    """Tirar de un contorno dibujado: hacia fuera suma; hacia dentro corta."""
+def pull(doc: dict, sketch: str, d: float, pick: list | None = None, apart: bool = False) -> str:
+    """Tirar de un contorno dibujado: hacia fuera suma; hacia dentro corta. `apart` = empieza otro cuerpo."""
     if abs(d) < 1e-9:
         raise GestureError("No se ha movido")
     first = not D.has_body(doc)
     on_face = isinstance(D.get(doc, sketch).get("plane"), dict)
-    op = "new" if first else "cut" if d < 0 and on_face else "add"
+    op = "new" if first or apart else "cut" if d < 0 and on_face else "add"
     return D.add(doc, "extrude", sketch=sketch, op=op, distance=_tidy(d), **({"pick": list(pick)} if pick else {}))
 
 

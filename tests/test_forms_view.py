@@ -23,6 +23,7 @@ from forms import gestures as G
 from forms import holes as H
 from forms import store as ST
 from tests import forms_parts as P
+from tests.test_forms_combine import box, rod
 
 APP = QApplication.instance() or QApplication([])
 XY = G.frame_of("XY")
@@ -319,6 +320,109 @@ class Ventana(unittest.TestCase):
         w.set_tool("select")
         w.select("")
         self.assertNotIn("Fondo de rosca", w.ui.fields)          # sin la herramienta, vuelven las propiedades de la pieza
+
+    def bodies(self):
+        """El bloque de 60 × 40 × 20 y un cilindro aparte que lo atraviesa."""
+        w = self.w
+        w.change("Bloque", lambda p: box(p, 0, 0, 60, 40, 20), True)
+        self.idle()
+        w.change("Cilindro", lambda p: rod(p, "XY", 5, 40, (30, 20), -10), True)
+        self.idle()
+        return D.alive(w.part)
+
+    def test_combining_shows_it_first_and_changes_nothing_until_applied(self):
+        w = self.w
+        a, b = self.bodies()
+        doc, cyl = copy.deepcopy(w.s.doc), math.pi * 25
+        w.set_tool("subtract")
+        self.idle()
+        self.assertEqual((w.mix["target"], w.mix["tools"]), (a, [b]))                  # con dos cuerpos está claro
+        self.assertEqual(self.v.roles, {a: "piece", b: "tool"})
+        self.assertAlmostEqual(w.trial["body"]["volume"], 48000 - cyl * 20, places=4)
+        self.assertIn("46,43", w.ui.mix_say.text())
+        self.assertIn(f"ghost-{b}", {n["id"] for n in self.v.sc["nodes"]})             # la herramienta, translúcida
+        self.assertEqual(w.s.doc["parts"], doc["parts"])
+        for _ in range(3):                                                             # probar muchas veces no pierde la pieza
+            for op in ("union", "intersect", "subtract"):
+                w.set_tool(op)
+                self.idle()
+        w.set_tool("select")
+        self.idle()
+        self.assertEqual((w.s.doc["parts"], self.v.roles), (doc["parts"], {}))
+        self.assertAlmostEqual(self.vol, 48000 + cyl * 40, places=4)
+        w.set_tool("subtract")
+        self.idle()
+        w.apply()
+        self.idle()
+        self.assertEqual((w.tool, w.feature()["type"], w.ui.note(w.feature())), ("select", "combine", "Extrusión 1 − Extrusión 2"))
+        self.assertAlmostEqual(self.vol, 48000 - cyl * 20, places=4)
+        w.ui.mix_keep.click()                                                          # se edita en el árbol
+        self.idle()
+        self.assertEqual(len(w.s.shown["bodies"]), 2)
+        w.undo()
+        self.idle()
+        w.undo()
+        self.idle()
+        self.assertEqual(w.s.doc["parts"], doc["parts"])
+
+    def test_choosing_the_bodies_and_why_not(self):
+        w = self.w
+        a, b = self.bodies()
+        w.change("Lejos", lambda p: box(p, 100, 0, 10, 10, 10), True)
+        self.idle()
+        c = D.alive(w.part)[-1]
+        w.select("")
+        w.set_tool("union")
+        self.idle()
+        self.assertEqual(w.mix["target"], "")                                          # con tres hay que elegir
+        self.click((5, 5, 20))
+        self.click((105, 5, 10))
+        self.idle()
+        self.assertEqual((w.mix["target"], w.mix["tools"]), (a, [c]))
+        self.assertIn("No se tocan", w.ui.mix_say.text())
+        self.assertFalse(w.ui.mix_go.isEnabled())
+        n = len(w.part["features"])
+        w.apply()
+        self.idle()
+        self.assertEqual(len(w.part["features"]), n)                                   # no se añade un paso que falla
+        w.ui.mix_tools[c].click()
+        self.idle()
+        w.ui.mix_tools[b].click()
+        self.idle()
+        self.assertTrue(w.ui.mix_go.isEnabled())
+        self.assertEqual(w.trial_bad(), "")
+
+    def test_repeating_one_of_several_bodies(self):
+        w = self.w
+        a, b = self.bodies()
+        w.set_opt("what", "body")
+        w.set_opt("linear.step", "100")
+        n = len(w.part["features"])
+        w.select("")
+        w.set_tool("linear")
+        w.apply()
+        self.idle()
+        self.assertEqual(len(w.part["features"]), n)                                   # no se adivina cuál
+        w.select(b)
+        w.set_tool("linear")
+        w.apply()
+        self.idle()
+        self.assertFalse(w.s.shown["failed"])
+        v = {x["id"]: x["volume"] for x in w.s.shown["bodies"]}
+        self.assertAlmostEqual(v[a], 48000, places=4)
+        self.assertAlmostEqual(v[b], 3 * math.pi * 25 * 40, places=4)
+
+    def test_a_drawing_can_be_a_body_of_its_own(self):
+        w = self.w
+        w.change("Bloque", lambda p: box(p, 0, 0, 60, 40, 20), True)
+        self.idle()
+        w.set_opt("push.op", "new")
+        w.change("Dibujo", lambda p: G.draw_circle(p, w.s.shown["topology"]["faces"][5], (15, 20), 5))
+        self.idle()
+        sk = w.part["features"][-1]["id"]
+        w._did("pull", {"sketch": sk, "d": 10.0, "pick": None})
+        self.idle()
+        self.assertEqual(len(w.s.shown["bodies"]), 2)
 
     def test_how_threads_are_shown_changes_nothing_else(self):
         ini = QSettings(os.path.join(tempfile.mkdtemp(), "s.ini"), QSettings.IniFormat)
