@@ -26,7 +26,7 @@ class Group:
     people: list = field(default_factory=list)          # [{id, name, email}]
     comment: bool = False
     items: list = field(default_factory=list)            # ids de LIBRARY que sube `publish` a su carpeta
-    see: list = field(default_factory=list)              # [(qué, cuántos)]
+    see: list = field(default_factory=list)              # [(qué, cuántos, ids)]
     not_see: list = field(default_factory=list)          # [(qué, cuántos, por qué)]
 
 
@@ -63,14 +63,15 @@ def view(hub, ref: str) -> dict:
                            tr("el portal de Drive solo lleva imágenes")))
     for k, g in sorted(gs.items(), key=lambda kv: kv[1]["name"]):
         mine = [i for i in g["items"] if i in items and up[i]]
-        see: dict[str, int] = {}
+        see: dict[str, list] = {}
         for i in mine:
-            see[where(items[i])] = see.get(where(items[i]), 0) + 1
+            see.setdefault(where(items[i]), []).append(i)
         other = len({i for i in items if up[i]} - set(mine))
         not_see = ([(tr("Lo de otras áreas y equipos"), other, tr("fuera de su alcance"))] if other else []) + common_out
         out.append(Group(key=k, name=g["name"], role=g["role"],
                          people=[{"id": pid, **m} for pid, m in g["members"].items()], comment=g["comment"],
-                         items=list(mine), see=sorted(see.items(), key=lambda kv: -kv[1]), not_see=not_see))
+                         items=list(mine), see=[(w, len(ids), ids) for w, ids in sorted(see.items(), key=lambda kv: -len(kv[1]))],
+                         not_see=not_see))
     cfg = hub.config(ref)["portal"]
     drive = cfg.get("drive") or {}
     published = bool(drive.get("root"))
@@ -89,7 +90,17 @@ def view(hub, ref: str) -> dict:
     return {"title": plan["title"], "enabled": plan["enabled"], "published": published, "groups": out,
             "left_out": left, "changes": changes, "notes": plan.get("notes") or [], "notice": PT.SHARE_NOTICE,
             "limits": PT.LIMITS, "profile": cfg.get("profile") or "", "expires": plan.get("expires"),
-            "names": {i: items[i]["name"] for i in items}}
+            "names": {i: items[i]["name"] for i in items}, "types": {i: items[i]["type"] for i in items}}
+
+
+def count_text(v: dict, ids) -> str:
+    """«6 fotos», «1 foto» o «3 imágenes»: qué son, no solo cuántos (al portal de Drive solo van imágenes)."""
+    ids = list(ids)
+    n = len(ids)
+    photos = all(str(v["types"].get(i) or "").startswith("photo") for i in ids)
+    if photos:
+        return tr("1 foto") if n == 1 else tr("{n} fotos").format(n=n)
+    return tr("1 imagen") if n == 1 else tr("{n} imágenes").format(n=n)
 
 
 def as_person(v: dict, principal: str) -> Group | None:

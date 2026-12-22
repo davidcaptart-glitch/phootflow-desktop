@@ -6,7 +6,8 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import tests._qt_env  # noqa: E402,F401
-from PySide6.QtWidgets import QApplication  # noqa: E402
+from PySide6.QtCore import Qt  # noqa: E402
+from PySide6.QtWidgets import QApplication, QFrame, QWidget  # noqa: E402
 
 from tests.test_entity_hub_collab import PortalBase  # noqa: E402
 
@@ -37,7 +38,9 @@ class PortalViewTest(PortalBase):
         import collab_portal as CP
         v = CP.view(self.hub, self.ref)
         g = CP.as_person(v, self.marta["id"])
-        self.assertEqual(sum(n for _w, n in g.see), len(g.items))
+        self.assertEqual(sum(n for _w, n, _i in g.see), len(g.items))
+        self.assertEqual(sorted(i for _w, _n, ids in g.see for i in ids), sorted(g.items))
+        self.assertIn("foto", CP.count_text(v, g.items))
         self.assertTrue(any(why == "fuera de su alcance" for _w, _n, why in g.not_see))
         self.assertTrue(any("Se crean" in c for c in v["changes"]))
         self.assertIsNone(CP.as_person(v, "nadie"))
@@ -56,6 +59,36 @@ class PortalViewTest(PortalBase):
         w.publish()
         self.assertTrue(self.uploaded_to("marta@example.com"))
         self.assertIn("Publicado", w.last_note)
+
+    def test_nothing_is_cut_at_1440_and_1600(self):
+        """Ningún botón más estrecho que su texto, los papeles sin desplazarse a un lado y «Verá» se despliega."""
+        import collab_portal_ui as CPU
+        from PySide6.QtWidgets import QLabel, QPushButton, QScrollBar
+        self.coach("Ana", "Infantil B", "ana@example.com")
+        self.hub.add_member(self.ref, "Dirección", "direction", areas=["*"], email="dir@example.com")
+        for width in (1440 - 76 - 248, 1600 - 76 - 248):        # sin el carril ni la columna de LIBRARY
+            w = CPU.PortalView(self.hub, self.ref, drive_factory=lambda: self.drive)
+            w.resize(width, 820)
+            w.show()
+            APP.processEvents()
+            for b in w.findChildren(QPushButton):
+                if b.isVisible() and b.text():
+                    need = max(b.fontMetrics().horizontalAdvance(x) for x in b.text().split("\n"))
+                    self.assertGreaterEqual(b.width(), need, f"{width}: «{b.text()}»")
+            for lb in w.findChildren(QLabel):                    # los nombres de los papeles, enteros
+                if lb.objectName() == "ptName":
+                    self.assertTrue(lb.wordWrap() or lb.width() >= lb.fontMetrics().horizontalAdvance(lb.text()))
+            hs = [s for s in w.findChildren(QScrollBar) if s.orientation() == Qt.Horizontal and s.isVisible()]
+            self.assertEqual(hs, [], width)
+            cols = [c for c in w.findChildren(QFrame) if c.objectName() == "ptCol"]
+            self.assertGreaterEqual(len(cols), 3)
+            for c in cols:                                       # todo el papel a la vista: bajan de línea
+                self.assertLessEqual(c.geometry().right(), w.roles_body.width())
+            row = next(x for x in w.findChildren(QWidget) if hasattr(x, "lst"))
+            self.assertIn("fotos", row.btn.text())
+            row.btn.click()
+            self.assertTrue(row.lst.isVisible())
+            w.close()
 
     def test_see_as(self):
         import collab_portal_ui as CPU

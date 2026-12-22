@@ -22,6 +22,7 @@ import collab_ui as CU
 import settings_link as SL
 import share_ui as SHU
 import theme as T
+import ui as UI
 
 tr = SL.tr
 _lbl, _btn = SHU._lbl, SHU._btn
@@ -36,6 +37,9 @@ QLabel#ptName {{ color: {T.WHITE}; font-size: 14px; font-weight: 700; }}
 QLabel#ptSee {{ color: {T.OK}; font-size: 10.5px; font-weight: 700; letter-spacing: 1px; }}
 QLabel#ptNot {{ color: {T.WARN}; font-size: 10.5px; font-weight: 700; letter-spacing: 1px; }}
 QLabel#ptRow {{ color: {T.TEXT_STRONG}; font-size: 12.5px; }}
+QPushButton#ptOpen {{ border: 0; background: transparent; color: {T.TEXT_STRONG}; font-size: 12.5px; padding: 1px 0;
+    text-align: left; }}
+QPushButton#ptOpen:hover {{ color: {T.WHITE}; }}
 QLabel#ptN {{ color: {T.TEXT_SOFT}; font-size: 12px; font-weight: 600; }}
 QPushButton#ccLink {{ border: 0; background: transparent; color: {T.ACCENT_HOVER}; font-size: 12px; font-weight: 600;
     padding: 0; text-align: left; }}
@@ -83,22 +87,21 @@ class PortalView(QWidget):
         v.setContentsMargins(18, 20, 18, 16)
         v.setSpacing(8)
         v.addWidget(_lbl(tr("QUÉ CAMBIARÍA"), "shLbl"))
-        v.addWidget(_lbl(tr("Nada sale hasta que confirmes."), "shTitle"))
+        v.addWidget(_lbl(tr("Nada sale hasta que confirmes."), "shTitle", True))
         self.changes_box = QVBoxLayout()
         self.changes_box.setSpacing(6)
         v.addLayout(self.changes_box)
-        v.addStretch(1)
+        v.addSpacing(6)                         # los botones junto a lo que confirman (abajo los tapa la mascota)
         self.status_lb = _lbl("", "shMuted", True)
         v.addWidget(self.status_lb)
-        h = QHBoxLayout()
-        self.b_as = _btn(tr("Ver como…"))
+        self.b_as = _btn(tr("Ver como…"))         # uno debajo de otro: el texto entero, a cualquier ancho
         self.as_menu = QMenu(self.b_as)
         self.b_as.setMenu(self.as_menu)
-        h.addWidget(self.b_as)
+        v.addWidget(self.b_as)
         self.b_publish = _btn(tr("Publicar el portal"), "shPrimary")
         self.b_publish.clicked.connect(self.publish)
-        h.addWidget(self.b_publish, 1)
-        v.addLayout(h)
+        v.addWidget(self.b_publish)
+        v.addStretch(1)
         return f
 
     # -------------------------------------------------------------- datos
@@ -161,21 +164,19 @@ class PortalView(QWidget):
             self._paint_roles(v)
 
     def _paint_roles(self, v) -> None:
-        sc = QScrollArea()
+        sc = QScrollArea()                      # los papeles bajan de línea: nunca hay que desplazarse a un lado
         sc.setWidgetResizable(True)
-        sc.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
-        sc.setMinimumWidth(COL_W // 2)
+        sc.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        sc.setMinimumWidth(COL_W + 4)
         body = QWidget()
         body.setObjectName("ccBody")
-        row = QHBoxLayout(body)
-        row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(14)
+        row = UI.FlowLayout(body, 14)
         for g in self.v["groups"]:
-            row.addWidget(self._column(g), 0, Qt.AlignTop)
+            row.addWidget(self._column(g))
         if not self.v["groups"]:
             row.addWidget(_lbl(tr("Nadie entra todavía en el portal."), "shMuted"))
-        row.addStretch(1)
         sc.setWidget(body)
+        self.roles_body = body
         v.addWidget(sc, 1)
         prof = self.v["profile"] or tr("Media (la de siempre)")
         v.addWidget(_lbl(tr("Protección: {p} · copias reducidas con marca · {c}").format(
@@ -189,14 +190,14 @@ class PortalView(QWidget):
         v.setContentsMargins(14, 12, 14, 12)
         v.setSpacing(6)
         h = QHBoxLayout()
-        h.addWidget(_lbl(g.name, "ptName"), 1)
+        h.addWidget(_lbl(g.name, "ptName", True), 1)
         for p in g.people[:4]:
             h.addWidget(CU._avatar(p["name"]))
         v.addLayout(h)
         v.addWidget(_lbl(tr("Puede comentar") if g.comment else tr("Solo ver"), "shMuted"))
         v.addWidget(_lbl(tr("VERÁ"), "ptSee"))
-        for what, n in g.see:
-            v.addLayout(self._row(what, n))
+        for what, n, ids in g.see:
+            v.addWidget(self._see_row(what, ids))
         if not g.see:
             v.addWidget(_lbl(tr("Nada"), "shMuted"))
         v.addWidget(_lbl(tr("NO VERÁ"), "ptNot"))
@@ -210,6 +211,31 @@ class PortalView(QWidget):
         b.clicked.connect(lambda: self.on_edit() if self.on_edit else None)
         v.addWidget(b)
         return f
+
+    def _see_row(self, what: str, ids) -> QWidget:
+        """«Elegidos a mano · 6 fotos ▸»: clic = la lista de lo que verá."""
+        w = QWidget()
+        v = QVBoxLayout(w)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.setSpacing(2)
+        b = QPushButton(f"{what} · {CP.count_text(self.v, ids)}  ▸")
+        b.setObjectName("ptOpen")
+        b.setCursor(Qt.PointingHandCursor)
+        b.setToolTip(tr("Ver la lista"))
+        names = sorted(self.v["names"].get(i, i) for i in ids)
+        lst = _lbl("\n".join(names[:40]) + (tr("\n… y {n} más").format(n=len(names) - 40) if len(names) > 40 else ""),
+                   "shMuted", True)
+        lst.hide()
+
+        def toggle():
+            lst.setVisible(not lst.isVisible())
+            b.setText(b.text()[:-1] + ("▾" if lst.isVisible() else "▸"))
+        b.clicked.connect(toggle)
+        v.addWidget(b)
+        v.addWidget(lst)
+        w.lst = lst
+        w.btn = b
+        return w
 
     @staticmethod
     def _row(what: str, n: int, why: str = "") -> QHBoxLayout:
@@ -234,8 +260,8 @@ class PortalView(QWidget):
         if g is None:
             v.addStretch(1)
             return
-        v.addWidget(_lbl(tr("Verá {n} archivos, en copias reducidas con marca. {c}").format(
-            n=len(g.items), c=tr("Puede comentar.") if g.comment else tr("Solo ver.")), "shMuted", True))
+        v.addWidget(_lbl(tr("Verá {n}, en copias reducidas con marca. {c}").format(
+            n=CP.count_text(self.v, g.items), c=tr("Puede comentar.") if g.comment else tr("Solo ver.")), "shMuted", True))
         for what, n, why in g.not_see:
             v.addWidget(_lbl(tr("No verá: {w} ({n}) · {y}").format(w=what, n=n, y=why), "shMuted", True))
         v.addWidget(_lbl(tr("Así lo verá en su Drive («Compartido conmigo › {g}»). No puede pasar a otras carpetas.")
@@ -332,6 +358,10 @@ def open_in(screen, ref: str) -> PortalView:
     """Desde «Compartir portal» de LIBRARY: el portal en la pila de la pantalla, con «Volver» a la entidad."""
     view = PortalView(screen.hub, ref, on_back=lambda: _back(screen, view),
                       on_edit=lambda: _edit(screen, view, ref))
+    panel = getattr(getattr(screen, "scr", None), "panel", None)
+    if panel is not None:                       # «Archivo elegido» no sirve aquí: su sitio, para el portal
+        view.hid_panel = panel.isVisible()
+        panel.hide()
     screen.stack.addWidget(view)
     screen.stack.setCurrentWidget(view)
     return view
@@ -339,6 +369,9 @@ def open_in(screen, ref: str) -> PortalView:
 
 def _back(screen, view) -> None:
     screen.stack.removeWidget(view)
+    panel = getattr(getattr(screen, "scr", None), "panel", None)
+    if panel is not None and getattr(view, "hid_panel", False):
+        panel.show()
     view.deleteLater()
     board = getattr(screen, "board", None)
     if board is not None:
