@@ -1,0 +1,83 @@
+{
+  "id": "flow-pagina-de-capitulo",
+  "schema": 1,
+  "name": "Una página de capítulo",
+  "description": "Añade una página nueva con título, subtítulo y número de página, para abrir un capítulo.",
+  "inputs": "Un documento abierto en Flow.",
+  "result": "Una página nueva con título, subtítulo y número.",
+  "author": "PhootFlow",
+  "origin": "incluida",
+  "reviewed": true,
+  "version": 1,
+  "requires": {
+    "grants": [],
+    "min_version": ""
+  },
+  "created": 1797379200.0,
+  "modified": 1797379200.0,
+  "steps": [
+    {
+      "id": "p1",
+      "kind": "automated",
+      "env": "flow",
+      "action": "flow.page.add",
+      "params": {},
+      "text_md": "Añade una página nueva.",
+      "confirm": false,
+      "layout": null,
+      "preset": null
+    },
+    {
+      "id": "p2",
+      "kind": "automated",
+      "env": "flow",
+      "action": "flow.add.title",
+      "params": {},
+      "text_md": "Pone el título.",
+      "confirm": false,
+      "layout": null,
+      "preset": null
+    },
+    {
+      "id": "p3",
+      "kind": "automated",
+      "env": "flow",
+      "action": "flow.add.subtitle",
+      "params": {},
+      "text_md": "Pone el subtítulo.",
+      "confirm": false,
+      "layout": null,
+      "preset": null
+    },
+    {
+      "id": "p4",
+      "kind": "automated",
+      "env": "flow",
+      "action": "flow.add.page_number",
+      "params": {},
+      "text_md": "Pone el número de página.",
+      "confirm": false,
+      "layout": null,
+      "preset": null
+    },
+    {
+      "id": "p5",
+      "kind": "manual",
+      "env": "flow",
+      "action": null,
+      "params": {},
+      "text_md": "Escribe el título del capítulo en el cuadro.",
+      "confirm": false,
+      "layout": null,
+      "preset": null
+    }
+  ],
+  "tutorials": [
+    "flow-primer-album"
+  ],
+  "envs": [
+    "flow"
+  ],
+  "workspaces": [],
+  "tags": []
+}

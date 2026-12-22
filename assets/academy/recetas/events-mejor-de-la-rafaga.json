@@ -1,0 +1,61 @@
+{
+  "id": "events-mejor-de-la-rafaga",
+  "schema": 1,
+  "name": "Quedarte con la mejor de una ráfaga",
+  "description": "Conserva la foto que tienes delante y márcala como favorita (★), para encontrarla después con el filtro «★» y que salga con 5 estrellas en el XMP.",
+  "inputs": "Una sesión analizada en Events, con la foto buena a la vista.",
+  "result": "La foto conservada y con ★.",
+  "author": "PhootFlow",
+  "origin": "incluida",
+  "reviewed": true,
+  "version": 1,
+  "requires": {
+    "grants": [],
+    "min_version": ""
+  },
+  "created": 1797379200.0,
+  "modified": 1797379200.0,
+  "steps": [
+    {
+      "id": "p1",
+      "kind": "manual",
+      "env": "events",
+      "action": null,
+      "params": {},
+      "text_md": "Ve a la **mejor foto de la ráfaga** con las flechas.",
+      "confirm": false,
+      "layout": null,
+      "preset": null
+    },
+    {
+      "id": "p2",
+      "kind": "automated",
+      "env": "events",
+      "action": "events.photo.keep",
+      "params": {},
+      "text_md": "La conserva (aunque Events la hubiera descartado).",
+      "confirm": false,
+      "layout": null,
+      "preset": null
+    },
+    {
+      "id": "p3",
+      "kind": "automated",
+      "env": "events",
+      "action": "events.photo.fav",
+      "params": {},
+      "text_md": "La marca como favorita (★).",
+      "confirm": false,
+      "layout": null,
+      "preset": null
+    }
+  ],
+  "tutorials": [
+    "events-revision-rapida"
+  ],
+  "envs": [
+    "events"
+  ],
+  "workspaces": [],
+  "tags": []
+}

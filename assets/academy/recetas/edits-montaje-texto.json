@@ -1,0 +1,50 @@
+{
+  "id": "edits-montaje-texto",
+  "schema": 1,
+  "name": "Poner un texto encima del montaje",
+  "description": "Añade una capa de texto encima de todo y la lleva al frente, para titular un montaje.",
+  "inputs": "Una foto o un montaje abierto en Edits.",
+  "result": "Una capa de texto encima de las demás.",
+  "author": "PhootFlow",
+  "origin": "incluida",
+  "reviewed": true,
+  "version": 1,
+  "requires": {
+    "grants": [],
+    "min_version": ""
+  },
+  "created": 1797379200.0,
+  "modified": 1797379200.0,
+  "steps": [
+    {
+      "id": "p1",
+      "kind": "automated",
+      "env": "edits",
+      "action": "edits.layer.new.text",
+      "params": {},
+      "text_md": "Nueva capa de texto.",
+      "confirm": false,
+      "layout": null,
+      "preset": null
+    },
+    {
+      "id": "p2",
+      "kind": "manual",
+      "env": "edits",
+      "action": null,
+      "params": {},
+      "text_md": "Escribe el texto en **Propiedades** y colócalo arrastrando.",
+      "confirm": false,
+      "layout": null,
+      "preset": null
+    }
+  ],
+  "tutorials": [
+    "edits-fotomontaje"
+  ],
+  "envs": [
+    "edits"
+  ],
+  "workspaces": [],
+  "tags": []
+}

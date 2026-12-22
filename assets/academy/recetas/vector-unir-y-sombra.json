@@ -1,0 +1,61 @@
+{
+  "id": "vector-unir-y-sombra",
+  "schema": 1,
+  "name": "Unir dos formas en un logo con sombra",
+  "description": "Une las formas elegidas en una sola (Buscatrazos) y le añade una sombra que se puede editar.",
+  "inputs": "Un dibujo en Vector con dos o más formas que se tocan.",
+  "result": "Una forma unida con sombra.",
+  "author": "PhootFlow",
+  "origin": "incluida",
+  "reviewed": true,
+  "version": 1,
+  "requires": {
+    "grants": [],
+    "min_version": ""
+  },
+  "created": 1797379200.0,
+  "modified": 1797379200.0,
+  "steps": [
+    {
+      "id": "p1",
+      "kind": "manual",
+      "env": "vector",
+      "action": null,
+      "params": {},
+      "text_md": "Elige las formas que quieres unir (Mayús + clic).",
+      "confirm": false,
+      "layout": null,
+      "preset": null
+    },
+    {
+      "id": "p2",
+      "kind": "automated",
+      "env": "vector",
+      "action": "vector.bool.unite",
+      "params": {},
+      "text_md": "Las une en una sola forma.",
+      "confirm": false,
+      "layout": null,
+      "preset": null
+    },
+    {
+      "id": "p3",
+      "kind": "automated",
+      "env": "vector",
+      "action": "vector.fx.shadow",
+      "params": {},
+      "text_md": "Le añade una sombra (en Efectos se cambia).",
+      "confirm": false,
+      "layout": null,
+      "preset": null
+    }
+  ],
+  "tutorials": [
+    "vector-pluma-buscatrazos"
+  ],
+  "envs": [
+    "vector"
+  ],
+  "workspaces": [],
+  "tags": []
+}

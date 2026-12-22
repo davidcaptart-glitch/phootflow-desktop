@@ -1,0 +1,61 @@
+{
+  "id": "graphics-titulo-con-sombra",
+  "schema": 1,
+  "name": "Un título con sombra",
+  "description": "Añade un título y le pone la sombra de los efectos de texto, para que se lea sobre una foto.",
+  "inputs": "Un diseño abierto en Graphics.",
+  "result": "Un título nuevo con sombra.",
+  "author": "PhootFlow",
+  "origin": "incluida",
+  "reviewed": true,
+  "version": 1,
+  "requires": {
+    "grants": [],
+    "min_version": ""
+  },
+  "created": 1797379200.0,
+  "modified": 1797379200.0,
+  "steps": [
+    {
+      "id": "p1",
+      "kind": "automated",
+      "env": "graphics",
+      "action": "graphics.text.add_title",
+      "params": {},
+      "text_md": "Añade un título a la página.",
+      "confirm": false,
+      "layout": null,
+      "preset": null
+    },
+    {
+      "id": "p2",
+      "kind": "automated",
+      "env": "graphics",
+      "action": "graphics.textfx.shadow",
+      "params": {},
+      "text_md": "Le pone sombra.",
+      "confirm": false,
+      "layout": null,
+      "preset": null
+    },
+    {
+      "id": "p3",
+      "kind": "manual",
+      "env": "graphics",
+      "action": null,
+      "params": {},
+      "text_md": "Haz doble clic en el título para escribir el tuyo.",
+      "confirm": false,
+      "layout": null,
+      "preset": null
+    }
+  ],
+  "tutorials": [
+    "graphics-primer-diseno"
+  ],
+  "envs": [
+    "graphics"
+  ],
+  "workspaces": [],
+  "tags": []
+}

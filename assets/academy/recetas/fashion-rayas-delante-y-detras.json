@@ -1,0 +1,50 @@
+{
+  "id": "fashion-rayas-delante-y-detras",
+  "schema": 1,
+  "name": "Rayas delante y detrás",
+  "description": "Añade rayas a la pieza elegida y las copia a la espalda, para una camiseta de equipo.",
+  "inputs": "Un proyecto de Fashion con una prenda.",
+  "result": "Rayas en el delantero y en la espalda.",
+  "author": "PhootFlow",
+  "origin": "incluida",
+  "reviewed": true,
+  "version": 1,
+  "requires": {
+    "grants": [],
+    "min_version": ""
+  },
+  "created": 1797379200.0,
+  "modified": 1797379200.0,
+  "steps": [
+    {
+      "id": "p1",
+      "kind": "automated",
+      "env": "fashion",
+      "action": "fashion.art.stripes",
+      "params": {},
+      "text_md": "Añade rayas a la pieza.",
+      "confirm": false,
+      "layout": null,
+      "preset": null
+    },
+    {
+      "id": "p2",
+      "kind": "automated",
+      "env": "fashion",
+      "action": "fashion.layer.to_back",
+      "params": {},
+      "text_md": "Las copia a la espalda.",
+      "confirm": false,
+      "layout": null,
+      "preset": null
+    }
+  ],
+  "tutorials": [
+    "fashion-prenda-estampada"
+  ],
+  "envs": [
+    "fashion"
+  ],
+  "workspaces": [],
+  "tags": []
+}

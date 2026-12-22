@@ -1,0 +1,59 @@
+{
+  "id": "studio-blanco-y-negro-elegida",
+  "schema": 1,
+  "name": "Blanco y negro con ajuste automático",
+  "description": "Un punto de partida rápido para un retrato en blanco y negro: ajuste automático de luz, paso a B/N y la foto marcada como elegida.",
+  "inputs": "Una foto abierta en Studio.",
+  "result": "La foto revelada en blanco y negro y con la bandera de elegida.",
+  "author": "PhootFlow",
+  "origin": "incluida",
+  "reviewed": true,
+  "version": 1,
+  "requires": {
+    "grants": [],
+    "min_version": ""
+  },
+  "created": 1797379200.0,
+  "modified": 1797379200.0,
+  "steps": [
+    {
+      "id": "p1",
+      "kind": "automated",
+      "env": "studio",
+      "action": "studio.photo.auto",
+      "params": {},
+      "text_md": "Ajusta la exposición, el contraste y el balance.",
+      "confirm": false,
+      "layout": null,
+      "preset": null
+    },
+    {
+      "id": "p2",
+      "kind": "automated",
+      "env": "studio",
+      "action": "studio.develop.bw",
+      "params": {},
+      "text_md": "Pasa la foto a blanco y negro.",
+      "confirm": false,
+      "layout": null,
+      "preset": null
+    },
+    {
+      "id": "p3",
+      "kind": "automated",
+      "env": "studio",
+      "action": "studio.rate.pick",
+      "params": {},
+      "text_md": "La marca como elegida (P).",
+      "confirm": false,
+      "layout": null,
+      "preset": null
+    }
+  ],
+  "tutorials": [],
+  "envs": [
+    "studio"
+  ],
+  "workspaces": [],
+  "tags": []
+}

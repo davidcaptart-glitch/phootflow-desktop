@@ -1,0 +1,72 @@
+{
+  "id": "edits-retoque-por-capas",
+  "schema": 1,
+  "name": "Preparar un retoque de retrato por capas",
+  "description": "Crea las capas de siempre para retocar un retrato: una para corregir a mano, otra para suavizar la piel y otra de luces y sombras. Cada una se ajusta, se oculta o se quita aparte.",
+  "inputs": "Una foto abierta en Edits.",
+  "result": "Tres capas nuevas de retoque, encima de la foto.",
+  "author": "PhootFlow",
+  "origin": "incluida",
+  "reviewed": true,
+  "version": 1,
+  "requires": {
+    "grants": [],
+    "min_version": ""
+  },
+  "created": 1797379200.0,
+  "modified": 1797379200.0,
+  "steps": [
+    {
+      "id": "p1",
+      "kind": "automated",
+      "env": "edits",
+      "action": "edits.layer.new.retouch",
+      "params": {},
+      "text_md": "Capa de retoque: corrector, tampón y relleno.",
+      "confirm": false,
+      "layout": null,
+      "preset": null
+    },
+    {
+      "id": "p2",
+      "kind": "automated",
+      "env": "edits",
+      "action": "edits.layer.new.skin",
+      "params": {},
+      "text_md": "Capa para suavizar la piel.",
+      "confirm": false,
+      "layout": null,
+      "preset": null
+    },
+    {
+      "id": "p3",
+      "kind": "automated",
+      "env": "edits",
+      "action": "edits.layer.new.light",
+      "params": {},
+      "text_md": "Capa de luces y sombras (sobreexponer y subexponer).",
+      "confirm": false,
+      "layout": null,
+      "preset": null
+    },
+    {
+      "id": "p4",
+      "kind": "manual",
+      "env": "edits",
+      "action": null,
+      "params": {},
+      "text_md": "Pinta en cada capa lo que quieras retocar y baja su opacidad si se nota.",
+      "confirm": false,
+      "layout": null,
+      "preset": null
+    }
+  ],
+  "tutorials": [
+    "edits-retrato-un-clic"
+  ],
+  "envs": [
+    "edits"
+  ],
+  "workspaces": [],
+  "tags": []
+}
