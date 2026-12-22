@@ -121,7 +121,7 @@ def icon_pixmap(name: str, size: int = 28, dim: bool = False) -> QPixmap:
     p.setPen(Qt.NoPen)
     p.drawRoundedRect(0, 0, size, size, size * 0.28, size * 0.28)
     import icons as I
-    glyph = {"print": "export", "academy": "academy"}.get(name, "star")
+    glyph = {"print": "export", "academy": "academy", "ai": "spark"}.get(name, "star")
     ic = I.icon(glyph, int(size * 0.62), color="#ffffff")
     k = int(size * 0.62)
     p.drawPixmap(int((size - k) / 2), int((size - k) / 2), ic.pixmap(QSize(k, k)))
@@ -179,6 +179,8 @@ class WelcomeScreen(QWidget):
         self.spaces: list = []
         self.style = W.DEFAULT_STYLE
         self.never = False
+        self.ai = None                   # (servicio, mascota): se puede encargar a la IA (ai_order)
+        self.ai_text, self.ai_files, self.ai_photos = "", [], True   # lo escrito no se pierde al rehacerla
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(0)
@@ -188,11 +190,12 @@ class WelcomeScreen(QWidget):
 
     # -------------------------------------------------------- datos
     def set_data(self, ent=None, name: str = "", recents=(), profiles=(), tutorials=(), spaces=(),
-                 style: str = W.DEFAULT_STYLE, never: bool = False) -> None:
+                 style: str = W.DEFAULT_STYLE, never: bool = False, ai=None) -> None:
         self.ent, self.name = ent, name
         self.recents, self.profiles = list(recents), list(profiles)
         self.tutorials, self.spaces = list(tutorials), list(spaces)
         self.never = never
+        self.ai = ai
         self.style = W.style_of(style)
         self.rebuild()
 
@@ -585,12 +588,18 @@ class WelcomeScreen(QWidget):
         lead = _label("Escríbelo como se lo dirías a alguien, o suelta aquí una carpeta o un archivo.", "wcLead")
         lead.setAlignment(Qt.AlignCenter)
         mid.addWidget(lead)
-        self.search = QLineEdit()
-        self.search.setObjectName("wcSearch")
+        if self.ai is not None:
+            import ai_order_ui as OU
+            self.search = OU.OrderBox()
+        else:
+            self.search = QLineEdit()
+        self.search.setObjectName("wcSearch" if self.ai is None else "aoBox")
         self.search.setPlaceholderText("Un tatuaje para un antebrazo, las fotos de una boda, un post…")
         self.search.textChanged.connect(self._fill_hits)
         self.search.returnPressed.connect(self._first_hit)
         mid.addWidget(self.search)
+        if self.ai is not None:
+            self._order_notes(mid)
         self.hits_box = QVBoxLayout()
         self.hits_box.setSpacing(2)
         mid.addLayout(self.hits_box)
@@ -614,11 +623,13 @@ class WelcomeScreen(QWidget):
         self.drop.setMinimumHeight(120)
         dv = QVBoxLayout(self.drop)
         dv.addStretch(1)
-        d1 = _label("Suelta aquí una carpeta de fotos o un archivo", "wcTitle")
+        d1 = _label("Suelta aquí una carpeta de fotos o un archivo" if self.ai is None else "Suelta aquí fotos o una carpeta",
+                    "wcTitle")
         d1.setStyleSheet(f"color: {T.TEXT_STRONG}; font-weight: 600;")
         d1.setAlignment(Qt.AlignCenter)
         dv.addWidget(d1)
-        d2 = _label("PhootFlow mira lo que es y te propone dónde trabajarlo", "wcMuted")
+        d2 = _label("PhootFlow mira lo que es y te propone dónde trabajarlo" if self.ai is None else
+                    "Se añaden al encargo; debajo podrás abrirlo sin más", "wcMuted")
         d2.setAlignment(Qt.AlignCenter)
         dv.addWidget(d2)
         row = QHBoxLayout()
@@ -636,7 +647,7 @@ class WelcomeScreen(QWidget):
             rr.setSpacing(8)
             now = time.time()
             for r in self.recents[:4]:
-                b = QPushButton(r.name)
+                b = QPushButton(r.name if r.kind != "order" else f"{r.name} · {r.sub}")
                 b.setObjectName("wcChip")
                 b.setIcon(icon_pixmap(r.icon, 16))
                 b.setToolTip(f"{r.sub} · {W.when_text(r.when, now)}\n{r.path}")
@@ -658,13 +669,100 @@ class WelcomeScreen(QWidget):
         scroll.setWidget(body)
         outer.addWidget(scroll)
         self.hits: list[W.Hit] = []
+        if self.ai is not None:
+            self.search.setText(self.ai_text)
+            self.search.add(self.ai_files)
+            self._fill_hits(self.search.text())
         return page
+
+    # -------------------------------------------------------- encargar a la IA (ai_order, D-253)
+    def _order_notes(self, mid) -> None:
+        """Bajo el campo, antes de encargar: qué saldría y a quién, «Sin fotos» y lo gastado este mes."""
+        self.ai_note = QWidget()
+        h = QHBoxLayout(self.ai_note)
+        h.setContentsMargins(4, 0, 4, 0)
+        h.setSpacing(14)
+        self.ai_out = QVBoxLayout()
+        h.addLayout(self.ai_out, 1)
+        import ai_order_ui as OU
+        import settings_link as SL
+        self.ai_nophoto = OU.btn(SL.tr("Sin fotos"))
+        self.ai_nophoto.setCheckable(True)
+        self.ai_nophoto.setChecked(not self.ai_photos)
+        self.ai_nophoto.setToolTip(SL.tr("Las fotos se usan en el trabajo, pero no salen de tu equipo"))
+        self.ai_nophoto.toggled.connect(self._photos_off)
+        h.addWidget(self.ai_nophoto, 0, Qt.AlignTop)
+        self.ai_month = _label("", "wcMuted")
+        h.addWidget(self.ai_month, 0, Qt.AlignTop)
+        self.ai_note.setStyleSheet(OU.QSS)
+        mid.addWidget(self.ai_note)
+        self.search.order.connect(self.order)
+        self.search.files_changed.connect(self._files)
+
+    def _photos_off(self, off: bool) -> None:
+        self.ai_photos = not off
+        self._fill_hits(self.search.text())
+
+    def _files(self) -> None:
+        self.ai_files = list(self.search.files)
+        self._fill_hits(self.search.text())
+
+    def _draft(self, text: str):
+        """Lo que el motor dice de este encargo antes de hacerlo (sin red); None si no contesta."""
+        try:
+            return self.ai[0].draft(text, list(self.ai_files) if self.ai_photos else [])
+        except Exception:
+            return None
+
+    def _fill_order(self, text: str) -> None:
+        import ai_order_ui as OU
+        import settings_link as SL
+        self.ai_text = text
+        d = self.ai_draft = self._draft(text)
+        OU.clear(self.ai_out)
+        if d is not None and (d.egress.head or d.egress.text):
+            self.ai_out.addWidget(OU.egress_row(d.egress))
+        self.ai_nophoto.setVisible(bool(self.ai_files) and ((d is not None and d.photos) or not self.ai_photos))
+        self.ai_month.setText("" if d is None or not d.month else
+                              f"{SL.tr('Este mes')} {d.month}" + (f" {SL.tr('de')} {d.cap}" if d.cap else ""))
+        can = bool(text.strip()) and d is not None and d.can
+        self.search.go.setEnabled(can)
+        name = self.ai[1].name if self.ai[1] is not None else "Pula"
+        if can:
+            r = self._line("ai", f"{SL.tr('Que lo haga')} {name}", SL.tr("Te pregunta lo que falte, lo hace y te lo enseña aquí mismo.") + "   ⏎",
+                           "order", None, False)
+            r.clicked.disconnect()
+            r.clicked.connect(self.order)
+            r.setObjectName("wcRow")           # la primera propuesta: la de Intro
+            r.setStyleSheet(f"QFrame#wcRow {{ border-color: {T.ACCENT}; }}")
+            self.hits_box.addWidget(r)
+        elif text.strip() and d is not None and d.why:
+            why = OU.lbl(d.why, "wcMuted")
+            self.hits_box.addWidget(why)
+        if can:
+            self.hits_box.addWidget(_label(SL.tr("O hacerlo tú"), "wcMuted"))
+        for p in self.ai_files[:1]:
+            self.hits_box.addWidget(self._line("library", SL.tr("Abrirlo sin más"), os.path.basename(p), "drop", p, False))
+
+    def can_order(self) -> bool:
+        d = getattr(self, "ai_draft", None)
+        return self.ai is not None and d is not None and d.can and bool(self.ai_text.strip())
+
+    def order(self) -> None:
+        if self.can_order():
+            self.act.emit("order", (self.ai_text, list(self.ai_files), self.ai_photos))
+
+    def forget_order(self) -> None:
+        """El encargo ya está en marcha: el campo, vacío para otro."""
+        self.ai_text, self.ai_files, self.ai_photos = "", [], True
 
     def _fill_hits(self, text: str) -> None:
         while self.hits_box.count():
             it = self.hits_box.takeAt(0)
             if it.widget() is not None:
                 it.widget().deleteLater()
+        if self.ai is not None:
+            self._fill_order(text)
         self.hits = W.search(text, self.ent, self.spaces, self.profiles, self.tutorials)
         doubt = None
         if len(text.split()) >= 2:
@@ -689,11 +787,19 @@ class WelcomeScreen(QWidget):
                                f"color: {T.ACCENT}; text-align: left; }}")
             diff.clicked.connect(lambda: self.act.emit("modules", "diff"))
             self.hits_box.addWidget(diff)
-        if text.strip() and not self.hits:
+        if text.strip() and not self.hits and not self.can_order():
             self.hits_box.addWidget(_label("No sé qué es eso todavía: prueba con otras palabras o elige abajo.",
                                            "wcMuted"))
 
+        if self.ai is not None:         # el aviso de lo que sale ocupa sitio: las opciones no se aplastan, se desplaza
+            for i in range(self.hits_box.count()):
+                w = self.hits_box.itemAt(i).widget()
+                w.setMinimumHeight(w.sizeHint().height())
+
     def _first_hit(self) -> None:
+        if self.can_order():
+            self.order()
+            return
         if self.hits:
             h = self.hits[0]
             self.act.emit(h.kind, h.id)
@@ -710,7 +816,10 @@ class WelcomeScreen(QWidget):
     def dropEvent(self, e):
         self._hot(False)
         paths = [u.toLocalFile() for u in e.mimeData().urls() if u.isLocalFile()]
-        if paths:
+        if paths and self.ai is not None and self.style == "search":
+            e.acceptProposedAction()
+            self.search.add(paths)
+        elif paths:
             e.acceptProposedAction()
             self.act.emit("drop", paths[0])
 

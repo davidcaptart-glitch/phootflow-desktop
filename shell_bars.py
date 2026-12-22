@@ -197,6 +197,25 @@ class _Chip(QToolButton):
             f"font-weight: {'700' if on else '500'}; }}")
 
 
+class ElidedLabel(QLabel):
+    """Un nombre que, si no hay sitio, se corta con «…» en vez de ensanchar la ventana."""
+    LEAST = 56
+
+    def minimumSizeHint(self):
+        s = super().minimumSizeHint()
+        return QSize(min(self.LEAST, s.width()), s.height())
+
+    def paintEvent(self, e):
+        if self.fontMetrics().horizontalAdvance(self.text()) <= self.contentsRect().width():
+            return super().paintEvent(e)
+        from PySide6.QtGui import QPainter
+        p = QPainter(self)
+        p.setPen(self.palette().color(self.foregroundRole()))
+        p.drawText(self.contentsRect(), Qt.AlignLeft | Qt.AlignVCenter,
+                   self.fontMetrics().elidedText(self.text(), Qt.ElideRight, self.contentsRect().width()))
+        p.end()
+
+
 class _DocTab(QFrame):
     """Pestaña de un documento abierto en un módulo (Graphics, Vector, Flow, Fashion): logo + nombre + ×."""
 
@@ -214,7 +233,7 @@ class _DocTab(QFrame):
         if key in BI.MODULES:
             self.icon.setPixmap(BI.pixmap(key, 18))
         h.addWidget(self.icon)
-        self.name = QLabel(NAMES.get(key, key))
+        self.name = ElidedLabel(NAMES.get(key, key))
         self.name.setObjectName("docName")
         h.addWidget(self.name)
         self.journey = QLabel()   # (compatibilidad: el recorrido va en la pestaña de la sesión)
@@ -287,6 +306,9 @@ class SessionTabs(QFrame):
         self._tabs_box = QHBoxLayout()
         self._tabs_box.setSpacing(2)
         h.addLayout(self._tabs_box)
+        self._notice_box = QHBoxLayout()     # aviso de la IA (ai_order_host): aquí no tapa ni mueve el lienzo
+        self._notice_box.setContentsMargins(8, 0, 0, 0)
+        h.addLayout(self._notice_box)
         h.addStretch(1)
         self.right = QHBoxLayout()
         self.right.setSpacing(6)
@@ -411,6 +433,16 @@ class SessionTabs(QFrame):
         self.session.setProperty("active", False)
         self.session.style().unpolish(self.session)
         self.session.style().polish(self.session)
+
+    def set_notice(self, w: QWidget | None) -> None:
+        """Un aviso detrás de las pestañas (uno como mucho); None lo quita."""
+        while self._notice_box.count():
+            old = self._notice_box.takeAt(0).widget()
+            if old is not None:
+                old.hide()
+                old.deleteLater()
+        if w is not None:
+            self._notice_box.addWidget(w)
 
     def set_title(self, key: str, title: str) -> None:
         t = self.tabs.get(key)

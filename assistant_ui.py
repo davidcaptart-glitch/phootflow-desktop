@@ -347,6 +347,9 @@ def refresh(shell) -> None:
     if a is None:
         return
     on = AM.shows_assistant(AM.get(shell.s)) and MS.behavior(shell.s) != MS.HIDDEN
+    orders = getattr(shell, "ai_orders", None)
+    if orders is not None and orders.shown():     # en el encargo a la IA ya está en la conversación
+        on = False
     if on and a.mascot is not None and a.mascot.id != MS.chosen(shell.s):
         a.set_mascot(MS.chosen(shell.s))
     a.setVisible(on)

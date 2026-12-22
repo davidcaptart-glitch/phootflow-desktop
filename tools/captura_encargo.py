@@ -1,0 +1,118 @@
+"""Capturas de la ventana del encargo a la IA en el PhootFlow de verdad, con el encargo simulado (sin IA ni red).
+
+    python tools/captura_encargo.py <carpeta> [ancho …]        # 1440 y 1600 por defecto
+
+Usa un perfil temporal (APPDATA y ajustes aparte): no toca los datos ni los ajustes de nadie."""
+import os
+import sys
+
+HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, HERE)
+os.chdir(HERE)
+import tests._qt_env  # noqa: E402,F401
+import tempfile  # noqa: E402
+
+os.environ["APPDATA"] = tempfile.mkdtemp()
+from PySide6.QtCore import QEvent, QSettings, QStandardPaths  # noqa: E402
+
+QStandardPaths.setTestModeEnabled(True)
+QSettings.setDefaultFormat(QSettings.IniFormat)
+import app as A  # noqa: E402
+import ai_order as O  # noqa: E402
+import theme as T  # noqa: E402
+from tests.ai_order_demo import paint  # noqa: E402
+
+ORDER = "Hazme el cartel de la fiesta de Nochevieja en la Sala Aurora, con esta foto de fondo. Elegante, nada de confeti."
+
+
+def main(out: str, widths) -> None:
+    import time
+    real = A.QSettings
+    ini = os.path.join(os.environ["APPDATA"], "ajustes.ini")
+    A.QSettings = lambda *a: real(ini, real.IniFormat)
+    qa = A.QApplication.instance() or A.QApplication([])
+    qa.setStyleSheet(T.QSS)
+    A.Shell.remember_start = False
+    sh = A.Shell()
+    import entitlements as EN
+    sh._ent = EN.Entitlements(None)
+    sh.apply_rights()
+    import ai_mode_ui as AMU
+    import ai_order_host as AOH
+    import shell_welcome as W
+    import shell_welcome_host as SWH
+    os.makedirs(out, exist_ok=True)
+    s = O.SimService(painter=paint)
+    O.set_service(s)
+    AMU.set_mode(sh, "hybrid")
+    sh.s.setValue(W.STYLE_KEY, "search")
+
+    def settle(t=0.5):
+        end = time.time() + t
+        while time.time() < end:
+            qa.processEvents()
+            qa.sendPostedEvents(None, QEvent.DeferredDelete)
+            time.sleep(0.01)
+
+    def shot(name, w=None):
+        settle()
+        (w or sh).grab().save(os.path.join(out, name + ".png"))
+
+    foto = os.path.join(os.environ["APPDATA"], "sala-aurora.jpg")
+    open(foto, "wb").write(paint("idea-a", 1, 400))
+    for width in widths:
+        sh.resize(width, 900)
+        sh.show()
+        SWH.show(sh)
+        k = f"{width}-"
+        scr = sh.welcome
+        scr.search.add([foto])
+        scr.search.setText(ORDER)
+        shot(k + "0-bienvenida")
+        scr.order()
+        c = AOH.ctl(sh)
+        o = c.orders[c.current]
+        shot(k + "1-preguntas")
+        o.send("answer")
+        shot(k + "2-ideas")
+        o.send("choose", idea="a")
+        o.tick()
+        shot(k + "3-foto")
+        o.tick(), o.tick()
+        shot(k + "4-trabajando")
+        c.view.set_mode("max")
+        shot(k + "4b-ampliado")
+        c.view.set_mode("fold")
+        shot(k + "4c-plegado")
+        c.view.set_mode("both")
+        c.detach()
+        settle()
+        shot(k + "4d-suelta", c.win)
+        shot(k + "4e-principal")
+        c.dock()
+        sh.switch("graphics", quiet=True)
+        settle()
+        o.tick()
+        o.fail("offline")
+        shot(k + "5-aviso-parada")
+        c.open(o.state.id)
+        shot(k + "5b-sin-conexion")
+        o.send("resume")
+        sh.switch("graphics", quiet=True)
+        while o.tick():
+            pass
+        shot(k + "6-aviso")
+        SWH.show(sh)
+        shot(k + "7-cierre")
+        c.another()
+        shot(k + "8-por-validar")
+        c.open(o.state.id)
+        o.send("keep")
+        shot(k + "9-guardado")
+        SWH.show(sh)
+    sh.hide()
+    os._exit(0)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1], [int(x) for x in sys.argv[2:]] or [1440, 1600])

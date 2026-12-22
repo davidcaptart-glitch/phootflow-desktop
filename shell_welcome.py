@@ -126,7 +126,7 @@ class Recent:
     when: float
     path: str = ""
     ref: str = ""              # id de LIBRARY (lo abre `Shell.open_in(None, ref)`)
-    kind: str = "doc"          # doc / session
+    kind: str = "doc"          # doc / session / order (un encargo a la IA: `ref` = su id)
 
 
 MODULE_NAMES = {"events": "Events", "studio": "Studio", "edits": "Edits", "graphics": "Graphics", "vector": "Vector",

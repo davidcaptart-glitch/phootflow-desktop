@@ -98,13 +98,20 @@ def _recents(shell) -> list:
         cat = C.Catalog.for_cfg(_cfg(shell), with_adapters=False)
     except Exception:
         cat = None
+    orders = []
+    try:
+        import ai_order_host as AOH     # encargos a la IA sin cerrar («Por validar»), los primeros
+        if AOH.offered(shell) is not None:
+            orders = AOH.ctl(shell).recents()
+    except Exception:
+        orders = []
     folder = ""
     try:
         folder = shell.events.src.text().strip() or getattr(shell, "folder", "")
     except Exception:
         folder = getattr(shell, "folder", "") or ""
     try:
-        return W.recent(cat, folder, LIBRARY_LIMIT)
+        return (orders + W.recent(cat, folder, LIBRARY_LIMIT))[:max(LIBRARY_LIMIT, len(orders))]
     finally:
         if cat is not None:
             try:
@@ -164,13 +171,35 @@ def screen(shell):
 def refresh(shell) -> None:
     scr = screen(shell)
     scr.set_data(shell._entitlements(), _name(shell), _recents(shell), _profiles(shell), _tutorials(shell),
-                 _spaces(), shell.s.value(W.STYLE_KEY, W.DEFAULT_STYLE), not W.wants_welcome(_start_setting(shell)))
+                 _spaces(), shell.s.value(W.STYLE_KEY, W.DEFAULT_STYLE), not W.wants_welcome(_start_setting(shell)),
+                 _ai(shell))
+
+
+def _ai(shell):
+    """(servicio, mascota) si se ofrece encargar a la IA; None = la bienvenida de siempre."""
+    try:
+        import ai_order_host as AOH
+        s = AOH.offered(shell)
+        return (s, AOH.mascot(shell)) if s is not None else None
+    except Exception:
+        return None
 
 
 def show(shell) -> None:
-    """La bienvenida en la zona de trabajo, con su pestaña; ningún módulo marcado."""
+    """La bienvenida en la zona de trabajo, con su pestaña; ningún módulo marcado. Con un encargo a la IA a medias, su
+    ventana («Otro encargo» vuelve a la bienvenida)."""
+    orders = getattr(shell, "ai_orders", None)
+    if orders is not None and orders.has_current() and _ai(shell) is not None:
+        orders.show()
+        return
+    if orders is not None and orders.view is not None:      # guardado o deshecho: ya no ocupa la bienvenida
+        orders.leave()
     refresh(shell)
     shell.stack.setCurrentWidget(shell.welcome)
+    mark_active(shell, "Bienvenida")
+
+
+def mark_active(shell, title: str) -> None:
     if hasattr(shell, "env_group"):
         shell.env_group.setExclusive(False)
         for b in shell.env_btn.values():
@@ -179,7 +208,7 @@ def show(shell) -> None:
     if hasattr(shell, "rail"):
         shell.rail.set_library_active(False)
     if hasattr(shell, "tabs"):
-        shell.tabs.show_screen("welcome", "Bienvenida", _mark(18))
+        shell.tabs.show_screen("welcome", title, _mark(18))
 
 
 def _mark(size: int):
@@ -198,7 +227,8 @@ def _mark(size: int):
 
 def is_shown(shell) -> bool:
     scr = getattr(shell, "welcome", None)
-    return scr is not None and shell.stack.currentWidget() is scr
+    orders = getattr(shell, "ai_orders", None)
+    return (scr is not None and shell.stack.currentWidget() is scr) or (orders is not None and orders.shown())
 
 
 # ------------------------------------------------------------------ elecciones
@@ -211,6 +241,10 @@ def act(shell, kind: str, data) -> None:
         intent(shell, data)
     elif kind == "space":
         shell.switch(data if str(data).startswith("ws:") else "ws:" + str(data))
+    elif kind == "order":           # encargo a la IA: (texto, fotos, con_fotos)
+        import ai_order_host as AOH
+        if AOH.ctl(shell).start(*data):
+            shell.welcome.forget_order()
     elif kind == "recent":
         open_recent(shell, data)
     elif kind == "profile":
@@ -265,6 +299,9 @@ def intent(shell, iid: str) -> bool:
 
 
 def open_recent(shell, r) -> bool:
+    if r.kind == "order":
+        import ai_order_host as AOH
+        return AOH.ctl(shell).open(r.ref)
     if r.kind == "session" or os.path.isdir(r.path):
         shell.open_folder(r.path)
         return True
