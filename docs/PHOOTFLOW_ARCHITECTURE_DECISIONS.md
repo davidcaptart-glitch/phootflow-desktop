@@ -215,6 +215,7 @@ sustituida). Las decisiones anteriores siguen en el documento de cada módulo (`
 | D-206 | Espacio «Personajes y animación», quinto del paquete 3D: empieza por personajes en 2D desde VECTOR y pasa al 3D cuando esté SCULPT. (`docs/PHOOTFLOW_3D_FORMS_SCULPT_RENDER.md` anexo A) | Aprobada por David (22/12/2026) |
 | D-207 | Un cuerpo humano 3D con complexión regulable y articulaciones, común a Personajes, TATTOO y FASHION; en TATTOO se proyecta el tatuaje y se ven los pliegues al doblar. (`docs/PHOOTFLOW_3D_FORMS_SCULPT_RENDER.md` anexo A; `docs/tattoo_studio_arquitectura.md` §13) | Pedida por David (22/12/2026) |
 | D-208 | El cuerpo 3D parte de MakeHuman, si la licencia de la versión lo permite, y distingue cuerpo masculino y femenino. (`docs/PHOOTFLOW_3D_FORMS_SCULPT_RENDER.md` anexo A) | Aprobada por David (22/12/2026) |
+| D-209 | FASHION prueba las prendas en el cuerpo humano común, por complexión y postura, y las enseña en movimiento. (`docs/PHOOTFLOW_3D_FORMS_SCULPT_RENDER.md` anexo A) | Pedida por David (22/12/2026) |
 
 Las D-180…D-199 son 3D-1…3D-20 de la auditoría 3D (3D-n = D-(179 + n)), respondidas por David una a una el
 22/12/2026 por la sesión coordinadora; contexto y opciones en `docs/PHOOTFLOW_3D_FORMS_SCULPT_RENDER.md`. Se apartó de la
