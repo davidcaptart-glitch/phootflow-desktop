@@ -2338,8 +2338,12 @@ class LibraryScreen(QWidget):
         rel.addStretch(1)
         self.sugg = QCheckBox("Contar sugeridas")
         self.publ = QCheckBox("Solo publicables")
+        self.client_sel = QCheckBox("Seleccionadas por el cliente")
+        self.client_sel.setToolTip("Las fotos que el cliente eligió en sus comentarios y tú confirmaste en la "
+                                   "bandeja. En Drive el cliente no elige: comenta, y lo confirmas tú.")
         rel.addWidget(self.sugg)
         rel.addWidget(self.publ)
+        rel.addWidget(self.client_sel)
         v.addLayout(rel)
         self.count = _label("", "meta")
         v.addWidget(self.count)
@@ -2354,7 +2358,7 @@ class LibraryScreen(QWidget):
         self.q.textChanged.connect(lambda _: self._debounce.start())
         for c in (self.kind, self.sort):
             c.currentIndexChanged.connect(lambda _: self.refresh_results())
-        for c in (self.sugg, self.publ):
+        for c in (self.sugg, self.publ, self.client_sel):
             c.toggled.connect(lambda _: self.refresh_results())
         return w
 
@@ -2381,7 +2385,7 @@ class LibraryScreen(QWidget):
         t = self.kind.currentData()
         rows = self.cat.find(text=self.q.text(), types=[t] if t else (), related=self.related,
                              include_suggested=self.sugg.isChecked(), publishable=self.publ.isChecked(),
-                             sort=self.sort.currentData(), limit=2000)
+                             sort=self.sort.currentData(), limit=2000, client_selected=self.client_sel.isChecked())
         self.results.fill(rows)
         self.count.setText(f"{len(rows)} archivos" + (" (los primeros 2000)" if len(rows) == 2000 else ""))
         self.refresh_stats()

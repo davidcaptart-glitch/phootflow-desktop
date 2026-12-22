@@ -284,5 +284,58 @@ class CollectTest(Base):
             self.box.confirm(rev["id"])
 
 
+class EndToEndTest(Base):
+    """El caso del roadmap: «elegida» en la entrega de Drive → bandeja → confirmar → la original marcada, visible en
+    LIBRARY («Seleccionadas por el cliente»); deshacer lo quita."""
+
+    def test_delivery_comment_marks_the_original_and_library_sees_it(self):
+        import json
+        from collab.transport import drive_inbox as DI
+        from collab.transport import events as EV
+        from library import catalog as C
+        from library import modules as LM
+        ses = os.path.join(self.tmp.name, "Boda Luis")
+        orig = os.path.join(ses, "IMG_7.jpg")
+        out = os.path.join(ses, "Editadas")
+        deliv = os.path.join(out, "Entrega", "Color", "IMG_7.jpg")
+        for p, data in ((orig, b"raw"), (deliv, b"jpg")):
+            os.makedirs(os.path.dirname(p), exist_ok=True)
+            with open(p, "wb") as f:
+                f.write(data)
+        os.makedirs(os.path.join(out, ".phootflow"))
+        with open(os.path.join(out, ".phootflow", "analisis.json"), "w", encoding="utf-8") as f:
+            json.dump({"IMG_7.jpg": {"sig": 1, "data": {}}}, f)
+        drive = _Drive()
+        drive.cfg = self.cfg
+        EV.publish_session(drive, "Boda Luis", out, [(os.path.dirname(deliv), "IMG_7.jpg")],
+                           folder_link="CarpetaRaiz01", cfg_dir=self.cfg)
+        fid = next(k for k, f in drive.files.items() if f["name"] == "IMG_7.jpg")
+        drive.said(fid, "c1", "Esta me encanta")
+        self.box.close()
+        DI.collect(drive, self.cfg)
+        self.box = IB.Inbox.for_cfg(self.cfg)
+        it = self.box.items()[0]
+        self.assertEqual((os.path.normcase(it["path"]), os.path.normcase(it["shown"])),
+                         (os.path.normcase(orig), os.path.normcase(deliv)))       # se marca la original
+        self.assertFalse(self.box.changed_since(it))
+        self.box.confirm(it["id"])
+        self.assertTrue(RT.read(orig)["client"])
+        self.assertFalse(RT.has_marks(deliv))                          # la de Entrega no se toca
+        self.assertTrue(LM.add_session(self.cfg, ses))
+        cat = C.Catalog.for_cfg(self.cfg)
+        try:
+            self.assertEqual(cat.refresh(), [])
+            names = [a["name"] for a in cat.find(client_selected=True)]
+            self.assertEqual(names, ["IMG_7.jpg"])
+            self.box.undo(it["id"])
+            cat.refresh()
+            self.assertEqual(cat.find(client_selected=True), [])
+        finally:
+            cat.close()
+        with open(deliv, "wb") as f:                                   # reexportada
+            f.write(b"jpg nueva")
+        self.assertTrue(self.box.changed_since(it))
+
+
 if __name__ == "__main__":
     unittest.main()

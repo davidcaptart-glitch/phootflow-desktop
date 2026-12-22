@@ -43,6 +43,7 @@ create table if not exists inbox_item (
     path text not null default '', title text not null default '', author text not null default '',
     text text not null default '', at text not null default '', received real not null,
     suggestion text not null, hint text not null default '', version text not null default '',
+    shown text not null default '',
     action text not null default '', state text not null default 'new',
     decided_at real, effect text not null default '{}',
     unique (source, file_id, comment_id, reply_id));
@@ -56,7 +57,8 @@ create table if not exists selection_item (
 create table if not exists task (
     id text primary key, kind text not null, path text not null default '', title text not null default '',
     text text not null default '', origin text not null default '', link_id text not null default '',
-    inbox_id text not null default '', version text not null default '', state text not null default 'open',
+    inbox_id text not null default '', version text not null default '', shown text not null default '',
+    state text not null default 'open',
     created real not null, done_at real);
 create index if not exists task_state on task (state, created);
 """
@@ -108,7 +110,8 @@ class Inbox:
         self.st = store
         with self.st._lock:
             self.st._db.executescript(_DDL)
-            for table, col in (("inbox_item", "hint"), ("inbox_item", "version"), ("task", "version")):
+            for table, col in (("inbox_item", "hint"), ("inbox_item", "version"), ("inbox_item", "shown"),
+                               ("task", "version"), ("task", "shown")):
                 cols = {r[1] for r in self.st._db.execute(f"pragma table_info({table})")}
                 if col not in cols:                               # bandejas de la primera versión de C3a
                     self.st._db.execute(f"alter table {table} add column {col} text not null default ''")
@@ -123,21 +126,24 @@ class Inbox:
     # ------------------------------------------------------------------ llegar
     def propose(self, origin: str, file_id: str, comment_id: str, text: str, *, reply_id: str = "",
                 link_id: str = "", path: str = "", title: str = "", author: str = "", at: str = "",
-                suggestion: str | None = None, version: str | None = None, now: float | None = None) -> dict | None:
+                suggestion: str | None = None, version: str | None = None, shown: str = "",
+                now: float | None = None) -> dict | None:
         """Anota lo que escribió el cliente. Devuelve la propuesta nueva o None si ya estaba (mismo comentario o
         respuesta de Drive): recoger dos veces no duplica nada y lo ya decidido no vuelve. `version` = la huella
-        de lo que vio el cliente (el `md5Checksum` de Drive); sin ella, la de la foto de este equipo ahora."""
+        de lo que vio el cliente (el `md5Checksum` de Drive); sin ella, la del archivo de este equipo ahora.
+        `shown` = el archivo que vio el cliente si no es el que se marca (la foto de Entrega de su original)."""
         if not file_id or not comment_id:
             raise ValueError("Falta el archivo o el comentario de Drive.")
         if self.st.one("select id from inbox_item where source = 'drive' and file_id = ? and comment_id = ? "
                        "and reply_id = ?", (file_id, comment_id, reply_id)):
             return None
         sug, hint = (suggestion, "") if suggestion in ACTIONS else read_text(text)
-        ver = version if version is not None else file_version(path) if path else ""
+        seen_file = shown or path
+        ver = version if version is not None else file_version(seen_file) if seen_file else ""
         rec = {"id": M.new_id("in"), "source": "drive", "origin": origin, "link_id": link_id, "file_id": file_id,
                "comment_id": comment_id, "reply_id": reply_id, "path": path, "title": title or os.path.basename(path),
                "author": author, "text": text, "at": at, "received": time.time() if now is None else now,
-               "suggestion": sug, "hint": hint, "version": ver}
+               "suggestion": sug, "hint": hint, "version": ver, "shown": shown}
         with self.st.tx() as db:
             self.st.insert(db, "inbox_item", rec)
             self.st.log(db, "inbox.propose", "", author or "cliente", rec["id"],
@@ -221,7 +227,8 @@ class Inbox:
                 tid = M.new_id("tk")
                 self.st.insert(db, "task", {"id": tid, "kind": "retouch", "path": it["path"], "title": it["title"],
                                             "text": it["text"], "origin": it["origin"], "link_id": it["link_id"],
-                                            "inbox_id": iid, "version": it["version"], "created": now})
+                                            "inbox_id": iid, "version": it["version"], "shown": it.get("shown", ""),
+                                            "created": now})
                 effect["task"] = tid
             self.st.update(db, "inbox_item", {"id": iid},
                            {"state": CONFIRMED, "action": act, "decided_at": now, "effect": effect})
@@ -300,7 +307,8 @@ class Inbox:
     def changed_since(self, rec: dict) -> bool:
         """La foto ya no es la que comentó el cliente (se reexportó o se retocó): sirve para una propuesta o una
         tarea. Sin huella guardada no se sabe y se dice que no."""
-        return bool(rec.get("version") and rec.get("path") and file_version(rec["path"]) not in ("", rec["version"]))
+        f = rec.get("shown") or rec.get("path")
+        return bool(rec.get("version") and f and file_version(f) not in ("", rec["version"]))
 
     def _open(self, iid: str) -> dict:
         it = self.get(iid)

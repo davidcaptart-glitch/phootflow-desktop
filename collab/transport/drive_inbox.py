@@ -61,16 +61,52 @@ def _walk(drive, folder: str, rel: str = ""):
             yield f["id"], r, f.get("md5Checksum", "")
 
 
+DELIVERY_DIRS = ("Entrega", "Otros tamaños", "Formatos")
+
+
+def original_of(path: str) -> str:
+    """La foto original de un archivo de salida de Events (Entrega, Otros tamaños, Formatos), por su nombre, como
+    hace LIBRARY: lo que el cliente elige en la entrega se marca en el original, que es lo que leen Studio, el XMP y
+    LIBRARY. Si no se encuentra, el mismo archivo."""
+    import json
+    d = os.path.dirname(os.path.abspath(path))
+    for _ in range(4):
+        parent = os.path.dirname(d)
+        if os.path.basename(d) in DELIVERY_DIRS:
+            out = parent
+            try:
+                with open(os.path.join(out, ".phootflow", "analisis.json"), encoding="utf-8") as f:
+                    rows = json.load(f)
+            except (OSError, ValueError):
+                return path
+            stem = os.path.splitext(os.path.basename(path))[0].lower()
+            for name, row in (rows.items() if isinstance(rows, dict) else ()):
+                data = (row or {}).get("data") or {} if isinstance(row, dict) else {}
+                if str(data.get("name") or os.path.splitext(name)[0]).lower() == stem:
+                    for folder in (os.path.dirname(out), out):        # por defecto «Editadas» va dentro
+                        cand = os.path.join(folder, name)
+                        if os.path.isfile(cand):
+                            return cand
+            return path
+        if parent == d:
+            break
+        d = parent
+    return path
+
+
 def _propose_comments(box: IB.Inbox, drive_comments, origin: str, link_id: str, file_id: str, path: str,
                       version: str | None) -> int:
     n = 0
+    shown = path
+    path = original_of(path) if origin == "events" and path else path
+    shown = shown if shown != path else ""
     for c in drive_comments:
         if c.get("deleted"):
             continue
         author = c.get("author") or {}
         if not author.get("me") and box.propose(
                 origin, file_id, c["id"], c.get("content", ""), link_id=link_id, path=path,
-                author=author.get("displayName", ""), at=c.get("createdTime", ""), version=version):
+                author=author.get("displayName", ""), at=c.get("createdTime", ""), version=version, shown=shown):
             n += 1
         for r in c.get("replies", []):
             ra = r.get("author") or {}
@@ -78,7 +114,7 @@ def _propose_comments(box: IB.Inbox, drive_comments, origin: str, link_id: str, 
                 continue                       # las tuyas no; «resolver» sin texto tampoco
             if box.propose(origin, file_id, c["id"], r.get("content", ""), reply_id=r["id"], link_id=link_id,
                            path=path, author=ra.get("displayName", ""), at=r.get("createdTime", ""),
-                           version=version):
+                           version=version, shown=shown):
                 n += 1
     return n
 

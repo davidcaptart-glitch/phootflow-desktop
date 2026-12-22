@@ -109,6 +109,12 @@ def asset_ref(aid: str) -> str:
     return f"{ASSET}:{aid}"
 
 
+def is_client_selected(asset: dict) -> bool:
+    """La foto la eligió el cliente y el dueño lo confirmó (`ratings.client`, en `meta["studio"]`)."""
+    meta = asset.get("meta") if isinstance(asset.get("meta"), dict) else {}
+    return bool((meta.get("studio") or {}).get("client"))
+
+
 def is_asset_ref(ref: str) -> bool:
     return ref.startswith(ASSET + ":")
 
@@ -866,10 +872,11 @@ class Catalog:
     def find(self, text: str = "", types=(), related=(), any_related=(), deep: bool = True, module: str = "",
              workspace: str = "", status=(), tags=(), since: float | None = None, until: float | None = None,
              include_suggested: bool = False, publishable: bool = False, sort: str = "created",
-             limit: int | None = None) -> list[dict]:
+             limit: int | None = None, client_selected: bool = False) -> list[dict]:
         """Búsqueda combinada. `related` = TODAS estas entidades (un activo de este club Y de esta temporada);
         `any_related` = alguna. `types` incluye los subtipos (photo = también RAW y JPEG). `publishable` quita lo
-        que la privacidad no deja publicar (`privacy`)."""
+        que la privacidad no deja publicar (`privacy`). `client_selected` = solo las que el dueño confirmó como
+        elegidas por el cliente (`ratings.client`, que llega en `meta["studio"]`; COLLABORATION C3)."""
         ids: set[str] | None = None
         for ref in related or ():
             s = self.assets_of(ref, deep=deep, include_suggested=include_suggested)
@@ -907,6 +914,8 @@ class Catalog:
             rows = [r for r in rows if all(t in r["tags"] for t in tags)]
         if publishable:
             rows = [r for r in rows if not self.privacy(r["id"])["blocked"]]
+        if client_selected:
+            rows = [r for r in rows if is_client_selected(r)]
         key = {"name": lambda r: norm(r["name"]), "added": lambda r: -r["added"],
                "modified": lambda r: -r["modified"]}.get(sort, lambda r: -r["created"])
         rows.sort(key=key)
