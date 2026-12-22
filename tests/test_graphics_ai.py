@@ -656,6 +656,87 @@ class StyledTextTest(unittest.TestCase):
         self.assertNotIn("text_contrast", {x["rule"] for x in C.apply("graphics.doc.check", self.d, self.ctx)["issues"]})
 
 
+class PhotoToolsTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        cfg = os.path.join(self.tmp.name, "cfg")
+        up = os.path.join(cfg, "diseños", "subidos")
+        make_photo(up)
+        self.ctx = C.Ctx(cfg_dir=cfg, uploads_dir=up)
+        self.d = C.new_design(self.ctx, size="Instagram cuadrado")
+        self.ph = C.apply("graphics.el.add_photo", self.d, self.ctx, source="subidos:playa.jpg", x=0, y=0,
+                          w=1080, h=1080)["id"]
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def el(self, eid):
+        return C.find(self.d, eid)[1]
+
+    def test_adjust(self):
+        C.apply("graphics.photo.adjust", self.d, self.ctx, id=self.ph, bright=20, sat=-30)
+        self.assertEqual(self.el(self.ph)["adj"], {"bright": 20, "sat": -30})
+        C.apply("graphics.photo.adjust", self.d, self.ctx, id=self.ph, bright=0)
+        self.assertEqual(self.el(self.ph)["adj"], {"sat": -30})
+        with self.assertRaises(C.ToolError):
+            C.apply("graphics.photo.adjust", self.d, self.ctx, id=self.ph)
+
+    def test_shade_makes_white_text_readable(self):
+        t = C.apply("graphics.el.add_text", self.d, self.ctx, text="Sobre el cielo", y=120, size=70,
+                    color="#FFFFFF")["id"]
+        rules = lambda: {x["rule"] for x in C.apply("graphics.doc.check", self.d, self.ctx)["issues"]
+                         if x["element"] == t}
+        self.assertIn("text_contrast", rules())
+        out = C.apply("graphics.photo.shade", self.d, self.ctx, id=t, kind="gradient", opacity=0.75)
+        sh = self.el(out["id"])
+        self.assertEqual(sh["grad"]["angle"], 90.0)                         # desde arriba, el borde más cercano
+        self.assertTrue(sh["grad"]["c2"].endswith("00"))                     # se funde a transparente
+        els = self.d["pages"][0]["elements"]
+        self.assertEqual(els.index(sh) + 1, els.index(self.el(t)))          # justo debajo del texto
+        self.assertNotIn("text_contrast", rules())
+        C.apply("graphics.photo.shade", self.d, self.ctx, id=t, kind="box", color="#FFFFFF", opacity=0.9)
+
+    def test_cut_and_uncut(self):
+        sh = C.apply("graphics.el.add_shape", self.d, self.ctx, shape="ellipse", x=140, y=140, w=800, h=800)["id"]
+        C.apply("graphics.photo.cut", self.d, self.ctx, id=self.ph, shapes=sh)
+        self.assertEqual(len(self.el(self.ph)["cuts"]), 1)
+        self.assertNotIn(sh, [e["id"] for e in self.d["pages"][0]["elements"]])
+        C.apply("graphics.photo.uncut", self.d, self.ctx, id=self.ph)
+        self.assertIn(sh, [e["id"] for e in self.d["pages"][0]["elements"]])
+        far = C.apply("graphics.el.add_shape", self.d, self.ctx, shape="rect", x=0, y=0, w=10, h=10)["id"]
+        C.apply("graphics.el.set_box", self.d, self.ctx, id=self.ph, x=500, y=500, w=200, h=200)
+        with self.assertRaises(C.ToolError):
+            C.apply("graphics.photo.cut", self.d, self.ctx, id=self.ph, shapes=far)
+
+    def test_remove_background_and_back(self):
+        import masks as M
+        logo = np.full((300, 300, 3), 250, np.uint8)
+        cv2.circle(logo, (150, 150), 90, (40, 30, 200), -1)
+        p = os.path.join(self.ctx.uploads_dir, "taza.png")
+        with open(p, "wb") as f:
+            f.write(cv2.imencode(".png", logo)[1].tobytes())
+        e = C.apply("graphics.el.add_photo", self.d, self.ctx, source="subidos:taza.png")["id"]
+        out = C.apply("graphics.photo.remove_background", self.d, self.ctx, id=e)
+        self.assertEqual(out["method"], "color")
+        el = self.el(e)
+        self.assertTrue(el["path"].endswith(".png") and el["path"] != p)
+        self.assertEqual(el["orig"], p)                                     # el original no se toca
+        self.assertNotIn(os.sep, str(out))                                  # sin rutas en lo que vuelve
+        C.apply("graphics.photo.restore_background", self.d, self.ctx, id=e)
+        self.assertEqual(self.el(e)["path"], p)
+        M.configure(os.path.join(self.tmp.name, "sin_modelos"))
+        with self.assertRaises(C.ToolError) as err:
+            C.apply("graphics.photo.remove_background", self.d, self.ctx, id=self.ph, method="person")
+        self.assertIn("no está en este equipo", str(err.exception))
+        self.assertFalse(os.path.exists(os.path.join(self.tmp.name, "sin_modelos", M.SEG_FILE)))   # nada bajado
+
+    def test_logo_is_not_retouched(self):
+        el = self.el(self.ph)
+        el["brand"] = "logo"
+        with self.assertRaises(C.ToolError):
+            C.apply("graphics.photo.adjust", self.d, self.ctx, id=self.ph, bright=10)
+
+
 class LibraryPhotoTest(Base):
     def test_photo_from_library(self):
         from library import catalog as LC

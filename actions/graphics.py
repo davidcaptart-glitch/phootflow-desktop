@@ -207,6 +207,7 @@ def _pos(help_):
 _BOX = {"x": _len("izquierda, en la unidad del documento"), "y": _len("arriba, en la unidad del documento"),
         "w": _pos("ancho"), "h": _pos("alto")}
 _COLOR = {"type": "str", "max_len": 9, "help": "#RRGGBB o #RRGGBBAA"}
+_ADJ = {"type": "number", "min": -100, "max": 100}
 _SIZE = {"size": {"type": "str", "max_len": 80, "help": "tamaño con nombre (graphics.templates.list: sizes)"},
          "width": _pos("ancho a medida"), "height": _pos("alto a medida"),
          "unit": {"type": "choice", "choices": ["px", "mm"], "help": "unidad del tamaño a medida"}}
@@ -346,6 +347,33 @@ DESIGN = [
     _edit("el.group", "Agrupar elementos", "Agrupa dos o más de la misma página.", {"ids": _IDS},
           {"group": "id del grupo", "ids": ""}),
     _edit("el.ungroup", "Desagrupar", "Deshace el grupo de un elemento.", {"id": _ID}, {"ids": "los que estaban"}),
+    # fotos
+    _edit("photo.adjust", "Ajustar una foto", "Ajustes rápidos de una foto (brillo, contraste, saturación, calidez, "
+          "viñeta), de -100 a 100 (viñeta, 0 a 100). Solo los que se den; 0 lo quita.",
+          {"id": _ID, "bright": _ADJ, "contrast": _ADJ, "sat": _ADJ, "warm": _ADJ,
+           "vignette": dict(_ADJ, min=0)}),
+    _edit("photo.shade", "Oscurecer la zona de un texto", "Para que un texto se lea sobre una foto: una forma lisa "
+          "detrás de él (box) o un degradado editable desde el borde de la página que pasa por detrás (gradient). Va "
+          "justo debajo del texto; la foto no cambia. Con un color claro, aclara.",
+          {"id": dict(_ID, help="id del texto"),
+           "kind": {"type": "choice", "choices": ["gradient", "box"], "default": "gradient"},
+           "color": _COLOR, "opacity": {"type": "number", "min": 0.05, "max": 1, "default": 0.6},
+           "edge": {"type": "choice", "choices": ["auto", "top", "bottom", "left", "right"], "default": "auto"},
+           "pad": {"type": "number", "min": 0, "max": 100000, "help": "aire alrededor del texto"}},
+          dict(_EL, under="id del texto")),
+    _edit("photo.cut", "Recortar una foto con formas", "intersect deja la foto solo dentro de las formas (o "
+          "letras); subtract abre su hueco. Las formas pasan a la foto: graphics.photo.uncut las devuelve.",
+          {"id": dict(_ID, help="id de la foto"), "shapes": dict(_IDS, help="ids de formas, vectores o textos"),
+           "mode": {"type": "choice", "choices": ["intersect", "subtract"], "default": "intersect"}}),
+    _edit("photo.uncut", "Quitar los recortes de una foto", "La foto entera otra vez y las formas encima.",
+          {"id": _ID}),
+    _edit("photo.remove_background", "Quitar el fondo de una foto", "Un recorte nuevo (el original no se toca); "
+          "graphics.photo.restore_background lo deshace. Personas solo si el modelo ya está en el equipo: si no, se "
+          "dice; nunca se descarga nada.",
+          {"id": _ID, "method": {"type": "choice", "choices": ["auto", "color", "object", "person"],
+                                 "default": "auto"}}, dict(_EL, method="el que se usó")),
+    _edit("photo.restore_background", "Devolver el fondo a una foto", "Vuelve a la foto con su fondo.",
+          {"id": _ID}),
     # logotipos de la marca
     _read("brand.logos", "Leer los logotipos de la marca", "Los logotipos de la marca activa: variante, para qué "
           "fondo sirve cada uno (light, dark, color, any), ancho mínimo en la unidad del documento y área de "

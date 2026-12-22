@@ -1248,6 +1248,186 @@ def select(d, ctx: Ctx, ids: str = "") -> dict:
     return {"page": page, "select": [e["id"] for e in els], "ids": [e["id"] for e in els]}
 
 
+# ------------------------------------------------------------------ fotos: ajustes, sombra para el texto, recortes
+SHADE_EDGES = ("auto", "top", "bottom", "left", "right")
+CUT_SIDE = 2400       # lado al quitar el fondo (como la ventana)
+_GRAD_ANGLE = {"top": 90.0, "bottom": 270.0, "left": 0.0, "right": 180.0}   # c1 (opaco) en ese borde
+
+
+def _photo(el: dict) -> dict:
+    if el.get("type") != "image" or not (el.get("path") or el.get("orig")):
+        raise ToolError(f"«{G.layer_name(el)[:30]}» no es una foto.")
+    if el.get("brand") == "logo":
+        raise ToolError("Eso es el logotipo de la marca: no se retoca.")
+    return el
+
+
+def photo_adjust(d, ctx: Ctx, id: str, bright=None, contrast=None, sat=None, warm=None, vignette=None) -> dict:
+    """Ajustes rápidos de una foto (los de «Editar foto › Ajustar»), de -100 a 100 (viñeta, de 0 a 100). Solo cambia
+    los que se den; 0 los quita."""
+    vals = {"bright": bright, "contrast": contrast, "sat": sat, "warm": warm, "vignette": vignette}
+    if all(v is None for v in vals.values()):
+        raise ToolError("Da al menos uno de bright, contrast, sat, warm o vignette.")
+
+    def fn(el):
+        _photo(el)
+        adj = dict(el.get("adj") or {})
+        for k, v in vals.items():
+            if v is None:
+                continue
+            v = float(v)
+            if abs(v) < 0.5:
+                adj.pop(k, None)
+            else:
+                adj[k] = round(v)
+        if adj:
+            el["adj"] = adj
+        else:
+            el.pop("adj", None)
+    return _edit(d, ctx, id, fn)
+
+
+def shade(d, ctx: Ctx, id: str, kind: str = "gradient", color: str = "#05070F", opacity: float = 0.6,
+          edge: str = "auto", pad=None) -> dict:
+    """Oscurece (o aclara, con un color claro) la zona de un texto para que se lea: una forma lisa detrás de él
+    («box») o un degradado editable desde el borde más cercano de la página que pasa por detrás («gradient»). Va justo
+    debajo del texto: la foto no cambia."""
+    d = _need(d)
+    c = _color(color)[:7]
+    page, el = find(d, id)
+    els = d["pages"][page]["elements"]
+    x0, y0, x1, y1 = G.bbox(el)
+    W, H = d["w"], d["h"]
+    p_ = in_len(d, pad) if pad is not None else 0.35 * (y1 - y0) if kind == "box" else 0.0
+    alpha = "{:02X}".format(max(0, min(255, round(float(opacity) * 255))))
+    if kind == "box":
+        sh = G.shape_el(d, "rect", fill=c, stroke_w=0.0, radius=min(p_, (y1 - y0) / 2))
+        sh.update(x=x0 - p_, y=y0 - p_, w=(x1 - x0) + 2 * p_, h=(y1 - y0) + 2 * p_, opacity=float(opacity))
+    elif kind == "gradient":
+        side = edge
+        if side == "auto":
+            near = {"top": y0, "bottom": H - y1, "left": x0, "right": W - x1}
+            side = min(("top", "bottom"), key=lambda k: near[k])
+        if side not in _GRAD_ANGLE:
+            raise ToolError(f"edge: {_list(SHADE_EDGES)}.")
+        reach = 0.6                                         # el degradado llega a cero pasado el texto
+        if side == "top":
+            bx, by, bw, bh = 0, 0, W, y1 + reach * (y1 - y0) + p_
+        elif side == "bottom":
+            top = y0 - reach * (y1 - y0) - p_
+            bx, by, bw, bh = 0, top, W, H - top
+        elif side == "left":
+            bx, by, bw, bh = 0, 0, x1 + reach * (x1 - x0) + p_, H
+        else:
+            left = x0 - reach * (x1 - x0) - p_
+            bx, by, bw, bh = left, 0, W - left, H
+        if bw <= 0 or bh <= 0:
+            raise ToolError("No hay sitio para el degradado en ese borde.")
+        sh = G.shape_el(d, "rect", fill=c + alpha, stroke_w=0.0)
+        sh.update(x=bx, y=by, w=bw, h=bh, grad={"c1": c + alpha, "c2": c + "00", "angle": _GRAD_ANGLE[side]})
+    else:
+        raise ToolError("kind: box o gradient.")
+    sh["name"] = "Sombra para el texto"
+    els.insert(els.index(el), sh)
+    G.sync_page(d)
+    return _changed(d, ctx, page, [sh], under=el["id"])
+
+
+def cut_photo(d, ctx: Ctx, id: str, shapes: str, mode: str = "intersect") -> dict:
+    """Recorta una foto con formas, vectores o textos: «intersect» la deja solo dentro de ellos, «subtract» abre su
+    hueco. Las formas pasan a la foto (se recuperan con graphics.photo.uncut): todo sigue editable."""
+    d = _need(d)
+    page, img = find(d, id)
+    _photo(img)
+    _editable(img)
+    pg2, cutters = parse_ids(d, shapes)
+    if pg2 != page:
+        raise ToolError("La foto y las formas tienen que estar en la misma página.")
+    for c in cutters:
+        if c is img or c.get("type") not in ("shape", "vector", "text"):
+            raise ToolError(f"«{G.layer_name(c)[:30]}» no recorta: valen formas, vectores y textos.")
+    x0, y0, x1, y1 = G.bbox(img)
+    if not any(G.bbox(c)[0] < x1 and G.bbox(c)[2] > x0 and G.bbox(c)[1] < y1 and G.bbox(c)[3] > y0
+               for c in cutters):
+        raise ToolError("Las formas no tocan la foto.")
+    G.cut_image(img, cutters, mode)
+    ids = {c["id"] for c in cutters}
+    els = d["pages"][page]["elements"]
+    els[:] = [e for e in els if e["id"] not in ids]             # en su sitio: la página activa comparte la lista
+    return _changed(d, ctx, page, [img], cuts=len(img.get("cuts") or []))
+
+
+def uncut_photo(d, ctx: Ctx, id: str) -> dict:
+    d = _need(d)
+    page, img = find(d, id)
+    if not img.get("cuts"):
+        raise ToolError(f"«{G.layer_name(img)[:30]}» no tiene recortes.")
+    back = G.uncut_image(img)
+    els = d["pages"][page]["elements"]
+    i = els.index(img)
+    els[i + 1:i + 1] = back
+    G.sync_page(d)
+    return _changed(d, ctx, page, [img] + back)
+
+
+def _person_model() -> str:
+    """Ruta del modelo de personas si ya está en el equipo; "" si no (nunca se descarga desde aquí)."""
+    import masks as M
+    p = os.path.join(M._CFG.get("model_dir") or "", M.SEG_FILE)
+    return p if M._CFG.get("model_dir") and os.path.exists(p) and os.path.getsize(p) > 1_000_000 else ""
+
+
+def remove_background(d, ctx: Ctx, id: str, method: str = "auto") -> dict:
+    """Quita el fondo de una foto: un PNG nuevo en diseños/recortes (el original no se toca) y la foto pasa a usarlo;
+    graphics.photo.restore_background la devuelve. Liso («color») y objeto («object», GrabCut) no necesitan nada; las
+    personas («person») usan el modelo de segmentación si ya está en el equipo: si no, se dice (nada se descarga)."""
+    import masks as M
+    d = _need(d)
+    page, el = find(d, id)
+    _photo(el)
+    _editable(el)
+    if not ctx.cfg_dir:
+        raise ToolError("Quitar el fondo necesita la carpeta de PhootFlow (cfg_dir) para guardar el recorte.")
+    M.configure(os.path.join(ctx.cfg_dir, "modelos"))
+    src = el.get("orig") or el["path"]
+    rgb = G.load_rgb(src, CUT_SIDE)
+    if rgb is None:
+        raise ToolError(f"No se puede abrir la foto de «{G.layer_name(el)[:30]}».")
+    a = rgb[..., :3].astype("uint8")
+    used = method
+    if method == "auto":
+        used = "color" if G._border_stats(a)[1] < 6.0 else ("person" if _person_model() else "object")
+    if used == "person":
+        if not _person_model():
+            raise ToolError("Para recortar personas hace falta el modelo de segmentación (unos 16 MB), y no está en "
+                            "este equipo. Descárgalo en Ajustes › IA y modelos, o usa method=object.")
+        alpha = G._alpha_person(a)
+    elif used == "color":
+        alpha = G._alpha_color(a, 18.0)
+    elif used == "object":
+        alpha = G._alpha_object(a)
+    else:
+        raise ToolError("method: auto, color, object o person.")
+    import cv2
+    import numpy as np
+    alpha = cv2.GaussianBlur(alpha.astype(np.float32), (0, 0), max(a.shape[:2]) / 1500)
+    if float((alpha > 0.5).mean()) < 0.01:
+        raise ToolError("No se ha encontrado nada que recortar en esa foto: prueba otro method.")
+    out = np.dstack([a, np.clip(alpha * 255 + 0.5, 0, 255).astype(np.uint8)])
+    path = G.save_cutout(out, G.cutout_path(ctx.cfg_dir, src, used))
+    el["orig"] = src
+    el["path"] = path
+    return _changed(d, ctx, page, [el], method=used)
+
+
+def restore_background(d, ctx: Ctx, id: str) -> dict:
+    def fn(el):
+        if not el.get("orig"):
+            raise ToolError(f"«{G.layer_name(el)[:30]}» no tiene el fondo quitado.")
+        el["path"] = el.pop("orig")
+    return _edit(d, ctx, id, fn)
+
+
 # ------------------------------------------------------------------ logotipos de la marca
 PLACES = ("top-left", "top-right", "bottom-left", "bottom-right", "top-center", "bottom-center", "center")
 LOGO_SIDE = 0.18      # ancho de partida de un logo: el 18 % del lado menor de la página
@@ -1440,6 +1620,9 @@ CHANGE = {
     "graphics.page.background": background,
     "graphics.el.add_text": add_text, "graphics.el.add_photo": add_photo, "graphics.el.add_shape": add_shape,
     "graphics.el.add_qr": add_qr,
+    "graphics.photo.adjust": photo_adjust, "graphics.photo.shade": shade, "graphics.photo.cut": cut_photo,
+    "graphics.photo.uncut": uncut_photo, "graphics.photo.remove_background": remove_background,
+    "graphics.photo.restore_background": restore_background,
     "graphics.el.set_text": set_text, "graphics.el.style_text": style_text,
     "graphics.el.clear_text_styles": clear_text_styles, "graphics.el.set_box": set_box, "graphics.el.set_rotation": set_rotation,
     "graphics.el.set_order": set_order, "graphics.el.set_color": set_color, "graphics.el.set_font": set_font,
