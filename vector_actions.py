@@ -122,6 +122,32 @@ class RecipeHistory:
         doc = self.view.doc or {}
         return f"el documento «{doc.get('name') or 'sin nombre'}»"
 
+    # ---- historial por acciones (history.live; el «antes» del primer paso lo da el aviso «begin»)
+    def hist_restore(self, state) -> bool:
+        """Volver a `state` (Volver aquí, ramas, Ctrl+Z tras reabrir): el documento queda así y la pila en memoria
+        empieza de nuevo, para que Ctrl+Z siga por el historial. Los píxeles raster no vuelven (como el rollback)."""
+        v = self.view
+        doc = v.doc
+        if doc is None or not isinstance(state, dict) or state.get("id") != doc.get("id"):
+            return False
+        tok = self.token()
+        if not tok or not self.rollback((tok[0], json.dumps(state, sort_keys=True, separators=(",", ":")))):
+            return False
+        h = v.history
+        h.undo_stack.clear()
+        h.redo_stack.clear()
+        h.dirty = True
+        h._changed()
+        return True
+
+    def thumbnail(self):
+        """El lienzo tal como se ve."""
+        from history import thumbs as HT
+        c = self.view.canvas
+        if self.view.doc is None or not c.isVisible() or c.width() < 8:
+            return None
+        return HT.png(c.grab())
+
 
 def attach(view) -> None:
     """Enlaza las acciones de Vector con esta ventana (Ctrl+K, recetas). `prepare` no hace falta: Vector es una

@@ -20,6 +20,28 @@ import time
 _MISSING = object()
 MAX_STEPS = 300
 MERGE_SECONDS = 1.2
+_LISTENERS: list = []
+
+
+def add_listener(fn) -> None:
+    """`fn(historial, qué, nombre, clave, fundido)` en cada paso: qué = «begin» (antes del primer cambio de una
+    transacción), «commit», «undo», «redo» o «undo_empty»/«redo_empty» (Ctrl+Z / Ctrl+Y sin nada en la pila). Lo
+    usa el historial por acciones (`history.live`)."""
+    if fn not in _LISTENERS:
+        _LISTENERS.append(fn)
+
+
+def remove_listener(fn) -> None:
+    if fn in _LISTENERS:
+        _LISTENERS.remove(fn)
+
+
+def _tell(hist, what: str, label: str = "", key: str = "", merged: bool = False) -> None:
+    for fn in list(_LISTENERS):
+        try:
+            fn(hist, what, label, key or "", merged)
+        except Exception:  # noqa: BLE001 — el historial por acciones nunca rompe el de Vector
+            pass
 
 
 class Transaction:
@@ -173,6 +195,7 @@ class History:
     def begin(self, label: str, merge: str = "") -> Transaction:
         if self._active is not None:  # una transacción sin cerrar (no debería) se cierra antes de abrir otra
             self._active.commit()
+        _tell(self, "begin", label, merge)
         self._active = Transaction(self, label, merge)
         return self._active
 
@@ -186,9 +209,11 @@ class History:
             return
         now = time.monotonic()
         top = self.undo_stack[-1] if self.undo_stack else None
+        merged = False
         if tx.merge and top is not None and top.merge == tx.merge and now - self._last_time < MERGE_SECONDS \
                 and top is not self.saved_marker:
             top.ops += tx.ops
+            merged = True
         else:
             self.undo_stack.append(tx)
             del self.undo_stack[:-MAX_STEPS]
@@ -196,6 +221,7 @@ class History:
         self.redo_stack.clear()
         self.dirty = True
         self._changed()
+        _tell(self, "commit", tx.label, tx.merge, merged)
 
     def can_undo(self) -> bool:
         return bool(self.undo_stack)
@@ -207,6 +233,7 @@ class History:
         if self._active is not None:
             self._active.cancel()
         if not self.undo_stack:
+            _tell(self, "undo_empty")
             return ""
         tx = self.undo_stack.pop()
         _undo_ops(tx.ops)
@@ -214,10 +241,12 @@ class History:
         self._last_time = 0.0
         self.dirty = True
         self._changed()
+        _tell(self, "undo", tx.label)
         return tx.label
 
     def redo(self) -> str:
         if not self.redo_stack:
+            _tell(self, "redo_empty")
             return ""
         tx = self.redo_stack.pop()
         _redo_ops(tx.ops)
@@ -225,6 +254,7 @@ class History:
         self._last_time = 0.0
         self.dirty = True
         self._changed()
+        _tell(self, "redo", tx.label)
         return tx.label
 
     def clear(self) -> None:

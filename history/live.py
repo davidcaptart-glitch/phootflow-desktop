@@ -92,6 +92,7 @@ class Tracker:
         self._recipe = ""
         self._opened: set = set()
         self._thumb_t = 0.0
+        self._docs: set = set()     # Vector: documentos ya vistos al empezar un paso (`_on_vector_history`)
 
     @property
     def hist(self):
@@ -334,6 +335,29 @@ def _on_flow_history(fh, what: str, label: str, key: str, merged: bool) -> None:
         tr.redo()
 
 
+def _on_vector_history(vh, what: str, label: str, key: str, merged: bool) -> None:
+    """Vector: cada paso de su `vector_history.History` (ratón, teclas y menús de la ventana)."""
+    from actions import bind as AB
+    tr = _TRACKERS.get("vector")
+    h = AB.history("vector")
+    view = getattr(h, "view", None)
+    if tr is None or view is None or getattr(view, "history", None) is not vh:
+        return
+    if what == "begin":         # antes del primer cambio de un documento que el historial aún no ha visto
+        doc = getattr(view, "doc", None)
+        if doc is not None and id(doc) not in tr._docs:
+            tr._docs.add(id(doc))
+            tr.current()
+    elif what == "commit":
+        note("vector", label=label, key=key, merge=merged or bool(key))
+    elif what in ("undo", "redo"):
+        note("vector", hint=what)
+    elif what == "undo_empty":
+        tr.undo()
+    elif what == "redo_empty":
+        tr.redo()
+
+
 def install(store: HS.HistoryStore, envs=("graphics", "studio", "edits", "vector", "fashion", "flow"),
             background: bool = True) -> dict:
     """Crea un Tracker por entorno y escucha las acciones del registro. Idempotente. Devuelve los trackers.
@@ -346,6 +370,8 @@ def install(store: HS.HistoryStore, envs=("graphics", "studio", "edits", "vector
     AB.add_listener(_on_action)
     import flow_history as FH
     FH.add_listener(_on_flow_history)
+    import vector_history as VH
+    VH.add_listener(_on_vector_history)
     return dict(_TRACKERS)
 
 
@@ -354,6 +380,8 @@ def uninstall() -> None:
     import flow_history as FH
     AB.remove_listener(_on_action)
     FH.remove_listener(_on_flow_history)
+    import vector_history as VH
+    VH.remove_listener(_on_vector_history)
     _TRACKERS.clear()
     _STORE.clear()
 
