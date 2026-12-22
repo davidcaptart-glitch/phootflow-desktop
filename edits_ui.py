@@ -224,7 +224,6 @@ class LayersDelegate(QStyledItemDelegate):
         # nombre y tipo
         f = QFont(p.font())
         f.setPointSizeF(9)
-        f.setItalic(bool(d.get("background_row")))
         p.setFont(f)
         p.setPen(QColor(T.TEXT_STRONG if sel else T.TEXT))
         right = r.right() - (24 if d.get("locked") else 8)

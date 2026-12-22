@@ -112,8 +112,12 @@ class ViewTest(unittest.TestCase):
             v.layer_id = lay["id"]
             v._show_props()
             self.assertFalse(v.smart_update.isVisibleTo(v))
+            self.assertFalse(v.smart_box.head.isChecked())          # «Original enlazado» plegado
             time.sleep(0.02)
             png(orig, (200, 20, 30))
+            v._show_props()
+            self.assertTrue(v.smart_box.head.isChecked())           # cambió: se abre solo
+            self.assertTrue(v.smart_update.isVisibleTo(v.smart_box))
             self.assertEqual(ESU.update_all(v), 1)
             self.assertIn("Actualizar objetos inteligentes", labels)
             adj = EE.add_layer(v.doc, "adjust")

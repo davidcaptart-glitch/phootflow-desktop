@@ -12,7 +12,7 @@ from PySide6.QtWidgets import QFileDialog, QInputDialog, QMessageBox
 import edits_engine as EE
 import edits_smart as ES
 import settings_link as SL
-from studio import ROLE, _btn
+from studio import ROLE, Section, _btn
 
 STATE_TEXT = {"ok": "Objeto inteligente: enlazado al original, al día.",
               "modified": SL.tr("⚠ El original ha cambiado: «Actualizar desde el original» trae la versión nueva."),
@@ -61,8 +61,10 @@ def build_page(view, box) -> None:
     view.smart_vector = _btn(SL.tr("Editar en VECTOR"), "ghost", "Abre el dibujo en VECTOR; al volver, «Actualizar desde "
                              "el original» trae los cambios")
     view.smart_vector.clicked.connect(lambda: edit_in_vector(view))
+    view.smart_box = Section(SL.tr("Original enlazado"), open_=False)   # plegado; se abre solo si hay algo que hacer
     for w in (view.smart_info, view.smart_update, view.smart_vector, view.smart_relink, view.smart_unlink):
-        box.addWidget(w)
+        view.smart_box.lay.addWidget(w)
+    box.addWidget(view.smart_box)
 
 
 def show(view, lay: dict) -> None:
@@ -72,6 +74,9 @@ def show(view, lay: dict) -> None:
     view.smart_relink.setVisible(st in ("missing", "modified", "ok"))
     view.smart_unlink.setVisible(bool(st))
     view.smart_vector.setVisible(bool(lay) and (lay.get("vector") or {}).get("kind") == "pfvector" and st != "missing")
+    sec = getattr(view, "smart_box", None)
+    if sec is not None and st in ("modified", "missing"):
+        sec.head.setChecked(True)                       # el original cambió o falta: se ve sin buscarlo
 
 
 def _shell(view):

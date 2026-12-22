@@ -85,6 +85,8 @@ class TextTest(unittest.TestCase):
             v._prop_timer.timeout.emit() if hasattr(v, "_prop_timer") else None
             self.assertEqual(lay["text"], "Hola")
             self.assertTrue(lay.get("runs") and lay["runs"][0].get("b"))
+            self.assertFalse(v.txt_arc.head.isChecked())            # «Curvar» plegado
+            self.assertIs(v.txt_bend.parentWidget(), v.txt_arc.body)
             v.txt_bend.changed.emit("bend", 40, True)
             self.assertEqual(lay["on_path"]["bend"], 40.0)
             v.txt_bend.changed.emit("bend", 0, True)

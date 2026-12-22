@@ -11,7 +11,7 @@ from PySide6.QtWidgets import QCheckBox, QComboBox
 import graphics_engine as G
 import graphics_richtext_ui as GRT
 import settings_link as SL
-from studio import SliderRow
+from studio import Section, SliderRow
 
 ALIGN = {"left": SL.tr("Alinear a la izquierda"), "center": SL.tr("Centrado"),
          "right": SL.tr("Alinear a la derecha")}
@@ -43,8 +43,11 @@ def build(view, box) -> None:
     i = box.indexOf(view.txt)
     box.insertWidget(i + 1, view.txt_rich)
     box.insertLayout(i + 2, view.txt_bar)
-    for w in (view.txt_align, view.txt_bend, view.txt_flip):   # tras fuente, tamaño, color y posición
-        box.addWidget(w)
+    box.addWidget(view.txt_align)                               # tras fuente, tamaño, color y posición
+    view.txt_arc = Section(SL.tr("Curvar"), open_=False)       # plegado: no está en la maqueta EditsMezcla
+    view.txt_arc.lay.addWidget(view.txt_bend)
+    view.txt_arc.lay.addWidget(view.txt_flip)
+    box.addWidget(view.txt_arc)
     _style(view.txt_rich, "#ffffff")
 
 
