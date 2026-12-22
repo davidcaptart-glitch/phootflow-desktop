@@ -213,7 +213,7 @@ _SIZE = {"size": {"type": "str", "max_len": 80, "help": "tamaño con nombre (gra
 _EL = {"element": "el elemento tal como queda (id, tipo, caja, colores, fuente…)", "id": "su id"}
 
 
-DESIGN_AI = False     # se abren a la IA (ai=True) cuando tests/test_ai_tools_views.py las liste (sesión de IA)
+DESIGN_AI = True      # abiertas a la IA (ai=True); tests/test_ai_tools_views.py las cuenta
 
 
 def _read(aid, name, doc, params=None, result=None):
