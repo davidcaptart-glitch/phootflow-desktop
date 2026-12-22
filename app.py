@@ -3665,6 +3665,7 @@ _SELFTEST_SHELL = None
 def selftest() -> int:
     """Comprobación que ejecuta el compilado en GitHub antes de publicar una versión."""
     log = os.path.join(tempfile.gettempdir(), "phootflow_selftest.log")
+    d = None
     try:
         import cv2
         import rawpy
@@ -4206,13 +4207,28 @@ def selftest() -> int:
         # licencias: sin red ni licencia (el build no tiene clave); solo que el módulo y sus diálogos cargan
         assert LIC.decode_token("x.y") is None and len(LIC.fingerprint()) == 32
         LIC._dialog_classes()[0](LIC.Estado(False, "sin_licencia", "prueba")).close()
+        left = _selftest_cleanup(d)
         with open(log, "w", encoding="utf-8") as f:
-            f.write(f"OK {__version__} libraw {rawpy.libraw_version} archivos {n}\n")
+            f.write(f"OK {__version__} libraw {rawpy.libraw_version} archivos {n}\n" + left)
         return 0
     except Exception:
         with open(log, "w", encoding="utf-8") as f:
             f.write(traceback.format_exc())
+            if d:
+                f.write(f"Carpeta de la prueba (se conserva para mirarla): {d}\n")
         return 1
+
+
+def _selftest_cleanup(d: str) -> str:
+    """Tras un selftest que pasa: borra solo la carpeta que creó (su ruta exacta). Lo que algo aún tenga abierto se
+    vuelve a intentar al salir del proceso. Devuelve la línea para el log ("" si se borró entera)."""
+    import atexit
+    import shutil
+    shutil.rmtree(d, ignore_errors=True)
+    if not os.path.exists(d):
+        return ""
+    atexit.register(shutil.rmtree, d, True)
+    return f"Carpeta de la prueba aún en uso, se borra al salir: {d}\n"
 
 
 def main():
