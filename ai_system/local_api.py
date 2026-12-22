@@ -281,7 +281,7 @@ class Local(PV.Provider):
         if req.tools:
             b["tools"] = [{"type": "function", "function": {"name": t.name, "description": t.description,
                                                             "parameters": t.schema}} for t in req.tools]
-            b["tool_choice"] = "auto"
+            b["tool_choice"] = "required" if self.small else "auto"   # sin texto suelto: pregunta con ask_person
         return b
 
     def send(self, req: PV.Request, cancel=None) -> PV.Turn:
