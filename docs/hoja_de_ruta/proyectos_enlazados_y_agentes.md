@@ -1,6 +1,7 @@
 # Proyectos enlazados entre cuentas y agentes externos: dónde encajan
 
-Estado: **PROPUESTA** (22/12/2026, coordinador). Nada de esto está hecho ni aprobado. Parte de dos documentos de David:
+Estado: **orden, nombre y fases aprobados por David** (22/12/2026, D-224 y D-225); las tres preguntas del §2, por decidir.
+Nada de esto está hecho. Parte de dos documentos de David:
 «Espacios enlazados entre cuentas» y «Integración de Muse». Contrastado con el código y las decisiones vigentes.
 Referencias «15» y «16»: `PhootFlow Capture Live/docs`. «19»: `docs/ai_system`.
 
