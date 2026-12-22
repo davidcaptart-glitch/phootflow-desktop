@@ -978,7 +978,16 @@ class Catalog:
                     facets.setdefault(e["type"], []).append({"entity": e, "predicate": "via", "relation": rel})
         return {"asset": a, "schema": self.schema.meta_schema(a["type"]), "facets": facets,
                 "pending": self.pending(ref), "trail": self.trail(a["id"]), "privacy": self.privacy(a["id"]),
-                "link": self.link_status(a["id"])}
+                "link": self.link_status(a["id"]), **self.usage(ref)}
+
+    def usage(self, ref: str) -> dict:
+        """«Dónde se usa»: `used_in` = documentos que usan este archivo (un diseño de Graphics en una prenda, una foto
+        en un álbum…) y `uses` = lo que usa él; los dos como `briefs`, por nombre."""
+        def side(direction, key):
+            ids = [aid_of(r[key]) for r in self.relations(ref, predicate="used_in", direction=direction)
+                   if is_asset_ref(r[key]) and r[key] != ref]
+            return sorted(self.briefs(list(dict.fromkeys(ids))), key=lambda b: (b["name"] or "").lower())
+        return {"used_in": side("out", "object"), "uses": side("in", "subject")}
 
     def _containers(self, ref: str, depth: int = MAX_DEPTH) -> list[str]:
         contains = self.schema.containing()

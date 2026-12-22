@@ -32,7 +32,7 @@ from library.adapters import Adapter, _ent, session_ref
 
 SESSIONS_FILE = "sesiones_events.json"
 CACHE_FILE = "modulos_cache.json"
-CACHE_VERSION = 3                    # sube al cambiar lo que se deduce: lo guardado se vuelve a leer
+CACHE_VERSION = 4                    # sube al cambiar lo que se deduce: lo guardado se vuelve a leer
 DELIVERY = (("Entrega", "Color"), ("Entrega", "Blanco y negro"))
 IMG_EXT = {".jpg", ".jpeg", ".png", ".webp", ".tif", ".tiff", ".bmp", ".gif", ".heic", ".heif", ".avif", ".svg"}
 MAX_FILES = 20000                    # tope por fuente: una carpeta enorme no bloquea LIBRARY
@@ -539,17 +539,41 @@ class FashionAdapter(_DocsAdapter):
         return {"garment_type": ", ".join(dict.fromkeys(str(x.get("garment") or "") for x in g if x.get("garment"))),
                 "size": ", ".join(dict.fromkeys(str(x.get("size") or "") for x in g if x.get("size")))}
 
-    def used(self, doc):
-        out = []
+    @staticmethod
+    def layers(doc):
         for g in doc.get("garments") or []:
+            if not isinstance(g, dict):
+                continue
             for pc in (g.get("pieces") or {}).values() if isinstance(g.get("pieces"), dict) else []:
                 for L in (pc.get("layers") or []) if isinstance(pc, dict) else []:
                     if isinstance(L, dict):
-                        out += [L.get("orig"), L.get("src")]
+                        yield L
             for L in g.get("layers") or []:
                 if isinstance(L, dict):
-                    out += [L.get("orig"), L.get("src")]
-        return out
+                    yield L
+
+    @staticmethod
+    def _ok(p) -> bool:
+        return isinstance(p, str) and bool(p) and os.path.isabs(p) and os.path.isfile(p)
+
+    def used(self, doc):
+        """Lo colocado en las prendas (R3): el original (un diseño de Graphics, una imagen, un SVG) «se usa en» el
+        proyecto; si el original ya no está, la copia de `fashion/recursos`, que es lo que la prenda pinta."""
+        return [L["orig"] if self._ok(L.get("orig")) else L.get("src") for L in self.layers(doc)]
+
+    def read(self, path: str) -> dict:
+        res = super().read(path)
+        doc = self.load(path)
+        if not isinstance(doc, dict):
+            return res
+        for L in self.layers(doc):                 # la copia de los recursos sale del original (no se usa aparte)
+            src, orig = L.get("src"), L.get("orig")
+            if self._ok(src) and self._ok(orig):
+                sref, oref = C.asset_ref(C.asset_id(src)), C.asset_ref(C.asset_id(orig))
+                if sref != oref:
+                    res["assets"].append((src, {"module": self.module, "name": os.path.basename(orig)}))
+                    res["relations"].append((sref, "derived_from", oref))
+        return res
 
 
 MODULE_ADAPTERS = (EventsAdapter, StudioAdapter, EditsAdapter, GraphicsAdapter, VectorAdapter, FlowAdapter,

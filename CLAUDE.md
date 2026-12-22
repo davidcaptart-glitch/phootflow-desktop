@@ -1469,6 +1469,10 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   `LK.path_payload` (la ficha sin catálogo: id de LIBRARY por la ruta, tipo por la extensión); `accept_drops(studio)`
   = Studio abre lo soltado (de LIBRARY, otro módulo o el Explorador): de su carpeta la elige o la añade a la tira, de
   otra abre esa carpeta, una carpeta la abre; nunca copia ni mueve. Pruebas en `tests/test_library_drag.py`.
+  «Dónde se usa» (R3, §8.9): `FashionAdapter.used` = el original de cada capa (diseño de Graphics, imagen, SVG) o la
+  copia de `fashion/recursos` si se perdió; la copia `derived_from` el original. `Catalog.usage(ref)` → `used_in` y
+  `uses` (también en `asset_card`), en el panel «DÓNDE SE USA» / «LO QUE USA» (clic = abrir en su módulo).
+  Pruebas en `tests/test_library_usage.py`.
   Sesiones de Events (`library.sessions` + `library_ui.SessionSheet`, §8.6): lo editado de Entrega delante (B/N y
   originales en chips, descartadas nunca), «Originales archivados (N, tamaño)» del índice de Originales.zip y «Recuperar
   originales» (`engine.restore_originals` en un hilo). Pruebas en `tests/test_library_sessions.py`.

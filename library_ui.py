@@ -542,6 +542,14 @@ class AssetPanel(QScrollArea):
         self.ent_box = QWidget()
         self.ent_flow = UI.FlowLayout(self.ent_box, 6)
         self.v.addWidget(self.ent_box)
+        # ---- dónde se usa (R3): documentos que usan el archivo y lo que usa él
+        self.use_rule = _rule()
+        self.use_head = _label("DÓNDE SE USA", "cardTitle")
+        self.use_box = QVBoxLayout()
+        self.use_box.setSpacing(4)
+        self.v.addWidget(self.use_rule)
+        self.v.addWidget(self.use_head)
+        self.v.addLayout(self.use_box)
         # ---- quién lo ve
         self.who_head = _label("QUIÉN LO VE", "cardTitle")
         self.who_rule = _rule()
@@ -634,6 +642,24 @@ class AssetPanel(QScrollArea):
         """La entidad (y el paso) desde donde se mira: cambia «quién lo ve», la revisión y la línea de dónde está."""
         self.ref, self.step = ref, step
 
+    def _fill_usage(self, card: dict) -> None:
+        """«Dónde se usa»: un botón por documento (clic = abrirlo en su módulo); oculto si no hay nada."""
+        _clear(self.use_box)
+        rows = [("", b) for b in card.get("used_in") or []] + [("Usa ", b) for b in card.get("uses") or []]
+        for pre, b in rows[:12]:
+            mod = MODULE_NAME.get(b["module"], "")
+            btn = QPushButton(f"{pre}{b['name'] or os.path.basename(b['path'] or '')}" + (f" · {mod}" if mod else ""))
+            btn.setObjectName("flat")
+            btn.setToolTip(b["path"] or "")
+            btn.setCursor(Qt.PointingHandCursor)
+            btn.clicked.connect(lambda _=False, i=b["id"]: self.win.open_asset(i))
+            self.use_box.addWidget(btn)
+        if len(rows) > 12:
+            self.use_box.addWidget(_label(f"y {len(rows) - 12} más", "faint"))
+        for w in (self.use_rule, self.use_head):
+            w.setVisible(bool(rows))
+        self.use_head.setText("DÓNDE SE USA" if card.get("used_in") else "LO QUE USA")
+
     def show_asset(self, aid: str | None) -> None:
         self.aid = aid
         card = None
@@ -654,6 +680,7 @@ class AssetPanel(QScrollArea):
             self.preview.setText("")
             _clear(self.ent_flow)
             _clear(self.who)
+            self._fill_usage({})
             self.sug_box.hide()
             for w in (self.who_rule, self.who_head, self.rev_rule, self.rev_head, self.rev_state, self.rev_last,
                       self.b_approve, self.b_changes):
@@ -708,6 +735,7 @@ class AssetPanel(QScrollArea):
                 self.ent_flow.addWidget(b)
         if not seen:
             self.ent_flow.addWidget(_label("Sin entidades todavía.", "faint"))
+        self._fill_usage(card)
         self._fill_who(a)
         self._fill_review(a)
         # sugerencias

@@ -186,3 +186,14 @@ módulos se escriben por lotes (`catalog.BATCH` por transacción, `_tx` anidable
 reescribe; la ficha de la sesión no calcula el resumen de ENTITY HUB y lee con `Catalog.briefs` (solo las columnas y
 claves de `meta` que usa, con `json_extract`); la rejilla pide miniaturas solo de lo que se ve (`want_visible`, pila
 LIFO del cargador) y guarda en memoria como mucho `THUMB_CACHE`.
+
+### 8.9 Arrastrar entre módulos y «Dónde se usa» (R3)
+
+- **Arrastrar** (`library_drag.py`): la rejilla de Events y la tira de Studio arrastran rutas + `link.MIME` con
+  `link.path_payload` (la ficha sin catálogo: id por la ruta, tipo por la extensión). Studio acepta lo soltado de
+  LIBRARY, de otro módulo o del Explorador: elige la foto si es de su carpeta (o la añade a la tira), abre la carpeta
+  si es de otra y abre una carpeta soltada. Nunca copia ni mueve.
+- **Dónde se usa**: lo colocado en una prenda de Fashion (`FashionAdapter.used`) «se usa en» el `.pffashion`: el
+  original (diseño de Graphics, imagen, SVG) o, si ya no está, la copia de `fashion/recursos`; la copia `derived_from`
+  el original. `Catalog.usage(ref)` = `used_in` (documentos que lo usan) y `uses` (lo que usa), también en
+  `asset_card`; el panel del archivo lo enseña en «DÓNDE SE USA» / «LO QUE USA» (clic = abrirlo en su módulo).
