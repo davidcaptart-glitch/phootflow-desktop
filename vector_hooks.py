@@ -133,9 +133,31 @@ def fill_object_menu(view, m) -> None:
 def fill_file_extras(view, m) -> None:
     entry(m, "vector.file.export_pdf")
     entry(m, "vector.file.export_eps")
+    m.addSeparator()
+    entry(m, "vector.file.place_graphics")
+    entry(m, "vector.file.place_flow")
 
 
 # ------------------------------------------------------------------ funciones de las acciones nuevas
+def place_in(view, dest: str) -> bool:
+    """«Colocar en GRAPHICS / FLOW»: guarda el dibujo y lo coloca en el diseño o documento abierto allí (en
+    Graphics, enlazado: avisa si cambia aquí). Por la puerta del Shell (`shell_open.place_in`)."""
+    import settings_link as SL
+    import shell_open as SO
+    view.save_now()
+    if not view.path or not os.path.isfile(view.path):
+        _info(view, SL.tr("Colocar el dibujo"), SL.tr("Guarda antes el dibujo con «Guardar como…»."))
+        return False
+    shell = view.window()
+    if not hasattr(shell, "switch"):
+        _info(view, SL.tr("Colocar el dibujo"), SL.tr("Esto solo funciona dentro de PhootFlow."))
+        return False
+    ok, msg = SO.place_in(shell, dest, view.path, "vector")
+    if not ok and msg:
+        _info(view, SL.tr("Colocar el dibujo"), SL.tr(msg))
+    return ok
+
+
 def layer_handlers(view) -> dict:
     import vector_layer_ops as VLO
     import actions.vector as AV
@@ -183,6 +205,8 @@ def layer_handlers(view) -> dict:
             p.sync()
     h["vector.layer.mask_mode"] = mask_mode
     h["vector.file.export_eps"] = lambda: export_eps_dialog(view)
+    h["vector.file.place_graphics"] = lambda: place_in(view, "graphics")
+    h["vector.file.place_flow"] = lambda: place_in(view, "flow")
     return h
 
 

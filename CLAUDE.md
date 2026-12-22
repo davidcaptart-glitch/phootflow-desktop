@@ -642,6 +642,9 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   favoritos, recientes, duplicar, borrar, exportar, importar y «Pintar en la máscara»; la barra de contexto ve todos
   los pinceles) y el perfil de anchura dentro de «Trazo» (`view.width_editor`); en `PERSONAS`. Diálogos por
   `_ask_path`/`_info` (sustituibles). Pruebas en `tests/test_vector_hooks.py`.
+  «Colocar en GRAPHICS / FLOW» (Archivo, acciones `vector.file.place_graphics`/`place_flow`, `VHK.place_in`):
+  guarda el dibujo y `shell_open.place_in(shell, destino, ruta)` lo coloca por la puerta del Shell en lo abierto
+  allí (Graphics enlazado con `graphics_vector_link`; Flow: a su biblioteca y a la página).
 - `ai_core/` — PHOOTFLOW AI CORE (sin Qt): `jobs.py` (cola de trabajos en hilos, `Job` con progreso, avisos y
   cancelación) y `vectorize/` (AI Vectorization Engine, diseño en `docs/vectorizar_ia_arquitectura.md`). Los
   entornos solo usan `get_engine()`: `submit(origen, perfil, módulo)`, `record`, `cancel`, `profiles()` e

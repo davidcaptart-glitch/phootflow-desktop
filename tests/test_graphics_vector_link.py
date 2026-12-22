@@ -89,5 +89,44 @@ class GraphicsViewLinkTest(unittest.TestCase):
             self.assertIn(aid, v.action_handlers())
 
 
+class PlaceInTest(unittest.TestCase):
+    """Fase 2: «Colocar en GRAPHICS / FLOW» desde VECTOR (shell_open.place_in y vector_hooks.place_in)."""
+
+    def test_place_in(self):
+        import types
+        import graphics as GR
+        import shell_open as SO
+        import vector_hooks as VHK
+        cfg = tempfile.mkdtemp()
+        src = os.path.join(cfg, "logo.pfvector")
+        _drawing(src)
+        placed = []
+        flow = types.SimpleNamespace(doc=None, lib=types.SimpleNamespace(import_files=lambda ps: [{"id": "a", "p": ps}]),
+                                     place_asset=lambda rec: placed.append(rec))
+        allowed = {"graphics", "flow"}
+        sh = types.SimpleNamespace(graphics=GR.GraphicsView(cfg), flow=flow, env="vector")
+        sh.switch = lambda env: (setattr(sh, "env", env), env in allowed)[1]
+        self.assertEqual(SO.place_in(sh, "graphics", src), (True, ""))
+        self.assertEqual(len(GVL.linked(sh.graphics.d)), 1)
+        ok, msg = SO.place_in(sh, "flow", src)
+        self.assertFalse(ok)
+        self.assertIn("FLOW", msg)
+        flow.doc = {"pages": []}
+        self.assertEqual(SO.place_in(sh, "flow", src), (True, ""))
+        self.assertEqual(placed[0]["p"], [src])
+        allowed.clear()                                               # la licencia no lo abre: no se coloca
+        self.assertEqual(SO.place_in(sh, "graphics", src), (False, ""))
+        self.assertFalse(SO.place_in(sh, "graphics", os.path.join(cfg, "no.pfvector"))[0])
+        infos = []
+        VHK._info = lambda v, t, x: infos.append(x)
+        view = types.SimpleNamespace(path="", save_now=lambda: None, window=lambda: sh)
+        self.assertFalse(VHK.place_in(view, "graphics"))              # sin guardar: lo dice
+        self.assertTrue(infos)
+        from actions import registry as R
+        R.load_builtin()
+        for aid in ("vector.file.place_graphics", "vector.file.place_flow"):
+            self.assertEqual(R.get(aid).via, "menu")
+
+
 if __name__ == "__main__":
     unittest.main()

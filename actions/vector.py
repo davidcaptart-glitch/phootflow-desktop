@@ -81,6 +81,10 @@ ACTIONS = [
     _a("file.export_pdf", "Exportar PDF…", effect="disk", via="menu", keywords="pdf imprenta sangrado marcas corte"),
     _a("file.export_eps", "Exportar EPS / PS / DXF…", effect="disk", via="menu",
        keywords="eps postscript dxf corte cad plotter imprenta"),
+    _a("file.place_graphics", "Colocar en GRAPHICS", kind="navigate", effect="disk", via="menu",
+       keywords="graphics diseño enlazado colocar llevar cartel redes"),
+    _a("file.place_flow", "Colocar en FLOW", kind="navigate", effect="disk", via="menu",
+       keywords="flow maqueta documento libro album colocar llevar"),
     _doc("file.vectorize", "Convertir una imagen en vector…", ("Ctrl+Shift+T",), grant="ai.vectorization",
          keywords="vectorizar calcar trazar imagen"),
     # Edición
