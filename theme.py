@@ -24,6 +24,12 @@ VIOLET = "#7B2FF7"      # final del degradado de la acción principal
 OK = "#4cc38a"
 WARN = "#e8b04a"
 DANGER = "#e5484d"
+# Tonos de las maquetas aprobadas que aún no tenían nombre (sin cambiar nada de lo que se ve; para la fase de temas)
+WHITE = "#ffffff"
+EDGE = "#2a3144"        # borde de campos y botones
+EDGE_HOVER = "#3a4258"  # el mismo borde con el ratón encima
+TEXT_SOFT = "#c3c7d3"   # texto de botones y chips
+VIOLET_LIGHT = "#9b6bff"  # violeta de lo elegido en barras y chips
 
 # pistas de color de los sliders (como Temperatura/Matiz/HSL en Lightroom y Capture One)
 GRADIENTS = {

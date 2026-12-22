@@ -19,8 +19,9 @@ from PySide6.QtWidgets import (QFontComboBox, QFrame, QHBoxLayout, QLabel, QLine
                                QWidgetAction, QButtonGroup, QGridLayout)
 
 import graphics_engine as G
+import theme as T
 
-VIOLET = "#9B6BFF"
+VIOLET = T.VIOLET_LIGHT
 
 RAIL = [("templates", "Plantillas", '<rect x="3" y="3" width="8" height="8"/><rect x="13" y="3" width="8" height="5"/>'
          '<rect x="13" y="10" width="8" height="11"/><rect x="3" y="13" width="8" height="8"/>'),
@@ -41,64 +42,64 @@ FX_QUICK = ("none", "shadow", "lift", "outline", "neon")   # + «Curvo» (texto 
 KIND = {"text": "Texto", "image": "Foto", "shape": "Forma", "vector": "Vector", "qr": "Código QR", "group": "Grupo"}
 
 QSS = f"""
-QFrame#gCtx {{ background: #0D1018; border-bottom: 1px solid #1F2534; }}
+QFrame#gCtx {{ background: {T.SURFACE}; border-bottom: 1px solid {T.LINE}; }}
 QFrame#gCtx QPushButton, QFrame#gCtx QToolButton {{ height: 28px; min-height: 28px; padding: 0 11px;
-    border-radius: 7px; border: 1px solid #2A3144; background: #121622; color: #C3C7D3; font-size: 12px; }}
-QFrame#gCtx QPushButton:hover, QFrame#gCtx QToolButton:hover {{ color: #FFFFFF; border-color: #3A4258; }}
-QFrame#gCtx QPushButton:checked {{ border-color: {VIOLET}; color: #FFFFFF; background: #1A1F2D; }}
-QFrame#gCtx QPushButton#glOn {{ border-color: {VIOLET}; color: #FFFFFF; }}
+    border-radius: 7px; border: 1px solid {T.EDGE}; background: {T.SURFACE_2}; color: {T.TEXT_SOFT}; font-size: 12px; }}
+QFrame#gCtx QPushButton:hover, QFrame#gCtx QToolButton:hover {{ color: {T.WHITE}; border-color: {T.EDGE_HOVER}; }}
+QFrame#gCtx QPushButton:checked {{ border-color: {VIOLET}; color: {T.WHITE}; background: {T.SURFACE_3}; }}
+QFrame#gCtx QPushButton#glOn {{ border-color: {VIOLET}; color: {T.WHITE}; }}
 QFrame#gCtx QToolButton::menu-indicator {{ image: none; }}
 QFrame#gCtx QFontComboBox, QFrame#gCtx QLineEdit#glSize {{ height: 28px; min-height: 28px; border-radius: 7px;
-    border: 1px solid #2A3144; background: #121622; color: #F5F6FA; font-size: 12.5px; padding: 0 8px; }}
-QFrame#glSeg {{ border: 1px solid #2A3144; border-radius: 8px; background: transparent; }}
+    border: 1px solid {T.EDGE}; background: {T.SURFACE_2}; color: {T.TEXT_STRONG}; font-size: 12.5px; padding: 0 8px; }}
+QFrame#glSeg {{ border: 1px solid {T.EDGE}; border-radius: 8px; background: transparent; }}
 QFrame#gCtx QFrame#glSeg QPushButton {{ height: 24px; min-height: 24px; padding: 0 8px; border: 0; border-radius: 5px;
-    background: transparent; color: #8A90A2; font-size: 11.5px; }}
-QFrame#gCtx QFrame#glSeg QPushButton:checked {{ background: #1A1F2D; color: #FFFFFF; }}
-QLabel#glLbl {{ color: #8A90A2; font-size: 10.5px; font-weight: 600; letter-spacing: 1px; }}
-QFrame#glRail {{ background: #0D1018; border-right: 1px solid #1F2534; }}
-QToolButton#glRailBtn {{ border: 0; border-radius: 9px; background: transparent; color: #8A90A2; font-size: 10.5px; }}
-QToolButton#glRailBtn:hover {{ color: #FFFFFF; }}
-QToolButton#glRailBtn:checked {{ background: #1A1F2D; color: #FFFFFF; }}
-QFrame#gFlyout {{ background: #0D1018; border-right: 1px solid #1F2534; }}
-QLabel#glTitle {{ color: #F5F6FA; font-size: 15px; font-weight: 600; }}
-QPushButton#glPin, QPushButton#glFold {{ height: 26px; min-height: 26px; border-radius: 6px; border: 1px solid #2A3144;
-    background: #121622; color: #AEB3C2; font-size: 11px; padding: 0 8px; }}
+    background: transparent; color: {T.MUTED}; font-size: 11.5px; }}
+QFrame#gCtx QFrame#glSeg QPushButton:checked {{ background: {T.SURFACE_3}; color: {T.WHITE}; }}
+QLabel#glLbl {{ color: {T.MUTED}; font-size: 10.5px; font-weight: 600; letter-spacing: 1px; }}
+QFrame#glRail {{ background: {T.SURFACE}; border-right: 1px solid {T.LINE}; }}
+QToolButton#glRailBtn {{ border: 0; border-radius: 9px; background: transparent; color: {T.MUTED}; font-size: 10.5px; }}
+QToolButton#glRailBtn:hover {{ color: {T.WHITE}; }}
+QToolButton#glRailBtn:checked {{ background: {T.SURFACE_3}; color: {T.WHITE}; }}
+QFrame#gFlyout {{ background: {T.SURFACE}; border-right: 1px solid {T.LINE}; }}
+QLabel#glTitle {{ color: {T.TEXT_STRONG}; font-size: 15px; font-weight: 600; }}
+QPushButton#glPin, QPushButton#glFold {{ height: 26px; min-height: 26px; border-radius: 6px; border: 1px solid {T.EDGE};
+    background: {T.SURFACE_2}; color: {T.ICON}; font-size: 11px; padding: 0 8px; }}
 QPushButton#glFold {{ width: 26px; min-width: 26px; max-width: 26px; padding: 0; font-size: 13px; }}
-QPushButton#glPin:checked {{ border-color: {VIOLET}; color: #FFFFFF; }}
-QLineEdit#glSearch {{ height: 36px; min-height: 36px; border-radius: 9px; border: 1px solid #2A3144;
-    background: #121622; color: #D9DCE6; font-size: 12.5px; padding: 0 12px; }}
-QPushButton#glChip {{ height: 28px; min-height: 28px; padding: 0 11px; border-radius: 7px; border: 1px solid #2A3144;
-    background: #121622; color: #C3C7D3; font-size: 12px; }}
-QPushButton#glChip:hover {{ color: #FFFFFF; border-color: #3A4258; }}
-QPushButton#glChip:checked {{ border-color: {VIOLET}; color: #FFFFFF; }}
-QToolButton#glMore {{ height: 28px; min-height: 28px; padding: 0 11px; border-radius: 7px; border: 1px solid #2A3144;
-    background: #121622; color: #C3C7D3; font-size: 12px; }}
-QToolButton#glMore:checked {{ border-color: {VIOLET}; color: #FFFFFF; }}
+QPushButton#glPin:checked {{ border-color: {VIOLET}; color: {T.WHITE}; }}
+QLineEdit#glSearch {{ height: 36px; min-height: 36px; border-radius: 9px; border: 1px solid {T.EDGE};
+    background: {T.SURFACE_2}; color: {T.TEXT}; font-size: 12.5px; padding: 0 12px; }}
+QPushButton#glChip {{ height: 28px; min-height: 28px; padding: 0 11px; border-radius: 7px; border: 1px solid {T.EDGE};
+    background: {T.SURFACE_2}; color: {T.TEXT_SOFT}; font-size: 12px; }}
+QPushButton#glChip:hover {{ color: {T.WHITE}; border-color: {T.EDGE_HOVER}; }}
+QPushButton#glChip:checked {{ border-color: {VIOLET}; color: {T.WHITE}; }}
+QToolButton#glMore {{ height: 28px; min-height: 28px; padding: 0 11px; border-radius: 7px; border: 1px solid {T.EDGE};
+    background: {T.SURFACE_2}; color: {T.TEXT_SOFT}; font-size: 12px; }}
+QToolButton#glMore:checked {{ border-color: {VIOLET}; color: {T.WHITE}; }}
 QToolButton#glMore::menu-indicator {{ image: none; }}
-QLabel#glRowHead {{ color: #F5F6FA; font-size: 12px; font-weight: 600; }}
+QLabel#glRowHead {{ color: {T.TEXT_STRONG}; font-size: 12px; font-weight: 600; }}
 QPushButton#glLink {{ border: 0; background: transparent; color: {VIOLET}; font-size: 12px; padding: 0; }}
-QPushButton#glLink:hover {{ color: #FFFFFF; }}
-QFrame#glBottom {{ background: #0D1018; border-top: 1px solid #1F2534; }}
-QFrame#glBottom QLabel {{ color: #8A90A2; font-size: 12px; }}
-QPushButton#glFlat {{ border: 0; background: transparent; color: #8A90A2; font-size: 12px; padding: 0 2px; }}
-QPushButton#glFlat:hover {{ color: #FFFFFF; }}
-QPushButton#glFlat:checked {{ color: #FFFFFF; }}
+QPushButton#glLink:hover {{ color: {T.WHITE}; }}
+QFrame#glBottom {{ background: {T.SURFACE}; border-top: 1px solid {T.LINE}; }}
+QFrame#glBottom QLabel {{ color: {T.MUTED}; font-size: 12px; }}
+QPushButton#glFlat {{ border: 0; background: transparent; color: {T.MUTED}; font-size: 12px; padding: 0 2px; }}
+QPushButton#glFlat:hover {{ color: {T.WHITE}; }}
+QPushButton#glFlat:checked {{ color: {T.WHITE}; }}
 QFrame#glBottom QPushButton#glChip, QFrame#glBottom QToolButton {{ height: 28px; min-height: 28px; padding: 0 11px;
-    border-radius: 7px; border: 1px solid #2A3144; background: #121622; color: #C3C7D3; font-size: 12px; }}
+    border-radius: 7px; border: 1px solid {T.EDGE}; background: {T.SURFACE_2}; color: {T.TEXT_SOFT}; font-size: 12px; }}
 QFrame#glBottom QToolButton::menu-indicator {{ image: none; }}
-QSlider#glZoom::groove:horizontal {{ height: 4px; border-radius: 2px; background: #2A3144; }}
+QSlider#glZoom::groove:horizontal {{ height: 4px; border-radius: 2px; background: {T.EDGE}; }}
 QSlider#glZoom::sub-page:horizontal {{ height: 4px; border-radius: 2px; background: {VIOLET}; }}
-QSlider#glZoom::handle:horizontal {{ width: 10px; height: 10px; margin: -3px 0; border-radius: 5px; background: #FFFFFF; }}
+QSlider#glZoom::handle:horizontal {{ width: 10px; height: 10px; margin: -3px 0; border-radius: 5px; background: {T.WHITE}; }}
 QFrame#glPageBar {{ background: transparent; }}
-QFrame#glPageBar QLabel {{ color: #8A90A2; font-size: 12px; }}
-QLabel#glHint {{ color: #C3C7D3; font-size: 12px; background: rgba(5,7,15,217); padding: 7px 12px; border-radius: 15px; }}
-QFrame#glPop {{ background: #0D1018; border: 1px solid #2A3144; border-radius: 14px; }}
-QFrame#glPop QPushButton#glFx {{ height: 48px; min-height: 48px; border-radius: 10px; border: 1px solid #2A3144;
-    background: #121622; color: #C3C7D3; font-size: 12px; }}
-QFrame#glPop QPushButton#glFx:checked {{ border-color: {VIOLET}; background: #1A1F2D; color: #FFFFFF; }}
-QFrame#glPop QPushButton#glFx:hover {{ color: #FFFFFF; }}
-QFrame#glPop QLabel {{ color: #C3C7D3; font-size: 12px; }}
-QFrame#glPop QSlider::groove:horizontal {{ height: 30px; border-radius: 7px; background: #121622; border: 1px solid #2A3144; }}
+QFrame#glPageBar QLabel {{ color: {T.MUTED}; font-size: 12px; }}
+QLabel#glHint {{ color: {T.TEXT_SOFT}; font-size: 12px; background: rgba(5,7,15,217); padding: 7px 12px; border-radius: 15px; }}
+QFrame#glPop {{ background: {T.SURFACE}; border: 1px solid {T.EDGE}; border-radius: 14px; }}
+QFrame#glPop QPushButton#glFx {{ height: 48px; min-height: 48px; border-radius: 10px; border: 1px solid {T.EDGE};
+    background: {T.SURFACE_2}; color: {T.TEXT_SOFT}; font-size: 12px; }}
+QFrame#glPop QPushButton#glFx:checked {{ border-color: {VIOLET}; background: {T.SURFACE_3}; color: {T.WHITE}; }}
+QFrame#glPop QPushButton#glFx:hover {{ color: {T.WHITE}; }}
+QFrame#glPop QLabel {{ color: {T.TEXT_SOFT}; font-size: 12px; }}
+QFrame#glPop QSlider::groove:horizontal {{ height: 30px; border-radius: 7px; background: {T.SURFACE_2}; border: 1px solid {T.EDGE}; }}
 QFrame#glPop QSlider::sub-page:horizontal {{ border-radius: 7px; background: rgba(155,107,255,82); }}
 QFrame#glPop QSlider::handle:horizontal {{ width: 2px; background: {VIOLET}; }}
 """
