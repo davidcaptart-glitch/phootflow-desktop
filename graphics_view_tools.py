@@ -398,7 +398,8 @@ class ToolsMixin:
         k = dlg.key()
         base = os.path.join(self.folder, "Diseños") if self.folder else os.path.expanduser("~\\Documents")
         os.makedirs(base, exist_ok=True)
-        safe = "".join(c for c in self.d.get("name", "diseño") if c not in '\\/:*?"<>|').strip() or "diseño"
+        # «4:5» → «4-5» (quitar el carácter dejaba «45», que no se entiende)
+        safe = "".join("-" if c in '\\/:*?"<>|' else c for c in self.d.get("name", "diseño")).strip(" -") or "diseño"
         if k == "vec":
             self.export_vectorized(base, safe)
             return
