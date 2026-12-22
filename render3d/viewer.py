@@ -5,7 +5,7 @@ geometría y la sombra. No trae menús ni rótulos: la ventana de cada módulo p
 `activeChanged`, `layoutChanged`, `selectionChanged` y `picked`.
 
 Ratón: izquierdo = elegir (Ctrl o Mayús añade o quita) y, arrastrando en la vista 3D, girar; en planta, alzado o perfil,
-desplazar. Derecho = girar; central, o Mayús + arrastrar = desplazar. Rueda = acercar hacia el cursor. El divisor se
+desplazar. Central o derecho = girar (en una vista plana, el central desplaza); con Mayús, siempre desplazar. Rueda = acercar hacia el cursor. El divisor se
 arrastra; doble clic en una vista la amplía y otro la devuelve a las cuatro.
 """
 from __future__ import annotations
@@ -244,7 +244,7 @@ class SceneViewer(QOpenGLWidget):
                 return
             p["moved"] = True
         cam = lay.cams[p["pane"]]
-        pan = p["button"] == Qt.MiddleButton or p["mods"] & Qt.ShiftModifier or (cam.ortho and p["button"] == Qt.LeftButton)
+        pan = p["mods"] & Qt.ShiftModifier or (cam.ortho and p["button"] != Qt.RightButton)
         if pan:
             cam.pan(x - p["x"], y - p["y"], lay.rects(self.width(), self.height())[p["pane"]][3])
         else:

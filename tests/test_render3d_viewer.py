@@ -140,6 +140,12 @@ class Vistas(unittest.TestCase):
             q = self.project(c, p, 1.5)
             np.testing.assert_allclose([(q[0] + 1) * 300 - 300, (1 - q[1]) * 200 - 200], [30, -20], atol=1e-3)
 
+    def test_isometric(self):
+        c = VW.ViewCamera("iso")
+        c.fit(self.BOX)
+        lengths = [np.linalg.norm((self.project(c, c.target + v) - self.project(c, c.target))[:2]) for v in np.eye(3) * 10]
+        np.testing.assert_allclose(lengths, lengths[0], rtol=1e-9)        # los tres ejes miden lo mismo
+
     def test_turning_a_plan_makes_it_3d(self):
         c = VW.ViewCamera("top")
         c.orbit(10, -10)
@@ -147,7 +153,7 @@ class Vistas(unittest.TestCase):
 
     def test_layout(self):
         lay = VW.ViewLayout()
-        self.assertEqual(lay.rects(800, 600), {1: (0, 0, 800, 600)})
+        self.assertEqual(lay.rects(800, 600), {lay.main: (0, 0, 800, 600)})
         lay.set_mode("quad")
         r = lay.rects(801, 601)
         self.assertEqual(sum(a[2] * a[3] for a in r.values()), (801 - VW.GAP) * (601 - VW.GAP))
@@ -364,6 +370,7 @@ class Raton(unittest.TestCase):
         self.v = SceneViewer()
         self.addCleanup(self.v.deleteLater)
         self.v.resize(802, 602)
+        self.v.set_order("rhino")
         self.v.set_mode("quad")
         self.v.set_scene(self.sc)
 
@@ -421,6 +428,13 @@ class Raton(unittest.TestCase):
         self.ev("move", 740, 100)
         self.ev("up", 740, 100)
         self.assertNotEqual(self.v.layout3d.cams[1].yaw, yaw)
+        for mods, moves in ((Qt.NoModifier, False), (Qt.ShiftModifier, True)):       # central: orbitar; con Mayús, desplazar
+            yaw, t = self.v.layout3d.cams[1].yaw, self.v.layout3d.cams[1].target.copy()
+            self.ev("press", 700, 100, Qt.MiddleButton, mods)
+            self.ev("move", 740, 100, Qt.MiddleButton, mods)
+            self.ev("up", 740, 100, Qt.MiddleButton, mods)
+            self.assertEqual(self.v.layout3d.cams[1].yaw == yaw, moves)
+            self.assertEqual(not np.allclose(self.v.layout3d.cams[1].target, t), moves)
 
     def test_splitter_and_double_click(self):
         self.ev("press", 401, 100)

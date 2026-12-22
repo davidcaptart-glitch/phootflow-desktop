@@ -22,13 +22,15 @@ VIEWS = {
     "back": ("Alzado posterior", 180.0, 0.0, True),
     "right": ("Perfil derecho", 90.0, 0.0, True),
     "left": ("Perfil izquierdo", -90.0, 0.0, True),
+    "iso": ("Isométrica", 45.0, math.degrees(math.asin(1 / math.sqrt(3))), True),
 }
 # qué vista va en cada hueco: arriba izquierda, arriba derecha, abajo izquierda, abajo derecha
 ORDERS = {
     "rhino": ("top", "persp", "front", "right"),
-    "european": ("front", "left", "top", "persp"),   # primer diedro: la planta debajo del alzado
+    "european": ("front", "left", "top", "persp"),   # primer diedro: la planta debajo del alzado y, a su derecha,
+                                                      # lo que se ve desde la izquierda
 }
-DEFAULT_ORDER = "rhino"                               # por decidir con David; se cambia solo aquí
+DEFAULT_ORDER = "european"                            # D-200, sin respuesta expresa de David: se cambia solo aquí
 GAP = 2                                               # px del divisor
 GRAB = 5                                              # px a cada lado que lo agarran
 MIN_RATIO = 0.12
