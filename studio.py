@@ -832,6 +832,7 @@ class StudioView(QWidget):
         self._full: tuple | None = None
         self._picking = False   # cuentagotas del color selectivo armado
         self._splash_view = False  # ver la selección del color selectivo
+        self._proof = None  # prueba de color en pantalla (S7): {icc, intent, bpc, paper, gamut} o None
         self.canvas.mask_drawing = lambda: bool(self._picking) or bool(
             self.cur and self.mask_i is not None and self.mask_i < len(self._masks())
             and (self._comp() or {}).get("type") in ("radial", "linear", "brush", "point"))
@@ -859,6 +860,7 @@ class StudioView(QWidget):
         self.b_splash_bar.setText(" Color")
         self.b_splash_bar.clicked.connect(self.set_splash)
         hb.addWidget(self.b_splash_bar)
+        self._build_proof_button(hb)  # prueba de color (S7, softproof.py)
         hb.addSpacing(8)
         self.stars = []
         for n in range(1, 6):
@@ -2340,6 +2342,9 @@ class StudioView(QWidget):
             except Exception as e:
                 self.rendered.emit(n, None, f"{type(e).__name__}: {e}", draft)
                 continue
+            proof = self._proof
+            if proof and show is None:
+                img = self._proofed(img, proof)
             before = None
             if want_before:
                 geo = {k: s.get(k, SE.DEFAULTS[k]) for k in ("angle", "persp_focal") + SE.GEO_KEYS}
@@ -2353,6 +2358,8 @@ class StudioView(QWidget):
                         self._before_cache[key] = before
                     except Exception:
                         before = None
+            if before is not None and proof and show is None:
+                before = self._proofed(before, proof)
             vc = list(s.get("crop", [0.0, 0.0, 1.0, 1.0])) if cropped else None
             self.rendered.emit(n, img, (time.time() - t, before, vc if vc != [0.0, 0.0, 1.0, 1.0] else None), draft)
 
@@ -2368,15 +2375,120 @@ class StudioView(QWidget):
         c = (self._view_crop or [0.0, 0.0, 1.0, 1.0])
         box_rot = (c[0] + box[0] * (c[2] - c[0]), c[1] + box[1] * (c[3] - c[1]),
                    c[0] + box[2] * (c[2] - c[0]), c[1] + box[3] * (c[3] - c[1]))
-        flat = dict(s, angle=0, crop=[0.0, 0.0, 1.0, 1.0], **{k: SE.DEFAULTS[k] for k in (*SE.GEO_KEYS, *SE.LN.KEYS)})
-        if SE.geo_active(s):
-            return SE.geo_region(lin, s, box_rot,
-                                 lambda part: SE.render(part, flat, seed=hash(it.path) & 0xFFFF, key=it.path + "#zona",
-                                                        ai=True, **self._dev(it.path, lin)))
-        return Z.region(lin, float(s.get("angle", 0)), box_rot,
-                        lambda part: SE.render(part, flat, seed=hash(it.path) & 0xFFFF, key=it.path + "#zona", ai=True,
-                                               **self._dev(it.path, lin)),
-                        E._safe_rect)
+        out = SE.zone(lin, s, box_rot, it.path, seed=hash(it.path) & 0xFFFF, lens_done=True)
+        return self._proofed(out, self._proof) if out is not None and self._proof else out
+
+    # ---------------------------------------------------------- prueba de color (S7)
+    def _proofed(self, img, proof):
+        import softproof as SPF
+        try:
+            return SPF.view(img, proof)
+        except Exception:  # perfil que ya no está o dañado: la vista normal
+            return img
+
+    def _build_proof_button(self, hb):
+        import settings_link as SL
+        self.b_proof = _ibtn("monitor", SL.tr("Prueba de color: ver la foto como saldrá impresa con el perfil de tu "
+                                               "impresora, papel o imprenta. Solo cambia lo que ves, no la foto ni "
+                                               "lo que exportas. Clic derecho: perfil y opciones"), True)
+        self.b_proof.setText(" " + SL.tr("Prueba"))
+        self.b_proof.clicked.connect(self._proof_clicked)
+        self.b_proof.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.b_proof.customContextMenuRequested.connect(lambda _pos: self._proof_menu())
+        hb.addWidget(self.b_proof)
+
+    def _proof_prefs(self) -> dict:
+        from PySide6.QtCore import QSettings
+        q = QSettings("PhootFlow", "PhootFlow")
+        return {"icc": q.value("studio/proof_icc", "", str), "intent": q.value("studio/proof_intent", "relative", str),
+                "bpc": q.value("studio/proof_bpc", True, bool), "paper": q.value("studio/proof_paper", False, bool),
+                "gamut": q.value("studio/proof_gamut", False, bool)}
+
+    def _save_proof_prefs(self, p: dict):
+        from PySide6.QtCore import QSettings
+        q = QSettings("PhootFlow", "PhootFlow")
+        for k in ("icc", "intent", "bpc", "paper", "gamut"):
+            q.setValue("studio/proof_" + k, p[k])
+
+    def _proof_clicked(self, on: bool):
+        """Clic: enciende o apaga la prueba con el último perfil; sin perfil elegido, abre el menú para elegirlo."""
+        p = self._proof_prefs()
+        if on and not (p["icc"] and os.path.isfile(p["icc"])):
+            self.set_proof(None)
+            return self._proof_menu()
+        self.set_proof(p if on else None)
+
+    def _proof_menu(self):
+        import settings_link as SL
+        import softproof as SPF
+        p = self._proof_prefs()
+        m = QMenu(self)
+        head = m.addAction(SL.tr("Perfil de la impresora, papel o imprenta"))
+        head.setEnabled(False)
+        profiles = SPF.list_profiles()
+        for pr in profiles:
+            a = m.addAction(f"{pr['name']}  ·  {pr['space']}")
+            a.setCheckable(True)
+            a.setChecked(os.path.normcase(pr["path"]) == os.path.normcase(p["icc"] or ""))
+            a.triggered.connect(lambda _=False, path=pr["path"]: self._proof_set(icc=path))
+        if not profiles:
+            m.addAction(SL.tr("No hay perfiles instalados")).setEnabled(False)
+        m.addAction(SL.tr("Añadir un perfil ICC…"), self._proof_add)
+        m.addSeparator()
+        sub = m.addMenu(SL.tr("Intención"))
+        for k, name in SPF.INTENT_NAMES.items():
+            a = sub.addAction(SL.tr(name))
+            a.setCheckable(True)
+            a.setChecked(p["intent"] == k)
+            a.triggered.connect(lambda _=False, k=k: self._proof_set(intent=k))
+        for key, text in (("bpc", "Compensar el punto negro"), ("paper", "Simular el papel y la tinta"),
+                          ("gamut", "Avisar de lo que no se puede imprimir (azul)")):
+            a = m.addAction(SL.tr(text))
+            a.setCheckable(True)
+            a.setChecked(bool(p[key]))
+            a.triggered.connect(lambda on, key=key: self._proof_set(**{key: bool(on)}))
+        if self._proof:
+            m.addSeparator()
+            m.addAction(SL.tr("Quitar la prueba"), lambda: self.set_proof(None))
+        m.exec(self.b_proof.mapToGlobal(self.b_proof.rect().bottomLeft()))
+
+    def _proof_set(self, **kw):
+        p = dict(self._proof_prefs(), **kw)
+        self._save_proof_prefs(p)
+        self.set_proof(p if p["icc"] else None)
+
+    def _proof_add(self):
+        import shutil
+
+        import color_cmyk as CC
+        import softproof as SPF
+        path, _ = QFileDialog.getOpenFileName(self, "Perfil ICC", "", "Perfiles ICC (*.icc *.icm)")
+        if not path:
+            return
+        info = CC.icc_info(path)
+        if not info["ok"] or not SPF.usable(path):
+            QMessageBox.warning(self, "Prueba de color", "Ese archivo no es un perfil de salida que se pueda usar.")
+            return
+        os.makedirs(SPF.user_dir(), exist_ok=True)
+        dst = os.path.join(SPF.user_dir(), os.path.basename(path))
+        if not os.path.exists(dst):
+            shutil.copy2(path, dst)
+        self._proof_set(icc=dst)
+
+    def set_proof(self, proof: dict | None):
+        """Enciende la prueba de color con `proof` ({icc, intent, bpc, paper, gamut}) o la apaga con None."""
+        self._proof = dict(proof) if proof and proof.get("icc") else None
+        if hasattr(self, "b_proof"):
+            self.b_proof.blockSignals(True)
+            self.b_proof.setChecked(self._proof is not None)
+            self.b_proof.blockSignals(False)
+            if self._proof:
+                import color_cmyk as CC
+                self.b_proof.setToolTip("Prueba de color: " + CC.icc_info(self._proof["icc"])["name"])
+        self._before_cache.clear()
+        if hasattr(self.canvas, "zoom"):
+            self.canvas.zoom.reset(key=None)
+        self.request(draft=False)
 
     def _on_rendered(self, n, img, info, draft):
         if draft and n < self._req:  # llegó tarde: ya hay una petición más nueva en camino

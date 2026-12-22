@@ -444,6 +444,14 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   gris de su luminancia; columnas escaladas para que el blanco siga blanco. `calibration_stage` en `tone_stage`, tras
   el balance de blancos; el matiz de las sombras (+ = magenta) solo por debajo del gris medio. Lightroom: `ShadowTint`,
   `RedHue`… `BlueSaturation`; `propagate`: grupo de color.
+  Prueba de color (S7, `softproof.py` sin Qt, `tests/test_studio_softproof.py`): botón «Prueba» de la barra (clic =
+  encender/apagar, clic derecho = perfil, intención, compensar el punto negro, simular papel y tinta, avisar de lo
+  que no se imprime en azul; en QSettings `studio/proof_*`). Perfiles de salida RGB/CMYK/gris de Windows y de
+  `%APPDATA%\PhootFlow\perfiles_icc` («Añadir un perfil ICC…», `usable` descarta los solo de entrada); LittleCMS con
+  `buildProofTransform`. Fuera de gama = el croma que se pierde al ir y volver (ΔC > `GAMUT_DE`), no la diferencia
+  total (los perfiles antiguos desplazan también los grises). Solo la vista, el antes y el zoom (`_proofed`); nada se
+  guarda ni se exporta así. El revelado sigue en sRGB: `dcp.apply` recorta al cargar. `SE.zone` = la zona ampliada de
+  una foto de Studio con su lente y geometría (el zoom de Studio; servirá al de la revisión de Events).
   Máscaras (`masks.py`): zonas en `m["parts"]` de cualquier tipo que suman, restan o intersecan (`build` combina,
   `build_one` una zona), `invert` por zona e `invert_all` para la máscara; color dentro de la máscara (HSL por
   colores, gradación por tonos, presencia y curva tonal); guías sobre el lienzo (`_paint_gizmo`: líneas de la lineal,

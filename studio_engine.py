@@ -968,6 +968,28 @@ def geometry_stage(y: np.ndarray, s: dict) -> np.ndarray:
                                borderMode=cv2.BORDER_CONSTANT, borderValue=(GEO_FILL,) * 4)
 
 
+def zone(lin_full: np.ndarray, s: dict, box_rot: tuple, path: str = "", seed: int | None = None,
+         display: bool | None = None, lens_done: bool = False) -> np.ndarray:
+    """Zona ampliada (0..1 de la foto ya girada/con su geometría, sin recortar) de una foto de Studio a resolución
+    completa, con sus ajustes: la usan el zoom de Studio y el de la revisión de Events. `lin_full` = la foto entera
+    en lineal; la lente se corrige antes en la foto entera (salvo `lens_done`), la geometría con `geo_region`."""
+    import zoomview as Z
+    s = dict(DEFAULTS, **s)
+    if not lens_done and LN.active(s):
+        lin_full = LN.lens_stage(lin_full, s)
+    flat = dict(s, angle=0, crop=[0.0, 0.0, 1.0, 1.0], **{k: DEFAULTS[k] for k in (*GEO_KEYS, *LN.KEYS)})
+    seed = (hash(os.path.basename(path)) & 0xFFFF) if seed is None else seed
+    ppl = max(lin_full.shape[:2])
+    disp = is_display(path) if display is None and path else bool(display)
+
+    def dev(part):
+        return render(part, flat, seed=seed, key=(path or "zona") + "#zona", ai=True, ppl=ppl, native=ppl,
+                      display=disp)
+    if geo_active(s):
+        return geo_region(lin_full, s, box_rot, dev)
+    return Z.region(lin_full, float(s.get("angle", 0)), box_rot, dev, E._safe_rect)
+
+
 def geo_region(lin_full: np.ndarray, s: dict, box: tuple, develop_fn, margin: int = 24) -> np.ndarray:
     """Como zoomview.region, con la geometría: revela solo lo que hace falta de la foto para la zona `box`
     (0..1 del rectángulo de salida) a resolución completa. `develop_fn(lin_zona)` revela sin geometría."""
