@@ -430,6 +430,15 @@ def _menu_chip(text, menu, tip="") -> QToolButton:
     return b
 
 
+def _ref_color(v, hexcol: str) -> None:
+    """Cuentagotas o paleta de Referencias = color frontal del pincel."""
+    c = QColor(hexcol)
+    if c.isValid():
+        v.swatches.fg = c
+        v.swatches.update()
+        v.swatches.changed.emit()
+
+
 def install(view, shell=None) -> None:
     v = view
     v.ed_shell = shell
@@ -468,7 +477,10 @@ def install(view, shell=None) -> None:
                         legacy_open="edits/left")
     v.ed_fold.attach_header(v.ed_left_top)
     v.ed_fold.changed.connect(lambda _on: QTimer.singleShot(0, lambda: place(v)))
-    FP.install_tab(v, [v.ed_fold])
+    import references_hook as RH
+    RH.attach(v, body, "edits")               # Referencias, a la derecha y plegado
+    v.refs.colorPicked.connect(lambda c: _ref_color(v, c))
+    FP.install_tab(v, [v.ed_fold, v.refs_fold])
     select_group(v, v.ed_settings.value("edits/group", "retouch") or "retouch")
     place(v)
 
@@ -1113,7 +1125,8 @@ def _sync_tool(v) -> None:
         v.ed_vhard.set("Dureza", 0, 100, v.hardness[t])
     v.ed_vstr.setVisible(t in v.strength)
     if t in v.strength:
-        name = {"brush": "Opacidad", "eraser": "Opacidad", "wand": "Toleranc.", "bucket": "Toleranc."}.get(t, "Fuerza")
+        name = {"brush": "Opacidad", "eraser": "Opacidad", "heal": "Opacidad", "wand": "Toleranc.",
+                "bucket": "Toleranc."}.get(t, "Fuerza")
         v.ed_vstr.set(name, 5 if name == "Fuerza" else 0, 100, v.strength[t], " %" if name == "Opacidad" else "")
     v.ed_vcard.setVisible(brush or t in v.hardness or t in v.strength)
     v.opt_hint.setVisible(bool(v.opt_hint.text()))

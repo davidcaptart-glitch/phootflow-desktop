@@ -34,6 +34,19 @@ class TestEditsLayout(unittest.TestCase):
         for key, *_ in edits.TOOLS:
             self.assertIn(key, EDL.TOOL_GROUP)
 
+    def test_references_and_heal_opacity(self):
+        import tempfile
+        v = self.v
+        self.assertEqual(v.refs.width(), 300)
+        self.assertIsNotNone(v.refs_fold.strip)
+        v.refs.colorPicked.emit("#123456")
+        self.assertEqual(v.swatches.fg.name(), "#123456")       # cuentagotas de Referencias = color frontal
+        d = tempfile.mkdtemp()
+        v.open_folder(d)
+        self.assertEqual(os.path.normcase(v.refs.board.project), os.path.normcase(os.path.abspath(d)))
+        v.set_tool("heal")
+        self.assertEqual((v.ed_vstr.label, v.ed_vstr.lo, v.ed_vstr.suffix), ("Opacidad", 0, " %"))
+
     def test_group_follows_tool(self):
         import edits_layout as EDL
         v = self.v
