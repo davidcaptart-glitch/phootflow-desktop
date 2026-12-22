@@ -30,6 +30,8 @@ from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QColorDial
                                QWidget, QWidgetAction)
 
 import actions.bind as AB
+import actions.graphics as AG
+import actions.registry as R
 import engine as E
 import export_formats as EF
 import fx_engine as FX
@@ -830,8 +832,25 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
 
     def _build_menubar(self):
         mb = QMenuBar()
+        self.menu_bar = mb                         # todas sus entradas son acciones del registro (`data` = id)
         mb.setNativeMenuBar(False)
         handlers = self.action_handlers()
+
+        def item(m, txt, aid, check=False):
+            """Una entrada del menú = una acción del registro (Ctrl+K, recetas y el futuro oyente de INSIGHTS la ven
+            igual). Las teclas `via="menu"` las lleva la entrada; las demás las pone la ventana y aquí solo se leen."""
+            a = m.addAction(txt)
+            a.setData(aid)
+            act = R.get(aid)
+            if act is not None and act.via == "menu":
+                AB.menu_action(a, aid, owner=self)
+            elif act is not None and act.keys:
+                a.setText(f"{txt}\t{AB.display_keys(act.keys[:1])}")
+            if check:                                  # casilla: el clic la marca; Ctrl+K la cambia con su función
+                a.setCheckable(True)
+            else:
+                a.triggered.connect(lambda _=False, aid=aid: handlers[aid]())
+            return a
 
         def menu(title, entries):
             m = mb.addMenu(title)
@@ -842,26 +861,20 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
                     continue
                 if isinstance(e_[1], list):
                     sub = m.addMenu(e_[0])
-                    for t2, f2 in e_[1]:
-                        sub.addAction(t2).triggered.connect(f2)
+                    for t2, aid2 in e_[1]:
+                        item(sub, t2, aid2)
                     continue
-                txt, fn = e_[0], e_[1]
-                a = m.addAction(txt)
-                if isinstance(fn, str):  # id del registro de acciones: función y teclas de allí
-                    aid, fn = fn, handlers[fn]
-                    AB.menu_action(a, aid, owner=self)
-                a.triggered.connect(fn)
-                out[txt] = a
+                out[e_[0]] = item(m, e_[0], e_[1], *e_[2:])
             return out
 
         menu("Archivo", [
-            ("Inicio", self.open_home),
-            ("Crear un diseño…", lambda: self.open_create_dialog()),
-            ("Diseñar con las fotos de la sesión…", self.open_session_designer),
-            ("Plantillas y tamaños", lambda: self.show_library(0)),
-            ("Abrir de «Míos»…", lambda: self.show_library(4)),
-            ("Duplicar diseño", self.duplicate_design), None,
-            ("Añadir imagen o logo…", self.add_file),
+            ("Inicio", "graphics.file.home"),
+            ("Crear un diseño…", "graphics.file.new"),
+            ("Diseñar con las fotos de la sesión…", "graphics.file.from_session"),
+            ("Plantillas y tamaños", "graphics.file.templates"),
+            ("Abrir de «Míos»…", "graphics.file.mine"),
+            ("Duplicar diseño", "graphics.file.duplicate"), None,
+            ("Añadir imagen o logo…", "graphics.file.add_image"),
             ("Colocar un dibujo de VECTOR…", "graphics.file.place_vector"), None,
             ("Guardar", "graphics.file.save"),
             ("Comprobar marca…", "graphics.brand.check"),
@@ -869,58 +882,52 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
             ("Llevar a una prenda…", "graphics.file.to_garment")])
         ed = menu("Edición", [
             ("Deshacer", "graphics.edit.undo"), ("Rehacer", "graphics.edit.redo"), None,
-            ("Copiar", self.copy), ("Cortar", self.cut), ("Pegar", self.paste), ("Duplicar", self.duplicate),
-            ("Eliminar", self.delete), None, ("Seleccionar todo", self.select_all)])
+            ("Copiar", "graphics.edit.copy"), ("Cortar", "graphics.edit.cut"), ("Pegar", "graphics.edit.paste"),
+            ("Duplicar", "graphics.edit.duplicate"), ("Eliminar", "graphics.edit.delete"), None,
+            ("Seleccionar todo", "graphics.edit.select_all")])
         self.b_undo, self.b_redo = ed["Deshacer"], ed["Rehacer"]
         ob = menu("Objeto", [
-            ("Organizar", [("Traer al frente", lambda: self.order("front")),
-                           ("Traer adelante", lambda: self.order("up")),
-                           ("Enviar atrás", lambda: self.order("down")),
-                           ("Enviar al fondo", lambda: self.order("back"))]),
-            ("Agrupar", self.group), ("Desagrupar", self.ungroup), ("Bloquear / desbloquear", self.toggle_lock),
+            ("Organizar", [("Traer al frente", "graphics.arrange.front"),
+                           ("Traer adelante", "graphics.arrange.forward"),
+                           ("Enviar atrás", "graphics.arrange.backward"),
+                           ("Enviar al fondo", "graphics.arrange.back")]),
+            ("Agrupar", "graphics.object.group"), ("Desagrupar", "graphics.object.ungroup"),
+            ("Bloquear / desbloquear", "graphics.object.lock"),
             None,
-            ("Buscatrazos", [(t, lambda _=False, k=k: self.pathfinder(k)) for k, t in G.PATHFINDER.items()]),
-            ("Alinear", [("Izquierda", lambda: self.align("left")), ("Centro horizontal", lambda: self.align("hcenter")),
-                         ("Derecha", lambda: self.align("right")), ("Arriba", lambda: self.align("top")),
-                         ("Centro vertical", lambda: self.align("vcenter")), ("Abajo", lambda: self.align("bottom")),
-                         ("Repartir en horizontal", lambda: self.distribute("h")),
-                         ("Repartir en vertical", lambda: self.distribute("v"))]),
+            ("Buscatrazos", [(t, "graphics.object.pathfinder." + k) for k, t in G.PATHFINDER.items()]),
+            ("Alinear", [(t, "graphics.object.align." + k) for k, t in AG.ALIGN]
+             + [("Repartir en horizontal", "graphics.object.distribute.h"),
+                ("Repartir en vertical", "graphics.object.distribute.v")]),
             None,
-            ("Quitar fondo…", self.remove_bg), ("Vectorizar imagen…", self.vectorize),
-            ("Ampliar con IA…", self.upscale_image), None,
-            ("Texturas, partículas y efectos…", lambda: self.open_generator("texture")),
-            ("Efecto especial (cromo, fuego, neón…)…", self.fx_effect),
-            ("Código QR…", self.add_qr)])
+            ("Quitar fondo…", "graphics.object.remove_bg"), ("Vectorizar imagen…", "graphics.object.vectorize"),
+            ("Ampliar con IA…", "graphics.object.upscale"), None,
+            ("Texturas, partículas y efectos…", "graphics.object.generator"),
+            ("Efecto especial (cromo, fuego, neón…)…", "graphics.object.fx_effect"),
+            ("Código QR…", "graphics.object.qr")])
         self.b_bg, self.b_vec = ob["Quitar fondo…"], ob["Vectorizar imagen…"]
-        menu("Texto", [("Añadir título", lambda: self.add_text("title")),
-                       ("Añadir subtítulo", lambda: self.add_text("subtitle")),
-                       ("Añadir texto", lambda: self.add_text("body")), None,
+        menu("Texto", [("Añadir título", "graphics.text.add_title"),
+                       ("Añadir subtítulo", "graphics.text.add_subtitle"),
+                       ("Añadir texto", "graphics.text.add_body"), None,
                        ("Crear contornos", "graphics.text.outline")])
-        menu("Seleccionar", [("Todo", self.select_all), ("Nada", lambda: self.canvas.sc.clearSelection())])
+        menu("Seleccionar", [("Todo", "graphics.edit.select_all"), ("Nada", "graphics.select.none")])
         vw = menu("Ver", [("Encajar la página", "graphics.view.fit"),
                           ("Tamaño real (100 %)", "graphics.view.actual"), None,
-                          ("Imán (guías inteligentes)", lambda: None),
+                          ("Imán (guías inteligentes)", "graphics.view.snap", True),
                           ("Retícula y guías…", "graphics.view.grid"),
-                          ("Vista avanzada (herramientas y ayuda a la vista)", lambda: None), None,
+                          ("Vista avanzada (herramientas y ayuda a la vista)", "graphics.view.advanced", True), None,
                           ("Páginas en cuadrícula…", "graphics.view.page_grid"),
                           ("Pantalla completa", "graphics.view.fullscreen")])
         self.adv_act = vw["Vista avanzada (herramientas y ayuda a la vista)"]
-        self.adv_act.setCheckable(True)
         self.adv_act.toggled.connect(self.set_advanced)
         self.snap_cb = vw["Imán (guías inteligentes)"]
-        self.snap_cb.setCheckable(True)
         self.snap_cb.setChecked(True)
         self.snap_cb.toggled.connect(lambda on: setattr(self.canvas, "snap_on", on))
-        menu("Ventana", [("Propiedades", lambda: self.right_tabs.setCurrentIndex(0)),
-                         ("Capas", lambda: self.right_tabs.setCurrentIndex(1)),
+        menu("Ventana", [("Propiedades", "graphics.window.properties"),
+                         ("Capas", "graphics.window.layers"),
                          ("Información de la capa", "graphics.window.layer_info"), None,
-                         ("Bibliotecas: diseño y plantillas", lambda: self.show_library(0)),
-                         ("Bibliotecas: elementos de internet", lambda: self.show_library(1)),
-                         ("Bibliotecas: fotos", lambda: self.show_library(2)),
-                         ("Bibliotecas: herramientas y formas", lambda: self.show_library(3)),
-                         ("Bibliotecas: mis diseños", lambda: self.show_library(4)),
-                         ("Bibliotecas: marca", lambda: self.show_library(5)),
-                         ("Bibliotecas: texto", lambda: self.show_library(6))])
+                         *[("Bibliotecas: " + n, "graphics.window.library." + k) for _i, k, n in AG.LIBRARIES[:5]],
+                         ("Bibliotecas: marca", "graphics.brand.panel"),
+                         ("Bibliotecas: texto", "graphics.window.library.text")])
         menu("Ayuda", [("Atajos de teclado", "graphics.help.shortcuts")])
         return mb
 
@@ -1115,6 +1122,27 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
             "graphics.view.grid": self.grid_dialog, "graphics.view.page_grid": self.show_page_grid,
             "graphics.view.fullscreen": self.toggle_fullscreen, "graphics.window.layer_info": self.show_layer_info,
             "graphics.help.shortcuts": self.show_shortcuts,
+            "graphics.file.home": self.open_home, "graphics.file.new": lambda: self.open_create_dialog(),
+            "graphics.file.from_session": self.open_session_designer,
+            "graphics.file.templates": lambda: self.show_library(0), "graphics.file.mine": lambda: self.show_library(4),
+            "graphics.file.duplicate": self.duplicate_design, "graphics.file.add_image": self.add_file,
+            **{"graphics.object.pathfinder." + k: (lambda k=k: self.pathfinder(k)) for k in G.PATHFINDER},
+            **{"graphics.object.align." + k: (lambda k=k: self.align(k)) for k, _n in AG.ALIGN},
+            "graphics.object.distribute.h": lambda: self.distribute("h"),
+            "graphics.object.distribute.v": lambda: self.distribute("v"),
+            "graphics.object.remove_bg": self.remove_bg, "graphics.object.vectorize": self.vectorize,
+            "graphics.object.upscale": self.upscale_image,
+            "graphics.object.generator": lambda: self.open_generator("texture"),
+            "graphics.object.fx_effect": self.fx_effect, "graphics.object.qr": self.add_qr,
+            "graphics.text.add_title": lambda: self.add_text("title"),
+            "graphics.text.add_subtitle": lambda: self.add_text("subtitle"),
+            "graphics.text.add_body": lambda: self.add_text("body"),
+            "graphics.select.none": lambda: self.canvas.sc.clearSelection(),
+            "graphics.view.snap": lambda: self.snap_cb.toggle(),
+            "graphics.view.advanced": lambda: self.adv_act.toggle(),
+            "graphics.window.properties": lambda: self.right_tabs.setCurrentIndex(0),
+            "graphics.window.layers": lambda: self.right_tabs.setCurrentIndex(1),
+            **{"graphics.window.library." + k: (lambda i=i: self.show_library(i)) for i, k, _n in AG.LIBRARIES},
             "graphics.brand.panel": lambda: self.show_library(5),
             "graphics.brand.apply_fonts": self.apply_brand,
             "graphics.brand.apply_palette": self.apply_current_palette,

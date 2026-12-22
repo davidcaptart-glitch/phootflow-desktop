@@ -255,6 +255,10 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   ponen la ventana y el lienzo; `fashion_actions.attach` al final de `FashionView.__init__`; `RecipeHistory` = el
   proyecto en JSON, el rollback es un paso más; los menús son de `fashion_layout`). Events sigue con sus tuplas.
   Pruebas en `tests/test_actions.py` (incluida la lista de teclas que Graphics tenía antes).
+  Todos los menús de Graphics salen del registro (22/12/2026; `GraphicsView.menu_bar`, cada entrada con `data` = id:
+  Archivo, Buscatrazos `graphics.object.pathfinder.*`, Alinear `graphics.object.align.*`, Texto, Ver —Imán y Vista
+  avanzada son casillas, `graphics.view.snap`/`advanced`—, Ventana y Bibliotecas `graphics.window.library.*`); las
+  teclas `via="shortcut"` solo se leen en el menú (no se ponen dos veces). Pruebas en `tests/test_graphics_actions.py`.
   Graphics registra también Marca (`graphics.brand.*`: abrir el panel, aplicar fuentes y paleta, guardar
   paleta) y Efectos de texto (`graphics.textfx.<efecto>` de `graphics_textfx.FX`, a los textos elegidos en un
   paso, `GraphicsView.apply_text_fx`): salen en Ctrl+K y valen para recetas (`tests/test_graphics_actions.py`).

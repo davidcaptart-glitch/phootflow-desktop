@@ -29,8 +29,24 @@ def _gesture(aid, text, name):
     return _a("gesture." + aid, name, (text,), kind="gesture", effect="none", palette=False)
 
 
+# lo que salía en los menús con una función suelta (22/12/2026): ahora también en Ctrl+K y en las recetas
+PATHFINDER = (("union", "Unir"), ("subtract", "Restar delantero"), ("intersect", "Intersecar"),
+              ("exclude", "Excluir"))                               # = graphics_engine.PATHFINDER (lo comprueba la prueba)
+ALIGN = (("left", "Izquierda"), ("hcenter", "Centro horizontal"), ("right", "Derecha"), ("top", "Arriba"),
+         ("vcenter", "Centro vertical"), ("bottom", "Abajo"))
+LIBRARIES = ((0, "design", "diseño y plantillas"), (1, "online", "elementos de internet"), (2, "photos", "fotos"),
+             (3, "tools", "herramientas y formas"), (4, "mine", "mis diseños"), (6, "text", "texto"))
+
 ACTIONS = [
     # Archivo y Edición (teclas en el menú)
+    _a("file.home", "Inicio de Graphics", kind="navigate", via="menu", keywords="diseños recientes"),
+    _a("file.new", "Crear un diseño…", kind="panel", via="menu", keywords="nuevo tamaño"),
+    _a("file.from_session", "Diseñar con las fotos de la sesión…", kind="panel", via="menu",
+       keywords="carrusel album events"),
+    _a("file.templates", "Plantillas y tamaños", kind="panel", via="menu", keywords="biblioteca"),
+    _a("file.mine", "Abrir de «Míos»…", kind="panel", via="menu", keywords="mis diseños abrir"),
+    _a("file.duplicate", "Duplicar diseño", via="menu", effect="disk", keywords="copia"),
+    _doc("file.add_image", "Añadir imagen o logo…", via="menu", keywords="foto archivo colocar"),
     _a("file.save", "Guardar", ("Ctrl+S",), via="menu", effect="disk", keywords="guardar diseño"),
     _a("file.export", "Exportar…", ("Ctrl+E",), via="menu", effect="disk",
        keywords="exportar png jpg pdf svg imprenta video gif"),
@@ -59,6 +75,28 @@ ACTIONS = [
     _doc("arrange.backward", "Enviar atrás", ("Ctrl+[", "Ctrl+Down"), keywords="orden capa bajar"),
     _doc("arrange.front", "Traer al frente", ("Ctrl+Shift+]", "Ctrl+Shift+Up"), keywords="orden capa arriba"),
     _doc("arrange.back", "Enviar al fondo", ("Ctrl+Shift+[", "Ctrl+Shift+Down"), keywords="orden capa abajo"),
+    *[_doc("object.pathfinder." + k, "Buscatrazos: " + n, via="menu", keywords="combinar formas")
+      for k, n in PATHFINDER],
+    *[_doc("object.align." + k, "Alinear: " + n, via="menu", keywords="alineacion") for k, n in ALIGN],
+    _doc("object.distribute.h", "Repartir en horizontal", via="menu", keywords="distribuir"),
+    _doc("object.distribute.v", "Repartir en vertical", via="menu", keywords="distribuir"),
+    _doc("object.remove_bg", "Quitar fondo…", via="menu", keywords="recortar persona"),
+    _doc("object.vectorize", "Vectorizar imagen…", via="menu", grant="ai.vectorization", keywords="svg trazar"),
+    _doc("object.upscale", "Ampliar con IA…", via="menu", keywords="resolucion agrandar"),
+    _a("object.generator", "Texturas, partículas y efectos…", kind="panel", via="menu",
+       keywords="nieve confeti textura"),
+    _doc("object.fx_effect", "Efecto especial (cromo, fuego, neón…)…", via="menu", keywords="metal brillo"),
+    _doc("object.qr", "Código QR…", via="menu", keywords="enlace"),
+    _doc("text.add_title", "Añadir título", via="menu", keywords="texto"),
+    _doc("text.add_subtitle", "Añadir subtítulo", via="menu", keywords="texto"),
+    _doc("text.add_body", "Añadir texto", via="menu", keywords="parrafo"),
+    _a("select.none", "No seleccionar nada", via="menu", keywords="deseleccionar"),
+    _a("view.snap", "Imán (guías inteligentes)", kind="toggle", via="menu", keywords="ajustar alinear"),
+    _a("view.advanced", "Vista avanzada (herramientas y ayuda a la vista)", kind="toggle", via="menu",
+       keywords="illustrator columna"),
+    _a("window.properties", "Propiedades", kind="panel", via="menu"),
+    _a("window.layers", "Capas", kind="panel", via="menu"),
+    *[_a("window.library." + k, "Bibliotecas: " + n, kind="panel", via="menu") for _i, k, n in LIBRARIES],
     # Texto
     _doc("text.bold", "Negrita (en el cuadro de texto: lo seleccionado)", ("Ctrl+B",), keywords="letra"),
     _doc("text.italic", "Cursiva", ("Ctrl+I",), keywords="letra"),

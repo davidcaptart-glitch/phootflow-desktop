@@ -43,6 +43,45 @@ class ViewTest(unittest.TestCase):
     def test_all_bound(self):
         self.assertEqual([a for a in AB.missing("graphics") if ".brand." in a or ".textfx." in a], [])
 
+    def test_menus_come_from_the_registry(self):
+        """Cada entrada de los menús de Graphics es una acción del registro con su función (Ctrl+K, recetas,
+        INSIGHTS) y su tecla no se pone dos veces (la de la ventana no va también en el menú)."""
+        import actions.graphics as AGR
+
+        def walk(acts):
+            for a in acts:
+                if a.isSeparator():
+                    continue
+                if a.menu() is not None:
+                    yield from walk(a.menu().actions())
+                else:
+                    yield a
+        got = list(walk(self.v.menu_bar.actions()))
+        self.assertGreater(len(got), 60)
+        for a in got:
+            aid = a.data()
+            self.assertIsInstance(aid, str, a.text())
+            self.assertIsNotNone(R.get(aid), aid)
+            self.assertIsNotNone(AB.handler(aid), aid)
+            if R.get(aid).via != "menu":
+                self.assertEqual(a.shortcuts(), [], f"{aid}: la tecla ya la pone la ventana")
+        self.assertEqual(dict(AGR.PATHFINDER), G.PATHFINDER)
+        self.assertEqual(AB.missing("graphics"), [])
+
+    def test_snap_and_advanced_are_checkboxes(self):
+        v = self.v
+        self.assertTrue(v.snap_cb.isCheckable() and v.snap_cb.isChecked() and v.canvas.snap_on)
+        v.snap_cb.trigger()                                          # clic en el menú
+        self.assertFalse(v.canvas.snap_on)
+        self.assertTrue(AB.run("graphics.view.snap"))                # Ctrl+K o una receta
+        self.assertTrue(v.snap_cb.isChecked() and v.canvas.snap_on)
+        was = v.adv_act.isChecked()
+        AB.run("graphics.view.advanced")
+        self.assertEqual(v.adv_act.isChecked(), not was)
+        self.assertEqual(v.tools_col.isVisibleTo(v), not was)
+        AB.run("graphics.view.advanced")
+        self.assertEqual(v.adv_act.isChecked(), was)
+
     def test_text_effect_and_undo(self):
         v = self.v
         v.new_from_preset("Instagram cuadrado")
