@@ -79,6 +79,18 @@ class TestView(unittest.TestCase):
         SL.set_tool(v, None)
         self.assertTrue(v.st_pill.isHidden())
 
+    def test_references_panel(self):
+        import tempfile
+        v = self.v
+        self.assertFalse(v.refs_fold.is_open())                 # plegado por defecto
+        self.assertEqual(v.refs.width(), 300)
+        d = tempfile.mkdtemp()
+        v.open_folder(d)
+        self.assertEqual(os.path.normcase(v.refs.board.project), os.path.normcase(os.path.abspath(d)))
+        v.refs.set_view("board")
+        self.assertEqual(v.refs.width(), 400)
+        v.refs.set_view("list")
+
     def test_groups_and_old_page_index(self):
         import studio_layout as SL
         v = self.v

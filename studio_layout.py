@@ -729,7 +729,9 @@ def install(view, shell=None) -> None:
                            legacy_open="studio/left")
     if left.layout() is not None:
         left.layout().insertWidget(0, view.st_fold.title_bar())
-    FP.install_tab(view, [view.st_fold])
+    import references_hook as RH
+    RH.attach(view, body, "studio")       # Referencias, a la derecha del panel y plegado
+    FP.install_tab(view, [view.st_fold, view.refs_fold])
     film = view.film.parentWidget()
     view.st_strip = film
     film.setVisible(s.value("studio/strip", "0") == "1")
