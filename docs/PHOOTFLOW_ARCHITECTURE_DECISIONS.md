@@ -141,6 +141,30 @@ sustituida). Las decisiones anteriores siguen en el documento de cada módulo (`
 | D-132 | CO-34 · La lista de acciones es privada; al Workspace solo versiones, hitos y ramas publicadas. **Extiende D-100** (`PhootFlow Capture Live/docs/16_PDM_HISTORY_AND_BRANCHES.md` §11) | Aprobada 17/12/2026 |
 | D-133 | CO-35 · Rehacer siempre (también tras reabrir); deshacer y hacer algo nuevo guarda lo deshecho como rama automática local y privada, sin reserva extra (D-99); sin tocar, se archiva y limpia a los 30 días (raster 7) (`PhootFlow Capture Live/docs/16_PDM_HISTORY_AND_BRANCHES.md` §11) | Aprobada 17/12/2026 |
 | D-134 | CO-36 · El equipo del Workspace ve las versiones (cada check-in), todas las ramas con nombre y sus versiones (solas, al hacer check-in, sin publicarlas una a una), los hitos, lo aprobado y la reserva; privado: cada acción, los autoguardados y las ramas automáticas sin nombre. **Modifica D-100 y D-132** (ya no hay «lo que se publique») (`PhootFlow Capture Live/docs/16_PDM_HISTORY_AND_BRANCHES.md` §11.9) | Aprobada 17/12/2026 |
+| D-135 | FI-01 · FREE y PAID como modalidad (`free|paid`) en `composiciones` y `planes` de una migración nueva; sin productos nuevos ni concesiones como producto; `resolve` sin cambios de forma (`docs/freemium_insights/18_TECHNICAL_DECISIONS.md`) | Propuesta (PROMPT 18, 22/12/2026), decide David |
+| D-136 | FI-02 · Cinco familias FREE; PF-ALL FREE da los 7 entornos; en FREE la familia es punto de partida y se cambia libremente (`docs/freemium_insights/18_TECHNICAL_DECISIONS.md`) | Propuesta (PROMPT 18, 22/12/2026), decide David |
+| D-137 | FI-03 · El FREE se obtiene con cuenta de IDENTITY (registro + elegir familia + «Iniciar sesión con PhootFlow»); bloqueado hasta IDENTITY 004/005 y L2 (`docs/freemium_insights/18_TECHNICAL_DECISIONS.md`) | Propuesta (PROMPT 18, 22/12/2026), decide David |
+| D-138 | FI-04 · Token FREE: 30 días sin conexión y comprobación al arrancar + 1 al día (PAID sigue en 7 días / 6 h) (`docs/freemium_insights/18_TECHNICAL_DECISIONS.md`) | Propuesta (PROMPT 18, 22/12/2026), decide David |
+| D-139 | FI-05 · FREE incluye todo lo local (motores, IA local, exportar, LIBRARY, ACADEMY y funciones `ai.*`/`production.preflight`); fuera, los workspaces y los futuros servicios con cuota (`docs/freemium_insights/18_TECHNICAL_DECISIONS.md`) | Propuesta (PROMPT 18, 22/12/2026), decide David |
+| D-140 | FI-06 · Un workspace añadido solo se apoya en una familia PAID compatible; sobre FREE queda latente (cambio de una línea en `resolve` con paridad) (`docs/freemium_insights/18_TECHNICAL_DECISIONS.md`) | Propuesta (PROMPT 18, 22/12/2026), decide David |
+| D-141 | FI-07 · Qué incluye cada familia PAID (y ENGRAVING): sin cambios hasta decidir precios (D-84) (`docs/freemium_insights/18_TECHNICAL_DECISIONS.md`) | Propuesta (PROMPT 18, 22/12/2026), decide David |
+| D-142 | FI-08 · Workspaces planificados sin derecho ni venta hasta existir; «Próximamente» + «Me interesa» (`docs/freemium_insights/18_TECHNICAL_DECISIONS.md`) | Propuesta (PROMPT 18, 22/12/2026), decide David |
+| D-143 | FI-09 · La prueba de 14 días pasa a ser de PAID sobre el FREE; al acabar vuelve a FREE (**modifica D-74** en el contenido) (`docs/freemium_insights/18_TECHNICAL_DECISIONS.md`) | Propuesta (PROMPT 18, 22/12/2026), decide David |
+| D-144 | FI-10 · Las licencias actuales siguen con PF-ALL `legado` sin fin, que pasa a ser PAID (D-77 sin cambios) (`docs/freemium_insights/18_TECHNICAL_DECISIONS.md`) | Propuesta (PROMPT 18, 22/12/2026), decide David |
+| D-145 | FI-11 · Cinco estados en la interfaz con su enlace; un entorno principal nunca lleva candado ni «pago» (`docs/freemium_insights/18_TECHNICAL_DECISIONS.md`) | Propuesta (PROMPT 18, 22/12/2026), decide David |
+| D-146 | FI-12 · INSIGHTS con consentimiento como base en las cuatro categorías (⚖ revisión jurídica) (`docs/freemium_insights/18_TECHNICAL_DECISIONS.md`) | Propuesta (PROMPT 18, 22/12/2026), decide David |
+| D-147 | FI-13 · Cuatro permisos apagados; una pregunta al acabar la primera sesión con tres botones de igual peso; no se repite salvo cambio de finalidad (`docs/freemium_insights/18_TECHNICAL_DECISIONS.md`) | Propuesta (PROMPT 18, 22/12/2026), decide David |
+| D-148 | FI-14 · «Diagnóstico» = el mismo interruptor que el envío de errores (D-85); INSIGHTS solo añade rendimiento sin pila; ids separados (`docs/freemium_insights/18_TECHNICAL_DECISIONS.md`) | Propuesta (PROMPT 18, 22/12/2026), decide David |
+| D-149 | FI-15 · Id aleatorio de INSIGHTS por instalación, regenerable, no derivado de licencia, cuenta, equipo ni id de errores (`docs/freemium_insights/18_TECHNICAL_DECISIONS.md`) | Propuesta (PROMPT 18, 22/12/2026), decide David |
+| D-150 | FI-16 · Resumen diario en el cliente; la ingesta suma contadores y no guarda eventos crudos (`docs/freemium_insights/18_TECHNICAL_DECISIONS.md`) | Propuesta (PROMPT 18, 22/12/2026), decide David |
+| D-151 | FI-17 · Esquema `insights` en el proyecto central de Supabase; a un proyecto propio al superar el 50 % de una cuota (`docs/freemium_insights/18_TECHNICAL_DECISIONS.md`) | Propuesta (PROMPT 18, 22/12/2026), decide David |
+| D-152 | FI-18 · Conservación: por instalación 13 meses; diarios 25 meses; mensuales sin id sin límite; lotes 7 días (⚖) (`docs/freemium_insights/18_TECHNICAL_DECISIONS.md`) | Propuesta (PROMPT 18, 22/12/2026), decide David |
+| D-153 | FI-19 · Panel como sección «Insights» del backoffice único (D-93), permisos `insights.*`, umbral de 10 instalaciones (`docs/freemium_insights/18_TECHNICAL_DECISIONS.md`) | Propuesta (PROMPT 18, 22/12/2026), decide David |
+| D-154 | FI-20 · Informes semanales por reglas deterministas; IA solo sobre agregados y tras el PROMPT 19 (`docs/freemium_insights/18_TECHNICAL_DECISIONS.md`) | Propuesta (PROMPT 18, 22/12/2026), decide David |
+| D-155 | FI-21 · Free/Paid solo como atributo del lote; registros y conversiones solo agregados de LICENSING; nunca se cruza INSIGHTS con personas (`docs/freemium_insights/18_TECHNICAL_DECISIONS.md`) | Propuesta (PROMPT 18, 22/12/2026), decide David |
+| D-156 | FI-22 · Web de cuenta y PWA con el mismo SDK y permiso, sin terceros; landing sin medición hasta la revisión jurídica (`docs/freemium_insights/18_TECHNICAL_DECISIONS.md`) | Propuesta (PROMPT 18, 22/12/2026), decide David |
+| D-157 | FI-23 · Nada se envía antes de la revisión del asesor, EIPD breve y registro de actividades (junto con D-84 y D-90) (`docs/freemium_insights/18_TECHNICAL_DECISIONS.md`) | Propuesta (PROMPT 18, 22/12/2026), decide David |
+| D-158 | FI-24 · Orden: tras los 7 módulos y LIBRARY → INSIGHTS local → freemium (con IDENTITY y L2) → envío de INSIGHTS → panel → informes (`docs/freemium_insights/18_TECHNICAL_DECISIONS.md`) | Propuesta (PROMPT 18, 22/12/2026), decide David |
 
 Las D-13…D-21 salen de la auditoría de COLLABORATION (`docs/PHOOTFLOW_COLLABORATION_ARCHITECTURE.md` §13), donde
 está el contexto y las alternativas.
@@ -167,6 +191,10 @@ y `16_COLLABORATION_DECISIONS.md`. D-96 (CO-22) quedó en 250 MB por archivo; D-
 Las D-71…D-84 son las decisiones de LICENCIAS WEB (`docs/licencias_web.md` §11) y las D-85…D-94, ER-01…ER-10 del
 REGISTRO DE ERRORES (`docs/registro_errores.md` §11); todas aprobadas por David el 17/12/2026. ER-11 (plan gratuito
 de Supabase y cuándo pagar) es la misma decisión que D-70.
+
+Las D-135…D-158 son las propuestas FI-01…FI-24 de FREEMIUM & PRODUCT INSIGHTS (PROMPT 18; FI-nn = D-(134 + nn)),
+**sin decidir**: se presentan a David una a una por la sesión coordinadora; contexto, opciones y recomendación en
+`docs/freemium_insights/18_TECHNICAL_DECISIONS.md`. Si se aprueba FI-09, D-143 modifica D-74.
 
 La D-134 (CO-36) es la precisión de David del 17/12/2026: «pero el equipo debería poder ver las ramas y las
 versiones» y «Sí, al hacer check-in».
