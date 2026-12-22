@@ -9,7 +9,7 @@
 Solo interfaz y estado sencillo: qué hace cada cosa lo decide el Shell."""
 from __future__ import annotations
 
-from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtCore import QEvent, QSize, Qt, Signal
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QFrame, QHBoxLayout, QLabel, QMenuBar, QPushButton,
                                QToolButton, QWidget)
 
@@ -273,6 +273,7 @@ class SessionTabs(QFrame):
         self.setStyleSheet(QSS)
         self.setFixedHeight(42)
         h = QHBoxLayout(self)
+        h.setSizeConstraint(QHBoxLayout.SetNoConstraint)     # el mínimo lo dice `minimumSizeHint`
         h.setContentsMargins(8, 0, 8, 0)
         h.setSpacing(4)
         self.session = QFrame()
@@ -342,7 +343,46 @@ class SessionTabs(QFrame):
         self.order: list[str] = []   # recorrido: módulos en el orden en que se ha trabajado en la sesión
         self.current = ""
         self.next_keys: list[str] = []
+        self._fitted = ""
+        self.tight = 0      # 1: el recorrido, solo con sus logos; 2: también las pestañas que no se ven
         self.set_session("")
+
+    # -------------------------------------------------------- con muchos módulos abiertos la ventana no crece
+    def _saved(self, level: int) -> int:
+        """Lo que se ahorra en cada nivel. El módulo actual conserva siempre su nombre."""
+        n = 0
+        if level >= 1:
+            n += sum(c.fontMetrics().horizontalAdvance(c.text()) + 10 for k, c in self.chips.items() if k != self.current)
+        if level >= 2:
+            n += sum(t.name.minimumSizeHint().width() + t.layout().spacing() for k, t in self.tabs.items() if k != self.current)
+        return n
+
+    def _need(self, level: int) -> int:
+        return super().minimumSizeHint().width() + self._saved(self.tight) - self._saved(level)
+
+    def minimumSizeHint(self):
+        return QSize(self._need(2), super().minimumSizeHint().height())
+
+    def _fit(self) -> None:
+        level = next((i for i in (0, 1) if self._need(i) <= self.width()), 2)
+        if level == self.tight and self.current == self._fitted:
+            return
+        self.tight, self._fitted = level, self.current
+        for k, c in self.chips.items():
+            c.setToolButtonStyle(Qt.ToolButtonIconOnly if level and k != self.current else Qt.ToolButtonTextBesideIcon)
+        for k, t in self.tabs.items():
+            t.name.setVisible(level < 2 or k == self.current)
+        self.updateGeometry()
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self._fit()
+
+    def event(self, e):
+        out = super().event(e)
+        if e.type() == QEvent.LayoutRequest:        # ya colocado lo nuevo: ahora se sabe lo que ocupa
+            self._fit()
+        return out
 
     def set_session(self, name: str) -> None:
         self.pill.setText(name or "Abrir carpeta…")
@@ -465,6 +505,7 @@ class SessionTabs(QFrame):
         if t is None:
             return
         self._tabs_box.removeWidget(t)
+        t.hide()
         t.deleteLater()
 
     def add_right(self, w: QWidget) -> None:

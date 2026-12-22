@@ -62,6 +62,28 @@ class TestBars(unittest.TestCase):
         self.assertEqual(SB.input_mode_qss("mouse"), "")
         self.assertIn("44px", SB.input_mode_qss("touch"))
 
+    def test_many_modules_never_widen_the_window(self):
+        t = SB.SessionTabs()
+        t.set_session("Boda")
+        t.resize(1300, 42)
+        t.show()
+        t.show_module("events")
+        t.resize(t.width(), 42)
+        self.assertEqual(t.tight, 0)
+        for k in SB.SESSION_MODULES + SB.DOC_MODULES:
+            t.show_module(k, "Un nombre bastante largo de " + k)
+        for _ in range(3):
+            APP.processEvents()
+        self.assertLessEqual(t.minimumSizeHint().width(), 1300)
+        self.assertGreater(t.tight, 0)
+        self.assertFalse(t.tabs["forms"].name.isHidden())               # el actual conserva su nombre
+        self.assertIn("Un nombre", t.tabs["graphics"].toolTip())
+        t.resize(3000, 42)
+        APP.processEvents()
+        self.assertEqual(t.tight, 0)
+        self.assertFalse(t.tabs["graphics"].name.isHidden())
+        t.close()
+
     def test_session_tabs_journey(self):
         t = SB.SessionTabs()
         t.set_session("Boda")
