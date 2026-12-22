@@ -22,7 +22,7 @@ STUDIO_GROUPS: list[tuple[str, str, list[str], bool]] = [
     ("light", "Luz: contraste, luces, sombras, presencia y curva", _LIGHT, True),
     ("exposure", "Exposición", ["exposure"], False),
     ("color", "Color: temperatura, matiz, intensidad, HSL y gradación",
-     ["temp", "tint", "vibrance", "saturation"] + [k for k in SE.DEFAULTS if k.startswith("hsl_")]
+     ["temp", "tint", "wb_k", "wb_tint", "vibrance", "saturation"] + [k for k in SE.DEFAULTS if k.startswith("hsl_")]
      + _panel_keys("Gradación de color"), True),
     ("detail", "Detalle: nitidez y ruido", _panel_keys("Detalle"), True),
     ("effects", "Efectos: viñeta, grano y película",

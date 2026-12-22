@@ -1041,6 +1041,8 @@ class StudioView(QWidget):
                     if t == "Corrección de lente":  # S4 (lens.py)
                         self._build_lens(sec)
                     sliders(sec, panels[t])
+                    if t == "Básico":  # temperatura absoluta de un preset de Lightroom (S9, wb_abs.py)
+                        self._build_wb_abs(sec)
                     if t == "Geometría":  # «Upright» de perspective.py y aviso de proporciones (S3)
                         self._build_upright(sec)
                     bv.addWidget(sec)
@@ -1074,7 +1076,7 @@ class StudioView(QWidget):
     def apply_preset_data(self, s):
         if s and self.cur:
             self._push_history("Preset")
-            self.cur.settings = dict(self.cur.settings, **copy.deepcopy(s))
+            self.cur.settings = SE.merge_preset(self.cur.settings, s)
             self._load_controls()
             self.request(draft=False)
             self._save_timer.start(300)
@@ -2916,6 +2918,10 @@ class StudioView(QWidget):
             import lens as LN
             had = s.get("lens_prof_data")
             LN.ensure(s, self.cur.path)  # ajustes copiados de otra foto: el perfil a la focal de esta
+            if SE.WB.active(s) and (s.get("wb_asshot") or {}).get("for") != os.path.basename(self.cur.path):
+                SE.WB.ensure(s, self.cur.path)  # y la temperatura de la toma de esta (preset de Lightroom en K)
+                self._save_timer.start(600)
+            self._sync_wb_abs()
             self.prof_cb.blockSignals(True)
             self.prof_cb.setChecked(bool(s.get("lens_prof")))
             self.prof_cb.blockSignals(False)
@@ -2964,6 +2970,49 @@ class StudioView(QWidget):
         self.film.viewport().update()
 
     # ---------------------------------------------------------- corrección de lente (S4, lens.py)
+    def _build_wb_abs(self, sec):
+        import settings_link as SL
+        row = QHBoxLayout()
+        self.wb_abs_note = QLabel("")
+        self.wb_abs_note.setObjectName("muted")
+        self.wb_abs_note.setWordWrap(True)
+        row.addWidget(self.wb_abs_note, 1)
+        self.wb_abs_btn = QPushButton(SL.tr("Quitar"))
+        self.wb_abs_btn.setToolTip(SL.tr("Vuelve a la luz de la toma; Temperatura y Matiz siguen como estén"))
+        self.wb_abs_btn.clicked.connect(self.clear_wb_abs)
+        row.addWidget(self.wb_abs_btn)
+        self.wb_abs_row = QWidget()
+        self.wb_abs_row.setLayout(row)
+        self.wb_abs_row.hide()
+        sec.lay.addWidget(self.wb_abs_row)
+
+    def _sync_wb_abs(self):
+        """Nota bajo Temperatura cuando un preset de Lightroom fijó la luz en kelvin (wb_k)."""
+        if not hasattr(self, "wb_abs_row") or not self.cur:
+            return
+        import settings_link as SL
+        st = self.cur.settings or {}
+        on = SE.WB.active(st)
+        self.wb_abs_row.setVisible(on)
+        if on:
+            shot = st.get("wb_asshot") or {}
+            txt = SL.tr("Luz fijada por un preset de Lightroom: {k} K").format(k=int(st["wb_k"]))
+            if st.get("wb_tint"):
+                txt += SL.tr(", matiz {t:+g}").format(t=float(st["wb_tint"]))
+            if shot.get("k"):
+                txt += SL.tr(" (la toma: {k} K)").format(k=int(shot["k"]))
+            self.wb_abs_note.setText(txt)
+            self.wb_abs_note.setToolTip(shot.get("why", ""))
+
+    def clear_wb_abs(self):
+        if not self.cur or not SE.WB.active(self.cur.settings or {}):
+            return
+        self._push_history("Sin la luz del preset")
+        self.cur.settings.update(wb_k=0, wb_tint=0.0, wb_asshot=None)
+        self._sync_wb_abs()
+        self.request(draft=False)
+        self._save_timer.start(300)
+
     def _build_lens(self, sec):
         self.prof_cb = QCheckBox("Usar el perfil del objetivo")
         self.prof_cb.setToolTip("Perfiles de lente de Adobe que ya tengas instalados (los pone el Adobe DNG "
@@ -3297,7 +3346,7 @@ class StudioView(QWidget):
         s = self.preset_cb.itemData(i)
         if s and self.cur:
             self._push_history()
-            self.cur.settings = dict(self.cur.settings, **s)
+            self.cur.settings = SE.merge_preset(self.cur.settings, s)
             self._load_controls()
             self.request(draft=False)
             self._save_timer.start(300)

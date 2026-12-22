@@ -47,8 +47,8 @@ class StudioPresetsTest(unittest.TestCase):
         self.assertEqual(s["vignette"], -15)
         self.assertEqual(s["grain"], 100)  # recortado al rango de Studio
         self.assertIs(s["bw"], False)
-        self.assertNotIn("temp", s)  # la temperatura en kelvin no tiene equivalente
-        self.assertGreaterEqual(ignored, 1)
+        self.assertNotIn("temp", s)  # la temperatura en kelvin no es el «temp» relativo de Studio
+        self.assertIn("wb_k", s)  # va a la temperatura absoluta (wb_abs, S9)
 
     def test_xmp_elements_and_lrtemplate(self):
         s, _, _ = SE.lightroom_to_settings(XMP_ELEM)

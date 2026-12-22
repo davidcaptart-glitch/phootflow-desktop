@@ -20,6 +20,7 @@ import numpy as np
 
 import engine as E
 import lens as LN
+import wb_abs as WB
 import luts as L
 import night_fx as NF
 import styles as S
@@ -100,6 +101,7 @@ AI_KEYS = ("ai", "ai_detail", "ai_faces", "ai_light", "ai_amount")
 # Grano orgánico y película/óptica (night_fx): sin tocarlos, el revelado es el de siempre
 DEFAULTS.update(NF.DEFAULTS)
 DEFAULTS.update(LN.DEFAULTS)
+DEFAULTS.update(WB.DEFAULTS)
 DEFAULTS.update({"ai": False, "ai_detail": True, "ai_faces": True, "ai_light": False, "ai_amount": 60})
 
 
@@ -449,6 +451,9 @@ def tone_stage(lin: np.ndarray, s: dict, ppl: float | None = None, scale: float 
     h, w = lin.shape[:2]
     ppl = float(ppl or max(h, w))
     c = lin * _wb_gains(s["temp"], s["tint"])[None, None, :]
+    wb = WB.stage_gains(s)               # temperatura absoluta de un preset de Lightroom (S9)
+    if wb is not None:
+        c = c * wb[None, None, :]
     if s["nr_luma"]:
         c = _nr_scene(c, s, scale)
     Y = np.maximum(E._luma(c), 1e-6)
@@ -1010,7 +1015,7 @@ def fit_ratio(crop, name, w: int, h: int) -> list:
 def export_events(ph: E.Photo, s: dict, st: E.Settings, out_dir: str, version: str = "") -> list[str]:
     """Exporta una foto retocada en Studio igual que Events: su recorte de Studio en «Entrega/Color» (o en
     «Blanco y negro» si en Studio es B/N), los demás formatos en «Formatos» y la versión B/N en «Entrega»."""
-    s = LN.ensure(dict(s), ph.path)          # perfil de lente de esta foto (S4)
+    s = WB.ensure(LN.ensure(dict(s), ph.path), ph.path)  # perfil de lente y luz de la toma de esta foto (S4, S9)
     lin = E.load_linear(ph.path, half=False, rebuild_highlights=True)
     full = render(lin, s, seed=hash(os.path.basename(ph.path)) & 0xFFFF, crop=False, key=ph.path + "#full", ai=True,
                   display=is_display(ph.path))
@@ -1200,7 +1205,7 @@ def list_presets(cfg_dir: str) -> dict[str, dict]:
     return out
 
 
-PRESET_KEYS_EXCLUDED = {"crop", "crop_ratio", "angle", "persp_v", "persp_h", "persp_x", "persp_y", "persp_focal", "lens_prof_data", "rating", "flag", "label", "client", "exposure", *AI_KEYS}
+PRESET_KEYS_EXCLUDED = {"crop", "crop_ratio", "angle", "persp_v", "persp_h", "persp_x", "persp_y", "persp_focal", "lens_prof_data", "wb_asshot", "rating", "flag", "label", "client", "exposure", *AI_KEYS}
 
 
 def _preset_file(cfg_dir: str, name: str) -> str:
@@ -1301,10 +1306,12 @@ def _lr_curve(text: str, name: str) -> list | None:
 def lightroom_to_settings(text: str) -> tuple[dict, str, int]:
     """Lee un preset de Lightroom (.xmp o .lrtemplate). Devuelve (ajustes de Studio, nombre, ajustes que
     no tienen equivalente y se ignoran). Solo trae lo que el preset fija, como en Lightroom."""
+    import lr_masks as LRM
+    flat = LRM.strip(text)  # sin las correcciones locales: sus crs: no son ajustes globales
     vals: dict[str, str] = {}
-    for k, v in re.findall(r'crs:(\w+)="([^"]*)"', text):  # atributos
+    for k, v in re.findall(r'crs:(\w+)="([^"]*)"', flat):  # atributos
         vals.setdefault(k, v)
-    for k, v in re.findall(r"<crs:(\w+)>([^<]*)</crs:\1>", text):  # elementos
+    for k, v in re.findall(r"<crs:(\w+)>([^<]*)</crs:\1>", flat):  # elementos
         vals.setdefault(k, v.strip())
     if not vals and "settings" in text:  # .lrtemplate (Lua): Exposure2012 = 0.5,
         for k, v in re.findall(r"\b([A-Z]\w+)\s*=\s*(-?[\d.]+|true|false)\b", text):
@@ -1329,6 +1336,12 @@ def lightroom_to_settings(text: str) -> tuple[dict, str, int]:
         if key is None:
             if k == "ConvertToGrayscale":
                 out["bw"] = v.lower() == "true"
+            elif k in ("Temperature", "Tint") and re.fullmatch(r"-?\+?[\d.]+", v):
+                x = float(v.replace("+", ""))  # absolutos (RAW): se pasan desde la luz de cada toma (wb_abs)
+                if k == "Temperature" and WB.K_MIN <= x <= WB.K_MAX:
+                    out["wb_k"] = round(x)
+                elif k == "Tint":
+                    out["wb_tint"] = round(max(-150.0, min(150.0, x)), 1)
             elif re.fullmatch(r"-?\+?[\d.]+", v) and v not in ("0", "0.0", "+0", "+0.0"):
                 ignored += 1  # temperatura absoluta, curvas de puntos, máscaras…: sin equivalente
             continue
@@ -1340,7 +1353,21 @@ def lightroom_to_settings(text: str) -> tuple[dict, str, int]:
             continue
         lo, hi = _RANGES.get(key, (-100, 100))
         out[key] = round(min(max(x, lo), hi), 3)
+    lm, lign, _approx = LRM.parse(text)
+    if lm:
+        out["masks"] = lm
+    ignored += lign
     return out, name, ignored
+
+
+def merge_preset(s: dict, preset: dict) -> dict:
+    """Los ajustes `s` con un preset encima. Sus máscaras se **añaden** a las de la foto, como en Lightroom; el resto
+    sustituye. Devuelve otro dict."""
+    import copy as _copy
+    out = dict(s, **_copy.deepcopy({k: v for k, v in preset.items() if k != "masks"}))
+    if preset.get("masks"):
+        out["masks"] = list(s.get("masks") or []) + _copy.deepcopy(preset["masks"])
+    return out
 
 
 def import_preset_file(cfg_dir: str, path: str) -> tuple[str, int]:
@@ -1368,7 +1395,7 @@ def import_preset_file(cfg_dir: str, path: str) -> tuple[str, int]:
 def export(photo_path: str, s: dict, out_path: str, quality: int = 95, long_side: int | None = None,
            upscale: float = 1.0, progress=None) -> str:
     """Revela y guarda. `upscale` > 1 amplía con IA (Real-ESRGAN, fx_engine) para copias grandes."""
-    s = LN.ensure(dict(s), photo_path)       # perfil de lente de esta foto (S4)
+    s = WB.ensure(LN.ensure(dict(s), photo_path), photo_path)  # perfil de lente y luz de la toma (S4, S9)
     lin = E.load_linear(photo_path, half=False, rebuild_highlights=True)
     img = render(lin, s, seed=hash(os.path.basename(photo_path)) & 0xFFFF, key=photo_path + "#full", ai=True,
                  display=is_display(photo_path))

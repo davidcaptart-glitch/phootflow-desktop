@@ -431,6 +431,13 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   con `cv2.PyRotationWarper` esférica/cilíndrica/plana, fundido hacia los bordes, ganancia por solape `_gains` y el
   mayor rectángulo sin huecos `inner_rect`). En un hilo; el resultado es un TIFF de 16 bits nuevo junto a las
   originales (`<primera>-HDR.tif`/`-Pano.tif`, nunca pisa) que entra en la tira detrás de la primera (`add_photo`).
+  Presets de Lightroom (S9, `tests/test_studio_lightroom.py`): `crs:Temperature`/`Tint` absolutos → `wb_k`/`wb_tint`
+  (`wb_abs.py`, sin Qt: von Kries en sRGB lineal entre los blancos del locus de Planck, desde la luz de la toma
+  `wb_asshot` = {for, k} con el neutro de la cámara y su DCP, si no `DEFAULT_K`; `WB.ensure` como el perfil de lente,
+  fuera de los presets; nota y «Quitar» bajo Temperatura). Máscaras (`lr_masks.py`): graduado → lineal, radial →
+  radial (el giro se aproxima), sujeto/cielo → IA, varias zonas = `parts`; pinceladas y rangos se cuentan como
+  ignorados. `LRM.strip` quita las correcciones locales antes de leer lo global y `SE.merge_preset` **añade** las
+  máscaras del preset a las de la foto. `propagate`: el grupo de color lleva `wb_k`/`wb_tint`.
   Máscaras (`masks.py`): zonas en `m["parts"]` de cualquier tipo que suman, restan o intersecan (`build` combina,
   `build_one` una zona), `invert` por zona e `invert_all` para la máscara; color dentro de la máscara (HSL por
   colores, gradación por tonos, presencia y curva tonal); guías sobre el lienzo (`_paint_gizmo`: líneas de la lineal,
