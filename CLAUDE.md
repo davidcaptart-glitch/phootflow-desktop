@@ -707,6 +707,9 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   allí (Graphics enlazado con `graphics_vector_link`; Flow: a su biblioteca y a la página).
   Soltar desde LIBRARY en el lienzo (`vector_canvas.dropped_paths`: las rutas de `library.link.MIME` + las del
   Explorador, sin repetir) entra por el mismo `_files_dropped` que soltar archivos.
+  Un `.pfvector` soltado en un lienzo con dibujo pega su contenido como un grupo donde se suelta, en un paso de
+  Ctrl+Z (`VHK.place_drawing`/`drawing_group`: capas visibles con su matriz, sin guías `pf_role`, ids nuevos); en
+  uno vacío, o si es el mismo archivo, se abre como antes.
 - `ai_core/` — PHOOTFLOW AI CORE (sin Qt): `jobs.py` (cola de trabajos en hilos, `Job` con progreso, avisos y
   cancelación) y `vectorize/` (AI Vectorization Engine, diseño en `docs/vectorizar_ia_arquitectura.md`). Los
   entornos solo usan `get_engine()`: `submit(origen, perfil, módulo)`, `record`, `cancel`, `profiles()` e

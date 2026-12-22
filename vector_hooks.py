@@ -158,6 +158,59 @@ def place_in(view, dest: str) -> bool:
     return ok
 
 
+def drawing_group(src: dict, name: str = "") -> dict | None:
+    """El contenido de un dibujo de VECTOR como un grupo (ids nuevos): cada capa visible pasa a un grupo con su
+    matriz; las guías de otros espacios (`pf_role`) no vienen. None si no hay nada."""
+    import copy
+    parts = []
+    for lay in VM.layers(src):
+        if not lay.get("visible", True) or lay.get("pf_role") or not lay.get("children"):
+            continue
+        g = VM.group(copy.deepcopy(lay["children"]), name=lay.get("name") or "")
+        g["transform"] = list(lay.get("transform", VM.IDENTITY))
+        g["opacity"] = lay.get("opacity", 1.0)
+        for k in ("blend", "mask", "clip", "symmetry"):
+            if k in lay:
+                g[k] = copy.deepcopy(lay[k])
+        parts.append(g)
+    if not parts:
+        return None
+    out = parts[0] if len(parts) == 1 else VM.group(parts)
+    out["name"] = name or src.get("name") or "Dibujo"
+    return VM.clone(out)
+
+
+def place_drawing(view, path: str, wx: float | None = None, wy: float | None = None) -> str | None:
+    """Soltar un `.pfvector` en el lienzo: su contenido entra como un grupo centrado donde se suelta (en el mismo paso
+    de Ctrl+Z). Los símbolos que traiga se crean aquí al registrarse (`vector_symbols.adopt`). Devuelve el id."""
+    import vector_geom as VG
+    import vector_ops as VO
+    try:
+        src = VM.load(path)
+    except (OSError, ValueError) as e:
+        view.canvas.message.emit(f"No se pudo leer el dibujo: {e}")
+        return None
+    g = drawing_group(src, os.path.splitext(os.path.basename(path))[0])
+    if g is None:
+        view.canvas.message.emit("El dibujo está vacío")
+        return None
+    c = view.canvas
+    if wx is None:
+        wx, wy = c.to_world(c.width() / 2, c.height() / 2)
+    lay, _, _ = VM.find(view.doc, c.active_layer)
+    g["transform"] = VG.mul(VG.inv(lay.get("transform", VM.IDENTITY)), g.get("transform", VM.IDENTITY))
+
+    def fn(tx):
+        VO.add_node(tx, view.doc, g, c.active_layer)
+        box = VO.bbox_of(view.doc, [g["id"]])
+        if box:
+            VO.transform_world(tx, view.doc, [g["id"]], VG.translate(wx - (box[0] + box[2]) / 2,
+                                                                     wy - (box[1] + box[3]) / 2))
+    c.do("Colocar el dibujo", fn)
+    c.set_selection([g["id"]])
+    return g["id"]
+
+
 def layer_handlers(view) -> dict:
     import vector_layer_ops as VLO
     import actions.vector as AV

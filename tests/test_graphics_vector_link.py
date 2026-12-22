@@ -178,5 +178,42 @@ class OpenInVectorTest(unittest.TestCase):
             eng.shutdown()
 
 
+class DropDrawingTest(unittest.TestCase):
+    """Soltar un .pfvector en un lienzo con dibujo pega su contenido; en uno vacío, lo abre."""
+
+    def test_drop(self):
+        import vector
+        import vector_hooks as VHK
+        cfg = tempfile.mkdtemp()
+        src = os.path.join(cfg, "logo.pfvector")
+        d = _drawing(src)
+        hidden = VM.group([VM.rect(0, 0, 5, 5)], layer=True)
+        hidden["visible"] = False
+        d["root"]["children"].append(hidden)
+        VM.save(d, src)
+        v = vector.VectorView(cfg)
+        v._files_dropped([src], 0, 0)                            # vacío: lo abre
+        self.assertEqual(os.path.normcase(v.path), os.path.normcase(src))
+        other = os.path.join(cfg, "otro.pfvector")
+        o = _drawing(other, color="#000000")
+        VM.save(o, other)
+        v.open_path(other)
+        before = len(VM.layers(v.doc)[0]["children"])
+        v._files_dropped([src], 500.0, 300.0)
+        kids = VM.layers(v.doc)[0]["children"]
+        self.assertEqual(len(kids), before + 1)
+        g = kids[-1]
+        self.assertEqual((g["type"], g["name"]), ("group", "logo"))
+        self.assertEqual(len(g["children"]), 1)                  # sin la capa oculta
+        self.assertNotEqual(g["children"][0]["id"], VM.layers(d)[0]["children"][0]["id"])
+        import vector_ops as VO
+        box = VO.bbox_of(v.doc, [g["id"]])
+        self.assertAlmostEqual((box[0] + box[2]) / 2, 500.0, places=3)
+        self.assertAlmostEqual((box[1] + box[3]) / 2, 300.0, places=3)
+        v.undo()
+        self.assertEqual(len(VM.layers(v.doc)[0]["children"]), before)
+        self.assertIsNone(VHK.drawing_group(VM.new_document()))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1665,8 +1665,13 @@ class VectorView(QWidget):
                     new.append(g)
                     msgs.append(rep.summary())
                 elif ext == VM.EXT:
-                    self.open_path(p)
-                    return
+                    import vector_hooks as VHK
+                    has = any(lay.get("children") for lay in VM.layers(self.doc)) if self.doc else False
+                    if not has or os.path.normcase(os.path.abspath(p)) == os.path.normcase(os.path.abspath(self.path or "")):
+                        self.open_path(p)            # documento vacío (o el mismo): se abre
+                        return
+                    VHK.place_drawing(self, p, wx, wy)   # con dibujo: su contenido se pega donde se suelta
+                    continue
                 elif ext in IMG_EXT:
                     href = self._store_asset(p)
                     iw, ih = VR.image_size(href)
