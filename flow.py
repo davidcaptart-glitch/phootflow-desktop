@@ -987,6 +987,13 @@ class FlowView(QWidget):
         row.addWidget(h_mm)
         f.addRow("Medida", row)
         f.addRow(size_note)
+        view_m = QDoubleSpinBox()
+        view_m.setRange(0, 1000)
+        view_m.setDecimals(1)
+        view_m.setSuffix(" m")
+        view_m.setSpecialValueText("Sin decir")
+        if group:
+            f.addRow("Se mira a", view_m)
         f.addRow("Escala de trabajo", scale)
         f.addRow("Páginas", pages)
         f.addRow("Fabricante", prof)
@@ -1003,6 +1010,8 @@ class FlowView(QWidget):
         custom = PR.ORIENTATIVE.get(name)
         doc = PR.new_print_document(name, scale=scale.value(), pages=pages.value(),
                                     w_mm=w_mm.value() if custom else None, h_mm=h_mm.value() if custom else None)
+        if view_m.value():
+            PR.spec(doc)["view_m"] = view_m.value()
         PR.spec(doc)["profile"] = prof.currentData()
         p = self.profiles.get(prof.currentData())
         if p.get("id") != PR.GENERIC_ID:   # el sangrado y la zona segura del fabricante mandan
@@ -1737,7 +1746,8 @@ class FlowView(QWidget):
                 ("Troquel redondeado", lambda: FPU.add_die(self)),
                 ("Dobladillo…", lambda: FPU.add_hem(self) if self._tech_ok() else None),
                 ("Ojales…", lambda: FPU.add_eyelets(self) if self._tech_ok() else None),
-                ("Espejo (vinilo por dentro)", lambda: FPU.toggle_mirror(self)))
+                ("Espejo (vinilo por dentro)", lambda: FPU.toggle_mirror(self)),
+                ("Distancia de lectura…", lambda: FPU.set_view_distance(self)))
         for n, (t, fn) in enumerate(tech):
             b = _btn(t, "small")
             b.clicked.connect(fn)

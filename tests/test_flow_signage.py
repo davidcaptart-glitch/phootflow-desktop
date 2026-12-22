@@ -286,5 +286,48 @@ class FinishingTest(unittest.TestCase):
         self.assertNotIn("mirror", PR.spec(v.doc))
 
 
+class DistanceTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from PySide6.QtWidgets import QApplication
+        cls.app = QApplication.instance() or QApplication([])
+
+    def test_figures(self):
+        self.assertAlmostEqual(PR.distance_ppi(1.0), 3438 / (1000 / 25.4), places=3)    # ≈ 87 ppp a 1 m
+        self.assertLess(PR.distance_ppi(10), 10)
+        self.assertAlmostEqual(PR.distance_letter_mm(10), 83, places=3)
+
+    def test_preflight_by_distance_and_hem(self):
+        import graphics_engine as G
+        d = PR.new_print_document("Lona PVC 300×100")
+        txt = G.text_el(d, "Oferta") if hasattr(G, "text_el") else None
+        self.assertIsNotNone(txt)
+        txt.update(x=PR.mm_to_px(d, 100), y=PR.mm_to_px(d, 5), size=PR.mm_to_px(d, 20))   # mayúscula ≈ 14 mm
+        d["pages"][0]["elements"].append(txt)
+        codes = {r["code"] for r in PR.preflight(d, PR.generic_profile(), G.ImageCache())}
+        self.assertNotIn("view_text", codes)          # sin distancia no se juzga
+        PR.spec(d)["view_m"] = 10
+        issues = PR.preflight(d, PR.generic_profile(), G.ImageCache())
+        view = [r for r in issues if r["code"] == "view_text"]
+        self.assertEqual(len(view), 1)
+        self.assertIn("manda tu taller", view[0]["message"])
+        self.assertTrue(any(r["code"] == "view_distance" and "1 minuto de arco" in r["message"] for r in issues))
+        PR.add_hem(d, 0, 30, "t")
+        self.assertTrue(any(r["code"] == "hem" for r in PR.preflight(d, PR.generic_profile(), G.ImageCache())))
+        PR.spec(d)["view_m"] = 1
+        codes = {r["code"] for r in PR.preflight(d, PR.generic_profile(), G.ImageCache())}
+        self.assertNotIn("view_text", codes)
+
+    def test_flow_sets_distance(self):
+        import flow
+        import flow_panels_ui as FPU
+        v = flow.FlowView(tempfile.mkdtemp())
+        v.new_print_document("Cartelería", accept=lambda dlg: True)
+        FPU.set_view_distance(v, 3)
+        self.assertEqual(PR.view_distance_m(v.doc), 3.0)
+        FPU.set_view_distance(v, 0)
+        self.assertIsNone(PR.view_distance_m(v.doc))
+
+
 if __name__ == "__main__":
     unittest.main()

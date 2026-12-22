@@ -1027,6 +1027,11 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   la pone el perfil (`profile["spots"]`; el corte también en `cut.spot`, p. ej. «CutContour»; `spot_names`). Espejo
   para vinilo por dentro del cristal: `spec(doc)["mirror"]` refleja el arte (`_mirror`) y las capas técnicas en
   todos los PDF, SVG, EPS y DXF. Botones en Capas técnicas de Flow.
+  Preflight de gran formato (`signage_issues`, al final de `preflight`): con la distancia de lectura
+  (`spec(doc)["view_m"]`, «Se mira a» al crear o «Distancia de lectura…») avisa de fotos por debajo de
+  `distance_ppi` (agudeza visual, 1 minuto de arco: 3438 / pulgadas) y de mayúsculas por debajo de
+  `distance_letter_mm` (regla de rotulación: 1 pulgada por cada 10 pies); cada aviso dice de dónde sale la cifra y
+  que manda el taller. También lo que cae en el doblez de un dobladillo.
   Detalle y pendientes en `docs/flow.md`. Vista: `flow.py` (`FlowView`).
   Acciones en el registro común (`actions/flow.py`, 68: documento, edición, páginas, añadir, texto, objeto, diseño
   y vista; teclas de hoy con `via="host"`) y `flow_actions.py` (`handlers` —sin documento abierto no hacen nada—,

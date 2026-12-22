@@ -613,8 +613,82 @@ def preflight(doc: dict, profile: dict, cache, target: str = "pdf", fonts: set |
             out.append(_issue(ERROR, "overset", f"Texto desbordado: «{story.get('text', '')[:40].strip()}…» no "
                                                 "cabe en sus marcos (Texto › Continuar en páginas nuevas, o "
                                                 "enlaza otro marco).", last[0], last[1]))
+    out += signage_issues(doc, profile, cache)
     order = {ERROR: 0, WARNING: 1, INFO: 2}
     return sorted(out, key=lambda r: (order[r["level"]], r["page"] if r["page"] is not None else -1))
+
+
+# ------------------------------------------------------------------ gran formato: distancia de lectura
+# Cifras de partida con su origen (las dice el preflight); la última palabra es del taller.
+ACUITY_PPI_IN = 3438.0     # agudeza visual normal (1 minuto de arco): el ojo separa ≈ 3438 / distancia en pulgadas
+LETTER_MM_PER_M = 8.3      # regla habitual de rotulación: 1 pulgada de alto de letra por cada 10 pies (≈ 8,3 mm/m)
+CAP_HEIGHT = 0.7           # alto de la mayúscula ≈ 70 % del cuerpo de la letra
+
+
+def view_distance_m(doc: dict) -> float | None:
+    """Distancia a la que se mira la pieza (m), si el documento la dice (`spec(doc)["view_m"]`)."""
+    v = spec(doc).get("view_m")
+    try:
+        return float(v) if v and float(v) > 0 else None
+    except (TypeError, ValueError):
+        return None
+
+
+def distance_ppi(view_m: float) -> float:
+    """Resolución que el ojo separa a esa distancia (ppp a tamaño real)."""
+    return ACUITY_PPI_IN / (view_m * 1000 / MM_PER_IN)
+
+
+def distance_letter_mm(view_m: float) -> float:
+    """Alto de mayúscula con el que se lee bien a esa distancia (mm)."""
+    return LETTER_MM_PER_M * view_m
+
+
+def signage_issues(doc: dict, profile: dict, cache) -> list[dict]:
+    """Avisos de gran formato: fotos y texto según la distancia de lectura (si el documento la dice) y lo que cae
+    en el doblez de un dobladillo. Solo avisa; nunca cambia nada."""
+    out: list[dict] = []
+    sc = float(spec(doc).get("scale", 1) or 1)
+    vm = view_distance_m(doc)
+    if vm:
+        need, letter = distance_ppi(vm), distance_letter_mm(vm)
+        out.append(_issue(INFO, "view_distance",
+                          f"Se mira a {vm:g} m: a esa distancia el ojo distingue unos {need:.0f} ppp (agudeza visual "
+                          f"normal, 1 minuto de arco) y se lee bien una mayúscula de {letter:.0f} mm (regla habitual "
+                          f"de rotulación: 1 pulgada por cada 10 pies). Son cifras de partida: manda lo que diga tu "
+                          f"taller."))
+    for i in range(len(doc["pages"])):
+        hems = tech_elements(doc, i, ("hem",))
+        w, h = FM.page_size(doc, doc["pages"][i])
+        for el in artwork_elements(doc, i):
+            nm = el.get("name") or el.get("text", "")[:20] or el.get("type")
+            if vm and el.get("type") == "image" and not FR_is_vector(doc, el):
+                dpi = effective_dpi(doc, el, cache)
+                if dpi is not None and dpi < need:
+                    out.append(_issue(WARNING, "view_dpi",
+                                      f"Página {i + 1}: «{nm}» a {dpi:.0f} ppp reales; a {vm:g} m el ojo distingue "
+                                      f"≈ {need:.0f} ppp y se notará (cifra de la agudeza visual; manda tu taller).",
+                                      i, el["id"]))
+            if vm and el.get("type") == "text":
+                cap = px_to_mm(doc, float(el.get("size", 12))) * sc * CAP_HEIGHT
+                if cap < letter:
+                    out.append(_issue(WARNING, "view_text",
+                                      f"Página {i + 1}: «{nm}» con mayúsculas de ≈ {cap:.0f} mm; a {vm:g} m se leen "
+                                      f"bien desde ≈ {letter:.0f} mm (regla habitual de rotulación; manda tu taller).",
+                                      i, el["id"]))
+            if hems and el.get("type") in ("text", "vector", "path", "qr", "image"):
+                x0, y0, x1, y1 = el["x"], el["y"], el["x"] + el["w"], el["y"] + el["h"]
+                for hm in hems:
+                    side = hm.get("hem_side")
+                    d = mm_to_px(doc, float(hm.get("hem_mm", 0)) / sc)
+                    if not side or d <= 0:
+                        continue
+                    hit = {"t": y0 < d, "b": y1 > h - d, "l": x0 < d, "r": x1 > w - d}[side]
+                    if hit and el.get("type") != "image":
+                        out.append(_issue(WARNING, "hem", f"Página {i + 1}: «{nm}» cae en el doblez del dobladillo "
+                                                          f"({hm.get('hem_mm', 0):g} mm): no se verá.", i, el["id"]))
+                        break
+    return out
 
 
 def FR_is_vector(doc: dict, el: dict) -> bool:

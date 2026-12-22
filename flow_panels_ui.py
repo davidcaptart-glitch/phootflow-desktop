@@ -3,6 +3,7 @@
 - En el perfil del taller (`ProfilesDialog`): `add_profile_rows`, `load_profile`, `store_profile` (paños, valores
   de partida de dobladillo y ojales, y el nombre de tinta plana de cada capa técnica, p. ej. «CutContour»).
 - Acabados en la página: `add_hem`, `add_eyelets`, `add_die`, `toggle_mirror` (botones de Capas técnicas).
+- `set_view_distance`: a cuántos metros se mira la pieza (`spec(doc)["view_m"]`, lo usa el preflight).
 - Al exportar: `export(view, páginas)` = diálogo con los ajustes en vigor (perfil + documento), cuántos paños salen
   y el PDF con un paño por página. Lo que se cambia aquí va al documento (`spec(doc)["panels"]`, con Ctrl+Z).
 """
@@ -240,3 +241,23 @@ def export(view, idx: list[int], profile: dict, path: str | None = None, accept=
     if accept is None:
         QMessageBox.information(view, "Flow", "\n".join(msgs))
     return reps
+
+
+def set_view_distance(view, value: float | None = None) -> float | None:
+    """Pide (o pone, con `value`) la distancia de lectura en metros; 0 = sin decir."""
+    if value is None:
+        from PySide6.QtWidgets import QInputDialog
+        cur = PR.view_distance_m(view.doc) or 0.0
+        value, ok = QInputDialog.getDouble(view, "Distancia de lectura",
+                                           "¿A cuántos metros se mira? (0 = sin decir)\nEl preflight avisa de las "
+                                           "fotos y los textos que no aguantan esa distancia.", cur, 0, 1000, 1)
+        if not ok:
+            return None
+    sp = PR.spec(view.doc)
+    if value:
+        sp["view_m"] = float(value)
+    else:
+        sp.pop("view_m", None)
+    view.commit("Distancia de lectura")
+    view.refresh_props()
+    return value
