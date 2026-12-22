@@ -137,7 +137,7 @@ def make_runner(cfg_dir: str, errand: ER.Errand, provider, design: dict | None =
     from ai_system import knowledge as KN
     from ai_system import tools as TL
     from ai_system import store as ST
-    host = GH.Host(cfg_dir, design)
+    host = GH.Host(cfg_dir, design, journal=os.path.join(ER.Errand.folder(cfg_dir, errand.id), "pasos.jsonl"))
     try:
         sink = ST.AiStore(cfg_dir).sink
     except Exception:  # noqa: BLE001

@@ -8,7 +8,9 @@ import shutil
 import tempfile
 import unittest
 
-from PySide6.QtGui import QGuiApplication
+import graphics_engine as G
+
+from PySide6.QtWidgets import QApplication
 
 from ai_system import battery as BT
 from ai_system import budget as BU
@@ -16,7 +18,7 @@ from ai_system import entry as EN
 from ai_system import errand as ER
 from ai_system import providers as PV
 
-APP = QGuiApplication.instance() or QGuiApplication([])
+APP = QApplication.instance() or QApplication([])
 _SAVED = {}
 
 
@@ -109,6 +111,54 @@ class LoopTests(Base):
         self.assertTrue(os.path.exists(p1))
         self.assertEqual(r2.e.state, ER.KEPT)
         self.assertNotIn(r.e.id, ER.Errand.pending(self.cfg))
+        pdf = r2.e.results[0].get("pdf", "")
+        self.assertTrue(pdf.endswith(".pdf") and os.path.getsize(pdf) > 0)      # y su PDF, archivo nuevo
+        # su historial se ve en la tira «Historial» de Graphics al abrirlo
+        from history import store as HS
+        st = HS.HistoryStore.for_cfg(self.cfg)
+        fid = st.file_for(key=f"graphics:{r2.host.d['id']}", module="graphics")
+        labels = [st.action(a)["label"] for a in st.chain(st.branch(st.file(fid)["active"])["head"])]
+        self.assertGreaterEqual(len(labels), 3)
+        self.assertIn("Hecho con la IA", [m["name"] for m in st.milestones(fid)])
+
+    def test_saved_after_every_step(self):
+        """Un corte de luz no pierde el encargo: tras cada paso el diseño ya está en el disco."""
+        r, _prov, events = self.runner(concert_script())
+        seen = []
+
+        def spy(ev):
+            if ev["kind"] == "step":
+                with open(os.path.join(ER.Errand.folder(self.cfg, r.e.id), "diseño.json"), encoding="utf-8") as f:
+                    seen.append(json.load(f))
+        r.on_event = spy
+        r.run_here()
+        r.run_here("La 1")
+        self.assertGreaterEqual(len(seen), 3)
+        self.assertIn("Concierto en la Sala Luna", json.dumps(seen[-1], ensure_ascii=False))
+
+    def test_hand_over_one_owner(self):
+        """Si la persona abre el diseño, el encargo se para; al volver, parte de lo que ella dejó, sin pisarlo."""
+        r, prov, _ev = self.runner(concert_script())
+        r.run_here()
+        r.run_here("La 1")
+        ddir = os.path.join(self.cfg, "diseños")
+        path = r.hand_over(ddir)
+        self.assertTrue(r.e.handed)
+        r.run_here("sigue")                                       # mientras la tiene ella, no hace nada
+        with open(path, encoding="utf-8") as f:
+            d = json.load(f)
+        d["elements"][0]["text"] = d["pages"][0]["elements"][0]["text"] = "Retocado a mano"
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(d, f)
+        self.assertTrue(r.take_back())
+        self.assertIn("Retocado a mano", json.dumps(r.host.d, ensure_ascii=False))
+        self.assertFalse(r.e.handed)
+        p2 = r.keep(ddir)                                          # su archivo, con lo suyo dentro
+        self.assertEqual(p2, path)
+        with open(path, "w", encoding="utf-8") as f:              # lo cambia otra vez después: no se pisa
+            f.write(json.dumps(d) + " ")
+        r.e.state = ER.AWAITING
+        self.assertNotEqual(r.keep(ddir), path)
 
     def test_undo_all_and_change(self):
         r, prov, _ev = self.runner(concert_script())
@@ -120,9 +170,13 @@ class LoopTests(Base):
         r.thread.join(30)
         self.assertEqual(r.e.state, ER.AWAITING)
         self.assertEqual(r.host.d["bg"], "#000000")
-        self.assertEqual(r.undo_all(), [])
+        trashed = []
+        self.assertEqual(r.undo_all(trash=trashed.extend), [])
         self.assertIsNone(r.host.d)
         self.assertEqual(r.e.state, ER.UNDONE)
+        gone = os.path.join(self.cfg, "ia", "encargos", "eliminados")
+        self.assertEqual(len(os.listdir(gone)), 1)                # apartado, no borrado
+        self.assertFalse(os.path.exists(os.path.join(ER.Errand.folder(self.cfg, r.e.id), "diseño.json")))
 
     def test_invented_and_forbidden_tools_are_refused(self):
         script = [PV.Turn(stop=PV.TOOLS, calls=[call("graphics__file__delete_old"), call("graphics__file__export"),
@@ -181,17 +235,82 @@ class LoopTests(Base):
 
 
 class HostTests(Base):
-    def test_tools_use_only_view_api(self):
-        """Lo acordado con Flow: `graphics_ai.Tools` solo usa de la vista lo de `VIEW_API` (si no, el encargo sin
-        ventana y la ventana irían por caminos distintos)."""
-        import re
+    def test_same_document_as_the_window(self):
+        """Una sola implementación: la misma secuencia en la ventana y en el encargo da el mismo diseño (sin ids ni
+        fechas)."""
+        import graphics
+        import graphics_ai as GA
         from ai_system import graphics_host as GH
-        with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "graphics_ai.py"),
-                  encoding="utf-8") as f:
-            src = f.read()
-        used = set(re.findall(r"\bself\.v\.([A-Za-z_]\w*)", src)) | set(re.findall(r"\bv\.([A-Za-z_]\w*)", src))
-        used |= {m.split(".")[0] for m in re.findall(r'_opt\("([\w.]+)"\)', src)}
-        self.assertEqual(used - set(GH.VIEW_API), set())
+        seq = [("graphics.el.add_text", {"text": "Sala Luna", "x": 40, "y": 60, "size": 64}),
+               ("graphics.el.add_shape", {"shape": "rect", "x": 0, "y": 900, "w": 1080, "h": 180, "fill": "#202840"}),
+               ("graphics.page.background", {"color": "#101418"}),
+               ("graphics.el.add_text", {"text": "21:00 · 12 €", "x": 40, "y": 940, "size": 40})]
+        v = graphics.GraphicsView(self.cfg)
+        GA.new(v, size="Instagram cuadrado", name="Prueba")
+        h = GH.Host(self.cfg, brand={})
+        h.call("graphics.doc.new", {"size": "Instagram cuadrado", "name": "Prueba"})
+        for tool, p in seq:
+            a, b = dict(p), dict(p)
+            GA.run(v, tool, **a)
+            self.assertTrue(h.call(tool, b).ok)
+
+        def norm(d):
+            d = json.loads(json.dumps(d, default=str))
+            def walk(x):
+                if isinstance(x, dict):
+                    return {k: walk(y) for k, y in x.items()
+                            if k not in ("id", "created", "modified", "updated", "date", "select", "sel")}
+                if isinstance(x, list):
+                    return [walk(y) for y in x]
+                return x
+            return walk(d)
+        G.sync_page(v.d)
+        G.sync_page(h.d)
+        self.assertEqual(norm(v.d), norm(h.d))
+        v.deleteLater()
+
+    def test_paints_in_a_thread_while_graphics_paints(self):
+        """La vista previa del encargo se pinta en un hilo de trabajo, sobre una copia del documento, mientras la
+        ventana de Graphics pinta a la vez (texto, fotos y fuentes)."""
+        import threading
+        import graphics
+        import graphics_ai as GA
+        from PySide6.QtGui import QColor, QImage
+        from ai_system import graphics_host as GH
+        path = os.path.join(self.cfg, "foto.png")
+        img = QImage(600, 400, QImage.Format_RGB32)
+        img.fill(QColor("#C04020"))
+        img.save(path)
+        v = graphics.GraphicsView(self.cfg)
+        GA.new(v, size="Instagram cuadrado", name="Ventana")
+        GA.run(v, "graphics.el.add_text", text="La ventana pinta", role="title")
+        v.d["elements"].append(G.image_el(v.d, path, aspect=1.5, w=600, h=400, x=0, y=0))
+        v.rebuild()
+        h = GH.Host(self.cfg, brand={})
+        h.call("graphics.doc.new", {"size": "Póster A3", "name": "Encargo"})
+        h.call("graphics.el.add_text", {"text": "El encargo pinta", "role": "title"})
+        h.d["elements"].append(G.image_el(h.d, path, aspect=1.5, w=600, h=400, x=0, y=0))
+        errors, out = [], []
+
+        def work():
+            try:
+                for i in range(12):
+                    d = h.snapshot()                                  # una copia, nunca el que cambia
+                    out.append(h.preview_png(0, 384, d=d))
+                    out.append(h.layout_png(0, 256))
+            except Exception as e:  # noqa: BLE001
+                errors.append(repr(e))
+        t = threading.Thread(target=work)
+        t.start()
+        for i in range(12):
+            v.canvas.viewport().grab()
+            GA.run(v, "graphics.el.add_text", text=f"Más {i}", role="body")
+            APP.processEvents()
+        t.join(60)
+        self.assertFalse(t.is_alive())
+        self.assertEqual(errors, [])
+        self.assertTrue(all(b.startswith(b"\x89PNG") for b in out))
+        v.deleteLater()
 
     def test_preview_skips_to_latest(self):
         import threading

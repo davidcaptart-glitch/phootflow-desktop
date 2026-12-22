@@ -1,19 +1,22 @@
-"""Graphics sin ventana para los encargos de la IA (D-250/D-251, opción B acordada con la sesión de Flow).
+"""El documento de Graphics de un encargo de la IA, sin ventana (D-250/D-251, opción B acordada con Flow).
 
-La IA trabaja en segundo plano sobre **su propio documento**, nunca sobre el que la persona tiene abierto, con las
-**mismas** herramientas que la ventana (`graphics_ai.Tools`): `Host` imita la parte pequeña de `GraphicsView` que
-esas herramientas usan (lista en `VIEW_API`; una prueba comprueba que `Tools` no pide nada más). Así no hay dos
-caminos para la misma acción.
+La IA trabaja en segundo plano sobre **su propio documento**, nunca sobre el que la persona tiene abierto. Lo hace con
+**las mismas funciones** que la ventana: `graphics_ai_core.apply(tool, d, ctx, **params)`. La ventana las llama
+sobre `GraphicsView.d`; aquí se llaman sobre `Host.d`. No hay un segundo camino.
 
-- `commit` guarda una instantánea (JSON) del diseño: es el historial del encargo (`History`) con el que el motor de
-  herramientas pone sus puntos de control y deshace (`token`/`rollback`). Nada de esto toca el historial por
-  acciones de la persona ni el registro global de `actions.bind`.
-- `call(id, params)` = `actions.bind.call` sobre los manejadores de este documento (mismos parámetros comprobados con
-  el esquema del registro, mismo `fill`), sin `_exec` global: el historial de la persona no apunta nada.
-- Fotos: la caché que ven las herramientas es `LayoutCache`: tamaños reales, pero **píxeles grises**. Lo que pinta
-  `graphics.page.thumbnail` (lo que sale al proveedor) es la composición sin una sola foto: nunca caras, menores ni
-  nada privado. La vista previa de la persona (`preview_png`) usa la caché real y no sale del equipo.
-- Seguro en un hilo de trabajo: solo `QImage`/`QPainter` (nada de `QPixmap` ni widgets).
+- Lo de fuera entra por un contexto explícito (`graphics_ai_core.Ctx`): la marca (una copia tomada al empezar), la
+  caché de imágenes, las fotos que se pueden usar (`photo`: lo de «solo referencia» se rechaza en la herramienta) y
+  las fuentes. Si una herramienta falla, `apply` deja el documento como estaba.
+- `commit` guarda una instantánea (JSON) tras cada cambio: es el historial del encargo. El motor de herramientas lo
+  usa para sus puntos de control y para deshacer (`token`/`rollback`). No toca el historial de la persona ni el
+  registro global de `actions.bind`.
+- `graphics.doc.new` es de aquí: `Ctx` da el dict y el documento vive en el encargo. Lo que solo tiene sentido con
+  el lienzo (`WINDOW_ONLY`) no se ofrece.
+- Fotos: la miniatura que ve el modelo (`graphics.page.thumbnail`, `layout_png`) sale de `LayoutCache`: tamaño real,
+  píxeles **grises**. Lo que sale al proveedor es la composición sin una sola foto. `text_space` sí mira la foto de
+  verdad, pero en local, y solo devuelve zonas. La vista previa de la persona (`preview_png`) usa la caché real y no
+  sale del equipo.
+- En un hilo de trabajo: solo `QImage`/`QPainter`/`QFontDatabase`.
 """
 from __future__ import annotations
 
@@ -21,33 +24,20 @@ import copy
 import hashlib
 import json
 import os
+import time
 
+import graphics_ai_core as C
 import graphics_engine as G
 
-VIEW_API = ("d", "rebuild", "commit", "goto_page", "selected", "uploads_dir", "cfg_dir", "brand", "load_design",
-            "apply_palette", "canvas", "refresh_pages", "_aspect", "_dark_bg", "_upload_links", "size_lbl",
-            "top_size", "strip")
 GRAY = "#9AA0A6"
 MAX_UNDO = 300
-
-
-class _Label:
-    """Lo que la ventana tiene como QLabel: aquí solo guarda el texto."""
-
-    def __init__(self):
-        self.text = ""
-
-    def setText(self, t):
-        self.text = str(t)
-
-    def __getattr__(self, name):                     # cualquier otro método de widget: no hace nada
-        return lambda *a, **k: None
+OWN = ("graphics.doc.new",)                     # las da el encargo, no `graphics_ai_core`
 
 
 class LayoutCache:
-    """Caché para las herramientas y para lo que sale: tamaño real de cada foto, píxeles de un gris liso."""
+    """Caché para lo que sale: tamaño real de cada foto, píxeles de un gris liso."""
 
-    def __init__(self, real: "G.ImageCache"):
+    def __init__(self, real):
         self.real = real
         self._gray = {}
 
@@ -62,7 +52,7 @@ class LayoutCache:
         w, h = self.full_size(path)
         if not w or not h:
             w, h = 3, 2
-        s = max(1.0, max_side) / max(w, h)
+        s = max(1.0, float(max_side)) / max(w, h)
         key = (max(1, round(w * s)), max(1, round(h * s)))
         img = self._gray.get(key)
         if img is None:
@@ -78,23 +68,6 @@ class LayoutCache:
         return self._img(path, 256)
 
     def forget(self, path):
-        pass
-
-    def __getattr__(self, name):
-        return getattr(self.real, name)
-
-
-class _Canvas:
-    def __init__(self, cache):
-        self.cache = cache
-
-    def set_page(self):
-        pass
-
-    def resetCachedContent(self):
-        pass
-
-    def fit(self):
         pass
 
 
@@ -115,99 +88,83 @@ class History:
         return self.host.restore(token)
 
     def describe(self) -> str:
-        return self.host.d.get("name", "Diseño del encargo") if self.host.d else ""
+        return (self.host.d or {}).get("name", "")
 
 
 class Host:
-    """Un diseño de Graphics del encargo, sin ventana. `d`: el diseño (o None hasta `graphics.doc.new`)."""
+    """Un diseño de Graphics del encargo. `d`: el diseño (None hasta `graphics.doc.new`)."""
 
     def __init__(self, cfg_dir: str, d: dict | None = None, brand: dict | None = None, uploads: str = "",
-                 real_cache: "G.ImageCache | None" = None):
+                 real_cache=None, photo=None, fonts=None, journal: str = ""):
         self.cfg_dir = cfg_dir
+        self.journal = journal                       # pasos.jsonl: cada paso al disco (sobrevive a cerrar)
         self.real_cache = real_cache or G.ImageCache()
-        self.canvas = _Canvas(LayoutCache(self.real_cache))
-        self.brand = brand if brand is not None else self._brand()
-        self._uploads = uploads
-        self.size_lbl, self.top_size, self.strip = _Label(), _Label(), _Label()
-        self.sel: list[str] = []
-        self.snaps: dict[str, str] = {}               # token → JSON del diseño
-        self.order: list[str] = []
+        self.ctx = C.Ctx(cfg_dir=cfg_dir, brand=dict(brand if brand is not None else self._active_brand()),
+                         cache=self.real_cache, uploads_dir=uploads, photo=photo, fonts=fonts)
+        self.layout_cache = LayoutCache(self.real_cache)
+        self.snaps: dict[str, str] = {}
+        self.order: list[tuple[str, str, float]] = []  # [(token, nombre de la acción, hora)]
         self.d = None
-        self.changes: list[dict] = []                 # lo que va cambiando, para el aviso por paso
+        self._replay()
         if d is not None:
-            self.load_design(d)
+            if self.order and self.snaps.get(self.order[-1][0]) == _canon(G.ensure_pages(copy.deepcopy(d))):
+                self.d = G.ensure_pages(d)             # se retoma tal cual: sus pasos ya están en el diario
+            else:
+                self.load_design(d)
 
-    # ------------------------------------------------------------------ lo que usa `graphics_ai.Tools`
-    def _brand(self) -> dict:
+    def _replay(self) -> None:
+        if not self.journal or not os.path.isfile(self.journal):
+            return
+        with open(self.journal, encoding="utf-8") as f:
+            for line in f:
+                try:
+                    r = json.loads(line)
+                    self.snaps[r["tok"]] = r["d"]
+                    self.order.append((r["tok"], r.get("label", ""), r.get("t", 0.0)))
+                except (ValueError, KeyError):
+                    continue                           # una línea a medias (corte de luz): se salta
+
+    @property
+    def brand(self) -> dict:
+        return self.ctx.brand
+
+    @brand.setter
+    def brand(self, b: dict) -> None:
+        self.ctx.brand = dict(b or {})
+
+    def _active_brand(self) -> dict:
         try:
             import brand_core.kit as BK
             return BK.active(self.cfg_dir) or {}
         except Exception:  # noqa: BLE001
             return {}
 
-    def load_design(self, d: dict) -> None:
+    # ------------------------------------------------------------------ documento e historial
+    def load_design(self, d: dict, label: str = "Abrir") -> None:
         self.d = G.ensure_pages(d)
-        self.sel = []
-        self.commit()
+        self.commit(label)
 
-    def rebuild(self, select=None) -> None:
-        if select is not None:
-            self.sel = [str(i) for i in select]
-
-    def refresh_pages(self) -> None:
-        pass
-
-    def goto_page(self, page: int, recenter: bool = True) -> None:
-        if self.d is None:
-            return
-        if 0 <= page < len(self.d.get("pages", [])):
-            G.set_page(self.d, page)
-
-    def selected(self) -> list[dict]:
-        if self.d is None:
-            return []
-        by = {e.get("id"): e for e in self.d.get("elements", [])}
-        return [by[i] for i in self.sel if i in by]
-
-    def uploads_dir(self) -> str:
-        return self._uploads
-
-    def _upload_links(self) -> list:
-        return []
-
-    def _dark_bg(self) -> bool:
-        return G.qcolor(self.d.get("bg", "#FFFFFF")).lightness() < 110
-
-    def _aspect(self, path) -> float:
-        w, h = self.real_cache.full_size(path)
-        return w / h if w and h else 1.5
-
-    def apply_palette(self, i) -> None:
-        import graphics_magic as M
-        pals = (self.brand or {}).get("palettes", [])
-        if i is None or i >= len(pals):
-            return
-        pal = pals[i]
-        G.sync_page(self.d)
-        M.restyle(self.d, M.style_from_palette(pal.get("name", ""), pal.get("colors", []),
-                                               self.brand.get("title_font", ""), self.brand.get("body_font", "")))
-        self.commit()
-
-    def commit(self) -> None:
+    def commit(self, label: str = "") -> None:
         if self.d is None:
             return
         G.sync_page(self.d)
         js = _canon(self.d)
         tok = hashlib.sha256(js.encode("utf-8")).hexdigest()[:24]
-        if not self.order or self.order[-1] != tok:
+        if not self.order or self.order[-1][0] != tok:
             self.snaps[tok] = js
-            self.order.append(tok)
+            self.order.append((tok, label, time.time()))
+            if self.journal:
+                os.makedirs(os.path.dirname(self.journal), exist_ok=True)
+                with open(self.journal, "a", encoding="utf-8") as f:
+                    f.write(json.dumps({"tok": tok, "label": label, "t": self.order[-1][2], "d": js},
+                                       ensure_ascii=False) + "\n")
+                    f.flush()
+                    os.fsync(f.fileno())
             while len(self.order) > MAX_UNDO:
-                old = self.order.pop(0)
-                if old not in self.order:
+                old = self.order.pop(0)[0]
+                if all(t[0] != old for t in self.order):
                     self.snaps.pop(old, None)
 
-    # ------------------------------------------------------------------ historial del encargo
     def token(self):
         if self.d is None:
             return None
@@ -215,47 +172,64 @@ class Host:
         return hashlib.sha256(_canon(self.d).encode("utf-8")).hexdigest()[:24]
 
     def restore(self, token) -> bool:
-        if token is None:                              # antes de crear el documento: ya no hay documento
+        if token is None:
             self.d = None
-            self.sel = []
             return True
         js = self.snaps.get(token)
         if js is None:
             return False
         self.d = G.ensure_pages(json.loads(js))
-        self.sel = []
-        self.commit()
+        self.commit("Volver atrás")
         return True
 
     def history(self) -> History:
         return History(self)
 
-    # ------------------------------------------------------------------ llamar
+    def steps(self) -> list[tuple[str, dict, float]]:
+        """[(nombre, diseño, hora)] de cada paso, del primero al último (para pasarlo a la tira «Historial»)."""
+        return [(label, json.loads(self.snaps[t]), when) for t, label, when in self.order if t in self.snaps]
+
+    # ------------------------------------------------------------------ herramientas
     def handlers(self) -> dict:
-        import graphics_ai as GA
-        return GA.handlers(self)
+        """Las que funcionan sobre este documento: las de `graphics_ai_core` sin las del lienzo, más `doc.new`."""
+        out = {t: None for t in C.TOOLS if t not in C.WINDOW_ONLY}
+        out.update({t: None for t in OWN})
+        return out
 
     def call(self, action_id: str, params: dict | None = None):
-        """Como `actions.bind.call`, pero sobre este documento: devuelve `bind.Result`."""
+        """Como `actions.bind.call`, sobre este documento: devuelve `bind.Result`. Un `ToolError` sube tal cual (el
+        motor lo da como fallo con su mensaje) y el documento queda como estaba."""
         import actions as A
         from actions import bind as AB
         from actions import params as P
-        fn = self.handlers().get(action_id)
-        if fn is None:
+        if action_id not in self.handlers():
             return AB.Result(False, "unbound")
         a = A.get(action_id)
         schema = (a.params if a is not None else None) or {}
         bad = P.check(schema, params or {})
         if bad:
             return AB.Result(False, "invalid_params", problems=tuple(bad))
-        args = P.fill(schema, params)
-        return AB.Result(True, "done", fn(**args) if args else fn())
+        args = P.fill(schema, params) or {}
+        name = a.name if a is not None else action_id
+        if action_id == "graphics.doc.new":
+            self.load_design(C.new_design(self.ctx, **args), name)
+            return AB.Result(True, "done", C.read(self.d, self.ctx))
+        if self.d is None:
+            raise C.ToolError("Aún no hay diseño: créalo con graphics.doc.new.")
+        if action_id == "graphics.page.thumbnail":
+            ctx = copy.copy(self.ctx)
+            ctx.cache = self.layout_cache                         # lo que ve el modelo: fotos en gris
+            return AB.Result(True, "done", C.apply(action_id, self.d, ctx, **args))
+        value = C.apply(action_id, self.d, self.ctx, **args)
+        if action_id not in C.READ:
+            self.commit(name)
+        return AB.Result(True, "done", value)
 
     # ------------------------------------------------------------------ imágenes
-    def _png(self, cache, page: int, side: int) -> bytes:
+    def _png(self, d: dict, cache, page: int, side: int) -> bytes:
         from PySide6.QtCore import QBuffer, QByteArray, QIODevice
-        views = G.page_views(self.d)
-        page = max(0, min(page if page >= 0 else self.d.get("page", 0), len(views) - 1))
+        views = G.page_views(d)
+        page = max(0, min(page if page >= 0 else d.get("page", 0), len(views) - 1))
         img = G.thumbnail(views[page], cache, side)
         ba = QByteArray()
         buf = QBuffer(ba)
@@ -265,30 +239,58 @@ class Host:
         return bytes(ba)
 
     def layout_png(self, page: int = -1, side: int = 768) -> bytes:
-        """Lo que puede salir del equipo: la página con las fotos en gris."""
-        return self._png(self.canvas.cache, page, side)
+        """Lo que puede salir del equipo: la página con las fotos en gris (sobre una copia)."""
+        return self._png(self.snapshot(), self.layout_cache, page, side)
 
-    def preview_png(self, page: int = -1, side: int = 768) -> bytes:
-        """La vista previa de la persona, con las fotos de verdad. Nunca se envía."""
-        return self._png(self.real_cache, page, side)
+    def preview_png(self, page: int = -1, side: int = 768, d: dict | None = None) -> bytes:
+        """La vista previa de la persona, con las fotos de verdad (sobre una copia). Nunca se envía."""
+        return self._png(d if d is not None else self.snapshot(), self.real_cache, page, side)
 
     def snapshot(self) -> dict:
-        """Copia del diseño para guardarlo (pausa, validar) sin compartir objetos."""
         return copy.deepcopy(self.d) if self.d is not None else {}
 
-    def save_to(self, ddir: str) -> str:
-        """Guarda el diseño como uno más de Graphics, en un archivo nuevo (nunca pisa): para abrirlo al validar."""
-        os.makedirs(ddir, exist_ok=True)
+    def outgoing(self) -> dict:
+        """El diseño como puede salir: sin rutas de archivos (las fotos se quedan con su `source`)."""
+        def strip(v):
+            if isinstance(v, dict):
+                return {k: strip(x) for k, x in v.items() if k not in ("path", "src", "orig", "cut_src")}
+            if isinstance(v, list):
+                return [strip(x) for x in v]
+            return v
+        return strip(self.snapshot())
+
+    def save_to(self, ddir: str, base: str = "", replace: str = "", expect: str = "") -> str:
+        """Guarda el diseño como uno más de Graphics. Por defecto en un archivo nuevo (nunca pisa). Con `replace`,
+        sustituye ese archivo solo si su contenido sigue siendo `expect` (la huella de lo último que se escribió o se
+        leyó de él); si alguien lo cambió, va a uno nuevo. Escritura segura: .tmp + fsync + replace."""
         d = self.snapshot()
         G.sync_page(d)
-        base = d.get("id") or "ia"
+        if replace and os.path.isfile(replace) and expect and file_sig(replace) == expect:
+            write_json(replace, d)
+            return replace
+        os.makedirs(ddir, exist_ok=True)
+        base = base or d.get("id") or "ia"
         path = os.path.join(ddir, f"{base}.json")
         n = 2
         while os.path.exists(path):
             path = os.path.join(ddir, f"{base}-{n}.json")
             n += 1
-        tmp = path + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(d, f, ensure_ascii=False)
-        os.replace(tmp, path)
+        write_json(path, d)
         return path
+
+
+def file_sig(path: str) -> str:
+    try:
+        with open(path, "rb") as f:
+            return hashlib.sha256(f.read()).hexdigest()
+    except OSError:
+        return ""
+
+
+def write_json(path: str, obj) -> None:
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(obj, f, ensure_ascii=False)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, path)

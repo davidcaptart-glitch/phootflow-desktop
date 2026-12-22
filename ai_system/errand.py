@@ -129,6 +129,7 @@ class Errand:
     summary: str = ""
     reason: str = ""                            # por qué se paró
     messages: list = field(default_factory=list)  # la conversación con el proveedor (para seguir tras reabrir)
+    handed: dict = field(default_factory=dict)  # la persona lo está retocando: {"path", "sig"} (un solo dueño)
 
     # ------------------------------------------------------------------ disco
     @staticmethod
@@ -146,6 +147,8 @@ class Errand:
             tmp = os.path.join(d, name + ".tmp")
             with open(tmp, "w", encoding="utf-8") as f:
                 json.dump(obj, f, ensure_ascii=False)
+                f.flush()
+                os.fsync(f.fileno())
             os.replace(tmp, os.path.join(d, name))
 
     @classmethod
@@ -274,7 +277,8 @@ class Runner:
         ids = []
         if value.get("id"):
             ids.append(str(value["id"]))
-        ids += [str(i) for i in value.get("ids") or [] if str(i) not in ids]
+        for key in ("ids", "select"):
+            ids += [str(i) for i in value.get(key) or [] if str(i) not in ids]
         import graphics_engine as G
         out = []
         for pg in self.host.d.get("pages", []):
@@ -359,7 +363,7 @@ class Runner:
 
     def _run(self, user_text):
         e = self.e
-        if e.state in (KEPT, UNDONE, CANCELLED):
+        if e.state in (KEPT, UNDONE, CANCELLED) or e.handed:
             return
         if not e.messages:
             e.messages.append(self._first_message())
@@ -490,27 +494,158 @@ class Runner:
         self._save()
         self._emit("done", e.summary, result=res)
 
-    # ------------------------------------------------------------------ validar
-    def keep(self, designs_dir: str) -> str:
-        """«Me lo quedo»: el diseño pasa a ser un diseño más de Graphics (archivo nuevo). Devuelve su ruta."""
-        if self.e.state != AWAITING or self.host.d is None:
-            raise ValueError("No hay nada esperando validación.")
-        path = self.host.save_to(designs_dir)
-        self.e.results[0].update(path=path, state="kept")
-        self.e.state = KEPT
+    # ------------------------------------------------------------------ retocar a mano (un solo dueño)
+    def _wait_idle(self, timeout: float = 30.0) -> None:
+        self.cancel()
+        t = self.thread
+        if t is not None and t.is_alive() and t is not threading.current_thread():
+            t.join(timeout)
+
+    def hand_over(self, designs_dir: str) -> str:
+        """La persona va a retocar el diseño a mano: el encargo se para, lo guarda como un diseño de Graphics y ya no
+        lo toca hasta `take_back`. Devuelve la ruta para abrirlo en su módulo."""
+        if self.host.d is None:
+            raise ValueError("Aún no hay diseño.")
+        self._wait_idle()
+        from ai_system import graphics_host as GH
+        res = self.e.results[0] if self.e.results else {}
+        path = self.host.save_to(designs_dir, replace=res.get("path", ""), expect=res.get("sig", ""))
+        sig = GH.file_sig(path)
+        self.e.handed = {"path": path, "sig": sig}
+        if self.e.results:
+            self.e.results[0].update(path=path, sig=sig)
+        if self.e.state == WORKING:
+            self.e.state = PAUSED
         self._save()
-        self._emit("status", "Guardado en Graphics.", state=KEPT)
+        self._emit("status", "Lo tienes tú: no lo toco hasta que vuelvas.", state=self.e.state, path=path)
         return path
 
-    def undo_all(self) -> list[str]:
-        """«Deshacer todo»: el documento del encargo se descarta entero (no se había guardado en ningún sitio).
-        Devuelve lo que NO se puede deshacer (hoy nada: el encargo no escribe fuera de su carpeta)."""
+    def take_back(self) -> bool:
+        """Ha vuelto: el encargo parte de lo que haya dejado la persona en el archivo (nunca lo pisa). True si cambió."""
+        h = self.e.handed
+        if not h:
+            return False
+        from ai_system import graphics_host as GH
+        changed = False
+        if os.path.isfile(h["path"]) and GH.file_sig(h["path"]) != h["sig"]:
+            with open(h["path"], encoding="utf-8") as f:
+                self.host.load_design(json.load(f), "Lo que retocaste tú")
+            changed = True
+            if self.e.messages:
+                note = PV.Text("La persona ha retocado el diseño a mano; parte de como está ahora "
+                               "(graphics.doc.read) y no deshagas lo suyo.")
+                last = self.e.messages[-1]
+                if last.role == PV.USER:
+                    last.parts.append(note)
+                else:
+                    self.e.messages.append(PV.Msg(PV.USER, [note]))
+        if self.e.results:
+            self.e.results[0].update(sig=GH.file_sig(h["path"]))
+        self.e.handed = {}
+        self._save()
+        self._emit("status", "Sigo desde lo que has dejado." if changed else "Sigo.", state=self.e.state)
+        return changed
+
+    # ------------------------------------------------------------------ validar
+    def keep(self, designs_dir: str, pdf_dir: str | None = None) -> str:
+        """«Me lo quedo»: guarda el diseño como uno más de Graphics y prepara su PDF. Esa pulsación es la aprobación
+        para escribir esos dos archivos nuevos y nada más. El historial del encargo pasa a la tira «Historial» de
+        Graphics. Devuelve la ruta del diseño."""
+        if self.e.state != AWAITING or self.host.d is None or self.e.handed:
+            raise ValueError("No hay nada esperando validación.")
+        from ai_system import graphics_host as GH
+        res = self.e.results[0]
+        path = self.host.save_to(designs_dir, replace=res.get("path", ""), expect=res.get("sig", ""))
+        res.update(path=path, sig=GH.file_sig(path), state="kept")
+        pdf = self._pdf(pdf_dir or os.path.join(Errand.folder(self.cfg, self.e.id), "entrega"))
+        if pdf:
+            res["pdf"] = pdf
+        self._to_history(path)
+        self.e.state = KEPT
+        self._save()
+        self._emit("status", "Guardado en Graphics" + (" y con su PDF." if pdf else "."), state=KEPT, path=path,
+                   pdf=pdf)
+        return path
+
+    def _pdf(self, out_dir: str) -> str:
+        """El PDF del diseño en un archivo nuevo (de imprenta si va en mm). '' si no se pudo: no impide guardarlo."""
+        import graphics_engine as G
+        try:
+            d = self.host.snapshot()
+            os.makedirs(out_dir, exist_ok=True)
+            base = "".join(c for c in (d.get("name") or "diseño") if c not in '<>:"/\\|?*').strip() or "diseño"
+            path = os.path.join(out_dir, base + ".pdf")
+            n = 2
+            while os.path.exists(path):
+                path = os.path.join(out_dir, f"{base}-{n}.pdf")
+                n += 1
+            mm = d.get("unit") == "mm"
+            G.export_pdf(d, path, self.host.real_cache, bleed_mm=3.0 if mm else 0.0, marks=mm)
+            try:
+                from library import exports as LX
+                LX.record_export(path, [], "graphics")
+            except Exception:  # noqa: BLE001
+                pass
+            return path
+        except Exception:  # noqa: BLE001
+            import traceback
+            traceback.print_exc()
+            return ""
+
+    def _to_history(self, path: str) -> None:
+        """Los pasos del encargo, como acciones con nombre del diseño en el historial (lo que ve la tira «Historial»
+        al abrirlo), y un hito «Hecho con la IA» en el último. Sin historial, no pasa nada."""
+        try:
+            import history_shell as HSH
+            st = HSH.store()
+            if st is None:
+                from history import store as HS
+                st = HS.HistoryStore.for_cfg(self.cfg)
+            d = self.host.d or {}
+            fid = st.file_for(key=f"graphics:{d.get('id')}", module="graphics", name=d.get("name", ""))
+            last = None
+            for label, state, when in self.host.steps():
+                aid = st.record(fid, state, label=label or "Paso de la IA", module="graphics", kind="action",
+                                t=when)
+                last = aid if aid is not None else last
+            if last is not None:
+                st.add_milestone(fid, "Hecho con la IA", last)
+            st.mark_saved(fid)
+        except Exception:  # noqa: BLE001 — el historial nunca impide guardar
+            import traceback
+            traceback.print_exc()
+
+    def undo_all(self, trash=None) -> list[str]:
+        """«Deshacer todo»: nada se borra. El diseño del encargo se aparta a `ia/encargos/eliminados/`; si ya se había
+        guardado en Graphics (al retocarlo a mano o con «Me lo quedo»), ese archivo y su PDF van a la Papelera.
+        Devuelve lo que no se ha podido deshacer, en llano."""
+        import shutil
+        self._wait_idle()
+        left = []
+        folder = Errand.folder(self.cfg, self.e.id)
+        dst = os.path.join(self.cfg, "ia", "encargos", "eliminados", f"{self.e.id}-{int(time.time())}")
+        for name in ("diseño.json", "pasos.jsonl"):
+            src = os.path.join(folder, name)
+            if os.path.isfile(src):
+                os.makedirs(dst, exist_ok=True)
+                shutil.move(src, os.path.join(dst, name))
+        self.host.journal = ""
+        out = [p for r in self.e.results for p in (r.get("path"), r.get("pdf")) if p and os.path.isfile(p)]
+        if out:
+            try:
+                if trash is None:
+                    import engine as E
+                    trash = E.send_to_trash
+                trash(out)
+            except Exception:  # noqa: BLE001
+                left += [f"No he podido mandar «{os.path.basename(p)}» a la Papelera." for p in out]
         self.host.restore(None)
         self.e.state = UNDONE
         self.e.results = []
-        self._save()
-        self._emit("status", "Deshecho: no queda nada del encargo.", state=UNDONE)
-        return []
+        self.e.handed = {}
+        self.e.save(self.cfg)
+        self._emit("status", "Deshecho: lo hecho está apartado, nada se ha borrado.", state=UNDONE, left=left)
+        return left
 
     def change(self, text: str) -> None:
         """«Pedir un cambio»: sigue sobre lo hecho con lo que diga la persona."""
