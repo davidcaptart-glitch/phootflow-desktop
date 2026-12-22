@@ -242,7 +242,8 @@ class HubTest(unittest.TestCase):
         p = self.hub._path(ref)
         with open(p, "w", encoding="utf-8") as fh:
             fh.write("{roto")
-        self.assertEqual(self.hub.config(ref)["members"], [])
+        ms = self.hub.config(ref)["members"]           # los miembros viven en COLLABORATION (D-14): siguen
+        self.assertEqual([(m["name"], m["areas"], m["projects"]) for m in ms], [("X", [], [])])   # sin su alcance
         self.assertTrue(any(n.startswith(os.path.basename(p) + ".dañado") for n in os.listdir(os.path.dirname(p))))
 
     def test_user_templates_extend(self):

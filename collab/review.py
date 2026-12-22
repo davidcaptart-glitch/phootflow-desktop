@@ -65,7 +65,8 @@ create table if not exists review_comment (
     id text primary key, review_id text not null, key text not null default '', version text not null default '',
     parent text not null default '', author text not null, body text not null, mentions text not null default '[]',
     status text not null default 'open', created real not null, edited real, resolved_by text not null default '',
-    resolved_at real, source text not null default 'local', external_id text not null default '');
+    resolved_at real, source text not null default 'local', external_id text not null default '',
+    anchor text not null default '');
 create index if not exists review_comment_item on review_comment (review_id, key);
 """
 
@@ -85,6 +86,9 @@ class Reviews:
         self._owns = owns
         with store._lock:
             store._db.executescript(_DDL)
+            cols = {r[1] for r in store._db.execute("pragma table_info(review_comment)")}
+            if "anchor" not in cols:                 # bases de antes del ancla
+                store._db.execute("alter table review_comment add column anchor text not null default ''")
 
     @classmethod
     def for_cfg(cls, cfg_dir: str) -> "Reviews":
@@ -274,7 +278,7 @@ class Reviews:
         roles = {p["principal"]: p["role"] for p in self.participants(rid)}
         if principal != OWNER and principal not in roles:
             raise M.CollabError(f"{principal} no participa en esta revisión")
-        if decision in ("approved", "rejected") and principal != OWNER and roles.get(principal) != "approver":
+        if decision == "approved" and principal != OWNER and roles.get(principal) != "approver":
             raise M.CollabError(f"{principal} revisa pero no aprueba")
         it = self.item(rid, key)
         if external_id and self.st.one("select id from review_decision where review_id = ? and external_id = ?",
@@ -293,6 +297,25 @@ class Reviews:
                 pass                                  # el estado se calcula
             self.st.log(db, "review.decide", "", principal, rid, f"{key}: {decision}")
         return d
+
+    def import_decision(self, rid: str, key: str, version: str, principal: str, decision: str, note: str = "",
+                        at: float | None = None, transport: str = "manual", external_id: str = "") -> bool:
+        """Trae una decisión hecha antes en otro sitio, sobre la versión que tuviera (o «desconocida…» si no se puede
+        saber). No comprueba permisos: es una migración. Una sola vez por `external_id`."""
+        self._req(rid)
+        if decision not in DECISIONS:
+            raise M.CollabError(f"Decisión desconocida: {decision}")
+        if external_id and self.st.one("select id from review_decision where review_id = ? and external_id = ?",
+                                       (rid, external_id)):
+            return False
+        d = {"id": M.new_id("dc_"), "review_id": rid, "key": key, "version": version, "principal": principal,
+             "decision": decision, "note": note, "comment_id": "", "at": time.time() if at is None else at,
+             "transport": transport, "external_id": external_id, "verified": int(transport != "drive")}
+        with self.st.tx() as db:
+            db.execute(f"insert into review_decision ({','.join(d)}) values ({','.join('?' * len(d))})",
+                       tuple(d.values()))
+            self.st.log(db, "review.import", "", principal, rid, f"{key}: {decision}")
+        return True
 
     def reject(self, rid: str, by: str = OWNER, note: str = "") -> None:
         """Rechaza la solicitud entera (la decide el dueño). Una versión nueva la reabre (`refresh`)."""
@@ -409,7 +432,7 @@ class Reviews:
 
     # ------------------------------------------------------------------ comentarios
     def comment(self, rid: str, author: str, body: str, key: str = "", parent: str = "", source: str = "local",
-                external_id: str = "", now: float | None = None) -> dict | None:
+                external_id: str = "", now: float | None = None, anchor=None) -> dict | None:
         """Un comentario (o respuesta, con `parent`) sobre un elemento en su versión actual, o general (`key` vacío).
         Las menciones son @Nombre de un participante. Uno de Drive ya traído no se repite (`external_id`)."""
         self._req(rid)
@@ -428,7 +451,8 @@ class Reviews:
         mentions = [n for n in names if re.search(r"(?<!\w)@" + re.escape(n) + r"(?!\w)", body, re.I)]
         c = {"id": M.new_id("cm_"), "review_id": rid, "key": key, "version": ver, "parent": parent, "author": author,
              "body": body.strip(), "mentions": json.dumps(mentions, ensure_ascii=False), "status": "open",
-             "created": time.time() if now is None else now, "source": source, "external_id": external_id}
+             "created": time.time() if now is None else now, "source": source, "external_id": external_id,
+             "anchor": json.dumps(anchor, ensure_ascii=False) if anchor else ""}
         with self.st.tx() as db:
             db.execute(f"insert into review_comment ({','.join(c)}) values ({','.join('?' * len(c))})",
                        tuple(c.values()))
@@ -449,6 +473,7 @@ class Reviews:
         roots = []
         for c in rows:
             c["mentions"] = json.loads(c["mentions"] or "[]")
+            c["anchor"] = json.loads(c["anchor"]) if c.get("anchor") else None
             c["old"] = bool(c["key"]) and c["version"] != cur.get(c["key"], c["version"])
             c["replies"] = []
             by_id[c["id"]] = c

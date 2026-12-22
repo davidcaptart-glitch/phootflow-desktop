@@ -20,6 +20,14 @@ solo guarda **su configuración** por entidad:
   el activo «aprobado» en LIBRARY (con rastro).
 - Portal = `portal_plan`: la lista explícita de elementos y los permisos por miembro, con la apariencia de la marca,
   en la forma de un Share de COLLABORATION. Publicarlo es de COLLABORATION (aún sin hacer): aquí no se sube nada.
+
+Desde COLLABORATION C5 (D-14) los miembros y las revisiones **viven en `collab`**: cada entidad tiene su espacio
+(`collab.spaces`, `kind = entity`, contexto = la entidad) con un participante por miembro (nombre, correo, rol,
+permisos añadidos y quitados), y su revisión (`collab.review`, `origin = entity_hub`), donde la aprobación vale para
+la huella del archivo (D-15) en lugar de la fecha. El JSON de la entidad guarda solo el alcance de cada miembro
+(`member_scope`: áreas, proyectos, entidades, persona). `config()` sigue dando `members` y `reviews` con la misma
+forma de siempre. Los miembros y revisiones de antes se pasan a `collab` la primera vez (una decisión cuyo archivo
+cambió desde entonces queda en una «versión desconocida»).
 """
 from __future__ import annotations
 
@@ -28,7 +36,6 @@ import hashlib
 import json
 import os
 import time
-import uuid
 
 from library import catalog as C
 from library import schema as S
@@ -40,6 +47,7 @@ ASSET_KINDS = ("assets",)
 DECISIONS = {"approved": "Aprobado", "changes": "Pide cambios", "rejected": "Rechazado"}
 STEP_STATES = {"pending": "Pendiente", "doing": "En curso", "done": "Hecho", "skipped": "No hace falta"}
 OWNER = "owner"          # quien gestiona la entidad en este equipo («Tú»): no es un colaborador y lo puede todo
+OWNER_RV = "Tú"          # el mismo en `collab.review` (`collab.review.OWNER`)
 MAX_LOG = 2000
 
 
@@ -120,8 +128,119 @@ class Hub:
             raise HubError("No existe esa entidad.")
         return e
 
+    # ================================================================== COLLABORATION (D-14)
+    def _collab(self):
+        """(store, espacios, revisiones) de COLLABORATION; quien llama cierra el store."""
+        from collab import review as RV
+        from collab import spaces as SPC
+        from collab.store import Store
+        st = Store.for_cfg(self.cfg)
+        return st, SPC.Spaces(st, self.cfg), RV.Reviews(st)
+
+    def _space(self, sp, ref: str, create: bool = True) -> str | None:
+        from collab import model as CM
+        got = sp.for_context(CM.clean_ref({"kind": "asset", "entity": ref}))
+        if got:
+            return got[0]["id"]
+        if not create:
+            return None
+        return sp.create("entity", self._entity(ref)["name"], context={"kind": "asset", "entity": ref})["id"]
+
+    def _review_id(self, rv, ref: str, create: bool = True) -> str | None:
+        from collab import review as RV
+        got = rv.all(origin="entity_hub", link_id=ref)
+        if got:
+            return got[0]["id"]
+        if not create:
+            return None
+        r = rv.create(f"{self._entity(ref)['name']} · revisión", (), origin="entity_hub", link_id=ref)
+        with rv.st.tx() as db:                    # la de una entidad está siempre abierta
+            db.execute("update review_request set state = ? where id = ?", (RV.READY, r["id"]))
+        return r["id"]
+
+    def _migrate(self, d: dict, raw: dict) -> None:
+        """Miembros y revisiones del JSON de antes → COLLABORATION, una vez. Los ids viejos quedan en `member_ids`."""
+        ref = d["ref"]
+        if raw.get("members") and not raw.get("collab_members"):
+            st, sp, _ = self._collab()
+            try:
+                sid = self._space(sp, ref)
+                ids = {}
+                for m in raw["members"]:
+                    if not isinstance(m, dict) or m.get("role") not in self.roles:
+                        continue
+                    try:
+                        p = sp.add(sid, m.get("name") or "Colaborador", m["role"], email=m.get("email") or "",
+                                   extra=m.get("extra") or (), denied=m.get("denied") or ())
+                    except Exception:  # noqa: BLE001 - un miembro raro no para a los demás
+                        continue
+                    ids[m.get("id", "")] = p["principal_id"]
+                    d["member_scope"][p["principal_id"]] = {k: m.get(k) for k in ("areas", "projects", "entities",
+                                                                                   "person", "added")}
+                d["member_ids"] = ids
+            finally:
+                st.close()
+        if raw.get("reviews") and not raw.get("collab_reviews"):
+            st, _, rv = self._collab()
+            try:
+                rid = self._review_id(rv, ref)
+                ids = d.get("member_ids") or {}
+                for r in raw["reviews"]:
+                    if not isinstance(r, dict):
+                        continue
+                    a = self.cat.asset(r.get("asset", "")) if r.get("asset") else None
+                    if not a:
+                        continue
+                    key = self._item(rv, rid, a)
+                    who = OWNER_RV if r.get("member") == OWNER else ids.get(r.get("member"), r.get("member", ""))
+                    if who and who != OWNER_RV:          # en la revisión, con el papel que le dan sus permisos
+                        old = next((m for m in raw.get("members") or [] if isinstance(m, dict)
+                                    and m.get("id") == r.get("member")), {})
+                        rv.set_participant(rid, who, "approver" if "approve" in self.member_permissions(old)
+                                           else "reviewer")
+                    if r.get("kind") == "decision" and r.get("decision") in DECISIONS:
+                        same = abs(float(r.get("mtime") or 0) - a["mtime"]) < 0.01
+                        ver = (rv.item(rid, key)["version"] if same
+                               else f"desconocida:{r.get('mtime')}")
+                        rv.import_decision(rid, key, ver, who, r["decision"], r.get("text", ""), r.get("at"),
+                                           external_id="hub:" + r.get("id", ""))
+                    elif r.get("kind") == "comment" and r.get("text"):
+                        rv.comment(rid, who or "Colaborador", r["text"], key=key, external_id="hub:" + r.get("id", ""),
+                                   now=r.get("at"), anchor=r.get("region"))
+            finally:
+                st.close()
+        d["collab_members"] = d["collab_reviews"] = True
+
+    def _item(self, rv, rid: str, a: dict) -> str:
+        """La clave del archivo en la revisión de la entidad (lo añade la primera vez)."""
+        key = a["id"]
+        try:
+            rv.item(rid, key)
+        except Exception:  # noqa: BLE001
+            rv.add_items(rid, [{"key": key, "path": a.get("path") or "", "title": a["name"]}])
+        return key
+
+    def _members(self, d: dict) -> list[dict]:
+        st, sp, _ = self._collab()
+        try:
+            sid = self._space(sp, d["ref"], create=False)
+            out = []
+            for p in sp.participants(sid) if sid else ():
+                sc = d["member_scope"].get(p["principal_id"]) or {}
+                out.append({"id": p["principal_id"], "name": p["principal"]["display"],
+                            "email": p["principal"].get("email", ""), "person": sc.get("person") or "",
+                            "role": p["role"], "areas": [str(x) for x in sc.get("areas") or []],
+                            "projects": [str(x) for x in sc.get("projects") or []],
+                            "entities": [str(x) for x in sc.get("entities") or []],
+                            "extra": list(p.get("extra") or []), "denied": list(p.get("denied") or []),
+                            "added": sc.get("added") or p.get("invited_at")})
+            return out
+        finally:
+            st.close()
+
     def config(self, ref: str) -> dict:
-        """Configuración del hub de la entidad (la de siempre si no hay). Un JSON dañado se aparta."""
+        """Configuración del hub de la entidad (la de siempre si no hay). Un JSON dañado se aparta. `members` y
+        `reviews` se leen de COLLABORATION."""
         e = self._entity(ref)
         p = self._path(ref)
         d: dict = {}
@@ -145,17 +264,26 @@ class Hub:
         d["areas"] = {"hidden": [str(x) for x in a.get("hidden") or []],
                       "extra": [x for x in (_clean_area(x) for x in a.get("extra") or []) if x],
                       "order": [str(x) for x in a.get("order") or []]}
-        for k in ("members", "reviews", "log"):
-            d[k] = [x for x in d.get(k) or [] if isinstance(x, dict)]
+        d["log"] = [x for x in d.get("log") or [] if isinstance(x, dict)]
         d["portal"] = d.get("portal") if isinstance(d.get("portal"), dict) else {}
+        d["member_scope"] = d.get("member_scope") if isinstance(d.get("member_scope"), dict) else {}
+        raw = {k: d.get(k) for k in ("members", "reviews", "collab_members", "collab_reviews")}
+        if (raw["members"] and not raw["collab_members"]) or (raw["reviews"] and not raw["collab_reviews"]):
+            self._migrate(d, raw)
+            self.save(d)
+        d["members"] = self._members(d)
+        d["reviews"] = self._reviews(ref)
         return d
 
     def save(self, cfg: dict) -> None:
+        """Guarda lo del hub. Miembros y revisiones no van aquí: viven en COLLABORATION."""
         cfg["log"] = cfg["log"][-MAX_LOG:]
+        out = {k: v for k, v in cfg.items() if k not in ("members", "reviews")}
+        out["collab_members"] = out["collab_reviews"] = True
         p = self._path(cfg["ref"])
         tmp = p + ".tmp"
         with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(cfg, f, ensure_ascii=False, indent=1)
+            json.dump(out, f, ensure_ascii=False, indent=1)
         os.replace(tmp, p)
 
     @staticmethod
@@ -382,13 +510,21 @@ class Hub:
         valid = {a["id"] for a in self.areas(ref, cfg)}
         if areas is None:
             areas = [a for a in self.roles[role].get("default_areas") or [] if a == "*" or a in valid]
-        m = {"id": "m" + uuid.uuid4().hex[:10], "name": str(name).strip(), "email": email, "person": person,
-             "role": role, "areas": [str(a) for a in areas], "projects": [str(p) for p in projects],
-             "entities": [str(e) for e in entities], "extra": [], "denied": [], "added": time.time()}
-        cfg["members"].append(m)
-        self._log(cfg, "member.add", f"{m['name']} ({self.roles[role].get('label', role)})", by)
+        st, sp, _ = self._collab()
+        try:
+            try:
+                p = sp.add(self._space(sp, ref), str(name).strip(), role, email=email or "", by=by or "owner")
+            except Exception as e:  # noqa: BLE001 - lo dice COLLABORATION (p. ej. ya está)
+                raise HubError(str(e)) from e
+        finally:
+            st.close()
+        cfg["member_scope"][p["principal_id"]] = {"areas": [str(a) for a in areas],
+                                                 "projects": [str(x) for x in projects],
+                                                 "entities": [str(e) for e in entities], "person": person,
+                                                 "added": time.time()}
+        self._log(cfg, "member.add", f"{str(name).strip()} ({self.roles[role].get('label', role)})", by)
         self.save(cfg)
-        return m
+        return self.member(ref, p["principal_id"])
 
     def update_member(self, ref: str, mid: str, by: str = "", **fields) -> dict:
         cfg = self.config(ref)
@@ -397,18 +533,37 @@ class Hub:
             raise HubError("Ese colaborador no está.")
         if "role" in fields and fields["role"] not in self.roles:
             raise HubError(f"No existe el rol «{fields['role']}».")
-        for k in ("name", "email", "role", "areas", "projects", "entities", "extra", "denied"):
+        st, sp, _ = self._collab()
+        try:
+            sid = self._space(sp, ref)
+            sp.update(sid, mid, by=by or "owner", **{k: fields[k] for k in ("role", "extra", "denied") if k in fields})
+            who = {k: str(fields[k]).strip() for k in ("name", "email") if k in fields}
+            if who:
+                from collab import model as CM
+                sets = {"display": who["name"]} if who.get("name") else {}
+                if "email" in who:
+                    sets.update(email=who["email"], email_hash=CM.email_hash(who["email"]))
+                with st.tx() as db:
+                    st.update(db, "principal", {"id": mid}, sets)
+        finally:
+            st.close()
+        sc = cfg["member_scope"].setdefault(mid, {})
+        for k in ("areas", "projects", "entities", "person"):
             if k in fields:
-                m[k] = fields[k]
+                sc[k] = fields[k]
         self._log(cfg, "member.permissions", f"{m['name']}: {', '.join(k for k in fields)}", by)
         self.save(cfg)
-        return m
+        return self.member(ref, mid)
 
     def remove_member(self, ref: str, mid: str, by: str = "") -> None:
         cfg = self.config(ref)
         m = next((x for x in cfg["members"] if x["id"] == mid), None)
         if m:
-            cfg["members"].remove(m)
+            st, sp, _ = self._collab()
+            try:
+                sp.revoke(self._space(sp, ref), mid, by=by or "owner")     # lo que hizo se conserva
+            finally:
+                st.close()
             self._log(cfg, "member.remove", m["name"], by)
             self.save(cfg)
 
@@ -474,12 +629,18 @@ class Hub:
             raise HubError(why)
         cfg = self.config(ref)
         m = self.member(ref, mid, cfg)
-        r = {"id": "v" + uuid.uuid4().hex[:10], "kind": "comment", "asset": C.aid_of(aid), "member": mid,
-             "by": m["name"], "text": str(text)[:4000], "region": region, "at": time.time()}
-        cfg["reviews"].append(r)
-        self._log(cfg, "comment", self.cat.asset(aid)["name"], m["name"])
+        a = self.cat.asset(aid)
+        st, _, rv = self._collab()
+        try:
+            rid = self._review_id(rv, ref)
+            c = rv.comment(rid, OWNER_RV if mid == OWNER else mid, str(text)[:4000], key=self._item(rv, rid, a),
+                           anchor=region)
+        finally:
+            st.close()
+        self._log(cfg, "comment", a["name"], m["name"])
         self.save(cfg)
-        return r
+        return {"id": c["id"], "kind": "comment", "asset": a["id"], "member": mid, "by": m["name"],
+                "text": c["body"], "region": region, "at": c["created"]}
 
     def decide(self, ref: str, mid: str, aid: str, decision: str, text: str = "") -> dict:
         """Aprobar, pedir cambios o rechazar. Solo con permiso «approve» (o «review» para pedir cambios). Aprobar
@@ -494,27 +655,76 @@ class Hub:
         cfg = self.config(ref)
         m = self.member(ref, mid, cfg)
         a = self.cat.asset(aid)
-        r = {"id": "v" + uuid.uuid4().hex[:10], "kind": "decision", "decision": decision, "asset": a["id"],
-             "mtime": a["mtime"], "member": mid, "by": m["name"], "text": str(text)[:4000], "at": time.time()}
-        cfg["reviews"].append(r)
+        st, _, rv = self._collab()
+        try:
+            rid = self._review_id(rv, ref)
+            key = self._item(rv, rid, a)
+            rv.refresh(rid)                                   # si cambió, la decisión va a la versión nueva
+            who = OWNER_RV if mid == OWNER else mid
+            if who != OWNER_RV:                               # en la revisión, con su papel de hoy
+                rv.set_participant(rid, who, "approver" if "approve" in self.member_permissions(m) else "reviewer")
+            d = rv.decide(rid, key, who, decision, note=str(text)[:4000])
+        finally:
+            st.close()
+        r = {"id": d["id"], "kind": "decision", "decision": decision, "asset": a["id"], "mtime": a["mtime"],
+             "version": d["version"], "member": mid, "by": m["name"], "text": d["note"], "at": d["at"]}
         self._log(cfg, "decision", f"{a['name']}: {DECISIONS[decision]}", m["name"])
         self.save(cfg)
         if decision == "approved":
             self.cat.update_asset(a["id"], status="approved", by=m["name"], source="review")
         return r
 
+    def _reviews(self, ref: str) -> list[dict]:
+        """Comentarios y decisiones de la entidad con la forma de siempre (de `collab.review`), por fecha."""
+        st, sp, rv = self._collab()
+        try:
+            rid = self._review_id(rv, ref, create=False)
+            if not rid:
+                return []
+            sid = self._space(sp, ref, create=False)
+            names = {p["principal_id"]: p["principal"]["display"]
+                     for p in (sp.participants(sid, include_revoked=True) if sid else ())}
+            names[OWNER_RV] = "Tú"
+            out = []
+            for d in st.q("select * from review_decision where review_id = ? order by at, rowid", (rid,)):
+                out.append({"id": d["id"], "kind": "decision", "decision": d["decision"], "asset": d["key"],
+                            "version": d["version"], "member": OWNER if d["principal"] == OWNER_RV else d["principal"],
+                            "by": names.get(d["principal"], d["principal"]), "text": d["note"], "at": d["at"]})
+            for c in st.q("select * from review_comment where review_id = ? order by created, rowid", (rid,)):
+                out.append({"id": c["id"], "kind": "comment", "asset": c["key"],
+                            "member": OWNER if c["author"] == OWNER_RV else c["author"],
+                            "by": names.get(c["author"], c["author"]), "text": c["body"],
+                            "region": json.loads(c["anchor"]) if c.get("anchor") else None, "at": c["created"]})
+            return sorted(out, key=lambda r: r["at"])
+        finally:
+            st.close()
+
     def reviews(self, ref: str, aid: str | None = None) -> list[dict]:
-        rs = self.config(ref)["reviews"]
+        rs = self._reviews(ref)
         return [r for r in rs if aid is None or r["asset"] == C.aid_of(aid)]
 
     def review_state(self, ref: str, aid: str) -> str:
-        """La última decisión vale mientras el archivo no cambie: si cambió después, vuelve a «pending»."""
+        """El estado de la revisión común (`collab.review`) para la versión actual del archivo: si cambió desde la
+        última decisión, vuelve a «pending» y lo decidido queda en la versión vieja."""
+        from collab import review as RV
         a = self.cat.asset(aid)
-        ds = [r for r in self.reviews(ref, aid) if r["kind"] == "decision"]
-        if not ds or not a:
+        if not a:
             return "pending"
-        last = ds[-1]
-        return last["decision"] if abs(last.get("mtime", 0) - a["mtime"]) < 0.01 else "pending"
+        st, _, rv = self._collab()
+        try:
+            rid = self._review_id(rv, ref, create=False)
+            if not rid:
+                return "pending"
+            try:
+                rv.item(rid, a["id"])
+            except Exception:  # noqa: BLE001 - nunca revisado
+                return "pending"
+            rv.refresh(rid)
+            it = next((x for x in rv.items(rid) if x["key"] == a["id"]), None)
+        finally:
+            st.close()
+        return {RV.APPROVED: "approved", RV.CHANGES: "changes", RV.REJECTED: "rejected"}.get(
+            (it or {}).get("status"), "pending")
 
     def pending_reviews(self, ref: str) -> list[str]:
         """Activos en el portal con alguien que puede aprobar y sin decisión vigente."""
