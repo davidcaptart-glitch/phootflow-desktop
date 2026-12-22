@@ -129,5 +129,60 @@ class InboxTest(Base):
         self.assertEqual(self.box.get(it["id"])["state"], IB.NEW)
 
 
+class DetailsTest(Base):
+    def test_mixed_text_suggests_nothing(self):
+        for text in ("me encanta, pero más clara", "Perfecta pero quita el logo", "sí, pero más luz"):
+            it = self.box.propose("events", "f1", f"c-{text}", text, path=self.photos[0])
+            self.assertEqual((it["suggestion"], it["hint"]), (IB.NOTE, IB.MIXED), text)
+        self.assertEqual(IB.read_text("no me gusta nada")[0], IB.RETOUCH)   # «no me gusta» no es «me gusta»
+        self.assertEqual(IB.read_text("Me encanta")[0], IB.SELECT)
+        it = self.box.items()[0]
+        self.box.confirm(it["id"])                                     # confirmar sin elegir = solo leída
+        self.assertFalse(RT.read(self.photos[0])["client"])
+        self.assertEqual(self.box.tasks(), [])
+
+    def test_retouch_remembers_the_version_it_was_about(self):
+        it = self.comment("Más clara, por favor")
+        self.assertEqual(it["version"], IB.file_version(self.photos[0]))
+        self.assertFalse(self.box.changed_since(it))
+        self.box.confirm(it["id"])
+        with open(self.photos[0], "wb") as f:                          # reexportada
+            f.write(b"otra")
+        self.assertTrue(self.box.changed_since(self.box.get(it["id"])))
+        self.assertTrue(self.box.changed_since(self.box.tasks()[0]))
+        drive = self.box.propose("events", "f2", "c2", "quita el cartel", path=self.photos[1], version="md5drive")
+        self.assertTrue(self.box.changed_since(drive))                  # Drive tiene otra que la de este equipo
+
+    def test_undo_does_not_overwrite_a_later_change(self):
+        it = self.comment("Me encanta")
+        self.box.confirm(it["id"])
+        RT.write(self.photos[0], client=False)                         # alguien la quitó después a mano
+        out = self.box.undo(it["id"])
+        self.assertIn("no se ha tocado", out["warning"])
+        self.assertFalse(RT.read(self.photos[0])["client"])
+        self.assertEqual(self.box.client_selected(), [])
+
+    def test_old_inbox_gets_new_columns(self):
+        import sqlite3
+        db = os.path.join(self.tmp.name, "vieja.db")
+        con = sqlite3.connect(db)
+        con.executescript("create table inbox_item (id text primary key, source text not null default 'drive', "
+                          "origin text not null, link_id text not null default '', file_id text not null default '',"
+                          " comment_id text not null default '', reply_id text not null default '', path text not null"
+                          " default '', title text not null default '', author text not null default '', text text "
+                          "not null default '', at text not null default '', received real not null, suggestion text "
+                          "not null, action text not null default '', state text not null default 'new', decided_at "
+                          "real, effect text not null default '{}', unique (source, file_id, comment_id, reply_id));"
+                          "create table task (id text primary key, kind text not null, path text not null default '',"
+                          " title text not null default '', text text not null default '', origin text not null "
+                          "default '', link_id text not null default '', inbox_id text not null default '', state "
+                          "text not null default 'open', created real not null, done_at real);")
+        con.close()
+        from collab.store import Store
+        box = IB.Inbox(Store(db))
+        self.assertIsNotNone(box.propose("flow", "f", "c", "Sí", path=self.photos[0]))
+        box.close()
+
+
 if __name__ == "__main__":
     unittest.main()

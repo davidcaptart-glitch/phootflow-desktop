@@ -42,7 +42,8 @@ create table if not exists inbox_item (
     file_id text not null default '', comment_id text not null default '', reply_id text not null default '',
     path text not null default '', title text not null default '', author text not null default '',
     text text not null default '', at text not null default '', received real not null,
-    suggestion text not null, action text not null default '', state text not null default 'new',
+    suggestion text not null, hint text not null default '', version text not null default '',
+    action text not null default '', state text not null default 'new',
     decided_at real, effect text not null default '{}',
     unique (source, file_id, comment_id, reply_id));
 create index if not exists inbox_state on inbox_item (state, received);
@@ -55,16 +56,47 @@ create table if not exists selection_item (
 create table if not exists task (
     id text primary key, kind text not null, path text not null default '', title text not null default '',
     text text not null default '', origin text not null default '', link_id text not null default '',
-    inbox_id text not null default '', state text not null default 'open', created real not null, done_at real);
+    inbox_id text not null default '', version text not null default '', state text not null default 'open',
+    created real not null, done_at real);
 create index if not exists task_state on task (state, created);
 """
 
 
-def suggestion_of(text: str) -> str:
-    """La acción que se lee en el texto del cliente (`flow_share.verdict`). Solo sugerencia."""
+MIXED = "Dice que le gusta y pide cambios a la vez: decide tú."
+_NO_LIKE = None
+
+
+def read_text(text: str) -> tuple[str, str]:
+    """(acción sugerida, por qué) de lo que escribió el cliente (`flow_share.verdict`). Solo sugerencia. Si dice
+    las dos cosas («me encanta, pero más clara») no se sugiere nada: nunca una elegida por adivinar."""
+    global _NO_LIKE
+    import re
     import flow_share as FS
-    v = FS.verdict(text)
-    return SELECT if v == FS.APPROVE else RETOUCH if v == FS.CHANGE else NOTE
+    t = (text or "").strip()
+    v = FS.verdict(t)
+    if v == FS.CHANGE and not FS._APPROVE_FIRST.search(t):
+        if _NO_LIKE is None:
+            _NO_LIKE = re.compile(r"\bno me gusta\b", re.I)
+        if FS._APPROVE.search(_NO_LIKE.sub(" ", t)):           # «no me gusta» no cuenta como «me gusta»
+            return NOTE, MIXED
+    return (SELECT if v == FS.APPROVE else RETOUCH if v == FS.CHANGE else NOTE), ""
+
+
+def suggestion_of(text: str) -> str:
+    return read_text(text)[0]
+
+
+def file_version(path: str) -> str:
+    """Huella del contenido (MD5, la misma que da Drive en `md5Checksum`); "" si no se puede leer."""
+    import hashlib
+    try:
+        h = hashlib.md5()
+        with open(path, "rb") as f:
+            for chunk in iter(lambda: f.read(1 << 20), b""):
+                h.update(chunk)
+        return h.hexdigest()
+    except OSError:
+        return ""
 
 
 def _norm(path: str) -> str:
@@ -76,6 +108,10 @@ class Inbox:
         self.st = store
         with self.st._lock:
             self.st._db.executescript(_DDL)
+            for table, col in (("inbox_item", "hint"), ("inbox_item", "version"), ("task", "version")):
+                cols = {r[1] for r in self.st._db.execute(f"pragma table_info({table})")}
+                if col not in cols:                               # bandejas de la primera versión de C3a
+                    self.st._db.execute(f"alter table {table} add column {col} text not null default ''")
 
     @classmethod
     def for_cfg(cls, cfg_dir: str) -> "Inbox":
@@ -87,19 +123,21 @@ class Inbox:
     # ------------------------------------------------------------------ llegar
     def propose(self, origin: str, file_id: str, comment_id: str, text: str, *, reply_id: str = "",
                 link_id: str = "", path: str = "", title: str = "", author: str = "", at: str = "",
-                suggestion: str | None = None, now: float | None = None) -> dict | None:
+                suggestion: str | None = None, version: str | None = None, now: float | None = None) -> dict | None:
         """Anota lo que escribió el cliente. Devuelve la propuesta nueva o None si ya estaba (mismo comentario o
-        respuesta de Drive): recoger dos veces no duplica nada y lo ya decidido no vuelve."""
+        respuesta de Drive): recoger dos veces no duplica nada y lo ya decidido no vuelve. `version` = la huella
+        de lo que vio el cliente (el `md5Checksum` de Drive); sin ella, la de la foto de este equipo ahora."""
         if not file_id or not comment_id:
             raise ValueError("Falta el archivo o el comentario de Drive.")
         if self.st.one("select id from inbox_item where source = 'drive' and file_id = ? and comment_id = ? "
                        "and reply_id = ?", (file_id, comment_id, reply_id)):
             return None
-        sug = suggestion if suggestion in ACTIONS else suggestion_of(text)
+        sug, hint = (suggestion, "") if suggestion in ACTIONS else read_text(text)
+        ver = version if version is not None else file_version(path) if path else ""
         rec = {"id": M.new_id("in"), "source": "drive", "origin": origin, "link_id": link_id, "file_id": file_id,
                "comment_id": comment_id, "reply_id": reply_id, "path": path, "title": title or os.path.basename(path),
                "author": author, "text": text, "at": at, "received": time.time() if now is None else now,
-               "suggestion": sug}
+               "suggestion": sug, "hint": hint, "version": ver}
         with self.st.tx() as db:
             self.st.insert(db, "inbox_item", rec)
             self.st.log(db, "inbox.propose", "", author or "cliente", rec["id"],
@@ -183,7 +221,7 @@ class Inbox:
                 tid = M.new_id("tk")
                 self.st.insert(db, "task", {"id": tid, "kind": "retouch", "path": it["path"], "title": it["title"],
                                             "text": it["text"], "origin": it["origin"], "link_id": it["link_id"],
-                                            "inbox_id": iid, "created": now})
+                                            "inbox_id": iid, "version": it["version"], "created": now})
                 effect["task"] = tid
             self.st.update(db, "inbox_item", {"id": iid},
                            {"state": CONFIRMED, "action": act, "decided_at": now, "effect": effect})
@@ -218,10 +256,15 @@ class Inbox:
                            (now, eff["task"]))
             self.st.update(db, "inbox_item", {"id": iid}, {"state": UNDONE, "decided_at": now})
             self.st.log(db, "inbox.undo", "", "owner", iid, ACTIONS.get(eff.get("action"), ""))
+        out = self.get(iid)
         if eff.get("action") == SELECT and not self._still_selected(it["path"]):
             import ratings as RT
-            RT.write(it["path"], client=bool(eff.get("client_before")))
-        return self.get(iid)
+            if RT.read(it["path"])["client"] is True:            # como lo dejó la confirmación
+                RT.write(it["path"], client=bool(eff.get("client_before")))
+            else:
+                out["warning"] = ("La marca del cliente de esta foto se cambió después de confirmar: "
+                                  "no se ha tocado.")
+        return out
 
     # ------------------------------------------------------------------ selecciones y tareas
     def selections(self) -> list[dict]:
@@ -254,6 +297,11 @@ class Inbox:
             self.st.log(db, f"task.{state}", "", "owner", tid)
 
     # ------------------------------------------------------------------ internas
+    def changed_since(self, rec: dict) -> bool:
+        """La foto ya no es la que comentó el cliente (se reexportó o se retocó): sirve para una propuesta o una
+        tarea. Sin huella guardada no se sabe y se dice que no."""
+        return bool(rec.get("version") and rec.get("path") and file_version(rec["path"]) not in ("", rec["version"]))
+
     def _open(self, iid: str) -> dict:
         it = self.get(iid)
         if it is None:
