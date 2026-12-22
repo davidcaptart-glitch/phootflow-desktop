@@ -26,13 +26,13 @@ PAYLOAD_VERSION = 1
 
 # raíz del tipo → módulo que lo edita
 TYPE_ENV = {"photo": "studio", "image": "edits", "design": "graphics", "vector": "vector", "garment": "fashion", "model3d": "render"}
-SUBTYPE_ENV = {"document.layout": "flow", "image.cutout": "edits", "model3d.scene": "render"}
-DOC_EXT_ENV = {".pfvector": "vector", ".svg": "vector", ".pfflow": "flow", ".pffashion": "fashion", ".json": "graphics", ".pfscene": "render"}
-ENVS = ("events", "studio", "edits", "graphics", "vector", "flow", "fashion", "render")
+SUBTYPE_ENV = {"document.layout": "flow", "image.cutout": "edits", "model3d.scene": "render", "model3d.part": "forms"}
+DOC_EXT_ENV = {".pfvector": "vector", ".svg": "vector", ".pfflow": "flow", ".pffashion": "fashion", ".json": "graphics", ".pfscene": "render", ".pfform": "forms"}
+ENVS = ("events", "studio", "edits", "graphics", "vector", "flow", "fashion", "render", "forms")
 
 
 ENV_NAME = {"events": "Events", "studio": "Studio", "edits": "Edits", "graphics": "Graphics", "vector": "Vector",
-            "flow": "Flow", "fashion": "Fashion", "render": "Render"}
+            "flow": "Flow", "fashion": "Fashion", "render": "Render", "forms": "Forms"}
 # además del suyo, dónde más se puede abrir cada raíz de tipo (menú «Abrir en ▾»)
 ALSO_ENV = {"photo": ("studio", "edits"), "image": ("edits",)}
 
@@ -58,7 +58,7 @@ def open_target(cat: C.Catalog, aid: str, prefer: str = "") -> Target | None:
     env = SUBTYPE_ENV.get(a["type"]) or TYPE_ENV.get(root)
     if root in ("vector", "design", "document", "garment") and DOC_EXT_ENV.get(ext) != env:
         env = None                  # un PDF o un PNG exportado no se edita en el módulo: con su programa
-    if root == "model3d" and ext not in (".pfscene", ".glb", ".obj"):
+    if env == "render" and ext not in (".pfscene", ".glb", ".obj"):
         env = None                  # un STL o un FBX, RENDER no los abre
     if root == "photo" and (a["meta"].get("edits") or {}).get("edited"):
         env = "edits"               # ya tiene capas de Edits: se sigue allí

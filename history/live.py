@@ -435,7 +435,7 @@ def _on_review(photos, work_dir: str, phase: str) -> None:
     note("events", label=h.change_label(old, new))
 
 
-def install(store: HS.HistoryStore, envs=("graphics", "studio", "edits", "vector", "fashion", "flow", "events", "render"),
+def install(store: HS.HistoryStore, envs=("graphics", "studio", "edits", "vector", "fashion", "flow", "events", "render", "forms"),
             background: bool = True) -> dict:
     """Crea un Tracker por entorno y escucha las acciones del registro. Idempotente. Devuelve los trackers.
     `background`: apuntar en un hilo (la vista nunca espera; `Tracker.flush` antes de leer)."""

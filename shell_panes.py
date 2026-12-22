@@ -29,10 +29,10 @@ import shell_views as SV
 import theme as T
 
 tr = SL.tr
-ENVS = ("events", "studio", "edits", "graphics", "vector", "flow", "fashion", "render")
+ENVS = ("events", "studio", "edits", "graphics", "vector", "flow", "fashion", "render", "forms")
 CHOICES = ENVS + ("library",)            # lo que se puede poner en un panel (LIBRARY = destino especial, SV.SPECIAL)
 NAMES = {"events": "Events", "studio": "Studio", "edits": "Edits", "graphics": "Graphics", "vector": "Vector",
-         "flow": "Flow", "fashion": "Fashion", "render": "Render", "library": "Library"}
+         "flow": "Flow", "fashion": "Fashion", "render": "Render", "forms": "Forms", "library": "Library"}
 KEY = "views/state"
 UI_MODE = {"one": "one", "split": "split", "four": "quad", "quad": "quad"}   # botones de SessionTabs → shell_views
 

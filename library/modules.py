@@ -625,5 +625,25 @@ class RenderAdapter(_DocsAdapter):
         return out + [doc["env"].get("source")] if isinstance(doc.get("env"), dict) else out      # y la foto 360°
 
 
+class FormsAdapter(RenderAdapter):
+    """Las piezas de FORMS (`forms.store`), cada una en su carpeta. Los STEP, IGES y dibujos de los que salen «se usan en» ella."""
+    name, module, editable_in = "forms", "forms", "env:forms"
+    folder, ext, doc_type = ("forms", "proyectos"), ".pfform", "model3d.part"
+
+    def load(self, path):
+        d = _read_json(path)
+        return d if isinstance(d, dict) and isinstance(d.get("parts"), list) else None
+
+    @staticmethod
+    def _parts(doc):
+        return [p for p in doc["parts"] if isinstance(p, dict)]
+
+    def meta(self, doc):
+        return {"operations": sum(len(p.get("features") or ()) for p in self._parts(doc))}
+
+    def used(self, doc):
+        return [s.get("path") for p in self._parts(doc) for s in p.get("sources") or () if isinstance(s, dict)]
+
+
 MODULE_ADAPTERS = (EventsAdapter, StudioAdapter, EditsAdapter, GraphicsAdapter, VectorAdapter, FlowAdapter,
-                   FashionAdapter, RenderAdapter)
+                   FashionAdapter, RenderAdapter, FormsAdapter)

@@ -319,7 +319,7 @@ class Ventana(unittest.TestCase):
         self.assertTrue(os.path.getsize(os.path.join(self.cfg, "sale.stl")))
         self.assertIn("coincide", self.said[-1])
         w.save_now(True)
-        self.assertEqual(len(w.versions()), 1)
+        self.assertEqual(len([r for r in w.versions() if r["label"]]), 1)
         pid = w.s.doc["id"]
         w.set_color("#AA3322")
         self.idle()

@@ -21,7 +21,7 @@ import re
 ENVIRONMENTS = ("events", "studio", "edits", "graphics", "vector", "fashion", "flow")
 # Módulos que tiene todo el mundo con cualquier licencia (los 3D: D-193). Sin derecho propio: no están en el catálogo ni en
 # el servidor, así que ninguna licencia los quita.
-FREE_ENVIRONMENTS = ("render",)
+FREE_ENVIRONMENTS = ("render", "forms")
 APP_ENVIRONMENTS = ENVIRONMENTS + FREE_ENVIRONMENTS
 
 

@@ -14,7 +14,7 @@ Generado con `python tools/fichas_modulos.py` desde `assets/modulos/*.json`: se 
 | **Vector** | Disponible | Dibuja logos e ilustraciones que se ven nítidos a cualquier tamaño, de una pegatina a una valla. |
 | **Fashion** | Disponible | Pon tu diseño en una prenda y mírala en 3D antes de fabricarla: camisetas, sudaderas, polos y equipaciones. |
 | **Flow** | Disponible | Maqueta y prepara para imprenta lo que se fabrica: álbumes, catálogos y revistas, y también cartelería, lonas y rótulos a su medida real. |
-| **Forms** | Próximamente | Próximamente: piezas en 3D con medidas exactas, para fabricar o imprimir en 3D. |
+| **Forms** | Disponible | Piezas en 3D con medidas exactas, para fabricar o imprimir en 3D. |
 | **Sculpt** | Próximamente | Próximamente: convertir tus dibujos en figuras 3D y modelar formas libres. |
 | **Render** | Disponible | Pon un objeto 3D en una escena con luz y materiales, y saca una imagen realista, como si lo hubieras fotografiado. |
 
@@ -160,18 +160,17 @@ Generado con `python tools/fichas_modulos.py` desde `assets/modulos/*.json`: se 
 
 | | |
 |---|---|
-| En una frase | Próximamente: piezas en 3D con medidas exactas, para fabricar o imprimir en 3D. |
-| Para qué sirve | Está decidido pero no se puede usar todavía. Será el módulo de piezas sólidas con medidas exactas, como SketchUp o un programa de CAD: un croquis con cotas y restricciones (el mismo que el modo técnico de Vector) al que se da volumen. Trabaja con piezas cerradas; lo que no se cierra se queda como croquis. Si cambias el dibujo de Vector, avisa, enseña el cambio y lo actualiza con un botón. |
-| Cuándo usarlo | · Cuando exista: una pieza con medidas exactas (carcasa, soporte, mueble, maqueta).<br>· Cuando exista: un archivo para impresora 3D o para fabricar.<br>· Cuando exista: dar volumen a un plano con cotas dibujado en Vector. |
-| Cuándo no (y cuál entonces) | · Es una forma orgánica, como una figura o un personaje. → **Sculpt**<br>· Es una prenda. → **Fashion** |
+| En una frase | Piezas en 3D con medidas exactas, para fabricar o imprimir en 3D. |
+| Para qué sirve | Para diseñar una pieza sólida con sus medidas: dibujas un contorno en el suelo o en una cara, lo empujas para darle volumen y escribes cuánto. Después añades agujeros, ranuras, redondeos, chaflanes, vaciados, copias y simetrías. Cada paso queda en un árbol y sus medidas se cambian cuando quieras. También abre STEP e IGES y trae dibujos de Vector. Necesita un motor de sólidos que se instala aparte; en la versión .exe de PhootFlow aún no funciona. |
+| Cuándo usarlo | · Necesitas una pieza con medidas exactas: una carcasa, un soporte, un tablero con agujeros.<br>· Quieres un archivo para la impresora 3D o para el taller.<br>· Tienes un contorno en Vector y quieres darle volumen. |
+| Cuándo no (y cuál entonces) | · Es una forma orgánica, como una figura o un personaje. → **Sculpt**<br>· Es una prenda. → **Fashion**<br>· Solo necesitas el plano en 2D, para cortar. → **Vector** |
 | «Quiero…» | · Quiero diseñar una carcasa para imprimir en 3D.<br>· Quiero modelar un mueble con sus medidas.<br>· Quiero sacar un STL de una pieza. |
-| Qué entra | · Previsto: planos de Vector y DXF. |
-| Qué sale | · Previsto: STEP, STL y planos con cotas. |
-| Sigue con | · **Render**: Previsto: imágenes realistas de la pieza. |
-| Mientras tanto | · **Vector**: Dibujar el plano en 2D con medidas y exportarlo a DXF. |
-| Si vienes de… | · **SketchUp**: Previsto: modelar empujando caras, con un núcleo de CAD debajo.<br>· **Fusion 360 o FreeCAD**: Previsto: sólidos exactos con su historial de operaciones. |
+| Qué entra | · Piezas STEP e IGES de otros programas de CAD.<br>· Dibujos de Vector y SVG como contorno (enlazados: si cambian, avisa). |
+| Qué sale | · STEP para otros programas de CAD y talleres.<br>· STL y 3MF para imprimir en 3D. |
+| Sigue con | · **Vector**: Cambiar el dibujo del que sale la pieza: Forms avisa y la actualiza.<br>· **Library**: Tener la pieza y lo exportado con su proyecto. |
+| Si vienes de… | · **SketchUp**: Dibujas en una cara, empujas y escribes la medida; el resultado es un sólido exacto, no una malla.<br>· **Fusion 360 o FreeCAD**: Cada operación queda en un árbol con sus medidas y parámetros. Aún no hay montajes, planos acotados ni restricciones en el croquis. |
 | Palabras | cad, medidas exactas, solido, solidos, sketchup, fusion 360, freecad, solidworks, imprimir en 3d, impresion 3d, impresora 3d, stl, step, carcasa, pieza 3d, mueble, maqueta 3d, modelar una pieza |
-| De dónde sale | docs/PHOOTFLOW_3D_FORMS_SCULPT_RENDER.md §4.1, §6.10, §6.11 (propuesta, sin código) |
+| De dónde sale | CLAUDE.md · forms_view.py, forms/, docs/PHOOTFLOW_3D_FORMS_SCULPT_RENDER.md |
 
 ## Sculpt
 
@@ -219,7 +218,7 @@ Si una petición encaja casi igual en los dos, se hace **una sola pregunta** con
 | **Events / Studio** | Events edita una sesión entera de golpe y con el mismo estilo. Studio trabaja una o pocas fotos a mano. Lo normal es Events para todas y Studio para las que lo merecen. | ¿Son muchas fotos de una sesión o unas pocas? | Muchas de una sesión → Events · Unas pocas → Studio |
 | **Graphics / Edits** | Edits retoca la foto (piel, objetos, fondo). Graphics pone la foto en un diseño con texto y plantilla. | ¿Quieres retocar la foto o hacer un diseño con ella? | Retocar la foto → Edits · Hacer un diseño → Graphics |
 | **Fashion / Graphics** | Graphics hace el diseño del estampado o el anuncio. Fashion lo pone en la prenda y la prepara para fabricar. | ¿Quieres diseñar el estampado o verlo ya en la prenda? | Diseñar el estampado → Graphics · Verlo en la prenda → Fashion |
-| **Forms / Sculpt** | Cuando existan: Forms para piezas con medidas exactas (fabricar, imprimir en 3D). Sculpt para formas libres (figuras, personajes). | ¿Es una pieza con medidas exactas o una forma libre? | Medidas exactas → Forms · Forma libre → Sculpt |
+| **Forms / Sculpt** | Forms es para piezas con medidas exactas (fabricar, imprimir en 3D). Sculpt será para formas libres (figuras, personajes); aún no se puede usar. | ¿Es una pieza con medidas exactas o una forma libre? | Medidas exactas → Forms · Forma libre → Sculpt |
 
 Sin ninguna pista: «¿Con qué vas a trabajar?» Muchas fotos de una sesión → Events · Una o pocas fotos → Studio · Un diseño (post, cartel, invitación) → Graphics · Un logo o un dibujo → Vector · Un documento de muchas páginas → Flow · Una prenda → Fashion
 

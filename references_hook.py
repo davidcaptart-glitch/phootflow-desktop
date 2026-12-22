@@ -55,7 +55,7 @@ def session_folder(view, shell=None):
 
 def sync_all(shell) -> None:
     """Al cambiar de sesión en el Shell, cada módulo con panel de Referencias pasa a su tablero."""
-    for env in ("events", "studio", "edits", "graphics", "vector", "flow", "fashion", "render"):
+    for env in ("events", "studio", "edits", "graphics", "vector", "flow", "fashion", "render", "forms"):
         v = getattr(shell, env, None)
         if v is not None and getattr(v, "refs", None) is not None:
             try:

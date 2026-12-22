@@ -20,7 +20,7 @@ class DataTest(unittest.TestCase):
             c = MC.card(e.module)
             self.assertIn(e.tagline[1:], c["tagline"])         # el texto es el de la ficha, sin copiarlo
             self.assertFalse(e.tagline.startswith("Próximamente"))
-        self.assertEqual({e.module for e in es if e.state == "soon"}, {"forms", "sculpt"})
+        self.assertEqual({e.module for e in es if e.state == "soon"}, {"sculpt"})
 
     def test_like_never_invented(self):
         for m, c in MC.cards().items():
@@ -56,7 +56,7 @@ class DataTest(unittest.TestCase):
             t = H.tutorial_of(m)
             self.assertIsNotNone(t, m)
             self.assertTrue(t["id"].startswith(m + "-"), t["id"])
-        self.assertIsNone(H.tutorial_of("forms"))
+        self.assertIsNone(H.tutorial_of("sculpt"))
 
     def test_art_is_svg(self):
         for m in MC.cards():

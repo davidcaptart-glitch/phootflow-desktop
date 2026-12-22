@@ -13,7 +13,7 @@ import brand_icons as BI
 
 class TestBrandIcons(unittest.TestCase):
     def test_svg_valido_para_los_ocho(self):
-        self.assertEqual(len(BI.MODULES), 8)
+        self.assertEqual(len(BI.MODULES), 9)
         for m in BI.MODULES:
             root = ET.fromstring(BI.svg(m, 24))
             self.assertTrue(root.tag.endswith("svg"))
@@ -60,9 +60,9 @@ class TestRail(unittest.TestCase):
         self.assertEqual(pm.deviceIndependentSize().width(), 24)
 
 
-    def test_dos_modulos_3d_proximamente(self):
+    def test_un_modulo_3d_proximamente(self):
         from shell_rail import ComingCard, ModuleRail
-        self.assertEqual(BI.COMING, ("forms", "sculpt"))
+        self.assertEqual(BI.COMING, ("sculpt",))
         self.assertFalse(set(BI.COMING) & set(BI.MODULES))           # nunca cuentan como disponibles
         for k in BI.COMING:
             self.assertIn(BI.GRADIENT[k][0], BI.svg(k))
@@ -97,12 +97,12 @@ class TestRail(unittest.TestCase):
             self.assertEqual(set(sh.rail.coming_buttons), set(BI.COMING))
             self.assertFalse(set(BI.COMING) & set(sh.env_btn))          # ni Ctrl+Tab ni el grupo de módulos
             env = sh.env
-            sh.rail.coming_buttons["forms"].click()
+            sh.rail.coming_buttons["sculpt"].click()
             self.assertEqual(sh.env, env)                               # no entra
-            self.assertEqual(sh._coming_card.key, "forms")
+            self.assertEqual(sh._coming_card.key, "sculpt")
             sh._coming_card.close()
             SW._coming_modules(sh)                                      # una sola vez
-            self.assertEqual(len(sh.rail.coming_buttons), 2)
+            self.assertEqual(len(sh.rail.coming_buttons), 1)
         finally:
             sh.close()
             sh.deleteLater()
@@ -122,7 +122,7 @@ class TestRailScroll(unittest.TestCase):
         import engine as E
         r = ModuleRail(E.asset("mark.png"))
         self.g = QButtonGroup()
-        keys = list(BI.MODULES) + ["forms", "sculpt", "render"][:max(0, n - 7)]
+        keys = [*BI.MODULES, "sculpt"]
         for k in keys[:n]:
             self.g.addButton(r.add_module(k, k.title(), "tip"))
         r.resize(r.width(), h)
@@ -149,7 +149,7 @@ class TestRailScroll(unittest.TestCase):
         self.assertTrue(all(b.height() == 58 for b in r.buttons.values()))   # nunca se aplastan
         self.assertFalse(r.scroll.more["bottom"].isHidden())                 # hay más abajo
         self.assertTrue(r.scroll.more["top"].isHidden())
-        last = r.buttons["render"]
+        last = r.buttons["sculpt"]
         last.click()                                                         # como Ctrl+K: se marca y se ve
         self.app.processEvents()
         top = last.mapTo(r.scroll.viewport(), last.rect().topLeft()).y()

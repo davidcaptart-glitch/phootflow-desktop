@@ -28,9 +28,19 @@ class Cards(unittest.TestCase):
         for env in D.APP_ENVIRONMENTS:
             self.assertEqual(cs[env]["state"], "available", env)
         self.assertEqual(cs["library"]["kind"], "place")
-        for m in ("forms", "sculpt"):
-            self.assertEqual(cs[m]["state"], "soon")
-            self.assertNotIn(m, D.APP_ENVIRONMENTS)
+        self.assertEqual(cs["sculpt"]["state"], "soon")
+        self.assertNotIn("sculpt", D.APP_ENVIRONMENTS)
+
+    def test_forms_waits_in_the_exe(self):
+        self.assertEqual(M.access("forms")[0], "ok")
+        sys.frozen = True                                     # ahí no va su motor: no se ofrece como disponible
+        try:
+            self.assertEqual(M.access("forms")[0], "soon")
+            self.assertEqual(M.access("render")[0], "ok")
+            r = M.route("diseñar una carcasa para imprimir en 3d")
+            self.assertEqual((r.kind, r.module), ("soon", "forms"))
+        finally:
+            del sys.frozen
 
     def test_no_license_in_cards(self):
         for c in M.cards().values():
@@ -82,9 +92,8 @@ class Route(unittest.TestCase):
         self.assertTrue(r.message)
 
     def test_soon_never_available(self):
-        r = M.route("diseñar una carcasa para imprimir en 3d")
-        self.assertEqual((r.kind, r.module), ("soon", "forms"))
-        self.assertTrue(r.alternatives)
+        r = M.route("esculpir una figura como en zbrush")
+        self.assertEqual((r.kind, r.module), ("soon", "sculpt"))
         self.assertTrue(all(a.state == "ok" and M.card(a.module)["state"] == "available" for a in r.alternatives))
         for it in B.items():
             got = M.route(it["q"], it.get("ctx"), B.ent_for(it.get("envs")))

@@ -23,7 +23,7 @@ import settings_link as SL
 import theme as T
 
 tr = SL.tr
-TRACKED = ("graphics", "studio", "edits", "vector", "fashion", "flow", "events", "render")
+TRACKED = ("graphics", "studio", "edits", "vector", "fashion", "flow", "events", "render", "forms")
 SHORTCUT = "Ctrl+Alt+Z"
 GROUPS = (("session", "Por sesión"), ("hour", "Por hora"), ("all", "Todas"))
 CARD_W, THUMB_H = 86, 56

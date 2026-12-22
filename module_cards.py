@@ -22,6 +22,7 @@ import glob
 import json
 import os
 import re
+import sys
 import threading
 import unicodedata
 from dataclasses import dataclass, field
@@ -160,6 +161,8 @@ def access(module: str, ent=None) -> tuple[str, str]:
         return "lock", f"No existe el módulo «{module}»."
     if c.get("state") == "soon":
         return "soon", f"{c['name']} todavía no está: llegará más adelante."
+    if module == "forms" and getattr(sys, "frozen", False):          # su motor aún no va en el .exe (forms.engine)
+        return "soon", "Forms aún no funciona en la versión .exe de PhootFlow: llegará más adelante."
     if c.get("kind") == "place" or ent is None:
         return "ok", ""
     try:

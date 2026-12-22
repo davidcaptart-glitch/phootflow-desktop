@@ -1,7 +1,7 @@
 """Destinos que el WORKSPACE CONTEXT ENGINE puede recomendar, y cuáles abre esta licencia (sin Qt).
 
 Tres familias, todas sacadas de lo que ya existe (nada se inventa aquí):
-- **entornos** (`derechos.APP_ENVIRONMENTS`): Events, Studio, Edits, Graphics, Vector, Flow, Fashion y Render;
+- **entornos** (`derechos.APP_ENVIRONMENTS`): Events, Studio, Edits, Graphics, Vector, Flow, Fashion, Render y Forms;
 - **Specialized Workspaces** del registro (`workspaces.registry.catalog()`), con su estado real;
 - **tipos de sesión de Events** (`session_setup.TYPES`, menos «Automático»).
 
@@ -25,7 +25,7 @@ from workspace_context.model import ENVIRONMENT, SESSION_TYPE, WORKSPACE, Availa
 # Extensiones de los documentos de cada entorno (las pruebas comprueban que coinciden con su módulo:
 # session_file.EXT, vector_model.EXT, flow_model.EXT, fashion_doc.EXT; importarlos aquí cargaría de más)
 ENV_EXTS = {"events": (".phootflow",), "vector": (".pfvector",), "flow": (".pfflow",), "fashion": (".pffashion",),
-            "render": (".pfscene", ".glb", ".obj")}
+            "render": (".pfscene", ".glb", ".obj"), "forms": (".pfform", ".step", ".stp", ".igs", ".iges")}
 
 # (nombre, icono, frase, palabras): las mismas frases que la píldora de entornos del Shell
 ENV_INFO = {
@@ -42,6 +42,7 @@ ENV_INFO = {
     "fashion": ("Fashion", "fashion", "Diseño de prendas: catálogo, patrones y visor 3D",
                 "moda prenda prendas camiseta sudadera polo patron coleccion"),
     "render": ("Render", "render", "Imágenes realistas de objetos 3D: materiales, luz y escena", "render renders 3d"),
+    "forms": ("Forms", "forms", "Piezas 3D con medidas exactas, para fabricar o imprimir en 3D", "pieza piezas cad solido mecanizado"),
 }
 
 

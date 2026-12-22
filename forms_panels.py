@@ -6,16 +6,18 @@ from __future__ import annotations
 import time
 
 from PySide6.QtCore import QEvent, QObject, QSize, Qt, QTimer
-from PySide6.QtGui import QColor, QIcon, QKeySequence, QPixmap, QShortcut
+from PySide6.QtGui import QColor, QIcon, QPixmap
 from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFrame, QGridLayout, QHBoxLayout,
                                QHeaderView, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMenu, QProgressBar, QPushButton,
-                               QScrollArea, QToolButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
+                               QScrollArea, QStackedLayout, QToolButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
 import brand_icons as BI
 import fold_panel as FP
 import render_icons as RI
 import settings_link as SL
 import theme as T
+from actions import bind as AB
+from actions import forms as AF
 from forms import doc as D
 from forms import importer as IM
 from forms import params as PA
@@ -93,6 +95,8 @@ QFrame#fmStyle QPushButton:checked {{ background: {T.SURFACE_3}; border-color: {
 QLabel#fmLbl {{ color: {T.MUTED}; font-size: 10.5px; font-weight: 700; letter-spacing: 1px; }}
 QLabel#fmHint {{ color: {T.MUTED}; font-size: 11.5px; }}
 QLabel#fmTitle {{ color: {T.WHITE}; font-size: 14px; font-weight: 700; }}
+QLabel#fmBody {{ color: {T.TEXT_SOFT}; font-size: 13px; }}
+QWidget#fmCover {{ background: {T.BG}; }}
 QLabel#fmMagnet {{ color: {T.OK}; font-size: 11.5px; }}
 QFrame#fmSide, QWidget#fmTools {{ background: {T.SURFACE}; border: 0; }}
 QScrollArea#fmScroll {{ background: {T.SURFACE}; border: 0; }}
@@ -229,7 +233,10 @@ class Ui(QObject):
         self.v = v
         self.fit_dist: dict[int, float] = {}
         v.setStyleSheet(QSS)
-        root = QVBoxLayout(v)
+        self.pages = QStackedLayout(v)                       # la mesa de trabajo, o por qué no se puede trabajar
+        self.pages.setContentsMargins(0, 0, 0, 0)
+        work = QWidget()
+        root = QVBoxLayout(work)
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(0)
         root.addWidget(self._context())
@@ -255,7 +262,8 @@ class Ui(QObject):
         self._right()
         FP.install_tab(v, self.folds)
         self._floats()
-        self._keys()
+        self.pages.addWidget(work)
+        self.pages.addWidget(self._cover())
         v.changed.connect(self.sync)
         v.toolChanged.connect(self._tool)
         v.docChanged.connect(self._doc)
@@ -327,7 +335,7 @@ class Ui(QObject):
     def fill_file(self, m: QMenu) -> None:
         v = self.v
         m.clear()
-        for it in (("Nueva pieza", "Ctrl+N", v.new_doc), ("Abrir…", "Ctrl+O", v.open_dialog), ("Cambiar el nombre…", "", v.rename), None,
+        for it in (("Nueva pieza", "Ctrl+N", v.new_doc), ("Abrir…", "", v.open_dialog), ("Cambiar el nombre…", "", v.rename), None,
                    ("Importar STEP o IGES…", "Ctrl+I", v.import_dialog), ("Traer un dibujo de VECTOR…", "", v.bring_vector),
                    ("Exportar…", "Ctrl+E", v.export_dialog), None, ("Deshacer", "Ctrl+Z", v.undo), ("Rehacer", "Ctrl+Y", v.redo), None,
                    ("Guardar una versión", "Ctrl+S", lambda: v.save_now(True))):
@@ -406,12 +414,14 @@ class Ui(QObject):
         row = 0
 
         def add(k, r, c):
-            name, tip, key, ok = INFO[k]
+            name, tip, _key, ok = INFO[k]
             b = QToolButton()
             b.setCheckable(True)
             b.setIcon(RI.icon(k, ACCENT, 22))
             b.setIconSize(QSize(22, 22))
             b.setCursor(Qt.PointingHandCursor)
+            aid = AF.TOOLS[k][0] if k in AF.TOOLS else {"select": "edit.select", "bucket": "piece.color", "erase": "edit.delete"}.get(k)
+            key = AB.display_keys(AB.keys_for("forms." + aid)[:1]) if aid else ""       # las teclas en uso, también las cambiadas
             b.setToolTip(f"<b>{tr(name)}</b>{f' · {key}' if key and ok else ''}<br>{tr(tip if ok else SOON)}")
             b.setAccessibleName(tr(name) + ("" if ok else f" ({tr(SOON)})"))
             b.setEnabled(bool(ok))
@@ -529,19 +539,16 @@ class Ui(QObject):
         ic = QLabel()
         ic.setPixmap(BI.pixmap("forms", 44))
         lay.addWidget(ic, 0, Qt.AlignHCenter)
-        ok = v.has_engine
-        lay.addWidget(label("Empieza una pieza" if ok else "Falta el motor de FORMS", "fmTitle", False), 0, Qt.AlignHCenter)
-        t = label("Dibuja en el suelo, empuja y escribe la medida. Todo se puede cambiar después en el árbol." if ok else
-                  "Es el programa que calcula los sólidos y se instala aparte. Sin él se pueden abrir las piezas, pero no verlas ni cambiarlas.")
+        lay.addWidget(label("Empieza una pieza", "fmTitle", False), 0, Qt.AlignHCenter)
+        t = label("Dibuja en el suelo, empuja y escribe la medida. Todo se puede cambiar después en el árbol.")
         t.setAlignment(Qt.AlignCenter)
         lay.addWidget(t)
-        if ok:
-            lay.addWidget(button("Dibujar un rectángulo en el suelo", lambda: v.set_tool("rect"), "R", True))
-            r = QHBoxLayout()
-            r.addWidget(button("Importar STEP o IGES…", v.import_dialog, "También puedes soltarlo aquí"))
-            r.addWidget(button("Un dibujo de VECTOR…", v.bring_vector, "Queda enlazado: si cambia, se avisa"))
-            lay.addLayout(r)
-        lay.addWidget(button("Abrir una pieza guardada…", v.open_dialog, "Ctrl+O"))
+        lay.addWidget(button("Dibujar un rectángulo en el suelo", lambda: v.set_tool("rect"), "R", True))
+        r = QHBoxLayout()
+        r.addWidget(button("Importar STEP o IGES…", v.import_dialog, "También puedes soltarlo aquí"))
+        r.addWidget(button("Un dibujo de VECTOR…", v.bring_vector, "Queda enlazado: si cambia, se avisa"))
+        lay.addLayout(r)
+        lay.addWidget(button("Abrir una pieza guardada…", v.open_dialog))
         return f
 
     def empty_show(self) -> None:
@@ -1101,17 +1108,62 @@ class Ui(QObject):
                 b.addWidget(button("Actualizar desde el original", lambda: self.v.refresh_source(f), "Se puede deshacer"))
             self.p_lay.addWidget(box)
 
-    # --- teclas
-    def _keys(self) -> None:
-        v = self.v
-        table = [(INFO[k][2], lambda k=k: self._press(k)) for k in INFO if INFO[k][2] and INFO[k][3]]
-        table += [("Ctrl+Z", v.undo), ("Ctrl+Y", v.redo), ("Ctrl+Shift+Z", v.redo), ("Ctrl+N", v.new_doc), ("Ctrl+O", v.open_dialog),
-                  ("Ctrl+S", lambda: v.save_now(True)), ("Ctrl+I", v.import_dialog), ("Ctrl+E", v.export_dialog), ("Ctrl+0", self.fit),
-                  ("Alt+4", lambda: self.set_mode("single" if self.viewer.layout3d.mode == "quad" else "quad")),
-                  ("Ctrl+U", self.flip_magnet), ("Delete", lambda: v.delete(v.sel))]
-        self.keys = {}
-        for key, fn in table:
-            s = QShortcut(QKeySequence(key), v)
-            s.setContext(Qt.WidgetWithChildrenShortcut)
-            s.activated.connect(lambda fn=fn: fn())
-            self.keys[key] = s
+    # --- sin motor
+    def _cover(self) -> QWidget:
+        """Lo que se ve si FORMS no puede trabajar aquí: por qué, y que lo guardado está bien. Nada se instala desde aquí."""
+        w = QWidget()
+        w.setObjectName("fmCover")
+        out = QVBoxLayout(w)
+        f = QFrame()
+        f.setObjectName("fmEmpty")
+        f.setFixedWidth(520)
+        lay = QVBoxLayout(f)
+        lay.setContentsMargins(32, 28, 32, 28)
+        lay.setSpacing(12)
+        ic = QLabel()
+        ic.setPixmap(BI.pixmap("forms", 56))
+        lay.addWidget(ic, 0, Qt.AlignHCenter)
+        self.c_soon, self.c_title = label("PRÓXIMAMENTE", "fmLbl", False), label("", "fmTitle", False)
+        self.c_text, self.c_file, self.c_where = label("", "fmBody"), label("", "fmBody"), label("")
+        for x in (self.c_soon, self.c_title, self.c_text, self.c_file, self.c_where):
+            x.setAlignment(Qt.AlignCenter)
+            lay.addWidget(x)
+        row = QHBoxLayout()
+        row.addStretch(1)
+        self.c_what = button("Qué hace FORMS", self._what, "Su ficha", True)
+        self.c_again = button("Volver a comprobarlo", self._again, "Mira otra vez si el motor ya está en este equipo")
+        row.addWidget(self.c_what)
+        row.addWidget(self.c_again)
+        row.addStretch(1)
+        lay.addLayout(row)
+        out.addWidget(f, 0, Qt.AlignCenter)
+        return w
+
+    def cover_show(self, asked: str = "") -> None:
+        """La mesa de trabajo o la pantalla sin motor. `asked` = el archivo que se quería abrir."""
+        why = self.v.why
+        self.pages.setCurrentIndex(1 if why else 0)
+        if not why:
+            return
+        exe = why == "frozen"
+        self.c_soon.setVisible(exe)
+        self.c_title.setText(tr("FORMS aún no funciona en esta versión de PhootFlow" if exe else "Falta el motor de FORMS en este equipo"))
+        self.c_text.setText(tr("FORMS calcula piezas exactas con un motor de sólidos que todavía no va dentro del programa instalado (.exe). "
+                               "Llegará más adelante. Si tienes piezas guardadas, siguen intactas." if exe else
+                               "FORMS calcula piezas exactas con un motor de sólidos que se instala aparte, y aquí no está. PhootFlow no lo "
+                               "descarga ni lo instala por su cuenta. Si tienes piezas guardadas, siguen intactas."))
+        self.c_file.setText(tr("«{}» no se ha abierto ni se ha tocado.").format(asked) if asked else "")
+        self.c_file.setVisible(bool(asked))
+        self.c_where.setText("" if exe else tr("Se busca en ") + "%APPDATA%\\PhootFlow\\motores\\occt")
+        self.c_where.setVisible(not exe)
+        self.c_again.setVisible(not exe)
+        self.c_what.setVisible(self.v.shell is not None)
+
+    def _what(self) -> None:
+        import shell_wiring as SW
+        SW.show_modules(self.v.shell, "forms")
+
+    def _again(self) -> None:
+        self.v.look_engine()
+        if self.v.why:
+            self.c_where.setText(tr("Comprobado: sigue sin estar en ") + "%APPDATA%\\PhootFlow\\motores\\occt")

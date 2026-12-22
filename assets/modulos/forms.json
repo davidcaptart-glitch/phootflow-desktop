@@ -3,19 +3,20 @@
   "id": "forms",
   "name": "Forms",
   "kind": "module",
-  "state": "soon",
+  "state": "available",
   "icon": "forms",
   "order": 80,
-  "tagline": "Próximamente: piezas en 3D con medidas exactas, para fabricar o imprimir en 3D.",
-  "purpose": "Está decidido pero no se puede usar todavía. Será el módulo de piezas sólidas con medidas exactas, como SketchUp o un programa de CAD: un croquis con cotas y restricciones (el mismo que el modo técnico de Vector) al que se da volumen. Trabaja con piezas cerradas; lo que no se cierra se queda como croquis. Si cambias el dibujo de Vector, avisa, enseña el cambio y lo actualiza con un botón.",
+  "tagline": "Piezas en 3D con medidas exactas, para fabricar o imprimir en 3D.",
+  "purpose": "Para diseñar una pieza sólida con sus medidas: dibujas un contorno en el suelo o en una cara, lo empujas para darle volumen y escribes cuánto. Después añades agujeros, ranuras, redondeos, chaflanes, vaciados, copias y simetrías. Cada paso queda en un árbol y sus medidas se cambian cuando quieras. También abre STEP e IGES y trae dibujos de Vector. Necesita un motor de sólidos que se instala aparte; en la versión .exe de PhootFlow aún no funciona.",
   "use_when": [
-    "Cuando exista: una pieza con medidas exactas (carcasa, soporte, mueble, maqueta).",
-    "Cuando exista: un archivo para impresora 3D o para fabricar.",
-    "Cuando exista: dar volumen a un plano con cotas dibujado en Vector."
+    "Necesitas una pieza con medidas exactas: una carcasa, un soporte, un tablero con agujeros.",
+    "Quieres un archivo para la impresora 3D o para el taller.",
+    "Tienes un contorno en Vector y quieres darle volumen."
   ],
   "not_when": [
     {"when": "Es una forma orgánica, como una figura o un personaje.", "use": "sculpt"},
-    {"when": "Es una prenda.", "use": "fashion"}
+    {"when": "Es una prenda.", "use": "fashion"},
+    {"when": "Solo necesitas el plano en 2D, para cortar.", "use": "vector"}
   ],
   "examples": [
     "Quiero diseñar una carcasa para imprimir en 3D.",
@@ -23,26 +24,26 @@
     "Quiero sacar un STL de una pieza."
   ],
   "inputs": [
-    "Previsto: planos de Vector y DXF."
+    "Piezas STEP e IGES de otros programas de CAD.",
+    "Dibujos de Vector y SVG como contorno (enlazados: si cambian, avisa)."
   ],
   "outputs": [
-    "Previsto: STEP, STL y planos con cotas."
+    "STEP para otros programas de CAD y talleres.",
+    "STL y 3MF para imprimir en 3D."
   ],
   "next": [
-    {"module": "render", "why": "Previsto: imágenes realistas de la pieza."}
+    {"module": "vector", "why": "Cambiar el dibujo del que sale la pieza: Forms avisa y la actualiza."},
+    {"module": "library", "why": "Tener la pieza y lo exportado con su proyecto."}
   ],
   "coming_from": [
-    {"program": "SketchUp", "text": "Previsto: modelar empujando caras, con un núcleo de CAD debajo."},
-    {"program": "Fusion 360 o FreeCAD", "text": "Previsto: sólidos exactos con su historial de operaciones."}
-  ],
-  "meanwhile": [
-    {"module": "vector", "why": "Dibujar el plano en 2D con medidas y exportarlo a DXF."}
+    {"program": "SketchUp", "text": "Dibujas en una cara, empujas y escribes la medida; el resultado es un sólido exacto, no una malla."},
+    {"program": "Fusion 360 o FreeCAD", "text": "Cada operación queda en un árbol con sus medidas y parámetros. Aún no hay montajes, planos acotados ni restricciones en el croquis."}
   ],
   "signals": [
     ["cad", 3], ["medidas exactas", 2.5], ["solido", 2], ["solidos", 2], ["sketchup", 3],
     ["fusion 360", 3], ["freecad", 3], ["solidworks", 3], ["imprimir en 3d", 3], ["impresion 3d", 3],
     ["impresora 3d", 3], ["stl", 2.5], ["step", 1.5], ["carcasa", 2.5], ["pieza 3d", 3],
-    ["mueble", 1.5], ["maqueta 3d", 3], ["modelar una pieza", 3]
+    ["mueble", 1.5], ["maqueta 3d", 4], ["modelar una pieza", 3]
   ],
-  "source": "docs/PHOOTFLOW_3D_FORMS_SCULPT_RENDER.md §4.1, §6.10, §6.11 (propuesta, sin código)"
+  "source": "CLAUDE.md · forms_view.py, forms/, docs/PHOOTFLOW_3D_FORMS_SCULPT_RENDER.md"
 }

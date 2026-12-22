@@ -489,6 +489,14 @@ class FormsViewer(SceneViewer):
         self.update()
 
     # --- teclado
+    def event(self, e) -> bool:
+        """Con una herramienta en la mano los números son la medida, no las vistas (0, 1, 3 y 7)."""
+        if e.type() == e.Type.ShortcutOverride and e.text() and e.text() in "0123456789,.-" and self.work not in ("select", "dim") \
+                and not e.modifiers() & (Qt.ControlModifier | Qt.AltModifier):
+            e.accept()
+            return True
+        return super().event(e)
+
     def keyPressEvent(self, e) -> None:
         t, k = e.text(), e.key()
         enter = k in (Qt.Key_Return, Qt.Key_Enter)

@@ -24,7 +24,7 @@ class RailHelpTest(unittest.TestCase):
         self.rail = SR.ModuleRail()
         for k in ("events", "studio", "edits"):
             self.rail.add_module(k, k.title(), "Antes: " + k)
-        self.rail.add_coming("forms", "Forms", "Piezas")
+        self.rail.add_coming("sculpt", "Sculpt", "Figuras")
         self.rail.resize(76, 600)
         self.rail.move(100, 100)
         self.rail.show()
@@ -79,12 +79,12 @@ class RailHelpTest(unittest.TestCase):
         self.assertEqual(self.more, ["events"])
 
     def test_more_and_coming(self):
-        b = self.rail.coming_buttons["forms"]
+        b = self.rail.coming_buttons["sculpt"]
         self.ctl.target = b
         self.ctl._show_now()
         self.assertEqual(self.ctl.card.like.text(), "Próximamente")
         self.ctl.card.more.click()
-        self.assertEqual(self.more, ["forms"])
+        self.assertEqual(self.more, ["sculpt"])
         self.assertFalse(self.ctl.card.isVisible())
 
     def test_press_hides(self):

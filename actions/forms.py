@@ -1,0 +1,59 @@
+"""Acciones de FORMS (hoja «Botones 3D» del lienzo). Las funciones las pone `forms_actions.attach(view)`; las comunes de los
+módulos 3D salen de `actions.nav3d` (solo las que FORMS ya hace: mover, girar y escalar la pieza entera, aún no)."""
+from actions import nav3d
+from actions.registry import Action, register_all
+
+E = "forms"
+COMMON = ("nav.orbit", "nav.pan", "nav.zoom", "nav.fit", "views.persp", "views.top", "views.front", "views.side", "views.grid4",
+          "edit.select", "view.grid", "view.magnet")
+
+
+def _a(aid, name, keys=(), **kw):
+    return Action(f"{E}.{aid}", E, name, keys=tuple(keys), **kw)
+
+
+def _doc(aid, name, keys=(), **kw):
+    """Cambia la pieza y pasa por el historial (Ctrl+Z lo deshace)."""
+    return _a(aid, name, keys, **{"effect": "document", "undo": "history", **kw})
+
+
+# herramienta de la ventana → (acción, nombre, teclas, palabras)
+TOOLS = {
+    "line": ("draw.line", "Dibujar: línea", ("L",), "contorno trazo croquis"),
+    "rect": ("draw.rect", "Dibujar: rectángulo", ("R",), "cuadrado croquis"),
+    "circle": ("draw.circle", "Dibujar: círculo", ("C",), "redondo radio croquis"),
+    "arc": ("draw.arc", "Dibujar: arco", ("A",), "curva croquis"),
+    "polygon": ("draw.polygon", "Dibujar: polígono", ("Y",), "hexagono lados croquis"),
+    "push": ("volume.push", "Empujar o tirar", ("P",), "extruir volumen altura sketchup"),
+    "revolve": ("volume.revolve", "Revolución", ("Shift+R",), "torno girar eje"),
+    "fillet": ("finish.fillet", "Redondeo", ("Shift+F",), "arista suave radio"),
+    "chamfer": ("finish.chamfer", "Chaflán", ("Shift+C",), "bisel arista 45"),
+    "shell": ("finish.shell", "Vaciado", (), "hueco pared caja carcasa"),
+    "hole": ("finish.hole", "Agujero", (), "taladro broca tornillo rosca"),
+    "slot": ("finish.slot", "Ranura", (), "canal colisa"),
+    "linear": ("repeat.linear", "Patrón lineal", (), "copias fila rejilla repetir"),
+    "circular": ("repeat.circular", "Patrón circular", (), "copias alrededor repetir"),
+    "mirror": ("repeat.mirror", "Simetría", (), "espejo reflejar"),
+    "dim": ("measure.tape", "Medir", ("D", "T"), "distancia cinta metrica mm cota"),
+}
+STYLES = (("tech", "técnico"), ("shaded", "sombreado"), ("wire", "alambre"), ("xray", "rayos X"))
+
+ACTIONS = [
+    # Archivo
+    _a("file.new", "Pieza nueva", ("Ctrl+N",), effect="disk", keywords="crear proyecto"),
+    _a("file.open", "Abrir una pieza…", kind="panel", keywords="proyectos"),
+    _a("file.rename", "Cambiar el nombre de la pieza…", kind="panel", keywords="renombrar"),
+    _a("file.save_version", "Guardar una versión de la pieza", ("Ctrl+S",), effect="disk", keywords="guardar"),
+    _doc("file.import", "Importar STEP o IGES…", ("Ctrl+I",), keywords="cad solido archivo traer"),
+    _doc("file.vector", "Traer un dibujo de VECTOR o un SVG…", keywords="croquis plano enlazar"),
+    _a("file.export", "Exportar la pieza: STEP, STL o 3MF…", ("Ctrl+E",), effect="disk", keywords="imprimir 3d fabricar cad"),
+    # Edición
+    _doc("edit.undo", "Deshacer", ("Ctrl+Z",), undo="none", keywords="atras"),
+    _doc("edit.redo", "Rehacer", ("Ctrl+Y", "Ctrl+Shift+Z"), undo="none"),
+    _doc("edit.delete", "Borrar la operación elegida", ("E", "Delete"), keywords="quitar eliminar"),
+    _doc("piece.color", "Color de la pieza…", ("B",), keywords="pintar"),
+    _a("window.help", "Atajos de FORMS", ("?",), kind="panel", keywords="ayuda teclas"),
+] + [_a(aid, name, keys, kind="tool", keywords=words) for aid, name, keys, words in TOOLS.values()] \
+  + [_a("view.style_" + k, f"Vista: {n}", keywords="aspecto estilo") for k, n in STYLES]
+
+register_all(ACTIONS + [a for a in nav3d.actions(E) if a.id.removeprefix(E + ".") in COMMON])

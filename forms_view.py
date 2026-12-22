@@ -3,7 +3,8 @@ el lienzo, en `forms_canvas`.
 
     python -m forms_view [pieza.pfform | pieza.step | pieza.iges]
 
-Aún no está en el carril («Próximamente»): se abre suelta. Un documento (`.pfform`, `forms.store`) con una pieza a la
+En el carril del Shell (`app.py`) o suelta. Sin el motor de sólidos (`why`: la versión .exe, o un equipo donde no está) no se
+enseña la mesa de trabajo sino una pantalla que lo dice; nada se instala ni se descarga solo. Un documento (`.pfform`, `forms.store`) con una pieza a la
 vez. Todo cambio pasa por `change(nombre, fn)`: un paso que se deshace, el sólido rehecho en otro hilo y guardado
 solo. Si algo falla se dice qué operación y por qué, y se sigue viendo el último sólido bueno.
 """
@@ -17,6 +18,7 @@ from PySide6.QtCore import QObject, QTimer, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QApplication, QColorDialog, QFileDialog, QInputDialog, QMessageBox, QWidget
 
+import history.live as HL
 import settings_link as SL
 from forms import doc as D
 from forms import draft as DR
@@ -102,10 +104,34 @@ class FormsView(QWidget):
         self.v.ready = self.has_engine
         self.set_tool("select")
         self._show(True)
+        import forms_actions as FA
+        FA.attach(self)
+        self.look_engine()
+
+    @property
+    def why(self) -> str:
+        """«» si se puede trabajar; «frozen» en la versión .exe; «missing» si el motor no está en este equipo."""
+        return "frozen" if getattr(sys, "frozen", False) else "" if self.engine.packages else "missing"
 
     @property
     def has_engine(self) -> bool:
-        return bool(self.engine.packages)
+        return not self.why
+
+    def look_engine(self) -> None:
+        """¿Ya está el motor? Solo mira si existe: ni lo arranca ni lo instala."""
+        had = self.v.ready
+        if self.own and not self.engine.packages:
+            self.engine.packages = E.find()
+        self.v.ready = self.has_engine
+        for s in self.shortcuts:
+            s.setEnabled(self.has_engine)
+        self.ui.cover_show()
+        if self.has_engine and not had:
+            self.rebuild(True)
+
+    def showEvent(self, e) -> None:
+        super().showEvent(e)
+        self.look_engine()
 
     @property
     def part(self) -> dict:
@@ -174,10 +200,10 @@ class FormsView(QWidget):
                 self._show()
                 self.ui.say(str(err))
                 return
-            self._touched()
             if out and isinstance(out[0], str):
                 self.sel = out[0]
             self._show(refit)
+            self._touched(name)
             self._tell_fail()
             if then:
                 then()
@@ -190,9 +216,32 @@ class FormsView(QWidget):
         elif bad:
             self.ui.say(bad["message"])
 
-    def _touched(self) -> None:
+    def _touched(self, name: str = "", hint: str = "") -> None:
         self.fresh = False
         self._save.start()
+        if name:
+            HL.note("forms", tr(name), hint=hint)
+
+    def put_doc(self, doc: dict, name: str) -> bool:
+        """Otro estado de esta misma pieza, al momento; el sólido se rehace después. Con `name`, un paso más que se deshace; sin
+        él (volver por el historial), la pila de deshacer empieza de nuevo. False si está calculando."""
+        if self.busy or self.why:
+            return False
+        self.v.cancel()
+        try:
+            doc = D.clean(doc)
+        except (ValueError, TypeError, KeyError):
+            return False
+        if name:
+            self.s._undo.append((name, self.s.doc))
+        else:
+            self.s._undo.clear()
+        self.s._redo.clear()
+        self.s.doc = doc
+        self._touched(name)
+        self.docChanged.emit()
+        self.rebuild()
+        return True
 
     def _show(self, refit: bool = False) -> None:
         """La receta de ahora y el último sólido bueno, en el lienzo y en los paneles."""
@@ -221,25 +270,31 @@ class FormsView(QWidget):
         return out
 
     def rebuild(self, refit: bool = False) -> None:
-        if not self.has_engine:
+        if not self.has_engine or not self.part["features"]:  # una pieza vacía no necesita motor: no se arranca
+            self.s.result = self.s.shown = None
+            self.s.error, self.s.stale = "", False
             self._show(refit)
             return
         self.work(self.s.rebuild, lambda _g, err: (self._show(refit), self.ui.say(str(err)) if err else self._tell_fail()))
 
     def undo(self) -> None:
-        self._step(self.s.undo, "Deshecho: ")
+        self._step(self.s.undo, "Deshecho: ", "undo")
 
     def redo(self) -> None:
-        self._step(self.s.redo, "Rehecho: ")
+        self._step(self.s.redo, "Rehecho: ", "redo")
 
-    def _step(self, fn, text: str) -> None:
+    def _step(self, fn, text: str, way: str) -> None:
         if self.v.cancel():                                  # antes, lo que está a medias
+            return
+        if not (self.s._undo if way == "undo" else self.s._redo):    # recién abierta: sigue el historial por acciones
+            if not (HL.module_undo if way == "undo" else HL.module_redo)("forms", False) and not self.busy:
+                self.ui.say("No hay nada que deshacer" if way == "undo" else "No hay nada que rehacer")
             return
 
         def end(name, err):
             if name:
-                self._touched()
                 self._show()
+                self._touched(name, way)
                 self.ui.say(tr(text) + tr(name))
             elif err:
                 self.ui.say(str(err))
@@ -525,8 +580,8 @@ class FormsView(QWidget):
             if err is not None:
                 self._warn(str(err))
                 return
-            self._touched()
             self._show()
+            self._touched("Actualizar desde el original")
             self.ui.say(tr("Actualizado: {same} caras siguen siendo las mismas, {new} nuevas y {gone} ya no están").format(**box))
         self.work(go, end, "Leyendo el original…")
 
@@ -558,6 +613,9 @@ class FormsView(QWidget):
 
     # ------------------------------------------------------------------ sacar
     def export_dialog(self) -> None:
+        if self.why:
+            self._info(tr("FORMS no puede exportar aquí: falta el motor que calcula las piezas."))
+            return
         if self.s.shown is None or not self.s.shown.get("body"):
             self.ui.say(tr("Aún no hay pieza que exportar"))
             return
@@ -570,6 +628,8 @@ class FormsView(QWidget):
             if err is not None:
                 self._warn(tr("No se ha exportado.") + "\n" + str(err))
                 return
+            from export_visible import note_exports
+            note_exports([path], self.path() if not self.fresh else "", "forms")
             text = tr("Guardado y vuelto a leer: el volumen coincide") + f" ({num(r['volume'] / 1000)} cm³)."
             if r["warnings"]:
                 text += "\n\n" + tr("Se ha exportado sin esto, que tiene un fallo:") + "\n" + "\n".join(r["warnings"])
@@ -577,6 +637,9 @@ class FormsView(QWidget):
         self.work(lambda: X.export(self.engine, self.part, path, common=self.s.doc["params"], files=self.s.files), end, "Exportando…")
 
     # ------------------------------------------------------------------ documento
+    def path(self) -> str:
+        return ST.STORE.path_of(self.cfg, self.s.doc["id"])
+
     def save_now(self, version: bool = False) -> None:
         self._save.stop()
         if self.fresh:
@@ -633,6 +696,9 @@ class FormsView(QWidget):
 
     def open_path(self, path: str) -> bool:
         ext = os.path.splitext(path)[1].lower()
+        if self.why:                                         # la pantalla lo dice; el archivo no se toca
+            self.ui.cover_show(self._called(path))
+            return False
         if ext in CAD_EXT:
             return self.import_file(path)
         if ext in DRAW_EXT:
@@ -645,12 +711,22 @@ class FormsView(QWidget):
                 self._warn(str(e))
         return False
 
+    @staticmethod
+    def _called(path: str) -> str:
+        """Cómo se llama un archivo para el usuario: una pieza guardada, por su nombre y no «proyecto.pfform»."""
+        if os.path.basename(path) == ST.STORE.project_file:
+            try:
+                return ST.STORE.read(path)["name"]
+            except (OSError, ValueError, TypeError, KeyError):
+                pass
+        return os.path.basename(path)
+
     def rename(self) -> None:
         n = self._name(tr("Nombre de la pieza:"), self.s.doc["name"])
         if n:
             self.s.doc["name"] = self.part["name"] = n[:200]
             self._last = None
-            self._touched()
+            self._touched("Cambiar el nombre")
             self.docChanged.emit()
             self.changed.emit()
 
