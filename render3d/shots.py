@@ -1,7 +1,8 @@
 """Tomas: la cámara con su objetivo, su encuadre y su tamaño de salida, guardadas en `doc["shots"]` (sin Qt).
 
 Como una cámara de fotograma completo: 36 mm en el lado largo. `focal` en mm, `fstop` = diafragma (0 = todo enfocado),
-`focus` = el punto enfocado en mm de la escena, o None = lo que mira la cámara. La vista (`view`) es la de
+`focus` = el punto enfocado en mm de la escena, o None = lo que mira la cámara. `region` = [x0, y0, x1, y1] en partes del
+encuadre desde arriba a la izquierda: la única zona que se renderiza, o None = todo. La vista (`view`) es la de
 `views.ViewCamera.state`, así que girar y desplazar funciona igual que en el visor.
 """
 from __future__ import annotations
@@ -21,7 +22,8 @@ FSTOPS = (0, 1.4, 2, 2.8, 4, 5.6, 8, 11, 16)
 RATIOS = {"4:5": (4, 5), "1:1": (1, 1), "3:4": (3, 4), "2:3": (2, 3), "9:16": (9, 16), "4:3": (4, 3), "3:2": (3, 2), "16:9": (16, 9)}
 MIN_PX, MAX_PX = 16, 8192
 SHOT = {"name": "Toma", "view": {}, "focal": 85.0, "fstop": 0.0, "focus": None, "size": [3000, 3750], "auto": True,
-        "exposure": 0.0, "tone": "neutral", "transparent": False}
+        "exposure": 0.0, "tone": "neutral", "transparent": False, "region": None}
+MIN_REGION = 0.01                            # por lado, en partes del encuadre
 
 
 def _num(v, lo, hi, default):
@@ -41,7 +43,26 @@ def clean(s: dict) -> dict:
     s["exposure"], s["auto"], s["transparent"] = _num(s["exposure"], -10, 10, 0.0), bool(s["auto"]), bool(s["transparent"])
     s["tone"] = "filmic" if s["tone"] == "filmic" else "neutral"
     s["view"] = s["view"] if isinstance(s["view"], dict) else {}
+    s["region"] = region(s["region"])
     return s
+
+
+def region(r) -> list[float] | None:
+    """La zona ordenada y dentro del encuadre; None si no vale, es una raya o es el encuadre entero."""
+    if not isinstance(r, (list, tuple)) or len(r) != 4 or any(_num(v, 0, 1, None) is None for v in r):
+        return None
+    (x0, x1), (y0, y1) = (sorted(_num(v, 0, 1, 0) for v in r[k::2]) for k in (0, 1))
+    if x1 - x0 < MIN_REGION or y1 - y0 < MIN_REGION or (x0, y0, x1, y1) == (0, 0, 1, 1):
+        return None
+    return [x0, y0, x1, y1]
+
+
+def region_px(r, w: int, h: int) -> tuple[int, int, int, int]:
+    """(x, y, ancho, alto) de la zona en una imagen de w×h, en píxeles enteros. Sin zona, la imagen entera."""
+    if not r:
+        return 0, 0, int(w), int(h)
+    x, y = min(int(w) - 1, round(r[0] * w)), min(int(h) - 1, round(r[1] * h))
+    return x, y, max(1, min(int(w), round(r[2] * w)) - x), max(1, min(int(h), round(r[3] * h)) - y)
 
 
 def fov(focal: float, size) -> float:

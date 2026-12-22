@@ -1,5 +1,5 @@
 """Acciones de RENDER (hojas «Botones 3D» del lienzo). Las funciones las pone `render_actions.attach(view)`; las comunes de
-los módulos 3D salen de `actions.nav3d`. Faltan a propósito «Región» y la calidad «Final»: no están en esta versión."""
+los módulos 3D salen de `actions.nav3d`. Falta a propósito la calidad «Final»: no está en esta versión."""
 from actions import nav3d
 from actions.registry import Action, register_all
 
@@ -51,6 +51,8 @@ ACTIONS = [
     _a("view.focus", "Tocar dónde enfocar", kind="tool", keywords="diafragma profundidad campo nitido"),
     _a("view.compare", "Antes / después del render", ("\\",), kind="toggle", keywords="comparar anterior"),
     # Salida
+    _a("output.region", "Renderizar solo una zona", ("R",), kind="tool", keywords="region recuadro trozo parte recorte"),
+    _a("output.region_off", "Renderizar todo el encuadre", effect="document", undo="history", keywords="quitar zona region"),
     _a("output.image", "Renderizar la imagen", ("F12",), effect="disk", keywords="foto exportar png"),
     _a("output.all", "Renderizar todas las cámaras", effect="disk", keywords="lote cola"),
     _a("output.turntable", "Renderizar un giro de 360°", ("Shift+F12",), effect="disk", keywords="vuelta video mp4"),

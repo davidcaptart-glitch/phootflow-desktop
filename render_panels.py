@@ -33,7 +33,8 @@ TABS = (("scene", "Escena"), ("light", "Luz"), ("materials", "Materiales"), ("ca
 TOOLS = (("select", "Elegir", "Clic elige; Mayús añade", "V"), ("move", "Mover", "Arrastra una flecha o escribe la medida", "M"),
          ("rotate", "Girar", "Arrastra un aro o escribe los grados", "Q"), ("scale", "Escalar", "Arrastra o escribe el factor", "S"),
          ("measure", "Medir", "De punta a punta, en mm", "T"), ("paint", "Pintar material", "Toca una pieza para ponerle el material elegido", "B"),
-         ("dropper", "Copiar material", "Toca una pieza para copiar el suyo", "I"), ("focus", "Enfocar", "Toca donde tiene que salir nítido", ""))
+         ("dropper", "Copiar material", "Toca una pieza para copiar el suyo", "I"), ("focus", "Enfocar", "Toca donde tiene que salir nítido", ""),
+         ("region", "Zona", "Arrastra un recuadro: solo se renderiza esa parte del encuadre. Un clic la quita", "R"))
 OUTPUTS = (("image", "Imagen"), ("turntable", "Giro 360°"), ("path", "Vídeo"))
 HINTS = {"light": "Arrastra una luz en el visor y se mueve alrededor del objeto sin dejar de mirarlo.",
          "materials": "Elige un material y toca la pieza, o elige antes la pieza.",
@@ -1103,6 +1104,11 @@ class Ui(QObject):
             row.addWidget(s, 1)
             self.c_size.append(s)
         g.addLayout(row)
+        g.addWidget(label("ZONA", "rdLbl"))
+        self.c_region = label("")
+        g.addWidget(self.c_region)
+        self.c_region_off = button("Renderizar todo", lambda: v.set_region(None))
+        g.addWidget(flow(button("Elegir una zona", lambda: v.set_tool("region"), "Solo se renderiza esa parte, en la vista y en la imagen"), self.c_region_off))
         g.addWidget(label("ENFOQUE", "rdLbl"))
         self.c_f = Pick("Diafragma", [(f, f"f/{f:g}" if f else "Todo nítido") for f in SH.FSTOPS], lambda f: v.edit_shot(fstop=float(f)))
         g.addWidget(self.c_f)
@@ -1211,7 +1217,8 @@ class Ui(QObject):
         o, s, j = v.output, v.shot(), v.job()
         put(self.outs[o["kind"]], True)
         put(self.quality[o["quality"]], True)
-        self.size_btn.setText(" × ".join(map(str, s["size"])) if s else tr("Sin cámara"))
+        cut = s["region"] if s and o["kind"] == "image" else None
+        self.size_btn.setText((tr("Zona ") if cut else "") + " × ".join(map(str, SH.region_px(cut, *s["size"])[2:])) if s else tr("Sin cámara"))
         self.fmt.setVisible(o["kind"] == "image")
         self.fmt.setCurrentIndex(self.fmt.findData(o["format"]))
         self.turn.setVisible(o["kind"] == "turntable")
@@ -1333,6 +1340,10 @@ class Ui(QObject):
             b.blockSignals(True)
             b.setValue(x)
             b.blockSignals(False)
+        r = s.get("region")
+        self.c_region.setText(tr("Solo {} × {} px del encuadre. El giro y el vídeo salen enteros.").format(*SH.region_px(r, *s["size"])[2:])
+                              if r else tr("Se renderiza todo el encuadre."))
+        self.c_region_off.setEnabled(bool(r))
         self.c_f.set(s["fstop"])
         d = SH.depth_of_field(s)
         far = "" if d is None else tr("infinito") if math.isinf(d[1]) else f"{d[1]:.0f} mm"

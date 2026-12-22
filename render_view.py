@@ -130,6 +130,7 @@ class RenderView(QWidget):
         v.selectionChanged.connect(self._picked)
         v.cameraChanged.connect(self._camera)
         v.hitWith.connect(self._hit)
+        v.regionDrawn.connect(self.set_region)
         v.lightPicked.connect(lambda i: self.select("light", i))
         v.lightMoved.connect(self._light_moved)
         v.escaped.connect(lambda: self.set_tool("select"))
@@ -558,8 +559,17 @@ class RenderView(QWidget):
         return n["id"] if n else nid
 
     def set_tool(self, tool: str) -> None:
-        """select | move | rotate | scale | measure | paint | dropper | focus."""
-        if tool in ("paint", "dropper", "focus"):
+        """select | move | rotate | scale | measure | paint | dropper | focus | region."""
+        if tool == "region":
+            if self.shot() is None:
+                self.ui.say(tr("Añade antes una cámara."))
+                return
+            if not self.through:                       # la zona es del encuadre: hay que verlo
+                self.look_through(True)
+            if self.viewer.layout3d.cams[self.viewer.layout3d.main].ortho:
+                self.viewer.set_view("persp")
+            self.ui.say(tr("Arrastra un recuadro sobre el encuadre: solo se renderiza esa zona. Un clic la quita."))
+        if tool in ("paint", "dropper", "focus", "region"):
             if tool == "paint" and not self.brush and not self.mat_id:
                 self.ui.show_tab("materials")
                 self.ui.say(tr("Elige antes un material y luego toca la pieza."))
@@ -929,6 +939,14 @@ class RenderView(QWidget):
         self._save.start()
         self.ui.camera_values()
 
+    def set_region(self, region) -> None:
+        """Renderizar solo esa zona del encuadre de la cámara ([x0, y0, x1, y1] de 0 a 1), o None = todo."""
+        s, region = self.shot(), SH.region(region)
+        if self.tool() == "region":
+            self.set_tool("select")
+        if s is not None and s.get("region") != region:
+            self.edit_shot(region=region)
+
     def edit_shot(self, **kw) -> None:
         s = self.shot()
         if s is None:
@@ -983,7 +1001,8 @@ class RenderView(QWidget):
             tasks = [MO.path_task(self.doc["shots"], d, max(1.0, o["seconds"] / 2), **kw)]
         else:
             many = self.doc["shots"] if all_shots else [s]
-            tasks = [Q.task(x, d, o["quality"], o["format"], f"{name} · {x['name']}" if len(many) > 1 else name) for x in many]
+            tasks = [Q.task(x, d, o["quality"], o["format"], (f"{name} · {x['name']}" if len(many) > 1 else name)
+                            + (tr(" · zona") if x.get("region") else "")) for x in many]
         self.save_now()
         self.job_id = self.queue.add(self.doc, tasks).id
         self.ui.show_tab("result")

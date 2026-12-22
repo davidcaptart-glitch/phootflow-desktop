@@ -8,6 +8,9 @@ calidad «Final» (D-186).
     s = Still(renderer, sc, shot, samples)      # con el contexto activo, como todo lo demás
     while s.step(): …                           # una muestra; se puede dejar en cualquier momento
     img = s.image()                             # también a medias, para enseñarlo
+
+Con `shot["region"]` solo se pinta esa zona: los mismos píxeles que tendría en la imagen entera (`size` es siempre el de la
+entera), con la luz medida en todo el encuadre.
 """
 from __future__ import annotations
 
@@ -58,12 +61,13 @@ void main() {
 
 
 class SampleCam:
-    """La cámara de la toma desde otro punto del objetivo (`lens`, mm) y con el píxel movido (`px`, en −1…1 de la imagen)."""
+    """La cámara de la toma desde otro punto del objetivo (`lens`, mm) y con el píxel movido (`px`, en −1…1 de la imagen).
+    Con `crop` = (centro x, centro y, parte x, parte y, proporción de la entera), solo ese trozo del encuadre."""
     view = "persp"
 
-    def __init__(self, cam, lens=(0.0, 0.0), focus: float = 1.0, px=(0.0, 0.0)):
-        self.cam, self.s, self.focus, self.px, self.ortho = cam, lens, focus, px, cam.ortho
-        self.dist, self.half = cam.dist, cam.half
+    def __init__(self, cam, lens=(0.0, 0.0), focus: float = 1.0, px=(0.0, 0.0), crop=None):
+        self.cam, self.s, self.focus, self.px, self.ortho, self.crop = cam, lens, focus, px, cam.ortho, crop
+        self.dist, self.half = cam.dist, cam.half * (crop[3] if crop else 1)
 
     def eye(self):
         r, u, _b = self.cam.axes()
@@ -73,7 +77,7 @@ class SampleCam:
         return self.cam.axes()
 
     def matrices(self, aspect: float):
-        p, v = self.cam.matrices(aspect)
+        p, v = self.cam.matrices(self.crop[4] if self.crop else aspect)
         p, move = p.copy(), np.eye(4)
         move[:2, 3] = -np.asarray(self.s, float)
         for i in (0, 1):
@@ -81,12 +85,18 @@ class SampleCam:
                 p[i, 3] += self.px[i]
             else:                                              # lo enfocado no se mueve; lo demás, según lo lejos que esté
                 p[i, 2] -= p[i, i] * self.s[i] / self.focus + self.px[i]
+        if self.crop:
+            cx, cy, sx, sy, _a = self.crop
+            cut = np.diag([1 / sx, 1 / sy, 1.0, 1.0])
+            cut[:2, 3] = -cx / sx, -cy / sy
+            p = cut @ p
         return p, move @ v
 
     def ray_back(self, aspect: float):
         r, u, b = self.cam.axes()
-        t = self.half / self.dist
-        return b + r * (self.s[0] / self.focus + self.px[0] * t * aspect) + u * (self.s[1] / self.focus + self.px[1] * t)
+        t = self.cam.half / self.dist
+        cx, cy, aspect = (self.crop[0], self.crop[1], self.crop[4]) if self.crop else (0.0, 0.0, aspect)
+        return b + r * (self.s[0] / self.focus + (self.px[0] - cx) * t * aspect) + u * (self.s[1] / self.focus + (self.px[1] - cy) * t)
 
 
 def pattern(n: int, lights: int, seed: int = 7) -> list[dict]:
@@ -117,7 +127,10 @@ class _Fbo:
 class Still:
     def __init__(self, renderer, sc: dict, shot: dict, samples: int = 160, size=None, hidden=()):
         self.r, self.f, self.n = renderer, renderer.f, max(1, int(samples))
-        self.w, self.h = size or shot["size"]
+        self.full = tuple(size or shot["size"])
+        x, y, self.w, self.h = SH.region_px(shot.get("region"), *self.full)
+        fw, fh = self.full
+        self.crop = ((2 * x + self.w) / fw - 1, 1 - (2 * y + self.h) / fh, self.w / fw, self.h / fh, fw / fh) if (self.w, self.h) != self.full else None
         self.only = set(hidden)
         self.prog, err = RG.program(EM.FULL_VERT, OUT)
         if self.prog is None:
@@ -185,14 +198,16 @@ class Still:
         f.glDisable(RG.GL_BLEND)
 
     def _sample(self, k: int, fbo, w: int, h: int, lens: bool = True) -> None:
-        s = self.pattern[k]
-        cam = SampleCam(self.cam, s["lens"] * self.radius if lens else (0.0, 0.0), self.focus, s["px"] * [2 / w, 2 / h])
+        """Una muestra; sin `lens` es la de medir la luz: el encuadre entero."""
+        s, crop = self.pattern[k], self.crop if lens else None
+        fw, fh = self.full if lens else (w, h)
+        cam = SampleCam(self.cam, s["lens"] * self.radius if lens else (0.0, 0.0), self.focus, s["px"] * [2 / fw, 2 / fh], crop)
         self.r.draw([(cam, (0, 0, w, h), None)], w, h, fbo.handle(),
                     {"lights": s["lights"], "sky": s["sky"], "ground": GROUND if self.floor else -1.0})
 
     def meter(self, side: int = 96) -> float:
         """Los EV que hacen que un objeto blanco salga blanco sin quemarse, con las luces y desde la cámara de la toma."""
-        a = self.w / self.h
+        a = self.full[0] / self.full[1]
         w, h = max(8, round(side * min(1, a))), max(8, round(side * min(1, 1 / a)))
         old, hid = dict(self.r.opts), self.r.hidden
         self.r.opts.update(mode="clay", exposure=0.0, tone="linear")

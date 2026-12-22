@@ -3,6 +3,7 @@ Con QT_QPA_PLATFORM=windows (sin OpenGL se saltan)."""
 import math
 import os
 import sys
+import tempfile
 import unittest
 
 import numpy as np
@@ -14,6 +15,7 @@ import export_formats as EF  # noqa: E402
 from render3d import gizmo as GZ  # noqa: E402
 from render3d import pbr  # noqa: E402
 from render3d import scene as SC  # noqa: E402
+from render3d import scene_doc as SD  # noqa: E402
 from render3d import shots as SH  # noqa: E402
 from render3d import still as ST  # noqa: E402
 from tests.test_render3d_viewer import at, one, solid  # noqa: E402
@@ -159,6 +161,46 @@ class Imagen(unittest.TestCase):
         s["transparent"] = False
         a = self.img(sc, s)
         np.testing.assert_allclose(a[5, 5][:3], [0, 255, 0], atol=1)
+
+    def test_region_is_the_same_piece_of_the_whole(self):
+        """Solo una zona: los mismos píxeles que en la imagen entera, con enfoque, sombra, foto de fondo y luz medida."""
+        sc = SC.new_scene()
+        card(sc, "#909090", 400)
+        SC.add_object(sc, solid(40), matrix=at(10, 5, 30))
+        sc["lights"] = [SC.light("sun", on=True, dir=[0.3, -0.4, -1], intensity=2)]
+        s = shot(sc, half=100, size=(200, 160), fstop=2.0)
+        s = SH.clean({**s, "region": [0.7, 0.75, 0.3, 0.2]})
+        self.assertEqual(s["region"], [0.3, 0.2, 0.7, 0.75])                        # ordenada
+        self.assertEqual(SH.region_px(s["region"], 200, 160), (60, 32, 80, 88))
+        cut, whole = self.img(sc, s, 48), self.img(sc, {**s, "region": None}, 48)
+        self.assertEqual(cut.shape[:2], (88, 80))
+        self.assertGreater(np.ptp(cut), 40)
+        d = np.abs(cut.astype(int) - whole[32:120, 60:140].astype(int))
+        self.assertLess(d.mean(), 0.6)
+        self.assertLessEqual(np.percentile(d, 99), 3)
+
+    def test_region_background(self):
+        """El entorno de detrás tampoco se mueve ni se estira."""
+        import cv2
+        from render3d import hdr as HDR
+        y, x = np.mgrid[0:128, 0:256].astype(np.float32)
+        a = np.dstack([0.5 + 0.4 * np.sin(x / 9), 0.5 + 0.4 * np.cos(y / 7), np.full_like(x, 0.4)]).astype(np.float32)
+        with tempfile.TemporaryDirectory() as t:
+            cv2.imencode(".hdr", a)[1].tofile(os.path.join(t, "sala.hdr"))
+            doc = SD.new_doc("Sala")
+            blobs = SD.STORE.blobs(t, doc["id"])
+            HDR.set_photo(doc, blobs, os.path.join(t, "sala.hdr"))
+            doc["env"]["show"] = True
+            sc, _n = SD.resolve(doc, blobs)
+        s = SH.clean({**shot(sc, size=(200, 160), auto=False), "region": [0.1, 0.5, 0.4, 0.9]})
+        cut, whole = self.img(sc, s, 8), self.img(sc, {**s, "region": None}, 8)
+        self.assertGreater(np.ptp(cut), 40)
+        self.assertLess(np.abs(cut.astype(int) - whole[80:144, 20:80].astype(int)).max(), 4)
+
+    def test_region_that_makes_no_sense(self):
+        for r in (None, [0, 0, 1, 1], [0.2, 0.2, 0.2, 0.9], [0, 1], "x", [0, 0, float("nan"), 1]):
+            self.assertIsNone(SH.region(r), r)
+        self.assertEqual(SH.region([-1, 0.5, 0.5, 9]), [0, 0.5, 0.5, 1])
 
     def test_step_by_step(self):
         sc = self.lit("#808080")

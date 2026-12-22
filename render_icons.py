@@ -21,6 +21,7 @@ P = {
     "backdrop": ('<path d="M3 4h18v8c0 5-4 8-9 8H3"/>', '<path d="M3 4h18v8c0 5-4 8-9 8H3Z"/>'),
     "paint": ('<circle cx="9" cy="15" r="6"/><path d="M14 10 20 4"/><path d="M6 13a3 3 0 0 1 3-3"/>', '<circle cx="9" cy="15" r="6"/>'),
     "dropper": ('<path d="m3 21 3-3m0 0 9-9 3 3-9 9zM14 6l4 4M15 5l2-2 4 4-2 2"/>', '<path d="M6 18 15 9l3 3-9 9Z"/>'),
+    "region": ('<path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4"/><rect x="8" y="8" width="8" height="8" rx="1"/>', '<rect x="8" y="8" width="8" height="8" rx="1"/>'),
     "focus": ('<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3"/>', '<circle cx="12" cy="12" r="3"/>'),
     "live": ('<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M10 10l4 2-4 2Z"/>', '<rect x="3" y="4" width="18" height="13" rx="2"/>'),
     "image": ('<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-9 9"/>',

@@ -109,6 +109,9 @@ def export(run) -> str:
     import export_formats as EF
     from render3d import queue as Q
     t, sc = run.task, run.sc
+    t["shot"]["region"] = None                                                 # la zona es para la imagen
+    for s in t.get("shots", ()):
+        s["region"] = None
     n, center, photos = frames(t), _center(sc), t["format"] != "mp4"
     if not photos:
         for s in (t["shot"], *t.get("shots", ())):

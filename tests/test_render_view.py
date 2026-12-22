@@ -413,6 +413,44 @@ class DeVerdad(Base):
         self.assertEqual(v.save_render(rows[0]), dst)
         self.assertEqual(QImage(dst).height(), 200)
 
+    def test_solo_una_zona(self):
+        """Se arrastra sobre el encuadre, la vista en vivo pinta solo eso y la imagen sale de ese trozo."""
+        v, w = self.v, self.v.viewer
+        v.look_through(False)
+        AB.run("render.output.region")
+        self.assertEqual([v.through, v.tool()], [True, "region"])                    # hay que ver el encuadre
+        f = w.frame()
+        a, b = (QPoint(round(f.x() + f.width() * k), round(f.y() + f.height() * k)) for k in (0.25, 0.75))
+        n = len(v.hist.undo_stack)
+        QTest.mousePress(w, Qt.LeftButton, Qt.NoModifier, b)
+        QTest.mouseMove(w, a)
+        QTest.mouseRelease(w, Qt.LeftButton, Qt.NoModifier, a)
+        self.assertEqual([v.tool(), len(v.hist.undo_stack) - n], ["select", 1])
+        np.testing.assert_allclose(v.shot()["region"], [0.25, 0.25, 0.75, 0.75], atol=0.01)
+        self.wait(lambda: w._live_img is not None)
+        f = w.frame()
+        self.assertAlmostEqual(w._live_rect.width() / f.width(), 0.5, delta=0.02)
+        self.assertAlmostEqual(w._live_rect.x(), f.x() + f.width() / 4, delta=3)
+        v.set_output(quality="draft")
+        self.assertIn("Zona", v.ui.size_btn.text())
+        v.render()
+        self.wait(lambda: v.job().is_final)
+        app.processEvents()
+        img = QImage(v.renders()[0]["path"])
+        self.assertAlmostEqual(img.width(), 80, delta=2)
+        self.assertAlmostEqual(img.height(), 100, delta=2)
+        v.set_output(kind="turntable", photos=2)                                    # el giro, entero
+        v.render()
+        self.wait(lambda: v.job().is_final)
+        app.processEvents()
+        d = v.renders()[0]["path"]
+        self.assertEqual(QImage(os.path.join(d, os.listdir(d)[0])).width(), 160)
+        v.set_tool("region")
+        QTest.mouseClick(w, Qt.LeftButton, Qt.NoModifier, a)
+        self.assertIsNone(v.shot()["region"])
+        v.undo()
+        self.assertIsNotNone(v.shot()["region"])
+
     def test_giro_y_video_entre_camaras(self):
         v = self.v
         v.set_output(kind="turntable", photos=8, quality="draft")

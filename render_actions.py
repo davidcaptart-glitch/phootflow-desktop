@@ -75,6 +75,7 @@ def handlers(v) -> dict:
         "material.dropper": lambda: v.set_tool("dropper"),
         "view.live": lambda: ui.set_live(not v.viewer.live), "view.camera": lambda: v.look_through(not v.through),
         "view.focus": lambda: v.set_tool("focus"), "view.compare": ui.toggle_compare, "view.isolate": v.isolate,
+        "output.region": lambda: v.set_tool("region"), "output.region_off": lambda: v.set_region(None),
         "output.image": out("image"), "output.turntable": out("turntable"), "output.video": out("path"),
         "output.all": lambda: (v.output.update(kind="image"), v.render(all_shots=True)), "output.quality": quality,
         "window.help": lambda: show_help(v),

@@ -834,7 +834,7 @@ Láminas R-1…R-4 y C-1…C-4 de «RENDER A · Estudio», contra `render3d` (Op
 | Calidad Borrador y Normal | **Sí** | Normal suma muestras: bordes limpios, sombras suaves y enfoque |
 | Calidad Final | **No, todavía** | Necesita otro motor (D-186). Se oculta hasta elegirlo |
 | Vídeo | **En parte** | Recorrido entre cámaras guardadas. Animación de SCULPT, no: aún no existe |
-| Región | **No** | La vista ya es inmediata, no ahorra nada. Tendrá sentido con la calidad Final |
+| Región | **Sí** (22/12/2026) | «Zona» (R): un recuadro sobre el encuadre; la vista en vivo y la imagen salen solo de esa parte, con los mismos píxeles que en la entera. El giro y el vídeo salen enteros |
 
 De los botones «seguros», estos llevan un matiz:
 
