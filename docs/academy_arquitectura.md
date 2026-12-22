@@ -443,7 +443,7 @@ Cada entrega es pequeña, se prueba sola y no deja nada roto.
 | E3 | Equivalencias | Datos + búsqueda «¿Dónde está…?» + prueba de ids | C0 | Media |
 | E4 | Índice de presets | Listar y aplicar los presets existentes desde recetas y biblioteca | C0 | Media |
 | E5 | Interfaz contextual | `layout_state`/`apply_layout`, Graphics primero | D1 | Alta |
-| F1 | Analizador asistido sin IA | Palabras clave + números con unidad → borrador con estados identificado/inferido/desconocido | C1 | Media |
+| F1 | Analizador asistido sin IA | **Hecho (22/12/2026):** `academy/analyzer.py` (proveedor «Asistido sin IA»: acciones del registro por nombre o palabras, preferencia por el programa nombrado, números con unidad, validación con `recipe.validate`, borrador importado y sin revisar) y «Desde un tutorial…» en el editor de recetas (`academy/ui/analyze_ui.py`) | C1 | Media |
 | F2 | Analizador con IA | Proveedor local o en la nube, tras decidir modelo y créditos | F1, créditos | Muy alta |
 | G | Comunidad | Cuentas, publicar, valorar, comentar, seguir, moderar, denunciar | servidor con cuentas | Muy alta |
 

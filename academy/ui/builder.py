@@ -256,8 +256,33 @@ class RecipeEditor(QDialog):
             b.clicked.connect(fn)
             row.addWidget(b)
         row.addStretch(1)
+        self.b_from = QPushButton("Desde un tutorial…")
+        self.b_from.setToolTip("Pega el texto y el enlace de un tutorial y saca un borrador de pasos (sin IA)")
+        self.b_from.clicked.connect(lambda: self.add_draft())
+        row.addWidget(self.b_from)
         lay.addLayout(row)
         return box
+
+    def add_draft(self, draft=None) -> bool:
+        """Añade los pasos de un borrador del analizador (F1). La receta pasa a «importada» y sin revisar."""
+        if draft is None:
+            from academy.ui import analyze_ui
+            draft = analyze_ui.ask(self)
+        if draft is None or not draft.recipe["steps"]:
+            return False
+        d = draft.recipe
+        if not self.e_name.text().strip():
+            self.e_name.setText(d["name"])
+        if not self.e_desc.text().strip():
+            self.e_desc.setText(d["description"])
+        self.r.update(origin="importada", reviewed=False, needs_review=True)
+        if d.get("source"):
+            self.r["source"] = d["source"]
+        self.steps += [dict(s) for s in d["steps"]]
+        self._refresh_list()
+        self.lst.setCurrentRow(len(self.steps) - len(d["steps"]))
+        self._refresh_problems()
+        return True
 
     def _step_text(self, i: int, s: dict, p: dict | None) -> str:
         a = p["action"] if p else None

@@ -373,6 +373,14 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   Shell no se cambian (`FIXED_WHY`). `clashes` al editar, `save` rechaza conflictos nuevos, `help_rows` = la ayuda en
   vigor (la «?» de Graphics). Editor `shortcuts_ui.ShortcutsEditor(cfg_dir)` (widget aparte; su sitio, Ajustes ›
   Atajos, lo pone diseño) y `KeyDialog`. Pruebas en `tests/test_shortcuts.py`.
+  F1 hecha (analizador asistido sin IA, §4.10): `academy.analyzer` (sin Qt) — texto pegado + URL (solo
+  `sources.canonical`, sin red) → borrador: pasos por línea numerada o frase, acción del registro por su nombre
+  (`identificado`, con la cita) o por palabras (`inferido`, con el motivo; prefiere el módulo nombrado, «Illustrator» →
+  Vector), si no paso manual (`desconocido`); números con unidad en `analysis["values"]` (ninguna acción declara
+  parámetros aún). Siempre `origin` importada, `reviewed` False, `needs_review`, pasos `assisted` con `confirm`;
+  `_repair` vuelve manual lo que `recipe.validate` no pasa. Proveedores tras `AnalyzerProvider` (hoy solo
+  `Assisted`). Entrada: «Desde un tutorial…» del editor de recetas (`academy/ui/analyze_ui.py`,
+  `RecipeEditor.add_draft`). Pruebas en `tests/test_academy_analyzer.py`.
 - `updater.py` — modos `exe` (sustituye el .exe con un .bat), `source` (descarga `PhootFlow-src.zip`,
   verifica SHA-256, copia encima, pip si cambió `requirements.txt`, reinicia) y `dev` (clon git: solo avisa).
 - `studio.py` / `studio_engine.py` — entorno **Studio** (tipo Lightroom): `StudioView` (biblioteca, lienzo con
