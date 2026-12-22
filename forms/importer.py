@@ -55,14 +55,22 @@ def size(b: dict) -> list[float]:
     return [z - a for a, z in zip(*b["bbox"])]
 
 
+def dims(b: dict) -> str:
+    return " × ".join(f"{round(v, 2):g}".replace(".", ",") for v in size(b)) + " mm"
+
+
+def why(b: dict) -> str:
+    """Por qué un cuerpo no es una pieza; vacío si lo es."""
+    if b["valid"]:
+        return ""
+    return f"abierto por {b['free']} {'lado' if b['free'] == 1 else 'lados'}" if b["free"] else "cerrado, pero no es un sólido válido"
+
+
 def describe(b: dict, k: int = 0) -> str:
     """«Tapa · 40 × 30 × 10 mm · sólido» o por qué solo sirve de referencia."""
-    what = "sólido" + (" (reparado al leerlo)" if b["repaired"] else "") if b["valid"] else (
-        f"abierto por {b['free']} {'lado' if b['free'] == 1 else 'lados'}: solo como referencia" if b["free"]
-        else "cerrado, pero no es un sólido válido: solo como referencia")
-    dims = " × ".join(f"{round(v, 2):g}".replace(".", ",") for v in size(b))
+    what = "sólido" + (" (reparado al leerlo)" if b["repaired"] else "") if b["valid"] else why(b) + ": solo como referencia"
     sew = f" · cosido a {b['tol']:g} mm".replace(".", ",") if b["tol"] else ""
-    return f"{b['name'] or f'Cuerpo {k + 1}'} · {dims} mm · {what}{sew}"
+    return f"{b['name'] or f'Cuerpo {k + 1}'} · {dims(b)} · {what}{sew}"
 
 
 def notes(r: dict) -> list[str]:
@@ -73,6 +81,10 @@ def notes(r: dict) -> list[str]:
         if r["format"] == "IGES":
             out.append("Un IGES no dice de qué pieza es cada cara: dos piezas que se tocan pueden salir unidas. "
                        "Para un conjunto, mejor un STEP.")
+    big = max(range(n), key=lambda k: r["bodies"][k]["area"]) if n else 0
+    if n > 1 and why(r["bodies"][big]):
+        b = r["bodies"][big]
+        out.append(f"El más grande ({b['name'] or f'Cuerpo {big + 1}'}, {dims(b)}) está {why(b)}: solo puede entrar como referencia.")
     tols = [b["tol"] for b in r["bodies"] if b["tol"]]
     if tols and max(tols) >= 1e-2:
         out.append(f"Las caras estaban separadas: se han cosido a {max(tols):g} mm".replace(".", ",") + ". Las medidas pueden "
@@ -88,7 +100,7 @@ def bring(part: dict, r: dict, i: int, folder: str, op: str | None = None, ref: 
     file = _keep(r, b, folder)
     sid = f"s{1 + max([int(s['id'][1:]) for s in part['sources'] if s['id'][1:].isdigit()], default=0)}"
     part["sources"].append({"id": sid, "kind": r["format"].lower(), "path": r["path"], "sig": r["source_sha"],
-                            "body": i, "name": b["name"], "tol": b["tol"], "unit": r["unit"]})
+                            "body": i, "name": b["name"], "tol": b["tol"], "unit": r["unit"], "why": why(b)})
     n = len(b["faces"])
     f = {"source": sid, "file": file, "op": op, "faces": list(range(1, n + 1)), "face_next": n + 1}
     if b["name"]:
@@ -155,5 +167,5 @@ def refresh(engine, part: dict, fid: str, folder: str, r: dict | None = None, i:
             names.append(ids[k])
             same += 1
     f.update(file=_keep(r, b, folder), faces=names, face_next=nxt)
-    src.update(sig=r["source_sha"], body=i, name=b["name"], tol=b["tol"], unit=r["unit"])
+    src.update(sig=r["source_sha"], body=i, name=b["name"], tol=b["tol"], unit=r["unit"], why=why(b))
     return out, {"same": same, "new": len(names) - same, "gone": len(old) - same}

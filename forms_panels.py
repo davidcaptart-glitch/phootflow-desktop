@@ -184,6 +184,8 @@ class BodyDialog(QDialog):
             QVBoxLayout(f).addWidget(label(t))
             lay.addWidget(f)
         self.list = QListWidget()
+        self.list.setWordWrap(True)
+        self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.list.setMinimumHeight(min(320, 40 + 28 * n))
         for k, b in enumerate(r["bodies"]):
             it = QListWidgetItem(IM.describe(b, k))
@@ -1078,7 +1080,8 @@ class Ui(QObject):
         if src and src.get("tol"):
             self.p_lay.addWidget(label(f"Las caras se cosieron a {written(src['tol'])} mm"))
         if f.get("ref"):
-            self.p_lay.addWidget(label("Solo se mira: no es parte de la pieza."))
+            why = (src or {}).get("why")
+            self.p_lay.addWidget(label((f"Está {why}. " if why else "") + "Solo se mira: no es parte de la pieza."))
 
     def _source(self, f: dict) -> None:
         import os

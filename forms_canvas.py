@@ -482,8 +482,10 @@ class FormsViewer(SceneViewer):
         self.marked = {fid} if fid in self.sketches else set()
         self.edges = []
         if self.shown and not self._push:
-            self.select([], [(self.shown.oid, 0, i) for i, f in enumerate(self.shown.faces)
-                             if fid and any(n.startswith(fid + "/") for n in f["names"])])
+            mine = [i for i, f in enumerate(self.shown.faces) if fid and any(n.startswith(fid + "/") for n in f["names"])]
+            if len(mine) == len(self.shown.faces):            # es la pieza entera (un importado): pintarla no dice nada
+                mine = []
+            self.select([], [(self.shown.oid, 0, i) for i in mine])
         self.update()
 
     # --- teclado

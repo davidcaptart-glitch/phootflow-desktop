@@ -116,7 +116,7 @@ def _sew(faces: list, step) -> tuple[list, float, int]:
     """(cáscaras, tolerancia, lados abiertos) con la menor tolerancia que cierra más."""
     best = None
     for k, tol in enumerate(TOLS):
-        step(k / len(TOLS), f"Coser a {tol:g} mm")
+        step(0.8 * k / len(TOLS), f"Coser a {tol:g} mm".replace(".", ","))
         w = BRepBuilderAPI_Sewing(tol)
         for f in faces:
             w.Add(f)
@@ -205,7 +205,8 @@ def _import(data, d, progress) -> dict:
         loose = _loose(s)
         if loose:
             shells, tol, _ = _sew(loose, lambda v, t: progress(base + 0.6 * v / len(shapes), t))
-            for sh in shells:
+            for n, sh in enumerate(shells):
+                progress(base + 0.6 * (0.8 + 0.2 * n / len(shells)) / len(shapes), "Comprobar los cuerpos")
                 if sh.ShapeType() == SHELL and not _free(sh):
                     y, fixed = _mend(_solid(sh))
                     found.append((y, name, color, tol, fixed is not None, bool(fixed)))

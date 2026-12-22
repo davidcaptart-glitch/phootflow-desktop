@@ -68,6 +68,13 @@ class Importar(unittest.TestCase):
         self.e.call("forget")
         self.assertEqual([x["code"] for x in s.rebuild()["failed"]][0], "lost")
 
+    def test_the_biggest_one_not_being_a_solid_is_said(self):
+        b = {"name": "", "color": "", "valid": True, "repaired": False, "tol": 0.01, "free": 0, "area": 5, "bbox": [[0, 0, 0], [1, 2, 3.5]]}
+        r = {"format": "IGES", "unit": "MM", "bodies": [b, {**b, "valid": False, "area": 90, "bbox": [[0, 0, 0], [80, 50, 3]]}]}
+        self.assertIn("El más grande (Cuerpo 2, 80 × 50 × 3 mm) está cerrado, pero no es un sólido válido", "\n".join(I.notes(r)))
+        self.assertEqual(I.why(b), "")
+        self.assertNotIn("más grande", "\n".join(I.notes({**r, "bodies": [b, b]})))
+
     def test_iges_is_sewn(self):
         r = I.look(self.e, self.file("caras.igs"))
         self.assertEqual((len(r["bodies"]), r["unit"]), (1, "MM"))
