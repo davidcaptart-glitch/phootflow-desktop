@@ -82,6 +82,9 @@ def layout(doc: dict, tid: str) -> None:
     body = FT.resolve_para(doc, "cuerpo")
     size = float(body.get("size") or 12)
     pad = size * float(st.get("pad", 0.5))
+    lw = float(st["line_w"])
+    if doc.get("unit") == "mm":                     # en imprenta, nunca una línea que no llega a imprimirse
+        lw = max(lw, G.mm_to_px(0.12, doc.get("dpi", G.PRINT_DPI)))
     xs = [t["x"]]
     for f in t["widths"]:
         xs.append(xs[-1] + f * t["w"])
@@ -100,13 +103,16 @@ def layout(doc: dict, tid: str) -> None:
             el["align"] = "left"
             el["color"] = st["header_color"] if head else st["color"]
             el["bold"] = bool(head or el.get("bold"))
+            # lo de la tabla, como cambios sobre el estilo: si no, al aplicar los estilos la cabecera vuelve al
+            # color del cuerpo (oscuro sobre su fondo oscuro)
+            el["over"] = {"align": "left", "color": el["color"], "bold": el["bold"]}
             el["h"] = G.text_height(el)
             texts.append(el)
         rh = max([e["h"] for e in texts] + [size]) + 2 * pad
         fill = st["header_fill"] if head else (st["band"] if st.get("banded") and r % 2 == 0 else st["fill"])
         for c in range(len(row)):
             new.append(G.base_el("shape", xs[c], y, xs[c + 1] - xs[c], rh, shape="rect", fill=fill,
-                                 stroke=st["line"], stroke_w=float(st["line_w"]), radius=0.0, table=tid,
+                                 stroke=st["line"], stroke_w=lw, radius=0.0, table=tid,
                                  cell=[r, c], group=gid, name=f"Fondo {r + 1}·{c + 1}"))
         new += texts
         y += rh

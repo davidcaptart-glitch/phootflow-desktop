@@ -126,6 +126,12 @@ def _edit(aid, name, doc, params=None, result=None):
                 keywords="ia herramienta")
 
 
+def _look(aid, name, doc, params=None, result=None):
+    """Abre un documento nuevo: no cambia el que había (se guarda antes)."""
+    return _a(aid, name, kind="navigate", effect="view", palette=False, ai=FLOW_AI, ai_doc=doc,
+              params=params or {}, result=result or {}, keywords="ia herramienta")
+
+
 def _from_graphics(tool):
     """La de Graphics `graphics.<tool>` como `flow.<tool>`: mismo nombre, explicación y esquema."""
     from actions import graphics as AGR
@@ -140,7 +146,22 @@ def _from_graphics(tool):
 
 _ELEMENT_TOOLS = ("el.set_box", "el.set_color", "el.set_font", "el.style_text", "el.clear_text_styles",
                   "el.set_text", "el.set_align", "el.set_opacity", "el.set_rotation", "el.set_order", "el.set_crop",
-                  "el.align", "el.distribute", "el.group", "el.ungroup")
+                  "el.align", "el.distribute", "el.group", "el.ungroup",
+                  "el.add_shape", "el.add_qr", "page.background", "brand.add_logo",
+                  "photo.adjust", "photo.shade", "photo.cut", "photo.uncut")
+_LEN = {"type": "number", "min": -100000, "max": 100000}
+_POS = {"type": "number", "min": 0.01, "max": 100000}
+_BOX = {"x": dict(_LEN, help="izquierda, en la unidad del documento (sin ella, el margen)"),
+        "y": dict(_LEN, help="arriba, en la unidad del documento (sin ella, el margen)"),
+        "w": dict(_POS, help="ancho (sin él, el del área de los márgenes)"),
+        "h": dict(_POS, help="alto (sin él, el del área de los márgenes)")}
+_PHOTOS = {"type": "str", "required": True, "max_len": 100000,
+           "help": "ids de LIBRARY o «subidos:<archivo>», separados por comas"}
+_PHOTO = {"type": "str", "max_len": 400, "help": "id de LIBRARY o «subidos:<archivo>»"}
+_STYLE = {"type": "str", "max_len": 40, "help": "id del estilo de párrafo (flow.doc.read: styles.para)"}
+_COLOR = {"type": "str", "max_len": 9, "help": "#RRGGBB o #RRGGBBAA"}
+_ALIGN = {"type": "choice", "choices": ["", "left", "center", "right", "justify"]}
+_ADDED = {"element": "el elemento nuevo", "id": "su id", "page": "su página"}
 
 AI_ACTIONS = [
     _read("doc.read", "Leer el documento", "El documento de Flow abierto: tipo, tamaño y unidad, márgenes, columnas "
@@ -163,6 +184,89 @@ AI_ACTIONS = [
           "detrás de su último marco, un marco por columna, hasta que quepa.",
           {"story": {"type": "str", "required": True, "max_len": 64, "help": "id del artículo (flow.doc.read)"}},
           {"added_pages": "páginas añadidas", "pages": "páginas del artículo", "overflow": "si aún desborda"}),
+    # crear (punto 2)
+    _edit("page.insert", "Añadir páginas", "Páginas nuevas detrás de `after` (por defecto la activa) con su maestra o "
+          "la de esa página; con duplicate, copias de esa página.",
+          {"after": _PAGE, "count": {"type": "int", "min": 1, "max": 200, "default": 1},
+           "master": {"type": "str", "max_len": 80, "help": "id o nombre de la maestra"},
+           "duplicate": {"type": "bool", "default": False}},
+          {"pages": "índices nuevos", "count": "páginas del documento"}),
+    _edit("page.section", "Nombre de sección", "La sección de la página: sale en el índice y en {seccion}.",
+          {"section": {"type": "str", "required": True, "max_len": 120}, "page": _PAGE}, {"section": "la sección"}),
+    _edit("el.add_frame", "Marco de foto", "Marco de foto (sin caja, el área de los márgenes), vacío o con photo. "
+          "field = columna de la hoja que lo rellena al combinar datos.",
+          {**_BOX, "page": _PAGE, "photo": _PHOTO, "field": {"type": "str", "max_len": 80}}, _ADDED),
+    _edit("el.put_photo", "Poner una foto en un marco", "La foto en un marco que ya existe (centrada, sin zoom).",
+          {"id": _ID, "photo": dict(_PHOTO, required=True)}),
+    _edit("photos.place", "Maquetar fotos (STORY)", "Rellena los marcos vacíos desde la página `after` y maqueta el "
+          "resto en páginas nuevas detrás: capítulos por pausas en la hora de la toma (con su página de título, "
+          "names = sus nombres separados por «|»), la composición que menos recorta cada foto y algunas solas.",
+          {"photos": _PHOTOS, "after": _PAGE,
+           "density": {"type": "choice", "choices": ["airy", "normal", "dense"], "default": "normal"},
+           "heroes": {"type": "number", "min": 0, "max": 1, "default": 0.1, "help": "parte de fotos que van solas"},
+           "order": {"type": "choice", "choices": ["time", "name", "score"], "default": "time"},
+           "chapters": {"type": "bool", "default": True}, "names": {"type": "str", "max_len": 2000},
+           "fill": {"type": "bool", "default": True, "help": "rellenar antes los marcos vacíos"}},
+          {"pages": "páginas nuevas", "chapters": "capítulos", "photos": "fotos puestas",
+           "filled": "en marcos que ya había", "crop_loss": "recorte medio (0..1)"}),
+    _edit("text.add", "Añadir texto con estilo", "Texto corto con un estilo de párrafo del documento (titulo, "
+          "subtitulo, cuerpo, pie, cita o los propios); align, color y size, cambios sobre el estilo. Sin caja, arriba "
+          "del área de los márgenes y a su ancho. Para textos largos, flow.text.article.",
+          {"text": {"type": "str", "required": True, "max_len": 5000}, "style": dict(_STYLE, default="cuerpo"),
+           "x": _BOX["x"], "y": _BOX["y"], "w": _BOX["w"], "page": _PAGE, "align": _ALIGN, "color": _COLOR,
+           "size": dict(_POS, help="tamaño de letra en la unidad del documento")}, _ADDED),
+    _edit("text.article", "Añadir un artículo", "Texto largo: sin caja, un marco por columna dentro de los márgenes "
+          "(con caja, un marco ahí); si no cabe y continue_, sigue en páginas nuevas. Párrafos con línea en blanco.",
+          {"text": {"type": "str", "required": True, "max_len": 400000}, "page": _PAGE,
+           "style": dict(_STYLE, default="cuerpo"), **_BOX, "continue_": {"type": "bool", "default": True}},
+          {"story": "id del artículo", "frames": "marcos", "added_pages": "páginas añadidas",
+           "overflow": "si aún desborda"}),
+    _edit("text.style", "Poner un estilo de párrafo", "El estilo a un texto o a todo su artículo; sin keep_changes "
+          "quita lo cambiado a mano.", {"id": _ID, "style": dict(_STYLE, required=True),
+                                        "keep_changes": {"type": "bool", "default": False}}),
+    _edit("text.style_set", "Crear o cambiar un estilo", "Cambia un estilo de párrafo (todo lo que lo usa cambia a "
+          "la vez) o crea uno nuevo con ese id, basado en otro.",
+          {"style": dict(_STYLE, required=True), "name": {"type": "str", "max_len": 60}, "based_on": _STYLE,
+           "font": {"type": "str", "max_len": 80}, "size": dict(_POS, help="en la unidad del documento"),
+           "bold": {"type": "bool"}, "italic": {"type": "bool"}, "upper": {"type": "bool"}, "color": _COLOR,
+           "align": _ALIGN, "line": {"type": "number", "min": 0.7, "max": 3},
+           "spacing": {"type": "number", "min": -200, "max": 2000}},
+          {"style": "su id", "created": "si es nuevo", "used_by": "textos y artículos que lo usan"}),
+    _edit("toc.add", "Añadir el índice", "Índice en la página (sustituye al que hubiera) con las secciones y los "
+          "títulos y su número de página.",
+          {"page": _PAGE, "levels": {"type": "str", "max_len": 60, "default": "section,titulo",
+                                     "help": "section, titulo, subtitulo separados por comas"},
+           "title": {"type": "str", "max_len": 80, "default": "Índice"}}, {"entries": "entradas"}),
+    _edit("toc.update", "Actualizar el índice", "Rehace el índice donde estaba (tras mover páginas o cambiar "
+          "títulos).", {}, {"entries": "entradas"}),
+    _edit("table.add", "Añadir una tabla", "Tabla con estas filas (una por línea, celdas con «;»), la primera de "
+          "cabecera; sin caja, dentro de los márgenes.",
+          {"rows": {"type": "str", "required": True, "max_len": 200000}, "page": _PAGE,
+           "x": _BOX["x"], "y": _BOX["y"], "w": _BOX["w"], "header": {"type": "bool", "default": True}},
+          {"table": "id", "rows": "filas", "cols": "columnas", "box": "caja"}),
+    _edit("brand.apply", "Aplicar la marca", "La marca activa en el documento (o en esas páginas): fuentes y, con "
+          "recolor, sus colores. Queda apuntada para avisar si cambia.",
+          {"pages": {"type": "str", "max_len": 2000, "help": "«0,2,5»; vacío = todo"},
+           "recolor": {"type": "bool", "default": True}, "fonts": {"type": "bool", "default": True}},
+          {"brand": "nombre", "changed": "elementos cambiados"}),
+    _look("doc.new", "Documento de Flow nuevo", "Documento nuevo y abierto (el de antes se guarda y no cambia): "
+          "desde una plantilla, un tamaño, un tipo, un producto de imprenta o cartelería (con medida propia si es "
+          "orientativa) o a medida en mm. Con brand, la marca activa.",
+          {"template": {"type": "str", "max_len": 60, "help": "id (flow.templates.list)"},
+           "preset": {"type": "str", "max_len": 60}, "kind": {"type": "str", "max_len": 20},
+           "product": {"type": "str", "max_len": 80, "help": "flow.signage.products"},
+           "width": dict(_POS, help="mm"), "height": dict(_POS, help="mm"),
+           "pages": {"type": "int", "min": 1, "max": 400, "default": 1}, "name": {"type": "str", "max_len": 120},
+           "view_m": {"type": "number", "min": 0.2, "max": 500, "help": "distancia de lectura en metros"},
+           "brand": {"type": "bool", "default": True}}, {"document": "el documento nuevo (como flow.doc.read)"}),
+    _look("data.merge", "Combinar datos en un documento nuevo", "Documento nuevo y abierto con las páginas de "
+          "plantilla repetidas para cada registro de la hoja (cabecera + una fila por registro, celdas con «;»): "
+          "{{Campo}} en los textos y los marcos con field (valores = ids de fotos). cols × rows = registros por "
+          "página. El de partida se guarda y no cambia.",
+          {"data": {"type": "str", "required": True, "max_len": 200000}, "pages": {"type": "str", "max_len": 200},
+           "cols": {"type": "int", "min": 1, "max": 10, "default": 1},
+           "rows": {"type": "int", "min": 1, "max": 20, "default": 1}, "name": {"type": "str", "max_len": 120}},
+          {"document": "el documento nuevo", "records": "registros", "warnings": "avisos"}),
     *[_from_graphics(t) for t in _ELEMENT_TOOLS],
 ]
 

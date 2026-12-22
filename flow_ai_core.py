@@ -41,7 +41,7 @@ def _need(doc) -> dict:
 
 def _page(doc: dict, ctx: Ctx, page) -> int:
     n = len(doc["pages"])
-    i = ctx.page if page is None or int(page) < 0 else int(page)
+    i = min(max(int(ctx.page or 0), 0), n - 1) if page is None or int(page) < 0 else int(page)
     if not 0 <= i < n:
         raise ToolError(f"No hay página {i}: el documento tiene {n} (de 0 a {n - 1}).")
     return i
@@ -173,7 +173,7 @@ def doc_info(doc: dict, page: int = -1) -> dict:
                        for m in doc.get("masters", [])],
            "pages": pages, "stories": stories, "styles": _styles(doc), "tables": tables,
            "brand": doc.get("brand") or ""}
-    if any(e.get("toc") for pg in doc["pages"] for e in pg["elements"]):
+    if doc.get("toc"):
         import flow_toc as FTOC
         out["toc"] = {"outdated": bool(FTOC.outdated(doc))}
     sp = doc.get("production")
@@ -408,14 +408,460 @@ def continue_story(doc, ctx: Ctx, story: str) -> dict:
             "pages_changed": True}
 
 
+# ------------------------------------------------------------------ crear: documento y páginas
+def new_document(ctx: Ctx, template: str = "", preset: str = "", kind: str = "", product: str = "",
+                 width=None, height=None, pages: int = 1, name: str = "", view_m=None, brand: bool = True) -> dict:
+    """Documento nuevo: desde una plantilla (flow.templates.list), un tamaño predefinido, un tipo o un producto de
+    imprenta o cartelería (flow.signage.products, con medida propia si es orientativa). Con `brand`, la marca activa
+    en sus colores y fuentes. No se guarda ni se abre: eso lo decide quien llama."""
+    import flow_templates as FTP
+    import flow_text as FT
+    import production as PR
+    pages = max(1, min(int(pages or 1), 400))
+    chosen = [x for x in (template, preset, kind, product) if x]
+    if len(chosen) > 1:
+        raise ToolError("Elige una sola cosa: template, preset, kind o product.")
+    if template:
+        ids = [t[0] for t in FTP.TEMPLATES]
+        if template not in ids:
+            raise ToolError(f"No hay plantilla «{template}». Hay: {GC._list(ids)}.")
+        doc = FTP.create(template, name)
+    elif product:
+        try:
+            cat = PR.product(product)[0]
+        except KeyError:
+            raise ToolError(f"No hay producto «{product}» (flow.signage.products).") from None
+        doc = PR.new_print_document(product, name=name, pages=pages,
+                                    scale=10.0 if cat == "Gran formato" or max(width or 0, height or 0) > PR.LARGE_MM
+                                    else 1.0, w_mm=width, h_mm=height)
+        if (width or height) and product not in PR.ORIENTATIVE:
+            raise ToolError(f"«{product}» es una medida de norma: no se cambia (las orientativas sí).")
+    elif preset:
+        if preset not in FM.PRESET_NAMES:
+            raise ToolError(f"No hay tamaño «{preset}». Hay: {GC._list(FM.PRESET_NAMES, 20)}.")
+        doc = FM.new_document(name or preset, preset_name=preset, pages=pages)
+    else:
+        k = kind or FM.MULTIPAGE
+        if k not in FM.KINDS:
+            raise ToolError(f"No hay tipo «{k}». Hay: {GC._list(FM.KINDS)}.")
+        if (width is None) != (height is None):
+            raise ToolError("Para una medida propia, da width y height (en mm).")
+        doc = FM.new_document(name or "Documento sin título", k, w=width, h=height,
+                              unit="mm" if width else "px", pages=pages)
+    if view_m is not None:
+        PR.spec(doc)["view_m"] = float(view_m)
+    FT.ensure_styles(doc)
+    FM.normalize(doc)
+    if brand:
+        b = ctx.full_brand()
+        if b:
+            FM.apply_brand(doc, b, None, recolor=bool(b.get("colors")))
+    return doc
+
+
+def add_page(doc, ctx: Ctx, after: int = -1, count: int = 1, master: str = "", duplicate: bool = False) -> dict:
+    """Páginas nuevas detrás de `after` (por defecto la activa), con su maestra (o la de esa página)."""
+    doc = _need(doc)
+    i = _page(doc, ctx, after)
+    count = max(1, min(int(count), 200))
+    mid = doc["pages"][i].get("master")
+    if master:
+        m = next((m for m in doc["masters"] if master in (m["id"], m.get("name"))), None)
+        if not m:
+            raise ToolError(f"No hay maestra «{master}». Hay: {GC._list(m.get('name') for m in doc['masters'])}.")
+        mid = m["id"]
+    new = []
+    for n in range(count):
+        j = FM.add_page(doc, i + 1 + n, mid, duplicate_of=i if duplicate else None)
+        new.append(j)
+    ctx.page = new[0]
+    return {"page": new[0], "select": [], "pages": new, "count": len(doc["pages"]), "pages_changed": True}
+
+
+def set_section(doc, ctx: Ctx, section: str, page: int = -1) -> dict:
+    """Nombre de sección de la página (sale en el índice y en {seccion})."""
+    doc = _need(doc)
+    i = _page(doc, ctx, page)
+    doc["pages"][i]["section"] = section.strip()[:120]
+    ctx.page = i
+    return {"page": i, "select": [], "section": doc["pages"][i]["section"], "pages_changed": True}
+
+
+# ------------------------------------------------------------------ crear: fotos
+def photo_record(ctx: Ctx, source: str) -> dict:
+    """La ficha de Flow de una foto: de Subidos o LIBRARY (como en Graphics) o de la biblioteca de Flow."""
+    import flow_assets as FA
+    try:
+        path, _sid = ctx.use_photo(source)
+    except ToolError:
+        rec = None
+        if ctx.cfg_dir and source:
+            lib = FA.Library(ctx.cfg_dir)
+            rec = lib.assets.get(source)
+        if not rec or rec.get("kind") not in ("photo", "image") or FA.link_status(rec) == "missing":
+            raise
+        return rec
+    return FA.asset_record(path, "file")
+
+
+def _photos(ctx: Ctx, photos) -> list[dict]:
+    items = [p.strip() for p in (photos.split(",") if isinstance(photos, str) else photos or []) if p and p.strip()]
+    if not items:
+        raise ToolError("Da al menos una foto (ids de LIBRARY o «subidos:<archivo>», separados por comas).")
+    if len(items) > 2000:
+        raise ToolError("Como mucho 2000 fotos de una vez.")
+    return [photo_record(ctx, s) for s in items]             # todas antes de tocar nada
+
+
+def _box_or_area(doc: dict, i: int, x, y, w, h) -> tuple[float, float, float, float]:
+    import flow_story as ST
+    ax, ay, aw, ah = ST.area(doc, i)
+    return (in_len(doc, x) if x is not None else ax, in_len(doc, y) if y is not None else ay,
+            in_len(doc, w) if w is not None else aw, in_len(doc, h) if h is not None else ah)
+
+
+def add_frame(doc, ctx: Ctx, x=None, y=None, w=None, h=None, page: int = -1, field: str = "",
+              photo: str = "") -> dict:
+    """Marco de foto (sin caja, el área dentro de los márgenes), vacío o con `photo`. `field` = el nombre de la
+    columna de la hoja que lo rellena al combinar datos (flow.data.merge)."""
+    import flow_assets as FA
+    doc = _need(doc)
+    i = _page(doc, ctx, page)
+    rec = photo_record(ctx, photo) if photo else None
+    bx, by, bw, bh = _box_or_area(doc, i, x, y, w, h)
+    el = FM.add_frame(doc, i, bx, by, bw, bh, name=field and f"Foto ({field})" or "")
+    if field:
+        el["field"] = field.strip()[:80]
+    if rec:
+        FA.place(doc, rec)
+        el.update(asset=rec["id"], path=rec["path"], name=rec.get("name", ""))
+    ctx.page = i
+    return {"page": i, "select": [el["id"]], "id": el["id"], "element": el_info(doc, i, el)}
+
+
+def put_photo(doc, ctx: Ctx, id: str, photo: str) -> dict:
+    """La foto en un marco que ya existe (sustituye la que tuviera), centrada y sin zoom."""
+    import flow_assets as FA
+    doc = _need(doc)
+    i = locate(doc, id)
+    el = FM.find(doc, id)[1]
+    if el.get("type") != "image":
+        raise ToolError(f"«{G.layer_name(el)[:30]}» no es un marco de foto.")
+    rec = photo_record(ctx, photo)
+    FA.place(doc, rec)
+    el.update(asset=rec["id"], path=rec["path"], name=rec.get("name", ""), fx=0.5, fy=0.5, zoom=1.0)
+    ctx.page = i
+    return {"page": i, "select": [id], "id": id, "element": el_info(doc, i, el)}
+
+
+def place_photos(doc, ctx: Ctx, photos, after: int = -1, density: str = "normal", heroes: float = 0.1,
+                 order: str = "time", chapters: bool = True, names: str = "", fill: bool = True) -> dict:
+    """Maqueta las fotos como STORY: primero rellena los marcos vacíos desde la página `after`; el resto, en páginas
+    nuevas detrás, por capítulos (pausas en la hora de la toma, con su página de título) y la composición que menos
+    recorta cada foto. `density` airy|normal|dense, `heroes` = parte de fotos que van solas."""
+    import flow_story as ST
+    doc = _need(doc)
+    if density not in ST.DENSITY:
+        raise ToolError(f"density: {GC._list(ST.DENSITY)}.")
+    if order not in ("time", "name", "score"):
+        raise ToolError("order: time, name o score.")
+    recs = _photos(ctx, photos)
+    at = _page(doc, ctx, after)
+    nm = [x.strip() for x in names.split("|") if x.strip()] if names else None
+    res = ST.build(doc, recs, at=at, density=density, heroes=max(0.0, min(float(heroes), 1.0)), by=order,
+                   chapter_pages=bool(chapters), names=nm, fill=bool(fill))
+    first = res["pages"][0] if res["pages"] else (at or 0)
+    ctx.page = first
+    return {"page": first, "select": [], "pages": res["pages"], "chapters": res["chapters"],
+            "photos": res["photos"], "filled": res["filled"], "crop_loss": round(res["loss"], 3),
+            "pages_changed": True}
+
+
+# ------------------------------------------------------------------ crear: texto y estilos
+def _para_ids(doc: dict) -> list[str]:
+    import flow_text as FT
+    FT.ensure_styles(doc)
+    return [s["id"] for s in FT.styles(doc)["para"]]
+
+
+def _style(doc: dict, style: str) -> str:
+    ids = _para_ids(doc)
+    if style not in ids:
+        raise ToolError(f"No hay estilo de párrafo «{style}». Hay: {GC._list(ids)} (flow.text.style_set crea uno).")
+    return style
+
+
+def _overrides(doc: dict, el: dict, align="", color="", size=None) -> None:
+    import flow_text as FT
+    if align:
+        if align not in ("left", "center", "right", "justify"):
+            raise ToolError("align: left, center, right o justify.")
+        FT.set_text_prop(doc, el, "align", align)
+    if color:
+        FT.set_text_prop(doc, el, "color", GC._color(color))
+    if size is not None:
+        if float(size) <= 0:
+            raise ToolError("size tiene que ser mayor que 0.")
+        FT.set_text_prop(doc, el, "size", in_len(doc, size))
+
+
+def add_text(doc, ctx: Ctx, text: str, style: str = "cuerpo", x=None, y=None, w=None, page: int = -1,
+             align: str = "", color: str = "", size=None) -> dict:
+    """Texto corto con un estilo de párrafo del documento (título, subtítulo, cuerpo, pie, cita o los propios);
+    align, color y size quedan como cambios sobre el estilo. Sin caja, arriba del área de los márgenes y a su ancho.
+    Para textos largos, flow.text.article."""
+    import flow_text as FT
+    doc = _need(doc)
+    if not text.strip():
+        raise ToolError("El texto está vacío.")
+    i = _page(doc, ctx, page)
+    sid = _style(doc, style)
+    bx, by, bw, _bh = _box_or_area(doc, i, x, y, w, None)
+    el = FM.add_text(doc, i, text, {"titulo": "title", "subtitulo": "subtitle"}.get(sid, "body"))
+    el.update(x=bx, y=by, w=bw)
+    FT.set_para_style(doc, el, sid)
+    _overrides(doc, el, align, color, size)
+    FT.apply_styles(doc)
+    el["h"] = G.text_height(el)
+    ctx.page = i
+    return {"page": i, "select": [el["id"]], "id": el["id"], "element": el_info(doc, i, el)}
+
+
+def add_article(doc, ctx: Ctx, text: str, page: int = -1, style: str = "cuerpo", x=None, y=None, w=None, h=None,
+                continue_: bool = True) -> dict:
+    """Texto largo (un artículo): sin caja, un marco por columna dentro de los márgenes; con caja, un marco ahí.
+    Con `continue_`, si no cabe sigue en páginas nuevas detrás. Los párrafos se separan con una línea en blanco."""
+    import flow_text as FT
+    doc = _need(doc)
+    if not text.strip():
+        raise ToolError("El texto está vacío.")
+    if len(text) > 400_000:
+        raise ToolError("Texto demasiado largo (400 000 caracteres como mucho).")
+    i = _page(doc, ctx, page)
+    sid = _style(doc, style)
+    n = len(doc["pages"])
+    if x is None and y is None and w is None and h is None:
+        s = FT.place_story(doc, i, text, pstyle=sid, flow=bool(continue_))
+    else:
+        bx, by, bw, bh = _box_or_area(doc, i, x, y, w, h)
+        s, _fr = FT.new_story(doc, i, text, bx, by, bw, bh, pstyle=sid)
+        if continue_:
+            FT.autoflow(doc, s["id"])
+    FT.reflow(doc)
+    ctx.page = i
+    return {"page": i, "select": list(s["frames"][:1]), "story": s["id"], "frames": len(s["frames"]),
+            "added_pages": len(doc["pages"]) - n, "overflow": bool(s.get("overflow")),
+            "pages_changed": len(doc["pages"]) != n}
+
+
+def text_style(doc, ctx: Ctx, id: str, style: str, keep_changes: bool = False) -> dict:
+    """Pone un estilo de párrafo a un texto o a todo su artículo (sin `keep_changes`, quita sus cambios a mano)."""
+    import flow_text as FT
+    doc = _need(doc)
+    i = locate(doc, id)
+    el = FM.find(doc, id)[1]
+    if el.get("type") != "text":
+        raise ToolError(f"«{G.layer_name(el)[:30]}» no es un texto.")
+    sid = _style(doc, style)
+    target = FT.story_of(doc, el) or el
+    FT.set_para_style(doc, target, sid, keep_overrides=bool(keep_changes))
+    if target is el:
+        el["h"] = max(el["h"], G.text_height(el))
+    ctx.page = i
+    return {"page": i, "select": [id], "id": id, "element": el_info(doc, i, el)}
+
+
+STYLE_KEYS = ("font", "size", "bold", "italic", "color", "align", "line", "spacing", "upper")
+
+
+def style_set(doc, ctx: Ctx, style: str, name: str = "", based_on: str = "", font: str = "", size=None,
+              bold=None, italic=None, color: str = "", align: str = "", line=None, spacing=None, upper=None) -> dict:
+    """Crea o cambia un estilo de párrafo: todo texto y artículo con ese estilo cambia a la vez (lo cambiado a mano en
+    un texto se conserva). Para un estilo nuevo, `style` es su id y `name` su nombre."""
+    import flow_text as FT
+    doc = _need(doc)
+    ids = _para_ids(doc)
+    props = {}
+    if font:
+        props["font"] = GC.check_font(ctx, font)
+    if size is not None:
+        if float(size) <= 0:
+            raise ToolError("size tiene que ser mayor que 0.")
+        props["size"] = in_len(doc, size)
+    for k, v in (("bold", bold), ("italic", italic), ("upper", upper)):
+        if v is not None:
+            props[k] = bool(v)
+    if color:
+        props["color"] = GC._color(color)
+    if align:
+        if align not in ("left", "center", "right", "justify"):
+            raise ToolError("align: left, center, right o justify.")
+        props["align"] = align
+    if line is not None:
+        props["line"] = max(0.7, min(float(line), 3.0))
+    if spacing is not None:
+        props["spacing"] = float(spacing)
+    if style in ids:
+        if based_on:
+            raise ToolError("based_on solo al crear un estilo.")
+        st = FT.para_style(doc, style)
+        st.update(props)
+        if name:
+            st["name"] = name.strip()[:60]
+        created = False
+    else:
+        if based_on and based_on not in ids:
+            raise ToolError(f"No hay estilo «{based_on}» en el que basarlo. Hay: {GC._list(ids)}.")
+        st = FT.new_para_style(doc, name.strip()[:60] or style, based_on=based_on or "cuerpo", **props)
+        st["id"] = style.strip()[:40] or st["id"]
+        created = True
+    FT.apply_styles(doc)
+    users = sum(1 for t in FT._text_targets(doc) if t.get("pstyle") == st["id"])
+    return {"page": ctx.page, "select": [], "style": st["id"], "created": created, "used_by": users,
+            "all_pages": True}
+
+
+# ------------------------------------------------------------------ crear: índice, tablas, marca
+def add_toc(doc, ctx: Ctx, page: int = -1, levels: str = "section,titulo", title: str = "Índice") -> dict:
+    """Índice en la página (sustituye al que hubiera): secciones de página y títulos con su número de página."""
+    import flow_toc as FTOC
+    doc = _need(doc)
+    i = _page(doc, ctx, page)
+    lv = tuple(x.strip() for x in levels.split(",") if x.strip())
+    bad = [x for x in lv if x not in FTOC.LEVELS]
+    if bad or not lv:
+        raise ToolError(f"levels: {GC._list(FTOC.LEVELS)} separados por comas.")
+    n = len(doc["pages"])
+    res = FTOC.build(doc, i, levels=lv, title=title.strip()[:80] or "Índice")
+    if not res.get("entries"):
+        raise ToolError("No hay nada que poner en el índice: pon secciones (flow.page.section) o títulos.")
+    ctx.page = i
+    return {"page": i, "select": [], "entries": int(res["entries"]), "pages": res.get("pages", [i]),
+            "pages_changed": len(doc["pages"]) != n}
+
+
+def update_toc(doc, ctx: Ctx) -> dict:
+    import flow_toc as FTOC
+    doc = _need(doc)
+    n = len(doc["pages"])
+    res = FTOC.update(doc)
+    if res is None:
+        raise ToolError("El documento no tiene índice: ponlo con flow.toc.add.")
+    return {"page": ctx.page, "select": [], "entries": int(res.get("entries") or 0), "all_pages": True,
+            "pages_changed": len(doc["pages"]) != n}
+
+
+def _rows(data: str) -> list[list[str]]:
+    import csv
+    import io
+    text = (data or "").strip()
+    if not text:
+        raise ToolError("Sin datos: una fila por línea y las celdas separadas por «;» (o tabulador o coma).")
+    if len(text) > 200_000:
+        raise ToolError("Demasiados datos de una vez (200 000 caracteres como mucho).")
+    first = text.splitlines()[0]
+    delim = ";" if ";" in first else ("	" if "	" in first else ",")
+    rows = [[c.strip() for c in r] for r in csv.reader(io.StringIO(text), delimiter=delim)]
+    return [r for r in rows if any(r)]
+
+
+def add_table(doc, ctx: Ctx, rows: str, page: int = -1, x=None, y=None, w=None, header: bool = True) -> dict:
+    """Tabla con estas filas (una por línea, celdas con «;»), la primera de cabecera; sin caja, dentro de los
+    márgenes. Es un grupo de textos y formas editable como los demás."""
+    import flow_table as FTB
+    doc = _need(doc)
+    i = _page(doc, ctx, page)
+    data = _rows(rows)
+    if len(data) > 400 or max(len(r) for r in data) > 20:
+        raise ToolError("Como mucho 400 filas y 20 columnas.")
+    t = FTB.new_table(doc, i, data, x=in_len(doc, x) if x is not None else None,
+                      y=in_len(doc, y) if y is not None else None, w=in_len(doc, w) if w is not None else None,
+                      header=bool(header))
+    els = FTB.elements(doc, t["id"])
+    ctx.page = i
+    x0 = min(e["x"] for e in els)
+    y0 = min(e["y"] for e in els)
+    x1 = max(e["x"] + e["w"] for e in els)
+    y1 = max(e["y"] + e["h"] for e in els)
+    return {"page": i, "select": [e["id"] for e in els[:1]], "table": t["id"], "rows": len(data),
+            "cols": max(len(r) for r in data), "box": {"x": out_len(doc, x0), "y": out_len(doc, y0),
+                                                       "w": out_len(doc, x1 - x0), "h": out_len(doc, y1 - y0)}}
+
+
+def apply_brand(doc, ctx: Ctx, pages: str = "", recolor: bool = True, fonts: bool = True) -> dict:
+    """La marca activa en el documento (o en esas páginas, «0,2,5»): sus fuentes en títulos y textos y, con
+    `recolor`, sus colores en lugar de los del documento. Queda apuntada para avisar si la marca cambia."""
+    doc = _need(doc)
+    b = ctx.full_brand()
+    if not b:
+        raise ToolError("No hay ninguna marca activa (BRAND STUDIO o la pestaña Marca de Graphics).")
+    idx = None
+    if pages.strip():
+        try:
+            idx = sorted({int(p) for p in pages.split(",") if p.strip()})
+        except ValueError:
+            raise ToolError("pages: números de página separados por comas (0 = la primera).") from None
+        for p in idx:
+            _page(doc, ctx, p)
+    n = FM.apply_brand(doc, b, idx, fonts=bool(fonts), recolor=bool(recolor))
+    return {"page": ctx.page, "select": [], "brand": b.get("name", ""), "changed": n, "all_pages": True,
+            "pages_changed": True}
+
+
+# ------------------------------------------------------------------ combinar datos
+def merge(doc, ctx: Ctx, data: str, pages: str = "", cols: int = 1, rows: int = 1, name: str = "") -> dict:
+    """Documento nuevo con las páginas de plantilla repetidas para cada registro de la hoja `data` (cabecera + una
+    fila por registro, celdas con «;»): {{Campo}} en los textos y los marcos con `field` (sus valores, ids de fotos
+    de LIBRARY o Subidos). Con cols × rows, varios registros por página. El documento de partida no cambia."""
+    import flow_merge as FMG
+    doc = _need(doc)
+    table = _rows(data)
+    if len(table) < 2:
+        raise ToolError("La hoja necesita la fila de cabecera y al menos un registro.")
+    head = [h or f"Columna {n + 1}" for n, h in enumerate(table[0])]
+    recs = [dict(zip(head, r + [""] * (len(head) - len(r)))) for r in table[1:]]
+    idx = None
+    if pages.strip():
+        try:
+            idx = sorted({int(p) for p in pages.split(",") if p.strip()})
+        except ValueError:
+            raise ToolError("pages: números de página separados por comas (0 = la primera).") from None
+        for p in idx:
+            _page(doc, ctx, p)
+    missing = FMG.check(doc, head, idx)
+    if missing:
+        raise ToolError(f"La plantilla usa campos que la hoja no tiene: {GC._list(missing)}. La hoja tiene: "
+                        f"{GC._list(head)}.")
+    _t, images = FMG.fields_in(doc, idx)
+    for r in recs:                                           # fotos por su id, nunca rutas
+        for k in list(r):
+            if FMG._key(k) in images and r[k].strip():
+                r[k] = photo_record(ctx, r[k].strip())["path"]
+    try:
+        out, warns = FMG.merge(doc, recs, "", idx, cols=int(cols), grid_rows=int(rows), name=name.strip()[:120])
+    except ValueError as ex:
+        raise ToolError(str(ex)) from None
+    FM.normalize(out)
+    return {"document": out, "records": len(recs), "pages": len(out["pages"]), "warnings": warns}
+
+
 # ------------------------------------------------------------------ registro
 READ = {"flow.doc.read": read, "flow.doc.check": check, "flow.templates.list": templates}
 ELEMENT_TOOLS = ("el.set_box", "el.set_color", "el.set_font", "el.style_text", "el.clear_text_styles",
                  "el.set_text", "el.set_align", "el.set_opacity", "el.set_rotation", "el.set_order", "el.set_crop",
-                 "el.align", "el.distribute", "el.group", "el.ungroup")
+                 "el.align", "el.distribute", "el.group", "el.ungroup",
+                 "el.add_shape", "el.add_qr", "page.background", "brand.add_logo",
+                 "photo.adjust", "photo.shade", "photo.cut", "photo.uncut")
 CHANGE = {"flow.el.to_bleed": to_bleed, "flow.text.continue": continue_story,
+          "flow.page.insert": add_page, "flow.page.section": set_section,
+          "flow.el.add_frame": add_frame, "flow.el.put_photo": put_photo, "flow.photos.place": place_photos,
+          "flow.text.add": add_text, "flow.text.article": add_article, "flow.text.style": text_style,
+          "flow.text.style_set": style_set, "flow.toc.add": add_toc, "flow.toc.update": update_toc,
+          "flow.table.add": add_table, "flow.brand.apply": apply_brand,
           **{"flow." + t: _delegate("graphics." + t) for t in ELEMENT_TOOLS}}
 TOOLS = {**READ, **CHANGE}
+# dan un documento nuevo ({"document": …}): no cambian el abierto; la ventana lo abre (y lo guarda)
+NEW = {"flow.data.merge": merge}
 PAGES_CHANGE = ("flow.text.continue",)      # cambian cuántas páginas hay: la ventana rehace sus miniaturas
 
 

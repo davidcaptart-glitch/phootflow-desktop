@@ -58,7 +58,34 @@ def run(view, tool: str, **params) -> dict:
     return {k: v for k, v in out.items() if k not in _INTERNAL}
 
 
+def _open(view, doc: dict) -> dict:
+    """Abre en la ventana un documento nuevo; el de antes se guarda primero y no cambia."""
+    import flow_store as FS
+    if view.doc and view.hist and view.hist.dirty():
+        view.save_now()
+    view.load_doc(doc, FS.doc_path(view.cfg_dir, doc["id"]))
+    view.save_now()
+    return C.doc_info(view.doc, -1)
+
+
+def new(view, **params) -> dict:
+    """flow.doc.new en la ventana: el documento de `flow_ai_core.new_document`, abierto."""
+    return {"document": _open(view, C.new_document(view_ctx(view), **params))}
+
+
+def make(view, tool: str, **params) -> dict:
+    """Las que dan un documento nuevo a partir del abierto (combinar datos): el abierto no cambia."""
+    if not view.doc:
+        raise ToolError("No hay ningún documento de Flow abierto: crea uno con flow.doc.new.")
+    out = dict(C.NEW[tool](view.doc, view_ctx(view), **params))
+    out["document"] = _open(view, out["document"])
+    return out
+
+
 def handlers(view) -> dict:
     """id de acción → función con los parámetros de su esquema (`actions.bind.call` los pasa con nombre). Entran en
     `flow_actions.handlers`, con las demás acciones de Flow."""
-    return {tid: (lambda tid=tid, **p: run(view, tid, **p)) for tid in C.TOOLS}
+    out = {tid: (lambda tid=tid, **p: run(view, tid, **p)) for tid in C.TOOLS}
+    out.update({tid: (lambda tid=tid, **p: make(view, tid, **p)) for tid in C.NEW})
+    out["flow.doc.new"] = lambda **p: new(view, **p)
+    return out

@@ -81,7 +81,11 @@ def build(doc: dict, i: int, x: float | None = None, y: float | None = None, w: 
     def text(k, s, sid, **kw):
         el = FM.add_text(doc, k, s, "body")
         FT.set_para_style(doc, el, sid)
+        # negrita y alineación como cambios sobre el estilo (al aplicar los estilos se conservan)
+        el["over"] = {kk: kw.pop(kk) for kk in list(kw) if kk in FT.PARA_KEYS}
         el.update(toc=True, **kw)
+        FT._fmt_of(el).update(el["over"])
+        el["h"] = G.text_height(el)                 # su alto de verdad: el de antes de tener estilo sobraba
         return el
 
     cur, cy = i, y
