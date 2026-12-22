@@ -1627,6 +1627,7 @@ class EditsView(QWidget):
         self.txt_pos = self._pos_combo()
         for x in (self.txt, self.txt_font, self.txt_size):
             lay.addWidget(x)
+        __import__("edits_text_ui").build(self, lay)   # texto con formato (de Graphics) y curvado (de VECTOR)
         lay.addLayout(crow)
         lay.addWidget(self.txt_pos)
         lay.addWidget(self._label("Con Mover (V) arrastras el texto. El tamaño es % del alto de la foto."))
@@ -2956,6 +2957,7 @@ class EditsView(QWidget):
             self.bg_blur.setVisible(lay.get("mode") == "blur")
             self.bg_color.setVisible(lay.get("mode") == "color")
         elif kind == "text":
+            __import__("edits_text_ui").show(self, lay)
             if self.txt.toPlainText() != lay.get("text", ""):
                 self.txt.blockSignals(True)
                 self.txt.setPlainText(lay.get("text", ""))

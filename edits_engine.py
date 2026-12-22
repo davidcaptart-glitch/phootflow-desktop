@@ -1495,6 +1495,10 @@ def text_rgba(shape, lay: dict) -> tuple[np.ndarray, tuple] | None:
     text = str(lay.get("text", "")).strip("\n")
     if not text.strip():
         return None
+    if lay.get("runs") or (lay.get("on_path") or {}).get("bend"):   # con formato o en trazado (D4, edits_text)
+        import edits_text as ET
+        if ET.wants(lay):
+            return ET.text_rgba(shape, lay)
     H, W = shape[:2]
     px = max(6, int(round(float(lay.get("size", 3.0)) / 100.0 * H)))
     font = _font(lay.get("font", "Arial"), px)

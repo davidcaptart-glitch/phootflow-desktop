@@ -534,6 +534,11 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   `%APPDATA%\PhootFlow\edits_capas\<id>.json`; «Aplicar ajustes guardados…» a esta foto o a las elegidas en la tira
   (`apply_to_photos`: una segunda vez sustituye, `_preset`). Acciones `edits.layer.smart_update`/`save_preset`/
   `apply_preset`/`apply_preset_photos`.
+  Texto con formato y en arco (D4, `edits_text.py` + `edits_text_ui.py`, `tests/test_edits_text.py`): la capa `text`
+  admite `runs` (los tramos de Graphics: negrita, cursiva, subrayado, tachado, color, tamaño; maquetado con
+  `G._text_layout`, editor `graphics_richtext_ui.RichTextBox` + `selection_bar` en Propiedades) y `align`, y
+  `on_path` = {bend −100..100, flip}: «Curvar» escribe el texto en un arco (±100 = círculo) con `vector_textpath`
+  (`arc_sub`; en arco no hay formato por tramos, como en VECTOR). Las capas sin eso se pintan con Pillow como siempre.
   Muchas capas de imagen (D9, `python tools/bench_edits.py`): la imagen de cada capa se guarda una vez como RGBA
   uint8 ≤ `SRC_MAX` (`_cutout_arr`; JPEG por OpenCV ya reducido, `_read_jpeg`) en una caché por memoria
   (`CUT_CACHE_MB`) y el trozo escalado en otra (`_PATCH_CACHE`); escalar y girar premultiplicado con OpenCV
