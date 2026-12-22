@@ -41,10 +41,12 @@ import ui as UI
 from entity_hub import hub as H
 from library import catalog as C
 from library import link as LK
+import library_models3d_ui as MU
 from library import sessions as LS
 from library import schema as S
 
-PAGES = (("entities", "Entidades", "group"), ("explore", "Explorar", "search"), ("pending", "Por decidir", "review"))
+PAGES = (("entities", "Entidades", "group"), ("explore", "Explorar", "search"), ("pending", "Por decidir", "review"),
+         ("models", "3D", "layers"))
 THUMB = 132
 THUMB_CACHE = 1500                   # miniaturas en memoria (≈100 MB); las demás se vuelven a leer al verse
 THUMB_EXT = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".gif", ".tif", ".tiff"}
@@ -283,7 +285,7 @@ class AssetGrid(QListWidget):
                 it.setIcon(QIcon(pm))
             self.addItem(it)
             self._items[r["id"]] = it
-            self._paths[r["id"]] = r["path"]
+            self._paths[r["id"]] = MU.thumb_source(self.win.cfg, r)
         self.setUpdatesEnabled(True)
         self._kick.start()
 
@@ -560,6 +562,9 @@ class AssetPanel(QScrollArea):
         self.privacy = _label("", "warn", True)
         self.v.addWidget(self.link)
         self.v.addWidget(self.privacy)
+        self.model3d = MU.ModelSection(self)          # «MODELO 3D» y su licencia (solo en los modelos)
+        self.model3d.hide()
+        self.v.addWidget(self.model3d)
         # ---- entidades
         self.v.addWidget(_rule())
         head = QHBoxLayout()
@@ -709,6 +714,7 @@ class AssetPanel(QScrollArea):
             _clear(self.ent_flow)
             _clear(self.who)
             self._fill_usage({})
+            self.model3d.show_asset(None)
             self.sug_box.hide()
             for w in (self.who_rule, self.who_head, self.rev_rule, self.rev_head, self.rev_state, self.rev_last,
                       self.b_approve, self.b_changes):
@@ -724,7 +730,7 @@ class AssetPanel(QScrollArea):
             self.preview.setPixmap(pm.scaled(254, 150, Qt.KeepAspectRatio, Qt.SmoothTransformation))
         else:
             self.preview.setPixmap(self.win.type_icon(a["type"]).pixmap(56, 56))
-            self.win.loader.want(a["id"], a["path"])
+            self.win.loader.want(a["id"], MU.thumb_source(self.win.cfg, a))
         bits = [sch.asset_label(a["type"])]
         if self.ref:
             areas = self.win.hub.areas_of_asset(self.ref, a["id"])
@@ -745,6 +751,7 @@ class AssetPanel(QScrollArea):
         pv = card["privacy"]
         self.privacy.setText("No se puede publicar: " + " ".join(pv["reasons"]) if pv["blocked"] else "")
         self.privacy.setVisible(pv["blocked"])
+        self.model3d.show_asset(a)
         # entidades, como chips que llevan a su ficha
         _clear(self.ent_flow)
         seen = set()
@@ -2037,6 +2044,9 @@ class LibraryScreen(QWidget):
         self.center.addWidget(self.board)
         self.center.addWidget(self._build_explore())
         self.center.addWidget(self._build_pending())
+        import library_models3d_ui as MU             # «Mis modelos 3D» (D-244): página y ficha propias
+        self.models_page = MU.ModelsPage(self)
+        self.center.addWidget(self.models_page)
         root.addWidget(self.center, 1)
         root.addWidget(self.panel)
         self.go("entities")
@@ -2133,10 +2143,10 @@ class LibraryScreen(QWidget):
             return
         self._shut = self._closed = True
         self._debounce.stop()
-        threads = [self.loader, self._content, self._refresher, self._restore]
+        threads = [self.loader, self._content, self._refresher, self._restore, self.models_page.thread]
         threads = [t for t in threads if t is not None and t.isRunning()]
         self.loader.stop(0)
-        for t in (self._content, self._restore):
+        for t in (self._content, self._restore, self.models_page.thread):
             if t is not None:
                 t.stop()
         if threads:
@@ -2208,7 +2218,7 @@ class LibraryScreen(QWidget):
         row.setSpacing(2)
         self.seg = QButtonGroup(self)
         self.nav_btn: dict[str, QPushButton] = {}
-        for key, name, _ic in PAGES:
+        for key, name, _ic in PAGES[:3]:
             b = QPushButton(name)
             b.setObjectName("seg")
             b.setCheckable(True)
@@ -2217,6 +2227,18 @@ class LibraryScreen(QWidget):
             row.addWidget(b, 1)
             self.nav_btn[key] = b
         v.addWidget(bar)
+        bar3d = QFrame()                             # cuarta página en su propia barra: con cuatro no caben los nombres
+        bar3d.setObjectName("segBar")
+        r3d = QHBoxLayout(bar3d)
+        r3d.setContentsMargins(2, 2, 2, 2)
+        b3d = QPushButton("Mis modelos 3D")
+        b3d.setObjectName("seg")
+        b3d.setIcon(IC.icon("layers", 16))
+        b3d.setCheckable(True)
+        b3d.clicked.connect(lambda _=False: self.go("models"))
+        r3d.addWidget(b3d)
+        v.addWidget(bar3d)
+        self.nav_btn["models"] = b3d
         srow = QHBoxLayout()
         self.eq = QLineEdit()
         self.eq.setPlaceholderText("Buscar entidad…")
@@ -2259,14 +2281,18 @@ class LibraryScreen(QWidget):
 
     def go(self, page: str) -> None:
         self.page = page
-        self.nav_btn[page].setChecked(True)
+        self.seg.setExclusive(page != "models")
+        for k, b in self.nav_btn.items():
+            b.setChecked(k == page)
+        self.seg.setExclusive(True)
         self.center.setCurrentIndex([k for k, _, _ in PAGES].index(page))
         if page == "entities":
             self.tree.fill(self.board.ref)
             self.panel.set_context(self.board.ref)
         else:
             self.panel.set_context(None)
-        {"entities": self.refresh_board, "explore": self.refresh_results, "pending": self.refresh_pending}[page]()
+        {"entities": self.refresh_board, "explore": self.refresh_results, "pending": self.refresh_pending,
+         "models": self.models_page.scan}[page]()
         self.refresh_stats()
         self._title()
 
