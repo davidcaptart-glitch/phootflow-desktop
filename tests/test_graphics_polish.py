@@ -25,8 +25,11 @@ class Repaso(unittest.TestCase):
         cls.tmp.cleanup()
 
     def test_canvas_corner_and_anchor(self):
+        """La esquina entre las dos barras la pone transparente el tema (theme.QSS, para todos los módulos)."""
+        import theme
         c = self.v.canvas
-        self.assertIsNotNone(c.cornerWidget())
+        self.assertIn("QAbstractScrollArea::corner", theme.QSS)
+        self.assertIsNone(c.cornerWidget())
         self.assertEqual(c.resizeAnchor(), QGraphicsView.AnchorViewCenter)
 
     def test_brand_fonts_unset_show_nothing(self):

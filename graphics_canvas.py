@@ -573,9 +573,6 @@ class Canvas(QGraphicsView):
         self.setResizeAnchor(QGraphicsView.AnchorViewCenter)   # abrir o plegar un panel no saca la página de la vista
         self.setAcceptDrops(True)
         self.setFrameShape(QFrame.NoFrame)
-        corner = QWidget(self)                        # sin él, el cruce de las dos barras salía en blanco
-        corner.setObjectName("canvasCorner")
-        self.setCornerWidget(corner)
         self.setMouseTracking(True)
         self.tool = "select"
         self.hover = None
