@@ -1,0 +1,218 @@
+"""Cámaras y reparto del visor común (sin Qt): «Solo 3D» y «Cuatro vistas», como Rhino.
+
+- `ViewCamera`: la cámara orbital de siempre más proyección ortográfica, desplazar, acercar hacia el cursor y un plano
+  cercano que vale para un anillo y para un camión. `VIEWS` son las vistas con nombre.
+- `ViewLayout`: qué se ve en cada hueco, los tamaños (dos divisores), cuál está activa y ampliar una con doble clic.
+  Solo hace cuentas: la ventana y el pintor le preguntan. `to_dict`/`from_dict` para guardarlo.
+"""
+from __future__ import annotations
+
+import math
+
+import numpy as np
+
+from render3d.camera import Camera, look_at, ortho, perspective
+
+# nombre → (rótulo, yaw, pitch, ortográfica). Y arriba; «alzado» mira el frente (+Z)
+VIEWS = {
+    "persp": ("3D", 35.0, 22.0, False),
+    "top": ("Planta", 0.0, 90.0, True),
+    "bottom": ("Planta inferior", 0.0, -90.0, True),
+    "front": ("Alzado", 0.0, 0.0, True),
+    "back": ("Alzado posterior", 180.0, 0.0, True),
+    "right": ("Perfil derecho", 90.0, 0.0, True),
+    "left": ("Perfil izquierdo", -90.0, 0.0, True),
+}
+QUAD = ("top", "persp", "front", "right")            # arriba izquierda, arriba derecha, abajo izquierda, abajo derecha
+GAP = 2                                               # px del divisor
+GRAB = 5                                              # px a cada lado que lo agarran
+MIN_RATIO = 0.12
+
+
+class ViewCamera(Camera):
+    def __init__(self, view: str = "persp"):
+        super().__init__()
+        self.ortho = False
+        self.set_view(view)
+
+    def set_view(self, name: str) -> None:
+        self.view = name if isinstance(name, str) and name in VIEWS else "persp"
+        _label, self.yaw, self.pitch, self.ortho = VIEWS[self.view]
+
+    @property
+    def half(self) -> float:
+        """Medio alto de lo que se ve a la distancia del objetivo (mm): igual en perspectiva y en ortográfica."""
+        return self.dist * math.tan(math.radians(self.fov) / 2)
+
+    def axes(self) -> np.ndarray:
+        """Filas: derecha, arriba y hacia atrás de la vista."""
+        return look_at(self.eye(), self.target)[:3, :3]
+
+    def eye(self) -> np.ndarray:
+        if abs(self.pitch) >= 89.999:                 # justo en la vertical, sin restos del coseno
+            return self.target + np.array([0.0, math.copysign(self.dist, self.pitch), 0.0])
+        return super().eye()
+
+    def fit(self, bbox, aspect: float = 1.0) -> None:
+        """Encuadra la caja con un margen, también si la vista es más alta que ancha."""
+        lo, hi = (np.asarray(v, float) for v in bbox)
+        self.target = (lo + hi) / 2
+        self.radius = max(float(np.linalg.norm(hi - lo) / 2), 1e-3)
+        t = math.tan(math.radians(self.fov) / 2)
+        corners = np.array([[x, y, z] for x in (lo[0], hi[0]) for y in (lo[1], hi[1]) for z in (lo[2], hi[2])])
+        self.dist = self.radius * 4
+        q = (corners - self.target) @ self.axes().T
+        depth = 0.0 if self.ortho else q[:, 2]
+        need = np.maximum(np.abs(q[:, 1]), np.abs(q[:, 0]) / max(aspect, 0.05)) * 1.12 / t + depth
+        self.dist = max(float(np.max(need)), self.radius * 0.05, 1e-3)
+
+    def matrices(self, aspect: float):
+        view = look_at(self.eye(), self.target)
+        far = self.dist + self.radius * 6
+        if self.ortho:
+            h = self.half
+            return ortho(-h * aspect, h * aspect, -h, h, self.dist - self.radius * 6, far), view
+        near = max(self.dist - self.radius * 3, self.dist * 0.01)
+        return perspective(self.fov, aspect, near, far), view
+
+    def orbit(self, dx: float, dy: float) -> None:
+        """Girar arrastrando (px). Una vista de planta o alzado que se gira pasa a ser 3D."""
+        self.yaw -= dx * 0.4
+        self.pitch = max(-89.9, min(89.9, self.pitch + dy * 0.3))
+        if self.view != "persp":
+            self.view, self.ortho = "persp", False
+
+    def pan(self, dx: float, dy: float, height: int) -> None:
+        k = 2 * self.half / max(height, 1)
+        right, up, _ = self.axes()
+        self.target = self.target - right * dx * k + up * dy * k
+
+    def zoom(self, k: float, x: float | None = None, y: float | None = None, w: int = 1, h: int = 1) -> None:
+        """k < 1 acerca. Con el cursor (x, y), lo que hay debajo no se mueve."""
+        new = max(self.radius * 1e-3, min(self.radius * 50, self.dist * k))
+        k = new / self.dist
+        if x is not None and y is not None:
+            right, up, _ = self.axes()
+            m = 2 * self.half / max(h, 1)
+            self.target = self.target + (right * (x - w / 2) - up * (y - h / 2)) * m * (1 - k)
+        self.dist = new
+
+    def mm_per_px(self, height: int) -> float:
+        return 2 * self.half / max(height, 1)
+
+    def state(self) -> dict:
+        return {"view": self.view, "target": [float(v) for v in self.target], "yaw": self.yaw, "pitch": self.pitch,
+                "dist": self.dist, "fov": self.fov, "radius": self.radius, "ortho": self.ortho}
+
+    def restore(self, d) -> None:
+        if not isinstance(d, dict):
+            return
+        self.set_view(d.get("view"))
+
+        def num(k, lo, hi, cur):
+            v = d.get(k)
+            return float(v) if isinstance(v, (int, float)) and math.isfinite(v) and lo <= v <= hi else cur
+        self.yaw, self.pitch = num("yaw", -1e6, 1e6, self.yaw), num("pitch", -90, 90, self.pitch)
+        self.radius, self.dist = num("radius", 1e-3, 1e9, self.radius), num("dist", 1e-6, 1e10, self.dist)
+        self.fov = num("fov", 1, 150, self.fov)
+        self.ortho = bool(d.get("ortho", self.ortho))
+        t = d.get("target")
+        if isinstance(t, (list, tuple)) and len(t) == 3 and all(isinstance(v, (int, float)) and math.isfinite(v) for v in t):
+            self.target = np.array(t, float)
+
+
+class ViewLayout:
+    """Huecos en píxeles con el origen arriba a la izquierda. `cams` siempre tiene cuatro; «Solo 3D» enseña una."""
+
+    def __init__(self):
+        self.mode = "single"                          # single | quad
+        self.cams = [ViewCamera(v) for v in QUAD]
+        self.active = 1
+        self.big: int | None = None                   # una de las cuatro, ampliada
+        self.rx, self.ry = 0.5, 0.5
+
+    def set_mode(self, mode: str) -> None:
+        self.mode, self.big = ("quad" if mode == "quad" else "single"), None
+        if self.mode == "single":
+            self.active = 1
+
+    def shown(self) -> list[int]:
+        if self.mode == "single":
+            return [1]
+        return [self.big] if self.big is not None else [0, 1, 2, 3]
+
+    def rects(self, w: int, h: int) -> dict[int, tuple[int, int, int, int]]:
+        """{hueco: (x, y, ancho, alto)} de lo que se ve."""
+        s = self.shown()
+        if len(s) == 1:
+            return {s[0]: (0, 0, max(1, w), max(1, h))}
+        x, y = round((w - GAP) * self.rx), round((h - GAP) * self.ry)
+        x2, y2 = x + GAP, y + GAP
+        return {0: (0, 0, max(1, x), max(1, y)), 1: (x2, 0, max(1, w - x2), max(1, y)),
+                2: (0, y2, max(1, x), max(1, h - y2)), 3: (x2, y2, max(1, w - x2), max(1, h - y2))}
+
+    def at(self, x: float, y: float, w: int, h: int) -> int | None:
+        for i, (a, b, c, d) in self.rects(w, h).items():
+            if a <= x < a + c and b <= y < b + d:
+                return i
+        return None
+
+    def splitter(self, x: float, y: float, w: int, h: int) -> str:
+        """"" | "x" | "y" | "xy": el divisor que hay bajo el cursor."""
+        if len(self.shown()) == 1:
+            return ""
+        cx, cy = (w - GAP) * self.rx + GAP / 2, (h - GAP) * self.ry + GAP / 2
+        return ("x" if abs(x - cx) <= GRAB else "") + ("y" if abs(y - cy) <= GRAB else "")
+
+    def drag(self, which: str, x: float, y: float, w: int, h: int) -> None:
+        def r(v, n):
+            return max(MIN_RATIO, min(1 - MIN_RATIO, v / max(n, 1)))
+        if "x" in which:
+            self.rx = r(x, w)
+        if "y" in which:
+            self.ry = r(y, h)
+
+    def toggle_big(self, i: int) -> None:
+        """Doble clic en una de las cuatro: ampliarla, o volver a las cuatro."""
+        if self.mode == "quad" and 0 <= i < 4:
+            self.big = None if self.big is not None else i
+            self.active = i
+
+    def fit(self, bbox, w: int, h: int, only: int | None = None) -> None:
+        """Encuadra todas (o una). Las que no se ven, con el hueco que tendrían."""
+        rects = self.rects(w, h)
+        for i, c in enumerate(self.cams):
+            if only is None or i == only:
+                r = rects.get(i) or (0, 0, w, h)
+                c.fit(bbox, r[2] / max(r[3], 1))
+
+    def ray(self, x: float, y: float, w: int, h: int):
+        """(hueco, origen, dirección) bajo el cursor, o None si cae en un divisor."""
+        i = self.at(x, y, w, h)
+        if i is None:
+            return None
+        a, b, c, d = self.rects(w, h)[i]
+        o, v = self.cams[i].ray(x - a, y - b, c, d)
+        return i, o, v
+
+    def to_dict(self) -> dict:
+        return {"mode": self.mode, "active": self.active, "big": self.big, "ratios": [self.rx, self.ry],
+                "cams": [c.state() for c in self.cams]}
+
+    @classmethod
+    def from_dict(cls, d) -> "ViewLayout":
+        lay = cls()
+        if not isinstance(d, dict):
+            return lay
+        lay.set_mode(d.get("mode"))
+        if lay.mode == "quad":
+            if d.get("active") in (0, 1, 2, 3):
+                lay.active = d["active"]
+            if d.get("big") in (0, 1, 2, 3):
+                lay.big = lay.active = d["big"]
+        r = d.get("ratios")
+        if isinstance(r, (list, tuple)) and len(r) == 2 and all(isinstance(v, (int, float)) and math.isfinite(v) for v in r):
+            lay.drag("xy", r[0], r[1], 1, 1)
+        for c, s in zip(lay.cams, d.get("cams") or []):
+            c.restore(s)
+        return lay

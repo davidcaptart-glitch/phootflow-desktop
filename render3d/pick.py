@@ -8,6 +8,28 @@ from __future__ import annotations
 import numpy as np
 
 
+def ray_hit(pos, tri, o: np.ndarray, dvec: np.ndarray) -> tuple[int, float, float, float] | None:
+    """(triángulo, u, v, distancia) del primer impacto del rayo con una malla, o None. `dvec` marca la unidad."""
+    if len(tri) == 0:
+        return None
+    v0, v1, v2 = pos[tri[:, 0]], pos[tri[:, 1]], pos[tri[:, 2]]
+    e1, e2 = v1 - v0, v2 - v0
+    h = np.cross(dvec, e2)
+    a = np.sum(e1 * h, axis=1)
+    ok = np.abs(a) > 1e-9
+    f = np.where(ok, 1.0 / np.where(ok, a, 1.0), 0.0)
+    s = o - v0
+    u = f * np.sum(s * h, axis=1)
+    q = np.cross(s, e1)
+    v = f * np.sum(dvec * q, axis=1)
+    dist = f * np.sum(e2 * q, axis=1)
+    hit = ok & (u >= 0) & (v >= 0) & (u + v <= 1) & (dist > 1e-6)
+    if not np.any(hit):
+        return None
+    i = int(np.argmin(np.where(hit, dist, np.inf)))
+    return i, float(u[i]), float(v[i]), float(dist[i])
+
+
 def pick(mesh: dict, origin, direction, skip=None) -> tuple[str, np.ndarray, float] | None:
     """(pieza, punto `uv` del impacto, distancia) del primer impacto, o None. `skip`: piezas que no cuentan
     (ocultas, por ejemplo)."""
@@ -21,27 +43,43 @@ def pick(mesh: dict, origin, direction, skip=None) -> tuple[str, np.ndarray, flo
     for pid, pc in mesh["pieces"].items():
         if skip and pid in skip:
             continue
-        P3, t = pc["pos"], pc["tri"]
-        if len(t) == 0:
-            continue
-        v0, v1, v2 = P3[t[:, 0]], P3[t[:, 1]], P3[t[:, 2]]
-        e1, e2 = v1 - v0, v2 - v0
-        h = np.cross(dvec, e2)
-        a = np.sum(e1 * h, axis=1)
-        ok = np.abs(a) > 1e-9
-        f = np.where(ok, 1.0 / np.where(ok, a, 1.0), 0.0)
-        s = o - v0
-        u = f * np.sum(s * h, axis=1)
-        q = np.cross(s, e1)
-        v = f * np.sum(dvec * q, axis=1)
-        dist = f * np.sum(e2 * q, axis=1)
-        hit = ok & (u >= 0) & (v >= 0) & (u + v <= 1) & (dist > 1e-6)
-        if not np.any(hit):
-            continue
-        i = int(np.argmin(np.where(hit, dist, np.inf)))
-        if best is None or dist[i] < best[2]:
+        t = pc["tri"]
+        hit = ray_hit(pc["pos"], t, o, dvec)
+        if hit and (best is None or hit[3] < best[2]):
+            i, u, v, dist = hit
             uv = pc["uv"]
-            w0 = 1 - u[i] - v[i]
-            pt = w0 * uv[t[i, 0]] + u[i] * uv[t[i, 1]] + v[i] * uv[t[i, 2]]
-            best = (pid, pt, float(dist[i]))
+            best = (pid, (1 - u - v) * uv[t[i, 0]] + u * uv[t[i, 1]] + v * uv[t[i, 2]], dist)
+    return best
+
+
+def pick_scene(sc: dict, origin, direction, hidden=()) -> dict | None:
+    """Primer objeto de una escena (`render3d.scene`) que toca el rayo: {"node", "prim", "tri", "point", "normal",
+    "uv", "dist"} en el mundo, o None."""
+    from render3d import scene as SC
+    o, d = np.asarray(origin, float), np.asarray(direction, float)
+    n = np.linalg.norm(d)
+    if n < 1e-12:
+        return None
+    d, best, wm = d / n, None, SC.world_matrices(sc)
+    for nd in SC.visible_nodes(sc, hidden):
+        me = sc["meshes"].get(nd["mesh"])
+        if me is None:
+            continue
+        m = wm[nd["id"]]
+        if abs(np.linalg.det(m[:3, :3])) < 1e-15:
+            continue
+        inv = np.linalg.inv(m)
+        lo, ld = inv[:3, :3] @ o + inv[:3, 3], inv[:3, :3] @ d
+        size = float(np.linalg.norm(ld))              # se busca con dirección unitaria: el margen es el de siempre
+        for k, p in enumerate(me["prims"]):
+            hit = ray_hit(p["pos"], p["tri"], lo, ld / size)
+            if hit and (best is None or hit[3] / size < best["dist"]):
+                i, u, v, dist = hit
+                t = p["tri"][i]
+                w = np.array([1 - u - v, u, v])
+                a, b, c = (m[:3, :3] @ p["pos"][j] for j in t)
+                nr = np.cross(b - a, c - a)
+                nr /= max(np.linalg.norm(nr), 1e-30)
+                best = {"node": nd["id"], "prim": k, "tri": i, "dist": dist / size, "uv": w @ p["uv"][t],
+                        "point": o + d * dist / size, "normal": -nr if nr @ d > 0 else nr}
     return best

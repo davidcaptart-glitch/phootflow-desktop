@@ -25,28 +25,14 @@ from PySide6.QtGui import QColor, QImage, QVector3D, QVector4D
 from PySide6.QtOpenGLWidgets import QOpenGLWidget
 
 from render3d import gl as RG
+from render3d import glsl as SL
 from render3d.camera import Camera, look_at, ortho
+from render3d.glsl import ENVIRONMENTS
 from render3d.pick import pick as pick_mesh
 
 SHADINGS = ("paint", "vinyl", "chrome", "glass", "rubber", "plastic")
 SHADE_ID = {"paint": 0, "vinyl": 0, "chrome": 1, "glass": 2, "rubber": 3, "plastic": 4}
 FINISHES = {"gloss": ("Brillo", 0.06), "satin": ("Satinado", 0.32), "matte": ("Mate", 0.72)}
-
-# entorno: cielo arriba, horizonte, suelo; softboxes = (dirección, tamaño angular en coseno, intensidad)
-ENVIRONMENTS = {
-    "studio": {"name": "Estudio", "top": (0.30, 0.31, 0.33), "horizon": (0.55, 0.56, 0.58), "ground": (0.07, 0.07, 0.075),
-               "bg": "#2B2D31", "floor": "#3A3C41",
-               "boxes": [((0.0, 1.0, 0.0), 0.93, 1.6), ((0.85, 0.45, 0.25), 0.965, 1.5), ((-0.8, 0.4, -0.3), 0.965, 1.1)],
-               "key": (0.45, 0.85, 0.3), "key_i": 1.15, "amb": 0.55},
-    "outdoor": {"name": "Exterior", "top": (0.32, 0.47, 0.72), "horizon": (0.78, 0.82, 0.86), "ground": (0.24, 0.23, 0.21),
-                "bg": "#9DB2C8", "floor": "#8A8883",
-                "boxes": [((0.35, 0.8, 0.45), 0.997, 9.0)],
-                "key": (0.35, 0.8, 0.45), "key_i": 1.35, "amb": 0.7},
-    "showroom": {"name": "Exposición", "top": (0.85, 0.85, 0.84), "horizon": (0.93, 0.93, 0.92), "ground": (0.55, 0.55, 0.54),
-                 "bg": "#E7E7E4", "floor": "#D9D9D6",
-                 "boxes": [((0.0, 1.0, 0.0), 0.9, 2.0), ((0.0, 0.3, 1.0), 0.95, 1.4), ((0.0, 0.3, -1.0), 0.95, 1.4)],
-                 "key": (0.2, 0.9, 0.35), "key_i": 1.0, "amb": 0.85},
-}
 
 VERT = """
 #version 330 core
@@ -85,10 +71,7 @@ uniform sampler2D uMat;
 uniform int uFaceOn;
 uniform int uArtOn, uMatOn;
 uniform vec4 uRect;         // x0, y0, x1, y1 (mm de la cara); fila 0 = y1
-uniform vec3 uEnvTop, uEnvHor, uEnvGround;
-uniform vec4 uBox0, uBox1, uBox2;    // xyz dirección, w = coseno del tamaño (0 = apagada)
-uniform vec3 uBoxI;
-uniform vec3 uKey;
+""" + SL.ENV_UNIFORMS + """uniform vec3 uKey;
 uniform float uKeyI, uAmb;
 uniform sampler2D uShadow;
 uniform int uUseShadow;
@@ -99,9 +82,7 @@ uniform vec4 uFloorE;       // centro x, z y semiejes de la sombra de contacto
 uniform float uFloorR;
 uniform vec2 uFloorCenter;
 
-vec3 toLin(vec3 c) { return pow(c, vec3(2.2)); }
-float unpackD(vec4 c) { return dot(c, vec4(1.0, 1.0 / 255.0, 1.0 / 65025.0, 1.0 / 16581375.0)); }
-float shadowF(vec3 N, vec3 L) {
+""" + SL.COMMON + """float shadowF(vec3 N, vec3 L) {
     if (uUseShadow == 0) return 1.0;
     vec3 p = vLP.xyz / vLP.w * 0.5 + 0.5;
     if (p.z > 1.0 || p.x < 0.0 || p.x > 1.0 || p.y < 0.0 || p.y > 1.0) return 1.0;
@@ -114,29 +95,7 @@ float shadowF(vec3 N, vec3 L) {
         }
     return s / 25.0;
 }
-float box(vec3 R, vec4 b, float soft) {
-    if (b.w <= 0.0) return 0.0;
-    float c = dot(R, normalize(b.xyz));
-    return smoothstep(b.w - soft, b.w + (1.0 - b.w) * 0.25, c);
-}
-// entorno de estudio: `rough` lo difumina (los bordes de las softboxes se ensanchan y el degradado se aplana)
-vec3 env(vec3 R, float rough) {
-    float y = R.y;
-    vec3 sky = mix(uEnvHor, uEnvTop, smoothstep(0.0, 0.75, y));
-    vec3 c = mix(uEnvGround, sky, smoothstep(-0.06 - rough * 0.4, 0.02 + rough * 0.3, y));
-    float soft = 0.01 + rough * 0.5;
-    vec3 boxes = uBoxI.x * box(R, uBox0, soft) * vec3(1.0) + uBoxI.y * box(R, uBox1, soft) * vec3(1.0)
-               + uBoxI.z * box(R, uBox2, soft) * vec3(1.0);
-    c += boxes * (1.0 - rough * 0.75);
-    vec3 avg = (uEnvTop + uEnvHor + uEnvGround) / 3.0 + 0.15 * (uBoxI.x + uBoxI.y + uBoxI.z) / 3.0;
-    return mix(c, avg, rough * rough * 0.6);
-}
-vec3 tone(vec3 c) {
-    c *= 1.15;
-    c = clamp((c * (2.51 * c + 0.03)) / (c * (2.43 * c + 0.59) + 0.14), 0.0, 1.0);
-    return pow(c, vec3(1.0 / 2.2));
-}
-void main() {
+""" + SL.ENV + """void main() {
     vec3 L = normalize(uKey);
     if (uMode == 10) {                                  // suelo: sombra del mapa + sombra de contacto
         float sh = shadowF(vec3(0.0, 1.0, 0.0), L);
@@ -381,14 +340,7 @@ class SurfaceRenderer:
         p.setUniformValue("uVP", RG.qmat(proj @ view))
         p.setUniformValue("uLVP", RG.qmat(lvp))
         p.setUniformValue("uEye", QVector3D(*map(float, cam.eye())))
-        p.setUniformValue("uEnvTop", QVector3D(*e["top"]))
-        p.setUniformValue("uEnvHor", QVector3D(*e["horizon"]))
-        p.setUniformValue("uEnvGround", QVector3D(*e["ground"]))
-        boxes = list(e["boxes"]) + [((0, 1, 0), 0.0, 0.0)] * 3
-        for k in range(3):
-            d, cs, _i = boxes[k]
-            p.setUniformValue(f"uBox{k}", QVector4D(float(d[0]), float(d[1]), float(d[2]), float(cs)))
-        p.setUniformValue("uBoxI", QVector3D(*[float(b[2]) for b in boxes[:3]]))
+        SL.set_env(p, e)
         p.setUniformValue("uKey", QVector3D(*map(float, key)))
         p.setUniformValue1f("uKeyI", float(e["key_i"]))
         p.setUniformValue1f("uAmb", float(e["amb"]))
@@ -401,7 +353,7 @@ class SurfaceRenderer:
         p.setUniformValue1i("uArt", 2)
         p.setUniformValue1i("uMat", 3)
         f.glEnable(RG.GL_BLEND)
-        f.glBlendFunc(RG.GL_SRC_ALPHA, RG.GL_ONE_MINUS_SRC_ALPHA)
+        f.glBlendFuncSeparate(RG.GL_SRC_ALPHA, RG.GL_ONE_MINUS_SRC_ALPHA, 1, RG.GL_ONE_MINUS_SRC_ALPHA)   # el lienzo, opaco
         if self.opts.get("floor", True) and self.floor:
             lo, hi = self.bbox
             p.setUniformValue1i("uMode", 10)

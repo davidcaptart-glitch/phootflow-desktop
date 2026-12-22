@@ -1,0 +1,662 @@
+"""Pintor de escenas (`render3d.scene`) sobre OpenGL 3.3: materiales PBR metal/rugosidad, luces y aristas. Es la vista
+de trabajo de RENDER, FORMS y SCULPT; la imagen final de calidad la hará otro motor.
+
+- **Material**: GGX + Schlick, difuso de Lambert, barniz como segundo lóbulo, emisión, mapas base/orm/normal/oclusión/
+  emisión. La transmisión se enseña como cristal transparente (sin refracción): se dibuja al final, de atrás adelante.
+- **Luces**: hasta `MAX_LIGHTS` de la escena (sol en lux; punto, foco y área en candelas; el área, como un punto que
+  suaviza el brillo según su tamaño) más el entorno de estudio (`render3d.glsl`). Sin luces encendidas, la principal
+  del entorno. Una sola proyecta sombra: la primera que la tenga activada.
+- **Modos** (`MODES`): `shaded`, `clay` (todo gris mate: solo la forma), `hidden` (plano, con sus aristas) y `wire`.
+- Un mismo dibujo pinta varias vistas (`draw(panes)`), cada una con su cámara y su modo, con la sombra hecha una vez.
+
+La geometría se sube una vez por primitiva y mover un objeto solo cambia su matriz. Todo en el hilo principal.
+"""
+from __future__ import annotations
+
+import math
+
+import numpy as np
+from PySide6.QtCore import QSize
+from PySide6.QtGui import QColor, QImage, QImageReader, QVector3D, QVector4D
+from PySide6.QtOpenGL import QOpenGLBuffer, QOpenGLTexture, QOpenGLVertexArrayObject
+
+from render3d import edges as ED
+from render3d import gl as RG
+from render3d import glsl as SL
+from render3d import scene as SC
+from render3d import uv as UV
+from render3d.camera import look_at, ortho, perspective
+from render3d.glb import srgb_to_linear
+from render3d.views import ViewCamera
+
+MAX_LIGHTS = 8
+MAX_TEX = 4096
+MODES = {"shaded": "Material", "clay": "Arcilla", "hidden": "Líneas ocultas", "wire": "Alambre"}
+GL_LINES, GL_SCISSOR_TEST, GL_POLYGON_OFFSET_FILL = 0x0001, 0x0C11, 0x8037
+MAP_UNIT = {"base": 0, "orm": 1, "normal": 2, "occlusion": 3, "emissive": 4}
+SHADOW_UNIT = 5
+SELECT = "#EB0573"                # el magenta de la interfaz
+OPTS = {"env": "studio", "bg": "", "shadows": True, "grid": True, "edges": True, "edge_color": "#14161B",
+        "grid_color": "#7C818C", "exposure": 0.0, "mode": "shaded"}
+
+VERT = """
+#version 330 core
+layout(location = 0) in vec3 aPos;
+layout(location = 1) in vec3 aNrm;
+layout(location = 2) in vec2 aUV;
+layout(location = 3) in vec4 aExtra;     // tangente y signo de la bitangente
+uniform mat4 uVP, uM, uNM, uLVP;
+out vec3 vPos;
+out vec3 vNrm;
+out vec2 vUV;
+out vec4 vTan;
+out vec4 vLP;
+void main() {
+    vec4 w = uM * vec4(aPos, 1.0);
+    vPos = w.xyz;
+    vNrm = mat3(uNM) * aNrm;
+    vTan = vec4(mat3(uM) * aExtra.xyz, aExtra.w);
+    vUV = aUV;
+    vLP = uLVP * w;
+    gl_Position = uVP * w;
+}
+"""
+
+FRAG = """
+#version 330 core
+in vec3 vPos;
+in vec3 vNrm;
+in vec2 vUV;
+in vec4 vTan;
+in vec4 vLP;
+out vec4 frag;
+const int NL = 8;
+uniform int uMode;               // 0 material, 1 arcilla, 2 líneas ocultas
+uniform vec4 uView;              // xyz = ojo (w = 1) o dirección hacia quien mira (w = 0, ortográfica)
+uniform vec4 uBase;              // lineal
+uniform float uMetal, uRough, uCoat, uCoatRough, uIor, uTrans, uCut, uNScale;
+uniform vec3 uEmis;
+uniform sampler2D uTBase, uTOrm, uTNormal, uTOcc, uTEmis, uShadow;
+uniform int uHBase, uHOrm, uHNormal, uHOcc, uHEmis;
+uniform int uCount, uShadowOf;
+uniform vec4 uLPos[NL];          // xyz, w = tipo (0 sol, 1 punto, 2 foco, 3 área)
+uniform vec3 uLDir[NL];          // hacia donde alumbra
+uniform vec3 uLCol[NL];
+uniform vec4 uLPar[NL];          // alcance (mm), coseno interior, coseno exterior, radio (mm)
+uniform float uTexel, uBias;
+uniform float uAmb, uExp, uSel;
+uniform float uFill;
+uniform vec3 uSelC, uFlat, uInk;
+""" + SL.ENV_UNIFORMS + SL.COMMON + SL.ENV + """
+float shadowF(float nl) {
+    vec3 p = vLP.xyz / vLP.w * 0.5 + 0.5;
+    if (vLP.w <= 0.0 || p.z > 1.0 || p.x < 0.0 || p.x > 1.0 || p.y < 0.0 || p.y > 1.0) return 1.0;
+    float b = uBias * clamp(sqrt(1.0 - nl * nl) / max(nl, 0.05), 1.0, 12.0), s = 0.0;
+    for (int i = -2; i <= 2; i++)
+        for (int j = -2; j <= 2; j++)
+            s += (p.z - b > unpackD(texture(uShadow, p.xy + vec2(i, j) * uTexel * 1.5))) ? 0.0 : 1.0;
+    return s / 25.0;
+}
+float ggx(float nh, float a) { float d = nh * nh * (a * a - 1.0) + 1.0; return a * a / max(3.14159265 * d * d, 1e-7); }
+float vis(float nl, float nv, float a) {
+    float k = nl * sqrt(nv * nv * (1.0 - a * a) + a * a) + nv * sqrt(nl * nl * (1.0 - a * a) + a * a);
+    return 0.5 / max(k, 1e-5);
+}
+vec3 envBRDF(vec3 F0, float r, float nv) {               // aproximación de Karis para el reflejo del entorno
+    vec4 c = r * vec4(-1.0, -0.0275, -0.572, 0.022) + vec4(1.0, 0.0425, 1.04, -0.04);
+    float a = min(c.x * c.x, exp2(-9.28 * nv)) * c.x + c.y;
+    vec2 ab = vec2(-1.04, 1.04) * a + c.zw;
+    return F0 * ab.x + ab.y;
+}
+void main() {
+    vec3 V = uView.w > 0.5 ? normalize(uView.xyz - vPos) : normalize(uView.xyz);
+    vec3 Ng = normalize(vNrm);
+    float side = dot(Ng, V) < 0.0 ? -1.0 : 1.0;
+    Ng *= side;
+    if (uMode == 2) {
+        vec3 c = mix(uFlat, uSelC, uSel * uFill);
+        // contorno de lo curvo: el ángulo con la vista al cuadrado crece de forma lineal desde el borde, en píxeles
+        float g = pow(dot(Ng, V), 2.0), px = g / max(fwidth(g), 1e-6);
+        c = mix(uInk, c, smoothstep(0.7, 1.5, px));
+        frag = vec4(c, 1.0);
+        return;
+    }
+    vec4 base = uBase;
+    float metal = uMetal, rough = uRough, occ = 1.0;
+    vec3 N = Ng, emis = uEmis;
+    if (uMode == 0) {
+        if (uHBase == 1) { vec4 t = texture(uTBase, vUV); base *= vec4(toLin(t.rgb), t.a); }
+        if (base.a < uCut) discard;
+        if (uHOrm == 1) { vec3 t = texture(uTOrm, vUV).rgb; rough *= t.g; metal *= t.b; }
+        if (uHOcc == 1) occ = texture(uTOcc, vUV).r;
+        if (uHEmis == 1) emis *= toLin(texture(uTEmis, vUV).rgb);
+        if (uHNormal == 1 && dot(vTan.xyz, vTan.xyz) > 1e-12) {
+            vec3 t = texture(uTNormal, vUV).xyz * 2.0 - 1.0;
+            t.xy *= uNScale;
+            vec3 T = normalize(vTan.xyz - Ng * dot(vTan.xyz, Ng));
+            N = normalize(T * t.x + cross(Ng * side, T) * vTan.w * t.y + Ng * max(t.z, 1e-3));
+        }
+    } else {
+        base = vec4(vec3(0.42), 1.0); metal = 0.0; rough = 0.9; emis = vec3(0.0);
+    }
+    float coat = uMode == 0 ? uCoat : 0.0, trans = uMode == 0 ? uTrans * (1.0 - metal) : 0.0;
+    float f0 = pow((uIor - 1.0) / (uIor + 1.0), 2.0);
+    vec3 F0 = mix(vec3(f0), base.rgb, metal);
+    vec3 diff = base.rgb * (1.0 - metal) * (1.0 - trans);
+    float nv = max(dot(N, V), 1e-3), a0 = max(rough * rough, 0.002), ac = max(uCoatRough * uCoatRough, 0.002);
+    vec3 dsum = vec3(0.0), ssum = vec3(0.0), csum = vec3(0.0);
+    for (int i = 0; i < uCount; i++) {
+        int type = int(uLPos[i].w + 0.5);
+        vec3 L = -uLDir[i];
+        float att = 1.0, spread = 0.0;
+        if (type > 0) {
+            vec3 d = uLPos[i].xyz - vPos;
+            float mm = max(length(d), 1e-3);
+            L = d / mm;
+            float rad = uLPar[i].w, m2 = (mm * mm + rad * rad) * 1e-6;       // de mm a metros: candelas → lux
+            att = 1.0 / m2;
+            if (uLPar[i].x > 0.0) att *= pow(clamp(1.0 - pow(mm / uLPar[i].x, 4.0), 0.0, 1.0), 2.0);
+            float c = dot(-L, uLDir[i]);
+            if (type == 2) att *= smoothstep(uLPar[i].z, uLPar[i].y, c);
+            if (type == 3) { att *= max(c, 0.0); spread = clamp(rad / (mm * 3.0), 0.0, 1.0); }
+        }
+        float nl = dot(N, L);
+        if (nl <= 0.0 || att <= 0.0) continue;
+        if (i == uShadowOf) att *= shadowF(max(dot(Ng, L), 0.0));
+        vec3 E = uLCol[i] * att * nl, H = normalize(L + V);
+        float nh = max(dot(N, H), 0.0), vh = max(dot(V, H), 0.0), a = min(a0 + spread, 1.0);
+        float norm = (a0 / a) * (a0 / a);                                    // más ancho, igual de energía
+        vec3 F = F0 + (1.0 - F0) * pow(1.0 - vh, 5.0);
+        dsum += E * (1.0 - F) / 3.14159265;
+        ssum += E * F * min(ggx(nh, a) * norm * vis(nl, nv, a0), 200.0);
+        if (coat > 0.0) csum += E * (0.04 + 0.96 * pow(1.0 - vh, 5.0)) * min(ggx(nh, ac) * vis(nl, nv, ac), 200.0);
+    }
+    vec3 R = reflect(-V, N);
+    vec3 amb = mix(uEnvGround * 1.6, mix(uEnvHor, uEnvTop, 0.5), smoothstep(-0.8, 0.8, N.y)) * uAmb;
+    vec3 col = diff * (dsum + amb * occ) + ssum + envBRDF(F0, rough, nv) * env(R, rough) * uAmb * 1.4 * occ + emis;
+    if (coat > 0.0) {
+        float Fc = (0.04 + 0.96 * pow(1.0 - nv, 5.0)) * coat;
+        col = col * (1.0 - Fc) + env(R, uCoatRough) * uAmb * 1.4 * Fc + csum * coat;
+    }
+    float alpha = base.a;
+    if (trans > 0.0) {                                                       // cristal: se ve lo de detrás y el reflejo
+        float F = f0 + (1.0 - f0) * pow(1.0 - nv, 5.0);
+        alpha *= mix(1.0, clamp(0.10 + F * 1.2, 0.0, 1.0), trans);
+    }
+    col = tone(col * uExp);
+    if (uSel > 0.0) col = mix(col, uSelC, uSel * (0.18 + 0.5 * pow(1.0 - nv, 2.0)));
+    frag = vec4(col, alpha);
+}
+"""
+
+LINE_VERT = """
+#version 330 core
+layout(location = 0) in vec3 aPos;
+uniform mat4 uMVP;
+uniform float uPull;
+out vec3 vAt;
+void main() { vAt = aPos / 100.0; gl_Position = uMVP * vec4(aPos, 1.0); gl_Position.z -= uPull * gl_Position.w; }
+"""
+
+LINE_FRAG = """
+#version 330 core
+out vec4 frag;
+in vec3 vAt;
+uniform vec4 uColor;
+uniform float uFade;                     // cuadrícula: se desvanece antes de acabarse
+void main() { frag = vec4(uColor.rgb, uColor.a * (1.0 - uFade * smoothstep(0.35, 0.95, length(vAt)))); }
+"""
+
+
+def _lin3(hexc: str, k: float = 1.0) -> QVector3D:
+    c = QColor(hexc)
+    return QVector3D(*[float(srgb_to_linear(v) * k) for v in (c.redF(), c.greenF(), c.blueF())])
+
+
+def _srgb3(hexc: str) -> tuple[float, float, float]:
+    c = QColor(hexc)
+    return c.redF(), c.greenF(), c.blueF()
+
+
+def decode(data: bytes, side: int = MAX_TEX) -> QImage | None:
+    """Imagen de una textura, reducida si pasa de `side`. None si no es una imagen."""
+    from PySide6.QtCore import QBuffer, QByteArray, QIODevice
+    ba = QByteArray(data)
+    buf = QBuffer(ba)
+    buf.open(QIODevice.ReadOnly)
+    rd = QImageReader(buf)
+    s = rd.size()
+    if s.isValid() and max(s.width(), s.height()) > side:
+        k = side / max(s.width(), s.height())
+        rd.setScaledSize(QSize(max(1, round(s.width() * k)), max(1, round(s.height() * k))))
+    img = rd.read()
+    return None if img.isNull() else img
+
+
+def grid_step(mm_per_px: float, px: float = 14.0) -> float:
+    """Paso de la cuadrícula (1, 10, 100… mm) para que las líneas queden a `px` píxeles o más."""
+    return 10.0 ** math.ceil(math.log10(max(mm_per_px * px, 1e-6)))
+
+
+class SceneRenderer:
+    SHADOW = 2048
+
+    def __init__(self):
+        self.ok, self.err = False, ""
+        self.sc: dict | None = None
+        self.opts = dict(OPTS)
+        self.selected: set = set()                    # objetos
+        self.faces: list = []                         # caras: [(objeto, primitiva, máscara de triángulos)]
+        self.hidden: set = set()
+        self.prims: dict = {}                         # id de la primitiva → lo subido a la GPU
+        self.textures: dict = {}
+        self.shadow_fbo = None
+        self.grid = None
+        self._sel_items: list = []
+        self._sel_dirty = False
+
+    # --- recursos
+    def init(self, ctx) -> bool:
+        self.f = ctx.functions()
+        self.prog, e1 = RG.program(VERT, FRAG)
+        self.dprog, e2 = RG.program(RG.DEPTH_VERT, RG.DEPTH_FRAG)
+        self.lprog, e3 = RG.program(LINE_VERT, LINE_FRAG)
+        self.err = e1 or e2 or e3
+        self.ok = None not in (self.prog, self.dprog, self.lprog)
+        return self.ok
+
+    def _lines(self, seg: np.ndarray) -> dict:
+        data = np.asarray(seg, np.float32).reshape(-1, 3)
+        vao, buf = QOpenGLVertexArrayObject(), QOpenGLBuffer(QOpenGLBuffer.VertexBuffer)
+        vao.create()
+        vao.bind()
+        buf.create()
+        buf.bind()
+        raw = data.tobytes()
+        buf.allocate(raw, len(raw))
+        self.lprog.bind()
+        self.lprog.enableAttributeArray(0)
+        self.lprog.setAttributeBuffer(0, RG.GL_FLOAT, 0, 3, 12)      # el programa se queda activo: se llama a medio dibujo
+        vao.release()
+        buf.release()
+        return {"vao": vao, "buf": buf, "n": len(data)}
+
+    def set_scene(self, sc: dict | None) -> None:
+        """Pone o actualiza la escena (contexto activo). Solo se sube lo que cambia: una primitiva nueva es otro dict."""
+        self.sc = sc
+        live = {id(p): p for me in (sc or {"meshes": {}})["meshes"].values() for p in me["prims"] if len(p["tri"])}
+        for k in [k for k, it in self.prims.items() if live.get(k) is not it["prim"]]:
+            self._drop(self.prims.pop(k))
+        for k, p in live.items():
+            if k not in self.prims:
+                tan = UV.tangents(p)
+                it = RG.upload(self.prog, p["pos"], p["nrm"], p["uv"], p["tri"], tan)
+                it.update(prim=p, center=(p["pos"].min(axis=0) + p["pos"].max(axis=0)) / 2, edge=None, wire=None)
+                self.prims[k] = it
+        tex = (sc or {"textures": {}})["textures"]
+        for k in [k for k, (src, _t) in self.textures.items() if tex.get(k) is not src]:
+            t = self.textures.pop(k)[1]
+            if t is not None:
+                t.destroy()
+        for k, t in tex.items():
+            if k not in self.textures:
+                img = decode(t["data"])
+                gt = None
+                if img is not None:
+                    gt = RG.texture(img, premultiplied=False)
+                    gt.setWrapMode(QOpenGLTexture.ClampToEdge if t.get("wrap") == "clamp" else QOpenGLTexture.Repeat)
+                self.textures[k] = (t, gt)
+        self._sel_dirty = True
+
+    def _drop(self, it: dict) -> None:
+        RG.destroy(it)
+        for k in ("edge", "wire"):
+            if it[k]:
+                RG.destroy(it[k])
+
+    def release(self) -> None:
+        """Suelta todo lo de la GPU (contexto activo)."""
+        self.set_scene(None)
+        for it in self._sel_items:
+            RG.destroy(it["gl"])
+        self._sel_items = []
+        if self.grid:
+            RG.destroy(self.grid["lines"])
+            RG.destroy(self.grid["bold"])
+            RG.destroy(self.grid["axis"])
+            self.grid = None
+        self.shadow_fbo = None
+
+    def select(self, nodes=(), faces=()) -> None:
+        self.selected, self.faces, self._sel_dirty = set(nodes), list(faces), True
+
+    def _upload_faces(self) -> None:
+        for it in self._sel_items:
+            RG.destroy(it["gl"])
+        self._sel_items, self._sel_dirty = [], False
+        for nid, k, mask in self.faces:
+            nd = SC.node(self.sc, nid) if self.sc else None
+            me = self.sc["meshes"].get(nd["mesh"]) if nd else None
+            if me is None or k >= len(me["prims"]):
+                continue
+            p = me["prims"][k]
+            t = p["tri"][np.asarray(mask)]
+            if len(t):
+                self._sel_items.append({"node": nid, "gl": RG.upload(self.prog, p["pos"], p["nrm"], p["uv"], t)})
+
+    # --- luces
+    def _lights(self, e: dict) -> list[dict]:
+        out = [li for li in self.sc["lights"] if li["on"] and li["intensity"] > 0][:MAX_LIGHTS]
+        if not out:
+            out = [SC.light("sun", id="env", dir=[-v for v in e["key"]], intensity=e["key_i"] * math.pi)]
+        return out
+
+    def _shadow_matrix(self, li: dict, lo: np.ndarray, hi: np.ndarray) -> tuple[np.ndarray, float]:
+        """(matriz de la luz, margen de profundidad) que cubre la caja de la escena."""
+        c, r = (lo + hi) / 2, max(float(np.linalg.norm(hi - lo) / 2), 1e-3) * 1.05
+        d = np.asarray(li["dir"], float)
+        d = d / np.linalg.norm(d)
+        up = (0, 1, 0) if abs(d[1]) < 0.95 else (0, 0, 1)
+        if li["type"] == "sun":
+            return ortho(-r, r, -r, r, r * 0.5, r * 3.5) @ look_at(c - d * r * 2, c, up), 0.0012
+        eye = np.asarray(li["pos"], float)
+        if li["type"] == "spot":
+            fov, tgt = min(li["outer"] * 2 + 2, 150.0), eye + d
+        else:                                         # punto y área: solo hacia la escena
+            dist = float(np.linalg.norm(c - eye))
+            tgt = c if dist > 1e-6 else eye + d
+            fov = 150.0 if dist <= r * 1.05 else min(150.0, math.degrees(2 * math.asin(r / dist)) + 2)
+        v = tgt - eye
+        up = (0, 1, 0) if abs(v[1]) < 0.95 * np.linalg.norm(v) else (0, 0, 1)
+        dist = float(np.linalg.norm(c - eye))
+        near = max(dist - r, (dist + r) * 0.02)
+        return perspective(fov, 1.0, near, dist + r) @ look_at(eye, tgt, up), 0.0006
+
+    # --- dibujo
+    def draw(self, panes: list, w: int, h: int, target_fbo: int) -> None:
+        """`panes` = [(cámara, (x, y, ancho, alto) en px desde arriba, {opciones de esa vista})]; w×h, todo el lienzo."""
+        f, o = self.f, self.opts
+        e = SL.ENVIRONMENTS.get(o["env"], SL.ENVIRONMENTS["studio"])
+        todo, lvp, bias, shadow_of, lights = [], np.eye(4), 0.0, -1, []
+        if self.sc is not None:
+            wm = SC.world_matrices(self.sc)
+            for nd in SC.visible_nodes(self.sc, self.hidden):
+                me = self.sc["meshes"].get(nd["mesh"])
+                for p in (me["prims"] if me else ()):
+                    if id(p) in self.prims:
+                        todo.append((nd["id"], wm[nd["id"]], self.prims[id(p)],
+                                     self.sc["materials"].get(p["mat"]) or SC.MATERIAL))
+            lights = self._lights(e)
+        box = SC.bbox(self.sc) if todo else None
+        if box and o["shadows"]:
+            shadow_of = next((i for i, li in enumerate(lights) if li["shadow"]), -1)
+        if shadow_of >= 0:
+            lvp, bias = self._shadow_matrix(lights[shadow_of], *box)
+            self._draw_shadow(todo, lvp)
+        f.glBindFramebuffer(RG.GL_FRAMEBUFFER, target_fbo)
+        f.glEnable(RG.GL_MULTISAMPLE)
+        f.glDisable(GL_SCISSOR_TEST)
+        f.glViewport(0, 0, w, h)
+        f.glClearColor(*_srgb3(o["edge_color"]), 1.0)            # lo que queda entre las vistas
+        f.glClear(RG.GL_COLOR_BUFFER_BIT | RG.GL_DEPTH_BUFFER_BIT)
+        if self._sel_dirty:
+            self._upload_faces()
+        f.glEnable(GL_SCISSOR_TEST)
+        for cam, (x, y, pw, ph), own in panes:
+            f.glViewport(x, h - y - ph, pw, ph)
+            f.glScissor(x, h - y - ph, pw, ph)
+            self._draw_pane(cam, pw, ph, {**o, **(own or {})}, todo, lights, lvp, bias, shadow_of)
+        f.glDisable(GL_SCISSOR_TEST)
+
+    def _draw_shadow(self, todo, lvp) -> None:
+        f = self.f
+        if self.shadow_fbo is None:
+            self.shadow_fbo = RG.shadow_fbo(f, self.SHADOW)
+        self.shadow_fbo.bind()
+        f.glDisable(GL_SCISSOR_TEST)
+        f.glViewport(0, 0, self.SHADOW, self.SHADOW)
+        f.glClearColor(1, 1, 1, 1)
+        f.glClear(RG.GL_COLOR_BUFFER_BIT | RG.GL_DEPTH_BUFFER_BIT)
+        f.glEnable(RG.GL_DEPTH_TEST)
+        f.glDisable(RG.GL_BLEND)
+        self.dprog.bind()
+        for _nid, m, it, mat in todo:
+            if mat["transmission"] > 0.5 or mat["opacity"] < 0.5:
+                continue
+            self.dprog.setUniformValue("uLVP", RG.qmat(lvp @ m))
+            it["vao"].bind()
+            f.glDrawArrays(RG.GL_TRIANGLES, 0, it["n"])
+            it["vao"].release()
+        self.dprog.release()
+
+    def _draw_pane(self, cam, w, h, o, todo, lights, lvp, bias, shadow_of) -> None:
+        f = self.f
+        e = SL.ENVIRONMENTS.get(o["env"], SL.ENVIRONMENTS["studio"])
+        bg = o["bg"] or e["bg"]
+        f.glClearColor(*_srgb3(bg), 1.0)
+        f.glClear(RG.GL_COLOR_BUFFER_BIT | RG.GL_DEPTH_BUFFER_BIT)
+        f.glEnable(RG.GL_DEPTH_TEST)
+        f.glEnable(RG.GL_BLEND)
+        f.glBlendFuncSeparate(RG.GL_SRC_ALPHA, RG.GL_ONE_MINUS_SRC_ALPHA, 1, RG.GL_ONE_MINUS_SRC_ALPHA)   # el lienzo, opaco
+        proj, view = cam.matrices(w / max(h, 1))
+        vp = proj @ view
+        if o["grid"]:
+            self._draw_grid(cam, vp, h, o)
+        mode = o["mode"] if o["mode"] in MODES else "shaded"
+        if mode != "wire" and todo:
+            self._draw_solid(cam, view, vp, mode, o, e, bg, todo, lights, lvp, bias, shadow_of)
+        if o["edges"] or mode in ("wire", "hidden"):
+            self._draw_edges(vp, mode, o, bg, todo)
+        f.glDisable(RG.GL_BLEND)
+
+    def _draw_solid(self, cam, view, vp, mode, o, e, bg, todo, lights, lvp, bias, shadow_of) -> None:
+        f, p = self.f, self.prog
+        p.bind()
+        p.setUniformValue("uVP", RG.qmat(vp))
+        p.setUniformValue("uLVP", RG.qmat(lvp))
+        eye = cam.eye()
+        is_ortho = getattr(cam, "ortho", False)
+        v = view[2, :3] if is_ortho else eye
+        p.setUniformValue("uView", QVector4D(*map(float, v), 0.0 if is_ortho else 1.0))
+        SL.set_env(p, e)
+        p.setUniformValue1f("uAmb", float(e["amb"] * self.sc["env"].get("strength", 1.0)))
+        p.setUniformValue1f("uExp", float(2.0 ** max(-10.0, min(10.0, o["exposure"]))))
+        p.setUniformValue1i("uMode", {"clay": 1, "hidden": 2}.get(mode, 0))
+        p.setUniformValue("uFlat", QVector3D(*_srgb3(bg)))
+        p.setUniformValue("uInk", QVector3D(*self._ink(o, bg, mode)))
+        p.setUniformValue1f("uFill", 0.35)
+        p.setUniformValue("uSelC", QVector3D(*_srgb3(SELECT)))
+        p.setUniformValue1i("uCount", len(lights))
+        p.setUniformValue1i("uShadowOf", shadow_of)
+        p.setUniformValue1f("uTexel", 1.0 / self.SHADOW)
+        p.setUniformValue1f("uBias", bias)
+        for i, li in enumerate(lights):
+            d = np.asarray(li["dir"], float)
+            d = d / np.linalg.norm(d)
+            kind = SC.LIGHT_TYPES.index(li["type"])
+            rad = math.sqrt(li["size"][0] * li["size"][1] / math.pi) if li["type"] == "area" else 0.0
+            p.setUniformValue(f"uLPos[{i}]", QVector4D(*map(float, li["pos"]), float(kind)))
+            p.setUniformValue(f"uLDir[{i}]", QVector3D(*map(float, d)))
+            p.setUniformValue(f"uLCol[{i}]", _lin3(li["color"], li["intensity"]))
+            p.setUniformValue(f"uLPar[{i}]", QVector4D(float(li["range"]), math.cos(math.radians(li["inner"])),
+                                                       math.cos(math.radians(li["outer"])), rad))
+        for k, unit in (("uTBase", 0), ("uTOrm", 1), ("uTNormal", 2), ("uTOcc", 3), ("uTEmis", 4), ("uShadow", SHADOW_UNIT)):
+            p.setUniformValue1i(k, unit)
+        f.glActiveTexture(RG.GL_TEXTURE0 + SHADOW_UNIT)
+        f.glBindTexture(RG.GL_TEXTURE_2D, self.shadow_fbo.texture() if shadow_of >= 0 else 0)
+        if o["edges"] or mode == "hidden":
+            f.glEnable(GL_POLYGON_OFFSET_FILL)
+            f.glPolygonOffset(1.0, 1.0)
+        back = view[2, :3]
+
+        def clear(m):
+            return mode == "shaded" and (m["transmission"] > 0 or m["opacity"] < 1 or m["alpha"] == "blend")
+        solid = [t for t in todo if not clear(t[3])]
+        seen = sorted((t for t in todo if clear(t[3])), key=lambda t: float((t[1][:3, :3] @ t[2]["center"] + t[1][:3, 3]) @ back))
+        for part, glass in ((solid, False), (seen, True)):
+            f.glDepthMask(not glass)
+            for nid, m, it, mat in part:
+                self._material(mat, mode)
+                p.setUniformValue1f("uSel", 1.0 if nid in self.selected else 0.0)
+                self._matrices(m)
+                it["vao"].bind()
+                f.glDrawArrays(RG.GL_TRIANGLES, 0, it["n"])
+                it["vao"].release()
+        f.glDepthMask(True)
+        f.glDisable(GL_POLYGON_OFFSET_FILL)
+        if self._sel_items:                           # las caras elegidas, encima de su objeto
+            mats = {nid: m for nid, m, _it, _mat in todo}
+            p.setUniformValue1i("uMode", 2)
+            p.setUniformValue1f("uSel", 1.0)
+            p.setUniformValue1f("uFill", 1.0)
+            p.setUniformValue("uInk", QVector3D(*_srgb3(SELECT)))
+            for s in self._sel_items:
+                if s["node"] in mats:
+                    self._matrices(mats[s["node"]])
+                    s["gl"]["vao"].bind()
+                    f.glDepthFunc(0x0203)             # GL_LEQUAL
+                    f.glDrawArrays(RG.GL_TRIANGLES, 0, s["gl"]["n"])
+                    f.glDepthFunc(0x0201)             # GL_LESS
+                    s["gl"]["vao"].release()
+        f.glActiveTexture(RG.GL_TEXTURE0)
+        p.release()
+
+    @staticmethod
+    def _ink(o: dict, bg: str, mode: str) -> tuple[float, float, float]:
+        """Color de las aristas; sobre un fondo oscuro y sin material debajo, tinta clara."""
+        return (0.86, 0.87, 0.9) if mode in ("wire", "hidden") and QColor(bg).lightnessF() < 0.45 else _srgb3(o["edge_color"])
+
+    def _matrices(self, m: np.ndarray) -> None:
+        nm = np.eye(4)
+        a = m[:3, :3]
+        nm[:3, :3] = np.linalg.inv(a).T if abs(np.linalg.det(a)) > 1e-15 else a
+        self.prog.setUniformValue("uM", RG.qmat(m))
+        self.prog.setUniformValue("uNM", RG.qmat(nm))
+
+    def _material(self, m: dict, mode: str) -> None:
+        p, f = self.prog, self.f
+        c = _lin3(m["color"])
+        p.setUniformValue("uBase", QVector4D(c.x(), c.y(), c.z(), float(m["opacity"])))
+        p.setUniformValue("uEmis", _lin3(m["emissive"], m["emissive_strength"]))
+        for k, u in (("metallic", "uMetal"), ("roughness", "uRough"), ("clearcoat", "uCoat"), ("clearcoat_roughness", "uCoatRough"),
+                     ("ior", "uIor"), ("transmission", "uTrans"), ("normal_scale", "uNScale")):
+            p.setUniformValue1f(u, float(m[k]))
+        p.setUniformValue1f("uCut", float(m["cutoff"]) if m["alpha"] == "mask" else -1.0)
+        for k, name in (("base", "Base"), ("orm", "Orm"), ("normal", "Normal"), ("occlusion", "Occ"), ("emissive", "Emis")):
+            t = self.textures.get(m["maps"].get(k), (None, None))[1] if mode == "shaded" else None
+            p.setUniformValue1i("uH" + name, 0 if t is None else 1)
+            f.glActiveTexture(RG.GL_TEXTURE0 + MAP_UNIT[k])
+            if t is None:
+                f.glBindTexture(RG.GL_TEXTURE_2D, 0)
+            else:
+                t.bind()
+
+    def _draw_edges(self, vp, mode, o, bg, todo) -> None:
+        f, p, key = self.f, self.lprog, "wire" if mode == "wire" else "edge"
+        p.bind()
+        p.setUniformValue1f("uPull", 0.00002)
+        p.setUniformValue1f("uFade", 0.0)
+        ink, sel = self._ink(o, bg, mode), _srgb3(SELECT)
+        for nid, m, it, _mat in todo:
+            if it[key] is None:
+                seg = ED.all_edges(it["prim"]) if key == "wire" else ED.feature_edges(it["prim"])
+                it[key] = self._lines(seg)
+            if not it[key]["n"]:
+                continue
+            p.setUniformValue("uMVP", RG.qmat(vp @ m))
+            p.setUniformValue("uColor", QVector4D(*(sel if nid in self.selected else ink), 0.9 if key == "edge" else 0.6))
+            it[key]["vao"].bind()
+            f.glDrawArrays(GL_LINES, 0, it[key]["n"])
+            it[key]["vao"].release()
+        p.release()
+
+    def _draw_grid(self, cam, vp, h, o) -> None:
+        """Cuadrícula del plano de la vista (el suelo en 3D): cada línea, `grid_step` mm; cada diez, más marcada."""
+        f, p = self.f, self.lprog
+        if self.grid is None:
+            n = 100
+
+            def lines(ks):
+                return [seg for k in ks for seg in ([(k, 0, -n), (k, 0, n)], [(-n, 0, k), (n, 0, k)])]
+            ks = [k for k in range(-n, n + 1) if k]
+            self.grid = {"lines": self._lines(np.array(lines([k for k in ks if k % 10]))),
+                         "bold": self._lines(np.array(lines([k for k in ks if k % 10 == 0]))),
+                         "axis": self._lines(np.array([[(-n, 0, 0), (n, 0, 0)], [(0, 0, -n), (0, 0, n)]]))}
+        step = grid_step(cam.half * 2 / max(h, 1))
+        m = np.diag([step, step, step, 1.0])
+        view = getattr(cam, "view", "persp")
+        names = "xz"
+        if getattr(cam, "ortho", False) and view in ("front", "back"):
+            m, names = np.array([[1, 0, 0, 0], [0, 0, 1, 0], [0, -1, 0, 0], [0, 0, 0, 1.0]]) @ m, "xy"
+        elif getattr(cam, "ortho", False) and view in ("left", "right"):
+            m, names = np.array([[0, 1, 0, 0], [1, 0, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1.0]]) @ m, "yz"
+        # la cuadrícula acompaña a la cámara de diez en diez pasos: nunca se acaba y no baila
+        axes = {"xz": (0, 2), "xy": (0, 1), "yz": (1, 2)}[names]
+        off = np.zeros(3)
+        for k in axes:
+            off[k] = round(cam.target[k] / (step * 10)) * step * 10
+        shift = np.eye(4)
+        shift[:3, 3] = off
+        f.glDepthMask(False)
+        p.bind()
+        p.setUniformValue1f("uPull", 0.0)
+        p.setUniformValue1f("uFade", 0.0 if getattr(cam, "ortho", False) else 1.0)
+        ink = _srgb3(o["grid_color"])
+        for part, alpha, mat in (("lines", 0.16, shift @ m), ("bold", 0.34, shift @ m)):
+            p.setUniformValue("uMVP", RG.qmat(vp @ mat))
+            p.setUniformValue("uColor", QVector4D(*ink, alpha))
+            self.grid[part]["vao"].bind()
+            f.glDrawArrays(GL_LINES, 0, self.grid[part]["n"])
+            self.grid[part]["vao"].release()
+        self.grid["axis"]["vao"].bind()               # ejes: X rojo, Y verde, Z azul
+        colors = {"x": (0.86, 0.30, 0.32), "y": (0.36, 0.72, 0.36), "z": (0.32, 0.52, 0.92)}
+        for k, axis in enumerate(names):
+            j = "xyz".index(axis)
+            s = np.eye(4)
+            s[j, 3] = off[j]
+            p.setUniformValue("uMVP", RG.qmat(vp @ s @ m))
+            p.setUniformValue("uColor", QVector4D(*colors[axis], 0.85))
+            f.glDrawArrays(GL_LINES, k * 2, 2)
+        self.grid["axis"]["vao"].release()
+        p.release()
+        f.glDepthMask(True)
+
+
+class SceneOffscreen:
+    """El mismo pintor sin ventana (miniaturas, imágenes y pruebas). `ok` es False sin OpenGL 3.3."""
+
+    def __init__(self):
+        self.gl = RG.Offscreen()
+        self.r = SceneRenderer()
+        self.ok, self.err = self.gl.ok, self.gl.err
+        if self.ok:
+            self.ok = self.gl.make_current() and self.r.init(self.gl.ctx)
+            self.err = self.r.err or self.err
+            self.gl.done()
+
+    def render(self, sc: dict, cam=None, size: QSize = QSize(960, 640), layout=None, opts: dict | None = None,
+               selected=(), faces=(), hidden=(), pane_opts: dict | None = None, samples: int = 4) -> QImage:
+        """Una vista (`cam`; sin ella, tres cuartos encuadrada) o el reparto de `layout` (`views.ViewLayout`)."""
+        w, h = size.width(), size.height()
+        self.gl.make_current()
+        try:
+            self.r.opts = {**OPTS, **(opts or {})}
+            self.r.hidden = set(hidden)
+            self.r.set_scene(sc)
+            self.r.select(selected, faces)
+            if layout is not None:
+                panes = [(layout.cams[i], r, (pane_opts or {}).get(i)) for i, r in layout.rects(w, h).items()]
+            else:
+                if cam is None:
+                    cam = ViewCamera()
+                    cam.fit(SC.bbox(sc) or (np.full(3, -100.0), np.full(3, 100.0)), w / max(h, 1))
+                panes = [(cam, (0, 0, w, h), None)]
+            return RG.render_to_image(lambda fbo: self.r.draw(panes, w, h, fbo), w, h, samples)
+        finally:
+            self.gl.done()
+
+    def close(self) -> None:
+        if self.ok:
+            self.gl.make_current()
+            self.r.release()
+            self.gl.done()
