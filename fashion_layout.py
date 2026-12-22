@@ -147,7 +147,7 @@ def install(v, shell=None) -> None:
     v.installEventFilter(v.fa_events)
     _install_tabs(v, shell)
     select_group(v, "print")
-    QTimer.singleShot(0, lambda: refresh(v))
+    QTimer.singleShot(0, v, lambda: refresh(v))
 
 
 def _old_menus(top) -> dict:
@@ -930,7 +930,7 @@ class _Stage(QObject):
     def eventFilter(self, obj, e):
         if e.type() in (QEvent.Resize, QEvent.Show):
             _layout_stage(self.v)
-            QTimer.singleShot(0, lambda: update_spots(self.v))
+            QTimer.singleShot(0, self.v, lambda: update_spots(self.v))
         return False
 
 
@@ -1065,7 +1065,7 @@ def _wrap(v) -> None:
         v.fa_pat.setVisible(mode != "3d")
         v.fa_stage.setVisible(mode != "2d")
         v.canvas.setVisible(True)
-        QTimer.singleShot(0, lambda: update_spots(v))
+        QTimer.singleShot(0, v, lambda: update_spots(v))
     v.set_view_mode = set_view_mode
     # los chips de modo, la lista de piezas y los clics llaman a `v.set_view_mode`/`v._set_scope` por la instancia
 
@@ -1096,7 +1096,7 @@ def _wrap(v) -> None:
         if refit and _cam_ok(v):
             v.fa_fit_dist = v.viewer.cam.dist
         update_header(v)
-        QTimer.singleShot(0, lambda: update_spots(v))
+        QTimer.singleShot(0, v, lambda: update_spots(v))
     v._show_mesh = _show_mesh
 
     orig_fill = v._fill_props

@@ -660,7 +660,7 @@ def install(m) -> None:
                         default_pin=True)
     ch.addSpacing(6)
     m.ev_fold.attach_header(ch)
-    m.ev_fold.changed.connect(lambda _on: QTimer.singleShot(0, lambda: place_overlays(m)))
+    m.ev_fold.changed.connect(lambda _on: QTimer.singleShot(0, m, lambda: place_overlays(m)))
     body.addWidget(col, 1)
 
     # ---- ficha de la derecha
@@ -778,13 +778,13 @@ def install(m) -> None:
         orig_status(t)
         toast(m, t)
     m.status.setText = status_text
-    m.grid.currentRowChanged.connect(lambda _r: QTimer.singleShot(0, lambda: refresh(m)))
-    m.grid.model().rowsInserted.connect(lambda *_: QTimer.singleShot(0, lambda: refresh(m)))
-    m.grid.model().rowsRemoved.connect(lambda *_: QTimer.singleShot(0, lambda: refresh(m)))
+    m.grid.currentRowChanged.connect(lambda _r: QTimer.singleShot(0, m, lambda: refresh(m)))
+    m.grid.model().rowsInserted.connect(lambda *_: QTimer.singleShot(0, m, lambda: refresh(m)))
+    m.grid.model().rowsRemoved.connect(lambda *_: QTimer.singleShot(0, m, lambda: refresh(m)))
     m.out.textChanged.connect(lambda _t: load_adj(m))
     set_mode(m, m.s.value("events_view", "loupe") or "loupe")
     refresh(m)
-    QTimer.singleShot(0, lambda: place_overlays(m))
+    QTimer.singleShot(0, m, lambda: place_overlays(m))
 
 
 def set_input_mode(m, mode: str) -> None:
@@ -867,7 +867,7 @@ def export_print(m) -> None:
     doc, sh = m.__dict__.get("_ev_print_doc"), _shell(m)
     if doc and sh is not None and sh.switch("graphics"):
         sh.graphics.open_path(doc)
-        QTimer.singleShot(0, sh.graphics.export)
+        QTimer.singleShot(0, sh.graphics, sh.graphics.export)
 
 
 def export_drive(m) -> None:

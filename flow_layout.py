@@ -219,9 +219,9 @@ class _CanvasFilter(QObject):
                 c.setCursor(Qt.ClosedHandCursor)
                 return True
             if not _pinned(self.v, "left") and self.v.fl_left.isVisible():
-                QTimer.singleShot(0, lambda: toggle_left(self.v, False, remember=False))
+                QTimer.singleShot(0, self.v, lambda: toggle_left(self.v, False, remember=False))
         elif t == QEvent.MouseButtonRelease and getattr(self.v, "fl_tool", "select") == "hand":
-            QTimer.singleShot(0, lambda: self.v.canvas.setCursor(Qt.OpenHandCursor))
+            QTimer.singleShot(0, self.v.canvas, lambda: self.v.canvas.setCursor(Qt.OpenHandCursor))
         return False
 
 

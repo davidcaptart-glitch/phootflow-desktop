@@ -756,7 +756,7 @@ def _wire(v) -> None:
     c.selectionChanged.connect(lambda *_: refresh(v))
     c.viewChanged.connect(lambda *_: place(v))
     c.viewOptionsChanged.connect(lambda *_: refresh(v))
-    c.docChanged.connect(lambda *_: QTimer.singleShot(0, lambda: refresh(v)))
+    c.docChanged.connect(lambda *_: QTimer.singleShot(0, v, lambda: refresh(v)))
     lbl_set = v.st_msg.setText
 
     def status(text):

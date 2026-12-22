@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import os
 
+import shiboken6
 from PySide6.QtCore import QEvent, QMimeData, QObject, QPointF, QRect, QRectF, QSettings, QSize, Qt, QTimer, QUrl
 from PySide6.QtGui import QColor, QDrag, QFont, QKeySequence, QPainter, QPainterPath, QPen, QPixmap, QShortcut
 from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QFrame, QGridLayout, QHBoxLayout, QLabel, QListView,
@@ -478,7 +479,7 @@ def install(view, shell=None) -> None:
     v.ed_fold = FP.Fold("edits", "photos", v.ed_left, "Fotos de la sesión", "left", default_open=True,
                         legacy_open="edits/left")
     v.ed_fold.attach_header(v.ed_left_top)
-    v.ed_fold.changed.connect(lambda _on: QTimer.singleShot(0, lambda: place(v)))
+    v.ed_fold.changed.connect(lambda _on: QTimer.singleShot(0, v, lambda: place(v)))
     import references_hook as RH
     RH.attach(v, body, "edits")               # Referencias, a la derecha y plegado
     v.refs.colorPicked.connect(lambda c: _ref_color(v, c))
@@ -742,7 +743,7 @@ def _build_left(v) -> QFrame:
     f.viewport().installEventFilter(v.ed_libdrag)
     lv.addWidget(f, 1)
     for sig in (f.model().rowsInserted, f.model().rowsRemoved, f.model().modelReset):
-        sig.connect(lambda *_: QTimer.singleShot(0, lambda: _fit_lib(v)))
+        sig.connect(lambda *_: _soon(f, lambda: _fit_lib(v)))
     v.lib_info.setParent(None)
     v.lib_info.setObjectName("edMeta")
     lv.addWidget(v.lib_info)
@@ -829,7 +830,7 @@ def _build_right(v) -> QFrame:
     ll.customContextMenuRequested.connect(lambda pt: _layer_menu(v, ll.viewport().mapToGlobal(pt)))
     ll.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
     for sig in (ll.model().rowsInserted, ll.model().rowsRemoved, ll.model().modelReset):
-        sig.connect(lambda *_: QTimer.singleShot(0, lambda: _fit_layers(v)))
+        sig.connect(lambda *_: _soon(ll, lambda: _fit_layers(v)))
     v.ed_layerdrag = _LayerDrag(v)
     ll.viewport().installEventFilter(v.ed_layerdrag)
     ll.show()
@@ -907,6 +908,13 @@ def _build_right(v) -> QFrame:
     rv.addWidget(sc, 1)
     v.ed_right = w
     return w
+
+
+def _soon(w, fn) -> None:
+    """`fn()` en el siguiente giro del bucle, solo mientras `w` viva: las listas avisan de las filas que quitan
+    también mientras se borran, y entonces ya no se puede ni usar como contexto del temporizador."""
+    if shiboken6.isValid(w):
+        QTimer.singleShot(0, w, fn)
 
 
 def _fit_layers(v) -> None:

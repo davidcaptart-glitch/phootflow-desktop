@@ -423,13 +423,13 @@ class _CanvasFilter(QObject):
         t = e.type()
         v = self.v
         if t == QEvent.MouseButtonPress:
-            QTimer.singleShot(0, lambda: _background_click(v))
+            QTimer.singleShot(0, v, lambda: _background_click(v))
             v.gl_hint.hide()
         elif t == QEvent.KeyPress and e.key() == Qt.Key_Tab and not e.modifiers():
             toggle_left(v)
             return True
         elif t in (QEvent.Resize, QEvent.Paint):
-            QTimer.singleShot(0, lambda: place(v))
+            QTimer.singleShot(0, v, lambda: place(v))
         return False
 
 
@@ -520,7 +520,7 @@ def toggle_left(v, on: bool | None = None, remember: bool = True) -> None:
         b.setChecked(on and k == key)
     if remember:
         _settings().setValue("layout/left_open", on)
-    QTimer.singleShot(0, lambda: place(v))
+    QTimer.singleShot(0, v, lambda: place(v))
 
 
 def toggle_right(v, on: bool | None = None, remember: bool = True) -> None:
@@ -535,7 +535,7 @@ def show_pages(v, on: bool | None = None) -> None:
     v.page_strip.setVisible(on)
     v.gl_pagebar.setVisible(on)
     v.gl_pages.setChecked(on)
-    QTimer.singleShot(0, v.canvas.fit)
+    QTimer.singleShot(0, v.canvas, v.canvas.fit)
 
 
 # ------------------------------------------------------------------ barra de contexto
@@ -922,7 +922,7 @@ def refresh(v) -> None:
     if hasattr(v, "photos"):
         n = v.photos.count()
         v.gl_session_btn.setText(f"Ver {n}" if n else "Ver")
-    QTimer.singleShot(0, lambda: place(v))
+    QTimer.singleShot(0, v, lambda: place(v))
 
 
 def _wire(v) -> None:
