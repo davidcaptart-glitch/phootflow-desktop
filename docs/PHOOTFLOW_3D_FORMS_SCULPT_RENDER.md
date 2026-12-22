@@ -30,7 +30,7 @@ Blender o Autodesk Maya) no es realista. Sí lo es un SCULPT acotado que convier
 Lo más importante:
 
 1. **No partimos de cero.** Ya hay visor OpenGL, lector y escritor GLB, simulación de tela, giro en vídeo y un paquete
-   común `render3d/`, aunque ese paquete **está sin terminar y sin guardar en git** [C].
+   común `render3d/`, ya terminado como base y en git [C].
 2. **El stack del encargo no es el nuestro.** PhootFlow no es un SaaS: es un programa de Windows en Python y Qt. No hay
    FastAPI, Next.js, Redis ni MinIO, y no hacen falta ahora (§2.3).
 3. **La IA de imagen a 3D no va a correr en este PC.** Los modelos buenos piden NVIDIA y la tarjeta es una AMD RX 6800.
@@ -53,17 +53,17 @@ Lo más importante:
 
 | Pieza | Qué hace | Estado |
 |---|---|---|
-| `fashion_gl.py` | Visor OpenGL 3.3 de prendas: sombras, luz de estudio, tono ACES, escenas y sombras proyectadas, imagen fuera de pantalla | En git; con cambios de otra sesión sin guardar [C] |
+| `fashion_gl.py` | Visor OpenGL 3.3 de prendas: sombras, luz de estudio, tono ACES, escenas y sombras proyectadas, imagen fuera de pantalla | En git [C] |
 | `fashion_mesh.py`, `fashion_sim.py` | Malla desde el patrón 2D y caída de tela (PBD) | En uso [C] |
 | `fashion_export3d.py` | Escritor GLB con normales, UV y textura; vídeo girando de 6 s | En git [C] |
-| `render3d/` | Cámara, OpenGL, selección con rayo, lectores GLB/OBJ, pintor de superficies (pintura, vinilo, cromo, cristal, goma, plástico) | **Sin terminar y sin guardar en git** [C] |
-| `signage/mesh3d.py` | Vehículo en 3D desde su ficha | **Sin guardar en git** [C] |
+| `render3d/` | Base común terminada el 22/12/2026: un solo lector y escritor GLB, escena con materiales PBR, luces y UV, pintor de superficies, pintor PBR y visor de una o cuatro vistas (sin engancharlo aún a ninguna ventana) | En git [C] |
+| `signage/mesh3d.py` | Vehículo en 3D desde su ficha | En git [C] |
 | `scene_compose.py`, `product/scene.py` | Composición 2D de un producto en una escena | **Sin guardar en git** [C] |
 | `../PhootFlow-Mobile` (`viewer.ts`) | Visor WebGL2 propio de prendas | Sin Three.js ni Babylon.js [C] |
 
-Límites de `render3d/` hoy [C]: el lector GLB solo trae posiciones, normales e índices (sin UV, materiales, texturas,
-esqueletos ni animación); no hay material PBR metal-rugosidad completo, ni HDRI; la selección recorre todos los
-triángulos, sin estructura de aceleración. Es la base correcta, no un motor acabado.
+Límites de `render3d/` hoy [C]: sin HDRI (los entornos son procedurales), esqueletos ni animación; el cristal se ve
+transparente, sin refracción; una sola luz proyecta sombra; la selección recorre todos los triángulos (unos 0,12 s con
+500.000), sin estructura de aceleración. Es la vista de trabajo: la imagen final necesita otro motor.
 
 ### 2.2 Lo que se reutiliza sin escribirlo otra vez
 
@@ -366,12 +366,12 @@ día hubiera servidor, GPL y AGPL se tratan de forma distinta y habría que repe
 |---|---|---|---|
 | Geometry Engine | Biblioteca de mallas + **proceso** CAD | `fashion_mesh`, `signage/mesh3d`, `render3d/pick` | OCCT, booleanas, aceleración |
 | Scene Manager | Biblioteca sin Qt | Escenas de FASHION | Documento `.pfscene` |
-| Material System | Biblioteca + datos JSON | 6 acabados en `render3d/surface`, telas de FASHION | PBR y texturas |
+| Material System | Biblioteca + datos JSON | `render3d/scene` y `pbr` (12 materiales PBR con texturas), 6 acabados en `surface`, telas de FASHION | Biblioteca para el usuario |
 | Camera System | Biblioteca | `render3d/camera` | Focal real, profundidad de campo, recorridos |
-| Asset Pipeline | Biblioteca + trabajador | Lectores GLB/OBJ | UV, materiales, STL/3MF/STEP |
-| 3D Viewport | Interfaz, **un visor para los tres módulos** | `render3d/surface`, `fashion_gl` | Cuatro vistas, aristas, selección de cara y arista, manipuladores, HDRI (§6.12) |
+| Asset Pipeline | Biblioteca + trabajador | GLB en los dos sentidos con UV y materiales; leer OBJ | STL/3MF/STEP |
+| 3D Viewport | Interfaz, **un visor para los tres módulos** | `render3d/viewer`: una o cuatro vistas, aristas, selección de objeto y cara | Elegir aristas, manipuladores, HDRI (§6.12) |
 | Boceto 2D exacto (añadido) | Biblioteca sin Qt | `snap_core`, lienzo de VECTOR | Entidades, restricciones y cotas (§6.10) |
-| Export Engine | Biblioteca | `fashion_export3d` | Unificar con `render3d` |
+| Export Engine | Biblioteca | `render3d/glb`, común | Otros formatos |
 | Render Engine | Vista: biblioteca. Alta calidad: **proceso** | Imagen fuera de pantalla | Adaptador Blender/LuxCore |
 | Versioning | **Servicio existente** | `history/`, `storage/registry` | Datos grandes por huella |
 | Library Integration | **Servicio existente** | Tipos `model3d` y `material` | Adaptadores |
@@ -821,7 +821,7 @@ piezas a terceros. Los resultados de IA se etiquetan con su procedencia y **no s
 
 ## 9. Pruebas de concepto propuestas
 
-No se han hecho. Los umbrales son **propuestas de partida**, no resultados. Van fuera de la rama principal, con archivos
+Hecha la puerta 9.0; las demás, no. Los umbrales son **propuestas de partida**, no resultados. Van fuera de la rama principal, con archivos
 sintéticos y sin dejar dependencias en PhootFlow.
 
 ### 9.0 Puerta previa común
@@ -829,6 +829,20 @@ sintéticos y sin dejar dependencias en PhootFlow.
 Antes de nada, en este PC y con permiso para descargar: ¿Windows deja cargar las DLL de `cadquery-ocp-novtk`,
 `manifold3d` y `pyluxcore` con Smart App Control activo? **Si OCCT se bloquea, la POC de FORMS se para** hasta tener firma
 de código u otra vía.
+
+**Resultado (22/12/2026, este PC, prueba hecha por la sesión coordinadora):**
+
+| Paquete | Carga | Funciona |
+|---|---|---|
+| `cadquery-ocp-novtk` 8.0.1.1.0 | Sí | Sí: corte exacto, redondeo y STEP. En esta versión la conversión es `TopoDS.Edge`, sin `_s` |
+| `manifold3d` 4.0.0 | Sí | Sí |
+| `pyluxcore` 2.11.2 | Sí | **No**: cierra el proceso (access violation) al crear `RenderSession` y en `GetOpenCLDeviceList`. RX 6800, controlador 32.0.12033 del 27/11/2024 |
+
+- **La puerta se abre a medias.** Smart App Control consta como **desactivado** en este PC, así que **no queda probado**
+  que las DLL carguen con él activo. Sigue pendiente para quien lo tenga encendido.
+- FORMS puede seguir con OCCT y `manifold3d`.
+- LuxCore no sirve hoy en este PC. Causa sin averiguar; el controlador es de hace dos años y actualizarlo es la primera
+  prueba, con permiso de David. Un motor que puede cerrar el programa va siempre en proceso aparte.
 
 ### 9.1 FORMS
 
@@ -871,7 +885,7 @@ Ese modelo con suelo curvo, tres luces o HDRI, dos materiales y cámara de 85 mm
 
 | Criterio | Umbral propuesto |
 |---|---|
-| Vista | ≥ 60 fps a 1080p con 500.000 triángulos |
+| Vista | ≥ 60 fps a 1080p con 500.000 triángulos. Medido el 22/12/2026 con `render3d` (RX 6800, 504.000 triángulos, fuera de pantalla): 7 ms por imagen, 12 ms con cuatro vistas ✔ |
 | Imagen final | 4K sin ruido visible; tiempo y memoria anotados por motor |
 | Coherencia | Mismo encuadre: contornos a ≤ 2 px entre vista y final |
 | Color | Carta de grises con ΔE ≤ 2 entre motores |
@@ -914,7 +928,8 @@ Una placa con cotas, dos agujeros concéntricos con sus arcos y una ranura tange
 
 | Riesgo | Prob. | Impacto | Qué hacer |
 |---|---|---|---|
-| Smart App Control bloquea los motores | Alta | Alto | Puerta 9.0; firma de código (3D-10) |
+| Smart App Control bloquea los motores | Alta | Alto | Sin comprobar con él activo (9.0); firma de código (3D-10) |
+| LuxCore cierra el proceso en AMD | Comprobado | Medio | Controlador nuevo; si no, Blender/Cycles (9.0) |
 | Alcance de SCULPT sin límite | Alta | Muy alto | v1 cerrada a niveles 1–2 e ida y vuelta con Blender |
 | Retrasa los módulos actuales | Alta | Alto | Empezar después de cerrarlos (3D-2) |
 | Redondeos y naming topológico, agravados por el modelado directo | Alta | Alto | Ids desde OCCT, papel de la cara y fallo visible (§6.11) |
@@ -924,7 +939,6 @@ Una placa con cotas, dos agujeros concéntricos con sus arcos y una ranura tange
 | Cuatro vistas y ventanas sueltas | Media | Medio | Un solo contexto y prueba con `shell_detach` |
 | VECTOR se complica para quien ilustra | Media | Alto | Precisión solo en capas técnicas |
 | Restricciones contradictorias | Alta | Bajo | Decir cuál sobra; nunca borrarla sola |
-| `render3d/` sin guardar en git | Alta | Alto | Que su sesión lo guarde antes de construir encima |
 | IA con resultados pobres | Media | Medio | Que nada dependa de ella |
 | Proveedor que cambia precio o condiciones | Media | Medio | Contrato `Provider3D`, resultados siempre locales |
 | Diferencias entre Python 3.11 y 3.12 | Media | Medio | Unificar versión (3D-6) |
@@ -933,8 +947,8 @@ Una placa con cotas, dos agujeros concéntricos con sus arcos y una ranura tange
 
 ### 10.2 Lo que no se ha podido comprobar
 
-- La carga de ninguna de estas DLL en este PC, ni sus firmas.
-- `pyluxcore` en AMD; tiempos reales de Cycles en la RX 6800.
+- La carga de estas DLL con Smart App Control activo, ni sus firmas.
+- Por qué falla `pyluxcore` en esta AMD; tiempos reales de Cycles en la RX 6800.
 - Licencias de ArmorPaint, LibreCAD y QCAD; las notas de libigl.
 - Los FAQ de blender.org, los términos completos de Meshy y las páginas de marca de Autodesk: rechazan el acceso
   automático.
@@ -961,7 +975,7 @@ Sin fechas. Cada fase acaba en algo comprobable.
 |---|---|---|---|
 | **0. Auditoría** | PhootFlow, investigación, licencias y propuesta (este documento) | — | — |
 | **1. Decisiones** | Motores, nombre, alcance; revisión jurídica ⚖ | 0 | Sí, con los módulos actuales |
-| **2. Base** | Guardar y terminar `render3d/`; un solo GLB; UV, materiales y PBR | Cerrar los módulos actuales | — |
+| **2. Base** ✔ 22/12/2026 | Guardar y terminar `render3d/`; un solo GLB; UV, materiales y PBR; motor del visor de una y cuatro vistas | Cerrar los módulos actuales | — |
 | **3. 3D CORE** | Escena, materiales, **visor común de una o cuatro vistas**, procesos en la cola, tipos de LIBRARY | 2 | `sketch2d` puede ir a la vez |
 | **4a. POC RENDER** | §9.3 | 2 | Con 4b y 4c |
 | **4b. POC FORMS** | §9.0, §9.1 con gestos y cuatro vistas, y §9.5 | 1; las cuatro vistas, 2 | Con 4a y 4c |
@@ -992,7 +1006,7 @@ El camino corto a algo útil es **2 → 3 → 6**: mejora a la vez FASHION, SIGN
 | R4 | planegcs como solver, tras compararlo | Es el de FreeCAD; wheel solo desde 3.12 [C] | Años de uso | LGPL, versión de Python | Mantenimiento del paquete | Solver propio, py-slvs (GPL, no) | Media |
 | R5 | SCULPT v1 acotado a niveles 1–2 y pinceles básicos | Tenemos capas, ids y simetría [C] | Diferencial, sin GPU | Escultura sencilla | Expectativas | Solo IA, solo Blender | Media-alta |
 | R6 | Blender solo como programa externo | GPL; línea de órdenes documentada [D] | Potencia sin desarrollarla | El usuario lo instala | Versiones ⚖ | LuxCore | Alta en no incrustarlo |
-| R7 | `render3d/` como vista única | FASHION ya usa partes [C] | Sin dependencias, un motor | PBR por hacer | Está sin guardar | Three.js en QtWebEngine | Alta |
+| R7 | `render3d/` como vista única | FASHION ya usa partes [C] | Sin dependencias, un motor | Sin HDRI todavía | Base en git desde el 22/12/2026 | Three.js en QtWebEngine | Alta |
 | R8 | Three.js solo si hay portal 3D | No hay web 3D [C] | Evita trabajo ahora | Otro sombreado que igualar | Diferencias de aspecto | Babylon, model-viewer | Alta |
 | R9 | IA 3D detrás de `Provider3D`, externa y opcional | AMD sin soporte; Tripo no entrena con clientes de pago [D] | Sin infraestructura | Coste para el usuario | Condiciones ⚖ | NVIDIA, TripoSR | Media |
 | R10 | GLB entre módulos; STEP y 3MF hacia fuera | Lector y escritor ya hechos [C] | Abierto | STEP pierde el árbol | Unidades | USD | Alta |
