@@ -1032,6 +1032,11 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   `distance_ppi` (agudeza visual, 1 minuto de arco: 3438 / pulgadas) y de mayúsculas por debajo de
   `distance_letter_mm` (regla de rotulación: 1 pulgada por cada 10 pies); cada aviso dice de dónde sale la cifra y
   que manda el taller. También lo que cae en el doblez de un dobladillo.
+  Campaña en varias medidas (`flow_campaign`, sin Qt): `make_size` copia el documento entero y recoloca cada página
+  con `G.reflow` (sin capas técnicas) → un documento propio por medida con `spec["campaign"]` = origen y huella
+  (`artwork_sig`: el contenido, no la medida ni el perfil); el origen apunta las suyas en `campaign_sizes`. `state`
+  = current/outdated/missing: avisa en el bloque «Campaña en varias medidas» de Elementos, nunca rehace nada
+  (`flow_panels_ui.make_sizes`, `refresh_campaign`).
   Detalle y pendientes en `docs/flow.md`. Vista: `flow.py` (`FlowView`).
   Acciones en el registro común (`actions/flow.py`, 68: documento, edición, páginas, añadir, texto, objeto, diseño
   y vista; teclas de hoy con `via="host"`) y `flow_actions.py` (`handlers` —sin documento abierto no hacen nada—,

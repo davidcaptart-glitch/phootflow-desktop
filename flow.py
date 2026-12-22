@@ -1066,6 +1066,7 @@ class FlowView(QWidget):
         self.refresh_shares()
         self.refresh_brand()
         FX.on_open(self)
+        FPU.refresh_campaign(self)
         FX.refresh(self)
         FX.check_comments(self)
         QTimer.singleShot(0, self.canvas.fit)
@@ -1753,6 +1754,8 @@ class FlowView(QWidget):
             b.clicked.connect(fn)
             g.addWidget(b, n // 2, n % 2)
         v.addLayout(g)
+        v.addSpacing(8)
+        FPU.add_campaign_block(self, v)
         FX.add_sections(self, v)
         v.addStretch(1)
         return w

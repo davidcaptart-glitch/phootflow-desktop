@@ -329,5 +329,80 @@ class DistanceTest(unittest.TestCase):
         self.assertIsNone(PR.view_distance_m(v.doc))
 
 
+class CampaignTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from PySide6.QtWidgets import QApplication
+        cls.app = QApplication.instance() or QApplication([])
+
+    def _poster(self):
+        import graphics_engine as G
+        d = PR.new_print_document("Póster 50×70")
+        d["name"] = "Concierto"
+        bg = G.shape_el(d, "rect", x=0, y=0, w=d["w"], h=d["h"], fill="#202060")
+        t = G.text_el(d, "CONCIERTO")
+        t.update(x=d["w"] * 0.1, y=d["h"] * 0.05, w=d["w"] * 0.8)
+        d["pages"][0]["elements"] += [bg, t]
+        PR.add_tech_shape(d, 0, "cut", "rect", 0, 0, 100, 100)
+        return d
+
+    def test_make_size_is_own_document(self):
+        import flow_campaign as FC
+        src = self._poster()
+        d = FC.make_size(src, "Valla 8×3 m", source_path="x.pfflow")
+        self.assertNotEqual(d["id"], src["id"])
+        self.assertEqual(PR.spec(d)["product"], "Valla 8×3 m")
+        self.assertEqual(PR.spec(d)["scale"], 10.0)
+        els = d["pages"][0]["elements"]
+        self.assertFalse([e for e in els if e.get("tech")])
+        bg = els[0]
+        self.assertAlmostEqual(bg["w"], d["w"], delta=1)          # el fondo llena la medida nueva
+        self.assertAlmostEqual(bg["h"], d["h"], delta=1)
+        self.assertEqual(PR.spec(d)["campaign"]["sig"], FC.artwork_sig(src))
+        self.assertEqual(src["pages"][0]["elements"][0]["w"], src["w"])   # el origen no cambia
+
+    def test_state_warns_never_redoes(self):
+        import flow_campaign as FC
+        import flow_store as FS
+        cfg = tempfile.mkdtemp()
+        src = self._poster()
+        sp = FS.save(cfg, src, FS.doc_path(cfg, src["id"]))
+        d = FC.make_size(src, "Mupi 118,5×175", source_path=sp)
+        self.assertEqual(FC.state(d)["kind"], "current")
+        PR.spec(src)["view_m"] = 3                          # cambiar el perfil o la distancia no desfasa
+        FS.save(cfg, src, sp)
+        self.assertEqual(FC.state(d)["kind"], "current")
+        src["pages"][0]["elements"][1]["text"] = "CONCIERTO 2"
+        FS.save(cfg, src, sp)
+        before = json_copy(d)
+        st = FC.state(d)
+        self.assertEqual(st["kind"], "outdated")
+        self.assertIn("No se rehace sola", FC.message(st))
+        self.assertEqual(d, before)
+        os.remove(sp)
+        self.assertEqual(FC.state(d)["kind"], "missing")
+
+    def test_flow_make_sizes(self):
+        import flow
+        import flow_panels_ui as FPU
+        v = flow.FlowView(tempfile.mkdtemp())
+        v.new_print_document("Cartelería", accept=lambda dlg: True)
+        v.doc["pages"][0]["elements"] += self._poster()["pages"][0]["elements"][:2]
+        v.commit("arte")
+        paths = FPU.make_sizes(v, [("Póster A2", None, None), ("Lona PVC 300×100", 4000, 1000)])
+        self.assertEqual(len(paths), 2)
+        self.assertEqual(len(PR.spec(v.doc)["campaign_sizes"]), 2)
+        self.assertIn("2 medida", v.campaign_lbl.text())
+        v.open_path(paths[1])
+        self.assertEqual(PR.spec(v.doc)["nominal_mm"], [3000, 1000])
+        self.assertIn("al día", v.campaign_lbl.text())
+        self.assertTrue(v.campaign_open.isVisibleTo(v) or not v.isVisible())
+
+
+def json_copy(d):
+    import json
+    return json.loads(json.dumps(d))
+
+
 if __name__ == "__main__":
     unittest.main()

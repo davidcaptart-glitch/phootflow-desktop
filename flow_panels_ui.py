@@ -4,6 +4,8 @@
   de partida de dobladillo y ojales, y el nombre de tinta plana de cada capa técnica, p. ej. «CutContour»).
 - Acabados en la página: `add_hem`, `add_eyelets`, `add_die`, `toggle_mirror` (botones de Capas técnicas).
 - `set_view_distance`: a cuántos metros se mira la pieza (`spec(doc)["view_m"]`, lo usa el preflight).
+- Campaña en varias medidas (`flow_campaign`): `add_campaign_block` (bloque en Elementos), `make_sizes` (un
+  documento por medida) y `refresh_campaign` (avisa si el origen cambió; nunca rehace nada).
 - Al exportar: `export(view, páginas)` = diálogo con los ajustes en vigor (perfil + documento), cuántos paños salen
   y el PDF con un paño por página. Lo que se cambia aquí va al documento (`spec(doc)["panels"]`, con Ctrl+Z).
 """
@@ -261,3 +263,114 @@ def set_view_distance(view, value: float | None = None) -> float | None:
     view.commit("Distancia de lectura")
     view.refresh_props()
     return value
+
+
+# ------------------------------------------------------------------ campaña en varias medidas
+
+def add_campaign_block(view, layout) -> None:
+    from PySide6.QtWidgets import QPushButton
+    t = QLabel("CAMPAÑA EN VARIAS MEDIDAS")
+    t.setObjectName("blockTitle")
+    layout.addWidget(t)
+    view.campaign_lbl = QLabel("Haz este cartel en otras medidas: cada una es un documento propio.")
+    view.campaign_lbl.setWordWrap(True)
+    view.campaign_lbl.setObjectName("muted")
+    layout.addWidget(view.campaign_lbl)
+    h = QHBoxLayout()
+    b = QPushButton("Otras medidas…")
+    b.setObjectName("small")
+    b.clicked.connect(lambda: make_sizes(view))
+    h.addWidget(b)
+    view.campaign_open = QPushButton("Abrir el original")
+    view.campaign_open.setObjectName("small")
+    view.campaign_open.clicked.connect(lambda: _open_source(view))
+    h.addWidget(view.campaign_open)
+    layout.addLayout(h)
+
+
+def refresh_campaign(view) -> dict:
+    import flow_campaign as FC
+    if not getattr(view, "campaign_lbl", None) or not view.doc:
+        return {"kind": "none"}
+    st = FC.state(view.doc)
+    sizes = PR.spec(view.doc).get("campaign_sizes", [])
+    if st["kind"] != "none":
+        text = FC.message(st)
+    elif sizes:
+        text = f"{len(sizes)} medida(s) de esta campaña: " + ", ".join(r.get("product", "") for r in sizes)
+    else:
+        text = "Haz este cartel en otras medidas: cada una es un documento propio."
+    view.campaign_lbl.setText(text)
+    view.campaign_open.setVisible(st["kind"] in ("current", "outdated"))
+    return st
+
+
+def _open_source(view):
+    import flow_campaign as FC
+    st = FC.state(view.doc)
+    if st.get("source_path"):
+        view.open_path(st["source_path"])
+
+
+def make_sizes(view, products: list[tuple] | None = None) -> list[str]:
+    """Crea un documento por medida (`products` = [(nombre, w_mm, h_mm)…] o se eligen en un diálogo). El documento
+    abierto se guarda antes para que el origen quede como se ve. Devuelve las rutas."""
+    import flow_campaign as FC
+    import flow_store as FS
+    if not view.doc:
+        return []
+    if products is None:
+        products = _choose_sizes(view)
+        if not products:
+            return []
+    view.save_now()
+    src_path = view.path
+    paths = []
+    for name, w, h in products:
+        d = FC.make_size(view.doc, name, w, h, src_path)
+        p = FS.doc_path(view.cfg_dir, d["id"])
+        FS.save(view.cfg_dir, d, p)
+        FC.note_size(view.doc, d, p)
+        paths.append(p)
+    view.commit("Medidas de la campaña")
+    view.save_now()
+    refresh_campaign(view)
+    try:
+        view.refresh_home()
+    except Exception:   # noqa: BLE001 — la lista de recientes se rehace al volver al inicio
+        pass
+    return paths
+
+
+def _choose_sizes(view) -> list[tuple]:
+    from PySide6.QtWidgets import QListWidget, QListWidgetItem
+    from PySide6.QtCore import Qt
+    dlg = QDialog(view)
+    dlg.setWindowTitle("Otras medidas de la campaña")
+    f = QFormLayout(dlg)
+    lst = QListWidget()
+    for grp in PR.SIGN_GROUPS:
+        for r in PR.sign_products(grp):
+            it = QListWidgetItem(f"{r['name']}  ·  {grp}" + ("  (orientativa)" if r["orientative"] else ""))
+            it.setData(Qt.UserRole, r["name"])
+            it.setFlags(it.flags() | Qt.ItemIsUserCheckable)
+            it.setCheckState(Qt.Unchecked)
+            lst.addItem(it)
+    f.addRow(lst)
+    lbl = QLabel("Cada medida se recoloca como «Cambiar tamaño» de Graphics y queda como un documento propio: "
+                 "revísala. Si cambias este cartel, cada medida avisa; no se rehace sola.")
+    lbl.setWordWrap(True)
+    lbl.setObjectName("muted")
+    f.addRow(lbl)
+    bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+    bb.accepted.connect(dlg.accept)
+    bb.rejected.connect(dlg.reject)
+    f.addRow(bb)
+    if dlg.exec() != QDialog.Accepted:
+        return []
+    out = []
+    for n in range(lst.count()):
+        it = lst.item(n)
+        if it.checkState() == Qt.Checked:
+            out.append((it.data(Qt.UserRole), None, None))
+    return out
