@@ -23,7 +23,7 @@ con el registro de decisiones, mandan estos.
 | Guest PWA | **Aparte**: web pequeña en `C:\Proyectos\PhootFlow Capture Live` | Permisos y enlaces de COLLABORATION |
 | Workflow Engine | No es un sistema nuevo | `session_setup`, `session_presets`, `workspace_context/profiles`, `shell_route` |
 | IA | La que ya hay, local | `scene_ai`, `eyes`, `engine.cull` |
-| FaceMatch | **Bloqueado** hasta una revisión legal | — (alternativas: por hora, por momento, favoritos, selección del fotógrafo) |
+| FaceMatch | **Se prepara, apagado** (D-218, §6). No se abre a invitados de verdad sin revisión legal | «Personas» de Events (`people.py`, `engine.face_ids`) |
 
 ## 2. Qué no se sigue de los documentos
 
@@ -63,3 +63,32 @@ SDK y aceptar su licencia lo hace David.
 
 Se preguntan al empezar cada paso, no antes: qué se publica solo, descargas de los invitados, cuánto dura la galería, subida de fotos
 de los invitados (siempre con moderación), y qué hacer con menores e imágenes de asistentes (revisión legal).
+
+## 6. Caras: agrupar y «Encuentra tus fotos» (D-218)
+
+Pedido por David el 22/12/2026. Nada programado para el directo todavía. Son dos funciones con interruptores separados:
+
+1. **Agrupar caras, para el fotógrafo.** Ya existe en Events («Personas», modelo local, apagado por defecto). En directo se añade
+   ir sumando cada foto nueva a sus grupos sin rehacerlos enteros ni perder lo corregido a mano. Las caras se calculan detrás del
+   revelado y nunca frenan la entrada de fotos.
+2. **Selfie, para el invitado.** Desde la web, sin cuenta: se hace un selfie y ve las fotos en las que podría salir.
+
+**Reglas de las dos:**
+- Apagado por defecto, por evento, y nunca se enciende solo. Al apagar o cerrar el evento se borran los datos de caras.
+- Son datos biométricos. No se guardan en nuestros servidores, ni en los registros, ni sirven para entrenar, ni se comparan entre
+  eventos.
+- El selfie no se guarda: se usa para esa búsqueda y se borra. El invitado puede salir y borrar lo suyo.
+- El resultado es una propuesta («Podrías salir en estas 12 fotos»), nunca una identidad ni un nombre. Solo enseña fotos que ese
+  invitado ya podía ver en la galería.
+- Siempre hay otra forma de encontrarlas sin dar la cara: por hora, por momento y favoritas.
+- Límite de intentos, y una sola cara por selfie: que no sirva para buscar a otra persona a partir de una foto suya en la medida de
+  lo posible. Un selfie no demuestra quién lo envía.
+
+**Para la revisión legal** (sin respuesta aquí; no se inventa): base legal y texto del consentimiento; que buscar a una persona obliga
+a calcular las caras de **todas** las que salen, también de quien no ha dicho que sí; menores; quién es responsable, el fotógrafo o
+nosotros; plazos de borrado y registro.
+
+**Sin medir:** aciertos y errores con caras reales de una fiesta (poca luz, perfil, maquillaje), diferencias entre personas y tiempo de
+respuesta. Los umbrales de «Personas» son para agrupar, no para un selfie: se ajustan aparte.
+
+**Por decidir:** dónde se compara el selfie. Propuesta: en el PC del fotógrafo.
