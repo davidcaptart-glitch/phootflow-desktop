@@ -74,7 +74,8 @@ Pedido por David el 22/12/2026. Nada programado para el directo todavía. Son do
 2. **Selfie, para el invitado.** Desde la web, sin cuenta: se hace un selfie y ve las fotos en las que podría salir.
 
 **Reglas de las dos:**
-- Apagado por defecto, por evento, y nunca se enciende solo. Al apagar o cerrar el evento se borran los datos de caras.
+- Apagado por defecto, por evento, y nunca se enciende solo. Al apagarlo o cerrar el evento se borran los datos de caras,
+  salvo que el fotógrafo elija mantener la búsqueda hasta cerrar la galería (D-220). El borrado incluye la copia de su nube.
 - Son datos biométricos. No se guardan en nuestros servidores, ni en los registros, ni sirven para entrenar, ni se comparan entre
   eventos.
 - El selfie no se guarda: se usa para esa búsqueda y se borra. El invitado puede salir y borrar lo suyo.
@@ -95,3 +96,10 @@ respuesta. Los umbrales de «Personas» son para agrupar, no para un selfie: se 
 lista de fotos. Nuestro servidor, si hace falta de intermediario, no puede abrirlo ni lo guarda. Consecuencias: funciona con el PC
 encendido y con Internet; si no, la web lo dice y ofrece la hora, el momento y las favoritas. Cómo se comunican la web y el PC sin
 abrir puertos en la red del local está por estudiar.
+
+**La nube del fotógrafo, como opción** (D-220). Las fotos de la galería van en su almacenamiento, como todo. Los datos de caras se quedan
+en el PC; si el fotógrafo lo activa, también una copia en su nube, cifrada antes de subir y con la clave solo en sus equipos, hasta
+que se cierre la galería. Sirve para seguir en otro PC suyo y para buscar los días siguientes. El selfie no se guarda en ningún caso.
+- Drive, OneDrive o Dropbox **guardan, pero no comparan**: hace falta un equipo encendido que abra los datos y busque.
+- Pasar los datos al móvil del invitado para comparar allí queda descartado: le daríamos las caras de todos.
+- Buscar con el PC apagado pide un **servidor propio del fotógrafo o de su empresa**. Queda para cuando exista ese servidor (D-45).
