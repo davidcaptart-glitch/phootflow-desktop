@@ -2170,6 +2170,83 @@ class FashionView(QWidget):
                                 "Ábrelo en PhootFlow Pro › Moda. Cuando lo cambies allí, guárdalo y tráelo aquí con "
                                 "Móvil › «Traer los cambios del móvil…».")
 
+    def _ready_mesh(self, title: str):
+        """(prenda, malla caída) o None con el aviso."""
+        g = self.cur()
+        if self.doc is None or g is None or self.defn(g) is None:
+            QMessageBox.information(self, title, "Elige primero una prenda.")
+            return None
+        mesh = self.meshes.get(self._key(g))
+        if mesh is None:
+            QMessageBox.information(self, title, "Espera a que la prenda termine de caer.")
+            return None
+        return g, mesh
+
+    def _save_name(self, g: dict, folder: str, ext: str) -> str:
+        safe = "".join(c if c.isalnum() or c in " -_" else "_" for c in g["name"]).strip() or "prenda"
+        return os.path.join(os.path.expanduser("~"), folder, safe + ext)
+
+    def export_glb(self) -> None:
+        """Fase 4: la prenda ya caída, con su arte, a GLB (glTF 2.0) para tiendas en línea y AR (fashion_export3d)."""
+        got = self._ready_mesh("Exportar en 3D (GLB)")
+        if not got:
+            return
+        g, mesh = got
+        import fashion_export3d as X3
+        fn, _ = QFileDialog.getSaveFileName(self, "Exportar la prenda en 3D", self._save_name(g, "Documents", ".glb"),
+                                            "glTF binario (*.glb)")
+        if not fn:
+            return
+        QGuiApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            X3.export_glb(fn, g, self.defn(g), mesh, self.pieces_of(g))
+        except Exception as e:      # se informa
+            QGuiApplication.restoreOverrideCursor()
+            QMessageBox.warning(self, "Exportar en 3D (GLB)", f"No se pudo exportar la prenda: {e}")
+            return
+        QGuiApplication.restoreOverrideCursor()
+        self._note_export(fn)
+        self.saved_lbl.setText(f"GLB guardado ({os.path.getsize(fn) // 1024} KB)")
+
+    def export_turntable(self) -> None:
+        """Fase 4: vídeo MP4 de la prenda dando una vuelta, con la luz y el fondo del visor (fashion_export3d)."""
+        got = self._ready_mesh("Vídeo girando")
+        if not got:
+            return
+        g, mesh = got
+        import fashion_export3d as X3
+        from PySide6.QtWidgets import QProgressDialog
+        fn, _ = QFileDialog.getSaveFileName(self, "Vídeo de la prenda girando", self._save_name(g, "Videos", ".mp4"),
+                                            "Vídeo MP4 (*.mp4)")
+        if not fn:
+            return
+        if not hasattr(self, "_off"):
+            self._off = FGL.OffscreenRenderer()
+        if not self._off.ok:
+            QMessageBox.warning(self, "Vídeo girando", "No se pudo abrir OpenGL para pintar el vídeo.")
+            return
+        mann = self.manns.get(self._key(g)) if (g["view"].get("mannequin") or mesh.get("pose") == "hanging") else None
+        dlg = QProgressDialog("Pintando la vuelta…", "Cancelar", 0, 100, self)
+        dlg.setWindowTitle("Vídeo girando")
+        dlg.setMinimumDuration(300)
+
+        def progress(done, total):
+            dlg.setMaximum(total)
+            dlg.setValue(done)
+            QApplication.processEvents()
+        try:
+            out = X3.export_turntable(fn, self._off, g, self.defn(g), mesh, self.pieces_of(g),
+                                      opts=dict(self.viewer.r.opts), mannequin=mann, progress=progress,
+                                      cancelled=dlg.wasCanceled)
+        except Exception as e:      # se informa
+            dlg.close()
+            QMessageBox.warning(self, "Vídeo girando", f"No se pudo hacer el vídeo: {e}")
+            return
+        dlg.close()
+        if out:
+            self._note_export(out)
+            self.saved_lbl.setText(f"Vídeo guardado ({X3.TURN_SECONDS:g} s)")
+
     def import_mobile(self) -> None:
         if self.doc is None:
             return

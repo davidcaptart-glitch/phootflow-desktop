@@ -31,6 +31,8 @@ ACTIONS = [
     _a("file.techpack", "Ficha técnica…", effect="disk", keywords="pdf taller medidas serigrafia bordado dtf"),
     _a("file.send_dtf", "Enviar a DTF…", effect="disk", keywords="imprimir transfer zonas 300 ppp"),
     _a("file.to_mobile", "Llevar al móvil…", effect="disk", keywords="pfgarment phootflow pro"),
+    _a("file.export_glb", "Exportar en 3D (GLB)…", effect="disk", keywords="gltf ar realidad aumentada tienda 3d"),
+    _a("file.turntable", "Vídeo de la prenda girando…", effect="disk", keywords="mp4 vuelta 360 render video"),
     _doc("file.from_mobile", "Traer cambios del móvil…", keywords="pfgarment phootflow pro"),
     # Edición
     _doc("edit.undo", "Deshacer", ("Ctrl+Z",), via="host", undo="none", keywords="atras"),

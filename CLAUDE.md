@@ -1004,6 +1004,12 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   de al lado (`DZ.seam_pairs` rectas, `seam_transform`, `wraps_into`); `render_piece` y las zonas de DTF (`z["wrap"]`) lo pintan.
   Imágenes grandes (`fashion_shots.py`, «Guardar imagen…»): la vista en 4K (`view_shot`) y fotos de producto en 4K sobre
   blanco, frente/perfil/espalda a 4:5 (`product_shots`), con el arte a `art_ppm`.
+  En 3D fuera de PhootFlow (`fashion_export3d.py`, acciones `fashion.file.export_glb` y `fashion.file.turntable`):
+  GLB (glTF 2.0, escritor propio en numpy) de la prenda ya caída, una malla por pieza en metros con normales y UV,
+  color en `baseColorFactor` o textura PNG (color + arte, sobre `DZ.piece_rect`) en las piezas con arte; `read_glb`/
+  `accessor_array` = lector mínimo. Vídeo MP4 (mp4v) de una vuelta con `OffscreenRenderer` (`export_turntable`,
+  6 s a 30 fps, 1080×1350, con cancelar). Pruebas en `tests/test_fashion_export3d.py` (el vídeo necesita OpenGL:
+  con `offscreen` se salta).
   Ficha técnica en PDF (`fashion_techpack.py`, «Ficha técnica…»): por técnica (`TECHNIQUES` DTF/serigrafía/bordado/
   sublimación), portada, medidas por talla, una página por zona acotada y avisos orientativos (`summary`, `preview`).
   La técnica elegida para cada arte en la barra de FashionMezcla (`L["tech"]`, `FX.zone_tech` = la más repetida de la
