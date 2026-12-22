@@ -1503,6 +1503,8 @@ class SettingsScreen(QWidget):
 
     # ---------------------------------------------------------- Cuenta y licencia
     def _build_account(self, p: Page) -> None:
+        import cuenta_ui as CU                       # «Cuenta PhootFlow»: sin servidor configurado, nada
+        self.account_box = CU.install(p, self.cfg)
         g = p.group("Licencia")
         b = button("Ver la licencia…")
         b.clicked.connect(self._show_license)
@@ -1519,6 +1521,8 @@ class SettingsScreen(QWidget):
                           "equipo se hace desde «Ver la licencia…»")
 
     def _refresh_account(self) -> None:
+        if getattr(self, "account_box", None) is not None:
+            self.account_box.check()
         try:
             import license as LIC
             e = LIC.evaluate()

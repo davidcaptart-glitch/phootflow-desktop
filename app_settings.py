@@ -94,7 +94,9 @@ HELP = {
               "halo. Solo cambia lo que ves: lo que se exporta lo decide cada agujero.",
               [("forms", "Para el taller o Modelada: en la tarjeta de cada agujero"),
                ("forms", "Lo mismo, a mano: «Roscas» en la barra de debajo de la pieza")]),
-    "account": ("Cuenta", "La licencia funciona 7 días sin conexión y se comprueba sola cada 6 horas.", []),
+    "account": ("Cuenta", "La licencia funciona 7 días sin conexión y se comprueba sola cada 6 horas. La cuenta "
+                "PhootFlow sirve para compartir, trabajar en equipo y entrar sin clave; no hace falta para editar. "
+                "La contraseña, el doble factor y la baja se gestionan en la web de tu cuenta.", []),
     "modules": ("Módulos y espacios", "Los espacios que fijas salen primero en el selector de arriba. Un perfil o una "
                 "regla nunca abre lo que tu licencia no incluye.",
                 [("events", "¿Cómo editar esta sesión?")]),

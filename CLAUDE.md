@@ -1088,15 +1088,17 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   R-13; huella derivada de la de la licencia, no la misma), `device()` reintenta si quedó pendiente.
   Contrato para COLLABORATION: `active_person(cuenta)` → `ActivePerson` (`account_id`, `represents` =
   `("account:<id>",)`, `email_hash` igual que `collab.model.email_hash`, `may_link` solo con correo verificado,
-  `device_id`/`can_reserve`) o None: sin sesión PhootFlow sigue igual con su licencia. `current(cfg_dir)`. Nada lo
-  usa aún en la ventana. Robustez (revisión del 22-12-2026): la vuelta del navegador = un hilo por conexión con
+  `device_id`/`can_reserve`) o None: sin sesión PhootFlow sigue igual con su licencia. `current(cfg_dir)`. En la ventana
+  (D-261): `cuenta_ui.AccountBox` en Ajustes › Cuenta y licencia, grupo «Cuenta PhootFlow» (`install`; sin servidor no
+  se crea): sin sesión, esperando al navegador (`WaitDialog`), con sesión y sesión que ya no vale; red en un hilo
+  (`_Worker`) y `check` cada `CHECK_MS` y al mostrarse; `web` de cuenta.json = la web de la cuenta. Robustez (revisión del 22-12-2026): la vuelta del navegador = un hilo por conexión con
   tope y plazo (`_CallbackServer`: conexiones calladas o byte a byte no bloquean ni Cancelar); solo se da la sesión
   por muerta con 401 o `DEAD_GRANT` (403, 429 y proxies no); `inflight` distingue una renovación cuya respuesta se
   perdió (`REVOKED_TEXT`, nunca acusa de robo); caducidad con el reloj monótono (`mono`) y `MIN_REFRESH_GAP`: la
   hora del PC mal puesta no provoca bucles; salir sin red guarda cifrado lo mínimo (`cuenta_pendiente.bin`,
   `flush_pending`, `PENDING_TEXT`); entrar con otra persona cierra la anterior y avisa `account_changed`. Pruebas con
   un servidor falso (`tests/fake_cuenta_server.py`) en `tests/test_cuenta_phootflow.py`, `test_cuenta_persona.py` y
-  `test_cuenta_robustez.py` (dos procesos de verdad).
+  `test_cuenta_robustez.py` (dos procesos de verdad); la ventana, en `tests/test_cuenta_ui.py`.
 - `derechos.py` / `entitlements.py` — modelo comercial (`docs/modelo_comercial.md`, sin Qt): catálogo de 5 productos
   principales (PF-PHO, PF-DES, PF-FSH, PF-CRV, PF-ALL) y Specialized Workspaces (WS-TATTOO: opcional en PF-DES,
   incluido en PF-ALL) como filas del mismo catálogo, cada uno con una composición **versionada** de derechos

@@ -438,12 +438,15 @@ class Account:
         except SecretError:
             log.warning("cuenta.sesion_ilegible")
             return None
+        except OSError:                    # se acaba de borrar en otro hilo (salir) o en otro proceso
+            return None
         return d if isinstance(d, dict) and d.get("server") == self.server and d.get("refresh_token") else None
 
     def _session(self) -> dict | None:
-        if self._sess is None and self.enabled():
-            self._sess = self._load()
-        return self._sess
+        with self._lock:                   # salir en otro hilo borra memoria y disco bajo el mismo candado
+            if self._sess is None and self.enabled():
+                self._sess = self._load()
+            return self._sess
 
     def status(self) -> str:
         if not self.enabled():
