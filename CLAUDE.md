@@ -1881,6 +1881,18 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   `doc["references"]`, con su nota; `doc["references"]` no cambia (lo que no es imagen o falta se queda solo ahí).
   La vista sincroniza al abrir y al añadir, y «Tablero…» abre el moodboard en el Tablero. Pruebas en
   `tests/test_references_actions.py`.
+- `sketch2d/` — **motor de croquis exacto** común de la capa técnica de VECTOR y del boceto de FORMS (sin Qt ni
+  dependencias; D-191, D-197, §6.10 de `docs/PHOOTFLOW_3D_FORMS_SCULPT_RENDER.md`). VECTOR sigue pintando Bézier:
+  la entidad exacta es el dato. `tol` = unidades (las de `render3d.model_import.UNITS`) y tolerancias con nombre
+  (`LINEAR` 1e-6 mm, `ANGULAR`, `SOLVE`, `PX_PER_MM`), en un solo sitio. `model`: documento «phootflow-sketch» 1 en mm
+  y doble precisión; entidades `point`, `line` {a, b}, `circle` {c, r}, `arc` {c, s, e, ccw}, `ellipse` {c, major,
+  ratio, t0, t1}, `bspline` {degree, poles, knots, weights} (racional si tiene pesos), con `construction` y `layer`;
+  línea, círculo, arco y elipse se apoyan en puntos por id (compartidos, como FreeCAD); ids que nunca se reutilizan
+  (`next`); restricciones (`CONSTRAINT_TYPES`) y cotas (`DIM_TYPES`, `measure`) **como datos, sin resolver** (`value`
+  número o {expr}, `driving`); una entidad partida guardará `from`; `problems`, `clean` (conserva claves desconocidas)
+  y JSON sin perder bits. `geom.curve(sk, ent)` = curva exacta: `point`/`tangent`/`length`/`bbox`/`nearest`
+  (forma cerrada en línea, círculo y arco; elipse y B-spline con Gauss–Legendre adaptativo y Newton). Pruebas en
+  `tests/test_sketch2d_*.py`.
 - `.github/workflows/build.yml` — en etiquetas `v*`: pruebas, PyInstaller, selftest del .exe, zip de código,
   sumas y release.
 
