@@ -1300,7 +1300,7 @@ Referencia del sector: 3Design, MatrixGold y TiaraCAD cubren piedras, engastes, 
 
 ### A.5 Los otros espacios del paquete
 
-Definidos por David el 22/12/2026 (D-202 a D-204). Aún no están en el catálogo ni tienen alta comercial. Guardar una pieza
+Definidos por David el 22/12/2026 (D-202 a D-204 y D-206). Aún no están en el catálogo ni tienen alta comercial. Guardar una pieza
 suelta en STL o 3MF sigue gratis en FORMS y SCULPT (D-193).
 
 | Espacio | Se apoya en | Qué hace | Límites |
@@ -1308,6 +1308,7 @@ suelta en STL o 3MF sigue gratis en FORMS y SCULPT (D-193).
 | **Impresión 3D** (D-202) | FORMS, SCULPT | Impresora de resina o filamento con medidas editables; revisar (malla cerrada, paredes, voladizos, si cabe); orientar, vaciar con drenajes, partir, compensar la contracción; varias piezas o copias en la cuba o bandeja; material y coste orientativos | Propuesta: el laminado y los soportes los hace el programa del fabricante instalado por el usuario, que recibe el 3MF o STL. Laminado propio, segunda fase por decidir |
 | **Mobiliario** (D-203) | FORMS y RENDER; SCULPT opcional | Mueble por piezas reales y paramétrico, veta y texturas, variantes, planos en VECTOR, ficha en FLOW. Propuesta añadida: lista de piezas y herrajes, plano de corte de tableros y DXF | No calcula resistencia |
 | **Arquitectura e interiorismo** (D-204) | VECTOR, FORMS, RENDER | Un solo espacio con dos comienzos, «Edificio o vivienda» e «Interior o reforma», sobre el mismo proyecto. Planta con muros, puertas, ventanas y bloques; cada bloque tiene su mueble en 3D; biblioteca con licencia comercial; imágenes; dossier en FLOW | No calcula estructuras ni comprueba normativa. En REAL ESTATE, las imágenes 3D van siempre marcadas como recreación |
+| **Personajes y animación** (D-206) | Fase 1: VECTOR. Fase 2: SCULPT y RENDER | **Primero en 2D:** separar un dibujo en partes, articulaciones, posar, línea de tiempo y salida en vídeo o con fondo transparente; no espera a SCULPT. **Después en 3D:** cuerpo base o modelo importado, esqueleto marcando puntos, poses, gestos, animación y GLB | Personajes sencillos, sin competir con Maya. Copiar el movimiento de un vídeo es una idea por probar, en local. La IA que pone el esqueleto pide NVIDIA (§3.7). SCULPT v1 sigue sin esqueletos (D-190) |
 
 **Motores comunes.** Colocar piezas en una cuba y en un tablero son problemas parecidos al de las planchas de DTF
 (`dtf/sheet.py`), que hoy solo trabaja con cajas en 2D. Planta, bloques y biblioteca de muebles son uno solo: lo diseñado en
@@ -1315,8 +1316,8 @@ Mobiliario se coloca en Arquitectura e interiorismo. JEWELRY usa Impresión 3D p
 
 **Al registrarlos:** `interior-design`, planificado en el catálogo, pasa a ser Arquitectura e interiorismo; no se crean dos.
 
-**Otras ideas, sin decidir:** packaging, letras corpóreas y rótulos (con SIGNAGE), personajes y mascotas, calzado y
-accesorios (FOOTWEAR y ACCESSORY, planificados).
+**Otras ideas, sin decidir:** packaging, letras corpóreas y rótulos (con SIGNAGE), calzado y accesorios
+(FOOTWEAR y ACCESSORY, planificados).
 
 ---
 
