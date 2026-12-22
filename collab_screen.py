@@ -102,7 +102,7 @@ class Card(QFrame):
 class CollabScreen(QWidget):
     titleChanged = Signal(str)
 
-    def __init__(self, cfg_dir: str, shell=None, parent=None):
+    def __init__(self, cfg_dir: str, shell=None, drive_factory=None, parent=None):
         super().__init__(parent)
         self.setObjectName("collabScreen")
         self.setStyleSheet(SHU.ASU.QSS + SHU.QSS + QSS)
@@ -119,6 +119,9 @@ class CollabScreen(QWidget):
         self.pages = QStackedWidget()
         self.page_of: dict[str, QWidget] = {}
         self._add_page("summary", self._summary())
+        import collab_inbox_ui as CIU
+        self.inbox = CIU.InboxPage(cfg_dir, self, drive_factory)
+        self.add_section("inbox", tr("Bandeja"), self.inbox)
         root.addWidget(self.pages, 1)
         self.refresh()
 
