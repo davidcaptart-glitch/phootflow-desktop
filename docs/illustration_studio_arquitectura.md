@@ -549,3 +549,18 @@ pinceles de otros programas (`.abr`, Procreate, GIMP, Krita) y que Edits use el 
 - Lo que no hace: no hay capa húmeda que siga mezclándose entre trazos ni secado con el tiempo; la calidad se juzga
   con la vista de David.
 - Pruebas: `tests/test_draw_wet.py`.
+
+## 21. Fase 3c: pinceles de otros programas (22-12-2026)
+
+- `draw/foreign.py` (sin Qt ni dependencias nuevas; `read(ruta)` → `Foreign` con el pincel y la punta/grano en PNG):
+  Photoshop `.abr` v1/v2 (muestra y calculados: diámetro, dureza, redondez, ángulo, espaciado) y v6/7/10 (sección
+  `samp`, 8 o 16 bits, sin comprimir o PackBits, con los desplazamientos que usa GIMP; nombres de `desc` solo si
+  salen tantos como puntas); Procreate `.brush`/`.brushset` (`Shape.png` = punta, `Grain.png` = grano, nombre del
+  `Brush.archive` con `plistlib`); GIMP `.gbr` (gris o RGBA), `.gih` (primera celda) y `.vbr` (paramétrico).
+  Puntas a ≤ `MAX_TIP` px. Errores = `ValueError` con motivo.
+- `Library.import_file` los reconoce por la extensión (`import_foreign`): recursos con huella, «importado», `pack`
+  = nombre del archivo, ids nuevos (nunca pisa). En VECTOR, «Importar» del panel Pinceles los ofrece.
+- No se leen: dinámicas y ajustes de la sección `desc` de Photoshop ni los del `Brush.archive` de Procreate (se
+  queda la forma y se retoca en PhootFlow); Krita `.kpp`; que Edits pinte con el motor sigue pendiente.
+- Probado con archivos sintéticos escritos con la estructura de cada formato (no hay pinceles reales en el
+  repositorio): falta probarlo con los de David. Pruebas: `tests/test_draw_foreign.py`.

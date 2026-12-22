@@ -382,7 +382,9 @@ class PaintBrushPanel(QWidget):
 
     def _import(self) -> None:
         path = QFileDialog.getOpenFileName(self, "Importar pinceles", "",
-                                           "Pinceles (*.pfbrush *.pfbrushpack)")[0]
+                                           "Pinceles (*.pfbrush *.pfbrushpack *.abr *.brush *.brushset *.gbr *.gih *.vbr);;"
+                                           "PhootFlow (*.pfbrush *.pfbrushpack);;Photoshop (*.abr);;"
+                                           "Procreate (*.brush *.brushset);;GIMP (*.gbr *.gih *.vbr)")[0]
         if path:
             self.import_path(path)
 

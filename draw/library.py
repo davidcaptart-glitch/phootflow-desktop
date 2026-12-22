@@ -276,8 +276,16 @@ class Library:
         return len(brushes)
 
     def import_file(self, path: str) -> list[dict]:
-        """Importa un `.pfbrush`/`.pfbrushpack`: devuelve los pinceles añadidos (nunca pisa uno que ya existe)."""
-        with zipfile.ZipFile(path) as z:
+        """Importa un `.pfbrush`/`.pfbrushpack` o un pincel de otro programa (`draw.foreign`: .abr, Procreate,
+        GIMP): devuelve los pinceles añadidos (nunca pisa uno que ya existe)."""
+        from draw import foreign as FG
+        if FG.is_foreign(path):
+            return self.import_foreign(path)
+        try:
+            z = zipfile.ZipFile(path)
+        except zipfile.BadZipFile:
+            raise ValueError("No es un paquete de pinceles de PhootFlow") from None
+        with z:
             if sum(i.file_size for i in z.infolist()) > MAX_PACK:
                 raise ValueError("El paquete de pinceles es demasiado grande")
             try:
@@ -312,6 +320,26 @@ class Library:
                 out.append(self.save(b))
         return out
 
+
+    def import_foreign(self, path: str) -> list[dict]:
+        """Pinceles de Photoshop, Procreate o GIMP (`draw.foreign.read`): punta y grano a los recursos, pack = el
+        nombre del archivo, «importado»."""
+        from draw import foreign as FG
+        pack = os.path.splitext(os.path.basename(path))[0]
+        out = []
+        for f in FG.read(path):
+            b, _ = BR.clean(dict(f.brush, id="x", name=f.name or pack))
+            if f.tip_png:
+                b["tip"] = dict(b.get("tip") or {}, kind="image", src=self._store_resource(f.tip_png, ".png"))
+            if f.grain_png and isinstance(b.get("grain"), dict):
+                b["grain"] = dict(b["grain"], src=self._store_resource(f.grain_png, ".png"))
+            elif not f.grain_png:
+                b["grain"] = None
+            b["id"] = self.new_id(f.name or pack)
+            b["origin"] = "importado"
+            b["pack"] = pack
+            out.append(self.save(b))
+        return out
 
 def unused_resources(lib: Library) -> list[str]:
     """Recursos propios que ya no usa ningún pincel (para limpiar)."""
