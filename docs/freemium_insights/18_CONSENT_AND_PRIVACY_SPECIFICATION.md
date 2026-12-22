@@ -1,9 +1,9 @@
 # 18 · Consentimiento y privacidad de INSIGHTS
 
 Estado: **propuesta técnica. No es asesoramiento jurídico ni está validada.** Todo lo que lleva ⚖ necesita la
-revisión del asesor de David y del responsable de protección de datos antes de que el programa envíe nada (FI-23).
-Esa revisión ya está acordada para el registro de errores (D-90) y para los textos legales de la venta (D-84); se
-propone hacerlas a la vez.
+revisión del asesor de David y del responsable de protección de datos. David decidió (FI-23 B, 22/12/2026) lanzar el
+envío y hacer después la revisión, la EIPD y el registro. ⚠ **Riesgo RGPD aceptado por David (FI-23 B):** la información al usuario (art. 13: el texto del diálogo y la política de privacidad) y la entrada en el registro de actividades (art. 30) deberían existir desde el **primer** envío; se recomienda hacer la revisión del asesor cuanto antes. Esa revisión ya está acordada para el registro
+de errores (D-90) y para los textos legales de la venta (D-84); se propone hacerlas a la vez.
 
 ## 1. Lo que ya hay
 
@@ -30,11 +30,14 @@ propone hacerlas a la vez.
 
 ## 3. Cuándo y cómo se pregunta (FI-13)
 
-- **Una vez**, al acabar la **primera sesión de trabajo** (al cerrar PhootFlow o tras 20 minutos de uso), no en el
-  primer arranque. Antes de usar el programa nadie sabe qué está aceptando, y así la bienvenida (`shell_welcome`) no
-  tiene un muro.
-- Ventana no modal y que no tapa el trabajo, con tres botones **del mismo tamaño y peso**:
-  «Compartir todo» · «Elegir…» · «No compartir». Ninguno está preseleccionado.
+- **Una vez**, en la **bienvenida**, la primera vez que se abre PhootFlow (decisión de David, FI-13 B: «B, en la
+  bienvenida»). Es una tarjeta más de la bienvenida (`shell_welcome`, en las tres vistas A, B y C), no un muro: se
+  puede seguir sin contestar, y no contestar = todo apagado.
+- Tres botones **del mismo tamaño y peso**: «Compartir todo» · «Elegir…» · «No compartir». Ninguno está
+  preseleccionado y los cuatro permisos empiezan apagados. Debajo, el enlace «Cambiar en Ajustes › Privacidad ›»
+  (`settings_link`).
+- Como se pregunta antes de conocer el programa, el texto explica con ejemplos qué se mide y qué no (§4) y el
+  enlace «Qué se envía exactamente ›» enseña un lote de ejemplo.
 - «Elegir…» enseña los cuatro interruptores con su texto (§4) y un enlace «Qué se envía exactamente ›» que abre el
   último lote real del equipo (o uno de ejemplo) en un visor de solo lectura.
 - Si responde «No compartir» o cierra la ventana, **no se vuelve a preguntar**. Solo se pregunta otra vez si cambia
@@ -125,6 +128,10 @@ Encargados y transferencias ⚖:
 | Oposición, limitación, portabilidad | por correo con el id (política de privacidad) | el backoffice tiene `olvidar` y `exportar` por id |
 
 ## 8. EIPD y otros requisitos (FI-23) ⚖
+
+David eligió **lanzar y revisar** (FI-23 B). Lo de abajo va **después** del primer envío. Aun así, se recomienda tener
+desde el primer envío el texto del diálogo y la política de privacidad (información, art. 13) y la entrada en el
+registro de actividades (art. 30). La EIPD y la revisión del asesor, cuanto antes. ⚠ Riesgo RGPD aceptado.
 
 - **EIPD (art. 35):** la propuesta es hacer una evaluación **voluntaria y breve** aunque el riesgo parezca bajo (datos
   seudonimizados, agregados y sin categorías especiales). Hay dos motivos. El análisis de «comportamiento y

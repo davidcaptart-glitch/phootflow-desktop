@@ -1,8 +1,9 @@
 # 18 · Informes automáticos de producto
 
 Estado: **propuesta**. Hoy no existe ningún LLM en la app ni en el servidor (D-116: PHOOTFLOW AI usa plantillas). La
-IA que se pueda añadir aquí depende del PROMPT 19. La propuesta (FI-20) tiene dos pasos: primero, **reglas
-deterministas** que no cuestan nada ni ven datos de nadie; la IA, después, opcional y solo sobre agregados.
+IA que se pueda añadir aquí depende del PROMPT 19. Decisión de David (FI-20, 22/12/2026): «A como base pero plantear
+la B también». La base son **reglas deterministas** que no cuestan nada ni ven datos de nadie (§1–2). Además queda
+**diseñada** la IA que interpreta los agregados (§3), lista para que el PROMPT 19 elija modelo y sitio.
 
 ## 1. Qué produce
 
@@ -39,7 +40,20 @@ Ejemplos del prompt traducidos a reglas: «GRAPHICS está aumentando» (R1); «V
 operación» (R3); «una herramienta crece rápido» (R1); «uso muy bajo» (R5); «secuencia que podría simplificarse»
 (R6); «interés en DTF PRODUCTION» (R7); «una versión con más errores» (R4).
 
-## 3. IA para interpretar (fase posterior, opcional)
+## 3. IA para interpretar (opción B de FI-20, diseñada; la implementa el PROMPT 19)
+
+Contrato con el PROMPT 19 (lo que este documento fija y lo que deja abierto):
+
+- **Entrada:** `informe_reglas.json` (la salida de R1–R9 con sus cifras y etiquetas) + las tablas agregadas de la
+  semana que ya pasaron el umbral de 10, versión del catálogo y periodo. Nada más.
+- **Salida:** JSON validado `{resumen, hipotesis: [{texto, regla_origen?, evidencia: [cifras citadas]}], preguntas}`;
+  cada cifra citada se comprueba contra la entrada y la que no coincide se descarta. Se guarda junto al informe de
+  reglas con `modelo`, `version_instrucciones` y `revisado_por_david`.
+- **Interfaz:** en el panel, pestaña «Lectura con IA» al lado del informe de reglas, con la etiqueta «propuesta por
+  IA» en cada hipótesis; nunca sustituye al informe de reglas.
+- **Lo abierto (PROMPT 19):** modelo, si corre en local o con la clave de David (BYOK, D-105), coste y cuándo se lanza.
+- **Si no hay IA:** el panel funciona igual con las reglas.
+
 
 - **Qué ve:** solo el JSON del informe de reglas y las tablas agregadas que ya pasaron el umbral de 10. Nunca ids,
   `instalaciones_mes`, consentimientos, respuestas ni nada de LICENSING por persona.

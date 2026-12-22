@@ -91,7 +91,7 @@ CATALOGO_V1 = {
          "Fotografía profesional: sesiones de eventos, revelado RAW, edición y retoque."),
         ("PF-DES", "PHOOTFLOW DESIGN", PRINCIPAL, True, 20, [],
          "Diseño gráfico y vectorial: publicaciones, carteles, ilustración, logotipos e iconos."),
-        # FASHION todavía no existe como entorno: en el catálogo, pero no se vende
+        # FASHION ya existe como entorno (fases 1–6), pero no se vende hasta que David decida precios (D-84)
         ("PF-FSH", "PHOOTFLOW FASHION SUITE", PRINCIPAL, False, 30, [],
          "Diseño y personalización de prendas en 3D, estampados, materiales y preparación para producción."),
         ("PF-CRV", "PHOOTFLOW CREATIVE", PRINCIPAL, True, 40, [],

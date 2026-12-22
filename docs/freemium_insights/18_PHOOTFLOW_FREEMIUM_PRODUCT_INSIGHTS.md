@@ -1,9 +1,10 @@
 # 18 · PHOOTFLOW FREEMIUM & PRODUCT INSIGHTS — documento principal
 
-Estado: **propuesta** (PROMPT 18, 22/12/2026). Solo documentos: no se ha tocado código, base de datos, migraciones,
-licencias reales ni producción. Ninguna decisión está cerrada: las 24 preguntas para David son FI-01…FI-24
-(D-135…D-158 del registro, `docs/PHOOTFLOW_ARCHITECTURE_DECISIONS.md`), con opciones y recomendación en
-`18_TECHNICAL_DECISIONS.md`.
+Estado: **diseño aprobado, sin implementar** (PROMPT 18, 22/12/2026). Solo documentos: no se ha tocado código, base
+de datos, migraciones, licencias reales ni producción. David aprobó las 24 decisiones FI-01…FI-24 el 22/12/2026
+(D-135…D-158 del registro, `docs/PHOOTFLOW_ARCHITECTURE_DECISIONS.md`; detalle en `18_TECHNICAL_DECISIONS.md`).
+Cambios sobre lo recomendado: la pregunta de privacidad va en la bienvenida (FI-13 B), la IA de los informes queda
+diseñada además de las reglas (FI-20 A + B) y el envío se lanza antes de la revisión jurídica (FI-23 B).
 
 Los documentos 15 (IDENTITY), 16 (COLLABORATION) y 17 (AI TO PRODUCTION) están en `PhootFlow Capture Live/docs/`,
 una carpeta fuera de git. Esta serie va en el repositorio (`docs/freemium_insights/`) para que quede versionada junto
@@ -42,12 +43,13 @@ a `docs/modelo_comercial.md`, `docs/licencias_web.md` y `docs/registro_errores.m
      programa funciona igual se diga sí o no.
    - Cada instalación tiene un id aleatorio que no se cruza con la licencia ni con la cuenta.
    - Nunca se envían nombres de archivo, rutas, texto escrito, imágenes, clientes ni prompts.
-   - No está validado jurídicamente: necesita la revisión de tu asesor y una evaluación de impacto (EIPD) antes del
-     primer envío (FI-23).
-7. **Orden propuesto.** Primero se terminan los 7 módulos y LIBRARY (regla vigente). Después, en este orden:
+   - No está validado jurídicamente. David eligió lanzar el envío y revisar después (FI-23 B): la revisión del
+     asesor, la EIPD y el registro van detrás. ⚠ Riesgo RGPD: la información al usuario y el registro de
+     actividades deberían estar desde el primer envío, y conviene hacer pronto la revisión del asesor.
+7. **Orden aprobado (FI-24).** Primero se terminan los 7 módulos y LIBRARY (regla vigente). Después, en este orden:
    - Insights solo en local: consentimiento y SDK que escribe en disco, sin red.
    - El freemium, con IDENTITY.
-   - El envío de Insights, tras la revisión jurídica.
+   - El envío de Insights (la revisión jurídica va después, FI-23 B).
    - El panel y los informes automáticos.
 
 ## 1. Conceptos (no se mezclan)

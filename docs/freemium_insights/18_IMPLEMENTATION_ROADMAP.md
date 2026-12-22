@@ -9,7 +9,7 @@ modelo comercial (`derechos.py`, migraciones); IDENTITY y COLLABORATION, las suy
 ```
 F1 Auditoría (hecha) ──► F2 Freemium (diseño de catálogo) ──► F3 Monetización de workspaces ─┐
                                │  BLOCKED por IDENTITY 004 + licencias web L2 (tienda, cuenta)  │
-F4 Consentimiento ──► F5 Telemetría (local → envío tras FI-23) ──► F6 Panel ──► F7 Informes   │
+F4 Consentimiento ──► F5 Telemetría (local → envío; FI-23 B) ───► F6 Panel ──► F7 Informes   │
                                          │                          ▲ backoffice D-93 (L3)     │
                                          └──────────────► F8 Rollout ◄──────────────────────────┘
 ```
@@ -21,9 +21,9 @@ F4 Consentimiento ──► F5 Telemetría (local → envío tras FI-23) ──�
 | F3 | Workspaces: cinco estados en `gate`, `shell_spaces` y `view_kit`; enlaces a Ajustes y a «Ver planes»; Ajustes › Cuenta y licencia con familia y modalidad; «Me interesa» local | FI-07, FI-08, FI-11 | Shell/estilo + LICENSING | alta |
 | F4 | Consentimiento: `insights/permisos`, diálogo, tarjeta en Ajustes › Privacidad (sustituye a la casilla «Próximamente» de errores, junto con esa sesión), evidencia local | FI-12…FI-15, FI-18 | INSIGHTS | media |
 | F5a | SDK local: `insights/` (catálogo, filtro, resumen diario, cola), enganches en `Shell.switch`, `actions/bind.bind` (envolver), anfitriones de teclas, `export_visible`, `ai_core/jobs`, `gate`, ACADEMY; «Qué se envía exactamente». **Sin red** | F4, FI-16 | INSIGHTS | media |
-| F5b | Envío: función `insights`, migración `0xx_insights`, `ingerir`/`consentir`/`olvidar`/`exportar`, `pg_cron` de purga | F5a, **FI-23 hecha**, FI-17 | INSIGHTS | media |
+| F5b | Envío: función `insights`, migración `0xx_insights`, `ingerir`/`consentir`/`olvidar`/`exportar`, `pg_cron` de purga | F5a, FI-17; texto de información, política y registro de actividades (FI-23 B: la revisión del asesor y la EIPD, después) | INSIGHTS | media |
 | F6 | Panel: módulo `insights` de la función `admin` y sección en `apps/admin` (o pestaña provisional) | F5b, FI-19; backoffice (L3) | INSIGHTS + backoffice | baja |
-| F7 | Informes: reglas R1–R9 y vista; IA solo tras el PROMPT 19 | F6, FI-20 | INSIGHTS | baja |
+| F7 | Informes: reglas R1–R9 y vista; la lectura con IA (FI-20 B, contrato en `18_AUTOMATED_PRODUCT_INSIGHTS.md` §3) cuando el PROMPT 19 la habilite | F6, FI-20 | INSIGHTS | baja |
 | F8 | Rollout (`18_MIGRATION_AND_ROLLOUT_PLAN.md`) | F2, F3, (F5b si se quiere medir el lanzamiento) | coordinación | — |
 
 ## Criterios de aceptación
@@ -54,7 +54,8 @@ F4 Consentimiento ──► F5 Telemetría (local → envío tras FI-23) ──�
 - `insights/` no importa `license`, `collab` ni `errores` (prueba de importaciones).
 
 **F5b Envío**
-- FI-23 cerrada con el texto revisado.
+- Texto del diálogo y política de privacidad publicados y entrada en el registro de actividades (FI-23 B). La
+  revisión del asesor y la EIPD, después y cuanto antes. ⚠ Riesgo RGPD aceptado por David.
 - Función con pruebas de formato, duplicado, permiso, retirada, tamaño, catálogo antiguo y campos prohibidos.
 - Tope de coste: el esquema no pasa de 100 MB con 10.000 instalaciones simuladas durante 25 meses (prueba de carga
   en `phootflow-pruebas`, con el gasto preguntado antes, D-61).

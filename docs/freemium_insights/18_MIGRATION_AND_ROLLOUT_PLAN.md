@@ -56,7 +56,9 @@ Las licencias actuales no se tocan, no hace falta escribir a nadie ni se pierde 
 1. **F4 + F5a (local):** la app pregunta y resume en disco, sin red. Se puede publicar sin revisión jurídica **solo
    si** el texto dice que todavía no se envía nada. Recomendación: no mostrar el diálogo hasta que exista el envío,
    y usar F5a solo en los equipos de David y en el selftest.
-2. **FI-23:** revisión del asesor, EIPD breve, registro de actividades y política de privacidad publicada.
+2. **FI-23 B («Lanzar y revisar»):** antes del primer envío, texto del diálogo, política de privacidad publicada y
+   entrada en el registro de actividades. La revisión del asesor y la EIPD breve van después, cuanto antes.
+   ⚠ Riesgo RGPD aceptado por David.
 3. **F5b en pruebas:** esquema, función, purga, carga simulada (el gasto se pregunta antes, D-61).
 4. **Producción:**
    - migración `0xx_insights`;
@@ -97,4 +99,4 @@ Supuestos:
 | Registro de errores | FI-14: un solo permiso «Diagnóstico» y la tarjeta común en Ajustes › Privacidad |
 | Ajustes / estilo común | FI-11: estados, enlaces y la tarjeta de Privacidad |
 | Backoffice | módulo `insights` de la función `admin`, permisos `insights.*`, rol `producto` |
-| PROMPT 19 (IA) | FI-20: la IA de los informes solo sobre agregados |
+| PROMPT 19 (IA) | FI-20 B: la lectura con IA de los informes, solo sobre agregados (contrato en `18_AUTOMATED_PRODUCT_INSIGHTS.md` §3) |

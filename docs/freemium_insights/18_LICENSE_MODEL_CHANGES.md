@@ -1,7 +1,7 @@
 # 18 · Cambios en el modelo de licencias
 
-Estado: **propuesta**. Nada de esto está escrito ni aplicado. Describe qué cambiaría **si** David aprueba FI-01,
-FI-02, FI-03, FI-04, FI-06 y FI-09. Las alternativas están en `18_TECHNICAL_DECISIONS.md`. El dueño de
+Estado: **aprobado por David el 22/12/2026, sin implementar**. Nada de esto está escrito ni aplicado. Describe qué
+cambia con FI-01, FI-02, FI-03, FI-04 (opción B), FI-06 y FI-09. Las alternativas están en `18_TECHNICAL_DECISIONS.md`. El dueño de
 `derechos.py`, `derechos.ts` y `servidor_licencias/migraciones/` sigue siendo la sesión del modelo comercial
 (`modelo_comercial.md` §6). Este documento le sirve de especificación.
 
@@ -90,7 +90,7 @@ Pruebas nuevas (en `tests/test_derechos.py`, misma tabla de casos para Python y 
 - Token v2: añade `modalidades` (información). Las apps actuales ignoran las claves que no conocen
   (`license.evaluate` solo lee `derechos` y `productos`).
 - **`hasta` por modalidad (FI-04):** hoy `hasta = emitido + dias_offline × 86400`, con `dias_offline` de la
-  licencia (7 por defecto, y 7 con cuenta, D-83). Para una licencia que solo tiene FREE, propuesta: 30 días. Sale de
+  licencia (7 por defecto, y 7 con cuenta, D-83). Para una licencia que solo tiene FREE: 30 días (FI-04 B, aprobada). Sale de
   `licencias.dias_offline` al crearla (no hace falta columna nueva). Una contratación PAID nueva lo baja a 7 por la
   función SQL de pago.
 - Acción con cuenta (`licencias_web.md` §6): sin cambios de forma. Si la cuenta no tiene licencia, ofrece «Elegir

@@ -35,7 +35,7 @@ Clasificación: **EXISTING** (en código y en uso) · **PARTIAL** (en código, i
 | Cuotas y créditos | MISSING (a propósito) | `modelo_comercial.md` §3.5: forma reservada (`recursos`, `cuotas`, `consumos`), sin tablas porque no hay consumo |
 | Códigos comerciales de colaboración (`collab.cloud`…) | PROPOSED | `PHOOTFLOW_COLLABORATION_ARCHITECTURE.md`; solo `collab/policy.py` comprueba `collab.cloud` contra `owner_rights` |
 | Datos reales | UNVERIFIED hoy | `modelo_comercial.md` (15/12): 5 licencias, 3 de escritorio con PF-ALL legado. No se ha vuelto a consultar Supabase (fase de solo documentos) |
-| Coherencia del catálogo | PARTIAL | el comentario de PF-FSH dice «FASHION todavía no existe como entorno», pero `ENV_FASHION` ya está en el `Shell`. PF-FSH sigue `vendible = false` |
+| Coherencia del catálogo | EXISTING | el comentario de PF-FSH decía «FASHION todavía no existe como entorno», pero `ENV_FASHION` ya está en el `Shell`; corregido el 22/12/2026 (solo el comentario). PF-FSH sigue `vendible = false` |
 
 ### 1.2 Workspaces
 
