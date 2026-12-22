@@ -1098,7 +1098,12 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   hora del PC mal puesta no provoca bucles; salir sin red guarda cifrado lo mínimo (`cuenta_pendiente.bin`,
   `flush_pending`, `PENDING_TEXT`); entrar con otra persona cierra la anterior y avisa `account_changed`. Pruebas con
   un servidor falso (`tests/fake_cuenta_server.py`) en `tests/test_cuenta_phootflow.py`, `test_cuenta_persona.py` y
-  `test_cuenta_robustez.py` (dos procesos de verdad); la ventana, en `tests/test_cuenta_ui.py`.
+  `test_cuenta_robustez.py` (dos procesos de verdad); la ventana, en `tests/test_cuenta_ui.py`. Web de la cuenta en
+  `../PhootFlow-Mobile/apps/cuenta` (Preact, registro, entrar, «Permitir» en `/oauth/consent`, Mi cuenta; Licencias =
+  armazón de licencias-web). Recorrido de punta a punta en `tests/test_cuenta_e2e.py` (web compilada + Edge sin ventana
+  por CDP con `tests/e2e_cuenta.mjs` + el programa) contra `tests/fake_cuenta_web.py` (Auth, `cuenta` y `tienda`
+  simulados; `python tests/fake_cuenta_web.py` para usarlo a mano con `npm --prefix ../PhootFlow-Mobile/apps/cuenta run
+  dev`). Encenderlo: `docs/hoja_de_ruta/identity_encender.md`.
 - `derechos.py` / `entitlements.py` — modelo comercial (`docs/modelo_comercial.md`, sin Qt): catálogo de 5 productos
   principales (PF-PHO, PF-DES, PF-FSH, PF-CRV, PF-ALL) y Specialized Workspaces (WS-TATTOO: opcional en PF-DES,
   incluido en PF-ALL) como filas del mismo catálogo, cada uno con una composición **versionada** de derechos

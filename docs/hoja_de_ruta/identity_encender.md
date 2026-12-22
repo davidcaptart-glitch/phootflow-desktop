@@ -2,8 +2,9 @@
 
 Estado (22-12-2026): todo está escrito y probado en local, **nada está encendido**. Migración
 `servidor_licencias/migraciones/004_identidad.sql` (+ `_down`), función `servidor_licencias/functions/cuenta/`, cliente
-del escritorio `cuenta_phootflow.py` (apagado sin `server` en `cuenta.json`) y maquetas en `docs/maquetas/identity/`.
-La web de cuenta (`PhootFlow-Mobile/apps/cuenta`) se hace cuando David apruebe las maquetas.
+del escritorio `cuenta_phootflow.py` + Ajustes › Cuenta (`cuenta_ui.py`; apagado sin `server` en `cuenta.json`), web de
+cuenta `PhootFlow-Mobile/apps/cuenta` (maquetas aprobadas, D-261) y recorrido completo probado contra un servidor
+simulado (`tests/test_cuenta_e2e.py`, capturas en `docs/maquetas/identity/web/`).
 
 Cada paso lo hace David (o lo autoriza paso a paso). Ninguno toca la 003 ni la tabla `ajustes`.
 
@@ -24,12 +25,14 @@ lo dice.
 **Total para empezar: 0 €/mes** (con el sello de Brevo en los correos) **u 8,10 €/mes** sin él. Con el primer cliente de pago,
 25 $/mes más por Supabase Pro, que ya estaba previsto para LICENSING.
 
-## Antes de tocar nada: tres decisiones de David
+## Antes de tocar nada: dos decisiones de David
 
 1. **Plazo de la baja** (ID-11): días entre pedir la baja y borrar. Sin él, «Dar de baja» responde «pendiente» (la
    función lo lee de `CUENTA_BAJA_DIAS`).
 2. **Sello de Brevo**: dejarlo (0 €) o quitarlo (8,10 €/mes).
-3. **Aprobar las maquetas** (`docs/maquetas/identity/capturas/`): sin eso no se hace la web y no hay dónde registrarse.
+
+(Las maquetas ya están aprobadas: D-261.) El plazo de la baja tampoco sale en la web hasta que se decida: la constante
+`BAJA_DIAS` de `apps/cuenta/src/paginas/micuenta.tsx` está en `null` y la pantalla dice «un tiempo».
 
 ## Riesgo encontrado al comprobar, antes de encender
 
@@ -71,7 +74,9 @@ Hacerlo primero en un proyecto de pruebas (`phootflow-pruebas`, el que ya prevé
       `15_IDENTITY_EMAIL_PROVIDERS.md`.
 7. **CAPTCHA**: crear un widget de Turnstile en Cloudflare (gratis) para `cuenta.phootflow.com`; en Supabase ›
    Authentication › Bot and Abuse Protection › Enable CAPTCHA protection › Turnstile › clave secreta. La clave pública
-   va en la web.
+   va en la web (`VITE_TURNSTILE_SITE`). **Falta código**: hoy la web deja el hueco del CAPTCHA y manda un testigo de
+   relleno; con Turnstile activado en Supabase, el registro fallaría hasta poner el widget (cargar su script de
+   `challenges.cloudflare.com` en la página de registro, sin paquete npm). Hacerlo justo antes de este paso.
 8. **Servidor OAuth** (entrar desde el programa): Authentication › OAuth Server › activar; ruta de autorización
    `/oauth/consent` (la pantalla «Permitir» de la web). Authentication › OAuth Apps › Add a new client:
    «PhootFlow para Windows», **público** (sin secreto), dirección de vuelta `http://127.0.0.1/callback` (ver el riesgo de
@@ -87,9 +92,16 @@ Hacerlo primero en un proyecto de pruebas (`phootflow-pruebas`, el que ya prevé
 10. **Limpieza diaria**: Integrations › Cron › nueva tarea diaria que haga POST a `/functions/v1/cuenta` con
     `{"accion": "limpiar"}` y la cabecera `X-Cron-Secreto: <CUENTA_CRON>`. Borra los registros sin confirmar tras 7 días.
     Incluido en el plan.
-11. **Web de cuenta**: cuando esté hecha (punto 4 de D-257), proyecto de Cloudflare Pages conectado a
-    `PhootFlow-Mobile` (gratis) y dominio `cuenta.phootflow.com` (un registro CNAME en el DNS de `phootflow.com`: lo
-    decide David).
+11. **Web de cuenta** (`PhootFlow-Mobile/apps/cuenta`, hecha): proyecto de Cloudflare Pages conectado a
+    `PhootFlow-Mobile` (gratis), directorio raíz `apps/cuenta`, orden `npm run build` (en el monorepo: `npm ci` en la
+    raíz antes), salida `dist`. Variables de compilación (no son secretas, van en el JavaScript): `VITE_CUENTA_SERVER` =
+    `https://<proyecto>.supabase.co`, `VITE_CUENTA_ANON` = la clave publicable (anon) del proyecto, `VITE_TURNSTILE_SITE`
+    = la clave pública de Turnstile. `public/_redirects` ya hace que todas las rutas sirvan la página y `public/_headers`
+    impide meterla en un marco. Dominio `cuenta.phootflow.com` (un registro CNAME en el DNS de `phootflow.com`: lo
+    decide David). En Supabase › Authentication › URL Configuration: Site URL `https://cuenta.phootflow.com` y, en
+    Redirect URLs, `https://cuenta.phootflow.com/**` (vuelta de confirmar, enlace mágico y recuperar).
+    En el programa, `cuenta.json` lleva además `web` = `https://cuenta.phootflow.com` (los enlaces «Crear una cuenta» y
+    «Mi cuenta» de Ajustes).
 12. **Prueba de punta a punta** en el proyecto de pruebas: registrarse, confirmar, entrar en la web, entrar desde el
     programa (`%APPDATA%\PhootFlow\cuenta.json` con `server` y `client_id`), ver el PC en «Dispositivos», cerrarle la
     sesión desde la web y comprobar que el programa lo nota. Luego, los pasos 1–11 en `phootflow`.
@@ -98,6 +110,10 @@ Hacerlo primero en un proyecto de pruebas (`phootflow-pruebas`, el que ya prevé
 
 ## Qué se ha probado y qué no
 
+- Probado en local, de punta a punta: la web compilada en Edge sin ventana + el programa de verdad contra un servidor
+  simulado con la forma de Supabase Auth, `cuenta` y `tienda` (`tests/test_cuenta_e2e.py`: registro, confirmar, salir y
+  entrar, recuperar, «Permitir», ver el PC en Dispositivos, cerrarle la sesión y que el programa lo note; también el
+  teclado). Licencias y los equipos de la licencia, con datos simulados: lo de verdad es de licencias-web (su 005).
 - Probado en local: la 004 sobre Postgres 16 en Docker (WSL) con un sustituto mínimo de `auth` (13 pruebas: aplicar dos
   veces, deshacer sin tocar `ajustes` ni `licencias`, disparadores, RLS, dispositivos, límites, baja); la lógica de la
   función con Node (14 pruebas) y la función llamando de verdad a la 004 (1); el cliente del escritorio contra un
