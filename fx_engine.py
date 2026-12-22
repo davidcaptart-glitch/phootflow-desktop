@@ -238,6 +238,32 @@ def upscale_classic(img: np.ndarray, factor: float) -> np.ndarray:
     return np.clip(big + (big - blur) * 0.35, 0, 1)
 
 
+KEEP_SIGMA = 2.0        # px de la foto de partida
+
+
+def keep_color(big: np.ndarray, src: np.ndarray, rows: int = 512) -> np.ndarray:
+    """Devuelve a `big` (ampliada con IA) el color y la luz de la foto de partida: la IA los desplaza un poco. Se
+    corrige solo lo suave (a `KEEP_SIGMA`), no el detalle que dibuja. Por franjas, sin otra copia de la imagen.
+    Medido con 8 fotos (docs/enfocar_ia.md): el error de color baja de 1,5 a 0,8 ΔE."""
+    h, w = src.shape[:2]
+    H, W = big.shape[:2]
+    d = cv2.GaussianBlur(src - cv2.resize(big, (w, h), interpolation=cv2.INTER_AREA), (0, 0), KEEP_SIGMA)
+    gx = np.clip((np.arange(W, dtype=np.float32) + 0.5) * w / W - 0.5, 0, w - 1)
+    gy = np.clip((np.arange(H, dtype=np.float32) + 0.5) * h / H - 0.5, 0, h - 1)
+    # las columnas una vez; las filas, por franjas
+    x0 = np.minimum(gx.astype(np.int32), max(w - 2, 0))
+    x1, fx = np.minimum(x0 + 1, w - 1), (gx - x0)[None, :, None]
+    y0 = np.minimum(gy.astype(np.int32), max(h - 2, 0))
+    y1, fy = np.minimum(y0 + 1, h - 1), (gy - y0)[:, None, None]
+    for a in range(0, H, rows):
+        s = slice(a, min(a + rows, H))
+        lo, hi = int(y0[s].min()), int(y1[s].max()) + 1
+        r = d[lo:hi]
+        r = r[:, x0] * (1 - fx) + r[:, x1] * fx
+        big[s] = np.clip(big[s] + r[y0[s] - lo] * (1 - fy[s]) + r[y1[s] - lo] * fy[s], 0, 1)
+    return big
+
+
 def upscale(img: np.ndarray, factor: float = 2.0, ai: bool = True, progress=None, cancel=None) -> np.ndarray:
     """Amplía `img` (float 0..1, RGB o RGBA) por `factor` (1..4). Con IA si el modelo está descargado; el alfa
     se amplía con Lanczos. Para ×2 y ×3 se amplía ×4 con la IA y se reduce con área (más nítido que ×2 directo)."""
@@ -249,6 +275,7 @@ def upscale(img: np.ndarray, factor: float = 2.0, ai: bool = True, progress=None
         big = _esrgan_x4(rgb, progress, cancel, (tw, th))
         if (tw, th) != (big.shape[1], big.shape[0]):
             big = cv2.resize(big, (tw, th), interpolation=cv2.INTER_AREA)
+        big = keep_color(big, rgb)
     else:
         big = upscale_classic(rgb, factor)
     if img.shape[2] == 4:

@@ -213,3 +213,20 @@ Edits, y en el zoom al 100 %.
   limpia, Lanczos 45,4/0,991, x4v3 37,5/0,983, x4plus 34,7/0,975; con ruido y JPEG, 34,6/0,886, 37,0/0,981, 35,3/0,976.
 - Decisión: no se implementa, no está demostrado que mejore. Pendiente: repetir con fotos reales y, si la gráfica
   interesa solo por velocidad, probar x4v3 (el nuestro) en ella.
+
+### Con fotos de verdad (12 de una sesión de David, solo números)
+
+| Ampliar ×2 | PSNR | SSIM | Error de color ΔE |
+|---|---|---|---|
+| Limpia · sin IA (Lanczos) | 34,2 | 0,915 | 0,23 |
+| Limpia · x4v3 (el nuestro) | 30,4 | 0,889 | 1,28 |
+| Limpia · x4plus en la gráfica | 31,6 | 0,890 | 1,57 |
+| Ruido y JPEG · sin IA | 30,4 | 0,809 | 1,37 |
+| Ruido y JPEG · x4v3 | 29,6 | 0,862 | 1,59 |
+| Ruido y JPEG · x4plus | 30,9 | 0,863 | 1,74 |
+
+Empate en estructura (SSIM); x4plus acierta algo más en el píxel y desplaza más el color. **No compensa** otro motor
+y 45 MB. En una foto limpia, ampliar sin IA es lo más fiel: la IA gana cuando hay ruido o compresión.
+
+De ahí salió una mejora del nuestro, `fx_engine.keep_color` (8 fotos): se devuelve a la ampliada el color y la luz
+suaves de la de partida. Error de color 1,54 → 0,82 ΔE en limpias y 1,87 → 1,37 con ruido; PSNR +0,5 a +0,8 dB.

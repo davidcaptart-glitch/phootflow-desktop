@@ -42,7 +42,8 @@ def old_upscale(rgb, factor):
     h, w = rgb.shape[:2]
     tw, th = int(round(w * factor)), int(round(h * factor))
     big = old_x4(rgb)
-    return big if (tw, th) == (big.shape[1], big.shape[0]) else cv2.resize(big, (tw, th), interpolation=cv2.INTER_AREA)
+    big = big if (tw, th) == (big.shape[1], big.shape[0]) else cv2.resize(big, (tw, th), interpolation=cv2.INTER_AREA)
+    return FX.keep_color(big, rgb)
 
 
 class Bloques(unittest.TestCase):
@@ -77,6 +78,30 @@ class Bloques(unittest.TestCase):
         ref = cv2.resize(old_x4(small), (w, h), interpolation=cv2.INTER_AREA)
         ref = np.clip(img + (ref - img) * 0.6, 0, 1)
         self.assertLess(float(np.abs(FX.enhance_detail(img, 0.6) - ref).max()), 1e-5)
+
+
+class Color(unittest.TestCase):
+    """`keep_color`: la foto ampliada conserva el color y la luz de la de partida, sin costuras entre franjas."""
+
+    def setUp(self):
+        r = np.random.default_rng(2)
+        self.src = np.clip(cv2.GaussianBlur(r.random((90, 130, 3)).astype(np.float32), (0, 0), 4) * 3 - 1, 0.1, 0.9)
+
+    def test_quita_el_tinte_y_deja_el_detalle(self):
+        big = cv2.resize(self.src, (325, 225), interpolation=cv2.INTER_LINEAR)
+        yy, xx = np.mgrid[:225, :325]
+        fine = (((xx + yy) % 2) * 0.04 - 0.02).astype(np.float32)[..., None]
+        got = FX.keep_color(big + np.float32([0.04, -0.02, 0.03]) + fine, self.src)
+        self.assertLess(float(np.abs((got - fine - big).mean((0, 1))).max()), 0.002)
+        self.assertGreater(float(np.std(got - cv2.GaussianBlur(got, (0, 0), 1.5))), 0.015)
+
+    def test_franjas_iguales_y_tamanos_raros(self):
+        for W, H in ((260, 180), (333, 201), (130, 90)):
+            big = np.clip(cv2.resize(self.src, (W, H)) + 0.03, 0, 1)
+            a, b = FX.keep_color(big.copy(), self.src, rows=7), FX.keep_color(big.copy(), self.src, rows=10 ** 6)
+            self.assertLess(float(np.abs(a - b).max()), 1e-6)
+        one = np.full((1, 1, 3), 0.5, np.float32)
+        self.assertEqual(FX.keep_color(np.full((4, 4, 3), 0.6, np.float32), one).shape, (4, 4, 3))
 
 
 if __name__ == "__main__":
