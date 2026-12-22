@@ -55,9 +55,37 @@ def new_sketch(units: str = "mm") -> dict:
             "dims": []}
 
 
+_IDS: dict = {"sk": None, "sig": None, "set": None}
+_ID_KEYS = ("entities", "constraints", "dims")
+
+
+def _used_ids(sk: dict) -> set:
+    """Los ids en uso. Se recuerdan del último croquis: si solo se ha añadido al final de sus listas (sin mover ni
+    renombrar lo de antes, y con el último igual), se completa; si no, se rehace. Así añadir miles de entidades
+    (un DXF) no recorre el croquis entero cada vez."""
+    lists = [sk.get(k, []) for k in _ID_KEYS]
+    sig = tuple((id(L), len(L), L[-1].get("id") if L else None) for L in lists)
+    c = _IDS
+    if c["sk"] is sk and c["sig"] is not None:
+        if c["sig"] == sig:
+            return c["set"]
+        ok = True
+        for L, (lid, n, last) in zip(lists, c["sig"]):
+            if id(L) != lid or len(L) < n or (n and L[n - 1].get("id") != last):
+                ok = False
+                break
+        if ok:
+            for L, (_, n, _) in zip(lists, c["sig"]):
+                c["set"].update(x["id"] for x in L[n:])
+            c["sig"] = sig
+            return c["set"]
+    c.update(sk=sk, sig=sig, set={x["id"] for L in lists for x in L})
+    return c["set"]
+
+
 def new_id(sk: dict, prefix: str = "e") -> str:
     """Id nuevo y estable: el contador del documento solo sube (nunca se reutiliza un id borrado)."""
-    used = {x["id"] for k in ("entities", "constraints", "dims") for x in sk.get(k, [])}
+    used = _used_ids(sk)
     n = int(sk.get("next", 1))
     while f"{prefix}{n}" in used:
         n += 1
@@ -177,11 +205,40 @@ def add_dim(sk: dict, kind: str, of: list[str], at=None, value=None, driving: bo
 
 # ------------------------------------------------------------------ leer
 
+_POS: dict = {"list": None, "pos": None, "n": 0}
+
+
 def get(sk: dict, eid: str) -> dict:
-    for x in sk["entities"]:
-        if x["id"] == eid:
-            return x
-    raise KeyError(eid)
+    """La entidad con ese id. Recuerda la posición de cada id de la última lista consultada y comprueba que en esa
+    posición sigue ese id (si no, la rehace): siempre devuelve lo que hay ahora en la lista."""
+    L = sk["entities"]
+    c = _POS
+    if c["list"] is not L:
+        c.update(list=L, pos={x["id"]: i for i, x in enumerate(L)}, n=len(L))
+        fresh = True
+    else:
+        fresh = False
+        if len(L) > c["n"]:                                          # lo añadido al final
+            c["pos"].update((L[i]["id"], i) for i in range(c["n"], len(L)))
+            c["n"] = len(L)
+    while True:
+        i = c["pos"].get(eid)
+        if i is not None and i < len(L) and L[i]["id"] == eid:
+            return L[i]
+        if fresh:
+            raise KeyError(eid)
+        c.update(pos={x["id"]: i for i, x in enumerate(L)}, n=len(L))   # algo se movió o se renombró: rehacer
+        fresh = True
+
+
+def used_points(sk: dict) -> set:
+    """Los ids de punto en los que se apoya alguna entidad (de una pasada)."""
+    out = set()
+    for e in sk["entities"]:
+        for k in POINT_REFS.get(e["type"], ()):
+            if e.get(k):
+                out.add(e[k])
+    return out
 
 
 def index(sk: dict) -> dict:

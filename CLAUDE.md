@@ -1891,7 +1891,8 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   (`next`); restricciones (`CONSTRAINT_TYPES`) y cotas (`DIM_TYPES`, `measure`) **como datos, sin resolver** (`value`
   número o {expr}, `driving`); una entidad partida guardará `from`; `problems`, `clean` (conserva claves desconocidas)
   y JSON sin perder bits; el arco está sobredeterminado: **mandan el centro y el inicio**, el fin da el
-  ángulo; `move_point` e `issues` dicen el que no cuadra (`arc_radius`), que los contornos no cierran. `geom.curve(sk, ent)` = curva exacta: `point`/`tangent`/`length`/`bbox`/`nearest`
+  ángulo; `move_point` e `issues` dicen el que no cuadra (`arc_radius`), que los contornos no cierran. **Quien importa, extruye o exporta
+  llama antes a `model.problems`** (escrito en `sketch2d/__init__.py`; `dxf.write` lo copia en su informe). `geom.curve(sk, ent)` = curva exacta: `point`/`tangent`/`length`/`bbox`/`nearest`
   (forma cerrada en línea, círculo y arco; elipse y B-spline con Gauss–Legendre adaptativo y Newton).
   `intersect.intersect(c1, c2, bounded)` → `Hit(t1, t2, p)`: línea, arco y círculo en forma cerrada; con elipse o
   B-spline, tramos + Newton a `SOLVE`; `bounded=False` = recta infinita y círculo entero (alargar, prolongar);
@@ -1918,8 +1919,11 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   (`suggestions` con el error). mm ↔ px con 96/25,4 y la y invertida. Ida y vuelta medida: 3e-14 mm; girado 37°,
   ×2,5 y a 100 m, 5e-11 mm. `dxf` (sin librerías; `ezdxf` se decidirá con FORMS): `read`/`parse` = DXF ASCII R12 en
   adelante (LINE, CIRCLE, ARC, ELLIPSE, SPLINE con polos, LWPOLYLINE/POLYLINE con bulge = arcos exactos, POINT,
-  INSERT de bloques con escala y giro, DIMENSION como cota-dato con sus puntos; capas; extrusión −z; manda `$INSUNITS`: si falta o es 0 se pregunta (`DxfUnitsNeeded`
-  con tamaño y propuesta, `probe`), nunca se supone; límites `MAX_BYTES`, `MAX_DEPTH` de bloques, `MAX_ENTITIES`; lo demás contado en `skipped`; el binario se rechaza). `write` = la **única**
+  INSERT de bloques con escala y giro, DIMENSION como cota-dato con sus puntos; capas; extrusión −z; manda `$INSUNITS` (los 24 códigos exactos, `DXF_UNITS`): si falta, es 0 o
+  no se conoce, sin `units=` devuelve `(None, informe)` con `needs_units` y `hint` (ancho y alto en mm si fueran mm,
+  cm, m, in o ft): se pregunta, nunca se supone; un bloque que se inserta a sí mismo o en círculo (por la cadena de
+  nombres), `MAX_DEPTH`, `MAX_INSERTS`, `MAX_ENTITIES` y `MAX_BYTES` paran con un `DxfError` claro; números no
+  válidos (nan, inf, texto) se cuentan y nunca entran; lo demás contado en `skipped`; el binario se rechaza). `write` = la **única**
   función que escribe: R12 en mm, línea/círculo/arco/punto exactos (todos los dígitos), capas; elipses y B-splines
   como POLYLINE a menos de `chord_mm` (0,01) con aviso; construcción solo con `include_construction`
   (`PF_CONSTRUCCION`); cotas contadas, no escritas. Pruebas en `tests/test_sketch2d_*.py`.

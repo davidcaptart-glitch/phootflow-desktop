@@ -306,47 +306,65 @@ HATCH
         self.assertEqual(rep["skipped"], {"HATCH": 1})
         self.assertEqual(M.problems(sk), [])
 
-    def test_units_are_asked_never_assumed(self):
-        line = """0
+    LINE80 = """0
 LINE
 10
 0
 20
 0
 11
-120
+80
 21
-0"""
-        for units in (None, 0, 99):
-            with self.subTest(units=units):
-                with self.assertRaises(DX.DxfUnitsNeeded) as cm:
-                    DX.parse(dxf(line, units=units))
-                self.assertEqual(cm.exception.info["size"], [120.0, 0.0])
-                self.assertEqual(cm.exception.info["suggest"], "mm")
-                sk, rep = DX.parse(dxf(line, units=units), units="cm")
-                self.assertEqual(rep["units"], "cm")
-                self.assertAlmostEqual(GE.curve(sk, M.curves(sk)[0]).length(), 1200, places=9)
+40"""
+
+    def test_units_are_asked_never_assumed(self):
+        for code in (None, 0, 99):
+            with self.subTest(code=code):
+                sk, rep = DX.parse(dxf(self.LINE80, units=code))
+                self.assertIsNone(sk)                                 # no importa nada
+                self.assertTrue(rep["needs_units"])
+                self.assertIsNone(rep["units"])
+                self.assertEqual(rep["unit_code"], code)
+                h = rep["hint"]
+                self.assertEqual(h["size"], [80.0, 40.0])
+                opts = {o["units"]: o for o in h["options"]}
+                self.assertEqual((opts["cm"]["w_mm"], opts["cm"]["h_mm"]), (800.0, 400.0))
+                self.assertAlmostEqual(opts["in"]["w_mm"], 2032.0, places=9)
+                self.assertIn("80 × 40 cm = 800 × 400 mm", opts["cm"]["label"])
+                self.assertEqual(h["suggest"], "mm")
+                sk, rep = DX.parse(dxf(self.LINE80, units=code), units="cm")   # lo que elige la persona
+                self.assertFalse(rep["needs_units"])
+                self.assertAlmostEqual(GE.curve(sk, M.curves(sk)[0]).length(), 10 * math.hypot(80, 40), places=9)
                 self.assertIn("como se eligió", rep["notes"][0])
-        sk, rep = DX.parse(dxf(line, units=6), units="mm")             # manda $INSUNITS (metros)
+        sk, rep = DX.parse(dxf(self.LINE80, units=6), units="mm")      # manda $INSUNITS (metros)
         self.assertEqual(rep["units"], "m")
-        self.assertAlmostEqual(GE.curve(sk, M.curves(sk)[0]).length(), 120000, places=6)
         self.assertIn("manda eso", rep["notes"][0])
+        with self.assertRaises(DX.DxfError):
+            DX.parse(dxf(self.LINE80, units=None), units="leguas")
         with tempfile.TemporaryDirectory() as d:
             p = os.path.join(d, "s.dxf")
             with open(p, "w") as f:
-                f.write(dxf(line, units=None))
+                f.write(dxf(self.LINE80, units=None))
             info = DX.probe(p)
-            self.assertEqual((info["units"], info["ask_units"], info["suggest"]), (None, True, "mm"))
-            with open(p, "w") as f:
-                f.write(dxf(line, units=4))
-            self.assertEqual(DX.probe(p)["ask_units"], False)
+            self.assertTrue(info["needs_units"])
+            self.assertEqual(DX.read(p)[0], None)
 
-    def test_limits_for_files_from_outside(self):
-        # un bloque que se inserta a sí mismo: para en MAX_DEPTH y lo dice
-        blocks = """0
+    def test_all_unit_codes_exact(self):
+        want = {1: 25.4, 2: 304.8, 3: 1609344, 4: 1, 5: 10, 6: 1000, 7: 1e6, 8: 2.54e-5, 9: 0.0254, 10: 914.4,
+                11: 1e-7, 12: 1e-6, 13: 1e-3, 14: 100, 15: 1e4, 16: 1e5, 17: 1e12, 18: 1.495978707e14,
+                21: 1200 / 3937 * 1000, 22: 1000 / 39.37, 23: 3600 / 3937 * 1000, 24: 6336 / 3937 * 1e6}
+        for code, mm in want.items():
+            with self.subTest(code=code):
+                n = max(1.0, 1.0 / mm)                                   # que mida al menos 1 mm
+                sk, rep = DX.parse(dxf("0\nLINE\n10\n0\n20\n0\n11\n%r\n21\n0" % n, units=code))
+                self.assertFalse(rep["needs_units"])
+                self.assertAlmostEqual(GE.curve(sk, M.curves(sk)[0]).length() / (mm * n), 1.0, places=12)
+        self.assertEqual(sorted(DX.DXF_UNITS), list(range(1, 25)))
+
+    BLOCKS_CYCLE = """0
 BLOCK
 2
-B
+A
 10
 0
 20
@@ -370,37 +388,148 @@ B
 20
 0
 0
-ENDBLK"""
-        sk, rep = DX.parse(dxf("""0
-INSERT
+ENDBLK
+0
+BLOCK
 2
 B
 10
 0
 20
-0""", blocks))
-        self.assertEqual(len(M.curves(sk)), DX.MAX_DEPTH)
-        self.assertTrue(any("anidados" in k for k in rep["skipped"]))
-        many = "\n".join("0\nLINE\n10\n%d\n20\n0\n11\n%d.5\n21\n0" % (i, i) for i in range(40))
+0
+0
+INSERT
+2
+A
+10
+0
+20
+3
+0
+ENDBLK"""
+
+    def test_cycles_and_limits_stop_with_clear_error(self):
+        for blocks, first in ((self.BLOCKS_CYCLE, "A"), (self.BLOCKS_CYCLE.replace("2\nB\n10\n2", "2\nA\n10\n2"),
+                                                          "A")):
+            with self.subTest(blocks=blocks[:40]):
+                with self.assertRaises(DX.DxfError) as cm:
+                    DX.parse(dxf(f"0\nINSERT\n2\n{first}\n10\n0\n20\n0", blocks))
+                self.assertIn("se inserta a sí mismo", str(cm.exception))
+        # anidados sin ciclo, más hondo que MAX_DEPTH
+        deep = []
+        for k in range(DX.MAX_DEPTH + 2):
+            deep += ["0", "BLOCK", "2", f"N{k}", "10", "0", "20", "0", "0", "INSERT", "2", f"N{k + 1}", "10", "0",
+                     "20", "0", "0", "ENDBLK"]
+        deep += ["0", "BLOCK", "2", f"N{DX.MAX_DEPTH + 2}", "10", "0", "20", "0", "0", "ENDBLK"]
+        with self.assertRaises(DX.DxfError) as cm:
+            DX.parse(dxf("0\nINSERT\n2\nN0\n10\n0\n20\n0", "\n".join(deep)))
+        self.assertIn("anidados", str(cm.exception))
+        # muchas inserciones (crecimiento en potencia sin ciclo): tope de inserciones o de elementos
+        fan = []
+        for k in range(6):
+            fan += ["0", "BLOCK", "2", f"F{k}", "10", "0", "20", "0"]
+            for j in range(12):
+                fan += ["0", "INSERT", "2", f"F{k + 1}", "10", str(j * 10 ** k), "20", "0"]
+            fan += ["0", "ENDBLK"]
+        fan += ["0", "BLOCK", "2", "F6", "10", "0", "20", "0", "0", "POINT", "10", "0", "20", "0", "0", "ENDBLK"]
+        import time
+        t = time.perf_counter()
+        with self.assertRaises(DX.DxfError):
+            DX.parse(dxf("0\nINSERT\n2\nF0\n10\n0\n20\n0", "\n".join(fan)))
+        self.assertLess(time.perf_counter() - t, 20)
         old = DX.MAX_ENTITIES
         DX.MAX_ENTITIES = 30
         try:
-            sk, rep = DX.parse(dxf(many))
+            many = "\n".join("0\nLINE\n10\n%d\n20\n0\n11\n%d.5\n21\n0" % (i, i) for i in range(40))
+            with self.assertRaises(DX.DxfError) as cm:
+                DX.parse(dxf(many))
+            self.assertIn("30", str(cm.exception))
         finally:
             DX.MAX_ENTITIES = old
-        self.assertTrue(rep["truncated"])
-        self.assertLessEqual(len(sk["entities"]), 32)
         old = DX.MAX_BYTES
         DX.MAX_BYTES = 100
         try:
             with tempfile.TemporaryDirectory() as d:
                 p = os.path.join(d, "big.dxf")
                 with open(p, "w") as f:
-                    f.write(dxf(many))
+                    f.write(dxf(self.LINE80))
                 with self.assertRaises(DX.DxfError):
                     DX.read(p)
+                with self.assertRaises(DX.DxfError):
+                    DX.parse(dxf(self.LINE80))
         finally:
             DX.MAX_BYTES = old
+
+    def test_bad_numbers_never_enter(self):
+        bad = """0
+LINE
+10
+nan
+20
+0
+11
+1
+21
+0
+0
+CIRCLE
+10
+inf
+20
+0
+40
+2
+0
+LINE
+10
+abc
+20
+0
+11
+1
+21
+0
+0
+LWPOLYLINE
+90
+2
+10
+0
+20
+-inf
+10
+1
+20
+1
+0
+LINE
+10
+1e308
+20
+0
+11
+-1e308
+21
+0
+0
+LINE
+10
+0
+20
+0
+11
+5
+21
+0"""
+        sk, rep = DX.parse(dxf(bad, units=6))                            # 1e308 m se sale de rango en mm
+        self.assertEqual(len(M.curves(sk)), 1)
+        self.assertEqual(rep["skipped"].get("Números no válidos"), 5)
+        for e in sk["entities"]:
+            for v in (e.get("p") or []):
+                self.assertTrue(math.isfinite(v))
+        sk, rep = DX.parse(dxf(self.LINE80.replace("$INSUNITS", "x"), units=None).replace(
+            "$INSUNITS\n70\nNone", "$INSUNITS\n70\nnan"))
+        self.assertTrue(rep["needs_units"])                             # un código que no es número: se pregunta
 
     def test_binary(self):
         with tempfile.TemporaryDirectory() as d:
@@ -459,6 +588,18 @@ class WriteTest(unittest.TestCase):
             self.assertIn(DX.CONSTRUCTION_LAYER, text)
             self.assertIn("\nCORTE\n", text)
             self.assertFalse(os.path.exists(path + ".part"))
+
+
+class WriteProblemsTest(unittest.TestCase):
+    def test_write_reports_problems(self):
+        sk = M.new_sketch()
+        c, a, b = M.add_point(sk, 0, 0), M.add_point(sk, 10, 0), M.add_point(sk, -10, 0)
+        M.add_arc(sk, c, a, b)
+        M.move_point(sk, b, -12, 0)
+        with tempfile.TemporaryDirectory() as d:
+            rep = DX.write(sk, os.path.join(d, "a.dxf"))
+        self.assertTrue(rep["problems"])
+        self.assertTrue(any(n.startswith("Antes de exportar") for n in rep["notes"]))
 
 
 if __name__ == "__main__":

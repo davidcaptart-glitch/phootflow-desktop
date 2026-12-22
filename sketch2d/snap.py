@@ -119,9 +119,10 @@ def candidates(sk: dict, p, radius: float, ref=None, kinds=None, exclude=()) -> 
 
     ents = [e for e in sk["entities"] if e["id"] not in exclude]
     curves = []
+    used = M.used_points(sk)
     for e in ents:
         if e["type"] == "point":
-            if "endpoint" in kinds and not M.users(sk, e["id"]):
+            if "endpoint" in kinds and e["id"] not in used:
                 add("endpoint", tuple(e["p"]), [e["id"]])
             continue
         cv = GE.curve(sk, e)

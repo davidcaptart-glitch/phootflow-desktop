@@ -336,8 +336,9 @@ def curve(sk: dict, ent: dict) -> Curve:
 def bbox(sk: dict, include_construction: bool = False) -> tuple[float, float, float, float] | None:
     """Caja de todo el croquis (sin lo de construcción, salvo que se pida)."""
     boxes = [curve(sk, e).bbox() for e in M.curves(sk, include_construction)]
+    used = M.used_points(sk)
     boxes += [(x, y, x, y) for e in sk["entities"] if e["type"] == "point"
-              and (include_construction or not e.get("construction")) and not M.users(sk, e["id"])
+              and (include_construction or not e.get("construction")) and e["id"] not in used
               for x, y in [e["p"]]]
     if not boxes:
         return None

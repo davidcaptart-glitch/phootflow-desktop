@@ -166,9 +166,45 @@ def transform(ent: dict, Mx) -> dict:
     return e
 
 
-def add_inline(sk: dict, e: dict, keep_id: bool = True) -> str:
-    """Añade al croquis una entidad en línea (en mm). Junta extremos con los puntos que ya haya (a `tol.LINEAR`)."""
-    used = {x["id"] for x in sk["entities"]}
+class PointIndex:
+    """Rejilla de los puntos de un croquis para `add_inline` cuando se añaden muchas entidades (un DXF): buscar el
+    punto que ya existe deja de recorrer todo el croquis. Se pone al día sola con lo que se haya añadido."""
+
+    CELL = 1.0     # mm; mucho mayor que tol.LINEAR: basta mirar la celda y sus vecinas
+
+    def __init__(self, sk: dict):
+        self.sk, self.n, self.ids, self.grid = sk, 0, set(), {}
+        self.sync()
+
+    def _key(self, x, y):
+        return (math.floor(x / self.CELL), math.floor(y / self.CELL))
+
+    def sync(self):
+        ents = self.sk["entities"]
+        for x in ents[self.n:]:
+            self.ids.add(x["id"])
+            if x["type"] == "point":
+                self.grid.setdefault(self._key(*x["p"]), []).append(x)
+        self.n = len(ents)
+
+    def find(self, xy):
+        kx, ky = self._key(*xy)
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                for x in self.grid.get((kx + dx, ky + dy), ()):
+                    if math.hypot(x["p"][0] - xy[0], x["p"][1] - xy[1]) <= tol.LINEAR:
+                        return x["id"]
+        return None
+
+
+def add_inline(sk: dict, e: dict, keep_id: bool = True, index: PointIndex | None = None) -> str:
+    """Añade al croquis una entidad en línea (en mm). Junta extremos con los puntos que ya haya (a `tol.LINEAR`).
+    Con `index` (un `PointIndex` del mismo croquis) la búsqueda no depende de cuántos puntos haya."""
+    if index is not None:
+        index.sync()
+        used = index.ids
+    else:
+        used = {x["id"] for x in sk["entities"]}
     pids = e.get("pids", {})
 
     def pt(xy, key, construction=False):
@@ -183,9 +219,15 @@ def add_inline(sk: dict, e: dict, keep_id: bool = True) -> str:
                                        **({"construction": True} if construction else {})})
                 used.add(want)
                 return want
-        for x in sk["entities"]:
-            if x["type"] == "point" and math.hypot(x["p"][0] - xy[0], x["p"][1] - xy[1]) <= tol.LINEAR:
-                return x["id"]
+        if index is not None:
+            index.sync()
+            found = index.find(xy)
+            if found:
+                return found
+        else:
+            for x in sk["entities"]:
+                if x["type"] == "point" and math.hypot(x["p"][0] - xy[0], x["p"][1] - xy[1]) <= tol.LINEAR:
+                    return x["id"]
         return M.add_point(sk, xy[0], xy[1], construction=construction)
 
     kw = {k: e[k] for k in ("construction", "layer") if e.get(k)}
