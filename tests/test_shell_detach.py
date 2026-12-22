@@ -26,6 +26,13 @@ class TestDetach(unittest.TestCase):
             QCoreApplication.processEvents()
         cls.QC = QCoreApplication
 
+    @classmethod
+    def tearDownClass(cls):
+        """El Shell se cierra (Shell.closeEvent para los módulos y la pantalla de Library): si sus hilos siguieran en
+        marcha al salir, Qt tumbaría el proceso aunque las pruebas hayan pasado."""
+        cls.sh.close()
+        cls.sh.deleteLater()
+
     def setUp(self):
         self.d = self.sh.detach
         self.p = self.sh.panes

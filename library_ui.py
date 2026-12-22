@@ -179,6 +179,9 @@ class ContentThread(QThread):
 
 
 # ====================================================================== miniaturas
+SHUTDOWN_S = 120          # tope común al cerrar; en la práctica, lo que tarde en acabar de ponerse al día
+
+
 class ThumbLoader(QThread):
     """Miniaturas de las imágenes en un hilo (solo lee el archivo, nunca el catálogo)."""
     ready = Signal(str, QImage)
@@ -198,10 +201,11 @@ class ThumbLoader(QThread):
         """La miniatura salió de la memoria: se podrá volver a pedir."""
         self.done.discard(aid)
 
-    def stop(self) -> None:
+    def stop(self, wait_ms: int = 2000) -> bool:
+        """Pide parar y espera hasta `wait_ms` (0 = solo pedirlo). Devuelve si ya ha parado."""
         self._stop = True
         self.q.put(None)
-        self.wait(2000)
+        return self.wait(wait_ms) if wait_ms else self.isFinished()
 
     def run(self) -> None:
         while not self._stop:
@@ -1504,13 +1508,32 @@ class RestoreThread(QThread):
     def __init__(self, folder: str, out: str):
         super().__init__()
         self.folder, self.out = folder, out
+        self._stop = False
+        self.n = 0
+
+    def stop(self) -> None:
+        """Parar al acabar el archivo que está sacando (nunca a medias: cada uno se escribe entero y con su fecha
+        antes de avisar). Lo que falte sigue en el ZIP y se recupera otra vez."""
+        self._stop = True
+
+    def _step(self, i: int, t: int) -> None:
+        self.n = i
+        self.progress.emit(i, t)
+        if self._stop and i < t:
+            raise _Stopped
 
     def run(self) -> None:
         try:
-            n = LS.restore(self.folder, self.out, lambda i, t: self.progress.emit(i, t))
+            n = LS.restore(self.folder, self.out, self._step)
             self.done.emit(n, "")
+        except _Stopped:
+            self.done.emit(self.n, "")
         except Exception as exc:                 # noqa: BLE001  (se dice en la ficha)
             self.done.emit(0, str(exc))
+
+
+class _Stopped(Exception):
+    """Recuperar originales, parado entre dos archivos al cerrar."""
 
 
 class SessionSheet(QWidget):
@@ -1665,6 +1688,7 @@ class SessionSheet(QWidget):
                 self._restored(0, str(exc))
             return
         self._thread = RestoreThread(d["folder"], d["out"])
+        self.scr._restore = self._thread         # al cerrar, la pantalla lo para entre dos archivos y lo espera
         self._thread.progress.connect(lambda i, t: self.arch_sub.setText(f"Recuperando {i} de {t}…"))
         self._thread.done.connect(self._restored)
         self.b_restore.setEnabled(False)
@@ -1672,6 +1696,8 @@ class SessionSheet(QWidget):
 
     def _restored(self, n: int, err: str) -> None:
         self._thread = None
+        if self.scr._closed:                     # cerrando PhootFlow: sin avisos ni volver a leer
+            return
         if err:
             self.scr.info("No se pudieron recuperar los originales: " + err)
         else:
@@ -1984,6 +2010,8 @@ class LibraryScreen(QWidget):
             self.cat.defer_adapters()                # se abre al momento; los módulos llegan del hilo
         self.hub = H.Hub(self.cat, cfg_dir)
         self._closed = False
+        self._shut = False
+        self._restore: RestoreThread | None = None   # «Recuperar originales» en marcha (SessionSheet)
         self.sync_refresh = False                    # las pruebas leen sin hilo
         self._refresher: RefreshThread | None = None
         self._content: ContentThread | None = None   # EXIF y etiquetas de la IA, tras ponerse al día
@@ -2094,15 +2122,31 @@ class LibraryScreen(QWidget):
         self.board.logo_ready(aid, pm)
 
     def shutdown(self) -> None:
-        """Al cerrar PhootFlow (o en las pruebas): para el hilo y los temporizadores y cierra el catálogo."""
-        self._closed = True
+        """Al cerrar PhootFlow (o en las pruebas; se puede llamar más de una vez): para los hilos y los temporizadores
+        y cierra el catálogo. Pide parar a todos a la vez y los espera juntos hasta `SHUTDOWN_S`, con la ventana ya
+        oculta para que no parezca colgada: las miniaturas y el contenido paran al momento, recuperar originales al
+        acabar el archivo que está sacando, y ponerse al día no se puede cortar (lee y luego sustituye). Un QThread que
+        sigue en marcha cuando Qt lo destruye tumba el proceso al salir («QThread: Destroyed while thread is still
+        running»); y si alguno no acaba a tiempo, el catálogo no se cierra debajo de él."""
+        if self._shut:
+            return
+        self._shut = self._closed = True
         self._debounce.stop()
-        self.loader.stop()
-        if self._content is not None:
-            self._content.stop()
-            self._content.wait(15000)
-        if self._refresher is not None:
-            self._refresher.wait(15000)              # no se cierra el catálogo a medio escribir
+        threads = [self.loader, self._content, self._refresher, self._restore]
+        threads = [t for t in threads if t is not None and t.isRunning()]
+        self.loader.stop(0)
+        for t in (self._content, self._restore):
+            if t is not None:
+                t.stop()
+        if threads:
+            w = self.window()
+            if w is not None and w.isVisible():
+                w.hide()
+            end = time.monotonic() + SHUTDOWN_S
+            for t in threads:
+                t.wait(max(1, int((end - time.monotonic()) * 1000)))
+        if any(t.isRunning() for t in threads if t is not self.loader):
+            return                                   # alguno sigue escribiendo o leyendo el catálogo: abierto
         self.cat.close()
 
     def open_asset(self, aid: str) -> None:

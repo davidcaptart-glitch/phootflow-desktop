@@ -3603,6 +3603,9 @@ class Shell(QMainWindow):
             self.fashion.shutdown()
             for wv in self._ws_views().values():
                 wv.shutdown()
+            scr = getattr(self, "library_screen", None)
+            if scr is not None:
+                scr.shutdown()
 
 
 # ------------------------------------------------------------------ arranque
