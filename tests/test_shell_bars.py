@@ -107,6 +107,20 @@ class TestBars(unittest.TestCase):
             self.assertFalse(any(x.close.isHidden() for x in t.tabs.values()))
             t.close()
 
+    def test_new_session_leaves_no_old_chip_on_top(self):
+        t = SB.SessionTabs()
+        t.resize(1300, 42)
+        t.show()
+        t.show_module("render")
+        APP.processEvents()
+        old = t.chips["render"]
+        t.reset()
+        t.show_module("render")
+        APP.processEvents()                 # aún no se ha borrado: no puede tapar la pestaña
+        self.assertTrue(old.isHidden())
+        self.assertIsNot(t.session.childAt(20, 16), old)
+        t.close()
+
     def test_session_tabs_journey(self):
         t = SB.SessionTabs()
         t.set_session("Boda")

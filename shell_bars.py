@@ -397,6 +397,7 @@ class SessionTabs(QFrame):
             for w in (c, getattr(c, "sep", None)):
                 if w is not None:
                     self._chips_box.removeWidget(w)
+                    w.hide()            # hasta que Qt lo borre, suelto tapaba la pestaña entera
                     w.deleteLater()
         self.chips.clear()
         self.order.clear()
