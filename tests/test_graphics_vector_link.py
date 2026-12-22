@@ -1,0 +1,93 @@
+"""Dibujos de VECTOR enlazados en Graphics (graphics_vector_link): colocar, aviso de cambio, actualizar y abrir."""
+import os
+import tempfile
+import unittest
+
+import tests._qt_env  # noqa: F401
+from PySide6.QtWidgets import QApplication
+
+import graphics_engine as G
+import graphics_vector_link as GVL
+import vector_model as VM
+
+APP = QApplication.instance() or QApplication([])
+
+
+def _drawing(path, color="#C8102E", w=400, h=200):
+    doc = VM.new_document(w, h, "Logo")
+    VM.layers(doc)[0]["children"].append(VM.rect(20, 20, 120, 80, st=VM.style(fill=color, stroke=None)))
+    VM.save(doc, path)
+    return doc
+
+
+class LinkEngineTest(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.src = os.path.join(self.dir, "logo.pfvector")
+        _drawing(self.src)
+        self.d = G.design_from_preset("Instagram cuadrado")
+
+    def test_place_change_refresh(self):
+        el = GVL.make_element(self.d, self.dir, self.src)
+        lk = GVL.link_of(el)
+        self.assertEqual((lk["orig"], lk["board"]), (os.path.abspath(self.src), 0))
+        self.assertIn(el["type"], ("vector", "image"))
+        self.assertAlmostEqual(el["w"] / el["h"], 2.0, places=3)        # la proporción de la mesa
+        self.assertEqual(GVL.state(el), "ok")
+        doc = VM.load(self.src)                                       # guardar sin cambiar lo que se ve: sin aviso
+        doc.setdefault("view", {})["zoom"] = 3
+        VM.save(doc, self.src)
+        self.assertEqual(GVL.state(el), "ok")
+        _drawing(self.src, color="#1A7F37")                           # cambia el dibujo
+        self.d["elements"].append(el)
+        self.assertEqual(GVL.state(el), "changed")
+        self.assertEqual([e["id"] for e in GVL.outdated(self.d)], [el["id"]])
+        self.assertIn("ha cambiado", GVL.summary(self.d))
+        el.update(x=10, y=20, w=300, h=300, rot=15)
+        new = GVL.refresh(el, self.d, self.dir)
+        self.assertEqual((new["id"], new["rot"]), (el["id"], 15))
+        self.assertAlmostEqual(new["w"], 300)                         # encajada en la caja de antes, sin deformar
+        self.assertAlmostEqual(new["h"], 150)
+        self.assertAlmostEqual(new["y"], 20 + 75)
+        self.assertEqual(GVL.state(new), "ok")
+        os.remove(self.src)
+        self.assertEqual(GVL.state(new), "missing")
+        with self.assertRaises(GVL.LinkError):
+            GVL.refresh(new, self.d, self.dir)
+
+    def test_not_linked(self):
+        self.assertEqual(GVL.state({"type": "shape"}), "")
+        self.assertFalse(GVL.is_vector_file("a.svg"))
+        self.assertTrue(GVL.is_vector_file("A.PFVECTOR"))
+        with self.assertRaises(GVL.LinkError):
+            GVL.make_element(self.d, self.dir, os.path.join(self.dir, "no.pfvector"))
+
+
+class GraphicsViewLinkTest(unittest.TestCase):
+    def test_view_place_update_and_edit(self):
+        import graphics as GR
+        cfg = tempfile.mkdtemp()
+        src = os.path.join(cfg, "logo.pfvector")
+        _drawing(src)
+        v = GR.GraphicsView(cfg)
+        v.place_photo(src)                                            # soltar un .pfvector = colocarlo enlazado
+        els = GVL.linked(v.d)
+        self.assertEqual(len(els), 1)
+        _drawing(src, color="#1A7F37")
+        self.assertEqual(v.update_linked_vectors(), 1)
+        self.assertEqual(GVL.state(GVL.linked(v.d)[0]), "ok")
+        v.undo()                                                      # un paso de Ctrl+Z
+        self.assertEqual(GVL.state(GVL.linked(v.d)[0]), "changed")
+        calls = []
+        v.open_in = lambda *a: calls.append(a) or True
+        self.assertTrue(v.edit_in_vector(GVL.linked(v.d)[0]))
+        self.assertEqual(calls, [("vector", os.path.abspath(src), "graphics", True)])
+        from actions import registry as R
+        R.load_builtin()
+        for aid in ("graphics.file.place_vector", "graphics.object.update_vector", "graphics.object.edit_in_vector"):
+            self.assertIsNotNone(R.get(aid))
+            self.assertIn(aid, v.action_handlers())
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -861,7 +861,8 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
             ("Plantillas y tamaños", lambda: self.show_library(0)),
             ("Abrir de «Míos»…", lambda: self.show_library(4)),
             ("Duplicar diseño", self.duplicate_design), None,
-            ("Añadir imagen o logo…", self.add_file), None,
+            ("Añadir imagen o logo…", self.add_file),
+            ("Colocar un dibujo de VECTOR…", "graphics.file.place_vector"), None,
             ("Guardar", "graphics.file.save"),
             ("Comprobar marca…", "graphics.brand.check"),
             ("Exportar…", "graphics.file.export"),
@@ -1093,6 +1094,9 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
         return {
             "graphics.file.save": self.save_now, "graphics.file.export": self.export,
             "graphics.file.to_garment": self.to_garment,
+            "graphics.file.place_vector": self.place_vector_dialog,
+            "graphics.object.update_vector": self.update_linked_vectors,
+            "graphics.object.edit_in_vector": self.edit_in_vector,
             "graphics.edit.undo": self.undo, "graphics.edit.redo": self.redo,
             "graphics.edit.copy": self.copy, "graphics.edit.cut": self.cut, "graphics.edit.paste": self.paste,
             "graphics.edit.duplicate": self.duplicate, "graphics.edit.delete": self.delete,
@@ -1153,6 +1157,72 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
             QMessageBox.information(self, "Llevar a una prenda", "Fashion no está disponible aquí.")
             return False
         return host("fashion", path, "graphics", True)
+
+    # ------------------------------------------------------------ dibujos de VECTOR enlazados (graphics_vector_link)
+    def place_vector_dialog(self):
+        import settings_link as SL
+        import vector_model as VM
+        path, _ = QFileDialog.getOpenFileName(self, SL.tr("Colocar un dibujo de VECTOR"), VM.docs_dir(self.cfg_dir),
+                                              SL.tr("Dibujo de VECTOR (*.pfvector)"))
+        return self.place_vector(path) if path else None
+
+    def place_vector(self, path, at: QPointF | None = None, board: int = 0):
+        """Coloca la mesa `board` del .pfvector **enlazada** (avisa si cambia allí; doble clic la edita en VECTOR)."""
+        import graphics_vector_link as GVL
+        import settings_link as SL
+        try:
+            el = GVL.make_element(self.d, self.ddir, path, board)
+        except GVL.LinkError as e:
+            QMessageBox.warning(self, SL.tr("Dibujo de VECTOR"), str(e))
+            return None
+        if at is not None:
+            el["x"], el["y"] = at.x() - el["w"] / 2, at.y() - el["h"] / 2
+        return self._add(el)
+
+    def update_linked_vectors(self) -> int:
+        """«Actualizar desde VECTOR»: los elegidos que están enlazados (sin elegir, todos los que cambiaron), en un
+        paso de Ctrl+Z."""
+        import graphics_vector_link as GVL
+        import settings_link as SL
+        targets = [e for e in self.selected() if GVL.link_of(e)] or GVL.outdated(self.d)
+        done = 0
+        for el in targets:
+            try:
+                new = GVL.refresh(el, self.d, self.ddir)
+            except GVL.LinkError as e:
+                QMessageBox.warning(self, SL.tr("Dibujo de VECTOR"), str(e))
+                continue
+            for pg in self.d.get("pages") or [self.d]:
+                els = pg.get("elements", [])
+                for i, e in enumerate(els):
+                    if e is el:
+                        els[i] = new
+            if self.d.get("elements") is not None:
+                self.d["elements"] = [new if e is el else e for e in self.d["elements"]]
+            done += 1
+        if done:
+            self.rebuild()
+            self.commit()
+        self.saved_lbl.setText(SL.tr("Actualizado desde VECTOR") if done else SL.tr(GVL.summary(self.d)))
+        return done
+
+    def edit_in_vector(self, el: dict | None = None):
+        """Abre el .pfvector enlazado en VECTOR (puerta del Shell, con vuelta a Graphics)."""
+        import graphics_vector_link as GVL
+        import settings_link as SL
+        if el is None:
+            sel = [e for e in self.selected() if GVL.link_of(e)]
+            el = sel[0] if sel else None
+        lk = GVL.link_of(el) if el else None
+        if lk is None:
+            self.saved_lbl.setText(SL.tr("Elige un dibujo enlazado de VECTOR."))
+            return False
+        if not os.path.isfile(lk["orig"]):
+            QMessageBox.information(self, SL.tr("Dibujo de VECTOR"), SL.tr("El dibujo ya no está en su sitio."))
+            return False
+        self.save_now()
+        host = getattr(self, "open_in", None) or getattr(self.window(), "open_in", None)
+        return bool(host and host("vector", lk["orig"], "graphics", True))
 
     def check_brand(self):
         """«Comprobar marca» (G2): el diseño contra la marca activa (`graphics_brandcheck_ui`)."""
@@ -1250,6 +1320,12 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
         self.refresh_pages()
         if hasattr(self, "styles"):
             self.styles.schedule()
+        import graphics_vector_link as GVL
+        if GVL.linked(self.d):                 # aviso si un dibujo de VECTOR enlazado cambió allí
+            import settings_link as SL
+            note = GVL.summary(self.d)
+            if note:
+                self.saved_lbl.setText(SL.tr(note))
 
     def new_design(self, preset: str):
         self.load_design(G.design_from_preset(preset))
@@ -1746,6 +1822,8 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
             return
         if path.lower().endswith(".svg"):
             return self._place_svg(path, at)
+        if path.lower().endswith(".pfvector"):
+            return self.place_vector(path, at)
         # soltar encima de un hueco o de otra foto: la sustituye (como Canva)
         target = None
         if at is not None:

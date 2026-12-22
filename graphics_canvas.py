@@ -363,6 +363,9 @@ class ElementItem(QGraphicsItem):
         self.cv.owner.after_interaction()
 
     def mouseDoubleClickEvent(self, e):
+        if self.el.get("link") and self.cv.tool == "select" and hasattr(self.cv.owner, "edit_in_vector"):
+            self.cv.owner.edit_in_vector(self.el)   # dibujo de VECTOR enlazado: se edita allí, con vuelta
+            return
         if self.cv.tool == "direct" and self.el["type"] == "vector":
             n = self.node_at(e.pos())
             if n:

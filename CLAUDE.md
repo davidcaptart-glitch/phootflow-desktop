@@ -471,6 +471,13 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   Efectos de texto (`graphics_textfx.py`, `el["tfx"]`; panel en `graphics_textfx_ui.py`): sombra, elevar, eco,
   contorno, fondo, desalineado, hueco, neón, distorsión, resplandor y 3D, más 18 estilos (fuente + color + efecto).
   Los desenfocados no pasan a contornos en el PDF.
+  Dibujos de VECTOR enlazados (`graphics_vector_link.py`, §4.2 de `docs/hoja_de_ruta/enlace_modulos.md`): un
+  `.pfvector` se coloca **enlazado** (Archivo › «Colocar un dibujo de VECTOR…» o soltándolo) como vector editable
+  si el SVG de la mesa se convierte, si no PNG en `diseños\vectores_enlazados`; `el["link"]` = {kind, orig, board,
+  sha = `vector_sig`, lo que se ve de la mesa}. Al abrir el diseño avisa si cambió (`summary`); «Actualizar desde
+  VECTOR» (`refresh`: mismo id, giro y caja, en un paso de Ctrl+Z) y doble clic / «Editar en VECTOR» =
+  `Shell.open_in("vector", …, volver=True)`. Acciones `graphics.file.place_vector`, `graphics.object.update_vector`
+  y `graphics.object.edit_in_vector`. Pruebas en `tests/test_graphics_vector_link.py`.
 - `vector*.py` — entorno **Vector** (ilustración al estilo Illustrator/Affinity/Inkscape), aparte de Graphics.
   Motor sin Qt: `vector_model` (documento JSON `.pfvector` en `%APPDATA%\PhootFlow\vectores`, guardado automático:
   mesas de trabajo, capas = grupos hijos de la raíz, nodos rect/ellipse/polygon/line paramétricos, path con los
