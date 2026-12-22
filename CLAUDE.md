@@ -1864,8 +1864,10 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   `Host._screen_changed` mira `shell.stack`). Número = lo nuevo de `collab.seen` (99+), punto = algo espera tu
   decisión, apagado sin `colab.db`; el resumen en un hilo cada 15 s y al cambiar de archivo (que da lo suyo por
   visto). Panel = columna a la derecha de la zona de trabajo, de arriba abajo (`Host.dock`: `shell.stack` pasa a una
-  caja con el panel al lado y se acorta; nunca agranda la ventana: si el módulo no cabe al lado, o la ventana es de
-  < 1100 px, ocupa la zona de trabajo y la mascota se esconde, `collab_fits`). «Nuevo desde la última vez» y del
+  caja con el panel al lado y se acorta; nunca agranda la ventana, `Host.mode`: si el módulo no cabe al lado,
+  `collab_fits` —la zona de trabajo no baja del mínimo del módulo más ancho, así que plegar paneles no da sitio—, el
+  panel va con su ancho encima del lado derecho del módulo, «over»; solo con < 1100 px ocupa la zona de trabajo y
+  la mascota se esconde, «full»). «Nuevo desde la última vez» y del
   archivo abierto Compartido en, Selección, Revisión y Comentarios (responder y resolver en local); abrirlo lo da
   por visto. Sin «Ver todo ›» hasta la pantalla entera. Ventana < 1100 px: botones en icono. La barra se instala
   antes que `shell.stack`: lo escucha desde el primer `on_switch` (`_watch_stack`). Pruebas en

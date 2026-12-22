@@ -126,7 +126,8 @@ def summary(timeline: dict | None) -> str:
                 break
         if last:
             break
-    txt = tr("{b} · {n} acciones").format(b=b.get("name") or tr("Principal"), n=n)
+    txt = (tr("{b} · {n} acción") if n == 1 else tr("{b} · {n} acciones")).format(b=b.get("name") or tr("Principal"),
+                                                                                   n=n)
     if last:
         txt += tr(" · última: {a} ({t})").format(a=last["label"], t=_clock(last["t"]))
     return txt
@@ -974,29 +975,58 @@ class Host(QObject):
         self._dock = box
         return box
 
+    mode = ""          # "column" (al lado), "over" (encima del panel derecho del módulo) o "full" (< 1100 px)
+
     def _fit_collab(self) -> None:
-        """Ancho del panel: su columna; con la ventana estrecha ocupa todo el ancho (la lámina)."""
+        """Dónde va el panel, sin agrandar nunca la ventana:
+        - «column»: columna al lado de la zona de trabajo, que se acorta (Colab7), si el módulo cabe;
+        - «over»: si no cabe, con su ancho y encima del lado derecho del módulo (su panel de propiedades),
+          nunca del lienzo entero ni de las herramientas de la izquierda;
+        - «full»: solo con la ventana de verdad estrecha (< 1100 px), ocupa la zona de trabajo."""
         import collab_ui as CU
         p, st = self.collab_panel, getattr(self.shell, "stack", None)
         if self._dock is None:
             if p.isVisible():
                 CU.place(self, p)
             return
-        if (self.narrow or not self.collab_fits()) and p.isVisible():
-            p.setMinimumWidth(0)                     # a todo el ancho, en lugar de la zona de trabajo
-            p.setMaximumWidth(16777215)
-            st.hide()
-        else:
-            p.setMinimumWidth(1)                     # nunca agranda la ventana: si se le estrecha, cede y pasa a
-            p.setMaximumWidth(CU.PANEL_W)            # todo el ancho (collab_fits)
+        if not p.isVisible():
+            return
+        h = self._dock.layout()
+        mode = "full" if self.narrow else "column" if self.collab_fits() else "over"
+        if mode == "over":
+            if h.indexOf(p) >= 0:
+                h.removeWidget(p)                    # fuera del layout: encima, a la derecha
             st.show()
+            self._place_over()
+        else:
+            if h.indexOf(p) < 0:
+                h.addWidget(p)
+            if mode == "full":
+                p.setMinimumWidth(0)
+                p.setMaximumWidth(16777215)
+                st.hide()
+            else:
+                p.setMinimumWidth(1)                 # si se estrecha la ventana, cede (y se vuelve a decidir)
+                p.setMaximumWidth(CU.PANEL_W)
+                st.show()
+        self.mode = mode
+        p.raise_()
         if self.strip.isVisible():
             self.place()
         self._mascot()
 
+    def _place_over(self) -> None:
+        import collab_ui as CU
+        box, p = self._dock, self.collab_panel
+        w = min(CU.PANEL_W, box.width())
+        p.setMinimumWidth(w)
+        p.setMaximumWidth(w)
+        p.setGeometry(box.width() - w, 0, w, box.height())
+        p.raise_()
+
     def collab_fits(self) -> bool:
-        """¿Cabe la columna junto al módulo sin agrandar la ventana? Si no, el panel ocupa la zona de trabajo, como en
-        una ventana estrecha (Colab7)."""
+        """¿Cabe la columna junto al módulo sin agrandar la ventana? La zona de trabajo (`shell.stack`) no baja del
+        mínimo del módulo más ancho, esté o no a la vista: plegar los paneles del que se ve no da sitio."""
         import collab_ui as CU
         st = getattr(self.shell, "stack", None)
         if st is None or self._dock is None:
@@ -1010,7 +1040,7 @@ class Host(QObject):
         a = getattr(self.shell, "assistant", None)
         if a is None:
             return
-        if self.collab_panel.isVisible() and self._dock is not None and not self.shell.stack.isVisible():
+        if self.collab_panel.isVisible() and self.mode == "full":
             a.hide()
             return
         try:

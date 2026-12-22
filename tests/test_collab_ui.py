@@ -119,15 +119,26 @@ class HostTest(Fixture):
         APP.processEvents()
         self.host.show_collab(True)
         APP.processEvents()
+        p, box = self.host.collab_panel, self.host._dock
         self.assertEqual(self.shell.width(), 1400)                         # no la agranda
-        self.assertFalse(self.shell.stack.isVisible())                     # el panel ocupa la zona de trabajo
+        self.assertEqual(self.host.mode, "over")                           # no cabe al lado: encima, a la derecha
+        self.assertTrue(self.shell.stack.isVisible())                      # el lienzo sigue a la vista
+        self.assertEqual(self.shell.stack.width(), box.width())
+        self.assertEqual(p.width(), CU.PANEL_W)
+        self.assertEqual(p.geometry().right(), box.width() - 1)
+        self.assertEqual(p.height(), box.height())
+        self.host.narrow = True                                            # ventana de verdad estrecha (< 1100 px)
+        self.host._fit_collab()
+        self.assertEqual(self.host.mode, "full")
+        self.assertFalse(self.shell.stack.isVisible())
         self.host.show_collab(False)
         self.assertTrue(self.shell.stack.isVisible())
         self.shell.resize(1700, 800)
         APP.processEvents()
         self.host.show_collab(True)
         APP.processEvents()
-        self.assertTrue(self.shell.stack.isVisible())                      # con sitio, columna al lado
+        self.assertEqual(self.host.mode, "column")                         # con sitio, columna al lado
+        self.assertTrue(self.shell.stack.isVisible())
         self.assertEqual(self.host.collab_panel.width(), CU.PANEL_W)
 
     def test_everywhere_with_count_and_panel(self):

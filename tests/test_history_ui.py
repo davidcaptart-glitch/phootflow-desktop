@@ -224,7 +224,7 @@ class EnElShell(Base):
         self.trk.current()
         self.act("Mover", x=1)
         host.refresh()
-        self.assertIn("1 acciones", host.bar.sum.text())
+        self.assertIn("1 acción ·", host.bar.sum.text())                       # singular
         host.toggle()
         self.assertTrue(host.strip.isVisible())
         self.assertGreater(host.strip.width(), 300)
