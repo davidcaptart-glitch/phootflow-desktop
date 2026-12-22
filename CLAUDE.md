@@ -1906,7 +1906,15 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   exacta por Green —forma cerrada en líneas, arcos y elipses, Gauss por tramo en la B-spline—, profundidad),
   regiones para extruir (contorno de profundidad par + sus agujeros; `Loop.oriented`, `region_area`) e incidencias
   con su punto (`open`, `branch`, `cross`): una cadena con incidencias no da lazo; lo de construcción no cuenta.
-  Pruebas en `tests/test_sketch2d_*.py`.
+  `vector_bridge` (no cambia nada de VECTOR): `to_vector(sk, origin, parent_matrix)` = grupo «Capa técnica» con
+  nodos de siempre (línea, elipse, trazado con Bézier de Hermite: exacta en B-splines cúbicas) y la entidad exacta en
+  `node["sketch"]` en px locales (+ `sig` del dibujo); restricciones, cotas y puntos sueltos en
+  `group["sketch_meta"]`. `from_vector(grupo, parent_matrix)` aplica la matriz del mundo exacta a la entidad (un
+  círculo en un grupo escalado distinto en x e y vuelve como elipse exacta, `_conic` por SVD; un espejo invierte los
+  arcos); un nodo cuya Bézier se editó vuelve desde el dibujo (`changed`); lo dibujado a mano → líneas, arcos de
+  esquinas, círculo o elipse, y B-spline cúbica exacta de cada tramo curvo; lo que parece un círculo solo se propone
+  (`suggestions` con el error). mm ↔ px con 96/25,4 y la y invertida. Ida y vuelta medida: 3e-14 mm; girado 37°,
+  ×2,5 y a 100 m, 5e-11 mm. Pruebas en `tests/test_sketch2d_*.py`.
 - `.github/workflows/build.yml` — en etiquetas `v*`: pruebas, PyInstaller, selftest del .exe, zip de código,
   sumas y release.
 
