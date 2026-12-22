@@ -69,7 +69,9 @@ class Colocacion(unittest.TestCase):
         maps = {}
         SG._tex({"index": 0, "extensions": {"KHR_texture_transform": {"scale": [2, 3], "offset": [0.5, 0]}}}, "base", {0: "t"}, maps, (sk := []), "M")
         self.assertEqual((maps["base"], maps[""]["scale"], sk), ("t", [2.0, 3.0], []))
-        SG._tex({"index": 0}, "normal", {0: "t"}, maps, sk, "M")
+        SG._tex({"index": 0}, "normal", {0: "t"}, maps, sk, "M")               # el relieve puede llevar la suya
+        self.assertEqual((sk, maps["+"]["scale"]), ([], [1.0, 1.0]))
+        SG._tex({"index": 0}, "orm", {0: "t"}, maps, sk, "M")                  # las demás, no
         self.assertEqual(len(sk), 1)
 
 

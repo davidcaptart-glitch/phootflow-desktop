@@ -36,6 +36,13 @@ def _material(w: GLB.Writer, m: dict, tex: dict, used: set) -> dict:
         out["normalTexture"] = {"index": maps["normal"], "scale": m["normal_scale"]}
     if "occlusion" in maps:
         out["occlusionTexture"] = {"index": maps["occlusion"]}
+    if m.get("detail"):                                # exacto si el color no tiene además su propia colocación
+        d = m["detail"]
+        for k in ("normalTexture", "occlusionTexture"):
+            if k in out:
+                out[k]["extensions"] = {"KHR_texture_transform": {"scale": d["scale"], "offset": d["offset"],
+                                                                  "rotation": math.radians(d["rotation"])}}
+                used.add("KHR_texture_transform")
     if "emissive" in maps:
         out["emissiveTexture"] = {"index": maps["emissive"]}
     if m["emissive"] != "#000000":
@@ -198,7 +205,10 @@ def _tex(info, k: str, texs: dict, out: dict, skipped: list, name: str) -> None:
     t = (info.get("extensions") or {}).get("KHR_texture_transform")
     place = SC.placement({"scale": t.get("scale"), "offset": t.get("offset"),
                           "rotation": math.degrees(SC._num(t.get("rotation"), 0.0))} if isinstance(t, dict) else None)
-    if out.setdefault("", place) != place:             # aquí la colocación es una por material
+    if k == "normal" or (k == "occlusion" and "normal" in out and out.get("+") == place):
+        if out.get("", SC.placement()) != place:       # el relieve puede llevar la suya
+            out["+"] = place
+    elif out.setdefault("", place) != place:           # las demás, una por material
         skipped.append(f"{name}: «{k}» con otra colocación que el color")
 
 
@@ -211,7 +221,7 @@ def _read_material(m: dict, texs: dict, skipped: list, i: int) -> dict:
     _tex(pbr.get("metallicRoughnessTexture"), "orm", texs, maps, skipped, name)
     for k, src in (("normal", "normalTexture"), ("occlusion", "occlusionTexture"), ("emissive", "emissiveTexture")):
         _tex(m.get(src), k, texs, maps, skipped, name)
-    place = maps.pop("", None)
+    place, detail = maps.pop("", None), maps.pop("+", None)
     for e in sorted(set(ext) - READS):
         skipped.append(f"{name}: {e}")
     coat = ext.get("KHR_materials_clearcoat") or {}
@@ -224,7 +234,7 @@ def _read_material(m: dict, texs: dict, skipped: list, i: int) -> dict:
         ior=(ext.get("KHR_materials_ior") or {}).get("ior", 1.5), clearcoat=coat.get("clearcoatFactor", 0.0),
         clearcoat_roughness=coat.get("clearcoatRoughnessFactor", 0.0), double_sided=m.get("doubleSided", False),
         alpha=str(m.get("alphaMode", "OPAQUE")).lower(), cutoff=m.get("alphaCutoff", 0.5),
-        normal_scale=(m.get("normalTexture") or {}).get("scale", 1.0), maps=maps, tex=place)
+        normal_scale=(m.get("normalTexture") or {}).get("scale", 1.0), maps=maps, tex=place, **({"detail": detail} if detail else {}))
 
 
 def parse(data: bytes) -> tuple[dict, list[str]]:

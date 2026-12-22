@@ -1,0 +1,330 @@
+"""Prendas de FASHION y vehículos de SIGNAGE dentro de una escena, enlazados a su proyecto.
+
+    garments(cfg), vehicles(cfg)                    # lo que se puede traer: [{"kind", "path", "project", "item", "name", …}]
+    got = read(cfg, src)                            # la lee y la prepara: puede tardar (la caída), mejor en un hilo
+    mid, notes = add(doc, blobs, got)               # y esto es inmediato
+    state(cfg, doc, mid)                            # ok | modified | missing | copied, también de los archivos importados
+    update(doc, blobs, mid, read(cfg, source(doc, mid)))
+
+La prenda entra ya caída, con su color, su arte y el punto de su tela; el vehículo, con las láminas de su variante. Aquí
+no se cambia nada de ellos: se corrigen en su módulo y la escena avisa. Lo movido, oculto o con otro material se respeta.
+"""
+from __future__ import annotations
+
+import copy
+import hashlib
+import json
+import os
+
+import numpy as np
+
+from render3d import model_import as MI
+from render3d import scene as SC
+from render3d import textures as TX
+
+KINDS = {"garment": "Prenda", "vehicle": "Vehículo"}
+ART_PPM = 6.0                                # px por mm del estampado (≈150 ppp)
+VEHICLE_PPM = 0.6
+MAX_TEX = 4096
+PAINTS = {"paint": {"roughness": 0.4, "clearcoat": 1.0}, "glass": {"color": "#0C1117", "roughness": 0.05, "clearcoat": 1.0},
+          "rubber": {"color": "#17181A", "roughness": 0.85}, "plastic": {"color": "#1B1C1F", "roughness": 0.6},
+          "chrome": {"color": "#C9CBCE", "metallic": 1.0, "roughness": 0.22}}
+FACE_NAMES = {"left": "Lateral izquierdo", "right": "Lateral derecho", "front": "Frontal", "rear": "Trasera", "top": "Techo"}
+
+
+def _sig(*parts) -> str:
+    return hashlib.sha256(json.dumps(parts, sort_keys=True, default=str, ensure_ascii=False).encode()).hexdigest()
+
+
+def _files(paths) -> list:
+    """[ruta, tamaño, fecha] de los archivos que se pintan dentro: si cambia uno, cambia lo que se ve."""
+    out = []
+    for p in sorted({p for p in paths if isinstance(p, str) and p}):
+        try:
+            st = os.stat(p)
+            out.append([p, st.st_size, round(st.st_mtime, 3)])
+        except OSError:
+            out.append([p, None, None])
+    return out
+
+
+def _png(img) -> bytes:
+    from PySide6.QtCore import QBuffer, QByteArray, QIODevice
+    ba = QByteArray()
+    b = QBuffer(ba)
+    b.open(QIODevice.WriteOnly)
+    img.save(b, "PNG")
+    b.close()
+    return bytes(ba.data())
+
+
+# ------------------------------------------------------------------ prendas
+def garments(cfg: str) -> list[dict]:
+    """Las prendas de todos los proyectos de FASHION, con sus combinaciones de color."""
+    import fashion_doc as FD
+    out = []
+    for row in FD.list_projects(cfg):
+        try:
+            doc = FD.read(FD.path_of(cfg, row["id"]))
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+        for g in doc["garments"]:
+            out.append({"kind": "garment", "path": FD.path_of(cfg, row["id"]), "project": row["id"], "item": g["id"], "name": g["name"],
+                        "project_name": doc.get("name", ""), "colorways": [{"id": c["id"], "name": c["name"]} for c in g.get("colorways") or []]})
+    return out
+
+
+def _garment(cfg: str, src: dict) -> tuple[dict, dict, dict]:
+    """(prenda con su combinación puesta, su definición, proyecto)."""
+    import fashion_doc as FD
+    import fashion_garments as FG
+    doc = FD.read(FD.path_of(cfg, src["project"]))
+    g = next((copy.deepcopy(x) for x in doc["garments"] if x["id"] == src["item"]), None)
+    if g is None:
+        raise LookupError("La prenda ya no está en su proyecto")
+    if src.get("colorway") and not FD.apply_colorway(g, src["colorway"]):
+        raise LookupError("Esa combinación de color ya no está en la prenda")
+    defn = FG.catalog(cfg).get(g["garment"])
+    if defn is None:
+        raise LookupError("El modelo de esta prenda ya no está en el catálogo")
+    return g, defn, doc
+
+
+def _garment_sig(g: dict, defn: dict) -> str:
+    view = {k: (g.get("view") or {}).get(k) for k in ("pose", "wrinkles")}
+    seen = {k: v for k, v in g.items() if k not in ("view", "colorways", "created", "name", "variant_of", "modified")}
+    return _sig(seen, view, defn, _files(L.get("src") for L in g.get("layers") or []))
+
+
+def garment_scene(g: dict, defn: dict, mesh: dict, ppm: float = ART_PPM) -> tuple[dict, list[str]]:
+    """La escena de una prenda ya caída: un objeto por pieza."""
+    import fashion_design as DZ
+    import fashion_doc as FD
+    from fashion_export3d import piece_texture
+    from PySide6.QtCore import QPointF, Qt
+    from PySide6.QtGui import QColor, QImage, QPainter, QPainterPath, QPolygonF
+    sc, notes = SC.new_scene(), []
+    looks, pieces = FD.looks(g, defn, mesh), {p["id"]: p for p in FD.garment_pieces(g, defn)}
+    art, knits = DZ.art_textures(g, list(pieces.values()), ppm), {}
+    for pid, pc in mesh["pieces"].items():
+        if not len(pc["tri"]):
+            continue
+        lk, uv = looks[pid], np.asarray(pc["uv"], float)
+        v, kw = lk["visual"], {}
+        piece = pieces.get(pid) or pc.get("piece")
+        rect = DZ.piece_rect(piece) if piece else (*(uv.min(axis=0) - 1), *(uv.max(axis=0) + 1))
+        if lk.get("cut"):                                      # la forma de la etiqueta: lo de fuera, transparente
+            rect = lk["cut"][1] or rect
+        x0, y0, x1, y1 = rect
+        st = np.column_stack([(uv[:, 0] - x0) / (x1 - x0), (y1 - uv[:, 1]) / (y1 - y0)])
+        maps = {}
+        if art.get(pid) or lk.get("cut"):
+            img = piece_texture(lk["color"], art.get(pid), rect, ppm)
+            if lk.get("cut"):
+                clip, k = QPainterPath(), img.width() / (x1 - x0)
+                clip.addPolygon(QPolygonF([QPointF((a - x0) * k, (y1 - b) * k) for a, b in FD.label_poly(FD.label_shape(g), rect)]))
+                cut = QImage(img.size(), QImage.Format_RGBA8888_Premultiplied)
+                cut.fill(Qt.transparent)
+                p = QPainter(cut)
+                p.setRenderHint(QPainter.Antialiasing)
+                p.setClipPath(clip)
+                p.drawImage(0, 0, img)
+                p.end()
+                img, kw["alpha"] = cut, "mask"
+            maps["base"] = SC.add_texture(sc, _png(img), name=pc["name"], wrap="clamp")
+        kind, mm = v.get("knit"), max(float(v.get("knit_mm") or 1.1), 0.05)
+        if kind in TX.KNITS and v.get("relief", 0) > 0:
+            if kind not in knits:
+                knits[kind] = {k: SC.add_texture(sc, b, name=f"Punto {kind}") for k, b in TX.knit(kind).items()}
+            maps.update(knits[kind])
+            w, h = TX.KNITS[kind]
+            kw.update(detail={"scale": [(x1 - x0) / (w * mm), (y1 - y0) / (h * mm)]}, normal_scale=float(v["relief"]))
+        mat = SC.add_material(sc, SC.material(
+            "fabric", name=pc["name"], color="#FFFFFF" if "base" in maps else lk["color"], roughness=float(v["roughness"]),
+            maps=maps, inside=QColor(lk.get("inside") or lk["color"]).name(), **kw))
+        SC.add_object(sc, SC.prim(pc["pos"], pc["tri"], pc.get("nrm"), st, mat), pc["name"])
+    if (g.get("wash") or {}).get("id", "none") != "none":
+        notes.append("El lavado de la prenda no se ve en la escena: va con su color de tela.")
+    return sc, notes
+
+
+def _read_garment(cfg: str, src: dict, progress=None) -> dict:
+    import fashion_doc as FD
+    import fashion_sim as FS
+    g, defn, _doc = _garment(cfg, src)
+    vw = g.get("view") or {}
+    mesh = FS.drape(defn, g["size"], cache_dir=os.path.join(FD.root(cfg), "cache", "caida"), progress=progress,
+                    pose=vw.get("pose", FS.POSE_DEFAULT), wrinkles_level=vw.get("wrinkles", FS.WRINKLE_DEFAULT))
+    sc, notes = garment_scene(g, defn, mesh)
+    return {"scene": sc, "notes": notes, "sig": _garment_sig(g, defn), "name": g["name"]}
+
+
+# ------------------------------------------------------------------ vehículos
+def vehicles(cfg: str) -> list[dict]:
+    """Las variantes de los proyectos de SIGNAGE que ya tienen vehículo."""
+    from signage.store import STORE
+    out = []
+    for row in STORE.list_projects(cfg):
+        try:
+            doc = STORE.load(cfg, row["id"])
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+        for x in doc["variants"] if doc["vehicle"] else []:
+            out.append({"kind": "vehicle", "path": STORE.path_of(cfg, doc["id"]), "project": doc["id"], "item": x["id"],
+                        "name": f"{doc['name']} · {x['name']}", "project_name": doc["name"], "vehicle": doc["vehicle"]["name"]})
+    return out
+
+
+def _vehicle(cfg: str, src: dict) -> tuple[dict, dict, dict, str, str]:
+    """(variante, ficha, {cara: lámina}, carpeta de la ficha, nombre)."""
+    from signage import catalog as C
+    from signage import sheet as SH
+    from signage.store import STORE
+    doc = STORE.load(cfg, src["project"])
+    var = next((x for x in doc["variants"] if x["id"] == src["item"]), None)
+    if var is None or not doc["vehicle"]:
+        raise LookupError("Esa variante ya no está en su proyecto")
+    cat = C.Catalog(cfg)
+    v = cat.get(doc["vehicle"]["id"])
+    if v is None:
+        raise LookupError("El vehículo de este proyecto ya no está en el catálogo")
+    return var, v, {f: SH.load_face(cfg, doc["id"], var["id"], f) for f in SH.faces_of(v)}, cat.folder(v["id"]), f"{doc['name']} · {var['name']}"
+
+
+def _images(d) -> list[str]:
+    """Las imágenes que coloca una lámina, estén donde estén."""
+    out, todo = [], [d]
+    while todo:
+        x = todo.pop()
+        if isinstance(x, dict):
+            out += [x["path"]] if isinstance(x.get("path"), str) else []
+            todo += list(x.values())
+        elif isinstance(x, list):
+            todo += x
+    return out
+
+
+def _vehicle_sig(var: dict, v: dict, sheets: dict) -> str:
+    from signage import sheet as SH
+    seen = {f: [d.get("w"), d.get("h"), d.get("bg"), SH.art_elements(d)] for f, d in sheets.items() if d}
+    return _sig(v["sha256"], var.get("base_color"), seen, _files(p for d in seen.values() for p in _images(d[3])))
+
+
+def _face_maps(v: dict, face: str, d: dict | None, color: str, cache) -> tuple[bytes, bytes, tuple]:
+    """(color, rugosidad, rectángulo en mm) de una cara: pintura, arte de la lámina, cristales, faros y plásticos."""
+    import cv2
+    import export_formats as EF
+    from signage import mesh3d as M3
+    from signage import sheet as SH
+    from PySide6.QtCore import QRectF
+    from PySide6.QtGui import QColor, QImage, QPainter
+    u0, v0, u1, v1 = (float(x) for x in v["faces"][face]["rect_mm"])
+    k = min(VEHICLE_PPM, MAX_TEX / max(u1 - u0, v1 - v0, 1.0))
+    W, H = max(4, round((u1 - u0) * k)), max(4, round((v1 - v0) * k))
+    img = QImage(W, H, QImage.Format_RGB888)
+    img.fill(QColor(color))
+    if d is not None and SH.art_elements(d):
+        ou, ov1 = (d.get("signage") or {}).get("origin") or (u0, v1)
+        a = SH.render_face(dict(d, bg="#00000000"), v, face, k, guides=False, cache=cache)
+        p = QPainter(img)
+        p.setRenderHint(QPainter.SmoothPixmapTransform)
+        p.drawImage(QRectF((ou - u0) * k, (v1 - ov1) * k, d["w"] * k, d["h"] * k), a)
+        p.end()
+    rgb = EF.qimage_to_array(img)[..., :3].astype(np.float32)
+    mask, _r = M3.material_mask(v, face, k)
+    mask = cv2.resize(mask, (W, H), interpolation=cv2.INTER_AREA).astype(np.float32) / 255
+    rough = np.full((H, W), PAINTS["paint"]["roughness"], np.float32)
+    lamp = "#B3161C" if face == "rear" else "#E4E8EC"
+    for ch, c, r in ((0, PAINTS["glass"]["color"], 0.05), (1, lamp, 0.12), (2, PAINTS["plastic"]["color"], 0.6), (3, "#EDEDE8", 0.5)):
+        m = mask[..., ch]
+        q = QColor(c)
+        rgb += (np.array([q.red(), q.green(), q.blue()], np.float32) - rgb) * m[..., None]
+        rough += (r - rough) * m
+    orm = np.dstack([np.zeros_like(rough), rough, np.ones_like(rough)])[..., :3]      # BGR: metal 0, rugosidad, oclusión 1
+    enc = lambda a: cv2.imencode(".png", np.clip(a, 0, 255).round().astype(np.uint8))[1].tobytes()  # noqa: E731
+    return enc(rgb[..., ::-1]), enc(orm * 255), (u0, v0, u1, v1)
+
+
+def vehicle_scene(var: dict, v: dict, sheets: dict, folder: str | None) -> tuple[dict, list[str]]:
+    """La escena de una variante: un objeto por cara y por pieza suelta (ruedas, retrovisores…)."""
+    import graphics_engine as G
+    from signage import mesh3d as M3
+    mesh, sc = M3.vehicle_mesh(v, folder), SC.new_scene()
+    color, cache, mats, parts = M3.body_color(sheets, var), G.ImageCache(), {}, {}
+    for pid, pc in mesh["pieces"].items():
+        face, sh = pc["face"], pc["shading"]
+        painted = sh == "paint" and face in v["faces"]
+        key = (FACE_NAMES.get(face, face), sh, face) if face else (pc["name"], sh, pid)
+        if painted and ("face", face) not in mats:
+            base, orm, rect = _face_maps(v, face, sheets.get(face), color, cache)
+            maps = {k: SC.add_texture(sc, b, name=FACE_NAMES.get(face, face), wrap="clamp") for k, b in (("base", base), ("orm", orm))}
+            mats[("face", face)] = (SC.add_material(sc, SC.material(name=FACE_NAMES.get(face, face), color="#FFFFFF", roughness=1.0,
+                                                                    metallic=1.0, clearcoat=1.0, maps=maps)), rect)
+        elif not painted and sh not in mats:
+            mats[sh] = (SC.add_material(sc, SC.material(**{"name": {"paint": "Pintura", "glass": "Cristal", "rubber": "Goma", "chrome": "Llanta",
+                                                                    "plastic": "Plástico"}.get(sh, sh), "color": color, **PAINTS.get(sh, {})})), None)
+        parts.setdefault(key, []).append((pc, mats[("face", face)] if painted else mats[sh]))
+    for (name, sh, _k), got in parts.items():
+        prims, mat, rect = [], *got[0][1]
+        n = np.cumsum([0] + [len(pc["pos"]) for pc, _m in got])
+        uv = np.concatenate([pc["uv"] for pc, _m in got])
+        if rect:
+            uv = np.column_stack([(uv[:, 0] - rect[0]) / (rect[2] - rect[0]), (rect[3] - uv[:, 1]) / (rect[3] - rect[1])])
+        prims = SC.prim(np.concatenate([pc["pos"] for pc, _m in got]), np.concatenate([pc["tri"] + a for (pc, _m), a in zip(got, n)]),
+                        np.concatenate([pc["nrm"] for pc, _m in got]), uv, mat)
+        SC.add_object(sc, prims, f"{name} (cristal)" if sh == "glass" and _k in v["faces"] else name)
+    return sc, list(mesh["warnings"])
+
+
+def _read_vehicle(cfg: str, src: dict, progress=None) -> dict:
+    var, v, sheets, folder, name = _vehicle(cfg, src)
+    sc, notes = vehicle_scene(var, v, sheets, folder)
+    return {"scene": sc, "notes": notes, "sig": _vehicle_sig(var, v, sheets), "name": name}
+
+
+# ------------------------------------------------------------------ lo común
+def read(cfg: str, src: dict, progress=None) -> dict:
+    """Lee una prenda o un vehículo tal como está ahora. Lanza `LookupError` si ya no existe."""
+    got = {"garment": _read_garment, "vehicle": _read_vehicle}[src["kind"]](cfg, src, progress)
+    keep = {k: src[k] for k in ("kind", "path", "project", "item", "colorway") if src.get(k)}
+    return {**got, "source": {**keep, "linked": True, "sig": got["sig"]}}
+
+
+def add(doc: dict, blobs, got: dict) -> tuple[str, list[str]]:
+    return MI.add_scene_model(doc, blobs, got["scene"], got["name"], got["source"]), got["notes"]
+
+
+def source(doc: dict, mid: str) -> dict:
+    return doc["models"][mid]["source"]
+
+
+def state(cfg: str, doc: dict, mid: str) -> str:
+    """ok | modified | missing | copied. No simula ni pinta nada: compara lo que se vería."""
+    s = doc["models"][mid].get("source") or {}
+    if s.get("kind") not in KINDS:
+        return MI.state(doc, mid)
+    if not s.get("linked"):
+        return "copied"
+    try:
+        if s["kind"] == "garment":
+            g, defn, _d = _garment(cfg, s)
+            sig = _garment_sig(g, defn)
+        else:
+            sig = _vehicle_sig(*_vehicle(cfg, s)[:3])
+    except (LookupError, OSError, ValueError, TypeError):
+        return "missing"
+    return "ok" if sig == s.get("sig") else "modified"
+
+
+def update(doc: dict, blobs, mid: str, got: dict | None = None) -> list[str]:
+    """Trae lo de ahora. `got` = lo de `read`; en un archivo importado no hace falta."""
+    if got is None:
+        return MI.update(doc, blobs, mid)
+    gone = MI.replace(doc, blobs, mid, got["scene"])
+    doc["models"][mid]["source"] = got["source"]
+    return got["notes"] + [f"Ya no está «{g}»." for g in gone]
+
+
+def unlink(doc: dict, mid: str) -> None:
+    """Se queda como está y deja de avisar."""
+    source(doc, mid)["linked"] = False

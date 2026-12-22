@@ -34,6 +34,8 @@ MATERIAL = {"name": "Material", "color": "#C8C8C8", "opacity": 1.0, "metallic": 
             "normal_scale": 1.0, "maps": {}, "tex": {}}
 # Cómo se coloca la textura. `real`: en mm sobre la pieza, esté como esté hecha la malla (`size` = lo que mide una
 # repetición). `uv`: con las UV de la malla (`scale` = cuántas veces se repite). Giro en grados; `offset`, en repeticiones.
+# Dos claves más, solo si hacen falta: `detail` = otra colocación (con las UV) para el relieve y la oclusión, y así el punto
+# de una tela se repite debajo de un estampado que no; `inside` = «#RRGGBB» de la cara de dentro de una tela.
 TEX = {"map": "uv", "scale": [1.0, 1.0], "size": [100.0, 100.0], "rotation": 0.0, "offset": [0.0, 0.0]}
 _RANGE = {"opacity": (0, 1), "metallic": (0, 1), "roughness": (0, 1), "emissive_strength": (0, 1000), "ior": (1, 3),
           "transmission": (0, 1), "clearcoat": (0, 1), "clearcoat_roughness": (0, 1), "cutoff": (0, 1),
@@ -97,6 +99,10 @@ def material(preset: str | None = None, **kw) -> dict:
     m["double_sided"] = bool(m["double_sided"])
     m["maps"] = {k: v for k, v in (m.get("maps") or {}).items() if k in MAPS and v}
     m["tex"] = placement(m.get("tex"))
+    if m.get("detail"):
+        m["detail"] = {**placement(m["detail"]), "map": "uv"}
+    if m.get("inside"):
+        m["inside"] = _hex(m["inside"], m["color"])
     return m
 
 

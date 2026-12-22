@@ -93,6 +93,10 @@ uniform vec3 uScl;
 uniform int uReal;               // la textura en mm sobre la pieza (`scene.TEX`), no con las UV de la malla
 uniform vec4 uTexM;              // 2×2 por filas
 uniform vec2 uTexO;
+uniform int uDetail;             // relieve y oclusión con su propia colocación
+uniform vec4 uDetM;
+uniform vec2 uDetO;
+uniform vec4 uInside;            // color de la cara de dentro (w = 1 si lo tiene)
 uniform int uCount;
 uniform int uLSlot[NL];          // su cuadro en el mapa de sombras (-1 = no tiene)
 uniform int uLGobo[NL];          // sombra proyectada (`glsl.GOBOS`); en negativo, sin sombra propia
@@ -175,18 +179,23 @@ void main() {
             st = vec2(dot(U, vLoc), dot(W, vLoc)); dx = vec2(dot(U, qx), dot(W, qx)); dy = vec2(dot(U, qy), dot(W, qy));
             T0 = mat3(uM) * (U / uScl); B0 = -(mat3(uM) * (W / uScl));
         }
+        vec2 sn = vec2(dot(uDetM.xy, st), dot(uDetM.zw, st)) + uDetO;
+        vec2 nx = vec2(dot(uDetM.xy, dx), dot(uDetM.zw, dx)), ny = vec2(dot(uDetM.xy, dy), dot(uDetM.zw, dy));
+        vec4 M = uDetail == 1 ? uDetM : uTexM;
         st = onTex(st) + uTexO; dx = onTex(dx); dy = onTex(dy);
+        if (uDetail == 0) { sn = st; nx = dx; ny = dy; }
         if (uHBase == 1) { vec4 t = textureGrad(uTBase, st, dx, dy); base *= vec4(toLin(t.rgb), t.a); }
+        if (uInside.w > 0.5 && !gl_FrontFacing) base.rgb = uInside.rgb;
         if (base.a < uCut) discard;
         if (uHOrm == 1) { vec3 t = textureGrad(uTOrm, st, dx, dy).rgb; rough *= t.g; metal *= t.b; }
-        if (uHOcc == 1) occ = textureGrad(uTOcc, st, dx, dy).r;
+        if (uHOcc == 1) occ = textureGrad(uTOcc, sn, nx, ny).r;
         if (uHEmis == 1) emis *= toLin(textureGrad(uTEmis, st, dx, dy).rgb);
         if (uHNormal == 1 && dot(T0, T0) > 1e-12) {
-            vec3 t = textureGrad(uTNormal, st, dx, dy).xyz * 2.0 - 1.0;
+            vec3 t = textureGrad(uTNormal, sn, nx, ny).xyz * 2.0 - 1.0;
             t.xy *= uNScale;
             T0 = normalize(T0 - Ng * dot(T0, Ng)); B0 = normalize(B0 - Ng * dot(B0, Ng));
-            float k = sign(uTexM.x * uTexM.w - uTexM.y * uTexM.z);               // la colocación también gira el relieve
-            vec3 T = normalize((T0 * uTexM.w + B0 * uTexM.z) * k), B = (T0 * uTexM.y + B0 * uTexM.x) * k;
+            float k = sign(M.x * M.w - M.y * M.z);               // la colocación también gira el relieve
+            vec3 T = normalize((T0 * M.w + B0 * M.z) * k), B = (T0 * M.y + B0 * M.x) * k;
             B = normalize(B - T * dot(B, T));
             N = normalize(T * t.x + B * t.y + Ng * max(t.z, 1e-3));
         }
@@ -638,17 +647,17 @@ class SceneRenderer:
                 p.setUniformValue1f("uSel", 1.0 if nid in self.selected else 0.0)
                 self._matrices(m)
                 it["vao"].bind()
+                f.glFrontFace(GL_CCW if np.linalg.det(m[:3, :3]) >= 0 else GL_CW)
                 if glass:                             # primero su cara de atrás y luego la de delante
                     f.glEnable(GL_CULL_FACE)
-                    f.glFrontFace(GL_CCW if np.linalg.det(m[:3, :3]) >= 0 else GL_CW)
                     for side in (GL_FRONT, GL_BACK):
                         f.glCullFace(side)
                         f.glDrawArrays(RG.GL_TRIANGLES, 0, it["n"])
                     f.glDisable(GL_CULL_FACE)
-                    f.glFrontFace(GL_CCW)
                 else:
                     f.glDrawArrays(RG.GL_TRIANGLES, 0, it["n"])
                 it["vao"].release()
+        f.glFrontFace(GL_CCW)
         f.glDepthMask(True)
         f.glDisable(GL_POLYGON_OFFSET_FILL)
         if self._sel_items:                           # las caras elegidas, encima de su objeto
@@ -694,6 +703,13 @@ class SceneRenderer:
         p.setUniformValue1i("uReal", 1 if place["map"] == "real" else 0)
         p.setUniformValue("uTexM", QVector4D(*map(float, SC.tex_matrix(place).reshape(-1))))
         p.setUniformValue("uTexO", QVector2D(*map(float, place["offset"])))
+        det = m.get("detail")
+        p.setUniformValue1i("uDetail", 1 if det else 0)
+        if det:
+            p.setUniformValue("uDetM", QVector4D(*map(float, SC.tex_matrix(det).reshape(-1))))
+            p.setUniformValue("uDetO", QVector2D(*map(float, det["offset"])))
+        c = _lin3(m["inside"]) if m.get("inside") else QVector3D()
+        p.setUniformValue("uInside", QVector4D(c.x(), c.y(), c.z(), 1.0 if m.get("inside") else 0.0))
         p.setUniformValue1f("uCut", float(m["cutoff"]) if m["alpha"] == "mask" else -1.0)
         for k, name in (("base", "Base"), ("orm", "Orm"), ("normal", "Normal"), ("occlusion", "Occ"), ("emissive", "Emis")):
             t = self.textures.get(m["maps"].get(k), (None, None))[1] if mode == "shaded" else None

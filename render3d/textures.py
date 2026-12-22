@@ -76,6 +76,39 @@ def _worley(rng, cells: int) -> tuple[np.ndarray, np.ndarray]:
     return d[0], d[1]
 
 
+KNITS = {"jersey": (16, 16), "pique": (16, 17), "fleece": (16, 16), "rib": (16, 16), "interlock": (16, 20), "mesh": (16, 20),
+         "technical": (4, 4)}                # lo que mide una repetición, en puntos (`knit_mm`) a lo ancho y a lo alto
+
+
+def knit(kind: str) -> dict[str, bytes]:
+    """{mapa: PNG} del relieve de un tejido de punto de FASHION (`fashion_gl.knitH`), sin costura; nada si es liso."""
+    if kind not in KNITS:
+        return {}
+    w, h = KNITS[kind]
+    y, x = np.mgrid[0:SIDE, 0:SIDE] / SIDE
+    x, y, tau = x * w, y * h, 2 * np.pi
+    if kind == "jersey":                                                   # columnas de mallas en V
+        r = y * 20 / 16
+        v = np.abs(r % 1 - 0.5)
+        a = 1 - np.abs((x + np.where(r % 1 < 0.5, v, -v) * 0.55) % 1 - 0.5) ** 1.6 * 2 ** 1.6
+    elif kind == "pique":
+        a = 0.5 + 0.5 * np.cos(tau * x) * np.cos(tau * y * 14 / 17)
+    elif kind == "fleece":
+        rng = np.random.default_rng(3)
+        a = 0.5 + 0.3 * _noise(rng, 32, 32) + 0.2 * _noise(rng, 85, 85)
+    elif kind == "rib":
+        a = 0.5 + 0.5 * np.cos(tau * x)
+    elif kind == "interlock":
+        a = 0.5 + 0.25 * np.cos(tau * x) + 0.25 * np.cos(tau * y * 24 / 20)
+    elif kind == "mesh":
+        t = np.clip((np.hypot(x % 1 - 0.5, (y * 18 / 20) % 1 - 0.5) - 0.17) / 0.16, 0, 1)
+        a = t * t * (3 - 2 * t)
+    else:
+        a = 0.45 + 0.25 * np.cos(tau * x * 9) * np.cos(tau * y * 9) + 0.4 * ((x % 1 > 0.94) | (y % 1 > 0.94))
+    a = np.clip(a, 0, 1)
+    return {"normal": _normal(a, 1.5 if kind != "technical" else 0.8), "occlusion": _png(0.55 + 0.45 * a)}
+
+
 def make(kind: str) -> dict[str, bytes]:
     """{mapa: PNG} de una textura de `SIZE`; siempre la misma."""
     rng = np.random.default_rng(sorted(SIZE).index(kind) + 7)
