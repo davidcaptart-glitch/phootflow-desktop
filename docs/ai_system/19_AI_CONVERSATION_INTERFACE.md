@@ -173,14 +173,15 @@ se ve con la casilla desactivada y «Próximamente» (patrón de `app_settings_u
 
 ## 9. Origen de las imágenes y riesgos (D-170)
 
-- Las imágenes y los vídeos parecen **generados con IA** (uno se llama «Gemini_Generated_Image…»; los clips tienen
-  nombres de herramienta de vídeo). La protección por derechos de autor de imágenes generadas por IA y las condiciones
-  de la herramienta que las generó son **UNVERIFIED**: antes de usarlas como marca o en el programa, revisión jurídica
-  y, si conviene, que un ilustrador haga la versión definitiva a partir de ellas (propiedad clara).
+- **Decisión de David (D-170 B, 22/12/2026, «Usar las generadas»):** las mascotas se usan tal cual se generaron.
+  David las hizo con **Gemini** (Google). Según el coordinador, Google no reclama la propiedad de lo generado, pero
+  llevan SynthID y C2PA (no verificado aquí). Los clips con la marca visible «Veo» **no se recortan: se vuelven a
+  generar**. El LEEME de `assets/ai/mascotas/` dirá «Generado con Gemini (Google)».
+- **Riesgo anotado:** lo generado con IA no se puede proteger como obra propia; otros podrían copiar el personaje.
 - VALLY (antes MALL-E): comprobar el registro del nombre y el parecido del diseño con WALL·E antes de la versión final (§8).
 - Pula y DIXI: personajes genéricos (husky, dinosaurio) con ropa propia de PhootFlow; riesgo bajo, pero se comprueba
   que el nombre no esté registrado en la clase de software (UNVERIFIED).
-- Técnica de animación propuesta: secuencias cortas con **transparencia** (WebP/APNG animado o hojas de sprites PNG)
+- Técnica de animación (sigue haciendo falta con D-170 B): secuencias cortas con **transparencia** (WebP/APNG animado o hojas de sprites PNG)
   exportadas desde el 3D, < 1 MB por estado, reproducidas por Qt (`QMovie`) sin dependencias nuevas. Vídeo MP4 no
   tiene alfa y necesita QtMultimedia (Addons opcional en PhootFlow: Flow ya lo trata como opcional).
 

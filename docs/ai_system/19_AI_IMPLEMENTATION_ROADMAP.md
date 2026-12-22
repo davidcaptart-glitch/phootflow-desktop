@@ -1,16 +1,19 @@
 # 19 · Hoja de ruta del AI SYSTEM
 
 Estado: **PROPUESTO** (22/12/2026). Nada de esto está hecho. El orden sigue las dependencias reales del código
-(`19_AI_SYSTEM_AUDIT.md`), no el orden de los capítulos del prompt. Cuándo empieza lo decide David (AS-18 = D-176;
-recomendación: después del freemium, con la fase 0 adelantable). Las fases que dependen de una decisión pendiente lo
-dicen.
+(`19_AI_SYSTEM_AUDIT.md`), no el orden de los capítulos del prompt. Cuándo (D-176 A, aprobada, «Base técnica ya»): **la
+fase 0 empieza ya**; el asistente con LLM y las cuotas van después del freemium. Las 21 decisiones están aprobadas.
 
 Reglas de todas las fases: nada se presenta como hecho sin pruebas; cada función nueva lleva su aviso y su enlace a
 Ajustes (`settings_link`); textos por `SL.tr()` y colores de `theme.py` (inglés y tema claro preparados, sin
 implementar); nada de credenciales en el repositorio; la regla 0 manda.
 
-## Fase 0 · Cimientos que ya hacen falta sin IA (adelantable)
-Sirven a la vez a Ctrl+K, a Academy, a INSIGHTS (18) y al historial (H1–H5). No añaden IA.
+## Fase 0 · Base técnica (empieza ya, D-176)
+Sirve a la vez a Ctrl+K, a Academy, a INSIGHTS (18) y al historial (H1–H5). Sin llamadas a ningún proveedor.
+Según D-176 incluye además, adelantados de fases posteriores: el **contrato de proveedores** (protocolo `Connector` y
+tipos neutros, fase 4.1, sin conectores reales), las **claves cifradas** (`SecretFile` por proveedor, fase 4.2, sin
+llamadas), **marcar las acciones `ai`** (campos opcionales de `Action` y primer lote, fase 1.1 y 1.3) y las
+**plantillas sin conexión** (intérprete de plantillas, fase 2.2). Lo de abajo son los cimientos de `actions/`.
 1. `actions/params.py`: el validador de parámetros de `academy/recipe.check_params`, compartido. `register` valida
    `Action.params`.
 2. `actions/bind.run(action_id, params=None)` → resultado (`ToolResult` mínimo: ok, código, mensaje, efecto).
@@ -19,8 +22,7 @@ Sirven a la vez a Ctrl+K, a Academy, a INSIGHTS (18) y al historial (H1–H5). N
    Las 3 acciones del Shell `via="host"` sin función se enlazan o se quitan.
 4. Instalar `history/live` en el Shell (lo pide H2; hoy no se instala en ningún sitio).
 5. Ayudante común de descarga de modelos (un bucle en lugar de 10; `app_settings.ensure_model` lo usa).
-6. Pexels: la clave pasa a `storage.secrets.SecretFile` (hoy está en claro). Es un hallazgo de esta auditoría que
-   pertenece a Graphics: puede ir en su propia sesión.
+6. Pexels: la clave pasa a `storage.secrets.SecretFile`; lo hace la sesión que toque Graphics (reparto del coordinador).
 **Aceptación.** `tests/test_actions.py` con parámetros y resultados; una prueba por módulo de que una acción de
 tecla `host` llega al oyente; `history/live` registra un paso real de Graphics; las pruebas de siempre en verde.
 
@@ -96,12 +98,13 @@ Depende de la fase 4 y de AS-20. Gemini solo con clave de pago; compatible-OpenA
 aprobación pasan por COLLABORATION, siempre con CONFIRM.
 
 ## Fase 8 · INSIGHTS
-Depende del envío de INSIGHTS (FI-24, después del freemium) y de AS-15. Eventos `ia.*` en una versión nueva del
+Depende del envío de INSIGHTS (FI-24, después del freemium). D-173 A, aprobada: eventos `ia.*` sin texto e informes
+de FI-20 B con IA, con la clave de David sobre los agregados. Eventos `ia.*` en una versión nueva del
 catálogo y del consentimiento.
 
-## Fuera de la hoja de ruta hasta que David decida
-Suscripción y créditos PHOOTFLOW AI (AS-03, «Ahora no»), claves de organización (AS-19),
-servidor MCP (AS-21), LLM local.
+## Fuera de la hoja de ruta por ahora
+Suscripción y créditos PHOOTFLOW AI (D-161, «Ahora no»), claves de organización (D-177, «Más adelante»),
+servidor MCP (D-179, «Más adelante»), LLM local.
 
 ## Dependencias en una línea
 0 → 1 → 2 → 3 → 4 → 6; 2 → 5; 4 + IDENTITY + Cloud → 7; INSIGHTS enviado → 8.

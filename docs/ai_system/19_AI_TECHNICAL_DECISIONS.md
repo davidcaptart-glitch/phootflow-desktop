@@ -1,7 +1,6 @@
 # 19 · Decisiones del AI SYSTEM (AS-01…AS-21 = D-159…D-179)
 
-Estado: **13 aprobadas por David el 22/12/2026** (D-159, 160, 161, 162, 164, 165, 167, 168, 169, 171, 172, 175 y
-178); las demás, propuestas. Se presentan una a una por el coordinador. Numeración:
+Estado: **las 21 aprobadas por David el 22/12/2026**. Se presentan una a una por el coordinador. Numeración:
 AS-nn = D-(158 + nn). Añadidas al registro (`docs/PHOOTFLOW_ARCHITECTURE_DECISIONS.md`) como «Propuesta, decide David».
 
 Decisiones previas que condicionan estas: D-49 (regla 0), D-105 (nube solo con la clave del usuario, nunca por
@@ -15,23 +14,23 @@ e IA local), FI-06 (workspaces solo sobre PAID), FI-12…FI-21 (INSIGHTS), FI-20
 | AS-02 | D-160 | Por dónde van las llamadas | A: directas del escritorio al proveedor | **Aprobada: A** «A» |
 | AS-03 | D-161 | Suscripción PHOOTFLOW AI (PhootFlow paga a los proveedores) | A: ahora no; solo diseño | **Aprobada: A** «Ahora no» |
 | AS-04 | D-162 | Primeros proveedores | A: Anthropic y OpenAI a la vez; Gemini después | **Aprobada: A** «Anthropic y OpenAI» |
-| AS-05 | D-163 | Base del Tool & Action Engine | A: ampliar el registro de acciones y el Runner de Academy | Técnica |
+| AS-05 | D-163 | Base del Tool & Action Engine | A: ampliar el registro de acciones y el Runner de Academy | **Aprobada: A** «Ampliar lo que hay» |
 | AS-06 | D-164 | Qué puede hacer la IA sin preguntar | A: lista de permitidas + «cambios que se deshacen» | **Aprobada: A** «Solo lo marcado (A)» |
 | AS-07 | D-165 | Qué sale del equipo | A: solo texto; imágenes preguntando cada vez | **Aprobada: B** «Imágenes con aviso» |
-| AS-08 | D-166 | Memoria de conversaciones | A: local, 30 días, borrable | De David |
+| AS-08 | D-166 | Memoria de conversaciones | A: local, 30 días, borrable | **Aprobada: A** «A» |
 | AS-09 | D-167 | FREE vs PAID en la IA | A: limitar autonomía, no consultas; cifras después | **Aprobada: A** «Limitar autonomía» |
 | AS-10 | D-168 | Dónde se comprueban las cuotas de IA | A: en la app, desde el token | **Aprobada: A** «En el programa» |
 | AS-11 | D-169 | Personaje del asistente | A: Pula en la v1; DIXI y MALL-E después; revisar MALL-E | **Aprobada: A + C** «A y haz la C, propon un nombre similar» y después «Vally» |
-| AS-12 | D-170 | Imágenes del personaje y animación | A: versión final de un ilustrador + animación con transparencia | De David |
+| AS-12 | D-170 | Imágenes del personaje y animación | A: versión final de un ilustrador + animación con transparencia | **Aprobada: B** «Usar las generadas» |
 | AS-13 | D-171 | Sugerencias proactivas | A: apagadas por defecto; asistente «a demanda» | **Aprobada: B** «B» |
 | AS-14 | D-172 | Modo por defecto | A: HYBRID con el asistente a demanda | **Aprobada: C** «La C, pero se recomiendo el híbrido» |
-| AS-15 | D-173 | IA en INSIGHTS | A: eventos `ia.*` sin texto + IA de informes con la clave de David | De David |
-| AS-16 | D-174 | Tareas en segundo plano | A: solo con PhootFlow abierto | De David |
+| AS-15 | D-173 | IA en INSIGHTS | A: eventos `ia.*` sin texto + IA de informes con la clave de David | **Aprobada: A** «Eventos e informes IA» |
+| AS-16 | D-174 | Tareas en segundo plano | A: solo con PhootFlow abierto | **Aprobada: A** «Solo abierto» |
 | AS-17 | D-175 | Generar imágenes (y vídeo) con proveedores | A: no en la v1 | **Aprobada: B** «Sí, con clave» |
-| AS-18 | D-176 | Cuándo entra en el plan | A: después del freemium; la fase 0 técnica puede adelantarse | De David |
-| AS-19 | D-177 | Claves de organización | A: más adelante, con IDENTITY y Cloud | De David |
+| AS-18 | D-176 | Cuándo entra en el plan | A: después del freemium; la fase 0 técnica puede adelantarse | **Aprobada: A** «Base técnica ya» |
+| AS-19 | D-177 | Claves de organización | A: más adelante, con IDENTITY y Cloud | **Aprobada: A** «Más adelante» |
 | AS-20 | D-178 | Términos de datos de los proveedores | A: excluir Gemini gratis en el EEE y proveedores que entrenen; revisión jurídica | **Aprobada: A** «Sin entrenar con datos» |
-| AS-21 | D-179 | Exponer PhootFlow por MCP | A: más adelante | De David |
+| AS-21 | D-179 | Exponer PhootFlow por MCP | A: más adelante | **Aprobada: A** «Más adelante» |
 
 ---
 
@@ -99,6 +98,8 @@ imágenes, con la regla 0.
 **Recomendación: A.** Una sola fuente para teclado, menús, Ctrl+K, recetas, INSIGHTS, historial e IA. Corregir el
 oyente sirve a la vez al 18 (contar acciones) y al historial (`history/live`, sin instalar).
 
+**Decisión de David (22/12/2026): A.** «Ampliar lo que hay»: se amplían `actions/` (parámetros, resultado, campos `ai`), el `Runner` de Academy y `ai_core/jobs`; ningún catálogo ni motor aparte.
+
 ### AS-06 (D-164) · Qué puede hacer la IA sin preguntar
 **Opciones.**
 - **A.** Solo las acciones marcadas `ai=True` (lista de permitidas, se abren por lotes revisados). Por defecto, sin
@@ -128,6 +129,8 @@ oyente sirve a la vez al 18 (contar acciones) y al historial (`history/live`, si
 - **B.** Sin memoria entre sesiones.
 - **C.** Memoria sin caducidad.
 **Recomendación: A** (igual que el detalle del historial, D-129).
+
+**Decisión de David (22/12/2026): A.** «A»: memoria local por proyecto, 30 días, se puede borrar.
 
 ### AS-09 (D-167) · FREE vs PAID en la IA
 **Contexto.** El prompt pide los tres modos en FREE y PAID, con límites distintos y sin inventar cifras. Con BYOK, las
@@ -182,6 +185,8 @@ herramienta que las generó están UNVERIFIED. Los vídeos son MP4 de 1280×720 
 - **C.** Personaje dibujado en vector dentro de PhootFlow (más ligero, menos expresivo).
 **Recomendación: A.**
 
+**Decisión de David (22/12/2026): B.** «Usar las generadas»: se usan las mascotas generadas tal cual. David confirma que las hizo con **Gemini** (Google). Según el coordinador, Google no reclama la propiedad de lo generado, pero las imágenes llevan SynthID y C2PA (no verificado aquí en los términos de Google). Los clips con la marca visible «Veo» **no se recortan: se vuelven a generar**. El LEEME de los recursos dice «Generado con Gemini (Google)». **Riesgo anotado:** lo generado con IA no se puede proteger como obra propia (otros pueden copiar el personaje). Siguen haciendo falta versiones con transparencia (WebP/APNG) para el programa.
+
 ### AS-13 (D-171) · Sugerencias proactivas
 **Opciones.**
 - **A.** El asistente viene «a demanda»; las sugerencias proactivas, apagadas hasta que el usuario las active (y
@@ -212,12 +217,16 @@ herramienta que las generó están UNVERIFIED. Los vídeos son MP4 de 1280×720 
 - **C.** Nada de IA en INSIGHTS.
 **Recomendación: A.** Exige una versión nueva del catálogo y del texto de consentimiento (regla 5 del 18).
 
+**Decisión de David (22/12/2026): A.** «Eventos e informes IA»: eventos `ia.*` sin texto, con una versión nueva del catálogo y del texto del consentimiento, e informes de FI-20 B con IA, hechos con la clave de David sobre los datos ya agregados.
+
 ### AS-16 (D-174) · Tareas en segundo plano
 **Opciones.**
 - **A.** Siguen mientras PhootFlow esté abierto (aunque se cambie de entorno o se cierre el panel). Al cerrar, pasan a
   pausa y se ofrece seguir al abrir.
 - **B.** Un servicio de Windows o la nube que siga con PhootFlow cerrado.
 **Recomendación: A.** B necesita servidor o servicio, y no hay motivo hasta que existan tareas de horas.
+
+**Decisión de David (22/12/2026): A.** «Solo abierto»: las tareas siguen en segundo plano solo con PhootFlow abierto; al cerrar, pausa.
 
 ### AS-17 (D-175) · Generar imágenes (y vídeo) con proveedores
 **Contexto.** La IA generativa la decide David. D-106 la dejó fuera de AI TO PRODUCTION. OpenAI y Gemini generan
@@ -242,12 +251,16 @@ imágenes (V). Sora y la vista previa de Veo cerraron en 2026 (V).
 - **C.** Después de Cloud.
 **Recomendación: A.**
 
+**Decisión de David (22/12/2026): A.** «Base técnica ya»: **la fase 0 técnica empieza ya** (contrato de proveedores, claves cifradas, marcar las acciones `ai`, plantillas sin conexión, además de los cimientos de `actions/`); el asistente con LLM y las cuotas van después del freemium.
+
 ### AS-19 (D-177) · Claves de organización
 **Opciones.**
 - **A.** Más adelante, con IDENTITY y Cloud, en un almacén del servidor. Eso exige proxy (revisar con D-105 y la
   regla 0).
 - **B.** Nunca: cada persona trae su clave.
 **Recomendación: A.**
+
+**Decisión de David (22/12/2026): A.** «Más adelante»: claves de organización más adelante, con IDENTITY y Cloud.
 
 ### AS-20 (D-178) · Términos de datos de los proveedores ⚖
 **Contexto.** Gemini sin facturación usa los datos para mejorar sus productos, con revisión humana, y en el EEE solo
@@ -271,7 +284,8 @@ agentes de fuera (Claude Desktop, otros) usen las herramientas de PhootFlow con 
 - **C.** Nunca.
 **Recomendación: A.**
 
+**Decisión de David (22/12/2026): A.** «Más adelante»: servidor MCP más adelante.
+
 ## Pendientes de David
 
-D-163 (AS-05), D-166 (AS-08), D-170 (AS-12), D-173 (AS-15), D-174 (AS-16), D-176 (AS-18), D-177 (AS-19) y D-179
-(AS-21).
+Ninguna: las 21 están aprobadas.
