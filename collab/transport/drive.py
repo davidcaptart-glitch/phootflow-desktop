@@ -26,8 +26,8 @@ from collab.store import Store
 KINDS = {"delivery": "Entrega", "gallery": "Galería de revisión", "review": "Revisión", "portal": "Portal"}
 ORIGINS = ("events", "flow", "entity_hub")
 # Días hasta que caduca un enlace nuevo de cada tipo (None = no caduca). Aprobado por David el 17/12/2026.
-EXPIRY_DAYS: dict[str, int | None] = {"delivery": 90, "gallery": 30, "review": 30,
-                                     "portal": None}    # el portal de ENTITY HUB: caducidad a mano, solo avisa
+EXPIRY_DAYS: dict[str, int | None] = {"delivery": 90, "gallery": 30, "review": 30}
+# (un tipo que no está aquí no caduca solo: el portal de ENTITY HUB tiene su caducidad a mano, que solo avisa)
 WARN_DAYS = 7
 DAY = 86400.0
 STATES = {"none": "Sin caducidad", "ok": "Activo", "expiring": "Caduca pronto", "expired": "Caducado",
