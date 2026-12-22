@@ -1117,10 +1117,14 @@ class FashionView(QWidget):
     def undo(self) -> None:
         if self.hist and self.hist.can_undo():
             self._restore(self.hist.undo())
+        elif self.hist:
+            self.hist.undo()    # nada en la pila: el historial por acciones sigue (flow_history avisa; CO-32)
 
     def redo(self) -> None:
         if self.hist and self.hist.can_redo():
             self._restore(self.hist.redo())
+        elif self.hist:
+            self.hist.redo()
 
     def _restore(self, d: dict) -> None:
         self.doc.clear()

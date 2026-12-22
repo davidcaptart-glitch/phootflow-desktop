@@ -69,6 +69,45 @@ class RecipeHistory:
         d = self.view.doc
         return f"el proyecto «{d.get('name', '')}»" if d is not None else "el proyecto abierto"
 
+    # historial por acciones (`history.live`)
+    def hist_before(self):
+        """El documento antes del último paso de la pila (el primero que ve el historial), o None."""
+        h = self.view.hist
+        if not h or not h.undo_stack:
+            return None
+        doc = json.loads(h.undo_stack[-1][1])
+        return {k: x for k, x in doc.items() if k != "shares"}
+
+    def hist_restore(self, state) -> bool:
+        """Volver a `state` (Volver aquí, ramas, Ctrl+Z tras reabrir): el proyecto queda así y la pila en memoria
+        empieza de nuevo, para que Ctrl+Z siga por el historial."""
+        v = self.view
+        if v.doc is None or not isinstance(state, dict) or state.get("id") != v.doc.get("id"):
+            return False
+        old = v.hist
+        v._restore(json.loads(json.dumps(state)))
+        if old is not None:
+            v.hist = type(old)(v.doc)
+            v.hist.saved = old.saved
+        v._fill_history()
+        return True
+
+    def thumbnail(self):
+        """La vista de la prenda tal como se ve (el visor 3D; en «Patrón», el patrón)."""
+        from history import thumbs as HT
+        v = self.view
+        if v.doc is None:
+            return None
+        try:
+            if getattr(v, "view_mode", "") == "2d":
+                return HT.png(v.canvas.grab())
+            gl = v.viewer
+            if not gl.isVisible() or gl.width() < 8:
+                return None
+            return HT.png(gl.grab_image(HT.SIDE / max(gl.width(), gl.height())))
+        except Exception:  # noqa: BLE001
+            return None
+
 
 def attach(view) -> None:
     """Enlaza las acciones con la vista (las teclas ya las pone la ventana)."""
