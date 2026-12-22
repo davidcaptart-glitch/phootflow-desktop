@@ -19,5 +19,9 @@ register_all([Action("shell.settings.open", SHELL, "Ajustes de PhootFlow", kind=
              + [Action("shell.settings." + k, SHELL, "Ajustes: " + t, kind="navigate", effect="view", via="menu",
                        icon="sliders", keywords="ajustes preferencias " + w) for k, t, w in SECTIONS])
 
+register_all([Action("shell.modules.open", SHELL, "¿Qué hace cada módulo?", kind="navigate", effect="view", via="menu",
+                     icon="info", keywords="modulos ayuda para que sirve cual necesito diferencia studio edits vector "
+                                           "graphics que es")])
+
 register_all([Action("shell.links.open", SHELL, "Enlaces compartidos", kind="navigate", effect="view", via="menu",
                      icon="cloud", keywords="compartir enlaces drive galeria revision entrega caducidad marca")])

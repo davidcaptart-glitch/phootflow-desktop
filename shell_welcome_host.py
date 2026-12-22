@@ -231,6 +231,9 @@ def act(shell, kind: str, data) -> None:
     elif kind == "library":
         import shell_wiring as SW
         SW.open_library(shell)
+    elif kind == "modules":
+        import shell_wiring as SW
+        SW.show_modules(shell, None, data if isinstance(data, str) else None)
 
 
 def intent(shell, iid: str) -> bool:

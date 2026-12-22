@@ -389,6 +389,65 @@ def show_links(shell) -> bool:
     return True
 
 
+# ------------------------------------------------------------------ «¿Qué hace cada módulo?» (aprobada: A + encendido)
+def show_modules(shell, module: str | None = None, page: str | None = None) -> bool:
+    """«¿Qué hace cada módulo?» como pantalla del Shell (pestaña propia, ningún módulo marcado). `module` = su ficha;
+    `page` = «all», «diff» o «which». La abren la bienvenida, Ayuda y Ctrl+K. False si no se puede crear."""
+    scr = getattr(shell, "modules_screen", None)
+    if scr is None:
+        try:
+            import modules_help_ui as MHU
+            scr = MHU.ModulesScreen(lambda m: _open_module(shell, m), lambda tid: _open_tutorial(shell, tid),
+                                    lambda: shell._entitlements() if hasattr(shell, "_entitlements") else None)
+        except Exception:
+            import traceback
+            traceback.print_exc()
+            return False
+        shell.modules_screen = scr
+        shell.stack.addWidget(scr)
+        scr.titleChanged.connect(lambda t: _modules_tab(shell, t))
+    else:
+        scr.refresh()
+    shell.stack.setCurrentWidget(scr)
+    if module:
+        scr.show_card(module)
+    elif page:
+        scr.show_page(page)
+    if hasattr(shell, "env_group"):
+        shell.env_group.setExclusive(False)
+        for b in shell.env_btn.values():
+            b.setChecked(False)
+        shell.env_group.setExclusive(True)
+    if hasattr(shell, "rail"):
+        shell.rail.set_library_active(False)
+        _settings_off(shell)
+    _modules_tab(shell, scr.tab_title())
+    return True
+
+
+def _modules_tab(shell, title: str) -> None:
+    scr = getattr(shell, "modules_screen", None)
+    if scr is None or shell.stack.currentWidget() is not scr or not hasattr(shell, "tabs"):
+        return
+    import icons as I
+    import theme as T
+    shell.tabs.show_screen("modules", title, I.pixmap("info", 16, T.ACCENT_HOVER))
+
+
+def _open_module(shell, module: str) -> bool:
+    """«Abrir» de una ficha: por la puerta de siempre (`Shell.switch`, que dice lo que la licencia no da)."""
+    if module == "library":
+        open_library(shell)
+        return True
+    return bool(shell.switch(module))
+
+
+def _open_tutorial(shell, tid: str) -> None:
+    win = shell.open_academy() if hasattr(shell, "open_academy") else None
+    if win is not None and hasattr(win, "open_tutorial"):
+        win.open_tutorial(tid)
+
+
 def _settings_off(shell) -> None:
     if hasattr(shell, "rail") and hasattr(shell.rail, "set_settings_active"):
         shell.rail.set_settings_active(False)
@@ -416,7 +475,8 @@ def _install_settings(shell) -> None:
     try:
         from actions import bind as AB, registry as R, settings as RS
         R.load_builtin()
-        h = {"shell.settings.open": lambda: SL.open_settings(), "shell.links.open": lambda: SL.open_links()}
+        h = {"shell.settings.open": lambda: SL.open_settings(), "shell.links.open": lambda: SL.open_links(),
+             "shell.modules.open": lambda: show_modules(shell)}
         h.update({"shell.settings." + k: (lambda k=k: SL.open_settings(k)) for k, _t, _w in RS.SECTIONS})
         AB.bind(R.SHELL, h)
     except Exception:
@@ -484,6 +544,8 @@ def _tab_activated(shell, key: str) -> None:
         show_settings(shell)
     elif key == "links":
         show_links(shell)
+    elif key == "modules":
+        show_modules(shell)
     elif key == "welcome":   # la bienvenida (shell_welcome_host)
         import shell_welcome_host as SWH
         SWH.show(shell)
@@ -566,6 +628,7 @@ def _menus(shell, mb) -> None:
     for key, text in (("one", "Vista: Una"), ("split", "Vista: Dividida"), ("four", "Vista: Cuatro")):
         w.addAction(text, lambda k=key: shell.panes.set_mode(k) if getattr(shell, "panes", None) else None)
     h = mb.addMenu("Ayuda")
+    h.addAction("¿Qué hace cada módulo?", lambda: show_modules(shell))
     h.addAction("PhootFlow Academy", shell.open_academy)
     shell._help_menu = h
 

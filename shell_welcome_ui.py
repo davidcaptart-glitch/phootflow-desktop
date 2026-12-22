@@ -253,6 +253,14 @@ class WelcomeScreen(QWidget):
                                      SL.tr("Estilo de la bienvenida y pantalla al abrir, en Ajustes de PhootFlow"))
         h.addWidget(self.settings_link)
         h.addWidget(_label("· se cambia en ⚙ › Pantalla al abrir PhootFlow", "wcFaint"))
+        self.modules_link = QPushButton(SL.tr("¿Qué hace cada módulo? ›"))   # la pantalla de ayuda (aprobada A)
+        self.modules_link.setObjectName("wcModules")
+        self.modules_link.setFlat(True)
+        self.modules_link.setCursor(Qt.PointingHandCursor)
+        self.modules_link.setStyleSheet("QPushButton#wcModules { border: 0; background: transparent; padding: 0 0 0 14px; "
+                                        f"color: {T.ACCENT}; }}")
+        self.modules_link.clicked.connect(lambda: self.act.emit("modules", None))
+        h.addWidget(self.modules_link)
         h.addStretch(1)
         h.addWidget(_label("🔒  Lo que tu licencia no incluye sale con candado", "wcMuted"))
         return w
