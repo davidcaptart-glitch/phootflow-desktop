@@ -1773,6 +1773,19 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   estaba la foto) y la clave del archivo es la de la foto (`#0`); solo cambia de rama al cambiar de foto o copia
   (lo elegido en la tira se respeta). Pruebas en `tests/test_history_studio.py`.
   Pruebas en `tests/test_history.py`.
+  Hitos: varios por acción, cada uno con su `origin` («» = a mano; `studio-snapshot`, `client-choice`…); quitar o
+  renombrar solo toca los de su origen. Las bases de antes migran al abrir (SCHEMA 2).
+  Proponer alternativas al cliente (H4, `collab/proposals.py` sin Qt; sin pantalla hasta la lámina): de 2 a 6 ramas con
+  nombre → una **imagen fija** de cada cabeza con su huella (`collab/proposal_render.py`: Studio revela la foto con los
+  ajustes de la rama, Graphics y Vector pintan; los demás, `CannotRender`); el cliente ve «Propuesta n» o el nombre que
+  pongas, nunca el de la rama ni el del archivo. Una revisión de `collab.review` (clave = rama, versión = huella).
+  Por defecto elige una sola persona y las demás opinan; con varias, `chosen` solo da elegida si coinciden («Ana eligió
+  la Propuesta 1 y Luis la Propuesta 3: decides tú»); lo que decides tú manda. Un «no» confirmado bloquea; no saber
+  quién sale avisa (`warnings`). Lo de Drive llega a la bandeja (D-20) y cuenta al confirmarlo. `apply_choice` solo si
+  la rama sigue con la huella propuesta: aprobada + hito «Elegida por el cliente» (`CHOSEN_TAG`). Envío
+  (`collab/transport/proposal_drive.py`, sobre `drive_people.py`, lo común con el portal): una carpeta por persona,
+  acceso por correo «commenter», retirar primero, permisos reales comprobados, vistas protegidas; reenviar no duplica.
+  Aún no entra en «Enlaces compartidos» (caducidad). Pruebas en `tests/test_proposals.py`.
 - `collab/` — **COLLABORATION** (sin Qt; auditoría, arquitectura y fases en `docs/PHOOTFLOW_COLLABORATION_ARCHITECTURE.md`,
   permisos en `PHOOTFLOW_PERMISSION_MODEL.md`, roadmap en `PHOOTFLOW_COLLABORATION_ROADMAP.md`; D-13…D-21). Fase C1
   hecha (núcleo local, aún sin transporte ni interfaz): `model` (vocabulario, ids opacos de 128 bits, `CollabRef` =

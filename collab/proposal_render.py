@@ -1,0 +1,63 @@
+"""La imagen de una rama para proponerla al cliente (H4): cada módulo la saca de su estado guardado en el historial,
+sin abrir nada en pantalla. `render(fila del archivo, rama, estado, ruta)` → la ruta del JPG escrito.
+
+- Studio: la foto (de la clave del historial, «studio:<ruta>#<copia>») revelada con los ajustes de la rama, 2048 px.
+- Graphics: el diseño pintado (`graphics_engine.render_image`), lado largo `SIDE`.
+- Vector: la primera mesa (`vector_render.render_image`), lado largo `SIDE`.
+- Los demás: `CannotRender` («este módulo aún no puede»); la pantalla no los ofrece (`supported`).
+"""
+from __future__ import annotations
+
+import os
+
+from collab.proposals import CannotRender
+
+SIDE = 2048
+MODULES = ("studio", "graphics", "vector")
+
+
+def supported(module: str) -> bool:
+    return module in MODULES
+
+
+def photo_of(key: str) -> str:
+    """La foto de Studio de una clave del historial («studio:<ruta>#<copia>»)."""
+    if not key.startswith("studio:"):
+        return ""
+    return key[len("studio:"):].rsplit("#", 1)[0]
+
+
+def render(frow: dict, branch: dict, state, out: str) -> str:
+    module = frow.get("module", "")
+    if module == "studio":
+        import studio_engine as SE
+        src = photo_of(frow.get("key", ""))
+        if not src or not os.path.isfile(src):
+            raise CannotRender("No se encuentra la foto de esta rama.")
+        if not isinstance(state, dict):
+            raise CannotRender("Los ajustes de esta rama no se pueden leer.")
+        return SE.export(src, state, out, quality=92, long_side=SIDE)
+    if module == "graphics":
+        import graphics_engine as G
+        if not isinstance(state, dict) or not state.get("w") or not state.get("h"):
+            raise CannotRender("El diseño de esta rama no se puede leer.")
+        img = G.render_image(state, G.ImageCache(), scale=SIDE / max(state["w"], state["h"]), opaque=True)
+        if not img.save(out, "JPG", 92):
+            raise CannotRender("No se ha podido guardar la imagen.")
+        return out
+    if module == "vector":
+        import vector_render as VR
+        if not isinstance(state, dict) or not state.get("artboards"):
+            raise CannotRender("El dibujo de esta rama no tiene mesas.")
+        ab = state["artboards"][0]
+        img = VR.render_image(state, 0, scale=SIDE / max(ab["w"], ab["h"], 1))
+        from PySide6.QtGui import QColor, QImage, QPainter
+        flat = QImage(img.size(), QImage.Format_RGB32)
+        flat.fill(QColor("white"))
+        p = QPainter(flat)
+        p.drawImage(0, 0, img)
+        p.end()
+        if not flat.save(out, "JPG", 92):
+            raise CannotRender("No se ha podido guardar la imagen.")
+        return out
+    raise CannotRender("Este módulo aún no puede enseñar alternativas al cliente.")
