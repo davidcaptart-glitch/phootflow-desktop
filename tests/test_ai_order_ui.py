@@ -253,6 +253,18 @@ class InShell(unittest.TestCase):
         while o.tick():
             pass
 
+    def test_the_engine_registers_at_start_and_stays_off(self):
+        from ai_system import entry, order_service
+        O.set_service(None)
+        self.sh.remember_start = False
+        with mock.patch.dict(os.environ):
+            os.environ.pop(entry.TRIAL_ENV, None)
+            SWH.install(self.sh)
+            self.assertIsInstance(O._SERVICE["s"], order_service.Service)
+            self.assertIsNone(O.service())                          # prueba apagada: la bienvenida de siempre
+            SWH.show(self.sh)
+            self.assertNotIsInstance(self.sh.welcome.search, OU.OrderBox)
+
     def test_order_from_the_welcome(self):
         SWH.show(self.sh)
         scr = self.sh.welcome

@@ -6,6 +6,7 @@ lo que hay sin elegir nada), la enseña. La P del carril vuelve a ella."""
 from __future__ import annotations
 
 import os
+import traceback
 
 from PySide6.QtCore import QEvent, QObject, Qt
 from PySide6.QtWidgets import QFileDialog, QMessageBox
@@ -35,6 +36,11 @@ class _MarkClick(QObject):
 
 
 def install(shell) -> None:
+    try:
+        import ai_order_host as AOH
+        AOH.register_engine(shell)          # antes de enseñar la bienvenida, que pregunta si se ofrece la IA
+    except Exception:
+        traceback.print_exc()               # sin motor, la bienvenida de siempre
     rail = getattr(shell, "rail", None)
     if rail is not None and hasattr(rail, "mark"):
         shell._welcome_mark = _MarkClick(shell)

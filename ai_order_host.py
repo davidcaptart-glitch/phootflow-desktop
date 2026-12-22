@@ -35,6 +35,12 @@ def offered(shell):
         return None
 
 
+def register_engine(shell) -> None:
+    """Da de alta el motor (sin red). Con la prueba apagada `ready()` es False y nada cambia de lo que se ve."""
+    from ai_system import order_service as AOS
+    AOS.install_for_shell(shell)
+
+
 def cfg_of(shell) -> str:
     import library_ui as LU
     return LU._cfg_dir(shell)
