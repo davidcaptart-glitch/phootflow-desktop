@@ -122,6 +122,22 @@ class Escena(Base):
         v.undo()
         self.assertFalse(RV.LT.backdrop_short(v.sc))
 
+    def test_la_foto_360_no_queda_tapada_por_el_fondo(self):
+        import cv2
+        v, p = self.v, os.path.join(self.dir if hasattr(self, "dir") else tempfile.mkdtemp(), "cielo.hdr")
+        cv2.imencode(".hdr", np.full((64, 128, 3), 0.5, np.float32))[1].tofile(p)
+        v.open_path(self.path)
+        seen = lambda: RV.LT.backdrop(v.doc).get("visible", True)  # noqa: E731
+        self.assertTrue(seen())
+        self.assertTrue(v.set_photo(p))
+        self.assertFalse(seen())
+        v.edit_env(show=False)                         # solo ilumina: vuelve el fondo
+        self.assertTrue(seen())
+        v.edit_env(show=True)
+        self.assertFalse(seen())
+        v.edit_env(kind="studio")
+        self.assertTrue(seen())
+
     def test_el_boton_dice_la_tecla_de_lo_que_va_a_hacer(self):
         v = self.v
         v.open_path(self.path)

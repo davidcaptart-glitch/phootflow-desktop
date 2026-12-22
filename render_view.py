@@ -752,6 +752,8 @@ class RenderView(QWidget):
 
     def add_backdrop(self) -> None:
         nid = LT.set_backdrop(self.doc, self.sc, self.blobs, None if LT.backdrop(self.doc) else "#E9E6E1")
+        if self.doc["env"]["kind"] == "photo":        # lo pide a propósito: la foto ilumina y se refleja, pero no se ve detrás
+            self.doc["env"]["show"] = False
         self._bases()
         self.item = ("node", nid)
         self.commit(tr("Fondo infinito"))
@@ -768,10 +770,22 @@ class RenderView(QWidget):
         except (OSError, ValueError) as e:
             self._warn(str(e))
             return False
+        self._photo_behind()
         self.item = ("env", "")
         self.commit(tr("Entorno: foto de 360°"))
         self.selected.emit()
         return True
+
+    def _photo_behind(self) -> None:
+        """La foto de 360° que «se ve detrás» no puede quedar tapada por el fondo infinito: se esconde mientras tanto."""
+        b, e = LT.backdrop(self.doc), self.doc["env"]
+        if b is None:
+            return
+        if e["kind"] == "photo" and e.get("show", True):
+            if b.get("visible", True):
+                b["visible"], b["by_photo"] = False, True
+        elif b.pop("by_photo", False):
+            b["visible"] = True
 
     def edit_env(self, **kw) -> None:
         if "rotation" in kw and self.doc["env"]["kind"] == "photo":
@@ -779,6 +793,8 @@ class RenderView(QWidget):
         if "kind" in kw:
             HDR.clear(self.doc, kw.pop("kind"))
         self.doc["env"] = SC.environment({**self.doc["env"], **kw})
+        if kw.keys() & {"show"} or self.doc["env"]["kind"] != "photo":
+            self._photo_behind()
         self.commit(tr("Entorno"), key="env" + "".join(kw))
 
     # ------------------------------------------------------------------ materiales

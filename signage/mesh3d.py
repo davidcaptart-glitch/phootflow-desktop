@@ -228,7 +228,7 @@ class _Width:
     def normal(self, y, z, sign: float, e: float = 0.5):
         dy = (self(y + e, z) - self(y - e, z)) / (2 * e)
         dz = (self(y, z + e) - self(y, z - e)) / (2 * e)
-        n = np.stack([np.full_like(np.asarray(dy, float), sign), -sign * dy, -sign * dz], -1)
+        n = np.stack([np.full_like(np.asarray(dy, float), sign), -dy, -dz], -1)        # x = ±w: a los dos lados se inclina igual
         return n / np.linalg.norm(n, axis=-1, keepdims=True)
 
 
@@ -260,8 +260,7 @@ def _cells(poly, width: "_Width", face: str) -> list:
     trasera y la planta): dentro de cada celda la anchura varía de forma lineal y la piel queda lisa."""
     b = P.bbox(poly)
     ys = sorted({b[1], b[3], *[y for y in width.ybreaks if b[1] < y < b[3]]})
-    zs = sorted({-x if face == "left" else x for x in width.zbreaks})
-    us = sorted({b[0], b[2], *[(-z if face == "left" else z) for z in zs if b[0] < (-z if face == "left" else z) < b[2]]})
+    us = sorted({b[0], b[2], *[u for z in width.zbreaks if b[0] < (u := -z if face == "left" else z) < b[2]]})
     if len(ys) == 2 and len(us) == 2:
         return [poly]
     out = []

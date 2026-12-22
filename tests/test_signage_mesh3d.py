@@ -43,6 +43,21 @@ class Vehiculos(unittest.TestCase):
                     if p["face"] and p["shading"] == "paint":      # uv = mm de su cara, sin deformar
                         np.testing.assert_allclose(M.to_face(p["face"], p["pos"]), p["uv"], atol=1e-6)
 
+    def test_the_sides_shade_like_their_shape(self):
+        """La luz de cada triángulo de los laterales va con su forma: sin bordes mordidos en los chaflanes."""
+        import numpy as np
+        for v, mesh in self.m.values():
+            bad = total = 0
+            for p in mesh["pieces"].values():
+                if p["shading"] != "paint" or p["face"] not in ("left", "right"):
+                    continue
+                t, n = p["pos"][p["tri"]], p["nrm"][p["tri"]]
+                g = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])
+                g /= np.maximum(np.linalg.norm(g, axis=1, keepdims=True), 1e-9)
+                bad += int((np.abs((n * g[:, None]).sum(axis=2)).min(axis=1) < 0.9).sum())
+                total += len(t)
+            self.assertLess(bad / total, 0.02, v["id"])
+
     def test_every_panel_has_a_piece(self):
         """Salvo los de las lunas muy tumbadas de un turismo: por su normal, esa piel es del techo."""
         for vid, (v, m) in self.m.items():
