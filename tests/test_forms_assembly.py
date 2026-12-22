@@ -9,6 +9,7 @@ import unittest
 from forms import assembly as A
 from forms import doc as D
 from forms import engine as E
+from forms import gestures as G
 from forms import store as ST
 from tests import forms_parts as P
 from tests.test_forms_combine import box, rod
@@ -195,6 +196,123 @@ class Piezas(Base):
             bad(d)
             with self.assertRaises(ValueError):
                 A.clean(d)
+
+
+class Uniones(Base):
+    """Una base de 60 × 40 × 20 con un agujero de Ø 10 en (15, 20) y una clavija de Ø 10 × 40."""
+
+    def setUp(self):
+        super().setUp()
+        def base(p):
+            box(p, 0, 0, 60, 40, 20)
+            top = next(f for f in self.e.call("rebuild", {**D.plan(p), "topology": True})["topology"]["faces"] if f["kind"] == "plane" and f["frame"]["n"][2] > 0.9)
+            G.drill(p, top, (15, 20), 10.0)
+        self.f = self.form("Base", base)
+        self.g = self.form("Clavija", lambda p: rod(p, "XY", 5, 40))
+        self.a, self.b = self.s.add_form(self.f), self.s.add_form(self.g)
+
+    def face(self, cid, kind="plane", n=None, near=None):
+        pid = A.item(self.s.doc, "copies", cid)["part"]
+        fs = [f for f in self.s.info(pid)["topology"]["faces"] if f["kind"] == kind and (n is None or [round(c) for c in f["frame"]["n"]] == n)]
+        return self.s.pick(cid, fs[0])
+
+    def at(self, cid):
+        return A.item(self.s.doc, "copies", cid)["m"]
+
+    def test_the_whole_thing(self):
+        s = self.s
+        s.move(self.b, [1, 0, 0, 90, 0, 0, -1, 10, 0, 1, 0, 5])
+        self.assertEqual(s.lines(), ["«Clavija»: libre del todo: no tiene ninguna unión."])
+        j1 = s.join("axes", self.face(self.a, "cylinder"), self.face(self.b, "cylinder"))
+        self.assertEqual(s.lines(), ["«Clavija»: gira alrededor de su eje y se desliza por él."])
+        s.join("faces", self.face(self.a, n=[0, 0, -1]), self.face(self.b, n=[0, 0, -1]), 3, flip=True)
+        m = self.at(self.b)
+        for x, y in zip((m[3], m[7], m[11], m[10]), (15, 20, -3, 1)):                    # 3 mm por debajo de la base
+            self.assertAlmostEqual(x, y, places=8)
+        self.assertEqual(s.lines(), ["«Clavija»: gira alrededor de un eje."])
+        self.assertTrue(D.rigid(m))
+        n = len(s._undo)
+        j3 = s.join("faces", self.face(self.a, n=[0, 0, 1]), self.face(self.b, n=[0, 0, 1]), 5, flip=True)
+        self.assertEqual(s.report.clash, {j3: ["j6"]})
+        self.assertEqual(s.lines()[0], f"«Cara con cara {j3[1:]}»: Choca con «Cara con cara 6»: le faltan 12 mm. Cambia o quita una de ellas.")
+        for x, y in zip(self.at(self.b), m):
+            self.assertAlmostEqual(x, y, places=9)                                    # se queda en su última posición buena
+        s.doc["params"]["alto"] = {"value": 17}
+        s.set_joint(j3, distance="alto")
+        self.assertEqual((s.report.clash, s.report.extra), ({}, [j3]))
+        s.undo()
+        self.assertEqual(list(s.report.clash), [j3])
+        s.undo()
+        self.assertEqual((len(s._undo), s.report.clash), (n, {}))
+        s.remove_joint(j1)
+        self.assertEqual(s.report.free[self.b]["n"], 3)
+        s.save()
+        self.assertEqual(A.open_doc(self.cfg, s.doc["id"])[0]["joints"], s.doc["joints"])
+        self.assertEqual(s.remove(self.b), ["j6"])
+        self.assertEqual(s.doc["joints"], [])
+
+    def test_the_piece_changes_and_the_rest_follows(self):
+        s = self.s
+        s.join("axes", self.face(self.a, "cylinder"), self.face(self.b, "cylinder"))
+        s.join("faces", self.face(self.a, n=[0, 0, 1]), self.face(self.b, n=[0, 0, -1]))
+        self.assertAlmostEqual(self.at(self.b)[11], 20, places=8)
+        self.edit(self.f, lambda d: D.first(d)["features"][1].update(distance=33))
+        self.assertAlmostEqual(self.at(self.b)[11], 20, places=8)
+        s.refresh("p1")
+        self.assertAlmostEqual(self.at(self.b)[11], 33, places=8)
+        # el agujero desaparece: su unión se para, se dice, y la clavija no se va a otro sitio
+        self.edit(self.f, lambda d: D.first(d)["features"].pop())
+        m = self.at(self.b)
+        s.refresh("p1")
+        self.assertEqual(list(s.report.failed.values()), ["La cara elegida ya no existe"])
+        self.assertEqual(self.at(self.b), m)
+        self.assertEqual(s.report.free[self.b]["n"], 3)
+        s.undo()
+        self.assertEqual(s.report.failed, {})
+
+    def test_fixed_angle_and_still(self):
+        s = self.s
+        s.move(self.b, [1, 0, 0, 70, 0, 1, 0, 0, 0, 0, 1, 0])
+        s.join("fixed", {"copy": self.a}, {"copy": self.b})
+        self.assertEqual(s.lines(), [])
+        with self.assertRaisesRegex(ValueError, "Está quieta"):
+            s.move(self.a, D.HERE)
+        s.hold(self.a, False)
+        self.assertIn("ninguna pieza quieta", s.lines()[0])
+        s.move(self.a, [0, -1, 0, 5, 1, 0, 0, 6, 0, 0, 1, 7])
+        self.assertTrue(all(abs(x - y) < 1e-9 for x, y in zip(self.at(self.b), [0, -1, 0, 5, 1, 0, 0, 76, 0, 0, 1, 7])), self.at(self.b))
+        # una puerta: el ángulo cuenta alrededor del eje que comparten
+        c = s.add_form(self.f)
+        s.hold(self.a)
+        s.join("axes", self.face(self.a, "cylinder"), self.face(c, "cylinder"))
+        j = s.join("angle", self.face(self.a, n=[1, 0, 0]), self.face(c, n=[1, 0, 0]), 0)
+        self.assertIn("turn", s.doc["joints"][-1])
+        seen = []
+        for v in (90, -90):
+            s.set_joint(j, angle=v)
+            self.assertEqual(s.report.failed, {})
+            seen.append([round(x) for x in A.PL.between(self.at(self.a), self.at(c))][:2])
+        self.assertEqual(sorted(x[1] for x in seen), [-1, 1])
+        s.set_joint(j, angle=400)
+        self.assertIn("de −360 a 360", s.report.failed[j])
+
+    def test_what_cannot_be_joined(self):
+        s, doc = self.s, copy.deepcopy(self.s.doc)
+        flat, hole = self.face(self.a, n=[0, 0, 1]), self.face(self.a, "cylinder")
+        with self.assertRaisesRegex(ValueError, "dos piezas distintas"):
+            s.join("faces", flat, flat)
+        self.assertEqual(s.doc, doc)
+        j = s.join("faces", flat, self.face(self.b, "cylinder"))
+        self.assertIn("dos caras planas", s.report.failed[j])
+        s.undo()
+        j = s.join("axes", hole, self.face(self.b, n=[0, 0, 1]))
+        self.assertIn("necesita dos cilindros", s.report.failed[j])
+        s.undo()
+        self.assertEqual(s.doc, doc)
+        self.e.kill()                                                                # el motor se puede caer: sigue todo igual y vuelve
+        s._ends.clear()
+        s.join("axes", hole, self.face(self.b, "cylinder"))
+        self.assertEqual(s.report.failed, {})
 
 
 if __name__ == "__main__":

@@ -11,25 +11,37 @@ huella, junto al ensamblaje:
 Así deshacer, rehacer y las versiones solo guardan huellas, y el montaje se sigue viendo si la pieza cambia, se daña o falta. La pieza
 original nunca se toca y nada se actualiza solo: `states` lo dice y `refresh` lo hace cuando se pide. `copies` = los sitios: la misma pieza
 puede estar muchas veces. Una pieza sin `link` lleva su receta dentro, como en el documento de una pieza.
+
+`joints` = las uniones (`forms.joints`): {"id", "type", "a", "b"} con los extremos {"copy", "face" | "edge": referencia, "d": la dirección que
+tenía en su pieza al elegirla}; `distance` o `angle` son números o cuentas con los parámetros del ensamblaje. Se guardan como en una operación, por
+referencia y nunca por número de cara: si la cara se pierde o podría ser otra, esa unión se para y se dice. `m` de cada copia es siempre
+la última posición buena.
 """
 from __future__ import annotations
 
 import copy
 import hashlib
 import json
+import math
 import os
 import re
 import shutil
 import time
+from dataclasses import dataclass, field
 
 from workspaces import project_store as PS
 
 from . import doc as D
 from . import importer as IM
+from . import joints as J
+from . import params as PA
+from . import place as PL
 from . import store as ST
 
 KIND, PIECES = "assembly", "piezas"
 MAX_COPIES = 2000
+JOINTS = {"fixed": "Fija", "faces": "Cara con cara", "axes": "Eje con eje", "angle": "Ángulo"}
+VALUE = {"faces": "distance", "angle": "angle"}                # dónde va la medida de cada una
 STATES = {"ok": "", "changed": "ha cambiado desde que la pusiste", "missing": "no está donde estaba", "damaged": "no se puede leer"}
 
 
@@ -264,6 +276,23 @@ def remove_copy(doc: dict, cid: str) -> list[str]:
     return gone
 
 
+def add_joint(doc: dict, kind: str, a: dict, b: dict, value=None, **more) -> str:
+    """`a` y `b`: {"copy", "face" | "edge", "d"}; en una fija, solo {"copy"}."""
+    if kind not in JOINTS:
+        raise ValueError(f"No conozco la unión «{kind}»")
+    if a["copy"] == b["copy"]:
+        raise ValueError("Una unión es entre dos piezas distintas")
+    for e in (a, b):
+        item(doc, "copies", e["copy"])
+        if kind != "fixed" and not ("face" in e or "edge" in e):
+            raise ValueError("Falta elegir una cara o una arista en cada pieza")
+    j = {"id": _id(doc, "j"), "type": kind, "a": a, "b": b, **more}
+    if kind in VALUE:
+        j[VALUE[kind]] = 0.0 if value is None else value
+    doc["joints"].append(j)
+    return j["id"]
+
+
 def refresh(engine, cfg: str, doc: dict, folder: str, pid: str, path: str = "", body: int | None = None, look: dict | None = None) -> None:
     """Trae la pieza como está ahora: cambian todas sus copias. `path` = dónde está ahora el archivo, si se ha movido. Si no se puede,
     `ValueError` y no cambia nada."""
@@ -298,6 +327,76 @@ def refresh(engine, cfg: str, doc: dict, folder: str, pid: str, path: str = "", 
     p.update(fresh, link=link)
 
 
+# ---------------------------------------------------------------------------------------------- uniones
+@dataclass
+class Report:
+    poses: dict[str, list]
+    failed: dict[str, str] = field(default_factory=dict)      # unión → por qué no se cumple
+    clash: dict[str, list] = field(default_factory=dict)      # de esas, con cuáles choca
+    free: dict[str, dict] = field(default_factory=dict)       # copia → lo que aún se mueve (`forms.joints`)
+    extra: list[str] = field(default_factory=list)            # se cumplen, pero no añaden nada
+    dof: int = 0
+    loose: list[list[str]] = field(default_factory=list)
+
+
+def _rows(m) -> list:
+    return [m[0:4], m[4:8], m[8:12]]
+
+
+def copy_names(doc: dict) -> dict[str, str]:
+    """«Tornillo», o «Tornillo 2» si hay varias copias."""
+    out, seen = {}, {}
+    many = {p["id"]: sum(c["part"] == p["id"] for c in doc["copies"]) > 1 for p in doc["parts"]}
+    for c in doc["copies"]:
+        seen[c["part"]] = seen.get(c["part"], 0) + 1
+        out[c["id"]] = item(doc, "parts", c["part"])["name"] + (f" {seen[c['part']]}" if many[c["part"]] else "")
+    return out
+
+
+def joint_names(doc: dict) -> dict[str, str]:
+    """Su nombre, o «Eje con eje 1»: el número es suyo, no cambia al quitar otra."""
+    return {j["id"]: j.get("name") or f"{JOINTS.get(j['type'], j['type'])} {j['id'][1:]}" for j in doc["joints"]}
+
+
+def _joint(j: dict, ends: list[dict], vals: dict) -> J.Joint:
+    kind = j["type"]
+    if kind not in JOINTS:
+        raise ValueError("Esta versión no conoce esa unión")
+    if kind == "fixed":
+        if not D.rigid(j.get("m")):
+            raise ValueError("La unión está dañada")
+        return J.Joint(j["id"], kind, j["a"]["copy"], j["b"]["copy"], rel=j["m"])
+    for e in ends:
+        if "error" in e:
+            raise ValueError(e["error"])
+    if kind == "faces" and any(e["kind"] != "plane" for e in ends):
+        raise ValueError("Cara con cara necesita dos caras planas")
+    if kind == "axes" and any(e["kind"] != "axis" for e in ends):
+        raise ValueError("Eje con eje necesita dos cilindros, conos, círculos o aristas rectas")
+    v = PA.number(j[VALUE[kind]], vals) if kind in VALUE else 0.0
+    if not math.isfinite(v):
+        raise ValueError("La medida no es un número")
+    if kind == "faces" and abs(v) > PL.FAR:
+        raise ValueError("Demasiado lejos: como mucho 100 metros")
+    if kind == "angle" and not (-360 <= v <= 360 if j.get("turn") else 0 <= v <= 180):
+        raise ValueError("El ángulo va de −360 a 360 grados" if j.get("turn") else "El ángulo entre dos caras va de 0 a 180 grados")
+    return J.Joint(j["id"], kind, j["a"]["copy"], j["b"]["copy"], tuple(ends[0]["p"]), tuple(ends[0]["n"]), tuple(ends[1]["p"]), tuple(ends[1]["n"]),
+                   v, bool(j.get("flip")), tuple(j["turn"]) if j.get("turn") else None)
+
+
+def _num(v: float) -> str:
+    return f"{v:.3g}".replace(".", ",") if v < 100 else f"{v:.0f}"
+
+
+def _say_clash(c: J.Clash, names: dict) -> str:
+    gap = " y ".join(t for t in (f"{_num(c.mm)} mm" if c.mm > 1e-4 else "", f"{_num(c.deg)}°" if c.deg > 1e-4 else "") if t) or "muy poco"
+    if not c.with_:
+        return f"No se puede cumplir: las dos piezas están quietas y le faltan {gap}."
+    w = [f"«{names[k]}»" for k in c.with_]
+    w = w[0] if len(w) == 1 else ", ".join(w[:-1]) + " y " + w[-1]
+    return f"Choca con {w}: le faltan {gap}. Cambia o quita una de ellas."
+
+
 # ---------------------------------------------------------------------------------------------- abierto
 class Assembly:
     """Un ensamblaje abierto: cambiar, deshacer y rehacer, y lo que miden sus piezas."""
@@ -307,20 +406,160 @@ class Assembly:
         self._undo: list[tuple[str, dict]] = []
         self._redo: list[tuple[str, dict]] = []
         self._info: dict[str, dict] = {}
+        self._ends: dict[str, dict] = {}
+        self._report: tuple[dict, Report] | None = None
 
     @property
     def folder(self) -> str:
         return STORE.project_dir(self.cfg, self.doc["id"])
 
-    def change(self, name: str, fn):
-        """`fn(documento)` lo cambia en un paso que se deshace. Si falla, no ha pasado nada. Devuelve lo que devuelva `fn`."""
+    def change(self, name: str, fn, stop=None):
+        """`fn(documento)` lo cambia en un paso que se deshace, con las piezas ya colocadas según sus uniones. Si algo falla (también el
+        motor), no ha pasado nada. Devuelve lo que devuelva `fn`."""
         doc = copy.deepcopy(self.doc)
         out = fn(doc)
         if doc != self.doc:
+            rep = self.solve(doc, stop)
+            for c in doc["copies"]:
+                c["m"] = rep.poses[c["id"]]
             self._undo.append((name, self.doc))
             self._redo.clear()
-            self.doc = doc
+            self.doc, self._report = doc, (doc, rep)
         return out
+
+    # ------------------------------------------------------------------ uniones
+    @property
+    def report(self) -> Report:
+        """Cómo están las uniones de lo que hay ahora: qué falla, qué choca y qué queda libre."""
+        if self._report is None or self._report[0] is not self.doc:
+            self._report = (self.doc, self.solve(self.doc))
+        return self._report[1]
+
+    def ends(self, doc: dict, want: list[tuple[str, dict]]) -> list[dict]:
+        """Dónde está ahora cada extremo, en los ejes de su pieza: {"kind": "plane" | "axis", "p", "n"} o {"error"}. `want` = [(pieza, extremo)]"""
+        keys, todo, plans = [], {}, {}
+        for pid, e in want:
+            if pid not in plans:
+                try:
+                    r = recipe(doc, self.folder, pid)
+                    plans[pid] = _sig(_recipe(r["part"], r["params"])), D.plan(r["part"], common=r["params"], files=self.folder)["steps"]
+                except ValueError as x:
+                    plans[pid] = "", str(x)
+            sig, steps = plans[pid]
+            if not sig:
+                keys.append({"error": steps})
+                continue
+            key = sig + json.dumps(e, sort_keys=True)
+            keys.append(key)
+            if key not in self._ends:
+                todo.setdefault(sig, (steps, {}))[1][key] = {k: v for k, v in e.items() if k in ("face", "edge", "d")}
+        for steps, ends in todo.values():
+            got = self.engine.call("ends", {"steps": steps, "ends": list(ends.values())})["ends"]
+            self._ends.update(zip(ends, got))
+        return [k if isinstance(k, dict) else self._ends[k] for k in keys]
+
+    def solve(self, doc: dict, stop=None) -> Report:
+        """Coloca las copias de `doc` según sus uniones, sin cambiarlo."""
+        of = {c["id"]: c["part"] for c in doc["copies"]}
+        js = [j for j in doc["joints"] if not j.get("off")]
+        want = [(of[j[k]["copy"]], j[k]) for j in js if j["type"] != "fixed" for k in "ab"]
+        got = iter(self.ends(doc, want))
+        ready, bad = [], {}
+        try:
+            vals = PA.resolve(doc["params"])
+        except PA.ParamError as e:
+            vals, bad = {}, {j["id"]: f"Un parámetro no se puede calcular: {e}" for j in js if j["type"] in VALUE}
+        for j in js:
+            ends = [next(got), next(got)] if j["type"] != "fixed" else []
+            try:
+                x = _joint(j, ends, vals)
+                if j["id"] not in bad:
+                    ready.append(x)
+            except (ValueError, KeyError, TypeError) as e:
+                bad.setdefault(j["id"], str(e) if isinstance(e, ValueError) else "La unión está dañada")
+        r = J.solve({c["id"]: c["m"] for c in doc["copies"]}, [c["id"] for c in doc["copies"] if c.get("fixed")], ready, stop)
+        names = joint_names(doc)
+        for c in r.clash:
+            bad[c.joint] = _say_clash(c, names)
+        return Report({k: [float(v) for v in m.ravel()] for k, m in r.poses.items()}, bad, {c.joint: c.with_ for c in r.clash}, r.free, r.extra,
+                      r.dof, r.loose)
+
+    def pick(self, cid: str, what: dict) -> dict:
+        """El extremo de una unión: una copia y una de las caras o aristas de `info(pieza)["topology"]`. Guarda hacia dónde mira."""
+        part = item(self.doc, "copies", cid)["part"]
+        if not what.get("ref"):
+            raise ValueError("Eso no tiene un nombre estable: elige otra cara o arista")
+        e = {"copy": cid, "edge" if "faces" in what else "face": what["ref"]}
+        got = self.ends(self.doc, [(part, e)])[0]
+        if "error" in got:
+            raise ValueError(got["error"])
+        return {**e, "d": got["n"]}
+
+    def join(self, kind: str, a: dict, b: dict, value=None, flip: bool | None = None) -> str:
+        """Une dos extremos (`pick`; en una fija basta {"copy"}). Los ejes se quedan mirando como estén más cerca; sin medida, un ángulo se queda
+        con el que tienen ahora. En una puerta (un ángulo entre dos piezas con un eje en común) el ángulo cuenta alrededor de ese eje."""
+        def make(d):
+            Ma, Mb = (item(d, "copies", e["copy"])["m"] for e in (a, b))
+            more, v = {}, value
+            if kind == "fixed":
+                more["m"] = PL.between(Ma, Mb)
+            elif kind != "faces":
+                of = [(item(d, "copies", e["copy"])["part"], e) for e in (a, b)]
+                ends = self.ends(d, of)
+                if any("error" in e for e in ends):
+                    raise ValueError(next(e["error"] for e in ends if "error" in e))
+                na, nb = (J._turn(M, e["n"]) for M, e in zip((_rows(Ma), _rows(Mb)), ends))
+                if kind == "axes":
+                    more["flip"] = J._dot(na, nb) < 0
+                else:
+                    t = self._hinge(d, a["copy"], b["copy"], ends[0]["n"])
+                    now = J.between(na, nb, J._turn(_rows(Ma), t) if t else None)
+                    if t:
+                        more["turn"] = t if now >= 0 else [-c for c in t]
+                    v = round(abs(now), 9) if v is None else v
+            if flip is not None and kind in ("faces", "axes"):
+                more["flip"] = flip
+            return add_joint(d, kind, a, b, v, **more)
+        return self.change("Unir: " + JOINTS.get(kind, kind).lower(), make)
+
+    def _hinge(self, doc: dict, a: str, b: str, n) -> list | None:
+        """El eje que ya comparten las dos piezas, en la primera, si el ángulo se mide a su alrededor."""
+        for j in doc["joints"]:
+            if j["type"] == "axes" and not j.get("off") and {j["a"]["copy"], j["b"]["copy"]} == {a, b}:
+                e = self.ends(doc, [(item(doc, "copies", a)["part"], j["a" if j["a"]["copy"] == a else "b"])])[0]
+                if "error" not in e and abs(J._dot(e["n"], n)) < 1e-6:
+                    return list(e["n"])
+        return None
+
+    def set_joint(self, jid: str, **values) -> None:
+        self.change("Cambiar la unión", lambda d: item(d, "joints", jid).update(values))
+
+    def remove_joint(self, jid: str) -> None:
+        self.change("Quitar la unión", lambda d: d["joints"].remove(item(d, "joints", jid)))
+
+    def hold(self, cid: str, on: bool = True) -> None:
+        """Dejarla quieta, o soltarla."""
+        def go(d):
+            c = item(d, "copies", cid)
+            c.pop("fixed", None)
+            if on:
+                c["fixed"] = True
+        self.change("Dejar quieta" if on else "Soltar", go)
+
+    def move(self, cid: str, m: list) -> None:
+        """La lleva a `m`; si tiene uniones, se queda en el sitio más cercano que las cumple."""
+        if not D.rigid(m):
+            raise ValueError("Una copia solo puede girarse y moverse")
+        if item(self.doc, "copies", cid).get("fixed"):
+            raise ValueError("Está quieta: suéltala para moverla")
+        self.change("Mover", lambda d: item(d, "copies", cid).update(m=[float(v) for v in m]))
+
+    def lines(self) -> list[str]:
+        """Todo lo que hay que decir de las uniones, en llano: primero lo que falla y después lo que queda libre."""
+        r, names, who = self.report, joint_names(self.doc), copy_names(self.doc)
+        out = [f"«{names[j]}»: {t}" for j, t in r.failed.items()]
+        out += [f"«{who[g[0]]}» y lo unido a ella no tienen ninguna pieza quieta: se mueven enteras." for g in r.loose]
+        return out + [f"«{who[k]}»: {f['text'][0].lower()}{f['text'][1:]}." for k, f in r.free.items() if f["n"]]
 
     def _move(self, a: list, b: list) -> str:
         if not a:

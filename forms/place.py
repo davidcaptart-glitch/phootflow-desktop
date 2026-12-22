@@ -49,3 +49,9 @@ def matrix(f: dict, vals: dict) -> list[float]:
             raise ValueError("No gira: el ángulo es cero o da la vuelta entera")
         t = [at[i] - sum(r[i][j] * at[j] for j in range(3)) for i in range(3)]
     return [v for i in range(3) for v in (*r[i], t[i])]
+
+
+def between(a, b) -> list[float]:
+    """Dónde está `b` visto desde `a` (matrices de 3 × 4 que solo giran y desplazan)."""
+    t = [b[4 * i + 3] - a[4 * i + 3] for i in range(3)]
+    return [v for i in range(3) for v in (*(sum(a[4 * k + i] * b[4 * k + j] for k in range(3)) for j in range(3)), sum(a[4 * k + i] * t[k] for k in range(3)))]
