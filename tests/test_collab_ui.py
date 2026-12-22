@@ -109,9 +109,26 @@ class HostTest(Fixture):
         self.shell.library_screen = QWidget()
         self.shell.stack.addWidget(self.view)
         self.shell.stack.addWidget(self.shell.library_screen)
-        self.shell.stack.currentChanged.connect(lambda _i: self.host._screen_changed())
         self.shell.resize(1400, 800)
         self.shell.show()
+
+    def test_never_grows_the_window(self):
+        self.view.setMinimumWidth(1200)                                    # un módulo ancho, como Studio
+        self.host.on_switch("graphics")
+        self.shell.resize(1400, 800)
+        APP.processEvents()
+        self.host.show_collab(True)
+        APP.processEvents()
+        self.assertEqual(self.shell.width(), 1400)                         # no la agranda
+        self.assertFalse(self.shell.stack.isVisible())                     # el panel ocupa la zona de trabajo
+        self.host.show_collab(False)
+        self.assertTrue(self.shell.stack.isVisible())
+        self.shell.resize(1700, 800)
+        APP.processEvents()
+        self.host.show_collab(True)
+        APP.processEvents()
+        self.assertTrue(self.shell.stack.isVisible())                      # con sitio, columna al lado
+        self.assertEqual(self.host.collab_panel.width(), CU.PANEL_W)
 
     def test_everywhere_with_count_and_panel(self):
         self.host.on_switch("graphics")
@@ -126,18 +143,27 @@ class HostTest(Fixture):
         self.assertTrue(b.isVisible())
         self.host.on_switch("")                                            # un espacio
         self.assertTrue(b.isVisible())
+        full = self.shell.stack.width()
         self.host.show_collab(True)
+        APP.processEvents()
         p = self.host.collab_panel
         self.assertTrue(p.isVisible())
+        self.assertIs(p.parentWidget(), self.host._dock)                    # columna, no flotante
+        self.assertLess(self.shell.stack.width(), full)                     # la zona de trabajo se acorta
+        self.assertEqual(p.mapTo(self.shell, p.rect().topLeft()).y(),
+                         self.shell.stack.mapTo(self.shell, self.shell.stack.rect().topLeft()).y())   # de arriba
+        self.assertEqual(p.width(), CU.PANEL_W)
         self.assertTrue(b.btn.isChecked())
         self.assertIn("▾", b.btn.text())
         self.host.update_collab()
         self.assertEqual((b.state["badge"], b.state["dot"]), ("", True))   # visto: queda el punto
         bar_top = self.host.bar.mapTo(self.shell, self.host.bar.rect().topLeft()).y()
-        self.assertLessEqual(p.geometry().bottom(), bar_top)
-        self.assertGreater(p.x(), self.shell.width() // 2)                  # sube desde la esquina derecha
+        self.assertLessEqual(p.mapTo(self.shell, p.rect().bottomLeft()).y(), bar_top)
+        self.assertGreater(p.mapTo(self.shell, p.rect().topLeft()).x(), self.shell.width() // 2)   # a la derecha
         b.clicked.emit()
         self.assertFalse(p.isVisible())
+        APP.processEvents()
+        self.assertEqual(self.shell.stack.width(), full)                    # cerrado: todo el ancho otra vez
 
     def test_narrow_and_strip(self):
         self.host.on_switch("graphics")
@@ -151,8 +177,19 @@ class HostTest(Fixture):
         self.host.toggle()
         full = self.host.strip.width()
         self.host.show_collab(True)
+        APP.processEvents()
+        self.host.place()
+        px = self.host.collab_panel.mapTo(self.shell, self.host.collab_panel.rect().topLeft()).x()
         self.assertLess(self.host.strip.width(), full)                     # la tira se acorta hasta el panel
-        self.assertLess(self.host.strip.geometry().right(), self.host.collab_panel.x())
+        self.assertLess(self.host.strip.geometry().right(), px)
+        self.shell.resize(900, 700)                                        # estrecha: el panel ocupa el ancho
+        APP.processEvents()
+        APP.processEvents()
+        self.host._fit_collab()
+        self.assertFalse(self.shell.stack.isVisible())
+        self.assertGreater(self.host.collab_panel.width(), CU.PANEL_W)
+        self.host.show_collab(False)
+        self.assertTrue(self.shell.stack.isVisible())
 
 
 if __name__ == "__main__":

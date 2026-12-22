@@ -1863,9 +1863,12 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   `history_ui` (la barra sale en todos los módulos, Library y los espacios; «Historial ▴» solo donde hay historial:
   `Host._screen_changed` mira `shell.stack`). Número = lo nuevo de `collab.seen` (99+), punto = algo espera tu
   decisión, apagado sin `colab.db`; el resumen en un hilo cada 15 s y al cambiar de archivo (que da lo suyo por
-  visto). Panel a la derecha (`CollabPanel`, la mascota se aparta: `AVOID`): «Nuevo desde la última vez» y del
+  visto). Panel = columna a la derecha de la zona de trabajo, de arriba abajo (`Host.dock`: `shell.stack` pasa a una
+  caja con el panel al lado y se acorta; nunca agranda la ventana: si el módulo no cabe al lado, o la ventana es de
+  < 1100 px, ocupa la zona de trabajo y la mascota se esconde, `collab_fits`). «Nuevo desde la última vez» y del
   archivo abierto Compartido en, Selección, Revisión y Comentarios (responder y resolver en local); abrirlo lo da
-  por visto. Sin «Ver todo ›» hasta la pantalla entera. Ventana < 1100 px: botones en icono. Pruebas en
+  por visto. Sin «Ver todo ›» hasta la pantalla entera. Ventana < 1100 px: botones en icono. La barra se instala
+  antes que `shell.stack`: lo escucha desde el primer `on_switch` (`_watch_stack`). Pruebas en
   `tests/test_collab_ui.py`.
 - `collab/` — **COLLABORATION** (sin Qt; auditoría, arquitectura y fases en `docs/PHOOTFLOW_COLLABORATION_ARCHITECTURE.md`,
   permisos en `PHOOTFLOW_PERMISSION_MODEL.md`, roadmap en `PHOOTFLOW_COLLABORATION_ROADMAP.md`; D-13…D-21). Fase C1

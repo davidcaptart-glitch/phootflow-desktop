@@ -710,6 +710,7 @@ class HistoryBar(QFrame):
         self.sum = QLabel("")
         self.sum.setObjectName("hsSum")
         h.addWidget(self.sum, 1)
+        h.addStretch(0)                               # sin historial (Library…), Colaboración sigue a la derecha
         import collab_ui as CU
         self.collab = CU.CollabButton()
         h.addWidget(self.collab)
@@ -757,9 +758,8 @@ class Host(QObject):
         self._seen.setInterval(self.SEEN_MS)
         self._seen.timeout.connect(self.update_collab)
         self._seen.start()
-        stack = getattr(shell, "stack", None)
-        if stack is not None and hasattr(stack, "currentChanged"):
-            stack.currentChanged.connect(lambda _i: self._screen_changed())
+        self._watched = None
+        self._watch_stack()
         self.bar.btn.toggled.connect(self.show_strip)
         self.env = ""
         self._timer = QTimer(self.bar)
@@ -784,8 +784,10 @@ class Host(QObject):
             if narrow != self.narrow:
                 self.narrow = narrow
                 self.bar.set_narrow(narrow)
+                if self.collab_panel.isVisible():
+                    QTimer.singleShot(0, self._mascot)
             if self.collab_panel.isVisible():
-                QTimer.singleShot(0, lambda: CU.place(self, self.collab_panel))
+                QTimer.singleShot(0, self._fit_collab)
         if obj is self.shell and e.type() == QEvent.Resize and self.strip.isVisible():
             QTimer.singleShot(0, self.place)
         if obj is self.shell and e.type() == QEvent.Resize and self.propose_sheet is not None \
@@ -807,9 +809,21 @@ class Host(QObject):
             col.removeWidget(self.bar)
             col.addWidget(self.bar)
 
+    def _watch_stack(self) -> None:
+        """Escucha qué hay en la zona de trabajo. La barra se instala antes de que exista `shell.stack`: se engancha
+        la primera vez que la hay."""
+        stack = getattr(self.shell, "stack", None)
+        if stack is None or stack is self._watched or not hasattr(stack, "currentChanged"):
+            return
+        self._watched = stack
+        stack.currentChanged.connect(lambda _i: self._screen_changed())
+        # Library y compañía se crean y se ponen en el mismo paso: `shell.library_screen` aún no existe al avisar
+        stack.currentChanged.connect(lambda _i: QTimer.singleShot(0, self._screen_changed))
+
     def on_switch(self, env: str) -> None:
+        self._watch_stack()
         self.env = env if env in TRACKED else ""
-        self.screen = False
+        self.screen = self._on_screen()
         if self.propose_sheet is not None:
             self.propose_sheet.hide()
         self.to_bottom()
@@ -820,12 +834,18 @@ class Host(QObject):
 
     def _screen_changed(self) -> None:
         """Library, Ajustes, Enlaces… ocupan la zona de trabajo: sin «Historial ▴» (Colaboración sigue)."""
-        cur = self.shell.stack.currentWidget()
-        self.screen = any(cur is not None and cur is getattr(self.shell, n, None) for n in self.SCREENS)
+        self.screen = self._on_screen()
         if self.screen and self.propose_sheet is not None:
             self.propose_sheet.hide()
         self._sync_history()
         self.update_collab()
+        if self.collab_panel.isVisible():           # lo del archivo abierto solo donde hay uno
+            self.show_collab(True)
+
+    def _on_screen(self) -> bool:
+        st = getattr(self.shell, "stack", None)
+        cur = st.currentWidget() if st is not None and hasattr(st, "currentWidget") else None
+        return any(cur is not None and cur is getattr(self.shell, n, None) for n in self.SCREENS)
 
     def _sync_history(self) -> None:
         on = bool(self.env) and not self.screen
@@ -901,23 +921,105 @@ class Host(QObject):
         from collab import proposal_render as PR
         if not on:
             self.collab_panel.hide()
+            st = getattr(self.shell, "stack", None)
+            if st is not None and self._dock is not None:
+                st.show()
             self.bar.collab.set_open(False)
             if self.strip.isVisible():
                 self.place()
+            self._mascot()
             return
         path, fid, name = self._file()
         self.collab_panel.load(path, fid, name, can_propose=PR.supported(self.env) and bool(fid))
-        CU.place(self, self.collab_panel)
+        if self.dock() is None:                      # sin la zona de trabajo del Shell: flotante (pruebas sueltas)
+            CU.place(self, self.collab_panel)
         self.collab_panel.show()
+        self._fit_collab()
         self.collab_panel.raise_()
         self.collab_panel.setFocus()
         self.bar.collab.set_open(True)
         if self.strip.isVisible():
             self.place()
-        a = getattr(self.shell, "assistant", None)
-        if a is not None and hasattr(a, "_place"):
-            QTimer.singleShot(0, a._place)        # la mascota se aparta a su izquierda
+        self._mascot()
         self.update_collab()
+
+    _dock = None
+
+    def dock(self):
+        """Colab7: el panel es una columna a la derecha de la zona de trabajo, de arriba abajo, y la zona de trabajo
+        se acorta (no tapa herramientas ni lienzo). La primera vez, `shell.stack` pasa a una caja con el panel a su
+        derecha, en el mismo sitio de su layout. None si el Shell no tiene esa zona."""
+        if self._dock is not None:
+            return self._dock
+        st = getattr(self.shell, "stack", None)
+        par = st.parentWidget() if st is not None else None
+        lay = par.layout() if par is not None else None
+        i = lay.indexOf(st) if lay is not None else -1
+        if i < 0:
+            return None
+        stretch = lay.stretch(i) if hasattr(lay, "stretch") else 1
+        box = QWidget()
+        box.setObjectName("cbDock")
+        h = QHBoxLayout(box)
+        h.setContentsMargins(0, 0, 0, 0)
+        h.setSpacing(0)
+        lay.removeWidget(st)
+        lay.insertWidget(i, box, stretch or 1)
+        h.addWidget(st, 1)
+        self.collab_panel.setParent(box)
+        self.collab_panel.set_docked(True)
+        h.addWidget(self.collab_panel)
+        box.show()                                   # lo que entra tarde en un layout no siempre se enseña solo
+        st.show()
+        self._dock = box
+        return box
+
+    def _fit_collab(self) -> None:
+        """Ancho del panel: su columna; con la ventana estrecha ocupa todo el ancho (la lámina)."""
+        import collab_ui as CU
+        p, st = self.collab_panel, getattr(self.shell, "stack", None)
+        if self._dock is None:
+            if p.isVisible():
+                CU.place(self, p)
+            return
+        if (self.narrow or not self.collab_fits()) and p.isVisible():
+            p.setMinimumWidth(0)                     # a todo el ancho, en lugar de la zona de trabajo
+            p.setMaximumWidth(16777215)
+            st.hide()
+        else:
+            p.setMinimumWidth(1)                     # nunca agranda la ventana: si se le estrecha, cede y pasa a
+            p.setMaximumWidth(CU.PANEL_W)            # todo el ancho (collab_fits)
+            st.show()
+        if self.strip.isVisible():
+            self.place()
+        self._mascot()
+
+    def collab_fits(self) -> bool:
+        """¿Cabe la columna junto al módulo sin agrandar la ventana? Si no, el panel ocupa la zona de trabajo, como en
+        una ventana estrecha (Colab7)."""
+        import collab_ui as CU
+        st = getattr(self.shell, "stack", None)
+        if st is None or self._dock is None:
+            return True
+        w = st.currentWidget()
+        need = max(st.minimumSizeHint().width(), w.minimumSizeHint().width() if w is not None else 0)
+        return self._dock.width() >= need + CU.PANEL_W
+
+    def _mascot(self) -> None:
+        """La mascota se aparta a la izquierda del panel; con el panel a todo el ancho, se oculta."""
+        a = getattr(self.shell, "assistant", None)
+        if a is None:
+            return
+        if self.collab_panel.isVisible() and self._dock is not None and not self.shell.stack.isVisible():
+            a.hide()
+            return
+        try:
+            import assistant_ui as AU
+            AU.refresh(self.shell)
+        except Exception:  # noqa: BLE001
+            pass
+        if hasattr(a, "_place"):
+            QTimer.singleShot(0, a._place)
 
     def propose(self):
         """«Proponer al cliente» del documento abierto (Studio, Graphics o Vector)."""
@@ -948,7 +1050,7 @@ class Host(QObject):
         g = self.bar.mapTo(self.shell, QPoint(0, 0))
         w = self.bar.width()
         if self.collab_panel.isVisible():
-            w = self.collab_panel.x() - g.x() - 8 + 8
+            w = self.collab_panel.mapTo(self.shell, QPoint(0, 0)).x() - g.x()
         self.strip.setGeometry(g.x() + 8, g.y() - STRIP_H - 6, max(320, w - 16), STRIP_H)
 
 

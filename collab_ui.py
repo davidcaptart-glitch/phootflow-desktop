@@ -32,6 +32,7 @@ COLORS = ("#C79BFF", "#5FB4FF", "#4cc38a", "#e8b04a", "#FF6BB0", "#9b6bff")
 
 QSS = f"""
 QFrame#cbPanel {{ background: #0B0E15; border: 1px solid {T.EDGE}; border-radius: 12px; }}
+QFrame#cbPanel[docked="true"] {{ border: 0; border-left: 1px solid {T.LINE}; border-radius: 0; }}
 QFrame#cbHead {{ border: 0; border-bottom: 1px solid {T.LINE}; background: transparent; }}
 QLabel {{ background: transparent; color: {T.TEXT}; }}
 QLabel#cbTitle {{ color: {T.WHITE}; font-size: 13.5px; font-weight: 700; }}
@@ -374,6 +375,17 @@ class CollabPanel(QFrame):
         self.scroll.setFrameShape(QFrame.NoFrame)
         self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         v.addWidget(self.scroll, 1)
+
+    def sizeHint(self):
+        from PySide6.QtCore import QSize
+        hint = super().sizeHint()
+        return QSize(PANEL_W, hint.height()) if self.property("docked") else hint
+
+    def set_docked(self, on: bool) -> None:
+        """Columna de la zona de trabajo (Colab7) en vez de ventana flotante."""
+        self.setProperty("docked", on)
+        self.style().unpolish(self)
+        self.style().polish(self)
 
     def close_panel(self) -> None:
         self.hide()
