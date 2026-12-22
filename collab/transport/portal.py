@@ -42,8 +42,9 @@ import json
 import os
 
 from collab.transport import drive as LD
+from collab.transport import drive_people as DP
 
-IMAGE_EXT = {".jpg", ".jpeg", ".png", ".tif", ".tiff", ".webp", ".bmp"}
+IMAGE_EXT = DP.IMAGE_EXT
 SHARED_ROLES = ("direction", "communication", "coach", "photographer")     # el equipo: comparten carpeta
 COMMENT = "comment"
 PORTAL_DAYS: int | None = None      # propuesta de la lámina: 90 días. Lo decide David: hasta entonces, sin caducidad
@@ -59,12 +60,7 @@ LIMITS = ("Cada persona entra con su correo: el enlace no sirve a nadie más, y 
           "carpeta compartida y se comprueba.")
 
 
-class PortalBlocked(RuntimeError):
-    """No se publica: hay un acceso en Drive que no debería estar (`perms` = los permisos ajenos)."""
-
-    def __init__(self, msg: str, perms: list[dict] | None = None):
-        super().__init__(msg)
-        self.perms = perms or []
+PortalBlocked = DP.Blocked      # el mismo error que lanza drive_people
 
 
 def group_key(grant: dict, per_person: bool) -> str:
@@ -137,35 +133,15 @@ class _State:
         self.hub.save(cfg)
 
 
-def _foreign(perms: list[dict], allowed: set[str], ids: set[str] = frozenset()) -> list[dict]:
-    """Los permisos que no son del dueño ni de los permitidos, por su id (el que se apuntó al dar acceso) o por su
-    correo sin mayúsculas ni espacios. «Cualquiera» siempre es ajeno."""
-    allowed = {e.strip().lower() for e in allowed}
-    return [p for p in perms if p["role"] != "owner" and p.get("id") not in ids
-            and (p["type"] != "user" or (p.get("email") or "").strip().lower() not in allowed)]
-
-
-def _gone(e: Exception) -> bool:
-    """Drive dice que ya no existe (lo borró alguien a mano): lo que se quería quitar ya está quitado."""
-    return getattr(e, "code", None) == 404
+_foreign = DP.foreign
+_gone = DP.gone
 
 
 def _retire(drive, st: _State, gk: str, aid: str, retired: str, stats: dict) -> None:
     """Saca un archivo de lo compartido, comprueba que ya no lo ve nadie más y lo manda a la papelera."""
     g = st.d["groups"][gk]
     x = g["files"][aid]
-    try:
-        drive.move(x["file_id"], retired, g["folder"])
-        left = _foreign(drive.permissions(x["file_id"]), set())
-        if left:
-            raise PortalBlocked(f"«{x.get('name', aid)}» sigue compartido tras sacarlo del portal: revísalo en "
-                                "Drive.", left)
-        drive.trash(x["file_id"])
-    except PortalBlocked:
-        raise
-    except Exception as e:  # noqa: BLE001 - un 404 es que ya no estaba; lo demás lo decide quien llama
-        if not _gone(e):
-            raise
+    DP.retire_file(drive, x["file_id"], retired, g["folder"], x.get("name", aid))
     del g["files"][aid]
     stats["removed"] += 1
     st.save()
@@ -174,12 +150,7 @@ def _retire(drive, st: _State, gk: str, aid: str, retired: str, stats: dict) -> 
 def _unshare_member(drive, st: _State, links, gk: str, mid: str, stats: dict) -> None:
     g = st.d["groups"][gk]
     m = g["members"][mid]
-    if m.get("perm"):
-        try:
-            drive.unshare_user(g["folder"], m["perm"])
-        except Exception as e:  # noqa: BLE001
-            if not _gone(e):
-                raise
+    DP.unshare(drive, g["folder"], m.get("perm"))
     old = links.find("entity_hub", f"{st.ref}#{gk}#{mid}")
     if old and old["revoked_at"] is None:
         links.mark_revoked(old["id"], "manual")
@@ -220,15 +191,9 @@ def publish(drive, hub, ref: str, parent: str = "root", profile: str | None = No
                                 "): lo que se saca del portal seguiría a la vista. Quita ese acceso en Drive.", bad)
         # 1) retirar: grupos que sobran, personas que ya no están o cambiaron de correo, archivos que ya no entran.
         #    Un fallo no para las demás retiradas; si hubo alguno, no se sube nada.
-        failed: list[str] = []
-
-        def attempt(what, fn, *args):
-            try:
-                fn(*args)
-            except PortalBlocked as e:
-                failed.append(f"{what}: {e}")
-            except Exception as e:  # noqa: BLE001 - se sigue con lo demás y se dice al final
-                failed.append(f"{what}: {e}")
+        tries = DP.Attempts()
+        failed = tries.failed
+        attempt = tries.run
 
         for gk in list(st.d["groups"]):
             g = st.d["groups"][gk]
@@ -298,24 +263,9 @@ def publish(drive, hub, ref: str, parent: str = "root", profile: str | None = No
                 if old and old.get("key") == v["key"]:
                     stats["unchanged"] += 1
                     continue
-                fid = None
-                if old:
-                    try:
-                        drive.update_content(old["file_id"], v["path"])
-                        stats["updated"] += 1
-                        fid = old["file_id"]
-                    except Exception as e:  # noqa: BLE001 - ya no está en Drive: se vuelve a crear
-                        if not _gone(e):
-                            raise
-                if fid is None:
-                    found = drive.find_tagged(g["folder"], "pf_asset", aid)      # subido y no apuntado (corte)
-                    if found:
-                        fid = found[0]
-                        drive.update_content(fid, v["path"])
-                    else:
-                        fid = drive.upload_tagged(v["path"], g["folder"], {"pf_asset": aid},
-                                                  name=os.path.splitext(a["name"])[0] + ".jpg")
-                    stats["uploaded"] += 1
+                fid, how = DP.put_file(drive, g["folder"], v["path"], os.path.splitext(a["name"])[0] + ".jpg",
+                                       ("pf_asset", aid), old["file_id"] if old else None)
+                stats[how] += 1
                 g["files"][aid] = {"file_id": fid, "key": v["key"], "name": a["name"]}
                 st.save()
             role = "commenter" if w["comment"] else "reader"
