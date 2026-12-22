@@ -38,7 +38,7 @@ Lo más importante:
 4. **Hay licencias que descartan opciones enteras.** Hunyuan3D excluye la Unión Europea; TRELLIS.2 arrastra piezas de
    NVIDIA de uso no comercial; Blender y SolveSpace son GPL y no pueden ir dentro del programa (§5).
 5. **El riesgo técnico número uno es Windows, no el 3D.** Smart App Control ya bloqueó una DLL sin firmar en este PC
-   [C]. OCCT son 47,5 MB de binarios sin firma comprobada. Es lo primero que hay que probar.
+   [C]; hoy consta como **Off** (9.0). OCCT son 47,5 MB de binarios sin firma comprobada. Es lo primero que hay que probar.
 6. **FORMS y SCULPT pueden compartir objeto** sin convertirlo todo: pasar de sólido a malla es fiable; al revés, solo en
    casos concretos (§6.9).
 7. **VECTOR puede ser el boceto de FORMS** con un motor 2D común de medidas exactas (§6.10).
@@ -917,7 +917,7 @@ de código u otra vía.
 | `manifold3d` 4.0.0 | Sí | Sí |
 | `pyluxcore` 2.11.2 | Sí | **No**: cierra el proceso (access violation) al crear `RenderSession` y en `GetOpenCLDeviceList`. RX 6800, controlador 32.0.12033 del 27/11/2024 |
 
-- **La puerta se abre a medias.** Smart App Control consta como **desactivado** en este PC, así que **no queda probado**
+- **La puerta se abre a medias.** Smart App Control consta como **Off** en este PC, así que **no queda probado**
   que las DLL carguen con él activo. Sigue pendiente para quien lo tenga encendido.
 - FORMS puede seguir con OCCT y `manifold3d`.
 - LuxCore no sirve hoy en este PC. Causa sin averiguar; el controlador es de hace dos años y actualizarlo es la primera
