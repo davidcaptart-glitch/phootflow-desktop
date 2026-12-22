@@ -1043,10 +1043,35 @@ El camino corto a algo útil es **2 → 3 → 6**: mejora a la vez FASHION, SIGN
 
 ---
 
-## 13. Decisiones pendientes
+## 13. Decisiones de David
 
-Para preguntar a David **de una en una**. Ninguna está registrada como aprobada.
-La **3D-1 (nombre) está resuelta**: SCULPT. Se conserva la numeración de las demás.
+**Respondidas por David el 22/12/2026** y registradas como D-180…D-199 en `docs/PHOOTFLOW_ARCHITECTURE_DECISIONS.md`
+(3D-n = D-(179 + n)). Lo aprobado manda sobre cualquier recomendación distinta de este documento:
+
+| # | Lo decidido |
+|---|---|
+| **3D-1** | el módulo de mallas se llama **SCULPT** (antes MAYA, marca de Autodesk): «sculpt me gusta, lo damos por bueno» |
+| **3D-2** | A («Al cerrar los módulos»): el 3D se programa cuando se cierren los módulos actuales; antes solo maquetas y decisiones |
+| **3D-3** | A («RENDER primero»): orden RENDER → FORMS → SCULPT; JEWELRY después de FORMS, sin esperar a SCULPT |
+| **3D-4** | «Sí, módulo propio»: tres entornos nuevos (10 módulos); RENDER tiene botón y proyectos propios y además se abre desde los demás con «Enviar a RENDER» |
+| **3D-5** | A («Sí, Open CASCADE»): OCCT como motor de FORMS, en proceso aparte y descargable |
+| **3D-6** | A («Sí, pasar a la 3.12»): Python 3.12 en desarrollo e instalación, al empezar el 3D, avisando a quien use 3.11 |
+| **3D-7** | C («Sí, probar los dos»): alta calidad = comparar el Blender del usuario y LuxCore con la misma escena; elige David con las imágenes delante |
+| **3D-8** | C («Sí, después»): la IA de 2D a 3D se decide después de SCULPT v1; se deja preparado |
+| **3D-9** | **Aplazada** con 3D-8: con qué se probaría esa IA |
+| **3D-10** | B («Sí, firmar antes de vender»): probar los motores sin firma de código; firmar antes de vender, o antes si Windows los bloquea |
+| **3D-11** | B («Sí, con pinceles»): SCULPT v1 = volumen por capas + pinceles inflar, suavizar, arrastrar y pellizcar; esqueleto y animación, después |
+| **3D-12** | B: modo técnico de VECTOR (croquis, cotas, restricciones, DXF) y también **DWG** con el conversor de la ODA instalado por el usuario; antes de programarlo se comprueban sus condiciones y, si no lo permiten, solo DXF |
+| **3D-13** | A («Sí, sexta familia»): familia «PhootFlow 3D Design» (nombre provisional) = VECTOR + FORMS + SCULPT + RENDER. Modifica D-135 y D-136 |
+| **3D-14** | A («Sí, gratis y completos»): los módulos 3D siguen la regla D-139; se cobran los espacios |
+| **3D-15** | A («Sí, como añadido»): JEWELRY es añadido de 3D Design e incluido en COMPLETE |
+| **3D-16** | A («Sí, antes de repartir»): consulta legal antes de distribuir el 3D a nadie, también gratis: LGPL de OCCT, Blender externo, conversor de DWG y marcas SCULPT (ojo SCULPTO), 3D Design y VALLY |
+| **3D-17** | B («Reconocer formas también»): objeto híbrido, coser con límite, sección → croquis y reconocer planos y cilindros, que se enseñan para aceptarlos o corregirlos |
+| **3D-18** | A («Sí, la misma»): un solo motor de croquis exacto para VECTOR y FORMS |
+| **3D-19** | A («Sí, piezas cerradas»): FORMS trabaja con cuerpos cerrados; lo que no se cierra queda como croquis |
+| **3D-20** | A: si cambia el dibujo de VECTOR, avisar, enseñar el cambio y actualizar con un botón; automático como opción por pieza, y si algo se rompe siempre avisa antes |
+
+Las opciones que se le presentaron:
 
 | # | Decisión | Opciones | Recomendada |
 |---|---|---|---|
