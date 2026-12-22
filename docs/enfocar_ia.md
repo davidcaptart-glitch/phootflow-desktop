@@ -203,3 +203,13 @@ Edits, y en el zoom al 100 %.
 - Consultar la licencia de GFPGAN/FFHQ si PhootFlow se vende con «Restaurar caras».
 - Probar `onnxruntime-directml` (GPU en Windows): podría bajar el minuto por foto a segundos, pero añade
   dependencia y hay que verificarlo con Smart App Control.
+
+## Upscayl y ampliar con la tarjeta gráfica (22/12/2026, a petición de David)
+
+- **Upscayl no se incorpora**: AGPL-3.0; UltraSharp y Remacri son CC-BY-NC-SA (sin uso comercial). Usa Real-ESRGAN.
+- Probado `realesrgan-ncnn-vulkan` 20220424 (MIT) con x4plus en la RX 6800, frente a nuestro x4v3 en CPU. Ampliar ×2
+  una imagen de 3 MP: 18 s la gráfica, 54 s nosotros (con otras tareas en marcha en el equipo).
+- Calidad con 6 fondos de Windows reducidos a la mitad (imágenes lisas: **no valen para juzgar fotos**), PSNR/SSIM:
+  limpia, Lanczos 45,4/0,991, x4v3 37,5/0,983, x4plus 34,7/0,975; con ruido y JPEG, 34,6/0,886, 37,0/0,981, 35,3/0,976.
+- Decisión: no se implementa, no está demostrado que mejore. Pendiente: repetir con fotos reales y, si la gráfica
+  interesa solo por velocidad, probar x4v3 (el nuestro) en ella.
