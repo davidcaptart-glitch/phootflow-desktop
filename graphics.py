@@ -962,7 +962,8 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
         q.setClearButtonEnabled(True)
         v.addWidget(q)
         lst = QListWidget()
-        for t, k in AB.help_rows(("graphics", "shell")):
+        from academy import shortcuts as SCUT     # las teclas en vigor (perfil de atajos, Academy E1)
+        for t, k in SCUT.help_rows(("graphics", "shell")):
             lst.addItem(f"{t}\t{k}")
         v.addWidget(lst, 1)
 

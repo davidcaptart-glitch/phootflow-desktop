@@ -21,9 +21,14 @@ ENV_NAMES = {"events": "Events", "studio": "Studio", "edits": "Edits", "graphics
 
 
 def keys_for(action_id: str) -> tuple:
-    """Teclas en uso de una acción (hoy, las de por defecto)."""
+    """Teclas en uso de una acción: las del perfil de atajos en vigor (`actions.keymap`, Academy E1) o, si no la
+    cambia, las de por defecto del registro."""
     a = R.get(action_id)
-    return a.keys if a is not None and a.bindable else ()
+    if a is None or a.kind == "gesture":
+        return ()
+    from actions import keymap as KM
+    own = KM.override(action_id)
+    return tuple(own) if own is not None else a.keys
 
 
 def bind(env: str, handlers: dict, prepare=None, history=None) -> None:

@@ -438,7 +438,7 @@ Cada entrega es pequeña, se prueba sola y no deja nada roto.
 | C3 | Más entornos en el registro | Vector, Studio, Edits, luego Flow, Fashion, Events y workspaces | C0 | Los 7 módulos hechos; Flow el último (22/12/2026, `actions/flow.py` + `flow_actions.py`); faltan los workspaces |
 | D1 | Ejecutor guiado | Máquina de estados, panel flotante, pasos MANUAL y «Llévame» con `Shell.open_in`, derechos | C1 | Hecho (16/12/2026) |
 | D2 | Adaptadores con deshacer | Pasos ASSISTED y AUTOMATED para Graphics y Vector primero; deshacer la receta; registro de ejecuciones | D1, C3 | Hecho en los 7 módulos (Graphics 16/12/2026; los demás 22/12/2026) |
-| E1 | Gestor de atajos | Perfiles, conflictos, editor de teclas, ayuda generada | C0, C3 | Media |
+| E1 | Gestor de atajos | **Hecho (22/12/2026):** `academy/shortcuts.py` (perfiles incluidos y propios, activo, conflictos al editar, `.pfatajos`, ayuda en vigor), `actions/keymap.py` + `keys_for`, editor `shortcuts_ui.py`. Flow y Fashion ya instalan sus teclas con `keys_for`; Vector (64 teclas `via="host"`), Supr/Retroceso de los lienzos y las del Shell aún no se pueden cambiar | C0, C3 | Media |
 | E2 | Perfiles «parecidos a…» | Mapas de teclas escritos a mano y probados sin conflictos | E1 | Media |
 | E3 | Equivalencias | Datos + búsqueda «¿Dónde está…?» + prueba de ids | C0 | Media |
 | E4 | Índice de presets | Listar y aplicar los presets existentes desde recetas y biblioteca | C0 | Media |

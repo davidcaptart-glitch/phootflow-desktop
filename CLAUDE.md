@@ -365,6 +365,14 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   Studio, Edits, Vector, Fashion y Flow con su `RecipeHistory`; Events con `events_actions.RecipeHistory` (marcas
   de las fotos: conservar, motivo, favorita; sin Ctrl+Z, así que sus pasos se preguntan y el rollback no es un paso
   más).
+  E1 hecha (gestor de atajos): `academy.shortcuts` (sin Qt) — perfiles `{id, name, inspired_by, bindings}` (solo lo
+  que cambia; `[]` = sin tecla) incluidos en `assets/academy/atajos/` y propios en `academy\atajos\` (mandan por id),
+  activo en `activo.json`, `.pfatajos`; `actions.keymap` guarda el perfil en vigor y `AB.keys_for` lo lee (al abrir
+  cada módulo: un cambio vale del todo al volver a abrir). `editable`: las `via` shortcut/menu y las `via="host"` que
+  la ventana ya lee con `keys_for` (`HOST_READS`: Flow y Fashion); Vector, Supr/Retroceso de los lienzos y las del
+  Shell no se cambian (`FIXED_WHY`). `clashes` al editar, `save` rechaza conflictos nuevos, `help_rows` = la ayuda en
+  vigor (la «?» de Graphics). Editor `shortcuts_ui.ShortcutsEditor(cfg_dir)` (widget aparte; su sitio, Ajustes ›
+  Atajos, lo pone diseño) y `KeyDialog`. Pruebas en `tests/test_shortcuts.py`.
 - `updater.py` — modos `exe` (sustituye el .exe con un .bat), `source` (descarga `PhootFlow-src.zip`,
   verifica SHA-256, copia encima, pip si cambió `requirements.txt`, reinicia) y `dev` (clon git: solo avisa).
 - `studio.py` / `studio_engine.py` — entorno **Studio** (tipo Lightroom): `StudioView` (biblioteca, lienzo con

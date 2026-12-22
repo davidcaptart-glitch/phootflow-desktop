@@ -775,13 +775,15 @@ class FlowView(QWidget):
         self.editor = self._build_editor()
         self.stack.addWidget(self.home)
         self.stack.addWidget(self.editor)
-        for seq, fn in (("Ctrl+Z", self.undo), ("Ctrl+Y", self.redo), ("Ctrl+Shift+Z", self.redo),
-                        ("Ctrl+S", self.save_now), ("Ctrl+D", self.duplicate_sel), ("Ctrl+G", self.group_sel),
-                        ("Ctrl+Shift+G", self.ungroup_sel), ("Ctrl+0", lambda: self.canvas.fit()),
-                        ("Ctrl+E", self.export_dialog), ("F5", self.present),
-                        ("Shift+F5", lambda: self.present(True)),
-                        ("Ctrl+Shift+T", lambda: __import__("flow_vectorize").convert(self) if self.doc else None)):
-            QShortcut(QKeySequence(seq), self.editor, fn)
+        import actions.bind as AB      # las teclas, del perfil de atajos en vigor (Academy E1)
+        for aid, fn in (("edit.undo", self.undo), ("edit.redo", self.redo), ("file.save", self.save_now),
+                        ("edit.duplicate", self.duplicate_sel), ("edit.group", self.group_sel),
+                        ("edit.ungroup", self.ungroup_sel), ("view.fit", lambda: self.canvas.fit()),
+                        ("file.export", self.export_dialog), ("file.present", self.present),
+                        ("file.present_here", lambda: self.present(True)),
+                        ("add.vectorize", lambda: __import__("flow_vectorize").convert(self) if self.doc else None)):
+            for seq in AB.keys_for("flow." + aid):
+                QShortcut(QKeySequence(seq), self.editor, fn)
         self._compact()
         self.refresh_home()
         import flow_actions

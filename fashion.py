@@ -293,9 +293,10 @@ class FashionView(QWidget):
         split.setSizes([240, 1000, 340])
         v.addWidget(split, 1)
 
-        for seq, fn in ((QKeySequence.Undo, self.undo), (QKeySequence.Redo, self.redo),
-                        (QKeySequence("Ctrl+Shift+Z"), self.redo), (QKeySequence.Save, self.save_version)):
-            QShortcut(seq, self, fn, context=Qt.WidgetWithChildrenShortcut)
+        import actions.bind as AB      # las teclas, del perfil de atajos en vigor (Academy E1)
+        for aid, fn in (("edit.undo", self.undo), ("edit.redo", self.redo), ("file.save_version", self.save_version)):
+            for seq in AB.keys_for("fashion." + aid):
+                QShortcut(QKeySequence(seq), self, fn, context=Qt.WidgetWithChildrenShortcut)
         self._fill_catalog()
         self.set_view_mode("split")
         QTimer.singleShot(0, self._open_last)
