@@ -243,6 +243,25 @@ class Pintor(unittest.TestCase):
         self.assertGreater(r, g + 60)
         self.assertEqual(tuple(a[2, 2]), (0x20, 0x40, 0x60, 255))
 
+    def test_a_solid_with_its_own_edges_is_not_shown_as_a_mesh(self):
+        """Alambre: si la pieza trae sus aristas (FORMS), solo esas y el contorno de lo curvo; si no (RENDER), la malla."""
+        bg = np.array([0x20, 0x40, 0x60])
+
+        def inked(p, view="front"):
+            return np.abs(self.shot(one(p), view, {"mode": "wire"})[..., :3] - bg).sum(-1) > 40
+        a, b = solid(), solid()
+        b["lines"] = ED.feature_edges(b)
+        self.assertGreater(inked(a)[50:70, 50:70].sum(), 0)            # la diagonal pasa por el centro
+        self.assertEqual(inked(b)[50:70, 50:70].sum(), 0)
+        self.assertGreater(inked(b).sum(), 200)
+        a, b = ball(50, 24), ball(50, 24)
+        b["lines"] = np.zeros((0, 2, 3))                               # una esfera no tiene ninguna arista
+        for view in ("front", "persp"):
+            m, s = inked(a, view), inked(b, view)
+            self.assertGreater(s.sum(), 100)                           # y aun así se ve su contorno
+            self.assertLess(s.sum() * 4, m.sum())
+            self.assertEqual(s[45:75, 45:75].sum(), 0)
+
     def test_always_opaque(self):
         """Ni el cristal ni las líneas dejan ver lo que hay detrás de la ventana."""
         sc = one(mat=SC.material("glass"))

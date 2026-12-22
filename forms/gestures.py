@@ -63,7 +63,9 @@ class Shown:
         from render3d import scene as SC
         sc = SC.new_scene()
         mat = SC.add_material(sc, SC.material(**({"color": color} if color else {})))
-        SC.add_object(sc, SC.prim(self.pos, self.tri, self.nrm, mat=mat, face=self.face), "Pieza", ZUP, oid=self.oid)
+        p = SC.prim(self.pos, self.tri, self.nrm, mat=mat, face=self.face)
+        p["lines"] = np.array([q for ln in self.lines for q in zip(ln, ln[1:])], float).reshape(-1, 2, 3)      # el alambre, sin los triángulos
+        SC.add_object(sc, p, "Pieza", ZUP, oid=self.oid)
         return sc, self.oid
 
     def prism(self, i: int) -> tuple[np.ndarray, np.ndarray]:

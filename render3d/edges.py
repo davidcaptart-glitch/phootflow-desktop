@@ -71,6 +71,18 @@ def all_edges(p: dict) -> np.ndarray:
     return p["pos"][adjacency(p)[1]]
 
 
+def turning(p: dict) -> np.ndarray:
+    """(m, 4, 3): las aristas entre dos triángulos de la misma cara curva (dos puntos y las normales de los dos). Son contorno cuando,
+    desde donde se mira, un triángulo da la cara y el otro la espalda; lo decide el sombreador en cada imagen."""
+    _e, v, tri, inv, cnt = adjacency(p)
+    two, t0, t1 = _pairs(tri, inv, cnt)
+    n = _normals(p)
+    on = np.linalg.norm(n[t0] - n[t1], axis=1) > 1e-6
+    if "face" in p:
+        on &= p["face"][t0] == p["face"][t1]
+    return np.concatenate([p["pos"][v[two[on]]], n[t0[on]][:, None], n[t1[on]][:, None]], 1)
+
+
 def is_closed(p: dict) -> bool:
     """¿Encierra un volumen? Cada arista tiene exactamente dos triángulos y la recorren en sentidos contrarios."""
     w, t = weld(p["pos"]), p["tri"]

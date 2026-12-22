@@ -357,6 +357,22 @@ out vec3 vAt;
 void main() { vAt = aPos / 100.0; gl_Position = uMVP * vec4(aPos, 1.0); gl_Position.z -= uPull * gl_Position.w; }
 """
 
+TURN_VERT = """
+#version 330 core
+layout(location = 0) in vec3 aPos;
+layout(location = 1) in vec3 aMid;
+layout(location = 2) in vec3 aN0;
+layout(location = 3) in vec3 aN1;
+uniform mat4 uMVP;
+uniform vec4 uEye;                       // desde dónde se mira, en el objeto; w = 0: una dirección
+out vec3 vAt;
+void main() {
+    vec3 v = uEye.xyz - aMid * uEye.w;
+    vAt = vec3(0.0);
+    gl_Position = dot(aN0, v) * dot(aN1, v) <= 0.0 ? uMVP * vec4(aPos, 1.0) : vec4(2.0, 2.0, 2.0, 1.0);
+}
+"""
+
 LINE_FRAG = """
 #version 330 core
 out vec4 frag;
@@ -450,7 +466,7 @@ class SceneRenderer:
         self._sel_items: list = []
         self._sel_dirty = False
         self.sample = None
-        self.sprog, self.strokes = None, None         # `render3d.strokes`: el programa se hace la primera vez
+        self.sprog, self.strokes, self.tprog = None, None, None         # `render3d.strokes`: el programa se hace la primera vez
         self.photo = None                             # (lo que la trae, `envmap.EnvMap`)
 
     # --- recursos
@@ -465,8 +481,8 @@ class SceneRenderer:
         self.ok = None not in (self.prog, self.dprog, self.lprog, self.eprog, self.bprog)
         return self.ok
 
-    def _lines(self, seg: np.ndarray) -> dict:
-        data = np.asarray(seg, np.float32).reshape(-1, 3)
+    def _lines(self, seg: np.ndarray, prog=None, parts=(3,)) -> dict:
+        data, prog = np.asarray(seg, np.float32).reshape(-1, sum(parts)), prog or self.lprog
         vao, buf = QOpenGLVertexArrayObject(), QOpenGLBuffer(QOpenGLBuffer.VertexBuffer)
         vao.create()
         vao.bind()
@@ -474,9 +490,10 @@ class SceneRenderer:
         buf.bind()
         raw = data.tobytes()
         buf.allocate(raw, len(raw))
-        self.lprog.bind()
-        self.lprog.enableAttributeArray(0)
-        self.lprog.setAttributeBuffer(0, RG.GL_FLOAT, 0, 3, 12)      # el programa se queda activo: se llama a medio dibujo
+        prog.bind()
+        for k, n in enumerate(parts):
+            prog.enableAttributeArray(k)
+            prog.setAttributeBuffer(k, RG.GL_FLOAT, 4 * sum(parts[:k]), n, 4 * sum(parts))      # el programa se queda activo: se llama a medio dibujo
         vao.release()
         buf.release()
         return {"vao": vao, "buf": buf, "n": len(data)}
@@ -492,7 +509,7 @@ class SceneRenderer:
                 tan = UV.tangents(p)
                 it = RG.upload(self.prog, p["pos"], p["nrm"], p["uv"], p["tri"], tan)
                 lo, hi = p["pos"].min(axis=0), p["pos"].max(axis=0)
-                it.update(prim=p, gem=gem_planes(p), center=(lo + hi) / 2, edge=None, wire=None,
+                it.update(prim=p, gem=gem_planes(p), center=(lo + hi) / 2, edge=None, wire=None, turn=None,
                           corners=np.array([[x, y, z] for x in (lo[0], hi[0]) for y in (lo[1], hi[1]) for z in (lo[2], hi[2])]))
                 self.prims[k] = it
         tex = (sc or {"textures": {}})["textures"]
@@ -528,7 +545,7 @@ class SceneRenderer:
 
     def _drop(self, it: dict) -> None:
         RG.destroy(it)
-        for k in ("edge", "wire"):
+        for k in ("edge", "wire", "turn"):
             if it[k]:
                 RG.destroy(it[k])
 
@@ -545,7 +562,7 @@ class SceneRenderer:
             self.grid = None
         if self.strokes:
             self.strokes.release()
-        self.strokes = self.sprog = None
+        self.strokes = self.sprog = self.tprog = None
         self.shadow_fbo = None
 
     def select(self, nodes=(), faces=()) -> None:
@@ -690,7 +707,7 @@ class SceneRenderer:
         if mode != "wire" and todo:
             self._draw_solid(cam, view, vp, mode, o, e, bg, todo, lights, slots)
         if o["edges"] or mode in ("wire", "hidden"):
-            self._draw_edges(vp, mode, o, bg, todo)
+            self._draw_edges(cam, view, vp, mode, o, bg, todo)
         if o["strokes"] and todo:
             self._draw_strokes(o["strokes"], vp, w, h, mode == "wire" or o["xray"])
         f.glDisable(RG.GL_BLEND)
@@ -919,7 +936,7 @@ class SceneRenderer:
             else:
                 t.bind()
 
-    def _draw_edges(self, vp, mode, o, bg, todo) -> None:
+    def _draw_edges(self, cam, view, vp, mode, o, bg, todo) -> None:
         f, p, key = self.f, self.lprog, "wire" if mode == "wire" else "edge"
         p.bind()
         p.setUniformValue1f("uPull", 0.00002)
@@ -927,8 +944,8 @@ class SceneRenderer:
         ink, sel = self._ink(o, bg, mode), _srgb3(o["select"])
         for nid, m, it, _mat in todo:
             if it[key] is None:
-                seg = ED.all_edges(it["prim"]) if key == "wire" else ED.feature_edges(it["prim"])
-                it[key] = self._lines(seg)
+                own = it["prim"].get("lines")                  # un sólido de FORMS trae sus aristas: su alambre no es la malla
+                it[key] = self._lines(ED.feature_edges(it["prim"]) if key == "edge" else ED.all_edges(it["prim"]) if own is None else own)
             if not it[key]["n"]:
                 continue
             p.setUniformValue("uMVP", RG.qmat(vp @ m))
@@ -936,6 +953,31 @@ class SceneRenderer:
             it[key]["vao"].bind()
             f.glDrawArrays(GL_LINES, 0, it[key]["n"])
             it[key]["vao"].release()
+        p.release()
+        if key == "wire":
+            self._draw_turning(view, vp, cam.ortho, ink, sel, [x for x in todo if x[2]["prim"].get("lines") is not None])
+
+    def _draw_turning(self, view, vp, ortho: bool, ink, sel, todo) -> None:
+        """El contorno de las caras curvas, que no es una arista: sin él, una esfera en alambre no se vería."""
+        if self.tprog is None:
+            self.tprog = RG.program(TURN_VERT, LINE_FRAG)[0] or False
+        if not todo or not self.tprog:
+            return
+        p, eye = self.tprog, np.linalg.inv(view)[:, 2 if ortho else 3]
+        p.bind()
+        p.setUniformValue1f("uFade", 0.0)
+        for nid, m, it, _mat in todo:
+            if it["turn"] is None:
+                t = ED.turning(it["prim"])
+                both = np.stack([np.c_[t[:, k], t[:, :2].mean(1), t[:, 2], t[:, 3]] for k in (0, 1)], 1)
+                it["turn"] = self._lines(both.reshape(-1, 12), p, (3, 3, 3, 3))
+            if it["turn"]["n"]:
+                p.setUniformValue("uMVP", RG.qmat(vp @ m))
+                p.setUniformValue("uEye", QVector4D(*map(float, np.linalg.inv(m) @ eye)))
+                p.setUniformValue("uColor", QVector4D(*(sel if nid in self.selected else ink), 0.6))
+                it["turn"]["vao"].bind()
+                self.f.glDrawArrays(GL_LINES, 0, it["turn"]["n"])
+                it["turn"]["vao"].release()
         p.release()
 
     def _draw_grid(self, cam, vp, h, o) -> None:
