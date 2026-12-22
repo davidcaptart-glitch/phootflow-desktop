@@ -11,7 +11,7 @@ resolución (vista de 2048 px o exportación a tamaño completo):
 
 - Capas de imagen (orden libre, coordenadas 0..1 sobre la foto revelada SIN recortar, ya girada):
   "liquify"    strokes: [{"mode": push|bloat|pucker, "r", "s", "pts": [[x, y], ...]}]
-  "retouch"    ops: [{"tool": heal|clone|fill, "r", "pts", "src": [dx, dy] | None, "hard"}]
+  "retouch"    ops: [{"tool": heal|clone|fill, "r", "pts", "src": [dx, dy] | None, "hard", "opa"}]
   "skin"       amount, texture, auto (caras/piel con IA), strokes [[x, y, r, ±1]] (añadir/quitar)
   "light"      strokes: [{"mode": dodge|burn|whiten, "r", "s", "pts"}] (ojeras, ojos, dientes)
   "portrait"   retoque de retrato automático en todas las caras (ver PORTRAIT_DEFAULTS): dientes, ojos, color
@@ -734,6 +734,14 @@ def _apply_hairs(img: np.ndarray, op: dict, hard: np.ndarray, r: float) -> np.nd
 
 
 def _apply_op(img: np.ndarray, op: dict) -> np.ndarray:
+    opa = op.get("opa")
+    if opa is not None and float(opa) < 1.0:
+        # opacidad del trazo (corrector): el resultado se mezcla con lo de debajo; sin la clave, como siempre
+        o = dict(op)
+        o.pop("opa")
+        res = _apply_op(img, o)
+        a = max(0.0, float(opa))
+        return img + (res - img) * np.asarray(a, img.dtype)
     h, w = img.shape[:2]
     side = max(h, w)
     r = max(1.0, float(op["r"]) * side)

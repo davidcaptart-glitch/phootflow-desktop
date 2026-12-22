@@ -621,7 +621,7 @@ class EditsView(QWidget):
         self.radius = {"heal": 14, "clone": 22, "fill": 30, "skin": 40, "light": 16, "liquify": 90, "brush": 24,
                        "eraser": 30}
         self.hardness = {"clone": 50, "brush": 0, "eraser": 60}
-        self.strength = {"light": 45, "liquify": 50, "brush": 100, "eraser": 100, "wand": 32, "bucket": 32}
+        self.strength = {"heal": 100, "light": 45, "liquify": 50, "brush": 100, "eraser": 100, "wand": 32, "bucket": 32}
         self.mode = {"light": "dodge", "liquify": "push", "brush": "round", "wand": "contig", "bucket": "contig",
                      "heal": "both"}
         self._patch = None           # parche en curso: (x, y de la vista al pulsar, contornos de la selección)
@@ -1898,7 +1898,7 @@ class EditsView(QWidget):
         if key in self.hardness:
             self.opt_hard.set_value(self.hardness[key])
         self.opt_str.setVisible(key in self.strength)
-        self.opt_str.lab.setText("Opacidad" if key in ("brush", "eraser") else
+        self.opt_str.lab.setText("Opacidad" if key in ("brush", "eraser", "heal") else
                                  ("Toleran." if key in ("wand", "bucket") else "Fuerza"))
         self.canvas.stroke_color = self.swatches.fg if key == "brush" else None
         if key != "move":
@@ -1978,6 +1978,12 @@ class EditsView(QWidget):
         elif what == "mode" and t in self.mode and v:
             self.mode[t] = v
         self.canvas.update()
+
+    def _heal_opacity(self, op: dict) -> None:
+        """Opacidad del corrector en el trazo; al 100 % no se guarda (el trazo es el de siempre)."""
+        o = int(self.strength.get("heal", 100))
+        if o < 100:
+            op["opa"] = round(o / 100.0, 3)
 
     def _nudge_size(self, f):
         if self.tool in self.radius:
@@ -2216,7 +2222,9 @@ class EditsView(QWidget):
         lay = sel if t == "skin" and sel and sel["kind"] == "background" else self._tool_layer(TOOL_LAYER[t])
         if t == "heal" and self.mode.get("heal") == "hairs":
             # solo se borran las líneas finas que hay dentro del trazo, no el pelo de la persona
-            lay["ops"].append({"id": uuid.uuid4().hex[:6], "tool": "hairs", "r": round(r, 5), "pts": pts})
+            op = {"id": uuid.uuid4().hex[:6], "tool": "hairs", "r": round(r, 5), "pts": pts}
+            self._heal_opacity(op)
+            lay["ops"].append(op)
             return self._commit("Pelos sueltos")
         if t in ("heal", "clone", "fill"):
             op = {"id": uuid.uuid4().hex[:6], "tool": t, "r": round(r, 5), "pts": pts,
@@ -2225,6 +2233,8 @@ class EditsView(QWidget):
                 op["hard"] = self.hardness["clone"] / 100.0
             if t == "heal" and self.mode.get("heal", "both") != "both":
                 op["freq"] = self.mode["heal"]
+            if t == "heal":
+                self._heal_opacity(op)
             lay["ops"].append(op)
             label = {"heal": "Corrector", "clone": "Tampón", "fill": "Relleno"}[t]
             if t == "fill":
