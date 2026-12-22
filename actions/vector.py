@@ -51,6 +51,12 @@ TOOLS = (
     ("artboard", "Mesa de trabajo", ("Shift+O",), "pagina lienzo"),
     ("hand", "Mano", ("H",), "desplazar"),
     ("zoom", "Zoom", ("Z",), "acercar"),
+    ("tec_line", "Línea técnica", ("Shift+L",), "tecnico mm recta cad"),
+    ("tec_circle", "Círculo", ("Shift+C",), "tecnico mm radio cad"),
+    ("tec_arc", "Arco", ("Shift+A",), "tecnico mm radio cad"),
+    ("tec_ellipse", "Elipse técnica", ("Shift+E",), "tecnico mm cad"),
+    ("tec_spline", "Curva libre", ("Shift+S",), "tecnico mm spline cad"),
+    ("tec_point", "Punto", ("Shift+D",), "tecnico mm cad"),
 )
 
 ALIGN = (("left", "Alinear a la izquierda"), ("hcenter", "Centrar en horizontal"), ("right", "Alinear a la derecha"),
@@ -88,6 +94,8 @@ ACTIONS = [
     _doc("tech.new_layer", "Capa técnica nueva", via="menu", keywords="plano cad mm medidas croquis tecnico"),
     _doc("tech.make", "Hacer técnica la capa", via="menu", keywords="plano cad mm exacto croquis tecnico"),
     _doc("tech.make_normal", "Volver a capa normal", via="menu", keywords="quitar tecnica croquis"),
+    _a("tech.construction", "Construcción: activar o quitar (líneas de apoyo)", ("Q",), kind="gesture",
+       effect="none", keywords="tecnico apoyo discontinua"),
     _a("file.brand_check", "Comprobar marca…", kind="panel", via="menu",
        keywords="marca paleta colores fuentes coherencia identidad"),
     _doc("file.vectorize", "Convertir una imagen en vector…", ("Ctrl+Shift+T",), grant="ai.vectorization",

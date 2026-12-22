@@ -47,11 +47,15 @@ NAMES = {g: n for g, n, _items in GROUPS}
 
 # Grupo «Técnico» (D-216, aprobado «A», en azul): solo existe con una capa técnica activa (lo pone y lo quita
 # `vector_technical_ui`); no es uno de los seis de arriba, que no cambian.
-TECH = ("tech", "Técnico", [("menu", "Capa técnica", "tec_layer", ["vector.tech.new_layer", "vector.tech.make",
+TECH = ("tech", "Técnico", [("tool", "tec_line"), ("tool", "tec_circle"), ("tool", "tec_arc"),
+                            ("tool", "tec_ellipse"), ("tool", "tec_spline"), ("tool", "tec_point"),
+                            ("action", "vector.tech.construction", "tec_constr"),
+                            ("menu", "Capa técnica", "tec_layer", ["vector.tech.new_layer", "vector.tech.make",
                                                                     "vector.tech.make_normal"])])
+TECH_ICONS = {t: t for t in ("tec_line", "tec_circle", "tec_arc", "tec_ellipse", "tec_spline", "tec_point")}
 ALL_GROUPS = GROUPS + [TECH]
 NAMES[TECH[0]] = TECH[1]
-BLUE = getattr(T, "TECH", "#5FB4FF")   # tinta y grupo de la capa técnica
+BLUE = T.TECH   # tinta y grupo de la capa técnica
 
 # iconos que faltaban (se registran en el juego común sin tocar icons.py, como hace vector.py)
 ICONS = {

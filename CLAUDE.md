@@ -870,6 +870,18 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   «Capa técnica · mm · 1:1» arriba a la derecha. Tinta azul solo en pantalla: `VR.paint_document(…, screen=True)`
   (solo el lienzo; hilo propio) pinta en `theme.TECH` lo que tiene `sketch` en una capa técnica; exportar, imprimir
   y miniaturas, los nodos tal cual. Pruebas en `tests/test_vector_technical_ui.py`.
+  Dibujar (pieza 3): motor sin Qt `vector_technical_draw` (`Draft` por herramienta en mm de la capa: puntos,
+  medida escrita en `fields` que manda sobre el ratón, `evaluate` = cuentas con + − × ÷ y paréntesis por el árbol de
+  `ast`, nunca se ejecuta nada; `preview`, `measure`; línea que encadena, círculo, arco con el sentido del ratón,
+  elipse, curva libre = B-spline que pasa por los puntos `spline_through`, punto; `snap_at` con `SNAP_NAMES`;
+  `add_entities` = nodos de la capa, puntos sueltos en `sketch_meta["points"]`) y lienzo `vector_technical_tools`
+  (`TechTools` vía `canvas.tech_tools()`: imán de 10 px a la capa activa con la marca `snap_<tipo>` y su nombre en
+  píldora `theme.SNAP`, Ctrl = sin imán; cuadro de medida junto al cursor, Tab/Intro/Esc ganan a los atajos de la
+  ventana —`VectorCanvas.event` + `focusNextPrevChild`—; con el dedo, abajo con `Keypad`; Q = construcción,
+  discontinua; cada entidad un paso; puntos sueltos en cruz azul `paint_points`). Herramientas `tec_*` en
+  `VC.TOOLS` (Mayús+L/C/A/E/S/D) solo con una capa técnica (`set_tool` lo dice si no); en el grupo «Técnico» con
+  sus iconos (`fix_icons`: `vector.TOOL_ICONS` no se toca). Pruebas en `tests/test_vector_technical_draw.py` y
+  `tests/test_vector_technical_tools.py` (ratón y teclado con QTest).
 - `ai_core/` — PHOOTFLOW AI CORE (sin Qt): `jobs.py` (cola de trabajos en hilos, `Job` con progreso, avisos y
   cancelación) y `vectorize/` (AI Vectorization Engine, diseño en `docs/vectorizar_ia_arquitectura.md`). Los
   entornos solo usan `get_engine()`: `submit(origen, perfil, módulo)`, `record`, `cancel`, `profiles()` e

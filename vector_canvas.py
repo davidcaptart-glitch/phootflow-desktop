@@ -39,6 +39,10 @@ TOOLS = {  # clave: (nombre, atajo)
     "polygon": ("Polígono y estrella", "Y"), "line": ("Línea", "\\"), "text": ("Texto", "T"),
     "eyedropper": ("Cuentagotas", "I"), "gradient": ("Degradado", "G"),
     "artboard": ("Mesa de trabajo", "Shift+O"), "hand": ("Mano", "H"), "zoom": ("Zoom", "Z"),
+    # capa técnica (D-216): solo dibujan en una capa técnica (vector_technical_tools)
+    "tec_line": ("Línea técnica", "Shift+L"), "tec_circle": ("Círculo", "Shift+C"), "tec_arc": ("Arco", "Shift+A"),
+    "tec_ellipse": ("Elipse técnica", "Shift+E"), "tec_spline": ("Curva libre", "Shift+S"),
+    "tec_point": ("Punto", "Shift+D"),
 }
 DEFAULT_TOOL_KEYS = {t: k for t, (_n, k) in TOOLS.items()}
 
@@ -95,6 +99,11 @@ HINTS = {
 }
 HANDLES = ("nw", "n", "ne", "e", "se", "s", "sw", "w")
 RULER = 20  # grosor de las reglas, en píxeles
+
+
+def _has_technical(doc) -> bool:
+    """¿Hay alguna capa técnica? (para no recorrer nada en los documentos de siempre)"""
+    return any(n.get("technical") for n in doc["root"]["children"])
 CANVAS_BG = T.PASTEBOARD  # alrededor de las mesas: el gris de la maqueta aprobada (theme.py)
 RULER_BG = T.CHROME
 GUIDE_COLOR = QColor(0, 194, 255)
@@ -416,6 +425,10 @@ class VectorCanvas(QWidget):
     def set_tool(self, tool: str) -> None:
         if tool == self.tool:
             return
+        import vector_technical_tools as VTT
+        if VTT.is_tech_tool(tool) and self.tech_layer() is None:
+            self.message.emit(VTT.NOT_TECH)
+            return
         self.finish_pen()
         self.finish_text_edit()
         self.raster.cancel()
@@ -426,9 +439,10 @@ class VectorCanvas(QWidget):
         if tool != "artboard":
             self.ab_sel = -1
         self.setCursor(self._tool_cursor())
+        self.tech_tools().set_tool(tool)
         self.update()
         self.toolChanged.emit(tool)
-        self.message.emit(HINTS.get(tool, ""))
+        self.message.emit(HINTS.get(tool) or self.tech_tools().hint())
 
     def _tool_cursor(self) -> QCursor:
         return QCursor({"hand": Qt.OpenHandCursor, "zoom": Qt.CrossCursor, "pen": Qt.CrossCursor,
@@ -437,6 +451,8 @@ class VectorCanvas(QWidget):
                         "width": Qt.CrossCursor, "fill": Qt.PointingHandCursor,
                         "builder": Qt.CrossCursor, "perspective": Qt.SizeAllCursor, "rect": Qt.CrossCursor, "ellipse": Qt.CrossCursor,
                         "polygon": Qt.CrossCursor, "line": Qt.CrossCursor, "text": Qt.IBeamCursor,
+                        "tec_line": Qt.CrossCursor, "tec_circle": Qt.CrossCursor, "tec_arc": Qt.CrossCursor,
+                        "tec_ellipse": Qt.CrossCursor, "tec_spline": Qt.CrossCursor, "tec_point": Qt.CrossCursor,
                         "eyedropper": Qt.PointingHandCursor,
                         "gradient": Qt.CrossCursor}.get(self.tool, Qt.ArrowCursor))
 
@@ -525,6 +541,29 @@ class VectorCanvas(QWidget):
         """La capa activa si es técnica (D-216): reglas en mm con su cero, cuadrícula de plano y la etiqueta."""
         import vector_technical as VTE
         return VTE.active_technical(self.doc, self.active_layer)
+
+    def event(self, e):
+        # con una herramienta técnica, las teclas de la medida (Tab, números, Intro, Esc) son del lienzo aunque la
+        # ventana tenga un atajo con ellas (Tab pliega los paneles)
+        if e.type() == QEvent.ShortcutOverride and self.tool.startswith("tec_") \
+                and self.tech_tools().wants_key(e):
+            e.accept()
+            return True
+        return super().event(e)
+
+    def focusNextPrevChild(self, nxt: bool) -> bool:
+        """Con una herramienta técnica, Tab pasa a la casilla siguiente de la medida (no a otro control)."""
+        if self.tool.startswith("tec_"):
+            return False
+        return super().focusNextPrevChild(nxt)
+
+    def tech_tools(self):
+        """Las herramientas de la capa técnica (vector_technical_tools), creadas la primera vez."""
+        t = getattr(self, "_tech_tools", None)
+        if t is None:
+            import vector_technical_tools as VTT
+            t = self._tech_tools = VTT.TechTools(self)
+        return t
 
     def tech_origin(self) -> tuple[float, float] | None:
         lay = self.tech_layer()
@@ -842,6 +881,11 @@ class VectorCanvas(QWidget):
         VSYU.paint_axes(self, p)
         self._paint_perspective(p)
         self._paint_overlays(p)
+        if self.doc is not None and _has_technical(self.doc):
+            import vector_technical_tools as VTT
+            VTT.paint_points(self, p)
+        if self.tool.startswith("tec_"):
+            self.tech_tools().paint(p)
         if self.view_opt("rulers") and self.rulers_fit():  # con un giro que no es recto no hay reglas
             self._paint_rulers(p)
         self._paint_tech_badge(p)
@@ -1462,6 +1506,8 @@ class VectorCanvas(QWidget):
         if tool == "zoom":
             self.set_zoom(self.zoom / 2 if mods & Qt.AltModifier else self.zoom * 2, (sx, sy))
             return
+        if tool.startswith("tec_"):
+            return self.tech_tools().press(e, wx, wy)
         if tool == "select":
             return self._press_select(sx, sy, wx, wy, mods)
         if tool == "direct":
@@ -1518,6 +1564,9 @@ class VectorCanvas(QWidget):
             return
         sx, sy = _pt(e.position())
         wx, wy = self.to_world(sx, sy)
+        if self.tool.startswith("tec_"):
+            self.tech_tools().double()
+            return
         gi = self._guide_at(sx, sy) if self.tool in ("select", "direct") else None
         if gi is not None:
             self.edit_guide(gi)
@@ -1877,6 +1926,9 @@ class VectorCanvas(QWidget):
         mods = e.modifiers()
         if self.view_opt("rulers"):
             self.update()  # la marca del ratón en las reglas
+        if d is None and self.tool.startswith("tec_"):
+            self.tech_tools().move(e, wx, wy)
+            return
         if d is None and self.tool == "builder":
             b = self.builder_board() if self.sel else None
             k = b.at(wx, wy) if b is not None else None
@@ -2789,6 +2841,8 @@ class VectorCanvas(QWidget):
             self.setCursor(Qt.OpenHandCursor)
             return
         if self.doc is None:
+            return
+        if self.tool.startswith("tec_") and self.tech_tools().key(e):
             return
         step = 10.0 if mods & Qt.ShiftModifier else 1.0
         if k in (Qt.Key_Left, Qt.Key_Right, Qt.Key_Up, Qt.Key_Down):

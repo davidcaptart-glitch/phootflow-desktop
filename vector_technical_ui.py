@@ -169,10 +169,23 @@ def _ensure_group_button(view) -> QPushButton | None:
     def pick():
         import vector_layout as VL
         VL.select_group(view, "tech")
+        fix_icons(view)
     b.clicked.connect(pick)
     view.vx_tech_btn = b      # en `vx_group_btn` solo mientras existe (con una capa técnica activa)
     b.hide()
     return b
+
+
+def fix_icons(view) -> None:
+    """La paleta toma el icono de `vector.TOOL_ICONS`, que no tiene las herramientas técnicas (los seis grupos
+    aprobados no cambian): se lo pone aquí a sus botones, en el color de siempre."""
+    import icons as I
+    import vector_dibujo as VD
+    btns = getattr(view, "vx_tool_btn", None) or {}
+    for t, ic in VD.TECH_ICONS.items():
+        b = btns.get(t)
+        if b is not None:
+            b.setIcon(I.icon(ic, 22, T.TEXT, on=T.WHITE))
 
 
 def sync(view) -> None:
@@ -188,6 +201,9 @@ def sync(view) -> None:
         if not tech and getattr(view, "vx_group", None) == "tech":
             import vector_layout as VL
             VL.select_group(view, "draw")
+    if not tech and view.canvas.tool.startswith("tec_"):
+        view.canvas.set_tool("select")      # las técnicas solo dibujan en una capa técnica
+    fix_icons(view)
     view.canvas.update()
 
 
@@ -199,5 +215,7 @@ def install(view) -> None:
         tree.setItemDelegateForColumn(0, view.tech_delegate)
         tree.setContextMenuPolicy(Qt.CustomContextMenu)
         tree.customContextMenuRequested.connect(lambda pos: _show_layer_menu(view, pos))
+    from PySide6.QtCore import QTimer
+    view.canvas.toolChanged.connect(lambda *_: QTimer.singleShot(0, view, lambda: fix_icons(view)))
     view.canvas.selectionChanged.connect(lambda: sync(view))
     view.canvas.docChanged.connect(lambda: sync(view))
