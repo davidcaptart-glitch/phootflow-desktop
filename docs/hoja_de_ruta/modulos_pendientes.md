@@ -188,7 +188,15 @@ Lo que de verdad falta:
 - ~~El PDF vectorial de Qt con la fórmula CMYK~~: hecho con `pdf_cmyk` (perfil de la imprenta en Graphics, Flow y
   Vector; grises y negro del texto en solo K).
 - ~~Vector: reglas con la vista girada~~: hechas con giros rectos (90°, 180°, −90°). **Límite:** con un giro libre siguen ocultas (sus marcas no caerían en una línea de la pantalla).
+- ~~Degradados con opacidad planos en el PDF~~: era Qt (máscara `/S /Alpha`, en RGB y CMYK); arreglado en 2693de5
+  con `pdf_cmyk.fix_gradient_alpha` en los PDF de Graphics, Flow y Vector (comprobado con `Windows.Data.Pdf`).
+- ~~Flow: cartelería y rotulación~~: hecho (0eb8fc8, 64f48da, f5b8757, 1fbbbbf, 08eeb05, b0509ce): grupos a la vista,
+  paños, ojales, dobladillo, troquel, tinta de corte del taller, espejo, preflight por distancia, campaña en varias
+  medidas, plantillas y guía. Límites: paños solo en PDF (no TIFF); el PDF de paños repite las fotos en cada página;
+  SIGNAGE aún no usa el motor de paños (su vista es de otra sesión).
 - G5 (PDF/X) fuera de alcance.
+
+**FLOW, GRAPHICS y VECTOR: cerrados (22/12/2026).** Lo que queda son los límites de arriba y G5.
 
 ## 5. Transversal a los 4 módulos (lo lleva quien tenga cada módulo, pero conviene decidirlo una vez)
 
