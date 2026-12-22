@@ -20,7 +20,6 @@ import copy
 import json
 import math
 import os
-import uuid
 
 import cv2
 import numpy as np
@@ -555,3 +554,417 @@ ADJUST = {
     "vignette": {"amount": _P100, "midpoint": (0, 100), "roundness": _P100, "feather": (0, 100)},
     "hair": {"smooth": (0, 100), "shine": (0, 100), "define": (0, 100)},  # sin «densidad»: rellenaría pelo que no hay
 }
+MASK_ZONES = ("all", "subject", "background", "face", "skin", "hair", "clothes", "beard", "lips", "teeth", "eyes", "iris",
+              "brows", "rect", "ellipse")
+CUTS = tuple(EE.CUTS)
+BLENDS = tuple(A.BLEND_MODES)
+ANCHORS = tuple(EE.ANCHORS)
+CHANNELS = {"all": "rgb", "red": "r", "green": "g", "blue": "b"}
+TONES = {"shadows": "shadows", "midtones": "mid", "highlights": "highlights"}
+FEATHER = 0.01
+
+
+def _done(doc: dict, ctx: Ctx, step: str, lay: dict | None = None, **extra) -> dict:
+    EE.normalize(doc)
+    out = {"step": step, **extra}
+    if lay is not None:
+        out["layer"] = layer_info(lay, boxes(doc, ctx).get(lay["id"]))
+    return out
+
+
+def _wanted(params: dict) -> dict:
+    got = {k: v for k, v in params.items() if v is not None}
+    if not got:
+        raise ToolError(f"Falta qué cambiar: {_list(params, 30)}.")
+    return got
+
+
+# ------------------------------------------------------------------ capas
+def _above(doc: dict, above: str) -> str | None:
+    """Encima de esa capa; vacío = lo más arriba (bajo los textos)."""
+    if above:
+        lay = find(doc, above)
+        if lay["kind"] in EE.OVERLAY:
+            raise ToolError("above: los textos y logos van siempre encima de todo; elige otra capa.")
+        return lay["id"]
+    pix = [l for l in doc["layers"] if l["kind"] not in EE.OVERLAY]
+    return pix[-1]["id"] if pix else None
+
+
+def add_image(doc: dict, ctx: Ctx, source: str, x: float = 0.5, y: float = 0.5, width: float = 40, angle: float = 0,
+              cut: str = "none", harmonize: float = 0, above: str = "") -> dict:
+    """Pone una imagen encima de la foto (se copia junto a la sesión: el original no se toca)."""
+    vals = {"x": _num("x", x, -0.5, 1.5), "y": _num("y", y, -0.5, 1.5), "width": _num("width", width, 1, 150),
+            "angle": _num("angle", angle, -180, 180), "cut": _one("cut", cut, CUTS)}
+    harmonize = _num("harmonize", harmonize, 0, 100)
+    if cut == "person":
+        _need_person("Quitar el fondo a una persona")
+    ref = _above(doc, above)
+    path, _sid = ctx.use_photo(source)
+    if not path.lower().endswith(IMAGE_EXT):
+        raise ToolError("Un RAW no se puede poner como capa: antes hay que revelarlo en STUDIO.")
+    try:
+        copy_ = EE.import_image(ctx.folder, path)
+    except OSError:
+        raise ToolError("No se pudo copiar la imagen junto a la foto.") from None
+    lay = EE.add_layer(doc, "image", above=ref, path=copy_, anchor="mm", **vals)
+    if harmonize:
+        lay["harmonize"] = harmonize
+    lay["name"] = "Imagen: " + os.path.splitext(os.path.basename(path))[0]
+    import edits_smart as ES
+    ES.make_smart(lay, path)
+    return _done(doc, ctx, "Añadir imagen", lay)
+
+
+def _font(name: str) -> str:
+    fonts = EE.list_fonts()
+    if name in fonts:
+        return name
+    low = str(name or "").strip().casefold()
+    same = [f for f in fonts if f.casefold() == low]
+    if same:
+        return same[0]
+    near = [f for f in fonts if low and low.split()[0] in f.casefold()]
+    raise ToolError(f"font: «{name}» no está en este equipo. " + (f"Parecidas: {_list(near)}." if near else
+                                                                 "Mira edits.fonts.list."))
+
+
+def _text(v: str) -> str:
+    v = str(v or "").strip("\n")
+    if not v.strip():
+        raise ToolError("text: está vacío.")
+    return v
+
+
+def add_text(doc: dict, ctx: Ctx, text: str, x: float = 0.5, y: float = 0.9, size: float = 6, font: str = "Arial",
+             color: str = "#ffffff", anchor: str = "mm", shadow: bool = True, curve: float = 0) -> dict:
+    vals = {"text": _text(text), "x": _num("x", x, 0, 1), "y": _num("y", y, 0, 1), "size": _num("size", size, 0.5, 20),
+            "font": _font(font), "color": _color("color", color), "anchor": _one("anchor", anchor, ANCHORS),
+            "shadow": bool(shadow)}
+    curve = _num("curve", curve, -100, 100)
+    lay = EE.add_layer(doc, "text", **vals)
+    if curve:
+        lay["on_path"] = {"bend": curve}
+    return _done(doc, ctx, "Nueva capa: texto", lay)
+
+
+def set_text(doc: dict, ctx: Ctx, id: str, text: str | None = None, size: float | None = None, font: str | None = None,
+             color: str | None = None, shadow: bool | None = None, curve: float | None = None) -> dict:
+    lay = find(doc, id)
+    if lay["kind"] != "text":
+        raise ToolError(f"«{lay['name']}» no es un texto.")
+    for k, v in _wanted({"text": text, "size": size, "font": font, "color": color, "shadow": shadow, "curve": curve}).items():
+        if k == "text":
+            lay["text"] = _text(v)
+            lay.pop("runs", None)                      # el formato por tramos era de las letras de antes
+        elif k == "size":
+            lay["size"] = _num("size", v, 0.5, 20)
+        elif k == "font":
+            lay["font"] = _font(v)
+        elif k == "color":
+            lay["color"] = _color("color", v)
+        elif k == "shadow":
+            lay["shadow"] = bool(v)
+        else:
+            bend = _num("curve", v, -100, 100)
+            if bend:
+                lay["on_path"] = dict(lay.get("on_path") or {}, bend=bend)
+            else:
+                lay.pop("on_path", None)
+    return _done(doc, ctx, "Cambiar el texto", lay)
+
+
+def place(doc: dict, ctx: Ctx, id: str, x: float | None = None, y: float | None = None, width: float | None = None,
+          angle: float | None = None, flip: bool | None = None, anchor: str | None = None) -> dict:
+    """Mueve, agranda o gira una imagen, un logo o un texto."""
+    lay = find(doc, id)
+    k = lay["kind"]
+    if k not in ("image", "logo", "text"):
+        raise ToolError(f"«{lay['name']}» no tiene sitio propio: solo se mueven imágenes, logos y textos.")
+    if lay.get("quad"):
+        raise ToolError(f"«{lay['name']}» está deformada a mano (Ctrl+T): se mueve en la ventana.")
+    got = _wanted({"x": x, "y": y, "width": width, "angle": angle, "flip": flip, "anchor": anchor})
+    if k == "text" and set(got) & {"width", "angle", "flip"}:
+        raise ToolError("Un texto no tiene width, angle ni flip: su tamaño se cambia con edits.text.set (size).")
+    lo, hi = (0, 1) if k != "image" else (-0.5, 1.5)
+    for n, v in got.items():
+        lay[n] = _num(n, v, lo, hi) if n in "xy" else _num(n, v, 1, 150 if k == "image" else 60) if n == "width" else \
+            _num(n, v, -180, 180) if n == "angle" else bool(v) if n == "flip" else _one("anchor", v, ANCHORS)
+    return _done(doc, ctx, "Mover o transformar", lay)
+
+
+def set_image(doc: dict, ctx: Ctx, id: str, cut: str | None = None, harmonize: float | None = None,
+              shadow: float | None = None, shadow_size: float | None = None, shadow_distance: float | None = None,
+              shadow_angle: float | None = None) -> dict:
+    """Quitar el fondo de una imagen, igualar su luz y color con la foto y su sombra."""
+    lay = find(doc, id)
+    if lay["kind"] != "image":
+        raise ToolError(f"«{lay['name']}» no es una imagen.")
+    got = _wanted({"cut": cut, "harmonize": harmonize, "shadow": shadow, "shadow_size": shadow_size,
+                   "shadow_distance": shadow_distance, "shadow_angle": shadow_angle})
+    if "cut" in got:
+        if _one("cut", cut, CUTS) == "person":
+            _need_person("Quitar el fondo a una persona")
+        lay["cut"] = cut
+    if "harmonize" in got:
+        lay["harmonize"] = _num("harmonize", harmonize, 0, 100)
+    if any(k.startswith("shadow") for k in got):
+        fx = lay.setdefault("fx", {})
+        sh = dict(EE.FX_DEFAULTS["shadow"], **fx.get("shadow", {}))
+        for k, f, lo, hi in (("shadow", "opacity", 0, 100), ("shadow_size", "size", 0, 8),
+                             ("shadow_distance", "distance", 0, 10), ("shadow_angle", "angle", -180, 180)):
+            if k in got:
+                sh[f] = _num(k, got[k], lo, hi)
+        sh["on"] = sh["opacity"] > 0
+        fx["shadow"] = sh
+    return _done(doc, ctx, "Imagen: " + _list(got), lay)
+
+
+def set_layer(doc: dict, ctx: Ctx, id: str, opacity: float | None = None, blend: str | None = None,
+              visible: bool | None = None, name: str | None = None) -> dict:
+    lay = _mine(find(doc, id))
+    got = _wanted({"opacity": opacity, "blend": blend, "visible": visible, "name": name})
+    if "opacity" in got:
+        lay["opacity"] = round(_num("opacity", opacity, 0, 100))
+    if "blend" in got:
+        lay["blend"] = _one("blend", blend, BLENDS)
+    if "visible" in got:
+        lay["visible"] = bool(visible)
+    if "name" in got:
+        lay["name"] = _text(name).replace("\n", " ")[:80]
+    return _done(doc, ctx, "Capa: " + _list({"opacity": "opacidad", "blend": "fusión", "visible": "ver u ocultar",
+                                            "name": "nombre"}[k] for k in got), lay)
+
+
+def order(doc: dict, ctx: Ctx, id: str, to: str) -> dict:
+    """Sube o baja una capa. Los textos y logos van siempre encima de las demás; lo de un grupo, dentro de él."""
+    _one("to", to, ("up", "down", "top", "bottom"))
+    EE.normalize(doc)
+    lay = find(doc, id)
+    over = lay["kind"] in EE.OVERLAY
+    same = [l for l in doc["layers"] if (l["kind"] in EE.OVERLAY) == over and l.get("parent") == lay.get("parent")]
+    i = same.index(lay)
+    j = {"up": i + 1, "down": i - 1, "top": len(same) - 1, "bottom": 0}[to]
+    j = max(0, min(len(same) - 1, j))
+    if i != j:
+        same.insert(j, same.pop(i))
+        top = [l for l in doc["layers"] if l not in same]
+        if lay.get("parent"):                              # normalize junta cada grupo con los suyos, en este orden
+            doc["layers"] = same + top
+        else:
+            kids = [l for l in top if l.get("parent")]
+            rest = [l for l in top if not l.get("parent")]
+            doc["layers"] = kids + (rest + same if over else same + rest)
+    return _done(doc, ctx, "Ordenar capas", lay)
+
+
+def clip(doc: dict, ctx: Ctx, id: str, on: bool = True) -> dict:
+    """Recorta una imagen o un ajuste a la imagen que tiene justo debajo (solo se ve donde está ella)."""
+    lay = find(doc, id)
+    if lay["kind"] not in EE.CLIPPABLE:
+        raise ToolError(f"«{lay['name']}» no se puede recortar a otra: solo ajustes, imágenes y pinturas.")
+    if not on:
+        lay.pop("clip", None)
+        return _done(doc, ctx, "Soltar máscara de recorte", lay)
+    pix = [l for l in doc["layers"] if l["kind"] not in EE.OVERLAY and l.get("parent") == lay.get("parent")
+           and l["kind"] != "group"]
+    for l in reversed(pix[:pix.index(lay)]):
+        if l["kind"] in EE.CLIP_BASES and not l.get("clip"):
+            lay["clip"] = True
+            return _done(doc, ctx, "Recortar a " + l["name"], lay)
+        if not (l.get("clip") and l["kind"] in EE.CLIPPABLE):
+            break
+    raise ToolError("Para recortarla, justo debajo tiene que haber una imagen.")
+
+
+# ------------------------------------------------------------------ máscaras
+def _shape(ctx: Ctx, zone: str, box: str = "") -> dict:
+    _one("zone", zone, MASK_ZONES)
+    if zone in ("rect", "ellipse"):
+        x0, y0, x1, y1 = _box(box)
+        a, b = ctx.to_photo(x0, y0), ctx.to_photo(x1, y1)
+        return {"type": zone, "op": "add", "box": [round(v, 5) for v in (*a, *b)]}
+    if box:
+        raise ToolError("box solo vale con zone rect o ellipse.")
+    if zone == "all":
+        return {"type": "all", "op": "add"}
+    if zone in _NEEDS_PERSON + ("subject", "beard"):
+        _need_person(f"La máscara «{zone}»")
+    if zone not in _NEEDS_PERSON + ("subject",):
+        _need_mesh(f"La máscara «{zone}»")
+    return {"type": "subject", "op": "add"} if zone == "subject" else {"type": "part", "part": zone, "op": "add"}
+
+
+def _box(text: str) -> list[float]:
+    try:
+        v = [float(p) for p in str(text).replace(";", ",").split(",")]
+    except ValueError:
+        v = []
+    if len(v) != 4 or not all(math.isfinite(a) and 0 <= a <= 1 for a in v) or v[2] - v[0] < 0.002 or v[3] - v[1] < 0.002:
+        raise ToolError("box: izquierda, arriba, derecha, abajo; de 0 a 1 sobre la foto como se ve.")
+    return v
+
+
+def _mask(ctx: Ctx, zone: str, box: str = "", invert: bool = False, feather: float = 0) -> dict:
+    m = {"shapes": [_shape(ctx, zone, box)], "feather": _num("feather", feather, 0, 10) / 100}
+    a = EE.selection_mask(ctx.small.shape, m, ctx.small, ctx.key + "#mide")
+    if float(a.max()) < 0.3 or float(a.mean()) < 0.0002:
+        raise ToolError(f"No se encuentra «{zone}» en la foto: la máscara no cogería nada.")
+    if invert:
+        m["invert"] = True
+    return m
+
+
+def set_mask(doc: dict, ctx: Ctx, id: str, zone: str, box: str = "", invert: bool = False, feather: float = 0) -> dict:
+    lay = _mine(find(doc, id))
+    if lay["kind"] in EE.OVERLAY or lay["kind"] == "group":
+        raise ToolError("Los textos, los logos y los grupos no llevan máscara.")
+    lay["mask"] = _mask(ctx, zone, box, invert, feather)
+    return _done(doc, ctx, "Máscara: " + mask_text(lay["mask"]), lay)
+
+
+def clear_mask(doc: dict, ctx: Ctx, id: str) -> dict:
+    lay = _mine(find(doc, id))
+    lay.pop("mask", None)
+    return _done(doc, ctx, "Quitar la máscara", lay)
+
+
+# ------------------------------------------------------------------ ajustes
+def _adjust(ctx: Ctx, lay: dict, params: dict, points: str = "", channel: str = "all", tone: str = "midtones") -> None:
+    kind, p = lay["adj"], lay["p"]
+    specs = ADJUST[kind]
+    got = {k: v for k, v in params.items() if v is not None}
+    bad = [k for k in got if k not in specs]
+    if bad:
+        raise ToolError(f"{_list(bad)} no es de «{kind}». Vale: {_list(specs) or ('points, channel' if kind == 'curves' else 'nada: no tiene opciones')}.")
+    if points and kind != "curves":
+        raise ToolError("points solo vale con adjust curves.")
+    for k, v in got.items():
+        got[k] = _color(k, v) if k == "color" else _one("look", v, tuple(A.LOOKS)) if k == "look" else _num(k, v, *specs[k])
+    if kind == "curves":
+        if points:
+            try:
+                pts = SAC.parse_points(points)
+            except ValueError as ex:
+                raise ToolError(str(ex)) from None
+            p["curves"][CHANNELS[_one("channel", channel, tuple(CHANNELS))]] = [list(q) for q in pts]
+    elif kind == "levels":
+        lv = p["levels"]["rgb"]
+        for i, (k, d) in enumerate((("black", 255), ("gamma", 1), ("white", 255))):
+            if k in got:
+                lv[i] = got[k] / d
+        if lv[2] - lv[0] < 2 / 255:
+            raise ToolError("black tiene que quedar por debajo de white.")
+    elif kind == "color_balance":
+        v = p[TONES[_one("tone", tone, tuple(TONES))]]
+        for i, k in enumerate(("red", "green", "blue")):
+            if k in got:
+                v[i] = got[k]
+    else:
+        if kind == "relight" and set(got) & {"x", "y"}:
+            x0, y0, x1, y1 = ctx.box
+            now = {"x": (p["x"] - x0) / (x1 - x0), "y": (p["y"] - y0) / (y1 - y0)}
+            got["x"], got["y"] = ctx.to_photo(got.get("x", now["x"]), got.get("y", now["y"]))
+        p.update({k: int(v) if k in ("levels", "level") else v for k, v in got.items()})
+
+
+def add_adjust(doc: dict, ctx: Ctx, adjust: str, zone: str = "all", box: str = "", invert: bool = False,
+               feather: float = 0, above: str = "", points: str = "", channel: str = "all", tone: str = "midtones",
+               **params) -> dict:
+    """Una capa de ajuste, de toda la foto o solo de una zona."""
+    _one("adjust", adjust, tuple(ADJUST))
+    n = 1 + sum(1 for l in doc["layers"] if l["kind"] == "adjust" and l.get("adj") == adjust)
+    lay = EE.add_layer(doc, "adjust", above=_above(doc, above), adj=adjust)
+    lay["name"] = f"{A.ADJUSTMENTS[adjust][0]} {n}"
+    _adjust(ctx, lay, params, points, channel, tone)
+    if zone != "all" or invert:
+        lay["mask"] = _mask(ctx, zone, box, invert, feather)
+    return _done(doc, ctx, "Nueva capa de ajuste: " + lay["name"], lay)
+
+
+def set_adjust(doc: dict, ctx: Ctx, id: str, points: str = "", channel: str = "all", tone: str = "midtones", **params) -> dict:
+    lay = find(doc, id)
+    if lay["kind"] != "adjust" or lay.get("adj") not in ADJUST:
+        raise ToolError(f"«{lay['name']}» no es un ajuste.")
+    if not points:
+        _wanted({**{k: None for k in ADJUST[lay["adj"]]}, **params})
+    _adjust(ctx, lay, params, points, channel, tone)
+    return _done(doc, ctx, "Ajustar " + lay["name"], lay)
+
+
+# ------------------------------------------------------------------ las llamadas
+def fonts(doc: dict, ctx: Ctx, search: str = "") -> dict:
+    return {"fonts": SAC._search(EE.list_fonts(), search)}
+
+
+def images(doc: dict, ctx: Ctx) -> dict:
+    """Las imágenes de la carpeta que se pueden poner como capa."""
+    me = os.path.basename(ctx.path)
+    return {"images": ["carpeta:" + n for n in folder_images(ctx) if n != me]}
+
+
+READ = {"edits.photo.read": read, "edits.photo.measure": measure, "edits.photo.check": check, "edits.fonts.list": fonts,
+        "edits.images.list": images}
+CHANGE = {
+    "edits.image.add": add_image, "edits.image.set": set_image, "edits.text.add": add_text, "edits.text.set": set_text,
+    "edits.layer.place": place, "edits.layer.set": set_layer, "edits.layer.order": order, "edits.layer.clip_to": clip,
+    "edits.mask.set": set_mask, "edits.mask.clear": clear_mask, "edits.adjust.add": add_adjust,
+    "edits.adjust.set": set_adjust,
+}
+
+
+def apply(tool: str, doc: dict, ctx: Ctx, **params) -> dict:
+    """La herramienta `tool` sobre `doc`. Si falla, `doc` queda exactamente como estaba. Las que cambian devuelven
+    `changed` y `step` (el nombre del paso de Ctrl+Z)."""
+    if tool in READ:
+        return READ[tool](doc, ctx, **params)
+    fn = CHANGE.get(tool)
+    if fn is None:
+        raise ToolError(f"No hay ninguna herramienta «{tool}».")
+    keep = copy.deepcopy(doc)
+    try:
+        out = fn(doc, ctx, **params)
+        _natural(doc, keep, ctx)
+    except BaseException:
+        doc.clear()
+        doc.update(keep)
+        raise
+    changed = doc != keep
+    return {"photo": os.path.basename(ctx.path), "changed": changed, **out, "step": out["step"] if changed else ""}
+
+
+def _natural(doc: dict, was: dict, ctx: Ctx) -> None:
+    """La piel conserva su textura haga lo que haga la llamada (subir la opacidad, volver a encender una capa…)."""
+    def kin(d):
+        return [l for l in d.get("layers", []) if l["kind"] in RETOUCH]
+    if kin(doc) == kin(was):
+        return
+    k = texture(doc, ctx)
+    if k is not None and k < TEXTURE_KEEP and k < (texture(was, ctx) or 1) - 0.005:
+        raise ToolError(f"La piel perdería demasiada textura: quedaría el {k * 100:.0f} % (mínimo {TEXTURE_KEEP * 100:.0f} %). "
+                        "Baja amount o la opacidad.")
+
+
+class Host:
+    """Una foto sin ventana: el documento en memoria (nada en el disco hasta `save`), con sus pasos de deshacer.
+    Poner una imagen sí la copia junto a la sesión, como la ventana."""
+
+    def __init__(self, path: str, cfg_dir: str = "", photo=None):
+        self.ctx, self.doc = Ctx.open(path, cfg_dir, photo)
+        self.steps: list = []
+
+    def call(self, tool: str, **params) -> dict:
+        keep = copy.deepcopy(self.doc)
+        out = apply(tool, self.doc, self.ctx, **params)
+        if out.get("changed"):
+            self.steps.append((out["step"], keep))
+        return out
+
+    def undo(self) -> str:
+        if not self.steps:
+            return ""
+        step, self.doc = self.steps.pop()
+        return step
+
+    def save(self) -> None:
+        EE.save(self.ctx.folder, self.ctx.path, self.doc)

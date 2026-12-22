@@ -95,5 +95,137 @@ class ReadTest(Base):
             self.assertIn("not_measured", self.rules())
 
 
+class LayersTest(Base):
+    def setUp(self):
+        super().setUp()
+        self.h = C.Host(self.path)
+        y, x = np.mgrid[0:300, 0:300]
+        img = np.zeros((300, 300, 3), np.uint8) + 255
+        img[(x - 150) ** 2 + (y - 150) ** 2 < 110 ** 2] = (40, 40, 200)      # disco rojo sobre blanco
+        cv2.imencode(".png", img)[1].tofile(os.path.join(self.dir, "disco.png"))
+
+    def call(self, tool, **kw):
+        return self.h.call("edits." + tool, **kw)
+
+    def img(self):
+        return self.h.ctx.look(self.h.doc)
+
+    def bad(self, tool, **kw):
+        was = copy.deepcopy(self.h.doc)
+        with self.assertRaises(C.ToolError) as e:
+            self.call(tool, **kw)
+        self.assertEqual(self.h.doc, was)
+        self.assertNotIn(self.dir, str(e.exception))
+        return str(e.exception)
+
+    def test_image(self):
+        self.assertEqual(self.call("images.list")["images"], ["carpeta:disco.png"])
+        with open(os.path.join(self.dir, "disco.png"), "rb") as f:
+            orig = f.read()
+        r = self.call("image.add", source="carpeta:disco.png", x=0.8, y=0.7, width=20, cut="color")
+        i = r["layer"]["id"]
+        px = self.img()
+        h, w = px.shape[:2]
+        self.assertGreater(px[int(.7 * h), int(.8 * w), 0], 0.6)                      # el disco
+        room = C.EE.apply_crop(self.h.ctx.small, self.h.ctx.box)
+        c = (int(.7 * h - .095 * w), int(.8 * w - .095 * w))                          # su esquina, sin el blanco
+        self.assertLess(float(np.abs(px[c] - room[c]).max()), 0.05)
+        self.call("layer.place", id=i, x=0.2, width=10, angle=30, flip=True)
+        self.call("image.set", id=i, shadow=70, harmonize=40)
+        lay = self.h.doc["layers"][0]
+        self.assertEqual((lay["x"], lay["width"], lay["fx"]["shadow"]["on"], lay["harmonize"]), (0.2, 10, True, 40))
+        self.assertTrue(lay["link"]["orig"].endswith("disco.png"))
+        with open(os.path.join(self.dir, "disco.png"), "rb") as f:
+            self.assertEqual(f.read(), orig)
+        self.assertIn("disco.png", self.bad("image.add", source="carpeta:otra.png"))
+        self.bad("image.add", source=os.path.join(self.dir, "disco.png"))
+        self.bad("image.add", source="carpeta:disco.png", width=900)
+        self.assertFalse(os.path.exists(EE.doc_path(self.dir, self.path)))           # nada guardado aún
+
+    def test_only_reference_is_refused(self):
+        import graphics_ai_core as GC
+        with mock.patch.object(GC, "is_reference", return_value=True):
+            self.assertIn("Solo referencia", self.bad("image.add", source="carpeta:disco.png"))
+
+    def test_text(self):
+        i = self.call("text.add", text="Ana y Luis", font="arial", y=0.9)["layer"]["id"]
+        self.assertTrue(C.check(self.h.doc, self.h.ctx)["ok"])
+        self.call("text.set", id=i, text="Boda", color="#FFDD00", curve=30)
+        lay = self.h.doc["layers"][0]
+        self.assertEqual((lay["text"], lay["color"], lay["font"], lay["on_path"]), ("Boda", "#ffdd00", "Arial", {"bend": 30}))
+        for kw in (dict(font="Zzz"), dict(color="rojo"), dict(size=99), dict(text=" "), {}):
+            self.bad("text.set", id=i, **kw)
+        self.bad("layer.place", id=i, width=5)
+        self.bad("mask.set", id=i, zone="all")
+
+    def test_adjust_mask_and_order(self):
+        a = self.call("adjust.add", adjust="exposure", exposure=1.5, zone="rect", box="0, 0, 0.5, 1")["layer"]
+        px, room = self.img(), C.EE.apply_crop(self.h.ctx.small, self.h.ctx.box)
+        d = (px - room).mean(-1)
+        w = d.shape[1]
+        self.assertGreater(d[:, :w // 3].mean(), 0.05)
+        self.assertLess(abs(d[:, 2 * w // 3:]).mean(), 1e-3)
+        self.call("adjust.set", id=a["id"], exposure=0.5)
+        self.call("mask.set", id=a["id"], zone="ellipse", box="0.2,0.2,0.8,0.8", invert=True, feather=2)
+        self.assertEqual(C.layer_info(self.h.doc["layers"][0])["mask"], "todo menos Elipse")
+        self.call("mask.clear", id=a["id"])
+        b = self.call("adjust.add", adjust="curves", points="0:0, 50:60, 100:100", channel="red")["layer"]
+        self.assertEqual(b["values"], {"points_r": "0:0, 50:60, 100:100"})
+        self.call("adjust.add", adjust="color_balance", tone="shadows", blue=20)
+        self.call("adjust.add", adjust="levels", black=10, white=240)
+        self.call("layer.order", id=a["id"], to="top")
+        self.assertEqual(self.h.doc["layers"][-1]["id"], a["id"])
+        self.call("layer.order", id=a["id"], to="down")
+        self.assertEqual(self.h.doc["layers"][-2]["id"], a["id"])
+        self.assertFalse(self.call("layer.order", id=b["id"], to="bottom")["changed"])
+        self.call("layer.set", id=a["id"], opacity=40, blend="soft_light", name="Luz")
+        n = len(self.h.steps)
+        self.assertEqual(self.h.steps[-1][0], "Capa: opacidad, fusión, nombre")
+        for kw in (dict(adjust="exposure", hue=3), dict(adjust="exposure", exposure=9), dict(adjust="nada"),
+                   dict(adjust="exposure", exposure=float("nan")), dict(adjust="curves", points="x"),
+                   dict(adjust="levels", black=250, white=20), dict(adjust="clarity", amount=-90),
+                   dict(adjust="vibrance", vibrance=5, zone="rect", box="0,0,2,1")):
+            self.bad("adjust.add", **kw)
+        self.assertEqual(len(self.h.steps), n)
+        while self.h.undo():
+            pass
+        self.assertEqual(self.h.doc["layers"], [])
+
+    def test_order_with_groups_like_the_engine(self):
+        g = EE.add_layer(self.h.doc, "group")
+        ids = [EE.add_layer(self.h.doc, "adjust", adj="invert", parent=p)["id"] for p in (g["id"], g["id"], None)]
+        EE.normalize(self.h.doc)
+        self.call("layer.order", id=ids[0], to="top")
+        kids = [l["id"] for l in self.h.doc["layers"] if l.get("parent") == g["id"]]
+        self.assertEqual(kids, [ids[1], ids[0]])
+        self.call("layer.order", id=g["id"], to="top")
+        self.assertEqual(self.h.doc["layers"][-1]["id"], g["id"])
+
+    def test_clip(self):
+        i = self.call("image.add", source="carpeta:disco.png", width=20)["layer"]["id"]
+        a = self.call("adjust.add", adjust="invert")["layer"]["id"]
+        self.call("layer.clip_to", id=a)
+        px, room = self.img(), C.EE.apply_crop(self.h.ctx.small, self.h.ctx.box)
+        self.assertLess(float(np.abs(px[5, 5] - room[5, 5]).max()), 0.01)
+        self.call("layer.clip_to", id=a, on=False)
+        self.call("layer.order", id=a, to="bottom")
+        self.bad("layer.clip_to", id=a)
+        self.bad("layer.clip_to", id="zz")
+        self.assertTrue(i)
+
+    def test_cropped_photo_uses_what_you_see(self):
+        self.h.ctx.box = [0.5, 0.0, 1.0, 1.0]
+        self.call("adjust.add", adjust="solid", color="#ff0000", zone="rect", box="0,0,0.5,1")
+        px = self.img()
+        w = px.shape[1]
+        self.assertGreater(px[50, w // 4, 0] - px[50, w // 4, 1], 0.9)
+        self.assertLess(px[50, 3 * w // 4, 0] - px[50, 3 * w // 4, 1], 0.2)
+
+    def test_what_a_person_shaped_by_hand_is_not_touched(self):
+        lay = EE.add_layer(self.h.doc, "liquify", strokes=[{"mode": "push", "r": .05, "pts": [[.5, .5], [.55, .5]], "s": .5}])
+        self.assertIn("persona", self.bad("layer.set", id=lay["id"], opacity=20))
+        self.assertFalse([t for t in C.CHANGE if "liqu" in t or "delete" in t or "export" in t])
+
+
 if __name__ == "__main__":
     unittest.main()
