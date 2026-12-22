@@ -61,6 +61,7 @@ class ContoursPanel(QWidget):
         self.view = view
         self.setObjectName("vxContours")
         self.setStyleSheet(_qss())
+        self.setProperty("assistantAvoid", True)      # = assistant_ui.AVOID: la mascota no tapa los avisos
         self.report: VCO.Report | None = None
         self.layer = None
         lay = QVBoxLayout(self)

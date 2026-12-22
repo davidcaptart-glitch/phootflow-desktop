@@ -315,6 +315,7 @@ class DxfPanel(QWidget):
         self.view = view
         self.setObjectName("vxDxf")
         self.setStyleSheet(_qss())
+        self.setProperty("assistantAvoid", True)      # = assistant_ui.AVOID: la mascota no tapa el informe
         lay = QVBoxLayout(self)
         lay.setContentsMargins(12, 10, 12, 12)
         lay.setSpacing(8)
