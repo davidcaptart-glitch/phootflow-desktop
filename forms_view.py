@@ -10,6 +10,7 @@ solo. Si algo falla se dice qué operación y por qué, y se sigue viendo el úl
 """
 from __future__ import annotations
 
+import copy
 import os
 import sys
 import threading
@@ -89,6 +90,7 @@ class FormsView(QWidget):
         self.busy = False
         self.cancel = threading.Event()
         self.opts = dict(START)
+        self.hole = {"thread": None, "head": None}               # rosca y cabeza del próximo agujero
         self.sel = ""                                        # la operación elegida en el árbol
         self.tool = "select"
         self.fresh, self._last = True, None
@@ -311,6 +313,9 @@ class FormsView(QWidget):
         if not self.has_engine and tool not in ("select", "dim"):
             self.ui.say(tr("Falta el motor de FORMS: aquí solo se puede mirar"))
             tool = "select"
+        if tool == "hole" and (self.feature() or {}).get("type") == "hole":
+            self.sel = ""                                      # la tarjeta es la del próximo, no la del que estaba elegido
+            self.v.mark("")
         self.tool = tool
         self.v.set_work(tool)
         self.v.setFocus()
@@ -359,7 +364,7 @@ class FormsView(QWidget):
                         then=self._now_push if d["closed"] else None)
         elif kind == "hole":
             dia, depth = self.value("hole.d"), self.value("hole.depth") if self.opts["hole.depth"] else None
-            self.change("Agujero", lambda p: G.drill(p, at, d["c"], dia, depth))
+            self.change("Agujero", lambda p: G.drill(p, at, d["c"], dia, depth, **self.hole))
         elif kind == "slot":
             w, depth = self.value("slot.w"), self.value("slot.depth") if self.opts["slot.depth"] else None
             self.change("Ranura", lambda p: G.groove(p, at, d["a"], d["b"], w, depth))
@@ -387,6 +392,29 @@ class FormsView(QWidget):
         if key == "polygon.sides":
             n = DR.number(self.opts[key])
             self.v.sides = int(n) if n and 3 <= n <= 100 else self.v.sides
+        self.ui.options()
+        if key.startswith("hole.") and self.tool == "hole":
+            self.changed.emit()                                # la tarjeta del próximo agujero dice lo mismo
+
+    def next_hole(self) -> dict:
+        """El agujero que pondrá la herramienta, con lo escrito en su tarjeta o en la barra."""
+        def read(key):
+            try:
+                return self.value(key) if self.opts[key].strip() else None
+            except ValueError:
+                return None
+        return {"diameter": read("hole.d") or 6.0, "depth": read("hole.depth"), **self.hole}
+
+    def use_hole(self, h: dict, fid: str = "") -> None:
+        """Lo elegido en la tarjeta: para la operación `fid`, y con la herramienta en la mano, también para los siguientes."""
+        from forms_panels import written
+        if self.tool == "hole" or not fid:
+            self.hole = {"thread": h["thread"], "head": h["head"]}
+            self.opts["hole.d"], self.opts["hole.depth"] = written(h["diameter"]), written(h["depth"])
+        if fid:
+            self.change("Agujero", lambda p: D.get(p, fid).update(copy.deepcopy(h)))
+        else:
+            self.changed.emit()
         self.ui.options()
 
     def apply(self) -> None:
@@ -631,6 +659,8 @@ class FormsView(QWidget):
             from export_visible import note_exports
             note_exports([path], self.path() if not self.fresh else "", "forms")
             text = tr("Guardado y vuelto a leer: el volumen coincide") + f" ({num(r['volume'] / 1000)} cm³)."
+            for t in r["threads"]:
+                text += "\n\n" + t
             if r["warnings"]:
                 text += "\n\n" + tr("Se ha exportado sin esto, que tiene un fallo:") + "\n" + "\n".join(r["warnings"])
             self._info(text)

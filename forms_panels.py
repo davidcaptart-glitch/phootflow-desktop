@@ -13,12 +13,15 @@ from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QDialog, QDia
 
 import brand_icons as BI
 import fold_panel as FP
+import forms_hole_card as HC
 import render_icons as RI
 import settings_link as SL
 import theme as T
 from actions import bind as AB
 from actions import forms as AF
 from forms import doc as D
+from forms import export as X
+from forms import holes as HO
 from forms import importer as IM
 from forms import params as PA
 from forms_canvas import ACCENT, FormsViewer, title
@@ -42,7 +45,7 @@ GROUPS = (
                            ("fillet", "Redondeo", "Toca las aristas, escribe el radio y pulsa Intro", "Shift+F", 1),
                            ("chamfer", "Chaflán", "Bisela aristas a 45°", "Shift+C", 1),
                            ("shell", "Vaciado", "Toca las caras que quedan abiertas y pulsa Intro", "", 1),
-                           ("hole", "Agujero", "Un taladro redondo donde toques", "", 1),
+                           ("hole", "Agujero", "Liso, con rosca o para la cabeza de un tornillo", "", 1),
                            ("slot", "Ranura", "De punta a punta, con los extremos redondos", "", 1))),
     ("Repetir", (("linear", "Patrón lineal", "Copias en fila o en rejilla", "", 1),
                  ("circular", "Patrón circular", "Copias alrededor de un eje", "", 1), ("mirror", "Simetría", "Al otro lado de un plano", "", 1))),
@@ -354,11 +357,14 @@ class Ui(QObject):
     def options(self) -> None:
         """Las casillas de la herramienta de ahora, con lo que hay escrito."""
         second = ("linear.count2", "linear.step2") if not self.v.opts["linear.dir2"] else ()        # solo si hay otra dirección
+        if self.v.tool == "hole" and self.v.hole["thread"]:
+            second = ("hole.d",)                              # lo pone la rosca
         opts = [o for o in OPTIONS.get(self.v.tool, ()) if o[0] not in second]
         want = [o[0] for o in opts]
         self.apply_btn.setVisible(self.v.tool in APPLY)
-        if want != list(self.opt_w) or getattr(self, "_opt_tool", None) != self.v.tool:
-            self._opt_tool = self.v.tool
+        what = HO.label(self.v.hole["thread"]) if self.v.tool == "hole" and self.v.hole["thread"] else ""
+        if want != list(self.opt_w) or getattr(self, "_opt_tool", None) != (self.v.tool, what):
+            self._opt_tool = (self.v.tool, what)
             while self.opt_lay.count():
                 w = self.opt_lay.takeAt(0).widget()
                 if w:
@@ -368,6 +374,8 @@ class Ui(QObject):
             self.opt_lay.addStretch(1)
             if self.v.tool in HINT:
                 self.opt_lay.addWidget(label(HINT[self.v.tool], "fmHint", False))
+            if what:
+                self.opt_lay.addWidget(label(what, "fmTitle", False))
             for key, text, choices, unit in opts:
                 if text:
                     self.opt_lay.addWidget(label(text, "fmHint", False))
@@ -453,6 +461,9 @@ class Ui(QObject):
         for k, _t, _f, every in TABS:
             put(self.tabs[k], tool in every)
         self.options()
+        if "hole" in (tool, getattr(self, "_was_tool", "")):      # la tarjeta del próximo agujero viene y se va con la herramienta
+            self._fill_props()
+        self._was_tool = tool
         self.empty_show()
 
     # --- lo que flota en el lienzo
@@ -800,6 +811,10 @@ class Ui(QObject):
             self.warn_lbl.setText(f"<b>{self.v.op_name(f['feature'])}</b>{more}: {f['message']}.{old}")
         elif self.v.s.error:
             self.warn_lbl.setText(self.v.s.error)
+        else:
+            say = X.turned_say((self.v.s.shown or {}).get("threads") or [])
+            self.warn_lbl.setText("\n".join(say))
+            self.warn.setVisible(bool(say))
         self._camera()
         self.empty_show()
 
@@ -866,6 +881,8 @@ class Ui(QObject):
                "slot": "width", "revolve": "angle"}.get(t)
         if t == "extrude" and f.get("through"):
             return tr("pasante")
+        if t == "hole" and f.get("thread"):
+            return HO.label(f["thread"])
         if key:
             pre, post = {"hole": ("Ø ", ""), "fillet": ("R ", ""), "revolve": ("", "°")}.get(t, ("", " mm"))
             return pre + self.worth(f.get(key)) + post
@@ -943,7 +960,10 @@ class Ui(QObject):
     def _fill_props(self) -> None:
         self._clear()
         f = self.v.feature()
-        if f is None:
+        if self.v.tool == "hole" and self.v.has_engine and (f is None or f["type"] != "hole"):
+            self.p_lay.addWidget(label("EL PRÓXIMO AGUJERO", "fmLbl"))
+            HC.fill(self, self.v.next_hole(), self.v.use_hole)
+        elif f is None:
             self._part_props()
         else:
             self.p_lay.addWidget(label(self.v.op_name(f["id"]).upper(), "fmLbl"))
@@ -1050,8 +1070,7 @@ class Ui(QObject):
         self.p_lay.addWidget(label(f"Abierta por {len(f['open'])} caras" if f.get("open") else "Hueca y cerrada"))
 
     def _f_hole(self, f: dict) -> None:
-        self._field("diameter", "Diámetro", f["diameter"])
-        self._field("depth", "Fondo", f.get("depth"), "mm", "pasante")
+        HC.fill(self, HO.of(f), lambda h, fid=f["id"]: self.v.use_hole(h, fid))
 
     def _f_slot(self, f: dict) -> None:
         self._field("width", "Ancho", f["width"])

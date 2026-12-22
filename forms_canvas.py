@@ -607,6 +607,7 @@ class FormsViewer(SceneViewer):
                      Qt.DashLine if cons else Qt.SolidLine)
             for q in s["points"]:
                 dot(self._lift(s["frame"], [q])[0], ACCENT, 3.0)
+        self._over_threads(p, cam, w, h, line)
         # aristas elegidas y lo que hay bajo el cursor
         for k in self.edges:
             line(self.shown.lines[k], ACCENT, 3.4)
@@ -625,6 +626,33 @@ class FormsViewer(SceneViewer):
         self._over_draft(p, cam, w, h, line, dot)
         for at in self.where_bad:
             dot(at, T.DANGER, 5.0)
+
+    def _over_threads(self, p, cam, w, h, line) -> None:
+        """La marca de las roscas: tres cuartos de vuelta en la boca, como en un plano, y su nombre una vez por operación. No están
+        en la geometría (las «modeladas» sí: de ellas solo se dice el nombre)."""
+        marks, said = (self.shown.result.get("threads") if self.shown else None) or [], set()
+        many = {}
+        for m in marks:
+            m["key"] = (m["feature"], m["left"] != m["want"])         # las que han quedado al revés se dicen aparte, en rojo
+            many[m["key"]] = many.get(m["key"], 0) + 1
+        for m in marks:
+            n, eye = np.array(m["n"], float), UP.T @ (cam.eye() - (cam.target if cam.ortho else 0))
+            x = np.cross(n, (1.0, 0, 0) if abs(n[0]) < 0.9 else (0, 1.0, 0))
+            x /= np.linalg.norm(x)
+            a = np.linspace(0, 1.5 * math.pi, 37)[:, None]
+            ends = [(m["from"], -n)] + ([(m["to"], n)] if m["through"] else [])
+            for z, out in ends:
+                at = np.array(m["at"]) + n * z
+                if float((eye - (0 if cam.ortho else at)) @ out) <= 0:       # de espaldas no se ve
+                    continue
+                if m["make"] == "tap":
+                    ring = at + m["major"] / 2 * (np.cos(a) * x + np.sin(a) * np.cross(n, x))
+                    line(ring, T.CHROME, 3.6)                          # se ve sobre una pieza clara y sobre una oscura
+                    line(ring, ACCENT, 1.6)
+                if m["key"] not in said:
+                    said.add(m["key"])
+                    k, bad = many[m["key"]], m["key"][1]
+                    self._tag(p, cam, w, h, at, (f"{k} × " if k > 1 else "") + m["label"] + (" al revés" if bad else ""), T.DANGER if bad else None)
 
     def _over_push(self, p, cam, w, h, line, fill) -> None:
         d, pu = self._push.d, self._pull

@@ -118,6 +118,34 @@ def read_3mf(path: str) -> tuple[np.ndarray, np.ndarray]:
     return pos, np.array([[int(t.get(k)) for k in ("v1", "v2", "v3")] for t in root.iter(q + "triangle")], np.int64)
 
 
+# ---------------------------------------------------------------------------------------------- roscas
+def threads_say(marks: list[dict], kind: str = "") -> list[str]:
+    """Qué roscas viajan en el archivo y cuáles no, para decirlo siempre que haya alguna."""
+    def names(ms):
+        n = {}
+        for m in ms:
+            n[m["label"]] = n.get(m["label"], 0) + 1
+        return ", ".join(f"{k} de {lb}" if k > 1 else lb for lb, k in n.items())
+    out = []
+    tap, model = ([m for m in marks if m["make"] == k] for k in ("tap", "model"))
+    if tap:
+        out.append(f"Roscas para el taller ({names(tap)}): NO van en la geometría, solo el agujero de su broca. Dile al taller qué rosca lleva cada uno."
+                   + (" Si es para imprimir en 3D, cámbialas a «Modelada»." if kind in ("STL", "3MF") else ""))
+    if model:
+        out.append(f"Roscas modeladas ({names(model)}): la hélice va en la geometría.")
+    return out + turned_say(marks)
+
+
+def turned_say(marks: list[dict]) -> list[str]:
+    """Las roscas modeladas que un reflejo de la pieza entera ha dado la vuelta: se dice siempre, no solo al exportar."""
+    wrong = [m for m in marks if m["left"] != m["want"]]
+    if not wrong:
+        return []
+    names = ", ".join(sorted({m["label"] for m in wrong}))
+    return [f"¡Ojo! Al reflejar la pieza entera, {len(wrong)} {'rosca modelada ha' if len(wrong) == 1 else 'roscas modeladas han'} quedado al revés ({names}): "
+            "su tornillo no entra. Refleja solo la operación del agujero y saldrá con su mano."]
+
+
 # ---------------------------------------------------------------------------------------------- exportar
 def export(engine, doc: dict, path: str, deflection: float = 0.02, angle: float = 8.0, progress=None,
            common: dict | None = None, files: str | None = None) -> dict:
@@ -133,7 +161,7 @@ def export(engine, doc: dict, path: str, deflection: float = 0.02, angle: float 
     if not r["body"]["valid"]:
         raise ExportError("El sólido no es válido: no se exporta")
     want = r["body"]["volume"]
-    rep = {"format": kind, "path": path, "volume": want, "solids": r["body"]["solids"],
+    rep = {"format": kind, "path": path, "volume": want, "solids": r["body"]["solids"], "threads": threads_say(r.get("threads") or [], kind),
            "warnings": [f"{f['feature']}: {f['message']}" for f in r["failed"]]}
     part = path + ".part"
     try:

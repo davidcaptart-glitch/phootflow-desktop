@@ -304,14 +304,15 @@ def draw_path(doc: dict, face, points: list, bends: list, closed: bool) -> str:
     return _on_face(doc, face, sk)
 
 
-def drill(doc: dict, face, c, diameter, depth=None) -> str:
-    """Un taladro en un punto de una cara. `depth` None = pasante."""
+def drill(doc: dict, face, c, diameter, depth=None, thread=None, head=None) -> str:
+    """Un taladro en un punto de una cara. `depth` None = pasante; rosca y cabeza, las de `forms.holes`."""
     if not D.has_body(doc) or isinstance(face, str):
         raise GestureError("El agujero va en una cara plana de la pieza")
     sk = M.new_sketch()
     o = M.add_point(sk, *c)
     M.add_constraint(sk, "fixed", [o])
-    return D.add(doc, "hole", sketch=_on_face(doc, face, sk), diameter=diameter, depth=depth)
+    return D.add(doc, "hole", sketch=_on_face(doc, face, sk), diameter=diameter, depth=depth,
+                 **{k: copy.deepcopy(v) for k, v in (("thread", thread), ("head", head)) if v})
 
 
 def groove(doc: dict, face, a, b, width, depth=None) -> str:

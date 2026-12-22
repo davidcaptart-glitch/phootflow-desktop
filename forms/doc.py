@@ -25,7 +25,8 @@ Se guarda la **receta**; el sólido se rehace. Un número puede ser un número o
 - `sketch`: croquis de `sketch2d` en un plano `XY`/`XZ`/`YZ` (con `offset`) o apoyado en una cara ({"face": referencia}).
 - `extrude`: `op` new/add/cut, `distance` (con signo: hacia donde mira el plano, o al revés), `through` (cortar todo).
   `pick` = entidades de los contornos elegidos (sin él, todos).
-- `hole`: un taladro en cada círculo o punto suelto del croquis (`centers` = los elegidos), hacia dentro de la cara.
+- `hole`: un taladro en cada círculo o punto suelto del croquis (`centers` = los elegidos), hacia dentro de la cara, con
+  rosca (`thread`) y cabeza de tornillo (`head`) si se piden (`forms.holes`).
 - `revolve`: contornos girados `angle` grados (360 sin decirlo) alrededor de `axis`: una línea del croquis, o «X»/«Y» de
   su plano; `op` y `pick` como en `extrude`. `slot`: ranura de `width` y `depth` a lo largo de las líneas o arcos del
   croquis (`lines` = los elegidos), con las puntas redondas.
@@ -60,6 +61,7 @@ from sketch2d import geom as GE
 from sketch2d import model as SK
 from sketch2d import profile as PR
 
+from . import holes as HO
 from . import params as PA
 from . import solve as SO
 
@@ -508,11 +510,7 @@ def plan(part: dict, upto: str | None = None, common: dict | None = None, files:
                 elif s["type"] != "hole":
                     _more(s, f, vals, solved, kinds, failed)
                 else:
-                    s["diameter"] = PA.number(f["diameter"], vals)
-                    s["depth"] = None if f.get("depth") is None else PA.number(f["depth"], vals)
-                    s["centers"] = f.get("centers")
-                    if s["diameter"] <= 0 or (s["depth"] is not None and s["depth"] <= 0):
-                        raise ValueError("El agujero necesita un diámetro y una profundidad mayores que cero")
+                    s.update(HO.resolve(f, vals), centers=f.get("centers"))
             elif s["type"] == "fillet":
                 s["radius"], s["edges"] = PA.number(f["radius"], vals), f.get("edges") or []
                 if s["radius"] <= 0:

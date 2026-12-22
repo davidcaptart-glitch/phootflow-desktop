@@ -1,0 +1,139 @@
+"""La tarjeta del agujero de FORMS, en el panel de la derecha: liso o con rosca, su medida, cómo se hace y la cabeza del tornillo.
+
+La misma para el agujero elegido en el árbol y para el próximo que se va a poner (con la herramienta en la mano). `fill` la pinta
+en el panel y cada cambio llama a `use(agujero)` con el agujero entero (`forms.holes`): un cambio = un paso de Ctrl+Z.
+"""
+from __future__ import annotations
+
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QButtonGroup, QComboBox, QFrame, QHBoxLayout, QLineEdit, QPushButton
+
+import settings_link as SL
+from forms import holes as H
+from forms import threads as TH
+
+tr = SL.tr
+
+HANDS = (("right", "Derecha (la normal)"), ("left", "Izquierda"))
+HEADS = (("", "Sin hueco para la cabeza"), ("bore", "Cajeado"), ("sink", "Avellanado"))
+
+
+def _seg(ui, items, now, done, name: str) -> None:
+    f = QFrame()
+    f.setObjectName("fmSeg")
+    f.setAccessibleName(tr(name))
+    lay = QHBoxLayout(f)
+    lay.setContentsMargins(3, 3, 3, 3)
+    lay.setSpacing(3)
+    g = QButtonGroup(f)
+    for k, t, tip in items:
+        b = QPushButton(tr(t))
+        b.setCheckable(True)
+        b.setChecked(k == now)
+        b.setCursor(Qt.PointingHandCursor)
+        b.setToolTip(tr(tip))
+        b.clicked.connect(lambda _=0, k=k: k != now and done(k))
+        g.addButton(b)
+        lay.addWidget(b, 1)
+        ui.card[f"{name}:{k}"] = b
+    ui.p_lay.addWidget(f)
+
+
+def _combo(ui, text: str, items, now, done, tip: str = "") -> None:
+    c = QComboBox()
+    for k, t in items:
+        c.addItem(tr(t), k)
+    c.setCurrentIndex(max(0, c.findData(now)))
+    c.setToolTip(tr(tip))
+    c.activated.connect(lambda _i: c.currentData() != now and done(c.currentData()))
+    ui.card[text] = c
+    ui._row(text, c)
+
+
+def _field(ui, text: str, value, done, empty: str = "", tip: str = "") -> None:
+    from forms_panels import written
+    e = QLineEdit(written(value))
+    e.setPlaceholderText(tr(empty or "mm"))
+    e.setToolTip(tr(tip or "Un número o una cuenta con tus parámetros"))
+    was = e.text()
+
+    def go():
+        t = e.text().strip()
+        if t == was:
+            return
+        if not t and empty:
+            return done(None)
+        try:
+            v = ui.v.read(t)
+        except ValueError as x:
+            ui.say(str(x))
+            e.setText(was)
+            return
+        done(v)
+    e.editingFinished.connect(go)
+    ui.card[text] = ui.fields[text] = e
+    ui._row(text, e)
+
+
+def pitch_name(rows: list, r: dict) -> str:
+    text = H.num(r["pitch"]) + " mm"
+    if len(rows) == 1:
+        return text
+    return text + (" · normal" if r is rows[0] else " · fino" if r["kind"] == "MF" else "")
+
+
+def fill(ui, h: dict, use) -> None:
+    from forms_panels import label
+    ui.card = {}
+
+    def hint(text: str) -> None:
+        ui.p_lay.addWidget(label(text))
+
+    def part(key: str, **more) -> None:
+        use({**h, key: {**h[key], **more}})
+    t, hd = h["thread"], h["head"]
+    _seg(ui, (("", "Liso", "Un taladro sin rosca"), ("thread", "Con rosca", "Para atornillar en la pieza")), "thread" if t else "",
+         lambda k: use(H.with_thread(h, "M", "M6") if k else H.without_thread(h)), "Agujero")
+    if t:
+        kind = "M" if t["kind"] == "MF" else t["kind"]
+        _combo(ui, "Rosca", [(k, TH.KINDS[k]) for k in H.SHOWN], kind,
+               lambda k: use(H.with_thread(h, k, {"M": "M6", "G": "G 1/4", "UNC": "1/4", "UNF": "1/4", "Tr": "Tr 12"}[k])))
+        _combo(ui, "Medida", [(s, s.replace(".", ",")) for s in TH.sizes(kind)], t["size"], lambda s: use(H.with_thread(h, kind, s)))
+        rows = H.pitches(kind, t["size"])
+        now = next(i for i, r in enumerate(rows) if r["kind"] == t["kind"] and abs(r["pitch"] - H.row(t)["pitch"]) < 1e-9)
+        if len(rows) > 1:
+            _combo(ui, "Paso", [(i, pitch_name(rows, r)) for i, r in enumerate(rows)], now,
+                   lambda i: use(H.with_thread(h, rows[i]["kind"], t["size"], rows[i]["pitch"])))
+        else:
+            ui._row("Paso", label(pitch_name(rows, rows[0])))
+        _combo(ui, "Mano", HANDS, t.get("hand", "right"), lambda k: part("thread", hand=k))
+        _seg(ui, (("tap", "Para el taller", "El agujero de la broca, y la rosca apuntada: rápido"),
+                  ("model", "Modelada", "La hélice de verdad, para imprimir en 3D")), t.get("make", "tap"), lambda k: part("thread", make=k), "Hecha")
+        r = H.row(t)
+        if t.get("make", "tap") == "tap":
+            ui._row("Broca", label(f"Ø {H.num(r['drill'])} mm"))
+            hint("La rosca queda apuntada, no dibujada: la hace el taller con su macho.")
+        else:
+            _field(ui, "Holgura", t.get("gap") or 0, lambda v: part("thread", gap=v), tip="Lo que se ensancha el diámetro para que el tornillo entre")
+            hint("La hélice va en la pieza. La holgura depende de tu impresora: haz antes una prueba pequeña.")
+        _field(ui, "Fondo de rosca", t.get("depth"), lambda v: part("thread", depth=v), "todo el agujero")
+        _field(ui, "Fondo de broca", h["depth"], lambda v: use({**h, "depth": v}), "pasante")
+    else:
+        _field(ui, "Diámetro", h["diameter"], lambda v: use({**h, "diameter": v}))
+        _field(ui, "Fondo", h["depth"], lambda v: use({**h, "depth": v}), "pasante")
+    _combo(ui, "Cabeza", HEADS, hd["type"] if hd else "", lambda k: use(H.with_head(h, k)),
+           "El hueco para que la cabeza del tornillo no sobresalga")
+    if hd:
+        screws = [(k, k) for k in TH.SCREWS]
+        if hd.get("screw") not in TH.SCREWS:
+            screws.insert(0, (hd.get("screw"), "—"))
+        _combo(ui, "Tornillo", screws, hd.get("screw"), lambda k: use(H.with_head(h, hd["type"], k)))
+        _field(ui, "Ancho", hd["d"], lambda v: part("head", d=v))
+        if hd["type"] == "bore":
+            _field(ui, "Hondo", hd["h"], lambda v: part("head", h=v))
+        else:
+            _field(ui, "Ángulo", hd["angle"], lambda v: part("head", angle=v))
+        hint("Medidas orientativas: compruébalas con tu tornillo y cámbialas si hace falta." if hd.get("screw") else
+             "No tengo la cabeza de este tornillo: mídela y escribe su ancho.")
+    for x in H.hints(h):
+        hint(x)

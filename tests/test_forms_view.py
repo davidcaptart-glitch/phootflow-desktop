@@ -271,6 +271,51 @@ class Ventana(unittest.TestCase):
         self.assertFalse(w.type_value(w.sel, "count", "nada / 2"))    # una cuenta que no vale no cambia nada
         self.assertIn("nada", self.said[-1])
 
+    def test_the_hole_card(self):
+        w = self.w
+        w.set_tool("rect")
+        self.click((0, 0, 0))
+        self.type("60x40")
+        w.set_tool("push")
+        self.click((30, 20, 0))
+        self.type("12")
+        w.ui.fit()
+        w.set_tool("hole")
+        w.ui.card["Agujero:thread"].click()                      # la tarjeta es la del próximo agujero
+        self.assertEqual((w.hole["thread"]["size"], w.opts["hole.d"], w.part["features"][-1]["type"]), ("M6", "5", "extrude"))
+        self.click((15, 20, 12))
+        self.idle()
+        full = 60 * 40 * 12
+        self.assertAlmostEqual(self.vol, full - math.pi * 6.25 * 12, delta=1e-3)
+        fid = w.sel
+        self.assertEqual((w.ui.note(w.feature()), w.s.shown["threads"][0]["through"]), ("M6", True))
+        self.v.grab()                                            # la marca de rosca se pinta
+        w.ui.card["Hecha:model"].click()                         # y ahora la del que se acaba de poner
+        self.idle()
+        self.assertEqual((w.s.failed, w.feature()["thread"]["make"]), ([], "model"))
+        self.assertLess(self.vol, full - math.pi * 6.25 * 12)
+        said = []
+        w._info = said.append
+        with tempfile.TemporaryDirectory() as d:
+            w.export(os.path.join(d, "a.stl"))
+            self.idle()
+        self.assertIn("va en la geometría", said[0])
+        w.undo()
+        self.idle()
+        self.assertEqual((w.sel, w.feature()["thread"]["make"]), (fid, "tap"))
+        c = w.ui.card["Cabeza"]
+        c.setCurrentIndex(c.findData("bore"))
+        c.activated.emit(c.currentIndex())
+        self.idle()
+        self.assertEqual((w.s.failed, w.feature()["head"]["screw"]), ([], "M6"))
+        w.ui.card["Ancho"].setText("12")
+        w.ui.card["Ancho"].editingFinished.emit()
+        self.idle()
+        self.assertEqual(w.feature()["head"]["d"], 12)
+        w.set_tool("select")
+        w.select("")
+        self.assertNotIn("Fondo de rosca", w.ui.fields)          # sin la herramienta, vuelven las propiedades de la pieza
+
     def test_a_failure_is_shown_and_deleting_warns(self):
         self.plate()
         w = self.w
