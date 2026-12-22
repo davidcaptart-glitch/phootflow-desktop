@@ -12,7 +12,7 @@ import os
 import flow_ai_core as C
 from flow_ai_core import ToolError  # noqa: F401 — lo usan las pruebas
 
-_INTERNAL = ("select", "pages_changed")
+_INTERNAL = ("select", "pages_changed", "made")
 
 
 def view_ctx(view) -> C.Ctx:
@@ -20,7 +20,8 @@ def view_ctx(view) -> C.Ctx:
     import graphics_engine as G
     up = os.path.join(G.designs_dir(view.cfg_dir), "subidos")
     return C.Ctx(cfg_dir=view.cfg_dir, cache=view.cache, uploads_dir=up if os.path.isdir(up) else "",
-                 selection=list(getattr(view.canvas, "sel", []) or []), page=int(view.page or 0))
+                 selection=list(getattr(view.canvas, "sel", []) or []), page=int(view.page or 0),
+                 path=getattr(view, "path", "") or "")
 
 
 def _label(tool: str) -> str:
@@ -36,6 +37,8 @@ def run(view, tool: str, **params) -> dict:
     doc = view.doc
     if not doc:
         raise ToolError("No hay ningún documento de Flow abierto: crea uno con flow.doc.new.")
+    if tool == "flow.signage.campaign" and view.hist and view.hist.dirty():
+        view.save_now()                                     # el origen, como se ve: las medidas lo comparan
     ctx = view_ctx(view)
     try:
         out = C.apply(tool, doc, ctx, **params)
@@ -45,6 +48,10 @@ def run(view, tool: str, **params) -> dict:
         raise
     if tool in C.READ:
         return out
+    if out.get("made"):                                     # documentos nuevos (medidas de una campaña)
+        import flow_store as FS
+        for d, path in out["made"]:
+            FS.save(view.cfg_dir, d, path)
     page = int(out.get("page", view.page) or 0)
     pages = out.get("pages_changed") or tool in C.PAGES_CHANGE
     view.page = max(0, min(page, len(doc["pages"]) - 1))
@@ -55,6 +62,13 @@ def run(view, tool: str, **params) -> dict:
     view.canvas.sel = [i for i in (out.get("select") or []) if i]
     view.canvas.update()
     view.refresh_props()
+    if out.get("made"):
+        view.save_now()
+        try:
+            import flow_panels_ui as FPU
+            FPU.refresh_campaign(view)
+        except Exception:  # noqa: BLE001
+            pass
     return {k: v for k, v in out.items() if k not in _INTERNAL}
 
 

@@ -28,8 +28,10 @@ SEV = {"error": "error", "warning": "warn", "info": "info"}
 
 @dataclass
 class Ctx(GC.Ctx):
-    """El de Graphics y la página activa (`page`, la de la ventana; en segundo plano, la última tocada)."""
+    """El de Graphics, la página activa (`page`, la de la ventana; en segundo plano, la última tocada) y dónde se
+    guarda el documento (`path`: las medidas de una campaña apuntan a su origen)."""
     page: int = 0
+    path: str = ""
 
 
 # ------------------------------------------------------------------ páginas como diseños de Graphics
@@ -335,6 +337,15 @@ def issues(doc: dict, ctx: Ctx, page: int = -1) -> list[dict]:
         pass
     except Exception as ex:  # noqa: BLE001
         out.append(GC._issue("preflight", "info", f"No se pudo hacer la comprobación de imprenta: {type(ex).__name__}"))
+    if (doc.get("production") or {}).get("campaign"):
+        try:
+            import flow_campaign as FC
+            st = FC.state(work)
+            if st.get("kind") in ("outdated", "missing"):
+                out.append(GC._issue("campaign_" + st["kind"], "warn" if st["kind"] == "outdated" else "info",
+                                     FC.message(st)))
+        except Exception:  # noqa: BLE001
+            pass
     if brand or doc.get("brand"):
         try:
             from brand_core import check as BC
@@ -845,8 +856,101 @@ def merge(doc, ctx: Ctx, data: str, pages: str = "", cols: int = 1, rows: int = 
     return {"document": out, "records": len(recs), "pages": len(out["pages"]), "warnings": warns}
 
 
+# ------------------------------------------------------------------ cartelería y gran formato
+def signage_products(doc, ctx: Ctx) -> dict:
+    """Los productos de cartelería y gran formato: medida, sangrado, zona segura, si la medida es orientativa (se
+    puede cambiar al crear) y la escala a la que se diseña (1:10 en gran formato)."""
+    import production as PR
+    return {"groups": {g: [{"name": r["name"], "width_mm": r["w_mm"], "height_mm": r["h_mm"],
+                            "bleed_mm": r["bleed_mm"], "safe_mm": r["safe_mm"],
+                            "orientative": r["orientative"], "scale": r["scale"]}
+                           for r in PR.sign_products(g)] for g in PR.SIGN_GROUPS},
+            "note": "Las cifras de sangrado y zona segura son de partida: manda la especificación de tu taller."}
+
+
+def _reading(doc: dict, view_m: float) -> dict:
+    import production as PR
+    sc = float((doc.get("production") or {}).get("scale", 1.0) or 1.0)
+    letter = PR.distance_letter_mm(view_m)
+    size = PR.mm_to_px(doc, letter / PR.CAP_HEIGHT / sc)
+    return {"view_m": view_m, "photo_ppi": round(PR.distance_ppi(view_m)), "cap_height_mm": round(letter, 1),
+            "min_text_size": out_len(doc, size), "unit": doc.get("unit", "px"), "scale": sc,
+            "why": "ppp por la agudeza visual (1 minuto de arco) y mayúsculas por la regla de rotulación (2,5 cm por "
+                   "cada 10 m aprox.); son cifras orientativas: manda tu taller."}
+
+
+def signage_reading(doc, ctx: Ctx, view_m=None) -> dict:
+    """Qué pide la distancia de lectura (la del documento o `view_m`): ppp de las fotos a tamaño real, alto de las
+    mayúsculas y el tamaño de letra mínimo en la unidad del documento (con su escala)."""
+    doc = _need(doc)
+    vm = float(view_m if view_m is not None else (doc.get("production") or {}).get("view_m") or 0)
+    if vm <= 0:
+        raise ToolError("El documento no dice a qué distancia se mira: da view_m (o ponla con flow.signage.view).")
+    return _reading(doc, vm)
+
+
+def signage_view(doc, ctx: Ctx, view_m: float) -> dict:
+    """La distancia de lectura del documento: desde ahí avisa flow.doc.check de fotos y letras que no se ven."""
+    import production as PR
+    doc = _need(doc)
+    if not 0.2 <= float(view_m) <= 500:
+        raise ToolError("view_m: de 0,2 a 500 metros.")
+    PR.spec(doc)["view_m"] = float(view_m)
+    return dict(_reading(doc, float(view_m)), page=ctx.page, select=[])
+
+
+def _sizes(sizes: str) -> list[tuple]:
+    import production as PR
+    out = []
+    for part in [x.strip() for x in (sizes or "").split("|") if x.strip()]:
+        name, _, wh = part.partition("@")
+        name = name.strip()
+        try:
+            PR.product(name)
+        except KeyError:
+            raise ToolError(f"No hay producto «{name}» (flow.signage.products).") from None
+        w = h = None
+        if wh.strip():
+            try:
+                w, h = (float(v.replace(",", ".")) for v in wh.lower().replace("x", "×").split("×"))
+            except ValueError:
+                raise ToolError(f"«{wh.strip()}»: la medida va como 400×100 (mm).") from None
+            if name not in PR.ORIENTATIVE:
+                raise ToolError(f"«{name}» es una medida de norma: no se cambia (las orientativas sí).")
+        out.append((name, w, h))
+    if not out:
+        raise ToolError("Da al menos un producto: «Póster A3 | Lona PVC 300×100@400×100».")
+    if len(out) > 12:
+        raise ToolError("Como mucho 12 medidas de una vez.")
+    return out
+
+
+def signage_campaign(doc, ctx: Ctx, sizes: str) -> dict:
+    """La misma pieza en otras medidas: un documento nuevo por producto (separados por «|»; «producto@400×100»
+    para una medida propia en las orientativas), con el diseño recolocado a su proporción. El original apunta sus
+    medidas y cada medida recuerda su origen: si el original cambia, flow.doc.check lo avisa en la medida (nunca
+    se rehace sola). Los documentos nuevos van en `made`; quien llama los guarda."""
+    import flow_campaign as FC
+    import flow_store as FS
+    doc = _need(doc)
+    want = _sizes(sizes)
+    made = []
+    for name, w, h in want:
+        d = FC.make_size(doc, name, w, h, ctx.path)
+        FM.normalize(d)
+        path = FS.doc_path(ctx.cfg_dir, d["id"]) if ctx.cfg_dir else ""
+        FC.note_size(doc, d, path)
+        made.append((d, path))
+    import production as PR
+    info = [{"id": d["id"], "name": d["name"], "product": PR.spec(d).get("product", ""),
+             "size_mm": [round(v, 1) for v in PR.trim_mm(d, 0)], "scale": PR.spec(d).get("scale", 1.0)}
+            for d, _p in made]
+    return {"page": ctx.page, "select": [], "documents": info, "made": made}
+
+
 # ------------------------------------------------------------------ registro
-READ = {"flow.doc.read": read, "flow.doc.check": check, "flow.templates.list": templates}
+READ = {"flow.doc.read": read, "flow.doc.check": check, "flow.templates.list": templates,
+        "flow.signage.products": signage_products, "flow.signage.reading": signage_reading}
 ELEMENT_TOOLS = ("el.set_box", "el.set_color", "el.set_font", "el.style_text", "el.clear_text_styles",
                  "el.set_text", "el.set_align", "el.set_opacity", "el.set_rotation", "el.set_order", "el.set_crop",
                  "el.align", "el.distribute", "el.group", "el.ungroup",
@@ -858,6 +962,7 @@ CHANGE = {"flow.el.to_bleed": to_bleed, "flow.text.continue": continue_story,
           "flow.text.add": add_text, "flow.text.article": add_article, "flow.text.style": text_style,
           "flow.text.style_set": style_set, "flow.toc.add": add_toc, "flow.toc.update": update_toc,
           "flow.table.add": add_table, "flow.brand.apply": apply_brand,
+          "flow.signage.view": signage_view, "flow.signage.campaign": signage_campaign,
           **{"flow." + t: _delegate("graphics." + t) for t in ELEMENT_TOOLS}}
 TOOLS = {**READ, **CHANGE}
 # dan un documento nuevo ({"document": …}): no cambian el abierto; la ventana lo abre (y lo guarda)

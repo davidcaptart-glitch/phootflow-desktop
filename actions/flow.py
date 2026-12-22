@@ -267,6 +267,24 @@ AI_ACTIONS = [
            "cols": {"type": "int", "min": 1, "max": 10, "default": 1},
            "rows": {"type": "int", "min": 1, "max": 20, "default": 1}, "name": {"type": "str", "max_len": 120}},
           {"document": "el documento nuevo", "records": "registros", "warnings": "avisos"}),
+    # cartelería y gran formato (punto 3)
+    _read("signage.products", "Productos de cartelería", "Carteles, lonas, roll-ups, vinilos y demás: medida, "
+          "sangrado, zona segura, si la medida es orientativa y la escala de diseño. Se crean con flow.doc.new "
+          "product (y width/height en mm si es orientativa).", {},
+          {"groups": "{grupo: [{name, width_mm, height_mm, bleed_mm, safe_mm, orientative, scale}]}"}),
+    _read("signage.reading", "Qué pide la distancia de lectura", "Para la distancia del documento (o view_m): ppp "
+          "de las fotos a tamaño real, alto de las mayúsculas y tamaño de letra mínimo en la unidad del documento.",
+          {"view_m": {"type": "number", "min": 0.2, "max": 500}},
+          {"photo_ppi": "ppp", "cap_height_mm": "mm", "min_text_size": "en la unidad del documento"}),
+    _edit("signage.view", "Distancia de lectura", "A qué distancia se mira la pieza: flow.doc.check avisa desde "
+          "ahí de fotos y letras que no se ven bien.",
+          {"view_m": {"type": "number", "required": True, "min": 0.2, "max": 500, "help": "metros"}},
+          {"photo_ppi": "ppp", "min_text_size": "en la unidad del documento"}),
+    _edit("signage.campaign", "Campaña en varias medidas", "La misma pieza en otros productos («Póster A3 | Lona "
+          "PVC 300×100@400×100»: medida propia solo en las orientativas): un documento nuevo por medida, el diseño "
+          "recolocado. El original apunta sus medidas; si cambia, se avisa en cada medida (nunca se rehace sola).",
+          {"sizes": {"type": "str", "required": True, "max_len": 2000}},
+          {"documents": "[{id, name, product, size_mm, scale}]"}),
     *[_from_graphics(t) for t in _ELEMENT_TOOLS],
 ]
 

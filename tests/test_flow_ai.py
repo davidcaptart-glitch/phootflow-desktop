@@ -345,6 +345,58 @@ class CreateTest(Base):
             C.NEW["flow.data.merge"](d, self.ctx, data="Nombre;Foto\nTaza;" + names[0])   # falta Precio
 
 
+class SignageTest(Base):
+    def test_products_and_reading(self):
+        out = self.call(None, "flow.signage.products")
+        rows = [r for g in out["groups"].values() for r in g]
+        lona = next(r for r in rows if r["name"] == "Lona PVC 300×100")
+        self.assertTrue(lona["orientative"])
+        self.assertEqual(lona["scale"], 10.0)
+        d = FTP.create("cartel_evento")
+        r = self.call(d, "flow.signage.reading")
+        self.assertEqual(r["view_m"], 1.5)
+        self.assertEqual(r["photo_ppi"], round(PR.distance_ppi(1.5)))
+        far = self.call(d, "flow.signage.reading", view_m=6)
+        self.assertGreater(far["min_text_size"], r["min_text_size"])
+
+    def test_view_distance_and_text_fix(self):
+        d = PR.new_print_document("Póster 50×70", name="Lejos")
+        t = FM.add_text(d, 0, "LETRA PEQUEÑA", "body")
+        t.update(x=G.mm_to_px(40), y=G.mm_to_px(300), w=G.mm_to_px(400), size=G.mm_to_px(8), color="#05070F")
+        before = rules(self.call(d, "flow.doc.check"))
+        self.assertNotIn("view_text", before)                         # sin distancia no se sabe
+        out = self.call(d, "flow.signage.view", view_m=8)
+        self.assertEqual(d["production"]["view_m"], 8.0)
+        fix = next(x["fix"] for x in self.call(d, "flow.doc.check")["issues"] if x["rule"] == "view_text")
+        self.assertEqual(fix["tool"], "flow.el.set_font")
+        self.assertGreaterEqual(fix["params"]["size"], out["min_text_size"])
+        self.call(d, fix["tool"], **fix["params"])
+        self.assertNotIn("view_text", rules(self.call(d, "flow.doc.check")))
+        with self.assertRaises(C.ToolError):
+            self.call(d, "flow.signage.view", view_m=0)
+
+    def test_campaign(self):
+        import flow_store as FS
+        d = FTP.create("cartel_evento")
+        FM.normalize(d)
+        path = FS.doc_path(self.cfg, d["id"])
+        FS.save(self.cfg, d, path)
+        ctx = C.Ctx(cfg_dir=self.cfg, path=path)
+        with self.assertRaises(C.ToolError):
+            C.apply("flow.signage.campaign", d, ctx, sizes="Póster A3@100×100")       # de norma
+        with self.assertRaises(C.ToolError):
+            C.apply("flow.signage.campaign", d, ctx, sizes="No existe")
+        out = C.apply("flow.signage.campaign", d, ctx, sizes="Póster A3 | Lona PVC 300×100@400×100")
+        self.assertEqual([x["product"] for x in out["documents"]], ["Póster A3", "Lona PVC 300×100"])
+        self.assertEqual(out["documents"][1]["size_mm"], [400.0, 100.0])
+        self.assertEqual(len(d["production"]["campaign_sizes"]), 2)
+        a3, lona = (x for x, _p in out["made"])
+        self.assertNotIn("campaign_outdated", rules(C.apply("flow.doc.check", a3, ctx)))
+        d["pages"][0]["elements"][2]["text"] = "OTRO NOMBRE"
+        FS.save(self.cfg, d, path)
+        self.assertIn("campaign_outdated", rules(C.apply("flow.doc.check", a3, ctx)))
+
+
 class WindowTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -389,6 +441,18 @@ class WindowTest(unittest.TestCase):
         out = flow_ai.handlers(v)["flow.data.merge"](data="Nombre\nUno\nDos")
         self.assertEqual(out["records"], 2)
         self.assertNotEqual(v.doc["id"], first)
+
+    def test_campaign_saves_the_sizes(self):
+        import flow_ai
+        import flow_store as FS
+        v = self.v
+        flow_ai.handlers(v)["flow.doc.new"](template="cartel_evento", brand=False)
+        out = flow_ai.run(v, "flow.signage.campaign", sizes="Póster A3")
+        self.assertNotIn("made", out)
+        new = FS.doc_path(v.cfg_dir, out["documents"][0]["id"])
+        self.assertTrue(os.path.exists(new))
+        self.assertEqual(FS.read(new)["production"]["campaign"]["source_path"], v.path)
+        self.assertEqual(len(v.doc["production"]["campaign_sizes"]), 1)
 
     def test_read_needs_no_undo(self):
         import flow_ai
