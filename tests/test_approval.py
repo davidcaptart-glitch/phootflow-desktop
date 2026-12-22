@@ -3,7 +3,7 @@ import os
 import time
 import unittest
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+import tests._qt_env  # noqa: E402,F401  (offscreen, fuentes y la salida ordenada de Qt)
 
 
 def view(**k):

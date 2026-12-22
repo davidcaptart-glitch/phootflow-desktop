@@ -25,21 +25,28 @@ def app():
     return QApplication.instance() or QApplication([])
 
 
-def _clear_clipboard() -> None:
-    """Al salir, el portapapeles vacío. Un QMimeData creado desde Python que una prueba deja en el portapapeles (copiar
-    en Graphics o en VECTOR, pegar SVG) lo destruye la plataforma `offscreen` cuando Qt ya está cerrándose, y el
-    proceso acaba con un acceso indebido (0xC0000005) aunque las pruebas hayan pasado: así salía test_vector_paste, y
-    con la batería en un solo proceso (el build) bastaría con que lo hiciera una. Con la plataforma de Windows no pasa:
-    no afecta al programa. Se registra después de importar PySide6, para que corra antes que su salida (que destruye
-    la QApplication): `atexit` va en orden inverso."""
+def _tidy_exit() -> None:
+    """Al salir, Qt en orden: el portapapeles vacío y las ventanas que las pruebas dejan vivas, destruidas mientras la
+    QApplication sigue viva. Sin esto el proceso acaba mal aunque las pruebas hayan pasado: un QMimeData creado desde
+    Python en el portapapeles (copiar en Graphics o en VECTOR, pegar SVG) lo destruye la plataforma `offscreen` con Qt
+    ya cerrándose (0xC0000005, test_vector_paste), y los widgets sueltos que siguen vivos se destruyen después de la
+    QApplication (abort, código 3 o 0xC0000409 a veces: test_approval). Con la batería en un solo proceso (el build)
+    basta con que lo haga una prueba. Se registra después de importar PySide6, para correr antes que su salida (que
+    destruye la QApplication): `atexit` va en orden inverso. Un hilo que siga en marcha al destruir su ventana sigue
+    saliendo («QThread: Destroyed while thread is still running»): eso es del programa, no se tapa aquí."""
     try:
+        from PySide6.QtCore import QCoreApplication, QEvent
         from PySide6.QtWidgets import QApplication
         qa = QApplication.instance()
-        if qa is not None:
-            qa.clipboard().clear()
+        if qa is None:
+            return
+        qa.clipboard().clear()
+        for w in qa.topLevelWidgets():
+            w.deleteLater()            # sin close(): un closeEvent podría abrir un diálogo y dejar la salida esperando
+        QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
     except Exception:  # noqa: BLE001
         pass
 
 
 import PySide6.QtWidgets  # noqa: E402,F401
-atexit.register(_clear_clipboard)
+atexit.register(_tidy_exit)
