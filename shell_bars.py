@@ -313,7 +313,7 @@ class SessionTabs(QFrame):
         self.right = QHBoxLayout()
         self.right.setSpacing(6)
         h.addLayout(self.right)
-        lbl = QLabel("VISTA")
+        lbl = self.view_lbl = QLabel("VISTA")
         lbl.setObjectName("viewLbl")
         h.addWidget(lbl)
         seg = QFrame()
@@ -441,8 +441,18 @@ class SessionTabs(QFrame):
             if old is not None:
                 old.hide()
                 old.deleteLater()
+        self.view_lbl.setVisible(w is None)      # sitio para el aviso: el rótulo cede, los botones no
         if w is not None:
             self._notice_box.addWidget(w)
+            texts = w.findChildren(ElidedLabel)
+            for t in texts:                      # el aviso se lee entero; antes se acortan los nombres de las pestañas
+                t.LEAST = 10_000
+                t.updateGeometry()
+            self.layout().activate()
+            if self.layout().minimumSize().width() > self.width():
+                for t in texts:
+                    t.LEAST = ElidedLabel.LEAST
+                    t.updateGeometry()
 
     def set_title(self, key: str, title: str) -> None:
         t = self.tabs.get(key)

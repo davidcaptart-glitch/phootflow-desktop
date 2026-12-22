@@ -225,6 +225,17 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   QSettings, y la cambia después). `shell_welcome` (sin Qt: opciones, recientes, perfiles), `shell_welcome_ui` (las
   tres vistas) y `shell_welcome_host` (enganche); «Bienvenida» en ⚙ › Pantalla al abrir. Pruebas en
   `tests/test_shell_welcome.py`.
+- `ai_order.py` (sin Qt) + `ai_order_ui.py` + `ai_order_host.py` — **encargo a la IA** desde la bienvenida C (D-251…D-253,
+  láminas IAChat1–5). `ai_order` = el contrato con el motor (`ai_system`): `OrderState` inmutable (fases `PHASES`, preguntas,
+  lo entendido, ideas, pasos, piezas, lo que sale, gasto, entrega, problema, sugerencia), órdenes `COMMANDS` y
+  `set_service`. La ventana **solo enseña y manda órdenes**: privacidad, gasto y sus textos son del motor, y lo que
+  escribe se pinta como texto llano. `service()` + modo distinto de Manual (`ai_order_host.offered`) o la bienvenida es
+  exactamente la de siempre. `OrderView` = conversación | trabajo (solo mirar; modos both/max/fold/out), `Fetcher` = vistas
+  previas en un hilo, `OrderBox` = el campo de la bienvenida. `Ctl` (`shell.ai_orders`): «Por validar» en Continuar,
+  aviso en la fila de pestañas (`SessionTabs.set_notice`, nunca ensancha la ventana), vuelve solo al terminar únicamente si
+  `idle` (si espera respuesta, solo avisa), retocar a mano (`editing` → `open_ready` → `open_in` → `edited`) y
+  `WorkWindow`. `Simulator`/`SimService` = encargo simulado, solo pruebas y capturas (`python tools/captura_encargo.py
+  <carpeta>`). Pruebas en `tests/test_ai_order.py` y `tests/test_ai_order_ui.py`.
 - `app_settings.py` (sin Qt) + `app_settings_ui.py` + `app_settings_events.py` — **Ajustes de PhootFlow** (propuesta B
   aprobada: pantalla en el Shell, como Library). Botón «Ajustes» del carril entre Academy y la línea (`ModuleRail.settings`,
   borde magenta con la pantalla a la vista), Ctrl+, y Editar › «Ajustes de PhootFlow…» (`shell_wiring.show_settings`,
