@@ -12,8 +12,8 @@ import brand_icons as BI
 
 
 class TestBrandIcons(unittest.TestCase):
-    def test_svg_valido_para_los_siete(self):
-        self.assertEqual(len(BI.MODULES), 7)
+    def test_svg_valido_para_los_ocho(self):
+        self.assertEqual(len(BI.MODULES), 8)
         for m in BI.MODULES:
             root = ET.fromstring(BI.svg(m, 24))
             self.assertTrue(root.tag.endswith("svg"))
@@ -60,9 +60,9 @@ class TestRail(unittest.TestCase):
         self.assertEqual(pm.deviceIndependentSize().width(), 24)
 
 
-    def test_tres_modulos_3d_proximamente(self):
+    def test_dos_modulos_3d_proximamente(self):
         from shell_rail import ComingCard, ModuleRail
-        self.assertEqual(BI.COMING, ("forms", "sculpt", "render"))
+        self.assertEqual(BI.COMING, ("forms", "sculpt"))
         self.assertFalse(set(BI.COMING) & set(BI.MODULES))           # nunca cuentan como disponibles
         for k in BI.COMING:
             self.assertIn(BI.GRADIENT[k][0], BI.svg(k))
@@ -73,16 +73,16 @@ class TestRail(unittest.TestCase):
         for k in BI.COMING:
             r.add_coming(k, k.title(), "tip")
         self.assertEqual(list(r.buttons), list(BI.MODULES))           # el Shell solo cambia a estos
-        b = r.coming_buttons["render"]
+        b = r.coming_buttons["sculpt"]
         self.assertFalse(b.isCheckable())
         self.assertTrue(b.property("coming"))
         got = []
         r.coming.connect(got.append)
         b.click()
-        self.assertEqual(got, ["render"])
-        c = ComingCard("render")
+        self.assertEqual(got, ["sculpt"])
+        c = ComingCard("sculpt")
         texts = " ".join(w.text() for w in c.findChildren(__import__("PySide6.QtWidgets", fromlist=["QLabel"]).QLabel))
-        self.assertIn("RENDER", texts)
+        self.assertIn("SCULPT", texts)
         self.assertIn("PRÓXIMAMENTE", texts)
         c.close()
         r.close()
@@ -102,7 +102,7 @@ class TestRail(unittest.TestCase):
             self.assertEqual(sh._coming_card.key, "forms")
             sh._coming_card.close()
             SW._coming_modules(sh)                                      # una sola vez
-            self.assertEqual(len(sh.rail.coming_buttons), 3)
+            self.assertEqual(len(sh.rail.coming_buttons), 2)
         finally:
             sh.close()
             sh.deleteLater()

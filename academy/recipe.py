@@ -193,7 +193,7 @@ def _registry_lookup():
 
 
 def _env_ok(env: str) -> bool:
-    return env in D.ENVIRONMENTS or env == M.SHELL_ENV or (env.startswith("ws:") and len(env) > 3)
+    return env in D.APP_ENVIRONMENTS or env == M.SHELL_ENV or (env.startswith("ws:") and len(env) > 3)
 
 
 def validate(r: dict, lookup=None, workspaces=None, tutorials=None) -> list[str]:

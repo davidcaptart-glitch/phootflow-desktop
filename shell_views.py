@@ -11,7 +11,7 @@ Reglas:
 - Cada modo tiene sus paneles (`COUNT`): Una = 1, Dividida = 2, Cuatro = 4. Al cambiar de modo se conservan los
   paneles: al crecer se añaden vacíos (el entorno del activo, sin documento); al encoger se queda el activo y los
   que le siguen (de Cuatro a Una queda el activo).
-- Un panel muestra un entorno (`env`, de `derechos.ENVIRONMENTS`) o un workspace (`ws`, «ws:<id>»), con o sin
+- Un panel muestra un entorno (`env`, de `derechos.APP_ENVIRONMENTS`) o un workspace (`ws`, «ws:<id>»), con o sin
   documento. Abrir pasa por la misma puerta que el Shell (`workspaces.gate.target_access`) si se da `ent`.
 - Destinos especiales (`SPECIAL`: «library»): una pantalla del Shell en un panel. No pasan por la licencia (lo que
   se abre desde ella sí, por `Shell.open_in`), nunca llevan documento ni cuentan como editables, están en un solo
@@ -82,7 +82,7 @@ def check_target(env: str, ws: str | None = None, ent=None) -> None:
         if ws is not None:
             raise ViewError(f"«{env}» no lleva espacio.")
         return                              # sin puerta: lo que se abre desde ahí pasa por la del Shell
-    if env not in D.ENVIRONMENTS:
+    if env not in D.APP_ENVIRONMENTS:
         raise ViewError(f"No existe el entorno «{env}».")
     if ws is not None:
         if not isinstance(ws, str) or not ws.startswith("ws:"):

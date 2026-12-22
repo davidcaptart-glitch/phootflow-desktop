@@ -6,7 +6,7 @@ from actions.registry import SHELL, Action, register_all
 
 # destino → nombre como lo ve el usuario (los módulos en mayúsculas, como en el carril)
 ENVS = (("events", "EVENTS"), ("studio", "STUDIO"), ("edits", "EDITS"), ("graphics", "GRAPHICS"),
-        ("vector", "VECTOR"), ("flow", "FLOW"), ("fashion", "FASHION"))
+        ("vector", "VECTOR"), ("flow", "FLOW"), ("fashion", "FASHION"), ("render", "RENDER"))
 SEND = ENVS + (("library", "Library"),)
 
 

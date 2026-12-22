@@ -73,7 +73,7 @@ def stop() -> None:
         st = _STATE["store"]
         if st is not None:
             from history import live as HL
-            for env in ("graphics", "studio", "edits", "vector", "fashion", "flow", "events"):
+            for env in ("graphics", "studio", "edits", "vector", "fashion", "flow", "events", "render"):
                 tr = HL.tracker(env)
                 if tr is not None:
                     tr.flush()

@@ -17,7 +17,8 @@ NEXT: dict[str, tuple[str, ...]] = {
     "graphics": ("flow", "fashion", "vector", "library"),
     "vector": ("graphics", "fashion", "flow", "ws:dtf"),
     "flow": ("library", "graphics", "studio"),
-    "fashion": ("ws:dtf", "graphics", "flow"),
+    "fashion": ("ws:dtf", "render", "graphics", "flow"),
+    "render": ("graphics", "edits", "flow", "library"),
     "library": ("studio", "flow", "graphics"),
 }
 WORKSPACE_NEXT = ("flow", "library")       # desde un espacio sin entrada propia

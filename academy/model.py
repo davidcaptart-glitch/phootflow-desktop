@@ -161,7 +161,7 @@ def validate(t: dict, categories: dict | None = None, workspaces=None, action_ex
     if not t.get("summary") and not t.get("body_md") and not t.get("sources"):
         p.append("sin contenido: ni resumen, ni guía, ni fuente")
     for e in t.get("envs", []):
-        if e not in D.ENVIRONMENTS and e != SHELL_ENV:
+        if e not in D.APP_ENVIRONMENTS and e != SHELL_ENV:
             p.append(f"entorno desconocido: {e}")
     if workspaces is not None:
         p += [f"workspace desconocido: {w}" for w in t.get("workspaces", []) if w not in workspaces]

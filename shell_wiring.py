@@ -15,7 +15,7 @@ from PySide6.QtWidgets import QApplication, QLabel, QMenu
 import shell_bars as SB
 import shell_spaces as SS
 
-ENV_ORDER = ("events", "studio", "edits", "graphics", "vector", "flow", "fashion")
+ENV_ORDER = ("events", "studio", "edits", "graphics", "vector", "flow", "fashion", "render")
 
 
 def _pins(shell) -> list[str]:
@@ -152,6 +152,11 @@ def _fill_photo_extras(shell, menu) -> None:
         for a in FAL.fill_photo_menu(shell.fashion, menu, shell):
             a.setProperty("pf_extra", True)
         return
+    if env == "render":
+        import render_actions as RA
+        for a in RA.fill_photo_menu(shell.render, menu, shell):
+            a.setProperty("pf_extra", True)
+        return
     m = getattr(shell, "events", None)
     if m is None or not hasattr(m, "p_bw") or env != "events":
         return
@@ -250,6 +255,12 @@ def _fill_window_extras(shell, menu) -> None:
         sep = menu.addSeparator()
         sep.setProperty("pf_extra", True)
         for a in FAL.fill_window_menu(shell.fashion, menu):
+            a.setProperty("pf_extra", True)
+    if getattr(shell, "env", "") == "render":
+        import render_actions as RA
+        sep = menu.addSeparator()
+        sep.setProperty("pf_extra", True)
+        for a in RA.fill_window_menu(shell.render, menu):
             a.setProperty("pf_extra", True)
 
 
@@ -636,12 +647,11 @@ def _menus(shell, mb) -> None:
 
 
 COMING_TIPS = {"forms": "Modelado 3D por piezas, al estilo SketchUp, con cuatro vistas",
-               "sculpt": "Escultura 3D por volumen y pinceles",
-               "render": "Imágenes realistas de objetos 3D: materiales, luz y escena"}
+               "sculpt": "Escultura 3D por volumen y pinceles"}
 
 
 def _coming_modules(shell) -> None:
-    """FORMS, SCULPT y RENDER en el carril, en gris y «Próximamente»: el clic enseña su tarjeta y no entra. No son
+    """FORMS y SCULPT en el carril, en gris y «Próximamente»: el clic enseña su tarjeta y no entra. No son
     módulos disponibles (ni el grupo de botones, ni Ctrl+Tab, ni la pantalla al abrir)."""
     rail = getattr(shell, "rail", None)
     if rail is None or not hasattr(rail, "add_coming") or getattr(rail, "coming_buttons", None):
@@ -837,6 +847,8 @@ def _doc_title(shell, env: str) -> str:
         if env in ("vector", "flow", "fashion"):
             p = getattr(view, "path", "") or ""
             return os.path.splitext(os.path.basename(p))[0] if p else ""
+        if env == "render":
+            return "" if view.fresh else view.doc["name"]
         if env in ("studio", "edits"):
             cur = getattr(view, "cur", None)
             p = getattr(cur, "path", "") if cur is not None else ""

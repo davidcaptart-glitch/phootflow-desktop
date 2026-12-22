@@ -1182,10 +1182,22 @@ def fill_photo_menu(v, menu, shell=None) -> list:
     out.append(_reg(v, menu, "Exportar en 3D (GLB)…", "fashion.file.export_glb", "export"))
     out.append(_reg(v, menu, "Vídeo de la prenda girando…", "fashion.file.turntable", "image"))
     out.append(_reg(v, menu, "Enviar a DTF…", "fashion.file.send_dtf", "export"))
+    if shell is not None and hasattr(shell, "open_in"):
+        out.append(menu.addAction("Enviar a RENDER", lambda: to_render(v, shell)))
     out.append(_reg(v, menu, "Ficha técnica…", "fashion.file.techpack", "review"))
     if "mobile" in mm:
         out.append(menu.addMenu(_mirror(mm["mobile"], "Móvil", menu)))
     return out
+
+
+def to_render(v, shell) -> bool:
+    """La prenda abierta, a RENDER (enlazada: si cambia aquí, allí avisa), con vuelta a FASHION."""
+    import shell_open as SO
+    v.save_now()
+    ref, g = SO.current_ref(shell), v.cur()
+    if not ref or g is None:
+        return False
+    return SO.open_in(shell, "render", None, "fashion", True) and shell.render.bring_item("garment", ref, g["id"])
 
 
 def fill_window_menu(v, menu) -> list:

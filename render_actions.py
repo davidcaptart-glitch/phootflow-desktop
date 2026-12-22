@@ -101,6 +101,20 @@ def show_help(v) -> None:
     b.open()
 
 
+def _entries(v, menu, ids) -> list:
+    return [v.ui.entry(menu, "render." + a, AB) if a else menu.addSeparator() for a in ids]
+
+
+def fill_photo_menu(v, menu, shell=None) -> list:
+    """Menú Foto del Shell en RENDER: la escena, lo que se trae y lo que se saca."""
+    return _entries(v, menu, ("file.new", "file.open", "file.rename", "file.save_version", None, "file.import", "file.garment", "file.vehicle",
+                              None, "edit.undo", "edit.redo", None, "output.image", "output.turntable", "output.video"))
+
+
+def fill_window_menu(v, menu) -> list:
+    return _entries(v, menu, ("window.scene", "window.light", "window.materials", "window.camera", "window.result", None, "view.live", "window.help"))
+
+
 class RecipeHistory:
     """Historial de RENDER para `actions.bind` y `history.live` (el mismo trato que FASHION)."""
 

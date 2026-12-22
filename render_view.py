@@ -120,6 +120,7 @@ class RenderView(QWidget):
         self.states: dict[str, str] = {}
         self._solo: list | None = None
         self._opened = False
+        self._resume = False                        # al enseñarse por primera vez, abrir la última escena
         self._save = QTimer(self, interval=1500, singleShot=True, timeout=self.save_now)
         self._set_doc(SD.new_doc(tr("Escena sin título")), fresh=True)
         self.ui = RP.build(self)
@@ -311,7 +312,8 @@ class RenderView(QWidget):
             self._opened = True
             rows = self.scenes() if self.fresh else []
             if rows:                                  # por donde se dejó
-                QTimer.singleShot(0, lambda: self.fresh and self.open_id(rows[0]["id"]))
+                self._resume = True
+                QTimer.singleShot(0, lambda: self._resume and self.fresh and self.open_id(rows[0]["id"]))
         else:
             QTimer.singleShot(0, self.check_links)    # puede haber cambiado en su módulo
 
@@ -358,6 +360,7 @@ class RenderView(QWidget):
         if not rows:
             self._info(tr("No hay nada que traer."))
             return False
+        self._opened, self._resume = True, False      # lo que se envía desde otro módulo no espera a la última escena
         pid = self.doc["id"]
         self.busy.emit(tr("Preparando ") + ", ".join(f"«{r['name']}»" for r in rows) + "…")
 
@@ -374,6 +377,12 @@ class RenderView(QWidget):
                 self._arrived(mids, notes, tr("Traer ") + ", ".join(r["name"] for r in rows))
         self.bg.run(lambda: [LNK.read(self.cfg, r) for r in rows], done)
         return True
+
+    def bring_item(self, kind: str, path: str, item: str) -> bool:
+        """«Enviar a RENDER» desde FASHION o SIGNAGE: solo la prenda o la variante que se tiene abierta."""
+        rows = LNK.garments(self.cfg) if kind == "garment" else LNK.vehicles(self.cfg)
+        same = os.path.normcase(os.path.abspath(path))
+        return self.bring([r for r in rows if r["item"] == item and os.path.normcase(os.path.abspath(r["path"])) == same])
 
     def bring_garment(self) -> None:
         self._bring_from(LNK.garments(self.cfg), tr("Prenda que quieres traer:"), tr("Aún no hay prendas en FASHION."))

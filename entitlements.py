@@ -37,7 +37,7 @@ class Entitlements:
         return [e for e in D.ENVIRONMENTS if self.allowed(D.env_grant(e), ahora)]
 
     def can_enter(self, env: str, ahora: float | None = None) -> bool:
-        return self.allowed(D.env_grant(env), ahora)
+        return env in D.FREE_ENVIRONMENTS or self.allowed(D.env_grant(env), ahora)
 
 
 def from_estado(st) -> Entitlements:

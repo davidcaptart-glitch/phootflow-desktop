@@ -1,7 +1,7 @@
 """Destinos que el WORKSPACE CONTEXT ENGINE puede recomendar, y cuáles abre esta licencia (sin Qt).
 
 Tres familias, todas sacadas de lo que ya existe (nada se inventa aquí):
-- **entornos** (`derechos.ENVIRONMENTS`): Events, Studio, Edits, Graphics, Vector, Flow y Fashion;
+- **entornos** (`derechos.APP_ENVIRONMENTS`): Events, Studio, Edits, Graphics, Vector, Flow, Fashion y Render;
 - **Specialized Workspaces** del registro (`workspaces.registry.catalog()`), con su estado real;
 - **tipos de sesión de Events** (`session_setup.TYPES`, menos «Automático»).
 
@@ -24,7 +24,8 @@ from workspace_context.model import ENVIRONMENT, SESSION_TYPE, WORKSPACE, Availa
 
 # Extensiones de los documentos de cada entorno (las pruebas comprueban que coinciden con su módulo:
 # session_file.EXT, vector_model.EXT, flow_model.EXT, fashion_doc.EXT; importarlos aquí cargaría de más)
-ENV_EXTS = {"events": (".phootflow",), "vector": (".pfvector",), "flow": (".pfflow",), "fashion": (".pffashion",)}
+ENV_EXTS = {"events": (".phootflow",), "vector": (".pfvector",), "flow": (".pfflow",), "fashion": (".pffashion",),
+            "render": (".pfscene", ".glb", ".obj")}
 
 # (nombre, icono, frase, palabras): las mismas frases que la píldora de entornos del Shell
 ENV_INFO = {
@@ -40,6 +41,7 @@ ENV_INFO = {
              "album revista libro catalogo presentacion moodboard maqueta"),
     "fashion": ("Fashion", "fashion", "Diseño de prendas: catálogo, patrones y visor 3D",
                 "moda prenda prendas camiseta sudadera polo patron coleccion"),
+    "render": ("Render", "render", "Imágenes realistas de objetos 3D: materiales, luz y escena", "render renders 3d"),
 }
 
 
@@ -58,7 +60,7 @@ def ws_id(wid: str) -> str:
 # ------------------------------------------------------------------ destinos
 def environment_targets() -> list[Target]:
     out = []
-    for env in D.ENVIRONMENTS:
+    for env in D.APP_ENVIRONMENTS:
         name, icon, tip, kw = ENV_INFO.get(env, (env.capitalize(), env, "", ""))
         out.append(Target(env_id(env), ENVIRONMENT, name, icon, tip, open=env,
                           signals=Signals.build(kw, exts=ENV_EXTS.get(env, ()))))

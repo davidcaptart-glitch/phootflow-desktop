@@ -3,43 +3,47 @@
   "id": "render",
   "name": "Render",
   "kind": "module",
-  "state": "soon",
+  "state": "available",
   "icon": "render",
   "order": 100,
-  "tagline": "Próximamente: imágenes realistas de objetos en 3D, con luz, materiales y escena.",
-  "purpose": "Está decidido pero no se puede usar todavía; será el primero de los tres módulos 3D. Imágenes realistas a partir de un modelo 3D: materiales, luz de estudio o de entorno y escenas, con sus propios proyectos y con «Enviar a RENDER» desde los demás módulos. El motor de la máxima calidad está por elegir.",
+  "tagline": "Pon un objeto 3D en una escena con luz y materiales, y saca una imagen realista, como si lo hubieras fotografiado.",
+  "purpose": "Para sacar imágenes de un producto a partir de su modelo 3D: trae un GLB o un OBJ, una prenda de Fashion o un vehículo de Signage, ponle materiales de la biblioteca, colócale luces de estudio, elige la cámara y saca la imagen, un giro de 360° o un vídeo entre dos cámaras. Mientras trabajas ves cómo va quedando.",
   "use_when": [
-    "Cuando exista: una imagen fotorrealista de un producto que aún no existe.",
-    "Cuando exista: probar materiales y luces sobre un modelo 3D."
+    "Tienes el modelo 3D de un producto y necesitas fotos sin tenerlo delante.",
+    "Quieres probar el mismo objeto en oro, madera o plástico.",
+    "Necesitas un giro de 360° de una pieza para la web."
   ],
   "not_when": [
-    {"when": "Es una prenda: Fashion ya saca fotos de producto en 4K.", "use": "fashion"},
-    {"when": "Tienes la foto real del producto y quieres mejorarla.", "use": "studio"}
+    {"when": "Quieres diseñar la prenda o cambiar su estampado.", "use": "fashion"},
+    {"when": "Tienes la foto real del producto y quieres mejorarla.", "use": "studio"},
+    {"when": "Quieres poner texto y precio sobre la imagen.", "use": "graphics"}
   ],
   "examples": [
     "Quiero un render realista de este modelo.",
     "Quiero ver la pieza con acabado de madera.",
-    "Quiero una imagen del producto en una escena."
+    "Quiero una imagen del producto en una escena.",
+    "Quiero un giro de 360 grados de este anillo."
   ],
   "inputs": [
-    "Previsto: modelos de Forms, Sculpt y Fashion, y GLB."
+    "Modelos GLB y OBJ, prendas de Fashion y vehículos de Signage (enlazados).",
+    "Fotos de 360° (.hdr) para la luz del entorno."
   ],
   "outputs": [
-    "Previsto: imágenes PNG y EXR."
+    "Imágenes PNG, también con fondo transparente, JPG y TIFF.",
+    "Giro de 360° en fotos o vídeo, y vídeo entre cámaras."
   ],
   "next": [
-    {"module": "graphics", "why": "Previsto: usar el render en un diseño."}
+    {"module": "graphics", "why": "Poner la imagen en un anuncio o en un post."},
+    {"module": "edits", "why": "Retocar la imagen por capas."},
+    {"module": "flow", "why": "Llevarla a un catálogo."}
   ],
   "coming_from": [
-    {"program": "KeyShot o Blender Cycles", "text": "Previsto: escenas y materiales listos, con proyectos propios y envío desde los demás módulos."}
-  ],
-  "meanwhile": [
-    {"module": "fashion", "why": "Si es una prenda, sus fotos de producto ya se hacen en 3D."}
+    {"program": "KeyShot o Blender Cycles", "text": "Arrastras el material a la pieza y la luz alrededor del objeto; con menos opciones y escenas ya preparadas."}
   ],
   "signals": [
     ["render", 3], ["renderizar", 3], ["renderizado", 3], ["fotorrealista", 3], ["imagen realista", 2.5],
     ["keyshot", 3], ["cycles", 3], ["escena 3d", 2.5], ["hdri", 3], ["acabado de madera", 2],
     ["materiales", 1]
   ],
-  "source": "docs/PHOOTFLOW_3D_FORMS_SCULPT_RENDER.md §4.3 (propuesta, sin código)"
+  "source": "CLAUDE.md · render_view.py, render3d/"
 }

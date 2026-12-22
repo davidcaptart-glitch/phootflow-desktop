@@ -673,6 +673,33 @@ aprobado, lo compartido y los hitos se quedan siempre).
 El espacio que ocupa cada archivo y el total están en Ajustes: lo antiguo se va resumiendo solo, pero nunca los
 hitos ni lo aprobado.
 """),
+    dict(id="render-primera-imagen", title="Render: de un modelo 3D a una foto de producto",
+         envs=["render"], categories=["fotografia.producto"], level="inicial", minutes=8,
+         techniques=["render", "iluminación", "materiales"], programs=["KeyShot", "Blender"],
+         actions=["render.file.import", "render.file.garment", "render.material.apply", "render.view.live",
+                  "render.view.compare", "render.output.image", "render.output.turntable"],
+         summary="Trae un modelo, elige una escena ya preparada, cambia el material y la luz y saca la imagen.",
+         result="Una imagen realista del objeto y, si quieres, un giro de 360°.",
+         body_md="""## 1. Trae el objeto
+Suelta un GLB o un OBJ sobre la ventana de Render, o usa **Importar un modelo 3D**. Las prendas de Fashion y los
+vehículos de Signage entran **enlazados**: si cambian allí, Render avisa y tú decides si actualizar.
+
+## 2. Empieza por una escena lista
+En **Escena lista** hay cuatro: **Joyería sobre arena**, **Producto blanco**, **Mesa de madera** y **Fondo negro**. Ponen la
+luz, el fondo y la cámara; el modelo no cambia.
+
+## 3. Materiales y luz
+- En **Materiales**, elige uno y toca la pieza (tecla B). Con la I copias el de otra pieza.
+- En **Luz**, arrastra una luz en el visor: se mueve alrededor del objeto sin dejar de mirarlo.
+- Al parar, la **Vista en vivo** enseña cómo va a quedar.
+
+## 4. Encuadra
+En **Cámara** eliges la proporción, la focal y dónde enfocar.
+
+## 5. Saca la imagen
+Abajo, elige **Imagen**, **Giro 360°** o **Vídeo** y pulsa F12. Prueba primero en borrador: tarda menos. Las imágenes quedan en
+**Resultado**; desde ahí se comparan con la anterior, se guardan o vuelven a la escena con la que se hicieron.
+"""),
 ]
 
 

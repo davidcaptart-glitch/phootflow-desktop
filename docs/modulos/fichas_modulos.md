@@ -16,7 +16,7 @@ Generado con `python tools/fichas_modulos.py` desde `assets/modulos/*.json`: se 
 | **Flow** | Disponible | Maqueta y prepara para imprenta lo que se fabrica: álbumes, catálogos y revistas, y también cartelería, lonas y rótulos a su medida real. |
 | **Forms** | Próximamente | Próximamente: piezas en 3D con medidas exactas, para fabricar o imprimir en 3D. |
 | **Sculpt** | Próximamente | Próximamente: convertir tus dibujos en figuras 3D y modelar formas libres. |
-| **Render** | Próximamente | Próximamente: imágenes realistas de objetos en 3D, con luz, materiales y escena. |
+| **Render** | Disponible | Pon un objeto 3D en una escena con luz y materiales, y saca una imagen realista, como si lo hubieras fotografiado. |
 
 ## Studio, Edits, Vector y Graphics
 
@@ -194,18 +194,17 @@ Generado con `python tools/fichas_modulos.py` desde `assets/modulos/*.json`: se 
 
 | | |
 |---|---|
-| En una frase | Próximamente: imágenes realistas de objetos en 3D, con luz, materiales y escena. |
-| Para qué sirve | Está decidido pero no se puede usar todavía; será el primero de los tres módulos 3D. Imágenes realistas a partir de un modelo 3D: materiales, luz de estudio o de entorno y escenas, con sus propios proyectos y con «Enviar a RENDER» desde los demás módulos. El motor de la máxima calidad está por elegir. |
-| Cuándo usarlo | · Cuando exista: una imagen fotorrealista de un producto que aún no existe.<br>· Cuando exista: probar materiales y luces sobre un modelo 3D. |
-| Cuándo no (y cuál entonces) | · Es una prenda: Fashion ya saca fotos de producto en 4K. → **Fashion**<br>· Tienes la foto real del producto y quieres mejorarla. → **Studio** |
-| «Quiero…» | · Quiero un render realista de este modelo.<br>· Quiero ver la pieza con acabado de madera.<br>· Quiero una imagen del producto en una escena. |
-| Qué entra | · Previsto: modelos de Forms, Sculpt y Fashion, y GLB. |
-| Qué sale | · Previsto: imágenes PNG y EXR. |
-| Sigue con | · **Graphics**: Previsto: usar el render en un diseño. |
-| Mientras tanto | · **Fashion**: Si es una prenda, sus fotos de producto ya se hacen en 3D. |
-| Si vienes de… | · **KeyShot o Blender Cycles**: Previsto: escenas y materiales listos, con proyectos propios y envío desde los demás módulos. |
+| En una frase | Pon un objeto 3D en una escena con luz y materiales, y saca una imagen realista, como si lo hubieras fotografiado. |
+| Para qué sirve | Para sacar imágenes de un producto a partir de su modelo 3D: trae un GLB o un OBJ, una prenda de Fashion o un vehículo de Signage, ponle materiales de la biblioteca, colócale luces de estudio, elige la cámara y saca la imagen, un giro de 360° o un vídeo entre dos cámaras. Mientras trabajas ves cómo va quedando. |
+| Cuándo usarlo | · Tienes el modelo 3D de un producto y necesitas fotos sin tenerlo delante.<br>· Quieres probar el mismo objeto en oro, madera o plástico.<br>· Necesitas un giro de 360° de una pieza para la web. |
+| Cuándo no (y cuál entonces) | · Quieres diseñar la prenda o cambiar su estampado. → **Fashion**<br>· Tienes la foto real del producto y quieres mejorarla. → **Studio**<br>· Quieres poner texto y precio sobre la imagen. → **Graphics** |
+| «Quiero…» | · Quiero un render realista de este modelo.<br>· Quiero ver la pieza con acabado de madera.<br>· Quiero una imagen del producto en una escena.<br>· Quiero un giro de 360 grados de este anillo. |
+| Qué entra | · Modelos GLB y OBJ, prendas de Fashion y vehículos de Signage (enlazados).<br>· Fotos de 360° (.hdr) para la luz del entorno. |
+| Qué sale | · Imágenes PNG, también con fondo transparente, JPG y TIFF.<br>· Giro de 360° en fotos o vídeo, y vídeo entre cámaras. |
+| Sigue con | · **Graphics**: Poner la imagen en un anuncio o en un post.<br>· **Edits**: Retocar la imagen por capas.<br>· **Flow**: Llevarla a un catálogo. |
+| Si vienes de… | · **KeyShot o Blender Cycles**: Arrastras el material a la pieza y la luz alrededor del objeto; con menos opciones y escenas ya preparadas. |
 | Palabras | render, renderizar, renderizado, fotorrealista, imagen realista, keyshot, cycles, escena 3d, hdri, acabado de madera, materiales |
-| De dónde sale | docs/PHOOTFLOW_3D_FORMS_SCULPT_RENDER.md §4.3 (propuesta, sin código) |
+| De dónde sale | CLAUDE.md · render_view.py, render3d/ |
 
 ## Los que se confunden
 

@@ -127,6 +127,9 @@ class Guides(unittest.TestCase):
             if label not in skip:
                 self.assertIn(label, src, f"{gid}: {label}")
 
+    def test_render_guide(self):
+        self._check_guide("render-primera-imagen", ("render_view.py", "render_panels.py", os.path.join("actions", "render.py")))
+
     def test_flow_guides(self):
         files = ("flow.py", "flow_story_ui.py", "flow_extras.py", "flow_layout.py", "flow_templates.py",
                  "flow_share.py", os.path.join("actions", "flow.py"))

@@ -1,0 +1,44 @@
+{
+ "id": "render-primera-imagen",
+ "schema": 1,
+ "title": "Render: de un modelo 3D a una foto de producto",
+ "summary": "Trae un modelo, elige una escena ya preparada, cambia el material y la luz y saca la imagen.",
+ "body_md": "## 1. Trae el objeto\nSuelta un GLB o un OBJ sobre la ventana de Render, o usa **Importar un modelo 3D**. Las prendas de Fashion y los\nvehículos de Signage entran **enlazados**: si cambian allí, Render avisa y tú decides si actualizar.\n\n## 2. Empieza por una escena lista\nEn **Escena lista** hay cuatro: **Joyería sobre arena**, **Producto blanco**, **Mesa de madera** y **Fondo negro**. Ponen la\nluz, el fondo y la cámara; el modelo no cambia.\n\n## 3. Materiales y luz\n- En **Materiales**, elige uno y toca la pieza (tecla B). Con la I copias el de otra pieza.\n- En **Luz**, arrastra una luz en el visor: se mueve alrededor del objeto sin dejar de mirarlo.\n- Al parar, la **Vista en vivo** enseña cómo va a quedar.\n\n## 4. Encuadra\nEn **Cámara** eliges la proporción, la focal y dónde enfocar.\n\n## 5. Saca la imagen\nAbajo, elige **Imagen**, **Giro 360°** o **Vídeo** y pulsa F12. Prueba primero en borrador: tarda menos. Las imágenes quedan en\n**Resultado**; desde ahí se comparan con la anterior, se guardan o vuelven a la escena con la que se hicieron.",
+ "level": "inicial",
+ "minutes": 8,
+ "result": "Una imagen realista del objeto y, si quieres, un giro de 360°.",
+ "author": "PhootFlow",
+ "origin": "incluida",
+ "premium": false,
+ "version": 1,
+ "created": 1797292800.0,
+ "modified": 1797292800.0,
+ "categories": [
+  "fotografia.producto"
+ ],
+ "envs": [
+  "render"
+ ],
+ "workspaces": [],
+ "actions": [
+  "render.file.import",
+  "render.file.garment",
+  "render.material.apply",
+  "render.view.live",
+  "render.view.compare",
+  "render.output.image",
+  "render.output.turntable"
+ ],
+ "techniques": [
+  "render",
+  "iluminación",
+  "materiales"
+ ],
+ "programs": [
+  "KeyShot",
+  "Blender"
+ ],
+ "recipes": [],
+ "tags": [],
+ "sources": []
+}

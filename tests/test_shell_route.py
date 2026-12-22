@@ -25,7 +25,7 @@ class ShellRouteTest(unittest.TestCase):
     def test_next_steps(self):
         self.assertEqual(SR.next_steps("events"), ["studio", "edits", "flow"])
         self.assertEqual(SR.next_steps("events", done=["studio"]), ["edits", "flow", "library"])
-        self.assertEqual(SR.next_steps("fashion", allowed=lambda k: not k.startswith("ws:")), ["graphics", "flow"])
+        self.assertEqual(SR.next_steps("fashion", allowed=lambda k: not k.startswith("ws:")), ["render", "graphics", "flow"])
         self.assertEqual(SR.next_steps("ws:tattoo"), ["flow", "library"])
         self.assertEqual(SR.next_steps("desconocido"), [])
         for k, steps in SR.NEXT.items():

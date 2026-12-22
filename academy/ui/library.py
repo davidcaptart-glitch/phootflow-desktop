@@ -985,7 +985,7 @@ class AcademyWindow(QDialog):
         v.addWidget(self.q)
         envs = [("Todos los entornos", None)] + [(AB.ENV_NAMES[e], e) for e in
                                                   ("events", "studio", "edits", "graphics", "vector", "flow",
-                                                   "fashion")]
+                                                   "fashion", "render")]
         self.f_env = self._combo(envs)
         self.f_ws = self._combo([("Todos los espacios", None)] + [(n, i) for i, n in workspace_names().items()])
         self.f_cat = self._combo([("Todas las disciplinas", None)])

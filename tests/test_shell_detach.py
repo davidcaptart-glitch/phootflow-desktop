@@ -72,10 +72,10 @@ class TestDetach(unittest.TestCase):
 
     def test_tantas_como_hagan_falta(self):
         d = self.d
-        for env in ("library", "studio", "edits", "vector", "flow", "fashion"):
+        for env in ("library", "studio", "edits", "vector", "flow", "fashion", "render"):
             self.assertIsNotNone(d.detach(env), env)
-        self.assertEqual(len(d.wins), 6)
-        self.assertEqual(len(d.state["windows"]), 6)
+        self.assertEqual(len(d.wins), 7)
+        self.assertEqual(len(d.state["windows"]), 7)
         self.assertFalse(d.can_detach("graphics") and d.can_detach("events") and False)
         # en la principal queda siempre algo: no se puede soltar lo último
         d.detach("graphics")

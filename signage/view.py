@@ -278,6 +278,11 @@ class SignageView(QWidget):
                                "La cara elegida en milímetros reales (1:1), con paneles, juntas y zonas en capas")
         self.b_svg.clicked.connect(lambda: self.export_template())
         row.addWidget(self.b_svg)
+        self.b_render = VK.button("  Enviar a RENDER", "ghost", "export",
+                                  "La variante abierta, con su diseño puesto, en una escena para sacar imágenes realistas")
+        self.b_render.clicked.connect(lambda: self.to_render())
+        self.b_render.setVisible(hasattr(self.host, "open_in"))
+        row.addWidget(self.b_render)
         row.addStretch(1)
         ficha.add(row)
         self.v_img = QLabel()
@@ -796,6 +801,16 @@ class SignageView(QWidget):
             f"({C.printable_area(v):.2f} m² en todo el vehículo, sin descontar cristales ni zonas) · "
             f"{nz['glass']} cristales · {nz['no_print']} zonas no imprimibles · {nz['obstacle']} obstáculos\n"
             + ", ".join(p["name"] for p in ps))
+
+    def to_render(self) -> bool:
+        """La variante abierta, a RENDER (enlazada: si cambia aquí, allí avisa), con vuelta aquí."""
+        var = SM.active_variant(self.doc) if self.doc else None
+        if var is None or not self.doc["vehicle"]:
+            self._warn("Elige antes un vehículo.")
+            return False
+        self.save_now()
+        path = SS.STORE.path_of(self.cfg, self.doc["id"])
+        return self.host.open_in("render", None, "ws:signage", True) and self.host.render.bring_item("vehicle", path, var["id"])
 
     def export_template(self, path: str | None = None) -> str | None:
         """Guarda la plantilla SVG a 1:1 de la cara elegida. Devuelve la ruta o None."""

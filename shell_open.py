@@ -22,10 +22,10 @@ import os
 
 AUTO = "auto"
 LIBRARY = "library"
-ENVS = ("events", "studio", "edits", "graphics", "vector", "flow", "fashion")
+ENVS = ("events", "studio", "edits", "graphics", "vector", "flow", "fashion", "render")
 # extensión → módulo que lo edita cuando no hay catálogo de LIBRARY (el mismo criterio que `library.link`)
 DOC_EXT = {".pfvector": "vector", ".svg": "vector", ".pfflow": "flow", ".pffashion": "fashion",
-           ".phootflow": "events"}
+           ".pfscene": "render", ".glb": "render", ".obj": "render", ".phootflow": "events"}
 TRIPS_MAX = 20
 
 
@@ -157,7 +157,7 @@ def current(shell) -> str:
 
 def current_ref(shell) -> str | None:
     """«Lo que tienes a la vista»: el archivo elegido en Library («asset:<id>»), la foto de Events, Studio o Edits, el
-    diseño de Graphics o el documento de Vector, Flow o Fashion. None si no hay nada (las acciones solo cambian)."""
+    diseño de Graphics o el documento de Vector, Flow, Fashion o Render. None si no hay nada (las acciones solo cambian)."""
     where = current(shell)
     try:
         if where == LIBRARY:
@@ -180,6 +180,9 @@ def current_ref(shell) -> str | None:
             import fashion_doc as FD
             p = FD.path_of(view.cfg, doc["id"])
             return p if os.path.isfile(p) else None
+        if where == "render":
+            p = "" if view.fresh else view.path()
+            return p if p and os.path.isfile(p) else None
         p = getattr(view, "path", None)        # vector, flow
         return p if p and os.path.isfile(p) else None
     except Exception:  # noqa: BLE001  (una vista a medio crear: nada a la vista)
@@ -356,7 +359,7 @@ def _open_env(shell, env: str, path: str, init: dict | None = None) -> bool:
         if view is None or not hasattr(view, "open_path"):
             return False
         return view.open_path(path) is not False
-    view = getattr(shell, env)   # graphics, vector, flow
+    view = getattr(shell, env)   # graphics, vector, flow, render
     return view.open_path(path) is not False
 
 

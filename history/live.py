@@ -343,7 +343,7 @@ def _on_action(action_id: str, phase: str = "after") -> None:
 
 
 def _env_of(fh) -> str:
-    """El entorno cuya vista usa este `flow_history.History` (Flow o Fashion), o ""."""
+    """El entorno cuya vista usa este `flow_history.History` (Flow, Fashion o Render), o ""."""
     from actions import bind as AB
     for env in _TRACKERS:
         h = AB.history(env)
@@ -353,7 +353,7 @@ def _env_of(fh) -> str:
 
 
 def _on_flow_history(fh, what: str, label: str, key: str, merged: bool) -> None:
-    """Flow y Fashion: cada paso de su `flow_history.History` (ratón, teclas de la ventana, menús)."""
+    """Flow, Fashion y Render: cada paso de su `flow_history.History` (ratón, teclas de la ventana, menús)."""
     env = _env_of(fh)
     if not env:
         return
@@ -435,7 +435,7 @@ def _on_review(photos, work_dir: str, phase: str) -> None:
     note("events", label=h.change_label(old, new))
 
 
-def install(store: HS.HistoryStore, envs=("graphics", "studio", "edits", "vector", "fashion", "flow", "events"),
+def install(store: HS.HistoryStore, envs=("graphics", "studio", "edits", "vector", "fashion", "flow", "events", "render"),
             background: bool = True) -> dict:
     """Crea un Tracker por entorno y escucha las acciones del registro. Idempotente. Devuelve los trackers.
     `background`: apuntar en un hilo (la vista nunca espera; `Tracker.flush` antes de leer)."""

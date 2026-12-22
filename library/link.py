@@ -27,12 +27,12 @@ PAYLOAD_VERSION = 1
 # raíz del tipo → módulo que lo edita
 TYPE_ENV = {"photo": "studio", "image": "edits", "design": "graphics", "vector": "vector", "garment": "fashion"}
 SUBTYPE_ENV = {"document.layout": "flow", "image.cutout": "edits"}
-DOC_EXT_ENV = {".pfvector": "vector", ".svg": "vector", ".pfflow": "flow", ".pffashion": "fashion", ".json": "graphics"}
-ENVS = ("events", "studio", "edits", "graphics", "vector", "flow", "fashion")
+DOC_EXT_ENV = {".pfvector": "vector", ".svg": "vector", ".pfflow": "flow", ".pffashion": "fashion", ".json": "graphics", ".pfscene": "render"}
+ENVS = ("events", "studio", "edits", "graphics", "vector", "flow", "fashion", "render")
 
 
 ENV_NAME = {"events": "Events", "studio": "Studio", "edits": "Edits", "graphics": "Graphics", "vector": "Vector",
-            "flow": "Flow", "fashion": "Fashion"}
+            "flow": "Flow", "fashion": "Fashion", "render": "Render"}
 # además del suyo, dónde más se puede abrir cada raíz de tipo (menú «Abrir en ▾»)
 ALSO_ENV = {"photo": ("studio", "edits"), "image": ("edits",)}
 

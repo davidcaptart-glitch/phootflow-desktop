@@ -4,7 +4,7 @@
 para qué sirve, cuándo usarlo y cuándo no —con el que toca entonces—, ejemplos de «quiero…», qué entra y qué sale,
 con qué sigue, «si vienes de…» y las palabras con su peso) y `assets/modulos/elegir.json` (los que se confunden, la
 pregunta cuando no hay pistas y lo que PhootFlow no hace). Los siete entornos, LIBRARY como lugar común y FORMS,
-SCULPT y RENDER como «próximamente» (nunca se ofrecen como disponibles). La licencia va aparte: la decide siempre
+SCULPT como «próximamente» (nunca se ofrecen como disponibles). La licencia va aparte: la decide siempre
 `workspaces.gate` con los derechos que se pasen, nunca la ficha.
 
 `route(petición, contexto, derechos)` → `Route`: un módulo o un plan de pasos en orden, la confianza, el motivo y las
@@ -119,7 +119,7 @@ def problems() -> list[str]:
     out = []
     import derechos as D
     cs = cards()
-    for env in D.ENVIRONMENTS:
+    for env in D.APP_ENVIRONMENTS:
         if env not in cs:
             out.append(f"Falta la ficha de {env}.")
     need = ("tagline", "purpose", "use_when", "not_when", "examples", "inputs", "outputs", "coming_from", "signals")
@@ -129,7 +129,7 @@ def problems() -> list[str]:
                 out.append(f"{m}: falta «{k}».")
         if c.get("state") not in ("available", "soon"):
             out.append(f"{m}: estado «{c.get('state')}» desconocido.")
-        if c.get("state") == "available" and m != "library" and m not in D.ENVIRONMENTS:
+        if c.get("state") == "available" and m != "library" and m not in D.APP_ENVIRONMENTS:
             out.append(f"{m}: disponible pero no es un entorno de PhootFlow.")
         if c.get("state") == "soon" and not c.get("meanwhile"):
             out.append(f"{m}: próximamente sin «meanwhile».")

@@ -2922,7 +2922,8 @@ ENV_EVENTS, ENV_STUDIO, ENV_EDITS, ENV_GRAPHICS = "events", "studio", "edits", "
 ENV_VECTOR = "vector"
 ENV_FLOW = "flow"
 ENV_FASHION = "fashion"
-ENVS = (ENV_EVENTS, ENV_STUDIO, ENV_EDITS, ENV_GRAPHICS, ENV_VECTOR, ENV_FLOW, ENV_FASHION)
+ENV_RENDER = "render"
+ENVS = (ENV_EVENTS, ENV_STUDIO, ENV_EDITS, ENV_GRAPHICS, ENV_VECTOR, ENV_FLOW, ENV_FASHION, ENV_RENDER)
 
 
 class ModeDialog(QDialog):
@@ -3084,7 +3085,9 @@ class Shell(QMainWindow):
                                    (ENV_FLOW, "Flow", "flow", "Composición y producción: álbumes, revistas, "
                                                               "presentaciones, moodboards e imprenta"),
                                    (ENV_FASHION, "Fashion", "fashion", "Diseño de prendas: catálogo, patrones y "
-                                                                       "visor 3D")):
+                                                                       "visor 3D"),
+                                   (ENV_RENDER, "Render", "render", "Imágenes realistas de objetos 3D: materiales, "
+                                                                    "luz y escena")):
             b = self.rail.add_module(key, text, tip + " (Ctrl+Tab)")  # con el logo del módulo (brand_icons)
             b.clicked.connect(lambda _, k=key: self.switch(k))
             group.addButton(b)
@@ -3163,6 +3166,9 @@ class Shell(QMainWindow):
         self.stack.addWidget(self.fashion)
         import fashion_layout as FAL  # distribución aprobada (FashionMezcla)
         FAL.install(self.fashion, self)
+        import render_view  # «Estudio» (RENDER A): sus paneles ya vienen puestos
+        self.render = render_view.RenderView(CFG_DIR, self)
+        self.stack.addWidget(self.render)
         self.events.request_studio.connect(self.edit_in_studio)
         self.events.request_edits.connect(self.edit_in_edits)
         v.addWidget(self.stack, 1)
@@ -3195,6 +3201,8 @@ class Shell(QMainWindow):
                  "imprenta produccion preflight", lambda: self.switch(ENV_FLOW)),
                 ("fashion", "Ir a Fashion", "modulo moda prendas camiseta sudadera polo patron 3d coleccion",
                  lambda: self.switch(ENV_FASHION)),
+                ("render", "Ir a Render", "modulo 3d render realista materiales luz escena camara glb keyshot blender",
+                 lambda: self.switch(ENV_RENDER)),
                 *[(w.icon, f"Ir a {w.name}", "espacio especializado " + w.keywords,
                    lambda w=w: self.switch(w.env)) for w in WS.all_workspaces()],
                 ("folder", "Abrir carpeta…", "sesion elegir", self.open_folder),
@@ -3350,6 +3358,8 @@ class Shell(QMainWindow):
             self.flow.save_on_leave()
         if self.env == ENV_FASHION and env != ENV_FASHION:
             self.fashion.save_now()
+        if self.env == ENV_RENDER and env != ENV_RENDER:
+            self.render.save_now()
         if env == ENV_EDITS and folder and os.path.isdir(folder):
             self.edits.open_folder(folder)
             self.edits.refresh()  # si se tocó el revelado en Studio, Edits parte del nuevo
@@ -3364,7 +3374,8 @@ class Shell(QMainWindow):
             self.flow.refresh_brand()      # avisa si la marca del documento cambió después de aplicarla
         self.stack.setCurrentWidget(self._workspace_view(ws) if ws is not None else {
             ENV_EVENTS: self.events, ENV_STUDIO: self.studio, ENV_EDITS: self.edits, ENV_GRAPHICS: self.graphics,
-            ENV_VECTOR: self.vector, ENV_FLOW: self.flow, ENV_FASHION: self.fashion}[env])
+            ENV_VECTOR: self.vector, ENV_FLOW: self.flow, ENV_FASHION: self.fashion,
+            ENV_RENDER: self.render}[env])
         if env in self.env_btn:
             self.env_btn[env].setChecked(True)
         else:  # en un workspace no se marca ningún entorno
@@ -3404,7 +3415,7 @@ class Shell(QMainWindow):
         for key, text in ((SWL.WELCOME, "Bienvenida: ¿qué quieres hacer?"), ("", "La última en la que trabajé"),
                           (ENV_EVENTS, "Events"), (ENV_STUDIO, "Studio"),
                           (ENV_EDITS, "Edits"), (ENV_GRAPHICS, "Graphics"), (ENV_VECTOR, "Vector"),
-                          (ENV_FLOW, "Flow"), (ENV_FASHION, "Fashion")):
+                          (ENV_FLOW, "Flow"), (ENV_FASHION, "Fashion"), (ENV_RENDER, "Render")):
             a = sub.addAction(text, lambda k=key: self.s.setValue("start_env", k))
             a.setCheckable(True)
             a.setChecked(key == cur)
@@ -3639,6 +3650,7 @@ class Shell(QMainWindow):
             self.vector.shutdown()
             self.flow.shutdown()
             self.fashion.shutdown()
+            self.render.shutdown()
             for wv in self._ws_views().values():
                 wv.shutdown()
             scr = getattr(self, "library_screen", None)
@@ -3843,6 +3855,20 @@ def selftest() -> int:
         import fashion_mesh as FMS
         sh.switch(ENV_FASHION)
         assert sh.stack.currentWidget() is sh.fashion
+        # RENDER: entra, y una pieza GLB queda en su escena con luces y cámara
+        import render3d.scene as R3S
+        import render3d.scene_glb as R3G
+        r3 = R3S.new_scene()
+        r3m = R3S.add_material(r3, R3S.material(name="Pieza"))
+        R3S.add_object(r3, R3S.prim([[0, 0, 0], [40, 0, 0], [0, 40, 0], [0, 0, 40]],
+                                    [[0, 2, 1], [0, 1, 3], [0, 3, 2], [1, 2, 3]], None, None, r3m), "Pieza")
+        rcfg, sh.render.cfg = sh.render.cfg, os.path.join(d, "cfg")
+        assert sh.switch(ENV_RENDER) and sh.stack.currentWidget() is sh.render
+        assert sh.render.open_path(R3G.export(os.path.join(d, "pieza.glb"), r3, "Pieza"))
+        assert sh.render.doc["lights"] and sh.render.doc["shots"] and not sh.render.empty
+        sh.render.save_now()
+        sh.render.new_scene()
+        sh.render.cfg = rcfg
         fcat = FGA.catalog()
         assert len(fcat) >= 7
         for fg in fcat.values():

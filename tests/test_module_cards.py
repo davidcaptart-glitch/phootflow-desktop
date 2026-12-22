@@ -25,12 +25,12 @@ class Cards(unittest.TestCase):
 
     def test_every_environment_and_the_rest(self):
         cs = M.cards()
-        for env in D.ENVIRONMENTS:
+        for env in D.APP_ENVIRONMENTS:
             self.assertEqual(cs[env]["state"], "available", env)
         self.assertEqual(cs["library"]["kind"], "place")
-        for m in ("forms", "sculpt", "render"):
+        for m in ("forms", "sculpt"):
             self.assertEqual(cs[m]["state"], "soon")
-            self.assertNotIn(m, D.ENVIRONMENTS)
+            self.assertNotIn(m, D.APP_ENVIRONMENTS)
 
     def test_no_license_in_cards(self):
         for c in M.cards().values():
@@ -126,7 +126,7 @@ class Model(unittest.TestCase):
         self.assertIsNone(M.from_model({"kind": "ask", "question": "¿?", "options": [{"module": "studio",
                                                                                       "label": "a"}]}))
         self.assertIsNone(M.from_model("no es json"))
-        r = M.from_model('{"kind": "module", "steps": [{"module": "render"}], "confidence": 7}')
+        r = M.from_model('{"kind": "module", "steps": [{"module": "sculpt"}], "confidence": 7}')
         self.assertEqual((r.kind, r.source, r.confidence), ("soon", "modelo", 1.0))
         r = M.from_model({"kind": "plan", "steps": [{"module": "vector"}, {"module": "fashion"}]},
                          ent=ent("vector"))
