@@ -989,13 +989,18 @@ class EntityView(QWidget):
         if not self.ref:
             return
         try:
-            c = self.hub.area_content(self.ref, area_id)
+            ov = getattr(self, "last_overview", None)       # el resumen que acaba de calcular la cabecera
+            if ov is not None and ov["entity"]["ref"] == self.ref and self.hub.area(self.ref, area_id)["kind"] == "overview":
+                c = {"area": self.hub.area(self.ref, area_id), "overview": ov}
+            else:
+                c = self.hub.area_content(self.ref, area_id)
         except H.HubError as exc:
             self._set_body(_label(str(exc), "warn", True))
             return
         kind = c["area"]["kind"]
         if kind == "overview":
             self._set_body(self._overview(c["overview"]))
+            self.last_overview = None
         elif kind == "collaboration":
             self._set_body(self._collab(c))
         elif kind == "activity":
@@ -1816,6 +1821,7 @@ class EntityBoard(QWidget):
             return
         self.chips_box.setVisible(True)
         ov = self.hub.overview(ref)
+        self.areas_view.last_overview = ov                 # una sola vez: el área «Resumen» lo reutiliza
         cfg = self.hub.config(ref)
         areas = self.hub.areas(ref, cfg)
         portal = "portal preparado" if cfg["portal"].get("enabled") else "sin portal"
@@ -1971,7 +1977,7 @@ class EntityTree(QTreeWidget):
         ref = it.data(0, Qt.UserRole)
         hub = self.scr.hub
         try:
-            counts = hub.overview(ref)["areas"]
+            counts = hub.entity_counts(ref)
             areas = hub.areas(ref)
         except (H.HubError, C.CatalogError):
             return

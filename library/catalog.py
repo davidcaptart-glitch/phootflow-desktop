@@ -388,6 +388,36 @@ class Catalog:
                    (target, field, None if old is None else _j(old), None if new is None else _j(new), source, score,
                     by, time.time()))
 
+    def trails(self, ids, changed_only: bool = True) -> dict[str, list[dict]]:
+        """El rastro de muchos activos de una vez ({id: [...]}), sin una consulta por archivo. `changed_only` = solo
+        lo que tenía un valor antes (los cambios, no las primeras clasificaciones)."""
+        ids = [aid_of(i) for i in ids]
+        out: dict[str, list[dict]] = {}
+        extra = " and old is not null" if changed_only else ""
+        for i in range(0, len(ids), 900):
+            chunk = ids[i:i + 900]
+            for r in self._q(f"select * from trail where target in ({','.join('?' * len(chunk))}){extra} order by n",
+                             chunk):
+                d = dict(r)
+                d["old"] = _l(d["old"], None) if d["old"] else None
+                d["new"] = json.loads(d["new"]) if d["new"] else None
+                out.setdefault(d["target"], []).append(d)
+        return out
+
+    def light(self, ids) -> list[dict]:
+        """Lo mínimo de muchos activos (id, name, type, status, module, workspace, added, mtime), sin decodificar
+        nada: para contar y agrupar miles (las áreas de una entidad, su actividad)."""
+        ids = [aid_of(i) for i in ids]
+        out = []
+        for i in range(0, len(ids), 900):
+            chunk = ids[i:i + 900]
+            out += [dict(r) for r in self._q(
+                "select id, name, type, status, module, workspace, added, mtime from asset where id in "
+                f"({','.join('?' * len(chunk))})", chunk)]
+        for r in out:
+            r["ref"] = asset_ref(r["id"])
+        return out
+
     def trail(self, target: str) -> list[dict]:
         """Rastro de clasificaciones de un activo o una relación: qué cambió, de qué a qué, quién o qué lo hizo."""
         out = []
@@ -907,9 +937,10 @@ class Catalog:
         for w in norm(text).split():
             sql += " and search like ?"
             args.append(f"%{w}%")
-        rows = [self._row(r) for r in self._q(sql, args)]
-        if ids is not None:
-            rows = [r for r in rows if r["id"] in ids]
+        raw = self._q(sql, args)
+        if ids is not None:                       # antes de decodificar: de 18 000 filas solo las de la entidad
+            raw = [r for r in raw if r["id"] in ids]
+        rows = [self._row(r) for r in raw]
         if tags:
             rows = [r for r in rows if all(t in r["tags"] for t in tags)]
         if publishable:

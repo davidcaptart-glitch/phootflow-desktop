@@ -336,7 +336,21 @@ class Hub:
             raise HubError(f"La entidad no tiene el área «{area_id}».")
         return a
 
-    def _area_assets(self, area: dict, pool: set[str]) -> list[dict]:
+    def _area_assets(self, area: dict, pool: set[str], light: list[dict] | None = None) -> list[dict]:
+        """Los activos de un área. Con `light` (`Catalog.light` de la entidad) se filtra sin decodificar nada: para
+        contar."""
+        if light is not None:
+            if area["kind"] == "archive":
+                rows = [r for r in light if r["status"] == "archived"]
+            elif area["kind"] in ASSET_KINDS:
+                st = set(area.get("status") or [k for k in C.STATUSES if k != "archived"])
+                tt = set(self.cat._expand_types(area["asset_types"] or [S.ANY]))
+                rows = [r for r in light if r["status"] in st and (not tt or r["type"] in tt)]
+            else:
+                return []
+            if area["workspaces"]:
+                rows = [r for r in rows if r["workspace"] in area["workspaces"] or r["module"] in area["workspaces"]]
+            return rows
         if area["kind"] == "archive":
             rows = self.cat.find(status=["archived"])
         elif area["kind"] in ASSET_KINDS:
@@ -357,9 +371,7 @@ class Hub:
         if area["kind"] in ASSET_KINDS + ("archive",):
             out["assets"] = self._area_assets(area, pool)
         if area["entity_types"] and area["kind"] in ("assets", "entities", "people", "projects"):
-            pred = area["predicates"][0] if len(area["predicates"]) == 1 else None
-            out["entities"] = self.cat.find_entities(types=area["entity_types"], related_to=ref, deep=True,
-                                                     predicate=pred)
+            out["entities"] = self._area_entities(ref, area)
             if area.get("group_by"):
                 for e in out["entities"]:
                     out["groups"].setdefault(str(e.get("data", {}).get(area["group_by"]) or "—"), []).append(e)
@@ -374,6 +386,17 @@ class Hub:
             out["overview"] = self.overview(ref)
         return out
 
+    def _area_entities(self, ref: str, area: dict) -> list[dict]:
+        if not area["entity_types"]:
+            return []
+        pred = area["predicates"][0] if len(area["predicates"]) == 1 else None
+        return self.cat.find_entities(types=area["entity_types"], related_to=ref, deep=True, predicate=pred)
+
+    def entity_counts(self, ref: str) -> dict[str, int]:
+        """Cuántas entidades hay en cada área de entidades (para el árbol: sin tocar los archivos)."""
+        return {a["id"]: len(self._area_entities(ref, a)) for a in self.areas(ref)
+                if a["kind"] in ("entities", "people", "projects")}
+
     def areas_of_asset(self, ref: str, aid: str) -> list[str]:
         """En qué áreas de la entidad sale un activo (puede ser en varias: es el mismo archivo)."""
         aid = C.aid_of(aid)
@@ -387,14 +410,14 @@ class Hub:
         e = self._entity(ref)
         cfg = self.config(ref)
         pool = self.cat.assets_of(ref)
-        rows = self.cat.assets(pool)
+        rows = self.cat.light(pool)
         rel = lambda types: self.cat.find_entities(types=types, related_to=ref, deep=True)  # noqa: E731
         counts = {}
         for a in self.areas(ref, cfg):
             if a["kind"] in ASSET_KINDS + ("archive",):
-                counts[a["id"]] = len(self._area_assets(a, pool))
+                counts[a["id"]] = len(self._area_assets(a, pool, rows))
             elif a["kind"] in ("entities", "people", "projects"):
-                counts[a["id"]] = len(self.area_content(ref, a["id"], pool)["entities"])
+                counts[a["id"]] = len(self._area_entities(ref, a))
         ws = {}
         for r in rows:
             k = r["workspace"] or r["module"]
@@ -419,11 +442,13 @@ class Hub:
             for h in self.cat.history(r):
                 out.append({"at": h["at"], "kind": "entity." + h["action"], "ref": r, "detail": h["detail"],
                             "by": h["by"]})
-        for a in self.cat.assets(self.cat.assets_of(ref)):
+        rows = self.cat.light(self.cat.assets_of(ref))
+        trails = self.cat.trails([a["id"] for a in rows])      # una consulta por 900, no una por archivo
+        for a in rows:
             out.append({"at": a["added"], "kind": "asset.new", "ref": a["ref"], "detail": a["name"], "by": ""})
             if a["mtime"] and a["mtime"] > a["added"] + 1:
                 out.append({"at": a["mtime"], "kind": "asset.updated", "ref": a["ref"], "detail": a["name"], "by": ""})
-            for t in self.cat.trail(a["id"]):
+            for t in trails.get(a["id"], ()):
                 if t["old"] is not None:
                     out.append({"at": t["at"], "kind": f"asset.{t['field']}", "ref": a["ref"],
                                 "detail": f"{a['name']}: {t['old']} → {t['new']}", "by": t["by"]})
