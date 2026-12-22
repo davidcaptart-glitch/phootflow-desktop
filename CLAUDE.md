@@ -1769,6 +1769,17 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   «reference», entidad «references» y relación «reference_of» en `assets/library/`; `library_adapter.
   ReferencesAdapter` (en `library.adapters.default_adapters`): `refs:mine` «Mis referencias» tiene cada tablero y
   cada imagen es referencia de su tablero. Pruebas en `tests/test_references.py` (servidor local, sin red).
+  Pieza 2 hecha (panel, `references_ui.py`): `ReferencesPanel(cfg, proyecto, module=)` = cabecera «Referencias ·
+  N», buscar, «Añadir» (Archivo… Ctrl+Mayús+R, Pegar Ctrl+V, arrastrar archivos/imágenes/URL, Desde una URL… en un
+  hilo, De otros proyectos…, Nota, Color), Lista ↔ Tablero (`BoardView`: libre, arrastrar = `pos`, Ctrl+rueda, doble
+  clic = flotante), ficha (cuentagotas en la imagen `PickImage` y en la paleta → `colorPicked` y portapapeles,
+  «Solo referencia» que pide confirmar al quitarla, origen, nota, etiquetas propias y de la IA, color de etiqueta,
+  Parecidas, Flotante, Calco → `calcoRequested(ruta, id)`, Quitar) y estado vacío que dice qué hacer; `set_project`,
+  `tag_later` (CLIP local en un hilo si el modelo ya está). `FloatWindow`: siempre encima, opacidad, ‹ ›, Alt =
+  `WindowTransparentForInput`. `FromOthersDialog` (etiquetas, color, proyecto, buscar; lo elegido se enlaza),
+  `ask_place` (`PlaceDialog`: calco / es mía / no) y `share_notice`. Diálogos por `_info`/`_confirm`/`_ask_text`/
+  `_choose_files`/`_place_dialog`. Se engancha en cada distribución con `fold_panel.Fold(módulo, "refs", panel,
+  "Referencias", side="right")` (la sesión de diseño). Pruebas en `tests/test_references_ui.py`.
 - `.github/workflows/build.yml` — en etiquetas `v*`: pruebas, PyInstaller, selftest del .exe, zip de código,
   sumas y release.
 
