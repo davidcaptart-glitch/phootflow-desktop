@@ -1,0 +1,335 @@
+"""El asistente en pantalla (Qt): la mascota del modo Híbrido con su distintivo y su nube, abajo a la derecha del Shell.
+
+- Solo en Híbrido (`ai_mode.shows_assistant`) y si Ajustes › Asistente no lo tiene «Oculto». En «A demanda» se ve la
+  mascota pequeña y la nube sale al pulsarla; en «Proactivo» la nube sale sola con las sugerencias (frenos en
+  `assistant_prefs.can_suggest`).
+- `show_state(AssistantState)`: pose de la mascota (`Mascot.pose_of`), con la transición una vez si la hay (al revés
+  con «#rev»; sin transiciones con «Reducir movimiento»), distintivo común (`Mascot.badge`) y nube con el mensaje.
+- Nube de sugerencia: «Ahora no», «No sugerir esto» y «Cambiar en Ajustes ›». Nube de error: «Entendido».
+- Sin motor todavía: `demo(shell)` recorre los estados con `assistant_state.Simulator` (Ctrl+K «Asistente: probar los
+  estados»)."""
+from __future__ import annotations
+
+import time
+
+from PySide6.QtCore import QEvent, QObject, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QMovie
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+
+import assistant_prefs as AP
+import assistant_state as AS
+import mascots as MS
+import theme as T
+
+BADGE_ICON = {"waves": "waves", "dots": "dots", "bulb": "bulb", "hand": "hand", "check": "check", "warn": "warn"}
+BADGE_COLOR = {"error": T.DANGER, "completed": T.OK, "waiting_approval": T.WARN}
+SIZE = 96
+
+QSS = f"""
+QFrame#asBubble {{ background: {T.SURFACE_2}; border: 1px solid {T.LINE}; border-radius: 14px; }}
+QFrame#asBubble[kind="error"] {{ border-color: {T.DANGER}; }}
+QFrame#asBubble[kind="waiting_approval"] {{ border-color: {T.WARN}; }}
+QFrame#asBubble[kind="suggesting"] {{ border-color: {T.ACCENT}; }}
+QLabel#asName {{ color: {T.MUTED}; font-size: 10.5px; font-weight: 700; letter-spacing: 0.5px; }}
+QLabel#asText {{ color: {T.TEXT_STRONG}; font-size: 12.5px; }}
+QPushButton#asBtn {{ background: {T.SURFACE_3}; border: 1px solid {T.LINE}; border-radius: 7px; color: {T.TEXT};
+    padding: 4px 10px; font-size: 11.5px; }}
+QPushButton#asBtn:hover {{ border-color: {T.FAINT}; color: {T.TEXT_STRONG}; }}
+QLabel#asBadge {{ background: {T.SURFACE}; border: 1px solid {T.LINE}; border-radius: 13px; }}
+"""
+
+
+def _reduced(settings) -> bool:
+    import mascots_ui as MU
+    return AP.reduced(settings, MU.reduce_motion())
+
+
+class Bubble(QFrame):
+    """La nube: nombre de la mascota, texto y botones según el estado."""
+
+    later = Signal()
+    mute = Signal()
+    seen = Signal()
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        import settings_link as SL
+        self.setObjectName("asBubble")
+        self.setMaximumWidth(300)
+        v = QVBoxLayout(self)
+        v.setContentsMargins(12, 10, 12, 10)
+        v.setSpacing(6)
+        self.name = QLabel()
+        self.name.setObjectName("asName")
+        v.addWidget(self.name)
+        self.text = QLabel()
+        self.text.setObjectName("asText")
+        self.text.setWordWrap(True)
+        v.addWidget(self.text)
+        self.row = QHBoxLayout()
+        self.row.setSpacing(6)
+        self.b_later = self._btn(SL.tr("Ahora no"), self.later)
+        self.b_mute = self._btn(SL.tr("No sugerir esto"), self.mute)
+        self.b_seen = self._btn(SL.tr("Entendido"), self.seen)
+        self.row.addStretch(1)
+        v.addLayout(self.row)
+        self.link = SL.link(SL.tr("Cambiar en Ajustes ›"), "assistant", "ai_assistant")
+        v.addWidget(self.link, 0, Qt.AlignLeft)
+        self.kind = ""
+
+    def _btn(self, text, sig) -> QPushButton:
+        b = QPushButton(text)
+        b.setObjectName("asBtn")
+        b.setCursor(Qt.PointingHandCursor)
+        b.clicked.connect(sig.emit)
+        self.row.addWidget(b)
+        return b
+
+    def set_content(self, name: str, state: str, text: str) -> None:
+        self.kind = state
+        self.name.setText(name.upper())
+        self.text.setText(text)
+        self.b_later.setVisible(state == "suggesting")
+        self.b_mute.setVisible(state == "suggesting")
+        self.link.setVisible(state == "suggesting")
+        self.b_seen.setVisible(state == "error")
+        self.setProperty("kind", state)
+        self.style().unpolish(self)
+        self.style().polish(self)
+        self.adjustSize()
+
+
+class Assistant(QWidget):
+    """Mascota + distintivo + nube, flotando sobre el Shell (no roba el foco ni tapa el clic fuera de sí)."""
+
+    seen = Signal()
+
+    def __init__(self, shell, cfg_dir: str = ""):
+        super().__init__(shell)
+        import mascots_ui as MU
+        self.shell = shell
+        self.cfg = cfg_dir
+        self.setStyleSheet(QSS)
+        self.setAttribute(Qt.WA_TranslucentBackground)
+        self.mascot = MS.get(cfg_dir, MS.chosen(shell.s))
+        v = QVBoxLayout(self)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.setSpacing(4)
+        self.bubble = Bubble()
+        self.bubble.later.connect(self._later)
+        self.bubble.mute.connect(self._mute)
+        self.bubble.seen.connect(self._seen)
+        v.addWidget(self.bubble, 0, Qt.AlignRight)
+        holder = QWidget()
+        holder.setFixedSize(SIZE, SIZE)
+        self.view = MU.MascotView(self.mascot, SIZE, "idle", holder)
+        self.view.setGeometry(0, 0, SIZE, SIZE)
+        self.view.setCursor(Qt.PointingHandCursor)
+        self.view.mousePressEvent = lambda e: self.toggle_bubble()
+        self.badge = QLabel(holder)
+        self.badge.setObjectName("asBadge")
+        self.badge.setFixedSize(26, 26)
+        self.badge.setAlignment(Qt.AlignCenter)
+        self.badge.move(SIZE - 26, 0)
+        v.addWidget(holder, 0, Qt.AlignRight)
+        self.state = AS.AssistantState("idle", time.time())
+        self.pose = "idle"
+        self.kind = ""                      # clase de la sugerencia en curso (para «No sugerir esto»)
+        self.bubble_open = False
+        self.last_suggestion = 0.0
+        self._movie: QMovie | None = None
+        self._rev = QTimer(self)
+        self._rev.timeout.connect(self._rev_step)
+        self.show_state(self.state)
+
+    # ------------------------------------------------------------------ estado
+    def set_mascot(self, mid: str) -> None:
+        self.mascot = MS.get(self.cfg, mid)
+        self.view.set_mascot(self.mascot, self.pose)
+        self.show_state(self.state)
+
+    def show_state(self, st: AS.AssistantState, kind: str = "") -> None:
+        import icons
+        self.state = st
+        self.kind = kind or self.kind
+        m = self.mascot
+        pose = m.pose_of(st.state) if m else "idle"
+        self._go_pose(pose)
+        b = m.badge(st.state) if m else ""
+        if b:
+            self.badge.setPixmap(icons.pixmap(BADGE_ICON.get(b, b), 15, BADGE_COLOR.get(st.state, T.ACCENT_HOVER)))
+        self.badge.setVisible(bool(b))
+        text = st.message or ""
+        auto = st.state in ("suggesting", "waiting_approval", "error", "completed")
+        if text and (auto or self.bubble_open):
+            self.bubble.set_content(m.name if m else "", st.state, text)
+            self.bubble.show()
+        elif not self.bubble_open or not text:
+            self.bubble.hide()
+        self._place()
+
+    def toggle_bubble(self) -> None:
+        """Clic en la mascota: abre o cierra la nube (en «A demanda» es la forma de llamarlo)."""
+        import settings_link as SL
+        self.bubble_open = not self.bubble.isVisible()
+        if self.bubble_open:
+            text = self.state.message or SL.tr("¿En qué te ayudo? Pronto podrás pedírmelo aquí.")
+            self.bubble.set_content(self.mascot.name if self.mascot else "", self.state.state, text)
+            self.bubble.show()
+        else:
+            self.bubble.hide()
+        self._place()
+
+    def _go_pose(self, pose: str) -> None:
+        if pose == self.pose and self.view.pose:
+            return
+        old, self.pose = self.pose, pose
+        tr = self.mascot.transition(old, pose) if self.mascot else None
+        if tr and not _reduced(self.shell.s):
+            self._play_once(tr[0], tr[1], pose)
+        else:
+            self.view.pose = ""
+            self.view.show_pose(pose)
+
+    def _play_once(self, path: str, reverse: bool, then: str) -> None:
+        self._stop_transition()
+        mv = QMovie(path)
+        if not mv.isValid() or mv.frameCount() < 2:
+            self.view.pose = ""
+            self.view.show_pose(then)
+            return
+        mv.jumpToFrame(0)
+        fs = mv.currentImage().size()
+        if fs.height() > 0:
+            mv.setScaledSize(QSize(round(fs.width() * SIZE / fs.height()), SIZE))
+        self._movie, self._then = mv, then
+        self.view.pose = "transition"
+        self.view.setMovie(mv)
+        if reverse:
+            self._frame = mv.frameCount() - 1
+            mv.jumpToFrame(self._frame)
+            self._rev.start(max(20, mv.nextFrameDelay() or 42))
+        else:
+            mv.frameChanged.connect(lambda i: i >= mv.frameCount() - 1 and QTimer.singleShot(0, self._end_transition))
+            mv.start()
+
+    def _rev_step(self) -> None:
+        self._frame -= 1
+        if self._movie is None or self._frame < 0:
+            self._end_transition()
+            return
+        self._movie.jumpToFrame(self._frame)
+
+    def _end_transition(self) -> None:
+        then = getattr(self, "_then", self.pose)
+        self._stop_transition()
+        self.view.pose = ""
+        self.view.show_pose(then)
+
+    def _stop_transition(self) -> None:
+        self._rev.stop()
+        if self._movie is not None:
+            self._movie.stop()
+            self.view.setMovie(None)
+            self._movie.deleteLater()
+            self._movie = None
+
+    # ------------------------------------------------------------------ botones de la nube
+    def _later(self) -> None:
+        self.bubble.hide()
+        self.show_state(AS.AssistantState("idle", time.time()))
+
+    def _mute(self) -> None:
+        if self.kind:
+            AP.mute(self.shell.s, self.kind)
+        self._later()
+
+    def _seen(self) -> None:
+        self.seen.emit()
+        self._later()
+
+    def suggest(self, kind: str, text: str, busy: bool = False) -> bool:
+        """Saca una sugerencia si los frenos lo permiten (proactivo, no silenciada, sin trazo en curso, intervalo)."""
+        if not AP.can_suggest(self.shell.s, kind, self.last_suggestion, busy):
+            return False
+        self.last_suggestion = time.time()
+        self.show_state(AS.AssistantState("suggesting", time.time(), message=text), kind)
+        return True
+
+    # ------------------------------------------------------------------ sitio
+    def _place(self) -> None:
+        p = self.parentWidget()
+        if p is None:
+            return
+        self.adjustSize()
+        sz = self.sizeHint()
+        self.resize(sz)
+        self.move(p.width() - sz.width() - 24, p.height() - sz.height() - 34)
+        self.raise_()
+
+
+class _Follow(QObject):
+    def __init__(self, a: Assistant):
+        super().__init__(a)
+        self.a = a
+
+    def eventFilter(self, obj, e):
+        if e.type() == QEvent.Resize:
+            self.a._place()
+        return False
+
+
+def refresh(shell) -> None:
+    """Enseña u oculta la mascota según el modo y Ajustes › Asistente."""
+    import ai_mode as AM
+    a = getattr(shell, "assistant", None)
+    if a is None:
+        return
+    on = AM.shows_assistant(AM.get(shell.s)) and MS.behavior(shell.s) != MS.HIDDEN
+    if on and a.mascot is not None and a.mascot.id != MS.chosen(shell.s):
+        a.set_mascot(MS.chosen(shell.s))
+    a.setVisible(on)
+    if on:
+        a._place()
+
+
+def install(shell, cfg_dir: str = "") -> Assistant:
+    a = Assistant(shell, cfg_dir)
+    shell.assistant = a
+    shell.installEventFilter(_Follow(a))
+    try:
+        import ai_mode_ui as AMU
+        AMU.on_change(shell, lambda _m: refresh(shell))
+    except Exception:
+        pass
+    refresh(shell)
+    return a
+
+
+def demo(shell) -> bool:
+    """Recorre los estados de prueba con la mascota elegida (sin IA). Devuelve False si no se ve el asistente."""
+    a = getattr(shell, "assistant", None)
+    if a is None:
+        return False
+    import ai_mode as AM
+    if not AM.shows_assistant(AM.get(shell.s)):
+        import ai_mode_ui as AMU
+        AMU.set_mode(shell, AM.HYBRID)
+    a.show()
+    sim = AS.Simulator()
+    t = QTimer(a)
+
+    def tick():
+        st = sim.state()
+        if st is None:
+            t.stop()
+            t.deleteLater()
+            a.show_state(AS.AssistantState("idle", time.time()))
+            refresh(shell)
+            return
+        if st.state != a.state.state or st.message != a.state.message:
+            a.show_state(st, "demo")
+    t.timeout.connect(tick)
+    t.start(200)
+    tick()
+    return True

@@ -1274,7 +1274,7 @@ class SettingsScreen(QWidget):
               key="ai_mascot")
         g.add_widget(box)
         self.w_behavior = Seg([(k, n) for k, n, _d in MS.BEHAVIORS], MS.behavior(s))
-        self.w_behavior.changed.connect(lambda v: MS.set_behavior(self._s(), v))
+        self.w_behavior.changed.connect(lambda v: (MS.set_behavior(self._s(), v), self._assistant_changed()))
         g.add("Cuándo aparece", "Oculto: no se ve · A demanda: solo cuando lo llamas · Proactivo: sugiere cuando ve "
               "algo útil", self.w_behavior, "new", key="ai_assistant")
         g = p.group("Sugerencias")
@@ -1304,6 +1304,13 @@ class SettingsScreen(QWidget):
         mid = MS.choose(self._s(), mid)
         for k, c in self.w_mascots.items():
             c.set_on(k == mid)
+        self._assistant_changed()
+
+    def _assistant_changed(self) -> None:
+        """La mascota en pantalla sigue a lo que se elige aquí."""
+        if self.shell is not None and getattr(self.shell, "assistant", None) is not None:
+            import assistant_ui as AU
+            AU.refresh(self.shell)
 
     def _unmute(self) -> None:
         import assistant_prefs as AP

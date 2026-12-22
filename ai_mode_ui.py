@@ -124,10 +124,19 @@ def install(shell) -> ModeSeg:
     sc.setContext(Qt.ApplicationShortcut)
     sc.activated.connect(lambda: set_mode(shell, AM.next_mode(current(shell))))
     shell._ai_mode_shortcut = sc
+    try:   # la mascota del modo Híbrido, abajo a la derecha (assistant_ui)
+        import assistant_ui as AU
+        import library_ui as LU
+        AU.install(shell, LU._cfg_dir(shell))
+    except Exception:
+        import traceback
+        traceback.print_exc()
     try:
         from actions import bind as AB, registry as R
         R.load_builtin()
-        AB.bind(R.SHELL, {"shell.ai.mode." + k: (lambda k=k: set_mode(shell, k)) for k in AM.KEYS})
+        h = {"shell.ai.mode." + k: (lambda k=k: set_mode(shell, k)) for k in AM.KEYS}
+        h["shell.ai.assistant.demo"] = lambda: __import__("assistant_ui").demo(shell)
+        AB.bind(R.SHELL, h)
     except Exception:
         import traceback
         traceback.print_exc()

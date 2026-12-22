@@ -241,6 +241,14 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   `assistant_prefs` (sin Qt, `ai/tone`, `ai/motion`, `ai/sound`, `ai/suggest_every`, `ai/muted`; `can_suggest` = los
   frenos: proactivo, no silenciada, nunca durante un trazo o arrastre, el intervalo). Ajustes › Privacidad: los cuatro
   permisos de INSIGHTS (`insights_<permiso>`, origen «ajustes»). Pruebas en `tests/test_first_run.py`.
+- `assistant_state.py` (sin Qt) + `assistant_ui.py` — **la mascota en pantalla**, sin IA todavía. `assistant_state` =
+  la tabla de prioridades del §7.1 (`Context` → `AssistantState`: error ≥ 6 s y hasta verlo, waiting_approval, listening,
+  thinking, working, completed 2 s, suggesting, idle) y `Simulator` (recorrido `DEMO`). `assistant_ui.Assistant` abajo a
+  la derecha del Shell (`AU.install` desde `ai_mode_ui.install`; solo en Híbrido y si no está «Oculto», `refresh`):
+  pose por estado con la transición una vez (al revés con `#rev`, sin ella con movimiento reducido), distintivo común
+  y nube (`Bubble`: sugerencia con «Ahora no», «No sugerir esto» y «Cambiar en Ajustes ›»; error con «Entendido»);
+  clic en la mascota abre la nube (A demanda); `suggest(kind, texto, busy)` pasa por `AP.can_suggest`. Ctrl+K
+  «Asistente: probar los estados» (`shell.ai.assistant.demo`, `AU.demo`). Pruebas en `tests/test_assistant.py`.
 - `share_core.py` (sin Qt) + `share_ui.py` — **Compartir** (aprobado: C para compartir + pantalla B para verlo).
   `ShareDialog` = ventana en dos pasos (qué y nombre; protección en tarjetas `SC.cards` y caducidad
   `expiry_choices`) con la vista del cliente a la derecha (`SC.preview`: reducida y con la marca quemada, sobre el
