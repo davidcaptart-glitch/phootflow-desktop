@@ -227,6 +227,11 @@ def el_info(d: dict, el: dict, page: int, uploads: str = "") -> dict:
                    color=el.get("color", ""), align=el.get("align", "center"))
         if (el.get("tfx") or {}).get("type"):
             out["effect"] = el["tfx"]["type"]
+        styled = [r for r in G.text_runs(el) if len(r) > 1]
+        if styled:
+            out["styled"] = [dict({k: v for k, v in r.items() if k != "t" and k != "k"}, text=r["t"],
+                                  **({"size": out_len(d, float(el.get("size", 0)) * float(r["k"]))} if "k" in r
+                                     else {})) for r in styled]
     elif t == "shape":
         out.update(shape=el.get("shape", ""), fill=el.get("fill", ""), stroke=el.get("stroke", ""),
                    stroke_w=out_len(d, el.get("stroke_w", 0.0)), radius=out_len(d, el.get("radius", 0.0)))
@@ -573,7 +578,9 @@ def backdrop_issues(d: dict, cache, brand: dict | None = None) -> tuple[list[dic
             seen.add(el["id"])
             large = _large(d, el)
             need = 3.0 if large else 4.5
-            worst = _judge(cells, el["color"])[0]
+            inks = [el["color"]] + [r["color"] for r in G.text_runs(el) if r.get("color") and r.get("t", "").strip()
+                                    and _COLOR.match(str(r["color"]))]
+            worst, ink_bad = min((_judge(cells, c)[0], c) for c in dict.fromkeys(inks))
             split = _judge(around if around is not None else cells, el["color"])[1]
             nm = G.layer_name(el)[:40]
             size_txt = (f"{_seen_px(d, el['size']):.0f} px en un móvil" if unit != "mm"
@@ -592,12 +599,19 @@ def backdrop_issues(d: dict, cache, brand: dict | None = None) -> tuple[list[dic
                                   else None))
             if worst < need:
                 fix = _better_color(cells, need, brand)
-                tip = (f" Con {fix[1]} se leería ({fix[0]:.1f}:1): graphics.el.set_color." if fix else
-                       " Ningún color se lee en todo ese fondo: muévelo o ponle debajo una forma lisa.")
-                out.append(_issue("text_contrast", "warn", f"«{nm}» se lee mal: contraste {worst:.1f}:1 en la peor "
-                                  f"zona de lo que tiene detrás (pide {need:g}:1 con letra de {size_txt})." + tip,
-                                  i, el["id"], {"tool": "graphics.el.set_color",
-                                                "params": {"id": el["id"], "color": fix[1]}} if fix else None))
+                frag = "" if ink_bad == el["color"] else next(
+                    (r["t"].strip() for r in G.text_runs(el) if r.get("color") == ink_bad and r["t"].strip()), "")
+                tool = "graphics.el.style_text" if frag else "graphics.el.set_color"
+                tip = (f" Con {fix[1]} se leería ({fix[0]:.1f}:1): {tool}." if fix else
+                       " Ningún color se lee en todo ese fondo: muévelo o ponle debajo una forma lisa "
+                       "(graphics.photo.shade).")
+                part = f" (el trozo «{frag[:30]}», en {ink_bad})" if frag else ""
+                params = {"id": el["id"], "color": fix[1]} if fix else None
+                if params and frag:
+                    params["fragment"] = frag
+                out.append(_issue("text_contrast", "warn", f"«{nm}»{part} se lee mal: contraste {worst:.1f}:1 en la "
+                                  f"peor zona de lo que tiene detrás (pide {need:g}:1 con letra de {size_txt})." + tip,
+                                  i, el["id"], {"tool": tool, "params": params} if params else None))
     return out, seen
 
 
@@ -1000,6 +1014,82 @@ def set_text(d, ctx: Ctx, id: str, text: str) -> dict:
     return _edit(d, ctx, id, fn)
 
 
+def _spans(text: str, fragment: str, occurrence: int) -> list[tuple[int, int]]:
+    """Dónde está el fragmento: todas sus apariciones (occurrence 0) o la n-ésima (desde 1). Sin distinguir
+    mayúsculas si tal cual no está."""
+    if not fragment:
+        raise ToolError("fragment: está vacío.")
+    hay, nee = text, fragment
+    if fragment not in text:
+        hay, nee = text.lower(), fragment.lower()
+    found, i = [], hay.find(nee)
+    while i >= 0:
+        found.append((i, i + len(nee)))
+        i = hay.find(nee, i + len(nee))
+    if not found:
+        raise ToolError(f"«{fragment}» no está en el texto, que dice: «{text[:120]}{'…' if len(text) > 120 else ''}».")
+    if occurrence:
+        if occurrence > len(found):
+            raise ToolError(f"«{fragment}» sale {len(found)} {'vez' if len(found) == 1 else 'veces'}: occurrence "
+                            f"de 1 a {len(found)} (0 = todas).")
+        return [found[occurrence - 1]]
+    return found
+
+
+def style_text(d, ctx: Ctx, id: str, fragment: str, occurrence: int = 0, bold=None, italic=None, underline=None,
+               color: str = "", size=None) -> dict:
+    """Da estilo propio (negrita, cursiva, subrayado, color, tamaño) a un trozo de un texto, buscado por lo que dice
+    (no por posición). Lo demás del texto no cambia."""
+    if bold is None and italic is None and underline is None and not color and size is None:
+        raise ToolError("Da al menos uno de bold, italic, underline, color o size.")
+    col = _color(color) if color else ""
+    if size is not None and size <= 0:
+        raise ToolError("size tiene que ser mayor que 0.")
+
+    def fn(el):
+        _text_only(el)
+        text = el.get("text", "")
+        spans = _spans(text, fragment, occurrence)
+        chars = []                                         # el formato de cada letra
+        for r in G.text_runs(el):
+            fmt = {k: r[k] for k in G.RUN_KEYS if k in r}
+            chars += [fmt] * len(r.get("t", ""))
+        new = {}
+        if bold is not None:
+            new["b"] = bool(bold)
+        if italic is not None:
+            new["i"] = bool(italic)
+        if underline is not None:
+            new["u"] = bool(underline)
+        if col:
+            new["color"] = col
+        if size is not None:
+            new["k"] = round(in_len(d, size) / max(float(el.get("size", 1)), 1e-6), 4)
+        for a_, b_ in spans:
+            for k in range(a_, b_):
+                chars[k] = dict(chars[k], **new)
+        runs, prev = [], None
+        for ch, fmt in zip(text, chars):
+            if runs and fmt == prev:
+                runs[-1]["t"] += ch
+            else:
+                runs.append(dict(fmt, t=ch))
+                prev = fmt
+        G.set_runs(el, runs)
+        G.fit_text(el)
+    return _edit(d, ctx, id, fn)
+
+
+def clear_text_styles(d, ctx: Ctx, id: str) -> dict:
+    def fn(el):
+        _text_only(el)
+        if not el.get("runs"):
+            raise ToolError(f"«{G.layer_name(el)[:30]}» no tiene trozos con estilo propio.")
+        G.set_runs(el, None)
+        G.fit_text(el)
+    return _edit(d, ctx, id, fn)
+
+
 def set_box(d, ctx: Ctx, id: str, x=None, y=None, w=None, h=None) -> dict:
     if x is None and y is None and w is None and h is None:
         raise ToolError("Da al menos uno de x, y, w, h.")
@@ -1031,8 +1121,11 @@ def set_color(d, ctx: Ctx, id: str, color: str, part: str = "auto") -> dict:
                    "vector": "fill"}.get(t)
         if t == "text" and key == "text":
             el["color"] = c
-            for r in el.get("runs") or []:
+            runs = [dict(r) for r in el.get("runs") or []]
+            for r in runs:
                 r.pop("color", None)
+            if runs:
+                G.set_runs(el, runs)
         elif t == "shape" and key in ("fill", "stroke"):
             el.pop("grad", None)
             el[key] = c
@@ -1347,7 +1440,8 @@ CHANGE = {
     "graphics.page.background": background,
     "graphics.el.add_text": add_text, "graphics.el.add_photo": add_photo, "graphics.el.add_shape": add_shape,
     "graphics.el.add_qr": add_qr,
-    "graphics.el.set_text": set_text, "graphics.el.set_box": set_box, "graphics.el.set_rotation": set_rotation,
+    "graphics.el.set_text": set_text, "graphics.el.style_text": style_text,
+    "graphics.el.clear_text_styles": clear_text_styles, "graphics.el.set_box": set_box, "graphics.el.set_rotation": set_rotation,
     "graphics.el.set_order": set_order, "graphics.el.set_color": set_color, "graphics.el.set_font": set_font,
     "graphics.el.set_align": set_align, "graphics.el.set_opacity": set_opacity, "graphics.el.set_crop": set_crop,
     "graphics.el.set_text_fx": set_text_fx, "graphics.el.align": align, "graphics.el.distribute": distribute,

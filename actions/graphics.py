@@ -298,6 +298,15 @@ DESIGN = [
     # cambiar por id
     _edit("el.set_text", "Cambiar un texto", "Sustituye lo escrito en un texto.",
           {"id": _ID, "text": {"type": "str", "required": True, "max_len": 2000}}),
+    _edit("el.style_text", "Dar estilo a un trozo del texto", "Negrita, cursiva, subrayado, color o tamaño "
+          "propios para un trozo de un texto, buscado por lo que dice (no por posición); lo demás no cambia. Sin "
+          "occurrence, todas las veces que sale.",
+          {"id": _ID, "fragment": {"type": "str", "required": True, "max_len": 500},
+           "occurrence": {"type": "int", "min": 0, "max": 999, "default": 0, "help": "cuál (1 = la primera)"},
+           "bold": {"type": "bool"}, "italic": {"type": "bool"}, "underline": {"type": "bool"},
+           "color": _COLOR, "size": _pos("tamaño de letra del trozo")}),
+    _edit("el.clear_text_styles", "Quitar los estilos de los trozos", "Todo el texto vuelve al estilo del texto.",
+          {"id": _ID}),
     _edit("el.set_box", "Mover o cambiar la caja", "Posición y tamaño de un elemento (lo que se dé). En un texto, "
           "h es el alto máximo: la letra baja para caber.", dict(_BOX, id=_ID)),
     _edit("el.set_rotation", "Girar un elemento", "Giro en grados, en el sentido de las agujas del reloj.",

@@ -613,6 +613,49 @@ class LogoTest(unittest.TestCase):
                     C.Ctx(cfg_dir=other))
 
 
+class StyledTextTest(unittest.TestCase):
+    def setUp(self):
+        self.ctx = C.Ctx()
+        self.d = C.new_design(self.ctx, size="Instagram cuadrado")
+        self.t = C.apply("graphics.el.add_text", self.d, self.ctx, text="Gran apertura: 20% en todo", size=60,
+                         color="#05070F")["id"]
+
+    def runs(self):
+        return [r for r in C.find(self.d, self.t)[1].get("runs") or []]
+
+    def test_by_fragment_not_position(self):
+        out = C.apply("graphics.el.style_text", self.d, self.ctx, id=self.t, fragment="20%", bold=True,
+                      color="#C2185B", size=90)
+        self.assertEqual(C.find(self.d, self.t)[1]["text"], "Gran apertura: 20% en todo")   # el texto no cambia
+        styled = out["element"]["styled"]
+        self.assertEqual([x["text"] for x in styled], ["20%"])
+        self.assertEqual((styled[0]["b"], styled[0]["color"], styled[0]["size"]), (True, "#C2185B", 90.0))
+        C.apply("graphics.el.style_text", self.d, self.ctx, id=self.t, fragment="gran apertura", italic=True)
+        self.assertEqual([r["t"] for r in self.runs()], ["Gran apertura", ": ", "20%", " en todo"])
+        self.assertTrue(self.runs()[0]["i"])
+
+    def test_occurrences_and_errors(self):
+        C.apply("graphics.el.set_text", self.d, self.ctx, id=self.t, text="sí, sí y sí")
+        C.apply("graphics.el.style_text", self.d, self.ctx, id=self.t, fragment="sí", occurrence=2, bold=True)
+        self.assertEqual([r["t"] for r in self.runs()], ["sí, ", "sí", " y sí"])
+        for bad in ({"fragment": "no está", "bold": True},            # no está en el texto
+                    {"fragment": "sí", "occurrence": 4, "bold": True},  # solo sale tres veces
+                    {"fragment": "sí"}):                                # sin ningún estilo
+            with self.assertRaises(C.ToolError):
+                C.apply("graphics.el.style_text", self.d, self.ctx, id=self.t, **bad)
+        C.apply("graphics.el.clear_text_styles", self.d, self.ctx, id=self.t)
+        self.assertEqual(self.runs(), [])
+
+    def test_contrast_of_a_styled_piece(self):
+        C.apply("graphics.el.style_text", self.d, self.ctx, id=self.t, fragment="20%", color="#F2F2F2")
+        bad = [x for x in C.apply("graphics.doc.check", self.d, self.ctx)["issues"] if x["rule"] == "text_contrast"]
+        self.assertEqual(len(bad), 1)
+        fix = bad[0]["fix"]
+        self.assertEqual((fix["tool"], fix["params"]["fragment"]), ("graphics.el.style_text", "20%"))
+        C.apply(fix["tool"], self.d, self.ctx, **fix["params"])
+        self.assertNotIn("text_contrast", {x["rule"] for x in C.apply("graphics.doc.check", self.d, self.ctx)["issues"]})
+
+
 class LibraryPhotoTest(Base):
     def test_photo_from_library(self):
         from library import catalog as LC
