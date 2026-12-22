@@ -822,6 +822,21 @@ De los botones «seguros», estos llevan un matiz:
 
 ---
 
+### 6.15 Futuro: «Crear 3D desde fotos» (D-223)
+
+Idea de David: con muchas fotos de una modelo quieta, obtener su figura en 3D. Vale también para productos y joyería. Se estudia
+después de RENDER v1; aquí solo queda planteado.
+
+- **Dos resultados distintos.** Malla con textura (fotogrametría): sirve para SCULPT, RENDER e imprimir, casi siempre tras limpiarla.
+  Escena de puntos (*Gaussian splatting*): muy real para girar alrededor, pero no es una superficie; sigue descartada como vía a malla.
+- **Mientras tanto:** se crea en otro programa y entra en RENDER como GLB u OBJ.
+- **Lo primero que hay que comprobar:** qué motores tienen licencia para venderse dentro de PhootFlow y cuáles funcionan sin NVIDIA (el
+  PC de David es AMD, RX 6800); tiempo, memoria y disco con 100 fotos; y calidad real con pelo, telas brillantes y pequeños movimientos.
+- **Cómo encajaría:** elegir las fotos en EVENTS o LIBRARY, avisar antes de empezar si faltan ángulos o hay fotos movidas, calcular en
+  segundo plano con cancelar, escalar con una medida conocida y dejar el modelo en LIBRARY unido a sus fotos.
+- **Guía de toma** en ACADEMY: vuelta completa a varias alturas, mucho solape, misma focal, exposición y luz.
+- **Personas:** copia digital de un cuerpo: permiso expreso para eso, todo en su equipo y fuera de lo que se comparte por defecto.
+
 ## 7. VECTOR → SCULPT → RENDER → GRAPHICS
 
 ### 7.1 Los tres niveles

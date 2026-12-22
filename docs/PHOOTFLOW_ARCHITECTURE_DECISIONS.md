@@ -229,6 +229,7 @@ sustituida). Las decisiones anteriores siguen en el documento de cada módulo (`
 | D-220 | Opción: el fotógrafo puede guardar en **su** nube los datos de caras, cifrados y hasta cerrar la galería; se siguen comparando en un equipo suyo. Con el PC apagado, solo con un servidor propio, más adelante (D-45). El selfie no se guarda. (`docs/PHOOTFLOW_LIVE.md` §6) | Pedido por David (22/12/2026) |
 | D-221 | Pantallas del directo aprobadas: «Cerrar el evento» y las tres de caras (fotógrafo, «Encuentra tus fotos» y cuando algo no sale bien). Aprueba el diseño, no abrir el selfie: sigue pendiente de la revisión legal, y la duración de la galería, sin decidir. (`docs/PHOOTFLOW_LIVE.md` §6) | Aprobada por David (22/12/2026) |
 | D-222 | COLLABORATION, ENTITY HUB e IDENTITY se desarrollan al 100 %. Orden: lo que va sin servidor (C3 → C6 y el portal por Drive), luego IDENTITY y lo de servidor (I1–I7, K1–K5). Encender el servidor, desplegar y contratar sigue siendo decisión aparte de David. | Pedido por David (22/12/2026); el orden, del coordinador |
+| D-223 | Función futura del 3D: «Crear 3D desde fotos» (una persona quieta, un producto o una pieza fotografiados alrededor). Se estudia después de RENDER v1; nada que programar aún. (`docs/PHOOTFLOW_3D_FORMS_SCULPT_RENDER.md` §6.15) | Aprobada por David como futura (22/12/2026) |
 
 Las D-180…D-199 son 3D-1…3D-20 de la auditoría 3D (3D-n = D-(179 + n)), respondidas por David una a una el
 22/12/2026 por la sesión coordinadora; contexto y opciones en `docs/PHOOTFLOW_3D_FORMS_SCULPT_RENDER.md`. Se apartó de la
