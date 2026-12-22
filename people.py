@@ -110,6 +110,15 @@ def decode(s: str, n: int) -> np.ndarray:
     return _unit(a)
 
 
+def _overlap(a, b) -> float:
+    """Cuánto coinciden dos cajas (intersección entre unión)."""
+    w, h = min(a[2], b[2]) - max(a[0], b[0]), min(a[3], b[3]) - max(a[1], b[1])
+    if w <= 0 or h <= 0:
+        return 0.0
+    i = w * h
+    return i / ((a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - i)
+
+
 def _unit(a: np.ndarray) -> np.ndarray:
     return a / np.maximum(np.linalg.norm(a, axis=-1, keepdims=True), 1e-6)
 
@@ -225,7 +234,9 @@ class People:
         self.names: dict[str, str] = {}
         self.auto: set[str] = set()            # personas con el nombre puesto por las conocidas (sin confirmar)
         self.rejected: dict[str, list] = {}    # persona -> nombres que el usuario dijo que no son
+        self.hand: set[str] = set()            # personas que se han corregido a mano (unir, pasar caras)
         self.next = 1
+        self._sums: dict | None = None         # persona -> [suma de sus vectores, cuántos] (para `add`)
 
     # ---- datos
     @staticmethod
@@ -236,19 +247,24 @@ class People:
         """Caras de las fotos analizadas; se marcan las que valen para reconocer (`ok`)."""
         self.faces = {}
         for ph in photos:
-            d = getattr(ph, "people", None) or {}
-            b = d.get("b") or []
-            if not b or getattr(ph, "error", ""):
-                continue
-            emb = decode(d.get("e", ""), len(b))
-            if len(emb) != len(b):
-                continue
-            for i, box in enumerate(b):
-                self.faces[face_key(self.photo_key(ph), i)] = {"emb": emb[i], "box": box[:4], "px": box[4],
-                                                               "score": box[5], "blur": box[6]}
+            self.faces.update(self._faces_of(ph))
+        self._judge(self.faces.values())
+
+    def _faces_of(self, ph) -> dict:
+        d = getattr(ph, "people", None) or {}
+        b = d.get("b") or []
+        if not b or getattr(ph, "error", ""):
+            return {}
+        emb = decode(d.get("e", ""), len(b))
+        if len(emb) != len(b):
+            return {}
+        return {face_key(self.photo_key(ph), i): {"emb": emb[i], "box": box[:4], "px": box[4], "score": box[5],
+                                                  "blur": box[6]} for i, box in enumerate(b)}
+
+    def _judge(self, faces) -> None:
         blurs = [f["blur"] for f in self.faces.values() if f["px"] >= MIN_PX]
         bmin = BLUR_REL * float(np.median(blurs)) if blurs else 0.0
-        for f in self.faces.values():
+        for f in faces:
             f["ok"] = f["px"] >= MIN_PX and f["score"] >= MIN_SCORE and f["blur"] >= bmin
             # calidad: grande, nítida y segura (para elegir la cara de muestra y el orden del agrupado)
             f["q"] = min(f["px"], 160) / 160 + min(f["blur"] / max(bmin * 4, 1e-6), 1.0) * 0.5 + f["score"] * 0.5
@@ -258,23 +274,73 @@ class People:
         self.next += 1
         return pid
 
-    def build(self, photos, saved: dict | None = None, regroup: bool = False, library=None) -> "People":
+    def add(self, ph, instead_of: str = "") -> list[str]:
+        """Suma las caras de una foto recién llegada sin rehacer los grupos: cada una va a la persona que más se le parece
+        o abre una nueva. Devuelve las personas que crecen. Si la foto ya estaba, conserva lo corregido a mano en ella;
+        `instead_of`: la foto a la que sustituye (un JPG al que le ha llegado su RAW)."""
+        key = self.photo_key(ph)
+        before = [(f, self.assign.get(k)) for k, f in self.faces.items() if photo_of(k) in (key, instead_of or key)]
+        self.drop(key)
+        self.drop(instead_of or key)
+        new = self._faces_of(ph)
+        self.faces.update(new)
+        self._judge(new.values())
+        if self._sums is None:
+            self._sums = {}
+            for k, p in self.assign.items():
+                if p:
+                    self._count(p, self.faces[k]["emb"], 1)
+        grown, here = [], set()
+        for k, f in sorted(new.items(), key=lambda kf: -kf[1]["q"]):
+            pid = next((p for o, p in before if p is not None and _overlap(o["box"], f["box"]) > 0.5), None)
+            if pid is None:
+                if not f["ok"]:
+                    continue
+                pids = [p for p in self._sums if p not in here]     # nadie sale dos veces en la misma foto
+                sims = np.array([self._sums[p][0] @ f["emb"] / self._sums[p][1] for p in pids])
+                pid = pids[int(np.argmax(sims))] if len(pids) and sims.max() >= JOIN else self._new_id()
+            self.assign[k] = pid
+            if pid:
+                here.add(pid)
+                self._count(pid, f["emb"], 1)
+                grown.append(pid)
+        return grown
+
+    def drop(self, key: str) -> None:
+        """Quita las caras de una foto (ya no está o es otra)."""
+        for k in [k for k in self.faces if photo_of(k) == key]:
+            f, pid = self.faces.pop(k), self.assign.pop(k, "")
+            if pid and self._sums is not None:
+                self._count(pid, f["emb"], -1)
+
+    def _count(self, pid: str, emb, n: int) -> None:
+        s = self._sums.setdefault(pid, [np.zeros(len(emb), np.float64), 0])
+        s[0] = s[0] + n * emb
+        s[1] += n
+        if s[1] <= 0:
+            del self._sums[pid]
+
+    def build(self, photos, saved: dict | None = None, regroup: bool = False, library=None,
+              keep_hand: bool = False) -> "People":
         """Agrupa las caras de `photos`. `saved` (personas.json) manda: las caras ya asignadas se quedan donde
         estaban y las nuevas van a la persona más parecida. `regroup`: rehacer todo salvo las personas con nombre
         puesto a mano. `library` (`Known`): las personas sin nombre que se parecen a una conocida de otras
-        sesiones reciben su nombre («reconocidas», `auto`)."""
+        sesiones reciben su nombre («reconocidas», `auto`). `keep_hand`: al rehacer, también se quedan como están los
+        grupos sin nombre que se corrigieron a mano."""
         self._usable(photos)
+        self._sums = None
         saved = saved or {}
         self.names = {k: v for k, v in (saved.get("names") or {}).items() if v}
         self.auto = {p for p in (saved.get("auto") or []) if p in self.names}
         self.rejected = {k: list(v) for k, v in (saved.get("rejected") or {}).items()}
+        self.hand = set(saved.get("hand") or [])
         self.next = max(int(saved.get("next") or 1), 1)
         old = saved.get("assign") or {}
         if regroup:
             for p in self.auto:  # lo reconocido se vuelve a reconocer después de reagrupar
                 self.names.pop(p, None)
             self.auto = set()
-            old = {k: v for k, v in old.items() if v == "" or v in self.names}
+            old = {k: v for k, v in old.items() if v == "" or v in self.names or (keep_hand and v in self.hand)}
         self.assign = {k: v for k, v in old.items() if k in self.faces}
         new = [k for k, f in self.faces.items() if f["ok"] and k not in self.assign]
         members: dict[str, list[str]] = {}
@@ -304,6 +370,7 @@ class People:
         alive = set(self.assign.values())
         self.names = {p: n for p, n in self.names.items() if p in alive}
         self.auto &= set(self.names)
+        self.hand &= alive
         if library is not None:
             self.recognize(library)
         return self
@@ -325,7 +392,7 @@ class People:
                 continue
             same = next((p for p, nm in self.names.items() if nm.lower() == name.lower()), None)
             if same:
-                self.merge(same, pid)
+                self.merge(same, pid, hand=False)
             else:
                 self.names[pid] = name
                 self.auto.add(pid)
@@ -376,9 +443,13 @@ class People:
         return out
 
     # ---- cambios a mano
-    def merge(self, keep: str, other: str) -> None:
+    def merge(self, keep: str, other: str, hand: bool = True) -> None:
         if keep == other:
             return
+        self._sums = None
+        if hand or other in self.hand:
+            self.hand.add(keep)
+        self.hand.discard(other)
         for k, p in list(self.assign.items()):
             if p == other:
                 self.assign[k] = keep
@@ -394,11 +465,13 @@ class People:
     def remove_face(self, key: str) -> None:
         """Saca una cara de su grupo (no vuelve a entrar en ninguno al reagrupar)."""
         if key in self.assign:
-            self.assign[key] = ""
+            self.hand.add(self.assign[key])
+            self.assign[key], self._sums = "", None
 
     def move_face(self, key: str, pid: str) -> None:
         if key in self.faces:
-            self.assign[key] = pid
+            self.assign[key], self._sums = pid, None
+            self.hand.add(pid)
 
     def rename(self, pid: str, name: str) -> None:
         name = (name or "").strip()
@@ -422,7 +495,7 @@ class People:
     # ---- disco
     def to_json(self) -> dict:
         return {"v": VERSION, "next": self.next, "names": dict(self.names), "assign": dict(self.assign),
-                "auto": sorted(self.auto), "rejected": dict(self.rejected)}
+                "auto": sorted(self.auto), "rejected": dict(self.rejected), "hand": sorted(self.hand - {""})}
 
     def save(self, work_dir: str) -> None:
         os.makedirs(work_dir, exist_ok=True)

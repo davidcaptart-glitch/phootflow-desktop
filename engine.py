@@ -246,6 +246,9 @@ class Photo:
     meta: dict = field(default_factory=dict)  # EXIF útil para copiar a los JPG
     people: dict = field(default_factory=dict)  # caras para reconocer personas (people.describe; {} = sin mirar)
     error: str = ""
+    live: dict = field(default_factory=dict)  # del directo (`live.closing`, en revision.json): {out: por qué no se entrega,
+    #                             keep: se entrega aunque se propusiera descartarla, ev/look/crop: «como se vio en directo»}
+    live_style: dict = field(default_factory=dict)  # el estilo de `live["look"]`: manda sobre el de la sesión
     same_name: bool = False     # otra foto de la sesión se llama igual (DSC0001.ARW y .NEF): `name` lleva la extensión
 
 
@@ -1196,7 +1199,15 @@ def replan_crop(ph: Photo, scene: str) -> bool:
         ph.crops[CUSTOM_CROP] = custom
     if keep_best in ph.crops:
         ph.best = keep_best
+    _live_crop(ph)
     return True
+
+
+def _live_crop(ph: Photo) -> None:
+    """El recorte con que se vio en directo, si se eligió ese aspecto."""
+    best, rect = ph.live.get("crop") or ("", None)
+    if ph.live_style and rect:
+        ph.crops[best], ph.best = tuple(float(v) for v in rect), best
 
 
 def _plan_photo(ph: Photo, sal, scene: str) -> None:
@@ -1247,8 +1258,9 @@ def _foreign_twin(ph: Photo) -> bool:
     return False
 
 
-def analyze(ph: Photo, st: Settings) -> Photo:
-    """Análisis rápido (media resolución): exposición, giro, nitidez, caras y recortes."""
+def analyze(ph: Photo, st: Settings, people: bool = True) -> Photo:
+    """Análisis rápido (media resolución): exposición, giro, nitidez, caras y recortes. `people=False`: sin los datos para
+    reconocer personas, que se pueden sacar luego (`face_pass`)."""
     try:
         read_meta(ph)
         lin = load_linear(ph.path, half=True)
@@ -1302,7 +1314,7 @@ def analyze(ph: Photo, st: Settings) -> Photo:
                 ph.objects = []
         sal = SC.saliency(np.clip(g, 0, 1))
         ph.sal = SC.encode_map(sal)
-        ph.people = face_ids(g, raw_faces)  # YuNet trabajó sobre `g8`, la misma imagen (ya girada) que `g`
+        ph.people = face_ids(g, raw_faces) if people else {}  # YuNet trabajó sobre `g8`, la misma imagen (ya girada) que `g`
         ph.warn = ""
         if EYES["ready"]:  # YuNet trabajó sobre `g8`, que es la misma imagen (ya girada) que `g`
             sc = [x for x in _eyes_scores(np.clip(g, 0, 1), raw_faces) if x is not None]
@@ -1369,7 +1381,7 @@ def equalize_exposure(photos: list[Photo]) -> None:
     tiempo (ventana de 31 fotos): así la ceremonia y la fiesta pueden tener brillos distintos, pero dentro de
     cada momento todas las fotos quedan iguales. Con caras manda la piel; sin caras, el brillo medio.
     """
-    ok = sorted([p for p in photos if not p.error and p.thumb],
+    ok = sorted([p for p in photos if not p.error and p.thumb and not p.live.get("out")],
                 key=lambda p: (p.when or dt.datetime.min, p.name))
     if len(ok) < 3:
         return
@@ -1391,7 +1403,7 @@ def calibrate_session(photos: list[Photo], st: Settings) -> dict:
     - Preset: curva y croma de la cámara (mediana de toda la sesión), a media fuerza.
     Devuelve los parámetros que se suman al estilo (`Settings.style`).
     """
-    ok = [p for p in photos if not p.error and len(p.tone_q) == 64]
+    ok = [p for p in photos if not p.error and len(p.tone_q) == 64 and not p.live.get("out")]
     if not ok:
         return {}
     if st.uniform:
@@ -1482,7 +1494,7 @@ def lut_review(photos: list[Photo], cube: str, strength: float) -> int:
 
 def cull(photos: list[Photo], st: Settings) -> None:
     """Marca los descartes. No mueve ni borra nada."""
-    ok = [p for p in photos if not p.error]
+    ok = [p for p in photos if not p.error and not p.live.get("out")]
     for p in ok:
         p.keep, p.reason = True, ""
     if st.cull_exposure:
@@ -1566,7 +1578,7 @@ FIX_DARK = 0.035     # luminancia lineal mediana tras la exposición por debajo 
 def suggest_fixes(photos: list[Photo]) -> int:
     """Marca en `ph.fix` lo que «Mejorar con IA» podría arreglar: cara blanda, foto blanda o con ruido, oscura.
     Relativo a la sesión (la nitidez depende del objetivo, la distancia y el ISO). Devuelve cuántas tienen algo."""
-    ok = [p for p in photos if not p.error and p.sharp > 0]
+    ok = [p for p in photos if not p.error and p.sharp > 0 and not p.live.get("out")]
     med = float(np.median([p.sharp for p in ok])) if len(ok) >= 5 else 0.0
     faced = [p.face_sharp for p in ok if p.face_sharp > 0]
     med_f = float(np.median(faced)) if len(faced) >= 5 else 0.0
@@ -1789,19 +1801,20 @@ def develop(ph: Photo, st: Settings) -> np.ndarray:
 def develop_lin(lin: np.ndarray, ph: Photo, st: Settings, color_stats: dict | None = None) -> np.ndarray:
     """El revelado de Events sobre una imagen lineal (entera o una zona), SIN girar. Todo es local salvo los
     ajustes de sesión, que llegan en `st`: por eso sirve también para el detalle al 100 % de una zona."""
-    sty = dict(styles.BASE, **(st.style or {}))
-    g = tone(lin, ph.ev + float(sty["ev_bias"]))
+    sty = dict(styles.BASE, **(ph.live_style or st.style or {}))
+    ev = float(ph.live["ev"]) if ph.live_style else ph.ev
+    g = tone(lin, ev + float(sty["ev_bias"]))
     del lin
     mult = NR_LEVELS[st.nr] * float(sty["nr"])
     # grano: según el ruido MEDIDO en la foto (a resolución completa ≈ el doble que en la de análisis,
     # y corregido por la diferencia de exposición). Si no hay medida, por ISO y exposición.
     # (half_size de LibRaw toma un píxel por celda, no promedia: el ruido medido ya es el de resolución completa)
-    scale = 2 ** (ph.ev - ph.ev_auto) * 255
+    scale = 2 ** (ev - ph.ev_auto) * 255
     if ph.noise_y > 0:
         hl = float(np.clip(0.8 * ph.noise_y * scale, 0.6, 12.0)) * mult
         hc = float(np.clip(max(2.4 * hl, 1.8 * ph.noise_c * scale * mult), 1.0, 16.0))
     else:
-        hl = (0.8 + 0.35 * (math.log2(max(ph.iso, 100) / 100) + max(ph.ev, 0))) * mult
+        hl = (0.8 + 0.35 * (math.log2(max(ph.iso, 100) / 100) + max(ev, 0))) * mult
         hc = min(2.8 * hl, 14.0)
     ycc = cv2.cvtColor(g, cv2.COLOR_RGB2YCrCb)
     del g
@@ -2290,7 +2303,7 @@ def xmp_sidecar(ph: Photo, st: Settings) -> str:
 
 # ------------------------------------------------------------- sesiones grandes: caché y reanudación
 
-_CACHE_SKIP = {"thumb", "preview", "keep", "reason", "reviewed", "same_name"}
+_CACHE_SKIP = {"thumb", "preview", "keep", "reason", "reviewed", "same_name", "live", "live_style"}
 _CACHE_FROM_FOLDER = {"path", "name", "extras"}  # lo dice la carpeta, no la caché
 
 
@@ -2455,6 +2468,8 @@ def review_row(ph: Photo) -> dict:
     r = {k: getattr(ph, k) for k in _REVIEW_FIELDS}
     if CUSTOM_CROP in ph.crops:
         r["crop"] = list(ph.crops[CUSTOM_CROP])
+    if ph.live:
+        r["live"] = dict(ph.live)
     return r
 
 
@@ -2496,20 +2511,43 @@ def load_review(photos: list[Photo], work_dir: str) -> int:
             rows = json.load(f)
     except (OSError, ValueError):
         return 0
-    n = 0
+    n, looks = 0, live_looks(work_dir)
     for ph in photos:
         r = rows.get(os.path.basename(ph.path))
         if r:
-            n += apply_review_row(ph, r)
+            n += apply_review_row(ph, r, looks)
     return n
 
 
-def apply_review_row(ph: Photo, r: dict) -> bool:
+LIVE_LOOKS = "directo_aspecto.json"     # {huella: estilo} de las fotos que se entregan como se vieron en directo
+
+
+def live_looks(work_dir: str) -> dict:
+    try:
+        with open(os.path.join(work_dir, LIVE_LOOKS), encoding="utf-8") as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def apply_review_row(ph: Photo, r: dict, looks: dict | None = None) -> bool:
     """Pone en la foto lo decidido (una fila de revision.json). True si estaba revisada a mano."""
+    ph.live = dict(r.get("live") or {})
+    ph.live_style = dict((looks or {}).get(ph.live.get("look")) or {})
+    if ph.live.get("out"):              # llegó tras cerrar el evento o está dañada: ni se entrega ni se aparta
+        ph.keep, ph.reason, ph.reviewed = False, ph.live["out"], False
+        return False
+    if ph.live.get("keep") and not ph.error:
+        ph.keep, ph.reason = True, ""
     if r.get("crop") and len(r["crop"]) == 4:
         ph.crops[CUSTOM_CROP] = tuple(float(v) for v in r["crop"])
     if r.get("best") in ph.crops:
         ph.best = r["best"]
+    if ph.live_style:
+        ph.ev = float(ph.live["ev"])
+        if r.get("best") in (None, ph.live["crop"][0]):     # si no, se eligió otro recorte después
+            _live_crop(ph)
     ph.look, ph.bw_style = r.get("look") or "", r.get("bw_style") or ""
     ph.lut_strength = r.get("lut_strength")
     ph.enhance = dict(r.get("enhance") or {})
@@ -2530,6 +2568,15 @@ def load_session(photos: list[Photo], st: Settings, work_dir: str) -> int:
     except (OSError, ValueError):
         rows = {}
     rows.update(_read_journal(work_dir))
+    try:        # las que no cuentan para la sesión (`live["out"]`) se saben antes de calibrarla
+        with open(os.path.join(work_dir, "revision.json"), encoding="utf-8") as f:
+            review = json.load(f)
+        for ph in photos:
+            why = ((review.get(os.path.basename(ph.path)) or {}).get("live") or {}).get("out")
+            if why:
+                ph.live = {"out": why}
+    except (OSError, ValueError, AttributeError):
+        pass
     if not rows:
         return 0
     have = _names_in(work_dir)
@@ -2650,7 +2697,7 @@ def move_discards(photos: list[Photo], src_dir: str) -> int:
     dest = os.path.join(src_dir, "Descartadas")
     n = 0
     for ph in photos:
-        if ph.keep:
+        if ph.keep or ph.live.get("out"):
             continue
         os.makedirs(dest, exist_ok=True)
         for p in [ph.path] + ph.extras:
@@ -2832,7 +2879,8 @@ def discard_files(photos: list[Photo], src_dir: str) -> list[str]:
         if os.path.isfile(p) and k not in seen:
             seen.add(k)
             out.append(p)
-    keep = {os.path.normcase(os.path.abspath(p)) for ph in photos if ph.keep for p in original_files(ph)}
+    keep = {os.path.normcase(os.path.abspath(p)) for ph in photos
+            if ph.keep or ph.live.get("out") for p in original_files(ph)}
     for ph in photos:
         if not ph.keep:
             for p in [ph.path] + ph.extras + xmp_files(ph):

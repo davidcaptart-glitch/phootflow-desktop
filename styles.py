@@ -118,6 +118,7 @@ def detect_scene(photos) -> tuple[str, dict[str, float]]:
     """Tipo de sesión. Con la IA (CLIP): voto de cada foto por su tipo más probable (15/15 sesiones
     reales acertadas). Sin IA: mayoría ponderada de la heurística."""
     votes = {k: 0 for k in PRESETS}
+    photos = [p for p in photos if not (getattr(p, "live", None) or {}).get("out")]
     for p in photos:
         sa = getattr(p, "scene_ai", None)
         if sa:
