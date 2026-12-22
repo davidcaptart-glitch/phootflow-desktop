@@ -237,14 +237,56 @@ class CommandPalette(QDialog):
     def refill(self, text):
         q = _fold(text).split()
         self.list.clear()
+        shown = set()
+        for ic, name, fn in self._routed(text):
+            it = QListWidgetItem(I.icon(ic, 18), name)
+            it.setData(Qt.UserRole, fn)
+            self.list.addItem(it)
+            shown.add(fn)
         for ic, name, keys, fn in self.actions:
             hay = _fold(name + " " + keys)
-            if all(w in hay for w in q):
+            if fn not in shown and all(w in hay for w in q):
                 it = QListWidgetItem(I.icon(ic, 18), name)
                 it.setData(Qt.UserRole, fn)
                 self.list.addItem(it)
         if self.list.count():
             self.list.setCurrentRow(0)
+
+    def _routed(self, text) -> list:
+        """Con dos o más palabras («quiero quitar los granos»), delante el módulo que elige `module_cards.route`
+        con las fichas de módulo: la misma entrada «Ir a …» de la lista, con el motivo. Una duda da sus dos
+        opciones; un plan, su primer paso; lo «próximamente», lo que hay mientras. Nunca lanza."""
+        if len(_fold(text).split()) < 2:
+            return []
+        try:
+            import module_cards as MC
+            r = MC.route(text)
+            cs = MC.cards()
+        except Exception:
+            return []
+        go = {}
+        for ic, name, _keys, fn in self.actions:
+            for m, c in cs.items():
+                if name == f"Ir a {c['name']}":
+                    go[m] = (ic, fn)
+        rows = []
+
+        def add(mod, label):
+            if mod in go and all(go[mod][1] is not f for _i, _n, f in rows):
+                rows.append((go[mod][0], label, go[mod][1]))
+
+        if r.kind in ("module", "locked") and r.module:
+            add(r.module, f"Ir a {cs[r.module]['name']} · {cs[r.module]['tagline']}")
+        elif r.kind == "plan" and r.steps:
+            rest = ", luego ".join(cs[s.module]["name"] for s in r.steps[1:])
+            add(r.steps[0].module, f"Ir a {cs[r.steps[0].module]['name']} (luego {rest})")
+        elif r.kind == "ask" and len(r.options) == 2:
+            for o in r.options:
+                add(o.module, f"Ir a {cs[o.module]['name']} · {o.label}")
+        if r.kind in ("soon", "locked"):
+            for a in r.alternatives[:2]:
+                add(a.module, f"Ir a {cs[a.module]['name']} · {r.message}")
+        return rows
 
     def run(self):
         it = self.list.currentItem()

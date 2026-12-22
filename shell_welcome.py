@@ -9,7 +9,8 @@ aquí solo los datos.
   La licencia lo decide con `workspaces.gate.target_access` (`availability`): lo que no abre sale con candado.
 - `recent(cat, folder)`: lo último de LIBRARY (documentos de los módulos, no los archivos sueltos) y la sesión de
   Events abierta.
-- `search(texto, …)`: opciones, espacios, perfiles de trabajo y tutoriales de Academy que encajan con lo escrito.
+- `search(texto, …)`: opciones, espacios, perfiles de trabajo y tutoriales de Academy que encajan con lo escrito;
+  delante, lo que elige `module_cards.route` con las fichas de módulo (`_routed`).
 - Al abrir: `start_env` = «welcome» (por defecto, también sin nada guardado), «» (la última pantalla) o un entorno;
   «No volver a mostrar» guarda «» (`wants_welcome`)."""
 from __future__ import annotations
@@ -66,6 +67,13 @@ INTENTS: tuple[Intent, ...] = (
            "produccion preparar imprimir imprenta dtf corte laser preflight"),
 )
 INTENT = {i.id: i for i in INTENTS}
+
+# Módulo de las fichas (module_cards) → la opción que lo abre. Edits no tiene tarjeta propia: su opción solo existe
+# para la búsqueda (no está en INTENTS, así que no sale como tarjeta) y la abre igual que las demás.
+MODULE_INTENT = {"events": "event", "studio": "edit", "graphics": "design", "vector": "vector", "flow": "album",
+                 "fashion": "garment", "edits": "mod:edits"}
+INTENT["mod:edits"] = Intent("mod:edits", "Retocar una foto", "Piel, quitar objetos, fondo y montajes con capas",
+                             "Edits", "edits", "edits", "switch", "retocar retoque piel fondo montaje photoshop")
 
 
 def norm(text: str) -> str:
@@ -201,8 +209,11 @@ def search(text: str, ent=None, spaces=(), profiles=(), tutorials=(), limit: int
     q = [w for w in norm(text).split() if w not in _STOP]
     if not q:
         return []
-    hits: list[Hit] = []
+    hits: list[Hit] = _routed(text, ent)
+    taken = {h.id for h in hits}
     for it in INTENTS:
+        if it.id in taken:
+            continue
         s = _score(q, norm(it.title + " " + it.words))
         if s:
             st, _why = availability(it, ent)
@@ -235,6 +246,46 @@ def search(text: str, ent=None, spaces=(), profiles=(), tutorials=(), limit: int
                             "Academy" + (f" · {mins} min" if mins else ""), "academy", s * 0.8))
     hits.sort(key=lambda h: (-h.score, h.kind != "intent"))
     return hits[:limit]
+
+
+def _routed(text: str, ent=None) -> list[Hit]:
+    """Lo que dice `module_cards.route` (las fichas de módulo), como opciones de siempre y delante: el módulo con su
+    motivo, el primer paso de un plan, las dos opciones de una duda o lo que hay mientras llega lo «próximamente».
+    Lo que PhootFlow no hace no da opción. Nunca lanza."""
+    try:
+        import module_cards as MC
+        r = MC.route(text, ent=ent)
+    except Exception:
+        return []
+    cs = MC.cards()
+
+    q = [w for w in norm(text).split() if w not in _STOP]
+
+    def hit(mod: str, title: str, sub: str, state: str, score: float):
+        iid = MODULE_INTENT.get(mod)
+        if iid is None:                       # LIBRARY y lo «próximamente» no se abren desde aquí
+            return None
+        same = [(_score(q, norm(it.title + " " + it.words)), it.id) for it in INTENTS if it.open == mod]
+        best = max(same, default=(0.0, iid))
+        if best[0] > 0:                       # «un post para Instagram» → la opción de redes de Graphics
+            iid = best[1]
+        return Hit("intent", iid, title, sub, mod, score, "lock" if state == "lock" else "ok")
+
+    out = []
+    if r.kind in ("module", "locked") and r.module:
+        st = r.steps[0].state if r.steps else "ok"
+        out.append(hit(r.module, cs[r.module]["name"], r.message or r.reason, st, 9.0))
+    elif r.kind == "plan" and r.steps:
+        first = r.steps[0]
+        title = " → ".join(cs[s.module]["name"] for s in r.steps)
+        out.append(hit(first.module, title, f"Empieza en {cs[first.module]['name']}. {r.reason}", first.state, 9.0))
+    elif r.kind == "ask" and len(r.options) == 2:     # la pregunta general (sin pistas) la dejan las demás opciones
+        for n, o in enumerate(r.options):
+            out.append(hit(o.module, o.label, f"{cs[o.module]['name']} · {r.question}", o.state, 8.0 - n * 0.1))
+    if r.kind in ("soon", "locked"):
+        for a in r.alternatives[:2]:
+            out.append(hit(a.module, cs[a.module]["name"], f"{r.message} {a.why}".strip(), a.state, 7.0))
+    return [h for h in out if h is not None]
 
 
 _STOP = set("un una unos unas el la los las de del para por con en a y o que quiero hacer algo mi mis me".split())
