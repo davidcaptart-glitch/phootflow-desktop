@@ -2363,12 +2363,14 @@ class Main(QMainWindow):
     def on_photo_look(self, text):
         if self.cur:
             self.cur.look = "" if text == "Como la sesión" else text
+            self.save_review()
             self.show_preview()
             self.grid.viewport().update()
 
     def on_photo_bw(self, text):
         if self.cur:
             self.cur.bw_style = "" if text == "Como la sesión" else text
+            self.save_review()
 
     def on_photo_lut(self, v):
         ph = self.cur
@@ -2376,6 +2378,7 @@ class Main(QMainWindow):
             return
         ph.lut_strength = None if v == self.lut_k.value() else v / 100
         ph.warn = " · ".join(w for w in ph.warn.split(" · ") if w and not w.startswith(E.LUT_WARN))
+        self.save_review_soon()
         self.show_preview()
         self.grid.viewport().update()
 
@@ -2387,6 +2390,7 @@ class Main(QMainWindow):
         ph.angle = round(self.p_ang.value(), 2)
         if self.p_fmt.currentText():
             ph.best = self.p_fmt.currentText()
+        self.save_review_soon()
         self.show_preview()
         self.grid.viewport().update()
 
@@ -2396,6 +2400,7 @@ class Main(QMainWindow):
             return
         ph.keep = on
         ph.reason = "" if on else (ph.reason or "Descartada a mano")
+        ph.reviewed = True      # decidida a mano: `load_review` solo recupera conservar/descartar de las revisadas
         self.p_keep.blockSignals(True)
         self.p_keep.setChecked(on)
         self.p_keep.blockSignals(False)
@@ -2404,6 +2409,7 @@ class Main(QMainWindow):
         self.on_select(self.grid.currentRow())
         self.grid.viewport().update()
         self.b_ex.setEnabled(any(p.keep for p in self.photos))
+        self.save_review()
 
     def set_fav(self, on: bool):
         """Favorita (★, F): no cambia si se exporta; sirve para filtrar y llega al XMP con 5 estrellas."""
@@ -2565,9 +2571,34 @@ class Main(QMainWindow):
         self.run(Worker("faces", self.photos, self.settings(), self.src.text().strip(), self.out_dir()))
 
     # ----------------------------------------------------- revisión
+    SAVE_SOON_MS = 400
+
+    def save_review_soon(self):
+        """Para lo que cambia en ráfaga (la intensidad del LUT o el recorte con las flechas o la rueda): un solo
+        guardado cuando se para. Cerrar o cambiar de sesión antes de que llegue lo guarda igual (`ask_save`)."""
+        if not self.autosave:
+            return self.save_review()                    # apagado: solo queda marcado como pendiente
+        t = getattr(self, "_rev_timer", None)
+        if t is None:
+            t = self._rev_timer = QTimer(self)
+            t.setSingleShot(True)
+            t.setInterval(self.SAVE_SOON_MS)
+            t.timeout.connect(lambda: self.save_review())
+        t.start()
+
+    def flush_review(self):
+        """Guarda ya lo que `save_review_soon` tenía en espera."""
+        t = getattr(self, "_rev_timer", None)
+        if t is not None and t.isActive():
+            t.stop()
+            self.save_review()
+
     def save_review(self, force: bool = False):
         """Con el autoguardado, cada decisión se guarda al momento; si está apagado, queda pendiente hasta
         «Guardar» (Ctrl+S) o hasta cerrar la revisión."""
+        t = getattr(self, "_rev_timer", None)
+        if t is not None:
+            t.stop()                                     # esto ya lo guarda todo
         if not any(p.thumb for p in self.photos):
             return
         if not (force or self.autosave):
@@ -2635,6 +2666,7 @@ class Main(QMainWindow):
 
     def ask_save(self) -> bool:
         """Antes de cambiar de sesión o cerrar con el autoguardado apagado. False = cancelar."""
+        self.flush_review()
         if not self.dirty:
             return True
         r = QMessageBox.question(self, APP, "Hay cambios de la revisión sin guardar. ¿Guardarlos?",
