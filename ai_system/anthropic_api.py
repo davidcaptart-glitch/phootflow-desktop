@@ -109,6 +109,7 @@ class Anthropic(PV.Provider):
         return "Anthropic (api.anthropic.com)"
 
     long = LONG
+    url, count_url = URL, COUNT_URL
 
     # ------------------------------------------------------------------ traducir
     @staticmethod
@@ -201,13 +202,13 @@ class Anthropic(PV.Provider):
 
     def count_tokens(self, req: PV.Request) -> int | None:
         try:
-            payload = self._post(COUNT_URL, self.body(req, count=True))
+            payload = self._post(self.count_url, self.body(req, count=True))
             return int(payload.get("input_tokens"))
         except (PV.ProviderError, TypeError, ValueError):
             return None
 
     def send(self, req: PV.Request, cancel=None) -> PV.Turn:
-        p = self._post(URL, self.body(req), cancel)
+        p = self._post(self.url, self.body(req), cancel)
         content = p.get("content") or []
         text = "".join(b.get("text", "") for b in content if b.get("type") == "text")
         stop_raw = p.get("stop_reason", "")

@@ -257,7 +257,8 @@ class Runner:
                 continue
         self.sent_files: list[str] = []
         try:
-            host.ctx.photo = AX.photo_fn(lambda: {k: v for k, v in self.atts.items() if k not in self.e.gone})
+            host.ctx.photo = (AX.no_photos(provider.name) if getattr(provider, "restricted", False) else
+                              AX.photo_fn(lambda: {k: v for k, v in self.atts.items() if k not in self.e.gone}))
         except AttributeError:
             pass
 
@@ -552,6 +553,10 @@ class Runner:
             if not ok:
                 return self._stop(STOPPED, why, "cap")
             self._emit("cost", f"Hasta {BU.money(est)} en este paso", estimate=est, spent=e.spent)
+            from ai_system import attach as AX
+            bad = AX.restricted_leak(self.p, req, self.e)
+            if bad:                                               # la puerta de salida: no se manda nada
+                return self._stop(STOPPED, bad, "other")
             t0 = time.time()
             turn = self.p.send(req, cancel=self.cancelled)
             e.seconds += time.time() - t0

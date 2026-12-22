@@ -306,12 +306,14 @@ class Service:
     """El servicio de encargos de PhootFlow. `settings`: QSettings (o un objeto con `value`); `mode()`: el modo de la
     IA (manual/hybrid/autonomous); `provider_fn(settings, cfg)`: para las pruebas (por defecto, el de Ajustes)."""
 
-    def __init__(self, cfg_dir: str, settings, mode=lambda: "hybrid", ent=None, provider_fn=None, battery_ok=None):
+    def __init__(self, cfg_dir: str, settings, mode=lambda: "hybrid", ent=None, provider_fn=None, battery_ok=None,
+                 provider_of=None):
         self.cfg = cfg_dir
         self.settings = settings
         self.mode = mode
         self.ent = ent
         self.provider_fn = provider_fn or EN.provider_for
+        self.provider_of = provider_of or (lambda pid, cfg: EN.provider_by_id(pid, cfg))   # comparador
         self.battery_ok = battery_ok
         self._orders: dict[str, EngineOrder] = {}
         self._loaded = False
@@ -383,12 +385,15 @@ class Service:
         return o
 
     # ------------------------------------------------------------------ comparador
-    def compare(self, order, tier: str) -> EngineOrder:
-        """El mismo encargo con otro nivel, como encargo nuevo (mismo texto y adjuntos; nada del primero se toca)."""
+    def compare(self, order, tier: str, provider: str = "") -> EngineOrder:
+        """El mismo encargo con otro nivel (y, si se da, otro proveedor con su clave), como encargo nuevo: mismo
+        texto y adjuntos; nada del primero se toca. Un proveedor restringido no lo acepta si lleva adjuntos."""
         from ai_system import tiers as TI
         e = order.r.e
         atts = [a for k, a in order.r.atts.items() if k not in e.gone]
-        prov = self.provider_fn(self.settings, self.cfg)
+        prov = self.provider_of(provider, self.cfg) if provider else self.provider_fn(self.settings, self.cfg)
+        if prov is None:
+            raise ValueError("Falta la clave de ese proveedor en Ajustes › IA y modelos.")
         s = EN.begin(self.cfg, e.text, atts, self.settings, self.ent, self.mode(), prov,
                      battery_ok=self._passed, photos=e.photos, tier=TI.clean(tier))
         if not s.ok:
@@ -411,12 +416,11 @@ class Service:
         for o in self.orders() + [order]:
             e = o.r.e
             if (e.id == root or e.compare_of == root) and all(r["id"] != e.id for r in rows):
-                rows.append({"id": e.id, "tier": TI.NAMES.get(e.tier, ""), "model": e.model,
+                rows.append({"id": e.id, "tier": TI.NAMES.get(e.tier, ""), "model": e.model, "provider": e.provider,
                              "phase": o.state.phase, "spent": BU.money(e.spent), "spent_value": e.spent,
                              "steps": e.steps, "time": duration(e.seconds), "piece": "doc" if o.r.latest else "",
                              "order": o})
-        return sorted(rows, key=lambda r: TI.ORDER.index(TI.tier_of(r["order"].r.e.provider, r["model"]))
-                      if TI.tier_of(r["order"].r.e.provider, r["model"]) else 9)
+        return sorted(rows, key=lambda r: r["order"].r.e.created)  # en el orden en que se encargaron
 
     def orders(self) -> list:
         with self._lock:

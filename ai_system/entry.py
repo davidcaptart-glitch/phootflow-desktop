@@ -81,17 +81,53 @@ def trial_on(settings) -> bool:
     return v in (True, "true", "1", 1)
 
 
+NOTICE_KEY = "ai/notice_ok/"                # + id del proveedor: ya leyó el aviso (DeepSeek, D-258)
+
+
 def provider_for(settings, cfg_dir: str, transport=None):
     """El conector elegido en Ajustes, con su clave. None si no hay clave."""
     pid = str(settings.value(PROVIDER_KEY, "anthropic") if settings is not None else "anthropic")
+    return provider_by_id(pid, cfg_dir, transport)
+
+
+def provider_by_id(pid: str, cfg_dir: str, transport=None):
+    """El conector `pid` con su clave guardada; None si no la hay (para el comparador entre proveedores)."""
     keys = KY.Keys(cfg_dir)
     if not keys.has(pid):
         return None
     if pid == "openai":
         from ai_system.openai_api import OpenAI
         return OpenAI(lambda: keys.get("openai"), transport=transport)
+    if pid == "deepseek":
+        from ai_system.deepseek_api import DeepSeek
+        return DeepSeek(lambda: keys.get("deepseek"), transport=transport)
     from ai_system.anthropic_api import Anthropic
     return Anthropic(lambda: keys.get("anthropic"), transport=transport)
+
+
+def notice_ok(settings, prov) -> bool:
+    """¿Ya leyó el aviso de este proveedor? (Solo los que traen uno.)"""
+    if not getattr(prov, "notice", ""):
+        return True
+    try:
+        v = settings.value(NOTICE_KEY + prov.id, False) if settings is not None else False
+    except Exception:  # noqa: BLE001
+        return False
+    return v in (True, "true", 1, "1")
+
+
+def restricted_refusal(prov, atts, paths, photos: bool) -> str:
+    """Por qué este encargo no puede ir a un proveedor restringido ("" si puede): se dice y se ofrece otro; nunca
+    se manda recortado en silencio."""
+    if not getattr(prov, "restricted", False):
+        return ""
+    what = []
+    if atts or paths:
+        what.append("archivos adjuntos")
+    if what:
+        return (f"{prov.name} es solo para pruebas y no recibe {', '.join(what)}, fotos, logotipos ni nada de tu "
+                "biblioteca. Elige otro proveedor en Ajustes › IA y modelos para este encargo, o quita los adjuntos.")
+    return ""
 
 
 def describe_files(paths) -> list[dict]:
@@ -164,11 +200,16 @@ def begin(cfg_dir: str, text: str, files=(), settings=None, ent=None, mode: str 
         return Start(False, "Antes, pon los topes de gasto de la IA en Ajustes › IA y modelos.", module, r)
     if not getattr(prov, "tools", True):
         return Start(False, "Este modelo no sabe usar herramientas, así que no puede diseñar.", module, r)
+    if not notice_ok(settings, prov):
+        return Start(False, "Antes, lee el aviso de " + prov.name + " en Ajustes › IA y modelos.", module, r)
     from ai_system import tiers as TI
     tier = TI.clean(tier or TI.get(settings))
     model = TI.model_for(prov.id, tier, prov) or prov.default_model
     atts = [f for f in files or () if hasattr(f, "payload")]          # adjuntos ya leídos (D-254)
     paths = [f for f in files or () if not hasattr(f, "payload")]
+    why = restricted_refusal(prov, atts, paths, photos)
+    if why:
+        return Start(False, why, module, r)
     e = ER.new_errand(text, describe_files(paths), module, prov.id, model)
     e.tier = tier
     if atts:
@@ -188,7 +229,9 @@ def make_runner(cfg_dir: str, errand: ER.Errand, provider, design: dict | None =
     from ai_system import knowledge as KN
     from ai_system import tools as TL
     from ai_system import store as ST
-    host = GH.Host(cfg_dir, design, journal=os.path.join(ER.Errand.folder(cfg_dir, errand.id), "pasos.jsonl"))
+    restricted = getattr(provider, "restricted", False)
+    host = GH.Host(cfg_dir, design, brand={} if restricted else None,          # sin marca ni logotipos (D-258)
+                   journal=os.path.join(ER.Errand.folder(cfg_dir, errand.id), "pasos.jsonl"))
     try:
         sink = ST.AiStore(cfg_dir).sink
     except Exception:  # noqa: BLE001

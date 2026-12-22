@@ -18,12 +18,14 @@ from ai_system import entry as EN
 from ai_system import keys as KY
 from ai_system import tiers as TI
 
-PROVIDERS = {"anthropic": "Anthropic (Claude)", "openai": "OpenAI"}
+PROVIDERS = {"anthropic": "Anthropic (Claude)", "openai": "OpenAI", "deepseek": "DeepSeek · solo pruebas"}
 
 
 def _models(pid: str) -> dict:
     if pid == "openai":
         from ai_system.openai_api import PRICES
+    elif pid == "deepseek":
+        from ai_system.deepseek_api import PRICES
     else:
         from ai_system.anthropic_api import PRICES
     return PRICES
@@ -51,6 +53,23 @@ def build_group(page, settings, cfg_dir: str, aj) -> None:
           "millón de tokens (entrada / salida), mirados el 22/12/2026 en la página oficial de cada proveedor. Antes "
           "de cada paso se calcula lo que puede costar.", _pair(prov, model, small), key="ai_trial_model")
 
+    from ai_system import deepseek_api as DS
+    warn = aj.label(DS.NOTICE, "warn")
+    warn.setWordWrap(True)
+    ack = aj.Toggle(False)
+    g.add("Aviso de DeepSeek", "Solo para pruebas con encargos inventados. Hasta que lo marques como leído, no se le "
+          "envía nada.", _pair(warn, ack), "warn", key="ai_trial_notice")
+    notice_row = g.rows[-1]
+
+    def show_notice():
+        pid = prov.currentData()
+        on = pid == "deepseek"
+        notice_row.setVisible(on)
+        ack.blockSignals(True)
+        ack.setChecked(settings.value(EN.NOTICE_KEY + pid, False) in (True, "true", 1, "1"))
+        ack.blockSignals(False)
+    ack.toggled.connect(lambda on: settings.setValue(EN.NOTICE_KEY + prov.currentData(), bool(on)))
+
     def show_small():
         pid, tier = prov.currentData(), model.currentData()
         _name, txt = TI.label(pid, tier, _models(pid))
@@ -70,6 +89,7 @@ def build_group(page, settings, cfg_dir: str, aj) -> None:
         model.blockSignals(False)
         settings.setValue(TI.TIER_KEY, model.currentData())
         show_small()
+        show_notice()
         refresh_key()
 
     def tier_changed(_i):

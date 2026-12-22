@@ -160,6 +160,10 @@ class Provider:
     vision = True
     tools = True
     long: dict = {}
+    test_only = False              # solo para pruebas de David: nunca se ofrece a clientes (DeepSeek, D-258)
+    restricted = False             # solo sale el texto del encargo y el diseño de prueba: sin fotos, miniaturas,
+                                   # logotipos, adjuntos ni marca (lo comprueba la puerta del bucle antes de enviar)
+    notice = ""                    # aviso en llano antes de la primera vez
 
     def price(self, model: str) -> Price | None:
         return self.models.get(model)

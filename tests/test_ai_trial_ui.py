@@ -44,14 +44,15 @@ class TrialUi(unittest.TestCase):
         page = AJ.Page("ai")
         TU.build_group(page, self.s, self.cfg, AJ)
         g = page.groups[-1]
-        self.assertEqual([r.key for r in g.rows], ["ai_trial", "ai_trial_model", "ai_trial_key", "ai_trial_budget",
+        self.assertEqual([r.key for r in g.rows], ["ai_trial", "ai_trial_model", "ai_trial_notice", "ai_trial_key", "ai_trial_budget",
                                                     "ai_trial_costs", "ai_trial_battery"])
         from ai_system import tiers as TI
         self.assertEqual(TI.get(self.s), TI.CHEAP)               # de partida, Económico
         self.assertEqual(g.rows[1].control.layout().itemAt(1).widget().currentText(), "Económico")
         g.rows[0].control.setChecked(True)
         self.assertTrue(EN.trial_on(self.s))
-        box = g.rows[2].control
+        self.assertTrue(g.rows[2].isHidden())                     # el aviso de DeepSeek, solo con DeepSeek
+        box = g.rows[3].control
         lbl, field, save, drop = [box.layout().itemAt(i).widget() for i in range(4)]
         field.setText(KEY)
         save.click()
@@ -59,7 +60,7 @@ class TrialUi(unittest.TestCase):
         self.assertTrue(KY.Keys(self.cfg).has("anthropic"))
         self.assertNotIn(KEY[8:-4], lbl.text())                  # no se vuelve a enseñar
         self.assertTrue(field.isHidden() and not drop.isHidden())
-        t, m = [g.rows[3].control.layout().itemAt(i).widget() for i in range(2)]
+        t, m = [g.rows[4].control.layout().itemAt(i).widget() for i in range(2)]
         t.setValue(0.5)
         m.setValue(5)
         self.assertEqual(BU.Budget(self.cfg).limits(), {"per_task": 0.5, "per_month": 5.0})
