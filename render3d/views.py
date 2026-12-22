@@ -79,7 +79,7 @@ class ViewCamera(Camera):
         if self.ortho:
             h = self.half
             return ortho(-h * aspect, h * aspect, -h, h, self.dist - self.radius * 6, far), view
-        near = max(self.dist - self.radius * 3, self.dist * 0.01)
+        near = max(self.dist - self.radius * 12, self.dist * 0.02)      # el suelo del fondo infinito llega a 7 radios (10 en la esquina)
         return perspective(self.fov, aspect, near, far), view
 
     def orbit(self, dx: float, dy: float) -> None:

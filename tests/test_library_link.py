@@ -36,6 +36,11 @@ class LinkTest(unittest.TestCase):
         t = LK.open_target(self.cat, a["id"])
         return (t.kind, t.env) if t else None
 
+    def test_escenas_y_modelos_3d_a_render(self):
+        self.assertEqual(self.where("proyecto.pfscene"), ("env", "render"))
+        self.assertEqual(self.where("silla.glb"), ("env", "render"))
+        self.assertEqual(self.where("pieza.stl"), ("system", ""))          # RENDER no abre STL
+
     def test_each_module_opens_its_files(self):
         self.assertEqual(self.where("a.ARW"), ("env", "studio"))
         self.assertEqual(self.where("b.jpg", edits={"edited": True}), ("env", "edits"))   # sigue en Edits

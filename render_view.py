@@ -362,9 +362,17 @@ class RenderView(QWidget):
             return False
         self._opened, self._resume = True, False      # lo que se envía desde otro módulo no espera a la última escena
         pid = self.doc["id"]
-        self.busy.emit(tr("Preparando ") + ", ".join(f"«{r['name']}»" for r in rows) + "…")
+        what = tr("Preparando ") + ", ".join(f"«{r['name']}»" for r in rows) + "…"
+        slow = tr(" La primera vez de cada talla tarda un poco; después sale al momento.") if any(r.get("kind") == "garment" for r in rows) else ""
+        self.busy.emit(what + slow)
+        ended = []
+
+        def progress(f):                              # llega desde el hilo; lo atrasado no tapa el final
+            if not ended:
+                self.busy.emit(f"{what} {int(f * 100)} %.{slow}")
 
         def done(got, err):
+            ended.append(1)
             self.busy.emit("")
             if err:
                 self._warn(str(err))
@@ -375,7 +383,7 @@ class RenderView(QWidget):
                     mids.append(mid)
                     notes += n
                 self._arrived(mids, notes, tr("Traer ") + ", ".join(r["name"] for r in rows))
-        self.bg.run(lambda: [LNK.read(self.cfg, r) for r in rows], done)
+        self.bg.run(lambda: [LNK.read(self.cfg, r, progress) for r in rows], done)
         return True
 
     def bring_item(self, kind: str, path: str, item: str) -> bool:
@@ -675,7 +683,9 @@ class RenderView(QWidget):
             else:
                 li[k] = v
         li.update(SC.light(**li))
-        self.commit(tr("Luz: ") + key, key=f"light{li['id']}{key}")
+        names = {"on": "encendida", "ev": "potencia", "kelvin": "color", "soft": "suavidad", "dist": "distancia", "outer": "cono",
+                 "gobo": "sombra de", "shadow": "sombra"}
+        self.commit(tr("Luz: ") + tr(names.get(key, key)), key=f"light{li['id']}{key}")
 
     def aim_light(self) -> None:
         li = self.light()

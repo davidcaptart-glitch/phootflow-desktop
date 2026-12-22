@@ -20,6 +20,7 @@ import hashlib
 import json
 import math
 import os
+import threading
 import zlib
 
 import cv2
@@ -909,8 +910,25 @@ def mannequin(mesh: dict) -> dict:
     return man
 
 
+_DRAPING: dict[str, threading.Lock] = {}      # una por caída guardada: la misma prenda no se simula dos veces a la vez
+_DRAPING_GUARD = threading.Lock()
+
+
 def drape(defn: dict, size: str | None = None, spacing: float = FM.SPACING, cache_dir: str | None = None,
           progress=None, wrinkles_level: str = WRINKLE_DEFAULT, pose: str = POSE_DEFAULT) -> dict:
+    """La caída (ver `_drape`). Si otro hilo ya está con esta misma (FASHION la enseña y RENDER la pide), se espera a
+    que acabe y se lee de la caché."""
+    if not cache_dir:
+        return _drape(defn, size, spacing, None, progress, wrinkles_level, pose)
+    key = os.path.join(os.path.normcase(os.path.abspath(cache_dir)), cache_key(defn, size or defn.get("base", "M"), spacing, pose))
+    with _DRAPING_GUARD:
+        lock = _DRAPING.setdefault(key, threading.Lock())
+    with lock:
+        return _drape(defn, size, spacing, cache_dir, progress, wrinkles_level, pose)
+
+
+def _drape(defn: dict, size: str | None = None, spacing: float = FM.SPACING, cache_dir: str | None = None,
+           progress=None, wrinkles_level: str = WRINKLE_DEFAULT, pose: str = POSE_DEFAULT) -> dict:
     """Malla fina de la prenda puesta sobre el cuerpo (con `mesh["body"]` para el maniquí). Las arrugas (`wr`) se
     guardan aparte de la caída (`base`): `apply_wrinkles` cambia su nivel sin volver a simular."""
     size = size or defn.get("base", "M")

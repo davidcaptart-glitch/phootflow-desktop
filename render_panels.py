@@ -245,6 +245,13 @@ def ball(color: str, metal: float = 0.0, rough: float = 0.5, size: int = 56) -> 
     return pm
 
 
+def plain(pm: QPixmap) -> QIcon:
+    """La miniatura con sus colores también cuando está elegida (Qt la tiñe con el color de la selección)."""
+    i = QIcon(pm)
+    i.addPixmap(pm, QIcon.Selected)
+    return i
+
+
 class Samples(QObject):
     """Las esferas de la biblioteca, hechas con el pintor de verdad, de una en una y guardadas en el disco."""
 
@@ -1048,7 +1055,7 @@ class Ui(QObject):
             if m["category"] == self.category:
                 x = m["material"]
                 pm = self.samples.get(m) or ball(x.get("color", "#CCCCCC"), x.get("metallic", 0), x.get("roughness", 0.5))
-                i = QListWidgetItem(QIcon(pm), m["name"])
+                i = QListWidgetItem(plain(pm), m["name"])
                 i.setData(Qt.UserRole, m["id"])
                 i.setToolTip(m["name"])
                 i.setTextAlignment(Qt.AlignHCenter | Qt.AlignTop)
@@ -1057,7 +1064,7 @@ class Ui(QObject):
 
     def _sample(self, lib_id: str, pm: QPixmap) -> None:
         if lib_id in self.cards and pm is not None:
-            self.cards[lib_id].setIcon(QIcon(pm))
+            self.cards[lib_id].setIcon(plain(pm))
 
     def _p_camera(self, lay) -> None:
         v = self.v
@@ -1345,7 +1352,7 @@ class Ui(QObject):
             self.r_list.blockSignals(True)
             self.r_list.clear()
             for r in rows:
-                i = QListWidgetItem(QIcon(QPixmap.fromImage(thumb(r["path"], 116))),
+                i = QListWidgetItem(plain(QPixmap.fromImage(thumb(r["path"], 116))),
                                     f"{r['name'].split(' · ', 1)[-1]}\n{v.when(r['when'])} · {tr(ST.QUALITY.get(r['quality'], (r['quality'],))[0])}")
                 i.setToolTip(r["path"])
                 self.r_list.addItem(i)
