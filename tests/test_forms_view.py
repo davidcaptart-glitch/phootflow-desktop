@@ -654,6 +654,56 @@ class Ventana(unittest.TestCase):
         self.idle()
         self.assertIn("No se ha podido importar «mala.step»", self.said[-1])
 
+    def test_the_academy_guide_can_be_followed(self):
+        """La guía «Forms: de un boceto a una pieza con agujero roscado», paso a paso y con lo que dice que se toque."""
+        w, ui = self.w, self.w.ui
+        w.set_tool("rect")
+        self.click((0, 0, 0))
+        QTest.mouseMove(self.v, self.at((20, 15, 0)))
+        self.type("60x40")
+        w.set_tool("push")
+        self.click((30, 20, 0))
+        self.type("12")
+        self.assertAlmostEqual(self.vol, 60 * 40 * 12, places=5)
+        w.set_tool("hole")
+        ui.card["Agujero:thread"].click()
+        self.assertEqual(ui.card["Medida"].currentText(), "M6")
+        ui.card["Hecha:model"].click()
+        self.assertIn("Holgura", ui.card)
+        self.click((25, 18, 12))
+        self.idle()
+        self.assertEqual(self.types, ["sketch", "extrude", "sketch", "hole"], self.said)
+        w.set_tool("select")
+        w.select(w.part["features"][2]["id"])
+        for k, v in ((0, "15"), (1, "20")):
+            e = next(e for key, e in ui.fields.items() if key.startswith("pt:") and key.endswith(f":{k}"))
+            e.setText(v)
+            e.editingFinished.emit()
+            self.idle()
+        t = w.s.shown["threads"][0]
+        self.assertEqual((t["label"], t["make"], [round(c, 6) for c in t["at"]]), ("M6", "model", [15, 20, 12]))
+        w.select(w.part["features"][3]["id"])
+        self.assertIn("Fondo de rosca", ui.card)
+        self.assertIn("Cabeza", ui.card)
+        w.set_tool("chamfer")
+        for p in ((30, 0, 12), (60, 20, 12)):
+            self.click(p)
+        self.type("1")
+        self.assertEqual((self.types[-1], w.s.failed), ("chamfer", []))
+        w.save_now(True)
+        self.assertEqual(self.said[-1], "Versión guardada")
+        told = []
+        w._info = told.append
+        for ext in ("step", "stl"):
+            path = os.path.join(self.cfg, "placa." + ext)
+            w._save_path = lambda *_a, path=path: path
+            w.export_dialog()
+            self.assertTrue(wait(until=lambda: not w.busy, most=60000))
+            wait(30)
+            self.assertGreater(os.path.getsize(path), 10000)
+            self.assertIn("el volumen coincide", told[-1])
+            self.assertIn("la hélice va en la geometría", told[-1])
+
     def test_moving_it_to_another_window_loses_nothing(self):
         self.plate()
         from PySide6.QtWidgets import QMainWindow

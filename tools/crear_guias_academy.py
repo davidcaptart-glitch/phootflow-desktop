@@ -700,6 +700,58 @@ En **Cámara** eliges la proporción, la focal y dónde enfocar.
 Abajo, elige **Imagen**, **Giro 360°** o **Vídeo** y pulsa F12. Prueba primero en borrador: tarda menos. Las imágenes quedan en
 **Resultado**; desde ahí se comparan con la anterior, se guardan o vuelven a la escena con la que se hicieron.
 """),
+    dict(id="forms-pieza-roscada", title="Forms: de un boceto a una pieza con agujero roscado",
+         envs=["forms"], categories=["produccion"], level="inicial", minutes=10,
+         techniques=["modelado 3D", "croquis", "roscas", "impresión 3D", "CAD"], programs=["SolidWorks", "Fusion 360", "SketchUp"],
+         actions=["forms.draw.rect", "forms.volume.push", "forms.finish.hole", "forms.finish.chamfer", "forms.file.save_version",
+                  "forms.file.export"],
+         summary="Dibuja un rectángulo con su medida, dale grueso, ponle un agujero para un tornillo M6 y guárdala en STEP y en STL.",
+         result="Una placa de 60 × 40 × 12 mm con un agujero roscado, en STEP para el taller y en STL para imprimirla en 3D.",
+         body_md="""## Antes de empezar
+Forms necesita su motor de piezas. Si no está en este equipo, la pantalla lo dice al entrar: no se descarga solo. En la
+versión instalada (.exe) aún no funciona.
+
+## 1. Dibuja el contorno
+Elige **Rectángulo** (R) y pulsa en el suelo, donde quieras una esquina. Mueve el ratón hacia donde va la pieza, escribe
+60x40 y pulsa Intro. Escribir la medida vale siempre: no hace falta acertar con el ratón.
+
+## 2. Dale grueso
+Elige **Empujar / tirar** (P), toca el rectángulo, escribe 12 y pulsa Intro. Ya es un sólido. Para mirarlo por todos los lados,
+arrastra con el botón derecho; con la rueda te acercas.
+
+## 3. Pon el agujero roscado
+Elige **Agujero**. A la derecha sale la tarjeta del próximo agujero:
+- Pulsa **Con rosca** y deja la **Medida** en M6.
+- En **Hecha**, elige **Modelada** si la vas a imprimir en 3D: lleva la hélice de verdad. Con **Para el taller** solo se hace el
+  agujero de la broca, y la rosca queda apuntada.
+- Con **Modelada** aparece la **Holgura**, lo que se ensancha para que el tornillo entre. Depende de tu impresora: haz antes una
+  prueba pequeña.
+
+Después toca la cara de arriba, en el sitio del agujero.
+
+## 4. Afina con números
+Todo queda en el árbol de la derecha y se puede cambiar después:
+- En el croquis del agujero, **Centro** X e Y lo llevan a su sitio exacto.
+- En la extrusión, **Distancia** es el grueso de la placa.
+- Al tocar el agujero se cambian la rosca, el **Fondo de rosca** o la **Cabeza** del tornillo.
+
+La pieza se rehace entera, y Ctrl+Z deshace. Si algo no se puede hacer, dice por qué y lo demás no se toca.
+
+## 5. Quita los cantos vivos
+Elige **Chaflán** (Mayús+C), toca las aristas de arriba, escribe 1 y pulsa Intro.
+
+## 6. Guárdala
+La pieza se guarda sola en PhootFlow; Ctrl+S guarda además una versión a la que puedes volver. Para sacarla, pulsa
+**Exportar…** (Ctrl+E) y elige el tipo de archivo:
+- **STEP** para el taller o para otro programa de CAD: la geometría exacta.
+- **STL** para imprimir en 3D: la pieza hecha de triángulos.
+
+Son dos archivos, así que exporta dos veces. Forms vuelve a leer cada uno, comprueba que el volumen coincide y te dice qué roscas
+van dentro.
+
+## Consejo
+Si la rosca es **Para el taller**, su hélice no va en el archivo: dile al taller qué rosca lleva cada agujero.
+"""),
 ]
 
 
