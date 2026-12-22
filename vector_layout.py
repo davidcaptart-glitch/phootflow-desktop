@@ -15,7 +15,7 @@ del Shell; los paneles acoplables y los modos (Vector, Pincel, Exportar), en Ven
 from __future__ import annotations
 
 from PySide6.QtCore import QEvent, QObject, QRectF, QSettings, QSize, Qt, QTimer
-from PySide6.QtGui import QColor, QKeySequence, QPainter, QPainterPath, QPen, QShortcut
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QKeySequence, QPainter, QPainterPath, QPen, QShortcut
 from PySide6.QtWidgets import (QButtonGroup, QDoubleSpinBox, QFrame, QGridLayout, QHBoxLayout,
                                QInputDialog, QLabel, QMenu, QPushButton, QSizePolicy, QToolButton, QVBoxLayout,
                                QWidget)
@@ -25,28 +25,22 @@ import fold_panel as FP
 import graphics_color as GC
 import icons as I
 import studio_layout as SL
+import theme as T
 import vector as VEC
 import vector_canvas as VC
+import vector_dibujo as VD
 import vector_model as VM
 import vector_ops as VO
 import vector_studio as VST
 import vector_symmetry as VSY
 import vector_symmetry_ui as VSYU
 
-GREEN = "#4CC38A"
+GREEN = VD.GREEN
 
-# grupo: (nombre, herramientas de la paleta flotante)
-GROUPS = [("draw", "Dibujar", ["select", "direct", "pen", "pencil", "brush", "paint", "erase", "width"]),
-          ("shapes", "Formas", ["select", "rect", "ellipse", "polygon", "line", "artboard", "perspective"]),
-          ("nodes", "Nodos", ["direct", "select", "pen", "width", "erase"]),
-          ("text", "Texto", ["select", "text"]),
-          ("color", "Color", ["select", "fill", "eyedropper", "gradient"]),
-          ("combine", "Combinar", ["select", "builder"])]
-TOOL_GROUP: dict[str, str] = {}
-for _g, _n, _tools in GROUPS:
-    for _t in _tools:
-        TOOL_GROUP.setdefault(_t, _g)
-TOOL_GROUP.update(hand="draw", zoom="draw")
+# grupo: (nombre, herramientas de la paleta flotante) con el reparto aprobado de `vector_dibujo` (Selección y Mano
+# siempre; las acciones del grupo —simplificar, texto en trazado, Buscatrazos…— las pone `select_group`)
+GROUPS = [(g, n, [it[1] for it in VD.items(g) if it[0] == "tool"]) for g, n, _its in VD.GROUPS]
+TOOL_GROUP: dict[str, str] = {t: g for g, _n, _its in VD.GROUPS for t in VD.tools(g)}
 STYLE_TOOLS = {"rect", "ellipse", "polygon", "line", "pen", "pencil", "text", "fill"}
 SYM_SHORT = {"v": "vertical", "h": "horizontal", "vh": "los dos ejes", "radial": "radial", "kaleido": "caleidoscopio"}
 
@@ -175,7 +169,8 @@ def _menu_chip(text, menu, tip="") -> QToolButton:
 def install(view, shell=None) -> None:
     v = view
     v.vx_shell = shell
-    v.setStyleSheet((v.styleSheet() or "") + QSS)
+    VD.register_icons()
+    v.setStyleSheet((v.styleSheet() or "") + QSS + VD.qss())   # la barra «Dibujo» con los tokens de theme.py
     v.vx_settings = QSettings("PhootFlow", "PhootFlow")
     v.vx_group = "draw"
     v.vx_target = "fill"
@@ -193,6 +188,11 @@ def install(view, shell=None) -> None:
     old_pal.hide()
     v.vx_old = [top, status, old_pal]
     root.insertWidget(0, _build_ctx(v))
+    for b in v.vx_group_btn.values():          # el elegido va en negrita: que quepa sin cortarse
+        b.ensurePolished()
+        f = QFont(b.font())
+        f.setBold(True)
+        b.setMinimumWidth(QFontMetrics(f).horizontalAdvance(b.text()) + 36)
     v.canvas.setStyleSheet("")
     _take_layers(v)
     _build_floating(v)
@@ -229,17 +229,7 @@ def _build_ctx(v) -> QFrame:
         sh.addWidget(b)
         v.vx_group_btn[key] = b
     h.addWidget(seg)
-    # lo propio del grupo: Combinar = Buscatrazos y trazado compuesto
-    comb = QWidget()
-    ch = QHBoxLayout(comb)
-    ch.setContentsMargins(4, 0, 0, 0)
-    ch.setSpacing(2)
-    for b in v.pf_btns:
-        b.setParent(comb)
-        ch.addWidget(b)
-        b.show()
-    v.vx_group_extra = {"combine": comb}
-    h.addWidget(comb)
+    v.vx_group_extra = {}   # Buscatrazos, compuesto y símbolos van en la paleta flotante del grupo Combinar
     # opciones de la herramienta (la barra de contexto de vector.py, sin su título ni su pista: van en la píldora)
     v.ctx.title.hide()
     v.ctx.hint.hide()
@@ -547,41 +537,81 @@ def select_group(v, key: str) -> None:
     for k, w in v.vx_group_extra.items():
         w.setVisible(k == key)
     allowed = VST.PERSONAS.get(v.persona or "vector", {}).get("tools")
-    tools = [t for t in next(t for g, _, t in GROUPS if g == key) if allowed is None or t in allowed]
+    entries = [it for it in VD.items(key) if it[0] != "tool" or allowed is None or it[1] in allowed]
+    tools = [it[1] for it in entries if it[0] == "tool" and it[1] not in VD.ALWAYS]
     lay = v.vx_tools_lay
     while lay.count():
         it = lay.takeAt(0)
         if it.widget() is not None:
             it.widget().hide()
     g = QButtonGroup(v.vx_palette)
-    for t in tools:
-        b = v.vx_tool_btn.get(t)
-        if b is None:
-            b = QPushButton(v.vx_palette)
-            b.setObjectName("vxTool")
-            b.setFixedSize(48, 48)
-            b.setCheckable(True)
-            b.setIcon(I.icon(VEC.TOOL_ICONS.get(t, "cursor"), 22, "#D9DCE6"))
-            b.setIconSize(QSize(22, 22))
-            b.setCursor(Qt.PointingHandCursor)
-            name, key_ = VC.TOOLS.get(t, (t, ""))
-            b.setToolTip(f"{name} ({key_.replace('Shift', 'Mayús')})" if key_ else name)
-            b.clicked.connect(lambda _=False, k=t: v.canvas.set_tool(k))
-            v.vx_tool_btn[t] = b
-        g.addButton(b)
+    for n, it in enumerate(entries):
+        if n == len(VD.ALWAYS):          # Selección y Mano, una línea, lo del grupo
+            sep = getattr(v, "vx_pal_sep", None)
+            if sep is None:
+                sep = v.vx_pal_sep = QFrame(v.vx_palette)
+                sep.setObjectName("vxPalSep")
+            lay.addWidget(sep)
+            sep.show()
+        b = _palette_button(v, it)
+        if it[0] == "tool":
+            g.addButton(b)
         lay.addWidget(b)
         b.show()
     v.vx_tool_group = g
     if tools and v.canvas.tool not in tools:
         v.canvas.set_tool(tools[0])
+    elif not tools and v.canvas.tool not in VD.ALWAYS:
+        v.canvas.set_tool("select")       # Combinar: solo acciones, con lo elegido
     else:
         refresh(v)
 
 
+def _palette_button(v, it):
+    """Botón de 48 px de la paleta: una herramienta, una acción del registro o un menú de acciones."""
+    key = it[1] if it[0] == "tool" else it[1] + "|" + it[0]
+    b = v.vx_tool_btn.get(key)
+    if b is not None:
+        return b
+    from actions import bind as AB
+    from actions import registry as R
+    if it[0] == "tool":
+        t = it[1]
+        b = QPushButton(v.vx_palette)
+        b.setCheckable(True)
+        b.setIcon(I.icon(VEC.TOOL_ICONS.get(t, "cursor"), 22, T.TEXT, on=T.WHITE))
+        name, key_ = VC.TOOLS.get(t, (t, ""))
+        b.setToolTip(f"{name} ({key_.replace('Shift', 'Mayús')})" if key_ else name)
+        b.clicked.connect(lambda _=False, k=t: v.canvas.set_tool(k))
+    elif it[0] == "action":
+        a = R.get(it[1])
+        b = QPushButton(v.vx_palette)
+        b.setIcon(I.icon(it[2], 22, T.TEXT))
+        b.setToolTip(a.name if a else it[1])
+        b.clicked.connect(lambda _=False, aid=it[1]: AB.run(aid))
+    else:
+        b = QToolButton(v.vx_palette)
+        b.setIcon(I.icon(it[2], 22, T.TEXT))
+        b.setToolTip(it[1])
+        b.setPopupMode(QToolButton.InstantPopup)
+        m = QMenu(b)
+        for aid in it[3]:
+            a = R.get(aid)
+            if a is not None:
+                m.addAction(a.name, lambda aid=aid: AB.run(aid))
+        b.setMenu(m)
+    b.setObjectName("vxTool")
+    b.setFixedSize(48, 48)
+    b.setIconSize(QSize(22, 22))
+    b.setCursor(Qt.PointingHandCursor)
+    v.vx_tool_btn[key] = b
+    return b
+
+
 def _on_tool(v, tool: str) -> None:
-    cur = next(t for g, _, t in GROUPS if g == v.vx_group)
-    if tool not in cur and tool in TOOL_GROUP:
-        select_group(v, TOOL_GROUP[tool])
+    g = VD.group_of(tool)
+    if g is not None and g != v.vx_group:
+        select_group(v, g)
         return
     refresh(v)
 
@@ -600,7 +630,8 @@ def refresh(v) -> None:
     c = v.canvas
     t = c.tool
     for k, b in v.vx_tool_btn.items():
-        b.setChecked(k == t)
+        if b.isCheckable():
+            b.setChecked(k == t)
     # píldora
     name, _key = VC.TOOLS.get(t, ("", ""))
     v.vx_pill_name.setText(name.split(" (")[0])
@@ -655,6 +686,7 @@ def refresh(v) -> None:
     v.vx_card.setVisible(show)
     # chips
     v.vx_snap.setText("Imán ✓" if c.view_opt("snap") else "Imán")
+    v.vx_snap.setObjectName("vxChipOn" if c.view_opt("snap") else "vxChip")
     prec = bool(c.view_opt("rulers") or c.view_opt("grid"))
     v.vx_prec.setObjectName("vxChipOn" if prec else "vxChip")
     sym = None
@@ -664,7 +696,8 @@ def refresh(v) -> None:
     except Exception:
         sym = None
     v.vx_sym.setText("Simetría: " + (SYM_SHORT.get(sym["mode"], sym["mode"]) if sym else "no"))
-    for w in (v.vx_prec, v.vx_sym):
+    v.vx_sym.setObjectName("vxChipOn" if sym else "vxChip")
+    for w in (v.vx_prec, v.vx_sym, v.vx_snap):
         w.style().unpolish(w)
         w.style().polish(w)
     # opciones de la herramienta: el estilo va en la tarjeta

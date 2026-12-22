@@ -11,6 +11,7 @@ CHROME = "#07090f"      # cabecera y fondo de la interfaz (azul noche del logo)
 SURFACE = "#0d1018"     # paneles
 SURFACE_2 = "#121622"   # campos, bloques
 SURFACE_3 = "#1a1f2d"   # botones, hover
+SURFACE_4 = "#242b3d"   # lo marcado sobre una superficie (herramienta activa de las paletas flotantes)
 BORDER = "#05070f"      # separadores
 LINE = "#1f2534"        # líneas finas y bordes de cristal
 TEXT = "#d9dce6"

@@ -50,9 +50,12 @@ class TestVectorLayout(unittest.TestCase):
         self.assertTrue(v.vx_top.isHidden())          # la barra de arriba de vector.py no se ve
         self.assertNotIn("layers", v.host.docks)       # Capas se despliega desde «Capas ▴»
         self.assertTrue(v.vx_layers_btn.text().startswith("Capas"))
-        # todas las herramientas tienen grupo
+        # reparto aprobado: cada herramienta en su grupo o siempre a mano (mesa, perspectiva y zoom, con su tecla)
+        import vector_dibujo as VD
         for t in vector.TOOL_ICONS:
-            self.assertIn(t, VXL.TOOL_GROUP)
+            self.assertTrue(t in VXL.TOOL_GROUP or t in VD.ALWAYS or t in ("artboard", "perspective", "zoom"), t)
+        self.assertEqual(VD.tools("draw"), ["pen", "pencil", "brush", "paint", "erase"])
+        self.assertEqual(v.vx_snap.objectName(), "vxChipOn" if v.canvas.view_opt("snap") else "vxChip")
 
     def test_group_follows_tool(self):
         import vector_layout as VXL
@@ -64,10 +67,19 @@ class TestVectorLayout(unittest.TestCase):
         self.assertTrue(v.vx_tool_btn["text"].isChecked())
         v.canvas.set_tool("gradient")
         self.assertEqual(v.vx_group, "color")
-        self.assertTrue(v.vx_group_extra["combine"].isHidden())
+        self.assertFalse(v.vx_tool_btn["select"].isHidden())        # Selección y Mano, siempre
+        self.assertFalse(v.vx_tool_btn["hand"].isHidden())
         VXL.select_group(v, "combine")
-        self.assertFalse(v.vx_group_extra["combine"].isHidden())
         self.assertEqual(v.vx_pill_name.text(), "Selección")
+        pf = v.vx_tool_btn["Buscatrazos|menu"]
+        self.assertFalse(pf.isHidden())
+        self.assertEqual(len(pf.menu().actions()), 4)
+        self.assertTrue(v.vx_tool_btn["text"].isHidden())
+        VXL.select_group(v, "nodes")
+        self.assertEqual(v.canvas.tool, "direct")
+        self.assertFalse(v.vx_tool_btn["vector.object.simplify|action"].isHidden())
+        v.canvas.set_tool("hand")
+        self.assertEqual(v.vx_group, "nodes")                         # Mano no cambia de grupo
 
     def test_card_and_sliders(self):
         import vector_layout as VXL
