@@ -206,7 +206,8 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   nube se quitan de su hoja ⚙ (`ASE.strip_sheet`) y se reflejan en los dos sentidos—, `draw.input.DeviceStore` (curva,
   umbral y borrador de los lápices conocidos), `storage.config` (regla global: cuenta y copia de trabajo; carpetas
   sincronizadas), `collab.transport.drive.Links` (caducidad), `protection_prefs` (marca), `license` y los diálogos de
-  `workspace_context_ui`. Sin casa todavía (`ajustes.json`): límites del historial y «Avisar antes»; nadie los lee aún.
+  `workspace_context_ui`. En `ajustes.json`: límites del historial (los usa `history_shell`) y «Avisar antes» de
+  Compartir (`SL.warn_days`: aviso de enlaces y «Enlaces compartidos»).
   Modelos de IA (`AS.MODELS`): estado, descargar con la función de su módulo, quitar = Papelera. Atajos = lista de solo
   lectura del registro. Ctrl+, era de «Ajustes de la sesión» de Events: ya no tiene tecla. Pruebas en
   `tests/test_app_settings.py`.
@@ -1549,7 +1550,11 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   `history.live`: un `Tracker` por entorno sobre el `RecipeHistory` de `actions.bind` (token = identidad…, JSON);
   apunta en un hilo (`flush` antes de leer), vuelve con su `rollback`; `install(store)` escucha
   `actions.bind.add_listener` (antes/después de cada acción con nombre; las `.undo`/`.redo` mueven el cursor) y
-  `note(env, nombre)` es para los commits de cada módulo (adaptadores de H2). Aún no se instala en el Shell.
+  `note(env, nombre)` es para los commits de cada módulo (adaptadores de H2). En marcha con `history_shell` (sin Qt):
+  `start(cfg)` desde `shell_wiring.install` (almacén + `HL.install`, limpieza en un hilo al arrancar y cada hora con
+  el tope por archivo de Ajustes), `limits`, `usage` (este historial + carpetas `versiones`) y `budget` (tope total
+  de Ajustes; aviso de `settings_link.notices` al 90 %, fila «Espacio total» de Ajustes). Pruebas en
+  `tests/test_history_shell.py`.
   Pruebas en `tests/test_history.py`.
 - `collab/` — **COLLABORATION** (sin Qt; auditoría, arquitectura y fases en `docs/PHOOTFLOW_COLLABORATION_ARCHITECTURE.md`,
   permisos en `PHOOTFLOW_PERMISSION_MODEL.md`, roadmap en `PHOOTFLOW_COLLABORATION_ROADMAP.md`; D-13…D-21). Fase C1

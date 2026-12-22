@@ -606,6 +606,13 @@ def install(shell, v) -> None:
     except Exception:
         import traceback
         traceback.print_exc()
+    try:   # HISTORIAL por acciones: un Tracker por entorno escucha las acciones (history/, CO-29…CO-36)
+        import history_shell as HSH
+        import library_ui as LU
+        HSH.start(LU._cfg_dir(shell))
+    except Exception:
+        import traceback
+        traceback.print_exc()
     try:   # COLLABORATION: quita en un hilo los enlaces de Drive caducados (nunca bloquea ni lanza)
         __import__("collab.transport.drive", fromlist=["x"]).enforce_in_background()
     except Exception:

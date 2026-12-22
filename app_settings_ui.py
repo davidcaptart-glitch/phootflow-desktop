@@ -960,14 +960,32 @@ class SettingsScreen(QWidget):
         self.w_hfile = Slider(0, len(steps) - 1, _nearest(steps, pr.get("per_file_mb", 250)),
                               lambda i: AS.human_size(steps[i] * 1024 * 1024))
         self.w_hfile.s.valueChanged.connect(lambda i: AS.set_pref(self.cfg, "history", "per_file_mb", steps[i]))
-        g.add("Espacio por archivo", "Las versiones más antiguas se juntan antes de borrarse", self.w_hfile, "new",
-              key="history_file")
+        self.r_hfile = g.add("Espacio por archivo", "Las versiones más antiguas se juntan antes de borrarse",
+                             self.w_hfile, "new", key="history_file")
         tot = AS.HISTORY_TOTAL
         self.w_htot = Slider(0, len(tot) - 1, _nearest(tot, pr.get("total_gb", 5)), lambda i: f"{tot[i]} GB")
-        self.w_htot.s.valueChanged.connect(lambda i: AS.set_pref(self.cfg, "history", "total_gb", tot[i]))
+        self.w_htot.s.valueChanged.connect(lambda i: (AS.set_pref(self.cfg, "history", "total_gb", tot[i]),
+                                                      self._refresh_history()))
         self.r_htot = g.add("Espacio total", "", self.w_htot, "new", key="history_total")
+        self._refresh_history()
+
+    def _refresh_history(self) -> None:
+        """Lo que ocupa ahora el historial frente al tope (`history_shell.budget`, el mismo que avisa al 90 %)."""
+        try:
+            import history_shell as HSH
+            b = HSH.budget(self.cfg)
+        except Exception:
+            return
+        txt = SL.tr("Ocupa {u} de {t}").format(u=AS.human_size(b["used"]), t=AS.human_size(b["limit"]))
+        if b["full"]:
+            txt += SL.tr(" · lleno: no se guardan más pasos automáticos")
+        elif b["warn"]:
+            txt += SL.tr(" · casi lleno")
+        self.r_htot.desc.setText(txt)
+        self.r_htot.desc.show()
 
     def _refresh_storage(self) -> None:
+        self._refresh_history()
         try:
             import drive as D
             on = D.Drive(self.cfg).connected()

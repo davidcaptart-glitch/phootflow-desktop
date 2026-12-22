@@ -665,12 +665,14 @@ class LinksScreen(QWidget):
         for k, b in self.nav.items():
             name = dict(SC.FILTERS).get(k) or SC.ORIGIN_NAMES.get(k.split(":", 1)[-1], k)
             b.setText(f"{name}   {cnt.get(k, 0)}")
-        exp = [r for r in SC.rows(self.cfg) if r["status"]["state"] == "expiring"] if cnt else []
+        days = SL.warn_days(self.cfg)            # Ajustes › Compartir › «Avisar antes»
+        exp = [r for r in SC.rows(self.cfg) if r["status"]["state"] in ("ok", "expiring")
+               and r["status"].get("days_left") is not None and r["status"]["days_left"] <= days] if cnt else []
         self.warn.setVisible(bool(exp))
         if exp:
             first = exp[0]
-            self.warn_text.setText(tr("{n} enlace(s) caducan en 7 días o menos: «{t}» ({d}).").format(
-                n=len(exp), t=first["title"], d=_days_from_rec(first)))
+            self.warn_text.setText(tr("{n} enlace(s) caducan en {k} días o menos: «{t}» ({d}).").format(
+                n=len(exp), k=days, t=first["title"], d=_days_from_rec(first)))
         self.table.setRowCount(len(self.rows))
         for i, r in enumerate(self.rows):
             st = r["status"]
@@ -758,7 +760,7 @@ class LinksScreen(QWidget):
     def extend_expiring(self) -> None:
         ln = self._links()
         try:
-            for r in ln.expiring():
+            for r in ln.expiring(SL.warn_days(self.cfg)):
                 ln.extend(r["id"], r["expires"] + 30 * LD.DAY)
         finally:
             ln.close()

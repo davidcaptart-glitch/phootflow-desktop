@@ -109,15 +109,25 @@ def need_model(model_id: str, why: str = "") -> Notice | None:
     return n
 
 
+def warn_days(cfg_dir: str) -> int:
+    """Ajustes › Compartir › «Avisar antes» (días antes de que caduque un enlace; 7 si no se ha tocado)."""
+    import app_settings as AS
+    try:
+        return max(1, int(AS.load_prefs(cfg_dir).get("share", {}).get("warn_days", 7)))
+    except (TypeError, ValueError):
+        return 7
+
+
 def notices(cfg_dir: str, now: float | None = None) -> list[Notice]:
     """Lo que pide actuar ahora. Solo lee: sin colab.db no la crea."""
     import time
     out: list[Notice] = list(_NEEDED.values())
     import app_settings as AS
-    try:   # historial de versiones por encima del tope
-        tot = float(AS.load_prefs(cfg_dir)["history"].get("total_gb", 5)) * 1024 ** 3
-        used = AS.versions_usage(cfg_dir)
-        if tot and used >= 0.9 * tot:
+    try:   # historial de versiones (por acciones + carpetas `versiones`) por encima del 90 % del tope de Ajustes
+        import history_shell as HSH
+        b = HSH.budget(cfg_dir)
+        tot, used = b["limit"], b["used"]
+        if b["warn"]:
             out.append(Notice("history.full", tr("El historial de versiones ocupa {u} de {t}.").format(
                 u=AS.human_size(used), t=AS.human_size(tot)), "storage", "history_total",
                 "danger" if used >= tot else "warn"))
@@ -128,13 +138,14 @@ def notices(cfg_dir: str, now: float | None = None) -> list[Notice]:
             from collab.transport import drive as LD
             ln = LD.Links.for_cfg(cfg_dir)
             try:
-                soon = ln.expiring()
+                soon = ln.expiring(warn_days(cfg_dir))
             finally:
                 ln.close()
             if soon:
                 n = len(soon)
                 out.append(Notice("links.expiring." + time.strftime("%Y%m%d", time.localtime(now)),
-                                  tr("{n} enlace(s) compartido(s) caducan en 7 días o menos.").format(n=n),
+                                  tr("{n} enlace(s) compartido(s) caducan en {d} días o menos.").format(
+                                      n=n, d=warn_days(cfg_dir)),
                                   LINKS, ""))
     except Exception:
         pass
