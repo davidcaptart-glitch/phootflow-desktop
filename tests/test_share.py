@@ -137,6 +137,28 @@ class Dialog(Base):
         self.assertTrue(d.mark_btn.isHidden())
         d._next()
         self.assertEqual(d.result["profile"], "delivery")
+        self.assertTrue(d.result["comments"])                         # nueva: se puede comentar (D-247)
+
+    def test_entrega_comentar_o_solo_ver(self):
+        import share_ui as SHU
+        from PySide6.QtWidgets import QLabel
+        d = SHU.ShareDialog(None, "delivery", "Boda", 5, [_img()], self.cfg)
+        texts = " ".join(lb.text() for lb in d.findChildren(QLabel))
+        self.assertIn("Puede ver, descargar y comentar", texts)       # dicho antes de crear el enlace
+        self.assertIn("los ve cualquiera que tenga el enlace", texts)
+        d.set_comments(False)                                         # «Solo ver»
+        d._next()
+        self.assertFalse(d.result["comments"])
+        old = SHU.ShareDialog(None, "delivery", "Boda", 5, [_img()], self.cfg, was_view_only=True)
+        self.assertFalse(old.comments)                                # ya era solo ver: sigue así
+        self.assertIn("ya se compartió solo para ver", " ".join(lb.text() for lb in old.findChildren(QLabel)))
+        old.set_comments(True)                                        # salvo que se elija
+        old._next()
+        self.assertTrue(old.result["comments"])
+        g = SHU.ShareDialog(None, "gallery", "Boda", 5, [_img()], self.cfg)
+        g.go(1)
+        g._next()
+        self.assertNotIn("comments", g.result)                        # solo en la entrega
 
     def test_quitar_la_marca_en_flow(self):
         import share_ui as SHU

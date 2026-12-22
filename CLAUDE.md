@@ -1907,7 +1907,10 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   (`flow_share.verdict`; si dice las dos cosas, ninguna). Confirmar «elegida» = solo `ratings.client` de la foto
   **original** (`original_of`: la de Entrega se casa por el nombre), más su selección; «pide cambios» = tarea con la
   versión comentada (`changed_since`); deshacer no pisa una marca cambiada después. Entregas de Events: `drive_file`
-  (qué archivo de Drive es cada foto); las de solo ver («reader») no se consultan (`VIEW_ONLY_NOTE`). Flow:
+  (qué archivo de Drive es cada foto); las de solo ver («reader») no se consultan (`VIEW_ONLY_NOTE`). D-247: una
+  entrega nueva se comparte para comentar («commenter»: ver, descargar y comentar; los comentarios los ve cualquiera
+  con el enlace), salvo «Solo ver» en la ventana de compartir (`ShareDialog` `comments`, `CTE.set_next_role` →
+  `publish_session`); al volver a subir una ya compartida conserva su permiso (`current_role`); «Originales», nunca. Flow:
   `flow_notify.check` llena la bandeja y `mark_seen(…, cfg_dir)` = leído en los dos. `collect_if_due` = el repaso
   de la pantalla (como mucho cada 10 min, nunca sin Drive). Se ve en Studio (♥), en el XMP nuevo (palabra clave
   `engine.CLIENT_KEYWORD`) y en LIBRARY (`find(client_selected=True)`). Pruebas en `tests/test_collab_inbox.py`.

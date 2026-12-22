@@ -21,7 +21,8 @@ from collab.transport import drive as LD
 
 COMMENT_ROLES = ("commenter", "writer")           # con «reader» (solo ver) nadie de fuera puede comentar
 VIEW_ONLY_NOTE = ("Esta entrega se compartió solo para ver: el cliente no puede comentar en Drive, así que de ella "
-                  "no llega nada a la bandeja.")
+                  "no llega nada a la bandeja. Para recibir comentarios, vuelve a compartirla eligiendo «Puede "
+                  "comentar».")
 NO_DRIVE_NOTE = "Conecta Google Drive para recibir lo que comenta el cliente."
 MIN_GAP = 600                                     # s entre dos repasos automáticos (con la pantalla abierta)
 

@@ -211,31 +211,18 @@ class _Drive:
         return D()
 
 
-def _as_commenter(drive, cfg, url):
-    """Como si la entrega se hubiera compartido para comentar: el permiso en Drive y en el registro de enlaces."""
-    from collab.transport import drive as LD
-    fid = url.rstrip("/").rsplit("/", 1)[-1]
-    drive.share_link(fid, "commenter")
-    ln = LD.Links.for_cfg(cfg)
-    try:
-        with ln.st.tx() as db:
-            db.execute("update drive_link set role = 'commenter' where url = ?", (url,))
-    finally:
-        ln.close()
-
-
 class CollectTest(Base):
     def deliver(self, name="Boda Ana", comment=True):
-        """Una entrega de Events. Hoy se comparten «solo ver» (sin comentarios); `comment` = como si se hubiera
-        compartido para comentar (el interruptor que se le ha propuesto a David)."""
+        """Una entrega de Events, compartida para comentar (D-247) o, con `comment=False`, eligiendo «Solo ver» en la
+        ventana de compartir."""
         from collab.transport import events as EV
         self.drive = _Drive()
         self.drive.cfg = self.cfg
         out = os.path.dirname(self.photos[0])
         tree = [(r, f) for r, _, fs in os.walk(out) for f in fs if not f.endswith(".json")]
-        link = EV.publish_session(self.drive, name, out, tree, folder_link="CarpetaRaiz01", cfg_dir=self.cfg)
-        if comment:
-            _as_commenter(self.drive, self.cfg, link)
+        if not comment:
+            EV.set_next_role(self.cfg, out, False)
+        EV.publish_session(self.drive, name, out, tree, folder_link="CarpetaRaiz01", cfg_dir=self.cfg)
         return {f["name"]: k for k, f in self.drive.files.items() if not f.get("folder")}
 
     def collect(self):
@@ -354,9 +341,8 @@ class EndToEndTest(Base):
             json.dump({"IMG_7.jpg": {"sig": 1, "data": {}}}, f)
         drive = _Drive()
         drive.cfg = self.cfg
-        link = EV.publish_session(drive, "Boda Luis", out, [(os.path.dirname(deliv), "IMG_7.jpg")],
-                                  folder_link="CarpetaRaiz01", cfg_dir=self.cfg)
-        _as_commenter(drive, self.cfg, link)
+        EV.publish_session(drive, "Boda Luis", out, [(os.path.dirname(deliv), "IMG_7.jpg")],
+                           folder_link="CarpetaRaiz01", cfg_dir=self.cfg)          # nueva: para comentar (D-247)
         fid = next(k for k, f in drive.files.items() if f["name"] == "IMG_7.jpg")
         drive.said(fid, "c1", "Esta me encanta")
         self.box.close()

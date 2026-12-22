@@ -172,10 +172,13 @@ def _days_from_rec(rec: dict) -> str:
 # ======================================================================= ventana C
 class ShareDialog(QDialog):
     """`kind` gallery | review | delivery. `images`: imágenes RGB (uint8) para la vista del cliente (las primeras).
-    Al aceptar: `result` = {kind, name, profile, days, mark_scope ('' | once | always)}."""
+    Al aceptar: `result` = {kind, name, profile, days, mark_scope ('' | once | always), comments}. `comments` (solo la
+    entrega, D-247): True = el enlace permite comentar (por defecto en una nueva), False = solo ver; `was_view_only`
+    = ya estaba compartida solo para ver (empieza en «Solo ver»: no se amplía sin que se elija)."""
 
     def __init__(self, parent=None, kind: str = "gallery", name: str = "", count: int = 0, images=(),
-                 cfg_dir: str | None = None, profile: str = "", days="default", title: str = ""):
+                 cfg_dir: str | None = None, profile: str = "", days="default", title: str = "",
+                 comments: bool = True, was_view_only: bool = False):
         super().__init__(parent)
         self.setObjectName("shareDialog")
         self.setStyleSheet(ASU.QSS + QSS)
@@ -189,6 +192,8 @@ class ShareDialog(QDialog):
         dflt = SC.default_days(kind, cfg_dir)
         self.days = dflt if days == "default" else days
         self.mark_scope = ""
+        self.comments = bool(comments) and not was_view_only
+        self.was_view_only = was_view_only
         self.result: dict | None = None
         root = QHBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
@@ -291,6 +296,31 @@ class ShareDialog(QDialog):
             v.addWidget(_lbl(tr("La entrega va siempre sin marca y a tamaño completo."), "shMuted", True))
         else:
             v.addWidget(SL.link(tr("El perfil por defecto · Cambiar en Ajustes ›"), "share", "mark_" + self.kind))
+        if self.delivery:
+            v.addSpacing(4)
+            v.addWidget(_lbl(tr("QUIÉN TENGA EL ENLACE"), "shLbl"))
+            self.comment_cards = {}
+            for on, name, text in (
+                    (True, tr("Puede comentar"),
+                     tr("Puede ver, descargar y comentar las fotos. Los comentarios los ve cualquiera que tenga el "
+                        "enlace; te llegan como propuestas y nada cambia hasta que lo confirmas.")),
+                    (False, tr("Solo ver"), tr("Puede ver y descargar las fotos, sin comentarios."))):
+                f = QFrame()
+                f.setObjectName("shCard")
+                f.setCursor(Qt.PointingHandCursor)
+                h = QHBoxLayout(f)
+                h.setContentsMargins(12, 9, 12, 9)
+                col = QVBoxLayout()
+                col.setSpacing(1)
+                col.addWidget(_lbl(name, "shName"))
+                col.addWidget(_lbl(text, "shMuted", True))
+                h.addLayout(col, 1)
+                f.mousePressEvent = lambda _e, on=on: self.set_comments(on)
+                self.comment_cards[on] = f
+                v.addWidget(f)
+            if self.was_view_only:
+                v.addWidget(_lbl(tr("Esta entrega ya se compartió solo para ver: sigue así salvo que elijas "
+                                    "«Puede comentar»."), "shMuted", True))
         v.addSpacing(4)
         v.addWidget(_lbl(tr("CADUCIDAD"), "shLbl"))
         h = QHBoxLayout()
@@ -378,7 +408,13 @@ class ShareDialog(QDialog):
             return
         self.result = {"kind": self.kind, "name": self.name_edit.text().strip(), "profile": self.profile,
                        "days": self.days, "mark_scope": self.mark_scope}
+        if self.delivery:
+            self.result["comments"] = self.comments
         self.accept()
+
+    def set_comments(self, on: bool) -> None:
+        self.comments = bool(on)
+        self._refresh()
 
     def set_profile(self, pid: str) -> None:
         if self.delivery or pid not in self.cards:
@@ -411,6 +447,8 @@ class ShareDialog(QDialog):
         for pid, f in self.cards.items():
             if f is not None:
                 _polish(f, "on", pid == self.profile)
+        for on, f in getattr(self, "comment_cards", {}).items():
+            _polish(f, "on", on == self.comments)
         self.until.setText(SC.until_text(self.days))
         name = self.name_edit.text().strip() if hasattr(self, "name_edit") else ""
         self.client_title.setText(name)
@@ -418,9 +456,13 @@ class ShareDialog(QDialog):
         p = SC._profiles(self.cfg).get(self.profile) or {}
         self.size_lb.setText(SC.describe(p) if p else "")
         dl = (p.get("download") or {})
-        self.dl_lb.setText(tr("♡ Marcar favoritas · 💬 Comentar · ") +
-                           (tr("Descargar permitido") if dl.get("final") or dl.get("preview") else
-                            tr("Descargar desactivado")))
+        if self.delivery:
+            self.dl_lb.setText(tr("💬 Comentar · Descargar permitido") if self.comments else
+                               tr("Solo ver · Descargar permitido"))
+        else:
+            self.dl_lb.setText(tr("♡ Marcar favoritas · 💬 Comentar · ") +
+                               (tr("Descargar permitido") if dl.get("final") or dl.get("preview") else
+                                tr("Descargar desactivado")))
         ok, why = SC.can_turn_off(self.profile, self.cfg)
         self.mark_btn.setVisible(not self.delivery)
         self.mark_btn.setEnabled(ok)
@@ -914,14 +956,21 @@ def events_before(main, cloud: dict) -> bool:
         main._share_days = days
         return True
     import library_ui as LU
+    from collab.transport import events as CTE
+    cfg = LU._cfg_dir(None)
     session = os.path.basename(os.path.normpath(main.src.text().strip())) or tr("Entrega")
-    dlg = ShareDialog(main, SC.DELIVERY, session, len(main.photos), events_images(main), LU._cfg_dir(None),
-                      days=_last_days(main))
+    out = main.out_dir()
+    dlg = ShareDialog(main, SC.DELIVERY, session, len(main.photos), events_images(main), cfg,
+                      days=_last_days(main), was_view_only=CTE.current_role(cfg, out) == CTE.VIEW)
     dlg.next_btn.setText(tr("Exportar y compartir"))
     if dlg.exec() != QDialog.Accepted or not dlg.result:
         return False
     days = dlg.result["days"]
     main._share_days = days
+    try:                                                  # lo elegido, para cuando se suba (D-247)
+        CTE.set_next_role(cfg, out, dlg.result.get("comments", True))
+    except OSError:
+        pass
     st = getattr(main, "s", None)
     if st is not None:
         st.setValue(LAST_DAYS, "none" if days is None else str(days))

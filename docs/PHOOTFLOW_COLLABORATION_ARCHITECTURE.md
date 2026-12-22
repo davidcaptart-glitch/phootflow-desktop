@@ -497,7 +497,7 @@ operación continua.
 | D-13 | ¿Dónde vive la verdad de la colaboración? | `colab.db` local (dueño) + espejo en Cloud; las acciones de invitados son verdad en Cloud y bajan al sincronizar |
 | D-14 | ¿ENTITY HUB guarda miembros, revisiones y portal? | No: pasan a `collab`; ENTITY HUB conserva áreas, plantillas y proyectos |
 | D-15 | Ancla de versión | `version_id` SHA-256 del registro para todo; `sig` y `mtime` solo para migrar |
-| D-16 | Drive como transporte | Una carpeta por Share; por persona y por correo cuando se pide caducidad o revocación individual; enlaces abiertos solo para ver |
+| D-16 | Drive como transporte | Una carpeta por Share; por persona y por correo cuando se pide caducidad o revocación individual; enlaces abiertos solo para ver. **Matizada por D-247**: la entrega de Events se comparte para comentar (ver, descargar y comentar; los comentarios los ve cualquiera con el enlace) salvo que se elija «Solo ver»; las ya compartidas conservan su permiso al volver a subirlas |
 | D-17 | Correo de notificaciones | Proveedor transaccional desde la función de Cloud (p. ej. Resend o Postmark); sin Cloud, solo avisos dentro de PhootFlow |
 | D-18 | Portal web | `PhootFlow-Mobile/apps/portal` (React, mismo monorepo y licencia) |
 | D-19 | Identidad del invitado | Enlace mágico al correo (verificado) para seleccionar, aprobar y descargar; enlace abierto solo para ver |

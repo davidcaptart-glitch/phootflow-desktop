@@ -136,10 +136,54 @@ class EventsDeliveryTest(Base):
         with open(src, "rb") as f:
             self.assertEqual(names["a.jpg"]["data"], f.read())       # entrega final: los mismos bytes
         edited = next(k for k, f in self.drive.files.items() if f["name"] == "Editadas")
-        self.assertEqual(self.drive.perms[edited], ["reader"])
+        self.assertEqual(self.drive.perms[edited], ["commenter"])        # nueva: ver, descargar y comentar (D-247)
+        orig = next(k for k, f in self.drive.files.items() if f["name"] == "Originales")
+        self.assertNotIn(orig, self.drive.perms)                         # «Originales» no se comparte
         rec = self.links().find("events", os.path.normcase(os.path.abspath(out)))
-        self.assertEqual((rec["kind"], rec["protection"], rec["url"]), ("delivery", "delivery", link))
+        self.assertEqual((rec["kind"], rec["protection"], rec["url"], rec["role"]),
+                         ("delivery", "delivery", link, "commenter"))
         self.assertTrue(msgs)
+
+    def _out(self, name="E2"):
+        out = os.path.join(self.tmp, name)
+        os.makedirs(out, exist_ok=True)
+        _jpg(os.path.join(out, "c.jpg"))
+        return out
+
+    def _publish(self, out):
+        return EV.publish_session(self.drive, "S", out, [(out, "c.jpg")], folder_link="CarpetaRaiz01",
+                                  cfg_dir=self.cfg)
+
+    def _edited(self):
+        return next(k for k, f in self.drive.files.items() if f["name"] == "Editadas")
+
+    def test_view_only_choice(self):
+        out = self._out()
+        EV.set_next_role(self.cfg, out, False)                           # «Solo ver» en la ventana
+        self._publish(out)
+        self.assertEqual(self.drive.perms[self._edited()], ["reader"])
+        self.assertEqual(EV.current_role(self.cfg, out), "reader")
+
+    def test_old_view_only_delivery_keeps_its_permission(self):
+        out = self._out()
+        links = self.links()
+        links.record("events", EV.ref_of(out), "delivery", "S", "old", "https://drive.google.com/x", "reader",
+                     "delivery")                                         # compartida antes de D-247: solo ver
+        links.close()
+        self._publish(out)                                               # se vuelve a subir sin elegir nada
+        self.assertEqual(self.drive.perms[self._edited()], ["reader"])   # no se amplía sola
+        self.assertEqual(EV.current_role(self.cfg, out), "reader")
+        EV.set_next_role(self.cfg, out, True)                            # si se pide en la ventana, sí
+        self._publish(out)
+        self.assertEqual(self.drive.perms[self._edited()], ["reader", "commenter"])
+        self.assertEqual(EV.current_role(self.cfg, out), "commenter")
+        self._publish(out)                                               # y la siguiente subida lo conserva
+        self.assertEqual(self.drive.perms[self._edited()][-1], "commenter")
+
+    def test_current_role_reads_without_creating_the_db(self):
+        cfg = os.path.join(self.tmp, "vacio")
+        self.assertIsNone(EV.current_role(cfg, self._out()))
+        self.assertFalse(os.path.exists(os.path.join(cfg, "colaboracion", "colab.db")))
 
     def test_ledger_failure_never_breaks_delivery(self):
         out = os.path.join(self.tmp, "E")
