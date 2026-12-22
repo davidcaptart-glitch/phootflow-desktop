@@ -68,6 +68,9 @@ create table if not exists review_comment (
     resolved_at real, source text not null default 'local', external_id text not null default '',
     anchor text not null default '');
 create index if not exists review_comment_item on review_comment (review_id, key);
+create table if not exists review_version (
+    review_id text not null, key text not null, version text not null, seen_at real not null,
+    primary key (review_id, key, version));
 """
 
 
@@ -89,6 +92,9 @@ class Reviews:
             cols = {r[1] for r in store._db.execute("pragma table_info(review_comment)")}
             if "anchor" not in cols:                 # bases de antes del ancla
                 store._db.execute("alter table review_comment add column anchor text not null default ''")
+            cols = {r[1] for r in store._db.execute("pragma table_info(review_decision)")}
+            if "withdrawn_at" not in cols:
+                store._db.execute("alter table review_decision add column withdrawn_at real")
 
     @classmethod
     def for_cfg(cls, cfg_dir: str) -> "Reviews":
@@ -193,6 +199,8 @@ class Reviews:
                                   it.get("file_ref", "")))
                 if not cur.rowcount:            # ya estaba (quizá quitado): vuelve
                     db.execute("update review_item set removed_at = null where review_id = ? and key = ?", (rid, key))
+                elif ver:
+                    self._seen(db, rid, key, ver, it.get("seen_at"))
                 n += 1
             self.st.log(db, "review.items", "", by, rid, f"+{n}")
         return n
@@ -235,16 +243,39 @@ class Reviews:
         with self.st.tx() as db:
             for it in its:
                 if it["path"]:                  # sin archivo aquí (una página subida): la versión que se dio
+                    v = version_of(it["path"])
                     db.execute("update review_item set version = ? where review_id = ? and key = ?",
-                               (version_of(it["path"]), rid, it["key"]))
+                               (v, rid, it["key"]))
+                    self._seen(db, rid, it["key"], v, now)
             db.execute("update review_request set state = ? where id = ?", (READY, rid))
             self.st.log(db, "review.submit", "", by, rid, f"{len(its)} elementos")
         return self.get(rid)
 
-    def refresh(self, rid: str, by: str = OWNER, versions: dict | None = None) -> list[str]:
+    @staticmethod
+    def _seen(db, rid: str, key: str, version: str, at: float | None = None) -> None:
+        db.execute("insert or ignore into review_version values (?,?,?,?)",
+                   (rid, key, version, time.time() if at is None else at))
+
+    def versions(self, rid: str, key: str) -> list[dict]:
+        """Las versiones de un elemento con cuándo se vieron (o se publicaron), de la más antigua a la actual."""
+        return self.st.q("select version, seen_at from review_version where review_id = ? and key = ? "
+                         "order by seen_at, rowid", (rid, key))
+
+    def version_at(self, rid: str, key: str, t: float | None) -> str | None:
+        """La versión que había en el momento `t` (la última vista hasta entonces; si `t` es anterior a todas, la
+        primera que se vio). None si no se sabe (sin fecha o sin versiones): lo de ese momento no cuenta."""
+        vs = self.versions(rid, key)
+        if t is None or not vs:
+            return None
+        before = [v for v in vs if v["seen_at"] <= t]
+        return (before[-1] if before else vs[0])["version"]
+
+    def refresh(self, rid: str, by: str = OWNER, versions: dict | None = None,
+                seen_at: float | None = None) -> list[str]:
         """Mira si algún archivo cambió: los que sí empiezan una ronda nueva (lo de antes queda en su versión).
-        `versions` = {clave: huella} de lo que no es un archivo de este equipo (una página subida a Drive).
-        Devuelve las claves que cambiaron. Una revisión final o archivada no cambia."""
+        `versions` = {clave: huella} de lo que no es un archivo de este equipo (una página subida a Drive), y
+        `seen_at` cuándo se publicó esa versión (si no, ahora). Devuelve las claves que cambiaron. Una revisión final o
+        archivada no cambia."""
         r = self._req(rid)
         if r["state"] in (DRAFT, FINAL, ARCHIVED):
             return []
@@ -256,6 +287,8 @@ class Reviews:
                 if v and it["version"] and v != it["version"]:
                     db.execute("update review_item set version = ?, round = round + 1 where review_id = ? and key = ?",
                                (v, rid, it["key"]))
+                    self._seen(db, rid, it["key"], it["version"], 0.0)       # la anterior, por si no constaba
+                    self._seen(db, rid, it["key"], v, seen_at)
                     changed.append(it["key"])
             if changed:
                 if r["state"] == REJECTED:      # una versión nueva reabre la revisión
@@ -265,7 +298,7 @@ class Reviews:
 
     def decide(self, rid: str, key: str, principal: str, decision: str, note: str = "", transport: str = "manual",
                verified: bool | None = None, external_id: str = "", comment_id: str = "",
-               now: float | None = None) -> dict:
+               now: float | None = None, version: str | None = None) -> dict:
         """Una decisión de `principal` sobre la versión actual del elemento. Quien no participa no decide (salvo
         el dueño, «Tú», que siempre puede). Una decisión que llega de Drive queda sin verificar."""
         r = self._editable(rid)
@@ -286,7 +319,8 @@ class Reviews:
             return {}                            # ya estaba (la misma respuesta de Drive)
         if verified is None:
             verified = transport in ("manual", "local", "cloud")
-        d = {"id": M.new_id("dc_"), "review_id": rid, "key": key, "version": it["version"], "principal": principal,
+        d = {"id": M.new_id("dc_"), "review_id": rid, "key": key,
+             "version": it["version"] if version is None else version, "principal": principal,
              "decision": decision, "note": note, "comment_id": comment_id,
              "at": time.time() if now is None else now, "transport": transport, "external_id": external_id,
              "verified": int(bool(verified))}
@@ -381,7 +415,7 @@ class Reviews:
     def _latest(self, rid: str, key: str, version: str) -> dict[str, dict]:
         out = {}
         for d in self.st.q("select * from review_decision where review_id = ? and key = ? and version = ? "
-                           "order by at, rowid", (rid, key, version)):
+                           "and withdrawn_at is null order by at, rowid", (rid, key, version)):
             out[d["principal"]] = d
         return out
 
@@ -425,6 +459,17 @@ class Reviews:
             return IN_REVIEW
         return READY
 
+    def withdraw(self, decision_id: str, by: str = OWNER, why: str = "") -> bool:
+        """Retira una decisión (se deshizo lo que la confirmó, o se quitó lo fijado a mano). Queda en el historial,
+        marcada; deja de contar."""
+        d = self.st.one("select * from review_decision where id = ?", (decision_id,))
+        if not d or d.get("withdrawn_at"):
+            return False
+        with self.st.tx() as db:
+            db.execute("update review_decision set withdrawn_at = ? where id = ?", (time.time(), decision_id))
+            self.st.log(db, "review.withdraw", "", by, d["review_id"], f"{d['key']}: {d['decision']} {why}"[:300])
+        return True
+
     def history(self, rid: str, key: str) -> list[dict]:
         """Todo lo decidido sobre un elemento, en todas sus versiones (la vieja conserva su aprobación)."""
         return self.st.q("select * from review_decision where review_id = ? and key = ? order by at, rowid",
@@ -432,7 +477,8 @@ class Reviews:
 
     # ------------------------------------------------------------------ comentarios
     def comment(self, rid: str, author: str, body: str, key: str = "", parent: str = "", source: str = "local",
-                external_id: str = "", now: float | None = None, anchor=None) -> dict | None:
+                external_id: str = "", now: float | None = None, anchor=None,
+                version: str | None = None) -> dict | None:
         """Un comentario (o respuesta, con `parent`) sobre un elemento en su versión actual, o general (`key` vacío).
         Las menciones son @Nombre de un participante. Uno de Drive ya traído no se repite (`external_id`)."""
         self._req(rid)
@@ -441,7 +487,7 @@ class Reviews:
         if external_id and self.st.one("select id from review_comment where review_id = ? and external_id = ?",
                                        (rid, external_id)):
             return None
-        ver = self.item(rid, key)["version"] if key else ""
+        ver = (version if version is not None else self.item(rid, key)["version"]) if key else ""
         if parent:
             p = self.st.one("select * from review_comment where id = ? and review_id = ?", (parent, rid))
             if not p:

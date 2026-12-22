@@ -234,6 +234,19 @@ class Inbox:
                            {"state": CONFIRMED, "action": act, "decided_at": now, "effect": effect})
             self.st.log(db, "inbox.confirm", "", "owner", iid, f"{ACTIONS[act]} · {it['title']}")
 
+    def confirm_external(self, iid: str, action: str, effect: dict) -> dict:
+        """Marca confirmada una propuesta cuyo efecto lo ha hecho otro (una decisión de `collab.review`, por
+        `review_flow.confirm_proposal`). `undo` lo deshace con `effect["review_decision"]`."""
+        it = self._open(iid)
+        if action not in ACTIONS:
+            raise ValueError(f"Acción desconocida: {action}")
+        with self.st.tx() as db:
+            self.st.update(db, "inbox_item", {"id": iid}, {"state": CONFIRMED, "action": action,
+                                                           "decided_at": time.time(),
+                                                           "effect": dict(effect, action=action)})
+            self.st.log(db, "inbox.confirm", "", "owner", iid, f"{ACTIONS[action]} · {it['title']}")
+        return self.get(iid)
+
     def dismiss(self, iid: str) -> dict:
         self._open(iid)
         with self.st.tx() as db:
@@ -261,6 +274,9 @@ class Inbox:
             if eff.get("task"):
                 db.execute("update task set state = 'cancelled', done_at = ? where id = ? and state = 'open'",
                            (now, eff["task"]))
+            if eff.get("review_decision"):          # una decisión de revisión confirmada aquí: deja de contar
+                db.execute("update review_decision set withdrawn_at = ? where id = ? and withdrawn_at is null",
+                           (now, eff["review_decision"]))
             self.st.update(db, "inbox_item", {"id": iid}, {"state": UNDONE, "decided_at": now})
             self.st.log(db, "inbox.undo", "", "owner", iid, ACTIONS.get(eff.get("action"), ""))
         out = self.get(iid)

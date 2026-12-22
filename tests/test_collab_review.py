@@ -181,46 +181,103 @@ class ReviewTest(Base):
 
 
 class FlowTest(Base):
+    """Flow en la revisión común: ningún texto de Drive decide nada (D-20) y cada comentario es de su versión (R2)."""
+    T1, T2 = "2026-12-01T10:00:00Z", "2026-12-03T10:00:00Z"        # publicado el 1 y vuelto a publicar el 3
+
     def share(self):
         import flow_share as FS
         doc = {"name": "Álbum", "shares": []}
         s = FS.new_share(doc, "review", "Revisión")
+        s["published"] = RF_ts(self.T1)
         s["items"] = [{"key": "p1", "name": "001 Portada.jpg", "page": 1, "file_id": "f1", "sig": "s1"},
                       {"key": "p2", "name": "002 Boda.jpg", "page": 2, "file_id": "f2", "sig": "s2"}]
-        s["comments"] = {"f1": [{"id": "c1", "author": "Ana", "text": "Aprobado", "time": "1", "resolved": False,
-                                 "verdict": FS.APPROVE, "replies": [{"id": "r1", "author": "yo", "me": True,
-                                                                      "text": "¡Gracias!"}]}],
-                         "f2": [{"id": "c2", "author": "Ana", "text": "Cambia la foto", "time": "2",
+        s["comments"] = {"f1": [{"id": "c1", "author": "Ana", "text": "Aprobado, perfecto",
+                                 "time": "2026-12-02T09:00:00Z", "resolved": False, "verdict": FS.APPROVE,
+                                 "replies": [{"id": "r1", "author": "yo", "me": True, "text": "¡Gracias!"}]}],
+                         "f2": [{"id": "c2", "author": "Ana", "text": "Cambia la foto", "time": "2026-12-02T09:05:00Z",
                                  "resolved": False, "verdict": FS.CHANGE, "replies": []}]}
         return doc, s
 
-    def test_flow_share_is_mirrored_without_duplicates(self):
+    def box(self):
+        from collab import inbox as IB
+        return IB.Inbox(self.rv.st)
+
+    def proposal(self, box, cid):
+        from collab import inbox as IB
+        return next(p for p in box.items(states=tuple(IB.STATES)) if p["comment_id"] == cid and not p["reply_id"])
+
+    def test_drive_text_never_decides_by_itself(self):
         from collab import review_flow as RF
+        from collab.transport import drive_inbox as DI
         doc, s = self.share()
         rid = RF.sync_document(self.rv, doc)[0]
         self.assertEqual(RF.sync_document(self.rv, doc), [rid])            # repetir no duplica
         its = {it["key"]: it for it in self.rv.items(rid)}
-        self.assertEqual((its["p1"]["status"], its["p2"]["status"]), (RV.APPROVED, RV.CHANGES))
-        self.assertEqual(its["p1"]["unverified"], ["Ana"])                  # de Drive: sin verificar
+        self.assertEqual((its["p1"]["status"], its["p2"]["status"]), (RV.IN_REVIEW, RV.IN_REVIEW))   # «perfecto» no aprueba
+        self.assertEqual(self.rv.state(rid), RV.IN_REVIEW)                  # «cambia» tampoco pide cambios
+        self.assertEqual(self.rv.history(rid, "p1"), [])
+        self.assertEqual(self.rv.approvers(rid), [])                        # comentar no te hace aprobador
         th = self.rv.comments(rid, "p1")
-        self.assertEqual((len(th), th[0]["replies"][0]["author"]), (1, RV.OWNER))
-        self.assertEqual(len(self.rv.history(rid, "p1")), 1)
-        self.assertEqual(self.rv.state(rid), RV.CHANGES)
+        self.assertEqual((len(th), th[0]["replies"][0]["author"], th[0]["version"]), (1, RV.OWNER, "s1"))
+        box = self.box()
+        DI.from_flow(box, doc)
+        self.assertEqual(RF.warnings(self.rv, box, rid), {"p2": ["Ana pide cambios (sin confirmar): «Cambia la foto»"]})
+        with self.assertRaises(CollabError):                                # Ana no aprueba aquí: lo decides tú
+            RF.confirm_proposal(self.rv, box, self.proposal(box, "c1")["id"])
+        d = RF.confirm_proposal(self.rv, box, self.proposal(box, "c1")["id"], make_approver=True)
+        self.assertEqual((d["principal"], d["verified"], d["transport"], d["version"]), ("Ana", 0, "drive", "s1"))
+        self.assertEqual({it["key"]: it["status"] for it in self.rv.items(rid)}["p1"], RV.APPROVED)
+        box.undo(self.proposal(box, "c1")["id"])                            # deshacer en la bandeja la retira
+        self.assertEqual({it["key"]: it["status"] for it in self.rv.items(rid)}["p1"], RV.IN_REVIEW)
 
-    def test_republish_opens_new_round_and_manual_wins(self):
+    def test_old_approval_stays_with_its_version(self):
+        """Drive conserva los comentarios al sustituir el contenido: el «aprobado» del día 2 es de la versión 1."""
         from collab import review_flow as RF
+        from collab.transport import drive_inbox as DI
         doc, s = self.share()
         rid = RF.sync_document(self.rv, doc)[0]
+        box = self.box()
+        DI.from_flow(box, doc)
+        RF.confirm_proposal(self.rv, box, self.proposal(box, "c1")["id"], make_approver=True)
         s["items"][0]["sig"] = "s1-nueva"                                   # se volvió a publicar con otra imagen
-        s["comments"]["f1"] = []
+        s["published"] = RF_ts(self.T2)                                     # …y el comentario sigue ahí
         RF.sync_document(self.rv, doc)
         it = {i["key"]: i for i in self.rv.items(rid)}["p1"]
         self.assertEqual((it["status"], it["round"]), (RV.READY, 2))
         self.assertEqual(self.rv.history(rid, "p1")[0]["version"], "s1")   # la aprobación, en la vieja
+        s["comments"]["f1"].append({"id": "c3", "author": "Ana", "text": "Ahora sí, perfecto",
+                                    "time": "2026-12-04T09:00:00Z", "resolved": False, "replies": []})
+        s["comments"]["f1"].append({"id": "c4", "author": "Ana", "text": "Aprobado", "time": "ayer",
+                                    "resolved": False, "replies": []})
+        RF.sync_document(self.rv, doc)
+        by = {c["external_id"]: c for c in self.rv.comments(rid, "p1")}
+        self.assertEqual((by["c:c1"]["version"], by["c:c3"]["version"], by["c:c4"]["version"]),
+                         ("s1", "s1-nueva", ""))                            # sin fecha: sin versión
+        DI.from_flow(box, doc)
+        with self.assertRaises(CollabError) as e:
+            RF.confirm_proposal(self.rv, box, self.proposal(box, "c4")["id"])
+        self.assertIn("Drive no da su fecha", str(e.exception))
+        RF.confirm_proposal(self.rv, box, self.proposal(box, "c3")["id"])
+        self.assertEqual({i["key"]: i for i in self.rv.items(rid)}["p1"]["status"], RV.APPROVED)
+
+    def test_manual_in_flow_is_yours_and_removing_it_withdraws(self):
+        from collab import review_flow as RF
+        doc, s = self.share()
+        rid = RF.sync_document(self.rv, doc)[0]
         s["items"][1]["manual"] = "approved"                                # fijado a mano en Flow
         RF.sync_document(self.rv, doc)
-        it2 = {i["key"]: i for i in self.rv.items(rid)}["p2"]
-        self.assertEqual(it2["status"], RV.APPROVED)
+        self.assertEqual({i["key"]: i for i in self.rv.items(rid)}["p2"]["status"], RV.APPROVED)
+        RF.sync_document(self.rv, doc)                                      # repetir no duplica
+        self.assertEqual(len(self.rv.history(rid, "p2")), 1)
+        s["items"][1]["manual"] = ""                                        # quitado
+        RF.sync_document(self.rv, doc)
+        self.assertEqual({i["key"]: i for i in self.rv.items(rid)}["p2"]["status"], RV.IN_REVIEW)
+        self.assertIsNotNone(self.rv.history(rid, "p2")[0]["withdrawn_at"])  # queda en el historial, retirada
+
+
+def RF_ts(t):
+    from collab import review_flow as RF
+    return RF._when(t)
 
 
 class ModulesTest(Base):
@@ -244,6 +301,24 @@ class ModulesTest(Base):
         self.assertEqual(app["status"], "approved")
         self.rv.decide(rid, self.rv.items(rid)[0]["key"], "Ana", "changes")
         self.assertEqual(RM.sync(self.rv, rid, self.cfg), "approved")                    # no retrocede allí
+
+    def test_drive_comment_does_not_move_the_module(self):
+        """Ningún texto de Drive cambia por sí solo el estado del módulo: solo una decisión."""
+        from brand_core import store as BS
+        from collab import review_modules as RM
+        b = BS.create(self.cfg, "Café Sol")
+        raw = BS.load_raw(self.cfg, b["id"])
+        raw.setdefault("applications", []).append({"id": "ap1", "kind": "card", "name": "Tarjeta",
+                                                   "target": {"module": "graphics", "path": self.a},
+                                                   "status": "draft"})
+        BS.save(self.cfg, raw, bump=False)
+        rid = RM.request_brand(self.rv, self.cfg, b["id"], "ap1", approvers=("Ana",))
+        key = self.rv.items(rid)[0]["key"]
+        for i, t in enumerate(("Aprobado, perfecto", "Me encanta, adelante", "Rechazado")):
+            self.rv.comment(rid, "Ana", t, key=key, source="drive", external_id=f"c:{i}")
+        self.assertEqual(RM.sync(self.rv, rid, self.cfg), "in_review")
+        self.assertEqual(BS.load_raw(self.cfg, b["id"])["applications"][0]["status"], "in_review")
+        self.assertEqual(self.rv.history(rid, key), [])
 
     def test_signage_project(self):
         from collab import review_modules as RM
