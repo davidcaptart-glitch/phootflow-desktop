@@ -14,6 +14,7 @@ from actions import registry as R
 _HANDLERS: dict[str, object] = {}
 _PREPARE: dict[str, object] = {}
 _HISTORY: dict[str, object] = {}
+_LISTENERS: list = []
 
 ENV_NAMES = {"events": "Events", "studio": "Studio", "edits": "Edits", "graphics": "Graphics",
              "vector": "Vector", "flow": "Flow", "fashion": "Fashion", R.SHELL: "PhootFlow"}
@@ -52,6 +53,35 @@ def bind(env: str, handlers: dict, prepare=None, history=None) -> None:
         _HISTORY[env] = history
 
 
+def add_listener(fn) -> None:
+    """`fn(action_id, phase)` antes («before») y después («after») de cada acción lanzada por aquí (teclas, Ctrl+K,
+    recetas): el historial por acciones (`history.live`) apunta así su nombre. Un fallo del oyente nunca para la
+    acción."""
+    if fn not in _LISTENERS:
+        _LISTENERS.append(fn)
+
+
+def remove_listener(fn) -> None:
+    if fn in _LISTENERS:
+        _LISTENERS.remove(fn)
+
+
+def _done(action_id: str, phase: str = "after") -> None:
+    for fn in list(_LISTENERS):
+        try:
+            fn(action_id, phase)
+        except Exception:  # noqa: BLE001 — el historial nunca rompe una acción
+            pass
+
+
+def _call(action_id: str) -> None:
+    fn = _HANDLERS.get(action_id)
+    if fn is not None:
+        _done(action_id, "before")
+        fn()
+        _done(action_id)
+
+
 def history(env: str):
     """El adaptador de historial del entorno o None (sin él, una receta no puede deshacer lo que haga allí)."""
     return _HISTORY.get(env)
@@ -75,7 +105,9 @@ def run(action_id: str, external: bool = True) -> bool:
     a = R.get(action_id)
     if external and a is not None and a.env in _PREPARE:
         _PREPARE[a.env]()
+    _done(action_id, "before")
     fn()
+    _done(action_id)
     return True
 
 
@@ -87,7 +119,7 @@ def install_shortcuts(widget, env: str, context=Qt.WidgetWithChildrenShortcut) -
         if a.via != "shortcut" or fn is None:
             continue
         for k in keys_for(a.id):
-            s = QShortcut(QKeySequence(k), widget, fn)
+            s = QShortcut(QKeySequence(k), widget, lambda aid=a.id: _call(aid))
             s.setContext(context)
             s.setAutoRepeat(a.repeat)
             out.append(s)

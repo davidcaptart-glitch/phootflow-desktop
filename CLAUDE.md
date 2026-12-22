@@ -1523,6 +1523,28 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   carpetas), MD5 de Drive para no pisar (`overwrite=True` sustituye el contenido del mismo archivo: mismo enlace y
   comentarios), papelera de Drive, `duplicates_in`. `SCOPE` sigue siendo `drive` completo: pasar a `drive.file`
   (D-05) rompe subir a carpetas pegadas por enlace y lo decide David. Pruebas en `tests/test_storage_gdrive.py`.
+- `history/` — **HISTORIAL por acciones** de cada archivo (sin Qt; H1–H5 del roadmap de COLLABORATION, D-127…D-134 =
+  CO-29…CO-36, diseño en `PhootFlow Capture Live/docs/16_PDM_HISTORY_AND_BRANCHES.md` §11). Motor hecho, **sin
+  interfaz** (la tira «Historial ▴» es de la sesión de diseño; API resumida en `history/__init__.py`). `store.HistoryStore`
+  (`%APPDATA%\PhootFlow\historial\historial.db` + `obj\<aa>\<sha256>` zlib): la unidad es la acción con nombre; cada
+  una es punto (copia completa cada `CHECK_EVERY` 50 acciones, 10 min o al guardar) o delta reversible
+  (`history.delta`, lo verifica antes de guardarlo); identidad = SHA-256 del JSON canónico (`canon`). Ramas = cabeza,
+  base y cursor: deshacer/rehacer persistentes tras reabrir (`undo`/`redo`, `seek` sigue la pila del módulo);
+  deshacer + algo nuevo = rama automática privada «Alternativa n» (`auto`). `new_branch`, `checkout`, `rename_branch`
+  (una automática pasa a tener nombre), `archive_branch`, `set_main`, `delete_plan`/`delete_branch` (solo lo suyo;
+  nunca tramo común, aprobado, compartido, hito ni check-in), `restore` («Volver aquí», mismo SHA-256), hitos,
+  `mark_saved` (Ctrl+S), `approve`, `mark_shared`, `proposal` (H4). Equipo: `checkin` devuelve la versión + todas las
+  ramas con nombre que cambiaron + sus hitos + lo aprobado; acciones, autoguardados y automáticas sin nombre no salen
+  nunca (`team_view`, `recovery_branch` para H5). `timeline` = sesiones (pausa > 30 min) → horas → filas agrupadas
+  («×12»), con marcas, nacimientos de rama y lo deshecho. Limpieza (`cleanup`, reloj inyectable): detalle 30 días
+  (raster 7), luego un punto por hora/día/semana hasta 182 días y solo nombres; nunca lo protegido; 250 MB por archivo
+  y 5 GB / 3 % del disco (`budget()["autosave"]`). `import_versions` + `versions_from_dir` traen las versiones de
+  Flow, Fashion y workspaces. Con un `storage.registry` la clave es el `file_ref` (sigue al archivo movido).
+  `history.live`: un `Tracker` por entorno sobre el `RecipeHistory` de `actions.bind` (token = identidad…, JSON);
+  apunta en un hilo (`flush` antes de leer), vuelve con su `rollback`; `install(store)` escucha
+  `actions.bind.add_listener` (antes/después de cada acción con nombre; las `.undo`/`.redo` mueven el cursor) y
+  `note(env, nombre)` es para los commits de cada módulo (adaptadores de H2). Aún no se instala en el Shell.
+  Pruebas en `tests/test_history.py`.
 - `collab/` — **COLLABORATION** (sin Qt; auditoría, arquitectura y fases en `docs/PHOOTFLOW_COLLABORATION_ARCHITECTURE.md`,
   permisos en `PHOOTFLOW_PERMISSION_MODEL.md`, roadmap en `PHOOTFLOW_COLLABORATION_ROADMAP.md`; D-13…D-21). Fase C1
   hecha (núcleo local, aún sin transporte ni interfaz): `model` (vocabulario, ids opacos de 128 bits, `CollabRef` =
