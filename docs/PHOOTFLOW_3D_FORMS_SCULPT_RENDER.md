@@ -1321,6 +1321,14 @@ proyecta el diseño sobre la piel y lo ve en los pliegues de las articulaciones;
 que §13 y §14 llaman `gl_viewer.py` y `tattoo/gltf.py` es ahora `render3d`, y no se escribe otra vez. Falta en `render3d`
 lo propio de un cuerpo: formas por reguladores, esqueleto con pesos y corrección de pliegues.
 
+- **Dos cuerpos de partida, masculino y femenino** (D-208), cada uno con sus proporciones, sus reguladores y sus límites.
+- **Base: MakeHuman** (D-208). Leído el 22/12/2026 en su
+  [licencia](https://github.com/makehumancommunity/makehuman/blob/master/LICENSE.md): malla base, formas (*targets*) y
+  texturas en CC0 1.0, y su FAQ admite programas cerrados. **Sin comprobar:** el esqueleto y los pesos no se nombran (si no
+  queda claro, se hacen propios) y cada paquete de piel, pelo o ropa puede llevar otra licencia. Su código e iconos son AGPL:
+  no se copian. Al incorporarlo se anota la versión exacta, la huella y la licencia de cada archivo, y entra en la revisión
+  legal de D-195.
+
 **Al registrarlos:** `interior-design`, planificado en el catálogo, pasa a ser Arquitectura e interiorismo; no se crean dos.
 
 **Otras ideas, sin decidir:** packaging, letras corpóreas y rótulos (con SIGNAGE), calzado y accesorios
