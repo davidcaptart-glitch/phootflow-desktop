@@ -337,6 +337,20 @@ DESIGN = [
     _edit("el.group", "Agrupar elementos", "Agrupa dos o más de la misma página.", {"ids": _IDS},
           {"group": "id del grupo", "ids": ""}),
     _edit("el.ungroup", "Desagrupar", "Deshace el grupo de un elemento.", {"id": _ID}, {"ids": "los que estaban"}),
+    # logotipos de la marca
+    _read("brand.logos", "Leer los logotipos de la marca", "Los logotipos de la marca activa: variante, para qué "
+          "fondo sirve cada uno (light, dark, color, any), ancho mínimo en la unidad del documento y área de "
+          "protección.", {}, {"logos": "[{id, name, variant, background, for, min_w, clear_space}]"}),
+    _edit("brand.add_logo", "Poner el logotipo de la marca", "Coloca el logotipo que toca para el fondo de ese "
+          "sitio (lo mide en la página), a su tamaño mínimo o más y con su área de protección libre del borde. Si "
+          "la marca no tiene variante para ese fondo, lo dice: un logotipo nunca se recolorea.",
+          {"place": {"type": "choice", "choices": ["top-left", "top-right", "bottom-left", "bottom-right",
+                                                   "top-center", "bottom-center", "center"], "default": "top-left"},
+           "x": _BOX["x"], "y": _BOX["y"], "w": _pos("ancho (sin él, el de partida y nunca menos del mínimo)"),
+           "logo": {"type": "str", "max_len": 64, "help": "id de un logotipo (graphics.brand.logos)"},
+           "page": _PAGE},
+          dict(_EL, logo="el logotipo elegido", background="light o dark, el fondo medido",
+               clear_space="área de protección")),
     _look("el.select", "Elegir elementos", "Elige esos elementos en el lienzo (vacío = ninguno).",
           {"ids": {"type": "str", "max_len": 2000}}, {"ids": "elegidos"}),
     # marca y estilo

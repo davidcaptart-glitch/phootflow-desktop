@@ -76,6 +76,19 @@ class Ctx:
     def use_photo(self, source: str) -> tuple[str, str]:
         return (self.photo or default_photo)(self, source)
 
+    def full_brand(self) -> dict | None:
+        """La marca activa entera de brand_core (logotipos con variante, fondo, tamaño mínimo y área de protección);
+        None sin marca. Se lee una vez por contexto."""
+        if not hasattr(self, "_brand_doc"):
+            self._brand_doc = None
+            if self.cfg_dir:
+                try:
+                    import brand_core.kit as BK
+                    self._brand_doc = BK.active(self.cfg_dir)
+                except Exception:  # noqa: BLE001
+                    self._brand_doc = None
+        return self._brand_doc
+
 
 # ------------------------------------------------------------------ unidades y textos
 def _k(d: dict) -> float:
@@ -1142,6 +1155,139 @@ def select(d, ctx: Ctx, ids: str = "") -> dict:
     return {"page": page, "select": [e["id"] for e in els], "ids": [e["id"] for e in els]}
 
 
+# ------------------------------------------------------------------ logotipos de la marca
+PLACES = ("top-left", "top-right", "bottom-left", "bottom-right", "top-center", "bottom-center", "center")
+LOGO_SIDE = 0.18      # ancho de partida de un logo: el 18 % del lado menor de la página
+
+
+def _logo_rows(ctx: Ctx) -> tuple[dict, list[dict]]:
+    b = ctx.full_brand()
+    if not b:
+        raise ToolError("No hay ninguna marca activa: elígela en el panel Marca de Graphics o en Brand Studio.")
+    logos = [lg for lg in b.get("logos") or [] if os.path.isfile((lg.get("asset") or {}).get("path", ""))]
+    if not logos:
+        raise ToolError(f"La marca «{b.get('name', '')}» no tiene ningún logotipo con su archivo: añádelo en "
+                        "Brand Studio › Logotipos.")
+    return b, logos
+
+
+def _logo_min(d: dict, lg: dict) -> float:
+    """Ancho mínimo del logo en px del diseño (0 = sin mínimo)."""
+    mn = lg.get("min") or {}
+    if d.get("unit") == "mm":
+        return G.mm_to_px(float(mn.get("mm") or 0), d.get("dpi", G.PRINT_DPI))
+    return float(mn.get("px") or 0)
+
+
+def _clear_pad(d: dict, lg: dict, w: float, h: float) -> float:
+    """El área de protección alrededor del logo, en px del diseño (como la mide brand_core.check)."""
+    cs = lg.get("clear_space") or {}
+    v = float(cs.get("value") or 0)
+    ppmm = G.mm_to_px(1.0, d.get("dpi", G.PRINT_DPI)) if d.get("unit") == "mm" else G.SCREEN_DPI / 25.4
+    return {"pct": min(w, h) * v / 100.0, "mm": v * ppmm, "x": h * 0.25 * v}.get(cs.get("unit"), 0.0)
+
+
+def _logo_info(d: dict, lg: dict) -> dict:
+    import brand_core.model as BM
+    mn = _logo_min(d, lg)
+    cs = lg.get("clear_space") or {}
+    return {"id": lg["id"], "name": (lg.get("asset") or {}).get("name") or BM.LOGO_VARIANTS.get(lg["variant"], ""),
+            "variant": lg["variant"], "background": lg["background"],
+            "for": BM.BACKGROUNDS.get(lg["background"], ""), "min_w": out_len(d, mn) if mn else 0,
+            "clear_space": {"unit": cs.get("unit", "x"), "value": float(cs.get("value") or 0)}}
+
+
+def brand_logos(d, ctx: Ctx) -> dict:
+    """Los logotipos de la marca activa: variante, para qué fondo sirve cada uno, ancho mínimo en la unidad del
+    documento y área de protección."""
+    d = _need(d)
+    b, logos = _logo_rows(ctx)
+    return {"brand": b.get("name", ""), "unit": d.get("unit", "px"), "logos": [_logo_info(d, lg) for lg in logos]}
+
+
+def _tone_under(d: dict, ctx: Ctx, page: int, box) -> tuple[str, str]:
+    """(«light»|«dark», color medio) de lo que hay pintado en la caja de la página."""
+    import numpy as np
+    from export_formats import qimage_to_array
+    view = G.page_views(d)[page]
+    img = G.thumbnail(view, ctx.cache, BACK_SIDE)
+    a = qimage_to_array(img)[..., :3]
+    s = img.width() / view["w"]
+    x0, y0, x1, y1 = (int(round(v * s)) for v in box)
+    part = a[max(0, y0):max(y0 + 1, y1), max(0, x0):max(x0 + 1, x1)].reshape(-1, 3)
+    mean = part.mean(axis=0) if len(part) else np.array([255, 255, 255])
+    lum = float(_lum(np.array([mean]))[0])
+    return ("dark" if lum < 0.35 else "light"), "#{:02X}{:02X}{:02X}".format(*(int(round(v)) for v in mean))
+
+
+def add_logo(d, ctx: Ctx, place: str = "top-left", x=None, y=None, w=None, logo: str = "",
+             page: int = -1) -> dict:
+    """Coloca el logotipo de la marca que toca para el fondo de ese sitio, a su tamaño mínimo o más y con su área
+    de protección libre del borde. Si la marca no tiene variante para ese fondo, lo dice: un logo nunca se
+    recolorea."""
+    import brand_core.applications as BA
+    import brand_core.model as BM
+    d = _need(d)
+    pg = _page(d, page)
+    b, logos = _logo_rows(ctx)
+    if logo:
+        lg = next((x_ for x_ in logos if x_["id"] == logo), None)
+        if lg is None:
+            raise ToolError(f"No hay ningún logotipo «{logo}». Hay: "
+                            + _list(f"{x_['id']} ({x_['variant']}, {x_['background']})" for x_ in logos) + ".")
+        cands = [lg]
+    else:
+        order = {"principal": 0, "horizontal": 1, "secundario": 2}
+        cands = sorted(logos, key=lambda x_: order.get(x_["variant"], 9))
+    first = cands[0]
+    got = BA.logo_png(ctx.cfg_dir, b, first)
+    if not got:
+        raise ToolError(f"No se puede pintar el logotipo «{_logo_info(d, first)['name']}».")
+    aspect = got[1]
+    W, H = d["w"], d["h"]
+    mn = max(_logo_min(d, lg_) for lg_ in cands)
+    width = in_len(d, w) if w is not None else max(mn, LOGO_SIDE * min(W, H))
+    if width < mn - 0.5:
+        raise ToolError(f"El logotipo no puede medir menos de {out_len(d, mn):g} {d.get('unit', 'px')} de ancho "
+                        "(tamaño mínimo de la marca).")
+    height = width / max(aspect, 1e-6)
+    pad = _clear_pad(d, first, width, height)
+    edge = max(pad, MARGIN_PX * min(W, H) if d.get("unit") != "mm" else G.mm_to_px(5.0, d.get("dpi", G.PRINT_DPI)))
+    if x is not None or y is not None:
+        lx = in_len(d, x) if x is not None else edge
+        ly = in_len(d, y) if y is not None else edge
+    else:
+        if place not in PLACES:
+            raise ToolError(f"place: {_list(PLACES)}.")
+        lx = {"left": edge, "right": W - edge - width}.get(place.split("-")[-1], (W - width) / 2)
+        ly = {"top": edge, "bottom": H - edge - height}.get(place.split("-")[0], (H - height) / 2)
+    tone, mean = _tone_under(d, ctx, pg, (lx, ly, lx + width, ly + height))
+    fit = [lg_ for lg_ in cands if lg_["background"] in (tone, "any", "color")]
+    if not fit:
+        other = [_logo_info(d, x_)["name"] + f" ({BM.BACKGROUNDS.get(x_['background'], '').lower()})" for x_ in logos
+                 if x_["background"] in (tone, "any", "color")]
+        what = "oscuro" if tone == "dark" else "claro"
+        raise ToolError(f"Ahí el fondo es {what} ({mean}) y " + (f"«{_logo_info(d, first)['name']}» es para "
+                        f"{BM.BACKGROUNDS.get(first['background'], '').lower()}." if logo else
+                        "la marca no tiene ningún logotipo para ese fondo.")
+                        + (f" Para fondo {what} hay: {_list(other)}." if other else
+                           " No se recolorea un logotipo: crea su variante en Brand Studio › Logotipos, o ponlo "
+                           "sobre una zona del otro tono (o una forma lisa debajo)."))
+    lg = fit[0]
+    got = BA.logo_png(ctx.cfg_dir, b, lg)
+    if not got:
+        raise ToolError(f"No se puede pintar el logotipo «{_logo_info(d, lg)['name']}».")
+    path, aspect = got
+    height = width / max(aspect, 1e-6)
+    el = G.image_el(d, path, aspect, name="Logotipo", source="brand:" + lg["id"])
+    el.update(x=float(lx), y=float(ly), w=float(width), h=float(height), brand="logo", brand_logo=lg["id"],
+              brand_bg=mean)
+    d["pages"][pg]["elements"].append(el)
+    G.sync_page(d)
+    return _changed(d, ctx, pg, [el], logo=_logo_info(d, lg), background=tone,
+                    clear_space=out_len(d, _clear_pad(d, lg, width, height)))
+
+
 # ------------------------------------------------------------------ marca y estilo
 def use_palette(d, ctx: Ctx, index: int = -1, name: str = "") -> dict:
     import graphics_magic as M
@@ -1194,7 +1340,7 @@ def style(d, ctx: Ctx, name: str) -> dict:
 READ = {
     "graphics.doc.read": read, "graphics.doc.selection": selection, "graphics.brand.read": brand_info,
     "graphics.templates.list": templates, "graphics.uploads.list": uploads, "graphics.page.thumbnail": thumbnail,
-    "graphics.doc.check": check, "graphics.photo.text_space": text_space,
+    "graphics.doc.check": check, "graphics.photo.text_space": text_space, "graphics.brand.logos": brand_logos,
 }
 CHANGE = {
     "graphics.doc.resize": resize, "graphics.page.add": add_page, "graphics.page.go": go_page,
@@ -1206,7 +1352,7 @@ CHANGE = {
     "graphics.el.set_align": set_align, "graphics.el.set_opacity": set_opacity, "graphics.el.set_crop": set_crop,
     "graphics.el.set_text_fx": set_text_fx, "graphics.el.align": align, "graphics.el.distribute": distribute,
     "graphics.el.group": group, "graphics.el.ungroup": ungroup, "graphics.el.select": select,
-    "graphics.brand.use_palette": use_palette, "graphics.brand.use_fonts": use_fonts, "graphics.style.apply": style,
+    "graphics.brand.add_logo": add_logo, "graphics.brand.use_palette": use_palette, "graphics.brand.use_fonts": use_fonts, "graphics.style.apply": style,
 }
 TOOLS = {**READ, **CHANGE}
 WINDOW_ONLY = ("graphics.doc.selection", "graphics.el.select")   # dependen del lienzo; en segundo plano, vacíos

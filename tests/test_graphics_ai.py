@@ -523,6 +523,96 @@ class BackdropTest(Base):
         self.assertLess(int(a[-1].max()), 80)                             # la última fila, del fondo oscuro
 
 
+def make_brand(cfg: str, dark_logo: bool = True, min_mm: float = 20.0, min_px: int = 120) -> dict:
+    """Una marca sintética con su logotipo para fondos claros (tinta oscura) y, si se pide, el de fondos oscuros."""
+    import brand_core.kit as BK
+    import brand_core.model as BM
+    import brand_core.store as BS
+    import flow_assets as FA
+    folder = os.path.join(cfg, "logos_prueba")
+    os.makedirs(folder, exist_ok=True)
+    b = BS.create(cfg, "Estudio Prueba")
+    b["logos"] = []
+    for name, ink, bg in (("logo-claro.png", (5, 7, 15), "light"), ("logo-oscuro.png", (255, 255, 255), "dark")):
+        if bg == "dark" and not dark_logo:
+            continue
+        a = np.zeros((120, 400, 4), np.uint8)
+        cv2.rectangle(a, (10, 10), (390, 110), (*ink[::-1], 255), 6)
+        cv2.putText(a, "EP", (150, 90), cv2.FONT_HERSHEY_SIMPLEX, 2.4, (*ink[::-1], 255), 8)
+        p = os.path.join(folder, name)
+        with open(p, "wb") as f:
+            f.write(cv2.imencode(".png", a)[1].tobytes())
+        lg = BM.new_logo(FA.asset_record(p, "file"), "principal", bg)
+        lg["min"] = {"mm": min_mm, "px": min_px}
+        b["logos"].append(lg)
+    b = BS.save(cfg, b)
+    BK.set_active(cfg, b["id"])
+    return b
+
+
+class LogoTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.cfg = os.path.join(self.tmp.name, "cfg")
+        os.makedirs(self.cfg)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def ctx(self):
+        return C.Ctx(cfg_dir=self.cfg)
+
+    def test_lists_variants_with_their_background(self):
+        make_brand(self.cfg)
+        d = C.new_design(self.ctx(), size="Tarjeta de visita")
+        out = C.apply("graphics.brand.logos", d, self.ctx())
+        self.assertEqual(sorted(x["background"] for x in out["logos"]), ["dark", "light"])
+        self.assertEqual({x["min_w"] for x in out["logos"]}, {20.0})          # en mm, la unidad del documento
+
+    def test_picks_the_variant_for_the_background(self):
+        b = make_brand(self.cfg)
+        ids = {lg["background"]: lg["id"] for lg in b["logos"]}
+        d = C.new_design(self.ctx(), size="Instagram cuadrado")
+        out = C.apply("graphics.brand.add_logo", d, self.ctx(), place="top-left")
+        self.assertEqual(out["logo"]["id"], ids["light"])
+        self.assertEqual(out["background"], "light")
+        self.assertGreaterEqual(out["element"]["w"], 120)
+        self.assertEqual(out["element"]["source"], "brand:" + ids["light"])
+        d2 = C.new_design(self.ctx(), size="Instagram cuadrado", background="#0B1020")
+        out = C.apply("graphics.brand.add_logo", d2, self.ctx(), place="bottom-right")
+        self.assertEqual(out["logo"]["id"], ids["dark"])
+        el = out["element"]
+        self.assertGreater(el["x"], 540)                                    # abajo a la derecha
+        self.assertGreater(el["y"], 540)
+        self.assertGreaterEqual(1080 - (el["x"] + el["w"]), out["clear_space"] - 0.5)   # su aire hasta el borde
+        rules = {x["rule"] for x in C.apply("graphics.doc.check", d2, self.ctx())["issues"]}
+        self.assertFalse(rules & {"logo_background", "logo_min_size", "logo_clear_space"})
+
+    def test_never_recolors(self):
+        import json
+        make_brand(self.cfg, dark_logo=False)
+        d = C.new_design(self.ctx(), size="Instagram cuadrado", background="#0B1020")
+        before = json.dumps(d, sort_keys=True)
+        with self.assertRaises(C.ToolError) as e:
+            C.apply("graphics.brand.add_logo", d, self.ctx())
+        self.assertIn("No se recolorea", str(e.exception))
+        self.assertEqual(json.dumps(d, sort_keys=True), before)
+
+    def test_minimum_size_and_no_brand(self):
+        make_brand(self.cfg)
+        d = C.new_design(self.ctx(), size="Tarjeta de visita")
+        with self.assertRaises(C.ToolError) as e:
+            C.apply("graphics.brand.add_logo", d, self.ctx(), w=10)
+        self.assertIn("20", str(e.exception))
+        out = C.apply("graphics.brand.add_logo", d, self.ctx())
+        self.assertAlmostEqual(out["element"]["w"], 20.0, delta=0.2)        # el 18 % sería menos: el mínimo
+        other = os.path.join(self.tmp.name, "otro")
+        os.makedirs(other)
+        with self.assertRaises(C.ToolError):
+            C.apply("graphics.brand.add_logo", C.new_design(C.Ctx(cfg_dir=other), size="Instagram cuadrado"),
+                    C.Ctx(cfg_dir=other))
+
+
 class LibraryPhotoTest(Base):
     def test_photo_from_library(self):
         from library import catalog as LC
