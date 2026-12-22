@@ -1,0 +1,138 @@
+"""Servidor de cuentas falso para las pruebas de `cuenta_phootflow` (solo 127.0.0.1, sin red).
+
+Imita lo que necesita el escritorio del servidor OAuth de la cuenta (ID-07): códigos de un solo uso atados al
+`code_challenge` y al `redirect_uri`, rotación de tokens de renovación con detección de reutilización (reutilizar uno
+ya rotado cierra toda la familia), salir local y global, y `/user`. Cuenta cada petición para comprobar que no se
+llama de más.
+"""
+from __future__ import annotations
+
+import base64
+import hashlib
+import http.server
+import json
+import secrets
+import threading
+import urllib.parse
+
+USER = {"id": "11111111-2222-3333-4444-555555555555", "email": "ana@ejemplo.test",
+        "email_confirmed_at": "2026-12-01T10:00:00Z", "user_metadata": {"nombre_publico": "Ana"}}
+
+
+class FakeAuth:
+    def __init__(self, expires_in: int = 3600):
+        self.expires_in = expires_in
+        self.codes: dict = {}            # code -> {challenge, redirect, client}
+        self.refresh: dict = {}          # refresh -> {family, used}
+        self.access: dict = {}           # access -> family
+        self.families: dict = {}         # family -> activa
+        self.calls: list = []            # (ruta, campos)
+        self.user = dict(USER)
+        self.extra_token: dict = {}      # campos añadidos a la respuesta de token (ataques)
+        self.force: dict = {}            # ruta -> (estado, cuerpo bytes) para forzar respuestas
+        self.lock = threading.Lock()
+        fake = self
+
+        class H(http.server.BaseHTTPRequestHandler):
+            def _send(self, status, body, ctype="application/json", headers=None):
+                data = body if isinstance(body, bytes) else json.dumps(body).encode()
+                self.send_response(status)
+                self.send_header("Content-Type", ctype)
+                for k, v in (headers or {}).items():
+                    self.send_header(k, v)
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            def _route(self, method):
+                u = urllib.parse.urlparse(self.path)
+                n = int(self.headers.get("Content-Length") or 0)
+                form = dict(urllib.parse.parse_qsl(self.rfile.read(n).decode())) if n else {}
+                q = dict(urllib.parse.parse_qsl(u.query))
+                with fake.lock:
+                    fake.calls.append((u.path, {**q, **form}))
+                if u.path in fake.force:
+                    st, body = fake.force[u.path]
+                    hdr = {"Location": "http://evil.test/"} if 300 <= st < 400 else None
+                    return self._send(st, body, headers=hdr)
+                auth = self.headers.get("Authorization", "")
+                bearer = auth[7:] if auth.startswith("Bearer ") else ""
+                st, body = fake.handle(method, u.path, q, form, bearer)
+                self._send(st, body)
+
+            def do_GET(self):
+                self._route("GET")
+
+            def do_POST(self):
+                self._route("POST")
+
+            def log_message(self, *a):
+                pass
+
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+        self.url = f"http://127.0.0.1:{self.server.server_port}"
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+
+    def close(self):
+        self.server.shutdown()
+        self.server.server_close()
+
+    # ---- lo que haría la web de la cuenta al aceptar
+    def approve(self, authorize_url: str) -> str:
+        """Lo que pasa en el navegador: la persona entra y el servidor redirige con un código. Da esa URL."""
+        q = dict(urllib.parse.parse_qsl(urllib.parse.urlparse(authorize_url).query))
+        assert q["code_challenge_method"] == "S256"
+        code = secrets.token_urlsafe(24)
+        self.codes[code] = {"challenge": q["code_challenge"], "redirect": q["redirect_uri"], "client": q["client_id"]}
+        return q["redirect_uri"] + "?" + urllib.parse.urlencode({"code": code, "state": q["state"]})
+
+    def _issue(self, family: str) -> dict:
+        a, r = "acc_" + secrets.token_urlsafe(24), "ref_" + secrets.token_urlsafe(24)
+        self.access[a] = family
+        self.refresh[r] = {"family": family, "used": False}
+        out = {"access_token": a, "refresh_token": r, "token_type": "bearer", "expires_in": self.expires_in,
+               "user": self.user}
+        out.update(self.extra_token)
+        return out
+
+    def handle(self, method, path, q, form, bearer):
+        if path == "/auth/v1/oauth/token" and method == "POST":
+            gt = form.get("grant_type")
+            if gt == "authorization_code":
+                c = self.codes.pop(form.get("code", ""), None)          # un solo uso
+                if not c or c["redirect"] != form.get("redirect_uri") or c["client"] != form.get("client_id"):
+                    return 400, {"error": "invalid_grant"}
+                v = form.get("code_verifier", "")
+                ch = base64.urlsafe_b64encode(hashlib.sha256(v.encode()).digest()).rstrip(b"=").decode()
+                if not v or ch != c["challenge"]:
+                    return 400, {"error": "invalid_grant"}
+                fam = secrets.token_hex(8)
+                self.families[fam] = True
+                return 200, self._issue(fam)
+            if gt == "refresh_token":
+                r = self.refresh.get(form.get("refresh_token", ""))
+                if not r or not self.families.get(r["family"]):
+                    return 400, {"error": "invalid_grant"}
+                if r["used"]:                                          # reutilizado: se cierra toda la familia
+                    self.families[r["family"]] = False
+                    return 400, {"error": "refresh_token_reused"}
+                r["used"] = True
+                return 200, self._issue(r["family"])
+            return 400, {"error": "unsupported_grant_type"}
+        fam = self.access.get(bearer)
+        if not fam or not self.families.get(fam):
+            return 401, {"error": "invalid_token"}
+        if path == "/auth/v1/user":
+            return 200, self.user
+        if path == "/auth/v1/logout" and method == "POST":
+            if q.get("scope") == "global":
+                for f in self.families:
+                    self.families[f] = False
+            else:
+                self.families[fam] = False
+            return 204, b""
+        return 404, {"error": "not_found"}
+
+    def count(self, path: str) -> int:
+        return sum(1 for p, _ in self.calls if p == path)
