@@ -78,7 +78,7 @@ class PortalView(QWidget):
     def _side(self) -> QWidget:
         f = QFrame()
         f.setObjectName("ptSide")
-        f.setFixedWidth(310)
+        f.setFixedWidth(270)
         v = QVBoxLayout(f)
         v.setContentsMargins(18, 20, 18, 16)
         v.setSpacing(8)
@@ -137,7 +137,7 @@ class PortalView(QWidget):
         h = QHBoxLayout()
         col = QVBoxLayout()
         col.setSpacing(2)
-        col.addWidget(_lbl(tr("Portal de {t} · antes de publicar").format(t=self.v["title"]), "shH1"))
+        col.addWidget(_lbl(tr("Portal de {t} · antes de publicar").format(t=self.v["title"]), "shH1", True))
         col.addWidget(_lbl(tr("Qué ve cada papel. Lo que sale es una lista cerrada: lo que añadas después no entra "
                               "solo."), "shMuted", True))
         h.addLayout(col, 1)
@@ -164,6 +164,7 @@ class PortalView(QWidget):
         sc = QScrollArea()
         sc.setWidgetResizable(True)
         sc.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        sc.setMinimumWidth(COL_W // 2)
         body = QWidget()
         body.setObjectName("ccBody")
         row = QHBoxLayout(body)
