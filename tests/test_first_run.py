@@ -1,0 +1,216 @@
+"""Bienvenida de la primera vez (first_run, first_run_ui), permiso de INSIGHTS (insights_consent) y paquetes de
+mascotas (mascots, mascots_ui). Mascota de prueba sintética: nada de los vídeos reales (D-170)."""
+import json
+import os
+import tempfile
+import unittest
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+
+class _Dict:
+    def __init__(self):
+        self.d = {}
+
+    def value(self, k, default=None):
+        return self.d.get(k, default)
+
+    def setValue(self, k, v):
+        self.d[k] = v
+
+
+class Permiso(unittest.TestCase):
+    def setUp(self):
+        self.cfg = tempfile.mkdtemp()
+
+    def test_sin_contestar(self):
+        import insights_consent as IC
+        self.assertIsNone(IC.load(self.cfg))
+        self.assertTrue(IC.needs_asking(self.cfg))
+        self.assertEqual(IC.perms(self.cfg), {k: False for k in IC.KEYS})
+        self.assertEqual(len(IC.KEYS), 4)
+
+    def test_guardar_y_registro(self):
+        import insights_consent as IC
+        IC.save(self.cfg, {"usage": True, "otra": True})
+        st = IC.load(self.cfg)
+        self.assertEqual(st["texto_version"], IC.TEXT_VERSION)
+        self.assertEqual(st["permisos"], {"usage": True, "diagnostics": False, "journeys": False, "research": False})
+        self.assertTrue(st["cuando"])
+        self.assertFalse(IC.needs_asking(self.cfg))
+        IC.save(self.cfg, IC.none(), "ajustes")
+        h = IC.history(self.cfg)
+        self.assertEqual([x["origen"] for x in h], ["ventana", "ajustes"])
+        self.assertTrue(os.path.isfile(os.path.join(self.cfg, "insights", "permisos.jsonl")))
+
+    def test_nueva_finalidad_solo_a_quien_dijo_si(self):
+        import insights_consent as IC
+        p = os.path.join(self.cfg, "insights")
+        os.makedirs(p)
+        with open(os.path.join(p, "permisos.json"), "w", encoding="utf-8") as f:
+            json.dump({"texto_version": "0.9", "permisos": IC.none()}, f)
+        self.assertFalse(IC.needs_asking(self.cfg))
+        with open(os.path.join(p, "permisos.json"), "w", encoding="utf-8") as f:
+            json.dump({"texto_version": "0.9", "permisos": {"usage": True}}, f)
+        self.assertTrue(IC.needs_asking(self.cfg))
+
+    def test_danado(self):
+        import insights_consent as IC
+        p = os.path.join(self.cfg, "insights")
+        os.makedirs(p)
+        with open(os.path.join(p, "permisos.json"), "w", encoding="utf-8") as f:
+            f.write("{roto")
+        self.assertIsNone(IC.load(self.cfg))
+
+
+class Pasos(unittest.TestCase):
+    def test_pasos(self):
+        import first_run as FR
+        import insights_consent as IC
+        cfg, s = tempfile.mkdtemp(), _Dict()
+        self.assertEqual(FR.steps(s, cfg), ["style", "assistant", "insights"])
+        FR.finish(s, cfg, answered=False)
+        self.assertEqual(FR.steps(s, cfg), [])
+        self.assertEqual(IC.perms(cfg), IC.none())       # sin contestar = todo apagado y no se vuelve a preguntar
+        self.assertFalse(IC.needs_asking(cfg))
+
+
+def _write_png(path, color=(200, 30, 120)):
+    from PySide6.QtGui import QColor, QImage
+    img = QImage(24, 32, QImage.Format_ARGB32)
+    img.fill(QColor(*color))
+    img.save(path)
+
+
+class Mascotas(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from PySide6.QtWidgets import QApplication
+        cls.app = QApplication.instance() or QApplication([])
+
+    def test_incluidas_sin_videos(self):
+        import mascots as MS
+        ms = MS.all_mascots(tempfile.mkdtemp())
+        self.assertEqual([m.id for m in ms][:3], ["pula", "dixi", "malle"])
+        base = MS.builtin_dir()
+        for m in ms:
+            files = os.listdir(os.path.join(base, m.id))
+            self.assertEqual(files, ["mascota.json"], "en el repositorio solo el manifiesto (D-170)")
+            self.assertFalse(m.complete)
+            self.assertEqual(set(m.states), set(MS.STATES))
+            self.assertEqual(m.media("idle"), "")
+
+    def test_paquete_instalado_completo(self):
+        import mascots as MS
+        cfg = tempfile.mkdtemp()
+        d = os.path.join(MS.user_dir(cfg), "pula")
+        os.makedirs(d)
+        for n in ("idle", "working", "speaking", "to_working", "from_working", "to_speaking", "still"):
+            _write_png(os.path.join(d, n + ".png"))
+        man = json.load(open(os.path.join(MS.builtin_dir(), "pula", "mascota.json"), encoding="utf-8"))
+        man["poses"] = {p: p + ".png" for p in MS.POSES}
+        man["transitions"] = {"idle>working": "to_working.png", "working>idle": "from_working.png",
+                              "idle>speaking": "to_speaking.png", "speaking>idle": "to_speaking.png#rev",
+                              "x>y": "../../fuera.png"}
+        man["still"] = "still.png"
+        json.dump(man, open(os.path.join(d, "mascota.json"), "w", encoding="utf-8"))
+        m = MS.get(cfg, "pula")
+        self.assertEqual(m.origin, "instalada")
+        self.assertTrue(m.complete)
+        self.assertEqual(m.pose_of("thinking"), "working")
+        self.assertEqual(m.pose_of("error"), "speaking")
+        self.assertTrue(m.transition("speaking", "idle")[1])
+        self.assertIsNone(m.transition("x", "y"))
+        self.assertEqual(m.badge("working"), "")
+        self.assertEqual(m.badge("listening"), "waves")
+
+    def test_pose_que_falta_cae_en_idle(self):
+        import mascots as MS
+        d = tempfile.mkdtemp()
+        _write_png(os.path.join(d, "a.png"))
+        m = MS.build({"id": "prueba", "poses": {"idle": "a.png"}, "states": {"error": "speaking"}}, d, "propia")
+        self.assertEqual(m.pose_of("error"), "idle")
+        self.assertTrue(m.media("speaking").endswith("a.png"))
+
+    def test_eleccion(self):
+        import mascots as MS
+        s = _Dict()
+        self.assertEqual(MS.chosen(s), "pula")
+        MS.choose(s, "DIXI")
+        self.assertEqual(MS.chosen(s), "dixi")
+        self.assertEqual(MS.behavior(s), MS.PROACTIVE)          # D-171 B
+        self.assertEqual(MS.set_behavior(s, "x"), MS.DEFAULT_BEHAVIOR)
+        self.assertEqual(MS.get(tempfile.mkdtemp(), "no-existe").id, "pula")
+
+    def test_vista_sin_archivos(self):
+        import mascots as MS
+        import mascots_ui as MU
+        m = MS.get(tempfile.mkdtemp(), "dixi")
+        v = MU.MascotView(m, 80)
+        self.assertFalse(v.pixmap().isNull())
+        c = MU.MascotCard(m, True)
+        self.assertEqual(c.state.text(), "Animaciones en preparación")
+
+
+class Pantalla(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from PySide6.QtWidgets import QApplication
+        cls.app = QApplication.instance() or QApplication([])
+
+    def _screen(self):
+        import first_run_ui as FU
+        from PySide6.QtCore import QSettings
+        self.cfg = tempfile.mkdtemp()
+        self.s = QSettings(os.path.join(self.cfg, "s.ini"), QSettings.IniFormat)
+        return FU.FirstRunScreen(self.s, self.cfg)
+
+    def test_recorrido_completo(self):
+        import insights_consent as IC
+        scr = self._screen()
+        done = []
+        scr.finished.connect(lambda: done.append(1))
+        self.assertEqual(scr.current(), "style")
+        scr.style_cards["search"].picked.emit("search")
+        scr.go.click()
+        self.assertEqual(self.s.value("welcome_style"), "search")
+        self.assertEqual(scr.current(), "assistant")
+        self.assertTrue(scr.mode_cards["hybrid"].property("on"))       # D-172 C: Híbrido elegido
+        scr.mode_cards["manual"].picked.emit("manual")
+        scr.mascot_cards["dixi"].chosen.emit("dixi")
+        scr.go.click()
+        self.assertEqual(self.s.value("ai/mode"), "manual")
+        self.assertEqual(self.s.value("ai/mascot"), "dixi")
+        self.assertEqual(scr.current(), "insights")
+        self.assertFalse(any(t.isChecked() for t in scr.perm_toggles.values()))
+        self.assertFalse(any(b.isChecked() for b in scr.answer_btns.values()))   # nada preseleccionado
+        scr.perm_toggles["diagnostics"].click()
+        self.assertTrue(scr.answer_btns["choose"].isChecked())
+        scr.go.click()
+        self.assertEqual(done, [1])
+        self.assertEqual(IC.perms(self.cfg)["diagnostics"], True)
+        self.assertEqual(IC.perms(self.cfg)["usage"], False)
+        self.assertEqual(self.s.value("first_run/done"), "1")
+
+    def test_botones_iguales(self):
+        scr = self._screen()
+        sizes = {b.sizeHint().width() for b in scr.answer_btns.values()}
+        self.assertEqual(len({b.minimumWidth() for b in scr.answer_btns.values()}), 1)
+        self.assertTrue(sizes)
+        scr.answer_btns["all"].click()
+        self.assertTrue(all(scr.perms.values()))
+        scr.answer_btns["none"].click()
+        self.assertFalse(any(scr.perms.values()))
+
+    def test_saltar_todo(self):
+        import insights_consent as IC
+        scr = self._screen()
+        for _ in range(3):
+            scr.skip.click()
+        self.assertIsNone(self.s.value("ai/mode"))       # saltar no guarda
+        self.assertEqual(IC.perms(self.cfg), IC.none())
+        self.assertFalse(IC.needs_asking(self.cfg))
+
+
+if __name__ == "__main__":
+    unittest.main()

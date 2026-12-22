@@ -225,6 +225,17 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   cambia lo que se ve: la mascota existe solo en Híbrido (`AM.shows_assistant`), en IA un indicador pequeño
   (`shows_indicator`). Iconos del asistente en `icons.py` (spark, waves, dots, bulb, paw, done, warn, send). Pruebas en
   `tests/test_ai_mode.py`.
+- `first_run.py` (sin Qt) + `first_run_ui.py` — **bienvenida de la primera vez en tres pasos** (aprobada por David:
+  «Tres pasos»): 1 estilo de la bienvenida (`welcome_style`), 2 modo de la IA (Híbrido recomendado y elegido, D-172 C) y
+  mascota (`ai/mascot`), 3 permiso de INSIGHTS (FI-13). Cada paso se salta; saltar el 3 = todo apagado. Una vez
+  (`first_run/done`); si cambia la finalidad de INSIGHTS vuelve solo el paso 3. La pone `shell_welcome_host.install`
+  antes de la bienvenida (`show_first_run`). `insights_consent` (sin Qt): cuatro permisos apagados,
+  `%APPDATA%\PhootFlow\insights\permisos.json` + `permisos.jsonl` (versión del texto `TEXT_VERSION`, fecha, origen);
+  **no se envía nada**. Mascotas (`mascots` sin Qt + `mascots_ui`): paquetes `mascota.json` del contrato §7.1 de
+  `19_AI_API_CONTRACTS.md`; en `assets/ai/mascotas/<id>/` **solo el manifiesto** (D-170: los vídeos no van al
+  repositorio); los paquetes con las animaciones en `%APPDATA%\PhootFlow\ia\mascotas\<id>\` mandan por id. Sin
+  animaciones: «Animaciones en preparación» y una inicial con su color. `ai/assistant` por defecto proactivo (D-171 B).
+  Pruebas en `tests/test_first_run.py`.
 - `share_core.py` (sin Qt) + `share_ui.py` — **Compartir** (aprobado: C para compartir + pantalla B para verlo).
   `ShareDialog` = ventana en dos pasos (qué y nombre; protección en tarjetas `SC.cards` y caducidad
   `expiry_choices`) con la vista del cliente a la derecha (`SC.preview`: reducida y con la marca quemada, sobre el

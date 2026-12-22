@@ -1,0 +1,40 @@
+{
+ "id": "malle",
+ "version": 1,
+ "name": "MALL-E",
+ "tagline": "Tu asistente de operaciones · todo bajo control",
+ "color": "#7B2FF7",
+ "role": "operations",
+ "still": "still.png",
+ "poses": {
+  "idle": "idle.webp",
+  "working": "working.webp",
+  "speaking": "speaking.webp"
+ },
+ "transitions": {
+  "idle>working": "to_working.webp",
+  "working>idle": "from_working.webp",
+  "idle>speaking": "to_speaking.webp",
+  "speaking>idle": "to_speaking.webp#rev"
+ },
+ "states": {
+  "idle": "idle",
+  "listening": "idle",
+  "thinking": "working",
+  "working": "working",
+  "suggesting": "speaking",
+  "waiting_approval": "speaking",
+  "completed": "speaking",
+  "error": "speaking"
+ },
+ "badges": {
+  "listening": "waves",
+  "thinking": "dots",
+  "suggesting": "bulb",
+  "waiting_approval": "hand",
+  "completed": "check",
+  "error": "warn"
+ },
+ "expressions": {},
+ "note": "Los vídeos no van en el repositorio (D-170): el paquete con las animaciones se instala en %APPDATA%\\PhootFlow\\ia\\mascotas\\malle"
+}

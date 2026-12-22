@@ -148,6 +148,20 @@ class Host(unittest.TestCase):
         self.tmp = tempfile.mkdtemp()
         os.environ["APPDATA"] = self.tmp          # perfiles, Academy y Library de las pruebas, vacíos
         self.sh = FakeShell(os.path.join(self.tmp, "s.ini"))
+        self.sh.s.setValue("first_run/done", "1")             # la de la primera vez, en test_first_run
+        import insights_consent as IC
+        import shell_welcome_host as H
+        IC.save(H._cfg(self.sh), IC.none())
+
+    def test_first_run_before_welcome(self):
+        import shell_welcome_host as H
+        self.sh.s.remove("first_run/done")
+        H.install(self.sh)
+        self.assertIs(self.sh.stack.currentWidget(), self.sh.first_run)
+        self.assertEqual(self.sh.first_run.steps, ["style", "assistant"])   # el permiso ya estaba contestado
+        self.sh.first_run.finish()
+        self.assertTrue(H.is_shown(self.sh))
+        self.assertIsNone(self.sh.first_run)
 
     def test_shown_at_start_and_never(self):
         import shell_welcome_host as H

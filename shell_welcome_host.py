@@ -41,8 +41,48 @@ def install(shell) -> None:
         rail.mark.installEventFilter(shell._welcome_mark)
         rail.mark.setCursor(Qt.PointingHandCursor)
         rail.mark.setToolTip("Bienvenida: ¿qué quieres hacer?")
+    if getattr(shell, "remember_start", True) and show_first_run(shell):
+        return
     if getattr(shell, "remember_start", True) and W.wants_welcome(_start_setting(shell)):
         show(shell)
+
+
+def show_first_run(shell, force: bool = False) -> bool:
+    """La bienvenida de la primera vez (tres pasos, `first_run_ui`) si toca; al acabar, la de siempre."""
+    import first_run as FR
+    steps = FR.steps(shell.s, _cfg(shell))
+    if force and not steps:
+        steps = [k for k, _t in FR.STEPS]
+    if not steps:
+        return False
+    import first_run_ui as FU
+    old = getattr(shell, "first_run", None)
+    if old is not None:
+        shell.stack.removeWidget(old)
+        old.deleteLater()
+    scr = FU.FirstRunScreen(shell.s, _cfg(shell), steps)
+    shell.first_run = scr
+    shell.stack.addWidget(scr)
+    scr.finished.connect(lambda: _first_run_done(shell))
+    shell.stack.setCurrentWidget(scr)
+    if hasattr(shell, "tabs"):
+        shell.tabs.show_screen("welcome", "Bienvenida", _mark(18))
+    return True
+
+
+def _first_run_done(shell) -> None:
+    scr = getattr(shell, "first_run", None)
+    try:
+        import ai_mode as AM
+        import ai_mode_ui as AMU
+        AMU.set_mode(shell, AM.get(shell.s))
+    except Exception:
+        pass
+    show(shell)
+    if scr is not None:
+        shell.stack.removeWidget(scr)
+        scr.deleteLater()
+        shell.first_run = None
 
 
 def _start_setting(shell):
