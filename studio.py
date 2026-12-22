@@ -16,7 +16,7 @@ from PySide6.QtCore import QByteArray, QPointF, QRectF, QSize, Qt, QTimer, Signa
 from PySide6.QtGui import QColor, QFont, QImage, QKeySequence, QPainter, QPainterPath, QPen, QPixmap, QShortcut
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComboBox, QDialog, QMenu,
                                QFileDialog, QFrame, QGridLayout, QHBoxLayout, QInputDialog, QLabel, QListView, QListWidget,
-                               QListWidgetItem, QMessageBox, QProgressBar, QPushButton, QScrollArea, QSizePolicy,
+                               QListWidgetItem, QMessageBox, QProgressBar, QProgressDialog, QPushButton, QScrollArea, QSizePolicy,
                                QSlider, QSpinBox, QStyle, QStyledItemDelegate, QTabWidget, QToolButton, QVBoxLayout,
                                QWidget)
 
@@ -901,6 +901,8 @@ class StudioView(QWidget):
         self.b_reset = _ibtn("undo", "Restablecer: volver a la foto sin ajustes")
         self.b_vector = _ibtn("vector", "Versión ilustrada: convertir el revelado en vector (SVG)")
         self.b_vector.clicked.connect(self.convert_to_vector)
+        self.b_vector.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.b_vector.customContextMenuRequested.connect(self._vector_menu)
         self.b_export = _btn("  Exportar", "primary", "Exportar (Ctrl+E)")
         self.b_export.setIcon(I.icon("export", 16, "#ffffff"))
         self.b_auto.clicked.connect(self.auto)
@@ -3615,28 +3617,83 @@ class StudioView(QWidget):
         self.pb.show()
         threading.Thread(target=job, daemon=True).start()
 
+    def _illustration_rgb(self):
+        """El revelado actual (con recorte, sin IA lenta) en RGB uint8, o None si no se pudo (ya avisado)."""
+        it = self.cur
+        self._save_cur()
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            lin = E.load_linear(it.path, half=True)
+            img = SE.render(lin, it.settings or SE.new_settings(), seed=hash(os.path.basename(it.path)) & 0xFFFF,
+                            key=it.path + "#vector", **self._dev(it.path))
+            return np.ascontiguousarray((np.clip(img, 0, 1) * 255 + 0.5).astype(np.uint8))
+        except Exception as e:
+            QMessageBox.warning(self, "Versión ilustrada", f"No se pudo revelar la foto: {e}")
+            return None
+        finally:
+            QApplication.restoreOverrideCursor()
+
     def convert_to_vector(self):
         """Versión ilustrada: el revelado actual (con recorte, sin IA lenta) → diálogo común «Convertir en vector».
         No destructivo: no cambia los ajustes ni el RAW; el resultado se guarda como SVG, PNG o en la biblioteca."""
         it = self.cur
         if it is None:
             return
-        self._save_cur()
         import vectorize_ui as VU
         from ai_core.vectorize import profiles as VP
-        QApplication.setOverrideCursor(Qt.WaitCursor)
-        try:
-            lin = E.load_linear(it.path, half=True)
-            img = SE.render(lin, it.settings or SE.new_settings(), seed=hash(os.path.basename(it.path)) & 0xFFFF,
-                            key=it.path + "#vector", **self._dev(it.path))
-            rgb = (np.clip(img, 0, 1) * 255 + 0.5).astype(np.uint8)
-        except Exception as e:
-            QApplication.restoreOverrideCursor()
-            QMessageBox.warning(self, "Versión ilustrada", f"No se pudo revelar la foto: {e}")
+        rgb = self._illustration_rgb()
+        if rgb is None:
             return
-        QApplication.restoreOverrideCursor()
-        VU.convert_to_vector(self, np.ascontiguousarray(rgb), "studio", (), name=it.name + " (ilustración)",
+        VU.convert_to_vector(self, rgb, "studio", (), name=it.name + " (ilustración)",
                              origin={"path": it.path, "studio": True}, profile=VP.FLAT)
+
+    def _vector_menu(self, _pos=None):
+        import settings_link as SL
+        m = QMenu(self)
+        m.addAction(SL.tr("Versión ilustrada…"), self.convert_to_vector)
+        a = m.addAction(SL.tr("Abrir directamente en VECTOR"), self.illustration_to_vector)
+        a.setEnabled(self.cur is not None and self._shell() is not None)
+        m.exec(self.b_vector.mapToGlobal(self.b_vector.rect().bottomLeft()))
+
+    def illustration_to_vector(self, wait=None) -> str | None:
+        """Versión ilustrada con el perfil «Plano» sin pasar por el diálogo: dibujo nuevo de VECTOR, que se abre con
+        vuelta a Studio. Devuelve la ruta del .pfvector o None. `wait(job)` sustituye la espera con progreso."""
+        it = self.cur
+        if it is None:
+            return None
+        import vectorize_ui as VU
+        from ai_core.vectorize import engine as VEng
+        from ai_core.vectorize import profiles as VP
+        rgb = self._illustration_rgb()
+        if rgb is None:
+            return None
+        eng = VEng.get_engine()
+        job = eng.submit(rgb, VP.FLAT, "studio", origin={"path": it.path, "studio": True})
+        if wait is not None:
+            wait(job)
+        else:
+            dlg = QProgressDialog("Convirtiendo en vector…", "Cancelar", 0, 100, self)
+            dlg.setWindowTitle("Versión ilustrada")
+            dlg.setMinimumDuration(300)
+            while not job.is_final:
+                dlg.setValue(int(job.progress * 100) if job.progress <= 1 else int(job.progress))
+                QApplication.processEvents()
+                if dlg.wasCanceled():
+                    eng.cancel(job.id)
+                    break
+                time.sleep(0.03)
+            dlg.close()
+        rec = eng.wait(job.id, 30) or {}
+        if rec.get("status") != "done":
+            if rec.get("status") not in ("cancelled", None):
+                QMessageBox.warning(self, "Versión ilustrada", rec.get("error") or "No se pudo convertir.")
+            return None
+        cfg = os.path.dirname(os.path.dirname(eng.store.base))
+        path = VU.save_as_vector_doc(eng, job.id, cfg, it.name + " (ilustración)")
+        shell = self._shell()
+        if shell is not None:
+            shell.open_in("vector", path, "studio", True)
+        return path
 
     def _on_export_progress(self, i, n, text):
         self.pb.setMaximum(max(n, 1))
@@ -3656,6 +3713,9 @@ class StudioView(QWidget):
             it.settings = dict(initial)
             it.needs_auto_ev = False
         self._events_cb = (on_use, on_back)
+        self._trip_mode = False
+        self.b_use.setText("Aprobar y volver a Events")
+        self.b_back.show()
         self.banner_txt.setText(f"<b>Editando {it.name} para Events.</b> Ajusta lo que quieras; al volver, se "
                                 "exportará con esta edición.")
         self.banner.show()
@@ -3665,7 +3725,49 @@ class StudioView(QWidget):
                 break
         self.select(self.film.currentRow())
 
+    # ---------------------------------------------------------- ida y vuelta con otros módulos (shell_open)
+    def _shell(self):
+        w = self.window()
+        return w if w is not None and hasattr(w, "open_in") and hasattr(w, "switch") else None
+
+    def showEvent(self, e):
+        super().showEvent(e)
+        QTimer.singleShot(0, self._sync_trip)
+
+    def _sync_trip(self):
+        """Si se llegó a Studio con ida y vuelta desde otro módulo (Edits, Graphics, Library…), la banda ofrece
+        volver allí (`shell_open.trip`). La de Events la pone `edit_for_events`."""
+        if self._events_cb:
+            return
+        shell = self._shell()
+        t = None
+        if shell is not None:
+            import shell_open as SO
+            t = SO.trip(shell)
+        if t and t.get("destino") == "studio":
+            import settings_link as SL
+            self._trip_mode = True
+            self.b_use.setText(SL.tr(t["label"]))
+            self.b_back.hide()
+            self.banner_txt.setText(SL.tr("Has venido desde {m}. Tus ajustes se guardan solos.").format(
+                m=t["desde"].upper() if t["desde"] != "library" else "Library"))
+            self.banner.show()
+        elif getattr(self, "_trip_mode", False):
+            self._trip_mode = False
+            self.banner.hide()
+
+    def _finish_trip(self):
+        self._save_cur()
+        shell = self._shell()
+        self._trip_mode = False
+        self.banner.hide()
+        if shell is not None:
+            import shell_open as SO
+            SO.go_back(shell, True)
+
     def _finish_events(self, use: bool):
+        if getattr(self, "_trip_mode", False) and not self._events_cb:
+            return self._finish_trip()
         if not self._events_cb or not self.cur:
             return
         if use:

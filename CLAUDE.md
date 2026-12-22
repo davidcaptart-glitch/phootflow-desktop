@@ -452,6 +452,11 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   total (los perfiles antiguos desplazan también los grises). Solo la vista, el antes y el zoom (`_proofed`); nada se
   guarda ni se exporta así. El revelado sigue en sRGB: `dcp.apply` recorta al cargar. `SE.zone` = la zona ampliada de
   una foto de Studio con su lente y geometría (el zoom de Studio; servirá al de la revisión de Events).
+  Enlaces: si se llega a Studio con ida y vuelta (`shell_open.trip` con destino «studio» y sin función de vuelta:
+  desde Edits, Graphics, Library…), la banda de arriba dice de dónde y ofrece «Volver a EDITS…» (`_sync_trip` al
+  mostrarse, `_finish_trip` = guardar + `SO.go_back`); la de Events sigue con `edit_for_events`. «Versión ilustrada»:
+  clic derecho › «Abrir directamente en VECTOR» (`illustration_to_vector`: perfil Plano sin diálogo, progreso con
+  Cancelar, `vectorize_ui.save_as_vector_doc` y `Shell.open_in("vector", …, "studio", True)`). `tests/test_studio_links.py`.
   Máscaras (`masks.py`): zonas en `m["parts"]` de cualquier tipo que suman, restan o intersecan (`build` combina,
   `build_one` una zona), `invert` por zona e `invert_all` para la máscara; color dentro de la máscara (HSL por
   colores, gradación por tonos, presencia y curva tonal); guías sobre el lienzo (`_paint_gizmo`: líneas de la lineal,
