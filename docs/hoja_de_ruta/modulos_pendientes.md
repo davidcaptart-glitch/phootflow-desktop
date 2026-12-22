@@ -182,8 +182,8 @@ el aviso y «Actualizar desde VECTOR», y Vector → «Colocar en GRAPHICS / FLO
 del archivo exportado «4:5» → «45»).
 
 Lo que de verdad falta:
-- **Diseño**: el panel de Referencias en Graphics y Vector (`references_hook.attach`) y `calcoRequested` →
-  `view.set_calco` (ya está en Studio).
+- ~~Diseño: el panel de Referencias en Graphics y Vector y el calco~~: hecho en ef0081c (Graphics, Vector, Flow y
+  Fashion; calco en Vector y Graphics); guía `referencias-tablero-calco` al día.
 - ~~«Comprobar marca» en Vector y Flow~~: hecho con `brandcheck_ui` (mismo diálogo que Graphics) y `brand_core/check_vector`.
 - ~~El PDF vectorial de Qt con la fórmula CMYK~~: hecho con `pdf_cmyk` (perfil de la imprenta en Graphics, Flow y
   Vector; grises y negro del texto en solo K).

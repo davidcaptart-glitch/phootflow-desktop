@@ -544,8 +544,9 @@ Imágenes, notas y colores para mirar mientras trabajas. Se guardan con el proye
 de **Mis referencias**. Por defecto llevan la marca **Solo referencia**: no se exportan ni se comparten.
 
 ## 1. Abrir el panel
-El panel **Referencias** está plegado a la derecha del lienzo en los módulos que lo tienen, como Studio (pulsa
-su pestaña o Ctrl+K › «Referencias: ver el panel»). Vacío, te dice qué hacer.
+El panel **Referencias** está plegado a la derecha del lienzo en Studio, Graphics, Vector, Flow y Fashion
+(pulsa su pestaña o Ctrl+K › «Referencias: ver el panel»). Cada sesión tiene su tablero. Vacío, te dice qué
+hacer.
 
 ## 2. Añadir
 Con **Añadir**: **Archivo… (Ctrl+Mayús+R)**, pegar una captura con Ctrl+V, arrastrar imágenes desde el navegador
@@ -562,8 +563,8 @@ zoom, doble clic para abrirla flotante. **Parecidas** busca las de paleta o cont
 Alt pulsado, el clic la atraviesa y llega al lienzo.
 
 ## 5. Calcar en Vector
-Arrastra la imagen de la referencia al lienzo de Vector (desde el Explorador o desde donde la tengas), o pulsa
-**Calco** en su ficha. PhootFlow pregunta:
+En Vector (o en Graphics) elige la referencia y pulsa **Calco** en su ficha: queda semitransparente debajo del
+dibujo. Si en cambio arrastras al lienzo una imagen marcada «Solo referencia», PhootFlow pregunta:
 **Ponerla como calco** (semitransparente debajo de todo), **Es mía: usarla en el diseño** o **No ponerla**. El
 calco sale en Capas con su candado: **Opacidad del calco**, **Ajustar a la página** y **Quitar calco**. No se
 elige, no se exporta y no sale en el PDF.
