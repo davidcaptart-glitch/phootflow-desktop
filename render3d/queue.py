@@ -5,7 +5,7 @@
     q.cancel(job.id); q.pending(); q.resume(id); q.discard(id)
 
 Cada trabajo se guarda en `<cfg>/render/cola/<id>.json` con la escena y lo que lleva hecho. Si el programa se cierra a
-medias, `pending` lo enseña y `resume` sigue por la primera salida que falte; nunca se reanuda solo. Una salida se escribe
+medias, `pending` lo enseña y `resume` sigue por la primera salida que falte; nunca se reanuda solo (un vídeo a medias empieza de nuevo). Una salida se escribe
 aparte y se cambia de nombre al acabar: no quedan archivos a medias, y nunca se pisa otro. Entre muestra y muestra se deja
 descansar a la tarjeta gráfica (`REST`).
 """
@@ -70,39 +70,53 @@ class Run:
     def __init__(self, off, sc: dict, t: dict, check, progress, preview):
         self.off, self.sc, self.task, self.check, self.progress, self.preview = off, sc, t, check, progress, preview
 
-    def still(self, sc: dict, shot: dict, samples: int, size=None, lo: float = 0.0, hi: float = 1.0, show: bool = True):
-        """Una imagen con sus muestras, entre dos puntos del progreso. Se puede parar entre muestra y muestra."""
-        s = ST.Still(self.off.r, sc, shot, samples, size)
+    def stills(self, frames, n: int, samples: int, size=None):
+        """Las imágenes de `n` pares (escena, toma), una a una. Se puede parar entre muestra y muestra."""
+        s, seen, owed = None, time.monotonic(), 0.0
         try:
-            seen = time.monotonic()
-            while True:
+            for i, (sc, shot) in enumerate(frames):
                 self.check()
-                t = time.monotonic()
-                more = s.step()
-                now = time.monotonic()
-                self.progress(lo + (hi - lo) * s.k / s.n)
-                if show and now - seen > 0.8:
-                    seen = now
-                    self.preview(s.image())
-                if not more:
-                    return s.image(), s.exposure
-                time.sleep(min(0.25, (now - t) * REST))
+                if s is None:
+                    s = ST.Still(self.off.r, sc, shot, samples, size)
+                else:
+                    s.again(sc, shot)
+                more = True
+                while more:
+                    self.check()
+                    t = time.monotonic()
+                    more = s.step()
+                    now = time.monotonic()
+                    self.progress(0.98 * (i + s.k / s.n) / n)
+                    if now - seen > 0.8:
+                        seen = now
+                        self.preview(s.image())
+                    owed += (now - t) * REST
+                    if owed > 0.03:                            # juntas: Windows redondea cada espera corta a 15 ms
+                        time.sleep(min(0.25, owed))
+                        owed = 0.0
+                yield s.image()
         finally:
-            s.release()
+            if s is not None:
+                s.release()
 
 
 def _image(run: Run) -> str:
     t = run.task
     if t["format"] == "jpg":
         t["shot"]["transparent"] = False                       # un JPG no guarda transparencia
-    img, _ev = run.still(run.sc, t["shot"], ST.QUALITY[t["quality"]][1], hi=0.97)
+    (img,) = run.stills([(run.sc, t["shot"])], 1, ST.QUALITY[t["quality"]][1])
     run.preview(img)
     path = free_path(t["folder"], t["name"], t["format"])
     save_image(img, path, t["format"])
     return path
 
 
-KINDS = {"image": _image}
+def _motion(run: Run) -> str:
+    from render3d import motion
+    return motion.export(run)
+
+
+KINDS = {"image": _image, "turntable": _motion, "path": _motion}
 
 
 class Queue:
@@ -229,7 +243,8 @@ class Queue:
                 t.update(done=True, error="", seconds=round(time.time() - t0, 2))
                 job.data["files"].append(t["path"])
                 self._write(d)
-                self._note(t["path"], doc["id"])
+                if os.path.isfile(t["path"]):                  # de unas fotos de giro, la carpeta: no son un archivo más
+                    self._note(t["path"], doc["id"])
         finally:
             off.gl.done()
             off.close()

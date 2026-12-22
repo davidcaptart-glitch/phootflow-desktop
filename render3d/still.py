@@ -115,12 +115,25 @@ class _Fbo:
 
 class Still:
     def __init__(self, renderer, sc: dict, shot: dict, samples: int = 160, size=None, hidden=()):
-        self.r, self.f, self.shot, self.n, self.k = renderer, renderer.f, shot, max(1, int(samples)), 0
+        self.r, self.f, self.n = renderer, renderer.f, max(1, int(samples))
         self.w, self.h = size or shot["size"]
-        self.cam = SH.camera(shot)
+        self.only = set(hidden)
+        self.prog, err = RG.program(EM.FULL_VERT, OUT)
+        if self.prog is None:
+            raise RuntimeError(err)
+        self.vao = QOpenGLVertexArrayObject()
+        self.vao.create()
+        self._start(sc, shot)
+        self.r.opts["exposure"] = shot["exposure"] + (self.meter() if shot["auto"] else 0.0)
+        self.exposure = self.r.opts["exposure"]
+        self.one, self.sum = _Fbo(self.f, self.w, self.h, RGBA16F, True), _Fbo(self.f, self.w, self.h, RGBA32F)
+        self._clear()
+
+    def _start(self, sc: dict, shot: dict) -> None:
+        self.shot, self.k, self.cam = shot, 0, SH.camera(shot)
         self.radius, self.focus = SH.lens(shot)
-        self.hidden = set(hidden)
         sc = {**sc, "env": {**sc["env"], "show": sc["env"].get("show", True) and not shot["transparent"]}}
+        self.hidden = set(self.only)
         if shot["transparent"]:
             self.hidden |= {n["id"] for n in sc["nodes"] if n.get("role") == "backdrop"}
         self.floor = any(n.get("role") == "backdrop" and n["id"] not in self.hidden for n in sc["nodes"])
@@ -129,18 +142,18 @@ class Still:
         self.r.hidden = self.hidden
         self.r.set_scene(sc)
         self.sc = sc
-        self.prog, err = RG.program(EM.FULL_VERT, OUT)
-        if self.prog is None:
-            raise RuntimeError(err)
-        self.vao = QOpenGLVertexArrayObject()
-        self.vao.create()
         self.pattern = pattern(self.n, len(self.r._lights(self.r._env(self.r.opts))))
-        self.r.opts["exposure"] = shot["exposure"] + (self.meter() if shot["auto"] else 0.0)
-        self.exposure = self.r.opts["exposure"]
-        self.one, self.sum = _Fbo(self.f, self.w, self.h, RGBA16F, True), _Fbo(self.f, self.w, self.h, RGBA32F)
+
+    def _clear(self) -> None:
         self.sum.fbo.bind()
         self.f.glClearColor(0, 0, 0, 0)
         self.f.glClear(RG.GL_COLOR_BUFFER_BIT)
+
+    def again(self, sc: dict, shot: dict) -> None:
+        """Otro fotograma del mismo tamaño: la exposición ya medida se queda, para que un vídeo no parpadee."""
+        self._start(sc, shot)
+        self.r.opts["exposure"] = self.exposure
+        self._clear()
 
     # --- pasadas
     def _pass(self, tex: int, fbo, w: int, h: int, what: int, k: float, bg=(0, 0, 0, 0), add: bool = False, tone: str = "linear") -> None:
