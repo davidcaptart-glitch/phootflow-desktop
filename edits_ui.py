@@ -82,10 +82,10 @@ class PanelTabs(QWidget):
 
 def _glyph_icon(kind: str, size=THUMB) -> QPixmap:
     pm = QPixmap(size, size)
-    pm.fill(QColor("#2a2a2a"))
+    pm.fill(QColor(T.SURFACE_3))
     p = QPainter(pm)
     p.setRenderHint(QPainter.Antialiasing)
-    p.setPen(QPen(QColor("#d8d8d8"), 1.6))
+    p.setPen(QPen(QColor(T.ICON), 1.6))
     p.setBrush(Qt.NoBrush)
     c = QPointF(size / 2, size / 2)
     if kind == "adjust":  # círculo mitad lleno (como el icono de capa de ajuste)
@@ -94,7 +94,7 @@ def _glyph_icon(kind: str, size=THUMB) -> QPixmap:
         path.moveTo(c.x(), c.y() - 9)
         path.arcTo(QRectF(c.x() - 9, c.y() - 9, 18, 18), 90, 180)
         path.closeSubpath()
-        p.setBrush(QColor("#d8d8d8"))
+        p.setBrush(QColor(T.ICON))
         p.drawPath(path)
     elif kind == "group":  # carpeta
         path = QPainterPath()
@@ -170,19 +170,19 @@ class LayersDelegate(QStyledItemDelegate):
         p.save()
         p.setRenderHint(QPainter.Antialiasing)
         sel = bool(opt.state & QStyle.State_Selected)
-        p.fillRect(r, QColor("#3a3a3a") if sel else QColor(T.SURFACE))
+        p.fillRect(r, QColor(T.SURFACE_3) if sel else QColor(T.SURFACE))
         p.setPen(QColor(T.LINE))
         p.drawLine(r.bottomLeft(), r.bottomRight())
         # ojo
         eye = QRectF(r.x() + 6, r.y() + (r.height() - 16) / 2, 18, 16)
         if d.get("visible", True):
-            p.setPen(QPen(QColor("#cfcfcf"), 1.3))
+            p.setPen(QPen(QColor(T.ICON), 1.3))
             path = QPainterPath()
             path.moveTo(eye.left(), eye.center().y())
             path.quadTo(eye.center().x(), eye.top() - 2, eye.right(), eye.center().y())
             path.quadTo(eye.center().x(), eye.bottom() + 2, eye.left(), eye.center().y())
             p.drawPath(path)
-            p.setBrush(QColor("#cfcfcf"))
+            p.setBrush(QColor(T.ICON))
             p.drawEllipse(eye.center(), 2.6, 2.6)
             p.setBrush(Qt.NoBrush)
         # miniatura (y máscara)
@@ -191,14 +191,14 @@ class LayersDelegate(QStyledItemDelegate):
             x += 14
         if d.get("group"):  # triángulo para abrir o cerrar el grupo
             p.setPen(Qt.NoPen)
-            p.setBrush(QColor("#cfcfcf"))
+            p.setBrush(QColor(T.ICON))
             cy = r.y() + r.height() / 2
             tri = [QPointF(x + 2, cy - 4), QPointF(x + 9, cy - 4), QPointF(x + 5.5, cy + 2)]                 if not d.get("collapsed") else [QPointF(x + 3, cy - 5), QPointF(x + 3, cy + 3), QPointF(x + 8.5, cy - 1)]
             p.drawPolygon(QPolygonF(tri))
             p.setBrush(Qt.NoBrush)
             x += 13
         if d.get("clip"):  # recortada a la imagen de debajo: sangría y flecha, como en Photoshop
-            p.setPen(QPen(QColor("#bdbdbd"), 1.4))
+            p.setPen(QPen(QColor(T.ICON), 1.4))
             cy = r.y() + r.height() / 2
             p.drawLine(QPointF(x + 3, cy - 8), QPointF(x + 3, cy + 3))
             p.drawLine(QPointF(x + 3, cy + 3), QPointF(x + 11, cy + 3))
@@ -208,17 +208,17 @@ class LayersDelegate(QStyledItemDelegate):
         tr = QRect(int(x), r.y() + (r.height() - THUMB) // 2, THUMB, THUMB)
         thumb = d.get("thumb")
         if isinstance(thumb, QPixmap):
-            p.fillRect(tr, QColor("#202020"))
+            p.fillRect(tr, QColor(T.SURFACE_2))
             t = thumb.scaled(THUMB, THUMB, Qt.KeepAspectRatio, Qt.SmoothTransformation)
             p.drawPixmap(tr.x() + (THUMB - t.width()) // 2, tr.y() + (THUMB - t.height()) // 2, t)
-        p.setPen(QPen(QColor("#777777") if sel else QColor("#444444"), 1))
+        p.setPen(QPen(QColor(T.EDGE_HOVER) if sel else QColor(T.EDGE), 1))
         p.setBrush(Qt.NoBrush)
         p.drawRect(tr)
         x += THUMB + 6
         if d.get("mask"):
             mr = QRect(int(x), tr.y(), THUMB, THUMB)
             p.drawPixmap(mr, _mask_icon())
-            p.setPen(QPen(QColor("#777777"), 1))
+            p.setPen(QPen(QColor(T.EDGE_HOVER), 1))
             p.drawRect(mr)
             x += THUMB + 6
         # nombre y tipo
@@ -270,7 +270,7 @@ def histogram(rgb01: np.ndarray, channel: str = "rgb", bins: int = 128) -> np.nd
     return np.clip(h / m, 0, 1)
 
 
-_CH_COLOR = {"rgb": "#d8d8d8", "r": "#ff5a5a", "g": "#5adc78", "b": "#6aa0ff"}
+_CH_COLOR = {"rgb": T.TEXT, "r": "#ff5a5a", "g": "#5adc78", "b": "#6aa0ff"}
 
 
 class CurveEditor(QWidget):
@@ -340,7 +340,7 @@ class CurveEditor(QWidget):
         p.setRenderHint(QPainter.Antialiasing)
         r = self._r()
         p.fillRect(self.rect(), QColor(T.SURFACE))
-        p.fillRect(r, QColor("#161616"))
+        p.fillRect(r, QColor(T.BG))
         if self.hist is not None:
             path = QPainterPath()
             path.moveTo(r.left(), r.bottom())
@@ -351,17 +351,17 @@ class CurveEditor(QWidget):
             p.setPen(Qt.NoPen)
             p.setBrush(QColor(110, 110, 110, 120))
             p.drawPath(path)
-        p.setPen(QPen(QColor("#2f2f2f"), 1))
+        p.setPen(QPen(QColor(T.LINE), 1))
         for k in range(1, 4):
             p.drawLine(QPointF(r.left() + r.width() * k / 4, r.top()), QPointF(r.left() + r.width() * k / 4, r.bottom()))
             p.drawLine(QPointF(r.left(), r.top() + r.height() * k / 4), QPointF(r.right(), r.top() + r.height() * k / 4))
-        p.setPen(QPen(QColor("#444444"), 1, Qt.DashLine))
+        p.setPen(QPen(QColor(T.EDGE), 1, Qt.DashLine))
         p.drawLine(QPointF(r.left(), r.bottom()), QPointF(r.right(), r.top()))
         lut = A.curve_lut(self.points)[::32]
         poly = QPolygonF([self._to_px(i / (len(lut) - 1), float(v)) for i, v in enumerate(lut)])
         p.setPen(QPen(QColor(_CH_COLOR.get(self.channel, "#ddd")), 1.8))
         p.drawPolyline(poly)
-        p.setBrush(QColor("#161616"))
+        p.setBrush(QColor(T.BG))
         for x, y in self.points:
             p.drawRect(QRectF(self._to_px(x, y) - QPointF(4, 4), QSize(8, 8)))
         # degradado de entrada
@@ -392,7 +392,7 @@ class HistView(QWidget):
         p.setRenderHint(QPainter.Antialiasing)
         r = QRectF(self.rect()).adjusted(6, 4, -6, -16)
         p.fillRect(self.rect(), QColor(T.SURFACE))
-        p.fillRect(r, QColor("#161616"))
+        p.fillRect(r, QColor(T.BG))
         if self.hist is not None:
             n = len(self.hist)
             w = r.width() / n
@@ -405,7 +405,7 @@ class HistView(QWidget):
         for x, col in ((b, "#000000"), (mid, "#888888"), (wt, "#ffffff")):
             px = r.left() + x * r.width()
             tri = QPolygonF([QPointF(px, r.bottom() + 2), QPointF(px - 5, r.bottom() + 12), QPointF(px + 5, r.bottom() + 12)])
-            p.setPen(QPen(QColor("#999999"), 1))
+            p.setPen(QPen(QColor(T.MUTED), 1))
             p.setBrush(QColor(col))
             p.drawPolygon(tri)
 
@@ -425,7 +425,7 @@ class Swatches(QWidget):
 
     def paintEvent(self, e):
         p = QPainter(self)
-        p.setPen(QPen(QColor("#888888"), 1))
+        p.setPen(QPen(QColor(T.MUTED), 1))
         p.setBrush(self.bg)
         p.drawRect(15, 15, 20, 20)
         p.setBrush(self.fg)

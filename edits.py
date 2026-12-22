@@ -816,7 +816,8 @@ class EditsView(QWidget):
                 b.setToolTip(f"{tip}" + (f" ({sc})" if sc else ""))
                 b.setStyleSheet(f"QPushButton#tool {{ background: transparent; border: none; border-radius: 4px; }}"
                                 f"QPushButton#tool:hover {{ background: {T.SURFACE_3}; }}"
-                                f"QPushButton#tool:checked {{ background: #3b3b3b; border: 1px solid #5a5a5a; }}")
+                                f"QPushButton#tool:checked {{ background: {T.SURFACE_3}; "
+                                f"border: 1px solid {T.EDGE_HOVER}; }}")
                 b.clicked.connect(lambda _, k=key: self.set_tool(k))
                 g.addButton(b)
                 grid.addWidget(b, row + sum(row >= g for g in GRID_GROUPS), col)
@@ -927,7 +928,7 @@ class EditsView(QWidget):
     def _build_menubar(self):
         mb = QMenuBar()
         mb.setNativeMenuBar(False)
-        mb.setStyleSheet(f"QMenuBar {{ background: #1b1b1b; border-bottom: 1px solid {T.BORDER}; padding: 1px 6px; }}"
+        mb.setStyleSheet(f"QMenuBar {{ background: {T.CHROME}; border-bottom: 1px solid {T.BORDER}; padding: 1px 6px; }}"
                          f"QMenuBar::item {{ padding: 4px 9px; background: transparent; color: {T.TEXT}; }}"
                          f"QMenuBar::item:selected {{ background: {T.SURFACE_3}; border-radius: 3px; }}")
         f = mb.addMenu("Archivo")
@@ -1046,7 +1047,7 @@ class EditsView(QWidget):
 
     def _build_doc_tab(self):
         bar = QFrame()
-        bar.setStyleSheet(f"QFrame {{ background: #1a1a1a; border-bottom: 1px solid {T.BORDER}; }}")
+        bar.setStyleSheet(f"QFrame {{ background: {T.CHROME}; border-bottom: 1px solid {T.BORDER}; }}")
         bar.setFixedHeight(30)
         h = QHBoxLayout(bar)
         h.setContentsMargins(8, 0, 8, 0)
@@ -1060,7 +1061,7 @@ class EditsView(QWidget):
 
     def _build_statusbar(self):
         bar = QFrame()
-        bar.setStyleSheet(f"QFrame {{ background: #1b1b1b; border-top: 1px solid {T.BORDER}; }}"
+        bar.setStyleSheet(f"QFrame {{ background: {T.CHROME}; border-top: 1px solid {T.BORDER}; }}"
                           f"QLabel {{ color: {T.MUTED}; padding: 0 10px; border-right: 1px solid {T.LINE}; }}")
         bar.setFixedHeight(24)
         h = QHBoxLayout(bar)
@@ -1199,7 +1200,7 @@ class EditsView(QWidget):
         v.addLayout(top)
         self.film = QListWidget()
         self.film.setObjectName("grid")
-        self.film.setStyleSheet("QListWidget#grid { background: #111111; }")
+        self.film.setStyleSheet(f"QListWidget#grid {{ background: {T.BG}; }}")
         self.film.setViewMode(QListView.IconMode)
         self.film.setFlow(QListView.LeftToRight)
         self.film.setWrapping(False)
@@ -1216,7 +1217,7 @@ class EditsView(QWidget):
         """Columna fina de iconos a la izquierda de los paneles (como PhotoCraft)."""
         w = QFrame()
         w.setFixedWidth(34)
-        w.setStyleSheet(f"QFrame {{ background: #1a1a1a; border-left: 1px solid {T.BORDER}; }}"
+        w.setStyleSheet(f"QFrame {{ background: {T.SURFACE}; border-left: 1px solid {T.BORDER}; }}"
                         f"QToolButton {{ border: none; color: {T.MUTED}; font-size: 13pt; padding: 6px 0; }}"
                         f"QToolButton:hover {{ color: {T.TEXT_STRONG}; }}")
         v = QVBoxLayout(w)
