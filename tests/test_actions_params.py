@@ -114,6 +114,22 @@ class Registry(unittest.TestCase):
         self.assertTrue(A.get(a.id).ai)
         self.assertEqual(A.get(a.id).approval_level, "execute")
 
+    def test_rules(self):
+        import approval as AP
+        self.assertEqual(REG.CONFIRM_RULES, AP.FIXED_RULES)          # una sola lista de reglas fijas
+        self.assertFalse(set(REG.CONFIRM_RULES) & set(REG.NEVER_RULES))
+        a = Action("graphics.zz.share", "graphics", "Compartir", effect="view", rules=("share",))
+        self.assertEqual((a.fixed_rules, a.risk_approval, a.never), (("share",), "confirm", False))
+        b = Action("graphics.zz.x", "graphics", "X", effect="destructive", external=True, cost="provider")
+        self.assertEqual(b.fixed_rules, ("delete", "cost", "external"))
+        c = Action("graphics.zz.lic", "graphics", "Licencia", rules=("license",))
+        self.assertTrue(c.never)
+        A.register(c)                                                 # registrar sí; como herramienta, no
+        for kw in ({"rules": ("nope",)}, {"rules": ["share"]}, {"rules": ("payment",), "ai": True}):
+            with self.assertRaises(ValueError, msg=kw):
+                A.register(Action("graphics.zz.r" + str(abs(hash(str(kw))) % 10 ** 6), "graphics", "R", **kw))
+        self.assertEqual(Action("graphics.zz.plain2", "graphics", "P").rules, ())
+
 
 if __name__ == "__main__":
     unittest.main()

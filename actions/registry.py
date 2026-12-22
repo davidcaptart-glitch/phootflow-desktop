@@ -12,6 +12,9 @@ paleta Ctrl+K del Shell y, más adelante, los perfiles de teclado y las recetas 
 Para la IA (`docs/ai_system/19_AI_TOOL_ACTION_ENGINE.md` §3), campos opcionales: `ai` (lista de permitidas, por
 defecto no), `ai_doc`, `result`, `cost`, `external`, `approval` (solo endurece) y `limits`; `params` sigue el esquema
 común de `actions.params`, el mismo de las recetas. `risk_approval`/`approval_level` = el nivel por el riesgo.
+`rules` = reglas fijas que la acción declara: las de CONFIRM (`CONFIRM_RULES`, las mismas que `approval.FIXED_RULES`:
+compartir, enviar, fabricar, borrar, coste, sale del equipo) siempre se preguntan con un clic; las de «nunca»
+(`NEVER_RULES`: licencia, pagos, claves, privacidad, originales, código, permisos) nunca son herramienta de la IA.
 """
 from __future__ import annotations
 
@@ -26,6 +29,8 @@ EFFECTS = ("none", "view", "document", "disk", "destructive")
 UNDO = ("none", "history", "snapshot")
 COSTS = ("local", "provider")         # provider = llama a un modelo externo (el coste lo da el Model Registry)
 APPROVALS = ("", "confirm")           # "" = el que sale del riesgo; "confirm" = endurecerlo (nunca relajar)
+CONFIRM_RULES = ("share", "send", "manufacture", "delete", "cost", "external")   # = approval.FIXED_RULES
+NEVER_RULES = ("license", "payment", "secrets", "privacy", "originals", "code", "permissions")
 VIA = ("shortcut", "menu", "host")    # quién instala la tecla: QShortcut del registro, la acción del menú, o el
 #                                       anfitrión (el Shell) que aún no pasa por `bind`
 _ID = re.compile(r"^[a-z][a-z0-9_]*(\.[a-z0-9_]+)+$")
@@ -56,6 +61,7 @@ class Action:
     external: bool = False     # sale del equipo: compartir, enviar, publicar, llamar a un proveedor con archivos
     approval: str = ""         # "" o "confirm" (endurece el nivel que sale del riesgo; nunca lo baja)
     limits: dict = field(default_factory=dict, compare=False, hash=False)   # {max_files, max_mb…}: enteros > 0
+    rules: tuple = ()          # reglas fijas (CONFIRM_RULES siempre con clic; NEVER_RULES nunca para la IA)
 
     @property
     def bindable(self) -> bool:
@@ -68,11 +74,29 @@ class Action:
         cambiar nada no pregunta; un cambio del documento que se deshace con el historial, tampoco; todo lo demás
         que cambia algo (disco, sin deshacer, destructivo, sale del equipo o llama a un proveedor), sí. El Approval
         Engine lo combina luego con la política, el modo y lo aprobado en la tarea."""
-        if self.external or self.cost == "provider" or self.effect in ("disk", "destructive"):
+        if self.external or self.cost == "provider" or self.effect in ("disk", "destructive") or self.fixed_rules:
             return "confirm"
         if self.effect == "document" and self.undo != "history":
             return "confirm"
         return "execute"
+
+    @property
+    def fixed_rules(self) -> tuple:
+        """Las reglas de CONFIRM que tocan: las declaradas y las que se deducen (sale del equipo, coste del
+        proveedor, no se deshace = borrar)."""
+        r = {x for x in self.rules if x in CONFIRM_RULES}
+        if self.external:
+            r.add("external")
+        if self.cost == "provider":
+            r.add("cost")
+        if self.effect == "destructive":
+            r.add("delete")
+        return tuple(x for x in CONFIRM_RULES if x in r)
+
+    @property
+    def never(self) -> bool:
+        """Nunca puede ser herramienta de la IA (licencias, pagos, claves, privacidad, originales, código…)."""
+        return any(x in NEVER_RULES for x in self.rules)
 
     @property
     def approval_level(self) -> str:
@@ -134,6 +158,10 @@ def register(a: Action) -> Action:
     if not isinstance(a.limits, dict) or not all(isinstance(k, str) and isinstance(v, int) and not isinstance(v, bool)
                                                   and v > 0 for k, v in a.limits.items()):
         raise ValueError(f"{a.id}: limits es {{nombre: entero > 0}}")
+    if not isinstance(a.rules, tuple) or any(x not in CONFIRM_RULES + NEVER_RULES for x in a.rules):
+        raise ValueError(f"{a.id}: rules es una tupla de {CONFIRM_RULES + NEVER_RULES}")
+    if a.ai and a.never:
+        raise ValueError(f"{a.id}: una acción de «nunca» ({', '.join(a.rules)}) no puede ser herramienta de la IA")
     if a.ai and a.kind == "gesture":
         raise ValueError(f"{a.id}: un gesto del ratón no puede ser herramienta de la IA")
     old = _REGISTRY.get(a.id)
