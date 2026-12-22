@@ -197,24 +197,14 @@ def cast(ctx: Ctx, s: dict) -> dict:
 
 
 def horizon_tilt(gray8: np.ndarray) -> float | None:
-    """Giro que pone horizontales las líneas largas casi horizontales (el mar, una mesa), o None si no hay o no
-    coinciden."""
-    import perspective as PSP
-    w = gray8.shape[1]
-    seg = PSP.segments(gray8)
-    if not len(seg):
-        return None
-    d = seg[:, 2:] - seg[:, :2]
-    ln = np.hypot(d[:, 0], d[:, 1])
-    ang = (np.degrees(np.arctan2(d[:, 1], d[:, 0])) + 90) % 180 - 90
-    keep = (np.abs(ang) < 15) & (ln > 0.15 * w)
-    if ln[keep].sum() < 0.5 * w:
-        return None
-    a, wt = ang[keep], ln[keep]
-    o = np.argsort(a)
-    med = float(a[o][np.searchsorted(np.cumsum(wt[o]), wt.sum() / 2)])
-    same = np.abs(a - med) < 1.0
-    return float(np.average(a[same], weights=wt[same])) if wt[same].sum() > 0.6 * wt.sum() else None
+    """Giro que pone horizontal la línea casi horizontal más larga (el mar, el borde de una mesa), o None si ninguna
+    cruza casi media foto."""
+    f = 1000 / max(gray8.shape)
+    g = cv2.resize(gray8, None, fx=f, fy=f, interpolation=cv2.INTER_AREA) if f < 1 else gray8
+    edges = cv2.Canny(cv2.GaussianBlur(g, (3, 3), 0), 40, 120)
+    mid, span = np.pi / 2, math.radians(15)
+    lines = cv2.HoughLines(edges, 1, np.pi / 1800, int(0.45 * g.shape[1]), min_theta=mid - span, max_theta=mid + span)
+    return None if lines is None else float(math.degrees(lines[0].ravel()[1] - mid))
 
 
 def tilt(img: np.ndarray) -> dict:
@@ -359,3 +349,403 @@ def read(s: dict, ctx: Ctx, luts: dict | None = None) -> dict:
             "crop_ratio": s.get("crop_ratio") or "Original", "masks": [mask_info(i, m) for i, m in
                                                                         enumerate(s.get("masks") or [])],
             "other": sorted(other), "width": w, "height": h, "output_width": ow, "output_height": oh}
+
+
+# ------------------------------------------------------------------ cambiar: comprobar lo pedido
+def _value(key: str, v, spec: tuple) -> float:
+    """`v` como lo dejaría el deslizador (mismo paso), o ToolError si no cabe en sus límites."""
+    label, lo, hi, st, _neu = spec
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
+        raise ToolError(f"{key} ({label}): se esperaba un número de {lo:g} a {hi:g}.")
+    if not lo <= v <= hi:
+        raise ToolError(f"{key} ({label}): {v:g} se sale; va de {lo:g} a {hi:g}.")
+    k = int(round(1 / st)) if st < 1 else 1
+    return round(float(v), 2) if key == "angle" else round(v * k) / k      # el giro automático da centésimas
+
+
+def _wanted(params: dict, specs: dict, relative: bool = False, now: dict | None = None) -> dict:
+    """Los valores pedidos, ya comprobados. `relative`: se suman a los de ahora (y se quedan en el límite)."""
+    bad = [k for k in params if k not in specs]
+    if bad:
+        raise ToolError(f"No existe {_list(bad)}. Vale: {_list(specs, 60)}.")
+    out = {}
+    for k, v in params.items():
+        if v is None:
+            continue
+        spec = specs[k]
+        if relative:
+            span = spec[2] - spec[1]
+            if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) or abs(v) > span:
+                raise ToolError(f"{k} ({spec[0]}): para sumar, un número de {-span:g} a {span:g}.")
+            v = min(spec[2], max(spec[1], float((now or {}).get(k, spec[4]) or 0) + v))
+        out[k] = _value(k, v, spec)
+    if not out:
+        raise ToolError(f"Falta qué cambiar: {_list(specs, 60)}.")
+    return out
+
+
+def _one(v, valid, what: str):
+    if v not in valid:
+        raise ToolError(f"{what}: «{v}» no vale. Hay: {_list(valid, 60)}.")
+    return v
+
+
+def _fmt(k: str, v, specs: dict | None = None) -> str:
+    c = (specs or SLIDERS).get(k)
+    return f"{c[0] if c else k} {v:+g}" if c and c[1] < 0 else f"{c[0] if c else k} {v:g}"
+
+
+def _names(got: dict, specs: dict | None = None) -> str:
+    parts = [_fmt(k, v, specs) for k, v in got.items()]
+    return ", ".join(parts[:3]) + (f" y {len(parts) - 3} más" if len(parts) > 3 else "")
+
+
+def settle(s: dict, ctx: Ctx) -> dict:
+    """Lo que depende de la foto y no del ajuste: el perfil del objetivo y la temperatura de la toma (los ajustes
+    pueden venir de otra foto o de un preset)."""
+    SE.LN.ensure(s, ctx.path)
+    SE.WB.ensure(s, ctx.path)
+    return s
+
+
+# ------------------------------------------------------------------ cambiar: deslizadores
+def _panel(*names) -> tuple:
+    return tuple(c[0] for t, cs in SE.PANELS if t in names for c in cs)
+
+
+LIGHT = ("exposure", "contrast", "highlights", "shadows", "whites", "blacks")
+COLOR = ("temp", "tint", "vibrance", "saturation")
+PRESENCE = ("texture", "clarity", "dehaze")
+TONE_CURVE = _panel("Curva tonal")
+GRADE = _panel("Gradación de color")
+CALIBRATION = _panel("Calibración de cámara")
+DETAIL = _panel("Detalle")
+EFFECTS = _panel("Efectos")
+GEOMETRY = _panel("Geometría")
+BANDS = tuple(b for b, _l, _h in SE.HSL_BANDS)
+
+
+def set_sliders(s: dict, ctx: Ctx, title: str, keys: tuple, relative: bool = False, **params) -> Change:
+    got = _wanted(params, {k: SLIDERS[k] for k in keys}, relative, s)
+    new = settle(dict(copy.deepcopy(s), **got), ctx)
+    if set(got) & set(SE.GEO_KEYS):
+        photo_focal(new, ctx)
+    return Change(new, f"{title}: {_names(got)}", {"set": got})
+
+
+def photo_focal(s: dict, ctx: Ctx) -> None:
+    """Al tocar la perspectiva por primera vez se guarda la focal de la toma (la cámara virtual la usa)."""
+    if SE.geo_active(s) and not s.get("persp_focal"):
+        import perspective as PSP
+        f = PSP.exif_focal35(ctx.path)
+        if f:
+            s["persp_focal"] = f
+
+
+def set_hsl(s: dict, ctx: Ctx, band: str, relative: bool = False, hue=None, saturation=None, luminance=None) -> Change:
+    _one(band, BANDS, "Color")
+    ask = {f"hsl_{band}_{k}": v for k, v in (("h", hue), ("s", saturation), ("l", luminance)) if v is not None}
+    return set_sliders(s, ctx, "Mezcla de color", tuple(f"hsl_{band}_{k}" for k in "hsl"), relative, **ask)
+
+
+CHANNELS = {"all": "curve_pts", "red": "curve_r", "green": "curve_g", "blue": "curve_b"}
+
+
+def parse_points(text: str) -> list:
+    """«0:0, 25:20, 100:100» (entrada:salida, de 0 a 100) → puntos de curva. Vacío = la diagonal."""
+    if not str(text or "").strip():
+        return [list(p) for p in SE.IDENTITY]
+    out = []
+    for part in str(text).replace(";", ",").split(","):
+        if not part.strip():
+            continue
+        try:
+            x, y = (float(v) for v in part.split(":"))
+        except ValueError:
+            raise ToolError(f"Curva: «{part.strip()}» no es un punto; usa entrada:salida, p. ej. "
+                            "«0:0, 25:20, 75:82, 100:100».") from None
+        if not (0 <= x <= 100 and 0 <= y <= 100):
+            raise ToolError(f"Curva: el punto {part.strip()} se sale; los dos números van de 0 a 100.")
+        out.append([round(x / 100, 4), round(y / 100, 4)])
+    xs = [p[0] for p in out]
+    if len(out) < 2 or len(out) > 16:
+        raise ToolError("Curva: hacen falta de 2 a 16 puntos.")
+    if len(set(xs)) != len(xs):
+        raise ToolError("Curva: hay dos puntos con la misma entrada.")
+    return SE.clean_points(out)
+
+
+def set_curve(s: dict, ctx: Ctx, points: str = "", channel: str = "all") -> Change:
+    key = CHANNELS[_one(channel, tuple(CHANNELS), "Canal")]
+    pts = parse_points(points)
+    name = {"all": "Curva", "red": "Curva del rojo", "green": "Curva del verde", "blue": "Curva del azul"}[channel]
+    return Change(dict(copy.deepcopy(s), **{key: pts}), name, {"channel": channel, "points": points_text(pts)})
+
+
+# ------------------------------------------------------------------ cambiar: encuadre
+RATIOS = ("Original", "Libre", "1:1", "4:5", "3:2", "4:3", "16:9", "5:7")    # = cropview.RATIOS
+MIN_CROP = 0.03
+
+
+def _ratio_rect(ctx: Ctx, s: dict, ratio: str, vertical: bool | None, cx: float, cy: float, zoom: float) -> list:
+    """El mayor marco de esa proporción que cabe (÷ zoom), centrado en (cx, cy) sin salirse de la foto."""
+    w, h = SE.geo_size(*ctx.size(), s)
+    if ratio == "Original":
+        v = w / h
+        flip = vertical is not None and vertical != (v < 1) and abs(v - 1) > 1e-6
+    else:
+        a, b = ratio.split(":")
+        v = float(a) / float(b)
+        tall = (h > w) if vertical is None else vertical
+        flip = v != 1 and tall != (v < 1)
+    rn = (1 / v if flip else v) * h / w                         # proporción en fracciones de la foto
+    rw, rh = (1.0, 1.0 / rn) if rn >= 1 else (rn, 1.0)
+    rw, rh = rw / zoom, rh / zoom
+    x0, y0 = min(max(0.0, cx - rw / 2), 1 - rw), min(max(0.0, cy - rh / 2), 1 - rh)
+    return [x0, y0, x0 + rw, y0 + rh]
+
+
+def set_crop(s: dict, ctx: Ctx, ratio: str = "Original", orientation: str = "auto", center_x: float = 0.5,
+             center_y: float = 0.5, zoom: float = 1.0, box: str = "") -> Change:
+    """Recorte por proporción (el marco más grande que cabe, ÷ `zoom`, centrado donde se diga) o a mano con `box`
+    («x0, y0, x1, y1» de 0 a 1 sobre la foto ya girada), que con una proporción se ajusta a ella."""
+    _one(ratio, RATIOS, "Proporción")
+    _one(orientation, ("auto", "horizontal", "vertical"), "Orientación")
+    for k, v, lo, hi in (("center_x", center_x, 0, 1), ("center_y", center_y, 0, 1), ("zoom", zoom, 1, 10)):
+        _value(k, v, (k, lo, hi, 0.0001, 0))
+    if box.strip():
+        try:
+            r = [float(v) for v in box.replace(";", ",").split(",")]
+        except ValueError:
+            r = []
+        if len(r) != 4 or not all(math.isfinite(v) and 0 <= v <= 1 for v in r):
+            raise ToolError("box: cuatro números de 0 a 1 separados por comas (izquierda, arriba, derecha, abajo).")
+        if r[2] - r[0] < MIN_CROP or r[3] - r[1] < MIN_CROP:
+            raise ToolError(f"box: la derecha y el abajo tienen que pasar en {MIN_CROP:g} o más a la izquierda y el "
+                            "arriba.")
+        r = SE.fit_ratio(r, ratio, *SE.geo_size(*ctx.size(), s))
+    elif ratio == "Libre":
+        raise ToolError("Con la proporción Libre hace falta box (el recorte a mano).")
+    else:
+        r = _ratio_rect(ctx, s, ratio, None if orientation == "auto" else orientation == "vertical", center_x,
+                        center_y, zoom)
+    r = [round(float(v), 4) for v in r]
+    new = dict(copy.deepcopy(s), crop=r, crop_ratio=ratio)
+    ow, oh = out_size(ctx, new)
+    return Change(new, f"Recorte {ratio}", {"crop": r, "crop_ratio": ratio, "output_width": ow, "output_height": oh})
+
+
+def reset_crop(s: dict, ctx: Ctx) -> Change:
+    return Change(dict(copy.deepcopy(s), crop=list(FULL), crop_ratio="Original"), "Quitar el recorte",
+                  {"crop": list(FULL)})
+
+
+GEO_MODES = {"straighten": "Enderezar", "horizon": "Enderezar", "level": "Nivel", "vertical": "Perspectiva automática",
+             "full": "Perspectiva automática", "off": "Quitar perspectiva"}
+
+
+def vertical_tilt(lin: np.ndarray) -> float:
+    """El giro del botón «Enderezar»: solo si hay verticales claras a los dos lados (si no, 0)."""
+    f = 1600 / max(lin.shape[:2])
+    if f < 1:
+        lin = cv2.resize(lin, None, fx=f, fy=f, interpolation=cv2.INTER_AREA)
+    srgb = np.where(lin <= 0.0031308, lin * 12.92, 1.055 * np.power(np.maximum(lin, 0), 1 / 2.4) - 0.055)
+    return E.detect_tilt((np.clip(cv2.cvtColor(srgb.astype(np.float32), cv2.COLOR_RGB2GRAY), 0, 1) * 255)
+                         .astype(np.uint8))
+
+
+def horizon_angle(lin: np.ndarray) -> float:
+    """El giro que pone recto el horizonte, o 0 si no se ve o ya está recto."""
+    h = horizon_tilt((np.clip(SE._srgb(E._luma(lin)), 0, 1) * 255).astype(np.uint8))
+    return round(h, 2) if h is not None and 0.2 <= abs(h) <= 12 else 0.0
+
+
+def auto_geometry(s: dict, ctx: Ctx, mode: str) -> Change:
+    """Enderezar (con las verticales, o con el horizonte en «horizon») o corregir la perspectiva con las líneas de la
+    foto. Sin una corrección clara no cambia nada y lo dice en `why`. «off» quita la perspectiva y deja el giro."""
+    _one(mode, tuple(GEO_MODES), "Modo")
+    new = copy.deepcopy(s)
+    if mode == "off":
+        got, why = {k: SE.DEFAULTS[k] for k in SE.GEO_KEYS}, "Geometría restablecida (el giro se queda)."
+    elif mode in ("straighten", "horizon"):
+        a = horizon_angle(ctx.lin()) if mode == "horizon" else vertical_tilt(ctx.lin())
+        got = {"angle": a} if a else {}
+        why = f"Girada {a:+.2f}°." if a else "No hay " + (
+            "un horizonte claro" if mode == "horizon" else "verticales claras") + ": la foto se queda como está."
+    else:
+        photo_focal(new, ctx)
+        got, why = SE.geo_auto(ctx.lin(), new, mode)
+    if not got:
+        return Change(copy.deepcopy(s), GEO_MODES[mode], {"set": {}, "why": why or "No hay una corrección clara."})
+    return Change(dict(new, **got), GEO_MODES[mode], {"set": got, "why": why})
+
+
+# ------------------------------------------------------------------ cambiar: blanco y negro, presets y LUT
+BW_STYLES = tuple(E.BW_STYLES)
+
+
+def set_bw(s: dict, ctx: Ctx, on: bool = True, style: str = "") -> Change:
+    if not isinstance(on, bool):
+        raise ToolError("on: se esperaba sí o no.")
+    new = copy.deepcopy(s)
+    if style:
+        new["bw_style"] = _one(style, BW_STYLES, "Estilo de B/N")
+    new["bw"] = on
+    if on:
+        new["splash"] = False                                   # B/N entero: fuera el color selectivo
+    return Change(new, f"Blanco y negro: {new.get('bw_style') or 'Editorial'}" if on else "Volver a color",
+                  {"bw": on, "bw_style": new.get("bw_style") or "Editorial"})
+
+
+def presets(cfg_dir: str) -> "OrderedDict[str, dict]":
+    """{nombre: ajustes}, con los nombres del desplegable de Studio: los tuyos tal cual y los incluidos con su grupo
+    delante («LightCraft · …», «Noche · …», «Noche · Color · …»)."""
+    import night_looks as NL
+    out = OrderedDict(SE.list_presets(cfg_dir))
+    out.update(("LightCraft · " + n, v) for n, v in SE.LIGHTCRAFT_PRESETS.items())
+    out.update(("Noche · " + n, v) for n, v in NL.PRESETS.items())
+    out.update(("Noche · Color · " + n, NL.color_look(n)) for n in NL.COLORS)
+    return out
+
+
+def luts(cfg_dir: str) -> "OrderedDict[str, str]":
+    """{nombre: ruta} de los LUT, con los nombres del desplegable de Studio."""
+    L, out = SE.L, OrderedDict()
+    root = os.path.join(cfg_dir, "luts")
+    if os.path.isdir(root):
+        for kind in sorted(os.listdir(root)):
+            for label, path in L.available(cfg_dir, kind) if kind != L.COMMON else []:
+                if not label.startswith("Común: "):
+                    out[f"{kind}: {label}"] = path
+    for label, path in L.available(cfg_dir, L.COMMON):
+        out[label] = path
+    return out
+
+
+def find_name(name: str, valid, what: str) -> str:
+    """El nombre tal cual o, si solo hay uno así, sin su grupo («Moody» → «LightCraft · Moody»)."""
+    name = str(name or "").strip()
+    if name in valid:
+        return name
+    low = name.casefold()
+    hit = [n for n in valid if low and low in (n.casefold(), n.split(" · ")[-1].casefold())]
+    if len(hit) == 1:
+        return hit[0]
+    if hit:
+        raise ToolError(f"{what}: hay varios «{name}»: {_list(hit)}.")
+    near = [n for n in valid if low and low in n.casefold()]
+    raise ToolError(f"{what}: no hay ninguno «{name}». " + (f"Parecidos: {_list(near)}." if near else
+                                                           f"Hay {len(valid)}; mira la lista."))
+
+
+def apply_preset(s: dict, ctx: Ctx, name: str, cfg_dir: str) -> Change:
+    """El preset encima de los ajustes, como al elegirlo en Studio (sus máscaras se añaden)."""
+    ps = presets(cfg_dir)
+    name = find_name(name, ps, "Preset")
+    return Change(settle(SE.merge_preset(copy.deepcopy(s), ps[name]), ctx), f"Preset {name}", {"preset": name})
+
+
+def set_lut(s: dict, ctx: Ctx, cfg_dir: str, name: str = "", strength: float | None = None) -> Change:
+    """Un LUT por su nombre y su intensidad. Sin nombre cambia solo la intensidad; «none» lo quita."""
+    new, info = copy.deepcopy(s), {}
+    if strength is not None:
+        new["lut_strength"] = info["strength"] = _value("strength", strength, SLIDERS["lut_strength"])
+    if name.strip().casefold() == "none":
+        new["lut"] = info["lut"] = ""
+    elif name.strip():
+        ls = luts(cfg_dir)
+        info["lut"] = find_name(name, ls, "LUT")
+        new["lut"] = ls[info["lut"]]
+    elif strength is None:
+        raise ToolError("Falta name (un LUT, o none para quitarlo) o strength.")
+    elif not s.get("lut"):
+        raise ToolError("La foto no tiene ningún LUT: di también cuál (name).")
+    return Change(new, "Quitar el LUT" if info.get("lut") == "" else f"LUT {info.get('lut') or 'más o menos fuerte'}",
+                  info)
+
+
+# ------------------------------------------------------------------ cambiar: máscaras
+MASK_KINDS = {"subject": "person", "background": "background", "sky": "sky", "face": "face", "skin": "skin",
+              "hair": "hair", "clothes": "clothes"}
+MASK_ADJ = {k: (label, lo, hi, st, neu) for k, label, lo, hi, st, neu in M.ADJ}
+MASK_MIN = 0.5             # % de la foto: por debajo, no se ha encontrado
+
+
+def _mask_ready(kind: str) -> None:
+    """Las máscaras de personas usan un modelo local. Si no está, no se descarga desde aquí."""
+    if kind == "sky":
+        return
+    p = os.path.join(M._CFG["model_dir"] or "", M.SEG_FILE)
+    if not M._CFG["model_dir"] or not os.path.exists(p):
+        raise ToolError("El modelo que separa a las personas no está en este equipo: se descarga al usar por primera "
+                        "vez una máscara de persona en Studio. De momento vale «sky» (cielo).")
+
+
+def _mask_at(s: dict, index) -> dict:
+    ms = s.get("masks") or []
+    if isinstance(index, bool) or not isinstance(index, int) or not 0 <= index < len(ms):
+        have = _list(f"{i} ({m.get('name', '')})" for i, m in enumerate(ms))
+        raise ToolError(f"No hay máscara {index}. " + (f"Hay: {have}." if ms else "La foto no tiene ninguna."))
+    return ms[index]
+
+
+def add_mask(s: dict, ctx: Ctx, target: str, amount: float = 100, invert: bool = False, **adjust) -> Change:
+    """Una máscara de sujeto, fondo, cielo… con sus ajustes. Si no se encuentra en la foto, no la crea."""
+    kind = MASK_KINDS[_one(target, tuple(MASK_KINDS), "Qué")]
+    amount = _value("amount", amount, ("Cantidad", 0, 100, 1, 100))
+    got = _wanted(adjust, MASK_ADJ)
+    _mask_ready(kind)
+    m = M.new_mask(kind)
+    m["adj"].update(got)
+    base = ctx.render(dict(s, masks=[]), flat=True)
+    area = float(M.build_one(m, base, ctx.path + "#mide").mean() * 100)
+    if area < MASK_MIN:
+        raise ToolError(f"No se encuentra «{m['name']}» en la foto: la máscara no cogería nada.")
+    m["amount"], m["invert"] = amount, bool(invert)
+    new = copy.deepcopy(s)
+    new["masks"] = list(new.get("masks") or []) + [m]
+    i = len(new["masks"]) - 1
+    return Change(new, f"Máscara {m['name']}: {_names(got, MASK_ADJ)}",
+                  {"mask": mask_info(i, m), "area": _r(100 - area if invert else area)})
+
+
+def set_mask(s: dict, ctx: Ctx, index: int, amount: float | None = None, on: bool | None = None,
+             invert: bool | None = None, relative: bool = False, **adjust) -> Change:
+    _mask_at(s, index)
+    new = copy.deepcopy(s)
+    m = new["masks"][index]
+    adjust = {k: v for k, v in adjust.items() if v is not None}
+    if not adjust and amount is None and on is None and invert is None:
+        raise ToolError(f"Falta qué cambiar: amount, on, invert, {_list(MASK_ADJ)}.")
+    got = _wanted(adjust, MASK_ADJ, relative, m.get("adj")) if adjust else {}
+    if amount is not None:
+        m["amount"] = _value("amount", amount, ("Cantidad", 0, 100, 1, 100))
+    if on is not None:
+        m["enabled"] = bool(on)
+    if invert is not None:
+        m["invert"] = bool(invert)
+    m.setdefault("adj", {}).update(got)
+    return Change(new, f"Máscara {m.get('name', '')}" + (f": {_names(got, MASK_ADJ)}" if got else ""),
+                  {"mask": mask_info(index, m)})
+
+
+def remove_mask(s: dict, ctx: Ctx, index: int) -> Change:
+    name = _mask_at(s, index).get("name", "")
+    d = dict(SE.DEFAULTS, **s)
+    for on, key, what in ((d["splash"] and d["splash_mode"] != "color", "splash_mask", "el color selectivo"),
+                          (d["bokeh"] or d["speed"], "blur_mask", "el desenfoque") if d["blur_subject"] == "mask"
+                          else (False, "blur_mask", ""), (d["grain"], "grain_mask", "el grano")):
+        if on and d[key] == index:
+            raise ToolError(f"La máscara {index} ({name}) la usa {what} de esta foto: quítalo antes en Studio.")
+    new = copy.deepcopy(s)
+    del new["masks"][index]
+    for k in ("splash_mask", "blur_mask", "grain_mask"):        # las que apuntan a una máscara por su número
+        v = new.get(k)
+        if isinstance(v, int) and v > index:
+            new[k] = v - 1
+    return Change(new, f"Quitar la máscara {name}", {"removed": name, "masks": len(new["masks"])})
+
+
+def reset(s: dict) -> dict:
+    """Los ajustes neutros con la valoración de la foto (que no es un ajuste)."""
+    return SE.new_settings(**{k: s.get(k) for k in MARKS})

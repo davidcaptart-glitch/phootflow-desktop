@@ -136,5 +136,137 @@ class ReadTest(Base):
         self.assertEqual(A.initial(self.ctx["bien"], ph)["exposure"], 0.7)
 
 
+class ChangeTest(Base):
+    """Cada función devuelve otros ajustes y no toca los que recibe; lo malo da error antes de nada."""
+    def setUp(self):
+        self.s = SE.new_settings(rating=4, exposure=0.5)
+        self.keep = copy.deepcopy(self.s)
+
+    def tearDown(self):
+        self.assertEqual(self.s, self.keep)
+
+    def bad(self, fn, *a, says="", **kw):
+        with self.assertRaises(A.ToolError) as e:
+            fn(self.s, self.ctx["bien"], *a, **kw)
+        for w in says.split("|"):
+            self.assertIn(w, str(e.exception))
+
+    def diff(self, new):
+        return {k: v for k, v in new.items() if v != self.s.get(k)}
+
+    def test_sliders(self):
+        c = self.ctx["bien"]
+        ch = A.set_sliders(self.s, c, "Luz", A.LIGHT, exposure=1.02, shadows=30)
+        self.assertEqual(self.diff(ch.settings), {"exposure": 1.0, "shadows": 30.0})      # al paso del deslizador
+        self.assertEqual(ch.label, "Luz: Exposición +1, Sombras +30")
+        ch = A.set_sliders(self.s, c, "Luz", A.LIGHT, relative=True, exposure=4.8, contrast=-10)
+        self.assertEqual(self.diff(ch.settings), {"exposure": 5.0, "contrast": -10.0})    # suma y se queda en el tope
+        self.bad(A.set_sliders, "Luz", A.LIGHT, exposure=9, says="Exposición|-5 a 5")
+        self.bad(A.set_sliders, "Luz", A.LIGHT, exposure=float("nan"), says="número")
+        self.bad(A.set_sliders, "Luz", A.LIGHT, exposure=True, says="número")
+        self.bad(A.set_sliders, "Luz", A.LIGHT, says="Falta qué cambiar|exposure")
+        self.bad(A.set_sliders, "Luz", A.LIGHT, temp=5, says="temp|blacks")
+
+    def test_all_sliders_have_a_tool(self):
+        """Todo deslizador del panel de Studio, menos los de la lente, se puede mover con una llamada."""
+        keys = set(A.LIGHT + A.COLOR + A.PRESENCE + A.TONE_CURVE + A.GRADE + A.CALIBRATION + A.DETAIL + A.EFFECTS
+                   + A.GEOMETRY)
+        self.assertEqual({c[0] for t, cs in SE.PANELS if t != "Corrección de lente" for c in cs}, keys)
+
+    def test_hsl_and_curves(self):
+        c = self.ctx["bien"]
+        self.assertEqual(self.diff(A.set_hsl(self.s, c, "blue", saturation=-40).settings), {"hsl_blue_s": -40.0})
+        self.bad(A.set_hsl, "azul", hue=5, says="azul|blue")
+        ch = A.set_curve(self.s, c, "0:0, 25:20, 75:82, 100:100")
+        self.assertEqual(ch.settings["curve_pts"], [[0, 0], [.25, .2], [.75, .82], [1, 1]])
+        self.assertEqual(ch.info["points"], "0:0, 25:20, 75:82, 100:100")
+        self.assertTrue(SE.is_identity(A.set_curve(ch.settings, c, "").settings["curve_pts"]))
+        self.assertEqual(A.set_curve(self.s, c, "0:5,100:95", "red").settings["curve_r"], [[0, .05], [1, .95]])
+        for pts, w in (("hola", "entrada:salida"), ("0:0, 120:100", "0 a 100"), ("10:10", "2 a 16"),
+                       ("0:0, 50:40, 50:60", "misma entrada")):
+            self.bad(A.set_curve, pts, says=w)
+        self.bad(A.set_curve, "0:0,100:100", "cyan", says="cyan|green")
+
+    def test_crop(self):
+        c = self.ctx["bien"]                                                               # 1500 × 1000
+        self.assertEqual(A.set_crop(self.s, c, "1:1").settings["crop"], [0.1667, 0.0, 0.8333, 1.0])
+        i = A.set_crop(self.s, c, "4:5", "vertical", center_x=1.0).info
+        self.assertEqual((i["output_width"], i["output_height"]), (800, 1000))
+        self.assertEqual(i["crop"][2], 1.0)
+        i = A.set_crop(self.s, c, "16:9", zoom=2).info
+        self.assertAlmostEqual(i["output_width"] / i["output_height"], 16 / 9, delta=0.01)
+        self.assertEqual(A.set_crop(self.s, c, "Libre", box="0.1,0.2,0.6,0.9").settings["crop"], [.1, .2, .6, .9])
+        self.assertEqual(A.reset_crop(A.set_crop(self.s, c, "1:1").settings, c).settings["crop"], A.FULL)
+        self.bad(A.set_crop, "2:1", says="2:1|16:9")
+        self.bad(A.set_crop, "Libre", says="box")
+        self.bad(A.set_crop, "Libre", box="0,0,2,1", says="cuatro números")
+        self.bad(A.set_crop, "Libre", box="0.6,0,0.1,1", says="derecha")
+        self.bad(A.set_crop, "1:1", zoom=0, says="zoom")
+
+    def test_geometry(self):
+        got = A.auto_geometry(self.s, self.ctx["torcida"], "straighten")
+        self.assertAlmostEqual(got.settings["angle"], -3.5, delta=0.3)
+        self.assertEqual(A.auto_geometry(self.s, self.ctx["mar"], "straighten").settings, self.s)
+        self.assertAlmostEqual(A.auto_geometry(self.s, self.ctx["mar"], "horizon").settings["angle"], -2.4, delta=.3)
+        none = A.auto_geometry(self.s, self.ctx["mar"], "vertical")
+        self.assertEqual(none.settings, self.s)
+        self.assertTrue(none.info["why"])
+        s = SE.new_settings(persp_v=20, angle=1)
+        off = A.auto_geometry(s, self.ctx["bien"], "off").settings
+        self.assertEqual((off["persp_v"], off["angle"]), (0, 1))
+        self.bad(A.auto_geometry, "torcer", says="straighten")
+
+    def test_bw_presets_and_luts(self):
+        c = self.ctx["bien"]
+        new = A.set_bw(dict(self.s, splash=True), c, True, "Noir").settings
+        self.assertEqual((new["bw"], new["bw_style"], new["splash"]), (True, "Noir", False))
+        self.bad(A.set_bw, True, "Gótico", says="Gótico|Noir")
+        a = A.apply_preset(self.s, c, "Moody", self.cfg)
+        self.assertEqual(a.info["preset"], "LightCraft · Moody")
+        self.assertEqual((a.settings["contrast"], a.settings["exposure"], a.settings["rating"]), (20, 0.5, 4))
+        self.bad(A.apply_preset, "Cian y magenta", self.cfg, says="varios|Noche · Color")
+        self.bad(A.apply_preset, "nada de nada", self.cfg, says="no hay ninguno")
+        SE.save_preset(self.cfg, "Mío", {"contrast": 12, "masks": [{"type": "sky", "adj": {}, "name": "Cielo"}]}, full=False)
+        self.assertEqual(len(A.apply_preset(self.s, c, "Mío", self.cfg).settings["masks"]), 1)
+        name = next(iter(A.luts(self.cfg)))
+        lut = A.set_lut(self.s, c, self.cfg, name, 60)
+        self.assertEqual((lut.settings["lut_strength"], lut.info["lut"]), (60.0, name))
+        self.assertEqual(A.read(lut.settings, c, A.luts(self.cfg))["lut"], name)
+        self.assertEqual(A.set_lut(lut.settings, c, self.cfg, "none").settings["lut"], "")
+        self.bad(A.set_lut, self.cfg, "", 50, says="ningún LUT")
+        self.bad(A.set_lut, self.cfg, "C:/x.cube", says="no hay ninguno")
+
+    def test_masks(self):
+        c = self.ctx["mar"]
+        ch = A.add_mask(self.s, c, "sky", exposure=-0.5, saturation=20)
+        self.assertGreater(ch.info["area"], 35)
+        self.assertLess(ch.info["area"], 60)
+        sky = lambda s: float(E._luma(c.render(s, flat=True))[:200].mean())  # noqa: E731
+        self.assertLess(sky(ch.settings), sky(self.s) - 0.05)
+        two = A.set_mask(ch.settings, c, 0, amount=50, relative=True, exposure=-0.5)
+        self.assertEqual((two.settings["masks"][0]["amount"], two.settings["masks"][0]["adj"]["exposure"]), (50.0, -1.0))
+        self.assertEqual(ch.settings["masks"][0]["adj"]["exposure"], -0.5)
+        self.assertFalse(A.set_mask(two.settings, c, 0, on=False).settings["masks"][0]["enabled"])
+        self.assertEqual(A.remove_mask(two.settings, c, 0).settings["masks"], [])
+        used = dict(two.settings, grain=20, grain_mask=0)
+        with self.assertRaises(A.ToolError):
+            A.remove_mask(used, c, 0)
+        self.bad(A.set_mask, 3, amount=5, says="ninguna")
+        self.bad(A.add_mask, "sky", says="Falta qué cambiar")
+        self.bad(A.add_mask, "perro", exposure=1, says="perro|subject")
+
+    def test_person_mask_never_downloads(self):
+        import masks as M
+        with mock.patch.object(M, "ensure_model", side_effect=AssertionError("descarga")), \
+                mock.patch.dict(M._CFG, {"model_dir": os.path.join(self.dir, "vacia")}):
+            self.bad(A.add_mask, "subject", exposure=0.5, says="modelo")
+        with mock.patch.object(A, "_mask_ready"), mock.patch.object(M, "build_one", return_value=np.zeros((4, 4))):
+            self.bad(A.add_mask, "subject", exposure=0.5, says="No se encuentra «Persona»")
+
+    def test_reset_keeps_the_rating(self):
+        new = A.reset(self.s)
+        self.assertEqual((new["rating"], new["exposure"]), (4, 0))
+
+
 if __name__ == "__main__":
     unittest.main()
