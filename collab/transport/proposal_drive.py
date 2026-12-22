@@ -56,18 +56,22 @@ def preview(p: dict) -> dict:
 
 def publish(drive, props, rid: str, parent: str = "root", profile: str | None = None, notify: bool = True,
             progress=None) -> dict:
-    """Envía o pone al día la propuesta. {uploaded, updated, unchanged, removed, shared, unshared, left_out}."""
+    """Envía o pone al día la propuesta. {uploaded, updated, unchanged, removed, shared, unshared, left_out,
+    warnings}. Antes de tocar Drive vuelve a comprobar quién sale (`Proposals.recheck`): con un «no» confirmado lanza
+    `PrivacyBlocked` y no envía nada (si ya estaba enviada, tampoco quita nada: se ofrece quitar el acceso)."""
     from protection import profiles as PP
     from protection import renditions as RN
     p = props.get(rid)
     if p.get("status") == "withdrawn":
         raise ValueError("Esta propuesta está retirada.")
+    warnings = props.recheck(rid)["warnings"]
+    p = props.get(rid)
     want = _who(p)
     d = p.setdefault("drive", {})
     d.setdefault("people", {})
     files = p.setdefault("files", {})
     stats = {"uploaded": 0, "updated": 0, "unchanged": 0, "removed": 0, "shared": 0, "unshared": 0,
-             "left_out": preview(p)["left_out"]}
+             "left_out": preview(p)["left_out"], "warnings": warnings}
     prof = PP.get(profile or d.get("profile") or PP.DEFAULT, props.cfg)
     cache = RN.default_dir(props.cfg)
 

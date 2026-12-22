@@ -186,6 +186,86 @@ class PrivacyTest(Base):
         self.assertTrue(any("sin confirmar" in w for w in p["warnings"]), p["warnings"])
 
 
+class BranchPrivacyTest(Base):
+    """Privacidad por rama (coordinador, 22/12): bloquea solo su rama y no se quita sola; lo que no tiene rama vale
+    para todas; se comprueba otra vez al enviar; quedan al menos 2 ramas."""
+
+    def setUp(self):
+        super().setUp()
+        self.cat = C.Catalog.for_cfg(self.cfg, with_adapters=False)
+        self.addCleanup(self.cat.close)
+        self.pr = P.Proposals(self.cfg, self.hist, catalog=self.cat, render=fake_render)
+        self.addCleanup(self.pr.close)
+        self.ok = self.photo("bien.jpg", 1)
+        self.bad = self.photo("marta.jpg", 2)
+        self.marta = self.cat.create_entity("person", "Marta", data={"consent_publish": "no"})
+        self.cat.relate(self.cat.by_path(self.bad)["ref"], "depicts", self.marta["ref"])
+        self.drive = CommentDrive()
+
+    def photo(self, name, x):
+        path = os.path.join(self.tmp, name)
+        fake_render({}, {}, {"x": x}, path)
+        a = self.cat.add_asset(path)
+        self.cat.update_asset(a["id"], meta={"people": 0})
+        return path
+
+    def test_blocks_only_that_branch_and_never_removes_it(self):
+        src = {self.b1: [self.ok], self.b2: [self.ok], self.b3: [self.bad]}
+        with self.assertRaises(P.PrivacyBlocked) as e:
+            self.make(sources=src)
+        self.assertEqual(list(e.exception.branches), [self.b3])
+        self.assertIn("Para Luis García", str(e.exception))
+        self.assertIn("marta.jpg", str(e.exception))
+        self.assertEqual(self.pr.all(), [])                                  # no se quita sola: no se crea
+        p = self.make(branch_ids=[self.b1, self.b2], sources=src)           # sin esa rama, sí
+        self.assertEqual(len(p["items"]), 2)
+
+    def test_unknown_branch_or_list_counts_for_all(self):
+        with self.assertRaises(P.PrivacyBlocked) as e:                      # b2 sin fotos conocidas: todas
+            self.make(branch_ids=[self.b1, self.b2], sources={self.b1: [self.bad]})
+        self.assertEqual(set(e.exception.branches), {self.b1, self.b2})
+        with self.assertRaises(P.PrivacyBlocked) as e:                      # lo común, en todas
+            self.make(branch_ids=[self.b1, self.b2], sources={P.ALL: [self.bad], self.b2: [self.ok]})
+        self.assertEqual(set(e.exception.branches), {self.b1, self.b2})
+        with self.assertRaises(P.PrivacyBlocked):                           # una lista sin ramas
+            self.make(branch_ids=[self.b1, self.b2], sources=[self.bad])
+
+    def test_checked_again_when_sending(self):
+        src = {self.b1: [self.ok], self.b2: [self.ok], self.b3: [self.photo("luego.jpg", 3)]}
+        p = self.make(sources=src)
+        later = self.cat.by_path(src[self.b3][0])
+        self.cat.relate(later["ref"], "depicts", self.marta["ref"])        # el «no» llega antes de enviar
+        with self.assertRaises(P.PrivacyBlocked) as e:
+            PD.publish(self.drive, self.pr, p["id"], notify=False)
+        self.assertFalse(e.exception.sent)
+        self.assertEqual([f for f in self.drive.files.values() if not f.get("folder")], [])   # nada subido
+        self.pr.remove_branch(p["id"], self.b3)
+        PD.publish(self.drive, self.pr, p["id"], notify=False)
+        self.assertEqual(len(self.drive.visible_to("ana@ejemplo.test")), 2)
+        q = self.make(branch_ids=[self.b1, self.b2, self.b3],
+                      sources={self.b1: [self.ok], self.b2: [self.ok], self.b3: [self.photo("despues.jpg", 4)]})
+        drive2 = CommentDrive()
+        PD.publish(drive2, self.pr, q["id"], notify=False)
+        self.cat.relate(self.cat.by_path(os.path.join(self.tmp, "despues.jpg"))["ref"], "depicts",
+                        self.marta["ref"])                                   # y si llega ya enviada
+        with self.assertRaises(P.PrivacyBlocked) as e:
+            PD.publish(drive2, self.pr, q["id"], notify=False)
+        self.assertTrue(e.exception.sent)
+        self.assertIn("quita el acceso", str(e.exception))
+        self.assertEqual(len(drive2.visible_to("ana@ejemplo.test")), 3)    # avisa: no lo quita solo
+        self.pr.remove_branch(q["id"], self.b3)
+        st = PD.publish(drive2, self.pr, q["id"], notify=False)
+        self.assertEqual(st["removed"], 2)                                  # la de Ana y la de Luis
+        self.assertEqual(len(drive2.visible_to("ana@ejemplo.test")), 2)
+
+    def test_at_least_two_branches(self):
+        p = self.make(branch_ids=[self.b1, self.b2])
+        with self.assertRaises(Exception) as e:
+            self.pr.remove_branch(p["id"], self.b2)
+        self.assertIn("al menos 2", str(e.exception))
+        self.assertEqual(len(self.pr.get(p["id"])["items"]), 2)
+
+
 class DriveTest(Base):
     def setUp(self):
         super().setUp()

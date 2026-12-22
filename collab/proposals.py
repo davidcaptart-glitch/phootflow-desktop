@@ -10,8 +10,12 @@ pase después en la rama no cambia lo propuesto.
 - **Quién elige**: por defecto **una sola persona aprobadora** (la primera, si no se dice); las demás opinan.
   Con varias, no hay elegida mientras no coincidan: `chosen` dice «Ana eligió la Propuesta 1 y Luis la Propuesta 3»
   y decide el fotógrafo (lo que decide «Tú» manda).
-- **Quién sale**: un «no» confirmado (`Catalog.privacy` con su `lineage`) **bloquea** (`Blocked`); no saber quién
-  sale solo **avisa** antes de enviar (`warnings`): aquí el fotógrafo elige a mano qué y a quién.
+- **Quién sale**, por rama: `sources` = {rama: [fotos]} (una lista, o la clave `ALL`, vale para todas; una rama sin
+  fotos conocidas se comprueba con todas: lo prudente). Un «no» confirmado (`Catalog.privacy` con su `lineage`)
+  **bloquea** el envío hasta que el fotógrafo quite esa rama (`remove_branch`; nunca se quita sola) y se dice qué rama
+  y qué foto (`PrivacyBlocked.branches`); no saber quién sale solo **avisa** (`warnings`). Se comprueba al crear y
+  otra vez justo al enviar o reenviar (`recheck`); si ya estaba enviada, se avisa y se ofrece quitar el acceso, sin
+  hacerlo. Quedan al menos `MIN_ALTS` ramas.
 - **Lo del cliente** llega a la bandeja como propuesta (D-20, `ingest`) y solo cuenta al confirmarlo (`confirm`).
 - **Aplicar** (`apply_choice`): solo si la rama elegida sigue en el estado propuesto (misma huella); si cambió se dice
   y no se marca nada. Si sigue: aprobado (`HistoryStore.approve`) y el hito «Elegida por el cliente» con su origen
@@ -38,6 +42,19 @@ ORIGIN = "history.proposal"
 CHOSEN_TAG = "client-choice"
 CHOSEN_NAME = "Elegida por el cliente"
 OWNER = RV.OWNER
+
+
+ALL = "*"
+
+
+class PrivacyBlocked(Blocked):
+    """No se puede enviar: en alguna rama sale alguien con un «no» confirmado. `branches` = {rama: [motivos]};
+    `sent` = ya se había enviado (se ofrece quitar el acceso, no se hace solo)."""
+
+    def __init__(self, msg: str, branches: dict, sent: bool = False):
+        super().__init__(msg)
+        self.branches = branches
+        self.sent = sent
 
 
 class CannotRender(M.CollabError):
@@ -115,28 +132,112 @@ class Proposals:
         return sorted(out, key=lambda x: x["created"])
 
     # ------------------------------------------------------------------ comprobar
-    def check(self, sources=()) -> dict:
-        """{blocked: [motivos], warnings: [avisos]} de los archivos que enseñan las alternativas (`sources`: la foto
-        de Studio, lo que se colocó en un diseño). Un «no» confirmado bloquea; no saber quién sale solo avisa."""
-        blocked, warns = [], []
+    @staticmethod
+    def norm_sources(sources, branch_ids) -> dict[str, list[str]]:
+        """{rama: [fotos]} de cada rama de la propuesta: lo de `ALL` (o una lista sin rama) va en todas; una rama de
+        la que no se sabe qué fotos lleva se comprueba con todas las conocidas."""
         if not sources:
-            return {"blocked": [], "warnings": []}
+            return {b: [] for b in branch_ids}
+        if not isinstance(sources, dict):
+            sources = {ALL: list(sources)}
+        common = list(sources.get(ALL) or [])
+        known = {b: list(v or []) for b, v in sources.items() if b != ALL}
+        every = list(dict.fromkeys(common + [x for v in known.values() for x in v]))
+        out = {}
+        for b in branch_ids:
+            out[b] = list(dict.fromkeys(common + known[b])) if b in known else every
+        return out
+
+    def check(self, sources=(), branch_ids=None) -> dict:
+        """{blocked: {rama: [motivos]}, warnings: [avisos]}. Con una lista (sin ramas) la clave es `ALL`. Un «no»
+        confirmado bloquea su rama; no saber quién sale solo avisa."""
+        if branch_ids is None:
+            branch_ids = [ALL]
+            sources = {ALL: list(sources or [])} if not isinstance(sources, dict) else sources
+        per = self.norm_sources(sources, branch_ids)
+        blocked: dict[str, list[str]] = {}
+        warns: list[str] = []
+        paths = list(dict.fromkeys(x for v in per.values() for x in v))
+        if not paths:
+            return {"blocked": {}, "warnings": []}
         if self.cat is None:
-            return {"blocked": [], "warnings": ["No se ha podido comprobar quién sale: LIBRARY no está disponible."]}
+            return {"blocked": {}, "warnings": ["No se ha podido comprobar quién sale: LIBRARY no está disponible."]}
         from entity_hub.hub import Hub
         hub = Hub(self.cat, self.cfg)
-        for src in sources:
+        verdict = {}
+        for src in paths:
             a = self.cat.by_path(src)
             name = os.path.basename(src)
             if not a:
-                warns.append(f"«{name}» no está en LIBRARY: no se sabe quién sale.")
+                verdict[src] = ([], f"«{name}» no está en LIBRARY: no se sabe quién sale.")
                 continue
             pv = self.cat.privacy(a["id"])
             if pv["blocked"]:
-                blocked += [f"«{name}»: {r}" for r in pv["reasons"]]
+                verdict[src] = ([f"en «{name}»: {r}" for r in pv["reasons"]], "")
             elif hub.unconfirmed_people(a):
-                warns.append(f"En «{name}» sale gente sin confirmar quién es: revísalo antes de enviar.")
+                verdict[src] = ([], f"En «{name}» sale gente sin confirmar quién es: revísalo antes de enviar.")
+            else:
+                verdict[src] = ([], "")
+        for b, srcs in per.items():
+            for src in srcs:
+                bad, warn = verdict[src]
+                if bad:
+                    blocked.setdefault(b, []).extend(bad)
+                if warn and warn not in warns:
+                    warns.append(warn)
         return {"blocked": blocked, "warnings": warns}
+
+    def _blocked_text(self, blocked: dict, items: list[dict], names: dict) -> str:
+        parts = []
+        for b, why in blocked.items():
+            it = next((i for i in items if i["branch"] == b), None)
+            lab = f"la {it['label']} (rama «{names.get(b, b)}»)" if it else f"la rama «{names.get(b, b)}»"
+            parts.append(f"{lab}: " + "; ".join(dict.fromkeys(why)))
+        return ("No se puede enviar: " + " · ".join(parts) +
+                ". Quita esa rama de la propuesta para enviar las demás.")
+
+    def recheck(self, rid: str) -> dict:
+        """Justo antes de enviar o reenviar: vuelve a comprobar quién sale (el «no» pudo llegar después). Lanza
+        `PrivacyBlocked` (con `sent` si ya se envió: se ofrece quitar el acceso, no se hace solo); devuelve los avisos."""
+        p = self.get(rid)
+        branches = [it["branch"] for it in p["items"]]
+        chk = self.check(p.get("sources") or {}, branches)
+        p["warnings"] = chk["warnings"]
+        self.save(p)
+        if chk["blocked"]:
+            names = {}
+            for b in chk["blocked"]:
+                try:
+                    names[b] = self.hist.branch(b)["name"] if self.hist is not None else b
+                except Exception:  # noqa: BLE001
+                    names[b] = b
+            sent = any(g.get("perm") for g in ((p.get("drive") or {}).get("people") or {}).values())
+            msg = self._blocked_text(chk["blocked"], p["items"], names)
+            if sent:
+                msg += " Ya está enviada: quita el acceso para que dejen de verla."
+            raise PrivacyBlocked(msg, chk["blocked"], sent)
+        return chk
+
+    def remove_branch(self, rid: str, branch: str, by: str = OWNER) -> dict:
+        """El fotógrafo quita una rama de la propuesta (la que bloquea, por ejemplo). Quedan al menos `MIN_ALTS`. Al
+        reenviar se retira de Drive."""
+        p = self.get(rid)
+        it = next((i for i in p["items"] if i["branch"] == branch), None)
+        if it is None:
+            raise M.CollabError("Esa alternativa no está en la propuesta.")
+        if len(p["items"]) - 1 < MIN_ALTS:
+            raise M.CollabError(f"Una propuesta necesita al menos {MIN_ALTS} alternativas: añade otra o retírala.")
+        p["items"] = [i for i in p["items"] if i["branch"] != branch]
+        (p.get("sources") or {}).pop(branch, None)
+        try:
+            self.rv.remove_item(rid, branch, by=by)
+        except M.CollabError:
+            pass                                    # una revisión ya cerrada no cambia
+        self.hist.unmark_shared(p["fid"], rid)
+        for i in p["items"]:
+            self.hist.mark_shared(p["fid"], i["action"], rid)
+        self.save(p)
+        return p
 
     # ------------------------------------------------------------------ crear
     def create(self, fid: str, branch_ids, people, labels: dict | None = None, title: str = "",
@@ -169,9 +270,10 @@ class Proposals:
             if b["head"] is None:
                 raise M.CollabError(f"«{b['name']}» está vacía.")
             heads.append(b)
-        chk = self.check(sources)
+        chk = self.check(sources, branch_ids)
         if chk["blocked"]:
-            raise Blocked("No se puede enseñar: " + " ".join(chk["blocked"]))
+            raise PrivacyBlocked(self._blocked_text(chk["blocked"], [], {b["id"]: b["name"] for b in heads}),
+                                 chk["blocked"])
         labels = labels or {}
         rid_dir = None
         items = []
@@ -206,6 +308,7 @@ class Proposals:
             self.hist.mark_shared(fid, it["action"], rid)
         p = {"id": rid, "fid": fid, "module": f["module"], "title": rv["title"], "message": message,
              "created": self.clock(), "by": by, "people": people, "items": items, "warnings": chk["warnings"],
+             "sources": self.norm_sources(sources, branch_ids),
              "status": "draft", "drive": {}, "files": {}, "applied": None}
         self.save(p)
         return p
