@@ -250,6 +250,10 @@ DESIGN = [
           {"page": _PAGE, "side": {"type": "int", "min": 64, "max": 1024, "default": 512,
                                    "help": "lado mayor en píxeles"}},
           {"image": "mime, base64, w, h, page"}),
+    _read("photo.text_space", "Dónde hay sitio para texto en una foto", "Zonas de una foto colocada donde un texto "
+          "no tapa caras ni lo que destaca, con lo tranquila que es cada una y el color de letra que se lee encima. "
+          "Lo mira PhootFlow en local: la foto no sale.", {"id": _ID},
+          {"zones": "[{zone, x, y, w, h, quiet 0..1, covers_subject, text_color}]", "best": "la mejor zona"}),
     _read("doc.check", "Comprobar el diseño", "Texto que no cabe o se sale, textos que se montan, contraste, "
           "margen, fuentes que faltan, ppp de las fotos y la marca. No cambia nada.", {"page": _PAGE},
           {"issues": "[{rule, severity error|warn|info, page, element, text}]", "counts": "por gravedad"}),

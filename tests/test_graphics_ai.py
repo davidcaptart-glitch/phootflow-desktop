@@ -23,6 +23,7 @@ import actions.bind as AB  # noqa: E402
 import actions.graphics as AGR  # noqa: E402
 import actions.registry as R  # noqa: E402
 import graphics_ai as GAI  # noqa: E402
+import graphics_ai_core as C  # noqa: E402
 import graphics_engine as G  # noqa: E402
 import graphics_magic as M  # noqa: E402
 
@@ -315,56 +316,141 @@ class ErrorsTest(Base):
         self.assertEqual(self.tok(), tok)
 
 
-class HeadlessHostTest(unittest.TestCase):
-    """D-251: las mismas herramientas sobre un anfitrión sin ventana (lo que hará `ai_system/graphics_host.py`), con
-    solo la interfaz que dice el docstring de `graphics_ai.Tools`."""
+def _bare(d):
+    """El diseño sin lo que cambia de una vez a otra (ids, grupos, fechas) para comparar."""
+    import json
+    js = json.dumps(d, sort_keys=True, default=str)
+    ids = {}
+    for pg in d["pages"]:
+        for e in pg["elements"]:
+            ids[e["id"]] = f"E{len(ids)}"
+            if e.get("group"):
+                ids.setdefault(e["group"], f"G{len(ids)}")
+    for k, v in ids.items():
+        js = js.replace(k, v)
+    out = json.loads(js)
+    for k in ("id", "created", "modified", "page", "elements", "bg"):
+        out.pop(k, None)
+    return out
 
-    class Host:
-        def __init__(self, cfg):
-            from types import SimpleNamespace
-            self.cfg_dir, self.brand, self.steps = cfg, {}, []
-            self.canvas = SimpleNamespace(cache=G.ImageCache())
-            self.d = G.ensure_pages(G.new_design(1080, 1080))
 
-        def uploads_dir(self):
-            p = os.path.join(self.cfg_dir, "diseños", "subidos")
-            os.makedirs(p, exist_ok=True)
-            return p
+SEQ = [
+    ("graphics.el.add_text", {"text": "Título", "role": "title", "y": 100, "color": "#F50D8A"}),
+    ("graphics.el.add_shape", {"shape": "rect", "x": 0, "y": 800, "w": 1080, "h": 280, "fill": "#05070F"}),
+    ("graphics.el.add_photo", {"source": "subidos:playa.jpg", "w": 400, "x": 40, "y": 300}),
+    ("graphics.el.add_qr", {"text": "https://example.com", "size": 150, "x": 900, "y": 900}),
+    ("graphics.el.set_font", {"id": "@0", "font": "Georgia", "size": 90}),
+    ("graphics.el.set_order", {"id": "@1", "to": "back"}),
+    ("graphics.el.set_crop", {"id": "@2", "zoom": 1.4, "fx": 0.3}),
+    ("graphics.el.group", {"ids": "@1,@3"}),
+    ("graphics.page.add", {}),
+    ("graphics.page.background", {"color": "#223344"}),
+    ("graphics.el.add_text", {"text": "Segunda", "page": 1}),
+    ("graphics.style.apply", {"name": "Terracota"}),
+    ("graphics.doc.resize", {"size": "Instagram vertical 4:5"}),
+]
 
-        def commit(self):
-            import json
-            self.steps.append(json.dumps(self.d, sort_keys=True, default=str))
 
-        def rebuild(self, select=None):
-            pass
+def _resolve(params, ids):
+    out = {}
+    for k, v in params.items():
+        if isinstance(v, str) and "@" in v:
+            v = ",".join(ids[int(x[1:])] if x.startswith("@") else x for x in v.split(","))
+        out[k] = v
+    return out
 
-        def goto_page(self, i, recenter=False):
-            G.set_page(self.d, i)
 
-        def load_design(self, d):
-            self.d = G.ensure_pages(d)
+class CoreTest(unittest.TestCase):
+    """D-251: las mismas funciones sin ventana, sobre un dict, con un `Ctx`."""
 
-    def test_same_tools_without_window(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            h = self.Host(tmp)
-            make_photo(h.uploads_dir())
-            t = GAI.Tools(h)
-            t.new(size="Tarjeta de visita")
-            self.assertEqual(t.read()["document"]["unit"], "mm")
-            tid = t.add_text("Hola", x=10, y=10, size=5)["id"]
-            t.add_photo("subidos:playa.jpg", x=40, y=5, w=40)
-            t.add_page()
-            t.add_qr("https://example.com", size=15)
-            t.set_font(tid, font="Georgia")
-            t.background("#112233", page=1)
-            self.assertEqual(len(h.steps), 6)                                 # un paso por cambio
-            self.assertEqual(t.selection()["ids"], [])                        # sin ventana, nada elegido
-            img = t.thumbnail(page=0, side=300)["image"]
-            self.assertEqual(max(img["w"], img["h"]), 300)
-            self.assertEqual(t.check()["counts"]["error"], 0)
-            with self.assertRaises(GAI.ToolError):
-                t.set_text("nada", "x")
-            self.assertEqual(len(h.steps), 6)
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        up = os.path.join(self.tmp.name, "cfg", "diseños", "subidos")
+        make_photo(up)
+        self.ctx = C.Ctx(cfg_dir=os.path.join(self.tmp.name, "cfg"), uploads_dir=up)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def run_seq(self, d):
+        ids = []
+        for tool, params in SEQ:
+            out = C.apply(tool, d, self.ctx, **_resolve(params, ids))
+            if tool.startswith("graphics.el.add_"):
+                ids.append(out["id"])
+        return d
+
+    def test_view_and_function_give_the_same_document(self):
+        core = self.run_seq(C.new_design(self.ctx, size="Instagram cuadrado"))
+        import graphics
+        cfg = self.ctx.cfg_dir
+        v = graphics.GraphicsView(cfg)
+        try:
+            call("graphics.doc.new", size="Instagram cuadrado")
+            ids = []
+            for tool, params in SEQ:
+                out = call(tool, **_resolve(params, ids))
+                if tool.startswith("graphics.el.add_"):
+                    ids.append(out["id"])
+            G.sync_page(v.d)
+            self.assertEqual(_bare(v.d), _bare(core))
+        finally:
+            v.deleteLater()
+            APP.processEvents()
+
+    def test_failure_leaves_the_dict_as_it_was(self):
+        import json
+        d = self.run_seq(C.new_design(self.ctx, size="Instagram cuadrado"))
+        before = json.dumps(d, sort_keys=True, default=str)
+        eid = d["pages"][0]["elements"][0]["id"]
+        for tool, params in (("graphics.el.set_text", {"id": "nada", "text": "x"}),
+                             ("graphics.el.set_color", {"id": eid, "color": "rojo"}),
+                             ("graphics.el.add_photo", {"source": "subidos:playa.jpg", "w": -3}),
+                             ("graphics.el.add_photo", {"source": "subidos:playa.jpg", "into": eid})):
+            with self.assertRaises(C.ToolError):
+                C.apply(tool, d, self.ctx, **params)
+            self.assertEqual(json.dumps(d, sort_keys=True, default=str), before, tool)
+
+    def test_reads_and_window_only(self):
+        d = self.run_seq(C.new_design(self.ctx, template="Post de evento"))
+        self.assertEqual(C.apply("graphics.doc.selection", d, self.ctx)["ids"], [])    # sin lienzo, nada elegido
+        img = C.apply("graphics.page.thumbnail", d, self.ctx, page=0, side=300)["image"]
+        self.assertEqual(max(img["w"], img["h"]), 300)
+        self.assertIn("counts", C.apply("graphics.doc.check", d, self.ctx))
+
+    def test_reference_is_not_put_in_the_design(self):
+        ctx = C.Ctx(cfg_dir=self.ctx.cfg_dir, uploads_dir=self.ctx.uploads_dir,
+                    photo=lambda c, s: (_ for _ in ()).throw(C.ToolError("Solo referencia: no se pone.")))
+        d = C.new_design(ctx, size="Instagram cuadrado")
+        with self.assertRaises(C.ToolError) as e:
+            C.apply("graphics.el.add_photo", d, ctx, source="subidos:playa.jpg")
+        self.assertIn("referencia", str(e.exception))
+        self.assertEqual(d["pages"][0]["elements"], [])
+
+    def test_reference_from_references_board_is_refused(self):
+        from unittest import mock
+        d = C.new_design(self.ctx, size="Instagram cuadrado")
+        with mock.patch.object(C, "is_reference", return_value=True):
+            with self.assertRaises(C.ToolError) as e:
+                C.apply("graphics.el.add_photo", d, self.ctx, source="subidos:playa.jpg")
+            self.assertIn("Solo referencia", str(e.exception))
+            self.assertEqual(C.uploads(d, self.ctx)["uploads"], [])
+
+    def test_text_space(self):
+        d = C.new_design(self.ctx, size="Instagram cuadrado")
+        ph = C.apply("graphics.el.add_photo", d, self.ctx, source="subidos:playa.jpg", x=0, y=0, w=1080,
+                     h=1080)["id"]
+        out = C.apply("graphics.photo.text_space", d, self.ctx, id=ph)
+        names = [z["zone"] for z in out["zones"]]
+        self.assertEqual(len(names), len(C.ZONES))
+        best = out["zones"][0]
+        self.assertFalse(best["covers_subject"])
+        self.assertNotEqual(best["zone"], "centro")
+        self.assertIn(best["text_color"], ("#FFFFFF", "#05070F"))
+        sky = next(z for z in out["zones"] if z["zone"] == "franja de arriba")
+        self.assertEqual(sky["text_color"], "#05070F")                     # cielo claro: letra oscura
+        with self.assertRaises(C.ToolError):
+            C.apply("graphics.photo.text_space", d, self.ctx, id="nada")
 
 
 class CheckTest(Base):
