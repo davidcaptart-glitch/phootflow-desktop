@@ -112,9 +112,9 @@ errores\
   ajustes.json          {"enviar": "preguntar"|"siempre"|"nunca", "preguntado": fecha}
   pendientes\<id>.json  un informe ya limpio (lo mismo que se enviaría), escritura atómica (.tmp + os.replace)
   enviados.jsonl        últimos 500: id, huella, fecha, respuesta (aceptado/duplicado/rechazado)
-  sesion.json           {"pid", "inicio", "version"}: se borra al cerrar bien
-  nativo.log            salida de faulthandler de esta ejecución (se rota al arrancar)
-  nativo.prev.log       la de la ejecución anterior, mientras se decide si es un cierre
+  sesion.<pid>.json     {"pid", "inicio", "version", "log"}: se borra al cerrar bien
+  nativo.<pid>.log      salida de faulthandler de esta ejecución (uno por ventana: dos PhootFlow abiertos
+                        no se pisan; hecho así en la fase 2 en lugar de rotar un único nativo.log)
   capturador.log        fallos del propio capturador (≤ 64 KB, rotado)
 ```
 
@@ -127,11 +127,12 @@ errores\
 
 ### 2.3 Cierre bien / cierre en seco
 
-- Al arrancar: si existe `sesion.json` de otro `pid` que ya no vive → la ejecución anterior **no se cerró bien**.
-  Si `nativo.prev.log` tiene un volcado, informe `nativo`; si no lo tiene (corte de luz, matar el proceso desde el
+- Al arrancar: cada `sesion.<pid>.json` de un `pid` que ya no vive → esa ejecución **no se cerró bien**.
+  Si su `nativo.<pid>.log` tiene un volcado, informe `nativo`; si no lo tiene (corte de luz, matar el proceso desde el
   Administrador de tareas), **no** se informa: no hay nada que corregir.
-- Se escribe un `sesion.json` nuevo y se rota `nativo.log` → `nativo.prev.log`.
-- Al salir por `main()` (después de `app.exec()`) y por `atexit`, se borra `sesion.json`.
+- Después se borran los dos y se escriben `sesion.<pid>.json` y `nativo.<pid>.log` de esta ejecución.
+- Al salir por `main()` (después de `app.exec()`) y por `atexit`, se borran los de esta ejecución
+  (`errores.closed_well`).
 - El volcado de `faulthandler` («Windows fatal exception: access violation» + `File "…", line N in f` por hilo) se
   pasa por el mismo limpiador y la misma huella que las excepciones: tipo `NativeCrash:<código>`, pila = la del hilo
   que falló (la primera del volcado) y el resto de hilos como `hilos` (solo funciones y módulos, sin rutas).
