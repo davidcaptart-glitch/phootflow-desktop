@@ -437,19 +437,37 @@ class FakeEngine:
 
     def __init__(self, wait=0.0):
         self.wait, self.calls, self.closed = wait, [], False
+        self.dir = tempfile.mkdtemp()
 
     def call(self, op, data=None, seconds=None, progress=None, cancel=None):
         from forms.engine import EngineError
-        self.calls.append(data["path"])
+        self.calls.append((op, data.get("path")))
         end = time.monotonic() + self.wait
         while time.monotonic() < end:
             if cancel is not None and cancel.is_set():
                 raise EngineError("cancelled")
             time.sleep(0.01)
-        body = {"name": "", "bbox": [[0, 0, 0], [40, 30, 10]], "valid": True, "volume": 12000.0, "faces": [1] * 6,
+        import hashlib
+        d = tempfile.mkdtemp(dir=self.dir)
+        if op == "rebuild":                     # la malla como la escribe `occt_ops.mesh`: un cubo por cuerpo
+            refs, at = {}, 0
+            with open(os.path.join(d, "ref.bin"), "wb") as f:
+                for k in range(len(data["steps"])):
+                    pos = (CUBE_V * 10 + [15 * k, 0, 0]).astype("<f4").tobytes()
+                    raw = pos + np.zeros_like(CUBE_V).astype("<f4").tobytes() + CUBE_T.astype("<u4").tobytes()
+                    f.write(raw)
+                    refs[f"r{k}"] = {"faces": [{"at": at, "nodes": 8, "tris": 12}], "file": "ref.bin", "tris": 12}
+                    at += len(raw)
+            return {"refs": refs, "dir": d, "body": None, "failed": []}
+        faces = [{"area": 1.0}] * 6
+        body = {"name": "", "bbox": [[0, 0, 0], [40, 30, 10]], "valid": True, "volume": 12000.0, "faces": faces,
                 "area": 3400.0, "free": 0, "tol": 0.0}
-        return {"unit": "MM", "bodies": [body, dict(body, bbox=[[50, 0, 0], [60, 10, 10]]),
-                                         dict(body, valid=False, free=2, volume=None)]}
+        bodies = [body, dict(body, bbox=[[50, 0, 0], [60, 10, 10]]), dict(body, valid=False, free=2, volume=None)]
+        for i, b in enumerate(bodies):
+            with open(os.path.join(d, f"{i}.brep"), "wb") as f:
+                f.write(b"brep %d" % i)
+            b["file"], b["sha256"] = f"{i}.brep", hashlib.sha256(b"brep %d" % i).hexdigest()
+        return {"unit": "MM", "bodies": bodies, "dir": d}
 
     def close(self):
         self.closed = True
@@ -476,7 +494,7 @@ class TestSolids(Base):
         self.assertEqual((m["solid"]["bodies"], m["solid"]["valid"]), (3, 2))
         self.assertFalse(any("elige cuál entra" in n or "Medidas y comprobación" in n for n in m["notes"]))
         self.assertEqual(M.scan(self.cat, self.cfg, engine=eng)["measured"], 0)   # medido: no se repite
-        self.assertEqual(len(eng.calls), 2)
+        self.assertEqual([op for op, _ in eng.calls].count("import"), 2)
 
     def test_mientras_tanto_lo_dice(self):
         self.fill(1)
@@ -507,8 +525,27 @@ class TestSolids(Base):
         t = time.monotonic()
         r = M.scan(self.cat, self.cfg, engine=eng, stop=stop)
         self.assertLess(time.monotonic() - t, 3)
-        self.assertEqual((r["measured"], len(eng.calls)), (0, 1))
+        self.assertEqual((r["measured"], len(eng.calls)), (0, 1))          # ni la malla del que se paró
         self.assertEqual(len(M.to_measure(self.cat)), 2)                 # la próxima vez, otra vez
+
+    def test_miniatura_de_cada_cuerpo(self):
+        self.fill(1)
+        scenes = []
+        M.scan(self.cat, self.cfg, engine=FakeEngine(), thumb=lambda sc: scenes.append(sc))
+        self.assertEqual(len(scenes), 2)                                   # el STL al leer; el STEP al medir
+        tris = sum(len(p["tri"]) for me in scenes[1]["meshes"].values() for p in me["prims"])
+        self.assertEqual(tris, 36)                                         # los 3 cuerpos, sin unirlos
+
+    def test_pieza_de_forms(self):
+        doc = {"format": "phootflow-form", "parts": [{"id": "p1", "name": "Placa", "params": {}, "features": [],
+                                                      "sources": []}], "params": {}}
+        with open(self.p("placa.pfform"), "w", encoding="utf-8") as f:
+            json.dump(doc, f)
+        M.add_folder(self.cfg, self.dir)
+        M.scan(self.cat, self.cfg)
+        m = M.models(self.cat)[0]["meta"]["m3d"]
+        self.assertIn(M.PF_NOTE, m["notes"])                               # sin motor: lo dice
+        self.assertEqual([a["name"] for a in M.to_measure(self.cat)], ["placa.pfform"])
 
     def test_sin_motor_sigue_igual(self):
         self.fill(1)

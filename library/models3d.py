@@ -44,7 +44,7 @@ import numpy as np
 
 from library import catalog as C
 
-VERSION = 1
+VERSION = 2                              # 2: miniaturas con aristas vivas y de los sólidos
 MAX_BYTES = 512 << 20                    # como `render3d.glb.MAX_BYTES`
 MAX_TRIS = 20_000_000                    # como `render3d.model_import.MAX_TRIS`
 THUMB_MAX_TRIS = 4_000_000               # por encima, sin miniatura (se dice)
@@ -864,7 +864,8 @@ def _read_solid(path: str, ext: str, m: dict, engine) -> None:
     _measure(path, m, engine)
 
 
-NO_ENGINE = "Medidas y comprobación del sólido: hacen falta con el motor de sólidos (FORMS), que no está en este equipo."
+NO_ENGINE = ("Medidas, comprobación y miniatura del sólido: hacen falta con el motor de sólidos (FORMS), que no está "
+             "en este equipo.")
 WAITING = "Medidas y comprobación del sólido: se miden después de las mallas, uno a uno."
 MEASURE_SECONDS = 180.0                  # tope por archivo; más, y se deja sin medir (se dice)
 
@@ -879,8 +880,9 @@ class _Either:
         return any(e.is_set() for e in self.evs)
 
 
-def _measure(path: str, m: dict, engine, stop=None, seconds: float | None = None) -> None:
-    """Mide un STEP o IGES con el motor (en su proceso) y completa la ficha. Un fallo, el tope o parar se apuntan."""
+def _measure(path: str, m: dict, engine, stop=None, seconds: float | None = None) -> dict | None:
+    """Mide un STEP o IGES con el motor (en su proceso) y completa la ficha. Un fallo, el tope o parar se apuntan.
+    Devuelve lo que ha dicho el motor (para pintar la miniatura sin volver a leer el archivo) o None."""
     import threading
     from forms import importer as FI
     from forms.engine import EngineError
@@ -921,6 +923,7 @@ def _measure(path: str, m: dict, engine, stop=None, seconds: float | None = None
         if n.startswith("El archivo trae"):
             continue
         m["notes"].append(n.replace(": solo puede entrar como referencia", ""))
+    return r
 
 
 def _read_pfform(path: str, m: dict) -> None:
@@ -938,7 +941,71 @@ def _read_pfform(path: str, m: dict) -> None:
     m["parts"] = len(parts)
     m["solid"] = {"params": params, "engine": False}
     m["declared"] = {"tool": "PhootFlow FORMS"}
-    m["notes"].append("Medidas: se ven al abrirlo en FORMS.")
+    m["notes"].append(PF_NOTE)
+
+
+PF_NOTE = "Medidas y miniatura: con el motor de sólidos, o al abrirlo en FORMS."
+FORMS_FORMAT = SOLID_EXT[".pfform"]
+SOLID_FORMATS = ("STEP", "IGES", FORMS_FORMAT)
+
+
+def _solid_scene(engine, path: str, r: dict | None, stop=None, seconds: float | None = None) -> tuple[dict, dict]:
+    """La malla de un sólido para su miniatura, hecha por el motor (en su proceso): de lo que ya leyó `FI.look` (`r`)
+    o, en un .pfform, rehaciendo su receta. Cada cuerpo de un STEP/IGES va como referencia: sin unirlos, nada que pueda
+    fallar. Devuelve (escena, cuerpo del .pfform o {}). `ModelError` si no sale."""
+    import shutil
+    import tempfile
+    import threading
+    from forms import doc as FD
+    from forms import export as FX
+    from forms import importer as FI
+    from forms.engine import EngineError
+    tmp = tempfile.mkdtemp(prefix="pf3d-")
+    try:
+        if r is not None:
+            part = FD.new_part()
+            for i in range(len(r["bodies"])):
+                FI.bring(part, r, i, tmp, ref=True)
+            plan, boxes = FD.plan(part, files=tmp), [b["bbox"] for b in r["bodies"]]
+        else:
+            doc = FD.load(path)
+            part = FD.first(doc)
+            plan, boxes = FD.plan(part, common=doc.get("params"), files=os.path.dirname(path)), []
+        diag = 200.0                             # .pfform: no se sabe antes; 200 mm da ≈ 0,5 mm de flecha
+        if boxes:
+            diag = float(np.linalg.norm(np.max([b[1] for b in boxes], axis=0) - np.min([b[0] for b in boxes], axis=0)))
+        late = threading.Event()
+        timer = threading.Timer(seconds, late.set) if seconds else None
+        if timer:
+            timer.daemon = True
+            timer.start()
+        try:
+            rr = engine.call("rebuild", {**plan, "mesh": {"deflection": max(diag / 400, 0.01), "angle": 20.0},
+                                         "simple": True}, None, None, _Either(stop, late))
+        except EngineError as e:
+            raise ModelError("tardaba demasiado" if late.is_set() else "parado" if e.code == "cancelled"
+                             else f"el motor no ha podido ({e})") from None
+        finally:
+            if timer:
+                timer.cancel()
+        heads = ([rr["mesh"]] if rr.get("mesh") else []) + list((rr.get("refs") or {}).values())
+        pos, tri, n = [], [], 0
+        for h in heads:
+            if sum(x["tris"] for x in h["faces"] if x) + n > THUMB_MAX_TRIS:
+                raise ModelError("demasiados triángulos para pintarla rápido")
+            try:
+                p, t = FX.read_mesh(os.path.join(rr["dir"], h["file"]), h)
+            except Exception:                    # una cara sin triángulos: ese cuerpo, sin dibujo
+                continue
+            pos.append(p)
+            tri.append(t + sum(len(x) for x in pos[:-1]))
+            n += len(t)
+        if not n:
+            raise ModelError("no ha salido ningún triángulo")
+        sc = _mesh_scene(np.vstack(pos), np.vstack(tri), os.path.splitext(os.path.basename(path))[0])
+        return sc, rr.get("body") or {}
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
 
 
 # ================================================================== firma, unidades y vistas
@@ -1118,14 +1185,47 @@ def to_measure(cat) -> list[dict]:
     for a in models(cat, "forms"):
         m = a["meta"].get("m3d") or {}
         sd = m.get("solid") or {}
-        if (m.get("format") in ("STEP", "IGES") and not m.get("error") and not sd.get("engine")
+        if (m.get("format") in SOLID_FORMATS and not m.get("error") and not sd.get("engine")
                 and not sd.get("timeout") and a["path"] and m.get("sig") == signature(a["path"])):
             out.append(a)
     return out
 
 
-def measure_solids(cat, engine, stop=None, progress=None, seconds: float = MEASURE_SECONDS, by: str = "") -> int:
-    """Segunda pasada, tras las mallas: mide uno a uno los sólidos pendientes. `stop` = un `threading.Event`."""
+def _solid_thumb(cat, a: dict, m: dict, engine, r, thumb, cfg_dir: str, stop, seconds) -> None:
+    """Pinta la miniatura de un sólido con la malla del motor; si no se puede, la ficha dice por qué."""
+    try:
+        sc, body = _solid_scene(engine, a["path"], r, stop, seconds)
+    except ModelError as e:
+        if str(e) != "parado":
+            m["notes"].append(f"Sin miniatura: {e}.")
+        return
+    except Exception as e:                       # noqa: BLE001 — un documento raro no para la lectura
+        m["notes"].append(f"Sin miniatura ({type(e).__name__}).")
+        return
+    if r is None and body:                       # .pfform: lo que da su receta
+        lo, hi = body["bbox"]
+        m["size"] = [float(z - y) for y, z in zip(lo, hi)]
+        m["closed"] = bool(body.get("valid"))
+        m["solid"].update(engine=True, bodies=1, valid=int(bool(body.get("valid"))), volume=body.get("volume"))
+        m["notes"] = [n for n in m["notes"] if n != PF_NOTE]
+    elif r is None:
+        m["solid"]["engine"] = True              # receta vacía: medido, sin cuerpo
+    if thumb is None or not cfg_dir:
+        return
+    try:
+        img = thumb(thumb_scene(sc, m, solid=True))
+        out = thumb_path(cfg_dir, a)
+        os.makedirs(os.path.dirname(out), exist_ok=True)
+        if img is not None and not img.isNull() and img.save(out, "PNG"):
+            m["thumb"] = os.path.basename(out)
+    except Exception as e:                       # sin OpenGL: ficha sin miniatura
+        m["notes"].append(f"Sin miniatura ({type(e).__name__}).")
+
+
+def measure_solids(cat, engine, stop=None, progress=None, seconds: float = MEASURE_SECONDS, by: str = "",
+                   thumb=None, cfg_dir: str = "") -> int:
+    """Segunda pasada, tras las mallas: mide uno a uno los sólidos pendientes y pinta su miniatura con la malla del
+    motor (`thumb`, en el hilo del recorrido; caché por la firma del archivo). `stop` = un `threading.Event`."""
     n = 0
     todo = to_measure(cat)
     for i, a in enumerate(todo):
@@ -1136,7 +1236,11 @@ def measure_solids(cat, engine, stop=None, progress=None, seconds: float = MEASU
         m = dict(a["meta"]["m3d"])
         m["solid"] = dict(m.get("solid") or {})
         m["notes"] = list(m.get("notes") or [])
-        _measure(a["path"], m, engine, stop, seconds)
+        t0 = time.monotonic()
+        r = _measure(a["path"], m, engine, stop, seconds) if m.get("format") != FORMS_FORMAT else None
+        if (r is not None or m.get("format") == FORMS_FORMAT) and not (stop is not None and stop.is_set()):
+            left = None if not seconds else max(seconds - (time.monotonic() - t0), 5.0)
+            _solid_thumb(cat, a, m, engine, r, thumb, cfg_dir, stop, left)
         if m["size"] and m["units"] in UNITS_MM:
             m["size_mm"] = [round(v * UNITS_MM[m["units"]], 6) for v in m["size"]]
         if stop is not None and stop.is_set() and not m["solid"].get("engine"):
@@ -1174,7 +1278,7 @@ def scan(cat, cfg_dir: str, engine=None, thumb=None, cancelled=lambda: False, pr
             out["missing"] += 1
     out["measured"] = 0
     if engine is not None and not cancelled():
-        out["measured"] = measure_solids(cat, engine, stop, measure_progress, seconds, by)
+        out["measured"] = measure_solids(cat, engine, stop, measure_progress, seconds, by, thumb, cfg_dir)
     out["seconds"] = round(time.time() - t0, 2)
     return out
 
@@ -1224,7 +1328,7 @@ def crease_normals(pos: np.ndarray, tri: np.ndarray, deg: float = CREASE_DEG, ch
     return pos[tri.reshape(-1)], out, np.arange(len(cv), dtype=np.int64).reshape(-1, 3), uv
 
 
-def thumb_scene(sc: dict, m: dict) -> dict:
+def thumb_scene(sc: dict, m: dict, solid: bool = False) -> dict:
     """La escena para la miniatura: aristas vivas en los formatos que no traen normales y Z arriba en los de impresión
     (la ficha mide sobre la escena tal como viene: esto solo cambia el dibujo)."""
     from render3d import scene as SC
@@ -1236,7 +1340,7 @@ def thumb_scene(sc: dict, m: dict) -> dict:
             k = THUMB_DIAG / diag
             for n in roots:
                 n["matrix"] = (np.diag([k, k, k, 1.0]) @ np.asarray(n["matrix"])).tolist()
-    if m.get("format") not in ("STL", "PLY", "3MF") and not m.get("flat"):
+    if m.get("format") not in ("STL", "PLY", "3MF") and not m.get("flat") and not solid:
         return sc
     for me in sc["meshes"].values():
         prims = []
@@ -1246,7 +1350,7 @@ def thumb_scene(sc: dict, m: dict) -> dict:
                 p = SC.prim(q, t, n, uv, p["mat"])
             prims.append(p)
         me["prims"] = prims
-    if m["format"] in Z_UP:
+    if m["format"] in Z_UP or solid:             # FORMS, STEP e IGES: Z arriba
         rot = np.array([[1.0, 0, 0, 0], [0, 0, 1, 0], [0, -1, 0, 0], [0, 0, 0, 1]])
         for n in roots:
             n["matrix"] = (rot @ np.asarray(n["matrix"])).tolist()
