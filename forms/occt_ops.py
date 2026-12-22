@@ -104,6 +104,11 @@ def subshapes(shape, kind) -> list:
     return [m.FindKey(i) for i in range(1, m.Extent() + 1)]
 
 
+def items(lst) -> list:
+    """Una lista de OCCT. Sin llegar al final de su iterador: acabarlo lanza una excepción de C++ que cuesta 0,5 ms."""
+    return [x for _, x in zip(range(lst.Size()), lst)]
+
+
 def _xyz(p) -> tuple[float, float, float]:
     return p.X(), p.Y(), p.Z()
 
@@ -137,7 +142,7 @@ class Body:
             TopExp.MapShapesAndAncestors_s(self.shape, EDGE, FACE, m)
             for k in range(1, m.Extent() + 1):
                 e = TopoDS.Edge(m.FindKey(k))
-                fs = sorted({self.map.FindIndex(f) - 1 for f in m.FindFromIndex(k)})
+                fs = sorted({self.map.FindIndex(f) - 1 for f in items(m.FindFromIndex(k))})
                 if len(fs) == 2 and not BRep_Tool.Degenerated_s(e):
                     out.append((e, fs[0], fs[1]))
             self._edges = out
@@ -158,7 +163,7 @@ class Body:
             ex.Next()
         out = []
         for v in (TopExp.FirstVertex_s(e), TopExp.LastVertex_s(e)):
-            fs = {self.map.FindIndex(f) - 1 for f in self._verts.FindFromKey(v)} if self._verts.Contains(v) else set()
+            fs = {self.map.FindIndex(f) - 1 for f in items(self._verts.FindFromKey(v))} if self._verts.Contains(v) else set()
             out.append(sorted(sorted(self.names[k]) for k in fs - {i, j}))
         return out[::-1] if rev else out
 
@@ -170,7 +175,7 @@ def carry(old: Body, mk, new_shape, extra=()) -> Body:
         for f, ns in body.faces():
             if not ns:
                 continue
-            mod = list(mk.Modified(f))
+            mod = items(mk.Modified(f))
             if mod:
                 for g in mod:
                     b.tag(g, ns)
@@ -464,7 +469,7 @@ def prism(fid: str, face, made, vec, kin: Kin, up: dict) -> Body:
     b.tag(mk.LastShape(), [f"{fid}/end"])
     for eid, e in made:
         name = f"{fid}/side/{eid}"
-        for g in mk.Generated(e):
+        for g in items(mk.Generated(e)):
             b.tag(g, [name])
         kin.add(name, [f"{fid}/side/{k}" for k in up.get(eid, ())])
     return b
@@ -594,7 +599,7 @@ def op_push(st: State, s: dict) -> None:
     for e, i, j in st.body.edges():
         if idx[0] in (i, j):
             other = st.body.names[j if i == idx[0] else i]
-            for g in mk.Generated(e):
+            for g in items(mk.Generated(e)):
                 tool.tag(g, [f"{s['id']}/side/({'+'.join(sorted(other)[:1])})"])
     st.body = _join(st, tool, "add" if d > 0 else "cut")
 
@@ -623,10 +628,10 @@ def op_fillet(st: State, s: dict) -> None:
     new = carry(b, mk, mk.Shape())
     for e in chain:
         k = next((k for k, p in picked if p.IsSame(e)), "chain")
-        for g in mk.Generated(e):
+        for g in items(mk.Generated(e)):
             new.tag(g, [f"{s['id']}/round/{k}"])
     for v in subshapes(b.shape, VERTEX):
-        for g in mk.Generated(v):
+        for g in items(mk.Generated(v)):
             new.tag(g, [f"{s['id']}/corner"])
     st.body = new
 
@@ -820,7 +825,7 @@ def _measure(data, d, progress) -> dict:
     BRepBndLib.AddOptimal_s(s, box, False, False)
     m = Ancestors()
     TopExp.MapShapesAndAncestors_s(s, EDGE, FACE, m)
-    free = sum(len(list(m.FindFromIndex(k))) == 1 and not BRep_Tool.Degenerated_s(TopoDS.Edge(m.FindKey(k)))
+    free = sum(m.FindFromIndex(k).Size() == 1 and not BRep_Tool.Degenerated_s(TopoDS.Edge(m.FindKey(k)))
                for k in range(1, m.Extent() + 1))
     return {"valid": bool(solids) and all(valid(x) for x in solids), "solids": len(solids), "free": free,
             "volume": sum(volume(x) for x in solids), "area": area(s)[0], "kinds": dict(kinds),
