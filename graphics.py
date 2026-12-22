@@ -37,6 +37,7 @@ import export_formats as EF
 import fx_engine as FX
 import fx_ui as FXU
 import graphics_engine as G
+import graphics_fit as GFIT
 import graphics_history as GH
 import graphics_textfx as TFX
 import icons as I
@@ -174,16 +175,16 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
         h = QHBoxLayout()
         h.setContentsMargins(0, 0, 0, 0)
         h.setSpacing(0)
-        h.addWidget(self._build_rail())
+        h.addWidget(GFIT.vscroll(self._build_rail()))   # las columnas se desplazan: la ventana cabe en 768 px
         self.flyout = QFrame()
         self.flyout.setObjectName("gFlyout")
         self.flyout.setFixedWidth(360)
         fv = QVBoxLayout(self.flyout)
         fv.setContentsMargins(8, 6, 8, 6)
-        fv.addWidget(self._build_libraries())
+        fv.addWidget(GFIT.vscroll(self._build_libraries()))
         self.tabs.tabBar().hide()
         h.addWidget(self.flyout)
-        self.tools_col = self._build_tools()
+        self.tools_col = GFIT.vscroll(self._build_tools())
         h.addWidget(self.tools_col)
         mid = QVBoxLayout()
         mid.setContentsMargins(0, 0, 0, 0)
