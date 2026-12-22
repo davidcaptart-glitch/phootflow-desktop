@@ -246,6 +246,12 @@ def _put(ph, base: dict, row: dict, looks: dict, st) -> None:
     SSU.apply_rules([ph], st.smart_crop, st.auto_enhance)
 
 
+def _as_seen(old: dict) -> dict:
+    """Lo que se apunta en `Photo.live` para entregarla como se vio."""
+    import engine as E
+    return {"ev": old["ev"], "look": old["look"], "crop": [old["best"], None if old["best"] == E.CUSTOM_CROP else old["crop"]]}
+
+
 def _settle(p: Plan, aspect: str, per: dict, look: str) -> None:
     """Calcula cómo queda cada foto con lo elegido. No escribe nada."""
     import engine as E
@@ -285,8 +291,7 @@ def _settle(p: Plan, aspect: str, per: dict, look: str) -> None:
                     p.changes.append({"key": key, "name": ph.name, "what": what, "before": old, "after": new,
                                       "aspect": choice})
         if choice == LIVE:
-            rect = None if old["best"] == E.CUSTOM_CROP else old["crop"]
-            live.update(ev=old["ev"], look=old["look"], crop=[old["best"], rect])
+            live.update(_as_seen(old))
         if live:
             row["live"] = live
         _put(ph, p.base[key], row, p.styles, p.st)
@@ -344,6 +349,35 @@ def accept(p: Plan, aspect: str = SESSION, per: dict | None = None, late: str = 
         s.faces.regroup()
     else:
         s.faces.turn_off()
+
+
+def refresh(p: Plan, per: dict | None = None) -> dict:
+    """Pone el resumen al día con lo decidido después de hacerlo, sin rehacer el análisis. Devuelve `per` sin lo que ya no
+    se puede elegir (ajustada a mano entretanto)."""
+    s = p.session
+    with s._lk:
+        s._sync_rows()
+        _settle(p, SESSION, {}, _style_id(p.st.style))
+        per = {k: v for k, v in (per or {}).items() if k not in p.locked}
+        _settle(p, SESSION, per, _style_id(p.st.style))
+    return per
+
+
+def arrived_since(p: Plan) -> list[str]:
+    """Llegadas después del resumen: no están en él. Al aceptar se tratan como llegadas tras cerrar."""
+    s = p.session
+    with s._lk:
+        known = {os.path.basename(x.path) for x in p.photos} | set(p.missing)
+        return [k for k, x in s.photos.items() if k not in known and not x.live.get("out")]
+
+
+def render(p: Plan, key: str, aspect: str, long_side: int):
+    """Una foto con uno de los dos aspectos, como saldría en la entrega pero pequeña (RGB 0..1). Tarda: fuera de la ventana."""
+    ph = copy.copy(next(x for x in p.photos if os.path.basename(x.path) == key))
+    row = {k: v for k, v in (p.session.rows.get(key) or {}).items() if k != "live"}
+    live = dict(_as_seen(p.before[key])) if aspect == LIVE else {}
+    _put(ph, p.base[key], dict(row, live=live), p.styles, p.st)
+    return D.develop(ph, p.st, p.session.folder, long_side, key=ph.path + "#cierre")
 
 
 def forget_exported(out_dir: str, keys: set) -> None:

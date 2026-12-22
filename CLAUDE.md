@@ -80,7 +80,11 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   `People.add` suma una foto sin rehacer los grupos.
   Ventana (`live/view.py` `LiveView(cfg_dir, host)`, sin registrar aún): Panel, Evento (`live/events.py` sin Qt: recientes, nombre,
   `settings_from` = perfiles de Events → `Settings`) y En directo (`now_view.NowPage`; avisos en `alerts.words`, piezas en `ui_kit`).
-  Un widget no se hace visible antes de tener padre: sale suelto y se lleva el foco. Pruebas en `tests/test_live_view.py`.
+  Revisar (`review_view.ReviewPage`), Cerrar (`close_view.ClosePage`: resumen y foto a foto, `closing.plan` en un hilo) y entrega a
+  tamaño completo (`live/deliver.py` sin Qt: `run`, `state`; se para y se sigue otro día; sin ZIP, nube ni mover descartadas: eso, en
+  Events). `edits_engine` se importa en el hilo principal: cargado en el de la entrega, el proceso caía a veces.
+  Un widget no se hace visible antes de tener padre: sale suelto y se lleva el foco. Pruebas en `tests/test_live_view.py` y
+  `tests/test_live_deliver.py`.
   Cámara simulada en `tests/live_camera.py`; medir: `python tools/medir_directo.py fotos|sesion|caras`.
   Nombres repetidos en Events (dos cámaras, DSC0001.ARW y .NEF): `list_photos` da dos fotos con `ph.name`
   `DSC0001_ARW`/`DSC0001_NEF`; las salidas se buscan por `ph.name`, nunca por el nombre del archivo sin extensión.

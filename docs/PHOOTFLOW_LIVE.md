@@ -191,11 +191,20 @@ fotos con lo que se propone (`proposal_code`); `wall()`, las de la pantalla del 
 Internet» llegará con el paso de publicar.
 
 **La ventana** (`live/view.py`, láminas D-217 y D-221; aún **sin dar de alta** como espacio ni en licencias). Hechas: Panel, «Evento»
-(carpeta, estilo y qué pasa con cada foto) y «En directo» (`live/now_view.py`). Lo que conviene saber:
+(carpeta, estilo y qué pasa con cada foto), «En directo» (`live/now_view.py`), «Revisar» y «Cerrar». Lo que conviene saber:
 - La foto grande sigue a la última **en llegar**, no a la última por hora: dos cámaras pueden no ir a la misma hora. Si miras otra, no
   te mueve; «Ir a la última» vuelve.
 - Si acaba de entrar otra foto (0,6 s), P, X, F y R no hacen nada y se dice: ese toque iba para la anterior.
 - «¿Cómo editar esta sesión?» es el panel de Events con los valores del evento: no toca lo que haya abierto en Events. Borrar o mover
   originales nunca viene de un perfil.
+- «Revisar» (`live/review_view.py`): decidir pasa a la siguiente por revisar y deja «Deshacer» a mano; lo que llega nunca mueve la foto
+  que miras. Con el dedo, a la derecha conserva y a la izquierda descarta (el ratón no desliza).
+- «Cerrar» (`live/close_view.py`): `closing.plan` en un hilo con Cancelar; resumen, foto a foto con los dos aspectos revelados y qué
+  hacer con lo que llegue después. Nada cambia hasta aceptar; si entra otra foto, lo dice y se puede volver a calcular.
+- La entrega (`live/deliver.py`, sin Qt) revela a tamaño completo con la exportación de Events. Se para y se sigue otro día. El ZIP de
+  originales, la nube y apartar descartadas siguen solo en Events; un JPG ya entregado de una foto que luego descartas se queda.
+- Mientras recibe o revela, el PC no se duerme (`session.keep_awake`).
+- `edits_engine` se carga al importar `live/deliver.py`, en el hilo principal: cargado por primera vez en el hilo de la entrega, el
+  proceso se cerraba solo a veces (4 de 45). Se evita así; la causa última, dentro de Python o PySide, no se ha encontrado.
 - Con 2000 fotos, ponerla al día cuesta unos 4 ms.
 - Las pruebas usan un `QEventLoop`: `QTest.qWait` no deja trabajar a los hilos del motor.

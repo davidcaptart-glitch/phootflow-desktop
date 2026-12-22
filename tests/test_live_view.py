@@ -1,5 +1,6 @@
 """PhootFlow en directo: la ventana con el motor de verdad y la cámara simulada (sin fotos reales ni red)."""
 import tests._qt_env  # noqa: F401
+import gc
 import json
 import os
 import shutil
@@ -8,15 +9,18 @@ import time
 import unittest
 from unittest import mock
 
-from PySide6.QtCore import QEventLoop, Qt, QTimer
+from PySide6.QtCore import QEvent, QEventLoop, QPoint, Qt, QTimer
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QDialog
 
 import engine as E
 import session_presets as SP
 from live import alerts as A
+from live import closing as K
+from live import close_view as CV
 from live import events as EV
 from live import now_view as N
+from live import review_view as RV
 from live import session as L
 from live import view as V
 from tests import live_camera as C
@@ -46,6 +50,10 @@ class Base(unittest.TestCase):
         for v in self.views:
             v.shutdown()
             v.close()
+            v.deleteLater()
+        self.views, self.v = [], None
+        app.sendPostedEvents(None, QEvent.DeferredDelete)       # aquí, no cuando a Python le toque recogerla en un hilo del motor
+        gc.collect()
         shutil.rmtree(self.root, ignore_errors=True)
 
     def view(self):
@@ -303,7 +311,11 @@ class Now(Base):
             spin(1200)
             self.assertTrue(now.band.isVisible())
             self.assertEqual((now.band.now[0], now.state["folder"].text()), (A.RED, "no responde"))
+            self.assertEqual((now.f_live.value.text(), now.b_pause.text()), ("● PARADO", "Reintentar"))
+            now.toggle_pause()                                              # Espacio: vuelve a mirar, no pausa
+            self.assertFalse(self.v.s.paused)
         self.until(lambda: not now.band.isVisible(), 10)
+        self.assertEqual(now.b_pause.text(), "Pausar")
 
     def test_no_discard_proposals_when_switched_off(self):
         now = self.begin()
@@ -362,6 +374,254 @@ class Words(unittest.TestCase):
             self.assertEqual(sum(e["folder"].endswith("20") for e in r), 1)
             with open(os.path.join(d, "directo", "recientes.json"), encoding="utf-8") as f:
                 self.assertEqual(set(json.load(f)[0]), {"name", "folder", "at"})
+
+
+class Review(Base):
+    def open(self, n=4, **kw):
+        self.begin()
+        self.arrive(n, **kw)
+        self.v.frame.go("review")
+        page = self.v.review
+        self.until(lambda: page.model.rows and page.key)
+        page.setFocus()
+        return page
+
+    def press(self, page, key):
+        QTest.keyClick(page, key)
+        app.processEvents()
+
+    def test_deciding_goes_to_the_next_one_and_a_new_photo_does_not_move_you(self):
+        page = self.open()
+        self.assertEqual((page.key, page.todo.text()), ("DSC00001.ARW", "4 de 4 por revisar"))
+        self.press(page, Qt.Key_P)
+        self.assertEqual((page.key, page.todo.text()), ("DSC00002.ARW", "3 de 4 por revisar"))
+        self.assertTrue(self.v.s.photos["DSC00001.ARW"].reviewed)
+        self.press(page, Qt.Key_Right)                                      # las flechas solo mueven
+        self.assertEqual((page.key, page.pending), ("DSC00003.ARW", 3))
+        self.arrive()
+        page.refresh()
+        self.assertEqual(page.key, "DSC00003.ARW")
+        self.assertIn("+", page.pill.text())
+        self.press(page, Qt.Key_X)
+        self.press(page, Qt.Key_P)
+        self.press(page, Qt.Key_P)
+        self.assertEqual(page.key, "DSC00002.ARW")                          # al final, vuelve a la que se saltó
+        self.assertFalse(page.b_close.isVisible())
+        self.press(page, Qt.Key_P)
+        self.assertEqual((page.pending, page.todo.text()), (0, "todas revisadas"))
+        self.assertTrue(page.b_close.isVisible())
+        self.assertFalse(self.v.s.photos["DSC00003.ARW"].keep)
+        self.assertTrue(os.path.exists(os.path.join(self.folder, "DSC00003.ARW")))
+
+    def test_undo_from_the_photo_goes_back_to_it(self):
+        page = self.open(2)
+        self.press(page, Qt.Key_X)
+        self.assertTrue(page.toast.isVisible() and "descartada" in page.said.text())
+        page.b_undo.click()
+        self.assertEqual((page.key, page.pending), ("DSC00001.ARW", 2))
+        self.assertTrue(self.v.s.photos["DSC00001.ARW"].keep)
+
+    def test_only_the_new_ones(self):
+        page = self.open(2)
+        self.assertFalse(page.b_filter.isEnabled() and page.news == 0)
+        page.show_key("DSC00001.ARW")
+        page.show_key("DSC00002.ARW")
+        self.arrive(2)
+        page.refresh()
+        page.b_filter.click()
+        self.assertEqual([r["key"] for r in page.model.rows], ["DSC00003.ARW", "DSC00004.ARW"])
+        self.press(page, Qt.Key_P)                                          # decidida, no desaparece bajo los pies
+        self.assertEqual((len(page.model.rows), page.key), (2, "DSC00004.ARW"))
+        page.b_filter.click()
+        self.assertEqual(len(page.model.rows), 4)
+
+    def swipe(self, page, dx, dy=0, end=True):
+        if not hasattr(Review, "dev"):
+            Review.dev = QTest.createTouchDevice()
+        a = page.photo.rect().center()
+        QTest.touchEvent(page.photo, Review.dev).press(0, a, page.photo)
+        QTest.touchEvent(page.photo, Review.dev).move(0, a + QPoint(dx // 2, dy // 2), page.photo)
+        QTest.touchEvent(page.photo, Review.dev).move(0, a + QPoint(dx, dy), page.photo)
+        app.processEvents()
+        hint = page.photo.hint[0]
+        QTest.touchEvent(page.photo, Review.dev).release(0, a + QPoint(dx, dy), page.photo)
+        app.processEvents()
+        return hint
+
+    def test_with_the_finger_right_keeps_left_discards_and_a_short_one_does_nothing(self):
+        page, ph = self.open(3), self.v.s.photos
+        self.assertEqual(self.swipe(page, 50), "")
+        self.swipe(page, 60, 200)                                           # en vertical, tampoco
+        self.assertEqual((page.key, page.pending, page.photo.shift), ("DSC00001.ARW", 3, 0))
+        self.assertEqual(self.swipe(page, 200), "Conservar")
+        self.assertTrue(ph["DSC00001.ARW"].keep and ph["DSC00001.ARW"].reviewed)
+        self.assertEqual(self.swipe(page, -200), "Descartar")
+        self.assertFalse(ph["DSC00002.ARW"].keep)
+        self.assertEqual(page.key, "DSC00003.ARW")
+
+
+class Close(Base):
+    def open(self, n=3):
+        self.begin()
+        self.arrive(n)
+        self.v.open_close()
+        self.until(lambda: self.v.close_page.plan is not None and self.v.close_page.job is None)
+        return self.v.close_page
+
+    def lines(self):
+        app.processEvents()
+        return [w.title.text() for w in self.v.close_page.findChildren(CV.Line) if w.isVisible()]
+
+    def jpgs(self):
+        d = os.path.join(self.v.s.out, "Entrega", "Color")
+        return sorted(os.listdir(d)) if os.path.isdir(d) else []
+
+    def finished(self):
+        self.until(lambda: not self.v._delivering())
+
+    def test_nothing_happens_until_accepted_and_then_it_is_delivered_at_full_size(self):
+        page = self.open()
+        self.assertEqual(page.pages.currentIndex(), 1)
+        self.assertTrue(self.lines()[0].startswith("Revelar 3 fotos a tamaño completo"))
+        self.assertTrue(any("3 que no has mirado se entregan" in x for x in self.lines()))
+        self.assertTrue(page.late[L.ASK].isChecked())
+        self.assertFalse(self.v.s.closed() or self.v.s.paused or self.jpgs())
+        page.stay.emit()
+        self.assertEqual((self.v.frame.current(), self.v.s.closed()), ("now", False))
+        self.v.open_close()                                                 # sin novedades, no se vuelve a calcular
+        self.assertEqual(page.pages.currentIndex(), 1)
+        page.b_accept.click()
+        self.assertTrue(self.v.s.closed())
+        self.assertEqual(self.v.frame.current(), "panel")
+        self.assertFalse(self.v.b_close.isVisible() and self.v.b_close.isEnabled())
+        self.finished()
+        self.assertEqual((self.jpgs(), self.v.out_name.text()), ([f"DSC0000{i}.jpg" for i in (1, 2, 3)], "Entrega lista"))
+
+    def test_what_you_decide_after_the_summary_is_in_the_numbers(self):
+        page = self.open()
+        page.review.emit(RV.TODO)
+        self.assertEqual((self.v.frame.current(), len(self.v.review.model.rows)), ("review", 3))
+        self.v.review.decide(keep=False)
+        self.v.open_close()
+        self.assertTrue(self.lines()[0].startswith("Revelar 2 fotos"))
+        self.assertIn("1 descartada", page.safe.text())
+        page.b_accept.click()
+        self.finished()
+        self.assertEqual(len(self.jpgs()), 2)
+
+    def test_photo_by_photo_you_choose_the_look_and_the_locked_one_does_not_move(self):
+        page = self.open(4)
+        s, p = self.v.s, page.plan
+        keys = sorted(s.photos)
+        p.before[keys[0]]["ev"] += 0.8                                      # como si se hubiera visto más clara
+        p.before[keys[1]]["ev"] += 0.8
+        s.decide(keys[2], crop=(.1, .1, .8, .8))
+        s.decide(keys[3], keep=False)
+        page._recount()
+        page.open_each(CV.CHANGE)
+        self.assertEqual([r["key"] for r in page.model.rows], keys[:2])
+        self.assertTrue(page.b_even.isChecked() and page.b.isVisible())     # de salida, igualada
+        self.until(lambda: len(page._views) == 2)
+        page.b_live.click()
+        self.assertEqual((page.per, page.key), ({keys[0]: K.LIVE}, keys[0]))
+        page.set_filter(CV.EVERY)
+        self.assertEqual([r["fixed"] for r in page.model.rows], [False, False, True, True])
+        page.show_key(keys[2])
+        self.assertFalse(page.b_live.isVisible() or page.b.isVisible())
+        QTest.keyClick(page, Qt.Key_X)                                      # no es una propuesta: la tecla no decide
+        self.assertTrue(s.photos[keys[2]].keep)
+        page.show_summary()
+        self.assertIn("1 marcadas", page.findChildren(CV.Line)[0].text.text())
+        page.b_apply.click()
+        self.assertEqual(s.store.section("closed")[keys[0]]["ev"], p.before[keys[0]]["ev"])
+        self.finished()
+
+    def test_a_proposal_is_decided_here(self):
+        page = self.open(3)
+        k = "DSC00002.ARW"
+        page.plan.reasons[k] = "Desenfocada (12)"
+        page._recount()
+        page.show_summary()
+        self.assertTrue(any("propuesta de descartar" in x for x in self.lines()))
+        page.open_each(CV.PROPOSE)
+        self.assertTrue(page.b_out.isVisible() and "movida" in page.a.caption)
+        page.b_out.click()
+        self.assertFalse(self.v.s.photos[k].keep)
+        self.assertEqual((page.filter, page.chips[CV.PROPOSE].isEnabled()), (CV.EVERY, False))
+
+    def test_one_that_arrives_after_the_summary_waits_for_you(self):
+        page = self.open()
+        self.arrive()
+        self.until(lambda: page.newer.isVisible())
+        page.b_accept.click()
+        self.assertEqual(len(self.v.s.late()), 1)
+        self.finished()
+        self.assertEqual(len(self.jpgs()), 3)
+        self.assertTrue(self.v.c_late.isVisible() and not self.v.b_close.isVisible())
+        self.v._late(True)
+        self.assertFalse(self.v.c_late.isVisible())
+        self.assertTrue(self.v.b_close.isVisible())                         # hay que volver a cerrar
+        self.until(self.v.s.idle)
+        self.v.open_close()
+        self.until(lambda: page.plan is not None)
+        page.b_accept.click()
+        self.finished()
+        self.assertEqual(len(self.jpgs()), 4)
+
+    def test_stopping_and_going_on_another_day(self):
+        page, real = self.open(8), E.export         # más que las que caben a la vez en los hilos
+        slow = lambda *a, **k: (time.sleep(.4), real(*a, **k))[1]           # noqa: E731
+        with mock.patch.object(E, "export", slow):
+            page.b_accept.click()
+            self.until(lambda: self.jpgs())
+            self.v.halt_delivery()
+            self.finished()
+        done = len(self.jpgs())
+        self.assertTrue(0 < done < 8, done)
+        self.assertIn("por revelar", self.v.out_name.text())
+        self.v.stop_event()
+        w = self.v = self.view()
+        self.assertTrue(w.resume_event(EV.recent(self.cfg)[0]))
+        self.assertEqual(w.frame.current(), "panel")                        # cerrado: no entra en el directo
+        self.assertTrue(w.b_go_on.isVisible())
+        w.b_go_on.click()
+        self.finished()
+        self.assertEqual((len(self.jpgs()), w.out_name.text()), (8, "Entrega lista"))
+
+    def test_cancelling_the_summary_gives_the_live_back(self):
+        self.begin()
+        self.arrive(2)
+        go, real = [], K.plan
+
+        def plan(s, st=None, progress=None, cancelled=lambda: False):
+            while not cancelled():
+                go.append(1)
+                time.sleep(.02)
+            return real(s, st, progress, cancelled)
+        page = self.v.close_page
+        with mock.patch.object(K, "plan", plan):
+            self.v.open_close()
+            self.until(lambda: go)
+            page.b_cancel.click()
+            self.assertEqual(self.v.frame.current(), "now")
+            self.until(lambda: page.job is None)
+        self.assertIsNone(page.plan)
+        self.assertFalse(self.v.s.paused or self.v.s.closed())
+        self.v.open_close()
+        self.until(lambda: page.plan is not None)
+
+    def test_with_the_folder_gone_nothing_is_closed(self):
+        page = self.open()
+        with mock.patch.object(self.v.s, "tick", lambda: False):
+            spin(300)                                                       # la mirada que estuviera a medias acaba y ya no lo cambia
+            self.v.s.watch.lost = True
+            page.b_accept.click()
+            self.assertFalse(self.v.s.closed())
+            self.v._warn.assert_called_once()
+            page.start()
+            self.assertEqual(page.wait_text.text(), "La carpeta no responde")
+            self.assertIsNone(page.job)
+        self.v.s.watch.lost = False
 
 
 if __name__ == "__main__":

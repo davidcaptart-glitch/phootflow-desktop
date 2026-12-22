@@ -54,6 +54,7 @@ class PhotoView(QWidget):
         super().__init__()
         self.setMinimumSize(320, 220)
         self.pm, self.caption, self.message, self.mark = QPixmap(), "", "", ""
+        self.shift, self.hint = 0, ("", "")                     # arrastrada con el dedo (en «Revisar»): cuánto y qué hará
 
     def paintEvent(self, _e):
         p = QPainter(self)
@@ -70,7 +71,7 @@ class PhotoView(QWidget):
             p.drawText(r.adjusted(24, 24, -24, -24), Qt.AlignCenter | Qt.TextWordWrap, self.message)
         else:
             s = QSize(self.pm.size()).scaled(self.size(), Qt.KeepAspectRatio)
-            at = QRect(QPoint((self.width() - s.width()) // 2, (self.height() - s.height()) // 2), s)
+            at = QRect(QPoint((self.width() - s.width()) // 2 + self.shift, (self.height() - s.height()) // 2), s)
             p.drawPixmap(at, self.pm)
             shown = QRectF(at)                                  # el pie va sobre la foto, no en el hueco de al lado
         for text, top, color in ((self.caption, False, T.WHITE), (self.mark, True, T.CROSS_WARN)):
@@ -88,6 +89,16 @@ class PhotoView(QWidget):
             p.setPen(QColor(color))
             p.setFont(f)
             p.drawText(box, Qt.AlignCenter, text)
+        if self.hint[0]:
+            f = font(self, 18, True)
+            box = QRectF(0, 0, QFontMetrics(f).horizontalAdvance(self.hint[0]) + 48, 52)
+            box.moveCenter(r.center())
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(self.hint[1]))
+            p.drawRoundedRect(box, 12, 12)
+            p.setPen(QColor(T.CHROME))
+            p.setFont(f)
+            p.drawText(box, Qt.AlignCenter, self.hint[0])
         p.end()
 
 
@@ -394,7 +405,12 @@ class NowPage(QWidget):
         self.f_in.label.setText(tr("recibida") if st["photos"] == 1 else tr("recibidas"))
         self.f_work.value.setText(str(st[L.QUEUED] + st[L.WORKING]))
         self.f_todo.value.setText(str(st["to_review"]))
-        self.b_pause.set_look(*((tr("Seguir"), "play") if st["paused"] else (tr("Pausar"), "pause")))
+        stuck = bool(st["folder_lost"] or st["hold"])           # parado por una causa: «Pausar» lo contradiría
+        self.b_pause.set_look(*((tr("Seguir"), "play") if st["paused"] else (tr("Reintentar"), "refresh") if stuck
+                                else (tr("Pausar"), "pause")))
+        self.b_pause.setToolTip(tr("Volver a mirar ya la carpeta y el disco (Espacio)") if stuck and not st["paused"]
+                                else self.b_pause.text() + " (" + tr("Espacio") + ")")
+        self.b_pause.setVisible(not st["closed"] or st["paused"])
         lost = bool(st["folder_lost"])
         self._state("folder", tr("no responde") if lost else tr("bien"), T.DANGER if lost else T.OK)
         few = st["room_for"] is not None and st["room_for"] < FEW
@@ -537,19 +553,22 @@ class NowPage(QWidget):
             return True
         return False
 
-    def decide(self, **kw) -> None:
+    def decide(self, **kw) -> bool:
         r = self.row()
         if not r or not self.b_keep.isEnabled() or self._just_swapped():
-            return self._show_photo()
+            self._show_photo()
+            return False
         try:
             self.s.decide(r["key"], **kw)
         except OSError as e:
             self._tell(tr("No se ha podido guardar: {e}").format(e=e.strerror or e))
-            return self.refresh()
+            self.refresh()
+            return False
         name = r["name"]
         self._tell(name + ": " + (tr("favorita") if kw.get("fav") else tr("ya no es favorita") if "fav" in kw
                                   else tr("conservada") if kw["keep"] else tr("descartada. No se borra nada")))
         self.refresh()
+        return True
 
     def toggle_fav(self) -> None:
         r = self.row()
@@ -574,14 +593,21 @@ class NowPage(QWidget):
             self.edit.emit(self.s.photos[r["key"]].path)
 
     def toggle_pause(self) -> None:
-        if self.s is not None:
-            self.s.resume() if self.s.paused else self.s.pause()
-            self._second()
+        if self.s is None:
+            return
+        st = self.s.status()
+        if st["paused"]:
+            self.s.resume()
+        elif st["folder_lost"] or st["hold"]:
+            self._alert_action("check")
+        elif not st["closed"]:
+            self.s.pause()
+        self._second()
 
     # ------------------------------------------------------------------ el aviso
     def _alert_action(self, what: str) -> None:
-        a, s = self.alert, self.s
-        if s is None:
+        a, s = self.s.alert() if what == "check" and self.s else self.alert, self.s
+        if s is None or not a:
             return
         path = os.path.join(s.folder, os.path.basename((a.get("data") or {}).get("file") or a.get("about") or ""))
         if what == "resume":

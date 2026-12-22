@@ -19,6 +19,7 @@ como hecha cuando su JPG ya está en el disco.
 from __future__ import annotations
 
 import copy
+import ctypes
 import dataclasses
 import datetime as dt
 import errno
@@ -49,6 +50,15 @@ TRIES = 2
 NOW, NEW, REDO = 0, 1, 2    # prioridad: pedida a mano, normal, rehacer
 UNREADABLE = "No se pudo leer"
 HAND = ("keep", "best", "look", "bw_style", "lut_strength", "bokeh", "speed", "retouch", "fav", "enhance")
+
+
+def keep_awake(on: bool) -> None:
+    """Que Windows no suspenda el equipo (cuenta para el hilo que lo llama, mientras viva)."""
+    if os.name == "nt":
+        try:
+            ctypes.windll.kernel32.SetThreadExecutionState(0x80000000 | (0x00000001 if on else 0))
+        except Exception:
+            pass
 
 
 class _Stop(Exception):
@@ -283,8 +293,12 @@ class LiveSession:
         self._poke.set()
 
     def _watch_loop(self) -> None:
+        awake = None
         while not self._stop.is_set():
             self._poke.clear()
+            if awake != self.watching():                        # con el equipo dormido no se recibe nada
+                awake = self.watching()
+                keep_awake(awake)
             try:
                 more = self.tick()
             except Exception as e:                              # nunca deja de mirar

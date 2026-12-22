@@ -3,10 +3,11 @@
 `LiveView(cfg_dir, host)` con el kit común de los espacios (`workspaces/view_kit`). **Aún no está dado de alta** en
 `workspaces.registry` ni en las licencias (falta el sí de David): `SPACE` es solo para pintar la cabecera y no se registra.
 
-- Panel: el evento abierto y los últimos.
+- Panel: el evento abierto, la entrega tras cerrar, las fotos tardías y los últimos.
 - Evento: «Empezar un evento» (dónde llegan las fotos, con qué estilo, qué pasa con cada una). Abierto uno, cambia el estilo.
 - En directo: `now_view.NowPage`.
-- Revisar, Pantalla del evento, Invitados y Cámara conectada: se ven con candado hasta que existan.
+- Revisar: `review_view.ReviewPage`. Cerrar el evento: `close_view.ClosePage`, fuera de la navegación.
+- Pantalla del evento, Invitados y Cámara conectada: se ven con candado hasta que existan.
 
 El motor avisa desde sus hilos (`on_change`); `_Bridge` lo pasa al hilo de la ventana, un aviso a la vez.
 """
@@ -15,10 +16,10 @@ from __future__ import annotations
 import os
 import time
 
-from PySide6.QtCore import QObject, Qt, QTimer, Signal
+from PySide6.QtCore import QObject, Qt, QThread, QTimer, Signal
 from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QDialog, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit,
-                               QMessageBox, QPushButton, QVBoxLayout, QWidget)
+                               QMessageBox, QProgressBar, QPushButton, QVBoxLayout, QWidget)
 
 import icons as I
 import session_presets as SP
@@ -27,10 +28,13 @@ from settings_link import tr
 from workspaces import view_kit as VK
 from workspaces.registry import Workspace
 
+from . import deliver as DL
 from . import events as EV
 from . import session as L
 from . import store as ST
+from .close_view import ClosePage, PlanThread
 from .now_view import NowPage
+from .review_view import ALL, ReviewPage
 from .ui_kit import LIVE, Option, Step, Strip, Switch, Tag, ago, count, gb
 
 APP = "PhootFlow"
@@ -84,6 +88,27 @@ def _dot_icon(name: str) -> QIcon:
     return QIcon(pm)
 
 
+class DeliverThread(QThread):
+    step = Signal(int, int)
+    ended = Signal(dict)
+    failed = Signal(str)
+
+    def __init__(self, session, photos: list, st, parent=None):
+        super().__init__(parent)
+        self.a, self.cancel = (session, photos, st), False
+
+    def run(self):
+        try:
+            self.ended.emit(DL.run(*self.a, lambda k, n: self.step.emit(k, n), lambda: self.cancel))
+        except Exception as e:
+            self.failed.emit(getattr(e, "strerror", "") or f"{type(e).__name__}: {e}")
+
+
+def _left(seconds: float) -> str:
+    m = int(seconds / 60 + 0.5)
+    return tr("menos de 1 min") if m < 1 else tr("{n} min").format(n=m) if m < 60 else tr("{h} h {m} min").format(h=m // 60, m=m % 60)
+
+
 class LiveView(QWidget):
     def __init__(self, cfg_dir: str, host=None, session_kw: dict | None = None):
         super().__init__()
@@ -91,6 +116,10 @@ class LiveView(QWidget):
         self.s: L.LiveSession | None = None
         self.info: dict = {}                                    # {name, preset, values, propose} del evento abierto
         self.folder, self.values, self.preset = "", {}, ""      # lo elegido en «Evento»
+        self.delivery: DeliverThread | None = None
+        self.preparing: PlanThread | None = None                # «Seguir revelando» otro día: primero se repasa la sesión
+        self._accepted: tuple | None = None                     # (fotos, ajustes) del cierre recién aceptado
+        self._said = ""                                         # cómo acabó la entrega
         self.bridge = _Bridge()
         self.bridge.changed.connect(self._changed, Qt.QueuedConnection)
         v = QVBoxLayout(self)
@@ -106,13 +135,26 @@ class LiveView(QWidget):
         self.now.go.connect(self.frame.go)
         self.now.edit.connect(self.open_studio)
         self.frame.add_page("now", tr("En directo"), "eye", self.now)
-        for key, name, icon in (("review", tr("Revisar"), "review"), ("wall", tr("Pantalla del evento"), "monitor"),
+        self.review = ReviewPage()
+        self.review.go.connect(self.frame.go)
+        self.review.edit.connect(self.open_studio)
+        self.review.close_event.connect(self.open_close)
+        self.frame.add_page("review", tr("Revisar"), "review", self.review)
+        self.close_page = ClosePage()
+        self.close_page.go.connect(self.frame.go)
+        self.close_page.stay.connect(self.stay_live)
+        self.close_page.review.connect(self.open_review)
+        self.close_page.accepted.connect(self._closed)
+        self.close_page.warn.connect(lambda t: self._warn(t))
+        self.frame.add_hidden("close", self.close_page)
+        for key, name, icon in (("wall", tr("Pantalla del evento"), "monitor"),
                                 ("guests", tr("Invitados"), "send"),
                                 ("camera", tr("Cámara conectada"), "lock")):
             self.frame.add_locked(key, name, icon)
         it = self.frame.nav.item(self.frame.keys().index("camera"))
         it.setText(tr("Cámara conectada") + "\n" + tr("Próximamente · Sony"))
-        self.frame.set_enabled("now", False)
+        for k in ("now", "review"):
+            self.frame.set_enabled(k, False)
         self.frame.pageChanged.connect(self._page)
         self.frame.go("panel")
         self._fill_event()
@@ -131,15 +173,50 @@ class LiveView(QWidget):
         self.c_now.add(self.now_text)
         row = QHBoxLayout()
         self.b_open = VK.button(tr("Ver en directo"), "ghost", "eye")
-        self.b_open.clicked.connect(lambda: self.frame.go("now"))
+        self.b_open.clicked.connect(self.stay_live)
+        self.b_close = VK.button(tr("Cerrar el evento…"), "ghost", "check", tr("Enseña lo que cambiaría. Nada pasa hasta aceptarlo"))
+        self.b_close.clicked.connect(self.open_close)
         self.b_stop = VK.button(tr("Dejar de recibir"), "ghost", "stop",
                                 tr("Cierra el directo sin entregar nada. Se puede seguir cuando quieras donde estaba"))
         self.b_stop.clicked.connect(self.stop_event)
-        for b in (self.b_open, self.b_stop):
+        for b in (self.b_open, self.b_close, self.b_stop):
             b.setMinimumHeight(44)
             row.addWidget(b)
         row.addStretch(1)
         self.c_now.add(row)
+        self.c_late = page.card(tr("Después de cerrar"))
+        self.late_text = VK.note("", "warn")
+        self.c_late.add(self.late_text)
+        row = QHBoxLayout()
+        for text, fn in ((tr("Añadir al evento"), lambda: self._late(True)), (tr("Dejar fuera"), lambda: self._late(False))):
+            b = VK.button(text, "ghost")
+            b.setMinimumHeight(44)
+            b.clicked.connect(fn)
+            row.addWidget(b)
+        row.addStretch(1)
+        self.c_late.add(row)
+        self.c_out = page.card(tr("Entrega"))
+        self.out_name = QLabel("")
+        self.out_name.setObjectName("h1")
+        self.out_text = VK.note("", "muted")
+        self.out_bar = QProgressBar()
+        self.c_out.add(self.out_name)
+        self.c_out.add(self.out_text)
+        self.c_out.add(self.out_bar)
+        row = QHBoxLayout()
+        self.b_halt = VK.button(tr("Parar"), "ghost", "pause", tr("Termina las que tiene a medias. Se puede seguir otro día"))
+        self.b_halt.clicked.connect(self.halt_delivery)
+        self.b_go_on = VK.button(tr("Seguir revelando"), "ghost", "play")
+        self.b_go_on.clicked.connect(self.resume_delivery)
+        self.b_folder = VK.button(tr("Abrir la carpeta"), "ghost", "folder")
+        self.b_folder.clicked.connect(lambda: self._show_folder(os.path.join(self.s.out, "Entrega")))
+        self.b_events = VK.button(tr("Abrir en Events"), "ghost", "events", tr("Para el ZIP de originales, la nube y lo demás"))
+        self.b_events.clicked.connect(self.open_events)
+        for b in (self.b_halt, self.b_go_on, self.b_folder, self.b_events):
+            b.setMinimumHeight(44)
+            row.addWidget(b)
+        row.addStretch(1)
+        self.c_out.add(row)
         self.c_last = page.card(tr("Últimos eventos"))
         self.last_box = QVBoxLayout()
         self.last_box.setSpacing(6)
@@ -148,19 +225,59 @@ class LiveView(QWidget):
 
     def _refresh_panel(self) -> None:
         on = self.s is not None
-        self.c_now.setVisible(on)
+        for c in (self.c_now, self.c_late, self.c_out):
+            c.setVisible(on)
         if on:
             st = self.s.status()
+            changed = DL.changed_since(self.s) if st["closed"] else 0
+            self.b_open.setText(tr("Seguir en directo") if st["closed"] else tr("Ver en directo"))
+            self.b_close.setText(tr("Volver a cerrar…") if st["closed"] else tr("Cerrar el evento…"))
+            self.b_close.setVisible(not st["closed"] or bool(changed))
+            self.b_close.setEnabled(not self._delivering())
+            self._refresh_out(st, changed)
             self.now_name.setText(self.info["name"])
             bits = [count(st["photos"], "foto recibida", "fotos recibidas"), tr("{n} por revisar").format(n=st["to_review"]),
                     count(st["favourites"], "favorita", "favoritas")]
-            self.now_text.setText((tr("En pausa") if st["paused"] else tr("Recibiendo fotos")) + " · " + " · ".join(bits))
+            doing = (tr("Cerrado; se sigue mirando la carpeta") if st["watching"] else tr("Cerrado")) if st["closed"] else (
+                tr("En pausa") if st["paused"] else tr("La carpeta no responde") if st["folder_lost"] else
+                tr("Parado: queda poco disco") if st["hold"] else tr("Recibiendo fotos"))
+            self.now_text.setText(doing + " · " + " · ".join(bits))
         VK.clear_layout(self.last_box)
         rows = [e for e in EV.recent(self.cfg) if not on or not EV._same(e["folder"], self.s.folder)][:8]
         if not rows:
             self.last_box.addWidget(VK.note(tr("Aquí saldrán tus eventos.") if not on else tr("No hay más eventos."), "empty"))
         for e in rows:
             self.last_box.addLayout(self._recent_row(e))
+
+    def _refresh_out(self, st: dict, changed: int) -> None:
+        """Las tarjetas de después de cerrar: tardías y entrega."""
+        n = st["late"]
+        self.c_late.setVisible(bool(n))
+        self.late_text.setText(tr("Llegó 1 foto después de cerrar. No se revela ni se entrega sola.") if n == 1 else
+                               tr("Llegaron {n} fotos después de cerrar. No se revelan ni se entregan solas.").format(n=n))
+        busy, state = self._delivering(), DL.state(self.s)
+        self.c_out.setVisible(bool(state) or busy)
+        if not state and not busy:
+            return
+        left = DL.left(self.s)
+        self.out_bar.setVisible(busy)
+        self.b_halt.setVisible(busy and self.delivery is not None)
+        self.b_halt.setEnabled(busy and not (self.delivery and self.delivery.cancel))
+        self.b_go_on.setVisible(not busy and state == DL.PENDING and not changed)
+        self.b_folder.setVisible(os.path.isdir(os.path.join(self.s.out, "Entrega")))
+        self.b_events.setVisible(not busy)
+        if busy:
+            return
+        self.out_name.setText(tr("Entrega lista") if state == DL.DONE else
+                              tr("Falta 1 foto por revelar a tamaño completo") if left == 1 else
+                              tr("Faltan {n} fotos por revelar a tamaño completo").format(n=left))
+        text = self._said or (tr("Está en «{d}».").format(d=os.path.join(self.s.out, "Entrega")) if state == DL.DONE else
+                              tr("Lo ya hecho no se repite."))
+        if changed:
+            text += " " + (tr("Has cambiado o añadido 1 foto después de cerrar") if changed == 1 else
+                           tr("Has cambiado o añadido {n} fotos después de cerrar").format(n=changed)) + ": " + tr(
+                "no cuenta hasta volver a cerrar.")
+        self.out_text.setText(text)
 
     def _recent_row(self, e: dict) -> QHBoxLayout:
         h = QHBoxLayout()
@@ -314,7 +431,7 @@ class LiveView(QWidget):
                                else tr("Tres cosas y a trabajar. Todo se puede cambiar durante el evento."))
         self.b_start.setText(tr("Volver al directo") if on else tr("Empezar a recibir fotos"))
         self.b_start.setEnabled(on or bool(self.folder))
-        self.b_card.setVisible(on)
+        self.b_card.setVisible(on and not self.s.closed())
         self.path.setText(self.folder)
         self.path.setToolTip(self.folder)
         self.path.setCursorPosition(len(self.folder))              # lo que distingue una carpeta es el final
@@ -391,12 +508,14 @@ class LiveView(QWidget):
         """El panel de Events, con los valores de aquí: no toca lo que haya abierto en Events."""
         import session_setup_ui as SSUI
         out = os.path.join(self.folder, "Editadas") if self.folder else ""
-        dlg = SSUI.SessionSetupDialog(_SetupHost(self, self.folder, out, dict(EV.base_values(), **self.values), self.preset), self.cfg)
+        host = _SetupHost(self, self.folder, out, dict(EV.base_values(), **self.values), self.preset)
+        dlg = SSUI.SessionSetupDialog(host, self.cfg)
         for b in dlg.findChildren(QPushButton):                 # abre los ajustes de Events: aquí no pinta nada
             if QPushButton.text(b).strip() == "Más ajustes":     # alguna tarjeta tapa `text` con su etiqueta
                 b.hide()
         if self._exec(dlg) == QDialog.Accepted:
             self.set_style(dlg.preset_name or tr("Elegido a mano"), dlg.values())
+        host.deleteLater()                                      # con su diálogo
 
     def _propose_changed(self, on: bool) -> None:
         if self.s is not None:
@@ -463,13 +582,16 @@ class LiveView(QWidget):
         self.sw_propose.blockSignals(False)
         self._save_info()
         self.title.setText(self.info["name"])
-        self.now.bind(s)
-        self.frame.set_enabled("now", True)
+        self._accepted, self._said = None, ""
+        for page in (self.now, self.review, self.close_page):
+            page.bind(s)
+        for k in ("now", "review"):
+            self.frame.set_enabled(k, True)
         self.frame.nav.item(self.frame.keys().index("now")).setIcon(_dot_icon("eye"))
         self._fill_event()
         self._refresh_panel()
         s.start()
-        self.frame.go("now")
+        self.frame.go("panel" if s.closed() else "now")
         return True
 
     def _save_info(self) -> None:
@@ -487,17 +609,26 @@ class LiveView(QWidget):
         """Deja de recibir y guarda. No entrega nada (eso es cerrar el evento)."""
         if self.s is None:
             return
-        s, self.s = self.s, None
-        s.on_change = None
-        self.now.bind(None)
-        QApplication.setOverrideCursor(Qt.WaitCursor)           # termina la foto que tenga a medias
+        self.s.on_change = None
+        QApplication.setOverrideCursor(Qt.WaitCursor)           # termina las fotos que tenga a medias
         try:
+            for job in (self.preparing, self.delivery):
+                if job is not None:
+                    job.cancel = True
+                    job.wait()
+            self.preparing = self.delivery = None
+            for page in (self.now, self.review, self.close_page):
+                page.bind(None)
+            s, self.s = self.s, None
             s.close()
         finally:
             QApplication.restoreOverrideCursor()
         self.title.setText("")
         self.frame.nav.item(self.frame.keys().index("now")).setIcon(I.icon("eye", 18))
-        self.frame.set_enabled("now", False)
+        for k in ("now", "review"):
+            self.frame.set_enabled(k, False)
+        if self.frame.current() == "close":
+            self.frame.go("panel")
         self._fill_event()
         self._refresh_panel()
 
@@ -506,18 +637,150 @@ class LiveView(QWidget):
         self.bridge.taken()
         if self.s is None:
             return
-        if self.frame.current() == "now" and self.isVisible():
-            self.now.refresh()
-        elif self.frame.current() == "panel":
+        page = self.frame.current()
+        if page == "panel":
             self._refresh_panel()
+        elif page == "close":
+            self.close_page.tick()
+        elif self.isVisible() and page in ("now", "review"):
+            self.frame.page(page).refresh()
 
     def _page(self, key: str) -> None:
         if key == "panel":
             self._refresh_panel()
         elif key == "event":
             self._fill_event()
-        elif key == "now":
-            QTimer.singleShot(0, self, self.now.refresh)
+        elif key in ("now", "review"):
+            QTimer.singleShot(0, self, self.frame.page(key).refresh)
+
+    # ------------------------------------------------------------------ revisar y cerrar
+    def open_review(self, which: str = ALL) -> None:
+        self.review.set_filter(which)
+        self.frame.go("review")
+
+    def open_close(self) -> None:
+        if self.s is None:
+            return
+        if self._delivering():
+            return self._warn(tr("Se está revelando la entrega. Espera a que acabe o párala, y vuelve a cerrar."))
+        self.frame.go("close")
+        self.close_page.enter()
+
+    def stay_live(self) -> None:
+        """«Seguir en directo»: si ya se había cerrado, lo que llegue vuelve a entrar como siempre."""
+        if self.s.closed():
+            if not self._ask(tr("¿Seguir en directo?"), tr("Lo que llegue vuelve a entrar en el evento. Para entregarlo, se cierra "
+                                                          "otra vez; lo ya entregado se queda como está.")):
+                return
+            self.s.reopen()
+        self.frame.go("now")
+
+    def _closed(self, plan) -> None:
+        """Aceptado: a revelar la entrega a tamaño completo, sin parar lo demás."""
+        self._accepted = plan.photos, plan.st
+        self.s.resume()                                         # la pausa era del directo, no de lo que llegue después
+        self.frame.go("panel")
+        try:
+            DL.start(self.s)
+        except OSError as e:
+            return self._warn(tr("El evento está cerrado, pero la entrega no ha empezado: {e}").format(e=e.strerror or e))
+        self._deliver(*self._accepted)
+
+    def _delivering(self) -> bool:
+        return self.delivery is not None or self.preparing is not None
+
+    def _deliver(self, photos: list, st) -> None:
+        import engine as E
+        E.prepare_detectors(st.workers)                         # en el hilo principal
+        self._said, self._began = "", None
+        job = self.delivery = DeliverThread(self.s, photos, st, self)
+        job.step.connect(self._delivered_some)
+        job.ended.connect(self._delivery_ended)
+        job.failed.connect(lambda why: self._delivery_ended({"why": why}))
+        self.out_name.setText(tr("Revelando a tamaño completo…"))
+        self.out_text.setText("")
+        self.out_bar.setRange(0, 0)
+        job.start()
+        self._refresh_panel()
+
+    def _delivered_some(self, k: int, n: int) -> None:
+        if self._began is None:
+            self._began = time.monotonic(), k
+        t0, k0 = self._began
+        self.out_bar.setRange(0, max(1, n))
+        self.out_bar.setValue(k)
+        self.out_name.setText(tr("Revelando a tamaño completo: {k} de {n}").format(k=k, n=n))
+        eta = ""
+        if k - k0 >= 2 and k < n:                               # con una sola no se sabe
+            left = (time.monotonic() - t0) / (k - k0) * (n - k)
+            eta = (tr("Queda menos de 1 min.") if left < 30 else tr("Quedan unos {t}.").format(t=_left(left))) + " "
+        self.out_text.setText(tr("Parando: termina las que tiene a medias…") if self.delivery and self.delivery.cancel else
+                              eta + tr("Puedes seguir con otra cosa."))
+
+    def _delivery_ended(self, r: dict) -> None:
+        job, self.delivery = self.delivery, None
+        if job is not None:
+            job.wait()
+        if self.s is None:
+            return
+        if r.get("why"):
+            self._said = tr("Se ha parado: {why}. Lo ya hecho no se repite.").format(why=r["why"])
+        elif r["stopped"] == "disk":
+            self._said = tr("Queda poco disco. Libera sitio y sigue: lo ya hecho no se repite.")
+        elif r["errors"]:
+            names = list(r["errors"])
+            self._said = tr("No se han podido revelar: {f}. Los originales no se tocan.").format(
+                f=", ".join(names[:4]) + (tr(" y {n} más").format(n=len(names) - 4) if len(names) > 4 else ""))
+        self._refresh_panel()
+
+    def halt_delivery(self) -> None:
+        if self.delivery is not None:
+            self.delivery.cancel = True
+            self.out_text.setText(tr("Parando: termina las que tiene a medias…"))
+            self.b_halt.setEnabled(False)
+
+    def resume_delivery(self) -> None:
+        """Seguir donde se quedó. Otro día no hay nada en memoria: se repasa la sesión, sin decidir nada."""
+        if self.s is None or self._delivering():
+            return
+        if self._accepted and not DL.changed_since(self.s):
+            return self._deliver(*self._accepted)
+        job = self.preparing = PlanThread(self.s, self)
+        job.ready.connect(self._ready_again)
+        job.failed.connect(lambda why: setattr(self, "_said", tr("No se ha podido seguir: {why}").format(why=why)))
+        job.finished.connect(self._prepared)
+        self.out_name.setText(tr("Preparando la entrega…"))
+        self.out_text.setText("")
+        self.out_bar.setRange(0, 0)
+        job.start()
+        self._refresh_panel()
+
+    def _ready_again(self, plan) -> None:
+        self._accepted = plan.photos, plan.st
+
+    def _prepared(self) -> None:
+        job, self.preparing = self.preparing, None
+        if self.s is not None and job is not None and not job.cancel and self._accepted:
+            self._deliver(*self._accepted)
+        else:
+            self._refresh_panel()
+
+    def _late(self, add: bool) -> None:
+        try:
+            self.s.add_late() if add else self.s.leave_out()
+        except OSError as e:
+            self._warn(tr("No se ha podido guardar: {e}").format(e=e.strerror or e))
+        self._refresh_panel()
+
+    def _show_folder(self, path: str) -> None:
+        os.startfile(path if os.path.isdir(path) else self.s.folder)
+
+    def open_events(self) -> None:
+        if self.host is None or not hasattr(self.host, "open_session_file"):
+            return self._warn(tr("Desde aquí no se puede abrir Events."))
+        folder = self.s.folder
+        self.stop_event()                                       # Events y el directo no escriben a la vez en la misma sesión
+        self.host.open_session_file(folder)
 
     def open_studio(self, path: str) -> None:
         """Retocar en Studio con ida y vuelta: al guardar, el directo la vuelve a revelar con el retoque."""
