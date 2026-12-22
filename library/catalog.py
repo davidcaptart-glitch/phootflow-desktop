@@ -1056,6 +1056,10 @@ class Catalog:
             return {"blocked": True, "reasons": ["No está en el catálogo."]}
         if self.schema.is_sensitive_asset(a["type"]):
             reasons.append("Es un documento sensible.")
+        from library import models3d as M3          # un modelo 3D sin licencia conocida no sale del equipo (D-244)
+        why = M3.share_block(a["meta"])
+        if why:
+            reasons.append(why)
         for rel in self.depicts_all(a["ref"]):
             e = self.entity(rel["object"])
             if not e or not e.get("sensitive"):
