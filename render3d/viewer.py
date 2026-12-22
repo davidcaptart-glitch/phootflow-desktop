@@ -15,6 +15,8 @@ historial. El asa, las medidas y el cubo de orientación se pintan encima (`rend
 """
 from __future__ import annotations
 
+import math
+
 import numpy as np
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QImage, QPainter
@@ -25,6 +27,8 @@ from render3d import gizmo as GZ
 from render3d import gl as RG
 from render3d import overlay as OV
 from render3d import scene as SC
+from render3d import shots as SH
+from render3d.camera import Camera
 from render3d.pbr import SceneRenderer, grid_step
 from render3d.pick import pick_scene
 from render3d.views import VIEWS, ViewLayout
@@ -61,6 +65,8 @@ class SceneViewer(QOpenGLWidget):
         self.tool = "select"                          # select | move | rotate | scale | measure
         self.magnet, self.step, self.local = True, 0.0, False      # step 0 = el de la cuadrícula
         self.cube = True
+        self.shot: dict | None = None                 # la toma que se encuadra (`render3d.shots`), en la vista 3D
+        self.thirds = True
         self.points: list[np.ndarray] = []            # lo que se mide
         self._drag: GZ.Drag | None = None             # el arrastre en curso o el último, para escribir la medida
         self._live = False
@@ -211,8 +217,45 @@ class SceneViewer(QOpenGLWidget):
     def fit(self, only: int | None = None) -> None:
         """Encuadra todas las vistas o una. Antes de enseñarse no hay tamaño: se hace al primer dibujo."""
         self._fit = not self.isVisible()
-        self.layout3d.fit(self.bbox(), self.width(), self.height(), only)
+        self._fit_views(only)
         self.update()
+
+    def _fit_views(self, only: int | None = None) -> None:
+        self.layout3d.fit(self.bbox(), self.width(), self.height(), only)
+        m = self.layout3d.main
+        if self.shot and only in (None, m):           # que quepa en el marco, no en toda la vista
+            cam, (w, h) = self.layout3d.cams[m], self._rect(m)[2:]
+            fw, fh = SH.frame_rect(w, h, self.shot["size"])[2:]
+            cam.fov = SH.fov(self.shot["focal"], self.shot["size"])
+            cam.fit(self.bbox(), fw / fh)
+
+    def _rect(self, i: int) -> tuple:
+        """El hueco de una vista; si ahora no se ve, el lienzo entero."""
+        return self.layout3d.rects(self.width(), self.height()).get(i, (0, 0, self.width(), self.height()))
+
+    # --- encuadrar una toma
+    def set_shot(self, shot: dict | None) -> None:
+        """Mira por la cámara de una toma, con su marco; None = vuelve a la vista libre."""
+        self.shot = shot
+        cam = self.layout3d.cams[self.layout3d.main]
+        if shot:
+            cam.restore(shot["view"])
+            self._fit = False
+        elif not cam.ortho:
+            half = cam.half                           # lo que se mira no salta
+            cam.fov = Camera().fov
+            cam.dist = half / math.tan(math.radians(cam.fov) / 2)
+        self.update()
+
+    def _frame(self) -> None:
+        cam = self.layout3d.cams[self.layout3d.main]
+        if self.shot and not cam.ortho:
+            cam.fov = SH.view_fov(self.shot, *self._rect(self.layout3d.main)[2:])
+
+    def shot_view(self) -> dict:
+        """La cámara de ahora como `view` de la toma: el módulo la guarda cuando llega `cameraChanged`."""
+        s = self.layout3d.cams[self.layout3d.main].state()
+        return {**s, "fov": SH.fov(self.shot["focal"], self.shot["size"])} if self.shot and not s["ortho"] else s
 
     def set_mode(self, mode: str) -> None:
         """«single» (Solo 3D) o «quad» (Cuatro vistas)."""
@@ -313,7 +356,8 @@ class SceneViewer(QOpenGLWidget):
             return
         if self._fit:
             self._fit = False
-            self.layout3d.fit(self.bbox(), self.width(), self.height())
+            self._fit_views()
+        self._frame()
         self._sync()
         k = self.devicePixelRatioF()
         w, h = round(self.width() * k), round(self.height() * k)

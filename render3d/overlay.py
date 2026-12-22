@@ -3,10 +3,11 @@ from __future__ import annotations
 
 import numpy as np
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QColor, QFont, QPainter, QPen, QPolygonF, QTransform
+from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen, QPolygonF, QTransform
 
 import theme as T
 from render3d import gizmo as GZ
+from render3d import shots as SH
 
 COLORS = {"x": QColor("#E5484D"), "y": QColor("#52B65B"), "z": QColor("#4C86EE")}       # los de los ejes del suelo
 CUBE = 38.0                                  # medio lado del cubo, en px
@@ -127,6 +128,22 @@ def _guides(p: QPainter, d: GZ.Drag, cam, w: int, h: int) -> None:
                     p.drawLine(QPointF(*map(float, q[0])), QPointF(*map(float, q[1])))
 
 
+def _frame(p: QPainter, size, w: int, h: int, thirds: bool) -> None:
+    """El encuadre de la toma: lo de fuera, atenuado."""
+    r = QRectF(*SH.frame_rect(w, h, size))
+    out = QPainterPath()
+    out.addRect(QRectF(0, 0, w, h))
+    out.addRect(r)
+    p.fillPath(out, QColor(0, 0, 0, 120))
+    if thirds:
+        p.setPen(QPen(QColor(255, 255, 255, 70), 1))
+        for a, b, c, d in SH.thirds(r.x(), r.y(), r.width(), r.height()):
+            p.drawLine(QPointF(a, b), QPointF(c, d))
+    p.setPen(QPen(QColor(255, 255, 255, 200), 1))
+    p.setBrush(Qt.NoBrush)
+    p.drawRect(r)
+
+
 def paint(p: QPainter, v) -> None:
     """Todo lo de encima, vista por vista (`v` = el `SceneViewer`)."""
     p.setRenderHint(QPainter.Antialiasing)
@@ -138,6 +155,8 @@ def paint(p: QPainter, v) -> None:
         p.save()
         p.setClipRect(x, y, w, h)
         p.translate(x, y)
+        if v.shot and i == v.layout3d.main and not cam.ortho:
+            _frame(p, v.shot["size"], w, h, v.thirds)
         d, mine = v._drag, v._press and v._press.get("pane") == i
         if v._live and d.guides:
             _guides(p, d, cam, w, h)

@@ -26,6 +26,7 @@ import numpy as np
 
 import flow_store as FS
 from render3d import scene as SC
+from render3d import shots as SH
 from workspaces.project_store import ProjectStore
 
 EXT = ".pfscene"
@@ -211,7 +212,7 @@ def normalize(d: dict) -> dict:
     d["cameras"] = _unique([SC.camera(**c) for c in _dicts(d.get("cameras"))])
     d["env"] = SC.environment(d.get("env"))
     d["models"] = _table(d.get("models"))
-    d["shots"] = _unique(_dicts(d.get("shots")))
+    d["shots"] = _unique([SH.clean(s) for s in _dicts(d.get("shots"))])
     return d
 
 

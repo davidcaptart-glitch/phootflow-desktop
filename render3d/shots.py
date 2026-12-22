@@ -1,0 +1,148 @@
+"""Tomas: la cámara con su objetivo, su encuadre y su tamaño de salida, guardadas en `doc["shots"]` (sin Qt).
+
+Como una cámara de fotograma completo: 36 mm en el lado largo. `focal` en mm, `fstop` = diafragma (0 = todo enfocado),
+`focus` = el punto enfocado en mm de la escena, o None = lo que mira la cámara. La vista (`view`) es la de
+`views.ViewCamera.state`, así que girar y desplazar funciona igual que en el visor.
+"""
+from __future__ import annotations
+
+import copy
+import math
+
+import numpy as np
+
+from render3d import scene as SC
+from render3d.views import ViewCamera
+
+SENSOR = 36.0
+COC = 0.03                                   # mm: lo que se puede desenfocar un punto sin que se note
+FOCALS = (24, 35, 50, 85, 105, 135, 200)
+FSTOPS = (0, 1.4, 2, 2.8, 4, 5.6, 8, 11, 16)
+RATIOS = {"4:5": (4, 5), "1:1": (1, 1), "3:4": (3, 4), "2:3": (2, 3), "9:16": (9, 16), "4:3": (4, 3), "3:2": (3, 2), "16:9": (16, 9)}
+MIN_PX, MAX_PX = 16, 8192
+SHOT = {"name": "Toma", "view": {}, "focal": 85.0, "fstop": 0.0, "focus": None, "size": [3000, 3750], "exposure": None}
+
+
+def _num(v, lo, hi, default):
+    return min(hi, max(lo, float(v))) if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) else default
+
+
+def clean(s: dict) -> dict:
+    """Completa y dentro de sus límites; lo que no conoce se conserva. `exposure` None = la que mida sola."""
+    s = {**copy.deepcopy(SHOT), "id": SC.new_id(), **(s if isinstance(s, dict) else {})}
+    s["name"] = str(s["name"] or "Toma")[:120]
+    s["focal"], s["fstop"] = _num(s["focal"], 8, 1200, 85.0), _num(s["fstop"], 0, 64, 0.0)
+    f, z = s["focus"], s["size"]
+    s["focus"] = [float(v) for v in f] if isinstance(f, (list, tuple)) and len(f) == 3 and all(_num(v, -1e9, 1e9, None) is not None for v in f) else None
+    z = z if isinstance(z, (list, tuple)) and len(z) == 2 else SHOT["size"]
+    s["size"] = [int(_num(v, MIN_PX, MAX_PX, d)) for v, d in zip(z, SHOT["size"])]
+    s["exposure"] = None if s["exposure"] is None else _num(s["exposure"], -10, 10, None)
+    s["view"] = s["view"] if isinstance(s["view"], dict) else {}
+    return s
+
+
+def fov(focal: float, size) -> float:
+    """El ángulo vertical de ese objetivo con esa proporción, en grados."""
+    w, h = size
+    return math.degrees(2 * math.atan(SENSOR * min(1.0, h / w) / 2 / focal))
+
+
+def new(sc: dict, name: str = "", size=None, focal: float = 85.0, view: dict | None = None, hidden=()) -> dict:
+    """Una toma que encuadra toda la escena (sin el fondo), o desde la vista dada."""
+    s = clean({"name": name or "Toma", "focal": focal, "size": size or SHOT["size"]})
+    c = ViewCamera()
+    c.restore(view)
+    if not view:
+        c.pitch = 10.0
+    c.fov, c.ortho, c.view = fov(s["focal"], s["size"]), False, "persp"
+    box = SC.bbox(sc, {n["id"] for n in SC.visible_nodes(sc, set(hidden)) if n.get("role") != "backdrop"})
+    if not view and box is not None:
+        c.fit(box, s["size"][0] / s["size"][1])
+    s["view"] = c.state()
+    return s
+
+
+def add(doc: dict, shot: dict) -> str:
+    names, base, n = {x.get("name") for x in doc["shots"]}, shot["name"], 2
+    while shot["name"] in names:
+        shot["name"] = f"{base} {n}"
+        n += 1
+    doc["shots"].append(shot)
+    return shot["id"]
+
+
+def get(doc: dict, sid: str) -> dict | None:
+    return next((s for s in doc["shots"] if s["id"] == sid), None)
+
+
+def camera(s: dict) -> ViewCamera:
+    """La cámara de la toma, con el ángulo de su objetivo."""
+    c = ViewCamera()
+    c.restore(s["view"])
+    if not c.ortho:
+        c.fov = fov(s["focal"], s["size"])
+    return c
+
+
+def set_focal(s: dict, focal: float, keep: bool = True) -> None:
+    """Cambia de objetivo. Con `keep`, la cámara se acerca o se aleja y lo que se mira queda del mismo tamaño."""
+    c, s["focal"] = camera(s), _num(focal, 8, 1200, s["focal"])
+    half = c.half
+    c.fov = fov(s["focal"], s["size"])
+    if keep:
+        c.dist = half / math.tan(math.radians(c.fov) / 2)
+    s["view"] = c.state()
+
+
+def set_size(s: dict, w: int, h: int) -> None:
+    """Cambia la proporción sin dejar fuera lo que se veía en el centro: se conserva el lado que se queda corto."""
+    c, (w0, h0) = camera(s), s["size"]
+    half = c.half
+    s["size"] = clean({"size": [w, h]})["size"]
+    a0, a = w0 / h0, s["size"][0] / s["size"][1]
+    c.fov = fov(s["focal"], s["size"]) if not c.ortho else c.fov
+    c.dist = half * max(1.0, a0 / a) / math.tan(math.radians(c.fov) / 2)
+    s["view"] = c.state()
+
+
+def ratio_size(ratio: str, long: int = 3750) -> list[int]:
+    a, b = RATIOS[ratio]
+    k = long / max(a, b)
+    return [round(a * k), round(b * k)]
+
+
+# ------------------------------------------------------------------ enfoque
+def lens(s: dict) -> tuple[float, float]:
+    """(radio de la abertura, distancia enfocada) en mm. Radio 0 = todo enfocado."""
+    c = camera(s)
+    d = c.dist if s["focus"] is None else float((c.eye() - np.array(s["focus"])) @ c.axes()[2])
+    d = max(d, s["focal"] * 1.05, c.dist * 1e-3)
+    return (s["focal"] / (2 * s["fstop"]) if s["fstop"] > 0 and not c.ortho else 0.0), d
+
+
+def depth_of_field(s: dict) -> tuple[float, float] | None:
+    """(desde, hasta) en mm desde la cámara: lo que sale nítido. None = todo; el segundo puede ser infinito."""
+    r, d = lens(s)
+    if r <= 0:
+        return None
+    f = s["focal"]
+    hyper = f * f / (s["fstop"] * COC) + f
+    return hyper * d / (hyper + d - f), hyper * d / (hyper - d + f) if d < hyper else math.inf
+
+
+# ------------------------------------------------------------------ el marco en el visor
+def frame_rect(w: int, h: int, size, margin: float = 0.06) -> tuple[float, float, float, float]:
+    """(x, y, ancho, alto) en px del encuadre dentro de una vista de w×h."""
+    a = size[0] / size[1]
+    fh = min(h * (1 - margin * 2), w * (1 - margin * 2) / a)
+    return (w - fh * a) / 2, (h - fh) / 2, fh * a, fh
+
+
+def view_fov(s: dict, w: int, h: int) -> float:
+    """El ángulo que necesita la vista entera para que en el marco se vea justo la toma."""
+    k = h / frame_rect(w, h, s["size"])[3]
+    return min(150.0, math.degrees(2 * math.atan(math.tan(math.radians(fov(s["focal"], s["size"])) / 2) * k)))
+
+
+def thirds(x: float, y: float, w: float, h: float) -> list[tuple[float, float, float, float]]:
+    return [(x + w * k / 3, y, x + w * k / 3, y + h) for k in (1, 2)] + [(x, y + h * k / 3, x + w, y + h * k / 3) for k in (1, 2)]
