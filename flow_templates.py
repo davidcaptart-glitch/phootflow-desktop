@@ -7,6 +7,7 @@ llevan `{{Campo}}` están pensadas para «Combinar datos» (credenciales, diplom
 from __future__ import annotations
 
 import flow_model as FM
+import graphics_engine as G
 import flow_story as ST
 import flow_text as FT
 
@@ -30,8 +31,20 @@ def _text(doc, i, text, style, fx, fy, fw, fh=None, **over):
     for k, v in over.items():
         FT.set_text_prop(doc, el, k, v)
     FT.apply_styles(doc)
+    el["h"] = G.text_height(el)                 # el alto del texto de verdad: sin restos de antes de su tamaño
     if h is not None:
         el["h"] = max(h, el["h"])
+    return el
+
+
+def _to_bleed(doc, el):
+    """La forma que llega a un borde de corte entra en el sangrado (sin filo blanco al cortar)."""
+    b = float(doc["layout"].get("bleed", 0.0))
+    w, h = doc["w"], doc["h"]
+    x0, y0, x1, y1 = el["x"], el["y"], el["x"] + el["w"], el["y"] + el["h"]
+    x0, y0 = (-b if abs(x0) < 0.5 else x0), (-b if abs(y0) < 0.5 else y0)
+    x1, y1 = (w + b if abs(x1 - w) < 0.5 else x1), (h + b if abs(y1 - h) < 0.5 else y1)
+    el.update(x=x0, y=y0, w=x1 - x0, h=y1 - y0)
     return el
 
 
@@ -155,6 +168,7 @@ def moodboard(name="Moodboard"):
 def badges(name="Credenciales (combinar datos)"):
     """2 × 4 credenciales en A4: el diseño de una va en la primera celda; «Combinar datos» con 2 × 4 las repite."""
     d = _new(name, "Dossier A4", columns=1)
+    d["layout"]["bleed"] = round(G.mm_to_px(3.0), 2)           # la hoja se corta: el sangrado de siempre
     x, y, w, h = ST.area(d, 0)
     cw, ch = w / 2, h / 4
     g = ST.gap(d) / 2
@@ -172,7 +186,7 @@ def badges(name="Credenciales (combinar datos)"):
 def diploma(name="Diploma (combinar datos)"):
     d = _new(name, "Catálogo A4 horizontal", columns=1)
     _rect(d, 0, .04, .06, .92, .88, fill="#00000000", stroke="#C9A227", stroke_w=6)
-    _text(d, 0, "Diploma", "titulo", .1, .16, .8, align="center", color="#C9A227")
+    _text(d, 0, "Diploma", "titulo", .1, .16, .8, align="center", color="#8F7316")   # oro que se lee en blanco
     _text(d, 0, "Se concede a", "cuerpo", .1, .34, .8, align="center")
     _text(d, 0, "{{Nombre}}", "titulo", .1, .42, .8, align="center")
     _text(d, 0, "por {{Motivo}}", "subtitulo", .1, .58, .8, align="center")
@@ -212,8 +226,10 @@ def _print_doc(name, product, view_m=None):
 def event_poster(name="Cartel de evento 50×70"):
     d = _print_doc(name, "Póster 50×70", view_m=1.5)
     _bleed_frame(d, 0)
-    _rect(d, 0, 0, .62, 1, .38, fill="#101018", opacity=0.85, name="Banda")
-    _text(d, 0, "NOMBRE DEL EVENTO", "titulo", .07, .66, .86, align="center", size=d["w"] * .085)
+    band = _rect(d, 0, 0, .62, 1, .38, fill="#101018", opacity=0.85, name="Banda")
+    _to_bleed(d, band)
+    _text(d, 0, "NOMBRE DEL EVENTO", "titulo", .07, .66, .86, align="center", size=d["w"] * .07,
+          color="#FFFFFF")
     _text(d, 0, "Sábado 14 de junio · 21:00", "subtitulo", .07, .8, .86, align="center", size=d["w"] * .045,
           color="#FFFFFF")
     _text(d, 0, "Lugar · entradas en tuweb.com", "cuerpo", .07, .89, .86, align="center", size=d["w"] * .04,
@@ -223,7 +239,7 @@ def event_poster(name="Cartel de evento 50×70"):
 
 def banner(name="Lona 300×100"):
     d = _print_doc(name, "Lona PVC 300×100", view_m=8)
-    _rect(d, 0, 0, 0, 1, 1, fill="#F5F5F0", name="Fondo")
+    _to_bleed(d, _rect(d, 0, 0, 0, 1, 1, fill="#F5F5F0", name="Fondo"))
     _frame(d, 0, .04, .12, .28, .76)
     _text(d, 0, "TU MARCA", "titulo", .36, .14, .6, size=d["h"] * .22)
     _text(d, 0, "Lo que ofreces, en una frase", "subtitulo", .36, .5, .6, size=d["h"] * .1)
@@ -233,13 +249,13 @@ def banner(name="Lona 300×100"):
 
 def rollup(name="Roll-up 85×200"):
     d = _print_doc(name, "Roll-up 85×200", view_m=3)
-    _rect(d, 0, 0, 0, 1, 1, fill="#FFFFFF", name="Fondo")
+    _to_bleed(d, _rect(d, 0, 0, 0, 1, 1, fill="#FFFFFF", name="Fondo"))
     _text(d, 0, "TU MARCA", "titulo", .08, .05, .84, align="center", size=d["w"] * .12)
     _frame(d, 0, .08, .2, .84, .42)
     _text(d, 0, "Tres razones para elegirte", "subtitulo", .08, .66, .84, align="center", size=d["w"] * .06)
     _text(d, 0, "tuweb.com", "cuerpo", .08, .8, .84, align="center", size=d["w"] * .055)
     # la parte de abajo la tapa la base del roll-up: sin nada importante
-    _rect(d, 0, 0, .92, 1, .08, fill="#E8E8EE", name="Zona de la base (no poner nada importante)")
+    _to_bleed(d, _rect(d, 0, 0, .92, 1, .08, fill="#E8E8EE", name="Zona de la base (no poner nada importante)"))
     return d
 
 

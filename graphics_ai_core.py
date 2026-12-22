@@ -615,6 +615,21 @@ def backdrop_issues(d: dict, cache, brand: dict | None = None) -> tuple[list[dic
     return out, seen
 
 
+def overlaps(texts: list, page: int) -> list[dict]:
+    """Avisos de textos que se montan: `texts` = [(elemento, caja x0, y0, x1, y1)] de una página."""
+    out = []
+    for a in range(len(texts)):
+        for c in range(a + 1, len(texts)):
+            (ea, ba), (ec, bc) = texts[a], texts[c]
+            ix = min(ba[2], bc[2]) - max(ba[0], bc[0])
+            iy = min(ba[3], bc[3]) - max(ba[1], bc[1])
+            if ix > 1 and iy > 1 and ix * iy > 0.15 * min((ba[2] - ba[0]) * (ba[3] - ba[1]),
+                                                          (bc[2] - bc[0]) * (bc[3] - bc[1])):
+                out.append(_issue("overlap", "warn", f"«{G.layer_name(ea)[:40]}» y «{G.layer_name(ec)[:40]}» "
+                                  "se montan.", page, ea["id"]))
+    return out
+
+
 def issues(d: dict, cache, brand: dict | None = None, fonts: set | None = None, page: int = -1) -> list[dict]:
     """Texto que no cabe o se sale, solapes de textos, contraste, margen, fuentes que faltan y ppp de las fotos.
     Reutiliza `brand_core.check` (contraste, margen, marca) y `production.preflight` (fuera de página, ppp, fuente
@@ -677,15 +692,7 @@ def issues(d: dict, cache, brand: dict | None = None, fonts: set | None = None, 
                     if cw < e["w"] * 0.9:
                         out.append(_issue("dpi", "warn", f"«{nm}» se ve ampliada ×{e['w'] / max(cw, 1):.1f}: "
                                           "puede verse borrosa.", i, e["id"]))
-        for a in range(len(texts)):
-            for c in range(a + 1, len(texts)):
-                (ea, ba), (ec, bc) = texts[a], texts[c]
-                ix = min(ba[2], bc[2]) - max(ba[0], bc[0])
-                iy = min(ba[3], bc[3]) - max(ba[1], bc[1])
-                if ix > 1 and iy > 1 and ix * iy > 0.15 * min((ba[2] - ba[0]) * (ba[3] - ba[1]),
-                                                              (bc[2] - bc[0]) * (bc[3] - bc[1])):
-                    out.append(_issue("overlap", "warn", f"«{G.layer_name(ea)[:40]}» y «{G.layer_name(ec)[:40]}» "
-                                      "se montan.", i, ea["id"]))
+        out.extend(overlaps(texts, i))
     order = {"error": 0, "warn": 1, "info": 2}
     out = [x for x in out if page < 0 or x["page"] in (None, -1, page)]
     return sorted(out, key=lambda x: (order[x["severity"]], x["page"] if isinstance(x["page"], int) else -1))

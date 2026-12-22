@@ -76,7 +76,10 @@ def handlers(view) -> dict:
     for k, _n in AF.ALIGN:
         h["flow.object.align_" + k] = lambda k=k: v.align(k)
     # sin documento abierto no hacen nada (Ctrl+K o una receta desde el inicio de Flow)
-    return {aid: (fn if aid in _NO_DOC else (lambda fn=fn: fn() if v.doc else None)) for aid, fn in h.items()}
+    out = {aid: (fn if aid in _NO_DOC else (lambda fn=fn: fn() if v.doc else None)) for aid, fn in h.items()}
+    import flow_ai
+    out.update(flow_ai.handlers(v))          # las de la IA, con parámetros: sin documento lo dicen ellas
+    return out
 
 
 class RecipeHistory:

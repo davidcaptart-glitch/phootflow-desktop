@@ -475,7 +475,7 @@ def preflight(doc: dict, profile: dict, cache, target: str = "pdf", fonts: set |
         out.append(_issue(ERROR, "format", f"El fabricante no acepta «{target.upper()}» "
                                            f"(acepta: {', '.join(profile.get('formats', [])).upper()})."))
     # escala
-    if abs(float(sp.get("scale", 1)) - float(profile.get("scale", 1))) > 1e-6:
+    if profile.get("id") != GENERIC_ID and abs(float(sp.get("scale", 1)) - float(profile.get("scale", 1))) > 1e-6:
         out.append(_issue(ERROR, "scale", f"El documento está a escala 1:{sp.get('scale', 1):g} y el fabricante "
                                           f"pide 1:{profile.get('scale', 1):g}."))
     # páginas

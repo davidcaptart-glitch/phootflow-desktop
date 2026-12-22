@@ -105,4 +105,66 @@ ACTIONS = [
        keywords="zoom encajar"),
 ]
 
+# Herramientas para la IA (`flow_ai_core` + `flow_ai.py`): como las de Graphics (D-249, D-250), con parámetros
+# comprobados, ids de elemento estables y medidas en la unidad del documento. Leer = effect none; cambiar = un paso
+# de Ctrl+Z. Fuera: exportar, guardar, compartir y borrar. Las de los elementos son las de Graphics sobre la página
+# del elemento: mismo esquema (se toma del registro de Graphics), y `page` cuando no hay id.
+FLOW_AI = False      # se abren a la IA (ai=True) cuando la sesión de IA las añada a su lista (tests/test_ai_tools_views)
+
+_PAGE = {"type": "int", "min": -1, "max": 9999, "help": "página (0 = la primera); sin ella, la activa"}
+_ID = {"type": "str", "required": True, "max_len": 64, "help": "id del elemento (flow.doc.read con page)"}
+
+
+def _read(aid, name, doc, params=None, result=None):
+    return _a(aid, name, effect="none", palette=False, ai=FLOW_AI, ai_doc=doc, params=params or {},
+              result=result or {}, keywords="ia herramienta leer")
+
+
+def _edit(aid, name, doc, params=None, result=None):
+    return _doc(aid, name, palette=False, ai=FLOW_AI, ai_doc=doc, params=params or {},
+                result=result or {"element": "el elemento tal como queda", "page": "su página"},
+                keywords="ia herramienta")
+
+
+def _from_graphics(tool):
+    """La de Graphics `graphics.<tool>` como `flow.<tool>`: mismo nombre, explicación y esquema."""
+    from actions import graphics as AGR
+    g = next(x for x in AGR.DESIGN if x.id == "graphics." + tool)
+    params = {k: (dict(v, help=v.get("help", "").replace("graphics.doc.read", "flow.doc.read")) if isinstance(v, dict)
+                  else v) for k, v in g.params.items()}
+    if "id" not in params and "ids" not in params and "page" not in params:
+        params["page"] = _PAGE
+    return _edit(tool, g.name, g.ai_doc.replace("graphics.", "flow.") + " En la página del elemento.", params,
+                 g.result)
+
+
+_ELEMENT_TOOLS = ("el.set_box", "el.set_color", "el.set_font", "el.style_text", "el.clear_text_styles",
+                  "el.set_text", "el.set_align", "el.set_opacity", "el.set_rotation", "el.set_order", "el.set_crop",
+                  "el.align", "el.distribute", "el.group", "el.ungroup")
+
+AI_ACTIONS = [
+    _read("doc.read", "Leer el documento", "El documento de Flow abierto: tipo, tamaño y unidad, márgenes, columnas "
+          "y sangrado, maestras, páginas (número, sección, maestra, textos, fotos y marcos vacíos), artículos con "
+          "su estilo y si desbordan, estilos de párrafo y carácter, tablas, índice, marca e imprenta. Con page, "
+          "también los elementos de esa página con id, caja, texto, estilo y foto.", {"page": _PAGE},
+          {"document": "id, name, kind, unit, width, height, layout, masters, pages[…], stories, styles, tables"}),
+    _read("doc.check", "Comprobar el documento", "Lo que fallaría al imprimir o al leerlo, con el perfil de la "
+          "imprenta del documento (sangrado, zona segura, ppp, texto desbordado, fuentes, distancia de lectura en "
+          "cartelería) y lo medido detrás de cada texto (contraste, fondo partido) y textos que se montan. Cada "
+          "aviso lleva fix = {tool, params} cuando se arregla con una herramienta tal cual. No cambia nada.",
+          {"page": _PAGE}, {"issues": "[{rule, severity error|warn|info, page, element, text, fix?}]",
+                            "counts": "cuántos de cada gravedad", "profile": "perfil de imprenta usado"}),
+    _read("templates.list", "Plantillas y tamaños de Flow", "Plantillas de documento (id, nombre, grupo, qué trae), "
+          "tamaños predefinidos y tipos de documento.", {},
+          {"templates": "[{id, name, group, hint}]", "presets": "[{name, kind, size}]", "kinds": "tipos"}),
+    _edit("el.to_bleed", "Llevar al sangrado", "La foto o la forma que llega a un borde de corte se alarga hasta el "
+          "sangrado por los bordes que toca (sin filo blanco al cortar).", {"id": _ID}),
+    _edit("text.continue", "Seguir el artículo en páginas nuevas", "El artículo desbordado sigue en páginas nuevas "
+          "detrás de su último marco, un marco por columna, hasta que quepa.",
+          {"story": {"type": "str", "required": True, "max_len": 64, "help": "id del artículo (flow.doc.read)"}},
+          {"added_pages": "páginas añadidas", "pages": "páginas del artículo", "overflow": "si aún desborda"}),
+    *[_from_graphics(t) for t in _ELEMENT_TOOLS],
+]
+
 register_all(ACTIONS)
+register_all(AI_ACTIONS)
