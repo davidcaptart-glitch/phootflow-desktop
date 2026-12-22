@@ -336,29 +336,31 @@ def is_raw(path: str) -> bool:
     return os.path.splitext(path)[1].lower() in RAW_EXT
 
 
-def load_linear(path: str, half: bool, rebuild_highlights: bool = False) -> np.ndarray:
+def load_linear(path: str, half: bool, rebuild_highlights: bool = False, clip: bool = True) -> np.ndarray:
     """Imagen en sRGB lineal float32, ya orientada.
 
     `rebuild_highlights`: reconstruye los canales quemados (frentes y caras con flash directo) en vez de
     mezclarlos; es más lento, así que solo se usa en las fotos que tienen zonas quemadas.
+    `clip=False` (solo Studio con espacio de trabajo amplio): un RAW con perfil DCP conserva lo que se sale de sRGB
+    (`dcp.apply`); lo demás llega igual.
     """
     if is_raw(path):
         if rawpy is None:
             raise RuntimeError("Falta la librería rawpy para leer RAW")
         if path in _DNG_OF:
-            return _develop_raw(_DNG_OF[path], half, rebuild_highlights, src=path)
+            return _develop_raw(_DNG_OF[path], half, rebuild_highlights, src=path, clip=clip)
         if path in PREVIEW_ONLY and dng_converter():  # el conversor se instaló después: a calidad completa
             PREVIEW_ONLY.discard(path)
         if path not in PREVIEW_ONLY:
             try:
-                return _develop_raw(path, half, rebuild_highlights)
+                return _develop_raw(path, half, rebuild_highlights, clip=clip)
             except (MemoryError, FileNotFoundError, PermissionError):
                 raise
             except Exception as e:  # cámara o compresión que LibRaw aún no conoce (p. ej. NEF «HE»)
                 dng = converted_dng(path)  # con el Adobe DNG Converter, a calidad completa
                 if dng:
                     try:
-                        x = _develop_raw(dng, half, rebuild_highlights, src=path)
+                        x = _develop_raw(dng, half, rebuild_highlights, src=path, clip=clip)
                         _DNG_OF[path] = dng
                         return x
                     except Exception:
@@ -471,7 +473,7 @@ def camera_profile_for(path: str, name: str | None = None) -> "dcp.Profile | Non
     return dcp.find(mk, mo, name)
 
 
-def _develop_raw(path: str, half: bool, rebuild_highlights: bool, src: str = "") -> np.ndarray:
+def _develop_raw(path: str, half: bool, rebuild_highlights: bool, src: str = "", clip: bool = True) -> np.ndarray:
     pr = None
     try:
         pr = camera_profile_for(src or path)  # del NEF original: el DNG no lleva sus MakerNotes
@@ -505,7 +507,7 @@ def _develop_raw(path: str, half: bool, rebuild_highlights: bool, src: str = "")
             rgb = r.postprocess(**extra, **kw)
     x = rgb.astype(np.float32) / 65535.0
     if neutral is not None:  # RGB de la cámara ya equilibrado -> perfil DCP -> sRGB lineal
-        x = dcp.apply(x, pr, neutral)
+        x = dcp.apply(x, pr, neutral) if clip else dcp.apply(x, pr, neutral, clip=False)
     return x
 
 

@@ -2,6 +2,7 @@
 
     python tools/medir_studio.py            # tabla de medidas en la consola
     python tools/medir_studio.py --json f   # además, las medidas en un JSON (para comparar dos versiones)
+    python tools/medir_studio.py --memoria  # además, 24 MP en sRGB y en ProPhoto, cada uno en su proceso (S7)
 
 No usa fotos: todo se genera aquí, con semilla fija. Lo que mide (docs/hoja_de_ruta/modulos_pendientes.md, S1):
 - curva base: monotonía, gris medio, dónde llega a blanco, cuánto se quema al subir la exposición;
@@ -15,6 +16,7 @@ from __future__ import annotations
 import json
 import math
 import os
+import subprocess
 import sys
 import time
 
@@ -22,6 +24,7 @@ import cv2
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import color_spaces as CS  # noqa: E402
 import studio_engine as SE  # noqa: E402
 
 # ColorChecker clásico en sRGB 8 bits (valores publicados por BabelColor, D50→sRGB)
@@ -201,10 +204,30 @@ def measure() -> dict:
     t0 = time.perf_counter()
     SE.render(big, SE.new_settings(shadows=30, highlights=-30, clarity=20, texture=10, nr_luma=20, sharpen=40))
     r["tiempo.24MP.seg"] = round(time.perf_counter() - t0, 1)
+    if "--memoria" in sys.argv:  # cada espacio de trabajo en su proceso: tiempo y pico de memoria (S7)
+        for ws in ("srgb", "prophoto"):
+            out = subprocess.run([sys.executable, os.path.abspath(__file__), "--caso", ws], capture_output=True,
+                                 text=True, check=True).stdout.split()
+            r[f"memoria.24MP.{ws}.seg"], r[f"memoria.24MP.{ws}.MB"] = float(out[-2]), float(out[-1])
     return r
 
 
+def caso(ws: str) -> None:
+    """Un revelado de 24 MP (sin recortar con espacio amplio) en este proceso: segundos y pico de memoria."""
+    from medir_exportar_studio import peak_mb
+    big = np.ascontiguousarray(np.repeat(np.repeat(chart(25), 40, 0), 40, 1)[:4000, :6000])
+    if ws != "srgb":
+        big[:400] = CS.convert(np.array([[[0.05, 0.6, 0.05]]], np.float32), "prophoto", "srgb")[0, 0] * 0.6
+    base = peak_mb()
+    t0 = time.perf_counter()
+    SE.render(big, SE.new_settings(ws=ws, shadows=30, highlights=-30, clarity=20, texture=10, nr_luma=20,
+                                   sharpen=40, saturation=20))
+    print(round(time.perf_counter() - t0, 1), round(peak_mb() - base))
+
+
 def main():
+    if "--caso" in sys.argv:
+        return caso(sys.argv[sys.argv.index("--caso") + 1])
     r = measure()
     w = max(len(k) for k in r)
     for k, v in r.items():

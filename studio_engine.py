@@ -18,6 +18,7 @@ import re
 import cv2
 import numpy as np
 
+import color_spaces as CS
 import engine as E
 import lens as LN
 import wb_abs as WB
@@ -111,6 +112,22 @@ AI_KEYS = ("ai", "ai_detail", "ai_faces", "ai_light", "ai_amount")
 DEFAULTS.update(NF.DEFAULTS)
 DEFAULTS.update(LN.DEFAULTS)
 DEFAULTS.update(WB.DEFAULTS)
+# Espacio de trabajo (S7): primarias en que se hace la escena (balance, tono, color). "srgb" = como siempre; uno
+# amplio conserva lo que se sale de sRGB (con `engine.load_linear(clip=False)`) hasta el espacio de salida.
+DEFAULTS["ws"] = CS.DEFAULT
+
+
+def is_wide(s: dict | None) -> bool:
+    return CS.valid((s or {}).get("ws")) != CS.DEFAULT
+
+
+def load_for(path: str, s: dict | None, half: bool, rebuild_highlights: bool = False) -> np.ndarray:
+    """`engine.load_linear` para revelar con `s`: sin recortar si su espacio de trabajo es amplio."""
+    if is_wide(s):
+        return E.load_linear(path, half=half, rebuild_highlights=rebuild_highlights, clip=False)
+    return E.load_linear(path, half=half, rebuild_highlights=rebuild_highlights)
+
+
 DEFAULTS.update({"ai": False, "ai_detail": True, "ai_faces": True, "ai_light": False, "ai_amount": 60})
 
 
@@ -465,7 +482,7 @@ def tone_base(l, ppl):
     return guided(l, max(1.0, BASE_SIGMA * ppl), 0.35)
 
 
-def _nr_scene(c, s, scale):
+def _nr_scene(c, s, scale, luma=None):
     """Reducción de ruido sobre el lineal de la escena, antes del tono (`local.rs` `nr_params`/`apply_nr`).
     El ruido está en los píxeles del original: radios × `scale` y la varianza que se toma por ruido × `scale²`, así
     la vista reducida se parece a la exportación reducida. Solo la luminancia: filtro guiado de la luminancia log
@@ -478,7 +495,7 @@ def _nr_scene(c, s, scale):
         sig, wt = radius((1 + 2.5 * lum) * scale)
         if wt >= 0.01:
             eps = max((0.002 + lum * lum * 0.25 * 0.85) * scale * scale, 1e-7)  # Detalle de ruido 50
-            Y = np.maximum(E._luma(c), 1e-6)
+            Y = np.maximum((luma or E._luma)(c), 1e-6)
             l = np.log2(Y).astype(np.float32)
             g = guided(l, sig, eps)
             c = c * np.exp2((g - l) * math.sqrt(lum) * wt)[..., None]
@@ -511,6 +528,9 @@ def tone_stage(lin: np.ndarray, s: dict, ppl: float | None = None, scale: float 
     curva que no la cambia con los ajustes en cero y hombro de la exposición. Devuelve sRGB lineal de pantalla."""
     h, w = lin.shape[:2]
     ppl = float(ppl or max(h, w))
+    ws = CS.valid(s.get("ws"))
+    if ws != CS.DEFAULT:  # espacio de trabajo amplio (S7): la escena en sus primarias, con su luminancia
+        return _tone_wide(lin, s, ws, ppl, scale, display)
     c = lin * _wb_gains(s["temp"], s["tint"])[None, None, :]
     wb = WB.stage_gains(s)               # temperatura absoluta de un preset de Lightroom (S9)
     if wb is not None:
@@ -519,7 +539,37 @@ def tone_stage(lin: np.ndarray, s: dict, ppl: float | None = None, scale: float 
         c = calibration_stage(c, s)
     if s["nr_luma"]:
         c = _nr_scene(c, s, scale)
-    Y = np.maximum(E._luma(c), 1e-6)
+    return _tone_rest(c, s, ppl, scale, display, E._luma)
+
+
+def _luma_of(ws: str):
+    r0, r1, r2 = (float(v) for v in CS.luma_row(ws))
+    return lambda x: r0 * x[..., 0] + r1 * x[..., 1] + r2 * x[..., 2]
+
+
+def _tone_wide(lin, s, ws, ppl, scale, display):
+    """`tone_stage` con espacio de trabajo `ws`: entra sRGB lineal sin recortar; balance y calibración (pensados
+    en sRGB) se aplican conjugados a ese espacio; devuelve el lineal de pantalla en `ws`, 0..1."""
+    g = _wb_gains(s["temp"], s["tint"]).astype(np.float64)
+    wb = WB.stage_gains(s)
+    if wb is not None:
+        g = g * np.asarray(wb, np.float64)
+    if any(s.get(k) for k in CAL_KEYS):
+        c = calibration_stage(lin * g.astype(np.float32)[None, None, :], s)
+        c = CS.convert(c, CS.DEFAULT, ws)
+    else:
+        T = CS.matrix(CS.DEFAULT, ws) @ np.diag(g)
+        c = cv2.transform(np.ascontiguousarray(lin, np.float32), T.astype(np.float32))
+    np.maximum(c, 0, out=c)
+    luma = _luma_of(ws)
+    if s["nr_luma"]:
+        c = _nr_scene(c, s, scale, luma)
+    return _tone_rest(c, s, ppl, scale, display, luma)
+
+
+def _tone_rest(c, s, ppl, scale, display, luma):
+    h, w = c.shape[:2]
+    Y = np.maximum(luma(c), 1e-6)
     l = np.log2(Y / 0.18).astype(np.float32)  # plano log sin exposición (los planos no la llevan)
     ev = float(s["exposure"])
     gain = 2.0 ** ev
@@ -540,14 +590,14 @@ def tone_stage(lin: np.ndarray, s: dict, ppl: float | None = None, scale: float 
         dark = _gauss(mn, max(1.0, DARK_SIGMA * ppl))
         air = max(float(np.percentile(dark[::7, ::7] if dark.size > 49 else dark, 99.5)), 0.05 * gain)
         veil = np.clip(np.minimum(dark, mn) / air, 0, 1)
-        before = np.maximum(E._luma(c), 1e-9)
+        before = np.maximum(luma(c), 1e-9)
         if k > 0:
             t = np.maximum(1 - 0.95 * min(k, 1.0) * veil, 0.12)[..., None]
             c = np.maximum((c - air * (1 - t)) / t, 0)
         else:
             amt = (min(-k, 1.0) * 0.7 * (0.35 + 0.65 * veil))[..., None]
             c = c + (air * 0.9 - c) * amt
-        shift = np.log2(np.maximum(E._luma(c), 1e-9) / before).astype(np.float32)
+        shift = np.log2(np.maximum(luma(c), 1e-9) / before).astype(np.float32)
     if shoulder is not None:
         c = c * shoulder[..., None]
     delta = np.zeros_like(l)
@@ -582,7 +632,7 @@ def tone_stage(lin: np.ndarray, s: dict, ppl: float | None = None, scale: float 
         c = c * np.exp2(delta)[..., None]
     # curva base sobre la luminancia, conservando las proporciones RGB (finish.rs `luminance_tone`)
     xs, ys = (_display_lut if display else _tonemap_lut)(s["contrast"], s["whites"], s["blacks"])
-    Yc = np.maximum(E._luma(c), 1e-9)
+    Yc = np.maximum(luma(c), 1e-9)
     idx = np.clip((np.log2(Yc / 0.18) + 14.0) * ((len(ys) - 1) / 24.0), 0, len(ys) - 1)
     i0 = np.minimum(idx.astype(np.int32), len(ys) - 2)  # tabla de 4096 puntos en 24 EV, interpolada
     o = ys[i0] + (ys[i0 + 1] - ys[i0]) * (idx - i0)
@@ -598,13 +648,18 @@ def presence_stage(y: np.ndarray, s: dict) -> np.ndarray:
     return y
 
 
-def color_stage(d: np.ndarray, s: dict) -> np.ndarray:
+def color_stage(d: np.ndarray, s: dict, out: str = CS.DEFAULT) -> np.ndarray:
     """Color en OkLCh sobre lineal de pantalla: mezclador HSL → intensidad → saturación → gradación.
-    Devuelve sRGB codificado 0..1 con la curva paramétrica aplicada."""
+    Devuelve sRGB codificado 0..1 con la curva paramétrica aplicada; con espacio de trabajo amplio (`d` en
+    `s["ws"]`) o salida `out` que no es sRGB, el color se calcula sobre sRGB lineal sin recortar y se lleva al gamut
+    de `out` y a su curva."""
+    ws = CS.valid(s.get("ws"))
+    out = CS.valid(out, output=True)
+    plain = ws == CS.DEFAULT and out == CS.DEFAULT
     hsl_on = any(s[f"hsl_{b}_{p}"] for b, _, _ in HSL_BANDS for p in "hsl")
     grade_on = any(s[k] for k in ("grade_sh_sat", "grade_mid_sat", "grade_hi_sat"))
     if s["vibrance"] or s["saturation"] or hsl_on or grade_on:
-        lab = to_oklab(np.maximum(d, 0))
+        lab = to_oklab(np.maximum(d, 0) if plain else CS.convert(d, ws, CS.DEFAULT))
         L, A, Bc = lab[..., 0], lab[..., 1], lab[..., 2]
         C = np.hypot(A, Bc)
         H = np.arctan2(Bc, A)
@@ -647,12 +702,20 @@ def color_stage(d: np.ndarray, s: dict) -> np.ndarray:
                     A = A + wt * k * math.cos(hh)
                     Bc = Bc + wt * k * math.sin(hh)
         d = from_oklab(np.stack([L, A, Bc], -1))
-        yl = np.clip(E._luma(d), 0, 1)[..., None]  # fuera de gama: hacia su luminancia, sin oscurecer (finish.rs)
-        mx, mn = d.max(-1, keepdims=True), d.min(-1, keepdims=True)
-        t = np.maximum(np.where(mx > 1, (mx - 1) / np.maximum(mx - yl, 1e-6), 0),
-                       np.where(mn < 0, -mn / np.maximum(yl - mn, 1e-6), 0))
-        d = np.clip(d + (yl - d) * np.clip(t, 0, 1), 0, 1)
-    y = _SRGB_LUT[(np.clip(d, 0, 1) * (len(_SRGB_LUT) - 1) + 0.5).astype(np.int32)]
+        if plain:
+            yl = np.clip(E._luma(d), 0, 1)[..., None]  # fuera de gama: hacia su luminancia, sin oscurecer (finish.rs)
+            mx, mn = d.max(-1, keepdims=True), d.min(-1, keepdims=True)
+            t = np.maximum(np.where(mx > 1, (mx - 1) / np.maximum(mx - yl, 1e-6), 0),
+                           np.where(mn < 0, -mn / np.maximum(yl - mn, 1e-6), 0))
+            d = np.clip(d + (yl - d) * np.clip(t, 0, 1), 0, 1)
+        else:
+            d = CS.convert(d.astype(np.float32), CS.DEFAULT, out)
+    elif not plain:
+        d = CS.convert(d, ws, out)
+    if plain:
+        y = _SRGB_LUT[(np.clip(d, 0, 1) * (len(_SRGB_LUT) - 1) + 0.5).astype(np.int32)]
+    else:  # al gamut de la salida, como arriba, y con su curva
+        y = CS.encode_fast(CS.gamut_map(d, out), out)
     if any(s[c] for c in ("curve_highlights", "curve_lights", "curve_darks", "curve_shadows")):
         lut = _param_curve_lut(s)
         y = lut.astype(np.float32)[(np.clip(y, 0, 1) * (len(lut) - 1) + 0.5).astype(np.int32)]
@@ -828,8 +891,9 @@ def blur_stage(y: np.ndarray, s: dict, key: str = "") -> np.ndarray:
 
 def render(lin: np.ndarray, s: dict, seed: int = 0, crop: bool = True, key: str = "",
            show_mask: int | None = None, ai: bool = False, ppl: float | None = None, native: float | None = None,
-           display: bool = False) -> np.ndarray:
-    """Revelado completo. `lin`: sRGB lineal float32 (de engine.load_linear). Devuelve sRGB 0..1.
+           display: bool = False, out_space: str = CS.DEFAULT) -> np.ndarray:
+    """Revelado completo. `lin`: sRGB lineal float32 (de engine.load_linear; sin recortar con `clip=False` si
+    `s["ws"]` es un espacio amplio). Devuelve sRGB 0..1, o codificado en `out_space` (exportar, S7).
     `key` identifica la foto (caché de las máscaras de IA); `show_mask`: índice de máscara a superponer;
     `ai`: aplicar «Mejorar con IA» si está activo en `s` (lento: vista definitiva y exportar).
     `ppl`: lado largo de la foto entera a esta escala (por defecto, el de `lin`; una zona ampliada pasa el de la
@@ -846,7 +910,7 @@ def render(lin: np.ndarray, s: dict, seed: int = 0, crop: bool = True, key: str 
     scale = min(1.0, ppl / float(native or ppl))
     y = tone_stage(lin, s, ppl, scale, display)
     y = presence_stage(y, s)
-    y = color_stage(y, s)
+    y = color_stage(y, s, out_space)
     y = detail_stage(y, s, scale, float(native or ppl))
     if s.get("masks"):
         y = M.apply_all(y, s["masks"], key)
@@ -1101,7 +1165,7 @@ def export_events(ph: E.Photo, s: dict, st: E.Settings, out_dir: str, version: s
     """Exporta una foto retocada en Studio igual que Events: su recorte de Studio en «Entrega/Color» (o en
     «Blanco y negro» si en Studio es B/N), los demás formatos en «Formatos» y la versión B/N en «Entrega»."""
     s = WB.ensure(LN.ensure(dict(s), ph.path), ph.path)  # perfil de lente y luz de la toma de esta foto (S4, S9)
-    lin = E.load_linear(ph.path, half=False, rebuild_highlights=True)
+    lin = load_for(ph.path, s, half=False, rebuild_highlights=True)
     full = render(lin, s, seed=hash(os.path.basename(ph.path)) & 0xFFFF, crop=False, key=ph.path + "#full", ai=True,
                   display=is_display(ph.path))
     del lin
@@ -1290,7 +1354,7 @@ def list_presets(cfg_dir: str) -> dict[str, dict]:
     return out
 
 
-PRESET_KEYS_EXCLUDED = {"crop", "crop_ratio", "angle", "persp_v", "persp_h", "persp_x", "persp_y", "persp_focal", "lens_prof_data", "wb_asshot", "rating", "flag", "label", "client", "exposure", *AI_KEYS}
+PRESET_KEYS_EXCLUDED = {"crop", "crop_ratio", "angle", "persp_v", "persp_h", "persp_x", "persp_y", "persp_focal", "lens_prof_data", "wb_asshot", "ws", "rating", "flag", "label", "client", "exposure", *AI_KEYS}
 
 
 def _preset_file(cfg_dir: str, name: str) -> str:
@@ -1481,12 +1545,14 @@ def import_preset_file(cfg_dir: str, path: str) -> tuple[str, int]:
 
 
 def export(photo_path: str, s: dict, out_path: str, quality: int = 95, long_side: int | None = None,
-           upscale: float = 1.0, progress=None) -> str:
-    """Revela y guarda. `upscale` > 1 amplía con IA (Real-ESRGAN, fx_engine) para copias grandes."""
+           upscale: float = 1.0, progress=None, out_space: str = CS.DEFAULT) -> str:
+    """Revela y guarda. `upscale` > 1 amplía con IA (Real-ESRGAN, fx_engine) para copias grandes.
+    `out_space` (S7): espacio de color del archivo, con su ICC incrustado; .tif = TIFF de 16 bits."""
     s = WB.ensure(LN.ensure(dict(s), photo_path), photo_path)  # perfil de lente y luz de la toma (S4, S9)
-    lin = E.load_linear(photo_path, half=False, rebuild_highlights=True)
+    out_space = CS.valid(out_space, output=True)
+    lin = load_for(photo_path, s, half=False, rebuild_highlights=True)
     img = render(lin, s, seed=hash(os.path.basename(photo_path)) & 0xFFFF, key=photo_path + "#full", ai=True,
-                 display=is_display(photo_path))
+                 display=is_display(photo_path), out_space=out_space)
     if upscale and upscale > 1:
         import fx_engine as FX
         if not FX.upscaler_ready():
@@ -1497,5 +1563,8 @@ def export(photo_path: str, s: dict, out_path: str, quality: int = 95, long_side
         img = cv2.resize(img, None, fx=f, fy=f, interpolation=cv2.INTER_AREA)
     ph = E.Photo(path=photo_path, name=os.path.splitext(os.path.basename(photo_path))[0])
     E.read_meta(ph)
-    E._save(np.clip(img, 0, 1), out_path, quality, E.build_exif(ph, "studio"))
+    if out_space == CS.DEFAULT and not out_path.lower().endswith((".tif", ".tiff")):
+        E._save(np.clip(img, 0, 1), out_path, quality, E.build_exif(ph, "studio"))
+    else:
+        CS.save(img, out_path, out_space, quality, E.build_exif(ph, "studio"))
     return out_path

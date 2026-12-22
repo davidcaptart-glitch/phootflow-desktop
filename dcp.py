@@ -372,8 +372,10 @@ def _apply_table(pp: np.ndarray, tab: np.ndarray, srgb_val: bool) -> np.ndarray:
     return cv2.cvtColor(np.dstack([h2, s2, v2]).astype(np.float32), cv2.COLOR_HSV2RGB)
 
 
-def apply(cam: np.ndarray, pr: Profile, neutral: np.ndarray, strip: int = 768) -> np.ndarray:
-    """RGB de cámara equilibrado (float32, lineal) -> sRGB lineal 0..1 con el perfil `pr`. Por franjas (memoria)."""
+def apply(cam: np.ndarray, pr: Profile, neutral: np.ndarray, strip: int = 768, clip: bool = True) -> np.ndarray:
+    """RGB de cámara equilibrado (float32, lineal) -> sRGB lineal 0..1 con el perfil `pr`. Por franjas (memoria).
+    `clip=False` (solo Studio con un espacio de trabajo amplio): recorta a 0..1 en ProPhoto y no en sRGB, así que
+    los colores de fuera de sRGB llegan como valores negativos o mayores que 1 (`color_spaces`)."""
     m, g = camera_to_prophoto(pr, neutral)
     hsm = None
     if pr.hsm[0] is not None or pr.hsm[1] is not None:
@@ -393,5 +395,8 @@ def apply(cam: np.ndarray, pr: Profile, neutral: np.ndarray, strip: int = 768) -
             pp *= gain
         if pr.look is not None:
             pp = _apply_table(pp, pr.look, pr.look_srgb)
-        out[y0:y0 + strip] = np.clip(cv2.transform(pp, to_srgb), 0, 1)
+        if clip:
+            out[y0:y0 + strip] = np.clip(cv2.transform(pp, to_srgb), 0, 1)
+        else:
+            out[y0:y0 + strip] = cv2.transform(np.minimum(pp, 1), to_srgb)
     return out
