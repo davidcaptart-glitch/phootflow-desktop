@@ -508,20 +508,11 @@ def snap_lines(d: dict, others: list[dict]) -> tuple[list[float], list[float]]:
 
 
 def snap(box: tuple, xs: list[float], ys: list[float], tol: float) -> tuple[float, float, list, list]:
-    """Desplazamiento (dx, dy) que pega la caja a la línea más cercana, y las guías a dibujar."""
-    x0, y0, x1, y1 = box
-    best = [None, None]
-    for vals, cands, k in (((x0, (x0 + x1) / 2, x1), xs, 0), ((y0, (y0 + y1) / 2, y1), ys, 1)):
-        for v in vals:
-            for c in cands:
-                dist = abs(c - v)
-                if dist <= tol and (best[k] is None or dist < abs(best[k][0])):
-                    best[k] = (c - v, c)
-    dx = best[0][0] if best[0] else 0.0
-    dy = best[1][0] if best[1] else 0.0
-    gx = [best[0][1]] if best[0] else []
-    gy = [best[1][1]] if best[1] else []
-    return dx, dy, gx, gy
+    """Desplazamiento (dx, dy) que pega la caja a la línea más cercana, y las guías a dibujar. El cálculo es el
+    imán común (`snap_core`, el mismo de Vector)."""
+    import snap_core as SC
+    dx, dy, lines = SC.snap_box(box, xs, ys, tol)
+    return dx, dy, [c for a, c in lines if a == "x"], [c for a, c in lines if a == "y"]
 
 
 # ------------------------------------------------------------------ plantillas

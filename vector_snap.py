@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+import snap_core as SC
 import vector_geom as VG
 import vector_model as VM
 
@@ -82,13 +83,7 @@ def targets(doc: dict, exclude_ids=(), boxes: bool = True) -> Targets:
     return t
 
 
-def _nearest(vals, v: float, tol: float):
-    best = None
-    for c in vals:
-        d = abs(c - v)
-        if d <= tol and (best is None or d < abs(best - v)):
-            best = c
-    return best
+_nearest = SC.nearest          # el imán común de Graphics, Flow y Vector (G3)
 
 
 def snap_point(t: Targets, x: float, y: float, tol: float, exclude_keys=frozenset()):
@@ -129,21 +124,8 @@ def snap_delta(t: Targets, box, dx: float, dy: float, tol: float, grab=None):
             return px - grab[0], py - grab[1], [], (px, py)
     if box is None:
         return dx, dy, [], None
-    lines, out = [], []
-    for axis, d, lo, hi, vals in (("x", dx, box[0], box[2], t.xs + _box_vals(t, 0)),
-                                  ("y", dy, box[1], box[3], t.ys + _box_vals(t, 1))):
-        best = None
-        for m in (lo + d, (lo + hi) / 2 + d, hi + d):
-            c = _nearest(vals, m, tol)
-            if c is not None and (best is None or abs(c - m) < abs(best[0])):
-                best = (c - m, c)
-        if best:
-            d += best[0]
-            lines.append((axis, best[1]))
-        elif t.grid > 0:
-            d += round((lo + d) / t.grid) * t.grid - (lo + d)
-        out.append(d)
-    return out[0], out[1], lines, None
+    dx, dy, lines = SC.snap_box(box, t.xs + _box_vals(t, 0), t.ys + _box_vals(t, 1), tol, t.grid, dx, dy)
+    return dx, dy, lines, None
 
 
 def _box_vals(t: Targets, col: int) -> list:
