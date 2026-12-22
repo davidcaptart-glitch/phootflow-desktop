@@ -1328,6 +1328,10 @@ lo propio de un cuerpo: formas por reguladores, esqueleto con pesos y correcció
   levantar los brazos, con la tela simulada fotograma a fotograma y guardada en caché; se reproduce y se exporta a vídeo. Falta
   el choque de la tela con una malla real y medir tiempos: la caída quieta tarda 5–9 s la primera vez, así que no se promete
   en tiempo real. Es orientativo: no sustituye a una prueba de talla.
+  **Y de ahí a RENDER** (pedido por David el 22/12/2026): la prenda puesta, con su cuerpo, postura, estampado y color, pasa
+  como un modelo enlazado para elegir escena, luz y cámara; lotes por color y talla. RENDER v1 ya prevé traer prendas sin
+  cuerpo. Figura a elegir: persona, maniquí liso o «invisible» (solo la prenda). La piel creíble depende del motor de alta
+  calidad (D-186) y del material de piel de TATTOO.
 - **Base: MakeHuman** (D-208). Leído el 22/12/2026 en su
   [licencia](https://github.com/makehumancommunity/makehuman/blob/master/LICENSE.md): malla base, formas (*targets*) y
   texturas en CC0 1.0, y su FAQ admite programas cerrados. **Sin comprobar:** el esqueleto y los pesos no se nombran (si no
