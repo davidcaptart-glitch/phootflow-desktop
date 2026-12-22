@@ -5,6 +5,7 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("QT_QPA_FONTDIR", os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts"))
@@ -379,11 +380,9 @@ class Llevar(unittest.TestCase):
         from PySide6.QtCore import QSettings
         cfg = tempfile.mkdtemp()
         AS.set_pref(cfg, "history", "total_gb", 1)
-        d = os.path.join(cfg, "flow", "versiones")
-        os.makedirs(d)
-        with open(os.path.join(d, "a.bin"), "wb") as f:
-            f.truncate(1024 ** 3)     # disperso: no ocupa disco
-        ns = [n for n in SL.notices(cfg) if n.id == "history.full"]
+        import history_shell as HSH    # sin escribir 1 GB de verdad: en NTFS `truncate` sí ocupa el disco
+        with mock.patch.object(HSH, "usage", return_value=1024 ** 3):
+            ns = [n for n in SL.notices(cfg) if n.id == "history.full"]
         self.assertEqual((len(ns), ns[0].section, ns[0].level), (1, "storage", "danger"))
         s = QSettings(os.path.join(cfg, "s.ini"), QSettings.IniFormat)
         bar = SL.NoticeBar(s)
