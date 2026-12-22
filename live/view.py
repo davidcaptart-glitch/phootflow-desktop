@@ -35,6 +35,7 @@ from . import store as ST
 from .close_view import ClosePage, PlanThread
 from .now_view import NowPage
 from .review_view import ALL, ReviewPage
+from .wall_view import WallPage
 from .ui_kit import LIVE, Option, Step, Strip, Switch, Tag, ago, count, gb
 
 APP = "PhootFlow"
@@ -147,13 +148,20 @@ class LiveView(QWidget):
         self.close_page.accepted.connect(self._closed)
         self.close_page.warn.connect(lambda t: self._warn(t))
         self.frame.add_hidden("close", self.close_page)
-        for key, name, icon in (("wall", tr("Pantalla del evento"), "monitor"),
-                                ("guests", tr("Invitados"), "send"),
+        self.wall = WallPage(self.cfg)
+        self.frame.add_page("wall", tr("Pantalla del evento"), "monitor", self.wall)
+        self.now.wall = self.wall
+        self.now.wall_photo.connect(self.wall.toggle_photo)
+        for p in (self.now, self.review):
+            p.decided.connect(self.wall.sync)
+        self.wall.changed.connect(self.now._second)
+        self.wall.changed.connect(self.now._wall_button)
+        for key, name, icon in (("guests", tr("Invitados"), "send"),
                                 ("camera", tr("Cámara conectada"), "lock")):
             self.frame.add_locked(key, name, icon)
         it = self.frame.nav.item(self.frame.keys().index("camera"))
         it.setText(tr("Cámara conectada") + "\n" + tr("Próximamente · Sony"))
-        for k in ("now", "review"):
+        for k in ("now", "review", "wall"):
             self.frame.set_enabled(k, False)
         self.frame.pageChanged.connect(self._page)
         self.frame.go("panel")
@@ -412,13 +420,10 @@ class LiveView(QWidget):
             h.addWidget(lab, 1)
             h.addWidget(Tag(tr("SIN DECIDIR")))
             c.add(h)
-        h = QHBoxLayout()
-        lab = QLabel(tr("Pantalla del evento en el segundo monitor"))
-        lab.setObjectName("faint")
-        lab.setWordWrap(True)
-        h.addWidget(lab, 1)
-        h.addWidget(Tag(tr("PRÓXIMAMENTE"), T.MUTED, dashed=False))
-        c.add(h)
+        self.b_wall = VK.button(tr("Pantalla del evento ›"), "ghost", "monitor", tr("Las fotos en otra pantalla o un proyector"))
+        self.b_wall.setMinimumHeight(44)
+        self.b_wall.clicked.connect(lambda: self.frame.go("wall"))
+        c.add(self.b_wall)
         c.add(VK.note(tr("Ahora mismo no se publica nada: todo se queda en este equipo."), "muted"))
         c.lay.addStretch(1)
         return page
@@ -432,6 +437,7 @@ class LiveView(QWidget):
         self.b_start.setText(tr("Volver al directo") if on else tr("Empezar a recibir fotos"))
         self.b_start.setEnabled(on or bool(self.folder))
         self.b_card.setVisible(on and not self.s.closed())
+        self.b_wall.setEnabled(on)
         self.path.setText(self.folder)
         self.path.setToolTip(self.folder)
         self.path.setCursorPosition(len(self.folder))              # lo que distingue una carpeta es el final
@@ -585,7 +591,8 @@ class LiveView(QWidget):
         self._accepted, self._said = None, ""
         for page in (self.now, self.review, self.close_page):
             page.bind(s)
-        for k in ("now", "review"):
+        self.wall.bind(s, self.info["name"])
+        for k in ("now", "review", "wall"):
             self.frame.set_enabled(k, True)
         self.frame.nav.item(self.frame.keys().index("now")).setIcon(_dot_icon("eye"))
         self._fill_event()
@@ -598,6 +605,7 @@ class LiveView(QWidget):
         self.info = {"name": self.name.text().strip() or EV.default_name(self.folder), "preset": self.preset,
                      "values": self.values, "propose": self.sw_propose.isChecked()}
         self.s.style_label = self.preset
+        self.wall.set_name(self.info["name"])
         self.s.store.put("meta", "event", self.info)
         try:
             self.s.store.flush()
@@ -617,7 +625,7 @@ class LiveView(QWidget):
                     job.cancel = True
                     job.wait()
             self.preparing = self.delivery = None
-            for page in (self.now, self.review, self.close_page):
+            for page in (self.wall, self.now, self.review, self.close_page):
                 page.bind(None)
             s, self.s = self.s, None
             s.close()
@@ -625,7 +633,7 @@ class LiveView(QWidget):
             QApplication.restoreOverrideCursor()
         self.title.setText("")
         self.frame.nav.item(self.frame.keys().index("now")).setIcon(I.icon("eye", 18))
-        for k in ("now", "review"):
+        for k in ("now", "review", "wall"):
             self.frame.set_enabled(k, False)
         if self.frame.current() == "close":
             self.frame.go("panel")
@@ -637,6 +645,7 @@ class LiveView(QWidget):
         self.bridge.taken()
         if self.s is None:
             return
+        self.wall.sync()                                        # la sala, siempre: se mire la página que se mire
         page = self.frame.current()
         if page == "panel":
             self._refresh_panel()

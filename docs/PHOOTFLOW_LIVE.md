@@ -191,7 +191,7 @@ fotos con lo que se propone (`proposal_code`); `wall()`, las de la pantalla del 
 Internet» llegará con el paso de publicar.
 
 **La ventana** (`live/view.py`, láminas D-217 y D-221; aún **sin dar de alta** como espacio ni en licencias). Hechas: Panel, «Evento»
-(carpeta, estilo y qué pasa con cada foto), «En directo» (`live/now_view.py`), «Revisar» y «Cerrar». Lo que conviene saber:
+(carpeta, estilo y qué pasa con cada foto), «En directo» (`live/now_view.py`), «Revisar», «Cerrar» y «Pantalla del evento». Lo que conviene saber:
 - La foto grande sigue a la última **en llegar**, no a la última por hora: dos cámaras pueden no ir a la misma hora. Si miras otra, no
   te mueve; «Ir a la última» vuelve.
 - Si acaba de entrar otra foto (0,6 s), P, X, F y R no hacen nada y se dice: ese toque iba para la anterior.
@@ -206,5 +206,11 @@ Internet» llegará con el paso de publicar.
 - Mientras recibe o revela, el PC no se duerme (`session.keep_awake`).
 - `edits_engine` se carga al importar `live/deliver.py`, en el hilo principal: cargado por primera vez en el hilo de la entrega, el
   proceso se cerraba solo a veces (4 de 45). Se evita así; la causa última, dentro de Python o PySide, no se ha encontrado.
+- «Pantalla del evento» (`live/wall_view.py`; el orden, en `live/wall.py`, sin Qt): qué puede salir lo decide `session.wall()`. De
+  fábrica, solo conservadas y favoritas; con «Todas al llegar», también las no miradas, nunca las propuestas, apartadas ni descartadas.
+  Esa elección es de cada evento y no pasa al siguiente. Quitar una (Q en «En directo») no la descarta y desaparece sin fundido.
+- La ventana de la sala es propia, no `shell_detach.FloatWindow`: aquella lleva barra, asa y atajos. Va por encima en su pantalla, no
+  toma el foco y no cuenta para cerrar PhootFlow. Si se desconecta, se esconde antes de que Qt la lleve a la principal y vuelve sola
+  con el mismo monitor, aunque cambie su resolución. Nunca se ofrece la pantalla en la que está PhootFlow. El QR espera a la galería.
 - Con 2000 fotos, ponerla al día cuesta unos 4 ms.
 - Las pruebas usan un `QEventLoop`: `QTest.qWait` no deja trabajar a los hilos del motor.

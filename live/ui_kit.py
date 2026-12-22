@@ -142,6 +142,7 @@ class Option(QAbstractButton):
         self.setAccessibleName(title)
         self.setAccessibleDescription(text)
         self.dot = 16
+        self.setMinimumHeight(48)                               # también las de una línea se tocan con el dedo
         self.body = QHBoxLayout(self)
         self.body.setContentsMargins(38, 7, 12, 7)
         col = QVBoxLayout()

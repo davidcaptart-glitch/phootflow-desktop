@@ -431,8 +431,15 @@ class Screen(Base):
         s.decide("DSC00002.ARW", fav=True)
         s.decide("DSC00003.ARW", keep=False)
         names = {w: [p["name"][-1] for p in s.wall(w)] for w in ("kept", "fav", "all")}
-        self.assertEqual(names, {"kept": ["1"], "fav": ["2"], "all": ["1", "2", "4"]})
+        self.assertEqual(names, {"kept": ["1", "2"], "fav": ["2"], "all": ["1", "2", "4"]})
         self.assertTrue(all(os.path.exists(p["path"]) for p in s.wall("all")))
+        s.proposals["DSC00004.ARW"] = "Ojos cerrados"                      # propuesta sin decidir: ni con «todas»
+        s.wall_hide("DSC00001.ARW")
+        self.assertEqual([p["name"][-1] for p in s.wall("all")], ["2"])
+        self.assertTrue(s.photos["DSC00001.ARW"].keep)                      # quitarla de la sala no es descartarla
+        s.decide("DSC00004.ARW", keep=True)
+        s.wall_hide("DSC00001.ARW", False)
+        self.assertEqual(([p["name"][-1] for p in s.wall()], s.wall_hidden()), (["1", "2", "4"], []))
 
     def test_closed_eyes_are_proposed(self):
         s = self.session()

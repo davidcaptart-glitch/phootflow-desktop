@@ -83,6 +83,9 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   Revisar (`review_view.ReviewPage`), Cerrar (`close_view.ClosePage`: resumen y foto a foto, `closing.plan` en un hilo) y entrega a
   tamaño completo (`live/deliver.py` sin Qt: `run`, `state`; se para y se sigue otro día; sin ZIP, nube ni mover descartadas: eso, en
   Events). `edits_engine` se importa en el hilo principal: cargado en el de la entrega, el proceso caía a veces.
+  Pantalla del evento (`wall_view.WallPage` = mandos, `Stage` = lo que se ve, `WallWindow` = la ventana de la sala; `live/wall.py` sin
+  Qt = orden y ajustes): solo lo que da `session.wall()` (conservadas y favoritas de fábrica; `wall_hide` quita una sin descartarla);
+  en la sala, nunca texto de la app. Pruebas en `tests/test_live_wall.py`.
   Un widget no se hace visible antes de tener padre: sale suelto y se lleva el foco. Pruebas en `tests/test_live_view.py` y
   `tests/test_live_deliver.py`.
   Cámara simulada en `tests/live_camera.py`; medir: `python tools/medir_directo.py fotos|sesion|caras`.

@@ -272,6 +272,7 @@ class LiveSession:
     def start(self) -> None:
         if self._threads:
             return
+        import edits_engine  # noqa: F401                       # aquí, en el hilo principal: ver `deliver.py`
         self._stop.clear()
         self._threads = [threading.Thread(target=self._watch_loop, name="directo-carpeta", daemon=True)]
         self._threads += [threading.Thread(target=self._work_loop, name=f"directo-{i}", daemon=True)
@@ -1340,14 +1341,34 @@ class LiveSession:
         return max(0, int((self._free - self.min_free) / each))
 
     def wall(self, which: str = "kept") -> list[dict]:
-        """Fotos para la pantalla del evento, en orden de toma: «kept» = aceptadas a mano, «fav» = favoritas, «all» = todas
-        menos las apartadas. Son los JPG de «Directo»; nada sale del equipo. `version` cambia si se vuelve a revelar."""
-        want = {"kept": lambda p: p.reviewed and p.keep, "fav": lambda p: p.fav and p.keep, "all": lambda p: p.keep}[which]
+        """Fotos para la pantalla del evento, en orden de toma: «kept» = conservadas a mano o favoritas, «fav» = favoritas,
+        «all» = también las que no se han mirado, salvo las que se propone descartar. Nunca descartadas, apartadas, tardías ni
+        las quitadas con `wall_hide`. Son los JPG de «Directo»; nada sale del equipo. `version` cambia si se vuelve a revelar."""
+        ok = {"kept": lambda k, p: p.reviewed or p.fav, "fav": lambda k, p: p.fav,
+              "all": lambda k, p: p.reviewed or p.fav or k not in self.proposals}[which]
         with self._lk:
+            off = self.store.data.get("wall_off", {}) if self.store else {}
+
+            def want(k, p):
+                return p.keep and not p.error and k not in off and ok(k, p) and self.rec[k].get("state") not in (
+                    ASIDE, FAILED, LATE, LEFT)
             return [{"key": k, "name": p.name, "path": os.path.join(self.dir, self.rec[k]["out"]), "fav": p.fav,
                      "version": self.rec[k].get("at", "")}
                     for k, p in sorted(self.photos.items(), key=lambda kv: _when(kv[1]))
-                    if (self.rec.get(k) or {}).get("out") and want(p)]
+                    if (self.rec.get(k) or {}).get("out") and want(k, p)]
+
+    def wall_hide(self, key: str, on: bool = True) -> None:
+        """Quita una foto de la pantalla del evento (o la devuelve). No la descarta: solo deja de salir en la sala."""
+        with self._lk:
+            self.store.put("wall_off", key, True if on else None)
+        try:
+            self.store.flush()
+        except OSError:                                         # vale ya; llega al disco con lo siguiente que se guarde
+            pass
+
+    def wall_hidden(self) -> list[str]:
+        with self._lk:
+            return [k for k in self.store.data.get("wall_off", {}) if k in self.photos] if self.store else []
 
     def listing(self) -> list[dict]:
         """Las fotos en orden de toma, con su estado y lo que se propone; `seq` = el orden en que llegaron."""

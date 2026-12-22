@@ -223,6 +223,8 @@ class NowPage(QWidget):
 
     go = Signal(str)            # «event»: ir a cambiar la carpeta o el estilo
     edit = Signal(str)          # «Retocar en Studio»: la ruta de la foto
+    decided = Signal()          # se ha decidido o deshecho algo: la sala lo nota ya
+    wall_photo = Signal(str)    # quitar de la pantalla del evento, o volver a poner
 
     def __init__(self):
         super().__init__()
@@ -234,6 +236,7 @@ class NowPage(QWidget):
         self._shown: tuple = ()
         self._said_until = 0.0
         self.clock = time.monotonic
+        self.wall = None                                        # `WallPage`: cómo está la pantalla del evento
         self.loaded = _Loaded()
         self.loaded.done.connect(self._image_ready)
         self.pool = QThreadPool(self)
@@ -242,7 +245,7 @@ class NowPage(QWidget):
         self.timer = QTimer(self, interval=1000, timeout=self._second)
         for seq, fn in (("P", lambda: self.decide(keep=True)), ("X", lambda: self.decide(keep=False)), ("F", self.toggle_fav),
                         ("R", self.retouch), ("Left", lambda: self.step(1)), ("Right", lambda: self.step(-1)),
-                        ("End", self.go_last), ("Space", self.toggle_pause), ("Ctrl+Z", self.undo)):
+                        ("End", self.go_last), ("Q", self.toggle_wall), ("Space", self.toggle_pause), ("Ctrl+Z", self.undo)):
             q = QShortcut(QKeySequence(seq), self, fn, context=Qt.WidgetWithChildrenShortcut)
             q.setAutoRepeat(seq in ("Left", "Right"))           # dejar la tecla puesta no decide varias fotos
         self.setFocusPolicy(Qt.StrongFocus)
@@ -295,6 +298,10 @@ class NowPage(QWidget):
         self.b_edit.clicked.connect(self.retouch)
         for b in (self.b_keep, self.b_out, self.b_fav, self.b_edit):
             c.addWidget(b)
+        self.b_wall = BigButton(tr("Quitar de la pantalla"), "eye_off", "Q", height=48,
+                                tip=tr("Desaparece al momento de la sala (Q). No la descarta ni la borra"))
+        self.b_wall.clicked.connect(self.toggle_wall)
+        c.addWidget(self.b_wall)
         self.said = QLabel("")
         self.said.setObjectName("muted")
         self.said.setWordWrap(True)
@@ -312,7 +319,7 @@ class NowPage(QWidget):
         g.setContentsMargins(12, 10, 12, 10)
         g.setVerticalSpacing(7)
         self.state: dict[str, QLabel] = {}
-        for i, (k, name) in enumerate((("folder", tr("Carpeta")), ("disk", tr("Disco")), ("more", tr("Avisos")))):
+        for i, (k, name) in enumerate((("folder", tr("Carpeta")), ("disk", tr("Disco")), ("wall", tr("Pantalla")), ("more", tr("Avisos")))):
             val = QLabel("")
             val.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
             g.addWidget(QLabel(name), i, 0)
@@ -416,6 +423,8 @@ class NowPage(QWidget):
         few = st["room_for"] is not None and st["room_for"] < FEW
         self._state("disk", gb(st["free"]) + (" · " + tr("~{n} fotos").format(n=st["room_for"]) if few else ""),
                     T.DANGER if st["hold"] else T.CROSS_WARN if few else T.MUTED)
+        if self.wall is not None:
+            self._state("wall", *self.wall.summary())
         a = st["alert"]
         more = max(0, sum(not n["seen"] for n in self.s.notices) - (1 if a and a["id"] else 0))
         self._state("more", tr("{n} más").format(n=more) if more else tr("ninguno más") if a else tr("ninguno"), T.MUTED)
@@ -490,6 +499,7 @@ class NowPage(QWidget):
             b.setCheckable(True)
             b.setChecked(bool(on))
         self.b_last.setVisible(bool(r) and not self.follow)
+        self._wall_button()
         if not r:
             self.photo.message = tr("Todo listo. La primera foto que llegue a la carpeta aparecerá aquí.")
             self.photo.pm = QPixmap()
@@ -512,6 +522,21 @@ class NowPage(QWidget):
                 self.pool.start(_Load(want, r["out"], want[2], self.loaded))
         self._caption()
         self.photo.update()
+
+    def _wall_button(self) -> None:
+        if not hasattr(self, "b_wall"):                         # «Revisar» no la tiene: se quita desde «En directo»
+            return
+        role = self.wall.role(self.key) if self.wall is not None else ""
+        self.b_wall.setVisible(bool(role))
+        self.b_wall.set_look(*((tr("Volver a ponerla"), "eye") if role == "hidden" else (tr("Quitar de la pantalla"), "eye_off")))
+
+    def toggle_wall(self) -> None:
+        role = self.wall.role(self.key) if self.wall is not None else ""
+        if role and hasattr(self, "b_wall") and not self._just_swapped():
+            self.wall_photo.emit(self.key)
+            self._tell(self.row()["name"] + ": " + (tr("vuelve a la pantalla") if role == "hidden" else
+                                                    tr("quitada de la pantalla. Sigue conservada")))
+            self._wall_button()
 
     def _image_ready(self, token, img: QImage) -> None:
         if token == self._shown and not img.isNull():
@@ -564,6 +589,7 @@ class NowPage(QWidget):
             self._tell(tr("No se ha podido guardar: {e}").format(e=e.strerror or e))
             self.refresh()
             return False
+        self.decided.emit()
         name = r["name"]
         self._tell(name + ": " + (tr("favorita") if kw.get("fav") else tr("ya no es favorita") if "fav" in kw
                                   else tr("conservada") if kw["keep"] else tr("descartada. No se borra nada")))
@@ -582,6 +608,7 @@ class NowPage(QWidget):
             key = self.s.undo()
         except OSError as e:
             return self._tell(tr("No se ha podido deshacer: {e}").format(e=e.strerror or e))
+        self.decided.emit()
         self.refresh()
         if key:
             self._tell(tr("Deshecho: {n}").format(n=self.s.photos[key].name))
