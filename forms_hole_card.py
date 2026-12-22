@@ -112,10 +112,11 @@ def fill(ui, h: dict, use) -> None:
         r = H.row(t)
         if t.get("make", "tap") == "tap":
             ui._row("Broca", label(f"Ø {H.num(r['drill'])} mm"))
-            hint("La rosca queda apuntada, no dibujada: la hace el taller con su macho.")
+            hint("La rosca queda apuntada, no dibujada: la hace el taller con su macho. No tiene hélice: en pantalla siempre se ve con su halo.")
         else:
             _field(ui, "Holgura", t.get("gap") or 0, lambda v: part("thread", gap=v), tip="Lo que se ensancha el diámetro para que el tornillo entre")
-            hint("La hélice va en la pieza. La holgura depende de tu impresora: haz antes una prueba pequeña.")
+            hint("La hélice va en lo que exportes" + (". Aquí la ves simplificada, con su halo." if ui.v.s.simple else ".")
+                 + " La holgura depende de tu impresora: haz antes una prueba pequeña.")
         _field(ui, "Fondo de rosca", t.get("depth"), lambda v: part("thread", depth=v), "todo el agujero")
         _field(ui, "Fondo de broca", h["depth"], lambda v: use({**h, "depth": v}), "pasante")
     else:

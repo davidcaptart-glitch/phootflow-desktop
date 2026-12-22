@@ -47,6 +47,7 @@ ICONS = {
     "account": '<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/>',
     "modules": '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/>'
                '<rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
+    "forms": '<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/>',
     "keys": '<rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/>',
     "search": '<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>',
     "gear": '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 '
@@ -1484,6 +1485,21 @@ class SettingsScreen(QWidget):
                 w.blockSignals(True)
                 w.setCurrentIndex(i)
                 w.blockSignals(False)
+
+    # ---------------------------------------------------------- Forms
+    def _build_forms(self, p: Page) -> None:
+        import forms_prefs as FPR
+        g = p.group("Vista 3D")
+        self.w_threads = select(FPR.THREADS, FPR.threads())
+        self.w_threads.currentIndexChanged.connect(lambda _i: FPR.set_threads(self.w_threads.currentData()))
+        g.add("Roscas en 3D", "Simplificadas (el agujero con su halo) o detalladas (la hélice de verdad). No cambia la pieza ni lo que se "
+              "exporta", self.w_threads, "new", key="threads")
+
+    def _refresh_forms(self) -> None:
+        import forms_prefs as FPR
+        self.w_threads.blockSignals(True)
+        self.w_threads.setCurrentIndex(self.w_threads.findData(FPR.threads()))
+        self.w_threads.blockSignals(False)
 
     # ---------------------------------------------------------- Cuenta y licencia
     def _build_account(self, p: Page) -> None:

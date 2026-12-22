@@ -30,6 +30,7 @@ SECTIONS = (
     ("assistant", "Asistente", "Mascota, sugerencias, tono y animación"),
     ("perf", "Rendimiento", "Fotos a la vez y calidad"),
     ("color", "Color", "Espacio de trabajo, de salida y prueba de color"),
+    ("forms", "Forms", "Cómo se ven las roscas en 3D"),
     ("account", "Cuenta y licencia", "Tu licencia y este equipo"),
     ("modules", "Módulos y espacios", "Espacios fijados, perfiles y reglas"),
     ("keys", "Atajos de teclado", "Ver y buscar teclas"),
@@ -48,6 +49,7 @@ SUBTITLES = {
     "assistant": "Tu compañero del modo Híbrido: cuándo aparece y cómo te habla",
     "perf": "Más rápido o más ligero",
     "color": "Cómo trata STUDIO el color, de la cámara al archivo",
+    "forms": "Cómo se ven las piezas en FORMS mientras trabajas",
     "account": "Tu licencia en este equipo",
     "modules": "Espacios fijados, perfiles de trabajo y reglas de carpetas",
     "keys": "Las teclas de cada módulo, del registro común de acciones",
@@ -87,6 +89,11 @@ HELP = {
               "exporta también en un espacio amplio. ProPhoto y Adobe RGB, mejor en TIFF de 16 bits.",
               [("studio", "Espacio de trabajo de una foto: Foto › «Prueba de color: perfil y espacio de trabajo…»"),
                ("studio", "Formato al exportar: JPG o TIFF de 16 bits")]),
+    "forms": ("Forms", "Simplificadas: el agujero con un halo del diámetro de la rosca; calcula y pinta más rápido. "
+              "Detalladas: la hélice de verdad en las roscas modeladas; las «Para el taller» no tienen hélice y siguen con su "
+              "halo. Solo cambia lo que ves: lo que se exporta lo decide cada agujero.",
+              [("forms", "Para el taller o Modelada: en la tarjeta de cada agujero"),
+               ("forms", "Lo mismo, a mano: «Roscas» en la barra de debajo de la pieza")]),
     "account": ("Cuenta", "La licencia funciona 7 días sin conexión y se comprueba sola cada 6 horas.", []),
     "modules": ("Módulos y espacios", "Los espacios que fijas salen primero en el selector de arriba. Un perfil o una "
                 "regla nunca abre lo que tu licencia no incluye.",

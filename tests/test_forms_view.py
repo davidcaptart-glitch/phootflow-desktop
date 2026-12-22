@@ -1,22 +1,26 @@
 """La ventana de FORMS de verdad: dibujar, empujar, escribir, árbol, repetir, fallos, importar y guardar. Y el dibujo
 paso a paso (`forms.draft`), sin ventana."""
+import copy
 import math
 import os
 import shutil
 import tempfile
 import unittest
+from unittest import mock
 
 import tests._qt_env  # noqa: F401
 import numpy as np
-from PySide6.QtCore import QEventLoop, QPoint, Qt, QTimer
+from PySide6.QtCore import QEventLoop, QPoint, QSettings, Qt, QTimer
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
+import forms_prefs as FPR
 import theme as T
 from forms import doc as D
 from forms import draft as DR
 from forms import engine as E
 from forms import gestures as G
+from forms import holes as H
 from forms import store as ST
 from tests import forms_parts as P
 
@@ -315,6 +319,49 @@ class Ventana(unittest.TestCase):
         w.set_tool("select")
         w.select("")
         self.assertNotIn("Fondo de rosca", w.ui.fields)          # sin la herramienta, vuelven las propiedades de la pieza
+
+    def test_how_threads_are_shown_changes_nothing_else(self):
+        ini = QSettings(os.path.join(tempfile.mkdtemp(), "s.ini"), QSettings.IniFormat)
+        with mock.patch.object(FPR, "_q", lambda: ini):
+            w = self.w
+            w.look_threads()
+            self.idle()
+            w.set_tool("rect")
+            self.click((0, 0, 0))
+            self.type("60x40")
+            w.set_tool("push")
+            self.click((30, 20, 0))
+            self.type("12")
+            w.ui.fit()
+            w.set_tool("hole")
+            w.use_hole(H.with_thread(w.next_hole(), "M", "M6", make="model"))
+            self.click((15, 20, 12))
+            self.idle()
+            simple, doc = self.vol, copy.deepcopy(w.s.doc)
+            self.assertTrue(w.s.shown["simple"])
+            self.assertEqual(w.ui.note(w.feature()), "M6 · modelada")
+            self.assertIsNotNone(self.v.r.opts["strokes"])
+            files = []
+            with tempfile.TemporaryDirectory() as d:
+                for k in ("simple", "detail"):
+                    w.ui.th_act[k].trigger()                     # desde la barra de vista
+                    self.idle()
+                    self.assertEqual((ini.value("forms/threads", "simple"), w.s.shown["simple"]), (k, k == "simple"))
+                    w._info = lambda t: None
+                    w.export(os.path.join(d, k + ".stl"))
+                    self.idle()
+                    w.export(os.path.join(d, k + ".step"))
+                    self.idle()
+                    with open(os.path.join(d, k + ".stl"), "rb") as f:
+                        files.append((f.read(), {x: v for x, v in w.engine.call("measure", {"path": os.path.join(d, k + ".step"), "format": "STEP"}).items()
+                                                 if x in ("volume", "solids", "kinds", "valid", "bbox")}))
+            self.assertLess(self.vol, simple - 10)               # ahora se ve la hélice
+            self.assertIsNone(self.v.r.opts["strokes"])
+            self.assertEqual(files[0], files[1])                 # los mismos triángulos, el mismo volumen y las mismas caras: la misma mano
+            self.assertEqual(w.s.doc["parts"], doc["parts"])                  # y la receta, ni tocarla
+            FPR.set_threads("simple")                            # desde Ajustes
+            self.idle()
+            self.assertAlmostEqual(self.vol, simple, places=6)
 
     def test_a_failure_is_shown_and_deleting_warns(self):
         self.plate()

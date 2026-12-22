@@ -19,6 +19,7 @@ from PySide6.QtCore import QObject, QTimer, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QApplication, QColorDialog, QFileDialog, QInputDialog, QMessageBox, QWidget
 
+import forms_prefs as FPR
 import history.live as HL
 import settings_link as SL
 from forms import doc as D
@@ -97,6 +98,7 @@ class FormsView(QWidget):
         self._save = QTimer(self, interval=1500, singleShot=True, timeout=self.save_now)
         self.s = SS.Session(self.engine, D.new_form(tr("Pieza sin título")), MESH)
         self.s.files = ST.STORE.project_dir(cfg, self.s.doc["id"])
+        self.s.simple = FPR.threads() == "simple"
         self.ui = FPN.build(self)
         self.v = self.ui.viewer
         self.v.did.connect(self._did)
@@ -109,6 +111,7 @@ class FormsView(QWidget):
         import forms_actions as FA
         FA.attach(self)
         self.look_engine()
+        FPR.told.changed.connect(self.look_threads)
 
     @property
     def why(self) -> str:
@@ -134,6 +137,7 @@ class FormsView(QWidget):
     def showEvent(self, e) -> None:
         super().showEvent(e)
         self.look_engine()
+        self.look_threads()
 
     @property
     def part(self) -> dict:
@@ -278,6 +282,22 @@ class FormsView(QWidget):
             self._show(refit)
             return
         self.work(self.s.rebuild, lambda _g, err: (self._show(refit), self.ui.say(str(err)) if err else self._tell_fail()))
+
+    def look_threads(self) -> None:
+        """¿Ha cambiado cómo se ven las roscas (aquí o en Ajustes)? Solo se recalcula si hay alguna modelada."""
+        simple = FPR.threads() == "simple"
+        self.ui.threads()
+        if simple == self.s.simple or not self.isVisible():
+            return
+        if self.busy:                                        # cuando acabe lo que está haciendo
+            QTimer.singleShot(200, self, self.look_threads)
+            return
+        self.s.simple = simple
+        if self.has_engine and X.helices(self.part):
+            self.work(self.s.rebuild, lambda _g, err: (self._show(), self.ui.say(str(err)) if err else self._tell_fail()),
+                      "Calculando…" if simple else "Calculando la hélice de las roscas…")
+        else:
+            self.changed.emit()
 
     def undo(self) -> None:
         self._step(self.s.undo, "Deshecho: ", "undo")
@@ -664,7 +684,8 @@ class FormsView(QWidget):
             if r["warnings"]:
                 text += "\n\n" + tr("Se ha exportado sin esto, que tiene un fallo:") + "\n" + "\n".join(r["warnings"])
             self._info(text)
-        self.work(lambda: X.export(self.engine, self.part, path, common=self.s.doc["params"], files=self.s.files), end, "Exportando…")
+        self.work(lambda: X.export(self.engine, self.part, path, common=self.s.doc["params"], files=self.s.files), end,
+                  "Exportando… Calcula la hélice de las roscas: puede tardar" if X.helices(self.part) else "Exportando…")
 
     # ------------------------------------------------------------------ documento
     def path(self) -> str:
@@ -689,6 +710,7 @@ class FormsView(QWidget):
     def _set_doc(self, doc: dict, fresh: bool) -> None:
         self.v.cancel()
         self.s = SS.Session(self.engine, doc, MESH, ST.STORE.project_dir(self.cfg, doc["id"]))
+        self.s.simple = FPR.threads() == "simple"
         self.fresh, self._last, self.sel = fresh, None if fresh else doc, ""
         self.set_tool("select")
         self.docChanged.emit()

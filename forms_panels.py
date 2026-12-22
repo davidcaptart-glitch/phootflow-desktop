@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QDialog, QDia
 import brand_icons as BI
 import fold_panel as FP
 import forms_hole_card as HC
+import forms_prefs as FPR
 import render_icons as RI
 import settings_link as SL
 import theme as T
@@ -57,6 +58,7 @@ GROUPS = (
 INFO = {k: (n, tip, key, ok) for _g, ts in GROUPS for k, n, tip, key, ok in ts} | {"select": ("Elegir", "Clic elige; arrastrar gira la vista", "V", 1)}
 TABS = (("draw", "Dibujar", "rect", ("line", "rect", "circle", "arc", "polygon")), ("volume", "Volumen", "push", ("push", "revolve")),
         ("combine", "Combinar", "fillet", ("fillet", "chamfer", "shell", "hole", "slot", "linear", "circular", "mirror")), ("dims", "Cotas", "dim", ("dim",)))
+WIDE_BAR = 1160                              # px del lienzo desde los que la barra de abajo lleva los rótulos enteros
 STYLES = (("tech", "Técnico"), ("shaded", "Sombreado"), ("wire", "Alambre"), ("xray", "Rayos X"))
 VIEW_BTNS = (("persp", "Perspectiva"), ("top", "Planta"), ("front", "Alzado"), ("left", "Perfil"), ("iso", "Iso"))
 AXES = (("X", "Eje X"), ("Y", "Eje Y"), ("Z", "Eje Z"))
@@ -277,7 +279,7 @@ class Ui(QObject):
         vw.cameraChanged.connect(lambda _i: self._camera())
         vw.measuring.connect(self._measure)
         vw.chosen.connect(self._chosen)
-        vw.measured.connect(lambda m: self._measure("Distancia", show(m["mm"])) if m else self._measure("", ""))
+        vw.measured.connect(lambda m: self._measure("Distancia" + (" · roscas simplificadas" if (self.v.s.shown or {}).get("simple") else ""), show(m["mm"])) if m else self._measure("", ""))
         vw.installEventFilter(self)
         self._doc()
 
@@ -569,6 +571,7 @@ class Ui(QObject):
     def eventFilter(self, o, e) -> bool:
         if o is self.viewer and e.type() in (QEvent.Resize, QEvent.Show):
             self.place()
+            self.threads()
             self._magnet()
         return False
 
@@ -715,6 +718,21 @@ class Ui(QObject):
             s.addWidget(b)
             self.style_btn[k] = b
         h.addWidget(seg)
+        self.th_btn = QToolButton()
+        self.th_btn.setObjectName("fmBtn")
+        self.th_btn.setPopupMode(QToolButton.InstantPopup)
+        self.th_btn.setToolTip(tr("Cómo se ven las roscas en 3D. No cambia la pieza ni lo que se exporta"))
+        m = QMenu(self.th_btn)
+        self.th_act = {}
+        for k, t, tip in (("simple", "Simplificadas", "El agujero con su halo: calcula y pinta más rápido"),
+                          ("detail", "Detalladas", "La hélice de verdad en las modeladas; las del taller siguen con su halo")):
+            a = self.th_act[k] = m.addAction(f"{tr(t)} · {tr(tip)}", lambda k=k: FPR.set_threads(k))
+            a.setCheckable(True)
+        m.addSeparator()
+        m.addAction(tr("Cambiar en Ajustes ›"), lambda: SL.open_settings("forms", "threads"))
+        self.th_btn.setMenu(m)
+        h.addWidget(self.th_btn)
+        self.threads()
         h.addStretch(1)
         self.magnet = button("", self.flip_magnet, "El imán se pega a puntos, ejes y rejilla (Ctrl+U). Ctrl al dibujar lo suelta", name="fmPill")
         self.magnet.setCheckable(True)
@@ -730,13 +748,20 @@ class Ui(QObject):
         vw.set_option("edges", k != "shaded")
         vw.set_xray(k == "xray")
 
+    def threads(self) -> None:
+        now = FPR.threads()
+        for k, a in self.th_act.items():
+            a.setChecked(k == now)
+        self.th_btn.setVisible(not self.viewer.isVisible() or self.viewer.width() >= 760)      # más estrecha no cabe: queda en Ajustes
+        self.th_btn.setText((tr("Roscas") if self.viewer.width() < WIDE_BAR else tr("Roscas: ") + tr(dict(FPR.THREADS)[now]).lower()) + "  ▾")
+
     def flip_magnet(self) -> None:
         self.viewer.magnet = not self.viewer.magnet
         self._magnet()
 
     def _magnet(self) -> None:
         on = self.viewer.magnet
-        self.magnet.setText(tr(("Imán" if self.viewer.width() < 960 else "Imán: puntos · ejes · rejilla") if on else "Imán apagado"))
+        self.magnet.setText(tr(("Imán" if self.viewer.width() < WIDE_BAR else "Imán: puntos · ejes · rejilla") if on else "Imán apagado"))
         put(self.magnet, on)
 
     # --- derecha
@@ -882,7 +907,7 @@ class Ui(QObject):
         if t == "extrude" and f.get("through"):
             return tr("pasante")
         if t == "hole" and f.get("thread"):
-            return HO.label(f["thread"])
+            return HO.label(f["thread"]) + (tr(" · modelada") if f["thread"].get("make") == "model" else "")
         if key:
             pre, post = {"hole": ("Ø ", ""), "fillet": ("R ", ""), "revolve": ("", "°")}.get(t, ("", " mm"))
             return pre + self.worth(f.get(key)) + post
@@ -980,6 +1005,10 @@ class Ui(QObject):
             self.p_lay.addWidget(label("PIEZA", "fmLbl"))
             self._row("Medidas", label(" × ".join(num(b - a) for a, b in zip(lo, hi)) + " mm"))
             self._row("Volumen", label(f"{num(body['volume'] / 1000)} cm³"))
+            if v.s.shown.get("simple"):
+                self.p_lay.addWidget(label("Cuenta con el agujero simplificado: la hélice de las roscas modeladas se resta al exportar."))
+            elif any(m["make"] == "model" for m in v.s.shown.get("threads") or []):
+                self.p_lay.addWidget(label("Cuenta con la hélice de las roscas modeladas."))
         self.sel_lbl = label("")
         self.p_lay.addWidget(self.sel_lbl)
         self._chosen()
@@ -1014,6 +1043,9 @@ class Ui(QObject):
             f = faces[0]
             kind = {"plane": "Cara plana", "cylinder": "Cilindro", "cone": "Cono", "sphere": "Esfera", "torus": "Toro"}.get(f["kind"], "Cara curva")
             out.append(f"{tr(kind)} · {num(f['area'])} mm²" + (f" · Ø {num(2 * f['radius'])}" if "radius" in f else ""))
+            shown, model = self.v.s.shown, {g["id"] for g in self.v.part["features"] if (g.get("thread") or {}).get("make") == "model"}
+            if shown.get("simple") and any(k in model for n in f["names"] for k in n.split("/")):
+                out.append(tr("Es el agujero simplificado, sin la hélice"))
         elif faces:
             out.append(f"{len(faces)} {tr('caras')}")
         if len(edges) == 1:
@@ -1046,6 +1078,11 @@ class Ui(QObject):
                 self._field(f"pt:{fixed[0]}:{k}", f"{'Centro' if round_ else 'Inicio'} {ax}", ents[fixed[0]]["p"][k])
         self.p_lay.addWidget(label("Se apoya en una cara y la sigue si cambia." if isinstance(f.get("plane"), dict) else "Dibujado en un plano fijo."))
 
+    def _threads_last(self, f: dict) -> None:
+        """Al sumar o cortar: con qué agujero se hace la cuenta."""
+        if f.get("op") in ("add", "cut") and any((g.get("thread") or {}).get("make") == "model" for g in self.v.part["features"]):
+            self.p_lay.addWidget(label("Se calcula con el agujero simplificado: la hélice de las roscas modeladas se hace al final, en lo que quede de pared."))
+
     def _f_extrude(self, f: dict) -> None:
         if not f.get("through"):
             self._field("distance", "Distancia", f["distance"])
@@ -1055,6 +1092,7 @@ class Ui(QObject):
             c.setChecked(bool(f.get("through")))
             c.clicked.connect(lambda on: self.v.change("Pasante", lambda p: D.get(p, fid).update(through=bool(on), back=bool(on))))
             self.p_lay.addWidget(c)
+        self._threads_last(f)
 
     def _f_push(self, f: dict) -> None:
         self._field("distance", "Distancia", f["distance"])
@@ -1079,6 +1117,7 @@ class Ui(QObject):
     def _f_revolve(self, f: dict) -> None:
         self._field("angle", "Ángulo", f.get("angle", 360), "°")
         self._choice("op", "Qué hace", f.get("op", "new"), OPS)
+        self._threads_last(f)
 
     def _of(self, f: dict) -> None:
         what = tr("toda la pieza") if f["of"] == "body" else ", ".join(self.v.op_name(k) for k in f["of"] if any(g["id"] == k for g in self.v.part["features"]))
