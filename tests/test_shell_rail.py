@@ -60,6 +60,53 @@ class TestRail(unittest.TestCase):
         self.assertEqual(pm.deviceIndependentSize().width(), 24)
 
 
+    def test_tres_modulos_3d_proximamente(self):
+        from shell_rail import ComingCard, ModuleRail
+        self.assertEqual(BI.COMING, ("forms", "sculpt", "render"))
+        self.assertFalse(set(BI.COMING) & set(BI.MODULES))           # nunca cuentan como disponibles
+        for k in BI.COMING:
+            self.assertIn(BI.GRADIENT[k][0], BI.svg(k))
+            ET.fromstring(BI.svg(k, 24))
+        r = ModuleRail()
+        for k in BI.MODULES:
+            r.add_module(k, k.title(), "tip")
+        for k in BI.COMING:
+            r.add_coming(k, k.title(), "tip")
+        self.assertEqual(list(r.buttons), list(BI.MODULES))           # el Shell solo cambia a estos
+        b = r.coming_buttons["render"]
+        self.assertFalse(b.isCheckable())
+        self.assertTrue(b.property("coming"))
+        got = []
+        r.coming.connect(got.append)
+        b.click()
+        self.assertEqual(got, ["render"])
+        c = ComingCard("render")
+        texts = " ".join(w.text() for w in c.findChildren(__import__("PySide6.QtWidgets", fromlist=["QLabel"]).QLabel))
+        self.assertIn("RENDER", texts)
+        self.assertIn("PRÓXIMAMENTE", texts)
+        c.close()
+        r.close()
+
+    def test_shell_no_entra_en_los_proximos(self):
+        import app as A
+        import shell_wiring as SW
+        A.make_app()
+        A.Shell.remember_start = False
+        sh = A.Shell()
+        try:
+            self.assertEqual(set(sh.rail.coming_buttons), set(BI.COMING))
+            self.assertFalse(set(BI.COMING) & set(sh.env_btn))          # ni Ctrl+Tab ni el grupo de módulos
+            env = sh.env
+            sh.rail.coming_buttons["forms"].click()
+            self.assertEqual(sh.env, env)                               # no entra
+            self.assertEqual(sh._coming_card.key, "forms")
+            sh._coming_card.close()
+            SW._coming_modules(sh)                                      # una sola vez
+            self.assertEqual(len(sh.rail.coming_buttons), 3)
+        finally:
+            sh.close()
+            sh.deleteLater()
+
 
 class TestRailScroll(unittest.TestCase):
     """Ventanas bajas: los módulos se desplazan; Library, Academy, Ajustes y Exportar siguen fijos."""

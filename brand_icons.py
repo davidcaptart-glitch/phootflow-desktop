@@ -5,6 +5,9 @@ El logo de PhootFlow es siempre el real (`assets/mark.png`): aquí no se redibuj
 from __future__ import annotations
 
 MODULES = ("events", "studio", "edits", "graphics", "vector", "flow", "fashion")
+# módulos 3D decididos que aún no se pueden usar: en el carril, gris y «Próximamente» (nunca disponibles ni de inicio).
+# Colores aprobados con las maquetas «Entornos 3D» (variante A: lima, orquídea, amarillo sol); se cambian solo aquí.
+COMING = ("forms", "sculpt", "render")
 
 # degradado de cada módulo: (oscuro, claro). El oscuro es el color «principal» del módulo.
 GRADIENT = {
@@ -15,12 +18,16 @@ GRADIENT = {
     "vector": ("#12A36B", "#5FE3A6"),
     "flow": ("#0AA5C0", "#66E6F2"),
     "fashion": ("#FF4D3D", "#FFA06B"),
+    "forms": ("#4F8A06", "#C8EC4E"),
+    "sculpt": ("#8E1CB0", "#F08CFF"),
+    "render": ("#B07E00", "#FFE066"),
 }
 
 # acento de la interfaz (bordes, selección): los tonos que ya usaban las pantallas, legibles sobre el fondo oscuro
 ACCENT = {
     "events": "#F50D8A", "studio": "#E8B04A", "edits": "#4C8DF6", "graphics": "#9B6BFF",
     "vector": "#4CC38A", "flow": "#2EC4D6", "fashion": "#FF7A59",
+    "forms": "#A8D84A", "sculpt": "#D77BEB", "render": "#F2CF3A",
 }
 
 # pictograma en una rejilla de 48: trazo blanco; las piezas con «FILL» van rellenas
@@ -37,6 +44,14 @@ _GLYPH = {
     "flow": '<path d="M24 14c-4-3-9-4-14-3v25c5-1 10 0 14 3 4-3 9-4 14-3V11c-5-1-10 0-14 3z"/><path d="M24 14v25"/>',
     "fashion": '<path d="M18 10l-9 5 3.5 7.5 4.5-2.5v19h14V20l4.5 2.5L39 15l-9-5"/>'
                '<path d="M18 10c1 3.5 3 5 6 5s5-1.5 6-5"/>',
+    # 3D: cubo con flecha de empujar, esfera con meridiano y gubia, esfera sobre el suelo con el sol
+    "forms": '<path d="M24 9 37 16.5V31.5L24 39 11 31.5V16.5Z"/><path d="M11 16.5 24 24 37 16.5M24 24V39"/>'
+             '<path d="M30.5 20.2v-7" stroke-width="2.4"/><path d="m27.8 15.6 2.7-3.2 2.7 3.2" stroke-width="2.4"/>',
+    "sculpt": '<circle cx="24" cy="25" r="13"/><path d="M11.5 25.5c4 5 21 5 25 0"/><path d="M24 12c-6.5 4-6.5 22 0 26"/>'
+              '<path d="M31 9.5c2.5 1.4 4 3.2 4.6 5.2" stroke-width="2.4"/>',
+    "render": '<circle cx="20" cy="27" r="11"/><path d="M13 31a8 8 0 0 0 10.5 3.5"/><path d="M8 41h24" stroke-width="2.4"/>'
+              '<path d="M36 7v4M36 19v4M28 15h4M40 15h4M30.3 9.3l2.2 2.2M39.5 18.5l2.2 2.2M30.3 20.7l2.2-2.2'
+              'M39.5 11.5l2.2-2.2" stroke-width="2.2"/>',
 }
 
 

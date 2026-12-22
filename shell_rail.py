@@ -11,8 +11,9 @@ solo. Los botones nunca se aplastan y el carril no sube el alto mínimo de la ve
 from __future__ import annotations
 
 from PySide6.QtCore import QEvent, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QPixmap
-from PySide6.QtWidgets import QFrame, QLabel, QScrollArea, QScroller, QToolButton, QVBoxLayout, QWidget
+from PySide6.QtGui import QIcon, QPixmap
+from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea, QScroller, QToolButton,
+                               QVBoxLayout, QWidget)
 
 import brand_icons as BI
 
@@ -25,6 +26,15 @@ QToolButton#railBtn { min-width: 64px; max-width: 64px; min-height: 58px; max-he
 QToolButton#railBtn:hover { background: #121622; color: #D9DCE6; }
 QToolButton#railBtn:checked { background: #1A1F2D; color: #FFFFFF; }
 QToolButton#railBtn[locked="true"] { color: #5A6275; }
+QToolButton#railBtn[coming="true"] { color: #5A6275; padding-top: 12px; }
+QToolButton#railBtn[coming="true"]:hover { background: #121622; color: #8A90A2; }
+QLabel#railSoon { font-size: 7px; font-weight: 700; padding: 0 2px; border-radius: 3px;
+    background: #1A1F2D; color: #8A90A2; border: 1px solid #2A3144; }
+QFrame#comingCard { background: #0D1018; border: 1px solid #2A3144; border-radius: 12px; }
+QLabel#comingTitle { color: #FFFFFF; font-size: 15px; font-weight: 700; }
+QLabel#comingTag { color: #8A90A2; font-size: 10px; font-weight: 700; letter-spacing: 0.6px; }
+QLabel#comingText { color: #C3C7D3; font-size: 12px; }
+QLabel#comingMuted { color: #8A90A2; font-size: 11px; }
 QToolButton#railAcademy, QToolButton#railLibrary { min-width: 64px; max-width: 64px; min-height: 58px; max-height: 58px; padding: 0;
     border: 1px solid #2A3144; border-radius: 10px; background: #0D1018; color: #D9DCE6; font-size: 10.5px;
     font-weight: 600; }
@@ -147,6 +157,7 @@ class ModuleRail(QFrame):
     """El carril. Señales: `library`, `academy`, `settings` y `export_clicked` (lo que hacen lo decide el Shell)."""
 
     library = Signal()
+    coming = Signal(str)     # clic en un módulo «Próximamente»: el Shell enseña su tarjeta (no entra)
     academy = Signal()
     settings = Signal()
     export_clicked = Signal()
@@ -196,6 +207,7 @@ class ModuleRail(QFrame):
         self.b_export.clicked.connect(self.export_clicked)
         v.addWidget(self.b_export, 0, Qt.AlignHCenter)
         self.buttons: dict[str, QToolButton] = {}
+        self.coming_buttons: dict[str, QToolButton] = {}
 
     def set_library_icon(self, icon) -> None:
         self.b_library.setIcon(icon)
@@ -240,8 +252,88 @@ class ModuleRail(QFrame):
         self.buttons[key] = b
         return b
 
+    def add_coming(self, key: str, text: str, tip: str) -> QToolButton:
+        """Módulo decidido que aún no se puede usar: logo en gris, «PRONTO» y sin marcarse; el clic emite `coming`."""
+        import settings_link as SL
+        b = _rail_button(text, tip + " · " + SL.tr("Próximamente"))
+        b.setProperty("module", key)
+        b.setProperty("coming", True)
+        b.setIcon(QIcon(BI.pixmap(key, 24, muted=True)))
+        soon = QLabel(SL.tr("PRONTO"), b)
+        soon.setObjectName("railSoon")
+        soon.setStyleSheet(QSS)
+        soon.ensurePolished()
+        soon.setFixedSize(soon.fontMetrics().horizontalAdvance(soon.text()) + 8, 11)
+        soon.setAlignment(Qt.AlignCenter)
+        soon.move(64 - soon.width() - 3, 2)
+        soon.setAttribute(Qt.WA_TransparentForMouseEvents)
+        b.clicked.connect(lambda _=False, k=key: self.coming.emit(k))
+        self.scroll.add(b)
+        self.coming_buttons[key] = b
+        return b
+
     def show_current(self) -> None:
         """Pone a la vista el módulo marcado (lo llama el Shell al cambiar de módulo, también por Ctrl+K)."""
         for b in self.buttons.values():
             if b.isChecked():
                 self.scroll.show_widget(b)
+
+
+class ComingCard(QFrame):
+    """Tarjeta de un módulo «Próximamente» (su ficha de `module_cards`): qué será y qué usar mientras. No entra en él."""
+
+    def __init__(self, key: str, parent: QWidget | None = None):
+        super().__init__(parent, Qt.Popup)
+        import module_cards as MC
+        import settings_link as SL
+        self.setObjectName("comingCard")
+        self.setStyleSheet(QSS)
+        self.setFixedWidth(340)
+        c = MC.card(key) or {"name": key.title(), "tagline": "", "purpose": "", "not_when": []}
+        v = QVBoxLayout(self)
+        v.setContentsMargins(16, 14, 16, 14)
+        v.setSpacing(8)
+        head = QHBoxLayout()
+        head.setSpacing(10)
+        logo = QLabel()
+        logo.setPixmap(BI.pixmap(key, 36))
+        head.addWidget(logo)
+        col = QVBoxLayout()
+        col.setSpacing(1)
+        t = QLabel(c.get("name", key.title()).upper())
+        t.setObjectName("comingTitle")
+        tag = QLabel(SL.tr("PRÓXIMAMENTE · AÚN NO SE PUEDE ABRIR"))
+        tag.setObjectName("comingTag")
+        col.addWidget(t)
+        col.addWidget(tag)
+        head.addLayout(col, 1)
+        v.addLayout(head)
+        text = (c.get("tagline") or "").replace("Próximamente: ", "")
+        lab = QLabel(text[:1].upper() + text[1:])
+        lab.setObjectName("comingText")
+        lab.setWordWrap(True)
+        v.addWidget(lab)
+        alts = [n for n in c.get("not_when", []) if isinstance(n, dict) and n.get("when")]
+        if alts:
+            mean = QLabel(SL.tr("Mientras tanto:") + "\n" + "\n".join("· " + n["when"] for n in alts[:3]))
+            mean.setObjectName("comingMuted")
+            mean.setWordWrap(True)
+            v.addWidget(mean)
+        row = QHBoxLayout()
+        row.addStretch(1)
+        ok = QPushButton(SL.tr("Entendido"))
+        ok.clicked.connect(self.close)
+        row.addWidget(ok)
+        v.addLayout(row)
+        self.key = key
+
+    def show_by(self, button: QWidget) -> None:
+        """Se abre a la derecha del botón del carril, sin salirse de la pantalla."""
+        from PySide6.QtCore import QPoint
+        self.adjustSize()
+        p = button.mapToGlobal(QPoint(button.width() + 8, 0))
+        scr = button.screen().availableGeometry() if button.screen() else None
+        if scr is not None:
+            p.setY(max(scr.top(), min(p.y(), scr.bottom() - self.height())))
+        self.move(p)
+        self.show()

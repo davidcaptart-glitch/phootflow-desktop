@@ -570,6 +570,29 @@ def _menus(shell, mb) -> None:
     shell._help_menu = h
 
 
+COMING_TIPS = {"forms": "Modelado 3D por piezas, al estilo SketchUp, con cuatro vistas",
+               "sculpt": "Escultura 3D por volumen y pinceles",
+               "render": "Imágenes realistas de objetos 3D: materiales, luz y escena"}
+
+
+def _coming_modules(shell) -> None:
+    """FORMS, SCULPT y RENDER en el carril, en gris y «Próximamente»: el clic enseña su tarjeta y no entra. No son
+    módulos disponibles (ni el grupo de botones, ni Ctrl+Tab, ni la pantalla al abrir)."""
+    rail = getattr(shell, "rail", None)
+    if rail is None or not hasattr(rail, "add_coming") or getattr(rail, "coming_buttons", None):
+        return
+    import brand_icons as BI
+    import settings_link as SL
+    import shell_rail as SR
+    for key in BI.COMING:
+        rail.add_coming(key, key.title(), SL.tr(COMING_TIPS.get(key, "")))
+
+    def show(key: str) -> None:
+        shell._coming_card = SR.ComingCard(key, shell)
+        shell._coming_card.show_by(rail.coming_buttons[key])
+    rail.coming.connect(show)
+
+
 def install(shell, v) -> None:
     """Pone la fila de menús y las pestañas encima del contenido (`v` = la columna del Shell)."""
     shell._base_qss = QApplication.instance().styleSheet() if QApplication.instance() else ""
@@ -583,6 +606,7 @@ def install(shell, v) -> None:
     shell.input_auto.detected.connect(lambda m: _detected(shell, m))
     if QApplication.instance() is not None:
         QApplication.instance().installEventFilter(shell.input_auto)
+    _coming_modules(shell)
     shell.tabs = SB.SessionTabs()
     shell.tabs.session_clicked.connect(shell.open_folder)
     shell.tabs.activated.connect(lambda k: _tab_activated(shell, k))
