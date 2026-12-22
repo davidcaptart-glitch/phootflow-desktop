@@ -6,6 +6,7 @@ Lo que hay detrás de la foto es un gris casi negro NEUTRO, para no engañar al 
 """
 
 BG = "#0c0c0e"          # visor / lienzo (detrás de la foto): neutro
+PASTEBOARD = "#1a1b1f"  # alrededor de las mesas de trabajo (Vector): el gris de la maqueta aprobada
 CHROME = "#07090f"      # cabecera y fondo de la interfaz (azul noche del logo)
 SURFACE = "#0d1018"     # paneles
 SURFACE_2 = "#121622"   # campos, bloques

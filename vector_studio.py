@@ -31,7 +31,7 @@ import vector_paint as VP
 # ------------------------------------------------------------------ tema
 # los tokens del estilo común (theme.py, docs/estilo_comun.md): antes era un gris propio al estilo de Affinity
 PALETTE = {
-    "canvas": T.BG,        # alrededor de las mesas (pasteboard): el lienzo neutro de todos los módulos
+    "canvas": T.PASTEBOARD,  # alrededor de las mesas (pasteboard): el gris de la maqueta aprobada
     "chrome": T.CHROME,    # barras
     "panel": T.SURFACE,    # paneles
     "field": T.SURFACE_2,  # campos
