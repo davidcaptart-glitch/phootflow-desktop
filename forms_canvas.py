@@ -16,8 +16,10 @@ import brand_icons as BI
 import theme as T
 from forms import draft as DR
 from forms import gestures as G
+from forms import halo as HA
 from render3d import gizmo as GZ
 from render3d import scene as SC
+from render3d import strokes as RS
 from render3d.viewer import DRAG, SceneViewer
 from render3d.views import ORDERS, VIEWS
 
@@ -71,6 +73,10 @@ class FormsViewer(SceneViewer):
     # --- lo que se enseña
     def show_result(self, r: dict | None, sketches: dict | None = None, refit: bool = False) -> None:
         self.shown = G.Shown(r) if r and r.get("mesh") else None
+        marks = HA.parts((r or {}).get("threads") or [], bool((r or {}).get("simple")), T.TECH, T.DANGER, self.devicePixelRatioF())
+        for m in marks:
+            m["seg"] = m["seg"] @ UP.T
+        self.set_option("strokes", RS.Strokes(marks) if marks else None)
         self.sketches = sketches or {}
         self.draft, self._push, self._pull, self._free, self._typed, self._hover, self.edges = None, None, None, False, "", {}, []
         sc = self.shown.scene(self.color)[0] if self.shown else SC.new_scene()
@@ -607,7 +613,7 @@ class FormsViewer(SceneViewer):
                      Qt.DashLine if cons else Qt.SolidLine)
             for q in s["points"]:
                 dot(self._lift(s["frame"], [q])[0], ACCENT, 3.0)
-        self._over_threads(p, cam, w, h, line)
+        self._over_threads(p, cam, w, h)
         # aristas elegidas y lo que hay bajo el cursor
         for k in self.edges:
             line(self.shown.lines[k], ACCENT, 3.4)
@@ -627,9 +633,8 @@ class FormsViewer(SceneViewer):
         for at in self.where_bad:
             dot(at, T.DANGER, 5.0)
 
-    def _over_threads(self, p, cam, w, h, line) -> None:
-        """La marca de las roscas: tres cuartos de vuelta en la boca, como en un plano, y su nombre una vez por operación. No están
-        en la geometría (las «modeladas» sí: de ellas solo se dice el nombre)."""
+    def _over_threads(self, p, cam, w, h) -> None:
+        """El nombre de cada rosca, una vez por operación (su halo lo pinta la escena: `forms.halo`)."""
         marks, said = (self.shown.result.get("threads") if self.shown else None) or [], set()
         many = {}
         for m in marks:
@@ -637,18 +642,11 @@ class FormsViewer(SceneViewer):
             many[m["key"]] = many.get(m["key"], 0) + 1
         for m in marks:
             n, eye = np.array(m["n"], float), UP.T @ (cam.eye() - (cam.target if cam.ortho else 0))
-            x = np.cross(n, (1.0, 0, 0) if abs(n[0]) < 0.9 else (0, 1.0, 0))
-            x /= np.linalg.norm(x)
-            a = np.linspace(0, 1.5 * math.pi, 37)[:, None]
             ends = [(m["from"], -n)] + ([(m["to"], n)] if m["through"] else [])
             for z, out in ends:
                 at = np.array(m["at"]) + n * z
                 if float((eye - (0 if cam.ortho else at)) @ out) <= 0:       # de espaldas no se ve
                     continue
-                if m["make"] == "tap":
-                    ring = at + m["major"] / 2 * (np.cos(a) * x + np.sin(a) * np.cross(n, x))
-                    line(ring, T.CHROME, 3.6)                          # se ve sobre una pieza clara y sobre una oscura
-                    line(ring, ACCENT, 1.6)
                 if m["key"] not in said:
                     said.add(m["key"])
                     k, bad = many[m["key"]], m["key"][1]

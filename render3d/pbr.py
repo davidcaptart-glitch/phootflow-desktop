@@ -26,6 +26,7 @@ from render3d import envmap as EM
 from render3d import gl as RG
 from render3d import glsl as SL
 from render3d import scene as SC
+from render3d import strokes as ST
 from render3d import uv as UV
 from render3d.camera import look_at, ortho, perspective
 from render3d.glb import srgb_to_linear
@@ -46,6 +47,7 @@ OPTS = {"env": "",                                    # vacío = el de la escena
         "grid_color": "#7C818C", "exposure": 0.0, "mode": "shaded", "xray": False,
         "tone": "filmic",            # `glsl.TONES`
         "select": SELECT,            # color de lo elegido
+        "strokes": None,             # líneas con grosor de `render3d.strokes`, sobre la escena
         "z_up": False}               # la escena viene de piezas con Z arriba (FORMS): los ejes, con sus colores
 XRAY = 0.28                       # lo que tapa cada superficie con rayos X
 
@@ -448,6 +450,7 @@ class SceneRenderer:
         self._sel_items: list = []
         self._sel_dirty = False
         self.sample = None
+        self.sprog, self.strokes = None, None         # `render3d.strokes`: el programa se hace la primera vez
         self.photo = None                             # (lo que la trae, `envmap.EnvMap`)
 
     # --- recursos
@@ -540,6 +543,9 @@ class SceneRenderer:
             RG.destroy(self.grid["bold"])
             RG.destroy(self.grid["axis"])
             self.grid = None
+        if self.strokes:
+            self.strokes.release()
+        self.strokes = self.sprog = None
         self.shadow_fbo = None
 
     def select(self, nodes=(), faces=()) -> None:
@@ -685,7 +691,19 @@ class SceneRenderer:
             self._draw_solid(cam, view, vp, mode, o, e, bg, todo, lights, slots)
         if o["edges"] or mode in ("wire", "hidden"):
             self._draw_edges(vp, mode, o, bg, todo)
+        if o["strokes"] and todo:
+            self._draw_strokes(o["strokes"], vp, w, h, mode == "wire" or o["xray"])
         f.glDisable(RG.GL_BLEND)
+
+    def _draw_strokes(self, s, vp, w: int, h: int, through: bool) -> None:
+        if self.sprog is None:
+            self.sprog = RG.program(ST.VERT, ST.FRAG)[0] or False
+        if s is not self.strokes:
+            if self.strokes:
+                self.strokes.release()
+            self.strokes = s
+        if self.sprog:
+            s.draw(self.f, self.sprog, vp, w, h, through)
 
     def _env_uniforms(self, p, photo) -> None:
         a = math.radians(self.sc["env"].get("rotation", 0.0)) if self.sc else 0.0
