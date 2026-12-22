@@ -288,6 +288,23 @@ class Now(Base):
         now._alert_action("ack")
         self.assertFalse(now.band.isVisible())
 
+    def test_folder_lost_red_until_it_comes_back(self):
+        now = self.begin()
+        self.arrive()
+        real, gone = os.scandir, os.path.normcase(self.folder)
+
+        def scandir(p="."):
+            if os.path.normcase(os.path.abspath(p)) == gone:
+                raise OSError(53, "no responde")
+            return real(p)
+        with mock.patch("os.scandir", scandir), mock.patch("os.listdir", side_effect=OSError(53, "no responde")):
+            self.until(lambda: now.band.isVisible() and "no responde" in now.band.text.text(), 10)
+            now._alert_action("ack")                                        # verlo no lo arregla: sigue
+            spin(1200)
+            self.assertTrue(now.band.isVisible())
+            self.assertEqual((now.band.now[0], now.state["folder"].text()), (A.RED, "no responde"))
+        self.until(lambda: not now.band.isVisible(), 10)
+
     def test_no_discard_proposals_when_switched_off(self):
         now = self.begin()
         self.arrive(3)
