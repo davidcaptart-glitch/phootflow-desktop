@@ -915,8 +915,8 @@ STL no lleva estructura. 3MF sí admite piezas y copias, y se amplía aparte.
 ### 6.17 FORMS y los programas de CAD (D-241)
 
 Orden aprobado: STEP en los dos sentidos con la v1; con estructura al llegar los ensamblajes; después, reconocer operaciones; el
-lector comercial, solo si hay clientes que lo pidan. D-242 añade otra vía, la conexión con el programa instalado: tiene su propio
-estudio y no se trata aquí.
+lector comercial, solo si hay clientes que lo pidan. D-242 añade otra vía, la conexión con el programa instalado
+(§6.18).
 
 #### Reconocer operaciones
 
@@ -1008,7 +1008,8 @@ su página permite usar los modelos sin restricciones, agradece que se cite y no
   resultado «por programa».
 - Los modelos de muestra de Analysis Situs son útiles, pero no consta de quién es cada uno: fuera.
 - **Lo mejor para medir bien** es una pieza hecha a propósito en cada programa y guardada en STEP, con su receta apuntada. Pueden
-  hacerla clientes o conocidos de David, con permiso por escrito.
+  hacerla clientes o conocidos de David, con permiso por escrito. **Antes hay que resolver una duda legal** ⚖: el contrato de
+  SolidWorks limita usar lo que produce para desarrollar programas de la competencia (§6.18); los demás están sin leer.
 - Nada de esto va al repositorio público.
 
 #### Al soltar un archivo propio de otro programa
@@ -1028,6 +1029,105 @@ publicarlos [I].
   «Guarda el conjunto entero en un solo STEP, para no perder las piezas.»
 - Creo numera sus versiones: `pieza.prt.3` y `conjunto.asm.12` también tienen que reconocerse.
 - `.prt` y `.asm` **no se adivinan**: se dan las dos respuestas. Mirar la cabecera para distinguirlos queda sin comprobar.
+
+### 6.18 Conectar FORMS con el programa de CAD instalado (D-242)
+
+Estudio del 22/12/2026 con documentación oficial. **No se ha instalado ni probado nada.** No sabemos si David tiene SolidWorks:
+todo lo que solo se ve con el programa delante va marcado «por probar». Sin ingeniería inversa de formatos ni de lectores.
+
+> **Lo primero es legal, no técnico ⚖.** El [contrato de cliente de SolidWorks](https://www.solidworks.com/sw/eula.htm) prohíbe,
+> salvo permiso o acuerdo escrito aparte, usar el programa **o lo que produce** para desarrollar aplicaciones que se repartan a
+> terceros o que compitan, directa o indirectamente, con Dassault [C]. FORMS encaja en las dos cosas. La API existe para que otros
+> la usen, así que puede haber una vía autorizada, pero hace falta **por escrito antes de programar o probar**. Afecta también a
+> hacer nosotros piezas de prueba con SolidWorks (§6.17).
+
+#### SolidWorks: qué da su API
+
+Leído en la [ayuda oficial de la API, versión 2024](https://help.solidworks.com/2024/english/api/sldworksapiprogguide/Welcome.htm).
+
+| Parte | Leer | Con qué |
+|---|---|---|
+| Árbol de operaciones | Sí: tipo de cada una y su objeto de datos; **no todos los tipos lo tienen** [C] | `IFeature.GetTypeName2`, `GetDefinition` |
+| Croquis | Líneas, arcos, splines, elipses y parábolas; relaciones y posición en la pieza [C] | `ISketch`, `RelationManager`, `ModelToSketchTransform` |
+| Cotas | Valor, por configuración [C]. La API trabaja en **metros y radianes** [C] | `IDimension.GetSystemValue3` |
+| Extrusión y corte | Profundidad, condición final, desde dónde y contornos elegidos [C] | `IExtrudeFeatureData2` |
+| Agujeros, redondeos, chaflanes, vaciados, revoluciones, simetrías y patrones | Hay un objeto de datos para cada uno [C]; qué trae exactamente, por probar | `IWizardHoleFeatureData2`, `ISimpleFilletFeatureData2`, `IChamferFeatureData2`, `IShellFeatureData`, `ILinearPatternFeatureData`… |
+| Caras de cada operación | Sí; una cara puede ser de varias [C] | `IFeature.GetFaces` |
+| Ensamblajes | Posición de cada componente; tipo de relación y sus elementos [C] | `IComponent2.Transform2`, `IMate2` |
+
+| Pregunta | Respuesta |
+|---|---|
+| ¿Crea operaciones? | Sí. Por ejemplo `FeatureExtrusion3` crea una extrusión [C]; hay que preparar antes su croquis |
+| ¿Guarda `.sldprt`? | Sí: `SaveAs3` guarda el documento y también lo convierte a STEP según la extensión [C]. Quien escribe el archivo es SolidWorks, no nosotros |
+| ¿Desde Python? | La ayuda admite programas `.exe` en cualquier lenguaje compatible con COM; no nombra Python [C]. Con `pywin32` (PSF) o `comtypes` (MIT) debería funcionar [I], por probar |
+| ¿En un proceso aparte? | Sí. Es más lento que un complemento interno; `CommandInProgress` reduce las actualizaciones [C]. Cuánto tarda, por probar |
+| ¿Hace falta el programa? | Sí, instalado y con licencia [I]. Si lo arranca nuestro proceso, se cierra al terminar este [C] |
+| ¿Toca el archivo? | Leer las selecciones de una operación **retrocede el modelo** mientras se lee, y luego hay que devolverlo [C]. Por eso, siempre sobre **una copia** |
+| ¿Y sin el programa? | Existe Document Manager, que no lo necesita [C], pero está pensado para gestionar archivos. Su clave es solo para clientes con suscripción y **no se puede repartir con un programa** [C]. Descartado |
+| Ediciones Maker y de estudiante | Un archivo Maker nativo solo se abre con licencia Maker; la de estudiante no admite uso comercial [D] |
+
+#### Los demás programas
+
+| Programa | API | ¿Licencia aparte? | Leer | Escribir |
+|---|---|---|---|---|
+| **Inventor** | COM; su web nombra Python [C] | No consta en lo leído; condiciones de Autodesk, **sin leer** | Croquis, extrusiones, agujeros, redondeos, chaflanes, patrones y uniones de conjunto [C] | Crea operaciones y guarda su documento [C]. Apprentice, gratis y aparte, solo consulta geometría y estructura [C] |
+| **CATIA V5** | Automatización con VBA, incluida en V5 según la ficha de V5R20 [D]; Python por COM, según terceros [D]. CAA (C++), aparte | CAA RADE, **sí** [D]. Automatización: parece que no, sin confirmar | Por probar | Extrusiones, según terceros [D] |
+| **NX** | NX Open, también en Python [D] | Cada función indica qué módulo exige; en C++ y .NET hay además firma y licencia de autor [D] | **Sin comprobar:** su documentación pide cuenta | Sin comprobar |
+| **Creo** | VB API por COM, desde fuera y también sin ventana [C]. Una sola conexión y un solo hilo [C] | VB API: incluida, según el foro de PTC [D]. TOOLKIT: de pago para desarrollar y para usar [D] | Lista y tipo de operaciones, padres e hijos, cotas y patrones [C]. Croquis, sin comprobar | Suprimir, borrar y reordenar; crear, a partir de operaciones de usuario ya preparadas (UDF) [C]. Libremente, parece cosa de TOOLKIT [I] |
+
+**Lectura:** Inventor es el más abierto en lo técnico. Con SolidWorks la documentación es la mejor, pero hay una cláusula en
+contra. Creo se lee bien y se escribe mal. De NX no se puede decir nada todavía.
+
+#### De su árbol al `.pfform`
+
+1. Un proceso aparte (`cad_puente`, nombre provisional) abre **una copia**, recorre el árbol y devuelve datos neutros en JSON.
+   FORMS no conoce ningún programa concreto; si el puente se cae, PhootFlow sigue.
+2. En el mismo momento pide al programa un **STEP de esa copia**: es la referencia para comparar.
+3. Cada operación se traduce y se rehace en orden con OCCT.
+4. **Si una no tiene equivalente**, se pide el sólido tal como estaba justo después de ella; entra como «Importado hasta aquí» y las
+   siguientes siguen encima. Se dice cuál fue: «Solevado 2 no existe en FORMS: queda como cuerpo».
+5. Se compara el resultado con el STEP: la misma prueba de §6.17 (volumen, área, diferencias y distancia). Si no coincide, se retrocede
+   hasta la última operación buena, y si nada cuadra entra solo el STEP.
+
+| En el programa | En `.pfform` | Hoy |
+|---|---|---|
+| Croquis con líneas, círculos y arcos | `sketch` | Sí; relaciones y cotas, según el solucionador |
+| Extrusión o corte, a medida o pasante | `extrude` | Sí |
+| Agujero simple | `hole` | Sí. Con rosca o avellanado: no |
+| Redondeo de radio constante | `fillet` | Sí. Radio variable: no |
+| Chaflán, revolución, vaciado, patrón, simetría | Operación nueva | No: queda como cuerpo |
+| Barrido, solevado, superficies, chapa | — | No: queda como cuerpo |
+| Ecuaciones y configuraciones | `params` | Solo los valores de la configuración activa; se dice |
+| Componentes y relaciones de conjunto | `copies`, `joints` (§6.16) | Con los ensamblajes. Relación sin equivalente: posición fija |
+
+Lo delicado son las **aristas elegidas**: hay que encontrar en nuestro sólido la que tenía el redondeo en el suyo. Se busca por
+posición y tipo; si hay más de una candidata, se para y se dice.
+
+**De vuelta al programa:** después, y aparte. Solo operaciones que existan en los dos lados; lo demás viaja como sólido. Siempre a
+un archivo **nuevo**: nunca se guarda encima del original.
+
+#### Qué medir, cuando haya permiso y programa
+
+| Prueba | Se aprueba si (propuesta) |
+|---|---|
+| Placa con agujeros y redondeos: ida | Mismo sólido y todas sus operaciones editables |
+| 20 piezas reales con permiso | **Cero** sólidos distintos dados por buenos; se publica qué parte llega editable |
+| Archivo de origen | Idéntico byte a byte después de leerlo |
+| Pieza de 100 operaciones | ≤ 60 s, con progreso y Cancelar |
+| Programa cerrado, ocupado con un aviso, sin licencia o de otra versión | Mensaje claro; nada colgado ni procesos olvidados |
+| El usuario ya lo tenía abierto con trabajo | No se toca su sesión ni sus documentos |
+| Ida, cambio de un diámetro y vuelta | El programa abre la pieza nueva sin errores de reconstrucción |
+
+#### Para decidir
+
+| Opción | Qué supone |
+|---|---|
+| **A. Preguntar antes a Dassault por escrito**, y leer mientras las condiciones de Autodesk | Sin riesgo ni gasto; puede tardar o ser que no |
+| B. Empezar por Inventor | Técnicamente es bueno, pero sus condiciones están sin leer y nadie ha dicho que lo use |
+| C. Dejar la conexión y quedarse con STEP y reconocer operaciones | Sirve para todos los programas a la vez; se pierden cotas y nombres originales |
+
+**Recomendación: A**, dentro de la consulta legal ya prevista (3D-16), y **sin frenar C**, que no depende de nadie. También hace
+falta saber si David o algún cliente tiene licencia de alguno de estos programas.
 
 ## 7. VECTOR → SCULPT → RENDER → GRAPHICS
 
@@ -1272,6 +1372,7 @@ Sin fechas. Cada fase acaba en algo comprobable.
 | **7. FORMS v1** | Modelado directo con árbol, `sketch2d`, extrusión, revolución, booleanas, redondeo, STEP/3MF; **importar STEP, IGES y mallas** (§6.13) | 3, 4b | Con 6 |
 | **7 bis. Ensamblajes** (D-240) | Varias piezas, copias, uniones, choques, lista de piezas y STEP con estructura (§6.16). El formato ya los admite desde la v1. **Antes de Mobiliario** | 7 | Con 8 y 9 |
 | **7 ter. Reconocer operaciones** (D-241) | Agujeros y extrusiones primero; después redondeos y el resto, según exista cada operación (§6.17) | 7 bis | Con 9 |
+| **7 quáter. Conexión con el CAD instalado** (D-242) | Solo estudiado (§6.18). No empieza sin permiso escrito del fabricante y un programa con licencia para probar | 7 ter, permiso ⚖ | — |
 | **8. VECTOR** | Capa técnica con `sketch2d`, cotas, leer DXF, enlace vivo | 7 | Con 9 |
 | **9. SCULPT v1** | Niveles 1 y 2, pinceles básicos, UV, retopología, Blender; **importar STL, OBJ, 3MF, GLB y PLY** (§6.13) | 3, 4c | Con 8 |
 | **9 bis. FORMS ⇄ SCULPT** | Enlace, híbrido, coser y sección → boceto | 7, 9, 4d | — |
