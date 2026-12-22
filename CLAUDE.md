@@ -961,6 +961,9 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   y en CMYK; `pdf_cmyk.fix_gradient_alpha` (actualización incremental, nunca lanza) la pasa a `/S /Luminosity` con
   el grupo en DeviceGray, y lo llaman los cuatro PDF: `G.export_pdf`, `PR.export_print_pdf`, `export_panels_pdf` y
   `vector_pdf.export_pdf`. Pruebas en `tests/test_pdf_cmyk.py`.
+- `jpeg_out.py` — **todo JPEG de salida con `optimize` o progresivo se guarda con `jpeg_out.save`** (sin Qt): Pillow falla
+  con fotos de mucho grano («broken data stream») y entonces se guarda sin optimizar, con los mismos píxeles. Pruebas en
+  `tests/test_jpeg_out.py`.
 - `fx_engine.py` / `fx_ui.py` — efectos «de plugin» (ideas de plugins de Photoshop, código propio): ampliar con IA
   (Real-ESRGAN General x4v3, BSD-3, ONNX de Qualcomm AI Hub, 5 MB en `modelos/`, bloques de 128 px con solape; cada
   bloque se reduce con área a su tamaño final al vuelo cuando los bordes se alinean —×1 a ×4, `_tile_scale`—: nunca

@@ -2067,8 +2067,9 @@ def _save(img: np.ndarray, path: str, quality: int, exif: bytes = b"") -> None:
     os.makedirs(os.path.dirname(path), exist_ok=True)
     kw = {"exif": exif} if exif else {}
     tmp = path + ".part"
-    Image.fromarray((img * 255 + 0.5).astype(np.uint8)).save(
-        tmp, "JPEG", quality=quality, subsampling=0, optimize=True, icc_profile=_SRGB_ICC, **kw)
+    import jpeg_out
+    jpeg_out.save(Image.fromarray((img * 255 + 0.5).astype(np.uint8)), tmp, quality=quality, subsampling=0,
+                  optimize=True, icc_profile=_SRGB_ICC, **kw)
     os.replace(tmp, path)  # un corte a mitad nunca deja un JPG a medias
 
 

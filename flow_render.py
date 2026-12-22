@@ -256,9 +256,10 @@ def export_delivery(doc: dict, i: int, path: str, cache, prof: dict, fit: str = 
     icc = _srgb_icc()
     q = int(prof.get("quality", 90))
     limit = prof.get("max_kb")
+    import jpeg_out
     while True:
         buf = io.BytesIO()
-        im.save(buf, "JPEG", quality=q, optimize=True, progressive=True, icc_profile=icc, subsampling=0 if q >= 90 else 2)
+        jpeg_out.save(im, buf, quality=q, optimize=True, progressive=True, icc_profile=icc, subsampling=0 if q >= 90 else 2)
         if not limit or buf.tell() <= limit * 1024 or q <= 60:
             break
         q -= 5

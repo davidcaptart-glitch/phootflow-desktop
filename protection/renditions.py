@@ -114,7 +114,8 @@ def render(src: str, profile: dict, cache_dir: str, version_id: str | None = Non
     rgb = WM.apply(rgb, profile["marks"], f)
     os.makedirs(os.path.dirname(out), exist_ok=True)
     tmp = out + ".part"
-    Image.fromarray(rgb).save(tmp, "JPEG", quality=profile["quality"], optimize=True, progressive=True)
+    import jpeg_out
+    jpeg_out.save(Image.fromarray(rgb), tmp, quality=profile["quality"], optimize=True, progressive=True)
     os.replace(tmp, out)
     return {"path": out, "width": rgb.shape[1], "height": rgb.shape[0], "profile": profile["id"],
             "version_id": version_id, "key": key, "marked": marked, "cached": False}

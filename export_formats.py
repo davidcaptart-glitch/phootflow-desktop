@@ -145,7 +145,11 @@ def save_raster(img: np.ndarray, path: str, alpha: np.ndarray | None = None, qua
         fmt = "PDF"
     if icc and fmt in ("JPEG", "PNG", "TIFF", "WEBP") and im.mode in ("RGB", "RGBA"):
         kw["icc_profile"] = icc
-    im.save(tmp, fmt, **kw)
+    if fmt == "JPEG":
+        import jpeg_out
+        jpeg_out.save(im, tmp, **kw)
+    else:
+        im.save(tmp, fmt, **kw)
     os.replace(tmp, path)
     return path
 

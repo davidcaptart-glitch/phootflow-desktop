@@ -211,8 +211,9 @@ def save(img: np.ndarray, path: str, e: str, quality: int = 95, exif: bytes = b"
     else:
         from PIL import Image
         kw = {"exif": exif} if exif else {}
-        Image.fromarray((np.clip(img, 0, 1) * 255 + 0.5).astype(np.uint8)).save(
-            tmp, "JPEG", quality=quality, subsampling=0, optimize=True, icc_profile=icc(e), **kw)
+        import jpeg_out
+        jpeg_out.save(Image.fromarray((np.clip(img, 0, 1) * 255 + 0.5).astype(np.uint8)), tmp, quality=quality,
+                      subsampling=0, optimize=True, icc_profile=icc(e), **kw)
     os.replace(tmp, path)
     return path
 
