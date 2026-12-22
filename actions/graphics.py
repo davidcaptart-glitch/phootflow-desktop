@@ -2,6 +2,8 @@
 
 `via="menu"`: la tecla la lleva la acción del menú (Archivo, Edición, Ver…), que la toma de aquí.
 """
+from dataclasses import replace
+
 from actions.registry import Action, register_all
 from graphics_textfx import FX as _TEXT_FX
 
@@ -156,5 +158,28 @@ ACTIONS = [
     _gesture("double_click", "Doble clic", "Escribir en un texto · recortar una foto"),
     _gesture("shift_scale", "Mayús al escalar", "Libera o fija la proporción"),
 ]
+
+# Herramientas de la IA (D-164, primer lote de A1): cambios del diseño que se deshacen con Ctrl+Z y lo que se ve.
+# Fuera: Archivo (ventanas, diálogos y disco), deshacer y rehacer (lo hace el motor con su punto de control), copiar,
+# cortar y pegar (portapapeles), eliminar (borrar pide siempre un clic), soltar la selección (estado de la
+# herramienta), actualizar o editar en VECTOR (lee otro archivo; otra ventana), quitar fondo, vectorizar, ampliar con
+# IA, efectos especiales, QR y texturas (diálogos e IA), ventanas, paneles y ayuda, imán, vista avanzada, pantalla
+# completa, retícula y páginas (preferencias o ventanas), herramientas del ratón, mover a flechas (necesita
+# parámetros), gestos y lo de Marca que abre ventanas o guarda en el disco.
+AI_TOOLS = (
+    "graphics.edit.select_all", "graphics.select.none", "graphics.edit.duplicate",
+    "graphics.object.group", "graphics.object.ungroup", "graphics.object.lock",
+    "graphics.arrange.forward", "graphics.arrange.backward", "graphics.arrange.front", "graphics.arrange.back",
+    *("graphics.object.pathfinder." + k for k, _n in PATHFINDER),
+    *("graphics.object.align." + k for k, _n in ALIGN),
+    "graphics.object.distribute.h", "graphics.object.distribute.v",
+    "graphics.text.add_title", "graphics.text.add_subtitle", "graphics.text.add_body",
+    "graphics.text.bold", "graphics.text.italic", "graphics.text.underline", "graphics.text.upper",
+    "graphics.text.bigger", "graphics.text.smaller", "graphics.text.outline",
+    "graphics.brand.apply_fonts", "graphics.brand.apply_palette",
+    *("graphics.textfx." + k for k in _TEXT_FX),                      # «none» = quitar el efecto
+    "graphics.view.zoom_in", "graphics.view.zoom_out", "graphics.view.fit", "graphics.view.actual",
+)
+ACTIONS = [replace(a, ai=True) if a.id in AI_TOOLS else a for a in ACTIONS]
 
 register_all(ACTIONS)

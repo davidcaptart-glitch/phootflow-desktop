@@ -5,6 +5,8 @@ Las teclas son las que tenía `Main` escritas a mano con QShortcut (`via="shortc
 `AB.install_shortcuts`). Las de solo Ctrl+K no tienen teclas. Lo que también vale fuera de Events (abrir carpeta,
 licencia, Academy, «Recortar en Studio») sigue en el Ctrl+K del Shell.
 """
+from dataclasses import replace
+
 from actions.registry import Action, register_all
 
 E = "events"
@@ -49,5 +51,20 @@ ACTIONS = [
     # Programa
     _a("app.check_update", "Buscar actualizaciones", effect="none", icon="refresh", keywords="actualizar version"),
 ]
+
+# Herramientas de la IA (D-164, primer lote de A1): solo marcas de la foto y lo que se ve. Events no tiene Ctrl+Z:
+# sus marcas se deshacen con la receta (events_actions.RecipeHistory) y por eso se preguntan (CONFIRM por el riesgo).
+# Fuera: la sesión (analizar, exportar, guardar, ZIP: disco), sus ventanas, «Abrir la carpeta de salida» (otra
+# aplicación), vectorizar (disco e IA), LUT y estilo (diálogos y disco), buscar actualizaciones (red) y «Conservar o
+# descartar» (alterna: la IA dice cuál quiere).
+AI_TOOLS = {
+    "events.photo.keep": "Marca la foto elegida como conservada (se entrega).",
+    "events.photo.reject": "Marca la foto elegida como descartada. No la borra ni la mueve.",
+    "events.photo.fav": "Pone o quita la estrella de favorita a la foto elegida.",
+    "events.look.bw": "Enciende o apaga la versión en blanco y negro de la sesión.",
+    "events.view.split": "Muestra el antes y el después de la foto.",
+    "events.view.zoom_toggle": "Acerca la foto al 100 % o la encaja en la ventana.",
+}
+ACTIONS = [replace(a, ai=True, ai_doc=AI_TOOLS[a.id]) if a.id in AI_TOOLS else a for a in ACTIONS]
 
 register_all(ACTIONS)

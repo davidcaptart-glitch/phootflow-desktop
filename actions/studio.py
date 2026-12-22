@@ -4,6 +4,8 @@ teclas con `studio_actions.attach(view)` (Ctrl+K, recetas de Academy, «Hazlo po
 Las teclas son las que tenía `StudioView` escritas a mano (`via="shortcut"`: las instala `AB.install_shortcuts`).
 Intro y Esc del marco de recorte no están: solo valen con el marco a la vista y las enciende y apaga la ventana.
 """
+from dataclasses import replace
+
 from actions.registry import Action, register_all
 
 E = "studio"
@@ -63,5 +65,21 @@ ACTIONS = [
     _a("view.softproof", "Prueba de color (ver como saldrá impresa)", kind="toggle",
        keywords="imprimir impresora perfil icc papel cmyk fuera de gama softproof"),
 ]
+
+# Herramientas de la IA (D-164, primer lote de A1): ajustes de la foto que se deshacen con Ctrl+Z, lo que se ve y
+# las marcas (valoración y bandera: sin Ctrl+Z propio, se preguntan). Fuera: deshacer y rehacer (lo hace el motor con
+# su punto de control), copiar, pegar y sincronizar ajustes (portapapeles; sincronizar toca varias fotos), exportar,
+# copias, instantáneas, HDR y panorama (disco y diálogos), recortar (marco con el ratón), color selectivo
+# (cuentagotas) y la prueba de color (sin perfil abre un menú).
+AI_TOOLS = (
+    "studio.photo.auto", "studio.photo.reset", "studio.develop.bw", "studio.develop.straighten_auto",
+    "studio.geometry.level", "studio.geometry.vertical", "studio.geometry.full", "studio.geometry.off",
+    "studio.mask.toggle", "studio.mask.show",
+    "studio.rate.pick", "studio.rate.reject", "studio.rate.unflag",
+    "studio.rate.stars_0", "studio.rate.stars_1", "studio.rate.stars_2", "studio.rate.stars_3",
+    "studio.rate.stars_4", "studio.rate.stars_5",
+    "studio.view.before", "studio.view.split", "studio.view.zoom_toggle", "studio.view.survey",
+)
+ACTIONS = [replace(a, ai=True) if a.id in AI_TOOLS else a for a in ACTIONS]
 
 register_all(ACTIONS)
