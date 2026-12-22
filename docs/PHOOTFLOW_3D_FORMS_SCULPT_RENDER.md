@@ -768,7 +768,8 @@ volumen exacto (11803,65) y admite una operación encima; un IGES se lee y se co
    bordes abiertos marcados: FORMS trabaja con piezas cerradas (D-198). Nunca se tapa un hueco sin decirlo.
 3. Una malla es referencia, o cuerpo de malla para unir y restar con el resultado en malla (§6.9). Reconocer planos y
    cilindros propone; se acepta o se corrige (D-196). Es lo último en llegar: fase 13, no la primera entrega.
-4. Los ensamblajes entran como grupos con sus nombres. Una pieza repetida se guarda una vez.
+4. Los ensamblajes entran con sus piezas, copias y nombres cuando FORMS los admita (§6.16); una pieza repetida se guarda una
+   vez. En la v1, un STEP con varias piezas se dice y se elige cuál entra.
 
 **En SCULPT** las mallas se editan. Al entrar se revisan —cerrada, normales, triángulos nulos, duplicados— y se dice lo que
 hay; reparar es un botón. Un STEP entra triangulado, con la tolerancia elegida, y enlazado a su original.
@@ -787,10 +788,11 @@ hay; reparar es un botón. Un STEP entra triangulado, con la tolerancia elegida,
 
 **Límites que habrá que decir en pantalla**
 
-- STEP e IGES no traen el historial: «cambiar aquel radio» del programa de origen no es posible.
+- STEP e IGES no traen el historial: «cambiar aquel radio» del programa de origen no es posible. Más adelante, FORMS podrá
+  reconocer algunas operaciones por la forma (§6.17).
 - Un STEP dañado o muy grande puede no abrirse. OCCT lee AP203, AP214 y parte de AP242: las anotaciones pueden perderse.
 - Una malla no recupera su precisión: un cilindro reconocido es un ajuste, con su error medido.
-- SLDPRT, IPT, F3D, 3DM, SKP, DWG y FBX no se abren: hay que pedirlos en STEP o GLB.
+- SLDPRT, CATPart, PRT, IPT, F3D, 3DM, SKP, DWG y FBX no se abren: hay que pedirlos en STEP o GLB (textos en §6.17).
 - Hasta que exista el trabajador de OCCT no hay STEP ni IGES en ningún módulo, tampoco en RENDER.
 
 ### 6.14 RENDER v1: qué puede dar el motor
@@ -836,6 +838,196 @@ después de RENDER v1; aquí solo queda planteado.
   segundo plano con cancelar, escalar con una medida conocida y dejar el modelo en LIBRARY unido a sus fotos.
 - **Guía de toma** en ACADEMY: vuelta completa a varias alturas, mucho solape, misma focal, exposición y luz.
 - **Personas:** copia digital de un cuerpo: permiso expreso para eso, todo en su equipo y fuera de lo que se comparte por defecto.
+
+### 6.16 Ensamblajes en FORMS (D-240)
+
+Después de la v1 de una pieza y antes de Mobiliario. **Diseño, sin programar ni probar.** Hoy la prueba de concepto guarda una
+sola pieza: `params`, `sources` y `features` en la raíz del `.pfform`, versión 1 [C].
+
+**El formato, desde la v1.** La versión 2 mete la receta actual dentro de una lista de piezas. La v1 enseña una sola, pero el
+archivo ya admite varias; uno de versión 1 se abre como un conjunto con una pieza y una copia.
+
+```json
+{"format": "phootflow-form", "version": 2, "units": "mm", "name": "Caja con tapa", "next": 8,
+ "params": {"grosor": {"value": 3}},
+ "parts": [
+  {"id": "p1", "name": "Caja", "color": "#C8A46A", "material": "roble", "params": {}, "sources": [], "features": ["…"]},
+  {"id": "p2", "name": "Tapa", "color": "#C8A46A", "material": "roble", "params": {}, "sources": [], "features": ["…"]},
+  {"id": "p3", "name": "Tornillo M4 × 16", "link": {"asset": "…", "sha256": "…", "variant": "M4x16"}}],
+ "copies": [
+  {"id": "c1", "part": "p1", "fixed": true, "m": [1,0,0,0, 0,1,0,0, 0,0,1,0]},
+  {"id": "c2", "part": "p2", "m": ["…"]},
+  {"id": "c3", "part": "p3", "m": ["…"]}, {"id": "c4", "part": "p3", "m": ["…"]}],
+ "joints": [
+  {"id": "j1", "type": "faces", "a": {"copy": "c1", "face": {"…": "…"}}, "b": {"copy": "c2", "face": {"…": "…"}},
+   "distance": 0, "flip": false},
+  {"id": "j2", "type": "axes", "a": {"copy": "c1", "axis": {"…": "…"}}, "b": {"copy": "c3", "axis": {"…": "…"}}}]}
+```
+
+- **Pieza y copia.** La receta está una vez, en la pieza. Una copia es un sitio: editar la pieza cambia todas sus copias.
+  «Hacer única» crea otra pieza. Color y material son de la pieza.
+- **La matriz** (3 × 4, en mm) solo gira y desplaza. Escalar o reflejar cambia la pieza: una pata izquierda es **otra pieza**.
+  La matriz es la última posición buena; con uniones, se recalcula.
+- **Los ids no se reutilizan** y los nombres de cara («f2/side/e7») siguen siendo de cada pieza: con la copia delante no se
+  confunden. Por eso no hay que cambiar el seguimiento de caras ya probado.
+- **`link`** es una pieza de la biblioteca, fijada por su huella (`PHOOTFLOW_3D_ASSET_LIBRARY.md`, §5.2).
+- **Conjuntos dentro de conjuntos:** no en la primera versión. La clave `part` podrá apuntar a otro `.pfform`.
+
+**Uniones.** Tres en la primera versión: cara con cara, eje en agujero y distancia. Se guardan por referencia, nunca por número
+de cara, con **la misma regla que una operación**: si la cara o el eje se pierde, o podría ser otro, la unión se para, la copia
+se queda en su última posición buena y se dice cuál es. Nunca se elige otra cara en silencio.
+
+**Cómo se colocan.** Se parte de una copia fija y se coloca cada una respecto a las ya puestas, con cuentas directas [I]. No hace
+falta un motor de restricciones 3D. Las uniones en círculo se comprueban al final: si no cuadran, se dice cuál sobra y cuánto se
+separa. Lo que una unión deja libre (girar un tornillo) queda libre, y se enseña. El movimiento de bisagras y cajones, después.
+
+**Choques.** Cajas primero y solo después la intersección exacta. Tocarse no es chocar: avisa si el volumen común pasa de una
+tolerancia visible. Un tornillo roscado siempre se mete en su agujero, así que un choque se puede aceptar, y queda apuntado.
+
+**Lista de piezas.** Copias por pieza, medidas, material y origen. Sale de los datos; no se escribe a mano.
+
+**STEP con estructura (XCAF).** OCCT guarda la forma, el árbol, los nombres y los colores en un documento XCAF, y
+`STEPCAFControl` lo escribe y lo lee [D]. Esos módulos están en el OCP 8.0.1.1 ya probado [C].
+
+| Al escribir | Al leer |
+|---|---|
+| Cada pieza una vez; cada copia, un componente con su posición | Componentes que comparten forma → una pieza y sus copias |
+| Nombre y color; material si se admite | Nombre y color; lo que falte queda «Pieza 1», «Pieza 2» |
+| **No van:** receta, parámetros ni uniones. Se avisa antes de exportar | Piezas «Importado», con sus posiciones y **sin uniones** |
+
+El documento XCAF vive solo dentro del trabajador mientras se lee o se escribe: el original sigue siendo el `.pfform`.
+STL no lleva estructura. 3MF sí admite piezas y copias, y se amplía aparte.
+
+**Qué medir antes de programarlo**
+
+| Prueba | Se aprueba si (propuesta) |
+|---|---|
+| STEP de ida y vuelta: 5 piezas, 40 copias, dos niveles, nombres con tildes y colores | Mismas piezas, copias, nombres y colores; posición ± 1e-6 mm; volumen ± 1e-6 relativo |
+| Ese STEP abierto en otro programa (FreeCAD, y uno comercial si se puede) | Árbol, nombres y colores a la vista |
+| STEP ajenos con estructura | Se lee lo que traen; lo que no, se cuenta |
+| 300 copias de 20 piezas en el visor, en cuatro vistas | ≤ 33 ms por imagen, sin repetir la malla en memoria |
+| Editar una pieza con 100 copias | Se rehace **una** vez; ≤ 0,3 s más que la pieza suelta |
+| Cambiar la caja de medida con 10 uniones | Todo en su sitio, o dicho; cero errores callados |
+| Choques en 300 copias | ≤ 2 s en segundo plano, cancelable |
+| Copia reflejada y copia escalada | Rechazadas con explicación |
+| Abrir un `.pfform` de versión 1 | Mismo sólido, al bit en volumen |
+
+### 6.17 FORMS y los programas de CAD (D-241)
+
+Orden aprobado: STEP en los dos sentidos con la v1; con estructura al llegar los ensamblajes; después, reconocer operaciones; el
+lector comercial, solo si hay clientes que lo pidan. D-242 añade otra vía, la conexión con el programa instalado: tiene su propio
+estudio y no se trata aquí.
+
+#### Reconocer operaciones
+
+Un STEP trae la forma, no cómo se hizo. **Reconocer es proponer una receta que da el mismo sólido**; no recuperar la original.
+
+| Operación | Cómo se deduce con OCCT [I] | Confianza | ¿Existe en `.pfform`? |
+|---|---|---|---|
+| Agujero pasante o ciego | Cilindro completo hacia dentro, con su eje, diámetro y fondo | Alta | Sí |
+| Agujero avellanado o con caja | Cilindros y conos con el mismo eje | Alta | No |
+| Redondeo de radio constante | Cilindro, toro o esfera tangente a sus vecinas | Media: las cadenas y esquinas son lo difícil | Sí |
+| Chaflán | Cara estrecha entre dos caras; ángulo y ancho constantes | Media: puede ser una cara de diseño | No |
+| Extrusión | Dos caras planas paralelas y paredes en esa dirección → boceto y altura | Alta en placas y perfiles | Sí |
+| Revolución | Todas las caras con el mismo eje | Alta | No |
+| Vaciado | Caras interiores a distancia constante de las de fuera | Baja | No |
+| Patrón lineal o circular | Operaciones iguales a pasos o ángulos iguales | Alta, una vez reconocidas | No |
+
+OCCT da el tipo exacto de cada cara, sus vecinas y si el borde es entrante o saliente, y sabe **quitar** un agujero o un redondeo
+y cerrar el hueco (`BRepAlgoAPI_Defeaturing`, presente en nuestro OCP [C]). No trae un reconocedor hecho para esto [I].
+Las curvas que llegan como B-spline aunque sean círculos se convierten antes, con el error a la vista.
+
+**Cinco de esas ocho operaciones aún no existen en FORMS.** Reconocer un chaflán no sirve si no hay chaflán que editar: primero
+la operación, después su reconocedor.
+
+**Cómo encaja en el árbol**
+
+1. La pieza entra como «Importado», y ese sólido **se guarda siempre**.
+2. Se pelan operaciones de fuera hacia dentro: redondeos, agujeros y, al final, el cuerpo. Cada una se quita del sólido y se apunta.
+3. Lo que queda es una extrusión o una revolución; si no se sabe, sigue siendo «Importado», ahora más simple.
+4. **Prueba obligatoria:** se rehace la receta y se compara con el original. Si no da el mismo sólido, se retira la última
+   operación y se vuelve a probar. Si nada cuadra, queda como estaba, entero.
+5. Se enseña antes de aceptar: «Reconocidos 12 agujeros y 4 redondeos. El cuerpo queda importado». Lo no reconocido, marcado.
+
+**El mismo sólido** quiere decir, a la vez: válido, mismo volumen y área (± 1e-6 relativo), volumen de las dos diferencias
+≤ 1e-6 del total y ninguna cara a más de 0,001 mm. El número de caras se informa, pero no manda: una cara partida en dos es la
+misma forma.
+
+Las medidas reconocidas entran como números normales. PhootFlow **no** adivina la intención: seis agujeros iguales pueden
+proponerse como patrón, pero «el diámetro es la mitad del grosor» lo decide una persona.
+
+**Cómo se mide**
+
+| Medida | Se aprueba si (propuesta) |
+|---|---|
+| Sólidos distintos dados por buenos | **Cero** |
+| Piezas propias con receta conocida (50): operaciones encontradas | ≥ 95 % de agujeros; ≥ 85 % de redondeos simples |
+| Operaciones inventadas | ≤ 2 % |
+| Piezas públicas de cada programa | Se publica el porcentaje de cada uno, **sin prometer antes** |
+| Editar después: cambiar un diámetro y un radio | ≥ 90 % se rehace; el resto lo dice |
+| Tiempo en una pieza de 500 caras | ≤ 10 s, con progreso y Cancelar |
+
+#### Analysis Situs, leído en su repositorio
+
+Leído el 22/12/2026 en [gitlab.com/ssv/AnalysisSitus](https://gitlab.com/ssv/AnalysisSitus), sin descargarlo ni compilarlo.
+
+| Pregunta | Respuesta |
+|---|---|
+| Licencia de la parte abierta | **BSD de 3 cláusulas**, confirmada en su `LICENSE` y en la cabecera de los reconocedores mirados [C]. No se han revisado todos los archivos |
+| ¿Está vivo? | Sí: cambios el 21/12/2026; última versión etiquetada, v2026.1.1 [C] |
+| Reconocedores abiertos | Agujeros taladrados, redondeos y chaflanes en cadena, cavidades, ejes, zonas aisladas y superficies simples escondidas en B-splines [C]. **Patrones y vaciados: no los he encontrado** |
+| De pago | Chapa y su desarrollo, mecanizado CNC y reconocer en DXF. Es un submódulo aparte (`ext`) que no viene en la copia pública; sin precio publicado [C]. Su web dice que la lógica de alto nivel de fresado y chapa está ahí, no en lo abierto [C] |
+| Piezas con otra licencia | **Triangle**, incluido y activado de serie, prohíbe el uso comercial sin permiso de su autor; se apaga con `USE_TRIANGLE=OFF` [C]. Su variante de OCCT es LGPL-2.1 [C]. **Mobius**, obligatorio: no he encontrado su licencia. No he visto GPL, pero la revisión no es completa ⚖ |
+| Versión de OCCT | Una **variante propia de la 7.6.0** [C]. Nosotros usamos la 8.0.1 |
+| Uso desde Python | C++; no hay paquete «analysissitus» en PyPI [C] |
+| ¿Se puede usar solo el algoritmo? | **Sí.** El reconocedor de agujeros solo incluye su grafo de caras vecinas y OCCT [C]. BSD-3 permite adaptarlo conservando su aviso |
+
+| Opción | A favor | En contra |
+|---|---|---|
+| **A. Adaptar los algoritmos** a Python sobre nuestro OCCT 8 | Un solo motor, solo lo que haga falta, sin DLL nuevas | Hay que escribirlo y probarlo; Python es más lento |
+| B. Compilarlo como otro proceso y pasarle el sólido en BREP | Lo ya hecho por ellos | Dos OCCT, compilar y firmar más binarios, Mobius sin aclarar |
+| C. Pagar sus extensiones | CNC y chapa hechos | Precio desconocido; no cubre lo que pide D-241 |
+
+**Recomendación: A**, empezando por agujeros y extrusiones, que son lo más seguro y lo que más se cambia. Redondeos, después.
+
+#### Archivos de prueba, por aprobar
+
+**No se ha bajado ninguno.** La mejor fuente es el [NIST](https://www.nist.gov/el/systems-integration-division-73400/mbe-pmi-validation-and-conformance-testing/download-free-cad):
+su página permite usar los modelos sin restricciones, agradece que se cite y no deja usar su logotipo en promoción [C].
+
+| Paquete | Programas y versión | Contenido | Tamaño |
+|---|---|---|---|
+| [STEP de FTC y CTC](https://www.nist.gov/document/nist-pmi-step-files) | STEP AP203 y AP242 | Piezas mecánicas con muchos agujeros | 14 MB |
+| [FTC y CTC, originales](https://www.nist.gov/document/nist-ftc-ctc-pmi-cad-models) | CATIA V5-6R2019, NX 1980, Inventor 2021, Creo 10, SolidWorks MBD 2018 | Las mismas, en su formato | 60 MB |
+| [STC](https://www.nist.gov/document/nist-stc-pmi-v4) | CATIA V5-6R2023, NX 2027, Inventor 2024, Creo 10. **Sin SolidWorks** | Simplificadas, de 2023 | 51 MB |
+| [HTC](https://www.nist.gov/document/nist-htc-pmi-cad-models) | CATIA V5, Creo, NX | **Agujeros** de todo tipo: ideal para el reconocedor | 6 MB |
+| [MTC](https://www.nist.gov/document/nist-cad-models-mtc-assembly) | NX, SolidWorks | **Ensamblaje:** caja, tapa, placa y tornillería | 16 MB |
+
+- **Para empezar bastan tres:** STEP de FTC y CTC, HTC y MTC. Los originales solo sirven con el programa instalado (D-242).
+- **Falta saber** qué programa escribió cada STEP: la página no lo dice. Hasta verlo dentro del archivo, no se puede dar un
+  resultado «por programa».
+- Los modelos de muestra de Analysis Situs son útiles, pero no consta de quién es cada uno: fuera.
+- **Lo mejor para medir bien** es una pieza hecha a propósito en cada programa y guardada en STEP, con su receta apuntada. Pueden
+  hacerla clientes o conocidos de David, con permiso por escrito.
+- Nada de esto va al repositorio público.
+
+#### Al soltar un archivo propio de otro programa
+
+No se intenta abrir ni se lee por dentro. Los nombres de menú hay que comprobarlos en cada programa y en español antes de
+publicarlos [I].
+
+| Extensión | Programa | Texto propuesto |
+|---|---|---|
+| `.sldprt`, `.sldasm` | SolidWorks | «Es un archivo de SolidWorks y PhootFlow no puede abrirlo. En SolidWorks: Archivo › Guardar como, y elige **STEP AP214** o AP242. Suelta aquí el archivo .step.» |
+| `.CATPart`, `.CATProduct` | CATIA | «Es un archivo de CATIA y PhootFlow no puede abrirlo. En CATIA: Archivo › Guardar como, y elige **stp**. Suelta aquí el archivo .stp.» |
+| `.ipt`, `.iam` | Inventor | «Es un archivo de Inventor y PhootFlow no puede abrirlo. En Inventor: Archivo › Exportar › Formato CAD, y elige **STEP**. Suelta aquí el archivo .stp.» |
+| `.prt` | **Creo o NX** | «Los archivos .prt pueden ser de Creo o de NX, y PhootFlow no abre ninguno de los dos. En Creo: Archivo › Guardar como › Guardar una copia, tipo **STEP**. En NX: Archivo › Exportar › **STEP**. Suelta aquí el archivo .stp.» |
+| `.asm` | Creo; también lo usan otros programas | «Este .asm parece un conjunto de CAD, y PhootFlow no puede abrirlo. Si es de Creo: Archivo › Guardar como › Guardar una copia, tipo **STEP**. Si es de otro programa, guárdalo también en STEP.» |
+
+- En todos se añade: «STEP conserva la forma y las medidas, no las operaciones con las que se hizo.» En conjuntos, además:
+  «Guarda el conjunto entero en un solo STEP, para no perder las piezas.»
+- Creo numera sus versiones: `pieza.prt.3` y `conjunto.asm.12` también tienen que reconocerse.
+- `.prt` y `.asm` **no se adivinan**: se dan las dos respuestas. Mirar la cabecera para distinguirlos queda sin comprobar.
 
 ## 7. VECTOR → SCULPT → RENDER → GRAPHICS
 
@@ -1078,13 +1270,15 @@ Sin fechas. Cada fase acaba en algo comprobable.
 | **5. Elegir** | Seguir, cambiar o parar cada módulo con los resultados | 4 | — |
 | **6. RENDER v1** | Escenas, importar GLB y OBJ, HDRI, tomas, cola, giro (§6.14). La calidad Final, aparte | 3 | Con 7 |
 | **7. FORMS v1** | Modelado directo con árbol, `sketch2d`, extrusión, revolución, booleanas, redondeo, STEP/3MF; **importar STEP, IGES y mallas** (§6.13) | 3, 4b | Con 6 |
+| **7 bis. Ensamblajes** (D-240) | Varias piezas, copias, uniones, choques, lista de piezas y STEP con estructura (§6.16). El formato ya los admite desde la v1. **Antes de Mobiliario** | 7 | Con 8 y 9 |
+| **7 ter. Reconocer operaciones** (D-241) | Agujeros y extrusiones primero; después redondeos y el resto, según exista cada operación (§6.17) | 7 bis | Con 9 |
 | **8. VECTOR** | Capa técnica con `sketch2d`, cotas, leer DXF, enlace vivo | 7 | Con 9 |
 | **9. SCULPT v1** | Niveles 1 y 2, pinceles básicos, UV, retopología, Blender; **importar STL, OBJ, 3MF, GLB y PLY** (§6.13) | 3, 4c | Con 8 |
 | **9 bis. FORMS ⇄ SCULPT** | Enlace, híbrido, coser y sección → boceto | 7, 9, 4d | — |
 | **10. LIBRARY** | Adaptadores, dónde se usa, avisos de cambio; se va añadiendo desde 6 | 6, 7, 9 | — |
 | **11. JEWELRY** | Primer espacio del paquete (anexo A) | 6, 7 | Con 9 |
 | **12. IA** | Acciones `ai=True`, después proveedor 3D | AI SYSTEM, 9, 3D-8 | — |
-| **13. Desarrollo progresivo** | Barrido, transición entre perfiles, ensamblajes, reconocer formas en mallas, esqueletos, animación, USD | Uso real | — |
+| **13. Desarrollo progresivo** | Barrido, transición entre perfiles, movimiento de bisagras y cajones, reconocer formas en mallas, esqueletos, animación, USD | Uso real | — |
 
 ### 11.1 Fase 3 y RENDER v1, por commits
 
