@@ -1,8 +1,10 @@
 # 20 · PHOOTFLOW AI · Hablar con la IA mientras trabajas (interfaz de voz)
 
 Fecha: 22/12/2026. Encargo: «PHOOTFLOW AI — Real-time voice interface» (prompt 20, texto literal en las notas del
-coordinador). **Solo auditoría, investigación y diseño: no se ha programado, instalado ni descargado nada.** Las
-decisiones VZ-01… son **propuestas**: ninguna está tomada hasta que David responda.
+coordinador). **Solo auditoría, investigación y diseño: no se ha programado, instalado ni descargado nada.**
+**Decidido por David el 22/12/2026 (D-234 a D-237)**: VZ-01 A, VZ-02 C, VZ-03 A (criterio técnico), VZ-04 A, VZ-05 A,
+VZ-06 A y B, VZ-07 B, VZ-08 A, VZ-09 A, **VZ-10 B**, VZ-11 A y VZ-12 A. Las respuestas están en el §15.2; el
+documento ya está corregido según ellas (sobre todo VZ-10 B: en Manual se puede preguntar por voz).
 
 Etiquetas (las de la serie 19, `19_AI_SYSTEM_AUDIT.md`):
 
@@ -368,8 +370,13 @@ Detalles:
 - **Interrumpir**: se corta la voz al instante y se guarda **hasta dónde se oyó** (como `conversation.item.truncate`
   de OpenAI), para que el historial no diga que la IA dijo lo que no llegó a decir.
 - **Modos** (§4 del encargo):
-  - **MANUAL**: sin asistente (`ai_mode.py`: «la IA no interviene»). Propuesta: **sin voz** en Manual, para no
-    contradecir el modo (VZ-10).
+  - **MANUAL** (VZ-10 B, D-237): **se puede preguntar y pedir instrucciones por voz, sin ejecutar nada.** La IA
+    solo contesta: explica cómo hacerlo, en qué menú está, qué tecla usar. El orquestador recibe la conversación con
+    **ninguna herramienta que cambie algo**: solo las de consulta (CONSULT) que leen sin tocar (lo abierto, la
+    selección, la ayuda y las guías de Academy). Nada EXECUTE ni CONFIRM, ni siquiera con aprobación. No hay mascota
+    (sigue siendo solo de HYBRID) ni sugerencias proactivas ni narración: la IA no habla si no se le pregunta. Si se
+    le pide que haga algo, lo dice paso a paso y ofrece «Pasar a Híbrido» (el selector de siempre), sin cambiar de
+    modo por su cuenta.
   - **HYBRID**: la voz de la mascota; propone, y lo de CONFIRM sale como tarjeta.
   - **AI MODE**: conversación mientras trabaja, pausar/cancelar por voz, narración.
   - Los niveles CONSULT/EXECUTE/CONFIRM **no cambian** (`Action.approval_level`). La voz no sube ni baja ninguno.
@@ -423,6 +430,10 @@ No hay «ventana de voz». La voz es un **botón de micrófono** en los sitios d
   directo se escribe en el propio campo (se puede corregir antes de enviar si se usa «pulsar para hablar»).
 - **AI Panel** y **AI Control Center** (AI MODE, `19_AI_CONVERSATION_INTERFACE.md` §4–5): mismo control, más la
   barra de la sesión de voz (estado, cortar, silenciar).
+- **MANUAL** (VZ-10 B): sin mascota ni nube. El micrófono está en el campo de **Ctrl+K** (la paleta de comandos ya
+  entiende peticiones con `module_cards.route`) y la respuesta sale en un panel pequeño de «Preguntar» bajo la
+  paleta, escrita y leída en voz alta; se cierra con Esc. Las respuestas solo explican o llevan a una guía o a la
+  acción para que la lance el usuario; nunca la lanzan. La tecla de hablar vale también aquí.
 - **Tecla**: mantener una tecla para hablar en cualquier módulo (propuesta: **Ctrl+Espacio mantenido**; a comprobar
   con `actions.registry.conflicts` y los perfiles de atajos de Academy antes de fijarla).
 - **Indicador del sistema**: mientras el micrófono escucha, un punto rojo fijo en la barra de menús, junto al modo
@@ -584,7 +595,7 @@ del prompt, adaptadas (sin WebRTC):
 | Fase | Contenido | Nuevos componentes | Dependencias | Riesgos | Se acepta cuando… |
 |---|---|---|---|---|---|
 | V1 · Base local | Micrófono, «pulsar para hablar», voz → texto local al campo de la nube, leer la respuesta con la voz de Windows; semidúplex | `ai_core/voice/` (sin Qt: captura, VAD, STT, TTS a memoria, estados), `voice_ui.py` (botón, ondas, tecla) | faster-whisper en `requirements.txt`; modelo `small` descargable | Smart App Control; micrófono bloqueado por Windows | Frase de la P-1 bien reconocida en ≤ 2,5 s; nada se graba; el punto rojo siempre visible |
-| V2 · Con el orquestador | Lo dicho entra en la conversación (`via="voice"`), contexto compartido, herramientas `ai=True`, respuesta leída por frases | Enganche en la conversación de la serie 19 | Orquestador y conectores (serie 19) | Que la voz se cuele como aprobación | Las pruebas de §11.1: ninguna regla fija se aprueba hablando |
+| V2 · Con el orquestador | Lo dicho entra en la conversación (`via="voice"`), contexto compartido, herramientas `ai=True`, respuesta leída por frases; en Manual, «Preguntar» en Ctrl+K solo con herramientas de consulta (VZ-10 B) | Enganche en la conversación de la serie 19 | Orquestador y conectores (serie 19) | Que la voz se cuele como aprobación | Las pruebas de §11.1: ninguna regla fija se aprueba hablando; en Manual, ninguna petición hablada cambia nada (ni con aprobación) |
 | V3 · Conversación fluida | Turnos sin tecla (manos libres por sesión), smart-turn v3, reconocer por trozos, interrumpir con cascos; voces del proveedor | Detector de turno; cancelador de eco si P-3 sale bien | smart-turn (8 MB); `livekit` (si P-3) | Eco con altavoces; falsas interrupciones | Con altavoces, la IA no se oye a sí misma en la prueba P-3 |
 | V4 · AI MODE | Narración de hitos, órdenes de freno en local («para», «cancela»), pausar/cancelar tareas, voz nativa de OpenAI como proveedor | Narrador (eventos de `jobs` y del Task Manager → frases), conector Realtime | Conector OpenAI | Coste de la voz nativa; sesión de 60 min | Una tarea de 120 fotos narrada sin hablar más de una vez por minuto; el medidor de coste cuadra con la factura |
 | V5 · Afinar | Latencia, GPU (P-4), memoria, accesibilidad, inglés | — | — | — | Cifras de P-1…P-6 en una tabla |
@@ -598,7 +609,9 @@ del prompt, adaptadas (sin WebRTC):
 (acciones `shell.voice.*` sin teclas, para Ctrl+K), `tests/test_voice*.py` (audio sintético, como el resto).
 
 **Se tocan** (cuando toque, y coordinando con sus dueños): `assistant_state.py` (estado `speaking`, nueva causa de
-`listening`), `assistant_ui.py` (botón en la nube), `assistant_prefs.py` (claves `ai/voice/*`), `app_settings*.py`
+`listening`), `assistant_ui.py` (botón en la nube), `assistant_prefs.py` (claves `ai/voice/*`), `ai_mode.py` (el texto de Manual,
+«la IA no interviene y no hay asistente», pasa a decir que se puede preguntar sin ejecutar nada: VZ-10 B; es de la
+sesión de diseño), `ui.CommandPalette` (micrófono y panel «Preguntar» en Manual), `app_settings*.py`
 (filas de Ajustes, sesión de diseño), los conectores de la serie 19 (capacidades `audio.*`), `requirements.txt`.
 
 **Reutilizar sin cambiar**: `actions/registry.py`, `actions/bind.py`, `approval.py`, `approval_card.py`,
@@ -625,7 +638,24 @@ integración con la conversación.
 | Licencias de modelos | Uso comercial prohibido | Tabla del §9; nada no comercial |
 | La voz antes que el texto | Diseñar sobre algo que no existe | VZ-11 |
 
-### 15.2 Decisiones para David (una a una, con recomendación)
+### 15.2 Decisiones (respondidas por David el 22/12/2026, D-234 a D-237)
+
+| Pregunta | Respuesta | Registro |
+|---|---|---|
+| VZ-01 Servidor | **A** · sin servidor | D-234 |
+| VZ-02 Cascada o nativa | **C** · tres pasos, y la voz nativa como opción después | D-234 |
+| VZ-03 LiveKit y Pipecat | **A** · piezas sueltas, ni uno ni otro como marco (criterio técnico) | D-237 |
+| VZ-04 Voz | **A** · voces de Windows para empezar | D-237 |
+| VZ-05 Interrumpir | **A** · con una tecla; hablando, solo con cascos | D-237 |
+| VZ-06 Micrófono | **A y B** · pulsar para hablar por defecto y manos libres por sesión; sin palabra de activación | D-235 |
+| VZ-07 Aprobar de viva voz | **B** · solo CONFIRM sin reglas fijas, con la tarjeta a la vista y 3 s; nunca en manos libres | D-236 |
+| VZ-08 Qué se guarda | **A** · audio nunca; transcripción 30 días, borrable o sin guardar | D-237 |
+| VZ-09 Reconocimiento | **A** · en el equipo | D-237 |
+| VZ-10 Manual | **B** · preguntar e instrucciones, sin ejecutar nada | D-237 |
+| VZ-11 Cuándo | **A** · después del asistente por texto | D-237 |
+| VZ-12 Nativa en manos libres | **A** · no: solo pulsando para hablar | D-237 |
+
+Las opciones tal como se presentaron:
 
 **VZ-01 · ¿Servidor para la voz?**
 - A: **Sin servidor**: micrófono local y llamadas directas al proveedor (como D-160). *Recomendada.*
@@ -677,8 +707,9 @@ más fluida pero cara y saca el audio de la sala.
 - B: Del proveedor por defecto (más rápido y mejor con ruido; el audio sale).
 
 **VZ-10 · ¿Voz en el modo Manual?**
-- A: **No**: Manual es «la IA no interviene». *Recomendada.*
-- B: Sí, solo para preguntar.
+- A: No: Manual es «la IA no interviene». (Era mi recomendación.)
+- B: **Sí, solo para preguntar y pedir instrucciones, sin ejecutar nada.** ✅ **Elegida por David (D-237)**: lo pedía
+  su encargo (§4: «el usuario puede utilizar voz para consultas y recibir instrucciones»). Cómo queda: §8 y §10.1.
 
 **VZ-11 · ¿Cuándo?**
 - A: **Después del asistente por texto** (tras C2–C5 y el LLM, D-176). *Recomendada.*
@@ -692,7 +723,8 @@ más fluida pero cara y saca el audio de la sala.
 
 Hacer la voz como **una entrada y una salida más** de la conversación de PHOOTFLOW AI, **en el propio PC y sin
 servidor**: micrófono con pulsar para hablar, reconocimiento local con faster-whisper (ya medido aquí), el mismo
-orquestador y las mismas acciones `ai=True` que por texto, y las voces de Windows para empezar. La voz nativa de
+orquestador y las mismas acciones `ai=True` que por texto, y las voces de Windows para empezar. En Manual, solo
+preguntas y respuestas, sin ejecutar nada (VZ-10 B). La voz nativa de
 OpenAI entra después como un proveedor más. LiveKit y Pipecat no se adoptan como marco: se toman piezas sueltas con
 licencia limpia (smart-turn, y el cancelador de eco si la prueba lo confirma). La voz **nunca** aprueba lo de las
 reglas fijas, nunca graba y no escucha mientras habla. Y se programa **después** de que el asistente funcione por
@@ -748,6 +780,7 @@ y hay que volver a mirarlas antes de programar. Lo marcado SIN VERIFICAR no se d
   personas y a niños.
 - **Cuándo**: después de que el asistente funcione por escrito, porque la voz es otra forma de hablar con él.
 
-**Lo que tienes que decidir**: doce preguntas (VZ-01 a VZ-12) en el apartado 15.2, cada una con mi recomendación.
-Las más importantes: sin servidor (VZ-01), voz en tres pasos primero (VZ-02), pulsar una tecla para hablar
-(VZ-06) y que nada importante se apruebe de palabra (VZ-07).
+**Lo que decidiste (22/12/2026, D-234 a D-237)**: sin servidor, voz en tres pasos (la directa, después), voces de
+Windows, pulsar para hablar y también manos libres por sesión, interrumpir con una tecla (hablando, con cascos), de
+palabra solo lo de poco riesgo, audio nunca guardado, reconocimiento en el equipo, **en Manual se puede preguntar por
+voz sin que se ejecute nada**, y todo después del asistente por escrito.

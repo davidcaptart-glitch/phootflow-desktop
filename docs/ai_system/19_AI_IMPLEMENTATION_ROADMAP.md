@@ -90,6 +90,21 @@ Depende de la fase 2 (no de la 4: funciona con plantillas) y de AS-11, AS-12 y A
    trazo, «No sugerir esto».
 **Aceptación.** Nunca tapa lo elegido ni el lienzo activo; en MANUAL no aparece; se apaga del todo desde Ajustes.
 
+## Fase 5b · Voz (D-234 a D-237, diseño en `20_AI_VOICE_INTERFACE.md`)
+Va **detrás del asistente por texto** (VZ-11 A): depende de la fase 4 (conectores y conversación con un LLM) y, para la
+voz de la mascota en HYBRID, de la fase 5. Sin servidor, sin WebRTC (VZ-01 A). Sub-fases V1–V5 del §13 del documento:
+1. V1 · Base local: micrófono con pulsar para hablar y manos libres por sesión (VZ-06 A y B), voz → texto en el equipo
+   con faster-whisper (VZ-09 A), voces de Windows (VZ-04 A), la IA no escucha mientras habla (VZ-05 A).
+2. V2 · Con el orquestador: lo dicho entra en la misma conversación (`via="voice"`), mismas herramientas `ai=True`;
+   en MANUAL, «Preguntar» en Ctrl+K solo con herramientas de consulta, sin ejecutar nada (VZ-10 B).
+3. V3 · Turnos sin tecla (smart-turn v3), interrumpir hablando solo con cascos o con el cancelador de eco probado (P-3).
+4. V4 · AI MODE: narrar hitos, «para»/«cancela» en local, y la voz nativa de OpenAI como proveedor elegible (VZ-02 C),
+   solo pulsando para hablar (VZ-12 A), con medidor de coste.
+5. V5 · Afinar (latencia, GPU, inglés).
+**Aceptación.** Ninguna regla fija se aprueba de viva voz; un CONFIRM sin reglas fijas, solo con la tarjeta a la vista y
+3 s para cancelar, nunca en manos libres (VZ-07 B); el audio no se guarda nunca y las transcripciones se pueden borrar o
+no guardar (VZ-08 A); en MANUAL, ninguna petición hablada cambia nada.
+
 ## Fase 6 · Gemini y otros
 Depende de la fase 4 y de AS-20. Gemini solo con clave de pago; compatible-OpenAI (servidores locales) después.
 
@@ -107,4 +122,4 @@ Suscripción y créditos PHOOTFLOW AI (D-161, «Ahora no»), claves de organizac
 servidor MCP (D-179, «Más adelante»), LLM local.
 
 ## Dependencias en una línea
-0 → 1 → 2 → 3 → 4 → 6; 2 → 5; 4 + IDENTITY + Cloud → 7; INSIGHTS enviado → 8.
+0 → 1 → 2 → 3 → 4 → 6; 2 → 5; 4 → 5b (la voz de la mascota, también 5); 4 + IDENTITY + Cloud → 7; INSIGHTS enviado → 8.
