@@ -121,8 +121,10 @@ def render(src: str, profile: dict, cache_dir: str, version_id: str | None = Non
             "version_id": version_id, "key": key, "marked": marked, "cached": False}
 
 
-def prune(cache_dir: str, max_bytes: int, keep_newer_than: float = 3600.0) -> int:
-    """Borra lo menos usado hasta caber (son copias: el original no se toca). Devuelve cuántas quitó."""
+def prune(cache_dir: str, max_bytes: int, keep_newer_than: float = 3600.0, keep=()) -> int:
+    """Borra lo menos usado hasta caber (son copias: el original no se toca). Devuelve cuántas quitó. `keep` = rutas
+    que no se tocan (las vistas de las revisiones abiertas, `collab.review_views.pinned`)."""
+    keep = {os.path.normcase(os.path.abspath(k)) for k in keep}
     files = []
     for d, _dirs, names in os.walk(cache_dir):
         for n in names:
@@ -135,7 +137,7 @@ def prune(cache_dir: str, max_bytes: int, keep_newer_than: float = 3600.0) -> in
     for mtime, size, p in sorted(files):
         if total <= max_bytes:
             break
-        if now - mtime < keep_newer_than:
+        if now - mtime < keep_newer_than or os.path.normcase(os.path.abspath(p)) in keep:
             continue
         try:
             os.remove(p)

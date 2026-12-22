@@ -5,7 +5,8 @@ estado, «Hace falta» (basta uno · todos · N de M), Pedir revisión (solo en 
 (apagado hasta que esté todo aprobado; bloquea la versión y la marca «Aprobado» en LIBRARY, con confirmación),
 Archivar e Informe PDF; participantes con lo que han decidido; lo que el cliente escribió en Drive sobre esta
 revisión y aún no has confirmado («¿es una aprobación?» → Confirmar / Solo comentario: nada se aprueba solo); y los
-elementos. Clic en un elemento = el visor: versión actual y la anterior (si este equipo la tiene), decidir a mano
+elementos. Clic en un elemento = el visor: la vista de la ronda anterior junto a la actual
+(`collab.review_views`; lo de antes de guardarlas dice que no está), decidir a mano
 (manda sobre las demás), lo decidido por versión e hilos (responder, resolver, reabrir). Lo que llega de Drive sale
 «sin verificar»: Drive no dice quién es de verdad. Motores: `collab.review`, `review_flow`, `inbox`, `review_pdf`."""
 from __future__ import annotations
@@ -503,6 +504,8 @@ class ReviewsPage(QWidget):
             threads = rv.comments(self.rid, key)
             vers = rv.versions(self.rid, key)
             state = rv._req(self.rid)["state"]
+            from collab import review_views as RVW
+            self.views = {x["version"]: RVW.view_of(rv, self.rid, key, x["version"]) for x in vers}
         finally:
             rv.close()
         self._paint_viewer(it, hist, threads, vers, state)
@@ -531,10 +534,13 @@ class ReviewsPage(QWidget):
         old_ok = [d for d in hist if prev and d["version"] == prev[-1]["version"] and d["decision"] == "approved"
                   and not d.get("withdrawn_at")]
         if prev:
-            imgs.addLayout(self._img("", tr("Versión {n}").format(n=max(1, it["round"] - 1)) + (
+            old = self.views.get(prev[-1]["version"], "")
+            imgs.addLayout(self._img(old, tr("Versión {n}").format(n=max(1, it["round"] - 1)) + (
                 " · " + tr("aprobada por {w}").format(w=", ".join(d["principal"] for d in old_ok)) if old_ok else ""),
-                tr("Este equipo no guarda la versión anterior del archivo.")))
-        imgs.addLayout(self._img(it["path"], tr("Versión {n} · ahora").format(n=it["round"]), ""))
+                tr("De esta versión no se guardó la vista: es de antes de que PhootFlow guardara lo que se "
+                   "enseña en cada ronda.")))
+        imgs.addLayout(self._img(self.views.get(it["version"]) or it["path"],
+                                 tr("Versión {n} · ahora").format(n=it["round"]), ""))
         v.addLayout(imgs)
         if prev and old_ok:
             v.addWidget(self._warn(tr("Este archivo ha cambiado desde que se aprobó: empieza otra ronda. La aprobación "

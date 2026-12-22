@@ -104,6 +104,45 @@ class ReviewsTest(unittest.TestCase):
         out = self.page.export_pdf(os.path.join(self.tmp, "informe.pdf"))
         self.assertTrue(os.path.getsize(out) > 500)
 
+    def test_each_round_keeps_what_was_shown(self):
+        from PIL import Image
+        from collab import review as RV
+        from collab import review_views as RVW
+        rv = RV.Reviews.for_cfg(self.cfg)
+        try:
+            first = RVW.view_of(rv, self.rid, "p2", rv.item(self.rid, "p2")["version"])
+            self.assertTrue(first)                                           # al pedirla, la vista de lo enseñado
+            Image.new("RGB", (60, 40), (250, 10, 10)).save(self.photos[1])
+            self.assertEqual(rv.refresh(self.rid), ["p2"])                   # reenviada: otra ronda, otra vista
+            vers = [x["version"] for x in rv.versions(self.rid, "p2")]
+            second = RVW.view_of(rv, self.rid, "p2", vers[-1])
+            self.assertTrue(second and second != first and os.path.isfile(first))
+        finally:
+            rv.close()
+        self.page.open_item("p2")
+        self.assertEqual(self.page.views[vers[0]], first)                    # el visor compara las dos rondas
+        self.assertIn(os.path.normcase(os.path.abspath(first)), RVW.pinned(self.cfg))
+        RVW.prune(self.cfg, 0, keep_newer_than=0)                            # abierta: la limpieza no la toca
+        self.assertTrue(os.path.isfile(first))
+        rv = RV.Reviews.for_cfg(self.cfg)
+        try:
+            rv.reject(self.rid)
+        finally:
+            rv.close()
+        RVW.prune(self.cfg, 0, keep_newer_than=0)                            # rechazada: ya se puede limpiar
+        self.assertFalse(os.path.isfile(first))
+
+    def test_older_reviews_say_the_view_is_missing(self):
+        from collab import review as RV
+        rv = RV.Reviews.for_cfg(self.cfg)
+        try:
+            with rv.st.tx() as db:                                           # como una revisión de antes
+                db.execute("delete from review_view")
+        finally:
+            rv.close()
+        self.page.open_item("p1")
+        self.assertEqual(set(self.page.views.values()), {""})
+
     def test_overview_card_leads_here(self):
         card = next(c for c in self.scr.data["mine"] if c.action == "¿Es una aprobación?")
         self.scr.go("summary")

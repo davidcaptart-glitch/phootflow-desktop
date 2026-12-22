@@ -249,6 +249,8 @@ class Reviews:
                     self._seen(db, rid, it["key"], v, now)
             db.execute("update review_request set state = ? where id = ?", (READY, rid))
             self.st.log(db, "review.submit", "", by, rid, f"{len(its)} elementos")
+        from collab import review_views as RVW      # la vista de lo que se enseña, para comparar rondas
+        RVW.snapshot(self, rid)
         return self.get(rid)
 
     @staticmethod
@@ -294,6 +296,9 @@ class Reviews:
                 if r["state"] == REJECTED:      # una versión nueva reabre la revisión
                     db.execute("update review_request set state = ? where id = ?", (READY, rid))
                 self.st.log(db, "review.new_version", "", by, rid, ", ".join(changed)[:500])
+        if changed:
+            from collab import review_views as RVW
+            RVW.snapshot(self, rid, set(changed))
         return changed
 
     def decide(self, rid: str, key: str, principal: str, decision: str, note: str = "", transport: str = "manual",
