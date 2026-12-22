@@ -86,6 +86,38 @@ class RecipeHistory:
         it = self.view.cur
         return f"la foto «{it.name}»" if it is not None else "la foto abierta"
 
+    # ---- historial por acciones (history.live)
+    def hist_before(self):
+        """Los ajustes antes del último paso de la pila (el primero que ve el historial), o None."""
+        it = self.view.cur
+        if it is None or it.settings is None or not it.history:
+            return None
+        return json.loads(json.dumps(it.history[-1], default=str))
+
+    def hist_restore(self, state) -> bool:
+        """Volver a `state` (Volver aquí, ramas, Ctrl+Z tras reabrir): la foto queda con esos ajustes y la pila en
+        memoria empieza de nuevo, para que Ctrl+Z siga por el historial."""
+        v = self.view
+        it = v.cur
+        if it is None or it.settings is None or not isinstance(state, dict):
+            return False
+        it.settings = copy.deepcopy(state)
+        it.history, it.redo = [], []
+        v._load_controls()
+        v.request(draft=False)
+        v._save_timer.start(300)
+        return True
+
+    def thumbnail(self):
+        """La foto revelada tal como se ve, solo si ya muestra lo último pedido (si no, la completa `_on_rendered`
+        con `HL.fill_thumb`)."""
+        from history import thumbs as HT
+        v = self.view
+        pm = getattr(v.canvas, "pm", None)
+        if v.cur is None or pm is None or pm.isNull() or getattr(v, "_shown_n", -1) < v._req:
+            return None
+        return HT.png(pm)
+
 
 def attach(view) -> list:
     """Enlaza las acciones con la vista e instala sus teclas (contexto de ventana, como los QShortcut de antes).

@@ -31,6 +31,7 @@ import cropview as CV
 import icons as I
 import masks as M
 import theme as T
+from history import live as HL
 
 DRAFT_PX, FULL_PX = 860, 1600
 SURVEY_PX = 1200  # lado largo de cada foto de la encuesta
@@ -1119,6 +1120,7 @@ class StudioView(QWidget):
         self._load_controls(refresh_history=False)
         self.request(draft=False)
         SE.save(self.folder, it.path, it.settings, it.copy)
+        HL.note("studio", f"Volver a «{item.text()}»")
 
     # ---------------------------------------------------------- máscaras
     def _build_masks(self):
@@ -2573,6 +2575,10 @@ class StudioView(QWidget):
                 self.canvas.crop.target = self._cur_angle()
         self.canvas.set(pm=pm, msg="" if not draft else "vista rápida")
         self.hist.set(img)
+        if not draft:
+            self._shown_n = n
+            if n == self._req:
+                HL.fill_thumb("studio")   # la miniatura de la acción, ya con lo que se ve
         if hasattr(self, "curve_ed") and self.curve_ed.isVisible():
             self.curve_ed.hist = np.histogram(img[::4, ::4].mean(-1), 64, (0, 1))[0]
             self.curve_ed.area.update()
@@ -3349,6 +3355,7 @@ class StudioView(QWidget):
                 tl.append((self._last_label or "Ajuste", copy.deepcopy(self.cur.settings)))
                 del tl[:-60]
                 self._refresh_history()
+                HL.note("studio", self._last_label or "Ajuste")   # el historial por acciones (H2)
 
     def undo(self):
         it = self.cur
@@ -3358,6 +3365,9 @@ class StudioView(QWidget):
             self._load_controls()
             self.request(draft=False)
             self._save_timer.start(300)
+            HL.note("studio", hint="undo")
+        elif it:
+            HL.undo("studio")      # sin nada en la pila (recién abierta), sigue por el historial (CO-32)
 
     def redo(self):
         it = self.cur
@@ -3367,6 +3377,9 @@ class StudioView(QWidget):
             self._load_controls()
             self.request(draft=False)
             self._save_timer.start(300)
+            HL.note("studio", hint="redo")
+        elif it:
+            HL.redo("studio")
 
     def reset(self):
         if self.cur:
