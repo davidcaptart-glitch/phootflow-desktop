@@ -1,6 +1,6 @@
 # Proyectos enlazados entre cuentas y agentes externos: dónde encajan
 
-Estado: **orden, nombre y fases aprobados por David** (22/12/2026, D-224 y D-225); del §2, la 1 es D-226 y la 2, D-227; la 3, por decidir.
+Estado: **orden, nombre y fases aprobados por David** (22/12/2026, D-224 y D-225); las tres preguntas del §2 están decididas (D-226, D-227 y D-228).
 Nada de esto está hecho. Parte de dos documentos de David:
 «Espacios enlazados entre cuentas» y «Integración de Muse». Contrastado con el código y las decisiones vigentes.
 Referencias «15» y «16»: `PhootFlow Capture Live/docs`. «19»: `docs/ai_system`.
@@ -51,7 +51,7 @@ IA; miniaturas en caché después de desvincular. Cada caso, con su prueba.
 1. **Aprobada (D-226).** ¿Qué conserva el freelance al desvincular? Sus originales, plantillas y ajustes, y una ficha de lo entregado sin
    archivos. Lo entregado se queda en la agencia. Enseñarlo en su portfolio, solo si la agencia lo permite.
 2. **Aprobada (D-227).** ¿Los RAW van al proyecto? No por defecto: solo lo que él entregue, o los RAW si se acuerda al invitar.
-3. ¿El externo ocupa un puesto de la agencia? No: usa su licencia. Sin el módulo necesario puede ver, comentar y
+3. **Aprobada (D-228).** ¿El externo ocupa un puesto de la agencia? No: usa su licencia. Sin el módulo necesario puede ver, comentar y
    aprobar, pero no editar.
 
 ## 3. Agentes externos (Muse, Claude, ChatGPT)
