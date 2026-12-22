@@ -23,7 +23,7 @@ Los ids no se reutilizan. Un archivo de versión 1 (la receta en la raíz) se ab
 Se guarda la **receta**; el sólido se rehace. Un número puede ser un número o una cuenta con parámetros.
 
 - `sketch`: croquis de `sketch2d` en un plano `XY`/`XZ`/`YZ` (con `offset`) o apoyado en una cara ({"face": referencia}).
-- `extrude`: `op` new/add/cut, `distance` (con signo: hacia donde mira el plano, o al revés), `through` (cortar todo).
+- `extrude`: `op` new/add/cut (new = empieza un cuerpo), `distance` (con signo: hacia donde mira el plano, o al revés), `through` (cortar todo).
   `pick` = entidades de los contornos elegidos (sin él, todos).
 - `hole`: un taladro en cada círculo o punto suelto del croquis (`centers` = los elegidos), hacia dentro de la cara, con
   rosca (`thread`) y cabeza de tornillo (`head`) si se piden (`forms.holes`).
@@ -40,6 +40,13 @@ Se guarda la **receta**; el sólido se rehace. Un número puede ser un número o
 - `import`: un cuerpo de un STEP o un IGES (`forms.importer`): `file` = su copia en `cuerpos/`, junto al documento y con
   su huella por nombre; `ref` = solo se mira; `faces` = el número con que se conoce cada cara, que sigue siendo el suyo
   al actualizar desde el original.
+
+- `combine`: une (`union`), resta (`subtract`) o interseca (`intersect`) cuerpos enteros: `target` = la pieza, que sigue siéndolo; `tools`
+  = las herramientas, que se gastan salvo con `keep`. `pieces` = se acepta que salga en trozos sueltos.
+
+**Cuerpos.** Dentro de una pieza puede haber varios sólidos. Cada uno nace con una operación `op: "new"` y se llama como ella; no hay otra
+lista. Lo elegido en un cuerpo que no es el primero lo dice en su referencia (`"body": "f7"`), y la operación trabaja en él. Si no se elige
+nada, en el primero, o en el que diga `body` en la operación. Un ensamblaje no son cuerpos: son piezas en su sitio (`copies`).
 
 **Referencias a caras y aristas.** Nunca un número de orden. Cada cara lleva nombres que dicen quién la hizo y su papel
 («f2/side/e7», «f2/end», «f5/round/k1»); una arista es el cruce de dos caras. `forms.occt_ops` los sigue con lo que
@@ -67,13 +74,14 @@ from . import solve as SO
 
 FORMAT, VERSION, EXT = "phootflow-form", 2, ".pfform"
 TYPES = ("sketch", "extrude", "hole", "fillet", "push", "chamfer", "revolve", "slot", "shell", "linear", "circular", "mirror",
-         "import")
+         "import", "combine")
 REPEATS = ("extrude", "hole", "push", "revolve", "slot", "linear", "circular", "mirror")      # lo que se puede repetir
 PLANES = ("XY", "XZ", "YZ")
 OPS = ("new", "add", "cut")
+COMBINE = {"union": "Unir", "subtract": "Restar", "intersect": "Intersecar"}
 NAMES = {"sketch": "Croquis", "extrude": "Extrusión", "hole": "Agujero", "fillet": "Redondeo", "push": "Empujar cara",
          "chamfer": "Chaflán", "revolve": "Revolución", "slot": "Ranura", "shell": "Vaciar", "linear": "Patrón lineal",
-         "circular": "Patrón circular", "mirror": "Simetría", "import": "Importado"}
+         "circular": "Patrón circular", "mirror": "Simetría", "import": "Importado", "combine": "Combinar"}
 MAX_COPIES = 500
 
 
@@ -134,6 +142,12 @@ def has_body(part: dict) -> bool:
     """¿Hay ya algo hecho, o lo siguiente empieza la pieza?"""
     return any(f["type"] in ("extrude", "revolve", "import") and not f.get("ref") and not f.get("off")
                for f in part["features"])
+
+
+def bodies(part: dict) -> list[str]:
+    """Los cuerpos que empieza la receta, por la operación que los empieza (los haya gastado o no una combinación)."""
+    fs = [f for f in part["features"] if f["type"] in ("extrude", "revolve", "import") and not f.get("ref") and not f.get("off")]
+    return [f["id"] for i, f in enumerate(fs) if not i or f.get("op", "new") == "new"]
 
 
 def uses(part: dict, fid: str) -> list[str]:
@@ -393,6 +407,22 @@ def _axis(d):
 def _more(s: dict, f: dict, vals: dict, solved: dict, kinds: dict, failed: set) -> None:
     """Lo que necesita el motor de una revolución, ranura, chaflán, vaciado, patrón o simetría."""
     t = s["type"]
+    if t == "combine":
+        s.update(op=f.get("op"), target=f.get("target"), tools=list(f.get("tools") or []), keep=bool(f.get("keep")), pieces=bool(f.get("pieces")))
+        if s["op"] not in COMBINE:
+            raise ValueError(f"No conozco «{s['op']}»")
+        if not s["target"]:
+            raise ValueError("Falta elegir la pieza")
+        if not s["tools"]:
+            raise ValueError("Falta elegir la herramienta")
+        if s["target"] in s["tools"] or len(set(s["tools"])) < len(s["tools"]):
+            raise ValueError("La pieza y la herramienta son el mismo cuerpo")
+        for k, who in ((s["target"], "La pieza"), *((k, "La herramienta") for k in s["tools"])):
+            if k not in kinds:
+                raise _Lost(f"{who} ya no existe")
+            if k in failed:
+                raise ValueError(f"{who} tiene un fallo")
+        return
     if t == "revolve":
         sk, ax = solved[f["sketch"]]["solved"], f.get("axis")
         s["op"], s["pick"] = f.get("op", "new"), f.get("pick")
@@ -481,6 +511,8 @@ def plan(part: dict, upto: str | None = None, common: dict | None = None, files:
     failed: set[str] = set()
     for f in part["features"]:
         s = {"id": f["id"], "type": f.get("type")}
+        if f.get("body"):
+            s["body"] = f["body"]
         steps.append(s)
         try:
             if err:

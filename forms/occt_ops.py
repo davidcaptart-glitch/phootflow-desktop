@@ -553,14 +553,46 @@ def _swept(fid: str, mk, made, kin: Kin, up: dict, closed: bool = False) -> Body
 
 # ---------------------------------------------------------------------------------------------- operaciones
 class State:
+    """Lo que lleva hecho la receta. Cada cuerpo se llama como la operación que lo empezó; `body` y `marks` son los de aquel en el
+    que trabaja el paso (`focus`)."""
+
     def __init__(self):
-        self.body: Body | None = None
+        self.bodies: dict[str, Body] = {}
+        self.threads: dict[str, list[dict]] = {}                # las roscas de cada cuerpo, estén o no en su geometría
+        self.focus = self.first = ""                            # `first` = el primero que hubo: el de las referencias sin `body`
+        self.home: dict[str, str] = {}                          # {operación: en qué cuerpo trabajó}
+        self.into: dict[str, str] = {}                          # {herramienta gastada: el cuerpo en el que acabó}
+        self.used: dict[str, dict[str, Body]] = {}              # {combinación: sus herramientas, como eran}
         self.kin = Kin()
         self.sketches: dict[str, tuple[Frame, dict]] = {}
         self.tools: dict[str, list[tuple[str, Body]]] = {}      # lo que ha sumado o quitado cada operación
         self.notes: list[str] = []
         self.refs: dict[str, Body] = {}                         # lo importado que solo se mira
-        self.marks: list[dict] = []                             # las roscas de la pieza, estén o no en su geometría
+
+    @property
+    def body(self) -> Body | None:
+        return self.bodies.get(self.focus)
+
+    @body.setter
+    def body(self, b: Body) -> None:
+        self.bodies[self.focus] = b
+        self.first = self.first or self.focus
+
+    @property
+    def marks(self) -> list[dict]:
+        return self.threads.setdefault(self.focus, [])
+
+    @marks.setter
+    def marks(self, ms: list[dict]) -> None:
+        self.threads[self.focus] = ms
+
+    def at(self, ref: dict) -> Body:
+        """El cuerpo de una cara o arista elegida."""
+        b = self.bodies.get(ref.get("body") or self.first)
+        if b is None:
+            raise Lost("El cuerpo de lo elegido ya no existe" if (ref.get("body") or self.first) not in self.into
+                       else "El cuerpo de lo elegido ya se ha gastado en una combinación")
+        return b
 
     @classmethod
     def of(cls, body: Body, kin: Kin) -> "State":
@@ -568,16 +600,55 @@ class State:
         s.body, s.kin = body, kin
         return s
 
+    def look(self, k: str) -> "State":
+        """El mismo estado, mirando a otro cuerpo."""
+        s = self.copy()
+        s.focus = k
+        return s
+
     def copy(self) -> "State":
         s = State()
-        s.body, s.sketches, s.tools = self.body, dict(self.sketches), dict(self.tools)
+        s.bodies, s.threads, s.focus, s.first = dict(self.bodies), {k: list(v) for k, v in self.threads.items()}, self.focus, self.first
+        s.home, s.into, s.used = dict(self.home), dict(self.into), dict(self.used)
+        s.sketches, s.tools = dict(self.sketches), dict(self.tools)
         s.kin.up = dict(self.kin.up)
-        s.refs, s.marks = self.refs, list(self.marks)
+        s.refs = self.refs
         return s
+
+
+def _target(st: State, s: dict) -> str:
+    """En qué cuerpo trabaja un paso: el de lo que se eligió; si no se eligió nada, el que diga `body` o el primero."""
+    t = s["type"]
+    if not st.bodies or (t in ("extrude", "revolve", "import") and s.get("op") == "new"):
+        return s["id"]
+    if t == "combine":
+        return s["target"]
+    ids = [s["body"]] if s.get("body") else []
+    if t in ("hole", "slot", "extrude", "revolve") and not ids:
+        pl = st.sketches[s["sketch"]][1]["plane"]
+        ids = [pl["face"].get("body") or st.first] if isinstance(pl, dict) else []
+    elif t in ("push", "fillet", "chamfer", "shell"):
+        ids = [r.get("body") or st.first for r in ([s["face"]] if t == "push" else s["edges"] if t != "shell" else s["open"])] or ids
+    elif t in ("linear", "circular", "mirror") and s["of"] != "body":
+        ids = [st.home[k] for k in s["of"] if k in st.home]
+        ids = [next((x for x in _chain(st.into, i) if x in st.bodies), i) for i in ids]
+    if len(set(ids)) > 1:
+        raise ValueError("Lo elegido es de cuerpos distintos: hazlo en cada uno por separado")
+    if ids and ids[0] not in st.bodies:
+        raise Lost("Su cuerpo ya se ha gastado en una combinación" if ids[0] in st.into else "Su cuerpo ya no existe")
+    return ids[0] if ids else st.first if st.first in st.bodies else next(iter(st.bodies))
+
+
+def _chain(into: dict, k: str) -> list[str]:
+    out = [k]
+    while into.get(out[-1]) and into[out[-1]] not in out:
+        out.append(into[out[-1]])
+    return out
 
 
 def _join(st: State, tool: Body, op: str, fid: str = "") -> Body:
     if fid:
+        st.home[fid] = st.focus
         st.tools[fid] = [*st.tools.get(fid, ()), ("cut" if op == "cut" else "add", tool)]
     if op == "new" or st.body is None:
         if op == "cut":
@@ -607,10 +678,10 @@ def _reach(shape) -> float:
 def op_sketch(st: State, s: dict) -> None:
     pl = s["plane"]
     if isinstance(pl, dict):
-        if st.body is None:
+        if not st.bodies:
             raise Lost("El croquis se apoya en una cara y aún no hay pieza")
-        idx = find_faces(st.body, st.kin, pl["face"])
-        frs = [face_frame(st.body.map.FindKey(i + 1)) for i in idx]
+        b = st.at(pl["face"])
+        frs = [face_frame(b.map.FindKey(i + 1)) for i in find_faces(b, st.kin, pl["face"])]
         fr = frs[0]
         if any(math.dist(f.o, fr.o) > 1e-7 or math.dist(f.n, fr.n) > 1e-9 for f in frs[1:]):
             raise Doubt("La cara del croquis ahora podría ser más de una")
@@ -1110,7 +1181,7 @@ def _direction(st: State, d) -> tuple[tuple, tuple]:
         return (0.0, 0.0, 0.0), {"X": (1.0, 0.0, 0.0), "Y": (0.0, 1.0, 0.0), "Z": (0.0, 0.0, 1.0)}[d]
     got = []
     if "edge" in d:
-        for e in find_edges(st.body, st.kin, d["edge"]):
+        for e in find_edges(st.at(d["edge"]), st.kin, d["edge"]):
             c = curve(e)
             if c.GetType() == CT.GeomAbs_Line:
                 got.append((_xyz(c.Line().Location()), _xyz(c.Line().Direction())))
@@ -1119,8 +1190,9 @@ def _direction(st: State, d) -> tuple[tuple, tuple]:
             else:
                 raise ValueError("Esa arista no marca una dirección: elige una recta o un círculo")
     else:
-        for i in find_faces(st.body, st.kin, d["face"]):
-            f = TopoDS.Face(st.body.map.FindKey(i + 1))
+        b = st.at(d["face"])
+        for i in find_faces(b, st.kin, d["face"]):
+            f = TopoDS.Face(b.map.FindKey(i + 1))
             a = surface(f)
             if a.GetType() == ST.GeomAbs_Plane:
                 fr = face_frame(f)
@@ -1179,6 +1251,7 @@ def _apply(st: State, fid: str, op: str, tools: list[tuple[str, Body]]) -> None:
                 raise ValueError(f"La copia {name} no toca la pieza")
     st.body = unify(carry(st.body, mk, mk.Shape(), [t for _, t in tools]))
     st.marks += [m for _, t in tools for m in t.marks]
+    st.home[fid] = st.focus
     st.tools[fid] = [*st.tools.get(fid, ()), *((op, t) for _, t in tools)]
 
 
@@ -1245,7 +1318,8 @@ def op_mirror(st: State, s: dict) -> None:
         raise ValueError("No hay pieza que reflejar")
     pl = s["plane"]
     if isinstance(pl, dict):
-        frs = [face_frame(st.body.map.FindKey(i + 1)) for i in find_faces(st.body, st.kin, pl["face"])]
+        b = st.at(pl["face"])
+        frs = [face_frame(b.map.FindKey(i + 1)) for i in find_faces(b, st.kin, pl["face"])]
         fr = frs[0]
         if any(math.dist(f.o, fr.o) > 1e-7 or math.dist(f.n, fr.n) > 1e-9 for f in frs[1:]):
             raise Doubt("La cara del espejo ahora podría ser más de una")
@@ -1258,7 +1332,62 @@ def op_mirror(st: State, s: dict) -> None:
     _repeat(st, s, [("m", t)])
 
 
-APPLY = {"sketch": op_sketch, "import": op_import, "extrude": op_extrude, "hole": op_hole, "push": op_push, "fillet": op_fillet,
+def _common(a: Body, b: Body) -> float:
+    """El volumen que comparten dos cuerpos."""
+    mk = BRepAlgoAPI_Common(a.shape, b.shape)
+    if not mk.IsDone():
+        raise ValueError("OCCT no ha podido comparar los dos cuerpos")
+    return volume(mk.Shape())
+
+
+def op_combine(st: State, s: dict) -> None:
+    """Une, resta o interseca cuerpos enteros. El resultado es el cuerpo `target`; las herramientas se gastan, salvo con `keep`."""
+    op, what = s["op"], {"union": "unir", "subtract": "restar", "intersect": "intersecar"}[s["op"]]
+    for k, who in ((s["target"], "La pieza"), *((t, "La herramienta") for t in s["tools"])):
+        if k not in st.bodies:
+            raise Lost(f"{who} ya se ha gastado en otra combinación" if k in st.into else f"{who} no está: su operación falla, está apagada o va después")
+    many = len(s["tools"]) > 1
+    for i, k in enumerate(s["tools"], 1):
+        a, t = st.body, st.bodies[k]
+        who = f"La herramienta {i}" if many else "La herramienta"
+        va, vt, vc = volume(a.shape), volume(t.shape), _common(a, t)
+        tiny = 1e-7 * min(va, vt)
+        if vc <= tiny:
+            far = BRepExtrema_DistShapeShape(a.shape, t.shape).Value()
+            if far > VTOL:
+                raise ValueError(f"No se tocan: hay {far:.3g} mm entre la pieza y {who.lower()}".replace(".", ","))
+            if op != "union":
+                raise ValueError(f"{who} solo toca la pieza por fuera: no hay nada que {what}")
+        if op == "subtract" and vc >= va - tiny:
+            raise ValueError(f"El resultado queda vacío: {who.lower()} cubre toda la pieza")
+        if op == "union" and vc >= vt - tiny:
+            raise ValueError(f"{who} está entera dentro de la pieza: al unir no cambia nada")
+        if op == "intersect" and vc >= va - tiny:
+            raise ValueError(f"La pieza está entera dentro de {who.lower()}: al intersecar no cambia nada")
+        n = len(subshapes(a.shape, SOLID))
+        mk = {"union": BRepAlgoAPI_Fuse, "subtract": BRepAlgoAPI_Cut, "intersect": BRepAlgoAPI_Common}[op](a.shape, t.shape)
+        if not mk.IsDone():
+            raise ValueError(f"OCCT no ha podido {what}")
+        new = unify(carry(a, mk, mk.Shape(), (t,)))
+        want = {"union": va + vt - vc, "subtract": va - vc, "intersect": vc}[op]
+        if not new.names or not valid(new.shape) or abs(volume(new.shape) - want) > 1e-5 * (va + vt):      # a veces OCCT se equivoca y no avisa
+            raise ValueError(f"El motor no sabe {what} estos dos cuerpos: el resultado no cuadra con sus volúmenes")
+        m = len(subshapes(new.shape, SOLID))
+        if m > n and not s.get("pieces"):
+            raise ValueError("Solo se tocan en una arista o en un punto: no quedarían unidos" if op == "union"
+                             else f"El resultado sale en {m} trozos sueltos. Si es lo que quieres, marca «Aceptar trozos sueltos»")
+        st.body = new
+        if op != "subtract":                                   # las roscas van con su cuerpo; el hueco que deja una herramienta no lo es
+            st.marks += [dict(x) for x in st.threads.get(k, ())]
+    st.used[s["id"]] = {k: st.bodies[k] for k in s["tools"]}
+    st.home[s["id"]] = s["target"]
+    for k in s["tools"] if not s["keep"] else ():
+        del st.bodies[k]
+        st.threads.pop(k, None)
+        st.into[k] = s["target"]
+
+
+APPLY = {"sketch": op_sketch, "combine": op_combine, "import": op_import, "extrude": op_extrude, "hole": op_hole, "push": op_push, "fillet": op_fillet,
          "chamfer": op_chamfer, "revolve": op_revolve, "slot": op_slot, "shell": op_shell, "linear": op_linear,
          "circular": op_circular, "mirror": op_mirror}
 _THREADS: collections.OrderedDict[tuple, object] = collections.OrderedDict()
@@ -1298,8 +1427,10 @@ def run(steps: list, progress=None) -> tuple[State, list, dict]:
                 else:
                     if s.get("sketch") and s["sketch"] not in new.sketches:
                         raise ValueError("Su croquis tiene un fallo")
+                    if s["type"] != "sketch" and not s.get("ref"):
+                        new.focus = _target(new, s)
                     APPLY[s["type"]](new, s)
-                    if new.body is not None and new.body is not st.body and not valid(new.body.shape):
+                    if any(b is not st.bodies.get(k) and not valid(b.shape) for k, b in new.bodies.items()):
                         raise ValueError("El sólido que sale no es válido")
             except Exception as e:                             # noqa: BLE001 - una operación que falla no para las demás
                 text = str(e) if isinstance(e, ValueError) else f"OCCT: {type(e).__name__} {e}".strip()
@@ -1362,13 +1493,15 @@ def topology(st: State, shown: Body | None = None, refs: bool = True) -> dict:
     return {"faces": faces, "edges": edges}
 
 
-def mesh(shape, path: str, deflection: float, angle: float, f64: bool = False) -> dict:
+def mesh(shapes, path: str, deflection: float, angle: float, f64: bool = False) -> dict:
     """Triángulos por cara en un binario (float32, o float64 para exportar, y uint32); la cabecera dice dónde está cada una."""
     w = "d" if f64 else "f"
-    BRepMesh_IncrementalMesh(shape, deflection, False, math.radians(angle), True)
+    shapes = shapes if isinstance(shapes, list) else [shapes]
+    for shape in shapes:
+        BRepMesh_IncrementalMesh(shape, deflection, False, math.radians(angle), True)
     out, head, at, tris = open(path + ".part", "wb"), {"faces": [], "edges": []}, 0, 0
     with out:
-        for f in subshapes(shape, FACE):
+        for f in (f for shape in shapes for f in subshapes(shape, FACE)):
             f = TopoDS.Face(f)
             loc = TopLoc_Location()
             t = BRep_Tool.Triangulation_s(f, loc)
@@ -1409,6 +1542,13 @@ def polylines(b: Body, deflection: float) -> list:
     return out
 
 
+def _sum(shape) -> dict:
+    box = Bnd_Box()
+    BRepBndLib.AddOptimal_s(shape, box, False, False)
+    return {"valid": valid(shape), "volume": volume(shape), "area": area(shape)[0], "solids": len(subshapes(shape, SOLID)),
+            "bbox": [_xyz(box.CornerMin()), _xyz(box.CornerMax())]}
+
+
 def _rebuild(data, d, progress) -> dict:
     """{steps, mesh: {deflection, angle} | None, topology: bool} → cuerpo, fallos y, si se pide, malla y topología."""
     t = time.perf_counter()
@@ -1421,42 +1561,63 @@ def _rebuild(data, d, progress) -> dict:
         out["refs"] = {}
         for k, x in st.refs.items():
             out["refs"][k] = mesh(x.shape, os.path.join(d, f"ref-{k}.bin"), m.get("deflection", 0.1), m.get("angle", 15.0))
-    b = st.body
-    if b is None:
+    if data.get("ghost") in st.used and data.get("mesh") is not None:      # al probar una combinación: sus herramientas, para verlas encima
+        m = data["mesh"]
+        out["ghosts"] = {k: mesh(x.shape, os.path.join(d, f"ghost-{k}.bin"), m.get("deflection", 0.1), m.get("angle", 15.0))
+                         for k, x in st.used[data["ghost"]].items()}
+    if not st.bodies:
         return out
-    marks = threads(st)
-    model = [m for m in marks if m["make"] == "model"]
-    if model and not data.get("simple"):
-        t = time.perf_counter()
-        b, bad = helix(st, model)
-        out["failed"] += bad
-        out.update(ok=not out["failed"], helix_ms=round((time.perf_counter() - t) * 1000, 1))
+    done, marks, simple, t = [], [], False, time.perf_counter()     # [(id, estado, cuerpo con sus hélices)]
+    for k in st.bodies:
+        one = st.look(k)
+        b, ms = one.body, threads(one)
+        model = [m for m in ms if m["make"] == "model"]
+        if model and data.get("simple"):
+            simple = True                                      # hay hélices que faltan en estas cuentas
+        elif model:
+            b, bad = helix(one, model)
+            out["failed"] += bad
+            out.update(ok=not out["failed"], helix_ms=round((time.perf_counter() - t) * 1000, 1))
+        done.append((k, one, b))
+        marks += [{**m, "body": k} for m in ms]
     out["threads"] = [{k: v for k, v in m.items() if k not in ("thread", "wall", "seen", "run")} for m in marks]
-    out["simple"] = bool(model and data.get("simple"))          # hay hélices que faltan en estas cuentas
-    box = Bnd_Box()
-    BRepBndLib.AddOptimal_s(b.shape, box, False, False)
-    lo, hi = _xyz(box.CornerMin()), _xyz(box.CornerMax())
-    out["body"] = {"valid": valid(b.shape), "volume": volume(b.shape), "area": area(b.shape)[0],
-                   "solids": len(subshapes(b.shape, SOLID)), "bbox": [lo, hi]}
+    out["simple"] = simple
+    out["bodies"] = [{"id": k, **_sum(b.shape), "faces": len(b.names)} for k, _, b in done]
+    lo, hi = zip(*(x["bbox"] for x in out["bodies"]))
+    out["body"] = {"valid": all(x["valid"] for x in out["bodies"]), **{n: sum(x[n] for x in out["bodies"]) for n in ("volume", "area", "solids")},
+                   "bbox": [[min(c) for c in zip(*lo)], [max(c) for c in zip(*hi)]]}
     if data.get("topology"):
-        out["topology"] = topology(st, b)
+        out["topology"] = {"faces": [], "edges": []}
+        for k, one, b in done:
+            n, tp = len(out["topology"]["faces"]), topology(one, b)
+            for x in tp["edges"]:
+                x["faces"] = [i + n for i in x["faces"]]
+            for x in (*tp["faces"], *tp["edges"]):
+                x["body"] = k
+                if k != st.first and x["ref"]:
+                    x["ref"] = {**x["ref"], "body": k}
+            out["topology"]["faces"] += tp["faces"]
+            out["topology"]["edges"] += tp["edges"]
     if data.get("mesh") is not None:
         m = data["mesh"]
-        out["mesh"] = mesh(b.shape, os.path.join(d, "mesh.bin"), m.get("deflection", 0.1), m.get("angle", 15.0),
+        out["mesh"] = mesh([b.shape for _, _, b in done], os.path.join(d, "mesh.bin"), m.get("deflection", 0.1), m.get("angle", 15.0),
                            bool(m.get("f64")))
-        out["mesh"]["edges"] = polylines(b, m.get("deflection", 0.1))
+        out["mesh"]["edges"] = [ln for _, _, b in done for ln in polylines(b, m.get("deflection", 0.1))]
     if data.get("step"):
         out["step"] = {"file": "pieza.step"}
-        write_step(b.shape, os.path.join(d, "pieza.step"), str(data["step"]))
+        name = str(data["step"])
+        write_step([(b.shape, name if len(done) == 1 else f"{name} {i}") for i, (_, _, b) in enumerate(done, 1)], os.path.join(d, "pieza.step"))
     return out
 
 
-def write_step(shape, path: str, name: str) -> None:
+def write_step(shapes: list, path: str) -> None:
+    """Un sólido por cuerpo, cada uno con su nombre."""
     Interface_Static.SetCVal_s("write.step.unit", "MM")
-    Interface_Static.SetCVal_s("write.step.product.name", name.encode("ascii", "replace").decode())
     w = STEPControl_Writer()
-    if w.Transfer(shape, STEPControl_StepModelType.STEPControl_AsIs) != IFSelect_ReturnStatus.IFSelect_RetDone:
-        raise ValueError("OCCT no ha podido pasar la pieza a STEP")
+    for shape, name in shapes:
+        Interface_Static.SetCVal_s("write.step.product.name", name.encode("ascii", "replace").decode())
+        if w.Transfer(shape, STEPControl_StepModelType.STEPControl_AsIs) != IFSelect_ReturnStatus.IFSelect_RetDone:
+            raise ValueError("OCCT no ha podido pasar la pieza a STEP")
     if w.Write(path) != IFSelect_ReturnStatus.IFSelect_RetDone:
         raise ValueError("No se ha podido escribir el STEP")
 
