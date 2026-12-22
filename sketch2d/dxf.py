@@ -4,7 +4,10 @@
 (con nudos, pesos y polos; la de solo puntos de paso no), LWPOLYLINE y POLYLINE/VERTEX con `bulge` (los tramos
 curvos son **arcos exactos**), POINT, INSERT de bloques (se expanden con su escala y giro, también anidados) y
 DIMENSION como cota-dato (tipo, valor medido y sus puntos). Capas en `layer`. Extrusión (0, 0, −1), la de los arcos
-en espejo, se resuelve; otra extrusión 3D se cuenta y se salta. Unidades por `$INSUNITS`; sin ella, mm (y se dice).
+en espejo, se resuelve; otra extrusión 3D se cuenta y se salta. Manda `$INSUNITS`; si falta o es 0, **se pregunta**:
+`read`/`parse` sin `units` lanzan `DxfUnitsNeeded` con el tamaño y una propuesta (`probe` lo da sin lanzar), nunca
+se supone. Archivos de fuera: `MAX_BYTES`, `MAX_DEPTH` de bloques anidados (también un bloque que se inserta a sí
+mismo) y `MAX_ENTITIES` (se para y lo dice, `truncated`).
 Lo que no entiende se cuenta en `informe["skipped"]` por tipo. Un DXF binario se rechaza con su motivo.
 
 **Escribir** (`write(croquis, ruta, chord_mm=0.01)` → informe; la única función que escribe, para poder cambiarla):
@@ -27,8 +30,21 @@ INSUNITS = {1: "in", 2: "ft", 4: "mm", 5: "cm", 6: "m"}
 CONSTRUCTION_LAYER = "PF_CONSTRUCCION"
 
 
+MAX_BYTES = 64 * 1024 * 1024     # archivos de fuera: límites
+MAX_DEPTH = 8                    # bloques dentro de bloques
+MAX_ENTITIES = 50_000            # elementos del croquis tras expandir los bloques
+
+
 class DxfError(ValueError):
     pass
+
+
+class DxfUnitsNeeded(DxfError):
+    """El DXF no dice sus unidades: hay que preguntarlas. `info` = {code, size (en unidades del archivo), suggest}."""
+
+    def __init__(self, info: dict):
+        super().__init__("El DXF no dice en qué unidades está: hay que elegirlas")
+        self.info = info
 
 
 # ------------------------------------------------------------------ leer
@@ -206,23 +222,92 @@ def _dimension(tags, scale) -> dict:
     return d
 
 
-def read(path: str) -> tuple[dict, dict]:
+def read(path: str, units: str | None = None) -> tuple[dict, dict]:
+    """Lee un DXF. Sin `$INSUNITS` (o con 0) hay que dar `units`: si no, lanza `DxfUnitsNeeded` con la propuesta."""
+    size = os.path.getsize(path)
+    if size > MAX_BYTES:
+        raise DxfError(f"El DXF ocupa {size / 1048576:.0f} MB: el límite es {MAX_BYTES // 1048576} MB")
     with open(path, "rb") as f:
         raw = f.read()
+    return parse(_text(raw), units)
+
+
+def probe(path: str) -> dict:
+    """Qué unidades trae el DXF sin decidir nada: {units (None si no las dice), ask_units, suggest, size}. `size` en
+    las unidades del archivo, para enseñarlo al preguntar."""
+    try:
+        sk, rep = read(path)
+        return {"units": rep["units"], "ask_units": False, "suggest": None, "size": rep["size"]}
+    except DxfUnitsNeeded as e:
+        return dict(e.info, units=None, ask_units=True)
+
+
+def _text(raw: bytes) -> str:
     if raw.startswith(b"AutoCAD Binary DXF"):
         raise DxfError("Es un DXF binario: guárdalo como DXF de texto (ASCII)")
     try:
-        text = raw.decode("utf-8")
+        return raw.decode("utf-8")
     except UnicodeDecodeError:
-        text = raw.decode("cp1252", errors="replace")
-    return parse(text)
+        return raw.decode("cp1252", errors="replace")
 
 
-def parse(text: str) -> tuple[dict, dict]:
-    rep = {"skipped": {}, "notes": [], "units": "mm", "blocks": 0, "inserts": 0, "dims": 0}
+def header_units(text: str) -> int | None:
+    """El valor de `$INSUNITS` (el HEADER usa «9» para el nombre de cada variable), o None."""
+    last_var = None
+    for code, val in _pairs(text):
+        if code == 9:
+            last_var = val
+        elif last_var == "$INSUNITS" and code == 70:
+            try:
+                return int(val)
+            except ValueError:
+                return None
+        elif code == 0 and val == "ENDSEC":
+            return None
+    return None
+
+
+def suggest_units(size: float) -> str:
+    """Propuesta por el lado mayor, en unidades del archivo (la misma regla que `render3d.model_import`). Es para
+    preguntar, nunca para aplicarla sola."""
+    return "mm" if size >= 20 else "cm" if size >= 3 else "m" if size > 0 else "mm"
+
+
+def parse(text: str, units: str | None = None) -> tuple[dict, dict]:
+    """Manda `$INSUNITS`. Si falta, es 0 o no se conoce, hace falta `units` (lo elige el usuario): sin él, lanza
+    `DxfUnitsNeeded` con el tamaño en unidades del archivo y una propuesta."""
+    code = header_units(text)
+    file_units = INSUNITS.get(code)
+    if file_units is None:
+        if units is None:
+            sk, rep = _parse(text, 1.0)
+            box = GE.bbox(sk, True)
+            size = [box[2] - box[0], box[3] - box[1]] if box else [0.0, 0.0]
+            raise DxfUnitsNeeded({"code": code, "size": size, "suggest": suggest_units(max(size)),
+                                  "skipped": rep["skipped"]})
+        if units not in tol.UNITS:
+            raise DxfError(f"Unidad desconocida: {units}")
+        sk, rep = _parse(text, tol.UNITS[units])
+        rep["notes"].insert(0, f"El DXF no dice sus unidades: se ha leído en {units}, como se eligió")
+        rep["units"] = units
+        return sk, rep
+    sk, rep = _parse(text, tol.UNITS[file_units])
+    if units and units != file_units:
+        rep["notes"].insert(0, f"El DXF dice que está en {file_units}: manda eso, no {units}")
+    rep["units"] = file_units
+    return sk, rep
+
+
+class _Full(Exception):
+    pass
+
+
+def _parse(text: str, scale: float) -> tuple[dict, dict]:
+    """Lee las entidades multiplicando por `scale` (mm por unidad del archivo)."""
+    rep = {"skipped": {}, "notes": [], "units": None, "blocks": 0, "inserts": 0, "dims": 0, "truncated": False,
+           "size": None}
     recs = list(_records(_pairs(text)))
     section, i = None, 0
-    header_units = None
     blocks: dict[str, dict] = {}
     entities: list[tuple[str, list]] = []
     cur_block = None
@@ -262,24 +347,6 @@ def parse(text: str) -> tuple[dict, dict]:
             if kind not in ("SEQEND",):
                 entities.append((kind, tags, None))
         i += 1
-    # $INSUNITS: el HEADER usa «9» para el nombre de cada variable (no es un «0»): se busca en el texto
-    last_var = None
-    for code, val in _pairs(text):
-        if code == 9:
-            last_var = val
-        elif last_var == "$INSUNITS" and code == 70:
-            header_units = int(val)
-            last_var = None
-        if code == 0 and val == "ENDSEC" and header_units is not None:
-            break
-    units = INSUNITS.get(header_units)
-    if units is None:
-        units = "mm"
-        rep["notes"].append("El DXF no dice sus unidades: se toman como milímetros"
-                            if not header_units else f"Unidades del DXF desconocidas ({header_units}): se toman mm")
-    rep["units"] = units
-    scale = tol.UNITS[units]
-
     sk = M.new_sketch("mm")
     S = [scale, 0.0, 0.0, scale, 0.0, 0.0]
 
@@ -299,8 +366,12 @@ def parse(text: str) -> tuple[dict, dict]:
         elif kind == "INSERT":
             name = _s(tags, 2)
             blk = blocks.get(name)
-            if blk is None or depth > 16:
+            if blk is None:
                 rep["skipped"]["INSERT sin bloque"] = rep["skipped"].get("INSERT sin bloque", 0) + 1
+                return
+            if depth >= MAX_DEPTH:
+                key = f"Bloques anidados más de {MAX_DEPTH} niveles"
+                rep["skipped"][key] = rep["skipped"].get(key, 0) + 1
                 return
             rep["inserts"] += 1
             sx, sy = _f(tags, 41, 1.0), _f(tags, 42, 1.0)
@@ -325,14 +396,22 @@ def parse(text: str) -> tuple[dict, dict]:
                     rep["skipped"][kind] = rep["skipped"].get(kind, 0) + 1
                 return
         for e in ents:
+            if len(sk["entities"]) >= MAX_ENTITIES:
+                raise _Full
             try:
                 VB.add_inline(sk, VB.transform(e, Mx), keep_id=False)
             except ValueError as ex:
                 rep["skipped"][f"{kind} ({ex})"] = rep["skipped"].get(f"{kind} ({ex})", 0) + 1
 
     rep["blocks"] = len(blocks)
-    for kind, tags, verts in entities:
-        emit(kind, tags, verts, S, 0)
+    try:
+        for kind, tags, verts in entities:
+            emit(kind, tags, verts, S, 0)
+    except _Full:
+        rep["truncated"] = True
+        rep["notes"].append(f"El DXF tiene más de {MAX_ENTITIES} elementos: se ha leído hasta ahí")
+    box = GE.bbox(sk, True)
+    rep["size"] = [box[2] - box[0], box[3] - box[1]] if box else [0.0, 0.0]
     return M.clean(sk), rep
 
 

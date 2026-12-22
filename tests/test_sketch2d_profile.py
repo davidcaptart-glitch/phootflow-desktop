@@ -128,3 +128,36 @@ class ProfileTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ArcRuleTest(unittest.TestCase):
+    """Arco sobredeterminado: mandan centro e inicio; lo que no cuadra es incidencia, no otro dibujo."""
+
+    def test_create_validates(self):
+        sk = M.new_sketch()
+        with self.assertRaises(ValueError):
+            M.add_arc(sk, (0, 0), (10, 0), (0, 10.001))
+        M.add_arc(sk, (0, 0), (10, 0), (0, 10 + 5e-7))                 # dentro de la tolerancia
+
+    def test_move_point_reports_and_profile_refuses(self):
+        sk = M.new_sketch()
+        c = M.add_point(sk, 0, 0)
+        a, b = M.add_point(sk, 10, 0), M.add_point(sk, -10, 0)
+        arc = M.add_arc(sk, c, a, b, ccw=True)
+        M.add_line(sk, b, a)
+        self.assertTrue(PF.profiles(sk).ok)
+        self.assertEqual(M.move_point(sk, b, -10, 0.0000001), [])       # a la tolerancia: nada
+        found = M.move_point(sk, b, -12, 0)
+        self.assertEqual(len(found), 1)
+        self.assertEqual(found[0]["ent"], arc)
+        self.assertAlmostEqual(found[0]["error"], 2.0, places=12)
+        self.assertIn("mandan el centro y el inicio", found[0]["message"])
+        self.assertTrue(any("misma distancia" in p for p in M.problems(sk)))
+        p = PF.profiles(sk)
+        self.assertIn("arc_radius", [i.kind for i in p.issues])
+        self.assertEqual(p.loops, [])
+        # lo que se dibuja sigue la regla: radio del inicio (10), no el del fin
+        from sketch2d import geom as GE
+        self.assertAlmostEqual(GE.curve(sk, M.get(sk, arc)).r, 10, places=12)
+        M.move_point(sk, b, -10, 0)
+        self.assertTrue(PF.profiles(sk).ok)

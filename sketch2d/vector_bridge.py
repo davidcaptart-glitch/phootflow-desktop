@@ -442,6 +442,49 @@ def looks_like_circle(e_mm: dict, rel: float = 2e-3):
     return (cx + ox, cy + oy), r, err
 
 
+NAMES = {"line": "La línea", "circle": "El círculo", "arc": "El arco", "ellipse": "La elipse", "bspline": "La curva"}
+
+
+def _hausdorff(sk: dict, a: GE.Curve, ids) -> float:
+    """Distancia máxima, en los dos sentidos, entre la curva `a` y las curvas `ids` del croquis."""
+    others = [GE.curve(sk, M.get(sk, i)) for i in ids if M.get(sk, i)["type"] != "point"]
+    if not others:
+        return float("inf")
+    worst = 0.0
+    for i in range(65):
+        q = a.point(a.t0 + (a.t1 - a.t0) * i / 64)
+        worst = max(worst, min(o.nearest(q)[2] for o in others))
+    for o in others:
+        for i in range(33):
+            worst = max(worst, a.nearest(o.point(o.t0 + (o.t1 - o.t0) * i / 32))[2])
+    return worst
+
+
+def _stale(sk: dict, node: dict, data: dict, full, new_ids) -> dict:
+    exact = transform({k: v for k, v in data.items() if k not in ("v", "sig")}, full)
+    tmp = M.new_sketch(sk.get("units", "mm"))
+    eid = add_inline(tmp, exact, keep_id=False)
+    err = _hausdorff(sk, GE.curve(tmp, M.get(tmp, eid)), new_ids)
+    name = NAMES.get(exact["type"], "La entidad")
+    return {"node": node.get("id"), "ids": list(new_ids), "entity": exact, "kind": exact["type"], "error": err,
+            "message": f"{name} cambió en VECTOR: vuelve lo que se ve y la forma exacta queda propuesta, a {err:.4f} mm "
+                       "de lo dibujado."}
+
+
+def accept_stale(sk: dict, item: dict) -> tuple[dict, dict]:
+    """Pone la entidad exacta propuesta en lugar de lo que volvió del dibujo (en un croquis nuevo)."""
+    from . import edit as ED
+    out = copy.deepcopy(sk)
+    rep = ED._report()
+    for i in item["ids"]:
+        try:
+            ED._remove(out, i, rep)
+        except (KeyError, ValueError):
+            pass
+    rep["added"].append(add_inline(out, copy.deepcopy(item["entity"])))
+    return out, rep
+
+
 def _solve3(A, b):
     m = [row[:] + [v] for row, v in zip(A, b)]
     for i in range(3):
@@ -462,13 +505,15 @@ def from_vector(group: dict, parent_matrix=None, origin=None, units: str | None 
     """Grupo (o capa) de VECTOR → croquis. `parent_matrix` = matriz del mundo del padre del grupo (la del propio
     grupo y la de cada hijo se aplican aquí). Informe: `exact` (ids que volvieron de su dato exacto), `changed`
     (nodos con `sketch` cuyo dibujo se editó: vuelven desde la Bézier), `converted` (dibujado a mano), `skipped`
-    (tipos que no son geometría de croquis) y `suggestions` (lo que parece un círculo, con su error)."""
+    (tipos que no son geometría de croquis), `suggestions` (lo que parece un círculo, con su error) y `stale`: por
+    cada nodo cuya entidad exacta ya no corresponde a lo que se ve (nodos movidos, Buscatrazos, simplificar…),
+    manda lo que se ve y la entidad exacta queda **propuesta** con su error y un mensaje (`accept_stale` la pone)."""
     meta = group.get("sketch_meta") or {}
     units = units or meta.get("units", "mm")
     origin = origin if origin is not None else meta.get("origin", (0.0, 0.0))
     unit = tol.UNITS[units]
     sk = M.new_sketch(units)
-    rep = {"exact": [], "changed": [], "converted": [], "skipped": [], "suggestions": []}
+    rep = {"exact": [], "changed": [], "converted": [], "skipped": [], "suggestions": [], "stale": []}
     to_mm = mul([1 / unit, 0, 0, 1 / unit, 0, 0], px_to_mm(origin))
 
     def walk(node, m):
@@ -490,14 +535,18 @@ def from_vector(group: dict, parent_matrix=None, origin=None, units: str | None 
         if not ents:
             rep["skipped"].append(node.get("id"))
             return
+        new_ids = []
         for e in ents:
             e = transform(e, full)
             nid = add_inline(sk, e, keep_id=False)
+            new_ids.append(nid)
             rep["converted"].append(nid)
             hint = looks_like_circle(e)
             if hint:
                 rep["suggestions"].append({"id": nid, "kind": "circle", "c": list(hint[0]), "r": hint[1],
                                            "error": hint[2]})
+        if data:
+            rep["stale"].append(_stale(sk, node, data, full, new_ids))
     walk(group, parent_matrix or IDENT)
     for p in meta.get("points", []):
         add_inline(sk, transform(p, mul(to_mm, mul(parent_matrix or IDENT, group.get("transform", IDENT)))))

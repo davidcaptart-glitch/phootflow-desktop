@@ -9,7 +9,7 @@
   extruir: `outer` en sentido antihorario y `holes` en horario (`Loop.oriented()`).
 - **Incidencias** (`Issue(kind, p, ents, message)`): `open` (un extremo suelto: el contorno queda abierto), `branch`
   (tres o más curvas en un punto: no se sabe por dónde sigue), `cross` (dos curvas se cruzan sin tocarse por los
-  extremos, o una consigo misma). Una cadena con alguna incidencia no da lazo; lo demás sí. Es la tabla del enlace vivo
+  extremos, o una consigo misma), `arc_radius` (el fin de un arco no está a su radio: `model.issues`). Una cadena con alguna incidencia no da lazo; lo demás sí. Es la tabla del enlace vivo
   de §6.10: «El contorno queda abierto o se cruza: no se rehace y se señala el punto».
 Lo de construcción no cuenta. Todo se calcula respecto a un punto del croquis (precisión lejos del origen).
 """
@@ -175,6 +175,11 @@ def profiles(sk: dict, include_construction: bool = False) -> Profiles:
                 if not at_ends:
                     issues.append(Issue("cross", h.p, [a, b], f"Dos curvas se cruzan en {_fmt(h.p)}"))
                     bad_ids.update((a, b))
+
+    # arcos con los dos radios distintos: incidencia, nunca se cierran con lo que no son
+    for it in M.issues(sk, set(ids)):
+        issues.append(Issue("arc_radius", it["p"], [it["ent"]], it["message"]))
+        bad_ids.add(it["ent"])
 
     # grado de cada nodo
     deg: dict[int, list[str]] = {}

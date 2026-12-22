@@ -13,10 +13,14 @@
 
 - **Puntos compartidos.** Línea, círculo, arco y elipse se apoyan en entidades `point` por id (como el croquis de
   FreeCAD): dos líneas que se tocan comparten el punto, y las restricciones tendrán dónde agarrarse.
-- **Entidades:** `point` {p}; `line` {a, b}; `circle` {c, r}; `arc` {c, s, e, ccw} (centro, inicio y fin; el radio
-  es |s − c| y |e − c| debe coincidir a `tol.LINEAR`); `ellipse` {c, major [x, y] (semieje mayor como vector), ratio
+- **Entidades:** `point` {p}; `line` {a, b}; `circle` {c, r}; `arc` {c, s, e, ccw} (centro, inicio y fin; ver
+  abajo qué manda); `ellipse` {c, major [x, y] (semieje mayor como vector), ratio
   (menor / mayor, 0 < ratio ≤ 1), t0, t1 (parámetro; 0 y 2π = entera)}; `bspline` {degree, poles [[x, y]…], knots,
   weights (None = no racional)}. Todas con `construction` (no forma contornos) y `layer` opcionales.
+- **El arco está sobredeterminado** (centro, inicio y fin): **mandan el centro y el inicio** (dan el radio) y el fin
+  solo da el ángulo donde acaba. Se valida al crearlo (`add_arc`) y al mover un punto (`move_point` devuelve las
+  incidencias); un arco cuyos dos radios difieren más de `tol.LINEAR` es una incidencia (`issues`, `problems`) y
+  los contornos no lo cierran: nunca se dibuja otra cosa en silencio.
 - **Restricciones y cotas** se guardan y se validan (`CONSTRAINT_TYPES`, `DIM_TYPES`), pero **no se resuelven**
   todavía: `value` es un número o {"expr": …}; `driving` dice si la cota manda (cuando haya solucionador).
 - Una entidad nacida de partir otra guarda `from` = el id de la original (enlace vivo con FORMS, §6.10).
@@ -205,6 +209,39 @@ def radius(sk: dict, ent: dict) -> float:
 def users(sk: dict, pid: str) -> list[str]:
     """Entidades que se apoyan en el punto `pid`."""
     return [e["id"] for e in sk["entities"] if any(e.get(k) == pid for k in POINT_REFS.get(e["type"], ()))]
+
+
+def arc_error(sk: dict, ent: dict) -> float:
+    """Diferencia entre el radio del fin y el del inicio de un arco (0 si cuadra)."""
+    c = xy(sk, ent["c"])
+    return abs(_dist(c, xy(sk, ent["e"])) - _dist(c, xy(sk, ent["s"])))
+
+
+def issues(sk: dict, ids=None) -> list[dict]:
+    """Incidencias de la geometría que no se arreglan solas (hoy: arcos con los dos radios distintos)."""
+    out = []
+    for e in sk["entities"]:
+        if e["type"] != "arc" or (ids is not None and e["id"] not in ids):
+            continue
+        try:
+            err = arc_error(sk, e)
+        except KeyError:
+            continue
+        if err > tol.LINEAR:
+            out.append({"kind": "arc_radius", "ent": e["id"], "p": xy(sk, e["e"]), "error": err,
+                        "message": f"El fin del arco no está a su radio: le sobran o faltan {err:.6f} mm "
+                                   f"(mandan el centro y el inicio)"})
+    return out
+
+
+def move_point(sk: dict, pid: str, x: float, y: float) -> list[dict]:
+    """Mueve un punto (en su sitio) y devuelve las incidencias que deja en lo que se apoya en él. No corrige nada:
+    quien llama decide si lo deshace, mueve también el otro extremo o lo deja marcado."""
+    pt = get(sk, pid)
+    if pt["type"] != "point":
+        raise ValueError(f"{pid} no es un punto")
+    pt["p"] = [float(x), float(y)]
+    return issues(sk, set(users(sk, pid)))
 
 
 def measure(sk: dict, dim: dict) -> float | None:

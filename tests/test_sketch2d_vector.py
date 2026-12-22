@@ -141,6 +141,95 @@ class RoundTripTest(unittest.TestCase):
         self.assertTrue(M.curves(back))
 
 
+class StaleTest(unittest.TestCase):
+    """La entidad exacta guardada en el nodo deja de valer si cambia lo que se ve (no la matriz)."""
+
+    def setUp(self):
+        self.sk = M.new_sketch()
+        self.c = M.add_circle(self.sk, (20, 10), 8)
+        self.arc = M.add_arc_angles(self.sk, (60, 10), 10, 0.2, 2.0)
+        self.g = VB.to_vector(self.sk)
+
+    def node(self, i):
+        return self.g["children"][i]
+
+    def test_move_rotate_uniform_scale_keep_entity(self):
+        for T in ([1, 0, 0, 1, 40, -12], rot_scale(0.7, 1.0, 1.0, 5, 5), rot_scale(-1.1, 3.0, 3.0, 0, 0)):
+            with self.subTest(T=T):
+                self.node(0)["transform"] = list(T)
+                self.node(1)["transform"] = list(T)
+                back, rep = VB.from_vector(self.g)
+                self.assertEqual(rep["stale"], [])
+                self.assertEqual(sorted(M.get(back, i)["type"] for i in (self.c, self.arc)), ["arc", "circle"])
+                r = M.get(back, self.c)["r"]
+                self.assertAlmostEqual(r, 8 * math.hypot(T[0], T[1]), places=12)
+
+    def test_non_uniform_scale_turns_arc_into_elliptic_arc(self):
+        self.node(1)["transform"] = [1.0, 0.0, 0.0, 2.0, 0.0, 0.0]
+        back, rep = VB.from_vector(self.g)
+        self.assertEqual(rep["stale"], [])
+        e = M.get(back, self.arc)
+        self.assertEqual(e["type"], "ellipse")
+        self.assertLess(e["t1"] - e["t0"], 2 * math.pi - 0.1)          # sigue siendo un trozo
+
+    def test_edited_nodes_proposal_and_accept(self):
+        """Mover un nodo de la Bézier (o simplificar, o Buscatrazos: cambian los subtrazados) caduca la entidad."""
+        import vector_geom as VGm
+        n = self.node(0)
+        n.clear()
+        n.update(VM.path(VGm.ellipse_subs(20 * tol.PX_PER_MM, -10 * tol.PX_PER_MM, 8 * tol.PX_PER_MM,
+                                          8 * tol.PX_PER_MM)))
+        n["sketch"] = VB.to_vector(self.sk)["children"][0]["sketch"]
+        n["subs"][0]["nodes"][0]["p"][0] += 2 * tol.PX_PER_MM          # 2 mm a la derecha
+        back, rep = VB.from_vector(self.g)
+        self.assertEqual(len(rep["stale"]), 1)
+        st = rep["stale"][0]
+        self.assertEqual(st["kind"], "circle")
+        self.assertGreater(st["error"], 0.5)
+        self.assertLess(st["error"], 2.5)
+        self.assertIn("cambió en VECTOR", st["message"])
+        self.assertNotIn(self.c, [e["id"] for e in back["entities"]])   # manda lo que se ve
+        fixed, frep = VB.accept_stale(back, st)
+        self.assertEqual(M.get(fixed, self.c)["type"], "circle")
+        self.assertFalse(any(e["type"] == "bspline" for e in fixed["entities"]))   # lo del dibujo, fuera
+        self.assertEqual(M.problems(fixed), [])
+
+    def test_type_changed_in_vector(self):
+        """Convertir la línea en trazado en VECTOR (otro tipo de nodo) también la caduca."""
+        sk = M.new_sketch()
+        M.add_line(sk, (0, 0), (10, 0))
+        g = VB.to_vector(sk)
+        ln = g["children"][0]
+        data = ln["sketch"]
+        g["children"][0] = VM.path(VG.shape_subs(ln))
+        g["children"][0]["sketch"] = data
+        back, rep = VB.from_vector(g)
+        self.assertEqual(len(rep["stale"]), 1)
+        self.assertLess(rep["stale"][0]["error"], 1e-9)               # lo mismo: se puede aceptar sin perder nada
+
+    def test_copy_undo_reopen(self):
+        import copy as _copy
+        dup = _copy.deepcopy(self.node(0))
+        dup["transform"] = [1, 0, 0, 1, 100, 0]
+        self.g["children"].append(dup)                               # copiar = otro nodo con el mismo dato
+        before = _copy.deepcopy(self.g)
+        back, rep = VB.from_vector(self.g)
+        circles = [e for e in back["entities"] if e["type"] == "circle"]
+        self.assertEqual(len(circles), 2)
+        self.assertEqual(len({c["id"] for c in circles}), 2)
+        self.assertEqual(len({c["c"] for c in circles}), 2)          # cada uno su centro
+        self.node(0)["subs"] = [{"nodes": [], "closed": False}]       # una edición…
+        self.g = before                                              # …deshecha (el historial guarda los dicts)
+        self.assertEqual(VB.from_vector(self.g)[1]["stale"], [])
+        doc = VM.new_document(800, 600)
+        VM.layers(doc).append(self.g)
+        with tempfile.TemporaryDirectory() as d:
+            doc2 = VM.load(VM.save(doc, os.path.join(d, "r.pfvector")))
+        back2, rep2 = VB.from_vector(VM.layers(doc2)[-1])
+        self.assertEqual(rep2["stale"], [])
+        self.assertEqual(len(rep2["exact"]), 3)
+
+
 class HandDrawnTest(unittest.TestCase):
     def test_shapes(self):
         g = VM.group([VM.rect(0, 0, 3.7795275590551185 * 40, 3.7795275590551185 * 20, rx=3.7795275590551185 * 4),

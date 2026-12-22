@@ -306,8 +306,52 @@ HATCH
         self.assertEqual(rep["skipped"], {"HATCH": 1})
         self.assertEqual(M.problems(sk), [])
 
-    def test_no_units_and_binary(self):
-        sk, rep = DX.parse(dxf("""0
+    def test_units_are_asked_never_assumed(self):
+        line = """0
+LINE
+10
+0
+20
+0
+11
+120
+21
+0"""
+        for units in (None, 0, 99):
+            with self.subTest(units=units):
+                with self.assertRaises(DX.DxfUnitsNeeded) as cm:
+                    DX.parse(dxf(line, units=units))
+                self.assertEqual(cm.exception.info["size"], [120.0, 0.0])
+                self.assertEqual(cm.exception.info["suggest"], "mm")
+                sk, rep = DX.parse(dxf(line, units=units), units="cm")
+                self.assertEqual(rep["units"], "cm")
+                self.assertAlmostEqual(GE.curve(sk, M.curves(sk)[0]).length(), 1200, places=9)
+                self.assertIn("como se eligió", rep["notes"][0])
+        sk, rep = DX.parse(dxf(line, units=6), units="mm")             # manda $INSUNITS (metros)
+        self.assertEqual(rep["units"], "m")
+        self.assertAlmostEqual(GE.curve(sk, M.curves(sk)[0]).length(), 120000, places=6)
+        self.assertIn("manda eso", rep["notes"][0])
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "s.dxf")
+            with open(p, "w") as f:
+                f.write(dxf(line, units=None))
+            info = DX.probe(p)
+            self.assertEqual((info["units"], info["ask_units"], info["suggest"]), (None, True, "mm"))
+            with open(p, "w") as f:
+                f.write(dxf(line, units=4))
+            self.assertEqual(DX.probe(p)["ask_units"], False)
+
+    def test_limits_for_files_from_outside(self):
+        # un bloque que se inserta a sí mismo: para en MAX_DEPTH y lo dice
+        blocks = """0
+BLOCK
+2
+B
+10
+0
+20
+0
+0
 LINE
 10
 0
@@ -316,8 +360,49 @@ LINE
 11
 1
 21
-0""", units=None))
-        self.assertTrue(rep["notes"])
+0
+0
+INSERT
+2
+B
+10
+2
+20
+0
+0
+ENDBLK"""
+        sk, rep = DX.parse(dxf("""0
+INSERT
+2
+B
+10
+0
+20
+0""", blocks))
+        self.assertEqual(len(M.curves(sk)), DX.MAX_DEPTH)
+        self.assertTrue(any("anidados" in k for k in rep["skipped"]))
+        many = "\n".join("0\nLINE\n10\n%d\n20\n0\n11\n%d.5\n21\n0" % (i, i) for i in range(40))
+        old = DX.MAX_ENTITIES
+        DX.MAX_ENTITIES = 30
+        try:
+            sk, rep = DX.parse(dxf(many))
+        finally:
+            DX.MAX_ENTITIES = old
+        self.assertTrue(rep["truncated"])
+        self.assertLessEqual(len(sk["entities"]), 32)
+        old = DX.MAX_BYTES
+        DX.MAX_BYTES = 100
+        try:
+            with tempfile.TemporaryDirectory() as d:
+                p = os.path.join(d, "big.dxf")
+                with open(p, "w") as f:
+                    f.write(dxf(many))
+                with self.assertRaises(DX.DxfError):
+                    DX.read(p)
+        finally:
+            DX.MAX_BYTES = old
+
+    def test_binary(self):
         with tempfile.TemporaryDirectory() as d:
             p = os.path.join(d, "b.dxf")
             with open(p, "wb") as f:
