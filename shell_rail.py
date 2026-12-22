@@ -26,7 +26,8 @@ QToolButton#railBtn { min-width: 64px; max-width: 64px; min-height: 58px; max-he
 QToolButton#railBtn:hover { background: #121622; color: #D9DCE6; }
 QToolButton#railBtn:checked { background: #1A1F2D; color: #FFFFFF; }
 QToolButton#railBtn[locked="true"] { color: #5A6275; }
-QToolButton#railBtn[coming="true"] { color: #5A6275; padding-top: 12px; }
+QToolButton#railBtn[coming="true"] { color: #5A6275; padding-top: 12px;
+    min-height: 46px; max-height: 46px; }
 QToolButton#railBtn[coming="true"]:hover { background: #121622; color: #8A90A2; }
 QLabel#railSoon { font-size: 7px; font-weight: 700; padding: 0 2px; border-radius: 3px;
     background: #1A1F2D; color: #8A90A2; border: 1px solid #2A3144; }
