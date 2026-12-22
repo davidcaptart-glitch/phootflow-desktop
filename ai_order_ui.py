@@ -101,6 +101,7 @@ QFrame#aoPill[k="ask"] {{ border-color: {T.WARN}; }}
 QFrame#aoPill QPushButton#aoBtn {{ min-height: 22px; padding: 0 9px; font-size: 9pt; }}
 QFrame#aoLevel {{ background: transparent; border: 1px solid transparent; border-radius: 9px; }}
 QFrame#aoLevel:hover, QFrame#aoLevel:focus {{ background: {T.SURFACE_3}; }}
+QFrame#aoLevel[edge="true"] {{ border-color: {T.LINE}; }}
 QFrame#aoLevel[on="true"] {{ background: {T.SURFACE_3}; border-color: {T.ACCENT}; }}
 QFrame#aoLevel[off="true"]:hover {{ background: transparent; }}
 QFrame#aoLine {{ background: {T.LINE}; border: 0; max-height: 1px; min-height: 1px; }}
@@ -545,12 +546,15 @@ class Conversation(QFrame):
     another = Signal()
     history = Signal(QWidget)
     idea_shown = Signal(str)
+    repeat = Signal(str)                    # el mismo encargo, con otro nivel
 
     def __init__(self, mascot=None, name: str = "Pula", parent=None, cfg: str = "", attach: bool = False):
         super().__init__(parent)
         import ai_order_files_ui as FU
         self.cfg, self.attach = cfg, attach     # attach: el motor admite adjuntos a mitad del encargo
         self._send_after = False
+        self.service = None                     # fn() -> el servicio
+        self.levels = lambda: ()                # los que quedan por probar con este encargo (los da el motor)
         self.setObjectName("aoConv")
         self.setMinimumWidth(CONV_MIN)
         self.st: O.OrderState | None = None
@@ -1045,14 +1049,41 @@ class Conversation(QFrame):
             q.addWidget(lbl(u.text, "aoSoft"))
             h.addLayout(q, 1)
             v.addWidget(f)
+        if d.cost:
+            f = QFrame()
+            f.setObjectName("aoCard")
+            h = QHBoxLayout(f)
+            h.setContentsMargins(12, 9, 12, 9)
+            h.setSpacing(11)
+            h.addWidget(pic("coin", 18, T.ACCENT_HOVER))
+            q = QVBoxLayout()
+            q.setSpacing(1)
+            for t, n in zip(d.cost, ("aoStrong", "aoSoft")):
+                q.addWidget(lbl(t, n))
+            h.addLayout(q, 1)
+            v.addWidget(f)
         keep = btn(tr("Me lo quedo"), lambda: self.cmd.emit("keep", {}), True, "check")
         chg = btn(tr("Pedir un cambio"), lambda: self.say.setFocus(), icon="send")
         und = btn(tr("Deshacer todo"), lambda: self.cmd.emit("undo", {}), icon="undo")
         und.setToolTip(tr("Lo hecho va a la Papelera de PhootFlow"))
-        for b in (keep, chg, und):
+        more = self.levels()
+        again = btn(tr("Probar con otro nivel"), lambda: self._again(self.levels()), icon="coin")
+        again.setToolTip(tr("Repite el encargo en un diseño nuevo; este no se toca"))
+        for b in (keep, chg, again, und):
             b.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         v.addLayout(row(keep, chg, stretch=False))
-        v.addWidget(und)
+        self.again_box = None
+        if more:
+            v.addLayout(row(again, und, stretch=False))
+            w = QWidget()
+            w.setObjectName("aoFlow")
+            self.again_box = QVBoxLayout(w)
+            self.again_box.setContentsMargins(0, 0, 0, 0)
+            v.addWidget(w)
+            w.hide()
+        else:
+            again.deleteLater()
+            v.addWidget(und)
         if d.touched:
             t = lbl("\n".join("· " + x for x in d.touched), "aoSoft")
             t.hide()
@@ -1064,6 +1095,75 @@ class Conversation(QFrame):
             b.clicked.connect(lambda _=False: flip())
             v.addWidget(b)
             v.addWidget(t)
+
+    def _again(self, levels, on: str = "", error: str = "") -> None:
+        """«Repetir este encargo con otro nivel»: elegir cuál, viendo qué vuelve a salir, antes de gastar nada."""
+        box = self.again_box
+        if box is None:
+            return
+        w = box.parentWidget()
+        if not on and not w.isHidden():
+            w.hide()
+            return
+        clear(box)
+        on = on or next((x.id for x in levels if x.can), "")
+        base = base_name(O.levels(self.service())) if self.service is not None else ""
+        f, c = card("idea")
+        c.addWidget(lbl(tr("Repetir este encargo con otro nivel"), "aoStrong"))
+        self.again_rows = {}
+        for x in levels:
+            r = Press("aoLevel", x.name if x.can else x.why)
+            r.setProperty("on", x.id == on)
+            r.setProperty("off", not x.can)
+            r.setProperty("edge", True)
+            h = QHBoxLayout(r)
+            h.setContentsMargins(11, 8, 11, 8)
+            q = QVBoxLayout()
+            q.setSpacing(2)
+            q.addWidget(lbl(x.name + (f" · {x.tag}" if x.tag else ""), "aoStrong" if x.can else "aoKey"))
+            n = O.times(x)
+            small = (f"{n} " + tr("el precio de") + f" {base}" if n and base else "")
+            q.addWidget(lbl(" · ".join(t for t in (x.model, small) if t), "aoTiny"))
+            note = x.warn if x.can else x.why
+            if note:
+                q.addWidget(lbl(note, "aoGuess"))
+            h.addLayout(q, 1)
+            if x.id == on:
+                h.addWidget(pic("check", 16, T.OK))
+            if x.can:
+                r.clicked.connect(lambda i=x.id: self._again(levels, i))
+            else:
+                r.setCursor(Qt.ArrowCursor)
+                r.setFocusPolicy(Qt.NoFocus)
+            c.addWidget(r)
+            self.again_rows[x.id] = r
+        x = next((x for x in levels if x.id == on), None)
+        if x is None:
+            c.addWidget(lbl(tr("Ahora no queda otro nivel que probar con este encargo."), "aoSoft"))
+        elif x.out or x.ratio:
+            h = QHBoxLayout()
+            h.setSpacing(9)
+            h.addWidget(pic("export", 16, T.WARN), 0, Qt.AlignTop)
+            h.addWidget(lbl(x.out or tr("Se paga aparte y cuenta en tu tope."), "aoSoft"), 1)
+            c.addLayout(h)
+        if error:
+            c.addWidget(lbl(error, "aoGuess"))
+        no = btn(tr("Ahora no"), w.hide)
+        if x is not None:
+            go = btn(tr("Probar con") + " " + x.name, None, True)
+
+            def start():
+                go.setEnabled(False)            # un doble clic no lo paga dos veces
+                self.repeat.emit(x.id)
+            go.clicked.connect(lambda _=False: start())
+            c.addLayout(row(go, no))
+        else:
+            c.addLayout(row(no))
+        box.addWidget(f)
+        w.show()
+
+    def repeat_failed(self, level: str, why: str) -> None:
+        self._again(self.levels(), level, why)
 
     def _suggestion(self, v, s) -> None:
         f, c = card("idea")
@@ -1262,9 +1362,10 @@ class OrderView(QWidget):
     another = Signal()
     history = Signal(QWidget)
     moded = Signal(str)
+    repeat = Signal(str)
 
     def __init__(self, order, mascot=None, name: str = "Pula", settings=None, parent=None, cfg: str = "",
-                 attach: bool = False):
+                 attach: bool = False, service=None):
         super().__init__(parent)
         self.setAcceptDrops(attach)
         self.setObjectName("aoView")
@@ -1295,6 +1396,10 @@ class OrderView(QWidget):
         self.conv = Conversation(mascot, name, cfg=cfg, attach=attach)
         self.work = WorkSide()
         self.conv.fetch = self.work.fetch = self.fetch
+        if hasattr(service, "tiers") and hasattr(service, "compare"):
+            self.conv.service = lambda: service
+            self.conv.levels = lambda: O.levels(service, (), order)
+        self.conv.repeat.connect(self.repeat)
         self.split.addWidget(self.conv)
         self.split.addWidget(self.work)
         self.split.setStretchFactor(0, 0)

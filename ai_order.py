@@ -29,7 +29,9 @@ Adjuntos (D-254): un servicio con `attachments = True` recibe en `draft`, `start
 
 Niveles (D-263), opcional: sin `tiers` no se ofrece elegir. `tiers(files=(), order=None) -> (Level, …)` = lo que se puede
 elegir ahora, rápido y sin red (con `order`, lo que queda por probar en esa comparación); `tier()` = el id del de siempre
-(Ajustes). Entonces `draft` y `start` reciben también `tier=<id>`: vale solo para ese encargo.
+(Ajustes). Entonces `draft` y `start` reciben también `tier=<id>`: vale solo para ese encargo. `compare(order, id) ->
+Order` repite el encargo con otro nivel, con las mismas respuestas y la misma idea, en un diseño nuevo que nace con
+`compare_of` = el primero; si no se puede, ValueError con el motivo en llano.
 
 `editing` = la persona va a retocar esa pieza a mano: el motor para, guarda y deja `Piece.path` listo **antes** de
 avisar con `Piece.open_ready`; entonces la ventana la abre en su módulo. `edited` = ha vuelto.
@@ -175,6 +177,7 @@ class Delivery:
     lines: tuple = ()
     uses: tuple = ()            # (Use, …)
     touched: tuple = ()         # qué ha tocado: («Cartel Nochevieja: nuevo», …)
+    cost: tuple = ()            # medido: («Ha costado 0,021 US$ con Económico», «claude-haiku-5-5 · 14 pasos · 1 min 02 s»)
 
 
 @dataclass(frozen=True)
@@ -208,6 +211,7 @@ class OrderState:
     problem: Problem | None = None
     delivery: Delivery | None = None
     suggestion: Suggestion | None = None
+    compare_of: str = ""                        # repite otro encargo con otro nivel: el id del primero
 
     @property
     def waiting(self) -> bool:
@@ -337,6 +341,10 @@ def open_orders() -> list:
         return []
 
 
+def money(v: float) -> str:
+    return (f"{v:.2f}" if v >= .1 else f"{v:.3f}").replace(".", ",") + " US$"
+
+
 def status_text(st: OrderState) -> str:
     return {WORKING: "Trabajando", STOPPED: "Parado", DONE: "Por validar"}.get(st.phase, "Espera tu respuesta")
 
@@ -403,6 +411,7 @@ class Simulator(BaseOrder):
         self.photos = with_photos and any(_goes(f) for f in files)
         self.has_files = bool(files)
         self.painter = painter                  # fn(pieza, paso, lado) -> PNG
+        self.level, self.idea, self.again = SIM_LEVELS[0], "", ""      # again: la idea que repite
         self.step = 0
         self.update(
             files=self._files(), log=(Msg("me", text, names), Msg("ai", "Me faltan tres cosas. Pulsa o escribe:")),
@@ -446,8 +455,7 @@ class Simulator(BaseOrder):
 
     @staticmethod
     def _spend(v: float) -> Spend:
-        f = lambda x: f"{x:.2f}".replace(".", ",") + " US$"   # noqa: E731
-        return Spend("≈ " + f(v), f(.42 + v), "5 US$", (.42 + v) / 5)
+        return Spend("≈ " + money(v), money(.42 + v), "5 US$", (.42 + v) / 5)
 
     # -------------------------------------------------------- órdenes
     def send(self, cmd: str, **d) -> None:
@@ -464,11 +472,14 @@ class Simulator(BaseOrder):
             v.update(d.get("values") or {})
             self.values = v
             self._ideas()
+            if self.again:
+                self.send("choose", idea=self.again)
         elif cmd == "correct":
             self.update(facts=tuple(replace(f, value=str(d.get("value", "")), assumed=False) if f.key == d.get("key") else f
                                     for f in st.facts))
         elif cmd == "choose" and st.phase == CHOOSING and any(i.id == d.get("idea") for i in st.ideas):
             idea = next(i for i in st.ideas if i.id == d["idea"])
+            self.idea = idea.id
             self.step = 0
             self.update(phase=WORKING, log=st.log + (Msg("me", f"Hacer la {idea.title}"),
                                                      Msg("ai", "Voy con ella; la ves al lado según la hago.")),
@@ -526,7 +537,7 @@ class Simulator(BaseOrder):
                                 for i, (t, d) in enumerate(_STEPS)),
                     stages=self._stages(2, False, f"Cartel · paso {min(n + 1, len(_STEPS))} de {len(_STEPS)}"),
                     now=_STEPS[n][0] + (" · " + _STEPS[n][1].lower() if _STEPS[n][1] else ""), photo=photo,
-                    egress=self._out("now"), spend=self._spend(.03 + .01 * n),
+                    egress=self._out("now"), spend=self._spend(self.spent()),
                     pieces=(Piece("poster", "Cartel Nochevieja", size="50 × 70 cm", rev=n,
                                   touched=(_TOUCH[n],) if _TOUCH[n] else ()),))
 
@@ -539,15 +550,35 @@ class Simulator(BaseOrder):
             self._work()
             return True
         self.update(phase=DONE, now="", steps=tuple(Step(t, "ok") for t, _d in _STEPS), stages=self._stages(3), photo=None,
-                    egress=self._out("sent"), spend=self._spend(.09),
+                    egress=self._out("sent"), spend=self._spend(self.spent()),
                     pieces=(Piece("poster", "Cartel Nochevieja", size="50 × 70 cm", status="ok", rev=self.step),),
                     delivery=Delivery("El cartel está terminado.",
                                       ("He puesto un reloj dorado y el título grande para que se lea desde la otra acera. Sin "
                                        "confeti.", "Repasado: nada se sale del margen y todos los textos contrastan bien."),
                                       (Use("Para la imprenta", "PDF de 50 × 70 cm, con sangrado y marcas de corte"),
                                        Use("Para cambiarlo cuando quieras", "El diseño, con cada texto por separado", "layers")),
-                                      ("Cartel Nochevieja: nuevo",)))
+                                      ("Cartel Nochevieja: nuevo",), self.cost()))
         return False
+
+    def spent(self) -> float:
+        return .003 * min(self.level.ratio, 20 + self.level.ratio / 40) * self.step
+
+    def cost(self) -> tuple:
+        return (f"Ha costado {money(self.spent())} con {self.level.name}",
+                f"{self.level.model} · {self.step} pasos · {self.seconds()} s")
+
+    def seconds(self) -> int:
+        return self.step * 6
+
+    def repeat(self, first: "Simulator", other: bool) -> None:
+        """Lo mismo que se contestó en `first`; con `other`, este nivel pregunta algo distinto y espera."""
+        self.again = first.idea
+        self.update(compare_of=first.state.compare_of or first.state.id)
+        if other:
+            self.update(questions=(Question("tone", "¿El fondo, con tu foto entera o solo una parte?",
+                                            (("all", "Entera"), ("part", "Solo una parte"))),))
+        else:
+            self.send("answer", values=getattr(first, "values", {}))
 
     def fail(self, kind: str = "offline") -> None:
         p = {"offline": Problem("offline", "Sin conexión", f"Se ha cortado en el paso {self.step + 1} de {len(_STEPS)}. Lo hecho "
@@ -567,13 +598,14 @@ def _goes(f) -> bool:
     return f.kind == "image" and f.can_send if hasattr(f, "payload") else True
 
 
+_AGAIN = "Vuelve a salir lo mismo a Anthropic: tu texto y, si la hay, tu foto reducida. Se paga aparte y cuenta en tu tope."
 SIM_LEVELS = (
     Level("cheap", "Económico", "Para la mayoría de carteles y publicaciones.",
           "claude-haiku-5-5 · 0,1 / 0,5 US$ por millón de tokens", "claude-haiku-5-5", 1),
     Level("balanced", "Equilibrado", "Si Económico se queda corto.", "claude-sonnet-5-6 · 2 / 10 US$ por millón de tokens",
-          "claude-sonnet-5-6", 20),
+          "claude-sonnet-5-6", 20, out=_AGAIN),
     Level("best", "El mejor", "Para lo más difícil.", "claude-opus-5-6 · 4 / 20 US$ por millón de tokens", "claude-opus-5-6", 40,
-          warn="Anthropic guarda los datos 30 días."))
+          warn="Anthropic guarda los datos 30 días.", out=_AGAIN))
 
 
 class SimService:
@@ -586,11 +618,27 @@ class SimService:
         self.extra, self.default = extra, "cheap"       # extra: también el del equipo y el de solo pruebas
         self.painter = painter
         self.list: list[Simulator] = []
+        self.other: set = set()                         # niveles que preguntan algo distinto al repetir
 
     def ready(self) -> bool:
         return self.on
 
+    def compare(self, order, tier: str) -> Simulator:
+        lv = next(x for x in self.tiers(order.atts.values()) if x.id == tier)
+        if not lv.can:
+            raise ValueError(lv.why)
+        o = self.start(order.state.log[0].text, list(order.atts.values()), order.with_photos, tier)
+        o.repeat(order, tier in self.other)
+        return o
+
+    def _group(self, order) -> list:
+        k = order.state.compare_of or order.state.id
+        return [o for o in self.list if k in (o.state.id, o.state.compare_of)]
+
     def tiers(self, files=(), order=None) -> tuple:
+        if order is not None:
+            used = {o.level.id for o in self._group(order)}
+            return tuple(x for x in self.tiers(order.atts.values()) if x.id not in used)
         out = list(SIM_LEVELS)
         if self.extra:
             private = any(hasattr(f, "payload") for f in files)

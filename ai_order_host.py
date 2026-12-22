@@ -225,7 +225,8 @@ class Ctl(QObject):
             import ai_order_ui as OU
             m = mascot(self.shell)
             self.view = OU.OrderView(order, m, m.name if m else "Pula", self.shell.s, cfg=cfg_of(self.shell),
-                                     attach=takes_files(O.service()))
+                                     attach=takes_files(O.service()), service=O.service())
+            self.view.repeat.connect(self.repeat)
             self.view.retouch.connect(self.retouch)
             self.view.detach.connect(self.detach)
             self.view.another.connect(self.another)
@@ -235,6 +236,22 @@ class Ctl(QObject):
             self.current = oid
         self.show()
         return True
+
+    def repeat(self, level: str) -> None:
+        """El mismo encargo con otro nivel, en un diseño nuevo; el que ya hay no se toca."""
+        s, first, view = O.service(), self.orders.get(self.current), self.view
+        if s is None or first is None:
+            return
+        try:
+            order = s.compare(first, level)
+        except Exception as e:
+            if not isinstance(e, ValueError):
+                import traceback
+                traceback.print_exc()
+            view.conv.repeat_failed(level, str(e) or tr("No se ha podido empezar."))
+            return
+        self.follow(order)
+        self.open(order.state.id)
 
     def has_current(self) -> bool:
         o = self.orders.get(self.current)

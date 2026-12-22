@@ -333,6 +333,30 @@ class InShell(unittest.TestCase):
         self.assertFalse(self.sh.welcome.search.level_btn.isVisibleTo(self.sh.welcome))
         self.assertTrue(self.sh.welcome.search.go.isEnabled())
 
+    def test_what_it_cost_and_try_another_level(self):
+        c, o = self.start()
+        self.finish(o)
+        pump(t=0.05)
+        conv = c.view.conv
+        self.assertIn("Ha costado 0,021 US$ con Económico", texts(conv))
+        button(conv, "Probar con otro nivel").click()
+        t = texts(conv)
+        self.assertIn("unas 20 veces el precio de Económico", t)
+        self.assertIn("Se paga aparte", t)
+        self.assertNotIn("cheap", conv.again_rows)                    # el que ya se ha usado no se ofrece
+        self.assertEqual(len(self.sv.list), 1)                        # mirar no gasta
+        with mock.patch.object(self.sv, "compare", side_effect=ValueError("Has llegado a tu tope.")):
+            button(conv, "Probar con Equilibrado").click()
+        self.assertIn("Has llegado a tu tope", texts(conv))
+        conv.again_rows["best"].clicked.emit()
+        self.assertIn("30 días", texts(conv))
+        b = button(conv, "Probar con El mejor")
+        b.click(), b.click()
+        self.assertEqual([x.level.id for x in self.sv.list], ["cheap", "best"])
+        n = self.sv.list[1]
+        self.assertEqual((n.state.phase, n.state.compare_of, n.idea), (O.WORKING, o.state.id, "a"))
+        self.assertEqual(o.state.phase, O.DONE)                       # el que ya tenía no se toca
+
     def test_what_it_cannot_do(self):
         SWH.show(self.sh)
         scr = self.sh.welcome

@@ -146,6 +146,12 @@ def main(out: str, widths) -> None:
         shot(k + "6-aviso")
         SWH.show(sh)
         shot(k + "7-cierre")
+        s.extra = True
+        c.view.conv.parts["delivery"][2] = None
+        c.view.set_state(o.state)
+        c.view.conv._again(c.view.conv.levels())
+        shot(k + "7b-otro-nivel")
+        s.extra = False
         c.another()
         shot(k + "8-por-validar")
         c.open(o.state.id)
