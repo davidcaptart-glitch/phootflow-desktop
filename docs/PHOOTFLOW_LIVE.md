@@ -1,0 +1,58 @@
+# PhootFlow en directo: cámara conectada, galería del evento e invitados
+
+Decisión de David (22/12/2026, D-210): **todo va dentro de PhootFlow y solo la web de invitados es aparte.** Nada de esto está
+programado. Se empieza cuando los siete módulos estén cerrados y sin frenar el 3D.
+
+Los documentos `00`–`14` de `C:\Proyectos\PhootFlow Capture Live\docs` son la visión de partida. Donde choquen con este documento o
+con el registro de decisiones, mandan estos.
+
+## 1. Dónde va cada pieza
+
+| En los documentos | Dónde va | Se apoya en |
+|---|---|---|
+| Capture Desktop | Dentro: «Sesión en directo» de Events | `engine` (análisis, revelado, exportar), `workspaces/photo_sessions` (copiar sin mover ni pisar), `storage/registry` |
+| Creator PWA | Dentro; más adelante, una sección en PhootFlow Pro (móvil) | Events, `collab/`, `share_core`, `protection/` |
+| Live Wall | Dentro: ventana en otra pantalla | `shell_windows`, `shell_detach` |
+| Guest PWA | **Aparte**: web pequeña en `C:\Proyectos\PhootFlow Capture Live` | Permisos y enlaces de COLLABORATION |
+| Workflow Engine | No es un sistema nuevo | `session_setup`, `session_presets`, `workspace_context/profiles`, `shell_route` |
+| IA | La que ya hay, local | `scene_ai`, `eyes`, `engine.cull` |
+| FaceMatch | **Bloqueado** hasta una revisión legal | — (alternativas: por hora, por momento, favoritos, selección del fotógrafo) |
+
+## 2. Qué no se sigue de los documentos
+
+- **FastAPI, PostgreSQL propio, Redis, MinIO, Next.js, Tauri y Rust.** No existen en el proyecto. Para la nube está decidido
+  Supabase (D-42).
+- **Guardar las fotos en un servidor nuestro.** Van en el almacenamiento de cada cliente (regla 0; D-63, D-68).
+- **Studio y Edits como herramientas de Events** (documento 13). Siguen siendo módulos propios.
+- **Avisos en tiempo real a los invitados.** Los invitados van sin Realtime (D-58): la web pregunta cada cierto tiempo.
+
+## 3. Orden
+
+1. **Carpeta en directo.** Cada foto que llega a una carpeta entra en la sesión: se espera a que termine de escribirse, se analiza y
+   se revela con el estilo elegido. RAW y JPG gemelos son una foto. Sirve para cualquier cámara o programa que deje ahí sus fotos.
+   Nunca se mueve ni se borra nada, y al reabrir sigue donde estaba.
+2. **Publicar.** Qué sale solo y qué espera el visto bueno, pausar y retirar. Vista reducida, sin ubicación ni otros metadatos, con
+   la marca que toque. Pantalla del evento en el segundo monitor.
+3. **Web de invitados con QR.** Sin instalar nada y sin cuenta para mirar. Antes hay que medir si el almacenamiento del cliente
+   (Drive el primero) aguanta a muchos invitados a la vez; si no, buscar otra vía sin alojar nosotros las fotos.
+4. **Control de la cámara.** Proveedores por marca, Sony el primero, en un **proceso aparte**: un fallo de la cámara o de su
+   biblioteca no cierra PhootFlow ni pierde fotos.
+
+Sin Internet, los pasos 1 y 4 y la pantalla del evento funcionan igual; lo pendiente de publicar espera en cola y se dice.
+
+## 4. Sony: leído el 22/12/2026
+
+[Camera Remote SDK](https://support.d-imaging.sony.co.jp/app/sdk/en/index.html) 2.02.00. **Leído:** la ILCE-6700 está en la lista de
+cámaras admitidas; Windows 11 con Intel o AMD; disparo, ajustes, vista en directo y pasar las fotos al PC; es gratuito y su
+[licencia](https://support.d-imaging.sony.co.jp/app/sdk/licenseagreement/en.html) permite vender aplicaciones que lo incluyan.
+**Condiciones:** solo para controlar cámaras y accesorios Sony, avisar al usuario de que la garantía de fábrica deja de aplicarse al
+controlar la cámara desde la aplicación, dar nosotros el soporte y no dar a entender que Sony nos respalda.
+
+**Sin comprobar:** si la 6700 va por USB, por Wi-Fi o por las dos (lo dice la guía de la API), nada con la cámara de verdad y qué
+otros programas de Sony pueden dejar las fotos en una carpeta. La licencia entra en la revisión legal antes de distribuir. Bajar el
+SDK y aceptar su licencia lo hace David.
+
+## 5. Decisiones que faltan
+
+Se preguntan al empezar cada paso, no antes: qué se publica solo, descargas de los invitados, cuánto dura la galería, subida de fotos
+de los invitados (siempre con moderación), nombre y precio, y qué hacer con menores e imágenes de asistentes (revisión legal).
