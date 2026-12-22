@@ -55,3 +55,34 @@ solo cuerpo, que es lo que pide una impresora 3D; `xatlas` (MIT) para UV de una 
 
 Límites: lo más fino que el detalle lo afina solo hasta ocho veces; si aun así no cabe, lo dice (`lost`). Las partes son
 piezas sueltas que se meten unas en otras: para una sola piel hace falta `manifold3d`.
+
+## 3. Pinceles
+
+`sculpt/brush.py`. Pruebas en `tests/test_sculpt_brush.py`; medidas con `python tools/medir_sculpt.py`.
+
+Inflar (y hundir), suavizar, arrastrar y pellizcar (y abrir), más pintar la máscara. Radio, fuerza, cuatro caídas, simetría y
+máscara. Un trazo va por toques repartidos cada 12 % del radio: da igual a qué ritmo lleguen los avisos del ratón. Inflar, suavizar y
+pellizcar solo tocan lo que mira hacia donde se pinta, así que inflar el pecho no hunde la espalda.
+
+**Deshacer**: un trazo guarda solo los puntos que tocó, antes y después (56 bytes por punto), y vuelve exacto. Cambiar la receta
+también se deshace, y ahí se conserva la malla de antes.
+
+**Tiempo de un toque** (con numpy y un hilo; mediana y, entre paréntesis, el 95 %; con las dos medidas a la vez y otros programas trabajando):
+
+| Puntos tocados | 97.000 triángulos | 502.000 triángulos |
+|---|---|---|
+| ≈ 700 | 1,0–1,8 ms (4,5) | 1,0–1,6 ms (4,5) |
+| ≈ 2.500 (normal) | 3,4–5,0 ms (8,1) | 2,4–4,2 ms (7,2) |
+| ≈ 6.000–7.000 | 6,8–11,5 ms (26,8) | 6,5–9,0 ms (11,7) |
+| ≈ 16.000–20.000 | 17–24 ms (34) | 16–29 ms (48) |
+
+- **Cumple** los 16 ms con un pincel normal, también con simetría (hasta 10 ms). Cuesta por lo que toca, no por lo grande que sea la malla.
+- **No cumple** con pinceles enormes (más de unos 12.000 puntos) ni, con simetría, a partir de unos 6.000 (15–21 ms). Un ratón
+  muy rápido pide varios toques por fotograma: la ventana tendrá que repartirlos. No está incluido pintarlo en pantalla.
+- **Lo lento es hacer la malla**: 5 s con 97.000 triángulos y 27 s con 502.000, en una sola parte. Las partes corrientes salen con unos miles y
+  tardan décimas. Preparar una parte para esculpir: 0,6 y 1,8 s, una vez.
+- Si algún día hace falta más: pasar el bucle del toque a código compilado (un módulo propio en C, o `numba`, que es una dependencia grande) o a la
+  tarjeta gráfica. Con estas cifras no merece la pena para la v1.
+
+Límites: un pincel mueve puntos, no añade triángulos. Estirar mucho deja triángulos largos, y a mano se puede hacer que la malla se
+atraviese; `mesh.self_cuts` lo encuentra. Subir el detalle de una parte ya esculpida conserva lo esculpido, de forma aproximada.

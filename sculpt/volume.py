@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import math
 
+import cv2
 import numpy as np
 
 from . import mesh as M
@@ -88,7 +89,7 @@ def plan(o: Outline, h: float, axis: float | None = None) -> dict:
             if k >= 3:
                 raise
         k += 1
-    return {**net, "u": membrane(net["p"], net["t"], net["rim"])}
+    return {**net, "u": membrane(net["p"], net["t"], net["rim"]), "axis": axis}
 
 
 def start_thickness(net: dict) -> float:
@@ -141,6 +142,14 @@ def _rows(p, t, rim, u, tt: np.ndarray):
         return y if k == m else n + np.searchsorted(key, x * n + y) * (m - 1) + k - 1
     c = rim[t].sum(axis=1)
     out = [t[c == 0]]
+    xy = np.vstack([p, q])
+
+    def strip(a0, a1, b0, b1):
+        """Dos triángulos por el lado corto; a igualdad, lo que decida la altura: así lo reflejado se parte reflejado."""
+        d = np.sum((xy[a0] - xy[b1]) ** 2, axis=1) - np.sum((xy[b0] - xy[a1]) ** 2, axis=1)
+        tie = np.abs(d) < 1e-9 * np.sum((xy[a0] - xy[b1]) ** 2, axis=1)
+        k = np.where(tie, xy[a0][:, 1] + xy[b1][:, 1] < xy[b0][:, 1] + xy[a1][:, 1], d < 0)
+        return [np.column_stack([a0, b0, np.where(k, b1, a1)]), np.column_stack([np.where(k, a0, b0), b1, a1])]
     for r in range(3):
         x = np.roll(t, -r, axis=1)
         k = (c == 1) & rim[x[:, 0]]                       # una punta en el borde
@@ -148,12 +157,12 @@ def _rows(p, t, rim, u, tt: np.ndarray):
         out.append(np.column_stack([A, at(A, I, 1), at(A, J, 1)]))
         for s in range(1, m):
             a0, a1, b0, b1 = at(A, I, s), at(A, I, s + 1), at(A, J, s), at(A, J, s + 1)
-            out += [np.column_stack([a0, a1, b1]), np.column_stack([a0, b1, b0])]
+            out += strip(b0, b1, a0, a1)
         k = (c == 2) & ~rim[x[:, 2]]                      # un lado en el borde
         A, B, I = x[k].T
         for s in range(m - 1):
             a0, a1, b0, b1 = at(A, I, s), at(A, I, s + 1), at(B, I, s), at(B, I, s + 1)
-            out += [np.column_stack([a0, b0, b1]), np.column_stack([a0, b1, a1])]
+            out += strip(a0, a1, b0, b1)
         out.append(np.column_stack([at(A, I, m - 1), at(B, I, m - 1), I]))
     return np.vstack([p, q]), np.vstack(out), np.concatenate([rim, np.zeros(len(q), bool)]), np.concatenate([u, uu])
 
@@ -188,6 +197,15 @@ def _relax(p, t, rim, u, top, half: float, inflate: float, h: float) -> tuple[np
     return p, u
 
 
+def _twins(p: np.ndarray, axis: float, h: float) -> np.ndarray:
+    """De cada punto, su reflejo en el eje. El que no lo tiene, −1."""
+    a = p.astype(np.float32)
+    b = np.column_stack([2 * axis - p[:, 0], p[:, 1]]).astype(np.float32)
+    i, d = cv2.flann.Index(a, {"algorithm": 4}).knnSearch(b, 1, params={"checks": -1})
+    i, own = i.reshape(-1), np.arange(len(p))
+    return np.where((d.reshape(-1) < (1e-3 * h) ** 2) & (i[i] == own), i, -1)
+
+
 def build(net: dict, recipe: dict) -> dict:
     """La malla de la parte, centrada en z = 0. `side` (por triángulo): 0 frente, 1 espalda. `xy` (por punto): su sitio en el dibujo."""
     r = clean_recipe(recipe)
@@ -197,8 +215,18 @@ def build(net: dict, recipe: dict) -> dict:
     tt = _steps(p, t, rim, u, half, r["inflate"], h)
     if len(tt):
         p, t, rim, u = _rows(p, t, rim, u, tt)
+    axis = net.get("axis")
+    tw = None if axis is None else _twins(p, axis, h)
     p, u = _relax(p, t, rim, u, top, half, r["inflate"], h)
+    if tw is not None:                                    # lo que es igual a los dos lados, igual hasta el final
+        k = np.nonzero(tw >= 0)[0]
+        even = p.copy()
+        even[k] = (p[k] + np.column_stack([2 * axis - p[tw[k], 0], p[tw[k], 1]])) / 2
+        M.no_flips(p, even, t, 1e-7 * h * h)
+        p = even
     u = membrane(p, t, rim, u)
+    if tw is not None:
+        u[k] = (u[k] + u[tw[k]]) / 2
     z = half * shape(u, float(u.max()), r["inflate"])
     n = len(p)
     inner = np.nonzero(~rim)[0]
