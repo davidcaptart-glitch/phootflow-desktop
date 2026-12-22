@@ -1,7 +1,7 @@
 # PhootFlow en directo: cámara conectada, galería del evento e invitados
 
 Decisión de David (22/12/2026, D-210): **todo va dentro de PhootFlow y solo la web de invitados es aparte.** Nada de esto está
-programado. Se empieza cuando los siete módulos estén cerrados y sin frenar el 3D.
+programado. Se empieza ya, en paralelo con el cierre de los siete módulos y con el 3D, sin frenarlos (David, 22/12/2026, D-214).
 
 **Es un espacio de trabajo de pago sobre Events** (David, 22/12/2026, D-211), como los demás espacios: se contrata aparte, exige
 Events y su derecho propio. Id provisional `live` (`WS-LIVE`, `workspace.live.access`); se vende
