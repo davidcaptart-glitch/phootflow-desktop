@@ -36,6 +36,14 @@ class TestSpaceLogos(unittest.TestCase):
                 self.assertTrue(r.isValid(), k)
             self.assertFalse(BI.pixmap(k, 24).isNull())
 
+    def test_live_logo(self):
+        # «PhootFlow en directo» (D-243): rojo de grabación, sobre Events, con el punto lleno de «REC»
+        self.assertEqual(BI.SPACE_GRADIENT["live"], ("#D81B2A", "#FF6E5E"))
+        self.assertEqual(BI.SPACE_BASE["live"], "events")
+        s = BI.svg("live", 48)
+        self.assertIn('fill="#fff"', s)
+        self.assertEqual(SS.color(type("W", (), {"id": "ws:live"})()), "#D81B2A")
+
     def test_catalog_spaces_have_logo(self):
         import workspaces.registry as R
         R.load_builtin()

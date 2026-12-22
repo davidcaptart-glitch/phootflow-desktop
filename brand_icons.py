@@ -94,6 +94,7 @@ SPACE_GRADIENT = {
     "jewelry": ("#1F8FA6", "#8FEFFF"),
     "interior-design": ("#5B6B2F", "#C6D96B"),
     "automotive": ("#3A4C8F", "#8FA6FF"),
+    "live": ("#D81B2A", "#FF6E5E"),          # PhootFlow en directo (D-243): rojo de grabación
 }
 SPACE_BASE = {
     "tattoo": "vector",
@@ -114,6 +115,7 @@ SPACE_BASE = {
     "jewelry": "graphics",
     "interior-design": "graphics",
     "automotive": "studio",
+    "live": "events",
 }
 _SPACE_GLYPH = {
     "tattoo": '<path d="M14 34 L30 18"/><path d="M27 15 l6 6"/><path d="M31 13 l4 4"/><path d="M14 34 l-3 3"/><path d="M20 28 l-4 -4"/>',
@@ -134,6 +136,9 @@ _SPACE_GLYPH = {
     "jewelry": '<path d="M16 13 h16 l5 7 -13 16 -13-16z"/><path d="M11 20 h26"/><path d="M20 13 l4 7 4-7"/>',
     "interior-design": '<path d="M12 26 v-6 a3 3 0 0 1 6 0 v4 h12 v-4 a3 3 0 0 1 6 0 v6 v6 H12z"/><path d="M14 32 v4"/><path d="M34 32 v4"/>',
     "automotive": '<path d="M10 30 v-5 l4-7 h18 l5 7 v5z"/><circle cx="17" cy="31" r="3"/><circle cx="31" cy="31" r="3"/><path d="M14 23 h21"/>',
+    # «REC y ondas» (D-243): el punto lleno de grabar con dos ondas a cada lado
+    "live": '<circle cx="24" cy="24" r="5" fill="#fff" stroke="none"/><path d="M16 17 a10 10 0 0 0 0 14"/>'
+            '<path d="M32 17 a10 10 0 0 1 0 14"/><path d="M11 12 a17 17 0 0 0 0 24"/><path d="M37 12 a17 17 0 0 1 0 24"/>',
 }
 SPACES = tuple(SPACE_GRADIENT)
 
