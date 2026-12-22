@@ -124,6 +124,22 @@ def normalize_key(k: str) -> str:
     return "+".join(mods + [last])
 
 
+def undeclared_rules(a: Action) -> list[str]:
+    """Lo que una herramienta de la IA (`ai=True`) tiene que declarar y no declara: hacia lo seguro, nada se deduce
+    en silencio. Destructiva → «delete»; sale del equipo → «external»; proveedor de pago → «cost»; escribe en el
+    disco → alguna regla o `approval="confirm"` (crear un archivo nuevo no es ninguna regla fija, pero se dice)."""
+    out = []
+    if a.effect == "destructive" and "delete" not in a.rules:
+        out.append("delete")
+    if a.external and "external" not in a.rules:
+        out.append("external")
+    if a.cost == "provider" and "cost" not in a.rules:
+        out.append("cost")
+    if a.effect == "disk" and not a.rules and a.approval != "confirm":
+        out.append("disco: alguna regla o approval=\"confirm\"")
+    return out
+
+
 def register(a: Action) -> Action:
     if not _ID.match(a.id):
         raise ValueError(f"id de acción no válido: {a.id!r} (minúsculas con puntos: «graphics.object.group»)")
@@ -162,6 +178,10 @@ def register(a: Action) -> Action:
         raise ValueError(f"{a.id}: rules es una tupla de {CONFIRM_RULES + NEVER_RULES}")
     if a.ai and a.never:
         raise ValueError(f"{a.id}: una acción de «nunca» ({', '.join(a.rules)}) no puede ser herramienta de la IA")
+    if a.ai:
+        missing = undeclared_rules(a)
+        if missing:
+            raise ValueError(f"{a.id}: herramienta de la IA sin declarar sus reglas: {', '.join(missing)}")
     if a.ai and a.kind == "gesture":
         raise ValueError(f"{a.id}: un gesto del ratón no puede ser herramienta de la IA")
     old = _REGISTRY.get(a.id)

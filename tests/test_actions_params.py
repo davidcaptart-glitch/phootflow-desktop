@@ -130,6 +130,23 @@ class Registry(unittest.TestCase):
                 A.register(Action("graphics.zz.r" + str(abs(hash(str(kw))) % 10 ** 6), "graphics", "R", **kw))
         self.assertEqual(Action("graphics.zz.plain2", "graphics", "P").rules, ())
 
+    def test_ai_tools_declare_their_rules(self):
+        """Hacia lo seguro: una herramienta de la IA que toca disco, borra, sale del equipo o cuesta dinero y no lo
+        declara no se registra. Y ninguna de las registradas se lo salta."""
+        bad = ({"effect": "destructive"}, {"effect": "view", "external": True}, {"effect": "view", "cost": "provider"},
+               {"effect": "disk"}, {"effect": "destructive", "rules": ("share",)})
+        for kw in bad:
+            with self.assertRaises(ValueError, msg=kw):
+                A.register(Action("graphics.zz.u" + str(abs(hash(str(kw))) % 10 ** 6), "graphics", "U", ai=True, **kw))
+        good = ({"effect": "destructive", "rules": ("delete",)}, {"effect": "view", "external": True, "rules": ("external",)},
+                {"effect": "disk", "approval": "confirm"}, {"effect": "disk", "rules": ("share",)},
+                {"effect": "disk"} | {"ai": False})
+        for i, kw in enumerate(good):
+            kw = {"ai": True, **kw}
+            A.register(Action(f"graphics.zz.g{i}", "graphics", "G", **kw))
+        REG.load_builtin()
+        self.assertEqual([a.id for a in A.actions() if a.ai and REG.undeclared_rules(a)], [])
+
 
 if __name__ == "__main__":
     unittest.main()
