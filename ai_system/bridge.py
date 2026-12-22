@@ -3,6 +3,9 @@
 - Solo existe con el interruptor encendido (Ajustes › IA y modelos); apagado por defecto.
 - Cada arranque: nombre de tubería y secreto de 256 bits nuevos en `<cfg>/ia/puente.json` (en la carpeta del usuario);
   `stop` («Cortar ya») corta la conexión y borra el archivo.
+- Límite de esta fase: el secreto protege de otras cuentas y de otros equipos, **no de otro programa de la misma
+  cuenta** (puede leer `%APPDATA%`). La barrera de verdad es la aprobación en PhootFlow (tarjeta y clic) y que ningún
+  agente pueda borrar, enviar ni compartir. Más en `docs/ai_system/agentes_externos.md` §7.
 - Saludo con prueba mutua: PhootFlow manda un nonce, el relevo responde con HMAC(secreto, cliente|nonces) y PhootFlow
   le demuestra lo mismo; nadie sin el secreto pasa, y el relevo sabe que habla con este PhootFlow.
 - Un cliente a la vez; mensajes JSON de como mucho `pipes.MAX_MESSAGE`, con profundidad limitada; como mucho
