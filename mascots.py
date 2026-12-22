@@ -3,7 +3,8 @@
 Un paquete = una carpeta con `mascota.json` y sus imágenes:
   {id, name, tagline, color, version, still, poses {pose: archivo}, transitions {"a>b": archivo[#rev]},
    states {estado: pose}, badges {estado: distintivo}, expressions {}}
-- Incluidas: `assets/ai/mascotas/<id>/` (en el repositorio solo el manifiesto: los vídeos están pendientes de D-170).
+- Incluidas: `assets/ai/mascotas/<id>/` (D-170: las generadas con Gemini, recortadas a WebP animado de 288 px y
+  ≤ 1,6 MB por clip; procedencia en `assets/ai/mascotas/LEEME.md`). Pula completa; DIXI y VALLY solo con idle (D-169).
 - Instaladas o propias: `%APPDATA%\\PhootFlow\\ia\\mascotas\\<id>\\`, que mandan por id; un paquete instalado sin
   manifiesto usa el incluido con sus propios archivos.
 - Lo que falta tiene respaldo: un estado sin pose → su `idle`; sin idle → la imagen fija (`still`); sin nada, la interfaz

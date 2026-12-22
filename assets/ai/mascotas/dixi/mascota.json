@@ -36,5 +36,5 @@
   "error": "warn"
  },
  "expressions": {},
- "note": "Los vídeos no van en el repositorio (D-170): el paquete con las animaciones se instala en %APPDATA%\\PhootFlow\\ia\\mascotas\\dixi"
+ "note": "Incluida en el repositorio (solo la pose de reposo (D-169)): generada con Gemini (Google), recortada con IS-Net; ver assets/ai/mascotas/LEEME.md. Un paquete en %APPDATA%\\PhootFlow\\ia\\mascotas\\dixi manda sobre este."
 }

@@ -233,8 +233,9 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   antes de la bienvenida (`show_first_run`). `insights_consent` (sin Qt): cuatro permisos apagados,
   `%APPDATA%\PhootFlow\insights\permisos.json` + `permisos.jsonl` (versión del texto `TEXT_VERSION`, fecha, origen);
   **no se envía nada**. Mascotas (`mascots` sin Qt + `mascots_ui`): paquetes `mascota.json` del contrato §7.1 de
-  `19_AI_API_CONTRACTS.md`; en `assets/ai/mascotas/<id>/` **solo el manifiesto** (D-170: los vídeos no van al
-  repositorio); los paquetes con las animaciones en `%APPDATA%\PhootFlow\ia\mascotas\<id>\` mandan por id. Sin
+  `19_AI_API_CONTRACTS.md`; incluidas en `assets/ai/mascotas/<id>/` (D-170 «Usar las generadas»: Gemini, recortadas
+  con IS-Net a WebP animado de 288 px ≤ 1,6 MB por clip, procedencia en su `LEEME.md`; Pula completa, DIXI y VALLY
+  solo idle); los paquetes de `%APPDATA%\PhootFlow\ia\mascotas\<id>\` mandan por id. Sin
   animaciones: «Animaciones en preparación» y una inicial con su color. `ai/assistant` por defecto proactivo (D-171 B).
   Mascotas: Pula, DIXI y VALLY (D-169: MALL-E pasa a VALLY; `ai/mascot = "malle"` guardado se lee `vally`, `MS.RENAMED`).
   Ajustes › **Asistente** (sección `assistant`): mascota, cuándo aparece (Oculto · A demanda · Proactivo), «Como mucho una

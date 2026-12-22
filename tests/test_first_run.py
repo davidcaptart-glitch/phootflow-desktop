@@ -1,5 +1,5 @@
 """Bienvenida de la primera vez (first_run, first_run_ui), permiso de INSIGHTS (insights_consent) y paquetes de
-mascotas (mascots, mascots_ui). Mascota de prueba sintética: nada de los vídeos reales (D-170)."""
+mascotas (mascots, mascots_ui): las incluidas (D-170) y una de prueba sintética."""
 import json
 import os
 import tempfile
@@ -88,17 +88,23 @@ class Mascotas(unittest.TestCase):
         from PySide6.QtWidgets import QApplication
         cls.app = QApplication.instance() or QApplication([])
 
-    def test_incluidas_sin_videos(self):
+    def test_incluidas(self):
         import mascots as MS
-        ms = MS.all_mascots(tempfile.mkdtemp())
-        self.assertEqual([m.id for m in ms][:3], ["pula", "dixi", "vally"])
+        ms = {m.id: m for m in MS.all_mascots(tempfile.mkdtemp())}
+        self.assertEqual(list(ms)[:3], ["pula", "dixi", "vally"])
+        self.assertTrue(ms["pula"].complete)                        # D-169: Pula completa en la v1
+        self.assertFalse(ms["dixi"].complete)
+        self.assertFalse(ms["vally"].complete)
         base = MS.builtin_dir()
-        for m in ms:
-            files = os.listdir(os.path.join(base, m.id))
-            self.assertEqual(files, ["mascota.json"], "en el repositorio solo el manifiesto (D-170)")
-            self.assertFalse(m.complete)
+        self.assertTrue(os.path.isfile(os.path.join(base, "LEEME.md")))
+        self.assertIn("Gemini", open(os.path.join(base, "LEEME.md"), encoding="utf-8").read())
+        for m in ms.values():
             self.assertEqual(set(m.states), set(MS.STATES))
-            self.assertEqual(m.media("idle"), "")
+            self.assertTrue(m.media("idle").endswith("idle.webp"))
+            self.assertTrue(m.media("speaking").endswith("idle.webp") or m.complete)
+            for f in os.listdir(os.path.join(base, m.id)):
+                self.assertIn(os.path.splitext(f)[1], (".json", ".webp", ".png"))
+                self.assertLessEqual(os.path.getsize(os.path.join(base, m.id, f)), 1_650_000, f)
 
     def test_paquete_instalado_completo(self):
         import mascots as MS
@@ -145,11 +151,13 @@ class Mascotas(unittest.TestCase):
     def test_vista_sin_archivos(self):
         import mascots as MS
         import mascots_ui as MU
-        m = MS.get(tempfile.mkdtemp(), "dixi")
+        m = MS.build({"id": "vacia", "name": "Vacía"}, tempfile.mkdtemp(), "propia")
         v = MU.MascotView(m, 80)
         self.assertFalse(v.pixmap().isNull())
         c = MU.MascotCard(m, True)
         self.assertEqual(c.state.text(), "Animaciones en preparación")
+        dixi = MU.MascotView(MS.get(tempfile.mkdtemp(), "dixi"), 80)      # con su idle animado
+        self.assertIsNotNone(dixi.movie)
 
 
 class Pantalla(unittest.TestCase):
