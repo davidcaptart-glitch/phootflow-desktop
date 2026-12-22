@@ -5,9 +5,9 @@ import tempfile
 import unittest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-from PySide6.QtGui import QGuiApplication  # noqa: E402
+from PySide6.QtWidgets import QApplication  # noqa: E402
 
-APP = QGuiApplication.instance() or QGuiApplication([])
+APP = QApplication.instance() or QApplication([])
 from sculpt import brush as B  # noqa: E402
 from sculpt import doc as D  # noqa: E402
 from sculpt import progress as PG  # noqa: E402

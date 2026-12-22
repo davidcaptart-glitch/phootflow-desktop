@@ -6,7 +6,7 @@ import unittest
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import numpy as np
-from PySide6.QtGui import QGuiApplication
+from PySide6.QtWidgets import QApplication
 
 import vector_model as VM
 from sculpt import doc as D
@@ -15,7 +15,7 @@ from sculpt import source as S
 from sculpt.outline import clean, fill
 from tests import sculpt_drawing as SD
 
-APP = QGuiApplication.instance() or QGuiApplication([])
+APP = QApplication.instance() or QApplication([])
 
 
 class TestPersonaje(unittest.TestCase):
