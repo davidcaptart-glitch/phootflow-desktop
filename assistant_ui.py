@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import time
 
-from PySide6.QtCore import QEvent, QObject, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QMovie
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
@@ -24,6 +24,8 @@ import theme as T
 BADGE_ICON = {"waves": "waves", "dots": "dots", "bulb": "bulb", "hand": "hand", "check": "check", "warn": "warn"}
 BADGE_COLOR = {"error": T.DANGER, "completed": T.OK, "waiting_approval": T.WARN}
 SIZE = 96
+AVOID = "assistantAvoid"   # propiedad de lo que la mascota no debe tapar (los módulos la ponen en sus botones)
+PLACE_MS = 1500           # repaso del sitio mientras se ve: lo marcado aparece y se mueve con el módulo
 
 QSS = f"""
 QFrame#asBubble {{ background: {T.SURFACE_2}; border: 1px solid {T.LINE}; border-radius: 14px; }}
@@ -264,8 +266,23 @@ class Assistant(QWidget):
         self.adjustSize()
         sz = self.sizeHint()
         self.resize(sz)
-        self.move(p.width() - sz.width() - 24, p.height() - sz.height() - 34)
+        x, y = p.width() - sz.width() - 24, p.height() - sz.height() - 34
+        y = min(y, self._clear_of(p, QRect(x, y, sz.width(), sz.height())))
+        self.move(x, max(0, y))
         self.raise_()
+
+    @staticmethod
+    def _clear_of(p, r: QRect) -> int:
+        """Lo más alto que tapa la mascota de lo que un módulo marca con la propiedad AVOID (sus botones de la esquina,
+        como «Capas ▴» de Vector): la mascota sube hasta quedar encima, con 8 px de aire."""
+        y = r.y()
+        for w in p.findChildren(QWidget):
+            if not w.property(AVOID) or not w.isVisible():
+                continue
+            g = QRect(w.mapTo(p, QPoint(0, 0)), w.size())
+            if g.intersects(QRect(r.x(), y, r.width(), r.height())):
+                y = g.top() - r.height() - 8
+        return y
 
 
 class _Follow(QObject):
@@ -297,6 +314,10 @@ def install(shell, cfg_dir: str = "") -> Assistant:
     a = Assistant(shell, cfg_dir)
     shell.assistant = a
     shell.installEventFilter(_Follow(a))
+    t = QTimer(a)
+    t.setInterval(PLACE_MS)
+    t.timeout.connect(lambda: a.isVisible() and a._place())
+    t.start()
     try:
         import ai_mode_ui as AMU
         AMU.on_change(shell, lambda _m: refresh(shell))

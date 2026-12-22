@@ -42,6 +42,7 @@ GREEN = VD.GREEN
 GROUPS = [(g, n, [it[1] for it in VD.items(g) if it[0] == "tool"]) for g, n, _its in VD.GROUPS]
 TOOL_GROUP: dict[str, str] = {t: g for g, _n, _its in VD.GROUPS for t in VD.tools(g)}
 STYLE_TOOLS = {"rect", "ellipse", "polygon", "line", "pen", "pencil", "text", "fill"}
+AVOID = "assistantAvoid"   # = assistant_ui.AVOID
 SYM_SHORT = {"v": "vertical", "h": "horizontal", "vh": "los dos ejes", "radial": "radial", "kaleido": "caleidoscopio"}
 
 QSS = f"""
@@ -272,6 +273,8 @@ def _take_layers(v) -> None:
     btn.setCursor(Qt.PointingHandCursor)
     btn.setToolTip("Capas: ordenar, agrupar, ocultar y bloquear")
     btn.clicked.connect(lambda: toggle_layers(v))
+    btn.setProperty(AVOID, True)    # la mascota del asistente se pone encima, no lo tapa
+    card.setProperty(AVOID, True)
     v.vx_layers_btn = btn
 
 

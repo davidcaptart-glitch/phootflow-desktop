@@ -93,6 +93,27 @@ class Pantalla(unittest.TestCase):
         AU.refresh(sh)
         self.assertTrue(sh.assistant.isHidden())
 
+    def test_no_tapa_lo_marcado(self):
+        import assistant_ui as AU
+        from PySide6.QtCore import QPoint, QRect
+        from PySide6.QtWidgets import QPushButton
+        sh = self.make()
+        sh.show()
+        a = sh.assistant
+        a._place()
+        free = a.geometry()
+        b = QPushButton("Capas ▴", sh)                        # un botón de módulo en la misma esquina
+        b.setGeometry(free.x() - 20, free.y() + 10, 140, 40)
+        b.setProperty(AU.AVOID, True)
+        b.show()
+        a._place()
+        self.assertFalse(a.geometry().intersects(QRect(b.mapTo(sh, QPoint(0, 0)), b.size())))
+        self.assertLess(a.y(), free.y())
+        b.hide()
+        a._place()
+        self.assertEqual(a.geometry(), free)                  # sin él, vuelve a su sitio
+        sh.close()
+
     def test_estados_y_nube(self):
         import assistant_state as S
         sh = self.make()
