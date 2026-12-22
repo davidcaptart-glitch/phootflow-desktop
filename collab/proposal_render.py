@@ -27,6 +27,44 @@ def photo_of(key: str) -> str:
     return key[len("studio:"):].rsplit("#", 1)[0]
 
 
+def photos_in(frow: dict, state) -> list[str] | None:
+    """Las fotos que salen en el estado de una rama, para comprobar quién sale (`Proposals.check`). [] = se sabe que
+    no lleva ninguna; None = no se ha podido saber (se comprobará con todas y se avisa)."""
+    module = frow.get("module", "")
+    if module == "studio":
+        src = photo_of(frow.get("key", ""))
+        return [src] if src else None
+    if not isinstance(state, dict):
+        return None
+    out: list[str] = []
+    embedded = []                    # una imagen metida en el documento: no se sabe quién sale
+    if module == "graphics":
+        pages = state.get("pages") or [{"elements": state.get("elements") or []}]
+
+        def walk_g(els):
+            for el in els or []:
+                if el.get("type") == "image" and el.get("path"):
+                    out.append(el["path"])
+                walk_g(el.get("children"))
+        for pg in pages:
+            walk_g(pg.get("elements"))
+        return list(dict.fromkeys(out))
+    if module == "vector":
+        def walk_v(n):
+            if not isinstance(n, dict):
+                return
+            href = n.get("href") or ""
+            if n.get("type") == "image" and href:
+                (embedded if href.startswith("data:") else out).append(href)
+            for c in n.get("children") or []:
+                walk_v(c)
+        walk_v(state.get("root") or {})
+        for c in state.get("children") or []:
+            walk_v(c)
+        return None if embedded else list(dict.fromkeys(out))
+    return None
+
+
 def render(frow: dict, branch: dict, state, out: str) -> str:
     module = frow.get("module", "")
     if module == "studio":

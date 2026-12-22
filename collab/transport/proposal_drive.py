@@ -179,6 +179,7 @@ def publish(drive, props, rid: str, parent: str = "root", profile: str | None = 
             save()
             stats["shared"] += 1
     d["profile"] = prof["id"]
+    d["sent_at"] = time.time()
     d.pop("closed", None)
     p["status"] = "sent" if p.get("status") in ("draft", "sent", None) else p["status"]
     save()

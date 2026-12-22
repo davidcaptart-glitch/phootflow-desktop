@@ -292,6 +292,7 @@ class Curtain(QWidget):
 class HistoryStrip(QFrame):
     """El desplegable con la tira de acciones del documento abierto en `env`."""
     closed = Signal()
+    propose = Signal()                       # «Proponer al cliente» (Colab6, D-232)
 
     def __init__(self, cfg_dir: str, parent=None):
         super().__init__(parent)
@@ -331,6 +332,10 @@ class HistoryStrip(QFrame):
         self.b_mile = _btn("Marcar hito", icon="star")
         self.b_mile.clicked.connect(lambda: self.milestone())
         top.addWidget(self.b_mile)
+        self.b_prop = _btn("Proponer al cliente", icon="send")
+        self.b_prop.setToolTip(tr("Enseñar de 2 a 6 ramas al cliente para que elija"))
+        self.b_prop.clicked.connect(self.propose.emit)
+        top.addWidget(self.b_prop)
         x = QPushButton("×")
         x.setObjectName("hsClose")
         x.setToolTip(tr("Cerrar (Esc)"))
@@ -388,6 +393,9 @@ class HistoryStrip(QFrame):
         self._fill_row()
         self._fill_space()
         self.b_mile.setEnabled(bool(self.tl and self.tl.get("cursor")))
+        from collab import proposal_render as PR
+        self.b_prop.setVisible(PR.supported(self.env))
+        self.b_prop.setEnabled(bool(self.fid))
 
     def _fill_chips(self) -> None:
         while self.chips.count():
@@ -717,6 +725,8 @@ class Host(QObject):
         self.strip = HistoryStrip(cfg_dir, shell)
         self.strip.hide()
         self.strip.closed.connect(lambda: self.bar.btn.setChecked(False))
+        self.strip.propose.connect(self.propose)
+        self.propose_sheet = None
         self.bar.btn.toggled.connect(self.show_strip)
         self.env = ""
         self._timer = QTimer(self.bar)
@@ -737,6 +747,10 @@ class Host(QObject):
     def eventFilter(self, obj, e):
         if obj is self.shell and e.type() == QEvent.Resize and self.strip.isVisible():
             QTimer.singleShot(0, self.place)
+        if obj is self.shell and e.type() == QEvent.Resize and self.propose_sheet is not None \
+                and self.propose_sheet.isVisible():
+            import proposals_ui as PU
+            QTimer.singleShot(0, lambda: PU.place(self, self.propose_sheet))
         return False
 
     def _on_action(self, _aid: str, phase: str = "after") -> None:
@@ -754,6 +768,8 @@ class Host(QObject):
 
     def on_switch(self, env: str) -> None:
         self.env = env if env in TRACKED else ""
+        if self.propose_sheet is not None:
+            self.propose_sheet.hide()
         self.to_bottom()
         self.bar.setVisible(bool(self.env))
         if self.env:
@@ -779,6 +795,12 @@ class Host(QObject):
             self.bar.sum.setText("")
         if self.strip.isVisible():
             self.strip.load(self.env)
+
+    def propose(self):
+        """«Proponer al cliente» del documento abierto (Studio, Graphics o Vector)."""
+        import proposals_ui as PU
+        self.show_strip(False)
+        return PU.open_sheet(self, self.env)
 
     def toggle(self) -> None:
         if self.env:

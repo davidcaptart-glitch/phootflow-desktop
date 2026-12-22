@@ -1833,6 +1833,13 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   `proposal_drive.revoke_link` (el permiso de cada persona, comprobado; nunca el `unshare` del enlace, `PER_PERSON`);
   sin red queda «pendiente de quitar» y `enforce_expiry` lo reintenta. Caducar no retira la propuesta ni borra lo
   comentado. Pruebas en `tests/test_proposals.py`.
+  Pantalla (`proposals_ui.py`, maqueta APROBADA Colab6): botón «Proponer al cliente» de la tira del historial en Studio,
+  Graphics y Vector (`HistoryStrip.propose` → `Host.propose` → `open_sheet`). Preparar: ramas (las automáticas,
+  «Ponerle nombre»), lo que verá el cliente con avisos de quién sale (`proposal_render.photos_in`: fotos de la rama;
+  None si no se sabe), personas, caducidad y mensaje; enviar enseña antes a quién y qué sale (`confirm_text`) y
+  sube en un hilo. Después de enviar: quién eligió (solo lo confirmado), confirmar lo de Drive aquí, «Marcar como
+  elegida», «Hacerla principal», quitar el acceso (pendiente sin red), retirar y cambiar la caducidad.
+  Pruebas en `tests/test_proposals_ui.py` (Drive simulado).
 - `collab/` — **COLLABORATION** (sin Qt; auditoría, arquitectura y fases en `docs/PHOOTFLOW_COLLABORATION_ARCHITECTURE.md`,
   permisos en `PHOOTFLOW_PERMISSION_MODEL.md`, roadmap en `PHOOTFLOW_COLLABORATION_ROADMAP.md`; D-13…D-21). Fase C1
   hecha (núcleo local, aún sin transporte ni interfaz): `model` (vocabulario, ids opacos de 128 bits, `CollabRef` =

@@ -230,6 +230,30 @@ class EnElShell(Base):
         self.assertFalse(host.strip.isVisible())
         shell.close()
 
+    def test_proponer_al_cliente(self):
+        from PySide6.QtWidgets import QWidget
+        shell = QWidget()
+        col = QVBoxLayout(shell)
+        host = HU.install(shell, col, self.cfg)
+        col.addWidget(QWidget(), 1)
+        shell.resize(1400, 800)
+        shell.show()
+        self.addCleanup(shell.close)
+        host.on_switch("graphics")
+        self.trk.current()
+        self.act("Mover", x=1)
+        host.toggle()
+        self.assertFalse(host.strip.b_prop.isHidden())                     # Studio, Graphics y Vector
+        sheet = host.propose()
+        self.assertFalse(host.strip.isVisible())
+        self.assertTrue(sheet.isVisible())
+        self.assertEqual(sheet.mode, "prepare")
+        self.assertLess(sheet.geometry().bottom(), host.bar.mapTo(shell, host.bar.rect().topLeft()).y())
+        host.on_switch("edits")
+        self.assertFalse(sheet.isVisible())
+        host.toggle()
+        self.assertTrue(host.strip.b_prop.isHidden())                       # en Edits, no
+
     def test_accion_registrada(self):
         import actions.registry as R
         R.load_builtin()
