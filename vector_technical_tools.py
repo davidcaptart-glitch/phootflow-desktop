@@ -30,7 +30,8 @@ NOT_TECH = ("Las herramientas técnicas dibujan en una capa técnica: elige una 
 
 
 def is_tech_tool(tool: str) -> bool:
-    return tool in TD.TOOLS
+    import vector_technical_retouch as VTR
+    return tool in TD.TOOLS or tool in VTR.TOOLS
 
 
 def _is_touch(e) -> bool:
@@ -74,6 +75,7 @@ class TechTools:
     def __init__(self, canvas):
         self.canvas = canvas
         self.draft: TD.Draft | None = None
+        self.edit = None              # recortar, alargar, redondear o partir (vector_technical_retouch)
         self.construction = False
         self.snap_name = ""
         self.snap_kind = ""
@@ -87,6 +89,8 @@ class TechTools:
     # ------------------------------------------------------------------ estado
     def invalidate(self, *_):
         self._sk = None
+        if getattr(self, "edit", None) is not None:
+            self.edit.invalidate()
 
     def layer(self):
         return self.canvas.tech_layer()
@@ -101,13 +105,17 @@ class TechTools:
 
     def set_tool(self, tool: str) -> None:
         """Al cambiar de herramienta: lo que estaba a medias se suelta."""
-        self.draft = TD.Draft(tool, self.construction) if is_tech_tool(tool) else None
+        import vector_technical_retouch as VTR
+        self.draft = TD.Draft(tool, self.construction) if tool in TD.TOOLS else None
+        self.edit = VTR.RetouchTool(self, tool) if tool in VTR.TOOLS else None
         self.snap_name = ""
         self._show_keypad(False)
-        if self.draft is not None:
+        if self.draft is not None or self.edit is not None:
             self.canvas.message.emit(self.hint())
 
     def hint(self) -> str:
+        if getattr(self, "edit", None) is not None:
+            return self.edit.hint()
         d = self.draft
         if d is None:
             return ""
@@ -131,6 +139,15 @@ class TechTools:
         wx, wy = TD.mm_to_world(self.layer(), *p_mm)
         return QPointF(*self.canvas.to_screen(wx, wy))
 
+    def _snap_mm(self, p):
+        """Imán para un punto ya en mm (partir: punto medio, cruce…)."""
+        sk = self.sketch()
+        if not sk or not sk["entities"]:
+            return p
+        q, name, s = TD.snap_at(sk, p, SNAP_PX / (self.canvas.zoom * VTE.PX_PER_MM))
+        self.snap_name, self.snap_kind, self.snap_mm = (name, s.kind, tuple(q)) if s else ("", "", None)
+        return tuple(q)
+
     def _snap(self, wx, wy, ctrl: bool):
         p = self._mm(wx, wy)
         self.snap_name, self.snap_kind, self.snap_mm = "", "", None
@@ -150,8 +167,11 @@ class TechTools:
         if self.layer() is None:
             self.canvas.message.emit(NOT_TECH)
             return
-        if self.draft is None:
+        if self.draft is None and getattr(self, "edit", None) is None:
             self.set_tool(self.canvas.tool)
+        if self.edit is not None:
+            self.edit.press(self._mm(wx, wy), bool(e.modifiers() & Qt.ControlModifier))
+            return
         self.touch = _is_touch(e)
         p = self._snap(wx, wy, bool(e.modifiers() & Qt.ControlModifier))
         self.draft.move(p)
@@ -161,7 +181,13 @@ class TechTools:
         self._show_keypad(self.touch and self.draft.busy)
 
     def move(self, e, wx, wy) -> None:
-        if self.draft is None or self.layer() is None:
+        if self.layer() is None:
+            return
+        if getattr(self, "edit", None) is not None:
+            self.snap_name, self.snap_mm = "", None
+            self.edit.move(self._mm(wx, wy), bool(e.modifiers() & Qt.ControlModifier))
+            return
+        if self.draft is None:
             return
         self.draft.move(self._snap(wx, wy, bool(e.modifiers() & Qt.ControlModifier)))
         self.canvas.update()
@@ -172,6 +198,8 @@ class TechTools:
 
     def wants_key(self, e) -> bool:
         """La tecla es de la medida (para ganar a los atajos de la ventana)."""
+        if getattr(self, "edit", None) is not None:
+            return self.layer() is not None and self.edit.wants_key(e)
         if self.draft is None or self.layer() is None or e.modifiers() & (Qt.ControlModifier | Qt.AltModifier):
             return False
         k = e.key()
@@ -184,6 +212,8 @@ class TechTools:
 
     def key(self, e) -> bool:
         """True si la tecla es suya (el lienzo no sigue con ella)."""
+        if getattr(self, "edit", None) is not None:
+            return self.layer() is not None and self.edit.key(e)
         d = self.draft
         if d is None or self.layer() is None:
             return False
@@ -275,6 +305,11 @@ class TechTools:
 
     # ------------------------------------------------------------------ pintar
     def paint(self, p: QPainter) -> None:
+        if getattr(self, "edit", None) is not None and self.layer() is not None:
+            self.edit.paint(p)
+            if self.snap_mm is not None:
+                self._paint_snap(p, self._scr(self.snap_mm))
+            return
         d = self.draft
         if d is None or self.layer() is None:
             return

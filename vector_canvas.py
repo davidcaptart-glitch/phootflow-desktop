@@ -43,6 +43,8 @@ TOOLS = {  # clave: (nombre, atajo)
     "tec_line": ("Línea técnica", "Shift+L"), "tec_circle": ("Círculo", "Shift+C"), "tec_arc": ("Arco", "Shift+A"),
     "tec_ellipse": ("Elipse técnica", "Shift+E"), "tec_spline": ("Curva libre", "Shift+S"),
     "tec_point": ("Punto", "Shift+D"),
+    "tec_trim": ("Recortar", "Shift+T"), "tec_extend": ("Alargar", "Shift+G"),
+    "tec_fillet": ("Redondear esquina", "Shift+R"), "tec_split": ("Partir", "Shift+K"),
 }
 DEFAULT_TOOL_KEYS = {t: k for t, (_n, k) in TOOLS.items()}
 
@@ -67,6 +69,19 @@ def apply_profile() -> None:
 
 
 HINTS = {
+    "tec_line": "Clic: empezar · escribe el largo · Tab: ángulo · Intro: aceptar · Esc: acabar · Q: construcción · "
+                "Ctrl: sin imán",
+    "tec_circle": "Clic: centro · escribe el radio o clic en el borde · Q: construcción · Ctrl: sin imán",
+    "tec_arc": "Clic: centro · inicio (o escribe el radio) · fin (o escribe el ángulo; el sentido es el del ratón) · "
+               "Ctrl: sin imán",
+    "tec_ellipse": "Clic: centro · extremo del eje mayor · anchura (o escribe los semiejes, Tab entre ellos)",
+    "tec_spline": "Clic en los puntos por los que pasa · Intro o doble clic: acabar · Esc: cancelar · "
+                  "Ctrl: sin imán",
+    "tec_point": "Clic: punto suelto · o escribe X, Tab, Y desde el cero de la capa · Ctrl: sin imán",
+    "tec_trim": "Pasa por encima: el trozo que se iría se pinta en rojo · clic: quitarlo",
+    "tec_extend": "Toca cerca del extremo que quieres alargar · se ve hasta dónde llegará",
+    "tec_fillet": "Escribe el radio · toca la primera línea · toca la segunda: se ve el arco",
+    "tec_split": "Toca la línea donde quieres partirla · el imán ayuda (punto medio, cruce)",
     "select": "Clic: elegir · Mayús: añadir · Ctrl+clic: dentro de grupos · Alt+arrastrar: duplicar · "
               "fuera de una esquina: girar",
     "direct": "Clic en un nodo: elegir · arrastrar nodos y tiradores · doble clic en un nodo: suave/esquina · "
@@ -453,6 +468,8 @@ class VectorCanvas(QWidget):
                         "polygon": Qt.CrossCursor, "line": Qt.CrossCursor, "text": Qt.IBeamCursor,
                         "tec_line": Qt.CrossCursor, "tec_circle": Qt.CrossCursor, "tec_arc": Qt.CrossCursor,
                         "tec_ellipse": Qt.CrossCursor, "tec_spline": Qt.CrossCursor, "tec_point": Qt.CrossCursor,
+                        "tec_trim": Qt.PointingHandCursor, "tec_extend": Qt.PointingHandCursor,
+                        "tec_fillet": Qt.PointingHandCursor, "tec_split": Qt.CrossCursor,
                         "eyedropper": Qt.PointingHandCursor,
                         "gradient": Qt.CrossCursor}.get(self.tool, Qt.ArrowCursor))
 

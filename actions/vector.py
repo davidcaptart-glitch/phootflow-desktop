@@ -57,6 +57,10 @@ TOOLS = (
     ("tec_ellipse", "Elipse técnica", ("Shift+E",), "tecnico mm cad"),
     ("tec_spline", "Curva libre", ("Shift+S",), "tecnico mm spline cad"),
     ("tec_point", "Punto", ("Shift+D",), "tecnico mm cad"),
+    ("tec_trim", "Recortar", ("Shift+T",), "tecnico cortar trozo sobra"),
+    ("tec_extend", "Alargar", ("Shift+G",), "tecnico prolongar extender"),
+    ("tec_fillet", "Redondear esquina", ("Shift+R",), "tecnico empalmar empalme radio chaflan"),
+    ("tec_split", "Partir", ("Shift+K",), "tecnico dividir cortar en dos"),
 )
 
 ALIGN = (("left", "Alinear a la izquierda"), ("hcenter", "Centrar en horizontal"), ("right", "Alinear a la derecha"),

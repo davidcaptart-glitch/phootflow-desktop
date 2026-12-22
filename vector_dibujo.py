@@ -49,10 +49,13 @@ NAMES = {g: n for g, n, _items in GROUPS}
 # `vector_technical_ui`); no es uno de los seis de arriba, que no cambian.
 TECH = ("tech", "Técnico", [("tool", "tec_line"), ("tool", "tec_circle"), ("tool", "tec_arc"),
                             ("tool", "tec_ellipse"), ("tool", "tec_spline"), ("tool", "tec_point"),
+                            ("tool", "tec_trim"), ("tool", "tec_extend"), ("tool", "tec_fillet"),
+                            ("tool", "tec_split"),
                             ("action", "vector.tech.construction", "tec_constr"),
                             ("menu", "Capa técnica", "tec_layer", ["vector.tech.new_layer", "vector.tech.make",
                                                                     "vector.tech.make_normal"])])
-TECH_ICONS = {t: t for t in ("tec_line", "tec_circle", "tec_arc", "tec_ellipse", "tec_spline", "tec_point")}
+TECH_ICONS = {t: t for t in ("tec_line", "tec_circle", "tec_arc", "tec_ellipse", "tec_spline", "tec_point",
+                             "tec_trim", "tec_extend", "tec_fillet", "tec_split")}
 ALL_GROUPS = GROUPS + [TECH]
 NAMES[TECH[0]] = TECH[1]
 BLUE = T.TECH   # tinta y grupo de la capa técnica

@@ -19,6 +19,8 @@ import vector_model as VM  # noqa: E402
 import vector_technical as VTE  # noqa: E402
 import vector_technical_draw as TD  # noqa: E402
 import vector_technical_ui as VTEU  # noqa: E402
+from sketch2d import geom as GE  # noqa: E402
+from sketch2d import model as SM  # noqa: E402
 
 
 class CanvasTest(unittest.TestCase):
@@ -52,9 +54,18 @@ class CanvasTest(unittest.TestCase):
         sx, sy = self.c.to_screen(wx, wy)
         return QPoint(round(sx), round(sy))
 
+    def hover(self, x, y, mods=Qt.NoModifier):
+        """Mover el ratón sin botones (sin pantalla, QTest.mouseMove no siempre llega al lienzo)."""
+        from PySide6.QtCore import QEvent, QPointF
+        from PySide6.QtGui import QMouseEvent
+        p = QPointF(self.scr(x, y))
+        ev = QMouseEvent(QEvent.MouseMove, p, QPointF(self.c.mapToGlobal(p.toPoint())), Qt.NoButton, Qt.NoButton,
+                         mods)
+        QApplication.sendEvent(self.c, ev)
+
     def click(self, x, y, mods=Qt.NoModifier):
         p = self.scr(x, y)
-        QTest.mouseMove(self.c, p)
+        self.hover(x, y, mods)
         QTest.mouseClick(self.c, Qt.LeftButton, mods, p)
 
     def ents(self, t=None):
@@ -65,7 +76,7 @@ class CanvasTest(unittest.TestCase):
         self.c.set_tool("tec_line")
         self.assertEqual(self.c.tool, "tec_line")
         self.click(10, 10)
-        QTest.mouseMove(self.c, self.scr(40, 10))
+        self.hover(40, 10)
         QTest.keyClicks(self.c, "120/4")
         self.assertEqual(self.c.tech_tools().draft.fields[0], "120/4")
         QTest.keyClick(self.c, Qt.Key_Return)
@@ -75,7 +86,7 @@ class CanvasTest(unittest.TestCase):
         a, b = SM.xy(sk, lines[0]["a"]), SM.xy(sk, lines[0]["b"])
         self.assertAlmostEqual(math.dist(a, b), 30.0, places=6)    # exacto: lo escrito, no el clic
         self.assertIn("Línea de 30 mm", self.v.st_msg.text())
-        QTest.mouseMove(self.c, self.scr(60, 30))                   # Tab: a la casilla del ángulo
+        self.hover(60, 30)                   # Tab: a la casilla del ángulo
         QTest.keyClicks(self.c, "50")
         QTest.keyClick(self.c, Qt.Key_Tab)
         QTest.keyClicks(self.c, "90")
@@ -94,7 +105,7 @@ class CanvasTest(unittest.TestCase):
         self.click(50, 10)
         QTest.keyClick(self.c, Qt.Key_Escape)
         t = self.c.tech_tools()
-        QTest.mouseMove(self.c, self.scr(50.4, 10.3))
+        self.hover(50.4, 10.3)
         self.assertEqual(t.snap_name, "Extremo")
         self.click(50.4, 10.3)
         self.click(50, 40)
@@ -102,7 +113,7 @@ class CanvasTest(unittest.TestCase):
         lines, sk = self.ents("line")
         shared = set(lines[0]["a"].split()) | {lines[0]["b"]}
         self.assertIn(lines[1]["a"], {lines[0]["a"], lines[0]["b"]}, "el segundo empieza en el extremo")
-        QTest.mouseMove(self.c, self.scr(50.4, 10.3))
+        self.hover(50.4, 10.3)
         p = self.scr(50.4, 10.3)
         QTest.mouseMove(self.c, p)
         self.c.tech_tools().move(type("E", (), {"modifiers": lambda s: Qt.ControlModifier})(),
@@ -112,7 +123,7 @@ class CanvasTest(unittest.TestCase):
 
     def test_circle_construction_and_undo(self):
         self.c.set_tool("tec_circle")
-        QTest.mouseMove(self.c, self.scr(30, 30))
+        self.hover(30, 30)
         QTest.keyClick(self.c, Qt.Key_Q)
         self.assertTrue(self.c.tech_tools().construction)
         self.click(30, 30)
@@ -146,7 +157,7 @@ class CanvasTest(unittest.TestCase):
         n = len(self.v.history.undo_stack)
         self.click(30, 30)
         self.click(40, 30)
-        QTest.mouseMove(self.c, self.scr(30, 40))
+        self.hover(30, 40)
         self.click(20, 30)
         self.assertEqual(len(self.v.history.undo_stack), n + 1)
         self.assertEqual(len(self.ents("arc")[0]), 1)
@@ -175,12 +186,133 @@ class CanvasTest(unittest.TestCase):
         blue = [img.pixelColor(q.x() + dx, q.y()) for dx in (-3, -2, 2, 3)]
         self.assertTrue(all(c.blue() > 150 and c.red() < 160 for c in blue), "cruz azul en el punto")
 
+    def _cross(self):
+        self.c.set_tool("tec_line")
+        self.click(0, 0)
+        self.click(100, 0)
+        QTest.keyClick(self.c, Qt.Key_Escape)
+        self.click(30, -10)
+        self.click(30, 10)
+        QTest.keyClick(self.c, Qt.Key_Escape)
+        self.click(70, -10)
+        self.click(70, 10)
+        QTest.keyClick(self.c, Qt.Key_Escape)
+
+    def horizontal(self):
+        lines, sk = self.ents("line")
+        out = []
+        for e in lines:
+            a, b = SM.xy(sk, e["a"]), SM.xy(sk, e["b"])
+            if abs(a[1]) < 1e-9 and abs(b[1]) < 1e-9:
+                out.append(tuple(sorted((round(a[0], 6), round(b[0], 6)))))
+        return sorted(out)
+
+    def test_trim_hover_red_then_click(self):
+        self._cross()
+        self.c.set_tool("tec_trim")
+        t = self.c.tech_tools()
+        self.hover(50, 0.3)
+        self.assertTrue(t.edit.pv.ok)
+        self.assertEqual(t.edit.pv.show[0][0], "remove")
+        n = len(self.v.history.undo_stack)
+        self.click(50, 0.3)
+        (a0, a1), (b0, b1) = self.horizontal()          # quedan los dos tramos de fuera de los cruces
+        self.assertAlmostEqual(a1, 30, delta=0.3)
+        self.assertAlmostEqual(b0, 70, delta=0.3)
+        self.assertLess(a0, 0.3)
+        self.assertEqual(len(self.v.history.undo_stack), n + 1)
+        self.assertIn("Ctrl+Z", self.v.st_msg.text())
+
+    def test_trim_lonely_asks_then_deletes(self):
+        self.c.set_tool("tec_line")
+        self.click(0, 40)
+        self.click(50, 40)
+        QTest.keyClick(self.c, Qt.Key_Escape)
+        self.c.set_tool("tec_trim")
+        self.click(25, 40)
+        self.assertIn("¿Borrarla entera?", self.v.st_msg.text())
+        self.assertEqual(len(self.ents("line")[0]), 1)
+        self.click(25, 40)
+        self.assertEqual(self.ents("line")[0], [])
+
+    def test_extend_and_circle_refused(self):
+        self.c.set_tool("tec_line")
+        self.click(0, 0)
+        self.click(20, 0)
+        QTest.keyClick(self.c, Qt.Key_Escape)
+        self.click(50, -10)
+        self.click(50, 10)
+        QTest.keyClick(self.c, Qt.Key_Escape)
+        self.c.set_tool("tec_circle")
+        self.click(0, 60)
+        QTest.keyClicks(self.c, "5")
+        QTest.keyClick(self.c, Qt.Key_Return)
+        self.c.set_tool("tec_extend")
+        self.hover(5, 60)
+        self.assertEqual(self.v.st_msg.text(), "Un círculo no tiene extremos: no se puede alargar.")
+        self.click(18, 0.2)
+        wall = [x for x, _ in self.horizontal() if x > 40]
+        (a, b), = self.horizontal()
+        self.assertAlmostEqual(b, 50, delta=0.5)          # llega a la pared (donde la dejó el clic)
+
+    def test_fillet_typed_radius_and_too_big(self):
+        self.c.set_tool("tec_line")
+        self.click(0, 0)
+        self.click(40, 0)
+        self.click(40, 30)
+        QTest.keyClick(self.c, Qt.Key_Escape)
+        self.c.set_tool("tec_fillet")
+        self.hover(20, 0)
+        QTest.keyClicks(self.c, "50")
+        self.click(20, 0)
+        self.hover(40, 15)
+        self.assertIn("máximo R", self.v.st_msg.text())
+        self.click(40, 15)
+        self.assertEqual(self.ents("arc")[0], [])
+        QTest.keyClick(self.c, Qt.Key_Backspace)
+        QTest.keyClick(self.c, Qt.Key_Backspace)
+        QTest.keyClicks(self.c, "6")
+        self.click(40, 15)
+        arcs, sk = self.ents("arc")
+        self.assertEqual(len(arcs), 1)
+        self.assertAlmostEqual(GE.curve(sk, arcs[0]).r, 6, places=9)
+
+    def test_split_with_midpoint_snap(self):
+        self.c.set_tool("tec_line")
+        self.click(0, 0)
+        self.click(80, 0)
+        QTest.keyClick(self.c, Qt.Key_Escape)
+        self.c.set_tool("tec_split")
+        self.click(40.4, 0.2)                     # el imán lo lleva al punto medio
+        (a0, a1), (b0, b1) = self.horizontal()
+        self.assertAlmostEqual(a1 - a0, b1 - b0, places=5)
+
+    def test_hints_for_the_pill(self):
+        import vector_canvas as VC
+        for t in ("tec_line", "tec_circle", "tec_arc", "tec_ellipse", "tec_spline", "tec_point", "tec_trim",
+                  "tec_extend", "tec_fillet", "tec_split"):
+            self.assertTrue(VC.HINTS.get(t), t)
+        self.assertIn("Tab: ángulo", VC.HINTS["tec_line"])
+        self.assertIn("Ctrl: sin imán", VC.HINTS["tec_line"])
+
+    def test_new_layer_notice_goes_away(self):
+        VTEU.new_layer(self.v)
+        self.assertTrue(self.v.vx_toast.isVisible())
+        # se quita solo: 4,5 s desde el último aviso (el autoguardado lo sustituye por «Guardado» al 1,5 s)
+        for _ in range(80):
+            if not self.v.vx_toast.isVisible():
+                break
+            QTest.qWait(100)
+        self.assertFalse(self.v.vx_toast.isVisible())
+        self.v.undo()
+
     def test_palette_has_tech_tools(self):
         import vector_layout as VXL
         VTEU.sync(self.v)
         VXL.select_group(self.v, "tech")
         VTEU.fix_icons(self.v)
-        for t in ("tec_line", "tec_circle", "tec_arc", "tec_ellipse", "tec_spline", "tec_point"):
+        for t in ("tec_line", "tec_circle", "tec_arc", "tec_ellipse", "tec_spline", "tec_point", "tec_trim",
+                  "tec_extend", "tec_fillet", "tec_split"):
             self.assertIn(t, self.v.vx_tool_btn)
             self.assertFalse(self.v.vx_tool_btn[t].icon().isNull())
 

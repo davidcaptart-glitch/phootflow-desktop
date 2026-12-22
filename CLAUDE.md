@@ -885,6 +885,18 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   `VC.TOOLS` (Mayús+L/C/A/E/S/D) solo con una capa técnica (`set_tool` lo dice si no); en el grupo «Técnico» con
   sus iconos (`fix_icons`: `vector.TOOL_ICONS` no se toca). Pruebas en `tests/test_vector_technical_draw.py` y
   `tests/test_vector_technical_tools.py` (ratón y teclado con QTest).
+  Retocar (pieza 4): motor sin Qt `vector_technical_edit` (`Model.read` = el croquis de la capa con el id de cada
+  entidad = el id de su nodo; lo cambiado a mano fuera de la capa técnica no se retoca y se dice, `NOT_EXACT`; `pick`
+  —a igual distancia gana la que no es de construcción—; `trim_preview`/`extend_preview`/`fillet_preview`/
+  `split_preview` → `Preview(ok, text, sketch, report, show)` con las cuentas de `sketch2d.edit`; redondear «cabe» si
+  las dos curvas se acortan, si no `max_radius` por bisección y «máximo R …»; `apply` = un paso: los nodos cambiados
+  en su sitio con su id, los nuevos detrás del de origen con su estilo, los quitados fuera) y lienzo
+  `vector_technical_retouch.RetouchTool` (por `TechTools.edit`): antes, durante y no se puede con los textos de VTec2
+  (rojo lo que se va, azul discontinuo lo que llega, amarillo la primera línea y el punto de corte; la frase junto al
+  cursor, en rojo si no se puede); recortar algo que no se cruza pregunta y el segundo clic la borra; el radio se
+  escribe y se queda para la siguiente esquina. Herramientas `tec_trim`/`tec_extend`/`tec_fillet`/`tec_split`
+  (Mayús+T/G/R/K, «empalmar» en la búsqueda) en el grupo «Técnico»; `VC.HINTS` explica cada herramienta técnica en
+  la píldora. Pruebas en `tests/test_vector_technical_edit.py` y `tests/test_vector_technical_tools.py`.
 - `ai_core/` — PHOOTFLOW AI CORE (sin Qt): `jobs.py` (cola de trabajos en hilos, `Job` con progreso, avisos y
   cancelación) y `vectorize/` (AI Vectorization Engine, diseño en `docs/vectorizar_ia_arquitectura.md`). Los
   entornos solo usan `get_engine()`: `submit(origen, perfil, módulo)`, `record`, `cancel`, `profiles()` e
