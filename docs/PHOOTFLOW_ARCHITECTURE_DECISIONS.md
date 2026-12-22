@@ -223,6 +223,7 @@ sustituida). Las decisiones anteriores siguen en el documento de cada módulo (`
 | D-214 | PhootFlow en directo se empieza ya, en paralelo (modifica el «después de cerrar los siete módulos» de D-210). Primero la carpeta en directo. (`docs/PHOOTFLOW_LIVE.md`) | Pedido por David (22/12/2026) |
 | D-215 | Logos 3D: FORMS y SCULPT con la variante A. RENDER conserva el dibujo y cambia el amarillo por el cobre (#7A4A24 → #D9A679). Visor 3D común aprobado, con «Solo 3D» y «Cuatro vistas» (precisa D-200). | Aprobada por David (22/12/2026) |
 | D-216 | Vector técnico: versión A, grupo «Técnico» propio en azul (#5FB4FF) que solo aparece con una capa técnica activa; al abrir un DXF sin unidades se pregunta sin ninguna marcada; «Empalmar» se llama «Redondear esquina». (Lienzo, página «Vector técnico») | Aprobada por David (22/12/2026) |
+| D-217 | Pantallas del directo: durante el evento, A «Foco»; espacio en rojo anaranjado. Las flechas solo pasan de foto; las movidas o con ojos cerrados se proponen, nunca se apartan solas; mismas palabras que Events; falta dibujar «Cerrar el evento». Sin decidir: qué se publica solo, duración de la galería y descargas. (Lienzo, página «En directo») | Aprobada por David (22/12/2026) |
 
 Las D-180…D-199 son 3D-1…3D-20 de la auditoría 3D (3D-n = D-(179 + n)), respondidas por David una a una el
 22/12/2026 por la sesión coordinadora; contexto y opciones en `docs/PHOOTFLOW_3D_FORMS_SCULPT_RENDER.md`. Se apartó de la
