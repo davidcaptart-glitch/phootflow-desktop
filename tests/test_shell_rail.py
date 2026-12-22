@@ -143,6 +143,15 @@ class TestRailScroll(unittest.TestCase):
         self.assertTrue(all(b.height() == 58 for b in r.buttons.values()))
         r.close()
 
+    def test_diez_caben_a_900(self):
+        r = self.make(10, 900)
+        for _ in range(3):
+            self.app.processEvents()
+        self.assertTrue(r.scroll.more["top"].isHidden() and r.scroll.more["bottom"].isHidden())
+        self.assertTrue(all(b.height() == 58 for b in r.buttons.values()))
+        self.fixed_visible(r)
+        r.close()
+
     def test_diez_en_520(self):
         r = self.make(10, 520)
         self.fixed_visible(r)

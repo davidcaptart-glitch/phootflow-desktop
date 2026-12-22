@@ -55,12 +55,13 @@ QScrollArea#railScroll, QWidget#railMods { background: transparent; border: 0; }
 QToolButton#railMore { border: 0; padding: 0; color: #D9DCE6; font-size: 13px; font-weight: 600; }
 QToolButton#railMore:hover { color: #FFFFFF; }
 QToolButton#railMore[edge="top"] { background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #05070F,
-    stop:0.55 rgba(5,7,15,200), stop:1 rgba(5,7,15,0)); }
+    stop:0.8 #05070F, stop:1 rgba(5,7,15,0)); }
 QToolButton#railMore[edge="bottom"] { background: qlineargradient(x1:0, y1:1, x2:0, y2:0, stop:0 #05070F,
-    stop:0.55 rgba(5,7,15,200), stop:1 rgba(5,7,15,0)); }
+    stop:0.8 #05070F, stop:1 rgba(5,7,15,0)); }
 """
 
 MORE_H = 18        # alto de la franja «hay más»
+GAP, TIGHT = 4, 0  # separación entre módulos: la de siempre y la justa para que quepan
 STEP = 62          # un botón de módulo + su separación
 
 
@@ -79,7 +80,7 @@ class ModuleScroll(QScrollArea):
         self.inner.setObjectName("railMods")
         self.lay = QVBoxLayout(self.inner)
         self.lay.setContentsMargins(0, 0, 0, 0)
-        self.lay.setSpacing(4)
+        self.lay.setSpacing(GAP)
         self.lay.addStretch(1)
         self.setWidget(self.inner)
         self.setMinimumHeight(STEP)          # el carril nunca exige más alto que un módulo
@@ -104,9 +105,18 @@ class ModuleScroll(QScrollArea):
 
     def add(self, w: QWidget) -> None:
         self.lay.insertWidget(self.lay.count() - 1, w, 0, Qt.AlignHCenter)
+        QTimer.singleShot(0, self, self._fit)
         w.installEventFilter(self)
         if hasattr(w, "toggled"):
             w.toggled.connect(lambda on, w=w: on and QTimer.singleShot(0, w, lambda: self.show_widget(w)))
+
+    def _fit(self) -> None:
+        """Si por poco no caben todos, se juntan (nunca se aplastan); con sitio, su separación de siempre."""
+        ws = [w for w in self.inner.findChildren(QToolButton, options=Qt.FindDirectChildrenOnly) if not w.isHidden()]
+        need = sum(w.sizeHint().height() for w in ws)
+        gap = GAP if need + GAP * len(ws) <= self.height() else TIGHT
+        if gap != self.lay.spacing():
+            self.lay.setSpacing(gap)
 
     def step(self, d: int) -> None:
         sb = self.verticalScrollBar()
@@ -124,6 +134,7 @@ class ModuleScroll(QScrollArea):
 
     def resizeEvent(self, e):
         super().resizeEvent(e)
+        self._fit()
         for w in self.inner.findChildren(QToolButton):   # al encoger, el módulo marcado sigue a la vista
             if w.isCheckable() and w.isChecked():
                 QTimer.singleShot(0, w, lambda w=w: self.show_widget(w))
@@ -168,7 +179,7 @@ class ModuleRail(QFrame):
         self.setFixedWidth(WIDTH)
         self.setStyleSheet(QSS)
         self.v = v = QVBoxLayout(self)
-        v.setContentsMargins(6, 10, 6, 10)
+        v.setContentsMargins(6, 6, 6, 6)
         v.setSpacing(4)
         self.mark = QLabel()
         self.mark.setAlignment(Qt.AlignCenter)
@@ -181,7 +192,7 @@ class ModuleRail(QFrame):
                 pm.setDevicePixelRatio(dpr)
                 self.mark.setPixmap(pm)
         v.addWidget(self.mark, 0, Qt.AlignHCenter)
-        v.addSpacing(10)
+        v.addSpacing(6)
         self.scroll = ModuleScroll()
         self._mods = self.scroll.lay
         v.addWidget(self.scroll, 1)
