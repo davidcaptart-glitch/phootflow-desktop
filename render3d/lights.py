@@ -134,6 +134,7 @@ def apply(doc: dict, sc: dict, blobs: SD.Blobs, recipe_id: str) -> None:
     r = next(x for x in recipes() if x["id"] == recipe_id)
     c, rad, _y = subject(sc)
     doc["lights"] = [make(s, c, rad) for s in r["lights"]]
+    doc["textures"].pop(doc["env"].get("texture"), None)
     doc["env"] = SC.environment({"kind": r["env"], "strength": r["strength"]})
     remove_backdrop(doc)
     if r["backdrop"]:

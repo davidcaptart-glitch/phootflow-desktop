@@ -22,6 +22,7 @@ from PySide6.QtGui import QColor, QImage, QImageReader, QVector2D, QVector3D, QV
 from PySide6.QtOpenGL import QOpenGLBuffer, QOpenGLTexture, QOpenGLVertexArrayObject
 
 from render3d import edges as ED
+from render3d import envmap as EM
 from render3d import gl as RG
 from render3d import glsl as SL
 from render3d import scene as SC
@@ -37,9 +38,10 @@ MODES = {"shaded": "Material", "clay": "Arcilla", "hidden": "Líneas ocultas", "
 GL_LINES, GL_SCISSOR_TEST, GL_POLYGON_OFFSET_FILL = 0x0001, 0x0C11, 0x8037
 GL_CULL_FACE, GL_FRONT, GL_BACK, GL_CW, GL_CCW = 0x0B44, 0x0404, 0x0405, 0x0900, 0x0901
 MAP_UNIT = {"base": 0, "orm": 1, "normal": 2, "occlusion": 3, "emissive": 4}
-SHADOW_UNIT = 5
+SHADOW_UNIT, ENV_UNIT = 5, 6                   # la foto del entorno ocupa la 6 y la 7
 SELECT = "#EB0573"                # el magenta de la interfaz
-OPTS = {"env": "studio", "bg": "", "shadows": True, "grid": True, "edges": True, "edge_color": "#14161B",
+OPTS = {"env": "",                                    # vacío = el de la escena
+        "bg": "", "shadows": True, "grid": True, "edges": True, "edge_color": "#14161B",
         "grid_color": "#7C818C", "exposure": 0.0, "mode": "shaded"}
 
 VERT = """
@@ -105,7 +107,13 @@ uniform float uTexel;
 uniform float uAmb, uExp, uSel;
 uniform float uFill;
 uniform vec3 uSelC, uFlat, uInk;
-""" + SL.ENV_UNIFORMS + SL.COMMON + SL.ENV + """
+""" + SL.ENV_UNIFORMS + SL.COMMON + SL.ENV + EM.USE + """
+vec3 envR(vec3 d, float r) { d = envTurn(d); return uPhoto == 1 ? photo(d, r) * uAmb : env(d, r) * uAmb * 1.4; }
+vec3 envD(vec3 n) {
+    n = envTurn(n);
+    if (uPhoto == 1) return photoDiffuse(n) * uAmb;
+    return mix(uEnvGround * 1.6, mix(uEnvHor, uEnvTop, 0.5), smoothstep(-0.8, 0.8, n.y)) * uAmb;
+}
 int uGobo = 0;                   // la que se está mirando: `goboLit` la lee
 """ + SL.NOISE + SL.FBM + SL.GOBO + """
 float shadowF(vec4 lp, int slot, float nl) {
@@ -221,11 +229,10 @@ void main() {
         if (coat > 0.0) csum += E * (0.04 + 0.96 * pow(1.0 - vh, 5.0)) * min(ggx(nh, ac) * vis(nl, nv, ac), 200.0);
     }
     vec3 R = reflect(-V, N);
-    vec3 amb = mix(uEnvGround * 1.6, mix(uEnvHor, uEnvTop, 0.5), smoothstep(-0.8, 0.8, N.y)) * uAmb;
-    vec3 col = diff * (dsum + amb * occ) + ssum + envBRDF(F0, rough, nv) * env(R, rough) * uAmb * 1.4 * occ + emis;
+    vec3 col = diff * (dsum + envD(N) * occ) + ssum + envBRDF(F0, rough, nv) * envR(R, rough) * occ + emis;
     if (coat > 0.0) {
         float Fc = (0.04 + 0.96 * pow(1.0 - nv, 5.0)) * coat;
-        col = col * (1.0 - Fc) + env(R, uCoatRough) * uAmb * 1.4 * Fc + csum * coat;
+        col = col * (1.0 - Fc) + envR(R, uCoatRough) * Fc + csum * coat;
     }
     float alpha = base.a;
     if (trans > 0.0) {                                                       // cristal: se ve lo de detrás y el reflejo
@@ -299,10 +306,11 @@ class SceneRenderer:
         self.hidden: set = set()
         self.prims: dict = {}                         # id de la primitiva → lo subido a la GPU
         self.textures: dict = {}
-        self.shadow_fbo, self.tiles = None, 1
+        self.shadow_fbo, self.tiles, self.empty = None, 1, None
         self.grid = None
         self._sel_items: list = []
         self._sel_dirty = False
+        self.photo = None                             # (lo que la trae, `envmap.EnvMap`)
 
     # --- recursos
     def init(self, ctx) -> bool:
@@ -310,8 +318,10 @@ class SceneRenderer:
         self.prog, e1 = RG.program(VERT, FRAG)
         self.dprog, e2 = RG.program(RG.DEPTH_VERT, RG.DEPTH_FRAG)
         self.lprog, e3 = RG.program(LINE_VERT, LINE_FRAG)
-        self.err = e1 or e2 or e3
-        self.ok = None not in (self.prog, self.dprog, self.lprog)
+        self.eprog, e4 = RG.program(EM.FULL_VERT, EM.FILTER)
+        self.bprog, e5 = RG.program(EM.FULL_VERT, EM.BACK)
+        self.err = e1 or e2 or e3 or e4 or e5
+        self.ok = None not in (self.prog, self.dprog, self.lprog, self.eprog, self.bprog)
         return self.ok
 
     def _lines(self, seg: np.ndarray) -> dict:
@@ -350,7 +360,7 @@ class SceneRenderer:
             if t is not None:
                 t.destroy()
         for k, t in tex.items():
-            if k not in self.textures:
+            if k not in self.textures and t["mime"] != "image/vnd.radiance":
                 img = decode(t["data"])
                 gt = None
                 if img is not None:
@@ -358,6 +368,22 @@ class SceneRenderer:
                     gt.setWrapMode(QOpenGLTexture.ClampToEdge if t.get("wrap") == "clamp" else QOpenGLTexture.Repeat)
                 self.textures[k] = (t, gt)
         self._sel_dirty = True
+        env = (sc or {"env": {}})["env"]
+        src = tex.get(env.get("texture")) if env.get("kind") == "photo" else None
+        key = (src, env.get("clip", 0.0)) if src else None
+        if self.photo and (key is None or self.photo[0][0] is not src or self.photo[0][1] != key[1]):
+            self.photo[1].destroy()
+            self.photo = None
+        if key and self.photo is None:
+            self.photo = (key, EM.EnvMap(self.f, src["data"], key[1], self.eprog))
+
+    def _env(self, o: dict) -> dict:
+        """El entorno que toca: el de la opción o el de la escena (con una foto, el de estudio queda de reserva)."""
+        kind = o["env"] or (self.sc["env"].get("kind") if self.sc else "")
+        return SL.ENVIRONMENTS.get(kind, SL.ENVIRONMENTS["studio"])
+
+    def _photo(self, o: dict):
+        return self.photo[1] if self.photo and self.photo[1].ok and not o["env"] else None
 
     def _drop(self, it: dict) -> None:
         RG.destroy(it)
@@ -398,7 +424,7 @@ class SceneRenderer:
     # --- luces
     def _lights(self, e: dict) -> list[dict]:
         out = [li for li in self.sc["lights"] if li["on"] and SC.power(li) > 0][:MAX_LIGHTS]
-        if not out:
+        if not out and not self._photo(self.opts):
             out = [SC.light("sun", id="env", dir=[-v for v in e["key"]], intensity=e["key_i"] * math.pi)]
         return out
 
@@ -433,7 +459,7 @@ class SceneRenderer:
     def draw(self, panes: list, w: int, h: int, target_fbo: int) -> None:
         """`panes` = [(cámara, (x, y, ancho, alto) en px desde arriba, {opciones de esa vista})]; w×h, todo el lienzo."""
         f, o = self.f, self.opts
-        e = SL.ENVIRONMENTS.get(o["env"], SL.ENVIRONMENTS["studio"])
+        e = self._env(o)
         todo, slots, lights = [], [], []             # slots = [(luz, matriz, margen)]
         if self.sc is not None:
             wm = SC.world_matrices(self.sc)
@@ -494,8 +520,8 @@ class SceneRenderer:
 
     def _draw_pane(self, cam, w, h, o, todo, lights, slots) -> None:
         f = self.f
-        e = SL.ENVIRONMENTS.get(o["env"], SL.ENVIRONMENTS["studio"])
-        bg = o["bg"] or e["bg"]
+        e, env = self._env(o), self.sc["env"] if self.sc else SC.ENV
+        bg = o["bg"] or env.get("bg") or e["bg"]
         f.glClearColor(*_srgb3(bg), 1.0)
         f.glClear(RG.GL_COLOR_BUFFER_BIT | RG.GL_DEPTH_BUFFER_BIT)
         f.glEnable(RG.GL_DEPTH_TEST)
@@ -503,6 +529,9 @@ class SceneRenderer:
         f.glBlendFuncSeparate(RG.GL_SRC_ALPHA, RG.GL_ONE_MINUS_SRC_ALPHA, 1, RG.GL_ONE_MINUS_SRC_ALPHA)   # el lienzo, opaco
         proj, view = cam.matrices(w / max(h, 1))
         vp = proj @ view
+        photo = self._photo(o)
+        if photo and env.get("show", True) and not (o["bg"] or env.get("bg") or cam.ortho) and o["mode"] in ("shaded", "clay"):
+            self._draw_photo(photo, cam, w / max(h, 1), o)
         if o["grid"]:
             self._draw_grid(cam, vp, h, o)
         mode = o["mode"] if o["mode"] in MODES else "shaded"
@@ -511,6 +540,37 @@ class SceneRenderer:
         if o["edges"] or mode in ("wire", "hidden"):
             self._draw_edges(vp, mode, o, bg, todo)
         f.glDisable(RG.GL_BLEND)
+
+    def _env_uniforms(self, p, photo) -> None:
+        a = math.radians(self.sc["env"].get("rotation", 0.0)) if self.sc else 0.0
+        p.setUniformValue("uEnvR", QVector2D(math.cos(a), math.sin(a)))
+        p.setUniformValue1i("uPhoto", 1 if photo else 0)
+        p.setUniformValue1i("uEnvT", ENV_UNIT)
+        p.setUniformValue1i("uEnvA", ENV_UNIT + 1)
+        if photo:
+            photo.bind(self.f, p, ENV_UNIT)
+
+    def _draw_photo(self, photo, cam, aspect: float, o: dict) -> None:
+        f, p, env = self.f, self.bprog, self.sc["env"]
+        right, up, back = cam.axes()
+        t = cam.half / cam.dist
+        p.bind()
+        self._env_uniforms(p, photo)
+        for k, v in (("uRight", right * t * aspect), ("uUp", up * t), ("uBack", back)):
+            p.setUniformValue(k, QVector3D(*map(float, v)))
+        p.setUniformValue1f("uK", float(env["strength"] * 2.0 ** max(-10.0, min(10.0, o["exposure"]))))
+        p.setUniformValue1f("uBlur", float(env.get("blur", 0.0)))
+        if self.empty is None:
+            self.empty = QOpenGLVertexArrayObject()
+            self.empty.create()
+        f.glDisable(RG.GL_DEPTH_TEST)
+        f.glDisable(RG.GL_BLEND)
+        self.empty.bind()
+        f.glDrawArrays(RG.GL_TRIANGLES, 0, 3)
+        self.empty.release()
+        p.release()
+        f.glEnable(RG.GL_DEPTH_TEST)
+        f.glEnable(RG.GL_BLEND)
 
     def _draw_solid(self, cam, view, vp, mode, o, e, bg, todo, lights, slots) -> None:
         f, p = self.f, self.prog
@@ -521,7 +581,9 @@ class SceneRenderer:
         v = view[2, :3] if is_ortho else eye
         p.setUniformValue("uView", QVector4D(*map(float, v), 0.0 if is_ortho else 1.0))
         SL.set_env(p, e)
-        p.setUniformValue1f("uAmb", float(e["amb"] * self.sc["env"].get("strength", 1.0)))
+        photo = self._photo(o)
+        self._env_uniforms(p, photo)
+        p.setUniformValue1f("uAmb", float((1.0 if photo else e["amb"]) * self.sc["env"].get("strength", 1.0)))
         p.setUniformValue1f("uExp", float(2.0 ** max(-10.0, min(10.0, o["exposure"]))))
         p.setUniformValue1i("uMode", {"clay": 1, "hidden": 2}.get(mode, 0))
         p.setUniformValue("uFlat", QVector3D(*_srgb3(bg)))

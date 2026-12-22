@@ -60,7 +60,7 @@ LIGHT = {"name": "Luz", "type": "sun", "color": "#FFFFFF", "intensity": 3.0, "po
 # (área) dicen lo grande que es la luz, o sea lo suave de su sombra. `kelvin` recuerda de qué temperatura salió `color`.
 CAMERA = {"name": "Cámara", "eye": [0.0, 300.0, 2000.0], "target": [0.0, 0.0, 0.0], "up": [0.0, 1.0, 0.0],
           "fov": 30.0, "ortho": 0.0}            # fov vertical en grados; ortho = alto de la vista en mm (0 = perspectiva)
-ENV = {"kind": "studio", "strength": 1.0, "rotation": 0.0, "bg": ""}
+ENV = {"kind": "studio", "strength": 1.0, "rotation": 0.0, "bg": "", "blur": 0.0, "clip": 0.0, "show": True}
 
 
 def new_id() -> str:
@@ -139,13 +139,15 @@ def power(li: dict) -> float:
 
 
 def environment(d=None) -> dict:
-    """El entorno: un estudio procedural (`render3d.glsl.ENVIRONMENTS`) o la foto 360° de `texture`."""
+    """El entorno: un estudio procedural (`render3d.glsl.ENVIRONMENTS`) o, con `kind` «photo», la foto 360° de `texture`
+    (`render3d.hdr`): `show` = se ve detrás, `blur` = lo desenfocada que se ve. `bg` = un color liso en su lugar."""
     d = d if isinstance(d, dict) else {}
     e = {**ENV, **d}
     e["kind"] = str(e["kind"])
-    e["strength"] = min(100.0, max(0.0, _num(e["strength"], 1.0)))
+    e["strength"] = min(1e6, max(0.0, _num(e["strength"], 1.0)))
     e["rotation"] = _num(e["rotation"], 0.0) % 360.0
-    e["bg"] = _hex(e["bg"], "")
+    e["bg"], e["show"] = _hex(e["bg"], ""), bool(e["show"])
+    e["blur"], e["clip"] = min(1.0, max(0.0, _num(e["blur"], 0.0))), max(0.0, _num(e["clip"], 0.0))
     return e
 
 
