@@ -3,6 +3,12 @@
 Decisión de David (22/12/2026, D-210): **todo va dentro de PhootFlow y solo la web de invitados es aparte.** Nada de esto está
 programado. Se empieza cuando los siete módulos estén cerrados y sin frenar el 3D.
 
+**Es un espacio de trabajo de pago sobre Events** (David, 22/12/2026, D-211), como los demás espacios: se contrata aparte, exige
+Events y su derecho propio. Id provisional `live` (`WS-LIVE`, `workspace.live.access`); nombre, precio y si entra en COMPLETE, por
+decidir. Events sin este espacio sigue igual que hoy. El derecho se comprueba solo en la puerta (`workspaces/gate`); los motores
+comunes no se condicionan. Si la contratación acaba, las fotos, la sesión y lo ya publicado no se borran ni se bloquean: se
+pueden abrir en Events y retirar. Los invitados nunca pagan ni necesitan licencia.
+
 Los documentos `00`–`14` de `C:\Proyectos\PhootFlow Capture Live\docs` son la visión de partida. Donde choquen con este documento o
 con el registro de decisiones, mandan estos.
 
@@ -10,7 +16,7 @@ con el registro de decisiones, mandan estos.
 
 | En los documentos | Dónde va | Se apoya en |
 |---|---|---|
-| Capture Desktop | Dentro: «Sesión en directo» de Events | `engine` (análisis, revelado, exportar), `workspaces/photo_sessions` (copiar sin mover ni pisar), `storage/registry` |
+| Capture Desktop | Dentro: el espacio de pago sobre Events | `engine` (análisis, revelado, exportar), `workspaces/photo_sessions` (copiar sin mover ni pisar), `storage/registry` |
 | Creator PWA | Dentro; más adelante, una sección en PhootFlow Pro (móvil) | Events, `collab/`, `share_core`, `protection/` |
 | Live Wall | Dentro: ventana en otra pantalla | `shell_windows`, `shell_detach` |
 | Guest PWA | **Aparte**: web pequeña en `C:\Proyectos\PhootFlow Capture Live` | Permisos y enlaces de COLLABORATION |
@@ -55,4 +61,4 @@ SDK y aceptar su licencia lo hace David.
 ## 5. Decisiones que faltan
 
 Se preguntan al empezar cada paso, no antes: qué se publica solo, descargas de los invitados, cuánto dura la galería, subida de fotos
-de los invitados (siempre con moderación), nombre y precio, y qué hacer con menores e imágenes de asistentes (revisión legal).
+de los invitados (siempre con moderación), y qué hacer con menores e imágenes de asistentes (revisión legal).
