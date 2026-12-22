@@ -106,7 +106,7 @@ class GradientBar(QWidget):
             path.lineTo(x - 6, y + 5)
             path.closeSubpath()
             sel = i == self.current
-            p.setPen(QPen(QColor(T.ACCENT if sel else T.MUTED), 2 if sel else 1))
+            p.setPen(QPen(QColor(T.OK if sel else T.MUTED), 2 if sel else 1))
             p.setBrush(QColor(T.SURFACE))
             p.drawPath(path)
             inner = QRectF(x - 4, y + 6, 8, self.STOP_H - 8)

@@ -44,7 +44,9 @@ PALETTE = {
     "ruler": T.CHROME,
 }
 P = PALETTE
-ACC = T.ACCENT
+ACC = T.ACCENT          # la acción principal (estilo común: magenta → violeta)
+ACTIVE = T.OK           # lo activo en Vector: el verde de la maqueta VectorMezcla
+_ACTIVE_RGB = ", ".join(str(int(ACTIVE[i:i + 2], 16)) for i in (1, 3, 5))
 
 QSS = f"""
 QFrame#vecBar, QFrame#vecCtx, QFrame#vecTools, QFrame#vecStatus {{ background: {P['chrome']}; }}
@@ -74,9 +76,9 @@ QLineEdit#vecName {{ background: transparent; border: 1px solid transparent; fon
 QLineEdit#vecName:hover, QLineEdit#vecName:focus {{ border: 1px solid {P['line']}; background: {P['field']}; }}
 QTreeWidget#vecLayers, QListWidget#vecList {{ background: {P['panel']}; border: none; color: {P['text']}; }}
 QTreeWidget#vecLayers::item, QListWidget#vecList::item {{ padding: 3px 0; }}
-QTreeWidget#vecLayers::item:selected, QListWidget#vecList::item:selected {{ background: rgba(245, 13, 138, 0.22);
+QTreeWidget#vecLayers::item:selected, QListWidget#vecList::item:selected {{ background: rgba({_ACTIVE_RGB}, 0.22);
                                                                           color: {T.TEXT_STRONG}; }}
-QTreeWidget#vecLayers::branch:selected {{ background: rgba(245, 13, 138, 0.22); }}
+QTreeWidget#vecLayers::branch:selected {{ background: rgba({_ACTIVE_RGB}, 0.22); }}
 QLabel#vecDockTitle {{ background: {P['chrome']}; color: {P['text']}; padding: 5px 8px; font-size: 8.5pt; }}
 QFrame#vecCtx QCheckBox, QWidget#vecPage QCheckBox {{ color: {P['text']}; }}
 QLabel#vecField {{ color: {P['muted']}; font-size: 8pt; }}
@@ -844,8 +846,10 @@ class _NavView(QWidget):
             corners = [c.to_world(x, y) for x, y in ((0, 0), (c.width(), 0), (c.width(), c.height()),
                                                      (0, c.height()))]  # con la vista girada, un rombo
             poly = QPolygonF([QPointF(x * s + dx, y * s + dy) for x, y in corners])
-            p.setPen(QPen(QColor(ACC), 1.5))
-            p.setBrush(QColor(245, 13, 138, 30))
+            p.setPen(QPen(QColor(ACTIVE), 1.5))
+            fill = QColor(ACTIVE)
+            fill.setAlpha(30)
+            p.setBrush(fill)
             p.drawPolygon(poly)
         p.end()
 

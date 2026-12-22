@@ -2155,7 +2155,7 @@ class VectorView(QWidget):
                                                                     "image": "image", "text": "text"}.get(n["type"], "info"), 14))
             it.setIcon(1, I.icon("eye" if n.get("visible", True) else "eye_off", 14))
             it.setIcon(2, I.icon("lock" if n.get("locked") else "unlock", 14,
-                                 T.ACCENT_HOVER if n.get("locked") else T.FAINT))
+                                 VC.ACTIVE if n.get("locked") else T.FAINT))
             it.setToolTip(1, "Mostrar / ocultar")
             it.setToolTip(2, "Bloquear / desbloquear")
             if n.get("layer"):
@@ -2194,7 +2194,7 @@ class VectorView(QWidget):
             nid = it.data(0, Qt.UserRole)
             it.setSelected(nid in sel)
             if nid == self.canvas.active_layer:
-                it.setForeground(0, QColor(T.ACCENT_HOVER))
+                it.setForeground(0, QColor(VC.ACTIVE))
             else:
                 it.setForeground(0, QColor(T.TEXT))
         self.tree.blockSignals(False)

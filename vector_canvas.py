@@ -98,6 +98,7 @@ RULER = 20  # grosor de las reglas, en píxeles
 CANVAS_BG = T.PASTEBOARD  # alrededor de las mesas: el gris de la maqueta aprobada (theme.py)
 RULER_BG = T.CHROME
 GUIDE_COLOR = QColor(0, 194, 255)
+ACTIVE = T.OK   # lo activo en la zona de trabajo de Vector: el verde de la maqueta VectorMezcla (#4CC38A)
 H_SIZE = 7
 SNAP_PX = 6
 
@@ -114,7 +115,7 @@ class _TextEditor(QPlainTextEdit):
         self.canvas = canvas
         self.setObjectName("vecTextEdit")
         self.setTabChangesFocus(True)
-        self.setStyleSheet(f"QPlainTextEdit#vecTextEdit {{ background: {T.SURFACE}; border: 1px solid {T.ACCENT};"
+        self.setStyleSheet(f"QPlainTextEdit#vecTextEdit {{ background: {T.SURFACE}; border: 1px solid {ACTIVE};"
                            f" border-radius: 6px; padding: 4px; color: {T.TEXT_STRONG}; font-size: 10.5pt; }}")
         self.setPlaceholderText("Escribe el texto…  (Esc: terminar)")
         self._closing = False
@@ -938,7 +939,7 @@ class VectorCanvas(QWidget):
         p.drawLine(QPointF(RULER - 0.5, 0), QPointF(RULER - 0.5, H))
         p.fillRect(QRectF(0, 0, RULER, RULER), bg)
         mx, my = self.to_screen(*self.mouse_world)
-        p.setPen(QPen(QColor(T.ACCENT), 1))
+        p.setPen(QPen(QColor(ACTIVE), 1))
         if mx >= RULER:
             p.drawLine(QPointF(mx, 0), QPointF(mx, RULER))
         if my >= RULER:
@@ -994,10 +995,10 @@ class VectorCanvas(QWidget):
         for k, a in enumerate(self.doc["artboards"]):
             r = self._ab_screen(a)
             sel = k == self.ab_sel or (self.tool == "artboard" and k == self.current_artboard() and self.ab_sel < 0)
-            p.setPen(QColor(T.ACCENT_HOVER if k == self.ab_sel else T.MUTED))
+            p.setPen(QColor(ACTIVE if k == self.ab_sel else T.MUTED))
             p.drawText(QPointF(r.left(), r.top() - 6), f"{a['name']}")
             if self.tool == "artboard":
-                p.setPen(QPen(QColor(T.ACCENT if sel else "#5b6275"), 1, Qt.SolidLine if sel else Qt.DashLine))
+                p.setPen(QPen(QColor(ACTIVE if sel else "#5b6275"), 1, Qt.SolidLine if sel else Qt.DashLine))
                 p.setBrush(Qt.NoBrush)
                 p.drawRect(r)
                 if k == self.ab_sel:
@@ -1036,14 +1037,14 @@ class VectorCanvas(QWidget):
         return {k: QPointF(*VG.apply(M, *v)) for k, v in pts.items()}
 
     def _paint_handles(self, p: QPainter, pts, square=True) -> None:
-        p.setPen(QPen(QColor(T.ACCENT), 1))
+        p.setPen(QPen(QColor(ACTIVE), 1))
         p.setBrush(QColor("#ffffff"))
         for q in pts:
             r = QRectF(q.x() - H_SIZE / 2, q.y() - H_SIZE / 2, H_SIZE, H_SIZE)
             p.drawRect(r) if square else p.drawEllipse(r)
 
     def _paint_overlays(self, p: QPainter) -> None:
-        acc = QColor(T.ACCENT)
+        acc = QColor(ACTIVE)
         self._paint_builder(p)
         self._paint_brush_preview(p)
         # objeto bajo el ratón
@@ -1054,7 +1055,7 @@ class VectorCanvas(QWidget):
             p.drawPath(self._world_qpath(self.hover))
         # selección
         if self.sel:
-            p.setPen(QPen(QColor(T.ACCENT_HOVER), 1))
+            p.setPen(QPen(QColor(ACTIVE), 1))
             p.setBrush(Qt.NoBrush)
             for i in self.sel:
                 p.drawPath(self._world_qpath(i))
@@ -1095,7 +1096,7 @@ class VectorCanvas(QWidget):
             poly = QPolygonF([QPointF(*self.to_screen(*q)) for q in d["pts"]])
 
             def pencil():
-                p.setPen(QPen(QColor(T.ACCENT_HOVER), 1.5))
+                p.setPen(QPen(QColor(ACTIVE), 1.5))
                 p.drawPolyline(poly)
             self._with_symmetry(p, pencil)
         if self.tool == "pen":
@@ -1121,7 +1122,7 @@ class VectorCanvas(QWidget):
         return {k: QPointF(*self.to_screen(*VG.apply(W, *pt))) for k, pt in VP.handles(g, box).items()}
 
     def _paint_gradient_handles(self, p: QPainter) -> None:
-        acc = QColor(T.ACCENT)
+        acc = QColor(ACTIVE)
         for n in self._grad_leaves():
             info = self._grad_info(n)
             if info is None:
@@ -1292,12 +1293,12 @@ class VectorCanvas(QWidget):
                     for H in (Ii, O):
                         if (H - P).manhattanLength() > 0.5:
                             p.drawLine(P, H)
-                            p.setBrush(QColor(T.ACCENT))
+                            p.setBrush(QColor(ACTIVE))
                             p.drawEllipse(H, 3.2, 3.2)
             for si, ni, P, _i, _o in anchors:
                 on = (nid, si, ni) in self.nodesel
-                p.setPen(QPen(QColor(T.ACCENT), 1))
-                p.setBrush(QColor(T.ACCENT) if on else QColor("#ffffff"))
+                p.setPen(QPen(QColor(ACTIVE), 1))
+                p.setBrush(QColor(ACTIVE) if on else QColor("#ffffff"))
                 p.drawRect(QRectF(P.x() - 3.5, P.y() - 3.5, 7, 7))
 
     def _paint_pen_preview(self, p: QPainter) -> None:
@@ -1324,7 +1325,7 @@ class VectorCanvas(QWidget):
             p.drawLine(a, QPointF(*VG.apply(M, *last["i"])))
         for q in s["nodes"]:
             P = QPointF(*VG.apply(M, *q["p"]))
-            p.setPen(QPen(QColor(T.ACCENT), 1))
+            p.setPen(QPen(QColor(ACTIVE), 1))
             p.setBrush(QColor("#ffffff"))
             p.drawRect(QRectF(P.x() - 3.5, P.y() - 3.5, 7, 7))
 
@@ -2572,8 +2573,10 @@ class VectorCanvas(QWidget):
             p.drawPath(S.map(b.world_path(k)))
         ks = list(d["picked"]) if d else ([self.builder_hover] if self.builder_hover is not None else [])
         dele = bool(d and d["delete"])
-        col = QColor(230, 40, 40, 90) if dele else QColor(245, 13, 138, 70)
-        p.setPen(QPen(QColor(230, 40, 40) if dele else QColor(T.ACCENT), 2))
+        col = QColor(230, 40, 40, 90) if dele else QColor(ACTIVE)
+        if not dele:
+            col.setAlpha(70)
+        p.setPen(QPen(QColor(230, 40, 40) if dele else QColor(ACTIVE), 2))
         p.setBrush(QBrush(col, Qt.BDiagPattern if dele else Qt.SolidPattern))
         for k in ks:
             if k is not None and k < len(b.regions):
