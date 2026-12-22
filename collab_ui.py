@@ -7,7 +7,7 @@ decisión: un punto. Sin `colab.db`: apagado y sin número; al pulsarlo, «Aún 
 magenta y ▾. Abrir el panel da lo nuevo por visto; abrir un archivo, lo suyo (`Host`, en `history_ui`). Con la
 ventana estrecha (< `NARROW` px) los botones se quedan en icono.
 
-El panel (solo lo que dibuja Colab7; «Ver todo ›» espera a la pantalla entera, Colab1–5 sin aprobar): «Nuevo desde la
+El panel (lo que dibuja Colab7; «Ver todo ›» abre la pantalla Colaboración, `collab_screen`): «Nuevo desde la
 última vez», y del archivo abierto «Compartido en», «Selección», «Revisión» y «Comentarios» (responder y resolver,
 en local). Lo que lee sale de `colab.db` sin tocar nada (`file_view`); el resumen se pide en un hilo.
 """
@@ -17,8 +17,8 @@ import os
 import time
 
 from PySide6.QtCore import QPoint, Qt, Signal
-from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QLineEdit, QPushButton, QScrollArea, QVBoxLayout,
-                               QWidget)
+from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QLineEdit, QPushButton, QScrollArea, QSizePolicy,
+                               QVBoxLayout, QWidget)
 
 import icons as I
 import settings_link as SL
@@ -339,6 +339,7 @@ class CollabPanel(QFrame):
     """El panel que sube desde la esquina (a la derecha, encima de la barra)."""
     closed = Signal()
     propose = Signal()
+    see_all = Signal()                 # «Ver todo ›»: la pantalla Colaboración (collab_screen)
 
     def __init__(self, cfg_dir: str, parent=None, clock=time.time):
         super().__init__(parent)
@@ -363,7 +364,13 @@ class CollabPanel(QFrame):
         hh = QHBoxLayout(head)
         hh.setContentsMargins(14, 10, 10, 10)
         self.title = _lbl(tr("Colaboración"), "cbTitle")
+        self.title.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)   # un nombre largo no ensancha el panel
         hh.addWidget(self.title, 1)
+        all_ = QPushButton(tr("Ver todo ›"))
+        all_.setObjectName("cbLink")
+        all_.setCursor(Qt.PointingHandCursor)
+        all_.clicked.connect(self.see_all.emit)
+        hh.addWidget(all_)
         x = QPushButton("▾")
         x.setObjectName("cbX")
         x.setToolTip(tr("Cerrar"))

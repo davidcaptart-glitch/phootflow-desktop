@@ -23,7 +23,7 @@ import settings_link as SL
 import theme as T
 
 tr = SL.tr
-TRACKED = ("graphics", "studio", "edits", "vector", "fashion", "flow", "events", "render", "forms")
+TRACKED = ("graphics", "studio", "edits", "vector", "fashion", "flow", "events", "render", "forms", "sculpt")
 SHORTCUT = "Ctrl+Alt+Z"
 GROUPS = (("session", "Por sesión"), ("hour", "Por hora"), ("all", "Todas"))
 CARD_W, THUMB_H = 86, 56
@@ -727,7 +727,7 @@ class Host(QObject):
     """Barra + tira para el Shell. `install` la crea; la barra sale siempre con «Colaboración ▴» y «Historial ▴» solo en
     los módulos con historial (no en Library, Ajustes ni los espacios)."""
     seenReady = Signal(object)
-    SCREENS = ("library_screen", "settings_screen", "links_screen", "modules_screen", "spaces")
+    SCREENS = ("library_screen", "settings_screen", "links_screen", "modules_screen", "collab_screen", "spaces")
     SEEN_MS = 15000      # el número de Colaboración se repasa cada 15 s (y al cambiar de archivo o de módulo)
 
     def __init__(self, shell, cfg_dir: str, column):
@@ -747,6 +747,7 @@ class Host(QObject):
         self.collab_panel.hide()
         self.collab_panel.closed.connect(lambda: self.bar.collab.set_open(False))
         self.collab_panel.propose.connect(lambda: (self.show_collab(False), self.propose()))
+        self.collab_panel.see_all.connect(self.see_all)
         self.bar.collab.clicked.connect(lambda: self.show_collab(not self.collab_panel.isVisible()))
         self.bar.btn.toggled.connect(lambda _on: self.bar.set_narrow(self.narrow))
         self.narrow = False
@@ -1023,6 +1024,12 @@ class Host(QObject):
         p.setMaximumWidth(w)
         p.setGeometry(box.width() - w, 0, w, box.height())
         p.raise_()
+
+    def see_all(self) -> None:
+        """«Ver todo ›» del panel: la pantalla Colaboración en la zona de trabajo."""
+        self.show_collab(False)
+        import collab_screen as CS
+        CS.show(self.shell)
 
     def collab_fits(self) -> bool:
         """¿Cabe la columna junto al módulo sin agrandar la ventana? La zona de trabajo (`shell.stack`) no baja del
