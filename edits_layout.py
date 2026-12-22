@@ -21,13 +21,16 @@ from PySide6.QtGui import QColor, QDrag, QFont, QKeySequence, QPainter, QPainter
 from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QFrame, QGridLayout, QHBoxLayout, QLabel, QListView,
                                QMenu, QPushButton, QSizePolicy, QStyle, QToolButton, QVBoxLayout, QWidget)
 
+import brand_icons as BI
 import edits as ED
 import fold_panel as FP
 import edits_ui as EUI
 import studio as ST
 import studio_layout as SL
+import theme as T
 
-BLUE = "#4C8DF6"
+BLUE = BI.ACCENT["edits"]   # el acento de Edits (#4C8DF6)
+LAYER_ROW = 56   # alto de una fila de capas (52 de la maqueta + aire)
 
 # grupo: (nombre, herramientas de la paleta flotante)
 GROUPS = [("retouch", "Retoque", ["heal", "clone", "patch", "fill", "light", "liquify"]),
@@ -43,52 +46,52 @@ for _g, _n, _tools in GROUPS:
 TOOL_GROUP.update(hand="retouch", zoom="retouch")
 
 QSS = f"""
-QFrame#edCtx {{ background: #0D1018; border-bottom: 1px solid #1F2534; }}
-QLabel#edLbl {{ color: #8A90A2; font-size: 10.5px; font-weight: 600; letter-spacing: 1px; }}
-QFrame#edSeg {{ background: #05070F; border: 1px solid #1F2534; border-radius: 10px; }}
+QFrame#edCtx {{ background: {T.SURFACE}; border-bottom: 1px solid {T.LINE}; }}
+QLabel#edLbl {{ color: {T.MUTED}; font-size: 10.5px; font-weight: 600; letter-spacing: 1px; }}
+QFrame#edSeg {{ background: {T.BORDER}; border: 1px solid {T.LINE}; border-radius: 10px; }}
 QPushButton#edGroup {{ height: 34px; min-height: 34px; padding: 0 16px; border: 0; border-radius: 7px;
-    background: transparent; color: #AEB3C2; font-size: 13px; font-weight: 600; }}
-QPushButton#edGroup:hover {{ color: #FFFFFF; }}
-QPushButton#edGroup:checked {{ background: {BLUE}; color: #05070F; }}
+    background: transparent; color: {T.ICON}; font-size: 13px; font-weight: 600; }}
+QPushButton#edGroup:hover {{ color: {T.WHITE}; }}
+QPushButton#edGroup:checked {{ background: {BLUE}; color: {T.BORDER}; }}
 QPushButton#edChip, QToolButton#edChip {{ height: 28px; min-height: 28px; padding: 0 11px; border-radius: 7px;
-    border: 1px solid #2A3144; background: #121622; color: #C3C7D3; font-size: 12px; }}
-QPushButton#edChip:hover, QToolButton#edChip:hover {{ color: #FFFFFF; border-color: #3A4258; }}
-QPushButton#edChip:disabled {{ color: #555B6E; }}
+    border: 1px solid {T.EDGE}; background: {T.SURFACE_2}; color: {T.TEXT_SOFT}; font-size: 12px; }}
+QPushButton#edChip:hover, QToolButton#edChip:hover {{ color: {T.WHITE}; border-color: {T.EDGE_HOVER}; }}
+QPushButton#edChip:disabled {{ color: {T.FAINT}; }}
 QPushButton#edChipHot {{ height: 28px; min-height: 28px; padding: 0 11px; border-radius: 7px;
-    border: 1px solid {BLUE}; background: #121622; color: #FFFFFF; font-size: 12px; }}
+    border: 1px solid {BLUE}; background: {T.SURFACE_2}; color: {T.WHITE}; font-size: 12px; }}
 QToolButton#edChip::menu-indicator {{ image: none; }}
-QFrame#edSide {{ background: #0D1018; }}
-QFrame#edLeft {{ background: #0D1018; border-right: 1px solid #1F2534; }}
-QFrame#edRight {{ background: #0D1018; border-left: 1px solid #1F2534; }}
-QLabel#edTitle {{ color: #FFFFFF; font-size: 12.5px; font-weight: 600; }}
-QLabel#edH {{ color: #F5F6FA; font-size: 15px; font-weight: 600; }}
-QLabel#edH2 {{ color: #F5F6FA; font-size: 13px; font-weight: 600; }}
-QLabel#edMeta {{ color: #8A90A2; font-size: 11.5px; }}
-QPushButton#edFold {{ width: 28px; height: 28px; min-width: 28px; border: 0; border-radius: 6px; background: #121622;
-    color: #AEB3C2; font-size: 14px; }}
+QFrame#edSide {{ background: {T.SURFACE}; }}
+QFrame#edLeft {{ background: {T.SURFACE}; border-right: 1px solid {T.LINE}; }}
+QFrame#edRight {{ background: {T.SURFACE}; border-left: 1px solid {T.LINE}; }}
+QLabel#edTitle {{ color: {T.WHITE}; font-size: 12.5px; font-weight: 600; }}
+QLabel#edH {{ color: {T.TEXT_STRONG}; font-size: 15px; font-weight: 600; }}
+QLabel#edH2 {{ color: {T.TEXT_STRONG}; font-size: 13px; font-weight: 600; }}
+QLabel#edMeta {{ color: {T.MUTED}; font-size: 11.5px; }}
+QPushButton#edFold {{ width: 28px; height: 28px; min-width: 28px; border: 0; border-radius: 6px; background: {T.SURFACE_2};
+    color: {T.ICON}; font-size: 14px; }}
 QListWidget#edLib {{ background: transparent; border: 0; }}
 QListWidget#edLayers {{ background: transparent; border: 0; outline: 0; }}
 QPushButton#edLayerBtn, QToolButton#edLayerBtn {{ height: 40px; min-height: 40px; border-radius: 9px;
-    border: 1px solid #2A3144; background: #121622; color: #C3C7D3; font-size: 12px; }}
-QPushButton#edLayerBtn:hover, QToolButton#edLayerBtn:hover {{ color: #FFFFFF; border-color: #3A4258; }}
+    border: 1px solid {T.EDGE}; background: {T.SURFACE_2}; color: {T.TEXT_SOFT}; font-size: 12px; }}
+QPushButton#edLayerBtn:hover, QToolButton#edLayerBtn:hover {{ color: {T.WHITE}; border-color: {T.EDGE_HOVER}; }}
 QToolButton#edLayerBtn::menu-indicator {{ image: none; }}
-QFrame#edLine {{ background: #1F2534; min-height: 1px; max-height: 1px; }}
-QFrame#edPalette {{ background: rgba(13,16,24,235); border: 1px solid #2A3144; border-radius: 14px; }}
+QFrame#edLine {{ background: {T.LINE}; min-height: 1px; max-height: 1px; }}
+QFrame#edPalette {{ background: rgba(13,16,24,235); border: 1px solid {T.EDGE}; border-radius: 14px; }}
 QPushButton#edTool {{ padding: 0; margin: 0; border: 0; border-radius: 9px; background: transparent; }}
-QPushButton#edTool:hover {{ background: #1A1F2D; }}
-QPushButton#edTool:checked {{ background: #242B3D; border: 1px solid {BLUE}; }}
-QFrame#edPill {{ background: rgba(13,16,24,240); border: 1px solid {BLUE}; border-radius: 22px; }}
-QFrame#edHints {{ background: rgba(13,16,24,240); border: 1px solid #2A3144; border-radius: 24px; }}
+QPushButton#edTool:hover {{ background: {T.SURFACE_3}; }}
+QPushButton#edTool:checked {{ background: {T.SURFACE_4}; border: 1px solid {BLUE}; }}
+QFrame#edPill {{ background: rgba(13,16,24,240); border: 1px solid {BLUE}; border-radius: 18px; }}
+QFrame#edHints {{ background: rgba(13,16,24,240); border: 1px solid {T.EDGE}; border-radius: 23px; }}
 QPushButton#edFix {{ height: 30px; min-height: 30px; padding: 0 14px; border: 0; border-radius: 15px;
-    background: {BLUE}; color: #05070F; font-weight: 600; font-size: 12px; }}
-QPushButton#edX {{ border: 0; background: transparent; color: #8A90A2; font-size: 13px; padding: 0 6px; }}
-QLabel#edToast {{ background: rgba(13,16,24,240); border: 1px solid #2A3144; border-radius: 16px; color: #D9DCE6;
+    background: {BLUE}; color: {T.BORDER}; font-weight: 600; font-size: 12px; }}
+QPushButton#edX {{ border: 0; background: transparent; color: {T.MUTED}; font-size: 13px; padding: 0 6px; }}
+QLabel#edToast {{ background: rgba(13,16,24,240); border: 1px solid {T.EDGE}; border-radius: 16px; color: {T.TEXT};
     padding: 7px 14px; font-size: 12px; }}
 QProgressBar#edProg {{ background: transparent; border: 0; }}
 QProgressBar#edProg::chunk {{ background: {BLUE}; }}
-QPushButton#edSection {{ text-align: left; border: 0; background: transparent; color: #8A90A2; font-size: 10.5px;
+QPushButton#edSection {{ text-align: left; border: 0; background: transparent; color: {T.MUTED}; font-size: 10.5px;
     font-weight: 600; letter-spacing: 1px; padding: 6px 0; }}
-QPushButton#edSection:hover {{ color: #FFFFFF; }}
+QPushButton#edSection:hover {{ color: {T.WHITE}; }}
 """
 
 
@@ -120,12 +123,13 @@ class VSlider(QWidget):
         self.label, self.lo, self.hi, self.on_change = label, lo, hi, on_change
         self.value = lo
         self.suffix = ""
+        self.curve = 1.0   # 0,5 = raíz: lo pequeño ocupa más barra (el tamaño del pincel)
         self.setFixedSize(52, 170 + 34)
         self.setCursor(Qt.SizeVerCursor)
         self.setToolTip(f"{label}: arrastra arriba o abajo")
 
-    def set(self, label: str, lo: float, hi: float, value: float, suffix: str = ""):
-        self.label, self.lo, self.hi, self.suffix = label, lo, hi, suffix
+    def set(self, label: str, lo: float, hi: float, value: float, suffix: str = "", curve: float = 1.0):
+        self.label, self.lo, self.hi, self.suffix, self.curve = label, lo, hi, suffix, curve
         self.value = max(lo, min(hi, value))
         self.setToolTip(f"{label}: arrastra arriba o abajo")
         self.update()
@@ -139,29 +143,29 @@ class VSlider(QWidget):
         r = self._bar()
         path = QPainterPath()
         path.addRoundedRect(r, 17, 17)
-        p.fillPath(path, QColor("#121622"))
+        p.fillPath(path, QColor(T.SURFACE_2))
         p.save()
         p.setClipPath(path)
-        f = (self.value - self.lo) / ((self.hi - self.lo) or 1)
-        h = r.height() * max(0.0, min(1.0, f))
+        f = max(0.0, min(1.0, (self.value - self.lo) / ((self.hi - self.lo) or 1))) ** self.curve
+        h = r.height() * f
         fill = QColor(self.ACCENT)
         fill.setAlpha(90)
         p.fillRect(QRectF(r.x(), r.bottom() - h, r.width(), h), fill)
         p.fillRect(QRectF(r.x(), r.bottom() - h, r.width(), 2), QColor(self.ACCENT))
         p.restore()
-        p.setPen(QPen(QColor("#2A3144"), 1))
+        p.setPen(QPen(QColor(T.EDGE), 1))
         p.drawPath(path)
         ft = p.font()
         ft.setPixelSize(10)
         p.setFont(ft)
-        p.setPen(QColor("#C3C7D3"))
+        p.setPen(QColor(T.TEXT_SOFT))
         p.drawText(QRectF(0, 172, self.width(), 32), Qt.AlignHCenter | Qt.AlignTop,
                    f"{self.label}\n{int(round(self.value))}{self.suffix}")
 
     def _from_y(self, y):
         r = self._bar()
-        f = (r.bottom() - y) / r.height()
-        v = self.lo + max(0.0, min(1.0, f)) * (self.hi - self.lo)
+        f = max(0.0, min(1.0, (r.bottom() - y) / r.height())) ** (1.0 / self.curve)
+        v = self.lo + f * (self.hi - self.lo)
         self.value = round(v)
         self.update()
         self.on_change(self.value)
@@ -198,7 +202,7 @@ class LibDelegate(ST.FilmDelegate):
         p.setRenderHint(QPainter.Antialiasing)
         path = QPainterPath()
         path.addRoundedRect(r, 5, 5)
-        p.fillPath(path, QColor("#1A1F2D"))
+        p.fillPath(path, QColor(T.SURFACE_3))
         pm = self.view.thumb_pm(it)
         if pm:
             p.setClipPath(path)
@@ -217,7 +221,7 @@ class LayersDelegate(EUI.LayersDelegate):
     """Fila de capa de la maqueta: ojo · (sangría) · miniatura 40 × 30 · nombre · tipo a la derecha."""
 
     def sizeHint(self, *_):
-        return QSize(200, 56)
+        return QSize(200, LAYER_ROW)
 
     def paint(self, p: QPainter, opt, idx):
         d = idx.data(EUI.ROLE_LAYER) or {}
@@ -235,7 +239,7 @@ class LayersDelegate(EUI.LayersDelegate):
         # ojo (la zona de clic es la de edits_ui: los primeros EYE_W px)
         vis = d.get("visible", True)
         ex = r.x() + 8
-        col = QColor("#AEB3C2" if vis else "#555B6E")
+        col = QColor(T.ICON if vis else T.FAINT)
         p.setPen(QPen(col, 1.4))
         p.setBrush(Qt.NoBrush)
         eye = QPainterPath()
@@ -254,14 +258,14 @@ class LayersDelegate(EUI.LayersDelegate):
             x += 16
         if d.get("group"):
             p.setPen(Qt.NoPen)
-            p.setBrush(QColor("#AEB3C2"))
+            p.setBrush(QColor(T.ICON))
             tri = ([QPointF(x + 2, cy - 3), QPointF(x + 10, cy - 3), QPointF(x + 6, cy + 3)] if not d.get("collapsed")
                    else [QPointF(x + 3, cy - 5), QPointF(x + 3, cy + 4), QPointF(x + 9, cy)])
             p.drawPolygon(tri)
             p.setBrush(Qt.NoBrush)
             x += 13
         if d.get("clip"):
-            p.setPen(QPen(QColor("#AEB3C2"), 1.4))
+            p.setPen(QPen(QColor(T.ICON), 1.4))
             p.drawLine(QPointF(x + 3, cy - 8), QPointF(x + 3, cy + 3))
             p.drawLine(QPointF(x + 3, cy + 3), QPointF(x + 11, cy + 3))
             x += 16
@@ -292,21 +296,21 @@ class LayersDelegate(EUI.LayersDelegate):
         p.setFont(f)
         tw = min(int(p.fontMetrics().horizontalAdvance(tag)), 90) if tag else 0
         if d.get("locked"):
-            p.setPen(QPen(QColor("#8A90A2"), 1.2))
+            p.setPen(QPen(QColor(T.MUTED), 1.2))
             lk = QRectF(right - 9, cy - 2, 9, 7)
             p.drawRect(lk)
             p.drawArc(QRectF(lk.x() + 1.5, lk.y() - 5, 6, 8), 0, 180 * 16)
             right -= 16
         if tag:
-            p.setPen(QColor("#8A90A2"))
+            p.setPen(QColor(T.MUTED))
             p.drawText(QRectF(right - tw, r.y(), tw, r.height()), Qt.AlignRight | Qt.AlignVCenter,
                        p.fontMetrics().elidedText(tag, Qt.ElideRight, tw))
             right -= tw + 8
         f2 = QFont(p.font())
         f2.setPixelSize(12)
-        f2.setItalic(bool(d.get("background_row")))
+        f2.setItalic(False)   # la maqueta: el fondo, como las demás
         p.setFont(f2)
-        p.setPen(QColor("#FFFFFF" if sel else "#C3C7D3"))
+        p.setPen(QColor(T.WHITE if sel else T.TEXT_SOFT))
         p.drawText(QRectF(x, r.y(), max(10.0, right - x), r.height()), Qt.AlignLeft | Qt.AlignVCenter,
                    p.fontMetrics().elidedText(d.get("name", ""), Qt.ElideRight, int(max(10.0, right - x))))
         p.restore()
@@ -469,6 +473,125 @@ def install(view, shell=None) -> None:
     place(v)
 
 
+class Overflow(QWidget):
+    """Fila de la barra que se adapta al ancho (la ventana nunca crece por ella): a la izquierda lo del grupo, a la
+    derecha `tail` (comparar, deshacer, rehacer). Lo que no cabe se esconde y sale en «Más ▾»: los botones como
+    acciones, los botones con menú como submenú y los grupos de botones marcados `fold_title` como submenú con sus
+    botones. Se pliega primero el final del grupo y luego la cola; lo demás (las opciones de la selección), nunca."""
+
+    def __init__(self):
+        super().__init__()
+        self.items: list = []
+        self.tail: list = []
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(6, 0, 0, 0)
+        lay.setSpacing(6)
+        lay.setSizeConstraint(QHBoxLayout.SetNoConstraint)   # el mínimo lo dice minimumSizeHint, no los chips
+        self.more = QToolButton()
+        self.more.setObjectName("edChip")
+        self.more.setText("Más ▾")
+        self.more.setToolTip("Lo que no cabe en la barra")
+        self.more.setCursor(Qt.PointingHandCursor)
+        self.more.setPopupMode(QToolButton.InstantPopup)
+        self.more.setMenu(QMenu(self.more))
+        self.more.menu().aboutToShow.connect(self._fill_menu)
+        self.more.hide()
+        self.hidden: list = []
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
+
+    @staticmethod
+    def foldable(w) -> bool:
+        return isinstance(w, (QPushButton, QToolButton)) or bool(getattr(w, "fold_title", ""))
+
+    def set_tail(self, tail) -> None:
+        self.tail = list(tail)
+        self.set_items(self.items)
+
+    def set_items(self, items) -> None:
+        lay = self.layout()
+        while lay.count():
+            it = lay.takeAt(0)
+            if it.widget() is not None and it.widget() not in self.tail:
+                it.widget().hide()
+        self.items = list(items)
+        for w in self.items:
+            lay.addWidget(w)
+        lay.addWidget(self.more)
+        lay.addStretch(1)
+        for w in self.tail:
+            lay.addWidget(w)
+        self.updateGeometry()
+        self._fit()
+
+    def _all(self) -> list:
+        return self.items + self.tail
+
+    def _w(self, w) -> int:
+        return w.sizeHint().width() + self.layout().spacing()
+
+    def minimumSizeHint(self):
+        fixed = sum(self._w(w) for w in self._all() if not self.foldable(w))
+        more = self._w(self.more) if any(self.foldable(w) for w in self._all()) else 0
+        return QSize(6 + fixed + more, super().minimumSizeHint().height())
+
+    def sizeHint(self):
+        return QSize(6 + sum(self._w(w) for w in self._all()), super().sizeHint().height())
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self._fit()
+
+    def _fit(self) -> None:
+        avail = self.width() - 6
+        hidden = []
+        if sum(self._w(w) for w in self._all()) > avail:
+            room = avail - self._w(self.more) - sum(self._w(w) for w in self._all() if not self.foldable(w))
+            for w in self.items + self.tail:          # prioridad: lo del grupo, luego la cola
+                if not self.foldable(w):
+                    continue
+                if not hidden and self._w(w) <= room:
+                    room -= self._w(w)
+                elif w in self.items:
+                    hidden.append(w)
+                else:
+                    if self._w(w) <= room:
+                        room -= self._w(w)
+                    else:
+                        hidden.append(w)
+        for g in {getattr(w, "fold_group", "") for w in hidden} - {""}:   # Deshacer y Rehacer, juntos
+            hidden += [w for w in self._all() if getattr(w, "fold_group", "") == g and w not in hidden]
+        for w in self._all():
+            w.setVisible(w not in hidden)
+        self.hidden = hidden
+        self.more.setVisible(bool(hidden))
+
+    def _fill_menu(self) -> None:
+        m = self.more.menu()
+        m.clear()
+        for w in self.hidden:
+            title = getattr(w, "fold_title", "")
+            if title:
+                sub = m.addMenu(title)
+                for b in w.findChildren(QPushButton):
+                    a = sub.addAction(b.toolTip() or b.text(), b.click)
+                    a.setCheckable(b.isCheckable())
+                    a.setChecked(b.isChecked())
+                continue
+            text = w.text().replace(" ▾", "")
+            if isinstance(w, QToolButton) and w.menu() is not None:
+                w.menu().setTitle(text)
+                m.addMenu(w.menu())
+            else:
+                a = m.addAction(text, w.click)
+                a.setToolTip(w.toolTip())
+
+
+def _run(v, action_id: str) -> None:
+    """Una acción del registro de Edits (la misma que en los menús y Ctrl+K)."""
+    from actions import bind as AB
+    AB.run(action_id)
+
+
 def _build_ctx(v) -> QFrame:
     bar = QFrame()
     bar.setObjectName("edCtx")
@@ -496,28 +619,35 @@ def _build_ctx(v) -> QFrame:
         sh.addWidget(b)
         v.ed_group_btn[key] = b
     h.addWidget(seg)
-    # lo propio de cada grupo
+    # lo propio de cada grupo, en una fila que nunca ensancha la ventana: lo que no cabe va a «Más ▾»
     v.ed_group_extra = {}
+    v.ed_mid = Overflow()
 
     def extra(key, widgets):
-        w = QWidget()
-        hl = QHBoxLayout(w)
-        hl.setContentsMargins(6, 0, 0, 0)
-        hl.setSpacing(6)
         for x in widgets:
-            hl.addWidget(x)
-        w.hide()
-        h.addWidget(w)
-        v.ed_group_extra[key] = w
+            x.hide()
+        v.ed_group_extra[key] = list(widgets)
 
-    extra("retouch", [_chip("Quitar imperfecciones", v.auto_blemishes, "Busca granos y rojeces y los quita con el "
-                                                                       "corrector, en su capa")])
+    rm = QMenu(bar)
+    rm.addAction("Imperfecciones (granos y rojeces)", v.auto_blemishes)
+    rm.addAction("Con un clic…  (persona u objeto)", lambda: _run(v, "edits.edit.remove_click"))
+    extra("retouch", [_menu_chip("Quitar ▾", rm, "Granos y rojeces con el corrector, o lo que señales con un clic; "
+                                                 "cada cosa en su capa")])
     extra("paint", [_chip("Nueva capa de pintura", v.add_paint_layer)])
     v.opt_sel.setParent(None)
-    extra("select", [v.opt_sel])
-    extra("montage", [_chip("Colocar imagen…", v._pick_image, "O arrástrala desde «Fotos de la sesión» o el "
-                                                               "Explorador"),
-                      _chip("Lienzo en blanco…", v.new_canvas),
+    sel_btns = [x for x in v.opt_sel.findChildren(QPushButton) if x.parent() is v.opt_sel and x.text()
+                in ("Seleccionar sujeto", "Rellenar según contenido", "Máscara")]
+    for x in sel_btns:                  # los botones de la selección, plegables como los demás chips
+        v.opt_sel.layout().removeWidget(x)
+        x.setObjectName("edChip")
+    extra("select", [v.opt_sel] + sel_btns)
+    put = QMenu(bar)
+    put.addAction("Imagen…", v._pick_image)
+    put.addAction("Dibujo de VECTOR o SVG…", lambda: _run(v, "edits.layer.place_vector"))
+    put.addSeparator()
+    put.addAction("Lienzo en blanco…", v.new_canvas)
+    extra("montage", [_menu_chip("Colocar ▾", put, "Una imagen, un dibujo de VECTOR o un SVG (se actualiza con su "
+                                                   "original), o un lienzo en blanco. También arrastrándolos"),
                       _chip("Transformar · Ctrl+T", v.free_transform),
                       _chip("Doble exposición…", v.double_exposure)])
     extra("text", [_chip("Nueva capa de texto", lambda: v.add_layer("text"))])
@@ -540,11 +670,12 @@ def _build_ctx(v) -> QFrame:
     v.opt_mode.setParent(None)
     v.opt_mode.setFixedWidth(170)
     h.addWidget(v.opt_mode)
-    h.addStretch(1)
+    h.addWidget(v.ed_mid, 1)
     v.cmp_bar.setParent(None)
-    h.addWidget(v.cmp_bar)
-    h.addWidget(_chip("Deshacer", v.undo, "Ctrl+Z"))
-    h.addWidget(_chip("Rehacer", v.redo, "Mayús+Ctrl+Z"))
+    v.cmp_bar.fold_title = "Comparar con el antes"
+    undo, redo = _chip("Deshacer", v.undo, "Ctrl+Z"), _chip("Rehacer", v.redo, "Mayús+Ctrl+Z")
+    undo.fold_group = redo.fold_group = "undo"
+    v.ed_mid.set_tail([v.cmp_bar, undo, redo])
     v.ed_portrait = _chip("Retrato en un clic", v.portrait_one_click,
                           "Imperfecciones, piel, retrato (volumen, ojeras, dientes, ojos), pelo y enfoque de la cara, "
                           "en capas que se ajustan", "edChipHot")
@@ -596,6 +727,8 @@ def _build_left(v) -> QFrame:
     v.ed_libdrag = _LibDrag(v)
     f.viewport().installEventFilter(v.ed_libdrag)
     lv.addWidget(f, 1)
+    for sig in (f.model().rowsInserted, f.model().rowsRemoved, f.model().modelReset):
+        sig.connect(lambda *_: QTimer.singleShot(0, lambda: _fit_lib(v)))
     v.lib_info.setParent(None)
     v.lib_info.setObjectName("edMeta")
     lv.addWidget(v.lib_info)
@@ -603,6 +736,7 @@ def _build_left(v) -> QFrame:
     hint.setObjectName("edMeta")
     hint.setWordWrap(True)
     lv.addWidget(hint)
+    lv.addStretch(0)
     v.ed_left = w
     return w
 
@@ -624,6 +758,7 @@ def _filter_lib(v) -> None:
             show = bool(folder) and os.path.isfile(ED.EE.doc_path(folder, item.path)) \
                 if hasattr(ED.EE, "doc_path") else bool(getattr(item, "settings", None))
         li.setHidden(not show)
+    _fit_lib(v)
 
 
 def toggle_left(v, on=None) -> None:
@@ -678,12 +813,14 @@ def _build_right(v) -> QFrame:
     ll.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
     ll.setContextMenuPolicy(Qt.CustomContextMenu)
     ll.customContextMenuRequested.connect(lambda pt: _layer_menu(v, ll.viewport().mapToGlobal(pt)))
-    ll.setMinimumHeight(56 * 4)
-    ll.setMaximumHeight(56 * 6 + 4)
+    ll.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+    for sig in (ll.model().rowsInserted, ll.model().rowsRemoved, ll.model().modelReset):
+        sig.connect(lambda *_: QTimer.singleShot(0, lambda: _fit_layers(v)))
     v.ed_layerdrag = _LayerDrag(v)
     ll.viewport().installEventFilter(v.ed_layerdrag)
     ll.show()
     rv.addWidget(ll)
+    _fit_layers(v)
     # ＋ Capa · Máscara · Grupo · fx
     grid = QGridLayout()
     grid.setSpacing(6)
@@ -758,6 +895,23 @@ def _build_right(v) -> QFrame:
     return w
 
 
+def _fit_layers(v) -> None:
+    """Alto de la lista de capas = sus filas (de 1 a 6; con más, se desplaza)."""
+    ll = v.layer_list
+    n = sum(1 for i in range(ll.count()) if not ll.item(i).isHidden())
+    rows = max(1, min(6, n))
+    ll.setFixedHeight(rows * LAYER_ROW + 4)
+
+
+def _fit_lib(v) -> None:
+    """Alto de «Fotos de la sesión» = sus filas, sin hueco hasta el pie (con muchas, hasta donde quepa)."""
+    f = v.film
+    n = sum(1 for i in range(f.count()) if not f.item(i).isHidden())
+    cols = max(1, (f.viewport().width() or 206) // f.gridSize().width())
+    rows = max(1, -(-n // cols))
+    f.setMaximumHeight(rows * f.gridSize().height() + 6)
+
+
 def _fill_fx_menu(v, menu) -> None:
     menu.clear()
     lay = v._layer()
@@ -826,7 +980,7 @@ def _build_floating(v) -> None:
     t = QLabel("Sugerencias")
     t.setStyleSheet(f"color: {BLUE}; font-weight: 600; font-size: 12.5px;")
     v.ed_hint_txt = QLabel("")
-    v.ed_hint_txt.setStyleSheet("color: #D9DCE6; font-size: 12.5px;")
+    v.ed_hint_txt.setStyleSheet(f"color: {T.TEXT}; font-size: 12.5px;")
     fix = QPushButton("Arreglar todo")
     fix.setObjectName("edFix")
     fix.setCursor(Qt.PointingHandCursor)
@@ -848,11 +1002,11 @@ def _build_floating(v) -> None:
     ph.setContentsMargins(16, 9, 16, 9)
     ph.setSpacing(12)
     v.tool_lbl.setParent(None)
-    v.tool_lbl.setStyleSheet("color: #FFFFFF; font-weight: 600; font-size: 13px;")
+    v.tool_lbl.setStyleSheet(f"color: {T.WHITE}; font-weight: 600; font-size: 13px;")
     v.tool_lbl.setMinimumWidth(0)
     v.opt_hint.setParent(None)
     v.opt_hint.setObjectName("")
-    v.opt_hint.setStyleSheet("color: #8A90A2; font-size: 13px;")
+    v.opt_hint.setStyleSheet(f"color: {T.MUTED}; font-size: 13px;")
     ph.addWidget(v.tool_lbl)
     ph.addWidget(v.opt_hint)
     v.ed_pill = pill
@@ -909,8 +1063,7 @@ def select_group(v, key: str) -> None:
     v.ed_group = key
     v.ed_group_btn[key].setChecked(True)
     v.ed_settings.setValue("edits/group", key)
-    for k, w in v.ed_group_extra.items():
-        w.setVisible(k == key)
+    v.ed_mid.set_items(v.ed_group_extra.get(key, []))
     tools = next(t for g, _, t in GROUPS if g == key)
     lay = v.ed_tools_lay
     while lay.count():
@@ -954,7 +1107,7 @@ def _sync_tool(v) -> None:
     brush = t in v.radius
     v.ed_vsize.setVisible(brush)
     if brush:
-        v.ed_vsize.set("Tamaño", 2, 400, v.radius[t])
+        v.ed_vsize.set("Tamaño", 2, 400, v.radius[t], curve=0.5)
     v.ed_vhard.setVisible(t in v.hardness)
     if t in v.hardness:
         v.ed_vhard.set("Dureza", 0, 100, v.hardness[t])
@@ -1020,7 +1173,9 @@ def _on_hints(v, path, h) -> None:
     if not v.cur or v.cur.path != path or not h.get("texts"):
         v.ed_hints.hide()
         return
-    v.ed_hint_txt.setText("  ·  ".join(h["texts"]))
+    import html
+    sep = f' <span style="color:{T.FAINT}">·</span> '
+    v.ed_hint_txt.setText(sep.join(html.escape(t) for t in h["texts"]))
     v.ed_hints.show()
     v.ed_hints.raise_()
     place(v)

@@ -53,6 +53,59 @@ class TestEditsLayout(unittest.TestCase):
         EDL._vset(v, "size", 77)
         self.assertEqual(v.radius["heal"], 77)
 
+    def test_size_slider_is_square_root(self):
+        import edits_layout as EDL
+        v = self.v
+        v.set_tool("heal")
+        s = v.ed_vsize
+        self.assertEqual(s.curve, 0.5)
+        r = s._bar()
+        s._from_y(r.bottom() - r.height() * 0.55)        # 120 px ≈ la mitad de la barra, como en la maqueta
+        self.assertAlmostEqual(s.value, 120, delta=4)
+        self.assertEqual(v.radius["heal"], s.value)
+
+    def test_lists_fit_their_rows(self):
+        import edits_layout as EDL
+        v = self.v
+        EDL._fit_layers(v)
+        n = max(1, min(6, v.layer_list.count()))
+        self.assertEqual(v.layer_list.height(), n * EDL.LAYER_ROW + 4)
+        from PySide6.QtWidgets import QToolButton
+        menus = {b.text(): [a.text() for a in b.menu().actions()] for b in v.findChildren(QToolButton) if b.menu()}
+        self.assertTrue(any(t.startswith("Con un clic") for t in menus["Quitar ▾"]))
+        self.assertIn("Dibujo de VECTOR o SVG…", menus["Colocar ▾"])
+
+    def test_bar_never_widens_the_window(self):
+        import edits_layout as EDL
+        import entitlements as EN
+        sh, v = self.sh, self.v
+        old = type(sh)._entitlements
+        type(sh)._entitlements = lambda self: EN.Entitlements(None)
+        try:
+            sh.resize(1440, 900)
+            sh.show()
+            sh.switch("edits")
+            for key, *_ in EDL.GROUPS:                       # cada grupo cabe: lo que sobra, a «Más ▾»
+                EDL.select_group(v, key)
+                self.qa.processEvents()
+                self.assertLessEqual(v.minimumSizeHint().width(), 1440 - 80, key)
+            EDL.select_group(v, "select")
+            self.qa.processEvents()
+            mid = v.ed_mid
+            self.assertTrue(mid.hidden and mid.more.isVisible())
+            for w in mid.hidden:
+                self.assertFalse(w.isVisible())
+            undo = [w for w in mid.tail if getattr(w, "fold_group", "") == "undo"]
+            self.assertEqual(len({w.isVisible() for w in undo}), 1)   # Deshacer y Rehacer, juntos
+            mid._fill_menu()
+            self.assertTrue(mid.more.menu().actions())
+            sh.resize(2400, 900)
+            self.qa.processEvents()
+            self.assertEqual(mid.hidden, [])
+        finally:
+            type(sh)._entitlements = old
+            sh.hide()
+
     def test_photo_menu(self):
         import edits_layout as EDL
         from PySide6.QtWidgets import QMenu
