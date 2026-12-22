@@ -23,12 +23,12 @@ import time
 
 import derechos as D
 from academy import model as M
+from actions.params import TYPES as PARAM_TYPES  # noqa: F401  (el esquema común de actions.params)
 
 SCHEMA = 1
 KINDS = ("manual", "assisted", "automated")
 MANUAL, ASSISTED, AUTOMATED = KINDS
 TRUSTED_ORIGINS = ("incluida", "propia")
-PARAM_TYPES = ("number", "int", "bool", "str", "choice")
 MAX_STEPS = 200
 _STEP_ID = re.compile(r"^[a-z0-9][a-z0-9\-_]{0,40}$")
 _LISTS = ("tutorials", "envs", "workspaces", "tags")
@@ -180,32 +180,9 @@ def plan(r: dict, lookup=None) -> list[dict]:
 # ------------------------------------------------------------------ parámetros
 
 def check_params(action, params: dict) -> list[str]:
-    """Comprueba `params` contra el esquema de la acción: {nombre: {type, min, max, choices, required}}."""
-    schema = getattr(action, "params", None) or {}
-    p = [f"parámetro desconocido: {k}" for k in params if k not in schema]
-    for k, spec in schema.items():
-        if not isinstance(spec, dict):
-            continue
-        if k not in params:
-            if spec.get("required"):
-                p.append(f"falta el parámetro {k}")
-            continue
-        v, t = params[k], spec.get("type", "str")
-        if t in ("number", "int"):
-            if isinstance(v, bool) or not isinstance(v, (int, float)) or (t == "int" and not isinstance(v, int)):
-                p.append(f"{k}: se esperaba un número{' entero' if t == 'int' else ''}")
-                continue
-            if isinstance(spec.get("min"), (int, float)) and v < spec["min"]:
-                p.append(f"{k}: menor que {spec['min']}")
-            if isinstance(spec.get("max"), (int, float)) and v > spec["max"]:
-                p.append(f"{k}: mayor que {spec['max']}")
-        elif t == "bool" and not isinstance(v, bool):
-            p.append(f"{k}: se esperaba sí o no")
-        elif t == "str" and not isinstance(v, str):
-            p.append(f"{k}: se esperaba texto")
-        elif t == "choice" and v not in (spec.get("choices") or ()):
-            p.append(f"{k}: valor no permitido {v!r}")
-    return p
+    """Comprueba `params` contra el esquema de la acción (el común de `actions.params`, el mismo de la IA)."""
+    from actions import params as P
+    return P.check(getattr(action, "params", None) or {}, params)
 
 
 # ------------------------------------------------------------------ validar

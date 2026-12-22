@@ -8,6 +8,10 @@ acción no carga Qt ni la vista.
 Lo usan: los atajos de cada entorno (las teclas salen de aquí, no de listas sueltas), la ayuda de atajos, la
 paleta Ctrl+K del Shell y, más adelante, los perfiles de teclado y las recetas de ACADEMY
 (`docs/academy_arquitectura.md` §4.1). Un id publicado no se cambia: las recetas y los perfiles lo guardan.
+
+Para la IA (`docs/ai_system/19_AI_TOOL_ACTION_ENGINE.md` §3), campos opcionales: `ai` (lista de permitidas, por
+defecto no), `ai_doc`, `result`, `cost`, `external`, `approval` (solo endurece) y `limits`; `params` sigue el esquema
+común de `actions.params`, el mismo de las recetas. `risk_approval`/`approval_level` = el nivel por el riesgo.
 """
 from __future__ import annotations
 
@@ -20,6 +24,8 @@ SHELL = "shell"                       # acciones de la ventana, en cualquier ent
 KINDS = ("command", "tool", "toggle", "panel", "navigate", "nudge", "gesture")
 EFFECTS = ("none", "view", "document", "disk", "destructive")
 UNDO = ("none", "history", "snapshot")
+COSTS = ("local", "provider")         # provider = llama a un modelo externo (el coste lo da el Model Registry)
+APPROVALS = ("", "confirm")           # "" = el que sale del riesgo; "confirm" = endurecerlo (nunca relajar)
 VIA = ("shortcut", "menu", "host")    # quién instala la tecla: QShortcut del registro, la acción del menú, o el
 #                                       anfitrión (el Shell) que aún no pasa por `bind`
 _ID = re.compile(r"^[a-z][a-z0-9_]*(\.[a-z0-9_]+)+$")
@@ -41,12 +47,37 @@ class Action:
     palette: bool = True       # sale en Ctrl+K
     grant: str | None = None   # derecho de función además del del entorno («ai.vectorization»…)
     icon: str = ""             # nombre de icons.icon; vacío = el del entorno
-    params: dict = field(default_factory=dict, compare=False, hash=False)   # esquema declarativo (recetas)
+    params: dict = field(default_factory=dict, compare=False, hash=False)   # esquema de actions.params
+    # Para la IA (19_AI_TOOL_ACTION_ENGINE.md §3; todos opcionales: sin ellos la acción es la de siempre)
+    ai: bool = False           # herramienta para la IA: lista de permitidas (D-164); por defecto no
+    ai_doc: str = ""           # una o dos frases para el modelo; sin ella, name + keywords
+    result: dict = field(default_factory=dict, compare=False, hash=False)   # qué devuelve ({clave: descripción})
+    cost: str = "local"        # local / provider
+    external: bool = False     # sale del equipo: compartir, enviar, publicar, llamar a un proveedor con archivos
+    approval: str = ""         # "" o "confirm" (endurece el nivel que sale del riesgo; nunca lo baja)
+    limits: dict = field(default_factory=dict, compare=False, hash=False)   # {max_files, max_mb…}: enteros > 0
 
     @property
     def bindable(self) -> bool:
         """Tiene teclas que se instalan (los gestos y las de solo ayuda no)."""
         return self.kind != "gesture" and bool(self.keys)
+
+    @property
+    def risk_approval(self) -> str:
+        """El nivel que sale del riesgo (tabla §5 del Tool Engine): «execute» o «confirm». Lo que se ve sin
+        cambiar nada no pregunta; un cambio del documento que se deshace con el historial, tampoco; todo lo demás
+        que cambia algo (disco, sin deshacer, destructivo, sale del equipo o llama a un proveedor), sí. El Approval
+        Engine lo combina luego con la política, el modo y lo aprobado en la tarea."""
+        if self.external or self.cost == "provider" or self.effect in ("disk", "destructive"):
+            return "confirm"
+        if self.effect == "document" and self.undo != "history":
+            return "confirm"
+        return "execute"
+
+    @property
+    def approval_level(self) -> str:
+        """El de la acción: el del riesgo, endurecido con `approval`."""
+        return "confirm" if self.approval == "confirm" else self.risk_approval
 
 
 _REGISTRY: dict[str, Action] = {}
@@ -86,6 +117,25 @@ def register(a: Action) -> Action:
         raise ValueError(f"{a.id}: el derecho {a.grant!r} no está en el catálogo (derechos.GRANTS)")
     if not isinstance(a.keys, tuple):
         raise ValueError(f"{a.id}: keys debe ser una tupla")
+    from actions import params as P
+    bad = P.spec_problems(a.params)
+    if bad:
+        raise ValueError(f"{a.id}: params: " + "; ".join(bad))
+    if a.cost not in COSTS:
+        raise ValueError(f"{a.id}: cost={a.cost!r} no es uno de {COSTS}")
+    if a.approval not in APPROVALS:
+        raise ValueError(f"{a.id}: approval={a.approval!r} no es uno de {APPROVALS} (solo se endurece)")
+    if not isinstance(a.ai, bool) or not isinstance(a.external, bool):
+        raise ValueError(f"{a.id}: ai y external son sí o no")
+    if not isinstance(a.ai_doc, str) or len(a.ai_doc) > 400:
+        raise ValueError(f"{a.id}: ai_doc es texto de como mucho 400 caracteres")
+    if not isinstance(a.result, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in a.result.items()):
+        raise ValueError(f"{a.id}: result es {{clave: descripción}}")
+    if not isinstance(a.limits, dict) or not all(isinstance(k, str) and isinstance(v, int) and not isinstance(v, bool)
+                                                  and v > 0 for k, v in a.limits.items()):
+        raise ValueError(f"{a.id}: limits es {{nombre: entero > 0}}")
+    if a.ai and a.kind == "gesture":
+        raise ValueError(f"{a.id}: un gesto del ratón no puede ser herramienta de la IA")
     old = _REGISTRY.get(a.id)
     if old is not None and old != a:
         raise ValueError(f"acción repetida con otra definición: {a.id}")
