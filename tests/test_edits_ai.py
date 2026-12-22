@@ -279,7 +279,10 @@ class RetouchTest(unittest.TestCase):
         px = self.h.ctx.look(self.h.doc)
         k = px.shape[1] / X.W
         red = [px[int(y * k), int(x * k), 0] - px[int(y * k), int(x * k), 1] for x, y, _r in self.marks]
-        self.assertGreaterEqual(sum(v < 0.28 for v in red), 4, red)       # los que encuentra el corrector de siempre
+        self.assertGreaterEqual(sum(v < 0.28 for v in red[:-1]), 7, red)
+        x, y, _r = self.marks[-1]                                          # el lunar se queda
+        was = self.h.ctx.small
+        self.assertLess(float(np.abs(px[int(y * k), int(x * k)] - was[int(y * k), int(x * k)]).max()), 0.02)
         self.assertFalse(self.call("retouch.blemishes")["changed"])
 
     def test_face_only_light_and_colour(self):

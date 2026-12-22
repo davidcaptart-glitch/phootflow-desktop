@@ -271,7 +271,8 @@ CALLS = [
     _edit("retouch.face", "Retocar ojos, dientes y ojeras", "Solo luz y color en las caras: dientes, iris, blanco del ojo, "
           "labios, ojeras, tono de la piel y volumen. Ni formas ni colores nuevos.",
           {k: _n(0, v) for k, v in FACE_CAPS.items()}),
-    _edit("retouch.blemishes", "Quitar imperfecciones de la piel", "Granos y rojeces de las caras, con el corrector.", {},
+    _edit("retouch.blemishes", "Quitar imperfecciones de la piel", "Granos y rojeces pequeñas de las caras, con el corrector. "
+          "Los lunares y las manchas grandes se dejan.", {},
           {"found": "cuántas"}),
     _edit("retouch.remove", "Quitar algo de la foto", "Quita un objeto (o una persona entera) por un punto o una caja y rellena "
           "el hueco en este equipo. Nunca una parte de una persona.",
