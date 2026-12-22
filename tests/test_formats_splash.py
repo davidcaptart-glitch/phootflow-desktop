@@ -89,10 +89,10 @@ class HighEfficiencyNef(unittest.TestCase):
         self.calls = []
         real = E._develop_raw
 
-        def develop(path, half, rebuild, src=""):
+        def develop(path, half, rebuild, src="", clip=True):
             if path.lower().endswith(".nef"):
                 raise RuntimeError("LibRawFileUnsupportedError")  # como con TicoRAW
-            return np.full((30, 40, 3), 0.2, np.float32) if path.endswith(".dng") else real(path, half, rebuild)
+            return np.full((30, 40, 3), 0.2, np.float32) if path.endswith(".dng") else real(path, half, rebuild, src, clip)
 
         def convert(exe, src, out_dir, name):
             self.calls.append(src)
