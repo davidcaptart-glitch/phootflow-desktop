@@ -1052,7 +1052,10 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   y se quitan con ×; tabla «Solo lo que cambia» (columnas en negrita, «Igual en todas: …») o «Todo»; doble clic abre la
   prenda con esa combinación—; cada cambio por `view.commit` (Ctrl+Z). Miniaturas de la prenda ya caída con el
   `OffscreenRenderer` de la vista (sin OpenGL, una tarjeta con sus colores). Acción `fashion.window.collections`:
-  `FCU.show(view)` usa `fashion_layout.show_collections(view, on)` si existe (lo pone diseño), si no una ventana.
+  `FCU.show(view)` usa `fashion_layout.show_collections(view, on)`: la página en la zona de trabajo en lugar de la
+  prenda (`fa_work`, `collections_shown`) con su pestaña «Colecciones» en `SessionTabs` (`COLL_TAB`; clic en ella o en
+  la del proyecto por `shell.tab_handlers`, × o salir de Fashion = la prenda) y Ventana › «Colecciones»; sin la
+  distribución, en una ventana.
   Pruebas en `tests/test_fashion_collection_ui.py`.
   Un diseño en varios modelos (`fashion_transfer.py`, sin ventanas; acción `fashion.art.to_garments`): las capas de una
   prenda en otras del proyecto, en la pieza equivalente: delantero/espalda a la misma distancia del escote, mangas a la

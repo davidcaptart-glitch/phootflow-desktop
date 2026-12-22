@@ -475,7 +475,10 @@ def _strip_events(shell) -> None:
 
 
 def _tab_activated(shell, key: str) -> None:
-    if key == "library":
+    fn = (getattr(shell, "tab_handlers", None) or {}).get(key)   # pestañas que pone un módulo (Fashion › Colecciones)
+    if fn is not None:
+        fn()
+    elif key == "library":
         open_library(shell)
     elif key == "settings":
         show_settings(shell)

@@ -132,12 +132,18 @@ def install(v, shell=None) -> None:
     split.hide()
     old_right.hide()
     root.removeWidget(split)
-    root.addWidget(col, 1)
+    # la zona de trabajo: la prenda (0) o Colecciones (show_collections), una sola a la vista
+    v.fa_work = QStackedWidget()
+    v.fa_work.setObjectName("faWork")
+    v.fa_work.addWidget(col)
+    v.fa_garment_col = col
+    root.addWidget(v.fa_work, 1)
     v.fa_split_old = split
 
     _wrap(v)
     v.fa_events = _Keys(v)
     v.installEventFilter(v.fa_events)
+    _install_tabs(v, shell)
     select_group(v, "print")
     QTimer.singleShot(0, lambda: refresh(v))
 
@@ -939,6 +945,83 @@ class _Target(QObject):
         return False
 
 
+COLL_TAB = "fashion.collections"   # la pestaña de Colecciones en `SessionTabs`
+
+
+def collections_shown(v) -> bool:
+    w = getattr(v, "fa_work", None)
+    return w is not None and w.currentWidget() is not getattr(v, "fa_garment_col", None)
+
+
+def show_collections(v, on: bool) -> None:
+    """Colecciones (maqueta aprobada «A, tabla») en la zona de trabajo en lugar de la prenda, con su pestaña junto a
+    la del proyecto. La página es la de `fashion_collection_ui.page(v)` (una sola); `fashion_collection_ui.show`
+    la refresca antes de llamar aquí."""
+    import fashion_collection_ui as FCU
+    w = getattr(v, "fa_work", None)
+    page = FCU.page(v)
+    if w is None:              # la vista sin esta distribución: en una ventana, como antes
+        if on:
+            if page.parent() is None:
+                page.setWindowTitle("Fashion · Colecciones")
+                page.resize(1180, 760)
+            page.show()
+            page.raise_()
+        else:
+            page.hide()
+        return
+    if w.indexOf(page) < 0:
+        w.addWidget(page)
+    w.setCurrentWidget(page if on else v.fa_garment_col)
+    tabs = getattr(getattr(v, "fa_shell", None), "tabs", None)
+    if tabs is None:
+        return
+    if on:
+        tabs.show_screen(COLL_TAB, "Colecciones", I.icon("layers", 16).pixmap(16, 16))
+        t = tabs.tabs.get(COLL_TAB)
+        if t is not None and not getattr(t, "fa_hooked", False):
+            t.close.clicked.connect(lambda: show_collections(v, False))   # × = vuelve a la prenda
+            t.fa_hooked = True
+    else:
+        t = tabs.tabs.get("fashion")
+        tabs.show_module("fashion", t.name.text() if t is not None else "")
+
+
+def _install_tabs(v, shell) -> None:
+    """Clic en la pestaña de Colecciones o en la del proyecto (`shell_wiring` mira `shell.tab_handlers`)."""
+    if shell is None:
+        return
+    hs = getattr(shell, "tab_handlers", None)
+    if hs is None:
+        hs = shell.tab_handlers = {}
+
+    def go(on: bool) -> None:
+        shell.switch("fashion")
+        import fashion_collection_ui as FCU
+        if on:
+            FCU.show(v, True)
+        elif collections_shown(v):
+            show_collections(v, False)
+
+    hs[COLL_TAB] = lambda: go(True)
+    hs["fashion"] = lambda: go(False)
+    v.fa_hide = _Hide(v)
+    v.installEventFilter(v.fa_hide)
+
+
+class _Hide(QObject):
+    """Al salir de Fashion, Colecciones se cierra (su pestaña queda): volver por el carril enseña la prenda."""
+
+    def __init__(self, v):
+        super().__init__(v)
+        self.v = v
+
+    def eventFilter(self, obj, e):
+        if e.type() == QEvent.Hide and obj is self.v and collections_shown(self.v):
+            self.v.fa_work.setCurrentWidget(self.v.fa_garment_col)
+        return False
+
+
 class _Keys(QObject):
     """Tab pliega o abre el panel de la izquierda (si no se está escribiendo)."""
 
@@ -1112,6 +1195,10 @@ def fill_window_menu(v, menu) -> list:
     a = menu.addAction("Patrón a escala", lambda: v.set_view_mode("3d" if v.fa_pat.isVisibleTo(v) else "split"))
     a.setCheckable(True)
     a.setChecked(v.fa_pat.isVisibleTo(v))
+    out.append(a)
+    a = _reg(v, menu, "Colecciones", "fashion.window.collections", "layers")
+    a.setCheckable(True)
+    a.setChecked(collections_shown(v))
     out.append(a)
     out.append(menu.addSeparator())
     for key, name in GROUPS:

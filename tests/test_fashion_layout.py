@@ -170,6 +170,59 @@ class TestFashionLayout(unittest.TestCase):
         self.qa.processEvents()
         self.assertTrue(v.fa_old_menus["projects"].actions())
 
+    def test_collections_in_the_work_area(self):
+        """Colecciones (maqueta «A, tabla») sustituye a la prenda en la zona de trabajo, con su pestaña; el clic en
+        la del proyecto, el × y salir de Fashion vuelven a la prenda."""
+        import fashion_collection_ui as FCU
+        import shell_bars as SB
+        import shell_wiring as SW
+        v = self.v
+
+        class Shell:
+            def __init__(s):
+                s.tabs = SB.SessionTabs()
+                s.switched = []
+
+            def switch(s, key):
+                s.switched.append(key)
+                v.show()
+                return True
+
+        sh = Shell()
+        sh.tabs.show_module("fashion", "Club")
+        old = v.fa_shell
+        v.fa_shell = sh
+        self.FAL._install_tabs(v, sh)
+        try:
+            self.assertFalse(self.FAL.collections_shown(v))
+            w = QMenu()
+            a = next(x for x in self.FAL.fill_window_menu(v, w) if x.data() == "fashion.window.collections")
+            self.assertFalse(a.isChecked())
+            a.trigger()                                   # Ventana › Colecciones (la acción de Graphics)
+            self.qa.processEvents()
+            page = FCU.page(v)
+            self.assertTrue(self.FAL.collections_shown(v))
+            self.assertIs(v.fa_work.currentWidget(), page)
+            self.assertIn(self.FAL.COLL_TAB, sh.tabs.tabs)
+            self.assertEqual(sh.tabs.current, self.FAL.COLL_TAB)
+            SW._tab_activated(sh, "fashion")              # clic en la pestaña del proyecto
+            self.assertFalse(self.FAL.collections_shown(v))
+            self.assertEqual(sh.tabs.current, "fashion")
+            SW._tab_activated(sh, self.FAL.COLL_TAB)      # y otra vez en la de Colecciones
+            self.assertTrue(self.FAL.collections_shown(v))
+            self.assertEqual(sh.switched, ["fashion", "fashion"])
+            sh.tabs.tabs[self.FAL.COLL_TAB].close.click()  # × = la prenda, sin pestaña
+            self.assertFalse(self.FAL.collections_shown(v))
+            self.assertNotIn(self.FAL.COLL_TAB, sh.tabs.tabs)
+            FCU.show(v, True)
+            v.hide()                                      # salir de Fashion: vuelve a la prenda
+            self.assertFalse(self.FAL.collections_shown(v))
+        finally:
+            v.fa_shell = old
+            v.show()
+            self.FAL.show_collections(v, False)
+            self.qa.processEvents()
+
 
 if __name__ == "__main__":
     unittest.main()
