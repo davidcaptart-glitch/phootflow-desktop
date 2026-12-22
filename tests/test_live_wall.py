@@ -241,7 +241,7 @@ class Wall(Base):
         QTest.keyClick(self.w.win, Qt.Key_Escape)
         self.assertTrue(st.black and self.black(self.grab()))
         self.w.b_black.click()
-        self.assertFalse(self.black(self.grab()))
+        self.until(lambda: not self.black(self.grab()))
         self.w.b_freeze.click()
         was, t = self.seen(), st.clock()
         st.clock = lambda: t + 60
@@ -252,6 +252,24 @@ class Wall(Base):
         st.clock = lambda: t + 120
         st.tick()
         self.until(lambda: self.seen() != was)
+
+    def test_back_from_black_the_photo_is_whole_at_once(self):
+        """Aunque Esc llegue cuando la foto empezaba a fundirse, o la foto llegue estando en negro."""
+        self.go(2)
+        st, now = self.w.stage, self.w.stage.clock()
+        st.clock = lambda: now                                                  # reloj parado: el fundido no avanza solo
+        st.prev, st._fade_from = None, now
+        self.assertTrue(self.black(self.grab()))                                # recién empezado, aún no se ve
+        QTest.keyClick(self.w.win, Qt.Key_Escape)
+        self.w.b_black.click()
+        self.assertFalse(self.black(self.grab()))
+        QTest.keyClick(self.w.win, Qt.Key_Escape)
+        st.cur = None
+        self.w.sync()
+        self.until(lambda: st.cur)
+        self.assertTrue(self.black(self.grab()))
+        self.w.b_black.click()
+        self.assertFalse(self.black(self.grab()))
 
     def test_folder_gone_keeps_the_photo_and_says_nothing(self):
         self.go(3)

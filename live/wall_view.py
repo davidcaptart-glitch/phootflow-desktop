@@ -208,7 +208,10 @@ class Stage(QObject):
     def set_black(self, on: bool) -> None:
         self.black = on
         if not on:
-            self.prev, self.due = None, self.clock() + self.opts["every"]
+            now = self.clock()
+            self.prev, self.due = None, now + self.opts["every"]
+            if now >= self.title_until:
+                self._fade_from = now - FADE_S                  # entera ya: si el fundido acababa de empezar, seguiría negro
         self._animate()
         self.repaint.emit()
 
