@@ -77,6 +77,25 @@ editar fotos», «vectorizar una imagen», «preparar para imprimir»… con un 
 D-116 aprobó y es el modo **sin conexión** y **sin clave** de HYBRID y AI MODE en FREE y en PAID. Cuando no entiende,
 lo dice y ofrece Academy (hoy: «No sé qué es eso»).
 
+### 4.1 Elegir módulo: fichas y `module_cards.route` (hecho, 22/12/2026)
+
+Antes de elegir herramientas hay que saber **en qué módulo** se trabaja. Eso ya existe y es la primera pieza del
+orquestador:
+
+- **Fichas de módulo** (`assets/modulos/<id>.json`): fuente única para personas y para el modelo. Los siete
+  entornos, LIBRARY como lugar común y FORMS, SCULPT y RENDER como «próximamente». Textos en
+  `docs/modulos/fichas_modulos.md`, pendientes de aprobar por David.
+- **`route(petición, contexto, derechos)`** devuelve un módulo o un plan de pasos en orden, con confianza, motivo y
+  alternativas. Si duda, hace una sola pregunta. Si la licencia no lo da o es «próximamente», lo dice y ofrece
+  alternativa. Nunca ejecuta nada.
+- **Con LLM, el mismo contrato.** `model_request` manda las fichas, los pares que se confunden y el esquema de la
+  respuesta, sin rutas ni datos del cliente. `from_model` vuelve a comprobar módulos, licencia y «próximamente». Si
+  el modelo falla, siguen las reglas.
+- **Batería** de 228 peticiones en `tests/data/elegir_modulo.json`. Sin IA, acierta el 80,6 % y el 83,3 % en las dos
+  tandas escritas después de afinar, y el 96,9 % en el conjunto. `tools/medir_elegir_modulo.py` (`measure(model=)`)
+  medirá igual cada modelo.
+- La bienvenida C y Ctrl+K ya usan `route`. Lo que se describe arriba como `local.templates` empieza aquí.
+
 ## 5. Bucle con LLM
 
 ```

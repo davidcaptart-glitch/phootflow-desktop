@@ -226,6 +226,21 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   cambia lo que se ve: la mascota existe solo en Híbrido (`AM.shows_assistant`), en IA un indicador pequeño
   (`shows_indicator`). Iconos del asistente en `icons.py` (spark, waves, dots, bulb, paw, done, warn, send). Pruebas en
   `tests/test_ai_mode.py`.
+- `module_cards.py` (sin Qt) — **fichas de módulo** y **elegir módulo**: una sola fuente para personas y para la IA.
+  `assets/modulos/<id>.json` = una ficha por módulo (los 7 entornos, LIBRARY `kind: place` y FORMS, SCULPT y RENDER
+  `state: soon`, nunca ofrecidos como disponibles): frase sin jerga, para qué, cuándo y cuándo no (con el que toca),
+  ejemplos «quiero…», qué entra y sale, con qué sigue, «si vienes de…» y `signals` (palabras con peso; negativas
+  restan). `elegir.json` = los que se confunden (regla + una pregunta corta), pregunta general, orden de trabajo de
+  los planes y lo que PhootFlow no hace. La licencia va aparte (`access` → `workspaces.gate`). `route(petición, ctx,
+  ent, model=)` → `Route` (module/plan/ask/soon/locked/out/none, pasos, confianza, motivo, alternativas, pregunta);
+  sin IA por reglas (plural en un sentido, faltas de oído con `phon`, una falta en palabras largas; nombrar el
+  módulo manda; «y luego/primero…» = plan; el contexto `module` resuelve lo vago); nunca ejecuta. Con un modelo, el
+  mismo contrato: `model_request` (fichas sin señales, sin rutas) → `from_model` (lo vuelve a comprobar). La usan la
+  bienvenida (`shell_welcome._routed`, opción `mod:edits` solo para buscar) y Ctrl+K (`ui.CommandPalette._routed`).
+  Textos para aprobar en `docs/modulos/fichas_modulos.md` (`python tools/fichas_modulos.py`; la prueba exige que
+  coincida). Batería de 228 peticiones en `tests/data/elegir_modulo.json` (`new` = tandas escritas después de
+  afinar), `python tools/medir_elegir_modulo.py --fallos`. Pruebas en `tests/test_module_cards.py` y
+  `tests/test_route_ui.py`.
 - `first_run.py` (sin Qt) + `first_run_ui.py` — **bienvenida de la primera vez en tres pasos** (aprobada por David:
   «Tres pasos»): 1 estilo de la bienvenida (`welcome_style`), 2 modo de la IA (Híbrido recomendado y elegido, D-172 C) y
   mascota (`ai/mascot`), 3 permiso de INSIGHTS (FI-13). Cada paso se salta; saltar el 3 = todo apagado. Una vez
