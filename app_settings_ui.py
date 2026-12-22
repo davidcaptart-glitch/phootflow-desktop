@@ -42,6 +42,8 @@ ICONS = {
     "assistant": '<circle cx="12" cy="15" r="3.5"/><circle cx="6.5" cy="10" r="1.8"/><circle cx="10" cy="6.5" r="1.8"/>'
                  '<circle cx="14" cy="6.5" r="1.8"/><circle cx="17.5" cy="10" r="1.8"/>',
     "perf": '<path d="M12 14l4-4"/><path d="M3.3 19a10 10 0 1 1 17.4 0"/>',
+    "color": '<circle cx="12" cy="12" r="9"/><circle cx="8.5" cy="10" r="1.3"/><circle cx="12" cy="7.5" r="1.3"/>'
+             '<circle cx="15.5" cy="10" r="1.3"/><path d="M12 21a3 3 0 0 1 0-6h2"/>',
     "account": '<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/>',
     "modules": '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/>'
                '<rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
@@ -1429,6 +1431,42 @@ class SettingsScreen(QWidget):
             _link_spin(self.w_workers.s, wk)
         if q is not None:
             _link_spin(self.w_quality.s, q)
+
+    # ---------------------------------------------------------- Color (Studio, S7)
+    def _build_color(self, p: Page) -> None:
+        import color_prefs as CP
+        import softproof as SPF
+        g = p.group("Studio")
+        self.w_ws = select(CP.working_choices(), CP.work_space())
+        self.w_ws.currentIndexChanged.connect(lambda _i: CP.set_work_space(self.w_ws.currentData()))
+        g.add("Espacio de trabajo", "El de las fotos que empiezas a editar; las que ya tenían ajustes conservan el suyo "
+              "(se cambia en Studio con clic derecho en «Prueba»)", self.w_ws, "new", key="work_space")
+        self.w_out = select(CP.output_choices(), CP.out_space())
+        self.w_out.currentIndexChanged.connect(lambda _i: CP.set_out_space(self.w_out.currentData()))
+        g.add("Espacio de color al exportar", "El de los archivos que exporta Studio, con su perfil ICC incrustado. "
+              "Events y la web: sRGB", self.w_out, "new", key="out_space")
+        g = p.group("Prueba de color")
+        pr = CP.proof()
+        items = [("", "Ninguno")] + [(x["path"], f"{x['name']} · {x['space']}") for x in SPF.list_profiles()]
+        self.w_proof = select(items, pr["icc"], width=300)
+        self.w_proof.currentIndexChanged.connect(lambda _i: CP.set_proof({"icc": self.w_proof.currentData()}))
+        g.add("Perfil", "Impresora, papel o imprenta con que Studio simula la foto en pantalla (botón «Prueba»)",
+              self.w_proof, "new", key="proof_icc")
+        self.w_intent = select(CP.INTENTS, pr["intent"])
+        self.w_intent.currentIndexChanged.connect(lambda _i: CP.set_proof({"intent": self.w_intent.currentData()}))
+        g.add("Intención", "Cómo se acercan los colores que el perfil no alcanza", self.w_intent, "new",
+              key="proof_intent")
+
+    def _refresh_color(self) -> None:
+        import color_prefs as CP
+        pr = CP.proof()
+        for w, v in ((self.w_ws, CP.work_space()), (self.w_out, CP.out_space()), (self.w_proof, pr["icc"]),
+                     (self.w_intent, pr["intent"])):
+            i = w.findData(v)
+            if i >= 0 and i != w.currentIndex():
+                w.blockSignals(True)
+                w.setCurrentIndex(i)
+                w.blockSignals(False)
 
     # ---------------------------------------------------------- Cuenta y licencia
     def _build_account(self, p: Page) -> None:

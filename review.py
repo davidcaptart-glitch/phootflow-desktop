@@ -921,8 +921,9 @@ class ReviewDialog(QDialog):
     def _studio_tile(self, ph, ss, box):
         import studio_engine as SE
         full = getattr(self, "_studio_full", None)
-        if full is None or full[0] != ph.path:
-            full = self._studio_full = (ph.path, E.load_linear(ph.path, half=False, rebuild_highlights=True))
+        if full is None or full[0] != (ph.path, SE.is_wide(ss)):
+            lin = SE.load_for(ph.path, ss, half=False, rebuild_highlights=True)  # sin recortar si su espacio es amplio
+            full = self._studio_full = ((ph.path, SE.is_wide(ss)), lin)
         return SE.zone(full[1], SE.WB.ensure(SE.LN.ensure(dict(ss), ph.path), ph.path), box, ph.path)
 
     def _studio_s(self, ph):

@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComb
                                QSlider, QSpinBox, QStyle, QStyledItemDelegate, QTabWidget, QToolButton, QVBoxLayout,
                                QWidget)
 
+import color_prefs as CP
 import engine as E
 import luts as L
 import ratings as RT
@@ -2242,11 +2243,12 @@ class StudioView(QWidget):
         self.title.setText(it.name)
         self._load_controls()
         self._show_exif(it)
-        if it.path in self._proxy:
+        wide = SE.is_wide(it.settings)
+        if it.path in self._proxy and (not wide or self._proxy[it.path][2] is not None):
             self.request(draft=False)
         else:
             self.canvas.set(msg="Cargando…")
-            threading.Thread(target=self._load_proxy, args=(it.path,), daemon=True).start()
+            threading.Thread(target=self._load_proxy, args=(it.path, wide), daemon=True).start()
 
     def _show_exif(self, it: Item):
         ph = E.Photo(path=it.path)
@@ -2282,7 +2284,9 @@ class StudioView(QWidget):
 
     def _initial_settings(self, it: Item) -> dict:
         ph = self.events_lookup(it.path)
-        return SE.auto_settings(ph) if ph is not None and ph.thumb else SE.new_settings()
+        s = SE.auto_settings(ph) if ph is not None and ph.thumb else SE.new_settings()
+        s["ws"] = CP.work_space()  # espacio de trabajo de Ajustes › Color (S7); las ya editadas guardan el suyo
+        return s
 
     def _dev(self, path: str, full: np.ndarray | None = None) -> dict:
         """Cómo revelar esta foto: lado largo del original y si ya viene revelada (JPEG…). Con `full` (la foto a
@@ -2292,20 +2296,42 @@ class StudioView(QWidget):
             kw["ppl"] = kw["native"] = max(full.shape[:2])
         return kw
 
-    def _load_proxy(self, path):
+    def _load_proxy(self, path, wide: bool = False):
+        """Proxy de la foto como siempre (sRGB recortado, `E.load_linear`) y, si `wide`, también el que no recorta
+        (S7: solo para las fotos con un espacio de trabajo amplio; se carga al elegirlas o al cambiar a uno)."""
         try:
-            lin = E.load_linear(path, half=True)
-            f = FULL_PX / max(lin.shape[:2])
-            if f < 1:
-                lin = cv2.resize(lin, None, fx=f, fy=f, interpolation=cv2.INTER_AREA)
-            self._native[path] = SE.native_long(path, max(lin.shape[:2]))
-            before = SE.render(lin, SE.new_settings(), crop=False, **self._dev(path))
-            self._proxy[path] = (lin.astype(np.float32), before)
-            while len(self._proxy) > 6:
-                self._proxy.popitem(last=False)
+            if path not in self._proxy:
+                lin = E.load_linear(path, half=True)
+                f = FULL_PX / max(lin.shape[:2])
+                if f < 1:
+                    lin = cv2.resize(lin, None, fx=f, fy=f, interpolation=cv2.INTER_AREA)
+                self._native[path] = SE.native_long(path, max(lin.shape[:2]))
+                before = SE.render(lin, SE.new_settings(), crop=False, **self._dev(path))
+                self._proxy[path] = (lin.astype(np.float32), before, None)
+                while len(self._proxy) > 6:
+                    self._proxy.popitem(last=False)
+            if wide:
+                self._wide_proxy(path)
             self.proxy_ready.emit(path)
         except Exception as e:
             self.proxy_ready.emit("ERROR:" + f"{type(e).__name__}: {e}")
+
+    def _wide_proxy(self, path: str) -> np.ndarray:
+        """El proxy sin recortar (`clip=False`), al tamaño del de siempre; se guarda junto a él."""
+        lin, before, wide = self._proxy[path]
+        if wide is None:
+            wide = E.load_linear(path, half=True, clip=False)
+            f = FULL_PX / max(wide.shape[:2])
+            if f < 1:  # igual que el de siempre (y que la exportación reducida)
+                wide = cv2.resize(wide, None, fx=f, fy=f, interpolation=cv2.INTER_AREA)
+            wide = wide.astype(np.float32)
+            if path in self._proxy:
+                self._proxy[path] = (lin, before, wide)
+        return wide
+
+    def _proxy_lin(self, path: str, s: dict | None = None) -> np.ndarray:
+        """El proxy para revelar con `s`: sin recortar si su espacio de trabajo es amplio (S7)."""
+        return self._wide_proxy(path) if SE.is_wide(s) else self._proxy[path][0]
 
     def _on_proxy(self, path):
         if path.startswith("ERROR:"):
@@ -2345,7 +2371,7 @@ class StudioView(QWidget):
             cropped = show is None and not (len(job) > 6 and job[6])
             if path not in self._proxy:
                 continue
-            lin = self._proxy[path][0]
+            lin = self._proxy_lin(path, s)
             if draft:
                 f = DRAFT_PX / max(lin.shape[:2])
                 lin = cv2.resize(lin, None, fx=f, fy=f, interpolation=cv2.INTER_AREA) if f < 1 else lin
@@ -2383,9 +2409,9 @@ class StudioView(QWidget):
         it = self.cur
         if not it:
             return None
-        if self._full is None or self._full[0] != it.path:
-            self._full = (it.path, E.load_linear(it.path, half=False, rebuild_highlights=True))
         s = copy.deepcopy(it.settings)
+        if self._full is None or self._full[0] != it.path or self._full[2] != SE.is_wide(s):
+            self._full = (it.path, SE.load_for(it.path, s, half=False, rebuild_highlights=True), SE.is_wide(s))
         lin = self._lens_full(it.path, self._full[1], s)  # la lente se corrige en la foto entera (S4)
         c = (self._view_crop or [0.0, 0.0, 1.0, 1.0])
         box_rot = (c[0] + box[0] * (c[2] - c[0]), c[1] + box[1] * (c[3] - c[1]),
@@ -2413,17 +2439,10 @@ class StudioView(QWidget):
         hb.addWidget(self.b_proof)
 
     def _proof_prefs(self) -> dict:
-        from PySide6.QtCore import QSettings
-        q = QSettings("PhootFlow", "PhootFlow")
-        return {"icc": q.value("studio/proof_icc", "", str), "intent": q.value("studio/proof_intent", "relative", str),
-                "bpc": q.value("studio/proof_bpc", True, bool), "paper": q.value("studio/proof_paper", False, bool),
-                "gamut": q.value("studio/proof_gamut", False, bool)}
+        return CP.proof()
 
     def _save_proof_prefs(self, p: dict):
-        from PySide6.QtCore import QSettings
-        q = QSettings("PhootFlow", "PhootFlow")
-        for k in ("icc", "intent", "bpc", "paper", "gamut"):
-            q.setValue("studio/proof_" + k, p[k])
+        CP.set_proof(p)
 
     def _proof_clicked(self, on: bool):
         """Clic: enciende o apaga la prueba con el último perfil; sin perfil elegido, abre el menú para elegirlo."""
@@ -2465,7 +2484,32 @@ class StudioView(QWidget):
         if self._proof:
             m.addSeparator()
             m.addAction(SL.tr("Quitar la prueba"), lambda: self.set_proof(None))
+        if self.cur and self.cur.settings:
+            m.addSeparator()
+            ws = SE.CS.valid(self.cur.settings.get("ws"))
+            sub = m.addMenu(SL.tr("Espacio de trabajo de esta foto") + f": {SE.CS.name(ws)}")
+            for k, name in CP.working_choices():
+                a = sub.addAction(SL.tr(name))
+                a.setCheckable(True)
+                a.setChecked(k == ws)
+                a.triggered.connect(lambda _=False, k=k: self.set_work_space(k))
+        m.addAction(SL.tr("Color en Ajustes ›"), lambda: SL.open_settings("color", "work_space"))
         m.exec(self.b_proof.mapToGlobal(self.b_proof.rect().bottomLeft()))
+
+    def set_work_space(self, e: str):
+        """Espacio de trabajo de la foto actual (S7), con deshacer. Con uno amplio, lo que la cámara ve fuera de
+        sRGB llega hasta el espacio de salida."""
+        it = self.cur
+        e = SE.CS.valid(e)
+        if not it or not it.settings or SE.CS.valid(it.settings.get("ws")) == e:
+            return
+        self._push_history("Espacio de trabajo")
+        it.settings["ws"] = e
+        self._save_cur()
+        if SE.is_wide(it.settings) and it.path in self._proxy and self._proxy[it.path][2] is None:
+            threading.Thread(target=self._load_proxy, args=(it.path, True), daemon=True).start()
+        else:
+            self.request(draft=False)
 
     def _proof_set(self, **kw):
         p = dict(self._proof_prefs(), **kw)
@@ -2908,7 +2952,7 @@ class StudioView(QWidget):
         it = self.cur
         if not it or it.path not in self._proxy:
             return
-        lin = self._proxy[it.path][0]
+        lin = self._proxy_lin(it.path, it.settings)
         f = 720 / max(lin.shape[:2])
         small = cv2.resize(lin, None, fx=f, fy=f, interpolation=cv2.INTER_AREA) if f < 1 else lin
         s = dict(copy.deepcopy(it.settings), splash=False, bw=False, nr_luma=0)
@@ -3475,9 +3519,9 @@ class StudioView(QWidget):
                 return
             try:
                 if path in self._proxy:
-                    lin = self._proxy[path][0]
+                    lin = self._proxy_lin(path, s)
                 else:
-                    lin = E.load_linear(path, half=True)
+                    lin = SE.load_for(path, s, half=True)
                 f = SURVEY_PX / max(lin.shape[:2])
                 if f < 1:
                     lin = cv2.resize(lin, None, fx=f, fy=f, interpolation=cv2.INTER_AREA)
@@ -3697,10 +3741,23 @@ class StudioView(QWidget):
         q.setRange(70, 100)
         q.setValue(95)
         v.addWidget(size)
+        import settings_link as SL
+        space = CP.out_space()
+        fmt = QComboBox()
+        fmt.addItems([SL.tr("JPG"), SL.tr("TIFF de 16 bits (sin pérdida)")])
+        if space in ("prophoto", "adobe"):  # tan amplios, en 8 bits salen escalones: mejor 16
+            fmt.setCurrentIndex(1)
+        v.addWidget(fmt)
         row = QHBoxLayout()
         row.addWidget(QLabel("Calidad JPG"))
         row.addWidget(q)
         v.addLayout(row)
+        fmt.currentIndexChanged.connect(lambda i: q.setEnabled(i == 0))
+        q.setEnabled(fmt.currentIndex() == 0)
+        v.addWidget(QLabel(SL.tr("Espacio de color") + f": {SE.CS.name(space)}"))
+        lk = SL.link(SL.tr("Cambiar en Ajustes ›"), "color", "out_space")
+        lk.clicked.connect(dlg.reject)
+        v.addWidget(lk)
         go = _btn("Exportar", "primary")
         go.clicked.connect(dlg.accept)
         v.addWidget(go)
@@ -3714,18 +3771,19 @@ class StudioView(QWidget):
             FX.configure(os.path.join(self.cfg_dir, "modelos"))
         out = os.path.join(self.folder, "Studio")
         quality = q.value()
+        ext = ".tif" if fmt.currentIndex() == 1 else ".jpg"
         import export_visible as EXV
 
         def job():
             for i, it in enumerate(targets):
                 self.export_progress.emit(i, len(targets), f"Exportando {it.name}…")
                 try:
-                    dst = os.path.join(out, it.name + (".x2.jpg" if upscale > 1 else ".jpg"))
+                    dst = os.path.join(out, it.name + (".x2" if upscale > 1 else "") + ext)
                     SE.export(it.path, it.settings, dst,
                               quality, long_side, upscale,
                               (lambda k, n, i=i, it=it: self.export_progress.emit(
                                   i, len(targets), f"Ampliando {it.name}… {k * 100 // max(n, 1)} %")) if upscale > 1
-                              else None)
+                              else None, out_space=space)
                     EXV.note_exports([dst], it.path, "studio")
                 except Exception as e:
                     self.export_progress.emit(i, len(targets), f"Error en {it.name}: {e}")
@@ -3740,7 +3798,7 @@ class StudioView(QWidget):
         self._save_cur()
         QApplication.setOverrideCursor(Qt.WaitCursor)
         try:
-            lin = E.load_linear(it.path, half=True)
+            lin = SE.load_for(it.path, it.settings, half=True)
             img = SE.render(lin, it.settings or SE.new_settings(), seed=hash(os.path.basename(it.path)) & 0xFFFF,
                             key=it.path + "#vector", **self._dev(it.path))
             return np.ascontiguousarray((np.clip(img, 0, 1) * 255 + 0.5).astype(np.uint8))

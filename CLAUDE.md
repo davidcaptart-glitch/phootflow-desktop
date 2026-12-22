@@ -469,7 +469,18 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   `%APPDATA%\PhootFlow\perfiles_icc` («Añadir un perfil ICC…», `usable` descarta los solo de entrada); LittleCMS con
   `buildProofTransform`. Fuera de gama = el croma que se pierde al ir y volver (ΔC > `GAMUT_DE`), no la diferencia
   total (los perfiles antiguos desplazan también los grises). Solo la vista, el antes y el zoom (`_proofed`); nada se
-  guarda ni se exporta así. El revelado sigue en sRGB: `dcp.apply` recorta al cargar. `SE.zone` = la zona ampliada de
+  guarda ni se exporta así. Espacio de trabajo amplio (S7 B, `color_spaces.py` sin Qt, `tests/test_studio_wide.py`):
+  cada foto guarda `ws` (sRGB · Display P3 · Adobe RGB · Rec.2020 · ProPhoto; fuera de los presets; las nuevas toman
+  `color_prefs.work_space()`). Con uno amplio Studio carga sin recortar (`SE.load_for` → `engine.load_linear(clip=False)`
+  → `dcp.apply(clip=False)`: recorta en ProPhoto, no en sRGB; **solo Studio lo pide**, Events y el resto cargan igual
+  que siempre), balance, calibración y tono van en ese espacio (`_tone_wide`, luma del espacio) y `color_stage` pasa
+  por OkLab sin recortar y lleva al espacio de salida con `CS.gamut_map`; lo de después (curvas, detalle, LUT,
+  efectos) trabaja con los valores ya codificados. La vista siempre sale en sRGB. Exportar en el espacio de salida
+  (`studio/out_space`: sRGB, P3, Adobe RGB, ProPhoto) en JPG o TIFF de 16 bits con el ICC incrustado (`CS.icc`,
+  matriz + TRC v2; `CS.write_tiff16`). Sin `ws` (Edits, Graphics, Events) `SE.render` da lo mismo que antes. Ajustes ›
+  «Color» (`app_settings_ui._build_color`): espacio de trabajo, de salida y prueba de color (`color_prefs`, QSettings
+  `studio/*`); «Cambiar en Ajustes ›» en el menú de «Prueba» y al exportar. `python tools/medir_studio.py --memoria`:
+  24 MP, ProPhoto ≈ +11 % de tiempo, misma memoria. `SE.zone` = la zona ampliada de
   una foto de Studio con su lente y geometría (el zoom de Studio y, desde S3, el de la revisión de Events:
   `ReviewDialog._tile` → `_studio_tile` con las fotos de Studio; las demás siguen con `tile_fn`,
   `tests/test_review_studio_zoom.py`).

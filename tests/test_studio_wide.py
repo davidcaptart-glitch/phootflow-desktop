@@ -191,5 +191,170 @@ class Amplio(unittest.TestCase):
         self.assertIn("ws", SE.PRESET_KEYS_EXCLUDED)
 
 
+class Ventana(unittest.TestCase):
+    def setUp(self):
+        import tests._qt_env  # noqa: F401
+        from PySide6.QtCore import QSettings
+
+        import color_prefs as CP
+        tests_env = sys.modules["tests._qt_env"]
+        self.app = tests_env.app()
+        self.tmp = tempfile.mkdtemp()
+        self.q = QSettings(os.path.join(self.tmp, "p.ini"), QSettings.IniFormat)
+        self.patch = mock.patch.object(CP, "_q", lambda: self.q)
+        self.patch.start()
+
+    def tearDown(self):
+        self.patch.stop()
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_preferencias(self):
+        import color_prefs as CP
+        self.assertEqual(CP.work_space(), "srgb")
+        self.assertEqual(CP.out_space(), "srgb")
+        CP.set_work_space("prophoto")
+        CP.set_out_space("rec2020")  # no vale para la salida
+        self.assertEqual(CP.work_space(), "prophoto")
+        self.assertEqual(CP.out_space(), "srgb")
+        CP.set_out_space("adobe")
+        self.assertEqual(CP.out_space(), "adobe")
+
+    def test_ajustes(self):
+        import app_settings_ui as ASU
+        import color_prefs as CP
+        scr = ASU.SettingsScreen(self.tmp)
+        scr.show_section("color")
+        self.assertEqual(scr.current, "color")
+        i = scr.w_ws.findData("p3")
+        scr.w_ws.setCurrentIndex(i)
+        self.assertEqual(CP.work_space(), "p3")
+        scr.w_out.setCurrentIndex(scr.w_out.findData("prophoto"))
+        self.assertEqual(CP.out_space(), "prophoto")
+        self.assertTrue(scr.highlight("out_space"))
+        CP.set_work_space("adobe")
+        scr._refresh_color()
+        self.assertEqual(scr.w_ws.currentData(), "adobe")
+        scr.deleteLater()
+
+    def test_studio(self):
+        import time
+
+        import cv2
+
+        import color_prefs as CP
+        import studio
+        CP.set_work_space("prophoto")
+        photos = os.path.join(self.tmp, "fotos")
+        os.makedirs(photos)
+        cv2.imwrite(os.path.join(photos, "a.png"), np.full((60, 90, 3), 120, np.uint8))
+        v = studio.StudioView(os.path.join(self.tmp, "cfg"))
+        v.open_folder(photos)
+        got = []
+        v.rendered.connect(lambda n, im, info, draft: got.append(im))
+        t0 = time.time()
+        while not [g for g in got if g is not None] and time.time() - t0 < 20:
+            self.app.processEvents()
+            time.sleep(0.02)
+        self.assertTrue([g for g in got if g is not None])
+        it = v.cur
+        self.assertEqual(it.settings["ws"], "prophoto")            # foto nueva: el de Ajustes
+        lin, _before, wide = v._proxy[it.path]
+        self.assertIs(v._proxy_lin(it.path, it.settings), wide)
+        self.assertIs(v._proxy_lin(it.path, SE.new_settings()), lin)
+        v.set_work_space("srgb")
+        self.assertEqual(it.settings["ws"], "srgb")
+        v.undo()
+        self.assertEqual(v.cur.settings["ws"], "prophoto")
+        v.close()
+
+
+class Proxy(unittest.TestCase):
+    """La vista de Studio parte del mismo lineal que la exportación; en sRGB, del de siempre (HEAD)."""
+
+    def setUp(self):
+        import tests._qt_env  # noqa: F401
+        self.app = sys.modules["tests._qt_env"].app()
+        self.tmp = tempfile.mkdtemp()
+        self.pr = Events._profile(self)
+        self.neutral = np.array([0.55, 1.0, 0.7])
+        rng = np.random.default_rng(7)
+        cam = (rng.random((300, 450, 3)) * 0.9).astype(np.float32)
+        cam[:60] = [0.02, 1.6, 0.05]      # verde saturado fuera de sRGB, con ProPhoto > 1
+        cam[60:120] = [2.0, 1.8, 1.9]     # luz quemada: ProPhoto > 1 en los tres
+        cam[120:150, :, 0] = 0.0          # sin rojo: canal negativo en sRGB
+        self.cam = cam
+        self.path = os.path.join(self.tmp, "a.png")
+        open(self.path, "wb").close()
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def _fake_load(self, path, half, rebuild_highlights=False, clip=True):
+        """`engine.load_linear` de un RAW con perfil DCP: los datos de cámara sintéticos por `dcp.apply`."""
+        return dcp.apply(self.cam, self.pr, self.neutral, clip=clip)
+
+    def _view(self):
+        import studio
+        v = studio.StudioView.__new__(studio.StudioView)
+        from collections import OrderedDict
+        v._proxy, v._native = OrderedDict(), {}
+        v.proxy_ready = mock.Mock()
+        return v, studio
+
+    def test_proxy_srgb_igual_que_antes(self):
+        import cv2
+
+        import engine as E
+        v, studio = self._view()
+        with mock.patch.object(E, "load_linear", self._fake_load), mock.patch.object(studio, "FULL_PX", 200):
+            studio.StudioView._load_proxy(v, self.path)
+            lin, before, wide = v._proxy[self.path]
+            self.assertIsNone(wide)                                 # el amplio solo si hace falta
+            # HEAD: E.load_linear(half=True) (= el dcp.apply de antes) -> reducir -> float32
+            ref = _old_apply(self.cam, self.pr, self.neutral)
+            f = 200 / max(ref.shape[:2])
+            ref = cv2.resize(ref, None, fx=f, fy=f, interpolation=cv2.INTER_AREA).astype(np.float32)
+            self.assertTrue(np.array_equal(lin, ref))
+            ref_before = SE.render(ref, SE.new_settings(), crop=False, **v._dev(self.path))
+            self.assertTrue(np.array_equal(before, ref_before))
+            self.assertIs(v._proxy_lin(self.path, SE.new_settings()), lin)
+            # al pasar a ProPhoto se carga el amplio y el de siempre no cambia
+            w = v._proxy_lin(self.path, SE.new_settings(ws="prophoto"))
+            self.assertLess(float(w.min()), -0.01)
+            self.assertIs(v._proxy[self.path][0], lin)
+            self.assertIs(v._proxy[self.path][2], w)
+
+    def test_vista_y_exportacion_mismo_lineal(self):
+        import cv2
+
+        import engine as E
+        v, studio = self._view()
+        with mock.patch.object(E, "load_linear", self._fake_load), mock.patch.object(studio, "FULL_PX", 200):
+            studio.StudioView._load_proxy(v, self.path, wide=True)
+            for ws in ("srgb", "prophoto"):
+                s = SE.new_settings(ws=ws)
+                exp = SE.load_for(self.path, s, half=True)          # lo que carga la exportación
+                f = 200 / max(exp.shape[:2])
+                exp = cv2.resize(exp, None, fx=f, fy=f, interpolation=cv2.INTER_AREA).astype(np.float32)
+                self.assertTrue(np.array_equal(v._proxy_lin(self.path, s), exp), ws)
+
+    def test_revision_de_events_carga_con_load_for(self):
+        import types
+
+        import review
+        calls = []
+
+        def spy(path, s, half, rebuild_highlights=False):
+            calls.append((path, SE.is_wide(s), half))
+            return np.zeros((20, 30, 3), np.float32)
+
+        f = types.SimpleNamespace()
+        ph = types.SimpleNamespace(path=self.path)
+        with mock.patch.object(SE, "load_for", spy), mock.patch.object(SE, "zone", lambda lin, s, box, path: lin):
+            for ws in ("srgb", "prophoto", "prophoto"):
+                review.ReviewDialog._studio_tile(f, ph, SE.new_settings(ws=ws), (0, 0, 1, 1))
+        self.assertEqual(calls, [(self.path, False, False), (self.path, True, False)])  # el segundo, de caché
+
+
 if __name__ == "__main__":
     unittest.main()

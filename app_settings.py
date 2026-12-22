@@ -29,6 +29,7 @@ SECTIONS = (
     ("ai", "IA y modelos", "Modelos descargados y espacio"),
     ("assistant", "Asistente", "Mascota, sugerencias, tono y animación"),
     ("perf", "Rendimiento", "Fotos a la vez y calidad"),
+    ("color", "Color", "Espacio de trabajo, de salida y prueba de color"),
     ("account", "Cuenta y licencia", "Tu licencia y este equipo"),
     ("modules", "Módulos y espacios", "Espacios fijados, perfiles y reglas"),
     ("keys", "Atajos de teclado", "Ver y buscar teclas"),
@@ -46,6 +47,7 @@ SUBTITLES = {
     "ai": "Todo se ejecuta en este equipo; los modelos se descargan solo cuando hacen falta",
     "assistant": "Tu compañero del modo Híbrido: cuándo aparece y cómo te habla",
     "perf": "Más rápido o más ligero",
+    "color": "Cómo trata STUDIO el color, de la cámara al archivo",
     "account": "Tu licencia en este equipo",
     "modules": "Espacios fijados, perfiles de trabajo y reglas de carpetas",
     "keys": "Las teclas de cada módulo, del registro común de acciones",
@@ -80,6 +82,11 @@ HELP = {
     "perf": ("Rendimiento", "Cada foto a la vez usa ≈1,5 GB de memoria al exportar. Si el equipo va justo, baja el "
              "número.",
              [("events", "Calidad de los otros tamaños y formatos")]),
+    "color": ("Color", "Un espacio de trabajo amplio conserva los colores que la cámara ve fuera de sRGB (los de un RAW "
+              "con perfil de cámara) hasta el final; la pantalla los enseña como puede. Para que lleguen al archivo, "
+              "exporta también en un espacio amplio. ProPhoto y Adobe RGB, mejor en TIFF de 16 bits.",
+              [("studio", "Espacio de trabajo de una foto: clic derecho en «Prueba»"),
+               ("studio", "Formato al exportar: JPG o TIFF de 16 bits")]),
     "account": ("Cuenta", "La licencia funciona 7 días sin conexión y se comprueba sola cada 6 horas.", []),
     "modules": ("Módulos y espacios", "Los espacios que fijas salen primero en el selector de arriba. Un perfil o una "
                 "regla nunca abre lo que tu licencia no incluye.",
