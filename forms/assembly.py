@@ -40,6 +40,7 @@ from . import store as ST
 
 KIND, PIECES = "assembly", "piezas"
 MAX_COPIES = 2000
+TOUCH = 0.01                                                    # mm³: con menos que esto en común, se tocan, no chocan
 JOINTS = {"fixed": "Fija", "faces": "Cara con cara", "axes": "Eje con eje", "angle": "Ángulo"}
 VALUE = {"faces": "distance", "angle": "angle"}                # dónde va la medida de cada una
 STATES = {"ok": "", "changed": "ha cambiado desde que la pusiste", "missing": "no está donde estaba", "damaged": "no se puede leer"}
@@ -388,6 +389,10 @@ def _num(v: float) -> str:
     return f"{v:.3g}".replace(".", ",") if v < 100 else f"{v:.0f}"
 
 
+def _volume(v: float) -> str:
+    return _num(v / 1000) + " cm³" if v >= 1000 else _num(v) + " mm³"
+
+
 def _say_clash(c: J.Clash, names: dict) -> str:
     gap = " y ".join(t for t in (f"{_num(c.mm)} mm" if c.mm > 1e-4 else "", f"{_num(c.deg)}°" if c.deg > 1e-4 else "") if t) or "muy poco"
     if not c.with_:
@@ -553,6 +558,51 @@ class Assembly:
         if item(self.doc, "copies", cid).get("fixed"):
             raise ValueError("Está quieta: suéltala para moverla")
         self.change("Mover", lambda d: item(d, "copies", cid).update(m=[float(v) for v in m]))
+
+    # ------------------------------------------------------------------ choques y lista
+    def clashes(self, tol: float = TOUCH, progress=None, cancel=None) -> dict:
+        """{pairs: [{a, b, volume, bbox, accepted, text}], failed: [texto]}: qué piezas se meten una en otra, de más a menos. Las roscas
+        modeladas cuentan sin su hélice."""
+        doc, plans, out = self.doc, {}, {"pairs": [], "failed": []}
+        for p in doc["parts"]:
+            try:
+                plans[p["id"]] = plan(doc, self.folder, p["id"])["steps"]
+            except ValueError as e:
+                out["failed"].append(str(e))
+        r = self.engine.call("clash", {"parts": plans, "copies": doc["copies"], "tol": tol}, 600.0, progress, cancel)
+        names, ok = copy_names(doc), {frozenset(x["of"]): x["volume"] for x in doc["accepted"]}
+        out["failed"] += [f"«{names[x['a']]}» y «{names[x['b']]}»: no se han podido comparar" for x in r["failed"]]
+        for x in sorted(r["pairs"], key=lambda x: -x["volume"]):
+            v = ok.get(frozenset((x["a"], x["b"])))
+            x["accepted"] = v is not None and x["volume"] <= v * 1.01 + tol             # si después se meten más, vuelve a avisar
+            x["text"] = f"«{names[x['a']]}» y «{names[x['b']]}» se meten una en otra: {_volume(x['volume'])} en común"
+            out["pairs"].append(x)
+        return out
+
+    def accept(self, pair: dict, on: bool = True) -> None:
+        """Este choque es a propósito (un tornillo en su rosca); con `on` falso, vuelve a avisar."""
+        of = sorted((pair["a"], pair["b"]))
+
+        def go(d):
+            d["accepted"] = [x for x in d["accepted"] if sorted(x["of"]) != of] + ([{"of": of, "volume": pair["volume"]}] if on else [])
+        self.change("Aceptar el choque" if on else "Volver a avisar", go)
+
+    def materials(self) -> list[dict]:
+        """La lista de materiales, una fila por pieza: {part, name, count, size: [x, y, z] en mm, volume en mm³ de una, material, color, origin}.
+        Las medidas son las de su caja en los ejes en que se dibujó. Si no se puede medir, `size` es None y `error` dice por qué."""
+        rows = []
+        for p in self.doc["parts"]:
+            ln = p.get("link")
+            row = {"part": p["id"], "name": p["name"], "count": sum(c["part"] == p["id"] for c in self.doc["copies"]), "size": None, "volume": None,
+                   "material": p["material"], "color": p["color"], "error": "",
+                   "origin": "De este ensamblaje" if ln is None else f"FORMS · {ln.get('name', '')}" if ln["kind"] == "form" else os.path.basename(ln["path"])}
+            try:
+                b = self.info(p["id"])["body"]
+                row.update(size=[z - a for a, z in zip(*b["bbox"])], volume=b["volume"])
+            except ValueError as e:
+                row["error"] = str(e)
+            rows.append(row)
+        return rows
 
     def lines(self) -> list[str]:
         """Todo lo que hay que decir de las uniones, en llano: primero lo que falla y después lo que queda libre."""

@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import tempfile
+import time
 import unittest
 
 from forms import assembly as A
@@ -313,6 +314,77 @@ class Uniones(Base):
         s._ends.clear()
         s.join("axes", hole, self.face(self.b, "cylinder"))
         self.assertEqual(s.report.failed, {})
+
+
+class Choques(Base):
+    def test_touching_is_not_clashing(self):
+        s = self.s
+        f = self.form("Cubo", lambda p: box(p, 0, 0, 10, 10, 10))
+        s.add_form(f)
+        b, c = s.add_copy("p1", [1, 0, 0, 10, 0, 1, 0, 0, 0, 0, 1, 0]), s.add_copy("p1", [1, 0, 0, 18, 0, 1, 0, 0, 0, 0, 1, 0])
+        r = s.clashes()
+        self.assertEqual((r["failed"], [(x["a"], x["b"], x["accepted"]) for x in r["pairs"]]), ([], [(b, c, False)]))
+        self.assertAlmostEqual(r["pairs"][0]["volume"], 200, places=6)
+        self.assertEqual(r["pairs"][0]["text"], "«Cubo 2» y «Cubo 3» se meten una en otra: 200 mm³ en común")
+        for x, y in zip(sum(r["pairs"][0]["bbox"], []), (18, 0, 0, 20, 10, 10)):
+            self.assertAlmostEqual(x, y, places=6)
+        s.accept(r["pairs"][0])
+        self.assertTrue(s.clashes()["pairs"][0]["accepted"])
+        s.move(c, [1, 0, 0, 15, 0, 1, 0, 0, 0, 0, 1, 0])                               # ahora se mete más: vuelve a avisar
+        self.assertFalse(s.clashes()["pairs"][0]["accepted"])
+        s.undo()
+        s.accept(r["pairs"][0], False)
+        self.assertEqual(s.doc["accepted"], [])
+        q = 0.5 ** 0.5
+        s.move(c, [q, -q, 0, 20 + 10 * q - 2, q, q, 0, 5 - 10 * q, 0, 0, 1, 0])          # girada 45°: entra una punta de 2 mm, un triángulo de 4 mm²
+        self.assertAlmostEqual(s.clashes()["pairs"][0]["volume"], 40, places=6)
+        s.move(c, [q, -q, 0, 20 + 10 * q, q, q, 0, 5 - 10 * q, 0, 0, 1, 0])              # solo la toca con el filo
+        self.assertEqual(s.clashes()["pairs"], [])
+        s.remove(c)
+        self.assertEqual(s.clashes()["pairs"], [])
+
+    def test_a_piece_with_two_bodies_and_one_inside_another(self):
+        s = self.s
+        s.add_form(self.form("Dos", lambda p: (box(p, 0, 0, 10, 10, 10), box(p, 30, 0, 10, 10, 10))))
+        s.add_form(self.form("Barra", lambda p: box(p, 2, 2, 40, 2, 2, z=2)))
+        r = s.clashes()["pairs"]
+        self.assertEqual(len(r), 1)
+        self.assertAlmostEqual(r[0]["volume"], (8 + 10) * 4, places=6)
+        self.assertEqual([round(v) for v in r[0]["bbox"][1]], [40, 4, 4])
+
+    def test_three_hundred(self):
+        s = self.s
+        s.add_form(self.form("Cubo", lambda p: (box(p, 0, 0, 10, 10, 10), rod(p, "XY", 2, 5, at=(20, 5)))))
+        def many(d):
+            for i in range(299):
+                A.add_copy(d, "p1", [1, 0, 0, (i % 20) * 30.0, 0, 1, 0, (i // 20) * (9.0 if i % 7 == 0 else 10.0), 0, 0, 1, 0])
+        s.change("Muchas", many)
+        t = time.perf_counter()
+        r = s.clashes()
+        took = time.perf_counter() - t
+        self.assertEqual(r["failed"], [])
+        self.assertGreater(len(r["pairs"]), 10)
+        self.assertLess(took, 8, f"{took:.2f} s")
+        print(f"\n300 piezas: {took:.2f} s, {len(r['pairs'])} choques")
+
+    def test_the_list(self):
+        s = self.s
+        a = s.add_form(self.form("Base", lambda p: (box(p, 5, 5, 60, 40, 20), p.update(material="roble"))))
+        path = self.step("Eje", lambda p: rod(p, "XY", 5, 40))
+        for _ in range(4):
+            s.add_file(path)
+        rows = s.materials()
+        self.assertEqual([(r["name"][:4], r["count"], [round(v, 6) for v in r["size"]], r["material"], r["origin"]) for r in rows],
+                         [("Base", 1, [60, 40, 20], "roble", "FORMS · Base"), ("Eje ", 4, [10, 10, 40], "", "Eje.step")])
+        self.assertAlmostEqual(rows[1]["volume"], 3.141592653589793 * 1000, places=5)
+        s.move(s.doc["copies"][1]["id"], [0, -1, 0, 5, 1, 0, 0, 6, 0, 0, 1, 7])
+        self.assertEqual(s.materials(), rows)                                        # colocarla no cambia sus medidas
+        os.remove(os.path.join(s.folder, A.PIECES, s.doc["parts"][0]["link"]["sig"] + ".json"))
+        r = s.materials()[0]
+        self.assertEqual((r["size"], r["count"]), (None, 1))
+        self.assertIn("está dañado", r["error"])
+        self.assertIn("está dañado", s.clashes()["failed"][0])
+        self.assertTrue(a)
 
 
 if __name__ == "__main__":
