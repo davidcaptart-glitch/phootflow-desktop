@@ -309,6 +309,37 @@ class HistoryStore:
                 self._set_branch(db, bid, state="active", touched=self.clock())
         return self.state(b["cursor"]) if b["cursor"] is not None else None
 
+    def main_branch(self, fid: str) -> dict:
+        r = self._one("select * from branch where file = ? and is_main = 1", (fid,))
+        if not r:
+            raise HistoryError("El archivo no tiene rama principal")
+        return dict(r)
+
+    def tagged_branch(self, fid: str, tag: str, name: str = "", from_action: int | None = None) -> str:
+        """La rama de `tag` (p. ej. «copy:2», una copia virtual de Studio): la crea la primera vez desde
+        `from_action` (por defecto, donde está la principal) con `name`, y la recuerda en `meta`. No cambia la rama
+        activa. Si aquella se eliminó, crea otra."""
+        k = f"tag:{fid}:{tag}"
+        row = self._one("select v from meta where k = ?", (k,))
+        if row:
+            try:
+                b = self.branch(row["v"])
+                if b["file"] == fid:
+                    return b["id"]
+            except HistoryError:
+                pass
+        active = self.file(fid)["active"]
+        src = from_action if from_action is not None else self.main_branch(fid)["cursor"]
+        bid = self.new_branch(fid, src, name)
+        with self._tx() as db:
+            db.execute("insert or replace into meta (k, v) values (?, ?)", (k, bid))
+            db.execute("update hfile set active = ? where id = ?", (active, fid))
+        return bid
+
+    def is_tagged(self, bid: str | None) -> bool:
+        """¿Es la rama de una etiqueta (`tagged_branch`)?"""
+        return bool(bid) and self._one("select 1 from meta where k like 'tag:%' and v = ?", (bid,)) is not None
+
     def rename_branch(self, bid: str, name: str, allowed: bool = True) -> None:
         """Poner nombre. Una rama automática pasa a ser una rama con nombre: la verá el equipo desde el siguiente
         check-in (CO-36). `allowed`: en un Workspace, si quien lo pide tiene `ramas.crear` (lo decide quien llama con

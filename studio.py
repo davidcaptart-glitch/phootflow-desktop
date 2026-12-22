@@ -2066,6 +2066,7 @@ class StudioView(QWidget):
         self._fill_film()
         self.apply_filter()
         self.film.setCurrentRow(last + 1)
+        HL.note("studio", "Copia virtual")   # su rama en el historial de la foto, desde donde está ahora
         self.status.setText(f"Copia virtual creada: {new.name}. La foto no se duplica.")
 
     def delete_virtual_copy(self, it=None):

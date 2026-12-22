@@ -87,6 +87,13 @@ class RecipeHistory:
         return f"la foto «{it.name}»" if it is not None else "la foto abierta"
 
     # ---- historial por acciones (history.live)
+    def branch_tag(self):
+        """Una copia virtual es una rama del historial de su foto («Copia n», desde donde estaba la foto al crearla);
+        la foto, su rama de siempre."""
+        it = self.view.cur
+        n = getattr(it, "copy", 0) if it is not None else 0
+        return (f"copy:{n}", f"Copia {n}") if n else None
+
     def hist_before(self):
         """Los ajustes antes del último paso de la pila (el primero que ve el historial), o None."""
         it = self.view.cur

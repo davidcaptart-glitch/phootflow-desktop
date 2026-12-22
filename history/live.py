@@ -69,6 +69,8 @@ def _default_key(env: str, hist, tok) -> tuple[str, str, str]:
         return f"vector:{doc.get('id') or id(doc)}", "", doc.get("name", "")
     if env in ("studio", "edits") and tok and isinstance(tok[0], str):
         copy_n = tok[1] if env == "studio" and len(tok) > 2 else 0
+        if callable(getattr(hist, "branch_tag", None)):
+            copy_n = 0          # las copias virtuales son ramas del historial de la foto (`branch_tag`)
         return f"{env}:{os.path.normcase(os.path.abspath(tok[0]))}#{copy_n or 0}", "", os.path.basename(tok[0])
     ident = "|".join(str(x) for x in tok[:-1])
     return f"{env}:{ident}", "", ""
@@ -92,6 +94,7 @@ class Tracker:
         self._recipe = ""
         self._opened: set = set()
         self._thumb_t = 0.0
+        self._tags: dict = {}       # rama de etiqueta en la que trabaja cada documento (`_branch_for`)
         self._docs: set = set()     # documentos ya vistos al empezar un paso (Vector) o al guardar (Events)
 
     @property
@@ -112,8 +115,9 @@ class Tracker:
         key, path, name = self.key_fn(self.env, h, tok)
         raster = self.raster or (self.env == "vector" and '"type":"raster"' in str(tok[-1]).replace(" ", ""))
         fid = self.store.file_for(key=key, path=path, module=self.env, name=name, raster=raster)
-        if fid not in self._opened:
-            self._opened.add(fid)
+        tag = self._branch_for(fid, h)
+        if (fid, tag) not in self._opened:
+            self._opened.add((fid, tag))
             state = None
             f = getattr(h, "hist_before", None)
             if before and callable(f):
@@ -123,6 +127,39 @@ class Tracker:
                     state = None
             self.store.open(fid, _state(h, tok) if state is None else state, module=self.env)
         return fid, tok
+
+    def _branch_for(self, fid: str, h) -> str:
+        """Con `hist.branch_tag()` → (etiqueta, nombre) o None (Studio: la copia virtual abierta), el documento
+        trabaja en la rama de esa etiqueta (la principal si None). Solo se cambia de rama cuando cambia la
+        etiqueta: elegir otra rama en la tira no se deshace solo. Devuelve la etiqueta ('' = principal)."""
+        f = getattr(h, "branch_tag", None)
+        if not callable(f):
+            return ""
+        try:
+            bt = f()
+        except Exception:  # noqa: BLE001
+            return ""
+        tag = bt[0] if bt else ""
+        if self._tags.get(fid) == tag:
+            return tag
+        if fid not in self._tags and not tag and not self.store.is_tagged(self.store.file(fid)["active"]):
+            self._tags[fid] = tag      # la foto, en la rama que se dejó elegida (no en la de una copia)
+            return tag
+        self._wait()                   # lo pendiente se apunta en la rama donde se hizo
+        bid = self.store.tagged_branch(fid, bt[0], bt[1] if len(bt) > 1 else "") if bt else \
+            self.store.main_branch(fid)["id"]
+        if self.store.file(fid)["active"] != bid:
+            self.store.checkout(fid, bid)
+        self._tags[fid] = tag
+        return tag
+
+    def _wait(self) -> None:
+        for f in list(self._pending):
+            try:
+                f.result()
+            except Exception:  # noqa: BLE001
+                pass
+        self._pending = []
 
     def note(self, label: str = "", action_id: str = "", key: str = "", hint: str = "", merge: bool = False,
              state=None):
@@ -210,12 +247,7 @@ class Tracker:
     def flush(self) -> None:
         """Espera a que lo pendiente quede apuntado (antes de deshacer, rehacer o leer la línea de tiempo) y, en el
         hilo de la ventana, completa la miniatura de la acción actual."""
-        for f in list(self._pending):
-            try:
-                f.result()
-            except Exception:  # noqa: BLE001 — un fallo al apuntar no rompe la vista
-                pass
-        self._pending = []
+        self._wait()
         self.fill_thumb()
 
     def sync(self):

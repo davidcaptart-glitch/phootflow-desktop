@@ -1660,6 +1660,10 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   Ctrl+Z / Ctrl+Y con la pila del módulo vacía (recién abierto o tras saltar por el historial) siguen con el
   historial (`HL.module_undo`, `undo_empty` de `flow_history`; CO-32/35). Pruebas en
   `tests/test_history_graphics.py`, `test_history_flow.py`, `test_history_fashion.py`, `test_history_edits.py`, `test_history_studio.py`, `test_history_vector.py` (vista real) y `test_history_events.py`.
+  Copias virtuales de Studio = ramas del historial de su foto: `studio_actions.RecipeHistory.branch_tag` → («copy:n»,
+  «Copia n»); `Tracker._branch_for` trabaja en esa rama (`store.tagged_branch`, recordada en `meta`, nace donde
+  estaba la foto) y la clave del archivo es la de la foto (`#0`); solo cambia de rama al cambiar de foto o copia
+  (lo elegido en la tira se respeta). Pruebas en `tests/test_history_studio.py`.
   Pruebas en `tests/test_history.py`.
 - `collab/` — **COLLABORATION** (sin Qt; auditoría, arquitectura y fases en `docs/PHOOTFLOW_COLLABORATION_ARCHITECTURE.md`,
   permisos en `PHOOTFLOW_PERMISSION_MODEL.md`, roadmap en `PHOOTFLOW_COLLABORATION_ROADMAP.md`; D-13…D-21). Fase C1

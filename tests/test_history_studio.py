@@ -83,6 +83,44 @@ class Studio(_Base):
         self.assertEqual(it.settings.get("exposure"), 0.5)
         self._idle()
 
+    def test_virtual_copy_is_a_branch(self):
+        """Una copia virtual trabaja en su rama («Copia 1») del historial de la foto, desde donde estaba la foto."""
+        v = self.v
+        photo = v.cur
+        v._set("exposure", 0.5, final=True)
+        self._idle()
+        fid, _ = self.tr().current()
+        main = self.st.active(fid)["id"]
+        at_copy = self.st.active(fid)["cursor"]
+        v.new_virtual_copy()
+        self._idle()
+        cp = v.cur
+        self.assertEqual(cp.copy, 1)
+        v._set("contrast", 30, final=True)
+        self._idle()
+        fid2, _ = self.tr().current()
+        self.assertEqual(fid2, fid)                                   # el mismo historial que la foto
+        b = self.st.active(fid)
+        self.assertEqual(b["name"], "Copia 1")
+        self.assertEqual(b["base"], at_copy)                          # nace donde estaba la foto
+        self.assertTrue(self.labels()[-1].startswith(v.rows["contrast"].lab.text()))
+        v.film.setCurrentRow(next(i for i, x in enumerate(v.items) if x is photo))
+        _pump()
+        self._idle()
+        v._set("exposure", 1.0, final=True)                           # la foto sigue en su rama
+        self._idle()
+        self.assertEqual(self.st.active(fid)["id"], main)
+        self.assertFalse(any(x.startswith(v.rows["contrast"].lab.text()) for x in self.labels()))   # no es de aquí
+        self.reopen()                                                  # otro día, en la copia: su rama
+        v.film.setCurrentRow(next(i for i, x in enumerate(v.items) if x is cp))
+        _pump()
+        self._idle()
+        cp.history, cp.redo = [], []
+        v.undo()                                                       # deshace lo de la copia, no lo de la foto
+        self.assertEqual(cp.settings.get("contrast"), 0)
+        self.assertEqual(cp.settings.get("exposure"), 0.5)
+        self.assertEqual(self.st.active(fid)["name"], "Copia 1")
+
 
 if __name__ == "__main__":
     unittest.main()
