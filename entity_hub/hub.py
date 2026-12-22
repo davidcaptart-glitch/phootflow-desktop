@@ -834,6 +834,26 @@ class Hub:
 
     IMAGE_EXT = (".jpg", ".jpeg", ".png", ".tif", ".tiff", ".webp", ".bmp", ".heic", ".heif", ".avif", ".gif")
 
+    LOGO_TYPES = ("vector.logo", "vector.crest")
+    LOGO_SOURCES = ("brand", "sports")              # la marca (BRAND STUDIO) o el club (SPORTS)
+
+    def is_trusted_logo(self, a: dict) -> bool:
+        """Un logo o escudo en el que no sale nadie: su subtipo lo puso una persona (fijado a mano) o viene de la
+        marca o del club, nunca deducido del nombre o la extensión, y nada de lo que sale es una foto (una silueta
+        vectorizada de la foto de un niño no cuenta)."""
+        if a.get("type") not in self.LOGO_TYPES:
+            return False
+        o = a.get("origin") or {}
+        if not (a.get("type_locked") or (o.get("how") == "given" and
+                                          (o.get("workspace") in self.LOGO_SOURCES
+                                           or o.get("module") in self.LOGO_SOURCES))):
+            return False
+        for r in self.cat.lineage(a["ref"])[1:]:
+            x = self.cat.asset(r.split(":", 1)[1])
+            if x and str(x.get("type", "")).startswith(("photo", "image")):
+                return False
+        return True
+
     def unconfirmed_people(self, a: dict) -> bool:
         """¿Hay alguien sin confirmar quién es? Cuenta como imagen todo lo que es foto o imagen en LIBRARY **o** se
         subiría como imagen (por su extensión: un cartel JPG de Graphics también). Sí si se ven más personas (caras o
@@ -841,6 +861,8 @@ class Hub:
         derivado toma el recuento y los «sale en» de su original (`Catalog.lineage`)."""
         ext = os.path.splitext(a.get("path") or "")[1].lower()
         if not (str(a.get("type", "")).startswith(("photo", "image")) or ext in self.IMAGE_EXT):
+            return False
+        if self.is_trusted_logo(a):                 # un escudo o logo de verdad: nadie sale
             return False
         confirmed = {r["object"] for r in self.cat.depicts_all(a["ref"])}
         seen = None

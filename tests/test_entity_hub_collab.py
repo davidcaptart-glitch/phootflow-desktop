@@ -449,6 +449,29 @@ class PortalReviewFixesTest(PortalBase):
         a = dict(a, type="design.poster")
         self.assertTrue(self.hub.unconfirmed_people(a))
 
+    def test_crests_and_logos_only_when_trusted(self):
+        """Un escudo o logo no espera a confirmar quién sale solo si su subtipo lo puso una persona o viene de la marca
+        o del club, y no sale de una foto."""
+        png = self.f("escudo.png")
+        guessed = self.cat.add_asset(png)                                   # tipo por la extensión: imagen
+        self.cat.set_type(guessed["id"], "vector.crest", source="rule")     # deducido, no fijado
+        self.assertTrue(self.hub.unconfirmed_people(self.cat.asset(guessed["id"])))
+        self.cat.set_type(guessed["id"], "vector.crest")                    # a mano: fijado
+        self.assertFalse(self.hub.unconfirmed_people(self.cat.asset(guessed["id"])))
+        brand = self.cat.add_asset(self.f("logo.png"), type="vector.logo", module="brand", workspace="brand")
+        self.assertFalse(self.hub.unconfirmed_people(self.cat.asset(brand["id"])))
+        given = self.cat.add_asset(self.f("otro_logo.png"), type="vector.logo")   # dado, pero no por marca ni club
+        self.assertTrue(self.hub.unconfirmed_people(self.cat.asset(given["id"])))
+        sil = self.cat.add_asset(self.f("silueta.png"))                     # vectorizada de la foto de un niño
+        self.cat.set_type(sil["id"], "vector.logo")
+        self.cat.relate(sil["ref"], "derived_from", self.cat.asset(self.ids["a.jpg"])["ref"])
+        self.cat.update_asset(self.ids["a.jpg"], meta={"people": 3})       # en la foto salen 3, uno confirmado
+        self.assertFalse(self.hub.is_trusted_logo(self.cat.asset(sil["id"])))
+        self.assertTrue(self.hub.unconfirmed_people(self.cat.asset(sil["id"])))
+        ill = self.cat.add_asset(self.f("ilustra.png"))                     # otro vector.* (no logo ni escudo)
+        self.cat.set_type(ill["id"], "vector.illustration")
+        self.assertTrue(self.hub.unconfirmed_people(self.cat.asset(ill["id"])))
+
     def test_one_failure_does_not_stop_other_removals(self):
         from collab.transport import portal as PT
         self.coach("Luis", "Alevín A", "luis@ejemplo.test")
