@@ -1,0 +1,413 @@
+"""El lienzo de SCULPT: el visor común de 3D más los pinceles.
+
+El botón izquierdo esculpe sobre la figura y, fuera de ella, gira la vista; el derecho y el central, siempre la mueven.
+Mayús = suavizar con cualquier pincel; Ctrl = al revés (hundir, abrir, quitar máscara). A la tarjeta solo van los triángulos
+que cambian: se escriben encima de los suyos, sin tocar `render3d`.
+"""
+from __future__ import annotations
+
+import time
+
+import numpy as np
+from PySide6.QtCore import QEvent, QPointF, Qt, Signal
+from PySide6.QtGui import QColor, QPen
+
+import brand_icons as BI
+import theme as T
+from render3d import gizmo as GZ
+from render3d import scene as SC
+from render3d.viewer import SceneViewer
+from sculpt import brush as B
+from sculpt import live as LV
+
+ACCENT = BI.ACCENT["sculpt"]
+AXIS = QColor("#E5484D")
+VERTEX = 48                                   # bytes por esquina en `render3d.gl.upload`
+MIN_PX, MAX_PX = 6, 400
+
+
+class SculptViewer(SceneViewer):
+    strokeDone = Signal(object)               # el paso del historial
+    said = Signal(str)
+    touchedPart = Signal(str)                 # la parte sobre la que se empieza a pintar
+    sizeWanted = Signal(int)                  # Ctrl+Alt+rueda
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.model = None
+        self.live = LV.Live()
+        self.kind = ""                        # el pincel; «» = solo mirar y elegir
+        self.px, self.strength, self.falloff = 48, 0.35, "soft"
+        self.symmetry: float | None = 0.0
+        self.free = True                      # False = la malla se está rehaciendo
+        self.sculptors: dict[str, B.Sculptor] = {}
+        self._stroke = None                   # {st, s, pid, cam, pane, plane}
+        self._hit: dict | None = None
+        self._at = (0.0, 0.0)
+        self._mods = Qt.NoModifier
+        self._pen = False                     # el lápiz manda: Qt repite cada gesto como ratón
+        self._send: dict[int, list] = {}      # primitiva → trozos por escribir
+        self._raw: dict[int, tuple] = {}      # primitiva → lo que hay en la tarjeta (para rellenar huecos)
+        self._mask_dirty = False
+        self.devices = None
+        self.tint = False                     # enseñar qué parte es la elegida
+        self.timing: dict = {}                # lo último que ha tardado cada cosa (medidas)
+        self.select_by = "node"
+        self.set_option("select", ACCENT)
+        self.set_option("edges", False)
+        self.setAttribute(Qt.WA_TabletTracking, True)
+
+    # ------------------------------------------------------------------ figura
+    def show_model(self, model, refit: bool = False) -> None:
+        self.model = model
+        self._stroke = None
+        self.sculptors = {k: s for k, s in self.sculptors.items() if model._mesh.get(k) is s.m}
+        sc = self.live.scene(model)
+        keep = {id(p) for me in sc["meshes"].values() for p in me["prims"]}
+        self._raw = {k: v for k, v in self._raw.items() if k in keep}
+        self._send = {k: v for k, v in self._send.items() if k in keep}
+        self.set_scene(sc, refit)
+        self._mask_dirty = True
+        self._hit = None
+
+    def _sculptor(self, pid: str) -> B.Sculptor:
+        s = self.sculptors.get(pid)
+        if s is None or s.m is not self.model._mesh.get(pid):
+            s = self.sculptors[pid] = B.Sculptor(self.model, pid)
+        return s
+
+    def hit(self, x: float, y: float) -> dict | None:
+        """Lo que hay debajo: punto, normal y parte. Con los índices del pincel, que siguen a la malla mientras cambia."""
+        got = self.layout3d.ray(x, y, self.width(), self.height()) if self.model and self.free else None
+        best = None
+        for p in self.model.doc["parts"] if got else ():
+            if not p["visible"] or p["id"] in self._hidden or p["id"] not in self.live.kept:
+                continue
+            h = self._sculptor(p["id"]).pick(got[1], got[2])
+            if h and (best is None or h["dist"] < best["dist"]):
+                best = {**h, "part": p["id"], "locked": p["locked"], "pane": got[0]}
+        return best
+
+    def mm(self, h: dict) -> float:
+        """El radio del pincel en mm donde se pinta."""
+        i = h["pane"]
+        return max(self.px / 2 * GZ.mm_per_px(self.layout3d.cams[i], self._rect(i)[3], h["point"]), 1e-3)
+
+    # ------------------------------------------------------------------ esculpir
+    def set_tint(self, on: bool) -> None:
+        """Con el acento, la parte elegida; esculpiendo solo se tiñe lo tapado por la máscara, en oscuro."""
+        self.tint, self._mask_dirty = on, True
+        self.set_option("select", ACCENT if on else T.EDGE_HOVER)
+
+    def set_brush(self, kind: str) -> None:
+        self.kind = kind
+        self.setCursor(Qt.CrossCursor if kind else Qt.ArrowCursor)
+        self.update()
+
+    def _brush(self, h: dict, mods, pressure: float | None = None) -> B.Brush:
+        kind = "smooth" if mods & Qt.ShiftModifier else self.kind
+        return B.Brush(kind, self.mm(h), self.strength * (1.0 if pressure is None else pressure), self.falloff,
+                       bool(mods & Qt.ControlModifier) and kind != "smooth")
+
+    def begin(self, x: float, y: float, mods=Qt.NoModifier, pressure: float | None = None) -> bool:
+        """Empieza un trazo ahí. False si no hay figura debajo (o no se puede)."""
+        h = self.hit(x, y) if self.kind else None
+        if h is None:
+            return False
+        if h["locked"]:
+            self.said.emit("Esa parte está bloqueada: quítale el candado para esculpirla")
+            return True
+        self.set_active(h["pane"])
+        s = self._sculptor(h["part"])
+        b = self._brush(h, mods, pressure)
+        st = s.stroke(b, h["point"], h["normal"], self.symmetry)
+        self._stroke = {"st": st, "s": s, "pid": h["part"], "pane": h["pane"], "at": np.asarray(h["point"], float), "full": b.strength if pressure is None else self.strength}
+        self.touchedPart.emit(h["part"])
+        if b.kind != "grab":
+            self._changed(h["part"], s, st.dirty, b.kind)
+        self._hit = h
+        self.update()
+        return True
+
+    def drag(self, x: float, y: float, pressure: float | None = None) -> None:
+        d = self._stroke
+        if d is None:
+            return
+        t0 = time.perf_counter()
+        st = d["st"]
+        if pressure is not None:
+            st.b.strength = min(1.0, max(0.0, d["full"] * pressure))
+        if st.b.kind == "grab":                       # va con el ratón en el plano de la pantalla
+            i, o, r = self._ray(d["pane"], x, y)
+            n = self.layout3d.cams[i].axes()[2]
+            q = o + r * (((d["at"] - o) @ n) / min(-1e-9, r @ n) if r @ n < 0 else 0)
+            ids = st.move(q)
+            h = {**(self._hit or {}), "point": q}
+        else:
+            h = d["s"].pick(*self._ray(d["pane"], x, y)[1:])
+            if h is None:                             # fuera de la parte: el trazo espera y sigue al volver a entrar
+                d["out"] = True
+                return
+            if d.pop("out", False):
+                st.last, st.normal = np.asarray(h["point"], np.float32), np.asarray(h["normal"], np.float32)
+            h = {**h, "part": d["pid"], "locked": False, "pane": d["pane"]}
+            ids = st.move(h["point"], h["normal"])
+        t1 = time.perf_counter()
+        self._hit = h
+        self._changed(d["pid"], d["s"], ids, st.b.kind)
+        self.timing = {"brush": t1 - t0, "points": len(ids), "pack": time.perf_counter() - t1}
+        self.update()
+
+    def finish(self) -> None:
+        d, self._stroke = self._stroke, None
+        if d is None:
+            return
+        step = d["st"].end()
+        self.live.touched(d["pid"])
+        self.update()
+        if step:
+            self._bounds()
+            self.strokeDone.emit(step)
+
+    def cancel(self) -> bool:
+        """Deja a medias el trazo y lo devuelve como estaba."""
+        d, self._stroke = self._stroke, None
+        if d is None:
+            return False
+        step = d["st"].end()
+        if step:
+            of = d["s"].m["mask"] if step["kind"] == "mask" else d["s"].pos
+            of[step["ids"]] = step["before"]
+            self.apply_step(step, d["s"])
+        return True
+
+    def apply_step(self, step: dict, s=None) -> None:
+        """Un trazo deshecho o rehecho: solo sus puntos vuelven a la tarjeta."""
+        s = s or self._sculptor(step["part"])
+        ids = step["ids"].astype(np.int64)
+        if step["kind"] == "mask":
+            self._changed(step["part"], s, ids, "mask")
+        else:
+            self._changed(step["part"], s, s.moved(ids), "")
+            self._bounds()
+        self.live.touched(step["part"])
+        self.update()
+
+    def _changed(self, pid: str, s, ids: np.ndarray, kind: str) -> None:
+        if kind == "mask":
+            self._mask_dirty = True
+            return
+        for prim, faces, data in self.live.moved(pid, s, ids):
+            self._send.setdefault(id(prim), []).append((prim, faces, data))
+
+    def _bounds(self) -> None:
+        """Las cajas de lo que ha cambiado: de ellas sale el sitio de las sombras."""
+        for it in self.r.prims.values():
+            lo, hi = it["prim"]["pos"].min(axis=0), it["prim"]["pos"].max(axis=0)
+            it["center"] = (lo + hi) / 2
+            it["corners"] = np.array([[x, y, z] for x in (lo[0], hi[0]) for y in (lo[1], hi[1]) for z in (lo[2], hi[2])])
+
+    def _ray(self, pane: int, x: float, y: float):
+        """El rayo del ratón en una vista, aunque se haya salido de ella."""
+        a, b, w, h = self._rect(pane)
+        o, d = self.layout3d.cams[pane].ray(x - a, y - b, w, h)
+        return pane, np.asarray(o, float), np.asarray(d, float)
+
+    # ------------------------------------------------------------------ tarjeta
+    def _sync(self) -> None:
+        self._mask_dirty |= self._sel_dirty
+        super()._sync()
+        if self._send and self.r.ok:
+            t0, sent = time.perf_counter(), 0
+            for k, items in self._send.items():
+                it = self.r.prims.get(k)
+                if it is None or it["prim"] is not items[0][0]:
+                    continue
+                if it["wire"]:                        # el alambre se rehace al pedirlo
+                    from render3d import gl as RG
+                    RG.destroy(it["wire"])
+                    it["wire"] = None
+                raw = self._raw.get(k)
+                if raw is None:
+                    p, t = it["prim"], it["prim"]["tri"].reshape(-1)
+                    from render3d import uv as UV
+                    raw = self._raw[k] = np.concatenate([p["pos"][t], p["nrm"][t], p["uv"][t], UV.tangents(p)[t]],
+                                                        axis=1).astype(np.float32).reshape(-1, 3, 12)
+                faces = []
+                for _p, f, data in items:
+                    raw[f, :, :6] = data
+                    faces.append(f)
+                it["buf"].bind()
+                for a, b in LV.runs(np.unique(np.concatenate(faces)) if len(faces) > 1 else faces[0]):
+                    data = raw[a:b].tobytes()
+                    it["buf"].write(a * 3 * VERTEX, data, len(data))
+                    sent += len(data)
+                it["buf"].release()
+            self._send = {}
+            self.timing["upload"], self.timing["bytes"] = time.perf_counter() - t0, sent
+        if self._mask_dirty and self.r.ok and self.model:
+            self._mask_dirty = False
+            self.r.select(self.nodes if self.tint else (), self.live.masked(self.model))
+
+    def _fresh(self):
+        self._raw, self._send, self._mask_dirty = {}, {}, True
+        return super()._fresh()
+
+    # ------------------------------------------------------------------ ratón y lápiz
+    def mousePressEvent(self, e) -> None:
+        if self._pen or self._stroke:
+            return
+        x, y = e.position().x(), e.position().y()
+        if e.button() == Qt.LeftButton and self.kind and not self._press and not self._over_cube(x, y) \
+                and not self.layout3d.splitter(x, y, self.width(), self.height()):
+            if not self.free:
+                self.said.emit("Espera un momento: la malla se está rehaciendo")
+                return
+            if self.begin(x, y, e.modifiers()):
+                return
+        super().mousePressEvent(e)
+
+    def _over_cube(self, x: float, y: float) -> bool:
+        from render3d import overlay as OV
+        i = self.layout3d.at(x, y, self.width(), self.height())
+        if i is None:
+            return False
+        a, b, w, h = self._rect(i)
+        cam = self.layout3d.cams[i]
+        return bool(self.cube and not cam.ortho and OV.cube_hit(cam, w, h, x - a, y - b))
+
+    def mouseMoveEvent(self, e) -> None:
+        x, y = e.position().x(), e.position().y()
+        self._at, self._mods = (x, y), e.modifiers()
+        if self._pen:
+            return
+        if self._stroke:
+            self.drag(x, y)
+            return
+        super().mouseMoveEvent(e)
+        if not self._press:
+            self._look(x, y)
+
+    def _look(self, x: float, y: float) -> None:
+        old, self._hit = self._hit, self.hit(x, y) if self.kind else None
+        if self.kind:
+            self.setCursor(Qt.BlankCursor if self._hit else Qt.ArrowCursor)
+        if old or self._hit:
+            self.update()
+
+    def mouseReleaseEvent(self, e) -> None:
+        if self._stroke and not self._pen:
+            if e.button() == Qt.LeftButton:
+                self.finish()
+            return
+        super().mouseReleaseEvent(e)
+
+    def tabletEvent(self, e) -> None:
+        """El lápiz: la presión cambia la fuerza y la punta de atrás hunde. Sin pincel, Qt lo convierte en ratón."""
+        from draw import qt_input as QI
+        x, y, t = e.position().x(), e.position().y(), e.type()
+        if t == QEvent.TabletPress and e.button() == Qt.LeftButton and self.kind and self.free and not self._over_cube(x, y):
+            mods = e.modifiers() ^ Qt.ControlModifier if QI.is_eraser(e) else e.modifiers()
+            if self.begin(x, y, mods, self.pressure(e)):
+                self._pen = True
+                e.accept()
+                return
+        elif self._pen and t == QEvent.TabletMove:
+            self._at = (x, y)
+            self.drag(x, y, self.pressure(e))
+            e.accept()
+            return
+        elif self._pen and t == QEvent.TabletRelease:
+            self._pen = False
+            self.finish()
+            e.accept()
+            return
+        elif t == QEvent.TabletMove and self.kind and not e.buttons():
+            self._at = (x, y)
+            self._look(x, y)
+        e.ignore()
+
+    def pressure(self, e) -> float:
+        """La presión con la curva de ese lápiz (Ajustes › Tableta y lápiz)."""
+        from draw import qt_input as QI
+        p = float(e.pressure())
+        if self.devices is None:
+            return p
+        uid, name, kind, caps = QI.device_info(e.pointingDevice())
+        try:
+            return self.devices.get(uid, name, kind, caps).curve(p)
+        except (AttributeError, TypeError, ValueError):
+            return p
+
+    def wheelEvent(self, e) -> None:
+        if self.kind and e.modifiers() & Qt.AltModifier:
+            dy = e.angleDelta().y() or e.angleDelta().x()          # con Alt, Windows la da de lado
+            self.sizeWanted.emit(round(self.px * (1.12 if dy > 0 else 1 / 1.12)) + (1 if dy > 0 else -1))
+            return
+        super().wheelEvent(e)
+
+    def leaveEvent(self, e) -> None:
+        super().leaveEvent(e)
+        if self._hit and not self._stroke:
+            self._hit = None
+            self.update()
+
+    def keyPressEvent(self, e) -> None:
+        if e.key() == Qt.Key_Escape and self.cancel():
+            return
+        self._mods = e.modifiers()
+        self.update()
+        super().keyPressEvent(e)
+
+    def keyReleaseEvent(self, e) -> None:
+        self._mods = e.modifiers()
+        self.update()
+        super().keyReleaseEvent(e)
+
+    # ------------------------------------------------------------------ lo que se pinta encima
+    def paint_over(self, p) -> None:
+        if self.model is None or not self.model.doc["parts"]:
+            return
+        p.setRenderHint(p.RenderHint.Antialiasing)
+        if self.symmetry is not None and self.kind:
+            lo, hi = self.bbox()
+            for i, (a, b, w, h) in self.layout3d.rects(self.width(), self.height()).items():
+                cam = self.layout3d.cams[i]
+                if abs(cam.axes()[0][0]) < 0.2:       # de perfil, el eje es un punto: no dice nada
+                    continue
+                g = (hi[1] - lo[1]) * 0.06
+                z = hi[2]
+                q, ok = GZ.project(cam, w, h, [[self.symmetry, lo[1] - g, z], [self.symmetry, hi[1] + g, z]])
+                if ok.all():
+                    p.setPen(QPen(AXIS, 1.2, Qt.DashLine))
+                    p.drawLine(QPointF(a + q[0][0], b + q[0][1]), QPointF(a + q[1][0], b + q[1][1]))
+        h = self._hit
+        if not self.kind or h is None:
+            return
+        a, b, w, hh = self._rect(h["pane"])
+        cam = self.layout3d.cams[h["pane"]]
+        q, ok = GZ.project(cam, w, hh, h["point"])
+        if not ok[0]:
+            return
+        c, r = QPointF(a + q[0][0], b + q[0][1]), self.px / 2
+        off = h["locked"]
+        p.setBrush(Qt.NoBrush)
+        p.setPen(QPen(QColor(T.FAINT if off else ACCENT), 2.2))
+        p.drawEllipse(c, r, r)
+        p.setPen(QPen(QColor(255, 255, 255, 150), 1.1))
+        inner = r * {"soft": 0.54, "linear": 0.5, "sharp": 0.3, "flat": 0.92}[self.falloff]          # donde hace la mitad
+        p.drawEllipse(c, inner, inner)
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(T.WHITE))
+        p.drawEllipse(c, 1.8, 1.8)
+        if self.symmetry is not None:
+            m = np.asarray(h["point"], float).copy()
+            m[0] = 2 * self.symmetry - m[0]
+            q, ok = GZ.project(cam, w, hh, m)
+            if ok[0]:
+                p.setBrush(QColor(ACCENT))
+                p.drawEllipse(QPointF(a + q[0][0], b + q[0][1]), 3, 3)
+
+    def bbox(self):
+        got = SC.bbox(self.sc) if self.sc else None
+        return got or (np.array([-60.0, 0, -60]), np.array([60.0, 90, 60]))

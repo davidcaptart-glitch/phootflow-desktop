@@ -1,0 +1,786 @@
+"""SCULPT: la ventana (distribución aprobada «SCULPT A · Estudio de escultura»). Aquí, lo que hace; los paneles, en
+`sculpt_panels`; el lienzo y los pinceles, en `sculpt_canvas`; el motor, en `sculpt/`.
+
+    python -m sculpt_view [figura.pfsculpt | dibujo.pfvector | dibujo.svg]
+
+Lo primero con un dibujo es dar profundidad a cada parte (`step`), partiendo de una propuesta (`sculpt.propose`). Lo que hace
+mallas va en otro hilo, con avance y cancelar; un trazo va en el principal y solo manda a la tarjeta lo que cambia. Todo se
+deshace: un trazo guarda sus puntos y un cambio de la parte, la receta de antes.
+"""
+from __future__ import annotations
+
+import os
+import sys
+import threading
+
+import numpy as np
+from PySide6.QtCore import QTimer, Signal
+from PySide6.QtGui import QColor
+from PySide6.QtWidgets import QApplication, QColorDialog, QFileDialog, QInputDialog, QMessageBox, QWidget
+
+import settings_link as SL
+from forms_view import _Bg
+from sculpt import brush as B
+from sculpt import doc as D
+from sculpt import export as X
+from sculpt import mesh as M
+from sculpt import progress as PG
+from sculpt import propose as PR
+from sculpt import source as SR
+from sculpt import store as ST
+
+tr = SL.tr
+DRAW_EXT = (".pfvector", ".svg")
+KEYS = {"thickness": "Grosor", "inflate": "Relieve", "depth": "Adelanto", "back": "Por detrás"}
+
+
+def ready(model: D.Model) -> None:
+    """Deja hechas las mallas y lo que necesitan los pinceles (en el hilo de trabajo)."""
+    for p in list(model.doc["parts"]):
+        model.mesh(p["id"])
+        B.Sculptor(model, p["id"])
+
+
+class SculptView(QWidget):
+    changed = Signal()                       # las partes o lo que se ve
+    busyChanged = Signal(bool)
+    toolChanged = Signal(str)
+    docChanged = Signal()
+
+    def __init__(self, cfg: str, shell=None, parent=None):
+        super().__init__(parent)
+        import sculpt_panels as PN
+        self.cfg, self.shell = cfg, shell
+        self.setObjectName("sculptView")
+        self.setAcceptDrops(True)
+        self.bg = _Bg(self)
+        self.busy, self.cancel = False, threading.Event()
+        self.model = D.Model(D.new_doc(tr("Figura sin título")))
+        self.history = B.History(self.model)
+        self.sel, self.step, self.kind = "", False, ""
+        self.fresh = True                                    # nada que guardar todavía
+        self._want: dict | None = None                       # lo último pedido con los reguladores
+        self._before = None                                  # cómo estaba al empezar a mover un regulador
+        self._name_of = ""
+        self._settle = QTimer(self, interval=450, singleShot=True, timeout=self._settled)
+        self._seat = QTimer(self, interval=350, singleShot=True, timeout=self._reseat)
+        self._save = QTimer(self, interval=3000, singleShot=True, timeout=self.save_now)
+        self.ui = PN.Ui(self)
+        self.viewer = self.ui.viewer
+        self.viewer.strokeDone.connect(self._stroked)
+        self.viewer.said.connect(self.ui.say)
+        self.viewer.touchedPart.connect(self._on_part)
+        self.viewer.selectionChanged.connect(self._picked)
+        self.viewer.glFailed.connect(lambda e: self._warn(tr("Este equipo no puede enseñar la figura en 3D: ") + e))
+        self.bg.step.connect(self.ui.progress)
+        self.ui.set_tab("vector")
+        self.show_model(True)
+
+    # ------------------------------------------------------------------ diálogos (sustituibles en las pruebas)
+    def _warn(self, text: str) -> None:
+        QMessageBox.warning(self, "SCULPT", text)
+
+    def _info(self, text: str) -> None:
+        QMessageBox.information(self, "SCULPT", text)
+
+    def _ask(self, text: str) -> bool:
+        return QMessageBox.question(self, "SCULPT", text) == QMessageBox.Yes
+
+    def _name(self, title: str, text: str) -> str:
+        got, ok = QInputDialog.getText(self, "SCULPT", title, text=text)
+        return got.strip() if ok else ""
+
+    def _pick(self, title: str, items: list[str]) -> int:
+        got, ok = QInputDialog.getItem(self, "SCULPT", title, items, 0, False)
+        return items.index(got) if ok else -1
+
+    def _open_path(self, title: str, flt: str) -> str:
+        return QFileDialog.getOpenFileName(self, title, "", flt)[0]
+
+    def _save_path(self, title: str, name: str, flt: str) -> str:
+        return QFileDialog.getSaveFileName(self, title, name, flt)[0]
+
+    def _color(self, now: str) -> str:
+        c = QColorDialog.getColor(QColor(now), self, tr("Color de la parte"))
+        return c.name().upper() if c.isValid() else ""
+
+    # ------------------------------------------------------------------ trabajar en otro hilo
+    def work(self, fn, done=None, text: str = "Calculando…", quiet: bool = False) -> bool:
+        """`fn` en otro hilo, con avance y cancelar; mientras, no se esculpe. False si ya hay algo en marcha."""
+        if self.busy:
+            if not quiet:
+                self.ui.say("Espera un momento: aún está calculando")
+            return False
+        self.viewer.finish()
+        self.busy, self.viewer.free = True, False
+        self.cancel.clear()
+        self.busyChanged.emit(True)
+        self.ui.working(tr(text))
+        many = max(1, len(self.model.doc["parts"]))
+        seen: list[str] = []
+
+        def watch(v: float, name: str) -> None:
+            if self.cancel.is_set():
+                raise PG.Cancelled
+            if name and name not in seen:
+                seen.append(name)
+            k = min(1.0, (max(len(seen) - 1, 0) + v) / max(many, len(seen)))
+            self.bg.progress(k, f"{tr(text)} {name}" if name else "")
+
+        def go():
+            with PG.watching(watch):
+                return fn()
+
+        def end(got, err):
+            self.busy, self.viewer.free = False, True
+            self.busyChanged.emit(False)
+            self.ui.working("")
+            if isinstance(err, PG.Cancelled):
+                self.ui.say("Cancelado: todo queda como estaba")
+            if done:
+                done(got, err)
+            elif err is not None and not isinstance(err, PG.Cancelled):
+                self.ui.say(str(err))
+        self.bg.run(go, end)
+        return True
+
+    def run(self, name: str, fn, done=None, text: str = "Calculando…", refit: bool = False) -> bool:
+        """Un cambio de las partes: un paso que se deshace, con sus mallas hechas en otro hilo."""
+        self._flush()
+        model, notes = self.model, []
+
+        def go():
+            def inside():
+                got = fn()
+                model.notes = []
+                ready(model)
+                notes.extend(model.notes)
+                return got
+            return self.history.run(name, inside)
+
+        def end(got, err):
+            self.show_model(refit)
+            if err is None:
+                self._touched(name)
+                self.ui.say(" ".join(notes[:2]))
+                if done:
+                    done(got)
+            elif not isinstance(err, PG.Cancelled):
+                self.ui.say(str(err))
+        return self.work(go, end, text)
+
+    def show_model(self, refit: bool = False) -> None:
+        """Lo que hay ahora, en el lienzo y en los paneles."""
+        parts = self.model.doc["parts"]
+        if parts and not any(p["id"] == self.sel for p in parts):
+            self.sel = parts[-1]["id"]
+        self.viewer.show_model(self.model, refit)
+        self._mark()
+        self.ui.sync()
+        self.changed.emit()
+
+    def _mark(self) -> None:
+        self.viewer.set_tint(self.step or not self.kind)
+        self.viewer.blockSignals(True)
+        self.viewer.select([self.sel] if self.sel and D.get(self.model.doc, self.sel)["visible"] else [])
+        self.viewer.blockSignals(False)
+
+    def _touched(self, name: str = "", hint: str = "") -> None:
+        self.fresh = False
+        self._save.start()
+
+    # ------------------------------------------------------------------ un dibujo
+    def bring_drawing(self) -> None:
+        p = self._open_path(tr("Un dibujo de VECTOR o un SVG"), tr("Dibujos") + " (*.pfvector *.svg)")
+        if p:
+            self.import_drawing(p)
+
+    @staticmethod
+    def _read(path: str, scale: float = SR.PX_MM) -> dict:
+        """Una parte por capa; si todo está en una sola capa, una por objeto."""
+        d = SR.read(path, scale)
+        if len(d["layers"]) == 1:
+            one = SR.read(path, scale, by="object")
+            d = one if len(one["layers"]) > 1 else d
+        return d
+
+    def import_drawing(self, path: str, height: float = 0.0) -> bool:
+        """Una figura nueva desde el dibujo, con la profundidad propuesta. El dibujo no cambia."""
+        self._flush()
+        self.save_now()
+        name = os.path.splitext(os.path.basename(path))[0]
+
+        def go():
+            d = self._read(path)
+            if height and d["layers"]:
+                y = np.concatenate([r[:, 1] for L in d["layers"] for r in L["rings"]])
+                d = SR.read(path, d["scale"] * height / max(float(np.ptp(y)), 1e-6), by=d["by"])
+            m = D.Model(*D.from_drawing(d, name))
+            PR.apply(m)
+            ready(m)
+            return m, PR.axis_of(m), d["skipped"]
+
+        def end(got, err):
+            if err is not None:
+                if not isinstance(err, PG.Cancelled):
+                    self._warn(tr("No se ha podido traer el dibujo: ") + str(err))
+                self.ui.place()
+                return
+            m, axis, skipped = got
+            self._put(m, True)
+            self.fresh = False
+            self.viewer.symmetry = axis
+            self.set_step(True)
+            self.look_front()
+            self._touched("Traer un dibujo")
+            if skipped:
+                self.ui.say("; ".join(skipped[:3]))
+        return self.work(go, end, "Leyendo el dibujo…")
+
+    def set_height(self, mm: float) -> None:
+        """El alto de la figura recién traída: se vuelve a leer a ese tamaño."""
+        src = self.model.doc.get("source")
+        if self.busy or abs(mm - round(self.height_mm())) < 0.5:
+            return
+        if any(self.is_sculpted(p["id"]) for p in self.model.doc["parts"]) or not src or not os.path.exists(src["path"]):
+            self.ui.say("El tamaño solo se cambia antes de esculpir, con el dibujo en su sitio")
+            self.ui.tall.setValue(round(self.height_mm()))
+            return
+        k, model = mm / max(self.height_mm(), 1e-6), self.model
+
+        def go():
+            d = SR.read(src["path"], src["scale"] * k, by=src["by"], board=src["board"])
+            by = {L["id"]: L for L in d["layers"]}
+            for p in model.doc["parts"]:                       # los reguladores crecen con ella
+                L = by.get((p.get("link") or {}).get("layer"))
+                if L is None:
+                    raise ValueError(tr("El dibujo ha cambiado: tráelo otra vez"))
+                p.update(rings=[np.asarray(r).tolist() for r in L["rings"]], box=L["box"], depth=p["depth"] * k,
+                         mirror=None if p["mirror"] is None else p["mirror"] * k, detail=(p["detail"] or model.doc["detail"]) * k)
+                p["recipe"] = {**p["recipe"], "thickness": p["recipe"]["thickness"] * k}
+        self.run("Tamaño de la figura", go, lambda _g: self._scaled(k), refit=True)
+
+    def _scaled(self, k: float) -> None:
+        if self.viewer.symmetry is not None:
+            self.viewer.symmetry *= k
+        self.viewer.update()
+
+    def refresh_drawing(self) -> None:
+        """Pone al día las partes con el dibujo de ahora; lo esculpido no se toca."""
+        src, model = self.model.doc.get("source"), self.model
+        if not src:
+            return
+        if not os.path.exists(src["path"]):
+            self.ui.say("El dibujo ya no está donde estaba")
+            return
+        out: list[str] = []
+
+        def go():
+            out.extend(model.refresh(SR.read(src["path"], src["scale"], by=src["by"], board=src["board"])))
+        self.run("Poner al día con el dibujo", go, lambda _g: self.ui.say(" ".join(out[:3]) or "El dibujo no ha cambiado"))
+
+    # ------------------------------------------------------------------ profundidad
+    def set_step(self, on: bool) -> None:
+        """El paso de dar profundidad: los reguladores delante y la parte elegida, señalada."""
+        self.step = bool(on) and bool(self.model.doc["parts"])
+        if self.step:
+            self.set_brush("")
+            self.ui.folds[0].set_open(True, remember=False)
+            self.ui.tall.blockSignals(True)
+            self.ui.tall.setValue(round(self.height_mm()))
+            self.ui.tall.blockSignals(False)
+        elif not self.kind and self.model.doc["parts"]:
+            self.set_brush("inflate")
+        self._mark()
+        self.ui.sync()
+
+    def look_front(self) -> None:
+        """La figura mirando a quien mira, un poco girada para que se vea el volumen."""
+        lay = self.viewer.layout3d
+        self.viewer.set_view("persp", lay.main)
+        lay.cams[lay.main].yaw, lay.cams[lay.main].pitch = 20.0, 8.0
+        self.viewer.set_active(lay.main)
+        self.viewer.fit(lay.main)
+        self.ui._views()
+
+    def size(self) -> float:
+        lo, hi = self.viewer.bbox()
+        return float(max(hi - lo))
+
+    def height_mm(self) -> float:
+        y = [q[1] for p in self.model.doc["parts"] for r in p["rings"] for q in r]
+        return max(y) - min(y) if y else 0.0
+
+    def next_part(self, k: int) -> None:
+        ids = [p["id"] for p in reversed(self.model.doc["parts"])]
+        if ids:
+            self.select(ids[(ids.index(self.sel) + k) % len(ids)] if self.sel in ids else ids[0])
+
+    def nudge(self, key: str, value: float) -> None:
+        """Mover un regulador: la parte se rehace al momento y todo el arrastre es un solo paso."""
+        p = self.part
+        if p is None or p["locked"]:
+            return
+        if self._before is not None and self._want is None and self._name_of != p["id"]:
+            self._settled()
+        if self._before is None:
+            if self.busy:
+                return
+            self._before, self._name_of = self.history.begin(), p["id"]
+            self._what = KEYS[key]
+        self._want = {**(self._want or {}), key: value}
+        self._settle.start()
+        self._spin()
+
+    def _spin(self) -> None:
+        if self.busy or not self._want:
+            return
+        kw, self._want, pid, model = self._want, None, self._name_of, self.model
+
+        def end(_got, err):
+            if err is not None:
+                self._want = None
+                if self._before is not None:
+                    self.history._put(self._before)
+                    self._before = None
+            self.show_model()
+            if self._want:
+                self._spin()
+        self.work(lambda: (model.change(pid, **kw), ready(model)), end, "Rehaciendo…", quiet=True)
+
+    def _settled(self) -> None:
+        """Se ha soltado el regulador: lo hecho queda como un paso."""
+        if self.busy or self._want:
+            self._settle.start()
+            return
+        before, self._before = self._before, None
+        if before is not None:
+            self._settle.stop()
+            self.history.commit(self._what, before)
+            self._touched(self._what)
+
+    def _flush(self) -> None:
+        if self._before is not None and not self.busy and not self._want:
+            self._settled()
+
+    def propose_part(self) -> None:
+        """Los reguladores de la parte elegida, como se propusieron."""
+        pid, model = self.sel, self.model
+        self.run("Volver a lo propuesto", lambda: model.change(pid, **PR.propose(model)[pid]["set"]))
+
+    # ------------------------------------------------------------------ partes
+    @property
+    def part(self) -> dict | None:
+        return next((p for p in self.model.doc["parts"] if p["id"] == self.sel), None)
+
+    def place_of(self, pid: str) -> int:
+        """Su sitio en la lista: 0 = la de delante."""
+        ids = [p["id"] for p in reversed(self.model.doc["parts"])]
+        return ids.index(pid)
+
+    def select(self, pid: str) -> None:
+        if pid and pid != self.sel:
+            self._flush()
+            self.sel = pid
+            self._mark()
+            self.ui.sync()
+
+    def _on_part(self, pid: str) -> None:
+        if pid != self.sel:                                  # sin rehacer la lista a mitad de un trazo
+            self.sel = pid
+            QTimer.singleShot(0, self.ui.sync)
+
+    def _picked(self, nodes, _faces) -> None:
+        if nodes:
+            self.select(nodes[-1])
+        else:
+            self._mark()
+
+    def change(self, name: str, **kw) -> bool:
+        pid, model = self.sel, self.model
+        return bool(pid) and self.run(name, lambda: model.change(pid, **kw))
+
+    def flip(self, pid: str, key: str) -> None:
+        """Ver u ocultar, bloquear o soltar."""
+        model, p = self.model, D.get(self.model.doc, pid)
+        name = {"visible": ("Ocultar la parte", "Enseñar la parte"), "locked": ("Bloquear la parte", "Quitar el candado")}[key][p[key] != (key == "visible")]
+        self.run(name, lambda: model.change(pid, **{key: not p[key]}))
+
+    def alone(self, pid: str) -> None:
+        self.viewer.isolate(None if self.viewer.isolated else [pid])
+        self.viewer.update()
+
+    def order(self, pid: str, place: int) -> None:
+        """Cambia el orden: `place` contado desde la de delante."""
+        n, model = len(self.model.doc["parts"]), self.model
+        if 0 <= place < n and place != self.place_of(pid):
+            self.run("Ordenar las partes", lambda: model.move(pid, n - 1 - place))
+
+    def rename_part(self, pid: str) -> None:
+        n = self._name(tr("Nombre de la parte:"), D.get(self.model.doc, pid)["name"])
+        if n:
+            model = self.model
+            self.run("Cambiar el nombre de la parte", lambda: model.change(pid, name=n))
+
+    def remove(self, pid: str) -> None:
+        model = self.model
+        self.run("Borrar la parte", lambda: model.remove(pid))
+
+    def set_seat(self, seat: str, on: str | None) -> None:
+        p = self.part
+        if p is None:
+            return
+        behind = [q["id"] for q in self.model.doc["parts"][:self.model.doc["parts"].index(p)]]
+        if seat != "plane" and on not in behind:
+            on = p["on"] if p["on"] in behind else behind[-1] if behind else None
+        self.change("Dónde se apoya", seat=seat if on or seat == "plane" else "plane", on=on)
+
+    def set_twin(self, on: bool) -> None:
+        self.change("Igual al otro lado", mirror=PR.axis_of(self.model) if on else None)
+
+    def pick_color(self) -> None:
+        c = self._color(self.part["color"]) if self.part else ""
+        if c:
+            self.change("Color de la parte", color=c)
+
+    def is_sculpted(self, pid: str) -> bool:
+        return D.Model.sculpted(self.model._mesh.get(pid))
+
+    def unsculpt(self, pid: str) -> None:
+        model = self.model
+
+        def go():
+            model._mesh.pop(pid, None)
+        self.run("Quitar lo esculpido", go)
+
+    def set_detail(self, triangles: int) -> None:
+        """Más o menos triángulos en toda la figura; lo esculpido se lleva a la malla nueva."""
+        model, parts = self.model, self.model.doc["parts"]
+        if not parts:
+            return
+        # lo pequeño ya va más fino de lo pedido: se calcula por superficie, con la parte grande de medida
+        area = {p["id"]: PR.area(p) * (1 if p["mirror"] is None else 2) for p in parts}
+        big = max(parts, key=lambda p: area[p["id"]])
+        dens = len(model.mesh(big["id"])["tri"]) * (big["detail"] or model.doc["detail"]) ** 2 / max(area[big["id"]], 1e-9)
+        lo, hi = 1e-3, self.size()
+        for _ in range(40):
+            h = (lo * hi) ** 0.5
+            n = sum(max(300.0, dens * a / h ** 2) for a in area.values())
+            lo, hi = (h, hi) if n > triangles else (lo, h)
+
+        def go():
+            for p in parts:
+                p["detail"] = round(h, 4)
+        self.run("Detalle de la malla", go, text="Haciendo la malla:")
+
+    # ------------------------------------------------------------------ esculpir
+    def press(self, k: str) -> None:
+        """Un botón de la izquierda."""
+        if k == "symmetry":
+            self.set_symmetry(self.viewer.symmetry is None)
+        elif k == "puff":
+            self.ui.brush()
+            self.ui.sync()
+            self.ui.tool_btn[k].setChecked(False)
+            self.bring_drawing()
+        else:
+            self.set_brush("" if k == self.kind else k)
+
+    def set_brush(self, kind: str) -> None:
+        self.kind = kind
+        if kind:
+            self._flush()
+            if self.step:
+                self.step = False
+                self.ui.sync()
+            self.ui.set_tab("brush")
+        self.viewer.set_brush(kind)
+        self._mark()
+        self.ui.brush()
+        self.toolChanged.emit(kind)
+
+    def set_symmetry(self, on: bool) -> None:
+        self.viewer.symmetry = PR.axis_of(self.model) if on else None
+        self.viewer.update()
+        self.ui.sync()
+
+    def _stroked(self, step: dict) -> None:
+        self.history.push(step)
+        self._touched(step["name"])
+        self._seat.start()
+
+    def _reseat(self) -> None:
+        """Lo que se apoya en lo esculpido vuelve a su sitio (al parar un momento)."""
+        if self.viewer._stroke or self.busy:
+            self._seat.start()
+            return
+        model = self.model
+        if all(model._mesh.get(p["id"], {}).get("stamp") == model._stamp(p["id"]) for p in model.doc["parts"]):
+            return
+        self.work(lambda: ready(model), lambda _g, _e: self.show_model(), "Colocando lo que va encima…", quiet=True)
+
+    def set_mask(self, how: str) -> None:
+        """Quitar o invertir la máscara de la parte elegida."""
+        m = self.model._mesh.get(self.sel)
+        if m is None or self.busy:
+            return
+        after = np.zeros(len(m["mask"])) if how == "clear" else 1 - m["mask"]
+        if np.array_equal(after, m["mask"]):
+            return
+        ids = np.arange(len(after), dtype=np.uint32)
+        step = {"kind": "mask", "name": "Quitar la máscara" if how == "clear" else "Invertir la máscara", "part": self.sel, "ids": ids,
+                "before": m["mask"].copy(), "after": after, "bytes": ids.nbytes + 2 * after.nbytes}
+        m["mask"][:] = after
+        self.viewer.apply_step(step)
+        self.history.push(step)
+        self._touched(step["name"])
+
+    # ------------------------------------------------------------------ deshacer
+    def undo(self) -> None:
+        self._step("undo", "Deshecho: ")
+
+    def redo(self) -> None:
+        self._step("redo", "Rehecho: ")
+
+    def _step(self, way: str, text: str) -> None:
+        if self.viewer.cancel():
+            return
+        self._flush()
+        if self.busy:
+            self.ui.say("Espera un momento: aún está calculando")
+            return
+        stack = self.history.done if way == "undo" else self.history.undone
+        if not stack:
+            self.ui.say("No hay nada que deshacer" if way == "undo" else "No hay nada que rehacer")
+            return
+        step, fn = stack[-1], getattr(self.history, way)
+        if step["kind"] != "doc":                            # un trazo: solo sus puntos
+            name = fn()
+            self.viewer.apply_step(step)
+            self._seat.start()
+            self._touched(name, way)
+            self.ui.say(tr(text) + tr(name), 2500)
+            return
+
+        def end(name, err):
+            self.show_model()
+            if name:
+                self._touched(name, way)
+                self.ui.say(tr(text) + tr(name), 2500)
+            elif err:
+                self.ui.say(str(err))
+
+        def go():
+            name = fn()
+            ready(self.model)
+            return name
+        self.work(go, end)
+
+    # ------------------------------------------------------------------ documento
+    def _put(self, model: D.Model, refit: bool = True) -> None:
+        self.viewer.cancel()
+        self._want = self._before = None
+        self.model, self.history = model, B.History(model)
+        self.sel, self.step = "", False
+        self.viewer.isolate(None)
+        self.viewer.symmetry = PR.axis_of(model) if model.doc["parts"] else 0.0
+        self.show_model(refit)
+        self.docChanged.emit()
+
+    def path(self) -> str:
+        return ST.STORE.path_of(self.cfg, self.model.doc["id"])
+
+    def snapshot(self) -> D.Model:
+        """Una copia para guardarla en otro hilo mientras se sigue esculpiendo."""
+        import copy
+        m = self.model
+        doc = {**{k: copy.deepcopy(v) for k, v in m.doc.items() if k != "parts"},
+               "parts": [{**{k: copy.deepcopy(v) for k, v in p.items() if k != "rings"}, "rings": p["rings"]} for p in m.doc["parts"]]}
+        return D.Model(doc, m.textures, {k: {**x, "pos": x["pos"].copy(), "mask": x["mask"].copy()} for k, x in m._mesh.items()})
+
+    def save_now(self, version: bool = False, wait: bool = False) -> None:
+        self._save.stop()
+        if self.fresh or self.busy and not wait:
+            if self.busy and not self.fresh:
+                self._save.start()
+            return
+        self._flush()
+        lock, model, snap = _SAVING, self.model, self.snapshot()
+
+        def go():
+            with lock:
+                ST.save(self.cfg, snap, version)
+                for k, x in snap._mesh.items():
+                    if x.get("saved") and k in model._mesh:
+                        model._mesh[k]["saved"] = x["saved"]
+
+        def end(_got, err):
+            if err is not None:
+                self._warn(tr("No se ha podido guardar la figura: ") + str(err))
+            elif version:
+                self.ui.say("Versión guardada", 2500)
+        if wait:
+            try:
+                go()
+            except (OSError, ValueError) as e:
+                self._warn(tr("No se ha podido guardar la figura: ") + str(e))
+        else:
+            self.bg.run(go, end)
+
+    def new_doc(self) -> None:
+        if not self.busy:
+            self.save_now(wait=True)
+            self._put(D.Model(D.new_doc(tr("Figura sin título"))))
+            self.fresh = True
+            self.set_brush("")
+            self.ui.set_tab("vector")
+
+    def open_id(self, pid: str) -> bool:
+        if self.busy:
+            return False
+        self.save_now(wait=True)
+
+        def go():
+            m, note = ST.open(self.cfg, pid)
+            ready(m)
+            return m, note
+
+        def end(got, err):
+            if err is not None:
+                if not isinstance(err, PG.Cancelled):
+                    self._warn(str(err))
+                return
+            self._put(got[0])
+            self.fresh = False
+            self.set_brush("")
+            if got[1]:
+                self._info(got[1])
+        return self.work(go, end, "Abriendo…")
+
+    def open_dialog(self) -> None:
+        rows = [r for r in ST.listing(self.cfg) if r["id"] != self.model.doc["id"]]
+        if not rows:
+            self._info(tr("No hay más figuras guardadas."))
+            return
+        i = self._pick(tr("Figura que quieres abrir:"), [f"{k + 1}. {r['name']}" for k, r in enumerate(rows)])
+        if i >= 0:
+            self.open_id(rows[i]["id"])
+
+    def open_path(self, path: str) -> bool:
+        ext = os.path.splitext(path)[1].lower()
+        if ext in DRAW_EXT:
+            return self.import_drawing(path)
+        if ext == D.EXT:
+            try:
+                return self.open_id(ST.STORE.import_file(self.cfg, path)["id"])
+            except (OSError, ValueError) as e:
+                self._warn(str(e))
+        return False
+
+    def rename(self) -> None:
+        n = self._name(tr("Nombre de la figura:"), self.model.doc["name"])
+        if n:
+            self.model.doc["name"] = n[:200]
+            self._touched("Cambiar el nombre")
+            self.ui.sync()
+            self.docChanged.emit()
+
+    def duplicate(self) -> None:
+        if self.busy or self.fresh:
+            return
+        self.save_now(wait=True)
+        self._put(ST.duplicate(self.cfg, self.model))
+        self.ui.say("Esta es la copia; la de antes queda guardada")
+
+    def versions(self) -> list[dict]:
+        return ST.STORE.versions(self.cfg, self.model.doc["id"])
+
+    def restore(self, path: str) -> None:
+        """Una versión de antes. La de ahora se guarda primero como otra versión."""
+        self.save_now(True, wait=True)
+
+        def go():
+            m, note = ST.restore_version(self.cfg, path)
+            ready(m)
+            return m, note
+
+        def end(got, err):
+            if err is not None:
+                self._warn(str(err))
+                return
+            self._put(got[0])
+            self._touched("Volver a una versión")
+            self.ui.say(got[1] or "Esta es la versión de antes; la última quedó guardada en la lista")
+        self.work(go, end, "Abriendo…")
+
+    # ------------------------------------------------------------------ sacar
+    def export_dialog(self) -> None:
+        if not self.model.doc["parts"]:
+            return
+        flt = "GLB (*.glb);;OBJ (*.obj);;STL (*.stl)"
+        p = self._save_path(tr("Exportar la figura"), self.model.doc["name"] + ".glb", flt)
+        if p:
+            self.export(p)
+
+    def export(self, path: str) -> None:
+        model = self.model
+
+        def end(got, err):
+            if err is not None:
+                if not isinstance(err, PG.Cancelled):
+                    self._warn(tr("No se ha podido exportar: ") + str(err))
+                return
+            import export_visible as EV
+            EV.note_exports([path], self.path(), "sculpt")
+            self.ui.say(tr("Exportado y comprobado: ") + os.path.basename(path))
+        self.work(lambda: X.export(model, path), end, "Exportando…")
+
+    def to_render(self) -> None:
+        self.ui.say("Guarda la figura en GLB y ábrela en RENDER")
+
+    # ------------------------------------------------------------------ ventana
+    @staticmethod
+    def _drops(u) -> str:
+        p = u.toLocalFile()
+        return p if os.path.splitext(p)[1].lower() in (*DRAW_EXT, D.EXT) else ""
+
+    def dragEnterEvent(self, e) -> None:
+        if any(self._drops(u) for u in e.mimeData().urls()):
+            e.acceptProposedAction()
+
+    def dropEvent(self, e) -> None:
+        p = next(filter(None, map(self._drops, e.mimeData().urls())), "")
+        if p:
+            e.acceptProposedAction()
+            QTimer.singleShot(0, lambda: self.open_path(p))
+
+    def shutdown(self) -> None:
+        self.cancel.set()
+        self.viewer.finish()
+        if not self.busy:
+            self.save_now(wait=True)
+        self.viewer.release_gl()
+
+    def closeEvent(self, e) -> None:
+        self.shutdown()
+        super().closeEvent(e)
+
+
+_SAVING = threading.Lock()
+
+
+def main() -> int:
+    import theme as T
+    app = QApplication(sys.argv)
+    app.setStyleSheet(T.QSS)
+    w = SculptView(os.path.join(os.environ["APPDATA"], "PhootFlow"))
+    w.setWindowTitle("SCULPT")
+    w.resize(1440, 880)
+    w.show()
+    if len(sys.argv) > 1:
+        QTimer.singleShot(0, lambda: w.open_path(sys.argv[1]))
+    return app.exec()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,329 @@
+"""La ventana de SCULPT: traer un dibujo, darle profundidad, ordenar partes, esculpir y deshacer (sin tarjeta gráfica)."""
+import os
+import tempfile
+import time
+import unittest
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+import numpy as np  # noqa: E402
+from PySide6.QtCore import QPoint, Qt  # noqa: E402
+from PySide6.QtTest import QTest  # noqa: E402
+from PySide6.QtWidgets import QApplication  # noqa: E402
+
+APP = QApplication.instance() or QApplication([])
+import vector_model as VM  # noqa: E402
+from render3d import gizmo as GZ  # noqa: E402
+from sculpt import doc as D  # noqa: E402
+from sculpt import live as LV  # noqa: E402
+from sculpt import store as ST  # noqa: E402
+from sculpt_view import SculptView  # noqa: E402
+from tests import sculpt_drawing as SD  # noqa: E402
+
+
+class Base(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.path = os.path.join(cls.tmp.name, "Brote" + VM.EXT)
+        VM.save(SD.character(), cls.path)
+        cls.w = SculptView(os.path.join(cls.tmp.name, "cfg"))
+        cls.said = []
+        cls.w._warn = cls.w._info = cls.said.append
+        cls.w.viewer.resize(900, 700)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.w.shutdown()
+        cls.w.deleteLater()
+        cls.wait()
+        cls.tmp.cleanup()
+
+    @classmethod
+    def wait(cls, ms=0):
+        t = time.time()
+        while cls.w.busy or time.time() - t < ms / 1000:
+            APP.processEvents()
+            time.sleep(0.002)
+            if time.time() - t > 60:
+                raise AssertionError("no acaba")
+        APP.processEvents()
+
+    def bring(self):
+        self.w.import_drawing(self.path)
+        self.wait()
+        self.id = {p["name"]: p["id"] for p in self.w.model.doc["parts"]}
+
+    def names(self):
+        return [s["name"] for s in self.w.history.done]
+
+    def px(self, point):
+        v = self.w.viewer
+        a, b, w, h = v._rect(v.layout3d.active)
+        q = GZ.project(v.layout3d.cams[v.layout3d.active], w, h, point)[0][0]
+        return QPoint(round(a + q[0]), round(b + q[1]))
+
+
+class TestVentana(Base):
+    def setUp(self):
+        self.said.clear()
+        self.bring()
+
+    def test_el_dibujo_llega_con_profundidad_y_lo_dice(self):
+        w = self.w
+        self.assertEqual(self.said, [])
+        self.assertTrue(w.step)
+        self.assertEqual(w.kind, "")
+        self.assertFalse(w.ui.step.isHidden())
+        self.assertEqual(w.ui.tree.topLevelItemCount(), 15)
+        self.assertEqual(w.ui.tree.topLevelItem(0).text(0), "Boca")          # la de delante, arriba
+        self.assertIn("Propuesta", w.ui.why.text())
+        self.assertIsNotNone(D.get(w.model.doc, self.id["Ojo"])["mirror"])
+        self.assertIsNone(D.get(w.model.doc, self.id["Cabeza"])["mirror"])
+        w.set_step(False)
+        self.assertEqual(w.kind, "inflate")
+        self.assertTrue(w.ui.step.isHidden())
+
+    def test_un_regulador_es_un_solo_paso(self):
+        w, pid = self.w, self.id["Nariz"]
+        w.select(pid)
+        antes = w.model.mesh(pid)["pos"].copy()
+        for v in (14.0, 16.0, 18.0):
+            w.ui.amount["thickness"].num.setValue(v)
+            APP.processEvents()
+        self.wait(700)
+        self.assertEqual(self.names(), ["Grosor"])
+        self.assertAlmostEqual(w.model.thickness(pid), 18)
+        w.undo()
+        self.wait()
+        np.testing.assert_array_equal(w.model.mesh(pid)["pos"], antes)
+        w.propose_part()
+        self.wait()
+
+    def test_ver_bloquear_y_ordenar(self):
+        w, eye = self.w, self.id["Ojo"]
+        w.flip(eye, "visible")
+        self.wait()
+        self.assertNotIn(eye, [n["id"] for n in w.viewer.sc["nodes"]])
+        w.undo()
+        self.wait()
+        self.assertIn(eye, [n["id"] for n in w.viewer.sc["nodes"]])
+        n = w.place_of(eye)
+        w.order(eye, 0)
+        self.wait()
+        self.assertEqual(w.place_of(eye), 0)
+        w.undo()
+        self.wait()
+        self.assertEqual(w.place_of(eye), n)
+        w.select(eye)
+        w.flip(eye, "locked")
+        self.wait()
+        self.assertFalse(w.ui.props.isEnabled())
+        self.assertEqual(self.names(), ["Bloquear la parte"])
+
+    def test_lo_que_no_cambia_es_el_mismo_objeto(self):
+        w = self.w
+        old = {n["id"]: w.viewer.sc["meshes"][n["mesh"]]["prims"] for n in w.viewer.sc["nodes"]}
+        w.select(self.id["Brote"])
+        w.change("Color", color="#112233")
+        self.wait()
+        for n in w.viewer.sc["nodes"]:
+            now = w.viewer.sc["meshes"][n["mesh"]]["prims"]
+            self.assertEqual(all(a is b for a, b in zip(now, old[n["id"]])), n["id"] != self.id["Brote"], n["name"])
+
+    def test_alto(self):
+        w = self.w
+        w.set_height(150)
+        self.wait()
+        self.assertAlmostEqual(w.height_mm(), 150, delta=0.1)
+        self.assertEqual(self.names(), ["Tamaño de la figura"])
+        w.undo()
+        self.wait()
+        self.assertGreater(w.height_mm(), 290)
+
+    def test_cancelar_no_cambia_nada(self):
+        w = self.w
+        antes = {k: id(m) for k, m in w.model._mesh.items()}
+        w.set_detail(400_000)
+        self.wait_started()
+        w.cancel.set()
+        self.wait()
+        self.assertEqual({k: id(m) for k, m in w.model._mesh.items()}, antes)
+        self.assertEqual(self.names(), [])
+        self.assertIn("Cancelado", w.ui.toast.text())
+
+    def wait_started(self):
+        t = time.time()
+        while time.time() - t < 0.3:
+            APP.processEvents()
+
+    def test_archivo_que_no_vale(self):
+        p = os.path.join(self.tmp.name, "malo.svg")
+        with open(p, "w") as f:
+            f.write("<svg")
+        antes = self.w.model
+        self.w.open_path(p)
+        self.wait()
+        self.assertIs(self.w.model, antes)
+        self.assertEqual(len(self.said), 1)
+
+
+class TestPinceles(Base):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.w.import_drawing(cls.path)
+        cls.wait()
+        cls.id = {p["name"]: p["id"] for p in cls.w.model.doc["parts"]}
+
+    def setUp(self):
+        w = self.w
+        while w.history.done:
+            w.undo()
+            self.wait()
+        w.viewer.px, w.viewer.strength = 60, 0.6
+        w.set_symmetry(True)
+        w.set_brush("inflate")
+        w.look_front()
+        m = w.model.mesh(self.id["Cuerpo"])
+        self.at = m["pos"][np.argmin(np.abs(m["pos"] - [12, 90, 1e3])[:, :2].sum(axis=1) + (m["pos"][:, 2] < 0) * 1e3)]
+
+    def drag(self, kind, steps=8, mods=Qt.NoModifier, at=None, by=(5, 0)):
+        v, p = self.w.viewer, at or self.px(self.at)
+        self.w.set_brush(kind)
+        QTest.mousePress(v, Qt.LeftButton, mods, p)
+        for k in range(1, steps + 1):
+            QTest.mouseMove(v, p + QPoint(k * by[0], k * by[1]))
+        self.held = v._stroke
+        QTest.mouseRelease(v, Qt.LeftButton, mods, p + QPoint(steps * by[0], steps * by[1]))
+
+    def test_cada_pincel_deja_un_paso_y_se_deshace_igual(self):
+        w = self.w
+        for kind, name in (("inflate", "Inflar"), ("smooth", "Suavizar"), ("pinch", "Pellizcar"), ("grab", "Arrastrar"), ("mask", "Máscara")):
+            with self.subTest(kind):
+                pid = w.viewer.hit(self.px(self.at).x(), self.px(self.at).y())["part"]
+                m = w.model.mesh(pid)
+                antes = m["pos"].copy(), m["mask"].copy()
+                self.drag(kind)
+                self.assertIsNotNone(self.held)
+                self.assertEqual(self.names(), [name])
+                self.assertFalse(np.array_equal(antes[kind == "mask"], m["mask" if kind == "mask" else "pos"]))
+                w.undo()
+                np.testing.assert_array_equal(m["pos"], antes[0])
+                np.testing.assert_array_equal(m["mask"], antes[1])
+                self.assertEqual(self.names(), [])
+                self.wait()
+
+    def test_a_la_tarjeta_solo_va_lo_cambiado_y_cuadra(self):
+        """Lo enviado a trozos deja la primitiva igual que si se rehiciera entera."""
+        w = self.w
+        self.drag("inflate")
+        pid = w.sel
+        q = w.viewer.live.kept[pid][1]
+        sent = sum(len(np.unique(np.concatenate([f for _p, f, _d in it]))) for it in w.viewer._send.values())
+        self.assertTrue(0 < sent < 0.5 * len(q.m["tri"]))
+        s = w.viewer.sculptors[pid]
+        for prim, ids in zip(q.prims, q.ids):
+            np.testing.assert_allclose(prim["pos"], q.m["pos"][ids], atol=1e-6)
+            np.testing.assert_allclose(prim["nrm"], s.nrm[ids], atol=1e-6)
+        from sculpt import mesh as M
+        np.testing.assert_allclose(s.nrm, M.normals(q.m["pos"], q.m["tri"]), atol=2e-3)
+
+    def test_simetria(self):
+        w = self.w
+        self.drag("inflate")
+        st = w.history.done[-1]
+        x = w.model.mesh(st["part"])["rest"][st["ids"].astype(int), 0]
+        self.assertTrue(x.min() < -5 and x.max() > 5)
+        w.undo()
+        w.set_symmetry(False)
+        self.drag("inflate")
+        st = w.history.done[-1]
+        self.assertGreater(w.model.mesh(st["part"])["rest"][st["ids"].astype(int), 0].min(), -15)
+
+    def test_mayusculas_suaviza_y_ctrl_hunde(self):
+        w = self.w
+        self.drag("inflate", mods=Qt.ShiftModifier)
+        self.assertEqual(self.names(), ["Suavizar"])
+        w.undo()
+        self.drag("inflate")
+        a = w.history.done[-1]
+        w.undo()
+        self.drag("inflate", mods=Qt.ControlModifier)
+        b = w.history.done[-1]
+        self.assertGreater((a["after"] - a["before"])[:, 2].mean(), 0)
+        self.assertLess((b["after"] - b["before"])[:, 2].mean(), 0)
+
+    def test_fuera_gira_y_bloqueada_no_se_toca(self):
+        w, v = self.w, self.w.viewer
+        yaw = v.layout3d.cams[v.layout3d.active].yaw
+        self.drag("inflate", at=QPoint(20, 350))
+        self.assertEqual(self.names(), [])
+        self.assertNotEqual(v.layout3d.cams[v.layout3d.active].yaw, yaw)
+        w.look_front()
+        pid = v.hit(self.px(self.at).x(), self.px(self.at).y())["part"]
+        w.flip(pid, "locked")
+        self.wait()
+        self.drag("inflate")
+        self.assertEqual(self.names(), ["Bloquear la parte"])
+        self.assertIn("bloqueada", w.ui.toast.text())
+
+    def test_esc_deja_el_trazo_como_estaba(self):
+        w, v, p = self.w, self.w.viewer, self.px(self.at)
+        QTest.mousePress(v, Qt.LeftButton, Qt.NoModifier, p)
+        pid = v._stroke["pid"]
+        QTest.mouseMove(v, p + QPoint(30, 0))
+        self.assertTrue(D.Model.sculpted(w.model.mesh(pid)))
+        QTest.keyClick(v, Qt.Key_Escape)
+        self.assertFalse(D.Model.sculpted(w.model.mesh(pid)))
+        QTest.mouseRelease(v, Qt.LeftButton, Qt.NoModifier, p)
+        self.assertEqual(self.names(), [])
+
+    def test_la_presion_cambia_la_fuerza(self):
+        v, p = self.w.viewer, self.px(self.at)
+
+        def go(press):
+            self.w.set_brush("inflate")
+            self.assertTrue(v.begin(p.x(), p.y(), Qt.NoModifier, press))
+            v.drag(p.x() + 30, p.y(), press)
+            v.finish()
+            s = self.w.history.done[-1]
+            self.w.undo()
+            return np.abs(s["after"] - s["before"]).max()
+        self.assertGreater(go(1.0), 2.5 * go(0.25))
+
+    def test_quitar_e_invertir_la_mascara(self):
+        w = self.w
+        self.drag("mask")
+        m = w.model.mesh(w.sel)
+        n = m["mask"].sum()
+        w.set_mask("invert")
+        self.assertAlmostEqual(m["mask"].sum(), len(m["mask"]) - n, places=3)
+        w.set_mask("clear")
+        self.assertEqual(m["mask"].sum(), 0)
+        w.undo()
+        w.undo()
+        self.assertAlmostEqual(m["mask"].sum(), n, places=3)
+
+    def test_lo_de_encima_sigue_a_lo_esculpido(self):
+        w = self.w
+        pocket = self.id["Bolsillo"]
+        antes = w.model.mesh(pocket)["pos"][:, 2].mean()
+        m = w.model.mesh(pocket)
+        self.at = w.model.mesh(self.id["Cuerpo"])["pos"][0]
+        s = w.viewer._sculptor(self.id["Cuerpo"])
+        from sculpt import brush as B
+        c = m["pos"].mean(axis=0)
+        st = s.stroke(B.Brush("inflate", 25, 1.0), [c[0], c[1], s.pos[s.near(c, 12)[0], 2].max()], (0, 0, 1), None)
+        for k in range(6):
+            st.dab(st.last, st.normal)
+        w._stroked(st.end())
+        self.wait(700)
+        self.assertGreater(w.model.mesh(pocket)["pos"][:, 2].mean(), antes + 1)
+
+    def test_trozos(self):
+        self.assertEqual(LV.runs(np.array([1, 2, 5, 90, 91])), [(1, 6), (90, 92)])
+        self.assertEqual(LV.runs(np.array([7])), [(7, 8)])
+
+
+if __name__ == "__main__":
+    unittest.main()

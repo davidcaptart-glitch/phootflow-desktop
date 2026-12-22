@@ -30,7 +30,7 @@ def propose(model: Model) -> dict[str, dict]:
     lo, hi = np.min([i["lo"] for i in info.values()], axis=0), np.max([i["hi"] for i in info.values()], axis=0)
     tall = max(float(hi[1] - lo[1]), 1e-9)
     big = max(info.values(), key=lambda i: i["area"])
-    seen = []
+    seen, axis = [], float(big["c"][0])
     for p in model.doc["parts"]:
         i = info[p["id"]]
         w, long, short = i["wide"], float(i["size"].max()), max(float(i["size"].min()), 1e-9)
@@ -62,14 +62,33 @@ def propose(model: Model) -> dict[str, dict]:
             else:
                 s, why = {"thickness": 0.8 * w}, "Un volumen redondo, tan grueso como ancho."
             seen.append(p["id"])
+        side = _one_side(i, p, axis, info)
+        if side is not None:
+            s, why = {**s, "mirror": side}, why + " Solo está a un lado: la repito al otro."
         full = {"thickness": 0.0, "inflate": 1.0, "back": 1.0, "depth": 0.0, **s}
         full["thickness"], full["depth"] = round(full["thickness"], 1) or round(w, 2), round(full["depth"], 1)
         out[p["id"]] = {"set": full, "why": why}
     return out
 
 
+def _one_side(i: dict, p: dict, axis: float, info: dict) -> float | None:
+    """El eje, si la parte está entera a un lado y al otro no hay ninguna parecida."""
+    if p["mirror"] is not None or not (i["lo"][0] > axis or i["hi"][0] < axis):
+        return None
+    twin = np.array([2 * axis - i["c"][0], i["c"][1]])
+    near = 0.35 * float(i["size"].max())
+    if any(q is not i and np.abs(q["c"] - twin).max() < near and 0.5 < q["area"] / i["area"] < 2 for q in info.values()):
+        return None
+    return round(axis, 3)
+
+
 def _corners(p: dict) -> int:
     return len(Outline(clean(p["rings"])).corners())
+
+
+def area(p: dict) -> float:
+    """Lo que ocupa una parte en el dibujo, en mm²."""
+    return _area(clean(p["rings"]))
 
 
 def _touch(a: dict, b: dict) -> bool:

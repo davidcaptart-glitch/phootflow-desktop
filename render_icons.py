@@ -1,5 +1,5 @@
 """Iconos «Dos tonos» de los módulos 3D (aprobados, D-200; de las hojas de botones del lienzo): línea blanca y una pieza
-rellena con el color del módulo. Los usan RENDER y FORMS; SCULPT, cuando llegue, con su color."""
+rellena con el color del módulo. Los usan RENDER, FORMS y SCULPT, cada uno con su color."""
 from __future__ import annotations
 
 from functools import lru_cache
@@ -93,6 +93,39 @@ P = {
         '<circle cx="12" cy="4.5" r="2.3"/>'),
     'mirror': ('<path d="M12 3v18" stroke-dasharray="2 2"/><path d="M9 6 3 18h6ZM15 6l6 12h-6Z"/>',
         '<path d="M9 6 3 18h6Z"/>'),
+    # --- SCULPT (hoja «Botones3DSculpt», con el mismo trazo y su pieza rellena)
+    'clay': ('<path d="M3 17c3-4 6-4 9-2s6 2 9-2"/><path d="M3 21h18"/>',
+        '<path d="M3 17c3-4 6-4 9-2s6 2 9-2v8H3Z"/>'),
+    'draw': ('<path d="M3 18c4-8 8-8 9-6s4 2 9-6"/><circle cx="12" cy="12" r="2"/>',
+        '<circle cx="12" cy="12" r="3"/>'),
+    'smooth': ('<path d="M3 15c2-3 4 1 6-2s4 1 6-2 4 1 6-2"/><path d="M3 20c6-2 12-2 18 0"/>',
+        '<path d="M3 20c6-2 12-2 18 0v1.5H3Z"/>'),
+    'grab': ('<path d="M3 18c5 0 5-6 9-6s4 6 9 6"/><path d="M12 12V3M9 6l3-3 3 3"/>',
+        '<path d="M3 18c5 0 5-6 9-6s4 6 9 6Z"/>'),
+    'inflate': ('<circle cx="12" cy="13" r="7"/><path d="M12 2v3M5 5l2 2M19 5l-2 2"/>',
+        '<circle cx="12" cy="13" r="7"/>'),
+    'flatten': ('<path d="M3 13h18M3 17c4-3 14-3 18 0"/><path d="M8 4v6M16 4v6"/>',
+        '<path d="M3 13h18v4c-4-3-14-3-18 0Z"/>'),
+    'pinch': ('<path d="M3 18c5 0 7-10 9-12 2 2 4 12 9 12"/>',
+        '<path d="M3 18c5 0 7-10 9-12 2 2 4 12 9 12Z"/>'),
+    'plane_cut': ('<path d="M3 16c4-6 14-6 18 0"/><path d="M3 11h18" stroke-dasharray="3 2"/>',
+        '<path d="M3 16c4-6 14-6 18 0Z"/>'),
+    'symmetry': ('<path d="M12 3v18" stroke-dasharray="2 2"/><path d="M9 7 4 12l5 5M15 7l5 5-5 5"/>',
+        '<path d="M9 7 4 12l5 5Z"/>'),
+    'mask': ('<circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 0 0 16Z"/>',
+        '<path d="M12 4a8 8 0 0 0 0 16Z"/>'),
+    'remesh': ('<path d="M4 4h16v16H4z"/><path d="M4 9.3h16M4 14.6h16M9.3 4v16M14.6 4v16"/>',
+        '<path d="M9.3 9.3h5.3v5.3H9.3z"/>'),
+    'subdivide': ('<path d="M4 4h16v16H4z"/><path d="M12 4v16M4 12h16"/><path d="M8 4v16M16 4v16M4 8h16M4 16h16" stroke-width="1"/>',
+        '<path d="M4 4h8v8H4z"/>'),
+    'reduce': ('<path d="M4 20 12 4l8 16Z"/><path d="M8 12h8"/>',
+        '<path d="M8 12 12 4l4 8Z"/>'),
+    'puff': ('<path d="M5 14c0-5 3-8 7-8s7 3 7 8"/><path d="M3 18h18"/>',
+        '<path d="M5 14c0-5 3-8 7-8s7 3 7 8Z"/>'),
+    'lathe': ('<path d="M12 3v18" stroke-dasharray="2 2"/><path d="M12 5c4 0 6 2 6 4s-3 3-3 5 3 3 3 5"/><path d="M8 21h8"/>',
+        '<path d="M12 5c4 0 6 2 6 4s-3 3-3 5 3 3 3 5h-6Z"/>'),
+    'ribbon': ('<path d="M4 18c3-6 7-6 10-3"/><path d="M8 11c3-6 7-6 10-3"/><path d="M4 18l4-7M14 15l4-7"/>',
+        '<path d="M4 18c3-6 7-6 10-3l4-7c-3-3-7-3-10 3Z"/>'),
 }
 
 

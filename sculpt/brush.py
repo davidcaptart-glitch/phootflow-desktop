@@ -184,14 +184,14 @@ class Stroke:
         self.seen = np.zeros(len(s.pos), bool)
         self.ids: list[np.ndarray] = []
         self.before: list[np.ndarray] = []
-        self.dirty = np.zeros(0, np.int64)                # lo cambiado en el último movimiento
+        self.dirty = np.zeros(0, np.int64)                # lo que ha cambiado al empezar (el primer toque)
         self.dabs, self.done = 0, False
         if brush.kind == "grab":
             self._hold = [self._weights(c, n) for c, n in self._sides(self.last, self.normal)]
             self._from = [s.pos[i].copy() for i, _w, _d in self._hold]
             self._start = self.last.copy()
         else:
-            self.dab(self.last, self.normal)
+            self.dirty = self.dab(self.last, self.normal)
 
     # ------------------------------------------------------------------ piezas
     def _flip(self, v, about: float) -> np.ndarray:

@@ -1,0 +1,851 @@
+"""SCULPT: la distribución «Estudio de escultura» (lámina «SCULPT A»): barra de contexto, botones redondos a dos columnas, el
+lienzo, la barra de vistas y «Malla y capas». Aquí se enseña y se pregunta; lo que cambia algo está en `sculpt_view`.
+
+El primer paso con un dibujo es la **profundidad**: los tres reguladores de cada parte (grosor, relieve y adelanto), con la
+figura delante y el porqué de lo propuesto.
+"""
+from __future__ import annotations
+
+import time
+
+from PySide6.QtCore import QEvent, QObject, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QIcon, QPixmap
+from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDoubleSpinBox, QFrame, QGridLayout, QHBoxLayout, QHeaderView,
+                               QLabel, QMenu, QProgressBar, QPushButton, QScrollArea, QSlider, QToolButton, QTreeWidget,
+                               QTreeWidgetItem, QVBoxLayout, QWidget)
+
+import brand_icons as BI
+import fold_panel as FP
+import forms_panels as FPN
+import icons as IC
+import render_icons as RI
+import settings_link as SL
+import theme as T
+from forms_canvas import ACCENT as _FORMS
+from forms_panels import SOON, button, label, put
+from render3d.gizmo import show
+from render3d.pbr import grid_step
+from render3d.views import VIEWS
+from sculpt import doc as D
+from sculpt_canvas import ACCENT, MAX_PX, MIN_PX, SculptViewer
+
+tr = SL.tr
+# (grupo, [(clave, nombre, ayuda, ¿ya se puede?)])
+GROUPS = (
+    ("Pinceles", (("clay", "Arcilla", "", 0), ("draw", "Dibujar", "", 0),
+                  ("smooth", "Suavizar", "Quita bultos. Con Mayús suaviza cualquier pincel", 1),
+                  ("grab", "Estirar", "Coge la zona y llévala con el ratón", 1),
+                  ("inflate", "Inflar", "Saca volumen; con Ctrl, lo hunde", 1), ("flatten", "Aplanar", "", 0),
+                  ("pinch", "Pellizcar", "Junta hacia el centro y marca aristas; con Ctrl, abre", 1), ("plane_cut", "Recortar plano", "", 0))),
+    ("Malla y simetría", (("symmetry", "Simetría X", "Repite cada trazo al otro lado del eje", 1),
+                          ("mask", "Máscara", "Pinta lo que no se debe mover; con Ctrl, lo quita", 1),
+                          ("remesh", "Remallar", "", 0), ("subdivide", "Subdividir", "", 0), ("reduce", "Reducir", "", 0))),
+    ("Desde VECTOR", (("puff", "Inflar un dibujo", "Un dibujo de VECTOR o un SVG: cada capa, una parte", 1), ("lathe", "Tornear un perfil", "", 0),
+                      ("ribbon", "Extruir un trazo", "", 0))),
+)
+NAMES = {k: n for _g, ts in GROUPS for k, n, _t, _ok in ts}
+BRUSHES = ("smooth", "grab", "inflate", "pinch", "mask")
+TABS = (("brush", "Pinceles", 1), ("mesh", "Malla", 1), ("vector", "Desde VECTOR", 1), ("pose", "Pose", 0))
+STYLES = (("matte", "Mate"), ("clay", "Arcilla"), ("wire", "Alambre"), ("xray", "Rayos X"))
+VIEW_BTNS = (("persp", "Perspectiva"), ("top", "Planta"), ("front", "Alzado"), ("left", "Perfil"), ("iso", "Iso"))
+DETAILS = ((30_000, "Ligera"), (100_000, "Media"), (250_000, "Fina"), (500_000, "Muy fina"))
+SEATS = (("plane", "En su plano, sin apoyarse"), ("wrap", "Sobre otra, siguiendo su curva"), ("surface", "Sobre otra, sin doblarse"))
+HINT = {"": "Clic elige una parte; arrastrar gira la vista", "smooth": "Arrastra sobre la figura", "grab": "Coge una zona y tira",
+        "inflate": "Arrastra sobre la figura · Ctrl hunde · Mayús suaviza", "pinch": "Arrastra por la arista · Ctrl abre",
+        "mask": "Lo pintado no se mueve · Ctrl lo quita"}
+
+QSS = FPN.QSS.replace(_FORMS, ACCENT) + f"""
+QWidget#scTool QToolButton {{ border: 1px solid {T.EDGE}; border-radius: 23px; background: {T.SURFACE_2}; min-width: 44px; max-width: 44px;
+    min-height: 44px; max-height: 44px; }}
+QWidget#scTool QToolButton:hover {{ border-color: {T.EDGE_HOVER}; background: {T.SURFACE_3}; }}
+QWidget#scTool QToolButton:checked {{ border: 2px solid {ACCENT}; background: {T.SURFACE_4}; }}
+QWidget#scTool QToolButton:disabled {{ background: transparent; border-color: {T.LINE}; }}
+QLabel#scName {{ color: {T.TEXT_SOFT}; font-size: 10.5px; }}
+QLabel#scOff {{ color: {T.FAINT}; font-size: 10.5px; }}
+QFrame#scStep {{ background: {T.SURFACE_2}; border: 1px solid {ACCENT}; border-radius: 12px; }}
+QToolButton#fmBtn:checked {{ color: {T.WHITE}; border-color: {ACCENT}; background: {T.SURFACE_4}; }}
+QFrame#fmSeg QPushButton:disabled {{ color: {T.FAINT}; }}
+QLabel#scBig {{ color: {T.WHITE}; font-size: 13px; font-weight: 600; }}
+QSlider::handle:horizontal {{ background: {ACCENT}; }}
+"""
+
+
+class Amount(QWidget):
+    """Un regulador con su número al lado: `moved` mientras se arrastra."""
+    moved = Signal(float)
+
+    def __init__(self, text: str, lo: float, hi: float, unit: str, tip: str, dec: int = 1):
+        super().__init__()
+        g = QGridLayout(self)
+        g.setContentsMargins(0, 0, 0, 0)
+        g.setVerticalSpacing(1)
+        self.k = 10 ** dec
+        self.bar, self.num = QSlider(Qt.Horizontal), QDoubleSpinBox()
+        self.num.setDecimals(dec)
+        self.num.setSuffix(" " + unit)
+        self.num.setFixedWidth(96)
+        self.num.setKeyboardTracking(False)
+        self.range(lo, hi)
+        lb = label(text, "fmBody", False)
+        g.addWidget(lb, 0, 0)
+        g.addWidget(self.num, 0, 1)
+        g.addWidget(self.bar, 1, 0, 1, 2)
+        for w in (self, self.bar, self.num):
+            w.setToolTip(tr(tip))
+        self.bar.setAccessibleName(tr(text))
+        self.num.setAccessibleName(tr(text))
+        self.bar.valueChanged.connect(lambda v: self._go(v / self.k))
+        self.num.valueChanged.connect(self._go)
+
+    def range(self, lo: float, hi: float) -> None:
+        for w, k in ((self.bar, self.k), (self.num, 1)):
+            w.blockSignals(True)
+            w.setRange(*((round(lo * k), round(hi * k)) if w is self.bar else (lo, max(hi * 4, hi))))
+            w.blockSignals(False)
+
+    def _go(self, v: float) -> None:
+        self.put(v)
+        self.moved.emit(float(v))
+
+    def put(self, v: float) -> None:
+        for w, x in ((self.bar, round(v * self.k)), (self.num, v)):
+            w.blockSignals(True)
+            w.setValue(x)
+            w.blockSignals(False)
+
+    def value(self) -> float:
+        return self.num.value()
+
+
+class PartTree(QTreeWidget):
+    """Las partes, la de delante arriba. Se ordenan arrastrando; ojo y candado, con un clic."""
+    ordered = Signal(str, int)                # parte, sitio nuevo contado desde arriba
+
+    def __init__(self):
+        super().__init__()
+        self.setObjectName("fmTree")
+        self.setColumnCount(3)
+        self.setHeaderHidden(True)
+        self.setRootIsDecorated(False)
+        self.setIndentation(0)
+        self.setIconSize(QSize(18, 18))
+        self.setDragDropMode(QAbstractItemView.InternalMove)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.setAccessibleName(tr("Partes de la figura"))
+        h = self.header()
+        h.setStretchLastSection(False)
+        h.setMinimumSectionSize(28)
+        h.setSectionResizeMode(0, QHeaderView.Stretch)
+        for c in (1, 2):
+            h.setSectionResizeMode(c, QHeaderView.Fixed)
+            h.resizeSection(c, 32)
+
+    def dropEvent(self, e) -> None:
+        it, to = self.currentItem(), self.itemAt(e.position().toPoint())
+        n = self.indexOfTopLevelItem(to) if to else self.topLevelItemCount()
+        if to and self.dropIndicatorPosition() == QAbstractItemView.BelowItem:
+            n += 1
+        e.setDropAction(Qt.IgnoreAction)
+        e.accept()
+        if it:
+            was = self.indexOfTopLevelItem(it)
+            n -= n > was
+            if n != was:
+                self.ordered.emit(it.data(0, Qt.UserRole), n)
+
+
+def dot(color: str) -> QIcon:
+    from PySide6.QtGui import QPainter
+    pm = QPixmap(36, 36)
+    pm.fill(Qt.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.Antialiasing)
+    p.setBrush(QColor(color))
+    p.setPen(QColor(T.EDGE_HOVER))
+    p.drawEllipse(4, 4, 28, 28)
+    p.end()
+    pm.setDevicePixelRatio(2)
+    return QIcon(pm)
+
+
+class Ui(QObject):
+    def __init__(self, v):
+        super().__init__(v)
+        self.v = v
+        v.setStyleSheet(QSS)
+        root = QVBoxLayout(v)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(0)
+        self.tab = "brush"
+        root.addWidget(self._context())
+        body = QHBoxLayout()
+        body.setContentsMargins(0, 0, 0, 0)
+        body.setSpacing(0)
+        root.addLayout(body, 1)
+        body.addWidget(self._tools())
+        mid = QWidget()
+        mv = QVBoxLayout(mid)
+        mv.setContentsMargins(0, 0, 0, 0)
+        mv.setSpacing(0)
+        self.viewer = SculptViewer()
+        mv.addWidget(self.viewer, 1)
+        mv.addWidget(self._bottom())
+        body.addWidget(mid, 1)
+        self.right = QFrame()
+        self.right.setObjectName("fmSide")
+        self.right.setProperty("assistantAvoid", True)
+        self.right.setFixedWidth(316)
+        body.addWidget(self.right)
+        self.folds = [FP.Fold("sculpt", "parts", self.right, tr("Malla y capas"), "right", default_pin=True)]
+        self._right()
+        FP.install_tab(v, self.folds)
+        self._floats()
+        vw = self.viewer
+        vw.layoutChanged.connect(self._views)
+        vw.activeChanged.connect(lambda _i: self._views())
+        vw.cameraChanged.connect(lambda _i: self._camera())
+        vw.sizeWanted.connect(self.set_size)
+        vw.installEventFilter(self)
+        self.brush()
+
+    # ------------------------------------------------------------------ arriba
+    def _context(self) -> QFrame:
+        f = QFrame()
+        f.setObjectName("fmCtx")
+        f.setFixedHeight(52)
+        h = QHBoxLayout(f)
+        h.setContentsMargins(14, 0, 12, 0)
+        h.setSpacing(8)
+        h.addWidget(label("ESCULPIR", "fmLbl", False))
+        seg = QFrame()
+        seg.setObjectName("fmSeg")
+        seg.setFixedHeight(38)
+        s = QHBoxLayout(seg)
+        s.setContentsMargins(3, 3, 3, 3)
+        s.setSpacing(2)
+        self.tabs = {}
+        for k, t, ok in TABS:
+            b = QPushButton(tr(t))
+            b.setCheckable(True)
+            b.setEnabled(bool(ok))
+            b.setToolTip("" if ok else tr(SOON))
+            b.clicked.connect(lambda _=0, k=k: self.set_tab(k))
+            s.addWidget(b)
+            self.tabs[k] = b
+        h.addWidget(seg)
+        box = QWidget()
+        self.opts, self.bar_lay = {}, QHBoxLayout(box)
+        self.bar_lay.setContentsMargins(0, 0, 0, 0)
+        self.bar_lay.addStretch(1)
+        area = QScrollArea()                                  # si no cabe se desplaza: nunca ensancha la ventana
+        area.setObjectName("fmScroll")
+        area.setWidgetResizable(True)
+        area.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        area.setMinimumWidth(80)
+        area.setFixedHeight(46)
+        area.setWidget(box)
+        h.addWidget(area, 1)
+        # --- Pinceles
+        w, r = self._opts("brush")
+        r.addWidget(label("Tamaño", "fmHint", False))
+        self.size = QSlider(Qt.Horizontal)
+        self.size.setRange(MIN_PX, MAX_PX)
+        self.size.setFixedWidth(110)
+        self.size.setToolTip(tr("El círculo que ves en la figura ([ y ], o Alt + rueda)"))
+        self.size.setAccessibleName(tr("Tamaño del pincel"))
+        self.size.valueChanged.connect(self.set_size)
+        self.size_lbl = label("", "fmBody", False)
+        self.size_lbl.setFixedWidth(46)
+        r.addWidget(self.size)
+        r.addWidget(self.size_lbl)
+        r.addWidget(label("Fuerza", "fmHint", False))
+        self.force = QSlider(Qt.Horizontal)
+        self.force.setRange(1, 100)
+        self.force.setFixedWidth(90)
+        self.force.setToolTip(tr("Con un lápiz, la presión manda dentro de esta fuerza"))
+        self.force.setAccessibleName(tr("Fuerza del pincel"))
+        self.force.valueChanged.connect(self.set_force)
+        self.force_lbl = label("", "fmBody", False)
+        self.force_lbl.setFixedWidth(40)
+        r.addWidget(self.force)
+        r.addWidget(self.force_lbl)
+        self.fall = QComboBox()
+        self.fall.setToolTip(tr("Cómo se apaga el pincel hacia el borde"))
+        for k, t in (("soft", "Suave"), ("linear", "Recta"), ("sharp", "En punta"), ("flat", "Plana")):
+            self.fall.addItem(tr(t), k)
+        self.fall.activated.connect(lambda _i: self.set_falloff(self.fall.currentData()))
+        r.addWidget(self.fall)
+        # --- Malla
+        w, r = self._opts("mesh")
+        self.fine = QToolButton()
+        self.fine.setObjectName("fmBtn")
+        self.fine.setPopupMode(QToolButton.InstantPopup)
+        self.fine.setToolTip(tr("Cuántos triángulos: con más caben detalles más pequeños y todo va más despacio"))
+        m = QMenu(self.fine)
+        for n, t in DETAILS:
+            m.addAction(f"{tr(t)} · {n:,}".replace(",", ".") + " " + tr("triángulos"), lambda n=n: self.v.set_detail(n))
+        self.fine.setMenu(m)
+        r.addWidget(self.fine)
+        r.addWidget(button("Quitar la máscara", lambda: self.v.set_mask("clear"), "De la parte elegida"))
+        r.addWidget(button("Invertir la máscara", lambda: self.v.set_mask("invert"), "De la parte elegida"))
+        # --- Desde VECTOR
+        w, r = self._opts("vector")
+        r.addWidget(button("Traer un dibujo…", self.v.bring_drawing, "De VECTOR o un SVG: cada capa, una parte", True))
+        self.again = button("Poner al día", self.v.refresh_drawing, "Vuelve a leer el dibujo. Lo esculpido no se toca")
+        r.addWidget(self.again)
+        self.depth_btn = button("Profundidad", lambda: self.v.set_step(True), "Grosor, relieve y adelanto de cada parte")
+        r.addWidget(self.depth_btn)
+        self.sym = QToolButton()
+        self.sym.setObjectName("fmBtn")
+        self.sym.setText(tr("Simetría X"))
+        self.sym.setCheckable(True)
+        self.sym.setToolTip(tr("Repite cada trazo al otro lado del eje (X)"))
+        self.sym.clicked.connect(lambda on: self.v.set_symmetry(on))
+        h.addWidget(self.sym)
+        h.addSpacing(8)
+        self.name = QToolButton()
+        self.name.setObjectName("fmBtn")
+        self.name.setPopupMode(QToolButton.InstantPopup)
+        self.name.setToolTip(tr("La figura abierta: nueva, abrir, exportar y versiones"))
+        m = QMenu(self.name)
+        m.aboutToShow.connect(lambda: self.fill_file(m))
+        self.name.setMenu(m)
+        h.addWidget(self.name)
+        self.out = button("Exportar…", self.v.export_dialog, "GLB, OBJ o STL; se vuelve a leer para comprobarlo", True)
+        h.addWidget(self.out)
+        return f
+
+    def _opts(self, key: str):
+        w = QWidget()
+        r = QHBoxLayout(w)
+        r.setContentsMargins(0, 0, 0, 0)
+        r.setSpacing(6)
+        self.bar_lay.addWidget(w)
+        self.opts[key] = w
+        return w, r
+
+    def set_tab(self, k: str) -> None:
+        self.tab = k
+        for n, b in self.tabs.items():
+            put(b, n == k)
+        for n, w in self.opts.items():
+            w.setVisible(n == k)
+
+    def fill_file(self, m: QMenu) -> None:
+        v = self.v
+        m.clear()
+        for it in (("Nueva figura", "Ctrl+N", v.new_doc), ("Abrir…", "", v.open_dialog), ("Cambiar el nombre…", "", v.rename), None,
+                   ("Traer un dibujo de VECTOR o un SVG…", "Ctrl+I", v.bring_drawing), ("Exportar…", "Ctrl+E", v.export_dialog),
+                   ("Enviar a RENDER", "", v.to_render), None,
+                   ("Deshacer", "Ctrl+Z", v.undo), ("Rehacer", "Ctrl+Y", v.redo), None,
+                   ("Guardar una versión", "Ctrl+S", lambda: v.save_now(True)), ("Duplicar la figura", "", v.duplicate)):
+            if it is None:
+                m.addSeparator()
+                continue
+            t, key, fn = it
+            m.addAction(tr(t) + (f"\t{key}" if key else ""), fn)
+        old = m.addMenu(tr("Volver a una versión"))
+        for r in v.versions()[:15]:
+            when = time.strftime("%d/%m · %H:%M", time.localtime(r["when"]))
+            old.addAction(when + (f" · {r['label']}" if r.get("label") else ""), lambda p=r["path"]: v.restore(p))
+        old.setEnabled(not old.isEmpty())
+
+    # ------------------------------------------------------------------ izquierda
+    def _tools(self) -> QScrollArea:
+        area = QScrollArea()
+        area.setObjectName("fmScroll")
+        area.setFixedWidth(148)
+        area.setWidgetResizable(True)
+        area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        w = QWidget()
+        w.setObjectName("scTool")
+        g = QGridLayout(w)
+        g.setContentsMargins(10, 8, 8, 10)
+        g.setHorizontalSpacing(2)
+        g.setVerticalSpacing(2)
+        self.tool_btn, row = {}, 0
+        for title, items in GROUPS:
+            lb = label(title.upper(), "fmLbl")
+            lb.setAlignment(Qt.AlignHCenter)
+            lb.setContentsMargins(0, 6, 0, 2)
+            g.addWidget(lb, row, 0, 1, 2)
+            for i, (k, name, tip, ok) in enumerate(items):
+                row += 2 * (i % 2 == 0) - (i == 0)
+                b = QToolButton()
+                b.setCheckable(True)
+                b.setIcon(RI.icon(k, ACCENT, 22))
+                b.setIconSize(QSize(22, 22))
+                b.setEnabled(bool(ok))
+                b.setCursor(Qt.PointingHandCursor)
+                b.setAccessibleName(tr(name) + ("" if ok else f" ({tr(SOON)})"))
+                b.clicked.connect(lambda _=0, k=k: self.v.press(k))
+                b.tip = f"<b>{tr(name)}</b>%s<br>{tr(tip if ok else SOON)}"
+                b.setToolTip(b.tip % "")
+                g.addWidget(b, row, i % 2, Qt.AlignHCenter)
+                n = label(name, "scName" if ok else "scOff")
+                n.setAlignment(Qt.AlignHCenter | Qt.AlignTop)
+                g.addWidget(n, row + 1, i % 2)
+                self.tool_btn[k] = b
+            row += 2
+        g.setRowStretch(row, 1)
+        w.setStyleSheet(f"QWidget#scTool {{ background: {T.SURFACE}; }}")
+        area.setWidget(w)
+        return area
+
+    def keys(self, of: dict) -> None:
+        """Las teclas en uso, en la ayuda de cada botón."""
+        for k, key in of.items():
+            if k in self.tool_btn and key:
+                self.tool_btn[k].setToolTip(self.tool_btn[k].tip % f" · {key}")
+
+    # ------------------------------------------------------------------ lo que flota
+    def _floats(self) -> None:
+        host = self.viewer
+        self.views = QFrame(host)
+        self.views.setObjectName("fmFloat")
+        h = QHBoxLayout(self.views)
+        h.setContentsMargins(10, 3, 4, 3)
+        h.setSpacing(4)
+        h.addWidget(label("VISTAS DEL MODELO", "fmLbl", False))
+        self.modes = {}
+        for k, t, ic in (("single", "Solo 3D", "cube"), ("quad", "Cuatro vistas", "grid4")):
+            b = QPushButton(QIcon(RI.pixmap(ic, 14, ACCENT)), tr(t))
+            b.setCheckable(True)
+            b.clicked.connect(lambda _=0, k=k: self.set_mode(k))
+            h.addWidget(b)
+            self.modes[k] = b
+        self.nav = QFrame(host)
+        self.nav.setObjectName("fmFloat")
+        h = QHBoxLayout(self.nav)
+        h.setContentsMargins(6, 3, 12, 3)
+        h.setSpacing(2)
+        h.addWidget(button("⟲", lambda: self.turn(-45), "Girar la vista a la izquierda"))
+        self.view_name = label("", "fmHint", False)
+        h.addWidget(self.view_name)
+        h.addWidget(button("⟳", lambda: self.turn(45), "Girar la vista a la derecha"))
+        h.addWidget(button("−", lambda: self.zoom(1 / 1.25), "Alejar"))
+        self.zoom_lbl = label("100 %", "fmHint", False)
+        h.addWidget(self.zoom_lbl)
+        h.addWidget(button("+", lambda: self.zoom(1.25), "Acercar"))
+        h.addWidget(button("Encajar", self.fit, "Ver la figura entera (Ctrl+0)"))
+        self.grid_lbl = label("", "fmHint", False)
+        h.addWidget(self.grid_lbl)
+        self.hint = QLabel(host)
+        self.hint.setObjectName("fmHint")
+        self.toast = QLabel(host)
+        self.toast.setObjectName("fmSay")
+        self.toast.setWordWrap(True)
+        self.toast.hide()
+        self._quiet = QTimer(self, singleShot=True, timeout=self.toast.hide)
+        self.busy = QFrame(host)
+        self.busy.setObjectName("fmFloat")
+        h = QHBoxLayout(self.busy)
+        self.busy_lbl, self.prog = label("", "fmHint", False), QProgressBar()
+        self.prog.setObjectName("fmProg")
+        self.prog.setTextVisible(False)
+        self.prog.setFixedWidth(170)
+        self.prog.setRange(0, 100)
+        h.addWidget(self.busy_lbl)
+        h.addWidget(self.prog)
+        self.stop = button("Cancelar", lambda: self.v.cancel.set())
+        h.addWidget(self.stop)
+        self.busy.hide()
+        self._late = QTimer(self, singleShot=True, interval=350, timeout=lambda: (self.busy.show(), self.busy.raise_(), self.place()))
+        self.empty = self._empty(host)
+        self._views()
+
+    def _empty(self, host) -> QFrame:
+        v = self.v
+        f = QFrame(host)
+        f.setObjectName("fmEmpty")
+        f.setFixedWidth(430)
+        lay = QVBoxLayout(f)
+        lay.setContentsMargins(26, 22, 26, 22)
+        lay.setSpacing(10)
+        ic = QLabel()
+        ic.setPixmap(BI.pixmap("sculpt", 44))
+        lay.addWidget(ic, 0, Qt.AlignHCenter)
+        lay.addWidget(label("De tu dibujo a una figura", "fmTitle", False), 0, Qt.AlignHCenter)
+        t = label("Trae un dibujo con cada parte en su capa: la cabeza, los ojos, el cuerpo… Le das profundidad a cada una y después la esculpes.")
+        t.setAlignment(Qt.AlignCenter)
+        lay.addWidget(t)
+        lay.addWidget(button("Traer un dibujo de VECTOR o un SVG…", v.bring_drawing, "También puedes soltarlo aquí", True))
+        lay.addWidget(button("Abrir una figura guardada…", v.open_dialog))
+        return f
+
+    def eventFilter(self, o, e) -> bool:
+        if o is self.viewer and e.type() in (QEvent.Resize, QEvent.Show):
+            self.place()
+        return False
+
+    def place(self) -> None:
+        vw = self.viewer
+        w, h = vw.width(), vw.height()
+        self.empty.setVisible(not self.v.model.doc["parts"] and not self.v.busy)
+        self.toast.setMaximumWidth(max(220, min(620, w - 60)))
+        for f in (self.views, self.nav, self.busy, self.empty, self.hint):
+            f.adjustSize()
+        tw = min(self.toast.maximumWidth(), self.toast.fontMetrics().horizontalAdvance(self.toast.text()) + 36)
+        self.toast.resize(tw, self.toast.heightForWidth(tw))
+        self.views.move(max(8, (w - self.views.width()) // 2) if vw.layout3d.mode == "quad" else 14, 12)
+        self.hint.move(16, 16 + self.views.height() + 4)
+        self.hint.setVisible(vw.layout3d.mode != "quad")
+        self.nav.move((w - self.nav.width()) // 2, h - self.nav.height() - 14)
+        self.toast.move((w - self.toast.width()) // 2, h - self.nav.height() - 28 - self.toast.height())
+        self.busy.move((w - self.busy.width()) // 2, 18 + self.views.height())
+        self.empty.move(max(0, (w - self.empty.width()) // 2), max(0, (h - self.empty.height()) // 2))
+
+    def say(self, text: str, ms: int = 6000) -> None:
+        if text:
+            self.toast.setText(tr(text))
+            self.toast.show()
+            self.toast.raise_()
+            self.place()
+            self._quiet.start(ms)
+
+    def working(self, text: str) -> None:
+        """Lo que tarda, con Cancelar; lo que va rápido no parpadea."""
+        self._late.stop()
+        self.busy_lbl.setText(text)
+        self.prog.setValue(0)
+        if text:
+            self._late.start()
+        else:
+            self.busy.hide()
+            self.place()
+
+    def progress(self, v: float, text: str) -> None:
+        if self.v.busy:
+            self.prog.setValue(round(100 * v))
+            if text:
+                self.busy_lbl.setText(text)
+            self.busy.adjustSize()
+
+    # ------------------------------------------------------------------ vistas
+    def set_mode(self, mode: str) -> None:
+        self.viewer.set_mode(mode)
+        self._views()
+
+    def look(self, name: str) -> None:
+        self.viewer.set_view(name)
+        self._views()
+
+    def fit(self) -> None:
+        self.viewer.fit()
+        self._camera()
+
+    def turn(self, a: float) -> None:
+        cam = self.viewer.layout3d.cams[self.viewer.layout3d.active]
+        if cam.ortho and getattr(cam, "view", "") != "iso":
+            self.say("Las vistas planas no se giran: hazlo en la perspectiva")
+            return
+        cam.yaw += a
+        self.viewer.update()
+
+    def zoom(self, k: float) -> None:
+        self.viewer.layout3d.cams[self.viewer.layout3d.active].zoom(1 / k)
+        self.viewer.update()
+        self._camera()
+
+    def _views(self) -> None:
+        lay = self.viewer.layout3d
+        for k, b in self.modes.items():
+            put(b, k == lay.mode)
+        now = getattr(lay.cams[lay.active], "view", "")
+        for k, b in self.view_btn.items():
+            put(b, k == now)
+        self.view_name.setText(tr("Perspectiva" if now == "persp" else VIEWS[now][0] if now in VIEWS else ""))
+        self._camera()
+        self.place()
+
+    def _camera(self) -> None:
+        lay = self.viewer.layout3d
+        i = lay.active
+        cam, r = lay.cams[i], self.viewer._rect(i)
+        whole = type(cam)(getattr(cam, "view", "persp"))
+        whole.yaw, whole.pitch, whole.ortho, whole.fov = cam.yaw, cam.pitch, cam.ortho, cam.fov
+        whole.fit(self.viewer.bbox(), r[2] / max(r[3], 1))
+        self.zoom_lbl.setText(f"{round(100 * whole.dist / max(cam.dist, 1e-9))} %")
+        self.grid_lbl.setText(tr("Rejilla") + f" {show(grid_step(cam.half * 2 / max(r[3], 1)))}")
+
+    # ------------------------------------------------------------------ abajo
+    def _bottom(self) -> QFrame:
+        f = QFrame()
+        f.setObjectName("fmBar")
+        f.setFixedHeight(50)
+        f.setMinimumWidth(1)
+        h = QHBoxLayout(f)
+        h.setContentsMargins(14, 0, 14, 0)
+        h.setSpacing(8)
+        self.view_btn = {}
+        for k, t in VIEW_BTNS:
+            b = button(t, lambda k=k: self.look(k), "", name="fmPill")
+            b.setCheckable(True)
+            h.addWidget(b)
+            self.view_btn[k] = b
+        h.addSpacing(10)
+        h.addWidget(label("Estilo", "fmHint", False))
+        seg = QFrame()
+        seg.setObjectName("fmStyle")
+        seg.setFixedHeight(34)
+        s = QHBoxLayout(seg)
+        s.setContentsMargins(3, 2, 3, 2)
+        s.setSpacing(2)
+        self.style_btn = {}
+        for k, t in STYLES:
+            b = QPushButton(tr(t))
+            b.setCheckable(True)
+            b.clicked.connect(lambda _=0, k=k: self.set_style(k))
+            s.addWidget(b)
+            self.style_btn[k] = b
+        h.addWidget(seg)
+        h.addStretch(1)
+        self.count = label("", "fmHint", False)
+        h.addWidget(self.count)
+        put(self.style_btn["matte"], True)
+        return f
+
+    def set_style(self, k: str) -> None:
+        for n, b in self.style_btn.items():
+            put(b, n == k)
+        self.viewer.set_option("mode", {"wire": "wire", "clay": "clay"}.get(k, "shaded"))
+        self.viewer.set_option("xray", k == "xray")
+
+    # ------------------------------------------------------------------ derecha
+    def _right(self) -> None:
+        lay = QVBoxLayout(self.right)
+        lay.setContentsMargins(14, 12, 12, 10)
+        lay.setSpacing(7)
+        h = QHBoxLayout()
+        self.title = label("Malla y capas", "fmTitle")
+        h.addWidget(self.title, 1)
+        h.addWidget(self.folds[0].header())
+        lay.addLayout(h)
+        # --- el primer paso
+        f = self.step = QFrame()
+        f.setObjectName("scStep")
+        s = QVBoxLayout(f)
+        s.setContentsMargins(12, 10, 12, 10)
+        s.setSpacing(6)
+        s.addWidget(label("Primero, la profundidad", "scBig", False))
+        t = label("Un dibujo no dice cuánto sobresale cada cosa. Esto es una propuesta por el tamaño y el sitio de cada capa: gira la "
+                  "figura y cambia lo que no te cuadre.")
+        t.setMinimumHeight(t.heightForWidth(262))
+        s.addWidget(t)
+        r = QHBoxLayout()
+        r.addWidget(label("Alto", "fmHint", False))
+        self.tall = QDoubleSpinBox()
+        self.tall.setRange(1, 5000)
+        self.tall.setDecimals(0)
+        self.tall.setSuffix(" mm")
+        self.tall.setKeyboardTracking(False)
+        self.tall.setAccessibleName(tr("Alto de la figura"))
+        self.tall.setToolTip(tr("El alto de la figura entera"))
+        self.tall.editingFinished.connect(lambda: self.v.set_height(self.tall.value()))
+        r.addWidget(self.tall)
+        r.addStretch(1)
+        r.addWidget(button("De lado", lambda: self.look("left"), "De perfil es como mejor se ve el grosor"))
+        r.addWidget(button("De frente", self.v.look_front, "Como el dibujo, un poco girada"))
+        s.addLayout(r)
+        r = QHBoxLayout()
+        self.which = label("", "fmHint", False)
+        r.addWidget(self.which)
+        r.addStretch(1)
+        r.addWidget(button("‹", lambda: self.v.next_part(-1), "La parte anterior"))
+        r.addWidget(button("Siguiente ›", lambda: self.v.next_part(1), "Pasar a la siguiente parte"))
+        s.addLayout(r)
+        s.addWidget(button("Así está bien: a esculpir", lambda: self.v.set_step(False), "Puedes volver aquí cuando quieras", True))
+        lay.addWidget(f)
+        self.parts_lbl = label("PARTES · la de arriba, delante", "fmLbl")
+        lay.addWidget(self.parts_lbl)
+        t = self.tree = PartTree()
+        t.currentItemChanged.connect(lambda i, _o: i and self.v.select(i.data(0, Qt.UserRole)))
+        t.itemClicked.connect(self._clicked)
+        t.itemDoubleClicked.connect(lambda i, c: c == 0 and self.v.rename_part(i.data(0, Qt.UserRole)))
+        t.customContextMenuRequested.connect(self._menu)
+        t.ordered.connect(self.v.order)
+        lay.addWidget(t, 3)
+        area = QScrollArea()
+        area.setObjectName("fmScroll")
+        area.setWidgetResizable(True)
+        area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.props = QWidget()
+        self.props.setObjectName("fmTools")
+        p = QVBoxLayout(self.props)
+        p.setContentsMargins(0, 4, 6, 0)
+        p.setSpacing(8)
+        self.part_lbl = label("", "scBig")
+        p.addWidget(self.part_lbl)
+        self.why = label("")
+        p.addWidget(self.why)
+        self.amount = {
+            "thickness": Amount("Grosor", 0.2, 60, "mm", "De delante a atrás, en su punto más gordo"),
+            "inflate": Amount("Relieve", 0, 100, "%", "0 = plano, como un recorte; 100 = redondo", 0),
+            "depth": Amount("Adelanto", -40, 40, "mm", "Cuánto va por delante de su sitio (o por detrás)"),
+            "back": Amount("Por detrás", 0, 100, "%", "0 = plano por la espalda; 100 = igual que por delante", 0)}
+        for k, w in self.amount.items():
+            w.moved.connect(lambda x, k=k: self.v.nudge(k, x / 100 if k in ("inflate", "back") else x))
+            p.addWidget(w)
+        self.seat = QComboBox()
+        for k, t_ in SEATS:
+            self.seat.addItem(tr(t_), k)
+        self.seat.activated.connect(lambda _i: self.v.set_seat(self.seat.currentData(), self.on.currentData()))
+        self.seat.setAccessibleName(tr("Dónde se apoya"))
+        p.addWidget(self.seat)
+        self.on = QComboBox()
+        self.on.setAccessibleName(tr("Sobre qué parte"))
+        self.on.activated.connect(lambda _i: self.v.set_seat(self.seat.currentData(), self.on.currentData()))
+        p.addWidget(self.on)
+        self.twin = QCheckBox(tr("Igual al otro lado"))
+        self.twin.setToolTip(tr("Para una oreja o un brazo dibujados una vez, o para que los dos lados sean idénticos"))
+        self.twin.clicked.connect(lambda on: self.v.set_twin(on))
+        p.addWidget(self.twin)
+        r = QHBoxLayout()
+        self.color = button("Color…", self.v.pick_color, "El color de la parte y de su espalda")
+        r.addWidget(self.color)
+        self.paint = QCheckBox(tr("Con su dibujo"))
+        self.paint.setToolTip(tr("El dibujo de la capa por delante, o solo su color"))
+        self.paint.clicked.connect(lambda on: self.v.change("Pintura de la parte", paint="drawing" if on else "color"))
+        r.addWidget(self.paint)
+        r.addStretch(1)
+        p.addLayout(r)
+        self.back_to = button("Volver a lo propuesto", self.v.propose_part, "Los reguladores de esta parte, como al empezar")
+        p.addWidget(self.back_to)
+        p.addStretch(1)
+        area.setWidget(self.props)
+        lay.addWidget(area, 5)
+
+    def _clicked(self, it, col: int) -> None:
+        pid = it.data(0, Qt.UserRole)
+        if col == 1:
+            self.v.flip(pid, "visible")
+        elif col == 2:
+            self.v.flip(pid, "locked")
+
+    def _menu(self, at) -> None:
+        it = self.tree.itemAt(at)
+        if it:
+            self.part_menu(it.data(0, Qt.UserRole)).exec(self.tree.viewport().mapToGlobal(at))
+
+    def part_menu(self, pid: str) -> QMenu:
+        v, m = self.v, QMenu(self.tree)
+        p, n = D.get(v.model.doc, pid), v.place_of(pid)
+        m.addAction(tr("Cambiar el nombre…"), lambda: v.rename_part(pid))
+        m.addAction(tr("Ocultar" if p["visible"] else "Enseñar"), lambda: v.flip(pid, "visible"))
+        m.addAction(tr("Quitar el candado" if p["locked"] else "Bloquear"), lambda: v.flip(pid, "locked"))
+        m.addAction(tr("Ver solo esta" if not v.viewer.isolated else "Ver todas"), lambda: v.alone(pid))
+        m.addSeparator()
+        a = m.addAction(tr("Más adelante"), lambda: v.order(pid, n - 1))
+        a.setEnabled(n > 0)
+        a = m.addAction(tr("Más atrás"), lambda: v.order(pid, n + 1))
+        a.setEnabled(n < len(v.model.doc["parts"]) - 1)
+        m.addSeparator()
+        m.addAction(tr("Quitar lo esculpido"), lambda: v.unsculpt(pid)).setEnabled(v.is_sculpted(pid))
+        m.addAction(tr("Borrar la parte"), lambda: v.remove(pid))
+        return m
+
+    # ------------------------------------------------------------------ poner al día
+    def sync(self) -> None:
+        v = self.v
+        doc = v.model.doc
+        self.name.setText(self.name.fontMetrics().elidedText(doc["name"], Qt.ElideRight, 150) + "  ▾")
+        have = bool(doc["parts"])
+        self.out.setEnabled(have)
+        self.again.setEnabled(bool(doc.get("source")))
+        self.depth_btn.setEnabled(have)
+        self.step.setVisible(v.step and have)
+        self.title.setText(tr("Profundidad" if v.step and have else "Malla y capas"))
+        for w in (self.parts_lbl, self.tree, self.props):
+            w.setVisible(have)
+        t = self.tree
+        t.blockSignals(True)
+        t.clear()
+        for p in reversed(doc["parts"]):
+            it = QTreeWidgetItem([p["name"], "", ""])
+            it.setData(0, Qt.UserRole, p["id"])
+            it.setFlags(it.flags() & ~Qt.ItemIsDropEnabled)
+            it.setIcon(0, dot(p["color"]))
+            it.setIcon(1, IC.icon("eye" if p["visible"] else "eye_off", 16, T.TEXT_SOFT if p["visible"] else T.FAINT))
+            it.setIcon(2, IC.icon("lock" if p["locked"] else "unlock", 15, ACCENT if p["locked"] else T.FAINT))
+            it.setToolTip(1, tr("Ocultar" if p["visible"] else "Enseñar"))
+            it.setToolTip(2, tr("Bloqueada: no se esculpe ni se cambia" if p["locked"] else "Bloquear"))
+            if not p["visible"]:
+                it.setForeground(0, QColor(T.FAINT))
+            t.addTopLevelItem(it)
+            if p["id"] == v.sel:
+                t.setCurrentItem(it)
+        t.blockSignals(False)
+        self.part()
+        n = sum(len(m["tri"]) for k, m in v.model._mesh.items())
+        self.count.setText(f"{tr('Malla')} {n:,} ".replace(",", ".") + tr("triángulos") + " · " + tr("cerrada") if have else "")
+        self.fine.setText(f"{tr('Detalle')}: {n:,}".replace(",", ".") + "  ▾")
+        self.fine.setEnabled(have)
+        put(self.sym, v.viewer.symmetry is not None)
+        put(self.tool_btn["symmetry"], v.viewer.symmetry is not None)
+        self._camera()
+        self.place()
+
+    def part(self) -> None:
+        """Los reguladores de la parte elegida."""
+        v, p = self.v, self.v.part
+        self.props.setEnabled(p is not None and not p["locked"])
+        if p is None:
+            self.part_lbl.setText("")
+            self.why.setText("")
+            return
+        n = v.place_of(p["id"])
+        self.which.setText(f"{n + 1} {tr('de')} {len(v.model.doc['parts'])}")
+        self.part_lbl.setText(p["name"] + (" · " + tr("bloqueada") if p["locked"] else ""))
+        self.why.setText((tr("Propuesta: ") + tr(p["why"])) if p["why"] else "")
+        self.why.setVisible(bool(p["why"]))
+        self.back_to.setVisible(bool(p["why"]))
+        th, big = v.model.thickness(p["id"]), v.size() * 0.5
+        if self.amount["thickness"].bar.maximum() != round(big * 10):
+            self.amount["thickness"].range(0.2, big)
+            self.amount["depth"].range(-big, big)
+        for k, x in (("thickness", th), ("inflate", p["recipe"]["inflate"] * 100), ("depth", p["depth"]), ("back", p["recipe"]["back"] * 100)):
+            self.amount[k].put(x)
+        doc = v.model.doc["parts"]
+        behind = doc[:doc.index(p)]
+        self.seat.setCurrentIndex(max(0, self.seat.findData(p["seat"])))
+        self.seat.setEnabled(bool(behind))
+        self.on.clear()
+        for q in reversed(behind):
+            self.on.addItem(tr("Sobre: ") + q["name"], q["id"])
+        self.on.setCurrentIndex(max(0, self.on.findData(p["on"])))
+        self.on.setVisible(p["seat"] != "plane" and bool(behind))
+        put(self.twin, p["mirror"] is not None)
+        self.color.setIcon(dot(p["color"]))
+        put(self.paint, p["paint"] == "drawing" and bool(p["tex"]))
+        self.paint.setEnabled(bool(p["tex"]))
+
+    # ------------------------------------------------------------------ pincel
+    def set_size(self, px: int) -> None:
+        self.viewer.px = min(MAX_PX, max(MIN_PX, int(px)))
+        self.brush()
+        self.viewer.update()
+
+    def set_force(self, v: int) -> None:
+        self.viewer.strength = min(100, max(1, int(v))) / 100
+        self.brush()
+
+    def set_falloff(self, k: str) -> None:
+        self.viewer.falloff = k
+        self.brush()
+        self.viewer.update()
+
+    def brush(self) -> None:
+        """El pincel de ahora, en los botones y en la barra."""
+        vw = self.viewer
+        for k in BRUSHES:
+            put(self.tool_btn[k], vw.kind == k)
+        for w, x in ((self.size, vw.px), (self.force, round(vw.strength * 100))):
+            w.blockSignals(True)
+            w.setValue(x)
+            w.blockSignals(False)
+        self.size_lbl.setText(f"{vw.px} px")
+        self.force_lbl.setText(f"{round(vw.strength * 100)} %")
+        self.fall.setCurrentIndex(max(0, self.fall.findData(vw.falloff)))
+        self.hint.setText(tr(HINT[vw.kind]))
+        self.place()
