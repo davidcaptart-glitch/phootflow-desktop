@@ -286,5 +286,85 @@ class VectorTest(Base):
         self.assertTrue(any(all(abs(a - b) < 0.002 for a, b in zip(v, want)) for v in ops))
 
 
+class GradientAlphaTest(Base):
+    """Qt escribe la opacidad de un degradado como /SMask /S /Alpha: sale con una sola opacidad. fix_gradient_alpha
+    la pasa a /S /Luminosity (el gris es la opacidad), en RGB y en CMYK, y los exportadores lo llaman."""
+
+    def gradient_pdf(self, path, cmyk):
+        w = QPdfWriter(path)
+        if cmyk:
+            w.setColorModel(QPdfWriter.ColorModel.CMYK)
+        w.setPageSize(QPageSize(QSizeF(100, 100), QPageSize.Millimeter))
+        q = QPainter(w)
+        g = QLinearGradient(0, 0, 0, 400)
+        g.setColorAt(0, QColor(250, 120, 0, 255))
+        g.setColorAt(1, QColor(250, 120, 0, 60))
+        q.fillRect(QRectF(50, 50, 400, 400), QBrush(g))
+        q.fillRect(QRectF(500, 50, 100, 100), QColor(0, 0, 0))
+        q.end()
+        return path
+
+    def masks(self, path):
+        return [o.head for o in all_objects(path).values() if o.raw is None and b"/SMask" in o.head
+                and b"/G " in o.head]
+
+    def test_fix_rgb_and_cmyk(self):
+        for cmyk in (False, True):
+            with self.subTest(cmyk=cmyk):
+                path = self.gradient_pdf(self.p(f"g{int(cmyk)}.pdf"), cmyk)
+                self.assertTrue(any(b"/S /Alpha" in m for m in self.masks(path)))   # el fallo de Qt
+                self.assertEqual(PC.fix_gradient_alpha(path), 1)
+                ms = self.masks(path)
+                self.assertTrue(ms and all(b"/S /Luminosity" in m for m in ms))
+                forms = [o for o in all_objects(path).values() if b"/Subtype /Form" in o.head]
+                self.assertTrue(all(b"/CS /DeviceGray" in o.head for o in forms))
+                self.assertTrue(PR.inspect_pdf(path)["ok"])
+                self.assertEqual(PC.fix_gradient_alpha(path), 0)                   # una sola vez
+
+    def test_nothing_to_fix_untouched(self):
+        path = self.p("plain.pdf")
+        w = QPdfWriter(path)
+        q = QPainter(w)
+        q.fillRect(QRectF(0, 0, 100, 100), QColor(10, 20, 30))
+        q.end()
+        before = read(path)
+        self.assertEqual(PC.fix_gradient_alpha(path), 0)
+        self.assertEqual(read(path), before)
+        self.assertEqual(PC.fix_gradient_alpha(self.p("no-existe.pdf")), 0)
+
+    @unittest.skipUnless(HAVE, "sin RSWOP.icm")
+    def test_survives_profile(self):
+        path = self.gradient_pdf(self.p("g.pdf"), True)
+        PC.fix_gradient_alpha(path)
+        PC.apply_profile(path, RSWOP)
+        self.assertTrue(all(b"/S /Luminosity" in m for m in self.masks(path)))
+
+    def test_exporters(self):
+        import vector_model as VM
+        import vector_paint as VPT
+        import vector_pdf as VP
+        d = VM.new_document(300, 200, "Degradado")
+        grad = VPT.linear([{"o": 0, "c": "#FF8000FF"}, {"o": 1, "c": "#FF800020"}], 0.5, 0, 0.5, 1)
+        VM.layers(d)[0]["children"].append(VM.rect(0, 0, 200, 150, st=VM.style(fill=grad)))
+        for cmyk in (False, True):
+            with self.subTest("vector", cmyk=cmyk):
+                VP.export_pdf(d, self.p(f"v{int(cmyk)}.pdf"), cmyk=cmyk)
+                ms = self.masks(self.p(f"v{int(cmyk)}.pdf"))
+                self.assertTrue(ms and all(b"/S /Luminosity" in m for m in ms))
+        calls = []
+        orig = PC.fix_gradient_alpha
+        PC.fix_gradient_alpha = lambda p: calls.append(p) or 0
+        try:
+            doc = PR.new_print_document("Tarjeta de visita 85×55")
+            PR.export_print_pdf(doc, self.p("f.pdf"), G.ImageCache(), PR.generic_profile())
+            G.export_pdf(G.ensure_pages(G.new_design(80, 50, unit="mm")), self.p("g.pdf"), G.ImageCache(), 3.0,
+                         True, True)
+            PR.export_panels_pdf(PR.new_print_document("Valla 8×3 m"), 0, self.p("p.pdf"), G.ImageCache(),
+                                 PR.generic_profile(), {"roll_mm": 1600, "overlap_mm": 20})
+        finally:
+            PC.fix_gradient_alpha = orig
+        self.assertEqual(len(calls), 3)
+
+
 if __name__ == "__main__":
     unittest.main()

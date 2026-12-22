@@ -973,6 +973,8 @@ def export_print_pdf(doc: dict, path: str, cache, profile: dict, pages: list[int
     pt = PT_PER_MM
     add_page_boxes(tmp, [((s - b) * pt, (s - b) * pt, (pw - s + b) * pt, (ph - s + b) * pt,
                           s * pt, s * pt, (pw - s) * pt, (ph - s) * pt) for pw, ph, tw, th, s, b in boxes])
+    import pdf_cmyk as _PC
+    _PC.fix_gradient_alpha(tmp)            # opacidad de los degradados (fallo de Qt), también en RGB
     icc = pdf_icc(doc, profile) if cmyk else ""
     note = ""
     if icc:   # colores, degradados y fotos con el perfil del fabricante; grises en solo K (pdf_cmyk)
@@ -1088,6 +1090,8 @@ def export_panels_pdf(doc: dict, i: int, path: str, cache, profile: dict, settin
     pt = PT_PER_MM
     add_page_boxes(tmp, [(s * pt, s * pt, (pw - s) * pt, (ph - s) * pt, s * pt, s * pt, (pw - s) * pt,
                           (ph - s) * pt) for pw, ph, s in boxes])
+    import pdf_cmyk as _PC
+    _PC.fix_gradient_alpha(tmp)            # opacidad de los degradados (fallo de Qt), también en RGB
     icc = pdf_icc(doc, profile) if cmyk else ""
     note = ""
     if icc:

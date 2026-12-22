@@ -152,6 +152,8 @@ def export_pdf(doc: dict, path: str, boards: list[int] | None = None, bleed_mm: 
         p.end()
     PR.add_page_boxes(tmp, boxes)
     import color_cmyk as CC
+    import pdf_cmyk as _PC
+    _PC.fix_gradient_alpha(tmp)            # opacidad de los degradados (fallo de Qt), también en RGB
     note = ""
     if cmyk and CC.is_cmyk_profile(icc):
         import pdf_cmyk

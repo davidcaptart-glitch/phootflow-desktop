@@ -2537,6 +2537,8 @@ def export_pdf(d: dict, path: str, cache: ImageCache, bleed_mm: float = 3.0, mar
             w.newPage()
         _paint_print(p, pv, cache, bleed, marks, cmyk, res)
     p.end()
+    import pdf_cmyk
+    pdf_cmyk.fix_gradient_alpha(path)      # opacidad de los degradados (fallo de Qt), también en RGB
     prof = print_icc(d, icc) if cmyk else ""
     if prof:
         import pdf_cmyk

@@ -300,6 +300,109 @@ def _validate(path: str, pages: int) -> None:
             zlib.decompress(o.raw)
 
 
+# ------------------------------------------------------------------ degradados con opacidad (fallo de Qt)
+# Qt escribe la opacidad de un degradado como máscara suave `/SMask << /S /Alpha /G form >>` cuyo grupo solo pinta un
+# sombreado gris con la opacidad de cada parada. Con /S /Alpha la máscara toma la cobertura del grupo (siempre 1):
+# el degradado sale con una sola opacidad en cualquier lector. Lo que corresponde es /S /Luminosity (el gris del
+# sombreado es la opacidad) con el grupo en DeviceGray. Pasa igual en RGB y en CMYK.
+
+_SH_ONLY = re.compile(rb"^\s*(?:q\s+)?/(\w+)\s+sh\s*(?:Q\s*)?$")
+
+
+def fix_gradient_alpha(path: str) -> int:
+    """Corrige en `path` las máscaras de los degradados con opacidad que escribe Qt (ver arriba). Devuelve cuántas;
+    nunca lanza: si algo no cuadra, el PDF queda como estaba."""
+    try:
+        return _fix_gradient_alpha(path)
+    except Exception:   # noqa: BLE001
+        try:
+            os.remove(path + ".alpha")
+        except OSError:
+            pass
+        return 0
+
+
+def _fix_gradient_alpha(path: str) -> int:
+    """Corrige en `path` (actualización incremental) las máscaras de degradados con opacidad que escribe Qt.
+    Devuelve cuántas. Solo toca un ExtGState con /S /Alpha cuyo grupo pinta únicamente un sombreado DeviceGray; si
+    algo no cuadra, el archivo queda como estaba."""
+    import production as PR
+    with open(path, "rb") as f:
+        data = f.read()
+    offs, trailer, start = PR._xref(data)
+    objs = {}
+
+    def get(n):
+        if n not in objs:
+            objs[n] = _read(data, n, offs[n], offs)
+        return objs[n]
+    new: dict[int, bytes] = {}
+    for n in sorted(offs):
+        try:
+            o = get(n)
+        except (ValueError, KeyError):
+            continue
+        if o.raw is not None or b"/SMask" not in o.head:
+            continue
+        m = re.search(rb"/S\s*/Alpha\s*/G\s+(\d+)\s+0\s+R", o.head)
+        if not m:
+            continue
+        g = int(m.group(1))
+        try:
+            form = get(g)
+            body = _decoded(form)
+        except (ValueError, KeyError, zlib.error):
+            continue
+        sm = _SH_ONLY.match(body or b"")
+        rs = re.search(rb"/" + (sm.group(1) if sm else b"-") + rb"\s+(\d+)\s+0\s+R", form.head)
+        if not sm or not rs:
+            continue
+        try:
+            sh = get(int(rs.group(1)))
+        except (ValueError, KeyError):
+            continue
+        if not re.search(rb"/ColorSpace\s*/DeviceGray", sh.head):
+            continue
+        new[n] = o.head[:m.start()] + b"/S /Luminosity /BC [0] /G " + m.group(1) + b" 0 R" + o.head[m.end():]
+        head = form.head
+        if g not in new:
+            if re.search(rb"/Group\s*<<", head):
+                head = re.sub(rb"/Group\s*<<\s*/S\s*/Transparency", b"/Group << /S /Transparency /CS /DeviceGray",
+                              head, count=1)
+            else:
+                head = head[:-2] + b" /Group << /S /Transparency /CS /DeviceGray >> >>"
+            new[g] = head + b"\nstream\n" + form.raw + b"\nendstream"
+    if not new:
+        return 0
+    out = io.BytesIO()
+    out.write(data if data.endswith(b"\n") else data + b"\n")
+    pos = {}
+    for n in sorted(new):
+        pos[n] = out.tell()
+        out.write(f"{n} 0 obj\n".encode() + new[n] + b"\nendobj\n")
+    xpos = out.tell()
+    out.write(b"xref\n")
+    for n in sorted(pos):
+        out.write(f"{n} 1\n{pos[n]:010d} 00000 n \n".encode())
+    size = max(int(trailer.get("Size", b"0").split()[0]), max(offs) + 1)
+    tr = [f"/Size {size}", f"/Prev {start}"]
+    for k in ("Root", "Info", "ID"):
+        if k in trailer:
+            tr.append(f"/{k} {trailer[k].decode()}")
+    out.write(("trailer\n<< " + " ".join(tr) + f" >>\nstartxref\n{xpos}\n%%EOF\n").encode())
+    tmp = path + ".alpha"
+    with open(tmp, "wb") as f:
+        f.write(out.getvalue())
+    try:
+        if not PR.inspect_pdf(tmp)["ok"]:
+            raise ValueError("estructura")
+    except Exception:   # noqa: BLE001 — si no cuadra, el PDF de antes sigue entero
+        os.remove(tmp)
+        return 0
+    os.replace(tmp, path)
+    return sum(1 for body in new.values() if b"/S /Luminosity" in body)
+
+
 def safe_apply(path: str, icc: str) -> str:
     """`apply_profile` sin riesgo: "" si se convirtió; si no, el PDF queda como estaba (CMYK con la fórmula de Qt)
     y devuelve el aviso para quien exporta."""
