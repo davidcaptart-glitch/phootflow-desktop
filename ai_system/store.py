@@ -25,7 +25,7 @@ SCHEMA = 1
 
 # Qué se guarda de cada evento del motor (`ToolEngine._audit`): solo estas claves, con valores sencillos
 ALLOWED = {"task", "tool", "code", "level", "origin", "params", "phash", "approval", "rules", "answer", "by", "via",
-           "why", "mode", "envs", "ok", "expires"}
+           "why", "mode", "envs", "ok", "expires", "client"}
 
 _DDL = f"""
 CREATE TABLE IF NOT EXISTS ai_meta (k TEXT PRIMARY KEY, v TEXT);
