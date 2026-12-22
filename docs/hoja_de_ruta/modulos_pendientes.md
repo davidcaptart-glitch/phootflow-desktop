@@ -163,13 +163,32 @@ Estado: «el más completo»; todas las pruebas pasan salvo la dependencia de en
 | G1 | ✅ **Hecho** (`tests/_qt_env.py`, sesión A). **Prueba de plantillas frágil** (depende de las fuentes del entorno): fijar `QT_QPA_FONTDIR` en un módulo común de pruebas | `tests/test_all.py:1303`, ver §0 | S | Mot | **B** (la suite sale en rojo según el orden) |
 | G2 | ✅ **Hecho** (`graphics.brand.check`, Archivo y panel Marca). **«Comprobar marca» dentro de Graphics** (la comprobación existe en `brand_core/check.py`, falta el botón en la ventana) | `CLAUDE.md` BRAND fase 5 «Pendiente»; `graphics.py` menú Ver/Diseño | M | UI | M |
 | G3 | ✅ **Hecho** (David: «Ahora»; c8f4527 imán `snap_core`, 6479fa5 Buscatrazos `vector_bool.boolean_qpaths`, importar SVG sobre `vector_svg.parse_svg(untrusted=True)`). **Decisión:** exportar SVG y el historial **no** se unen: Graphics pinta el diseño entero con QSvgGenerator y guarda instantáneas por página (`graphics_history.Snap`), Vector escribe su árbol y registra operaciones (`vector_history`); unirlos obligaría a reescribir los cambios de Graphics sin ganar nada visible, y el historial por acciones de Collaboration funciona igual con los dos. **Dos Buscatrazos, dos importadores SVG, dos exportadores SVG, dos imanes y dos historiales entre Graphics y Vector** (la matriz lo marca como duplicidad). Solo conviene unir si Vector va a heredar mejoras de Graphics | matriz H0–H2 §A.4–A.5; `graphics_engine.py` (`pathfinder`, `export_svg`), `vector_bool.py`, `vector_svg.py` | L | Mot | O |
-| G4 | **CMYK «simple» en el PDF de imprenta** (sin gestión de color común; tres caminos a CMYK) | `graphics_engine.py`, `production.py`, `export_formats.py`; matriz §A.3 «Color» | M | Mot | M |
-| G5 | **Sin PDF/X ni validador** (decisión: fuera de alcance, no hay validador). Solo anotarlo | `production.py`; `CLAUDE.md` Flow | — | — | O |
+| G4 | ✅ **Hecho** (f1a2384 `color_cmyk`, ef97b4e perfil ICC en Exportar; el PDF vectorial de Qt sigue con la fórmula). **CMYK «simple» en el PDF de imprenta** (sin gestión de color común; tres caminos a CMYK) | `graphics_engine.py`, `production.py`, `export_formats.py`; matriz §A.3 «Color» | M | Mot | M |
+| G5 | ⛔ **Fuera de alcance** (decidido). **Sin PDF/X ni validador** (decisión: fuera de alcance, no hay validador). Solo anotarlo | `production.py`; `CLAUDE.md` Flow | — | — | O |
 | G6 | ✅ **Hecho** (22/12/2026: `graphics.view.snap`/`advanced`, casillas también desde Ctrl+K). **Menús con entradas de relleno**: «Imán (guías inteligentes)» y «Vista avanzada» se crean con `lambda: None` y se enganchan después como casillas (no es un fallo; revisar que ambas queden conectadas) | `graphics.py:3000-3008` | S | UI | O |
 | G7 | ✅ **Hecho** (ya no estaba; repaso con `ast` sin otras funciones sin uso, 22/12/2026). **Función sin uso**: `GraphicsView.template_icon` (`graphics.py:2929`; se usa `_template_icon`) | `graphics.py:2929` | S | UI | O (limpieza) |
 | G8 | ✅ **Hecho** (Marca, Efectos de texto y todos los menús en el registro, 22/12/2026). **Registro común de acciones: Graphics es el piloto y está hecho**, pero no hay sección «Marca» ni «Efectos de texto» registradas (siguen tuplas) | `actions/graphics.py`; `graphics.py` menús | M | UI | M |
-| G9 | **Historial por instantáneas JSON completas** (`undo_st`): con diseños de muchas páginas y fotos pesa; falta medirlo con un diseño de 30 páginas | `graphics.py` `_snap`/`undo_st` | M | Mot | M |
-| G12 | **`graphics.py` de 5687 líneas**: separar paneles (Elementos, Marca, Capas) en módulos propios, igual que ya se hizo con `graphics_richtext_ui`/`graphics_textfx_ui` | `graphics.py` | L | UI | M |
+| G9 | ✅ **Hecho** (a468b46 `graphics_history.Snap`: 30 páginas y 200 pasos de 70 MB a 2,4 MB). **Historial por instantáneas JSON completas** (`undo_st`): con diseños de muchas páginas y fotos pesa; falta medirlo con un diseño de 30 páginas | `graphics.py` `_snap`/`undo_st` | M | Mot | M |
+| G12 | ✅ **Hecho** (2470fe3: `graphics_view_props`, `_tools`, `_brand`, `graphics_canvas`, `_widgets`, `_dialogs`…). **`graphics.py` de 5687 líneas**: separar paneles (Elementos, Marca, Capas) en módulos propios, igual que ya se hizo con `graphics_richtext_ui`/`graphics_textfx_ui` | `graphics.py` | L | UI | M |
+
+### Repaso de cierre de GRAPHICS y VECTOR (22/12/2026, sesión D)
+
+De punta a punta con las vistas reales (offscreen): crear, editar, deshacer/rehacer, guardar, reabrir; Graphics
+exporta PDF (RGB y CMYK), PDF de imagen, SVG, PNG, JPG, WebP, AVIF, TIFF (y CMYK), GIF, BMP, MP4 y vectorizado
+(SVG, PDF, EPS, DXF), también por el diálogo real; Vector exporta PNG, SVG (px y mm), PDF con sangrado y marcas, EPS,
+PS, DXF y el lote del modo Exportar; texto en trazado y símbolos; calco (no cambia ninguna exportación, Vector lo
+guarda en el documento); soltar .pfvector, SVG e imagen; en el Shell, Graphics → «Editar en VECTOR» → vuelta con
+el aviso y «Actualizar desde VECTOR», y Vector → «Colocar en GRAPHICS / FLOW». Un fallo arreglado: 86e9b02 (nombre
+del archivo exportado «4:5» → «45»).
+
+Lo que de verdad falta:
+- **Diseño**: el panel de Referencias en Graphics y Vector (`references_hook.attach`) y `calcoRequested` →
+  `view.set_calco` (ya está en Studio).
+- **«Comprobar marca» en Vector** (BRAND fase 5: está en Graphics; faltan Vector y Flow).
+- **El PDF vectorial de Qt** sigue con la fórmula CMYK (sin el perfil de la imprenta): las imágenes y el TIFF ya
+  van por `color_cmyk`.
+- **Vector: reglas con la vista girada** (hoy se ocultan al girar).
+- G5 (PDF/X) fuera de alcance.
 
 ## 5. Transversal a los 4 módulos (lo lleva quien tenga cada módulo, pero conviene decidirlo una vez)
 
