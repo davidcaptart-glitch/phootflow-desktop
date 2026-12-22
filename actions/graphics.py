@@ -7,6 +7,10 @@ from dataclasses import replace
 from actions.registry import Action, register_all
 from graphics_textfx import FX as _TEXT_FX
 
+G_SHAPES = ("rect", "ellipse", "triangle", "star", "line")    # = graphics_engine.SHAPES (lo comprueba la prueba)
+_STYLE_NAMES = ("Noche magenta", "Oro y marfil", "Eucalipto", "Azul marino", "Terracota", "Rosa empolvado",
+                "Deporte", "Fiesta", "Monocromo", "Lavanda", "Bosque", "Comunión")   # = graphics_magic.STYLE_NAMES
+
 E = "graphics"
 
 
@@ -181,5 +185,164 @@ AI_TOOLS = (
     "graphics.view.zoom_in", "graphics.view.zoom_out", "graphics.view.fit", "graphics.view.actual",
 )
 ACTIONS = [replace(a, ai=True) if a.id in AI_TOOLS else a for a in ACTIONS]
+
+# Herramientas para diseñar con llamadas (D-249, D-250; `graphics_ai.py`): ids de elemento estables y medidas en la
+# unidad del documento (px o mm, también la letra). Leer = effect none; cambiar = un paso de Ctrl+Z; abrir un diseño
+# nuevo o ir a una página = view (no cambia el diseño que había). Fuera: exportar, guardar, compartir y borrar.
+_ID = {"type": "str", "required": True, "max_len": 64, "help": "id del elemento (graphics.doc.read)"}
+_IDS = {"type": "str", "required": True, "max_len": 2000, "help": "ids separados por comas"}
+_PAGE = {"type": "int", "min": -1, "max": 999, "help": "página (0 = la primera); sin ella, la activa"}
+_LEN = {"type": "number", "min": -100000, "max": 100000}
+_POS = {"type": "number", "min": 0.01, "max": 100000}
+
+
+def _len(help_):
+    return dict(_LEN, help=help_)
+
+
+def _pos(help_):
+    return dict(_POS, help=help_)
+
+
+_BOX = {"x": _len("izquierda, en la unidad del documento"), "y": _len("arriba, en la unidad del documento"),
+        "w": _pos("ancho"), "h": _pos("alto")}
+_COLOR = {"type": "str", "max_len": 9, "help": "#RRGGBB o #RRGGBBAA"}
+_SIZE = {"size": {"type": "str", "max_len": 80, "help": "tamaño con nombre (graphics.templates.list: sizes)"},
+         "width": _pos("ancho a medida"), "height": _pos("alto a medida"),
+         "unit": {"type": "choice", "choices": ["px", "mm"], "help": "unidad del tamaño a medida"}}
+_EL = {"element": "el elemento tal como queda (id, tipo, caja, colores, fuente…)", "id": "su id"}
+
+
+DESIGN_AI = False     # se abren a la IA (ai=True) cuando tests/test_ai_tools_views.py las liste (sesión de IA)
+
+
+def _read(aid, name, doc, params=None, result=None):
+    return _a(aid, name, effect="none", palette=False, ai=DESIGN_AI, ai_doc=doc, params=params or {},
+              result=result or {}, keywords="ia herramienta leer")
+
+
+def _edit(aid, name, doc, params=None, result=None):
+    return _doc(aid, name, palette=False, ai=DESIGN_AI, ai_doc=doc, params=params or {}, result=result or _EL,
+                keywords="ia herramienta")
+
+
+def _look(aid, name, doc, params=None, result=None):
+    return _a(aid, name, kind="navigate", effect="view", palette=False, ai=DESIGN_AI, ai_doc=doc, params=params or {},
+              result=result or {}, keywords="ia herramienta")
+
+
+DESIGN = [
+    # leer
+    _read("doc.read", "Leer el diseño", "El diseño abierto: tamaño, unidad, páginas y sus elementos con id, tipo, "
+          "caja, texto, colores y fuente. Con page, solo los elementos de esa página.", {"page": _PAGE},
+          {"document": "id, name, unit, width, height, page, pages[{index, background, elements}]"}),
+    _read("doc.selection", "Leer lo elegido", "Los elementos elegidos ahora en el lienzo.", {},
+          {"ids": "ids elegidos", "elements": "sus datos"}),
+    _read("brand.read", "Leer la marca activa", "La marca activa: fuentes de títulos y texto, colores, paletas "
+          "(con su índice) y logotipos.", {}, {"brand": "name, title_font, body_font, colors, palettes, logos"}),
+    _read("templates.list", "Leer plantillas y tamaños", "Plantillas (con su grupo y tamaño), tamaños con nombre "
+          "y estilos de color y fuente que hay.", {"group": {"type": "str", "max_len": 60,
+                                                             "help": "solo las de este grupo"}},
+          {"templates": "name, group, size", "sizes": "name, group, width, height, unit", "styles": "nombres"}),
+    _read("uploads.list", "Leer las fotos de Subidos", "Las fotos de Subidos, con el id para graphics.el.add_photo.",
+          {}, {"uploads": "id, name, w, h"}),
+    _read("page.thumbnail", "Ver una página en miniatura", "Una página del diseño como imagen PNG (base64).",
+          {"page": _PAGE, "side": {"type": "int", "min": 64, "max": 1024, "default": 512,
+                                   "help": "lado mayor en píxeles"}},
+          {"image": "mime, base64, w, h, page"}),
+    _read("doc.check", "Comprobar el diseño", "Texto que no cabe o se sale, textos que se montan, contraste, "
+          "margen, fuentes que faltan, ppp de las fotos y la marca. No cambia nada.", {"page": _PAGE},
+          {"issues": "[{rule, severity error|warn|info, page, element, text}]", "counts": "por gravedad"}),
+    # documento y páginas
+    _look("doc.new", "Crear un diseño nuevo", "Abre un diseño nuevo por tamaño con nombre, a medida o desde una "
+          "plantilla. El que estaba abierto se guarda y no cambia.",
+          dict(_SIZE, template={"type": "str", "max_len": 80, "help": "plantilla (graphics.templates.list)"},
+               name={"type": "str", "max_len": 120}, background=_COLOR), {"document": "el diseño nuevo"}),
+    _edit("doc.resize", "Cambiar el tamaño del diseño", "Pasa el diseño a otra medida recolocando lo que hay "
+          "(como «Redimensionar»).", _SIZE, {"document": "el diseño con la nueva medida"}),
+    _edit("page.add", "Añadir una página", "Añade una página detrás de la activa y va a ella.",
+          {"duplicate": {"type": "bool", "default": False, "help": "copia de la activa"}},
+          {"page": "índice de la nueva", "pages": "cuántas hay"}),
+    _look("page.go", "Ir a una página", "Hace activa una página.", {"page": dict(_PAGE, required=True, min=0)},
+          {"page": "la activa"}),
+    _edit("page.background", "Color de fondo de la página", "El color de fondo de una página.",
+          {"color": dict(_COLOR, required=True), "page": _PAGE}, {"page": "", "background": ""}),
+    # crear
+    _edit("el.add_text", "Añadir un texto", "Un texto editable. Sin x/y va centrado; con max_h la letra baja "
+          "lo justo para caber en ese alto. Las medidas, en la unidad del documento.",
+          {"text": {"type": "str", "required": True, "max_len": 2000},
+           "role": {"type": "choice", "choices": ["title", "subtitle", "body"], "default": "body",
+                    "help": "tamaño de partida y fuente de la marca"},
+           "x": _BOX["x"], "y": _BOX["y"], "w": _BOX["w"], "max_h": _pos("alto máximo (encoge la letra)"),
+           "font": {"type": "str", "max_len": 80, "help": "familia instalada"}, "size": _pos("tamaño de letra"),
+           "color": _COLOR, "bold": {"type": "bool"}, "italic": {"type": "bool"},
+           "align": {"type": "choice", "choices": ["left", "center", "right", "justify"]}, "page": _PAGE}),
+    _edit("el.add_photo", "Añadir una foto", "Una foto de LIBRARY (su id) o de Subidos («subidos:<archivo>»); "
+          "nunca una ruta. Con into rellena un marco de foto vacío de una plantilla.",
+          dict(_BOX, source={"type": "str", "required": True, "max_len": 300},
+               into={"type": "str", "max_len": 64, "help": "id de un marco de foto"}, page=_PAGE)),
+    _edit("el.add_shape", "Añadir una forma", "Rectángulo, elipse, triángulo, estrella o línea.",
+          dict(_BOX, shape={"type": "choice", "choices": list(G_SHAPES), "required": True}, fill=_COLOR,
+               stroke=_COLOR, stroke_w={"type": "number", "min": 0, "max": 10000},
+               radius={"type": "number", "min": 0, "max": 100000, "help": "esquinas redondeadas"}, page=_PAGE)),
+    _edit("el.add_qr", "Añadir un código QR", "Un código QR vectorial con un enlace o un texto.",
+          {"text": {"type": "str", "required": True, "max_len": 1000}, "x": _BOX["x"], "y": _BOX["y"],
+           "size": _pos("lado"), "color": _COLOR, "background": _COLOR, "page": _PAGE}),
+    # cambiar por id
+    _edit("el.set_text", "Cambiar un texto", "Sustituye lo escrito en un texto.",
+          {"id": _ID, "text": {"type": "str", "required": True, "max_len": 2000}}),
+    _edit("el.set_box", "Mover o cambiar la caja", "Posición y tamaño de un elemento (lo que se dé). En un texto, "
+          "h es el alto máximo: la letra baja para caber.", dict(_BOX, id=_ID)),
+    _edit("el.set_rotation", "Girar un elemento", "Giro en grados, en el sentido de las agujas del reloj.",
+          {"id": _ID, "degrees": {"type": "number", "required": True, "min": -360, "max": 360}}),
+    _edit("el.set_order", "Cambiar el orden", "Delante o detrás de los demás de su página.",
+          {"id": _ID, "to": {"type": "choice", "required": True, "choices": ["front", "back", "forward",
+                                                                              "backward"]}},
+          {"id": "", "index": "su sitio (0 = el de más atrás)", "count": "cuántos hay"}),
+    _edit("el.set_color", "Cambiar el color", "Color de un texto, el relleno o el borde de una forma, o un "
+          "vector o QR.", {"id": _ID, "color": dict(_COLOR, required=True),
+                           "part": {"type": "choice", "choices": ["auto", "text", "fill", "stroke"],
+                                    "default": "auto"}}),
+    _edit("el.set_font", "Cambiar la fuente", "Fuente, tamaño, negrita, cursiva, mayúsculas, interlineado y "
+          "espaciado de un texto.",
+          {"id": _ID, "font": {"type": "str", "max_len": 80}, "size": _pos("tamaño de letra"),
+           "bold": {"type": "bool"}, "italic": {"type": "bool"}, "upper": {"type": "bool"},
+           "line": {"type": "number", "min": 0.5, "max": 4, "help": "interlineado (1.15 = normal)"},
+           "spacing": {"type": "number", "min": -0.2, "max": 2, "help": "espaciado entre letras (em)"}}),
+    _edit("el.set_align", "Alinear el texto", "Alineación del texto dentro de su caja.",
+          {"id": _ID, "align": {"type": "choice", "required": True, "choices": ["left", "center", "right",
+                                                                                 "justify"]}}),
+    _edit("el.set_opacity", "Cambiar la opacidad", "Opacidad de 0 (invisible) a 1.",
+          {"id": _ID, "opacity": {"type": "number", "required": True, "min": 0, "max": 1}}),
+    _edit("el.set_crop", "Recortar la foto", "Encuadre de la foto dentro de su marco: zoom ≥ 1 y el punto que "
+          "queda en el centro (fx, fy de 0 a 1).",
+          {"id": _ID, "zoom": {"type": "number", "min": 1, "max": 10},
+           "fx": {"type": "number", "min": 0, "max": 1}, "fy": {"type": "number", "min": 0, "max": 1}}),
+    _edit("el.set_text_fx", "Efecto de texto", "Sombra, contorno, neón… de un texto; none lo quita.",
+          {"id": _ID, "effect": {"type": "choice", "required": True, "choices": list(_TEXT_FX)}}),
+    _edit("el.align", "Alinear elementos", "Alinea varios entre sí, o uno (o cada uno, con to=page) a la página.",
+          {"ids": _IDS, "how": {"type": "choice", "required": True, "choices": [k for k, _n in ALIGN]},
+           "to": {"type": "choice", "choices": ["auto", "page"], "default": "auto"}},
+          {"ids": "", "elements": "cómo quedan"}),
+    _edit("el.distribute", "Repartir elementos", "Reparte tres o más con el mismo hueco.",
+          {"ids": _IDS, "axis": {"type": "choice", "required": True, "choices": ["h", "v"]}},
+          {"ids": "", "elements": "cómo quedan"}),
+    _edit("el.group", "Agrupar elementos", "Agrupa dos o más de la misma página.", {"ids": _IDS},
+          {"group": "id del grupo", "ids": ""}),
+    _edit("el.ungroup", "Desagrupar", "Deshace el grupo de un elemento.", {"id": _ID}, {"ids": "los que estaban"}),
+    _look("el.select", "Elegir elementos", "Elige esos elementos en el lienzo (vacío = ninguno).",
+          {"ids": {"type": "str", "max_len": 2000}}, {"ids": "elegidos"}),
+    # marca y estilo
+    _edit("brand.use_palette", "Aplicar una paleta de la marca", "Recolorea todo el diseño con una paleta de la "
+          "marca activa (por índice o nombre) y sus fuentes.",
+          {"index": {"type": "int", "min": -1, "max": 99}, "name": {"type": "str", "max_len": 80}},
+          {"palette": "la aplicada", "document": ""}),
+    _edit("brand.use_fonts", "Aplicar las fuentes de la marca", "Pone las fuentes de la marca en los textos: "
+          "títulos los grandes, texto el resto.", {}, {"changed": "textos cambiados"}),
+    _edit("style.apply", "Aplicar un estilo", "Paleta y fuentes de un estilo de Graphics a todo el diseño.",
+          {"name": {"type": "choice", "required": True, "choices": list(_STYLE_NAMES)}},
+          {"style": "", "document": ""}),
+]
+ACTIONS += DESIGN
 
 register_all(ACTIONS)

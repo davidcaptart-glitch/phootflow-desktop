@@ -105,7 +105,8 @@ def check(schema, params) -> list[str]:
             elif isinstance(spec.get("max_len"), int) and len(v) > spec["max_len"]:
                 p.append(f"{k}: más de {spec['max_len']} caracteres")
         elif t == "choice" and v not in (spec.get("choices") or ()):
-            p.append(f"{k}: valor no permitido {v!r}")
+            ch = list(spec.get("choices") or ())
+            p.append(f"{k}: valor no permitido {v!r} (vale: {', '.join(map(str, ch[:20]))}{'…' if len(ch) > 20 else ''})")
     return p
 
 

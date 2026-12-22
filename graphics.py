@@ -1129,6 +1129,7 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
     def action_handlers(self):
         """Qué hace cada acción de Graphics. Nombre, teclas y tipo están en el registro común (actions/graphics.py):
         de ahí salen los atajos, los menús, la ayuda («?») y Ctrl+K."""
+        import graphics_ai as GAI
         o, ts = self.order, self.text_style
         return {
             "graphics.file.save": self.save_now, "graphics.file.export": self.export,
@@ -1185,6 +1186,7 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
                for t in ("select", "direct", "pen", "text", "rect", "ellipse", "hand", "zoom")},
             **{f"graphics.nudge.{k}{'10' if n == 10 else ''}": (lambda dx=dx * n, dy=dy * n: self.nudge(dx, dy))
                for k, dx, dy in (("left", -1, 0), ("right", 1, 0), ("up", 0, -1), ("down", 0, 1)) for n in (1, 10)},
+            **GAI.handlers(self),     # herramientas con parámetros para diseñar con llamadas (IA, Academy, Ctrl+K)
         }
 
     def apply_text_fx(self, kind: str) -> int:
