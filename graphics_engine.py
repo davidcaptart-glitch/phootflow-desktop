@@ -1348,33 +1348,29 @@ def Qt_OddEven():
 
 
 PATHFINDER = {"union": "Unir", "subtract": "Restar delantero", "intersect": "Intersecar", "exclude": "Excluir"}
+_PATHFINDER_VECTOR = {"union": "unite", "subtract": "minus_front", "intersect": "intersect", "exclude": "exclude"}
 
 
 def pathfinder(els: list[dict], op: str) -> dict | None:
-    """Buscatrazos: combina las siluetas (de abajo arriba) en un único vector con el color del de abajo."""
+    """Buscatrazos: combina las siluetas (de abajo arriba) en un único vector con el color del de abajo. La
+    operación es la de Vector (`vector_bool.boolean_qpaths`, G3): el contorno vuelve a curvas editables, no
+    cientos de rectas. «Restar delantero» = el de abajo sin todos los demás."""
     if len(els) < 2:
         return None
-    paths = [element_qpath(e).simplified() for e in els]
-    res = paths[0]
-    for q in paths[1:]:
-        if op == "union":
-            res = res.united(q)
-        elif op == "subtract":
-            res = res.subtracted(q)
-        elif op == "intersect":
-            res = res.intersected(q)
-        else:
-            res = res.united(q).subtracted(res.intersected(q))
-    r = res.boundingRect()
+    import vector_bool as VBO
+    subs = VBO.boolean_qpaths([element_qpath(e).simplified() for e in els], _PATHFINDER_VECTOR.get(op, "exclude"))
+    if not subs:
+        return None
+    r = parse_path(nodes_to_d(subs)).boundingRect()
     if r.isEmpty():
         return None
-    from PySide6.QtGui import QTransform
-    res = QTransform.fromTranslate(-r.x(), -r.y()).map(res)
+    subs = [{"closed": s["closed"], "nodes": [{k: [q[k][0] - r.x(), q[k][1] - r.y()] for k in "pio"}
+                                              for q in s["nodes"]]} for s in subs]
     base = els[0]
     fill = base.get("fill") if base["type"] == "shape" else \
         (base.get("paths") or [{}])[0].get("fill", "#05070F") if base["type"] == "vector" else "#05070F"
     return base_el("vector", r.x(), r.y(), r.width(), r.height(), viewbox=[r.width(), r.height()],
-                   paths=[{"fill": fill or "#05070F", "d": qpath_to_d(res)}], grad=base.get("grad"))
+                   paths=[{"fill": fill or "#05070F", "d": nodes_to_d(subs)}], grad=base.get("grad"))
 
 
 def cut_image(img: dict, cutters: list[dict], op: str) -> dict:

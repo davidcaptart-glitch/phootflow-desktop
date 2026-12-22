@@ -144,12 +144,10 @@ def qpath_to_clean_subs(path: QPainterPath, tol: float = TOL) -> list[dict]:
     return out
 
 
-def boolean_subs(doc: dict, ids, op: str):
-    """→ (subtrazados en el mundo, id del objeto que da estilo y sitio) o None."""
-    ids = VO.paint_order(doc, VO.top_level(doc, ids))
-    if len(ids) < 2:
-        return None
-    areas = [node_area(VM.find(doc, i)[0], VG.parent_matrix(doc, i)) for i in ids]
+def boolean_qpaths(areas: list[QPainterPath], op: str):
+    """Núcleo común del Buscatrazos (Vector y Graphics, G3): áreas de abajo arriba, en un mismo sistema → subtrazados
+    de Bézier limpios en ese sistema ([] si no queda nada), o None si ninguna tiene área. Se opera a `WORK` unidades
+    y el contorno se reajusta a curvas (esquinas + `fit_curve`, rectas que siguen rectas)."""
     box = None
     for a in areas:
         r = a.boundingRect()
@@ -162,9 +160,20 @@ def boolean_subs(doc: dict, ids, op: str):
     res = combine([T.map(a) for a in areas], op)
     subs = qpath_to_clean_subs(res)
     if not subs:
-        return [], ids[0] if op == "minus_front" else ids[-1]
+        return []
     back = VG.inv([s, 0, 0, s, -box[0] * s, -box[1] * s])
-    return VG.transform_subs(subs, back), (ids[0] if op == "minus_front" else ids[-1])
+    return VG.transform_subs(subs, back)
+
+
+def boolean_subs(doc: dict, ids, op: str):
+    """→ (subtrazados en el mundo, id del objeto que da estilo y sitio) o None."""
+    ids = VO.paint_order(doc, VO.top_level(doc, ids))
+    if len(ids) < 2:
+        return None
+    subs = boolean_qpaths([node_area(VM.find(doc, i)[0], VG.parent_matrix(doc, i)) for i in ids], op)
+    if subs is None:
+        return None
+    return subs, (ids[0] if op == "minus_front" else ids[-1])
 
 
 def apply(tx, doc: dict, ids, op: str) -> str | None:
