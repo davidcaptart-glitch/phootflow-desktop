@@ -27,9 +27,9 @@ def _summary(d: dict) -> dict:
 STORE = PS.ProjectStore("forms", D.EXT, D.clean, D.new_id, _summary)
 
 
-def _try(path: str) -> dict | None:
+def _try(path: str, store=STORE) -> dict | None:
     try:
-        d = STORE.read(path)
+        d = store.read(path)
     except (OSError, ValueError, TypeError, KeyError):
         return None
     for k in ("autosaved", "version_label"):
@@ -37,28 +37,28 @@ def _try(path: str) -> dict | None:
     return d
 
 
-def last_good(cfg: str, pid: str) -> tuple[dict, float, str] | None:
+def last_good(cfg: str, pid: str, store=STORE) -> tuple[dict, float, str] | None:
     """(documento, cuándo, «autoguardado» o «versión») más reciente que se puede leer, sin mirar el archivo principal."""
     got = []
-    a = STORE.path_of(cfg, pid) + AUTOSAVE
-    if (d := _try(a)) is not None:
+    a = store.path_of(cfg, pid) + AUTOSAVE
+    if (d := _try(a, store)) is not None:
         got.append((d, os.path.getmtime(a), "autoguardado"))
-    for v in STORE.versions(cfg, pid):
-        if (d := _try(v["path"])) is not None:
+    for v in store.versions(cfg, pid):
+        if (d := _try(v["path"], store)) is not None:
             got.append((d, v["when"], "versión"))
             break
     return max(got, key=lambda g: g[1], default=None)
 
 
-def open(cfg: str, pid: str) -> tuple[dict, str]:  # noqa: A001
+def open(cfg: str, pid: str, store=STORE) -> tuple[dict, str]:  # noqa: A001
     """(documento, aviso). El aviso va vacío si todo está bien. `ValueError` si no se puede abrir de ninguna forma."""
-    path = STORE.path_of(cfg, pid)
+    path = store.path_of(cfg, pid)
     try:
-        return STORE.load(cfg, pid), ""
+        return store.load(cfg, pid), ""
     except D.Newer:
         raise
     except (OSError, ValueError, TypeError, KeyError) as e:
-        good = last_good(cfg, pid)
+        good = last_good(cfg, pid, store)
         if good is None:
             raise ValueError(f"No se puede abrir y no hay ninguna versión buena guardada ({e}).") from None
         d, when, kind = good
@@ -70,7 +70,7 @@ def open(cfg: str, pid: str) -> tuple[dict, str]:  # noqa: A001
             except OSError:
                 aside = ""
         d["id"] = pid
-        STORE.save(cfg, d, version=False)
+        store.save(cfg, d, version=False)
         t = time.strftime("%d/%m a las %H:%M", time.localtime(when))
         return d, (f"El archivo {'estaba dañado' if aside else 'no estaba'}: se ha abierto "
                    f"{'el autoguardado' if kind == 'autoguardado' else 'la versión'} del {t}."

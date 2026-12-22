@@ -260,7 +260,7 @@ def clean(data) -> dict:
            "El archivo")
     if not re.fullmatch(r"[\w-]{1,64}", d["id"]):
         raise ValueError("El archivo está dañado: «id».")
-    if not d["parts"]:
+    if not d["parts"] and d.get("kind") != "assembly":          # un ensamblaje puede empezar vacío (`forms.assembly`)
         raise ValueError("El archivo está dañado: no tiene ninguna pieza.")
     ids = _ids(d["parts"], "piezas") + _ids(d["copies"], "copias") + _ids(d["joints"], "uniones")
     d["parts"] = [clean_part(p) for p in d["parts"]]
