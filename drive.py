@@ -249,6 +249,60 @@ class Drive:
                 n += 1
         return n
 
+    def share_with(self, file_id: str, email: str, role: str = "reader", notify: bool = True,
+                   message: str = "") -> str:
+        """Comparte con una persona por su correo (permiso type=user). Google le envía un correo de aviso salvo
+        `notify=False`. Devuelve el id del permiso, para quitarlo después solo a ella (`unshare_user`)."""
+        args = {"supportsAllDrives": "true", "fields": "id", "sendNotificationEmail": "true" if notify else "false"}
+        if notify and message:
+            args["emailMessage"] = message
+        d, _ = self._call("POST", f"{API}/files/{file_id}/permissions?" + urllib.parse.urlencode(args),
+                          {"role": role, "type": "user", "emailAddress": email})
+        return d["id"]
+
+    def unshare_user(self, file_id: str, permission_id: str) -> None:
+        self._call("DELETE", f"{API}/files/{file_id}/permissions/{permission_id}?supportsAllDrives=true")
+
+    def permissions(self, file_id: str) -> list[dict]:
+        """Los permisos reales de un archivo o carpeta, también los heredados de las de encima:
+        [{id, type, role, email, inherited}]."""
+        out, token = [], ""
+        while True:
+            q = {"supportsAllDrives": "true", "fields": "nextPageToken,permissions(id,type,role,emailAddress,"
+                                                        "permissionDetails(inherited))"}
+            if token:
+                q["pageToken"] = token
+            d, _ = self._call("GET", f"{API}/files/{file_id}/permissions?" + urllib.parse.urlencode(q))
+            for p in d.get("permissions", []):
+                det = p.get("permissionDetails") or []
+                out.append({"id": p.get("id", ""), "type": p.get("type", ""), "role": p.get("role", ""),
+                            "email": (p.get("emailAddress") or "").lower(),
+                            "inherited": any(x.get("inherited") for x in det)})
+            token = d.get("nextPageToken", "")
+            if not token:
+                return out
+
+    def upload_tagged(self, path: str, parent: str, props: dict, name: str | None = None) -> str:
+        """Sube un archivo pequeño con `appProperties` (para reconocerlo si se corta antes de apuntarlo)."""
+        mime = mimetypes.guess_type(path)[0] or "application/octet-stream"
+        meta = {"name": name or os.path.basename(path), "parents": [parent], "appProperties": props}
+        with open(path, "rb") as f:
+            data = f.read()
+        boundary = "pf" + os.urandom(8).hex()
+        body = (f"--{boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n{json.dumps(meta)}\r\n"
+                f"--{boundary}\r\nContent-Type: {mime}\r\n\r\n").encode() + data + f"\r\n--{boundary}--".encode()
+        d, _ = self._call("POST", f"{UPLOAD}/files?uploadType=multipart&supportsAllDrives=true&fields=id", body,
+                          {"Content-Type": f"multipart/related; boundary={boundary}"})
+        return d["id"]
+
+    def find_tagged(self, parent: str, key: str, value: str) -> list[str]:
+        """Los archivos de `parent` (sin la papelera) con appProperties `key` = `value`."""
+        v = value.replace(chr(92), chr(92) * 2).replace(chr(39), chr(92) + chr(39))
+        q = f"'{parent}' in parents and trashed = false and appProperties has {{ key='{key}' and value='{v}' }}"
+        d, _ = self._call("GET", f"{API}/files?" + urllib.parse.urlencode(
+            {"q": q, "fields": "files(id)", "supportsAllDrives": "true", "includeItemsFromAllDrives": "true"}))
+        return [f["id"] for f in d.get("files", [])]
+
     def update_content(self, file_id: str, path: str) -> str:
         """Sustituye el contenido de un archivo ya subido (mismo ID, mismo enlace y mismos comentarios)."""
         mime = mimetypes.guess_type(path)[0] or "application/octet-stream"

@@ -32,7 +32,7 @@ from library.adapters import Adapter, _ent, session_ref
 
 SESSIONS_FILE = "sesiones_events.json"
 CACHE_FILE = "modulos_cache.json"
-CACHE_VERSION = 5                    # sube al cambiar lo que se deduce: lo guardado se vuelve a leer
+CACHE_VERSION = 6                    # sube al cambiar lo que se deduce: lo guardado se vuelve a leer
 DELIVERY = (("Entrega", "Color"), ("Entrega", "Blanco y negro"))
 IMG_EXT = {".jpg", ".jpeg", ".png", ".webp", ".tif", ".tiff", ".bmp", ".gif", ".heic", ".heif", ".avif", ".svg"}
 MAX_FILES = 20000                    # tope por fuente: una carpeta enorme no bloquea LIBRARY
@@ -40,6 +40,17 @@ MAX_FILES = 20000                    # tope por fuente: una carpeta enorme no bl
 
 def lib_dir(cfg_dir: str) -> str:
     return os.path.join(cfg_dir, "biblioteca")
+
+
+def _people_count(data: dict) -> int | None:
+    """Cuántas personas se ven en una foto analizada por Events: lo mayor entre las caras (YuNet) y las personas
+    (YOLOX). Solo detectar, nunca reconocer. None si no se sabe: el análisis no lo dice, o no detectó a nadie (el
+    análisis no distingue «nadie» de «sin detector», ni ve a quien está de espaldas o lejos)."""
+    faces = int(data["faces"]) if isinstance(data.get("faces"), (int, float)) else 0
+    objs = data.get("objects") if isinstance(data.get("objects"), list) else []
+    k = sum(1 for o in objs if isinstance(o, (list, tuple)) and o and o[0] == "persona")
+    n = max(faces, k)
+    return n if n > 0 else None
 
 
 def _read_json(path: str):
@@ -287,6 +298,9 @@ class EventsAdapter(ModuleAdapter):
             meta = {"events": ev}
             if data.get("when"):
                 meta["captured"] = str(data["when"])[:19]
+            people = _people_count(data)
+            if people is not None:                           # cuántas personas se detectan (no quién): el portal
+                meta["people"] = people
             sa = data.get("scene_ai")
             if isinstance(sa, dict) and sa:                  # la escena que vio la IA (para `library.suggest`)
                 try:

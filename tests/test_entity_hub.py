@@ -201,6 +201,9 @@ class HubTest(unittest.TestCase):
         coach = self.hub.add_member(ref, "Entrenador", "coach", entities=[self.team["ref"]])
         self.hub.add_member(ref, "Cliente", "client", areas=["crests"])
         self.hub.set_portal(ref, areas=["photography", "kits", "crests"], title="Universo CD", exclude=[self.p_b["id"]])
+        plan = self.hub.portal_plan(ref)                           # un club: sin saber quién sale, fuera
+        self.assertNotIn(self.p_adult["id"], {i["asset"] for i in plan["items"]})
+        self.cat.update_asset(self.p_adult["id"], meta={"people": 1})        # Events ve a uno, el confirmado
         plan = self.hub.portal_plan(ref)
         self.assertEqual({i["asset"] for i in plan["items"]},
                          {self.p_adult["id"], self.shirt["id"], self.crest["id"]})   # sin menor, sin excluida

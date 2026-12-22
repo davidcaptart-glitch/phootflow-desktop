@@ -790,6 +790,63 @@ class Hub:
             out["logo"] = mine[0]["id"] if mine else ""
         return out
 
+    # ------------------------------------------------------------------ menores y quién sale (portal)
+    MINOR_RISK_TYPES = ("sports_club", "team", "athlete", "event", "session")   # clubes y celebraciones
+    PERSON_TYPES = ("person", "athlete", "coach")
+
+    def minors_state(self, ref: str) -> tuple[str, str]:
+        """("yes" | "unknown" | "no", por qué). Solo «no» cuando se sabe que no hay menores: un club o una
+        celebración cuentan como con menores, y una persona sin la edad clara puede serlo."""
+        e = self._entity(ref)
+        if e["type"] in self.MINOR_RISK_TYPES:
+            return "yes", "Es un club, un equipo o un evento: puede haber menores."
+        unknown = []
+        for r in self.cat.closure(ref):
+            x = self.cat.entity(r)
+            if not x or x["type"] not in self.PERSON_TYPES:
+                continue
+            minor = (x.get("data") or {}).get("minor")
+            if minor is True:
+                return "yes", f"{x['name']} es menor."
+            if minor is not False:
+                unknown.append(x["name"])
+        if unknown:
+            return "unknown", f"Sin la edad clara: {', '.join(unknown[:3])}."
+        return "no", ""
+
+    def unconfirmed_people(self, a: dict) -> bool:
+        """En una imagen, ¿hay alguien sin confirmar quién es? Sí si se ven más personas (caras o cuerpos, de Events:
+        solo detectar) que personas confirmadas con «sale en», o si no se sabe cuántas hay."""
+        if not str(a.get("type", "")).startswith(("photo", "image")):
+            return False
+        confirmed = {r["object"] for r in self.cat.relations(a["ref"], predicate="depicts", direction="out")}
+        seen = (a.get("meta") or {}).get("people")
+        return not isinstance(seen, int) or seen > len(confirmed)
+
+    def allow_unconfirmed(self, ref: str, aid: str, allow: bool = True, by: str = "") -> None:
+        """El fotógrafo incluye a mano una foto sin confirmar quién sale, **para esta versión** (huella del archivo):
+        si la foto cambia, se vuelve a preguntar."""
+        from collab.review import version_of
+        cfg = self.config(ref)
+        a = self.cat.asset(C.aid_of(aid))
+        if not a or not a.get("path"):
+            raise HubError("No encuentro ese archivo.")
+        p = dict(cfg["portal"])
+        ok = dict(p.get("allow_unconfirmed") or {})
+        if allow:
+            ok[a["id"]] = version_of(a["path"])
+        else:
+            ok.pop(a["id"], None)
+        p["allow_unconfirmed"] = ok
+        cfg["portal"] = p
+        self._log(cfg, "portal.allow_unconfirmed" if allow else "portal.disallow_unconfirmed", a["name"], by)
+        self.save(cfg)
+
+    def _allowed_unconfirmed(self, p: dict, a: dict) -> bool:
+        from collab.review import version_of
+        v = (p.get("allow_unconfirmed") or {}).get(a["id"])
+        return bool(v) and bool(a.get("path")) and os.path.isfile(a["path"]) and version_of(a["path"]) == v
+
     def portal_plan(self, ref: str) -> dict:
         """El portal como Share de COLLABORATION: lista **explícita** de elementos (fijada al publicar) y un permiso
         por miembro, nunca más allá de su alcance. Lo que la privacidad no deja publicar se queda fuera."""
@@ -811,16 +868,29 @@ class Hub:
         notes = []
         blocked = 0
         items = []
+        minors, minors_why = self.minors_state(ref)
+        unconfirmed_out, unconfirmed_in = [], 0
         for a in self.cat.assets(item_areas):
             if a["id"] in (p.get("exclude") or []) or a["perms"].get("portal") is False:
                 continue
             if self.cat.privacy(a["id"])["blocked"]:
                 blocked += 1
                 continue
+            unconf = self.unconfirmed_people(a)
+            if unconf and minors != "no" and not self._allowed_unconfirmed(p, a):
+                unconfirmed_out.append({"asset": a["id"], "name": a["name"]})     # «Sin confirmar quién sale»
+                continue
+            unconfirmed_in += unconf
             items.append({"asset": a["id"], "name": a["name"], "type": a["type"], "where": item_areas[a["id"]],
-                          "version": a["mtime"], "state": self.review_state(ref, a["id"])})
+                          "version": a["mtime"], "state": self.review_state(ref, a["id"]),
+                          "unconfirmed": unconf})
         if blocked:
             notes.append(f"{blocked} archivo(s) fuera del portal por privacidad (personas sin permiso de publicar).")
+        if unconfirmed_out:
+            notes.append(f"{len(unconfirmed_out)} foto(s) fuera: sin confirmar quién sale ({minors_why} Puedes "
+                         "incluirlas a mano, una a una).")
+        if unconfirmed_in:
+            notes.append(f"{unconfirmed_in} foto(s) publicadas sin confirmar quién sale.")
         if p.get("expires") and p["expires"] < time.time():
             notes.append("El portal ha caducado: sigue abierto hasta que lo cierres.")
         ids = {i["asset"] for i in items}
@@ -830,9 +900,10 @@ class Hub:
             perms = sorted(self.member_permissions(m))
             if vis and perms:
                 grants.append({"principal": m["id"], "display": m["name"], "role": m["role"], "permissions": perms,
-                               "items": sorted(vis)})
+                               "items": sorted(vis), "email": (m.get("email") or "").strip().lower(),
+                               "scope": {k: sorted(m.get(k) or []) for k in ("areas", "projects", "entities")}})
         return {"enabled": bool(p.get("enabled")), "title": p.get("title") or self._entity(ref)["name"],
                 "appearance": self.appearance(ref, p.get("appearance", "entity")), "scope": {
                     "areas": p.get("areas") or [], "projects": p.get("projects") or []},
                 "items": items, "grants": grants, "expires": p.get("expires"), "notes": notes,
-                "transport": None}
+                "minors": minors, "unconfirmed_out": unconfirmed_out, "transport": None}
