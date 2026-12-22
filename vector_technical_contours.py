@@ -47,6 +47,11 @@ class Item:
     ents: list[str] = field(default_factory=list)
     gap: float | None = None      # abierto: lo que falta para cerrar, en mm
     extra: int = 0                # cruce: otros sitios donde se cortan las mismas dos curvas
+    more: list = field(default_factory=list)   # esos otros sitios (mm), para marcarlos en el lienzo
+
+    @property
+    def points(self) -> list:
+        return [self.p] + list(self.more)
 
     @property
     def severity(self) -> str:
@@ -225,6 +230,7 @@ def check(doc: dict, layer: dict, include_construction: bool = False) -> Report:
                 prev = next((x for x in items if x.kind == "cross" and sorted(x.ents) == pair), None)
                 if prev is not None:                      # la misma pareja en otro sitio: un solo aviso
                     prev.extra += 1
+                    prev.more.append(tuple(it.p))
                     prev.detail = prev.detail.split(" (en ")[0].rstrip(".") + f" (en {prev.extra + 1} sitios)."
                     continue
                 a, b = (_describe(sk, e) for e in it.ents[:2])

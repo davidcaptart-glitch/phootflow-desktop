@@ -908,6 +908,10 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   2,5 s, `paint_flash` desde `paint_points`), «✓ Cerrado · listo para FORMS» y «Llevar a FORMS · Próximamente»;
   se abre solo al crear o hacer técnica una capa; acción `vector.tech.contours` en el menú «Capa técnica». Pruebas
   en `tests/test_vector_technical_contours.py` y `tests/test_vector_technical_tools.py`.
+  Marcas fijas de los avisos en el lienzo (`paint_markers` desde `paint_points`: punto rojo abierto, rombo ámbar
+  en cada sitio de un cruce, `Item.points`; `MARK_PX` de pantalla a cualquier zoom; solo con la capa técnica activa
+  o el panel a la vista, nunca al exportar); clic en una (sin herramienta técnica, `marker_click` desde
+  `mousePressEvent`) abre el panel y resalta su aviso (`ContoursPanel.highlight`).
 - `ai_core/` — PHOOTFLOW AI CORE (sin Qt): `jobs.py` (cola de trabajos en hilos, `Job` con progreso, avisos y
   cancelación) y `vectorize/` (AI Vectorization Engine, diseño en `docs/vectorizar_ia_arquitectura.md`). Los
   entornos solo usan `get_engine()`: `submit(origen, perfil, módulo)`, `record`, `cancel`, `profiles()` e

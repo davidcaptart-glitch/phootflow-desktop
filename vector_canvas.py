@@ -1496,6 +1496,10 @@ class VectorCanvas(QWidget):
             self.finish_text_edit()
         mods = e.modifiers()
         tool = self.tool
+        if not tool.startswith("tec_") and _has_technical(self.doc):
+            import vector_technical_contours_ui as VCU
+            if VCU.marker_click(self, sx, sy):      # una marca de aviso de los contornos: se resalta su aviso
+                return
         r = self._ruler_hit(sx, sy)
         if r == "corner":
             return

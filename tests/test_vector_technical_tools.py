@@ -9,7 +9,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("QT_QPA_FONTDIR", os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts"))
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from PySide6.QtCore import QPoint, Qt  # noqa: E402
+from PySide6.QtCore import QPoint, QPointF, Qt  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
@@ -356,6 +356,50 @@ class CanvasTest(unittest.TestCase):
         self.c.active_layer = normal["id"]
         panel.refresh()
         self.assertIsNone(panel.report)
+        self.c.active_layer = self.lid
+
+    def test_contour_markers_fixed_size_click_highlights(self):
+        import vector_render as VR
+        import vector_technical_contours_ui as VCU
+        panel = self.v.contours_panel
+        self._draw({"type": "line", "a": [0.4, 0], "b": [120, 0]}, {"type": "line", "a": [120, 0], "b": [120, 60]},
+                   {"type": "line", "a": [120, 60], "b": [0, 60]}, {"type": "line", "a": [0, 60], "b": [0, 0]},
+                   {"type": "circle", "c": [120, 30], "r": 4})
+        panel.refresh()
+        ms = VCU._markers(self.c)
+        self.assertEqual([m[1].kind for m in ms], ["open", "cross", "cross"])   # el cruce, en sus dos sitios
+        red = __import__("PySide6.QtGui", fromlist=["QColor"]).QColor(VCU.COLORS["error"])
+
+        def red_px(img, s):
+            c = img.pixelColor(round(s.x()), round(s.y()))
+            return abs(c.red() - red.red()) < 30 and abs(c.green() - red.green()) < 30
+
+        for z in (self.c.zoom, self.c.zoom * 4):              # mismo tamaño en pantalla a cualquier zoom
+            self.c.zoom = z
+            VCU.go_to(self.c, self.lay, panel.report.items[0].p, zoom=False)   # el punto en el centro
+            self.c._tech_flash = None
+            img = self.c.grab().toImage()
+            s = VCU._markers(self.c)[0][0]
+            self.assertTrue(red_px(img, s))
+            self.assertFalse(red_px(img, QPointF(s.x() + VCU.MARK_PX + 4, s.y())))
+        self.c.zoom = self.view0[0]
+        # exportar: sin marcas
+        img = VR.render_image(self.v.doc, 0, 2.0)
+        ab = self.v.doc["artboards"][0]
+        wx, wy = TD.mm_to_world(self.lay, *panel.report.items[0].p)
+        for dx in (-2, 0, 2):
+            for dy in (-2, 0, 2):
+                self.assertFalse(red_px(img, QPointF((wx - ab["x"]) * 2 + dx, (wy - ab["y"]) * 2 + dy)))
+        # clic en la marca: se resalta su aviso y no se elige nada
+        s = VCU._markers(self.c)[1][0]
+        QTest.mouseClick(self.c, Qt.LeftButton, Qt.NoModifier, QPoint(round(s.x()), round(s.y())))
+        self.assertEqual(panel.highlighted, 1)
+        self.assertEqual(self.c.sel, [])
+        # sin capa técnica activa ni panel: sin marcas
+        normal = next(n for n in self.v.doc["root"]["children"] if n.get("layer") and not VTE.is_technical(n))
+        self.c.active_layer = normal["id"]
+        panel.refresh()
+        self.assertEqual(VCU._markers(self.c), [])
         self.c.active_layer = self.lid
 
     def test_palette_has_tech_tools(self):

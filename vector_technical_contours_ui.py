@@ -88,8 +88,10 @@ class ContoursPanel(QWidget):
         self.timer.setInterval(150)
         self.timer.timeout.connect(self.refresh)
         c = view.canvas
+        c._contours_panel = self
         c.docChanged.connect(self.timer.start)
         c.selectionChanged.connect(self.timer.start)
+        self.cards: list[QFrame] = []
         self.refresh()
 
     # ---- contenido
@@ -104,6 +106,7 @@ class ContoursPanel(QWidget):
         v = self.view
         self.layer = VCO.active_layer(getattr(v, "doc", None), v.canvas.active_layer)
         self._clear()
+        self.cards = []
         if self.layer is None:
             self.report = None
             self._set_count("", T.MUTED)
@@ -113,8 +116,12 @@ class ContoursPanel(QWidget):
         sev = "error" if any(i.severity == "error" for i in r.items) else "warn" if r.items else \
             "ok" if r.closed else ""
         self._set_count(tr(r.count_text()), COLORS.get(sev, T.MUTED))
+        self.cards = []
         for it in r.items:
-            self.body.addWidget(self._card(it))
+            card = self._card(it)
+            self.cards.append(card)
+            self.body.addWidget(card)
+        v.canvas.update()                               # las marcas del lienzo siguen al informe
         if r.closed:
             self.body.addWidget(self._closed(r))
         if r.empty_text():
@@ -180,6 +187,22 @@ class ContoursPanel(QWidget):
             g.addLayout(row)
         return f
 
+    def highlight(self, i: int) -> None:
+        """Resalta el aviso n.º i (clic en su marca del lienzo): borde grueso de su color y a la vista."""
+        if not 0 <= i < len(self.cards):
+            return
+        for k, card in enumerate(self.cards):
+            color = COLORS[card.item.severity]
+            wide = 2 if k == i else 0
+            card.setStyleSheet(f"QFrame#vcCard {{ border-left: 3px solid {color};"
+                               + (f" border: {wide}px solid {color}; border-left-width: 3px;" if wide else "") + " }")
+        self.highlighted = i
+        w = self
+        while w is not None and not hasattr(w, "ensureWidgetVisible"):
+            w = w.parentWidget()
+        if w is not None:
+            w.ensureWidgetVisible(self.cards[i])
+
     # ---- ir al punto
     def go_to(self, p_mm, color: str = T.TECH, zoom: bool = True) -> None:
         go_to(self.view.canvas, self.layer, p_mm, color, zoom)
@@ -206,6 +229,64 @@ def go_to(canvas, layer, p_mm, color: str = T.TECH, zoom: bool = True) -> None:
     if hasattr(canvas, "_view_moved"):
         canvas._view_moved()
     QTimer.singleShot(int(FLASH_S * 1000) + 60, canvas.update)
+
+
+MARK_PX = 5          # radio de la marca de un aviso, en píxeles de pantalla (igual a cualquier zoom)
+HIT_PX = 9
+
+
+def _markers(canvas):
+    """[(punto de pantalla, aviso, índice)] de los avisos del panel; solo con la capa técnica activa o el panel a la
+    vista, y solo de la capa que mira el panel."""
+    panel = getattr(canvas, "_contours_panel", None)
+    if panel is None or panel.report is None or panel.layer is None:
+        return []
+    active = VTE.active_technical(canvas.doc, canvas.active_layer) is not None
+    if not (active or panel.isVisible()):
+        return []
+    out = []
+    for i, it in enumerate(panel.report.items):
+        for pt in it.points:                             # una marca en cada sitio (un cruce «en 2 sitios»: dos)
+            wx, wy = VCO.world_point(panel.layer, pt)
+            out.append((QPointF(*canvas.to_screen(wx, wy)), it, i))
+    return out
+
+
+def paint_markers(canvas, p: QPainter) -> None:
+    """Una marca pequeña y fija en cada aviso (rojo abierto, ámbar lo demás): solo en el lienzo, nunca al exportar
+    (la pinta `paint_points`, que es de pantalla)."""
+    ms = _markers(canvas)
+    if not ms:
+        return
+    p.save()
+    p.setRenderHint(QPainter.Antialiasing)
+    for s, it, _i in ms:
+        c = QColor(COLORS[it.severity])
+        p.setPen(QPen(QColor(T.BG), 1.5))
+        p.setBrush(c)
+        if it.kind == "open":
+            p.drawEllipse(s, MARK_PX, MARK_PX)
+        else:                                            # rombo: se distingue sin color
+            from PySide6.QtGui import QPolygonF
+            r = MARK_PX + 1
+            p.drawPolygon(QPolygonF([QPointF(s.x(), s.y() - r), QPointF(s.x() + r, s.y()),
+                                     QPointF(s.x(), s.y() + r), QPointF(s.x() - r, s.y())]))
+    p.restore()
+
+
+def marker_click(canvas, sx: float, sy: float) -> bool:
+    """Clic sobre una marca: se abre el panel y se resalta su aviso. True si era una marca."""
+    best = None
+    for s, it, i in _markers(canvas):
+        d = ((s.x() - sx) ** 2 + (s.y() - sy) ** 2) ** 0.5
+        if d <= HIT_PX and (best is None or d < best[0]):
+            best = (d, i)
+    if best is None:
+        return False
+    panel = canvas._contours_panel
+    show(panel.view)
+    panel.highlight(best[1])
+    return True
 
 
 def paint_flash(canvas, p: QPainter) -> None:

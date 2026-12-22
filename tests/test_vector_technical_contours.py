@@ -65,6 +65,7 @@ class ContoursTest(unittest.TestCase):
         cross = [i for i in r.items if i.kind == "cross"]
         self.assertEqual(len(cross), 1)                  # el círculo corta el lado derecho en dos sitios: un aviso
         self.assertIn("(en 2 sitios)", cross[0].detail)
+        self.assertEqual(len(cross[0].points), 2)
         self.assertIn("círculo de Ø\u00a010", cross[0].detail)
         self.assertIn("línea de 60\u00a0mm", cross[0].detail)
         self.assertIn("Lado de la derecha", cross[0].where)
