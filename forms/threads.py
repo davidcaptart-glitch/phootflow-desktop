@@ -2,7 +2,7 @@
 
 Solo entra una fila si coincide en dos fuentes publicadas o en una fuente y la fórmula de su norma (`SOURCES`, leídas el
 22-12-2026); las normas de pago no se han leído. Fuera por eso: Tr con paso 8 (las fuentes dan holguras distintas), G 1/16,
-1 3/8, 1 5/8, 1 7/8, 3 1/4 y 3 3/4, 9/16-18 y 5/8-18 UNF (broca publicada menor que la rosca), UNC y UNF de más de 1″ (sin broca) y los pasantes de más de M10 (no coinciden).
+1 3/8, 1 5/8, 1 7/8, 3 1/4 y 3 3/4, 9/16-18, 5/8-18 y 7/8-14 UNF (broca publicada menor que la rosca), UNC y UNF de más de 1″ (sin broca) y los pasantes de más de M10 (no coinciden).
 """
 from __future__ import annotations
 
@@ -53,7 +53,7 @@ _UN = (("#0", .06, None, (80, 3 / 64)), ("#1", .073, (64, .0595), (72, .0595)), 
        ("3/8", .375, (16, 5 / 16), (24, .332)), ("7/16", .4375, (14, .368), (20, 25 / 64)),
        ("1/2", .5, (13, 27 / 64), (20, 29 / 64)), ("9/16", .5625, (12, 31 / 64), None),
        ("5/8", .625, (11, 17 / 32), None), ("3/4", .75, (10, 21 / 32), (16, 11 / 16)),
-       ("7/8", .875, (9, 49 / 64), (14, 51 / 64)), ("1", 1.0, (8, .875), (12, 59 / 64)))
+       ("7/8", .875, (9, 49 / 64), None), ("1", 1.0, (8, .875), (12, 59 / 64)))
 _TR = ((8, (1.5,)), (9, (2, 1.5)), (10, (2, 1.5)), (11, (3, 2)), (12, (3, 2)), (14, (3, 2)), (16, (4, 3, 2)), (18, (4, 3, 2)),
        (20, (4, 3, 2)), (22, (5, 3)), (24, (5, 3)), (26, (5, 3)), (28, (5, 3)), (30, (6, 3, 10)), (32, (6, 3, 10)),
        (34, (6, 3, 10)), (36, (6, 3, 10)), (38, (7, 3, 10)), (40, (7, 3, 10)))
