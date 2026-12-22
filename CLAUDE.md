@@ -249,6 +249,13 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   y nube (`Bubble`: sugerencia con «Ahora no», «No sugerir esto» y «Cambiar en Ajustes ›»; error con «Entendido»);
   clic en la mascota abre la nube (A demanda); `suggest(kind, texto, busy)` pasa por `AP.can_suggest`. Ctrl+K
   «Asistente: probar los estados» (`shell.ai.assistant.demo`, `AU.demo`). Pruebas en `tests/test_assistant.py`.
+- `approval.py` (sin Qt) + `approval_card.py` — **tarjeta de aprobación común** (`ApprovalView` del §7.1; maqueta del
+  lienzo). `from_dict` limpia lo del motor (sin decirlo, no se supone que se deshace; caduca a las 24 h), `response`
+  (approve, reject = saltar el paso, change con texto o parámetros, cancel_task; caducada no se aprueba), `can_trust` =
+  «Confía en esta tarea» solo sin reglas fijas (`FIXED_RULES`: compartir, enviar, fabricar, borrar, coste, sale del
+  equipo). `ApprovalCard` (Aprobar · Cambiar… · Saltar este paso · Cancelar la tarea, «Por qué pregunto», etiquetas) y
+  `ask(parent, view)`. Para Academy, `from_recipe_step(receta, paso, i)`; aún no la usa «Hazlo por mí» (academy/ es de
+  otra sesión). Pruebas en `tests/test_approval.py`.
 - `share_core.py` (sin Qt) + `share_ui.py` — **Compartir** (aprobado: C para compartir + pantalla B para verlo).
   `ShareDialog` = ventana en dos pasos (qué y nombre; protección en tarjetas `SC.cards` y caducidad
   `expiry_choices`) con la vista del cliente a la derecha (`SC.preview`: reducida y con la marca quemada, sobre el
