@@ -82,7 +82,11 @@ class TestView(unittest.TestCase):
     def test_references_panel(self):
         import tempfile
         v = self.v
-        self.assertFalse(v.refs_fold.is_open())                 # plegado por defecto
+        import fold_panel as FP
+        from PySide6.QtCore import QSettings
+        if QSettings("PhootFlow", "PhootFlow").value("fold/studio.refs/open") is None:
+            self.assertFalse(v.refs_fold.is_open())             # plegado por defecto (si nadie lo abrió)
+        self.assertIsNotNone(v.refs_fold.strip)                 # tira «Referencias · Tab» junto al panel
         self.assertEqual(v.refs.width(), 300)
         d = tempfile.mkdtemp()
         v.open_folder(d)

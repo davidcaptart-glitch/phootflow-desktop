@@ -7,7 +7,9 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("QT_QPA_FONTDIR", os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts"))
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-KEYS = [f"fold/{k}/{x}" for k in ("test.p", "events.strip", "studio.left", "edits.photos", "vector.layers")
+KEYS = [f"fold/{k}/{x}" for k in ("test.p", "events.strip", "studio.left", "edits.photos", "vector.layers",
+                                   "studio.refs", "edits.refs", "vector.refs", "graphics.refs", "flow.refs",
+                                   "fashion.refs")
         for x in ("open", "pin")]
 
 
