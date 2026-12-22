@@ -1627,6 +1627,17 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   con miniatura (lo deshecho atenuado), marcas de hito/rama/entregado y, por acción, Volver aquí, Rama desde aquí,
   Comparar con ahora (cortina con las vistas previas `thumb`, si el módulo las da) y hito; espacio del archivo con
   «Ajustes ›». Pruebas en `tests/test_history_ui.py`.
+  Adaptadores H2 (Graphics, Flow, Fashion): lo que no pasa por `bind.run` se apunta desde el commit de cada módulo
+  (Graphics `commit`/`undo`/`redo` → `HL.note`/`module_undo`/`module_redo`; Flow y Fashion por los avisos de
+  `flow_history.History`, `add_listener`). Dentro de una acción del registro solo apunta ella (`AB.running`). Sin
+  nombre, `delta.describe` lo pone («Mover», «Añadir», «Cambiar el color»…); pasos seguidos con la misma clave
+  (arrastrar, flechas) se funden (`record(merge=True)`, `MERGE_SECONDS`). El `RecipeHistory` de cada módulo da
+  `thumbnail()` (PNG con `history.thumbs.png`; el `Tracker` la pide cuando la vista ya muestra el cambio y completa la
+  de la acción actual en `flush`), `hist_restore(estado)` (volver por el historial vacía la pila en memoria),
+  `hist_before()` (el estado antes del primer cambio visto) y, en Graphics, `hist_state` (su `Snap` no es JSON).
+  Ctrl+Z / Ctrl+Y con la pila del módulo vacía (recién abierto o tras saltar por el historial) siguen con el
+  historial (`HL.module_undo`, `undo_empty` de `flow_history`; CO-32/35). Pruebas en
+  `tests/test_history_graphics.py`, `test_history_flow.py` y `test_history_fashion.py` (vista real).
   Pruebas en `tests/test_history.py`.
 - `collab/` — **COLLABORATION** (sin Qt; auditoría, arquitectura y fases en `docs/PHOOTFLOW_COLLABORATION_ARCHITECTURE.md`,
   permisos en `PHOOTFLOW_PERMISSION_MODEL.md`, roadmap en `PHOOTFLOW_COLLABORATION_ROADMAP.md`; D-13…D-21). Fase C1

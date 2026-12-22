@@ -113,6 +113,44 @@ class RecipeHistory:
         d = self.view.doc
         return f"el documento «{d.get('name', '')}»" if d else "el documento abierto"
 
+    # historial por acciones (`history.live`)
+    def hist_before(self):
+        """El documento antes del último paso de la pila (el primero que ve el historial), o None."""
+        h = self.view.hist
+        if not h or not h.undo_stack:
+            return None
+        doc = json.loads(h.undo_stack[-1][1])
+        return {k: x for k, x in doc.items() if k != "shares"}
+
+    @staticmethod
+    def state_of_doc(doc: dict) -> dict:
+        """El estado del historial para un documento (sin `shares`, como el token)."""
+        return {k: x for k, x in doc.items() if k != "shares"}
+
+    def hist_restore(self, state) -> bool:
+        """Volver a `state` (Volver aquí, ramas, Ctrl+Z tras reabrir): el documento queda así y la pila en memoria
+        empieza de nuevo, para que Ctrl+Z siga por el historial. Lo compartido no cambia."""
+        import flow_history as FH
+        v = self.view
+        if not v.doc or not isinstance(state, dict) or state.get("id") != v.doc.get("id"):
+            return False
+        saved = v.hist.saved if v.hist else None
+        v._restore(json.loads(json.dumps(state)))
+        v.hist = FH.History(v.doc)
+        if saved is not None:
+            v.hist.saved = saved
+        v._update_state()
+        v.canvas.update()
+        return True
+
+    def thumbnail(self):
+        import flow_render as FR
+        from history import thumbs as HT
+        v = self.view
+        if not v.doc or not v.doc.get("pages"):
+            return None
+        return HT.png(FR.thumbnail(v.doc, min(v.page, len(v.doc["pages"]) - 1), v.cache, HT.SIDE))
+
 
 def _prepare(view) -> None:
     """Antes de una acción lanzada desde fuera: con un documento abierto, el editor a la vista."""
