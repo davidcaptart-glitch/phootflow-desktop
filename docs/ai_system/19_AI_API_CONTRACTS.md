@@ -182,11 +182,11 @@ plano que pide aprobación también pone `waiting_approval`.
  "transitions": {"idle>working": "a.webp", "working>idle": "b.webp", "idle>speaking": "c.webp", "speaking>idle": "c.webp#rev"},
  "states": {"idle": "idle", "listening": "idle", "thinking": "working", "working": "working",
             "suggesting": "speaking", "waiting_approval": "speaking", "completed": "speaking", "error": "speaking"},
- "badges": {"thinking": "dots", "suggesting": "bulb", "waiting_approval": "hand", "completed": "check", "error": "warn"}}
+ "badges": {"listening": "waves", "thinking": "dots", "suggesting": "bulb", "waiting_approval": "hand", "completed": "check", "error": "warn"}}
 ```
 
 - `states` traduce cada uno de los 8 estados a una **pose** de la mascota. Lo que la pose no expresa lo dice el
-  **distintivo** junto a la nube (`badges`), que pinta la interfaz igual para todas las mascotas. Una mascota con más
+  **distintivo** junto a la nube (`badges`), que pinta la interfaz igual para todas las mascotas. `working` no lleva distintivo (la pose ya lo dice); `listening` lleva ondas, como en la guía visual de Pula. Una mascota con más
   poses (p. ej. una propia de `thinking`) solo cambia su `states`. Una pose que falta cae en `idle`.
 - Las transiciones se reproducen una vez, al cambiar de pose. Si no hay transición para ese cambio, se corta directo.
 - **Pula** (elegida por ahora): 3 poses y 4 transiciones a partir de los 6 clips de `00 - GESTION/Pula/` (sentado y
