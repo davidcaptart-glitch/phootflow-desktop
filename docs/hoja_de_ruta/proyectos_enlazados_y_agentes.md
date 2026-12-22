@@ -54,6 +54,12 @@ IA; miniaturas en caché después de desvincular. Cada caso, con su prueba.
 3. **Aprobada (D-228).** ¿El externo ocupa un puesto de la agencia? No: usa su licencia. Sin el módulo necesario puede ver, comentar y
    aprobar, pero no editar.
 
+**Prestar una licencia (D-229, pedido por David).** Una empresa que paga puestos puede prestar uno a cualquier persona
+con cuenta de PhootFlow. No es un sistema nuevo: es un asiento de la licencia de organización asignado a alguien de
+fuera. Mientras dura, el puesto está ocupado y no lo usa nadie más; quien lo recibe no puede volver a prestarlo; su
+trabajo es suyo y sus archivos no se tocan al devolverlo. Sin conexión, el programa puede tardar hasta 7 días en
+enterarse de una retirada. Por decidir: si vale para todo o solo para los proyectos de la empresa, el plazo y el aviso.
+
 ## 3. Agentes externos (Muse, Claude, ChatGPT)
 
 **La idea es buena y ya estaba prevista:** el agente del cliente llama a PhootFlow, al revés que los conectores de
