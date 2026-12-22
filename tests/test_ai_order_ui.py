@@ -145,6 +145,24 @@ class Window(unittest.TestCase):
         e.editingFinished.emit()
         self.assertEqual(next(f for f in o.state.facts if f.key == "size").value, "A3")
 
+    def test_the_card_comes_with_the_questions(self):
+        """D-252: lo entendido se enseña antes del plan; corregirlo no borra lo que se está contestando."""
+        o, v = self.make()
+        o.update(facts=(O.Fact("size", "Medida", "A3 vertical", source="guess"), O.Fact("date", "Fecha", "", source="missing")))
+        self.assertEqual(o.state.phase, O.ASKING)
+        t = texts(v.conv.parts["facts"][0])
+        self.assertIn("lo supongo yo", t)
+        self.assertIn("falta", t)
+        self.assertTrue(v.conv.parts["questions"][0].isVisibleTo(v))
+        v.conv.q_free["hour"].setText("21:3")
+        row = v.conv.findChildren(OU.Press, "aoFact")[0]
+        row.clicked.emit()
+        e = row.findChild(QLineEdit)
+        e.setText("50 x 70")
+        e.editingFinished.emit()
+        self.assertEqual(o.state.facts[0].value, "50 x 70")
+        self.assertEqual(v.conv.q_free["hour"].text(), "21:3")
+
     def test_engine_text_is_never_html(self):
         o, v = self.make()
         o.update(log=(O.Msg("ai", "<img src='http://x/y.png'><b>hola</b>"),))

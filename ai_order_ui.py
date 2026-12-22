@@ -670,7 +670,8 @@ class Conversation(QFrame):
             self.face.show_pose(m.pose_of(POSE.get(st.phase, "idle")) if m else "idle")
         k = len(st.log)
         cut = k
-        if st.phase == O.CHOOSING:                          # lo entendido, delante de lo último que dice
+        ficha = st.phase in (O.ASKING, O.CHOOSING) and bool(st.facts)    # D-252: la ficha, antes del plan
+        if ficha:                                           # lo entendido, delante de lo último que dice
             while cut and st.log[cut - 1].who == "ai":
                 cut -= 1
         choosing = st.phase == O.CHOOSING
@@ -678,7 +679,7 @@ class Conversation(QFrame):
         files = st.files if can else tuple(replace(f, fixed=True) for f in st.files)     # cerrado: solo se miran
         log = lambda ms: (ms, tuple(f for f in files if any(f.id in m.files for m in ms)), can) if ms else ()   # noqa: E731
         self._part("log", log(st.log[:cut]), self._log)
-        self._part("facts", st.facts if choosing else (), self._facts)
+        self._part("facts", st.facts if ficha else (), self._facts)
         self._part("last", log(st.log[cut:]), self._log)
         if not choosing:
             self.thumbs = {}                    # una miniatura que llegue tarde ya no tiene dónde ir
