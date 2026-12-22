@@ -254,8 +254,9 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   (approve, reject = saltar el paso, change con texto o parámetros, cancel_task; caducada no se aprueba), `can_trust` =
   «Confía en esta tarea» solo sin reglas fijas (`FIXED_RULES`: compartir, enviar, fabricar, borrar, coste, sale del
   equipo). `ApprovalCard` (Aprobar · Cambiar… · Saltar este paso · Cancelar la tarea, «Por qué pregunto», etiquetas) y
-  `ask(parent, view)`. Para Academy, `from_recipe_step(receta, paso, i)`; aún no la usa «Hazlo por mí» (academy/ es de
-  otra sesión). Pruebas en `tests/test_approval.py`.
+  `ask(parent, view, allow_change)`. «Hazlo por mí» de Academy pregunta con ella los pasos asistidos y los que no se
+  deshacen (`RunnerPanel._confirm` + `from_recipe_step`; sin «Cambiar…»; Saltar = `run.skip`, Cancelar = `run.cancel`;
+  el aviso del documento y «Deshacer la receta» siguen con `_ask`). Pruebas en `tests/test_approval.py`.
 - `share_core.py` (sin Qt) + `share_ui.py` — **Compartir** (aprobado: C para compartir + pantalla B para verlo).
   `ShareDialog` = ventana en dos pasos (qué y nombre; protección en tarjetas `SC.cards` y caducidad
   `expiry_choices`) con la vista del cliente a la derecha (`SC.preview`: reducida y con la marca quemada, sobre el

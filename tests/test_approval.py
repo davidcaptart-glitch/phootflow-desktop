@@ -104,3 +104,79 @@ class Tarjeta(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class HazloPorMi(unittest.TestCase):
+    """«Hazlo por mí» de Academy pregunta los pasos asistidos con la tarjeta común."""
+
+    @classmethod
+    def setUpClass(cls):
+        from PySide6.QtWidgets import QApplication
+        cls.app = QApplication.instance() or QApplication([])
+
+    def setUp(self):
+        import tempfile
+        from unittest import mock
+        import academy.runner as RN
+        import actions as A
+        from academy.store import Store
+        from tests import test_academy_runner as TR
+        self.TR, self.RN = TR, RN
+        self.store = Store(os.path.join(tempfile.mkdtemp(), "cfg"))
+        self.patches = [mock.patch.object(A, "get", TR.FAKE.get), mock.patch.object(RN, "_KNOWN_GRANTS",
+                                                                                     RN._KNOWN_GRANTS)]
+        for p in self.patches:
+            p.start()
+
+    def tearDown(self):
+        for p in self.patches:
+            p.stop()
+
+    def panel(self, answers):
+        from unittest import mock
+        from academy.ui.runner_panel import RunnerPanel
+        doc = self.TR.FakeDoc()
+        host = mock.Mock()
+        host.switch.return_value = True
+
+        def execute(aid):
+            doc.state += 1
+            return True
+        p = RunnerPanel(self.store, self.store.save_recipe(self.TR.recipe()), host=host, execute=execute,
+                        history=lambda env: doc if env == "graphics" else None)
+        self.views = []
+
+        def fake_ask(parent, view, allow_change=True):
+            self.views.append((view, allow_change))
+            return {"answer": answers.pop(0)} if answers else None
+        self.p_ask = mock.patch("approval_card.ask", fake_ask)
+        self.p_ask.start()
+        self.addCleanup(self.p_ask.stop)
+        p.b_done.click()                              # paso manual
+        p.run.arm()                                   # el aviso del documento, ya dado
+        self.assertTrue(p.apply_step())               # paso automático: no pregunta
+        self.assertEqual(self.views, [])
+        return p, doc
+
+    def test_aprobar(self):
+        p, doc = self.panel(["approve"])
+        self.assertTrue(p.apply_step())               # asistido: tarjeta común
+        view, allow_change = self.views[0]
+        self.assertEqual(view.title, "Texto")
+        self.assertFalse(allow_change)
+        self.assertEqual(doc.state, 2)
+        p.close()
+
+    def test_saltar_y_cerrar(self):
+        p, doc = self.panel(["reject"])
+        i = p.run.index
+        self.assertFalse(p.apply_step())
+        self.assertEqual(p.run.index, i + 1)          # «Saltar este paso»: la receta sigue
+        self.assertEqual(doc.state, 1)
+        p.close()
+
+    def test_cancelar(self):
+        p, _doc = self.panel(["cancel_task"])
+        self.assertFalse(p.apply_step())
+        self.assertEqual(p.run.status, self.RN.CANCELLED)
+        p.close()

@@ -97,10 +97,14 @@ def response(v: ApprovalView, answer: str, text: str = "", params: dict | None =
     return r
 
 
-def from_recipe_step(recipe: dict, step: dict, index: int, plan_kind: str = "assisted", why: str = "") -> ApprovalView:
-    """Un paso de una receta de Academy que «Hazlo por mí» tiene que preguntar, como tarjeta de aprobación."""
-    from actions import registry as R
-    a = R.get(step.get("action") or "") if step.get("action") else None
+def from_recipe_step(recipe: dict, step: dict, index: int, plan_kind: str = "assisted", why: str = "",
+                     action=None) -> ApprovalView:
+    """Un paso de una receta de Academy que «Hazlo por mí» tiene que preguntar, como tarjeta de aprobación.
+    `action` = la del plan del ejecutor; sin ella se busca en el registro."""
+    a = action
+    if a is None and step.get("action"):
+        from actions import registry as R
+        a = R.get(step["action"])
     name = a.name if a is not None else (step.get("text_md") or "Paso")
     effect = getattr(a, "effect", "") if a is not None else ""
     rules = []

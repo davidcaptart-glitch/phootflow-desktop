@@ -140,6 +140,19 @@ class RunnerPanel(QDialog):
         """Pregunta sí/no (las pruebas la sustituyen)."""
         return QMessageBox.question(self, title, text) == QMessageBox.Yes
 
+    def _confirm(self, c: dict, undoable: bool, text: str) -> str | None:
+        """Pregunta un paso asistido o que no se deshace con la tarjeta de aprobación común (`approval_card`).
+        Devuelve approve, reject (saltar el paso), cancel_task o None (cerrada sin contestar). Si las pruebas
+        sustituyen `_ask`, se usa esa respuesta sí/no."""
+        if "_ask" in vars(self):
+            return "approve" if self._ask("Academy", text) else None
+        import approval as AP
+        import approval_card as AC
+        view = AP.from_recipe_step(self.run.recipe, c["step"], c["i"], c["kind"],
+                                   why=c.get("reason") or "", action=c["action"])
+        view.reversible = undoable
+        return (AC.ask(self, view, allow_change=False) or {}).get("answer")
+
     def _open_env(self, env: str) -> bool:
         if env and self.host is not None and hasattr(self.host, "switch"):
             return bool(self.host.switch(env))
@@ -162,9 +175,18 @@ class RunnerPanel(QDialog):
             self.run.arm()
         confirmed = False
         if c["mode"] == RN.CONFIRM:
-            extra = ("" if a.effect in RN.SAFE_EFFECTS or (a.effect == "document" and self.run.history(env))
-                     else "\n\nEsto no se deshace con «Deshacer la receta».")
-            if not self._ask("Academy", f"¿Hacer «{a.name}» ahora?{extra}"):
+            undoable = a.effect in RN.SAFE_EFFECTS or (a.effect == "document" and bool(self.run.history(env)))
+            extra = "" if undoable else "\n\nEsto no se deshace con «Deshacer la receta»."
+            answer = self._confirm(c, undoable, f"¿Hacer «{a.name}» ahora?{extra}")
+            if answer == "reject":                       # «Saltar este paso»: la receta sigue
+                self.run.skip()
+                self.refresh()
+                return False
+            if answer == "cancel_task":
+                self.run.cancel()
+                self.refresh()
+                return False
+            if answer != "approve":
                 return False
             confirmed = True
         ok, why = self.run.apply(confirmed)

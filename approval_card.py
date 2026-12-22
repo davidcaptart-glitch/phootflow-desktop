@@ -56,7 +56,7 @@ def _tag(text: str, tone: str = "") -> QLabel:
 class ApprovalCard(QFrame):
     answered = Signal(dict)
 
-    def __init__(self, view: AP.ApprovalView, parent: QWidget | None = None):
+    def __init__(self, view: AP.ApprovalView, parent: QWidget | None = None, allow_change: bool = True):
         super().__init__(parent)
         self.view = view
         self.setObjectName("apCard")
@@ -119,6 +119,7 @@ class ApprovalCard(QFrame):
         self.b_change = QPushButton(SL.tr("Cambiar…"))
         self.b_change.setObjectName("ghost")
         self.b_change.setEnabled(not is_expired)
+        self.b_change.setVisible(allow_change)
         self.b_change.clicked.connect(self._open_change)
         self.b_skip = QPushButton(SL.tr("Saltar este paso"))
         self.b_skip.setObjectName("ghost")
@@ -152,13 +153,13 @@ class ApprovalCard(QFrame):
         self.answered.emit(self.result)
 
 
-def ask(parent, view: AP.ApprovalView) -> dict | None:
+def ask(parent, view: AP.ApprovalView, allow_change: bool = True) -> dict | None:
     """La tarjeta en una ventana; devuelve la respuesta o None si se cierra sin contestar (la tarea sigue esperando)."""
     dlg = QDialog(parent)
     dlg.setWindowTitle(SL.tr("Aprobar"))
     lay = QVBoxLayout(dlg)
     lay.setContentsMargins(12, 12, 12, 12)
-    card = ApprovalCard(view)
+    card = ApprovalCard(view, allow_change=allow_change)
     card.answered.connect(lambda _r: dlg.accept())
     lay.addWidget(card)
     dlg.setMinimumWidth(460)
