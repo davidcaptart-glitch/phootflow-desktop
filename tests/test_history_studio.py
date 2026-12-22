@@ -121,6 +121,36 @@ class Studio(_Base):
         self.assertEqual(cp.settings.get("exposure"), 0.5)
         self.assertEqual(self.st.active(fid)["name"], "Copia 1")
 
+    def test_snapshot_is_a_milestone(self):
+        """Una instantánea es un hito del historial de su foto (D-101): se mueve al actualizarla, cambia de nombre
+        y se quita con ella."""
+        from unittest import mock
+        import studio
+        v = self.v
+        v._set("exposure", 0.5, final=True)
+        self._idle()
+        with mock.patch.object(studio.QInputDialog, "getText", return_value=("Cálida", True)):
+            v.take_snapshot()
+        fid, _ = self.tr().current()
+        ms = self.st.milestones(fid)
+        self.assertEqual([m["name"] for m in ms], ["Cálida"])
+        at = ms[0]["action"]
+        self.assertEqual(at, self.st.active(fid)["cursor"])            # en la acción de ahora
+        v._set("contrast", 20, final=True)
+        self._idle()
+        v._hist_snapshot("mark", "Cálida")                             # «Actualizar con los ajustes de ahora»
+        ms = self.st.milestones(fid)
+        self.assertEqual([m["name"] for m in ms], ["Cálida"])
+        self.assertNotEqual(ms[0]["action"], at)                       # se movió: uno solo
+        with mock.patch.object(studio.QInputDialog, "getText", return_value=("Fría", True)):
+            v.take_snapshot()                                          # en la misma acción: se juntan
+        self.assertEqual([m["name"] for m in self.st.milestones(fid)], ["Cálida · Fría"])
+        v._hist_snapshot("rename", "Cálida", "Templada")
+        self.assertEqual([m["name"] for m in self.st.milestones(fid)], ["Templada · Fría"])
+        v._hist_snapshot("unmark", "Templada")
+        v._hist_snapshot("unmark", "Fría")
+        self.assertEqual(self.st.milestones(fid), [])
+
 
 if __name__ == "__main__":
     unittest.main()

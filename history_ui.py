@@ -512,6 +512,8 @@ class HistoryStrip(QFrame):
 
     def _branch_menu(self, b: dict, chip: QPushButton) -> None:
         m = QMenu(self)
+        a = m.addAction(I.icon("compare", 14), tr("Comparar con lo de ahora"), lambda: self.compare_branch(b))
+        a.setEnabled(b.get("head") is not None and b["id"] != ((self.tl or {}).get("branch") or {}).get("id"))
         m.addAction(tr("Cambiar el nombre…"), lambda: self.rename_branch(b))
         a = m.addAction(tr("Hacer principal"), lambda: self._do(lambda st: st.set_main(b["id"])))
         a.setEnabled(not b["is_main"])
@@ -606,6 +608,19 @@ class HistoryStrip(QFrame):
             return None
 
     def compare(self, aid: int) -> None:
+        self._compare(aid, tr("Comparar con ahora"),
+                      [("Volver aquí", "back", lambda: self.goto(aid)),
+                       ("Rama desde aquí", "branch", lambda: self.branch_from(aid))])
+
+    def compare_branch(self, b: dict) -> None:
+        """La cabeza de otra rama frente a lo de ahora; desde ahí, cambiar a ella o traer su estado a esta."""
+        if b.get("head") is None:
+            return
+        self._compare(b["head"], tr("«{b}» frente a lo de ahora").format(b=b["name"]),
+                      [("Cambiar a esta rama", "branch", lambda: self.checkout(b["id"])),
+                       ("Traer su estado aquí", "back", lambda: self.goto(b["head"]))])
+
+    def _compare(self, aid: int, title: str, buttons) -> None:
         st = self.store()
         a, b = (st.thumb(aid) if st else None), self._current_thumb()
         pa, pb = QPixmap(), QPixmap()
@@ -613,7 +628,7 @@ class HistoryStrip(QFrame):
             self._info(tr("Este módulo aún no guarda vistas previas de cada paso."))
             return
         d = QDialog(self)
-        d.setWindowTitle(tr("Comparar con ahora"))
+        d.setWindowTitle(title)
         d.setStyleSheet(f"QDialog {{ background: {T.SURFACE}; }}")
         lay = QVBoxLayout(d)
         cur = Curtain(pa, pb)
@@ -624,14 +639,12 @@ class HistoryStrip(QFrame):
         s.valueChanged.connect(lambda val: cur.set_pos(val / 100))
         lay.addWidget(s)
         row = QHBoxLayout()
-        b1 = _btn("Volver aquí", icon="back")
-        b1.clicked.connect(lambda: (d.accept(), self.goto(aid)))
-        b2 = _btn("Rama desde aquí", icon="branch")
-        b2.clicked.connect(lambda: (d.accept(), self.branch_from(aid)))
+        for text, icon, fn in buttons:
+            b_ = _btn(text, icon=icon)
+            b_.clicked.connect(lambda _=False, f=fn: (d.accept(), f()))
+            row.addWidget(b_)
         b3 = _btn("Salir de comparar")
         b3.clicked.connect(d.reject)
-        for b_ in (b1, b2):
-            row.addWidget(b_)
         row.addStretch(1)
         row.addWidget(b3)
         lay.addLayout(row)

@@ -2161,7 +2161,24 @@ class StudioView(QWidget):
             return
         SE.add_snapshot(self.folder, it.path, name, it.settings, it.copy)
         self._refresh_snapshots()
+        self._hist_snapshot("mark", name)
         self.status.setText(f"Instantánea «{name}» guardada.")
+
+    SNAP_TAG = "studio-snapshot"
+
+    def _hist_snapshot(self, op: str, name: str, new: str = "") -> None:
+        """Las instantáneas son hitos del historial de la foto (D-101): guardarla o actualizarla pone el hito en la
+        acción de ahora, renombrarla lo renombra y borrarla lo quita. Sin historial instalado, nada."""
+        try:
+            from history import live as HL
+            if op == "mark":
+                HL.mark("studio", name, self.SNAP_TAG)
+            elif op == "rename":
+                HL.rename_mark("studio", name, new, self.SNAP_TAG)
+            else:
+                HL.unmark("studio", name, self.SNAP_TAG)
+        except Exception:  # noqa: BLE001 - el historial nunca impide trabajar
+            pass
 
     def apply_snapshot(self, li):
         it = self.cur
@@ -2194,15 +2211,21 @@ class StudioView(QWidget):
             new = new.strip()
             if ok and new and new != name and all(x.get("name") != new for x in snaps):
                 store([dict(x, name=new) if x.get("name") == name else x for x in snaps])
+                self._hist_snapshot("rename", name, new)
 
         def update():
             store([dict(x, settings=SE.copy_settings(it.settings)) if x.get("name") == name else x for x in snaps])
+            self._hist_snapshot("mark", name)
+
+        def remove():
+            store([x for x in snaps if x.get("name") != name])
+            self._hist_snapshot("unmark", name)
 
         m = QMenu(self)
         m.addAction("Volver a ella", lambda: self.apply_snapshot(li))
         m.addAction("Actualizar con los ajustes de ahora", update)
         m.addAction("Renombrar…", rename)
-        m.addAction("Borrar", lambda: store([x for x in snaps if x.get("name") != name]))
+        m.addAction("Borrar", remove)
         m.exec(self.snap_list.viewport().mapToGlobal(pos))
 
     def _thumb_loop(self, items):

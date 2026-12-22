@@ -143,6 +143,54 @@ class Tira(Base):
         self.assertTrue(s.delete_branch(other))
         self.assertNotIn(bid, [b["id"] for b in HSH.store().branches(s.fid)])
 
+    def test_comparar_rama_con_ahora(self):
+        """H3: la cabeza de otra rama frente a lo de ahora; «Cambiar a esta rama» y «Traer su estado aquí»."""
+        from unittest import mock
+        from PySide6.QtGui import QColor, QImage
+        from PySide6.QtCore import QBuffer, QByteArray, QIODevice
+        from PySide6.QtWidgets import QPushButton
+
+        def png(c):
+            img = QImage(8, 8, QImage.Format_RGB32)
+            img.fill(QColor(c))
+            ba = QByteArray()
+            buf = QBuffer(ba)
+            buf.open(QIODevice.WriteOnly)
+            img.save(buf, "PNG")
+            return bytes(ba)
+
+        self.trk.current()
+        self.act("A", x=1)
+        self.act("B", x=2)
+        s = self.strip()
+        st = HSH.store()
+        first = s.scroll.widget().findChildren(HU.Card)[0].it["id"]
+        bid = s.branch_from(first, "Otra")
+        self.act("C", x=7)
+        main = next(b for b in st.branches(s.fid) if b["is_main"])
+        s.checkout(main["id"])
+        other = next(b for b in st.branches(s.fid) if b["id"] == bid)
+        for aid, c in ((other["head"], "red"), (main["head"], "blue")):
+            st.set_thumb(aid, png(c))
+        s.refresh()
+        pressed = []
+
+        def run(d, label):
+            b = next(x for x in d.findChildren(QPushButton) if x.text() == label)
+            pressed.append(d.windowTitle())
+            b.click()
+            return 1
+        with mock.patch.object(HU.QDialog, "exec", lambda d: run(d, "Traer su estado aquí")):
+            s.compare_branch(other)
+        self.assertEqual(pressed, ["«Otra» frente a lo de ahora"])
+        self.assertEqual(self.doc.state, {"x": 7})                      # su estado, en la principal
+        self.assertEqual(st.active(s.fid)["id"], main["id"])
+        st.set_thumb(st.active(s.fid)["cursor"], png("red"))             # «Volver a…» es un paso nuevo
+        s.refresh()
+        with mock.patch.object(HU.QDialog, "exec", lambda d: run(d, "Cambiar a esta rama")):
+            s.compare_branch(other)
+        self.assertEqual(st.active(s.fid)["id"], bid)
+
     def test_grupos_y_espacio(self):
         self.trk.current()
         self.act("A", x=1)
