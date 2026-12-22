@@ -306,12 +306,36 @@ Todo se mide; nada se inventa. Lo que no se puede leer queda vacío y no aparece
 La «calidad de topología» no se convierte en una nota: se dan datos (porcentaje de cuadriláteros, puntos con más de cinco
 aristas) y se dejan a juicio de quien mira.
 
+#### Piezas para ensamblajes (D-240)
+
+Un tornillo, una bisagra o una pata entra en un ensamblaje como **pieza repetida**: se guarda una vez y se coloca muchas.
+Para eso la ficha lleva `meta["m3d"]["part"]`:
+
+| Dato | Ejemplo | Para qué |
+|---|---|---|
+| `joints`: puntos de unión con nombre, cada uno con origen, eje y giro de referencia, en mm | «asiento de la cabeza», «eje de la rosca» | Colocar la pieza con un gesto |
+| Clase de cada punto: `axis`, `plane`, `axis_plane` o `point`; diámetro y sentido si es un eje | Eje de 4 mm, macho | Proponer solo agujeros que encajan |
+| Referencia a la cara o al eje del sólido, con la regla de FORMS | Cara «f2/end» | Si la pieza cambia y la referencia se pierde, **se dice** |
+| `variant` | M4 × 16 | Qué fila de la tabla de medidas es |
+| `size_mm`, volumen | 7 × 7 × 20 mm | Lista de piezas y choques |
+| `material`: nombre y, si se conoce, densidad | Acero inoxidable | Lista, peso y aspecto en RENDER |
+| `bom`: referencia, fabricante, unidad y si se compra o se fabrica | «Se compra», por unidades | Lista de piezas |
+| `source`, `rights`, versión y huella | Los de siempre | Origen y licencia del conjunto |
+
+- **Quién pone los puntos:** en recetas nuestras vienen de serie. En un STEP ajeno, PhootFlow propone los ejes de cilindros
+  y las caras planas, y una persona los nombra una vez. Sin puntos, la pieza también se puede colocar eligiendo caras.
+- **La pieza se fija por su huella.** Si cambia en la biblioteca, el ensamblaje avisa y se actualiza con un botón; nunca solo.
+- **La licencia del conjunto es la suma:** una pieza de licencia desconocida impide entregar o compartir el ensamblaje, y se
+  dice cuál es. La lista de créditos sale sola.
+- **Una malla** sirve de pieza de referencia. No tiene caras exactas: sus puntos se ponen a mano y no sale como sólido en STEP.
+
 ### 5.3 Dónde vive un modelo y quién lo baja
 
 | Caso | Dónde queda | Quién lo mueve |
 |---|---|---|
 | Modelo que ya tienes | Donde está; LIBRARY solo lo apunta | Nadie |
 | Modelo de una web | **Tu equipo**, en tu carpeta «Biblioteca 3D» (se elige; `storage/config` decide si se copia a tu nube) | **Tu PhootFlow, directamente desde la web original** |
+| Modelo creado con IA en SCULPT (D-239) | Tu equipo, como **activo tuyo** | Nadie: se crea en tu PC. Guarda el dibujo de origen, el modelo usado con su versión y su huella |
 | Modelos incluidos con PhootFlow | En la instalación, muy pocos y ligeros: hechos por nosotros o CC0 | Nosotros |
 | Modelo de tu equipo de trabajo | El almacenamiento de la empresa, con COLLABORATION | Su almacenamiento |
 
@@ -375,7 +399,8 @@ cuentas seguras [C]. Se añade la descripción para la interfaz:
 Las medidas escritas siempre mandan sobre los límites **avisando**, no en silencio. Las variantes («mesa 120, 160 y 180») son
 una tabla de valores sobre la misma receta, no copias.
 
-**La silla del encargo no se puede hacer aún:** hoy una pieza tiene un solo cuerpo [C]. Las primeras recetas realistas son
+**La silla del encargo no se puede hacer aún:** hoy una pieza tiene un solo cuerpo [C]. Llega con los ensamblajes (D-240,
+después de FORMS v1). Las primeras recetas realistas son
 soportes, placas, cajas, perfiles y arandelas.
 
 ---
@@ -419,7 +444,8 @@ Acciones de `actions/` marcadas `ai=True`, sin sistema nuevo (D-163, D-164):
 
 «Busca un engranaje de 40 mm» es un filtro por medida, y no necesita IA de pago. «Un sillón antiguo» sí: hoy LIBRARY solo
 reconoce 38 etiquetas fijas; buscar con texto libre exige añadir la mitad de texto de CLIP, en local (BL-07).
-«Crear una criatura» no es de la biblioteca: es D-238 y sigue después de SCULPT v1.
+«Crear una criatura» no es de la biblioteca: es D-238 y D-239, segundo paso de SCULPT. Lo creado sí entra en ella, marcado como
+hecho con IA (D-112).
 
 Los modelos bajados **no se usan para entrenar nada**.
 
@@ -435,6 +461,7 @@ Los modelos bajados **no se usan para entrenar nada**.
 | **B1. Mis modelos 3D** | Tipos, ficha, miniaturas, visor en LIBRARY, licencia por partes, filtros por medida y licencia, favoritos, lista, bloqueo al compartir. Solo GLB y OBJ | Con B0 aprobado. RENDER ya está en el carril |
 | **B2. Poly Haven** | Contrato de conector, leer `.gltf`, bajar modelos, fotos 360° y texturas; créditos | Tras B1 |
 | **B3. FORMS 3D** | STEP, IGES y `.pfform`; parámetros con ficha; una docena de recetas propias; STL y 3MF | **Tras FORMS v1** |
+| **B3 bis. Piezas de ensamblaje** | Puntos de unión, tabla de medidas, tornillería y herrajes propios | **Tras los ensamblajes de FORMS** (D-240) y antes de Mobiliario |
 | **B4. SCULPT 3D** | Mallas para esculpir, PLY, niveles de preparación | **Tras SCULPT v1** |
 | **B5. Cuerpos y movimiento** | Cuerpo común en la biblioteca, esqueletos, animación, Rocketbox | Con el cuerpo común y Personajes |
 | **B6. IA** | Búsqueda por texto libre y acciones | Con el motor de herramientas de PHOOTFLOW AI |
