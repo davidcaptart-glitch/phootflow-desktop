@@ -144,6 +144,13 @@ class FilmDelegate(QStyledItemDelegate):
             p.setBrush(QColor(T.ACCENT))
             p.setPen(Qt.NoPen)
             p.drawEllipse(QRectF(img.right() - 10, img.y() + 4, 7, 7))  # editada
+        if st.get("client"):                     # la eligió el cliente (confirmado en la bandeja): discreto
+            tag = QRectF(img.x() + 3, img.y() + 3, 15, 13)
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(5, 7, 15, 170))
+            p.drawRoundedRect(tag, 3, 3)
+            p.setPen(QColor(T.OK))
+            p.drawText(tag, Qt.AlignCenter, "♥")
         if sel:
             p.setBrush(Qt.NoBrush)
             p.setPen(QPen(QColor(T.ACCENT), 2))
@@ -3456,8 +3463,14 @@ class StudioView(QWidget):
         fl = self._flag()
         self.b_pick.setStyleSheet(f"color: {T.TEXT_STRONG if fl == 1 else T.FAINT};")
         self.b_rej.setStyleSheet(f"color: {T.DANGER if fl == -1 else T.FAINT};")
-        f = (self.cur.settings or {}).get("flag", 0) if self.cur else 0
-        self.flag_lbl.setText({1: "⚑ Elegida", -1: "✕ Rechazada"}.get(f, ""))
+        st = (self.cur.settings or {}) if self.cur else {}
+        f = st.get("flag", 0)
+        txt = {1: "⚑ Elegida", -1: "✕ Rechazada"}.get(f, "")
+        if st.get("client"):                     # del cliente, aparte de tu marca y tus estrellas
+            txt = (txt + "  ·  " if txt else "") + "♥ Elegida por el cliente"
+        self.flag_lbl.setText(txt)
+        self.flag_lbl.setToolTip("El cliente la eligió en sus comentarios y tú lo confirmaste en la bandeja. "
+                                 "No cambia tus estrellas ni tu marca." if st.get("client") else "")
 
     def set_rating(self, n):
         for it in self._targets():

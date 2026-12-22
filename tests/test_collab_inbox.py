@@ -453,5 +453,42 @@ class XmpTest(unittest.TestCase):
             self.assertNotIn("dc:subject", body)
 
 
+class StudioBadgeTest(unittest.TestCase):
+    """Studio dice que la eligió el cliente, aparte de las estrellas y la marca del fotógrafo."""
+
+    def test_studio_shows_client_choice(self):
+        import time
+
+        import tests._qt_env  # noqa: F401
+        from PIL import Image
+        from PySide6.QtWidgets import QApplication
+
+        import studio
+        app = QApplication.instance() or QApplication([])
+        with tempfile.TemporaryDirectory() as tmp:
+            photos = os.path.join(tmp, "fotos")
+            os.makedirs(photos)
+            a = os.path.join(photos, "a.jpg")
+            Image.new("RGB", (120, 80), (90, 90, 90)).save(a)
+            RT.write(a, rating=2, client=True)
+            v = studio.StudioView(os.path.join(tmp, "cfg"))
+            try:
+                v.open_folder(photos)
+                t0 = time.time()
+                while v.cur is None and time.time() - t0 < 20:
+                    app.processEvents()
+                    time.sleep(0.01)
+                self.assertIn("Elegida por el cliente", v.flag_lbl.text())
+                self.assertEqual(v._rating(), 2)                           # sus estrellas, igual
+                v.film.viewport().grab()                                    # la tira pinta el distintivo
+                RT.write(a, client=False)
+                v.cur.settings["client"] = False
+                v._show_rating()
+                self.assertNotIn("cliente", v.flag_lbl.text())
+            finally:
+                v.deleteLater()
+                app.processEvents()
+
+
 if __name__ == "__main__":
     unittest.main()
