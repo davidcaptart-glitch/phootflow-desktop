@@ -30,6 +30,20 @@ PHASE = {ER.CONFIRM_SEND: AO.WORKING, ER.WORKING: AO.WORKING, ER.ASKING: AO.ASKI
 GOES = "lo que escribes, los textos, medidas y colores del diseño y miniaturas con las fotos tapadas en gris"
 
 
+def duration(sec: float) -> str:
+    sec = int(round(sec))
+    return f"{sec} s" if sec < 60 else f"{sec // 60} min {sec % 60:02d} s"
+
+
+def cost_line(e) -> str:
+    """Lo que ha costado de verdad, medido: «Ha costado 0,031 US$ con Económico (claude-haiku-5-5) · 12 pasos ·
+    1 min 05 s»."""
+    from ai_system import tiers as TI
+    name = TI.NAMES.get(e.tier, "")
+    who = f" con {name} ({e.model})" if name else (f" con {e.model}" if e.model else "")
+    return f"Ha costado {BU.money(e.spent)}{who} · {e.steps} pasos · {duration(e.seconds)} trabajando."
+
+
 def _designs_dir(cfg_dir: str) -> str:
     return os.path.join(cfg_dir, "diseños")
 
@@ -174,7 +188,7 @@ class EngineOrder(AO.BaseOrder):
                 AO.Use("Para cambiarlo cuando quieras", "El diseño, con cada texto y cada foto por separado", "layers"))
         res = e.results[0] if e.results else {}
         title = "Guardado." if phase == AO.KEPT else "Está terminado. Míralo y decide."
-        lines = tuple(x for x in (e.summary,) if x)
+        lines = tuple(x for x in (e.summary, cost_line(e)) if x)
         if phase == AO.KEPT and res.get("pdf"):
             lines += ("El diseño y su PDF están guardados.",)
         return AO.Delivery(title, lines, uses, (f"{d.get('name') or 'Diseño'}: nuevo",))
@@ -367,6 +381,42 @@ class Service:
             self._orders[s.errand.id] = o
         EN.confirm(runner)          # la persona ya vio en la ventana qué sale y a quién (`draft`) y pulsó encargar
         return o
+
+    # ------------------------------------------------------------------ comparador
+    def compare(self, order, tier: str) -> EngineOrder:
+        """El mismo encargo con otro nivel, como encargo nuevo (mismo texto y adjuntos; nada del primero se toca)."""
+        from ai_system import tiers as TI
+        e = order.r.e
+        atts = [a for k, a in order.r.atts.items() if k not in e.gone]
+        prov = self.provider_fn(self.settings, self.cfg)
+        s = EN.begin(self.cfg, e.text, atts, self.settings, self.ent, self.mode(), prov,
+                     battery_ok=self._passed, photos=e.photos, tier=TI.clean(tier))
+        if not s.ok:
+            raise ValueError(s.reason or CANNOT)
+        s.errand.compare_of = e.compare_of or e.id
+        s.errand.save(self.cfg)
+        runner = EN.make_runner(self.cfg, s.errand, prov, mode=self.mode(), ent=self.ent)
+        o = EngineOrder(self, runner)
+        with self._lock:
+            self._orders[s.errand.id] = o
+        EN.confirm(runner)
+        return o
+
+    def comparison(self, order) -> list[dict]:
+        """El encargo y sus repeticiones, lado a lado: nivel, modelo, estado, coste real, pasos, tiempo y la pieza
+        (para pedir su vista previa con `preview`)."""
+        from ai_system import tiers as TI
+        root = order.r.e.compare_of or order.r.e.id
+        rows = []
+        for o in self.orders() + [order]:
+            e = o.r.e
+            if (e.id == root or e.compare_of == root) and all(r["id"] != e.id for r in rows):
+                rows.append({"id": e.id, "tier": TI.NAMES.get(e.tier, ""), "model": e.model,
+                             "phase": o.state.phase, "spent": BU.money(e.spent), "spent_value": e.spent,
+                             "steps": e.steps, "time": duration(e.seconds), "piece": "doc" if o.r.latest else "",
+                             "order": o})
+        return sorted(rows, key=lambda r: TI.ORDER.index(TI.tier_of(r["order"].r.e.provider, r["model"]))
+                      if TI.tier_of(r["order"].r.e.provider, r["model"]) else 9)
 
     def orders(self) -> list:
         with self._lock:

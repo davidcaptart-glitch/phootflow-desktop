@@ -108,3 +108,26 @@ class Budget:
             return False, (f"Se llegaría al tope del mes ({money(lim['per_month'])}): van {money(month)}. "
                            "Me paro aquí.")
         return True, ""
+
+    # ------------------------------------------------------------------ lo que cuesta de verdad un encargo
+    def record_task(self, tier: str, model: str, spent: float, steps: int, seconds: float) -> None:
+        """Un encargo terminado: se suma a lo medido de su nivel (para la media en Ajustes)."""
+        d = self._load()
+        t = d.setdefault("tasks", {}).setdefault(tier or model or "?", {"n": 0, "spent": 0.0, "steps": 0,
+                                                                        "seconds": 0.0, "model": model})
+        t["n"] += 1
+        t["spent"] = round(t["spent"] + float(spent), 6)
+        t["steps"] += int(steps)
+        t["seconds"] = round(t["seconds"] + float(seconds), 1)
+        t["model"] = model
+        self._save(d)
+
+    def averages(self) -> dict:
+        """Nivel → {n, spent, steps, seconds, model} de media, medido (solo encargos terminados)."""
+        out = {}
+        for k, t in (self._load().get("tasks") or {}).items():
+            n = max(1, int(t.get("n", 0)))
+            out[k] = {"n": int(t.get("n", 0)), "spent": t.get("spent", 0.0) / n, "steps": t.get("steps", 0) / n,
+                      "seconds": t.get("seconds", 0.0) / n, "model": t.get("model", "")}
+        return out
+

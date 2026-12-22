@@ -45,7 +45,10 @@ class TrialUi(unittest.TestCase):
         TU.build_group(page, self.s, self.cfg, AJ)
         g = page.groups[-1]
         self.assertEqual([r.key for r in g.rows], ["ai_trial", "ai_trial_model", "ai_trial_key", "ai_trial_budget",
-                                                    "ai_trial_battery"])
+                                                    "ai_trial_costs", "ai_trial_battery"])
+        from ai_system import tiers as TI
+        self.assertEqual(TI.get(self.s), TI.CHEAP)               # de partida, Económico
+        self.assertEqual(g.rows[1].control.layout().itemAt(1).widget().currentText(), "Económico")
         g.rows[0].control.setChecked(True)
         self.assertTrue(EN.trial_on(self.s))
         box = g.rows[2].control

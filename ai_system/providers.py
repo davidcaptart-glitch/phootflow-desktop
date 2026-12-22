@@ -144,14 +144,36 @@ class Price:
 
 
 class Provider:
-    """Lo que implementa cada conector."""
+    """Lo que implementa cada conector.
+
+    También uno **en el propio equipo** (un modelo local), aunque aún no hay ninguno: `local = True`, `needs_key =
+    False`, precio 0 (`Price(0, 0, source="en tu equipo")`) y `destination()` = «nadie: se queda en tu equipo». Cada
+    conector dice lo que sabe hacer: `vision` (ver imágenes; si no, el bucle no le manda miniaturas ni fotos) y
+    `tools` (usar herramientas; sin eso no puede diseñar y no se ofrece). `long` = salto de precio: modelo → (tokens
+    de entrada a partir de los que cuesta más, precio por encima)."""
     id = ""
     name = ""
     models: dict = {}              # id del modelo → Price
     default_model = ""
+    local = False                  # True = corre en este equipo: no sale nada ni cuesta
+    needs_key = True
+    vision = True
+    tools = True
+    long: dict = {}
 
     def price(self, model: str) -> Price | None:
         return self.models.get(model)
+
+    def price_for(self, model: str, in_tokens: int) -> Price | None:
+        lg = self.long.get(model)
+        if lg and in_tokens > lg[0]:
+            return lg[1]
+        return self.price(model)
+
+    def long_limit(self, model: str) -> int | None:
+        """A partir de cuántos tokens de entrada esta llamada cuesta más; None si no hay salto."""
+        lg = self.long.get(model)
+        return lg[0] if lg else None
 
     def count_tokens(self, req: Request) -> int | None:
         """Tokens de entrada que costaría `req`, si el proveedor lo dice sin cobrar; None si no."""

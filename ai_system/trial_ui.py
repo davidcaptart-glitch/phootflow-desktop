@@ -16,6 +16,7 @@ from ai_system import battery as BT
 from ai_system import budget as BU
 from ai_system import entry as EN
 from ai_system import keys as KY
+from ai_system import tiers as TI
 
 PROVIDERS = {"anthropic": "Anthropic (Claude)", "openai": "OpenAI"}
 
@@ -45,24 +46,36 @@ def build_group(page, settings, cfg_dir: str, aj) -> None:
         prov.addItem(name, pid)
     prov.setCurrentIndex(max(0, prov.findData(settings.value(EN.PROVIDER_KEY, "anthropic"))))
     model = QComboBox()
-    g.add("Proveedor y modelo", "Precios en US$ por millón de tokens (entrada / salida), mirados el 22/12/2026 en la página "
-          "oficial de precios de cada proveedor. Antes de cada paso se calcula lo que puede costar.",
-          _pair(prov, model), key="ai_trial_model")
+    small = aj.label("", "ajDesc")
+    g.add("Proveedor y nivel", "Empieza por Económico para ver cómo funciona y lo que cuesta. Precios en US$ por "
+          "millón de tokens (entrada / salida), mirados el 22/12/2026 en la página oficial de cada proveedor. Antes "
+          "de cada paso se calcula lo que puede costar.", _pair(prov, model, small), key="ai_trial_model")
+
+    def show_small():
+        pid, tier = prov.currentData(), model.currentData()
+        _name, txt = TI.label(pid, tier, _models(pid))
+        note = TI.NOTES.get(TI.model_for(pid, tier), "")
+        small.setText(txt)
+        small.setToolTip(note)
 
     def fill_models():
         pid = prov.currentData()
         settings.setValue(EN.PROVIDER_KEY, pid)
         model.blockSignals(True)
         model.clear()
-        for mid, price in _models(pid).items():
-            model.addItem(f"{mid} · {price.input:g} / {price.output:g} US$", mid)
-        cur = settings.value(EN.MODEL_KEY, "")
-        i = model.findData(cur)
+        for t in TI.ORDER:
+            model.addItem(TI.NAMES[t], t)
+        i = model.findData(TI.get(settings))
         model.setCurrentIndex(i if i >= 0 else 0)
         model.blockSignals(False)
-        settings.setValue(EN.MODEL_KEY, model.currentData())
+        settings.setValue(TI.TIER_KEY, model.currentData())
+        show_small()
         refresh_key()
-    model.currentIndexChanged.connect(lambda _i: settings.setValue(EN.MODEL_KEY, model.currentData()))
+
+    def tier_changed(_i):
+        settings.setValue(TI.TIER_KEY, model.currentData())
+        show_small()
+    model.currentIndexChanged.connect(tier_changed)
 
     key_lbl = aj.label("", "ajDesc")
     key_in = QLineEdit()
@@ -114,6 +127,20 @@ def build_group(page, settings, cfg_dir: str, aj) -> None:
     per_task.valueChanged.connect(lambda _v: save_limits())
     per_month.valueChanged.connect(lambda _v: save_limits())
     spent.setText(f"Este mes: {BU.money(bud.spent_month())}")
+
+    av = bud.averages()
+    if av:
+        parts = []
+        for t in TI.ORDER:
+            a = av.get(t)
+            if a:
+                parts.append(f"{TI.NAMES[t]}: {BU.money(a['spent'])} de media en {a['n']} encargo"
+                             + ("s" if a["n"] != 1 else "") + f", {a['steps']:.0f} pasos")
+        txt = " · ".join(parts)
+    else:
+        txt = "Aún no hay encargos terminados: aquí saldrá lo que cuesta de verdad uno de cada nivel."
+    g.add("Lo que cuesta un encargo", "Medido en tus encargos terminados, no supuesto.", aj.label(txt, "ajDesc"),
+          key="ai_trial_costs")
 
     ok = BT.passed(cfg_dir, "graphics")
     g.add("Batería de Graphics", "Aprobada con las herramientas de ahora." if ok else

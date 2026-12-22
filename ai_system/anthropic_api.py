@@ -108,11 +108,7 @@ class Anthropic(PV.Provider):
     def destination(self) -> str:
         return "Anthropic (api.anthropic.com)"
 
-    def price_for(self, model: str, in_tokens: int) -> PV.Price | None:
-        long = LONG.get(model)
-        if long and in_tokens > long[0]:
-            return long[1]
-        return self.models.get(model)
+    long = LONG
 
     # ------------------------------------------------------------------ traducir
     @staticmethod

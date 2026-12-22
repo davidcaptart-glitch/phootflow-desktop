@@ -59,11 +59,7 @@ class OpenAI(PV.Provider):
     def destination(self) -> str:
         return "OpenAI (api.openai.com)"
 
-    def price_for(self, model: str, in_tokens: int) -> PV.Price | None:
-        long = LONG.get(model)
-        if long and in_tokens > long[0]:
-            return long[1]
-        return self.models.get(model)
+    long = LONG
 
     @staticmethod
     def _image(img: PV.Image) -> dict:
