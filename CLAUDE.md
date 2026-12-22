@@ -1014,6 +1014,13 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   catálogo de siempre, sin duplicarlo; `sign_products`); `FlowView.new_print_document(grupo)` deja ajustar la medida
   de los productos `PR.ORIENTATIVE` (la de norma no) y el documento guarda la del catálogo en `nominal_mm`. Pruebas en
   `tests/test_flow_signage.py`.
+  Paños de gran formato (motor común con SIGNAGE, sin Qt): `PR.panel_settings(perfil, doc)` = `profile["panels"]`
+  del taller (`roll_mm` ancho útil —sin él no se parte—, `overlap_mm`, `overlap_print` both/one —con «one» el paño de
+  debajo deja la franja sin tinta—, `excess_mm` material de más, `direction` auto/v/h) y encima `spec(doc)["panels"]`;
+  `panel_plan(w, h, ajustes, sangrado)` = paños iguales en mm reales con sus uniones. `export_panels_pdf` = un paño
+  por página, vector en vector, número («PAÑO 2/4 ← 1 3 →»), marcas de corte y de unión fuera del paño (TrimBox = lo
+  impreso), CMYK con `safe_apply`. En Flow: formato «Paños de gran formato» al exportar y filas en el perfil del
+  taller (`flow_panels_ui`).
   Detalle y pendientes en `docs/flow.md`. Vista: `flow.py` (`FlowView`).
   Acciones en el registro común (`actions/flow.py`, 68: documento, edición, páginas, añadir, texto, objeto, diseño
   y vista; teclas de hoy con `via="host"`) y `flow_actions.py` (`handlers` —sin documento abierto no hacen nada—,

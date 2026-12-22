@@ -271,6 +271,9 @@ def cut_contour_from_image(doc: dict, i: int, el: dict, cache, offset_mm: float 
 # ------------------------------------------------------------------ perfiles de fabricante
 
 GENERIC_ID = "generico"
+# Ajustes de paños de gran formato del taller (ver panel_plan, más abajo)
+PANEL_DEFAULTS = {"roll_mm": None, "overlap_mm": None, "overlap_print": "both", "excess_mm": 0.0,
+                  "direction": "auto"}
 
 
 def generic_profile() -> dict:
@@ -282,6 +285,7 @@ def generic_profile() -> dict:
             "finishing": [], "export": {"pdf_res": 300, "marks": True, "jpeg_quality": 95, "outline_text": False},
             "paper": {"name": "", "leaf_mm": 0.0}, "binding": {"type": "", "extra_mm": 0.0, "wrap_mm": 0.0,
                                                                "hinge_mm": 0.0, "board_mm": 0.0},
+            "panels": dict(PANEL_DEFAULTS),
             "transparency": "allow", "min_text_pt": 6.0, "min_line_pt": 0.25, "references": [], "notes": ""}
 
 
@@ -362,7 +366,7 @@ def normalize_profile(p: dict) -> dict:
     base.update({"builtin": False, "name": "Fabricante"})
     out = copy.deepcopy(base)
     for k, v in p.items():
-        if k in ("cut", "export", "paper", "binding") and isinstance(v, dict):
+        if k in ("cut", "export", "paper", "binding", "panels") and isinstance(v, dict):
             out[k].update(v)
         else:
             out[k] = v
@@ -633,6 +637,82 @@ EXPORTS = {"pdf": "PDF de imprenta (alta resolución, con TrimBox/BleedBox)",
 AVAILABLE = {"pdf", "svg", "eps", "tiff", "png", "jpg", "dxf", "zip"}
 
 
+# ------------------------------------------------------------------ paños (gran formato)
+# Común a FLOW y SIGNAGE (sin Qt): una pieza más ancha que el rollo se parte en paños iguales. Todo en mm reales.
+# Lo pone el taller en su perfil (`profile["panels"]`), y el documento puede cambiarlo (`spec(doc)["panels"]`):
+#   roll_mm      ancho útil de impresión del rollo (None = sin decir: no se parte nada)
+#   overlap_mm   solape entre paños vecinos
+#   overlap_print "both" = el solape lleva la imagen en los dos paños; "one" = solo en el de encima (el de debajo
+#                deja esa franja sin tinta)
+#   excess_mm    material de más alrededor de cada paño para colocarlo (entra en el ancho útil)
+#   direction    "auto" (los menos paños), "v" (tiras verticales: se parte el ancho) o "h" (se parte el alto)
+PANEL_SLUG_MM = 12.0     # margen fuera del paño para su número y sus marcas (nunca dentro del área útil)
+
+
+def panel_settings(profile: dict, doc: dict | None = None) -> dict:
+    """Los ajustes de paños en vigor: los del perfil del taller y encima los del documento."""
+    out = dict(PANEL_DEFAULTS)
+    out.update({k: v for k, v in (profile.get("panels") or {}).items() if k in PANEL_DEFAULTS})
+    if doc is not None:
+        out.update({k: v for k, v in (spec(doc).get("panels") or {}).items() if k in PANEL_DEFAULTS})
+    return out
+
+
+def panel_plan(w_mm: float, h_mm: float, settings: dict, bleed_mm: float = 0.0) -> dict:
+    """Reparte una pieza de `w_mm`×`h_mm` (el corte, en mm reales) en paños.
+
+    → {"ok", "reason", "direction" v|h, "count", "panels": [{n, label, x, y, w, h (lo que se imprime: con el
+    sangrado de fuera, el solape y el material de más, respecto a la esquina del corte), "blank" (franja sin tinta
+    con overlap_print «one», o None), "join_before"/"join_after" (posición de la unión en el eje partido)}],
+    "notes"}. Paños iguales; sin el ancho del rollo no se parte (ok False y el motivo)."""
+    st = dict(PANEL_DEFAULTS, **{k: v for k, v in settings.items() if k in PANEL_DEFAULTS})
+    roll, ov = st.get("roll_mm"), float(st.get("overlap_mm") or 0.0)
+    ex = float(st.get("excess_mm") or 0.0)
+    out = {"ok": False, "reason": "", "direction": "", "count": 0, "panels": [], "notes": []}
+    if not roll:
+        out["reason"] = "Falta el ancho útil del rollo: ponlo en el perfil de tu taller (lo decide el taller)."
+        return out
+    useful = float(roll) - 2 * ex
+    if useful <= ov:
+        out["reason"] = (f"El solape ({ov:g} mm) y el material de más ({ex:g} mm por lado) no caben en el ancho "
+                         f"útil del rollo ({float(roll):g} mm).")
+        return out
+    full_w, full_h = w_mm + 2 * bleed_mm, h_mm + 2 * bleed_mm
+
+    def count(length):
+        return 1 if length <= useful + 1e-6 else math.ceil((length - ov) / (useful - ov) - 1e-9)
+    d = st.get("direction") or "auto"
+    if d == "auto":
+        nv, nh = count(full_w), count(full_h)
+        d = "v" if nv <= nh else "h"
+    L = full_w if d == "v" else full_h
+    n = count(L)
+    P = (L + (n - 1) * ov) / n if n > 1 else L          # ancho de cada paño (sin el material de más)
+    panels = []
+    for k in range(n):
+        a = -bleed_mm + k * (P - ov)
+        lo, hi = a - ex, a + P + ex
+        blank = None
+        if st.get("overlap_print") == "one" and k < n - 1:
+            blank = (a + P - ov, a + P)                  # lo tapa el paño siguiente
+        if d == "v":
+            rect = (lo, -bleed_mm - ex, hi - lo, full_h + 2 * ex)
+        else:
+            rect = (-bleed_mm - ex, lo, full_w + 2 * ex, hi - lo)
+        panels.append({"n": k + 1, "label": f"{k + 1}/{n}", "x": rect[0], "y": rect[1], "w": rect[2],
+                       "h": rect[3], "blank": blank, "join_before": a + ov if k else None,
+                       "join_after": a + P - ov if k < n - 1 else None})
+    out.update(ok=True, direction=d, count=n, panels=panels, piece_mm=P)
+    if n == 1:
+        out["notes"].append("Cabe en un solo paño.")
+    else:
+        out["notes"].append(f"{n} paños de {P:.0f} mm{' + ' + format(2 * ex, 'g') + ' mm de más' if ex else ''} "
+                            f"({'tiras verticales' if d == 'v' else 'tiras horizontales'}), solape de {ov:g} mm "
+                            + ("con imagen en los dos paños." if st.get('overlap_print') != 'one'
+                               else "con imagen solo en el de encima."))
+    return out
+
+
 def _slug_mm(marks: bool, bleed_mm: float) -> float:
     return bleed_mm + (8.0 if marks else 0.0)
 
@@ -742,6 +822,119 @@ def export_print_pdf(doc: dict, path: str, cache, profile: dict, pages: list[int
     os.replace(tmp, path)
     rep = inspect_pdf(path)
     rep["cmyk_note"] = note     # "" = con el perfil (o sin perfil); si no, el aviso: va con la fórmula
+    return rep
+
+
+def export_panels_pdf(doc: dict, i: int, path: str, cache, profile: dict, settings: dict | None = None,
+                      cmyk: bool | None = None, res: int | None = None) -> dict:
+    """La página `i` partida en paños: una página del PDF por paño, a su tamaño (en mm del documento: a escala
+    1:N, como el PDF de imprenta). Lo vectorial sigue en vector (mismo pintor); número, marcas de corte y de unión
+    van fuera del paño (TrimBox = lo que se imprime). Con «one», la franja de debajo del solape queda sin tinta.
+    Devuelve la inspección + "plan" + "cmyk_note"; sin ancho de rollo no escribe nada (ok False y el motivo)."""
+    from PySide6.QtCore import QLineF, QMarginsF, QPointF, QRectF, QSizeF, Qt
+    from PySide6.QtGui import QColor, QPageLayout, QPageSize, QPainter, QPainterPath, QPdfWriter, QPen
+    st = settings if settings is not None else panel_settings(profile, doc)
+    sc = float(spec(doc).get("scale", 1) or 1)
+    tw, th = trim_mm(doc, i, real=False)
+    bleed_mm = px_to_mm(doc, doc["layout"].get("bleed", 0.0))
+    plan = panel_plan(tw * sc, th * sc, st, bleed_mm * sc)
+    if not plan["ok"]:
+        return {"ok": False, "errors": [plan["reason"]], "plan": plan, "pages": 0, "cmyk_note": ""}
+    ex = profile.get("export", {})
+    cmyk = (profile.get("color") == "cmyk") if cmyk is None else cmyk
+    res = int(res or ex.get("pdf_res", 300))
+    slug = PANEL_SLUG_MM / sc if sc > 1 else PANEL_SLUG_MM
+    tmp = path + ".part"
+    w = QPdfWriter(tmp)
+    w.setResolution(res)
+    w.setCreator("PhootFlow Flow · paños de gran formato")
+    w.setTitle(doc.get("name", ""))
+    if cmyk and hasattr(w, "setColorModel"):
+        w.setColorModel(QPdfWriter.ColorModel.CMYK)
+    dev_mm = res / MM_PER_IN
+    k = res / doc.get("dpi", G.PRINT_DPI)
+    mm_px = mm_to_px(doc, 1.0)
+    bpx = doc["layout"].get("bleed", 0.0)
+    boxes, p = [], None
+    import flow_render as FR
+    for n, pn in enumerate(plan["panels"]):
+        x, y, pw_, ph_ = (v / sc for v in (pn["x"], pn["y"], pn["w"], pn["h"]))   # mm del documento
+        pw, ph = pw_ + 2 * slug, ph_ + 2 * slug
+        lay = QPageLayout(QPageSize(QSizeF(pw, ph), QPageSize.Millimeter, "", QPageSize.ExactMatch),
+                          QPageLayout.Portrait, QMarginsF(0, 0, 0, 0), QPageLayout.Millimeter)
+        w.setPageLayout(lay)
+        if n == 0:
+            p = QPainter(w)
+        else:
+            w.newPage()
+        boxes.append((pw, ph, slug))
+        p.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform | QPainter.TextAntialiasing)
+        p.save()
+        p.translate((slug - x) * dev_mm, (slug - y) * dev_mm)
+        p.scale(k, k)
+        clip = QPainterPath()
+        clip.addRect(QRectF(x * mm_px, y * mm_px, pw_ * mm_px, ph_ * mm_px))
+        pg_w, pg_h = FM.page_size(doc, doc["pages"][i])
+        art = QPainterPath()
+        art.addRect(QRectF(-bpx, -bpx, pg_w + 2 * bpx, pg_h + 2 * bpx))
+        clip = clip.intersected(art)
+        if pn["blank"]:
+            a, b = (v / sc * mm_px for v in pn["blank"])
+            strip = QPainterPath()
+            strip.addRect(QRectF(a, -1e7, b - a, 2e7) if plan["direction"] == "v" else QRectF(-1e7, a, 2e7, b - a))
+            clip = clip.subtracted(strip)
+        p.setClipPath(clip)
+        FR.paint_page(p, doc, i, cache, img_px=k, bleed=bpx, max_img=16000, elements=artwork_elements(doc, i))
+        p.restore()
+        # fuera del paño: marcas de corte, uniones y el número
+        pen = QPen(QColor(0, 0, 0), 0.25 / 72 * res)
+        p.setPen(pen)
+        off, ln = 2.0 / max(sc, 1) if sc > 1 else 2.0, slug * 0.4
+        x0, y0, x1, y1 = slug, slug, slug + pw_, slug + ph_
+        for cx in (x0, x1):
+            for cy in (y0, y1):
+                sx = -1 if cx == x0 else 1
+                sy = -1 if cy == y0 else 1
+                p.drawLine(QLineF(QPointF((cx + sx * off) * dev_mm, cy * dev_mm),
+                                  QPointF((cx + sx * (off + ln)) * dev_mm, cy * dev_mm)))
+                p.drawLine(QLineF(QPointF(cx * dev_mm, (cy + sy * off) * dev_mm),
+                                  QPointF(cx * dev_mm, (cy + sy * (off + ln)) * dev_mm)))
+        p.setPen(QPen(QColor(0, 0, 0), 0.25 / 72 * res, Qt.DashLine))
+        for j in ("join_before", "join_after"):     # dónde se monta el paño vecino
+            if pn[j] is None:
+                continue
+            t = pn[j] / sc - (x if plan["direction"] == "v" else y) + slug
+            if plan["direction"] == "v":
+                for a, b in ((y0 - off - ln, y0 - off), (y1 + off, y1 + off + ln)):
+                    p.drawLine(QLineF(QPointF(t * dev_mm, a * dev_mm), QPointF(t * dev_mm, b * dev_mm)))
+            else:
+                for a, b in ((x0 - off - ln, x0 - off), (x1 + off, x1 + off + ln)):
+                    p.drawLine(QLineF(QPointF(a * dev_mm, t * dev_mm), QPointF(b * dev_mm, t * dev_mm)))
+        p.setPen(pen)
+        f = p.font()
+        f.setPixelSize(max(1, int(min(slug * 0.35, 4.0) * dev_mm)))
+        f.setBold(True)
+        p.setFont(f)
+        nb = [str(pn["n"] - 1)] if pn["n"] > 1 else []
+        na = [str(pn["n"] + 1)] if pn["n"] < plan["count"] else []
+        info = (f"PAÑO {pn['label']}" + (f"  ← {nb[0]}" if nb else "") + (f"  {na[0]} →" if na else "")
+                + f"  ·  {doc.get('name', '')} · pág. {i + 1} · {pn['w']:.0f}×{pn['h']:.0f} mm"
+                + (f" (a escala 1:{sc:g})" if sc != 1 else "") + f" · solape {float(st.get('overlap_mm') or 0):g} mm")
+        p.drawText(QRectF((slug + off + ln) * dev_mm, 0, max(1.0, pw_ - 2 * (off + ln)) * dev_mm,
+                          (slug - 1) * dev_mm), Qt.AlignLeft | Qt.AlignVCenter, info)
+    if p is not None:
+        p.end()
+    pt = PT_PER_MM
+    add_page_boxes(tmp, [(s * pt, s * pt, (pw - s) * pt, (ph - s) * pt, s * pt, s * pt, (pw - s) * pt,
+                          (ph - s) * pt) for pw, ph, s in boxes])
+    icc = pdf_icc(doc, profile) if cmyk else ""
+    note = ""
+    if icc:
+        import pdf_cmyk
+        note = pdf_cmyk.safe_apply(tmp, icc)
+    os.replace(tmp, path)
+    rep = inspect_pdf(path)
+    rep.update(plan=plan, cmyk_note=note)
     return rep
 
 

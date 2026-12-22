@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QColorDialog, QComb
 
 import flow_assets as FA
 import flow_extras as FX
+import flow_panels_ui as FPU
 import flow_history as FH
 import flow_merge as MG
 import flow_model as FM
@@ -2903,6 +2904,7 @@ class FlowView(QWidget):
                 fmt.model().item(fmt.count() - 1).setEnabled(False)
         fmt.insertItem(0, "Entrega para web y redes (JPG sRGB)…", "delivery")
         fmt.addItem(FX.EPUB_NAME, FX.EPUB_KEY)
+        fmt.addItem(FPU.NAME, FPU.KEY)
         fmt.setCurrentIndex(1)
         prof = QComboBox()
         for p in self.profiles.all():
@@ -2939,6 +2941,10 @@ class FlowView(QWidget):
             return self.delivery_dialog(idx)
         if kind == FX.EPUB_KEY:
             return FX.export_epub(self, idx)
+        if kind == FPU.KEY:
+            if not self.preflight_dialog("pdf"):
+                return
+            return FPU.export(self, idx, self._profile())
         if kind in ("pdf", "zip", "tiff") and not self.preflight_dialog(kind if kind != "zip" else "pdf"):
             return
         profile = self._profile()
@@ -4107,6 +4113,7 @@ class ProfilesDialog(QDialog):
         self.cut_pt = QDoubleSpinBox()
         self.cut_pt.setRange(0.01, 10)
         self.form.addRow("Grosor de la línea de corte (pt)", self.cut_pt)
+        FPU.add_profile_rows(self)
         self.leaf = QDoubleSpinBox()
         self.leaf.setRange(0, 10)
         self.leaf.setDecimals(3)
@@ -4177,6 +4184,7 @@ class ProfilesDialog(QDialog):
         self.cut_req.setChecked(bool(p["cut"].get("required")))
         self.cut_spot.setText(p["cut"].get("spot", "CutContour"))
         self.cut_pt.setValue(float(p["cut"].get("stroke_pt", 0.25)))
+        FPU.load_profile(self, p)
         self.leaf.setValue(float(p["paper"].get("leaf_mm") or 0))
         self.paper.setText(p["paper"].get("name", ""))
         for k, e in self.bind.items():
@@ -4216,6 +4224,7 @@ class ProfilesDialog(QDialog):
         p["cut"].update(required=self.cut_req.isChecked(), spot=self.cut_spot.text().strip() or "CutContour",
                         stroke_pt=self.cut_pt.value())
         p["paper"].update(leaf_mm=self.leaf.value(), name=self.paper.text().strip())
+        FPU.store_profile(self, p)
         for k, e in self.bind.items():
             p["binding"][k] = e.text().strip() if k == "type" else e.value()
         p["finishing"] = [x.strip() for x in self.finishing.text().split(",") if x.strip()]
