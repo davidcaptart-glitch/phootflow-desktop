@@ -70,7 +70,7 @@ def edge(r: dict, near, kind=None) -> dict:
 
 def plate(**over):
     """Placa con un taladro pasante en su cara de arriba y una arista vertical redondeada."""
-    d = D.new_form("Placa")
+    d = D.new_part("Placa")
     for k, v in {"ancho": 60, "alto": 40, "grueso": 8, "cx": 20, "cy": 15, "diam": 10, "r": 2, **over}.items():
         D.set_param(d, k, v)
     sk, p, ln = rect_sketch()

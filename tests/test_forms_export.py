@@ -91,7 +91,7 @@ class Salidas(unittest.TestCase):
         X.export(self.e, self.parts["ranura"], p)
         with open(p, "rb") as f:
             old = f.read()
-        d = D.new_form()
+        d = D.new_part()
         with self.assertRaises(X.ExportError):
             X.export(self.e, d, p)
         with self.assertRaises(X.ExportError):

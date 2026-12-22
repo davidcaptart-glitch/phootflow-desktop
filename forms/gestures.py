@@ -1,5 +1,6 @@
 """Gestos de FORMS sin Qt: empujar y tirar de una cara, dibujar en ella y redondear, cada uno como operación editable
 (§6.11). Lo que se arrastra es una vista previa barata (`Push`): OCCT solo trabaja al soltar.
+`doc` es siempre la pieza (`forms.doc.first`); `common`, los parámetros del documento.
 
 Empujar o tirar de…
 - la tapa de una extrusión, o el fondo de un corte: **cambia su distancia**, no añade nada;
@@ -113,7 +114,7 @@ def _tidy(v: float) -> float:
     return round(v, 12) + 0.0
 
 
-def push(doc: dict, face: dict, d: float) -> str:
+def push(doc: dict, face: dict, d: float, common: dict | None = None) -> str:
     """Empuja (d < 0) o tira (d > 0) `d` mm de una cara de `topology["faces"]`. Cambia la receta; devuelve el nombre."""
     if face["kind"] != "plane":
         raise GestureError("Solo se puede empujar una cara plana: esta es curva")
@@ -121,7 +122,7 @@ def push(doc: dict, face: dict, d: float) -> str:
         raise GestureError("No se ha movido")
     if face.get("ref") is None:
         raise GestureError("Esta cara no se puede seguir: elige otra")
-    values = PA.resolve(doc["params"])
+    values = D.values(doc, common)
     f, role = _owner(doc, face)
     if role == "push":
         now = PA.number(f["distance"], values)
@@ -145,11 +146,11 @@ def push(doc: dict, face: dict, d: float) -> str:
     return "Empujar cara"
 
 
-def limit(doc: dict, face: dict) -> float:
+def limit(doc: dict, face: dict, common: dict | None = None) -> float:
     """Cuánto se puede empujar hacia dentro como mucho, si se sabe (mm negativos)."""
     f, role = _owner(doc, face)
     if role in ("new", "add"):
-        return -abs(PA.number(f["distance"], PA.resolve(doc["params"])))
+        return -abs(PA.number(f["distance"], D.values(doc, common)))
     return -math.inf
 
 

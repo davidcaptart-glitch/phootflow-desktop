@@ -27,7 +27,7 @@ def params(d, **kw):
 
 
 def base(e, **kw):
-    d = D.new_form()
+    d = D.new_part()
     params(d, ancho=60, alto=40, grueso=8, **kw)
     sk, p, ln = P.rect_sketch()
     s = D.add(d, "sketch", sketch=sk)
@@ -80,7 +80,7 @@ def bossed(e):
 
 def half_moon(e):
     """Media luna: dos aristas verticales iguales (misma recta, mismo arco)."""
-    d = D.new_form()
+    d = D.new_part()
     params(d, R=20, grueso=8)
     sk = M.new_sketch()
     c, a, b = M.add_point(sk, 0, 0), M.add_point(sk, 0, -20), M.add_point(sk, 0, 20)
@@ -223,7 +223,7 @@ def link(L=60.0, R=15.0):
 
 
 def linked(e):
-    d = D.new_form()
+    d = D.new_part()
     params(d, L=60, R=15, h1=6, h2=6, w=3, s=8, grueso=5)
     sk, ids = link()
     s = D.add(d, "sketch", sketch=sk)
@@ -264,7 +264,7 @@ class Plano(unittest.TestCase):
         cls.e.close()
 
     def session(self):
-        s = SS.Session(self.e, copy.deepcopy(self.doc))
+        s = SS.Session(self.e, D.new_form("Pieza", copy.deepcopy(self.doc)))
         self.assertEqual(s.rebuild()["failed"], [])
         return s
 
@@ -281,7 +281,7 @@ class Plano(unittest.TestCase):
                 s = self.session()
                 good = s.shown
                 r = s.change("Cambiar la cota", lambda d: params(d, **ch))
-                v = D.plan(s.doc)["values"]
+                v = D.plan(s.part)["values"]
                 if i in ROTOS:
                     self.assertTrue(s.stale)
                     self.assertIs(s.shown, good)
@@ -298,7 +298,7 @@ class Plano(unittest.TestCase):
                 self.assertEqual([x["kind"] for x in rim], ["circle"])
                 self.assertAlmostEqual(rim[0]["radius"], v["h1"], delta=TOL)
                 self.assertLess(math.dist(rim[0]["center"], (0, 0, v["grueso"])), TOL)
-                plain = P.call(self.e, {**s.doc, "features": s.doc["features"][:2]})
+                plain = P.call(self.e, {**s.part, "features": s.part["features"][:2]})
                 self.assertLess(abs(plain["body"]["volume"] / link_volume(v) - 1), 1e-8)
                 for name, r_ in (("h1", v["h1"]), ("h2", v["h2"]), ("arc1", v["R"]), ("s_arc2", v["w"])):
                     f = P.face(plain, f"f2/side/{self.ids[name]}")

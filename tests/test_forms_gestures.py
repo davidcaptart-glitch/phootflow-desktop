@@ -44,7 +44,7 @@ class Gestos(unittest.TestCase):
         cls.e.close()
 
     def setUp(self):
-        self.s = SS.Session(self.e, P.plate()[0], MESH)
+        self.s = SS.Session(self.e, D.new_form("Placa", P.plate()[0]), MESH)
         self.s.rebuild()
 
     def face(self, *names):
@@ -57,13 +57,13 @@ class Gestos(unittest.TestCase):
         return r["body"]["volume"]
 
     def test_pulling_the_cap_changes_the_distance(self):
-        n = len(self.s.doc["features"])
+        n = len(self.s.part["features"])
         v = self.do(lambda d: G.push(d, self.face("f2/end"), 3.25))
         self.assertAlmostEqual(v, 60 * 40 * 11.25, delta=1e-6)
-        self.assertEqual((len(self.s.doc["features"]), self.s.doc["params"]["grueso"]), (n, {"value": 11.25}))
+        self.assertEqual((len(self.s.part["features"]), self.s.part["params"]["grueso"]), (n, {"value": 11.25}))
         with self.assertRaisesRegex(G.GestureError, "Como mucho 11.25 mm"):
-            G.push(copy.deepcopy(self.s.doc), self.face("f2/end"), -12)
-        D.get(self.s.doc, "f2")["distance"] = "grueso / 2"            # una cuenta: se le suma, y sigue siendo una cuenta
+            G.push(copy.deepcopy(self.s.part), self.face("f2/end"), -12)
+        D.get(self.s.part, "f2")["distance"] = "grueso / 2"            # una cuenta: se le suma, y sigue siendo una cuenta
         self.s.rebuild()
         self.assertAlmostEqual(self.do(lambda d: G.push(d, self.face("f2/end"), -1)), 60 * 40 * 4.625, delta=1e-6)
 
@@ -71,13 +71,13 @@ class Gestos(unittest.TestCase):
         side = lambda: self.face("f2/side/e6")  # noqa: E731
         v = self.do(lambda d: G.push(d, side(), 5))
         self.assertAlmostEqual(v, 65 * 40 * 8, delta=1e-6)
-        f = self.s.doc["features"][-1]
+        f = self.s.part["features"][-1]
         self.assertEqual((f["type"], f["distance"]), ("push", 5.0))
         v = self.do(lambda d: G.push(d, side(), 2.5))                 # otra vez: suma al mismo empujón
-        self.assertEqual((len(self.s.doc["features"]), self.s.doc["features"][-1]["distance"]), (3, 7.5))
+        self.assertEqual((len(self.s.part["features"]), self.s.part["features"][-1]["distance"]), (3, 7.5))
         self.assertAlmostEqual(self.do(lambda d: D.set_param(d, "ancho", 80)), 87.5 * 40 * 8, delta=1e-6)
         self.do(lambda d: G.push(d, side(), -7.5))                    # de vuelta a cero: se quita
-        self.assertEqual(len(self.s.doc["features"]), 2)
+        self.assertEqual(len(self.s.part["features"]), 2)
         self.assertAlmostEqual(self.do(lambda d: G.push(d, side(), -10)), 70 * 40 * 8, delta=1e-6)
 
     def test_draw_on_a_face_and_push_it(self):
@@ -86,16 +86,16 @@ class Gestos(unittest.TestCase):
         v = self.s.result["body"]["volume"]
         self.assertAlmostEqual(v, 60 * 40 * 8 - 20 * 15 * 3, delta=1e-6)
         v = self.do(lambda d: G.push(d, self.face("f4/end"), -2))     # el fondo del corte: más hondo
-        self.assertEqual(D.get(self.s.doc, "f4")["distance"], -5)
+        self.assertEqual(D.get(self.s.part, "f4")["distance"], -5)
         self.assertAlmostEqual(v, 60 * 40 * 8 - 20 * 15 * 5, delta=1e-6)
         v = self.do(lambda d: G.pull(d, G.draw_circle(d, self.face("f2/end"), (45, 20), 6), 4))
         self.assertAlmostEqual(v, 60 * 40 * 8 - 1500 + math.pi * 36 * 4, delta=1e-6)
         cyl = next(f for f in self.s.shown["topology"]["faces"] if f["kind"] == "cylinder")
         with self.assertRaisesRegex(G.GestureError, "curva"):
-            G.push(copy.deepcopy(self.s.doc), cyl, 1)
+            G.push(copy.deepcopy(self.s.part), cyl, 1)
         rim = P.edge(self.s.shown, (39, 20, 12), "circle")
         self.do(lambda d: G.round_edges(d, [rim], 1))
-        self.assertEqual([f["type"] for f in self.s.doc["features"]][-2:], ["extrude", "fillet"])
+        self.assertEqual([f["type"] for f in self.s.part["features"]][-2:], ["extrude", "fillet"])
         for _ in range(4):
             self.s.undo()
         self.assertAlmostEqual(self.s.shown["body"]["volume"], 60 * 40 * 8, delta=1e-6)
@@ -125,7 +125,7 @@ class Ventana(unittest.TestCase):
 
     def setUp(self):
         from forms.proof_view import ProofWindow
-        self.w = ProofWindow(self.e, P.plate()[0])
+        self.w = ProofWindow(self.e, D.new_form("Placa", P.plate()[0]))
         self.w.resize(1100, 720)
         self.w.show()
         self.w.run(self.w.s.rebuild, True)
@@ -169,7 +169,7 @@ class Ventana(unittest.TestCase):
         QTest.keyClick(self.v, Qt.Key_Return)
         self.assertTrue(wait(until=lambda: not self.w.busy))
         self.assertAlmostEqual(self.w.s.shown["body"]["volume"], 60 * 37.875 * 13, delta=1e-6)
-        self.assertEqual(self.w.s.doc["features"][-1]["type"], "push")
+        self.assertEqual(self.w.s.part["features"][-1]["type"], "push")
         wait(60)
         QTest.mouseClick(self.v, Qt.LeftButton, Qt.NoModifier, self.at(0, (30, 0, 5)))
         QTest.keyClick(self.v, Qt.Key_Escape)

@@ -25,9 +25,9 @@ from tests import forms_parts as P  # noqa: E402
 
 def thirty(e) -> SS.Session:
     """Placa con 11 taladros, un cajeado y 4 esquinas redondeadas: 30 operaciones."""
-    s = SS.Session(e, P.plate(ancho=160, alto=80, grueso=12)[0], MESH)
+    s = SS.Session(e, D.new_form("Placa", P.plate(ancho=160, alto=80, grueso=12)[0]), MESH)
     s.rebuild()
-    d = s.doc
+    d = s.part
     top = P.face(s.shown, "f2/end")
     corners = [P.edge(s.shown, (x, y, 6)) for x in (0, 160) for y in (0, 80)]
     for k in range(11):

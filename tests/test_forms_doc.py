@@ -27,20 +27,47 @@ def rel(a, b):
 
 class Receta(unittest.TestCase):
     def test_saved_as_json_and_back(self):
-        d, _, _ = P.plate()
-        d["algo_nuevo"] = {"x": 1}
+        part, _, _ = P.plate()
+        d = D.new_form("Placa", part)
+        d["algo_nuevo"], part["otro"], d["joints"] = {"x": 1}, [2], [{"id": "j9", "type": "de mañana"}]
         with tempfile.TemporaryDirectory() as t:
             p = os.path.join(t, "a.pfform")
-            D.save(d, p)
+            D.save({**d, "next": 10}, p)
             self.assertEqual(os.listdir(t), ["a.pfform"])
-            self.assertEqual(D.load(p), d)
-        for bad in ({}, [], {**d, "version": 99}, {**d, "features": [{"id": "f1"}, {"id": "f1"}]}, {**d, "params": 3}):
+            self.assertEqual(D.load(p), {**d, "next": 10})
+        far = {"id": "c5", "part": "p1", "m": [2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0]}
+        flip = {"id": "c5", "part": "p1", "m": [-1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0]}
+        for bad in ({}, [], {**d, "version": None}, {**d, "parts": []}, {**d, "params": 3}, {**d, "id": "../fuera"},
+                    {**d, "parts": [{**part, "features": [{"id": "f1"}, {"id": "f1"}]}]},
+                    {**d, "copies": [{"id": "c1", "part": "p7"}]}, {**d, "copies": [far]}, {**d, "copies": [flip]}):
             with self.assertRaises(ValueError):
                 D.clean(bad)
-        self.assertEqual(D.clean({**d, "next": 1})["next"], 3)      # un id nunca se repite
+        with self.assertRaises(D.Newer):
+            D.clean({**d, "version": 99})
+        got = D.clean({**d, "next": 1, "parts": [{**part, "next": 1}]})       # un id nunca se repite
+        self.assertEqual((got["next"], D.first(got)["next"]), (10, 3))
+
+    def test_a_recipe_from_the_first_version(self):
+        part, _, _ = P.plate()
+        old = {"format": D.FORMAT, "version": 1, "units": "mm", "name": "Placa", "mio": 5, "engine": {"name": "occt"},
+               **{k: part[k] for k in ("next", "params", "sources", "features")}}
+        keep = copy.deepcopy(old)
+        d = D.clean(old)
+        self.assertEqual(old, keep)
+        self.assertEqual((d["version"], d["name"], d["mio"], len(d["parts"])), (2, "Placa", 5, 1))
+        self.assertEqual(D.plan(D.first(d)), D.plan(part))
+        self.assertEqual([(c["part"], c["fixed"], c["m"]) for c in d["copies"]], [("p1", True, D.HERE)])
+        self.assertNotIn("features", d)
+        self.assertEqual(D.clean(old)["id"], d["id"])
+        self.assertEqual(D.clean(copy.deepcopy(d)), d)
+
+    def test_shared_parameters(self):
+        part = D.new_part()
+        D.set_param(part, "alto", 5)
+        self.assertEqual(D.values(part, {"alto": {"value": 1}, "grosor": {"value": 3}}), {"alto": 5, "grosor": 3})
 
     def test_the_sketch_is_checked_before_extruding(self):
-        d = D.new_form()
+        d = D.new_part()
         sk = M.new_sketch()
         c = M.add_point(sk, 0, 0)
         a = M.add_arc(sk, c, M.add_point(sk, 5, 0), M.add_point(sk, 0, 5))
@@ -106,7 +133,7 @@ class Solido(unittest.TestCase):
 
     def test_every_kind_of_curve(self):
         """Volumen = área exacta del contorno × distancia, con arcos, elipse y B-spline, y con isla y agujero."""
-        d = D.new_form()
+        d = D.new_part()
         sk = M.new_sketch()
         a, b, c, e = (M.add_point(sk, *q) for q in ((0, 0), (40, 0), (40, 20), (0, 20)))
         M.add_line(sk, a, b)
@@ -198,7 +225,7 @@ class Solido(unittest.TestCase):
             p = os.path.join(t, "placa.svg")
             with open(p, "w", encoding="utf-8") as f:
                 f.write(svg)
-            d = D.new_form()
+            d = D.new_part()
             s = SR.from_file(d, p)
             self.assertEqual(SR.state(d["sources"][0]), "ok")
         self.assertEqual(SR.state(d["sources"][0]), "missing")         # el sólido sigue con su copia del boceto
@@ -225,7 +252,7 @@ class Solido(unittest.TestCase):
                 with open(p, "w", encoding="utf-8") as f:
                     json.dump(vd, f)
             write()
-            d = D.new_form()
+            d = D.new_part()
             s = SR.from_file(d, p)
             D.add(d, "extrude", sketch=s, op="new", distance=5)
             r = P.call(self.e, d)

@@ -2,6 +2,7 @@
 
 - `engine`: el motor de sólidos (OCCT) en un **proceso aparte** (D-184): si se cae, se cuelga o se mata, PhootFlow
   sigue y el documento, que nunca sale de aquí, no se toca.
+- `doc`: el documento `.pfform` (varias piezas; hoy se enseña una); `store`: guardarlo, versiones y daños.
 - `occt_worker`: ese proceso. Es lo único que importa OCCT.
 
 El motor no viene con PhootFlow ni está en `requirements.txt`: se busca en `PHOOTFLOW_OCCT` y en

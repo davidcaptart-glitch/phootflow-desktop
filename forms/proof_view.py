@@ -225,7 +225,7 @@ class ProofWindow(QMainWindow):
         self.v.show_result(self.s.shown, refit)
         bad = {f["feature"]: f["message"] for f in self.s.failed}
         self.tree.clear()
-        for f in self.s.doc["features"]:
+        for f in self.s.part["features"]:
             m = f.get("distance", f.get("radius", f.get("diameter", "")))
             self.tree.addItem(f"{'✕ ' if f['id'] in bad else ''}{D.NAMES[f['type']]} {m}")
         self.say.setText(err or self.s.error or "\n".join(bad.values()))
@@ -242,10 +242,11 @@ def main() -> int:
     else:
         from sketch2d import model as M
         doc, sk = D.new_form("Bloque"), M.new_sketch()
+        part = D.first(doc)
         p = [M.add_point(sk, *q) for q in ((0, 0), (60, 0), (60, 40), (0, 40))]
         for i in range(4):
             M.add_line(sk, p[i], p[(i + 1) % 4])
-        D.add(doc, "extrude", sketch=D.add(doc, "sketch", plane="XY", sketch=sk), op="new", distance=12)
+        D.add(part, "extrude", sketch=D.add(part, "sketch", plane="XY", sketch=sk), op="new", distance=12)
     with Engine() as e:
         w = ProofWindow(e, doc)
         w.resize(1280, 800)

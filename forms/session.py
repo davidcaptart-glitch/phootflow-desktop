@@ -1,4 +1,4 @@
-"""Una pieza abierta: su receta, deshacer y rehacer, y el sólido que se enseña (sin Qt).
+"""Un documento abierto: la receta de su pieza, deshacer y rehacer, y el sólido que se enseña (sin Qt).
 
 Si un cambio deja sin contorno, sin agujero o sin cara a la pieza, se sigue enseñando **el último sólido bueno** y
 `failed` dice qué operación y dónde (§6.10). Si solo falla un redondeo, se enseña la pieza sin él, con el fallo a la vista.
@@ -24,19 +24,24 @@ class Session:
         self._redo: list[tuple[str, dict]] = []
 
     @property
+    def part(self) -> dict:
+        """La pieza que se enseña: la que cambian los gestos."""
+        return D.first(self.doc)
+
+    @property
     def failed(self) -> list[dict]:
         return (self.result or {}).get("failed", [])
 
     def rebuild(self, seconds: float | None = None, cancel=None, progress=None) -> dict | None:
         from .engine import EngineError
         try:
-            r = self.engine.call("rebuild", {**D.plan(self.doc), "topology": True, "mesh": self.mesh}, seconds,
+            r = self.engine.call("rebuild", {**D.plan(self.part, common=self.doc["params"]), "topology": True, "mesh": self.mesh}, seconds,
                                  progress, cancel)
         except EngineError as e:
             self.error, self.stale = str(e), True
             return None
         self.error, self.result = "", r
-        kinds = {f["id"]: f.get("type") for f in self.doc["features"]}
+        kinds = {f["id"]: f.get("type") for f in self.part["features"]}
         hard = [f for f in r["failed"] if kinds.get(f["feature"]) not in SOFT]
         self.stale = bool(hard)
         if not hard:
@@ -44,9 +49,9 @@ class Session:
         return r
 
     def change(self, name: str, fn) -> dict | None:
-        """`fn(receta)` la cambia en un paso que se deshace y se rehace el sólido. Si `fn` falla, no ha pasado nada."""
+        """`fn(pieza)` la cambia en un paso que se deshace y se rehace el sólido. Si `fn` falla, no ha pasado nada."""
         new = copy.deepcopy(self.doc)
-        fn(new)
+        fn(D.first(new))
         if new == self.doc:
             return self.result
         self._undo.append((name, self.doc))
