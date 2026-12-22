@@ -23,7 +23,9 @@ DELIVERY = "delivery"
 EXPIRY_STEPS = (7, 30, 90, None)          # None = sin caducidad
 FILTERS = (("all", "Todos"), ("active", "Activos"), ("expiring", "Caducan pronto"), ("expired", "Caducados"),
            ("revoked", "Acceso quitado"))
-ORIGIN_NAMES = {"events": "Events", "flow": "Flow", "history": "Propuestas"}
+ORIGIN_NAMES = {"events": "Events", "flow": "Flow", "history": "Propuestas", "studio": "Studio", "edits": "Edits",
+                "graphics": "Graphics", "vector": "Vector", "fashion": "Fashion", "render": "Render",
+                "forms": "Forms", "sculpt": "Sculpt"}
 
 
 def _has_db(cfg: str | None) -> bool:

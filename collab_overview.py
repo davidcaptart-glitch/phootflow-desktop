@@ -21,7 +21,8 @@ tr = SL.tr
 
 MODULES = {"events": "Events", "flow": "Flow", "graphics": "Graphics", "studio": "Studio", "edits": "Edits",
            "vector": "Vector", "fashion": "Fashion", "brand": "Brand", "signage": "Signage", "tattoo": "Tattoo",
-           "history": "Studio", "portal": "Library"}
+           "history": "Studio", "portal": "Library", "render": "Render", "forms": "Forms",
+           "sculpt": "Sculpt"}
 
 
 @dataclass

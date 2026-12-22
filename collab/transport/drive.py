@@ -25,7 +25,9 @@ from collab.store import Store
 
 KINDS = {"delivery": "Entrega", "gallery": "Galería de revisión", "review": "Revisión", "portal": "Portal",
          "proposal": "Propuesta"}
-ORIGINS = ("events", "flow", "entity_hub", "history")
+ORIGINS = ("events", "flow", "entity_hub", "history",
+           # «Compartir…» de cada módulo (C6, `module_share`)
+           "studio", "edits", "graphics", "vector", "fashion", "render", "forms", "sculpt")
 # Días hasta que caduca un enlace nuevo de cada tipo (None = no caduca). Aprobado por David el 17/12/2026.
 EXPIRY_DAYS: dict[str, int | None] = {"delivery": 90, "gallery": 30, "review": 30,
                                       "proposal": 30}       # propuestas al cliente (H4), como las revisiones

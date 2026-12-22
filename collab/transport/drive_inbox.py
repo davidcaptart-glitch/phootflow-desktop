@@ -143,6 +143,16 @@ def from_events(drive, box: IB.Inbox, link: dict) -> int:
     return n
 
 
+def from_module(drive, box: IB.Inbox, link: dict) -> int:
+    """Lo compartido desde un módulo (`module_share`): los comentarios de cada archivo, ligados a su original."""
+    from collab.transport import module_share as MS
+    n = 0
+    for f in files_of(box.st, link["id"]):
+        n += _propose_comments(box, drive.comments(f["file_id"]), link["origin"], link["id"], f["file_id"],
+                               MS.original_path(f["path"]), None)
+    return n
+
+
 def from_flow(box: IB.Inbox, doc: dict) -> int:
     """Lo ya sincronizado por Flow (`flow_share.sync`) en las comparticiones de un documento: a la bandeja."""
     import flow_share as FS
@@ -178,13 +188,15 @@ def collect(drive, cfg_dir: str | None = None, flow_docs=(), now: float | None =
     out = {"new": 0, "links": 0, "errors": [], "view_only": []}
     try:
         for ln in links.all(active_only=True):
-            if ln["origin"] != "events" or not ln.get("folder_id"):
+            from collab.transport import module_share as MS
+            if ln["origin"] not in ("events", *MS.MODULES) or not ln.get("folder_id"):
                 continue
             if not can_comment(ln):
                 out["view_only"].append({"id": ln["id"], "title": ln.get("title") or "", "note": VIEW_ONLY_NOTE})
                 continue
             try:
-                out["new"] += from_events(drive, box, ln)
+                out["new"] += (from_events(drive, box, ln) if ln["origin"] == "events"
+                               else from_module(drive, box, ln))
                 out["links"] += 1
             except Exception as e:  # noqa: BLE001 - Drive puede fallar en uno y seguir con los demás
                 out["errors"].append(f"{ln.get('title') or ln['id']}: {e}")

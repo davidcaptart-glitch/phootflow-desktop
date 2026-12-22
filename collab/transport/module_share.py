@@ -1,0 +1,159 @@
+"""«Compartir…» desde cualquier módulo (C6, D-256), sin Qt: la pieza común que prepara la copia protegida y la sube.
+
+Cada módulo solo dice **qué** comparte (`Item`: una imagen ya hecha de lo que se ve, con el archivo del que sale en
+`source`); aquí van las reglas de siempre, iguales para todos:
+
+- **Quién sale** (`plan`): lo que LIBRARY no deja publicar (`Catalog.privacy`: alguien sin permiso de publicar, un
+  documento sensible, un modelo 3D sin licencia conocida) o marcado «no compartir» (`perms.share`) se queda fuera, con
+  el motivo. Lo que LIBRARY no conoce sale con el aviso «no se sabe quién sale».
+- **«Solo referencia»** (`references.model.is_ref_only`): nunca sale.
+- **Marca**: cada imagen sube como copia reducida con la marca del perfil elegido (`protection.renditions`), sin
+  metadatos; el original nunca sale. Un archivo editable (el 3D de Render, Forms o Sculpt) solo si se elige a
+  propósito (`Item.editable`) y sube tal cual: no se le puede poner marca, y se dice (`EDITABLE_WARN`).
+- **Caducidad** (`share_core.apply_expiry`) y **comentarios** (enlace «commenter» o «reader»), como Flow.
+- Queda anotado en «Enlaces compartidos» (`drive.Links`, origen = el módulo) y los comentarios llegan a la bandeja y a
+  «Te toca» (`drive_inbox.collect` recorre también estos enlaces: `record_files` liga cada archivo de Drive a su
+  original). Volver a compartir lo mismo (mismo `ref`) pone al día la misma carpeta y el mismo enlace.
+
+`publish(drive, cfg, módulo, ref, título, items, …)` → {url, folder_id, link, uploaded, updated, out, notes}."""
+from __future__ import annotations
+
+import os
+import shutil
+import tempfile
+from dataclasses import dataclass
+
+MODULES = {"studio": "Studio", "edits": "Edits", "graphics": "Graphics", "vector": "Vector", "fashion": "Fashion",
+           "render": "Render", "forms": "Forms", "sculpt": "Sculpt"}
+ROOT = "PhootFlow · Compartido"
+EDITABLE_WARN = ("El archivo editable sale tal cual: sin marca, a tamaño completo, y quien lo descargue puede "
+                 "abrirlo y cambiarlo. Compártelo solo si de verdad hace falta.")
+UNKNOWN_NOTE = "{n} sin ficha en LIBRARY: no se sabe quién sale. Revísalo antes de enviar el enlace."
+
+
+@dataclass
+class Item:
+    path: str                    # la imagen que se enseña (o el archivo editable)
+    name: str                    # cómo se llama en Drive («Página 2.jpg»)
+    key: str = ""                # estable dentro del enlace (para poner al día sin duplicar)
+    source: str = ""             # el archivo del que sale (para quién sale, «solo referencia» y los comentarios)
+    editable: bool = False       # el archivo editable: sin marca, solo a propósito
+
+
+def _catalog(cfg: str):
+    from library import catalog as C
+    if not os.path.isfile(C.default_path(cfg)):
+        return None
+    return C.Catalog.for_cfg(cfg, with_adapters=False)
+
+
+def plan(cfg: str, items) -> dict:
+    """{ok: [Item], out: [(nombre, motivo)], notes: [...]}: lo que sale y lo que no, sin tocar nada."""
+    from references import model as RM
+    try:
+        refs = RM.ref_only_paths(cfg)
+    except Exception:  # noqa: BLE001 - sin tableros, ninguna referencia
+        refs = set()
+    cat = _catalog(cfg)
+    ok, out, unknown = [], [], 0
+    try:
+        for it in items:
+            src = it.source or it.path
+            if not it.path or not os.path.isfile(it.path):
+                out.append((it.name, "No se encuentra el archivo."))
+                continue
+            if RM.is_ref_only(src, cfg, refs) or RM.is_ref_only(it.path, cfg, refs):
+                out.append((it.name, "Es «Solo referencia»: no se comparte."))
+                continue
+            a = cat.by_path(src) if cat is not None else None
+            if a is None:
+                unknown += 1
+                ok.append(it)
+                continue
+            if a["perms"].get("share") is False:
+                out.append((it.name, "Marcado en LIBRARY para no compartirse."))
+                continue
+            pv = cat.privacy(a["id"])
+            if pv["blocked"]:
+                out.append((it.name, " ".join(pv["reasons"]) or "LIBRARY no deja publicarlo."))
+                continue
+            ok.append(it)
+    finally:
+        if cat is not None:
+            cat.close()
+    notes = [UNKNOWN_NOTE.format(n=unknown)] if unknown else []
+    if any(i.editable for i in ok):
+        notes.append(EDITABLE_WARN)
+    return {"ok": ok, "out": out, "notes": notes}
+
+
+def _safe_name(name: str) -> str:
+    keep = "".join(c if c not in '\\/:*?"<>|' else "_" for c in name).strip() or "imagen"
+    return keep[:120]
+
+
+def publish(drive, cfg: str, module: str, ref: str, title: str, items, kind: str = "review",
+            profile: str = "", days="default", comments: bool = True, progress=None) -> dict:
+    """Sube (o pone al día) lo compartido. Lanza ValueError si no sale nada."""
+    from collab.transport import drive as LD
+    from collab.transport import drive_inbox as DI
+    from protection import profiles as PP
+    from protection import renditions as RN
+    if module not in MODULES:
+        raise ValueError(f"Módulo desconocido: {module}")
+    p = plan(cfg, items)
+    if not p["ok"]:
+        raise ValueError("No queda nada que compartir: " + "; ".join(w for _n, w in p["out"]) if p["out"]
+                         else "No hay nada que compartir.")
+    prof = PP.get(profile or PP.DEFAULT, cfg)
+    cache = RN.default_dir(cfg)
+    links = LD.Links.for_cfg(cfg)
+    tmp = tempfile.mkdtemp(prefix="pf_share_")
+    stats = {"uploaded": 0, "updated": 0, "out": p["out"], "notes": p["notes"]}
+    try:
+        old = links.find(module, ref)
+        folder = old["folder_id"] if old and old.get("folder_id") and not old.get("revoked_at") else ""
+        if not folder:
+            root = drive.ensure_folder(ROOT, "root")
+            folder = drive.ensure_folder(_safe_name(f"{MODULES[module]} · {title}"), root)
+        known = {}
+        if old:
+            known = {f["path"]: f["file_id"] for f in DI.files_of(links.st, old["id"])}
+        pairs = []
+        for n, it in enumerate(p["ok"]):
+            if it.editable:
+                up = it.path
+            else:
+                v = RN.render(it.path, prof, cache, fields={"studio": title, "project": title})
+                base = os.path.splitext(_safe_name(it.name))[0] + ".jpg"
+                up = os.path.join(tmp, f"{n:03d}", base)
+                os.makedirs(os.path.dirname(up), exist_ok=True)
+                shutil.copyfile(v["path"], up)
+            key = os.path.normcase(os.path.abspath(it.source or it.path)) + ("#" + it.key if it.key else "")
+            fid = known.get(key)
+            if fid:
+                drive.update_content(fid, up)
+                stats["updated"] += 1
+            else:
+                fid = drive.upload(up, folder)
+                stats["uploaded"] += 1
+            pairs.append((fid, key))
+            if progress:
+                progress(n + 1, len(p["ok"]))
+        role = "commenter" if comments else "reader"
+        url = drive.share_link(folder, role)
+        rec = links.record(module, ref, kind, title, folder, url, role, prof["id"])
+        DI.record_files(links.st, rec["id"], pairs)
+    finally:
+        links.close()
+        shutil.rmtree(tmp, ignore_errors=True)
+    if days != "default":
+        import share_core as SC
+        SC.apply_expiry(cfg, module, ref, days)
+    stats.update(url=url, folder_id=folder, link=rec["id"])
+    return stats
+
+
+def original_path(key: str) -> str:
+    """La ruta del original a partir de la clave apuntada (sin el «#clave» de una página o una vista)."""
+    return key.split("#", 1)[0]

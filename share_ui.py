@@ -708,6 +708,8 @@ class LinksScreen(QWidget):
         for k, b in self.nav.items():
             name = dict(SC.FILTERS).get(k) or SC.ORIGIN_NAMES.get(k.split(":", 1)[-1], k)
             b.setText(f"{name}   {cnt.get(k, 0)}")
+            if k.split(":", 1)[-1] not in ("events", "flow", "history") and k.startswith("origin:"):
+                b.setVisible(bool(cnt.get(k, 0)) or self.filter == k)   # los módulos, solo si tienen enlaces
         days = SL.warn_days(self.cfg)            # Ajustes › Compartir › «Avisar antes»
         exp = [r for r in SC.rows(self.cfg) if r["status"]["state"] in ("ok", "expiring")
                and r["status"].get("days_left") is not None and r["status"]["days_left"] <= days] if cnt else []
