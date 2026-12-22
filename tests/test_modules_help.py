@@ -43,6 +43,14 @@ class DataTest(unittest.TestCase):
         self.assertEqual({m for m, _l, _s in d.options}, {"studio", "edits"})
         self.assertTrue(d.question.endswith("?"))
 
+    def test_reason_quotes_what_was_written(self):
+        lit = H.lit("quiero hacer las invitaciones de la comunión")
+        self.assertIn("«invitaciones»", lit.reason)              # la palabra escrita, no la raíz «invitacion»
+        self.assertNotIn("«invitacion»", lit.reason)
+        r = MC.route("Quitar los GRANOS de la cara")
+        self.assertIn("«granos»", r.reason)
+        self.assertEqual(MC.said_words("la comunión, ¿vale?"), {"la": "la", "comunion": "comunión", "vale": "vale"})
+
     def test_tutorials_exist(self):
         for m in ("events", "studio", "edits", "graphics", "vector", "flow", "fashion", "library"):
             t = H.tutorial_of(m)

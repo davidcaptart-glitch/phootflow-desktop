@@ -22,6 +22,7 @@ import glob
 import json
 import os
 import re
+import threading
 import unicodedata
 from dataclasses import dataclass, field
 
@@ -46,6 +47,18 @@ def fold(text: str) -> str:
 
 
 _CACHE: dict = {}
+_LOCAL = threading.local()   # .said = palabra plegada → como la escribió la persona (petición en curso, por hilo)
+
+
+def said_words(text: str) -> dict:
+    """{«invitaciones»: «invitaciones», «comunion»: «comunión»}: cada palabra de la petición tal como se escribió,
+    por su forma plegada. Las que al plegarse dan más de una palabra se dejan fuera."""
+    out = {}
+    for w in re.findall(r"[^\W_]+", str(text or "")):
+        f = fold(w)
+        if f and " " not in f:
+            out.setdefault(f, w.lower())
+    return out
 
 
 def _load() -> tuple[dict, dict]:
@@ -273,7 +286,8 @@ def _score(toks: list[str], tasks_only: bool = False) -> tuple[dict, dict]:
                 continue
             spans.append((i, i + len(ph)))
             s += w
-            h.append(raw)
+            said = getattr(_LOCAL, "said", None)
+            h.append(" ".join(said.get(t, t) for t in toks[i:i + len(ph)]) if said else raw)
         if s > 0:
             scores[m], hits[m] = s, h
     # «800 fotos» = una sesión; «2 fotos» = trabajo a mano
@@ -374,6 +388,14 @@ def route(text: str, ctx: dict | None = None, ent=None, model=None) -> Route:
 
 
 def _rules(text: str, ctx: dict) -> Route:
+    _LOCAL.said = said_words(text)   # los motivos citan lo escrito («invitaciones»), no la señal («invitacion»)
+    try:
+        return _rules_said(text, ctx)
+    finally:
+        _LOCAL.said = None
+
+
+def _rules_said(text: str, ctx: dict) -> Route:
     cs, rules = _load()
     toks = fold(text).split()
     if not toks:
