@@ -1896,7 +1896,13 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   B-spline, tramos + Newton a `SOLVE`; `bounded=False` = recta infinita y círculo entero (alargar, prolongar);
   `self_intersect`, `roots`. `snap.snap(sk, p, radio, ref)` (radio en mm, lo convierte quien llama): extremo,
   intersección, punto medio (por longitud), centro, cuadrante, tangente y perpendicular desde `ref`, prolongación y
-  más cercano; un punto concreto gana a prolongación y más cercano. Pruebas en `tests/test_sketch2d_*.py`.
+  más cercano; un punto concreto gana a prolongación y más cercano. `edit` (funciones puras → croquis nuevo +
+  informe changed/added/removed/dropped; `EditError`): `trim` (el tramo entre los cruces que rodean el clic; sin
+  cruces se borra la curva abierta; círculo y elipse entera necesitan dos), `extend` (línea o arco hasta la primera
+  curva), `fillet` (arco tangente entre líneas, arcos y círculos, recorta o alarga cada uno al lado del clic y
+  comparte los puntos) y `split` (B-spline exacta por inserción de nudos, `bspline_piece`). El primer trozo conserva
+  el id; los demás guardan `from`; un punto compartido no se arrastra; puntos que quedan sin uso y restricciones o
+  cotas de lo borrado se quitan. Pruebas en `tests/test_sketch2d_*.py`.
 - `.github/workflows/build.yml` — en etiquetas `v*`: pruebas, PyInstaller, selftest del .exe, zip de código,
   sumas y release.
 
