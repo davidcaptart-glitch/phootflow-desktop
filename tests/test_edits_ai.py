@@ -167,13 +167,16 @@ class LayersTest(Base):
         self.assertGreater(d[:, :w // 3].mean(), 0.05)
         self.assertLess(abs(d[:, 2 * w // 3:]).mean(), 1e-3)
         self.call("adjust.set", id=a["id"], exposure=0.5)
-        self.call("mask.set", id=a["id"], zone="ellipse", box="0.2,0.2,0.8,0.8", invert=True, feather=2)
+        self.call("mask.set", id=a["id"], zone="ellipse", box="0.2,0.2,0.8,0.8", invert=True, edge=2)
         self.assertEqual(C.layer_info(self.h.doc["layers"][0])["mask"], "todo menos Elipse")
         self.call("mask.clear", id=a["id"])
         b = self.call("adjust.add", adjust="curves", points="0:0, 50:60, 100:100", channel="red")["layer"]
         self.assertEqual(b["values"], {"points_r": "0:0, 50:60, 100:100"})
         self.call("adjust.add", adjust="color_balance", tone="shadows", blue=20)
         self.call("adjust.add", adjust="levels", black=10, white=240)
+        v = self.call("adjust.add", adjust="vignette", feather=30, zone="rect", box="0,0,1,0.5", edge=5)["layer"]["id"]
+        lay = C.find(self.h.doc, v)
+        self.assertEqual((lay["p"]["feather"], lay["mask"]["feather"]), (30, 0.05))   # cada uno, el suyo
         self.call("layer.order", id=a["id"], to="top")
         self.assertEqual(self.h.doc["layers"][-1]["id"], a["id"])
         self.call("layer.order", id=a["id"], to="down")

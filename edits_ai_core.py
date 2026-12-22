@@ -825,8 +825,8 @@ def _box(text: str) -> list[float]:
     return v
 
 
-def _mask(ctx: Ctx, zone: str, box: str = "", invert: bool = False, feather: float = 0) -> dict:
-    m = {"shapes": [_shape(ctx, zone, box)], "feather": _num("feather", feather, 0, 10) / 100}
+def _mask(ctx: Ctx, zone: str, box: str = "", invert: bool = False, edge: float = 0) -> dict:
+    m = {"shapes": [_shape(ctx, zone, box)], "feather": _num("edge", edge, 0, 10) / 100}
     a = EE.selection_mask(ctx.small.shape, m, ctx.small, ctx.key + "#mide")
     if float(a.max()) < 0.3 or float(a.mean()) < 0.0002:
         raise ToolError(f"No se encuentra «{zone}» en la foto: la máscara no cogería nada.")
@@ -835,11 +835,11 @@ def _mask(ctx: Ctx, zone: str, box: str = "", invert: bool = False, feather: flo
     return m
 
 
-def set_mask(doc: dict, ctx: Ctx, id: str, zone: str, box: str = "", invert: bool = False, feather: float = 0) -> dict:
+def set_mask(doc: dict, ctx: Ctx, id: str, zone: str, box: str = "", invert: bool = False, edge: float = 0) -> dict:
     lay = _mine(find(doc, id))
     if lay["kind"] in EE.OVERLAY or lay["kind"] == "group":
         raise ToolError("Los textos, los logos y los grupos no llevan máscara.")
-    lay["mask"] = _mask(ctx, zone, box, invert, feather)
+    lay["mask"] = _mask(ctx, zone, box, invert, edge)
     return _done(doc, ctx, "Máscara: " + mask_text(lay["mask"]), lay)
 
 
@@ -889,7 +889,7 @@ def _adjust(ctx: Ctx, lay: dict, params: dict, points: str = "", channel: str = 
 
 
 def add_adjust(doc: dict, ctx: Ctx, adjust: str, zone: str = "all", box: str = "", invert: bool = False,
-               feather: float = 0, above: str = "", points: str = "", channel: str = "all", tone: str = "midtones",
+               edge: float = 0, above: str = "", points: str = "", channel: str = "all", tone: str = "midtones",
                **params) -> dict:
     """Una capa de ajuste, de toda la foto o solo de una zona."""
     _one("adjust", adjust, tuple(ADJUST))
@@ -898,7 +898,7 @@ def add_adjust(doc: dict, ctx: Ctx, adjust: str, zone: str = "all", box: str = "
     lay["name"] = f"{A.ADJUSTMENTS[adjust][0]} {n}"
     _adjust(ctx, lay, params, points, channel, tone)
     if zone != "all" or invert:
-        lay["mask"] = _mask(ctx, zone, box, invert, feather)
+        lay["mask"] = _mask(ctx, zone, box, invert, edge)
     return _done(doc, ctx, "Nueva capa de ajuste: " + lay["name"], lay)
 
 

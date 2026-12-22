@@ -13,6 +13,48 @@ from actions import bind as AB
 from actions import registry as R
 
 
+class ViewHost:
+    """La foto abierta en la ventana para las herramientas de `edits_ai_core` (sin ventana, su `Host`): la misma función,
+    y después lo de siempre: un paso con nombre de Ctrl+Z, las capas y la imagen al día."""
+
+    def __init__(self, view):
+        self.v = view
+        self._ctx = (None, None)
+
+    def ctx(self):
+        import edits_ai_core as C
+        v = self.v
+        if v.cur is None or v.doc is None:
+            raise C.ToolError("No hay ninguna foto abierta en EDITS: abre una.")
+        if v.base is None:
+            raise C.ToolError("La foto aún se está abriendo en EDITS: prueba en un momento.")
+        k = (v.cur.path, id(v.base), tuple(v.box))
+        if self._ctx[0] != k:
+            self._ctx = (k, C.Ctx(v.cur.path, v.base, v.box, v.cfg_dir, folder=v.folder))
+        return self._ctx[1]
+
+    def call(self, tool: str, **params) -> dict:
+        import edits_ai_core as C
+        v = self.v
+        out = C.apply(tool, v.doc, self.ctx(), **params)
+        if out.get("changed"):
+            lay = out.get("layer") or (out.get("layers") or [{}])[-1]
+            if any(l["id"] == lay.get("id") for l in v.doc["layers"]):
+                v.layer_id = lay["id"]
+            elif not any(l["id"] == v.layer_id for l in v.doc["layers"]):
+                v.layer_id = v.doc["layers"][-1]["id"] if v.doc["layers"] else None
+            v._adj_key = None
+            v._adj_force = True
+            v._commit(out["step"])
+        return out
+
+
+def host_of(view) -> ViewHost:
+    if getattr(view, "_tools_host", None) is None:
+        view._tools_host = ViewHost(view)
+    return view._tools_host
+
+
 def handlers(view) -> dict:
     import actions.edits as AE
     v = view
@@ -55,6 +97,8 @@ def handlers(view) -> dict:
         h["edits.layer.new." + k] = lambda k=k: v.add_layer(k)
     for k, _n, _keys, _kw in AE.TOOLS:
         h["edits.tool." + k] = lambda k=k: v.set_tool(k)
+    for a in AE.CALLS:                                    # herramientas con parámetros para retocar con llamadas
+        h[a.id] = lambda _id=a.id, **p: host_of(v).call(_id, **p)
     return h
 
 
