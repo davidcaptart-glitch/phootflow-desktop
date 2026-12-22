@@ -885,28 +885,5 @@ def floor_y(mesh: dict, with_mannequin: bool) -> float:
 
 def pick(mesh: dict, origin, direction) -> tuple[str, np.ndarray, float] | None:
     """Rayo contra la prenda (Möller–Trumbore): (pieza, punto en mm de su patrón, distancia) o None."""
-    o, dvec = np.asarray(origin, float), _unit(np.asarray(direction, float))
-    best = None
-    for pid, pc in mesh["pieces"].items():
-        P3, t = pc["pos"], pc["tri"]
-        v0, v1, v2 = P3[t[:, 0]], P3[t[:, 1]], P3[t[:, 2]]
-        e1, e2 = v1 - v0, v2 - v0
-        h = np.cross(dvec, e2)
-        a = np.sum(e1 * h, axis=1)
-        ok = np.abs(a) > 1e-9
-        f = np.where(ok, 1.0 / np.where(ok, a, 1.0), 0.0)
-        s = o - v0
-        u = f * np.sum(s * h, axis=1)
-        q = np.cross(s, e1)
-        v = f * np.sum(dvec * q, axis=1)
-        dist = f * np.sum(e2 * q, axis=1)
-        hit = ok & (u >= 0) & (v >= 0) & (u + v <= 1) & (dist > 1e-6)
-        if not np.any(hit):
-            continue
-        i = int(np.argmin(np.where(hit, dist, np.inf)))
-        if best is None or dist[i] < best[2]:
-            uv = pc["uv"]
-            w0 = 1 - u[i] - v[i]
-            pt = w0 * uv[t[i, 0]] + u[i] * uv[t[i, 1]] + v[i] * uv[t[i, 2]]
-            best = (pid, pt, float(dist[i]))
-    return best
+    import render3d.pick as RP          # el picking es común (render3d)
+    return RP.pick(mesh, origin, direction)

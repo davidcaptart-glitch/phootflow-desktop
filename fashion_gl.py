@@ -21,21 +21,20 @@ import math
 
 import numpy as np
 from PySide6.QtCore import QPoint, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QImage, QMatrix4x4, QOffscreenSurface, QOpenGLContext, QSurfaceFormat, QVector3D, QVector4D
+from PySide6.QtGui import QColor, QImage, QOffscreenSurface, QOpenGLContext, QVector3D, QVector4D
 from PySide6.QtOpenGL import (QOpenGLBuffer, QOpenGLFramebufferObject, QOpenGLFramebufferObjectFormat,
                               QOpenGLShader, QOpenGLShaderProgram, QOpenGLTexture, QOpenGLVertexArrayObject)
 from PySide6.QtOpenGLWidgets import QOpenGLWidget
 
 import fashion_mesh as FM
 
-GL_TRIANGLES, GL_FLOAT = 0x0004, 0x1406
-GL_DEPTH_TEST, GL_BLEND, GL_CULL_FACE, GL_MULTISAMPLE = 0x0B71, 0x0BE2, 0x0B44, 0x809D
-GL_COLOR_BUFFER_BIT, GL_DEPTH_BUFFER_BIT = 0x4000, 0x0100
-GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA = 0x0302, 0x0303
-GL_TEXTURE_2D, GL_TEXTURE0, GL_TEXTURE1, GL_TEXTURE2 = 0x0DE1, 0x84C0, 0x84C1, 0x84C2
-GL_TEXTURE_MIN_FILTER, GL_TEXTURE_MAG_FILTER, GL_NEAREST = 0x2801, 0x2800, 0x2600
-GL_TEXTURE_WRAP_S, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE = 0x2802, 0x2803, 0x812F
-GL_FRAMEBUFFER = 0x8D40
+from render3d.camera import Camera, look_at, ortho, perspective  # noqa: F401  (común: render3d)
+from render3d.gl import (DEPTH_FRAG, DEPTH_VERT, GL_BLEND, GL_CLAMP_TO_EDGE, GL_COLOR_BUFFER_BIT,  # noqa: F401
+                         GL_CULL_FACE, GL_DEPTH_BUFFER_BIT, GL_DEPTH_TEST, GL_FLOAT, GL_FRAMEBUFFER,
+                         GL_MULTISAMPLE, GL_NEAREST, GL_ONE_MINUS_SRC_ALPHA, GL_SRC_ALPHA, GL_TEXTURE0,
+                         GL_TEXTURE1, GL_TEXTURE2, GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER,
+                         GL_TEXTURE_MIN_FILTER, GL_TEXTURE_WRAP_S, GL_TEXTURE_WRAP_T, GL_TRIANGLES, qmat,
+                         surface_format)
 
 KNIT_ID = {"flat": 0, "jersey": 1, "pique": 2, "fleece": 3, "rib": 4, "interlock": 5, "mesh": 6, "technical": 7}
 
@@ -88,24 +87,6 @@ void main() {
     vPos = wp.xyz; vNrm = mat3(uModel) * aNrm; vUV = aUV; vEx = aExtra;
     vLP = uLVP * wp;
     gl_Position = uVP * wp;
-}
-"""
-
-DEPTH_VERT = """
-#version 330 core
-layout(location = 0) in vec3 aPos;
-uniform mat4 uLVP;
-void main() { gl_Position = uLVP * vec4(aPos, 1.0); }
-"""
-
-DEPTH_FRAG = """
-#version 330 core
-out vec4 frag;
-void main() {
-    vec4 enc = vec4(1.0, 255.0, 65025.0, 16581375.0) * gl_FragCoord.z;
-    enc = fract(enc);
-    enc -= enc.yzww * vec4(1.0 / 255.0, 1.0 / 255.0, 1.0 / 255.0, 0.0);
-    frag = enc;
 }
 """
 
@@ -440,77 +421,6 @@ void main() {
     frag = vec4(pow(col, vec3(1.0 / 2.2)), uMode == 0 ? uOpacity : 1.0);
 }
 """
-
-
-# ------------------------------------------------------------------ matemática de cámara (numpy, filas)
-
-
-def perspective(fov_deg: float, aspect: float, near: float, far: float) -> np.ndarray:
-    f = 1.0 / math.tan(math.radians(fov_deg) / 2)
-    return np.array([[f / aspect, 0, 0, 0], [0, f, 0, 0],
-                     [0, 0, (far + near) / (near - far), 2 * far * near / (near - far)], [0, 0, -1, 0]], float)
-
-
-def ortho(l, r, b, t, n, f) -> np.ndarray:
-    return np.array([[2 / (r - l), 0, 0, -(r + l) / (r - l)], [0, 2 / (t - b), 0, -(t + b) / (t - b)],
-                     [0, 0, -2 / (f - n), -(f + n) / (f - n)], [0, 0, 0, 1]], float)
-
-
-def look_at(eye, target, up=(0, 1, 0)) -> np.ndarray:
-    eye, target, up = (np.asarray(v, float) for v in (eye, target, up))
-    f = target - eye
-    f /= np.linalg.norm(f)
-    s = np.cross(f, up)
-    if np.linalg.norm(s) < 1e-6:
-        s = np.cross(f, (0, 0, -1))
-    s /= np.linalg.norm(s)
-    u = np.cross(s, f)
-    m = np.eye(4)
-    m[0, :3], m[1, :3], m[2, :3] = s, u, -f
-    m[:3, 3] = -m[:3, :3] @ eye
-    return m
-
-
-def qmat(m: np.ndarray) -> QMatrix4x4:
-    return QMatrix4x4(*[float(v) for v in np.asarray(m, float).ravel()])
-
-
-class Camera:
-    def __init__(self):
-        self.target = np.zeros(3)
-        self.yaw, self.pitch, self.dist, self.fov = 0.0, 4.0, 2000.0, 30.0
-        self.radius = 600.0
-
-    def eye(self) -> np.ndarray:
-        y, p = math.radians(self.yaw), math.radians(self.pitch)
-        return self.target + self.dist * np.array([math.cos(p) * math.sin(y), math.sin(p), math.cos(p) * math.cos(y)])
-
-    def fit(self, bbox) -> None:
-        lo, hi = (np.asarray(v, float) for v in bbox)
-        self.target = (lo + hi) / 2
-        self.radius = float(np.linalg.norm(hi - lo) / 2)
-        self.dist = self.radius / math.sin(math.radians(self.fov) / 2) * 0.92
-
-    def set_fov(self, fov: float) -> None:
-        """Cambia la perspectiva sin cambiar el encuadre (como un dolly zoom)."""
-        half = math.tan(math.radians(self.fov) / 2) * self.dist
-        self.fov = max(8.0, min(70.0, fov))
-        self.dist = half / math.tan(math.radians(self.fov) / 2)
-
-    def matrices(self, aspect: float):
-        view = look_at(self.eye(), self.target)
-        near = max(5.0, self.dist - self.radius * 3)
-        proj = perspective(self.fov, aspect, near, self.dist + self.radius * 4)
-        return proj, view
-
-    def ray(self, x: float, y: float, w: int, h: int):
-        proj, view = self.matrices(w / max(h, 1))
-        inv = np.linalg.inv(proj @ view)
-        nx, ny = 2 * x / w - 1, 1 - 2 * y / h
-        a = inv @ np.array([nx, ny, -1, 1.0])
-        b = inv @ np.array([nx, ny, 1, 1.0])
-        a, b = a[:3] / a[3], b[:3] / b[3]
-        return a, b - a
 
 
 def _rot_y(v, deg):
@@ -855,15 +765,6 @@ class SceneRenderer:
 
 
 # ------------------------------------------------------------------ widget
-
-
-def surface_format(samples: int = 4) -> QSurfaceFormat:
-    fmt = QSurfaceFormat()
-    fmt.setVersion(3, 3)
-    fmt.setProfile(QSurfaceFormat.CoreProfile)
-    fmt.setDepthBufferSize(24)
-    fmt.setSamples(samples)
-    return fmt
 
 
 class GarmentViewer(QOpenGLWidget):
