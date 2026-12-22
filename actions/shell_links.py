@@ -21,4 +21,6 @@ register_all(
     + [_a(f"send.{k}", f"Llevar a {n} y volver después",
           keywords=f"enviar {k} ida y vuelta retocar editar seguir volver") for k, n in SEND]
     + [_a("back", "Volver a donde estabas (ida y vuelta)", keywords="volver regresar atras terminar ida vuelta")]
+    + [_a("share", "Compartir lo que tienes a la vista…", kind="command", effect="disk",
+          keywords="compartir enlace drive cliente enviar revisar marca caducidad")]
 )

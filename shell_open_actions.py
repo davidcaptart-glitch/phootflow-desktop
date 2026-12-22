@@ -36,6 +36,7 @@ def handlers(get_shell) -> dict:
     h = {f"shell.open_in.{k}": on(open_in(k)) for k, _n in SL.ENVS}
     h.update({f"shell.send.{k}": on(open_in(k, True)) for k, _n in SL.SEND})
     h["shell.back"] = on(lambda sh: SO.go_back(sh))
+    h["shell.share"] = on(lambda sh: __import__("module_share_ui").share_current(sh))     # C6, D-256
     return h
 
 

@@ -596,6 +596,7 @@ def _menus(shell, mb) -> None:
     f.addSeparator()
     f.addAction("Exportar lo que ves…", lambda: shell.panes.export() if getattr(shell, "panes", None)
                 else shell.export_current())
+    f.addAction("Compartir…", lambda: __import__("module_share_ui").share_current(shell))   # C6, D-256
     f.addSeparator()
     f.addAction("Salir", shell.close)
     e = mb.addMenu("Editar")
