@@ -225,6 +225,7 @@ sustituida). Las decisiones anteriores siguen en el documento de cada módulo (`
 | D-216 | Vector técnico: versión A, grupo «Técnico» propio en azul (#5FB4FF) que solo aparece con una capa técnica activa; al abrir un DXF sin unidades se pregunta sin ninguna marcada; «Empalmar» se llama «Redondear esquina». (Lienzo, página «Vector técnico») | Aprobada por David (22/12/2026) |
 | D-217 | Pantallas del directo: durante el evento, A «Foco»; espacio en rojo anaranjado. Las flechas solo pasan de foto; las movidas o con ojos cerrados se proponen, nunca se apartan solas; mismas palabras que Events; falta dibujar «Cerrar el evento». Sin decidir: qué se publica solo, duración de la galería y descargas. (Lienzo, página «En directo») | Aprobada por David (22/12/2026) |
 | D-218 | El directo tendrá caras: agrupar las de las fotos y que el invitado encuentre las suyas con un selfie. Se diseña y se prepara ya, apagado por defecto y por evento; no se abre a invitados reales sin revisión legal. (`docs/PHOOTFLOW_LIVE.md` §6) | Pedido por David (22/12/2026) |
+| D-219 | El selfie del invitado se compara en el PC del fotógrafo, nunca en nuestro servidor. Sin PC encendido o sin Internet, la web ofrece las otras formas de buscar. (`docs/PHOOTFLOW_LIVE.md` §6) | Aprobada por David (22/12/2026) |
 
 Las D-180…D-199 son 3D-1…3D-20 de la auditoría 3D (3D-n = D-(179 + n)), respondidas por David una a una el
 22/12/2026 por la sesión coordinadora; contexto y opciones en `docs/PHOOTFLOW_3D_FORMS_SCULPT_RENDER.md`. Se apartó de la

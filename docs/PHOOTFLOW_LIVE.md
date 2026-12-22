@@ -91,4 +91,7 @@ nosotros; plazos de borrado y registro.
 **Sin medir:** aciertos y errores con caras reales de una fiesta (poca luz, perfil, maquillaje), diferencias entre personas y tiempo de
 respuesta. Los umbrales de «Personas» son para agrupar, no para un selfie: se ajustan aparte.
 
-**Por decidir:** dónde se compara el selfie. Propuesta: en el PC del fotógrafo.
+**Dónde se compara: en el PC del fotógrafo** (D-219). El selfie llega cifrado a ese PC, se compara en memoria, se borra y vuelve solo la
+lista de fotos. Nuestro servidor, si hace falta de intermediario, no puede abrirlo ni lo guarda. Consecuencias: funciona con el PC
+encendido y con Internet; si no, la web lo dice y ofrece la hora, el momento y las favoritas. Cómo se comunican la web y el PC sin
+abrir puertos en la red del local está por estudiar.
