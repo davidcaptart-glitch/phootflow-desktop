@@ -128,6 +128,42 @@ class ScreenTest(unittest.TestCase):
         self.assertEqual(QApplication.clipboard().text(), s.copied)    # se copia; no se envía nada
         self.assertIn("PhootFlow no envía nada", s.sub.text())
 
+    def test_clients_from_library_and_without_client(self):
+        import collab_clients as CC
+        import collab_screen as CS
+        seed(self.cfg, self.tmp)
+        o = CO.overview(self.cfg)
+        self.assertEqual(o["clients"], [])                             # sin LIBRARY: nada se deduce
+        self.assertEqual(o["no_client"], len(o["mine"]) + len(o["theirs"]))
+        cat = CC.open_catalog(self.cfg, create=True)
+        try:
+            boda = cat.create_entity("client", "Laura y Pablo")
+            proj = cat.create_entity("project", "Boda en Sevilla")
+            cat.relate(boda["ref"], "owns", proj["ref"])
+            a = cat.add_asset(os.path.join(self.tmp, "DSC2.jpg"))
+            cat.relate(a["ref"], "belongs_to", proj["ref"])               # foto → proyecto → cliente
+            b = cat.add_asset(os.path.join(self.tmp, "DSC1.jpg"))
+            cat.suggest(b["ref"], "belongs_to", boda["ref"], "folder", 0.9)  # sugerida: no cuenta
+        finally:
+            cat.close()
+        o = CO.overview(self.cfg)
+        self.assertEqual([(n, k > 0) for _r, n, k in o["clients"]], [("Laura y Pablo", True)])
+        v4 = next(c for c in o["theirs"] if "Álbum v4" in c.title)
+        self.assertEqual(v4.client_name, "Laura y Pablo")
+        cartel = next(c for c in o["mine"] if c.group == "Cartel Jornada 5")
+        self.assertEqual(cartel.client, "")                           # la sugerida no lo hace suyo
+        s = CS.CollabScreen(self.cfg)
+        s._ask_name = lambda: "CD Ribera"
+        s.set_client(CS.NO_CLIENT)
+        self.assertTrue(all(not c.client for c in s.visible_cards("mine")))
+        card = next(c for c in s.visible_cards("mine") if c.group == "Cartel Jornada 5")
+        s.set_card_client(card, "", "CD Ribera")                       # desde «Sin cliente», a mano
+        names = [n for _r, n, _k in s.data["clients"]]
+        self.assertIn("CD Ribera", names)
+        ribera = next(r for r, n, _k in s.data["clients"] if n == "CD Ribera")
+        s.set_client(ribera)
+        self.assertTrue(any(c.group == "Cartel Jornada 5" for c in s.visible_cards("mine")))
+
     def test_panel_see_all_opens_the_screen(self):
         import collab_ui as CU
         p = CU.CollabPanel(self.cfg)

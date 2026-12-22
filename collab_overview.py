@@ -39,6 +39,9 @@ class Card:
     path: str = ""
     link_url: str = ""
     unverified: bool = False
+    paths: list = field(default_factory=list)    # los archivos del trabajo (para su cliente en LIBRARY)
+    client: str = ""             # ref del cliente en LIBRARY («» = sin cliente)
+    client_name: str = ""
 
     def matches(self, text: str) -> bool:
         t = (text or "").strip().lower()
@@ -54,7 +57,7 @@ def _plural(n: int, one: str, many: str) -> str:
 
 
 def overview(cfg_dir: str, now: float | None = None) -> dict:
-    out = {"mine": [], "theirs": [], "groups": [], "links": 0}
+    out = {"mine": [], "theirs": [], "groups": [], "links": 0, "clients": [], "no_client": 0}
     if not exists(cfg_dir):
         return out
     from collab import inbox as IB
@@ -89,7 +92,8 @@ def overview(cfg_dir: str, now: float | None = None) -> dict:
                         context=rq["title"], group=rq["title"], at=it["received"],
                         action=tr("¿Es una aprobación?") if sug == IB.SELECT else tr("¿Pide cambios?"),
                         target={"section": "reviews", "review": rq["id"]}, module=MODULES.get(origin, ""),
-                        path=it["path"], link_url=rec.get("url") or "", unverified=True))
+                        path=it["path"], link_url=rec.get("url") or "", unverified=True,
+                        paths=[i["path"] for i in rv.items(rq["id"])] + [it["path"]]))
                 continue
             ctx = rec.get("title") or its[0]["title"]
             n = len(its)
@@ -102,7 +106,7 @@ def overview(cfg_dir: str, now: float | None = None) -> dict:
                 action=tr("Revisar la selección") if sug == IB.SELECT else tr("Decidir"),
                 target={"section": "inbox", "origin": origin, "link_id": link_id},
                 module=MODULES.get(origin, ""), path=its[0]["path"], link_url=rec.get("url") or "",
-                unverified=True))
+                unverified=True, paths=[i["path"] for i in its]))
         from collab import proposals as P
         pdir = P.default_dir(cfg_dir)
         prop_ids = set(os.listdir(pdir)) if os.path.isdir(pdir) else set()
@@ -117,6 +121,7 @@ def overview(cfg_dir: str, now: float | None = None) -> dict:
             items = rv.items(r["id"])
             mod = MODULES.get(r["origin"], "")
             path = next((i["path"] for i in items if i["path"]), "")
+            paths = [i["path"] for i in items if i["path"]]
             target = {"section": "reviews", "review": r["id"]}
             changes = [i for i in items if i["status"] == RV.CHANGES]
             if changes:
@@ -128,7 +133,7 @@ def overview(cfg_dir: str, now: float | None = None) -> dict:
                     title=_plural(len(changes), tr("Pide cambios en {i}").format(i=changes[0]["title"]),
                                   tr("Pide cambios en {n} elementos")),
                     context=ctx, group=ctx, at=at, action=tr("Ver cambios"), target=target, module=mod,
-                    path=path, link_url=rec.get("url") or ""))
+                    path=path, link_url=rec.get("url") or "", paths=paths))
             unanswered = [c for c in rv.comments(r["id"]) if c["status"] == "open" and c["author"] != RV.OWNER
                           and not any(x["author"] == RV.OWNER for x in c["replies"])]
             if unanswered:
@@ -137,7 +142,8 @@ def overview(cfg_dir: str, now: float | None = None) -> dict:
                     title=_plural(len(unanswered), tr("Un comentario sin responder"),
                                   tr("{n} comentarios sin responder")),
                     context=ctx, group=ctx, at=max(c["created"] for c in unanswered), action=tr("Responder"),
-                    target=target, module=mod, path=path, link_url=rec.get("url") or ""))
+                    target=target, module=mod, path=path,
+                    link_url=rec.get("url") or "", paths=paths))
             if status in (RV.READY, RV.IN_REVIEW) and r["state"] != RV.DRAFT:
                 decided = {d["principal"] for i in items for d in i["decisions"]}
                 missing = [p for p in rv.approvers(r["id"]) if p not in decided]
@@ -147,17 +153,46 @@ def overview(cfg_dir: str, now: float | None = None) -> dict:
                         title=tr("Aprobar «{t}»").format(t=r["title"]),
                         context=tr("Le falta a {w}").format(w=", ".join(missing)), group=ctx,
                         at=r["created"], action=tr("Copiar recordatorio"), target=target, module=mod, path=path,
-                        link_url=rec.get("url") or ""))
+                        link_url=rec.get("url") or "", paths=paths))
         _proposals(cfg_dir, out)
     finally:
         rv.close()
     for side in ("mine", "theirs"):
         out[side].sort(key=lambda c: -c.at)
+    _clients(cfg_dir, out)
     counts: dict[str, int] = {}
     for c in out["mine"] + out["theirs"]:
         counts[c.group] = counts.get(c.group, 0) + 1
     out["groups"] = sorted(counts.items(), key=lambda kv: (-kv[1], kv[0].lower()))
     return out
+
+
+def _clients(cfg_dir: str, out: dict) -> None:
+    """El cliente de cada trabajo, de LIBRARY (solo lo confirmado, `collab_clients`); `out["clients"]` = [(ref,
+    nombre, n)] y `out["no_client"]` = cuántas tarjetas no lo tienen."""
+    import collab_clients as CC
+    cards = out["mine"] + out["theirs"]
+    try:
+        cat = CC.open_catalog(cfg_dir)
+    except Exception:  # noqa: BLE001 - sin LIBRARY legible, todo sin cliente
+        cat = None
+    try:
+        memo: dict[tuple, tuple | None] = {}
+        for c in cards:
+            k = tuple(sorted({p for p in c.paths if p}))
+            if k not in memo:
+                memo[k] = CC.client_of(cat, k) if k else None
+            if memo[k]:
+                c.client, c.client_name = memo[k]
+    finally:
+        if cat is not None:
+            cat.close()
+    counts: dict[tuple, int] = {}
+    for c in cards:
+        if c.client:
+            counts[(c.client, c.client_name)] = counts.get((c.client, c.client_name), 0) + 1
+    out["clients"] = [(r, n, k) for (r, n), k in sorted(counts.items(), key=lambda kv: kv[0][1].lower())]
+    out["no_client"] = sum(1 for c in cards if not c.client)
 
 
 def _proposals(cfg_dir: str, out: dict) -> None:

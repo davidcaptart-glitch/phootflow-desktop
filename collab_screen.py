@@ -1,7 +1,8 @@
 """Colaboración como pantalla del Shell (maquetas APROBADAS Colab3 A, Colab1 y Colab2; D-256).
 
-A la izquierda: Resumen (Te toca · Esperas a otros), las secciones (Bandeja, Revisiones), «Por trabajo» y
-«Enlaces compartidos ›» (los enlaces siguen allí: caducidad, marca y quitar el acceso no se repiten aquí). En el
+A la izquierda: Resumen (Te toca · Esperas a otros), las secciones (Bandeja, Revisiones), «Clientes» (de LIBRARY,
+solo lo confirmado, `collab_clients`; sin cliente va en «Sin cliente», y desde ahí se le pone uno: nada se deduce
+solo), «Por trabajo» como segunda forma de agrupar y «Enlaces compartidos ›» (los enlaces siguen allí: caducidad, marca y quitar el acceso no se repiten aquí). En el
 centro, la sección elegida. Los datos salen de `collab_overview` (sin Qt) y de los motores de `collab/`; sin
 `colab.db` no se crea nada y se dice qué hacer.
 
@@ -13,8 +14,8 @@ import os
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QGuiApplication
-from PySide6.QtWidgets import (QButtonGroup, QFrame, QHBoxLayout, QLabel, QLineEdit, QPushButton, QScrollArea,
-                               QStackedWidget, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QButtonGroup, QFrame, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QMenu,
+                               QPushButton, QScrollArea, QStackedWidget, QVBoxLayout, QWidget)
 
 import collab_overview as CO
 import collab_ui as CU
@@ -57,6 +58,9 @@ def _count(n: int, soft: bool = False) -> QLabel:
     return lb
 
 
+NO_CLIENT = "-"
+
+
 class Card(QFrame):
     """Una tarjeta de «Te toca» o «Esperas a otros»."""
 
@@ -91,6 +95,12 @@ class Card(QFrame):
             o.setCursor(Qt.PointingHandCursor)
             o.clicked.connect(lambda: screen.open_card(card))
             b.addWidget(o)
+        if screen.client == NO_CLIENT and not card.client and any(card.paths):
+            pc = QPushButton(tr("Ponerle cliente…"))
+            pc.setObjectName("ccLink")
+            pc.setCursor(Qt.PointingHandCursor)
+            pc.clicked.connect(lambda: screen.client_menu(card, pc))
+            b.addWidget(pc)
         b.addStretch(1)
         if card.link_url:
             lk = QPushButton("🔗")
@@ -113,7 +123,8 @@ class CollabScreen(QWidget):
         self.shell = shell
         self.section = "summary"
         self.group = ""
-        self.data: dict = {"mine": [], "theirs": [], "groups": [], "links": 0}
+        self.client = ""                       # ref del cliente, NO_CLIENT o «» (todos)
+        self.data: dict = {"mine": [], "theirs": [], "groups": [], "links": 0, "clients": [], "no_client": 0}
         self.copied = ""                       # el último recordatorio copiado (pruebas)
         root = QHBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
@@ -148,6 +159,11 @@ class CollabScreen(QWidget):
         for key, text in (("summary", tr("Resumen")),):
             self._nav_button(key, text)
         self.sections_at = v.count()
+        v.addSpacing(10)
+        v.addWidget(_lbl(tr("CLIENTES"), "shLbl"))
+        self.clients_box = QVBoxLayout()
+        self.clients_box.setSpacing(2)
+        v.addLayout(self.clients_box)
         v.addSpacing(10)
         v.addWidget(_lbl(tr("POR TRABAJO"), "shLbl"))
         self.groups_box = QVBoxLayout()
@@ -264,18 +280,21 @@ class CollabScreen(QWidget):
             if it.widget():
                 it.widget().deleteLater()
         for name, n in self.data["groups"][:12]:
-            row = QWidget()
-            h = QHBoxLayout(row)
-            h.setContentsMargins(0, 0, 0, 0)
-            b = QPushButton(name)
-            b.setObjectName("ccNavN")
-            b.setCheckable(True)
-            b.setChecked(name == self.group)
-            b.setCursor(Qt.PointingHandCursor)
-            b.clicked.connect(lambda _=False, g=name: self.set_group(g))
-            h.addWidget(b, 1)
-            h.addWidget(_count(n, soft=True))
-            self.groups_box.addWidget(row)
+            self.groups_box.addWidget(self._filter_row(name, n, name == self.group,
+                                                       lambda _=False, g=name: self.set_group(g)))
+        while self.clients_box.count():
+            it = self.clients_box.takeAt(0)
+            if it.widget():
+                it.widget().deleteLater()
+        for ref, name, n in self.data.get("clients") or []:
+            self.clients_box.addWidget(self._filter_row(name, n, ref == self.client,
+                                                        lambda _=False, r=ref: self.set_client(r)))
+        if self.data.get("no_client"):
+            self.clients_box.addWidget(self._filter_row(tr("Sin cliente"), self.data["no_client"],
+                                                        self.client == NO_CLIENT,
+                                                        lambda _=False: self.set_client(NO_CLIENT)))
+        if not self.data.get("clients") and not self.data.get("no_client"):
+            self.clients_box.addWidget(_lbl(tr("Nada pendiente."), "shMuted"))
         self.links_btn.setText(tr("Enlaces compartidos · {n} ›").format(n=self.data["links"]) if self.data["links"]
                                else tr("Enlaces compartidos ›"))
         self._fill()
@@ -285,6 +304,20 @@ class CollabScreen(QWidget):
         self.go(self.section)
         _ = n_theirs
 
+    def _filter_row(self, name: str, n: int, checked: bool, fn) -> QWidget:
+        row = QWidget()
+        h = QHBoxLayout(row)
+        h.setContentsMargins(0, 0, 0, 0)
+        b = QPushButton(name)
+        b.setObjectName("ccNavN")
+        b.setCheckable(True)
+        b.setChecked(checked)
+        b.setCursor(Qt.PointingHandCursor)
+        b.clicked.connect(fn)
+        h.addWidget(b, 1)
+        h.addWidget(_count(n, soft=True))
+        return row
+
     def _set_n(self, key: str, n: int) -> None:
         lb = self.nav_n.get(key)
         if lb is not None:
@@ -293,7 +326,8 @@ class CollabScreen(QWidget):
 
     def visible_cards(self, side: str) -> list[CO.Card]:
         text = self.search.text()
-        return [c for c in self.data[side] if c.matches(text) and (not self.group or c.group == self.group)]
+        return [c for c in self.data[side] if c.matches(text) and (not self.group or c.group == self.group)
+                and (not self.client or c.client == ("" if self.client == NO_CLIENT else self.client))]
 
     def _fill(self) -> None:
         total = 0
@@ -313,7 +347,10 @@ class CollabScreen(QWidget):
         if not CO.exists(self.cfg):
             self.empty.setText(tr("Aún no compartes nada desde PhootFlow. Se comparte desde Flow (galería o revisión), "
                                   "la entrega de Events o «Proponer al cliente» del historial."))
-        elif not total and (self.search.text() or self.group):
+        elif self.client == NO_CLIENT and total:
+            self.empty.setText(tr("Trabajos sin cliente en LIBRARY: «Ponerle cliente…» lo deja apuntado en sus "
+                                  "archivos. PhootFlow no lo adivina."))
+        elif not total and (self.search.text() or self.group or self.client):
             self.empty.setText(tr("Nada coincide con lo que buscas."))
         else:
             self.empty.setText("")
@@ -322,6 +359,45 @@ class CollabScreen(QWidget):
     def set_group(self, name: str) -> None:
         self.group = "" if self.group == name else name
         self.go("summary")
+        self.refresh()
+
+    def set_client(self, ref: str) -> None:
+        self.client = "" if self.client == ref else ref
+        self.go("summary")
+        self.refresh()
+
+    def client_menu(self, card: CO.Card, anchor: QWidget | None = None) -> None:
+        """«Ponerle cliente…»: uno de LIBRARY o uno nuevo. Se apunta, confirmado, en los archivos del trabajo."""
+        import collab_clients as CC
+        cat = CC.open_catalog(self.cfg)
+        try:
+            known = CC.clients(cat)
+        finally:
+            if cat is not None:
+                cat.close()
+        m = QMenu(self)
+        for e in known:
+            m.addAction(e["name"], lambda r=e["ref"]: self.set_card_client(card, r))
+        if known:
+            m.addSeparator()
+        m.addAction(tr("Nuevo cliente…"), lambda: self.set_card_client(card, "", self._ask_name()))
+        m.popup((anchor or self).mapToGlobal((anchor or self).rect().bottomLeft()))
+        self._menu = m
+
+    def _ask_name(self) -> str:                             # se sustituye en pruebas
+        name, ok = QInputDialog.getText(self, tr("Nuevo cliente"), tr("Nombre del cliente o la empresa:"))
+        return name.strip() if ok else ""
+
+    def set_card_client(self, card: CO.Card, ref: str = "", new_name: str = "") -> None:
+        import collab_clients as CC
+        if not ref and not new_name:
+            return
+        try:
+            CC.assign(self.cfg, card.paths, ref, new_name)
+        except Exception as e:  # noqa: BLE001 - se dice
+            self.sub.setText(str(e))
+            return
+        self.sub.setText(tr("Cliente apuntado en LIBRARY para «{t}».").format(t=card.group or card.title))
         self.refresh()
 
     def go(self, section: str, **kw) -> None:
