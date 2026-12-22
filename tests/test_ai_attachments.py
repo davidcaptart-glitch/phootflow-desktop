@@ -67,6 +67,23 @@ class ImagesTest(Base):
         self.assertNotIn("DSC0001", repr(a.payload))                    # ni el nombre del archivo
         self.assertEqual(a.payload["label"], "Adjunto 1")
         self.assertTrue(a.thumb.startswith(b"\x89PNG"))
+        self.assertTrue(a.payload["image"].startswith(b"\x89PNG"))      # siempre PNG
+        self.assertEqual(a.local_path, os.path.abspath(src))            # para colocarlo en el diseño
+        d = a.to_dict()
+        self.assertNotIn("local_path", d)                              # nunca sale
+        self.assertNotIn("DSC0001", str(d["payload"]))
+        self.assertIsNone(a.to_dict(payload=False)["payload"])
+
+    def test_sig_is_what_would_go_out(self):
+        a = AA.read(_png(self.p("a.png"), 300, 200), self.cfg)
+        self.assertEqual(a.sig, AA.payload_sig(a.payload))
+        self.assertEqual(a.sig, AA.payload_sig(a.to_dict()["payload"]))   # también desde el JSON
+        changed = dict(a.payload, text="otra cosa")
+        self.assertNotEqual(a.sig, AA.payload_sig(changed))
+        self.faces = [[1, 1, 50, 50]]
+        b = AA.read(_png(self.p("b.png"), 300, 200), self.cfg)
+        self.assertNotIn("image", b.payload)
+        self.assertEqual(b.sig, AA.payload_sig(b.payload))
 
     def test_transparency_stays_png(self):
         a = AA.read(_png(self.p("logo.png"), 300, 200, alpha=True), self.cfg, use=AA.DESIGN)
@@ -104,6 +121,10 @@ class ImagesTest(Base):
         a = AA.read(buf.getvalue(), self.cfg)
         self.assertTrue(a.can_send)
         self.assertEqual(a.source, "paste")
+        self.assertTrue(a.local_path.startswith(os.path.join(self.cfg, "ia", "adjuntos")))   # guardada en el equipo
+        with open(a.local_path, "rb") as f:
+            self.assertEqual(f.read(), buf.getvalue())
+        self.assertEqual(AA.read(buf.getvalue()).local_path, "")      # sin carpeta de datos, no se guarda
         from references import fetch as RF
         old = RF.download
         RF.download = lambda url: (buf.getvalue(), "png", url)          # sin red

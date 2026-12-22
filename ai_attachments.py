@@ -20,11 +20,16 @@ Archivos de fuera: topes de tamaño (`MAX_FILE`, `MAX_PIXELS`), ZIP de Word y Ex
 (`MAX_ZIP_ENTRIES`, `MAX_ZIP_BYTES`, `MAX_ZIP_RATIO`; XML con DOCTYPE o ENTITY fuera). Uno roto no tumba los demás
 (`read_many`). Los PDF aún no se leen (falta lector: ver `PDF_NOTE`).
 
+`local_path` = el archivo en el equipo, para colocar en el diseño lo que tiene `use == "design"` (lo pegado o
+descargado se guarda en `<cfg>/ia/adjuntos`); nunca sale ni va en `to_dict`. `sig` = `payload_sig(payload)`: la
+puerta de envío lo vuelve a calcular antes de mandar nada.
+
 Nada de esto envía nada: el envío lo decide quien llama (la ventana del encargo), con el aviso de `notice`.
 """
 from __future__ import annotations
 
 import base64
+import hashlib
 import io
 import json
 import os
@@ -79,12 +84,18 @@ class Attachment:
     thumb: bytes | None = None        # PNG
     faces: list = field(default_factory=list)      # cajas [x, y, w, h] en 0..1, sin la foto
     warnings: list = field(default_factory=list)
-    payload: dict | None = None       # lo que saldría: {"label", "image" (bytes, mime), "text"}; None = no sale
+    payload: dict | None = None       # lo que saldría: {"label", "image" (PNG en bytes), "mime", "text"}; None = no
     source: str = ""                  # file | paste | library | reference | url
     ok: bool = True                   # se pudo leer
+    sig: str = ""                     # huella de lo que saldría (`payload_sig`); "" si no sale nada
+    local_path: str = field(default="", repr=False)   # el archivo en el equipo; nunca sale ni va en `to_dict`
 
-    def to_dict(self) -> dict:
+    def to_dict(self, payload: bool = True) -> dict:
+        """Para guardar o pasar a la ventana. Sin `local_path`, nunca; sin `payload` si se pide."""
         d = asdict(self)
+        d.pop("local_path", None)
+        if not payload:
+            d["payload"] = None
         for k in ("thumb",):
             if d[k] is not None:
                 d[k] = base64.b64encode(d[k]).decode("ascii")
@@ -111,6 +122,7 @@ def read(item, cfg_dir: str | None = None, use: str | None = None, n: int = 1) -
             att.source = "paste"
             att.title = "Imagen pegada"
             _from_bytes(att, bytes(item), original=False)
+            _keep_local(att, bytes(item), cfg_dir)
         elif isinstance(item, str) and item.startswith("library:"):
             att.source = "library"
             _from_library(att, item[len("library:"):], cfg_dir)
@@ -119,7 +131,7 @@ def read(item, cfg_dir: str | None = None, use: str | None = None, n: int = 1) -
             _from_reference(att, item[len("ref:"):], cfg_dir)
         elif isinstance(item, str) and re.match(r"^https?://", item.strip(), re.I):
             att.source = "url"
-            _from_url(att, item.strip())
+            _keep_local(att, _from_url(att, item.strip()), cfg_dir)
         elif isinstance(item, str):
             att.source = "file"
             _from_path(att, item)
@@ -136,6 +148,46 @@ def read(item, cfg_dir: str | None = None, use: str | None = None, n: int = 1) -
     return att
 
 
+def _keep_local(att: Attachment, data: bytes, cfg_dir: str | None) -> None:
+    """Lo pegado o descargado se guarda en el equipo (`<cfg>/ia/adjuntos/<huella>.<ext>`) para poder colocarlo en
+    el diseño (`local_path`). Sin carpeta de datos, no se guarda."""
+    if not cfg_dir or att.kind != "image":
+        return
+    from PIL import Image
+    try:
+        fmt = (Image.open(io.BytesIO(data)).format or "png").lower()
+    except Exception:  # noqa: BLE001
+        return
+    ext = {"jpeg": "jpg"}.get(fmt, fmt)
+    folder = os.path.join(cfg_dir, "ia", "adjuntos")
+    path = os.path.join(folder, hashlib.sha256(data).hexdigest()[:24] + "." + ext)
+    try:
+        if not os.path.exists(path):
+            os.makedirs(folder, exist_ok=True)
+            tmp = path + ".part"
+            with open(tmp, "wb") as f:
+                f.write(data)
+            os.replace(tmp, path)
+        att.local_path = path
+    except OSError:
+        pass
+
+
+def payload_sig(payload: dict | None) -> str:
+    """Huella SHA-256 de lo que saldría (imagen en bytes + el resto en JSON canónico). La puerta de envío la vuelve
+    a calcular: si no coincide con `Attachment.sig`, el contenido no es el que se leyó."""
+    if not payload:
+        return ""
+    h = hashlib.sha256()
+    img = payload.get("image")
+    if isinstance(img, str):
+        img = base64.b64decode(img)
+    h.update(img or b"")
+    rest = {k: v for k, v in payload.items() if k != "image"}
+    h.update(json.dumps(rest, sort_keys=True, ensure_ascii=False).encode("utf-8"))
+    return h.hexdigest()
+
+
 def _plain(e: Exception) -> str:
     msg = str(e).strip()
     return msg if msg and len(msg) < 200 else "No se ha podido leer este archivo."
@@ -146,6 +198,7 @@ def _from_path(att: Attachment, path: str, sensitive_why: str = "") -> None:
     if not os.path.isfile(path):
         raise FileNotFoundError("El archivo no está (se ha movido o borrado).")
     att.title = att.title or os.path.basename(path)
+    att.local_path = os.path.abspath(path)
     size = os.path.getsize(path)
     ext = os.path.splitext(path)[1].lower()
     import engine as E
@@ -178,13 +231,14 @@ def _from_path(att: Attachment, path: str, sensitive_why: str = "") -> None:
         att.why = "PhootFlow no sabe leer este tipo de archivo, así que no sale del equipo."
 
 
-def _from_url(att: Attachment, url: str) -> None:
+def _from_url(att: Attachment, url: str) -> bytes:
     from references import fetch as RF
     att.title = RF.site_of(url) or "Imagen de internet"
     data, _kind, _final = RF.download(url)
     _from_bytes(att, data, original=False)
     if att.summary:
         att.summary += " · de " + att.title
+    return data
 
 
 def _from_library(att: Attachment, aid: str, cfg_dir: str | None) -> None:
@@ -274,7 +328,7 @@ def _from_bytes(att: Attachment, data: bytes, original: bool, sensitive_why: str
     att.why = (f"Sale una copia reducida (como mucho {SEND_PX} px), sin datos de la cámara ni el nombre del archivo."
                if original or max(im.size) > SEND_PX else
                "Sale la imagen sin datos de la cámara ni el nombre del archivo.")
-    att.payload = {"image": _encode(rgb, SEND_PX, png=alpha), "mime": "image/png" if alpha else "image/jpeg"}
+    att.payload = {"image": _encode(rgb, SEND_PX, png=True), "mime": "image/png"}
 
 
 def _faces(rgb_im) -> list:
@@ -514,6 +568,7 @@ def _finish(att: Attachment, n: int) -> None:
     elif att.faces:                                       # la foto no sale, dónde están las caras sí (D-253)
         att.payload = {"label": f"Adjunto {n}", "kind": att.kind, "use": att.use, "faces": att.faces,
                        "note": "Foto que se queda en el equipo; solo se indica dónde están las caras."}
+    att.sig = payload_sig(att.payload)
 
 
 def notice(atts, provider: str = "la IA") -> str:
