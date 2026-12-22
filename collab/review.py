@@ -7,7 +7,8 @@ Una solicitud (`review_request`) reúne elementos (archivos de este equipo) con 
   `storage.registry`). Si el archivo cambia (`refresh`), empieza una ronda nueva: el elemento vuelve a «Listo para
   revisión» y lo decidido queda guardado sobre la versión vieja (`history`), nunca se traslada.
 - Cuenta la última decisión de cada persona sobre la versión actual. «Pide cambios» de cualquiera gana: un elemento
-  con cambios pedidos no está aprobado aunque alguien lo apruebe.
+  con cambios pedidos no está aprobado aunque alguien lo apruebe. Lo que decide el dueño a mano («Tú») manda sobre
+  todo lo demás (es el «fijar a mano» de Flow).
 - Estados de la solicitud: DRAFT → READY_FOR_REVIEW → IN_REVIEW → CHANGES_REQUESTED → (nueva versión) → …
   → APPROVED → FINAL → ARCHIVED, o REJECTED → ARCHIVED. Los de en medio se calculan; DRAFT, REJECTED, FINAL y
   ARCHIVED se guardan.
@@ -180,7 +181,7 @@ class Reviews:
             for it in items:
                 path = os.path.abspath(it["path"]) if it.get("path") else ""
                 key = it.get("key") or (os.path.normcase(path) if path else M.new_id("it_"))
-                ver = version_of(path) if r["state"] != DRAFT else ""
+                ver = it.get("version") or (version_of(path) if r["state"] != DRAFT else "")
                 top += 1
                 cur = db.execute("insert or ignore into review_item (review_id, key, path, title, version, ord, "
                                  "file_ref) values (?,?,?,?,?,?,?)",
@@ -229,22 +230,25 @@ class Reviews:
             raise M.CollabError("No se encuentra: " + ", ".join(missing[:5]))
         with self.st.tx() as db:
             for it in its:
-                db.execute("update review_item set version = ? where review_id = ? and key = ?",
-                           (version_of(it["path"]), rid, it["key"]))
+                if it["path"]:                  # sin archivo aquí (una página subida): la versión que se dio
+                    db.execute("update review_item set version = ? where review_id = ? and key = ?",
+                               (version_of(it["path"]), rid, it["key"]))
             db.execute("update review_request set state = ? where id = ?", (READY, rid))
             self.st.log(db, "review.submit", "", by, rid, f"{len(its)} elementos")
         return self.get(rid)
 
-    def refresh(self, rid: str, by: str = OWNER) -> list[str]:
+    def refresh(self, rid: str, by: str = OWNER, versions: dict | None = None) -> list[str]:
         """Mira si algún archivo cambió: los que sí empiezan una ronda nueva (lo de antes queda en su versión).
+        `versions` = {clave: huella} de lo que no es un archivo de este equipo (una página subida a Drive).
         Devuelve las claves que cambiaron. Una revisión final o archivada no cambia."""
         r = self._req(rid)
         if r["state"] in (DRAFT, FINAL, ARCHIVED):
             return []
         changed = []
+        versions = versions or {}
         with self.st.tx() as db:
             for it in self.st.q("select * from review_item where review_id = ? and removed_at is null", (rid,)):
-                v = version_of(it["path"])
+                v = versions.get(it["key"]) or (version_of(it["path"]) if it["path"] else "")
                 if v and it["version"] and v != it["version"]:
                     db.execute("update review_item set version = ?, round = round + 1 where review_id = ? and key = ?",
                                (v, rid, it["key"]))
@@ -366,7 +370,10 @@ class Reviews:
                                                                        max(1, len(approvers)))}[req["mode"]]
         comments = self.st.one("select count(*) n from review_comment where review_id = ? and key = ? and version = ?",
                                (req["id"], it["key"], it["version"]))["n"]
-        if any(d["decision"] == "changes" for d in latest.values()):
+        own = latest.get(OWNER)
+        if own:                                   # lo que decides tú a mano manda (el «fijado a mano» de Flow)
+            st = {"approved": APPROVED, "changes": CHANGES, "rejected": REJECTED}[own["decision"]]
+        elif any(d["decision"] == "changes" for d in latest.values()):
             st = CHANGES
         elif any(d["decision"] == "rejected" for d in latest.values()):
             st = REJECTED

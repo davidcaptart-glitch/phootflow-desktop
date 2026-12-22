@@ -180,5 +180,75 @@ class ReviewTest(Base):
             self.assertIn(a, acts)
 
 
+class FlowTest(Base):
+    def share(self):
+        import flow_share as FS
+        doc = {"name": "Álbum", "shares": []}
+        s = FS.new_share(doc, "review", "Revisión")
+        s["items"] = [{"key": "p1", "name": "001 Portada.jpg", "page": 1, "file_id": "f1", "sig": "s1"},
+                      {"key": "p2", "name": "002 Boda.jpg", "page": 2, "file_id": "f2", "sig": "s2"}]
+        s["comments"] = {"f1": [{"id": "c1", "author": "Ana", "text": "Aprobado", "time": "1", "resolved": False,
+                                 "verdict": FS.APPROVE, "replies": [{"id": "r1", "author": "yo", "me": True,
+                                                                      "text": "¡Gracias!"}]}],
+                         "f2": [{"id": "c2", "author": "Ana", "text": "Cambia la foto", "time": "2",
+                                 "resolved": False, "verdict": FS.CHANGE, "replies": []}]}
+        return doc, s
+
+    def test_flow_share_is_mirrored_without_duplicates(self):
+        from collab import review_flow as RF
+        doc, s = self.share()
+        rid = RF.sync_document(self.rv, doc)[0]
+        self.assertEqual(RF.sync_document(self.rv, doc), [rid])            # repetir no duplica
+        its = {it["key"]: it for it in self.rv.items(rid)}
+        self.assertEqual((its["p1"]["status"], its["p2"]["status"]), (RV.APPROVED, RV.CHANGES))
+        self.assertEqual(its["p1"]["unverified"], ["Ana"])                  # de Drive: sin verificar
+        th = self.rv.comments(rid, "p1")
+        self.assertEqual((len(th), th[0]["replies"][0]["author"]), (1, RV.OWNER))
+        self.assertEqual(len(self.rv.history(rid, "p1")), 1)
+        self.assertEqual(self.rv.state(rid), RV.CHANGES)
+
+    def test_republish_opens_new_round_and_manual_wins(self):
+        from collab import review_flow as RF
+        doc, s = self.share()
+        rid = RF.sync_document(self.rv, doc)[0]
+        s["items"][0]["sig"] = "s1-nueva"                                   # se volvió a publicar con otra imagen
+        s["comments"]["f1"] = []
+        RF.sync_document(self.rv, doc)
+        it = {i["key"]: i for i in self.rv.items(rid)}["p1"]
+        self.assertEqual((it["status"], it["round"]), (RV.READY, 2))
+        self.assertEqual(self.rv.history(rid, "p1")[0]["version"], "s1")   # la aprobación, en la vieja
+        s["items"][1]["manual"] = "approved"                                # fijado a mano en Flow
+        RF.sync_document(self.rv, doc)
+        it2 = {i["key"]: i for i in self.rv.items(rid)}["p2"]
+        self.assertEqual(it2["status"], RV.APPROVED)
+
+
+class PdfTest(Base):
+    """El informe PDF de una revisión de Events (criterio de C4 del roadmap)."""
+
+    def test_events_review_pdf(self):
+        import re
+
+        import tests._qt_env  # noqa: F401
+        from PIL import Image
+        from PySide6.QtWidgets import QApplication
+
+        from collab import review_pdf as RP
+        QApplication.instance() or QApplication([])
+        for p, c in ((self.a, (200, 40, 40)), (self.b, (40, 200, 40))):
+            Image.new("RGB", (600, 400), c).save(p, "JPEG")
+        rid, (ka, kb) = self.new()
+        self.rv.decide(rid, ka, "Ana", "approved", transport="drive", external_id="x")
+        self.rv.decide(rid, kb, "Luis", "changes", "más contraste")
+        c = self.rv.comment(rid, "Luis", "¿@Ana lo ves bien?", key=kb)
+        self.rv.comment(rid, "Ana", "Sí", parent=c["id"])
+        out = os.path.join(self.tmp.name, "informe.pdf")
+        self.assertEqual(RP.export_pdf(self.rv, rid, out), 2)
+        data = open(out, "rb").read()
+        self.assertTrue(data.startswith(b"%PDF"))
+        self.assertGreaterEqual(len(re.findall(rb"/Type\s*/Page[^s]", data)), 3)   # portada + una por foto
+        self.assertGreater(len(re.findall(rb"/Subtype\s*/Image", data)), 1)          # con las fotos
+
+
 if __name__ == "__main__":
     unittest.main()
