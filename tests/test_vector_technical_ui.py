@@ -106,6 +106,16 @@ class WindowTest(unittest.TestCase):
         v.undo()
         self.assertFalse(VTE.technical_layers(v.doc))
 
+    def test_group_button_fits_bold_text(self):
+        from PySide6.QtGui import QFont, QFontMetrics
+        v = self.v
+        VTEU.new_layer(v)
+        b = v.vx_tech_btn
+        f = QFont(b.font())
+        f.setWeight(QFont.Bold)
+        self.assertGreaterEqual(b.minimumWidth(), QFontMetrics(f).horizontalAdvance("Técnico") + 32)
+        v.undo()
+
     def test_make_and_back_from_window(self):
         v = self.v
         v.canvas.add_nodes([VM.line(10, 10, 110, 10)])

@@ -95,16 +95,28 @@ class BadgeDelegate(QStyledItemDelegate):
         n = VM.find(self.view.doc, nid)[0] if (nid and self.view.doc) else None
         return VTE.is_technical(n)
 
+    @staticmethod
+    def badge_width(font) -> int:
+        from PySide6.QtGui import QFont, QFontMetrics
+        f = QFont(font)
+        f.setPointSizeF(7.0)
+        f.setBold(True)
+        return QFontMetrics(f).horizontalAdvance(BADGE) + 12
+
     def paint(self, p: QPainter, option, index) -> None:
-        super().paint(p, option, index)
         if index.column() != 0 or not self.is_tech(index):
+            super().paint(p, option, index)
             return
+        from PySide6.QtWidgets import QStyleOptionViewItem
+        w = self.badge_width(option.font)
+        opt = QStyleOptionViewItem(option)
+        opt.rect = option.rect.adjusted(0, 0, -(w + 8), 0)     # el nombre se corta con «…» antes del distintivo
+        super().paint(p, opt, index)
         p.save()
         f = p.font()
         f.setPointSizeF(7.0)
         f.setBold(True)
         p.setFont(f)
-        w = p.fontMetrics().horizontalAdvance(BADGE) + 12
         r = option.rect
         box = QRectF(r.right() - w - 4, r.center().y() - 8, w, 16)
         blue = QColor(VTE.screen_ink())
@@ -139,6 +151,19 @@ def _show_layer_menu(view, pos) -> None:
 
 # ------------------------------------------------------------------ barra «Dibujo»
 
+def fit_width(b: QPushButton) -> int:
+    """Ancho para el texto entero en negrita (marcado) con la letra que pone el estilo, a cualquier escala de
+    Windows: relleno de 16 px por lado, borde y un margen."""
+    from PySide6.QtGui import QFont, QFontMetrics
+    b.ensurePolished()
+    f = QFont(b.font())
+    f.setWeight(QFont.Bold)
+    w = max(QFontMetrics(f).horizontalAdvance(b.text()), b.fontMetrics().horizontalAdvance(b.text()))
+    w += 2 * 16 + 2 + 10
+    b.setMinimumWidth(w)
+    return w
+
+
 def _ensure_group_button(view) -> QPushButton | None:
     btns = getattr(view, "vx_group_btn", None)
     if not btns:
@@ -156,11 +181,7 @@ def _ensure_group_button(view) -> QPushButton | None:
     b.setCheckable(True)
     b.setCursor(Qt.PointingHandCursor)
     b.setToolTip("Dibujo técnico exacto en mm")
-    f = b.font()
-    f.setPixelSize(13)
-    f.setBold(True)
-    from PySide6.QtGui import QFontMetrics
-    b.setMinimumWidth(QFontMetrics(f).horizontalAdvance(VD.TECH[1]) + 36)   # el texto entero, también marcado
+    fit_width(b)
     grp = ref.group()
     if grp is not None:
         grp.addButton(b)
@@ -195,6 +216,7 @@ def sync(view) -> None:
     if b is not None:
         b.setVisible(tech)
         if tech:
+            fit_width(b)
             view.vx_group_btn["tech"] = b
         else:
             view.vx_group_btn.pop("tech", None)
