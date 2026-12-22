@@ -64,8 +64,11 @@ def unread_count(doc: dict) -> int:
     return sum(u["n"] for s in SH.shares(doc) for u in unread(s))
 
 
-def mark_seen(s: dict, file_id: str | None = None) -> int:
-    """Da por visto lo de la compartición (o solo lo de un archivo). Devuelve cuántos comentarios marcó."""
+def mark_seen(s: dict, file_id: str | None = None, cfg_dir: str | None = None) -> int:
+    """Da por visto lo de la compartición (o solo lo de un archivo). Devuelve cuántos comentarios marcó.
+    Con `cfg_dir`, lo mismo en la bandeja común: leído en Flow = leído allí (un solo contador)."""
+    if cfg_dir:
+        _seen_in_inbox(cfg_dir, s["id"], file_id)
     seen = _seen(s)
     n = 0
     for fid, cs in s.get("comments", {}).items():
@@ -121,6 +124,21 @@ def _to_inbox(drive, doc: dict, s: dict, first: bool) -> int:
         finally:
             box.close()
     except Exception:  # noqa: BLE001 - la bandeja nunca tumba el aviso de Flow
+        return 0
+
+
+def _seen_in_inbox(cfg_dir: str, share_id: str, file_id: str | None) -> int:
+    """Las propuestas nuevas de esa compartición (o de ese archivo) pasan a leídas; nunca falla."""
+    try:
+        from collab import inbox as IB
+        box = IB.Inbox.for_cfg(cfg_dir)
+        try:
+            ids = [r["id"] for r in box.items(states=(IB.NEW,), origin="flow", link_id=share_id)
+                   if not file_id or r["file_id"] == file_id]
+            return box.mark_seen(ids) if ids else 0
+        finally:
+            box.close()
+    except Exception:  # noqa: BLE001 - la bandeja nunca tumba Flow
         return 0
 
 

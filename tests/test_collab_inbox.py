@@ -419,6 +419,10 @@ class FlowNotifyTest(Base):
         new = self.box.items(states=(IB.NEW,))
         self.assertEqual([(r["suggestion"], r["path"]) for r in new], [(IB.SELECT, self.photos[0])])
         self.assertFalse(RT.read(self.photos[0])["client"])            # solo propuesta
+        self.box.close()
+        NT.mark_seen(s, "g1", self.cfg)                                # leído en Flow = leído en la bandeja
+        self.box = IB.Inbox.for_cfg(self.cfg)
+        self.assertEqual(self.box.items(states=(IB.NEW,)), [])
 
 
 if __name__ == "__main__":

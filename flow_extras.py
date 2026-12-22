@@ -567,7 +567,7 @@ def mark_seen(v, share: dict | None, file_id: str | None) -> int:
     import flow_notify as FNO
     if not v.doc or not share or not file_id:
         return 0
-    n = FNO.mark_seen(share, file_id)
+    n = FNO.mark_seen(share, file_id, getattr(v, "cfg_dir", None))     # también en la bandeja común
     if n:
         v.autosave_timer.start()     # lo compartido no pasa por deshacer
     return n
