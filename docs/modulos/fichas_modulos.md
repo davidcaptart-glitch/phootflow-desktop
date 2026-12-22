@@ -13,7 +13,7 @@ Generado con `python tools/fichas_modulos.py` desde `assets/modulos/*.json`: se 
 | **Graphics** | Disponible | Diseña piezas con fotos y texto en minutos: invitaciones, carteles, posts y tarjetas, con plantillas. |
 | **Vector** | Disponible | Dibuja logos e ilustraciones que se ven nítidos a cualquier tamaño, de una pegatina a una valla. |
 | **Fashion** | Disponible | Pon tu diseño en una prenda y mírala en 3D antes de fabricarla: camisetas, sudaderas, polos y equipaciones. |
-| **Flow** | Disponible | Monta documentos de muchas páginas, álbumes, catálogos, revistas o presentaciones, y déjalos listos para imprenta. |
+| **Flow** | Disponible | Maqueta y prepara para imprenta lo que se fabrica: álbumes, catálogos y revistas, y también cartelería, lonas y rótulos a su medida real. |
 | **Forms** | Próximamente | Próximamente: piezas en 3D con medidas exactas, para fabricar o imprimir en 3D. |
 | **Sculpt** | Próximamente | Próximamente: convertir tus dibujos en figuras 3D y modelar formas libres. |
 | **Render** | Próximamente | Próximamente: imágenes realistas de objetos en 3D, con luz, materiales y escena. |
@@ -144,16 +144,16 @@ Generado con `python tools/fichas_modulos.py` desde `assets/modulos/*.json`: se 
 
 | | |
 |---|---|
-| En una frase | Monta documentos de muchas páginas, álbumes, catálogos, revistas o presentaciones, y déjalos listos para imprenta. |
-| Para qué sirve | Para maquetar como en InDesign: páginas maestras, dobles páginas, texto que pasa de un marco a otro, estilos, notas al pie, índice, tablas, combinar datos de un Excel, maquetar un álbum solo con las fotos, presentaciones a pantalla completa, revisión de imprenta y PDF con sangrado. También comparte galerías y revisiones por Drive para que el cliente comente. |
-| Cuándo usarlo | · El resultado tiene muchas páginas: álbum, fotolibro, catálogo, revista, dossier.<br>· Quieres presentar algo a pantalla completa (diapositivas, moodboard).<br>· El texto es largo y tiene que fluir entre páginas.<br>· Vas a imprenta y necesitas revisar sangrados, resolución y lomo.<br>· Quieres que el cliente vea las páginas y deje comentarios. |
-| Cuándo no (y cuál entonces) | · Es una sola pieza: un post, una invitación, un cartel. → **Graphics**<br>· Primero hay que editar las fotos de la sesión. → **Events**<br>· Es un logo o una ilustración. → **Vector** |
-| «Quiero…» | · Quiero maquetar el álbum de la boda.<br>· Quiero un catálogo de productos a partir de un Excel.<br>· Quiero preparar una presentación para el cliente.<br>· Quiero revisar el PDF antes de mandarlo a imprenta.<br>· Quiero que los novios vean el álbum y comenten las páginas.<br>· Quiero hacer una revista con artículos y notas al pie. |
+| En una frase | Maqueta y prepara para imprenta lo que se fabrica: álbumes, catálogos y revistas, y también cartelería, lonas y rótulos a su medida real. |
+| Para qué sirve | Para maquetar como en InDesign y dejarlo listo para fabricar: páginas maestras, dobles páginas, texto que pasa de un marco a otro, estilos, notas al pie, índice, tablas, combinar datos de un Excel y maquetar un álbum solo con las fotos. También cartelería y gran formato a su medida real (lonas, roll-ups, rótulos, vinilos de escaparate, photocalls), con las medidas de imprenta preparadas, revisión de imprenta y PDF con sangrado. Y presentaciones a pantalla completa y galerías y revisiones por Drive para que el cliente comente. |
+| Cuándo usarlo | · El resultado tiene muchas páginas: álbum, fotolibro, catálogo, revista, dossier.<br>· Hay que fabricarlo a su medida real: una lona, un roll-up, un rótulo, un vinilo de escaparate.<br>· La misma pieza en varias medidas para la imprenta.<br>· El texto es largo y tiene que fluir entre páginas.<br>· Vas a imprenta y necesitas revisar sangrados, resolución y lomo.<br>· Quieres presentar algo a pantalla completa o que el cliente vea las páginas y comente. |
+| Cuándo no (y cuál entonces) | · Es un diseño rápido y suelto con plantilla: un post, una invitación, un cartel para redes. → **Graphics**<br>· Primero hay que editar las fotos de la sesión. → **Events**<br>· Es un logo o una ilustración. → **Vector** |
+| «Quiero…» | · Quiero maquetar el álbum de la boda.<br>· Quiero un catálogo de productos a partir de un Excel.<br>· Quiero preparar una lona de 3×1 para la feria.<br>· Quiero rotular el escaparate de la tienda.<br>· Quiero revisar el PDF antes de mandarlo a imprenta.<br>· Quiero que los novios vean el álbum y comenten las páginas. |
 | Qué entra | · Fotos de Events, Studio y Edits; diseños de Graphics y dibujos de Vector (por referencia).<br>· Textos .txt, .md o .docx; tablas CSV o Excel; vídeo y fuentes. |
 | Qué sale | · PDF de imprenta (con TrimBox y BleedBox), PDF técnico, EPUB, imágenes.<br>· Galería o revisión en Google Drive con comentarios. |
 | Sigue con | · **Library**: Tener el documento junto al cliente o el proyecto. |
 | Si vienes de… | · **InDesign**: Maestras, marcos enlazados, estilos de párrafo y carácter, preflight y PDF de imprenta.<br>· **Programas de álbumes (Fundy, SmartAlbums)**: Maquetar con las fotos de la sesión y la revisión del cliente.<br>· **PowerPoint o Keynote**: Presentaciones a pantalla completa con vídeo. |
-| Palabras | album, albumes, fotolibro, libro, revista, catalogo, catalogos, maquetar, maquetacion, indesign, paginas, varias paginas, muchas paginas, presentacion, diapositivas, powerpoint, keynote, moodboard, dossier, portfolio, porfolio, memoria anual, periodico, boletin, diagrama, organigrama, esquema, ebook, epub, indice, notas al pie, combinar datos, excel, csv, galeria, que comente, comentarios, revision del cliente, imprenta, preflight, sangrado, lomo, linea temporal, fundy, smartalbums |
+| Palabras | album, albumes, fotolibro, libro, revista, catalogo, catalogos, maquetar, maquetacion, indesign, paginas, varias paginas, muchas paginas, presentacion, diapositivas, powerpoint, keynote, moodboard, dossier, portfolio, porfolio, memoria anual, periodico, boletin, diagrama, organigrama, esquema, ebook, epub, indice, notas al pie, combinar datos, excel, csv, galeria, que comente, comentarios, revision del cliente, imprenta, preflight, sangrado, lomo, linea temporal, fundy, smartalbums, lona, lonas, roll up, rollup, roll-up, rotulo, rotulos, rotular, rotulacion, rotulaciones, carteleria, gran formato, vinilo, vinilos, escaparate, photocall, photo call, banderola, senaletica, pancarta, valla publicitaria, medida real, varias medidas, metros, para imprenta, preparar para imprenta |
 | De dónde sale | CLAUDE.md · flow*.py, production.py, flow_share.py |
 
 ## Forms
@@ -216,13 +216,21 @@ Si una petición encaja casi igual en los dos, se hace **una sola pregunta** con
 | **Studio / Edits** | Studio revela la foto entera, sin capas: luz, color, encuadre y estilo. Edits la transforma por capas de píxeles: montajes, pintar encima, quitar cosas y retocar la piel. Lo normal es Studio primero y Edits después. | ¿Quieres ajustar la luz y el color, o transformar la foto por capas? | Luz y color → Studio · Capas: retocar o montar → Edits |
 | **Graphics / Vector** | Graphics es para piezas con fotos y texto que se usan ya (post, cartel, invitación), con plantillas. Vector es para dibujar lo que tiene que verse nítido a cualquier tamaño (logo, icono, ilustración, corte). | ¿Es una pieza con fotos y texto, o un logo o dibujo? | Fotos y texto → Graphics · Logo o dibujo → Vector |
 | **Edits / Vector** | Edits trabaja sobre una foto o imagen de píxeles: si se amplía mucho, pierde nitidez. Vector dibuja con trazos y formas, sin píxeles: un logo o una ilustración se amplían a cualquier tamaño. Un dibujo de Vector colocado en Edits se sigue editando en Vector, pero la imagen final son píxeles. | ¿Es sobre una foto o imagen, o un dibujo que se tiene que ampliar? | Sobre una foto o imagen → Edits · Un dibujo que se amplía → Vector |
-| **Graphics / Flow** | Graphics es para una o pocas páginas sueltas. Flow es para documentos de muchas páginas que van juntas (álbum, catálogo, revista, presentación) y para la revisión de imprenta. | ¿Es una pieza suelta o un documento de muchas páginas? | Pieza suelta → Graphics · Muchas páginas → Flow |
+| **Graphics / Flow** | Graphics es para diseñar rápido una pieza suelta con plantilla, o para redes. Flow es para fabricarla: muchas páginas que van juntas, gran formato a su medida real (lona, roll-up, rótulo) o la misma pieza en varias medidas, con la revisión de imprenta. | ¿Es un diseño rápido o algo que hay que preparar para la imprenta? | Un diseño rápido → Graphics · Prepararlo para imprenta → Flow |
 | **Events / Studio** | Events edita una sesión entera de golpe y con el mismo estilo. Studio trabaja una o pocas fotos a mano. Lo normal es Events para todas y Studio para las que lo merecen. | ¿Son muchas fotos de una sesión o unas pocas? | Muchas de una sesión → Events · Unas pocas → Studio |
 | **Graphics / Edits** | Edits retoca la foto (piel, objetos, fondo). Graphics pone la foto en un diseño con texto y plantilla. | ¿Quieres retocar la foto o hacer un diseño con ella? | Retocar la foto → Edits · Hacer un diseño → Graphics |
 | **Fashion / Graphics** | Graphics hace el diseño del estampado o el anuncio. Fashion lo pone en la prenda y la prepara para fabricar. | ¿Quieres diseñar el estampado o verlo ya en la prenda? | Diseñar el estampado → Graphics · Verlo en la prenda → Fashion |
 | **Forms / Sculpt** | Cuando existan: Forms para piezas con medidas exactas (fabricar, imprimir en 3D). Sculpt para formas libres (figuras, personajes). | ¿Es una pieza con medidas exactas o una forma libre? | Medidas exactas → Forms · Forma libre → Sculpt |
 
 Sin ninguna pista: «¿Con qué vas a trabajar?» Muchas fotos de una sesión → Events · Una o pocas fotos → Studio · Un diseño (post, cartel, invitación) → Graphics · Un logo o un dibujo → Vector · Un documento de muchas páginas → Flow · Una prenda → Fashion
+
+## Lo que va a un espacio
+
+Si la licencia no abre el espacio, se dice y se ofrece el módulo de al lado.
+
+| Petición | Espacio | Por qué | Si no se abre |
+|---|---|---|---|
+| rotular la furgoneta, rotular una furgoneta, rotular el coche, rotular un coche… | SIGNAGE STUDIO | Rotular vehículos: plantilla del vehículo por caras, diseño a medida real y producción. | Flow: Flow prepara para imprenta lo que se fabrica a su medida real. |
 
 ## Lo que PhootFlow no hace
 

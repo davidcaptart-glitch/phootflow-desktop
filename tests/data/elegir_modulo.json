@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "about": "Peticiones reales en español y la respuesta esperada de module_cards.route. expect: «<módulo>», «plan:a>b», «ask:a-b» (pareja, en orden alfabético), «ask:*» (pregunta general), «out», «soon:<módulo>» o «locked:<módulo>». also = otras respuestas que también valen. ctx = contexto; envs = entornos de la licencia (sin envs, todos). new = 1, 2, 3 o 4: tandas escritas después de afinar las reglas: miden el acierto sin haber ajustado nada para ellas.",
+  "about": "Peticiones reales en español y la respuesta esperada de module_cards.route. expect: «<módulo>», «plan:a>b», «ask:a-b» (pareja, en orden alfabético), «ask:*» (pregunta general), «out», «soon:<módulo>» o «locked:<módulo>». also = otras respuestas que también valen. ctx = contexto; envs = entornos de la licencia (sin envs, todos). new = 1 a 5: tandas escritas después de afinar las reglas: miden el acierto sin haber ajustado nada para ellas.",
   "items": [
     {"q": "invitaciones de comunión", "cat": "corta", "expect": "graphics"},
     {"q": "un logo", "cat": "corta", "expect": "vector"},
@@ -229,7 +229,7 @@
     {"q": "abrir Fashion", "cat": "nombre", "expect": "fashion", "new": 2},
     {"q": "igual que lo hago en capture one", "cat": "vienes-de", "expect": "studio", "new": 2},
     {"q": "como photo mechanic para descartar", "cat": "vienes-de", "expect": "events", "new": 2},
-    {"q": "un póster de 70x100 para imprimir", "cat": "normal", "expect": "graphics", "new": 2},
+    {"q": "un póster de 70x100 para imprimir", "cat": "normal", "expect": "graphics", "new": 2, "also": ["ask:flow-graphics", "flow"], "note": "D. David: un cartel a medida real también puede ser de Flow"},
     {"q": "quiero hacer un montaje con la foto de mi abuelo y la de mi hija", "cat": "edits-vector", "expect": "edits", "new": 3},
     {"q": "trabajar la foto por capas", "cat": "edits-vector", "expect": "edits", "new": 3},
     {"q": "pintar unas estrellas sobre la foto", "cat": "edits-vector", "expect": "edits", "new": 3},
@@ -255,6 +255,19 @@
     {"q": "la foto está muy amarilla, quiero que el blanco sea blanco", "cat": "edits-vector", "expect": "studio", "new": 4},
     {"q": "ponerle unas alas de ángel a mi hija en la foto", "cat": "edits-vector", "expect": "edits", "new": 4},
     {"q": "pasar mi firma escaneada a algo limpio que se pueda ampliar", "cat": "edits-vector", "expect": "vector", "new": 4},
-    {"q": "hacer un retrato pintado a mano sobre la foto", "cat": "edits-vector", "expect": "edits", "new": 4}
+    {"q": "hacer un retrato pintado a mano sobre la foto", "cat": "edits-vector", "expect": "edits", "new": 4},
+    {"q": "un cartel para el concierto del sábado", "cat": "flow-carteleria", "expect": "graphics", "new": 5, "also": ["ask:flow-graphics"]},
+    {"q": "una lona de 3×1 para la fachada", "cat": "flow-carteleria", "expect": "flow", "new": 5},
+    {"q": "un roll-up para el stand", "cat": "flow-carteleria", "expect": "flow", "new": 5},
+    {"q": "rotular el escaparate de la panadería", "cat": "flow-carteleria", "expect": "flow", "new": 5},
+    {"q": "rotular la furgoneta del taller", "cat": "flow-carteleria", "expect": "workspace:signage", "new": 5},
+    {"q": "vinilos para la cristalera de la oficina", "cat": "flow-carteleria", "expect": "flow", "new": 5},
+    {"q": "un post para anunciar las rebajas", "cat": "flow-carteleria", "expect": "graphics", "new": 5},
+    {"q": "el mismo cartel en A3, A2 y en lona grande", "cat": "flow-carteleria", "expect": "flow", "new": 5},
+    {"q": "una pancarta de 5 metros para la meta de la carrera", "cat": "flow-carteleria", "expect": "flow", "new": 5},
+    {"q": "un photocall para la boda", "cat": "flow-carteleria", "expect": "flow", "new": 5},
+    {"q": "diseñar rápido una invitación de cumpleaños", "cat": "flow-carteleria", "expect": "graphics", "new": 5},
+    {"q": "el rótulo luminoso de la fachada del bar", "cat": "flow-carteleria", "expect": "flow", "new": 5},
+    {"q": "poner el logo en los coches de la empresa", "cat": "flow-carteleria", "expect": "workspace:signage", "new": 5, "also": ["ask:*"]}
   ]
 }

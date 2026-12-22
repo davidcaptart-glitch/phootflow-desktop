@@ -28,7 +28,7 @@ from dataclasses import dataclass, field
 HERE = os.path.dirname(os.path.abspath(__file__))
 DIR = os.path.join(HERE, "assets", "modulos")
 SCHEMA = 1
-KINDS = ("module", "plan", "ask", "soon", "locked", "out", "none")
+KINDS = ("module", "plan", "ask", "soon", "locked", "out", "none", "workspace")
 
 T_MIN = 2.0          # menos que esto (sin contexto) = no sé lo bastante
 CLOSE = 0.75         # el segundo a ≥ 75 % del primero = duda
@@ -40,7 +40,8 @@ MAX_STEPS = 5
 # ------------------------------------------------------------------ fichas
 def fold(text: str) -> str:
     """Minúsculas, sin tildes ni signos: «¿Dónde está?» → «donde esta»."""
-    t = unicodedata.normalize("NFKD", str(text or "")).encode("ascii", "ignore").decode().lower()
+    t = re.sub(r"(\d)\s*[×x*]\s*(\d)", r"\1x\2", str(text or ""))       # «3 × 1» = «3x1» (una medida)
+    t = unicodedata.normalize("NFKD", t).encode("ascii", "ignore").decode().lower()
     return re.sub(r"[^a-z0-9]+", " ", t).strip()
 
 
@@ -285,6 +286,10 @@ def _score(toks: list[str], tasks_only: bool = False) -> tuple[dict, dict]:
         elif k <= 5:
             scores["studio"] = scores.get("studio", 0) + 1
             hits.setdefault("studio", []).append(f"{k} fotos")
+    # «una lona de 3x1», «85x200 cm» = algo a su medida real: se fabrica
+    for d in re.findall(r"\b\d+(?:[.,]\d+)?x\d+(?:[.,]\d+)?\b", text)[:1]:
+        scores["flow"] = scores.get("flow", 0) + 2
+        hits.setdefault("flow", []).append(d)
     return scores, hits
 
 
@@ -324,6 +329,29 @@ def _out(toks: list[str]) -> tuple[dict | None, float]:
     return best, bs
 
 
+def _ws(toks: list[str]) -> tuple[dict | None, float]:
+    """El espacio de trabajo que encaja mejor (`elegir.json["workspaces"]`): cosas que no son de un módulo
+    sino de un espacio especializado («rotular la furgoneta» → SIGNAGE STUDIO)."""
+    best, bs = None, 0.0
+    for w in _load()[1].get("workspaces", []):
+        sc = sum(float(x) for ph, x in w["words"] if _find(fold(ph).split(), toks) >= 0)
+        if sc > bs:
+            best, bs = w, sc
+    return best, bs
+
+
+def ws_access(target: str, ent=None) -> tuple[str, str]:
+    """(«ok» | «lock», motivo) de un espacio («ws:signage») con esta licencia; sin derechos (None), abierto."""
+    if ent is None:
+        return "ok", ""
+    try:
+        import workspaces.gate as WG
+        acc = WG.target_access(target, ent)
+    except Exception:
+        return "lock", "Ese espacio no se puede abrir ahora."
+    return ("ok", "") if acc.ok else ("lock", acc.message or "Ese espacio no está en tu licencia.")
+
+
 def _why(module: str, hits: dict) -> str:
     c = card(module) or {}
     h = hits.get(module, [])
@@ -361,6 +389,15 @@ def _rules(text: str, ctx: dict) -> Route:
     if out is not None and out_s >= 3 and out_s >= best_s and not names:
         r = Route("out", reason=out["message"], message=out["message"], confidence=0.8, scores=scores)
         inst = out.get("instead")
+        if inst:
+            r.alternatives = [Step(inst["module"], inst["why"])]
+        return r
+
+    ws, ws_s = _ws(toks)
+    if ws is not None and ws_s >= 3 and ws_s >= best_s and not names:
+        r = Route("workspace", ws["target"], [Step(ws["target"], ws["why"])], 0.8, ws["why"], scores=scores)
+        r.message = ws["name"]
+        inst = ws.get("instead")
         if inst:
             r.alternatives = [Step(inst["module"], inst["why"])]
         return r
@@ -470,6 +507,15 @@ def _finish(r: Route, ent) -> Route:
     """Pone a cada módulo su estado con esta licencia y, si lo elegido no se puede abrir, lo dice y da alternativa.
     No cambia nada más: el motivo y la confianza son los de la elección."""
     cs = cards()
+    if r.kind == "workspace":                # un espacio: abre si la licencia lo da; si no, lo dice y da otra
+        st, msg = ws_access(r.module, ent)
+        r.steps[0].state, r.steps[0].message = st, msg
+        for a in r.alternatives:
+            a.state, a.message = access(a.module, ent)
+        r.alternatives = [a for a in r.alternatives if a.state == "ok"]
+        if st != "ok":
+            r.message = msg
+        return r
     for s in r.steps + r.alternatives:
         s.state, s.message = access(s.module, ent)
     for o in r.options:
@@ -614,5 +660,7 @@ def describe(r: Route) -> str:
         return " → ".join(cs[s.module]["name"] for s in r.steps) + f" · {r.reason}"
     if r.kind in ("out", "none"):
         return r.message or r.reason
+    if r.kind == "workspace":
+        return f"{r.module} · {r.message or r.reason}"
     name = cs[r.module]["name"] if r.module in cs else r.module
     return f"{name} · {r.message or r.reason}"

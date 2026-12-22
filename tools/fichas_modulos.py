@@ -68,7 +68,14 @@ def render() -> str:
     g = rules["generic_question"]
     o += ["", f"Sin ninguna pista: «{g['question']}» " +
           " · ".join(f"{v} → {cs[k]['name']}" for k, v in g["options"].items()), "",
-          "## Lo que PhootFlow no hace", "", "| Petición | Se dice | Y se ofrece |", "|---|---|---|"]
+          "## Lo que va a un espacio", "",
+          "Si la licencia no abre el espacio, se dice y se ofrece el módulo de al lado.", "",
+          "| Petición | Espacio | Por qué | Si no se abre |", "|---|---|---|---|"]
+    for w in rules.get("workspaces", []):
+        inst = w.get("instead")
+        o.append(f"| {_cell(', '.join(p for p, _ in w['words'][:4]))}… | {w['name']} | {_cell(w['why'])} | "
+                 f"{_cell(cs[inst['module']]['name'] + ': ' + inst['why']) if inst else '—'} |")
+    o += ["", "## Lo que PhootFlow no hace", "", "| Petición | Se dice | Y se ofrece |", "|---|---|---|"]
     for x in rules["out_of_scope"]:
         inst = x.get("instead")
         o.append(f"| {_cell(', '.join(p for p, _ in x['words'][:4]))}… | {_cell(x['message'])} | "

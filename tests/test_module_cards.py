@@ -91,7 +91,7 @@ class Route(unittest.TestCase):
             if got.kind in ("module",):
                 self.assertEqual(M.card(got.module)["state"], "available", it["q"])
             for s in got.steps:
-                if M.card(s.module)["state"] == "soon":
+                if (M.card(s.module) or {}).get("state") == "soon":
                     self.assertEqual(s.state, "soon", it["q"])
 
     def test_locked_gives_alternative(self):
@@ -165,6 +165,26 @@ class Comparison(unittest.TestCase):
             self.assertEqual(M.route(q).module, "edits", q)
         for q in ("un logo para la tienda", "un dibujo que se amplíe sin perder nitidez"):
             self.assertEqual(M.route(q).module, "vector", q)
+
+
+class Carteleria(unittest.TestCase):
+    def test_flow_makes_and_graphics_designs(self):
+        self.assertEqual(M.route("un cartel para el concierto").module, "graphics")
+        for q in ("una lona de 3×1", "un roll-up para la feria", "rotular el escaparate"):
+            self.assertEqual(M.route(q).module, "flow", q)
+        self.assertIn("cartelería", M.card("flow")["tagline"])
+        self.assertIn("imprenta", M.confusion("graphics", "flow")["question"])
+
+    def test_van_goes_to_signage_or_says_why(self):
+        r = M.route("rotular la furgoneta")
+        self.assertEqual((r.kind, r.module), ("workspace", "ws:signage"))
+        self.assertEqual(r.steps[0].state, "ok")              # sin derechos: abierto
+        none = E.Entitlements({D.env_grant("flow"): None})
+        r = M.route("rotular la furgoneta", ent=none)
+        self.assertEqual(r.steps[0].state, "lock")
+        self.assertTrue(r.message)
+        self.assertEqual([a.module for a in r.alternatives], ["flow"])
+        self.assertTrue(M.describe(r).startswith("ws:signage"))
 
 if __name__ == "__main__":
     unittest.main()

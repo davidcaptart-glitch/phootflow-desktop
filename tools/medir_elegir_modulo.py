@@ -44,6 +44,8 @@ def code(r) -> str:
         return "ask:" + ("-".join(mods) if len(mods) == 2 else "*")
     if r.kind in ("soon", "locked"):
         return f"{r.kind}:{r.module}"
+    if r.kind == "workspace":                  # «workspace:signage» (abra o no con la licencia)
+        return "workspace:" + r.module.removeprefix("ws:")
     return r.kind
 
 
@@ -71,7 +73,7 @@ def measure(model=None, data=None, new=None) -> dict:
 def main() -> None:
     res = measure()
     print(f"Acierto sin IA: {res['hit']}/{res['total']} = {res['rate']:.1%}")
-    for flag, name in ((0, "usadas para afinar"), (1, "1.ª tanda nueva"), (2, "2.ª tanda nueva, a ciegas"), (3, "3.ª tanda, Edits / Vector / Studio (57 % a ciegas, luego afinada)"), (4, "4.ª tanda, Edits / Vector / Studio, a ciegas")):
+    for flag, name in ((0, "usadas para afinar"), (1, "1.ª tanda nueva"), (2, "2.ª tanda nueva, a ciegas"), (3, "3.ª tanda, Edits / Vector / Studio (57 % a ciegas, luego afinada)"), (4, "4.ª tanda, Edits / Vector / Studio, a ciegas"), (5, "5.ª tanda, Flow cartelería y SIGNAGE, a ciegas")):
         r = measure(new=flag)
         print(f"  {name}: {r['hit']}/{r['total']} = {r['rate']:.1%}")
     for k, (a, b) in res["by_cat"].items():
