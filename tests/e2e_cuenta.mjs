@@ -163,6 +163,14 @@ async function main() {
       out.texto = await texto();
       break;
     }
+    case "liberar": {                                              // contrato de licencias-web §6.2
+      await ir(args.web + "/dispositivos");
+      await verTexto(args.equipo);
+      await pulsar("Liberar", args.equipo);
+      await verTexto("Equipo liberado. Te quedan 2 liberaciones hasta el");
+      out.texto = await texto();
+      break;
+    }
     case "cerrar_ahi": {
       await ir(args.web + "/dispositivos");
       await verTexto(args.equipo);

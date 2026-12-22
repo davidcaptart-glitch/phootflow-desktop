@@ -168,6 +168,12 @@ class Recorrido(unittest.TestCase):
         # 4. Cerrar su sesión desde la web → el programa lo nota
         t = self.paso("cerrar_ahi", equipo=equipo)["texto"]
         self.assertIn("Equipo sin cuenta", t)                     # cerrar la sesión no libera el equipo
+        uid = self.fake.by_email[self.correo]
+        self.fake.equipos[uid].append({"equipo_id": "eq-viejo", "licencia": "PF-••••-7Q2K", "producto": "PHOOTFLOW COMPLETE",
+                                       "dispositivo_id": None, "nombre": "Portátil viejo", "version": "0.3"})
+        t = self.paso("liberar", equipo="Portátil viejo")["texto"]   # liberar, aparte (docs/licencias_web.md §6.2)
+        self.assertNotIn("Portátil viejo", t)
+        self.assertIn(equipo, t)
         box.check()
         fin = time.monotonic() + 20
         while acc.status() != CP.REVOKED and time.monotonic() < fin:

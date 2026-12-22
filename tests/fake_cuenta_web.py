@@ -12,6 +12,7 @@ Solo 127.0.0.1. Arrancar a mano para probar la web:
 from __future__ import annotations
 
 import argparse
+import datetime
 import json
 import secrets
 import time
@@ -49,7 +50,7 @@ class FakeCuenta(FakeAuth):
         ana["perfil"].update(nombre="Ana", apellidos="García López", nombre_publico="Ana",
                              publico=["nombre_publico"])
         self.equipos[ana["id"]] = [
-            {"id": "eq-sin-cuenta", "licencia": "PF-••••-7Q2K", "producto": "PHOOTFLOW COMPLETE",
+            {"equipo_id": "eq-sin-cuenta", "licencia": "PF-••••-7Q2K", "producto": "PHOOTFLOW COMPLETE",
              "dispositivo_id": None, "nombre": "PC del estudio (antiguo)", "version": "0.3.2",
              "ultimo_uso": "2026-10-02T18:20:00Z"}]
 
@@ -230,7 +231,7 @@ class FakeCuenta(FakeAuth):
                     self._event(uid, "dispositivo_vinculado", nombre=d.get("nombre", ""))
                     if d.get("app") == "phootflow-desktop":   # la 005 de licencias-web lo enlazaría con su equipo
                         self.equipos.setdefault(uid, []).insert(0, {
-                            "id": "eq-" + d["dispositivo_id"][:8], "licencia": "PF-••••-7Q2K",
+                            "equipo_id": "eq-" + d["dispositivo_id"][:8], "licencia": "PF-••••-7Q2K",
                             "producto": "PHOOTFLOW COMPLETE", "dispositivo_id": d["dispositivo_id"],
                             "nombre": d.get("nombre", ""), "version": d.get("version", ""), "ultimo_uso": _now()})
             return st, body
@@ -268,9 +269,9 @@ class FakeCuenta(FakeAuth):
                         d["nombre"] = str(form.get("nombre", ""))[:80].strip()
                         return 200, {"dispositivo": d}
                     self.families[f] = False
-                    for eq in self.equipos.get(uid, []):     # on delete set null: no libera el equipo
+                    for eq in self.equipos.get(uid, []):     # revocado: dispositivo_id a null, el equipo sigue (§6.2)
                         if eq["dispositivo_id"] == d["dispositivo_id"]:
-                            eq["sin_sesion"] = True
+                            eq["dispositivo_id"] = None
                     self._event(uid, "dispositivo_revocado", nombre=d.get("nombre", ""))
                     return 204, b""
             return 404, {"error": "no_existe"}
@@ -312,16 +313,20 @@ class FakeCuenta(FakeAuth):
             if clave.endswith("XXXX"):                       # simulada: de otra cuenta
                 return 409, {"error": "de_otra_cuenta"}
             return 200, {"licencia": clave[:3] + "••••-" + clave[-4:]}
-        if a == "liberar":
+        if a == "liberar":                     # contrato de licencias-web: docs/licencias_web.md §6.2
             eqs = self.equipos.get(uid, [])
             for e in eqs:
-                if e["id"] == form.get("equipo_id"):
+                if e["equipo_id"] == form.get("equipo_id"):
+                    if e.get("organizacion") and not e.get("administrador"):
+                        return 403, {"error": "solo_administrador"}
+                    proxima = (datetime.datetime.now(datetime.timezone.utc)
+                               + datetime.timedelta(days=30)).isoformat().replace("+00:00", "Z")
                     if self.liberados >= 3:
-                        return 429, {"error": "demasiadas", "detalle": "3 cada 30 días"}
+                        return 429, {"error": "limite", "proxima": proxima}
                     eqs.remove(e)
                     self.liberados += 1
-                    return 200, {"liberados_30_dias": self.liberados}
-            return 404, {"error": "no_existe"}
+                    return 200, {"ok": True, "quedan": 3 - self.liberados, "proxima": proxima}
+            return 404, {"error": "no_existe"}          # nunca los de otra persona
         return 400, {"error": "peticion"}
 
 
