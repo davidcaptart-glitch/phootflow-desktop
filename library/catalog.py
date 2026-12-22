@@ -233,9 +233,10 @@ class Catalog:
         d["root_type"] = self.schema.root(d["type"])
         return d
 
-    def _search_text(self, name: str, path: str, description: str, tags: list, tid: str) -> str:
+    def _search_text(self, name: str, path: str, description: str, tags: list, tid: str, meta=None) -> str:
+        from library import content as CT        # lo que sale en la foto, cámara y objetivo (`library.content`)
         return norm(" ".join([name, path, description, " ".join(tags), self.schema.asset_label(tid),
-                              self.schema.asset_label(self.schema.root(tid))]))
+                              self.schema.asset_label(self.schema.root(tid)), *CT.search_words(meta)]))
 
     def add_asset(self, path: str, type: str | None = None, module: str = "file", workspace: str = "",
                   name: str = "", meta: dict | None = None, provider: tuple[str, str] = LOCAL, owner: str = "",
@@ -282,7 +283,7 @@ class Catalog:
                               file_ref=case when ?<>'' then ? else file_ref end, search=? where id=?""",
                            (type, nm, path, norm_path(path) if provider == LOCAL else "", mtime, size, _j(m), _j(tg),
                             module, workspace, _j(orig), file_ref, file_ref,
-                            self._search_text(nm, path, o["description"], tg, type), aid))
+                            self._search_text(nm, path, o["description"], tg, type, m), aid))
                 if type != o["type"]:
                     self._trail(db, aid, "type", o["type"], type, source, None, by)
             else:
@@ -298,7 +299,7 @@ class Catalog:
                             provider[1], module, workspace, created, mtime or now, mtime, size, owner, org,
                             status if status in STATUSES else "active", _j(m),
                             _j(dict({"visibility": "private"}, **(perms or {}))), _j(orig), _j(tg), file_ref, now,
-                            self._search_text(nm, path, "", tg, type)))
+                            self._search_text(nm, path, "", tg, type, m)))
                 self._trail(db, aid, "type", None, type, source, None, by)
         return self.asset(aid) if fetch else None
 
@@ -410,7 +411,8 @@ class Catalog:
 
     def update_asset(self, aid: str, by: str = "", source: str = "manual", **fields) -> dict:
         """name, description, owner, org, status, perms (se combina), meta (se combina; None borra una clave),
-        tags (lista), add_tag, remove_tag."""
+        tags (lista), add_tag, remove_tag. `touch=False` no cambia la fecha de modificación (lo que lee LIBRARY
+        por su cuenta, como el EXIF y las etiquetas de `library.content`)."""
         aid = aid_of(aid)
         a = self.asset(aid)
         if not a:
@@ -445,8 +447,10 @@ class Catalog:
             tags.remove(fields["remove_tag"])
         sets["tags"] = _j(tags)
         sets["search"] = self._search_text(sets.get("name", a["name"]), a["path"],
-                                           sets.get("description", a["description"]), tags, a["type"])
-        sets["modified"] = time.time()
+                                           sets.get("description", a["description"]), tags, a["type"],
+                                           _l(sets["meta"], {}) if "meta" in sets else a["meta"])
+        if fields.get("touch", True):
+            sets["modified"] = time.time()
         with self._tx() as db:
             db.execute(f"update asset set {', '.join(k + '=?' for k in sets)} where id=?", (*sets.values(), aid))
             for k in ("status", "perms", "owner", "org"):

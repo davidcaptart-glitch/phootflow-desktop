@@ -1653,6 +1653,13 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   Puesta al día en un hilo (`library_ui.RefreshThread`): la pantalla abre su catálogo con `defer_adapters` (sin
   leer los módulos) y lo pone al día al crearse, con «Volver a leer» y al volver a la pantalla tras `REFRESH_EVERY`
   s; `Catalog.refresh` lee y luego sustituye, así que mientras lee responde con lo de antes (`sync_refresh` en pruebas).
+  Buscar por contenido (`library/content.py`, sin Qt, §8.11): tras ponerse al día, `library_ui.ContentThread` lee en un
+  hilo el EXIF (`engine.read_meta`: cámara, objetivo, fecha, tamaño, exposición) y lo que sale en fotos e imágenes con
+  CLIP local (el modelo de `scene_ai`, solo si ya está descargado: nunca descarga; 38 etiquetas `LABELS` con
+  sinónimos contra `assets/library/contenido_embeddings.*`, de `tools/crear_embeddings_contenido.py`) → `meta`
+  (`content`, `content_scores`, `content_sig` = tamaño y fecha del archivo + versión + con o sin IA); `search_words`
+  entra en el texto de búsqueda (`Catalog._search_text(…, meta)`), `update_asset(touch=False)` no cambia la fecha.
+  Nada sale del equipo. Pruebas en `tests/test_library_content.py`.
 - `entity_hub/` — **ENTITY HUB** (sin Qt; `docs/entity_hub_arquitectura.md`): gestión creativa de una entidad sobre
   LIBRARY, sin entidades ni activos propios. Solo guarda su configuración por entidad
   (`entity_hub\entidades\<huella>.json`: plantilla, áreas, miembros, portal, revisiones, registro). Áreas = consultas

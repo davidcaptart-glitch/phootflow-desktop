@@ -155,6 +155,29 @@ class RefreshThread(QThread):
         self.done.emit(errors)
 
 
+class ContentThread(QThread):
+    """EXIF y etiquetas de la IA local de lo que falta (`library.content.run`), sin parar la ventana. Sin el modelo
+    de CLIP descargado, solo el EXIF; nunca descarga nada."""
+    done = Signal(int)
+
+    def __init__(self, cat: C.Catalog, cfg_dir: str):
+        super().__init__()
+        self.cat, self.cfg = cat, cfg_dir
+        self._stop = False
+
+    def stop(self) -> None:
+        self._stop = True
+
+    def run(self) -> None:
+        from library import content as CT
+        n = 0
+        try:
+            n = CT.run(self.cat, CT.Tagger.for_cfg(self.cfg), cancelled=lambda: self._stop)
+        except Exception:                            # noqa: BLE001  (catálogo cerrado: no pasa nada)
+            pass
+        self.done.emit(n)
+
+
 # ====================================================================== miniaturas
 class ThumbLoader(QThread):
     """Miniaturas de las imágenes en un hilo (solo lee el archivo, nunca el catálogo)."""
@@ -1963,6 +1986,7 @@ class LibraryScreen(QWidget):
         self._closed = False
         self.sync_refresh = False                    # las pruebas leen sin hilo
         self._refresher: RefreshThread | None = None
+        self._content: ContentThread | None = None   # EXIF y etiquetas de la IA, tras ponerse al día
         self._refresh_again = False
         self._refreshed_at = 0.0
         self.thumbs: dict[str, QPixmap] = {}
@@ -2074,6 +2098,9 @@ class LibraryScreen(QWidget):
         self._closed = True
         self._debounce.stop()
         self.loader.stop()
+        if self._content is not None:
+            self._content.stop()
+            self._content.wait(15000)
         if self._refresher is not None:
             self._refresher.wait(15000)              # no se cierra el catálogo a medio escribir
         self.cat.close()
@@ -2441,6 +2468,22 @@ class LibraryScreen(QWidget):
         if self._refresh_again:
             self._refresh_again = False
             QTimer.singleShot(0, self.reload_workspaces)
+        else:
+            self.index_content()
+
+    def index_content(self) -> None:
+        """Lee en un hilo el EXIF y lo que sale en las fotos que faltan (`library.content`), para buscar por ello."""
+        if self._closed or self.sync_refresh or (self._content is not None and self._content.isRunning()):
+            return
+        self._content = ContentThread(self.cat, self.cfg)
+        self._content.done.connect(self._content_done)
+        self._content.start()
+
+    def _content_done(self, n: int) -> None:
+        if self._closed or not n:
+            return
+        if self.page == "explore":
+            self.refresh_results()
 
     def showEvent(self, e) -> None:
         super().showEvent(e)

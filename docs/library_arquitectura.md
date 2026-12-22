@@ -207,3 +207,16 @@ demás se proponen como de X; la escena que vio la IA de Events (`meta["scene"]`
 Nunca entidades sensibles, nunca la sesión (eso ya es la carpeta), nada se confirma solo, lo rechazado no vuelve y
 sin confirmaciones no propone nada. `proposals` = solo mirar; `suggest` = crearlas. En la pantalla: «Proponer por
 carpeta y fecha» en Por decidir; en Ctrl+K, `library.suggest`.
+
+### 8.11 Buscar por contenido: EXIF y etiquetas de la IA local (`library/content.py`)
+
+Tras cada puesta al día, `library_ui.ContentThread` recorre en un hilo las fotos e imágenes locales que faltan
+(`pending`: la firma `content_sig` = tamaño y fecha del archivo de ahora + `VERSION` + con o sin IA) y guarda en `meta`
+cámara, objetivo, fecha y hora de captura, ancho, alto, orientación y `exif` (iso, diafragma, velocidad, focal), y con
+CLIP las etiquetas `content` (hasta `MAX_LABELS`, cada una con ≥ `MIN_P`) y sus probabilidades. El modelo de imagen es
+el de `scene_ai` y solo se usa si ya está descargado (Events lo descarga al pedir la IA de escena): LIBRARY nunca
+descarga nada y sin él lee solo el EXIF (cuando aparezca el modelo, la firma cambia y se completan). Los textos de las
+38 etiquetas están calculados de antemano (`tools/crear_embeddings_contenido.py`). Nombre, sinónimos, cámara y
+objetivo entran en el texto de búsqueda, así que «puesta de sol», «piscina» o «ILCE-6700» encuentran las fotos sin más;
+`find_by_content` busca por la clave. Leer no cuenta como modificar (`update_asset(touch=False)`), no toca el archivo
+y nada sale del equipo.

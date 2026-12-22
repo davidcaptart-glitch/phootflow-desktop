@@ -1,0 +1,218 @@
+{
+ "model": "Xenova/clip-vit-base-patch32 (openai/clip-vit-base-patch32)",
+ "logit_scale": 100.0,
+ "keys": [
+  "retrato",
+  "grupo",
+  "ninos",
+  "bebe",
+  "boda",
+  "pareja",
+  "fiesta",
+  "concierto",
+  "discoteca",
+  "deporte",
+  "religion",
+  "perro",
+  "gato",
+  "caballo",
+  "coche",
+  "moto",
+  "bicicleta",
+  "comida",
+  "bebida",
+  "tarta",
+  "flores",
+  "playa",
+  "montana",
+  "bosque",
+  "campo",
+  "ciudad",
+  "edificio",
+  "interior",
+  "noche",
+  "atardecer",
+  "nieve",
+  "agua",
+  "producto",
+  "moda",
+  "texto",
+  "logo",
+  "ilustracion",
+  "pantalla"
+ ],
+ "prompts": {
+  "retrato": [
+   "a portrait photo of one person",
+   "a close-up portrait of a person's face",
+   "a headshot"
+  ],
+  "grupo": [
+   "a group photo of many people",
+   "a group of friends posing together",
+   "a crowd of people"
+  ],
+  "ninos": [
+   "a photo of children playing",
+   "a photo of a child",
+   "kids at a party"
+  ],
+  "bebe": [
+   "a photo of a baby",
+   "a newborn baby sleeping"
+  ],
+  "boda": [
+   "a wedding photo",
+   "a bride in a white wedding dress",
+   "a bride and groom at their wedding"
+  ],
+  "pareja": [
+   "a romantic photo of a couple",
+   "a couple holding hands"
+  ],
+  "fiesta": [
+   "a photo of a party",
+   "people dancing at a celebration",
+   "guests celebrating at an event"
+  ],
+  "concierto": [
+   "a photo of a concert",
+   "a band playing music on a stage",
+   "a singer with a microphone on stage"
+  ],
+  "discoteca": [
+   "a nightclub with colorful lights",
+   "a DJ playing in a club",
+   "people dancing in a dark club"
+  ],
+  "deporte": [
+   "a photo of a sports game",
+   "athletes competing in a match",
+   "a player with a ball"
+  ],
+  "religion": [
+   "the inside of a church",
+   "a religious ceremony in a church",
+   "a first communion ceremony"
+  ],
+  "perro": [
+   "a photo of a dog",
+   "a dog playing outside"
+  ],
+  "gato": [
+   "a photo of a cat"
+  ],
+  "caballo": [
+   "a photo of a horse"
+  ],
+  "coche": [
+   "a photo of a car",
+   "a car parked on the street"
+  ],
+  "moto": [
+   "a photo of a motorcycle"
+  ],
+  "bicicleta": [
+   "a photo of a bicycle",
+   "a person riding a bike"
+  ],
+  "comida": [
+   "a photo of food on a plate",
+   "a dish served in a restaurant",
+   "food photography"
+  ],
+  "bebida": [
+   "a glass of wine or a cocktail",
+   "drinks on a bar counter",
+   "a cup of coffee"
+  ],
+  "tarta": [
+   "a photo of a cake",
+   "a birthday cake with candles",
+   "a wedding cake"
+  ],
+  "flores": [
+   "a photo of flowers",
+   "a bouquet of flowers",
+   "a flower arrangement"
+  ],
+  "playa": [
+   "a photo of a beach",
+   "the sea and the sand on a sunny beach"
+  ],
+  "montana": [
+   "a photo of mountains",
+   "a mountain landscape with peaks"
+  ],
+  "bosque": [
+   "a photo of a forest",
+   "trees in the woods"
+  ],
+  "campo": [
+   "a photo of the countryside",
+   "a green field in the countryside"
+  ],
+  "ciudad": [
+   "a photo of a city",
+   "a city street with buildings",
+   "a city skyline"
+  ],
+  "edificio": [
+   "the architecture of a building",
+   "the facade of a building",
+   "a historic monument"
+  ],
+  "interior": [
+   "the interior of a home",
+   "a room with furniture",
+   "an interior design photo"
+  ],
+  "noche": [
+   "a photo taken at night",
+   "city lights at night"
+  ],
+  "atardecer": [
+   "a sunset",
+   "the sky at sunset with orange light"
+  ],
+  "nieve": [
+   "a snowy landscape",
+   "snow in winter"
+  ],
+  "agua": [
+   "a swimming pool",
+   "a lake or a river",
+   "water"
+  ],
+  "producto": [
+   "a product photo on a white background",
+   "a product shot for an online shop",
+   "a studio still life of an object"
+  ],
+  "moda": [
+   "a fashion photo",
+   "a model wearing clothes",
+   "a t-shirt or a garment on display"
+  ],
+  "texto": [
+   "a document with text",
+   "a page with printed text",
+   "a poster with large letters"
+  ],
+  "logo": [
+   "a logo",
+   "a simple graphic logo on a plain background",
+   "an icon"
+  ],
+  "ilustracion": [
+   "an illustration",
+   "a drawing",
+   "a cartoon",
+   "digital art"
+  ],
+  "pantalla": [
+   "a screenshot of a computer screen",
+   "a screenshot of an app"
+  ]
+ }
+}
