@@ -338,7 +338,7 @@ class Simulator(BaseOrder):
             questions=(Question("where", "¿Dónde lo va a ver la gente?", (("street", "En la calle"), ("venue", "En la sala"),
                                                                          ("instagram", "En Instagram"), ("many", "Varios")), "street"),
                        Question("hour", "¿A qué hora empieza?", (("22:00", "22:00"), ("23:00", "23:00")), "23:00", "Otra hora"),
-                       Question("price", "¿Pongo el precio?", (("", "Sin precio"),), "", "25 € con copa")))
+                       Question("price", "¿Pongo el precio?", (("none", "Sin precio"),), "", "25 € con copa")))
 
     # -------------------------------------------------------- textos
     def _stages(self, n: int, wait: bool = True, name: str = "Cartel") -> tuple:
@@ -350,7 +350,7 @@ class Simulator(BaseOrder):
         t = "lo que escribes y los textos, medidas y colores del cartel."
         if self.has_files:
             t = (t[:-1].replace(" y los textos", ", los textos") + " y 1 foto reducida, sin metadatos."
-                 if self.photos and self.step > 1 else t + (" Tu foto, todavía no." if self.photos else " Tu foto, no."))
+                 if self.photos and self.step > 0 else t + (" Tu foto, todavía no." if self.photos else " Tu foto, no."))
         return Egress(state, "Saliendo ahora a Anthropic:" if state == "now" else "Ha salido a Anthropic:", t)
 
     @staticmethod
@@ -460,7 +460,7 @@ class Simulator(BaseOrder):
              "cap": Problem("cap", "Has llegado a tu tope", "Este mes llevas los 5,00 € que pusiste. He parado antes de gastar "
                             "más.", "El cartel está guardado.", (("settings", "Subir el tope ›", True), ("undo", "Deshacer lo hecho",
                                                                                                        False)))}[kind]
-        self.update(phase=PROBLEM, problem=p, now="", egress=Egress("none", "No sale nada.", p.left))
+        self.update(phase=PROBLEM, problem=p, now="", egress=self._out("sent"))
 
     def preview(self, piece: str, side: int) -> bytes | None:
         return self.painter(piece, self.step, side) if self.painter else None
