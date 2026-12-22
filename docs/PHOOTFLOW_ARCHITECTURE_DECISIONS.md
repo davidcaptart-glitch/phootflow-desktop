@@ -207,6 +207,10 @@ sustituida). Las decisiones anteriores siguen en el documento de cada módulo (`
 | D-198 | 3D-19 · A («Sí, piezas cerradas»): FORMS trabaja con cuerpos cerrados; lo que no se cierra queda como croquis. (`docs/PHOOTFLOW_3D_FORMS_SCULPT_RENDER.md` §13) | Aprobada por David (22/12/2026) |
 | D-199 | 3D-20 · A: si cambia el dibujo de VECTOR, avisar, enseñar el cambio y actualizar con un botón; automático como opción por pieza, y si algo se rompe siempre avisa antes. (`docs/PHOOTFLOW_3D_FORMS_SCULPT_RENDER.md` §13) | Aprobada por David (22/12/2026) |
 | D-200 | Maquetas 3D: FORMS A «Taller» (aire de SketchUp, cuatro vistas), SCULPT A «Estudio de escultura» y RENDER A «Estudio». Iconos «Dos tonos», colores de logo A y orden europeo de las vistas: son la recomendación de diseño con la que se sigue, sin respuesta expresa de David; se dejan en un solo sitio por si cambian. (Lienzo, página «Entornos 3D») | Distribuciones aprobadas por David (22/12/2026) |
+| D-201 | JEWELRY incluye SCULPT además de FORMS y RENDER (precisa D-194). (`docs/PHOOTFLOW_3D_FORMS_SCULPT_RENDER.md` anexo A) | Aprobada por David (22/12/2026) |
+| D-202 | Espacio «Impresión 3D»: preparar piezas de FORMS o SCULPT y colocar varias en la cuba o bandeja, para la impresora que sea. Cómo se lamina queda por decidir. (`docs/PHOOTFLOW_3D_FORMS_SCULPT_RENDER.md` anexo A) | Aprobada por David (22/12/2026) |
+| D-203 | Espacio «Mobiliario»: FORMS como motor y RENDER para formas, texturas e imágenes. (`docs/PHOOTFLOW_3D_FORMS_SCULPT_RENDER.md` anexo A) | Aprobada por David (22/12/2026) |
+| D-204 | «Arquitectura e interiorismo» es un solo espacio, con dos comienzos; absorbe el `interior-design` planificado y se une a REAL ESTATE. (`docs/PHOOTFLOW_3D_FORMS_SCULPT_RENDER.md` anexo A) | Aprobada por David (22/12/2026) |
 
 Las D-180…D-199 son 3D-1…3D-20 de la auditoría 3D (3D-n = D-(179 + n)), respondidas por David una a una el
 22/12/2026 por la sesión coordinadora; contexto y opciones en `docs/PHOOTFLOW_3D_FORMS_SCULPT_RENDER.md`. Se apartó de la
