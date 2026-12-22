@@ -33,6 +33,10 @@ from OCP.Geom import Geom_BSplineCurve
 from OCP.GeomAbs import GeomAbs_CurveType as CT
 from OCP.GeomAbs import GeomAbs_SurfaceType as ST
 from OCP.GProp import GProp_GProps
+from OCP.IFSelect import IFSelect_ReturnStatus
+from OCP.IGESControl import IGESControl_Reader
+from OCP.Interface import Interface_Static
+from OCP.STEPControl import STEPControl_Reader, STEPControl_StepModelType, STEPControl_Writer
 from OCP.ShapeUpgrade import ShapeUpgrade_UnifySameDomain
 from OCP.TopAbs import TopAbs_Orientation, TopAbs_ShapeEnum
 from OCP.TopExp import TopExp, TopExp_Explorer
@@ -714,8 +718,9 @@ def topology(st: State) -> dict:
     return {"faces": faces, "edges": edges}
 
 
-def mesh(shape, path: str, deflection: float, angle: float) -> dict:
-    """Triángulos por cara y polilíneas por arista en un binario (float32/uint32); la cabecera dice dónde está cada una."""
+def mesh(shape, path: str, deflection: float, angle: float, f64: bool = False) -> dict:
+    """Triángulos por cara en un binario (float32, o float64 para exportar, y uint32); la cabecera dice dónde está cada una."""
+    w = "d" if f64 else "f"
     BRepMesh_IncrementalMesh(shape, deflection, False, math.radians(angle), True)
     out, head, at, tris = open(path + ".part", "wb"), {"faces": [], "edges": []}, 0, 0
     with out:
@@ -737,14 +742,14 @@ def mesh(shape, path: str, deflection: float, angle: float) -> dict:
             for i in range(1, t.NbTriangles() + 1):
                 a, b, c = t.Triangle(i).Get()
                 tri += [a - 1, c - 1, b - 1] if rev else [a - 1, b - 1, c - 1]
-            data = struct.pack(f"<{len(pos)}f", *pos) + struct.pack(f"<{len(nrm)}f", *nrm) \
+            data = struct.pack(f"<{len(pos)}{w}", *pos) + struct.pack(f"<{len(nrm)}{w}", *nrm) \
                 + struct.pack(f"<{len(tri)}I", *tri)
             out.write(data)
             head["faces"].append({"at": at, "nodes": t.NbNodes(), "tris": t.NbTriangles()})
             at += len(data)
             tris += t.NbTriangles()
     os.replace(path + ".part", path)
-    head.update(file=os.path.basename(path), tris=tris)
+    head.update(file=os.path.basename(path), tris=tris, f64=f64)
     return head
 
 
@@ -779,9 +784,47 @@ def _rebuild(data, d, progress) -> dict:
         out["topology"] = topology(st)
     if data.get("mesh") is not None:
         m = data["mesh"]
-        out["mesh"] = mesh(b.shape, os.path.join(d, "mesh.bin"), m.get("deflection", 0.1), m.get("angle", 15.0))
+        out["mesh"] = mesh(b.shape, os.path.join(d, "mesh.bin"), m.get("deflection", 0.1), m.get("angle", 15.0),
+                           bool(m.get("f64")))
         out["mesh"]["edges"] = polylines(b, m.get("deflection", 0.1))
+    if data.get("step"):
+        out["step"] = {"file": "pieza.step"}
+        write_step(b.shape, os.path.join(d, "pieza.step"), str(data["step"]))
     return out
+
+
+def write_step(shape, path: str, name: str) -> None:
+    Interface_Static.SetCVal_s("write.step.unit", "MM")
+    Interface_Static.SetCVal_s("write.step.product.name", name.encode("ascii", "replace").decode())
+    w = STEPControl_Writer()
+    if w.Transfer(shape, STEPControl_StepModelType.STEPControl_AsIs) != IFSelect_ReturnStatus.IFSelect_RetDone:
+        raise ValueError("OCCT no ha podido pasar la pieza a STEP")
+    if w.Write(path) != IFSelect_ReturnStatus.IFSelect_RetDone:
+        raise ValueError("No se ha podido escribir el STEP")
+
+
+def _measure(data, d, progress) -> dict:
+    """Lee un STEP o un IGES y lo mide. Lo que no es un sólido cerrado se cuenta (`free` = lados abiertos)."""
+    kind = data["format"]
+    r = STEPControl_Reader() if kind == "STEP" else IGESControl_Reader()
+    if r.ReadFile(data["path"]) != IFSelect_ReturnStatus.IFSelect_RetDone:
+        raise ValueError(f"No es un {kind} que se pueda leer")
+    r.TransferRoots()
+    s = r.OneShape()
+    if s.IsNull():
+        raise ValueError(f"El {kind} no trae ninguna forma")
+    solids = subshapes(s, SOLID)
+    kinds = collections.Counter(SURF.get(BRepAdaptor_Surface(TopoDS.Face(f)).GetType(), "other")
+                                for f in subshapes(s, FACE))
+    box = Bnd_Box()
+    BRepBndLib.AddOptimal_s(s, box, False, False)
+    m = Ancestors()
+    TopExp.MapShapesAndAncestors_s(s, EDGE, FACE, m)
+    free = sum(len(list(m.FindFromIndex(k))) == 1 and not BRep_Tool.Degenerated_s(TopoDS.Edge(m.FindKey(k)))
+               for k in range(1, m.Extent() + 1))
+    return {"valid": bool(solids) and all(valid(x) for x in solids), "solids": len(solids), "free": free,
+            "volume": sum(volume(x) for x in solids), "area": area(s)[0], "kinds": dict(kinds),
+            "bbox": [_xyz(box.CornerMin()), _xyz(box.CornerMax())]}
 
 
 def _forget(data, d, progress) -> dict:
@@ -818,5 +861,5 @@ def _hog(data, d, progress) -> dict:
         keep.append(bytearray(50 * 1024 * 1024))
 
 
-OPS = {"check": _check, "rebuild": _rebuild, "forget": _forget}
+OPS = {"check": _check, "rebuild": _rebuild, "measure": _measure, "forget": _forget}
 TEST_OPS = {"_hang": _hang, "_crash": _crash, "_hog": _hog}
