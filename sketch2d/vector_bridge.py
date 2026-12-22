@@ -557,6 +557,7 @@ def from_vector(group: dict, parent_matrix=None, origin=None, units: str | None 
     sk = M.new_sketch(units)
     rep = {"exact": [], "changed": [], "converted": [], "skipped": [], "suggestions": [], "stale": []}
     to_mm = mul([1 / unit, 0, 0, 1 / unit, 0, 0], px_to_mm(origin))
+    idx = PointIndex(sk)                    # buscar el punto que ya hay sin recorrer todo el croquis (un DXF grande)
 
     def walk(node, m):
         m = mul(m, node.get("transform", IDENT))
@@ -569,7 +570,7 @@ def from_vector(group: dict, parent_matrix=None, origin=None, units: str | None 
         data = node.get("sketch")
         if data and data.get("sig") == _sig(node):
             e = transform({k: v for k, v in data.items() if k not in ("v", "sig")}, full)
-            rep["exact"].append(add_inline(sk, e))
+            rep["exact"].append(add_inline(sk, e, index=idx))
             return
         if data:
             rep["changed"].append(node.get("id"))
@@ -580,7 +581,7 @@ def from_vector(group: dict, parent_matrix=None, origin=None, units: str | None 
         new_ids = []
         for e in ents:
             e = transform(e, full)
-            nid = add_inline(sk, e, keep_id=False)
+            nid = add_inline(sk, e, keep_id=False, index=idx)
             new_ids.append(nid)
             rep["converted"].append(nid)
             hint = looks_like_circle(e)
@@ -591,7 +592,7 @@ def from_vector(group: dict, parent_matrix=None, origin=None, units: str | None 
             rep["stale"].append(_stale(sk, node, data, full, new_ids))
     walk(group, parent_matrix or IDENT)
     for p in meta.get("points", []):
-        add_inline(sk, transform(p, mul(to_mm, mul(parent_matrix or IDENT, group.get("transform", IDENT)))))
+        add_inline(sk, transform(p, mul(to_mm, mul(parent_matrix or IDENT, group.get("transform", IDENT)))), index=idx)
     ids = {e["id"] for e in sk["entities"]}
     for k in ("constraints", "dims"):
         sk[k] = [copy.deepcopy(c) for c in meta.get(k, []) if all(r in ids for r in c.get("of", []))]

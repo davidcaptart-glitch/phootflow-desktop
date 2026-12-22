@@ -1490,12 +1490,15 @@ class VectorView(QWidget):
 
     def open_dialog(self) -> None:
         p, _ = QFileDialog.getOpenFileName(self, "Abrir", self.dir,
-                                           "Documentos y SVG (*.pfvector *.svg);;PhootFlow Vector (*.pfvector);;"
-                                           "SVG (*.svg)")
+                                           "Documentos, SVG y DXF (*.pfvector *.svg *.dxf);;"
+                                           "PhootFlow Vector (*.pfvector);;SVG (*.svg);;DXF (*.dxf)")
         if p:
             self.open_path(p)
 
     def open_path(self, p: str, quiet: bool = False) -> bool:
+        if p.lower().endswith((".dxf", ".dwg")):        # en capas técnicas, con su informe (D-216, pieza 6)
+            import vector_technical_dxf_ui as VDU
+            return VDU.open_dxf(self, p)
         try:
             if p.lower().endswith(".svg"):
                 doc, rep = VS.open_svg_as_document(p)

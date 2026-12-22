@@ -136,6 +136,9 @@ def fill_file_extras(view, m) -> None:
     entry(m, "vector.file.export_pdf")
     entry(m, "vector.file.export_eps")
     m.addSeparator()
+    entry(m, "vector.file.open_dxf")
+    entry(m, "vector.file.save_dxf")
+    m.addSeparator()
     entry(m, "vector.file.place_graphics")
     entry(m, "vector.file.place_flow")
     m.addSeparator()
@@ -508,6 +511,9 @@ def add_panels(view, host) -> None:
     import vector_technical_contours_ui as VCU
     view.contours_panel = VCU.ContoursPanel(view)
     host.add_panel("contours", "Contornos", view.contours_panel)
+    import vector_technical_dxf_ui as VDU
+    view.dxf_panel = VDU.DxfPanel(view)
+    host.add_panel("dxf", "DXF", view.dxf_panel)
     view.width_editor = VWU.WidthProfileEditor(view)
     stroke = host.docks.get("stroke")
     page = stroke.widget() if stroke is not None else None

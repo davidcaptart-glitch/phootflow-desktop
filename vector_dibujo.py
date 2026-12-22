@@ -54,7 +54,8 @@ TECH = ("tech", "Técnico", [("tool", "tec_line"), ("tool", "tec_circle"), ("too
                             ("action", "vector.tech.construction", "tec_constr"),
                             ("menu", "Capa técnica", "tec_layer", ["vector.tech.new_layer", "vector.tech.make",
                                                                     "vector.tech.make_normal",
-                                                                    "vector.tech.contours"])])
+                                                                    "vector.tech.contours", "vector.file.open_dxf",
+                                                                    "vector.file.save_dxf"])])
 TECH_ICONS = {t: t for t in ("tec_line", "tec_circle", "tec_arc", "tec_ellipse", "tec_spline", "tec_point",
                              "tec_trim", "tec_extend", "tec_fillet", "tec_split")}
 ALL_GROUPS = GROUPS + [TECH]

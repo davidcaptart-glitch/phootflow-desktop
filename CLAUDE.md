@@ -916,6 +916,18 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   en cada sitio de un cruce, `Item.points`; `MARK_PX` de pantalla a cualquier zoom; solo con la capa técnica activa
   o el panel a la vista, nunca al exportar); clic en una (sin herramienta técnica, `marker_click` desde
   `mousePressEvent`) abre el panel y resalta su aviso (`ContoursPanel.highlight`).
+  DXF (pieza 6, maqueta VTec4): motor sin Qt `vector_technical_dxf` sobre `sketch2d.dxf` (`units_options` = lo que
+  se pregunta con el tamaño que saldría con cada medida, `remembered`/`remember` por carpeta en
+  `<vectores>/dxf_unidades.json`, `build_document` = documento nuevo con una capa técnica por capa del DXF y su
+  `dxf_layer`, el cero del DXF como cero de la capa; `report_blocks` = traído exacto / aproximado —cortado sin
+  «EOF» (`is_cut`), solo una parte— / no se ha podido traer; `drawing_sketch`, `save_preview`, `save` = R12 en mm de
+  las capas técnicas visibles). Ventana `vector_technical_dxf_ui`: `open_dxf` (Archivo › Abrir… con .dxf, acción
+  `vector.file.open_dxf`; lee en un hilo `_Reader` con progreso y Cancelar; unidades que faltan = `UnitsDialog`
+  sin ninguna marcada y «Abrir» desactivado hasta elegir; pasar del tope de elementos pregunta si traer una parte;
+  dañado, vacío o binario = un aviso y no se abre nada; DWG = Próximamente), panel `DxfPanel` («dxf» del DockHost:
+  informe en tres bloques y «Guardar DXF» con lo que irá como polilínea, las cotas que no se escriben y las líneas
+  de construcción; se rehace solo a la vista) y `save_dialog` (`vector.file.save_dxf`). `VB.from_vector` busca los
+  puntos con `PointIndex` (20 000 líneas: 55 → 1,4 s). Pruebas en `tests/test_vector_technical_dxf.py`.
 - `ai_core/` — PHOOTFLOW AI CORE (sin Qt): `jobs.py` (cola de trabajos en hilos, `Job` con progreso, avisos y
   cancelación) y `vectorize/` (AI Vectorization Engine, diseño en `docs/vectorizar_ia_arquitectura.md`). Los
   entornos solo usan `get_engine()`: `submit(origen, perfil, módulo)`, `record`, `cancel`, `profiles()` e
