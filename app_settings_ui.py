@@ -515,6 +515,7 @@ class SettingsScreen(QWidget):
         h.addWidget(self.stack, 1)
         self.help = QStackedWidget()
         self.help.setFixedWidth(286)
+        self.help.setProperty("assistantAvoid", True)   # la mascota no tapa la ayuda
         h.addWidget(self.help)
         self.pages: dict[str, Page] = {}
         for key, _t, _s in AS.SECTIONS:

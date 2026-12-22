@@ -13,8 +13,9 @@ from __future__ import annotations
 import time
 
 from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QMovie
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtGui import QGuiApplication, QMovie
+from PySide6.QtWidgets import (QAbstractButton, QAbstractSlider, QAbstractSpinBox, QComboBox, QFrame, QHBoxLayout, QLabel, QLineEdit,
+                               QPushButton, QVBoxLayout, QWidget)
 
 import assistant_prefs as AP
 import assistant_state as AS
@@ -25,6 +26,7 @@ BADGE_ICON = {"waves": "waves", "dots": "dots", "bulb": "bulb", "hand": "hand", 
 BADGE_COLOR = {"error": T.DANGER, "completed": T.OK, "waiting_approval": T.WARN}
 SIZE = 96
 AVOID = "assistantAvoid"   # propiedad de lo que la mascota no debe tapar (los módulos la ponen en sus botones)
+CONTROLS = (QAbstractButton, QAbstractSlider, QAbstractSpinBox, QComboBox, QLineEdit)   # nunca debajo de la mascota
 PLACE_MS = 1500           # repaso del sitio mientras se ve: lo marcado aparece y se mueve con el módulo
 
 QSS = f"""
@@ -277,7 +279,8 @@ class Assistant(QWidget):
         Referencias, la ficha de Events) la aparta a su izquierda con 16 px de aire; un botón o una tarjeta de la
         esquina (como «Capas ▴» de Vector), la sube hasta quedar encima con 8 px."""
         x, y = r.x(), r.y()
-        marked = [w for w in p.findChildren(QWidget) if w.property(AVOID) and w.isVisible()]
+        seen = _on_screen(p)
+        marked = [w for w in seen if w.property(AVOID)]
         tall = lambda g: g.height() > 2 * r.height() and g.height() > p.height() // 2   # noqa: E731
         boxes = [QRect(w.mapTo(p, QPoint(0, 0)), w.size()) for w in marked]
         for g in sorted((g for g in boxes if tall(g)), key=lambda g: -g.right()):   # de derecha a izquierda
@@ -286,7 +289,44 @@ class Assistant(QWidget):
         for g in boxes:
             if not tall(g) and g.intersects(QRect(x, y, r.width(), r.height())):
                 y = g.top() - r.height() - 8
-        return x, y
+        return Assistant._off_controls(p, QRect(x, y, r.width(), r.height()), boxes, seen)
+
+    @staticmethod
+    def _off_controls(p, r: QRect, marked: list, seen: list) -> tuple[int, int]:
+        """Aunque el módulo no marque nada: ningún botón, deslizador ni casilla queda debajo. Si en su sitio hay uno, el
+        hueco libre más cercano; si no hay ninguno (ventana muy pequeña), donde menos tapa."""
+        boxes = []
+        for w in seen:
+            if isinstance(w, CONTROLS):
+                g = w.visibleRegion().boundingRect()              # lo que se ve: sin lo que esconde un panel con barra
+                if g.width() > 2 and g.height() > 2:
+                    boxes.append(QRect(w.mapTo(p, g.topLeft()), g.size()))
+        near = [g.adjusted(-6, -6, 6, 6) for g in boxes]
+        over = lambda q: sum(i.width() * i.height() for i in (q.intersected(g) for g in near) if not i.isEmpty())  # noqa: E731
+        if not over(r):
+            return r.x(), r.y()
+        near += marked
+        spots = sorted(((r.x() - x) ** 2 + (r.y() - y) ** 2, x, y) for x in range(r.x(), -1, -16)
+                       for y in range(p.height() - r.height() - 8, 0, -16))
+        best = None
+        for _d, x, y in spots:
+            c = over(QRect(x, y, r.width(), r.height()))
+            if not c:
+                return x, y
+            if best is None or c < best[0]:
+                best = (c, x, y)
+        return best[1:] if best else (r.x(), r.y())
+
+
+def _on_screen(p) -> list:
+    """Lo que se ve de la ventana, sin la mascota. No entra en lo oculto: los otros módulos son miles de widgets."""
+    out, todo = [], [p]
+    while todo:
+        for w in todo.pop().children():
+            if isinstance(w, QWidget) and w.isVisible() and not w.isWindow() and not isinstance(w, Assistant):
+                out.append(w)
+                todo.append(w)
+    return out
 
 
 class _Follow(QObject):
@@ -320,7 +360,7 @@ def install(shell, cfg_dir: str = "") -> Assistant:
     shell.installEventFilter(_Follow(a))
     t = QTimer(a)
     t.setInterval(PLACE_MS)
-    t.timeout.connect(lambda: a.isVisible() and a._place())
+    t.timeout.connect(lambda: a.isVisible() and QGuiApplication.mouseButtons() == Qt.NoButton and a._place())   # nunca a mitad de un trazo
     t.start()
     try:
         import ai_mode_ui as AMU

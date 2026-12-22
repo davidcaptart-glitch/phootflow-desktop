@@ -137,6 +137,29 @@ class Pantalla(unittest.TestCase):
         self.assertEqual(a.geometry(), free)
         sh.close()
 
+    def test_no_tapa_ningun_boton_aunque_nadie_lo_marque(self):
+        from PySide6.QtCore import QPoint, QRect
+        from PySide6.QtWidgets import QPushButton, QSlider
+        sh = self.make()
+        sh.show()
+        a = sh.assistant
+        a._place()
+        free = a.geometry()
+        b, s = QPushButton("Volver a esta escena", sh), QSlider(sh)
+        b.setGeometry(free.x() - 60, free.bottom() - 30, 180, 26)
+        s.setGeometry(free.x() + 30, free.y() - 40, 20, 60)
+        for w in (b, s):
+            w.show()
+        a._place()
+        for w in (b, s):
+            self.assertFalse(a.geometry().intersects(QRect(w.mapTo(sh, QPoint(0, 0)), w.size())))
+        self.assertTrue(sh.rect().contains(a.geometry()))
+        for w in (b, s):
+            w.hide()
+        a._place()
+        self.assertEqual(a.geometry(), free)
+        sh.close()
+
     def test_estados_y_nube(self):
         import assistant_state as S
         sh = self.make()

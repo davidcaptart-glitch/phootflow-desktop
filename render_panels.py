@@ -408,6 +408,7 @@ class Ui(QObject):
         body.addWidget(mid, 1)
         self.right = QFrame()
         self.right.setObjectName("rdSide")
+        self.right.setProperty("assistantAvoid", True)   # la mascota se aparta a su izquierda
         self.right.setFixedWidth(312)
         body.addWidget(self.right)
         self.folds = [FP.Fold("render", "scene", self.left, tr("Escena"), "left", default_pin=True),
