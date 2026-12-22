@@ -829,8 +829,19 @@ class FlowView(QWidget):
         b.setIconSize(QSize(22, 22))
         b.setMinimumHeight(64)
         b.setStyleSheet("text-align: left;")
-        b.clicked.connect(self.new_print_document)
+        b.clicked.connect(lambda: self.new_print_document())
         grid.addWidget(b, 1, 2)
+        for n, (grp, hint, ic) in enumerate((
+                ("Cartelería", "Pósters A4 a A0, 50×70, 70×100 y mupis", "artboard"),
+                ("Rotulación y gran formato", "Lonas, vallas, roll-ups, vinilos, rótulos y photocalls", "vehicle"))):
+            b = QPushButton(f"  {grp}\n  {hint}")
+            b.setObjectName("step")
+            b.setIcon(I.icon(ic, 22))
+            b.setIconSize(QSize(22, 22))
+            b.setMinimumHeight(64)
+            b.setStyleSheet("text-align: left;")
+            b.clicked.connect(lambda _, g=grp: self.new_print_document(g))
+            grid.addWidget(b, 2, n)
         outer.addLayout(grid)
         row = QHBoxLayout()
         row.addWidget(_label("RECIENTES", "blockTitle"))
@@ -914,13 +925,25 @@ class FlowView(QWidget):
         self.load_doc(doc, FS.doc_path(self.cfg_dir, doc["id"]))
         self.save_now()
 
-    def new_print_document(self):
+    def new_print_document(self, group: str = "", accept=None):
+        """Documento de imprenta. `group` = un grupo de `PR.SIGN_GROUPS` (Cartelería, Rotulación y gran formato):
+        sus productos a la vista, con la medida que se puede ajustar si es orientativa. `accept` = para pruebas
+        (función que recibe el diálogo y devuelve True sin mostrarlo)."""
         dlg = QDialog(self)
-        dlg.setWindowTitle("Imprenta y fabricación")
+        dlg.setWindowTitle(group or "Imprenta y fabricación")
         f = QFormLayout(dlg)
         cat = QComboBox()
-        cat.addItems(list(PR.CATEGORIES))
+        cat.addItems(list(PR.SIGN_GROUPS) if group else list(PR.CATEGORIES))
+        if group:
+            cat.setCurrentText(group)
         prod = QComboBox()
+        w_mm, h_mm = QDoubleSpinBox(), QDoubleSpinBox()
+        for sp in (w_mm, h_mm):
+            sp.setRange(10, 100000)
+            sp.setDecimals(1)
+            sp.setSuffix(" mm")
+        size_note = _label("", "muted")
+        size_note.setWordWrap(True)
         scale = QDoubleSpinBox()
         scale.setRange(1, 100)
         scale.setDecimals(0)
@@ -933,13 +956,36 @@ class FlowView(QWidget):
 
         def fill():
             prod.clear()
-            prod.addItems([it[0] for it in PR.CATEGORIES[cat.currentText()]])
-            scale.setValue(10 if cat.currentText() == "Gran formato" else 1)
-            pages.setValue(20 if cat.currentText() == "Editorial" else 1)
+            c = cat.currentText()
+            names = PR.SIGN_GROUPS[c] if c in PR.SIGN_GROUPS else [it[0] for it in PR.CATEGORIES[c]]
+            prod.addItems(names)
+            pages.setValue(20 if c == "Editorial" else 1)
+            pick()
+
+        def pick():
+            name = prod.currentText()
+            if not name:
+                return
+            c, it = PR.product(name)
+            w_mm.setValue(it[1])
+            h_mm.setValue(it[2])
+            why = PR.ORIENTATIVE.get(name, "")
+            for sp in (w_mm, h_mm):
+                sp.setEnabled(bool(why))
+            size_note.setText(f"Medida orientativa: {why}. Pon la de tu taller." if why else
+                              "Medida de norma (no se cambia aquí).")
+            scale.setValue(10 if c == "Gran formato" or max(it[1], it[2]) > PR.LARGE_MM else 1)
         cat.currentTextChanged.connect(fill)
+        prod.currentTextChanged.connect(lambda _: pick())
         fill()
-        f.addRow("Categoría", cat)
+        f.addRow("Grupo" if group else "Categoría", cat)
         f.addRow("Producto", prod)
+        row = QHBoxLayout()
+        row.addWidget(w_mm)
+        row.addWidget(QLabel("×"))
+        row.addWidget(h_mm)
+        f.addRow("Medida", row)
+        f.addRow(size_note)
         f.addRow("Escala de trabajo", scale)
         f.addRow("Páginas", pages)
         f.addRow("Fabricante", prof)
@@ -949,9 +995,13 @@ class FlowView(QWidget):
         bb.accepted.connect(dlg.accept)
         bb.rejected.connect(dlg.reject)
         f.addRow(bb)
-        if dlg.exec() != QDialog.Accepted:
+        self._print_dlg = dlg
+        if not (accept(dlg) if accept else dlg.exec() == QDialog.Accepted):
             return
-        doc = PR.new_print_document(prod.currentText(), scale=scale.value(), pages=pages.value())
+        name = prod.currentText()
+        custom = PR.ORIENTATIVE.get(name)
+        doc = PR.new_print_document(name, scale=scale.value(), pages=pages.value(),
+                                    w_mm=w_mm.value() if custom else None, h_mm=h_mm.value() if custom else None)
         PR.spec(doc)["profile"] = prof.currentData()
         p = self.profiles.get(prof.currentData())
         if p.get("id") != PR.GENERIC_ID:   # el sangrado y la zona segura del fabricante mandan

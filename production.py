@@ -72,13 +72,15 @@ CATEGORIES = {
         ("Carta de menú A4", 210, 297, 3, 5, []), ("Hoja de carta A4", 210, 297, 3, 8, []),
         ("Sobre DL", 220, 110, 3, 5, []), ("Carpeta A4 (abierta)", 470, 320, 3, 8, [0.5]),
         ("Diploma A4 horizontal", 297, 210, 3, 8, []), ("Póster A3", 297, 420, 3, 8, []),
-        ("Póster 50×70", 500, 700, 3, 10, [])],
+        ("Póster 50×70", 500, 700, 3, 10, []), ("Póster A4", 210, 297, 3, 5, []), ("Póster A2", 420, 594, 3, 10, []),
+        ("Póster A1", 594, 841, 3, 10, []), ("Póster A0", 841, 1189, 3, 15, []),
+        ("Póster 70×100", 700, 1000, 3, 15, [])],
     "Gran formato": [
         ("Valla 8×3 m", 8000, 3000, 50, 200, []), ("Lona PVC 300×100", 3000, 1000, 30, 50, []),
         ("Panel 100×70", 1000, 700, 5, 15, []), ("Roll-up 85×200", 850, 2000, 5, 30, []),
         ("Rótulo 200×50", 2000, 500, 10, 30, []), ("Vinilo de escaparate 100×150", 1000, 1500, 5, 20, []),
         ("Mural 300×250", 3000, 2500, 20, 50, []), ("Vinilo de suelo 60×60", 600, 600, 5, 20, []),
-        ("Photocall 300×220", 3000, 2200, 20, 50, [])],
+        ("Photocall 300×220", 3000, 2200, 20, 50, []), ("Mupi 118,5×175", 1185, 1750, 5, 30, [])],
     "Editorial": [
         ("Fotolibro 30×30", 300, 300, 3, 15, []), ("Álbum 30×20", 300, 200, 3, 12, []),
         ("Revista A4", 210, 297, 3, 10, []), ("Libro 15×23", 150, 230, 3, 15, []),
@@ -96,6 +98,50 @@ CATEGORIES = {
 }
 
 
+# Grupos que se ven al crear (Flow: «Cartelería» y «Rotulación y gran formato»). Solo nombres de CATEGORIES: los
+# productos siguen en su categoría de siempre; esto los saca a la vista, no los duplica.
+SIGN_GROUPS = {
+    "Cartelería": ["Póster A4", "Póster A3", "Póster A2", "Póster A1", "Póster A0", "Póster 50×70",
+                   "Póster 70×100", "Mupi 118,5×175"],
+    "Rotulación y gran formato": ["Lona PVC 300×100", "Valla 8×3 m", "Roll-up 85×200", "Photocall 300×220",
+                                  "Panel 100×70", "Rótulo 200×50", "Vinilo de escaparate 100×150",
+                                  "Vinilo de suelo 60×60", "Mural 300×250", "Stand: trasera 300×250",
+                                  "Señal direccional 60×20", "Expositor PLV 60×160",
+                                  "Panel de interiorismo 120×240"],
+}
+# Medidas que no son una norma (ISO A, 50×70, 70×100): cambian con el taller o el soporte. Se marcan como
+# orientativas y se pueden cambiar al crear; lo que manda es la especificación de tu taller (su perfil).
+ORIENTATIVE = {
+    "Mupi 118,5×175": "el visible y el total cambian con el soporte (118,5×175, 120×176…)",
+    "Lona PVC 300×100": "la lona se hace a la medida que pidas",
+    "Valla 8×3 m": "8×3 m es la habitual; hay de 4×3 y otras",
+    "Roll-up 85×200": "80, 85, 100 o 120 de ancho y 200 a 220 de alto según la estructura",
+    "Photocall 300×220": "depende de la estructura",
+    "Panel 100×70": "a la medida del soporte",
+    "Rótulo 200×50": "a la medida de la fachada",
+    "Vinilo de escaparate 100×150": "a la medida del cristal",
+    "Vinilo de suelo 60×60": "a la medida que pidas",
+    "Mural 300×250": "a la medida de la pared",
+    "Stand: trasera 300×250": "depende de la estructura del stand",
+    "Señal direccional 60×20": "a la medida del soporte",
+    "Expositor PLV 60×160": "depende del expositor",
+    "Panel de interiorismo 120×240": "a la medida del panel",
+}
+LARGE_MM = 2000.0    # con un lado mayor se propone trabajar a escala 1:10
+
+
+def sign_products(group: str) -> list[dict]:
+    """Los productos de un grupo de SIGN_GROUPS: {name, category, w_mm, h_mm, bleed_mm, safe_mm, orientative
+    (texto o ""), scale (la propuesta: 10 en gran formato o si un lado pasa de LARGE_MM)}."""
+    out = []
+    for name in SIGN_GROUPS[group]:
+        cat, (pname, w, h, bleed, safe, _folds) = product(name)
+        out.append({"name": pname, "category": cat, "w_mm": float(w), "h_mm": float(h), "bleed_mm": float(bleed),
+                    "safe_mm": float(safe), "orientative": ORIENTATIVE.get(pname, ""),
+                    "scale": 10.0 if cat == "Gran formato" or max(w, h) > LARGE_MM else 1.0})
+    return out
+
+
 def product(name: str):
     for cat, items in CATEGORIES.items():
         for it in items:
@@ -105,9 +151,12 @@ def product(name: str):
 
 
 def new_print_document(product_name: str, unit: str = "mm", scale: float = 1.0, pages: int = 1,
-                       name: str = "") -> dict:
-    """Documento FLOW con la medida física de un producto (a `scale`: 10 = se diseña a 1:10)."""
-    cat, (pname, w, h, bleed, safe, folds) = product(product_name)
+                       name: str = "", w_mm: float | None = None, h_mm: float | None = None) -> dict:
+    """Documento FLOW con la medida física de un producto (a `scale`: 10 = se diseña a 1:10). `w_mm`/`h_mm`
+    cambian la medida (las orientativas se ajustan al crear); la del catálogo queda en `production.nominal_mm`."""
+    cat, (pname, w0, h0, bleed, safe, folds) = product(product_name)
+    w = float(w_mm) if w_mm else w0
+    h = float(h_mm) if h_mm else h0
     kind = FM.MULTIPAGE
     doc = FM.new_document(name or pname, kind, w=w / scale, h=h / scale, unit="mm", pages=pages)
     doc["layout"]["bleed"] = round(G.mm_to_px(bleed / scale), 2)
@@ -115,6 +164,10 @@ def new_print_document(product_name: str, unit: str = "mm", scale: float = 1.0, 
     doc["layout"]["spreads"] = cat == "Editorial"
     doc["production"] = new_spec(category=cat, product=pname, scale=scale, bleed_mm=bleed, safe_mm=safe,
                                  display_unit=unit)
+    if (w, h) != (w0, h0):
+        doc["production"]["nominal_mm"] = [w0, h0]
+    if pname in ORIENTATIVE:
+        doc["production"]["orientative"] = ORIENTATIVE[pname]
     for f in folds:
         for i in range(len(doc["pages"])):
             add_tech_line(doc, i, "fold", "v", G.mm_to_px(f * w / scale))
