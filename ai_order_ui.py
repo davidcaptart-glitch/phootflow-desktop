@@ -4,16 +4,18 @@ se mira, con un divisor que se arrastra. Enseña un `ai_order.OrderState` y mand
 - `OrderView(orden, …)`: fila de pasos, `Conversation`, `WorkSide`; modos «both», «max» (el trabajo a todo, la conversación
   en una tira), «fold» (al revés) y «out» (el trabajo en su ventana, `WorkWindow`).
 - `Fetcher`: pide las vistas previas en un hilo y solo la última de cada sitio.
-- `OrderBox`: el campo de la bienvenida C para escribir el encargo y añadirle fotos.
+- `OrderBox`: el campo de la bienvenida C para escribir el encargo y añadirle fotos o documentos.
+- Los adjuntos (D-254) son fichas de `ai_order_files_ui`: en la bienvenida, en el campo de abajo y en la conversación.
 Todo texto que viene del motor se pinta como texto llano, nunca como HTML."""
 from __future__ import annotations
 
 import os
 import threading
+from dataclasses import replace
 
-from PySide6.QtCore import QObject, QPointF, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QObject, QPoint, QPointF, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPen
-from PySide6.QtWidgets import (QButtonGroup, QFrame, QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit, QProgressBar,
+from PySide6.QtWidgets import (QApplication, QButtonGroup, QFrame, QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit, QProgressBar,
                                QPushButton, QScrollArea, QSizePolicy, QSplitter, QToolButton, QVBoxLayout, QWidget)
 
 import ai_order as O
@@ -238,6 +240,54 @@ class Spin(QWidget):
         p.setPen(QPen(QColor(self.color), 2.4, Qt.SolidLine, Qt.RoundCap))
         p.drawArc(QRectF(self.rect()).adjusted(2, 2, -2, -2), self.a * 16, 270 * 16)
         p.end()
+
+
+class Face(QWidget):
+    """La mascota en la cabecera, sin el aire de alrededor de sus vídeos (Pula lo trae muy ancho)."""
+
+    def __init__(self, mascot, height: int = MASCOT):
+        super().__init__()
+        import mascots_ui as MU
+        self.v = MU.MascotView(mascot, height, "idle", self)
+        self.mascot = mascot
+        self.setFixedSize(round(height * 1.15), height)
+        self._fit()
+
+    def show_pose(self, pose: str) -> None:
+        self.v.show_pose(pose)
+        self._fit()
+
+    def _fit(self) -> None:
+        m = self.v.movie
+        size = m.scaledSize() if m is not None else self.v.pixmap().deviceIndependentSize().toSize()
+        a, b = _drawn(m.fileName(), size) if m is not None else (0, size.width())
+        self.v.resize(size)
+        self.v.move(round(self.width() / 2 - (a + b) / 2), 0)
+
+
+_DRAWN: dict = {}
+
+
+def _drawn(path: str, size) -> tuple:
+    """Entre qué columnas hay dibujo, mirando unos cuantos fotogramas (se recuerda)."""
+    key = (path, size.width(), size.height())
+    if key not in _DRAWN:
+        import numpy as np
+        from PySide6.QtGui import QMovie
+        mv, a, b = QMovie(path), size.width(), 0
+        mv.setScaledSize(size)
+        n = max(1, mv.frameCount())
+        for i in range(0, n, max(1, n // 5)):
+            mv.jumpToFrame(i)
+            im = mv.currentImage().convertToFormat(QImage.Format_RGBA8888)
+            if im.isNull():
+                continue
+            al = np.frombuffer(im.constBits(), np.uint8).reshape(im.height(), im.bytesPerLine())[:, 3:im.width() * 4:4]
+            xs = np.where((al > 20).any(axis=0))[0]
+            if len(xs):
+                a, b = min(a, int(xs[0])), max(b, int(xs[-1]) + 1)
+        _DRAWN[key] = (a, b) if b > a else (0, size.width())
+    return _DRAWN[key]
 
 
 class Fetcher(QObject):
@@ -490,8 +540,11 @@ class Conversation(QFrame):
     history = Signal(QWidget)
     idea_shown = Signal(str)
 
-    def __init__(self, mascot=None, name: str = "Pula", parent=None):
+    def __init__(self, mascot=None, name: str = "Pula", parent=None, cfg: str = "", attach: bool = False):
         super().__init__(parent)
+        import ai_order_files_ui as FU
+        self.cfg, self.attach = cfg, attach     # attach: el motor admite adjuntos a mitad del encargo
+        self._send_after = False
         self.setObjectName("aoConv")
         self.setMinimumWidth(CONV_MIN)
         self.st: O.OrderState | None = None
@@ -509,8 +562,7 @@ class Conversation(QFrame):
         h.setSpacing(10)
         self.face = None
         if mascot is not None:
-            import mascots_ui as MU
-            self.face = MU.MascotView(mascot, MASCOT, "idle")
+            self.face = Face(mascot)
             h.addWidget(self.face)
         col = QVBoxLayout()
         col.setSpacing(0)
@@ -577,9 +629,18 @@ class Conversation(QFrame):
         self.cap.setTextVisible(False)
         self.cap.setRange(0, 1000)
         self.foot.addWidget(self.cap)
+        self.tray = FU.Tray(cfg, first=self._next_file)
+        self.tray.changed.connect(self._tray_changed)
+        self.foot.addWidget(self.tray)
         say = QHBoxLayout()
         say.setSpacing(6)
+        self.add_btn = tool("clip", tr("Añadir imágenes, documentos o referencias"), self._add_menu)
+        self.add_btn.setVisible(attach)
+        say.addWidget(self.add_btn)
         self.say = QLineEdit()
+        self.say.setAcceptDrops(False)          # lo suelto lo recoge la ventana entera
+        self.say.installEventFilter(self)
+        self.say.textChanged.connect(self.tray.set_text)
         self.say.setObjectName("aoSay")
         self.say.setMaxLength(4000)
         self.say.returnPressed.connect(self._say)
@@ -613,9 +674,14 @@ class Conversation(QFrame):
             while cut and st.log[cut - 1].who == "ai":
                 cut -= 1
         choosing = st.phase == O.CHOOSING
-        self._part("log", st.log[:cut], self._log)
+        can = st.phase in SAY
+        files = st.files if can else tuple(replace(f, fixed=True) for f in st.files)     # cerrado: solo se miran
+        log = lambda ms: (ms, tuple(f for f in files if any(f.id in m.files for m in ms)), can) if ms else ()   # noqa: E731
+        self._part("log", log(st.log[:cut]), self._log)
         self._part("facts", st.facts if choosing else (), self._facts)
-        self._part("last", st.log[cut:], self._log)
+        self._part("last", log(st.log[cut:]), self._log)
+        if not choosing:
+            self.thumbs = {}                    # una miniatura que llegue tarde ya no tiene dónde ir
         self._part("ideas", st.ideas if choosing else (), self._ideas)
         self._part("questions", st.questions if st.phase == O.ASKING else (), self._questions)
         self._part("steps", (st.steps, st.phase) if st.phase in (O.WORKING, O.STOPPED, O.PROBLEM) and st.steps else (),
@@ -636,10 +702,14 @@ class Conversation(QFrame):
         self.cap.setVisible(bool(st.spend.cap))
         self.cap.setValue(int(max(0.0, min(1.0, st.spend.ratio)) * 1000))
         restyle(self.cap, k="bad" if st.spend.full else "warn" if st.spend.ratio >= .8 else "")
-        can = st.phase in SAY
         self.say.setEnabled(can)
+        self.add_btn.setEnabled(can)
         self.send_btn.setEnabled(can)
-        self.say.setPlaceholderText(tr(SAY.get(st.phase, "Para seguir, pulsa «Otro encargo»")))
+        self.hint()
+
+    def hint(self) -> None:
+        phase = self.st.phase if self.st is not None else ""
+        self.say.setPlaceholderText(tr(SAY.get(phase, "Para seguir, pulsa «Otro encargo»")))
 
     def _part(self, key: str, data, build) -> None:
         p = self.parts[key]
@@ -653,29 +723,79 @@ class Conversation(QFrame):
 
     def _say(self) -> None:
         t = self.say.text().strip()
-        if t and self.st is not None and self.st.phase in SAY:
-            self.say.clear()
-            self._stick = True
-            self.cmd.emit("say", {"text": t})
+        if not (t or self.tray.items) or self.st is None or self.st.phase not in SAY:
+            return
+        if self.tray.reading:                   # sale solo en cuanto se acabe de leer
+            self._send_after = True
+            return
+        self._send_after = False
+        files = self.tray.take()                # antes de vaciar el campo: el uso propuesto sale de lo escrito
+        self.say.clear()
+        self._stick = True
+        self.cmd.emit("say", {"text": t, "files": files} if files else {"text": t})
+
+    # -------------------------------------------------------- adjuntos
+    def _next_file(self) -> int:
+        import ai_order_files as F
+        return max([F.number(f.id) for f in self.st.files] if self.st is not None else [], default=0) + 1
+
+    def _add_menu(self) -> None:
+        import ai_order_files_ui as FU
+        self._menu = FU.add_menu(self, self.cfg, self.add_files)
+        self._menu.popup(self.add_btn.mapToGlobal(self.add_btn.rect().topLeft()) - QPoint(0, self._menu.sizeHint().height()))
+
+    def add_files(self, entries) -> bool:
+        if not entries or not self.attach or self.st is None or self.st.phase not in SAY:
+            return False
+        self._send_after = False
+        self.tray.add(entries)
+        self.say.setFocus()
+        return True
+
+    def _tray_changed(self) -> None:
+        if self._send_after and not self.tray.reading:
+            self._say()
+
+    def eventFilter(self, o, e):
+        if o is self.say and self.attach:
+            import ai_order_files_ui as FU
+            if FU.paste_key(e):
+                return self.add_files(FU.from_mime(QApplication.clipboard().mimeData(), True))
+        return super().eventFilter(o, e)
 
     # -------------------------------------------------------- partes
-    def _log(self, v, log) -> None:
+    def _log(self, v, data) -> None:
+        import ai_order_files_ui as FU
+        log, files, can = data
+        byid = {f.id: f for f in files}
         for m in log:
             if m.who == "me":
-                b = lbl(m.text, "aoMe")
-                b.setMaximumWidth(560)
-                h = QHBoxLayout()
-                h.addStretch(1)
-                h.addWidget(b, 6)
-                v.addLayout(h)
-                if m.files:
+                if m.text:
+                    b = lbl(m.text, "aoMe")
+                    b.setMaximumWidth(560)
+                    h = QHBoxLayout()
+                    h.addStretch(1)
+                    h.addWidget(b, 6)
+                    v.addLayout(h)
+                for i in m.files:
+                    if i in byid:
+                        c = FU.FileCard(byid[i], actions=can and self.attach)
+                        c.setMaximumWidth(560)
+                        c.use.connect(lambda k, u: self.cmd.emit("file_use", {"id": k, "use": u}), Qt.QueuedConnection)
+                        c.remove.connect(lambda k: self.cmd.emit("detach", {"id": k}), Qt.QueuedConnection)
+                        h = QHBoxLayout()
+                        h.addStretch(1)
+                        h.addWidget(c, 6)
+                        v.addLayout(h)
+                names = [n for n in m.files if n not in byid]
+                if names:
                     f = QHBoxLayout()
                     f.addStretch(1)
-                    for n in m.files[:3]:
+                    for n in names[:3]:
                         c = lbl(n, "aoFile", False)
                         f.addWidget(c)
-                    if len(m.files) > 3:
-                        f.addWidget(lbl(f"+{len(m.files) - 3}", "aoFile", False))
+                    if len(names) > 3:
+                        f.addWidget(lbl(f"+{len(names) - 3}", "aoFile", False))
                     v.addLayout(f)
             else:
                 v.addWidget(lbl(m.text, "aoTitle" if m.kind == "title" else "aoText"))
@@ -695,8 +815,9 @@ class Conversation(QFrame):
             h.addWidget(k)
             val = lbl(fa.value, "aoVal")
             h.addWidget(val, 1)
-            guess = lbl(tr("lo supongo yo"), "aoGuess", False)
-            guess.setVisible(fa.assumed)
+            missing = fa.source == "missing"
+            guess = lbl(tr("falta") if missing else tr("lo supongo yo"), "aoGuess", False)
+            guess.setVisible(missing or (fa.source == "guess" if fa.source else fa.assumed))
             h.addWidget(guess)
             r.clicked.connect(lambda h=h, val=val, g=guess, fa=fa: self._correct(h, val, g, fa))
             c.addWidget(r)
@@ -723,7 +844,7 @@ class Conversation(QFrame):
                 val.setText(t)
                 self.cmd.emit("correct", {"key": fa.key, "value": t})
             else:
-                guess.setVisible(fa.assumed)
+                guess.setVisible(fa.source in ("guess", "missing") if fa.source else fa.assumed)
             val.show()
             e.hide()
             e.deleteLater()
@@ -1135,8 +1256,10 @@ class OrderView(QWidget):
     history = Signal(QWidget)
     moded = Signal(str)
 
-    def __init__(self, order, mascot=None, name: str = "Pula", settings=None, parent=None):
+    def __init__(self, order, mascot=None, name: str = "Pula", settings=None, parent=None, cfg: str = "",
+                 attach: bool = False):
         super().__init__(parent)
+        self.setAcceptDrops(attach)
         self.setObjectName("aoView")
         self.setAttribute(Qt.WA_StyledBackground, True)
         self.setStyleSheet(QSS)
@@ -1162,7 +1285,7 @@ class OrderView(QWidget):
         self.split.setObjectName("aoSplit")
         self.split.setHandleWidth(8)
         self.split.setChildrenCollapsible(False)
-        self.conv = Conversation(mascot, name)
+        self.conv = Conversation(mascot, name, cfg=cfg, attach=attach)
         self.work = WorkSide()
         self.conv.fetch = self.work.fetch = self.fetch
         self.split.addWidget(self.conv)
@@ -1214,6 +1337,24 @@ class OrderView(QWidget):
         self.work.set_mode(mode)
         self.moded.emit(mode)
 
+    # -------------------------------------------------------- soltar en cualquier parte
+    def dragEnterEvent(self, e):
+        import ai_order_files_ui as FU
+        if FU.can_drop(e.mimeData()) and self.conv.add_btn.isEnabled():
+            e.acceptProposedAction()
+            self.conv.say.setPlaceholderText(tr("Suéltalo para añadirlo al encargo"))
+
+    def dragLeaveEvent(self, e):
+        self.conv.hint()
+
+    def dropEvent(self, e):
+        import ai_order_files_ui as FU
+        self.conv.hint()
+        if self.conv.add_files(FU.from_mime(e.mimeData())):
+            e.acceptProposedAction()
+            if self.mode == "max":              # se ve dónde ha caído
+                self.set_mode("both")
+
     def _got(self, place: str, key, img) -> None:
         if place == "big":
             self.work.set_image(key, img)
@@ -1223,17 +1364,21 @@ class OrderView(QWidget):
 
 # ------------------------------------------------------------------ la bienvenida C: escribir el encargo
 class OrderBox(QFrame):
-    """Varias líneas, con fotos. Se usa como el buscador de siempre: `text()`, `setText()`, `textChanged`, `returnPressed`."""
+    """Varias líneas, con adjuntos (`tray`). Se usa como el buscador de siempre: `text()`, `setText()`, `textChanged`, `returnPressed`."""
     textChanged = Signal(str)
     returnPressed = Signal()
     order = Signal()
     files_changed = Signal()
 
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, cfg: str = "", attach: bool = True):
         super().__init__(parent)
+        import ai_order_files_ui as FU
         self.setObjectName("aoBox")
         self.setStyleSheet(QSS)
-        self.files: list[str] = []
+        self.cfg = cfg
+        self.tray = FU.Tray(cfg, wide=True)
+        self.tray.plain = not attach
+        self.tray.changed.connect(self.files_changed)
         v = QVBoxLayout(self)
         v.setContentsMargins(16, 12, 12, 10)
         v.setSpacing(8)
@@ -1245,13 +1390,11 @@ class OrderBox(QFrame):
         self.edit.textChanged.connect(self._typed)
         self.edit.installEventFilter(self)
         v.addWidget(self.edit)
-        self.chips = QHBoxLayout()
-        self.chips.setSpacing(6)
+        v.addWidget(self.tray)
         r = QHBoxLayout()
         r.setSpacing(8)
-        r.addLayout(self.chips)
         self.add_btn = btn(tr("Añadir"), self.choose, icon="clip")
-        self.add_btn.setToolTip(tr("Fotos o archivos para este encargo"))
+        self.add_btn.setToolTip(tr("Imágenes, documentos o referencias para este encargo"))
         r.addWidget(self.add_btn)
         r.addStretch(1)
         mic = QWidget()
@@ -1283,6 +1426,7 @@ class OrderBox(QFrame):
         fm = self.edit.fontMetrics()
         self.edit.setFixedHeight(max(2, min(6, lines)) * fm.lineSpacing() + 20)
         restyle(self, on=bool(t.strip()))
+        self.tray.set_text(t)
         self.textChanged.emit(t)
 
     def resizeEvent(self, e):
@@ -1294,36 +1438,26 @@ class OrderBox(QFrame):
         if e.type() == e.Type.KeyPress and e.key() in (Qt.Key_Return, Qt.Key_Enter) and not e.modifiers() & Qt.ShiftModifier:
             self.returnPressed.emit()
             return True
+        import ai_order_files_ui as FU
+        if FU.paste_key(e):
+            fs = FU.from_mime(QApplication.clipboard().mimeData(), True)
+            self.tray.add(fs)
+            return bool(fs)
         return False
 
+    @property
+    def files(self) -> list:
+        """Las rutas de lo añadido que está en el disco."""
+        return [i.att.local_path if i.att is not None and i.att.local_path else i.entry for i in self.tray.items
+                if (i.att is not None and i.att.local_path) or (isinstance(i.entry, str) and os.path.isabs(i.entry))]
+
     def choose(self) -> None:
-        from PySide6.QtWidgets import QFileDialog
-        exts = " ".join("*" + x for x in O.IMAGE_EXT)
-        fs, _ = QFileDialog.getOpenFileNames(self, tr("Añadir al encargo"), "", f"{tr('Fotos')} ({exts});;{tr('Todos')} (*.*)")
-        self.add(fs)
+        import ai_order_files_ui as FU
+        self._menu = FU.add_menu(self, self.cfg, self.add)
+        self._menu.popup(self.add_btn.mapToGlobal(self.add_btn.rect().bottomLeft()))
 
-    def add(self, paths) -> None:
-        for p in paths:
-            p = os.path.normpath(p)
-            if p not in self.files:
-                self.files.append(p)
-        self._chips()
-
-    def remove(self, p: str) -> None:
-        if p in self.files:
-            self.files.remove(p)
-        self._chips()
-
-    def _chips(self) -> None:
-        clear(self.chips)
-        for p in self.files[:3]:
-            n = os.path.basename(p)
-            b = btn((n if len(n) <= 24 else n[:14] + "…" + n[-8:]) + "  ×", lambda p=p: self.remove(p), icon="image")
-            b.setToolTip(p + "\n" + tr("Clic: quitarla del encargo"))
-            self.chips.addWidget(b)
-        if len(self.files) > 3:
-            self.chips.addWidget(lbl(f"+{len(self.files) - 3}", "aoFile", False))
-        self.files_changed.emit()
+    def add(self, entries) -> None:
+        self.tray.add(entries)
 
 
 # ------------------------------------------------------------------ el aviso de la fila de pestañas

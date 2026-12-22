@@ -236,6 +236,12 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   `idle` (si espera respuesta, solo avisa), retocar a mano (`editing` → `open_ready` → `open_in` → `edited`) y
   `WorkWindow`. `Simulator`/`SimService` = encargo simulado, solo pruebas y capturas (`python tools/captura_encargo.py
   <carpeta>`). Pruebas en `tests/test_ai_order.py` y `tests/test_ai_order_ui.py`.
+  Adjuntos (D-254): al encargar y a mitad (`say {files}`, `file_use`, `detach`), con Añadir (archivo, pegar, Library,
+  Referencias), soltar o Ctrl+V. `ai_order_files` (sin Qt) entre el lector `ai_attachments` y la ficha `ai_order.File`:
+  `read` (lo que está en LIBRARY entra por ella: vale lo privado), `propose` («Usar en el diseño» solo si el texto lo
+  dice), `with_use`. `ai_order_files_ui`: `FileCard`, `Tray` (lee en un hilo; encargar espera a que acabe) y
+  `LibraryPicker`. Si sale o no lo dice el motor (`Draft.files`, `OrderState.files`); la ficha nunca enseña que sale lo que
+  el lector no deja. Un servicio sin `attachments = True` recibe rutas y a mitad no se añade nada.
 - `app_settings.py` (sin Qt) + `app_settings_ui.py` + `app_settings_events.py` — **Ajustes de PhootFlow** (propuesta B
   aprobada: pantalla en el Shell, como Library). Botón «Ajustes» del carril entre Academy y la línea (`ModuleRail.settings`,
   borde magenta con la pantalla a la vista), Ctrl+, y Editar › «Ajustes de PhootFlow…» (`shell_wiring.show_settings`,

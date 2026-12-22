@@ -35,6 +35,16 @@ def offered(shell):
         return None
 
 
+def cfg_of(shell) -> str:
+    import library_ui as LU
+    return LU._cfg_dir(shell)
+
+
+def takes_files(s) -> bool:
+    """¿El motor admite adjuntos leídos (D-254)? Si no, recibe rutas y a mitad no se añade nada."""
+    return bool(getattr(s, "attachments", False))
+
+
 def ctl(shell):
     c = getattr(shell, "ai_orders", None)
     if c is None:
@@ -208,7 +218,8 @@ class Ctl(QObject):
             self.leave()
             import ai_order_ui as OU
             m = mascot(self.shell)
-            self.view = OU.OrderView(order, m, m.name if m else "Pula", self.shell.s)
+            self.view = OU.OrderView(order, m, m.name if m else "Pula", self.shell.s, cfg=cfg_of(self.shell),
+                                     attach=takes_files(O.service()))
             self.view.retouch.connect(self.retouch)
             self.view.detach.connect(self.detach)
             self.view.another.connect(self.another)

@@ -18,8 +18,14 @@ Un `Order`:
     send(orden, **datos)                        # nunca bloquea; una orden que ya no toca se ignora
     preview(pieza, lado) -> bytes | None        # PNG de cómo va, para la persona (no sale del equipo); en un hilo
 
-Órdenes (`COMMANDS`): answer {values: {pregunta: valor}, rest: bool}, correct {key, value}, say {text}, choose {idea},
-more_ideas, no_photos, stop, resume, keep, undo, suggestion {answer: yes|no|mute}, editing {piece}, edited {piece}.
+Órdenes (`COMMANDS`): answer {values: {pregunta: valor}, rest: bool}, correct {key, value}, say {text, files}, choose
+{idea}, more_ideas, no_photos, stop, resume, keep, undo, suggestion {answer: yes|no|mute}, editing {piece}, edited
+{piece}, file_use {id, use}, detach {id}.
+
+Adjuntos (D-254): un servicio con `attachments = True` recibe en `draft`, `start` y `say` objetos
+`ai_attachments.Attachment` ya leídos (`ai_order_files.read`, en un hilo de la ventana), y dice él qué pasa con cada uno en
+`Draft.files` y `OrderState.files` (`File`, con `ai_order_files.file_of`): si sale, si se queda y por qué. Sin
+`attachments`, recibe rutas y a mitad del encargo no se añade nada. `Msg.files` = ids de esas fichas (o nombres).
 
 `editing` = la persona va a retocar esa pieza a mano: el motor para, guarda y deja `Piece.path` listo **antes** de
 avisar con `Piece.open_ready`; entonces la ventana la abre en su módulo. `edited` = ha vuelto.
@@ -27,6 +33,7 @@ avisar con `Piece.open_ready`; entonces la ventana la abre en su módulo. `edite
 `Simulator`/`SimService` recorren las cinco láminas sin IA, sin red y sin gasto (pruebas y capturas)."""
 from __future__ import annotations
 
+import base64
 import threading
 import time
 from dataclasses import asdict, dataclass, field, replace
@@ -38,15 +45,32 @@ PHASES = (ASKING, CHOOSING, WORKING, STOPPED, DONE, KEPT, UNDONE, PROBLEM)
 WAITING = (ASKING, CHOOSING, PROBLEM)       # espera una respuesta: siempre solo el aviso
 OPEN = (ASKING, CHOOSING, WORKING, STOPPED, DONE, PROBLEM)   # sigue en «Continuar»
 COMMANDS = ("answer", "correct", "say", "choose", "more_ideas", "no_photos", "stop", "resume", "keep", "undo",
-            "suggestion", "editing", "edited")
+            "suggestion", "editing", "edited", "file_use", "detach")
 
 
 @dataclass(frozen=True)
 class Msg:
     who: str                    # me / ai
     text: str                   # texto llano (nunca HTML)
-    files: tuple = ()           # nombres de lo adjunto
+    files: tuple = ()           # ids de `OrderState.files`, o nombres
     kind: str = "text"          # text / title
+
+
+@dataclass(frozen=True)
+class File:
+    """La ficha de un adjunto, ya decidida por el motor: la ventana la enseña tal cual."""
+    id: str                     # «adj1»: el número no se reutiliza aunque se quite
+    title: str = ""
+    kind: str = "unknown"       # image / text / table / document / pdf / folder / unknown
+    summary: str = ""
+    use: str = "reference"      # design / reference
+    fixed: bool = False         # el uso no se puede cambiar («Solo referencia» en Referencias)
+    can_send: bool = False
+    why: str = ""               # por qué sale o se queda, en llano
+    warnings: tuple = ()
+    ok: bool = True             # se ha podido leer
+    thumb: bytes | None = None  # PNG
+    removed: bool = False
 
 
 @dataclass(frozen=True)
@@ -56,6 +80,7 @@ class Fact:
     label: str
     value: str
     assumed: bool = False       # «lo supongo yo»
+    source: str = ""            # said / guess / missing; vacío = lo que diga `assumed`
 
 
 @dataclass(frozen=True)
@@ -170,6 +195,7 @@ class OrderState:
     ideas: tuple = ()
     steps: tuple = ()
     pieces: tuple = ()
+    files: tuple = ()                           # (File, …), también los quitados
     working_on: str = ""                        # id de la pieza en la que trabaja
     now: str = ""                               # lo que hace ahora, en una línea
     egress: Egress = field(default_factory=Egress)
@@ -186,12 +212,19 @@ class OrderState:
     def piece(self, pid: str) -> Piece | None:
         return next((p for p in self.pieces if p.id == pid), None)
 
+    def file(self, fid: str) -> File | None:
+        return next((f for f in self.files if f.id == fid), None)
+
     def to_dict(self) -> dict:
-        return asdict(self)
+        d = asdict(self)
+        for f in d["files"]:
+            if f["thumb"]:
+                f["thumb"] = base64.b64encode(f["thumb"]).decode("ascii")
+        return d
 
 
 _NESTED = {"log": Msg, "stages": Step, "facts": Fact, "questions": Question, "ideas": Idea, "steps": Step,
-           "pieces": Piece}
+           "pieces": Piece, "files": File}
 _ONE = {"egress": Egress, "photo": PhotoNotice, "spend": Spend, "problem": Problem, "suggestion": Suggestion}
 
 
@@ -203,6 +236,8 @@ def _build(cls, d):
     if isinstance(d, cls):
         return d
     known = cls.__dataclass_fields__
+    if cls is File and isinstance(d.get("thumb"), str):
+        d = dict(d, thumb=base64.b64decode(d["thumb"]))
     return cls(**{k: _tup(v) for k, v in dict(d).items() if k in known})
 
 
@@ -238,6 +273,7 @@ class Draft:
     photos: bool = False        # hay fotos que podrían salir: se ofrece «Sin fotos»
     month: str = ""
     cap: str = ""
+    files: tuple = ()           # (File, …): qué pasaría con cada adjunto
 
 
 # ------------------------------------------------------------------ el servicio
@@ -326,14 +362,17 @@ class Simulator(BaseOrder):
     """El cartel de la fiesta de principio a fin. `tick()` da un paso de trabajo (lo llama la prueba o un reloj)."""
 
     def __init__(self, text: str, files=(), with_photos: bool = True, painter=None, oid: str = "sim-1"):
-        names = tuple(str(f).replace("\\", "/").rsplit("/", 1)[-1] for f in files)
+        self.atts = {a.id: a for a in files if hasattr(a, "payload")}
+        self.gone: set = set()
+        names = tuple(self.atts) or tuple(str(f).replace("\\", "/").rsplit("/", 1)[-1] for f in files)
         super().__init__(OrderState(oid, "Cartel Nochevieja", ASKING, 0, time.time()))
-        self.photos = bool(files) and with_photos
+        self.with_photos = with_photos
+        self.photos = with_photos and any(_goes(f) for f in files)
         self.has_files = bool(files)
         self.painter = painter                  # fn(pieza, paso, lado) -> PNG
         self.step = 0
         self.update(
-            log=(Msg("me", text, names), Msg("ai", "Me faltan tres cosas. Pulsa o escribe:")),
+            files=self._files(), log=(Msg("me", text, names), Msg("ai", "Me faltan tres cosas. Pulsa o escribe:")),
             stages=self._stages(0), egress=self._out("sent"), spend=self._spend(.01),
             questions=(Question("where", "¿Dónde lo va a ver la gente?", (("street", "En la calle"), ("venue", "En la sala"),
                                                                          ("instagram", "En Instagram"), ("many", "Varios")), "street"),
@@ -346,6 +385,25 @@ class Simulator(BaseOrder):
         return tuple(Step(t, "ok" if i < n else ("wait" if wait else "now") if i == n else "no")
                      for i, t in enumerate(names))
 
+    def _files(self) -> tuple:
+        import ai_order_files as F
+        return F.files_of(self.atts.values(), self.with_photos, self.gone)
+
+    def _attached(self, cmd: str, d: dict) -> None:
+        import ai_order_files as F
+        a = self.atts.get(d.get("id"))
+        if a is None or a.id in self.gone:
+            return
+        if cmd == "file_use":
+            self.atts[a.id] = F.with_use(a, d.get("use"))
+            self.update(files=self._files())
+            return
+        self.gone.add(a.id)
+        self.update(files=self._files(), log=self._st.log + (
+            Msg("me", f"Quitar «{a.title}»"),
+            Msg("ai", "Quitado. Ya no lo uso" + (", aunque lo que ya había salido no se puede recoger."
+                                                 if a.can_send and self._st.phase != ASKING else "."))))
+
     def _out(self, state: str) -> Egress:
         t = "lo que escribes y los textos, medidas y colores del cartel."
         if self.has_files:
@@ -355,14 +413,19 @@ class Simulator(BaseOrder):
 
     @staticmethod
     def _spend(v: float) -> Spend:
-        f = lambda x: f"{x:.2f}".replace(".", ",") + " €"   # noqa: E731
-        return Spend("≈ " + f(v), f(.42 + v), "5 €", (.42 + v) / 5)
+        f = lambda x: f"{x:.2f}".replace(".", ",") + " US$"   # noqa: E731
+        return Spend("≈ " + f(v), f(.42 + v), "5 US$", (.42 + v) / 5)
 
     # -------------------------------------------------------- órdenes
     def send(self, cmd: str, **d) -> None:
         st = self._st
         if cmd == "say":
-            self.update(log=st.log + (Msg("me", str(d.get("text", ""))), Msg("ai", "Apuntado.")))
+            new = [a for a in d.get("files") or () if hasattr(a, "payload")]
+            self.atts.update({a.id: a for a in new})
+            self.update(files=self._files(), log=st.log + (Msg("me", str(d.get("text", "")), tuple(a.id for a in new)),
+                                                           Msg("ai", "Lo miro y lo tengo en cuenta." if new else "Apuntado.")))
+        elif cmd in ("file_use", "detach"):
+            self._attached(cmd, d)
         elif cmd == "answer" and st.phase == ASKING:
             v = {q.id: q.value for q in st.questions}
             v.update(d.get("values") or {})
@@ -380,8 +443,8 @@ class Simulator(BaseOrder):
                         working_on="poster", photo=None)
             self._work()
         elif cmd == "no_photos":
-            self.photos = False
-            self.update(photo=None, egress=self._out("now" if st.phase == WORKING else "sent"))
+            self.photos = self.with_photos = False
+            self.update(photo=None, files=self._files(), egress=self._out("now" if st.phase == WORKING else "sent"))
         elif cmd == "stop" and st.phase == WORKING:
             self.update(phase=STOPPED, now="", egress=self._out("sent"),
                         log=st.log + (Msg("ai", "Parado. Lo hecho está guardado."),))
@@ -425,7 +488,7 @@ class Simulator(BaseOrder):
         if n == 1 and self.photos:
             photo = PhotoNotice("Tu foto sale a Anthropic", (("Qué", "sala-aurora.jpg, copia de 1024 px y sin metadatos. El "
                                 "original no sale."), ("Para qué", "Ver dónde se lee mejor el texto"),
-                                ("Antes", "Comprobado en tu equipo: no hay caras"), ("Coste", "≈ 0,02 €")))
+                                ("Antes", "Comprobado en tu equipo: no hay caras"), ("Coste", "≈ 0,02 US$")))
         self.update(steps=tuple(Step(t, "ok" if i < n else "now" if i == n else "no", d if i == n else "")
                                 for i, (t, d) in enumerate(_STEPS)),
                     stages=self._stages(2, False, f"Cartel · paso {min(n + 1, len(_STEPS))} de {len(_STEPS)}"),
@@ -457,7 +520,7 @@ class Simulator(BaseOrder):
         p = {"offline": Problem("offline", "Sin conexión", f"Se ha cortado en el paso {self.step + 1} de {len(_STEPS)}. Lo hecho "
                                 "está en el cartel y tu encargo, guardado.", "Lo hecho está guardado.",
                                 (("resume", "Seguir desde ahí", True), ("undo", "Deshacer lo hecho", False))),
-             "cap": Problem("cap", "Has llegado a tu tope", "Este mes llevas los 5,00 € que pusiste. He parado antes de gastar "
+             "cap": Problem("cap", "Has llegado a tu tope", "Este mes llevas los 5,00 US$ que pusiste. He parado antes de gastar "
                             "más.", "El cartel está guardado.", (("settings", "Subir el tope ›", True), ("undo", "Deshacer lo hecho",
                                                                                                        False)))}[kind]
         self.update(phase=PROBLEM, problem=p, now="", egress=self._out("sent"))
@@ -466,8 +529,15 @@ class Simulator(BaseOrder):
         return self.painter(piece, self.step, side) if self.painter else None
 
 
+def _goes(f) -> bool:
+    """¿Es una foto que saldría? (una ruta suelta se toma por foto)"""
+    return f.kind == "image" and f.can_send if hasattr(f, "payload") else True
+
+
 class SimService:
     """Servicio simulado: para pruebas y capturas, nunca en el programa."""
+
+    attachments = True
 
     def __init__(self, on: bool = True, painter=None):
         self.on = on
@@ -478,11 +548,16 @@ class SimService:
         return self.on
 
     def draft(self, text: str, files=()) -> Draft:
+        import ai_order_files as F
         if any(w in text.lower() for w in ("edita las fotos", "revela")):
             return Draft(False, "Esto aún no sé hacerlo. De momento hago carteles, publicaciones y otros diseños.")
+        n = sum(map(_goes, files))
+        docs = sum(1 for f in files if hasattr(f, "payload") and f.can_send and f.kind != "image")
         t = "Al encargar irá a Anthropic lo que has escrito" + (
-            " y, si hace falta verla, 1 foto: copia reducida, sin metadatos. El original no sale." if files else ".")
-        return Draft(True, "", "", Egress("none", "Aún no ha salido nada.", t), bool(files), "0,42 €", "5 €")
+            (" y el texto de lo que has añadido" if docs else "")
+            + (f" y, si hace falta, {n} foto{'s' * (n > 1)}: copia reducida, sin metadatos. El original no sale." if n else "."))
+        return Draft(True, "", "", Egress("none", "Aún no ha salido nada.", t), bool(n), "0,42 US$", "5 US$",
+                     F.files_of([f for f in files if hasattr(f, "payload")]))
 
     def start(self, text: str, files=(), with_photos: bool = True) -> Simulator:
         o = Simulator(text, files, with_photos, self.painter, f"sim-{len(self.list) + 1}")

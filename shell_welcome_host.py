@@ -176,11 +176,11 @@ def refresh(shell) -> None:
 
 
 def _ai(shell):
-    """(servicio, mascota) si se ofrece encargar a la IA; None = la bienvenida de siempre."""
+    """(servicio, mascota, carpeta de datos) si se ofrece encargar a la IA; None = la bienvenida de siempre."""
     try:
         import ai_order_host as AOH
         s = AOH.offered(shell)
-        return (s, AOH.mascot(shell)) if s is not None else None
+        return (s, AOH.mascot(shell), _cfg(shell)) if s is not None else None
     except Exception:
         return None
 

@@ -58,16 +58,33 @@ def main(out: str, widths) -> None:
         settle()
         (w or sh).grab().save(os.path.join(out, name + ".png"))
 
-    foto = os.path.join(os.environ["APPDATA"], "sala-aurora.jpg")
-    open(foto, "wb").write(paint("idea-a", 1, 400))
+    from PIL import Image, ImageOps
+    import ai_attachments as AT
+    def fake(name, w, h, a, b):                 # fotos sintéticas: un degradado
+        p = os.path.join(os.environ["APPDATA"], name)
+        ImageOps.colorize(Image.linear_gradient("L").resize((w, h)), a, b).save(p)
+        return p
+    foto = fake("sala-aurora.jpg", 1500, 1000, (30, 24, 70), (214, 150, 60))
+    grupo = fake("grupo-2024.jpg", 1200, 800, (90, 40, 60), (240, 200, 170))
+    logo = fake("logo-aurora.png", 400, 400, (236, 200, 110), (120, 80, 20))
+    textos = os.path.join(os.environ["APPDATA"], "textos-fiesta.txt")
+    with open(textos, "w", encoding="utf-8") as f:
+        f.write("Nochevieja en la Sala Aurora. 31 de diciembre, 23:00. Entrada 25 € con copa.")
+    AT.FACES = lambda rgb: [[100, 80, 90, 90], [300, 90, 90, 90]] if rgb.shape[1] == 1200 else []
+
+    def read(tray):
+        while tray.reading:
+            settle(0.05)
     for width in widths:
         sh.resize(width, 900)
         sh.show()
         SWH.show(sh)
         k = f"{width}-"
         scr = sh.welcome
-        scr.search.add([foto])
         scr.search.setText(ORDER)
+        shot(k + "0a-bienvenida-sin-adjuntos")
+        scr.search.add([foto, textos, grupo])
+        read(scr.search.tray)
         shot(k + "0-bienvenida")
         scr.order()
         c = AOH.ctl(sh)
@@ -80,6 +97,15 @@ def main(out: str, widths) -> None:
         shot(k + "3-foto")
         o.tick(), o.tick()
         shot(k + "4-trabajando")
+        conv = c.view.conv
+        conv.say.setText("Pon este logo abajo")
+        conv.add_files([logo])
+        read(conv.tray)
+        shot(k + "4f-adjunto-a-mitad")
+        conv._say()
+        shot(k + "4g-adjunto-enviado")
+        o.send("detach", id=o.state.files[-1].id)
+        shot(k + "4h-adjunto-quitado")
         c.view.set_mode("max")
         shot(k + "4b-ampliado")
         c.view.set_mode("fold")
@@ -111,7 +137,8 @@ def main(out: str, widths) -> None:
         shot(k + "9-guardado")
         SWH.show(sh)
     sh.hide()
-    os._exit(0)
+    import ctypes
+    ctypes.windll.kernel32.TerminateProcess(ctypes.c_void_p(-1), 0)     # con Qt vivo, `os._exit` da error al salir
 
 
 if __name__ == "__main__":

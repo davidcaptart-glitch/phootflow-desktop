@@ -179,7 +179,8 @@ class WelcomeScreen(QWidget):
         self.spaces: list = []
         self.style = W.DEFAULT_STYLE
         self.never = False
-        self.ai = None                   # (servicio, mascota): se puede encargar a la IA (ai_order)
+        self.ai = None                   # (servicio, mascota, carpeta de datos): se puede encargar a la IA (ai_order)
+        self._order_after = False
         self.ai_text, self.ai_files, self.ai_photos = "", [], True   # lo escrito no se pierde al rehacerla
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
@@ -590,7 +591,7 @@ class WelcomeScreen(QWidget):
         mid.addWidget(lead)
         if self.ai is not None:
             import ai_order_ui as OU
-            self.search = OU.OrderBox()
+            self.search = OU.OrderBox(cfg=self.ai[2], attach=self._takes_files())
         else:
             self.search = QLineEdit()
         self.search.setObjectName("wcSearch" if self.ai is None else "aoBox")
@@ -623,7 +624,7 @@ class WelcomeScreen(QWidget):
         self.drop.setMinimumHeight(120)
         dv = QVBoxLayout(self.drop)
         dv.addStretch(1)
-        d1 = _label("Suelta aquí una carpeta de fotos o un archivo" if self.ai is None else "Suelta aquí fotos o una carpeta",
+        d1 = _label("Suelta aquí una carpeta de fotos o un archivo" if self.ai is None else "Suelta aquí fotos, documentos o una carpeta",
                     "wcTitle")
         d1.setStyleSheet(f"color: {T.TEXT_STRONG}; font-weight: 600;")
         d1.setAlignment(Qt.AlignCenter)
@@ -671,7 +672,7 @@ class WelcomeScreen(QWidget):
         self.hits: list[W.Hit] = []
         if self.ai is not None:
             self.search.setText(self.ai_text)
-            self.search.add(self.ai_files)
+            self.search.tray.restore(self.ai_files)
             self._fill_hits(self.search.text())
         return page
 
@@ -704,21 +705,37 @@ class WelcomeScreen(QWidget):
         self._fill_hits(self.search.text())
 
     def _files(self) -> None:
-        self.ai_files = list(self.search.files)
+        self.ai_files = list(self.search.tray.items)
         self._fill_hits(self.search.text())
+        if self._order_after and not self.search.tray.reading:
+            self.order()
+
+    def _takes_files(self) -> bool:
+        return bool(getattr(self.ai[0], "attachments", False))
+
+    def _attached(self) -> list:
+        """Lo que se le da al motor: los adjuntos leídos o, si aún no los admite, sus rutas."""
+        if not self._takes_files():
+            return list(self.search.files)
+        import ai_order_files as F
+        a = self.search.tray.atts()
+        return a if self.ai_photos else F.without_photos(a)
 
     def _draft(self, text: str):
         """Lo que el motor dice de este encargo antes de hacerlo (sin red); None si no contesta."""
         try:
-            return self.ai[0].draft(text, list(self.ai_files) if self.ai_photos else [])
+            return self.ai[0].draft(text, self._attached() if self.ai_photos or self._takes_files() else [])
         except Exception:
             return None
 
     def _fill_order(self, text: str) -> None:
         import ai_order_ui as OU
         import settings_link as SL
+        if text != self.ai_text:
+            self._order_after = False
         self.ai_text = text
         d = self.ai_draft = self._draft(text)
+        self.search.tray.set_said(d.files if d is not None else ())
         OU.clear(self.ai_out)
         if d is not None and (d.egress.head or d.egress.text):
             self.ai_out.addWidget(OU.egress_row(d.egress))
@@ -741,7 +758,7 @@ class WelcomeScreen(QWidget):
             self.hits_box.addWidget(why)
         if can:
             self.hits_box.addWidget(_label(SL.tr("O hacerlo tú"), "wcMuted"))
-        for p in self.ai_files[:1]:
+        for p in self.search.files[:1]:
             self.hits_box.addWidget(self._line("library", SL.tr("Abrirlo sin más"), os.path.basename(p), "drop", p, False))
 
     def can_order(self) -> bool:
@@ -749,8 +766,11 @@ class WelcomeScreen(QWidget):
         return self.ai is not None and d is not None and d.can and bool(self.ai_text.strip())
 
     def order(self) -> None:
-        if self.can_order():
-            self.act.emit("order", (self.ai_text, list(self.ai_files), self.ai_photos))
+        if not self.can_order():
+            return
+        self._order_after = self.search.tray.reading        # se encarga solo en cuanto se acabe de leer lo añadido
+        if not self._order_after:
+            self.act.emit("order", (self.ai_text, self._attached(), self.ai_photos))
 
     def forget_order(self) -> None:
         """El encargo ya está en marcha: el campo, vacío para otro."""
@@ -806,9 +826,18 @@ class WelcomeScreen(QWidget):
 
     # -------------------------------------------------------- soltar
     def dragEnterEvent(self, e):
-        if e.mimeData().hasUrls() and any(u.isLocalFile() for u in e.mimeData().urls()):
+        if self._order_page() and self._can_add(e.mimeData()) or (
+                e.mimeData().hasUrls() and any(u.isLocalFile() for u in e.mimeData().urls())):
             e.acceptProposedAction()
             self._hot(True)
+
+    def _order_page(self) -> bool:
+        return self.ai is not None and self.style == "search"
+
+    @staticmethod
+    def _can_add(md) -> bool:
+        import ai_order_files_ui as FU
+        return FU.can_drop(md)
 
     def dragLeaveEvent(self, e):
         self._hot(False)
@@ -816,9 +845,12 @@ class WelcomeScreen(QWidget):
     def dropEvent(self, e):
         self._hot(False)
         paths = [u.toLocalFile() for u in e.mimeData().urls() if u.isLocalFile()]
-        if paths and self.ai is not None and self.style == "search":
-            e.acceptProposedAction()
-            self.search.add(paths)
+        if self._order_page():
+            import ai_order_files_ui as FU
+            got = FU.from_mime(e.mimeData())
+            if got:
+                e.acceptProposedAction()
+                self.search.add(got)
         elif paths:
             e.acceptProposedAction()
             self.act.emit("drop", paths[0])

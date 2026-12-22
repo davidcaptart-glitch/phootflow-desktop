@@ -8,12 +8,15 @@ import unittest
 from unittest import mock
 
 import tests._qt_env  # noqa: E402,F401
-from PySide6.QtCore import QEvent, QSettings, Qt
+from PySide6.QtCore import QEvent, QMimeData, QSettings, Qt
 from PySide6.QtGui import QImage
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QLabel, QLineEdit, QPushButton, QStackedWidget, QVBoxLayout, QWidget
 
+import ai_attachments as AT
 import ai_order as O
+import ai_order_files as FF
+import ai_order_files_ui as FU
 import ai_order_host as AOH
 import ai_order_ui as OU
 import entitlements as EN
@@ -49,6 +52,21 @@ def button(w, text):
 def texts(w):
     pump(t=0.02)
     return " | ".join(x.text() for x in w.findChildren(QLabel) if x.isVisibleTo(w))
+
+
+def photo(folder, name, size=(300, 200)):
+    from PIL import Image
+    p = os.path.join(folder, name)
+    Image.new("RGB", size, (40, 90, 160)).save(p)
+    return p
+
+
+def setUpModule():
+    AT.FACES = lambda rgb: []           # sin caras: las fotos de prueba podrían salir
+
+
+def tearDownModule():
+    AT.FACES = None
 
 
 class Window(unittest.TestCase):
@@ -223,7 +241,8 @@ class InShell(unittest.TestCase):
         self.assertIsInstance(scr.search, OU.OrderBox)
         self.assertFalse(scr.search.go.isEnabled())
         scr.search.setText(TEXT)
-        scr.search.add([os.path.join(self.tmp, "a.jpg")])
+        scr.search.add([photo(self.tmp, "a.jpg")])
+        self.assertTrue(pump(lambda: not scr.search.tray.reading))
         self.assertIn("1 foto", texts(scr.ai_note))
         self.assertFalse(scr.ai_nophoto.isHidden())
         scr.ai_nophoto.setChecked(True)
@@ -401,6 +420,184 @@ class InShell(unittest.TestCase):
         self.assertEqual((got, b.text()), ([], "\n"))
         QTest.keyClick(b.edit, Qt.Key_Return)
         self.assertEqual(got, [1])
+
+
+class Files(unittest.TestCase):
+    """Adjuntos (D-254): fichas en la bienvenida, en el campo de abajo y en la conversación."""
+    setUp, start = InShell.setUp, InShell.start
+
+    def tray(self, *entries, text="", faces=None):
+        t = FU.Tray(self.tmp, first=lambda: 1)
+        self.addCleanup(t.deleteLater)
+        t.set_text(text)
+        t.show()
+        t.add(entries)
+        self.assertTrue(pump(lambda: not t.reading, 10))
+        return t
+
+    def test_proposes_the_use_until_the_person_chooses(self):
+        t = self.tray(photo(self.tmp, "a.jpg"))
+        self.assertEqual(t.atts()[0].use, "reference")
+        t.set_text("Un cartel con esta foto de fondo")
+        self.assertEqual(t.atts()[0].use, "design")
+        t.set_text("Un cartel parecido a esta foto")
+        self.assertEqual(t.atts()[0].use, "reference")
+        sig = t.atts()[0].sig
+        QTest.mouseClick(t.cards["adj1"].uses["design"], Qt.LeftButton)
+        self.assertTrue(pump(lambda: t.atts()[0].use == "design"))
+        a = t.atts()[0]
+        self.assertEqual((a.payload["use"], a.sig), ("design", AT.payload_sig(a.payload)))
+        self.assertNotEqual(a.sig, sig)
+        t.set_text("Un cartel parecido a esta foto")
+        self.assertEqual(t.atts()[0].use, "design")                     # lo elegido manda
+
+    def test_this_photo_is_only_one(self):
+        t = self.tray(photo(self.tmp, "a.jpg"), photo(self.tmp, "b.jpg", (90, 90)), text="con esta foto de fondo")
+        self.assertEqual([x.use for x in t.atts()], ["design", "reference"])
+        t.set_text("un álbum con estas fotos")
+        self.assertEqual([x.use for x in t.atts()], ["design", "design"])
+
+    def test_card_says_what_happens(self):
+        doc = os.path.join(self.tmp, "textos.txt")
+        with open(doc, "w", encoding="utf-8") as fh:
+            fh.write("Sala Aurora, 31 de diciembre")
+        bad = os.path.join(self.tmp, "rota.png")
+        with open(bad, "wb") as fh:
+            fh.write(b"no es una imagen")
+        with mock.patch.object(AT, "FACES", lambda rgb: [[10, 10, 50, 50]]):
+            t = self.tray(photo(self.tmp, "cara.jpg"), doc, bad)
+        c = t.cards
+        self.assertIn("Sale una cara: la foto no sale", texts(c["adj1"]))
+        self.assertFalse(c["adj1"].file.can_send)
+        self.assertIn("Sale el texto", texts(c["adj2"]))
+        self.assertIn("No se ha podido leer", texts(c["adj3"]))
+        self.assertEqual(c["adj3"].uses, {})
+
+    def test_the_engine_can_only_keep_more(self):
+        t = self.tray(photo(self.tmp, "a.jpg"))
+        t.set_said([O.File("adj1", can_send=False, why="De momento no mando fotos.")])
+        self.assertIn("De momento no mando fotos.", texts(t))
+        with mock.patch.object(AT, "FACES", lambda rgb: [[1, 1, 9, 9]]):
+            t = self.tray(photo(self.tmp, "b.jpg"))
+        t.set_said([O.File("adj1", can_send=True)])
+        self.assertFalse(t.cards["adj1"].file.can_send)
+
+    def test_reference_only_never_goes_inside(self):
+        from references import model as RM
+        b = RM.Board.open(None, self.tmp)
+        it = b.add_file(photo(self.tmp, "ref.jpg"))
+        b.save()
+        t = self.tray(f"ref:{b.project}::{it['id']}", os.path.join(self.tmp, "ref.jpg"), text="con esta foto de fondo")
+        for a in t.atts():
+            self.assertEqual((a.use, FF.fixed(a)), ("reference", True))
+            self.assertEqual(FF.with_use(a, "design").use, "reference")
+        self.assertEqual(t.cards["adj1"].uses, {})
+
+    def test_private_in_library_stays(self):
+        from library import catalog as C
+        p = photo(self.tmp, "privada.jpg")
+        cat = C.Catalog.for_cfg(self.tmp, with_adapters=False)
+        cat.add_asset(p)
+        cat.close()
+        with mock.patch.object(C.Catalog, "privacy", lambda s, a: {"blocked": True, "reasons": ["Es privada."]}):
+            a = self.tray(p).atts()[0]
+        self.assertEqual((a.source, a.can_send, a.payload), ("library", False, None))
+        d = FU.LibraryPicker(self.tmp)
+        self.addCleanup(d.deleteLater)
+        self.assertEqual(d.grid.count(), 1)
+        d.grid.item(0).setSelected(True)
+        self.assertEqual(d.chosen(), ["library:" + C.asset_id(p)])
+        d.done(0)
+
+    def test_paste_and_drop(self):
+        img = QImage(40, 30, QImage.Format_RGB32)
+        img.fill(Qt.red)
+        md = QMimeData()
+        md.setImageData(img)
+        self.assertTrue(FU.from_mime(md, True)[0].startswith(b"\x89PNG"))
+        md.setText("texto de Word")
+        self.assertEqual(FU.from_mime(md, True), [])                    # con texto se pega el texto
+        SWH.show(self.sh)
+        box = self.sh.welcome.search
+        md = QMimeData()
+        md.setImageData(img)
+        with mock.patch.object(OU.QApplication, "clipboard", lambda: mock.Mock(mimeData=lambda: md)):
+            QTest.keyClick(box.edit, Qt.Key_V, Qt.ControlModifier)
+        self.assertTrue(pump(lambda: box.tray.items and not box.tray.reading, 10))
+        self.assertEqual((box.text(), box.tray.atts()[0].source), ("", "paste"))
+
+    def test_order_waits_until_read(self):
+        SWH.show(self.sh)
+        scr = self.sh.welcome
+        go = threading.Event()
+        real = FF.read
+        with mock.patch.object(FF, "read", lambda *a: (go.wait(5), real(*a))[1]):
+            scr.search.setText(TEXT)
+            scr.search.add([photo(self.tmp, "a.jpg")])
+            scr.search.returnPressed.emit()
+            self.assertEqual(self.sv.list, [])
+            self.assertTrue(pump(lambda: "Leyendo" in texts(scr.search.tray)))
+            go.set()
+            self.assertTrue(pump(lambda: self.sv.list, 10))
+        self.assertEqual([f.id for f in self.sv.list[0].state.files], ["adj1"])
+
+    def test_no_photos_carries_no_copy(self):
+        SWH.show(self.sh)
+        scr = self.sh.welcome
+        scr.search.setText(TEXT)
+        scr.search.add([photo(self.tmp, "a.jpg")])
+        self.assertTrue(pump(lambda: not scr.search.tray.reading, 10))
+        scr.ai_nophoto.setChecked(True)
+        self.assertIn("Sin fotos", texts(scr.search.tray))
+        scr.order()
+        a = self.sv.list[0].atts["adj1"]
+        self.assertEqual((a.can_send, a.payload), (False, None))
+        self.assertTrue(a.local_path)                                   # sigue sirviendo en el equipo
+
+    def test_add_change_and_remove_halfway(self):
+        c, o = self.start()
+        o.send("answer"), o.send("choose", idea="a")
+        conv = c.view.conv
+        got = []
+        conv.cmd.connect(lambda k, d: got.append((k, d)))
+        self.assertTrue(conv.add_files([photo(self.tmp, "logo.png")]))
+        conv.say.setText("Pon este logo abajo")
+        conv._say()                                                     # aún leyendo: sale al acabar
+        self.assertTrue(pump(lambda: o.state.files, 10))
+        self.assertEqual((conv.say.text(), conv.tray.items), ("", []))
+        f = o.state.files[0]
+        self.assertEqual((f.id, f.use, o.state.phase), ("adj1", "design", O.WORKING))
+        pump(t=0.1)
+        card = conv.findChild(FU.FileCard)
+        QTest.mouseClick(card.uses["reference"], Qt.LeftButton)
+        self.assertTrue(pump(lambda: o.state.files[0].use == "reference"))
+        pump(t=0.1)
+        card = [x for x in conv.findChildren(FU.FileCard) if x.isVisibleTo(conv)][0]
+        QTest.mouseClick(card.x, Qt.LeftButton)
+        self.assertTrue(pump(lambda: o.state.files[0].removed))
+        self.assertIn("Quitado", texts(conv))
+        self.assertIn("ya no lo uso", texts(conv).lower())
+        self.assertEqual(conv._next_file(), 2)                          # el número no se reutiliza
+        conv.add_files([photo(self.tmp, "otra.png")])                   # solo el adjunto, sin escribir
+        self.assertTrue(pump(lambda: not conv.tray.reading, 10))
+        conv._say()
+        self.assertTrue(pump(lambda: len(o.state.files) == 2))
+        self.assertEqual(O.from_dict(o.state.to_dict()).files, o.state.files)
+
+    def test_engine_without_attachments_gets_paths(self):
+        self.sv.attachments = False
+        SWH.show(self.sh)
+        scr = self.sh.welcome
+        p = photo(self.tmp, "a.jpg")
+        scr.search.setText(TEXT)
+        scr.search.add([p])
+        self.assertTrue(pump(lambda: not scr.search.tray.reading, 10))
+        self.assertEqual(scr.search.tray.cards["adj1"].uses, {})        # no promete nada que el motor no haga
+        with mock.patch.object(self.sv, "start", wraps=self.sv.start) as st:
+            scr.order()
+        self.assertEqual(st.call_args[0][1], [p])
+        self.assertTrue(AOH.ctl(self.sh).view.conv.add_btn.isHidden())
+        self.assertFalse(AOH.ctl(self.sh).view.acceptDrops())
 
 
 if __name__ == "__main__":
