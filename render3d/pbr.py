@@ -5,7 +5,8 @@ de trabajo de RENDER, FORMS y SCULPT; la imagen final de calidad la hará otro m
   emisión. La transmisión se enseña como cristal transparente (sin refracción): se dibuja al final, de atrás adelante.
 - **Luces**: hasta `MAX_LIGHTS` de la escena (sol en lux; punto, foco y área en candelas; el área, como un punto que
   suaviza el brillo según su tamaño) más el entorno de estudio (`render3d.glsl`). Sin luces encendidas, la principal
-  del entorno. Una sola proyecta sombra: la primera que la tenga activada.
+  del entorno. Proyectan sombra hasta `MAX_SHADOWS`, cada una en su cuadro del mapa, y pueden llevar una sombra
+  proyectada (`gobo`: ventana, persiana, hojas…).
 - **Modos** (`MODES`): `shaded`, `clay` (todo gris mate: solo la forma), `hidden` (plano, con sus aristas) y `wire`.
 - Un mismo dibujo pinta varias vistas (`draw(panes)`), cada una con su cámara y su modo, con la sombra hecha una vez.
 
@@ -30,6 +31,7 @@ from render3d.glb import srgb_to_linear
 from render3d.views import ViewCamera
 
 MAX_LIGHTS = 8
+MAX_SHADOWS = 4
 MAX_TEX = 4096
 MODES = {"shaded": "Material", "clay": "Arcilla", "hidden": "Líneas ocultas", "wire": "Alambre"}
 GL_LINES, GL_SCISSOR_TEST, GL_POLYGON_OFFSET_FILL = 0x0001, 0x0C11, 0x8037
@@ -46,7 +48,7 @@ layout(location = 0) in vec3 aPos;
 layout(location = 1) in vec3 aNrm;
 layout(location = 2) in vec2 aUV;
 layout(location = 3) in vec4 aExtra;     // tangente y signo de la bitangente
-uniform mat4 uVP, uM, uNM, uLVP;
+uniform mat4 uVP, uM, uNM;
 uniform vec3 uScl;                       // lo que agranda la matriz: con ella, vLoc va en mm sobre los ejes de la pieza
 out vec3 vLoc;
 out vec3 vLNrm;
@@ -54,7 +56,6 @@ out vec3 vPos;
 out vec3 vNrm;
 out vec2 vUV;
 out vec4 vTan;
-out vec4 vLP;
 void main() {
     vec4 w = uM * vec4(aPos, 1.0);
     vPos = w.xyz;
@@ -63,7 +64,6 @@ void main() {
     vUV = aUV;
     vLoc = aPos * uScl;
     vLNrm = aNrm / uScl;
-    vLP = uLVP * w;
     gl_Position = uVP * w;
 }
 """
@@ -74,7 +74,6 @@ in vec3 vPos;
 in vec3 vNrm;
 in vec2 vUV;
 in vec4 vTan;
-in vec4 vLP;
 in vec3 vLoc;
 in vec3 vLNrm;
 out vec4 frag;
@@ -91,24 +90,42 @@ uniform vec3 uScl;
 uniform int uReal;               // la textura en mm sobre la pieza (`scene.TEX`), no con las UV de la malla
 uniform vec4 uTexM;              // 2×2 por filas
 uniform vec2 uTexO;
-uniform int uCount, uShadowOf;
+uniform int uCount;
+uniform int uLSlot[NL];          // su cuadro en el mapa de sombras (-1 = no tiene)
+uniform int uLGobo[NL];          // sombra proyectada (`glsl.GOBOS`); en negativo, sin sombra propia
+uniform float uLGoboS[NL];
+uniform mat4 uLVP[4];
+uniform float uSBias[4];
+uniform float uTiles;            // cuadros por lado del mapa
 uniform vec4 uLPos[NL];          // xyz, w = tipo (0 sol, 1 punto, 2 foco, 3 área)
 uniform vec3 uLDir[NL];          // hacia donde alumbra
 uniform vec3 uLCol[NL];
 uniform vec4 uLPar[NL];          // alcance (mm), coseno interior, coseno exterior, radio (mm)
-uniform float uTexel, uBias;
+uniform float uTexel;
 uniform float uAmb, uExp, uSel;
 uniform float uFill;
 uniform vec3 uSelC, uFlat, uInk;
 """ + SL.ENV_UNIFORMS + SL.COMMON + SL.ENV + """
-float shadowF(float nl) {
-    vec3 p = vLP.xyz / vLP.w * 0.5 + 0.5;
-    if (vLP.w <= 0.0 || p.z > 1.0 || p.x < 0.0 || p.x > 1.0 || p.y < 0.0 || p.y > 1.0) return 1.0;
-    float b = uBias * clamp(sqrt(1.0 - nl * nl) / max(nl, 0.05), 1.0, 12.0), s = 0.0;
+int uGobo = 0;                   // la que se está mirando: `goboLit` la lee
+""" + SL.NOISE + SL.FBM + SL.GOBO + """
+float shadowF(vec4 lp, int slot, float nl) {
+    vec3 p = lp.xyz / lp.w * 0.5 + 0.5;
+    if (lp.w <= 0.0 || p.x < 0.0 || p.x > 1.0 || p.y < 0.0 || p.y > 1.0) return 1.0;
+    p.z = min(p.z, 1.0);                                  // más allá de la escena: la sombra sigue por el fondo
+    float b = uSBias[slot] * clamp(sqrt(1.0 - nl * nl) / max(nl, 0.05), 1.0, 12.0), s = 0.0;
+    vec2 cell = vec2(slot % int(uTiles), slot / int(uTiles));
     for (int i = -2; i <= 2; i++)
-        for (int j = -2; j <= 2; j++)
-            s += (p.z - b > unpackD(texture(uShadow, p.xy + vec2(i, j) * uTexel * 1.5))) ? 0.0 : 1.0;
+        for (int j = -2; j <= 2; j++) {
+            vec2 q = clamp(p.xy + vec2(i, j) * uTexel * 1.5, vec2(uTexel), vec2(1.0 - uTexel));
+            s += (p.z - b > unpackD(texture(uShadow, (cell + q) / uTiles))) ? 0.0 : 1.0;
+        }
     return s / 25.0;
+}
+float goboF(int i, vec4 lp) {
+    uGobo = abs(uLGobo[i]);
+    if (uGobo == 0 || uGobo == 9 || lp.w <= 0.0) return 1.0;
+    float l = goboLit(lp.xy / lp.w * 1.6), k = mix(1.0, l, uLGoboS[i]);
+    return uGobo == 6 ? k * (1.0 + 0.9 * l * uLGoboS[i]) : k;        // el foco además concentra la luz
 }
 float ggx(float nh, float a) { float d = nh * nh * (a * a - 1.0) + 1.0; return a * a / max(3.14159265 * d * d, 1e-7); }
 float vis(float nl, float nv, float a) {
@@ -190,7 +207,11 @@ void main() {
         }
         float nl = dot(N, L);
         if (nl <= 0.0 || att <= 0.0) continue;
-        if (i == uShadowOf) att *= shadowF(max(dot(Ng, L), 0.0));
+        if (uLSlot[i] >= 0) {
+            vec4 lp = uLVP[uLSlot[i]] * vec4(vPos, 1.0);
+            att *= goboF(i, lp);
+            if (uLGobo[i] >= 0) att *= shadowF(lp, uLSlot[i], max(dot(Ng, L), 0.0));
+        }
         vec3 E = uLCol[i] * att * nl, H = normalize(L + V);
         float nh = max(dot(N, H), 0.0), vh = max(dot(V, H), 0.0), a = min(a0 + spread, 1.0);
         float norm = (a0 / a) * (a0 / a);                                    // más ancho, igual de energía
@@ -278,7 +299,7 @@ class SceneRenderer:
         self.hidden: set = set()
         self.prims: dict = {}                         # id de la primitiva → lo subido a la GPU
         self.textures: dict = {}
-        self.shadow_fbo = None
+        self.shadow_fbo, self.tiles = None, 1
         self.grid = None
         self._sel_items: list = []
         self._sel_dirty = False
@@ -376,7 +397,7 @@ class SceneRenderer:
 
     # --- luces
     def _lights(self, e: dict) -> list[dict]:
-        out = [li for li in self.sc["lights"] if li["on"] and li["intensity"] > 0][:MAX_LIGHTS]
+        out = [li for li in self.sc["lights"] if li["on"] and SC.power(li) > 0][:MAX_LIGHTS]
         if not out:
             out = [SC.light("sun", id="env", dir=[-v for v in e["key"]], intensity=e["key_i"] * math.pi)]
         return out
@@ -413,7 +434,7 @@ class SceneRenderer:
         """`panes` = [(cámara, (x, y, ancho, alto) en px desde arriba, {opciones de esa vista})]; w×h, todo el lienzo."""
         f, o = self.f, self.opts
         e = SL.ENVIRONMENTS.get(o["env"], SL.ENVIRONMENTS["studio"])
-        todo, lvp, bias, shadow_of, lights = [], np.eye(4), 0.0, -1, []
+        todo, slots, lights = [], [], []             # slots = [(luz, matriz, margen)]
         if self.sc is not None:
             wm = SC.world_matrices(self.sc)
             for nd in SC.visible_nodes(self.sc, self.hidden):
@@ -423,12 +444,14 @@ class SceneRenderer:
                         todo.append((nd["id"], wm[nd["id"]], self.prims[id(p)],
                                      self.sc["materials"].get(p["mat"]) or SC.MATERIAL))
             lights = self._lights(e)
-        box = self._box(todo) if todo else None
-        if box and o["shadows"]:
-            shadow_of = next((i for i, li in enumerate(lights) if li["shadow"]), -1)
-        if shadow_of >= 0:
-            lvp, bias = self._shadow_matrix(lights[shadow_of], *box)
-            self._draw_shadow(todo, lvp)
+        back = {n["id"] for n in self.sc["nodes"] if n.get("role") == "backdrop"} if self.sc else set()
+        cast = [t for t in todo if t[0] not in back]
+        if cast:
+            box, gobos = self._box(cast), list(SL.GOBOS)
+            use = [i for i, li in enumerate(lights) if (o["shadows"] and li["shadow"]) or li["gobo"] in gobos[1:]]
+            slots = [(i, *self._shadow_matrix(lights[i], *box)) for i in sorted(use, key=lambda i: not lights[i]["gobo"])[:MAX_SHADOWS]]
+        if slots:
+            self._draw_shadow(cast, slots)
         f.glBindFramebuffer(RG.GL_FRAMEBUFFER, target_fbo)
         f.glEnable(RG.GL_MULTISAMPLE)
         f.glDisable(GL_SCISSOR_TEST)
@@ -441,31 +464,35 @@ class SceneRenderer:
         for cam, (x, y, pw, ph), own in panes:
             f.glViewport(x, h - y - ph, pw, ph)
             f.glScissor(x, h - y - ph, pw, ph)
-            self._draw_pane(cam, pw, ph, {**o, **(own or {})}, todo, lights, lvp, bias, shadow_of)
+            self._draw_pane(cam, pw, ph, {**o, **(own or {})}, todo, lights, slots)
         f.glDisable(GL_SCISSOR_TEST)
 
-    def _draw_shadow(self, todo, lvp) -> None:
-        f = self.f
-        if self.shadow_fbo is None:
-            self.shadow_fbo = RG.shadow_fbo(f, self.SHADOW)
+    def _draw_shadow(self, todo, slots) -> None:
+        f, n = self.f, 1 if len(slots) == 1 else 2
+        if self.shadow_fbo is None or self.shadow_fbo.width() < self.SHADOW * n:
+            self.shadow_fbo = None
+            self.shadow_fbo = RG.shadow_fbo(f, self.SHADOW * n)
+        self.tiles = self.shadow_fbo.width() // self.SHADOW
         self.shadow_fbo.bind()
         f.glDisable(GL_SCISSOR_TEST)
-        f.glViewport(0, 0, self.SHADOW, self.SHADOW)
+        f.glViewport(0, 0, self.shadow_fbo.width(), self.shadow_fbo.width())
         f.glClearColor(1, 1, 1, 1)
         f.glClear(RG.GL_COLOR_BUFFER_BIT | RG.GL_DEPTH_BUFFER_BIT)
         f.glEnable(RG.GL_DEPTH_TEST)
         f.glDisable(RG.GL_BLEND)
         self.dprog.bind()
-        for _nid, m, it, mat in todo:
-            if mat["transmission"] > 0.5 or mat["opacity"] < 0.5:
-                continue
-            self.dprog.setUniformValue("uLVP", RG.qmat(lvp @ m))
-            it["vao"].bind()
-            f.glDrawArrays(RG.GL_TRIANGLES, 0, it["n"])
-            it["vao"].release()
+        for k, (_i, lvp, _b) in enumerate(slots):
+            f.glViewport(k % self.tiles * self.SHADOW, k // self.tiles * self.SHADOW, self.SHADOW, self.SHADOW)
+            for _nid, m, it, mat in todo:
+                if mat["transmission"] > 0.5 or mat["opacity"] < 0.5:
+                    continue
+                self.dprog.setUniformValue("uLVP", RG.qmat(lvp @ m))
+                it["vao"].bind()
+                f.glDrawArrays(RG.GL_TRIANGLES, 0, it["n"])
+                it["vao"].release()
         self.dprog.release()
 
-    def _draw_pane(self, cam, w, h, o, todo, lights, lvp, bias, shadow_of) -> None:
+    def _draw_pane(self, cam, w, h, o, todo, lights, slots) -> None:
         f = self.f
         e = SL.ENVIRONMENTS.get(o["env"], SL.ENVIRONMENTS["studio"])
         bg = o["bg"] or e["bg"]
@@ -480,16 +507,15 @@ class SceneRenderer:
             self._draw_grid(cam, vp, h, o)
         mode = o["mode"] if o["mode"] in MODES else "shaded"
         if mode != "wire" and todo:
-            self._draw_solid(cam, view, vp, mode, o, e, bg, todo, lights, lvp, bias, shadow_of)
+            self._draw_solid(cam, view, vp, mode, o, e, bg, todo, lights, slots)
         if o["edges"] or mode in ("wire", "hidden"):
             self._draw_edges(vp, mode, o, bg, todo)
         f.glDisable(RG.GL_BLEND)
 
-    def _draw_solid(self, cam, view, vp, mode, o, e, bg, todo, lights, lvp, bias, shadow_of) -> None:
+    def _draw_solid(self, cam, view, vp, mode, o, e, bg, todo, lights, slots) -> None:
         f, p = self.f, self.prog
         p.bind()
         p.setUniformValue("uVP", RG.qmat(vp))
-        p.setUniformValue("uLVP", RG.qmat(lvp))
         eye = cam.eye()
         is_ortho = getattr(cam, "ortho", False)
         v = view[2, :3] if is_ortho else eye
@@ -503,23 +529,32 @@ class SceneRenderer:
         p.setUniformValue1f("uFill", 0.35)
         p.setUniformValue("uSelC", QVector3D(*_srgb3(SELECT)))
         p.setUniformValue1i("uCount", len(lights))
-        p.setUniformValue1i("uShadowOf", shadow_of)
         p.setUniformValue1f("uTexel", 1.0 / self.SHADOW)
-        p.setUniformValue1f("uBias", bias)
+        p.setUniformValue1f("uTiles", float(self.tiles))
+        at = {}
+        for k, (i, lvp, bias) in enumerate(slots):
+            at[i] = k
+            p.setUniformValue(f"uLVP[{k}]", RG.qmat(lvp))
+            p.setUniformValue1f(f"uSBias[{k}]", bias)
+        gobos = list(SL.GOBOS)
         for i, li in enumerate(lights):
             d = np.asarray(li["dir"], float)
             d = d / np.linalg.norm(d)
             kind = SC.LIGHT_TYPES.index(li["type"])
             rad = math.sqrt(li["size"][0] * li["size"][1] / math.pi) if li["type"] == "area" else 0.0
+            g = gobos.index(li["gobo"]) if li["gobo"] in gobos else 0
+            p.setUniformValue1i(f"uLSlot[{i}]", at.get(i, -1))
+            p.setUniformValue1i(f"uLGobo[{i}]", g if o["shadows"] and li["shadow"] else -g or -9)
+            p.setUniformValue1f(f"uLGoboS[{i}]", float(li["gobo_strength"]))
             p.setUniformValue(f"uLPos[{i}]", QVector4D(*map(float, li["pos"]), float(kind)))
             p.setUniformValue(f"uLDir[{i}]", QVector3D(*map(float, d)))
-            p.setUniformValue(f"uLCol[{i}]", _lin3(li["color"], li["intensity"]))
+            p.setUniformValue(f"uLCol[{i}]", _lin3(li["color"], SC.power(li)))
             p.setUniformValue(f"uLPar[{i}]", QVector4D(float(li["range"]), math.cos(math.radians(li["inner"])),
                                                        math.cos(math.radians(li["outer"])), rad))
         for k, unit in (("uTBase", 0), ("uTOrm", 1), ("uTNormal", 2), ("uTOcc", 3), ("uTEmis", 4), ("uShadow", SHADOW_UNIT)):
             p.setUniformValue1i(k, unit)
         f.glActiveTexture(RG.GL_TEXTURE0 + SHADOW_UNIT)
-        f.glBindTexture(RG.GL_TEXTURE_2D, self.shadow_fbo.texture() if shadow_of >= 0 else 0)
+        f.glBindTexture(RG.GL_TEXTURE_2D, self.shadow_fbo.texture() if slots else 0)
         if o["edges"] or mode == "hidden":
             f.glEnable(GL_POLYGON_OFFSET_FILL)
             f.glPolygonOffset(1.0, 1.0)

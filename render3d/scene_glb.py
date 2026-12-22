@@ -148,7 +148,7 @@ def glb_bytes(sc: dict, name: str = "Escena", generator: str = "PhootFlow") -> b
         if not li["on"]:
             continue
         kind = {"sun": "directional", "area": "spot"}.get(li["type"], li["type"])
-        d = {"type": kind, "name": li["name"], "color": GLB.rgba(li["color"])[:3], "intensity": li["intensity"]}
+        d = {"type": kind, "name": li["name"], "color": GLB.rgba(li["color"])[:3], "intensity": SC.power(li)}
         if li["range"] > 0 and kind != "directional":
             d["range"] = li["range"] * MM
         if kind == "spot":

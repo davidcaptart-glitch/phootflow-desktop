@@ -28,6 +28,7 @@ from PySide6.QtOpenGLWidgets import QOpenGLWidget
 
 import fashion_mesh as FM
 
+from render3d.glsl import FBM, GOBO, NOISE  # noqa: E402  (las sombras proyectadas son comunes)
 from render3d.camera import Camera, look_at, ortho, perspective  # noqa: F401  (común: render3d)
 from render3d.gl import (DEPTH_FRAG, DEPTH_VERT, GL_BLEND, GL_CLAMP_TO_EDGE, GL_COLOR_BUFFER_BIT,  # noqa: F401
                          GL_CULL_FACE, GL_DEPTH_BUFFER_BIT, GL_DEPTH_TEST, GL_FLOAT, GL_FRAMEBUFFER,
@@ -140,13 +141,7 @@ uniform vec3 uFloorC;
 uniform vec2 uFloorCenter;
 uniform float uFloorR;
 
-float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-float vnoise(vec2 p) {
-    vec2 i = floor(p), f = fract(p);
-    f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
-}
-float knitH(vec2 uv) {
+""" + NOISE + """float knitH(vec2 uv) {
     vec2 q = uv / max(uKnitMM, 0.05);
     if (uKnit == 1) {                       // jersey: columnas de mallas en V
         float r = q.y * 1.3;
@@ -181,8 +176,7 @@ float shadowF(vec3 N, vec3 L) {
     return s / 25.0;
 }
 vec3 toLin(vec3 c) { return pow(c, vec3(2.2)); }
-float fbm(vec2 p) { return 0.5 * vnoise(p) + 0.27 * vnoise(p * 2.03) + 0.14 * vnoise(p * 4.1) + 0.09 * vnoise(p * 8.3); }
-// gobo: 1 = luz, 0 = sombra, en coordenadas de la luz principal (unidades ≈ tamaño de la prenda)
+""" + FBM + """// gobo: 1 = luz, 0 = sombra, en coordenadas de la luz principal (unidades ≈ tamaño de la prenda)
 // lavado de la prenda en mm del patrón: costuras y bajos se gastan más (vEx.x = costura, vEx.y = bajo)
 vec3 washed(vec3 c) {
     if (uWash == 0 || uWashAmt <= 0.0) return c;
@@ -211,85 +205,7 @@ vec3 washed(vec3 c) {
     }
     return mix(c, b, clamp(m, 0.0, 1.0) * uWashAmt);
 }
-float segD(vec2 p, vec2 a, vec2 b) {
-    vec2 pa = p - a, ba = b - a;
-    return length(pa - ba * clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0));
-}
-float goboLit(vec2 q) {
-    if (uGobo == 1) {                                   // ventana de cuatro hojas, algo girada
-        vec2 r = mat2(0.96, 0.28, -0.28, 0.96) * (q - vec2(0.15, 0.1));
-        vec2 a = abs(r);
-        float inW = (1.0 - smoothstep(0.62, 0.68, a.x)) * (1.0 - smoothstep(0.82, 0.88, a.y));
-        float bars = smoothstep(0.018, 0.04, a.x) * smoothstep(0.018, 0.04, a.y);
-        return inW * bars;
-    }
-    if (uGobo == 2) {                                   // persiana: lamas inclinadas
-        float t = fract((q.y + 0.35 * q.x) * 7.0);
-        return smoothstep(0.30, 0.38, t) * (1.0 - smoothstep(0.86, 0.94, t));
-    }
-    if (uGobo == 3) {                                   // hojas: luz moteada entre ramas
-        float n = fbm(q * 3.2 + vec2(7.0, 3.0));
-        return smoothstep(0.50, 0.58, n);
-    }
-    if (uGobo == 4) {                                   // palmera: hojas que cuelgan de la copa, con foliolos
-        vec2 O = vec2(0.7, 0.95);                      // copa, arriba a la derecha (el tronco sale del cuadro)
-        float lit = smoothstep(0.05, 0.08, segD(q, O, O + vec2(0.35, 1.6)));
-        for (int i = 0; i < 7; i++) {
-            float fi = float(i);
-            float a = radians(145.0 + fi * 27.0 + 8.0 * sin(fi * 2.3));
-            vec2 dir = vec2(cos(a), sin(a));
-            vec2 d = q - O;
-            float L = 1.75 + 0.35 * sin(fi * 1.7 + 0.5);
-            float x = dot(d, dir);
-            d.y += 0.32 * x * x / L;                     // la hoja se dobla hacia abajo
-            float y = dot(d, vec2(-dir.y, dir.x));
-            x = dot(d, dir);
-            if (x < 0.0 || x > L) continue;
-            float t = x / L;
-            float w = 0.30 * sin(3.14159 * min(t * 1.08, 1.0)) * (0.55 + 0.45 * t);
-            float ph = x * 15.0 - abs(y) * 11.0 + 0.7 * fbm(q * 4.0 + fi);   // foliolos en V
-            float blade = max(1.0 - smoothstep(0.33, 0.47, abs(fract(ph) - 0.5)), 1.0 - smoothstep(0.12, 0.3, t));
-            float inF = 1.0 - smoothstep(w * 0.7, w * 1.05 + 0.03, abs(y) + 0.05 * fbm(q * 9.0 + fi));
-            float rach = (1.0 - smoothstep(0.006, 0.018, abs(y))) * (1.0 - t * 0.5);
-            lit = min(lit, 1.0 - max(inF * blade, rach));
-        }
-        return lit;
-    }
-    if (uGobo == 5) {                                   // ramas: tres que entran por la izquierda, ramitas y hojas
-        float lit = 1.0;
-        for (int i = 0; i < 3; i++) {
-            float fi = float(i);
-            vec2 p0 = vec2(-1.5, 0.85 - fi * 0.6 + 0.12 * sin(fi * 3.1));
-            vec2 dir = normalize(vec2(1.0, -0.22 + 0.25 * sin(fi * 1.9)));
-            float th = 0.05 - fi * 0.008;
-            for (int k = 0; k < 6; k++) {
-                float fk = float(k);
-                vec2 p1 = p0 + 0.42 * normalize(dir + vec2(0.0, 0.22 * sin(fk * 1.3 + fi * 2.0)));
-                float tk = th * (1.0 - fk / 7.5);
-                lit = min(lit, smoothstep(tk, tk + 0.02, segD(q, p0, p1)));
-                float sd = (mod(fk + fi, 2.0) < 1.0) ? 1.0 : -1.0;
-                vec2 td = normalize(dir + sd * vec2(-dir.y, dir.x) * (0.9 + 0.3 * sin(fk + fi)));
-                vec2 p2 = p1 + (0.22 + 0.08 * sin(fk * 2.0 + fi)) * td;
-                lit = min(lit, smoothstep(tk * 0.4, tk * 0.4 + 0.015, segD(q, p1, p2)));
-                for (int j = 0; j < 4; j++) {               // hojas en la punta de la ramita
-                    float fj = float(j) + fk * 1.7 + fi;
-                    vec2 ld = vec2(cos(fj * 2.4), sin(fj * 2.4));
-                    vec2 c = p2 + 0.075 * ld;
-                    vec2 r = q - c;
-                    r = vec2(dot(r, ld), dot(r, vec2(-ld.y, ld.x)));
-                    lit = min(lit, smoothstep(0.03, 0.05, length(r * vec2(0.8, 1.9))));
-                }
-                p0 = p1;
-            }
-        }
-        return lit;
-    }
-    if (uGobo == 6) {                                   // foco circular
-        return 1.0 - smoothstep(0.55, 0.95, length(q - vec2(0.05, 0.15)));
-    }
-    return 1.0;
-}
-float gobo() {
+""" + GOBO + """float gobo() {
     if (uGobo == 0) return 1.0;
     vec2 q = vLP.xy / vLP.w * 1.6;
     float l = goboLit(q);

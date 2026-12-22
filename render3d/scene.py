@@ -55,7 +55,9 @@ PRESETS = {
 LIGHT_TYPES = ("sun", "point", "spot", "area")
 LIGHT = {"name": "Luz", "type": "sun", "color": "#FFFFFF", "intensity": 3.0, "pos": [0.0, 2000.0, 2000.0],
          "dir": [0.0, -1.0, -1.0], "range": 0.0, "inner": 20.0, "outer": 35.0, "size": [600.0, 600.0],
-         "shadow": True, "on": True}
+         "radius": 20.0, "angle": 0.53, "ev": 0.0, "kelvin": 0.0, "gobo": "", "gobo_strength": 0.75, "shadow": True, "on": True}
+# `intensity` es la de partida y `ev` lo que se le sube o baja; `radius` (mm: punto y foco), `angle` (grados: sol) y `size`
+# (área) dicen lo grande que es la luz, o sea lo suave de su sombra. `kelvin` recuerda de qué temperatura salió `color`.
 CAMERA = {"name": "Cámara", "eye": [0.0, 300.0, 2000.0], "target": [0.0, 0.0, 0.0], "up": [0.0, 1.0, 0.0],
           "fov": 30.0, "ortho": 0.0}            # fov vertical en grados; ortho = alto de la vista en mm (0 = perspectiva)
 ENV = {"kind": "studio", "strength": 1.0, "rotation": 0.0, "bg": ""}
@@ -122,10 +124,18 @@ def light(type: str = "sun", **kw) -> dict:
     li["outer"] = min(89.0, max(1.0, _num(li["outer"], 35.0)))
     li["inner"] = min(li["outer"] - 0.1, max(0.0, _num(li["inner"], 20.0)))
     li["pos"], li["dir"] = _vec(li["pos"], LIGHT["pos"], 3), _vec(li["dir"], LIGHT["dir"], 3)
+    li["ev"], li["kelvin"] = min(20.0, max(-20.0, _num(li["ev"], 0.0))), max(0.0, _num(li["kelvin"], 0.0))
+    li["radius"], li["angle"] = max(0.0, _num(li["radius"], 20.0)), min(90.0, max(0.0, _num(li["angle"], 0.53)))
+    li["gobo"], li["gobo_strength"] = str(li["gobo"] or ""), min(1.0, max(0.0, _num(li["gobo_strength"], 0.75)))
     if np.linalg.norm(li["dir"]) < 1e-9:
         li["dir"] = [0.0, -1.0, 0.0]
     li["size"] = [max(1.0, s) for s in _vec(li["size"], LIGHT["size"], 2)]
     return li
+
+
+def power(li: dict) -> float:
+    """Lo que alumbra de verdad: lux el sol, candelas las demás."""
+    return li["intensity"] * 2.0 ** li.get("ev", 0.0)
 
 
 def environment(d=None) -> dict:
@@ -241,10 +251,10 @@ def visible_nodes(sc: dict, hidden=()) -> list[dict]:
 
 
 def bbox(sc: dict, only=None) -> tuple[np.ndarray, np.ndarray] | None:
-    """Caja en el mundo de lo que se ve (o solo de los objetos `only`); None si no hay geometría."""
+    """Caja en el mundo de lo que se ve (o solo de los objetos `only`), sin el fondo; None si no hay geometría."""
     wm, lo, hi = world_matrices(sc), np.full(3, np.inf), np.full(3, -np.inf)
     for n in visible_nodes(sc):
-        if n["mesh"] not in sc["meshes"] or (only is not None and n["id"] not in only):
+        if n["mesh"] not in sc["meshes"] or (n.get("role") == "backdrop" if only is None else n["id"] not in only):
             continue
         for p in sc["meshes"][n["mesh"]]["prims"]:
             if len(p["pos"]):
