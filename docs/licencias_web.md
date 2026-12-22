@@ -468,6 +468,17 @@ no lo es, el equipo se da igual pero sin enlace. Borrar o revocar el dispositivo
 libera el equipo (liberar cuenta para el límite y lo decide la persona). Dos huellas distintas del mismo PC (la de la
 licencia y la del dispositivo, ID-08) no se comparan nunca: el enlace es solo este campo.
 
+Contrato con la web de IDENTITY (la usa ya con datos simulados en `PhootFlow-Mobile/apps/cuenta`; un cambio aquí se le
+avisa a IDENTITY):
+- `tienda` `mis_equipos` (con sesión) → `[{equipo_id, licencia, producto, dispositivo_id | null, nombre, version,
+  ultimo_uso}]`: los equipos de las licencias vigentes de la persona (las suyas y, con asiento, las de su
+  organización). `dispositivo_id` nulo = «Equipo sin cuenta».
+- `tienda` `liberar` `{equipo_id}` → `{ok, quedan, proxima}` (liberaciones que quedan en 30 días y cuándo vuelve la
+  siguiente) o error `limite` con `proxima`. Solo los equipos de la persona; el de una organización, solo su
+  administrador.
+- «Revocado» en la 004 = `estado = 'revocado'` y `sesion_id` nulo (la fila no se borra): `licencia_equipo` no enlaza
+  un dispositivo en ese estado.
+
 ### 6.3 Clave y cuenta a la vez
 
 - Una persona que entró con cuenta no necesita la clave; la clave de su licencia **sigue valiendo** (para la PWA o un
