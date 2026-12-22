@@ -119,6 +119,14 @@ def read_3mf(path: str) -> tuple[np.ndarray, np.ndarray]:
 
 
 # ---------------------------------------------------------------------------------------------- roscas
+HELIX_SECONDS = 300.0                                          # lo que se deja al motor si hay hélices: 50 tardan unos 20 s
+
+
+def helices(part: dict) -> int:
+    """Cuántos agujeros de la receta llevan la rosca modelada (sin contar sus copias)."""
+    return sum(f["type"] == "hole" and not f.get("off") and (f.get("thread") or {}).get("make") == "model" for f in part["features"])
+
+
 def threads_say(marks: list[dict], kind: str = "") -> list[str]:
     """Qué roscas viajan en el archivo y cuáles no, para decirlo siempre que haya alguna."""
     def names(ms):
@@ -155,7 +163,10 @@ def export(engine, doc: dict, path: str, deflection: float = 0.02, angle: float 
     kind = FORMATS[ext]
     data = {**D.plan(doc, common=common, files=files), "mesh": None if kind == "STEP" else {"deflection": deflection, "angle": angle, "f64": True},
             "step": doc.get("name") or "Pieza" if kind == "STEP" else None}
-    r = engine.call("rebuild", data, progress=progress)
+    r = engine.call("rebuild", data, HELIX_SECONDS if helices(doc) else None, progress=progress)      # aquí la hélice va siempre, se vea como se vea
+    lost = [f["message"] for f in r["failed"] if f["code"] == "helix"]
+    if lost:                                                   # nunca se entrega sin rosca lo que se pidió modelado
+        raise ExportError(lost[0])
     if not r["body"]:
         raise ExportError("La pieza está vacía")
     if not r["body"]["valid"]:

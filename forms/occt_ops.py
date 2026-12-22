@@ -25,6 +25,7 @@ from OCP.BRepBndLib import BRepBndLib
 from OCP.BRepBuilderAPI import (BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakePolygon, BRepBuilderAPI_MakeVertex,
                                 BRepBuilderAPI_MakeWire, BRepBuilderAPI_Transform)
 from OCP.BRepCheck import BRepCheck_Analyzer
+from OCP.BRepClass3d import BRepClass3d_SolidClassifier
 from OCP.BRepExtrema import BRepExtrema_DistShapeShape
 from OCP.BRepFilletAPI import BRepFilletAPI_MakeChamfer, BRepFilletAPI_MakeFillet
 from OCP.BRepGProp import BRepGProp
@@ -48,7 +49,7 @@ from OCP.IGESControl import IGESControl_Reader
 from OCP.Interface import Interface_Static
 from OCP.STEPControl import STEPControl_Reader, STEPControl_StepModelType, STEPControl_Writer
 from OCP.ShapeUpgrade import ShapeUpgrade_UnifySameDomain
-from OCP.TopAbs import TopAbs_Orientation, TopAbs_ShapeEnum
+from OCP.TopAbs import TopAbs_Orientation, TopAbs_ShapeEnum, TopAbs_State
 from OCP.TopExp import TopExp, TopExp_Explorer
 from OCP.TopLoc import TopLoc_Location
 from OCP.TopoDS import TopoDS, TopoDS_Compound, TopoDS_Shape, TopoDS_Vertex
@@ -56,6 +57,8 @@ from OCP.collections import (Array1_double, Array1_gp_Pnt, Array1_int, List_Topo
                              IndexedDataMap_TopoDS_Shape_List_TopoDS_Shape_TopTools_ShapeMapHasher as Ancestors,
                              IndexedMap_TopoDS_Shape_TopTools_ShapeMapHasher as ShapeMap)
 from OCP.gp import gp_Ax1, gp_Ax2, gp_Ax3, gp_Circ, gp_Dir, gp_Dir2d, gp_Elips, gp_Pln, gp_Pnt, gp_Pnt2d, gp_Trsf, gp_Vec
+
+from . import holes as HO
 
 FACE, EDGE, VERTEX = TopAbs_ShapeEnum.TopAbs_FACE, TopAbs_ShapeEnum.TopAbs_EDGE, TopAbs_ShapeEnum.TopAbs_VERTEX
 SOLID = TopAbs_ShapeEnum.TopAbs_SOLID
@@ -173,7 +176,6 @@ class Body:
         self.names: list[frozenset] = [frozenset()] * self.map.Extent()
         self._edges = None
         self.marks: list[dict] = []                             # las roscas que hace al cortar (`_mark`)
-        self.flip = None                                        # () -> el mismo cuerpo con la rosca de la otra mano
         for f, ns in names or ():
             self.tag(f, ns)
 
@@ -560,6 +562,12 @@ class State:
         self.refs: dict[str, Body] = {}                         # lo importado que solo se mira
         self.marks: list[dict] = []                             # las roscas de la pieza, estén o no en su geometría
 
+    @classmethod
+    def of(cls, body: Body, kin: Kin) -> "State":
+        s = cls()
+        s.body, s.kin = body, kin
+        return s
+
     def copy(self) -> "State":
         s = State()
         s.body, s.sketches, s.tools = self.body, dict(self.sketches), dict(self.tools)
@@ -739,7 +747,7 @@ def _extent(shape, fr: Frame, p) -> float:
 
 
 def _ridge(t: dict, length: float, left: bool):
-    """El hueco de una rosca de `length` mm con su núcleo, de z = 0 hacia arriba: un cilindro y la hélice que le da vueltas."""
+    """El hueco entero de una rosca de `length` mm, de z = 0 hacia arriba: el cilindro de dentro y el surco que le da vueltas."""
     p, r1, r2 = t["pitch"], t["minor"] / 2, t["major"] / 2
     turns = length / p + 2                                      # empieza y acaba fuera; lo que sobra se recorta
     if turns > MAX_TURNS:
@@ -747,7 +755,7 @@ def _ridge(t: dict, length: float, left: bool):
 
     def wide(r):
         return p / 2 - 2 * (r - t["mid"] / 2) * math.tan(math.radians(t["angle"] / 2))
-    r0 = r1 - 0.1 * p                                           # un poco dentro del núcleo: la suma queda limpia
+    r0 = r1 - 0.1 * p                                           # un poco dentro del cilindro: la suma queda limpia
     cyl = Geom_CylindricalSurface(gp_Ax3(gp_Pnt(0, 0, -p), gp_Dir(0, 0, 1), gp_Dir(1, 0, 0)), r1)
     line = Geom2d_Line(gp_Pnt2d(0, 0), gp_Dir2d(-2 * math.pi if left else 2 * math.pi, p))
     e = BRepBuilderAPI_MakeEdge(line, cyl, 0, turns * math.hypot(2 * math.pi, p)).Edge()
@@ -771,7 +779,7 @@ def _thread_shape(t: dict, length: float, left: bool):
     key = (*(round(t[k], 9) for k in ("pitch", "minor", "major", "mid", "angle")), round(length, 9), left)
     if key not in _THREADS:
         s = _ridge(t, length, left)
-        if not valid(s) or volume(s) <= 0:
+        if not valid(s) or abs(volume(s) / HO.removed(t, length) - 1) > 1e-3:
             raise ValueError("La rosca modelada no sale bien: déjala para el taller")
         _THREADS[key] = s
         while len(_THREADS) > 12:
@@ -780,37 +788,97 @@ def _thread_shape(t: dict, length: float, left: bool):
     return _THREADS[key]
 
 
-def _drop(fr: Frame, p) -> gp_Trsf:
-    """Lleva lo hecho en el origen hacia +Z a un punto de la cara, hacia dentro. Es un giro: no cambia la mano de una rosca."""
+def _bite(t: dict, length: float) -> float:
+    """Lo que quita el surco fuera del agujero de la broca, por cuentas (`holes.removed`)."""
+    r = t["minor"] / 2
+    return HO.removed(t, length) - math.pi * r * r * length
+
+
+def _span(st: State, m: dict) -> tuple[float, float]:
+    """De dónde a dónde va el surco. Si otra operación ha tapado parte del agujero, ahí no se rosca."""
+    at, n = m["at"], m["n"]
+    a, z = m["run"], m["to"]
+    lo, hi = m["seen"]
+    look = BRepClass3d_SolidClassifier(st.body.shape)
+
+    def full(h):
+        look.Perform(gp_Pnt(*(p + k * h for p, k in zip(at, n))), 1e-6)
+        return look.State() == TopAbs_State.TopAbs_IN
+    if lo > a + 1e-6 and full((a + lo) / 2):
+        a = lo
+    if hi < z - 1e-6 and full((hi + z) / 2):
+        z = hi
+    return a, z
+
+
+def _groove(st: State, m: dict) -> tuple[Body, Body, float]:
+    """(el hueco de una rosca en su sitio, el tapón de su agujero, lo que quita de más que el agujero si no le falta pared)."""
+    a, z = _span(st, m)
+    n = gp_Dir(*m["n"])
+    x = gp_Dir(1, 0, 0) if abs(n.X()) < 0.9 else gp_Dir(0, 1, 0)
+    ax = gp_Ax3(gp_Pnt(*(p + k * a for p, k in zip(m["at"], m["n"]))), n, x)
     t = gp_Trsf()
-    t.SetDisplacement(gp_Ax3(gp_Pnt(0, 0, 0), gp_Dir(0, 0, 1), gp_Dir(1, 0, 0)), gp_Ax3(fr.pt(p), gp_Dir(*(-c for c in fr.n)), gp_Dir(*fr.x)))
-    return t
+    t.SetDisplacement(gp_Ax3(gp_Pnt(0, 0, 0), gp_Dir(0, 0, 1), gp_Dir(1, 0, 0)), ax)      # un giro: no cambia la mano
+    b = Body(BRepBuilderAPI_Transform(_thread_shape(m["thread"], z - a, m["left"]), t, True).Shape())
+    for f, _ in b.faces():
+        b.tag(f, [m["wall"]])                                  # la pared del agujero sigue siendo la misma
+    return b, Body(BRepPrimAPI_MakeCylinder(ax.Ax2(), m["thread"]["minor"] / 2, z - a).Shape()), _bite(m["thread"], z - a)
 
 
-def _threaded(st: State, s: dict, fr: Frame, c: dict, length: float) -> Body:
-    """El cuerpo que quita un agujero con la rosca modelada; el agujero puede seguir más allá de la rosca."""
-    t = s["thread"]
-    deep = min(t["depth"] or length, length)
+def _boolean(cls, body: Body, tools: list[Body]) -> Body:
+    mk, args, cut = cls(), List_TopoDS_Shape(), List_TopoDS_Shape()
+    args.Append(body.shape)
+    for b in tools:
+        cut.Append(b.shape)
+    mk.SetArguments(args)
+    mk.SetTools(cut)
+    mk.SetRunParallel(True)
+    mk.Build()
+    if not mk.IsDone():
+        raise ValueError("OCCT no ha podido con la rosca")
+    return carry(body, mk, mk.Shape(), tools)
 
-    def make(left: bool) -> Body:
-        shape = _thread_shape(t, deep, left)
-        if length > deep + 1e-9:
-            shape = BRepAlgoAPI_Fuse(shape, BRepPrimAPI_MakeCylinder(t["minor"] / 2, length).Shape()).Shape()
-        b = Body(BRepBuilderAPI_Transform(shape, _drop(fr, c["p"]), True).Shape())
-        n = fr.n
-        for f, _ in b.faces():
-            a = surface(f)
-            if a.GetType() == ST.GeomAbs_Plane:
-                far = sum((x - o) * k for x, o, k in zip(area(f)[1], _xyz(fr.pt(c["p"])), n)) < -length / 2
-                b.tag(f, [f"{s['id']}/{'end' if far else 'start'}"])
-            elif a.GetType() == ST.GeomAbs_Cylinder and abs(a.Cylinder().Radius() - t["minor"] / 2) < 1e-6:
-                b.tag(f, [f"{s['id']}/side/{c['id']}"])       # el nombre del agujero liso: lo que se apoye en él sigue
-            else:
-                b.tag(f, [f"{s['id']}/thread/{c['id']}"])
-        return b
-    b = make(t["left"])
-    b.flip = lambda: make(not t["left"])
-    return b
+
+def _carve(body: Body, tools: list[tuple[Body, Body, float]]) -> Body | None:
+    """Hace los surcos: tapa los agujeros y los vuelve a abrir ya con rosca. Cortar el surco contra la pared del agujero sería cuatro
+    veces más lento y, medido, una de cada cinco veces OCCT devuelve una pieza válida pero mal. None si lo que sale no es lo pedido."""
+    try:
+        new = _boolean(BRepAlgoAPI_Cut, unify(_boolean(BRepAlgoAPI_Fuse, body, [p for _, p, _ in tools])), [b for b, _, _ in tools])
+    except ValueError:
+        return None
+    gone = volume(body.shape) - volume(new.shape)
+    if not new.names or not valid(new.shape) or gone <= 0:
+        return None
+    want = sum(v for _, _, v in tools)
+    if abs(gone - want) > 1e-3 * want:                         # no es lo de una rosca entera: ¿le falta sitio o se ha equivocado?
+        want = sum(volume(BRepAlgoAPI_Common(body.shape, b.shape).Shape()) for b, _, _ in tools)
+    return new if abs(gone - want) <= 1e-3 * want else None
+
+
+def helix(st: State, marks: list[dict]) -> tuple[Body, list]:
+    """(la pieza con el surco de sus roscas modeladas, fallos). Es lo último que se hace, así que un chaflán en la boca o un patrón
+    salen igual se calcule la hélice o no: «simplificada» y «detallada» solo se diferencian en este paso."""
+    todo, failed = [], []
+
+    def bad(m, text):
+        if m["feature"] not in [f["feature"] for f in failed]:
+            failed.append({"feature": m["feature"], "code": "helix", "message": text, "where": None})
+    for m in marks:
+        try:
+            todo.append((m, _groove(st, m)))
+        except ValueError as e:
+            bad(m, str(e))
+    body = st.body
+    if todo:
+        body = _carve(body, [g for _, g in todo])
+        if body is None:                                       # de una en una, para saber cuál no sale
+            body = st.body
+            for m, g in todo:
+                got = _carve(body, [g])
+                body = got or body
+                if got is None:
+                    bad(m, "La hélice de la rosca no sale bien en esta pieza: déjala para el taller")
+    return body, failed
 
 
 def _headed(s: dict, fr: Frame, c: dict) -> Body:
@@ -830,13 +898,14 @@ def _mark(s: dict, fr: Frame, c: dict, length: float) -> dict:
     top = s["head"]["h"] if s["head"] else 0.0
     return {"feature": s["id"], "label": t["label"], "make": t["make"], "left": t["left"], "want": t["left"], "major": t["major"], "pitch": t["pitch"],
             "r": s["diameter"] / 2, "at": _xyz(fr.pt(c["p"])), "n": tuple(-k for k in fr.n), "from": top, "to": min(t["depth"] or length, length),
-            "through": s["depth"] is None and t["depth"] is None}
+            "run": top if s["head"] and s["head"]["type"] == "bore" else 0.0, "wall": f"{s['id']}/side/{c['id']}",
+            "thread": {k: t[k] for k in ("pitch", "minor", "major", "mid", "angle")}, "through": s["depth"] is None and t["depth"] is None}
 
 
-def _mark_moved(m: dict, tr: gp_Trsf) -> dict:
+def _mark_moved(m: dict, tr: gp_Trsf, prefix: str) -> dict:
+    """La rosca en otro sitio, con la mano que se pidió."""
     o, n = gp_Pnt(*m["at"]).Transformed(tr), gp_Vec(*m["n"]).Transformed(tr)
-    turned = tr.IsNegative() and m["make"] == "model"           # la apuntada la hace el taller: siempre la que se pidió
-    return {**m, "at": _xyz(o), "n": _xyz(n), "left": m["left"] != turned}
+    return {**m, "at": _xyz(o), "n": _xyz(n), "wall": prefix + m["wall"]}
 
 
 def threads(st: State) -> list[dict]:
@@ -850,6 +919,7 @@ def threads(st: State) -> list[dict]:
             walls.append((a.Cylinder(), _xyz(box.CornerMin()), _xyz(box.CornerMax())))
     out = []
     for m in st.marks:
+        m = {k: v for k, v in m.items() if k != "seen"}
         for c, lo, hi in walls:
             o, u = _xyz(c.Axis().Location()), _xyz(c.Axis().Direction())
             k = sum(a * b for a, b in zip(u, m["n"]))
@@ -860,8 +930,10 @@ def threads(st: State) -> list[dict]:
             z = [sum((p[i] - m["at"][i]) * m["n"][i] for i in range(3)) for p in ((x, y, q) for x in (lo[0], hi[0]) for y in (lo[1], hi[1]) for q in (lo[2], hi[2]))]
             slack = m["r"] * sum(abs(m["n"][i]) * math.sqrt(max(0.0, 1 - m["n"][i] ** 2)) for i in range(3))     # la caja de un cilindro inclinado
             if max(z) - slack > m["from"] + 1e-6 and min(z) + slack < m["to"] - 1e-6:
-                out.append(m)
-                break
+                a, b = m.get("seen", (math.inf, -math.inf))
+                m["seen"] = (min(a, min(z) + slack), max(b, max(z) - slack))
+        if "seen" in m:
+            out.append(m)
     return out
 
 
@@ -884,12 +956,9 @@ def op_hole(st: State, s: dict) -> None:
             deep = s["depth"] if s["depth"] is not None else _extent(st.body.shape, fr, c["p"]) if t else d
             if deep <= 1e-6:
                 raise ValueError("ahí no hay pieza que taladrar")
-            if t and t["make"] == "model":
-                tool = _threaded(st, s, fr, c, deep)
-            else:
-                circ = {"kind": "circle", "id": c["id"], "c": c["p"], "r": s["diameter"] / 2, "a": None, "b": None, "fwd": True}
-                face, made = region_face(fr, {"loops": [[circ]]}, {"outer": 0, "holes": []})
-                tool = prism(s["id"], face, made, fr.vec(-d), st.kin, sk["from"])
+            circ = {"kind": "circle", "id": c["id"], "c": c["p"], "r": s["diameter"] / 2, "a": None, "b": None, "fwd": True}
+            face, made = region_face(fr, {"loops": [[circ]]}, {"outer": 0, "holes": []})
+            tool = prism(s["id"], face, made, fr.vec(-d), st.kin, sk["from"])
             if t:
                 tool.marks = [_mark(s, fr, c, deep)]
             st.body = _join(st, tool, "cut", s["id"])
@@ -1085,19 +1154,7 @@ def _moved(st: State, b: Body, tr: gp_Trsf, prefix: str) -> Body:
                 st.kin.add(prefix + x, [prefix + k for k in st.kin.up[x]])
     if volume(n.shape) < 0:
         n = _turned(n)
-    n.marks = [_mark_moved(m, tr) for m in b.marks]
-    return n
-
-
-def _copied(st: State, b: Body, tr: gp_Trsf, prefix: str) -> Body:
-    """Lo que hizo una operación, en otro sitio. Un espejo cambia de mano una rosca modelada: se refleja la de la otra mano, y así
-    la copia tiene la que se pidió."""
-    if b.flip is None:
-        return _moved(st, b, tr, prefix)
-    a, z = (b.flip, lambda: b) if tr.IsNegative() else (lambda: b, b.flip)
-    n = _moved(st, a(), tr, prefix)
-    n.flip = lambda: _moved(st, z(), tr, prefix)
-    n.marks = [{**_mark_moved(m, tr), "left": m["left"]} for m in b.marks]
+    n.marks = [_mark_moved(m, tr, prefix) for m in b.marks]
     return n
 
 
@@ -1132,7 +1189,7 @@ def _repeat(st: State, s: dict, where: list[tuple[str, gp_Trsf]]) -> None:
     fid = s["id"]
     if s["of"] == "body":
         whole = Body(st.body.shape, st.body.faces())
-        whole.marks = list(st.marks)                           # y aquí sí se reflejan tal cual: `threads` lo avisa
+        whole.marks = list(st.marks)                         
         todo = [("add", whole)]
     else:
         todo = []
@@ -1141,7 +1198,10 @@ def _repeat(st: State, s: dict, where: list[tuple[str, gp_Trsf]]) -> None:
                 raise ValueError("La operación que repite tiene un fallo o está apagada")
             todo += st.tools[k]
     for op, tool in todo:
-        _apply(st, fid, op, [(name, _copied(st, tool, tr, f"{fid}/{name}/")) for name, tr in where])
+        n = len(st.marks)
+        _apply(st, fid, op, [(name, _moved(st, tool, tr, f"{fid}/{name}/")) for name, tr in where])
+        if s["of"] == "body":                                  # la pieza entera se refleja tal cual, hélices incluidas: `export.turned_say` lo avisa
+            st.marks[n:] = [{**m, "left": m["left"] != (m["make"] == "model" and where[0][1].IsNegative())} for m in st.marks[n:]]
 
 
 def op_linear(st: State, s: dict) -> None:
@@ -1262,8 +1322,20 @@ def run(steps: list, progress=None) -> tuple[State, list, dict]:
     return st, failed, rounds
 
 
-def topology(st: State) -> dict:
-    """Caras y aristas con lo que hace falta para enseñarlas y elegirlas; `ref` = lo que se guarda al elegirla."""
+def topology(st: State, shown: Body | None = None, refs: bool = True) -> dict:
+    """Caras y aristas con lo que hace falta para enseñarlas y elegirlas; `ref` = lo que se guarda al elegirla. Con las hélices a la
+    vista (`shown`), lo que se guarda es lo de la pieza de debajo: la receta no sabe cómo se está mirando."""
+    if shown is not None and shown is not st.body:
+        under, out = topology(st), topology(State.of(shown, st.kin), refs=False)
+        faces, edges = {tuple(f["names"]): f["ref"] for f in under["faces"]}, {}
+        for e in under["edges"]:
+            edges.setdefault(tuple(sorted(tuple(under["faces"][k]["names"]) for k in e["faces"])), []).append(e)
+        for f in out["faces"]:
+            f["ref"] = faces.get(tuple(f["names"]))
+        for e in out["edges"]:
+            same = edges.get(tuple(sorted(tuple(out["faces"][k]["names"]) for k in e["faces"])), [])
+            e["ref"] = min(same, key=lambda x: math.dist(x["mid"], e["mid"]))["ref"] if same else None
+        return out
     b, faces, edges = st.body, [], []
     for i, (f, names) in enumerate(b.faces()):
         s = surface(f)
@@ -1275,7 +1347,7 @@ def topology(st: State) -> dict:
             d["radius"], d["axis"] = s.Cylinder().Radius(), _xyz(s.Cylinder().Axis().Direction())
             d["at"] = _xyz(s.Cylinder().Axis().Location())
         try:
-            d["ref"] = face_ref(b, st.kin, i)
+            d["ref"] = face_ref(b, st.kin, i) if refs else None
         except Lost:
             d["ref"] = None
         faces.append(d)
@@ -1283,7 +1355,7 @@ def topology(st: State) -> dict:
         d = _edge_info(e)
         d["faces"] = [i, j]
         try:
-            d["ref"] = edge_ref(b, st.kin, k)
+            d["ref"] = edge_ref(b, st.kin, k) if refs else None
         except Lost:
             d["ref"] = None
         edges.append(d)
@@ -1352,14 +1424,22 @@ def _rebuild(data, d, progress) -> dict:
     b = st.body
     if b is None:
         return out
+    marks = threads(st)
+    model = [m for m in marks if m["make"] == "model"]
+    if model and not data.get("simple"):
+        t = time.perf_counter()
+        b, bad = helix(st, model)
+        out["failed"] += bad
+        out.update(ok=not out["failed"], helix_ms=round((time.perf_counter() - t) * 1000, 1))
+    out["threads"] = [{k: v for k, v in m.items() if k not in ("thread", "wall", "seen", "run")} for m in marks]
+    out["simple"] = bool(model and data.get("simple"))          # hay hélices que faltan en estas cuentas
     box = Bnd_Box()
     BRepBndLib.AddOptimal_s(b.shape, box, False, False)
     lo, hi = _xyz(box.CornerMin()), _xyz(box.CornerMax())
     out["body"] = {"valid": valid(b.shape), "volume": volume(b.shape), "area": area(b.shape)[0],
                    "solids": len(subshapes(b.shape, SOLID)), "bbox": [lo, hi]}
-    out["threads"] = threads(st)
     if data.get("topology"):
-        out["topology"] = topology(st)
+        out["topology"] = topology(st, b)
     if data.get("mesh") is not None:
         m = data["mesh"]
         out["mesh"] = mesh(b.shape, os.path.join(d, "mesh.bin"), m.get("deflection", 0.1), m.get("angle", 15.0),

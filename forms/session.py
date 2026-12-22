@@ -1,7 +1,7 @@
 """Un documento abierto: la receta de su pieza, deshacer y rehacer, y el sólido que se enseña (sin Qt).
 
 Si un cambio deja sin contorno, sin agujero o sin cara a la pieza, se sigue enseñando **el último sólido bueno** y
-`failed` dice qué operación y dónde (§6.10). Si solo falla un redondeo o un chaflán, se enseña la pieza sin él, con el fallo a la vista.
+`failed` dice qué operación y dónde (§6.10). Si solo falla un redondeo, un chaflán o la hélice de una rosca, se enseña la pieza sin él, con el fallo a la vista.
 Si el motor se cae, nada cambia: ni la receta ni lo que se enseña.
 """
 from __future__ import annotations
@@ -17,6 +17,7 @@ class Session:
     def __init__(self, engine, doc: dict | None = None, mesh: dict | None = None,
                  files: str | None = None):
         self.engine, self.doc, self.mesh = engine, doc or D.new_form(), mesh
+        self.simple = True                          # las roscas modeladas, sin su hélice mientras se edita
         self.files = files                          # la carpeta del documento: ahí están los cuerpos importados
         self.result: dict | None = None             # lo último que ha dicho el motor
         self.shown: dict | None = None              # lo que se enseña: el último sólido bueno
@@ -36,15 +37,18 @@ class Session:
 
     def rebuild(self, seconds: float | None = None, cancel=None, progress=None) -> dict | None:
         from .engine import EngineError
+        from .export import HELIX_SECONDS, helices
+        if seconds is None and not self.simple and helices(self.part):
+            seconds = HELIX_SECONDS
         try:
-            r = self.engine.call("rebuild", {**D.plan(self.part, common=self.doc["params"], files=self.files), "topology": True, "mesh": self.mesh}, seconds,
-                                 progress, cancel)
+            r = self.engine.call("rebuild", {**D.plan(self.part, common=self.doc["params"], files=self.files), "topology": True, "mesh": self.mesh,
+                                             "simple": self.simple}, seconds, progress, cancel)
         except EngineError as e:
             self.error, self.stale = str(e), True
             return None
         self.error, self.result = "", r
         kinds = {f["id"]: f.get("type") for f in self.part["features"]}
-        hard = [f for f in r["failed"] if kinds.get(f["feature"]) not in SOFT]
+        hard = [f for f in r["failed"] if kinds.get(f["feature"]) not in SOFT and f["code"] != "helix"]
         self.stale = bool(hard)
         if not hard:
             self.shown = r

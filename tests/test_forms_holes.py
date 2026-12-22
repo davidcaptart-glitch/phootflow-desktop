@@ -10,6 +10,7 @@ import numpy as np
 
 from forms import doc as D
 from forms import export as X
+from forms import halo as HA
 from forms import holes as H
 from tests import forms_parts as P
 from tests.test_forms_ops import Base, block
@@ -185,6 +186,70 @@ class Modelada(Base):
         print(f"\nuna M6 × 10 modelada: {t1 - t0:.2f} s; diez en un patrón: {t2 - t1:.2f} s más")
         self.assertEqual(len(r["threads"]), 10)
         self.assertLess(t2 - t0, 60)
+
+
+class Vista(Base):
+    """«Simplificada» y «detallada» solo cambian lo que se ve."""
+
+    def both(self, d):
+        return tuple(self.e.call("rebuild", {**D.plan(d), "topology": True, "mesh": {"deflection": 0.05, "angle": 10}, "simple": k}) for k in (True, False))
+
+    def test_the_simple_one_is_the_plain_hole_and_says_so(self):
+        d, h = drilled(self.e, **H.with_thread(H.plain(), "M", "M6", make="model", gap=0))
+        th = H.resolve(D.get(d, h), {})["thread"]
+        a, b = self.both(d)
+        self.assertEqual((a["failed"], a["simple"], b["failed"], b["simple"]), ([], True, [], False))
+        self.assertAlmostEqual(a["body"]["volume"], 24000 - PI * (th["minor"] / 2) ** 2 * 10, places=6)
+        self.assertLess(abs(b["body"]["volume"] - 24000 + H.removed(th, 10)), 0.05)
+        self.assertEqual(a["threads"], b["threads"])
+        self.assertLess(a["mesh"]["tris"] * 10, b["mesh"]["tris"])
+
+    def test_what_is_chosen_in_one_view_is_there_in_the_other(self):
+        """Un chaflán en la boca, elegida con la hélice a la vista o sin ella, es el mismo y sale en las dos."""
+        got = []
+        for k in (0, 1):
+            d, h = drilled(self.e, **H.with_thread(H.plain(), "M", "M6", make="model", gap=0))
+            r = self.both(d)[k]
+            rim = next(e for e in r["topology"]["edges"] if e["ref"] and abs(e["mid"][2] - 10) < 1e-6 and math.dist(e["mid"][:2], (15, 20)) < 4)
+            D.add(d, "chamfer", distance=0.8, edges=[rim["ref"]])
+            a, b = self.both(d)
+            self.assertEqual((a["failed"], b["failed"]), ([], []))
+            got.append((a["body"]["volume"], b["body"]["volume"]))
+        self.assertEqual(got[0], got[1])
+
+    def test_a_plugged_hole_is_not_threaded_through_the_plug(self):
+        d, h = drilled(self.e, t=20, **H.with_thread(H.plain(), "M", "M6", make="model", gap=0))
+        th = H.resolve(D.get(d, h), {})["thread"]
+        sk, _ = P.circle_sketch([((15, "15"), (20, "20"), (2.7, "2.7"))])
+        D.add(d, "extrude", sketch=D.add(d, "sketch", plane="XY", sketch=sk), op="add", distance=8)
+        r = self.both(d)[1]
+        self.assertEqual(r["failed"], [])
+        self.assertLess(abs(r["body"]["volume"] - (48000 - H.removed(th, 12))), 0.1)
+
+    def test_any_place_and_any_turn(self):
+        """OCCT devolvía piezas válidas sin el surco según dónde empezara la vuelta: en círculo, cada una empieza en un sitio."""
+        d, h = drilled(self.e, at=((30, 8),), **H.with_thread(H.plain(), "M", "M6", make="model", gap=0))
+        th = H.resolve(D.get(d, h), {})["thread"]
+        ax = P.circle_sketch([((30, "30"), (20, "20"), (3, "3"))])[0]
+        D.add(d, "extrude", sketch=D.add(d, "sketch", plane="XY", sketch=ax), op="cut", distance=10)
+        r = self.both(d)[0]
+        wall = next(f for f in r["topology"]["faces"] if f["kind"] == "cylinder" and abs(f["radius"] - 3) < 1e-9)
+        D.add(d, "circular", of=[h], axis={"face": wall["ref"]}, count=7, angle=360)
+        r = self.both(d)[1]
+        self.assertEqual((r["failed"], len(r["threads"])), ([], 7))
+        self.assertLess(abs(r["body"]["volume"] - (24000 - PI * 90 - 7 * H.removed(th, 10))), 0.3)
+
+    def test_the_halo(self):
+        m = {"make": "tap", "left": False, "want": False, "major": 6.0, "pitch": 1.0, "r": 2.5, "at": (15, 20, 10), "n": (0, 0, -1), "from": 0, "to": 8,
+             "through": False}
+        got = HA.parts([m], False, "#111111", "#222222")
+        self.assertEqual({p["color"] for p in got}, {"#111111"})
+        rim = got[0]["seg"].reshape(-1, 3)
+        np.testing.assert_allclose(np.hypot(rim[:, 0] - 15, rim[:, 1] - 20), 3)
+        self.assertAlmostEqual(min(p["seg"][..., 2].min() for p in got), 2)      # hasta el fondo de la rosca
+        self.assertEqual(HA.parts([{**m, "make": "model"}], False, "#111111", "#222222"), [])
+        turned = HA.parts([{**m, "make": "model", "left": True}], True, "#111111", "#222222")
+        self.assertEqual({p["color"] for p in turned}, {"#222222"})
 
 
 class Exportar(Base):
