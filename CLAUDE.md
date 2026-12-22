@@ -115,7 +115,8 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   esquina; `svg("tattoo")`); un workspace nuevo necesita su entrada ahí (lo comprueba `tests/test_shell_bars.py`).
   Hecho también: Academy «A · Escaparate» (`academy/ui/library.py`), vistas Una/Dividida/Cuatro y «Exportar lo que
   ves» (`shell_panes.py`, con LIBRARY como panel) y la distribución aprobada de cada módulo (`*_layout.py`).
-  Pendiente, con maquetas antes: varias pantallas y paneles plegables en Events, Studio, Edits y Vector.
+  Varias pantallas (aprobada «A · Ventanas sueltas» + paneles plegables, todo modular): ventanas sueltas hechas
+  (`shell_detach`); pendientes Ajustes › «Pantallas» y los paneles plegables de Events, Studio, Edits y Vector.
 - `people.py` (sin Qt) / `people_ui.py` — **Personas** de Events. **Biometría: apagada por defecto en todo
   PhootFlow** (`E.FACES["enabled"]`, `E.faces_enabled`/`enable_faces`; ajuste del equipo `privacy/faces` en
   QSettings, chip «Reconocer caras (Personas)» en ⚙ › Privacidad, `Main.set_faces` pide confirmación al
@@ -160,6 +161,14 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   pedirla en otro la mueve); una sola `shell.library_screen` (`shell_wiring.library_screen`); lo que se abre desde
   ella va al último panel enfocado que no es ella (`target_from`; en Una, pasa a Dividida) y soltar desde LIBRARY
   en un panel lo abre ahí (`PaneHost.open_here`, `library.link.MIME`). El exportar no la cuenta.
+  Ventanas sueltas (aprobada «Varias pantallas · A»; David: tantas como hagan falta, dentro o por los monitores):
+  `shell_windows` (sin Qt: `{windows: [{id, env, screen, rect local a su pantalla, max, home}], next}`, `open_window`
+  va a otra pantalla en cascada, un módulo en una sola ventana, `reconcile` al desconectar —a la principal y `home`
+  para volver—, `remember`/`recall` por `combo_key` de monitores) y `shell_detach` (`shell.detach`: `FloatWindow`
+  con la vista real, su barra y los atajos del Shell copiados; activarla = `Shell.switch`; cerrarla = vuelve a un
+  panel vacío o a la pantalla; «Pantallas ▾» junto a VISTA, Ventana › y el ▾ de cada panel; Ctrl+Mayús+→ suelta o
+  pasa a la pantalla siguiente; QSettings `views/windows`; «Exportar lo que ves» las cuenta). La principal
+  siempre conserva algo. Pruebas en `tests/test_shell_windows.py` y `tests/test_shell_detach.py`.
   Lo exportado se cuenta a LIBRARY (P6): `export_visible.note_exports(archivos, origen, módulo)` →
   `library.exports.record_export` (nunca falla); lo llaman `run`, Graphics, Vector, Studio, Edits, Fashion y Flow (`flow_extras.note_exports`).
 - `shell_open.py` — la puerta única del Shell (sin Qt; `Shell.open_in(destino, ref, desde, volver, init=)` la llama):

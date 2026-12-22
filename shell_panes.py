@@ -10,6 +10,8 @@ El modelo es `shell_views` (estado en QSettings `views/state` con `to_dict`/`fro
 - `ExportPanel`: una fila por panel visible con lo que exportaría (`export_visible.plan` y los exportadores de
   cada módulo, hoy el de Events: `events_export_visible.exporter`); un módulo sin exportador común abre su exportar
   de siempre; «Todo lo que ves» exporta a una carpeta los que saben (`export_visible.run` en un hilo).
+- Ventanas sueltas (`shell_detach`, `shell.detach`): un módulo puede ir a su propia ventana; aquí su panel queda
+  vacío, se salta al montar la vista y elegirlo de nuevo lo trae de vuelta. «Exportar lo que ves» las cuenta.
 """
 from __future__ import annotations
 
@@ -56,6 +58,10 @@ QPushButton#exportRow {{ min-height: 34px; border: 0; border-radius: 8px; backgr
 QPushButton#exportRow:hover {{ background: {T.LINE}; }}
 QPushButton#exportRow:disabled {{ color: {T.FAINT}; }}
 """
+
+
+def _detach(shell):
+    return getattr(shell, "detach", None)
 
 
 def _views(shell, create: str = "") -> dict:
@@ -212,6 +218,11 @@ class PaneFrame(QFrame):
             a.setEnabled(self.host.can_use(env))
             a.setCheckable(True)
             a.setChecked(env == self.env)
+        d = _detach(self.host.shell)
+        if d is not None and self.env:
+            self.menu.addSeparator()
+            a = self.menu.addAction(tr("Abrir en otra pantalla"), lambda e=self.env: d.detach(e))
+            a.setEnabled(d.can_detach(self.env))
 
     def show_env(self, env: str, widget: QWidget | None) -> None:
         """Pone en el panel la vista del módulo (o el panel vacío para elegir)."""
@@ -329,7 +340,8 @@ class PaneHost(QWidget):
         for i, p in enumerate(state["panes"][:n]):
             env = p["env"]
             w = views.get(env)
-            if w is None or env in used or not self.can_use(env):
+            d = _detach(self.shell)
+            if w is None or env in used or not self.can_use(env) or (d is not None and d.is_detached(env)):
                 self.frames[i].show_env("", None)
                 continue
             used.add(env)
@@ -366,6 +378,9 @@ class PaneHost(QWidget):
         if not self.can_use(env):
             self.shell._can_enter(env)          # dice por qué
             return
+        d = _detach(self.shell)
+        if d is not None and d.is_detached(env):              # estaba suelto: su ventana se cierra y viene aquí
+            d.take_back(env)
         views = _views(self.shell, env)
         w = views.get(env)
         if w is None:
@@ -594,7 +609,7 @@ class ExportPanel(QFrame):
         b.setIcon(QIcon(pm))
 
     def place(self) -> None:
-        host = self.ctl.host
+        host = self.parentWidget() or self.ctl.host
         self.move(14, max(14, host.height() - self.height() - 14))
         self.raise_()
 
@@ -635,6 +650,10 @@ class Panes:
                 st.removeWidget(self.host)
                 self.host.state = SV.set_mode(self.host.state, "one")
                 self.host.save()
+                d = _detach(self.shell)
+                if d is not None and (cur in d.wins or (lib and "library" in d.wins)):
+                    rep = d._replacement(cur)
+                    lib, cur = rep == "library", rep or cur
                 if lib:
                     import shell_wiring as SW
                     SW.show_library(self.shell)
@@ -685,7 +704,13 @@ class Panes:
         QWidgetStack.setCurrentWidget(self.shell.stack, w)
 
     def set_current(self, w) -> None:
-        """Sustituye a `shell.stack.setCurrentWidget`: una vista que está en un panel activa su panel."""
+        """Sustituye a `shell.stack.setCurrentWidget`: una vista que está en un panel activa su panel; una que está
+        en una ventana suelta trae esa ventana al frente."""
+        d = _detach(self.shell)
+        if d is not None and d.holds(w):
+            if not d.busy() or not d.wins[d.holds(w)].isActiveWindow():
+                d.raise_env(d.holds(w))
+            return
         env = self.host.holds(w) if self.host.frames else ""
         if env and self.shell.stack.indexOf(self.host) >= 0:
             self.host.follow(env)
@@ -699,8 +724,19 @@ class Panes:
 
     # -------------------------------------------------------------- exportar
     def plan(self, folder: str = "") -> list:
-        state = self.host.state if self.active() else SV.new(getattr(self.shell, "env", "events"))
+        d = _detach(self.shell)
+        if self.active():
+            state = self.host.state
+        else:
+            cur = getattr(self.shell, "env", "events")
+            if d is not None and cur in d.wins:                       # la principal enseña otro
+                cw = self.shell.stack.currentWidget()
+                cur = next((e for e, v in _views(self.shell).items() if v is cw), "") or cur
+            state = SV.new(cur if cur in ENVS else "events")
         panes = [p for p in state["panes"] if p["env"] not in SV.SPECIAL]   # LIBRARY no exporta: lo de los módulos
+        if d is not None:                                                  # y lo de las ventanas sueltas
+            have = {p["env"] for p in panes}
+            panes += [SV.pane(e) for e in d.wins if e in ENVS and e not in have]
         if not panes:
             return []
         state = dict(state, panes=panes, active=0)
@@ -715,8 +751,14 @@ class Panes:
         return out or os.path.join(os.path.expanduser("~"), "Documents")
 
     def export(self) -> None:
-        """Exportar del carril y de Archivo: con varios paneles, el panel flotante; con uno, el de siempre."""
-        if self.active():
+        """Exportar del carril y de Archivo: con varios paneles (o ventanas sueltas), el panel flotante; con uno, el
+        de siempre."""
+        d = _detach(self.shell)
+        if self.active() or (d is not None and d.wins):
+            par = self.host if self.active() else (self.shell.stack.currentWidget() or self.shell)
+            if self.panel.parentWidget() is not par:      # en Una, encima de lo que se ve
+                self.panel.setParent(par)
+                self.panel.hide()
             self.panel.toggle()
         else:
             type(self.shell).export_current(self.shell)
@@ -724,7 +766,10 @@ class Panes:
     def export_one(self, task) -> None:
         self.panel.hide()
         if not task.ok:                       # sin exportador común: el exportar de siempre de ese módulo
-            self.host.activate(task.pane)
+            if self.active() and task.pane < len(self.host.frames) and self.host.frames[task.pane].env == task.env:
+                self.host.activate(task.pane)
+            else:
+                self.shell.switch(task.env, quiet=True)
             type(self.shell).export_current(self.shell)
             return
         self._start([task])

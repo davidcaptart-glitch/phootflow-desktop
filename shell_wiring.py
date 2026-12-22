@@ -211,6 +211,10 @@ def _fill_window_extras(shell, menu) -> None:
         if a.property("pf_extra"):
             menu.removeAction(a)
             a.deleteLater()
+    if getattr(shell, "detach", None) is not None:   # Pantallas: ventanas sueltas (shell_detach)
+        sep = menu.addSeparator()
+        sep.setProperty("pf_extra", True)
+        shell.detach.fill_menu(menu, tag=True)
     if getattr(shell, "env", "") == "studio" and hasattr(getattr(shell, "studio", None), "st_panel"):
         import studio_layout as SL
         sep = menu.addSeparator()
@@ -430,6 +434,8 @@ def _install_panes(shell) -> None:
     try:
         import shell_panes as SP
         SP.install(shell)
+        import shell_detach as SD   # ventanas sueltas (aprobada «Varias pantallas · A»)
+        SD.install(shell)
     except Exception:
         import traceback
         traceback.print_exc()
@@ -554,9 +560,8 @@ def _menus(shell, mb) -> None:
     full.setCheckable(True)
     full.toggled.connect(lambda on: shell.showFullScreen() if on else shell.showNormal())
     w.addSeparator()
-    w.addAction("Vista: Una", lambda: None).setEnabled(False)
-    w.addAction("Vista: Dividida (llega en la fase 3)", lambda: None).setEnabled(False)
-    w.addAction("Vista: Cuatro (llega en la fase 3)", lambda: None).setEnabled(False)
+    for key, text in (("one", "Vista: Una"), ("split", "Vista: Dividida"), ("four", "Vista: Cuatro")):
+        w.addAction(text, lambda k=key: shell.panes.set_mode(k) if getattr(shell, "panes", None) else None)
     h = mb.addMenu("Ayuda")
     h.addAction("PhootFlow Academy", shell.open_academy)
     shell._help_menu = h
