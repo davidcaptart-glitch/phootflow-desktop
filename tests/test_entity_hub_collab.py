@@ -95,5 +95,74 @@ class MigrateTest(unittest.TestCase):
         self.assertEqual(len(self.hub.reviews(ref, a["id"])), 1)               # la de antes se conserva
 
 
+class PortalDriveTest(unittest.TestCase):
+    """C5: el portal se publica en Drive como una carpeta por rol, con vistas protegidas y sin los originales."""
+
+    def setUp(self):
+        from PIL import Image
+        self.tmp = tempfile.mkdtemp()
+        self.cfg = os.path.join(self.tmp, "cfg")
+        self.cat = C.Catalog.for_cfg(self.cfg, with_adapters=False)
+        self.club = self.cat.create_entity("sports_club", "CD Portal")
+        self.ids = []
+        for n, c in (("a.jpg", (200, 40, 40)), ("b.jpg", (40, 40, 200)), ("c.pdf", None)):
+            p = os.path.join(self.tmp, n)
+            if c:
+                Image.new("RGB", (900, 600), c).save(p, "JPEG")
+            else:
+                with open(p, "wb") as f:
+                    f.write(b"%PDF-1.4")
+            a = self.cat.add_asset(p)
+            self.cat.relate(a["ref"], "belongs_to", self.club["ref"])
+            self.ids.append(a["id"])
+        self.hub = H.Hub(self.cat, self.cfg)
+        from tests.test_flow_share import FakeDrive
+        self.drive = FakeDrive()
+
+    def tearDown(self):
+        self.cat.close()
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_publish_by_role_update_and_unpublish(self):
+        from collab.transport import drive as LD
+        from collab.transport import portal as PT
+        ref = self.club["ref"]
+        a, b, pdf = self.ids
+        self.hub.add_member(ref, "Club", "client", areas=["*"])
+        self.hub.add_member(ref, "Socio", "viewer", areas=["*"])
+        self.hub.set_portal(ref, include=self.ids, title="Universo CD")
+        plan = self.hub.portal_plan(ref)
+        roles = PT.folders(plan)
+        self.assertEqual(set(roles), {"client", "viewer"})
+        st = PT.publish(self.drive, self.hub, ref)
+        self.assertEqual((st["uploaded"], st["skipped"]), (4, 2))             # 2 fotos × 2 roles; el PDF no
+        self.assertTrue(any("no son imágenes" in n for n in st["notes"]))
+        names = [f["name"] for f in self.drive.files.values()]
+        self.assertIn("Universo CD · Portal", names)
+        up = [f for f in self.drive.files.values() if not f.get("folder")]
+        with open(self.cat.asset(a)["path"], "rb") as f:
+            orig = f.read()
+        self.assertTrue(all(x["data"] != orig for x in up))                   # nunca el original
+        perms = {fid: p for fid, p in self.drive.perms.items()}
+        cfgd = self.hub.config(ref)["portal"]["drive"]
+        self.assertEqual(perms[cfgd["roles"]["client"]["folder"]], ["commenter"])   # el cliente comenta
+        self.assertEqual(perms[cfgd["roles"]["viewer"]["folder"]], ["reader"])      # el socio solo ve
+        ln = LD.Links.for_cfg(self.cfg)
+        try:
+            recs = [r for r in ln.all() if r["origin"] == "entity_hub"]
+            self.assertEqual(({r["kind"] for r in recs}, len(recs), {r["expires"] for r in recs}),
+                             ({"portal"}, 2, {None}))
+        finally:
+            ln.close()
+        again = PT.publish(self.drive, self.hub, ref)                          # nada cambió
+        self.assertEqual((again["uploaded"], again["updated"], again["unchanged"]), (0, 0, 4))
+        self.hub.set_portal(ref, include=[a])                                  # b sale del portal
+        st3 = PT.publish(self.drive, self.hub, ref)
+        self.assertEqual(st3["removed"], 2)
+        self.assertEqual(PT.unpublish(self.drive, self.hub, ref), 2)
+        self.assertFalse(any(self.drive.perms.get(r["folder"]) for r in
+                             self.hub.config(ref)["portal"]["drive"]["roles"].values()))
+
+
 if __name__ == "__main__":
     unittest.main()
