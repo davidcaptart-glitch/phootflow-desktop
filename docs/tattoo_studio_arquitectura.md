@@ -408,6 +408,11 @@ espacios).
 
 ## 13. Body Mapping 3D Pro — ampliación del encargo (15/12), propuesta
 
+> **22/12/2026 (D-207).** David confirma este encargo: cuerpo 3D de distintas complexiones donde proyectar el tatuaje y ver
+> los pliegues de las articulaciones. El cuerpo es un motor común con Personajes y animación y con FASHION. El visor y el
+> lector GLB ya existen en `render3d/`: sustituyen a `gl_viewer.py` y `tattoo/gltf.py`. Las poses (7f) y la complexión (7e)
+> suben de prioridad, junto a 7a y 7b. Ver `docs/PHOOTFLOW_3D_FORMS_SCULPT_RENDER.md`, anexo A.5.
+
 Objetivo: que el tatuador enseñe al cliente un tatuaje sobre un cuerpo 3D, lo gire y se acerque hasta ver la piel.
 No es una calcomanía sobre un maniquí: es tinta **bajo** una piel creíble, que sigue el volumen sin estirarse,
 con cuatro niveles de zoom. **Cambia la decisión de §7.** La calcomanía proyectada sin UV deforma y no da

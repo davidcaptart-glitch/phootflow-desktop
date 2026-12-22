@@ -1314,6 +1314,13 @@ suelta en STL o 3MF sigue gratis en FORMS y SCULPT (D-193).
 (`dtf/sheet.py`), que hoy solo trabaja con cajas en 2D. Planta, bloques y biblioteca de muebles son uno solo: lo diseñado en
 Mobiliario se coloca en Arquitectura e interiorismo. JEWELRY usa Impresión 3D para cera y resina.
 
+**Cuerpo humano, un solo motor (D-207).** Personajes y animación, TATTOO y FASHION comparten el mismo cuerpo 3D: complexión
+con reguladores (más grueso, más delgado, más o menos musculado, proporciones), tono de piel, esqueleto y poses. TATTOO
+proyecta el diseño sobre la piel y lo ve en los pliegues de las articulaciones; su diseño ya está en
+`docs/tattoo_studio_arquitectura.md` §13 y §14. Se apoya en `render3d` (escena, GLB, PBR, visor) y **no espera a SCULPT**: lo
+que §13 y §14 llaman `gl_viewer.py` y `tattoo/gltf.py` es ahora `render3d`, y no se escribe otra vez. Falta en `render3d`
+lo propio de un cuerpo: formas por reguladores, esqueleto con pesos y corrección de pliegues.
+
 **Al registrarlos:** `interior-design`, planificado en el catálogo, pasa a ser Arquitectura e interiorismo; no se crean dos.
 
 **Otras ideas, sin decidir:** packaging, letras corpóreas y rótulos (con SIGNAGE), calzado y accesorios
