@@ -656,6 +656,22 @@ def _coming_modules(shell) -> None:
         shell._coming_card = SR.ComingCard(key, shell)
         shell._coming_card.show_by(rail.coming_buttons[key])
     rail.coming.connect(show)
+    from PySide6.QtCore import QTimer
+    QTimer.singleShot(0, lambda: _rail_help(shell))
+
+
+def _rail_help(shell) -> None:
+    """Ayuda del carril al pasar el ratón o con el teclado (shell_rail_help); «Qué hace ›» y F1 = su ficha."""
+    rail = getattr(shell, "rail", None)
+    if rail is None:
+        return
+    try:
+        import shell_rail_help as RH
+        RH.install(rail, lambda m: show_modules(shell, m),
+                   lambda: shell._entitlements() if hasattr(shell, "_entitlements") else None)
+    except Exception:
+        import traceback
+        traceback.print_exc()
 
 
 def install(shell, v) -> None:
