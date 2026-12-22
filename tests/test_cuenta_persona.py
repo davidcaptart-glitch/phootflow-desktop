@@ -76,9 +76,9 @@ class Device(Base):
     def test_cuenta_inactiva(self):
         a = self.signed()
         self.fake.inactive = True
-        with self.assertRaisesRegex(CP.SessionRevoked, "no está activa"):
+        with self.assertRaisesRegex(CP.AccountInactive, "no está activa"):
             a.register_device()
-        self.assertEqual(a.status(), CP.REVOKED)
+        self.assertEqual(a.status(), CP.SIGNED_IN)          # no se borra: lo decide quien la suspendió
 
 
 class Active(Base):

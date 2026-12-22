@@ -29,6 +29,7 @@ class FakeAuth:
         self.calls: list = []            # (ruta, campos)
         self.devices: dict = {}          # familia (= sesión) -> dispositivo (R-13: uno por sesión)
         self.inactive = False            # la cuenta ya no está ACTIVE (ID-10)
+        self.drop: dict = {}             # ruta -> cuántas respuestas perder tras hacerlo
         self.user = dict(USER)
         self.extra_token: dict = {}      # campos añadidos a la respuesta de token (ataques)
         self.force: dict = {}            # ruta -> (estado, cuerpo bytes) para forzar respuestas
@@ -64,6 +65,11 @@ class FakeAuth:
                 auth = self.headers.get("Authorization", "")
                 bearer = auth[7:] if auth.startswith("Bearer ") else ""
                 st, body = fake.handle(method, u.path, q, form, bearer)
+                if fake.drop.get(u.path):              # el servidor lo hizo, pero la respuesta se pierde
+                    fake.drop[u.path] -= 1
+                    self.close_connection = True
+                    self.connection.shutdown(2)
+                    return
                 self._send(st, body)
 
             def do_GET(self):

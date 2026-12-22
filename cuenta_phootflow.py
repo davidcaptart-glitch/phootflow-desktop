@@ -49,6 +49,12 @@ REFRESH_MARGIN = 60               # s antes de caducar se renueva
 MAX_BODY = 1 << 20                # 1 MB como mucho en una respuesta del servidor
 HTTP_TIMEOUT = 20
 LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1"}
+CALLBACK_MAX_CONN = 16            # conexiones a la vez en la vuelta del navegador
+CALLBACK_READ_TIMEOUT = 5         # s por lectura de una conexión
+CALLBACK_CONN_DEADLINE = 15       # s como mucho por conexión (byte a byte también)
+MIN_REFRESH_GAP = 15              # s: nunca dos renovaciones seguidas más juntas (reloj mal puesto, plazos raros)
+PENDING = "cuenta_pendiente.bin"  # sesiones cerradas sin red que hay que cerrar en el servidor al volver
+PENDING_MAX = 8
 
 OFF, SIGNED_OUT, SIGNED_IN, REVOKED = "off", "signed_out", "signed_in", "revoked"
 
@@ -79,7 +85,22 @@ class Cancelled(AccountError):
 
 
 class SessionRevoked(AccountError):
-    """El servidor ya no acepta la sesión (cerrada en otro sitio, reutilizada o cuenta inactiva)."""
+    """El servidor ya no acepta la sesión (cerrada en otro sitio, caducada o renovación perdida)."""
+
+
+class AccountInactive(AccountError):
+    """La cuenta no está activa (ID-10). La sesión no se borra: lo decide quien la suspendió."""
+
+
+# Los avisos nunca acusan de robo: quien solo perdió la red ve lo mismo que quien cerró en otro sitio.
+REVOKED_TEXT = {
+    "ended": "Tu sesión ya no es válida (se cerró en otro sitio o caducó); vuelve a iniciar sesión",
+    "lost": ("La conexión se cortó mientras se renovaba tu sesión y el servidor ya no la acepta; vuelve a iniciar "
+             "sesión. Tu licencia y tus archivos no cambian"),
+}
+PENDING_TEXT = "Has cerrado la sesión en este equipo; se cerrará del todo en el servidor al volver la conexión"
+DEAD_GRANT = {"invalid_grant", "refresh_token_reused", "refresh_token_not_found", "refresh_token_already_used",
+              "session_not_found", "session_expired", "invalid_refresh_token"}
 
 
 _CODE = re.compile(r"^[a-z0-9_]{1,48}$")
@@ -218,35 +239,79 @@ def _request(url: str, data: dict | None = None, token: str | None = None, metho
 
 
 # ---------------------------------------------------------------- vuelta del navegador
+class _CallbackServer(http.server.ThreadingHTTPServer):
+    """Un hilo por conexión con tope: una conexión callada (los navegadores abren de antemano) o lenta nunca
+    bloquea a la buena, y cada una tiene un plazo total. Lo que sobra del tope se cierra sin leer."""
+    daemon_threads = True
+    request_queue_size = 32
+
+    def __init__(self, handler):
+        super().__init__(("127.0.0.1", 0), handler)
+        self.slots = threading.BoundedSemaphore(CALLBACK_MAX_CONN)
+
+    def process_request(self, request, client_address):
+        if not self.slots.acquire(blocking=False):
+            self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except Exception:
+            self.slots.release()
+            raise
+
+    def process_request_thread(self, request, client_address):
+        timer = threading.Timer(CALLBACK_CONN_DEADLINE, self._cut, (request,))
+        timer.daemon = True
+        timer.start()
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            timer.cancel()
+            self.slots.release()
+
+    @staticmethod
+    def _cut(request):
+        try:
+            request.shutdown(2)
+        except OSError:
+            pass
+
+    def handle_error(self, request, client_address):
+        pass                                              # nada de trazas con lo que mande el otro lado
+
+
 class _Callback:
     """Escucha una vuelta en 127.0.0.1; solo cuenta la de /callback con el `state` esperado."""
 
     def __init__(self, state: str):
         self.state = state
         self.result: dict | None = None
+        self.done = threading.Event()
+        self._lock = threading.Lock()
         cb = self
 
         class H(http.server.BaseHTTPRequestHandler):
+            timeout = CALLBACK_READ_TIMEOUT               # por lectura; el plazo total lo pone el servidor
+
             def do_GET(self):
                 ok = cb._handle(self)
                 self.send_response(200 if ok else 400)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
                 self.send_header("Cache-Control", "no-store")
                 self.send_header("Referrer-Policy", "no-referrer")
+                self.send_header("Connection", "close")
                 self.end_headers()
                 self.wfile.write(CALLBACK_PAGE if ok else BAD_PAGE)   # nunca se repite nada de la petición
+                self.close_connection = True
 
             def log_message(self, *a):
                 pass
 
-        self.server = http.server.HTTPServer(("127.0.0.1", 0), H)
-        self.server.timeout = 0.2
+        self.server = _CallbackServer(H)
         self.port = self.server.server_port
         self.redirect = f"http://127.0.0.1:{self.port}/callback"
 
     def _handle(self, h) -> bool:
-        if self.result is not None:
-            return False                                   # solo la primera vuelta válida
         host = (h.headers.get("Host") or "").lower()
         if host not in (f"127.0.0.1:{self.port}", f"localhost:{self.port}"):
             return False                                   # rebinding de DNS
@@ -258,23 +323,35 @@ class _Callback:
         if not got or not hmac.compare_digest(got.encode(), self.state.encode()):
             return False
         if "code" in q:
-            self.result = {"code": q["code"][0]}
+            res = {"code": q["code"][0]}
         elif "error" in q:
-            self.result = {"error": _code(q["error"][0]) or "error"}
+            res = {"error": _code(q["error"][0]) or "error"}
         else:
             return False
+        with self._lock:
+            if self.result is not None:
+                return False                               # solo la primera vuelta válida
+            self.result = res
+        self.done.set()
         return True
 
-    def wait(self, deadline: float, cancel: threading.Event | None, clock) -> dict:
+    def close(self) -> None:
+        self.server.server_close()
+
+    def wait(self, timeout: float, cancel: threading.Event | None) -> dict:
+        """Plazo con el reloj monótono: cambiar la hora del PC no lo alarga ni lo acorta."""
+        t = threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.1}, daemon=True)
+        t.start()
+        end = time.monotonic() + timeout
         try:
-            while self.result is None:
+            while not self.done.wait(0.1):
                 if cancel is not None and cancel.is_set():
                     raise Cancelled("Has cancelado el inicio de sesión")
-                if clock() >= deadline:
+                if time.monotonic() >= end:
                     raise Cancelled("Se acabó el tiempo para iniciar sesión en el navegador")
-                self.server.handle_request()
-            return self.result
+            return dict(self.result)
         finally:
+            self.server.shutdown()
             self.server.server_close()
 
 
@@ -321,7 +398,7 @@ class _FileLock:
 # ---------------------------------------------------------------- la cuenta
 class Account:
     def __init__(self, cfg_dir: str, server: str | None = None, *, browser=None, opener=None, clock=time.time,
-                 client_id: str = CLIENT_ID):
+                 client_id: str = CLIENT_ID, mono=None):
         self.cfg_dir = cfg_dir
         self.server = check_server(server) if server else None
         if self.server is None:
@@ -332,13 +409,18 @@ class Account:
                 self.server = None
         self.browser = browser or webbrowser.open
         self.opener = opener
-        self.clock = clock
+        self.clock = clock                 # hora del PC (lo que se guarda en el disco)
+        self.mono = mono or (time.monotonic if clock is time.time else clock)   # plazos dentro del proceso
         self.client_id = client_id
         self.secret = SecretFile(os.path.join(cfg_dir, SECRET))
         self._lock = threading.RLock()
         self._sess: dict | None = None
         self._revoked = False
-        self.listeners: list = []          # f(evento) con «signed_in», «signed_out», «revoked», «refreshed»
+        self.revoked_reason = ""
+        self._mono = None                  # (refresh_token, caducidad monótona) de lo renovado en este proceso
+        self._last_refresh = -1e9
+        self.listeners: list = []          # f(evento): signed_in, signed_out, revoked, refreshed, device,
+                                           # account_changed (otra persona: COLLABORATION olvida lo de la anterior)
 
     # ---- estado
     def enabled(self) -> bool:
@@ -390,17 +472,21 @@ class Account:
             "code_challenge": challenge, "code_challenge_method": "S256", "scope": "openid email profile"})
 
     def sign_in(self, timeout: float = SIGN_IN_TIMEOUT, cancel: threading.Event | None = None) -> Person:
-        """Abre el navegador y espera la vuelta. Cancelled si se cancela o caduca."""
+        """Abre el navegador y espera la vuelta. Cancelled si se cancela o caduca.
+
+        Entrar con otra persona no hereda nada de la anterior: su sesión se cierra antes (o queda pendiente de cerrar
+        si no hay red), la sesión nueva empieza vacía (ni dispositivo ni datos) y se avisa con «account_changed»."""
         ep = self.endpoints
+        self.flush_pending()
         state = secrets.token_urlsafe(16)
         verifier, challenge = _pkce()
         cb = _Callback(state)
         try:
             self.browser(self.authorize_url(cb.redirect, state, challenge))
         except Exception:
-            cb.server.server_close()
+            cb.close()
             raise AccountError("No se pudo abrir el navegador") from None
-        got = cb.wait(self.clock() + timeout, cancel, self.clock)
+        got = cb.wait(timeout, cancel)
         if "error" in got:
             raise AccountError("No se completó el inicio de sesión" +
                                (" (acceso denegado)" if got["error"] == "access_denied" else ""))
@@ -410,13 +496,20 @@ class Account:
         if status != 200:
             raise AccountError("El servidor no aceptó el inicio de sesión" +
                                (f" ({c})" if (c := _code(tok.get("error"))) else ""))
+        new_id = Person.from_user(tok.get("user")).id if tok.get("user") else None
+        with self._lock:
+            before = self._session()
+        if before:
+            self.sign_out(_quiet=True)              # nada de la sesión anterior pasa a la nueva
         with self._lock:
             self._store(tok, None)
             self._revoked = False
         self._emit("signed_in")
+        if before and (before.get("person") or {}).get("id") != new_id:
+            self._emit("account_changed")
         try:
             self.register_device()                 # sin red queda pendiente y se reintenta con device()
-        except (Offline, AccountError):
+        except AccountError:
             log.info("cuenta.dispositivo_pendiente")
         return self.person()
 
@@ -433,29 +526,51 @@ class Account:
         person = Person.from_user(tok["user"]).to_dict() if tok.get("user") else (old or {}).get("person")
         if not person:
             raise AccountError("El servidor no dijo quién eres")
-        s = {"v": 1, "server": self.server, "access_token": a, "refresh_token": r,
+        if old and old.get("person") and old["person"].get("id") != person.get("id"):
+            raise AccountError("El servidor devolvió otra persona al renovar")
+        s = {"v": 1, "server": self.server, "access_token": a, "refresh_token": r, "lifetime": exp,
              "expires_at": self.clock() + exp, "person": person, "since": (old or {}).get("since", self.clock())}
-        for k in ("device", "device_pending"):                       # lo que pone el punto 2 se conserva al renovar
+        for k in ("device", "device_pending"):        # al renovar (misma sesión) se conserva el dispositivo
             if old and k in old:
                 s[k] = old[k]
         self.secret.write(s)                           # primero al disco: si se corta, no se pierde el rotado
         self._sess = s
+        self._mono = (r, self.mono() + exp)       # caducidad con el reloj monótono en este proceso
 
     # ---- usar
-    def access_token(self) -> str:
-        """Token de acceso vigente; renueva si hace falta. NotSignedIn, SessionRevoked u Offline."""
+    def _fresh(self, s: dict) -> bool:
+        """¿El token de acceso sigue valiendo? Con el reloj monótono si lo renovó este proceso (la hora del PC puede
+        estar mal o cambiar), si no con la del PC. Nunca pide renovar más de una vez cada MIN_REFRESH_GAP s."""
+        margin = min(REFRESH_MARGIN, s.get("lifetime", 3600) / 2)
+        if self._mono and self._mono[0] == s["refresh_token"]:
+            if self.mono() < self._mono[1] - margin:
+                return True
+        elif self.clock() < s["expires_at"] - margin:
+            return True
+        return self.mono() - self._last_refresh < MIN_REFRESH_GAP
+
+    def access_token(self, force: bool = False) -> str:
+        """Token de acceso vigente; renueva si hace falta. NotSignedIn, SessionRevoked u Offline.
+        `force` = el servidor acaba de rechazar el que había (una vez por llamada, nunca en bucle)."""
         if not self.enabled():
             raise NotConfigured("La cuenta PHOOTFLOW no está configurada en este equipo")
         with self._lock:
             s = self._session()
             if not s:
                 raise NotSignedIn("No has iniciado sesión en tu cuenta PHOOTFLOW")
-            if self.clock() < s["expires_at"] - REFRESH_MARGIN:
+            if not force and self._fresh(s):
                 return s["access_token"]
-            self._refresh()
+            self._refresh(force)
             return self._sess["access_token"]
 
-    def _refresh(self) -> None:
+    def _dead(self, reason: str) -> SessionRevoked:
+        self._drop_local()
+        self._revoked = True
+        self.revoked_reason = reason
+        self._emit("revoked")
+        return SessionRevoked(REVOKED_TEXT[reason])
+
+    def _refresh(self, force: bool = False) -> None:
         with _FileLock(os.path.join(self.cfg_dir, LOCK)):
             disk = self._load()
             if disk is None:                       # otra ventana cerró la sesión
@@ -463,37 +578,50 @@ class Account:
                 raise NotSignedIn("No has iniciado sesión en tu cuenta PHOOTFLOW")
             if disk["refresh_token"] != self._sess["refresh_token"]:
                 self._sess = disk                  # otro proceso ya rotó: usamos el suyo, nunca el viejo
-                if self.clock() < disk["expires_at"] - REFRESH_MARGIN:
+                if not force and self.clock() < disk["expires_at"] - min(REFRESH_MARGIN, disk.get("lifetime", 3600) / 2):
                     return
             s = self._sess
+            lost = bool(s.get("inflight"))         # una renovación anterior se mandó y no llegó la respuesta
+            s["inflight"] = True
+            self.secret.write(s)
+            self._last_refresh = self.mono()
             status, tok = _request(self.endpoints.token, {
                 "grant_type": "refresh_token", "refresh_token": s["refresh_token"], "client_id": self.client_id},
-                opener=self.opener)
-            if status in (400, 401, 403):
-                self._drop_local()
-                self._revoked = True
-                self._emit("revoked")
-                raise SessionRevoked("Tu sesión se ha cerrado por seguridad; vuelve a iniciar sesión")
-            if status != 200:
-                raise AccountError("El servidor de cuentas no renovó la sesión")
-            self._store(tok, s)
+                opener=self.opener)                # Offline: queda «inflight» y se sabrá en el siguiente intento
+            if status == 200:
+                s.pop("inflight", None)
+                self._store(tok, s)
+            elif status == 401 or (status == 400 and _code(tok.get("error")) in DEAD_GRANT):
+                raise self._dead("lost" if lost else "ended")
+            else:                                  # 403 de un proxy, 429, 4xx raros: no es robo, la sesión sigue
+                s.pop("inflight", None)
+                self.secret.write(s)
+                raise AccountError("El servidor de cuentas no renovó la sesión ahora; se intentará más tarde")
         self._emit("refreshed")
+        self.flush_pending()
+
+    def _authed(self, url: str, **kw) -> tuple[int, dict]:
+        """Una petición con el token; si el servidor lo rechaza (401), renueva una vez y repite."""
+        status, d = _request(url, token=self.access_token(), opener=self.opener, **kw)
+        if status == 401:
+            status, d = _request(url, token=self.access_token(force=True), opener=self.opener, **kw)
+            if status == 401:
+                with self._lock:
+                    raise self._dead("ended")
+        return status, d
 
     def fetch_person(self) -> Person:
         """Vuelve a leer la persona del servidor (correo verificado, nombre). Sin red: Offline."""
-        token = self.access_token()
-        status, u = _request(self.endpoints.user, token=token, opener=self.opener)
-        if status in (401, 403):
-            with self._lock:
-                self._drop_local()
-                self._revoked = True
-            self._emit("revoked")
-            raise SessionRevoked("Tu sesión se ha cerrado por seguridad; vuelve a iniciar sesión")
+        status, u = self._authed(self.endpoints.user)
+        if status == 403:
+            raise AccountError("El servidor de cuentas no deja leer tu cuenta ahora")
         if status != 200:
             raise AccountError("No se pudo leer tu cuenta")
         p = Person.from_user(u)
         with self._lock:
             if self._sess:
+                if self._sess["person"].get("id") != p.id:
+                    raise AccountError("El servidor devolvió otra persona")
                 self._sess["person"] = p.to_dict()
                 self.secret.write(self._sess)
         return p
@@ -501,13 +629,68 @@ class Account:
     # ---- salir
     def _drop_local(self) -> None:
         self._sess = None
+        self._mono = None
         try:
             self.secret.delete()
         except OSError:
             log.warning("cuenta.no_se_pudo_borrar")
 
-    def sign_out(self) -> bool:
-        """Sale en este equipo. Siempre borra lo local; avisa al servidor si puede (True si lo supo)."""
+    def _pending(self) -> SecretFile:
+        return SecretFile(os.path.join(self.cfg_dir, PENDING))
+
+    def pending_count(self) -> int:
+        try:
+            return len((self._pending().read() or {}).get("items", []))
+        except SecretError:
+            return 0
+
+    def _add_pending(self, s: dict) -> None:
+        f = self._pending()
+        try:
+            items = (f.read() or {}).get("items", [])
+        except SecretError:
+            items = []
+        items.append({"server": s["server"], "refresh_token": s["refresh_token"]})   # lo mínimo para cerrarla
+        f.write({"items": items[-PENDING_MAX:]})
+
+    def flush_pending(self) -> int:
+        """Cierra en el servidor las sesiones que se cerraron aquí sin red. Devuelve cuántas quedan."""
+        if not self.enabled():
+            return 0
+        f = self._pending()
+        try:
+            items = (f.read() or {}).get("items", [])
+        except SecretError:
+            items = []
+        left = []
+        for it in items:
+            if it.get("server") != self.server:
+                left.append(it)
+                continue
+            try:
+                st, tok = _request(self.endpoints.token, {"grant_type": "refresh_token",
+                                                          "refresh_token": it["refresh_token"],
+                                                          "client_id": self.client_id}, opener=self.opener)
+                if st == 200 and isinstance(tok.get("access_token"), str):
+                    st2, _ = _request(self.endpoints.logout + "?scope=local", data={}, token=tok["access_token"],
+                                      opener=self.opener)
+                    if st2 not in (200, 204, 401):
+                        left.append(it)
+                elif st >= 400 and st not in (400, 401):
+                    left.append(it)                # 403/429: más tarde. 400/401: ya no vale, nada que cerrar
+            except AccountError:
+                left.append(it)
+        if left:
+            f.write({"items": left})
+        else:
+            f.delete()
+        if len(left) != len(items):
+            log.info("cuenta.pendientes_cerradas")
+        return len(left)
+
+    def sign_out(self, _quiet: bool = False) -> bool:
+        """Sale en este equipo. Siempre borra lo local. True si el servidor la cerró; si no (sin red), queda guardado
+        cifrado lo mínimo para cerrarla al volver la conexión (`PENDING_TEXT`, `flush_pending`)."""
         if not self.enabled():
             return False
         with self._lock:
@@ -519,16 +702,23 @@ class Account:
             try:
                 status, _ = _request(self.endpoints.logout + "?scope=local", data={}, token=s["access_token"],
                                      opener=self.opener)
-                told = status in (200, 204, 401)
+                told = status in (200, 204)
             except AccountError:
-                told = False
-        self._emit("signed_out")
+                status = 0
+            if not told:                       # sin red o token caducado: lo mínimo, cifrado, para cerrarla luego
+                self._add_pending(s)
+                if status == 401:
+                    try:
+                        told = self.flush_pending() == 0
+                    except AccountError:
+                        told = False
+        if not _quiet:
+            self._emit("signed_out")
         return told
 
     def sign_out_everywhere(self) -> None:
         """Cierra todas las sesiones de la cuenta. Necesita conexión: sin ella no toca nada (Offline)."""
-        token = self.access_token()
-        status, _ = _request(self.endpoints.logout + "?scope=global", data={}, token=token, opener=self.opener)
+        status, _ = self._authed(self.endpoints.logout + "?scope=global", data={})
         if status not in (200, 204):
             raise AccountError("El servidor no cerró las sesiones")
         with self._lock:
@@ -548,17 +738,11 @@ class Account:
         return hashlib.sha256(("cuenta|" + license.fingerprint()).encode()).hexdigest()[:32]
 
     def _call(self, accion: str, **fields) -> dict:
-        token = self.access_token()
-        status, d = _request(self.endpoints.account, token=token, opener=self.opener,
-                             json_body={"accion": accion, **fields})
-        if status in (401, 403):
-            code = _code(d.get("error"))
-            with self._lock:
-                self._drop_local()
-                self._revoked = True
-            self._emit("revoked")
-            raise SessionRevoked("Tu sesión se ha cerrado por seguridad; vuelve a iniciar sesión"
-                                 if code != "cuenta_inactiva" else "Tu cuenta PHOOTFLOW no está activa")
+        status, d = self._authed(self.endpoints.account, json_body={"accion": accion, **fields})
+        if status == 403:
+            if _code(d.get("error")) == "cuenta_inactiva":
+                raise AccountInactive("Tu cuenta PHOOTFLOW no está activa")
+            raise AccountError("El servidor de cuentas no deja hacerlo ahora")
         if status != 200:
             raise AccountError("El servidor de cuentas no pudo hacerlo" +
                                (f" ({c})" if (c := _code(d.get("error"))) else ""))
