@@ -783,6 +783,8 @@ class FlowView(QWidget):
             QShortcut(QKeySequence(seq), self.editor, fn)
         self._compact()
         self.refresh_home()
+        import flow_actions
+        flow_actions.attach(self)      # Ctrl+K, recetas de Academy y «Hazlo por mí» (las teclas, las de arriba)
 
     # ================================================================ inicio
     def _build_home(self) -> QWidget:
