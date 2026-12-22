@@ -190,6 +190,9 @@ def install(view, shell=None) -> None:
     mid.addWidget(_build_bottom(v))
     _build_floating(v)
     _wire(v)
+    import references_hook as RH
+    RH.attach(v, h, "graphics", RH.session_folder(v, shell), "set_folder")   # Referencias, a la derecha, plegado
+    v.refs.calcoRequested.connect(lambda path, rid: v.set_calco(path, rid))
     s = _settings()
     toggle_right(v, s.value("layout/right_open", False, type=bool), remember=False)
     show_pages(v, False)

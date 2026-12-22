@@ -126,6 +126,8 @@ def install(v, shell=None) -> None:
     v.fa_left = _left_panel(v, old_left, bottom, garment_page, art_page)
     body.addWidget(v.fa_left)
     body.addWidget(_center(v), 1)
+    import references_hook as RH
+    RH.attach(v, body, "fashion", RH.session_folder(v, shell), "open_path")   # Referencias, a la derecha, plegado
     if cam is not None:
         cv.addWidget(_bottom_bar(v, cam))
 

@@ -261,6 +261,8 @@ def install(view, shell=None) -> None:
     bh.addWidget(_build_right(v, props_sc))
     v.fl_right_rail = _fold_rail(v, "right")
     bh.addWidget(v.fl_right_rail)
+    import references_hook as RH
+    RH.attach(v, bh, "flow", RH.session_folder(v, shell), "open_path")   # Referencias, a la derecha, plegado
     root.addWidget(body, 1)
     split.hide()
     _build_floating(v)

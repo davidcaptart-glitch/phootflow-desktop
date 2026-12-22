@@ -791,7 +791,10 @@ def _wire(v) -> None:
     v.vx_fold.changed.connect(lambda _on: _layers_changed(v))
     # Tab: Capas y los paneles acoplados, como en Illustrator
     v.vx_docks_fold = FP.Many(lambda: list(v.host.docks.values()))
-    FP.install_tab(v, [v.vx_fold, v.vx_docks_fold])
+    import references_hook as RH
+    RH.attach(v, v.host.centralWidget().layout(), "vector", RH.session_folder(v, v.vx_shell), "open_path")
+    v.refs.calcoRequested.connect(lambda path, rid: v.set_calco(path, rid))
+    FP.install_tab(v, [v.vx_fold, v.vx_docks_fold, v.refs_fold])
     _layers_changed(v)
 
 

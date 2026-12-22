@@ -718,6 +718,8 @@ def on_folder(shell, folder: str) -> None:
         if env:
             _next_steps(shell, env)
     shell.tabs.set_session(os.path.basename(folder.rstrip("\\/")) if folder else "")
+    import references_hook as RH
+    RH.sync_all(shell)          # el panel de Referencias de cada módulo, al tablero de esta sesión
     shell.tabs.pill.setToolTip((folder + "\n" if folder else "") + "Elegir otra sesión (Ctrl+O)")
 
 

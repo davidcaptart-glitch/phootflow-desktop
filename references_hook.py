@@ -26,7 +26,7 @@ def attach(view, layout, module: str, folder=None, open_attr: str = "open_folder
     layout.addWidget(panel)
     fold = FP.Fold(module, "refs", panel, "Referencias", side="right", default_open=False)
     panel.head_slot.addWidget(fold.header())
-    view.refs, view.refs_fold = panel, fold
+    view.refs, view.refs_fold, view.refs_folder = panel, fold, folder
     _width(panel)
     set_view = panel.set_view
 
@@ -42,6 +42,25 @@ def attach(view, layout, module: str, folder=None, open_attr: str = "open_folder
             return r
         setattr(view, open_attr, _open)
     return panel
+
+
+def session_folder(view, shell=None):
+    """Carpeta del tablero para los módulos sin carpeta propia: la de la vista (`folder`) o la sesión del Shell."""
+    def get(v):
+        own = getattr(v, "folder", "") or ""
+        return own or getattr(shell, "folder", "") or None
+    return get
+
+
+def sync_all(shell) -> None:
+    """Al cambiar de sesión en el Shell, cada módulo con panel de Referencias pasa a su tablero."""
+    for env in ("events", "studio", "edits", "graphics", "vector", "flow", "fashion"):
+        v = getattr(shell, env, None)
+        if v is not None and getattr(v, "refs", None) is not None:
+            try:
+                sync(v, getattr(v, "refs_folder", None))
+            except Exception:
+                pass
 
 
 def _ok(path):
