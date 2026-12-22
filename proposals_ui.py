@@ -235,12 +235,40 @@ def _image(data, w: int, h: int) -> QLabel:
     return lb
 
 
+class Thumb(QLabel):
+    """La imagen de una propuesta: crece con el sitio que hay (`fit`) y con un clic se ve grande."""
+    clicked = Signal(object)
+
+    def __init__(self, data, title: str = ""):
+        super().__init__()
+        self.data, self.title = data, title
+        self.setCursor(Qt.PointingHandCursor)
+        self.setToolTip(tr("Verla grande"))
+        self.fit(CARD_W, CARD_H)
+
+    def fit(self, w: int, h: int) -> None:
+        if (w, h) != (self.width(), self.height()) or self.pixmap().isNull():
+            self.setFixedSize(w, h)
+            self.setPixmap(_pix(self.data, w, h))
+
+    def mousePressEvent(self, e):
+        if e.button() == Qt.LeftButton:
+            self.clicked.emit(self)
+        super().mousePressEvent(e)
+
+
+def _fg(c: str) -> str:
+    """Texto que se lee sobre el color `c` (negro sobre claros, blanco sobre oscuros)."""
+    r, g, b = (int(c[i:i + 2], 16) for i in (1, 3, 5))
+    return "#0B0E15" if 0.299 * r + 0.587 * g + 0.114 * b > 140 else "#FFFFFF"
+
+
 def _avatar(name: str, n: int) -> QLabel:
     c = COLORS[n % len(COLORS)]
     lb = QLabel((name or "?")[:1].upper())
     lb.setFixedSize(24, 24)
     lb.setAlignment(Qt.AlignCenter)
-    lb.setStyleSheet(f"border-radius: 12px; background: {_alpha(c, 34)}; border: 1px solid {c}; color: {c}; "
+    lb.setStyleSheet(f"border-radius: 12px; background: {c}; border: 1px solid {c}; color: {_fg(c)}; "
                      "font-size: 11px; font-weight: 700;")
     return lb
 
@@ -638,8 +666,83 @@ class ProposeSheet(QFrame):
             return {"blocked": {}, "warnings": []}
         return self.props().check(self.sources(), list(self.picked), self.labels())
 
+    # -- imágenes que crecen (lo que se compara) y se ven grandes
+    def _thumb(self, data, title: str) -> Thumb:
+        th = Thumb(data, title)
+        th.clicked.connect(self.show_big)
+        return th
+
+    def _fit_later(self) -> None:
+        from PySide6.QtCore import QTimer
+        QTimer.singleShot(0, self.fit_cards)
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self._fit_later()
+
+    def fit_cards(self) -> None:
+        """Las imágenes llenan la zona central: de 1 a 3 por fila, 3:2, sin pasar del alto que hay."""
+        area, items = getattr(self, "_fit_area", None), getattr(self, "_fit", [])
+        if area is None or not items:
+            return
+        try:
+            vw, vh = area.viewport().width(), area.viewport().height()
+        except RuntimeError:                  # la zona ya no está (se rehízo la vista)
+            return
+        cols = min(len(items), 3)
+        pad = items[0][2]
+        margins = 32 if pad else 0             # la rejilla de «Después de enviar» lleva 16 px a cada lado
+        w = (vw - margins - 12 * (cols - 1)) // cols - pad - 2
+        rows = (len(items) + cols - 1) // cols
+        hmax = (vh - 12 * (rows - 1)) // rows - self._fit_text_h if rows == 1 else 10 ** 6
+        w = max(120, min(w, 640, int(hmax * 3 / 2)))
+        h = w * 2 // 3
+        for th, others, pad in items:
+            th.fit(w, h)
+            for o in others:
+                o.setFixedWidth(w + pad)
+        body = area.widget()
+        if body is not None and body.layout() is not None:
+            body.layout().activate()
+            body.updateGeometry()
+
+    def show_big(self, th: Thumb) -> None:
+        """La imagen grande, encima de la hoja; clic o Esc la cierra."""
+        old = getattr(self, "big", None)
+        if old is not None:
+            old.deleteLater()
+        big = QFrame(self)
+        big.setObjectName("ppBig")
+        big.setStyleSheet("QFrame#ppBig { background: rgba(5,7,15,235); border-radius: 12px; }")
+        big.setGeometry(self.rect())
+        lay = QVBoxLayout(big)
+        lay.setContentsMargins(24, 16, 24, 24)
+        top = QHBoxLayout()
+        top.addWidget(_lbl(th.title, "ppTitle"))
+        top.addStretch(1)
+        x = _btn("✕", "ppX")
+        x.clicked.connect(big.deleteLater)
+        top.addWidget(x)
+        lay.addLayout(top)
+        img = QLabel()
+        img.setAlignment(Qt.AlignCenter)
+        pm = QPixmap()
+        if isinstance(th.data, (bytes, bytearray)):
+            pm.loadFromData(bytes(th.data))
+        elif isinstance(th.data, str) and os.path.isfile(th.data):
+            pm.load(th.data)
+        aw, ah = max(200, big.width() - 48), max(200, big.height() - 90)
+        if not pm.isNull():
+            img.setPixmap(pm.scaled(aw, ah, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+        lay.addWidget(img, 1)
+        big.mousePressEvent = lambda _e: big.deleteLater()
+        big.show()
+        big.raise_()
+        self.big = big
+
     def _fill_client(self) -> None:
         _clear(self.c2)
+        self._fit = []
         old = getattr(self, "_labels", {})
         hh = QHBoxLayout()
         hh.addWidget(_lbl(tr("2 · Lo que verá el cliente"), "ppH"))
@@ -658,8 +761,10 @@ class ProposeSheet(QFrame):
         for i, bid in enumerate(self.picked):
             b = names.get(bid) or self.st.branch(bid)
             col = QVBoxLayout()
+            col.setContentsMargins(0, 0, 0, 0)
             col.setSpacing(7)
-            col.addWidget(_image(self.st.thumb(b["head"]), CARD_W, CARD_H))
+            th = self._thumb(self.st.thumb(b["head"]), b["name"])
+            col.addWidget(th)
             e = QLineEdit(old.get(bid) or f"Propuesta {i + 1}")
             e.setObjectName("ppLabel")
             e.setFixedWidth(CARD_W)
@@ -675,6 +780,7 @@ class ProposeSheet(QFrame):
                         "ppFaint", wrap=True)
             note.setFixedWidth(CARD_W)
             col.addWidget(note)
+            self._fit.append((th, [e, note], 0))
             col.addStretch(1)
             w = QWidget()
             w.setObjectName("ppScrollBody")
@@ -689,8 +795,11 @@ class ProposeSheet(QFrame):
         sc = QScrollArea()
         sc.setWidgetResizable(True)
         sc.setFrameShape(QFrame.NoFrame)
+        sc.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         sc.setWidget(gw)
         self.c2.addWidget(sc, 1)
+        self._fit_area, self._fit_text_h = sc, 90
+        self._fit_later()
         eye = QHBoxLayout()
         ic = QLabel()
         ic.setPixmap(I.icon("eye", 14, T.MUTED).pixmap(14, 14))
@@ -767,7 +876,7 @@ class ProposeSheet(QFrame):
             top.addWidget(x)
             v.addLayout(top)
             mail = QLineEdit(r.get("email", ""))
-            mail.setPlaceholderText(tr("correo@ejemplo.com"))
+            mail.setPlaceholderText(tr("correo@example.com"))
             v.addWidget(mail)
             note = _lbl("", "ppBad", wrap=True)
             note.hide()
@@ -1073,6 +1182,7 @@ class ProposeSheet(QFrame):
         grid.setHorizontalSpacing(12)
         grid.setVerticalSpacing(12)
         self.cards = {}
+        self._fit = []
         for i, it in enumerate(m["items"]):
             grid.addWidget(self._card(it), i // 3, i % 3, Qt.AlignTop | Qt.AlignLeft)
         grid.setRowStretch(grid.rowCount(), 1)
@@ -1082,8 +1192,11 @@ class ProposeSheet(QFrame):
         sc = QScrollArea()
         sc.setWidgetResizable(True)
         sc.setFrameShape(QFrame.NoFrame)
+        sc.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         sc.setWidget(left)
         col.addWidget(sc, 1)
+        self._fit_area, self._fit_text_h = sc, 250
+        self._fit_later()
         col.addWidget(_lbl(tr("«Marcar como elegida» aprueba esa rama y le pone el hito «Elegida por el cliente». "
                               "«Hacerla principal» es aparte."), wrap=True), 0)
         col.itemAt(1).widget().setContentsMargins(16, 0, 16, 10)
@@ -1132,7 +1245,9 @@ class ProposeSheet(QFrame):
         v = QVBoxLayout(f)
         v.setContentsMargins(12, 12, 12, 12)
         v.setSpacing(6)
-        v.addWidget(_image(it["image"], CARD_W, CARD_H))
+        th = self._thumb(it["image"], it["label"])
+        v.addWidget(th)
+        self._fit.append((th, [f], 24))
         v.addWidget(_lbl(it["label"], "ppName"))
         v.addWidget(_lbl(tr("interna: rama «{n}»").format(n=it["bname"] or "—"), "ppFaint", wrap=True))
         for w in it["who"]:

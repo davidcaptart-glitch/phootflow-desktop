@@ -63,8 +63,8 @@ class Base(unittest.TestCase):
         self.hist.checkout(self.fid, self.main)
         self.pr = P.Proposals(self.cfg, self.hist, render=fake_render)
         self.addCleanup(self.pr.close)
-        self.people = [{"id": "ana", "name": "Ana", "email": "ana@ejemplo.test"},
-                       {"id": "luis", "name": "Luis", "email": "Luis@Ejemplo.test"}]
+        self.people = [{"id": "ana", "name": "Ana", "email": "ana@example.com"},
+                       {"id": "luis", "name": "Luis", "email": "Luis@example.com"}]
 
     def make(self, **kw):
         args = dict(branch_ids=[self.b1, self.b2, self.b3], people=self.people, title="Cartel")
@@ -281,7 +281,7 @@ class BranchPrivacyTest(Base):
         self.assertEqual([f for f in self.drive.files.values() if not f.get("folder")], [])   # nada subido
         self.pr.remove_branch(p["id"], self.b3)
         PD.publish(self.drive, self.pr, p["id"], notify=False)
-        self.assertEqual(len(self.drive.visible_to("ana@ejemplo.test")), 2)
+        self.assertEqual(len(self.drive.visible_to("ana@example.com")), 2)
         q = self.make(branch_ids=[self.b1, self.b2, self.b3],
                       sources={self.b1: [self.ok], self.b2: [self.ok], self.b3: [self.photo("despues.jpg", 4)]})
         drive2 = CommentDrive()
@@ -292,11 +292,11 @@ class BranchPrivacyTest(Base):
             PD.publish(drive2, self.pr, q["id"], notify=False)
         self.assertTrue(e.exception.sent)
         self.assertIn("quita el acceso", str(e.exception))
-        self.assertEqual(len(drive2.visible_to("ana@ejemplo.test")), 3)    # avisa: no lo quita solo
+        self.assertEqual(len(drive2.visible_to("ana@example.com")), 3)    # avisa: no lo quita solo
         self.pr.remove_branch(q["id"], self.b3)
         st = PD.publish(drive2, self.pr, q["id"], notify=False)
         self.assertEqual(st["removed"], 2)                                  # la de Ana y la de Luis
-        self.assertEqual(len(drive2.visible_to("ana@ejemplo.test")), 2)
+        self.assertEqual(len(drive2.visible_to("ana@example.com")), 2)
 
     def test_at_least_two_branches(self):
         p = self.make(branch_ids=[self.b1, self.b2])
@@ -318,8 +318,8 @@ class DriveTest(Base):
         p = self.make()
         st = PD.publish(self.drive, self.pr, p["id"], notify=False)
         self.assertEqual((st["uploaded"], st["shared"]), (6, 2))
-        ana = self.drive.visible_to("ana@ejemplo.test")
-        luis = self.drive.visible_to("luis@ejemplo.test")
+        ana = self.drive.visible_to("ana@example.com")
+        luis = self.drive.visible_to("luis@example.com")
         self.assertEqual(len(ana), 3)
         self.assertEqual(len(luis), 3)
         self.assertFalse(ana & luis)                                        # nadie ve lo de los demás
@@ -349,10 +349,10 @@ class DriveTest(Base):
         self.pr.save(q)
         st = PD.publish(self.drive, self.pr, p["id"], notify=False)
         self.assertEqual((st["unshared"], st["removed"]), (1, 3))
-        self.assertEqual(self.drive.visible_to("luis@ejemplo.test"), set())
-        self.assertEqual(len(self.drive.visible_to("ana@ejemplo.test")), 3)
+        self.assertEqual(self.drive.visible_to("luis@example.com"), set())
+        self.assertEqual(len(self.drive.visible_to("ana@example.com")), 3)
         self.assertEqual(PD.unpublish(self.drive, self.pr, p["id"]), 1)
-        self.assertEqual(self.drive.visible_to("ana@ejemplo.test"), set())
+        self.assertEqual(self.drive.visible_to("ana@example.com"), set())
 
     def test_foreign_access_blocks(self):
         p = self.make()
@@ -423,8 +423,8 @@ class ExpiryTest(Base):
         rec = self.link()
         n = self.LD.enforce_expiry(self.cfg, self.drive, now=rec["created"] + 31 * self.DAY)
         self.assertEqual(n, 1)
-        self.assertEqual(self.drive.visible_to("ana@ejemplo.test"), set())
-        self.assertEqual(self.drive.visible_to("luis@ejemplo.test"), set())
+        self.assertEqual(self.drive.visible_to("ana@example.com"), set())
+        self.assertEqual(self.drive.visible_to("luis@example.com"), set())
         rec = self.link()
         self.assertEqual((self.LD.status(rec)["state"], rec["revoked_why"]), ("revoked", "caducado"))
         p = self.pr.get(self.p["id"])
@@ -434,7 +434,7 @@ class ExpiryTest(Base):
         rec2 = self.link()
         self.assertIsNone(rec2["revoked_at"])
         self.assertGreater(rec2["expires"], rec["expires"])
-        self.assertEqual(len(self.drive.visible_to("ana@ejemplo.test")), 3)
+        self.assertEqual(len(self.drive.visible_to("ana@example.com")), 3)
 
     def test_network_failure_stays_pending_and_retries(self):
         rec = self.link()
@@ -442,10 +442,10 @@ class ExpiryTest(Base):
         self.assertEqual(self.LD.enforce_expiry(self.cfg, self.drive, now=rec["created"] + 31 * self.DAY), 0)
         rec = self.link()
         self.assertEqual(self.LD.status(rec)["state"], "pending")            # no se da por cerrada
-        self.assertTrue(self.drive.visible_to("ana@ejemplo.test") or self.drive.visible_to("luis@ejemplo.test"))
+        self.assertTrue(self.drive.visible_to("ana@example.com") or self.drive.visible_to("luis@example.com"))
         self.assertEqual(self.LD.enforce_expiry(self.cfg, self.drive, now=rec["created"] + 32 * self.DAY), 1)
         self.assertEqual(self.LD.status(self.link())["state"], "revoked")
-        self.assertEqual(self.drive.visible_to("ana@ejemplo.test") | self.drive.visible_to("luis@ejemplo.test"),
+        self.assertEqual(self.drive.visible_to("ana@example.com") | self.drive.visible_to("luis@example.com"),
                          set())
 
     def test_manual_revoke_and_its_failure(self):
@@ -460,7 +460,7 @@ class ExpiryTest(Base):
         self.assertEqual(ln.get(self.lid)["revoked_why"], "manual")
         PD.publish(self.drive, self.pr, self.p["id"], notify=False)
         self.assertEqual(ln.revoke(self.lid, self.drive), 2)
-        self.assertEqual(self.drive.visible_to("ana@ejemplo.test"), set())
+        self.assertEqual(self.drive.visible_to("ana@example.com"), set())
 
 
 class RenderTest(unittest.TestCase):

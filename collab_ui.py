@@ -230,6 +230,12 @@ def path_of(frow: dict | None) -> str:
 
 
 # ---------------------------------------------------------------- piezas
+def _fg(c: str) -> str:
+    """Texto que se lee sobre el color `c` (negro sobre claros, blanco sobre oscuros)."""
+    r, g, b = (int(c[i:i + 2], 16) for i in (1, 3, 5))
+    return "#0B0E15" if 0.299 * r + 0.587 * g + 0.114 * b > 140 else "#FFFFFF"
+
+
 def _alpha(c: str, a: int) -> str:
     """«#RRGGBB» con transparencia (Qt lee «#AARRGGBB», no «#RRGGBBAA»)."""
     return f"rgba({int(c[1:3], 16)},{int(c[3:5], 16)},{int(c[5:7], 16)},{a})"
@@ -246,7 +252,7 @@ def _avatar(name: str) -> QLabel:
     lb = QLabel((name or "·")[:1].upper())
     lb.setFixedSize(22, 22)
     lb.setAlignment(Qt.AlignCenter)
-    lb.setStyleSheet(f"border-radius: 11px; background: {_alpha(c, 34)}; border: 1px solid {c}; color: {c}; "
+    lb.setStyleSheet(f"border-radius: 11px; background: {c}; border: 1px solid {c}; color: {_fg(c)}; "
                      "font-size: 10.5px; font-weight: 700;")
     return lb
 

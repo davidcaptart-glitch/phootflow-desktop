@@ -42,8 +42,8 @@ class SheetBase(Base):
         return sh
 
     def fill_people(self, sh):
-        sh.people_rows = [{"name": "Ana", "email": "ana@ejemplo.test", "chooses": True},
-                          {"name": "Luis", "email": "luis@ejemplo.test", "chooses": True}]
+        sh.people_rows = [{"name": "Ana", "email": "ana@example.com", "chooses": True},
+                          {"name": "Luis", "email": "luis@example.com", "chooses": True}]
         sh._fill_people()
         sh.update_send()
 
@@ -88,7 +88,7 @@ class PrepareTest(SheetBase):
         self.assertFalse(sh.send())                                          # sin el clic de confirmar, nada
         self.assertFalse(os.path.isdir(P.default_dir(self.cfg)) and os.listdir(P.default_dir(self.cfg)))
         text = self.asked[0]
-        for want in ("Ana <ana@ejemplo.test>", "Luis <luis@ejemplo.test>", "«Propuesta 1.jpg»", "Caduca: en 30 días"):
+        for want in ("Ana <ana@example.com>", "Luis <luis@example.com>", "«Propuesta 1.jpg»", "Caduca: en 30 días"):
             self.assertIn(want, text)
         self.assertNotIn("Cálida", text)                                     # el nombre de la rama no sale
         sh = self.sheet(confirm=True)
@@ -170,16 +170,16 @@ class SentTest(SheetBase):
         sh = self.sent()
         p = sh.props().get(sh.rid)
         f_ana = next(fid for fid, ref in p["files"].items()
-                     if ref["person"] == "ana@ejemplo.test" and ref["branch"] == p["items"][0]["branch"])
+                     if ref["person"] == "ana@example.com" and ref["branch"] == p["items"][0]["branch"])
         self.drive.say(f_ana, "Me quedo con esta")
         from collab.transport import proposal_drive as PD
         PD.collect(self.drive, sh.props(), sh.rid)
         sh.show_sent(sh.rid)
         self.assertIn("Ana ha respondido: falta que lo confirmes.", sh.sent_text.text())
-        btns = sh.person_rows["ana@ejemplo.test"]["buttons"]
+        btns = sh.person_rows["ana@example.com"]["buttons"]
         self.assertEqual(btns[0].text(), "Confirmar")
         btns[0].click()
-        self.assertEqual(sh.props().picks(sh.rid)["ana@ejemplo.test"]["label"], "Propuesta 1")
+        self.assertEqual(sh.props().picks(sh.rid)["ana@example.com"]["label"], "Propuesta 1")
         self.assertNotIn("falta que lo confirmes", sh.sent_text.text())
         r = sh.mark_chosen(p["items"][0]["branch"])
         self.assertTrue(r["ok"])
@@ -216,6 +216,40 @@ class SentTest(SheetBase):
         self.assertIn("se reintenta", self.infos[-1])
 
 
+class ImagesTest(SheetBase):
+    def test_images_fill_the_middle_and_open_big(self):
+        sh = self.sheet()
+        sh.show_prepare()
+        sh.show()
+        APP.processEvents()
+        sh.fit_cards()
+        th = sh._fit[0][0]
+        self.assertGreater(th.width(), U.CARD_W)                             # con 3 llenan la zona central
+        self.assertEqual(th.height(), th.width() * 2 // 3)
+        self.assertEqual(sh.label_edits[sh.picked[0]].width(), th.width())
+        for b in sh.picked[2:]:
+            sh.branch_checks[b].setChecked(False)
+        APP.processEvents()
+        sh.fit_cards()
+        self.assertGreater(sh._fit[0][0].width(), th.width())               # con 2, más grandes
+        sh.show_big(sh._fit[0][0])
+        self.assertTrue(sh.big.isVisible())
+        self.assertEqual(sh.big.geometry(), sh.rect())
+        self.fill_people(sh)
+        self.assertTrue(sh.send())
+        APP.processEvents()
+        sh.fit_cards()
+        self.assertGreater(sh._fit[0][0].width(), U.CARD_W)                 # también después de enviar
+
+    def test_initials_readable(self):
+        for c in U.COLORS:
+            fg = U._fg(c)
+            r, g, b = (int(c[i:i + 2], 16) for i in (1, 3, 5))
+            lum = 0.299 * r + 0.587 * g + 0.114 * b
+            self.assertEqual(fg, "#0B0E15" if lum > 140 else "#FFFFFF")
+        self.assertEqual(U._fg("#4cc38a"), "#0B0E15")                       # verde: texto oscuro
+
+
 class TextTest(unittest.TestCase):
     def test_chosen_text(self):
         self.assertEqual(U.chosen_text({"branch": None, "waiting": ["Ana"], "unconfirmed": [], "disagree": ""}),
@@ -226,10 +260,10 @@ class TextTest(unittest.TestCase):
                                                                "decides tú.", "unconfirmed": [], "waiting": []}))
 
     def test_clean_people(self):
-        ok, bad = U.clean_people([{"name": "Ana", "email": "ana@x.es", "chooses": True}, {"name": "Sara"},
+        ok, bad = U.clean_people([{"name": "Ana", "email": "ana@example.com", "chooses": True}, {"name": "Sara"},
                                   {"name": "", "email": ""}, {"name": "Pepe", "email": "pepe"},
-                                  {"name": "Ana 2", "email": "ANA@x.es"}])
-        self.assertEqual([x["email"] for x in ok], ["ana@x.es"])
+                                  {"name": "Ana 2", "email": "ANA@example.com"}])
+        self.assertEqual([x["email"] for x in ok], ["ana@example.com"])
         self.assertEqual(len(bad), 3)
 
 
