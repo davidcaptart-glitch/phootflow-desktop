@@ -464,8 +464,10 @@ web. El enlace es `equipos.dispositivo_id` (en la 005), no `dispositivos.equipo_
 en dos licencias (la suya y la de su organización, o una antigua sin cuenta), y así la 004 no cambia. Lo rellena
 `licencia_equipo` cuando el token se pide con cuenta: el programa manda su `dispositivo_id` (el de `register_device`,
 ID-08) y la función comprueba que ese dispositivo es de la persona del JWT y no está revocado antes de escribirlo; si
-no lo es, el equipo se da igual pero sin enlace. Borrar o revocar el dispositivo deja `dispositivo_id` en nulo y **no**
-libera el equipo (liberar cuenta para el límite y lo decide la persona). Dos huellas distintas del mismo PC (la de la
+no lo es, el equipo se da igual pero sin enlace. Revocar el dispositivo (la 004 solo cambia su `estado` y su `sesion_id`)
+**no** toca `dispositivo_id`: la fila del PC revocado sigue en «Mis dispositivos» con su equipo, para poder liberarlo
+(PC robado). Solo borrar la fila (baja del usuario) lo deja en nulo. Ninguna de las dos cosas libera el equipo
+(liberar cuenta para el límite y lo decide la persona). Dos huellas distintas del mismo PC (la de la
 licencia y la del dispositivo, ID-08) no se comparan nunca: el enlace es solo este campo.
 
 Contrato con la web de IDENTITY (la usa ya con datos simulados en `PhootFlow-Mobile/apps/cuenta`; un cambio aquí se le
@@ -474,10 +476,11 @@ avisa a IDENTITY):
   ultimo_uso}]`: los equipos de las licencias vigentes de la persona (las suyas y, con asiento, las de su
   organización). `dispositivo_id` nulo = «Equipo sin cuenta».
 - `tienda` `liberar` `{equipo_id}` → `{ok, quedan, proxima}` (liberaciones que quedan en 30 días y cuándo vuelve la
-  siguiente) o error `limite` con `proxima`. Solo los equipos de la persona; el de una organización, solo su
-  administrador.
+  siguiente) o error `limite` con `proxima` (sin `proxima` = soporte). Solo los equipos de la persona (si no, 404
+  `no_encontrado`, sin decir de quién es); el de una licencia de organización, solo su administrador (si no, 403
+  `solo_administrador`).
 - «Revocado» en la 004 = `estado = 'revocado'` y `sesion_id` nulo (la fila no se borra): `licencia_equipo` no enlaza
-  un dispositivo en ese estado.
+  un dispositivo en ese estado; uno ya enlazado conserva el enlace.
 
 ### 6.3 Clave y cuenta a la vez
 
