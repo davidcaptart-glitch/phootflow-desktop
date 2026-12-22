@@ -13,14 +13,24 @@ Volver a enviar no duplica carpetas, archivos ni permisos; un corte a medias se 
 reconoce por `appProperties` (`pf_proposal` = propuesta:rama). El estado va en la propuesta (`drive`, `files`)
 tras cada paso.
 
+Caducidad (D-124, como las revisiones): 30 días, aviso a 7, prorrogar o sin caducidad, en «Enlaces compartidos»
+como tipo «Propuesta» (`collab.transport.drive.Links`, origen «history»). Al caducar o quitarlo a mano se llama a
+`revoke_link` = `unpublish` (quita el permiso de cada persona y lo comprueba), nunca al `unshare` del enlace; si falla
+la red queda «pendiente de quitar» y se reintenta. Caducar no retira la propuesta ni borra lo comentado; volver a
+enviarla empieza otra caducidad.
+
 `collect` trae los comentarios de cada imagen a la bandeja como propuestas (`Proposals.ingest`): la persona es la
 dueña de la carpeta, la alternativa la de la imagen. Nada se decide solo (D-20).
 """
 from __future__ import annotations
 
+import time
+
+from collab.transport import drive as LD
 from collab.transport import drive_people as DP
 
 RETIRED = "PhootFlow · retirado de propuestas"
+ORIGIN, KIND = "history", "proposal"           # en «Enlaces compartidos»
 TAG = "pf_proposal"
 SHARE_NOTICE = ("Al enviar, Google mandará un correo a cada persona avisando de que has compartido con ella una "
                 "carpeta de Drive. Para abrirla tendrá que entrar con una cuenta de Google de ese correo.")
@@ -165,8 +175,15 @@ def publish(drive, props, rid: str, parent: str = "root", profile: str | None = 
             save()
             stats["shared"] += 1
     d["profile"] = prof["id"]
+    d.pop("closed", None)
     p["status"] = "sent" if p.get("status") in ("draft", "sent", None) else p["status"]
     save()
+    links = LD.Links.for_cfg(props.cfg)
+    try:
+        ln = links.record(ORIGIN, rid, KIND, p["title"], d["root"], "", role="commenter", protection=prof["id"])
+    finally:
+        links.close()
+    stats["link"] = ln["id"]
     return stats
 
 
@@ -188,7 +205,32 @@ def unpublish(drive, props, rid: str) -> int:
             n += 1
     if tries.failed:
         raise DP.Blocked("No se ha podido quitar el acceso a:\n" + "\n".join(tries.failed))
+    for g in (d.get("people") or {}).values():      # comprobarlo: nadie más que tú en ninguna carpeta
+        if g.get("folder"):
+            try:
+                bad = DP.foreign_on(drive, g["folder"])
+            except Exception as e:  # noqa: BLE001
+                if DP.gone(e):
+                    continue
+                raise
+            if bad:
+                raise DP.Blocked(f"La carpeta de {g.get('email', '')} sigue compartida ({DP.who(bad)}).", bad)
     return n
+
+
+def revoke_link(cfg: str, drive, rid: str) -> int:
+    """Para «Enlaces compartidos» (caducar o quitar a mano): quita el acceso a todos con `unpublish`. La propuesta
+    sigue abierta (lo comentado y lo elegido se conservan); se puede volver a enviar."""
+    from collab import proposals as P
+    props = P.Proposals(cfg, None)
+    try:
+        n = unpublish(drive, props, rid)
+        p = props.get(rid)
+        p.setdefault("drive", {})["closed"] = time.time()
+        props.save(p)
+        return n
+    finally:
+        props.close()
 
 
 def collect(drive, props, rid: str) -> int:

@@ -23,15 +23,21 @@ import time
 from collab import model as M
 from collab.store import Store
 
-KINDS = {"delivery": "Entrega", "gallery": "Galería de revisión", "review": "Revisión", "portal": "Portal"}
-ORIGINS = ("events", "flow", "entity_hub")
+KINDS = {"delivery": "Entrega", "gallery": "Galería de revisión", "review": "Revisión", "portal": "Portal",
+         "proposal": "Propuesta"}
+ORIGINS = ("events", "flow", "entity_hub", "history")
 # Días hasta que caduca un enlace nuevo de cada tipo (None = no caduca). Aprobado por David el 17/12/2026.
-EXPIRY_DAYS: dict[str, int | None] = {"delivery": 90, "gallery": 30, "review": 30}
+EXPIRY_DAYS: dict[str, int | None] = {"delivery": 90, "gallery": 30, "review": 30,
+                                      "proposal": 30}       # propuestas al cliente (H4), como las revisiones
 # (un tipo que no está aquí no caduca solo: el portal de ENTITY HUB tiene su caducidad a mano, que solo avisa)
 WARN_DAYS = 7
 DAY = 86400.0
 STATES = {"none": "Sin caducidad", "ok": "Activo", "expiring": "Caduca pronto", "expired": "Caducado",
-          "revoked": "Sin acceso público"}
+          "revoked": "Sin acceso público", "pending": "Pendiente de quitar"}
+PENDING = "pendiente"       # `revoked_why` de un acceso que se quiso quitar y aún no se pudo (se reintenta)
+# Tipos que no se quitan quitando el enlace de la carpeta: cada persona tiene su permiso (H4: `proposal_drive`).
+# Quitar el acceso = quitar el permiso a cada una y comprobarlo; si no se puede, queda «pendiente de quitar».
+PER_PERSON = ("proposal",)
 _META_KEY = "link_expiry_days"
 
 _DDL = """
@@ -66,6 +72,11 @@ class Links:
 
     def close(self) -> None:
         self.st.close()
+
+    @property
+    def cfg(self) -> str:
+        """La carpeta de datos de PhootFlow (`<cfg>/colaboracion/colab.db`)."""
+        return os.path.dirname(os.path.dirname(os.path.abspath(self.st.path)))
 
     # ------------------------------------------------------------------ valores por defecto (⚙)
     def defaults(self) -> dict[str, int | None]:
@@ -115,16 +126,41 @@ class Links:
         return self.st.q("select * from drive_link where revoked_at is null and expires is not null "
                          "and expires <= ? order by expires", (now,))
 
+    def pending(self) -> list[dict]:
+        """Los que se quisieron quitar (a mano o al caducar) y aún no se pudo: se reintentan."""
+        return self.st.q("select * from drive_link where revoked_at is null and revoked_why like ? order by updated",
+                         (PENDING + "%",))
+
     # ------------------------------------------------------------------ escribir
     def revoke(self, lid: str, drive) -> int:
-        """«Quitar el acceso público» a mano: quita el enlace en Drive (nada se borra) y lo apunta."""
+        """«Quitar el acceso público» a mano: quita el enlace en Drive (nada se borra) y lo apunta. Una propuesta
+        (`PER_PERSON`) quita el permiso de cada persona; si falla, queda «pendiente de quitar» y se lanza el error."""
         rec = self.get(lid)
         if not rec:
             raise ValueError("Ese enlace no existe.")
-        n = drive.unshare(rec["folder_id"]) if rec["folder_id"] else 0
+        return self.take_down(rec, drive, "manual")
+
+    def take_down(self, rec: dict, drive, why: str, now: float | None = None) -> int:
+        """Quita el acceso de `rec` y lo apunta como quitado con `why`. Si no se puede, queda pendiente (`PENDING`)
+        con el motivo y se lanza: nunca se da por cerrado lo que sigue abierto."""
+        if rec["kind"] in PER_PERSON:
+            from collab.transport import proposal_drive as PD
+            try:
+                n = PD.revoke_link(self.cfg, drive, rec["origin_ref"])
+            except Exception as e:
+                self.mark_pending(rec["id"], f"{why}: {e}")
+                raise
+        else:
+            n = drive.unshare(rec["folder_id"]) if rec["folder_id"] else 0
         if rec["revoked_at"] is None:
-            self.mark_revoked(lid, "manual")
+            self.mark_revoked(rec["id"], why, now)
         return n
+
+    def mark_pending(self, lid: str, why: str) -> None:
+        with self.st.tx() as db:
+            self.st.update(db, "drive_link", {"id": lid}, {"revoked_why": f"{PENDING} · {why}"[:500],
+                                                          "updated": time.time()})
+            self.st.log(db, "link.pending", "", "owner", lid, why[:300])
 
     def record(self, origin: str, origin_ref: str, kind: str, title: str, folder_id: str, url: str,
                role: str = "reader", protection: str = "", now: float | None = None,
@@ -148,7 +184,7 @@ class Links:
                 lid = old["id"]
                 sets = {"title": title, "folder_id": folder_id, "url": url, "role": role, "protection": protection,
                         "updated": now, "kind": kind}
-                if old["revoked_at"] is not None:
+                if old["revoked_at"] is not None or (old["revoked_why"] or "").startswith(PENDING):
                     sets.update(revoked_at=None, revoked_why="",
                                 expires=expiry_for(kind, now, days if days is not None else self.defaults()))
                     self.st.log(db, "link.reshare", "", "owner", lid, f"{origin} · {kind} · {title}")
@@ -177,6 +213,8 @@ def status(rec: dict, now: float | None = None) -> dict:
     now = time.time() if now is None else now
     if rec.get("revoked_at") is not None:
         st, left = "revoked", None
+    elif (rec.get("revoked_why") or "").startswith(PENDING):
+        st, left = "pending", None
     elif rec.get("expires") is None:
         st, left = "none", None
     else:
@@ -187,8 +225,9 @@ def status(rec: dict, now: float | None = None) -> dict:
 
 
 def enforce_expiry(cfg_dir: str | None = None, drive=None, now: float | None = None, links: Links | None = None) -> int:
-    """Quita el enlace público de los caducados. Devuelve cuántos. Nunca lanza: lo que falla se reintenta la
-    próxima vez (el enlace sigue anotado como vivo)."""
+    """Quita el enlace público de los caducados (las propuestas, el permiso de cada persona) y reintenta lo
+    pendiente de quitar. Devuelve cuántos. Nunca lanza: lo que falla se reintenta la próxima vez (sigue anotado como
+    vivo, o como pendiente)."""
     own = links is None
     if own and not os.path.isfile(os.path.join(cfg_dir or default_cfg(), "colaboracion", "colab.db")):
         return 0                         # nada compartido en este equipo: no se crea nada
@@ -199,6 +238,8 @@ def enforce_expiry(cfg_dir: str | None = None, drive=None, now: float | None = N
     n = 0
     try:
         due = links.expired(now)
+        seen = {ln["id"] for ln in due}
+        due += [ln for ln in links.pending() if ln["id"] not in seen]
         if not due:
             return 0
         if drive is None:
@@ -208,9 +249,8 @@ def enforce_expiry(cfg_dir: str | None = None, drive=None, now: float | None = N
                 return 0
         for ln in due:
             try:
-                if ln["folder_id"]:
-                    drive.unshare(ln["folder_id"])
-                links.mark_revoked(ln["id"], "caducado", now)
+                expired = ln["expires"] is not None and ln["expires"] <= (time.time() if now is None else now)
+                links.take_down(ln, drive, "caducado" if expired else "manual", now)
                 n += 1
             except Exception:  # noqa: BLE001 - sin red o sin permiso: se reintenta en el próximo arranque
                 continue

@@ -28,7 +28,8 @@ import theme as T
 from collab.transport import drive as LD
 
 tr = SL.tr
-STATE_COLOR = {"ok": T.OK, "none": T.OK, "expiring": T.WARN, "expired": T.DANGER, "revoked": T.MUTED}
+STATE_COLOR = {"ok": T.OK, "none": T.OK, "expiring": T.WARN, "expired": T.DANGER, "revoked": T.MUTED,
+               "pending": T.WARN}
 
 QSS = f"""
 QDialog#shareDialog, QWidget#linksScreen {{ background: {ASU.T.CHROME}; }}
@@ -163,7 +164,7 @@ def _crop_to(rgb: np.ndarray, aspect: float) -> np.ndarray:
 
 def _days_from_rec(rec: dict) -> str:
     st = rec["status"] if "status" in rec else LD.status(rec)
-    if st["state"] in ("revoked", "expired"):
+    if st["state"] in ("revoked", "expired", "pending"):
         return "—"
     return "—" if st["days_left"] is None else f"{st['days_left']} días"
 

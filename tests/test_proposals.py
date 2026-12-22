@@ -265,11 +265,89 @@ class DriveTest(Base):
         self.assertIsNone(self.pr.chosen(p["id"])["branch"])
 
 
+class ExpiryTest(Base):
+    """30 días como las revisiones (D-124), en «Enlaces compartidos» como «Propuesta». Caducar o quitarlo a mano
+    quita el permiso de cada persona (nunca el `unshare` del enlace); sin red, queda pendiente y se reintenta."""
+
+    DAY = 86400.0
+
+    def setUp(self):
+        super().setUp()
+        from collab.transport import drive as LD
+        self.LD = LD
+        self.drive = CommentDrive()                  # sin `unshare`: si se llamara al del enlace, fallaría
+        self.p = self.make()
+        st = PD.publish(self.drive, self.pr, self.p["id"], notify=False)
+        self.lid = st["link"]
+        fa = self.pr.get(self.p["id"])["drive"]["people"]["ana"]["files"][self.b1]["file_id"]
+        self.drive.say(fa, "Me quedo con esta")
+        PD.collect(self.drive, self.pr, self.p["id"])
+
+    def link(self):
+        ln = self.LD.Links.for_cfg(self.cfg)
+        try:
+            return ln.get(self.lid)
+        finally:
+            ln.close()
+
+    def test_listed_as_proposal_for_30_days(self):
+        import share_core as SC
+        rec = self.link()
+        self.assertEqual((rec["origin"], rec["kind"], rec["role"]), ("history", "proposal", "commenter"))
+        self.assertAlmostEqual(rec["expires"] - rec["created"], 30 * self.DAY, delta=5)
+        self.assertEqual(self.LD.status(rec, rec["created"] + 24 * self.DAY)["state"], "expiring")
+        rows = SC.rows(self.cfg)
+        self.assertEqual([(r["kind_name"], r["origin_name"]) for r in rows], [("Propuesta", "Propuestas")])
+
+    def test_expiry_removes_each_person_and_keeps_the_proposal(self):
+        rec = self.link()
+        n = self.LD.enforce_expiry(self.cfg, self.drive, now=rec["created"] + 31 * self.DAY)
+        self.assertEqual(n, 1)
+        self.assertEqual(self.drive.visible_to("ana@ejemplo.test"), set())
+        self.assertEqual(self.drive.visible_to("luis@ejemplo.test"), set())
+        rec = self.link()
+        self.assertEqual((self.LD.status(rec)["state"], rec["revoked_why"]), ("revoked", "caducado"))
+        p = self.pr.get(self.p["id"])
+        self.assertEqual(p["status"], "sent")                               # no se retira
+        self.assertEqual(len(self.pr.box.items(states=(), link_id=self.p["id"])), 1)   # lo comentado sigue
+        PD.publish(self.drive, self.pr, self.p["id"], notify=False)        # volver a enviarla: otra caducidad
+        rec2 = self.link()
+        self.assertIsNone(rec2["revoked_at"])
+        self.assertGreater(rec2["expires"], rec["expires"])
+        self.assertEqual(len(self.drive.visible_to("ana@ejemplo.test")), 3)
+
+    def test_network_failure_stays_pending_and_retries(self):
+        rec = self.link()
+        self.drive.fail_on = "unshare"                                      # sin red a mitad
+        self.assertEqual(self.LD.enforce_expiry(self.cfg, self.drive, now=rec["created"] + 31 * self.DAY), 0)
+        rec = self.link()
+        self.assertEqual(self.LD.status(rec)["state"], "pending")            # no se da por cerrada
+        self.assertTrue(self.drive.visible_to("ana@ejemplo.test") or self.drive.visible_to("luis@ejemplo.test"))
+        self.assertEqual(self.LD.enforce_expiry(self.cfg, self.drive, now=rec["created"] + 32 * self.DAY), 1)
+        self.assertEqual(self.LD.status(self.link())["state"], "revoked")
+        self.assertEqual(self.drive.visible_to("ana@ejemplo.test") | self.drive.visible_to("luis@ejemplo.test"),
+                         set())
+
+    def test_manual_revoke_and_its_failure(self):
+        ln = self.LD.Links.for_cfg(self.cfg)
+        self.addCleanup(ln.close)
+        self.drive.fail_on = "unshare"
+        with self.assertRaises(Exception):
+            ln.revoke(self.lid, self.drive)
+        self.assertEqual(self.LD.status(ln.get(self.lid))["state"], "pending")
+        self.assertEqual(self.LD.enforce_expiry(self.cfg, self.drive, links=ln), 1)     # se reintenta solo
+        self.assertEqual(self.LD.status(ln.get(self.lid))["state"], "revoked")
+        self.assertEqual(ln.get(self.lid)["revoked_why"], "manual")
+        PD.publish(self.drive, self.pr, self.p["id"], notify=False)
+        self.assertEqual(ln.revoke(self.lid, self.drive), 2)
+        self.assertEqual(self.drive.visible_to("ana@ejemplo.test"), set())
+
+
 class RenderTest(unittest.TestCase):
     """Las imágenes de verdad de cada módulo (sin ventana)."""
 
     def test_graphics_vector_and_studio_key(self):
-        import tests._qt_env  # noqa: F401
+        import tests._qt_env  # noqa: F401,E402
         from PySide6.QtWidgets import QApplication
         import graphics_engine as G
         import vector_model as VM

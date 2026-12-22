@@ -23,7 +23,7 @@ DELIVERY = "delivery"
 EXPIRY_STEPS = (7, 30, 90, None)          # None = sin caducidad
 FILTERS = (("all", "Todos"), ("active", "Activos"), ("expiring", "Caducan pronto"), ("expired", "Caducados"),
            ("revoked", "Acceso quitado"))
-ORIGIN_NAMES = {"events": "Events", "flow": "Flow"}
+ORIGIN_NAMES = {"events": "Events", "flow": "Flow", "history": "Propuestas"}
 
 
 def _has_db(cfg: str | None) -> bool:
@@ -167,7 +167,7 @@ def _state(rec, now):
 
 def _in(filt: str, st: str) -> bool:
     return (filt == "all" or (filt == "active" and st in ("ok", "none", "expiring"))
-            or (filt == "expiring" and st == "expiring") or (filt == "expired" and st == "expired")
+            or (filt == "expiring" and st == "expiring") or (filt == "expired" and st in ("expired", "pending"))
             or (filt == "revoked" and st == "revoked"))
 
 
@@ -203,7 +203,7 @@ def rows(cfg: str | None, filt: str = "all", origin: str = "", query: str = "", 
             continue
         out.append(dict(r, status=st, origin_name=ORIGIN_NAMES.get(r["origin"], r["origin"]),
                         kind_name=LD.KINDS.get(r["kind"], r["kind"]), prot=protection_text(r, cfg)))
-    order = {"expiring": 0, "ok": 1, "none": 2, "expired": 3, "revoked": 4}
+    order = {"pending": 0, "expiring": 0, "ok": 1, "none": 2, "expired": 3, "revoked": 4}
     out.sort(key=lambda r: (order.get(r["status"]["state"], 5), -(r.get("created") or 0)))
     return out
 

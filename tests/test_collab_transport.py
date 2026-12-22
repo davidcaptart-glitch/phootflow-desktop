@@ -49,14 +49,15 @@ class Base(unittest.TestCase):
 
 class LinksTest(Base):
     def test_defaults_approved_and_changeable(self):
-        self.assertEqual(LD.EXPIRY_DAYS, {"delivery": 90, "gallery": 30, "review": 30})   # David, 17/12/2026
+        self.assertEqual(LD.EXPIRY_DAYS, {"delivery": 90, "gallery": 30, "review": 30,   # David, 17/12/2026
+                                          "proposal": 30})                          # propuestas (H4), 22/12
         self.assertEqual(LD.WARN_DAYS, 7)
         ln = self.links()
         rec = ln.record("events", "x", "delivery", "Boda", "f1", "https://l", now=0.0)
         self.assertAlmostEqual(rec["expires"], 90 * LD.DAY)
         self.assertEqual(ln.set_defaults({"review": 15, "delivery": None})["review"], 15)   # ⚙
         ln2 = self.links()                                            # se guarda en colab.db
-        self.assertEqual(ln2.defaults(), {"delivery": None, "gallery": 30, "review": 15})
+        self.assertEqual(ln2.defaults(), {"delivery": None, "gallery": 30, "review": 15, "proposal": 30})
         self.assertIsNone(ln2.record("events", "y", "delivery", "B", "f2", "u", now=0.0)["expires"])
         self.assertAlmostEqual(ln2.record("flow", "s", "review", "R", "f3", "u", now=0.0)["expires"], 15 * LD.DAY)
         self.assertAlmostEqual(ln2.get(rec["id"])["expires"], 90 * LD.DAY)   # los ya creados no cambian

@@ -1788,7 +1788,10 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   la rama sigue con la huella propuesta: aprobada + hito «Elegida por el cliente» (`CHOSEN_TAG`). Envío
   (`collab/transport/proposal_drive.py`, sobre `drive_people.py`, lo común con el portal): una carpeta por persona,
   acceso por correo «commenter», retirar primero, permisos reales comprobados, vistas protegidas; reenviar no duplica.
-  Aún no entra en «Enlaces compartidos» (caducidad). Pruebas en `tests/test_proposals.py`.
+  Caducidad 30 días (D-124) en «Enlaces compartidos» como «Propuesta» (origen «history»): caducar o quitarla a mano =
+  `proposal_drive.revoke_link` (el permiso de cada persona, comprobado; nunca el `unshare` del enlace, `PER_PERSON`);
+  sin red queda «pendiente de quitar» y `enforce_expiry` lo reintenta. Caducar no retira la propuesta ni borra lo
+  comentado. Pruebas en `tests/test_proposals.py`.
 - `collab/` — **COLLABORATION** (sin Qt; auditoría, arquitectura y fases en `docs/PHOOTFLOW_COLLABORATION_ARCHITECTURE.md`,
   permisos en `PHOOTFLOW_PERMISSION_MODEL.md`, roadmap en `PHOOTFLOW_COLLABORATION_ROADMAP.md`; D-13…D-21). Fase C1
   hecha (núcleo local, aún sin transporte ni interfaz): `model` (vocabulario, ids opacos de 128 bits, `CollabRef` =
