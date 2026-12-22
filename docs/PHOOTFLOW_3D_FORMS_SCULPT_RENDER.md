@@ -868,8 +868,48 @@ después de RENDER v1; aquí solo queda planteado.
 
 ### 6.16 Ensamblajes en FORMS (D-240)
 
-Después de la v1 de una pieza y antes de Mobiliario. **Diseño, sin programar ni probar.** Hoy la prueba de concepto guarda una
-sola pieza: `params`, `sources` y `features` en la raíz del `.pfform`, versión 1 [C].
+Después de la v1 de una pieza y antes de Mobiliario. Primero el motor, sin ventana: la ventana espera a sus dibujos aprobados.
+
+#### En llano: qué es un ensamblaje aquí
+
+Un ensamblaje es **un montaje de piezas que ya existen**: una caja, su tapa y cuatro tornillos. No es una pieza con varios
+cuerpos. Los cuerpos nacen y se cambian juntos, dentro de una receta; en un ensamblaje, cada pieza sigue siendo la suya y aquí
+solo se dice **dónde va y a qué está unida**.
+
+**Las piezas se enlazan.** Valen las de FORMS y las de un STEP o un IGES. El ensamblaje apunta a la pieza y guarda aparte
+**cómo era la última vez que la aceptaste**. Con eso, si alguien la cambia, avisa y tú decides cuándo actualizar; y si se
+borra o se mueve el archivo, avisa y el montaje se sigue viendo. Nunca cambia nada por su cuenta ni toca la pieza original.
+
+**La misma pieza, varias veces.** Cuatro tornillos son una pieza y cuatro copias. Al actualizar la pieza cambian las cuatro.
+
+**Las uniones.** Una pieza se deja quieta (la base) y las demás se unen a ella o entre sí:
+
+| Unión | Qué hace | Ejemplo |
+|---|---|---|
+| Fija | Quedan pegadas tal como están ahora | Dos piezas soldadas |
+| Cara con cara | Las dos caras quedan enfrentadas, tocándose o a una distancia | La tapa sobre la caja; una estantería a 300 mm |
+| Eje con eje | Los dos ejes quedan en línea | Un tornillo en su agujero |
+| Ángulo | Dos caras o ejes forman ese ángulo | Una puerta abierta a 90° |
+
+Después de cada cambio, FORMS coloca las piezas y dice **lo que queda libre** («gira alrededor de su eje y se desliza por él»).
+Eso no es un fallo: a veces es justo lo que se quiere. Si dos uniones piden cosas contrarias, dice **cuál choca con cuáles y por
+cuánto**; esa se queda sin cumplir, a la vista, y lo demás sigue en su sitio. Si una cara elegida ya no existe, la unión se para
+y se dice. Nunca se elige otra cara en silencio.
+
+**Lo que se puede preguntar.** Qué piezas se meten una dentro de otra y cuánto (tocarse no es chocar), y la lista de
+materiales: nombre, cantidad y medidas.
+
+| Entra en la primera versión | No entra todavía |
+|---|---|
+| Piezas de FORMS, STEP e IGES enlazadas, con copias | Un ensamblaje dentro de otro |
+| Aviso de pieza cambiada, dañada o que falta | Traer un STEP con todo su montaje de una vez, y exportarlo con estructura |
+| Fija, cara con cara, eje con eje y ángulo | Engranajes, levas, topes y recorridos («de 0 a 110°») |
+| Lo que queda libre y qué uniones chocan | Mover las piezas para ver cómo funcionan, y la vista explosionada |
+| Choques entre piezas quietas, y aceptar los queridos | Choques mientras se mueve |
+| Lista de materiales | Precios, plano de montaje y herrajes de la biblioteca |
+| Guardar, versiones y deshacer | Medidas de una pieza ligadas a otra |
+
+#### El diseño
 
 **El formato, desde la v1.** La versión 2 mete la receta actual dentro de una lista de piezas. La v1 enseña una sola, pero el
 archivo ya admite varias; uno de versión 1 se abre como un conjunto con una pieza y una copia.
@@ -897,16 +937,20 @@ archivo ya admite varias; uno de versión 1 se abre como un conjunto con una pie
   La matriz es la última posición buena; con uniones, se recalcula.
 - **Los ids no se reutilizan** y los nombres de cara («f2/side/e7») siguen siendo de cada pieza: con la copia delante no se
   confunden. Por eso no hay que cambiar el seguimiento de caras ya probado.
-- **`link`** es una pieza de la biblioteca, fijada por su huella (`PHOOTFLOW_3D_ASSET_LIBRARY.md`, §5.2).
+- **`link`** es una pieza enlazada, fijada por su huella: {"kind": "form", "id"} o {"kind": "step" | "iges", "path", "body"}, y
+  `sig`. La receta que se aceptó está en `piezas/<sig>.json`, junto al ensamblaje: así deshacer y las versiones guardan solo la
+  huella. Las de la biblioteca (`PHOOTFLOW_3D_ASSET_LIBRARY.md`, §5.2) usarán la misma clave.
+- **`kind: "assembly"`** en la raíz dice que el `.pfform` es un ensamblaje. Se guardan en su propia carpeta, `forms/ensamblajes`:
+  la ventana de una pieza no los ofrece.
 - **Conjuntos dentro de conjuntos:** no en la primera versión. La clave `part` podrá apuntar a otro `.pfform`.
 
-**Uniones.** Tres en la primera versión: cara con cara, eje en agujero y distancia. Se guardan por referencia, nunca por número
+**Uniones.** Fija (`fixed`), cara con cara (`faces`, con `distance`), eje con eje (`axes`) y ángulo (`angle`). Se guardan por referencia, nunca por número
 de cara, con **la misma regla que una operación**: si la cara o el eje se pierde, o podría ser otro, la unión se para, la copia
 se queda en su última posición buena y se dice cuál es. Nunca se elige otra cara en silencio.
 
-**Cómo se colocan.** Se parte de una copia fija y se coloca cada una respecto a las ya puestas, con cuentas directas [I]. No hace
-falta un motor de restricciones 3D. Las uniones en círculo se comprueban al final: si no cuadran, se dice cuál sobra y cuánto se
-separa. Lo que una unión deja libre (girar un tornillo) queda libre, y se enseña. El movimiento de bisagras y cajones, después.
+**Cómo se colocan.** Se parte de una copia fija y se coloca cada una respecto a las ya puestas, moviéndola lo mínimo. Lo resuelve
+un solucionador propio pequeño, con NumPy, como el del croquis (`forms/solve.py`): sin dependencias nuevas. Si las uniones van en
+círculo y así no sale, se mueven todas a la vez; si tampoco, se dice cuál choca, con cuáles y cuánto se separa. Lo que una unión deja libre (girar un tornillo) queda libre, y se enseña. El movimiento de bisagras y cajones, después.
 
 **Choques.** Cajas primero y solo después la intersección exacta. Tocarse no es chocar: avisa si el volumen común pasa de una
 tolerancia visible. Un tornillo roscado siempre se mete en su agujero, así que un choque se puede aceptar, y queda apuntado.
