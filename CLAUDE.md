@@ -1555,6 +1555,13 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   el tope por archivo de Ajustes), `limits`, `usage` (este historial + carpetas `versiones`) y `budget` (tope total
   de Ajustes; aviso de `settings_link.notices` al 90 %, fila «Espacio total» de Ajustes). Pruebas en
   `tests/test_history_shell.py`.
+  Tira «Historial ▴» (`history_ui`, maqueta APROBADA · C): barra fina abajo de la columna del Shell solo en los
+  módulos con historial (`Host.on_switch`), botón «Historial ▴» (Ctrl+Alt+Z, `shell.history.toggle`) y «Principal · n
+  acciones · última: …»; la tira encima del lienzo con ramas en chips (automáticas privadas, con nombre = las ve el
+  equipo; clic derecho: nombre, principal, archivar, eliminar con `delete_plan`), Por sesión/Por hora/Todas, acciones
+  con miniatura (lo deshecho atenuado), marcas de hito/rama/entregado y, por acción, Volver aquí, Rama desde aquí,
+  Comparar con ahora (cortina con las vistas previas `thumb`, si el módulo las da) y hito; espacio del archivo con
+  «Ajustes ›». Pruebas en `tests/test_history_ui.py`.
   Pruebas en `tests/test_history.py`.
 - `collab/` — **COLLABORATION** (sin Qt; auditoría, arquitectura y fases en `docs/PHOOTFLOW_COLLABORATION_ARCHITECTURE.md`,
   permisos en `PHOOTFLOW_PERMISSION_MODEL.md`, roadmap en `PHOOTFLOW_COLLABORATION_ROADMAP.md`; D-13…D-21). Fase C1

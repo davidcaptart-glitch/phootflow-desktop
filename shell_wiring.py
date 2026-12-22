@@ -610,6 +610,8 @@ def install(shell, v) -> None:
         import history_shell as HSH
         import library_ui as LU
         HSH.start(LU._cfg_dir(shell))
+        import history_ui as HU    # tira «Historial ▴» (maqueta C) en la barra de abajo de la columna
+        HU.install(shell, v, LU._cfg_dir(shell))
     except Exception:
         import traceback
         traceback.print_exc()
@@ -667,6 +669,8 @@ def on_switch(shell, env: str, ws) -> None:
         shell.tabs.show_module("")
         shell.ws_btn.setText("  " + SS.nice_name(ws))
         shell.ws_btn.setIcon(QIcon(SS.badge(ws, 18)))
+    if getattr(shell, "history_host", None) is not None:
+        shell.history_host.on_switch(env if ws is None else "")
     if ws is None and env == "fashion" and getattr(getattr(shell, "fashion", None), "fa_ctx", None) is not None:
         import fashion_layout as FAL
         from PySide6.QtCore import QTimer

@@ -8,4 +8,10 @@ register_all([
            keywords="sesion elegir"),
     Action("shell.next_env", SHELL, "Siguiente entorno", kind="navigate", keys=("Ctrl+Tab",), via="host",
            palette=False, keywords="cambiar modulo"),
+    # Tira «Historial ▴» (history_ui, maqueta C): la tecla la pone el Shell
+    Action("shell.history.toggle", SHELL, "Historial: ver las acciones", kind="navigate", effect="view",
+           keys=("Ctrl+Alt+Z",), via="host", icon="clock",
+           keywords="historial deshacer volver acciones ramas alternativa hitos pasos"),
+    Action("shell.history.milestone", SHELL, "Historial: marcar hito…", kind="navigate", effect="view", via="menu",
+           icon="star", keywords="historial hito marcar version punto"),
 ])
