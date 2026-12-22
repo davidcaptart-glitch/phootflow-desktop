@@ -1,10 +1,12 @@
 """qt_threads.finish_on_quit: al salir de PhootFlow, un hilo de trabajo para (si sabe) y se espera; nunca se destruye
 en marcha. Exportar lo que ves (shell_panes), combinar en HDR/panorama (studio_merge) y ampliar con IA (fx_ui)."""
+import contextlib
 import os
 import subprocess
 import sys
 import textwrap
 import time
+import types
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -44,11 +46,37 @@ def run_child(guard: bool) -> subprocess.CompletedProcess:
                           errors="replace", timeout=120)
 
 
+class _FakeQuit:
+    """Un `aboutToQuit` de prueba: emitir el de verdad pararía también lo que tienen en marcha las demás pruebas del
+    proceso (la pantalla de Library, las ventanas sueltas…), como al salir de PhootFlow."""
+    def __init__(self):
+        self.fns = []
+
+    def connect(self, fn):
+        self.fns.append(fn)
+
+    def disconnect(self, fn):
+        self.fns.remove(fn)
+
+    def emit(self):
+        for fn in list(self.fns):
+            fn()
+
+
+@contextlib.contextmanager
+def _fake_quit(QT):
+    from unittest import mock
+    sig = _FakeQuit()
+    app = types.SimpleNamespace(aboutToQuit=sig)
+    with mock.patch.object(QT, "QCoreApplication", types.SimpleNamespace(instance=lambda: app)):
+        yield sig
+
+
 class FinishOnQuit(unittest.TestCase):
     def test_stops_and_waits_on_quit(self):
         from PySide6.QtCore import QCoreApplication, QThread
         import qt_threads as QT
-        app = tests._qt_env.app()
+        tests._qt_env.app()
         stopped = []
 
         class Work(QThread):
@@ -60,8 +88,9 @@ class FinishOnQuit(unittest.TestCase):
 
         t = Work()
         t.start()
-        QT.finish_on_quit(t, lambda: (stopped.append(1), setattr(t, "stop", True)))
-        app.aboutToQuit.emit()
+        with _fake_quit(QT) as quit_:
+            QT.finish_on_quit(t, lambda: (stopped.append(1), setattr(t, "stop", True)))
+            quit_.emit()
         self.assertEqual(stopped, [1])
         self.assertTrue(t.isFinished())
         QCoreApplication.processEvents()                     # `finished`: se olvida
@@ -69,7 +98,7 @@ class FinishOnQuit(unittest.TestCase):
     def test_thread_that_ends_alone_is_forgotten(self):
         from PySide6.QtCore import QCoreApplication, QThread
         import qt_threads as QT
-        app = tests._qt_env.app()
+        tests._qt_env.app()
         called = []
 
         class Quick(QThread):
@@ -77,12 +106,14 @@ class FinishOnQuit(unittest.TestCase):
                 pass
 
         t = Quick()
-        QT.finish_on_quit(t, lambda: called.append(1))
-        t.start()
-        t.wait()
-        for _ in range(3):
-            QCoreApplication.processEvents()
-        app.aboutToQuit.emit()
+        with _fake_quit(QT) as quit_:
+            QT.finish_on_quit(t, lambda: called.append(1))
+            t.start()
+            t.wait()
+            for _ in range(3):
+                QCoreApplication.processEvents()
+            self.assertEqual(quit_.fns, [])                  # se olvidó al acabar
+            quit_.emit()
         self.assertEqual(called, [])
 
     def test_upscale_dialog_closed_with_x_stops_the_job(self):

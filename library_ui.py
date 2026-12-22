@@ -25,7 +25,7 @@ import re
 import sys
 import time
 
-from PySide6.QtCore import QMimeData, QRectF, QSize, Qt, QThread, QTimer, QUrl, Signal
+from PySide6.QtCore import QCoreApplication, QMimeData, QRectF, QSize, Qt, QThread, QTimer, QUrl, Signal
 from PySide6.QtGui import (QColor, QFont, QIcon, QImage, QImageReader, QLinearGradient, QPainter, QPainterPath,
                            QPixmap)
 from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QCheckBox, QComboBox, QDialog, QDialogButtonBox,
@@ -70,6 +70,7 @@ def open_library(shell) -> "LibraryWindow":
     global _WINDOW
     if _WINDOW is None:
         _WINDOW = LibraryWindow(_cfg_dir(shell), host=shell, parent=shell)
+        QCoreApplication.instance().aboutToQuit.connect(_WINDOW.shutdown)   # el Shell solo cierra su pantalla, no esta
     _WINDOW.show()
     _WINDOW.raise_()
     _WINDOW.activateWindow()

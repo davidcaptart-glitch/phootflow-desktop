@@ -54,6 +54,30 @@ class LibraryExit(unittest.TestCase):
         self.assertIn("CERRADO", r.stdout, r.stderr[-2000:])
         self.assertEqual(r.returncode, 0, r.stderr[-2000:])
 
+    def test_loose_window_stops_on_quit(self):
+        """La ventana suelta de Library (`open_library`, cuando el Shell no la tiene en su zona) también para sus
+        hilos al salir de la aplicación: el Shell solo cierra su pantalla."""
+        import types
+        from unittest import mock
+        import tests._qt_env as QE
+        from PySide6.QtWidgets import QWidget
+        import library_ui as LU
+        QE.app()
+        quit_fns = []        # sin emitir aboutToQuit de verdad: pararía también lo de las demás pruebas del proceso
+        fake_app = types.SimpleNamespace(aboutToQuit=types.SimpleNamespace(connect=quit_fns.append))
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            host = QWidget()
+            with mock.patch.object(LU, "_cfg_dir", lambda shell: os.path.join(tmp, "cfg")), \
+                    mock.patch.object(LU, "_WINDOW", None), \
+                    mock.patch.object(LU, "QCoreApplication", types.SimpleNamespace(instance=lambda: fake_app)):
+                win = LU.open_library(host)
+                self.assertFalse(win.screen._shut)
+                self.assertEqual(len(quit_fns), 1)
+                quit_fns[0]()                                   # lo que pasa al salir del bucle de eventos
+                self.assertTrue(win.screen._shut)
+                win.close()
+            host.deleteLater()
+
 
 if __name__ == "__main__":
     unittest.main()
