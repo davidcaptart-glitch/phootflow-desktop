@@ -1274,8 +1274,10 @@ def find_blemishes(img: np.ndarray, faces: list, skin: np.ndarray, max_n: int = 
             return (x - med) / (float(np.median(np.abs(x[m] - med))) * 1.48 + 0.15)
 
         score = np.maximum(z(dark), 0.8 * z(red))
-        cand = (score > 4.0) & m & ((dark > 2.0) | (red > 3.0))
+        spot = (score > 4.0) & ((dark > 2.0) | (red > 3.0))
+        cand = spot & m
         n, lbl, st, cen = cv2.connectedComponentsWithStats(cand.astype(np.uint8), connectivity=8)
+        _n, whole, wst, _c = cv2.connectedComponentsWithStats(spot.astype(np.uint8), connectivity=8)
         r_min, r_max = max(0.8, 0.002 * fw), 0.016 * fw
         found = []
         for i in range(1, n):
@@ -1289,6 +1291,13 @@ def find_blemishes(img: np.ndarray, faces: list, skin: np.ndarray, max_n: int = 
             cw, ch = int(np.ptp(xs)) + 1, int(np.ptp(ys)) + 1
             if not r_min <= r <= r_max or max(cw, ch) > 3 * min(cw, ch):
                 continue  # ni ruido ni manchas grandes (lunares, sombras); nada alargado (arrugas, pelos)
+            full = whole[by + int(ys[0]), bx + int(xs[0])]
+            if wst[full, 4] > st[i, 4]:  # el borde de la zona la corta: se mide entera (si no, medio lunar es un grano)
+                fx, fy, fw_, fh_ = wst[full, :4]
+                in_all = whole[fy:fy + fh_, fx:fx + fw_] == full
+                sa = score[fy:fy + fh_, fx:fx + fw_]
+                if np.sqrt((in_all & (sa >= 0.5 * float(sa[in_all].max()))).sum() / np.pi) > r_max:
+                    continue
             found.append((peak, float(cen[i][0]) + x0, float(cen[i][1]) + y0, max(2.0, r * 1.9)))
         found.sort(reverse=True)
         out += [(x, y, r) for _, x, y, r in found[:max_n]]

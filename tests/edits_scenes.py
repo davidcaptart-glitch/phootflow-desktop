@@ -18,7 +18,7 @@ def _ell(img, c, ax, col, blur=0.0, ang=0.0, a=1.0):
 
 def portrait(spots: bool = True, seed: int = 3) -> tuple[np.ndarray, np.ndarray, list]:
     """(foto, dónde está la persona 0..1, granos [(x, y, r)]): cara de frente con poros, ojeras, dientes amarillos y
-    granos, sobre una pared con estantes."""
+    granos, sobre una pared con estantes. La última marca es grande, como un lunar: el corrector la deja."""
     rng = np.random.default_rng(seed)
     img = np.empty((H, W, 3), np.float32)
     img[:] = (0.52, 0.50, 0.47)
@@ -63,11 +63,11 @@ def portrait(spots: bool = True, seed: int = 3) -> tuple[np.ndarray, np.ndarray,
     _ell(img, (cx, cy + 238), (50, 12), dark, 9, a=0.5)
     pores = cv2.GaussianBlur(rng.normal(0, 1, (H, W)).astype(np.float32), (0, 0), 1.1)
     img *= 1 + 0.075 * (pores * np.maximum(f, neck))[..., None]
-    pts = [(-120, 85, 8), (130, 70, 9), (-60, -170, 8), (70, -190, 7), (-150, 130, 7), (110, 150, 8), (15, -230, 8),
-           (-40, 282, 6)] if spots else []
+    pts = [(-120, 85, 5), (130, 70, 5), (-60, -170, 5), (70, -190, 4), (-150, 130, 4), (110, 150, 5), (15, -230, 5),
+           (-40, 282, 4), (-105, -120, 12)] if spots else []
     marks = []
     for x, y, r in pts:
-        _ell(img, (cx + x, cy + y), (r, r), (0.62, 0.22, 0.20), 2.0, a=0.9)
+        _ell(img, (cx + x, cy + y), (r, r), (0.62, 0.22, 0.20) if r < 10 else (0.33, 0.19, 0.13), 1.6, a=0.9)
         marks.append((cx + x, cy + y, r))
     img += rng.normal(0, 0.006, img.shape).astype(np.float32)
     return np.clip(img, 0, 1), np.clip(who, 0, 1), marks

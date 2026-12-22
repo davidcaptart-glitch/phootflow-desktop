@@ -32,5 +32,22 @@ class PortraitLayer(unittest.TestCase):
             fn.assert_not_called()
 
 
+class BlemishTest(unittest.TestCase):
+    def test_a_mole_cut_by_the_edge_of_the_zone_is_left_alone(self):
+        """Un lunar pegado a la ceja: solo se ve una parte dentro de la zona de búsqueda y parecía un grano pequeño."""
+        import json
+        import tests.edits_scenes as X
+        img, _who, marks = X.portrait()
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "cara_dibujada.json"), encoding="utf-8") as f:
+            face = np.array(json.load(f)["points"], np.float32) * [X.W, X.H]
+        mx, my, mr = marks[-1]
+        for cut in (-6, -2, 2, 6):                                   # la zona acaba a esta altura del lunar
+            skin = np.zeros(img.shape[:2], np.float32)
+            skin[380:my + cut, 440:760] = 1
+            got = EE.find_blemishes(img, [face], skin)
+            self.assertFalse([g for g in got if np.hypot(g[0] - mx, g[1] - my) < 2 * mr], cut)
+            self.assertTrue([g for g in got if np.hypot(g[0] - marks[2][0], g[1] - marks[2][1]) < 5], cut)   # el grano, sí
+
+
 if __name__ == "__main__":
     unittest.main()
