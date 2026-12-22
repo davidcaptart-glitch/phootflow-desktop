@@ -1902,7 +1902,11 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   curva), `fillet` (arco tangente entre líneas, arcos y círculos, recorta o alarga cada uno al lado del clic y
   comparte los puntos) y `split` (B-spline exacta por inserción de nudos, `bspline_piece`). El primer trozo conserva
   el id; los demás guardan `from`; un punto compartido no se arrastra; puntos que quedan sin uso y restricciones o
-  cotas de lo borrado se quitan. Pruebas en `tests/test_sketch2d_*.py`.
+  cotas de lo borrado se quitan. `profile.profiles(sk)` → lazos (aristas en orden con su sentido, área con signo
+  exacta por Green —forma cerrada en líneas, arcos y elipses, Gauss por tramo en la B-spline—, profundidad),
+  regiones para extruir (contorno de profundidad par + sus agujeros; `Loop.oriented`, `region_area`) e incidencias
+  con su punto (`open`, `branch`, `cross`): una cadena con incidencias no da lazo; lo de construcción no cuenta.
+  Pruebas en `tests/test_sketch2d_*.py`.
 - `.github/workflows/build.yml` — en etiquetas `v*`: pruebas, PyInstaller, selftest del .exe, zip de código,
   sumas y release.
 

@@ -194,7 +194,8 @@ def intersect(a: GE.Curve, b: GE.Curve, bounded: bool = True) -> list[Hit]:
 
 
 def self_intersect(cv: GE.Curve) -> list[Hit]:
-    """Cruces de una curva consigo misma (solo B-spline: las demás no se cruzan)."""
+    """Cruces de una curva consigo misma (solo B-spline: las demás no se cruzan). Que el final toque el inicio (una
+    B-spline cerrada) no es un cruce."""
     if not isinstance(cv, GE.BSpline):
         return []
     n = max(96, 24 * (len(cv.breaks()) + 1))
@@ -206,7 +207,9 @@ def self_intersect(cv: GE.Curve) -> list[Hit]:
             if not _overlap(s, r, tol.LINEAR):
                 continue
             for h in numeric(_Window(cv, s[0], s[1]), _Window(cv, r[0], r[1])):
-                if abs(h.t1 - h.t2) > span * 1e-9 and not any(
+                ends = sorted((h.t1, h.t2))
+                closing = abs(ends[0] - cv.t0) <= span * 1e-9 and abs(ends[1] - cv.t1) <= span * 1e-9
+                if abs(h.t1 - h.t2) > span * 1e-9 and not closing and not any(
                         math.hypot(h.p[0] - k.p[0], h.p[1] - k.p[1]) <= tol.LINEAR for k in out):
                     out.append(h)
     return out
