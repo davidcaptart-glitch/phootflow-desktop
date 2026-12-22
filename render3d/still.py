@@ -2,7 +2,8 @@
 
 Cada muestra mueve un poco el píxel (bordes limpios), el punto del objetivo (desenfoque de verdad), el de cada luz (sombras
 suaves) y mira la luz del entorno desde otro sitio (los rincones y lo que apoya en el suelo se oscurecen). Lo que no hace:
-reflejos de unos objetos en otros, refracción ni luz rebotada; eso es la calidad «Final» (D-186).
+reflejos de unos objetos en otros, refracción (salvo en las piedras talladas, `pbr.gem_planes`) ni luz rebotada; eso es la
+calidad «Final» (D-186).
 
     s = Still(renderer, sc, shot, samples)      # con el contexto activo, como todo lo demás
     while s.step(): …                           # una muestra; se puede dejar en cualquier momento

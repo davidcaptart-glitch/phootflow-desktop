@@ -32,6 +32,7 @@ from render3d.glb import srgb_to_linear
 from render3d.views import ViewCamera
 
 MAX_LIGHTS = 8
+MAX_FACETS = 64                                  # caras de una piedra tallada, como `NP` en el sombreador
 MAX_SHADOWS = 4
 MAX_TEX = 4096
 MODES = {"shaded": "Material", "clay": "Arcilla", "hidden": "Líneas ocultas", "wire": "Alambre"}
@@ -109,6 +110,13 @@ uniform vec4 uLPos[NL];          // xyz, w = tipo (0 sol, 1 punto, 2 foco, 3 ár
 uniform vec3 uLDir[NL];          // hacia donde alumbra
 uniform vec3 uLCol[NL];
 uniform vec4 uLPar[NL];          // alcance (mm), coseno interior, coseno exterior, radio (mm)
+uniform vec3 uLRX[NL], uLRY[NL];  // lados de una luz de área: hacia dónde, partido por la mitad de lo que mide
+uniform vec4 uFloor;             // lo que devuelve el suelo del fondo (lineal); w = 1 si lo hay
+uniform vec4 uPool;              // dónde está más iluminado, y hasta dónde (mm)
+const int NP = 64;
+uniform vec4 uGem[NP];           // caras de una piedra tallada: hacia fuera y su distancia
+uniform int uGemN;               // 0 = no lo es
+uniform float uGemD;             // lo que mide (mm)
 uniform float uTexel;
 uniform float uAmb, uExp, uSel, uXray;
 uniform float uFill;
@@ -153,6 +161,69 @@ vec3 envBRDF(vec3 F0, float r, float nv) {               // aproximación de Kar
     float a = min(c.x * c.x, exp2(-9.28 * nv)) * c.x + c.y;
     vec2 ab = vec2(-1.04, 1.04) * a + c.zw;
     return F0 * ab.x + ab.y;
+}
+// Lo que se refleja, además del entorno: el suelo y las luces de área, que en un metal se ven como paneles blancos.
+float clearly(float r) { return 1.0 - smoothstep(0.2, 0.5, r); }          // en lo mate basta el brillo de siempre
+vec3 panel(int i, vec3 P, vec3 d, float r) {
+    float c = -dot(d, uLDir[i]), t = dot(P - uLPos[i].xyz, uLDir[i]) / max(c, 1e-4);
+    if (c < 1e-3 || t <= 0.0) return vec3(0.0);
+    vec3 q = P + d * t - uLPos[i].xyz;
+    vec2 at = abs(vec2(dot(q, uLRX[i]), dot(q, uLRY[i]))), s = 0.04 + 2.0 * r * r * t * vec2(length(uLRX[i]), length(uLRY[i]));
+    vec2 k = clamp((1.0 + s - at) / (2.0 * s), 0.0, 1.0) / max(s, vec2(1.0));
+    return uLCol[i] / (3.14159265 * uLPar[i].w * uLPar[i].w * 1e-6) * k.x * k.y;
+}
+vec3 panels(vec3 P, vec3 d, float r) {
+    vec3 s = vec3(0.0);
+    for (int i = 0; i < uCount; i++) if (int(uLPos[i].w + 0.5) == 3) s += panel(i, P, d, r);
+    return min(s, vec3(6.0 / uExp));                       // más blanco que el blanco solo haría dientes en los bordes
+}
+vec3 around(vec3 P, vec3 d, float r) {
+    vec3 c = envR(d, r);
+    if (uFloor.w < 0.5) return c;
+    vec2 q = (P + d * max(P.y - uPool.y, 0.0) / max(-d.y, 0.03) - uPool.xyz).xz / uPool.w;
+    return mix(c, uFloor.rgb / (1.0 + dot(q, q)), smoothstep(0.05 + 0.5 * r, -0.12 - 0.5 * r, d.y));
+}
+// Piedra tallada: el rayo entra, rebota por dentro entre sus caras y sale; cada color se dobla un poco distinto.
+vec3 outside(vec3 P, vec3 d) {
+    vec3 s = around(P, d, 0.0) + panels(P, d, 0.0);
+    for (int i = 0; i < uCount; i++) {                                    // focos y bombillas: los destellos
+        int type = int(uLPos[i].w + 0.5);
+        if (type != 1 && type != 2) continue;
+        vec3 q = uLPos[i].xyz - P;
+        float mm = length(q), a = max(uLPar[i].w / mm, 0.06), c = dot(q / mm, d);
+        if (type == 2 && dot(-q / mm, uLDir[i]) < uLPar[i].z) continue;
+        s += uLCol[i] / (3.14159265 * a * a * mm * mm * 1e-6) * smoothstep(1.0 - a * a * 0.6, 1.0 - a * a * 0.4, c);
+    }
+    return min(s, vec3(12.0 / uExp));
+}
+vec3 gem(vec3 P, vec3 V, vec3 N, vec3 color) {
+    vec3 got = vec3(0.0), tint = max(color, vec3(0.002));
+    for (int ch = 0; ch < 3; ch++) {
+        float ior = uIor + float(ch - 1) * 0.022 * (uIor - 1.0), thr = 1.0, path = 0.0, sum = 0.0;
+        vec3 d = refract(-V, N, 1.0 / ior), p = P;
+        for (int b = 0; b < 8; b++) {
+            float best = 1e9; vec3 n = N;
+            for (int k = 0; k < uGemN; k++) {
+                float dn = dot(uGem[k].xyz, d);
+                if (dn < 1e-4) continue;
+                float t = max((uGem[k].w - dot(uGem[k].xyz, p)) / dn, 0.0);
+                if (t < best) { best = t; n = uGem[k].xyz; }
+            }
+            if (best > 1e8) break;
+            p += d * best; path += best;
+            float ci = dot(n, d), s2 = ior * ior * (1.0 - ci * ci), F = 1.0;
+            if (s2 < 1.0) {
+                float ct = sqrt(1.0 - s2), rs = (ior * ci - ct) / (ior * ci + ct), rp = (ior * ct - ci) / (ior * ct + ci);
+                F = 0.5 * (rs * rs + rp * rp);
+                sum += thr * (1.0 - F) * pow(tint[ch], path / uGemD) * outside(p, refract(d, -n, ior))[ch];
+            }
+            thr *= F;
+            if (thr < 0.01) break;
+            d = reflect(d, n);
+        }
+        got[ch] = sum;
+    }
+    return got;
 }
 vec2 onTex(vec2 p) { return vec2(dot(uTexM.xy, p), dot(uTexM.zw, p)); }
 void main() {
@@ -238,8 +309,8 @@ void main() {
         float norm = (a0 / a) * (a0 / a);                                    // más ancho, igual de energía
         vec3 F = F0 + (1.0 - F0) * pow(1.0 - vh, 5.0);
         dsum += E * (1.0 - F) / 3.14159265;
-        ssum += E * F * min(ggx(nh, a) * norm * vis(nl, nv, a0), 200.0);
-        if (coat > 0.0) csum += E * (0.04 + 0.96 * pow(1.0 - vh, 5.0)) * min(ggx(nh, ac) * vis(nl, nv, ac), 200.0);
+        ssum += E * F * min(ggx(nh, a) * norm * vis(nl, nv, a0), 200.0) * (type == 3 ? 1.0 - clearly(rough) : 1.0);
+        if (coat > 0.0) csum += E * (type == 3 ? 1.0 - clearly(uCoatRough) : 1.0) * (0.04 + 0.96 * pow(1.0 - vh, 5.0)) * min(ggx(nh, ac) * vis(nl, nv, ac), 200.0);
     }
     float sky = 1.0;                                                         // en la media de las muestras, lo que tapa la escena
     if (uSky.w > -0.5) {
@@ -248,15 +319,24 @@ void main() {
         if (nl > 0.0) sky = 4.0 * nl * (uSky.y < 0.0 && uGround >= 0.0 ? uGround : shadowF(uLVP[int(uSky.w)] * vec4(vPos, 1.0), int(uSky.w), max(dot(Ng, uSky.xyz), 0.0)));
     }
     vec3 R = reflect(-V, N);
-    vec3 col = diff * (dsum + envD(N) * occ * sky) + ssum + envBRDF(F0, rough, nv) * envR(R, rough) * occ * mix(1.0, sky, rough) + emis;
+    vec3 seen = around(vPos, R, rough) * mix(1.0, sky, rough);
+    if (clearly(rough) > 0.0) seen += panels(vPos, R, rough) * clearly(rough) * smoothstep(0.0, 0.12, nv);
+    vec3 shine = ssum + envBRDF(F0, rough, nv) * seen * occ, col = diff * (dsum + envD(N) * occ * sky) + shine + emis;
     if (coat > 0.0) {
         float Fc = (0.04 + 0.96 * pow(1.0 - nv, 5.0)) * coat;
-        col = col * (1.0 - Fc) + envR(R, uCoatRough) * Fc + csum * coat;
+        col = col * (1.0 - Fc) + (around(vPos, R, uCoatRough) + panels(vPos, R, uCoatRough) * clearly(uCoatRough)) * Fc + csum * coat;
     }
     float alpha = base.a;
     if (trans > 0.0) {                                                       // cristal: se ve lo de detrás y el reflejo
         float F = f0 + (1.0 - f0) * pow(1.0 - nv, 5.0);
-        alpha *= mix(1.0, clamp(0.10 + F * 1.2, 0.0, 1.0), trans);
+        if (uGemN > 0) col += gem(vPos, V, N, base.rgb) * (1.0 - F) * trans;     // ya lleva lo de detrás
+        else {                                                               // el brillo tapa lo que haga falta para verse entero
+            vec3 b = min(shine * uExp, vec3(1.0));
+            float tint = 0.6 * (1.0 - min(base.r, min(base.g, base.b)));
+            float A = clamp(max(max(0.10 + F * 1.2, tint), max(b.r, max(b.g, b.b))), 0.0, 1.0);
+            col = mix(col, shine / A + (base.rgb * envD(V) * tint + emis) / A, trans);
+            alpha *= mix(1.0, A, trans);
+        }
     }
     col = shown(col * uExp);
     if (uSel > 0.0) col = mix(col, uSelC, uSel * (0.18 + 0.5 * pow(1.0 - nv, 2.0)));
@@ -322,6 +402,28 @@ def jitter(li: dict, u: float, v: float) -> dict:
     return {**li, "pos": np.asarray(li["pos"], float) + off * li["radius"]}
 
 
+def gem_planes(p: dict) -> np.ndarray | None:
+    """Las caras de una piedra tallada, [[normal, punto]…]: un sólido cerrado, convexo y de facetas planas (de 10 a 64)."""
+    pos, tri = np.asarray(p["pos"], float), np.asarray(p["tri"])
+    if not 10 <= len(tri) <= 4000:
+        return None
+    size = float(np.linalg.norm(np.ptp(pos, axis=0)))
+    tri = tri[np.unique(np.round(pos[tri].mean(axis=1) / max(size, 1e-9), 5), axis=0, return_index=True)[1]]        # sin caras repetidas
+    a, b, c = (pos[tri[:, k]] for k in range(3))
+    n = np.cross(b - a, c - a)
+    area = np.linalg.norm(n, axis=1)
+    keep = area > 1e-9 * size * size
+    if size <= 0 or not keep.any() or np.linalg.norm(n.sum(axis=0)) > 1e-3 * area.sum():        # abierta por algún lado
+        return None
+    n, a, face = n[keep] / area[keep, None], a[keep], tri[keep]
+    if ((n[:, None] * np.asarray(p["nrm"], float)[face]).sum(axis=2) < 0.995).any():            # suavizada: no son facetas
+        return None
+    _u, first = np.unique(np.round(np.column_stack([n, (n * a).sum(axis=1) / size]), 3), axis=0, return_index=True)
+    if not 10 <= len(first) <= MAX_FACETS or ((pos @ n[first].T) - (n[first] * a[first]).sum(axis=1) > 1e-3 * size).any():
+        return None
+    return np.column_stack([n[first], a[first]])
+
+
 def grid_step(mm_per_px: float, px: float = 14.0) -> float:
     """Paso de la cuadrícula (1, 10, 100… mm) para que las líneas queden a `px` píxeles o más."""
     return 10.0 ** math.ceil(math.log10(max(mm_per_px * px, 1e-6)))
@@ -385,7 +487,7 @@ class SceneRenderer:
                 tan = UV.tangents(p)
                 it = RG.upload(self.prog, p["pos"], p["nrm"], p["uv"], p["tri"], tan)
                 lo, hi = p["pos"].min(axis=0), p["pos"].max(axis=0)
-                it.update(prim=p, center=(lo + hi) / 2, edge=None, wire=None,
+                it.update(prim=p, gem=gem_planes(p), center=(lo + hi) / 2, edge=None, wire=None,
                           corners=np.array([[x, y, z] for x in (lo[0], hi[0]) for y in (lo[1], hi[1]) for z in (lo[2], hi[2])]))
                 self.prims[k] = it
         tex = (sc or {"textures": {}})["textures"]
@@ -650,6 +752,7 @@ class SceneRenderer:
             at[i] = k
             p.setUniformValue(f"uLVP[{k}]", RG.qmat(lvp))
             p.setUniformValue1f(f"uSBias[{k}]", bias)
+        p.setUniformValue("uFloor", self._floor(lights, e, photo))
         gobos = list(SL.GOBOS)
         for i, li in enumerate(lights):
             d = np.asarray(li["dir"], float)
@@ -663,6 +766,10 @@ class SceneRenderer:
             p.setUniformValue(f"uLPos[{i}]", QVector4D(*map(float, li["pos"]), float(kind)))
             p.setUniformValue(f"uLDir[{i}]", QVector3D(*map(float, d)))
             p.setUniformValue(f"uLCol[{i}]", _lin3(li["color"], SC.power(li)))
+            if li["type"] == "area":
+                x, y = look_at(-d, np.zeros(3), (0, 1, 0) if abs(d[1]) < 0.95 else (0, 0, 1))[:2, :3]
+                p.setUniformValue(f"uLRX[{i}]", QVector3D(*map(float, x * 2 / li["size"][0])))
+                p.setUniformValue(f"uLRY[{i}]", QVector3D(*map(float, y * 2 / li["size"][1])))
             p.setUniformValue(f"uLPar[{i}]", QVector4D(float(li["range"]), math.cos(math.radians(li["inner"])),
                                                        math.cos(math.radians(li["outer"])), rad))
         for k, unit in (("uTBase", 0), ("uTOrm", 1), ("uTNormal", 2), ("uTOcc", 3), ("uTEmis", 4), ("uShadow", SHADOW_UNIT)):
@@ -684,6 +791,7 @@ class SceneRenderer:
                 self._material(mat, mode)
                 p.setUniformValue1f("uSel", 1.0 if nid in self.selected else 0.0)
                 self._matrices(m)
+                self._facets(it, m, mat)
                 it["vao"].bind()
                 f.glFrontFace(GL_CCW if np.linalg.det(m[:3, :3]) >= 0 else GL_CW)
                 if glass:                             # primero su cara de atrás y luego la de delante
@@ -719,6 +827,39 @@ class SceneRenderer:
     def _ink(o: dict, bg: str, mode: str) -> tuple[float, float, float]:
         """Color de las aristas; sobre un fondo oscuro y sin material debajo, tinta clara."""
         return (0.86, 0.87, 0.9) if mode in ("wire", "hidden") and QColor(bg).lightnessF() < 0.45 else _srgb3(o["edge_color"])
+
+    def _floor(self, lights: list, e: dict, photo) -> QVector4D:
+        """Lo que devuelve el suelo del fondo infinito, para los reflejos: su color por la luz que le llega."""
+        nd = next((n for n in SC.visible_nodes(self.sc, self.hidden) if n.get("role") == "backdrop"), None) if self.sc else None
+        me = self.sc["meshes"].get(nd["mesh"]) if nd else None
+        if me is None:
+            return QVector4D()
+        mat = self.sc["materials"].get(me["prims"][0]["mat"]) or SC.MATERIAL
+        lo, hi = SC.bbox(self.sc) or (np.zeros(3), np.ones(3))
+        c, lux = (lo + hi) / 2, np.zeros(3)
+        for li in lights:
+            d = np.asarray(li["dir"], float) if li["type"] == "sun" else c - li["pos"]
+            m2 = 1.0 if li["type"] == "sun" else float(d @ d) * 1e-6 + (li["size"][0] * li["size"][1] / math.pi * 1e-6 if li["type"] == "area" else 0)
+            k = _lin3(li["color"], SC.power(li) / max(m2, 1e-9) * max(0.0, -d[1] / max(np.linalg.norm(d), 1e-9)) / math.pi)
+            lux += np.array([k.x(), k.y(), k.z()]) * (0.3 if li["gobo"] else 1.0)          # por la ventana o las hojas entra una parte
+        if not photo:
+            lux += np.asarray(e["top"]) * e["amb"] * self.sc["env"].get("strength", 1.0)
+        self.prog.setUniformValue("uPool", QVector4D(float(c[0]), float(lo[1]), float(c[2]), 1.6 * max(float(np.linalg.norm(hi - lo)) / 2, 1e-3)))
+        a = _lin3(mat["color"])
+        return QVector4D(*(float(v) for v in np.array([a.x(), a.y(), a.z()]) * lux), 1.0)
+
+    def _facets(self, it: dict, m: np.ndarray, mat: dict) -> None:
+        g = it["gem"] if mat["transmission"] > 0 else None
+        self.prog.setUniformValue1i("uGemN", 0 if g is None else len(g))
+        if g is None:
+            return
+        n = g[:, :3] @ np.linalg.inv(m[:3, :3])
+        n /= np.linalg.norm(n, axis=1, keepdims=True)
+        w = (n * (g[:, 3:] @ m[:3, :3].T + m[:3, 3])).sum(axis=1)
+        for k, v in enumerate(np.column_stack([n, w]).tolist()):
+            self.prog.setUniformValue(f"uGem[{k}]", QVector4D(*v))
+        c = it["corners"] @ m[:3, :3].T
+        self.prog.setUniformValue1f("uGemD", float(np.ptp(c, axis=0).max()))
 
     def _matrices(self, m: np.ndarray) -> None:
         nm = np.eye(4)

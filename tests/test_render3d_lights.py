@@ -159,5 +159,73 @@ class Pintado(unittest.TestCase):
         self.shot(self.scene(ls[0]))                                       # y de vuelta a una sola
 
 
+def cut_stone(k: int = 8, r: float = 50.0, repeat: bool = False) -> dict:
+    """Una piedra tallada sencilla: tabla, corona y culata, en facetas planas."""
+    a = np.arange(k) * 2 * np.pi / k
+    ring = lambda q, y: np.column_stack([q * np.cos(a), np.full(k, y), q * np.sin(a)])  # noqa: E731
+    top, mid, low = ring(r * .55, r * .35), ring(r, 0.0), np.array([0, -r * .8, 0])
+    t = []
+    for i in range(k):
+        j = (i + 1) % k
+        t += [(np.array([0, r * .35, 0]), top[j], top[i]), (top[i], top[j], mid[j]), (top[i], mid[j], mid[i]), (mid[i], mid[j], low)]
+    p = np.array(t + (t[:3] if repeat else []))
+    n = np.cross(p[:, 1] - p[:, 0], p[:, 2] - p[:, 0])
+    out = (n * p.mean(axis=1)).sum(axis=1) < 0
+    p[out] = p[out][:, ::-1]
+    n[out] *= -1
+    n /= np.linalg.norm(n, axis=1, keepdims=True)
+    return SC.prim(p.reshape(-1, 3), np.arange(len(p) * 3).reshape(-1, 3), np.repeat(n, 3, axis=0))
+
+
+class Reflejos(unittest.TestCase):
+    def test_only_a_cut_stone_has_facets(self):
+        g = pbr.gem_planes(cut_stone())
+        self.assertEqual(len(g), 17)                                         # tabla + 8 de corona + 8 de culata
+        self.assertEqual(len(pbr.gem_planes(cut_stone(repeat=True))), 17)    # con caras repetidas, la misma
+        p = cut_stone()
+        self.assertIsNone(pbr.gem_planes({**p, "tri": p["tri"][:-3]}))       # abierta
+        self.assertIsNone(pbr.gem_planes({**p, "nrm": p["pos"] / np.linalg.norm(p["pos"], axis=1, keepdims=True)}))   # suavizada
+        self.assertIsNone(pbr.gem_planes(next(iter(one()["meshes"].values()))["prims"][0]))   # un cubo
+
+    @unittest.skipUnless(OFF.ok, "sin OpenGL")
+    def test_a_mirror_shows_the_panel(self):
+        """Una luz de área se ve en un metal como un panel de bordes limpios; en uno mate, no."""
+        def look(rough, kind):
+            sc = SC.new_scene()
+            m = SC.add_material(sc, SC.material(color="#FFFFFF", metallic=1.0, roughness=rough))
+            p = np.array([[-100, -100, 0], [100, -100, 0], [100, 100, 0], [-100, 100, 0]], float)
+            SC.add_object(sc, SC.prim(p, [[0, 1, 2], [0, 2, 3]], np.tile([0, 0, 1.0], (4, 1)), None, m), "Espejo")
+            sc["env"]["strength"] = 0.0
+            li = SC.light(kind, size=[80, 80], radius=1.0)
+            LT.place(li, [0, 0, 0], 0, 0, 400)
+            LT.set_lux(li, [0, 0, 0], 2.0)
+            sc["lights"].append(li)
+            v = ViewCamera("front")
+            v.fit((np.array([-100, -100, 0.]), np.array([100, 100, 0.])))
+            return OFF.render(sc, v, QSize(200, 200), opts={"grid": False, "edges": False, "bg": "#000000"})
+        im = look(0.05, "area")
+        self.assertGreater(im.pixelColor(100, 100).lightness(), 240)
+        self.assertLess(im.pixelColor(100, 20).lightness(), 60)
+        side = [im.pixelColor(x, 100).lightness() for x in range(0, 200)]
+        self.assertGreater(sum(v > 200 for v in side), 15)                    # un panel, no un punto
+
+    @unittest.skipUnless(OFF.ok, "sin OpenGL")
+    def test_facets_sparkle(self):
+        """La piedra tallada refracta: sus facetas quedan muy distintas entre sí y con destellos de color."""
+        sc = SC.new_scene()
+        m = SC.add_material(sc, SC.material("glass", ior=2.42))
+        SC.add_object(sc, {**cut_stone(), "mat": m}, "Piedra")
+        sc["env"]["kind"], sc["env"]["strength"] = "studio", 0.6
+        r = next(x for x in LT.recipes() if x["id"] == "jewelry")
+        c, rad, _y = LT.subject(sc)
+        sc["lights"] = [LT.make(s, c, rad) for s in r["lights"]]
+        v = ViewCamera("front")
+        v.fit((np.array([-50, -40, -50.]), np.array([50, 18, 50.])))
+        im = OFF.render(sc, v, QSize(200, 200), opts={"grid": False, "edges": False, "bg": "#808080"})
+        c = [im.pixelColor(x, y) for x in range(70, 131, 3) for y in range(80, 121, 3)]
+        self.assertGreater(np.std([q.lightness() for q in c]), 25)
+        self.assertGreater(max(abs(q.red() - q.blue()) for q in c), 12)
+
+
 if __name__ == "__main__":
     unittest.main()

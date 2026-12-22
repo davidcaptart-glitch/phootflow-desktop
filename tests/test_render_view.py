@@ -96,7 +96,7 @@ class Escena(Base):
         self.assertTrue(v.ui.empty.isHidden())
         self.assertEqual(v.doc["name"], "pieza")
         self.assertEqual(len(v.hist.undo_stack), 1)
-        self.assertEqual([len(v.doc["lights"]), len(v.doc["shots"])], [3, 1])
+        self.assertEqual([len(v.doc["lights"]), len(v.doc["shots"])], [5, 1])
         self.assertTrue(v.through and v.ui.go.isEnabled())
         v.undo()
         self.assertTrue(v.empty)

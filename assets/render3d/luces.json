@@ -21,11 +21,13 @@
   "lights": [
    {"name": "Foco", "type": "spot", "yaw": 25, "pitch": 55, "dist": 4.5, "outer": 20, "inner": 12, "radius": 0.08, "lux": 14.0, "kelvin": 4800},
    {"name": "Contorno", "type": "area", "yaw": -150, "pitch": 40, "dist": 3.0, "size": [0.5, 1.6], "lux": 4.0, "kelvin": 7000, "shadow": false}]},
- {"id": "jewelry", "name": "Joyería", "help": "Dos ventanas de luz alargadas y destellos pequeños.", "env": "showroom", "strength": 0.6, "backdrop": "#E9E6E1",
+ {"id": "jewelry", "name": "Joyería", "help": "Paneles blancos que se reflejan en el metal, entorno oscuro y destellos pequeños en las piedras.", "env": "studio", "strength": 0.6, "backdrop": "#E9E6E1",
   "lights": [
-   {"name": "Izquierda", "type": "area", "yaw": -70, "pitch": 35, "dist": 2.6, "size": [0.8, 2.4], "lux": 5.0, "kelvin": 5600},
-   {"name": "Derecha", "type": "area", "yaw": 75, "pitch": 30, "dist": 2.6, "size": [0.6, 2.4], "lux": 3.0, "kelvin": 5600, "shadow": false},
-   {"name": "Destello", "type": "spot", "yaw": 20, "pitch": 60, "dist": 4.0, "outer": 18, "inner": 10, "radius": 0.02, "lux": 4.0, "kelvin": 6000}]},
+   {"name": "Izquierda", "type": "area", "yaw": -65, "pitch": 30, "dist": 2.4, "size": [1.2, 2.6], "lux": 5.0, "kelvin": 5600},
+   {"name": "Derecha", "type": "area", "yaw": 70, "pitch": 25, "dist": 2.4, "size": [0.7, 2.6], "lux": 2.6, "kelvin": 5600, "shadow": false},
+   {"name": "Techo", "type": "area", "yaw": 0, "pitch": 72, "dist": 2.6, "size": [2.2, 1.0], "lux": 2.4, "kelvin": 5600, "shadow": false},
+   {"name": "Destello", "type": "spot", "yaw": 20, "pitch": 60, "dist": 4.0, "outer": 18, "inner": 10, "radius": 0.02, "lux": 3.0, "kelvin": 6000},
+   {"name": "Destello bajo", "type": "spot", "yaw": -25, "pitch": 35, "dist": 4.0, "outer": 18, "inner": 10, "radius": 0.02, "lux": 1.0, "kelvin": 6500, "shadow": false}]},
  {"id": "backlight", "name": "Contraluz", "help": "La luz viene de detrás: solo dibuja el borde.", "env": "studio", "strength": 0.16, "backdrop": "#1C1D21",
   "lights": [
    {"name": "Borde izquierdo", "type": "area", "yaw": -140, "pitch": 25, "dist": 2.8, "size": [0.5, 2.4], "lux": 12.0, "kelvin": 5600},
