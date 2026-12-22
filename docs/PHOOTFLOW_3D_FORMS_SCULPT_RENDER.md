@@ -758,7 +758,23 @@ Pedido por David el 22/12/2026 (D-205): traer modelos STEP, IGES o de malla y di
 
 **Comprobado el 22/12/2026 por la coordinadora con OCP 8.0.1.1, en una pieza simple:** un STEP se lee como sólido con su
 volumen exacto (11803,65) y admite una operación encima; un IGES se lee y se cose hasta una cáscara sin bordes libres.
-**Sin probar:** cerrar ese IGES en sólido, leer nombres, colores y ensamblajes, y cualquier archivo real.
+
+**Comprobado con dos IGES reales de SolidWorks 2016** (22/12/2026, medido por la coordinadora y repetido aquí con el mismo
+resultado) [C]:
+
+| Archivo | Qué llega | Qué sale | Tiempo |
+|---|---|---|---|
+| Poste | 50 caras sueltas | **Un sólido válido**, cerrado, 75 × 45 × 200 mm y 409.661 mm³ | 0,7 s |
+| Conjunto con tablero | 320 caras sueltas | 11 sólidos cerrados. El tablero y su asa salen **unidos en uno**, y ese sólido no es válido ni después de repararlo | 6,6–11,3 s |
+
+- **IGES no dice de qué pieza es cada cara.** Al coser, dos piezas que se tocan se vuelven una. Para un conjunto hay que pedir
+  STEP; si solo hay IGES, mejor uno por pieza. FORMS lo avisa cuando salen varios sólidos.
+- **La tolerancia manda:** cosiendo a 0,001 mm quedaban 84 bordes abiertos en el conjunto; a 0,01 mm, ninguno. Se prueba de
+  menos a más, con un tope, y se enseña la usada.
+- **Cerrado no es lo mismo que válido.** Se miran las dos cosas. Un sólido no válido entra como referencia, no como pieza.
+- Las caras llegan como revolución o B-spline, aunque sean planos y cilindros: hay que reconvertirlas (§6.17).
+
+**Sin probar:** nombres y colores, cambiar una medida, ensamblajes en STEP y cualquier STEP real.
 
 **En FORMS**
 
@@ -930,14 +946,27 @@ Un STEP trae la forma, no cómo se hizo. **Reconocer es proponer una receta que 
 | Chaflán | Cara estrecha entre dos caras; ángulo y ancho constantes | Media: puede ser una cara de diseño | No |
 | Extrusión | Dos caras planas paralelas y paredes en esa dirección → boceto y altura | Alta en placas y perfiles | Sí |
 | Revolución | Todas las caras con el mismo eje | Alta | No |
+| Ranura | Dos medios cilindros iguales y paralelos, unidos por dos planos | Alta | No |
 | Vaciado | Caras interiores a distancia constante de las de fuera | Baja | No |
 | Patrón lineal o circular | Operaciones iguales a pasos o ángulos iguales | Alta, una vez reconocidas | No |
 
 OCCT da el tipo exacto de cada cara, sus vecinas y si el borde es entrante o saliente, y sabe **quitar** un agujero o un redondeo
 y cerrar el hueco (`BRepAlgoAPI_Defeaturing`, presente en nuestro OCP [C]). No trae un reconocedor hecho para esto [I].
-Las curvas que llegan como B-spline aunque sean círculos se convierten antes, con el error a la vista.
+Las curvas y caras que llegan como B-spline o revolución aunque sean círculos, planos o cilindros se convierten antes
+(`GeomConvert_SurfToAnaSurf`), con el error a la vista.
 
-**Cinco de esas ocho operaciones aún no existen en FORMS.** Reconocer un chaflán no sirve si no hay chaflán que editar: primero
+**Primer dato con archivos reales** (los dos IGES de §6.13; solo contar formas, sin rehacer nada) [C]:
+
+| Pieza | Encontrado | Qué enseña |
+|---|---|---|
+| Poste | **Sus 11 agujeros:** 7 de Ø 5,11 y 4 de Ø 6; 4 redondeos de R 2; 7 fondos de broca. Las 50 caras, identificadas | Lo sencillo sale bien, también desde IGES |
+| Tablero | 14 agujeros completos y 22 medias cañas de Ø 6,5, que son 11 **ranuras** | Falta «ranura» en la tabla: dos medios cilindros y dos planos. Es frecuente y no existe en `.pfform` |
+| Tornillos | 6 caras de cada uno sin identificar | Lo que no se reconoce queda como cuerpo |
+
+Contar agujeros no es reconocer operaciones: **falta quitarlos, rehacerlos y comparar**, que es la prueba que cuenta. Un agujero
+suele llegar partido en dos medios cilindros; se juntan por eje y diámetro antes de contar.
+
+**Seis de esas nueve operaciones aún no existen en FORMS.** Reconocer un chaflán no sirve si no hay chaflán que editar: primero
 la operación, después su reconocedor.
 
 **Cómo encaja en el árbol**
@@ -950,7 +979,8 @@ la operación, después su reconocedor.
 5. Se enseña antes de aceptar: «Reconocidos 12 agujeros y 4 redondeos. El cuerpo queda importado». Lo no reconocido, marcado.
 
 **El mismo sólido** quiere decir, a la vez: válido, mismo volumen y área (± 1e-6 relativo), volumen de las dos diferencias
-≤ 1e-6 del total y ninguna cara a más de 0,001 mm. El número de caras se informa, pero no manda: una cara partida en dos es la
+≤ 1e-6 del total y ninguna cara a más de 0,001 mm. Con un IGES se compara contra el sólido **ya cosido y convertido**, no contra las
+caras sueltas, y se dice la tolerancia usada: coser a 0,01 mm ya mueve más que ese límite. El número de caras se informa, pero no manda: una cara partida en dos es la
 misma forma.
 
 Las medidas reconocidas entran como números normales. PhootFlow **no** adivina la intención: seis agujeros iguales pueden
@@ -965,7 +995,7 @@ proponerse como patrón, pero «el diámetro es la mitad del grosor» lo decide 
 | Operaciones inventadas | ≤ 2 % |
 | Piezas públicas de cada programa | Se publica el porcentaje de cada uno, **sin prometer antes** |
 | Editar después: cambiar un diámetro y un radio | ≥ 90 % se rehace; el resto lo dice |
-| Tiempo en una pieza de 500 caras | ≤ 10 s, con progreso y Cancelar |
+| Tiempo en una pieza de 500 caras, **sin contar abrirla** | ≤ 10 s, con progreso y Cancelar. Solo abrir y coser 320 caras de IGES ya costó 6,6–11,3 s |
 
 #### Analysis Situs, leído en su repositorio
 
@@ -1010,6 +1040,10 @@ su página permite usar los modelos sin restricciones, agradece que se cite y no
 - **Lo mejor para medir bien** es una pieza hecha a propósito en cada programa y guardada en STEP, con su receta apuntada. Pueden
   hacerla clientes o conocidos de David, con permiso por escrito. **Antes hay que resolver una duda legal** ⚖: el contrato de
   SolidWorks limita usar lo que produce para desarrollar programas de la competencia (§6.18); los demás están sin leer.
+- **Ya hay archivos reales de SolidWorks**, aportados por David: 23 originales y 2 IGES. Vienen de GrabCAD y son de otro autor: solo
+  para probar en local. No van al repositorio, a pruebas publicadas ni al programa. No traen STEP ni imagen del árbol, así que
+  no sirven todavía para saber si lo reconocido coincide con cómo se hizo la pieza. Las condiciones de GrabCAD siguen sin leer ⚖.
+- **Lo más útil ahora:** esas mismas piezas en **STEP**, con una captura de su árbol, cuando la duda legal de §6.18 esté aclarada.
 - Nada de esto va al repositorio público.
 
 #### Al soltar un archivo propio de otro programa
@@ -1032,8 +1066,8 @@ publicarlos [I].
 
 ### 6.18 Conectar FORMS con el programa de CAD instalado (D-242)
 
-Estudio del 22/12/2026 con documentación oficial. **No se ha instalado ni probado nada.** No sabemos si David tiene SolidWorks:
-todo lo que solo se ve con el programa delante va marcado «por probar». Sin ingeniería inversa de formatos ni de lectores.
+Estudio del 22/12/2026 con documentación oficial. **No se ha instalado ni probado nada.** David dice que tiene SolidWorks, pero no en
+este PC; falta saber la versión y el tipo de licencia. Todo lo que solo se ve con el programa delante va marcado «por probar». Sin ingeniería inversa de formatos ni de lectores.
 
 > **Lo primero es legal, no técnico ⚖.** El [contrato de cliente de SolidWorks](https://www.solidworks.com/sw/eula.htm) prohíbe,
 > salvo permiso o acuerdo escrito aparte, usar el programa **o lo que produce** para desarrollar aplicaciones que se repartan a
@@ -1126,8 +1160,8 @@ un archivo **nuevo**: nunca se guarda encima del original.
 | B. Empezar por Inventor | Técnicamente es bueno, pero sus condiciones están sin leer y nadie ha dicho que lo use |
 | C. Dejar la conexión y quedarse con STEP y reconocer operaciones | Sirve para todos los programas a la vez; se pierden cotas y nombres originales |
 
-**Recomendación: A**, dentro de la consulta legal ya prevista (3D-16), y **sin frenar C**, que no depende de nadie. También hace
-falta saber si David o algún cliente tiene licencia de alguno de estos programas.
+**Recomendación: A**, dentro de la consulta legal ya prevista (3D-16), y **sin frenar C**, que no depende de nadie. De David falta saber
+la versión y el tipo de licencia de su SolidWorks: comercial, de estudiante o Maker cambia lo que se puede hacer.
 
 ## 7. VECTOR → SCULPT → RENDER → GRAPHICS
 
