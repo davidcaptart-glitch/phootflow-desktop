@@ -28,6 +28,7 @@ SHORTCUT = "Ctrl+Alt+Z"
 GROUPS = (("session", "Por sesión"), ("hour", "Por hora"), ("all", "Todas"))
 CARD_W, THUMB_H = 86, 56
 STRIP_H = 236
+POLL_MS = 2000       # repaso de lo abierto mientras se ve la barra
 MARK_COLOR = {"milestone": T.WARN, "branch": T.VIOLET_LIGHT, "checkin": T.OK, "approved": T.OK, "shared": T.OK}
 MARK_NAME = {"checkin": "Entregado", "approved": "Aprobado", "shared": "Compartido"}
 MARK_ICON = {"milestone": "star", "branch": "branch", "checkin": "send", "approved": "done", "shared": "send"}
@@ -691,6 +692,7 @@ class Host(QObject):
         self.shell, self.cfg = shell, cfg_dir
         shell.installEventFilter(self)
         self.bar = HistoryBar()
+        self.column = column
         column.addWidget(self.bar)
         self.strip = HistoryStrip(cfg_dir, shell)
         self.strip.hide()
@@ -701,6 +703,10 @@ class Host(QObject):
         self._timer.setSingleShot(True)
         self._timer.setInterval(350)
         self._timer.timeout.connect(self.refresh)
+        # lo abierto cambia sin acciones (otra foto, otro documento): un repaso ligero mientras la barra se ve
+        self._poll = QTimer(self.bar)
+        self._poll.setInterval(POLL_MS)
+        self._poll.timeout.connect(self.refresh)
         self.bar.hide()
         try:
             from actions import bind as AB
@@ -717,15 +723,28 @@ class Host(QObject):
         if phase == "after":
             self._timer.start()
 
+    def to_bottom(self) -> None:
+        """La barra, la última de la columna: lo que se añade a la columna después (la zona de trabajo, avisos) va
+        encima de ella, como en la maqueta C."""
+        col = self.column
+        i = col.indexOf(self.bar)
+        if 0 <= i != col.count() - 1:
+            col.removeWidget(self.bar)
+            col.addWidget(self.bar)
+
     def on_switch(self, env: str) -> None:
         self.env = env if env in TRACKED else ""
+        self.to_bottom()
         self.bar.setVisible(bool(self.env))
-        if not self.env:
+        if self.env:
+            self._poll.start()
+        else:
+            self._poll.stop()
             self.show_strip(False)
         self.refresh()
 
     def refresh(self) -> None:
-        if not self.env:
+        if not self.env or self.bar.isHidden():
             return
         try:
             from history import live as HL
