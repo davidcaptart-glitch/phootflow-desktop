@@ -4,8 +4,9 @@ Decisión de David (22/12/2026, D-210): **todo va dentro de PhootFlow y solo la 
 programado. Se empieza cuando los siete módulos estén cerrados y sin frenar el 3D.
 
 **Es un espacio de trabajo de pago sobre Events** (David, 22/12/2026, D-211), como los demás espacios: se contrata aparte, exige
-Events y su derecho propio. Id provisional `live` (`WS-LIVE`, `workspace.live.access`); nombre, precio y si entra en COMPLETE, por
-decidir. Events sin este espacio sigue igual que hoy. El derecho se comprueba solo en la puerta (`workspaces/gate`); los motores
+Events y su derecho propio. Id provisional `live` (`WS-LIVE`, `workspace.live.access`); se vende
+**aparte, con Events, y va incluido en COMPLETE** (D-212). Nombre provisional LIVE STUDIO; nombre definitivo y precio, por decidir.
+El alta en el catálogo de licencias se hace cuando se programe, con el visto bueno de David. Events sin este espacio sigue igual que hoy. El derecho se comprueba solo en la puerta (`workspaces/gate`); los motores
 comunes no se condicionan. Si la contratación acaba, las fotos, la sesión y lo ya publicado no se borran ni se bloquean: se
 pueden abrir en Events y retirar. Los invitados nunca pagan ni necesitan licencia.
 
