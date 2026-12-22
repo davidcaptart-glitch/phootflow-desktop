@@ -438,6 +438,12 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   radial (el giro se aproxima), sujeto/cielo → IA, varias zonas = `parts`; pinceladas y rangos se cuentan como
   ignorados. `LRM.strip` quita las correcciones locales antes de leer lo global y `SE.merge_preset` **añade** las
   máscaras del preset a las de la foto. `propagate`: el grupo de color lleva `wb_k`/`wb_tint`.
+  Calibración de cámara (S5, `tests/test_studio_calibration.py`): sección «Calibración de cámara» en Color
+  (`CAL_KEYS`: matiz de las sombras y tono/saturación de los primarios rojo, verde y azul). `calibration_matrix` gira
+  cada primario alrededor del eje gris (±100 = ±`CAL_HUE_DEG`, + = hacia el siguiente R→G→B) y lo aleja o acerca al
+  gris de su luminancia; columnas escaladas para que el blanco siga blanco. `calibration_stage` en `tone_stage`, tras
+  el balance de blancos; el matiz de las sombras (+ = magenta) solo por debajo del gris medio. Lightroom: `ShadowTint`,
+  `RedHue`… `BlueSaturation`; `propagate`: grupo de color.
   Máscaras (`masks.py`): zonas en `m["parts"]` de cualquier tipo que suman, restan o intersecan (`build` combina,
   `build_one` una zona), `invert` por zona e `invert_all` para la máscara; color dentro de la máscara (HSL por
   colores, gradación por tonos, presencia y curva tonal); guías sobre el lienzo (`_paint_gizmo`: líneas de la lineal,

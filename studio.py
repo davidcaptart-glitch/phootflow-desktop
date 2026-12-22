@@ -968,7 +968,7 @@ class StudioView(QWidget):
 
         panels = dict(SE.PANELS)
         layout = [("sun", "Luz", ["Básico", "Presencia", "Curva tonal"]),
-                  ("palette", "Color", ["_color", "_splash", "_hsl", "Gradación de color"]),
+                  ("palette", "Color", ["_color", "_splash", "_hsl", "Gradación de color", "Calibración de cámara"]),
                   ("detail", "Detalle", ["_ai", "Detalle", "Efectos", "_film", "_blur"]),
                   ("mask", "Máscaras", ["_masks"]),
                   ("crop", "Recorte y geometría", ["_crop", "Corrección de lente", "Geometría"])]

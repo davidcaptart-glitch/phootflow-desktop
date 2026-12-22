@@ -50,6 +50,15 @@ PANELS: list[tuple[str, list[tuple[str, str, float, float, float, float]]]] = [
         ("grade_hi_hue", "Luces · tono", 0, 360, 1, 0), ("grade_hi_sat", "Luces · saturación", 0, 100, 1, 0),
         ("grade_blend", "Fusión", 0, 100, 1, 50), ("grade_balance", "Equilibrio", -100, 100, 1, 0),
     ]),
+    ("Calibración de cámara", [  # S5, como la de Lightroom: primarios de la cámara y matiz de las sombras
+        ("cal_shadow_tint", "Sombras · matiz", -100, 100, 1, 0),
+        ("cal_red_hue", "Rojo primario · tono", -100, 100, 1, 0),
+        ("cal_red_sat", "Rojo primario · saturación", -100, 100, 1, 0),
+        ("cal_green_hue", "Verde primario · tono", -100, 100, 1, 0),
+        ("cal_green_sat", "Verde primario · saturación", -100, 100, 1, 0),
+        ("cal_blue_hue", "Azul primario · tono", -100, 100, 1, 0),
+        ("cal_blue_sat", "Azul primario · saturación", -100, 100, 1, 0),
+    ]),
     ("Detalle", [
         ("sharpen", "Nitidez", 0, 150, 1, 40), ("sharpen_radius", "Radio", 0.5, 3.0, 0.1, 1.0),
         ("sharpen_detail", "Detalle", 0, 100, 1, 25), ("sharpen_mask", "Máscara", 0, 100, 1, 0),
@@ -166,6 +175,58 @@ def _wb_gains(temp: float, tint: float) -> np.ndarray:
     gr = 2 ** (-0.30 * g)  # +matiz = más magenta (menos verde)
     gains = np.array([r, gr, b], np.float32)
     return gains / (0.2126 * gains[0] + 0.7152 * gains[1] + 0.0722 * gains[2])
+
+
+CAL_KEYS = ("cal_shadow_tint", "cal_red_hue", "cal_red_sat", "cal_green_hue", "cal_green_sat", "cal_blue_hue",
+            "cal_blue_sat")
+CAL_HUE_DEG = 30.0      # ±100 de tono = ±30° alrededor del eje gris
+_LUMA = np.array([0.2126, 0.7152, 0.0722])
+
+
+def calibration_matrix(s: dict) -> np.ndarray | None:
+    """Matriz 3×3 de los primarios (S5): cada primario de la cámara gira alrededor del eje gris (+ = hacia el
+    siguiente: rojo → verde → azul → rojo, como los degradados de Lightroom) y se aleja o acerca al gris de su misma
+    luminancia. Las columnas se escalan para que el blanco siga siendo blanco. None si no cambia nada."""
+    vals = [float(s.get(k) or 0) for k in CAL_KEYS[1:]]
+    if not any(vals):
+        return None
+    axis = np.ones(3) / np.sqrt(3)
+    kx = np.array([[0, -axis[2], axis[1]], [axis[2], 0, -axis[0]], [-axis[1], axis[0], 0]])
+    cols = []
+    for i in range(3):
+        hue, sat = vals[2 * i], vals[2 * i + 1]
+        p = np.eye(3)[i]
+        if hue:
+            th = np.radians(CAL_HUE_DEG * hue / 100.0)
+            rot = np.eye(3) + np.sin(th) * kx + (1 - np.cos(th)) * kx @ kx
+            p = rot @ p
+        if sat:
+            grey = np.full(3, float(_LUMA @ p))
+            p = grey + (p - grey) * (1 + sat / 100.0 * (0.75 if sat > 0 else 1.0))
+        cols.append(p)
+    m = np.stack(cols, axis=1)
+    try:
+        d = np.linalg.solve(m, np.ones(3))
+    except np.linalg.LinAlgError:
+        return None
+    return (m * d[None, :]).astype(np.float32)
+
+
+def calibration_stage(c: np.ndarray, s: dict) -> np.ndarray:
+    """Calibración de cámara sobre el lineal de la escena, tras el balance de blancos: primarios y matiz de las
+    sombras (+ = magenta, solo donde la luminancia es baja, sin tocar los medios ni las luces)."""
+    m = calibration_matrix(s)
+    if m is not None:
+        c = np.maximum(c @ m.T, 0)
+    t = float(s.get("cal_shadow_tint") or 0)
+    if t:
+        Y = np.maximum(c @ _LUMA.astype(np.float32), 0)
+        w = (1 - _smooth(Y, 0.0, 0.18)).astype(np.float32)          # sombras: por debajo del gris medio
+        g = 2.0 ** (-0.35 * t / 100.0 * w)                           # +matiz = menos verde
+        gr = np.stack([np.ones_like(g), g, np.ones_like(g)], -1)
+        k = 1.0 / (0.2126 + 0.7152 * g + 0.0722)                     # misma luminancia
+        c = c * gr * k[..., None]
+    return c
 
 
 def _smooth(x, a, b):
@@ -454,6 +515,8 @@ def tone_stage(lin: np.ndarray, s: dict, ppl: float | None = None, scale: float 
     wb = WB.stage_gains(s)               # temperatura absoluta de un preset de Lightroom (S9)
     if wb is not None:
         c = c * wb[None, None, :]
+    if any(s.get(k) for k in CAL_KEYS):  # calibración de cámara (S5)
+        c = calibration_stage(c, s)
     if s["nr_luma"]:
         c = _nr_scene(c, s, scale)
     Y = np.maximum(E._luma(c), 1e-6)
@@ -1267,6 +1330,9 @@ _LR_SIMPLE = {  # clave de Lightroom -> clave de Studio (misma escala)
     "SharpenDetail": "sharpen_detail", "SharpenEdgeMasking": "sharpen_mask",
     "LuminanceSmoothing": "nr_luma", "ColorNoiseReduction": "nr_color", "PostCropVignetteAmount": "vignette",
     "GrainAmount": "grain", "IncrementalTemperature": "temp", "IncrementalTint": "tint",
+    "ShadowTint": "cal_shadow_tint", "RedHue": "cal_red_hue", "RedSaturation": "cal_red_sat",
+    "GreenHue": "cal_green_hue", "GreenSaturation": "cal_green_sat", "BlueHue": "cal_blue_hue",
+    "BlueSaturation": "cal_blue_sat",
     "ColorGradeShadowHue": "grade_sh_hue", "ColorGradeShadowSat": "grade_sh_sat",
     "ColorGradeMidtoneHue": "grade_mid_hue", "ColorGradeMidtoneSat": "grade_mid_sat",
     "ColorGradeHighlightHue": "grade_hi_hue", "ColorGradeHighlightSat": "grade_hi_sat",
