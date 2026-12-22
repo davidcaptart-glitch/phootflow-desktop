@@ -337,5 +337,41 @@ class EndToEndTest(Base):
         self.assertTrue(self.box.changed_since(it))
 
 
+class FlowNotifyTest(Base):
+    """C3d: el aviso de comentarios de Flow (`flow_notify.check`) deja lo sincronizado en la bandeja."""
+
+    def test_check_feeds_the_inbox(self):
+        import flow_notify as NT
+        import flow_share as FS
+
+        class D:
+            cfg = self.cfg
+            data = {}
+
+            def comments(self, fid):
+                return self.data.get(fid, [])
+
+        def c(cid, text):
+            return {"id": cid, "author": {"displayName": "Ana"}, "content": text, "createdTime": "t", "replies": []}
+
+        doc = {"shares": []}
+        s = FS.new_share(doc, "gallery", "Galería")
+        s["folder_id"] = "F"
+        s["items"] = [{"key": "k1", "name": "a.jpg", "src": self.photos[0], "file_id": "g1"}]
+        dr = D()
+        dr.data["g1"] = [c("c1", "Bonita")]
+        self.box.close()
+        NT.check(dr, doc)                                              # la primera vez: lo de antes, ya leído
+        self.box = IB.Inbox.for_cfg(self.cfg)
+        self.assertEqual([r["state"] for r in self.box.items()], [IB.SEEN])
+        dr.data["g1"].append(c("c2", "Me la quedo"))
+        self.box.close()
+        NT.check(dr, doc)
+        self.box = IB.Inbox.for_cfg(self.cfg)
+        new = self.box.items(states=(IB.NEW,))
+        self.assertEqual([(r["suggestion"], r["path"]) for r in new], [(IB.SELECT, self.photos[0])])
+        self.assertFalse(RT.read(self.photos[0])["client"])            # solo propuesta
+
+
 if __name__ == "__main__":
     unittest.main()

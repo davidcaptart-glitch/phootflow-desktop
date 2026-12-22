@@ -6,6 +6,10 @@ no está ahí es nuevo. `check(drive, doc)` sincroniza las comparticiones public
 que hay sin leer, para que la ventana avise (bandeja de Windows, insignia en la pestaña) o lo haga en segundo plano
 cada cierto tiempo; `mark_seen` lo da por visto (todo, una compartición o un archivo).
 La primera vez que se usa en una compartición que ya tenía comentarios, lo anterior se da por visto (`baseline`).
+
+COLLABORATION C3: `check` deja además lo sincronizado en la bandeja común (`collab.inbox`, por
+`collab.transport.drive_inbox.from_flow`), como propuestas que confirma el dueño; lo que ya había la primera vez
+entra como leído. Si la bandeja falla, el aviso de Flow sigue igual.
 """
 from __future__ import annotations
 
@@ -88,6 +92,7 @@ def check(drive, doc: dict, progress=None) -> list[dict]:
         except Exception as e:
             out.append({"share": s, "unread": [], "error": str(e)})
             continue
+        _to_inbox(drive, doc, s, first)
         if first:
             baseline(s)
             continue
@@ -95,6 +100,28 @@ def check(drive, doc: dict, progress=None) -> list[dict]:
         if u:
             out.append({"share": s, "unread": u})
     return out
+
+
+def _to_inbox(drive, doc: dict, s: dict, first: bool) -> int:
+    """Lo sincronizado de una compartición, a la bandeja común (nunca hace fallar el aviso de Flow)."""
+    try:
+        from collab import inbox as IB
+        from collab.transport import drive_inbox as DI
+        from collab.transport import flow_compat as FC
+        cfg = FC.cfg_dir or getattr(drive, "cfg", None)
+        if not cfg:
+            return 0
+        box = IB.Inbox.for_cfg(cfg)
+        try:
+            before = {r["id"] for r in box.items(states=(), origin="flow", link_id=s["id"])}
+            n = DI.from_flow(box, {"shares": [s]})
+            if first and n:                    # lo de antes de vigilar la compartición: en la bandeja, ya leído
+                box.mark_seen([r["id"] for r in box.items(origin="flow", link_id=s["id"]) if r["id"] not in before])
+            return n
+        finally:
+            box.close()
+    except Exception:  # noqa: BLE001 - la bandeja nunca tumba el aviso de Flow
+        return 0
 
 
 def message(doc: dict, found: list[dict]) -> str:
