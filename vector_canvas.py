@@ -8,6 +8,7 @@ from __future__ import annotations
 import copy
 import json
 import math
+import os
 
 from PySide6.QtCore import QEvent, QMimeData, QPointF, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import (QBrush, QColor, QCursor, QFont, QGuiApplication, QKeySequence, QPainter, QPainterPath,
@@ -118,6 +119,26 @@ class _TextEditor(QPlainTextEdit):
         super().focusOutEvent(e)
         if not self._closing:
             QTimer.singleShot(0, self.canvas.finish_text_edit)
+
+
+def dropped_paths(md) -> list[str]:
+    """Archivos de un arrastre: los de LIBRARY (`library.link.MIME`, la ruta de cada ficha) y las rutas del Explorador,
+    sin repetir y solo los que existen."""
+    out: list[str] = []
+    try:
+        from library import link as LL
+        if md.hasFormat(LL.MIME):
+            out += [r["path"] for r in LL.read_payload(bytes(md.data(LL.MIME)))]
+    except Exception:  # noqa: BLE001  (sin LIBRARY: solo las rutas)
+        pass
+    out += [u.toLocalFile() for u in md.urls() if u.isLocalFile()]
+    seen, res = set(), []
+    for p in out:
+        k = os.path.normcase(os.path.abspath(p)) if p else ""
+        if k and k not in seen and os.path.isfile(p):
+            seen.add(k)
+            res.append(os.path.normpath(p))
+    return res
 
 
 class VectorCanvas(QWidget):
@@ -2732,11 +2753,14 @@ class VectorCanvas(QWidget):
         super().keyReleaseEvent(e)
 
     def dragEnterEvent(self, e) -> None:
-        if e.mimeData().hasUrls():
+        if e.mimeData().hasUrls() or dropped_paths(e.mimeData()):
             e.acceptProposedAction()
 
+    def dragMoveEvent(self, e) -> None:
+        self.dragEnterEvent(e)
+
     def dropEvent(self, e) -> None:
-        paths = [u.toLocalFile() for u in e.mimeData().urls() if u.isLocalFile()]
+        paths = dropped_paths(e.mimeData())
         if paths:
             wx, wy = self.to_world(*_pt(e.position()))
             self.filesDropped.emit(paths, wx, wy)

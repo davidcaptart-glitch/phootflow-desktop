@@ -128,5 +128,27 @@ class PlaceInTest(unittest.TestCase):
             self.assertEqual(R.get(aid).via, "menu")
 
 
+class LibraryDropTest(unittest.TestCase):
+    """Fase 3: soltar en el lienzo de VECTOR lo arrastrado desde LIBRARY (library.link.MIME)."""
+
+    def test_dropped_paths(self):
+        import json
+        from PySide6.QtCore import QMimeData, QUrl
+        from library import link as LL
+        import vector_canvas as VCV
+        d = tempfile.mkdtemp()
+        a, b = os.path.join(d, "a.svg"), os.path.join(d, "b.png")
+        for p in (a, b):
+            open(p, "w").close()
+        md = QMimeData()
+        md.setData(LL.MIME, json.dumps({"v": 1, "assets": [
+            {"id": "1", "path": a, "type": "vector"}, {"id": "2", "path": os.path.join(d, "falta.svg")}]}).encode())
+        md.setUrls([QUrl.fromLocalFile(a), QUrl.fromLocalFile(b)])
+        self.assertEqual(VCV.dropped_paths(md), [a, b])               # sin repetir y solo lo que existe
+        md2 = QMimeData()
+        md2.setData(LL.MIME, b"no es json")
+        self.assertEqual(VCV.dropped_paths(md2), [])
+
+
 if __name__ == "__main__":
     unittest.main()

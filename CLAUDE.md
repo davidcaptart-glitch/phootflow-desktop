@@ -645,6 +645,8 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   «Colocar en GRAPHICS / FLOW» (Archivo, acciones `vector.file.place_graphics`/`place_flow`, `VHK.place_in`):
   guarda el dibujo y `shell_open.place_in(shell, destino, ruta)` lo coloca por la puerta del Shell en lo abierto
   allí (Graphics enlazado con `graphics_vector_link`; Flow: a su biblioteca y a la página).
+  Soltar desde LIBRARY en el lienzo (`vector_canvas.dropped_paths`: las rutas de `library.link.MIME` + las del
+  Explorador, sin repetir) entra por el mismo `_files_dropped` que soltar archivos.
 - `ai_core/` — PHOOTFLOW AI CORE (sin Qt): `jobs.py` (cola de trabajos en hilos, `Job` con progreso, avisos y
   cancelación) y `vectorize/` (AI Vectorization Engine, diseño en `docs/vectorizar_ia_arquitectura.md`). Los
   entornos solo usan `get_engine()`: `submit(origen, perfil, módulo)`, `record`, `cancel`, `profiles()` e
