@@ -219,6 +219,7 @@ sustituida). Las decisiones anteriores siguen en el documento de cada módulo (`
 | D-210 | PhootFlow en directo (cámara conectada, publicación y pantalla del evento) va dentro de PhootFlow; solo la web de invitados es aparte, en `PhootFlow Capture Live`. Después de cerrar los siete módulos. (`docs/PHOOTFLOW_LIVE.md`) | Aprobada por David (22/12/2026) |
 | D-211 | PhootFlow en directo es un espacio de trabajo **de pago** sobre Events (`WS-LIVE` provisional), no una función incluida en Events. Nombre, precio y si entra en COMPLETE, por decidir. (`docs/PHOOTFLOW_LIVE.md`) | Decidida por David (22/12/2026) |
 | D-212 | El espacio en directo (`WS-LIVE`) se vende aparte, como complemento del producto que trae Events (PF-PHO), y va incluido en COMPLETE (PF-ALL). Precio y nombre definitivo, por decidir; sin alta en el catálogo todavía. (`docs/PHOOTFLOW_LIVE.md`) | Aprobada por David (22/12/2026) |
+| D-213 | Pantallas completas de RENDER aprobadas tal como están en el lienzo, página «Entornos 3D» (distribución A; piedra de cerámica, sin diamante; importa GLB y OBJ, STEP más adelante). Se puede construir su ventana. | Aprobada por David (22/12/2026) |
 
 Las D-180…D-199 son 3D-1…3D-20 de la auditoría 3D (3D-n = D-(179 + n)), respondidas por David una a una el
 22/12/2026 por la sesión coordinadora; contexto y opciones en `docs/PHOOTFLOW_3D_FORMS_SCULPT_RENDER.md`. Se apartó de la
