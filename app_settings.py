@@ -25,8 +25,9 @@ SECTIONS = (
     ("screens", "Pantallas", "Ventanas sueltas y varios monitores"),
     ("storage", "Almacenamiento y nube", "Dónde se guarda, Drive, carpetas sincronizadas"),
     ("share", "Compartir y protección", "Caducidad de enlaces y marca de agua"),
-    ("privacy", "Privacidad", "Caras y borrar datos"),
+    ("privacy", "Privacidad", "Caras, INSIGHTS y borrar datos"),
     ("ai", "IA y modelos", "Modelos descargados y espacio"),
+    ("assistant", "Asistente", "Mascota, sugerencias, tono y animación"),
     ("perf", "Rendimiento", "Fotos a la vez y calidad"),
     ("account", "Cuenta y licencia", "Tu licencia y este equipo"),
     ("modules", "Módulos y espacios", "Espacios fijados, perfiles y reglas"),
@@ -43,6 +44,7 @@ SUBTITLES = {
     "share": "Lo que mandas a clientes y colaboradores",
     "privacy": "Datos de las personas que salen en tus fotos",
     "ai": "Todo se ejecuta en este equipo; los modelos se descargan solo cuando hacen falta",
+    "assistant": "Tu compañero del modo Híbrido: cuándo aparece y cómo te habla",
     "perf": "Más rápido o más ligero",
     "account": "Tu licencia en este equipo",
     "modules": "Espacios fijados, perfiles de trabajo y reglas de carpetas",
@@ -72,6 +74,9 @@ HELP = {
     "ai": ("IA y modelos", "Ningún modelo manda tus fotos fuera. Quitar uno lo manda a la Papelera; se vuelve a "
            "descargar la próxima vez que haga falta.",
            [("events", "Mejorar con IA en la revisión"), ("edits", "Borrar con IA y quitar fondo")]),
+    "assistant": ("Asistente", "La mascota solo existe en el modo Híbrido; en Manual no aparece y en IA es un "
+                  "indicador pequeño junto a la tarea. Una sugerencia nunca sale mientras dibujas o arrastras, y cada "
+                  "una se puede silenciar con «No sugerir esto».", []),
     "perf": ("Rendimiento", "Cada foto a la vez usa ≈1,5 GB de memoria al exportar. Si el equipo va justo, baja el "
              "número.",
              [("events", "Calidad de los otros tamaños y formatos")]),

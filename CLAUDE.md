@@ -235,7 +235,12 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   `19_AI_API_CONTRACTS.md`; en `assets/ai/mascotas/<id>/` **solo el manifiesto** (D-170: los vídeos no van al
   repositorio); los paquetes con las animaciones en `%APPDATA%\PhootFlow\ia\mascotas\<id>\` mandan por id. Sin
   animaciones: «Animaciones en preparación» y una inicial con su color. `ai/assistant` por defecto proactivo (D-171 B).
-  Pruebas en `tests/test_first_run.py`.
+  Mascotas: Pula, DIXI y VALLY (D-169: MALL-E pasa a VALLY; `ai/mascot = "malle"` guardado se lee `vally`, `MS.RENAMED`).
+  Ajustes › **Asistente** (sección `assistant`): mascota, cuándo aparece (Oculto · A demanda · Proactivo), «Como mucho una
+  cada» N min (≥ 10), sugerencias silenciadas, tono, animación (Como Windows · Completa · Reducida) y sonido (apagado);
+  `assistant_prefs` (sin Qt, `ai/tone`, `ai/motion`, `ai/sound`, `ai/suggest_every`, `ai/muted`; `can_suggest` = los
+  frenos: proactivo, no silenciada, nunca durante un trazo o arrastre, el intervalo). Ajustes › Privacidad: los cuatro
+  permisos de INSIGHTS (`insights_<permiso>`, origen «ajustes»). Pruebas en `tests/test_first_run.py`.
 - `share_core.py` (sin Qt) + `share_ui.py` — **Compartir** (aprobado: C para compartir + pantalla B para verlo).
   `ShareDialog` = ventana en dos pasos (qué y nombre; protección en tarjetas `SC.cards` y caducidad
   `expiry_choices`) con la vista del cliente a la derecha (`SC.preview`: reducida y con la marca quemada, sobre el

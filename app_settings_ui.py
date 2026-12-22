@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (QAbstractButton, QButtonGroup, QComboBox, QFileDi
 
 import app_settings as AS
 import theme as T
+import settings_link as SL
 
 PINK, VIOLET = T.ACCENT, T.VIOLET
 WHITE = "#FFFFFF"
@@ -38,6 +39,8 @@ ICONS = {
              '<path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/>',
     "privacy": '<path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/>',
     "ai": '<path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6"/>',
+    "assistant": '<circle cx="12" cy="15" r="3.5"/><circle cx="6.5" cy="10" r="1.8"/><circle cx="10" cy="6.5" r="1.8"/>'
+                 '<circle cx="14" cy="6.5" r="1.8"/><circle cx="17.5" cy="10" r="1.8"/>',
     "perf": '<path d="M12 14l4-4"/><path d="M3.3 19a10 10 0 1 1 17.4 0"/>',
     "account": '<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/>',
     "modules": '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/>'
@@ -1137,11 +1140,38 @@ class SettingsScreen(QWidget):
         b.clicked.connect(lambda: ev.forget_faces() if ev is not None else None)
         b.setEnabled(ev is not None)
         g.add("Borrar datos de caras…", "De esta sesión y de las personas conocidas", b, "moved", key="forget_faces")
+        import insights_consent as IC
+        g = p.group("Ayúdanos a mejorar PhootFlow (INSIGHTS)")
+        perms = IC.perms(self.cfg)
+        self.w_insights = {}
+        for k, title, text in IC.PERMS:
+            t = Toggle(perms[k])
+            t.clicked.connect(self._set_insights)
+            self.w_insights[k] = t
+            g.add(title, text, t, "new", key="insights_" + k)
+        st = IC.load(self.cfg)
+        self.l_insights = QLabel()
+        self.l_insights.setObjectName("ajVal")
+        g.add("Lo que contestaste", "Se guarda solo en este equipo; todavía no se envía nada", self.l_insights,
+              key="insights_state")
+        self._show_insights(st)
         g = p.group("Errores")
         self.w_errors = Toggle(False)
         self.w_errors.setEnabled(False)       # hueco para ER-08 (envío de informes de errores), aún sin hacer
         self.r_errors = g.add("Enviar informes de errores", "Próximamente: nada sale de este equipo sin que lo "
                               "elijas", self.w_errors, key="errors")
+
+    def _set_insights(self, *_a) -> None:
+        import insights_consent as IC
+        self._show_insights(IC.save(self.cfg, {k: t.isChecked() for k, t in self.w_insights.items()}, "ajustes"))
+
+    def _show_insights(self, st) -> None:
+        if not st:
+            self.l_insights.setText(SL.tr("Sin contestar: todo apagado"))
+            return
+        self.l_insights.setText(SL.tr("Texto {v} · {cuando}").format(v=st.get("texto_version", ""),
+                                                                     cuando=str(st.get("cuando", ""))[:16]
+                                                                     .replace("T", " ")))
 
     def _set_faces(self, on: bool) -> None:
         ev = self._events()
@@ -1220,6 +1250,77 @@ class SettingsScreen(QWidget):
         else:
             import ai_mode as AM
             AM.put(self._s(), mode)
+
+    # ---------------------------------------------------------- Asistente
+    def _build_assistant(self, p: Page) -> None:
+        import assistant_prefs as AP
+        import mascots as MS
+        import mascots_ui as MU
+        s = self._s()
+        g = p.group("Tu asistente")
+        box = QWidget()
+        h = QHBoxLayout(box)
+        h.setContentsMargins(0, 0, 0, 0)
+        h.setSpacing(10)
+        self.w_mascots = {}
+        chosen = MS.chosen(s)
+        for m in MS.all_mascots(self.cfg):
+            c = MU.MascotCard(m, m.id == chosen, 84, compact=True)
+            c.chosen.connect(self._set_mascot)
+            self.w_mascots[m.id] = c
+            h.addWidget(c)
+        h.addStretch(1)
+        g.add("Mascota", "Solo aparece en el modo Híbrido. Las que aún no tienen sus animaciones lo dicen", None, "new",
+              key="ai_mascot")
+        g.add_widget(box)
+        self.w_behavior = Seg([(k, n) for k, n, _d in MS.BEHAVIORS], MS.behavior(s))
+        self.w_behavior.changed.connect(lambda v: MS.set_behavior(self._s(), v))
+        g.add("Cuándo aparece", "Oculto: no se ve · A demanda: solo cuando lo llamas · Proactivo: sugiere cuando ve "
+              "algo útil", self.w_behavior, "new", key="ai_assistant")
+        g = p.group("Sugerencias")
+        self.w_every = Slider(AP.EVERY_MIN, 60, min(60, AP.every(s)), lambda v: SL.tr("{n} min").format(n=v))
+        self.w_every.s.valueChanged.connect(lambda v: AP.set_every(self._s(), v))
+        g.add("Como mucho una cada", "Nunca mientras dibujas, escribes o arrastras", self.w_every, "new",
+              key="ai_every")
+        self.b_unmute = button("Volver a sugerirlas")
+        self.b_unmute.clicked.connect(self._unmute)
+        self.r_unmute = g.add("Sugerencias silenciadas", "", self.b_unmute, "new", key="ai_muted")
+        g = p.group("Cómo te habla")
+        self.w_tone = Seg(AP.TONES, AP.tone(s))
+        self.w_tone.changed.connect(lambda v: AP.set_tone(self._s(), v))
+        g.add("Tono", "Cercano: con frases completas · Neutro: sin adornos · Breve: lo justo", self.w_tone, "new",
+              key="ai_tone")
+        self.w_motion = Seg(AP.MOTIONS, AP.motion(s))
+        self.w_motion.changed.connect(lambda v: AP.set_motion(self._s(), v))
+        g.add("Animación", "Reducida: solo la primera imagen de cada gesto. «Como Windows» sigue Accesibilidad › "
+              "Efectos de animación", self.w_motion, "new", key="ai_motion")
+        self.w_sound = Toggle(AP.sound(s))
+        self.w_sound.clicked.connect(lambda on: AP.set_sound(self._s(), on))
+        g.add("Sonido", "Apagado por defecto", self.w_sound, "new", key="ai_sound")
+        self._refresh_assistant()
+
+    def _set_mascot(self, mid: str) -> None:
+        import mascots as MS
+        mid = MS.choose(self._s(), mid)
+        for k, c in self.w_mascots.items():
+            c.set_on(k == mid)
+
+    def _unmute(self) -> None:
+        import assistant_prefs as AP
+        AP.unmute_all(self._s())
+        self._refresh_assistant()
+
+    def _refresh_assistant(self) -> None:
+        import assistant_prefs as AP
+        import mascots as MS
+        s = self._s()
+        n = len(AP.muted(s))
+        self.r_unmute.desc.setText(SL.tr("Ninguna") if not n else SL.tr("{n} con «No sugerir esto»").format(n=n))
+        self.r_unmute.desc.setVisible(True)
+        self.b_unmute.setEnabled(bool(n))
+        self.w_behavior.set_current(MS.behavior(s))
+        if self.w_mascots:
+            self._set_mascot(MS.chosen(s))
 
     def _refresh_ai(self) -> None:
         import ai_mode as AM

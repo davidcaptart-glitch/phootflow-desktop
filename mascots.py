@@ -7,7 +7,7 @@ Un paquete = una carpeta con `mascota.json` y sus imágenes:
 - Instaladas o propias: `%APPDATA%\\PhootFlow\\ia\\mascotas\\<id>\\`, que mandan por id; un paquete instalado sin
   manifiesto usa el incluido con sus propios archivos.
 - Lo que falta tiene respaldo: un estado sin pose → su `idle`; sin idle → la imagen fija (`still`); sin nada, la interfaz
-  pinta una inicial con el color de la mascota. Por eso DIXI y MALL-E ya funcionan.
+  pinta una inicial con el color de la mascota. Por eso DIXI y VALLY ya funcionan.
 - Elegida en QSettings `ai/mascot` (por defecto `pula`); comportamiento en `ai/assistant` (`hidden`, `on_demand`,
   `proactive`)."""
 from __future__ import annotations
@@ -18,6 +18,7 @@ from dataclasses import dataclass, field
 
 KEY = "ai/mascot"
 DEFAULT = "pula"
+RENAMED = {"malle": "vally"}      # D-169: MALL-E pasa a llamarse VALLY; lo guardado antes se lee con el nombre nuevo
 BEHAVIOR_KEY = "ai/assistant"
 HIDDEN, ON_DEMAND, PROACTIVE = "hidden", "on_demand", "proactive"
 BEHAVIORS = ((HIDDEN, "Oculto", "No se ve"),
@@ -119,12 +120,12 @@ def build(manifest: dict, folder: str, origin: str = "incluida") -> Mascot | Non
 
 
 def all_mascots(cfg_dir: str = "") -> list[Mascot]:
-    """Las incluidas en su orden (Pula, DIXI, MALL-E) y luego las propias; una instalada sustituye a la incluida."""
+    """Las incluidas en su orden (Pula, DIXI, VALLY) y luego las propias; una instalada sustituye a la incluida."""
     found: dict[str, Mascot] = {}
     order = []
     base = builtin_dir()
     manifests = {}
-    for mid in ("pula", "dixi", "malle") + tuple(sorted(os.listdir(base) if os.path.isdir(base) else ())):
+    for mid in ("pula", "dixi", "vally") + tuple(sorted(os.listdir(base) if os.path.isdir(base) else ())):
         d = os.path.join(base, mid)
         man = _read(os.path.join(d, "mascota.json"))
         if man is None or mid in found:
@@ -155,18 +156,21 @@ def get(cfg_dir: str, mid: str) -> Mascot | None:
     """La mascota `mid`, o la de por defecto, o la primera que haya."""
     ms = all_mascots(cfg_dir)
     by = {m.id: m for m in ms}
-    return by.get(str(mid or "").lower()) or by.get(DEFAULT) or (ms[0] if ms else None)
+    mid = str(mid or "").lower()
+    return by.get(RENAMED.get(mid, mid)) or by.get(DEFAULT) or (ms[0] if ms else None)
 
 
 def chosen(settings) -> str:
     try:
-        return str(settings.value(KEY, DEFAULT) or DEFAULT).strip().lower() or DEFAULT
+        v = str(settings.value(KEY, DEFAULT) or DEFAULT).strip().lower() or DEFAULT
     except Exception:
         return DEFAULT
+    return RENAMED.get(v, v)
 
 
 def choose(settings, mid: str) -> str:
     mid = str(mid or DEFAULT).strip().lower() or DEFAULT
+    mid = RENAMED.get(mid, mid)
     try:
         settings.setValue(KEY, mid)
     except Exception:

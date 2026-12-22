@@ -91,7 +91,7 @@ class Mascotas(unittest.TestCase):
     def test_incluidas_sin_videos(self):
         import mascots as MS
         ms = MS.all_mascots(tempfile.mkdtemp())
-        self.assertEqual([m.id for m in ms][:3], ["pula", "dixi", "malle"])
+        self.assertEqual([m.id for m in ms][:3], ["pula", "dixi", "vally"])
         base = MS.builtin_dir()
         for m in ms:
             files = os.listdir(os.path.join(base, m.id))
@@ -214,3 +214,68 @@ class Pantalla(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Asistente(unittest.TestCase):
+    """Preferencias del asistente (assistant_prefs) y Ajustes › Asistente."""
+
+    @classmethod
+    def setUpClass(cls):
+        from PySide6.QtWidgets import QApplication
+        cls.app = QApplication.instance() or QApplication([])
+
+    def test_preferencias(self):
+        import assistant_prefs as AP
+        s = _Dict()
+        self.assertEqual((AP.tone(s), AP.motion(s), AP.sound(s), AP.every(s)), ("friendly", "system", False, 10))
+        AP.set_every(s, 3)
+        self.assertEqual(AP.every(s), 10)                  # nunca más de una cada 10 minutos
+        self.assertTrue(AP.reduced(s, system_reduced=True))
+        AP.set_motion(s, "full")
+        self.assertFalse(AP.reduced(s, system_reduced=True))
+
+    def test_frenos(self):
+        import assistant_prefs as AP
+        s = _Dict()
+        self.assertTrue(AP.can_suggest(s, "x", 0, busy=False))
+        self.assertFalse(AP.can_suggest(s, "x", 0, busy=True))          # nunca durante un trazo o arrastre
+        self.assertFalse(AP.can_suggest(s, "x", 1000, False, now=1000 + 9 * 60))
+        self.assertTrue(AP.can_suggest(s, "x", 1000, False, now=1000 + 10 * 60))
+        AP.mute(s, "x")
+        self.assertFalse(AP.can_suggest(s, "x", 0, False))
+        self.assertTrue(AP.can_suggest(s, "y", 0, False))
+        AP.unmute_all(s)
+        self.assertEqual(AP.muted(s), [])
+        s.setValue("ai/assistant", "on_demand")
+        self.assertFalse(AP.can_suggest(s, "y", 0, False))
+
+    def test_malle_se_lee_como_vally(self):
+        import mascots as MS
+        s = _Dict()
+        s.setValue("ai/mascot", "malle")
+        self.assertEqual(MS.chosen(s), "vally")
+        self.assertEqual(MS.get(tempfile.mkdtemp(), "malle").name, "VALLY")
+
+    def test_pantalla(self):
+        import app_settings_ui as ASU
+        import insights_consent as IC
+        from PySide6.QtCore import QSettings
+        cfg = tempfile.mkdtemp()
+
+        class Sh:
+            s = QSettings(os.path.join(cfg, "s.ini"), QSettings.IniFormat)
+        scr = ASU.SettingsScreen(cfg, Sh())
+        self.assertIn("ai_mascot", scr.rows_by_key)
+        scr.w_mascots["dixi"].chosen.emit("dixi")
+        self.assertEqual(Sh.s.value("ai/mascot"), "dixi")
+        self.assertTrue(scr.w_behavior.buttons["proactive"].isChecked())
+        scr.w_behavior.buttons["hidden"].click()
+        self.assertEqual(Sh.s.value("ai/assistant"), "hidden")
+        Sh.s.setValue("ai/muted", '["a", "b"]')
+        scr._refresh_assistant()
+        self.assertTrue(scr.b_unmute.isEnabled())
+        scr.b_unmute.click()
+        self.assertFalse(scr.b_unmute.isEnabled())
+        scr.w_insights["usage"].click()
+        self.assertTrue(IC.perms(cfg)["usage"])
+        self.assertEqual(IC.history(cfg)[-1]["origen"], "ajustes")

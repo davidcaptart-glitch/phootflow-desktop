@@ -1,7 +1,7 @@
 {
- "id": "malle",
+ "id": "vally",
  "version": 1,
- "name": "MALL-E",
+ "name": "VALLY",
  "tagline": "Tu asistente de operaciones · todo bajo control",
  "color": "#7B2FF7",
  "role": "operations",
@@ -36,5 +36,5 @@
   "error": "warn"
  },
  "expressions": {},
- "note": "Los vídeos no van en el repositorio (D-170): el paquete con las animaciones se instala en %APPDATA%\\PhootFlow\\ia\\mascotas\\malle"
+ "note": "Los vídeos no van en el repositorio (D-170): el paquete con las animaciones se instala en %APPDATA%\\PhootFlow\\ia\\mascotas\\vally"
 }

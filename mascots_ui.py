@@ -2,7 +2,7 @@
 
 - `MascotView`: enseña una pose. Con un WebP/GIF animado lo reproduce con QMovie fotograma a fotograma (no carga el
   clip entero en memoria); con «reducir movimiento» de Windows, solo el primer fotograma. Sin archivos, la imagen fija;
-  sin nada, una inicial sobre un círculo con el color de la mascota (así DIXI y MALL-E ya se ven).
+  sin nada, una inicial sobre un círculo con el color de la mascota (así DIXI y VALLY ya se ven).
 - `MascotCard`: tarjeta para elegir (nombre, lema, «Elegida» o «Animaciones en preparación»)."""
 from __future__ import annotations
 
@@ -125,6 +125,7 @@ class MascotCard(QFrame):
         super().__init__(parent)
         from settings_link import tr
         self.mascot = mascot
+        self.compact = compact
         self.setObjectName("mascotCard")
         self.setStyleSheet(CARD_QSS)
         self.setCursor(Qt.PointingHandCursor)
@@ -154,7 +155,8 @@ class MascotCard(QFrame):
         self.style().polish(self)
         if not self.mascot.complete:
             self.state.setObjectName("mcPrep")
-            self.state.setText(tr("Animaciones en preparación"))
+            self.state.setText(tr("En preparación") if self.compact else tr("Animaciones en preparación"))
+            self.state.setToolTip(tr("Animaciones en preparación: de momento se ve su inicial"))
         elif on:
             self.state.setObjectName("mcOn")
             self.state.setText(tr("Elegida"))

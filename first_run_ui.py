@@ -241,7 +241,7 @@ class FirstRunScreen(QWidget):
         mrow.addStretch(1)
         v.addLayout(mrow)
         v.addSpacing(6)
-        v.addWidget(SL.link(SL.tr("Mascota, tono y sugerencias · Cambiar en Ajustes ›"), "ai", "ai_mode"),
+        v.addWidget(SL.link(SL.tr("Mascota, tono y sugerencias · Cambiar en Ajustes ›"), "assistant", "ai_mascot"),
                     0, Qt.AlignLeft)
         v.addStretch(1)
         if self.mascot not in self.mascot_cards and self.mascot_cards:
@@ -307,7 +307,7 @@ class FirstRunScreen(QWidget):
         v.addSpacing(6)
         v.addWidget(_label("Se guarda solo en este equipo, con la versión del texto y la fecha. Si no contestas, "
                            "todo queda apagado y no te lo volvemos a preguntar.", "frNote", True))
-        v.addWidget(SL.link(SL.tr("Cambiar en Ajustes › Privacidad ›"), "privacy", ""), 0, Qt.AlignLeft)
+        v.addWidget(SL.link(SL.tr("Cambiar en Ajustes › Privacidad ›"), "privacy", "insights_usage"), 0, Qt.AlignLeft)
         v.addStretch(1)
         return w
 
