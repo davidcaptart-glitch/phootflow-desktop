@@ -832,8 +832,8 @@ class SceneRenderer:
 class SceneOffscreen:
     """El mismo pintor sin ventana (miniaturas, imágenes y pruebas). `ok` es False sin OpenGL 3.3."""
 
-    def __init__(self):
-        self.gl = RG.Offscreen()
+    def __init__(self, surface=None):
+        self.gl = RG.Offscreen(surface)
         self.r = SceneRenderer()
         self.ok, self.err = self.gl.ok, self.gl.err
         if self.ok:

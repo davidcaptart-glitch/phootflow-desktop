@@ -138,17 +138,23 @@ def render_to_image(draw, w: int, h: int, samples: int = 4) -> QImage:
     return img
 
 
+def offscreen_surface() -> QOffscreenSurface:
+    s = QOffscreenSurface()
+    s.setFormat(surface_format(0))
+    s.create()
+    return s
+
+
 class Offscreen:
     """Contexto OpenGL 3.3 sin ventana. `ok` es False si el equipo no lo tiene (`err` dice por qué)."""
 
-    def __init__(self):
+    def __init__(self, surface: QOffscreenSurface | None = None):
+        """`surface` = la de `offscreen_surface()`, para pintar en otro hilo: Qt pide crearla en el principal."""
         self.ctx = QOpenGLContext()
         self.ctx.setFormat(surface_format(0))
         self.ok = bool(self.ctx.create())
         self.err = "" if self.ok else "no se pudo crear el contexto OpenGL"
-        self.surface = QOffscreenSurface()
-        self.surface.setFormat(self.ctx.format())
-        self.surface.create()
+        self.surface = surface or offscreen_surface()
 
     def make_current(self) -> bool:
         return bool(self.ok and self.ctx.makeCurrent(self.surface))
