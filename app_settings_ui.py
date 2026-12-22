@@ -1254,6 +1254,13 @@ class SettingsScreen(QWidget):
             h.addWidget(act)
             self.table_v.addWidget(row)
             self.model_cells[m.id] = (size, st, act)
+        try:   # agentes externos (A2): interruptor, estado, «Cortar ya» y lo que han hecho
+            import sys as _sys
+            from ai_system import bridge_ui as BU
+            BU.build_group(p, getattr(self.shell, "agents", None), self._s(), _sys.modules[__name__])
+        except Exception:
+            import traceback
+            traceback.print_exc()
         g = p.group("Espacio")
         b = button("Abrir la carpeta")
         b.clicked.connect(self._open_models)

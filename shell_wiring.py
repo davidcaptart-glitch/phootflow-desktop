@@ -750,6 +750,13 @@ def place_header(shell, head, b_cmd, b_menu) -> None:
     except Exception:
         import traceback
         traceback.print_exc()
+    try:   # agentes externos (A2, D-225): apagado salvo en Ajustes › IA y modelos; la píldora solo con algo conectado
+        import library_ui as LU
+        from ai_system import bridge_ui as BU
+        BU.install(shell, LU._cfg_dir(shell))
+    except Exception:
+        import traceback
+        traceback.print_exc()
     lbl = QLabel("Espacio")
     lbl.setStyleSheet("color: #8A90A2; font-size: 11.5px;")
     shell.menus.add_right(lbl)

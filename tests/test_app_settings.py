@@ -216,7 +216,8 @@ class Pantalla(unittest.TestCase):
         moved = [lb for lb in self.scr.findChildren(QLabel, "ajMoved")]
         new = [lb for lb in self.scr.findChildren(QLabel, "ajNew")]
         self.assertEqual(len(moved), 5)      # nube, caras ×2, hilos, calidad
-        self.assertEqual(len(new), 32)    # nombre, tableta ×3, pantallas ×2, almacenamiento ×4, compartir ×6, modo IA,
+        self.assertEqual(len(new), 33)    # nombre, tableta ×3, pantallas ×2, almacenamiento ×4, compartir ×6, modo IA,
+        #                                   agentes externos,
         #                                   INSIGHTS ×4, asistente ×7, color ×4
 
     def test_sincronia_con_events(self):
