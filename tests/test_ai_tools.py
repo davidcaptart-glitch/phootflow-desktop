@@ -85,8 +85,9 @@ class Steps(Base):
             self.assertEqual(self.eng.call(t, tool).code, code, tool)
         self.assertEqual(self.eng.call(t, "graphics.zz.group", {"x": 1}).code, T.INVALID)
         self.assertEqual(self.eng.call(t, "graphics.zz.withp", {}).code, T.INVALID)
-        self.assertEqual(self.eng.call(t, "graphics.zz.withp", {"n": 2}).code, T.NEEDS_PARAMS)
         self.assertEqual(self.ran, [])
+        self.assertEqual(self.eng.call(t, "graphics.zz.withp", {"n": 2}).code, T.DONE)
+        self.assertEqual(self.ran, ["graphics.zz.withp"])
 
     def test_never_even_if_marked(self):
         # una acción de «nunca» no se puede registrar con ai=True; si alguien la cuela, el motor la para igual

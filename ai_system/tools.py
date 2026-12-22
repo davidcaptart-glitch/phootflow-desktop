@@ -18,8 +18,8 @@ lleva se ejecuta, y lo de «nunca» (`Action.never`) tampoco aunque la lleve. Ca
 «Deshacer lo de la IA» (`undo`) vuelve cada entorno tocado al punto de antes del primer cambio, con el mismo
 `Runner.undo_recipe`.
 
-Lo que falta de la fase 0: `actions.bind.run` aún no pasa parámetros, así que una herramienta que los declare se
-rechaza con «needs_params_support» hasta que lo haga.
+Ejecuta con `actions.bind.call` (fase 0.2): los parámetros se comprueban aquí y otra vez allí, con el mismo
+esquema; la vista los recibe con nombre y lo que devuelve va en `ToolResult.value`.
 """
 from __future__ import annotations
 
@@ -46,7 +46,6 @@ UNKNOWN = "tool_unknown"
 NOT_AI = "not_ai"
 NEVER_CODE = "never"
 INVALID = "invalid_params"
-NEEDS_PARAMS = "needs_params_support"
 BLOCKED = "blocked"               # la licencia no lo incluye
 DENIED = "denied"                 # política de COLLABORATION
 NEEDS_APPROVAL = "needs_approval"
@@ -71,6 +70,7 @@ class ToolResult:
     approval_id: str = ""
     approval: dict | None = None      # la ApprovalView en dict, para `approval_card.ask(…, AP.from_dict(…))`
     offer: list = field(default_factory=list)
+    value: object = None                 # lo que devolvió la función de la vista (None casi siempre)
 
 
 @dataclass
@@ -100,7 +100,7 @@ class ToolEngine:
     def __init__(self, lookup=None, ent=None, execute=None, history=None, level_of=None, audit=None,
                  offered_by=None, collab=None, clock=time.time):
         """`lookup(id) -> Action | None` (el registro); `ent`: `entitlements.Entitlements` o None (= no se comprueba,
-        como en las pruebas); `execute(action_id, params) -> bool` (por defecto `actions.bind.run`); `history(env)`
+        como en las pruebas); `execute(action_id, params) -> bool` (por defecto `actions.bind.call`); `history(env)`
         (por defecto `actions.bind.history`); `level_of(action, task) -> nivel`; `audit(evento, datos)`;
         `offered_by(code) -> [productos]`; `collab(action, task) -> (ok, motivo)`."""
         if lookup is None:
@@ -124,7 +124,9 @@ class ToolEngine:
         if self._execute is not None:
             return bool(self._execute(action_id, params))
         from actions import bind as AB                 # Qt: solo cuando de verdad se ejecuta
-        return AB.run(action_id)
+        r = AB.call(action_id, params)
+        self._value = r.value
+        return r.ok
 
     def history(self, env: str):
         if self._history is not None:
@@ -202,8 +204,6 @@ class ToolEngine:
         bad = P.check(a.params or {}, params)
         if bad:
             return out(False, INVALID, "; ".join(bad))
-        if a.params:
-            return out(False, NEEDS_PARAMS, f"«{a.name}» lleva parámetros y esta versión aún no los pasa.")
         log: list = []
         run = self._runner(a, params, log)
         why, offer = run.blocked(0)
@@ -227,11 +227,12 @@ class ToolEngine:
         return self._run(task, a, run, log, level, out)
 
     def _run(self, task, a, run, log, level, out) -> ToolResult:
+        self._value = None
         ok, why = run.apply(confirmed=True)
         for env, tok in run.checkpoints.items():
             task.checkpoints.setdefault(env, tok)
         if ok:
-            return out(True, DONE, "", level=level, changed=a.effect not in RU.SAFE_EFFECTS)
+            return out(True, DONE, "", level=level, changed=a.effect not in RU.SAFE_EFFECTS, value=self._value)
         last = log[-1] if log else {}
         if last.get("event") == "no_change":
             return out(False, NO_CHANGE, why, level=level)

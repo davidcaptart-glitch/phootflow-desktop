@@ -53,6 +53,29 @@ class Batch(unittest.TestCase):
         self.assertFalse(R.get("graphics.file.export").ai)
 
 
+class WithParams(unittest.TestCase):
+    """Con `actions.bind.call` de verdad (fase 0.2): parámetros comprobados, con su default, y el valor de vuelta."""
+    def test_params_reach_the_view(self):
+        from actions.registry import Action
+        R.register(Action("graphics.zz.zoomto", "graphics", "Zoom a", effect="view", ai=True,
+                          params={"pct": {"type": "int", "min": 10, "max": 800, "required": True},
+                                  "center": {"type": "bool", "default": True}}))
+        got = []
+        saved = dict(AB._HANDLERS)
+        try:
+            AB.bind("graphics", {"graphics.zz.zoomto": lambda pct, center: got.append((pct, center)) or pct})
+            eng = T.ToolEngine()
+            t = eng.task("autonomous")
+            r = eng.call(t, "graphics.zz.zoomto", {"pct": 200})
+            self.assertEqual((r.code, r.value), (T.DONE, 200))
+            self.assertEqual(eng.call(t, "graphics.zz.zoomto", {"pct": 5}).code, T.INVALID)
+            self.assertEqual(got, [(200, True)])
+        finally:
+            AB._HANDLERS.clear()
+            AB._HANDLERS.update(saved)
+            R._REGISTRY.pop("graphics.zz.zoomto", None)
+
+
 class WithViews(unittest.TestCase):
     def test_graphics(self):
         import graphics

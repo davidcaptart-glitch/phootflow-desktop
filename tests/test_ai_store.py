@@ -58,11 +58,12 @@ class Store(unittest.TestCase):
         self.eng.answer(AP.response(AP.from_dict(r.approval), "approve"))
         self.eng.call(t, "graphics.zz.mark2", approval_id=r.approval_id)
         calls = self.st.calls(t.id)
-        self.assertEqual([c["code"] for c in calls], [T.DONE, T.NEEDS_PARAMS, T.NEEDS_APPROVAL, T.DONE])
+        self.assertEqual([c["code"] for c in calls], [T.DONE, T.NEEDS_APPROVAL, T.NEEDS_APPROVAL, T.DONE])
         self.assertEqual(calls[1]["params"], ["texto"])
         ap = self.st.approvals(t.id)
-        self.assertEqual((len(ap), ap[0]["answer"], ap[0]["by"], ap[0]["via"]), (1, "approve", "user", "click"))
-        self.assertGreater(ap[0]["expires"], time.time())
+        self.assertEqual([(a["answer"], a["by"], a["via"]) for a in ap],
+                         [(None, None, None), ("approve", "user", "click")])   # la del texto quedó sin contestar
+        self.assertGreater(ap[1]["expires"], time.time())
         events = [e["event"] for e in self.st.audit()]
         self.assertEqual(events[0], "task")
         self.assertIn("approval_answer", events)
