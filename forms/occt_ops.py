@@ -156,11 +156,6 @@ class Body:
         for v in (TopExp.FirstVertex_s(e), TopExp.LastVertex_s(e)):
             fs = {self.map.FindIndex(f) - 1 for f in self._verts.FindFromKey(v)} if self._verts.Contains(v) else set()
             out.append(sorted(sorted(self.names[k]) for k in fs - {i, j}))
-        # la orientación de la arista guardada (FORWARD en el mapa o no) no importa: se compara con la de la cara
-        if (e.Orientation() == REVERSED) != rev:
-            rev = True
-        else:
-            rev = False
         return out[::-1] if rev else out
 
 
@@ -531,7 +526,9 @@ def op_sketch(st: State, s: dict) -> None:
 def op_extrude(st: State, s: dict) -> None:
     fr, sk = st.sketches[s["sketch"]]
     if sk["issues"]:
-        raise ValueError(sk["issues"][0]["message"])
+        e = ValueError(sk["issues"][0]["message"])
+        e.where = _xyz(fr.pt(sk["issues"][0]["p"]))
+        raise e
     regs = sk["regions"]
     if s.get("pick"):
         want = set(s["pick"])
@@ -671,7 +668,8 @@ def run(steps: list, progress=None) -> tuple[State, list, dict]:
                         raise ValueError("El sólido que sale no es válido")
             except Exception as e:                             # noqa: BLE001 - una operación que falla no para las demás
                 text = str(e) if isinstance(e, ValueError) else f"OCCT: {type(e).__name__} {e}".strip()
-                bad = {"feature": s["id"], "code": getattr(e, "code", "error"), "message": text}
+                bad = {"feature": s["id"], "code": getattr(e, "code", "error"), "message": text,
+                       "where": getattr(e, "where", None)}
                 new = st.copy()
             if s.get("_edges") and not bad:
                 rd = [_edge_info(e) for e in s["_edges"]]

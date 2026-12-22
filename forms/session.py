@@ -1,0 +1,70 @@
+"""Una pieza abierta: su receta, deshacer y rehacer, y el sólido que se enseña (sin Qt).
+
+Si un cambio deja sin contorno, sin agujero o sin cara a la pieza, se sigue enseñando **el último sólido bueno** y
+`failed` dice qué operación y dónde (§6.10). Si solo falla un redondeo, se enseña la pieza sin él, con el fallo a la vista.
+Si el motor se cae, nada cambia: ni la receta ni lo que se enseña.
+"""
+from __future__ import annotations
+
+import copy
+
+from . import doc as D
+
+SOFT = ("fillet",)                  # lo que puede faltar sin que la pieza deje de ser la pieza
+
+
+class Session:
+    def __init__(self, engine, doc: dict | None = None, mesh: dict | None = None):
+        self.engine, self.doc, self.mesh = engine, doc or D.new_form(), mesh
+        self.result: dict | None = None             # lo último que ha dicho el motor
+        self.shown: dict | None = None              # lo que se enseña: el último sólido bueno
+        self.stale = False                          # lo que se enseña no es lo que dice la receta
+        self.error = ""                             # el motor no ha podido (se cayó, tardó…)
+        self._undo: list[tuple[str, dict]] = []
+        self._redo: list[tuple[str, dict]] = []
+
+    @property
+    def failed(self) -> list[dict]:
+        return (self.result or {}).get("failed", [])
+
+    def rebuild(self, seconds: float | None = None, cancel=None, progress=None) -> dict | None:
+        from .engine import EngineError
+        try:
+            r = self.engine.call("rebuild", {**D.plan(self.doc), "topology": True, "mesh": self.mesh}, seconds,
+                                 progress, cancel)
+        except EngineError as e:
+            self.error, self.stale = str(e), True
+            return None
+        self.error, self.result = "", r
+        kinds = {f["id"]: f.get("type") for f in self.doc["features"]}
+        hard = [f for f in r["failed"] if kinds.get(f["feature"]) not in SOFT]
+        self.stale = bool(hard)
+        if not hard:
+            self.shown = r
+        return r
+
+    def change(self, name: str, fn) -> dict | None:
+        """`fn(receta)` la cambia en un paso que se deshace y se rehace el sólido. Si `fn` falla, no ha pasado nada."""
+        new = copy.deepcopy(self.doc)
+        fn(new)
+        if new == self.doc:
+            return self.result
+        self._undo.append((name, self.doc))
+        self._redo.clear()
+        self.doc = new
+        return self.rebuild()
+
+    def _move(self, a: list, b: list) -> str:
+        if not a:
+            return ""
+        name, doc = a.pop()
+        b.append((name, self.doc))
+        self.doc = doc
+        self.rebuild()
+        return name
+
+    def undo(self) -> str:
+        return self._move(self._undo, self._redo)
+
+    def redo(self) -> str:
+        return self._move(self._redo, self._undo)
