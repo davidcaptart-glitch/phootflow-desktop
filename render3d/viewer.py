@@ -96,6 +96,14 @@ class SceneViewer(QOpenGLWidget):
         self.activeChanged.emit(self.layout3d.active)
         self.fit()
 
+    def set_order(self, order: str) -> None:
+        """Orden de las cuatro vistas (`views.ORDERS`); las opciones propias de cada una la siguen."""
+        moved = self.layout3d.set_order(order)
+        self.pane_opts = {moved[i]: o for i, o in self.pane_opts.items() if i in moved}
+        self.layoutChanged.emit()
+        self.activeChanged.emit(self.layout3d.active)
+        self.fit()
+
     def set_view(self, name: str, pane: int | None = None) -> None:
         """Pone una vista con nombre (`views.VIEWS`) en un hueco; sin decir cuál, en el activo."""
         i = self.layout3d.active if pane is None else pane

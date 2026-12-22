@@ -23,7 +23,12 @@ VIEWS = {
     "right": ("Perfil derecho", 90.0, 0.0, True),
     "left": ("Perfil izquierdo", -90.0, 0.0, True),
 }
-QUAD = ("top", "persp", "front", "right")            # arriba izquierda, arriba derecha, abajo izquierda, abajo derecha
+# qué vista va en cada hueco: arriba izquierda, arriba derecha, abajo izquierda, abajo derecha
+ORDERS = {
+    "rhino": ("top", "persp", "front", "right"),
+    "european": ("front", "left", "top", "persp"),   # primer diedro: la planta debajo del alzado
+}
+DEFAULT_ORDER = "rhino"                               # por decidir con David; se cambia solo aquí
 GAP = 2                                               # px del divisor
 GRAB = 5                                              # px a cada lado que lo agarran
 MIN_RATIO = 0.12
@@ -124,21 +129,41 @@ class ViewCamera(Camera):
 class ViewLayout:
     """Huecos en píxeles con el origen arriba a la izquierda. `cams` siempre tiene cuatro; «Solo 3D» enseña una."""
 
-    def __init__(self):
+    def __init__(self, order: str = DEFAULT_ORDER):
         self.mode = "single"                          # single | quad
-        self.cams = [ViewCamera(v) for v in QUAD]
-        self.active = 1
+        self.order = order if order in ORDERS else DEFAULT_ORDER
+        self.cams = [ViewCamera(v) for v in ORDERS[self.order]]
+        self.active = self.main
         self.big: int | None = None                   # una de las cuatro, ampliada
         self.rx, self.ry = 0.5, 0.5
+
+    @property
+    def main(self) -> int:
+        """El hueco de la vista 3D: el único de «Solo 3D»."""
+        return ORDERS[self.order].index("persp")
+
+    def set_order(self, order: str) -> dict[int, int]:
+        """Cambia el orden de las cuatro. Cada cámara va con su vista (una que no estaba, nueva: hay que encuadrarla).
+        Devuelve {hueco de antes: hueco de ahora}."""
+        if order not in ORDERS or order == self.order:
+            return {i: i for i in range(4)}
+        old, new = ORDERS[self.order], ORDERS[order]
+        moved = {i: new.index(v) for i, v in enumerate(old) if v in new}
+        cams = {j: self.cams[i] for i, j in moved.items()}
+        self.cams = [cams.get(j) or ViewCamera(v) for j, v in enumerate(new)]
+        self.order = order
+        self.active = moved.get(self.active, self.main)
+        self.big = moved.get(self.big)
+        return moved
 
     def set_mode(self, mode: str) -> None:
         self.mode, self.big = ("quad" if mode == "quad" else "single"), None
         if self.mode == "single":
-            self.active = 1
+            self.active = self.main
 
     def shown(self) -> list[int]:
         if self.mode == "single":
-            return [1]
+            return [self.main]
         return [self.big] if self.big is not None else [0, 1, 2, 3]
 
     def rects(self, w: int, h: int) -> dict[int, tuple[int, int, int, int]]:
@@ -196,12 +221,13 @@ class ViewLayout:
         return i, o, v
 
     def to_dict(self) -> dict:
-        return {"mode": self.mode, "active": self.active, "big": self.big, "ratios": [self.rx, self.ry],
+        return {"mode": self.mode, "order": self.order, "active": self.active, "big": self.big, "ratios": [self.rx, self.ry],
                 "cams": [c.state() for c in self.cams]}
 
     @classmethod
     def from_dict(cls, d) -> "ViewLayout":
-        lay = cls()
+        order = d.get("order") if isinstance(d, dict) else None
+        lay = cls(order if isinstance(order, str) else DEFAULT_ORDER)
         if not isinstance(d, dict):
             return lay
         lay.set_mode(d.get("mode"))

@@ -161,6 +161,22 @@ class Vistas(unittest.TestCase):
         lay.toggle_big(2)
         self.assertEqual(len(lay.rects(800, 600)), 4)
 
+    def test_order_is_data(self):
+        for name, views in VW.ORDERS.items():
+            lay = VW.ViewLayout(name)
+            self.assertEqual([c.view for c in lay.cams], list(views))
+            self.assertEqual([lay.cams[i].view for i in lay.shown()], ["persp"])
+            self.assertEqual(VW.ViewLayout.from_dict(lay.to_dict()).to_dict(), lay.to_dict())
+        lay = VW.ViewLayout("rhino")
+        lay.set_mode("quad")
+        lay.active, cam = 2, lay.cams[2]                         # el alzado, con su cámara
+        lay.set_order("european")
+        self.assertIs(lay.cams[0], cam)
+        self.assertEqual(lay.active, 0)
+        a, p = lay.cams[0], lay.cams[2]
+        self.assertEqual((a.view, p.view), ("front", "top"))      # la planta, debajo del alzado
+        self.assertEqual(lay.set_order("otro"), {0: 0, 1: 1, 2: 2, 3: 3})
+
     def test_saved_layout_survives_and_bad_ones_do_not_break(self):
         import json
         lay = VW.ViewLayout()
@@ -170,7 +186,7 @@ class Vistas(unittest.TestCase):
         lay.cams[1].orbit(40, 5)
         back = VW.ViewLayout.from_dict(json.loads(json.dumps(lay.to_dict())))
         self.assertEqual(back.to_dict(), lay.to_dict())
-        for bad in (None, [], {"mode": 3}, {"mode": "quad", "active": "x", "big": 9, "ratios": ["a", None]},
+        for bad in (None, [], {"mode": 3}, {"order": []}, {"order": "x"}, {"mode": "quad", "active": "x", "big": 9, "ratios": ["a", None]},
                     {"mode": "quad", "ratios": [float("nan"), 5], "cams": [None, {"view": [], "dist": -1}] * 4},
                     {"cams": [{"target": [1, float("inf"), 0], "yaw": "x", "fov": 0}], "active": {}}):
             got = VW.ViewLayout.from_dict(bad)
@@ -308,7 +324,7 @@ class Pintor(unittest.TestCase):
         im = OFF.render(sc, size=QSize(402, 302), layout=lay)
         for i, (x, y, w, h) in lay.rects(402, 302).items():
             solo = OFF.render(sc, lay.cams[i], QSize(w, h))
-            self.assertEqual(im.pixelColor(x + w // 2, y + h // 2), solo.pixelColor(w // 2, h // 2), VW.QUAD[i])
+            self.assertEqual(im.pixelColor(x + w // 2, y + h // 2), solo.pixelColor(w // 2, h // 2), VW.ORDERS[lay.order][i])
 
     def test_only_what_changed_is_uploaded(self):
         sc = one()
@@ -416,6 +432,13 @@ class Raton(unittest.TestCase):
         self.assertEqual(self.v.layout3d.shown(), [3])
         self.ev("dbl", 700, 500)
         self.assertEqual(len(self.v.layout3d.shown()), 4)
+
+    def test_changing_the_order_moves_the_options(self):
+        self.v.set_option("mode", "hidden", 0)                         # la planta
+        self.v.set_order("european")
+        self.assertEqual(self.v.pane_opts, {2: {"mode": "hidden"}})
+        self.click(*self.where(2, (0, 50, 0)))
+        self.assertEqual(self.v.nodes, [self.a])
 
     def test_state(self):
         d = self.v.state()
