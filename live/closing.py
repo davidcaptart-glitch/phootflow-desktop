@@ -1,68 +1,107 @@
 """Cerrar el evento: la sesión entera pasa por Events como si se abriera ahora la carpeta (sin Qt).
 
-    p = plan(sesion, ajustes)        # calcula y dice qué cambiaría; no toca ninguna decisión
-    accept(p, reject={"DSC1.ARW"})   # lo aplica; lo rechazado se queda como estaba en el directo, como decisión a mano
+    p = plan(sesion, ajustes)                       # calcula y dice qué cambiaría; no toca ninguna decisión
+    accept(p, aspect=LIVE, per={"DSC1.ARW": SESSION})   # lo aplica
 
 `plan` hace lo mismo y en el mismo orden que «Analizar» de Events (`app.Worker.analyze`; una prueba lo compara): recortes con
-el tipo de sesión, una sola curva y color, brillo igualado con las fotos de antes y de después, y descartes comparando toda la
-sesión. Aprovecha el análisis ya hecho. Lo decidido a mano nunca cambia ni sale en la lista.
+el tipo de sesión, una sola curva y color, brillo igualado con las fotos de antes y de después. Aprovecha el análisis ya hecho.
 
-Se puede cerrar más de una vez: si llegan fotos después, el siguiente `plan` solo cuenta lo que cambia desde el cierre
-anterior. La entrega la hace después la exportación de siempre con `p.photos` y `p.st`; la carpeta «Directo» no se toca.
+- **Descartes:** solo se proponen. Lo que Events descartaría (movidas, ojos cerrados, repetidas) se entrega salvo que alguien lo
+  descarte; queda escrito en `live["keep"]` para que Events tampoco lo quite al abrir la carpeta. Se siguen sin entregar las
+  quemadas y las negras que el directo ya apartó, las ilegibles y las dañadas.
+- **Aspecto:** las que cambiarían se entregan «igualadas con toda la sesión» (`SESSION`) o «como se vieron en directo»
+  (`LIVE`: mismo brillo, curva, color y recorte), todas o foto a foto. Lo decidido a mano va siempre como se vio (`locked`).
+- **Tamaño:** nada de esto usa el JPG del directo: la entrega la revela a tamaño completo la exportación de siempre, con
+  `p.photos` y `p.st`. La carpeta «Directo» no se toca.
+
+Se puede cerrar más de una vez: el siguiente `plan` solo cuenta lo que cambia desde el cierre anterior.
 """
 from __future__ import annotations
 
+import copy
 import dataclasses
 import datetime as dt
+import hashlib
+import json
 import os
+import threading
 import time
 
+from . import develop as D
 from . import session as L
 from . import store as ST
+from . import watch as W
 
 EV_SEEN = 0.15              # cambios menores de esto no se notan
 CROP_SEEN = 0.02
 CURVE_SEEN = 2.0            # diferencia de la curva (L de Lab)
-DISCARD, RESCUE, CROP, LIGHT = "discard", "rescue", "crop", "light"
+RESCUE, CROP, LIGHT, LOOK = "rescue", "crop", "light", "look"
+SESSION, LIVE = "session", "live"
+WATCH_MINUTES = 30
 
 
 @dataclasses.dataclass
 class Plan:
     session: object
-    photos: list                # como las dejaría Events al abrir la carpeta entera
+    photos: list                # las de la sesión, como se entregarían (con `keep`)
     st: object                  # ajustes con el estilo ya calibrado, para exportar
-    changes: list               # [{key, name, what: [...], reason, before, after}]
     detected: str = ""          # tipo de evento, si el estilo era «Automático»
+    changes: list = dataclasses.field(default_factory=list)     # [{key, name, what, before, after, aspect}]
+    proposed: dict = dataclasses.field(default_factory=dict)    # archivo -> por qué se propone descartarla (y se entrega)
+    locked: set = dataclasses.field(default_factory=set)        # decididas o retocadas a mano: no se tocan
     look_changed: bool = False  # la curva o el color de la sesión cambian a la vista
     unreadable: list = dataclasses.field(default_factory=list)
+    damaged: list = dataclasses.field(default_factory=list)     # archivos rotos o que no llegaron enteros
+    missing: list = dataclasses.field(default_factory=list)     # ya no están en la carpeta
+    late: list = dataclasses.field(default_factory=list)        # tardías sin decidir: no entran
     unfinished: int = 0         # fotos que aún están llegando o esperan en la cola
-    redo: list = dataclasses.field(default_factory=list)    # ya exportadas que hay que volver a exportar
+    redo: list = dataclasses.field(default_factory=list)        # ya exportadas que hay que volver a exportar
+    before: dict = dataclasses.field(default_factory=dict)      # archivo -> cómo se vio (o cómo quedó en el cierre anterior)
+    after: dict = dataclasses.field(default_factory=dict)       # archivo -> igualada con toda la sesión
+    styles: dict = dataclasses.field(default_factory=dict)      # huella -> estilo
+    base: dict = dataclasses.field(default_factory=dict)        # archivo -> lo que propone Events, sin lo decidido
+    reasons: dict = dataclasses.field(default_factory=dict)     # archivo -> por qué la descartaría Events
+    rows: dict = dataclasses.field(default_factory=dict)        # archivo -> fila que se escribirá al aceptar
+
+    def counts(self) -> dict:
+        """Cifras del resumen. `unseen`: se entregan sin que nadie las haya mirado."""
+        out = [p for p in self.photos if p.keep and not p.error]
+        off = [p for p in self.photos if not p.keep and not p.error]
+        return {"total": len(self.photos), "deliver": len(out), "unseen": sum(not p.reviewed for p in out),
+                "proposed": len(self.proposed), "discarded": sum(p.reviewed for p in off),
+                "aside": sum(not p.reviewed for p in off), "changes": len(self.changes), "locked": len(self.locked),
+                "unreadable": len(self.unreadable), "damaged": len(self.damaged), "missing": len(self.missing),
+                "late": len(self.late), "unfinished": self.unfinished, "redo": len(self.redo),
+                "faces": self.session.faces.on}
 
     def text(self) -> str:
-        n = {w: sum(w in c["what"] for c in self.changes) for w in (DISCARD, RESCUE, CROP, LIGHT)}
-        t = [f"{n[DISCARD]} se descartarían" if n[DISCARD] else "", f"{n[RESCUE]} se recuperarían" if n[RESCUE] else "",
-             f"{n[CROP]} cambian de recorte" if n[CROP] else "", f"{n[LIGHT]} cambian de brillo" if n[LIGHT] else "",
-             "cambia el color de la sesión" if self.look_changed else "",
-             f"{len(self.redo)} ya exportadas se volverían a exportar" if self.redo else "",
-             f"{len(self.unreadable)} no se pueden leer" if self.unreadable else "",
-             f"{self.unfinished} aún están llegando" if self.unfinished else ""]
-        return ", ".join(x for x in t if x) or "No cambia nada"
+        """Para registros y pruebas; la ventana usa `counts()`."""
+        c = self.counts()
+        t = [f"Se entregan {c['deliver']}", f"{c['unseen']} sin mirar" if c["unseen"] else "",
+             f"{c['proposed']} propuestas para descartar" if c["proposed"] else "",
+             f"{c['changes']} cambian de aspecto" if c["changes"] else "",
+             f"{c['redo']} ya exportadas se volverían a exportar" if c["redo"] else "",
+             f"{c['unreadable']} no se pueden leer" if c["unreadable"] else "",
+             f"{c['damaged']} archivos dañados" if c["damaged"] else "",
+             f"{c['late']} llegaron después de cerrar" if c["late"] else "",
+             f"{c['unfinished']} aún están llegando" if c["unfinished"] else ""]
+        return ", ".join(x for x in t if x)
 
 
-def events_pass(photos: list, st, work_dir: str, progress=None, cancelled=lambda: False, lock=None) -> str:
-    """Lo que hace «Analizar» de Events. Deja las fotos y `st.style` listos para exportar; devuelve el tipo detectado."""
+def events_pass(photos: list, st, work_dir: str, progress=None, cancelled=lambda: False, lock=None, on_base=None) -> str:
+    """Lo que hace «Analizar» de Events, sin las caras de «Personas». Deja las fotos y `st.style` listos para exportar;
+    devuelve el tipo detectado. `on_base()` se llama con lo que propone Events, antes de poner lo decidido."""
     import engine as E
     import session_setup as SSU
     import styles as S
     E.load_session(photos, st, work_dir)
     todo = sum(not p.thumb for p in photos)
     E.analyze_many(photos, st, st.workers, (lambda i: progress(i + 1, len(photos))) if progress and todo else None,
-                   cancelled)
+                   cancelled, people=False)
     if cancelled():
         return ""
-    faces = E.face_pass_many(photos, st.workers, None, cancelled)
-    if todo or faces:
-        with lock or L.threading.Lock():
+    if todo:
+        with lock or threading.Lock():
             E.save_session(photos, st, work_dir)
     detected = ""
     if st.style_name in ("", S.AUTO):
@@ -73,14 +112,20 @@ def events_pass(photos: list, st, work_dir: str, progress=None, cancelled=lambda
         p.ev = p.ev_auto
     st.style = dict(st.style, **E.calibrate_session(photos, st))
     E.cull(photos, st)
+    if on_base:
+        on_base()
     E.load_review(photos, work_dir)
     SSU.apply_rules(photos, st.smart_crop, st.auto_enhance)
     return detected
 
 
-def _state(ph) -> dict:
-    return {"keep": ph.keep, "best": ph.best, "crop": [round(float(v), 4) for v in ph.crops.get(ph.best, (0, 0, 1, 1))],
-            "ev": round(ph.ev, 3)}
+def _style_id(style: dict) -> str:
+    return hashlib.sha1(json.dumps(style, sort_keys=True, default=str).encode()).hexdigest()[:16]
+
+
+def _state(ph, look: str) -> dict:
+    return {"keep": ph.keep, "best": ph.best, "crop": [round(float(v), 6) for v in ph.crops.get(ph.best, (0, 0, 1, 1))],
+            "ev": round(ph.ev, 4), "look": ph.live.get("look") if ph.live_style else look}
 
 
 def _look(style: dict) -> dict:
@@ -99,9 +144,28 @@ def _looks_differ(a: dict, b: dict) -> bool:
     return (a.get("cube") or "", bool(a.get("bw"))) != (b.get("cube") or "", bool(b.get("bw")))
 
 
+def _seen(a: dict, b: dict, styles: dict) -> list[str]:
+    """Qué se nota entre dos aspectos de la misma foto."""
+    what = []
+    if max(abs(x - y) for x, y in zip(a["crop"], b["crop"])) > CROP_SEEN:
+        what.append(CROP)
+    if abs(a["ev"] - b["ev"]) > EV_SEEN:
+        what.append(LIGHT)
+    if a["look"] != b["look"] and _looks_differ(styles.get(a["look"]) or {}, styles.get(b["look"]) or {}):
+        what.append(LOOK)
+    return what
+
+
+def by_hand(row: dict) -> bool:
+    """¿Hay algo decidido por una persona? (Events guarda también filas de fotos sin revisar: esas no cuentan). Marcarla
+    favorita no cambia cómo sale, así que no la bloquea."""
+    return bool(row.get("reviewed") or row.get("crop") or ("best" in row and "reviewed" not in row)
+                or any(row.get(k) for k in ("look", "bw_style", "bokeh", "speed", "retouch"))
+                or row.get("lut_strength") is not None)
+
+
 def plan(session, st=None, progress=None, cancelled=lambda: False) -> Plan | None:
     """Qué cambiaría al cerrar. `st`: los ajustes de Events (por defecto, los del directo). None si se cancela."""
-    import engine as E
     was_paused = session.paused
     session.pause()
     try:
@@ -109,89 +173,176 @@ def plan(session, st=None, progress=None, cancelled=lambda: False) -> Plan | Non
             time.sleep(0.05)
         if cancelled():
             return None
-        return _plan(session, st, progress, cancelled, E)
+        return _plan(session, st, progress, cancelled)
     finally:
         if not was_paused:
             session.resume()
 
 
-def _plan(session, st, progress, cancelled, E) -> Plan | None:
+def _plan(session, st, progress, cancelled) -> Plan | None:
+    import engine as E
     st = dataclasses.replace(st or dataclasses.replace(session.st, style=dict(session._base),
                                                        style_name="" if session.auto else session.st.style_name),
                              cache_dir=session.st.cache_dir)
     st.style = dict(st.style)
     session._save_all()
-    photos = E.list_photos(session.folder)
-    detected = events_pass(photos, st, session.wd, progress, cancelled, session._save_lk)
+    with session._lk:
+        session._sync_rows()
+        p = Plan(session, [], st)
+        files = session.watch.files
+        for k, ph in sorted(session.photos.items(), key=lambda kv: kv[0].lower()):
+            f = files.get(k.lower())
+            if ph.live.get("out"):
+                if k in session.late():
+                    p.late.append(k)
+            elif f is None or f.gone or not os.path.exists(ph.path):
+                p.missing.append(k)
+            elif f.status == W.READY:
+                p.photos.append(E.Photo(path=ph.path, extras=list(ph.extras), name=ph.name, same_name=ph.same_name))
+        p.damaged = sorted(f.name for f in files.values() if f.status == W.BROKEN)
+        s = session.status()
+        p.unfinished = s["arriving"] + s[L.QUEUED] + s[L.WORKING]
+        # cómo se han visto: lo del directo o, si ya se cerró una vez, cómo quedaron entonces
+        look = _style_id(session.st.style)
+        p.styles = dict(E.live_looks(session.wd), **{look: dict(session.st.style)})
+        closed = session.store.section("closed")
+        for k, ph in session.photos.items():
+            if k in closed and closed[k].get("look") in p.styles:
+                p.before[k] = closed[k]
+            elif ph.thumb and (session.rec.get(k) or {}).get("state") in (L.DONE, L.ASIDE):
+                p.before[k] = _state(ph, look)
+
+    def base():
+        eyes = [copy.copy(x) for x in p.photos]
+        E.cull(eyes, dataclasses.replace(st, cull_eyes=True))
+        for ph, e in zip(p.photos, eyes):
+            key = os.path.basename(ph.path)
+            p.base[key] = {"keep": ph.keep, "reason": ph.reason, "ev": ph.ev, "best": ph.best, "crops": dict(ph.crops)}
+            old = p.before.get(key)
+            why = ph.reason if not ph.keep else e.reason if not e.keep else ""
+            # propuesta: lo que no es una quemada o negra que el directo ya hubiera apartado
+            if why and (session._why_code(why) or (old and old["keep"])):
+                p.reasons[key] = why
+
+    p.detected = events_pass(p.photos, st, session.wd, progress, cancelled, session._save_lk, base)
     if cancelled():
         return None
+    now = _style_id(st.style)
+    p.styles[now] = dict(st.style)
     with session._lk:
-        closed = session.store.section("closed")
-        before = {k: _state(p) for k, p in session.photos.items()
-                  if p.thumb and (session.rec.get(k) or {}).get("state") in (L.DONE, L.ASIDE)}
-        look = session.store.get("meta", "closed_look") or _look(session.st.style)
-        s = session.status()
-    before.update({k: v for k, v in closed.items() if k in before})
-    p = Plan(session, photos, st, [], detected, _looks_differ(look, _look(st.style)),
-             unfinished=s["arriving"] + s[L.QUEUED] + s[L.WORKING])
-    exported = E.exported_names(session.out)
-    for ph in photos:
+        _settle(p, SESSION, {}, now)
+    return p
+
+
+def _put(ph, base: dict, row: dict, looks: dict, st) -> None:
+    """Deja la foto como la abriría Events con esa fila."""
+    import engine as E
+    import session_setup as SSU
+    ph.keep, ph.reason, ph.reviewed = base["keep"], base["reason"], False
+    ph.ev, ph.best, ph.crops = base["ev"], base["best"], dict(base["crops"])
+    E.apply_review_row(ph, row, looks)
+    SSU.apply_rules([ph], st.smart_crop, st.auto_enhance)
+
+
+def _settle(p: Plan, aspect: str, per: dict, look: str) -> None:
+    """Calcula cómo queda cada foto con lo elegido. No escribe nada."""
+    import engine as E
+    s = p.session
+    p.changes, p.proposed, p.locked, p.unreadable, p.redo, p.rows, p.after = [], {}, set(), [], [], {}, {}
+    closed, exported = s.store.section("closed"), E.exported_names(s.out)
+    for ph in p.photos:
         key = os.path.basename(ph.path)
         if ph.error:
             p.unreadable.append(key)
             continue
-        old, new = before.get(key), _state(ph)
-        if old is None:
-            continue                                    # no salió en el directo: no hay nada que cambie
-        what = []
-        if not ph.reviewed and old["keep"] != new["keep"]:
-            what.append(RESCUE if new["keep"] else DISCARD)
-        by_hand = "best" in (session.rows.get(key) or {})
-        if new["keep"] and not by_hand and max(abs(a - b) for a, b in zip(old["crop"], new["crop"])) > CROP_SEEN:
-            what.append(CROP)
-        if new["keep"] and abs(old["ev"] - new["ev"]) > EV_SEEN:
-            what.append(LIGHT)
-        if what:
-            p.changes.append({"key": key, "name": ph.name, "what": what, "reason": ph.reason, "before": old, "after": new})
-        if key in exported and new["keep"] and (p.look_changed or CROP in what or LIGHT in what):
-            p.redo.append(key)
-    return p
+        row = dict(s.rows.get(key) or {})
+        was = row.pop("live", None) or {}
+        live = {}
+        if key in p.reasons and not row.get("reviewed"):
+            p.proposed[key] = live["keep"] = p.reasons[key]
+        _put(ph, p.base[key], dict(row, live=dict(live)), {}, p.st)
+        new = p.after[key] = _state(ph, look)
+        old = p.before.get(key)
+        retouched = D.retouched(s.folder, ph.path)
+        if retouched or by_hand(row):
+            p.locked.add(key)
+        choice = SESSION
+        if old and not retouched:                       # lo de Studio o Edits ya sale con su propio aspecto
+            what = _seen(old, new, p.styles)
+            if key in p.locked:
+                choice = LIVE
+            elif key in per:
+                choice = per[key]
+            elif was.get("look"):
+                choice = LIVE                           # ya se eligió en un cierre anterior
+            elif what:
+                choice = aspect
+            if new["keep"] and key not in p.locked and not (was.get("look") and choice == LIVE):
+                what = ([RESCUE] if not old["keep"] else []) + what
+                if what:
+                    p.changes.append({"key": key, "name": ph.name, "what": what, "before": old, "after": new,
+                                      "aspect": choice})
+        if choice == LIVE:
+            rect = None if old["best"] == E.CUSTOM_CROP else old["crop"]
+            live.update(ev=old["ev"], look=old["look"], crop=[old["best"], rect])
+        if live:
+            row["live"] = live
+        _put(ph, p.base[key], row, p.styles, p.st)
+        if row or key in s.rows:
+            p.rows[key] = row
+        if key in exported and ph.keep and not retouched:
+            final = _state(ph, look)
+            if key not in closed or _seen(closed[key], final, p.styles):
+                p.redo.append(key)
+    p.look_changed = any(LOOK in c["what"] for c in p.changes)
 
 
-def accept(p: Plan, reject=()) -> None:
-    """Aplica el cierre. `reject`: fotos (archivos) cuyo descarte, rescate o recorte no se quiere: se quedan como en el
-    directo y constan como decididas a mano. El brillo y el color son de toda la sesión: no se rechazan foto a foto."""
+def accept(p: Plan, aspect: str = SESSION, per: dict | None = None, late: str = L.ASK, minutes: float = WATCH_MINUTES,
+           keep_faces: bool = False) -> None:
+    """Aplica el cierre. `aspect`: cómo se entregan las que cambiarían; `per` = {archivo: aspecto} manda sobre él.
+    `late`: qué hacer con lo que llegue en los `minutes` siguientes (ASK avisa y espera; ADD lo revela como siempre; STOP no mira
+    más la carpeta). Las caras de este evento se borran salvo con `keep_faces`, que las deja agrupadas de nuevo."""
     import engine as E
-    s, by_key = p.session, {c["key"]: c for c in p.changes}
-    final = {os.path.basename(ph.path): ph for ph in p.photos}
-    for key in reject:
-        c = by_key[key]
-        kw = {}
-        if DISCARD in c["what"] or RESCUE in c["what"]:
-            kw["keep"] = c["before"]["keep"]
-        if (CROP in c["what"] or kw.get("keep")) and c["before"]["best"] in final[key].crops:
-            kw["best"] = c["before"]["best"]
-        if kw:
-            s.decide(key, **kw)
-            E.apply_review_row(final[key], s.rows[key])
+    s, per = p.session, dict(per or {})
+    if {aspect, *per.values()} - {SESSION, LIVE} or late not in (L.ASK, L.ADD, L.STOP):
+        raise ValueError("Opción de cierre desconocida")
+    hand = sorted(set(per) & p.locked)
+    if hand:
+        raise ValueError(f"{', '.join(hand)}: decidida a mano, no se cambia")
+    look = _style_id(p.st.style)
     with s._lk:
+        s._sync_rows()                                  # lo decidido entre el resumen y «Aceptar» también cuenta
+        per = {k: v for k, v in per.items() if not by_hand(s.rows.get(k) or {})}
+        _settle(p, aspect, per, look)
+        used = {r["live"]["look"] for r in p.rows.values() if (r.get("live") or {}).get("look")} | {look}
+        looks = dict(E.live_looks(s.wd), **{k: p.styles[k] for k in used})
         if p.redo:
             forget_exported(s.out, set(p.redo))
-        for key, ph in final.items():
+        ST.write_atomic(os.path.join(s.wd, E.LIVE_LOOKS), json.dumps(looks).encode("utf-8"))
+        changed = [k for k, r in p.rows.items() if s.rows.get(k) != (r or None)]
+        if changed:
+            for k in changed:
+                s._set_row(k, p.rows[k] or None)
+            s._write_rows()
+            s._undo = []
+            for k in changed:
+                s._apply_row(k)
+        for ph in p.photos:
             if not ph.error:
-                s.store.put("closed", key, _state(ph))
-        s.store.put("meta", "closed_look", _look(p.st.style))
+                s.store.put("closed", os.path.basename(ph.path), _state(ph, look))
         s.store.put("meta", "closed_at", dt.datetime.now().isoformat(timespec="seconds"))
+        s.store.put("meta", "late_mode", late)
+        s.store.put("meta", "late_until", 0 if late == L.STOP else s.now() + minutes * 60)
+        known = {os.path.basename(x.path) for x in p.photos} | set(p.missing)
+        came = [k for k, x in s.photos.items() if k not in known and not x.live.get("out")]
+        if came and late != L.ADD:                      # entró después de hacer el resumen
+            s._hold_late(came)
         s.store.flush()
-
-
-def late(session) -> list[str]:
-    """Fotos que han llegado después del último cierre ([] si no se ha cerrado)."""
-    if not session.store.get("meta", "closed_at"):
-        return []
-    closed = session.store.section("closed")
-    with session._lk:
-        return [k for k, ph in session.photos.items() if k not in closed and not ph.error]
+        s._touch()
+    if keep_faces:
+        s.faces.regroup()
+    else:
+        s.faces.turn_off()
 
 
 def forget_exported(out_dir: str, keys: set) -> None:

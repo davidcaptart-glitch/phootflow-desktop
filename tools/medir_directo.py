@@ -1,8 +1,11 @@
-"""Mide la carpeta en directo con fotos sintéticas: `python tools/medir_directo.py fotos|sesion [n]`.
+"""Mide la carpeta en directo con fotos sintéticas: `python tools/medir_directo.py fotos|sesion|caras [n]`.
 
 - `fotos`: tiempo y memoria de verdad por foto de 26 MP (RAW + JPG), n fotos, con 1 o 2 a la vez (`--hilos`).
 - `sesion`: cuánto cuesta LLEVAR n fotos (cola, reglas, guardado, reabrir), con el análisis y el revelado simulados: no dice
   lo que tarda una foto, sino que la sesión no se vuelve lenta ni se come la memoria al crecer.
+  También lo que tardan el resumen del cierre y aceptarlo.
+- `caras`: sumar las caras de n fotos (5 por foto, 40 personas) a los grupos, con vectores al azar, y el tiempo del modelo por
+  cara con cajas puestas a mano sobre una imagen sintética. Ninguna cara de verdad: no dice nada de aciertos.
 Escribe en una carpeta temporal y la borra. No usa fotos reales.
 """
 import argparse
@@ -17,9 +20,13 @@ import time
 from ctypes import wintypes
 from unittest import mock
 
+import numpy as np
+
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import engine as E                                # noqa: E402
+import people as P                                # noqa: E402
 import styles as S                                # noqa: E402
+from live import closing as K                     # noqa: E402
 from live import develop as D                     # noqa: E402
 from live import session as L                     # noqa: E402
 from tests import live_camera as C                # noqa: E402
@@ -89,7 +96,7 @@ def session(folder, n, workers):
     for _ in range(n - 1):
         cam.take(jpg_file=False)
 
-    def analyze(ph, st):
+    def analyze(ph, st, people=True):
         keep = ph.path, ph.extras, ph.name, ph.same_name
         ph.__dict__.update(copy.deepcopy(model.__dict__))
         ph.path, ph.extras, ph.name, ph.same_name = keep
@@ -126,22 +133,70 @@ def session(folder, n, workers):
         s.tick()
         again = time.perf_counter() - t
         left = len(s._queue)
+        t = time.perf_counter()
+        p = K.plan(s, settings(workers))
+        plan = time.perf_counter() - t
+        t = time.perf_counter()
+        K.accept(p)
+        accept = time.perf_counter() - t
         s.close()
     ms = lambda v: 1000 * statistics.median(v)                                                     # noqa: E731
     print(f"{n} fotos: {total:.0f} s en total; llevar cada una {ms(works[:q]):.0f} ms al principio y {ms(works[-q:]):.0f} ms al "
           f"final (la peor {1000 * max(works):.0f}); mirar la carpeta {ms(ticks[:q]):.0f} → {ms(ticks[-q:]):.0f} ms; cerrar "
-          f"{close:.1f} s; reabrir {again:.1f} s con {left} por rehacer; memoria {base:.0f} → {end:.0f} MB")
+          f"{close:.1f} s; reabrir {again:.1f} s con {left} por rehacer; resumen del cierre {plan:.1f} s y aceptarlo {accept:.1f} s; memoria {base:.0f} → {end:.0f} MB")
+
+
+def faces(folder, n, workers):
+    r = np.random.default_rng(1)
+    who = r.normal(size=(40, 128))
+    who /= np.linalg.norm(who, axis=1, keepdims=True)
+    phs = []
+    for i in range(n):
+        e = who[r.choice(40, 5, replace=False)] + 0.35 * r.normal(size=(5, 128)) / np.sqrt(128)
+        ph = E.Photo(path=f"{i}.ARW")
+        ph.people = {"v": 1, "b": [[0.15 * k, 0.1, 0.15 * k + 0.1, 0.3, 120, 0.95, 300.0] for k in range(5)], "e": P.encode(e)}
+        phs.append(ph)
+    pe, times = P.People().build([], {}), []
+    for ph in phs:
+        t = time.perf_counter()
+        pe.add(ph)
+        times.append(1000 * (time.perf_counter() - t))
+    t = time.perf_counter()
+    pe.save(folder)
+    save = time.perf_counter() - t
+    t = time.perf_counter()
+    full = P.People().build(phs, pe.to_json(), regroup=True, keep_hand=True)
+    q = max(1, n // 10)
+    print(f"{n} fotos, {5 * n} caras: sumar cada foto {statistics.median(times[:q]):.1f} ms al principio y "
+          f"{statistics.median(times[-q:]):.1f} ms al final (la peor {max(times):.0f}); guardar {save:.2f} s; agrupado completo "
+          f"{time.perf_counter() - t:.1f} s; {len(pe.groups())} grupos al sumar y {len(full.groups())} en el completo (son 40)")
+    path = os.path.join(os.environ.get("APPDATA", ""), "PhootFlow", "modelos", P.MODEL_FILE)
+    rec = P.make_recognizer(path)
+    if rec is False:
+        return print("Sin el modelo de caras en este equipo: no se mide")
+    img = r.integers(0, 255, (1067, 1600, 3), np.uint8)
+    rows = []
+    for k in range(5):
+        x, y = 100 + 280 * k, 300
+        rows.append(np.array([x, y, 120, 150, x + 35, y + 55, x + 85, y + 55, x + 60, y + 85, x + 40, y + 115, x + 80, y + 115,
+                              0.95], np.float32))
+    times = []
+    for _ in range(20):
+        t = time.perf_counter()
+        P.describe(rec, img, rows)
+        times.append(1000 * (time.perf_counter() - t))
+    print(f"El modelo: {statistics.median(times) / 5:.0f} ms por cara")
 
 
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
     ap = argparse.ArgumentParser()
-    ap.add_argument("que", choices=("fotos", "sesion"))
+    ap.add_argument("que", choices=("fotos", "sesion", "caras"))
     ap.add_argument("n", type=int, nargs="?", default=0)
     ap.add_argument("--hilos", type=int, default=2)
     a = ap.parse_args()
     d = tempfile.mkdtemp(prefix="pf_directo_")
     try:
-        (photos if a.que == "fotos" else session)(d, a.n or (6 if a.que == "fotos" else 500), a.hilos)
+        {"fotos": photos, "sesion": session, "caras": faces}[a.que](d, a.n or {"fotos": 6, "sesion": 500, "caras": 2000}[a.que], a.hilos)
     finally:
         shutil.rmtree(d, ignore_errors=True)

@@ -71,9 +71,14 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   principal, `start`, `pause`, `decide`, `status`, `alert`, `listing`; `tick`/`work_one` a mano en pruebas). El JPG va a
   `<salida>/Directo/`, que no es entrega (ni ZIP, ni Drive, ni LIBRARY). Usa la caché de análisis y el `revision.json`
   de Events (`E.save_review(rows_of=)`): solo guarda lo decidido a mano. Aparta solo quemadas, negras e ilegibles; lo
-  demás se propone (`proposals`). Curva y color fijos con las 12 primeras. `closing.plan`/`accept` = cerrar: lo mismo que
-  `Worker.analyze` (si cambias su orden, cambia `closing.events_pass`; `tests/test_live_closing.py` los compara).
-  Cámara simulada en `tests/live_camera.py`; medir: `python tools/medir_directo.py fotos|sesion`.
+  demás se propone (`proposals`). Curva y color fijos con las 12 primeras. `alert()` = un solo aviso con `kind`/`data`, sin frases.
+  `closing.plan`/`accept` = cerrar: lo mismo que `Worker.analyze` (si cambias su orden, cambia `closing.events_pass`;
+  `tests/test_live_closing.py` los compara), pero los descartes solo se proponen y se entregan. En Events llega por `Photo.live`
+  (en `revision.json`): `keep` (se propuso descartarla y se entrega), `ev`/`look`/`crop` = «como se vio en directo» (estilo en
+  `directo_aspecto.json` → `Photo.live_style`, manda sobre el de la sesión) y `out` (tardía: ni se entrega, ni se aparta, ni cuenta).
+  Sin `live`, Events va como siempre. Caras (`live/faces.py`): interruptor por evento, apagado; se borran al apagar y al cerrar;
+  `People.add` suma una foto sin rehacer los grupos.
+  Cámara simulada en `tests/live_camera.py`; medir: `python tools/medir_directo.py fotos|sesion|caras`.
   Nombres repetidos en Events (dos cámaras, DSC0001.ARW y .NEF): `list_photos` da dos fotos con `ph.name`
   `DSC0001_ARW`/`DSC0001_NEF`; las salidas se buscan por `ph.name`, nunca por el nombre del archivo sin extensión.
 - `session_file.py` — «<sesión>.phootflow» en la carpeta de la sesión (JSON, salida relativa): con doble clic abre

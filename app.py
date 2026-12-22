@@ -748,6 +748,8 @@ def render_preview(ph: E.Photo, style: dict | None = None) -> np.ndarray:
         a = E.tone(lin, d_ev)
     if abs(d_ang) > 0.01:
         a = E.rotate(a, d_ang)
+    if style and ph.live_style:         # se entrega con el color con que se vio en directo
+        style = dict(style, **{k: v for k, v in ph.live_style.items() if k not in ("look", "bw", "bw_style")})
     if style:
         a = S.apply_color(np.clip(a, 0, 1).astype(np.float32), style)
         if style.get("cube"):

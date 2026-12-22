@@ -34,6 +34,18 @@ def retouch_sig(folder: str, path: str) -> tuple[int, int]:
     return tuple(_mtime(p) for p in _retouch_files(folder, path))
 
 
+def retouched(folder: str, path: str) -> bool:
+    """¿Se entrega con un retoque de Studio o de Edits?"""
+    for p in _retouch_files(folder, path):
+        try:
+            with open(p, encoding="utf-8") as f:
+                if json.load(f).get("_events_override"):
+                    return True
+        except (OSError, ValueError, AttributeError):
+            pass
+    return False
+
+
 def sig(ph, st, folder: str, long_side: int = LONG_SIDE) -> str:
     """Huella de todo lo que decide cómo sale la foto: si no cambia, el JPG del directo vale."""
     d = [st.style, st.nr, st.look, st.bw_style, st.portrait, st.undereye, st.bokeh, st.camera_profile, long_side,

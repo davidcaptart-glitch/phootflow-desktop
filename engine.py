@@ -1392,7 +1392,8 @@ def equalize_exposure(photos: list[Photo]) -> None:
         out = [math.log2(getattr(p, key)) + p.ev_auto for p in group]  # brillo resultante, en EV
         target = _rolling_median(out, 31)
         for p, o, t in zip(group, out, target):
-            p.ev = float(np.clip(p.ev_auto + np.clip(gain * (t - o), -lim, lim), -2.5, EV_MAX + 0.5))
+            if not p.live_style:        # la que se entrega como se vio en directo conserva su brillo
+                p.ev = float(np.clip(p.ev_auto + np.clip(gain * (t - o), -lim, lim), -2.5, EV_MAX + 0.5))
 
 
 def calibrate_session(photos: list[Photo], st: Settings) -> dict:
@@ -1802,19 +1803,18 @@ def develop_lin(lin: np.ndarray, ph: Photo, st: Settings, color_stats: dict | No
     """El revelado de Events sobre una imagen lineal (entera o una zona), SIN girar. Todo es local salvo los
     ajustes de sesión, que llegan en `st`: por eso sirve también para el detalle al 100 % de una zona."""
     sty = dict(styles.BASE, **(ph.live_style or st.style or {}))
-    ev = float(ph.live["ev"]) if ph.live_style else ph.ev
-    g = tone(lin, ev + float(sty["ev_bias"]))
+    g = tone(lin, ph.ev + float(sty["ev_bias"]))
     del lin
     mult = NR_LEVELS[st.nr] * float(sty["nr"])
     # grano: según el ruido MEDIDO en la foto (a resolución completa ≈ el doble que en la de análisis,
     # y corregido por la diferencia de exposición). Si no hay medida, por ISO y exposición.
     # (half_size de LibRaw toma un píxel por celda, no promedia: el ruido medido ya es el de resolución completa)
-    scale = 2 ** (ev - ph.ev_auto) * 255
+    scale = 2 ** (ph.ev - ph.ev_auto) * 255
     if ph.noise_y > 0:
         hl = float(np.clip(0.8 * ph.noise_y * scale, 0.6, 12.0)) * mult
         hc = float(np.clip(max(2.4 * hl, 1.8 * ph.noise_c * scale * mult), 1.0, 16.0))
     else:
-        hl = (0.8 + 0.35 * (math.log2(max(ph.iso, 100) / 100) + max(ev, 0))) * mult
+        hl = (0.8 + 0.35 * (math.log2(max(ph.iso, 100) / 100) + max(ph.ev, 0))) * mult
         hc = min(2.8 * hl, 14.0)
     ycc = cv2.cvtColor(g, cv2.COLOR_RGB2YCrCb)
     del g
@@ -2468,8 +2468,9 @@ def review_row(ph: Photo) -> dict:
     r = {k: getattr(ph, k) for k in _REVIEW_FIELDS}
     if CUSTOM_CROP in ph.crops:
         r["crop"] = list(ph.crops[CUSTOM_CROP])
-    if ph.live:
-        r["live"] = dict(ph.live)
+    live = {k: v for k, v in ph.live.items() if k != "out" or not (ph.reviewed and ph.keep)}
+    if live:
+        r["live"] = live
     return r
 
 
@@ -2535,9 +2536,11 @@ def apply_review_row(ph: Photo, r: dict, looks: dict | None = None) -> bool:
     """Pone en la foto lo decidido (una fila de revision.json). True si estaba revisada a mano."""
     ph.live = dict(r.get("live") or {})
     ph.live_style = dict((looks or {}).get(ph.live.get("look")) or {})
-    if ph.live.get("out"):              # llegó tras cerrar el evento o está dañada: ni se entrega ni se aparta
+    if ph.live.get("out") and not (r.get("reviewed") and r.get("keep")):
+        # llegó tras cerrar el evento: ni se entrega ni se aparta, salvo que se acepte en la revisión
         ph.keep, ph.reason, ph.reviewed = False, ph.live["out"], False
         return False
+    ph.live.pop("out", None)
     if ph.live.get("keep") and not ph.error:
         ph.keep, ph.reason = True, ""
     if r.get("crop") and len(r["crop"]) == 4:
@@ -2630,12 +2633,13 @@ def _delivered(ph: Photo, st: Settings, out_dir: str) -> bool:
     return any(os.path.exists(delivery_path(out_dir, ph.name, size, bw, st.sizes)) for bw in (False, True))
 
 
-def analyze_many(photos: list[Photo], st: Settings, workers: int = 2, on_done=None, cancelled=lambda: False):
+def analyze_many(photos: list[Photo], st: Settings, workers: int = 2, on_done=None, cancelled=lambda: False,
+                 people: bool = True):
     """Analiza en paralelo con hilos (OpenCV y LibRaw sueltan el GIL). `on_done(i)` al terminar cada foto.
     Las fotos que ya traen análisis (recuperado de la caché) no se repiten."""
     def one(i):
         if not cancelled() and not photos[i].thumb:
-            analyze(photos[i], st)
+            analyze(photos[i], st, people)
         return i
 
     set_camera_profile(st.camera_profile)

@@ -8,7 +8,8 @@ Sin `start()` también funciona a mano: `tick()` mira la carpeta una vez y `work
 
 Qué se decide foto a foto: exposición, giro, caras, recorte con el tipo de sesión y brillo igualado con las anteriores. Solo
 se apartan las quemadas, las negras sin arreglo y las que no se pueden leer; las movidas, con ojos cerrados o repetidas se
-**proponen** (`proposals`). La curva y el color de la sesión salen de las primeras `CAL_N` y ya no cambian hasta el cierre
+**proponen** (`proposals`). Tras el cierre se sigue mirando la carpeta un rato: lo que llega se apunta como «tardía» (`late`) y se avisa, sin revelarlo ni
+meterlo en la entrega hasta `add_late`. La curva y el color de la sesión salen de las primeras `CAL_N` y ya no cambian hasta el cierre
 (`live.closing`). Lo decidido a mano manda siempre y se guarda al momento en el `revision.json` de Events.
 
 El JPG del directo va a `<salida>/Directo/`, nunca a Entrega. El análisis es el de Events (misma caché): al abrir después la
@@ -29,12 +30,16 @@ import threading
 import time
 
 from . import develop as D
+from . import faces as LF
 from . import ingest as G
 from . import store as ST
 from . import watch as W
 
 DIR = "Directo"
 QUEUED, WORKING, DONE, ASIDE, FAILED, SKIPPED = "queued", "working", "done", "aside", "failed", "skipped"
+LATE, LEFT = "late", "left"  # llegó tras el cierre: sin decidir, o se decidió dejarla fuera
+LATE_WHY = "Llegó después de cerrar"
+ASK, ADD, STOP = "ask", "add", "stop"   # qué hacer con las tardías: avisar, añadirlas o no mirar más
 CAL_N = 12                  # fotos con las que se fija la curva y el color de la sesión
 EQ_PREV = 15                # anteriores con las que se iguala el brillo
 WINDOW = 40                 # vecinas en el tiempo para proponer descartes
@@ -95,6 +100,7 @@ class LiveSession:
         self.fixed = False                                     # curva y color de la sesión ya fijos
         self.suggested = ""                                    # tipo de evento que parece
         self.seconds = 0.0                                     # media por foto
+        self._heirs: set[str] = set()                          # RAW recién llegados de una foto que ya estaba
         self._groups: dict[str, list] = {}                     # nombre -> fotos (plantillas de engine)
         self._stems: dict[str, set] = {}                       # nombre -> archivos listos
         self._queue: dict[str, tuple[int, int]] = {}           # archivo -> (prioridad, orden de llegada)
@@ -108,6 +114,8 @@ class LiveSession:
         self._retouch: dict = {}
         self._retouch_at = self._saved_at = self._told_at = -1e9
         self._changed = False
+        self.now = time.time                                   # hora de verdad (las pruebas la cambian)
+        self.faces = LF.Faces(self)
         self._undo: list[list] = []                            # [archivo, fila antes, fila después]
         self._free: int | None = None
         self._lk = threading.RLock()
@@ -170,6 +178,7 @@ class LiveSession:
             with self._lk:
                 self._regroup(set(self._stems), restoring=True)
                 self._restore()
+                self.faces.open()
         except BaseException:
             self.store.close()
             raise
@@ -194,7 +203,14 @@ class LiveSession:
                 ph.thumb = b""
         self._calibrate(restoring=True)
         for key, ph in self.photos.items():
-            r = self.rec.get(key) or {}
+            r, row = self.rec.get(key) or {}, self.rows.get(key) or {}
+            if r.get("state") in (LATE, LEFT) and not self._is_out(key) and not (row.get("reviewed") and row.get("keep")):
+                self.rows[key] = dict(row, live=dict(row.get("live") or {}, out=LATE_WHY))      # la fila se perdió
+            if self._is_out(key):
+                E.apply_review_row(ph, self.rows[key])
+                if r.get("state") not in (LATE, LEFT):
+                    self._put(key, state=LATE, reason=LATE_WHY)
+                continue
             if r.get("state") == SKIPPED:
                 continue
             if r.get("sha") != self._sha(ph) or not ph.thumb:
@@ -338,7 +354,8 @@ class LiveSession:
 
     def tick(self) -> bool:
         """Una mirada: archivos nuevos, copias de las tarjetas, sitio en el disco y guardado. True = hay más ya."""
-        events = self.watch.scan()
+        watching = self.watching()
+        events = self.watch.scan() if watching else []
         with self._lk:
             for e in events:
                 if e.kind in (W.FOLDER_LOST, W.FOLDER_BACK):
@@ -357,11 +374,96 @@ class LiveSession:
                 self._wake.notify_all()
             idle = self._dirty and not self._queue and not self._busy
             save = idle and self.clock() - self._saved_at > 60
-        more = self._copy_some() or self.watch.more
+        more = watching and (self._copy_some() or self.watch.more)
         if save:
             self._save_all()
+        self.faces.save()
         self._tell()
         return more
+
+    # ------------------------------------------------------------------ después de cerrar
+    def closed(self) -> bool:
+        return bool(self.store and self.store.get("meta", "closed_at"))
+
+    def watching(self) -> bool:
+        """¿Se sigue mirando la carpeta? Tras el cierre, solo durante el rato acordado."""
+        return not self.closed() or self.now() < (self.store.get("meta", "late_until") or 0)
+
+    def reopen(self) -> None:
+        """«Seguir en directo» tras un cierre: lo que llegue desde ahora entra como siempre."""
+        with self._lk:
+            for k in ("closed_at", "late_until", "late_mode"):
+                self.store.put("meta", k, None)
+            self._flush()
+            self._touch()
+        self.poke()
+
+    def _is_out(self, key: str) -> bool:
+        """Tardía sin aceptar (y nadie la ha aceptado tampoco en la revisión de Events)."""
+        r = self.rows.get(key) or {}
+        return bool((r.get("live") or {}).get("out")) and not (r.get("reviewed") and r.get("keep"))
+
+    def late(self) -> list[str]:
+        """Las que han llegado después de cerrar y esperan a que alguien decida."""
+        with self._lk:
+            return [k for k in self.photos if (self.rec.get(k) or {}).get("state") == LATE]
+
+    def _hold_late(self, keys: list) -> None:
+        """Apunta unas fotos como tardías: ni se analizan, ni se revelan, ni las entrega Events."""
+        import engine as E
+        for k in keys:
+            row = self.rows.setdefault(k, {})
+            row["live"] = dict(row.get("live") or {}, out=LATE_WHY)
+            self._queue.pop(k, None)
+            self._gen[k] = self._gen.get(k, 0) + 1
+            self.proposals.pop(k, None)
+            self._put(k, state=LATE, reason=LATE_WHY)
+        self._write_rows()
+        for k in keys:
+            E.apply_review_row(self.photos[k], self.rows[k])
+        self._tell_late()
+
+    def _tell_late(self) -> None:
+        waiting = self.late()
+        if waiting:
+            self._notice("late", f"{len(waiting)} fotos han llegado después de cerrar", count=len(waiting), files=waiting)
+        else:
+            self._clear("late")
+
+    def add_late(self, keys=None) -> int:
+        """«Añadirla al evento»: se revela como las demás. Entra en la entrega con el siguiente cierre."""
+        with self._lk:
+            self._sync_rows()
+            todo = [k for k in (self.late() if keys is None else keys) if k in self.photos and self._is_out(k)]
+            for k in todo:
+                self._let_in(k)
+            if todo:
+                self._write_rows()
+                self._tell_late()
+                self._flush()
+            return len(todo)
+
+    def _let_in(self, key: str) -> None:
+        row = self.rows.get(key) or {}
+        live = {a: b for a, b in (row.get("live") or {}).items() if a != "out"}
+        row = {a: b for a, b in row.items() if a != "live"}
+        if live:
+            row["live"] = live
+        self._set_row(key, row or None)
+        ph = self.photos[key]
+        ph.live, ph.keep, ph.reason = live, True, ""
+        self._add(key, NEW)
+
+    def leave_out(self, keys=None) -> int:
+        """«Dejarla fuera»: sigue en la carpeta, sin entregar, y no se vuelve a preguntar."""
+        with self._lk:
+            todo = [k for k in (self.late() if keys is None else keys)
+                    if (self.rec.get(k) or {}).get("state") == LATE]
+            for k in todo:
+                self._put(k, state=LEFT, reason=LATE_WHY)
+            self._tell_late()
+            self._flush()
+            return len(todo)
 
     def _folder_event(self, e, what: str) -> None:
         if e.kind == W.FOLDER_LOST:
@@ -432,11 +534,18 @@ class LiveSession:
             if e.kind == W.REPLACED and e.name in self.photos:
                 self._replaced(e.name)
         before = set(self.photos)
+        self._heirs = set()
         self._regroup(stems)
         fresh = [k for k in self.photos if k not in before]
         old = [self.photos[k] for k in fresh if k in self._cached]
         if old:                                                 # ya analizadas en Events: no se repite
             E.load_session(old, self.st, self.wd)
+        if self.closed() and self.store.get("meta", "late_mode") != ADD:
+            # el RAW de una foto que ya estaba no es otra foto: sigue su camino
+            late = [k for k in fresh if k not in self._heirs]
+            fresh = [k for k in fresh if k in self._heirs]
+            if late:
+                self._hold_late(late)
         order = {e.name: i for i, e in enumerate(reversed(events))}
         for k in sorted(fresh, key=lambda k: order.get(k, -1)):
             self._add(k, NEW)
@@ -449,6 +558,9 @@ class LiveSession:
         E._CAMS.pop(old.path, None)
         E._DNG_OF.pop(old.path, None)
         self.photos[key] = E.Photo(path=old.path, extras=old.extras, name=old.name, same_name=old.same_name)
+        self.faces.lost(key)
+        if self._is_out(key):
+            return E.apply_review_row(self.photos[key], self.rows[key])
         self._add(key, NEW)
 
     def _regroup(self, stems: set, restoring: bool = False) -> None:
@@ -499,7 +611,10 @@ class LiveSession:
         r = self.rec.pop(k, None) or {}
         self.store.put("photos", k, None)
         if not host:
-            return
+            return self.faces.gone(k)
+        self.faces.gone(k, host)
+        if not self._is_out(k):
+            self._heirs.add(host)
         if k in self.rows and host not in self.rows:
             self.rows[host] = dict(self.rows[k])
             for u in self._undo:                                # deshacer sigue valiendo para la misma foto
@@ -558,8 +673,11 @@ class LiveSession:
         import engine as E
         with self._lk:
             key = self._next()
-            if key is None:
-                return False
+        if key is None:
+            return self.faces.work_one()                        # lo último de todo, y solo si está encendido
+        with self._lk:
+            if key in self._busy or key not in self._queue or key not in self.photos:
+                return True
             ph, gen = self.photos[key], self._gen[key]
             job = E.Photo(path=ph.path, extras=list(ph.extras), name=ph.name, same_name=ph.same_name)
             f = self.watch.files[key.lower()]
@@ -617,7 +735,7 @@ class LiveSession:
     def _do(self, key, gen, job, stamp, need) -> None:
         import engine as E
         if need:
-            E.analyze(job, self.st)
+            E.analyze(job, self.st, people=False)               # las caras, si acaso, detrás del revelado
             try:
                 now = os.stat(job.path)
             except OSError:
@@ -636,6 +754,7 @@ class LiveSession:
             self._check(key, gen)
             ph = self.photos[key]
             if need:
+                job.people = ph.people
                 keep = {"extras": ph.extras, "name": ph.name, "same_name": ph.same_name}
                 ph.__dict__.update({k: v for k, v in job.__dict__.items() if k not in keep})
                 self._dirty = True
@@ -651,6 +770,8 @@ class LiveSession:
                 if before != stamp[2]:
                     r.pop("ev", None)
                     self._same_shot(key, ph, r, was if before else None)
+                    if (self.rec.get(key) or {}).get("state") == LATE:
+                        return
             self._calibrate()
             self._rules(ph, r)
             self._propose(ph)
@@ -787,7 +908,7 @@ class LiveSession:
         for k, ph in self.photos.items():
             r = self.rec.get(k) or {}
             if not ph.thumb and not ph.error:
-                if k not in self._queue and r.get("state") != SKIPPED:
+                if k not in self._queue and r.get("state") not in (SKIPPED, LATE, LEFT):
                     self._add(k, NEW)
             elif r.get("state") == DONE and k not in self._busy:
                 self._rules(ph, r)
@@ -849,6 +970,11 @@ class LiveSession:
         with self._lk:
             ph = self.photos[key]
             self._sync_rows()
+            if self._is_out(key) and "keep" in kw:
+                if not kw["keep"]:
+                    self.leave_out([key])
+                    return
+                self.add_late([key])                            # aceptarla es añadirla al evento
             row = dict(self.rows.get(key) or {}, **kw)
             if crop is not None:
                 row["crop"], row["best"] = [float(v) for v in crop], kw.get("best", E.CUSTOM_CROP)
@@ -909,6 +1035,11 @@ class LiveSession:
     def _apply_row(self, key: str) -> None:
         """Lleva a la foto lo que hay en su fila y, si cambia cómo sale, la vuelve a revelar."""
         ph, r = self.photos.get(key), self.rec.get(key)
+        if ph is not None and r and r.get("state") in (LATE, LEFT) and not self._is_out(key):
+            self._let_in(key)                                   # aceptada en la revisión de Events
+            self._write_rows()
+            self._tell_late()
+            return
         if ph is None or r is None or not ph.thumb or ph.error:
             return
         self._rules(ph, r)
@@ -934,6 +1065,8 @@ class LiveSession:
                 self._write_rows()
                 self._notice(W.REPLACED, f"{ph.name}: hay otra foto con el mismo nombre. Lo que decidiste de la anterior no "
                                          "se le aplica", key, file=key)
+            if not same and self.closed() and self.store.get("meta", "late_mode") != ADD:
+                return self._hold_late([key])                   # otra foto con su nombre: también ha llegado tarde
         if r.get("jpg_first") and key in self.rows and E._foreign_twin(ph):
             self.rows.pop(key)
             self._write_rows()
@@ -947,6 +1080,7 @@ class LiveSession:
                         if u[0] == k:
                             u[0] = key
                     self._write_rows()
+                self.faces.gone(k, key)
                 self._forget(k)
                 break
 
@@ -1078,9 +1212,9 @@ class LiveSession:
 
     # ------------------------------------------------------------------ lo que se cuenta
     # de más a menos grave; «paused» no es un aviso guardado: lo da `alert()` mientras dure la pausa
-    ORDER = (W.FOLDER_LOST, "disk", "review", "recovered", "internal", "copy", "failed", W.DAMAGED, "aside", W.MISSING,
+    ORDER = (W.FOLDER_LOST, "disk", "review", "recovered", "internal", "copy", "failed", W.DAMAGED, "aside", "late", W.MISSING,
              "paused", W.REPLACED, "renamed", "same_name", "redone", "scene")
-    LASTING = (W.FOLDER_LOST, "disk")                           # siguen mientras dure la causa, aunque se hayan visto
+    LASTING = (W.FOLDER_LOST, "disk", "late")                           # siguen mientras dure la causa, aunque se hayan visto
 
     def _notice(self, kind: str, text: str, about: str = "", **data) -> None:
         """`kind` y `data` son para la ventana, que pone sus palabras; `text` es para registros y pruebas."""
@@ -1133,8 +1267,17 @@ class LiveSession:
                         damaged=sum(f.status == W.BROKEN for f in files),
                         missing=sum(f.gone >= 2 for f in files),
                         copying=sum(len(s.todo) for s in self.sources), paused=self.paused, hold=self.hold,
+                        late=states.count(LATE), closed=self.closed(), watching=self.watching(),
+                        to_deliver=self._new_since_close(), faces=self.faces.status(),
                         folder_lost=self.watch.lost, scene=self.suggested, seconds=round(self.seconds, 2),
                         eta=round(left * self.seconds / max(1, self.workers), 1), alert=self.alert())
+
+    def _new_since_close(self) -> int:
+        """Añadidas después del último cierre: esperan a otro cierre para entrar en la entrega."""
+        if not self.store or not self.closed():
+            return 0
+        done = self.store.data.get("closed", {})
+        return sum(k not in done and not p.error and not p.live.get("out") for k, p in self.photos.items())
 
     @staticmethod
     def _why_code(reason: str) -> str:

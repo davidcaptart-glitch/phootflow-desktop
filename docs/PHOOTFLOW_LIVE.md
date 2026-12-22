@@ -66,7 +66,7 @@ de los invitados (siempre con moderación), y qué hacer con menores e imágenes
 
 ## 6. Caras: agrupar y «Encuentra tus fotos» (D-218)
 
-Pedido por David el 22/12/2026. Nada programado para el directo todavía. Son dos funciones con interruptores separados:
+Pedido por David el 22/12/2026. Programado el motor de la primera (§7), sin ventana; del selfie, nada. Son dos funciones con interruptores separados:
 
 1. **Agrupar caras, para el fotógrafo.** Ya existe en Events («Personas», modelo local, apagado por defecto). En directo se añade
    ir sumando cada foto nueva a sus grupos sin rehacerlos enteros ni perder lo corregido a mano. Las caras se calculan detrás del
@@ -112,24 +112,55 @@ Paquete `live/` (sin Qt). No está registrado como espacio ni en licencias.
 
 | Cuándo | Qué |
 |---|---|
-| Al llegar cada foto | Exposición, giro, caras, recorte con el tipo de sesión, brillo igualado con las 15 anteriores |
+| Al llegar cada foto | Exposición, giro, recorte con el tipo de sesión, brillo igualado con las 15 anteriores |
 | Al llegar, se aparta con su motivo | Solo las quemadas, las negras sin arreglo y las que no se pueden leer |
-| Al llegar, solo se propone | Movidas, ojos cerrados (si está activado) y repetidas, comparando con las vecinas |
+| Al llegar, solo se propone | Movidas, ojos cerrados y repetidas, comparando con las vecinas |
 | Con las 12 primeras | La curva y el color de la sesión. Esas 12 se rehacen una vez; luego no cambia hasta el cierre |
-| Al cerrar | La sesión entera por Events. Primero dice qué cambiaría; se aplica al aceptarlo |
+| Al cerrar | La sesión entera por Events. Primero un resumen de lo que cambiaría; se aplica al aceptarlo |
 
 - El JPG del directo va a `<salida>/Directo/` a 3000 px. No es la entrega: no entra en el ZIP, ni en Drive, ni como entrega en
   LIBRARY. La entrega a tamaño completo la hace la exportación de siempre. «Mejorar con IA» espera a ella.
 - Hay que elegir estilo. En «Automático» se revela con el básico y se dice qué tipo de evento parece.
 - Si el JPG llega antes que su RAW, sale con el JPG y se rehace con el RAW, conservando lo decidido.
-- Lo decidido a mano se guarda al momento en el `revision.json` de Events y nunca lo cambia el cierre. Si se rechaza un cambio del
-  cierre, consta como decidido a mano. El brillo y el color son de toda la sesión: no se rechazan foto a foto.
-- Se puede cerrar varias veces: con una foto tardía, solo cuenta lo que cambia desde el cierre anterior.
+- Lo decidido a mano se guarda al momento en el `revision.json` de Events y se puede deshacer (`undo`), sin pisar lo que se haya
+  decidido después en Events.
+
+**Cerrar (D-221, `live/closing.py`)**
+
+- **Descartes:** se quedan como propuestas y esas fotos **se entregan** salvo que el fotógrafo las descarte. Queda escrito, así que
+  al abrir la carpeta en Events tampoco las quita. No se entregan las quemadas y negras ya apartadas, las ilegibles ni las dañadas.
+- **Aspecto:** las que cambiarían se entregan «igualadas con toda la sesión» o «como se vieron en directo» (mismo brillo, curva,
+  color y recorte), todas o foto a foto. Se puede cambiar de idea en otro cierre.
+- **Candado:** lo decidido a mano sale siempre como se vio. Aceptar una foto es decidir; marcarla solo como favorita, no.
+- **Una foto «como se vio en directo» lleva su propio color:** si después se cambia el estilo o el LUT de la sesión en Events, esa
+  foto no cambia.
+- **Tamaño:** todo se revela otra vez a tamaño completo, también lo de Studio. El JPG rápido nunca se entrega.
+- **Resumen** (`Plan.counts()`): se entregan, sin mirar, propuestas, descartadas, apartadas, ilegibles, dañadas, tardías, aún
+  llegando y ya exportadas que hay que repetir.
+- **Fotos tardías:** la carpeta se mira 30 minutos más. Lo que llegue se apunta y se avisa: ni se analiza, ni se revela, ni lo entrega
+  Events, hasta «añadirla al evento» (entra en el siguiente cierre) o «dejarla fuera». También se puede elegir añadirlas solas o
+  dejar de mirar al cerrar. El RAW de una foto que ya estaba no cuenta como tardía.
+- Se puede cerrar varias veces: solo cuenta lo que cambia desde el cierre anterior.
+
+**Agrupar caras, solo para el fotógrafo (D-218, `live/faces.py`)**
+
+- Dos permisos: «Reconocer caras» del equipo y el interruptor **de este evento**, apagado. Con el del evento apagado no se calcula
+  ninguna, aunque «Personas» esté encendida en Events.
+- Va lo último: solo cuando no queda nada por revelar, y desde la vista previa, sin volver a abrir el RAW.
+- Cada foto suma sus caras a los grupos sin rehacerlos; se conserva lo corregido a mano, también si el RAW llega después del JPG.
+- No usa ni aprende nombres de otras sesiones.
+- Al apagarlo o al cerrar se borran los vectores y los grupos de este evento. Si se va la luz a medias, el borrado se termina al
+  volver a abrir. Con «mantener» (`keep_faces`), al cerrar se agrupa todo de nuevo y no se borra; borrarlas al cerrar la galería
+  está por hacer, con la galería. Si Events ya tenía datos de «Personas» en esa carpeta, encender y apagar aquí también los borra.
+- Del selfie no hay nada programado.
+
+**Más detalles**
+
 - Si el archivo pasa a ser otra foto con el mismo nombre, lo decidido de la anterior no se le aplica, y se dice.
 
 **Comprobado con fotos sintéticas:** cortes en cada escritura del trabajo, archivos a ceros tras un apagón, a medias y rotos, ráfagas,
 disco lleno, carpeta que desaparece y vuelve, dos cámaras con los mismos nombres, tarjeta que vuelve a empezar la numeración, y que el
-cierre da lo mismo que abrir la carpeta entera con «Analizar» de Events.
+cierre da lo mismo que abrir la carpeta entera con «Analizar» de Events, salvo los descartes, que solo se proponen.
 
 **Medido** (`python tools/medir_directo.py`, PC de David con otros programas trabajando, procesador al 70 % aprox.):
 
@@ -140,12 +171,20 @@ cierre da lo mismo que abrir la carpeta entera con «Analizar» de Events.
 
 | Fotos | Llevar cada una, al principio → al final | Mirar la carpeta | Reabrir | Memoria |
 |---|---|---|---|---|
-| 500 | 30 → 31 ms | 77 ms | 0,6 s | 438 → 451 MB |
-| 2000 | 29 → 35 ms | 194 ms | 2,8 s | 437 → 480 MB |
+| 500 | 26 → 29 ms | 58 ms | 0,5 s | 438 → 452 MB |
+| 2000 | 24 → 33 ms | 191 ms | 2,2 s | 439 → 482 MB |
+
+Preparar el resumen del cierre: 4 s con 500 y 16 s con 2000 (mientras tanto el directo espera); aceptarlo, 0,1 y 0,3 s.
+
+- Caras, con vectores al azar (5 por foto, 40 personas): sumar una foto a los grupos, 0,6 ms al empezar y 4,4 ms con 2000 fotos
+  (10 000 caras); el agrupado completo, 0,3 s. El modelo, 15 ms por cara; no incluye buscar las caras en la vista previa. No dice nada
+  de aciertos: no se ha probado con caras reales.
 
 Al reabrir no se repite ninguna. No se ha hecho una sesión entera de 500 o 2000 fotos de tamaño real.
 
 **Sin comprobar:** ARW y NEF de verdad de sus cámaras, carpetas de red o sincronizadas, una tarjeta real y una sesión larga de verdad.
 
-**Para la ventana:** `LiveSession.status()` da las cifras, `alert()` el aviso más importante sin ver (no se quita solo salvo que se
-arregle la causa), `listing()` las fotos con lo que se propone, y `on_change` avisa como mucho cuatro veces por segundo.
+**Para la ventana:** `status()` da las cifras; `alert()`, el único aviso que toca, con `kind` y `data` (sin frases); `listing()`, las
+fotos con lo que se propone (`proposal_code`); `wall()`, las de la pantalla del evento; `decide()`/`undo()`; `late()`, `add_late()`,
+`leave_out()` y `reopen()`; `faces.*`; `closing.plan()`/`accept()`; y `on_change` avisa como mucho cuatro veces por segundo. El aviso «sin
+Internet» llegará con el paso de publicar.
