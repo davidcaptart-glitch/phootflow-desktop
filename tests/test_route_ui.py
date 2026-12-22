@@ -35,7 +35,9 @@ class Palette(unittest.TestCase):
         p.refill("quitar los granos de la cara")
         self.assertTrue(p.list.item(0).text().startswith("Ir a Edits ·"))
         p.refill("editar una foto")
-        self.assertEqual({p.list.item(i).text().split(" ·")[0] for i in range(2)}, {"Ir a Studio", "Ir a Edits"})
+        self.assertTrue(p.list.item(0).text().endswith("?"))   # «¿Cuál necesito?»: la pregunta de cabecera
+        self.assertEqual({p.list.item(i).text().split(" ·")[0] for i in (1, 2)}, {"Ir a Studio", "Ir a Edits"})
+        self.assertEqual(p.list.currentRow(), 1)
         p.refill("licencia")                       # una palabra: la lista de siempre
         self.assertEqual(p.list.item(0).text(), "Licencia")
         p.deleteLater()

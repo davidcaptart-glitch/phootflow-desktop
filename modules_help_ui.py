@@ -328,6 +328,45 @@ class DiffPicture(QWidget):
             self.update()
 
 
+class DoubtCard(QFrame):
+    """«¿Cuál necesito?»: la pregunta de `elegir.json`, su regla y las dos opciones con el logo de su módulo."""
+
+    def __init__(self, d: H.Doubt, on_pick, on_diff, parent=None):
+        super().__init__(parent)
+        self.setObjectName("mhSection")
+        self.setStyleSheet(f"QFrame#mhSection {{ border: 1px solid {T.VIOLET_LIGHT}; }}")
+        self.doubt = d
+        v = QVBoxLayout(self)
+        v.setContentsMargins(14, 12, 14, 12)
+        v.setSpacing(8)
+        v.addWidget(_label(tr("¿Cuál necesito?").upper(), "mhLbl"))
+        v.addWidget(_label(d.question, "mhLead", True))
+        row = QHBoxLayout()
+        row.setSpacing(10)
+        self.options: dict[str, QPushButton] = {}
+        for m, label, state in d.options:
+            b = QPushButton(label)
+            b.setObjectName("mhBtn")
+            b.setCursor(Qt.PointingHandCursor)
+            if m in getattr(BI, "_GLYPH", {}):
+                b.setIcon(BI.qicon(m, 20))
+                b.setIconSize(QSize(20, 20))
+            name = (MC.card(m) or {}).get("name", m)
+            b.setToolTip(name + (" · " + tr("no está en tu licencia") if state == "lock" else ""))
+            b.setStyleSheet(f"QPushButton#mhBtn {{ border-color: {accent(m)}; }}")
+            b.clicked.connect(lambda _=False, mm=m: on_pick(mm))
+            row.addWidget(b)
+            self.options[m] = b
+        row.addStretch(1)
+        self.diff = QPushButton(tr("Ver la diferencia ›"))
+        self.diff.setObjectName("mhLink")
+        self.diff.clicked.connect(on_diff)
+        row.addWidget(self.diff)
+        v.addLayout(row)
+        if d.rule:
+            v.addWidget(_label(d.rule, "mhMuted", True))
+
+
 def section(title: str) -> tuple[QFrame, QVBoxLayout]:
     box = QFrame()
     box.setObjectName("mhSection")
@@ -366,6 +405,7 @@ class ModulesScreen(QWidget):
         self.current = ""
         self.cards: dict[str, ModuleCard] = {}
         self.lit = H.Lit()
+        self.doubt_card = None
         root = QVBoxLayout(self)
         root.setContentsMargins(24, 18, 24, 12)
         root.setSpacing(12)
@@ -539,8 +579,25 @@ class ModulesScreen(QWidget):
         for m, c in self.cards.items():
             c.set_lit("" if not on else ("on" if m in on else "off"))
         self._show_reason()
+        self._show_doubt(H.doubt(self.lit.route) if self.lit.kind == "ask" and self.lit.route is not None else None)
+
+    def _show_doubt(self, d) -> None:
+        """«¿Cuál necesito?» encima de las tarjetas cuando lo escrito puede ser de dos módulos: la pregunta, la regla,
+        las dos opciones (cada una lleva a su ficha, nunca abre el módulo) y «Ver la diferencia ›»."""
+        while self.doubt_host.count():
+            it = self.doubt_host.takeAt(0)
+            if it.widget():
+                it.widget().deleteLater()
+        self.doubt_card = None
+        if d is None:
+            return
+        self.doubt_card = DoubtCard(d, self.show_card, lambda: self.show_page("diff"))
+        self.doubt_host.addWidget(self.doubt_card)
 
     def _show_reason(self) -> None:
+        if self.lit.kind == "ask":   # lo dice la tarjeta de la duda
+            self.reason.hide()
+            return
         text = self.lit.reason if self.lit.kind not in ("none", "chip") or self.lit.modules else ""
         if self.lit.kind in ("out", "none") and self.want.text().strip() and len(self.want.text().split()) >= 2:
             text = self.lit.reason or tr("No sé todavía qué módulo es. Prueba con otras palabras o mira las tarjetas.")

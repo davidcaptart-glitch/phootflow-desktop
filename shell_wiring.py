@@ -472,6 +472,8 @@ def _install_settings(shell) -> None:
     ref = weakref.ref(shell)
     SL.set_opener(lambda sec, key: bool(ref()) and show_settings(ref(), sec, key))
     SL.set_links_opener(lambda: bool(ref()) and show_links(ref()))
+    import modules_help as MH
+    MH.set_opener(lambda m, page: bool(ref()) and show_modules(ref(), m, page))
     try:
         from actions import bind as AB, registry as R, settings as RS
         R.load_builtin()

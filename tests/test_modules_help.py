@@ -158,6 +158,60 @@ class ScreenTest(unittest.TestCase):
         st.mousePressEvent(ev)
         self.assertAlmostEqual(st.split, 0.2, places=1)          # la cortina antes/después se arrastra
 
+    def test_which_one_in_screen(self):
+        s = self._screen()
+        s.want.setText("quiero arreglar esta foto")
+        s._relight()
+        card = s.doubt_card
+        self.assertIsNotNone(card)
+        self.assertEqual(set(card.options), {"studio", "edits"})
+        card.options["edits"].click()                            # lleva a la ficha, nunca abre el módulo
+        self.assertEqual((s.page(), s.current, self.opened), ("card", "edits", []))
+        s.want.setText("quiero arreglar esta foto")
+        s._relight()
+        s.doubt_card.diff.click()
+        self.assertEqual(s.page(), "diff")
+        s.want.setText("un logo para mi estudio")
+        s._relight()
+        self.assertIsNone(s.doubt_card)
+
+    def test_which_one_in_palette(self):
+        import ui
+        from PySide6.QtCore import Qt
+        from PySide6.QtWidgets import QWidget
+        import modules_help as HH
+        opened = []
+        HH.set_opener(lambda m, page: opened.append((m, page)) or True)
+        try:
+            host = QWidget()
+            acts = [("studio", "Ir a Studio", "", lambda: None), ("edits", "Ir a Edits", "", lambda: None)]
+            pal = ui.CommandPalette(host, acts)
+            pal.edit.setText("quiero arreglar esta foto")
+            items = [pal.list.item(i) for i in range(pal.list.count())]
+            self.assertTrue(items[0].text().endswith("?"))
+            self.assertEqual(items[0].flags(), Qt.NoItemFlags)   # la pregunta no se elige
+            self.assertEqual(pal.list.currentRow(), 1)
+            self.assertEqual(items[-1].text(), "Ver la diferencia ›")
+            pal.list.setCurrentRow(pal.list.count() - 1)
+            pal.run()
+            self.assertEqual(opened, [(None, "diff")])
+        finally:
+            HH.set_opener(None)
+
+    def test_which_one_in_welcome(self):
+        import shell_welcome_ui as WU
+        from PySide6.QtWidgets import QPushButton
+        w = WU.WelcomeScreen()
+        w.style = "search"                                       # la C «Describe o suelta», sin guardarla
+        w.rebuild()
+        got = []
+        w.act.connect(lambda k, d: got.append((k, d)))
+        w._fill_hits("quiero arreglar esta foto")
+        diff = [b for b in w.findChildren(QPushButton) if b.objectName() == "wcDiff"]
+        self.assertEqual(len(diff), 1)
+        diff[0].click()
+        self.assertEqual(got[-1], ("modules", "diff"))
+
     def test_shell_wiring(self):
         from PySide6.QtWidgets import QStackedWidget, QWidget
         import shell_wiring as SW

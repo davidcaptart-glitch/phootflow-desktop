@@ -666,10 +666,29 @@ class WelcomeScreen(QWidget):
             if it.widget() is not None:
                 it.widget().deleteLater()
         self.hits = W.search(text, self.ent, self.spaces, self.profiles, self.tutorials)
+        doubt = None
+        if len(text.split()) >= 2:
+            import modules_help as MH
+            doubt = MH.doubt_of(text, self.ent)
+        if doubt is not None:   # «¿Cuál necesito?»: la pregunta encima de sus dos opciones
+            q = _label(doubt.question, "wcTitle")
+            q.setStyleSheet(f"color: {T.TEXT_STRONG}; font-weight: 700; padding: 4px 8px 0 8px;")
+            q.setToolTip(doubt.rule)
+            self.hits_box.addWidget(q)
         for hit in self.hits:
             kind = {"intent": "intent", "space": "space", "profile": "profile", "tutorial": "tutorial"}[hit.kind]
             sub = "Próximamente" if hit.state == "soon" else hit.sub
             self.hits_box.addWidget(self._line(hit.icon, hit.title, sub, kind, hit.id, hit.state == "lock"))
+        if doubt is not None:
+            import settings_link as SL
+            diff = QPushButton(SL.tr("Ver la diferencia ›"))
+            diff.setObjectName("wcDiff")
+            diff.setFlat(True)
+            diff.setCursor(Qt.PointingHandCursor)
+            diff.setStyleSheet("QPushButton#wcDiff { border: 0; background: transparent; padding: 2px 8px; "
+                               f"color: {T.ACCENT}; text-align: left; }}")
+            diff.clicked.connect(lambda: self.act.emit("modules", "diff"))
+            self.hits_box.addWidget(diff)
         if text.strip() and not self.hits:
             self.hits_box.addWidget(_label("No sé qué es eso todavía: prueba con otras palabras o elige abajo.",
                                            "wcMuted"))

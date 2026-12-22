@@ -238,19 +238,42 @@ class CommandPalette(QDialog):
         q = _fold(text).split()
         self.list.clear()
         shown = set()
+        doubt = self._doubt(text)
+        if doubt is not None:   # «¿Cuál necesito?»: la pregunta como cabecera, sin poderse elegir
+            head = QListWidgetItem(I.icon("info", 18), doubt.question)
+            head.setFlags(Qt.NoItemFlags)
+            head.setToolTip(doubt.rule)
+            self.list.addItem(head)
         for ic, name, fn in self._routed(text):
             it = QListWidgetItem(I.icon(ic, 18), name)
             it.setData(Qt.UserRole, fn)
             self.list.addItem(it)
             shown.add(fn)
+        if doubt is not None:
+            import modules_help as MH
+            it = QListWidgetItem(I.icon("info", 18), "Ver la diferencia ›")
+            it.setData(Qt.UserRole, lambda: MH.open_screen(None, "diff"))
+            self.list.addItem(it)
         for ic, name, keys, fn in self.actions:
             hay = _fold(name + " " + keys)
             if fn not in shown and all(w in hay for w in q):
                 it = QListWidgetItem(I.icon(ic, 18), name)
                 it.setData(Qt.UserRole, fn)
                 self.list.addItem(it)
-        if self.list.count():
-            self.list.setCurrentRow(0)
+        for r in range(self.list.count()):
+            if self.list.item(r).flags() & Qt.ItemIsSelectable:
+                self.list.setCurrentRow(r)
+                break
+
+    @staticmethod
+    def _doubt(text):
+        if len(_fold(text).split()) < 2:
+            return None
+        try:
+            import modules_help as MH
+            return MH.doubt_of(text)
+        except Exception:
+            return None
 
     def _routed(self, text) -> list:
         """Con dos o más palabras («quiero quitar los granos»), delante el módulo que elige `module_cards.route`
@@ -290,7 +313,7 @@ class CommandPalette(QDialog):
 
     def run(self):
         it = self.list.currentItem()
-        if it is None:
+        if it is None or it.data(Qt.UserRole) is None:
             return
         fn = it.data(Qt.UserRole)
         self.accept()

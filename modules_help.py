@@ -136,3 +136,28 @@ def tutorial_of(module: str) -> dict | None:
         own = [t for t in _TUT["all"] if (t.get("envs") or [None])[0] == module]
     own.sort(key=lambda t: (t.get("level") != "inicial", -(t.get("minutes") or 0), t.get("id", "")))
     return own[0] if own else None
+
+
+# ------------------------------------------------------------------ abrir la pantalla desde fuera (Ctrl+K, bienvenida)
+_OPENER = {"fn": None}
+
+
+def set_opener(fn) -> None:
+    """El Shell pone aquí cómo abrir la pantalla: `fn(módulo, página)` (lo hace `shell_wiring.install`)."""
+    _OPENER["fn"] = fn
+
+
+def open_screen(module: str | None = None, page: str | None = None) -> bool:
+    """Abre «¿Qué hace cada módulo?» (su ficha o una página: «all», «diff»). Sin Shell no hace nada."""
+    fn = _OPENER["fn"]
+    return bool(fn(module, page)) if fn is not None else False
+
+
+def doubt_of(text: str, ent=None) -> "Doubt | None":
+    """«¿Cuál necesito?» de una petición escrita: la duda entre dos módulos, o None. Nunca lanza."""
+    if len(MC.fold(text).split()) < 2:
+        return None
+    try:
+        return doubt(MC.route(text, ent=ent))
+    except Exception:
+        return None
