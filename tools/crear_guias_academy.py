@@ -576,7 +576,7 @@ Imágenes, notas y colores para mirar mientras trabajas. Se guardan con el proye
 de **Mis referencias**. Por defecto llevan la marca **Solo referencia**: no se exportan ni se comparten.
 
 ## 1. Abrir el panel
-El panel **Referencias** está plegado a la derecha del lienzo en Studio, Graphics, Vector, Flow y Fashion
+El panel **Referencias** está plegado a la derecha del lienzo en los siete módulos (en Events, junto a la ficha)
 (pulsa su pestaña o Ctrl+K › «Referencias: ver el panel»). Cada sesión tiene su tablero. Vacío, te dice qué
 hacer.
 
