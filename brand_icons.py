@@ -20,14 +20,14 @@ GRADIENT = {
     "fashion": ("#FF4D3D", "#FFA06B"),
     "forms": ("#4F8A06", "#C8EC4E"),
     "sculpt": ("#8E1CB0", "#F08CFF"),
-    "render": ("#B07E00", "#FFE066"),
+    "render": ("#7A4A24", "#D9A679"),
 }
 
 # acento de la interfaz (bordes, selección): los tonos que ya usaban las pantallas, legibles sobre el fondo oscuro
 ACCENT = {
     "events": "#F50D8A", "studio": "#E8B04A", "edits": "#4C8DF6", "graphics": "#9B6BFF",
     "vector": "#4CC38A", "flow": "#2EC4D6", "fashion": "#FF7A59",
-    "forms": "#A8D84A", "sculpt": "#D77BEB", "render": "#F2CF3A",
+    "forms": "#A8D84A", "sculpt": "#D77BEB", "render": "#D9A070",
 }
 
 # pictograma en una rejilla de 48: trazo blanco; las piezas con «FILL» van rellenas

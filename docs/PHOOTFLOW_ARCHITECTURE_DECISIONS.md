@@ -221,7 +221,7 @@ sustituida). Las decisiones anteriores siguen en el documento de cada módulo (`
 | D-212 | El espacio en directo (`WS-LIVE`) se vende aparte, como complemento del producto que trae Events (PF-PHO), y va incluido en COMPLETE (PF-ALL). Precio y nombre definitivo, por decidir; sin alta en el catálogo todavía. (`docs/PHOOTFLOW_LIVE.md`) | Aprobada por David (22/12/2026) |
 | D-213 | Pantallas completas de RENDER aprobadas tal como están en el lienzo, página «Entornos 3D» (distribución A; piedra de cerámica, sin diamante; importa GLB y OBJ, STEP más adelante). Se puede construir su ventana. | Aprobada por David (22/12/2026) |
 | D-214 | PhootFlow en directo se empieza ya, en paralelo (modifica el «después de cerrar los siete módulos» de D-210). Primero la carpeta en directo. (`docs/PHOOTFLOW_LIVE.md`) | Pedido por David (22/12/2026) |
-| D-215 | Logos 3D: FORMS y SCULPT con la variante A. RENDER conserva el dibujo y cambia el amarillo por un color que no tenga otro módulo (por elegir). Visor 3D común aprobado, con «Solo 3D» y «Cuatro vistas» (precisa D-200). | Aprobada por David (22/12/2026) |
+| D-215 | Logos 3D: FORMS y SCULPT con la variante A. RENDER conserva el dibujo y cambia el amarillo por el cobre (#7A4A24 → #D9A679). Visor 3D común aprobado, con «Solo 3D» y «Cuatro vistas» (precisa D-200). | Aprobada por David (22/12/2026) |
 
 Las D-180…D-199 son 3D-1…3D-20 de la auditoría 3D (3D-n = D-(179 + n)), respondidas por David una a una el
 22/12/2026 por la sesión coordinadora; contexto y opciones en `docs/PHOOTFLOW_3D_FORMS_SCULPT_RENDER.md`. Se apartó de la
