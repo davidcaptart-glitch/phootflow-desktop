@@ -26,7 +26,7 @@ def handlers(view) -> dict:
         "fashion.garment.variant": v.variant, "fashion.garment.rename": v.rename_garment,
         "fashion.garment.remove": v.remove_garment,
         "fashion.art.image": v.add_image, "fashion.art.vectorize": v.add_vectorized, "fashion.art.text": v.add_text,
-        "fashion.art.jersey": v.add_jersey,
+        "fashion.art.jersey": v.add_jersey, "fashion.art.to_garments": v.art_to_garments,
         "fashion.art.shape": lambda: v.add_vector("shape"), "fashion.art.stripes": lambda: v.add_vector("stripes"),
         "fashion.art.pattern": lambda: v.add_vector("pattern"),
         "fashion.art.trim": lambda: v.add_trim(DZ.TRIM_MOTIFS[0][0]),

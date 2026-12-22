@@ -51,6 +51,8 @@ ACTIONS = [
     _doc("art.stripes", "Arte: añadir rayas", keywords="franjas"),
     _doc("art.pattern", "Arte: añadir textura", keywords="estampado camuflaje motivo"),
     _doc("art.trim", "Arte: añadir ribete", keywords="borde cenefa bajo escote"),
+    _doc("art.to_garments", "Arte: llevar a otras prendas del proyecto…",
+         keywords="mismo diseño varios modelos sudadera polo coleccion copiar"),
     # Capa elegida
     _doc("layer.up", "Capa: subir"),
     _doc("layer.down", "Capa: bajar"),

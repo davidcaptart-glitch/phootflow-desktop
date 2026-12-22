@@ -1025,6 +1025,12 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   borradas), `item_garment` = copia con la combinación aplicada, `compare_rows` + `differs` (columnas que cambian),
   `render_thumbs` con `OffscreenRenderer` y `contact_sheet`/`export_sheet` (hoja PNG). Pruebas en
   `tests/test_fashion_collection.py`.
+  Un diseño en varios modelos (`fashion_transfer.py`, sin ventanas; acción `fashion.art.to_garments`): las capas de una
+  prenda en otras del proyecto, en la pieza equivalente: delantero/espalda a la misma distancia del escote, mangas a la
+  misma de la copa, el resto relativo a su caja; tamaño en mm conservado salvo que no quepa (`FIT_MARGIN`) o
+  proporcional (`scale="fit"`); ribetes si existe el borde. Lo que no tiene sitio se dice. `L["from"]` = origen:
+  aplicar otra vez sustituye la copia (`apply`, `apply_to_many`, `copies_of`). Pruebas en
+  `tests/test_fashion_transfer.py`.
   Ficha técnica en PDF (`fashion_techpack.py`, «Ficha técnica…»): por técnica (`TECHNIQUES` DTF/serigrafía/bordado/
   sublimación), portada, medidas por talla, una página por zona acotada y avisos orientativos (`summary`, `preview`).
   La técnica elegida para cada arte en la barra de FashionMezcla (`L["tech"]`, `FX.zone_tech` = la más repetida de la

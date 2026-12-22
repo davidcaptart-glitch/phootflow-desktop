@@ -2170,6 +2170,34 @@ class FashionView(QWidget):
                                 "Ábrelo en PhootFlow Pro › Moda. Cuando lo cambies allí, guárdalo y tráelo aquí con "
                                 "Móvil › «Traer los cambios del móvil…».")
 
+    def art_to_garments(self) -> None:
+        """Fase 5: el arte de esta prenda (las capas elegidas, o todas) en otras del proyecto, recolocado
+        (`fashion_transfer`). Volver a hacerlo pone al día las copias en lugar de duplicarlas."""
+        import fashion_transfer as FT
+        g = self.cur()
+        title = "Llevar el arte a otras prendas"
+        if self.doc is None or g is None:
+            QMessageBox.information(self, title, "Elige primero una prenda.")
+            return
+        others = [x for x in self.doc["garments"] if x["id"] != g["id"] and self.defn(x) is not None]
+        if not DZ.layers(g) or not others:
+            QMessageBox.information(self, title, "Hace falta una prenda con arte y otra a la que llevarlo.")
+            return
+        every = "Todas las demás prendas"
+        names = [every] + [f"{x['name']} · {x['size']}" for x in others]
+        pick, ok = QInputDialog.getItem(self, title, "¿A qué prenda?", names, 0, False)
+        if not ok:
+            return
+        targets = None if pick == every else [others[names.index(pick) - 1]["id"]]
+        lids = self._sel_ids() or None
+        res = FT.apply_to_many(self.doc, g["id"], self.pieces_of, targets, lids)
+        skipped = [f"{n}: {why}" for r in res.values() for n, why in r["skipped"]]
+        if any(r["added"] or r["updated"] for r in res.values()):
+            self.commit("Llevar el arte a otras prendas", what="all")
+        self.saved_lbl.setText(FT.summary(res))
+        if skipped:
+            QMessageBox.information(self, title, "Sin sitio en la otra prenda:\n" + "\n".join(dict.fromkeys(skipped)))
+
     def _ready_mesh(self, title: str):
         """(prenda, malla caída) o None con el aviso."""
         g = self.cur()
