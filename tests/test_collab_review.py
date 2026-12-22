@@ -223,6 +223,58 @@ class FlowTest(Base):
         self.assertEqual(it2["status"], RV.APPROVED)
 
 
+class ModulesTest(Base):
+    """Marca, rotulación y tatuaje: la revisión común lleva su resultado al estado de cada módulo."""
+
+    def test_brand_application(self):
+        from brand_core import store as BS
+        from collab import review_modules as RM
+        b = BS.create(self.cfg, "Café Luna")
+        raw = BS.load_raw(self.cfg, b["id"])
+        raw.setdefault("applications", []).append({"id": "ap1", "kind": "card", "name": "Tarjeta",
+                                                   "target": {"module": "graphics", "path": self.a},
+                                                   "status": "draft"})
+        BS.save(self.cfg, raw, bump=False)
+        rid = RM.request_brand(self.rv, self.cfg, b["id"], "ap1", approvers=("Ana",))
+        self.assertEqual(RM.request_brand(self.rv, self.cfg, b["id"], "ap1"), rid)       # una abierta: esa
+        self.assertEqual(RM.sync(self.rv, rid, self.cfg), "in_review")
+        self.rv.decide(rid, self.rv.items(rid)[0]["key"], "Ana", "approved")
+        self.assertEqual(RM.sync(self.rv, rid, self.cfg), "approved")
+        app = BS.load_raw(self.cfg, b["id"])["applications"][0]
+        self.assertEqual(app["status"], "approved")
+        self.rv.decide(rid, self.rv.items(rid)[0]["key"], "Ana", "changes")
+        self.assertEqual(RM.sync(self.rv, rid, self.cfg), "approved")                    # no retrocede allí
+
+    def test_signage_project(self):
+        from collab import review_modules as RM
+        from signage import model as SM
+        from signage import store as SS
+        doc = SM.new_project("Furgoneta")
+        SS.STORE.save(self.cfg, doc)
+        v = SM.active_variant(doc)
+        _w(os.path.join(SS.sheets_dir(self.cfg, doc["id"]), v["id"], "left.json"), b'{"pages": []}')
+        rid = RM.request_signage(self.rv, self.cfg, doc["id"], approvers=("Cliente",))
+        self.assertEqual(RM.sync(self.rv, rid, self.cfg), "client_review")
+        key = self.rv.items(rid)[0]["key"]
+        self.rv.decide(rid, key, "Cliente", "changes", "el logo más grande")
+        self.assertEqual(RM.sync(self.rv, rid, self.cfg), "design")
+        self.rv.decide(rid, key, "Cliente", "approved")
+        self.assertEqual(RM.sync(self.rv, rid, self.cfg), "approved")
+        self.assertTrue(SM.active_variant(SS.STORE.load(self.cfg, doc["id"]))["approved"])
+
+    def test_tattoo_design(self):
+        from collab import review_modules as RM
+        from tattoo import model as TM
+        from tattoo import store as TS
+        doc = TM.new_project("Brazo")
+        d = TM.add_design(doc, self.a, name="Rosa")
+        TS.save(self.cfg, doc)
+        rid = RM.request_tattoo(self.rv, self.cfg, doc["id"], d["id"], approvers=("Marta",))
+        self.assertEqual(RM.sync(self.rv, rid, self.cfg), "propuesta")
+        self.rv.reject(rid)
+        self.assertEqual(RM.sync(self.rv, rid, self.cfg), "descartado")
+
+
 class PdfTest(Base):
     """El informe PDF de una revisión de Events (criterio de C4 del roadmap)."""
 
