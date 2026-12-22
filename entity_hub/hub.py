@@ -920,8 +920,10 @@ class Hub:
         items = []
         minors, minors_why = self.minors_state(ref)
         unconfirmed_out, unconfirmed_in = [], 0
+        excluded = 0
         for a in self.cat.assets(item_areas):
             if a["id"] in (p.get("exclude") or []) or a["perms"].get("portal") is False:
+                excluded += 1
                 continue
             if self.cat.privacy(a["id"])["blocked"]:
                 blocked += 1
@@ -956,4 +958,5 @@ class Hub:
                 "appearance": self.appearance(ref, p.get("appearance", "entity")), "scope": {
                     "areas": p.get("areas") or [], "projects": p.get("projects") or []},
                 "items": items, "grants": grants, "expires": p.get("expires"), "notes": notes,
-                "minors": minors, "unconfirmed_out": unconfirmed_out, "transport": None}
+                "minors": minors, "unconfirmed_out": unconfirmed_out, "transport": None,
+                "blocked": blocked, "excluded": excluded}

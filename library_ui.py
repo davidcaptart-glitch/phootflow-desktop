@@ -1897,6 +1897,11 @@ class EntityBoard(QWidget):
             self.scr.open_entity(self.ref)
 
     def portal(self) -> None:
+        """«Compartir portal»: qué verá cada papel antes de publicar (Colab5, D-256)."""
+        if self.ref:
+            import collab_portal_ui as CPU
+            CPU.open_in(self, self.ref)
+            return
         area = next((a["id"] for a in self.hub.areas(self.ref) if a["kind"] == "collaboration"), None)
         if area:
             self.show_area(area)

@@ -107,6 +107,13 @@ def groups(hub, ref: str, plan: dict | None = None) -> tuple[dict[str, dict], li
     return out, left
 
 
+def uploadable(a: dict | None) -> bool:
+    """Si `publish` sube ese activo: solo imágenes que están en este equipo (de ellas sale la vista con marca). La
+    pantalla del portal (`collab_portal`) usa esta misma regla para decir qué verá cada uno."""
+    return bool(a and a.get("path") and os.path.splitext(a["path"])[1].lower() in IMAGE_EXT
+                and os.path.isfile(a["path"]))
+
+
 def preview(hub, ref: str) -> dict:
     """Lo que se publicaría, sin tocar Drive: grupos con personas y elementos, quién no entra, qué queda fuera."""
     plan = hub.portal_plan(ref)
@@ -254,8 +261,7 @@ def publish(drive, hub, ref: str, parent: str = "root", profile: str | None = No
                 a = hub.cat.asset(aid)
                 if progress:
                     progress(n, total, a["name"] if a else aid)
-                if not a or not a.get("path") or os.path.splitext(a["path"])[1].lower() not in IMAGE_EXT \
-                        or not os.path.isfile(a["path"]):
+                if not uploadable(a):
                     stats["skipped"] += 1
                     continue
                 v = RN.render(a["path"], prof, cache, fields={"studio": plan["title"], "project": w["name"]})
