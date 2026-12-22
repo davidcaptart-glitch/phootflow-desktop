@@ -259,7 +259,15 @@ class EventsAdapter(ModuleAdapter):
 
     def sources(self):
         out = []
-        for f in self._folders():
+        folders = self._folders()
+        if self.catalog is not None:             # ¿alguna sesión conocida ha cambiado de sitio? (library.moves)
+            try:
+                from library import moves as MV
+                if MV.reconcile(self.catalog, self.cfg, folders)["moved"]:
+                    folders = self._folders()
+            except Exception:                    # noqa: BLE001 — reconocer movidas nunca para la lectura
+                pass
+        for f in folders:
             o = session_out(f)
             w = os.path.join(o, ".phootflow")
             dl = [os.path.join(o, *p) for p in DELIVERY]

@@ -2451,6 +2451,13 @@ class LibraryScreen(QWidget):
         if self._closed:
             return
         self.plist.clear()
+        from library import moves as MV
+        for p in MV.proposals(self.cfg):                   # sesiones de Events que puede que se hayan movido
+            it = QListWidgetItem(f"¿La sesión «{os.path.basename(p['old'])}» está ahora en {p['new']}?   ·   "
+                                 f"{p['photos']} fotos iguales\n{p['why']} Si dices que sí, lo hecho a mano pasa "
+                                 f"a la nueva; si no, son dos sesiones distintas.")
+            it.setData(Qt.UserRole + 2, p["id"])
+            self.plist.addItem(it)
         for r in self.cat.pending():
             a = self.cat.asset(r["subject"]) if C.is_asset_ref(r["subject"]) else None
             e = self.cat.entity(r["object"])
@@ -2467,10 +2474,26 @@ class LibraryScreen(QWidget):
         self.refresh_stats()
 
     def _decide(self, yes: bool) -> None:
+        from library import moves as MV
+        moved = False
         for it in self.plist.selectedItems():
+            pid = it.data(Qt.UserRole + 2)
+            if pid:
+                try:
+                    if yes:
+                        MV.accept(self.cat, self.cfg, pid)
+                        moved = True
+                    else:
+                        MV.reject(self.cfg, pid)
+                except KeyError:
+                    pass
+                continue
             rid = it.data(Qt.UserRole)
             if rid:
                 (self.cat.confirm if yes else self.cat.reject)(rid)
+        if moved:
+            self.cat.refresh()
+            self.refresh_entities()
         self.refresh_pending()
 
     def propose_names(self) -> None:
