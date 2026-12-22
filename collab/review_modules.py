@@ -35,6 +35,23 @@ def _new(rv, title, items, origin, link_id, approvers, reviewers, mode, quorum, 
     return r["id"]
 
 
+# ------------------------------------------------------------------ entrega de Events
+def request_events(rv, out: str, title: str = "", approvers=(), reviewers=(), mode="any", quorum=1,
+                   by=RV.OWNER, folders=(("Entrega", "Color"),)) -> str:
+    """La entrega de una sesión de Events (las fotos de `Entrega/Color` de su carpeta de salida). Events no tiene
+    estado de revisión propio: el resultado se lee en la revisión y en su informe."""
+    import engine as E
+    items = []
+    for parts in folders:
+        d = os.path.join(out, *parts)
+        for f in sorted(os.listdir(d)) if os.path.isdir(d) else ():
+            if os.path.splitext(f)[1].lower() in E.IMG_EXT:
+                items.append({"path": os.path.join(d, f), "title": os.path.splitext(f)[0]})
+    name = title or os.path.basename(os.path.dirname(os.path.abspath(out))) or "Entrega"
+    return _new(rv, name, items, "events", os.path.normcase(os.path.abspath(out)), approvers, reviewers, mode,
+                quorum, by)
+
+
 # ------------------------------------------------------------------ marca
 def request_brand(rv, cfg: str, brand_id: str, app_id: str, approvers=(), reviewers=(), mode="any", quorum=1,
                   by=RV.OWNER) -> str:

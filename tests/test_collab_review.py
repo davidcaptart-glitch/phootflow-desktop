@@ -289,7 +289,10 @@ class PdfTest(Base):
         QApplication.instance() or QApplication([])
         for p, c in ((self.a, (200, 40, 40)), (self.b, (40, 200, 40))):
             Image.new("RGB", (600, 400), c).save(p, "JPEG")
-        rid, (ka, kb) = self.new()
+        from collab import review_modules as RM
+        rid = RM.request_events(self.rv, self.tmp.name, "Boda Ana", approvers=("Ana",), reviewers=("Luis",),
+                                folders=(("Entrega",),))
+        ka, kb = [it["key"] for it in self.rv.items(rid)]
         self.rv.decide(rid, ka, "Ana", "approved", transport="drive", external_id="x")
         self.rv.decide(rid, kb, "Luis", "changes", "más contraste")
         c = self.rv.comment(rid, "Luis", "¿@Ana lo ves bien?", key=kb)
