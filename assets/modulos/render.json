@@ -1,0 +1,45 @@
+{
+  "schema": 1,
+  "id": "render",
+  "name": "Render",
+  "kind": "module",
+  "state": "soon",
+  "icon": "render",
+  "order": 100,
+  "tagline": "Próximamente: imágenes realistas de objetos en 3D, con luz, materiales y escena.",
+  "purpose": "Está en estudio, no se puede usar todavía. Será el módulo de imágenes realistas a partir de un modelo 3D: materiales, luz de estudio o de entorno y escenas. Para la máxima calidad usará el Blender que tenga instalado cada uno.",
+  "use_when": [
+    "Cuando exista: una imagen fotorrealista de un producto que aún no existe.",
+    "Cuando exista: probar materiales y luces sobre un modelo 3D."
+  ],
+  "not_when": [
+    {"when": "Es una prenda: Fashion ya saca fotos de producto en 4K.", "use": "fashion"},
+    {"when": "Tienes la foto real del producto y quieres mejorarla.", "use": "studio"}
+  ],
+  "examples": [
+    "Quiero un render realista de este modelo.",
+    "Quiero ver la pieza con acabado de madera.",
+    "Quiero una imagen del producto en una escena."
+  ],
+  "inputs": [
+    "Previsto: modelos de Forms y Sculpt, GLB."
+  ],
+  "outputs": [
+    "Previsto: imágenes PNG y EXR."
+  ],
+  "next": [
+    {"module": "graphics", "why": "Previsto: usar el render en un diseño."}
+  ],
+  "coming_from": [
+    {"program": "KeyShot o Blender Cycles", "text": "Previsto: escenas y materiales listos, y Cycles del usuario para lo más exigente."}
+  ],
+  "meanwhile": [
+    {"module": "fashion", "why": "Si es una prenda, sus fotos de producto ya se hacen en 3D."}
+  ],
+  "signals": [
+    ["render", 3], ["renderizar", 3], ["renderizado", 3], ["fotorrealista", 3], ["imagen realista", 2.5],
+    ["keyshot", 3], ["cycles", 3], ["escena 3d", 2.5], ["hdri", 3], ["acabado de madera", 2],
+    ["materiales", 1]
+  ],
+  "source": "docs/PHOOTFLOW_3D_FORMS_SCULPT_RENDER.md §4.3 (propuesta, sin código)"
+}

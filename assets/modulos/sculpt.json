@@ -1,0 +1,45 @@
+{
+  "schema": 1,
+  "id": "sculpt",
+  "name": "Sculpt",
+  "kind": "module",
+  "state": "soon",
+  "icon": "sculpt",
+  "order": 90,
+  "tagline": "Próximamente: convertir tus dibujos en figuras 3D y modelar formas libres.",
+  "purpose": "Está en estudio, no se puede usar todavía. Será un módulo acotado para pasar dibujos de Vector a volumen 3D y retocar la malla. No pretende sustituir a Blender: para escultura completa, esqueletos o animación se trabajará con el Blender que tenga cada uno.",
+  "use_when": [
+    "Cuando exista: dar volumen a un personaje o un logo dibujado en Vector.",
+    "Cuando exista: una figura de forma libre, no de medidas exactas."
+  ],
+  "not_when": [
+    {"when": "Es una pieza con medidas exactas.", "use": "forms"},
+    {"when": "Solo quieres una imagen bonita del objeto.", "use": "render"}
+  ],
+  "examples": [
+    "Quiero pasar mi personaje a 3D.",
+    "Quiero esculpir una figura.",
+    "Quiero dar volumen a este logo."
+  ],
+  "inputs": [
+    "Previsto: dibujos de Vector y mallas."
+  ],
+  "outputs": [
+    "Previsto: mallas GLB u OBJ."
+  ],
+  "next": [
+    {"module": "render", "why": "Previsto: imágenes de la figura."}
+  ],
+  "coming_from": [
+    {"program": "ZBrush o Blender", "text": "Previsto: una parte pequeña de lo que hacen, unida a tus dibujos de Vector."}
+  ],
+  "meanwhile": [
+    {"module": "vector", "why": "Dibujar el personaje o el logo en 2D."}
+  ],
+  "signals": [
+    ["esculpir", 3], ["escultura", 3], ["zbrush", 3], ["blender", 2], ["figura 3d", 3],
+    ["personaje 3d", 3], ["pasar a 3d", 2.5], ["convertir en 3d", 2.5], ["dar volumen", 2.5], ["malla", 2],
+    ["modelo 3d", 1.5], ["3d", 1], ["a 3d", 2.5]
+  ],
+  "source": "docs/PHOOTFLOW_3D_FORMS_SCULPT_RENDER.md §4.2, §7 (propuesta, sin código)"
+}

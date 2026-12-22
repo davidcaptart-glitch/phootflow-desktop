@@ -1,0 +1,47 @@
+{
+  "schema": 1,
+  "id": "forms",
+  "name": "Forms",
+  "kind": "module",
+  "state": "soon",
+  "icon": "forms",
+  "order": 80,
+  "tagline": "Próximamente: piezas en 3D con medidas exactas, para fabricar o imprimir en 3D.",
+  "purpose": "Está en estudio, no se puede usar todavía. Será el módulo de piezas sólidas con medidas exactas, como SketchUp o un programa de CAD: dibujar un plano, darle volumen y exportarlo para fabricar. El plano podrá venir de Vector.",
+  "use_when": [
+    "Cuando exista: una pieza con medidas exactas (carcasa, soporte, mueble, maqueta).",
+    "Cuando exista: un archivo para impresora 3D o para fabricar."
+  ],
+  "not_when": [
+    {"when": "Es una forma orgánica, como una figura o un personaje.", "use": "sculpt"},
+    {"when": "Es una prenda.", "use": "fashion"}
+  ],
+  "examples": [
+    "Quiero diseñar una carcasa para imprimir en 3D.",
+    "Quiero modelar un mueble con sus medidas.",
+    "Quiero sacar un STL de una pieza."
+  ],
+  "inputs": [
+    "Previsto: planos de Vector y DXF."
+  ],
+  "outputs": [
+    "Previsto: STEP, STL y planos."
+  ],
+  "next": [
+    {"module": "render", "why": "Previsto: imágenes realistas de la pieza."}
+  ],
+  "coming_from": [
+    {"program": "SketchUp", "text": "Previsto: modelar empujando caras, con un núcleo de CAD debajo."},
+    {"program": "Fusion 360 o FreeCAD", "text": "Previsto: sólidos exactos con su historial de operaciones."}
+  ],
+  "meanwhile": [
+    {"module": "vector", "why": "Dibujar el plano en 2D con medidas y exportarlo a DXF."}
+  ],
+  "signals": [
+    ["cad", 3], ["medidas exactas", 2.5], ["solido", 2], ["solidos", 2], ["sketchup", 3],
+    ["fusion 360", 3], ["freecad", 3], ["solidworks", 3], ["imprimir en 3d", 3], ["impresion 3d", 3],
+    ["impresora 3d", 3], ["stl", 2.5], ["step", 1.5], ["carcasa", 2.5], ["pieza 3d", 3],
+    ["mueble", 1.5], ["maqueta 3d", 3], ["modelar una pieza", 3]
+  ],
+  "source": "docs/PHOOTFLOW_3D_FORMS_SCULPT_RENDER.md §4.1, §6.10, §6.11 (propuesta, sin código)"
+}

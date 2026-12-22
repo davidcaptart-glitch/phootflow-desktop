@@ -1,0 +1,45 @@
+{
+  "schema": 1,
+  "id": "library",
+  "name": "Library",
+  "kind": "place",
+  "state": "available",
+  "icon": "library",
+  "order": 5,
+  "tagline": "El sitio donde está todo junto: cada archivo de cada módulo, ordenado por cliente, proyecto o marca.",
+  "purpose": "No es un módulo de edición: es el lugar común. Reúne las sesiones de Events, las fotos de Studio y Edits, los diseños, dibujos, documentos y prendas, sin moverlos de su carpeta. Busca por nombre o por lo que sale en la foto, dice dónde se usa cada archivo y lo abre en su módulo.",
+  "use_when": [
+    "No sabes dónde guardaste algo.",
+    "Quieres ver todo lo de un cliente, una marca o un proyecto.",
+    "Quieres saber en qué diseños se usa una foto o un logo.",
+    "Quieres recuperar los originales de una sesión archivada."
+  ],
+  "not_when": [
+    {"when": "Quieres editar o crear algo: Library solo lo abre en su módulo.", "use": "events"}
+  ],
+  "examples": [
+    "Quiero encontrar las fotos de la boda de Laura y Marcos.",
+    "Quiero ver todo lo que he hecho para el club.",
+    "Quiero saber dónde he usado este logo.",
+    "Quiero buscar fotos en las que salga una tarta."
+  ],
+  "inputs": [
+    "Lo que ya hay en los módulos y las carpetas que añadas."
+  ],
+  "outputs": [
+    "Nada nuevo: abre cada archivo en su módulo."
+  ],
+  "next": [],
+  "coming_from": [
+    {"program": "Adobe Bridge", "text": "Ver y buscar todo, pero ordenado por clientes y proyectos y con dónde se usa cada archivo."},
+    {"program": "El catálogo de Lightroom", "text": "Lo mismo para todo lo que hace PhootFlow, no solo las fotos."}
+  ],
+  "signals": [
+    ["encontrar", 3.5], ["buscar", 3.5], ["busco", 1.5], ["donde esta", 2.5], ["donde guarde", 3],
+    ["donde tengo", 2.5], ["todo lo de", 2.5], ["todo lo que he hecho", 3], ["archivos del cliente", 3], ["organizar mis archivos", 3],
+    ["donde se usa", 3], ["donde he usado", 3], ["recuperar originales", 2.5], ["recuperar los originales", 2.5], ["biblioteca", 2.5],
+    ["library", 3], ["bridge", 2.5], ["en las que salga", 2.5], ["en las que sale", 2.5], ["buscar las fotos", 3.5],
+    ["buscar fotos", 3.5]
+  ],
+  "source": "CLAUDE.md · library/, library_ui.py"
+}

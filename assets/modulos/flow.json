@@ -1,0 +1,59 @@
+{
+  "schema": 1,
+  "id": "flow",
+  "name": "Flow",
+  "kind": "module",
+  "state": "available",
+  "icon": "flow",
+  "order": 70,
+  "tagline": "Monta documentos de muchas páginas, álbumes, catálogos, revistas o presentaciones, y déjalos listos para imprenta.",
+  "purpose": "Para maquetar como en InDesign: páginas maestras, dobles páginas, texto que pasa de un marco a otro, estilos, notas al pie, índice, tablas, combinar datos de un Excel, maquetar un álbum solo con las fotos, presentaciones a pantalla completa, revisión de imprenta y PDF con sangrado. También comparte galerías y revisiones por Drive para que el cliente comente.",
+  "use_when": [
+    "El resultado tiene muchas páginas: álbum, fotolibro, catálogo, revista, dossier.",
+    "Quieres presentar algo a pantalla completa (diapositivas, moodboard).",
+    "El texto es largo y tiene que fluir entre páginas.",
+    "Vas a imprenta y necesitas revisar sangrados, resolución y lomo.",
+    "Quieres que el cliente vea las páginas y deje comentarios."
+  ],
+  "not_when": [
+    {"when": "Es una sola pieza: un post, una invitación, un cartel.", "use": "graphics"},
+    {"when": "Primero hay que editar las fotos de la sesión.", "use": "events"},
+    {"when": "Es un logo o una ilustración.", "use": "vector"}
+  ],
+  "examples": [
+    "Quiero maquetar el álbum de la boda.",
+    "Quiero un catálogo de productos a partir de un Excel.",
+    "Quiero preparar una presentación para el cliente.",
+    "Quiero revisar el PDF antes de mandarlo a imprenta.",
+    "Quiero que los novios vean el álbum y comenten las páginas.",
+    "Quiero hacer una revista con artículos y notas al pie."
+  ],
+  "inputs": [
+    "Fotos de Events, Studio y Edits; diseños de Graphics y dibujos de Vector (por referencia).",
+    "Textos .txt, .md o .docx; tablas CSV o Excel; vídeo y fuentes."
+  ],
+  "outputs": [
+    "PDF de imprenta (con TrimBox y BleedBox), PDF técnico, EPUB, imágenes.",
+    "Galería o revisión en Google Drive con comentarios."
+  ],
+  "next": [
+    {"module": "library", "why": "Tener el documento junto al cliente o el proyecto."}
+  ],
+  "coming_from": [
+    {"program": "InDesign", "text": "Maestras, marcos enlazados, estilos de párrafo y carácter, preflight y PDF de imprenta."},
+    {"program": "Programas de álbumes (Fundy, SmartAlbums)", "text": "Maquetar con las fotos de la sesión y la revisión del cliente."},
+    {"program": "PowerPoint o Keynote", "text": "Presentaciones a pantalla completa con vídeo."}
+  ],
+  "signals": [
+    ["album", 3], ["albumes", 3], ["fotolibro", 3], ["libro", 2.5], ["revista", 3],
+    ["catalogo", 3], ["catalogos", 3], ["maquetar", 3], ["maquetacion", 3], ["indesign", 3],
+    ["paginas", 2], ["varias paginas", 2.5], ["muchas paginas", 3], ["presentacion", 3], ["diapositivas", 3],
+    ["powerpoint", 2.5], ["keynote", 2.5], ["moodboard", 3], ["dossier", 2.5], ["portfolio", 2.5],
+    ["porfolio", 2.5], ["memoria anual", 2.5], ["periodico", 2.5], ["boletin", 2], ["diagrama", 2.5],
+    ["organigrama", 2.5], ["esquema", 1.5], ["ebook", 3], ["epub", 3], ["indice", 2],
+    ["notas al pie", 3], ["combinar datos", 3], ["excel", 1.5], ["csv", 2], ["galeria", 1.5],
+    ["que comente", 2.5], ["comentarios", 1.5], ["revision del cliente", 2.5], ["imprenta", 1.5], ["preflight", 2.5],
+    ["sangrado", 1.5], ["lomo", 2.5], ["linea temporal", 2], ["fundy", 3], ["smartalbums", 3]
+  ],
+  "source": "CLAUDE.md · flow*.py, production.py, flow_share.py"
+}

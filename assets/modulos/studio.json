@@ -1,0 +1,63 @@
+{
+  "schema": 1,
+  "id": "studio",
+  "name": "Studio",
+  "kind": "module",
+  "state": "available",
+  "icon": "studio",
+  "order": 20,
+  "tagline": "Revela y ajusta una foto con calma: luz, color, encuadre y estilo, sin estropear el original.",
+  "purpose": "Para trabajar foto a foto como en Lightroom: exposición, balance de blancos, curvas, máscaras por zonas, corrección de lente y perspectiva, HDR y panorámicas, presets (también los de Lightroom), desenfocar el fondo, color selectivo y grano de película. Cada cambio se puede deshacer y el archivo original no se toca.",
+  "use_when": [
+    "Tienes una o pocas fotos y quieres dejarlas perfectas de luz y color.",
+    "La foto está oscura, quemada, torcida o con las verticales inclinadas.",
+    "Quieres juntar varias fotos en un HDR o en una panorámica.",
+    "Quieres aplicar o crear un preset, o usar los que traías de Lightroom."
+  ],
+  "not_when": [
+    {"when": "Son cientos de fotos de la misma sesión.", "use": "events"},
+    {"when": "Hay que retocar la piel, quitar a una persona o cambiar el fondo.", "use": "edits"},
+    {"when": "Quieres poner la foto en un cartel, una invitación o un post con texto.", "use": "graphics"}
+  ],
+  "examples": [
+    "Quiero revelar este RAW que salió muy oscuro.",
+    "Quiero enderezar el edificio y que las paredes salgan rectas.",
+    "Quiero juntar estas tres fotos en un HDR.",
+    "Quiero desenfocar el fondo del retrato.",
+    "Quiero dejar la foto en blanco y negro con el vestido en color.",
+    "Quiero usar mis presets de Lightroom."
+  ],
+  "inputs": [
+    "Una foto o una carpeta: RAW, JPG, TIFF, PNG, HEIC.",
+    "Presets de Lightroom (.xmp, .lrtemplate) y LUT .cube."
+  ],
+  "outputs": [
+    "JPG o TIFF de 16 bits, en sRGB o en un espacio de color amplio.",
+    "Copias virtuales e instantáneas de la misma foto."
+  ],
+  "next": [
+    {"module": "edits", "why": "Retocar piel, quitar objetos o hacer un montaje."},
+    {"module": "graphics", "why": "Usar la foto en un diseño."},
+    {"module": "vector", "why": "Convertirla en ilustración vectorial."}
+  ],
+  "coming_from": [
+    {"program": "Lightroom o Camera Raw", "text": "Los mismos paneles: básicos, curvas, HSL, máscaras, geometría, lente y presets."},
+    {"program": "Capture One", "text": "Revelado de RAW con perfiles de cámara y prueba de color para imprimir."}
+  ],
+  "signals": [
+    ["revelar", 3], ["revelado", 3], ["raw", 1.5], ["arw", 2], ["nef", 2],
+    ["dng", 1.5], ["lightroom", 3], ["camera raw", 3], ["capture one", 3], ["exposicion", 2],
+    ["balance de blancos", 3], ["temperatura", 1.5], ["tono", 0.5], ["curvas", 2], ["contraste", 1.5],
+    ["luces y sombras", 2], ["sombras", 1], ["saturacion", 1.5], ["colores", 1], ["preset", 2.5],
+    ["presets", 2.5], ["perfil de color", 1.5], ["lut", 1], ["hdr", 3], ["horquillado", 3],
+    ["panorama", 3], ["panoramica", 3], ["enderezar", 2], ["torcida", 2], ["horizonte", 1.5],
+    ["verticales", 2.5], ["paredes rectas", 2.5], ["aberracion", 2.5], ["vineteo", 2], ["ruido", 2],
+    ["nitidez", 1.5], ["desenfocar el fondo", 2.5], ["fondo desenfocado", 2.5], ["bokeh", 2.5], ["color selectivo", 3],
+    ["en color y el resto", 2.5], ["blanco y negro", 1], ["grano", 1.5], ["pelicula", 1], ["analogico", 1.5],
+    ["oscura", 1.5], ["oscuro", 1], ["quemada", 1.5], ["subexpuesta", 2], ["sobreexpuesta", 2],
+    ["muy clara", 1], ["foto a foto", 2.5], ["una a una", 2], ["esta foto", 1], ["una foto", 1],
+    ["copia virtual", 3], ["copias virtuales", 3], ["prueba de color", 3], ["luz", 0.5], ["en color", 2.5],
+    ["color", 1]
+  ],
+  "source": "CLAUDE.md · studio.py, studio_engine.py, masks.py, lens.py, studio_merge.py"
+}

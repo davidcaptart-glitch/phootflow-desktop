@@ -1,0 +1,61 @@
+{
+  "schema": 1,
+  "id": "vector",
+  "name": "Vector",
+  "kind": "module",
+  "state": "available",
+  "icon": "vector",
+  "order": 50,
+  "tagline": "Dibuja logos e ilustraciones que se ven nítidos a cualquier tamaño, de una pegatina a una valla.",
+  "purpose": "Para dibujar como en Illustrator o Affinity: pluma y nodos, formas, combinar formas, pincel vectorial y pintura, simetría en vivo, reglas de perspectiva, degradados, texto en una curva, símbolos y efectos. Convierte una imagen en vector y exporta a SVG, PDF, EPS y DXF para corte o láser.",
+  "use_when": [
+    "Necesitas un logo, un icono o una ilustración que escale sin perder calidad.",
+    "Quieres convertir un dibujo o un logo en foto a vector.",
+    "Vas a cortar en vinilo, plotter o láser y necesitas trazos limpios.",
+    "Quieres dibujar con tableta: pincel, simetría, perspectiva."
+  ],
+  "not_when": [
+    {"when": "Es un post, un cartel o una invitación con fotos y plantilla.", "use": "graphics"},
+    {"when": "Es un documento de muchas páginas.", "use": "flow"},
+    {"when": "Es una foto que hay que retocar.", "use": "edits"}
+  ],
+  "examples": [
+    "Quiero diseñar el logo de mi estudio.",
+    "Quiero pasar a vector este logo que tengo en JPG.",
+    "Quiero dibujar un mandala con simetría.",
+    "Quiero un archivo SVG para cortar en vinilo.",
+    "Quiero ilustrar un personaje con la tableta."
+  ],
+  "inputs": [
+    "SVG, imágenes para vectorizar o calcar, PNG y fotos colocadas.",
+    "Tableta gráfica (Wacom, XP-Pen, Huion…) con presión."
+  ],
+  "outputs": [
+    "SVG, PNG, PDF por mesa de trabajo, EPS, PostScript y DXF.",
+    "Dibujos .pfvector que se colocan enlazados en Graphics, Flow, Edits y Fashion."
+  ],
+  "next": [
+    {"module": "graphics", "why": "Usar el logo en tarjetas, carteles o posts."},
+    {"module": "fashion", "why": "Estampar el dibujo en una prenda."},
+    {"module": "flow", "why": "Llevarlo a un manual o un catálogo."}
+  ],
+  "coming_from": [
+    {"program": "Illustrator", "text": "Pluma, nodos, Buscatrazos, símbolos, texto en trazado, ancho de trazo variable y exportar a SVG, PDF o EPS."},
+    {"program": "Affinity Designer", "text": "Modos Vector, Pincel y Exportar, paneles que se acoplan y mesas de trabajo."},
+    {"program": "Inkscape", "text": "SVG en los dos sentidos y vectorizar imágenes."},
+    {"program": "Procreate", "text": "Pinceles con presión, simetría y perspectiva, pero con el dibujo en vectores."}
+  ],
+  "signals": [
+    ["logo", 3], ["logos", 3], ["logotipo", 3], ["isotipo", 3], ["illustrator", 3],
+    ["inkscape", 3], ["affinity", 2.5], ["procreate", 2], ["vector", 2.5], ["vectorial", 3],
+    ["vectorizar", 3], ["pasar a vector", 3], ["svg", 3], ["eps", 2.5], ["dxf", 2.5],
+    ["icono", 2.5], ["iconos", 2.5], ["ilustracion", 2.5], ["ilustraciones", 2.5], ["ilustrar", 2.5],
+    ["dibujar", 2], ["dibujo", 2], ["pluma", 2.5], ["nodos", 3], ["trazado", 2],
+    ["trazados", 2], ["bezier", 3], ["mandala", 3], ["simetria", 2.5], ["pincel", 1.5],
+    ["boceto", 1.5], ["calcar", 2], ["lettering", 2.5], ["caligrafia", 2], ["a cualquier tamaño", 3],
+    ["sin perder calidad", 2.5], ["vinilo", 2.5], ["plotter", 2.5], ["corte", 1], ["laser", 1],
+    ["personaje", 1.5], ["mascota de la marca", 2], ["tableta", 2], ["wacom", 2.5], ["poner el logo", -2],
+    ["poner mi logo", -2], ["con mi logo", -2], ["con el logo", -2], ["con su logo", -2], ["con nuestro logo", -2]
+  ],
+  "source": "CLAUDE.md · vector*.py, ai_core/vectorize, draw/"
+}

@@ -1,0 +1,62 @@
+{
+  "schema": 1,
+  "id": "graphics",
+  "name": "Graphics",
+  "kind": "module",
+  "state": "available",
+  "icon": "graphics",
+  "order": 40,
+  "tagline": "Diseña piezas con fotos y texto en minutos: invitaciones, carteles, posts y tarjetas, con plantillas.",
+  "purpose": "Para el diseño del día a día como en Canva: plantillas de bodas, comuniones, fiestas, deporte, negocio y redes, tu kit de marca, textos con efectos, elementos y fuentes, código QR, animaciones a MP4 o GIF y PDF listo para imprenta. También propone diseños con las fotos de tu sesión.",
+  "use_when": [
+    "Quieres una pieza de una o pocas páginas con fotos y texto.",
+    "Necesitas los tamaños de Instagram, Facebook, historias o carrusel.",
+    "Vas a imprimir una invitación, un cartel, una tarjeta o un recordatorio.",
+    "Quieres partir de una plantilla y cambiar lo tuyo."
+  ],
+  "not_when": [
+    {"when": "Es un logo o un dibujo que tiene que verse bien a cualquier tamaño, con nodos precisos.", "use": "vector"},
+    {"when": "Es un álbum, catálogo o revista de muchas páginas.", "use": "flow"},
+    {"when": "Hay que retocar la foto en sí (piel, objetos, fondo).", "use": "edits"}
+  ],
+  "examples": [
+    "Quiero hacer las invitaciones de la comunión.",
+    "Quiero un post para Instagram con la foto del partido.",
+    "Quiero un cartel para el concierto del viernes.",
+    "Quiero tarjetas de visita con mi logo.",
+    "Quiero un carrusel con las mejores fotos de la boda.",
+    "Quiero animar el diseño y sacarlo en vídeo."
+  ],
+  "inputs": [
+    "Fotos, logos, SVG y dibujos de Vector (enlazados).",
+    "Fotos de la sesión de Events."
+  ],
+  "outputs": [
+    "PNG, JPG, WebP, PDF de imprenta (con sangrado y marcas), SVG.",
+    "Vídeo MP4, GIF o WebP animado."
+  ],
+  "next": [
+    {"module": "flow", "why": "Reunir varios diseños en un documento de páginas."},
+    {"module": "fashion", "why": "Llevar el diseño a una prenda."},
+    {"module": "vector", "why": "Afinar un logo o una ilustración."}
+  ],
+  "coming_from": [
+    {"program": "Canva", "text": "Plantillas, kit de marca, elementos, fuentes y animación, sin depender de internet para diseñar."},
+    {"program": "Photoshop o Illustrator para piezas sueltas", "text": "Lo mismo de forma más rápida, con plantillas y tamaños de cada red."}
+  ],
+  "signals": [
+    ["canva", 3], ["invitacion", 3], ["invitaciones", 3], ["cartel", 2.5], ["carteles", 2.5],
+    ["flyer", 3], ["flyers", 3], ["folleto", 2], ["poster", 2.5], ["tarjeta de visita", 3],
+    ["tarjetas de visita", 3], ["tarjeta", 1.5], ["tarjetas", 1.5], ["post", 2.5], ["posts", 2.5],
+    ["publicacion", 2], ["instagram", 2.5], ["stories", 2.5], ["story", 2], ["historia", 1],
+    ["historias", 1], ["carrusel", 2.5], ["redes", 2], ["redes sociales", 2.5], ["facebook", 2],
+    ["tiktok", 1.5], ["linkedin", 1.5], ["plantilla", 2], ["plantillas", 2], ["banner", 2.5],
+    ["menu", 1.5], ["diploma", 2], ["certificado", 1.5], ["felicitacion", 2], ["postal", 2],
+    ["recordatorio", 2.5], ["recordatorios", 2.5], ["kit de marca", 2], ["animar", 1.5], ["animacion", 1.5],
+    ["gif", 2], ["diseno", 1.5], ["disenar", 1.5], ["diseno grafico", 2.5], ["codigo qr", 3],
+    ["qr", 2.5], ["etiqueta", 1.5], ["etiquetas", 1.5], ["pegatina", 2], ["pegatinas", 2],
+    ["anuncio", 2], ["miniatura de youtube", 3], ["portada de youtube", 3], ["poner texto", 1.5], ["entradas", 1.5],
+    ["cartel del evento", 3], ["texto sobre", 2.5], ["poner el logo", 3], ["poner mi logo", 3], ["collage", 3]
+  ],
+  "source": "CLAUDE.md · graphics.py, graphics_templates.py, graphics_magic.py, graphics_elements.py"
+}

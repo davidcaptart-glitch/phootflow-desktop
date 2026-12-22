@@ -1,0 +1,63 @@
+{
+  "schema": 1,
+  "id": "events",
+  "name": "Events",
+  "kind": "module",
+  "state": "available",
+  "icon": "events",
+  "order": 10,
+  "tagline": "Edita sola una sesión entera de fotos: elige las buenas, las iguala y te deja la entrega hecha.",
+  "purpose": "Para cuando vuelves de una boda, una comunión, un partido o una fiesta con cientos de fotos. Analiza la carpeta, aparta las movidas, desenfocadas, repetidas o con ojos cerrados, corrige luz y horizonte, propone el recorte, aplica el mismo estilo a todas y exporta la entrega en color y en blanco y negro.",
+  "use_when": [
+    "Tienes una carpeta con muchas fotos de una misma sesión (decenas o miles).",
+    "Quieres que todas queden con el mismo estilo sin tocarlas una a una.",
+    "Necesitas descartar las malas y quedarte con las buenas.",
+    "Vas a entregar al cliente: carpetas por tamaño, ZIP de originales, enlace de Drive o XMP para Lightroom."
+  ],
+  "not_when": [
+    {"when": "Quieres trabajar una o pocas fotos con calma, ajuste a ajuste.", "use": "studio"},
+    {"when": "Hay que retocar piel, quitar a alguien del fondo o hacer un montaje.", "use": "edits"},
+    {"when": "Quieres hacer un álbum o un libro con las fotos ya editadas.", "use": "flow"}
+  ],
+  "examples": [
+    "Quiero editar las 800 fotos de la boda del sábado con el mismo estilo.",
+    "Quiero quitar las fotos borrosas y las de ojos cerrados de la comunión.",
+    "Quiero entregar la sesión al cliente en color y en blanco y negro con un enlace de Drive.",
+    "Quiero que las fotos del partido salgan recortadas para Instagram y en horizontal.",
+    "Quiero guardar un ZIP con los RAW de las fotos aprobadas."
+  ],
+  "inputs": [
+    "Una carpeta de fotos: RAW de casi todas las cámaras, JPG, HEIC, TIFF, PNG o WebP."
+  ],
+  "outputs": [
+    "Entrega en color y en blanco y negro (JPG), otros tamaños y formatos recortados.",
+    "XMP para abrirlas en Lightroom con la valoración.",
+    "Originales.zip con lo aprobado y enlace de Drive para el cliente."
+  ],
+  "next": [
+    {"module": "studio", "why": "Afinar a mano las fotos que lo merecen."},
+    {"module": "edits", "why": "Retocar piel o quitar algo en las mejores."},
+    {"module": "flow", "why": "Maquetar el álbum con lo entregado."},
+    {"module": "graphics", "why": "Hacer un post o una invitación con las fotos de la sesión."}
+  ],
+  "coming_from": [
+    {"program": "Lightroom", "text": "Como sincronizar ajustes en todo un catálogo, pero hecho solo y con descarte automático."},
+    {"program": "Imagen AI o Aftershoot", "text": "La misma idea de elegir y editar en lote, en tu PC y sin subir las fotos."},
+    {"program": "Photo Mechanic", "text": "La criba rápida, con la revisión foto a foto y las teclas para conservar o descartar."}
+  ],
+  "signals": [
+    ["sesion", 2], ["sesiones", 2], ["evento", 2], ["eventos", 2], ["boda", 2],
+    ["bodas", 2], ["comunion", 2], ["bautizo", 2], ["fiesta", 1.5], ["discoteca", 1.5],
+    ["cumpleanos", 1], ["graduacion", 1.5], ["reportaje", 2], ["partido", 1.5], ["torneo", 1.5],
+    ["todas las fotos", 3], ["todas mis fotos", 3], ["cientos de fotos", 3], ["miles de fotos", 3], ["muchas fotos", 2.5],
+    ["un monton de fotos", 3], ["toda la sesion", 3], ["la sesion", 1.5], ["la carpeta", 2], ["carpeta de fotos", 2.5],
+    ["descartar", 2.5], ["descartes", 2.5], ["descarte", 2.5], ["borrosas", 2], ["movidas", 1.5],
+    ["desenfocadas", 1.5], ["ojos cerrados", 3], ["repetidas", 2], ["las mejores", 2], ["elegir las buenas", 3],
+    ["criba", 3], ["cribar", 3], ["culling", 3], ["por lotes", 3], ["en lote", 3],
+    ["en bloque", 3], ["de golpe", 2], ["de una vez", 1.5], ["mismo estilo", 2.5], ["todas iguales", 2.5],
+    ["todas igual", 2.5], ["igualar", 1.5], ["entregar", 2], ["entrega", 2], ["entregar al cliente", 3],
+    ["zip", 2], ["originales", 1], ["xmp", 3], ["drive", 1.5], ["aftershoot", 3],
+    ["imagen ai", 3], ["photo mechanic", 3], ["invitados", 1.5], ["sus fotos", 1], ["aprobadas", 1.5]
+  ],
+  "source": "CLAUDE.md · engine.py, session_setup.py, people.py"
+}

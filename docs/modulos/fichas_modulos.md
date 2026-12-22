@@ -1,0 +1,235 @@
+# Fichas de los módulos de PhootFlow
+
+Generado con `python tools/fichas_modulos.py` desde `assets/modulos/*.json`: se cambia en los JSON. Es la fuente única para las personas (bienvenida, ayuda, Academy) y para la IA (`module_cards.route`, que elige módulo). La licencia va aparte: la decide `workspaces.gate`, nunca la ficha.
+
+## Resumen
+
+| Módulo | Estado | En una frase |
+|---|---|---|
+| **Library** | Disponible · lugar común | El sitio donde está todo junto: cada archivo de cada módulo, ordenado por cliente, proyecto o marca. |
+| **Events** | Disponible | Edita sola una sesión entera de fotos: elige las buenas, las iguala y te deja la entrega hecha. |
+| **Studio** | Disponible | Revela y ajusta una foto con calma: luz, color, encuadre y estilo, sin estropear el original. |
+| **Edits** | Disponible | Retoca lo concreto de una foto: piel, ojos, cosas que sobran, el fondo o un montaje con capas. |
+| **Graphics** | Disponible | Diseña piezas con fotos y texto en minutos: invitaciones, carteles, posts y tarjetas, con plantillas. |
+| **Vector** | Disponible | Dibuja logos e ilustraciones que se ven nítidos a cualquier tamaño, de una pegatina a una valla. |
+| **Fashion** | Disponible | Pon tu diseño en una prenda y mírala en 3D antes de fabricarla: camisetas, sudaderas, polos y equipaciones. |
+| **Flow** | Disponible | Monta documentos de muchas páginas, álbumes, catálogos, revistas o presentaciones, y déjalos listos para imprenta. |
+| **Forms** | Próximamente | Próximamente: piezas en 3D con medidas exactas, para fabricar o imprimir en 3D. |
+| **Sculpt** | Próximamente | Próximamente: convertir tus dibujos en figuras 3D y modelar formas libres. |
+| **Render** | Próximamente | Próximamente: imágenes realistas de objetos en 3D, con luz, materiales y escena. |
+
+## Library
+
+| | |
+|---|---|
+| En una frase | El sitio donde está todo junto: cada archivo de cada módulo, ordenado por cliente, proyecto o marca. |
+| Para qué sirve | No es un módulo de edición: es el lugar común. Reúne las sesiones de Events, las fotos de Studio y Edits, los diseños, dibujos, documentos y prendas, sin moverlos de su carpeta. Busca por nombre o por lo que sale en la foto, dice dónde se usa cada archivo y lo abre en su módulo. |
+| Cuándo usarlo | · No sabes dónde guardaste algo.<br>· Quieres ver todo lo de un cliente, una marca o un proyecto.<br>· Quieres saber en qué diseños se usa una foto o un logo.<br>· Quieres recuperar los originales de una sesión archivada. |
+| Cuándo no (y cuál entonces) | · Quieres editar o crear algo: Library solo lo abre en su módulo. → **Events** |
+| «Quiero…» | · Quiero encontrar las fotos de la boda de Laura y Marcos.<br>· Quiero ver todo lo que he hecho para el club.<br>· Quiero saber dónde he usado este logo.<br>· Quiero buscar fotos en las que salga una tarta. |
+| Qué entra | · Lo que ya hay en los módulos y las carpetas que añadas. |
+| Qué sale | · Nada nuevo: abre cada archivo en su módulo. |
+| Si vienes de… | · **Adobe Bridge**: Ver y buscar todo, pero ordenado por clientes y proyectos y con dónde se usa cada archivo.<br>· **El catálogo de Lightroom**: Lo mismo para todo lo que hace PhootFlow, no solo las fotos. |
+| Palabras | encontrar, buscar, busco, donde esta, donde guarde, donde tengo, todo lo de, todo lo que he hecho, archivos del cliente, organizar mis archivos, donde se usa, donde he usado, recuperar originales, recuperar los originales, biblioteca, library, bridge, en las que salga, en las que sale, buscar las fotos, buscar fotos |
+| De dónde sale | CLAUDE.md · library/, library_ui.py |
+
+## Events
+
+| | |
+|---|---|
+| En una frase | Edita sola una sesión entera de fotos: elige las buenas, las iguala y te deja la entrega hecha. |
+| Para qué sirve | Para cuando vuelves de una boda, una comunión, un partido o una fiesta con cientos de fotos. Analiza la carpeta, aparta las movidas, desenfocadas, repetidas o con ojos cerrados, corrige luz y horizonte, propone el recorte, aplica el mismo estilo a todas y exporta la entrega en color y en blanco y negro. |
+| Cuándo usarlo | · Tienes una carpeta con muchas fotos de una misma sesión (decenas o miles).<br>· Quieres que todas queden con el mismo estilo sin tocarlas una a una.<br>· Necesitas descartar las malas y quedarte con las buenas.<br>· Vas a entregar al cliente: carpetas por tamaño, ZIP de originales, enlace de Drive o XMP para Lightroom. |
+| Cuándo no (y cuál entonces) | · Quieres trabajar una o pocas fotos con calma, ajuste a ajuste. → **Studio**<br>· Hay que retocar piel, quitar a alguien del fondo o hacer un montaje. → **Edits**<br>· Quieres hacer un álbum o un libro con las fotos ya editadas. → **Flow** |
+| «Quiero…» | · Quiero editar las 800 fotos de la boda del sábado con el mismo estilo.<br>· Quiero quitar las fotos borrosas y las de ojos cerrados de la comunión.<br>· Quiero entregar la sesión al cliente en color y en blanco y negro con un enlace de Drive.<br>· Quiero que las fotos del partido salgan recortadas para Instagram y en horizontal.<br>· Quiero guardar un ZIP con los RAW de las fotos aprobadas. |
+| Qué entra | · Una carpeta de fotos: RAW de casi todas las cámaras, JPG, HEIC, TIFF, PNG o WebP. |
+| Qué sale | · Entrega en color y en blanco y negro (JPG), otros tamaños y formatos recortados.<br>· XMP para abrirlas en Lightroom con la valoración.<br>· Originales.zip con lo aprobado y enlace de Drive para el cliente. |
+| Sigue con | · **Studio**: Afinar a mano las fotos que lo merecen.<br>· **Edits**: Retocar piel o quitar algo en las mejores.<br>· **Flow**: Maquetar el álbum con lo entregado.<br>· **Graphics**: Hacer un post o una invitación con las fotos de la sesión. |
+| Si vienes de… | · **Lightroom**: Como sincronizar ajustes en todo un catálogo, pero hecho solo y con descarte automático.<br>· **Imagen AI o Aftershoot**: La misma idea de elegir y editar en lote, en tu PC y sin subir las fotos.<br>· **Photo Mechanic**: La criba rápida, con la revisión foto a foto y las teclas para conservar o descartar. |
+| Palabras | sesion, sesiones, evento, eventos, boda, bodas, comunion, bautizo, fiesta, discoteca, cumpleanos, graduacion, reportaje, partido, torneo, todas las fotos, todas mis fotos, cientos de fotos, miles de fotos, muchas fotos, un monton de fotos, toda la sesion, la sesion, la carpeta, carpeta de fotos, descartar, descartes, descarte, borrosas, movidas, desenfocadas, ojos cerrados, repetidas, las mejores, elegir las buenas, criba, cribar, culling, por lotes, en lote, en bloque, de golpe, de una vez, mismo estilo, todas iguales, todas igual, igualar, entregar, entrega, entregar al cliente, zip, originales, xmp, drive, aftershoot, imagen ai, photo mechanic, invitados, sus fotos, aprobadas |
+| De dónde sale | CLAUDE.md · engine.py, session_setup.py, people.py |
+
+## Studio
+
+| | |
+|---|---|
+| En una frase | Revela y ajusta una foto con calma: luz, color, encuadre y estilo, sin estropear el original. |
+| Para qué sirve | Para trabajar foto a foto como en Lightroom: exposición, balance de blancos, curvas, máscaras por zonas, corrección de lente y perspectiva, HDR y panorámicas, presets (también los de Lightroom), desenfocar el fondo, color selectivo y grano de película. Cada cambio se puede deshacer y el archivo original no se toca. |
+| Cuándo usarlo | · Tienes una o pocas fotos y quieres dejarlas perfectas de luz y color.<br>· La foto está oscura, quemada, torcida o con las verticales inclinadas.<br>· Quieres juntar varias fotos en un HDR o en una panorámica.<br>· Quieres aplicar o crear un preset, o usar los que traías de Lightroom. |
+| Cuándo no (y cuál entonces) | · Son cientos de fotos de la misma sesión. → **Events**<br>· Hay que retocar la piel, quitar a una persona o cambiar el fondo. → **Edits**<br>· Quieres poner la foto en un cartel, una invitación o un post con texto. → **Graphics** |
+| «Quiero…» | · Quiero revelar este RAW que salió muy oscuro.<br>· Quiero enderezar el edificio y que las paredes salgan rectas.<br>· Quiero juntar estas tres fotos en un HDR.<br>· Quiero desenfocar el fondo del retrato.<br>· Quiero dejar la foto en blanco y negro con el vestido en color.<br>· Quiero usar mis presets de Lightroom. |
+| Qué entra | · Una foto o una carpeta: RAW, JPG, TIFF, PNG, HEIC.<br>· Presets de Lightroom (.xmp, .lrtemplate) y LUT .cube. |
+| Qué sale | · JPG o TIFF de 16 bits, en sRGB o en un espacio de color amplio.<br>· Copias virtuales e instantáneas de la misma foto. |
+| Sigue con | · **Edits**: Retocar piel, quitar objetos o hacer un montaje.<br>· **Graphics**: Usar la foto en un diseño.<br>· **Vector**: Convertirla en ilustración vectorial. |
+| Si vienes de… | · **Lightroom o Camera Raw**: Los mismos paneles: básicos, curvas, HSL, máscaras, geometría, lente y presets.<br>· **Capture One**: Revelado de RAW con perfiles de cámara y prueba de color para imprimir. |
+| Palabras | revelar, revelado, raw, arw, nef, dng, lightroom, camera raw, capture one, exposicion, balance de blancos, temperatura, tono, curvas, contraste, luces y sombras, sombras, saturacion, colores, preset, presets, perfil de color, lut, hdr, horquillado, panorama, panoramica, enderezar, torcida, horizonte, verticales, paredes rectas, aberracion, vineteo, ruido, nitidez, desenfocar el fondo, fondo desenfocado, bokeh, color selectivo, en color y el resto, blanco y negro, grano, pelicula, analogico, oscura, oscuro, quemada, subexpuesta, sobreexpuesta, muy clara, foto a foto, una a una, esta foto, una foto, copia virtual, copias virtuales, prueba de color, luz, en color, color |
+| De dónde sale | CLAUDE.md · studio.py, studio_engine.py, masks.py, lens.py, studio_merge.py |
+
+## Edits
+
+| | |
+|---|---|
+| En una frase | Retoca lo concreto de una foto: piel, ojos, cosas que sobran, el fondo o un montaje con capas. |
+| Para qué sirve | Para el retoque fino como en Photoshop: quitar granos y ojeras, retrato en un clic, quitar a una persona u objeto con un clic, cambiar o quitar el fondo, licuar, clonar, pintar, poner texto y hacer fotomontajes con capas y máscaras. Todo va en capas que se pueden quitar. |
+| Cuándo usarlo | · Hay que retocar piel, ojos, dientes o pelos sueltos.<br>· Sobra algo en la foto: una persona al fondo, un cable, una papelera.<br>· Quieres cambiar el fondo o hacer un montaje con varias imágenes.<br>· Necesitas trabajar con capas y máscaras. |
+| Cuándo no (y cuál entonces) | · Solo quieres ajustar la luz y el color de la foto. → **Studio**<br>· Quieres un diseño con plantilla, texto y tu marca (post, cartel, invitación). → **Graphics**<br>· Son cientos de retratos de una sesión y basta un retoque suave a todos. → **Events** |
+| «Quiero…» | · Quiero quitar los granos y las ojeras de la novia.<br>· Quiero borrar a la persona que sale detrás.<br>· Quiero cambiar el fondo de esta foto por uno blanco.<br>· Quiero hacer un fotomontaje con dos fotos.<br>· Quiero blanquear un poco los dientes. |
+| Qué entra | · Una foto (también desde Studio o Events).<br>· Imágenes, PNG con transparencia y dibujos de Vector o SVG como capas. |
+| Qué sale | · JPG, PNG, TIFF y otros formatos, con la opción de ampliar ×2.<br>· El trabajo con sus capas, que se vuelve a abrir. |
+| Sigue con | · **Graphics**: Poner la foto retocada en un diseño.<br>· **Flow**: Llevarla a un álbum o un catálogo.<br>· **Studio**: Volver a ajustar luz y color. |
+| Si vienes de… | · **Photoshop**: Capas, máscaras, tampón, pincel corrector, licuar y quitar objetos, en tu PC.<br>· **Facetune o apps de retrato**: El retoque de piel, ojos y dientes, pero en capas que puedes ajustar.<br>· **GIMP o Photopea**: Retoque por capas con herramientas de piel y fondo ya preparadas. |
+| Palabras | retocar, retoque, retoca, photoshop, photopea, gimp, facetune, piel, granos, granitos, acne, espinillas, arrugas, ojeras, imperfecciones, manchas, dientes, blanquear, labios, maquillaje, pelos sueltos, pelo suelto, quitar, borrar, eliminar, sobra, persona del fondo, persona de detras, sale detras, sale al fondo, cables, objeto, cambiar el fondo, fondo blanco, quitar el fondo, sin fondo, fotomontaje, montaje, capas, mascara, mascaras, licuar, adelgazar, clonar, tampon, parche, doble exposicion, rayos de luz, retrato, cara, ojos, texto sobre, poner texto |
+| De dónde sale | CLAUDE.md · edits.py, edits_engine.py, edits_remove.py, edits_smart.py |
+
+## Graphics
+
+| | |
+|---|---|
+| En una frase | Diseña piezas con fotos y texto en minutos: invitaciones, carteles, posts y tarjetas, con plantillas. |
+| Para qué sirve | Para el diseño del día a día como en Canva: plantillas de bodas, comuniones, fiestas, deporte, negocio y redes, tu kit de marca, textos con efectos, elementos y fuentes, código QR, animaciones a MP4 o GIF y PDF listo para imprenta. También propone diseños con las fotos de tu sesión. |
+| Cuándo usarlo | · Quieres una pieza de una o pocas páginas con fotos y texto.<br>· Necesitas los tamaños de Instagram, Facebook, historias o carrusel.<br>· Vas a imprimir una invitación, un cartel, una tarjeta o un recordatorio.<br>· Quieres partir de una plantilla y cambiar lo tuyo. |
+| Cuándo no (y cuál entonces) | · Es un logo o un dibujo que tiene que verse bien a cualquier tamaño, con nodos precisos. → **Vector**<br>· Es un álbum, catálogo o revista de muchas páginas. → **Flow**<br>· Hay que retocar la foto en sí (piel, objetos, fondo). → **Edits** |
+| «Quiero…» | · Quiero hacer las invitaciones de la comunión.<br>· Quiero un post para Instagram con la foto del partido.<br>· Quiero un cartel para el concierto del viernes.<br>· Quiero tarjetas de visita con mi logo.<br>· Quiero un carrusel con las mejores fotos de la boda.<br>· Quiero animar el diseño y sacarlo en vídeo. |
+| Qué entra | · Fotos, logos, SVG y dibujos de Vector (enlazados).<br>· Fotos de la sesión de Events. |
+| Qué sale | · PNG, JPG, WebP, PDF de imprenta (con sangrado y marcas), SVG.<br>· Vídeo MP4, GIF o WebP animado. |
+| Sigue con | · **Flow**: Reunir varios diseños en un documento de páginas.<br>· **Fashion**: Llevar el diseño a una prenda.<br>· **Vector**: Afinar un logo o una ilustración. |
+| Si vienes de… | · **Canva**: Plantillas, kit de marca, elementos, fuentes y animación, sin depender de internet para diseñar.<br>· **Photoshop o Illustrator para piezas sueltas**: Lo mismo de forma más rápida, con plantillas y tamaños de cada red. |
+| Palabras | canva, invitacion, invitaciones, cartel, carteles, flyer, flyers, folleto, poster, tarjeta de visita, tarjetas de visita, tarjeta, tarjetas, post, posts, publicacion, instagram, stories, story, historia, historias, carrusel, redes, redes sociales, facebook, tiktok, linkedin, plantilla, plantillas, banner, menu, diploma, certificado, felicitacion, postal, recordatorio, recordatorios, kit de marca, animar, animacion, gif, diseno, disenar, diseno grafico, codigo qr, qr, etiqueta, etiquetas, pegatina, pegatinas, anuncio, miniatura de youtube, portada de youtube, poner texto, entradas, cartel del evento, texto sobre, poner el logo, poner mi logo, collage |
+| De dónde sale | CLAUDE.md · graphics.py, graphics_templates.py, graphics_magic.py, graphics_elements.py |
+
+## Vector
+
+| | |
+|---|---|
+| En una frase | Dibuja logos e ilustraciones que se ven nítidos a cualquier tamaño, de una pegatina a una valla. |
+| Para qué sirve | Para dibujar como en Illustrator o Affinity: pluma y nodos, formas, combinar formas, pincel vectorial y pintura, simetría en vivo, reglas de perspectiva, degradados, texto en una curva, símbolos y efectos. Convierte una imagen en vector y exporta a SVG, PDF, EPS y DXF para corte o láser. |
+| Cuándo usarlo | · Necesitas un logo, un icono o una ilustración que escale sin perder calidad.<br>· Quieres convertir un dibujo o un logo en foto a vector.<br>· Vas a cortar en vinilo, plotter o láser y necesitas trazos limpios.<br>· Quieres dibujar con tableta: pincel, simetría, perspectiva. |
+| Cuándo no (y cuál entonces) | · Es un post, un cartel o una invitación con fotos y plantilla. → **Graphics**<br>· Es un documento de muchas páginas. → **Flow**<br>· Es una foto que hay que retocar. → **Edits** |
+| «Quiero…» | · Quiero diseñar el logo de mi estudio.<br>· Quiero pasar a vector este logo que tengo en JPG.<br>· Quiero dibujar un mandala con simetría.<br>· Quiero un archivo SVG para cortar en vinilo.<br>· Quiero ilustrar un personaje con la tableta. |
+| Qué entra | · SVG, imágenes para vectorizar o calcar, PNG y fotos colocadas.<br>· Tableta gráfica (Wacom, XP-Pen, Huion…) con presión. |
+| Qué sale | · SVG, PNG, PDF por mesa de trabajo, EPS, PostScript y DXF.<br>· Dibujos .pfvector que se colocan enlazados en Graphics, Flow, Edits y Fashion. |
+| Sigue con | · **Graphics**: Usar el logo en tarjetas, carteles o posts.<br>· **Fashion**: Estampar el dibujo en una prenda.<br>· **Flow**: Llevarlo a un manual o un catálogo. |
+| Si vienes de… | · **Illustrator**: Pluma, nodos, Buscatrazos, símbolos, texto en trazado, ancho de trazo variable y exportar a SVG, PDF o EPS.<br>· **Affinity Designer**: Modos Vector, Pincel y Exportar, paneles que se acoplan y mesas de trabajo.<br>· **Inkscape**: SVG en los dos sentidos y vectorizar imágenes.<br>· **Procreate**: Pinceles con presión, simetría y perspectiva, pero con el dibujo en vectores. |
+| Palabras | logo, logos, logotipo, isotipo, illustrator, inkscape, affinity, procreate, vector, vectorial, vectorizar, pasar a vector, svg, eps, dxf, icono, iconos, ilustracion, ilustraciones, ilustrar, dibujar, dibujo, pluma, nodos, trazado, trazados, bezier, mandala, simetria, pincel, boceto, calcar, lettering, caligrafia, a cualquier tamaño, sin perder calidad, vinilo, plotter, corte, laser, personaje, mascota de la marca, tableta, wacom |
+| De dónde sale | CLAUDE.md · vector*.py, ai_core/vectorize, draw/ |
+
+## Fashion
+
+| | |
+|---|---|
+| En una frase | Pon tu diseño en una prenda y mírala en 3D antes de fabricarla: camisetas, sudaderas, polos y equipaciones. |
+| Para qué sirve | Para diseñar prendas desde su patrón: siete modelos en tallas XS–XXL, la prenda cae en 3D sobre un cuerpo, el arte se coloca en cada pieza, equipaciones con nombre y número, combinaciones de color, colecciones, ficha técnica en PDF, envío a DTF, fotos de producto en 4K y archivos 3D o vídeo de una vuelta. |
+| Cuándo usarlo | · Quieres ver cómo queda un estampado en una camiseta o sudadera.<br>· Vas a hacer equipaciones con el nombre y el número de cada jugador.<br>· Necesitas una ficha técnica para el taller (DTF, serigrafía, bordado, sublimación).<br>· Quieres fotos de producto o un vídeo de la prenda sin fotografiarla. |
+| Cuándo no (y cuál entonces) | · Todavía no tienes el dibujo o el texto del estampado. → **Vector**<br>· Quieres un post o un cartel para anunciar la colección. → **Graphics**<br>· Quieres un catálogo de muchas páginas con la colección. → **Flow** |
+| «Quiero…» | · Quiero ver mi logo en una sudadera negra.<br>· Quiero las camisetas del equipo con nombre y dorsal.<br>· Quiero la ficha técnica para el taller de serigrafía.<br>· Quiero fotos de producto de la camiseta por delante y por detrás.<br>· Quiero probar la misma camiseta en tres colores. |
+| Qué entra | · Diseños de Graphics (enlazados), dibujos de Vector, SVG, PNG y fotos. |
+| Qué sale | · Imágenes 4K y fotos de producto, ficha técnica PDF.<br>· Archivos para DTF, modelo 3D GLB y vídeo MP4 de una vuelta. |
+| Sigue con | · **Graphics**: Anunciar la prenda o la colección.<br>· **Flow**: Hacer el catálogo de la colección. |
+| Si vienes de… | · **CLO 3D o Browzwear**: La prenda sale del patrón y cae sobre un cuerpo, a una escala más sencilla.<br>· **Mockups de camisetas (Placeit, Photoshop)**: En lugar de una plantilla fija, la prenda real en 3D con tu diseño en su sitio. |
+| Palabras | camiseta, camisetas, sudadera, sudaderas, polo, polos, capucha, prenda, prendas, ropa, moda, equipacion, equipaciones, dorsal, dorsales, nombre y numero, estampado, estampar, dtf, serigrafia, bordado, sublimacion, ficha tecnica, tech pack, patron, patrones, talla, tallas, coleccion, mockup, clo3d, clo 3d, browzwear, merch, merchandising, uniformes, textil |
+| De dónde sale | CLAUDE.md · fashion*.py |
+
+## Flow
+
+| | |
+|---|---|
+| En una frase | Monta documentos de muchas páginas, álbumes, catálogos, revistas o presentaciones, y déjalos listos para imprenta. |
+| Para qué sirve | Para maquetar como en InDesign: páginas maestras, dobles páginas, texto que pasa de un marco a otro, estilos, notas al pie, índice, tablas, combinar datos de un Excel, maquetar un álbum solo con las fotos, presentaciones a pantalla completa, revisión de imprenta y PDF con sangrado. También comparte galerías y revisiones por Drive para que el cliente comente. |
+| Cuándo usarlo | · El resultado tiene muchas páginas: álbum, fotolibro, catálogo, revista, dossier.<br>· Quieres presentar algo a pantalla completa (diapositivas, moodboard).<br>· El texto es largo y tiene que fluir entre páginas.<br>· Vas a imprenta y necesitas revisar sangrados, resolución y lomo.<br>· Quieres que el cliente vea las páginas y deje comentarios. |
+| Cuándo no (y cuál entonces) | · Es una sola pieza: un post, una invitación, un cartel. → **Graphics**<br>· Primero hay que editar las fotos de la sesión. → **Events**<br>· Es un logo o una ilustración. → **Vector** |
+| «Quiero…» | · Quiero maquetar el álbum de la boda.<br>· Quiero un catálogo de productos a partir de un Excel.<br>· Quiero preparar una presentación para el cliente.<br>· Quiero revisar el PDF antes de mandarlo a imprenta.<br>· Quiero que los novios vean el álbum y comenten las páginas.<br>· Quiero hacer una revista con artículos y notas al pie. |
+| Qué entra | · Fotos de Events, Studio y Edits; diseños de Graphics y dibujos de Vector (por referencia).<br>· Textos .txt, .md o .docx; tablas CSV o Excel; vídeo y fuentes. |
+| Qué sale | · PDF de imprenta (con TrimBox y BleedBox), PDF técnico, EPUB, imágenes.<br>· Galería o revisión en Google Drive con comentarios. |
+| Sigue con | · **Library**: Tener el documento junto al cliente o el proyecto. |
+| Si vienes de… | · **InDesign**: Maestras, marcos enlazados, estilos de párrafo y carácter, preflight y PDF de imprenta.<br>· **Programas de álbumes (Fundy, SmartAlbums)**: Maquetar con las fotos de la sesión y la revisión del cliente.<br>· **PowerPoint o Keynote**: Presentaciones a pantalla completa con vídeo. |
+| Palabras | album, albumes, fotolibro, libro, revista, catalogo, catalogos, maquetar, maquetacion, indesign, paginas, varias paginas, muchas paginas, presentacion, diapositivas, powerpoint, keynote, moodboard, dossier, portfolio, porfolio, memoria anual, periodico, boletin, diagrama, organigrama, esquema, ebook, epub, indice, notas al pie, combinar datos, excel, csv, galeria, que comente, comentarios, revision del cliente, imprenta, preflight, sangrado, lomo, linea temporal, fundy, smartalbums |
+| De dónde sale | CLAUDE.md · flow*.py, production.py, flow_share.py |
+
+## Forms
+
+| | |
+|---|---|
+| En una frase | Próximamente: piezas en 3D con medidas exactas, para fabricar o imprimir en 3D. |
+| Para qué sirve | Está en estudio, no se puede usar todavía. Será el módulo de piezas sólidas con medidas exactas, como SketchUp o un programa de CAD: dibujar un plano, darle volumen y exportarlo para fabricar. El plano podrá venir de Vector. |
+| Cuándo usarlo | · Cuando exista: una pieza con medidas exactas (carcasa, soporte, mueble, maqueta).<br>· Cuando exista: un archivo para impresora 3D o para fabricar. |
+| Cuándo no (y cuál entonces) | · Es una forma orgánica, como una figura o un personaje. → **Sculpt**<br>· Es una prenda. → **Fashion** |
+| «Quiero…» | · Quiero diseñar una carcasa para imprimir en 3D.<br>· Quiero modelar un mueble con sus medidas.<br>· Quiero sacar un STL de una pieza. |
+| Qué entra | · Previsto: planos de Vector y DXF. |
+| Qué sale | · Previsto: STEP, STL y planos. |
+| Sigue con | · **Render**: Previsto: imágenes realistas de la pieza. |
+| Mientras tanto | · **Vector**: Dibujar el plano en 2D con medidas y exportarlo a DXF. |
+| Si vienes de… | · **SketchUp**: Previsto: modelar empujando caras, con un núcleo de CAD debajo.<br>· **Fusion 360 o FreeCAD**: Previsto: sólidos exactos con su historial de operaciones. |
+| Palabras | cad, medidas exactas, solido, solidos, sketchup, fusion 360, freecad, solidworks, imprimir en 3d, impresion 3d, impresora 3d, stl, step, carcasa, pieza 3d, mueble, maqueta 3d, modelar una pieza |
+| De dónde sale | docs/PHOOTFLOW_3D_FORMS_SCULPT_RENDER.md §4.1, §6.10, §6.11 (propuesta, sin código) |
+
+## Sculpt
+
+| | |
+|---|---|
+| En una frase | Próximamente: convertir tus dibujos en figuras 3D y modelar formas libres. |
+| Para qué sirve | Está en estudio, no se puede usar todavía. Será un módulo acotado para pasar dibujos de Vector a volumen 3D y retocar la malla. No pretende sustituir a Blender: para escultura completa, esqueletos o animación se trabajará con el Blender que tenga cada uno. |
+| Cuándo usarlo | · Cuando exista: dar volumen a un personaje o un logo dibujado en Vector.<br>· Cuando exista: una figura de forma libre, no de medidas exactas. |
+| Cuándo no (y cuál entonces) | · Es una pieza con medidas exactas. → **Forms**<br>· Solo quieres una imagen bonita del objeto. → **Render** |
+| «Quiero…» | · Quiero pasar mi personaje a 3D.<br>· Quiero esculpir una figura.<br>· Quiero dar volumen a este logo. |
+| Qué entra | · Previsto: dibujos de Vector y mallas. |
+| Qué sale | · Previsto: mallas GLB u OBJ. |
+| Sigue con | · **Render**: Previsto: imágenes de la figura. |
+| Mientras tanto | · **Vector**: Dibujar el personaje o el logo en 2D. |
+| Si vienes de… | · **ZBrush o Blender**: Previsto: una parte pequeña de lo que hacen, unida a tus dibujos de Vector. |
+| Palabras | esculpir, escultura, zbrush, blender, figura 3d, personaje 3d, pasar a 3d, convertir en 3d, dar volumen, malla, modelo 3d, 3d, a 3d |
+| De dónde sale | docs/PHOOTFLOW_3D_FORMS_SCULPT_RENDER.md §4.2, §7 (propuesta, sin código) |
+
+## Render
+
+| | |
+|---|---|
+| En una frase | Próximamente: imágenes realistas de objetos en 3D, con luz, materiales y escena. |
+| Para qué sirve | Está en estudio, no se puede usar todavía. Será el módulo de imágenes realistas a partir de un modelo 3D: materiales, luz de estudio o de entorno y escenas. Para la máxima calidad usará el Blender que tenga instalado cada uno. |
+| Cuándo usarlo | · Cuando exista: una imagen fotorrealista de un producto que aún no existe.<br>· Cuando exista: probar materiales y luces sobre un modelo 3D. |
+| Cuándo no (y cuál entonces) | · Es una prenda: Fashion ya saca fotos de producto en 4K. → **Fashion**<br>· Tienes la foto real del producto y quieres mejorarla. → **Studio** |
+| «Quiero…» | · Quiero un render realista de este modelo.<br>· Quiero ver la pieza con acabado de madera.<br>· Quiero una imagen del producto en una escena. |
+| Qué entra | · Previsto: modelos de Forms y Sculpt, GLB. |
+| Qué sale | · Previsto: imágenes PNG y EXR. |
+| Sigue con | · **Graphics**: Previsto: usar el render en un diseño. |
+| Mientras tanto | · **Fashion**: Si es una prenda, sus fotos de producto ya se hacen en 3D. |
+| Si vienes de… | · **KeyShot o Blender Cycles**: Previsto: escenas y materiales listos, y Cycles del usuario para lo más exigente. |
+| Palabras | render, renderizar, renderizado, fotorrealista, imagen realista, keyshot, cycles, escena 3d, hdri, acabado de madera, materiales |
+| De dónde sale | docs/PHOOTFLOW_3D_FORMS_SCULPT_RENDER.md §4.3 (propuesta, sin código) |
+
+## Los que se confunden
+
+Si una petición encaja casi igual en los dos, se hace **una sola pregunta** con sus dos respuestas.
+
+| Pareja | Regla | Pregunta | Respuestas |
+|---|---|---|---|
+| **Studio / Edits** | Studio cambia cómo se ve la foto entera (luz, color, encuadre, estilo). Edits cambia lo que hay en la foto (piel, objetos, fondo, montaje). Lo normal es Studio primero y Edits después. | ¿Quieres ajustar la luz y el color, o retocar algo concreto? | Luz y color → Studio · Retocar algo concreto → Edits |
+| **Graphics / Vector** | Graphics es para piezas con fotos y texto que se usan ya (post, cartel, invitación), con plantillas. Vector es para dibujar lo que tiene que verse nítido a cualquier tamaño (logo, icono, ilustración, corte). | ¿Es una pieza con fotos y texto, o un logo o dibujo? | Fotos y texto → Graphics · Logo o dibujo → Vector |
+| **Graphics / Flow** | Graphics es para una o pocas páginas sueltas. Flow es para documentos de muchas páginas que van juntas (álbum, catálogo, revista, presentación) y para la revisión de imprenta. | ¿Es una pieza suelta o un documento de muchas páginas? | Pieza suelta → Graphics · Muchas páginas → Flow |
+| **Events / Studio** | Events edita una sesión entera de golpe y con el mismo estilo. Studio trabaja una o pocas fotos a mano. Lo normal es Events para todas y Studio para las que lo merecen. | ¿Son muchas fotos de una sesión o unas pocas? | Muchas de una sesión → Events · Unas pocas → Studio |
+| **Graphics / Edits** | Edits retoca la foto (piel, objetos, fondo). Graphics pone la foto en un diseño con texto y plantilla. | ¿Quieres retocar la foto o hacer un diseño con ella? | Retocar la foto → Edits · Hacer un diseño → Graphics |
+| **Fashion / Graphics** | Graphics hace el diseño del estampado o el anuncio. Fashion lo pone en la prenda y la prepara para fabricar. | ¿Quieres diseñar el estampado o verlo ya en la prenda? | Diseñar el estampado → Graphics · Verlo en la prenda → Fashion |
+| **Forms / Sculpt** | Cuando existan: Forms para piezas con medidas exactas (fabricar, imprimir en 3D). Sculpt para formas libres (figuras, personajes). | ¿Es una pieza con medidas exactas o una forma libre? | Medidas exactas → Forms · Forma libre → Sculpt |
+
+Sin ninguna pista: «¿Con qué vas a trabajar?» Muchas fotos de una sesión → Events · Una o pocas fotos → Studio · Un diseño (post, cartel, invitación) → Graphics · Un logo o un dibujo → Vector · Un documento de muchas páginas → Flow · Una prenda → Fashion
+
+## Lo que PhootFlow no hace
+
+| Petición | Se dice | Y se ofrece |
+|---|---|---|
+| editar un video, editar video, montar un video, montar video… | PhootFlow no edita vídeo. | Graphics: Graphics puede animar un diseño y sacarlo en MP4 o GIF. |
+| musica, audio, podcast, cancion… | PhootFlow no trabaja con audio ni música. | — |
+| pagina web, sitio web, wordpress, tienda online… | PhootFlow no hace páginas web ni aplicaciones. | Graphics: Graphics hace las imágenes y banners que luego subes a tu web. |
+| factura, facturas, facturar, contabilidad… | PhootFlow no lleva facturas, contabilidad, agenda ni presupuestos. | — |
+| enviar un correo, mandar un correo, mandar un email, enviar un email… | PhootFlow no envía correos ni publica en tus redes: prepara lo que luego compartes tú. | Graphics: Graphics deja el post con el tamaño de cada red, listo para que lo publiques. |
+| midjourney, dall e, generar una imagen, crear una imagen de la nada… | Generar imágenes con IA todavía no está en PhootFlow. | — |
+| traducir, traduccion… | PhootFlow no traduce textos. | — |
+| imprimirmelo, que me lo impriman, comprar, pedir el album… | PhootFlow prepara los archivos para imprenta, pero no imprime ni hace pedidos. | Flow: Flow revisa el PDF y lo deja listo para mandarlo a tu imprenta. |
+
+## Cómo se elige (sin IA)
+
+1. Se buscan las palabras de cada ficha en la petición (sin tildes, en plural, con faltas de oído como «imbitación» o «maketar», y una falta de letra en las palabras largas). Nombrar el módulo manda.
+2. Lo que PhootFlow no hace se dice y, si hay, se ofrece lo más parecido.
+3. Varios trabajos seguidos («…y luego…», «primero…») son un plan, en el orden dicho o en el de siempre: Events → Studio → Edits → Vector → Graphics → Fashion → Flow → Forms → Sculpt → Render.
+4. Si dos módulos quedan casi igual, una pregunta; si nada encaja, la pregunta general. Con algo abierto, lo vago («quita el fondo») se hace ahí.
+5. Licencia y «próximamente»: se dice y se da alternativa. Elegir módulo nunca ejecuta nada.
+6. Con un modelo de IA el contrato es el mismo (`model_request` → `from_model`), y su respuesta se vuelve a comprobar.
