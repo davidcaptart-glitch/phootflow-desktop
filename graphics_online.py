@@ -28,6 +28,8 @@ UA = "PhootFlow/1.0 (+https://github.com)"
 ICONIFY = "https://api.iconify.design"
 OPENVERSE = "https://api.openverse.org/v1/images/"
 PEXELS = "https://api.pexels.com/v1/search"
+PEXELS_SETTING = "pexels_key"          # en ajustes.json solo en versiones anteriores (se migra al leerla)
+PEXELS_SECRET = "pexels.bin"
 GFONTS_CSS = "https://fonts.googleapis.com/css2"
 
 # licencias de colecciones de Iconify que permiten usar el gráfico en un diseño comercial y modificarlo
@@ -177,10 +179,48 @@ class Store:
         return self._json("ajustes.json", {})
 
     def set_setting(self, key, value):
+        if key == PEXELS_SETTING:                     # la clave nunca va en claro (D-06)
+            self.set_pexels_key(value)
+            return
         with self._lock:
             s = self.settings()
             s[key] = value
             self._save_json("ajustes.json", s)
+
+    # clave de Pexels: cifrada con DPAPI en «online\\pexels.bin», como el permiso de Drive
+    def _key_file(self):
+        from storage.secrets import SecretFile
+        return SecretFile(os.path.join(self.root, PEXELS_SECRET))
+
+    def _migrate_key(self) -> None:
+        """La clave de antes, en claro en ajustes.json: pasa al archivo cifrado y se borra de ahí."""
+        if PEXELS_SETTING not in self.settings():
+            return
+        with self._lock:
+            s = self.settings()
+            old = str(s.pop(PEXELS_SETTING, "") or "").strip()
+            sec = self._key_file()
+            if old and not sec.exists():
+                sec.write({"key": old})
+            self._save_json("ajustes.json", s)
+
+    def pexels_key(self) -> str:
+        self._migrate_key()
+        from storage.secrets import SecretError
+        try:
+            return str((self._key_file().read() or {}).get("key", ""))
+        except SecretError:                           # de otro usuario o equipo: como si no hubiera
+            return ""
+
+    def set_pexels_key(self, key) -> None:
+        """Guarda la clave cifrada; vacía, la quita."""
+        self._migrate_key()
+        key = str(key or "").strip()
+        sec = self._key_file()
+        if key:
+            sec.write({"key": key})
+        else:
+            sec.delete()
 
     def recent(self) -> list[dict]:
         return self._json("recientes.json", [])
@@ -947,7 +987,7 @@ def search_photos(store: Store, query: str, page: int = 1, source: str = "openve
     """{"items": [{key, source, thumb, url, w, h, author, license, page}], "more": bool}."""
     q = to_query(query)
     if source == "pexels":
-        key = store.settings().get("pexels_key", "")
+        key = store.pexels_key()
         if not key:
             raise ValueError("Falta la clave de Pexels")
         j = http_json(f"{PEXELS}?" + urllib.parse.urlencode({"query": q, "per_page": 40, "page": page}),

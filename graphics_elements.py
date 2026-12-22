@@ -160,9 +160,13 @@ class ElementsPanel(QWidget):
         self.source.currentIndexChanged.connect(self._source_changed)
         src.addWidget(self.source, 1)
         self.key_btn = QPushButton("Clave…")
-        self.key_btn.setToolTip("Clave gratuita de la API de Pexels (pexels.com/api). Se guarda solo en este equipo.")
+        self.key_btn.setToolTip("Clave gratuita de la API de Pexels (pexels.com/api). Se guarda cifrada, solo en este "
+                                "equipo.")
         self.key_btn.clicked.connect(self.ask_pexels_key)
         src.addWidget(self.key_btn)
+        import settings_link as SL
+        src.addWidget(SL.link(section="storage", key="pexels", tip="La clave de Pexels también está en Ajustes › "
+                                                                   "Almacenamiento y nube"))
         self.src_row = QWidget()
         self.src_row.setLayout(src)
         src.setContentsMargins(0, 0, 0, 0)
@@ -709,18 +713,18 @@ class ElementsPanel(QWidget):
 
     # ---------------------------------------------------------- Pexels
     def _source_changed(self, i):
-        if i == 1 and not self.store.settings().get("pexels_key"):
+        if i == 1 and not self.store.pexels_key():
             self.ask_pexels_key()
         if self.mode == "photos" and self.query:
             self.run_search(self.query)
 
     def ask_pexels_key(self):
-        cur = self.store.settings().get("pexels_key", "")
+        cur = self.store.pexels_key()
         key, ok = QInputDialog.getText(self, "Clave de Pexels",
                                        "Crea una clave gratis en pexels.com/api y pégala aquí.\n"
-                                       "Se guarda solo en este equipo.", QLineEdit.Password, cur)
+                                       "Se guarda cifrada, solo en este equipo.", QLineEdit.Password, cur)
         if ok:
-            self.store.set_setting("pexels_key", key.strip())
+            self.store.set_pexels_key(key)
 
     # ---------------------------------------------------------- colocar en el lienzo
     def drop(self, data: dict, at: QPointF):

@@ -948,6 +948,9 @@ class SettingsScreen(QWidget):
         b = button("Añadir carpeta…")
         b.clicked.connect(self._add_synced)
         self.r_synced = g.add("Carpetas sincronizadas", "", b, "new", key="synced")
+        self.w_pexels = button("Cambiar…")
+        self.w_pexels.clicked.connect(self._pexels_change)
+        self.r_pexels = g.add("Clave de Pexels", "", self.w_pexels, key="pexels")
         g = p.group("Historial de versiones")
         pr = AS.load_prefs(self.cfg)["history"]
         steps = AS.HISTORY_PER_FILE
@@ -983,6 +986,10 @@ class SettingsScreen(QWidget):
             txt += " · Añadidas: " + ", ".join(mine)
         self.r_synced.desc.setText(txt)
         self.r_synced.desc.show()
+        self.r_pexels.desc.setText("Guardada, cifrada en este equipo · Graphics › Elementos › Fotos"
+                                   if self._pexels_store().pexels_key() else
+                                   "Sin clave: Graphics la pide al buscar fotos en Pexels (gratis en pexels.com/api)")
+        self.r_pexels.desc.show()
         self.r_htot.desc.setText(AS.human_size(AS.versions_usage(self.cfg)) + " usados de")
         self.r_htot.desc.show()
         self._sync_cloud()
@@ -1036,6 +1043,21 @@ class SettingsScreen(QWidget):
         except Exception as e:
             self._info("Google Drive", f"No se pudo desconectar: {e}")
         self._refresh_storage()
+
+    def _pexels_store(self):
+        import graphics_online as GO
+        return GO.Store(self.cfg)
+
+    def _pexels_change(self) -> None:
+        """Clave de la API de Pexels (fotos de Graphics): cifrada con DPAPI; vacía = quitarla."""
+        from PySide6.QtWidgets import QInputDialog
+        st = self._pexels_store()
+        key, ok = QInputDialog.getText(self, "Clave de Pexels", "Crea una clave gratis en pexels.com/api y pégala "
+                                       "aquí.\nSe guarda cifrada, solo en este equipo. Vacía, se quita.",
+                                       QLineEdit.Password, st.pexels_key())
+        if ok:
+            st.set_pexels_key(key)
+            self._refresh_storage()
 
     # ---------------------------------------------------------- Compartir y protección
     def _build_share(self, p: Page) -> None:
