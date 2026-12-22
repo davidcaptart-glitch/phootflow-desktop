@@ -27,10 +27,11 @@ import numpy as np
 from . import mesh as M
 from . import volume as V
 from .outline import Outline, clean, fill
+from .progress import tick
 
 FORMAT, VERSION, EXT = "phootflow-sculpt", 1, ".pfsculpt"
 SEATS = ("plane", "surface", "wrap")     # en su plano · posada entera en la de detrás · curvada sobre ella
-PART = {"name": "Parte", "visible": True, "depth": 0.0, "seat": "plane", "on": None, "mirror": None, "detail": None,
+PART = {"name": "Parte", "visible": True, "locked": False, "why": "", "depth": 0.0, "seat": "plane", "on": None, "mirror": None, "detail": None,
         "color": "#C8C8C8", "paint": "drawing", "back_paint": "color", "tex": None, "box": None, "link": None, "geo": None}
 SEATED = 0.4                             # grosor de partida de lo que va posado, respecto a su ancho
 COVER = 0.6                              # parte de una capa que debe caer sobre otra para nacer posada en ella
@@ -65,7 +66,7 @@ def clean_part(p: dict) -> dict:
     """Una parte completa y con todo dentro de sus límites. Las claves que no conoce se conservan."""
     q = {**copy.deepcopy(PART), **p}
     q["id"] = str(q.get("id") or new_id())
-    q["name"], q["visible"] = str(q["name"])[:200], bool(q["visible"])
+    q["name"], q["visible"], q["locked"] = str(q["name"])[:200], bool(q["visible"]), bool(q["locked"])
     q["recipe"] = {**(q.get("recipe") if isinstance(q.get("recipe"), dict) else {}), **V.clean_recipe(q.get("recipe"))}
     q["depth"] = _num(q["depth"], 0.0)
     q["seat"] = q["seat"] if q["seat"] in SEATS else "plane"
@@ -343,7 +344,9 @@ class Model:
         k, old = self._stamp(pid), self._mesh.get(pid)
         if old is not None and old["stamp"] == k:
             return old
-        p, (_k, b) = get(self.doc, pid), self._built(pid)
+        p = get(self.doc, pid)
+        tick(0.0, p["name"])
+        _k, b = self._built(pid)
         rest = b["pos"].copy()
         rest[:, 2] += p["depth"]
         on = self.support(pid)

@@ -318,6 +318,7 @@ class History:
         self.model, self.max = model, max_bytes
         self.done: list[dict] = []
         self.undone: list[dict] = []
+        self.last: dict | None = None                     # el paso que se acaba de deshacer o rehacer
 
     def push(self, step: dict | None) -> None:
         if step is None:
@@ -327,6 +328,18 @@ class History:
         total = sum(s["bytes"] for s in self.done)
         while total > self.max and len(self.done) > 1:
             total -= self.done.pop(0)["bytes"]
+
+    def begin(self) -> tuple:
+        """El estado de ahora, para `commit`: varios cambios seguidos (arrastrar un regulador) son un solo paso."""
+        return self._state()
+
+    def commit(self, name: str, before: tuple) -> None:
+        after = self._state()
+        if after[0] == before[0]:
+            return
+        old = {id(m) for m in after[1].values()}
+        self.push({"kind": "doc", "name": name, "before": before, "after": after,
+                   "bytes": 1024 + sum(m["pos"].nbytes * 2 + m["tri"].nbytes for m in before[1].values() if id(m) not in old)})
 
     def _state(self) -> tuple:
         parts = [{**{k: copy.deepcopy(v) for k, v in p.items() if k != "rings"}, "rings": p["rings"]} for p in self.model.doc["parts"]]
@@ -346,10 +359,7 @@ class History:
             raise
         for p in self.model.doc["parts"]:
             self.model.mesh(p["id"])
-        after = self._state()
-        old = {id(m) for m in after[1].values()}
-        self.push({"kind": "doc", "name": name, "before": before, "after": after,
-                   "bytes": 1024 + sum(m["pos"].nbytes * 2 + m["tri"].nbytes for m in before[1].values() if id(m) not in old)})
+        self.commit(name, before)
         return out
 
     def _put(self, state: tuple) -> None:
@@ -374,6 +384,7 @@ class History:
             return None
         s = self.done.pop()
         self._apply(s, "before")
+        self.last = s
         self.undone.append(s)
         return s["name"]
 
@@ -382,5 +393,6 @@ class History:
             return None
         s = self.undone.pop()
         self._apply(s, "after")
+        self.last = s
         self.done.append(s)
         return s["name"]

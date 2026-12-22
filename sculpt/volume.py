@@ -22,6 +22,7 @@ import numpy as np
 from . import mesh as M
 from . import net as N
 from .outline import Outline
+from .progress import tick
 
 RECIPE = {"thickness": 0.0, "inflate": 1.0, "back": 1.0}
 MAX_MM = 100_000.0
@@ -66,7 +67,9 @@ def membrane(p: np.ndarray, t: np.ndarray, rim: np.ndarray, u0=None, tol: float 
     z = pre * r
     d, rz = z.copy(), float(r @ z)
     stop = tol * tol * float(load @ (pre * load))
-    for _ in range(4000):
+    for k in range(4000):
+        if k % 25 == 0:
+            tick(0.25)
         if rz <= stop:
             break
         q = mul(d)
@@ -83,12 +86,14 @@ def plan(o: Outline, h: float, axis: float | None = None) -> dict:
     """La red con su membrana. No depende de la receta: cambiar el grosor no la rehace."""
     net, k = None, 0
     while net is None or (net["lost"] > LOST and k < 3):  # lo fino pide más detalle; hasta ocho veces
+        tick(0.02)
         try:
             net = N.fill(o, h / 2 ** k, axis)
         except N.TooThin:
             if k >= 3:
                 raise
         k += 1
+    tick(0.2)
     return {**net, "u": membrane(net["p"], net["t"], net["rim"]), "axis": axis}
 
 
@@ -181,7 +186,8 @@ def _relax(p, t, rim, u, top, half: float, inflate: float, h: float) -> tuple[np
     """Mueve los puntos en el plano para que los triángulos salgan parecidos **con volumen**, no en plano. El borde no se toca."""
     e = M.edges(t)
     free = ~rim
-    for _ in range(RELAX):
+    for k in range(RELAX):
+        tick(0.3 + 0.6 * k / RELAX)
         z = half * shape(u, top, inflate)
         w = np.sqrt(np.sum((p[e[:, 0]] - p[e[:, 1]]) ** 2, axis=1) + (z[e[:, 0]] - z[e[:, 1]]) ** 2)
         s = np.bincount(e[:, 0], w, len(p)) + np.bincount(e[:, 1], w, len(p))

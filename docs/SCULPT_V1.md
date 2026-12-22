@@ -64,7 +64,7 @@ Inflar (y hundir), suavizar, arrastrar y pellizcar (y abrir), más pintar la má
 máscara. Un trazo va por toques repartidos cada 12 % del radio: da igual a qué ritmo lleguen los avisos del ratón. Inflar, suavizar y
 pellizcar solo tocan lo que mira hacia donde se pinta, así que inflar el pecho no hunde la espalda.
 
-**Deshacer**: un trazo guarda solo los puntos que tocó, antes y después (56 bytes por punto), y vuelve exacto. Cambiar la receta
+**Deshacer**: un trazo guarda solo los puntos que tocó, antes y después (52 bytes por punto), y vuelve exacto. Cambiar la receta
 también se deshace, y ahí se conserva la malla de antes.
 
 **Tiempo de un toque** (con numpy y un hilo; mediana y, entre paréntesis, el 95 %; con las dos medidas a la vez y otros programas trabajando):
