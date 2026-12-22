@@ -6,9 +6,12 @@ Cada entorno llama a `bind(env, handlers, prepare)` con un dict id → función.
 """
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QKeySequence, QShortcut
 
+from actions import params as P
 from actions import registry as R
 
 _HANDLERS: dict[str, object] = {}
@@ -120,17 +123,41 @@ def missing(env: str) -> list[str]:
     return [a.id for a in R.actions(env) if a.kind != "gesture" and a.via != "host" and a.id not in _HANDLERS]
 
 
-def run(action_id: str, external: bool = True) -> bool:
-    """Ejecuta una acción enlazada. `external`: viene de fuera de la vista (Ctrl+K, receta) y se llama antes a
-    su `prepare`. Devuelve False si no hay función."""
+@dataclass(frozen=True)
+class Result:
+    """Lo que devuelve `call`. `code`: «done», «unbound» (nadie la ha enlazado) o «invalid_params» (con
+    `problems`). `value`: lo que devolvió la función de la vista (None casi siempre)."""
+    ok: bool
+    code: str
+    value: object = None
+    problems: tuple = ()
+
+
+def call(action_id: str, params: dict | None = None, external: bool = True) -> Result:
+    """Ejecuta una acción enlazada con parámetros y devuelve el resultado. Los parámetros se comprueban con el
+    esquema común (`actions.params`) antes de tocar nada; una acción que no declara parámetros no los acepta.
+    Los que faltan toman su `default` y la función de la vista los recibe con nombre (`fn(**params)`); sin
+    parámetros se llama como siempre, `fn()`. Un error de la función sube tal cual (como en `run`)."""
     fn = _HANDLERS.get(action_id)
     if fn is None:
-        return False
+        return Result(False, "unbound")
     a = R.get(action_id)
+    schema = (a.params if a is not None else None) or {}
+    bad = P.check(schema, params or {})
+    if bad:
+        return Result(False, "invalid_params", problems=tuple(bad))
+    args = P.fill(schema, params)
     if external and a is not None and a.env in _PREPARE:
         _PREPARE[a.env]()
-    _exec(action_id, fn)
-    return True
+    out = []
+    _exec(action_id, (lambda: out.append(fn(**args))) if args else (lambda: out.append(fn())))
+    return Result(True, "done", out[0] if out else None)
+
+
+def run(action_id: str, external: bool = True) -> bool:
+    """Ejecuta una acción enlazada sin parámetros. `external`: viene de fuera de la vista (Ctrl+K, receta) y se
+    llama antes a su `prepare`. Devuelve False si no hay función (o si la acción exige parámetros)."""
+    return call(action_id, None, external).ok
 
 
 def install_shortcuts(widget, env: str, context=Qt.WidgetWithChildrenShortcut) -> list:
