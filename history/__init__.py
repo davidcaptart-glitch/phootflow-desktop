@@ -27,4 +27,17 @@ API para la interfaz (todo en `HistoryStore`, ids: archivo = str, acción = int,
 - Espacio: `file_bytes(fid)`, `budget()` {used, limit, share, warn, autosave}, `cleanup()` (en segundo plano al
   abrir y cada hora).
 - Lo de antes: `import_versions(fid, HistoryStore.versions_from_dir(carpeta, ext))` (Flow, Fashion, workspaces).
+
+Adaptador de cada módulo (su `RecipeHistory` de `actions.bind`; todo opcional salvo `token`/`rollback`)
+- `thumbnail()` → PNG (`history.thumbs.png(QImage)`): miniatura de cada acción, para la tira y «Comparar con
+  ahora». El `Tracker` la pide cuando la vista ya muestra el cambio (como mucho cada `THUMB_EVERY` s) y en `flush`
+  completa la de la acción actual.
+- `hist_restore(estado)`: volver por el historial (Volver aquí, ramas, Ctrl+Z tras reabrir) poniendo el documento
+  así y **vaciando la pila en memoria**, para que el siguiente Ctrl+Z siga por el historial.
+- `hist_before()`: el estado antes del último paso, para que el primer cambio que ve el historial sea su primera
+  acción (y no parte de «Abrir»). `hist_state(token)`: el estado si el del token no es JSON (Graphics).
+- Lo que no pasa por `bind.run` (ratón, teclas de la ventana, menús): `HL.note(env, nombre, key=…, merge=…)` desde
+  el commit del módulo; sin nombre lo pone `delta.describe`; con `merge` y la misma clave se funde con la anterior.
+  Ctrl+Z / Ctrl+Y del módulo: `HL.module_undo(env, deshizo)` / `module_redo`; si su pila no tenía nada, sigue el
+  historial. Flow y Fashion lo hacen solos por `flow_history.add_listener`.
 """

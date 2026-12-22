@@ -40,6 +40,7 @@ import graphics_engine as G
 import graphics_history as GH
 import graphics_textfx as TFX
 import icons as I
+from history import live as HL
 import theme as T
 import ui as PUI
 from graphics_style import (  # noqa: F401
@@ -103,6 +104,23 @@ class _RecipeHistory:
     def describe(self) -> str:
         d = self.view.d or {}
         return f"el diseño «{d.get('name') or 'sin nombre'}»"
+
+    # historial por acciones (`history.live`): el paso de Graphics (`Snap`) no es JSON; el historial guarda el diseño
+    def hist_state(self, token):
+        return GH.load(token[1])
+
+    def hist_restore(self, state) -> bool:
+        return self.view.history_apply(state)
+
+    def hist_before(self):
+        """El diseño antes del último cambio (el primero que ve el historial), o None."""
+        st = self.view.undo_st
+        return GH.load(st[-1]) if st and st[-1] else None
+
+    def thumbnail(self):
+        from history import thumbs as HT
+        v = self.view
+        return HT.png(G.thumbnail(v.d, v.canvas.cache, HT.SIDE)) if v.d else None
 
 
 class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
@@ -1600,6 +1618,7 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
         self.pages_timer.start(600)
         if hasattr(self, "styles"):
             self.styles.schedule()
+        HL.note("graphics", key=coalesce or "", merge=bool(coalesce))   # lo hecho con el ratón y la ventana
 
     def _restore(self, js):
         sel = [i.el["id"] for i in self.canvas.sc.selectedItems()]
@@ -1637,17 +1656,40 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
             self.redo_st.clear()
             self._restore(token[1])
             self.saved_lbl.setText("Sin guardar…")
+            HL.note("graphics", "Deshacer la receta")
+        return True
+
+    def history_apply(self, state) -> bool:
+        """El historial por acciones vuelve a `state` (Volver aquí, ramas, Ctrl+Z tras reabrir): el diseño queda así
+        y la pila en memoria se vacía, para que Ctrl+Z siga por el historial."""
+        if not self.d or not isinstance(state, dict):
+            return False
+        nd = json.loads(json.dumps(state))
+        nd["page"] = self.d.get("page", 0)
+        G.ensure_pages(nd)
+        G.sync_page(nd)
+        js = GH.snap(nd, self._last)
+        if js != self._last:
+            self._restore(js)
+            self.saved_lbl.setText("Sin guardar…")
+        self.undo_st.clear()
+        self.redo_st.clear()
+        self._update_undo()
         return True
 
     def undo(self):
-        if self.undo_st:
+        did = bool(self.undo_st)
+        if did:
             self.redo_st.append(self._last)
             self._restore(self.undo_st.pop())
+        HL.module_undo("graphics", did)     # pila vacía: sigue el historial por acciones (CO-32)
 
     def redo(self):
-        if self.redo_st:
+        did = bool(self.redo_st)
+        if did:
             self.undo_st.append(self._last)
             self._restore(self.redo_st.pop())
+        HL.module_redo("graphics", did)
 
     def _update_undo(self):
         self.b_undo.setEnabled(bool(self.undo_st))

@@ -10,6 +10,29 @@ from __future__ import annotations
 import json
 import time
 
+_LISTENERS: list = []
+
+
+def add_listener(fn) -> None:
+    """`fn(historial, qué, nombre, clave, fundido)` tras cada cambio: qué = «commit», «undo», «redo» o
+    «undo_empty»/«redo_empty» (Ctrl+Z / Ctrl+Y sin nada en la pila). Lo usa el historial por acciones
+    (`history.live`) para Flow y Fashion."""
+    if fn not in _LISTENERS:
+        _LISTENERS.append(fn)
+
+
+def remove_listener(fn) -> None:
+    if fn in _LISTENERS:
+        _LISTENERS.remove(fn)
+
+
+def _tell(hist, what: str, label: str = "", key=None, merged: bool = False) -> None:
+    for fn in list(_LISTENERS):
+        try:
+            fn(hist, what, label, key or "", merged)
+        except Exception:  # noqa: BLE001 — el historial por acciones nunca rompe el del módulo
+            pass
+
 
 def _dump(doc: dict) -> str:
     return json.dumps(doc, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
@@ -32,15 +55,15 @@ class History:
         if new == self.cur:
             return False
         now = time.monotonic()
-        if key and key == self._last_key and now - self._last_t < self.merge_s and self.undo_stack:
-            pass   # se funde con el paso anterior: su estado «antes» sigue valiendo
-        else:
+        merged = bool(key and key == self._last_key and now - self._last_t < self.merge_s and self.undo_stack)
+        if not merged:   # fundido: el estado «antes» del paso anterior sigue valiendo
             self.undo_stack.append((label, self.cur))
             if len(self.undo_stack) > self.limit:
                 del self.undo_stack[0]
         self._last_key, self._last_t = key, now
         self.cur = new
         self.redo_stack.clear()
+        _tell(self, "commit", label, key, merged)
         return True
 
     def can_undo(self) -> bool:
@@ -51,20 +74,24 @@ class History:
 
     def undo(self) -> dict | None:
         if not self.undo_stack:
+            _tell(self, "undo_empty")
             return None
         label, before = self.undo_stack.pop()
         self.redo_stack.append((label, self.cur))
         self.cur = before
         self._last_key = None
+        _tell(self, "undo", label)
         return json.loads(before)
 
     def redo(self) -> dict | None:
         if not self.redo_stack:
+            _tell(self, "redo_empty")
             return None
         label, after = self.redo_stack.pop()
         self.undo_stack.append((label, self.cur))
         self.cur = after
         self._last_key = None
+        _tell(self, "redo", label)
         return json.loads(after)
 
     def labels(self) -> list[str]:

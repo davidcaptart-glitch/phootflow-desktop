@@ -45,6 +45,7 @@ import zlib
 from history import delta as D
 
 SCHEMA = 1
+MERGE_SECONDS = 2.0              # pasos seguidos con la misma clave (arrastrar, teclear) = una acción
 CHECK_EVERY = 50                 # acciones entre dos puntos (CO-30)
 CHECK_SECONDS = 600              # o 10 minutos
 SESSION_GAP = 30 * 60            # una pausa más larga empieza otra sesión de trabajo (CO-29)
@@ -470,9 +471,13 @@ class HistoryStore:
         return None
 
     def record(self, fid: str, state, label: str = "", module: str = "", action_id: str = "", key: str = "",
-               kind: str = "action", recipe: str = "", force_point: bool = False, t: float | None = None):
+               kind: str = "action", recipe: str = "", force_point: bool = False, t: float | None = None,
+               merge: bool = False):
         """Apunta una acción con el estado que deja. Devuelve su id, o None si el estado no cambió. Si se había
-        deshecho algo, lo deshecho pasa a una rama automática (CO-35) y la rama actual sigue con esta acción."""
+        deshecho algo, lo deshecho pasa a una rama automática (CO-35) y la rama actual sigue con esta acción.
+        Sin `label`, el nombre sale del cambio (`delta.describe`: «Mover», «Añadir»…). `merge` con `key`: si la
+        última acción es de la misma clave, de hace menos de `MERGE_SECONDS` y nada depende de ella, se rehace con
+        este estado (un arrastre = una acción); devuelve su id."""
         if kind not in KINDS:
             raise HistoryError(f"Tipo de acción desconocido: {kind}")
         text = canon(state)
@@ -485,6 +490,13 @@ class HistoryStore:
             if cur is not None and cur["state_sha"] == h:
                 return None
             obj = json.loads(text)
+            if merge and key and kind == "action" and cur is not None and self._mergeable(cur, b, key, now):
+                return self._merge(cur, obj, text, h, now)
+            if not label and kind == "action" and cur is not None:
+                try:
+                    label = D.describe(D.diff(self.state(cur["id"]), obj))
+                except (HistoryError, TypeError, KeyError, IndexError, ValueError):
+                    label = ""
             chk = dlt = None
             since, chk_t = 0, now
             if cur is not None and not force_point and kind == "action" and cur["detail"]:
@@ -520,6 +532,41 @@ class HistoryStore:
                 db.execute("update hfile set session = ? where id = ?", (session, fid))
             self._remember(aid, obj)
             return aid
+
+    def _mergeable(self, cur, b, key: str, now: float) -> bool:
+        if cur["key"] != key or cur["kind"] != "action" or cur["parent"] is None or b["cursor"] != b["head"] \
+                or now - cur["t"] > MERGE_SECONDS or not cur["detail"]:
+            return False
+        aid = cur["id"]
+        return not (self._one("select 1 x from action where parent = ?", (aid,))
+                    or self._one("select 1 x from mark where action = ?", (aid,))
+                    or self._one("select 1 x from milestone where action = ?", (aid,))
+                    or self._one("select 1 x from branch where base = ? or (head = ? and id != ?) "
+                                 "or (cursor = ? and id != ?)", (aid, aid, b["id"], aid, b["id"])))
+
+    def _merge(self, cur, obj, text: str, h: str, now: float) -> int:
+        """Rehace la acción `cur` con otro estado, guardado desde su padre."""
+        aid, parent = cur["id"], self.action(cur["parent"])
+        chk = dlt = None
+        since, chk_t = cur["since"], cur["chk_t"]
+        if cur["delta"] and parent["detail"]:
+            try:
+                base = self.state(parent["id"])
+                ops = D.diff(base, obj)
+                dtext = json.dumps(ops, separators=(",", ":"), ensure_ascii=False)
+                if len(dtext) <= DELTA_MAX * len(text) and canon(D.apply(base, ops)) == text:
+                    dlt = self._put(dtext.encode("utf-8"))
+            except (HistoryError, TypeError, KeyError, IndexError, ValueError):
+                dlt = None
+        if dlt is None:
+            chk = self._put(text.encode("utf-8"), h)
+            since, chk_t = 0, now
+        with self._tx() as db:
+            db.execute("update action set state_sha = ?, chk = ?, delta = ?, since = ?, chk_t = ?, t = ?, size = ?, "
+                       "thumb = null where id = ?", (h, chk, dlt, since, chk_t, now, len(text), aid))
+        self._cache.pop(aid, None)
+        self._remember(aid, obj)
+        return aid
 
     def undo(self, fid: str):
         """Ctrl+Z del historial: el cursor de la rama activa pasa a la acción anterior. Devuelve el estado al que

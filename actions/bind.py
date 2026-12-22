@@ -15,6 +15,7 @@ _HANDLERS: dict[str, object] = {}
 _PREPARE: dict[str, object] = {}
 _HISTORY: dict[str, object] = {}
 _LISTENERS: list = []
+_RUNNING: list = []     # acciones del registro en curso (las más internas al final)
 
 ENV_NAMES = {"events": "Events", "studio": "Studio", "edits": "Edits", "graphics": "Graphics",
              "vector": "Vector", "flow": "Flow", "fashion": "Fashion", R.SHELL: "PhootFlow"}
@@ -79,12 +80,30 @@ def _done(action_id: str, phase: str = "after") -> None:
             pass
 
 
+def running(env: str | None = None) -> str:
+    """La acción del registro en curso (de `env`, si se da), o "". Un módulo que apunta sus cambios en el historial
+    la deja apuntar a ella, con su nombre."""
+    for aid in reversed(_RUNNING):
+        a = R.get(aid)
+        if env is None or (a is not None and a.env == env):
+            return aid
+    return ""
+
+
+def _exec(action_id: str, fn) -> None:
+    _done(action_id, "before")
+    _RUNNING.append(action_id)
+    try:
+        fn()
+    finally:
+        _RUNNING.pop()
+    _done(action_id)
+
+
 def _call(action_id: str) -> None:
     fn = _HANDLERS.get(action_id)
     if fn is not None:
-        _done(action_id, "before")
-        fn()
-        _done(action_id)
+        _exec(action_id, fn)
 
 
 def history(env: str):
@@ -110,9 +129,7 @@ def run(action_id: str, external: bool = True) -> bool:
     a = R.get(action_id)
     if external and a is not None and a.env in _PREPARE:
         _PREPARE[a.env]()
-    _done(action_id, "before")
-    fn()
-    _done(action_id)
+    _exec(action_id, fn)
     return True
 
 

@@ -106,3 +106,67 @@ def apply(doc, ops):
 def revert(doc, ops):
     """El estado anterior (`b` − ops = `a`)."""
     return _run(doc, ops, False)
+
+
+# ---------------------------------------------------------------------------------------------- nombre por defecto
+_NOISE = {"modified", "mtime", "updated", "saved", "version", "time", "page", "sel", "selected", "view", "zoom"}
+_KINDS = (  # (claves, nombre): el primero cuyas claves contengan todas las cambiadas
+    ({"x", "y", "dx", "dy", "tx", "ty", "left", "top", "cx", "cy", "pos", "offset", "u", "v"}, "Mover"),
+    ({"x", "y", "w", "h", "width", "height", "size", "scale", "sx", "sy", "rx", "ry", "r", "cx", "cy", "u", "v",
+      "matrix", "m", "quad", "crop"}, "Cambiar el tamaño"),
+    ({"rot", "angle", "rotation", "x", "y", "matrix", "m"}, "Girar"),
+    ({"text", "runs", "list", "html"}, "Editar el texto"),
+    ({"font", "family", "weight", "bold", "italic", "size", "k", "spacing", "line"}, "Cambiar la fuente"),
+    ({"color", "fill", "stroke", "c", "colors", "bg", "background", "grad", "palette"}, "Cambiar el color"),
+    ({"opacity", "alpha"}, "Cambiar la opacidad"),
+    ({"visible", "hidden", "show"}, "Mostrar u ocultar"),
+    ({"locked", "lock"}, "Bloquear o desbloquear"),
+    ({"name", "title"}, "Cambiar el nombre"),
+)
+
+
+def describe(ops: list) -> str:
+    """Nombre corto de un cambio sin nombre (lo hecho con el ratón): «Mover», «Añadir», «Cambiar el color»…
+    Lo que no se reconoce, «Editar»."""
+    keys: set = set()
+    added = removed = reordered = False
+    for op in ops:
+        if not op:
+            continue
+        if op[0] == "s":
+            path, k = op[1], op[2]
+            if k in _NOISE or any(p in _NOISE for p in path if isinstance(p, str)):
+                continue
+            old, new = op[3], op[4]
+            if isinstance(k, str):
+                if isinstance(old, dict) and old == MISSING and isinstance(new, dict) and len(new) > 1:
+                    added = True
+                elif isinstance(new, dict) and new == MISSING and isinstance(old, dict) and len(old) > 1:
+                    removed = True
+                else:
+                    keys.add(k)
+        elif op[0] == "l":
+            olds, news = op[3], op[4]
+            objs = any(isinstance(x, (dict, list)) for x in list(olds) + list(news))
+            if len(news) > len(olds) and objs:
+                added = True
+            elif len(olds) > len(news) and objs:
+                removed = True
+            elif objs:
+                reordered = True
+            else:
+                keys.add(op[1][-1] if op[1] else "")
+        else:
+            return "Editar"
+    if added and not removed:
+        return "Añadir"
+    if removed and not added:
+        return "Eliminar"
+    if reordered and not keys:
+        return "Ordenar"
+    if added or removed or reordered or not keys:
+        return "Editar"
+    for allowed, name in _KINDS:
+        if keys <= allowed:
+            return name
+    return "Editar"

@@ -21,6 +21,8 @@ import concurrent.futures
 import contextlib
 import json
 import os
+import threading
+import time
 
 from history import store as HS
 
@@ -28,6 +30,28 @@ _TRACKERS: dict[str, "Tracker"] = {}
 _STORE: list = []
 UNDO_SUFFIX = (".undo",)
 REDO_SUFFIX = (".redo",)
+THUMB_EVERY = 0.5      # s entre dos miniaturas tomadas al apuntar (la de la acción actual se completa al leer)
+
+
+def _state(h, tok):
+    """El estado del token como lo guarda el historial: `hist.hist_state(token)` si el adaptador lo da (Graphics:
+    su paso no es JSON), si no el JSON del token."""
+    f = getattr(h, "hist_state", None)
+    return f(tok) if callable(f) else tok[-1]
+
+
+def _main_thread() -> bool:
+    return threading.current_thread() is threading.main_thread()
+
+
+def _later(fn) -> None:
+    """`fn` cuando la ventana termine lo que está haciendo (la vista ya pinta el cambio); sin Qt, ahora."""
+    import sys
+    qc = sys.modules.get("PySide6.QtCore")
+    if qc is not None and qc.QCoreApplication.instance() is not None and _main_thread():
+        qc.QTimer.singleShot(0, fn)
+    else:
+        fn()
 
 
 def _default_key(env: str, hist, tok) -> tuple[str, str, str]:
@@ -67,6 +91,7 @@ class Tracker:
         self._applying = False
         self._recipe = ""
         self._opened: set = set()
+        self._thumb_t = 0.0
 
     @property
     def hist(self):
@@ -75,8 +100,10 @@ class Tracker:
         from actions import bind as AB
         return AB.history(self.env)
 
-    def current(self):
-        """(id del historial, token) del documento abierto, o (None, None)."""
+    def current(self, before: bool = False):
+        """(id del historial, token) del documento abierto, o (None, None). La primera vez que se ve un documento se
+        abre en el historial con su estado; con `before` (un cambio del módulo que aún no se había visto), con el de
+        antes del cambio si el adaptador lo da (`hist.hist_before()`), para que ese cambio sea su primera acción."""
         h = self.hist
         tok = h.token() if h is not None else None
         if not tok:
@@ -86,49 +113,126 @@ class Tracker:
         fid = self.store.file_for(key=key, path=path, module=self.env, name=name, raster=raster)
         if fid not in self._opened:
             self._opened.add(fid)
-            self.store.open(fid, tok[-1], module=self.env)
+            state = None
+            f = getattr(h, "hist_before", None)
+            if before and callable(f):
+                try:
+                    state = f()
+                except Exception:  # noqa: BLE001
+                    state = None
+            self.store.open(fid, _state(h, tok) if state is None else state, module=self.env)
         return fid, tok
 
-    def note(self, label: str = "", action_id: str = "", key: str = "", hint: str = ""):
-        """Apunta lo que acaba de hacer el módulo. `hint` «undo»/«redo»: el módulo deshizo o rehízo con su pila."""
+    def note(self, label: str = "", action_id: str = "", key: str = "", hint: str = "", merge: bool = False,
+             state=None):
+        """Apunta lo que acaba de hacer el módulo. `hint` «undo»/«redo»: el módulo deshizo o rehízo con su pila.
+        `merge` + `key`: funde con la acción anterior de la misma clave (arrastrar, teclear: `store.record`).
+        `state`: el estado que queda, si el documento aún no lo muestra (el deshacer de `flow_history` avisa antes
+        de que la vista lo ponga)."""
         if self._applying:
             return None
-        fid, tok = self.current()
+        fid, tok = self.current(before=not hint)
         if fid is None:
             return None
         recipe = self._recipe
+        if state is None:
+            state = _state(self.hist, tok)
 
         def work():
             if hint in ("undo", "redo") or not label:
-                moved = self.store.seek(fid, tok[-1])
+                moved = self.store.seek(fid, state)
                 if moved or hint:
                     return None
-            return self.store.record(fid, tok[-1], label=label, module=self.env, action_id=action_id, key=key,
-                                     recipe=recipe)
+            return self.store.record(fid, state, label=label, module=self.env, action_id=action_id, key=key,
+                                     recipe=recipe, merge=merge)
+        out = self._run(work)
+        if not hint and time.monotonic() - self._thumb_t >= THUMB_EVERY:
+            self._thumb_t = time.monotonic()
+            h = HS.sha(HS.canon(state))
+            _later(lambda: self._thumb_for(fid, h))
+        return out
+
+    def _run(self, work):
         if self._pool is None:
             return work()
         self._pending = [f for f in self._pending if not f.done()] + [self._pool.submit(work)]
         return None
 
+    def _thumb_for(self, fid: str, h: str) -> None:
+        """Miniatura de la acción actual si sigue siendo la del estado `h` (cuando la vista ya lo muestra)."""
+        png = self._thumb()
+        if not png:
+            return
+
+        def work():
+            try:
+                cur = self.store.active(fid)["cursor"]
+                if cur is not None and self.store.action(cur)["state_sha"] == h:
+                    self.store.set_thumb(cur, png)
+            except Exception:  # noqa: BLE001
+                pass
+        self._run(work)
+
+    def _thumb(self) -> bytes | None:
+        """Miniatura PNG del documento ahora (`hist.thumbnail()`, en el hilo de la ventana), o None."""
+        f = getattr(self.hist, "thumbnail", None)
+        if not callable(f) or not _main_thread():
+            return None
+        try:
+            png = f()
+        except Exception:  # noqa: BLE001 — sin miniatura, la acción se apunta igual
+            return None
+        self._thumb_t = time.monotonic()
+        return png or None
+
+    def fill_thumb(self) -> None:
+        """La acción actual sin miniatura (tomada con prisa o tras volver a ella) la recibe ahora, si el documento
+        está en ese estado. Para «Comparar con ahora»."""
+        if not _main_thread() or not callable(getattr(self.hist, "thumbnail", None)):
+            return
+        try:
+            fid, tok = self.current()
+            if fid is None:
+                return
+            cur = self.store.active(fid)["cursor"]
+            if cur is None:
+                return
+            a = self.store.action(cur)
+            if a["thumb"] or a["state_sha"] != HS.sha(HS.canon(_state(self.hist, tok))):
+                return
+            png = self._thumb()
+            if png:
+                self.store.set_thumb(cur, png)
+        except Exception:  # noqa: BLE001
+            pass
+
     def flush(self) -> None:
-        """Espera a que lo pendiente quede apuntado (antes de deshacer, rehacer o leer la línea de tiempo)."""
+        """Espera a que lo pendiente quede apuntado (antes de deshacer, rehacer o leer la línea de tiempo) y, en el
+        hilo de la ventana, completa la miniatura de la acción actual."""
         for f in list(self._pending):
             try:
                 f.result()
             except Exception:  # noqa: BLE001 — un fallo al apuntar no rompe la vista
                 pass
         self._pending = []
+        self.fill_thumb()
 
     def sync(self):
         return self.note()
 
     def _apply(self, state) -> bool:
+        """Pone el documento en `state`. Con `hist.hist_restore(state)` (todos los módulos con historial) el
+        módulo vacía su pila en memoria: tras saltar por el historial, Ctrl+Z sigue por el historial. Si no, con
+        `rollback` (un paso más de su pila)."""
         h = self.hist
         tok = h.token() if h is not None else None
         if not tok or state is None:
             return False
         self._applying = True
         try:
+            f = getattr(h, "hist_restore", None)
+            if callable(f):
+                return bool(f(state))
             return bool(h.rollback(tuple(tok[:-1]) + (json.dumps(state, sort_keys=True, separators=(",", ":"),
                                                                   ensure_ascii=False, default=str),)))
         finally:
@@ -193,6 +297,43 @@ def _on_action(action_id: str, phase: str = "after") -> None:
         tr.note(label=a.name, action_id=action_id)
 
 
+def _env_of(fh) -> str:
+    """El entorno cuya vista usa este `flow_history.History` (Flow o Fashion), o ""."""
+    from actions import bind as AB
+    for env in _TRACKERS:
+        h = AB.history(env)
+        if h is not None and getattr(getattr(h, "view", None), "hist", None) is fh:
+            return env
+    return ""
+
+
+def _on_flow_history(fh, what: str, label: str, key: str, merged: bool) -> None:
+    """Flow y Fashion: cada paso de su `flow_history.History` (ratón, teclas de la ventana, menús)."""
+    env = _env_of(fh)
+    if not env:
+        return
+    tr = _TRACKERS[env]
+    if what == "commit":
+        note(env, label=label, key=key, merge=merged or bool(key))
+    elif what in ("undo", "redo"):
+        from actions import bind as AB
+        if AB.running(env):     # la acción del registro lo apunta al terminar
+            return
+        h = tr.hist
+        try:
+            doc = json.loads(fh.cur)
+            f = getattr(h, "state_of_doc", None)
+            state = f(doc) if callable(f) else doc
+        except (TypeError, ValueError):
+            state = None
+        if state is not None:
+            tr.note(hint=what, state=state)
+    elif what == "undo_empty":
+        tr.undo()
+    elif what == "redo_empty":
+        tr.redo()
+
+
 def install(store: HS.HistoryStore, envs=("graphics", "studio", "edits", "vector", "fashion", "flow"),
             background: bool = True) -> dict:
     """Crea un Tracker por entorno y escucha las acciones del registro. Idempotente. Devuelve los trackers.
@@ -203,12 +344,16 @@ def install(store: HS.HistoryStore, envs=("graphics", "studio", "edits", "vector
         if env not in _TRACKERS or _TRACKERS[env].store is not store:
             _TRACKERS[env] = Tracker(store, env, background=background)
     AB.add_listener(_on_action)
+    import flow_history as FH
+    FH.add_listener(_on_flow_history)
     return dict(_TRACKERS)
 
 
 def uninstall() -> None:
     from actions import bind as AB
+    import flow_history as FH
     AB.remove_listener(_on_action)
+    FH.remove_listener(_on_flow_history)
     _TRACKERS.clear()
     _STORE.clear()
 
@@ -217,10 +362,34 @@ def tracker(env: str) -> Tracker | None:
     return _TRACKERS.get(env)
 
 
-def note(env: str, label: str = "", action_id: str = "", key: str = "", hint: str = ""):
-    """Para los commits de cada módulo (adaptadores de H2): apunta la acción si el historial está instalado."""
+def note(env: str, label: str = "", action_id: str = "", key: str = "", hint: str = "", merge: bool = False):
+    """Para los commits de cada módulo (adaptadores de H2: lo hecho con el ratón, teclas y menús de la ventana):
+    apunta la acción si el historial está instalado. Dentro de una acción del registro no hace nada: la apunta
+    ella, con su nombre, al terminar."""
     tr = _TRACKERS.get(env)
-    return tr.note(label, action_id, key, hint) if tr else None
+    if tr is None:
+        return None
+    from actions import bind as AB
+    if AB.running(env):
+        return None
+    return tr.note(label, action_id, key, hint, merge)
+
+
+def module_undo(env: str, did: bool) -> bool:
+    """Lo llama el Ctrl+Z de cada módulo: `did` = su pila deshizo algo. Si no tenía nada (recién abierto, o tras
+    saltar por el historial), sigue deshaciendo con el historial (CO-32). Devuelve si algo se deshizo."""
+    if did:
+        note(env, hint="undo")
+        return True
+    return undo(env)
+
+
+def module_redo(env: str, did: bool) -> bool:
+    """Igual para Ctrl+Y: lo deshecho sigue disponible tras reabrir (CO-35)."""
+    if did:
+        note(env, hint="redo")
+        return True
+    return redo(env)
 
 
 def undo(env: str) -> bool:
