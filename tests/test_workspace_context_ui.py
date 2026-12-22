@@ -28,10 +28,13 @@ ALL = EN.Entitlements(None)
 
 class _Base(unittest.TestCase):
     def setUp(self):
-        self.root = tempfile.mkdtemp()
+        self.tmp = tempfile.mkdtemp()
+        # La memoria de elecciones aprende también de las dos carpetas de arriba: que no sean las temporales
+        self.root = os.path.join(self.tmp, "00", "00")
+        os.makedirs(self.root)
 
     def tearDown(self):
-        shutil.rmtree(self.root, ignore_errors=True)
+        shutil.rmtree(self.tmp, ignore_errors=True)
 
     def folder(self, name, n=40):
         d = os.path.join(self.root, name)
