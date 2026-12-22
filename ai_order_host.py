@@ -198,12 +198,12 @@ class Ctl(QObject):
               for o in self.sync()]
         return sorted(rs, key=lambda r: r.sub == O.status_text(O.OrderState("", phase=O.WORKING)))
 
-    def start(self, text: str, files=(), photos: bool = True) -> bool:
+    def start(self, text: str, files=(), photos: bool = True, level: str = "") -> bool:
         s = offered(self.shell)
         if s is None or not text.strip():
             return False
         try:
-            order = s.start(text.strip(), list(files), bool(photos))
+            order = s.start(text.strip(), list(files), bool(photos), **({"tier": level} if level else {}))
         except Exception as e:
             import traceback
             traceback.print_exc()

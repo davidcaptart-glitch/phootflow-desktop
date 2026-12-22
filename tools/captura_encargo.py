@@ -13,10 +13,11 @@ import tests._qt_env  # noqa: E402,F401
 import tempfile  # noqa: E402
 
 os.environ["APPDATA"] = tempfile.mkdtemp()
-from PySide6.QtCore import QEvent, QSettings, QStandardPaths  # noqa: E402
+from PySide6.QtCore import QEvent, QPoint, QSettings, QStandardPaths  # noqa: E402
 
 QStandardPaths.setTestModeEnabled(True)
 QSettings.setDefaultFormat(QSettings.IniFormat)
+from PySide6.QtGui import QPainter  # noqa: E402
 import app as A  # noqa: E402
 import ai_order as O  # noqa: E402
 import theme as T  # noqa: E402
@@ -86,6 +87,21 @@ def main(out: str, widths) -> None:
         scr.search.add([foto, textos, grupo])
         read(scr.search.tray)
         shot(k + "0-bienvenida")
+        for extra in (False, True):
+            s.extra = extra
+            scr._fill_hits(scr.search.text())
+            scr.search.choose_level()
+            settle()
+            pop = scr.search._levels
+            im = sh.grab()
+            p = QPainter(im)
+            b = scr.search.level_btn       # donde se abre en una pantalla normal
+            p.drawPixmap(b.mapTo(sh, b.rect().bottomLeft()) + QPoint(0, 6), pop.grab())
+            p.end()
+            im.save(os.path.join(out, k + ("0c-nivel-todos" if extra else "0b-nivel") + ".png"))
+            pop.close()
+        s.extra = False
+        scr._fill_hits(scr.search.text())
         scr.order()
         c = AOH.ctl(sh)
         o = c.orders[c.current]

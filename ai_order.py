@@ -27,6 +27,10 @@ Adjuntos (D-254): un servicio con `attachments = True` recibe en `draft`, `start
 `Draft.files` y `OrderState.files` (`File`, con `ai_order_files.file_of`): si sale, si se queda y por qué. Sin
 `attachments`, recibe rutas y a mitad del encargo no se añade nada. `Msg.files` = ids de esas fichas (o nombres).
 
+Niveles (D-263), opcional: sin `tiers` no se ofrece elegir. `tiers(files=(), order=None) -> (Level, …)` = lo que se puede
+elegir ahora, rápido y sin red (con `order`, lo que queda por probar en esa comparación); `tier()` = el id del de siempre
+(Ajustes). Entonces `draft` y `start` reciben también `tier=<id>`: vale solo para ese encargo.
+
 `editing` = la persona va a retocar esa pieza a mano: el motor para, guarda y deja `Piece.path` listo **antes** de
 avisar con `Piece.open_ready`; entonces la ventana la abre en su módulo. `edited` = ha vuelto.
 
@@ -261,6 +265,35 @@ def from_dict(d: dict) -> OrderState:
     if out.get("phase") not in PHASES:
         out["phase"] = STOPPED
     return OrderState(**out)
+
+
+@dataclass(frozen=True)
+class Level:
+    """Un nivel que se puede elegir. Los textos son del motor: aquí no se decide ni el precio ni qué sale."""
+    id: str                     # opaco: «cheap», «local», «deepseek:cheap»…
+    name: str                   # «Económico»
+    text: str = ""              # para qué sirve
+    small: str = ""             # «claude-haiku-5-5 · 0,1 / 0,5 US$ por millón de tokens»
+    model: str = ""
+    ratio: float = 0.0          # veces el precio del más barato de pago (0 = no se compara)
+    tag: str = ""               # «gratis», «solo pruebas»
+    warn: str = ""              # lo que hay que saber antes de elegirlo: «Anthropic guarda los datos 30 días.»
+    out: str = ""               # al repetir un encargo con él: qué vuelve a salir y a quién
+    can: bool = True
+    why: str = ""               # por qué no se puede con este encargo
+
+
+def levels(s, files=(), order=None) -> tuple:
+    """Los niveles que ofrece el servicio; vacío si no los tiene. Nunca lanza."""
+    try:
+        return tuple(s.tiers(files, order)) if hasattr(s, "tiers") else ()
+    except Exception:
+        return ()
+
+
+def times(level: Level) -> str:
+    """«unas 20 veces»; vacío si cuesta lo mismo que el más barato o no se compara."""
+    return f"unas {round(level.ratio)} veces" if level.ratio >= 1.5 else ""
 
 
 @dataclass(frozen=True)
@@ -534,20 +567,45 @@ def _goes(f) -> bool:
     return f.kind == "image" and f.can_send if hasattr(f, "payload") else True
 
 
+SIM_LEVELS = (
+    Level("cheap", "Económico", "Para la mayoría de carteles y publicaciones.",
+          "claude-haiku-5-5 · 0,1 / 0,5 US$ por millón de tokens", "claude-haiku-5-5", 1),
+    Level("balanced", "Equilibrado", "Si Económico se queda corto.", "claude-sonnet-5-6 · 2 / 10 US$ por millón de tokens",
+          "claude-sonnet-5-6", 20),
+    Level("best", "El mejor", "Para lo más difícil.", "claude-opus-5-6 · 4 / 20 US$ por millón de tokens", "claude-opus-5-6", 40,
+          warn="Anthropic guarda los datos 30 días."))
+
+
 class SimService:
     """Servicio simulado: para pruebas y capturas, nunca en el programa."""
 
     attachments = True
 
-    def __init__(self, on: bool = True, painter=None):
+    def __init__(self, on: bool = True, painter=None, extra: bool = False):
         self.on = on
+        self.extra, self.default = extra, "cheap"       # extra: también el del equipo y el de solo pruebas
         self.painter = painter
         self.list: list[Simulator] = []
 
     def ready(self) -> bool:
         return self.on
 
-    def draft(self, text: str, files=()) -> Draft:
+    def tiers(self, files=(), order=None) -> tuple:
+        out = list(SIM_LEVELS)
+        if self.extra:
+            private = any(hasattr(f, "payload") for f in files)
+            out += [Level("local", "En tu equipo", "Más lento y más sencillo. Nada sale de tu equipo.", "qwen3.5-9b · en este PC",
+                          "qwen3.5-9b", tag="gratis", out="No sale nada de tu equipo y no cuesta."),
+                    Level("deepseek:cheap", "DeepSeek", "Para comparar, con encargos inventados.",
+                          "deepseek-flash · precio de prueba", "deepseek-flash", tag="solo pruebas",
+                          warn="Los datos se guardan en China.", out="Irá a DeepSeek solo lo que escribiste.", can=not private,
+                          why="No admite adjuntos: es solo para pruebas." if private else "")]
+        return tuple(out)
+
+    def tier(self) -> str:
+        return self.default
+
+    def draft(self, text: str, files=(), tier: str = "") -> Draft:
         import ai_order_files as F
         if any(w in text.lower() for w in ("edita las fotos", "revela")):
             return Draft(False, "Esto aún no sé hacerlo. De momento hago carteles, publicaciones y otros diseños.")
@@ -559,8 +617,9 @@ class SimService:
         return Draft(True, "", "", Egress("none", "Aún no ha salido nada.", t), bool(n), "0,42 US$", "5 US$",
                      F.files_of([f for f in files if hasattr(f, "payload")]))
 
-    def start(self, text: str, files=(), with_photos: bool = True) -> Simulator:
+    def start(self, text: str, files=(), with_photos: bool = True, tier: str = "") -> Simulator:
         o = Simulator(text, files, with_photos, self.painter, f"sim-{len(self.list) + 1}")
+        o.level = next(x for x in self.tiers() if x.id == (tier or self.default))
         self.list.append(o)
         return o
 

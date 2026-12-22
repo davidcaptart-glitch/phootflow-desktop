@@ -45,6 +45,7 @@ QLabel#aoTitle {{ color: {T.TEXT_STRONG}; font-size: 11.5pt; font-weight: 700; }
 QLabel#aoVal {{ color: {T.TEXT_STRONG}; font-size: 10pt; }}
 QLabel#aoKey {{ color: {T.MUTED}; font-size: 9.5pt; }}
 QLabel#aoSoft {{ color: {T.TEXT_SOFT}; font-size: 9.5pt; }}
+QLabel#aoTiny {{ color: {T.MUTED}; font-size: 8.5pt; }}
 QLabel#aoGuess {{ color: {T.WARN}; font-size: 8.5pt; }}
 QLabel#aoMe {{ background: {T.SURFACE_4}; color: {T.TEXT_STRONG}; border-radius: 10px; padding: 9px 12px; font-size: 10pt; }}
 QLabel#aoFile {{ background: {T.SURFACE_3}; color: {T.TEXT_STRONG}; border: 1px solid {T.EDGE}; border-radius: 7px;
@@ -98,6 +99,11 @@ QPlainTextEdit#aoWrite {{ background: transparent; border: 0; padding: 0; color:
 QFrame#aoPill {{ background: {T.SURFACE_3}; border: 1px solid {T.OK}; border-radius: 9px; }}
 QFrame#aoPill[k="ask"] {{ border-color: {T.WARN}; }}
 QFrame#aoPill QPushButton#aoBtn {{ min-height: 22px; padding: 0 9px; font-size: 9pt; }}
+QFrame#aoLevel {{ background: transparent; border: 1px solid transparent; border-radius: 9px; }}
+QFrame#aoLevel:hover, QFrame#aoLevel:focus {{ background: {T.SURFACE_3}; }}
+QFrame#aoLevel[on="true"] {{ background: {T.SURFACE_3}; border-color: {T.ACCENT}; }}
+QFrame#aoLevel[off="true"]:hover {{ background: transparent; }}
+QFrame#aoLine {{ background: {T.LINE}; border: 0; max-height: 1px; min-height: 1px; }}
 QWidget#aoWin {{ background: {T.BG}; }}
 """
 
@@ -1363,6 +1369,111 @@ class OrderView(QWidget):
             self.conv.set_thumb(place[5:], img)
 
 
+# ------------------------------------------------------------------ el nivel de la IA (D-263)
+LEVEL_SETTING = ("ai", "ai_trial_model")         # donde vive el de siempre
+
+
+def base_name(levels) -> str:
+    """Con cuál se compara el precio: el más barato de pago."""
+    return next((x.name for x in levels if x.ratio and x.ratio < 1.5), "")
+
+
+def level_text(x: O.Level, base: str) -> str:
+    """Para qué sirve, cuánto más cuesta y lo que hay que saber, en una frase o dos."""
+    n = O.times(x)
+    more = (tr("Cuesta") + f" {n} " + (tr("más que") + f" {base}." if base else tr("más."))) if n else ""
+    return " ".join(t for t in (x.text, more, x.warn) if t)
+
+
+class LevelMenu(QFrame):
+    """La lista que abre el botón del nivel: vale solo para este encargo; el de siempre se cambia en Ajustes."""
+    chosen = Signal(str)
+
+    def __init__(self, levels, current: str, parent=None):
+        super().__init__(parent, Qt.Popup | Qt.FramelessWindowHint)
+        self.setAttribute(Qt.WA_DeleteOnClose)
+        self.setAttribute(Qt.WA_TranslucentBackground)
+        self.setObjectName("aoLevels")
+        self.setStyleSheet(QSS)
+        self.setFixedWidth(430)
+        v = QVBoxLayout(self)
+        v.setContentsMargins(8, 8, 8, 8)
+        v.setSpacing(3)
+        base = base_name(levels)
+        self.rows = {}
+        for x in levels:
+            w = Press("aoLevel", x.why if not x.can else x.name)
+            w.setProperty("on", x.id == current)
+            w.setProperty("off", not x.can)
+            h = QHBoxLayout(w)
+            h.setContentsMargins(11, 9, 12, 9)
+            h.setSpacing(11)
+            tick = pic("check", 15, T.OK) if x.id == current else QLabel()
+            tick.setFixedSize(16, 18)
+            h.addWidget(tick, 0, Qt.AlignTop)
+            q = QVBoxLayout()
+            q.setSpacing(3)
+            name = lbl(x.name + (f" · {x.tag}" if x.tag else ""), "aoStrong" if x.can else "aoKey", False)
+            q.addWidget(name)
+            q.addWidget(lbl(level_text(x, base) if x.can else x.why, "aoSoft" if x.can else "aoGuess"))
+            if x.small:
+                q.addWidget(lbl(x.small, "aoTiny"))
+            h.addLayout(q, 1)
+            if x.can:
+                w.clicked.connect(lambda i=x.id: self._pick(i))
+            else:
+                w.setCursor(Qt.ArrowCursor)
+                w.setFocusPolicy(Qt.NoFocus)
+            v.addWidget(w)
+            self.rows[x.id] = w
+        line = QFrame()
+        line.setObjectName("aoLine")
+        v.addSpacing(3)
+        v.addWidget(line)
+        f = QHBoxLayout()
+        f.setContentsMargins(12, 5, 8, 2)
+        f.addWidget(lbl(tr("Solo para este encargo"), "aoSoft", False))
+        f.addStretch(1)
+        self.always = SL.link(tr("El de siempre, en Ajustes ›"), *LEVEL_SETTING)
+        self.always.setStyleSheet(f"color: {T.ACCENT_HOVER}; font-weight: 700; border: 0; background: transparent;")
+        self.always.clicked.connect(self.close)
+        f.addWidget(self.always)
+        v.addLayout(f)
+
+    def paintEvent(self, e):
+        p = QPainter(self)                      # el fondo a mano: con esquinas redondas, el de la hoja de estilo no sale
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setPen(QPen(QColor(T.EDGE_HOVER), 1))
+        p.setBrush(QColor(T.SURFACE_2))
+        p.drawRoundedRect(QRectF(self.rect()).adjusted(.5, .5, -.5, -.5), 10, 10)
+        p.end()
+
+    def _pick(self, i: str) -> None:
+        self.chosen.emit(i)
+        self.close()
+
+    def keyPressEvent(self, e):
+        if e.key() in (Qt.Key_Down, Qt.Key_Up):
+            self.focusNextPrevChild(e.key() == Qt.Key_Down)
+        else:
+            super().keyPressEvent(e)
+
+    def open_at(self, b) -> None:
+        """Bajo el botón o, si no cabe, encima; nunca fuera de la pantalla."""
+        h = self.heightForWidth(self.width())
+        self.resize(self.width(), h if h > 0 else self.sizeHint().height())
+        a = b.screen().availableGeometry()
+        p = b.mapToGlobal(b.rect().bottomLeft())
+        y = p.y() + 6
+        if y + self.height() > a.bottom():
+            y = max(a.top(), b.mapToGlobal(b.rect().topLeft()).y() - 6 - self.height())
+        self.move(max(a.left(), min(p.x(), a.right() - self.width())), y)
+        self.show()
+        cur = next((w for w in self.rows.values() if w.property("on")), None)
+        if cur is not None:
+            cur.setFocus()
+
+
 # ------------------------------------------------------------------ la bienvenida C: escribir el encargo
 class OrderBox(QFrame):
     """Varias líneas, con adjuntos (`tray`). Se usa como el buscador de siempre: `text()`, `setText()`, `textChanged`, `returnPressed`."""
@@ -1370,6 +1481,7 @@ class OrderBox(QFrame):
     returnPressed = Signal()
     order = Signal()
     files_changed = Signal()
+    level_changed = Signal(str)
 
     def __init__(self, parent=None, cfg: str = "", attach: bool = True):
         super().__init__(parent)
@@ -1397,6 +1509,10 @@ class OrderBox(QFrame):
         self.add_btn = btn(tr("Añadir"), self.choose, icon="clip")
         self.add_btn.setToolTip(tr("Imágenes, documentos o referencias para este encargo"))
         r.addWidget(self.add_btn)
+        self.levels, self.level = (), ""
+        self.level_btn = btn("", self.choose_level, icon="coin")
+        self.level_btn.hide()                       # sin niveles que elegir, como siempre
+        r.addWidget(self.level_btn)
         r.addStretch(1)
         mic = QWidget()
         mh = QHBoxLayout(mic)
@@ -1451,6 +1567,20 @@ class OrderBox(QFrame):
         """Las rutas de lo añadido que está en el disco."""
         return [i.att.local_path if i.att is not None and i.att.local_path else i.entry for i in self.tray.items
                 if (i.att is not None and i.att.local_path) or (isinstance(i.entry, str) and os.path.isabs(i.entry))]
+
+    def set_levels(self, levels, current: str) -> None:
+        self.levels, self.level = tuple(levels), current
+        x = next((x for x in levels if x.id == current), None)
+        self.level_btn.setVisible(x is not None)
+        if x is not None:
+            self.level_btn.setText(f" {x.name}  ▾")
+            self.level_btn.setToolTip(tr("Nivel de la IA para este encargo") + (f"\n{x.small}" if x.small else ""))
+            self.level_btn.setAccessibleName(tr("Nivel de la IA para este encargo") + f": {x.name}")
+
+    def choose_level(self) -> None:
+        self._levels = LevelMenu(self.levels, self.level, self)
+        self._levels.chosen.connect(self.level_changed)
+        self._levels.open_at(self.level_btn)
 
     def choose(self) -> None:
         import ai_order_files_ui as FU

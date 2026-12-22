@@ -247,7 +247,7 @@ def act(shell, kind: str, data) -> None:
         intent(shell, data)
     elif kind == "space":
         shell.switch(data if str(data).startswith("ws:") else "ws:" + str(data))
-    elif kind == "order":           # encargo a la IA: (texto, fotos, con_fotos)
+    elif kind == "order":           # encargo a la IA: (texto, fotos, con_fotos, nivel)
         import ai_order_host as AOH
         if AOH.ctl(shell).start(*data):
             shell.welcome.forget_order()

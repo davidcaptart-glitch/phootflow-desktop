@@ -286,6 +286,53 @@ class InShell(unittest.TestCase):
         AOH.ctl(self.sh).another()
         self.assertEqual(scr.search.text(), "")
 
+    def test_level_only_for_this_order(self):
+        """El botón está a la vista con el de siempre; lo elegido vale solo para este encargo."""
+        self.sv.extra = True
+        SWH.show(self.sh)
+        scr, box = self.sh.welcome, self.sh.welcome.search
+        self.assertIn("Económico", box.level_btn.text())
+        self.assertTrue(box.level_btn.isVisibleTo(scr))
+        box.setText(TEXT)
+        box.choose_level()
+        t = texts(box._levels)
+        for x in ("Cuesta unas 20 veces más que Económico", "Anthropic guarda los datos 30 días", "En tu equipo · gratis",
+                  "DeepSeek · solo pruebas", "Solo para este encargo"):
+            self.assertIn(x, t)
+        box._levels.rows["balanced"].clicked.emit()
+        pump(t=0.02)
+        SWH.refresh(self.sh)                                          # rehacerla no pierde lo elegido
+        self.assertIn("Equilibrado", box.level_btn.text() if box is scr.search else scr.search.level_btn.text())
+        scr.order()
+        self.assertEqual(self.sv.list[0].level.id, "balanced")
+        AOH.ctl(self.sh).another()
+        self.assertIn("Económico", self.sh.welcome.search.level_btn.text())
+
+    def test_a_level_that_cannot_is_said_not_changed(self):
+        self.sv.extra = True
+        SWH.show(self.sh)
+        scr = self.sh.welcome
+        scr.search.setText(TEXT)
+        scr._level("deepseek:cheap")
+        self.assertTrue(scr.search.go.isEnabled())
+        scr.search.add([photo(self.tmp, "a.jpg")])
+        self.assertTrue(pump(lambda: not scr.search.tray.reading))
+        self.assertEqual(scr.search.level, "deepseek:cheap")
+        self.assertFalse(scr.search.go.isEnabled())
+        self.assertIn("No admite adjuntos", texts(scr))
+
+    def test_engine_without_levels_is_as_before(self):
+        class Old:
+            attachments = True
+            ready = staticmethod(lambda: True)
+            draft = staticmethod(lambda text, files=(): O.Draft())
+            orders = staticmethod(lambda: [])
+        O.set_service(Old())
+        SWH.show(self.sh)
+        self.sh.welcome.search.setText(TEXT)
+        self.assertFalse(self.sh.welcome.search.level_btn.isVisibleTo(self.sh.welcome))
+        self.assertTrue(self.sh.welcome.search.go.isEnabled())
+
     def test_what_it_cannot_do(self):
         SWH.show(self.sh)
         scr = self.sh.welcome

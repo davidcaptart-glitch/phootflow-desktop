@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import os
 import time
+from dataclasses import replace
 
 from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QColor, QImageReader, QLinearGradient, QPainter, QPainterPath, QPixmap
@@ -182,6 +183,7 @@ class WelcomeScreen(QWidget):
         self.ai = None                   # (servicio, mascota, carpeta de datos): se puede encargar a la IA (ai_order)
         self._order_after = False
         self.ai_text, self.ai_files, self.ai_photos = "", [], True   # lo escrito no se pierde al rehacerla
+        self.ai_level = ""                  # el nivel elegido solo para este encargo; vacío = el de siempre
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(0)
@@ -699,10 +701,28 @@ class WelcomeScreen(QWidget):
         mid.addWidget(self.ai_note)
         self.search.order.connect(self.order)
         self.search.files_changed.connect(self._files)
+        self.search.level_changed.connect(self._level)
 
     def _photos_off(self, off: bool) -> None:
         self.ai_photos = not off
         self._fill_hits(self.search.text())
+
+    def _level(self, lid: str) -> None:
+        self.ai_level = lid
+        self._fill_hits(self.search.text())
+
+    def _levels(self) -> None:
+        """El botón del nivel: siempre a la vista, con el que se va a usar."""
+        import ai_order as O
+        ls = O.levels(self.ai[0], self._attached())
+        ids = [x.id for x in ls]
+        if self.ai_level not in ids:
+            self.ai_level = ""
+        try:
+            cur = self.ai_level or (self.ai[0].tier() if ls else "")
+        except Exception:
+            cur = ""
+        self.search.set_levels(ls, cur if cur in ids else (ids[0] if ids else ""))
 
     def _files(self) -> None:
         self.ai_files = list(self.search.tray.items)
@@ -724,7 +744,8 @@ class WelcomeScreen(QWidget):
     def _draft(self, text: str):
         """Lo que el motor dice de este encargo antes de hacerlo (sin red); None si no contesta."""
         try:
-            return self.ai[0].draft(text, self._attached() if self.ai_photos or self._takes_files() else [])
+            kw = {"tier": self.search.level} if self.search.level else {}
+            return self.ai[0].draft(text, self._attached() if self.ai_photos or self._takes_files() else [], **kw)
         except Exception:
             return None
 
@@ -734,7 +755,11 @@ class WelcomeScreen(QWidget):
         if text != self.ai_text:
             self._order_after = False
         self.ai_text = text
+        self._levels()
         d = self.ai_draft = self._draft(text)
+        lv = next((x for x in self.search.levels if x.id == self.search.level), None)
+        if d is not None and d.can and lv is not None and not lv.can:      # no se cambia de nivel sin decirlo
+            d = self.ai_draft = replace(d, can=False, why=lv.why)
         self.search.tray.set_said(d.files if d is not None else ())
         OU.clear(self.ai_out)
         if d is not None and (d.egress.head or d.egress.text):
@@ -770,11 +795,11 @@ class WelcomeScreen(QWidget):
             return
         self._order_after = self.search.tray.reading        # se encarga solo en cuanto se acabe de leer lo añadido
         if not self._order_after:
-            self.act.emit("order", (self.ai_text, self._attached(), self.ai_photos))
+            self.act.emit("order", (self.ai_text, self._attached(), self.ai_photos, self.search.level))
 
     def forget_order(self) -> None:
         """El encargo ya está en marcha: el campo, vacío para otro."""
-        self.ai_text, self.ai_files, self.ai_photos = "", [], True
+        self.ai_text, self.ai_files, self.ai_photos, self.ai_level = "", [], True, ""
 
     def _fill_hits(self, text: str) -> None:
         while self.hits_box.count():
