@@ -58,7 +58,14 @@ IA; miniaturas en caché después de desvincular. Cada caso, con su prueba.
 con cuenta de PhootFlow. No es un sistema nuevo: es un asiento de la licencia de organización asignado a alguien de
 fuera. Mientras dura, el puesto está ocupado y no lo usa nadie más; quien lo recibe no puede volver a prestarlo; su
 trabajo es suyo y sus archivos no se tocan al devolverlo. Sin conexión, el programa puede tardar hasta 7 días en
-enterarse de una retirada. Por decidir: si vale para todo o solo para los proyectos de la empresa, el plazo y el aviso.
+enterarse de una retirada. Por decidir: el plazo y el aviso.
+
+*Alcance (D-230, aprobado): solo los proyectos enlazados de esa empresa.* El derecho deja de ser solo «puede entrar en
+el módulo» y pasa a depender del proyecto abierto (propuesta, por diseñar con LICENSING): la puerta común
+(`workspaces.gate`) deja entrar en el módulo con un documento de ese proyecto o uno nuevo creado dentro de él; con
+cualquier otro, contesta con el motivo. El módulo dice siempre «Licencia prestada por <empresa> · solo para <proyecto>».
+Los motores compartidos y abrir para ver no se bloquean, como hoy. Al desvincular el proyecto, el préstamo termina
+solo. Es un control de uso, no un candado perfecto: D-229 sale después de E1.
 
 ## 3. Agentes externos (Muse, Claude, ChatGPT)
 
