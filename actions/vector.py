@@ -85,6 +85,8 @@ ACTIONS = [
        keywords="graphics diseño enlazado colocar llevar cartel redes"),
     _a("file.place_flow", "Colocar en FLOW", kind="navigate", effect="disk", via="menu",
        keywords="flow maqueta documento libro album colocar llevar"),
+    _a("file.brand_check", "Comprobar marca…", kind="panel", via="menu",
+       keywords="marca paleta colores fuentes coherencia identidad"),
     _doc("file.vectorize", "Convertir una imagen en vector…", ("Ctrl+Shift+T",), grant="ai.vectorization",
          keywords="vectorizar calcar trazar imagen"),
     # Edición

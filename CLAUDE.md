@@ -1334,7 +1334,7 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   centro o el fondo; con una foto debajo no se juzga. Nunca corrige solo: `fix` solo colores (el más parecido de la
   paleta) y fuentes (título/texto), y `save` deja antes copia (Graphics en `marcas\aplicaciones\<marca>\copias`,
   Flow con versión con nombre). Vista: sección «Coherencia» (reglas, comprobar los que usan la marca o un archivo,
-  corregir uno, abrir). En Graphics: `graphics.brand.check` (Ctrl+K, botón al pie del panel Marca y Archivo › «Comprobar marca…») abre `graphics_brandcheck_ui` (ir al elemento, corregir en un paso de Ctrl+Z). Pendiente: Flow y Vector. Pruebas en
+  corregir uno, abrir). En Graphics: `graphics.brand.check` (Ctrl+K, botón al pie del panel Marca y Archivo › «Comprobar marca…») abre `graphics_brandcheck_ui` (ir al elemento, corregir en un paso de Ctrl+Z). Flow y Vector con el mismo diálogo (`brandcheck_ui.py`: `BrandCheckDialog(parent, anfitrión, marca)` y `GraphicsHost`/`FlowHost`/`VectorHost`): Flow, botón «Comprobar» junto a «Marcas…» y `flow.design.brand_check` (la marca aplicada al documento o la activa); Vector, Archivo › «Comprobar marca…» (`vector.file.brand_check`) con `brand_core/check_vector.py` (colores, paradas de degradado, fuentes, licencia y marca desfasada; `changes` → un paso del historial de Vector; logo, contraste y márgenes no). Pruebas en `tests/test_brandcheck_modules.py` y
   `tests/test_brand_check.py`.
   Fase 6 hecha, familias y portal. Herencia (`brand_core/family.py`, sin Qt): una submarca hereda de su madre las
   partes de `b["inherit"]` (`BM.INHERIT`: colores y paletas, tipografía, logos, voz, contacto, reglas); lo heredado

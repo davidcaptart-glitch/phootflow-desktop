@@ -136,6 +136,8 @@ def fill_file_extras(view, m) -> None:
     m.addSeparator()
     entry(m, "vector.file.place_graphics")
     entry(m, "vector.file.place_flow")
+    m.addSeparator()
+    entry(m, "vector.file.brand_check")
 
 
 # ------------------------------------------------------------------ funciones de las acciones nuevas
@@ -260,6 +262,12 @@ def layer_handlers(view) -> dict:
     h["vector.file.export_eps"] = lambda: export_eps_dialog(view)
     h["vector.file.place_graphics"] = lambda: place_in(view, "graphics")
     h["vector.file.place_flow"] = lambda: place_in(view, "flow")
+
+    def brand_check():
+        import brandcheck_ui as BCK
+        view._brand_check = BCK.for_vector(view)
+        return view._brand_check
+    h["vector.file.brand_check"] = brand_check
     return h
 
 

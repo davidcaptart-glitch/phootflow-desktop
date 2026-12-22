@@ -97,6 +97,7 @@ ACTIONS = [
     _a("design.suggest", "Sugerencias para esta página…", kind="panel", keywords="composicion ideas"),
     _doc("design.timeline", "Línea temporal…", keywords="cronologia momentos"),
     _a("design.brand", "Aplicar una marca…", kind="panel", keywords="colores fuentes logo"),
+    _a("design.brand_check", "Comprobar marca…", kind="panel", keywords="marca paleta coherencia identidad"),
     _a("design.merge", "Combinar datos desde una hoja…", effect="disk", keywords="csv xlsx variables"),
     _a("design.fonts", "Tipografías del documento", kind="panel", keywords="fuentes faltan"),
     # Vista

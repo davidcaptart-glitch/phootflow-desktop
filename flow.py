@@ -1649,6 +1649,10 @@ class FlowView(QWidget):
                  "palette")
         b.clicked.connect(self.brand_dialog)
         h.addWidget(b)
+        b = _btn("Comprobar", "small", "Colores y fuentes del documento contra la marca (no cambia nada hasta "
+                 "que pides corregir)", "check")
+        b.clicked.connect(self.check_brand)
+        h.addWidget(b)
         v.addLayout(h)
         v.addSpacing(8)
         v.addWidget(_label("DIAGRAMA", "blockTitle"))
@@ -1830,6 +1834,12 @@ class FlowView(QWidget):
         if self.doc:
             BrandDialog(self).exec()
             self.refresh_brand()
+
+    def check_brand(self):
+        """«Comprobar marca»: el documento contra su marca (o la activa) con `brandcheck_ui`."""
+        import brandcheck_ui as BCK
+        self._brand_check = BCK.for_flow(self)
+        return self._brand_check
 
     def refresh_brand(self):
         b = (self.doc or {}).get("brand") or {}

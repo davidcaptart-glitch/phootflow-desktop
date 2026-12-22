@@ -65,6 +65,7 @@ def handlers(view) -> dict:
         "flow.object.embed": v.embed,
         "flow.design.auto_layout": v.auto_layout, "flow.design.suggest": lambda: FX.suggest_dialog(v),
         "flow.design.timeline": lambda: _added(v, FX.timeline_dialog), "flow.design.brand": v.brand_dialog,
+        "flow.design.brand_check": v.check_brand,
         "flow.design.merge": v.merge_dialog, "flow.design.fonts": lambda: FX.fonts_report(v),
         "flow.view.fit": lambda: v.canvas.fit(),
     }
