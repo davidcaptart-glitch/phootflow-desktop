@@ -66,7 +66,19 @@ class FakeDrive:
                     c["resolved"] = True
         return {"id": "r1"}
 
+    def can_comment(self, file_id):
+        """Como Drive: alguien de fuera comenta solo si el archivo o una carpeta de encima se compartió para
+        comentar (o editar); con «reader» (solo ver), no."""
+        k = file_id
+        while k in self.files:
+            if any(r in ("commenter", "writer") for r in self.perms.get(k, [])):
+                return True
+            k = self.files[k].get("parent")
+        return False
+
     def client_comment(self, file_id, text, t):
+        if not self.can_comment(file_id):
+            raise PermissionError("Con el enlace de solo ver no se puede comentar")
         self.notes[file_id].append({"id": f"c{len(self.notes[file_id])}{file_id}", "content": text,
                                     "createdTime": t, "author": {"displayName": "Ana"}})
 

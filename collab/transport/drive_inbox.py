@@ -19,6 +19,12 @@ from collab import inbox as IB
 from collab.store import Store
 from collab.transport import drive as LD
 
+COMMENT_ROLES = ("commenter", "writer")           # con «reader» (solo ver) nadie de fuera puede comentar
+VIEW_ONLY_NOTE = ("Esta entrega se compartió solo para ver: el cliente no puede comentar en Drive, así que de ella "
+                  "no llega nada a la bandeja.")
+NO_DRIVE_NOTE = "Conecta Google Drive para recibir lo que comenta el cliente."
+MIN_GAP = 600                                     # s entre dos repasos automáticos (con la pantalla abierta)
+
 _DDL = """
 create table if not exists drive_file (
     file_id text primary key, link_id text not null, path text not null, md5 text not null default '',
@@ -157,15 +163,24 @@ def from_flow(box: IB.Inbox, doc: dict) -> int:
     return n
 
 
+def can_comment(link: dict) -> bool:
+    """Si el enlace deja comentar a quien lo abre (las entregas de Events se comparten «solo ver»)."""
+    return (link.get("role") or "reader") in COMMENT_ROLES
+
+
 def collect(drive, cfg_dir: str | None = None, flow_docs=(), now: float | None = None) -> dict:
     """Recoge todo: entregas de Events con el enlace vivo y los documentos de Flow dados (ya sincronizados).
-    Devuelve {new, links, errors}; un enlace que falla no para los demás."""
+    Los enlaces de solo ver no se consultan (ahí nadie puede comentar): van en `view_only` para decirlo.
+    Devuelve {new, links, errors, view_only}; un enlace que falla no para los demás."""
     links = LD.Links.for_cfg(cfg_dir)
     box = IB.Inbox(links.st)
-    out = {"new": 0, "links": 0, "errors": []}
+    out = {"new": 0, "links": 0, "errors": [], "view_only": []}
     try:
         for ln in links.all(active_only=True):
             if ln["origin"] != "events" or not ln.get("folder_id"):
+                continue
+            if not can_comment(ln):
+                out["view_only"].append({"id": ln["id"], "title": ln.get("title") or "", "note": VIEW_ONLY_NOTE})
                 continue
             try:
                 out["new"] += from_events(drive, box, ln)
@@ -181,4 +196,29 @@ def collect(drive, cfg_dir: str | None = None, flow_docs=(), now: float | None =
             links.st.log(db, "inbox.collect", "", "owner", "", f"{out['new']} nuevas · {out['links']} entregas")
     finally:
         links.close()
+    return out
+
+
+def last_collect(cfg_dir: str | None) -> float | None:
+    """Cuándo se recogió por última vez (de la actividad), o None."""
+    links = LD.Links.for_cfg(cfg_dir)
+    try:
+        r = links.st.one("select max(at) t from activity where action = 'inbox.collect'")
+        return r["t"] if r and r["t"] else None
+    finally:
+        links.close()
+
+
+def collect_if_due(drive, cfg_dir: str | None = None, flow_docs=(), min_gap: float = MIN_GAP,
+                   force: bool = False, now: float | None = None) -> dict:
+    """El repaso de la pantalla: «Comprobar ahora» (`force`) o automático al abrirla, como mucho uno cada `min_gap`
+    s. Nunca sin Drive conectado (`skipped` = «no_drive», con el texto para decirlo). Nunca se llama al arrancar."""
+    if drive is None or (hasattr(drive, "connected") and not drive.connected()):
+        return {"skipped": "no_drive", "note": NO_DRIVE_NOTE}
+    now = time.time() if now is None else now
+    last = last_collect(cfg_dir)
+    if not force and last and now - last < min_gap:
+        return {"skipped": "recent", "last": last}
+    out = collect(drive, cfg_dir, flow_docs, now=now)
+    out["last"] = time.time()
     return out
