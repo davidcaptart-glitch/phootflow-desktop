@@ -779,7 +779,11 @@ class ReviewDialog(QDialog):
             return E.face_points(rgb, det=self._yunet)
 
     def _tile(self, ph, box):
-        """Zona al 100 % para el zoom (en un hilo): la de Events y, si se mejora con IA, mejorada."""
+        """Zona al 100 % para el zoom (en un hilo): la de Events y, si se mejora con IA, mejorada. Una foto de
+        Studio, con su revelado de Studio (lente y geometría incluidas, `studio_engine.zone`)."""
+        ss = self._studio_s(ph) if self.is_studio(ph) else None
+        if ss is not None:
+            return self._studio_tile(ph, ss, box)
         t = self.tile_fn(ph, box, self.bw)
         if t is None or not ph.enhance:
             return t
@@ -913,6 +917,13 @@ class ReviewDialog(QDialog):
         self.on_change()
         self.strip.viewport().update()
         self.show_photo()
+
+    def _studio_tile(self, ph, ss, box):
+        import studio_engine as SE
+        full = getattr(self, "_studio_full", None)
+        if full is None or full[0] != ph.path:
+            full = self._studio_full = (ph.path, E.load_linear(ph.path, half=False, rebuild_highlights=True))
+        return SE.zone(full[1], SE.WB.ensure(SE.LN.ensure(dict(ss), ph.path), ph.path), box, ph.path)
 
     def _studio_s(self, ph):
         """Ajustes de Studio de la foto (los mismos que se exportarán) o None."""

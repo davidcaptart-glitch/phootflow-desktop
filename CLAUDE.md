@@ -470,7 +470,9 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   `buildProofTransform`. Fuera de gama = el croma que se pierde al ir y volver (ΔC > `GAMUT_DE`), no la diferencia
   total (los perfiles antiguos desplazan también los grises). Solo la vista, el antes y el zoom (`_proofed`); nada se
   guarda ni se exporta así. El revelado sigue en sRGB: `dcp.apply` recorta al cargar. `SE.zone` = la zona ampliada de
-  una foto de Studio con su lente y geometría (el zoom de Studio; servirá al de la revisión de Events).
+  una foto de Studio con su lente y geometría (el zoom de Studio y, desde S3, el de la revisión de Events:
+  `ReviewDialog._tile` → `_studio_tile` con las fotos de Studio; las demás siguen con `tile_fn`,
+  `tests/test_review_studio_zoom.py`).
   Enlaces: si se llega a Studio con ida y vuelta (`shell_open.trip` con destino «studio» y sin función de vuelta:
   desde Edits, Graphics, Library…), la banda de arriba dice de dónde y ofrece «Volver a EDITS…» (`_sync_trip` al
   mostrarse, `_finish_trip` = guardar + `SO.go_back`); la de Events sigue con `edit_for_events`. «Versión ilustrada»:
