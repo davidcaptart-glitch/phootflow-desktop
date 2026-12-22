@@ -308,7 +308,8 @@ class CollabScreen(QWidget):
         row = QWidget()
         h = QHBoxLayout(row)
         h.setContentsMargins(0, 0, 0, 0)
-        b = QPushButton(name)
+        import collab_reviews_ui as CRU
+        b = CRU.RowButton(name)                 # puntos suspensivos y el nombre entero al pasar el ratón
         b.setObjectName("ccNavN")
         b.setCheckable(True)
         b.setChecked(checked)

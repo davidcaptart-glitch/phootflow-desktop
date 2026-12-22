@@ -17,7 +17,8 @@ import time
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (QButtonGroup, QComboBox, QFileDialog, QFrame, QHBoxLayout, QLineEdit, QMessageBox,
-                               QPushButton, QScrollArea, QSpinBox, QStackedWidget, QVBoxLayout, QWidget)
+                               QPushButton, QScrollArea, QSizePolicy, QSpinBox, QStackedWidget, QVBoxLayout,
+                               QWidget)
 
 import collab_overview as CO
 import collab_ui as CU
@@ -60,6 +61,33 @@ def _pill(status: str) -> object:
 
 def _when(t) -> str:
     return time.strftime("%d/%m", time.localtime(t)) if t else "—"
+
+
+class RowButton(QPushButton):
+    """Una fila de la lista: cada línea con puntos suspensivos si no cabe y el texto entero al pasar el ratón. No
+    ensancha la lista (ancho `Ignored`)."""
+    PAD = 22
+
+    def __init__(self, *lines: str):
+        super().__init__()
+        self.lines = [x for x in lines if x]
+        self.setToolTip("\n".join(self.lines))
+        self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
+        self._elide()
+
+    def _elide(self) -> None:
+        fm = self.fontMetrics()
+        w = max(40, self.width() - self.PAD)
+        self.setText("\n".join(fm.elidedText(x, Qt.ElideRight, w) for x in self.lines))
+
+    def resizeEvent(self, e) -> None:
+        super().resizeEvent(e)
+        self._elide()
+
+    def sizeHint(self):
+        h = super().sizeHint()
+        h.setHeight(self.fontMetrics().lineSpacing() * len(self.lines) + 18)
+        return h
 
 
 class ReviewsPage(QWidget):
@@ -198,9 +226,10 @@ class ReviewsPage(QWidget):
                 it.widget().deleteLater()
         shown = [r for r in allr if self._matches(r["status"])]
         for r in shown:
-            b = QPushButton(f"{r['title']}\n{KINDS.get(r['origin'], r['origin'])} · "
-                            f"{tr(__import__('collab.review', fromlist=['STATES']).STATES.get(r['status'], ''))} · "
-                            + (tr("{a} de {n} aprobados").format(a=r["n_ok"], n=r["n_items"]) if r["n_items"] else "—"))
+            from collab import review as RV
+            b = RowButton(r["title"], f"{KINDS.get(r['origin'], r['origin'])} · {tr(RV.STATES.get(r['status'], ''))}"
+                          " · " + (tr("{a} de {n} aprobados").format(a=r["n_ok"], n=r["n_items"])
+                                   if r["n_items"] else "—"))
             b.setObjectName("rvRow")
             b.setCheckable(True)
             b.setChecked(r["id"] == self.rid)

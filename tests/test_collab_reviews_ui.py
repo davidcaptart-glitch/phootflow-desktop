@@ -143,6 +143,21 @@ class ReviewsTest(unittest.TestCase):
         self.page.open_item("p1")
         self.assertEqual(set(self.page.views.values()), {""})
 
+    def test_list_row_elides_and_tells_all_on_hover(self):
+        import collab_reviews_ui as CRU
+        self.scr.resize(1440, 900)
+        self.scr.show()
+        APP.processEvents()
+        row = next(b for b in self.page.findChildren(CRU.RowButton) if "Álbum" in b.toolTip())
+        row.resize(140, row.sizeHint().height())
+        APP.processEvents()
+        self.assertIn("…", row.text())                                 # no se corta: puntos suspensivos
+        self.assertIn("Álbum Laura y Pablo", row.toolTip())            # y entero al pasar el ratón
+        self.assertIn("aprobados", row.toolTip())
+        row.resize(900, row.height())
+        APP.processEvents()
+        self.assertNotIn("…", row.text())
+
     def test_overview_card_leads_here(self):
         card = next(c for c in self.scr.data["mine"] if c.action == "¿Es una aprobación?")
         self.scr.go("summary")
