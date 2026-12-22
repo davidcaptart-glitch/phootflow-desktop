@@ -28,8 +28,7 @@ class Cards(unittest.TestCase):
         for env in D.APP_ENVIRONMENTS:
             self.assertEqual(cs[env]["state"], "available", env)
         self.assertEqual(cs["library"]["kind"], "place")
-        self.assertEqual(cs["sculpt"]["state"], "soon")
-        self.assertNotIn("sculpt", D.APP_ENVIRONMENTS)
+        self.assertIn("sculpt", D.APP_ENVIRONMENTS)
 
     def test_forms_waits_in_the_exe(self):
         self.assertEqual(M.access("forms")[0], "ok")
@@ -91,7 +90,15 @@ class Route(unittest.TestCase):
         self.assertEqual(r.module, "")
         self.assertTrue(r.message)
 
+    def soon(self, module):
+        """Hoy están todos: se finge que uno aún no ha llegado."""
+        c = M.card(module)
+        old, c["state"] = c["state"], "soon"
+        self.addCleanup(c.__setitem__, "state", old)
+
     def test_soon_never_available(self):
+        self.assertEqual(M.route("esculpir una figura como en zbrush").module, "sculpt")
+        self.soon("sculpt")
         r = M.route("esculpir una figura como en zbrush")
         self.assertEqual((r.kind, r.module), ("soon", "sculpt"))
         self.assertTrue(all(a.state == "ok" and M.card(a.module)["state"] == "available" for a in r.alternatives))
@@ -135,6 +142,9 @@ class Model(unittest.TestCase):
         self.assertIsNone(M.from_model({"kind": "ask", "question": "¿?", "options": [{"module": "studio",
                                                                                       "label": "a"}]}))
         self.assertIsNone(M.from_model("no es json"))
+        c = M.card("sculpt")
+        old, c["state"] = c["state"], "soon"
+        self.addCleanup(c.__setitem__, "state", old)
         r = M.from_model('{"kind": "module", "steps": [{"module": "sculpt"}], "confidence": 7}')
         self.assertEqual((r.kind, r.source, r.confidence), ("soon", "modelo", 1.0))
         r = M.from_model({"kind": "plan", "steps": [{"module": "vector"}, {"module": "fashion"}]},

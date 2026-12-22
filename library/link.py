@@ -26,13 +26,15 @@ PAYLOAD_VERSION = 1
 
 # raíz del tipo → módulo que lo edita
 TYPE_ENV = {"photo": "studio", "image": "edits", "design": "graphics", "vector": "vector", "garment": "fashion", "model3d": "render"}
-SUBTYPE_ENV = {"document.layout": "flow", "image.cutout": "edits", "model3d.scene": "render", "model3d.part": "forms"}
-DOC_EXT_ENV = {".pfvector": "vector", ".svg": "vector", ".pfflow": "flow", ".pffashion": "fashion", ".json": "graphics", ".pfscene": "render", ".pfform": "forms"}
-ENVS = ("events", "studio", "edits", "graphics", "vector", "flow", "fashion", "render", "forms")
+SUBTYPE_ENV = {"document.layout": "flow", "image.cutout": "edits", "model3d.scene": "render", "model3d.part": "forms",
+               "model3d.figure": "sculpt"}
+DOC_EXT_ENV = {".pfvector": "vector", ".svg": "vector", ".pfflow": "flow", ".pffashion": "fashion", ".json": "graphics", ".pfscene": "render", ".pfform": "forms",
+               ".pfsculpt": "sculpt"}
+ENVS = ("events", "studio", "edits", "graphics", "vector", "flow", "fashion", "render", "forms", "sculpt")
 
 
 ENV_NAME = {"events": "Events", "studio": "Studio", "edits": "Edits", "graphics": "Graphics", "vector": "Vector",
-            "flow": "Flow", "fashion": "Fashion", "render": "Render", "forms": "Forms"}
+            "flow": "Flow", "fashion": "Fashion", "render": "Render", "forms": "Forms", "sculpt": "Sculpt"}
 # además del suyo, dónde más se puede abrir cada raíz de tipo (menú «Abrir en ▾»)
 ALSO_ENV = {"photo": ("studio", "edits"), "image": ("edits",)}
 

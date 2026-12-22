@@ -20,7 +20,7 @@ class DataTest(unittest.TestCase):
             c = MC.card(e.module)
             self.assertIn(e.tagline[1:], c["tagline"])         # el texto es el de la ficha, sin copiarlo
             self.assertFalse(e.tagline.startswith("Próximamente"))
-        self.assertEqual({e.module for e in es if e.state == "soon"}, {"sculpt"})
+        self.assertEqual({e.module for e in es if e.state == "soon"}, set())
 
     def test_like_never_invented(self):
         for m, c in MC.cards().items():
@@ -115,6 +115,9 @@ class ScreenTest(unittest.TestCase):
 
     def test_soon_has_no_open(self):
         s = self._screen()
+        c = MC.card("sculpt")
+        old, c["state"] = c["state"], "soon"                     # hoy no hay ninguno por llegar: se finge
+        self.addCleanup(c.__setitem__, "state", old)
         s.show_card("sculpt")
         self.assertFalse(any(t.startswith("Abrir") for t in self._buttons(s)))
 

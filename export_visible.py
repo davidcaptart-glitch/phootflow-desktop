@@ -21,7 +21,8 @@ from dataclasses import dataclass, field
 import shell_views as SV
 
 ENV_LABEL = {"events": "EVENTS", "studio": "STUDIO", "edits": "EDITS", "graphics": "GRAPHICS", "vector": "VECTOR",
-             "fashion": "FASHION", "flow": "FLOW", "render": "RENDER", "forms": "FORMS"}
+             "fashion": "FASHION", "flow": "FLOW", "render": "RENDER", "forms": "FORMS",
+             "sculpt": "SCULPT"}
 
 
 @dataclass

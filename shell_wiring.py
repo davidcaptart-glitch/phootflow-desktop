@@ -15,7 +15,8 @@ from PySide6.QtWidgets import QApplication, QLabel, QMenu
 import shell_bars as SB
 import shell_spaces as SS
 
-ENV_ORDER = ("events", "studio", "edits", "graphics", "vector", "flow", "fashion", "render", "forms")
+ENV_ORDER = ("events", "studio", "edits", "graphics", "vector", "flow", "fashion", "render", "forms", "sculpt")
+ACTIONS_3D = {"render": "render_actions", "forms": "forms_actions", "sculpt": "sculpt_actions"}     # quién llena sus menús
 
 
 def _pins(shell) -> list[str]:
@@ -152,10 +153,9 @@ def _fill_photo_extras(shell, menu) -> None:
         for a in FAL.fill_photo_menu(shell.fashion, menu, shell):
             a.setProperty("pf_extra", True)
         return
-    if env in ("render", "forms"):
-        import forms_actions
-        import render_actions
-        for a in (render_actions if env == "render" else forms_actions).fill_photo_menu(getattr(shell, env), menu, shell):
+    if env in ACTIONS_3D:
+        import importlib
+        for a in importlib.import_module(ACTIONS_3D[env]).fill_photo_menu(getattr(shell, env), menu, shell):
             a.setProperty("pf_extra", True)
         return
     m = getattr(shell, "events", None)
@@ -257,12 +257,11 @@ def _fill_window_extras(shell, menu) -> None:
         sep.setProperty("pf_extra", True)
         for a in FAL.fill_window_menu(shell.fashion, menu):
             a.setProperty("pf_extra", True)
-    if getattr(shell, "env", "") in ("render", "forms"):
-        import forms_actions
-        import render_actions
+    if getattr(shell, "env", "") in ACTIONS_3D:
+        import importlib
         sep = menu.addSeparator()
         sep.setProperty("pf_extra", True)
-        for a in (render_actions if shell.env == "render" else forms_actions).fill_window_menu(getattr(shell, shell.env), menu):
+        for a in importlib.import_module(ACTIONS_3D[shell.env]).fill_window_menu(getattr(shell, shell.env), menu):
             a.setProperty("pf_extra", True)
 
 
@@ -648,11 +647,11 @@ def _menus(shell, mb) -> None:
     shell._help_menu = h
 
 
-COMING_TIPS = {"sculpt": "Escultura 3D por volumen y pinceles"}
+COMING_TIPS: dict[str, str] = {}      # módulo de brand_icons.COMING → su frase
 
 
 def _coming_modules(shell) -> None:
-    """SCULPT en el carril, en gris y «Próximamente»: el clic enseña su tarjeta y no entra. No es un
+    """Lo que aún no está (`brand_icons.COMING`), en el carril, en gris y «Próximamente»: el clic enseña su tarjeta y no entra. No es un
     módulo disponible (ni el grupo de botones, ni Ctrl+Tab, ni la pantalla al abrir)."""
     rail = getattr(shell, "rail", None)
     if rail is None or not hasattr(rail, "add_coming") or getattr(rail, "coming_buttons", None):
@@ -779,9 +778,10 @@ def add_spaces_screen(shell) -> None:
     shell.spaces.chosen.connect(lambda wid: choose_space(shell, wid))
     shell.spaces.pins_changed.connect(lambda p: _set_pins(shell, p))
     shell.stack.addWidget(shell.spaces)
-    forms = getattr(shell, "forms", None)
-    if forms is not None:       # la pestaña coge el nombre de la pieza al abrirla, no solo al entrar
-        forms.docChanged.connect(lambda: shell.tabs.set_title("forms", _doc_title(shell, "forms")))
+    for env in ("forms", "sculpt"):       # la pestaña coge el nombre al abrir el documento, no solo al entrar
+        view = getattr(shell, env, None)
+        if view is not None:
+            view.docChanged.connect(lambda env=env: shell.tabs.set_title(env, _doc_title(shell, env)))
 
 
 def on_switch(shell, env: str, ws) -> None:
@@ -864,6 +864,8 @@ def _doc_title(shell, env: str) -> str:
             return "" if view.fresh else view.doc["name"]
         if env == "forms":
             return "" if view.fresh else view.s.doc["name"]
+        if env == "sculpt":
+            return "" if view.fresh else view.model.doc["name"]
         if env in ("studio", "edits"):
             cur = getattr(view, "cur", None)
             p = getattr(cur, "path", "") if cur is not None else ""

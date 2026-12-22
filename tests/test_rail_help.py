@@ -79,6 +79,10 @@ class RailHelpTest(unittest.TestCase):
         self.assertEqual(self.more, ["events"])
 
     def test_more_and_coming(self):
+        import module_cards as MC
+        c = MC.card("sculpt")
+        old, c["state"] = c["state"], "soon"                     # hoy no hay ninguno por llegar: se finge
+        self.addCleanup(c.__setitem__, "state", old)
         b = self.rail.coming_buttons["sculpt"]
         self.ctl.target = b
         self.ctl._show_now()

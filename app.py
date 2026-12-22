@@ -2924,8 +2924,9 @@ ENV_EVENTS, ENV_STUDIO, ENV_EDITS, ENV_GRAPHICS = "events", "studio", "edits", "
 ENV_VECTOR = "vector"
 ENV_FLOW = "flow"
 ENV_FASHION = "fashion"
-ENV_RENDER, ENV_FORMS = "render", "forms"
-ENVS = (ENV_EVENTS, ENV_STUDIO, ENV_EDITS, ENV_GRAPHICS, ENV_VECTOR, ENV_FLOW, ENV_FASHION, ENV_RENDER, ENV_FORMS)
+ENV_RENDER, ENV_FORMS, ENV_SCULPT = "render", "forms", "sculpt"
+ENVS = (ENV_EVENTS, ENV_STUDIO, ENV_EDITS, ENV_GRAPHICS, ENV_VECTOR, ENV_FLOW, ENV_FASHION, ENV_RENDER, ENV_FORMS,
+        ENV_SCULPT)
 
 
 class ModeDialog(QDialog):
@@ -3091,7 +3092,9 @@ class Shell(QMainWindow):
                                    (ENV_RENDER, "Render", "render", "Imágenes realistas de objetos 3D: materiales, "
                                                                     "luz y escena"),
                                    (ENV_FORMS, "Forms", "forms", "Piezas 3D con medidas exactas, para fabricar o "
-                                                                 "imprimir en 3D")):
+                                                                 "imprimir en 3D"),
+                                   (ENV_SCULPT, "Sculpt", "sculpt", "Figuras 3D a partir de tus dibujos, con "
+                                                                    "pinceles")):
             b = self.rail.add_module(key, text, tip + " (Ctrl+Tab)")  # con el logo del módulo (brand_icons)
             b.clicked.connect(lambda _, k=key: self.switch(k))
             group.addButton(b)
@@ -3176,6 +3179,9 @@ class Shell(QMainWindow):
         import forms_view  # «Taller» (FORMS A): su motor no se arranca hasta usarlo
         self.forms = forms_view.FormsView(CFG_DIR, shell=self)
         self.stack.addWidget(self.forms)
+        import sculpt_view  # «Estudio de escultura» (SCULPT A)
+        self.sculpt = sculpt_view.SculptView(CFG_DIR, shell=self)
+        self.stack.addWidget(self.sculpt)
         self.events.request_studio.connect(self.edit_in_studio)
         self.events.request_edits.connect(self.edit_in_edits)
         v.addWidget(self.stack, 1)
@@ -3212,6 +3218,8 @@ class Shell(QMainWindow):
                  lambda: self.switch(ENV_RENDER)),
                 ("forms", "Ir a Forms", "modulo 3d cad pieza solido medidas exactas imprimir stl step iges sketchup freecad",
                  lambda: self.switch(ENV_FORMS)),
+                ("sculpt", "Ir a Sculpt", "modulo 3d esculpir escultura figura personaje inflar dibujo pincel zbrush blender",
+                 lambda: self.switch(ENV_SCULPT)),
                 *[(w.icon, f"Ir a {w.name}", "espacio especializado " + w.keywords,
                    lambda w=w: self.switch(w.env)) for w in WS.all_workspaces()],
                 ("folder", "Abrir carpeta…", "sesion elegir", self.open_folder),
@@ -3371,6 +3379,8 @@ class Shell(QMainWindow):
             self.render.save_now()
         if self.env == ENV_FORMS and env != ENV_FORMS:
             self.forms.save_now()
+        if self.env == ENV_SCULPT and env != ENV_SCULPT:
+            self.sculpt.save_now()
         if env == ENV_EDITS and folder and os.path.isdir(folder):
             self.edits.open_folder(folder)
             self.edits.refresh()  # si se tocó el revelado en Studio, Edits parte del nuevo
@@ -3386,7 +3396,7 @@ class Shell(QMainWindow):
         self.stack.setCurrentWidget(self._workspace_view(ws) if ws is not None else {
             ENV_EVENTS: self.events, ENV_STUDIO: self.studio, ENV_EDITS: self.edits, ENV_GRAPHICS: self.graphics,
             ENV_VECTOR: self.vector, ENV_FLOW: self.flow, ENV_FASHION: self.fashion,
-            ENV_RENDER: self.render, ENV_FORMS: self.forms}[env])
+            ENV_RENDER: self.render, ENV_FORMS: self.forms, ENV_SCULPT: self.sculpt}[env])
         if env in self.env_btn:
             self.env_btn[env].setChecked(True)
         else:  # en un workspace no se marca ningún entorno
@@ -3427,7 +3437,7 @@ class Shell(QMainWindow):
                           (ENV_EVENTS, "Events"), (ENV_STUDIO, "Studio"),
                           (ENV_EDITS, "Edits"), (ENV_GRAPHICS, "Graphics"), (ENV_VECTOR, "Vector"),
                           (ENV_FLOW, "Flow"), (ENV_FASHION, "Fashion"), (ENV_RENDER, "Render"),
-                          (ENV_FORMS, "Forms")):
+                          (ENV_FORMS, "Forms"), (ENV_SCULPT, "Sculpt")):
             a = sub.addAction(text, lambda k=key: self.s.setValue("start_env", k))
             a.setCheckable(True)
             a.setChecked(key == cur)
@@ -3664,6 +3674,7 @@ class Shell(QMainWindow):
             self.fashion.shutdown()
             self.render.shutdown()
             self.forms.shutdown()
+            self.sculpt.shutdown()
             for wv in self._ws_views().values():
                 wv.shutdown()
             scr = getattr(self, "library_screen", None)
@@ -3885,6 +3896,8 @@ def selftest() -> int:
         # FORMS: entra; con motor o sin él se ve algo que tiene sentido, y no lo arranca
         assert sh.switch(ENV_FORMS) and sh.stack.currentWidget() is sh.forms
         assert sh.forms.ui.pages.currentIndex() == (1 if sh.forms.why else 0) and not sh.forms.engine.running
+        # SCULPT: entra vacío, sin nada que guardar
+        assert sh.switch(ENV_SCULPT) and sh.stack.currentWidget() is sh.sculpt and sh.sculpt.fresh
         fcat = FGA.catalog()
         assert len(fcat) >= 7
         for fg in fcat.values():

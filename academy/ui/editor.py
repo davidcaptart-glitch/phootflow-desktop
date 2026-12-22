@@ -21,7 +21,7 @@ from academy import store as S
 from academy.ui.bg import Background
 from academy.ui.library import GUIDE_QSS, LEVEL_NAMES, env_name, workspace_names
 
-ENVS = ("events", "studio", "edits", "graphics", "vector", "flow", "fashion", "render", "forms")
+ENVS = ("events", "studio", "edits", "graphics", "vector", "flow", "fashion", "render", "forms", "sculpt")
 BLOCKING = ("sin título", "URL no válida", "fuente sin autor")
 
 

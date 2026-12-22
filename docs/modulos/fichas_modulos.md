@@ -15,7 +15,7 @@ Generado con `python tools/fichas_modulos.py` desde `assets/modulos/*.json`: se 
 | **Fashion** | Disponible | Pon tu diseño en una prenda y mírala en 3D antes de fabricarla: camisetas, sudaderas, polos y equipaciones. |
 | **Flow** | Disponible | Maqueta y prepara para imprenta lo que se fabrica: álbumes, catálogos y revistas, y también cartelería, lonas y rótulos a su medida real. |
 | **Forms** | Disponible | Piezas en 3D con medidas exactas, para fabricar o imprimir en 3D. |
-| **Sculpt** | Próximamente | Próximamente: convertir tus dibujos en figuras 3D y modelar formas libres. |
+| **Sculpt** | Disponible | Convierte un dibujo por capas en una figura 3D y dale forma con pinceles. |
 | **Render** | Disponible | Pon un objeto 3D en una escena con luz y materiales, y saca una imagen realista, como si lo hubieras fotografiado. |
 
 ## Studio, Edits, Vector y Graphics
@@ -176,18 +176,17 @@ Generado con `python tools/fichas_modulos.py` desde `assets/modulos/*.json`: se 
 
 | | |
 |---|---|
-| En una frase | Próximamente: convertir tus dibujos en figuras 3D y modelar formas libres. |
-| Para qué sirve | Está decidido pero no se puede usar todavía. Será el módulo de formas libres: dar volumen por capas a tus dibujos de Vector y modelarlos con pinceles (inflar, suavizar, arrastrar y pellizcar). La primera versión no traerá esqueletos ni animación; vendrán después. |
-| Cuándo usarlo | · Cuando exista: dar volumen a un personaje o un logo dibujado en Vector.<br>· Cuando exista: modelar una figura de forma libre con pinceles, no de medidas exactas. |
-| Cuándo no (y cuál entonces) | · Es una pieza con medidas exactas. → **Forms**<br>· Solo quieres una imagen bonita del objeto. → **Render** |
+| En una frase | Convierte un dibujo por capas en una figura 3D y dale forma con pinceles. |
+| Para qué sirve | Para dar volumen a un personaje o un logo que ya tienes dibujado: traes el dibujo de Vector o un SVG y cada capa pasa a ser una parte con su grosor. Sculpt propone una profundidad para cada una y tú la corriges viendo el resultado. Después das forma con pinceles: suavizar, estirar, inflar y pellizcar, con simetría y máscara. Aún no pinta color, no une las partes en una sola pieza ni tiene esqueletos o animación. |
+| Cuándo usarlo | · Tienes un personaje, una mascota o un logo dibujado por capas y lo quieres en 3D.<br>· Quieres una figura de forma libre, sin medidas exactas. |
+| Cuándo no (y cuál entonces) | · Es una pieza con medidas exactas. → **Forms**<br>· Ya tienes el modelo 3D y quieres una imagen realista. → **Render**<br>· Aún no tienes el dibujo. → **Vector** |
 | «Quiero…» | · Quiero pasar mi personaje a 3D.<br>· Quiero esculpir una figura.<br>· Quiero dar volumen a este logo. |
-| Qué entra | · Previsto: dibujos de Vector y mallas. |
-| Qué sale | · Previsto: mallas GLB u OBJ. |
-| Sigue con | · **Render**: Previsto: imágenes de la figura. |
-| Mientras tanto | · **Vector**: Dibujar el personaje o el logo en 2D. |
-| Si vienes de… | · **ZBrush o Blender**: Previsto: la parte de esculpir con pinceles, unida a tus dibujos de Vector; sin esqueletos ni animación en la primera versión. |
+| Qué entra | · Dibujos de Vector y SVG con capas (enlazados: si cambian, los pones al día sin perder lo esculpido). |
+| Qué sale | · GLB y OBJ para otros programas 3D, con el color del dibujo.<br>· STL, solo la forma. |
+| Sigue con | · **Render**: Poner la figura en una escena con luz y sacar imágenes.<br>· **Vector**: Cambiar el dibujo del que sale la figura.<br>· **Library**: Tener la figura y lo exportado con su proyecto. |
+| Si vienes de… | · **ZBrush o Blender**: Los pinceles básicos de esculpir, unidos a tus dibujos de Vector; sin subdivisión, esqueletos ni animación. |
 | Palabras | esculpir, escultura, zbrush, blender, figura 3d, personaje 3d, pasar a 3d, convertir en 3d, dar volumen, malla, modelo 3d, 3d, a 3d |
-| De dónde sale | docs/PHOOTFLOW_3D_FORMS_SCULPT_RENDER.md §4.2, §7 (propuesta, sin código) |
+| De dónde sale | CLAUDE.md · sculpt_view.py, sculpt/, docs/SCULPT_V1.md |
 
 ## Render
 
@@ -218,7 +217,7 @@ Si una petición encaja casi igual en los dos, se hace **una sola pregunta** con
 | **Events / Studio** | Events edita una sesión entera de golpe y con el mismo estilo. Studio trabaja una o pocas fotos a mano. Lo normal es Events para todas y Studio para las que lo merecen. | ¿Son muchas fotos de una sesión o unas pocas? | Muchas de una sesión → Events · Unas pocas → Studio |
 | **Graphics / Edits** | Edits retoca la foto (piel, objetos, fondo). Graphics pone la foto en un diseño con texto y plantilla. | ¿Quieres retocar la foto o hacer un diseño con ella? | Retocar la foto → Edits · Hacer un diseño → Graphics |
 | **Fashion / Graphics** | Graphics hace el diseño del estampado o el anuncio. Fashion lo pone en la prenda y la prepara para fabricar. | ¿Quieres diseñar el estampado o verlo ya en la prenda? | Diseñar el estampado → Graphics · Verlo en la prenda → Fashion |
-| **Forms / Sculpt** | Forms es para piezas con medidas exactas (fabricar, imprimir en 3D). Sculpt será para formas libres (figuras, personajes); aún no se puede usar. | ¿Es una pieza con medidas exactas o una forma libre? | Medidas exactas → Forms · Forma libre → Sculpt |
+| **Forms / Sculpt** | Forms es para piezas con medidas exactas (fabricar, imprimir en 3D). Sculpt es para formas libres que salen de un dibujo (figuras, personajes). | ¿Es una pieza con medidas exactas o una forma libre? | Medidas exactas → Forms · Forma libre → Sculpt |
 
 Sin ninguna pista: «¿Con qué vas a trabajar?» Muchas fotos de una sesión → Events · Una o pocas fotos → Studio · Un diseño (post, cartel, invitación) → Graphics · Un logo o un dibujo → Vector · Un documento de muchas páginas → Flow · Una prenda → Fashion
 

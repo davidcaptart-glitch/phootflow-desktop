@@ -421,7 +421,7 @@ def remove_model(mid: str, cfg_dir: str, trash=None) -> list[str]:
 
 # ------------------------------------------------------------------ atajos
 ENV_NAMES = {"shell": "PhootFlow", "events": "Events", "studio": "Studio", "edits": "Edits", "graphics": "Graphics",
-             "vector": "Vector", "flow": "Flow", "fashion": "Fashion", "render": "Render", "forms": "Forms", "library": "Library"}
+             "vector": "Vector", "flow": "Flow", "fashion": "Fashion", "render": "Render", "forms": "Forms", "sculpt": "Sculpt", "library": "Library"}
 
 
 def key_rows(query: str = "", env: str = "") -> list[dict]:

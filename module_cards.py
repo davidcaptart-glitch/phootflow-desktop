@@ -3,8 +3,8 @@
 **Una sola fuente** para personas y para la IA: `assets/modulos/<id>.json` (una ficha por módulo: frase sin jerga,
 para qué sirve, cuándo usarlo y cuándo no —con el que toca entonces—, ejemplos de «quiero…», qué entra y qué sale,
 con qué sigue, «si vienes de…» y las palabras con su peso) y `assets/modulos/elegir.json` (los que se confunden, la
-pregunta cuando no hay pistas y lo que PhootFlow no hace). Los siete entornos, LIBRARY como lugar común y FORMS,
-SCULPT como «próximamente» (nunca se ofrecen como disponibles). La licencia va aparte: la decide siempre
+pregunta cuando no hay pistas y lo que PhootFlow no hace). Los siete entornos, RENDER, FORMS y SCULPT, y LIBRARY como lugar común;
+lo que esté «próximamente» nunca se ofrece como disponible. La licencia va aparte: la decide siempre
 `workspaces.gate` con los derechos que se pasen, nunca la ficha.
 
 `route(petición, contexto, derechos)` → `Route`: un módulo o un plan de pasos en orden, la confianza, el motivo y las

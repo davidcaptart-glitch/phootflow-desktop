@@ -13,7 +13,7 @@ import brand_icons as BI
 
 class TestBrandIcons(unittest.TestCase):
     def test_svg_valido_para_los_ocho(self):
-        self.assertEqual(len(BI.MODULES), 9)
+        self.assertEqual(len(BI.MODULES), 10)
         for m in BI.MODULES:
             root = ET.fromstring(BI.svg(m, 24))
             self.assertTrue(root.tag.endswith("svg"))
@@ -62,17 +62,17 @@ class TestRail(unittest.TestCase):
 
     def test_un_modulo_3d_proximamente(self):
         from shell_rail import ComingCard, ModuleRail
-        self.assertEqual(BI.COMING, ("sculpt",))
         self.assertFalse(set(BI.COMING) & set(BI.MODULES))           # nunca cuentan como disponibles
-        for k in BI.COMING:
+        coming, mods = ("sculpt",), [k for k in BI.MODULES if k != "sculpt"]      # hoy están todos: se finge que falta uno
+        for k in coming:
             self.assertIn(BI.GRADIENT[k][0], BI.svg(k))
             ET.fromstring(BI.svg(k, 24))
         r = ModuleRail()
-        for k in BI.MODULES:
+        for k in mods:
             r.add_module(k, k.title(), "tip")
-        for k in BI.COMING:
+        for k in coming:
             r.add_coming(k, k.title(), "tip")
-        self.assertEqual(list(r.buttons), list(BI.MODULES))           # el Shell solo cambia a estos
+        self.assertEqual(list(r.buttons), mods)           # el Shell solo cambia a estos
         b = r.coming_buttons["sculpt"]
         self.assertFalse(b.isCheckable())
         self.assertTrue(b.property("coming"))
@@ -96,13 +96,9 @@ class TestRail(unittest.TestCase):
         try:
             self.assertEqual(set(sh.rail.coming_buttons), set(BI.COMING))
             self.assertFalse(set(BI.COMING) & set(sh.env_btn))          # ni Ctrl+Tab ni el grupo de módulos
-            env = sh.env
-            sh.rail.coming_buttons["sculpt"].click()
-            self.assertEqual(sh.env, env)                               # no entra
-            self.assertEqual(sh._coming_card.key, "sculpt")
-            sh._coming_card.close()
+            self.assertEqual(set(sh.env_btn), set(BI.MODULES))
             SW._coming_modules(sh)                                      # una sola vez
-            self.assertEqual(len(sh.rail.coming_buttons), 1)
+            self.assertEqual(len(sh.rail.coming_buttons), len(BI.COMING))
         finally:
             sh.close()
             sh.deleteLater()
@@ -122,7 +118,7 @@ class TestRailScroll(unittest.TestCase):
         import engine as E
         r = ModuleRail(E.asset("mark.png"))
         self.g = QButtonGroup()
-        keys = [*BI.MODULES, "sculpt"]
+        keys = list(BI.MODULES)
         for k in keys[:n]:
             self.g.addButton(r.add_module(k, k.title(), "tip"))
         r.resize(r.width(), h)

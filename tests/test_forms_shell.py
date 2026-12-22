@@ -77,7 +77,7 @@ class EnElShell(unittest.TestCase):
 
     def test_rail_for_everyone(self):
         self.assertNotIn("forms", BI.COMING)
-        self.assertEqual(set(self.sh.rail.coming_buttons), {"sculpt"})
+        self.assertNotIn("forms", self.sh.rail.coming_buttons)
         ent = self.sh._entitlements
         self.addCleanup(lambda: (setattr(self.sh, "_entitlements", ent), self.sh.apply_rights()))
         self.sh._entitlements = lambda: ENT.Entitlements({"environment.events.access": None})

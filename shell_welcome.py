@@ -68,17 +68,19 @@ INTENTS: tuple[Intent, ...] = (
 )
 INTENT = {i.id: i for i in INTENTS}
 
-# Módulo de las fichas (module_cards) → la opción que lo abre. Edits, Render y Forms no tienen tarjeta propia: su opción solo existe
+# Módulo de las fichas (module_cards) → la opción que lo abre. Edits, Render, Forms y Sculpt no tienen tarjeta propia: su opción solo existe
 # para la búsqueda (no está en INTENTS, así que no sale como tarjeta) y la abre igual que las demás.
 MODULE_INTENT = {"events": "event", "studio": "edit", "graphics": "design", "vector": "vector", "flow": "album",
                  "fashion": "garment", "edits": "mod:edits", "render": "mod:render",
-                 "forms": "mod:forms"}
+                 "forms": "mod:forms", "sculpt": "mod:sculpt"}
 INTENT["mod:edits"] = Intent("mod:edits", "Retocar una foto", "Piel, quitar objetos, fondo y montajes con capas",
                              "Edits", "edits", "edits", "switch", "retocar retoque piel fondo montaje photoshop")
 INTENT["mod:render"] = Intent("mod:render", "Una imagen de un objeto 3D", "Materiales, luz y cámara para una foto realista",
                               "Render", "render", "render", "switch", "render 3d realista materiales luz escena producto glb")
 INTENT["mod:forms"] = Intent("mod:forms", "Una pieza con medidas exactas", "Dibujar, empujar y sacar un STEP o un STL para fabricarla",
                              "Forms", "forms", "forms", "switch", "pieza 3d cad solido medidas imprimir stl step carcasa soporte")
+INTENT["mod:sculpt"] = Intent("mod:sculpt", "Una figura 3D de tu dibujo", "Dar volumen a un personaje o un logo y darle forma con pinceles",
+                              "Sculpt", "sculpt", "sculpt", "switch", "esculpir escultura figura personaje 3d inflar volumen dibujo")
 
 
 def norm(text: str) -> str:
@@ -130,7 +132,8 @@ class Recent:
 
 
 MODULE_NAMES = {"events": "Events", "studio": "Studio", "edits": "Edits", "graphics": "Graphics", "vector": "Vector",
-                "flow": "Flow", "fashion": "Fashion", "render": "Render", "forms": "Forms"}
+                "flow": "Flow", "fashion": "Fashion", "render": "Render", "forms": "Forms",
+                "sculpt": "Sculpt"}
 
 
 def recent(cat=None, folder: str = "", limit: int = 6) -> list[Recent]:

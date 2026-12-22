@@ -76,7 +76,7 @@ class TestBars(unittest.TestCase):
             APP.processEvents()
         self.assertLessEqual(t.minimumSizeHint().width(), 1300)
         self.assertGreater(t.tight, 0)
-        self.assertFalse(t.tabs["forms"].name.isHidden())               # el actual conserva su nombre
+        self.assertFalse(t.tabs[SB.DOC_MODULES[-1]].name.isHidden())   # el actual conserva su nombre
         self.assertIn("Un nombre", t.tabs["graphics"].toolTip())
         t.resize(3000, 42)
         APP.processEvents()

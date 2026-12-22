@@ -4,10 +4,10 @@ P de arriba a la izquierda). Sin Qt para los SVG; `qicon`/`pixmap` los pintan co
 El logo de PhootFlow es siempre el real (`assets/mark.png`): aquí no se redibuja."""
 from __future__ import annotations
 
-MODULES = ("events", "studio", "edits", "graphics", "vector", "flow", "fashion", "render", "forms")
+MODULES = ("events", "studio", "edits", "graphics", "vector", "flow", "fashion", "render", "forms", "sculpt")
 # módulos 3D decididos que aún no se pueden usar: en el carril, gris y «Próximamente» (nunca disponibles ni de inicio).
 # Colores aprobados con las maquetas «Entornos 3D» (variante A: lima, orquídea, amarillo sol); se cambian solo aquí.
-COMING = ("sculpt",)
+COMING: tuple[str, ...] = ()
 
 # degradado de cada módulo: (oscuro, claro). El oscuro es el color «principal» del módulo.
 GRADIENT = {

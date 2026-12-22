@@ -645,5 +645,18 @@ class FormsAdapter(RenderAdapter):
         return [s.get("path") for p in self._parts(doc) for s in p.get("sources") or () if isinstance(s, dict)]
 
 
+class SculptAdapter(FormsAdapter):
+    """Las figuras de SCULPT (`sculpt.store`), cada una en su carpeta. El dibujo del que sale «se usa en» ella."""
+    name, module, editable_in = "sculpt", "sculpt", "env:sculpt"
+    folder, ext, doc_type = ("sculpt", "proyectos"), ".pfsculpt", "model3d.figure"
+
+    def meta(self, doc):
+        return {"parts": len(self._parts(doc))}
+
+    def used(self, doc):
+        s = doc.get("source")
+        return [s.get("path")] if isinstance(s, dict) else []
+
+
 MODULE_ADAPTERS = (EventsAdapter, StudioAdapter, EditsAdapter, GraphicsAdapter, VectorAdapter, FlowAdapter,
-                   FashionAdapter, RenderAdapter, FormsAdapter)
+                   FashionAdapter, RenderAdapter, FormsAdapter, SculptAdapter)

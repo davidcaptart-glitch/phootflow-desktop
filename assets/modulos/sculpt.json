@@ -3,18 +3,19 @@
   "id": "sculpt",
   "name": "Sculpt",
   "kind": "module",
-  "state": "soon",
+  "state": "available",
   "icon": "sculpt",
   "order": 90,
-  "tagline": "Próximamente: convertir tus dibujos en figuras 3D y modelar formas libres.",
-  "purpose": "Está decidido pero no se puede usar todavía. Será el módulo de formas libres: dar volumen por capas a tus dibujos de Vector y modelarlos con pinceles (inflar, suavizar, arrastrar y pellizcar). La primera versión no traerá esqueletos ni animación; vendrán después.",
+  "tagline": "Convierte un dibujo por capas en una figura 3D y dale forma con pinceles.",
+  "purpose": "Para dar volumen a un personaje o un logo que ya tienes dibujado: traes el dibujo de Vector o un SVG y cada capa pasa a ser una parte con su grosor. Sculpt propone una profundidad para cada una y tú la corriges viendo el resultado. Después das forma con pinceles: suavizar, estirar, inflar y pellizcar, con simetría y máscara. Aún no pinta color, no une las partes en una sola pieza ni tiene esqueletos o animación.",
   "use_when": [
-    "Cuando exista: dar volumen a un personaje o un logo dibujado en Vector.",
-    "Cuando exista: modelar una figura de forma libre con pinceles, no de medidas exactas."
+    "Tienes un personaje, una mascota o un logo dibujado por capas y lo quieres en 3D.",
+    "Quieres una figura de forma libre, sin medidas exactas."
   ],
   "not_when": [
     {"when": "Es una pieza con medidas exactas.", "use": "forms"},
-    {"when": "Solo quieres una imagen bonita del objeto.", "use": "render"}
+    {"when": "Ya tienes el modelo 3D y quieres una imagen realista.", "use": "render"},
+    {"when": "Aún no tienes el dibujo.", "use": "vector"}
   ],
   "examples": [
     "Quiero pasar mi personaje a 3D.",
@@ -22,24 +23,20 @@
     "Quiero dar volumen a este logo."
   ],
   "inputs": [
-    "Previsto: dibujos de Vector y mallas."
+    "Dibujos de Vector y SVG con capas (enlazados: si cambian, los pones al día sin perder lo esculpido)."
   ],
   "outputs": [
-    "Previsto: mallas GLB u OBJ."
+    "GLB y OBJ para otros programas 3D, con el color del dibujo.",
+    "STL, solo la forma."
   ],
   "next": [
-    {"module": "render", "why": "Previsto: imágenes de la figura."}
+    {"module": "render", "why": "Poner la figura en una escena con luz y sacar imágenes."},
+    {"module": "vector", "why": "Cambiar el dibujo del que sale la figura."},
+    {"module": "library", "why": "Tener la figura y lo exportado con su proyecto."}
   ],
   "coming_from": [
-    {"program": "ZBrush o Blender", "text": "Previsto: la parte de esculpir con pinceles, unida a tus dibujos de Vector; sin esqueletos ni animación en la primera versión."}
+    {"program": "ZBrush o Blender", "text": "Los pinceles básicos de esculpir, unidos a tus dibujos de Vector; sin subdivisión, esqueletos ni animación."}
   ],
-  "meanwhile": [
-    {"module": "vector", "why": "Dibujar el personaje o el logo en 2D."}
-  ],
-  "signals": [
-    ["esculpir", 3], ["escultura", 3], ["zbrush", 3], ["blender", 2], ["figura 3d", 3],
-    ["personaje 3d", 3], ["pasar a 3d", 2.5], ["convertir en 3d", 2.5], ["dar volumen", 2.5], ["malla", 2],
-    ["modelo 3d", 1.5], ["3d", 1], ["a 3d", 2.5]
-  ],
-  "source": "docs/PHOOTFLOW_3D_FORMS_SCULPT_RENDER.md §4.2, §7 (propuesta, sin código)"
+  "signals": [["esculpir", 3], ["escultura", 3], ["zbrush", 3], ["blender", 2], ["figura 3d", 3], ["personaje 3d", 3], ["pasar a 3d", 2.5], ["convertir en 3d", 2.5], ["dar volumen", 2.5], ["malla", 2], ["modelo 3d", 1.5], ["3d", 1], ["a 3d", 2.5]],
+  "source": "CLAUDE.md · sculpt_view.py, sculpt/, docs/SCULPT_V1.md"
 }
