@@ -1,8 +1,7 @@
 # 19 · Decisiones del AI SYSTEM (AS-01…AS-21 = D-159…D-179)
 
 Estado: **todas propuestas, decide David** (22/12/2026). Se presentan una a una por el coordinador. Numeración:
-AS-nn = D-(158 + nn). Aún **no** están en `docs/PHOOTFLOW_ARCHITECTURE_DECISIONS.md`: el registro tiene cambios sin
-guardar de la sesión del PROMPT 18; se añadirán al final cuando esa sesión haga su commit y David responda.
+AS-nn = D-(158 + nn). Añadidas al registro (`docs/PHOOTFLOW_ARCHITECTURE_DECISIONS.md`) como «Propuesta, decide David».
 
 Decisiones previas que condicionan estas: D-49 (regla 0), D-105 (nube solo con la clave del usuario, nunca por
 PhootFlow Cloud), D-106 (sin IA generativa en AI TO PRODUCTION), D-112 (procedencia), D-116 (PHOOTFLOW AI sin LLM en
@@ -147,6 +146,12 @@ nombre.
 - **C.** Esperar al resultado de la votación.
 **Recomendación: A.**
 
+**Indicaciones de David (22/12/2026, no cierran la decisión).**
+- «la idea es que el usuario en la bienvenida, pueda seleccionar uno de los dos y quede predeterminado su asistente, pudiendolo cambiar en cualquier momento»: la mascota se elige en la bienvenida la primera vez (QSettings `ai/mascot`) y se cambia en Ajustes › Asistente.
+- «Dejemos preparados también esas dos mascotas pero aún hay que generar los vídeos»: DIXI y MALL-E quedan como paquetes de datos (`assets/ai/mascotas/<id>/mascota.json`, `19_AI_API_CONTRACTS.md` §7.1), sin vídeos todavía.
+- Pula tiene 6 vídeos y la guía visual con bocadillos; las maquetas son de la sesión de diseño.
+- Siguen en pie los avisos: el nombre MALL-E recuerda a WALL·E y DALL·E, y los derechos de las imágenes generadas con IA no están verificados (AS-12).
+
 ### AS-12 (D-170) · Imágenes del personaje y animación
 **Contexto.** Las referencias parecen generadas con IA. Su protección por derechos de autor y las condiciones de la
 herramienta que las generó están UNVERIFIED. Los vídeos son MP4 de 1280×720 sin transparencia.
@@ -171,6 +176,8 @@ herramienta que las generó están UNVERIFIED. Los vídeos son MP4 de 1280×720 
 - **B.** MANUAL: nada de IA hasta que el usuario la active.
 - **C.** Preguntarlo en la bienvenida, junto a la pregunta de privacidad (FI-13).
 **Recomendación: A.**
+
+**Indicación de David (22/12/2026, no cierra la decisión):** «siempre en el modelo hybrid evidentemente»: la mascota y su nube solo aparecen en HYBRID; en MANUAL no hay nada de IA y en AUTONOMOUS manda el Control Center.
 
 ### AS-15 (D-173) · IA en INSIGHTS
 **Contexto.** FI-20 dejó al 19 el modelo, dónde corre, el coste y cuándo de la IA que interpreta los informes.

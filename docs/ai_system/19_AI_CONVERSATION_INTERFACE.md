@@ -154,6 +154,18 @@ se ve con la casilla desactivada y «Próximamente» (patrón de `app_settings_u
 | **Gemini_Generated_Image…jpeg** | Cartel vertical «¡Elige a tu asistente favorito!» con los tres sobre un escenario y «¡VOTA AHORA!» | La idea de que el usuario **elija** su compañero (personaje configurable, ADDENDUM §6) y los lemas de cada uno | La votación pública no es parte del producto (decisión de marketing de David) |
 | **PHOOTFLOW_Asistentes_Reel_presentacion.mp4** | Reel vertical de 19 s, fondo claro: «PULA · Tu compañero creativo · Siempre a tu lado», «DIXI · Tu explorador creativo · Ideas sin límites», «MALL-E · Tu asistente de operaciones · Todo bajo control» | Los lemas y la asignación de papel: Pula = HYBRID (compañero), MALL-E = AI MODE (operaciones), DIXI = exploración creativa | — |
 
+### Indicaciones de David (22/12/2026, no cierran D-169 ni D-172)
+
+- **Elección en la bienvenida:** «la idea es que el usuario en la bienvenida, pueda seleccionar uno de los dos y quede
+  predeterminado su asistente, pudiendolo cambiar en cualquier momento». La primera vez, la bienvenida pregunta qué
+  mascota se quiere (QSettings `ai/mascot`, por defecto `pula`); después se cambia en Ajustes › Asistente.
+- **DIXI y MALL-E preparadas:** «Dejemos preparados también esas dos mascotas pero aún hay que generar los vídeos».
+  Quedan como paquetes de datos con el mismo formato que Pula (`19_AI_API_CONTRACTS.md` §7.1), sin vídeos. Mientras
+  no tengan poses, no se ofrecen en la bienvenida (o salen como «Próximamente»).
+- **Solo en HYBRID:** «siempre en el modelo hybrid evidentemente». En MANUAL no aparece y en AUTONOMOUS manda el
+  Control Center.
+- Pula tiene ya 6 vídeos y la guía visual con bocadillos; las maquetas las hace la sesión de diseño.
+
 ## 9. Origen de las imágenes y riesgos (D-170)
 
 - Las imágenes y los vídeos parecen **generados con IA** (uno se llama «Gemini_Generated_Image…»; los clips tienen
