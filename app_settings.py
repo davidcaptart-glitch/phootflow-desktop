@@ -85,7 +85,8 @@ HELP = {
                 "regla nunca abre lo que tu licencia no incluye.",
                 [("events", "¿Cómo editar esta sesión?")]),
     "keys": ("Atajos", "Las teclas salen del registro común: son las mismas de Ctrl+K y de la ayuda de cada módulo. "
-             "Por ahora no se pueden cambiar.", []),
+             "Doble clic en una acción para cambiar su tecla; «Nuevo…» crea un perfil propio. Las de Vector, las "
+             "del lienzo y las de todo PhootFlow siguen fijas.", []),
 }
 
 LEGEND = ("antes en ⚙ de Events", "NUEVO")

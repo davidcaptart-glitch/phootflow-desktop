@@ -371,8 +371,8 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   cada módulo: un cambio vale del todo al volver a abrir). `editable`: las `via` shortcut/menu y las `via="host"` que
   la ventana ya lee con `keys_for` (`HOST_READS`: Flow y Fashion); Vector, Supr/Retroceso de los lienzos y las del
   Shell no se cambian (`FIXED_WHY`). `clashes` al editar, `save` rechaza conflictos nuevos, `help_rows` = la ayuda en
-  vigor (la «?» de Graphics). Editor `shortcuts_ui.ShortcutsEditor(cfg_dir)` (widget aparte; su sitio, Ajustes ›
-  Atajos, lo pone diseño) y `KeyDialog`. Pruebas en `tests/test_shortcuts.py`.
+  vigor (la «?» de Graphics). Editor `shortcuts_ui.ShortcutsEditor(cfg_dir)` en Ajustes › Atajos (`keys_ed`: el
+  buscador y el módulo son los de Ajustes, los suyos se ocultan; `changed` vuelve a filtrar) y `KeyDialog`. Pruebas en `tests/test_shortcuts.py`.
   F1 hecha (analizador asistido sin IA, §4.10): `academy.analyzer` (sin Qt) — texto pegado + URL (solo
   `sources.canonical`, sin red) → borrador: pasos por línea numerada o frase, acción del registro por su nombre
   (`identificado`, con la cita) o por palabras (`inferido`, con el motivo; prefiere el módulo nombrado, «Illustrator» →

@@ -179,6 +179,23 @@ class Pantalla(unittest.TestCase):
         self.assertEqual(titles[-1], "Ajustes · Atajos de teclado")
         self.assertGreater(self.scr.keys.rowCount(), 20)
 
+    def test_atajos_editor(self):
+        # Ajustes › Atajos es el editor de perfiles; el buscador y el módulo son los de Ajustes
+        self.scr.show_section("keys")
+        ed = self.scr.keys_ed
+        self.assertIs(self.scr.keys, ed.table)
+        self.assertFalse(ed.search.isVisibleTo(self.scr))
+        self.assertTrue(ed.btn_new.isVisibleTo(self.scr))
+        todas = self.scr._fill_keys("")
+        self.scr.search.setText("Ctrl+Z")          # el buscador de Ajustes filtra el editor
+        pocas = self.scr.keys.rowCount()
+        self.assertGreater(todas, pocas)
+        self.assertGreater(pocas, 0)
+        self.assertEqual(ed.search.text(), "Ctrl+Z")
+        ed.changed.emit()                          # guardar o cambiar de perfil: mismo filtro
+        self.assertEqual(self.scr.keys.rowCount(), pocas)
+        self.scr.search.setText("")
+
     def test_buscar(self):
         self.scr.search.setText("caras")
         self.assertEqual(self.scr.counts["privacy"].text(), "2")

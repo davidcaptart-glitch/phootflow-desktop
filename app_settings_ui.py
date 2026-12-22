@@ -14,8 +14,8 @@ import threading
 from PySide6.QtCore import QByteArray, QObject, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPixmap
 from PySide6.QtWidgets import (QAbstractButton, QButtonGroup, QComboBox, QFileDialog, QFrame, QHBoxLayout,
-                               QHeaderView, QLabel, QLineEdit, QMessageBox, QPushButton, QScrollArea, QSizePolicy,
-                               QSlider, QStackedWidget, QTableWidget, QTableWidgetItem, QToolButton, QVBoxLayout,
+                               QLabel, QLineEdit, QMessageBox, QPushButton, QScrollArea, QSizePolicy,
+                               QSlider, QStackedWidget, QToolButton, QVBoxLayout,
                                QWidget)
 
 import app_settings as AS
@@ -1531,25 +1531,25 @@ class SettingsScreen(QWidget):
             pass
         self.w_kenv = select([("", "Todos")] + [(e, AS.ENV_NAMES.get(e, e)) for e in envs], "", 170)
         self.w_kenv.currentIndexChanged.connect(lambda _i: self._fill_keys(self.search.text()))
-        g.add("Módulo", "Las teclas de cada módulo y las de todo PhootFlow. Por ahora solo se consultan; no se "
-              "pueden cambiar", self.w_kenv, key="keys")
-        self.keys = QTableWidget(0, 3)
+        g.add("Módulo", "Las teclas de cada módulo y las de todo PhootFlow. Doble clic en una acción para "
+              "cambiar su tecla; los cambios van en el perfil en uso", self.w_kenv, key="keys")
+        import shortcuts_ui as SU
+        self.keys_ed = SU.ShortcutsEditor(self.cfg)
+        # el buscador y el módulo son los de Ajustes: los del editor no se ven
+        for w in (self.keys_ed.search, self.keys_ed.module):
+            w.hide()
+        self.keys = self.keys_ed.table
         self.keys.setObjectName("ajKeys")
-        self.keys.setHorizontalHeaderLabels(["MÓDULO", "ACCIÓN", "TECLAS"])
-        self.keys.verticalHeader().hide()
-        self.keys.setShowGrid(False)
-        self.keys.setEditTriggers(QTableWidget.NoEditTriggers)
-        self.keys.setSelectionMode(QTableWidget.NoSelection)
-        self.keys.setFocusPolicy(Qt.NoFocus)
-        hh = self.keys.horizontalHeader()
-        hh.setSectionResizeMode(0, QHeaderView.ResizeToContents)
-        hh.setSectionResizeMode(1, QHeaderView.Stretch)
-        hh.setSectionResizeMode(2, QHeaderView.ResizeToContents)
         self.keys.setMinimumHeight(420)
+        for name in ("new", "duplicate", "delete", "export", "import", "reset"):
+            b = getattr(self.keys_ed, "btn_" + name, None)
+            if b is not None:
+                b.setObjectName("ajBtn")
+        self.keys_ed.changed.connect(lambda: self._fill_keys(self.search.text()))
         box = QWidget()
         bv = QVBoxLayout(box)
         bv.setContentsMargins(0, 8, 0, 0)
-        bv.addWidget(self.keys)
+        bv.addWidget(self.keys_ed)
         p.add_widget(box)
         self._keys_filled = False
 
@@ -1558,19 +1558,21 @@ class SettingsScreen(QWidget):
             self._fill_keys(self.search.text())
 
     def _fill_keys(self, query: str = "") -> int:
+        ed = self.keys_ed
+        env = self.w_kenv.currentData() or None
+        for w in (ed.search, ed.module):
+            w.blockSignals(True)
+        ed.search.setText(query)
+        i = ed.module.findData(env)
+        ed.module.setCurrentIndex(i if i >= 0 else 0)
+        for w in (ed.search, ed.module):
+            w.blockSignals(False)
         try:
-            rows = AS.key_rows(query, self.w_kenv.currentData() or "")
+            ed.refresh()
         except Exception:
-            rows = []
-        self.keys.setRowCount(len(rows))
-        for i, r in enumerate(rows):
-            for j, t in enumerate((r["module"], r["name"], r["keys"])):
-                it = QTableWidgetItem(t)
-                if j != 1:
-                    it.setForeground(QColor(T.ICON if j == 0 else WHITE))
-                self.keys.setItem(i, j, it)
+            self.keys.setRowCount(0)
         self._keys_filled = True
-        return len(rows)
+        return self.keys.rowCount()
 
     def _filter_keys(self, query: str) -> int:
         return self._fill_keys(query) if (query or self._keys_filled) else 0
