@@ -1,4 +1,4 @@
-# PhootFlow 3D: FORMS, MAYA y RENDER
+# PhootFlow 3D: FORMS, SCULPT y RENDER
 
 Auditoría y arquitectura recomendada. 22/12/2026. **Solo documento**: no se ha cambiado código, dependencias, catálogo,
 licencias ni base de datos, y no se ha instalado nada. Las pruebas de concepto (§9) están diseñadas, no hechas.
@@ -10,20 +10,21 @@ Cómo leer las afirmaciones:
 - **[I]** inferido: conclusión nuestra a partir de lo anterior.
 - **⚖** necesita revisión jurídica. Nada de lo que sigue es asesoramiento legal ni una garantía.
 
-«MAYA» es un nombre de trabajo: tiene riesgo de marca alto (§10.3 y decisión 3D-1).
+**SCULPT** se llamaba MAYA en el encargo original; David lo cambió el 22/12/2026. Queda comprobar en registros de marcas
+«SCULPT» y «PhootFlow 3D Design» antes de publicar (§10.3).
 
 ---
 
 ## 1. Resumen ejecutivo
 
 **Se puede hacer, pero no son tres programas nuevos del mismo tamaño.** RENDER es una ampliación de algo que ya existe,
-FORMS es viable si no escribimos el motor de sólidos, y MAYA completo (escultura, esqueletos y animación al nivel de
-Blender o Autodesk Maya) no es realista. Sí lo es un MAYA acotado que convierte dibujos de VECTOR en 3D.
+FORMS es viable si no escribimos el motor de sólidos, y un SCULPT completo (escultura, esqueletos y animación al nivel de
+Blender o Autodesk Maya) no es realista. Sí lo es un SCULPT acotado que convierte dibujos de VECTOR en 3D.
 
 | | Qué usar | Qué hacemos nosotros | Dificultad | Confianza |
 |---|---|---|---|---|
 | **FORMS** | Open CASCADE (OCCT) en un proceso aparte | Árbol de operaciones, bocetos, interfaz, enlace con VECTOR | Alta | Media-alta |
-| **MAYA** | Manifold, xatlas, un retopologizador permisivo; IA externa solo opcional | Documento de malla, volumen a partir de capas, relación 2D↔3D | Muy alta si es completo; media si es acotado | Media |
+| **SCULPT** | Manifold, xatlas, un retopologizador permisivo; IA externa solo opcional | Documento de malla, volumen a partir de capas, relación 2D↔3D | Muy alta si es completo; media si es acotado | Media |
 | **RENDER** | `render3d/` (propio) para la vista; Blender/Cycles **instalado por el usuario** para alta calidad | PBR, HDRI, escenas, materiales, cola | Media | Alta en la vista, media en alta calidad |
 
 Lo más importante:
@@ -38,7 +39,11 @@ Lo más importante:
    NVIDIA de uso no comercial; Blender y SolveSpace son GPL y no pueden ir dentro del programa (§5).
 5. **El riesgo técnico número uno es Windows, no el 3D.** Smart App Control ya bloqueó una DLL sin firmar en este PC
    [C]. OCCT son 47,5 MB de binarios sin firma comprobada. Es lo primero que hay que probar.
-6. **Orden recomendado:** cerrar los módulos actuales → terminar `render3d/` → RENDER → FORMS → MAYA acotado → IA.
+6. **FORMS y SCULPT pueden compartir objeto** sin convertirlo todo: pasar de sólido a malla es fiable; al revés, solo en
+   casos concretos (§6.9).
+7. **VECTOR puede ser el boceto de FORMS** con un motor 2D común de medidas exactas (§6.10).
+8. **FORMS puede trabajarse como SketchUp** con cuatro vistas, guardando cada gesto como operación (§6.11 y §6.12).
+9. **Orden recomendado:** cerrar los módulos actuales → terminar `render3d/` → RENDER → FORMS → SCULPT acotado → IA.
 
 ---
 
@@ -195,7 +200,7 @@ dentro usa OCCT). Integrar FreeCAD para tener un motor sería meter un programa 
 
 **Gaussian Splatting.** El [código original](https://github.com/graphdeco-inria/gaussian-splatting) no es comercial;
 [gsplat](https://github.com/nerfstudio-project/gsplat) es Apache-2.0 pero pide CUDA; [SuperSplat](https://github.com/playcanvas/supersplat)
-es MIT. Sirve para ver capturas de la realidad. **No produce una malla editable**, así que no resuelve VECTOR → MAYA.
+es MIT. Sirve para ver capturas de la realidad. **No produce una malla editable**, así que no resuelve VECTOR → SCULPT.
 
 **AMD en Windows.** La RX 6800 figura **sin soporte** en la tabla de compatibilidad de
 [ROCm para Windows](https://rocm.docs.amd.com/projects/install-on-windows/en/latest/reference/system-requirements.html)
@@ -254,7 +259,7 @@ bajo CC0 [C].
 | Sólidos con mallas (Manifold) | Aproximada | Bajo | Apache | 1,2 MB | Solo respaldo: sin STEP ni redondeos exactos |
 | Motor propio | — | Años | — | — | Descartada |
 
-### 4.2 MAYA
+### 4.2 SCULPT
 
 | Opción | Ventaja | Inconveniente | Resultado |
 |---|---|---|---|
@@ -338,7 +343,7 @@ día hubiera servidor, GPL y AGPL se tratan de forma distinta y habría que repe
                                    │
                   actions/  +  approval.py  +  derechos (puerta)
                                    │
-   VECTOR ──enlace──► FORMS ◄──malla──► MAYA ──modelo──► RENDER ──imagen──► GRAPHICS / FLOW / PRODUCT
+   VECTOR ──enlace──► FORMS ◄──malla──► SCULPT ──modelo──► RENDER ──imagen──► GRAPHICS / FLOW / PRODUCT
       │  (.pfvector)    (.pfform)         (.pfmesh)        (.pfscene)            │
       └───────────────────────────── «Actualizar desde…» ◄──────────────────────┘
                                    │
@@ -364,14 +369,16 @@ día hubiera servidor, GPL y AGPL se tratan de forma distinta y habría que repe
 | Material System | Biblioteca + datos JSON | 6 acabados en `render3d/surface`, telas de FASHION | PBR y texturas |
 | Camera System | Biblioteca | `render3d/camera` | Focal real, profundidad de campo, recorridos |
 | Asset Pipeline | Biblioteca + trabajador | Lectores GLB/OBJ | UV, materiales, STL/3MF/STEP |
-| 3D Viewport | Interfaz | `render3d/surface`, `fashion_gl` | Manipuladores, varias vistas, HDRI |
+| 3D Viewport | Interfaz, **un visor para los tres módulos** | `render3d/surface`, `fashion_gl` | Cuatro vistas, aristas, selección de cara y arista, manipuladores, HDRI (§6.12) |
+| Boceto 2D exacto (añadido) | Biblioteca sin Qt | `snap_core`, lienzo de VECTOR | Entidades, restricciones y cotas (§6.10) |
 | Export Engine | Biblioteca | `fashion_export3d` | Unificar con `render3d` |
 | Render Engine | Vista: biblioteca. Alta calidad: **proceso** | Imagen fuera de pantalla | Adaptador Blender/LuxCore |
 | Versioning | **Servicio existente** | `history/`, `storage/registry` | Datos grandes por huella |
 | Library Integration | **Servicio existente** | Tipos `model3d` y `material` | Adaptadores |
 
 **3D CORE no es un entorno ni un servicio nuevo.** Es `render3d/` terminado y ampliado, con módulos al lado. No se crea
-otro catálogo, historial, cola ni sistema de permisos.
+otro catálogo, historial, cola ni sistema de permisos. Los espacios de trabajo (JEWELRY y los que vengan) se montan sobre
+estas piezas: **ninguno trae motor propio**.
 
 ### 6.3 Reparto de responsabilidades
 
@@ -379,7 +386,7 @@ otro catálogo, historial, cola ni sistema de permisos.
 |---|---|---|
 | **VECTOR** | Dibujo 2D, medidas y contornos | Geometría 3D |
 | **FORMS** | Sólidos exactos, árbol de operaciones, fabricación | Escultura, materiales de presentación |
-| **MAYA** | Mallas, UV, personajes, partes | Cotas exactas, STEP |
+| **SCULPT** | Mallas, escultura, UV, personajes, partes | Cotas exactas, STEP |
 | **RENDER** | Escenas, luces, cámaras, materiales aplicados, imágenes y vídeos | Editar geometría |
 | **FASHION, SIGNAGE** | Su prenda o vehículo | Tener otro motor de render |
 
@@ -440,7 +447,7 @@ class SolidEngine(Protocol):                    # FORMS → trabajador CAD
     def measure(self, refs: list[dict]) -> dict: ...
     def export(self, body: str, fmt: str, path: str) -> Report: ...
 
-class Provider3D(Protocol):                     # MAYA → IA, como VectorProvider
+class Provider3D(Protocol):                     # SCULPT → IA, como VectorProvider
     id: str; local: bool; caps: frozenset[str]  # image, multiview, text, rig, texture
     def estimate(self, req: Request3D) -> Estimate: ...
     def submit(self, req: Request3D, job: Job) -> Result3D: ...
@@ -502,46 +509,241 @@ Coherente con D-49.
 | Relaciones | Bastan las actuales: «es el modelo 3D de», «sale de», «se usa en» |
 | Procedencia | Modelo o motor, versión, parámetros, entradas y si hubo IA, con el formato de D-112 |
 
-### 6.9 FORMS ⇄ MAYA
+### 6.9 FORMS ⇄ SCULPT: el mismo objeto en los dos
 
-Ampliación pedida por David. **De sólido a malla es fácil y controlable. De malla a sólido no hay una conversión general
-buena**, y quien la prometa está enseñando casos escogidos.
+**De sólido a malla es fiable y se controla. De malla a sólido no hay conversión general buena**: solo casos que salen
+bien. Por eso lo normal no debe ser convertir, sino **mezclar**: un objeto con partes sólidas y partes de malla.
 
-| Camino | Cómo | Qué se conserva | Qué se pierde |
-|---|---|---|---|
-| FORMS → MAYA | Triangular con una desviación máxima en mm | Cuerpos, caras con su id, material, enlace y versión | Curvas exactas y parámetros |
-| FORMS cambia después | «Actualizar desde FORMS» | Lo editado en MAYA que siga apuntando a caras existentes | Lo que dependa de caras que ya no están: se avisa |
-| MAYA → FORMS como referencia | La malla se ve, se mide y se imanta | Todo | No es un sólido |
-| MAYA → FORMS por secciones | Cortar con planos y ajustar bocetos | Intención de diseño nueva y limpia | El detalle orgánico |
-| MAYA → FORMS cosido | Una cara plana por triángulo | La forma | Casi todo: pesado y poco editable. Solo mallas pequeñas |
-| Subdivisión → superficies | Parches de OpenSubdiv | Superficies suaves | Investigación; no para la v1 |
+#### Sólido → malla
 
-**Pieza mixta** (un anillo exacto con una figura esculpida): se quedan las dos fuentes y se combinan **al exportar**.
-Manifold une las mallas y FORMS sigue siendo el dueño de las medidas. Cada parte se edita en su módulo; la unión es un
-resultado que se regenera.
+OCCT triangula con dos límites: desviación lineal (distancia máxima a la curva) y angular; su guía propone de 12 a 20
+grados para la angular y dice que la lineal la debe poner el programa según el tamaño
+[[D](https://github.com/Open-Cascade-SAS/OCCT/blob/master/dox/user_guides/mesh/mesh.md)].
 
-### 6.10 VECTOR como boceto y como 2D técnico
-
-¿Puede VECTOR hacer de AutoCAD? **Puede ser el boceto de FORMS y dar planos sencillos. No debería intentar sustituir a
-AutoCAD.**
-
-| Función | Hoy en VECTOR | Propuesta |
+| Destino | Malla | Tolerancia de partida (propuesta) |
 |---|---|---|
-| Líneas, curvas, formas paramétricas, capas, imán, guías | Sí [C] | Reutilizar tal cual |
-| Medidas en mm | Regla y exportación en mm; el documento guarda px [C] | Campos en mm y escala de plano |
-| DXF | **Escribe** R12 en mm; **no lee** [C] | Leer y escribir capas, bloques y cotas con ezdxf |
-| Cotas | No encontradas en `vector*.py` [C] | Cotas asociadas al objeto, compartidas con FORMS |
-| Restricciones (paralelo, tangente, igual) | No [C] | Solver común; el dibujo libre sigue igual si no se usan |
-| Recortar, alargar, empalmar con medida exacta | Parcial: borrador hasta el cruce y Buscatrazos [C] | Herramientas de boceto |
-| DWG | No | Aplazar: SDK de pago o GPL. Pedir DXF |
+| Ver | Triángulos | 0,1 % del tamaño y 15° |
+| Render final | Triángulos, con las normales de la superficie | 0,02 % y 8° |
+| Fabricar | Triángulos, cerrada | La del taller, en mm; nunca un valor oculto |
+| **Editar en SCULPT** | **Cuadriláteros** | Densidad elegida por el usuario |
 
-Diseño: **un solo lienzo.** FORMS toma prestada la vista de VECTOR, como ya hacen TATTOO y ENGRAVING, con un modo
-«Boceto» que añade restricciones, cotas y grados de libertad. Las restricciones van en un campo propio del `.pfvector`
-(`doc["constraints"]`) que las versiones que no lo conozcan deben conservar. No se crea un segundo editor 2D.
+La malla de OCCT es mala para esculpir: triángulos largos en los planos y muchos en los redondeos. Para editar hay que
+pasar por Instant Meshes o AutoRemesher y volver a proyectar sobre el sólido. Se marcan las aristas vivas para no
+redondearlas. Cada cara de la malla guarda **de qué cara del sólido viene**.
+
+**Si después cambia un parámetro del sólido:**
+
+| Lo hecho en SCULPT | Qué pasa |
+|---|---|
+| Nada, o solo materiales por cara | Se rehace la malla y se reasignan |
+| Modificadores (suavizar, simetría, grosor) | Se rehace y se vuelven a aplicar |
+| Escultura pequeña | Se guarda como desplazamiento respecto a la superficie y se reproyecta; donde la cara ya no existe, se marca |
+| Escultura grande o topología cambiada a mano | **No se toca.** Se ofrece: seguir con la actual, copia nueva, o soltar el enlace |
+
+#### Malla → sólido
+
+| Camino | Fiabilidad | Resultado | Con qué | Licencia |
+|---|---|---|---|---|
+| **Coser caras planas** (B-Rep facetado) | Fiable si la malla está cerrada; pesado | Una cara por triángulo. Sirve para booleanas sencillas o STEP; no para redondear | `BRepBuilderAPI_Sewing` y, para unir caras coplanares, `ShapeUpgrade_UnifySameDomain`, los dos de OCCT [D] | LGPL |
+| **Reconocer planos, cilindros, esferas y conos** | Buena en piezas mecánicas limpias; mala en orgánicas | Caras exactas, casi un sólido normal | Agrupar por normales y ajustar; [pyRANSAC-3D](https://github.com/leomariga/pyRANSAC-3D) o [Open3D](https://github.com/isl-org/Open3D) (planos); construir con OCCT | Apache-2.0, MIT, LGPL |
+| **Ajustar superficies NURBS** | Aproximada, y a mano por zonas | Superficies suaves con un error medido; coserlas es lo difícil | Aproximación B-spline de OCCT; [NURBS-Python](https://github.com/orbingol/NURBS-Python) | LGPL, MIT |
+| **SubD → NURBS** | Exacta en la zona regular; **aproximada en los vértices extraordinarios** | Superficie limpia desde una malla de cuadriláteros bien hecha | OpenSubdiv para los parches; convertirlos y coserlos es nuestro | TOST-1.0 |
+| **Sección → boceto** | Fiable, con criterio humano | Sólido nuevo, limpio y paramétrico | Cortar con planos y ajustar líneas y arcos | Propio |
+
+- CGAL tiene detección de formas, pero esa parte es GPL o comercial: fuera ⚖. [Gmsh](https://gmsh.info/) es GPL o
+  AGPL según el paquete: fuera.
+- Hasta FreeCAD hace solo lo básico: «Shape from mesh» da caras planas
+  [[D](https://github.com/FreeCAD/FreeCAD-documentation/blob/main/wiki/Part_ShapeFromMesh.md)] y su módulo de
+  ingeniería inversa se describe como zona de pruebas
+  [[D](https://github.com/FreeCAD/FreeCAD-documentation/blob/main/wiki/Reverse_Engineering_Workbench.md)].
+- Rhino, referencia del sector en esto, también dice que esos vértices solo se aproximan
+  [[D](https://docs.mcneel.com/rhino/9/help/en-us/commands/tonurbs.htm)].
+
+**Para la v1:** coser (con límite, propuesto en 20.000 caras) y sección → boceto. **Después:** reconocer planos y cilindros.
+**Investigación:** NURBS y SubD.
+
+#### Sin convertir: el objeto híbrido
+
+1. Un objeto admite piezas de FORMS y de SCULPT, cada una con su dueño, en la misma escena y coordenadas.
+2. En FORMS, la malla se ve, se mide y sirve de imán; en SCULPT, el sólido es una superficie bloqueada.
+3. Unir o restar entre las dos: el sólido se triangula a la tolerancia de fabricación y **Manifold** hace la operación. El
+   resultado es malla y se rehace si cambia cualquiera de las dos.
+4. Cada pieza guarda enlace y versión. Si el origen cambió, aviso y «Actualizar»; nunca solo.
+
+Ejemplo: un anillo con talla exacta en FORMS y una figura en SCULPT. La talla se sigue cambiando y para la impresora sale
+una sola malla cerrada.
+
+#### Qué se pierde y cómo se dice
+
+| Sentido | Parámetros | Precisión | Historial | Mensaje al usuario |
+|---|---|---|---|---|
+| Sólido → malla | No van a la malla; siguen en FORMS | Error ≤ tolerancia | Enlazado | «Copia editable con un error máximo de 0,05 mm. El sólido no cambia.» |
+| Malla → facetado | No hay | La de la malla | Se corta | «Será un sólido de 8.412 caras planas. No podrás cambiar sus medidas.» |
+| Malla → formas reconocidas | Solo los reconocidos | Error medido | Operación nueva | «Reconocido el 87 %. En rojo, lo que no.» |
+| Malla → NURBS | No hay | Aproximada | Operación nueva | «Desviación máxima: 0,12 mm, aquí.» |
+
+La desviación se **mide después** de convertir y se pinta sobre la pieza. Los originales nunca se sustituyen.
+
+### 6.10 VECTOR con precisión CAD y boceto de FORMS
+
+#### Qué tiene VECTOR y qué falta
+
+| Función | Hoy [C] | Falta |
+|---|---|---|
+| Unidades | Guarda px a 96 por pulgada en doble precisión; el grosor del trazo se ve en px, mm o pt; el SVG sale con mm | Unidad del documento y campos en mm |
+| Entrada numérica | Campos genéricos con 1 decimal: 0,1 px son 0,026 mm | Escribir medida y ángulo **mientras se dibuja**, con expresiones |
+| Reglas, guías, cuadrícula | Sí, con guías a posición exacta | Guías inclinadas y de construcción |
+| Imán | Nodos, esquinas, centros, guías, mesas y cuadrícula | Punto medio, intersección, tangente, perpendicular, prolongación |
+| Círculos y arcos | Círculo y elipse son paramétricos, pero se pintan con 4 Bézier. El arco del SVG se pasa a Bézier | **Arco como objeto propio** |
+| Recortar, alargar, empalmar | Borrador hasta el cruce y esquinas de rectángulo | Las tres, exactas |
+| Buscatrazos | Reajusta curvas con tolerancia ≈ 0,06 % del tamaño | Versión exacta, en OCCT |
+| Desplazar trazado | Sí, con el mismo reajuste | Versión exacta |
+| Símbolos | Sí, enlazados | Equivalen a bloques: usarlos en el DXF |
+| Cotas y restricciones | No | Las dos |
+| Escala de plano | No: 1:1 | Escala por mesa y cajetín |
+| DXF | Escribe R12 en mm con polilíneas finas: un círculo sale como polilínea; no lee | Leer, y escribir círculos, arcos, capas y cotas |
+
+**Por qué importa el círculo.** Las cuatro Bézier se separan del círculo un 0,027 % del radio [C, calculado]: 0,003 mm en
+un anillo de 10 mm de radio, 0,014 mm en una pieza de 50 mm. Se ve perfecto. El problema es otro: FORMS no sabría que es
+un círculo, y no habría cilindro, ni cota de radio, ni agujero estándar, ni concentricidad. Y un Buscatrazos con error de
+0,06 % son 0,06 mm en una pieza de 100 mm: **no vale para fabricar**.
+
+**Regla:** a FORMS llega la entidad original (círculo, arco, línea, elipse), nunca su dibujo. Un trazado libre llega
+como B-spline exacta de su Bézier. Un dibujo importado que solo «parece» un círculo se **propone** como círculo, con su
+error, y decide el usuario.
+
+#### DXF y DWG
+
+| Vía | Licencia | Veredicto |
+|---|---|---|
+| [ezdxf](https://ezdxf.readthedocs.io/en/stable/introduction.html) | MIT | **Usar** para leer y escribir DXF |
+| ODA File Converter con ezdxf | Programa gratuito que [instala el usuario](https://ezdxf.readthedocs.io/en/stable/addons/odafc.html) [D] | **Opción para DWG**, como el DNG Converter; condiciones de uso comercial sin verificar ⚖ |
+| SDK de la ODA | Cuota anual (§3.2) | Solo con demanda real |
+| LibreDWG | GPL-3.0 | No dentro del programa |
+
+#### Solucionadores de restricciones
+
+| Solver | Licencia | Estado | Veredicto |
+|---|---|---|---|
+| **planegcs** (FreeCAD) | LGPL-2.1+ | Paquete de 0,6 MB, Windows, Python ≥ 3.12 [C] | **Primera opción** |
+| SolveSpace: `py-slvs`, `python-solvespace` | GPL-3.0 | Sin versiones nuevas desde 2023 y 2022 | Fuera |
+| `slvs` en PyPI, 3.3 | Su ficha marca MIT, pero el nombre y la versión son los de SolveSpace, que es GPL | Contradictorio | **No usar** sin aclararlo ⚖ |
+| [ezpz](https://github.com/KittyCAD/ezpz) (Zoo) | MIT | Rust, activo, joven; sin paquete Python oficial (el `ezpz` de PyPI es otra cosa) [C] | **Segunda opción**: habría que compilarlo |
+| [Kiwi](https://github.com/nucleic/kiwi) | BSD | Solo ecuaciones lineales: no resuelve tangencias ni distancias | No sirve para esto |
+| [JSketcher](https://github.com/xibyte/jsketcher) | Propia: exige ceder el copyright de los cambios [C] | — | Fuera |
+| Solver propio con NumPy | Nuestra | Newton o Levenberg–Marquardt para 8–10 restricciones | Respaldo. Resolver es lo fácil; decir **qué sobra o falta** es lo difícil |
+
+#### Dónde vive el boceto
+
+| Opción | A favor | En contra |
+|---|---|---|
+| A) Dentro de VECTOR | Un editor | FORMS dependería de su documento y su puerta |
+| B) Propio de FORMS | Independiente | Segundo editor 2D: duplicado |
+| **C) Motor 2D común, sin Qt, usado por los dos** | Un motor y un lienzo | Hay que separarlo con cuidado |
+
+**Recomendación: C.** Una pieza `sketch2d` con entidades exactas (punto, línea, círculo, arco, elipse, B-spline),
+restricciones, cotas y solver. **No sustituye a `vector_geom`:** VECTOR sigue pintando Bézier; la entidad exacta es el
+dato y la Bézier, su dibujo.
+
+- En VECTOR se activa por capa: «Capa técnica». Quien ilustra no nota nada.
+- En FORMS se dibuja sobre una cara o un plano con **el mismo lienzo prestado** (`Shell.borrow_view`), como TATTOO y
+  ENGRAVING.
+- ENGRAVING, SIGNAGE y packaging ganan medidas exactas sin hacer nada propio.
+
+```json
+{"entities": [{"id": "e1", "type": "circle", "c": [0, 0], "r": 9.5}, {"id": "e2", "type": "line", "a": "p1", "b": "p2"}],
+ "constraints": [{"id": "c1", "type": "tangent", "of": ["e1", "e2"]},
+                 {"id": "c2", "type": "radius", "of": ["e1"], "value": {"expr": "talla / (2 * pi)"}, "driving": true}],
+ "units": "mm"}
+```
+
+#### Enlace vivo VECTOR → FORMS
+
+| Cambia en VECTOR | Sólido |
+|---|---|
+| Medida, posición o forma; mismos ids | Se rehace entero |
+| Se parte una línea en dos | Las hijas guardan de quién vienen; se sigue si no hay duda |
+| Se borra una línea de la que cuelga un redondeo | Esa operación queda en rojo; las que no dependen de ella siguen |
+| El contorno queda abierto o se cruza | No se rehace: se conserva el último sólido bueno y se señala el punto |
+| Se borra el dibujo entero | El sólido sigue con la **copia del boceto** guardada en `.pfform` |
+
+El aviso es «El dibujo cambió» con **vista previa del antes y el después**. Se actualiza al pulsar, en un paso que se
+deshace. Reparar es elegir el sustituto en pantalla. El automático, solo como opción y si nada se rompe.
+
+### 6.11 FORMS como SketchUp, con núcleo de CAD
+
+Directriz de David: trabajar como en SketchUp, con la potencia de FreeCAD y las vistas de Rhino. **Es viable.** La clave es
+que el gesto directo **escriba una operación** en el árbol: quien no quiera verlo no lo verá, pero está.
+
+| Gesto | Operación que se guarda | Cuidado |
+|---|---|---|
+| Dibujar sobre una cara | Boceto apoyado en esa cara | El plano se guarda con la cara y con una copia de respaldo |
+| Empujar o tirar una cara recién extruida | **Cambia la distancia** de esa extrusión | No añade otra operación |
+| Empujar o tirar otra cara plana | Extrusión que suma o resta | OCCT trae `BRepFeat_MakePrism` para esto [D] |
+| Empujar una cara curva | Desplazamiento de cara | Puede fallar en redondeos: se avisa antes de soltar |
+| Mover, girar, copiar | Transformación o repetición | Copias enlazadas, como los símbolos |
+| Sígueme | Barrido por un camino | Falla con curvas muy cerradas |
+| Redondear una arista | Redondeo | El fallo típico al cambiar medidas |
+| Escribir un número a mitad del gesto | Valor exacto de la operación | Igual que en VECTOR |
+
+**Inferencias** (ejes, punto medio, paralela, sobre la cara): `snap_core` ya decide el imán 2D [C]; hace falta la versión
+3D, con candidatos en el espacio y prioridad en pantalla. Es trabajo de interfaz fino: es lo que hace que SketchUp se
+sienta bien, y donde más se nota si queda a medias.
+
+**Diferencia que hay que explicar:** en SketchUp la geometría suelta se pega y las caras sueltas valen. FORMS trabaja con
+**cuerpos cerrados**; una cara suelta es un boceto. Es lo que permite medir, pesar y fabricar.
+
+**Referencias a caras (naming topológico).** Con gestos directos el problema crece, porque el usuario señala caras sin
+pensar en su origen:
+
+1. OCCT informa en cada operación de qué formas se modifican, se generan y desaparecen
+   [[D](https://github.com/Open-Cascade-SAS/OCCT/blob/master/dox/user_guides/modeling_algos/modeling_algos.md)]. Con eso
+   damos ids estables a las caras.
+2. Se apoya en esos ids, en el papel (tapa, lateral, redondeo) y en la geometría, por ese orden.
+3. Si hay duda, se para y se pregunta. El árbol sigue bien hasta ahí.
+4. OCCT tiene además su propio sistema de nombres (OCAF/TNaming) [D]. A comparar en la POC, no a dar por bueno.
+
+**Fluidez.** Mientras se arrastra se dibuja una **vista previa barata** en el programa; OCCT calcula al soltar, en su
+proceso. Si tarda, se ve la previa con un indicador. Empujar varias veces la misma cara se funde en una operación.
+
+**Patente.** La de empujar/tirar de SketchUp ([US 6.628.279](https://patents.google.com/patent/US6628279B1/en)) figura en
+Google Patents como caducada por fin de vida [D]. No se han buscado otras patentes ni diseños registrados ⚖. Los iconos deben
+ser propios, no copias.
+
+### 6.12 Visor común con una o cuatro vistas
+
+Uno solo para FORMS, SCULPT y RENDER: planta, alzado, perfil y 3D a la vez, una sola vista o solo 3D.
+
+| Opción | A favor | En contra | |
+|---|---|---|---|
+| **Un widget OpenGL partido en cuatro zonas** | Un contexto; la geometría se sube una vez | Hay que repartir el ratón y repintar solo la zona que cambia | **Recomendada** |
+| Cuatro `QOpenGLWidget` | Cada vista es independiente | Qt comparte texturas y buffers entre los de la misma ventana [[D](https://doc.qt.io/qt-6/qopenglwidget.html#context-sharing)], pero los VAO se crean por contexto; más composición | Alternativa |
+
+**¿Sirve la base de FASHION?** Sí, la parte ya sacada a `render3d/`. No su pintor de telas. Falta [C]:
+
+| Pieza | Hoy | Hace falta |
+|---|---|---|
+| Cámara | Orbital en perspectiva; la ortográfica solo se usa para sombras | Vistas ortográficas de verdad y ajuste de encuadre común |
+| Escala | Plano cercano mínimo de 5 mm | Adaptarlo: en joyería se trabaja a menos de 5 mm |
+| Aristas | No dibuja líneas | Aristas del sólido, líneas ocultas, alambre y rayos X |
+| Selección | Rayo contra todos los triángulos, devuelve la pieza | Cara, arista y punto; estructura de aceleración o identificadores pintados en GPU |
+| Luz | Sombras y reflejos siempre | Modo técnico plano, sin sombras |
+| Manipuladores y planos de trabajo | No | Sí |
+
+- **Selección sincronizada:** un único estado de selección, cámara de cada vista aparte. Lo elegido en planta se ilumina en
+  las cuatro. El visor solo pinta ese estado.
+- **Rendimiento:** solo la vista 3D lleva sombras y reflejos; las otras tres, líneas y color plano. Al girar la 3D no se
+  repintan las demás. Se espera menos del doble del coste de una vista [I]; se mide en la POC.
+- **Ventanas sueltas:** `shell_detach` cambia la vista de ventana y Qt destruye entonces el contexto, salvo con
+  `AA_ShareOpenGLContexts`, que el programa hoy no activa [C]. O se activa antes de crear la aplicación, y se vuelve a
+  probar FASHION, o se vuelve a subir todo.
+- **Modos:** FORMS abre en técnico, SCULPT en sombreado mate y RENDER en realista. Mismo visor, distinto ajuste.
+- **Planta y perfil:** en España lo habitual es el sistema europeo (planta debajo del alzado); Rhino pone la planta arriba.
+  Lo resuelve la maqueta de diseño; el motor admite los dos.
 
 ---
 
-## 7. VECTOR → MAYA → RENDER → GRAPHICS
+## 7. VECTOR → SCULPT → RENDER → GRAPHICS
 
 ### 7.1 Los tres niveles
 
@@ -564,7 +766,7 @@ nivel 3 se mandan como entrada del proveedor. Dibujos incoherentes dan un modelo
 |---|---|---|
 | 1 | Personaje en VECTOR | `.pfvector` con ids de capa y nodo |
 | 2 | Marcar vistas y partes | Papel de cada mesa y capa: cabeza, brazo, pelo |
-| 3 | «Llevar a MAYA» | Enlace: `file_ref`, versión SHA-256, mesa y nodos |
+| 3 | «Llevar a SCULPT» | Enlace: `file_ref`, versión SHA-256, mesa y nodos |
 | 4 | Crear volumen | Receta por parte: nivel, grosor, inflado, simetría |
 | 5 | Editar la malla | Modificaciones encima, sin tocar la receta |
 | 6 | UV y materiales | Colores de VECTOR como material inicial |
@@ -581,7 +783,7 @@ nivel 3 se mandan como entrada del proveedor. Dibujos incoherentes dan un modelo
             "state": "ok"}]}
 ```
 
-| Cambio en VECTOR | Qué hace MAYA |
+| Cambio en VECTOR | Qué hace SCULPT |
 |---|---|
 | Color | Cambia el material si nadie lo tocó |
 | Contorno de una capa | Rehace esa parte y vuelve a aplicar las modificaciones compatibles |
@@ -605,10 +807,10 @@ trabajos en `ai_core/jobs` y permisos en `approval.py` (D-163).
 | FORMS | Cambiar una cota, proponer medidas | LLM | Se deshace; lo inventado se marca |
 | FORMS | Detectar paredes finas, huecos, malla abierta | **Reglas locales, sin IA** | Libre |
 | FORMS | Preparar fabricación | Reglas; la IA explica | Aprobar siempre |
-| MAYA | Imagen o vistas a 3D | Proveedor externo | Aviso de envío y coste (**requiere ampliar D-175**) |
-| MAYA | Proponer partes y grosores del nivel 2 | LLM con visión | Se deshace |
-| MAYA | Retopología y UV | Algoritmo local | Copia nueva |
-| MAYA | Esqueleto automático | Proveedor o NVIDIA | Aviso y coste |
+| SCULPT | Imagen o vistas a 3D | Proveedor externo | Aviso de envío y coste (**requiere ampliar D-175**) |
+| SCULPT | Proponer partes y grosores del nivel 2 | LLM con visión | Se deshace |
+| SCULPT | Retopología y UV | Algoritmo local | Copia nueva |
+| SCULPT | Esqueleto automático | Proveedor o NVIDIA | Aviso y coste |
 | RENDER | Proponer luz, cámara y materiales | LLM sobre catálogo cerrado | Se deshace |
 | RENDER | Render, lote, variaciones | Local | Aprobar si es largo o cuesta |
 
@@ -641,9 +843,14 @@ SVG de VECTOR (contorno, dos agujeros, un arco, un texto) → perfil → extrusi
 | Rendimiento | Pieza de 30 operaciones: rehacer en < 1 s; arrancar el trabajador en < 3 s |
 | Robustez | Matar el proceso a mitad: PhootFlow sigue y el documento no se daña |
 
-Se compara también planegcs con un solver propio pequeño en 15 bocetos.
+| Gestos | Dibujar en una cara, empujar, tirar y escribir la medida: cada gesto queda como operación editable |
+| Fluidez | Vista previa a ≥ 60 fps al arrastrar; resultado de OCCT en < 0,5 s en piezas de 30 operaciones |
+| Cuatro vistas | Planta, alzado, perfil y 3D con 500.000 triángulos a ≥ 60 fps; misma selección en las cuatro; soltar la ventana no pierde nada |
 
-### 9.2 MAYA
+Se comparan también planegcs con un solver propio pequeño en 15 bocetos, y los ids propios de cara con OCAF. **Si más de
+un 5 % de los cambios de cota eligen mal una cara, se replantea el modelado directo.**
+
+### 9.2 SCULPT
 
 El mismo personaje original, hecho para la prueba, por las tres vías: extrusión, volumen por capas e IA (TripoSR en CPU
 y, si David lo aprueba, un proveedor externo).
@@ -671,6 +878,34 @@ Ese modelo con suelo curvo, tres luces o HDRI, dos materiales y cámara de 85 mm
 | Exportar | PNG con transparencia, vídeo de 6 s y GLB válido en el [validador oficial](https://github.com/KhronosGroup/glTF-Validator) |
 | Cancelar | Se detiene en < 2 s y no deja procesos |
 
+### 9.4 Ida y vuelta: sólido → malla → sólido
+
+Un soporte con cilindros y redondeos, un anillo y una figura orgánica. Cada uno se pasa a malla a 0,1, 0,05 y 0,01 mm y se
+devuelve por tres vías: caras cosidas, planos y cilindros reconocidos, y sección → boceto.
+
+| Criterio | Umbral propuesto |
+|---|---|
+| Ida | Error medido ≤ la tolerancia pedida; malla cerrada |
+| Vuelta, soporte | ≥ 90 % de planos y cilindros reconocidos; radios a ±0,02 mm; sólido válido |
+| Vuelta, anillo | Talla a ±0,02 mm por sección → boceto |
+| Vuelta, orgánica | Se espera que **falle** como sólido editable: comprobar que se dice con claridad |
+| Peso | Tiempo y memoria al coser 1.000, 20.000 y 100.000 caras |
+| Cambio de parámetro | Con escultura pequeña, media y grande: qué se conserva y si el aviso es correcto |
+| Híbrido | Unir anillo y figura con Manifold: malla cerrada y rehecha al cambiar la talla |
+
+### 9.5 Plano de VECTOR → boceto → sólido que se actualiza
+
+Una placa con cotas, dos agujeros concéntricos con sus arcos y una ranura tangente; se extruye y se redondea.
+
+| Criterio | Umbral propuesto |
+|---|---|
+| Exactitud | Círculos que llegan como círculos; cotas a ±0,001 mm |
+| Solver | 200 restricciones en < 50 ms; señala la que sobra o la que falta |
+| Actualizar | 15 cambios de cota, 5 líneas partidas y 5 borradas: 0 errores en silencio |
+| Rotura | El último sólido bueno sigue ahí, con el fallo señalado y reparable |
+| DXF | Ida y vuelta conserva círculos, capas y medidas |
+| VECTOR | Los dibujos de siempre, idénticos al píxel |
+
 ---
 
 ## 10. Riesgos y limitaciones
@@ -680,9 +915,15 @@ Ese modelo con suelo curvo, tres luces o HDRI, dos materiales y cámara de 85 mm
 | Riesgo | Prob. | Impacto | Qué hacer |
 |---|---|---|---|
 | Smart App Control bloquea los motores | Alta | Alto | Puerta 9.0; firma de código (3D-10) |
-| Alcance de MAYA sin límite | Alta | Muy alto | v1 cerrada a niveles 1–2 e ida y vuelta con Blender |
+| Alcance de SCULPT sin límite | Alta | Muy alto | v1 cerrada a niveles 1–2 e ida y vuelta con Blender |
 | Retrasa los módulos actuales | Alta | Alto | Empezar después de cerrarlos (3D-2) |
-| Redondeos y naming topológico | Alta | Medio | Selección semántica y fallo visible |
+| Redondeos y naming topológico, agravados por el modelado directo | Alta | Alto | Ids desde OCCT, papel de la cara y fallo visible (§6.11) |
+| Esperar que cualquier malla se vuelva sólido | Alta | Medio | Híbrido por defecto y error medido a la vista (§6.9) |
+| El nombre SCULPT hace esperar escultura | Alta | Medio | Pinceles básicos en la v1 (3D-11) |
+| Inferencias a medias: no se siente como SketchUp | Media | Alto | Probarlas pronto, con David, en la POC |
+| Cuatro vistas y ventanas sueltas | Media | Medio | Un solo contexto y prueba con `shell_detach` |
+| VECTOR se complica para quien ilustra | Media | Alto | Precisión solo en capas técnicas |
+| Restricciones contradictorias | Alta | Bajo | Decir cuál sobra; nunca borrarla sola |
 | `render3d/` sin guardar en git | Alta | Alto | Que su sesión lo guarde antes de construir encima |
 | IA con resultados pobres | Media | Medio | Que nada dependa de ella |
 | Proveedor que cambia precio o condiciones | Media | Medio | Contrato `Provider3D`, resultados siempre locales |
@@ -699,14 +940,16 @@ Ese modelo con suelo curvo, tres luces o HDRI, dos materiales y cámara de 85 mm
   automático.
 - Precios de Tripo y Meshy con fuente oficial.
 
-### 10.3 Marca «MAYA» ⚖
+### 10.3 Marcas ⚖
 
-Autodesk usa Maya para un programa de 3D, animación y render: **la misma clase de producto**. Encontramos una solicitud
-en EE. UU. (n.º 99612326, enero de 2026) y referencias a un registro anterior; no pudimos comprobar los detalles ni el
-registro europeo. **Riesgo alto: no conviene publicarlo con ese nombre**, ni siquiera como «PhootFlow MAYA».
+Tarea antes de publicar, **sin comprobar todavía**: «SCULPT» y «PhootFlow 3D Design» en EUIPO, OEPM y USPTO, clases 9 y 42.
+Una búsqueda rápida, que no sustituye a esa comprobación, dio dos pistas a mirar: un registro
+[SCULPTO](https://trademark.justia.com/792/80/sculpto-79280397.html) de impresión y software 3D, y una solicitud
+británica «Sculpt 3D» para formación y diseño. Un antiguo SCULPT de EE. UU. en software figura cancelado. «Sculpt» es
+además una palabra común del sector: menos riesgo que el nombre original, pero también menos protección.
 
-Nombres a estudiar, **sin comprobar en marcas**: MESH, SCULPT, FIGURE, CLAY, VOLUME. FORMS y RENDER son descriptivos: menos
-riesgo, pero también más difíciles de proteger; «Forms» además coincide con productos de formularios muy conocidos.
+El nombre original chocaba con Autodesk Maya, programa del mismo tipo. «SketchUp» y «Rhino» solo deben aparecer como
+referencia interna, nunca en la publicidad ni en la interfaz.
 
 ---
 
@@ -719,19 +962,21 @@ Sin fechas. Cada fase acaba en algo comprobable.
 | **0. Auditoría** | PhootFlow, investigación, licencias y propuesta (este documento) | — | — |
 | **1. Decisiones** | Motores, nombre, alcance; revisión jurídica ⚖ | 0 | Sí, con los módulos actuales |
 | **2. Base** | Guardar y terminar `render3d/`; un solo GLB; UV, materiales y PBR | Cerrar los módulos actuales | — |
-| **3. 3D CORE** | Escena, materiales, procesos en la cola, tipos de LIBRARY | 2 | — |
+| **3. 3D CORE** | Escena, materiales, **visor común de una o cuatro vistas**, procesos en la cola, tipos de LIBRARY | 2 | `sketch2d` puede ir a la vez |
 | **4a. POC RENDER** | §9.3 | 2 | Con 4b y 4c |
-| **4b. POC FORMS** | §9.0 y §9.1 | 1; no necesita 3 | Con 4a y 4c |
-| **4c. POC MAYA** | §9.2, niveles 1 y 2 | 2 | Con 4a y 4b |
+| **4b. POC FORMS** | §9.0, §9.1 con gestos y cuatro vistas, y §9.5 | 1; las cuatro vistas, 2 | Con 4a y 4c |
+| **4c. POC SCULPT** | §9.2, niveles 1 y 2 | 2 | Con 4a y 4b |
+| **4d. POC ida y vuelta** | §9.4 | 4b | Con 4c |
 | **5. Elegir** | Seguir, cambiar o parar cada módulo con los resultados | 4 | — |
 | **6. RENDER v1** | Escenas, HDRI, tomas, lotes, giro, alta calidad | 3, 4a | Con 7 |
-| **7. FORMS v1** | Boceto, extrusión, revolución, booleanas, redondeo, STEP/3MF | 3, 4b | Con 6 |
-| **8. VECTOR** | Restricciones, cotas, leer DXF, enlace | 7 | Con 9 |
-| **9. MAYA v1** | Niveles 1 y 2, UV, retopología, ida y vuelta con Blender | 3, 4c | Con 8 |
+| **7. FORMS v1** | Modelado directo con árbol, `sketch2d`, extrusión, revolución, booleanas, redondeo, STEP/3MF | 3, 4b | Con 6 |
+| **8. VECTOR** | Capa técnica con `sketch2d`, cotas, leer DXF, enlace vivo | 7 | Con 9 |
+| **9. SCULPT v1** | Niveles 1 y 2, pinceles básicos, UV, retopología, Blender | 3, 4c | Con 8 |
+| **9 bis. FORMS ⇄ SCULPT** | Enlace, híbrido, coser y sección → boceto | 7, 9, 4d | — |
 | **10. LIBRARY** | Adaptadores, dónde se usa, avisos de cambio; se va añadiendo desde 6 | 6, 7, 9 | — |
 | **11. JEWELRY** | Primer espacio del paquete (anexo A) | 6, 7 | Con 9 |
 | **12. IA** | Acciones `ai=True`, después proveedor 3D | AI SYSTEM, 9, 3D-8 | — |
-| **13. Desarrollo progresivo** | Barrido, transición entre perfiles, ensamblajes, esqueletos, animación, USD | Uso real | — |
+| **13. Desarrollo progresivo** | Barrido, transición entre perfiles, ensamblajes, reconocer formas en mallas, esqueletos, animación, USD | Uso real | — |
 
 El camino corto a algo útil es **2 → 3 → 6**: mejora a la vez FASHION, SIGNAGE y PRODUCT sin depender de OCCT ni de IA.
 
@@ -745,14 +990,18 @@ El camino corto a algo útil es **2 → 3 → 6**: mejora a la vez FASHION, SIGN
 | R2 | OCCT en proceso aparte y descargable | Fallos nativos y un .exe de un archivo [C] | Aísla y facilita la LGPL | Más piezas | Arranque lento | Dentro del programa | Alta |
 | R3 | Árbol paramétrico propio en JSON | `history/` ya guarda JSON con deltas [C] | Integrado y versionable | Hay que resolver referencias | Naming | Documento de FreeCAD | Media-alta |
 | R4 | planegcs como solver, tras compararlo | Es el de FreeCAD; wheel solo desde 3.12 [C] | Años de uso | LGPL, versión de Python | Mantenimiento del paquete | Solver propio, py-slvs (GPL, no) | Media |
-| R5 | MAYA v1 acotado a niveles 1–2 | Tenemos capas, ids y simetría [C] | Diferencial, sin GPU | No esculpe | Expectativas | Solo IA, solo Blender | Media-alta |
+| R5 | SCULPT v1 acotado a niveles 1–2 y pinceles básicos | Tenemos capas, ids y simetría [C] | Diferencial, sin GPU | Escultura sencilla | Expectativas | Solo IA, solo Blender | Media-alta |
 | R6 | Blender solo como programa externo | GPL; línea de órdenes documentada [D] | Potencia sin desarrollarla | El usuario lo instala | Versiones ⚖ | LuxCore | Alta en no incrustarlo |
 | R7 | `render3d/` como vista única | FASHION ya usa partes [C] | Sin dependencias, un motor | PBR por hacer | Está sin guardar | Three.js en QtWebEngine | Alta |
 | R8 | Three.js solo si hay portal 3D | No hay web 3D [C] | Evita trabajo ahora | Otro sombreado que igualar | Diferencias de aspecto | Babylon, model-viewer | Alta |
 | R9 | IA 3D detrás de `Provider3D`, externa y opcional | AMD sin soporte; Tripo no entrena con clientes de pago [D] | Sin infraestructura | Coste para el usuario | Condiciones ⚖ | NVIDIA, TripoSR | Media |
 | R10 | GLB entre módulos; STEP y 3MF hacia fuera | Lector y escritor ya hechos [C] | Abierto | STEP pierde el árbol | Unidades | USD | Alta |
-| R11 | VECTOR es el boceto; sin segundo editor 2D | La vista ya se presta a TATTOO y ENGRAVING [C] | Menos código | VECTOR crece | Complicarlo a quien dibuja | Boceto nuevo en FORMS | Alta |
+| R11 | El lienzo de VECTOR es el del boceto; sin segundo editor 2D | La vista ya se presta a TATTOO y ENGRAVING [C] | Menos código | VECTOR crece | Complicarlo a quien dibuja | Boceto nuevo en FORMS | Alta |
 | R12 | Sin servidor ni FastAPI | D-01, D-49 [C] | Coste y riesgo menores | Limitado al PC | Equipos modestos | Servidor del cliente | Alta |
+| R13 | Objeto híbrido antes que convertir malla a sólido | Hasta FreeCAD y Rhino lo limitan o aproximan [D] | Cada parte sigue editable | El resultado unido es malla | Que se espere STEP de todo | Coser, NURBS | Alta |
+| R14 | Motor de boceto común `sketch2d` | VECTOR guarda Bézier y px [C] | Sin duplicar; exacto | Separarlo bien | Alargar VECTOR | Dentro de VECTOR o de FORMS | Media-alta |
+| R15 | Modelado directo que escribe operaciones | OCCT informa de caras modificadas y generadas [D] | Fácil y potente | Mucha interfaz | Naming | Solo árbol, como FreeCAD | Media |
+| R16 | Un widget con cuatro zonas como visor común | `render3d` ya separa cámara y pintor [C] | Una sola subida de datos | Repartir el ratón | Ventanas sueltas | Cuatro widgets | Media-alta |
 
 ### Respuestas directas
 
@@ -766,13 +1015,13 @@ El camino corto a algo útil es **2 → 3 → 6**: mejora a la vez FASHION, SIGN
 5. *¿Cómo se guarda?* La receta en `.pfform`; BREP y GLB como caché.
 6. *¿Precisión y formatos?* Doble precisión y mm; STEP, IGES, STL, 3MF, OBJ y GLB. Un STEP no trae historial.
 
-**MAYA**
+**SCULPT**
 
 1. *¿Motor de mallas propio?* El documento y la edición, sí; booleanas, UV y retopología, con bibliotecas.
 2. *¿Componentes de Blender?* Ninguno dentro. Blender entero, como programa del usuario.
 3. *¿Alternativas?* Manifold, xatlas, Instant Meshes, AutoRemesher, SculptGL y Dust3D.
 4. *¿Arquitectura?* Partes + receta + modificaciones; NumPy y visor común.
-5. *¿Conectar VECTOR?* Por ids de capa y nodo, con versión.
+5. *¿Conectar VECTOR?* Por ids de capa y nodo, con versión. Con FORMS, por objeto híbrido (§6.9).
 6. *¿Conservar la relación?* Enlaces y receta por parte (§7.3).
 7. *¿Varias vistas?* Mesas con papel frontal, lateral y trasera (§7.1).
 8. *¿IA?* `Provider3D` con permiso y coste.
@@ -797,42 +1046,46 @@ El camino corto a algo útil es **2 → 3 → 6**: mejora a la vez FASHION, SIGN
 ## 13. Decisiones pendientes
 
 Para preguntar a David **de una en una**. Ninguna está registrada como aprobada.
+La **3D-1 (nombre) está resuelta**: SCULPT. Se conserva la numeración de las demás.
 
 | # | Decisión | Opciones | Recomendada |
 |---|---|---|---|
-| **3D-1** | Nombre de «MAYA» | A) Otro nombre, comprobado en marcas · B) Mantener MAYA, con riesgo alto | **A** |
 | **3D-2** | Cuándo empezar | A) Al cerrar los módulos actuales · B) Solo la puerta 9.0 y la POC FORMS antes · C) Ya | **A** |
-| **3D-3** | Qué va primero | A) RENDER, luego FORMS y MAYA · B) FORMS primero (joyería antes) · C) MAYA primero | **A** |
-| **3D-4** | Forma dentro de PhootFlow | A) Tres entornos nuevos · B) FORMS y MAYA entornos, RENDER una pantalla común a todos · C) Un solo entorno 3D con tres modos | **B** para usarlo; se puede vender igual como tres |
+| **3D-3** | Qué va primero | A) RENDER, luego FORMS y SCULPT · B) FORMS primero (joyería antes) · C) SCULPT primero | **A** |
+| **3D-4** | Forma dentro de PhootFlow | A) Tres entornos nuevos · B) FORMS y SCULPT entornos, RENDER una pantalla común a todos · C) Un solo entorno 3D con tres modos | **B** para usarlo; se puede vender igual como tres |
 | **3D-5** | Motor de FORMS | A) OCCT en proceso aparte · B) Solo mallas | **A** |
 | **3D-6** | Versión de Python | A) Subir desarrollo e instalación a 3.12, como el .exe · B) Seguir admitiendo 3.11 | **A**, avisando a quien use 3.11 |
 | **3D-7** | Alta calidad | A) Blender del usuario · B) LuxCore incluido · C) Decidir tras la POC, empezando por A | **C** |
-| **3D-8** | IA de 2D a 3D | A) Ampliar D-175 a MAYA, con clave del usuario y aviso · B) No, solo niveles 1 y 2 · C) Decidir tras la v1 | **C** |
+| **3D-8** | IA de 2D a 3D | A) Ampliar D-175 a SCULPT, con clave del usuario y aviso · B) No, solo niveles 1 y 2 · C) Decidir tras la v1 | **C** |
 | **3D-9** | Si hay IA, con qué se prueba | A) Tripo de pago · B) GPU NVIDIA alquilada · C) Comprar una NVIDIA | **A** ⚖ |
 | **3D-10** | Smart App Control | A) Firmar el código antes de distribuir motores · B) Probar sin firma y decidir | **B** ahora, **A** antes de vender |
-| **3D-11** | Alcance de MAYA v1 | A) Niveles 1–2, UV y Blender · B) Añadir escultura · C) Añadir esqueleto y animación | **A** |
-| **3D-12** | VECTOR técnico | A) Boceto, cotas y leer DXF · B) También DWG, con SDK de pago · C) No tocar VECTOR | **A** |
+| **3D-11** | Alcance de SCULPT v1 | A) Volumen por capas, UV y Blender · B) Eso y pinceles básicos (inflar, suavizar, arrastrar, pellizcar) · C) Eso, esqueleto y animación | **B**: con ese nombre se espera poder esculpir |
+| **3D-12** | VECTOR técnico | A) Boceto, cotas y leer DXF · B) También DWG con el conversor de la ODA instalado por el usuario · C) DWG con SDK de pago · D) No tocar VECTOR | **A**; B después, si se aclaran sus condiciones |
 | **3D-13** | Familia comercial | A) Sexta familia «3D Design» · B) Ampliar PF-DES · C) Solo dentro de COMPLETE | **A**, cambia D-135 y D-136 |
 | **3D-14** | Gratis y de pago | A) Entornos completos gratis; los espacios, de pago · B) Limitar funciones o exportación en la gratuita | **A**, es lo ya aprobado en D-139 |
 | **3D-15** | JEWELRY | A) Añadido de 3D Design e incluido en COMPLETE · B) También añadido de PF-DES · C) Incluido en 3D Design | **A** |
-| **3D-16** | Revisión jurídica | A) Antes de distribuir: LGPL, Blender, pesos, marca · B) Después | **A** |
+| **3D-16** | Revisión jurídica | A) Antes de distribuir: LGPL, Blender, pesos, marcas · B) Después | **A** |
+| **3D-17** | De malla a sólido en la v1 | A) Híbrido, coser con límite y sección → boceto · B) Añadir reconocer planos y cilindros · C) Nada | **A** |
+| **3D-18** | Dónde vive el boceto | A) Motor común para VECTOR y FORMS · B) Dentro de VECTOR · C) Propio de FORMS | **A** |
+| **3D-19** | Geometría en FORMS | A) Cuerpos cerrados; las caras sueltas son bocetos · B) Caras y líneas sueltas, como SketchUp | **A**: permite medir, pesar y fabricar |
+| **3D-20** | Al cambiar el dibujo de VECTOR | A) Avisar, enseñar el cambio y actualizar al pulsar · B) Automático si nada se rompe | **A**, con B como opción |
 
 ---
 
-## Anexo A. PhootFlow 3D Design
+## Anexo A. PHOOTFLOW 3D DESIGN: producto y workspaces
 
 Propuesta comercial a partir de la idea de David. **Sin precios** (los decide él, D-84) y sin tocar el catálogo. El nombre
 es provisional y hay que comprobarlo en marcas.
 
 ### A.1 Qué es
 
-Una familia más, junto a Photography, Design, Fashion y Creative, con **VECTOR + FORMS + MAYA + RENDER**.
+Una familia más, junto a Photography, Design, Fashion y Creative, con **VECTOR + FORMS + SCULPT + RENDER**.
 
 | Producto | Hoy | Con 3D Design |
 |---|---|---|
 | PF-DES | Graphics, Vector, vectorizar | Igual |
 | PF-FSH | Fashion, Graphics, Vector, preflight | Igual; usa el motor de render común sin abrir RENDER |
-| **3D Design** (código propuesto PF-3DD) | — | Vector, vectorizar, Forms, Maya, Render, preflight |
+| **3D Design** (código propuesto PF-3DD) | — | Vector, vectorizar, Forms, Sculpt, Render, preflight |
 | PF-ALL | Todo | Versión nueva con los tres; David decide si pasa a los clientes actuales |
 
 VECTOR en dos productos no es un problema: los derechos se suman sin duplicarse [C]. Lo que hay que explicar bien es que
@@ -849,7 +1102,7 @@ Las decisiones ya aprobadas marcan casi todo:
 
 | | Gratis | De pago |
 |---|---|---|
-| VECTOR, FORMS, MAYA, RENDER locales | Completos | Completos |
+| VECTOR, FORMS, SCULPT, RENDER locales | Completos | Completos |
 | Exportar STEP, 3MF, GLB, imágenes y vídeo | Sí | Sí |
 | Render con el PC del usuario | Sí: no nos cuesta nada | Sí |
 | IA 3D con clave del usuario | Sí: la paga a su proveedor | Sí |
@@ -871,8 +1124,8 @@ JEWELRY u otro terminado, hay poco que vender. Refuerza hacer FORMS y RENDER pri
 
 ### A.4 JEWELRY STUDIO, primer espacio
 
-Ya está en el catálogo como planificado, sobre Graphics, Vector y Studio [C]. Pasaría a exigir **FORMS y RENDER**, con MAYA
-opcional para piezas orgánicas.
+Ya está en el catálogo como planificado, sobre Graphics, Vector y Studio [C]. Pasaría a exigir **FORMS y RENDER**, con SCULPT
+opcional para piezas orgánicas. Confirmado por David como primer espacio de este paquete.
 
 | Necesidad | Quién la da | Nuevo en el espacio |
 |---|---|---|
@@ -886,6 +1139,14 @@ opcional para piezas orgánicas.
 | Grabado interior | VECTOR → FORMS; ENGRAVING | Texto sobre superficie curva |
 | Imagen de producto | RENDER, PRODUCT | Metales, piedras con refracción, escenas |
 | Catálogo y ficha | FLOW, GRAPHICS | Plantillas |
+| Grosores mínimos | FORMS | Mínimo por metal y proceso, **que escribe el taller**; se pinta dónde no llega |
+
+**Motores compartidos.** Con PRODUCT: escenas, recorte, sombras y ficha de producto. Con ENGRAVING: grabado, piezas
+cilíndricas desarrolladas, materiales y trabajos. Con FASHION: visor y materiales. JEWELRY solo aporta tallas, piedras,
+engastes, metales y plantillas.
+
+**Límites.** No sustituye al criterio del joyero ni certifica peso, quilates o resistencia. Sin simulación de fundición ni
+gemología en la v1. Un pavé de cientos de piedras exige copias ligeras: medirlo antes de prometerlo.
 
 Dos avisos: las **piedras realistas** (refracción, dispersión) exigen render de alta calidad, la vista solo las aproximará;
 y peso, contracción y grosores son orientativos hasta que el taller los confirme.
@@ -899,12 +1160,12 @@ Solo ideas; los define David.
 
 | Espacio | Módulos | Ya hay |
 |---|---|---|
-| Impresión 3D | FORMS, MAYA | Nada específico |
+| Impresión 3D | FORMS, SCULPT | Nada específico |
 | Packaging | VECTOR, FORMS, RENDER | Troqueles y preflight en `production.py` |
 | Mobiliario e interiorismo | FORMS, RENDER | INTERIOR, planificado |
 | Letras corpóreas y rótulos | VECTOR, FORMS, RENDER | SIGNAGE |
-| Personajes y figuras | VECTOR, MAYA, RENDER | Nada específico |
-| Calzado y accesorios | FORMS, MAYA, RENDER | FOOTWEAR y ACCESSORY, planificados |
+| Personajes, mascotas y figuras | VECTOR, SCULPT, RENDER | Nada específico |
+| Calzado y accesorios | FORMS, SCULPT, RENDER | FOOTWEAR y ACCESSORY, planificados |
 
 Letras corpóreas y packaging parecen los más cercanos a lo que ya hay [I].
 
@@ -919,9 +1180,9 @@ que FreeCAD organiza su documento.
 **¿Qué integrar como motor?** OCCT en un proceso aparte; planegcs si gana la comparación; Manifold, xatlas, Instant Meshes
 o AutoRemesher, y ezdxf. Para alta calidad, Blender/Cycles instalado por el usuario o LuxCore, según la POC.
 
-**¿Qué desarrollar nosotros?** El árbol paramétrico, la relación 2D↔3D, el volumen por capas, las escenas y materiales, la
+**¿Qué desarrollar nosotros?** El modelado directo sobre un árbol paramétrico, el boceto 2D común, el visor de cuatro vistas, la relación 2D↔3D, el volumen por capas, las escenas y materiales, la
 interfaz, el control de los procesos y los espacios de trabajo. Ahí está el valor de PhootFlow.
 
 **¿Qué descartar?** Blender o `bpy` dentro del programa, FreeCAD incrustado, SolveSpace, PyMeshLab, LibreDWG, Hunyuan3D,
 TRELLIS.2, Gaussian Splatting como vía a malla, Babylon.js y Three.js a la vez, FastAPI/Redis/MinIO, FBX, un motor CAD
-propio y competir con Autodesk Maya en animación.
+propio, la conversión automática de cualquier malla a sólido y competir con Autodesk Maya en animación.
