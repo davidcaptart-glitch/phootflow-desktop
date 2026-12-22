@@ -3,8 +3,8 @@
 
 `overview(cfg_dir)` → {"mine": [Card], "theirs": [Card], "groups": [(trabajo, n)], "links": n}. Cada tarjeta:
 - **Te toca**: lo que el cliente escribió en Drive y espera tu decisión (bandeja, agrupado por enlace, persona y
-  sugerencia: «Eligió 47 fotos», «Pide cambios», «3 comentarios»), aprobaciones llegadas de Drive sin verificar
-  («¿Es una aprobación?»: nada se da por aprobado solo), revisiones con cambios pedidos y comentarios sin responder.
+  sugerencia: «Eligió 47 fotos», «Pide cambios», «3 comentarios»; en una revisión, cada «aprobado» escrito es
+  «¿Es una aprobación?»: nada se da por aprobado solo), revisiones con cambios pedidos y comentarios sin responder.
 - **Esperas a otros**: revisiones pedidas en las que falta quien aprueba («Le falta a Pablo») y propuestas enviadas
   sin elección confirmada. «Copiar recordatorio» da el texto (`reminder`); PhootFlow no envía correos.
 Los enlaces (caducidad, marca, quitar acceso) no se repiten: siguen en «Enlaces compartidos».
@@ -76,8 +76,21 @@ def overview(cfg_dir: str, now: float | None = None) -> dict:
         groups: dict[tuple, list] = {}
         for it in ib.items():
             groups.setdefault((it["origin"], it["link_id"], it["author"], it["suggestion"]), []).append(it)
+        from collab import review_flow as RF
         for (origin, link_id, author, sug), its in groups.items():
             rec = link_of(origin, link_id)
+            rq = RF.find(rv, link_id) if origin == "flow" and link_id else None
+            if rq is not None and sug in (IB.SELECT, IB.RETOUCH):
+                # en una revisión, «aprobado» o «cambia esto» escrito en Drive: lo confirmas tú (D-20)
+                for it in its:
+                    out["mine"].append(Card(
+                        id=f"inr:{it['id']}", side="mine", who=author or tr("el cliente"),
+                        title=tr("Escribió «{t}» en {i}").format(t=it["text"][:40], i=it["title"]),
+                        context=rq["title"], group=rq["title"], at=it["received"],
+                        action=tr("¿Es una aprobación?") if sug == IB.SELECT else tr("¿Pide cambios?"),
+                        target={"section": "reviews", "review": rq["id"]}, module=MODULES.get(origin, ""),
+                        path=it["path"], link_url=rec.get("url") or "", unverified=True))
+                continue
             ctx = rec.get("title") or its[0]["title"]
             n = len(its)
             title = {IB.SELECT: _plural(n, tr("Eligió una foto"), tr("Eligió {n} fotos")),
@@ -105,16 +118,6 @@ def overview(cfg_dir: str, now: float | None = None) -> dict:
             mod = MODULES.get(r["origin"], "")
             path = next((i["path"] for i in items if i["path"]), "")
             target = {"section": "reviews", "review": r["id"]}
-            unver = [(i, p) for i in items for p in i.get("unverified") or []]
-            for i, p in unver:
-                d = next((d for d in i["decisions"] if d["principal"] == p), {})
-                note = (d.get("note") or "").strip()
-                out["mine"].append(Card(
-                    id=f"rv:{r['id']}:{i['key']}:{p}", side="mine", who=p,
-                    title=(tr("Escribió «{t}» en {i}").format(t=note[:40], i=i["title"]) if note else
-                           tr("Aprobó {i} desde Drive").format(i=i["title"])),
-                    context=ctx, group=ctx, at=d.get("at") or 0, action=tr("¿Es una aprobación?"), target=target,
-                    module=mod, path=i["path"], link_url=rec.get("url") or "", unverified=True))
             changes = [i for i in items if i["status"] == RV.CHANGES]
             if changes:
                 who = ", ".join(sorted({d["principal"] for i in changes for d in i["decisions"]

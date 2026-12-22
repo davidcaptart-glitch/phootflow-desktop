@@ -45,6 +45,9 @@ QPushButton#ccNavN:checked {{ background: {T.SURFACE_3}; color: {T.TEXT_STRONG};
 QPushButton#ccNavN:hover {{ color: {T.WHITE}; }}
 QScrollArea {{ background: transparent; border: 0; }}
 QWidget#ccBody {{ background: transparent; }}
+QPushButton#ibChip {{ min-height: 24px; padding: 0 10px; border-radius: 12px; border: 1px solid {T.EDGE};
+    background: transparent; color: {T.TEXT_SOFT}; font-size: 11.5px; }}
+QPushButton#ibChip:checked {{ border-color: {T.ACCENT}; color: {T.WHITE}; background: {T.SURFACE_3}; }}
 """
 
 
@@ -122,6 +125,9 @@ class CollabScreen(QWidget):
         import collab_inbox_ui as CIU
         self.inbox = CIU.InboxPage(cfg_dir, self, drive_factory)
         self.add_section("inbox", tr("Bandeja"), self.inbox)
+        import collab_reviews_ui as CRU
+        self.reviews = CRU.ReviewsPage(cfg_dir, self)
+        self.add_section("reviews", tr("Revisiones"), self.reviews)
         root.addWidget(self.pages, 1)
         self.refresh()
 

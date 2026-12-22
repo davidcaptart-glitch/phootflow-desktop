@@ -39,7 +39,11 @@ def seed(cfg, tmp):
         r1 = rv.create("Álbum · revisión", [{"key": "p12", "path": photos[0], "title": "pág. 12"}],
                        approvers=["Pablo"], origin="flow")
         rv.submit(r1["id"])
-        rv.decide(r1["id"], "p12", "Pablo", "approved", note="Aprobado", transport="drive")
+        links.record("flow", "rev1", "review", "Álbum · revisión", "F2", "https://drive.google.com/y", "commenter",
+                     "medium")
+        with rv.st.tx() as db:
+            db.execute("update review_request set link_id = 'rev1' where id = ?", (r1["id"],))
+        ib.propose("flow", "p12f", "c12", "Aprobado", link_id="rev1", path=photos[0], author="Pablo")
         r2 = rv.create("Cartel Jornada 5", [{"key": "c", "path": photos[1], "title": "Cartel"}],
                        approvers=["Comunicación", "Dirección"], origin="graphics")
         rv.submit(r2["id"])
@@ -81,7 +85,7 @@ class OverviewTest(unittest.TestCase):
         self.assertFalse(any("Cartel" in c.title for c in o["theirs"]))  # con cambios pedidos, te toca a ti
         self.assertEqual(wait.action, "Copiar recordatorio")
         self.assertEqual(dict(o["groups"])["Galería Laura y Pablo"], 2)
-        self.assertEqual(o["links"], 1)
+        self.assertEqual(o["links"], 2)
 
     def test_reminder_is_plain_text_with_the_link(self):
         rec = seed(self.cfg, self.tmp)
