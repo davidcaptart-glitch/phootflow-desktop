@@ -85,7 +85,7 @@ class EventsStrip(unittest.TestCase):
         cards = host.strip.scroll.widget().findChildren(HU.Card)
         labels = [c.it["label"] for c in cards]
         self.assertEqual(labels[-1], "Marcar como favorita «c.jpg»")   # qué foto cambió
-        self.assertEqual(labels[-2], AB.R.get("events.photo.reject").name)
+        self.assertEqual(labels[-2], "Descartar «b.jpg»")               # también las acciones del registro
         self.assertTrue(host.strip.goto(cards[-2].it["id"]))         # «Volver aquí», sin Ctrl+Z
         self.assertFalse(m.photos[2].fav)
         self.assertFalse(m.photos[1].keep)

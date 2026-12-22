@@ -58,8 +58,8 @@ class Events(_Base):
         m.photos[1].keep, m.photos[1].reason = False, "Descartada a mano"   # tecla X de la ventana
         m.save_review()
         self.assertEqual(self.labels(), ["Abrir", "Descartar «b.jpg»"])
-        self.assertTrue(AB.run("events.photo.fav"))                   # con el nombre de la acción
-        self.assertEqual(self.labels()[-1], AB.R.get("events.photo.fav").name)
+        self.assertTrue(AB.run("events.photo.fav"))                   # una acción del registro: dice qué foto
+        self.assertTrue(self.labels()[-1].startswith("Marcar como favorita «"), self.labels()[-1])
         for p in m.photos[1:]:                                        # dos a la vez
             p.keep, p.reason = True, ""
         m.photos[1].keep = True

@@ -181,14 +181,26 @@ class Tracker:
                 moved = self.store.seek(fid, state)
                 if moved or hint:
                     return None
-            return self.store.record(fid, state, label=label, module=self.env, action_id=action_id, key=key,
-                                     recipe=recipe, merge=merge)
+            return self.store.record(fid, state, label=self._detail(fid, state, label, action_id), module=self.env,
+                                     action_id=action_id, key=key, recipe=recipe, merge=merge)
         out = self._run(work)
         if not hint and time.monotonic() - self._thumb_t >= THUMB_EVERY:
             self._thumb_t = time.monotonic()
             h = HS.sha(HS.canon(state))
             _later(lambda: self._thumb_for(fid, h))
         return out
+
+    def _detail(self, fid: str, state, label: str, action_id: str) -> str:
+        """Una acción del registro con el nombre de lo que cambió, si el módulo sabe decirlo (Events:
+        «Descartar «b.jpg»» en vez de «Descartar la foto», `change_label`); si no, su nombre."""
+        fn = getattr(self.hist, "change_label", None)
+        if not action_id or fn is None:
+            return label
+        try:
+            cur = self.store.active(fid)["cursor"]
+            return fn(self.store.state(cur) if cur is not None else None, state) or label
+        except Exception:  # noqa: BLE001
+            return label
 
     def _run(self, work):
         if self._pool is None:
