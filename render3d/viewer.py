@@ -7,20 +7,27 @@ geometría y la sombra. No trae menús ni rótulos: la ventana de cada módulo p
 Ratón: izquierdo = elegir (Ctrl o Mayús añade o quita) y, arrastrando en la vista 3D, girar; en planta, alzado o perfil,
 desplazar. Central o derecho = girar (en una vista plana, el central desplaza); con Mayús, siempre desplazar. Rueda = acercar hacia el cursor. El divisor se
 arrastra; doble clic en una vista la amplía y otro la devuelve a las cuatro.
+
+Herramientas (`set_tool`): `select`; `move`, `rotate` y `scale`, con el asa de `render3d.gizmo` (Ctrl suspende el imán; las
+cifras escritas durante el arrastre o justo después, con Intro, ponen la medida exacta; Esc lo deja como estaba) y
+`measure`, dos clics. Mover cambia la `matrix` en la propia escena y avisa con `transformed`: el módulo lo apunta en su
+historial. El asa, las medidas y el cubo de orientación se pintan encima (`render3d.overlay`) y no salen en `grab_image`.
 """
 from __future__ import annotations
 
 import numpy as np
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QImage
+from PySide6.QtGui import QImage, QPainter
 from PySide6.QtOpenGLWidgets import QOpenGLWidget
 
 from render3d import edges as ED
+from render3d import gizmo as GZ
 from render3d import gl as RG
+from render3d import overlay as OV
 from render3d import scene as SC
-from render3d.pbr import SceneRenderer
+from render3d.pbr import SceneRenderer, grid_step
 from render3d.pick import pick_scene
-from render3d.views import ViewLayout
+from render3d.views import VIEWS, ViewLayout
 
 EMPTY = (np.full(3, -100.0), np.full(3, 100.0))       # sin nada en la escena se encuadran 20 cm
 DRAG = 4                                              # px antes de que un clic pase a ser arrastre
@@ -33,6 +40,10 @@ class SceneViewer(QOpenGLWidget):
     layoutChanged = Signal()
     cameraChanged = Signal(int)
     glFailed = Signal(str)
+    transformed = Signal(object)                      # lo que devuelve `gizmo.Drag.result`
+    measured = Signal(object)                         # {"a", "b", "d" (vector), "mm"} o None
+    typing = Signal(str)                              # la medida que se está escribiendo
+    toolChanged = Signal(str)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -47,6 +58,15 @@ class SceneViewer(QOpenGLWidget):
         self._groups: dict = {}
         self._dirty = self._sel_dirty = self._fit = False
         self._press = None
+        self.tool = "select"                          # select | move | rotate | scale | measure
+        self.magnet, self.step, self.local = True, 0.0, False      # step 0 = el de la cuadrícula
+        self.cube = True
+        self.points: list[np.ndarray] = []            # lo que se mide
+        self._drag: GZ.Drag | None = None             # el arrastre en curso o el último, para escribir la medida
+        self._live = False
+        self._text = ""
+        self._hidden: set = set()
+        self._only: set | None = None
         self.setMinimumSize(320, 240)
         self.setFocusPolicy(Qt.StrongFocus)
         self.setMouseTracking(True)
@@ -62,6 +82,10 @@ class SceneViewer(QOpenGLWidget):
         faces = [f for f in self.faces if f[0] in ids and self._group(f[0], f[1]) is not None]
         if (nodes, faces) != (self.nodes, self.faces):
             self.select(nodes, faces)
+        if self._drag is not None and not self._live and any(SC.node(sc, i) is not n for i, n in zip(self._drag.ids, self._drag.nodes)):
+            self._drag = None                         # otro documento (deshacer, abrir): esos objetos ya no son estos
+            self._type("")
+        self._hide()
         self._dirty = self._sel_dirty = True
         if refit:
             self.fit()
@@ -76,7 +100,108 @@ class SceneViewer(QOpenGLWidget):
         self.update()
 
     def set_hidden(self, ids) -> None:
-        self.r.hidden = set(ids)
+        self._hidden = set(ids)
+        self._hide()
+
+    def isolate(self, ids=None) -> None:
+        """Enseña solo esos objetos; con nada, vuelve a enseñar todo."""
+        self._only = set(ids) if ids else None
+        self._hide()
+
+    @property
+    def isolated(self) -> bool:
+        return self._only is not None
+
+    def _hide(self) -> None:
+        self.r.hidden = self._hidden | (GZ.isolate(self.sc, self._only) if self._only and self.sc else set())
+        self.update()
+
+    # --- herramientas
+    def set_tool(self, tool: str) -> None:
+        if tool != self.tool and (tool in GZ.TOOLS or tool in ("select", "measure")):
+            self._end_drag()
+            self.tool, self.points = tool, []
+            self.toolChanged.emit(tool)
+            self.update()
+
+    def _end_drag(self) -> None:
+        if self._live:
+            self._drag.cancel()
+        self._drag, self._live, self._press = None, False, None
+        self._type("")
+
+    def _type(self, text: str) -> None:
+        if text != self._text:
+            self._text = text
+            self.typing.emit(text)
+            self.update()
+
+    def handles(self, i: int) -> list[dict]:
+        """El asa en una vista (px de esa vista)."""
+        if self.tool not in GZ.TOOLS or not self.sc or not self.nodes:
+            return []
+        at = GZ.pivot(self.sc, self.nodes)
+        if at is None:
+            return []
+        _x, _y, w, h = self.layout3d.rects(self.width(), self.height())[i]
+        return GZ.handles(self.layout3d.cams[i], w, h, at, GZ.basis(self.sc, self.nodes, self.local), self.tool)
+
+    def _grab(self, i: int, x: float, y: float) -> bool:
+        a, b, w, h = self.layout3d.rects(self.width(), self.height())[i]
+        got = GZ.hit(self.handles(i), x - a, y - b)
+        if not got:
+            return False
+        cam = self.layout3d.cams[i]
+        step = self.step or grid_step(GZ.mm_per_px(cam, h, GZ.pivot(self.sc, self.nodes)))
+        self._drag = GZ.Drag(self.sc, self.nodes, self.tool, got, cam, w, h, x - a, y - b,
+                             GZ.basis(self.sc, self.nodes, self.local), step)
+        self._live = True
+        self._type("")
+        return True
+
+    def type_amount(self, text: str) -> bool:
+        """Pone la medida exacta al arrastre en curso o al último. False si no se entiende o no hay ninguno."""
+        d = self._drag
+        if d is None or not d.typed(text):
+            return False
+        self._live, self._press = False, None
+        self._type("")
+        self.transformed.emit({**d.result(), "again": not d.live_first})
+        d.live_first = False
+        self.update()
+        return True
+
+    def keyPressEvent(self, e) -> None:
+        d, t = self._drag, e.text()
+        if d is not None and e.key() == Qt.Key_Escape and (self._live or self._text):
+            if self._live:
+                self._end_drag()
+            self._type("")
+        elif d is not None and self._text and e.key() in (Qt.Key_Return, Qt.Key_Enter):
+            self.type_amount(self._text)
+        elif d is not None and self._text and e.key() == Qt.Key_Backspace:
+            self._type(self._text[:-1])
+        elif d is not None and t and (t in "0123456789,.-" or self._text and t == "%" or d.tool == "scale" and t in "xX") \
+                and not e.modifiers() & (Qt.ControlModifier | Qt.AltModifier):
+            self._type(self._text + t)
+        elif self.tool == "measure" and e.key() == Qt.Key_Escape and self.points:
+            self.points = []
+            self.measured.emit(None)
+            self.update()
+        else:
+            super().keyPressEvent(e)
+
+    def _measure(self, x: float, y: float) -> None:
+        h = self.pick(x, y)
+        if h is None:
+            return
+        i = self.layout3d.at(x, y, self.width(), self.height())
+        a, b, w, hh = self.layout3d.rects(self.width(), self.height())[i]
+        v = GZ.nearest_vertex(self.sc, h, self.layout3d.cams[i], w, hh, x - a, y - b)
+        self.points = (self.points if len(self.points) == 1 else []) + [h["point"] if v is None else v]
+        if len(self.points) == 2:
+            d = self.points[1] - self.points[0]
+            self.measured.emit({"a": self.points[0].tolist(), "b": self.points[1].tolist(), "d": d.tolist(), "mm": float(np.linalg.norm(d))})
         self.update()
 
     def bbox(self):
@@ -130,6 +255,9 @@ class SceneViewer(QOpenGLWidget):
         return got[1]
 
     def select(self, nodes=(), faces=()) -> None:
+        if list(nodes) != self.nodes and not self._live:
+            self._drag = None
+            self._type("")
         self.nodes, self.faces = list(nodes), list(faces)
         self._sel_dirty = True
         self.selectionChanged.emit(self.nodes, self.faces)
@@ -190,6 +318,11 @@ class SceneViewer(QOpenGLWidget):
         k = self.devicePixelRatioF()
         w, h = round(self.width() * k), round(self.height() * k)
         self.r.draw(self._panes(w, h), w, h, self.defaultFramebufferObject())
+        p = QPainter(self)
+        try:
+            OV.paint(p, self)
+        finally:
+            p.end()
 
     def release_gl(self) -> None:
         """Al cerrar la ventana del módulo."""
@@ -224,15 +357,36 @@ class SceneViewer(QOpenGLWidget):
         i = None if split else lay.at(x, y, self.width(), self.height())
         if i is not None:
             self.set_active(i)
+            if e.button() == Qt.LeftButton and self._cube_click(i, x, y):
+                return
+            if e.button() == Qt.LeftButton and self._grab(i, x, y):
+                self._press = {"split": "", "pane": i, "x": x, "y": y, "at": (x, y), "button": e.button(), "mods": e.modifiers(),
+                               "moved": True, "gizmo": True}
+                return
         if split or i is not None:
             self._press = {"split": split, "pane": i, "x": x, "y": y, "at": (x, y), "button": e.button(),
                            "mods": e.modifiers(), "moved": bool(split)}
+
+    def _cube_click(self, i: int, x: float, y: float) -> bool:
+        a, b, w, h = self.layout3d.rects(self.width(), self.height())[i]
+        cam = self.layout3d.cams[i]
+        got = OV.cube_hit(cam, w, h, x - a, y - b) if self.cube and not cam.ortho else None
+        if got:                                       # se mira desde ese lado, sin salir del 3D
+            _t, cam.yaw, cam.pitch, _o = VIEWS[got]
+            self.cameraChanged.emit(i)
+            self.update()
+        return bool(got)
 
     def mouseMoveEvent(self, e) -> None:
         x, y, lay, p = e.position().x(), e.position().y(), self.layout3d, self._press
         if not p:
             s = lay.splitter(x, y, self.width(), self.height())
             self.setCursor({"x": Qt.SplitHCursor, "y": Qt.SplitVCursor, "xy": Qt.SizeAllCursor}.get(s, Qt.ArrowCursor))
+            return
+        if p.get("gizmo"):
+            a, b, _w, _h = lay.rects(self.width(), self.height())[p["pane"]]
+            self._drag.to(x - a, y - b, self.magnet and not e.modifiers() & Qt.ControlModifier)
+            self.update()
             return
         if p["split"]:
             lay.drag(p["split"], x, y, self.width(), self.height())
@@ -258,7 +412,15 @@ class SceneViewer(QOpenGLWidget):
         if not p or e.button() != p["button"]:
             return
         self._press = None
-        if not p["moved"] and p["button"] == Qt.LeftButton:
+        if p.get("gizmo"):
+            self._live = False
+            if self._drag.changed:
+                self._drag.live_first = False
+                self.transformed.emit({**self._drag.result(), "again": False})
+            self.update()
+        elif not p["moved"] and p["button"] == Qt.LeftButton and self.tool == "measure":
+            self._measure(*p["at"])
+        elif not p["moved"] and p["button"] == Qt.LeftButton:
             self._click(*p["at"], bool(p["mods"] & (Qt.ControlModifier | Qt.ShiftModifier)))
 
     def mouseDoubleClickEvent(self, e) -> None:

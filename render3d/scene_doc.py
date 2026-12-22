@@ -33,6 +33,7 @@ FORMAT, VERSION = "phootflow-scene", 1
 MIMES = {"image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/vnd.radiance": "hdr"}
 GEO = {"pos": ("<f4", 3), "nrm": ("<f4", 3), "uv": ("<f4", 2), "tri": ("<u4", 3)}
 MAX_GEO = 1 << 30                 # bytes de una malla ya descomprimida
+children = SC.children
 _SHA = re.compile(r"^[0-9a-f]{64}$")
 
 
@@ -266,16 +267,6 @@ def resolve(doc: dict, blobs: Blobs) -> tuple[dict, list[str]]:
         meshes[k] = {"name": me["name"], "prims": [p for p in prims if p is not None]}
     return {"units": "mm", "materials": doc["materials"], "textures": texs, "meshes": meshes, "nodes": doc["nodes"],
             "lights": doc["lights"], "cameras": doc["cameras"], "env": doc["env"]}, warn
-
-
-def children(doc: dict, ids) -> set[str]:
-    """Los objetos y todo lo que llevan dentro."""
-    out = set(ids)
-    while True:
-        more = {n["id"] for n in doc["nodes"] if n["parent"] in out} - out
-        if not more:
-            return out
-        out |= more
 
 
 def used_materials(doc: dict) -> set:

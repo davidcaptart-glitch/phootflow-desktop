@@ -42,7 +42,8 @@ SHADOW_UNIT, ENV_UNIT = 5, 6                   # la foto del entorno ocupa la 6 
 SELECT = "#EB0573"                # el magenta de la interfaz
 OPTS = {"env": "",                                    # vacío = el de la escena
         "bg": "", "shadows": True, "grid": True, "edges": True, "edge_color": "#14161B",
-        "grid_color": "#7C818C", "exposure": 0.0, "mode": "shaded"}
+        "grid_color": "#7C818C", "exposure": 0.0, "mode": "shaded", "xray": False}
+XRAY = 0.28                       # lo que tapa cada superficie con rayos X
 
 VERT = """
 #version 330 core
@@ -104,7 +105,7 @@ uniform vec3 uLDir[NL];          // hacia donde alumbra
 uniform vec3 uLCol[NL];
 uniform vec4 uLPar[NL];          // alcance (mm), coseno interior, coseno exterior, radio (mm)
 uniform float uTexel;
-uniform float uAmb, uExp, uSel;
+uniform float uAmb, uExp, uSel, uXray;
 uniform float uFill;
 uniform vec3 uSelC, uFlat, uInk;
 """ + SL.ENV_UNIFORMS + SL.COMMON + SL.ENV + EM.USE + """
@@ -241,7 +242,7 @@ void main() {
     }
     col = tone(col * uExp);
     if (uSel > 0.0) col = mix(col, uSelC, uSel * (0.18 + 0.5 * pow(1.0 - nv, 2.0)));
-    frag = vec4(col, alpha);
+    frag = vec4(col, alpha * uXray);
 }
 """
 
@@ -480,7 +481,10 @@ class SceneRenderer:
             self._draw_shadow(cast, slots)
         f.glBindFramebuffer(RG.GL_FRAMEBUFFER, target_fbo)
         f.glEnable(RG.GL_MULTISAMPLE)
-        f.glDisable(GL_SCISSOR_TEST)
+        for cap in (GL_SCISSOR_TEST, GL_CULL_FACE, 0x0B90):          # 0x0B90 = plantilla: lo que deja QPainter
+            f.glDisable(cap)
+        f.glDepthMask(True)
+        f.glDepthFunc(0x0201)
         f.glViewport(0, 0, w, h)
         f.glClearColor(*_srgb3(o["edge_color"]), 1.0)            # lo que queda entre las vistas
         f.glClear(RG.GL_COLOR_BUFFER_BIT | RG.GL_DEPTH_BUFFER_BIT)
@@ -589,6 +593,7 @@ class SceneRenderer:
         p.setUniformValue("uFlat", QVector3D(*_srgb3(bg)))
         p.setUniformValue("uInk", QVector3D(*self._ink(o, bg, mode)))
         p.setUniformValue1f("uFill", 0.35)
+        p.setUniformValue1f("uXray", XRAY if o["xray"] else 1.0)
         p.setUniformValue("uSelC", QVector3D(*_srgb3(SELECT)))
         p.setUniformValue1i("uCount", len(lights))
         p.setUniformValue1f("uTexel", 1.0 / self.SHADOW)
@@ -623,7 +628,7 @@ class SceneRenderer:
         back = view[2, :3]
 
         def clear(m):
-            return mode == "shaded" and (m["transmission"] > 0 or m["opacity"] < 1 or m["alpha"] == "blend")
+            return mode in ("shaded", "clay") and o["xray"] or mode == "shaded" and (m["transmission"] > 0 or m["opacity"] < 1 or m["alpha"] == "blend")
         solid = [t for t in todo if not clear(t[3])]
         seen = sorted((t for t in todo if clear(t[3])), key=lambda t: float((t[1][:3, :3] @ t[2]["center"] + t[1][:3, 3]) @ back))
         for part, glass in ((solid, False), (seen, True)):

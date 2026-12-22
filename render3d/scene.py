@@ -222,6 +222,16 @@ def node(sc: dict, oid: str) -> dict | None:
     return next((n for n in sc["nodes"] if n["id"] == oid), None)
 
 
+def children(doc: dict, ids) -> set[str]:
+    """Los objetos y todo lo que llevan dentro."""
+    out = set(ids)
+    while True:
+        more = {n["id"] for n in doc["nodes"] if n.get("parent") in out} - out
+        if not more:
+            return out
+        out |= more
+
+
 def world_matrices(sc: dict) -> dict:
     """{objeto: matriz en el mundo}. Un padre que falta cuenta como ninguno y un ciclo se corta."""
     by, out = {n["id"]: n for n in sc["nodes"]}, {}
