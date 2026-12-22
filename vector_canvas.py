@@ -40,6 +40,28 @@ TOOLS = {  # clave: (nombre, atajo)
     "eyedropper": ("Cuentagotas", "I"), "gradient": ("Degradado", "G"),
     "artboard": ("Mesa de trabajo", "Shift+O"), "hand": ("Mano", "H"), "zoom": ("Zoom", "Z"),
 }
+DEFAULT_TOOL_KEYS = {t: k for t, (_n, k) in TOOLS.items()}
+
+
+def tool_keys(tool: str) -> tuple:
+    """Teclas en vigor de una herramienta: las del perfil de atajos (Academy E1, `actions.bind.keys_for`) o, si el
+    registro no la tiene, la de siempre."""
+    from actions import bind as AB
+    from actions import registry as R
+    R.load_builtin()
+    if R.get("vector.tool." + tool) is None:
+        k = DEFAULT_TOOL_KEYS.get(tool, "")
+        return (k,) if k else ()
+    return tuple(AB.keys_for("vector.tool." + tool))
+
+
+def apply_profile() -> None:
+    """Pone en `TOOLS` (lo que enseñan los botones y la ayuda) la primera tecla en vigor de cada herramienta."""
+    for t, (name, _k) in list(TOOLS.items()):
+        ks = tool_keys(t)
+        TOOLS[t] = (name, ks[0] if ks else "")
+
+
 HINTS = {
     "select": "Clic: elegir · Mayús: añadir · Ctrl+clic: dentro de grupos · Alt+arrastrar: duplicar · "
               "fuera de una esquina: girar",
@@ -2718,6 +2740,11 @@ class VectorCanvas(QWidget):
             else:
                 self.set_selection([])
             return
+        combo = QKeySequence(e.keyCombination()).toString(QKeySequence.PortableText)
+        for tool in TOOLS:                       # las teclas del perfil de atajos en vigor
+            if any(QKeySequence(key).toString(QKeySequence.PortableText) == combo for key in tool_keys(tool)):
+                self.set_tool(tool)
+                return
         if mods & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier):
             return super().keyPressEvent(e)
         if self.tool in ("erase", "width") and k in (Qt.Key_BracketLeft, Qt.Key_BracketRight):
@@ -2734,13 +2761,6 @@ class VectorCanvas(QWidget):
             self.set_brush(size=max(0.1, round(self.brush["size"] * f, 1)))
             self.brushChanged.emit()
             return
-        letter = QKeySequence(k).toString()
-        if mods & Qt.ShiftModifier:
-            letter = "Shift+" + letter
-        for tool, (_name, key) in TOOLS.items():
-            if key == letter:
-                self.set_tool(tool)
-                return
         super().keyPressEvent(e)
 
     def keyReleaseEvent(self, e) -> None:

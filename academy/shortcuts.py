@@ -9,7 +9,8 @@ respecto a las teclas por defecto del registro (`actions.registry`); `[]` = esa 
   `actions.bind.keys_for` (menús, QShortcut del registro, Ctrl+K). Las teclas instaladas se crean al abrir cada
   módulo: un cambio vale del todo al volver a abrir PhootFlow.
 - `editable(acción)`: si un perfil cambia de verdad esa tecla. Las `via="host"` que la ventana instala por su cuenta
-  (hoy: Vector, Supr/Retroceso de los lienzos y las del Shell) se ven pero no se cambian (`FIXED_WHY`).
+  (hoy: Supr/Retroceso de los lienzos y las del Shell) se ven pero no se cambian (`FIXED_WHY`). Vector lee todas las
+  suyas con `keys_for` (la ventana, `VectorView._shortcuts`, y las herramientas, `vector_canvas.tool_keys`).
 - `conflicts(perfil)` = `registry.conflicts` con el perfil puesto; `clashes(perfil, acción, tecla)` = con quién
   chocaría una tecla al editarla. Nunca se guarda un perfil con conflictos que antes no había.
 - `.pfatajos` = un perfil en JSON para llevarlo a otro equipo (al importar, nunca pisa un id).
@@ -35,6 +36,8 @@ HOST_READS = {"flow." + x for x in ("edit.undo", "edit.redo", "file.save", "edit
                                      "edit.ungroup", "view.fit", "file.export", "file.present", "file.present_here",
                                      "add.vectorize")} | {"fashion.edit.undo", "fashion.edit.redo",
                                                           "fashion.file.save_version"}
+HOST_PREFIXES = ("vector.",)        # módulos cuya ventana instala todas sus teclas `via="host"` con keys_for
+HOST_FIXED = {"vector.edit.delete"}  # Supr/Retroceso del lienzo de Vector: las lee su keyPressEvent
 FIXED_WHY = "La pone la ventana del módulo: no se puede cambiar aún."
 _ID_RE = re.compile(r"[^a-z0-9_-]+")
 
@@ -59,7 +62,8 @@ def editable(a: R.Action) -> bool:
     """Un perfil cambia de verdad su tecla (la instala `actions.bind` o una ventana que la lee de ahí)."""
     if a.kind == "gesture" or a.env == R.SHELL and a.via == "host":
         return False
-    return a.via in ("shortcut", "menu") or a.id in HOST_READS
+    return (a.via in ("shortcut", "menu") or a.id in HOST_READS
+            or a.id.startswith(HOST_PREFIXES) and a.id not in HOST_FIXED)
 
 
 def normalize(keys) -> list[str]:

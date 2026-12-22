@@ -306,6 +306,7 @@ class VectorView(QWidget):
     """Entorno VECTOR dentro de Shell."""
 
     def __init__(self, cfg_dir: str):
+        VC.apply_profile()   # teclas de las herramientas según el perfil de atajos en vigor
         super().__init__()
         self.cfg_dir = cfg_dir
         self.dir = VM.docs_dir(cfg_dir)
@@ -1226,30 +1227,19 @@ class VectorView(QWidget):
         return f
 
     def _shortcuts(self) -> None:
-        c = self.canvas
-        table = [
-            ("Ctrl+Z", self.undo), ("Ctrl+Shift+Z", self.redo), ("Ctrl+Y", self.redo),
-            ("Ctrl+S", self.save_now), ("Ctrl+Shift+S", self.save_as), ("Ctrl+N", self.new_document),
-            ("Ctrl+E", self.export_dialog), ("Ctrl+Shift+I", self.import_dialog),
-            ("Ctrl+G", c.group), ("Ctrl+Shift+G", c.ungroup), ("Ctrl+D", c.duplicate), ("Ctrl+A", c.select_all),
-            ("Ctrl+C", c.copy_selection), ("Ctrl+X", lambda: c.copy_selection(cut=True)), ("Ctrl+V", c.paste),
-            ("Ctrl+Shift+V", lambda: c.paste(in_place=True)),
-            ("Ctrl+]", lambda: c.reorder("forward")), ("Ctrl+[", lambda: c.reorder("backward")),
-            ("Ctrl+Shift+]", lambda: c.reorder("front")), ("Ctrl+Shift+[", lambda: c.reorder("back")),
-            ("Ctrl+0", c.fit_all), ("Ctrl+Shift+0", lambda: c.fit_artboard()), ("Ctrl+1", lambda: c.set_zoom(1.0)),
-            ("Ctrl+=", lambda: c.set_zoom(c.zoom * 1.25)), ("Ctrl++", lambda: c.set_zoom(c.zoom * 1.25)),
-            ("Ctrl+-", lambda: c.set_zoom(c.zoom / 1.25)),
-            ("Ctrl+Alt+Left", lambda: c.rotate_view(-15)), ("Ctrl+Alt+Right", lambda: c.rotate_view(15)),
-            ("Ctrl+Alt+0", lambda: c.set_rotation(0)),
-            ("Ctrl+Shift+O", self.canvas_convert), ("Shift+X", self.swap_fill_stroke), ("D", self.default_colors),
-            ("Ctrl+Shift+T", self.convert_to_vector),
-            ("Ctrl+Alt+L", self.simplify),
-            ("Ctrl+8", lambda: c.make_compound()), ("Ctrl+Alt+Shift+8", lambda: c.release_compound()),
-        ] + [(sc, lambda key=key: self.toggle_view(key)) for key, _t, sc in self.VIEW_ITEMS if sc] + \
-            [(f"Ctrl+Alt+{k + 1}", lambda key=key: self.set_persona(key)) for k, key in enumerate(VST.PERSONAS)]
-        for k, fn in table:
-            s = QShortcut(QKeySequence(k), self, fn)
-            s.setContext(Qt.WidgetWithChildrenShortcut)
+        """Teclas de la ventana desde el registro común con las del perfil de atajos en vigor (`AB.keys_for`).
+        Las herramientas las lee el lienzo (`VC.tool_keys`); Supr/Retroceso, flechas, Intro y Esc también."""
+        from actions import bind as AB
+        from actions import registry as R
+        import vector_actions as VA
+        R.load_builtin()
+        h = VA.handlers(self)
+        for a in R.actions("vector"):
+            if a.kind in ("tool", "gesture") or a.id == "vector.edit.delete" or a.id not in h:
+                continue
+            for k in AB.keys_for(a.id):
+                s = QShortcut(QKeySequence(k), self, h[a.id])
+                s.setContext(Qt.WidgetWithChildrenShortcut)
 
     # ------------------------------------------------------------------ documento
     def _recent(self) -> list[str]:

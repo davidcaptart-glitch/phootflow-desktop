@@ -10,6 +10,7 @@ import unittest.mock
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import tests._qt_env  # noqa: F401,E402
 
+from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtGui import QAction, QKeySequence, QShortcut  # noqa: E402
 from PySide6.QtWidgets import QApplication, QWidget  # noqa: E402
 
@@ -93,6 +94,34 @@ class Profiles(unittest.TestCase):
         self.assertEqual(p["bindings"]["otro.modulo"], ["F8"])           # lo desconocido se conserva
         SC.set_active(self.cfg, p["id"])
         self.assertEqual(AB.keys_for(v.id), v.keys)
+
+    def test_vector_window_and_tools_follow_the_profile(self):
+        import vector
+        import vector_canvas as VC
+        self.assertTrue(SC.editable(R.get("vector.object.group")))
+        self.assertTrue(SC.editable(R.get("vector.tool.pen")))
+        self.assertFalse(SC.editable(R.get("vector.edit.delete")))
+        p = SC.set_keys(SC.get(self.cfg, "phootflow"), "vector.object.group", ["Ctrl+Alt+F7"])
+        p = SC.set_keys(p, "vector.tool.pen", ["Shift+F6"])
+        p = dict(p, id="mio", name="Mío")
+        SC.save(self.cfg, p)
+        SC.set_active(self.cfg, "mio")
+        self.addCleanup(lambda: (KM.set_active(None), VC.apply_profile()))
+        with tempfile.TemporaryDirectory() as d:
+            v = vector.VectorView(d)
+            keys = {s.key().toString(QKeySequence.PortableText): s for s in v.findChildren(QShortcut)}
+            self.assertIn("Ctrl+Alt+F7", keys)
+            self.assertNotIn("Ctrl+G", keys)
+            self.assertEqual(VC.TOOLS["pen"][1], "Shift+F6")
+            from PySide6.QtCore import QEvent
+            from PySide6.QtGui import QKeyEvent
+            v.canvas.keyPressEvent(QKeyEvent(QEvent.KeyPress, Qt.Key_F6, Qt.ShiftModifier))
+            self.assertEqual(v.canvas.tool, "pen")
+            v.canvas.set_tool("select")
+            v.canvas.keyPressEvent(QKeyEvent(QEvent.KeyPress, Qt.Key_P, Qt.NoModifier))
+            self.assertEqual(v.canvas.tool, "select")          # la P ya no es la pluma en este perfil
+            v.save_timer.stop()
+            v.deleteLater()
 
     def test_export_delete_restore(self):
         p = SC.set_keys(SC.get(self.cfg, "phootflow"), "studio.view.zoom" if R.get("studio.view.zoom") else
