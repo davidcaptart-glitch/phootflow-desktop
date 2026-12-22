@@ -536,9 +536,9 @@ def make_brand(cfg: str, dark_logo: bool = True, min_mm: float = 20.0, min_px: i
     for name, ink, bg in (("logo-claro.png", (5, 7, 15), "light"), ("logo-oscuro.png", (255, 255, 255), "dark")):
         if bg == "dark" and not dark_logo:
             continue
-        a = np.zeros((120, 400, 4), np.uint8)
-        cv2.rectangle(a, (10, 10), (390, 110), (*ink[::-1], 255), 6)
-        cv2.putText(a, "EP", (150, 90), cv2.FONT_HERSHEY_SIMPLEX, 2.4, (*ink[::-1], 255), 8)
+        a = np.zeros((360, 1200, 4), np.uint8)                          # grande: 300 ppp en un cartel
+        cv2.rectangle(a, (30, 30), (1170, 330), (*ink[::-1], 255), 18)
+        cv2.putText(a, "EP", (450, 270), cv2.FONT_HERSHEY_SIMPLEX, 7.2, (*ink[::-1], 255), 24)
         p = os.path.join(folder, name)
         with open(p, "wb") as f:
             f.write(cv2.imencode(".png", a)[1].tobytes())
@@ -688,11 +688,16 @@ class PhotoToolsTest(unittest.TestCase):
                          if x["element"] == t}
         self.assertIn("text_contrast", rules())
         out = C.apply("graphics.photo.shade", self.d, self.ctx, id=t, kind="gradient", opacity=0.75)
-        sh = self.el(out["id"])
-        self.assertEqual(sh["grad"]["angle"], 90.0)                         # desde arriba, el borde más cercano
-        self.assertTrue(sh["grad"]["c2"].endswith("00"))                     # se funde a transparente
+        solid, soft = (self.el(i) for i in out["ids"])                     # liso detrás del texto + fundido
+        self.assertNotIn("grad", solid)
+        self.assertEqual(soft["grad"]["angle"], 90.0)                       # desde arriba, el borde más cercano
+        self.assertTrue(soft["grad"]["c2"].endswith("00"))                   # se funde a transparente
+        self.assertEqual(solid["group"], soft["group"])
+        tx = self.el(t)
+        self.assertLessEqual(solid["y"], tx["y"])
+        self.assertGreaterEqual(solid["y"] + solid["h"], tx["y"] + tx["h"])  # el texto, entero sobre lo liso
         els = self.d["pages"][0]["elements"]
-        self.assertEqual(els.index(sh) + 1, els.index(self.el(t)))          # justo debajo del texto
+        self.assertEqual(els.index(solid) + 1, els.index(tx))              # justo debajo del texto
         self.assertNotIn("text_contrast", rules())
         C.apply("graphics.photo.shade", self.d, self.ctx, id=t, kind="box", color="#FFFFFF", opacity=0.9)
 
@@ -735,6 +740,68 @@ class PhotoToolsTest(unittest.TestCase):
         el["brand"] = "logo"
         with self.assertRaises(C.ToolError):
             C.apply("graphics.photo.adjust", self.d, self.ctx, id=self.ph, bright=10)
+
+
+class TemplateTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.cfg = os.path.join(self.tmp.name, "cfg")
+        up = os.path.join(self.cfg, "diseños", "subidos")
+        make_photo(up)
+        self.ctx = C.Ctx(cfg_dir=self.cfg, uploads_dir=up)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_slots_in_reading_order(self):
+        out = C.apply("graphics.templates.slots", None, self.ctx, template="Post de evento")
+        self.assertEqual([t["text"] for t in out["texts"]], ["Nombre del evento", "Fecha · Lugar"])
+        self.assertEqual(out["texts"][0]["role"], "title")
+        self.assertEqual(len(out["photos"]), 1)
+        self.assertTrue(out["photos"][0]["empty"])
+        with self.assertRaises(C.ToolError):
+            C.apply("graphics.templates.slots", None, self.ctx, template="Post de eventos raro")
+
+    def test_use_and_fill(self):
+        d = C.new_design(self.ctx, size="Instagram vertical 4:5")
+        C.apply("graphics.el.add_text", d, self.ctx, text="Esto se va")
+        out = C.apply("graphics.page.use_template", d, self.ctx, template="Post de evento")
+        self.assertNotIn("Esto se va", [e.get("text") for e in d["pages"][0]["elements"]])
+        self.assertEqual(len(out["texts"]), 2)
+        out = C.apply("graphics.page.fill", d, self.ctx, texts="Noche de jazz | Viernes 4 · Sala Azul\\n21:00",
+                      photos="subidos:playa.jpg")
+        self.assertEqual(out["filled"], 3)
+        self.assertEqual([t["text"] for t in out["texts"]], ["Noche de jazz", "Viernes 4 · Sala Azul\n21:00"])
+        self.assertFalse(out["photos"][0]["empty"])
+        C.apply("graphics.page.fill", d, self.ctx, texts="- | Sábado 5")
+        self.assertEqual(out["texts"][0]["text"], "Noche de jazz")
+
+    def test_fill_errors_change_nothing(self):
+        import json
+        d = C.new_design(self.ctx, template="Post de evento")
+        before = json.dumps(d, sort_keys=True)
+        for kw in ({"texts": "a | b | c"}, {"photos": "subidos:playa.jpg, subidos:playa.jpg"},
+                   {"texts": "Hola", "photos": "subidos:no-existe.jpg"}, {}):
+            with self.assertRaises(C.ToolError):
+                C.apply("graphics.page.fill", d, self.ctx, **kw)
+            self.assertEqual(json.dumps(d, sort_keys=True), before, kw)
+
+    def test_keeps_the_brand(self):
+        import brand_core.store as BS
+        import brand_core.model as BM
+        b = make_brand(self.cfg)
+        b["colors"] = [BM._norm_color({"hex": "#0E7C66", "name": "Verde", "role": "primary"}),
+                       BM._norm_color({"hex": "#F4EFE6", "name": "Crema", "role": "neutral"})]
+        b.setdefault("typography", {})["families"] = [{"family": "Georgia", "role": "title", "license": "system"},
+                                                       {"family": "Segoe UI", "role": "body", "license": "system"}]
+        BS.save(self.cfg, b)
+        ctx = C.Ctx(cfg_dir=self.cfg, uploads_dir=self.ctx.uploads_dir)
+        d = C.new_design(ctx, template="Post de evento")
+        fonts = {e["font"] for e in d["pages"][0]["elements"] if e["type"] == "text"}
+        self.assertTrue(fonts & {"Georgia", "Segoe UI"}, fonts)
+        plain = C.new_design(ctx, template="Post de evento", brand=False)
+        self.assertNotEqual([e.get("font") for e in plain["pages"][0]["elements"]],
+                            [e.get("font") for e in d["pages"][0]["elements"]])
 
 
 class LibraryPhotoTest(Base):

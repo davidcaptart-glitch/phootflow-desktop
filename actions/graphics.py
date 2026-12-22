@@ -245,6 +245,11 @@ DESIGN = [
           "y estilos de color y fuente que hay.", {"group": {"type": "str", "max_len": 60,
                                                              "help": "solo las de este grupo"}},
           {"templates": "name, group, size", "sizes": "name, group, width, height, unit", "styles": "nombres"}),
+    _read("templates.slots", "Leer los huecos de una plantilla", "Lo que hay que rellenar en una plantilla: sus "
+          "textos (con el de ejemplo, su tamaño y si es título) y sus marcos de foto (con su proporción), en orden "
+          "de lectura: el orden de graphics.page.fill.",
+          {"template": {"type": "str", "required": True, "max_len": 80}},
+          {"texts": "[{index, id, text, size, role}]", "photos": "[{index, id, empty, aspect}]", "size": ""}),
     _read("uploads.list", "Leer las fotos de Subidos", "Las fotos de Subidos, con el id para graphics.el.add_photo.",
           {}, {"uploads": "id, name, w, h"}),
     _read("page.thumbnail", "Ver una página en miniatura", "Una página del diseño como imagen PNG (base64).",
@@ -265,12 +270,26 @@ DESIGN = [
     _look("doc.new", "Crear un diseño nuevo", "Abre un diseño nuevo por tamaño con nombre, a medida o desde una "
           "plantilla. El que estaba abierto se guarda y no cambia.",
           dict(_SIZE, template={"type": "str", "max_len": 80, "help": "plantilla (graphics.templates.list)"},
-               name={"type": "str", "max_len": 120}, background=_COLOR), {"document": "el diseño nuevo"}),
+               name={"type": "str", "max_len": 120}, background=_COLOR,
+               brand={"type": "bool", "default": True, "help": "con plantilla: fuentes y colores de la marca"}),
+          {"document": "el diseño nuevo"}),
     _edit("doc.resize", "Cambiar el tamaño del diseño", "Pasa el diseño a otra medida recolocando lo que hay "
           "(como «Redimensionar»).", _SIZE, {"document": "el diseño con la nueva medida"}),
     _edit("page.add", "Añadir una página", "Añade una página detrás de la activa y va a ella.",
           {"duplicate": {"type": "bool", "default": False, "help": "copia de la activa"}},
           {"page": "índice de la nueva", "pages": "cuántas hay"}),
+    _edit("page.use_template", "Usar una plantilla en la página", "Pone en la página los elementos de una "
+          "plantilla adaptada al tamaño del diseño (sustituye lo que hubiera; Ctrl+Z lo devuelve). Con brand, con "
+          "las fuentes y colores de la marca activa.",
+          {"template": {"type": "str", "required": True, "max_len": 80}, "page": _PAGE,
+           "brand": {"type": "bool", "default": True}},
+          {"texts": "huecos de texto", "photos": "marcos de foto", "brand": "si tomó la marca"}),
+    _edit("page.fill", "Rellenar los huecos de la página", "Rellena textos y marcos de foto en orden de lectura "
+          "(graphics.templates.slots): texts separados por « | » («-» deja uno como está; \\n = salto de línea) y "
+          "photos separadas por comas (id de LIBRARY o «subidos:…»; «-» salta un marco). Cada texto conserva su "
+          "fuente, color y caja.",
+          {"texts": {"type": "str", "max_len": 4000}, "photos": {"type": "str", "max_len": 2000}, "page": _PAGE},
+          {"texts": "", "photos": "", "filled": "cuántos huecos cambiaron"}),
     _look("page.go", "Ir a una página", "Hace activa una página.", {"page": dict(_PAGE, required=True, min=0)},
           {"page": "la activa"}),
     _edit("page.background", "Color de fondo de la página", "El color de fondo de una página.",

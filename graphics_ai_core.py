@@ -791,7 +791,7 @@ def _size(size: str, width: float, height: float, unit: str):
 
 
 def new_design(ctx: Ctx, size: str = "", width: float = 0, height: float = 0, unit: str = "px",
-               template: str = "", name: str = "", background: str = "") -> dict:
+               template: str = "", name: str = "", background: str = "", brand: bool = True) -> dict:
     """Un diseño nuevo (el dict), por tamaño con nombre, a medida o desde una plantilla. No abre nada: quien llama
     decide dónde vive (la ventana lo abre; la IA lo guarda como documento del encargo)."""
     if template and template not in G.TEMPLATES:
@@ -805,6 +805,10 @@ def new_design(ctx: Ctx, size: str = "", width: float = 0, height: float = 0, un
     d = G.new_design(w, h, u, name=name or template or pname or "Diseño sin título", bg=bg)
     if template:
         G.apply_template(d, template)
+        b = ctx.full_brand() if brand else None
+        if b:
+            for i in range(len(d["pages"])):
+                _brand_page(d, i, b)
         if background:
             d["bg"] = bg
             G.sync_page(d)
@@ -843,6 +847,113 @@ def background(d, ctx: Ctx, color: str, page: int = -1) -> dict:
     if page == d.get("page", 0):
         d["bg"] = c
     return {"page": page, "background": c, "select": [], "all_pages": True}
+
+
+# ------------------------------------------------------------------ plantillas: huecos, usar y rellenar
+def _reading(els: list[dict]) -> list[dict]:
+    """En orden de lectura: de arriba abajo (en franjas de un 2 % del alto) y de izquierda a derecha."""
+    if not els:
+        return []
+    H = max(G.bbox(e)[3] for e in els) or 1.0
+    return sorted(els, key=lambda e: (round(G.bbox(e)[1] / (0.02 * H)), G.bbox(e)[0]))
+
+
+def _slots(d: dict, page: int) -> tuple[list[dict], list[dict]]:
+    els = d["pages"][page]["elements"]
+    texts = _reading([e for e in els if e.get("type") == "text" and not e.get("hidden")])
+    frames = _reading([e for e in els if e.get("type") == "image" and e.get("brand") != "logo"])
+    return texts, frames
+
+
+def _slot_info(d: dict, texts: list[dict], frames: list[dict]) -> dict:
+    m = min(d["w"], d["h"])
+    return {"texts": [{"index": i, "id": e["id"], "text": e.get("text", ""), "size": out_len(d, e.get("size", 0)),
+                       "role": "title" if e.get("size", 0) >= 0.06 * m else "body"} for i, e in enumerate(texts)],
+            "photos": [{"index": i, "id": e["id"], "empty": not e.get("path"),
+                        "aspect": round(e["w"] / max(e["h"], 1e-6), 3)} for i, e in enumerate(frames)]}
+
+
+def template_slots(d, ctx: Ctx, template: str) -> dict:
+    """Lo que hay que rellenar en una plantilla: sus textos (con lo que dicen de ejemplo) y sus marcos de foto (con
+    su proporción), en orden de lectura. No cambia nada."""
+    if template not in G.TEMPLATES:
+        close = difflib.get_close_matches(template, list(G.TEMPLATES), n=5, cutoff=0.4)
+        raise ToolError(f"No hay ninguna plantilla «{template}»." + (f" Parecidas: {_list(close)}." if close else "")
+                        + " Mira graphics.templates.list.")
+    t = new_design(Ctx(), template=template)
+    return dict(_slot_info(t, *_slots(t, 0)), template=template, size=G.TEMPLATE_SIZE[template],
+                pages=len(t["pages"]))
+
+
+def _brand_page(d: dict, page: int, b: dict) -> None:
+    """La marca (fuentes y, si tiene paleta, colores) solo en esa página."""
+    from brand_core.apply import apply_graphics
+    import brand_core.model as BM
+    pg = d["pages"][page]
+    tmp = dict(d, pages=[pg], page=0, elements=pg["elements"], bg=pg.get("bg", "#FFFFFF"))
+    apply_graphics(tmp, b, recolor=bool(BM.palette(b)))
+    pg["bg"] = tmp["pages"][0].get("bg", pg.get("bg"))
+    if page == d.get("page", 0):
+        d["bg"] = pg["bg"]
+    if tmp.get("brand"):
+        d["brand"] = tmp["brand"]
+
+
+def use_template(d, ctx: Ctx, template: str, page: int = -1, brand: bool = True) -> dict:
+    """Pone en una página los elementos de una plantilla, adaptada al tamaño del diseño (lo que hubiera en esa página
+    se sustituye; Ctrl+Z lo devuelve). Con brand, toma las fuentes y colores de la marca activa."""
+    d = _need(d)
+    if template not in G.TEMPLATES:
+        template_slots(d, ctx, template)                      # el error con las parecidas
+    pg = _page(d, page)
+    before = len(d["pages"])
+    keep = d.get("page", 0)
+    G.set_page(d, pg)
+    G.apply_template(d, template)
+    G.set_page(d, keep if keep < len(d["pages"]) else pg)
+    b = ctx.full_brand() if brand else None
+    if b:
+        for i in [pg] + list(range(before, len(d["pages"]))):
+            _brand_page(d, i, b)
+    G.sync_page(d)
+    return dict(_slot_info(d, *_slots(d, pg)), page=pg, select=[], all_pages=True, brand=bool(b),
+                pages=len(d["pages"]), unit=d.get("unit", "px"))
+
+
+def fill(d, ctx: Ctx, texts: str = "", photos: str = "", page: int = -1) -> dict:
+    """Rellena los huecos de una página en orden de lectura (los de graphics.templates.slots): `texts` separados por
+    « | » («-» deja ese como está; «\\n» es salto de línea) y `photos` separadas por comas (ids de LIBRARY o
+    «subidos:…»; «-» salta un marco). Cada texto conserva su fuente, color y caja: la letra baja si no cabe."""
+    d = _need(d)
+    pg = _page(d, page)
+    tx, fr = _slots(d, pg)
+    want_t = [t.strip().replace("\\n", "\n") for t in texts.split("|")] if texts.strip() else []
+    want_p = [p_.strip() for p_ in photos.split(",")] if photos.strip() else []
+    if not want_t and not want_p:
+        raise ToolError("Da texts (separados por « | ») o photos (separadas por comas).")
+    if len(want_t) > len(tx):
+        raise ToolError(f"Hay {len(tx)} textos en la página y has dado {len(want_t)}: "
+                        + _list(f"{i}: «{e.get('text', '')[:25]}»" for i, e in enumerate(tx)) + ".")
+    if len(want_p) > len(fr):
+        raise ToolError(f"Hay {len(fr)} marcos de foto en la página y has dado {len(want_p)}.")
+    resolved = [(None if s_ in ("", "-") else ctx.use_photo(s_)) for s_ in want_p]   # antes de tocar nada
+    changed = []
+    for e, t in zip(tx, want_t):
+        if t in ("", "-"):
+            continue
+        e["text"] = t
+        e.pop("runs", None)
+        G.fit_text(e)
+        changed.append(e)
+    for e, got in zip(fr, resolved):
+        if got is None:
+            continue
+        e.update(path=got[0], source=got[1], zoom=1.0, fx=0.5, fy=0.5)
+        e.pop("orig", None)
+        changed.append(e)
+    G.sync_page(d)
+    return dict(_slot_info(d, tx, fr), page=pg, select=[e["id"] for e in changed], filled=len(changed),
+                unit=d.get("unit", "px"))
 
 
 # ------------------------------------------------------------------ crear
@@ -1298,7 +1409,7 @@ def shade(d, ctx: Ctx, id: str, kind: str = "gradient", color: str = "#05070F", 
     els = d["pages"][page]["elements"]
     x0, y0, x1, y1 = G.bbox(el)
     W, H = d["w"], d["h"]
-    p_ = in_len(d, pad) if pad is not None else 0.35 * (y1 - y0) if kind == "box" else 0.0
+    p_ = in_len(d, pad) if pad is not None else (0.35 if kind == "box" else 0.5) * (y1 - y0)
     alpha = "{:02X}".format(max(0, min(255, round(float(opacity) * 255))))
     if kind == "box":
         sh = G.shape_el(d, "rect", fill=c, stroke_w=0.0, radius=min(p_, (y1 - y0) / 2))
@@ -1310,21 +1421,29 @@ def shade(d, ctx: Ctx, id: str, kind: str = "gradient", color: str = "#05070F", 
             side = min(("top", "bottom"), key=lambda k: near[k])
         if side not in _GRAD_ANGLE:
             raise ToolError(f"edge: {_list(SHADE_EDGES)}.")
-        reach = 0.6                                         # el degradado llega a cero pasado el texto
+        reach = 0.6                                         # el fundido mide el 60 % del texto (más el aire)
+        # parte lisa detrás del texto (del borde hasta pasado el texto) y fundido más allá: dos formas agrupadas
+        fade = reach * ((y1 - y0) if side in ("top", "bottom") else (x1 - x0)) + p_
         if side == "top":
-            bx, by, bw, bh = 0, 0, W, y1 + reach * (y1 - y0) + p_
+            solid, soft = (0, 0, W, y1 + p_), (0, y1 + p_, W, fade)
         elif side == "bottom":
-            top = y0 - reach * (y1 - y0) - p_
-            bx, by, bw, bh = 0, top, W, H - top
+            solid, soft = (0, y0 - p_, W, H - y0 + p_), (0, y0 - p_ - fade, W, fade)
         elif side == "left":
-            bx, by, bw, bh = 0, 0, x1 + reach * (x1 - x0) + p_, H
+            solid, soft = (0, 0, x1 + p_, H), (x1 + p_, 0, fade, H)
         else:
-            left = x0 - reach * (x1 - x0) - p_
-            bx, by, bw, bh = left, 0, W - left, H
-        if bw <= 0 or bh <= 0:
+            solid, soft = (x0 - p_, 0, W - x0 + p_, H), (x0 - p_ - fade, 0, fade, H)
+        if min(solid[2], solid[3], soft[2], soft[3]) <= 0:
             raise ToolError("No hay sitio para el degradado en ese borde.")
-        sh = G.shape_el(d, "rect", fill=c + alpha, stroke_w=0.0)
-        sh.update(x=bx, y=by, w=bw, h=bh, grad={"c1": c + alpha, "c2": c + "00", "angle": _GRAD_ANGLE[side]})
+        gid = G.new_id()
+        a1 = G.shape_el(d, "rect", fill=c + alpha, stroke_w=0.0)
+        a1.update(x=solid[0], y=solid[1], w=solid[2], h=solid[3], group=gid, name="Sombra para el texto")
+        a2 = G.shape_el(d, "rect", fill=c + alpha, stroke_w=0.0)
+        a2.update(x=soft[0], y=soft[1], w=soft[2], h=soft[3], group=gid, name="Sombra para el texto (fundido)",
+                  grad={"c1": c + alpha, "c2": c + "00", "angle": _GRAD_ANGLE[side]})
+        i = els.index(el)
+        els[i:i] = [a2, a1]
+        G.sync_page(d)
+        return _changed(d, ctx, page, [a1, a2], under=el["id"], group=gid)
     else:
         raise ToolError("kind: box o gradient.")
     sh["name"] = "Sombra para el texto"
@@ -1431,6 +1550,7 @@ def restore_background(d, ctx: Ctx, id: str) -> dict:
 # ------------------------------------------------------------------ logotipos de la marca
 PLACES = ("top-left", "top-right", "bottom-left", "bottom-right", "top-center", "bottom-center", "center")
 LOGO_SIDE = 0.18      # ancho de partida de un logo: el 18 % del lado menor de la página
+LOGO_EDGE = 0.04      # y como poco a un 4 % del lado menor del borde (5 mm en imprenta), además de su protección
 
 
 def _logo_rows(ctx: Ctx) -> tuple[dict, list[dict]]:
@@ -1525,7 +1645,8 @@ def add_logo(d, ctx: Ctx, place: str = "top-left", x=None, y=None, w=None, logo:
                         "(tamaño mínimo de la marca).")
     height = width / max(aspect, 1e-6)
     pad = _clear_pad(d, first, width, height)
-    edge = max(pad, MARGIN_PX * min(W, H) if d.get("unit") != "mm" else G.mm_to_px(5.0, d.get("dpi", G.PRINT_DPI)))
+    edge = max(pad, LOGO_EDGE * min(W, H),
+               G.mm_to_px(5.0, d.get("dpi", G.PRINT_DPI)) if d.get("unit") == "mm" else 0.0)
     if x is not None or y is not None:
         lx = in_len(d, x) if x is not None else edge
         ly = in_len(d, y) if y is not None else edge
@@ -1614,10 +1735,11 @@ READ = {
     "graphics.doc.read": read, "graphics.doc.selection": selection, "graphics.brand.read": brand_info,
     "graphics.templates.list": templates, "graphics.uploads.list": uploads, "graphics.page.thumbnail": thumbnail,
     "graphics.doc.check": check, "graphics.photo.text_space": text_space, "graphics.brand.logos": brand_logos,
+    "graphics.templates.slots": template_slots,
 }
 CHANGE = {
     "graphics.doc.resize": resize, "graphics.page.add": add_page, "graphics.page.go": go_page,
-    "graphics.page.background": background,
+    "graphics.page.background": background, "graphics.page.use_template": use_template, "graphics.page.fill": fill,
     "graphics.el.add_text": add_text, "graphics.el.add_photo": add_photo, "graphics.el.add_shape": add_shape,
     "graphics.el.add_qr": add_qr,
     "graphics.photo.adjust": photo_adjust, "graphics.photo.shade": shade, "graphics.photo.cut": cut_photo,
