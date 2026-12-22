@@ -7,7 +7,9 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from sketch2d import dxf as DX  # noqa: E402
+from sketch2d import dxf as DX
+from sketch2d import vector_bridge as VB  # noqa: E402
+from sketch2d import tol  # noqa: E402
 from sketch2d import geom as GE  # noqa: E402
 from sketch2d import model as M  # noqa: E402
 from sketch2d import profile as PF  # noqa: E402
@@ -600,6 +602,91 @@ class WriteProblemsTest(unittest.TestCase):
             rep = DX.write(sk, os.path.join(d, "a.dxf"))
         self.assertTrue(rep["problems"])
         self.assertTrue(any(n.startswith("Antes de exportar") for n in rep["notes"]))
+
+
+class LargeFileTest(unittest.TestCase):
+    """Planos grandes: lo mismo que sin índices, progreso, cancelar y traer solo una parte si se pide."""
+
+    @staticmethod
+    def plan(n, seed=3):
+        import random
+        r = random.Random(seed)
+        out = []
+        for i in range(n // 4):                                   # cuadrados que comparten extremos
+            x, y = (i % 30) * 20.0, (i // 30) * 20.0
+            pts = [(x, y), (x + 10, y), (x + 10, y + 10), (x, y + 10)]
+            for k in range(4):
+                a, b = pts[k], pts[(k + 1) % 4]
+                out.append("0\nLINE\n10\n%r\n20\n%r\n11\n%r\n21\n%r" % (a + b))
+        for _ in range(n // 4):                                   # sueltas que se cruzan con todo
+            x, y = r.uniform(0, 600), r.uniform(0, 300)
+            out.append("0\nLINE\n10\n%r\n20\n%r\n11\n%r\n21\n%r" % (x, y, x + r.uniform(-30, 30),
+                                                                      y + r.uniform(-30, 30)))
+        out.append("0\nCIRCLE\n10\n5\n20\n5\n40\n3")
+        out.append("0\nARC\n10\n10\n20\n0\n40\n10\n50\n0\n51\n90")
+        return dxf("\n".join(out))
+
+    def test_same_sketch_as_without_index(self):
+        txt = self.plan(800)
+        fast, _ = DX.parse(txt)
+        old = VB.PointIndex.find
+        VB.PointIndex.find = lambda self, xy: next(                   # la búsqueda de antes: todos, en orden
+            (x["id"] for x in self.sk["entities"] if x["type"] == "point"
+             and math.hypot(x["p"][0] - xy[0], x["p"][1] - xy[1]) <= tol.LINEAR), None)
+        try:
+            slow, _ = DX.parse(txt)
+        finally:
+            VB.PointIndex.find = old
+        self.assertEqual(M.dumps(fast), M.dumps(slow))
+
+    def test_same_profiles_as_all_against_all(self):
+        from sketch2d import profile as PF
+        sk, _ = DX.parse(self.plan(800))
+        a = PF.profiles(sk)
+        PF.FAST = False
+        try:
+            b = PF.profiles(sk)
+        finally:
+            PF.FAST = True
+        key = lambda p: ([(L.edges, round(L.area, 9), L.depth, L.parent) for L in p.loops],
+                         [(r.outer, r.holes) for r in p.regions],
+                         [(i.kind, tuple(round(v, 9) for v in i.p), i.ents, i.message) for i in p.issues])
+        self.assertEqual(key(a), key(b))
+        self.assertTrue(a.loops and a.issues)
+
+    def test_speed_10000_lines(self):
+        import time
+        from sketch2d import profile as PF
+        txt = self.plan(10000)
+        t = time.perf_counter()
+        sk, _ = DX.parse(txt)
+        PF.profiles(sk)
+        M.problems(sk)
+        self.assertLess(time.perf_counter() - t, 15)               # medido ≈ 2 s; margen para equipos lentos
+
+    def test_progress_cancel_partial(self):
+        txt = self.plan(4000)
+        seen = []
+        DX.parse(txt, progress=lambda d, n: seen.append((d, n)))
+        self.assertEqual(seen[-1][0], seen[-1][1])
+        self.assertTrue(all(a[0] <= b[0] for a, b in zip(seen, seen[1:])))
+        calls = []
+        with self.assertRaises(DX.DxfCancelled):
+            DX.parse(txt, progress=lambda d, n: calls.append(d) or len(calls) < 3)
+        old = DX.MAX_ENTITIES
+        DX.MAX_ENTITIES = 500
+        try:
+            with self.assertRaises(DX.DxfError) as cm:
+                DX.parse(txt)
+            self.assertIn("no sirve para fabricar", str(cm.exception))
+            sk, rep = DX.parse(txt, partial=True)
+            self.assertTrue(rep["truncated"])
+            self.assertLessEqual(len(sk["entities"]), 500)
+            self.assertIn("Solo se ha traído una parte", rep["notes"][-1])
+            sk, rep = DX.parse(dxf("0\nLINE\n10\n0\n20\n0\n11\n1\n21\n0"))
+            self.assertFalse(rep["truncated"])
+        finally:
+            DX.MAX_ENTITIES = old
 
 
 if __name__ == "__main__":

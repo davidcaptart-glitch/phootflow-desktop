@@ -14,7 +14,9 @@ importar nada.
 
 **Archivos de fuera.** Se paran con un `DxfError` claro, sin colgarse: más de `MAX_BYTES`, un bloque que se inserta
 a sí mismo o en círculo (por la cadena de nombres), más de `MAX_DEPTH` bloques anidados, más de `MAX_INSERTS`
-inserciones o más de `MAX_ENTITIES` elementos. Un número no válido (`nan`, `inf`, texto, o lo que se sale de rango
+inserciones o más de `MAX_ENTITIES` elementos (a partir de ahí, solo con `partial=True`: lee hasta el tope y lo
+dice, `truncated`; un plano a medias es peligroso para fabricar y quien llame tiene que aceptarlo). `progress(hecho,
+total)` informa de la lectura; si devuelve False, para con `DxfCancelled`. Un número no válido (`nan`, `inf`, texto, o lo que se sale de rango
 al escalar) nunca entra en el croquis: su elemento se cuenta en `skipped` («Números no válidos»).
 Lo que no entiende se cuenta en `informe["skipped"]` por tipo. Un DXF binario se rechaza con su motivo.
 
@@ -53,7 +55,8 @@ CONSTRUCTION_LAYER = "PF_CONSTRUCCION"
 MAX_BYTES = 64 * 1024 * 1024     # archivos de fuera: límites
 MAX_DEPTH = 8                    # bloques dentro de bloques
 MAX_INSERTS = 100_000            # inserciones de bloque en total
-MAX_ENTITIES = 50_000            # elementos del croquis tras expandir los bloques
+MAX_ENTITIES = 300_000          # elementos del croquis (puntos incluidos) tras expandir los bloques: medido,
+                                # ≈ 100 000 líneas, 6–12 s en leer y otros tantos en los contornos
 
 
 class DxfError(ValueError):
@@ -261,14 +264,21 @@ def _dimension(tags, scale) -> dict:
     return d
 
 
-def read(path: str, units: str | None = None) -> tuple[dict | None, dict]:
+class DxfCancelled(DxfError):
+    """Lo canceló quien llama (su `progress` devolvió False)."""
+
+    def __init__(self):
+        super().__init__("Se ha cancelado la lectura del DXF")
+
+
+def read(path: str, units: str | None = None, progress=None, partial: bool = False) -> tuple[dict | None, dict]:
     """Lee un DXF. Si no dice sus unidades y no se dan, devuelve `(None, informe)` con `needs_units` y `hint`."""
     size = os.path.getsize(path)
     if size > MAX_BYTES:
         raise DxfError(f"El DXF ocupa {size / 1048576:.0f} MB: el límite es {MAX_BYTES // 1048576} MB")
     with open(path, "rb") as f:
         raw = f.read()
-    return parse(_text(raw), units)
+    return parse(_text(raw), units, progress=progress, partial=partial)
 
 
 def probe(path: str) -> dict:
@@ -320,7 +330,7 @@ def hint(size) -> dict:
     return {"size": [w, h], "options": opts, "suggest": suggest_units(max(w, h))}
 
 
-def parse(text: str, units: str | None = None) -> tuple[dict | None, dict]:
+def parse(text: str, units: str | None = None, progress=None, partial: bool = False) -> tuple[dict | None, dict]:
     """Manda `$INSUNITS`. Si falta, es 0 o no se conoce y no se ha dado `units`, no importa nada: devuelve
     `(None, informe)` con `needs_units: True` y `hint`, para preguntar antes."""
     if len(text) > MAX_BYTES:
@@ -333,22 +343,26 @@ def parse(text: str, units: str | None = None) -> tuple[dict | None, dict]:
         why = ("no dice en qué unidades está" if code is None else
                "dice «sin unidades» (0)" if code == 0 else f"usa un código de unidades que no se conoce ({code})")
         if units is None:
-            _, rep = _parse(text, 1.0)
+            _, rep = _parse(text, 1.0, progress, partial)
             rep.update(units=None, needs_units=True, unit_code=code, hint=hint(rep["size"]))
             rep["notes"].insert(0, f"El DXF {why}: hay que elegirlas antes de importarlo")
             return None, rep
-        sk, rep = _parse(text, UNIT_MM[units])
+        sk, rep = _parse(text, UNIT_MM[units], progress, partial)
         rep["notes"].insert(0, f"El DXF {why}: se ha leído en {units}, como se eligió")
         rep.update(units=units, needs_units=False, unit_code=code)
         return sk, rep
-    sk, rep = _parse(text, UNIT_MM[file_units])
+    sk, rep = _parse(text, UNIT_MM[file_units], progress, partial)
     if units and units != file_units:
         rep["notes"].insert(0, f"El DXF dice que está en {file_units}: manda eso, no {units}")
     rep.update(units=file_units, needs_units=False, unit_code=code)
     return sk, rep
 
 
-def _parse(text: str, scale: float) -> tuple[dict, dict]:
+class _Full(Exception):
+    pass
+
+
+def _parse(text: str, scale: float, progress=None, partial: bool = False) -> tuple[dict, dict]:
     """Lee las entidades multiplicando por `scale` (mm por unidad del archivo)."""
     rep = {"skipped": {}, "notes": [], "units": None, "blocks": 0, "inserts": 0, "dims": 0, "size": None,
            "needs_units": False}
@@ -412,9 +426,15 @@ def _parse(text: str, scale: float) -> tuple[dict, dict]:
             skip("Números no válidos")
             return
         for e in ents or ():
-            if len(sk["entities"]) >= MAX_ENTITIES:
-                raise DxfError(f"El DXF tiene más de {MAX_ENTITIES} elementos (con los bloques expandidos): "
-                               "no se importa")
+            if len(sk["entities"]) + 4 > MAX_ENTITIES:              # 4 = una entidad con sus puntos
+                if partial:
+                    raise _Full
+                raise DxfError(f"El dibujo tiene más de {MAX_ENTITIES:,} elementos (con los bloques expandidos) y "
+                               "no se importa entero. Se puede traer solo una parte, pero faltaría el resto: no "
+                               "sirve para fabricar".replace(",", "."))
+            made[0] += 1
+            if progress and made[0] % 2000 == 0 and progress(done[0], len(entities)) is False:
+                raise DxfCancelled()
             e = VB.transform(e, Mx)
             if not _finite(e):
                 skip("Números no válidos")
@@ -480,8 +500,21 @@ def _parse(text: str, scale: float) -> tuple[dict, dict]:
         return ents
 
     rep["blocks"] = len(blocks)
-    for kind, tags, verts in entities:
-        emit(kind, tags, verts, S, ())
+    made, done = [0], [0]
+    step = max(1, len(entities) // 200)
+    rep["truncated"] = False
+    try:
+        for kind, tags, verts in entities:
+            if progress and done[0] % step == 0 and progress(done[0], len(entities)) is False:
+                raise DxfCancelled()
+            emit(kind, tags, verts, S, ())
+            done[0] += 1
+    except _Full:
+        rep["truncated"] = True
+        rep["notes"].append(f"Solo se ha traído una parte: el dibujo pasa de {MAX_ENTITIES:,} elementos. Falta el "
+                            "resto: no sirve para fabricar".replace(",", "."))
+    if progress:
+        progress(len(entities), len(entities))
     box = GE.bbox(sk, True)
     rep["size"] = [box[2] - box[0], box[3] - box[1]] if box else [0.0, 0.0]
     return M.clean(sk), rep

@@ -1935,7 +1935,10 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   INSERT de bloques con escala y giro, DIMENSION como cota-dato con sus puntos; capas; extrusión −z; manda `$INSUNITS` (los 24 códigos exactos, `DXF_UNITS`): si falta, es 0 o
   no se conoce, sin `units=` devuelve `(None, informe)` con `needs_units` y `hint` (ancho y alto en mm si fueran mm,
   cm, m, in o ft): se pregunta, nunca se supone; un bloque que se inserta a sí mismo o en círculo (por la cadena de
-  nombres), `MAX_DEPTH`, `MAX_INSERTS`, `MAX_ENTITIES` y `MAX_BYTES` paran con un `DxfError` claro; números no
+  nombres), `MAX_DEPTH`, `MAX_INSERTS`, `MAX_ENTITIES` (300 000, medido) y `MAX_BYTES` paran con un `DxfError` claro
+  (solo `partial=True` trae una parte, `truncated`); `progress(hecho, total)` con cancelar (`DxfCancelled`). Nada
+  cuadrático al importar (rejillas de extremos, barrido por cajas en los cruces de `profiles`): 10 000 líneas ≈ 1 s
+  en leer y 0,5 s en contornos; `profile.FAST = False` = la referencia todo con todo de las pruebas; números no
   válidos (nan, inf, texto) se cuentan y nunca entran; lo demás contado en `skipped`; el binario se rechaza). `write` = la **única**
   función que escribe: R12 en mm, línea/círculo/arco/punto exactos (todos los dígitos), capas; elipses y B-splines
   como POLYLINE a menos de `chord_mm` (0,01) con aviso; construcción solo con `include_construction`

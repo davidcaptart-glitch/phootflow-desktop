@@ -115,7 +115,38 @@ def _inside(p, loop_curves) -> bool:
 
 # ------------------------------------------------------------------ cálculo
 
-def profiles(sk: dict, include_construction: bool = False) -> Profiles:
+class Cancelled(Exception):
+    """Lo pidió quien llama desde `progress`."""
+
+
+FAST = True        # rejilla y barrido por cajas; False = comparar todo con todo (la referencia de las pruebas)
+CELL = 1.0         # mm de la rejilla de extremos (mucho mayor que tol.LINEAR)
+
+
+def _candidate_pairs(ids, curves):
+    """Pares (i, j), i < j en el orden de `ids`, cuyas cajas se tocan (con `tol.LINEAR` de margen): barrido en x.
+    Solo esos pueden cruzarse; el resultado es el mismo que comparar todos."""
+    if not FAST:
+        return [(i, j) for i in range(len(ids)) for j in range(i + 1, len(ids))]
+    pad = tol.LINEAR * 4
+    boxes = [curves[e].bbox() for e in ids]
+    order = sorted(range(len(ids)), key=lambda k: boxes[k][0])
+    active: list[int] = []
+    out = []
+    for k in order:
+        x0, y0, x1, y1 = boxes[k]
+        active = [a for a in active if boxes[a][2] + pad >= x0]
+        for a in active:
+            b = boxes[a]
+            if b[1] - pad <= y1 and y0 - pad <= b[3]:
+                out.append((a, k) if a < k else (k, a))
+        active.append(k)
+    out.sort()
+    return out
+
+
+def profiles(sk: dict, include_construction: bool = False, progress=None) -> Profiles:
+    """`progress(hecho, total)` opcional; si devuelve False se cancela (`Cancelled`)."""
     ents = M.curves(sk, include_construction)
     curves = {e["id"]: GE.curve(sk, e) for e in ents}
     issues: list[Issue] = []
@@ -128,16 +159,24 @@ def profiles(sk: dict, include_construction: bool = False) -> Profiles:
     # nodos: extremos agrupados por punto compartido o por distancia
     nodes: list[tuple[float, float]] = []
     node_of_pid: dict[str, int] = {}
+    grid: dict[tuple[int, int], list[int]] = {}
 
     def node(p, pid=None):
         if pid is not None and pid in node_of_pid:
             return node_of_pid[pid]
-        for i, q in enumerate(nodes):
+        if FAST:
+            kx, ky = math.floor(p[0] / CELL), math.floor(p[1] / CELL)
+            near = sorted(i for dx in (-1, 0, 1) for dy in (-1, 0, 1) for i in grid.get((kx + dx, ky + dy), ()))
+        else:
+            near = range(len(nodes))
+        for i in near:                                   # el primero en orden, igual que recorrerlos todos
+            q = nodes[i]
             if math.hypot(p[0] - q[0], p[1] - q[1]) <= tol.LINEAR:
                 if pid is not None:
                     node_of_pid[pid] = i
                 return i
         nodes.append((p[0], p[1]))
+        grid.setdefault((math.floor(p[0] / CELL), math.floor(p[1] / CELL)), []).append(len(nodes) - 1)
         if pid is not None:
             node_of_pid[pid] = len(nodes) - 1
         return len(nodes) - 1
@@ -160,12 +199,20 @@ def profiles(sk: dict, include_construction: bool = False) -> Profiles:
     # cruces: interiores de dos curvas, o de una consigo misma
     ids = [e["id"] for e in ents]
     bad_ids: set[str] = set()
+    pairs: dict[int, list[int]] = {}
+    for i, j in _candidate_pairs(ids, curves):
+        pairs.setdefault(i, []).append(j)
+    step = max(1, len(ids) // 100)
     for i, a in enumerate(ids):
+        if progress and i % step == 0 and progress(i, len(ids)) is False:
+            raise Cancelled()
         ca = curves[a]
-        for h in IX.self_intersect(ca):
-            issues.append(Issue("cross", h.p, [a], f"La curva se cruza consigo misma en {_fmt(h.p)}"))
-            bad_ids.add(a)
-        for b in ids[i + 1:]:
+        if not isinstance(ca, GE.Line):                  # una recta no se cruza consigo misma
+            for h in IX.self_intersect(ca):
+                issues.append(Issue("cross", h.p, [a], f"La curva se cruza consigo misma en {_fmt(h.p)}"))
+                bad_ids.add(a)
+        for j in pairs.get(i, ()):
+            b = ids[j]
             cb = curves[b]
             for h in IX.intersect(ca, cb):
                 at_ends = (a in edges and any(math.hypot(h.p[0] - nodes[n][0], h.p[1] - nodes[n][1]) <= tol.LINEAR
@@ -230,10 +277,27 @@ def profiles(sk: dict, include_construction: bool = False) -> Profiles:
 
     # anidado: padre = el lazo más pequeño que lo contiene
     by_size = sorted(range(len(loops)), key=lambda i: abs(loops[i].area))
+    rank = {i: r for r, i in enumerate(by_size)}
+    # rejilla de cajas: para cada lazo solo se miran los que tienen su punto de muestra dentro de la caja
+    gcell = None
+    if FAST and len(loops) > 32:
+        ext = [max(L.bbox[2] - L.bbox[0], L.bbox[3] - L.bbox[1]) for L in loops]
+        gcell = max(sorted(ext)[len(ext) // 2], tol.LINEAR * 1e3)
+        lgrid: dict[tuple[int, int], list[int]] = {}
+        for j, L in enumerate(loops):
+            b = L.bbox
+            for gx in range(math.floor(b[0] / gcell), math.floor(b[2] / gcell) + 1):
+                for gy in range(math.floor(b[1] / gcell), math.floor(b[3] / gcell) + 1):
+                    lgrid.setdefault((gx, gy), []).append(j)
     for i in by_size:
         L = loops[i]
         best = None
-        for j in by_size:
+        if gcell is not None:
+            cand = sorted(lgrid.get((math.floor(L.sample[0] / gcell), math.floor(L.sample[1] / gcell)), ()),
+                          key=lambda j: rank[j])
+        else:
+            cand = by_size
+        for j in cand:
             if j == i or abs(loops[j].area) <= abs(L.area):
                 continue
             box = loops[j].bbox
@@ -248,8 +312,11 @@ def profiles(sk: dict, include_construction: bool = False) -> Profiles:
         while j is not None:
             d, j = d + 1, loops[j].parent
         loops[i].depth = d
-    regions = [Region(i, [j for j in range(len(loops)) if loops[j].parent == i])
-               for i in range(len(loops)) if loops[i].depth % 2 == 0]
+    children: dict[int, list[int]] = {}
+    for j, L in enumerate(loops):
+        if L.parent is not None:
+            children.setdefault(L.parent, []).append(j)
+    regions = [Region(i, children.get(i, [])) for i in range(len(loops)) if loops[i].depth % 2 == 0]
     return Profiles(loops, regions, issues)
 
 
