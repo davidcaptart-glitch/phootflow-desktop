@@ -217,6 +217,117 @@ class ModuleCard(QFrame):
         super().keyPressEvent(e)
 
 
+ZOOM = 16          # el círculo amplía ×16 el borde del hombro contra el cielo
+ZOOM_NOTE = {"studio": "Píxeles: si se amplía mucho, pierde nitidez.",
+             "edits": "Píxeles: si se amplía mucho, pierde nitidez.",
+             "vector": "Trazos y formas, sin píxeles: se amplía a cualquier tamaño.",
+             "graphics": "La foto sigue siendo de píxeles; se usa ya, en el tamaño de la pieza."}
+
+
+class DiffPicture(QWidget):
+    """La escena de un módulo en «Diferencias» con un círculo que amplía ×16 el mismo borde de verdad: en los de
+    píxeles, los píxeles de lo que se ve (vecino más próximo: se ven los cuadros); en Vector, la ilustración vuelta a
+    dibujar a ×16 desde sus curvas (borde limpio). En Studio, una cortina antes/después que se arrastra."""
+
+    H = 210
+
+    def __init__(self, module: str, parent=None):
+        super().__init__(parent)
+        self.module = module
+        self.split = 0.5
+        self.setFixedHeight(self.H)
+        self.setMinimumWidth(200)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        if module == "studio":
+            self.setCursor(Qt.SplitHCursor)
+            self.setToolTip(tr("Arrastra para comparar sin revelar y revelada"))
+
+    def _svg(self, w: int, h: int, clean: bool = False) -> str:
+        return ART.diff_scene(self.module, w, h, clean, tr("Mi primera comunión"), tr("Sábado 16 de mayo · 12:00"))
+
+    def zoom_rect(self) -> QRectF:
+        d = min(96, self.height() * .46)
+        return QRectF(self.width() - d - 10, self.height() - d - 8, d, d)
+
+    def zoom_pixmap(self, d: int, dpr: float = 1.0) -> QPixmap:
+        """Lo que enseña el círculo (d × d): ×16 del borde, de verdad."""
+        w, h = self.width(), self.height()
+        zx, zy = ART.zoom_point(self.module, w, h)
+        src = d / ZOOM
+        out = QPixmap(int(d * dpr), int(d * dpr))
+        out.fill(Qt.transparent)
+        p = QPainter(out)
+        if self.module == "vector":   # se vuelve a dibujar desde las curvas: el borde sigue limpio
+            p.setRenderHint(QPainter.Antialiasing)
+            k = ZOOM * dpr
+            QSvgRenderer(QByteArray(self._svg(w, h, clean=True).encode("utf-8"))).render(
+                p, QRectF(-(zx - src / 2) * k, -(zy - src / 2) * k, w * k, h * k))
+        else:                          # los píxeles de lo que se ve, sin suavizar
+            img = svg_pixmap(self._svg(w, h, clean=True) if self.module != "studio" else ART.diff_studio(w, h)[1],
+                             w, h, 1.0).toImage()
+            crop = img.copy(int(zx - src / 2), int(zy - src / 2), max(1, int(round(src))), max(1, int(round(src))))
+            p.drawImage(QRectF(0, 0, out.width(), out.height()),
+                        crop.scaled(out.width(), out.height(), Qt.IgnoreAspectRatio, Qt.FastTransformation))
+        p.end()
+        out.setDevicePixelRatio(dpr)
+        return out
+
+    def paintEvent(self, _e):
+        from PySide6.QtGui import QPainterPath
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        w, h = self.width(), self.height()
+        dpr = self.devicePixelRatioF() or 1.0
+        clip = QPainterPath()
+        clip.addRoundedRect(QRectF(0, 0, w, h), 8, 8)
+        p.setClipPath(clip)
+        if self.module == "studio":
+            before, after = ART.diff_studio(w, h)
+            a, b = svg_pixmap(before, w, h, dpr), svg_pixmap(after, w, h, dpr)
+            x = int(w * self.split)
+            p.drawPixmap(QRectF(0, 0, x, h), a, QRectF(0, 0, x * dpr, h * dpr))
+            p.drawPixmap(QRectF(x, 0, w - x, h), b, QRectF(x * dpr, 0, (w - x) * dpr, h * dpr))
+            p.setPen(QPen(QColor(T.WHITE), 2))
+            p.drawLine(QPointF(x, 0), QPointF(x, h))
+            p.setBrush(QColor(T.WHITE))
+            p.drawEllipse(QPointF(x, h / 2), 8, 8)
+        else:
+            p.drawPixmap(QRectF(0, 0, w, h), svg_pixmap(self._svg(w, h), w, h, dpr), QRectF(0, 0, w * dpr, h * dpr))
+        r = self.zoom_rect()
+        zx, zy = ART.zoom_point(self.module, w, h)
+        p.setPen(QPen(QColor(T.WHITE), 1.2, Qt.DashLine))
+        p.setBrush(Qt.NoBrush)
+        s = r.width() / ZOOM
+        p.drawRect(QRectF(zx - s / 2, zy - s / 2, s, s))
+        circle = QPainterPath()
+        circle.addEllipse(r)
+        p.save()
+        p.setClipPath(circle)
+        p.drawPixmap(r, self.zoom_pixmap(int(r.width()), dpr), QRectF(0, 0, r.width() * dpr, r.height() * dpr))
+        p.restore()
+        p.setPen(QPen(QColor(T.WHITE), 3))
+        p.drawEllipse(r)
+        p.setPen(QColor(T.CHROME))
+        tag = QRectF(r.center().x() - 16, r.top() - 24, 32, 18)
+        p.setBrush(QColor(255, 255, 255, 220))
+        p.setPen(Qt.NoPen)
+        p.drawRoundedRect(tag, 5, 5)
+        p.setPen(QColor(T.CHROME))
+        p.drawText(tag, Qt.AlignCenter, f"×{ZOOM}")
+
+    def mousePressEvent(self, e):
+        self._drag(e)
+
+    def mouseMoveEvent(self, e):
+        if e.buttons() & Qt.LeftButton:
+            self._drag(e)
+
+    def _drag(self, e):
+        if self.module == "studio" and self.width():
+            self.split = max(0.05, min(0.95, e.position().x() / self.width()))
+            self.update()
+
+
 def section(title: str) -> tuple[QFrame, QVBoxLayout]:
     box = QFrame()
     box.setObjectName("mhSection")
@@ -283,6 +394,7 @@ class ModulesScreen(QWidget):
         self.pages: dict[str, QWidget] = {}
         self._build_all()
         self._build_card()
+        self._build_diff()
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)
         self._timer.setInterval(220)
@@ -291,7 +403,7 @@ class ModulesScreen(QWidget):
 
     # ---------------------------------------------------------------- páginas
     def _segments(self):
-        return (("all", "Todos los módulos"),)
+        return (("all", "Todos los módulos"), ("diff", "Diferencias"))
 
     def _add_page(self, key: str, w: QWidget) -> None:
         self.pages[key] = w
@@ -630,6 +742,68 @@ class ModulesScreen(QWidget):
         self.want.setText(text)
         self._timer.stop()
         self._relight()
+
+    # ---------------------------------------------------------------- Diferencias (Studio, Edits, Vector y Graphics)
+    def _build_diff(self) -> None:
+        cmp_ = MC.comparison()
+        w = QWidget()
+        v = QVBoxLayout(w)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.setSpacing(12)
+        v.addWidget(_label(tr("La misma imagen, de cuatro maneras"), "mhLead"))
+        v.addWidget(_label(cmp_["line"], "mhText", True))
+        row = QHBoxLayout()
+        row.setSpacing(14)
+        self.diff_pics: dict[str, DiffPicture] = {}
+        for r in cmp_["rows"]:
+            m = r["module"]
+            box = QFrame()
+            box.setObjectName("mhSection")
+            bv = QVBoxLayout(box)
+            bv.setContentsMargins(13, 12, 13, 13)
+            bv.setSpacing(9)
+            head = QHBoxLayout()
+            head.setSpacing(10)
+            head.addWidget(logo_label(m, 30))
+            head.addWidget(_label(r.get("name", m).upper(), "mhName"))
+            head.addStretch(1)
+            bv.addLayout(head)
+            pic = DiffPicture(m)
+            self.diff_pics[m] = pic
+            bv.addWidget(pic)
+            note = _label(tr(ZOOM_NOTE[m]), "mhText", True)
+            note.setStyleSheet(f"color: {T.OK if m == 'vector' else T.WARN};")
+            bv.addWidget(note)
+            for key, title in cmp_["columns"].items():
+                if r.get(key):
+                    bv.addWidget(_label(title.upper(), "mhLbl"))
+                    bv.addWidget(_label(r[key], "mhText", True))
+            card_btn = QPushButton(tr("Su ficha ›"))
+            card_btn.setObjectName("mhLink")
+            card_btn.clicked.connect(lambda _=False, mm=m: self.show_card(mm))
+            bv.addWidget(card_btn)
+            bv.addStretch(1)
+            row.addWidget(box, 1)
+        v.addLayout(row)
+        rules = QHBoxLayout()
+        rules.setSpacing(12)
+        for a, b in (("studio", "edits"), ("graphics", "vector"), ("edits", "vector")):
+            c = MC.confusion(a, b)
+            if c:
+                t = _label(f"<b>{MC.card(a)['name']} {tr('o')} {MC.card(b)['name']}</b> · {c['rule']}", "mhMuted", True)
+                box = QFrame()
+                box.setObjectName("mhSection")
+                QVBoxLayout(box).addWidget(t)
+                rules.addWidget(box, 1)
+        v.addLayout(rules)
+        v.addStretch(1)
+        scroll = QScrollArea()
+        scroll.setObjectName("mhScroll")
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.NoFrame)
+        w.setObjectName("mhInner")
+        scroll.setWidget(w)
+        self._add_page("diff", scroll)
 
     def keyPressEvent(self, e):
         if e.key() == Qt.Key_Escape and self.page() == "card":

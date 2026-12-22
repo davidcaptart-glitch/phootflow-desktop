@@ -287,7 +287,9 @@ def diff_studio(w: float, h: float) -> tuple[str, str]:
 
 
 def zoom_point(module: str, w: float, h: float) -> tuple[float, float]:
-    """Dónde se amplía el borde: el hombro de la persona contra el cielo (mismo sitio en los cuatro)."""
-    if module == "graphics":   # la foto está dentro de la pieza
-        return w * .08 + w * .84 * .44, h * .06 + h * .6 * .55
-    return w * .44, h * .55
+    """Dónde se amplía el borde: un punto del hombro derecho de la persona, contra el cielo (en los cuatro, el mismo
+    sitio de la escena; en Graphics, dentro de la foto de la pieza)."""
+    x, y = w * .38 + h * .067, h * .572      # la curva del hombro a t = 0,3 (ver `photo`)
+    if module == "graphics":
+        return w * .08 + x * .84, h * .06 + y * .6
+    return x, y

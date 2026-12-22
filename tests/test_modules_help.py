@@ -134,6 +134,30 @@ class ScreenTest(unittest.TestCase):
         finally:
             HH.MC.access = orig
 
+    def test_differences_zoom_is_real(self):
+        s = self._screen()
+        s.show_page("diff")
+        s.show()
+        self.app.processEvents()
+        self.assertEqual(set(s.diff_pics), set(ART.DIFF))
+
+        def colors(m):
+            img = s.diff_pics[m].zoom_pixmap(96).toImage()
+            return {img.pixel(x, y) for x in range(0, 96, 2) for y in range(0, 96, 2)}
+        pix, vec = colors("edits"), colors("vector")
+        self.assertLessEqual(len(pix), 36)                       # bloques de 16 px: pocos colores, se ven los cuadros
+        self.assertGreater(len(vec), len(pix))                   # vuelto a dibujar: el borde se suaviza
+        img = s.diff_pics["edits"].zoom_pixmap(96).toImage()
+        self.assertEqual(img.pixel(1, 1), img.pixel(14, 14))     # un píxel de la foto = un cuadro de 16 × 16
+        st = s.diff_pics["studio"]
+        from PySide6.QtCore import QPointF, Qt
+        from PySide6.QtGui import QMouseEvent
+        from PySide6.QtCore import QEvent
+        ev = QMouseEvent(QEvent.MouseButtonPress, QPointF(st.width() * .2, 20), QPointF(st.width() * .2, 20),
+                         Qt.LeftButton, Qt.LeftButton, Qt.NoModifier)
+        st.mousePressEvent(ev)
+        self.assertAlmostEqual(st.split, 0.2, places=1)          # la cortina antes/después se arrastra
+
     def test_shell_wiring(self):
         from PySide6.QtWidgets import QStackedWidget, QWidget
         import shell_wiring as SW
