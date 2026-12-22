@@ -91,7 +91,7 @@ class GradientBar(QWidget):
         g = QLinearGradient(b.left(), 0, b.right(), 0)
         g.setStops([(s["o"], VR.qcolor(s["c"])) for s in self.stops])
         p.fillRect(b, g)
-        p.setPen(QPen(QColor("#3a3f4b"), 1))
+        p.setPen(QPen(QColor(T.EDGE), 1))
         p.setBrush(Qt.NoBrush)
         p.drawRect(b)
         for i, s in enumerate(self.stops):
@@ -106,8 +106,8 @@ class GradientBar(QWidget):
             path.lineTo(x - 6, y + 5)
             path.closeSubpath()
             sel = i == self.current
-            p.setPen(QPen(QColor(T.ACCENT if sel else "#8a90a2"), 2 if sel else 1))
-            p.setBrush(QColor("#0d1018"))
+            p.setPen(QPen(QColor(T.ACCENT if sel else T.MUTED), 2 if sel else 1))
+            p.setBrush(QColor(T.SURFACE))
             p.drawPath(path)
             inner = QRectF(x - 4, y + 6, 8, self.STOP_H - 8)
             checker(p, inner, 2)

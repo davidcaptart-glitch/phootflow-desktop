@@ -73,8 +73,8 @@ HINTS = {
 }
 HANDLES = ("nw", "n", "ne", "e", "se", "s", "sw", "w")
 RULER = 20  # grosor de las reglas, en píxeles
-CANVAS_BG = "#1e1e1e"  # alrededor de las mesas: gris neutro (vector_studio.PALETTE)
-RULER_BG = "#232323"
+CANVAS_BG = T.BG  # alrededor de las mesas: el lienzo neutro del estilo común (theme.py)
+RULER_BG = T.CHROME
 GUIDE_COLOR = QColor(0, 194, 255)
 H_SIZE = 7
 SNAP_PX = 6
@@ -861,7 +861,7 @@ class VectorCanvas(QWidget):
     def _paint_rulers(self, p: QPainter) -> None:
         p.save()
         p.setRenderHint(QPainter.Antialiasing, False)
-        bg, line, txt = QColor(RULER_BG), QColor("#3a3a3a"), QColor("#9b9b9b")
+        bg, line, txt = QColor(RULER_BG), QColor(T.EDGE), QColor(T.MUTED)
         W, H = self.width(), self.height()
         p.fillRect(QRectF(0, 0, W, RULER), bg)
         p.fillRect(QRectF(0, 0, RULER, H), bg)

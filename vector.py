@@ -230,17 +230,17 @@ class SwatchPair(QWidget):
     def _sq(self, p, x, y, c, ring=False):
         from PySide6.QtCore import QRectF
         r = QRectF(x, y, 26, 26)
-        p.setPen(QPen(QColor("#3a3f4b"), 1))
+        p.setPen(QPen(QColor(T.EDGE), 1))
         if c:
             p.setBrush(VR.paint_brush(c, (r.left(), r.top(), r.right(), r.bottom())))
         else:
-            p.setBrush(QColor("#ffffff"))
+            p.setBrush(QColor(T.WHITE))
         p.drawRect(r)
         if ring:
             p.setBrush(QColor(T.CHROME))
             p.drawRect(r.adjusted(7, 7, -7, -7))
         if not c:
-            p.setPen(QPen(QColor("#e5484d"), 2))
+            p.setPen(QPen(QColor(T.DANGER), 2))
             p.drawLine(r.bottomLeft(), r.topRight())
 
     def paintEvent(self, _e):

@@ -29,18 +29,19 @@ import vector_model as VM
 import vector_paint as VP
 
 # ------------------------------------------------------------------ tema
+# los tokens del estilo común (theme.py, docs/estilo_comun.md): antes era un gris propio al estilo de Affinity
 PALETTE = {
-    "canvas": "#1e1e1e",   # mesa de trabajo alrededor de las mesas (pasteboard)
-    "chrome": "#262626",   # barras
-    "panel": "#2d2d2d",    # paneles
-    "field": "#3a3a3a",    # campos
-    "hover": "#444444",
-    "edge": "#171717",     # bordes oscuros entre zonas
-    "line": "#3f3f3f",
-    "text": "#dcdcdc",
-    "muted": "#9b9b9b",
-    "faint": "#6e6e6e",
-    "ruler": "#232323",
+    "canvas": T.BG,        # alrededor de las mesas (pasteboard): el lienzo neutro de todos los módulos
+    "chrome": T.CHROME,    # barras
+    "panel": T.SURFACE,    # paneles
+    "field": T.SURFACE_2,  # campos
+    "hover": T.SURFACE_3,
+    "edge": T.BORDER,      # cortes entre zonas
+    "line": T.LINE,
+    "text": T.TEXT,
+    "muted": T.MUTED,
+    "faint": T.FAINT,
+    "ruler": T.CHROME,
 }
 P = PALETTE
 ACC = T.ACCENT
@@ -61,10 +62,10 @@ QTabBar::tab {{ background: {P['chrome']}; color: {P['muted']}; padding: 5px 8px
                 font-size: 8.5pt; }}
 QTabBar::tab:selected {{ background: {P['panel']}; color: {P['text']}; }}
 QTabBar::tab:hover:!selected {{ color: {P['text']}; }}
-QToolButton#vecTool {{ background: transparent; border: 1px solid transparent; border-radius: 4px; padding: 4px; }}
+QToolButton#vecTool {{ background: transparent; border: 1px solid transparent; border-radius: 7px; padding: 4px; }}
 QToolButton#vecTool:hover {{ background: {P['hover']}; }}
 QToolButton#vecTool:checked {{ background: {P['field']}; border: 1px solid {P['line']}; }}
-QToolButton#vecPersona {{ background: transparent; border: 1px solid transparent; border-radius: 4px;
+QToolButton#vecPersona {{ background: transparent; border: 1px solid transparent; border-radius: 7px;
                           padding: 3px 5px; }}
 QToolButton#vecPersona:hover {{ background: {P['hover']}; }}
 QToolButton#vecPersona:checked {{ background: {P['field']}; border: 1px solid {P['line']}; }}
@@ -74,7 +75,7 @@ QLineEdit#vecName:hover, QLineEdit#vecName:focus {{ border: 1px solid {P['line']
 QTreeWidget#vecLayers, QListWidget#vecList {{ background: {P['panel']}; border: none; color: {P['text']}; }}
 QTreeWidget#vecLayers::item, QListWidget#vecList::item {{ padding: 3px 0; }}
 QTreeWidget#vecLayers::item:selected, QListWidget#vecList::item:selected {{ background: rgba(245, 13, 138, 0.22);
-                                                                          color: #ffffff; }}
+                                                                          color: {T.TEXT_STRONG}; }}
 QTreeWidget#vecLayers::branch:selected {{ background: rgba(245, 13, 138, 0.22); }}
 QLabel#vecDockTitle {{ background: {P['chrome']}; color: {P['text']}; padding: 5px 8px; font-size: 8.5pt; }}
 QFrame#vecCtx QCheckBox, QWidget#vecPage QCheckBox {{ color: {P['text']}; }}
@@ -83,14 +84,15 @@ QLabel#vecCtxTitle {{ color: {P['text']}; font-weight: 600; padding-right: 6px; 
 QLabel#vecHint {{ color: {P['faint']}; }}
 QFrame#vecBar QComboBox, QFrame#vecCtx QComboBox, QFrame#vecCtx QAbstractSpinBox, QFrame#vecCtx QLineEdit,
 QWidget#vecPage QComboBox, QWidget#vecPage QAbstractSpinBox, QWidget#vecPage QLineEdit {{
-    background: {P['field']}; border: 1px solid {P['edge']}; border-radius: 3px; color: {P['text']};
+    background: {P['field']}; border: 1px solid {T.EDGE}; border-radius: 6px; color: {P['text']};
     padding: 2px 5px; min-height: 20px; }}
 QFrame#vecCtx QComboBox:hover, QFrame#vecCtx QAbstractSpinBox:hover,
-QWidget#vecPage QComboBox:hover, QWidget#vecPage QAbstractSpinBox:hover {{ border: 1px solid {P['line']}; }}
-QWidget#vecPage QPushButton, QFrame#vecCtx QPushButton {{ background: {P['field']}; border: 1px solid {P['edge']};
-    border-radius: 3px; color: {P['text']}; padding: 3px 10px; }}
-QWidget#vecPage QPushButton:hover, QFrame#vecCtx QPushButton:hover {{ background: {P['hover']}; }}
-QWidget#vecPage QPushButton#primary, QFrame#vecCtx QPushButton#primary {{ background: {ACC}; color: #ffffff;
+QWidget#vecPage QComboBox:hover, QWidget#vecPage QAbstractSpinBox:hover {{ border: 1px solid {T.EDGE_HOVER}; }}
+QWidget#vecPage QPushButton, QFrame#vecCtx QPushButton {{ background: {P['hover']}; border: 1px solid {T.EDGE};
+    border-radius: 7px; color: {T.TEXT_SOFT}; padding: 3px 10px; }}
+QWidget#vecPage QPushButton:hover, QFrame#vecCtx QPushButton:hover {{ border: 1px solid {T.EDGE_HOVER}; }}
+QWidget#vecPage QPushButton#primary, QFrame#vecCtx QPushButton#primary {{
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 {ACC}, stop:1 {T.VIOLET}); color: {T.WHITE};
     border: none; font-weight: 600; }}
 QFrame#vecSep {{ background: {P['line']}; }}
 """

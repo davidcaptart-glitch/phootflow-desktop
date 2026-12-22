@@ -582,8 +582,8 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   `vector_symmetry_ui.py`: botón de la barra (grupo elegido o capa activa), ejes discontinuos en el lienzo
   (`paint_axes`) y la unidad del grosor (`doc["view"]["stroke_unit"]` px/mm/pt, Ver › Unidad; el estilo guarda px).
   Pruebas en `tests/test_vector_symmetry.py`.
-  Interfaz al estilo de Affinity (`vector_studio.py`, código e iconos propios): tema gris neutro (`PALETTE`, el
-  lienzo en `VC.CANVAS_BG`), modos (`PERSONAS`: Vector, Pincel con menos herramientas, Exportar con el panel
+  Interfaz al estilo de Affinity (`vector_studio.py`, código e iconos propios): `PALETTE` = los tokens de `theme.py`
+  (alrededor de las mesas `T.BG`, reglas `T.CHROME`; `VC.CANVAS_BG`/`RULER_BG`), modos (`PERSONAS`: Vector, Pincel con menos herramientas, Exportar con el panel
   Exportación: mesas × PNG en varios tamaños + SVG a una carpeta, `export_names`, `VectorView.export_batch`), barra de
   contexto (`ContextBar`: relleno/trazo/grosor, forma, texto, suavizado del lápiz `pencil_smooth`, mesa, vista; la
   pista de la herramienta cuando no hay más), herramientas agrupadas (`ToolGroupButton`, `TOOL_GROUPS`: las formas;
