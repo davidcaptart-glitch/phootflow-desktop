@@ -101,3 +101,23 @@ atraviese; `mesh.self_cuts` lo encuentra. Subir el detalle de una parte ya escul
 - **Avisa** si una parte se atraviesa a sí misma, y en STL de que son cuerpos sueltos y no una sola piel.
 
 Límites: un `.pfsculpt` suelto no lleva dentro sus mallas; para pasarlo a otro PC hará falta un paquete. RENDER lee GLB y OBJ, no STL.
+
+## 5. El personaje de prueba y estado
+
+«Brote», un duende inventado para esto (`tests/sculpt_drawing.py`): 15 capas de VECTOR → 15 partes y 45.000 triángulos, retocado con los
+cuatro pinceles (25 trazos), guardado, abierto, exportado a los tres formatos y deshecho entero hasta el punto de partida exacto. Las imágenes
+no van al repositorio.
+
+Lo que se ve en ellas:
+- De frente se reconoce el dibujo. De lado, el dibujo del cuerpo (las rayas) acaba en la costura y la espalda es lisa: es lo elegido, para que no salga la
+  cara en la nuca. Con `back_paint` «drawing» las rayas siguen por detrás.
+- Los grosores y profundidades de Brote los puso quien hizo la prueba (`RECIPES`). Con los de partida sale una figura, pero más plana de lo que se espera.
+- **Anillos muy tenues** en lo redondo: son de las sombras de `render3d`, no de la malla. Salen igual en una esfera exacta y desaparecen al
+  quitar las sombras. Sin tocar.
+
+**Hecho:** volumen, pinceles, deshacer, guardar, abrir, exportar. **Sin hacer:** la ventana (espera a David), registrar el módulo, paquete para otro PC.
+
+**Sin probar:** abrir lo exportado en Blender, en un laminador o en RENDER con su ventana; una tableta con presión; un dibujo real de David; pintar
+mientras se esculpe (mandar a la tarjeta solo lo cambiado); figuras de varios cientos de miles de triángulos de principio a fin.
+
+**Por decidir:** `manifold3d` para una sola piel (lo pide la impresión 3D); cuánto detalle se deja subir por parte, porque hacer una de 500.000 triángulos tarda 27 s.
