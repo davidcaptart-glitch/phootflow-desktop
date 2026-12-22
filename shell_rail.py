@@ -2,12 +2,17 @@
 abajo, la P de PhootFlow, los siete módulos con su logo (brand_icons, familia C), Library, Academy, Ajustes, una línea
 y Exportar.
 
-Solo interfaz: el Shell decide qué hace cada botón (`add_module` devuelve el botón para su QButtonGroup)."""
+Solo interfaz: el Shell decide qué hace cada botón (`add_module` devuelve el botón para su QButtonGroup).
+
+Ventanas bajas (decisión de David): la P, Library, Academy, Ajustes y Exportar quedan siempre fijos; los módulos van en
+una zona que se desplaza (`ModuleScroll`): sin barra, con rueda, arrastre táctil y teclado; si no caben, un degradado
+con un chevrón arriba o abajo dice que hay más (clic = un módulo más). El módulo marcado o con el foco se pone a la vista
+solo. Los botones nunca se aplastan y el carril no sube el alto mínimo de la ventana."""
 from __future__ import annotations
 
-from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtCore import QEvent, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QPixmap
-from PySide6.QtWidgets import QFrame, QLabel, QToolButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QFrame, QLabel, QScrollArea, QScroller, QToolButton, QVBoxLayout, QWidget
 
 import brand_icons as BI
 
@@ -36,7 +41,94 @@ QToolButton#railExport { min-width: 64px; max-width: 64px; min-height: 58px; max
 QToolButton#railExport:hover { background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #FF2C9C, stop:1 #8E49FF); }
 QToolButton#railExport:disabled { background: #1A1F2D; color: #5A6275; }
 QFrame#railLine { background: #1F2534; max-height: 1px; min-height: 1px; }
+QScrollArea#railScroll, QWidget#railMods { background: transparent; border: 0; }
+QToolButton#railMore { border: 0; padding: 0; color: #D9DCE6; font-size: 13px; font-weight: 600; }
+QToolButton#railMore:hover { color: #FFFFFF; }
+QToolButton#railMore[edge="top"] { background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #05070F,
+    stop:0.55 rgba(5,7,15,200), stop:1 rgba(5,7,15,0)); }
+QToolButton#railMore[edge="bottom"] { background: qlineargradient(x1:0, y1:1, x2:0, y2:0, stop:0 #05070F,
+    stop:0.55 rgba(5,7,15,200), stop:1 rgba(5,7,15,0)); }
 """
+
+MORE_H = 18        # alto de la franja «hay más»
+STEP = 62          # un botón de módulo + su separación
+
+
+class ModuleScroll(QScrollArea):
+    """La zona de los módulos: se desplaza sin barra y avisa con ▴/▾ de lo que queda fuera."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setObjectName("railScroll")
+        self.setFrameShape(QFrame.NoFrame)
+        self.setWidgetResizable(True)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.setFocusPolicy(Qt.NoFocus)
+        self.inner = QWidget()
+        self.inner.setObjectName("railMods")
+        self.lay = QVBoxLayout(self.inner)
+        self.lay.setContentsMargins(0, 0, 0, 0)
+        self.lay.setSpacing(4)
+        self.lay.addStretch(1)
+        self.setWidget(self.inner)
+        self.setMinimumHeight(STEP)          # el carril nunca exige más alto que un módulo
+        QScroller.grabGesture(self.viewport(), QScroller.TouchGesture)
+        self.more = {}
+        import icons as I
+        for edge, ico, d in (("top", "chev_up", -1), ("bottom", "chev_down", 1)):
+            b = QToolButton(self)
+            b.setObjectName("railMore")
+            b.setProperty("edge", edge)
+            b.setIcon(I.icon(ico, 16, "#D9DCE6"))
+            b.setIconSize(QSize(16, 16))
+            b.setCursor(Qt.PointingHandCursor)
+            b.setFocusPolicy(Qt.NoFocus)
+            b.setToolTip("Hay más módulos: desplaza con la rueda o pulsa aquí")
+            b.clicked.connect(lambda _=False, d=d: self.step(d))
+            b.hide()
+            self.more[edge] = b
+        sb = self.verticalScrollBar()
+        sb.valueChanged.connect(lambda _v: self._edges())
+        sb.rangeChanged.connect(lambda *_a: self._edges())
+
+    def add(self, w: QWidget) -> None:
+        self.lay.insertWidget(self.lay.count() - 1, w, 0, Qt.AlignHCenter)
+        w.installEventFilter(self)
+        if hasattr(w, "toggled"):
+            w.toggled.connect(lambda on, w=w: on and QTimer.singleShot(0, lambda: self.show_widget(w)))
+
+    def step(self, d: int) -> None:
+        sb = self.verticalScrollBar()
+        sb.setValue(sb.value() + d * STEP)
+
+    def show_widget(self, w: QWidget) -> None:
+        """Pone el botón a la vista (sin que lo tapen las franjas ▴/▾)."""
+        if w.isVisibleTo(self.inner):
+            self.ensureWidgetVisible(w, 0, MORE_H)
+
+    def eventFilter(self, obj, e):
+        if e.type() == QEvent.FocusIn:
+            self.show_widget(obj)
+        return False
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        for w in self.inner.findChildren(QToolButton):   # al encoger, el módulo marcado sigue a la vista
+            if w.isCheckable() and w.isChecked():
+                QTimer.singleShot(0, lambda w=w: self.show_widget(w))
+        self._edges()
+
+    def _edges(self) -> None:
+        sb = self.verticalScrollBar()
+        w = self.width()
+        top, bot = self.more["top"], self.more["bottom"]
+        top.setGeometry(0, 0, w, MORE_H)
+        bot.setGeometry(0, self.height() - MORE_H, w, MORE_H)
+        top.setVisible(sb.value() > sb.minimum())
+        bot.setVisible(sb.value() < sb.maximum())
+        top.raise_()
+        bot.raise_()
 
 
 def _rail_button(text: str, tip: str, name: str = "railBtn") -> QToolButton:
@@ -79,10 +171,9 @@ class ModuleRail(QFrame):
                 self.mark.setPixmap(pm)
         v.addWidget(self.mark, 0, Qt.AlignHCenter)
         v.addSpacing(10)
-        self._mods = QVBoxLayout()
-        self._mods.setSpacing(4)
-        v.addLayout(self._mods)
-        v.addStretch(1)
+        self.scroll = ModuleScroll()
+        self._mods = self.scroll.lay
+        v.addWidget(self.scroll, 1)
         self.b_library = _rail_button("Library", "Library: todos tus recursos de PhootFlow (fotos, diseños, vectores, "
                                       "marcas…) en un solo catálogo", "railLibrary")
         self.b_library.clicked.connect(self.library)
@@ -145,6 +236,12 @@ class ModuleRail(QFrame):
         b.setProperty("module", key)
         if key in BI.MODULES:
             b.setIcon(BI.qicon(key, 24, dim_off=True))
-        self._mods.addWidget(b, 0, Qt.AlignHCenter)
+        self.scroll.add(b)
         self.buttons[key] = b
         return b
+
+    def show_current(self) -> None:
+        """Pone a la vista el módulo marcado (lo llama el Shell al cambiar de módulo, también por Ctrl+K)."""
+        for b in self.buttons.values():
+            if b.isChecked():
+                self.scroll.show_widget(b)

@@ -60,5 +60,76 @@ class TestRail(unittest.TestCase):
         self.assertEqual(pm.deviceIndependentSize().width(), 24)
 
 
+
+class TestRailScroll(unittest.TestCase):
+    """Ventanas bajas: los módulos se desplazan; Library, Academy, Ajustes y Exportar siguen fijos."""
+
+    @classmethod
+    def setUpClass(cls):
+        from PySide6.QtWidgets import QApplication
+        cls.app = QApplication.instance() or QApplication([])
+
+    def make(self, n, h):
+        from PySide6.QtWidgets import QButtonGroup
+        from shell_rail import ModuleRail
+        import engine as E
+        r = ModuleRail(E.asset("mark.png"))
+        self.g = QButtonGroup()
+        keys = list(BI.MODULES) + ["forms", "sculpt", "render"][:max(0, n - 7)]
+        for k in keys[:n]:
+            self.g.addButton(r.add_module(k, k.title(), "tip"))
+        r.resize(r.width(), h)
+        r.show()
+        self.app.processEvents()
+        return r
+
+    def fixed_visible(self, r):
+        for b in (r.b_library, r.b_academy, r.b_settings, r.b_export):
+            self.assertTrue(b.isVisible())
+            self.assertGreaterEqual(b.height(), 58)
+            self.assertLessEqual(b.geometry().bottom(), r.height())
+
+    def test_todo_cabe_sin_flechas(self):
+        r = self.make(7, 900)
+        self.assertTrue(r.scroll.more["top"].isHidden() and r.scroll.more["bottom"].isHidden())
+        self.fixed_visible(r)
+        self.assertTrue(all(b.height() == 58 for b in r.buttons.values()))
+        r.close()
+
+    def test_diez_en_520(self):
+        r = self.make(10, 520)
+        self.fixed_visible(r)
+        self.assertTrue(all(b.height() == 58 for b in r.buttons.values()))   # nunca se aplastan
+        self.assertFalse(r.scroll.more["bottom"].isHidden())                 # hay más abajo
+        self.assertTrue(r.scroll.more["top"].isHidden())
+        last = r.buttons["render"]
+        last.click()                                                         # como Ctrl+K: se marca y se ve
+        self.app.processEvents()
+        top = last.mapTo(r.scroll.viewport(), last.rect().topLeft()).y()
+        self.assertGreaterEqual(top, 0)
+        self.assertLessEqual(top + last.height(), r.scroll.viewport().height())
+        self.assertFalse(r.scroll.more["top"].isHidden())
+        r.scroll.more["top"].click()
+        self.app.processEvents()
+        self.assertLess(r.scroll.verticalScrollBar().value(), r.scroll.verticalScrollBar().maximum())
+        r.close()
+
+    def test_al_encoger_sigue_a_la_vista(self):
+        r = self.make(10, 900)
+        r.buttons["render"].click()
+        r.resize(r.width(), 520)
+        for _ in range(3):
+            self.app.processEvents()
+        b = r.buttons["render"]
+        top = b.mapTo(r.scroll.viewport(), b.rect().topLeft()).y()
+        self.assertGreaterEqual(top, 0)
+        self.assertLessEqual(top + b.height(), r.scroll.viewport().height())
+        r.close()
+
+    def test_no_sube_el_alto_minimo(self):
+        r = self.make(10, 900)
+        self.assertLessEqual(r.minimumSizeHint().height(), 440)
+        r.close()
+
 if __name__ == "__main__":
     unittest.main()
