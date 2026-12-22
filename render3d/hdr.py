@@ -117,7 +117,8 @@ def set_photo(doc: dict, blobs: SD.Blobs, path: str, sun: bool = True) -> dict:
     doc["textures"].pop(doc["env"].get("texture"), None)
     doc["textures"][tid] = {"name": name[:200], "mime": MIME, "wrap": "repeat", "file": blobs.put_tex(data, MIME)}
     k = 0.45 / max(got["mean"], 1e-6)
-    doc["env"] = SC.environment({"kind": "photo", "texture": tid, "strength": k, "clip": s["clip"] if s else 0.0})
+    doc["env"] = SC.environment({"kind": "photo", "texture": tid, "strength": k, "clip": s["clip"] if s else 0.0,
+                                 "source": os.path.abspath(path)})
     doc["lights"] = [li for li in doc["lights"] if not li.get("from_env")]
     if s:
         li = SC.light("sun", name="Sol de la foto", dir=[-v for v in s["dir"]], color=s["color"], angle=s["angle"], intensity=s["lux"] * k)

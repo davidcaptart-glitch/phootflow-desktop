@@ -582,5 +582,33 @@ class FashionAdapter(_DocsAdapter):
         return res
 
 
+class RenderAdapter(_DocsAdapter):
+    """Las escenas 3D (`render3d.scene_doc`), cada una en su carpeta. Los modelos importados, las prendas y los vehículos
+    que llevan «se usan en» la escena, también los copiados: la escena salió de ellos."""
+    name, module, editable_in = "render", "render", "env:render"
+    folder, ext, doc_type = ("render", "proyectos"), ".pfscene", "model3d.scene"
+
+    def files(self):
+        d = self.root()
+        try:
+            names = sorted(os.listdir(d))
+        except OSError:
+            return []
+        return [p for p in (os.path.join(d, n, "proyecto" + self.ext) for n in names[:MAX_FILES]) if os.path.isfile(p)]
+
+    def load(self, path):
+        d = _read_json(path)
+        return d if isinstance(d, dict) and isinstance(d.get("nodes"), list) else None
+
+    def meta(self, doc):
+        return {"objects": sum(1 for n in doc["nodes"] if isinstance(n, dict) and n.get("mesh")), "shots": len(doc.get("shots") or [])}
+
+    def used(self, doc):
+        m = doc.get("models")
+        out = [x["source"].get("path") for x in (m.values() if isinstance(m, dict) else ())
+               if isinstance(x, dict) and isinstance(x.get("source"), dict)]
+        return out + [doc["env"].get("source")] if isinstance(doc.get("env"), dict) else out      # y la foto 360°
+
+
 MODULE_ADAPTERS = (EventsAdapter, StudioAdapter, EditsAdapter, GraphicsAdapter, VectorAdapter, FlowAdapter,
-                   FashionAdapter)
+                   FashionAdapter, RenderAdapter)

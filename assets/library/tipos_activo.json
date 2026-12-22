@@ -79,6 +79,8 @@
 
     {"id": "model3d", "label": "Modelo 3D", "icon": "cube", "ext": [".glb", ".gltf", ".obj", ".fbx", ".stl", ".3mf", ".usdz", ".ply"],
      "meta": [{"key": "triangles", "label": "Triángulos", "type": "int"}, {"key": "units", "label": "Unidades", "type": "str"}]},
+    {"id": "model3d.scene", "parent": "model3d", "label": "Escena 3D", "ext": [".pfscene"],
+     "meta": [{"key": "objects", "label": "Objetos", "type": "int"}, {"key": "shots", "label": "Tomas", "type": "int"}]},
     {"id": "material", "label": "Material o textura", "icon": "texture", "ext": [".sbsar", ".mtlx", ".exr", ".hdr"],
      "meta": [{"key": "tileable", "label": "Repetible", "type": "bool"}, {"key": "scale_mm", "label": "Escala (mm)", "type": "number"}]},
     {"id": "material.texture", "parent": "material", "label": "Textura"},
