@@ -84,6 +84,29 @@ class TestBars(unittest.TestCase):
         self.assertFalse(t.tabs["graphics"].name.isHidden())
         t.close()
 
+    def test_con_todo_abierto_cabe_en_1366(self):
+        """Con el estilo de la aplicación, que es más ancho: 1366 menos los 76 del carril."""
+        import app as A
+        old = APP.styleSheet()
+        A.make_app()
+        self.addCleanup(APP.setStyleSheet, old)
+        for cur in SB.DOC_MODULES:
+            t = SB.SessionTabs()
+            t.set_session("Boda de Ana y Luis")
+            t.resize(1290, 42)
+            t.show()
+            for k in (*SB.SESSION_MODULES, *SB.DOC_MODULES, cur):
+                t.show_module(k, "Un nombre bastante largo de " + k)
+            for _ in range(4):
+                APP.processEvents()
+            self.assertLessEqual(t.minimumSizeHint().width(), 1290, cur)
+            self.assertEqual([k for k, x in t.tabs.items() if not x.name.isHidden()], [cur])
+            self.assertFalse(t.tabs[cur].close.isHidden())
+            t.resize(3000, 42)
+            APP.processEvents()
+            self.assertFalse(any(x.close.isHidden() for x in t.tabs.values()))
+            t.close()
+
     def test_session_tabs_journey(self):
         t = SB.SessionTabs()
         t.set_session("Boda")

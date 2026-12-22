@@ -345,7 +345,7 @@ class SessionTabs(QFrame):
         self.current = ""
         self.next_keys: list[str] = []
         self._fitted = ""
-        self.tight = 0      # 1: el recorrido, solo con sus logos; 2: también las pestañas que no se ven
+        self.tight = 0      # 1: el recorrido, solo con sus logos; 2: también las pestañas que no se ven, y sin ×
         self.set_session("")
 
     # -------------------------------------------------------- con muchos módulos abiertos la ventana no crece
@@ -355,7 +355,7 @@ class SessionTabs(QFrame):
         if level >= 1:
             n += sum(c.fontMetrics().horizontalAdvance(c.text()) + 10 for k, c in self.chips.items() if k != self.current)
         if level >= 2:
-            n += sum(t.name.minimumSizeHint().width() + t.layout().spacing() for k, t in self.tabs.items() if k != self.current)
+            n += sum(t.name.minimumSizeHint().width() + t.close.minimumSizeHint().width() + 2 * t.layout().spacing() for k, t in self.tabs.items() if k != self.current)
         return n
 
     def _need(self, level: int) -> int:
@@ -373,6 +373,7 @@ class SessionTabs(QFrame):
             c.setToolButtonStyle(Qt.ToolButtonIconOnly if level and k != self.current else Qt.ToolButtonTextBesideIcon)
         for k, t in self.tabs.items():
             t.name.setVisible(level < 2 or k == self.current)
+            t.close.setVisible(level < 2 or k == self.current)
         self.updateGeometry()
 
     def resizeEvent(self, e):
