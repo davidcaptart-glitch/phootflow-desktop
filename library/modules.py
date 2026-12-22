@@ -32,7 +32,7 @@ from library.adapters import Adapter, _ent, session_ref
 
 SESSIONS_FILE = "sesiones_events.json"
 CACHE_FILE = "modulos_cache.json"
-CACHE_VERSION = 4                    # sube al cambiar lo que se deduce: lo guardado se vuelve a leer
+CACHE_VERSION = 5                    # sube al cambiar lo que se deduce: lo guardado se vuelve a leer
 DELIVERY = (("Entrega", "Color"), ("Entrega", "Blanco y negro"))
 IMG_EXT = {".jpg", ".jpeg", ".png", ".webp", ".tif", ".tiff", ".bmp", ".gif", ".heic", ".heif", ".avif", ".svg"}
 MAX_FILES = 20000                    # tope por fuente: una carpeta enorme no bloquea LIBRARY
@@ -287,6 +287,12 @@ class EventsAdapter(ModuleAdapter):
             meta = {"events": ev}
             if data.get("when"):
                 meta["captured"] = str(data["when"])[:19]
+            sa = data.get("scene_ai")
+            if isinstance(sa, dict) and sa:                  # la escena que vio la IA (para `library.suggest`)
+                try:
+                    meta["scene"] = str(max(sa, key=lambda k: float(sa[k])))
+                except (TypeError, ValueError):
+                    pass
             res["assets"].append((p, {"module": "events", "meta": meta}))
             aref = C.asset_ref(C.asset_id(p))
             res["relations"].append((aref, "belongs_to", sref))

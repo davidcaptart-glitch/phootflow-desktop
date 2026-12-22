@@ -197,3 +197,13 @@ LIFO del cargador) y guarda en memoria como mucho `THUMB_CACHE`.
   original (diseño de Graphics, imagen, SVG) o, si ya no está, la copia de `fashion/recursos`; la copia `derived_from`
   el original. `Catalog.usage(ref)` = `used_in` (documentos que lo usan) y `uses` (lo que usa), también en
   `asset_card`; el panel del archivo lo enseña en «DÓNDE SE USA» / «LO QUE USA» (clic = abrirlo en su módulo).
+
+### 8.10 Sugerencias por carpeta, fecha y escena (`library/suggest.py`)
+
+Lo ya confirmado enseña lo que falta: si al menos `MIN_SUPPORT` archivos de una carpeta, o del mismo día de captura
+(`meta["captured"]`), son de X con `belongs_to` confirmado a mano y son la mayoría de los decididos (`MIN_SHARE`), los
+demás se proponen como de X; la escena que vio la IA de Events (`meta["scene"]`, la más probable de `scene_ai`) suma
+`SCENE_BONUS`, nunca basta sola. Fuentes «folder», «date», «scene», confianza ≤ `MAX_SCORE`, motivo en la nota.
+Nunca entidades sensibles, nunca la sesión (eso ya es la carpeta), nada se confirma solo, lo rechazado no vuelve y
+sin confirmaciones no propone nada. `proposals` = solo mirar; `suggest` = crearlas. En la pantalla: «Proponer por
+carpeta y fecha» en Por decidir; en Ctrl+K, `library.suggest`.

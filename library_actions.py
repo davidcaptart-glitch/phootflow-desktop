@@ -44,6 +44,7 @@ def handlers(get_shell) -> dict:
         "library.new_entity": on(lambda s: (s.go("entities"), s.new_entity())),
         "library.duplicates": on(lambda s: (s.go("explore"), s.find_dupes())),
         "library.refresh": on(lambda s: s.reload_workspaces()),
+        "library.suggest": on(lambda s: (s.go("pending"), s.propose_neighbors())),
     }
 
 

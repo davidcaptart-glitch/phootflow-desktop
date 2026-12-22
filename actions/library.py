@@ -20,4 +20,6 @@ register_all([
        keywords="biblioteca cliente empresa persona campaña proveedor crear"),
     _a("duplicates", "Library: buscar archivos repetidos", keywords="biblioteca duplicados copias iguales"),
     _a("refresh", "Library: volver a leer los módulos", keywords="biblioteca actualizar poner al dia sesiones"),
+    _a("suggest", "Library: proponer por carpeta, fecha y escena", effect="disk",
+       keywords="biblioteca sugerencias relaciones agrupar cliente club misma carpeta mismo dia"),
 ])

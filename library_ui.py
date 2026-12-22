@@ -2333,6 +2333,10 @@ class LibraryScreen(QWidget):
         row.addWidget(_button("No es", "ghost", lambda: self._decide(False), "x"))
         row.addStretch(1)
         row.addWidget(_button("Proponer por el nombre", "ghost", self.propose_names, "wand"))
+        b = _button("Proponer por carpeta y fecha", "ghost", self.propose_neighbors, "wand")
+        b.setToolTip("Lo que ya confirmaste enseña lo que falta: los demás archivos de esa carpeta o de ese día "
+                     "(y de la misma escena) se proponen. Nada cuenta hasta que lo confirmes.")
+        row.addWidget(b)
         v.addLayout(row)
         return w
 
@@ -2368,6 +2372,13 @@ class LibraryScreen(QWidget):
             n += len(self.cat.suggest_from_names(a["id"]))
         self.refresh_pending()
         self.info(f"{n} propuestas nuevas. Ninguna cuenta hasta que la confirmes.")
+
+    def propose_neighbors(self) -> None:
+        from library import suggest as LSG
+        n = len(LSG.suggest(self.cat))
+        self.refresh_pending()
+        self.info(f"{n} propuestas nuevas por carpeta, fecha y escena. Ninguna cuenta hasta que la confirmes."
+                  if n else "Nada que proponer: confirma antes algunos archivos de la carpeta o del día.")
 
     # ---------------------------------------------------------- añadir
     def add_folder(self) -> None:

@@ -1476,6 +1476,11 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   copia de `fashion/recursos` si se perdió; la copia `derived_from` el original. `Catalog.usage(ref)` → `used_in` y
   `uses` (también en `asset_card`), en el panel «DÓNDE SE USA» / «LO QUE USA» (clic = abrir en su módulo).
   Pruebas en `tests/test_library_usage.py`.
+  Sugerencias por carpeta, fecha y escena (`library/suggest.py`, sin Qt, §8.10): lo confirmado a mano (`belongs_to`)
+  en una carpeta o un día de captura propone a los demás de esa carpeta o día (mayoría, ≥ `MIN_SUPPORT`); la escena de
+  la IA de Events (`meta["scene"]`, la escribe el adaptador) solo suma. Fuentes folder/date/scene, ≤ `MAX_SCORE`, con
+  motivo; nunca sensibles ni la sesión; nada se confirma solo y lo rechazado no vuelve. «Proponer por carpeta y fecha»
+  en Por decidir y `library.suggest` en Ctrl+K. Pruebas en `tests/test_library_suggest.py`.
   Sesiones de Events (`library.sessions` + `library_ui.SessionSheet`, §8.6): lo editado de Entrega delante (B/N y
   originales en chips, descartadas nunca), «Originales archivados (N, tamaño)» del índice de Originales.zip y «Recuperar
   originales» (`engine.restore_originals` en un hilo). Pruebas en `tests/test_library_sessions.py`.
