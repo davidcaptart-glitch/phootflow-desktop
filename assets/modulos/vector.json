@@ -9,15 +9,15 @@
   "tagline": "Dibuja logos e ilustraciones que se ven nítidos a cualquier tamaño, de una pegatina a una valla.",
   "purpose": "Para dibujar como en Illustrator o Affinity: pluma y nodos, formas, combinar formas, pincel vectorial y pintura, simetría en vivo, reglas de perspectiva, degradados, texto en una curva, símbolos y efectos. Convierte una imagen en vector y exporta a SVG, PDF, EPS y DXF para corte o láser.",
   "use_when": [
-    "Necesitas un logo, un icono o una ilustración que escale sin perder calidad.",
+    "Necesitas un logo, un icono o una ilustración que se amplíe sin perder nitidez: aquí son trazos, no píxeles.",
     "Quieres convertir un dibujo o un logo en foto a vector.",
     "Vas a cortar en vinilo, plotter o láser y necesitas trazos limpios.",
     "Quieres dibujar con tableta: pincel, simetría, perspectiva."
   ],
   "not_when": [
     {"when": "Es un post, un cartel o una invitación con fotos y plantilla.", "use": "graphics"},
-    {"when": "Es un documento de muchas páginas.", "use": "flow"},
-    {"when": "Es una foto que hay que retocar.", "use": "edits"}
+    {"when": "Es una foto o una imagen de píxeles que hay que retocar, pintar o montar por capas.", "use": "edits"},
+    {"when": "Es un documento de muchas páginas.", "use": "flow"}
   ],
   "examples": [
     "Quiero diseñar el logo de mi estudio.",
@@ -45,6 +45,7 @@
     {"program": "Inkscape", "text": "SVG en los dos sentidos y vectorizar imágenes."},
     {"program": "Procreate", "text": "Pinceles con presión, simetría y perspectiva, pero con el dibujo en vectores."}
   ],
+  "compare": {"works_with": "Trazos y formas, sin píxeles", "for": "Logos e ilustraciones que se amplían sin perder nitidez", "like": "Illustrator"},
   "signals": [
     ["logo", 3], ["logos", 3], ["logotipo", 3], ["isotipo", 3], ["illustrator", 3],
     ["inkscape", 3], ["affinity", 2.5], ["procreate", 2], ["vector", 2.5], ["vectorial", 3],
@@ -55,7 +56,8 @@
     ["boceto", 1.5], ["calcar", 2], ["lettering", 2.5], ["caligrafia", 2], ["a cualquier tamaño", 3],
     ["sin perder calidad", 2.5], ["vinilo", 2.5], ["plotter", 2.5], ["corte", 1], ["laser", 1],
     ["personaje", 1.5], ["mascota de la marca", 2], ["tableta", 2], ["wacom", 2.5], ["poner el logo", -2],
-    ["poner mi logo", -2], ["con mi logo", -2], ["con el logo", -2], ["con su logo", -2], ["con nuestro logo", -2]
+    ["poner mi logo", -2], ["con mi logo", -2], ["con el logo", -2], ["con su logo", -2], ["con nuestro logo", -2],
+    ["que se amplie", 3], ["ampliar sin perder", 3], ["sin perder nitidez", 3], ["nitido", 1.5]
   ],
   "source": "CLAUDE.md · vector*.py, ai_core/vectorize, draw/"
 }

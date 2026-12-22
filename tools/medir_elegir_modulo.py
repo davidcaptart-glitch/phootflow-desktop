@@ -71,7 +71,7 @@ def measure(model=None, data=None, new=None) -> dict:
 def main() -> None:
     res = measure()
     print(f"Acierto sin IA: {res['hit']}/{res['total']} = {res['rate']:.1%}")
-    for flag, name in ((0, "usadas para afinar"), (1, "1.ª tanda nueva"), (2, "2.ª tanda nueva, a ciegas")):
+    for flag, name in ((0, "usadas para afinar"), (1, "1.ª tanda nueva"), (2, "2.ª tanda nueva, a ciegas"), (3, "3.ª tanda, Edits / Vector / Studio (57 % a ciegas, luego afinada)"), (4, "4.ª tanda, Edits / Vector / Studio, a ciegas")):
         r = measure(new=flag)
         print(f"  {name}: {r['hit']}/{r['total']} = {r['rate']:.1%}")
     for k, (a, b) in res["by_cat"].items():

@@ -88,6 +88,18 @@ def confusion(a: str, b: str) -> dict | None:
     return None
 
 
+def comparison() -> dict:
+    """La diferencia entre los módulos que más se confunden (Studio, Edits, Vector, Graphics), como dato común
+    para la ayuda, la bienvenida y el diseño: {"line": una frase, "columns": {clave: título}, "rows": [{module,
+    name, works_with, for, like}]}. Sale de `elegir.json["comparison"]` y del `compare` de cada ficha."""
+    cmp = _load()[1].get("comparison", {})
+    rows = []
+    for m in cmp.get("modules", []):
+        c = card(m) or {}
+        rows.append({"module": m, "name": c.get("name", m), **c.get("compare", {})})
+    return {"line": cmp.get("line", ""), "columns": dict(cmp.get("columns", {})), "rows": rows}
+
+
 def problems() -> list[str]:
     """Lo que no cuadra en las fichas (lo usan las pruebas)."""
     out = []
@@ -113,6 +125,11 @@ def problems() -> list[str]:
                 [x["module"] for x in c.get("meanwhile", [])]:
             if ref not in cs:
                 out.append(f"{m}: nombra «{ref}», que no existe.")
+    cmp = comparison()
+    for row in cmp["rows"]:
+        for k in cmp["columns"]:
+            if not row.get(k):
+                out.append(f"Comparación: a {row['module']} le falta «{k}».")
     for conf in confusions():
         for x in conf["pair"]:
             if x not in cs:
@@ -433,13 +450,14 @@ def _vague(toks, ranked, here, hits, scores, rules) -> Route:
                      f"No dice dónde; lo haces en {cs[here]['name']}, que es lo que tienes abierto.",
                      [Step(m, _why(m, hits)) for m, _ in ranked[:2] if m != here], scores=scores)
     photo = set(rules["photo_words"])
+    if ranked and ranked[0][1] >= 1.0 and (len(ranked) == 1 or ranked[1][1] < CLOSE * ranked[0][1]):
+        b = ranked[0][0]                     # poca señal pero clara: lo que quiere hacer manda sobre «foto»
+        return Route("module", b, [Step(b, _why(b, hits))], 0.35, _why(b, hits),
+                     [Step(m, _why(m, hits)) for m, _ in ranked[1:2]], scores=scores)
     if any(t in photo for t in toks):
         many = set(rules["many_words"]) - {"fotos"}
         plural = any(t in many for t in toks) or "fotos" in toks or "imagenes" in toks or "fotografias" in toks
         return _ask(confusion("events", "studio") if plural else confusion("studio", "edits"), scores)
-    if ranked and ranked[0][1] >= 1.0 and (len(ranked) == 1 or ranked[1][1] < CLOSE * ranked[0][1]):
-        b = ranked[0][0]
-        return Route("module", b, [Step(b, _why(b, hits))], 0.35, _why(b, hits), scores=scores)
     if len(ranked) >= 2 and confusion(ranked[0][0], ranked[1][0]):
         return _ask(confusion(ranked[0][0], ranked[1][0]), scores)
     g = rules["generic_question"]

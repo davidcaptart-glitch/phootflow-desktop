@@ -16,7 +16,7 @@
   ],
   "not_when": [
     {"when": "Son cientos de fotos de la misma sesión.", "use": "events"},
-    {"when": "Hay que retocar la piel, quitar a una persona o cambiar el fondo.", "use": "edits"},
+    {"when": "Quieres transformar la foto por capas: montajes, pintar encima, quitar cosas o retocar la piel.", "use": "edits"},
     {"when": "Quieres poner la foto en un cartel, una invitación o un post con texto.", "use": "graphics"}
   ],
   "examples": [
@@ -44,10 +44,11 @@
     {"program": "Lightroom o Camera Raw", "text": "Los mismos paneles: básicos, curvas, HSL, máscaras, geometría, lente y presets."},
     {"program": "Capture One", "text": "Revelado de RAW con perfiles de cámara y prueba de color para imprimir."}
   ],
+  "compare": {"works_with": "La foto entera, sin capas", "for": "Revelar luz, color y encuadre", "like": "Lightroom"},
   "signals": [
     ["revelar", 3], ["revelado", 3], ["raw", 1.5], ["arw", 2], ["nef", 2],
     ["dng", 1.5], ["lightroom", 3], ["camera raw", 3], ["capture one", 3], ["exposicion", 2],
-    ["balance de blancos", 3], ["temperatura", 1.5], ["tono", 0.5], ["curvas", 2], ["contraste", 1.5],
+    ["balance de blancos", 3], ["temperatura", 1.5], ["tono", 0.5], ["curvas", 2], ["contraste", 2],
     ["luces y sombras", 2], ["sombras", 1], ["saturacion", 1.5], ["colores", 1], ["preset", 2.5],
     ["presets", 2.5], ["perfil de color", 1.5], ["lut", 1], ["hdr", 3], ["horquillado", 3],
     ["panorama", 3], ["panoramica", 3], ["enderezar", 2], ["torcida", 2], ["horizonte", 1.5],
@@ -55,9 +56,9 @@
     ["nitidez", 1.5], ["desenfocar el fondo", 2.5], ["fondo desenfocado", 2.5], ["bokeh", 2.5], ["color selectivo", 3],
     ["en color y el resto", 2.5], ["blanco y negro", 1], ["grano", 1.5], ["pelicula", 1], ["analogico", 1.5],
     ["oscura", 1.5], ["oscuro", 1], ["quemada", 1.5], ["subexpuesta", 2], ["sobreexpuesta", 2],
-    ["muy clara", 1], ["foto a foto", 2.5], ["una a una", 2], ["esta foto", 1], ["una foto", 1],
-    ["copia virtual", 3], ["copias virtuales", 3], ["prueba de color", 3], ["luz", 0.5], ["en color", 2.5],
-    ["color", 1]
+    ["muy clara", 1], ["foto a foto", 2.5], ["una a una", 2], ["copia virtual", 3], ["copias virtuales", 3],
+    ["prueba de color", 3], ["luz", 1], ["en color", 2.5], ["color", 1], ["calidez", 2],
+    ["ajustar la luz", 2.5], ["mas luz", 2]
   ],
   "source": "CLAUDE.md · studio.py, studio_engine.py, masks.py, lens.py, studio_merge.py"
 }

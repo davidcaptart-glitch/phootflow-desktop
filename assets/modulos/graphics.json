@@ -44,6 +44,7 @@
     {"program": "Canva", "text": "Plantillas, kit de marca, elementos, fuentes y animación, sin depender de internet para diseñar."},
     {"program": "Photoshop o Illustrator para piezas sueltas", "text": "Lo mismo de forma más rápida, con plantillas y tamaños de cada red."}
   ],
+  "compare": {"works_with": "Piezas ya hechas, con fotos, textos y plantillas", "for": "Componer un cartel, un post o una invitación", "like": "Canva"},
   "signals": [
     ["canva", 3], ["invitacion", 3], ["invitaciones", 3], ["cartel", 2.5], ["carteles", 2.5],
     ["flyer", 3], ["flyers", 3], ["folleto", 2], ["poster", 2.5], ["tarjeta de visita", 3],

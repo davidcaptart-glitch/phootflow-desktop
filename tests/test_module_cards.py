@@ -141,5 +141,30 @@ class Model(unittest.TestCase):
         self.assertEqual((r.module, r.source), ("edits", "modelo"))
 
 
+
+class Comparison(unittest.TestCase):
+    def test_four_modules(self):
+        c = M.comparison()
+        self.assertEqual([r["module"] for r in c["rows"]], ["studio", "edits", "vector", "graphics"])
+        self.assertIn("Edits la transforma", c["line"])
+        for r in c["rows"]:
+            for k in c["columns"]:
+                self.assertTrue(r[k], (r["module"], k))
+        self.assertEqual(next(r for r in c["rows"] if r["module"] == "edits")["like"], "Photoshop")
+
+    def test_pixels_said_plainly(self):
+        e, v = M.card("edits"), M.card("vector")
+        self.assertIn("píxeles", e["purpose"])
+        self.assertTrue(any(x["use"] == "vector" for x in e["not_when"]))
+        self.assertTrue(any(x["use"] == "edits" for x in v["not_when"]))
+        self.assertIsNotNone(M.confusion("edits", "vector"))
+
+    def test_edits_words(self):
+        for q in ("hacer un montaje con dos fotos", "trabajar la foto por capas", "pintar sobre la foto",
+                  "mezclar fotos", "recortar y pegar a alguien en otra foto"):
+            self.assertEqual(M.route(q).module, "edits", q)
+        for q in ("un logo para la tienda", "un dibujo que se amplíe sin perder nitidez"):
+            self.assertEqual(M.route(q).module, "vector", q)
+
 if __name__ == "__main__":
     unittest.main()

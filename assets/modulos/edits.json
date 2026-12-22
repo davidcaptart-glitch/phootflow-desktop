@@ -6,44 +6,48 @@
   "state": "available",
   "icon": "edits",
   "order": 30,
-  "tagline": "Retoca lo concreto de una foto: piel, ojos, cosas que sobran, el fondo o un montaje con capas.",
-  "purpose": "Para el retoque fino como en Photoshop: quitar granos y ojeras, retrato en un clic, quitar a una persona u objeto con un clic, cambiar o quitar el fondo, licuar, clonar, pintar, poner texto y hacer fotomontajes con capas y máscaras. Todo va en capas que se pueden quitar.",
+  "tagline": "Como un Photoshop: trabaja la imagen por capas y píxel a píxel. Retoca, recorta, pinta, quita, añade y mezcla elementos hasta montar la imagen que quieres.",
+  "purpose": "Es el módulo de la imagen hecha de píxeles, como Photoshop: capas de imagen, de pintura, de texto y de ajuste, con máscaras y grupos, para montar una imagen nueva mezclando fotos y elementos, recortar y pegar a alguien en otra foto, pintar encima, quitar lo que sobra o cambiar el fondo. El retoque de piel, ojos y dientes es un uso más. Cada capa se puede mover, ocultar o quitar. Los textos y los dibujos de Vector que colocas se siguen editando desde su origen, pero la imagen final son píxeles: si se amplía mucho, pierde nitidez.",
   "use_when": [
-    "Hay que retocar piel, ojos, dientes o pelos sueltos.",
+    "Quieres montar una imagen con varias fotos o elementos: fotomontaje, cambiar el fondo, pegar a alguien en otra foto.",
+    "Necesitas trabajar por capas y con máscaras.",
+    "Quieres pintar, clonar o licuar sobre la foto.",
     "Sobra algo en la foto: una persona al fondo, un cable, una papelera.",
-    "Quieres cambiar el fondo o hacer un montaje con varias imágenes.",
-    "Necesitas trabajar con capas y máscaras."
+    "Hay que retocar piel, ojos, dientes o pelos sueltos."
   ],
   "not_when": [
-    {"when": "Solo quieres ajustar la luz y el color de la foto.", "use": "studio"},
-    {"when": "Quieres un diseño con plantilla, texto y tu marca (post, cartel, invitación).", "use": "graphics"},
+    {"when": "Solo quieres revelar la foto entera: luz, color y encuadre, sin capas.", "use": "studio"},
+    {"when": "Es un logo o un dibujo que tiene que ampliarse sin perder nitidez: en Edits son píxeles, en Vector son trazos.", "use": "vector"},
+    {"when": "Quieres componer una pieza con plantilla, textos y tu marca (post, cartel, invitación).", "use": "graphics"},
     {"when": "Son cientos de retratos de una sesión y basta un retoque suave a todos.", "use": "events"}
   ],
   "examples": [
-    "Quiero quitar los granos y las ojeras de la novia.",
-    "Quiero borrar a la persona que sale detrás.",
-    "Quiero cambiar el fondo de esta foto por uno blanco.",
     "Quiero hacer un fotomontaje con dos fotos.",
-    "Quiero blanquear un poco los dientes."
+    "Quiero recortar a la novia y ponerla sobre otro fondo.",
+    "Quiero pintar unas luces sobre la foto en una capa aparte.",
+    "Quiero borrar a la persona que sale detrás.",
+    "Quiero mezclar dos fotos en una doble exposición.",
+    "Quiero quitar los granos y las ojeras de la novia."
   ],
   "inputs": [
     "Una foto (también desde Studio o Events).",
-    "Imágenes, PNG con transparencia y dibujos de Vector o SVG como capas."
+    "Imágenes, PNG con transparencia y dibujos de Vector o SVG como capas (siguen enlazados a su origen)."
   ],
   "outputs": [
-    "JPG, PNG, TIFF y otros formatos, con la opción de ampliar ×2.",
+    "Una imagen de píxeles: JPG, PNG, TIFF y otros formatos, con la opción de ampliar ×2.",
     "El trabajo con sus capas, que se vuelve a abrir."
   ],
   "next": [
-    {"module": "graphics", "why": "Poner la foto retocada en un diseño."},
+    {"module": "graphics", "why": "Poner la imagen montada en un diseño."},
     {"module": "flow", "why": "Llevarla a un álbum o un catálogo."},
-    {"module": "studio", "why": "Volver a ajustar luz y color."}
+    {"module": "studio", "why": "Volver a revelar luz y color."}
   ],
   "coming_from": [
-    {"program": "Photoshop", "text": "Capas, máscaras, tampón, pincel corrector, licuar y quitar objetos, en tu PC."},
-    {"program": "Facetune o apps de retrato", "text": "El retoque de piel, ojos y dientes, pero en capas que puedes ajustar."},
-    {"program": "GIMP o Photopea", "text": "Retoque por capas con herramientas de piel y fondo ya preparadas."}
+    {"program": "Photoshop", "text": "Capas, máscaras, grupos, pincel, tampón, licuar y quitar objetos, en tu PC."},
+    {"program": "GIMP o Photopea", "text": "Trabajo por capas de píxeles, con herramientas de montaje, fondo y piel ya preparadas."},
+    {"program": "Facetune o apps de retrato", "text": "El retoque de piel, ojos y dientes, pero en capas que puedes ajustar."}
   ],
+  "compare": {"works_with": "Capas de píxeles", "for": "Retocar, pintar y hacer montajes", "like": "Photoshop"},
   "signals": [
     ["retocar", 2.5], ["retoque", 2.5], ["retoca", 2.5], ["photoshop", 3], ["photopea", 3],
     ["gimp", 2.5], ["facetune", 3], ["piel", 3], ["granos", 2.5], ["granitos", 2.5],
@@ -51,11 +55,15 @@
     ["manchas", 1.5], ["dientes", 2.5], ["blanquear", 2], ["labios", 2], ["maquillaje", 2],
     ["pelos sueltos", 3], ["pelo suelto", 3], ["quitar", 1], ["borrar", 1], ["eliminar", 1],
     ["sobra", 1.5], ["persona del fondo", 3], ["persona de detras", 3], ["sale detras", 2.5], ["sale al fondo", 2.5],
-    ["cables", 2], ["objeto", 1.5], ["cambiar el fondo", 3], ["fondo blanco", 2], ["quitar el fondo", 2],
-    ["sin fondo", 1.5], ["fotomontaje", 3], ["montaje", 2.5], ["capas", 1.5], ["mascara", 1],
-    ["mascaras", 1], ["licuar", 3], ["adelgazar", 2.5], ["clonar", 3], ["tampon", 3],
-    ["parche", 2], ["doble exposicion", 2.5], ["rayos de luz", 2], ["retrato", 1], ["cara", 1.5],
-    ["ojos", 1], ["texto sobre", 2], ["poner texto", 1.5]
+    ["cables", 2], ["objeto", 1.5], ["cambiar el fondo", 3], ["otro fondo", 3], ["fondo blanco", 2],
+    ["quitar el fondo", 2], ["sin fondo", 1.5], ["fotomontaje", 3], ["montaje", 3], ["montar una imagen", 3],
+    ["por capas", 3], ["capas", 2], ["capa", 1.5], ["mascara", 1.5], ["mascaras", 1.5],
+    ["licuar", 3], ["adelgazar", 2.5], ["clonar", 3], ["tampon", 3], ["parche", 2],
+    ["doble exposicion", 3], ["mezclar fotos", 3], ["mezclar dos fotos", 3], ["juntar dos fotos", 2.5], ["pintar sobre la foto", 3],
+    ["pintar encima", 3], ["pintar sobre", 2.5], ["recortar y pegar", 3], ["recortar a", 2], ["pegar a", 2.5],
+    ["en otra foto", 2.5], ["pixel", 2], ["pixeles", 2], ["rayos de luz", 2], ["retrato", 1],
+    ["cara", 1.5], ["ojos", 1], ["texto sobre", 2], ["poner texto", 1.5], ["pintar", 2],
+    ["mezclar", 2.5], ["efectos", 1], ["en la misma foto", 3], ["cambiar el cielo", 3], ["otro cielo", 3]
   ],
-  "source": "CLAUDE.md · edits.py, edits_engine.py, edits_remove.py, edits_smart.py"
+  "source": "CLAUDE.md · edits.py, edits_engine.py, edits_remove.py, edits_smart.py, edits_vector.py"
 }

@@ -9,7 +9,7 @@ Generado con `python tools/fichas_modulos.py` desde `assets/modulos/*.json`: se 
 | **Library** | Disponible · lugar común | El sitio donde está todo junto: cada archivo de cada módulo, ordenado por cliente, proyecto o marca. |
 | **Events** | Disponible | Edita sola una sesión entera de fotos: elige las buenas, las iguala y te deja la entrega hecha. |
 | **Studio** | Disponible | Revela y ajusta una foto con calma: luz, color, encuadre y estilo, sin estropear el original. |
-| **Edits** | Disponible | Retoca lo concreto de una foto: piel, ojos, cosas que sobran, el fondo o un montaje con capas. |
+| **Edits** | Disponible | Como un Photoshop: trabaja la imagen por capas y píxel a píxel. Retoca, recorta, pinta, quita, añade y mezcla elementos hasta montar la imagen que quieres. |
 | **Graphics** | Disponible | Diseña piezas con fotos y texto en minutos: invitaciones, carteles, posts y tarjetas, con plantillas. |
 | **Vector** | Disponible | Dibuja logos e ilustraciones que se ven nítidos a cualquier tamaño, de una pegatina a una valla. |
 | **Fashion** | Disponible | Pon tu diseño en una prenda y mírala en 3D antes de fabricarla: camisetas, sudaderas, polos y equipaciones. |
@@ -17,6 +17,17 @@ Generado con `python tools/fichas_modulos.py` desde `assets/modulos/*.json`: se 
 | **Forms** | Próximamente | Próximamente: piezas en 3D con medidas exactas, para fabricar o imprimir en 3D. |
 | **Sculpt** | Próximamente | Próximamente: convertir tus dibujos en figuras 3D y modelar formas libres. |
 | **Render** | Próximamente | Próximamente: imágenes realistas de objetos en 3D, con luz, materiales y escena. |
+
+## Studio, Edits, Vector y Graphics
+
+**Studio revela la foto, Edits la transforma, Vector dibuja y Graphics compone.**
+
+| Módulo | Con qué trabajas | Para qué | Se parece a |
+|---|---|---|---|
+| **Studio** | La foto entera, sin capas | Revelar luz, color y encuadre | Lightroom |
+| **Edits** | Capas de píxeles | Retocar, pintar y hacer montajes | Photoshop |
+| **Vector** | Trazos y formas, sin píxeles | Logos e ilustraciones que se amplían sin perder nitidez | Illustrator |
+| **Graphics** | Piezas ya hechas, con fotos, textos y plantillas | Componer un cartel, un post o una invitación | Canva |
 
 ## Library
 
@@ -56,30 +67,30 @@ Generado con `python tools/fichas_modulos.py` desde `assets/modulos/*.json`: se 
 | En una frase | Revela y ajusta una foto con calma: luz, color, encuadre y estilo, sin estropear el original. |
 | Para qué sirve | Para trabajar foto a foto como en Lightroom: exposición, balance de blancos, curvas, máscaras por zonas, corrección de lente y perspectiva, HDR y panorámicas, presets (también los de Lightroom), desenfocar el fondo, color selectivo y grano de película. Cada cambio se puede deshacer y el archivo original no se toca. |
 | Cuándo usarlo | · Tienes una o pocas fotos y quieres dejarlas perfectas de luz y color.<br>· La foto está oscura, quemada, torcida o con las verticales inclinadas.<br>· Quieres juntar varias fotos en un HDR o en una panorámica.<br>· Quieres aplicar o crear un preset, o usar los que traías de Lightroom. |
-| Cuándo no (y cuál entonces) | · Son cientos de fotos de la misma sesión. → **Events**<br>· Hay que retocar la piel, quitar a una persona o cambiar el fondo. → **Edits**<br>· Quieres poner la foto en un cartel, una invitación o un post con texto. → **Graphics** |
+| Cuándo no (y cuál entonces) | · Son cientos de fotos de la misma sesión. → **Events**<br>· Quieres transformar la foto por capas: montajes, pintar encima, quitar cosas o retocar la piel. → **Edits**<br>· Quieres poner la foto en un cartel, una invitación o un post con texto. → **Graphics** |
 | «Quiero…» | · Quiero revelar este RAW que salió muy oscuro.<br>· Quiero enderezar el edificio y que las paredes salgan rectas.<br>· Quiero juntar estas tres fotos en un HDR.<br>· Quiero desenfocar el fondo del retrato.<br>· Quiero dejar la foto en blanco y negro con el vestido en color.<br>· Quiero usar mis presets de Lightroom. |
 | Qué entra | · Una foto o una carpeta: RAW, JPG, TIFF, PNG, HEIC.<br>· Presets de Lightroom (.xmp, .lrtemplate) y LUT .cube. |
 | Qué sale | · JPG o TIFF de 16 bits, en sRGB o en un espacio de color amplio.<br>· Copias virtuales e instantáneas de la misma foto. |
 | Sigue con | · **Edits**: Retocar piel, quitar objetos o hacer un montaje.<br>· **Graphics**: Usar la foto en un diseño.<br>· **Vector**: Convertirla en ilustración vectorial. |
 | Si vienes de… | · **Lightroom o Camera Raw**: Los mismos paneles: básicos, curvas, HSL, máscaras, geometría, lente y presets.<br>· **Capture One**: Revelado de RAW con perfiles de cámara y prueba de color para imprimir. |
-| Palabras | revelar, revelado, raw, arw, nef, dng, lightroom, camera raw, capture one, exposicion, balance de blancos, temperatura, tono, curvas, contraste, luces y sombras, sombras, saturacion, colores, preset, presets, perfil de color, lut, hdr, horquillado, panorama, panoramica, enderezar, torcida, horizonte, verticales, paredes rectas, aberracion, vineteo, ruido, nitidez, desenfocar el fondo, fondo desenfocado, bokeh, color selectivo, en color y el resto, blanco y negro, grano, pelicula, analogico, oscura, oscuro, quemada, subexpuesta, sobreexpuesta, muy clara, foto a foto, una a una, esta foto, una foto, copia virtual, copias virtuales, prueba de color, luz, en color, color |
+| Palabras | revelar, revelado, raw, arw, nef, dng, lightroom, camera raw, capture one, exposicion, balance de blancos, temperatura, tono, curvas, contraste, luces y sombras, sombras, saturacion, colores, preset, presets, perfil de color, lut, hdr, horquillado, panorama, panoramica, enderezar, torcida, horizonte, verticales, paredes rectas, aberracion, vineteo, ruido, nitidez, desenfocar el fondo, fondo desenfocado, bokeh, color selectivo, en color y el resto, blanco y negro, grano, pelicula, analogico, oscura, oscuro, quemada, subexpuesta, sobreexpuesta, muy clara, foto a foto, una a una, copia virtual, copias virtuales, prueba de color, luz, en color, color, calidez, ajustar la luz, mas luz |
 | De dónde sale | CLAUDE.md · studio.py, studio_engine.py, masks.py, lens.py, studio_merge.py |
 
 ## Edits
 
 | | |
 |---|---|
-| En una frase | Retoca lo concreto de una foto: piel, ojos, cosas que sobran, el fondo o un montaje con capas. |
-| Para qué sirve | Para el retoque fino como en Photoshop: quitar granos y ojeras, retrato en un clic, quitar a una persona u objeto con un clic, cambiar o quitar el fondo, licuar, clonar, pintar, poner texto y hacer fotomontajes con capas y máscaras. Todo va en capas que se pueden quitar. |
-| Cuándo usarlo | · Hay que retocar piel, ojos, dientes o pelos sueltos.<br>· Sobra algo en la foto: una persona al fondo, un cable, una papelera.<br>· Quieres cambiar el fondo o hacer un montaje con varias imágenes.<br>· Necesitas trabajar con capas y máscaras. |
-| Cuándo no (y cuál entonces) | · Solo quieres ajustar la luz y el color de la foto. → **Studio**<br>· Quieres un diseño con plantilla, texto y tu marca (post, cartel, invitación). → **Graphics**<br>· Son cientos de retratos de una sesión y basta un retoque suave a todos. → **Events** |
-| «Quiero…» | · Quiero quitar los granos y las ojeras de la novia.<br>· Quiero borrar a la persona que sale detrás.<br>· Quiero cambiar el fondo de esta foto por uno blanco.<br>· Quiero hacer un fotomontaje con dos fotos.<br>· Quiero blanquear un poco los dientes. |
-| Qué entra | · Una foto (también desde Studio o Events).<br>· Imágenes, PNG con transparencia y dibujos de Vector o SVG como capas. |
-| Qué sale | · JPG, PNG, TIFF y otros formatos, con la opción de ampliar ×2.<br>· El trabajo con sus capas, que se vuelve a abrir. |
-| Sigue con | · **Graphics**: Poner la foto retocada en un diseño.<br>· **Flow**: Llevarla a un álbum o un catálogo.<br>· **Studio**: Volver a ajustar luz y color. |
-| Si vienes de… | · **Photoshop**: Capas, máscaras, tampón, pincel corrector, licuar y quitar objetos, en tu PC.<br>· **Facetune o apps de retrato**: El retoque de piel, ojos y dientes, pero en capas que puedes ajustar.<br>· **GIMP o Photopea**: Retoque por capas con herramientas de piel y fondo ya preparadas. |
-| Palabras | retocar, retoque, retoca, photoshop, photopea, gimp, facetune, piel, granos, granitos, acne, espinillas, arrugas, ojeras, imperfecciones, manchas, dientes, blanquear, labios, maquillaje, pelos sueltos, pelo suelto, quitar, borrar, eliminar, sobra, persona del fondo, persona de detras, sale detras, sale al fondo, cables, objeto, cambiar el fondo, fondo blanco, quitar el fondo, sin fondo, fotomontaje, montaje, capas, mascara, mascaras, licuar, adelgazar, clonar, tampon, parche, doble exposicion, rayos de luz, retrato, cara, ojos, texto sobre, poner texto |
-| De dónde sale | CLAUDE.md · edits.py, edits_engine.py, edits_remove.py, edits_smart.py |
+| En una frase | Como un Photoshop: trabaja la imagen por capas y píxel a píxel. Retoca, recorta, pinta, quita, añade y mezcla elementos hasta montar la imagen que quieres. |
+| Para qué sirve | Es el módulo de la imagen hecha de píxeles, como Photoshop: capas de imagen, de pintura, de texto y de ajuste, con máscaras y grupos, para montar una imagen nueva mezclando fotos y elementos, recortar y pegar a alguien en otra foto, pintar encima, quitar lo que sobra o cambiar el fondo. El retoque de piel, ojos y dientes es un uso más. Cada capa se puede mover, ocultar o quitar. Los textos y los dibujos de Vector que colocas se siguen editando desde su origen, pero la imagen final son píxeles: si se amplía mucho, pierde nitidez. |
+| Cuándo usarlo | · Quieres montar una imagen con varias fotos o elementos: fotomontaje, cambiar el fondo, pegar a alguien en otra foto.<br>· Necesitas trabajar por capas y con máscaras.<br>· Quieres pintar, clonar o licuar sobre la foto.<br>· Sobra algo en la foto: una persona al fondo, un cable, una papelera.<br>· Hay que retocar piel, ojos, dientes o pelos sueltos. |
+| Cuándo no (y cuál entonces) | · Solo quieres revelar la foto entera: luz, color y encuadre, sin capas. → **Studio**<br>· Es un logo o un dibujo que tiene que ampliarse sin perder nitidez: en Edits son píxeles, en Vector son trazos. → **Vector**<br>· Quieres componer una pieza con plantilla, textos y tu marca (post, cartel, invitación). → **Graphics**<br>· Son cientos de retratos de una sesión y basta un retoque suave a todos. → **Events** |
+| «Quiero…» | · Quiero hacer un fotomontaje con dos fotos.<br>· Quiero recortar a la novia y ponerla sobre otro fondo.<br>· Quiero pintar unas luces sobre la foto en una capa aparte.<br>· Quiero borrar a la persona que sale detrás.<br>· Quiero mezclar dos fotos en una doble exposición.<br>· Quiero quitar los granos y las ojeras de la novia. |
+| Qué entra | · Una foto (también desde Studio o Events).<br>· Imágenes, PNG con transparencia y dibujos de Vector o SVG como capas (siguen enlazados a su origen). |
+| Qué sale | · Una imagen de píxeles: JPG, PNG, TIFF y otros formatos, con la opción de ampliar ×2.<br>· El trabajo con sus capas, que se vuelve a abrir. |
+| Sigue con | · **Graphics**: Poner la imagen montada en un diseño.<br>· **Flow**: Llevarla a un álbum o un catálogo.<br>· **Studio**: Volver a revelar luz y color. |
+| Si vienes de… | · **Photoshop**: Capas, máscaras, grupos, pincel, tampón, licuar y quitar objetos, en tu PC.<br>· **GIMP o Photopea**: Trabajo por capas de píxeles, con herramientas de montaje, fondo y piel ya preparadas.<br>· **Facetune o apps de retrato**: El retoque de piel, ojos y dientes, pero en capas que puedes ajustar. |
+| Palabras | retocar, retoque, retoca, photoshop, photopea, gimp, facetune, piel, granos, granitos, acne, espinillas, arrugas, ojeras, imperfecciones, manchas, dientes, blanquear, labios, maquillaje, pelos sueltos, pelo suelto, quitar, borrar, eliminar, sobra, persona del fondo, persona de detras, sale detras, sale al fondo, cables, objeto, cambiar el fondo, otro fondo, fondo blanco, quitar el fondo, sin fondo, fotomontaje, montaje, montar una imagen, por capas, capas, capa, mascara, mascaras, licuar, adelgazar, clonar, tampon, parche, doble exposicion, mezclar fotos, mezclar dos fotos, juntar dos fotos, pintar sobre la foto, pintar encima, pintar sobre, recortar y pegar, recortar a, pegar a, en otra foto, pixel, pixeles, rayos de luz, retrato, cara, ojos, texto sobre, poner texto, pintar, mezclar, efectos, en la misma foto, cambiar el cielo, otro cielo |
+| De dónde sale | CLAUDE.md · edits.py, edits_engine.py, edits_remove.py, edits_smart.py, edits_vector.py |
 
 ## Graphics
 
@@ -103,14 +114,14 @@ Generado con `python tools/fichas_modulos.py` desde `assets/modulos/*.json`: se 
 |---|---|
 | En una frase | Dibuja logos e ilustraciones que se ven nítidos a cualquier tamaño, de una pegatina a una valla. |
 | Para qué sirve | Para dibujar como en Illustrator o Affinity: pluma y nodos, formas, combinar formas, pincel vectorial y pintura, simetría en vivo, reglas de perspectiva, degradados, texto en una curva, símbolos y efectos. Convierte una imagen en vector y exporta a SVG, PDF, EPS y DXF para corte o láser. |
-| Cuándo usarlo | · Necesitas un logo, un icono o una ilustración que escale sin perder calidad.<br>· Quieres convertir un dibujo o un logo en foto a vector.<br>· Vas a cortar en vinilo, plotter o láser y necesitas trazos limpios.<br>· Quieres dibujar con tableta: pincel, simetría, perspectiva. |
-| Cuándo no (y cuál entonces) | · Es un post, un cartel o una invitación con fotos y plantilla. → **Graphics**<br>· Es un documento de muchas páginas. → **Flow**<br>· Es una foto que hay que retocar. → **Edits** |
+| Cuándo usarlo | · Necesitas un logo, un icono o una ilustración que se amplíe sin perder nitidez: aquí son trazos, no píxeles.<br>· Quieres convertir un dibujo o un logo en foto a vector.<br>· Vas a cortar en vinilo, plotter o láser y necesitas trazos limpios.<br>· Quieres dibujar con tableta: pincel, simetría, perspectiva. |
+| Cuándo no (y cuál entonces) | · Es un post, un cartel o una invitación con fotos y plantilla. → **Graphics**<br>· Es una foto o una imagen de píxeles que hay que retocar, pintar o montar por capas. → **Edits**<br>· Es un documento de muchas páginas. → **Flow** |
 | «Quiero…» | · Quiero diseñar el logo de mi estudio.<br>· Quiero pasar a vector este logo que tengo en JPG.<br>· Quiero dibujar un mandala con simetría.<br>· Quiero un archivo SVG para cortar en vinilo.<br>· Quiero ilustrar un personaje con la tableta. |
 | Qué entra | · SVG, imágenes para vectorizar o calcar, PNG y fotos colocadas.<br>· Tableta gráfica (Wacom, XP-Pen, Huion…) con presión. |
 | Qué sale | · SVG, PNG, PDF por mesa de trabajo, EPS, PostScript y DXF.<br>· Dibujos .pfvector que se colocan enlazados en Graphics, Flow, Edits y Fashion. |
 | Sigue con | · **Graphics**: Usar el logo en tarjetas, carteles o posts.<br>· **Fashion**: Estampar el dibujo en una prenda.<br>· **Flow**: Llevarlo a un manual o un catálogo. |
 | Si vienes de… | · **Illustrator**: Pluma, nodos, Buscatrazos, símbolos, texto en trazado, ancho de trazo variable y exportar a SVG, PDF o EPS.<br>· **Affinity Designer**: Modos Vector, Pincel y Exportar, paneles que se acoplan y mesas de trabajo.<br>· **Inkscape**: SVG en los dos sentidos y vectorizar imágenes.<br>· **Procreate**: Pinceles con presión, simetría y perspectiva, pero con el dibujo en vectores. |
-| Palabras | logo, logos, logotipo, isotipo, illustrator, inkscape, affinity, procreate, vector, vectorial, vectorizar, pasar a vector, svg, eps, dxf, icono, iconos, ilustracion, ilustraciones, ilustrar, dibujar, dibujo, pluma, nodos, trazado, trazados, bezier, mandala, simetria, pincel, boceto, calcar, lettering, caligrafia, a cualquier tamaño, sin perder calidad, vinilo, plotter, corte, laser, personaje, mascota de la marca, tableta, wacom |
+| Palabras | logo, logos, logotipo, isotipo, illustrator, inkscape, affinity, procreate, vector, vectorial, vectorizar, pasar a vector, svg, eps, dxf, icono, iconos, ilustracion, ilustraciones, ilustrar, dibujar, dibujo, pluma, nodos, trazado, trazados, bezier, mandala, simetria, pincel, boceto, calcar, lettering, caligrafia, a cualquier tamaño, sin perder calidad, vinilo, plotter, corte, laser, personaje, mascota de la marca, tableta, wacom, que se amplie, ampliar sin perder, sin perder nitidez, nitido |
 | De dónde sale | CLAUDE.md · vector*.py, ai_core/vectorize, draw/ |
 
 ## Fashion
@@ -202,8 +213,9 @@ Si una petición encaja casi igual en los dos, se hace **una sola pregunta** con
 
 | Pareja | Regla | Pregunta | Respuestas |
 |---|---|---|---|
-| **Studio / Edits** | Studio cambia cómo se ve la foto entera (luz, color, encuadre, estilo). Edits cambia lo que hay en la foto (piel, objetos, fondo, montaje). Lo normal es Studio primero y Edits después. | ¿Quieres ajustar la luz y el color, o retocar algo concreto? | Luz y color → Studio · Retocar algo concreto → Edits |
+| **Studio / Edits** | Studio revela la foto entera, sin capas: luz, color, encuadre y estilo. Edits la transforma por capas de píxeles: montajes, pintar encima, quitar cosas y retocar la piel. Lo normal es Studio primero y Edits después. | ¿Quieres ajustar la luz y el color, o transformar la foto por capas? | Luz y color → Studio · Capas: retocar o montar → Edits |
 | **Graphics / Vector** | Graphics es para piezas con fotos y texto que se usan ya (post, cartel, invitación), con plantillas. Vector es para dibujar lo que tiene que verse nítido a cualquier tamaño (logo, icono, ilustración, corte). | ¿Es una pieza con fotos y texto, o un logo o dibujo? | Fotos y texto → Graphics · Logo o dibujo → Vector |
+| **Edits / Vector** | Edits trabaja sobre una foto o imagen de píxeles: si se amplía mucho, pierde nitidez. Vector dibuja con trazos y formas, sin píxeles: un logo o una ilustración se amplían a cualquier tamaño. Un dibujo de Vector colocado en Edits se sigue editando en Vector, pero la imagen final son píxeles. | ¿Es sobre una foto o imagen, o un dibujo que se tiene que ampliar? | Sobre una foto o imagen → Edits · Un dibujo que se amplía → Vector |
 | **Graphics / Flow** | Graphics es para una o pocas páginas sueltas. Flow es para documentos de muchas páginas que van juntas (álbum, catálogo, revista, presentación) y para la revisión de imprenta. | ¿Es una pieza suelta o un documento de muchas páginas? | Pieza suelta → Graphics · Muchas páginas → Flow |
 | **Events / Studio** | Events edita una sesión entera de golpe y con el mismo estilo. Studio trabaja una o pocas fotos a mano. Lo normal es Events para todas y Studio para las que lo merecen. | ¿Son muchas fotos de una sesión o unas pocas? | Muchas de una sesión → Events · Unas pocas → Studio |
 | **Graphics / Edits** | Edits retoca la foto (piel, objetos, fondo). Graphics pone la foto en un diseño con texto y plantilla. | ¿Quieres retocar la foto o hacer un diseño con ella? | Retocar la foto → Edits · Hacer un diseño → Graphics |

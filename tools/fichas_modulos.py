@@ -32,6 +32,11 @@ def render() -> str:
     for c in cs.values():
         o.append(f"| **{c['name']}** | {STATE.get(c['state'], c['state'])}"
                  f"{' · lugar común' if c.get('kind') == 'place' else ''} | {_cell(c['tagline'])} |")
+    cmp = M.comparison()
+    o += ["", "## Studio, Edits, Vector y Graphics", "", f"**{cmp['line']}**", "",
+          "| Módulo | " + " | ".join(cmp["columns"].values()) + " |", "|---" * (len(cmp["columns"]) + 1) + "|"]
+    for r in cmp["rows"]:
+        o.append(f"| **{r['name']}** | " + " | ".join(_cell(r.get(k, "")) for k in cmp["columns"]) + " |")
     for c in cs.values():
         o += ["", f"## {c['name']}", "", "| | |", "|---|---|",
               f"| En una frase | {_cell(c['tagline'])} |",
