@@ -7,10 +7,11 @@
   "icon": "forms",
   "order": 80,
   "tagline": "Próximamente: piezas en 3D con medidas exactas, para fabricar o imprimir en 3D.",
-  "purpose": "Está en estudio, no se puede usar todavía. Será el módulo de piezas sólidas con medidas exactas, como SketchUp o un programa de CAD: dibujar un plano, darle volumen y exportarlo para fabricar. El plano podrá venir de Vector.",
+  "purpose": "Está decidido pero no se puede usar todavía. Será el módulo de piezas sólidas con medidas exactas, como SketchUp o un programa de CAD: un croquis con cotas y restricciones (el mismo que el modo técnico de Vector) al que se da volumen. Trabaja con piezas cerradas; lo que no se cierra se queda como croquis. Si cambias el dibujo de Vector, avisa, enseña el cambio y lo actualiza con un botón.",
   "use_when": [
     "Cuando exista: una pieza con medidas exactas (carcasa, soporte, mueble, maqueta).",
-    "Cuando exista: un archivo para impresora 3D o para fabricar."
+    "Cuando exista: un archivo para impresora 3D o para fabricar.",
+    "Cuando exista: dar volumen a un plano con cotas dibujado en Vector."
   ],
   "not_when": [
     {"when": "Es una forma orgánica, como una figura o un personaje.", "use": "sculpt"},
@@ -25,7 +26,7 @@
     "Previsto: planos de Vector y DXF."
   ],
   "outputs": [
-    "Previsto: STEP, STL y planos."
+    "Previsto: STEP, STL y planos con cotas."
   ],
   "next": [
     {"module": "render", "why": "Previsto: imágenes realistas de la pieza."}

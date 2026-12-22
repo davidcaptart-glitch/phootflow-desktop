@@ -150,12 +150,12 @@ Generado con `python tools/fichas_modulos.py` desde `assets/modulos/*.json`: se 
 | | |
 |---|---|
 | En una frase | Próximamente: piezas en 3D con medidas exactas, para fabricar o imprimir en 3D. |
-| Para qué sirve | Está en estudio, no se puede usar todavía. Será el módulo de piezas sólidas con medidas exactas, como SketchUp o un programa de CAD: dibujar un plano, darle volumen y exportarlo para fabricar. El plano podrá venir de Vector. |
-| Cuándo usarlo | · Cuando exista: una pieza con medidas exactas (carcasa, soporte, mueble, maqueta).<br>· Cuando exista: un archivo para impresora 3D o para fabricar. |
+| Para qué sirve | Está decidido pero no se puede usar todavía. Será el módulo de piezas sólidas con medidas exactas, como SketchUp o un programa de CAD: un croquis con cotas y restricciones (el mismo que el modo técnico de Vector) al que se da volumen. Trabaja con piezas cerradas; lo que no se cierra se queda como croquis. Si cambias el dibujo de Vector, avisa, enseña el cambio y lo actualiza con un botón. |
+| Cuándo usarlo | · Cuando exista: una pieza con medidas exactas (carcasa, soporte, mueble, maqueta).<br>· Cuando exista: un archivo para impresora 3D o para fabricar.<br>· Cuando exista: dar volumen a un plano con cotas dibujado en Vector. |
 | Cuándo no (y cuál entonces) | · Es una forma orgánica, como una figura o un personaje. → **Sculpt**<br>· Es una prenda. → **Fashion** |
 | «Quiero…» | · Quiero diseñar una carcasa para imprimir en 3D.<br>· Quiero modelar un mueble con sus medidas.<br>· Quiero sacar un STL de una pieza. |
 | Qué entra | · Previsto: planos de Vector y DXF. |
-| Qué sale | · Previsto: STEP, STL y planos. |
+| Qué sale | · Previsto: STEP, STL y planos con cotas. |
 | Sigue con | · **Render**: Previsto: imágenes realistas de la pieza. |
 | Mientras tanto | · **Vector**: Dibujar el plano en 2D con medidas y exportarlo a DXF. |
 | Si vienes de… | · **SketchUp**: Previsto: modelar empujando caras, con un núcleo de CAD debajo.<br>· **Fusion 360 o FreeCAD**: Previsto: sólidos exactos con su historial de operaciones. |
@@ -167,15 +167,15 @@ Generado con `python tools/fichas_modulos.py` desde `assets/modulos/*.json`: se 
 | | |
 |---|---|
 | En una frase | Próximamente: convertir tus dibujos en figuras 3D y modelar formas libres. |
-| Para qué sirve | Está en estudio, no se puede usar todavía. Será un módulo acotado para pasar dibujos de Vector a volumen 3D y retocar la malla. No pretende sustituir a Blender: para escultura completa, esqueletos o animación se trabajará con el Blender que tenga cada uno. |
-| Cuándo usarlo | · Cuando exista: dar volumen a un personaje o un logo dibujado en Vector.<br>· Cuando exista: una figura de forma libre, no de medidas exactas. |
+| Para qué sirve | Está decidido pero no se puede usar todavía. Será el módulo de formas libres: dar volumen por capas a tus dibujos de Vector y modelarlos con pinceles (inflar, suavizar, arrastrar y pellizcar). La primera versión no traerá esqueletos ni animación; vendrán después. |
+| Cuándo usarlo | · Cuando exista: dar volumen a un personaje o un logo dibujado en Vector.<br>· Cuando exista: modelar una figura de forma libre con pinceles, no de medidas exactas. |
 | Cuándo no (y cuál entonces) | · Es una pieza con medidas exactas. → **Forms**<br>· Solo quieres una imagen bonita del objeto. → **Render** |
 | «Quiero…» | · Quiero pasar mi personaje a 3D.<br>· Quiero esculpir una figura.<br>· Quiero dar volumen a este logo. |
 | Qué entra | · Previsto: dibujos de Vector y mallas. |
 | Qué sale | · Previsto: mallas GLB u OBJ. |
 | Sigue con | · **Render**: Previsto: imágenes de la figura. |
 | Mientras tanto | · **Vector**: Dibujar el personaje o el logo en 2D. |
-| Si vienes de… | · **ZBrush o Blender**: Previsto: una parte pequeña de lo que hacen, unida a tus dibujos de Vector. |
+| Si vienes de… | · **ZBrush o Blender**: Previsto: la parte de esculpir con pinceles, unida a tus dibujos de Vector; sin esqueletos ni animación en la primera versión. |
 | Palabras | esculpir, escultura, zbrush, blender, figura 3d, personaje 3d, pasar a 3d, convertir en 3d, dar volumen, malla, modelo 3d, 3d, a 3d |
 | De dónde sale | docs/PHOOTFLOW_3D_FORMS_SCULPT_RENDER.md §4.2, §7 (propuesta, sin código) |
 
@@ -184,15 +184,15 @@ Generado con `python tools/fichas_modulos.py` desde `assets/modulos/*.json`: se 
 | | |
 |---|---|
 | En una frase | Próximamente: imágenes realistas de objetos en 3D, con luz, materiales y escena. |
-| Para qué sirve | Está en estudio, no se puede usar todavía. Será el módulo de imágenes realistas a partir de un modelo 3D: materiales, luz de estudio o de entorno y escenas. Para la máxima calidad usará el Blender que tenga instalado cada uno. |
+| Para qué sirve | Está decidido pero no se puede usar todavía; será el primero de los tres módulos 3D. Imágenes realistas a partir de un modelo 3D: materiales, luz de estudio o de entorno y escenas, con sus propios proyectos y con «Enviar a RENDER» desde los demás módulos. El motor de la máxima calidad está por elegir. |
 | Cuándo usarlo | · Cuando exista: una imagen fotorrealista de un producto que aún no existe.<br>· Cuando exista: probar materiales y luces sobre un modelo 3D. |
 | Cuándo no (y cuál entonces) | · Es una prenda: Fashion ya saca fotos de producto en 4K. → **Fashion**<br>· Tienes la foto real del producto y quieres mejorarla. → **Studio** |
 | «Quiero…» | · Quiero un render realista de este modelo.<br>· Quiero ver la pieza con acabado de madera.<br>· Quiero una imagen del producto en una escena. |
-| Qué entra | · Previsto: modelos de Forms y Sculpt, GLB. |
+| Qué entra | · Previsto: modelos de Forms, Sculpt y Fashion, y GLB. |
 | Qué sale | · Previsto: imágenes PNG y EXR. |
 | Sigue con | · **Graphics**: Previsto: usar el render en un diseño. |
 | Mientras tanto | · **Fashion**: Si es una prenda, sus fotos de producto ya se hacen en 3D. |
-| Si vienes de… | · **KeyShot o Blender Cycles**: Previsto: escenas y materiales listos, y Cycles del usuario para lo más exigente. |
+| Si vienes de… | · **KeyShot o Blender Cycles**: Previsto: escenas y materiales listos, con proyectos propios y envío desde los demás módulos. |
 | Palabras | render, renderizar, renderizado, fotorrealista, imagen realista, keyshot, cycles, escena 3d, hdri, acabado de madera, materiales |
 | De dónde sale | docs/PHOOTFLOW_3D_FORMS_SCULPT_RENDER.md §4.3 (propuesta, sin código) |
 

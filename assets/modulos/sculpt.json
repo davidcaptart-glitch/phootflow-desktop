@@ -7,10 +7,10 @@
   "icon": "sculpt",
   "order": 90,
   "tagline": "Próximamente: convertir tus dibujos en figuras 3D y modelar formas libres.",
-  "purpose": "Está en estudio, no se puede usar todavía. Será un módulo acotado para pasar dibujos de Vector a volumen 3D y retocar la malla. No pretende sustituir a Blender: para escultura completa, esqueletos o animación se trabajará con el Blender que tenga cada uno.",
+  "purpose": "Está decidido pero no se puede usar todavía. Será el módulo de formas libres: dar volumen por capas a tus dibujos de Vector y modelarlos con pinceles (inflar, suavizar, arrastrar y pellizcar). La primera versión no traerá esqueletos ni animación; vendrán después.",
   "use_when": [
     "Cuando exista: dar volumen a un personaje o un logo dibujado en Vector.",
-    "Cuando exista: una figura de forma libre, no de medidas exactas."
+    "Cuando exista: modelar una figura de forma libre con pinceles, no de medidas exactas."
   ],
   "not_when": [
     {"when": "Es una pieza con medidas exactas.", "use": "forms"},
@@ -31,7 +31,7 @@
     {"module": "render", "why": "Previsto: imágenes de la figura."}
   ],
   "coming_from": [
-    {"program": "ZBrush o Blender", "text": "Previsto: una parte pequeña de lo que hacen, unida a tus dibujos de Vector."}
+    {"program": "ZBrush o Blender", "text": "Previsto: la parte de esculpir con pinceles, unida a tus dibujos de Vector; sin esqueletos ni animación en la primera versión."}
   ],
   "meanwhile": [
     {"module": "vector", "why": "Dibujar el personaje o el logo en 2D."}

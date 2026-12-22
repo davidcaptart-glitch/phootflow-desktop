@@ -7,7 +7,7 @@
   "icon": "render",
   "order": 100,
   "tagline": "Próximamente: imágenes realistas de objetos en 3D, con luz, materiales y escena.",
-  "purpose": "Está en estudio, no se puede usar todavía. Será el módulo de imágenes realistas a partir de un modelo 3D: materiales, luz de estudio o de entorno y escenas. Para la máxima calidad usará el Blender que tenga instalado cada uno.",
+  "purpose": "Está decidido pero no se puede usar todavía; será el primero de los tres módulos 3D. Imágenes realistas a partir de un modelo 3D: materiales, luz de estudio o de entorno y escenas, con sus propios proyectos y con «Enviar a RENDER» desde los demás módulos. El motor de la máxima calidad está por elegir.",
   "use_when": [
     "Cuando exista: una imagen fotorrealista de un producto que aún no existe.",
     "Cuando exista: probar materiales y luces sobre un modelo 3D."
@@ -22,7 +22,7 @@
     "Quiero una imagen del producto en una escena."
   ],
   "inputs": [
-    "Previsto: modelos de Forms y Sculpt, GLB."
+    "Previsto: modelos de Forms, Sculpt y Fashion, y GLB."
   ],
   "outputs": [
     "Previsto: imágenes PNG y EXR."
@@ -31,7 +31,7 @@
     {"module": "graphics", "why": "Previsto: usar el render en un diseño."}
   ],
   "coming_from": [
-    {"program": "KeyShot o Blender Cycles", "text": "Previsto: escenas y materiales listos, y Cycles del usuario para lo más exigente."}
+    {"program": "KeyShot o Blender Cycles", "text": "Previsto: escenas y materiales listos, con proyectos propios y envío desde los demás módulos."}
   ],
   "meanwhile": [
     {"module": "fashion", "why": "Si es una prenda, sus fotos de producto ya se hacen en 3D."}
