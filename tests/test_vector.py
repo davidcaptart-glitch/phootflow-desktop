@@ -8,6 +8,7 @@ import unittest
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import tests._qt_env  # noqa: E402,F401  (offscreen y fuentes: la plataforma la fija la primera prueba que crea la QApplication)
 # sin pantalla (offscreen) Qt no ve las fuentes del sistema y las letras salen como cajas
 _fonts = os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts")
 if os.path.isdir(_fonts):

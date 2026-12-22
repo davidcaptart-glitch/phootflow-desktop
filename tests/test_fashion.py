@@ -9,6 +9,7 @@ import unittest
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import tests._qt_env  # noqa: E402,F401  (offscreen; los 7 del visor OpenGL, con QT_QPA_PLATFORM=windows)
 
 import fashion_doc as FD  # noqa: E402
 import fashion_garments as FG  # noqa: E402

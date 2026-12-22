@@ -8,6 +8,7 @@ from unittest import mock
 
 import app_settings as AS
 import history_shell as HSH
+import tests._qt_env  # noqa: E402,F401  (offscreen y fuentes: la plataforma la fija la primera prueba que crea la QApplication)
 
 
 class Limites(unittest.TestCase):

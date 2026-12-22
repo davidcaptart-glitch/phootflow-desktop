@@ -5,6 +5,7 @@ import tempfile
 import time
 import unittest
 
+import tests._qt_env  # noqa: E402,F401  (offscreen y fuentes: la plataforma la fija la primera prueba que crea la QApplication)
 from PySide6.QtWidgets import QApplication, QVBoxLayout, QWidget
 
 import history_shell as HSH
