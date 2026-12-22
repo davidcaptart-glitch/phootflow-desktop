@@ -32,6 +32,44 @@ IMAGE_EXT = (".jpg", ".jpeg", ".png", ".tif", ".tiff", ".webp", ".bmp", ".heic",
 RAW_EXT = (".arw", ".nef", ".cr2", ".cr3", ".dng", ".raf", ".orf", ".rw2")
 
 
+# un encargo vago que pide una pieza para anunciar algo («algo para anunciar la fiesta») es de diseño aunque el
+# enrutado general lo mande al módulo del evento (D-252: a la persona le dan igual los módulos)
+PIECE_WORDS = ("anunciar", "anuncio", "promocionar", "difundir", "cartel", "poster", "flyer", "folleto",
+               "invitacion", "tarjeta", "publicacion", "post", "historia", "story", "banner", "portada", "menu",
+               "felicitacion", "diploma", "certificado", "etiqueta", "pegatina")
+OTHER = {"flow": "maquetar el álbum o la revista", "events": "elegir y editar las fotos de la sesión",
+         "studio": "revelar las fotos", "edits": "retocar fotos", "vector": "ilustrar a mano",
+         "fashion": "ponerlo en una prenda"}
+
+
+def _plain(s: str) -> str:
+    import unicodedata
+    s = unicodedata.normalize("NFD", (s or "").lower())
+    return "".join(c for c in s if unicodedata.category(c) != "Mn")
+
+
+def wants_piece(text: str) -> bool:
+    t = " " + "".join(c if c.isalnum() else " " for c in _plain(text)) + " "
+    return any(f" {w}" in t for w in PIECE_WORDS)
+
+
+def scope(route, text: str) -> tuple[str, str]:
+    """(módulo de la prueba que lo hace o '', lo que no llega a hacer, en llano)."""
+    kind = getattr(route, "kind", "")
+    mod = getattr(route, "module", "") or ""
+    steps = [getattr(x, "module", x) for x in (getattr(route, "steps", None) or [])]
+    if kind in ("out", "soon", "locked"):
+        return "", ""
+    if kind == "plan" and any(m in TRIAL_MODULES for m in steps):
+        rest = [OTHER.get(m, m) for m in steps if m not in TRIAL_MODULES]
+        return next(m for m in steps if m in TRIAL_MODULES), ("; ".join(rest) if rest else "")
+    if mod in TRIAL_MODULES:
+        return mod, ""
+    if wants_piece(text) and kind in ("module", "ask", "none"):
+        return "graphics", ""
+    return "", ""
+
+
 def trial_visible() -> bool:
     return os.environ.get(TRIAL_ENV) == "1"
 
@@ -105,9 +143,9 @@ def begin(cfg_dir: str, text: str, files=(), settings=None, ent=None, mode: str 
     """Decide si este encargo lo puede hacer la IA y, si sí, lo deja preparado (sin enviar nada)."""
     import module_cards as MC
     r = MC.route(text or "", ctx or {}, ent)
-    module = getattr(r, "module", "") or ""
-    if getattr(r, "kind", "") != "module" or module not in TRIAL_MODULES:
-        return Start(False, "", module, r)                  # lo de siempre: el enrutado de hoy, sin IA
+    module, rest = scope(r, text or "")
+    if not module:
+        return Start(False, "", getattr(r, "module", "") or "", r)   # lo de siempre: el enrutado de hoy, sin IA
     if not trial_on(settings):
         return Start(False, "La IA aún no está disponible para encargos.", module, r)
     if mode == "manual":
@@ -126,6 +164,8 @@ def begin(cfg_dir: str, text: str, files=(), settings=None, ent=None, mode: str 
         return Start(False, "Antes, pon los topes de gasto de la IA en Ajustes › IA y modelos.", module, r)
     model = str(settings.value(MODEL_KEY, "") or "") if settings is not None else ""
     e = ER.new_errand(text, describe_files(files), module, prov.id, model or prov.default_model)
+    if rest:
+        e.limits = f"De este encargo aún no sé {rest}: hago el diseño y te digo hasta dónde llego."
     e.save(cfg_dir)
     return Start(True, "", module, r, e, notice(prov.destination(), e, b.limits()))
 

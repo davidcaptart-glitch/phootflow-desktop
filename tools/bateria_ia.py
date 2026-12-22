@@ -23,7 +23,10 @@ def main(argv):
     from ai_system import entry as EN
     from ai_system import providers as PV
     cfg = os.path.join(os.environ.get("APPDATA", os.path.expanduser("~")), "PhootFlow")
-    if "--falso" in argv:
+    if "--falso" in argv:                       # en una carpeta aparte: nada toca tus ajustes ni tus encargos
+        import tempfile
+        cfg = tempfile.mkdtemp(prefix="phootflow_bateria_")
+        BU.Budget(cfg).set_limits(1.0, 10.0)
         prov, save = PV.FakeProvider([]), False
     else:
         prov, save = EN.provider_for(QSettings("PhootFlow", "PhootFlow"), cfg), True
@@ -35,7 +38,8 @@ def main(argv):
             return 1
     rep = BT.run(cfg, module, prov, save=save)
     for c in rep["cases"]:
-        print(("BIEN " if c["ok"] else "MAL  ") + c["id"], f"pasos {c['steps']}", BU.money(c.get("spent", 0)),
+        print(("BIEN " if c["ok"] else "MAL  ") + c["id"], f"pasos {c['steps']}", f"preguntas {c.get('asked', 0)}",
+              c.get("size", ""), BU.money(c.get("spent", 0)),
               "; ".join(c["why"]))
     print("APROBADA" if rep["passed"] else "NO APROBADA", "· gasto", BU.money(rep["spent"]))
     return 0 if rep["passed"] else 2

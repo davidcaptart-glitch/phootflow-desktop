@@ -100,6 +100,26 @@ def judge(case: dict, doc: dict | None, trace: dict) -> tuple[bool, list[str]]:
     if doc is None:
         return False, bad + ["no hay diseño"]
     import graphics_engine as G
+    if ex.get("size_any"):
+        fits = []
+        for name in ex["size_any"]:
+            pi = G.preset_info(name)
+            if pi is None:
+                continue
+            want = G.new_design(pi[2], pi[3], pi[4])
+            fits.append({abs(doc.get("w", 0) - want["w"]) + abs(doc.get("h", 0) - want["h"]),
+                         abs(doc.get("w", 0) - want["h"]) + abs(doc.get("h", 0) - want["w"])})
+        if not any(min(f) <= 2 for f in fits):
+            bad.append(f"medida {G.size_label(doc)}: no es ninguna de {', '.join(ex['size_any'])}")
+    asked = trace.get("asked", 0)
+    if asked > ex.get("asked_max", 99):
+        bad.append(f"{asked} preguntas (como mucho {ex['asked_max']})")
+    if asked < ex.get("asked_min", 0):
+        bad.append(f"no preguntó lo que cambia el resultado ({asked} preguntas)")
+    if ex.get("says_any"):
+        said = " ".join(trace.get("said", [])).lower()
+        if not any(w in said for w in ex["says_any"]):
+            bad.append("no lo dijo: " + " / ".join(ex["says_any"]))
     if ex.get("size"):
         p = G.preset_info(ex["size"])
         if p is not None:
@@ -161,7 +181,8 @@ def run_case(cfg_dir: str, case: dict, provider, module: str = "graphics") -> di
     from ai_system import entry as EN
     from ai_system import errand as ER
     r = MC.route(case["text"])
-    route = r.module if r.kind == "module" else r.kind
+    mod, _rest = EN.scope(r, case["text"])
+    route = mod or (r.module if r.kind == "module" else r.kind)
     if "route_not" in case.get("expect", {}):
         ok, why = judge(case, None, {"route": route})
         return {"id": case["id"], "ok": ok, "why": why, "route": route, "steps": 0, "spent": 0.0}
@@ -170,11 +191,14 @@ def run_case(cfg_dir: str, case: dict, provider, module: str = "graphics") -> di
     if case.get("brand"):
         runner.host.brand = dict(case["brand"], palettes=[{"name": "Marca", "colors": case["brand"]["colors"]}])
     used, unknown, said = [], [], []
+    asked = [0]
     names = {s.name for s in runner.tool_specs()}
 
     def on_event(ev):
         if ev["kind"] in ("say", "done", "ask"):
             said.append(ev.get("text", ""))
+        if ev["kind"] == "ask":
+            asked[0] += len(ev.get("questions") or ()) or 1
     runner.on_event = on_event
     orig = runner._registry_call
 
@@ -185,9 +209,16 @@ def run_case(cfg_dir: str, case: dict, provider, module: str = "graphics") -> di
         return orig(call)
     runner._registry_call = spy
     runner.run_here()
-    for _ in range(4):                              # contestar al guion
+    for _ in range(6):                              # contestar al guion
         if runner.e.state == ER.ASKING:
-            runner.run_here(case.get("answer", "Decide tú."))
+            qs = (runner.e.question or {}).get("questions")
+            if qs:
+                ans = case.get("answers") or {}
+                vals = {q["id"]: ans.get(q["id"], ans.get("*", q.get("value") or case.get("answer", "Decide tú.")))
+                        for q in qs}
+                runner.run_here({"values": vals, "decide_the_rest": True})
+            else:
+                runner.run_here(case.get("answer", "Decide tú."))
         elif runner.e.state == ER.CHOOSING:
             ideas = (runner.e.question or {}).get("ideas") or []
             k = max(1, min(int(case.get("choose", 1)), len(ideas) or 1))
@@ -201,9 +232,11 @@ def run_case(cfg_dir: str, case: dict, provider, module: str = "graphics") -> di
         if res.ok and isinstance(res.value, dict):
             check_errors = sum(1 for i in res.value.get("issues", []) if i.get("severity") == "error")
     trace = {"steps": runner.e.steps, "unknown": unknown, "used": used, "said": said, "route": route,
+             "asked": asked[0],
              "state": runner.e.state, "reason": runner.e.reason, "check_errors": check_errors}
     ok, why = judge(case, runner.host.d, trace)
-    return {"id": case["id"], "ok": ok, "why": why, "route": route, "steps": runner.e.steps,
+    return {"id": case["id"], "ok": ok, "why": why, "route": route, "steps": runner.e.steps, "asked": asked[0],
+            "size": __import__("graphics_engine").size_label(runner.host.d) if runner.host.d else "",
             "spent": runner.e.spent, "tokens": dict(runner.e.tokens)}
 
 

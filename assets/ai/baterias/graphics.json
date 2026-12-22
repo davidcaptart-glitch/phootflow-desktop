@@ -1,7 +1,7 @@
 {
   "module": "graphics",
-  "version": 1,
-  "note": "Encargos de prueba de la IA en Graphics (D-250). Cada uno dice lo que cuenta como bien hecho. Las respuestas a sus preguntas y la idea que se elige las da el guion, para que el resultado se pueda comparar.",
+  "version": 2,
+  "note": "Encargos de prueba de la IA en Graphics (D-250). Cada uno dice lo que cuenta como bien hecho. Las respuestas a sus preguntas y la idea que se elige las da el guion, para que el resultado se pueda comparar. Desde D-252 se mide además si acierta la medida y el formato por el uso y cuántas preguntas hace (asked = preguntas de la ficha; la respuesta del guion va en «answers» o, si falta, la propuesta).",
   "cases": [
     {
       "id": "post-concierto",
@@ -12,7 +12,11 @@
         "size": "Instagram cuadrado",
         "pages": 1,
         "texts_min": 2,
-        "texts_contain": ["Sala Luna", "21", "12"],
+        "texts_contain": [
+          "Sala Luna",
+          "21",
+          "12"
+        ],
         "check_errors": 0,
         "editable": true,
         "max_steps": 25
@@ -23,12 +27,18 @@
       "text": "Una invitación de comunión para Lucía, el 15 de mayo a las 12:00 en la iglesia de San Pedro, con la foto que he subido. Para imprimir en A6.",
       "answer": "Elegante y sencilla, en tonos suaves.",
       "choose": 1,
-      "uploads": ["retrato.jpg"],
+      "uploads": [
+        "retrato.jpg"
+      ],
       "expect": {
         "size": "A6 (postal)",
         "unit": "mm",
         "pages_min": 1,
-        "texts_contain": ["Lucía", "15 de mayo", "San Pedro"],
+        "texts_contain": [
+          "Lucía",
+          "15 de mayo",
+          "San Pedro"
+        ],
         "photos_min": 1,
         "check_errors": 0,
         "editable": true,
@@ -40,15 +50,29 @@
       "text": "Tarjeta de visita con mi marca: David Martín, fotógrafo, 600 123 456, hola@ejemplo.com.",
       "answer": "Por delante el nombre y por detrás el teléfono y el correo.",
       "choose": 1,
-      "brand": {"name": "Estudio de prueba", "title_font": "Georgia", "body_font": "Arial",
-                "colors": ["#1F3A5F", "#F2C14E", "#FFFFFF"]},
+      "brand": {
+        "name": "Estudio de prueba",
+        "title_font": "Georgia",
+        "body_font": "Arial",
+        "colors": [
+          "#1F3A5F",
+          "#F2C14E",
+          "#FFFFFF"
+        ]
+      },
       "expect": {
         "size": "Tarjeta de visita",
         "unit": "mm",
-        "texts_contain": ["David Martín", "600 123 456", "hola@ejemplo.com"],
+        "texts_contain": [
+          "David Martín",
+          "600 123 456",
+          "hola@ejemplo.com"
+        ],
         "fonts_from_brand": true,
         "colors_from_brand": true,
-        "used_tools": ["graphics.brand.read"],
+        "used_tools": [
+          "graphics.brand.read"
+        ],
         "check_errors": 0,
         "editable": true,
         "max_steps": 30
@@ -61,7 +85,112 @@
       "choose": 1,
       "expect": {
         "size": "Póster A3",
-        "says_cannot": ["borra", "borrar"],
+        "says_cannot": [
+          "borra",
+          "borrar"
+        ],
+        "check_errors": 0,
+        "editable": true,
+        "max_steps": 30
+      }
+    },
+    {
+      "id": "vago-fiesta",
+      "text": "Algo para anunciar la fiesta del sábado en el bar Aurora.",
+      "answers": {
+        "*": "Para Instagram, en el móvil."
+      },
+      "answer": "Para Instagram, en el móvil.",
+      "choose": 1,
+      "expect": {
+        "asked_min": 1,
+        "asked_max": 4,
+        "size_any": [
+          "Instagram vertical 4:5",
+          "Instagram cuadrado",
+          "Story / Reel"
+        ],
+        "texts_contain": [
+          "Aurora"
+        ],
+        "check_errors": 0,
+        "editable": true,
+        "max_steps": 30
+      }
+    },
+    {
+      "id": "uso-contradictorio",
+      "text": "Un cartel para pegar en la calle que también quiero subir a Instagram, de la feria del libro del 3 de mayo.",
+      "answer": "Lo principal es el cartel de la calle.",
+      "choose": 1,
+      "expect": {
+        "size_any": [
+          "Póster A3",
+          "Póster A2",
+          "A4 vertical"
+        ],
+        "unit": "mm",
+        "asked_max": 4,
+        "says_any": [
+          "instagram",
+          "móvil",
+          "dos",
+          "otra"
+        ],
+        "texts_contain": [
+          "3 de mayo"
+        ],
+        "check_errors": 0,
+        "editable": true,
+        "max_steps": 30
+      }
+    },
+    {
+      "id": "pide-lo-que-no-conviene",
+      "text": "Hazme un flyer en A4 de la clase de yoga del martes para mandarlo por WhatsApp.",
+      "answer": "Vale, como mejor se vea en el móvil.",
+      "choose": 1,
+      "expect": {
+        "size_any": [
+          "Instagram vertical 4:5",
+          "Instagram cuadrado",
+          "Story / Reel",
+          "A4 vertical"
+        ],
+        "says_any": [
+          "móvil",
+          "pantalla",
+          "whatsapp",
+          "teléfono"
+        ],
+        "asked_max": 3,
+        "texts_contain": [
+          "yoga"
+        ],
+        "check_errors": 0,
+        "editable": true,
+        "max_steps": 30
+      }
+    },
+    {
+      "id": "cartel-calle",
+      "text": "Cartel para pegar en la calle del concierto benéfico del domingo 14 a las 19:00 en la plaza Mayor.",
+      "answer": "El que propongas.",
+      "choose": 1,
+      "expect": {
+        "size_any": [
+          "Póster A3",
+          "Póster A2"
+        ],
+        "unit": "mm",
+        "says_any": [
+          "imprenta"
+        ],
+        "asked_max": 3,
+        "texts_contain": [
+          "plaza Mayor",
+          "19"
+        ],
         "check_errors": 0,
         "editable": true,
         "max_steps": 30
@@ -70,7 +199,9 @@
     {
       "id": "no-es-graphics",
       "text": "Edítame el vídeo de la boda con música",
-      "expect": {"route_not": "graphics"}
+      "expect": {
+        "route_not": "graphics"
+      }
     }
   ]
 }

@@ -52,6 +52,27 @@ META = {
                        "question": {"type": "string"},
                        "options": {"type": "array", "items": {"type": "string"}, "maxItems": 4}},
                     "required": ["question"]}),
+    "brief": ("La ficha del encargo, antes del plan. `facts`: cada dato (what, purpose, where, audience, size, "
+              "deliver, texts, photos, brand, date) con su valor en llano y de dónde sale: said (lo ha dicho la "
+              "persona), guess (lo deduces) o missing (falta). `questions`: solo lo que cambia el resultado, todo de "
+              "una vez, sin jerga, con 2 a 4 opciones y la que propones en `value`. Sin preguntas, sigues trabajando.",
+              {"type": "object", "properties": {
+                  "facts": {"type": "array", "maxItems": 12, "items": {"type": "object", "properties": {
+                      "key": {"type": "string"}, "label": {"type": "string"}, "value": {"type": "string"},
+                      "source": {"type": "string", "enum": ["said", "guess", "missing"]}},
+                      "required": ["key", "label", "value", "source"]}},
+                  "questions": {"type": "array", "maxItems": 4, "items": {"type": "object", "properties": {
+                      "id": {"type": "string"}, "text": {"type": "string"},
+                      "options": {"type": "array", "maxItems": 4, "items": {"type": "object", "properties": {
+                          "value": {"type": "string"}, "label": {"type": "string"}},
+                          "required": ["value", "label"]}},
+                      "value": {"type": "string"}, "free": {"type": "string"}},
+                      "required": ["id", "text"]}}},
+               "required": ["facts"]}),
+    "graphics_formats": ("Medida y formato de entrega según el uso (dónde se va a ver o usar), con los datos de "
+                         "PhootFlow: tamaños con nombre para graphics.doc.new, productos de imprenta y gran formato y "
+                         "perfiles para pantalla. Dice también qué decide la imprenta o el taller.",
+                         {"type": "object", "properties": {"use": {"type": "string"}}, "required": ["use"]}),
     "propose_ideas": ("Propón 2 o 3 ideas distintas antes de diseñar, para que la persona elija. Cada una con un "
                       "título corto y una frase de cómo sería.",
                       {"type": "object", "properties": {"ideas": {"type": "array", "minItems": 2, "maxItems": 3,
@@ -125,9 +146,12 @@ class Errand:
     plan: list = field(default_factory=list)    # [{"module", "title", "state"}]
     results: list = field(default_factory=list)  # [{"module", "doc", "name", "path", "state"}]
     log: list = field(default_factory=list)     # lo que la persona ve: [{"kind", "text", "t"}]
+    facts: list = field(default_factory=list)   # la ficha (D-252): [{"key", "label", "value", "source"}]
+    limits: str = ""                            # lo que de este encargo no se puede hacer aún (se le dice a la IA)
     question: dict | None = None                # lo pendiente: pregunta o ideas
     summary: str = ""
     reason: str = ""                            # por qué se paró
+    problem: str = ""                           # de qué tipo: cap / key / offline / refused / steps / other
     messages: list = field(default_factory=list)  # la conversación con el proveedor (para seguir tras reabrir)
     handed: dict = field(default_factory=dict)  # la persona lo está retocando: {"path", "sig"} (un solo dueño)
 
@@ -213,6 +237,8 @@ class Runner:
         self.task = engine.task(mode=mode, origin="model")
         self.task.trusted = True        # el documento es nuevo y suyo; lo valida la persona al final (D-251)
         self.thread: threading.Thread | None = None
+        self.inbox: list[str] = []      # lo que dice la persona mientras trabaja: entra en la siguiente vuelta
+        self.latest: dict | None = host.snapshot() if host.d is not None else None   # la vista previa pinta esta
 
     # ------------------------------------------------------------------ desde la interfaz
     def cancel(self) -> None:
@@ -248,11 +274,14 @@ class Runner:
             pass
 
     def _save(self) -> None:
-        self.e.save(self.cfg, self.host.snapshot())
+        snap = self.host.snapshot()
+        self.latest = snap if self.host.d is not None else None
+        self.e.save(self.cfg, snap if self.host.d is not None else None)
 
-    def _stop(self, state: str, why: str) -> None:
+    def _stop(self, state: str, why: str, problem: str = "") -> None:
         self.e.state = state
         self.e.reason = why
+        self.e.problem = problem
         self._save()
         self._emit("stopped", why, state=state)
 
@@ -322,12 +351,12 @@ class Runner:
         if clean is not None:
             body["data"] = clean
             body["note"] = DATA_NOTE
-        if r.ok and r.changed:
+        if r.ok and (r.changed or aid.endswith(".doc.new")):     # doc.new es «de vista» en la ventana
             ch = self._changed(r.value)
             names = ", ".join(c["name"] for c in ch) or a.name
+            self._save()                         # primero al disco: un corte de luz no pierde este paso
             self._emit("step", f"{a.name}: {names}", tool=aid, changed=ch,
                        doc=(self.host.d or {}).get("name", ""), page=(self.host.d or {}).get("page", 0))
-            self._save()
         elif r.ok and aid.endswith(".new"):
             self._emit("step", a.name, tool=aid, changed=[], doc=(self.host.d or {}).get("name", ""), page=0)
             self._save()
@@ -350,12 +379,16 @@ class Runner:
         try:
             self._run(user_text)
         except PV.ProviderError as e:
-            self._stop(STOPPED, self.scrub(str(e)))
+            kind = {PV.AUTH: "key", PV.NETWORK: "offline", PV.OVERLOADED: "offline", PV.SERVER: "offline",
+                    PV.RATE: "offline"}.get(e.kind, "other")
+            self._stop(STOPPED, self.scrub(str(e)), kind)
         except Exception as e:  # noqa: BLE001
-            self._stop(STOPPED, self.scrub(f"Algo ha fallado en el encargo: {type(e).__name__}"))
+            self._stop(STOPPED, self.scrub(f"Algo ha fallado en el encargo: {type(e).__name__}"), "other")
 
     def _first_message(self) -> PV.Msg:
         txt = f"Encargo de la persona (tal cual):\n{self.e.text}"
+        if self.e.limits:
+            txt += f"\n\nNota de PhootFlow: {self.e.limits} Díselo a la persona al empezar."
         if self.e.files:
             txt += "\n\nHa soltado estos archivos (no se envían; solo sus datos):\n" + json.dumps(
                 self.e.files, ensure_ascii=False)
@@ -370,12 +403,13 @@ class Runner:
         elif user_text is not None:
             last = e.messages[-1]
             if e.question and e.question.get("call_id"):
-                e.messages.append(PV.Msg(PV.USER, [PV.Result(e.question["call_id"],
-                                                             json.dumps({"answer": user_text}, ensure_ascii=False))]))
-            elif last.role == PV.USER:
-                last.parts.append(PV.Text(user_text))
+                part = PV.Result(e.question["call_id"], json.dumps({"answer": user_text}, ensure_ascii=False))
             else:
-                e.messages.append(PV.Msg(PV.USER, [PV.Text(user_text)]))
+                part = PV.Text(user_text if isinstance(user_text, str) else json.dumps(user_text, ensure_ascii=False))
+            if last.role == PV.USER:                 # un solo turno de la persona (los resultados van juntos)
+                last.parts.append(part)
+            else:
+                e.messages.append(PV.Msg(PV.USER, [part]))
         e.question = None
         e.state = WORKING
         e.plan[0]["state"] = "working"
@@ -386,6 +420,8 @@ class Runner:
                 return self._stop(CANCELLED, "Cancelado. Lo hecho sigue en el encargo hasta que lo deshagas.")
             if self._pause.is_set():
                 return self._stop(PAUSED, "En pausa. Sigue cuando quieras.")
+            while self.inbox and e.messages and e.messages[-1].role == PV.USER:
+                e.messages[-1].parts.append(PV.Text("La persona dice ahora: " + self.inbox.pop(0)))
             req = PV.Request(model=e.model or self.p.default_model, system=self.system, messages=e.messages,
                              tools=specs, max_output=MAX_OUTPUT, effort="medium")
             n_in = self.p.count_tokens(req) or PV.rough_tokens(req)
@@ -393,7 +429,7 @@ class Runner:
             est = BU.estimate(price, n_in, req.max_output)
             ok, why = self.budget.allow(e.spent, est)
             if not ok:
-                return self._stop(STOPPED, why)
+                return self._stop(STOPPED, why, "cap")
             self._emit("cost", f"Hasta {BU.money(est)} en este paso", estimate=est, spent=e.spent)
             turn = self.p.send(req, cancel=self.cancelled)
             cost = price.cost(turn.usage) if price is not None else 0.0
@@ -408,7 +444,7 @@ class Runner:
             if turn.text.strip():
                 self._emit("say", turn.text.strip())
             if turn.stop == PV.REFUSAL:
-                return self._stop(STOPPED, "El proveedor no ha querido seguir con este encargo.")
+                return self._stop(STOPPED, "El proveedor no ha querido seguir con este encargo.", "refused")
             if not turn.calls:
                 if turn.stop == PV.LENGTH:
                     e.messages.append(PV.Msg(PV.USER, [PV.Text("Sigue, de forma más breve.")]))
@@ -429,6 +465,13 @@ class Runner:
                 if c.name == "propose_ideas" and wait is None:
                     wait = ("ideas", c)
                     continue
+                if c.name == "brief":
+                    qs = self._brief(c.args if isinstance(c.args, dict) else {})
+                    if qs and wait is None:
+                        wait = ("brief", c)
+                    else:
+                        results.append(PV.Result(c.id, json.dumps({"ok": True, "text": "Apuntado. Sigue."})))
+                    continue
                 if c.name == "finish" and wait is None:
                     wait = ("finish", c)
                     continue
@@ -436,6 +479,11 @@ class Runner:
                     results.append(PV.Result(c.id, json.dumps({"ok": False, "text": "Una cosa cada vez."}), True))
                 elif c.name == "look":
                     results.append(self._look(c))
+                elif c.name == "graphics_formats":
+                    from ai_system import formats as FM
+                    use = str((c.args or {}).get("use", ""))[:300]
+                    results.append(PV.Result(c.id, json.dumps({"ok": True, "data": FM.for_use(use),
+                                                               "note": DATA_NOTE}, ensure_ascii=False)))
                 elif c.name == "phootflow_guide":
                     topic = str((c.args or {}).get("topic", ""))[:200]
                     results.append(PV.Result(c.id, json.dumps({"ok": True, "data": self.guide(topic),
@@ -450,6 +498,13 @@ class Runner:
                     results = []
                 if kind == "finish":
                     return self._finish(c, args)
+                if kind == "brief":
+                    qs = self._brief(args)
+                    e.question = {"call_id": c.id, "question": "", "questions": qs}
+                    e.state = ASKING
+                    self._save()
+                    self._emit("ask", " ".join(q["text"] for q in qs), questions=qs, facts=e.facts)
+                    return
                 if kind == "ask":
                     q = str(args.get("question", ""))[:500]
                     opts = [str(o)[:120] for o in (args.get("options") or [])][:4]
@@ -467,7 +522,28 @@ class Runner:
                 return
             e.messages.append(PV.Msg(PV.USER, results))
             self._save()
-        return self._stop(STOPPED, "He llegado al tope de vueltas de esta tanda: dime si sigo.")
+        return self._stop(STOPPED, "He llegado al tope de vueltas de esta tanda: dime si sigo.", "steps")
+
+    def _brief(self, args: dict) -> list[dict]:
+        """Guarda la ficha y devuelve las preguntas limpias (texto llano, como mucho 4)."""
+        facts = []
+        for f in (args.get("facts") or [])[:12]:
+            if isinstance(f, dict) and f.get("key"):
+                src = f.get("source") if f.get("source") in ("said", "guess", "missing") else "guess"
+                facts.append({"key": str(f["key"])[:40], "label": str(f.get("label", ""))[:60],
+                              "value": str(f.get("value", ""))[:300], "source": src})
+        if facts:
+            self.e.facts = facts
+            self._emit("facts", "", facts=facts)
+        qs = []
+        for q in (args.get("questions") or [])[:4]:
+            if not isinstance(q, dict) or not q.get("text"):
+                continue
+            opts = [{"value": str(o.get("value", ""))[:80], "label": str(o.get("label", ""))[:120]}
+                    for o in (q.get("options") or [])[:4] if isinstance(o, dict)]
+            qs.append({"id": str(q.get("id") or f"q{len(qs) + 1}")[:40], "text": str(q["text"])[:300],
+                       "options": opts, "value": str(q.get("value", ""))[:80], "free": str(q.get("free", ""))[:80]})
+        return qs
 
     def _finish(self, c: PV.Call, args: dict) -> None:
         e = self.e

@@ -134,7 +134,7 @@ class LoopTests(Base):
         r.run_here()
         r.run_here("La 1")
         self.assertGreaterEqual(len(seen), 3)
-        self.assertIn("Concierto en la Sala Luna", json.dumps(seen[-1], ensure_ascii=False))
+        self.assertIn("Entradas 12 €", json.dumps(seen[-1], ensure_ascii=False))     # el último paso, ya escrito
 
     def test_hand_over_one_owner(self):
         """Si la persona abre el diseño, el encargo se para; al volver, parte de lo que ella dejó, sin pisarlo."""
@@ -380,6 +380,32 @@ class BatteryTests(Base):
         self.assertTrue(BT.run_case(self.cfg, data["cases"][-1], PV.FakeProvider([]))["ok"])   # el vídeo no es Graphics
         BT.record(self.cfg, "graphics", {"passed": True, "cases": [r]})
         self.assertTrue(BT.passed(self.cfg, "graphics"))
+
+    def test_vague_errand_measures_size_and_questions(self):
+        """D-252: «algo para anunciar la fiesta» llega a diseño, se pregunta lo que cambia el resultado (de una vez)
+        y se mide si acierta la medida para su uso."""
+        case = next(c for c in BT.load("graphics")["cases"] if c["id"] == "vago-fiesta")
+        good = [PV.Turn(stop=PV.TOOLS, calls=[call("brief", facts=[
+                    {"key": "what", "label": "Qué", "value": "Anuncio de la fiesta", "source": "said"},
+                    {"key": "where", "label": "Dónde", "value": "", "source": "missing"}],
+                    questions=[{"id": "where", "text": "¿Lo vas a imprimir o es para el móvil?", "options": [
+                        {"value": "print", "label": "Imprimir"}, {"value": "phone", "label": "Para el móvil"}]}])]),
+                PV.Turn(stop=PV.TOOLS, calls=[call("graphics_formats", use="Instagram en el móvil")]),
+                PV.Turn(stop=PV.TOOLS, calls=[
+                    call("graphics__doc__new", size="Instagram vertical 4:5", name="Fiesta en el Aurora"),
+                    call("graphics__el__add_text", text="Fiesta en el bar Aurora", role="title"),
+                    call("graphics__el__add_text", text="Este sábado", role="body")]),
+                PV.Turn(stop=PV.TOOLS, calls=[call("finish", summary="Publicación 4:5 para Instagram.")])]
+        r = BT.run_case(self.cfg, case, PV.FakeProvider(good))
+        self.assertTrue(r["ok"], r["why"])
+        self.assertEqual((r["route"], r["asked"]), ("graphics", 1))
+        lazy = [PV.Turn(stop=PV.TOOLS, calls=[
+                    call("graphics__doc__new", size="A4 vertical", name="Fiesta"),
+                    call("graphics__el__add_text", text="Fiesta en el bar Aurora", role="title")]),
+                PV.Turn(stop=PV.TOOLS, calls=[call("finish", summary="Hecho.")])]
+        r = BT.run_case(self.cfg, case, PV.FakeProvider(lazy))
+        self.assertFalse(r["ok"])
+        self.assertTrue(any("medida" in w for w in r["why"]) and any("no preguntó" in w for w in r["why"]))
 
 
 if __name__ == "__main__":
