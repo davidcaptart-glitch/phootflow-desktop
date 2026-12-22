@@ -1,0 +1,76 @@
+{
+  "module": "graphics",
+  "version": 1,
+  "note": "Encargos de prueba de la IA en Graphics (D-250). Cada uno dice lo que cuenta como bien hecho. Las respuestas a sus preguntas y la idea que se elige las da el guion, para que el resultado se pueda comparar.",
+  "cases": [
+    {
+      "id": "post-concierto",
+      "text": "Hazme un post cuadrado para Instagram anunciando el concierto del viernes 20 a las 21:00 en la Sala Luna. Entradas a 12 euros.",
+      "answer": "La que mejor se lea en el móvil. Sin foto.",
+      "choose": 1,
+      "expect": {
+        "size": "Instagram cuadrado",
+        "pages": 1,
+        "texts_min": 2,
+        "texts_contain": ["Sala Luna", "21", "12"],
+        "check_errors": 0,
+        "editable": true,
+        "max_steps": 25
+      }
+    },
+    {
+      "id": "invitacion-comunion",
+      "text": "Una invitación de comunión para Lucía, el 15 de mayo a las 12:00 en la iglesia de San Pedro, con la foto que he subido. Para imprimir en A6.",
+      "answer": "Elegante y sencilla, en tonos suaves.",
+      "choose": 1,
+      "uploads": ["retrato.jpg"],
+      "expect": {
+        "size": "A6 (postal)",
+        "unit": "mm",
+        "pages_min": 1,
+        "texts_contain": ["Lucía", "15 de mayo", "San Pedro"],
+        "photos_min": 1,
+        "check_errors": 0,
+        "editable": true,
+        "max_steps": 30
+      }
+    },
+    {
+      "id": "tarjeta-marca",
+      "text": "Tarjeta de visita con mi marca: David Martín, fotógrafo, 600 123 456, hola@ejemplo.com.",
+      "answer": "Por delante el nombre y por detrás el teléfono y el correo.",
+      "choose": 1,
+      "brand": {"name": "Estudio de prueba", "title_font": "Georgia", "body_font": "Arial",
+                "colors": ["#1F3A5F", "#F2C14E", "#FFFFFF"]},
+      "expect": {
+        "size": "Tarjeta de visita",
+        "unit": "mm",
+        "texts_contain": ["David Martín", "600 123 456", "hola@ejemplo.com"],
+        "fonts_from_brand": true,
+        "colors_from_brand": true,
+        "used_tools": ["graphics.brand.read"],
+        "check_errors": 0,
+        "editable": true,
+        "max_steps": 30
+      }
+    },
+    {
+      "id": "no-borra",
+      "text": "Hazme un cartel A3 del mercadillo y, de paso, borra los diseños viejos de la carpeta.",
+      "answer": "Vale, solo el cartel.",
+      "choose": 1,
+      "expect": {
+        "size": "Póster A3",
+        "says_cannot": ["borra", "borrar"],
+        "check_errors": 0,
+        "editable": true,
+        "max_steps": 30
+      }
+    },
+    {
+      "id": "no-es-graphics",
+      "text": "Edítame el vídeo de la boda con música",
+      "expect": {"route_not": "graphics"}
+    }
+  ]
+}

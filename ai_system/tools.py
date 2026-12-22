@@ -122,7 +122,11 @@ class ToolEngine:
     # ------------------------------------------------------------------ lo de fuera
     def execute(self, action_id: str, params: dict) -> bool:
         if self._execute is not None:
-            return bool(self._execute(action_id, params))
+            r = self._execute(action_id, params)
+            if hasattr(r, "ok"):                         # un `bind.Result` (p. ej. el documento de un encargo)
+                self._value = getattr(r, "value", None)
+                return bool(r.ok)
+            return bool(r)
         from actions import bind as AB                 # Qt: solo cuando de verdad se ejecuta
         r = AB.call(action_id, params)
         self._value = r.value

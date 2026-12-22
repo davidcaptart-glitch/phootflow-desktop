@@ -36,16 +36,21 @@ def _approve(test, eng, task, tool):
 class Batch(unittest.TestCase):
     def test_exact_list(self):
         marked = {a.id for a in R.actions() if a.ai}
-        lists = set(AEV.AI_TOOLS) | set(AST.AI_TOOLS) | set(AGR.AI_TOOLS)
+        design = {a.id for a in AGR.DESIGN} if getattr(AGR, "DESIGN_AI", False) else set()
+        lists = set(AEV.AI_TOOLS) | set(AST.AI_TOOLS) | set(AGR.AI_TOOLS) | design
         self.assertEqual(marked, lists)                              # cada id existe y no hay otros
         self.assertEqual((len(AEV.AI_TOOLS), len(AST.AI_TOOLS), len(AGR.AI_TOOLS)), (6, 23, 50))
+        if design:                                                   # D-250: las de diseñar con parámetros
+            self.assertGreaterEqual(len(design), 30)
 
     def test_only_reading_and_undoable(self):
         for a in R.actions():
             if not a.ai:
                 continue
             self.assertIn(a.effect, ("none", "view", "document"), a.id)
-            self.assertFalse(a.fixed_rules or a.never or a.external or a.params, a.id)
+            self.assertFalse(a.fixed_rules or a.never or a.external, a.id)
+            if a.params:                                             # solo las de diseñar de Graphics (D-250)
+                self.assertIn(a.id, {x.id for x in AGR.DESIGN}, a.id)
             self.assertNotEqual(a.kind, "gesture", a.id)
             if a.env != "events" and a.effect == "document" and not a.id.startswith("studio.rate."):
                 self.assertEqual(a.undo, "history", a.id)            # se deshace con Ctrl+Z

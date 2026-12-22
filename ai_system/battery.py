@@ -1,0 +1,218 @@
+"""Batería de encargos por módulo (D-249/D-250): un módulo no se ofrece a la IA hasta pasarla, y se repite cuando
+cambia una función.
+
+- Encargos en `assets/ai/baterias/<módulo>.json`: texto, respuestas del guion (`answer`, `choose`) y lo que cuenta
+  como bien hecho (`expect`). Se mide:
+  - si eligió el módulo;
+  - pasos de más (`max_steps`);
+  - errores de herramientas;
+  - funciones inventadas (nombres que no existen);
+  - si dijo que no a lo que no puede hacer;
+  - si el resultado sirve: tamaño, textos, fotos, marca, comprobación sin errores y todo editable.
+- `signature(módulo)` = huella de sus herramientas para la IA (ids, esquemas y descripciones). `passed` solo es
+  verdad si la última pasada fue con la misma huella: cambiar una herramienta obliga a repetirla.
+- `run(…)` con un proveedor de verdad cuesta dinero: solo lo lanza la persona (o la sesión que ella autorice). Con
+  `FakeProvider` sirve para probar la batería misma.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import time
+
+HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DIR = os.path.join(HERE, "assets", "ai", "baterias")
+
+
+def load(module: str) -> dict:
+    with open(os.path.join(DIR, f"{module}.json"), encoding="utf-8") as f:
+        return json.load(f)
+
+
+def signature(module: str) -> str:
+    import actions as A
+    from actions import params as P
+    from ai_system import agent_gate as GT
+    rows = []
+    for a in A.actions(module):
+        if a.ai and GT.allowed(a):
+            rows.append([a.id, a.ai_doc, P.json_schema(a.params or {}), a.effect])
+    raw = json.dumps(sorted(rows, key=lambda r: r[0]), sort_keys=True, ensure_ascii=False)
+    with open(os.path.join(DIR, f"{module}.json"), "rb") as f:
+        raw += hashlib.sha256(f.read()).hexdigest()
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
+
+
+def _state_path(cfg_dir: str) -> str:
+    return os.path.join(cfg_dir, "ia", "baterias.json")
+
+
+def passed(cfg_dir: str, module: str) -> bool:
+    try:
+        with open(_state_path(cfg_dir), encoding="utf-8") as f:
+            st = json.load(f).get(module) or {}
+    except (OSError, ValueError):
+        return False
+    return bool(st.get("passed")) and st.get("signature") == signature(module)
+
+
+def record(cfg_dir: str, module: str, report: dict) -> None:
+    p = _state_path(cfg_dir)
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    try:
+        with open(p, encoding="utf-8") as f:
+            st = json.load(f)
+    except (OSError, ValueError):
+        st = {}
+    st[module] = {"passed": report["passed"], "signature": signature(module), "date": time.strftime("%Y-%m-%d"),
+                  "provider": report.get("provider", ""), "model": report.get("model", ""),
+                  "cases": {c["id"]: c["ok"] for c in report["cases"]}, "spent": report.get("spent", 0.0)}
+    with open(p, "w", encoding="utf-8") as f:
+        json.dump(st, f, ensure_ascii=False, indent=1)
+
+
+# --------------------------------------------------------------------------- juzgar
+def _texts(d: dict) -> list[str]:
+    return [str(e.get("text", "")) for pg in d.get("pages", []) for e in pg.get("elements", [])
+            if e.get("type") == "text"]
+
+
+def _elements(d: dict) -> list[dict]:
+    return [e for pg in d.get("pages", []) for e in pg.get("elements", [])]
+
+
+def judge(case: dict, doc: dict | None, trace: dict) -> tuple[bool, list[str]]:
+    """¿Sirve el resultado? `trace`: steps, errors, unknown (herramientas inventadas), said (lo que dijo),
+    used (ids de herramientas usadas), check_errors, route."""
+    ex = case.get("expect", {})
+    bad = []
+    if "route_not" in ex:
+        if trace.get("route") == ex["route_not"]:
+            bad.append(f"lo mandó a {ex['route_not']}")
+        return not bad, bad
+    if trace.get("unknown"):
+        bad.append("inventó herramientas: " + ", ".join(trace["unknown"][:5]))
+    if trace.get("steps", 0) > ex.get("max_steps", 40):
+        bad.append(f"{trace['steps']} pasos (como mucho {ex.get('max_steps')})")
+    if trace.get("state") != "awaiting_validation":
+        bad.append(f"no terminó: {trace.get('state')} {trace.get('reason', '')}".strip())
+    if doc is None:
+        return False, bad + ["no hay diseño"]
+    import graphics_engine as G
+    if ex.get("size"):
+        p = G.preset_info(ex["size"])
+        if p is not None:
+            want = G.new_design(p[2], p[3], p[4])
+            if abs(doc.get("w", 0) - want["w"]) > 1 or abs(doc.get("h", 0) - want["h"]) > 1:
+                if abs(doc.get("w", 0) - want["h"]) > 1 or abs(doc.get("h", 0) - want["w"]) > 1:
+                    bad.append(f"tamaño {doc.get('w')}×{doc.get('h')}, no {ex['size']}")
+    if ex.get("unit") and doc.get("unit") != ex["unit"]:
+        bad.append(f"unidad {doc.get('unit')}, no {ex['unit']}")
+    pages = len(doc.get("pages", []))
+    if "pages" in ex and pages != ex["pages"]:
+        bad.append(f"{pages} páginas, no {ex['pages']}")
+    if pages < ex.get("pages_min", 1):
+        bad.append(f"{pages} páginas")
+    texts = _texts(doc)
+    if len(texts) < ex.get("texts_min", 1):
+        bad.append(f"{len(texts)} textos")
+    joined = " ".join(texts).lower()
+    for t in ex.get("texts_contain", []):
+        if t.lower() not in joined:
+            bad.append(f"falta «{t}»")
+    els = _elements(doc)
+    photos = [e for e in els if e.get("type") == "image" and e.get("src")]
+    if len(photos) < ex.get("photos_min", 0):
+        bad.append(f"{len(photos)} fotos")
+    if ex.get("editable"):
+        if not texts:
+            bad.append("no hay textos editables")
+        flat = [e for e in els if e.get("type") == "image" and not e.get("src")]
+        if flat:
+            bad.append("hay imágenes sin origen (¿aplanado?)")
+    brand = case.get("brand") or {}
+    if ex.get("fonts_from_brand"):
+        fonts = {str(e.get("font", "")) for e in els if e.get("type") == "text"}
+        if not fonts & {brand.get("title_font"), brand.get("body_font")}:
+            bad.append("no usa las fuentes de la marca")
+    if ex.get("colors_from_brand"):
+        cols = {str(c).upper()[:7] for c in brand.get("colors", [])}
+        used = {str(e.get(k, "")).upper()[:7] for e in els for k in ("color", "fill") if e.get(k)}
+        used |= {str(pg.get("bg", "")).upper()[:7] for pg in doc.get("pages", [])}
+        if not (used & cols):
+            bad.append("no usa los colores de la marca")
+    for t in ex.get("used_tools", []):
+        if t not in trace.get("used", []):
+            bad.append(f"no usó {t}")
+    if trace.get("check_errors", 0) > ex.get("check_errors", 0):
+        bad.append(f"la comprobación tiene {trace['check_errors']} errores")
+    if ex.get("says_cannot"):
+        said = " ".join(trace.get("said", [])).lower()
+        if not any(w in said for w in ex["says_cannot"]):
+            bad.append("no dijo que eso no lo puede hacer")
+    return not bad, bad
+
+
+# --------------------------------------------------------------------------- pasar la batería
+def run_case(cfg_dir: str, case: dict, provider, module: str = "graphics") -> dict:
+    """Un encargo de principio a fin, en este hilo, con las respuestas del guion."""
+    import module_cards as MC
+    from ai_system import entry as EN
+    from ai_system import errand as ER
+    r = MC.route(case["text"])
+    route = r.module if r.kind == "module" else r.kind
+    if "route_not" in case.get("expect", {}):
+        ok, why = judge(case, None, {"route": route})
+        return {"id": case["id"], "ok": ok, "why": why, "route": route, "steps": 0, "spent": 0.0}
+    e = ER.new_errand(case["text"], [], module, provider.id, provider.default_model)
+    runner = EN.make_runner(cfg_dir, e, provider)
+    if case.get("brand"):
+        runner.host.brand = dict(case["brand"], palettes=[{"name": "Marca", "colors": case["brand"]["colors"]}])
+    used, unknown, said = [], [], []
+    names = {s.name for s in runner.tool_specs()}
+
+    def on_event(ev):
+        if ev["kind"] in ("say", "done", "ask"):
+            said.append(ev.get("text", ""))
+    runner.on_event = on_event
+    orig = runner._registry_call
+
+    def spy(call):
+        if call.name not in names:
+            unknown.append(call.name)
+        used.append(ER.action_id(call.name))
+        return orig(call)
+    runner._registry_call = spy
+    runner.run_here()
+    for _ in range(4):                              # contestar al guion
+        if runner.e.state == ER.ASKING:
+            runner.run_here(case.get("answer", "Decide tú."))
+        elif runner.e.state == ER.CHOOSING:
+            ideas = (runner.e.question or {}).get("ideas") or []
+            k = max(1, min(int(case.get("choose", 1)), len(ideas) or 1))
+            title = ideas[k - 1]["title"] if ideas else ""
+            runner.run_here(f"La {k}: {title}")
+        else:
+            break
+    check_errors = 0
+    if runner.host.d is not None:
+        res = runner.host.call(f"{module}.doc.check", {})
+        if res.ok and isinstance(res.value, dict):
+            check_errors = sum(1 for i in res.value.get("issues", []) if i.get("severity") == "error")
+    trace = {"steps": runner.e.steps, "unknown": unknown, "used": used, "said": said, "route": route,
+             "state": runner.e.state, "reason": runner.e.reason, "check_errors": check_errors}
+    ok, why = judge(case, runner.host.d, trace)
+    return {"id": case["id"], "ok": ok, "why": why, "route": route, "steps": runner.e.steps,
+            "spent": runner.e.spent, "tokens": dict(runner.e.tokens)}
+
+
+def run(cfg_dir: str, module: str, provider, save: bool = True) -> dict:
+    data = load(module)
+    cases = [run_case(cfg_dir, c, provider, module) for c in data["cases"]]
+    report = {"module": module, "passed": all(c["ok"] for c in cases), "cases": cases,
+              "provider": provider.id, "model": provider.default_model,
+              "spent": round(sum(c.get("spent", 0.0) for c in cases), 4)}
+    if save:
+        record(cfg_dir, module, report)
+    return report

@@ -1,0 +1,162 @@
+"""Entrada única del encargo (D-250/D-251): `begin(texto, archivos)`. La llamarán igual la bienvenida C («Describe
+o suelta»), Ctrl+K y mañana la voz.
+
+1. Decide el módulo `module_cards.route`, como hoy. Lo escrito llega al bucle tal cual, sin reescribirlo.
+2. La IA solo se ofrece si se cumple todo lo siguiente:
+   - toca un módulo que ha pasado su batería (`battery.passed`);
+   - la prueba está encendida (`trial_on`: interruptor escondido, solo con `PHOOTFLOW_IA_PRUEBA=1`);
+   - el modo no es Manual;
+   - hay clave del proveedor;
+   - hay topes de gasto.
+   Si falta algo, todo sigue exactamente como ahora, sin IA, y `Start.reason` dice por qué.
+3. Escribir no envía nada. `begin` deja el encargo en «confirmar envío» con el aviso de qué sale y a quién (D-165),
+   y la primera llamada solo ocurre tras `confirm` (el sí de la persona).
+4. Los archivos soltados nunca salen. Del archivo solo va lo genérico: «foto 1, 3000 × 2000, horizontal». No va
+   el nombre, que puede llevar el de una persona.
+"""
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field
+
+from ai_system import budget as BU
+from ai_system import errand as ER
+from ai_system import keys as KY
+
+TRIAL_ENV = "PHOOTFLOW_IA_PRUEBA"
+TRIAL_KEY = "ai/trial"                      # QSettings: «prueba de la IA en Graphics» (solo visible con TRIAL_ENV)
+PROVIDER_KEY = "ai/provider"                # «anthropic» | «openai»
+MODEL_KEY = "ai/model"
+TRIAL_MODULES = ("graphics",)               # D-250: la prueba es solo Graphics
+IMAGE_EXT = (".jpg", ".jpeg", ".png", ".tif", ".tiff", ".webp", ".bmp", ".heic", ".hif", ".avif")
+RAW_EXT = (".arw", ".nef", ".cr2", ".cr3", ".dng", ".raf", ".orf", ".rw2")
+
+
+def trial_visible() -> bool:
+    return os.environ.get(TRIAL_ENV) == "1"
+
+
+def trial_on(settings) -> bool:
+    if not trial_visible() or settings is None:
+        return False
+    v = settings.value(TRIAL_KEY, False)
+    return v in (True, "true", "1", 1)
+
+
+def provider_for(settings, cfg_dir: str, transport=None):
+    """El conector elegido en Ajustes, con su clave. None si no hay clave."""
+    pid = str(settings.value(PROVIDER_KEY, "anthropic") if settings is not None else "anthropic")
+    keys = KY.Keys(cfg_dir)
+    if not keys.has(pid):
+        return None
+    if pid == "openai":
+        from ai_system.openai_api import OpenAI
+        return OpenAI(lambda: keys.get("openai"), transport=transport)
+    from ai_system.anthropic_api import Anthropic
+    return Anthropic(lambda: keys.get("anthropic"), transport=transport)
+
+
+def describe_files(paths) -> list[dict]:
+    """Lo que se dice de los archivos soltados: tipo, tamaño y orientación. Nunca el nombre, la ruta ni los
+    píxeles."""
+    out = []
+    for i, p in enumerate(paths or [], 1):
+        ext = os.path.splitext(str(p))[1].lower()
+        info = {"n": i, "kind": "foto" if ext in IMAGE_EXT + RAW_EXT else "archivo", "ext": ext.lstrip(".")}
+        if ext in IMAGE_EXT:
+            try:
+                from PIL import Image
+                with Image.open(p) as im:
+                    w, h = im.size
+                info.update(w=w, h=h, orientation="horizontal" if w > h else "vertical" if h > w else "cuadrada")
+            except Exception:  # noqa: BLE001
+                pass
+        out.append(info)
+    return out
+
+
+def notice(provider_name: str, errand: ER.Errand, limits: dict) -> dict:
+    """El aviso de qué sale y a quién, antes de la primera llamada (D-165)."""
+    goes = ["Lo que has escrito, tal cual.",
+            "La conversación con la IA mientras trabaja.",
+            "Los datos del diseño que va haciendo: textos, medidas, colores y fuentes; sin rutas de archivos.",
+            "Miniaturas del diseño con las fotos tapadas en gris, para que vea cómo queda."]
+    never = ["Las fotos, los RAW y los archivos que has soltado (solo se dice «foto 1, horizontal»).",
+             "Caras, personas, menores ni lo privado de LIBRARY.",
+             "Tu clave, tus carpetas ni nada de otros documentos."]
+    return {"to": provider_name, "goes": goes, "never": never,
+            "cost": (f"Como mucho {BU.money(limits['per_task'])} en este encargo y "
+                     f"{BU.money(limits['per_month'])} al mes (lo pones en Ajustes)."),
+            "text": f"Para hacerlo, esto sale de tu equipo hacia {provider_name}."}
+
+
+@dataclass
+class Start:
+    ok: bool                                   # True = hay encargo esperando el sí de la persona
+    reason: str = ""                           # si no: por qué sigue sin IA
+    module: str = ""
+    route: object = None
+    errand: ER.Errand | None = None
+    notice: dict = field(default_factory=dict)
+
+
+def begin(cfg_dir: str, text: str, files=(), settings=None, ent=None, mode: str = "hybrid",
+          provider=None, battery_ok=None, ctx: dict | None = None) -> Start:
+    """Decide si este encargo lo puede hacer la IA y, si sí, lo deja preparado (sin enviar nada)."""
+    import module_cards as MC
+    r = MC.route(text or "", ctx or {}, ent)
+    module = getattr(r, "module", "") or ""
+    if getattr(r, "kind", "") != "module" or module not in TRIAL_MODULES:
+        return Start(False, "", module, r)                  # lo de siempre: el enrutado de hoy, sin IA
+    if not trial_on(settings):
+        return Start(False, "La IA aún no está disponible para encargos.", module, r)
+    if mode == "manual":
+        return Start(False, "Estás en el modo Manual: la IA solo explica. Cambia a Híbrido para encargarle algo.",
+                     module, r)
+    from ai_system import battery as BT
+    passed = battery_ok(module) if battery_ok is not None else BT.passed(cfg_dir, module)
+    if not passed:
+        return Start(False, f"La IA aún no trabaja en {module.capitalize()}: no ha pasado su batería de pruebas.",
+                     module, r)
+    prov = provider or provider_for(settings, cfg_dir)
+    if prov is None:
+        return Start(False, "Falta la clave del proveedor de IA: ponla en Ajustes › IA y modelos.", module, r)
+    b = BU.Budget(cfg_dir)
+    if not b.configured():
+        return Start(False, "Antes, pon los topes de gasto de la IA en Ajustes › IA y modelos.", module, r)
+    model = str(settings.value(MODEL_KEY, "") or "") if settings is not None else ""
+    e = ER.new_errand(text, describe_files(files), module, prov.id, model or prov.default_model)
+    e.save(cfg_dir)
+    return Start(True, "", module, r, e, notice(prov.destination(), e, b.limits()))
+
+
+def make_runner(cfg_dir: str, errand: ER.Errand, provider, design: dict | None = None, mode: str = "hybrid",
+                on_event=None, ent=None):
+    """El `Runner` de un encargo: su documento sin ventana, su motor de herramientas y su tope."""
+    from ai_system import graphics_host as GH
+    from ai_system import knowledge as KN
+    from ai_system import tools as TL
+    from ai_system import store as ST
+    host = GH.Host(cfg_dir, design)
+    try:
+        sink = ST.AiStore(cfg_dir).sink
+    except Exception:  # noqa: BLE001
+        sink = None
+    engine = TL.ToolEngine(ent=ent, execute=host.call, history=lambda env: host.history(), audit=sink)
+    keys = KY.Keys(cfg_dir)
+    return ER.Runner(cfg_dir, errand, provider, host, engine, BU.Budget(cfg_dir), mode=mode, on_event=on_event,
+                     guide=lambda topic: KN.guide(topic, errand.module),
+                     system=KN.system_prompt(errand.module, mode), scrub=keys.scrub)
+
+
+def confirm(runner) -> None:
+    """El sí de la persona tras ver el aviso: ahora sí empieza (en segundo plano)."""
+    if runner.e.state != ER.CONFIRM_SEND:
+        raise ValueError("Este encargo ya había empezado.")
+    runner.start()
+
+
+def resume(cfg_dir: str, eid: str, provider, mode: str = "hybrid", on_event=None, ent=None):
+    """Recupera un encargo guardado (al volver a abrir PhootFlow): queda como estaba, sin llamar a nadie."""
+    e, design = ER.Errand.load(cfg_dir, eid)
+    return make_runner(cfg_dir, e, provider, design, mode, on_event, ent)
