@@ -42,7 +42,8 @@ SHADOW_UNIT, ENV_UNIT = 5, 6                   # la foto del entorno ocupa la 6 
 SELECT = "#EB0573"                # el magenta de la interfaz
 OPTS = {"env": "",                                    # vacío = el de la escena
         "bg": "", "shadows": True, "grid": True, "edges": True, "edge_color": "#14161B",
-        "grid_color": "#7C818C", "exposure": 0.0, "mode": "shaded", "xray": False}
+        "grid_color": "#7C818C", "exposure": 0.0, "mode": "shaded", "xray": False,
+        "tone": "filmic"}            # `glsl.TONES`
 XRAY = 0.28                       # lo que tapa cada superficie con rayos X
 
 VERT = """
@@ -101,8 +102,8 @@ uniform int uCount;
 uniform int uLSlot[NL];          // su cuadro en el mapa de sombras (-1 = no tiene)
 uniform int uLGobo[NL];          // sombra proyectada (`glsl.GOBOS`); en negativo, sin sombra propia
 uniform float uLGoboS[NL];
-uniform mat4 uLVP[4];
-uniform float uSBias[4];
+uniform mat4 uLVP[5];
+uniform float uSBias[5];
 uniform float uTiles;            // cuadros por lado del mapa
 uniform vec4 uLPos[NL];          // xyz, w = tipo (0 sol, 1 punto, 2 foco, 3 área)
 uniform vec3 uLDir[NL];          // hacia donde alumbra
@@ -111,8 +112,10 @@ uniform vec4 uLPar[NL];          // alcance (mm), coseno interior, coseno exteri
 uniform float uTexel;
 uniform float uAmb, uExp, uSel, uXray;
 uniform float uFill;
+uniform vec4 uSky;               // de dónde viene la luz del entorno en esta muestra; w = su cuadro de sombras, -1 = no se mira
+uniform float uGround;           // lo que llega de debajo del suelo; negativo = no hay suelo
 uniform vec3 uSelC, uFlat, uInk;
-""" + SL.ENV_UNIFORMS + SL.COMMON + SL.ENV + EM.USE + """
+""" + SL.ENV_UNIFORMS + SL.COMMON + SL.VIEW + SL.ENV + EM.USE + """
 vec3 envR(vec3 d, float r) { d = envTurn(d); return uPhoto == 1 ? photo(d, r) * uAmb : env(d, r) * uAmb * 1.4; }
 vec3 envD(vec3 n) {
     n = envTurn(n);
@@ -184,12 +187,12 @@ void main() {
         vec4 M = uDetail == 1 ? uDetM : uTexM;
         st = onTex(st) + uTexO; dx = onTex(dx); dy = onTex(dy);
         if (uDetail == 0) { sn = st; nx = dx; ny = dy; }
-        if (uHBase == 1) { vec4 t = textureGrad(uTBase, st, dx, dy); base *= vec4(toLin(t.rgb), t.a); }
+        if (uHBase == 1) { vec4 t = textureGrad(uTBase, st, dx, dy); base *= vec4(fromSrgb(t.rgb), t.a); }
         if (uInside.w > 0.5 && !gl_FrontFacing) base.rgb = uInside.rgb;
         if (base.a < uCut) discard;
         if (uHOrm == 1) { vec3 t = textureGrad(uTOrm, st, dx, dy).rgb; rough *= t.g; metal *= t.b; }
         if (uHOcc == 1) occ = textureGrad(uTOcc, sn, nx, ny).r;
-        if (uHEmis == 1) emis *= toLin(textureGrad(uTEmis, st, dx, dy).rgb);
+        if (uHEmis == 1) emis *= fromSrgb(textureGrad(uTEmis, st, dx, dy).rgb);
         if (uHNormal == 1 && dot(T0, T0) > 1e-12) {
             vec3 t = textureGrad(uTNormal, sn, nx, ny).xyz * 2.0 - 1.0;
             t.xy *= uNScale;
@@ -238,8 +241,14 @@ void main() {
         ssum += E * F * min(ggx(nh, a) * norm * vis(nl, nv, a0), 200.0);
         if (coat > 0.0) csum += E * (0.04 + 0.96 * pow(1.0 - vh, 5.0)) * min(ggx(nh, ac) * vis(nl, nv, ac), 200.0);
     }
+    float sky = 1.0;                                                         // en la media de las muestras, lo que tapa la escena
+    if (uSky.w > -0.5) {
+        float nl = dot(N, uSky.xyz);
+        sky = 0.0;
+        if (nl > 0.0) sky = 4.0 * nl * (uSky.y < 0.0 && uGround >= 0.0 ? uGround : shadowF(uLVP[int(uSky.w)] * vec4(vPos, 1.0), int(uSky.w), max(dot(Ng, uSky.xyz), 0.0)));
+    }
     vec3 R = reflect(-V, N);
-    vec3 col = diff * (dsum + envD(N) * occ) + ssum + envBRDF(F0, rough, nv) * envR(R, rough) * occ + emis;
+    vec3 col = diff * (dsum + envD(N) * occ * sky) + ssum + envBRDF(F0, rough, nv) * envR(R, rough) * occ * mix(1.0, sky, rough) + emis;
     if (coat > 0.0) {
         float Fc = (0.04 + 0.96 * pow(1.0 - nv, 5.0)) * coat;
         col = col * (1.0 - Fc) + envR(R, uCoatRough) * Fc + csum * coat;
@@ -249,7 +258,7 @@ void main() {
         float F = f0 + (1.0 - f0) * pow(1.0 - nv, 5.0);
         alpha *= mix(1.0, clamp(0.10 + F * 1.2, 0.0, 1.0), trans);
     }
-    col = tone(col * uExp);
+    col = shown(col * uExp);
     if (uSel > 0.0) col = mix(col, uSelC, uSel * (0.18 + 0.5 * pow(1.0 - nv, 2.0)));
     frag = vec4(col, alpha * uXray);
 }
@@ -299,6 +308,20 @@ def decode(data: bytes, side: int = MAX_TEX) -> QImage | None:
     return None if img.isNull() else img
 
 
+def jitter(li: dict, u: float, v: float) -> dict:
+    """La misma luz desde otro punto de lo que mide (u, v en 0..1): la media de muchas da la sombra suave de verdad."""
+    d = np.asarray(li["dir"], float)
+    d = d / np.linalg.norm(d)
+    x, y, _z = look_at(-d, np.zeros(3), (0, 1, 0) if abs(d[1]) < 0.95 else (0, 0, 1))[:3, :3]
+    if li["type"] == "area":
+        return {**li, "pos": np.asarray(li["pos"], float) + x * (u - 0.5) * li["size"][0] + y * (v - 0.5) * li["size"][1]}
+    r, a = math.sqrt(u), 2 * math.pi * v
+    off = x * r * math.cos(a) + y * r * math.sin(a)
+    if li["type"] == "sun":
+        return {**li, "dir": d + off * math.tan(math.radians(li["angle"] / 2))}
+    return {**li, "pos": np.asarray(li["pos"], float) + off * li["radius"]}
+
+
 def grid_step(mm_per_px: float, px: float = 14.0) -> float:
     """Paso de la cuadrícula (1, 10, 100… mm) para que las líneas queden a `px` píxeles o más."""
     return 10.0 ** math.ceil(math.log10(max(mm_per_px * px, 1e-6)))
@@ -320,6 +343,7 @@ class SceneRenderer:
         self.grid = None
         self._sel_items: list = []
         self._sel_dirty = False
+        self.sample = None
         self.photo = None                             # (lo que la trae, `envmap.EnvMap`)
 
     # --- recursos
@@ -466,8 +490,9 @@ class SceneRenderer:
         return perspective(fov, 1.0, near, dist + r) @ look_at(eye, tgt, up), 0.0006
 
     # --- dibujo
-    def draw(self, panes: list, w: int, h: int, target_fbo: int) -> None:
-        """`panes` = [(cámara, (x, y, ancho, alto) en px desde arriba, {opciones de esa vista})]; w×h, todo el lienzo."""
+    def draw(self, panes: list, w: int, h: int, target_fbo: int, sample: dict | None = None) -> None:
+        """`panes` = [(cámara, (x, y, ancho, alto) en px desde arriba, {opciones de esa vista})]; w×h, todo el lienzo.
+        `sample` = una muestra de `render3d.still`: {"lights": (u, v) de cada luz, "sky": dirección, "ground"}."""
         f, o = self.f, self.opts
         e = self._env(o)
         todo, slots, lights = [], [], []             # slots = [(luz, matriz, margen)]
@@ -485,7 +510,11 @@ class SceneRenderer:
         if cast:
             box, gobos = self._box(cast), list(SL.GOBOS)
             use = [i for i, li in enumerate(lights) if (o["shadows"] and li["shadow"]) or li["gobo"] in gobos[1:]]
-            slots = [(i, *self._shadow_matrix(lights[i], *box)) for i in sorted(use, key=lambda i: not lights[i]["gobo"])[:MAX_SHADOWS]]
+            at = (lambda i: jitter(lights[i], *sample["lights"][i])) if sample else lights.__getitem__
+            slots = [(i, *self._shadow_matrix(at(i), *box)) for i in sorted(use, key=lambda i: not lights[i]["gobo"])[:MAX_SHADOWS]]
+            if sample and (sample["sky"][1] >= 0 or sample["ground"] < 0):      # y, en el último cuadro, lo que tapa la luz del entorno
+                slots.append((-1, *self._shadow_matrix({"type": "sun", "dir": [-v for v in sample["sky"]]}, *box)))
+        self.sample = sample if cast else None
         if slots:
             self._draw_shadow(cast, slots)
         f.glBindFramebuffer(RG.GL_FRAMEBUFFER, target_fbo)
@@ -507,7 +536,7 @@ class SceneRenderer:
         f.glDisable(GL_SCISSOR_TEST)
 
     def _draw_shadow(self, todo, slots) -> None:
-        f, n = self.f, 1 if len(slots) == 1 else 2
+        f, n = self.f, math.ceil(math.sqrt(len(slots)))
         if self.shadow_fbo is None or self.shadow_fbo.width() < self.SHADOW * n:
             self.shadow_fbo = None
             self.shadow_fbo = RG.shadow_fbo(f, self.SHADOW * n)
@@ -535,7 +564,7 @@ class SceneRenderer:
         f = self.f
         e, env = self._env(o), self.sc["env"] if self.sc else SC.ENV
         bg = o["bg"] or env.get("bg") or e["bg"]
-        f.glClearColor(*_srgb3(bg), 1.0)
+        f.glClearColor(*((0, 0, 0, 0) if o["tone"] == "linear" else (*_srgb3(bg), 1.0)))        # al acumular, el fondo va al final
         f.glClear(RG.GL_COLOR_BUFFER_BIT | RG.GL_DEPTH_BUFFER_BIT)
         f.glEnable(RG.GL_DEPTH_TEST)
         f.glEnable(RG.GL_BLEND)
@@ -567,11 +596,15 @@ class SceneRenderer:
         f, p, env = self.f, self.bprog, self.sc["env"]
         right, up, back = cam.axes()
         t = cam.half / cam.dist
+        if hasattr(cam, "ray_back"):
+            back = cam.ray_back(aspect)
+        p_tone = SL.TONES.get(o["tone"], 0)
         p.bind()
         self._env_uniforms(p, photo)
         for k, v in (("uRight", right * t * aspect), ("uUp", up * t), ("uBack", back)):
             p.setUniformValue(k, QVector3D(*map(float, v)))
         p.setUniformValue1f("uK", float(env["strength"] * 2.0 ** max(-10.0, min(10.0, o["exposure"]))))
+        p.setUniformValue1i("uTone", p_tone)
         p.setUniformValue1f("uBlur", float(env.get("blur", 0.0)))
         if self.empty is None:
             self.empty = QOpenGLVertexArrayObject()
@@ -607,6 +640,11 @@ class SceneRenderer:
         p.setUniformValue1i("uCount", len(lights))
         p.setUniformValue1f("uTexel", 1.0 / self.SHADOW)
         p.setUniformValue1f("uTiles", float(self.tiles))
+        p.setUniformValue1i("uTone", SL.TONES.get(o["tone"], 0))
+        s = self.sample
+        slot = len(slots) - 1 if slots and slots[-1][0] == -1 else 0
+        p.setUniformValue("uSky", QVector4D(*(map(float, s["sky"]) if s else (0.0, 1.0, 0.0)), float(slot) if s else -1.0))
+        p.setUniformValue1f("uGround", float(s["ground"]) if s else -1.0)
         at = {}
         for k, (i, lvp, bias) in enumerate(slots):
             at[i] = k

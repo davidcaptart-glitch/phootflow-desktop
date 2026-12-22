@@ -131,6 +131,24 @@ vec3 tone(vec3 c) {
 }
 """
 
+# Cómo se pasa la luz a la pantalla: 0 = la curva de película de siempre (`tone`); 1 = colores fieles, el «PBR Neutral» de
+# Khronos para producto: hasta el 80 % el color del material sale tal cual y solo se comprimen las luces altas
+# (sin restar el 4 % del reflejo, como hace el suyo: aquí el entorno no es blanco y los colores oscuros se apagaban); 2 = sin
+# curva, para acumular muestras.
+TONES = {"filmic": 0, "neutral": 1, "linear": 2}
+VIEW = """
+uniform int uTone;
+vec3 toSrgb(vec3 c) { return mix(12.92 * c, 1.055 * pow(max(c, vec3(1e-6)), vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }
+vec3 fromSrgb(vec3 c) { return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c)); }
+vec3 neutral(vec3 c) {
+    float p = max(c.r, max(c.g, c.b)), s = 0.8;
+    if (p < s) return c;
+    float d = 1.0 - s, n = 1.0 - d * d / (p + d - s), g = 1.0 - 1.0 / (0.15 * (p - n) + 1.0);
+    return mix(c * n / p, vec3(n), g);
+}
+vec3 shown(vec3 c) { return uTone == 2 ? min(c, vec3(64.0)) : uTone == 1 ? clamp(toSrgb(neutral(c)), 0.0, 1.0) : tone(c); }
+"""
+
 ENV = """
 float box(vec3 R, vec4 b, float soft) {
     if (b.w <= 0.0) return 0.0;

@@ -6,6 +6,7 @@ import numpy as np
 from PySide6.QtOpenGL import QOpenGLFramebufferObject, QOpenGLFramebufferObjectFormat, QOpenGLTexture, QOpenGLVertexArrayObject
 
 from render3d import gl as RG
+from render3d import glsl as SL
 from render3d import hdr as HDR
 
 ROUGH = (0.15, 0.3, 0.45, 0.6, 0.8, 1.0)       # las franjas de la tira; la última, la luz difusa
@@ -100,9 +101,9 @@ vec3 tone(vec3 c) {
     c = clamp((c * (2.51 * c + 0.03)) / (c * (2.43 * c + 0.59) + 0.14), 0.0, 1.0);
     return pow(c, vec3(1.0 / 2.2));
 }
-void main() {
+""" + SL.VIEW + """void main() {
     vec2 q = vAt * 2.0 - 1.0;
-    frag = vec4(tone(photo(envTurn(normalize(uRight * q.x + uUp * q.y - uBack)), uBlur) * uK), 1.0);
+    frag = vec4(shown(photo(envTurn(normalize(uRight * q.x + uUp * q.y - uBack)), uBlur) * uK), 1.0);
 }
 """
 

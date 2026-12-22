@@ -20,7 +20,8 @@ FOCALS = (24, 35, 50, 85, 105, 135, 200)
 FSTOPS = (0, 1.4, 2, 2.8, 4, 5.6, 8, 11, 16)
 RATIOS = {"4:5": (4, 5), "1:1": (1, 1), "3:4": (3, 4), "2:3": (2, 3), "9:16": (9, 16), "4:3": (4, 3), "3:2": (3, 2), "16:9": (16, 9)}
 MIN_PX, MAX_PX = 16, 8192
-SHOT = {"name": "Toma", "view": {}, "focal": 85.0, "fstop": 0.0, "focus": None, "size": [3000, 3750], "exposure": None}
+SHOT = {"name": "Toma", "view": {}, "focal": 85.0, "fstop": 0.0, "focus": None, "size": [3000, 3750], "auto": True,
+        "exposure": 0.0, "tone": "neutral", "transparent": False}
 
 
 def _num(v, lo, hi, default):
@@ -28,7 +29,8 @@ def _num(v, lo, hi, default):
 
 
 def clean(s: dict) -> dict:
-    """Completa y dentro de sus límites; lo que no conoce se conserva. `exposure` None = la que mida sola."""
+    """Completa y dentro de sus límites; lo que no conoce se conserva. Con `auto` la exposición se mide sola y
+    `exposure` (EV) se suma; `tone` = «neutral» (colores fieles) o «filmic»."""
     s = {**copy.deepcopy(SHOT), "id": SC.new_id(), **(s if isinstance(s, dict) else {})}
     s["name"] = str(s["name"] or "Toma")[:120]
     s["focal"], s["fstop"] = _num(s["focal"], 8, 1200, 85.0), _num(s["fstop"], 0, 64, 0.0)
@@ -36,7 +38,8 @@ def clean(s: dict) -> dict:
     s["focus"] = [float(v) for v in f] if isinstance(f, (list, tuple)) and len(f) == 3 and all(_num(v, -1e9, 1e9, None) is not None for v in f) else None
     z = z if isinstance(z, (list, tuple)) and len(z) == 2 else SHOT["size"]
     s["size"] = [int(_num(v, MIN_PX, MAX_PX, d)) for v, d in zip(z, SHOT["size"])]
-    s["exposure"] = None if s["exposure"] is None else _num(s["exposure"], -10, 10, None)
+    s["exposure"], s["auto"], s["transparent"] = _num(s["exposure"], -10, 10, 0.0), bool(s["auto"]), bool(s["transparent"])
+    s["tone"] = "filmic" if s["tone"] == "filmic" else "neutral"
     s["view"] = s["view"] if isinstance(s["view"], dict) else {}
     return s
 
