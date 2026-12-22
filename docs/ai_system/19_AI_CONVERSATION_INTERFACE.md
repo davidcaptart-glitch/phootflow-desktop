@@ -79,7 +79,7 @@ animaciones ni frases. Ver §9 para el riesgo de parecido con personajes de terc
 | COMPLETED | tarea terminada | gesto de «listo», 2 s y vuelve a IDLE |
 | ERROR | algo falló | gesto preocupado + aviso; nunca dramático |
 
-Las referencias de David ya traen casi todos estos estados para Pula (§8). Las animaciones respetan «reducir
+Estos 8 estados son **del motor**, no de una mascota: cómo se calculan a partir de la tarea y cómo los pinta cada mascota está en `19_AI_API_CONTRACTS.md` §7.1 (acordado con la sesión de diseño). La mascota es un **paquete intercambiable** (`assets/ai/mascotas/<id>/`): Pula es la elegida por ahora (3 poses —idle, working, speaking— y 4 transiciones, más un distintivo junto a la nube para lo que la pose no dice), y DIXI y MALL-E son alternativas con el mismo formato. Las referencias de David ya traen casi todos estos estados para Pula (§8). Las animaciones respetan «reducir
 movimiento» de Windows: si está activo, se muestran imágenes fijas.
 
 ### 3.5 Personalidad
