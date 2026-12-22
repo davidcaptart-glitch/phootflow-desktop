@@ -1018,8 +1018,36 @@ class Catalog:
             frontier = nxt
         return out
 
+    MAX_LINEAGE = 64
+
+    def lineage(self, ref: str) -> list[str]:
+        """El activo y todo de lo que sale: sus originales por «sale de» (toda la cadena) y lo que se usa en él
+        («se usa en», una composición), sin ciclos. Lo que vale para el original vale para lo que sale de él."""
+        out, seen, todo = [], {ref}, [ref]
+        while todo and len(out) < self.MAX_LINEAGE:
+            r = todo.pop(0)
+            out.append(r)
+            nxt = [x["object"] for x in self.relations(r, predicate="derived_from", direction="out")]
+            nxt += [x["subject"] for x in self.relations(r, predicate="used_in", direction="in")]
+            for n in nxt:
+                if n not in seen and n.startswith(ASSET + ":"):
+                    seen.add(n)
+                    todo.append(n)
+        return out
+
+    def depicts_all(self, ref: str) -> list[dict]:
+        """Los «sale en» confirmados del activo y de todo de lo que sale (`lineage`), sin repetir persona."""
+        out, seen = [], set()
+        for r in self.lineage(ref):
+            for rel in self.relations(r, predicate="depicts", direction="out"):
+                if rel["object"] not in seen:
+                    seen.add(rel["object"])
+                    out.append(rel)
+        return out
+
     def privacy(self, aid: str) -> dict:
-        """¿Se puede publicar? No, si muestra (depicts confirmado) a alguien sensible sin permiso de publicar —un
+        """¿Se puede publicar? No, si muestra (depicts confirmado, también el de su original o de lo que compone:
+        `lineage`) a alguien sensible sin permiso de publicar —un
         menor sin quién firma, un «no», o una persona propia sin consentimiento registrado—, si su tipo es sensible
         o si el activo es privado. Nunca usa caras: solo relaciones confirmadas."""
         a = self.asset(aid)
@@ -1028,7 +1056,7 @@ class Catalog:
             return {"blocked": True, "reasons": ["No está en el catálogo."]}
         if self.schema.is_sensitive_asset(a["type"]):
             reasons.append("Es un documento sensible.")
-        for rel in self.relations(a["ref"], predicate="depicts", direction="out"):
+        for rel in self.depicts_all(a["ref"]):
             e = self.entity(rel["object"])
             if not e or not e.get("sensitive"):
                 continue

@@ -103,6 +103,15 @@ class PermDrive:
         self.files, self.n, self.log = {"root": {"name": "Mi unidad", "parent": None, "folder": True}}, 0, []
         self.perms: dict[str, list[dict]] = {}
         self.fail_on: str | None = None          # nombre de método que falla una vez (corte de Internet)
+        self.gone: set[str] = set()              # borrado a mano en Drive: 404
+        self.broken: set[str] = set()            # falla siempre (otro error)
+
+    def _check(self, file_id):
+        import drive as DR
+        if file_id in self.gone:
+            raise DR.DriveError("Drive respondió 404: not found", 404)
+        if file_id in self.broken:
+            raise DR.DriveError("Drive respondió 500: error", 500)
 
     def _id(self):
         self.n += 1
@@ -136,6 +145,7 @@ class PermDrive:
                 and (f.get("props") or {}).get(key) == value]
 
     def update_content(self, file_id, path):
+        self._check(file_id)
         with open(path, "rb") as f:
             self.files[file_id]["data"] = f.read()
         return file_id
@@ -152,10 +162,12 @@ class PermDrive:
 
     def unshare_user(self, file_id, permission_id):
         self._maybe_fail("unshare")
+        self._check(file_id)
         self.perms[file_id] = [p for p in self.perms.get(file_id, []) if p["id"] != permission_id]
         self.log.append(("unshare", file_id, permission_id))
 
     def permissions(self, file_id):
+        self._check(file_id)
         out = [{"id": "own", "type": "user", "role": "owner", "email": "yo@ejemplo.test", "inherited": False}]
         k, first = file_id, True
         while k:
@@ -165,11 +177,13 @@ class PermDrive:
 
     def move(self, file_id, new_parent=None, old_parent=None, new_name=None):
         self._maybe_fail("move")
+        self._check(file_id)
         if new_parent and old_parent and new_parent != old_parent:
             self.files[file_id]["parent"] = new_parent
         return {}
 
     def trash(self, file_id):
+        self._check(file_id)
         self.files[file_id]["trashed"] = True      # como Drive: quien tenía acceso lo sigue teniendo
 
     def can_view(self, file_id, email):
@@ -180,7 +194,7 @@ class PermDrive:
         return {k for k, f in self.files.items() if not f.get("folder") and self.can_view(k, email)}
 
 
-class PortalDriveTest(unittest.TestCase):
+class PortalBase(unittest.TestCase):
     """C5: el portal en Drive. Grupos por alcance exacto, acceso por correo, fotos sin confirmar quién sale fuera en
     entidades con menores, permisos reales comprobados y retirar antes de subir."""
 
@@ -231,6 +245,9 @@ class PortalDriveTest(unittest.TestCase):
         return {self.drive.files[k]["props"]["pf_asset"] for k in self.drive.visible_to(email)
                 if not self.drive.files[k].get("trashed") or True}
 
+
+
+class PortalDriveTest(PortalBase):
     def test_exact_scope_not_union_and_by_email(self):
         from collab.transport import portal as PT
         self.coach("Luis", "Alevín A", "luis@ejemplo.test")
@@ -288,7 +305,9 @@ class PortalDriveTest(unittest.TestCase):
         self.hub.set_portal(co["ref"], include=[d["id"]])
         self.assertEqual(self.hub.minors_state(co["ref"])[0], "unknown")
         self.assertEqual(self.hub.portal_plan(co["ref"])["items"], [])
-        self.cat.update_entity(ana["ref"], data={"consent_publish": "si", "minor": False})  # se sabe que no
+        self.cat.update_entity(ana["ref"], data={"consent_publish": "si", "minor": False})  # edad clara…
+        self.assertEqual(self.hub.minors_state(co["ref"])[0], "unknown")    # …pero falta que lo confirme él
+        self.hub.declare_no_minors(co["ref"])
         plan = self.hub.portal_plan(co["ref"])
         self.assertEqual((plan["minors"], [i["asset"] for i in plan["items"]]), ("no", [d["id"]]))
         self.assertTrue(any("sin confirmar quién sale" in n for n in plan["notes"]))
@@ -357,7 +376,8 @@ class PortalDriveTest(unittest.TestCase):
         a = self.ids["a.jpg"]
         self.hub.set_portal(self.ref, exclude=[a])
         self.drive.fail_on = "move"                                       # corte al retirar
-        with self.assertRaises(ConnectionError):
+        from collab.transport import portal as PT
+        with self.assertRaises(PT.PortalBlocked):
             self.publish()
         self.publish()
         self.assertEqual(self.files_of("luis@ejemplo.test"), set())
@@ -378,6 +398,98 @@ class PortalDriveTest(unittest.TestCase):
             ln.close()
         self.assertEqual(PT.unpublish(self.drive, self.hub, self.ref), 2)
         self.assertEqual((self.files_of("luis@ejemplo.test"), self.files_of("marta@ejemplo.test")), (set(), set()))
+
+
+class PortalReviewFixesTest(PortalBase):
+    """Lo que encontró el coordinador en 5caa6f4."""
+
+    def test_delivered_copy_inherits_privacy_and_people(self):
+        from PIL import Image
+        no = self.cat.create_entity("person", "Sin permiso", data={"minor": False})   # sin consentimiento
+        orig = self.cat.asset(self.ids["a.jpg"])
+        self.cat.relate(orig["ref"], "depicts", no["ref"])
+        p = os.path.join(self.tmp, "Entrega", "a.jpg")
+        os.makedirs(os.path.dirname(p))
+        Image.new("RGB", (900, 600), (200, 40, 40)).save(p, "JPEG")
+        ent = self.cat.add_asset(p)
+        self.cat.relate(ent["ref"], "derived_from", orig["ref"])
+        self.cat.relate(ent["ref"], "belongs_to", self.teams["Alevín A"])
+        self.assertTrue(self.cat.privacy(orig["id"])["blocked"])
+        self.assertTrue(self.cat.privacy(ent["id"])["blocked"])            # la Entrega hereda el «no»
+        comp = self.cat.add_asset(self.f("cartel.jpg"))                     # una composición con la foto
+        self.cat.relate(orig["ref"], "used_in", comp["ref"])
+        self.assertTrue(self.cat.privacy(comp["id"])["blocked"])
+        self.cat.update_asset(orig["id"], meta={"people": 3})
+        self.assertTrue(self.hub.unconfirmed_people(self.cat.asset(ent["id"])))   # el recuento, del original
+
+    def f(self, name, color=(90, 90, 90)):
+        from PIL import Image
+        p = os.path.join(self.tmp, name)
+        Image.new("RGB", (600, 400), color).save(p, "JPEG")
+        return p
+
+    def test_no_people_is_unknown_until_declared(self):
+        cli = self.cat.create_entity("company", "Familia Prueba")
+        d = self.cat.add_asset(self.f("fam.jpg"))
+        self.cat.relate(d["ref"], "belongs_to", cli["ref"])
+        self.hub.set_portal(cli["ref"], include=[d["id"]])
+        self.assertEqual(self.hub.minors_state(cli["ref"])[0], "unknown")
+        self.assertEqual(self.hub.portal_plan(cli["ref"])["items"], [])
+        self.hub.declare_no_minors(cli["ref"])
+        self.assertEqual([i["asset"] for i in self.hub.portal_plan(cli["ref"])["items"]], [d["id"]])
+        self.assertIn("portal.no_minors", [x["action"] for x in self.hub.config(cli["ref"])["log"]])
+        kid = self.cat.create_entity("person", "Peque", data={"minor": True})
+        self.cat.relate(cli["ref"], "has", kid["ref"])
+        self.assertEqual(self.hub.minors_state(cli["ref"])[0], "yes")      # un menor gana a lo declarado
+
+    def test_poster_jpg_counts_as_image(self):
+        d = self.cat.add_asset(self.f("cartel_equipo.jpg"))
+        self.cat.update_asset(d["id"], meta={})
+        a = self.cat.asset(d["id"])
+        a = dict(a, type="design.poster")
+        self.assertTrue(self.hub.unconfirmed_people(a))
+
+    def test_one_failure_does_not_stop_other_removals(self):
+        from collab.transport import portal as PT
+        self.coach("Luis", "Alevín A", "luis@ejemplo.test")
+        self.coach("Marta", "Infantil B", "marta@ejemplo.test")
+        self.publish()
+        gs = self.hub.config(self.ref)["portal"]["drive"]["groups"]
+        fa = next(g["files"][self.ids["a.jpg"]]["file_id"] for g in gs.values() if self.ids["a.jpg"] in g["files"])
+        fb = next(g["files"][self.ids["b.jpg"]]["file_id"] for g in gs.values() if self.ids["b.jpg"] in g["files"])
+        self.drive.gone.add(fa)                                            # borrado a mano: 404 = ya quitado
+        self.drive.broken.add(fb)                                          # otro fallo
+        self.hub.set_portal(self.ref, exclude=[self.ids["a.jpg"], self.ids["b.jpg"]])
+        self.drive.share_with(next(iter(gs.values()))["folder"], "x@ejemplo.test")   # no se llega a mirar
+        n_files = len(self.drive.files)
+        with self.assertRaises(PT.PortalBlocked) as e:
+            self.publish()
+        self.assertIn("b.jpg", str(e.exception))
+        self.assertNotIn("a.jpg", str(e.exception))
+        self.assertEqual(len(self.drive.files), n_files)                   # no se ha subido nada
+        gs = self.hub.config(self.ref)["portal"]["drive"]["groups"]
+        self.assertFalse(any(self.ids["a.jpg"] in g["files"] for g in gs.values()))   # la de 404, dada por quitada
+
+    def test_allowed_by_permission_id_and_odd_case(self):
+        self.coach("Luis", "Alevín A", "luis@ejemplo.test")
+        self.publish()
+        for ps in self.drive.perms.values():
+            for p in ps:
+                if p.get("email") == "luis@ejemplo.test":
+                    p["email"] = "Luis@Ejemplo.TEST "                       # Google lo devuelve de otra forma
+        self.publish()                                                      # no se bloquea solo
+
+    def test_retired_folder_must_not_be_shared(self):
+        from collab.transport import portal as PT
+        self.coach("Luis", "Alevín A", "luis@ejemplo.test")
+        self.publish()
+        self.drive.add_anyone(self.hub.config(self.ref)["portal"]["drive"]["retired"])
+        self.hub.set_portal(self.ref, exclude=[self.ids["a.jpg"]])
+        with self.assertRaises(PT.PortalBlocked) as e:
+            self.publish()
+        self.assertIn("retirado", str(e.exception))
+        self.assertTrue(self.drive.can_view(next(iter(self.drive.visible_to("luis@ejemplo.test"))),
+                                            "luis@ejemplo.test"))      # no se movió nada
 
 
 class PeopleCountTest(unittest.TestCase):

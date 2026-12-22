@@ -27,7 +27,9 @@ FOLDER_MIME = "application/vnd.google-apps.folder"
 
 
 class DriveError(RuntimeError):
-    pass
+    def __init__(self, msg: str = "", code: int | None = None):
+        super().__init__(msg)
+        self.code = code          # el código HTTP de Drive, si lo hubo (404 = ya no existe)
 
 
 def folder_id_from(text: str) -> str:
@@ -189,7 +191,7 @@ class Drive:
         except urllib.error.HTTPError as e:
             if e.code == 308:
                 return {}, e.headers
-            raise DriveError(f"Drive respondió {e.code}: {e.read().decode(errors='replace')[:300]}")
+            raise DriveError(f"Drive respondió {e.code}: {e.read().decode(errors='replace')[:300]}", e.code)
 
     def check_folder(self, folder_id: str) -> str:
         d, _ = self._call("GET", f"{API}/files/{folder_id}?fields=id,name,mimeType&supportsAllDrives=true")
@@ -377,7 +379,7 @@ class Drive:
             try:
                 r = net.urlopen(req, timeout=120)
             except urllib.error.HTTPError as e:
-                raise DriveError(f"Drive respondió {e.code}: {e.read().decode(errors='replace')[:300]}")
+                raise DriveError(f"Drive respondió {e.code}: {e.read().decode(errors='replace')[:300]}", e.code)
             total = int(r.headers.get("Content-Length") or 0)
             with r, open(tmp, "wb") as f:
                 for b in iter(lambda: r.read(CHUNK), b""):

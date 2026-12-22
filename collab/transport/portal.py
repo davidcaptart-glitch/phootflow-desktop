@@ -27,7 +27,10 @@ Orden y cortes (`publish`):
    no se sube nada y se dice cuál (`PortalBlocked`).
 3. Subir (cada archivo con `appProperties` del activo: si se cortó entre subir y apuntarlo, se reconoce y no se
    duplica) y, al final, compartir con quien falta.
-El estado (`portal["drive"]`) se guarda en el hub tras cada archivo y cada permiso.
+El estado (`portal["drive"]`) se guarda en el hub tras cada archivo y cada permiso. Al retirar, lo que Drive dice que
+ya no existe (404, borrado a mano) cuenta como quitado; otro fallo se apunta y **se sigue con lo demás**, y si hubo
+alguno no se sube nada y se dice qué (igual en `unpublish`). Lo permitido se reconoce por el id del permiso que se
+apuntó y por el correo sin mayúsculas. La carpeta «retirado» se comprueba antes de mover nada a ella.
 
 Caducidad: `PORTAL_DAYS` = None hasta que David apruebe el valor (la lámina propone 90 días); `portal["expires"]`
 (a mano, solo avisa) sigue igual. `preview` = lo mismo que `publish` sin tocar Drive, para la pantalla.
@@ -134,21 +137,35 @@ class _State:
         self.hub.save(cfg)
 
 
-def _foreign(perms: list[dict], allowed: set[str]) -> list[dict]:
-    """Los permisos que no son del dueño ni de los correos permitidos («cualquiera» siempre es ajeno)."""
-    return [p for p in perms if p["role"] != "owner" and (p["type"] != "user" or p.get("email") not in allowed)]
+def _foreign(perms: list[dict], allowed: set[str], ids: set[str] = frozenset()) -> list[dict]:
+    """Los permisos que no son del dueño ni de los permitidos, por su id (el que se apuntó al dar acceso) o por su
+    correo sin mayúsculas ni espacios. «Cualquiera» siempre es ajeno."""
+    allowed = {e.strip().lower() for e in allowed}
+    return [p for p in perms if p["role"] != "owner" and p.get("id") not in ids
+            and (p["type"] != "user" or (p.get("email") or "").strip().lower() not in allowed)]
+
+
+def _gone(e: Exception) -> bool:
+    """Drive dice que ya no existe (lo borró alguien a mano): lo que se quería quitar ya está quitado."""
+    return getattr(e, "code", None) == 404
 
 
 def _retire(drive, st: _State, gk: str, aid: str, retired: str, stats: dict) -> None:
     """Saca un archivo de lo compartido, comprueba que ya no lo ve nadie más y lo manda a la papelera."""
     g = st.d["groups"][gk]
     x = g["files"][aid]
-    drive.move(x["file_id"], retired, g["folder"])
-    left = _foreign(drive.permissions(x["file_id"]), set())
-    if left:
-        raise PortalBlocked(f"«{x.get('name', aid)}» sigue compartido tras sacarlo del portal: revísalo en Drive.",
-                            left)
-    drive.trash(x["file_id"])
+    try:
+        drive.move(x["file_id"], retired, g["folder"])
+        left = _foreign(drive.permissions(x["file_id"]), set())
+        if left:
+            raise PortalBlocked(f"«{x.get('name', aid)}» sigue compartido tras sacarlo del portal: revísalo en "
+                                "Drive.", left)
+        drive.trash(x["file_id"])
+    except PortalBlocked:
+        raise
+    except Exception as e:  # noqa: BLE001 - un 404 es que ya no estaba; lo demás lo decide quien llama
+        if not _gone(e):
+            raise
     del g["files"][aid]
     stats["removed"] += 1
     st.save()
@@ -158,7 +175,11 @@ def _unshare_member(drive, st: _State, links, gk: str, mid: str, stats: dict) ->
     g = st.d["groups"][gk]
     m = g["members"][mid]
     if m.get("perm"):
-        drive.unshare_user(g["folder"], m["perm"])
+        try:
+            drive.unshare_user(g["folder"], m["perm"])
+        except Exception as e:  # noqa: BLE001
+            if not _gone(e):
+                raise
     old = links.find("entity_hub", f"{st.ref}#{gk}#{mid}")
     if old and old["revoked_at"] is None:
         links.mark_revoked(old["id"], "manual")
@@ -192,22 +213,48 @@ def publish(drive, hub, ref: str, parent: str = "root", profile: str | None = No
             st.d["retired"] = drive.ensure_folder(RETIRED, parent)
             st.save()
         retired = st.d["retired"]
-        # 1) retirar: grupos que sobran, personas que ya no están o cambiaron de correo, archivos que ya no entran
+        bad = _foreign(drive.permissions(retired), set())      # lo retirado no puede ir a un sitio compartido
+        if bad:
+            raise PortalBlocked(f"La carpeta «{RETIRED}» está compartida (" +
+                                ", ".join(p.get("email") or p["type"] for p in bad) +
+                                "): lo que se saca del portal seguiría a la vista. Quita ese acceso en Drive.", bad)
+        # 1) retirar: grupos que sobran, personas que ya no están o cambiaron de correo, archivos que ya no entran.
+        #    Un fallo no para las demás retiradas; si hubo alguno, no se sube nada.
+        failed: list[str] = []
+
+        def attempt(what, fn, *args):
+            try:
+                fn(*args)
+            except PortalBlocked as e:
+                failed.append(f"{what}: {e}")
+            except Exception as e:  # noqa: BLE001 - se sigue con lo demás y se dice al final
+                failed.append(f"{what}: {e}")
+
         for gk in list(st.d["groups"]):
             g = st.d["groups"][gk]
             w = want.get(gk)
             for mid in list(g.get("members", {})):
                 if not w or mid not in w["members"] or w["members"][mid]["email"] != g["members"][mid]["email"]:
-                    _unshare_member(drive, st, links, gk, mid, stats)
+                    attempt(f"quitar el acceso a {g['members'][mid].get('email', mid)}", _unshare_member, drive, st,
+                            links, gk, mid, stats)
             keep = set(w["items"]) if w else set()
             for aid in list(g.get("files", {})):
                 if aid not in keep:
-                    _retire(drive, st, gk, aid, retired, stats)
-            if not w:
-                if g.get("folder"):
-                    drive.trash(g["folder"])
+                    attempt(f"retirar «{g['files'][aid].get('name', aid)}»", _retire, drive, st, gk, aid, retired,
+                            stats)
+            if not w and not g.get("members") and not g.get("files"):
+                try:
+                    if g.get("folder"):
+                        drive.trash(g["folder"])
+                except Exception as e:  # noqa: BLE001
+                    if not _gone(e):
+                        failed.append(f"quitar la carpeta «{g.get('name', gk)}»: {e}")
+                        continue
                 del st.d["groups"][gk]
                 st.save()
+        if failed:
+            raise PortalBlocked("No se ha podido quitar todo lo que ya no debe verse; no se ha subido nada:\n" +
+                                "\n".join(failed))
         # 2) comprobar los permisos reales antes de subir nada
         bad = _foreign(drive.permissions(st.d["root"]), set())
         if bad:
@@ -220,7 +267,15 @@ def publish(drive, hub, ref: str, parent: str = "root", profile: str | None = No
                 g["folder"] = drive.ensure_folder(w["name"], st.d["root"])
                 st.save()
             ok = {m["email"] for m in g["members"].values()}
-            bad = _foreign(drive.permissions(g["folder"]), ok)
+            try:
+                perms = drive.permissions(g["folder"])
+            except Exception as e:  # noqa: BLE001 - la borró alguien a mano: se vuelve a crear
+                if not _gone(e):
+                    raise
+                g.update(folder=drive.ensure_folder(w["name"], st.d["root"]), files={}, members={})
+                st.save()
+                ok, perms = set(), drive.permissions(g["folder"])
+            bad = _foreign(perms, ok, {m.get("perm") for m in g["members"].values() if m.get("perm")})
             if bad:
                 raise PortalBlocked(f"La carpeta «{w['name']}» está compartida con alguien que no es de ese grupo (" +
                                     ", ".join(p.get("email") or p["type"] for p in bad) + ").", bad)
@@ -243,11 +298,16 @@ def publish(drive, hub, ref: str, parent: str = "root", profile: str | None = No
                 if old and old.get("key") == v["key"]:
                     stats["unchanged"] += 1
                     continue
+                fid = None
                 if old:
-                    drive.update_content(old["file_id"], v["path"])
-                    stats["updated"] += 1
-                    fid = old["file_id"]
-                else:
+                    try:
+                        drive.update_content(old["file_id"], v["path"])
+                        stats["updated"] += 1
+                        fid = old["file_id"]
+                    except Exception as e:  # noqa: BLE001 - ya no está en Drive: se vuelve a crear
+                        if not _gone(e):
+                            raise
+                if fid is None:
                     found = drive.find_tagged(g["folder"], "pf_asset", aid)      # subido y no apuntado (corte)
                     if found:
                         fid = found[0]
@@ -288,13 +348,20 @@ def unpublish(drive, hub, ref: str) -> int:
     st = _State(hub, ref)
     links = LD.Links.for_cfg(hub.cfg)
     stats = {"unshared": 0}
+    failed = []
     try:
         for gk in list(st.d["groups"]):
             for mid in list(st.d["groups"][gk].get("members", {})):
-                _unshare_member(drive, st, links, gk, mid, stats)
+                try:
+                    _unshare_member(drive, st, links, gk, mid, stats)
+                except Exception as e:  # noqa: BLE001 - se sigue con los demás
+                    failed.append(f"{st.d['groups'][gk]['members'][mid].get('email', mid)}: {e}")
     finally:
         links.close()
     cfg = hub.config(ref)
-    hub._log(cfg, "portal.unpublish", f"{stats['unshared']} accesos quitados")
+    hub._log(cfg, "portal.unpublish", f"{stats['unshared']} accesos quitados" + (f", {len(failed)} fallos"
+                                                                                  if failed else ""))
     hub.save(cfg)
+    if failed:
+        raise PortalBlocked("No se ha podido quitar el acceso a:\n" + "\n".join(failed))
     return stats["unshared"]

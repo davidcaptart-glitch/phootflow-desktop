@@ -795,33 +795,61 @@ class Hub:
     PERSON_TYPES = ("person", "athlete", "coach")
 
     def minors_state(self, ref: str) -> tuple[str, str]:
-        """("yes" | "unknown" | "no", por qué). Solo «no» cuando se sabe que no hay menores: un club o una
-        celebración cuentan como con menores, y una persona sin la edad clara puede serlo."""
+        """("yes" | "unknown" | "no", por qué). «No» solo cuando el fotógrafo declara que esta entidad no tiene menores
+        (`declare_no_minors`, queda en el registro) y ninguna de sus personas consta como menor. Sin declararlo, un
+        club, un equipo o un evento cuentan como con menores, y una entidad sin personas o con alguna sin la edad
+        clara, como «no se sabe»."""
         e = self._entity(ref)
-        if e["type"] in self.MINOR_RISK_TYPES:
-            return "yes", "Es un club, un equipo o un evento: puede haber menores."
-        unknown = []
+        minors, unknown, people = [], [], 0
         for r in self.cat.closure(ref):
             x = self.cat.entity(r)
             if not x or x["type"] not in self.PERSON_TYPES:
                 continue
+            people += 1
             minor = (x.get("data") or {}).get("minor")
             if minor is True:
-                return "yes", f"{x['name']} es menor."
-            if minor is not False:
+                minors.append(x["name"])
+            elif minor is not False:
                 unknown.append(x["name"])
+        if minors:
+            return "yes", f"{minors[0]} es menor."
+        if (self.config(ref)["portal"].get("no_minors") or {}).get("at"):
+            return "no", ""
+        if e["type"] in self.MINOR_RISK_TYPES:
+            return "yes", "Es un club, un equipo o un evento: puede haber menores."
         if unknown:
             return "unknown", f"Sin la edad clara: {', '.join(unknown[:3])}."
-        return "no", ""
+        if not people:
+            return "unknown", "No hay personas registradas: no se sabe si hay menores."
+        return "unknown", "Todas sus personas tienen la edad clara: confírmalo para publicar sin confirmar quién sale."
+
+    def declare_no_minors(self, ref: str, value: bool = True, by: str = "") -> None:
+        """El fotógrafo declara (o retira) que en esta entidad no hay menores. Queda en el registro."""
+        cfg = self.config(ref)
+        p = dict(cfg["portal"])
+        p["no_minors"] = {"at": time.time(), "by": by or OWNER} if value else {}
+        cfg["portal"] = p
+        self._log(cfg, "portal.no_minors" if value else "portal.no_minors_off", "", by)
+        self.save(cfg)
+
+    IMAGE_EXT = (".jpg", ".jpeg", ".png", ".tif", ".tiff", ".webp", ".bmp", ".heic", ".heif", ".avif", ".gif")
 
     def unconfirmed_people(self, a: dict) -> bool:
-        """En una imagen, ¿hay alguien sin confirmar quién es? Sí si se ven más personas (caras o cuerpos, de Events:
-        solo detectar) que personas confirmadas con «sale en», o si no se sabe cuántas hay."""
-        if not str(a.get("type", "")).startswith(("photo", "image")):
+        """¿Hay alguien sin confirmar quién es? Cuenta como imagen todo lo que es foto o imagen en LIBRARY **o** se
+        subiría como imagen (por su extensión: un cartel JPG de Graphics también). Sí si se ven más personas (caras o
+        cuerpos de Events: solo detectar) que personas confirmadas con «sale en», o si no se sabe cuántas hay. Un
+        derivado toma el recuento y los «sale en» de su original (`Catalog.lineage`)."""
+        ext = os.path.splitext(a.get("path") or "")[1].lower()
+        if not (str(a.get("type", "")).startswith(("photo", "image")) or ext in self.IMAGE_EXT):
             return False
-        confirmed = {r["object"] for r in self.cat.relations(a["ref"], predicate="depicts", direction="out")}
-        seen = (a.get("meta") or {}).get("people")
-        return not isinstance(seen, int) or seen > len(confirmed)
+        confirmed = {r["object"] for r in self.cat.depicts_all(a["ref"])}
+        seen = None
+        for r in self.cat.lineage(a["ref"]):
+            x = a if r == a["ref"] else self.cat.asset(r.split(":", 1)[1])
+            n = ((x or {}).get("meta") or {}).get("people")
+            if isinstance(n, int) and not isinstance(n, bool):
+                seen = n if seen is None else max(seen, n)
+        return seen is None or seen > len(confirmed)
 
     def allow_unconfirmed(self, ref: str, aid: str, allow: bool = True, by: str = "") -> None:
         """El fotógrafo incluye a mano una foto sin confirmar quién sale, **para esta versión** (huella del archivo):

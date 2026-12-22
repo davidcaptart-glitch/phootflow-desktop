@@ -146,6 +146,7 @@ class LibraryWindowTest(unittest.TestCase):
             if ev.p_areas.item(i).data(Qt.UserRole) == "crests":
                 ev.p_areas.item(i).setCheckState(Qt.Checked)
         ev.save_portal()
+        self.win.hub.allow_unconfirmed(self.club["ref"], self.crest["id"])   # un club: lo incluye él, a mano
         ev.show_plan()
         self.assertIn("Prensa", self.msgs[-1])
         ev.tpl.setCurrentIndex(ev.tpl.findData("company"))
