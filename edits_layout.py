@@ -468,7 +468,9 @@ def install(view, shell=None) -> None:
     v.canvas.show()
     mid.addWidget(v.canvas, 1)
     body.addLayout(mid, 1)
-    body.addWidget(_build_right(v))
+    v.ed_right_panel = _build_right(v)
+    v.ed_right_panel.setProperty("assistantAvoid", True)   # la mascota se aparta a su izquierda
+    body.addWidget(v.ed_right_panel)
     root.addLayout(body, 1)
     v.banner_wrap.setVisible(False)
     _build_floating(v)

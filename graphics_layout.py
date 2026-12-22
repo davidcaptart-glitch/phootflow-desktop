@@ -185,6 +185,7 @@ def install(view, shell=None) -> None:
     _build_left(v)
     # derecha: Propiedades y Capas, ocultas (Ventana)
     v.gl_right = h.itemAt(5).widget()
+    v.gl_right.setProperty("assistantAvoid", True)   # la mascota se aparta a su izquierda
     # abajo: tira de páginas solo al pedirla y la barra inferior
     v.gl_pagebar = mid.itemAt(1).widget()
     mid.addWidget(_build_bottom(v))

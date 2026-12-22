@@ -258,7 +258,9 @@ def install(view, shell=None) -> None:
     bh.addWidget(_build_left(v))
     v.canvas.setParent(None)
     bh.addWidget(v.canvas, 1)
-    bh.addWidget(_build_right(v, props_sc))
+    v.fl_right_panel = _build_right(v, props_sc)
+    v.fl_right_panel.setProperty("assistantAvoid", True)   # la mascota se aparta a su izquierda
+    bh.addWidget(v.fl_right_panel)
     v.fl_right_rail = _fold_rail(v, "right")
     bh.addWidget(v.fl_right_rail)
     import references_hook as RH

@@ -719,6 +719,7 @@ def install(view, shell=None) -> None:
     body.addWidget(left)
     body.addWidget(mid, 1)
     view.st_panel = _build_panel(view)
+    view.st_panel.setProperty("assistantAvoid", True)   # la mascota se aparta a su izquierda
     body.addWidget(view.st_panel)
     cv.addLayout(body, 1)
     for sec in view.findChildren(ST.Section):   # ya todo cuelga de la vista

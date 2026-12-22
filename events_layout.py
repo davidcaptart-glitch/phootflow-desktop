@@ -664,6 +664,7 @@ def install(m) -> None:
     # ---- ficha de la derecha
     right = QFrame()
     right.setObjectName("evRight")
+    right.setProperty("assistantAvoid", True)   # la mascota se aparta a su izquierda
     right.setFixedWidth(300)
     iv = QVBoxLayout(right)
     iv.setContentsMargins(16, 16, 16, 16)

@@ -267,22 +267,26 @@ class Assistant(QWidget):
         sz = self.sizeHint()
         self.resize(sz)
         x, y = p.width() - sz.width() - 24, p.height() - sz.height() - 34
-        y = min(y, self._clear_of(p, QRect(x, y, sz.width(), sz.height())))
-        self.move(x, max(0, y))
+        x, y = self._clear_of(p, QRect(x, y, sz.width(), sz.height()))
+        self.move(max(0, x), max(0, y))
         self.raise_()
 
     @staticmethod
-    def _clear_of(p, r: QRect) -> int:
-        """Lo más alto que tapa la mascota de lo que un módulo marca con la propiedad AVOID (sus botones de la esquina,
-        como «Capas ▴» de Vector): la mascota sube hasta quedar encima, con 8 px de aire."""
-        y = r.y()
-        for w in p.findChildren(QWidget):
-            if not w.property(AVOID) or not w.isVisible():
-                continue
-            g = QRect(w.mapTo(p, QPoint(0, 0)), w.size())
-            if g.intersects(QRect(r.x(), y, r.width(), r.height())):
+    def _clear_of(p, r: QRect) -> tuple[int, int]:
+        """Dónde no tapa nada de lo que un módulo marca con la propiedad AVOID. Un panel alto de un lado (Propiedades,
+        Referencias, la ficha de Events) la aparta a su izquierda con 16 px de aire; un botón o una tarjeta de la
+        esquina (como «Capas ▴» de Vector), la sube hasta quedar encima con 8 px."""
+        x, y = r.x(), r.y()
+        marked = [w for w in p.findChildren(QWidget) if w.property(AVOID) and w.isVisible()]
+        tall = lambda g: g.height() > 2 * r.height() and g.height() > p.height() // 2   # noqa: E731
+        boxes = [QRect(w.mapTo(p, QPoint(0, 0)), w.size()) for w in marked]
+        for g in sorted((g for g in boxes if tall(g)), key=lambda g: -g.right()):   # de derecha a izquierda
+            if g.intersects(QRect(x, y, r.width(), r.height())):
+                x = g.left() - r.width() - 16
+        for g in boxes:
+            if not tall(g) and g.intersects(QRect(x, y, r.width(), r.height())):
                 y = g.top() - r.height() - 8
-        return y
+        return x, y
 
 
 class _Follow(QObject):

@@ -114,6 +114,29 @@ class Pantalla(unittest.TestCase):
         self.assertEqual(a.geometry(), free)                  # sin él, vuelve a su sitio
         sh.close()
 
+    def test_se_aparta_de_un_panel_lateral(self):
+        import assistant_ui as AU
+        from PySide6.QtCore import QPoint, QRect
+        from PySide6.QtWidgets import QFrame
+        sh = self.make()
+        sh.show()
+        a = sh.assistant
+        a._place()
+        free = a.geometry()
+        panel = QFrame(sh)                                     # Propiedades o Referencias: alto, a la derecha
+        panel.setGeometry(sh.width() - 300, 0, 300, sh.height())
+        panel.setProperty(AU.AVOID, True)
+        panel.show()
+        a._place()
+        g = QRect(panel.mapTo(sh, QPoint(0, 0)), panel.size())
+        self.assertFalse(a.geometry().intersects(g))
+        self.assertEqual(a.y(), free.y())                      # a su izquierda, a la misma altura
+        self.assertLessEqual(a.geometry().right(), g.left() - 16)
+        panel.hide()
+        a._place()
+        self.assertEqual(a.geometry(), free)
+        sh.close()
+
     def test_estados_y_nube(self):
         import assistant_state as S
         sh = self.make()

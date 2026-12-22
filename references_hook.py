@@ -24,6 +24,7 @@ def attach(view, layout, module: str, folder=None, open_attr: str = "open_folder
     cfg = getattr(view, "cfg_dir", "") or ""
     panel = RU.ReferencesPanel(cfg, _ok(folder(view)), module=module)
     layout.addWidget(panel)
+    panel.setProperty("assistantAvoid", True)     # = assistant_ui.AVOID: la mascota no lo tapa
     fold = FP.Fold(module, "refs", panel, "Referencias", side="right", default_open=False)
     panel.head_slot.addWidget(fold.header())
     view.refs, view.refs_fold, view.refs_folder = panel, fold, folder
