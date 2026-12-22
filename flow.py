@@ -2917,6 +2917,8 @@ class FlowView(QWidget):
                 msg = (f"PDF de {r['pages']} páginas · {r['fonts_embedded']} fuentes incrustadas · "
                        f"TrimBox {'sí' if all(r['trim_pt']) else 'no'} · estructura "
                        f"{'correcta' if r['ok'] else 'con errores: ' + '; '.join(r['errors'])}")
+                if r.get("cmyk_note"):
+                    msg += "\n\n⚠ " + r["cmyk_note"]
             elif kind in ("dxf", "eps") or (kind == "svg" and any(PR.tech_elements(self.doc, i) for i in idx)
                                              and QMessageBox.question(self, "SVG", "¿Exportar las capas técnicas "
                                                                       "(corte, hendido…) en lugar del arte?")

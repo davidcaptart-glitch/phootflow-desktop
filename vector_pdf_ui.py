@@ -156,6 +156,8 @@ def export_dialog(view) -> str | None:
     except Exception as e:  # noqa: BLE001
         QMessageBox.warning(view, "Exportar PDF", f"No se pudo exportar:\n{e}")
         return None
+    if rep.get("cmyk_note"):
+        QMessageBox.warning(view, "Exportar PDF", rep["cmyk_note"])
     if not rep.get("ok"):
         QMessageBox.warning(view, "Exportar PDF", "El PDF se escribió pero tiene problemas:\n" + "\n".join(rep["errors"]))
     view.canvas.message.emit(f"PDF exportado: {rep['pages']} página{'s' if rep['pages'] != 1 else ''} · {path}")

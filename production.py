@@ -682,11 +682,14 @@ def export_print_pdf(doc: dict, path: str, cache, profile: dict, pages: list[int
     add_page_boxes(tmp, [((s - b) * pt, (s - b) * pt, (pw - s + b) * pt, (ph - s + b) * pt,
                           s * pt, s * pt, (pw - s) * pt, (ph - s) * pt) for pw, ph, tw, th, s, b in boxes])
     icc = pdf_icc(doc, profile) if cmyk else ""
+    note = ""
     if icc:   # colores, degradados y fotos con el perfil del fabricante; grises en solo K (pdf_cmyk)
         import pdf_cmyk
-        pdf_cmyk.apply_profile(tmp, icc)
+        note = pdf_cmyk.safe_apply(tmp, icc)
     os.replace(tmp, path)
-    return inspect_pdf(path)
+    rep = inspect_pdf(path)
+    rep["cmyk_note"] = note     # "" = con el perfil (o sin perfil); si no, el aviso: va con la fórmula
+    return rep
 
 
 def pdf_icc(doc: dict, profile: dict) -> str:

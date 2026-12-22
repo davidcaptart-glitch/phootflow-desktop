@@ -429,6 +429,7 @@ class ToolsMixin:
             views = G.page_views(src)
             warn = [w_ for v in views for w_ in G.image_warnings(v, self.canvas.cache)] if self._mm() else []
             files = [path]
+            notes: list[str] = []
             scale = float(dlg.scale.currentIndex() + 1)
             if k == "pdf":
                 d = G.ensure_pages(copy.deepcopy(src))
@@ -439,7 +440,7 @@ class ToolsMixin:
                                           else e for e in pg["elements"]]
                     G.ensure_pages(d)
                 G.export_pdf(d, path, self.canvas.cache, dlg.bleed.value(), dlg.marks.isChecked(),
-                             dlg.cmyk.isChecked(), icc=dlg.icc)
+                             dlg.cmyk.isChecked(), icc=dlg.icc, notes=notes)
             elif k == "pdfimg":
                 G.export_image_pdf(src, path, self.canvas.cache, scale, dlg.cmyk.isChecked())
             elif k == "mp4":
@@ -475,6 +476,8 @@ class ToolsMixin:
         import export_visible as EXV
         EXV.note_exports(files, os.path.join(self.ddir, f"{self.d.get('id', '')}.json"), "graphics")
         msg = "Exportado:\n" + "\n".join(files)
+        for n in notes:
+            msg += "\n\n⚠ " + n
         if warn:
             msg += "\n\nFotos con poca resolución para imprimir a este tamaño (menos de 200 ppp):\n• " + \
                    "\n• ".join(warn)

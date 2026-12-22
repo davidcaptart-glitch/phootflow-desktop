@@ -16,7 +16,10 @@ ICC del fabricante sin dependencias nuevas, `apply_profile` reescribe el PDF ya 
   PDF/X** (no hay validador): solo la intención de salida.
 
 Sin perfil no se llama: el PDF queda como siempre. El archivo se reescribe entero (una sola tabla xref, sin
-actualizaciones incrementales), con los mismos números de objeto; se escribe aparte y se sustituye al final.
+actualizaciones incrementales), con los mismos números de objeto; se escribe aparte, **se comprueba** (`_validate`:
+cada objeto donde dice la tabla, los flujos se descomprimen, las mismas páginas) y solo entonces sustituye al de
+antes. `safe_apply` es la entrada de los exportadores: si algo no se puede reescribir con seguridad, deja el PDF de
+antes (CMYK con la fórmula) y devuelve el aviso; nunca un PDF roto.
 """
 from __future__ import annotations
 
@@ -266,8 +269,46 @@ def apply_profile(path: str, icc: str, intent: str = "relative", bpc: bool = Tru
         head = re.sub(rb"/OutputIntents\s*\[[^\]]*\]", b"", cat.head[2:-2])
         cat.head = b"<<" + head.rstrip() + b"\n/OutputIntents [" + f"{oi_num} 0 R".encode() + b"]\n>>"
         rep["output_intent"] = True
-    _write(path, data[:data.index(b"\n") + 1], objs, trailer, size)
+    tmp = path + ".cmyk"
+    try:
+        _write(tmp, data[:data.index(b"\n") + 1], objs, trailer, size)
+        _validate(tmp, len([o for o in objs.values() if re.search(rb"/Type\s*/Page\b", o.head) and o.raw is None]))
+    except BaseException:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        raise
+    os.replace(tmp, path)
     return rep
+
+
+def _validate(path: str, pages: int) -> None:
+    """El PDF reescrito se lee entero: tabla xref, cada objeto, cada flujo Flate y el número de páginas."""
+    import production as PR
+    ins = PR.inspect_pdf(path)
+    if not ins["ok"]:
+        raise ValueError("; ".join(ins["errors"]))
+    if ins["pages"] != pages:
+        raise ValueError(f"{ins['pages']} páginas en lugar de {pages}")
+    with open(path, "rb") as f:
+        data = f.read()
+    offs, _ = _xref(data)
+    for n, off in offs.items():
+        o = _read(data, n, off, offs)
+        if o.raw is not None and re.search(rb"/Filter\s*/FlateDecode", o.head):
+            zlib.decompress(o.raw)
+
+
+def safe_apply(path: str, icc: str) -> str:
+    """`apply_profile` sin riesgo: "" si se convirtió; si no, el PDF queda como estaba (CMYK con la fórmula de Qt)
+    y devuelve el aviso para quien exporta."""
+    try:
+        apply_profile(path, icc)
+        return ""
+    except Exception as e:  # noqa: BLE001 — cualquier cosa: el PDF de antes sigue ahí, entero
+        return (f"El PDF va en CMYK con la conversión simple: no se pudo aplicar el perfil "
+                f"«{os.path.basename(icc)}» ({e}).")
 
 
 def _pdf_text(s: str) -> bytes:
@@ -276,6 +317,7 @@ def _pdf_text(s: str) -> bytes:
 
 
 def _write(path: str, header: bytes, objs: dict, trailer: dict, size: int) -> None:
+    """Escribe el PDF entero en `path` (quien llama lo comprueba y lo pone en su sitio)."""
     out = io.BytesIO()
     out.write(header if header.startswith(b"%PDF") else b"%PDF-1.4\n")
     out.write(b"%\xe2\xe3\xcf\xd3\n")
@@ -300,10 +342,8 @@ def _write(path: str, header: bytes, objs: dict, trailer: dict, size: int) -> No
         if k in trailer:
             tr.append(f"/{k} {trailer[k].decode('latin-1')}")
     out.write(("trailer\n<< " + " ".join(tr) + f" >>\nstartxref\n{xpos}\n%%EOF\n").encode("latin-1"))
-    tmp = path + ".cmyk"
-    with open(tmp, "wb") as f:
+    with open(path, "wb") as f:
         f.write(out.getvalue())
-    os.replace(tmp, path)
 
 
 def cmyk_ops(path: str) -> list[tuple[float, float, float, float]]:

@@ -2510,13 +2510,14 @@ def export_svg(d: dict, path: str, cache: ImageCache) -> str:
 
 
 def export_pdf(d: dict, path: str, cache: ImageCache, bleed_mm: float = 3.0, marks: bool = True,
-               cmyk: bool = False, res: int = PRINT_DPI, icc: str | None = None) -> str:
+               cmyk: bool = False, res: int = PRINT_DPI, icc: str | None = None, notes: list | None = None) -> str:
     """PDF de imprenta: vectorial (texto, formas y vectorizados), fotos a `res` ppp, sangrado y marcas de corte.
 
     CMYK: Qt escribe los colores con la fórmula simple (`color_cmyk.simple`, la misma que TIFF y vectorizados sin
     perfil). Con el perfil de la imprenta (`print_icc`: el que se pasa o `d["icc"]`), `pdf_cmyk.apply_profile`
     convierte después colores, degradados y fotos con él, deja los grises (el negro del texto) en solo K y añade
-    el OutputIntent. Sin perfil, el PDF queda como siempre.
+    el OutputIntent. Sin perfil, el PDF queda como siempre. Si el perfil no se puede aplicar con seguridad, queda
+    el PDF con la fórmula y el aviso va a `notes`.
     """
     from PySide6.QtCore import QMarginsF, QSizeF
     from PySide6.QtGui import QPageLayout, QPageSize, QPainter, QPdfWriter
@@ -2539,7 +2540,9 @@ def export_pdf(d: dict, path: str, cache: ImageCache, bleed_mm: float = 3.0, mar
     prof = print_icc(d, icc) if cmyk else ""
     if prof:
         import pdf_cmyk
-        pdf_cmyk.apply_profile(path, prof)
+        note = pdf_cmyk.safe_apply(path, prof)
+        if note and notes is not None:
+            notes.append(note)
     return path
 
 

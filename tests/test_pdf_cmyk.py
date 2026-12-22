@@ -80,6 +80,20 @@ class QtPdfTest(Base):
         q.fillRect(QRectF(10, 700, 300, 200), QBrush(g))
         q.setOpacity(0.5)
         q.fillRect(QRectF(600, 10, 200, 200), QColor(0, 200, 0))
+        q.setOpacity(1.0)
+        # degradado con opacidad, foto recortada con transparencia y texto de color
+        ga = QLinearGradient(0, 0, 0, 200)
+        ga.setColorAt(0, QColor(250, 120, 0, 255))
+        ga.setColorAt(1, QColor(250, 120, 0, 60))
+        q.fillRect(QRectF(350, 700, 200, 200), QBrush(ga))
+        rgba = QImage(60, 60, QImage.Format_ARGB32)
+        rgba.fill(QColor(200, 40, 160, 128))
+        q.save()
+        q.setClipRect(QRectF(620, 620, 80, 80))
+        q.drawImage(QRectF(600, 600, 180, 180), rgba)
+        q.restore()
+        q.setPen(QColor(30, 90, 200))
+        q.drawText(50, 650, "Azul")
         q.end()
         return path
 
@@ -93,7 +107,7 @@ class QtPdfTest(Base):
         self.assertTrue(rep["output_intent"])
         self.assertGreaterEqual(rep["colors"], 2)
         self.assertGreaterEqual(rep["functions"], 1)
-        self.assertEqual(rep["images"], 1)
+        self.assertGreaterEqual(rep["images"], 1)
         ins = PR.inspect_pdf(path)
         self.assertTrue(ins["ok"], ins["errors"])
         self.assertEqual(ins["fonts_embedded"], fonts)
@@ -106,7 +120,7 @@ class QtPdfTest(Base):
         self.assertNotAlmostEqual(want[3], CC.simple(200 / 255, 30 / 255, 40 / 255)[3], places=2)
         self.assertTrue(any(all(abs(a - b) < 0.002 for a, b in zip(v, want)) for v in after), after)
         # la foto, en CMYK sin pérdida y con su tamaño
-        im = images(path)[0]
+        im = next(o for o in images(path) if b"/Width 40" in o.head)
         self.assertIn(b"/DeviceCMYK", im.head)
         self.assertEqual(len(zlib.decompress(im.raw)), 40 * 30 * 4)
         px = np.frombuffer(zlib.decompress(im.raw), np.uint8)[:4] / 255
@@ -124,6 +138,46 @@ class QtPdfTest(Base):
         after = PC.cmyk_ops(path)
         self.assertNotIn((0.0, 0.0, 0.0, 1.0), after)
         self.assertNotIn(b"/OutputIntents", read(path))
+
+    @unittest.skipUnless(HAVE, "sin RSWOP.icm")
+    def test_everything_survives(self):
+        """Con transparencias, degradado con opacidad, foto con recorte y alfa y texto: el PDF reescrito se lee
+        entero, conserva páginas, fuentes, máscaras y estados gráficos, y no queda ningún RGB en las fotos."""
+        path = self.make(self.p("e.pdf"))
+        before = all_objects(path)
+        n_smask = sum(1 for o in before.values() if b"/SMask" in o.head and b"/Subtype /Image" in o.head)
+        n_gs = sum(1 for o in before.values() if b"/ExtGState" in o.head)
+        rep = PC.apply_profile(path, RSWOP)
+        after = all_objects(path)
+        self.assertGreaterEqual(rep["images"], 2)
+        self.assertEqual(rep["images_skipped"], 0)
+        self.assertEqual(sum(1 for o in after.values() if b"/SMask" in o.head and b"/Subtype /Image" in o.head),
+                         n_smask)
+        self.assertEqual(sum(1 for o in after.values() if b"/ExtGState" in o.head), n_gs)
+        for o in after.values():
+            if o.raw is not None and b"/FlateDecode" in o.head:
+                zlib.decompress(o.raw)
+        self.assertFalse([o for o in images(path) if b"/DeviceRGB" in o.head])
+        blue = CC.color((30 / 255, 90 / 255, 200 / 255), RSWOP)
+        self.assertTrue(any(all(abs(a - b) < 0.002 for a, b in zip(v, blue)) for v in PC.cmyk_ops(path)))
+
+    def test_safe_apply_keeps_old_pdf_when_it_fails(self):
+        """Si la reescritura saliera mal, queda el PDF de antes, entero, y vuelve el aviso."""
+        path = self.make(self.p("f.pdf"))
+        before = read(path)
+        orig = PC._write
+        def broken(p, *a, **k):
+            with open(p, "wb") as f:
+                f.write(b"%PDF-1.4\nroto")
+        PC._write = broken
+        try:
+            note = PC.safe_apply(path, RSWOP if HAVE else "")
+        finally:
+            PC._write = orig
+        self.assertTrue(note)
+        self.assertIn("conversión simple", note)
+        self.assertEqual(read(path), before)
+        self.assertFalse(os.path.exists(path + ".cmyk"))
 
     def test_rgb_profile_refused_file_untouched(self):
         path = self.make(self.p("c.pdf"))

@@ -152,16 +152,14 @@ def export_pdf(doc: dict, path: str, boards: list[int] | None = None, bleed_mm: 
         p.end()
     PR.add_page_boxes(tmp, boxes)
     import color_cmyk as CC
+    note = ""
     if cmyk and CC.is_cmyk_profile(icc):
         import pdf_cmyk
-        try:
-            pdf_cmyk.apply_profile(tmp, icc)
-        except BaseException:
-            os.remove(tmp)
-            raise
+        note = pdf_cmyk.safe_apply(tmp, icc)
     os.replace(tmp, path)
     rep = PR.inspect_pdf(path)
     rep["pages_mm"] = sizes
+    rep["cmyk_note"] = note
     return rep
 
 

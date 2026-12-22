@@ -891,7 +891,10 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   **grises y negro del texto en solo K** (`keep_gray`), fotos RGB de 8 bits a DeviceCMYK sin pérdida y el perfil
   como `/OutputIntents` (no es PDF/X). Lo usan `G.export_pdf(icc=)`, `production.export_print_pdf` (`pdf_icc`: el
   del documento o del fabricante) y `vector_pdf.export_pdf(cmyk=, icc=)` (con CMYK y perfil en su diálogo). Sin
-  perfil no se llama. Pruebas en `tests/test_pdf_cmyk.py`.
+  perfil no se llama. El reescrito se comprueba antes de sustituir al de antes (`_validate`) y los exportadores
+  usan `safe_apply`: si no se puede con seguridad, queda el PDF con la fórmula y un aviso (`notes` en Graphics,
+  `cmyk_note` en Flow y Vector), nunca uno roto. Sin lector de PDF instalado (este PySide6-Addons no trae QtPdf):
+  las pruebas leen el archivo entero. Pruebas en `tests/test_pdf_cmyk.py`.
 - `fx_engine.py` / `fx_ui.py` — efectos «de plugin» (ideas de plugins de Photoshop, código propio): ampliar con IA
   (Real-ESRGAN General x4v3, BSD-3, ONNX de Qualcomm AI Hub, 5 MB en `modelos/`, bloques de 128 px con solape; cada
   bloque se reduce con área a su tamaño final al vuelo cuando los bordes se alinean —×1 a ×4, `_tile_scale`—: nunca
