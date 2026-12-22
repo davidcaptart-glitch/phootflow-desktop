@@ -748,6 +748,7 @@ class EditsView(QWidget):
         lay = EE.add_layer(self.doc, "image", above=sel["id"] if sel and sel["kind"] not in EE.OVERLAY else None,
                            **kw)
         lay["name"] = "Imagen: " + os.path.splitext(os.path.basename(src))[0]
+        __import__("edits_smart_ui").link(self, lay, src)   # objeto inteligente: recuerda su original
         self.layer_id = lay["id"]
         self.set_tool("move")
         self._commit("Añadir imagen")
@@ -973,6 +974,7 @@ class EditsView(QWidget):
         self._act(c, "Máscara de capa: de la selección", self.add_mask_from_selection)
         self._act(c, "Máscara de capa: invertir", self.invert_mask)
         self._act(c, "Máscara de capa: eliminar", self.delete_mask)
+        __import__("edits_smart_ui").fill_menu(self, c)   # objetos inteligentes y ajustes de capa guardados
         self._act(c, "Crear / soltar máscara de recorte", self.toggle_clip, "Alt+Ctrl+G")
         c.addSeparator()
         self._act(c, "Traer adelante", lambda: self.move_layer(1), "Ctrl+]")
@@ -1844,6 +1846,7 @@ class EditsView(QWidget):
                   self.img_tf_info, self.img_harm, self._label("Quitar el fondo"), self.img_cut, self.img_tol,
                   self.img_pos):
             lay.addWidget(x)
+        __import__("edits_smart_ui").build_page(self, lay)   # objeto inteligente: estado y actualizar
         lay.addWidget(self._label("Con Mover (V) la arrastras; Ctrl+rueda cambia el tamaño. El tamaño es % del "
                                   "ancho de la foto; la opacidad, en Capas. Las capas de ajuste que pongas encima "
                                   "la afectan; con «Recortar a la imagen de debajo», solo a ella."))
@@ -1857,6 +1860,7 @@ class EditsView(QWidget):
         if p:
             lay["path"] = EE.import_image(self.folder, p)
             lay["name"] = "Imagen: " + os.path.splitext(os.path.basename(p))[0]
+            __import__("edits_smart_ui").link(self, lay, p)
             self._commit("Cambiar imagen")
 
     def _pos_combo(self):
@@ -2970,6 +2974,7 @@ class EditsView(QWidget):
             self.txt_color.setStyleSheet(f"QPushButton {{ border-left: 14px solid {lay.get('color', '#ffffff')}; }}")
         elif kind == "image":
             self.img_name.setText(os.path.basename(lay.get("path", "")))
+            __import__("edits_smart_ui").show(self, lay)
             self.img_w.set_value(lay.get("width", 40))
             self.img_angle.set_value(lay.get("angle", 0))
             self.img_flip.blockSignals(True)
@@ -3722,6 +3727,7 @@ class EditsView(QWidget):
         self._refresh_layers()  # miniatura de la capa Fondo
         self.request()
         self.hint_wrap.hide()
+        __import__("edits_smart_ui").on_loaded(self)   # ¿cambió el original de alguna imagen enlazada?
         if not any(l["kind"] in ("portrait", "skin") or l.get("name") == self.BLEMISH_NAME
                    for l in self.doc["layers"]):  # ya retocada: no se sugiere nada
             self._ask_hints(path, base)

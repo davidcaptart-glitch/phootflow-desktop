@@ -508,6 +508,15 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   objeto (GrabCut en el marco de la zona del mismo color; si no, esa zona), con margen, como lazos que se pueden
   retocar; Intro lo quita con LaMa en una capa de retoque **nueva** «Quitar (…)» (`remove_op`/`remove_layer`), que se
   deshace o se borra. Más del 45 % de la foto no se propone.
+  Objetos inteligentes y ajustes de capa reutilizables (D3, `edits_smart.py` sin Qt + `edits_smart_ui.py`,
+  `tests/test_edits_smart.py`): una capa de imagen traída de fuera recuerda su original (`lay["link"]` = orig, sha,
+  tamaño y fecha; la capa sigue usando su copia de `edits/capas/`); `state` ok/modified/missing, aviso al abrir la
+  foto, «Actualizar desde el original» (otra copia, la capa no se mueve), «Volver a enlazar…», «Quitar el enlace»
+  (Propiedades de la imagen; Capa › «Actualizar objetos inteligentes»). Capa › «Guardar ajustes de capa…» guarda la
+  capa elegida o todas las que valen en otra foto (`propagate.EDITS_COPYABLE` sin imágenes; máscaras solo de IA) en
+  `%APPDATA%\PhootFlow\edits_capas\<id>.json`; «Aplicar ajustes guardados…» a esta foto o a las elegidas en la tira
+  (`apply_to_photos`: una segunda vez sustituye, `_preset`). Acciones `edits.layer.smart_update`/`save_preset`/
+  `apply_preset`/`apply_preset_photos`.
   Muchas capas de imagen (D9, `python tools/bench_edits.py`): la imagen de cada capa se guarda una vez como RGBA
   uint8 ≤ `SRC_MAX` (`_cutout_arr`; JPEG por OpenCV ya reducido, `_read_jpeg`) en una caché por memoria
   (`CUT_CACHE_MB`) y el trozo escalado en otra (`_PATCH_CACHE`); escalar y girar premultiplicado con OpenCV
