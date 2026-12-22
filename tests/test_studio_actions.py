@@ -59,6 +59,15 @@ class Ventana(unittest.TestCase):
             while (v.cur is None or v.cur.path not in v._proxy) and time.time() - t0 < 30:
                 APP.processEvents()
                 time.sleep(0.01)
+            # Prueba de color por Ctrl+K: lo mismo que el botón «Prueba»
+            v._proof_prefs = lambda: {"icc": __file__, "intent": 0, "bpc": True, "paper": False, "gamut": False}
+            v._proofed = lambda img, proof: img
+            self.assertTrue(AB.run("studio.view.softproof"))
+            self.assertTrue(v.b_proof.isChecked())
+            self.assertEqual(v._proof["icc"], __file__)
+            AB.run("studio.view.softproof")
+            self.assertFalse(v.b_proof.isChecked())
+            self.assertIsNone(v._proof)
             h = AB.history("studio")
             tok = h.token()
             self.assertTrue(AB.run("studio.develop.bw"))

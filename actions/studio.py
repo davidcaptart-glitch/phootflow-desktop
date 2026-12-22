@@ -60,6 +60,8 @@ ACTIONS = [
     _a("view.zoom_toggle", "Acercar al 100 % / encajar", ("Z",), keywords="zoom"),
     _a("view.survey", "Encuesta: las elegidas a la vez", ("N",), kind="toggle",
        keywords="comparar varias fotos elegir parecidas"),
+    _a("view.softproof", "Prueba de color (ver como saldrá impresa)", kind="toggle",
+       keywords="imprimir impresora perfil icc papel cmyk fuera de gama softproof"),
 ]
 
 register_all(ACTIONS)
