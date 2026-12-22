@@ -1914,7 +1914,13 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   arcos); un nodo cuya Bézier se editó vuelve desde el dibujo (`changed`); lo dibujado a mano → líneas, arcos de
   esquinas, círculo o elipse, y B-spline cúbica exacta de cada tramo curvo; lo que parece un círculo solo se propone
   (`suggestions` con el error). mm ↔ px con 96/25,4 y la y invertida. Ida y vuelta medida: 3e-14 mm; girado 37°,
-  ×2,5 y a 100 m, 5e-11 mm. Pruebas en `tests/test_sketch2d_*.py`.
+  ×2,5 y a 100 m, 5e-11 mm. `dxf` (sin librerías; `ezdxf` se decidirá con FORMS): `read`/`parse` = DXF ASCII R12 en
+  adelante (LINE, CIRCLE, ARC, ELLIPSE, SPLINE con polos, LWPOLYLINE/POLYLINE con bulge = arcos exactos, POINT,
+  INSERT de bloques con escala y giro, DIMENSION como cota-dato con sus puntos; capas; extrusión −z; unidades por
+  `$INSUNITS`, sin ella mm y se dice; lo demás contado en `skipped`; el binario se rechaza). `write` = la **única**
+  función que escribe: R12 en mm, línea/círculo/arco/punto exactos (todos los dígitos), capas; elipses y B-splines
+  como POLYLINE a menos de `chord_mm` (0,01) con aviso; construcción solo con `include_construction`
+  (`PF_CONSTRUCCION`); cotas contadas, no escritas. Pruebas en `tests/test_sketch2d_*.py`.
 - `.github/workflows/build.yml` — en etiquetas `v*`: pruebas, PyInstaller, selftest del .exe, zip de código,
   sumas y release.
 

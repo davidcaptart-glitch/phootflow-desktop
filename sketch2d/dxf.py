@@ -1,0 +1,453 @@
+"""DXF del croquis, sin librerías (decisión del coordinador: `ezdxf` se decidirá con FORMS), sin Qt.
+
+**Leer** (`read(ruta)` → `(croquis, informe)`): DXF ASCII de R12 en adelante. LINE, CIRCLE, ARC, ELLIPSE, SPLINE
+(con nudos, pesos y polos; la de solo puntos de paso no), LWPOLYLINE y POLYLINE/VERTEX con `bulge` (los tramos
+curvos son **arcos exactos**), POINT, INSERT de bloques (se expanden con su escala y giro, también anidados) y
+DIMENSION como cota-dato (tipo, valor medido y sus puntos). Capas en `layer`. Extrusión (0, 0, −1), la de los arcos
+en espejo, se resuelve; otra extrusión 3D se cuenta y se salta. Unidades por `$INSUNITS`; sin ella, mm (y se dice).
+Lo que no entiende se cuenta en `informe["skipped"]` por tipo. Un DXF binario se rechaza con su motivo.
+
+**Escribir** (`write(croquis, ruta, chord_mm=0.01)` → informe; la única función que escribe, para poder cambiarla):
+R12 en mm. Línea, círculo, arco y punto suelto, **exactos** (números con todos sus dígitos); capas en la tabla LAYER.
+R12 no tiene ELLIPSE ni SPLINE: elipses y B-splines van como POLYLINE fina a menos de `chord_mm` de la curva, y el
+informe lo dice (`approx`, `notes`). Lo de construcción no sale salvo `include_construction` (capa
+`PF_CONSTRUCCION`). Las cotas no se escriben en R12 (necesitan bloques): se cuentan en el informe.
+"""
+from __future__ import annotations
+
+import math
+import os
+
+from . import geom as GE
+from . import model as M
+from . import tol
+from . import vector_bridge as VB
+
+INSUNITS = {1: "in", 2: "ft", 4: "mm", 5: "cm", 6: "m"}
+CONSTRUCTION_LAYER = "PF_CONSTRUCCION"
+
+
+class DxfError(ValueError):
+    pass
+
+
+# ------------------------------------------------------------------ leer
+
+def _pairs(text: str):
+    lines = text.splitlines()
+    if len(lines) % 2:
+        lines.append("")
+    for i in range(0, len(lines) - 1, 2):
+        code = lines[i].strip()
+        if not code:
+            continue
+        try:
+            yield int(code), lines[i + 1].strip()
+        except ValueError as e:
+            raise DxfError(f"Código de grupo no válido en la línea {i + 1}: «{code}»") from e
+
+
+def _records(pairs):
+    """Agrupa en (tipo, [(código, valor)…]) por cada «0»."""
+    cur = None
+    for code, val in pairs:
+        if code == 0:
+            if cur is not None:
+                yield cur
+            cur = (val, [])
+        elif cur is not None:
+            cur[1].append((code, val))
+    if cur is not None:
+        yield cur
+
+
+def _f(tags, code, default=0.0):
+    for c, v in tags:
+        if c == code:
+            return float(v)
+    return default
+
+
+def _s(tags, code, default=""):
+    for c, v in tags:
+        if c == code:
+            return v
+    return default
+
+
+def _all(tags, code):
+    return [float(v) for c, v in tags if c == code]
+
+
+def _pts(tags, cx=10, cy=20):
+    xs, ys = _all(tags, cx), _all(tags, cy)
+    return list(zip(xs, ys))
+
+
+def _bulge_arc(p0, p1, b):
+    """Tramo con bulge (tan de ¼ del ángulo, + = antihorario) → arco en línea exacto."""
+    theta = 4 * math.atan(b)
+    dx, dy = p1[0] - p0[0], p1[1] - p0[1]
+    c = math.hypot(dx, dy)
+    off = c * (1 - b * b) / (4 * b)                 # del punto medio al centro, hacia la izquierda de p0 → p1
+    cx = (p0[0] + p1[0]) / 2 - dy / c * off
+    cy = (p0[1] + p1[1]) / 2 + dx / c * off
+    return {"type": "arc", "c": [cx, cy], "r": math.hypot(p0[0] - cx, p0[1] - cy),
+            "a0": math.atan2(p0[1] - cy, p0[0] - cx), "sweep": theta}
+
+
+def _poly(verts, bulges, closed):
+    out = []
+    n = len(verts)
+    segs = n if closed else n - 1
+    for i in range(segs):
+        p0, p1 = verts[i], verts[(i + 1) % n]
+        if math.hypot(p1[0] - p0[0], p1[1] - p0[1]) <= 1e-12:
+            continue
+        b = bulges[i] if i < len(bulges) else 0.0
+        if abs(b) > 1e-12:
+            out.append(_bulge_arc(p0, p1, b))
+        else:
+            out.append({"type": "line", "a": list(p0), "b": list(p1)})
+    return out
+
+
+def _ocs_flip(e: dict) -> dict:
+    """Extrusión (0, 0, −1): el plano visto desde abajo → x cambia de signo y los arcos van al revés."""
+    return VB.transform(e, [-1.0, 0.0, 0.0, 1.0, 0.0, 0.0])
+
+
+def _entity(kind, tags, rep):
+    """Una entidad del DXF → lista de entidades en línea (en las unidades del archivo)."""
+    layer = _s(tags, 8, "0")
+    ez = _f(tags, 230, 1.0)
+    if kind in ("CIRCLE", "ARC", "LWPOLYLINE") and abs(abs(ez) - 1) > 1e-9:
+        rep["skipped"]["3D"] = rep["skipped"].get("3D", 0) + 1
+        return []
+    out = []
+    if kind == "LINE":
+        out = [{"type": "line", "a": [_f(tags, 10), _f(tags, 20)], "b": [_f(tags, 11), _f(tags, 21)]}]
+    elif kind == "CIRCLE":
+        out = [{"type": "circle", "c": [_f(tags, 10), _f(tags, 20)], "r": _f(tags, 40)}]
+    elif kind == "ARC":
+        a0, a1 = math.radians(_f(tags, 50)), math.radians(_f(tags, 51))
+        sweep = (a1 - a0) % tol.TAU
+        if sweep <= tol.ANGULAR:                                # mismo ángulo de inicio y fin = círculo entero
+            out = [{"type": "circle", "c": [_f(tags, 10), _f(tags, 20)], "r": _f(tags, 40)}]
+        else:
+            out = [{"type": "arc", "c": [_f(tags, 10), _f(tags, 20)], "r": _f(tags, 40), "a0": a0, "sweep": sweep}]
+    elif kind == "ELLIPSE":
+        # centro y eje mayor en coordenadas del mundo; con la normal hacia −z el parámetro va al revés
+        mx, my = _f(tags, 11), _f(tags, 21)
+        ratio = _f(tags, 40, 1.0)
+        t0, t1 = _f(tags, 41, 0.0), _f(tags, 42, tol.TAU)
+        while t1 <= t0:
+            t1 += tol.TAU
+        sg = -1.0 if ez < 0 else 1.0
+        out = [{"type": "ellipse", "c": [_f(tags, 10), _f(tags, 20)],
+                "A": [mx, my, -my * ratio * sg, mx * ratio * sg], "t0": t0, "t1": t1}]
+        ez = 1.0
+    elif kind == "SPLINE":
+        flags = int(_f(tags, 70, 0))
+        deg = int(_f(tags, 71, 3))
+        knots = _all(tags, 40)
+        poles = _pts(tags)
+        w = _all(tags, 41)
+        if not poles or len(knots) != len(poles) + deg + 1:
+            rep["skipped"]["SPLINE (solo puntos de paso)"] = rep["skipped"].get("SPLINE (solo puntos de paso)", 0) + 1
+            return []
+        rational = bool(flags & 4) and len(w) == len(poles) and any(abs(x - 1) > 1e-15 for x in w)
+        out = [{"type": "bspline", "degree": deg, "poles": [list(p) for p in poles], "knots": knots,
+                "weights": w if rational else None}]
+    elif kind == "LWPOLYLINE":
+        verts, bulges = [], []
+        cur_b = None
+        for c, v in tags:
+            if c == 10:
+                if cur_b is not None or verts:
+                    bulges.append(cur_b or 0.0)
+                verts.append([float(v), None])
+                cur_b = None
+            elif c == 20 and verts:
+                verts[-1][1] = float(v)
+            elif c == 42:
+                cur_b = float(v)
+        bulges.append(cur_b or 0.0)
+        out = _poly([tuple(v) for v in verts], bulges, bool(int(_f(tags, 70, 0)) & 1))
+    elif kind == "POINT":
+        out = [{"type": "point", "p": [_f(tags, 10), _f(tags, 20)]}]
+    else:
+        return None
+    if ez < 0 and kind in ("CIRCLE", "ARC", "LWPOLYLINE"):         # estas van en el plano de su normal (OCS)
+        out = [_ocs_flip(e) for e in out]
+    for e in out:
+        e["layer"] = layer
+    return out
+
+
+def _dimension(tags, scale) -> dict:
+    kind = int(_f(tags, 70, 0)) & 7
+    name = {0: "linear", 1: "aligned", 2: "angle", 3: "diameter", 4: "radius", 5: "angle", 6: "linear"}.get(kind,
+                                                                                                            "linear")
+    pts = [[_f(tags, cx) * scale, _f(tags, cx + 10) * scale] for cx in (13, 14, 15, 10) if any(c == cx for c, _ in tags)]
+    val = _f(tags, 42, float("nan"))
+    if name != "angle" and not math.isnan(val):
+        val *= scale
+    elif name == "angle" and not math.isnan(val):
+        pass                                                    # radianes en el DXF
+    d = {"type": name, "of": [], "driving": False, "pts": pts, "source": "dxf",
+         "at": [_f(tags, 11) * scale, _f(tags, 21) * scale], "value": None if math.isnan(val) else val}
+    txt = _s(tags, 1, "")
+    if txt:
+        d["text"] = txt
+    layer = _s(tags, 8, "")
+    if layer:
+        d["layer"] = layer
+    return d
+
+
+def read(path: str) -> tuple[dict, dict]:
+    with open(path, "rb") as f:
+        raw = f.read()
+    if raw.startswith(b"AutoCAD Binary DXF"):
+        raise DxfError("Es un DXF binario: guárdalo como DXF de texto (ASCII)")
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        text = raw.decode("cp1252", errors="replace")
+    return parse(text)
+
+
+def parse(text: str) -> tuple[dict, dict]:
+    rep = {"skipped": {}, "notes": [], "units": "mm", "blocks": 0, "inserts": 0, "dims": 0}
+    recs = list(_records(_pairs(text)))
+    section, i = None, 0
+    header_units = None
+    blocks: dict[str, dict] = {}
+    entities: list[tuple[str, list]] = []
+    cur_block = None
+    while i < len(recs):
+        kind, tags = recs[i]
+        if kind == "SECTION":
+            section = _s(tags, 2)
+        elif kind == "ENDSEC":
+            section = None
+        elif section == "HEADER":
+            pass
+        elif section == "BLOCKS":
+            if kind == "BLOCK":
+                cur_block = {"base": (_f(tags, 10), _f(tags, 20)), "ents": []}
+                blocks[_s(tags, 2)] = cur_block
+            elif kind == "ENDBLK":
+                cur_block = None
+            elif cur_block is not None:
+                if kind == "POLYLINE":
+                    j, verts = i + 1, []
+                    while j < len(recs) and recs[j][0] == "VERTEX":
+                        verts.append(recs[j][1])
+                        j += 1
+                    cur_block["ents"].append(("POLYLINE", tags, verts))
+                    i = j
+                    continue
+                cur_block["ents"].append((kind, tags, None))
+        elif section == "ENTITIES":
+            if kind == "POLYLINE":
+                j, verts = i + 1, []
+                while j < len(recs) and recs[j][0] == "VERTEX":
+                    verts.append(recs[j][1])
+                    j += 1
+                entities.append(("POLYLINE", tags, verts))
+                i = j
+                continue
+            if kind not in ("SEQEND",):
+                entities.append((kind, tags, None))
+        i += 1
+    # $INSUNITS: el HEADER usa «9» para el nombre de cada variable (no es un «0»): se busca en el texto
+    last_var = None
+    for code, val in _pairs(text):
+        if code == 9:
+            last_var = val
+        elif last_var == "$INSUNITS" and code == 70:
+            header_units = int(val)
+            last_var = None
+        if code == 0 and val == "ENDSEC" and header_units is not None:
+            break
+    units = INSUNITS.get(header_units)
+    if units is None:
+        units = "mm"
+        rep["notes"].append("El DXF no dice sus unidades: se toman como milímetros"
+                            if not header_units else f"Unidades del DXF desconocidas ({header_units}): se toman mm")
+    rep["units"] = units
+    scale = tol.UNITS[units]
+
+    sk = M.new_sketch("mm")
+    S = [scale, 0.0, 0.0, scale, 0.0, 0.0]
+
+    def emit(kind, tags, verts, Mx, depth):
+        if kind == "POLYLINE":
+            flags = int(_f(tags, 70, 0))
+            if flags & (16 | 64):
+                rep["skipped"]["POLYLINE 3D o malla"] = rep["skipped"].get("POLYLINE 3D o malla", 0) + 1
+                return
+            vs = [(_f(v, 10), _f(v, 20)) for v in verts]
+            bs = [_f(v, 42) for v in verts]
+            ents = _poly(vs, bs, bool(flags & 1))
+            if _f(tags, 230, 1.0) < 0:
+                ents = [_ocs_flip(e) for e in ents]
+            for e in ents:
+                e["layer"] = _s(tags, 8, "0")
+        elif kind == "INSERT":
+            name = _s(tags, 2)
+            blk = blocks.get(name)
+            if blk is None or depth > 16:
+                rep["skipped"]["INSERT sin bloque"] = rep["skipped"].get("INSERT sin bloque", 0) + 1
+                return
+            rep["inserts"] += 1
+            sx, sy = _f(tags, 41, 1.0), _f(tags, 42, 1.0)
+            ang = math.radians(_f(tags, 50, 0.0))
+            c, s = math.cos(ang), math.sin(ang)
+            bx, by = blk["base"]
+            T = [c * sx, s * sx, -s * sy, c * sy, _f(tags, 10), _f(tags, 20)]
+            T = VB.mul(T, [1.0, 0.0, 0.0, 1.0, -bx, -by])
+            if _f(tags, 230, 1.0) < 0:
+                T = VB.mul([-1.0, 0.0, 0.0, 1.0, 0.0, 0.0], T)
+            for k2, t2, v2 in blk["ents"]:
+                emit(k2, t2, v2, VB.mul(Mx, T), depth + 1)
+            return
+        elif kind == "DIMENSION":
+            sk["dims"].append(dict(_dimension(tags, scale), id=M.new_id(sk, "d")))
+            rep["dims"] += 1
+            return
+        else:
+            ents = _entity(kind, tags, rep)
+            if ents is None:
+                if kind not in ("ATTDEF", "ATTRIB", "VIEWPORT"):
+                    rep["skipped"][kind] = rep["skipped"].get(kind, 0) + 1
+                return
+        for e in ents:
+            try:
+                VB.add_inline(sk, VB.transform(e, Mx), keep_id=False)
+            except ValueError as ex:
+                rep["skipped"][f"{kind} ({ex})"] = rep["skipped"].get(f"{kind} ({ex})", 0) + 1
+
+    rep["blocks"] = len(blocks)
+    for kind, tags, verts in entities:
+        emit(kind, tags, verts, S, 0)
+    return M.clean(sk), rep
+
+
+# ------------------------------------------------------------------ escribir
+
+def _num(x: float) -> str:
+    r = repr(float(x))
+    return "0.0" if r == "-0.0" else r
+
+
+def _polyline(cv: GE.Curve, chord: float) -> list[tuple[float, float]]:
+    """Puntos de la curva con la cuerda a menos de `chord` de ella (subdivisión adaptativa)."""
+    out = [cv.point(cv.t0)]
+
+    def rec(a, b, pa, pb, depth):
+        m = (a + b) / 2
+        pm = cv.point(m)
+        # distancia del punto medio de la curva a la cuerda, y la de dos cuartos (curvas en S)
+        worst = 0.0
+        for q in (pm, cv.point((a + m) / 2), cv.point((m + b) / 2)):
+            dx, dy = pb[0] - pa[0], pb[1] - pa[1]
+            L = math.hypot(dx, dy)
+            d = abs((q[0] - pa[0]) * dy - (q[1] - pa[1]) * dx) / L if L > 0 else math.hypot(q[0] - pa[0],
+                                                                                           q[1] - pa[1])
+            worst = max(worst, d)
+        if worst > chord and depth < 30:
+            rec(a, m, pa, pm, depth + 1)
+            rec(m, b, pm, pb, depth + 1)
+        else:
+            out.append(pb)
+    ks = [cv.t0] + cv.breaks() + [cv.t1]
+    pieces = []
+    for a, b in zip(ks, ks[1:]):
+        n = 4
+        pieces += [a + (b - a) * j / n for j in range(n)]
+    pieces.append(cv.t1)
+    for a, b in zip(pieces, pieces[1:]):
+        rec(a, b, cv.point(a), cv.point(b), 0)
+    return out
+
+
+def _layer_name(name: str) -> str:
+    bad = '<>/\\":;?*|=\''
+    s = "".join("_" if ch in bad else ch for ch in (name or "0"))
+    return s[:255] or "0"
+
+
+def write(sk: dict, path: str, chord_mm: float = 0.01, include_construction: bool = False) -> dict:
+    """Escribe el croquis en DXF R12 (mm). Devuelve el informe: lo exacto, lo aproximado y la tolerancia."""
+    unit = tol.UNITS[sk.get("units", "mm")]
+    rep = {"exact": 0, "approx": 0, "points": 0, "tolerance_mm": chord_mm, "dims_skipped": len(sk.get("dims", [])),
+           "notes": []}
+    body: list[str] = []
+    layers: dict[str, int] = {"0": 7}
+    for e in sk["entities"]:
+        if e.get("construction") and not include_construction:
+            continue
+        if e["type"] == "point" and M.users(sk, e["id"]):
+            continue
+        layer = CONSTRUCTION_LAYER if e.get("construction") else _layer_name(e.get("layer") or "0")
+        layers.setdefault(layer, 8 if e.get("construction") else 7)
+        head = ["8", layer]
+        t = e["type"]
+        if t == "point":
+            x, y = e["p"]
+            body += ["0", "POINT", *head, "10", _num(x * unit), "20", _num(y * unit), "30", "0.0"]
+            rep["points"] += 1
+            continue
+        cv = GE.curve(sk, e)
+        if t == "line":
+            (x0, y0), (x1, y1) = cv.ends()
+            body += ["0", "LINE", *head, "10", _num(x0 * unit), "20", _num(y0 * unit), "30", "0.0",
+                     "11", _num(x1 * unit), "21", _num(y1 * unit), "31", "0.0"]
+            rep["exact"] += 1
+        elif t == "circle":
+            body += ["0", "CIRCLE", *head, "10", _num(cv.c[0] * unit), "20", _num(cv.c[1] * unit), "30", "0.0",
+                     "40", _num(cv.r * unit)]
+            rep["exact"] += 1
+        elif t == "arc":
+            a0, a1 = cv.a0, cv.a0 + cv.sweep
+            if cv.sweep < 0:
+                a0, a1 = a1, a0                                  # el DXF siempre va antihorario
+            body += ["0", "ARC", *head, "10", _num(cv.c[0] * unit), "20", _num(cv.c[1] * unit), "30", "0.0",
+                     "40", _num(cv.r * unit), "50", _num(math.degrees(a0) % 360.0),
+                     "51", _num(math.degrees(a1) % 360.0)]
+            rep["exact"] += 1
+        else:
+            pts = _polyline(cv, chord_mm / unit)
+            closed = cv.closed
+            if closed:
+                pts = pts[:-1]
+            body += ["0", "POLYLINE", *head, "66", "1", "70", "1" if closed else "0", "10", "0.0", "20", "0.0",
+                     "30", "0.0"]
+            for x, y in pts:
+                body += ["0", "VERTEX", *head, "10", _num(x * unit), "20", _num(y * unit), "30", "0.0"]
+            body += ["0", "SEQEND", *head]
+            rep["approx"] += 1
+    if rep["approx"]:
+        rep["notes"].append(f"{rep['approx']} elipses o curvas van como polilínea a menos de {chord_mm} mm "
+                            "(DXF R12 no tiene elipses ni splines)")
+    if rep["dims_skipped"]:
+        rep["notes"].append(f"{rep['dims_skipped']} cotas no se escriben (DXF R12)")
+    box = GE.bbox(sk, include_construction) or (0.0, 0.0, 0.0, 0.0)
+    head = ["0", "SECTION", "2", "HEADER", "9", "$ACADVER", "1", "AC1009", "9", "$INSUNITS", "70", "4",
+            "9", "$MEASUREMENT", "70", "1",
+            "9", "$EXTMIN", "10", _num(box[0] * unit), "20", _num(box[1] * unit), "30", "0.0",
+            "9", "$EXTMAX", "10", _num(box[2] * unit), "20", _num(box[3] * unit), "30", "0.0", "0", "ENDSEC",
+            "0", "SECTION", "2", "TABLES", "0", "TABLE", "2", "LAYER", "70", str(len(layers))]
+    for name, color in layers.items():
+        head += ["0", "LAYER", "2", name, "70", "0", "62", str(color), "6", "CONTINUOUS"]
+    head += ["0", "ENDTAB", "0", "ENDSEC", "0", "SECTION", "2", "ENTITIES"]
+    text = "\n".join(head + body + ["0", "ENDSEC", "0", "EOF"]) + "\n"
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    tmp = path + ".part"
+    with open(tmp, "wb") as f:
+        f.write(text.encode("cp1252", errors="replace"))
+    os.replace(tmp, path)
+    return rep
