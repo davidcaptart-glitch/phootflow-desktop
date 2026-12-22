@@ -10,9 +10,11 @@ from PySide6.QtWidgets import QCheckBox, QComboBox
 
 import graphics_engine as G
 import graphics_richtext_ui as GRT
+import settings_link as SL
 from studio import SliderRow
 
-ALIGN = {"left": "Alinear a la izquierda", "center": "Centrado", "right": "Alinear a la derecha"}
+ALIGN = {"left": SL.tr("Alinear a la izquierda"), "center": SL.tr("Centrado"),
+         "right": SL.tr("Alinear a la derecha")}
 
 
 def _el(lay: dict) -> dict:
@@ -32,17 +34,27 @@ def build(view, box) -> None:
         view.txt_align.addItem(label, k)
     view.txt_align.currentIndexChanged.connect(
         lambda i: view._set_prop("align", view.txt_align.itemData(i), True))
-    view.txt_bend = SliderRow("bend", "Curvar", -100, 100, 1, 0)
+    view.txt_bend = SliderRow("bend", SL.tr("Curvar"), -100, 100, 1, 0)
     view.txt_bend.setToolTip("El texto sigue un arco: a la derecha, hacia arriba; a la izquierda, hacia abajo; "
                              "en los extremos, un círculo entero")
     view.txt_bend.changed.connect(lambda k, val, f: _set_path(view, "bend", float(val), f))
-    view.txt_flip = QCheckBox("Por dentro del arco")
+    view.txt_flip = QCheckBox(SL.tr("Por dentro del arco"))
     view.txt_flip.toggled.connect(lambda on: _set_path(view, "flip", bool(on), True))
     i = box.indexOf(view.txt)
     box.insertWidget(i + 1, view.txt_rich)
     box.insertLayout(i + 2, view.txt_bar)
-    for k, w in enumerate((view.txt_align, view.txt_bend, view.txt_flip)):
-        box.insertWidget(i + 3 + k, w)
+    for w in (view.txt_align, view.txt_bend, view.txt_flip):   # tras fuente, tamaño, color y posición
+        box.addWidget(w)
+    _style(view.txt_rich, "#ffffff")
+
+
+def _style(box, color: str) -> None:
+    """Fondo del cuadro con los tonos del estilo común: oscuro con texto claro, claro con texto oscuro."""
+    import theme as T
+    col = G.qcolor(color)
+    bg = T.SURFACE_2 if col.lightness() >= 140 else T.TEXT_STRONG
+    box.setStyleSheet(f"QTextEdit {{ background: {bg}; color: {col.name()}; border: 1px solid {T.EDGE}; "
+                      "border-radius: 6px; padding: 2px; }")
 
 
 def _edited(view) -> None:
@@ -74,6 +86,7 @@ def show(view, lay: dict) -> None:
             box.el.get("font") != lay.get("font"):
         box.el = _el(lay)
         box.load()
+    _style(box, lay.get("color", "#ffffff"))
     view.txt_align.blockSignals(True)
     view.txt_align.setCurrentIndex(max(0, list(ALIGN).index(lay.get("align", "left"))
                                        if lay.get("align", "left") in ALIGN else 0))

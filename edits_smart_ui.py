@@ -11,11 +11,12 @@ from PySide6.QtWidgets import QFileDialog, QInputDialog, QMessageBox
 
 import edits_engine as EE
 import edits_smart as ES
+import settings_link as SL
 from studio import ROLE, _btn
 
 STATE_TEXT = {"ok": "Objeto inteligente: enlazado al original, al día.",
-              "modified": "⚠ El original ha cambiado: «Actualizar desde el original» trae la versión nueva.",
-              "missing": "⚠ No se encuentra el original (movido o borrado): «Volver a enlazar…»."}
+              "modified": SL.tr("⚠ El original ha cambiado: «Actualizar desde el original» trae la versión nueva."),
+              "missing": SL.tr("⚠ No se encuentra el original (movido o borrado): «Volver a enlazar…».")}
 
 
 def _ask_text(view, title, label, text=""):
@@ -50,14 +51,14 @@ def link(view, lay: dict, src: str) -> None:
 def build_page(view, box) -> None:
     """Estado del enlace y sus botones en la página de propiedades de la imagen."""
     view.smart_info = view._label("")
-    view.smart_update = _btn("Actualizar desde el original", "primary", "Trae la versión nueva del archivo "
+    view.smart_update = _btn(SL.tr("Actualizar desde el original"), "primary", "Trae la versión nueva del archivo "
                              "original; la capa conserva su sitio, tamaño, giro, máscara y efectos")
     view.smart_update.clicked.connect(lambda: update_layer(view))
-    view.smart_relink = _btn("Volver a enlazar…", "ghost", "Elige dónde está ahora el original")
+    view.smart_relink = _btn(SL.tr("Volver a enlazar…"), "ghost", "Elige dónde está ahora el original")
     view.smart_relink.clicked.connect(lambda: relink_layer(view))
-    view.smart_unlink = _btn("Quitar el enlace", "ghost", "Deja de vigilar el original: queda como imagen normal")
+    view.smart_unlink = _btn(SL.tr("Quitar el enlace"), "ghost", "Deja de vigilar el original: queda como imagen normal")
     view.smart_unlink.clicked.connect(lambda: unlink_layer(view))
-    view.smart_vector = _btn("Editar en VECTOR", "ghost", "Abre el dibujo en VECTOR; al volver, «Actualizar desde "
+    view.smart_vector = _btn(SL.tr("Editar en VECTOR"), "ghost", "Abre el dibujo en VECTOR; al volver, «Actualizar desde "
                              "el original» trae los cambios")
     view.smart_vector.clicked.connect(lambda: edit_in_vector(view))
     for w in (view.smart_info, view.smart_update, view.smart_vector, view.smart_relink, view.smart_unlink):
@@ -83,7 +84,7 @@ def edit_in_vector(view) -> bool:
     lay = view._layer()
     ok = bool(lay) and EV.edit_in_vector(_shell(view), lay)
     if not ok:
-        view.status.setText("No se puede abrir en VECTOR (fuera de PhootFlow o el dibujo ya no está).")
+        view.status.setText(SL.tr("No se puede abrir en VECTOR (fuera de PhootFlow o el dibujo ya no está)."))
     return ok
 
 
@@ -201,7 +202,7 @@ def save_layers(view) -> dict | None:
 def _pick_preset(view, title):
     ps = ES.presets(view.cfg_dir)
     if not ps:
-        _info(view, "Aún no hay ajustes guardados: elige capas y «Capa › Guardar ajustes de capa…».")
+        _info(view, SL.tr("Aún no hay ajustes guardados: elige capas y «Capa › Guardar ajustes de capa…»."))
         return None
     i = _ask_choice(view, title, "Ajustes:", [f"{p['name']} ({len(p['layers'])} capas)" for p in ps])
     return ps[i] if i is not None else None
@@ -223,7 +224,7 @@ def apply_saved(view, others: bool = False) -> int:
     paths = [view.items[view.film.item(r).data(ROLE)].path for r in rows]
     paths = [q for q in paths if not view.cur or q != view.cur.path]
     if not paths:
-        view.status.setText("Elige en la tira las fotos a las que aplicarlo (Ctrl+clic).")
+        view.status.setText(SL.tr("Elige en la tira las fotos a las que aplicarlo (Ctrl+clic)."))
         return 0
     n = ES.apply_to_photos(view.folder, paths, p, lambda q: EE.base_settings(view.folder, q, None))
     view.status.setText(f"«{p['name']}» aplicado a {n} foto(s).")

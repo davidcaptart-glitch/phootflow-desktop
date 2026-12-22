@@ -33,6 +33,7 @@ import fx_engine as FX
 import fx_ui as FXU
 import engine as E
 import studio_engine as SE
+import settings_link as SL
 import theme as T
 from studio import ROLE, FilmDelegate, Item, SliderRow, _btn, _pixmap, quick_thumb
 
@@ -307,7 +308,7 @@ class EditCanvas(QWidget):
         self.setFocusPolicy(Qt.StrongFocus)
         self.pm = self.before = None
         self.cmp = CMP.CompareState()
-        self.msg = "Abre una carpeta y elige una foto"
+        self.msg = SL.tr("Abre una carpeta con «Abrir carpeta» (arriba) y elige una foto en la tira de abajo")
         self.zoom = Z.Zoom(self)      # zoom común a todos los visores (zoomview)
         self.img_rect = QRectF()
         self.brush_px = 0.0           # radio del pincel en píxeles de la vista (0 = sin pincel)
@@ -1194,7 +1195,7 @@ class EditsView(QWidget):
         v.setContentsMargins(10, 4, 10, 4)
         v.setSpacing(2)
         top = QHBoxLayout()
-        self.lib_info = QLabel("Sin carpeta")
+        self.lib_info = QLabel(SL.tr("Sin carpeta: ábrela con «Abrir carpeta», arriba"))
         self.lib_info.setObjectName("meta")
         top.addWidget(self.lib_info, 1)
         v.addLayout(top)
@@ -1469,6 +1470,7 @@ class EditsView(QWidget):
                                   "(la primera vez se descargan 208 MB)."))
         self.retouch_info = self._label("")
         lay.addWidget(self.retouch_info)
+        lay.addWidget(SL.link(SL.tr("Modelos de IA: cambiar en Ajustes ›"), "ai", "models"))
         b = _btn("Quitar el último trazo", "ghost")
         b.clicked.connect(lambda: self._pop_last("ops", "Quitar trazo"))
         lay.addWidget(b)
@@ -1634,9 +1636,9 @@ class EditsView(QWidget):
         self.txt_pos = self._pos_combo()
         for x in (self.txt, self.txt_font, self.txt_size):
             lay.addWidget(x)
-        __import__("edits_text_ui").build(self, lay)   # texto con formato (de Graphics) y curvado (de VECTOR)
         lay.addLayout(crow)
         lay.addWidget(self.txt_pos)
+        __import__("edits_text_ui").build(self, lay)   # texto con formato (de Graphics) y curvado (de VECTOR)
         lay.addWidget(self._label("Con Mover (V) arrastras el texto. El tamaño es % del alto de la foto."))
 
         lay = page("logo")
@@ -1714,6 +1716,7 @@ class EditsView(QWidget):
         sr = SliderRow("amount", "Intensidad", 0, 100, 1, 60)
         sr.changed.connect(lambda k, val, f: self._set_prop(k, float(val), f, delay=not f))
         lay.addWidget(sr)
+        lay.addWidget(SL.link(SL.tr("Modelos de IA: cambiar en Ajustes ›"), "ai", "models"))
         self.enh_amt = sr
         lay.addWidget(self._label("Para fotos algo blandas, con ruido o caras poco nítidas. La IA reconstruye el "
                                   "detalle que falta (pestañas, iris, texturas): compara con el ojo de la capa. "
@@ -3622,7 +3625,7 @@ class EditsView(QWidget):
         self.film.blockSignals(False)
         self.lib_info.setText(f"{os.path.basename(self.folder)} · {len(self.items)} fotos")
         self.cur = self.doc = self.base = None
-        self.canvas.clear("Elige una foto")
+        self.canvas.clear(SL.tr("Elige una foto en la tira de abajo para retocarla"))
         threading.Thread(target=self._thumb_loop, args=(list(self.items),), daemon=True).start()
         if self.items:
             self.film.setCurrentRow(0)
