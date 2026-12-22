@@ -600,9 +600,10 @@ class Ui(QObject):
             s.addWidget(b)
             self.style_btn[k] = b
         h.addWidget(seg)
-        h.addStretch(1)
+        h.addSpacing(10)
         self.count = label("", "fmHint", False)
         h.addWidget(self.count)
+        h.addStretch(1)                       # abajo a la derecha va la mascota
         put(self.style_btn["matte"], True)
         return f
 

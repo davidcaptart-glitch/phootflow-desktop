@@ -90,7 +90,9 @@ class TestVentana(Base):
         for v in (14.0, 16.0, 18.0):
             w.ui.amount["thickness"].num.setValue(v)
             APP.processEvents()
-        self.wait(700)
+        end = time.time() + 20                               # con el equipo cargado tarda más en asentarse
+        while w._before is not None and time.time() < end:
+            self.wait(50)
         self.assertEqual(self.names(), ["Grosor"])
         self.assertAlmostEqual(w.model.thickness(pid), 18)
         w.undo()

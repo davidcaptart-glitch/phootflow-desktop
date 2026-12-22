@@ -106,6 +106,42 @@ class EnElShell(unittest.TestCase):
         SO.go_back(self.sh, False)
         self.assertEqual(self.sh.env, "sculpt")
 
+    def test_teclas(self):
+        """Los atajos, con el teclado: si el menú del Shell tuviera la misma tecla, no llegaría ninguna."""
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+        self.sh.show()
+        self.addCleanup(self.sh.hide)
+        self.sh.activateWindow()
+        self.sh.open_in("sculpt", self.drawing, "vector")
+        self.idle()
+        v = self.v
+        v.set_step(False)
+        v.select(v.model.doc["parts"][0]["id"])
+        v.viewer.setFocus()
+        QTest.keyClick(self.sh, Qt.Key_G)
+        QTest.keyClick(self.sh, Qt.Key_G)                       # otra vez no lo suelta
+        self.assertEqual(v.kind, "grab")
+        px = v.viewer.px
+        QTest.keyClick(self.sh, Qt.Key_BracketRight)
+        self.assertGreater(v.viewer.px, px)
+        v.flip(v.sel, "visible")
+        self.idle()
+        n = len(v.history.done)
+        self.assertGreater(n, 0)
+        QTest.keyClick(self.sh, Qt.Key_Z, Qt.ControlModifier)
+        self.idle()
+        self.assertEqual(len(v.history.done), n - 1)
+        QTest.keyClick(self.sh, Qt.Key_Y, Qt.ControlModifier)
+        self.idle()
+        self.assertEqual(len(v.history.done), n)
+        QTest.keyClick(self.sh, Qt.Key_S, Qt.ControlModifier)
+        end = time.time() + 20
+        while not v.versions() and time.time() < end:
+            app.processEvents()
+            time.sleep(.01)
+        self.assertEqual(len(v.versions()), 1)
+
     def test_library(self):
         from library import catalog as C
         from library import link as LK

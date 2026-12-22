@@ -1,6 +1,6 @@
-# SCULPT v1: el motor
+# SCULPT v1: el motor y su ventana
 
-Prueba de concepto, sin ventana y fuera del carril (22/12/2026). Alcance decidido por David: D-190 (volumen por capas y
+Motor (§1–5) y ventana, ya en el carril como décimo módulo (§6). 22/12/2026. Alcance decidido por David: D-190 (volumen por capas y
 cuatro pinceles; esqueleto y animación, después), D-239 (la IA, segundo paso) y D-193 (gratis y completo). Todo en el
 equipo. Diseño general en `PHOOTFLOW_3D_FORMS_SCULPT_RENDER.md` §4.2, §6.9, §7 y §9.2.
 
@@ -116,9 +116,40 @@ Lo que se ve en ellas:
 - **Anillos muy tenues** en lo redondo: son de las sombras de `render3d`, no de la malla. Salen igual en una esfera exacta y desaparecen al
   quitar las sombras. Sin tocar.
 
-**Hecho:** volumen, pinceles, deshacer, guardar, abrir, exportar. **Sin hacer:** la ventana (espera a David), registrar el módulo, paquete para otro PC.
+**Hecho:** volumen, pinceles, deshacer, guardar, abrir, exportar y la ventana (§6). **Sin hacer:** paquete para otro PC.
 
-**Sin probar:** abrir lo exportado en Blender, en un laminador o en RENDER con su ventana; una tableta con presión; un dibujo real de David; pintar
-mientras se esculpe (mandar a la tarjeta solo lo cambiado); figuras de varios cientos de miles de triángulos de principio a fin.
+**Sin probar:** abrir lo exportado en Blender o en un laminador; una tableta de verdad con presión; un dibujo real de David.
 
 **Por decidir:** `manifold3d` para una sola piel (lo pide la impresión 3D); cuánto detalle se deja subir por parte, porque hacer una de 500.000 triángulos tarda 27 s.
+
+## 6. La ventana
+
+«Estudio de escultura» (maqueta `Sculpt3DA`): `sculpt_view.py` (qué hace), `sculpt_panels.py` (lo que se ve), `sculpt_canvas.py` (visor y pinceles),
+`sculpt/live.py` (qué trozos van a la tarjeta), `sculpt/propose.py` (la profundidad propuesta), `sculpt_actions.py` y `actions/sculpt.py` (41 acciones).
+Pruebas: `tests/test_sculpt_view.py`, `test_sculpt_window.py`, `test_sculpt_propose.py` y `test_sculpt_shell.py`.
+
+- **Primero, la profundidad.** Al traer un dibujo se enseña la figura ya con volumen y un panel que recorre las partes: grosor, relieve, adelanto y por detrás.
+  Los valores salen del tamaño y el sitio de cada capa, y cada parte dice por qué («Es alargada y va encima de otra: la dejo como un cordón»). Es una
+  **propuesta**: con Brote sale bien, pero las reglas se afinaron mirándolo a él. Falta verlas con otros dibujos.
+- **Pinceles**: suavizar, estirar, inflar y pellizcar, más la máscara; ratón o lápiz, tamaño a la vista ([ ], Alt + rueda), simetría, Mayús suaviza y Ctrl
+  hace lo contrario. A la tarjeta solo van los trozos que cambian.
+- **Guardar**: solo, 3 s después de parar (20 s si la figura es grande) y como mucho al minuto si no se para, en un hilo y sobre una copia. Ctrl+S = versión.
+- **Historial por acciones**: apunta cada guardado con lo que se hizo («Inflar ×2»), no cada trazo: una malla no cabe en un paso de texto. Trazo a trazo, Ctrl+Z;
+  tras reabrir, Ctrl+Z sigue por los guardados. Las mallas que ya no usa la figura se quedan 7 días: más atrás, el historial puede no poder volver a lo esculpido
+  y lo dice.
+- **Enviar a RENDER**: escribe un GLB en la carpeta de la figura y lo abre allí, con vuelta. En RENDER queda enlazado y no se actualiza solo.
+- **«Próximamente»**, desactivados: arcilla, dibujar, aplanar, recortar plano, remallar, subdividir, reducir, tornear, extruir y Pose.
+
+**Del gesto a la imagen** (`python tools/medir_sculpt_ventana.py`, con la tarjeta de este PC; mediana y, entre paréntesis, el 95 %):
+
+| | 97.000 triángulos | 458.000 triángulos |
+|---|---|---|
+| Un toque, pincel de 48 px | 13–28 ms (17–61), con todos los tamaños | 25–36 ms (28–51) |
+| Un toque, pincel de 160 px | | 42–63 ms (51–98) |
+| Lo que sube a la tarjeta | 0,2–1,1 MB | 0,5–4,5 MB |
+| Deshacer | 18–58 ms | 35–146 ms |
+| Hacer la malla, en un hilo y con Cancelar | 2,6 s | 11,1 s |
+
+Con 97.000 va fluido. Con 458.000 y pincel grande se nota a tirones (16–24 imágenes por segundo). La figura normal, como Brote, tiene unos 39.000.
+
+**Por dónde sigue** (nada de esto está empezado): `manifold3d` para una sola piel (se pregunta), remallar y subdividir, pintar color, IA y esqueleto.

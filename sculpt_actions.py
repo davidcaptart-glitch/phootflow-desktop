@@ -28,7 +28,7 @@ def handlers(v) -> dict:
         "view.isolate": lambda: v.sel and v.alone(v.sel),
     }
     for kind, (aid, *_rest) in AS.BRUSHES.items():
-        h[aid] = lambda k=kind: v.press(k)
+        h[aid] = lambda k=kind: v.kind == k or v.press(k)        # la tecla elige; no suelta el que ya está
     for k, _n in AS.STYLES:
         h["view.style_" + k] = lambda k=k: ui.set_style(k)
     h = {"sculpt." + k: f for k, f in h.items()}

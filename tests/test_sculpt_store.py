@@ -12,7 +12,7 @@ import numpy as np
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from PySide6.QtGui import QGuiApplication  # noqa: E402
+from PySide6.QtWidgets import QApplication  # noqa: E402  (nunca QGuiApplication: tumba a las pruebas con ventanas que vayan detrás)
 
 from sculpt import brush as B  # noqa: E402
 from sculpt import doc as D  # noqa: E402
@@ -23,7 +23,7 @@ from sculpt.scene import scene  # noqa: E402
 from tests import sculpt_drawing as SD  # noqa: E402
 from tests.sculpt_drawing import circle  # noqa: E402
 
-app = QGuiApplication.instance() or QGuiApplication([])
+app = QApplication.instance() or QApplication([])
 
 
 def face(name="Cara"):
