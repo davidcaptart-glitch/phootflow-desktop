@@ -19,6 +19,8 @@ APP = QApplication.instance() or QApplication([])     # el texto en arco usa las
 import edits_ai_core as C  # noqa: E402
 import edits_engine as EE  # noqa: E402
 import engine as E  # noqa: E402
+import masks as M  # noqa: E402
+import tests.edits_scenes as X  # noqa: E402
 import tests.studio_scenes as S  # noqa: E402
 
 
@@ -86,7 +88,6 @@ class ReadTest(Base):
         """Sin el modelo de personas no se pinta lo que lo pediría (lo descargaría) y se dice."""
         EE.add_layer(self.doc, "background", mode="bw")
         EE.add_layer(self.doc, "skin")
-        import masks as M
         with mock.patch.object(C, "person_ready", return_value=False), \
                 mock.patch.object(M, "ensure_model", side_effect=AssertionError("no se descarga")):
             m = C.measure(self.doc, self.ctx)
@@ -225,6 +226,106 @@ class LayersTest(Base):
         lay = EE.add_layer(self.h.doc, "liquify", strokes=[{"mode": "push", "r": .05, "pts": [[.5, .5], [.55, .5]], "s": .5}])
         self.assertIn("persona", self.bad("layer.set", id=lay["id"], opacity=20))
         self.assertFalse([t for t in C.CHANGE if "liqu" in t or "delete" in t or "export" in t])
+
+
+class RetouchTest(unittest.TestCase):
+    """Con la cara dibujada y sustitutos de los modelos (tests/edits_scenes.py)."""
+    @classmethod
+    def setUpClass(cls):
+        cls.img, cls.who, cls.marks = X.portrait()
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.dir, True)
+        seg, faces = X.models(self.who)
+        for p in (mock.patch.object(M, "segment", side_effect=seg), mock.patch.object(M, "faces_scaled", side_effect=faces),
+                  mock.patch.object(C, "person_ready", return_value=True), mock.patch.object(C, "mesh_ready", return_value=True),
+                  mock.patch.object(M, "ensure_model", side_effect=AssertionError("no se descarga"))):
+            p.start()
+            self.addCleanup(p.stop)
+        self.h = C.Host(X.save(os.path.join(self.dir, "retrato.jpg"), self.img))
+
+    call, bad, img_ = LayersTest.call, LayersTest.bad, LayersTest.img
+
+    def test_levels_keep_the_texture(self):
+        for lv in (*C.LEVELS, "natural"):
+            r = self.call("retouch.portrait", level=lv)
+            self.assertGreaterEqual(r["skin_texture"], C.TEXTURE_KEEP, lv)
+            self.assertEqual({l.get(C.MARK) for l in self.h.doc["layers"]}, {lv})
+        self.assertEqual(r["blemishes"], 0)                       # Natural no quita granos
+        self.assertEqual(self.call("retouch.portrait", level="off")["removed"], 2)
+        self.assertEqual(self.h.doc["layers"], [])
+        self.bad("retouch.portrait", level="plástico")
+
+    def test_nothing_takes_the_skin_under_the_limit(self):
+        r = self.call("retouch.skin", amount=60, texture=40)
+        self.assertGreaterEqual(r["skin_texture"], C.TEXTURE_KEEP)
+        lay = self.h.doc["layers"][0]
+        lay.update(amount=100, texture=0, opacity=5)              # una capa a mano, casi apagada
+        self.assertIn("textura", self.bad("layer.set", id=lay["id"], opacity=100))
+        lay = self.h.doc["layers"][0]
+        lay["opacity"] = 100
+        self.assertIn("plastic_skin", [i["rule"] for i in C.check(self.h.doc, self.h.ctx)["issues"]])
+        self.assertTrue(self.call("layer.set", id=lay["id"], opacity=60)["changed"])     # mejorarla, siempre
+        self.bad("retouch.skin", amount=90)
+        self.bad("retouch.skin", texture=10)
+
+    def test_blemishes(self):
+        r = self.call("retouch.blemishes")
+        self.assertGreaterEqual(r["found"], 5)
+        px = self.h.ctx.look(self.h.doc)
+        k = px.shape[1] / X.W
+        red = [px[int(y * k), int(x * k), 0] - px[int(y * k), int(x * k), 1] for x, y, _r in self.marks]
+        self.assertGreaterEqual(sum(v < 0.28 for v in red), 4, red)       # los que encuentra el corrector de siempre
+        self.assertFalse(self.call("retouch.blemishes")["changed"])
+
+    def test_face_only_light_and_colour(self):
+        r = self.call("retouch.face", teeth=50, undereye=40)
+        self.assertEqual(r["layer"]["values"]["teeth"], 50)
+        self.assertEqual(self.h.doc["layers"][0]["iris_color"], "")
+        px, was = self.h.ctx.look(self.h.doc), self.h.ctx.small
+        k = px.shape[1] / X.W
+        y, x = int(818 * k), int(600 * k)
+        self.assertGreater(px[y, x, 2] - px[y, x, 0], was[y, x, 2] - was[y, x, 0] + 0.05)     # menos amarillos
+        self.assertLess(float(np.abs(px[:200] - was[:200]).max()), 0.004)
+        for kw in ({}, dict(teeth=90), dict(iris=10)):
+            self.bad("retouch.face", **kw)
+
+    def test_no_part_of_a_person_is_removed(self):
+        with mock.patch.object(EE, "lama_ready", return_value=True), \
+                mock.patch.object(EE, "lama_inpaint", side_effect=lambda c, h: c):
+            for box in ("0.45,0.42,0.55,0.52", "0.3,0.2,0.7,0.65", "0.1,0.85,0.4,1"):         # nariz, cabeza, hombro
+                self.assertIn("parte de una persona", self.bad("retouch.remove", box=box))
+            self.assertTrue(self.call("retouch.remove", box="0.02,0.25,0.09,0.3")["changed"])
+            self.bad("retouch.remove")
+            self.bad("retouch.remove", box="0,0,1,1")
+            self.bad("retouch.remove", x=0.5, box="0,0,.1,.1")
+        with mock.patch.object(EE, "lama_ready", return_value=False):
+            self.assertIn("no se descarga", self.bad("retouch.remove", x=0.05, y=0.3))
+
+    def test_background_and_light(self):
+        r = self.call("retouch.background", mode="studio", backdrop="blanco")
+        self.assertAlmostEqual(r["subject"], (self.who > .5).mean() * 100, delta=4)
+        px = self.img_()
+        self.assertLess(float(px[60:200, 20:200].std()), 0.05)                    # sin estantes
+        self.call("retouch.background", mode="blur", amount=60)
+        self.assertEqual(len(self.h.doc["layers"]), 1)
+        r = self.call("retouch.light", amount=50)
+        self.assertEqual(r["nature"], "Ajuste fotográfico")
+        self.assertEqual(self.call("retouch.light", kind="rim", amount=20)["nature"], "Simulación")
+        for kw in (dict(kind="flash"), dict(amount=100)):
+            self.bad("retouch.light", **kw)
+        self.bad("retouch.background", mode="nada")
+
+    def test_no_models_no_download(self):
+        with mock.patch.object(C, "person_ready", return_value=False):
+            for tool, kw in (("portrait", {}), ("skin", {}), ("face", dict(teeth=5)), ("blemishes", {}), ("background", {}),
+                             ("light", {})):
+                self.assertIn("no está en este equipo", self.bad("retouch." + tool, **kw))
+
+    def test_no_face(self):
+        with mock.patch.object(M, "faces_scaled", return_value=[]):
+            self.assertIn("ninguna cara", self.bad("retouch.portrait"))
 
 
 if __name__ == "__main__":

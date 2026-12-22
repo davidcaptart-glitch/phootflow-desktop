@@ -383,13 +383,33 @@ def texture(doc: dict, ctx: Ctx) -> float | None:
         return None
     skin = EE.skin_mask(ctx.base, {"auto": person_ready(), "strokes": []}, ctx.key) if person_ready() else \
         EE._skin_fallback(ctx.base)
+    if mesh_ready() and person_ready():                    # sin ojos, cejas ni labios: ahí no hay poros
+        faces = [f for f in M.faces_scaled(ctx.base, ctx.key) if len(f) >= 468]
+        clean = EE.blemish_skin(ctx.base, faces, ctx.key) if faces else skin
+        skin = clean if (clean > 0.5).sum() >= 400 else skin
     if (skin > 0.5).sum() < 400:
         return None
     lays = [dict(l, clip=False) for l in lays]
     for l in lays:
         l.pop("parent", None)
     after = EE.compose(ctx.base, {"layers": lays}, [0.0, 0.0, 1.0, 1.0], ctx.key)[0]
-    return _r(RTC.texture_kept(ctx.base, after, skin), 3)
+    return _r(pores_kept(ctx.base, after, skin), 3)
+
+
+def pores_kept(before: np.ndarray, after: np.ndarray, mask: np.ndarray, sigma: float = 1.5) -> float:
+    """Como `portrait.retouch.texture_kept`, pero solo en la piel lisa y con la mediana: en la media de energía mandan
+    los bordes (ojos, labios, una sombra) y una piel alisada del todo parecía conservar el 89 %."""
+    def fine(x):
+        g = cv2.cvtColor(np.ascontiguousarray(x[..., :3], np.float32), cv2.COLOR_RGB2GRAY)
+        return g, np.abs(g - cv2.GaussianBlur(g, (0, 0), sigma))
+    g, a = fine(before)
+    _g, b = fine(after)
+    s = cv2.GaussianBlur(g, (0, 0), 4 * sigma)
+    edge = np.hypot(cv2.Sobel(s, cv2.CV_32F, 1, 0), cv2.Sobel(s, cv2.CV_32F, 0, 1))
+    m = mask > 0.5
+    m &= edge <= np.percentile(edge[m], 70)
+    e0 = float(np.median(a[m]))
+    return 1.0 if e0 < 1e-5 else float(np.median(b[m])) / e0
 
 
 def _rel_lum(c) -> np.ndarray:
@@ -892,6 +912,179 @@ def set_adjust(doc: dict, ctx: Ctx, id: str, points: str = "", channel: str = "a
     return _done(doc, ctx, "Ajustar " + lay["name"], lay)
 
 
+# ------------------------------------------------------------------ retoque
+MARK = RTC.MARK                                  # la marca de PORTRAIT STUDIO: su panel las reconoce y las cambia
+BLEMISHES = "Imperfecciones (automático)"        # la capa de «Quitar imperfecciones» de la ventana
+LEVELS = tuple(RTC.LEVELS)
+BACKDROPS = ("gris_estudio", "blanco", "negro", "corporativo", "calido", "old_master")
+MODES = ("blur", "bw", "color", "studio", "transparent")
+SUBJECTS = ("person", "object", "color")
+PART_MAX = 0.10            # de una zona a quitar, lo más que puede caer sobre alguien que se queda
+
+
+def _need_face(ctx: Ctx, what: str) -> list:
+    _need_person(what)
+    _need_mesh(what)
+    faces = [f for f in M.faces_scaled(ctx.base, ctx.key) if len(f) >= 468]
+    if not faces:
+        raise ToolError(f"{what}: no se encuentra ninguna cara en la foto.")
+    return faces
+
+
+def _keep_texture(doc: dict, ctx: Ctx, lay: dict, asked: float) -> dict:
+    """Baja la cantidad de la capa de piel hasta que quede la textura mínima. Dice si la ha bajado."""
+    for k in (1.0, 0.8, 0.6, 0.45, 0.3, 0.15):
+        lay["amount"] = round(asked * k)
+        t = texture(doc, ctx)
+        if t is None or t >= TEXTURE_KEEP:
+            return {"skin_texture": t, **({"limited": f"piel al {lay['amount']} en vez de {asked:g}, para conservar la "
+                                                      "textura"} if k < 1 else {})}
+    raise ToolError(f"Con el retoque que ya tiene, la piel no admite más: quedaría por debajo del {TEXTURE_KEEP * 100:.0f} % "
+                    "de su textura.")
+
+
+def portrait(doc: dict, ctx: Ctx, level: str = "natural", blemishes: bool | None = None) -> dict:
+    """El retoque de retrato de PORTRAIT STUDIO (piel, dientes, ojos, ojeras, volumen) en uno de sus niveles. Volver a
+    llamarla cambia el nivel; «off» lo quita. No toca lo hecho a mano."""
+    _one("level", level, (*LEVELS, "off"))
+    if level == "off":
+        n = RTC.remove_from_doc(doc)
+        return _done(doc, ctx, "Quitar el retoque de retrato", removed=n)
+    faces = _need_face(ctx, "El retoque de retrato")
+    want = RTC.LEVELS[level]["blemishes"] if blemishes is None else bool(blemishes)
+    ops = EE.blemish_ops(ctx.base, ctx.key, faces) if want else []
+    RTC.apply_to_doc(doc, level, ops)
+    skin = next(l for l in doc["layers"] if l["kind"] == "skin" and l.get(MARK) == level)
+    more = _keep_texture(doc, ctx, skin, skin["amount"])
+    mine = [layer_info(l) for l in doc["layers"] if l.get(MARK) == level]
+    return _done(doc, ctx, f"Retoque de retrato ({RTC.LEVELS[level]['name']})", faces=len(faces), blemishes=len(ops),
+                 layers=mine, **more)
+
+
+def _own(doc: dict, kind: str) -> dict | None:
+    return next((l for l in reversed(doc["layers"]) if l["kind"] == kind), None)
+
+
+def skin(doc: dict, ctx: Ctx, amount: float = 30, texture: float = 70) -> dict:
+    """Suaviza la piel conservando su textura. Con una capa de piel ya puesta, la cambia."""
+    amount, tex = _num("amount", amount, 0, SKIN_MAX), _num("texture", texture, TEXTURE_MIN, 100)
+    _need_person("Suavizar la piel")
+    lay = _own(doc, "skin") or EE.add_layer(doc, "skin")
+    lay.update(texture=tex, visible=True)
+    more = _keep_texture(doc, ctx, lay, amount)
+    return _done(doc, ctx, "Suavizar piel", lay, **more)
+
+
+def face(doc: dict, ctx: Ctx, **params) -> dict:
+    """Dientes, ojos, blanco de los ojos, labios, ojeras, tono de la piel y volumen, en todas las caras. Solo luz y
+    color: ni la forma, ni el color de ojos y labios."""
+    got = {_one("face", k, tuple(FACE_CAPS)): _num(k, v, 0, FACE_CAPS.get(k, 0)) for k, v in _wanted(params).items()}
+    _need_face(ctx, "El retrato")
+    lay = _own(doc, "portrait")
+    if lay is None:
+        lay = EE.add_layer(doc, "portrait", **{k: 0 for k in FACE_CAPS})
+    lay.update(got, visible=True)
+    return _done(doc, ctx, "Retrato: " + _list(EE.PORTRAIT_LABELS[k] for k in got), lay)
+
+
+def blemishes(doc: dict, ctx: Ctx) -> dict:
+    """Quita granos, puntos y rojeces de las caras con el corrector, en su capa (como en la ventana). Los lunares no se
+    buscan."""
+    faces = _need_face(ctx, "Quitar imperfecciones")
+    ops = EE.blemish_ops(ctx.base, ctx.key, faces)
+    old = next((l for l in doc["layers"] if l["kind"] == "retouch" and l.get("name") == BLEMISHES), None)
+    if not ops:
+        return _done(doc, ctx, "Quitar imperfecciones", old, found=0)
+    if old is None:
+        old = EE.add_layer(doc, "retouch", ops=ops, name=BLEMISHES)
+    else:
+        old["ops"] = [o for o in old["ops"] if not o.get("auto")] + ops
+    return _done(doc, ctx, "Quitar imperfecciones", old, found=len(ops))
+
+
+def remove(doc: dict, ctx: Ctx, x: float | None = None, y: float | None = None, box: str = "") -> dict:
+    """Quita lo que hay en un punto (se busca su contorno) o dentro de una caja, con el relleno local, en una capa
+    nueva. A una persona solo se la quita entera: nunca una parte de su cuerpo o de su cara."""
+    import edits_remove as ER
+    if not EE.lama_ready():
+        raise ToolError("El modelo que rellena lo que se quita no está en este equipo. Se descarga al usar «Quitar con un "
+                        "clic» en la ventana de EDITS; desde aquí no se descarga nada.")
+    _need_person("Quitar algo (para no borrar una parte de nadie)")
+    if box:
+        if x is not None or y is not None:
+            raise ToolError("Un punto (x, y) o una caja (box), no los dos.")
+        sel, why = {"shapes": [_shape(ctx, "rect", box)], "feather": 0.0}, "zona"
+    else:
+        if x is None or y is None:
+            raise ToolError("Falta dónde: x e y de un punto, o box.")
+        got = ER.propose(ctx.base, ctx.to_photo(_num("x", x, 0, 1), _num("y", y, 0, 1)), ctx.key)
+        if not got:
+            raise ToolError("Ahí no hay nada que se pueda separar (o ocupa demasiado): prueba con box.")
+        sel, why = got["sel"], got["why"]
+    zone = EE.selection_mask(ctx.small.shape, sel, ctx.small) > 0.5
+    if not zone.any() or zone.mean() > ER.MAX_AREA:
+        raise ToolError(f"Esa zona es demasiado grande: como mucho, el {ER.MAX_AREA * 100:.0f} % de la foto.")
+    _whole_people(ctx, zone)
+    op = ER.remove_op(ctx.base.shape, sel, ctx.base)
+    lay = ER.remove_layer(doc, op, why)
+    under = EE.layer_input(EE.Compositor(limit=0), ctx.base, {"layers": [l for l in doc["layers"] if not Ctx._hide(l)]}, lay,
+                           ctx.key, ctx.box)
+    op["src"] = EE.find_source(under, op) or [0.0, 0.0]      # lo que la vista buscaría al pintar
+    return _done(doc, ctx, "Quitar", lay, what=why, area=_r(zone.mean() * 100))
+
+
+def _whole_people(ctx: Ctx, zone: np.ndarray) -> None:
+    pr = EE.person_probs(ctx.small, ctx.key + "#mide")
+    if pr is None:
+        raise ToolError("No se ha podido comprobar dónde hay personas: no se quita nada.")
+    who = ((1 - pr[..., 0]) > 0.5).astype(np.uint8)
+    n, lab, st, _c = cv2.connectedComponentsWithStats(who, connectivity=8)
+    stay = np.zeros(zone.shape, bool)                        # quien se queda, aunque la zona lo toque
+    for i in range(1, n):
+        one = lab == i
+        if st[i, cv2.CC_STAT_AREA] >= 0.0005 * zone.size and zone[one].mean() < 0.9:
+            stay |= one
+    if (zone & stay).sum() > PART_MAX * zone.sum():
+        raise ToolError("Esa zona coge una parte de una persona. Aquí solo se quitan personas enteras u objetos: el cuerpo y "
+                        "la cara de nadie se cambian. Los granos, con edits.retouch.blemishes.")
+
+
+def background(doc: dict, ctx: Ctx, mode: str = "blur", amount: float = 40, color: str = "#ffffff",
+               backdrop: str = "gris_estudio", shadow: float = 40, subject: str = "person") -> dict:
+    """El fondo: desenfocado, en B/N, de un color, de estudio o transparente. Con una capa de fondo puesta, la cambia."""
+    import backdrops as BD
+    _one("mode", mode, MODES)
+    _one("subject", subject, SUBJECTS)
+    amount, shadow = _num("amount", amount, 0, 100), _num("shadow", shadow, 0, 100)
+    color, bd = _color("color", color), BD.PRESETS[_one("backdrop", backdrop, BACKDROPS)]
+    if subject == "person":
+        _need_person("Separar a la persona del fondo")
+    lay = _own(doc, "background") or EE.add_layer(doc, "background")
+    lay.update(mode="replace" if mode == "studio" else mode, detect=subject, visible=True, blur=amount, color=color)
+    if mode == "studio":
+        lay.update(backdrop=dict(bd[2], kind=bd[1]), shadow=shadow, match=25.0)
+    a = EE.subject_alpha(ctx.small, lay, ctx.key + "#mide")[0]
+    got = 0.0 if a is None else float((a > 0.5).mean())
+    if not 0.005 < got < 0.97:
+        raise ToolError("No se separa bien al sujeto del fondo en esta foto: prueba con otro subject.")
+    return _done(doc, ctx, "Fondo: " + {"blur": "desenfocar", "bw": "blanco y negro", "color": "color liso",
+                                        "studio": bd[0], "transparent": "transparente"}[mode], lay, subject=_r(got * 100))
+
+
+def fill_light(doc: dict, ctx: Ctx, kind: str = "fill", amount: float = 40) -> dict:
+    """Luz sobre la persona según cómo le da la que hay: «fill» levanta el lado en sombra (ajuste fotográfico); «rim»
+    añade una luz de contorno que no había (simulación)."""
+    from portrait import lighting as LT
+    _one("kind", kind, ("fill", "rim"))
+    amount = _num("amount", amount, 0, 70)
+    pts = max(_need_face(ctx, "La luz de la cara"), key=lambda p: float(np.ptp(p[:, 0])))
+    res = LT.analyze_face(ctx.base, pts)
+    LT.apply_to_doc(doc, kind, res, amount)
+    lay = next(l for l in doc["layers"] if l.get(MARK) == kind)
+    return _done(doc, ctx, LT.LIGHT_MARKS[kind], lay, light=res.get("pattern", ""), stops=_r(res.get("stops") or 0),
+                 nature=LT.KIND_LABEL[kind])
+
+
 # ------------------------------------------------------------------ las llamadas
 def fonts(doc: dict, ctx: Ctx, search: str = "") -> dict:
     return {"fonts": SAC._search(EE.list_fonts(), search)}
@@ -910,6 +1103,9 @@ CHANGE = {
     "edits.layer.place": place, "edits.layer.set": set_layer, "edits.layer.order": order, "edits.layer.clip_to": clip,
     "edits.mask.set": set_mask, "edits.mask.clear": clear_mask, "edits.adjust.add": add_adjust,
     "edits.adjust.set": set_adjust,
+    "edits.retouch.portrait": portrait, "edits.retouch.skin": skin, "edits.retouch.face": face,
+    "edits.retouch.blemishes": blemishes, "edits.retouch.remove": remove, "edits.retouch.background": background,
+    "edits.retouch.light": fill_light,
 }
 
 
