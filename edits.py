@@ -939,6 +939,7 @@ class EditsView(QWidget):
         self._act(e, "Quitar la transformación", self.reset_transform)
         e.addSeparator()
         self._act(e, "Rellenar según contenido", self.fill_selection, "Mayús+Supr")
+        self._act(e, "Quitar con un clic…", self.remove_click)
         self._act(e, "Quitar fondo (recortar a PNG)", self.remove_background)
         i = mb.addMenu("Imagen")
         sub = i.addMenu("Ajustes")
@@ -2002,6 +2003,10 @@ class EditsView(QWidget):
             return True
         if self.base is None or self.doc is None:
             return False
+        if kind == "press" and getattr(self, "_remove_pick", False):   # «Quitar con un clic»: el clic propone
+            self._remove_pick = False
+            self.propose_remove(*self._to_u(x, y))
+            return True
         if kind == "wheel":
             lay = self._layer()
             if not lay or lay["kind"] not in MOVABLE:
@@ -3263,6 +3268,46 @@ class EditsView(QWidget):
         self._ensure_lama()
         self.deselect()
         self._commit("Rellenar según contenido")
+
+    # ------------------------------------------------------------ quitar con un clic (D2, edits_remove)
+    def remove_click(self):
+        """Edición › «Quitar con un clic…»: con una selección, la quita; si no, el próximo clic propone la zona."""
+        if self.base is None or not self.doc:
+            return
+        if self.sel:
+            return self.remove_selection()
+        self._remove_pick = True
+        self.canvas.setCursor(Qt.PointingHandCursor)
+        self.status.setText("Haz clic sobre lo que quieres quitar: se propone la zona.")
+
+    def propose_remove(self, xu: float, yu: float):
+        import edits_remove as ER
+        self.status.setText("Buscando qué hay ahí…")
+        self.status.repaint()
+        prop = ER.propose(self.base, (xu, yu), (self.cur.path + "#edits") if self.cur else "")
+        if not prop:
+            self.status.setText("No se ha encontrado nada que quitar ahí: selecciónalo a mano y vuelve a pulsar "
+                                "«Quitar con un clic».")
+            return
+        self._remove_why = prop["why"]
+        self.set_selection(prop["sel"])
+        self.canvas.on_enter = self.remove_selection      # Intro quita lo propuesto
+        self.status.setText(f"Propuesta: {prop['why']}. Intro o «Quitar con un clic» lo quita en una capa nueva; "
+                            "puedes ajustar la selección antes. Ctrl+D cancela.")
+
+    def remove_selection(self):
+        """Quita lo seleccionado con IA (LaMa) en una capa de retoque nueva («Quitar …»), que se deshace."""
+        import edits_remove as ER
+        self.canvas.on_enter = self.end_transform         # Intro vuelve a terminar la transformación
+        if not self.sel or not self.doc:
+            return
+        op = ER.remove_op(self.base.shape, copy.deepcopy(self.sel), self.base)
+        lay = ER.remove_layer(self.doc, op, getattr(self, "_remove_why", ""))
+        self._remove_why = ""
+        self.layer_id = lay["id"]
+        self._ensure_lama()
+        self.deselect()
+        self._commit("Quitar")
 
     def _delete_key(self):
         if self.sel:

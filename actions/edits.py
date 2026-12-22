@@ -71,6 +71,7 @@ ACTIONS = [
     _doc("edit.fill", "Rellenar la selección según contenido", ("Shift+Delete", "Shift+Backspace"),
          keywords="borrar quitar ia"),
     _doc("edit.delete", "Borrar la selección o la capa", ("Delete",), palette=False),
+    _doc("edit.remove_click", "Quitar con un clic…", keywords="borrar eliminar objeto persona ia lama limpiar"),
     _doc("edit.remove_background", "Quitar fondo (recortar a PNG)", keywords="recortar transparente"),
     # Capas
     _doc("layer.duplicate", "Duplicar capa", ("Ctrl+J",)),

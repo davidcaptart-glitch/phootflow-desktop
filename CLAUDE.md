@@ -498,6 +498,11 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   entero en `draw` y `paint_rgba` lo pinta con `make_stroke` sobre lo que ya hay en la capa (difuminar mezcla con los
   trazos de debajo), en 0..1 como siempre. Los trazos de antes, sin `draw`, se pintan con el código de antes: una
   prueba guarda su huella.
+  Quitar con un clic (D2, `edits_remove.py`, `tests/test_edits_remove.py`): Edición › «Quitar con un clic…»
+  (`edits.edit.remove_click`; con selección, la quita) y clic en la foto: `propose` = la persona bajo el clic o el
+  objeto (GrabCut en el marco de la zona del mismo color; si no, esa zona), con margen, como lazos que se pueden
+  retocar; Intro lo quita con LaMa en una capa de retoque **nueva** «Quitar (…)» (`remove_op`/`remove_layer`), que se
+  deshace o se borra. Más del 45 % de la foto no se propone.
   Muchas capas de imagen (D9, `python tools/bench_edits.py`): la imagen de cada capa se guarda una vez como RGBA
   uint8 ≤ `SRC_MAX` (`_cutout_arr`; JPEG por OpenCV ya reducido, `_read_jpeg`) en una caché por memoria
   (`CUT_CACHE_MB`) y el trozo escalado en otra (`_PATCH_CACHE`); escalar y girar premultiplicado con OpenCV

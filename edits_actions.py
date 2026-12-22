@@ -24,6 +24,7 @@ def handlers(view) -> dict:
         "edits.edit.undo": v.undo, "edits.edit.redo": v.redo,
         "edits.edit.transform": v.free_transform, "edits.edit.reset_transform": v.reset_transform,
         "edits.edit.fill": v.fill_selection, "edits.edit.delete": v._delete_key,
+        "edits.edit.remove_click": v.remove_click,
         "edits.edit.remove_background": v.remove_background,
         "edits.layer.duplicate": v.duplicate_layer, "edits.layer.group": v.group_layers, "edits.layer.ungroup": v.ungroup,
         "edits.layer.delete": v.delete_layer, "edits.layer.up": lambda: v.move_layer(1),
