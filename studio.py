@@ -794,6 +794,9 @@ class StudioView(QWidget):
         self.film.setContextMenuPolicy(Qt.CustomContextMenu)
         self.film.customContextMenuRequested.connect(self._film_menu)
         v.addWidget(self.film, 1)
+        import library_drag as LD  # arrastrar de la tira con la ficha de LIBRARY; soltar fotos o carpetas aquí
+        LD.enable_drag(self.film, lambda its: [self.items[i.data(ROLE)].path for i in its], "studio")
+        LD.accept_drops(self)
         return w
 
     def _build_center(self):

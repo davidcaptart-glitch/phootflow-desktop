@@ -1459,6 +1459,11 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   sesión de Events», con Windows; `LibraryScreen.open_choice`).
   Lo exportado fuera de esas carpetas: `library.exports.record_export(ruta, derived_from, module)` (D3; cola con su
   hilo y su conexión, nunca bloquea ni lanza, `derived_from` confirmada; §8.5). Pruebas en `tests/test_library_exports.py`.
+  Arrastrar y soltar entre módulos (`library_drag.py`, Qt; §4.2 de `docs/hoja_de_ruta/enlace_modulos.md`):
+  `enable_drag(lista, rutas_de, módulo)` = la rejilla de Events y la tira de Studio arrastran rutas + `LK.MIME` con
+  `LK.path_payload` (la ficha sin catálogo: id de LIBRARY por la ruta, tipo por la extensión); `accept_drops(studio)`
+  = Studio abre lo soltado (de LIBRARY, otro módulo o el Explorador): de su carpeta la elige o la añade a la tira, de
+  otra abre esa carpeta, una carpeta la abre; nunca copia ni mueve. Pruebas en `tests/test_library_drag.py`.
   Sesiones de Events (`library.sessions` + `library_ui.SessionSheet`, §8.6): lo editado de Entrega delante (B/N y
   originales en chips, descartadas nunca), «Originales archivados (N, tamaño)» del índice de Originales.zip y «Recuperar
   originales» (`engine.restore_originals` en un hilo). Pruebas en `tests/test_library_sessions.py`.

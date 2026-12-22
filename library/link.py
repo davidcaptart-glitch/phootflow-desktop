@@ -128,6 +128,33 @@ def drag_payload(cat: C.Catalog, ids) -> tuple[list[str], bytes]:
     return [r["path"] for r in rows], data
 
 
+_SCHEMA = None
+
+
+def path_payload(paths, module: str = "") -> tuple[list[str], bytes]:
+    """Como `drag_payload`, sin catálogo: para los módulos que arrastran sus propias fotos (rejilla de Events, tira
+    de Studio). El id es el de LIBRARY para esa ruta (`asset_id`), así que quien suelta la reconoce aunque LIBRARY
+    no la haya leído aún; el tipo sale de la extensión."""
+    global _SCHEMA
+    if _SCHEMA is None:
+        from library import schema as S
+        _SCHEMA = S.Schema()
+    rows, seen = [], set()
+    for p in paths:
+        if not p or not os.path.isfile(p):
+            continue
+        p = os.path.abspath(p)
+        aid = C.asset_id(p)
+        if aid in seen:
+            continue
+        seen.add(aid)
+        rows.append({"id": aid, "ref": "asset:" + aid, "path": p,
+                     "type": _SCHEMA.type_for_ext(os.path.splitext(p)[1]), "name": os.path.basename(p),
+                     "module": module})
+    data = json.dumps({"v": PAYLOAD_VERSION, "assets": rows}, ensure_ascii=False).encode("utf-8")
+    return [r["path"] for r in rows], data
+
+
 def read_payload(data: bytes) -> list[dict]:
     """Las fichas de un arrastre de LIBRARY ([] si no lo es o está dañado)."""
     try:

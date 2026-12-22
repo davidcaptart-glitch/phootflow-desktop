@@ -1441,6 +1441,8 @@ class Main(QMainWindow):
         self.grid.setItemDelegate(ThumbDelegate(self))
         self.grid.currentRowChanged.connect(self.on_select)
         self.grid.itemDoubleClicked.connect(lambda _: self.cur and self.set_keep(not self.cur.keep))
+        import library_drag as LD  # arrastrar fotos de la rejilla con la ficha de LIBRARY (rutas + MIME)
+        LD.enable_drag(self.grid, lambda its: [self.photos[i.data(ROLE_IDX)].path for i in its], "events")
         split.addWidget(self.grid)
         split.addWidget(self.build_preview())
         split.setStretchFactor(0, 3)
