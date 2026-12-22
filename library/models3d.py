@@ -215,6 +215,23 @@ def _mesh_scene(pos: np.ndarray, tri: np.ndarray, name: str) -> dict:
 
 
 # ================================================================== glTF (.gltf + archivos)
+def _no_normals(gl: dict) -> bool:
+    """¿Alguna primitiva del glTF llega sin normales? (la norma pide entonces caras planas)."""
+    try:
+        return any("NORMAL" not in (p.get("attributes") or {}) for me in gl.get("meshes") or []
+                   for p in me.get("primitives") or [])
+    except AttributeError:
+        return False
+
+
+def _obj_has_normals(path: str) -> bool:
+    try:
+        with open(path, "rb") as f:
+            return re.search(rb"(?m)^\s*vn\s", f.read(8 << 20)) is not None
+    except OSError:
+        return True
+
+
 def _gltf_scene(path: str) -> tuple[dict, list[str], dict]:
     """Un .gltf con sus .bin e imágenes de su carpeta, pasado a la forma de un GLB y leído con `render3d`."""
     from render3d import glb as GLB
@@ -816,6 +833,10 @@ def _read_mesh(path: str, ext: str, m: dict) -> dict:
                     n["matrix"] = (np.diag([k, k, k, 1.0]) @ np.asarray(n["matrix"])).tolist()
             m["units"] = "mm"                                        # la escena ya va en mm
             m["units_file"] = unit
+    if ext in (".glb", ".gltf"):
+        m["flat"] = _no_normals(gl)               # sin normales, glTF pide caras planas: la miniatura las pone
+    elif ext == ".obj":
+        m["flat"] = not _obj_has_normals(path)
     st = _scene_stats(sc)
     m.update({k: st[k] for k in ("tris", "verts", "parts", "closed", "materials", "size")})
     if ext == ".3mf":
@@ -838,26 +859,68 @@ def _read_solid(path: str, ext: str, m: dict, engine) -> None:
     m["solid"] = {"declared": info["counts"], "engine": False}
     m["notes"] += info.get("notes", [])
     if engine is None:
-        m["notes"].append("Medidas y comprobación del sólido: hacen falta con el motor de sólidos (FORMS), "
-                          "que no está en este equipo.")
+        m["notes"].append(NO_ENGINE)
         return
+    _measure(path, m, engine)
+
+
+NO_ENGINE = "Medidas y comprobación del sólido: hacen falta con el motor de sólidos (FORMS), que no está en este equipo."
+WAITING = "Medidas y comprobación del sólido: se miden después de las mallas, uno a uno."
+MEASURE_SECONDS = 180.0                  # tope por archivo; más, y se deja sin medir (se dice)
+
+
+class _Either:
+    """Un «Event» que está puesto si lo está cualquiera de los dos (pararlo todo o el tope de este archivo)."""
+
+    def __init__(self, *evs):
+        self.evs = [e for e in evs if e is not None]
+
+    def is_set(self) -> bool:
+        return any(e.is_set() for e in self.evs)
+
+
+def _measure(path: str, m: dict, engine, stop=None, seconds: float | None = None) -> None:
+    """Mide un STEP o IGES con el motor (en su proceso) y completa la ficha. Un fallo, el tope o parar se apuntan."""
+    import threading
     from forms import importer as FI
+    from forms.engine import EngineError
+    m["notes"] = [n for n in m["notes"] if n not in (NO_ENGINE, WAITING)]
+    late = threading.Event()
+    timer = threading.Timer(seconds, late.set) if seconds else None
+    if timer:
+        timer.daemon = True
+        timer.start()
     try:
-        r = FI.look(engine, path)
+        r = FI.look(engine, path, cancel=_Either(stop, late))
+    except EngineError as e:
+        if e.code == "cancelled" and late.is_set():
+            m["solid"]["timeout"] = True
+            m["notes"].append(f"Medirlo tardaba más de {seconds:.0f} s y se ha dejado sin medir. "
+                              "«Volver a leer» lo intenta otra vez.")
+        elif e.code != "cancelled":
+            m["notes"].append(f"El motor de sólidos no lo ha podido leer: {e}"[:300])
+        return
     except Exception as e:                       # sin motor, caído o el archivo no vale: se dice y se sigue
         m["notes"].append(f"El motor de sólidos no lo ha podido leer: {e}"[:300])
         return
+    finally:
+        if timer:
+            timer.cancel()
     bodies = r.get("bodies") or []
     lo = np.min([b["bbox"][0] for b in bodies], axis=0) if bodies else None
     hi = np.max([b["bbox"][1] for b in bodies], axis=0) if bodies else None
     m["units"] = "mm"                                               # el motor devuelve mm
     m["size"] = (hi - lo).tolist() if bodies else None
-    m["closed"] = bool(bodies) and all(b["valid"] for b in bodies)
+    ok = sum(1 for b in bodies if b["valid"])
+    m["closed"] = (ok == len(bodies)) if ok in (0, len(bodies)) else None   # varias y no todas: lo dice `solid`
     m["parts"] = len(bodies)
     m["solid"].update(engine=True, bodies=len(bodies), valid=sum(1 for b in bodies if b["valid"]),
                       volume=sum(b["volume"] or 0 for b in bodies) or None,
                       faces=sum(len(b.get("faces") or []) for b in bodies), unit_file=r.get("unit"))
-    m["notes"] += FI.notes(r)
+    for n in FI.notes(r):                        # lo de FORMS («elige cuál entra») no vale aquí
+        if n.startswith("El archivo trae"):
+            continue
+        m["notes"].append(n.replace(": solo puede entrar como referencia", ""))
 
 
 def _read_pfform(path: str, m: dict) -> None:
@@ -1004,10 +1067,14 @@ def pending(cat, paths) -> list[str]:
     return [p for aid, p in ids.items() if done.get(aid) != signature(p)]
 
 
-def index_one(cat, path: str, folder: str, engine=None, thumb=None, cfg_dir: str = "", by: str = "") -> dict:
-    """Lee un modelo y pone su ficha. `thumb(escena) → QImage` la pinta (en el hilo del recorrido)."""
+def index_one(cat, path: str, folder: str, engine=None, thumb=None, cfg_dir: str = "", by: str = "",
+              waiting: bool = False) -> dict:
+    """Lee un modelo y pone su ficha. `thumb(escena) → QImage` la pinta (en el hilo del recorrido). `waiting` = el
+    sólido se medirá después con el motor (la ficha lo dice mientras)."""
     path = os.path.abspath(path)
     m, sc = read(path, engine, want_scene=thumb is not None)
+    if waiting and NO_ENGINE in m["notes"]:
+        m["notes"][m["notes"].index(NO_ENGINE)] = WAITING
     m["sig"], m["folder"] = signature(path), os.path.abspath(folder)
     old = cat.asset(C.asset_id(path))
     keep = (old["meta"].get("m3d") or {}) if old else {}
@@ -1034,7 +1101,7 @@ def index_one(cat, path: str, folder: str, engine=None, thumb=None, cfg_dir: str
             m["notes"].append("Sin miniatura: demasiados triángulos para pintarla rápido.")
         else:
             try:
-                img = thumb(sc)
+                img = thumb(thumb_scene(sc, m))
                 out = thumb_path(cfg_dir, a)
                 os.makedirs(os.path.dirname(out), exist_ok=True)
                 if img is not None and not img.isNull() and img.save(out, "PNG"):
@@ -1045,9 +1112,46 @@ def index_one(cat, path: str, folder: str, engine=None, thumb=None, cfg_dir: str
     return a
 
 
-def scan(cat, cfg_dir: str, engine=None, thumb=None, cancelled=lambda: False, progress=None, by: str = "") -> dict:
+def to_measure(cat) -> list[dict]:
+    """Los STEP e IGES que aún no ha medido el motor (y no se pasaron del tope con esta misma versión del archivo)."""
+    out = []
+    for a in models(cat, "forms"):
+        m = a["meta"].get("m3d") or {}
+        sd = m.get("solid") or {}
+        if (m.get("format") in ("STEP", "IGES") and not m.get("error") and not sd.get("engine")
+                and not sd.get("timeout") and a["path"] and m.get("sig") == signature(a["path"])):
+            out.append(a)
+    return out
+
+
+def measure_solids(cat, engine, stop=None, progress=None, seconds: float = MEASURE_SECONDS, by: str = "") -> int:
+    """Segunda pasada, tras las mallas: mide uno a uno los sólidos pendientes. `stop` = un `threading.Event`."""
+    n = 0
+    todo = to_measure(cat)
+    for i, a in enumerate(todo):
+        if stop is not None and stop.is_set():
+            break
+        if progress:
+            progress(i, len(todo), a["name"])
+        m = dict(a["meta"]["m3d"])
+        m["solid"] = dict(m.get("solid") or {})
+        m["notes"] = list(m.get("notes") or [])
+        _measure(a["path"], m, engine, stop, seconds)
+        if m["size"] and m["units"] in UNITS_MM:
+            m["size_mm"] = [round(v * UNITS_MM[m["units"]], 6) for v in m["size"]]
+        if stop is not None and stop.is_set() and not m["solid"].get("engine"):
+            break                                 # parado a medias: queda pendiente
+        meta = {"m3d": m, "units": m["units"]}
+        cat.update_asset(a["id"], by=by, source="import", meta=meta)
+        n += 1
+    return n
+
+
+def scan(cat, cfg_dir: str, engine=None, thumb=None, cancelled=lambda: False, progress=None, by: str = "",
+         stop=None, measure_progress=None, seconds: float = MEASURE_SECONDS) -> dict:
     """Recorre las carpetas elegidas: lee lo nuevo o cambiado y deja apuntado lo que ya no está («missing», sin borrar
-    la ficha). {read, skipped, failed, missing, seconds}."""
+    la ficha). Con `engine`, después mide los sólidos (`measure_solids`), que pueden tardar. {read, skipped, failed,
+    missing, measured, seconds}."""
     t0 = time.time()
     todo = []
     for folder in folders(cfg_dir):
@@ -1062,17 +1166,93 @@ def scan(cat, cfg_dir: str, engine=None, thumb=None, cancelled=lambda: False, pr
             break
         if progress:
             progress(i, len(work), os.path.basename(p))
-        a = index_one(cat, p, folder, engine, thumb, cfg_dir, by)
+        a = index_one(cat, p, folder, None, thumb, cfg_dir, by, waiting=engine is not None)
         out["read"] += 1
         out["failed"] += 1 if (a["meta"].get("m3d") or {}).get("error") else 0
     for a in models(cat):
         if a["path"] and C.norm_path(a["path"]) not in seen and not os.path.exists(a["path"]):
             out["missing"] += 1
+    out["measured"] = 0
+    if engine is not None and not cancelled():
+        out["measured"] = measure_solids(cat, engine, stop, measure_progress, seconds, by)
     out["seconds"] = round(time.time() - t0, 2)
     return out
 
 
 # ================================================================== miniatura
+THUMB_DIAG = 400.0                       # mm: tamaño al que se dibuja cualquier modelo en su miniatura
+CREASE_DEG = 40.0                        # aristas más vivas que esto no se suavizan
+Z_UP = {"STL", "3MF"}                    # de impresión 3D: Z hacia arriba (3MF por norma)
+
+
+def crease_normals(pos: np.ndarray, tri: np.ndarray, deg: float = CREASE_DEG, chunk: int = 60_000, uv=None):
+    """(puntos, normales, triángulos, uv) con un punto por esquina: cada esquina promedia solo las caras que la rodean y
+    no forman con la suya una arista más viva que `deg`. Una caja sale con caras planas; una esfera, suave."""
+    pos = np.asarray(pos, float).reshape(-1, 3)
+    tri = np.asarray(tri, np.int64).reshape(-1, 3)
+    span = float(np.ptp(pos, axis=0).max()) if len(pos) else 0.0
+    _, inv = np.unique(np.round(pos / max(span * 1e-7, 1e-12)).astype(np.int64), axis=0, return_inverse=True)
+    t = inv.reshape(-1)[tri]
+    a, b, c = (pos[tri[:, k]] for k in range(3))
+    fa = np.cross(b - a, c - a)                                  # normal × 2·área
+    fn = fa / np.maximum(np.linalg.norm(fa, axis=1, keepdims=True), 1e-30)
+    nv, nf = int(inv.max()) + 1 if len(inv) else 0, len(t)
+    cv = t.reshape(-1)                                           # vértice de cada esquina
+    cf = np.repeat(np.arange(nf), 3)                             # cara de cada esquina
+    order = np.argsort(cv, kind="stable")
+    counts = np.bincount(cv, minlength=nv)
+    start = np.concatenate([[0], np.cumsum(counts)[:-1]])
+    k = int(min(counts.max() if len(counts) else 1, 64))
+    rank = np.arange(len(cv)) - start[cv[order]]
+    G = np.full((nv, k), -1, np.int64)
+    keep = rank < k
+    G[cv[order][keep], rank[keep]] = cf[order][keep]
+    cos = np.cos(np.radians(deg))
+    out = np.empty((len(cv), 3))
+    for i in range(0, len(cv), chunk):
+        v, f = cv[i:i + chunk], cf[i:i + chunk]
+        cand = G[v]
+        ok = cand >= 0
+        cc = np.where(ok, cand, 0)
+        d = np.einsum("ij,ikj->ik", fn[f], fn[cc])
+        w = (ok & (d > cos))[..., None]
+        n = (fa[cc] * w).sum(axis=1)
+        out[i:i + chunk] = n
+    ln = np.linalg.norm(out, axis=1, keepdims=True)
+    out = np.where(ln > 1e-30, out / np.maximum(ln, 1e-30), fn[cf])
+    uv = None if uv is None or len(uv) != len(pos) else np.asarray(uv, float)[tri.reshape(-1)]
+    return pos[tri.reshape(-1)], out, np.arange(len(cv), dtype=np.int64).reshape(-1, 3), uv
+
+
+def thumb_scene(sc: dict, m: dict) -> dict:
+    """La escena para la miniatura: aristas vivas en los formatos que no traen normales y Z arriba en los de impresión
+    (la ficha mide sobre la escena tal como viene: esto solo cambia el dibujo)."""
+    from render3d import scene as SC
+    roots = [n for n in sc["nodes"] if n["parent"] is None]
+    box = SC.bbox(sc)
+    if box is not None:                          # a un tamaño fijo: la cámara no recorta cerca lo pequeño (≥ 5 mm)
+        diag = float(np.linalg.norm(box[1] - box[0]))
+        if diag > 0 and np.isfinite(diag):
+            k = THUMB_DIAG / diag
+            for n in roots:
+                n["matrix"] = (np.diag([k, k, k, 1.0]) @ np.asarray(n["matrix"])).tolist()
+    if m.get("format") not in ("STL", "PLY", "3MF") and not m.get("flat"):
+        return sc
+    for me in sc["meshes"].values():
+        prims = []
+        for p in me["prims"]:
+            if len(p["tri"]) and len(p["tri"]) <= THUMB_MAX_TRIS:
+                q, n, t, uv = crease_normals(p["pos"], p["tri"], uv=p.get("uv"))
+                p = SC.prim(q, t, n, uv, p["mat"])
+            prims.append(p)
+        me["prims"] = prims
+    if m["format"] in Z_UP:
+        rot = np.array([[1.0, 0, 0, 0], [0, 0, 1, 0], [0, -1, 0, 0], [0, 0, 0, 1]])
+        for n in roots:
+            n["matrix"] = (rot @ np.asarray(n["matrix"])).tolist()
+    return sc
+
+
 def make_thumbnailer(surface, px: int = THUMB_PX):
     """Una función escena → QImage con su propio contexto OpenGL, para el hilo del recorrido (`surface` creada en el
     hilo principal con `render3d.gl.offscreen_surface`). None si el equipo no tiene OpenGL 3.3."""

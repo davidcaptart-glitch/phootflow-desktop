@@ -51,6 +51,7 @@ class ModelsPageTest(unittest.TestCase):
         self.win.sync_refresh = True
         self.page = self.win.models_page
         self.page.sync = True
+        self.page.engine_factory = None              # sin motor de sólidos, salvo donde se prueba
 
     def tearDown(self):
         self.win.shutdown()
@@ -116,6 +117,36 @@ class ModelsPageTest(unittest.TestCase):
         sec.url.setText("ftp://raro")
         sec.save()
         self.assertTrue(self.msgs and "http" in self.msgs[-1])
+
+    def test_con_motor_mide_y_lo_cierra(self):
+        engines = []
+
+        def factory():
+            engines.append(T.FakeEngine())
+            return engines[-1]
+        self.page.engine_factory = factory
+        M.add_folder(self.cfg, self.dir)
+        self.win.go("models")
+        self.assertEqual(len(engines), 1)
+        self.assertTrue(engines[0].closed)                     # el proceso del motor no se queda vivo
+        self.assertIn("1 sólido medido", self.page.hint.text())
+        self.win.pick_asset(C.asset_id(os.path.join(self.dir, "tapa.step")))
+        txt = self.win.panel.model3d.facts.text()
+        self.assertIn("3 piezas", txt)
+        self.assertIn("2 de 3 cerradas", txt)
+        self.assertNotIn("cerrada:", txt)
+        self.assertNotIn("elige cuál entra", self.win.panel.model3d.notes.text())
+
+    def test_hilo_cierra_el_motor_al_parar(self):
+        eng = T.FakeEngine(wait=5)
+        M.add_folder(self.cfg, self.dir)
+        th = LU.MU.ScanThread(self.cat, self.cfg, None, lambda: eng)
+        th.start()
+        import time
+        time.sleep(0.4)
+        th.stop()
+        self.assertTrue(th.wait(3000))
+        self.assertTrue(eng.closed)
 
     def test_abrir_en_su_modulo(self):
         M.add_folder(self.cfg, self.dir)

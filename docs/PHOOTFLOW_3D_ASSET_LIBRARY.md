@@ -491,6 +491,7 @@ biblioteca no promete nada suyo antes de que existan.
 | Catálogo con modelos flojos | Media | Pocas fuentes y buenas; sin colecciones automáticas |
 | Unidades equivocadas | Media | Se preguntan; nunca se suponen |
 | OCCT en el `.exe` y Smart App Control | Media | Solo afecta a B3; pendiente en FORMS |
+| Un modelo sin licencia sale por el paquete de marca o una galería de Flow | Media (hoy, ninguno) | Esos dos caminos no consultan `Catalog.privacy`: el bloqueo de B1 vale para COLLABORATION. Hoy ni el paquete (`brand_core.package`) ni las galerías (`flow_share`) admiten modelos 3D; **el día que los admitan**, que pregunten a `Catalog.privacy` o a `library.models3d.share_block` antes de incluirlos |
 
 ### 7.3 Dependencias
 

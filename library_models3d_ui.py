@@ -13,6 +13,7 @@ OBJ y escenas, FORMS para STEP, IGES y .pfform; lo que RENDER aún no abre (STL,
 from __future__ import annotations
 
 import os
+import threading
 
 from PySide6.QtCore import Qt, QThread, QTimer, Signal
 from PySide6.QtWidgets import (QButtonGroup, QComboBox, QFileDialog, QFrame, QHBoxLayout, QLineEdit, QMenu,
@@ -36,31 +37,48 @@ def _ui():
     return LU
 
 
+def make_engine():
+    """El motor de sólidos de FORMS si está en este equipo (se arranca al primer uso, en su proceso); si no, None."""
+    try:
+        from forms import engine as FE
+        return FE.Engine() if FE.find() else None
+    except Exception:                                # noqa: BLE001 — sin motor, las fichas lo dicen
+        return None
+
+
 class ScanThread(QThread):
-    """Lee las carpetas en un hilo; las miniaturas, con su contexto OpenGL (la superficie llega del hilo principal)."""
+    """Lee las carpetas en un hilo; las miniaturas, con su contexto OpenGL (la superficie llega del hilo principal).
+    Con el motor de sólidos, al final mide los STEP e IGES uno a uno (`measuring`); parar corta también eso y el
+    proceso del motor se cierra al acabar, pase lo que pase."""
     progress = Signal(int, int, str)
+    measuring = Signal(int, int, str)
     done = Signal(dict)
 
-    def __init__(self, cat, cfg_dir: str, surface=None, parent=None):
+    def __init__(self, cat, cfg_dir: str, surface=None, engine_factory=make_engine, parent=None):
         super().__init__(parent)
         self.cat, self.cfg, self.surface = cat, cfg_dir, surface
-        self._stop = False
+        self.engine_factory = engine_factory
+        self.halt = threading.Event()
 
     def stop(self) -> None:
-        self._stop = True
+        self.halt.set()
 
     def run(self) -> None:
-        thumb = None
+        thumb = engine = None
         try:
             if self.surface is not None:
                 thumb = M.make_thumbnailer(self.surface)
-            r = M.scan(self.cat, self.cfg, thumb=thumb, cancelled=lambda: self._stop,
-                       progress=lambda i, n, name: self.progress.emit(i, n, name))
+            engine = self.engine_factory() if self.engine_factory else None
+            r = M.scan(self.cat, self.cfg, engine=engine, thumb=thumb, cancelled=self.halt.is_set, stop=self.halt,
+                       progress=lambda i, n, name: self.progress.emit(i, n, name),
+                       measure_progress=lambda i, n, name: self.measuring.emit(i, n, name))
         except Exception as e:                       # noqa: BLE001 — un fallo no tumba la pantalla
             r = {"read": 0, "error": str(e) or type(e).__name__}
         finally:
             if thumb is not None:
                 thumb.close()
+            if engine is not None:
+                engine.close()
         self.done.emit(r)
 
 
@@ -73,6 +91,7 @@ class ModelsPage(QWidget):
         self.win, self.cat, self.cfg = win, win.cat, win.cfg
         self.thread: ScanThread | None = None
         self.sync = False                            # las pruebas leen sin hilo
+        self.engine_factory = make_engine
         self._again = False
         v = QVBoxLayout(self)
         v.setContentsMargins(20, 18, 20, 12)
@@ -164,7 +183,12 @@ class ModelsPage(QWidget):
             self.refresh()
             return
         if self.sync:
-            self._done(M.scan(self.cat, self.cfg))
+            engine = self.engine_factory() if self.engine_factory else None
+            try:
+                self._done(M.scan(self.cat, self.cfg, engine=engine))
+            finally:
+                if engine is not None:
+                    engine.close()
             return
         if self.thread is not None and self.thread.isRunning():
             self._again = True
@@ -174,8 +198,9 @@ class ModelsPage(QWidget):
             surface = RG.offscreen_surface()         # en el hilo principal: Qt lo pide así
         except Exception:                            # noqa: BLE001 — sin OpenGL, fichas sin miniatura
             surface = None
-        self.thread = ScanThread(self.cat, self.cfg, surface, self)
+        self.thread = ScanThread(self.cat, self.cfg, surface, self.engine_factory, self)
         self.thread.progress.connect(self._progress)
+        self.thread.measuring.connect(self._measuring)
         self.thread.done.connect(self._done)
         self.hint.setText("Leyendo tus modelos…")
         self.thread.start()
@@ -186,6 +211,11 @@ class ModelsPage(QWidget):
             if i and i % 50 == 0:
                 self.refresh()
 
+    def _measuring(self, i: int, n: int, name: str) -> None:
+        if not self.win._closed:
+            self.hint.setText(f"Midiendo sólidos, {i + 1} de {n}: {name}… (puede tardar; lo demás ya se puede usar)")
+            self.refresh()
+
     def _done(self, r: dict) -> None:
         if self.win._closed:
             return
@@ -194,6 +224,8 @@ class ModelsPage(QWidget):
             bits.append("No se ha podido leer: " + r["error"])
         if r.get("read"):
             bits.append(f"{r['read']} leídos")
+        if r.get("measured"):
+            bits.append(_n(r["measured"], "sólido medido", "sólidos medidos"))
         if r.get("failed"):
             bits.append(f"{r['failed']} no se abren (mira su ficha)")
         if r.get("missing"):
@@ -319,7 +351,11 @@ class ModelSection(QWidget):
         elif m.get("kind") == "solid":
             sd = m.get("solid") or {}
             if sd.get("engine"):
-                bits.append(f"{sd.get('valid', 0)} de {sd.get('bodies', 0)} sólidos válidos")
+                nb, ok = sd.get("bodies", 0), sd.get("valid", 0)
+                bits.append(_n(nb, "pieza", "piezas"))
+                bits.append(("cerrada" if nb == 1 else "todas cerradas") if ok == nb and nb else
+                            "abierta (no es un sólido válido)" if nb == 1 else
+                            "ninguna cerrada" if not ok else f"{ok} de {nb} cerradas")
             elif sd.get("declared"):
                 d = sd["declared"]
                 if d.get("solids"):
@@ -337,7 +373,11 @@ class ModelSection(QWidget):
         size = M.size_text(m)
         if size:
             bits.append(size)
-        if m.get("closed") is not None:
+        if m.get("kind") == "solid" and (m.get("solid") or {}).get("engine"):
+            vol = (m.get("solid") or {}).get("volume")
+            if vol:
+                bits.append(f"{vol / 1000:,.1f} cm³".replace(",", " ").replace(".", ","))
+        elif m.get("closed") is not None:
             bits.append("cerrada" if m["closed"] else "abierta (no es estanca)")
         if m.get("materials"):
             bits.append(_n(m["materials"], "material", "materiales"))

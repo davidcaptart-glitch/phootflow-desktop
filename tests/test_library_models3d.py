@@ -32,7 +32,9 @@ def cube_scene(size_mm=100.0, tex=False):
         Image.new("RGB", (64, 32), (200, 10, 10)).save(b, "PNG")
         mats = {"base": SC.add_texture(sc, b.getvalue(), "image/png", "rojo")}
     mid = SC.add_material(sc, SC.material(name="Rojo", color="#C00000", maps=mats))
-    SC.add_object(sc, SC.prim(CUBE_V * size_mm, CUBE_T, mat=mid), "Cubo")
+    from library import models3d as M          # un punto por esquina con su normal: aristas vivas, como exportan
+    q, n, t, _uv = M.crease_normals(CUBE_V * size_mm, CUBE_T)
+    SC.add_object(sc, SC.prim(q, t, n, mat=mid), "Cubo")
     return sc
 
 
@@ -428,6 +430,119 @@ class TestCatalog(Base):
         self.assertEqual(LK.open_target(self.cat, C.asset_id(self.p("silla.glb"))).env, "render")
         self.assertEqual(LK.open_target(self.cat, C.asset_id(self.p("tapa.step"))).env, "forms")
         self.assertEqual(LK.open_target(self.cat, C.asset_id(self.p("pieza.stl"))).kind, "system")
+
+
+class FakeEngine:
+    """El motor de sólidos de FORMS, de mentira: `wait` s por archivo (cortables con `cancel`), 3 cuerpos y uno roto."""
+
+    def __init__(self, wait=0.0):
+        self.wait, self.calls, self.closed = wait, [], False
+
+    def call(self, op, data=None, seconds=None, progress=None, cancel=None):
+        from forms.engine import EngineError
+        self.calls.append(data["path"])
+        end = time.monotonic() + self.wait
+        while time.monotonic() < end:
+            if cancel is not None and cancel.is_set():
+                raise EngineError("cancelled")
+            time.sleep(0.01)
+        body = {"name": "", "bbox": [[0, 0, 0], [40, 30, 10]], "valid": True, "volume": 12000.0, "faces": [1] * 6,
+                "area": 3400.0, "free": 0, "tol": 0.0}
+        return {"unit": "MM", "bodies": [body, dict(body, bbox=[[50, 0, 0], [60, 10, 10]]),
+                                         dict(body, valid=False, free=2, volume=None)]}
+
+    def close(self):
+        self.closed = True
+
+
+class TestSolids(Base):
+    def fill(self, n=2):
+        for k in range(n):
+            with open(self.p(f"pieza{k}.step"), "w", encoding="utf-8") as f:
+                f.write(STEP.replace("Ana", f"Ana{k}"))
+        write_stl_binary(self.p("malla.stl"))
+        M.add_folder(self.cfg, self.dir)
+
+    def test_se_miden_despues_de_las_mallas(self):
+        self.fill()
+        eng = FakeEngine()
+        seen = []
+        r = M.scan(self.cat, self.cfg, engine=eng, measure_progress=lambda i, n, name: seen.append((i, n)))
+        self.assertEqual((r["read"], r["measured"]), (3, 2))
+        self.assertEqual(seen, [(0, 2), (1, 2)])
+        m = next(a for a in M.models(self.cat) if a["name"] == "pieza0.step")["meta"]["m3d"]
+        self.assertEqual((m["units"], m["size"], m["parts"]), ("mm", [60.0, 30.0, 10.0], 3))
+        self.assertIsNone(m["closed"])                                   # 2 de 3: ni «sí» ni «no»
+        self.assertEqual((m["solid"]["bodies"], m["solid"]["valid"]), (3, 2))
+        self.assertFalse(any("elige cuál entra" in n or "Medidas y comprobación" in n for n in m["notes"]))
+        self.assertEqual(M.scan(self.cat, self.cfg, engine=eng)["measured"], 0)   # medido: no se repite
+        self.assertEqual(len(eng.calls), 2)
+
+    def test_mientras_tanto_lo_dice(self):
+        self.fill(1)
+        stop = __import__("threading").Event()
+        stop.set()                                                       # parado antes de medir
+        M.scan(self.cat, self.cfg, engine=FakeEngine(), stop=stop)
+        m = next(a for a in M.models(self.cat) if a["name"] == "pieza0.step")["meta"]["m3d"]
+        self.assertIn(M.WAITING, m["notes"])
+        self.assertFalse(m["solid"]["engine"])
+        self.assertEqual(len(M.to_measure(self.cat)), 1)                 # queda pendiente
+
+    def test_tope_de_tiempo(self):
+        self.fill(1)
+        eng = FakeEngine(wait=5)
+        t = time.monotonic()
+        M.scan(self.cat, self.cfg, engine=eng, seconds=0.2)
+        self.assertLess(time.monotonic() - t, 3)
+        m = next(a for a in M.models(self.cat) if a["name"] == "pieza0.step")["meta"]["m3d"]
+        self.assertTrue(m["solid"]["timeout"])
+        self.assertTrue(any("se ha dejado sin medir" in n for n in m["notes"]))
+        self.assertEqual(M.to_measure(self.cat), [])                     # no se reintenta solo en cada lectura
+
+    def test_parar_a_medias(self):
+        import threading
+        self.fill(2)
+        eng, stop = FakeEngine(wait=5), threading.Event()
+        threading.Timer(0.2, stop.set).start()
+        t = time.monotonic()
+        r = M.scan(self.cat, self.cfg, engine=eng, stop=stop)
+        self.assertLess(time.monotonic() - t, 3)
+        self.assertEqual((r["measured"], len(eng.calls)), (0, 1))
+        self.assertEqual(len(M.to_measure(self.cat)), 2)                 # la próxima vez, otra vez
+
+    def test_sin_motor_sigue_igual(self):
+        self.fill(1)
+        M.scan(self.cat, self.cfg)
+        m = next(a for a in M.models(self.cat) if a["name"] == "pieza0.step")["meta"]["m3d"]
+        self.assertIn(M.NO_ENGINE, m["notes"])
+
+
+class TestCrease(unittest.TestCase):
+    def test_caja_plana_esfera_suave(self):
+        q, n, t, _ = M.crease_normals(CUBE_V, CUBE_T)
+        self.assertEqual(len(q), len(CUBE_T) * 3)
+        for tri in t:                                                    # cada cara del cubo, plana
+            self.assertTrue(np.allclose(n[tri[0]], n[tri[1]]) and np.allclose(n[tri[0]], n[tri[2]]))
+        self.assertTrue(np.allclose(np.abs(n).max(axis=1), 1))
+        from render3d import scene as SC
+        sc = SC.new_scene()
+        # icosfera aproximada: un octaedro subdividido tiene ángulos de < 40°: queda suave (normales distintas)
+        v = np.array([[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]], float)
+        f = np.array([[0, 2, 4], [2, 1, 4], [1, 3, 4], [3, 0, 4], [2, 0, 5], [1, 2, 5], [3, 1, 5], [0, 3, 5]])
+        for _ in range(3):
+            mid, nf, vv = {}, [], list(v)
+            def m(a, b):
+                k = (min(a, b), max(a, b))
+                if k not in mid:
+                    p = (vv[a] + vv[b]) / 2
+                    vv.append(p / np.linalg.norm(p)); mid[k] = len(vv) - 1
+                return mid[k]
+            for a, b, c in f:
+                ab, bc, ca = m(a, b), m(b, c), m(c, a)
+                nf += [[a, ab, ca], [ab, b, bc], [ca, bc, c], [ab, bc, ca]]
+            v, f = np.array(vv), np.array(nf)
+        q, n, t, _ = M.crease_normals(v, f)
+        self.assertTrue(np.allclose(n, q / np.linalg.norm(q, axis=1, keepdims=True), atol=0.08))
 
 
 class TestThumbnail(Base):
