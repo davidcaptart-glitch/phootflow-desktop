@@ -495,6 +495,11 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   grupos, imán, texto curvo, pluma y nodos, Buscatrazos, QR, quitar fondo
   (PNG aparte en `diseños\recortes`), vectorizar (OpenCV) y PDF de imprenta (sangrado, marcas, CMYK simple).
   Un solo pintor (`paint_element`) para lienzo y exportación.
+  Comunes con Vector (G3): el imán (`snap_core.py`, sin Qt: `G.snap`, Flow y `vector_snap`), el Buscatrazos
+  (`vector_bool.boolean_qpaths`: `G.pathfinder` deja curvas editables en el elemento «vector» de siempre) y el
+  importador SVG (`svg_to_vector` sobre `vector_svg.parse_svg(untrusted=True)`). Exportar SVG y el historial
+  (`graphics_history.Snap`) siguen aparte: decisión de G3. Pruebas de no regresión en `tests/test_snap_core.py`,
+  `test_pathfinder_core.py` y `test_svg_import_core.py` (contra `tests/data/svg_graphics_old.py`).
   Ventana repartida (G12): `graphics.py` = `GraphicsView` (construcción, menús, documento, historial, añadir y
   editar), que hereda de `PropsMixin` (`graphics_view_props`: Propiedades y Capas), `ToolsMixin`
   (`graphics_view_tools`: efectos, quitar fondo, vectorizar, exportar, páginas) y `BrandMixin`
@@ -534,7 +539,8 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   impresión, copias) con fuentes de Windows; se registran en `G.TEMPLATES`/`TEMPLATE_SIZE`/`TEMPLATE_GROUP`.
   Pestaña **Elementos** (`graphics_elements.py` + `graphics_online.py`): gráficos y stickers de Iconify (solo
   colecciones de licencia comercial; GPL y animadas fuera), convertidos a vector editable con `svg_to_vector`
-  (degradados lineales/radiales simples → `sp["grad"]`; máscaras, filtros y el resto → PNG), fotos de Openverse (CC comercial) y Pexels (clave del usuario, cifrada con DPAPI en `online\pexels.bin` —`Store.pexels_key`/`set_pexels_key`; la de antes en `ajustes.json` se migra al leerla—; también en Ajustes › Almacenamiento y nube), fuentes de Google
+  (lo lee el importador de Vector; degradados lineales/radiales simples → `sp["grad"]`; máscaras, recortes,
+  filtros, patrones, texto e imágenes → PNG), fotos de Openverse (CC comercial) y Pexels (clave del usuario, cifrada con DPAPI en `online\pexels.bin` —`Store.pexels_key`/`set_pexels_key`; la de antes en `ajustes.json` se migra al leerla—; también en Ajustes › Almacenamiento y nube), fuentes de Google
   Fonts (TTF); caché en `%APPDATA%\PhootFlow\online`, crédito de autor y licencia en `el["credit"]`.
   Fuentes: catálogo completo de Fontsource (~2 000, Google y otras libres) + Fontshare (ITF FFL), cada nombre
   pintado con una muestra TTF que se baja al verse; «Mías» (`online\fuentes\_mias`, licencia «libre/personal/?»

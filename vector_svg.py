@@ -884,6 +884,11 @@ class _Importer:
                 p.update({k: v for k, v in decl.items() if k in INHERITED + OWN})
         if el.get("style"):
             p.update({k: v for k, v in _decls(el.get("style")).items() if k in INHERITED + OWN})
+        if str(p.get("color", "")).strip().lower() in ("currentcolor", "inherit"):  # = el color de arriba
+            if inherited.get("color") is None:
+                p.pop("color", None)
+            else:
+                p["color"] = inherited["color"]
         return p
 
     def style(self, p: dict) -> dict:
@@ -1210,10 +1215,12 @@ def _check_untrusted(root: ET.Element) -> None:
         stack.extend((c, depth + 1) for c in el)
 
 
-def parse_svg(text: str | bytes, base_dir: str = "", untrusted: bool = False) -> tuple[dict, ImportReport]:
+def parse_svg(text: str | bytes, base_dir: str = "", untrusted: bool = False,
+              color: str | None = None) -> tuple[dict, ImportReport]:
     """SVG → (grupo con todo, ya en píxeles del documento, informe). El grupo tiene ancho y alto en «_size».
     `untrusted` (SVG de internet, de la IA o del portapapeles): DOCTYPE y entidades rechazados en todo el texto,
-    límites de tamaño, elementos y anidado, e imágenes solo dentro del SVG (`data:`), nunca del disco."""
+    límites de tamaño, elementos y anidado, e imágenes solo dentro del SVG (`data:`), nunca del disco.
+    `color`: el de «currentColor» si el SVG no dice otro (los iconos de Graphics lo eligen; por defecto, negro)."""
     if isinstance(text, str):
         text = text.encode("utf-8")
     if b"<!ENTITY" in text[:4096]:
@@ -1250,7 +1257,7 @@ def parse_svg(text: str | bytes, base_dir: str = "", untrusted: bool = False) ->
         else:
             tx = ty = 0.0
         m = VG.mul(VG.translate(tx, ty), VG.mul(VG.scale(sx, sy), VG.translate(-vb[0], -vb[1])))
-    p = imp.props(root, {})
+    p = imp.props(root, {"color": color} if color else {})
     kids = [c for c in (imp.convert(ch, p) for ch in root) if c is not None]
     g = VM.group(kids, name="SVG importado")
     g["transform"] = m
