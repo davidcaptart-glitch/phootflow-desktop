@@ -31,7 +31,9 @@ Reglas fijas que el usuario **no** puede bajar (§3.1 del Tool Engine y prompt �
 
 - Siempre CONFIRM: compartir con terceros, publicar, enviar archivos o correos, invitar, solicitar aprobación a otra
   persona, enviar a fabricación (`ws:dtf.*` de envío, «Enviar a DTF»), sobrescribir, borrar, operaciones con coste por
-  encima del umbral, mandar un archivo a un proveedor externo (D-165), cambiar permisos.
+  encima del umbral, cambiar permisos.
+- Siempre con **aviso visible** (D-165 B, sin preguntar): mandar una imagen o un documento a un proveedor externo
+  (reducido, sin metadatos; nunca RAW, originales, menores, caras ni lo privado).
 - Nunca (ni con confirmación de la IA; lo hace el usuario a mano): licencias, pagos, compras, claves, borrar
   originales, ajustes de privacidad.
 
@@ -52,9 +54,9 @@ IDENTITY; hoy, «este equipo»).
 | Ajuste | Valores | Por defecto propuesto |
 |---|---|---|
 | Qué puede hacer la IA sin preguntar | Nada (solo CONSULT) · Cambios que se deshacen · Cambios y guardar archivos nuevos | **Cambios que se deshacen** |
-| Enviar imágenes o documentos a un proveedor externo | Nunca · Preguntar cada vez · Permitido para este proyecto | **Preguntar cada vez** |
+| Enviar imágenes o documentos a un proveedor externo | Nunca · Preguntar cada vez · Con aviso | **Con aviso** (D-165 B) |
 | Tope de gasto por tarea / día / mes (estimado) | € | Por tarea: preguntar si supera lo mostrado en el plan |
-| Sugerencias proactivas | Apagadas · Discretas · Normales | **Apagadas** (D-171) |
+| Sugerencias proactivas | Apagadas · Discretas · Normales | **Normales** (D-171 B), con los frenos de `19_AI_CONVERSATION_INTERFACE.md` §6 |
 | Tareas en segundo plano | Permitidas / no | Permitidas mientras PhootFlow esté abierto |
 
 Cada ajuste lleva su enlace «Cambiar en Ajustes ›» desde el aviso que lo use (regla de David).

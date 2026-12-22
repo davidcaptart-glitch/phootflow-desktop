@@ -105,11 +105,11 @@ después, cuando esté resuelto lo de las claves de pago.
 
 ## 8. Qué sale del equipo (D-165)
 
-Por defecto, **solo texto**: la petición, el contexto **resumido** (entorno, herramientas disponibles, nombre y
-medidas del archivo, nunca su contenido) y los resultados de herramientas filtrados. Una imagen o documento solo sale
-si el usuario lo autoriza (Approval Engine, «Enviar imágenes a un proveedor externo»), reducido al tamaño que la tarea
-necesita, sin EXIF/GPS (como `protection/renditions` ya hace con las vistas: JPEG sin metadatos), y nunca un RAW ni
-un original completo. Se cumple el prompt §13 («solo cuando sea necesario y esté autorizado»).
+Siempre sale el texto: la petición, el contexto **resumido** (entorno, herramientas disponibles, nombre y medidas del
+archivo) y los resultados de herramientas filtrados. Una imagen o documento que la tarea necesita sale **con un aviso
+visible** de qué se manda y a qué proveedor (D-165 B, aprobada; Ajustes permite «Preguntar cada vez» o «Nunca»),
+reducido al tamaño que la tarea necesita, sin EXIF/GPS (como `protection/renditions` ya hace con las vistas: JPEG sin metadatos), y nunca un RAW ni
+un original completo, ni menores, caras, Personas o lo privado de LIBRARY. Se cumple el prompt §13 («solo cuando sea necesario y esté autorizado»).
 
 ## 9. Criterios de aceptación
 

@@ -10,7 +10,8 @@ D-169 (personaje), D-170 (animación y origen de las imágenes), D-171 (proactiv
   como control segmentado **MANUAL · HYBRID · IA**. Precedente: `InputMode` (Ratón/Lápiz/Táctil, persistido en
   QSettings, clic derecho con «Cambiar en Ajustes ›»).
 - También en Ctrl+K («Modo: HYBRID») y en Ajustes › «IA y modelos».
-- Guardado: QSettings `ai/mode`. Por defecto: D-172.
+- Guardado: QSettings `ai/mode`. La primera vez se pregunta en la bienvenida, en el **paso 2 junto al asistente**, con
+  **HYBRID marcado como recomendado** (D-172 C, aprobada: «La C, pero se recomiendo el híbrido»).
 - Cambiar de modo nunca cierra nada ni pierde contexto (`19_AI_AGENT_RUNTIME.md` §6).
 
 | Modo | Qué se ve |
@@ -49,8 +50,8 @@ animaciones ni frases. Ver §9 para el riesgo de parecido con personajes de terc
 | Modo del asistente | Qué hace | Por defecto |
 |---|---|---|
 | **OCULTO** | No se ve. Se llama con Ctrl+K «Asistente» o con una tecla (propuesta: F1 con Mayús) | — |
-| **A DEMANDA** | Visible, quieto (IDLE); solo habla si se le pulsa o se le escribe | **Sí** (D-171) |
-| **PROACTIVO** | Visible y puede ofrecer sugerencias (§6) | Opt-in, con la opción de apagar del todo las sugerencias |
+| **A DEMANDA** | Visible, quieto (IDLE); solo habla si se le pulsa o se le escribe | — |
+| **PROACTIVO** | Visible y puede ofrecer sugerencias (§6) | **Sí** (D-171 B, aprobada), con los frenos del §6 y la opción de apagar del todo las sugerencias |
 
 ### 3.3 Partes
 
@@ -79,7 +80,7 @@ animaciones ni frases. Ver §9 para el riesgo de parecido con personajes de terc
 | COMPLETED | tarea terminada | gesto de «listo», 2 s y vuelve a IDLE |
 | ERROR | algo falló | gesto preocupado + aviso; nunca dramático |
 
-Estos 8 estados son **del motor**, no de una mascota: cómo se calculan a partir de la tarea y cómo los pinta cada mascota está en `19_AI_API_CONTRACTS.md` §7.1 (acordado con la sesión de diseño). La mascota es un **paquete intercambiable** (`assets/ai/mascotas/<id>/`): Pula es la elegida por ahora (3 poses —idle, working, speaking— y 4 transiciones, más un distintivo junto a la nube para lo que la pose no dice), y DIXI y MALL-E son alternativas con el mismo formato. Las referencias de David ya traen casi todos estos estados para Pula (§8). Las animaciones respetan «reducir
+Estos 8 estados son **del motor**, no de una mascota: cómo se calculan a partir de la tarea y cómo los pinta cada mascota está en `19_AI_API_CONTRACTS.md` §7.1 (acordado con la sesión de diseño). La mascota es un **paquete intercambiable** (`assets/ai/mascotas/<id>/`): Pula es la elegida por ahora (3 poses —idle, working, speaking— y 4 transiciones, más un distintivo junto a la nube para lo que la pose no dice), y DIXI y VALLY (antes MALL-E) son alternativas con el mismo formato. Las referencias de David ya traen casi todos estos estados para Pula (§8). Las animaciones respetan «reducir
 movimiento» de Windows: si está activo, se muestran imágenes fijas.
 
 ### 3.5 Personalidad
@@ -124,7 +125,7 @@ Las sugerencias salen de **señales que PhootFlow ya calcula**, no de mirar el c
 | búsqueda en Ctrl+K sin resultado | «¿Buscabas …?» |
 
 Reglas de relevancia: como mucho **una** sugerencia cada 10 minutos por entorno; nunca durante un arrastre, un trazo o
-una exportación; nunca la misma dos veces si se descartó («No volver a sugerir esto», como `NoticeBar`); ninguna en
+una exportación; nunca la misma dos veces si se descartó («No sugerir esto», como `NoticeBar`); ninguna en
 MANUAL; nada que requiera leer archivos que el usuario no autorizó. Las sugerencias son locales (plantillas) y gratis:
 no llaman al LLM salvo que el usuario la acepte.
 
@@ -150,20 +151,24 @@ se ve con la casilla desactivada y «Próximamente» (patrón de `app_settings_u
 |---|---|---|---|
 | **Pula** (`00 - GESTION/Pula/`) | Cachorro de husky blanco y negro con gafas y arnés negros con la P de PhootFlow en magenta; hoja de personaje «PHOOTFLOW AI Assistant» con vistas, paleta (rosa `#FF2EA6`, negro `#0B0B0F`, blanco), 8 expresiones y **los 8 estados de interacción del ADDENDUM** (Idle, Escuchando, Pensando, Trabajando con portátil, Sugerencia con bombilla, Necesita aprobación, Tarea completada, Aviso/Error) y tres maquetas de uso (modo Hybrid, mensaje de ayuda, sugerencia proactiva); 6 clips de 4 s (sentado, jadeo, ladrar, pasar a trabajar, teclear, de hablar a reposo) y una presentación vertical de 27 s | **La hoja de estados completa** como especificación visual del §3.4; las maquetas de burbuja (borde magenta, fondo oscuro) como estilo de la nube; los clips como guía de movimiento; el tono «Cercano · Colaborativo · Inspirador» | Los vídeos tal cual (pesan y son 1280×720 sin transparencia: hacen falta versiones con alfa) |
 | **DIXI** (`00 - GESTION/DIXI/`) | Dinosaurio verde con crestas magenta, chaqueta negra con neón y la P, zapatillas; un clip «esperando una orden» de 4 s | Alternativa «Creativo · Curioso · Experimental»; la chaqueta con la P como forma de llevar la marca | — |
-| **MALL-E** (`00 - GESTION/MALL-E/`) | Robot negro mate con orugas, ojos-lente con anillo magenta, antena y mochila de herramientas; clip de 4 s | Alternativa «Organizado · Técnico · Eficiente»: encaja con el AI Control Center (operaciones) | **Riesgo**: el nombre recuerda mucho a WALL·E (Pixar/Disney) y a DALL·E (OpenAI), y un robot con orugas y ojos de prismático también recuerda a WALL·E. Antes de usarlo, revisión de marcas (D-169) |
+| **VALLY**, antes MALL-E (`00 - GESTION/MALL-E/`) | Robot negro mate con orugas, ojos-lente con anillo magenta, antena y mochila de herramientas; clip de 4 s | Alternativa «Organizado · Técnico · Eficiente»: encaja con el AI Control Center (operaciones) | El nombre MALL-E recordaba a WALL·E (Pixar/Disney) y a DALL·E (OpenAI): ahora es **VALLY** (D-169). Queda el parecido del diseño (robot con orugas y ojos de prismático, como WALL·E): a revisar en la versión final, junto con el registro del nombre |
 | **Gemini_Generated_Image…jpeg** | Cartel vertical «¡Elige a tu asistente favorito!» con los tres sobre un escenario y «¡VOTA AHORA!» | La idea de que el usuario **elija** su compañero (personaje configurable, ADDENDUM §6) y los lemas de cada uno | La votación pública no es parte del producto (decisión de marketing de David) |
-| **PHOOTFLOW_Asistentes_Reel_presentacion.mp4** | Reel vertical de 19 s, fondo claro: «PULA · Tu compañero creativo · Siempre a tu lado», «DIXI · Tu explorador creativo · Ideas sin límites», «MALL-E · Tu asistente de operaciones · Todo bajo control» | Los lemas y la asignación de papel: Pula = HYBRID (compañero), MALL-E = AI MODE (operaciones), DIXI = exploración creativa | — |
+| **PHOOTFLOW_Asistentes_Reel_presentacion.mp4** | Reel vertical de 19 s, fondo claro: «PULA · Tu compañero creativo · Siempre a tu lado», «DIXI · Tu explorador creativo · Ideas sin límites», «MALL-E (hoy VALLY) · Tu asistente de operaciones · Todo bajo control» | Los lemas y la asignación de papel: Pula = HYBRID (compañero), VALLY = AI MODE (operaciones), DIXI = exploración creativa | — |
 
-### Indicaciones de David (22/12/2026, no cierran D-169 ni D-172)
+### Decisiones de David (22/12/2026): D-169 A + C, D-171 B y D-172 C
 
 - **Elección en la bienvenida:** «la idea es que el usuario en la bienvenida, pueda seleccionar uno de los dos y quede
   predeterminado su asistente, pudiendolo cambiar en cualquier momento». La primera vez, la bienvenida pregunta qué
   mascota se quiere (QSettings `ai/mascot`, por defecto `pula`); después se cambia en Ajustes › Asistente.
-- **DIXI y MALL-E preparadas:** «Dejemos preparados también esas dos mascotas pero aún hay que generar los vídeos».
+- **MALL-E pasa a llamarse VALLY** (D-169: «A y haz la C, propon un nombre similar», después «Vally»). Antes de la
+  versión final hay que comprobar que VALLY no esté registrado como marca en la clase de software.
+- **DIXI y VALLY preparadas:** «Dejemos preparados también esas dos mascotas pero aún hay que generar los vídeos».
   Quedan como paquetes de datos con el mismo formato que Pula (`19_AI_API_CONTRACTS.md` §7.1), sin vídeos. Mientras
   no tengan poses, no se ofrecen en la bienvenida (o salen como «Próximamente»).
 - **Solo en HYBRID:** «siempre en el modelo hybrid evidentemente». En MANUAL no aparece y en AUTONOMOUS manda el
   Control Center.
+- **Modo en la bienvenida** (D-172 C): paso 2, junto al asistente, con HYBRID recomendado.
+- **Proactivo encendido** (D-171 B) con los frenos del §6.
 - Pula tiene ya 6 vídeos y la guía visual con bocadillos; las maquetas las hace la sesión de diseño.
 
 ## 9. Origen de las imágenes y riesgos (D-170)
@@ -172,7 +177,7 @@ se ve con la casilla desactivada y «Próximamente» (patrón de `app_settings_u
   nombres de herramienta de vídeo). La protección por derechos de autor de imágenes generadas por IA y las condiciones
   de la herramienta que las generó son **UNVERIFIED**: antes de usarlas como marca o en el programa, revisión jurídica
   y, si conviene, que un ilustrador haga la versión definitiva a partir de ellas (propiedad clara).
-- MALL-E: riesgo de marca y de parecido (§8).
+- VALLY (antes MALL-E): comprobar el registro del nombre y el parecido del diseño con WALL·E antes de la versión final (§8).
 - Pula y DIXI: personajes genéricos (husky, dinosaurio) con ropa propia de PhootFlow; riesgo bajo, pero se comprueba
   que el nombre no esté registrado en la clase de software (UNVERIFIED).
 - Técnica de animación propuesta: secuencias cortas con **transparencia** (WebP/APNG animado o hojas de sprites PNG)
@@ -183,7 +188,7 @@ se ve con la casilla desactivada y «Próximamente» (patrón de `app_settings_u
 
 - En MANUAL no aparece nada de IA salvo el indicador de tareas.
 - La nube nunca tapa la barra de contexto ni el panel fijado de la vista activa (prueba por entorno).
-- Con PROACTIVO apagado no sale ninguna sugerencia; encendido, nunca más de una cada 10 minutos por entorno.
+- PROACTIVO viene encendido (D-171 B); apagado no sale ninguna sugerencia; encendido, nunca más de una cada 10 minutos por entorno.
 - Todos los estados del personaje se ven en una tarea completa (prueba visual con capturas, como
   `tools/` hace para los paneles plegables).
 - Ningún texto fijo fuera de `SL.tr()`; ningún color fuera de `theme.py`.

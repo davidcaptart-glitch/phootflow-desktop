@@ -67,8 +67,8 @@ fijó proveedor, se le pregunta.
 | Entender la petición, planificar, explicar, redactar | LLM del proveedor elegido (BYOK) o plantillas |
 | Analizar una foto (qué hay, calidad) | primero **local** (CLIP, YuNet, YOLOX, nitidez de Events); LLM con visión solo con permiso |
 | Ampliar, quitar fondo, rellenar, vectorizar, preflight, color | **local**, motores de AI TO PRODUCTION (D-105, D-106) |
-| Generar una imagen nueva | proveedor con `image.generate` **solo si David lo aprueba** (D-175) |
-| Vídeo | ninguno (matriz: los dos conocidos cerraron) |
+| Generar una imagen nueva | proveedor con `image.generate`, con la clave del usuario, **solo en GRAPHICS y EDITS**, con procedencia D-112 (D-175 B, aprobada); nunca en AI TO PRODUCTION (D-106) |
+| Vídeo | permitido por D-175 en GRAPHICS y EDITS, pero hoy ningún proveedor verificado (los dos conocidos cerraron) |
 
 ## 5. Unidades y coste
 

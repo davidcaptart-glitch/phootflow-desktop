@@ -193,9 +193,9 @@ plano que pide aprobación también pone `waiting_approval`.
   jadeando = idle; teclear = working; ladrar = speaking; «transitions to working», «transitioning from working» e
   «idle ↔ speaking»). Los clips son H.264 de 720p a 24 fps, 4 s, **sin alfa** y sobre gris claro. Hay que exportar
   versiones con transparencia (WebP/APNG, < 1 MB por pose) antes de meterlos en `assets/`: D-170.
-- **DIXI** y **MALL-E**: paquetes alternativos con el mismo formato (MALL-E, tras la revisión de marcas de D-169).
-- Elección en QSettings `ai/mascot` (por defecto `pula`); comportamiento en `ai/assistant` (`hidden`, `on_demand` por
-  defecto, `proactive`). La mascota y su nube solo aparecen en **HYBRID**. En AUTONOMOUS manda el Control Center.
+- **DIXI** y **VALLY** (antes MALL-E, D-169): paquetes alternativos con el mismo formato, aún sin vídeos (VALLY, tras la revisión de marcas de D-169).
+- Elección en QSettings `ai/mascot` (por defecto `pula`); comportamiento en `ai/assistant` (`hidden`, `on_demand`,
+  `proactive` por defecto, D-171 B). `ai/mode` se elige en la bienvenida con `hybrid` recomendado (D-172 C). La mascota y su nube solo aparecen en **HYBRID**. En AUTONOMOUS manda el Control Center.
 - «Reducir movimiento» del sistema: solo el primer fotograma de cada pose, sin transiciones.
 
 **Tarjeta de aprobación** (`ApprovalView`, de `ai_approval` + el paso):

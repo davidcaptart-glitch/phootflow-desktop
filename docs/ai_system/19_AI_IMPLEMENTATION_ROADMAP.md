@@ -39,7 +39,8 @@ devuelve el documento al punto de control en los 7 módulos (con la vista real, 
 
 ## Fase 2 · HYBRID y AUTONOMOUS sin conexión (plantillas)
 Depende de la fase 1 y de AS-14. Funciona en FREE y PAID sin clave.
-1. Selector de modo en `MenuStrip.add_right` (`ai/mode` en QSettings): MANUAL / HYBRID / AUTONOMOUS.
+1. Selector de modo en `MenuStrip.add_right` (`ai/mode` en QSettings): MANUAL / HYBRID / AUTONOMOUS. La primera vez se
+   elige en la bienvenida, paso 2, junto al asistente, con HYBRID recomendado (D-172 C).
 2. Intérprete de plantillas: el `W.search` de la bienvenida + recetas de Academy + `workspace_context.recommend`
    → plan (receta con `origin="ai"`, sin revisar).
 3. `ai_system/runtime.py` = `Runner` extendido (dependencias, esperas, foco único, conflicto con la edición del
@@ -69,13 +70,22 @@ Depende de la fase 3 y de AS-01, AS-02, AS-04, AS-07 y AS-20. **Bloqueada hasta 
 6. Volver a verificar las APIs y los términos el día que se empiece (la matriz caduca).
 **Aceptación.** Con una clave de prueba propia: un plan pedido en lenguaje natural sale con herramientas del registro
 y no ejecuta nada sin pasar por el Approval Engine; con la red caída, vuelve a plantillas y lo dice; ningún registro
-contiene una clave; por defecto no sale ninguna imagen.
+contiene una clave; una imagen sale con aviso, reducida y sin metadatos, y nunca una de un menor o una cara (D-165 B).
+
+## Fase 4b · Generar imágenes en GRAPHICS y EDITS (D-175 B, aprobada)
+Depende de la fase 4. Herramientas `graphics.ai.generate_image` y `edits.ai.generate_image` (nombres propuestos),
+`external=True`, siempre CONFIRM por coste; el resultado entra como **elemento o capa nueva**, nunca sustituye un
+original, con procedencia `.pfprov.json` + XMP DigitalSourceType (D-112). AI TO PRODUCTION sigue sin generativa
+(D-106). Vídeo: solo cuando haya un proveedor verificado.
+**Aceptación.** Ninguna herramienta generativa aparece fuera de GRAPHICS y EDITS; toda imagen generada lleva su
+procedencia.
 
 ## Fase 5 · Asistente visual (HYBRID)
 Depende de la fase 2 (no de la 4: funciona con plantillas) y de AS-11, AS-12 y AS-13.
 1. Personaje como paquete de datos (estados, animaciones con transparencia, textos) y `ai_avoid_rects()` por vista.
 2. 8 estados; OCULTO / A DEMANDA / PROACTIVO; en pantallas pequeñas, solo el panel.
-3. Señales proactivas (apagadas por defecto) con las reglas de relevancia.
+3. Señales proactivas (encendidas por defecto, D-171 B) con los frenos: una cada 10 min por entorno, nunca durante un
+   trazo, «No sugerir esto».
 **Aceptación.** Nunca tapa lo elegido ni el lienzo activo; en MANUAL no aparece; se apaga del todo desde Ajustes.
 
 ## Fase 6 · Gemini y otros
@@ -90,7 +100,7 @@ Depende del envío de INSIGHTS (FI-24, después del freemium) y de AS-15. Evento
 catálogo y del consentimiento.
 
 ## Fuera de la hoja de ruta hasta que David decida
-Suscripción y créditos PHOOTFLOW AI (AS-03), generar imágenes o vídeo (AS-17), claves de organización (AS-19),
+Suscripción y créditos PHOOTFLOW AI (AS-03, «Ahora no»), claves de organización (AS-19),
 servidor MCP (AS-21), LLM local.
 
 ## Dependencias en una línea

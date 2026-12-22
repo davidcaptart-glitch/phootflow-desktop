@@ -36,8 +36,8 @@ Antes de entrar al contexto, cada dato pasa por:
 3. **Privacidad de LIBRARY**: `Catalog.privacy` (persona representada confirmada + consentimiento) → lo sensible se
    quita (nombres de personas, menores: SPORTS, CELEBRATION, PORTRAIT marcan menores y consentimientos).
 4. **Biometría**: si «Reconocer caras» está apagado (por defecto), ningún dato de caras ni de Personas.
-5. **Qué sale del equipo** (D-165): con un proveedor externo, solo el **resumen** de cada ámbito; el archivo, nunca
-   sin autorización (Approval Engine).
+5. **Qué sale del equipo** (D-165): con un proveedor externo, el **resumen** de cada ámbito; un archivo que la tarea
+   necesita sale con aviso visible (D-165 B), reducido y sin metadatos, y nunca lo que filtra el punto 2.
 6. **Tamaño**: tope de contexto por tarea; se prioriza Session > Asset > Project > Workspace > User.
 
 ## 4. Memoria (prompt §9.2)

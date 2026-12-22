@@ -1,6 +1,6 @@
 # 19 · PHOOTFLOW AI SYSTEM — documento principal
 
-Estado: **PROPUESTO** (22/12/2026). Esta fase solo documenta: no se ha tocado código, bases de datos ni
+Estado: **PROPUESTO**, con 13 decisiones ya aprobadas por David el 22/12/2026 (ver §1). Esta fase solo documenta: no se ha tocado código, bases de datos ni
 infraestructura. Lo que ya existe se marca EXISTING con su archivo y línea; lo demás, PROPOSED, MISSING, BLOCKED o
 UNVERIFIED (`19_AI_SYSTEM_AUDIT.md` §0). Las decisiones abiertas son AS-01…AS-21 = **D-159…D-179**
 (`19_AI_TECHNICAL_DECISIONS.md`). Ninguna está cerrada.
@@ -19,10 +19,15 @@ UNVERIFIED (`19_AI_SYSTEM_AUDIT.md` §0). Las decisiones abiertas son AS-01…AS
 - **La suscripción PHOOTFLOW AI** (PhootFlow paga a los proveedores) choca con D-105 y con las cláusulas de reventa
   de OpenAI y Anthropic (verificadas). Queda diseñada y **no se recomienda para la v1** (AS-03).
 - **Gemini gratis no se puede usar en el EEE** (sus términos): solo con clave de pago. Sora y la vista previa de Veo
-  cerraron en 2026: el vídeo generativo queda fuera.
+  cerraron en 2026. Generar imágenes con la clave del usuario, solo en GRAPHICS y EDITS (D-175 B, aprobada); AI TO
+  PRODUCTION sigue sin generativa (D-106).
 - **Asistente visual**: se recomienda **Pula** en la v1 (ya tiene hoja de personaje con los 8 estados del ADDENDUM).
-  MALL-E necesita revisión de marcas (WALL·E/DALL·E), y las imágenes generadas con IA, una versión final de un
-  ilustrador (AS-11, AS-12).
+  Aprobado (D-169): Pula por defecto, DIXI y **VALLY** (antes MALL-E) como alternativas; falta comprobar el registro
+  del nombre VALLY y decidir el origen de las imágenes (D-170).
+- **Aprobado por David (22/12/2026):** BYOK con plantillas de respaldo (D-159), llamadas directas (D-160), sin
+  suscripción en la v1 (D-161), Anthropic y OpenAI primero (D-162), solo lo marcado (D-164), imágenes con aviso
+  (D-165 B), sin proveedores que entrenen (D-178), limitar autonomía (D-167) comprobada en el programa (D-168), modo
+  elegido en la bienvenida con HYBRID recomendado (D-172 C) y proactivo encendido con frenos (D-171 B).
 - **Cuándo**: después del freemium; la fase 0 (parámetros en las acciones, oyente completo, instalar el historial)
   se puede adelantar porque sirve ya a Ctrl+K, Academy, INSIGHTS e historial (AS-18).
 
