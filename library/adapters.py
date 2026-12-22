@@ -228,7 +228,70 @@ class ProductAdapter(Adapter):
         return out
 
 
-ADAPTERS = (BrandAdapter, SportsAdapter, ProductAdapter)
+class ProjectsAdapter(Adapter):
+    """Los proyectos de un espacio con su `ProjectStore` (o un módulo con `list_projects`/`load`): el proyecto como
+    entidad, sus archivos por referencia (`doc["assets"]`, fichas de `flow_assets`) «pertenecen a» él, y las sesiones
+    de Events que enlaza (`sessions` o `sources` con su carpeta) son parte de él. Solo lee; se edita en su espacio."""
+    store_module = ""
+    entity_type = "project"
+
+    def __init__(self, cfg_dir: str):
+        super().__init__(cfg_dir)
+        self.editable_in = f"ws:{self.name}"
+
+    def _store(self):
+        import importlib
+        mod = importlib.import_module(self.store_module)
+        return getattr(mod, "STORE", mod)
+
+    def collect(self) -> dict:
+        out = {"entities": [], "relations": [], "assets": []}
+        try:
+            st = self._store()
+            listing = st.list_projects(self.cfg)
+        except Exception:                            # noqa: BLE001 — un espacio que falla no para la biblioteca
+            return out
+        for s in listing:
+            try:
+                doc = st.load(self.cfg, s["id"])
+            except Exception:                        # noqa: BLE001 — proyecto dañado: se salta
+                continue
+            if not isinstance(doc, dict) or not doc.get("id"):
+                continue
+            pref = f"{self.name}:{doc['id']}"
+            c = doc.get("client") if isinstance(doc.get("client"), dict) else {}
+            client = str(c.get("name") or c.get("alias") or "")[:120]
+            folders = [x["folder"] for key in ("sessions", "sources") for x in (doc.get(key) or [])
+                       if isinstance(x, dict) and isinstance(x.get("folder"), str) and x["folder"]]
+            data = {"client": client, "status": str(doc.get("status") or "")}
+            if len(folders) == 1:
+                data["folder"] = folders[0]
+            out["entities"].append(_ent(pref, self.entity_type, doc.get("name") or doc["id"], self.name,
+                                        self.editable_in, str(doc.get("notes") or "")[:300], data))
+            for folder in folders:
+                out["relations"].append((pref, "has", session_ref(folder)))
+            for rec in (doc.get("assets") or {}).values():
+                path = rec.get("path") if isinstance(rec, dict) else None
+                if not isinstance(path, str) or not path:
+                    continue
+                out["assets"].append((path, {"type": None, "module": self.name, "workspace": self.name}))
+                out["relations"].append((C.asset_ref(C.asset_id(path)), "belongs_to", pref))
+        return out
+
+
+def _projects(name: str, module: str, entity: str = "project") -> type:
+    return type(f"{name.title().replace('-', '')}Adapter", (ProjectsAdapter,),
+                {"name": name, "store_module": module, "entity_type": entity})
+
+
+# Los espacios con proyectos que ya funcionan. CELEBRATION está en pausa con cambios sin guardar: se añade al
+# reanudarlo (`_projects("celebration", "celebration.store", "event")`).
+WORKSPACE_PROJECTS = (_projects("dtf", "dtf.store"), _projects("tattoo", "tattoo.store"),
+                      _projects("portrait", "portrait.store"), _projects("signage", "signage.store"),
+                      _projects("nightlife", "nightlife.store", "event"),
+                      _projects("real-estate", "realestate.store"), _projects("engraving", "engraving.store"))
+
+ADAPTERS = (BrandAdapter, SportsAdapter, ProductAdapter) + WORKSPACE_PROJECTS
 
 
 def default_adapters(cfg_dir: str) -> list[Adapter]:
