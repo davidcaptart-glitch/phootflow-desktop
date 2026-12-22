@@ -148,6 +148,25 @@ class ModelsPageTest(unittest.TestCase):
         self.assertTrue(th.wait(3000))
         self.assertTrue(eng.closed)
 
+    def test_figura_de_sculpt(self):
+        mod = T.TestModuleDocs("test_figura_con_ficha_y_miniatura")
+        mod.setUp()
+        self.addCleanup(mod.tearDown)
+        win = LU.LibraryScreen(mod.cfg, self.host, catalog=mod.cat)
+        self.addCleanup(win.deleteLater)
+        win.sync_refresh = True
+        win.models_page.sync, win.models_page.engine_factory = True, None
+        win.go("models")
+        win.models_page.set_view("sculpt")
+        g = win.models_page.grid
+        self.assertEqual([g.item(i).text() for i in range(g.count())], [mod.cat.find(types=["model3d.figure"])[0]["name"]])
+        a = mod.cat.find(types=["model3d.figure"])[0]
+        win.pick_asset(a["id"])
+        self.assertIn("Se abre en SCULPT", win.panel.model3d.opens.text())
+        self.assertEqual(win.panel.model3d.lic.currentData(), "own")
+        self.assertIn("se puede compartir", win.panel.model3d.state.text())
+        win.shutdown()
+
     def test_abrir_en_su_modulo(self):
         M.add_folder(self.cfg, self.dir)
         self.win.go("models")

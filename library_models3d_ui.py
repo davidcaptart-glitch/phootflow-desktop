@@ -23,7 +23,7 @@ import icons as IC
 from library import models3d as M
 
 OPENS_IN = {".glb": "RENDER", ".obj": "RENDER", ".step": "FORMS", ".stp": "FORMS", ".iges": "FORMS", ".igs": "FORMS",
-            ".pfform": "FORMS"}
+            ".pfform": "FORMS", ".pfsculpt": "SCULPT"}
 SAID = {"author": "autor", "license": "licencia", "copyright": "copyright", "note": "nota"}
 LICENSE_FILTERS = (("", "Cualquier licencia"), ("ok", "Se puede compartir"), ("private", "Solo uso privado"))
 
@@ -179,7 +179,8 @@ class ModelsPage(QWidget):
 
     # ---------------------------------------------------------- leer
     def scan(self) -> None:
-        if self.win._closed or not M.folders(self.cfg):
+        if self.win._closed or not (M.folders(self.cfg) or M.module_docs(self.cat)
+                                    or (self.engine_factory and M.to_measure(self.cat))):
             self.refresh()
             return
         if self.sync:
@@ -278,7 +279,8 @@ class ModelsPage(QWidget):
         fs = M.folders(self.cfg)
         self.empty.setText("" if rows else (
             "Elige con «Añadir carpeta…» dónde guardas tus modelos 3D (GLB, glTF, OBJ, STL, PLY, 3MF, STEP, IGES). "
-            "Se apuntan donde están: no se copian ni se mueven." if not fs else "Ningún modelo con estos filtros."))
+            "Se apuntan donde están: no se copian ni se mueven. Tus figuras de SCULPT y piezas de FORMS salen solas."
+            if not fs and not allm else "Ningún modelo con estos filtros."))
         self.empty.setVisible(not rows)
         self.grid.setVisible(bool(rows))
 

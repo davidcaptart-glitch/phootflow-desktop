@@ -753,13 +753,14 @@ def _iges_info(path: str) -> dict:
 # ================================================================== leer cualquiera
 def kind_of(path: str) -> str:
     ext = os.path.splitext(path)[1].lower()
-    return "mesh" if ext in MESH_EXT else "solid" if ext in SOLID_EXT else "none"
+    return "mesh" if ext in MESH_EXT or ext == FIGURE_EXT else "solid" if ext in SOLID_EXT else "none"
 
 
 def read(path: str, engine=None, want_scene: bool = False) -> tuple[dict, dict | None]:
     """(ficha `m3d`, escena para la miniatura o None). Nunca lanza: un archivo que no se lee da `error`."""
     ext = os.path.splitext(path)[1].lower()
-    m = {"v": VERSION, "kind": kind_of(path), "format": MESH_EXT.get(ext) or SOLID_EXT.get(ext) or ext[1:].upper(),
+    m = {"v": VERSION, "kind": kind_of(path),
+         "format": MESH_EXT.get(ext) or SOLID_EXT.get(ext) or (FIGURE_FORMAT if ext == FIGURE_EXT else ext[1:].upper()),
          "units": None, "size": None, "size_mm": None, "tris": None, "verts": None, "parts": None, "closed": None,
          "materials": None, "textures": [], "declared": {}, "notes": [], "error": ""}
     sc = None
@@ -774,6 +775,8 @@ def read(path: str, engine=None, want_scene: bool = False) -> tuple[dict, dict |
             _read_solid(path, ext, m, engine)
         elif ext == ".pfform":
             _read_pfform(path, m)
+        elif ext == FIGURE_EXT:
+            sc = _read_figure(path, m)
     except ModelError as e:
         m["error"] = str(e)
     except MemoryError:
@@ -942,6 +945,34 @@ def _read_pfform(path: str, m: dict) -> None:
     m["solid"] = {"params": params, "engine": False}
     m["declared"] = {"tool": "PhootFlow FORMS"}
     m["notes"].append(PF_NOTE)
+
+
+FIGURE_EXT, FIGURE_FORMAT = ".pfsculpt", "PhootFlow SCULPT"
+# Los documentos de los módulos 3D que ya cataloga su adaptador (`library.modules`): aquí solo se les pone la ficha.
+MODULE_DOCS = {"sculpt": "model3d.figure", "forms": "model3d.part"}
+
+
+def _read_figure(path: str, m: dict) -> dict:
+    """Una figura de SCULPT guardada en su sitio (`<cfg>/sculpt/proyectos/<id>/`), leída sin escribir nada: su escena."""
+    from sculpt import scene as SSC
+    from sculpt import store as SST
+    _size_of(path)
+    folder = os.path.dirname(os.path.abspath(path))
+    pid, cfg = os.path.basename(folder), os.path.dirname(os.path.dirname(os.path.dirname(folder)))
+    if os.path.normcase(SST.STORE.path_of(cfg, pid)) != os.path.normcase(os.path.abspath(path)):
+        raise ModelError("Esta figura no está entre las de SCULPT: ábrela desde SCULPT.")
+    try:
+        d = SST.STORE.load(cfg, pid)
+        d["id"] = pid
+        model, notes = SST._model(cfg, d)            # lee mallas y dibujo; `open` guardaría si algo estaba mal
+        sc = SSC.scene(model)
+    except Exception as e:                           # noqa: BLE001 — una figura rara no para la lectura
+        raise ModelError(f"No se ha podido leer la figura ({type(e).__name__}).") from None
+    m["units"], m["declared"] = "mm", {"tool": "PhootFlow SCULPT"}
+    m["notes"] += [str(n)[:200] for n in notes]
+    st = _scene_stats(sc)
+    m.update({k: st[k] for k in ("tris", "verts", "parts", "closed", "materials", "size", "textures")})
+    return sc
 
 
 PF_NOTE = "Medidas y miniatura: con el motor de sólidos, o al abrirlo en FORMS."
@@ -1164,19 +1195,52 @@ def index_one(cat, path: str, folder: str, engine=None, thumb=None, cfg_dir: str
     if first:
         a = cat.update_asset(a["id"], by=by, source="import", perms=_perms("unknown"))
     if thumb is not None and sc is not None and cfg_dir:
-        if (m["tris"] or 0) > THUMB_MAX_TRIS:
-            m["notes"].append("Sin miniatura: demasiados triángulos para pintarla rápido.")
-        else:
-            try:
-                img = thumb(thumb_scene(sc, m))
-                out = thumb_path(cfg_dir, a)
-                os.makedirs(os.path.dirname(out), exist_ok=True)
-                if img is not None and not img.isNull() and img.save(out, "PNG"):
-                    m["thumb"] = os.path.basename(out)
-            except Exception as e:                   # sin OpenGL: ficha sin miniatura
-                m["notes"].append(f"Sin miniatura ({type(e).__name__}).")
+        _paint(thumb, sc, m, a, cfg_dir)
         a = cat.update_asset(a["id"], by=by, source="import", meta={"m3d": m})
     return a
+
+
+def _paint(thumb, sc: dict, m: dict, a: dict, cfg_dir: str, solid: bool = False) -> None:
+    """Pinta y guarda la miniatura (`m["thumb"]`); lo que no sale, a las notas de la ficha."""
+    if (m.get("tris") or 0) > THUMB_MAX_TRIS:
+        m["notes"].append("Sin miniatura: demasiados triángulos para pintarla rápido.")
+        return
+    try:
+        img = thumb(thumb_scene(sc, m, solid=solid))
+        out = thumb_path(cfg_dir, {**a, "meta": {"m3d": m}})
+        os.makedirs(os.path.dirname(out), exist_ok=True)
+        if img is not None and not img.isNull() and img.save(out, "PNG"):
+            m["thumb"] = os.path.basename(out)
+    except Exception as e:                       # sin OpenGL: ficha sin miniatura
+        m["notes"].append(f"Sin miniatura ({type(e).__name__}).")
+
+
+def module_docs(cat) -> list[dict]:
+    """Figuras de SCULPT y piezas de FORMS que ya cataloga su módulo y aún no tienen su ficha 3D al día."""
+    out = []
+    for mod, typ in MODULE_DOCS.items():
+        for r in cat._q("select id from asset where module = ? and type = ?", (mod, typ)):
+            a = cat.asset(r["id"])
+            if a and a["path"] and os.path.isfile(a["path"]) and \
+                    ((a["meta"].get("m3d") or {}).get("sig")) != signature(a["path"]):
+                out.append(a)
+    return out
+
+
+def index_doc(cat, a: dict, thumb=None, cfg_dir: str = "", by: str = "", waiting: bool = False) -> dict:
+    """La ficha de un documento de SCULPT o FORMS que ya está en el catálogo: sin cambiar su tipo, su módulo ni dónde
+    se abre. Es obra de quien lo hizo en PhootFlow: licencia «propia» la primera vez (se puede cambiar)."""
+    m, sc = read(a["path"], want_scene=thumb is not None)
+    old = a["meta"].get("m3d") or {}
+    m["sig"], m["folder"], m["module"] = signature(a["path"]), "", a["module"]
+    if waiting and NO_ENGINE in m["notes"]:
+        m["notes"][m["notes"].index(NO_ENGINE)] = WAITING
+    m["rights"] = old.get("rights") or {"license": "own", "author": "", "url": "", "note": "Hecho en PhootFlow",
+                                        "by": by, "at": time.time()}
+    if thumb is not None and sc is not None and cfg_dir:
+        _paint(thumb, sc, m, a, cfg_dir)
+    perms = _perms(m["rights"]["license"]) if not old else None
+    return cat.update_asset(a["id"], by=by, source="import", meta={"m3d": m}, **({"perms": perms} if perms else {}))
 
 
 def to_measure(cat) -> list[dict]:
@@ -1210,16 +1274,8 @@ def _solid_thumb(cat, a: dict, m: dict, engine, r, thumb, cfg_dir: str, stop, se
         m["notes"] = [n for n in m["notes"] if n != PF_NOTE]
     elif r is None:
         m["solid"]["engine"] = True              # receta vacía: medido, sin cuerpo
-    if thumb is None or not cfg_dir:
-        return
-    try:
-        img = thumb(thumb_scene(sc, m, solid=True))
-        out = thumb_path(cfg_dir, a)
-        os.makedirs(os.path.dirname(out), exist_ok=True)
-        if img is not None and not img.isNull() and img.save(out, "PNG"):
-            m["thumb"] = os.path.basename(out)
-    except Exception as e:                       # sin OpenGL: ficha sin miniatura
-        m["notes"].append(f"Sin miniatura ({type(e).__name__}).")
+    if thumb is not None and cfg_dir:
+        _paint(thumb, sc, m, a, cfg_dir, solid=True)
 
 
 def measure_solids(cat, engine, stop=None, progress=None, seconds: float = MEASURE_SECONDS, by: str = "",
@@ -1276,6 +1332,11 @@ def scan(cat, cfg_dir: str, engine=None, thumb=None, cancelled=lambda: False, pr
     for a in models(cat):
         if a["path"] and C.norm_path(a["path"]) not in seen and not os.path.exists(a["path"]):
             out["missing"] += 1
+    for a in module_docs(cat):                   # las figuras de SCULPT y las piezas de FORMS de sus módulos
+        if cancelled():
+            break
+        index_doc(cat, a, thumb, cfg_dir, by, waiting=engine is not None)
+        out["read"] += 1
     out["measured"] = 0
     if engine is not None and not cancelled():
         out["measured"] = measure_solids(cat, engine, stop, measure_progress, seconds, by, thumb, cfg_dir)

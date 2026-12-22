@@ -554,6 +554,68 @@ class TestSolids(Base):
         self.assertIn(M.NO_ENGINE, m["notes"])
 
 
+class TestModuleDocs(unittest.TestCase):
+    """Figuras de SCULPT y piezas de FORMS que ya cataloga su módulo: ficha, miniatura y licencia propia."""
+
+    def setUp(self):
+        from PySide6.QtWidgets import QApplication
+        QApplication.instance() or QApplication([])
+        self.tmp = tempfile.mkdtemp()
+        self.cfg = os.path.join(self.tmp, "cfg")
+        import vector_model as VM
+        from sculpt import doc as SDOC
+        from sculpt import source as SSRC
+        from sculpt import store as SST
+        from tests import sculpt_drawing as SD
+        draw = VM.new_document(400, 400, "d")
+        draw["root"]["children"] = [SD.layer("Base", VM.ellipse(200, 200, 120, 120, SD.fill("#88AA22")))]
+        vp = os.path.join(self.tmp, "d.pfvector")
+        VM.save(draw, vp)
+        doc, tex = SDOC.from_drawing(SSRC.read(vp))
+        doc["detail"] = 3.0
+        self.fig = SST.save(self.cfg, SDOC.Model(doc, tex))
+        from library import adapters as AD
+        self.cat = C.Catalog(C.default_path(self.cfg), adapters=AD.default_adapters(self.cfg))
+        self.cat.refresh()
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_figura_con_ficha_y_miniatura(self):
+        a = next(a for a in self.cat.find(types=["model3d.figure"]))
+        self.assertEqual((a["module"], a["type"]), ("sculpt", "model3d.figure"))
+        scenes = []
+        r = M.scan(self.cat, self.cfg, thumb=lambda sc: scenes.append(sc))
+        self.assertEqual(r["read"], 1)
+        a = self.cat.asset(a["id"])
+        m = a["meta"]["m3d"]
+        self.assertEqual((m["format"], m["kind"], m["units"], m["error"]), ("PhootFlow SCULPT", "mesh", "mm", ""))
+        self.assertGreater(m["tris"], 100)
+        self.assertEqual(len(scenes), 1)
+        self.assertEqual((a["module"], a["type"]), ("sculpt", "model3d.figure"))    # sigue siendo de SCULPT
+        self.assertTrue(a["perms"]["share"])                                        # hecha aquí: propia
+        self.assertEqual(M.rights_of(a)["license"], "own")
+        self.assertEqual([x["id"] for x in M.models(self.cat, "sculpt")], [a["id"]])
+        from library import link as LK
+        self.assertEqual(LK.open_target(self.cat, a["id"]).env, "sculpt")
+        self.cat.refresh()                                                          # el módulo vuelve a leer
+        self.assertIn("m3d", self.cat.asset(a["id"])["meta"])
+        self.assertEqual(M.scan(self.cat, self.cfg)["read"], 0)                     # y no se relee
+
+    def test_pieza_de_forms_del_modulo(self):
+        from forms import doc as FD
+        from forms import store as FS
+        doc = FD.new_form("Placa")
+        FS.STORE.save(self.cfg, doc)
+        self.cat.refresh()
+        a = next(a for a in self.cat.find(types=["model3d.part"]))
+        M.scan(self.cat, self.cfg)
+        m = self.cat.asset(a["id"])["meta"]["m3d"]
+        self.assertEqual(m["format"], M.FORMS_FORMAT)
+        self.assertIn(M.PF_NOTE, m["notes"])
+        self.assertEqual([x["id"] for x in M.models(self.cat, "forms")], [a["id"]])
+
+
 class TestCrease(unittest.TestCase):
     def test_caja_plana_esfera_suave(self):
         q, n, t, _ = M.crease_normals(CUBE_V, CUBE_T)
