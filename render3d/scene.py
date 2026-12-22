@@ -31,7 +31,10 @@ MAPS = ("base", "orm", "normal", "occlusion", "emissive")
 MATERIAL = {"name": "Material", "color": "#C8C8C8", "opacity": 1.0, "metallic": 0.0, "roughness": 0.5,
             "emissive": "#000000", "emissive_strength": 1.0, "ior": 1.5, "transmission": 0.0, "clearcoat": 0.0,
             "clearcoat_roughness": 0.03, "double_sided": False, "alpha": "opaque", "cutoff": 0.5,
-            "normal_scale": 1.0, "maps": {}}
+            "normal_scale": 1.0, "maps": {}, "tex": {}}
+# Cómo se coloca la textura. `real`: en mm sobre la pieza, esté como esté hecha la malla (`size` = lo que mide una
+# repetición). `uv`: con las UV de la malla (`scale` = cuántas veces se repite). Giro en grados; `offset`, en repeticiones.
+TEX = {"map": "uv", "scale": [1.0, 1.0], "size": [100.0, 100.0], "rotation": 0.0, "offset": [0.0, 0.0]}
 _RANGE = {"opacity": (0, 1), "metallic": (0, 1), "roughness": (0, 1), "emissive_strength": (0, 1000), "ior": (1, 3),
           "transmission": (0, 1), "clearcoat": (0, 1), "clearcoat_roughness": (0, 1), "cutoff": (0, 1),
           "normal_scale": (-4, 4)}
@@ -91,7 +94,25 @@ def material(preset: str | None = None, **kw) -> dict:
     m["alpha"] = m["alpha"] if m["alpha"] in ("opaque", "mask", "blend") else "opaque"
     m["double_sided"] = bool(m["double_sided"])
     m["maps"] = {k: v for k, v in (m.get("maps") or {}).items() if k in MAPS and v}
+    m["tex"] = placement(m.get("tex"))
     return m
+
+
+def placement(t=None) -> dict:
+    """La colocación de una textura, completa y dentro de sus límites."""
+    t = {**copy.deepcopy(TEX), **(t if isinstance(t, dict) else {})}
+    t["map"] = "real" if t["map"] == "real" else "uv"
+    t["size"] = [min(1e6, max(0.01, v)) for v in _vec(t["size"], TEX["size"], 2)]
+    t["scale"] = [v if abs(v) > 1e-6 else 1.0 for v in _vec(t["scale"], TEX["scale"], 2)]
+    t["offset"], t["rotation"] = _vec(t["offset"], TEX["offset"], 2), _num(t["rotation"], 0.0) % 360.0
+    return t
+
+
+def tex_matrix(t: dict) -> np.ndarray:
+    """2×2: de las UV de la malla (o de los mm de la pieza) a las de la textura; luego se suma `offset`."""
+    a = math.radians(t["rotation"])
+    r = np.array([[math.cos(a), math.sin(a)], [-math.sin(a), math.cos(a)]])       # el convenio de KHR_texture_transform
+    return np.diag([1 / v for v in t["size"]]) @ r if t["map"] == "real" else r @ np.diag(t["scale"])
 
 
 def light(type: str = "sun", **kw) -> dict:

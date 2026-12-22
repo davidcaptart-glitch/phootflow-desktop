@@ -18,6 +18,11 @@ PNG = bytes.fromhex("89504e470d0a1a0a0000000d49484452000000010000000108020000009
                     "c9fe92ef0000000049454e44ae426082")
 
 
+def read(path: str) -> bytes:
+    with open(path, "rb") as f:
+        return f.read()
+
+
 def model() -> dict:
     """Un cubo por caras dentro de un grupo, con un material con textura y otro sin ella."""
     sc = SC.new_scene()
@@ -49,12 +54,12 @@ class Escena(unittest.TestCase):
 
     def test_saved_and_opened_is_the_same(self):
         p = self.save()
-        first = open(p, "rb").read()
+        first = read(p)
         doc = SD.STORE.load(self.cfg, self.doc["id"])
         self.assertEqual(json.dumps(doc, sort_keys=True), json.dumps(self.doc, sort_keys=True))
         doc2 = json.loads(json.dumps(doc))
         SD.FS._write_json(p, SD.normalize(doc2), compact=False)
-        self.assertEqual(open(p, "rb").read(), first)
+        self.assertEqual(read(p), first)
         a, _ = SD.resolve(self.doc, self.blobs)
         b, warn = SD.resolve(doc, SD.STORE.blobs(self.cfg, doc["id"]))        # otra sesión: todo desde el disco
         self.assertEqual(warn, [])

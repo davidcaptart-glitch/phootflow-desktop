@@ -17,7 +17,7 @@ import math
 
 import numpy as np
 from PySide6.QtCore import QSize
-from PySide6.QtGui import QColor, QImage, QImageReader, QVector3D, QVector4D
+from PySide6.QtGui import QColor, QImage, QImageReader, QVector2D, QVector3D, QVector4D
 from PySide6.QtOpenGL import QOpenGLBuffer, QOpenGLTexture, QOpenGLVertexArrayObject
 
 from render3d import edges as ED
@@ -33,6 +33,7 @@ MAX_LIGHTS = 8
 MAX_TEX = 4096
 MODES = {"shaded": "Material", "clay": "Arcilla", "hidden": "Líneas ocultas", "wire": "Alambre"}
 GL_LINES, GL_SCISSOR_TEST, GL_POLYGON_OFFSET_FILL = 0x0001, 0x0C11, 0x8037
+GL_CULL_FACE, GL_FRONT, GL_BACK, GL_CW, GL_CCW = 0x0B44, 0x0404, 0x0405, 0x0900, 0x0901
 MAP_UNIT = {"base": 0, "orm": 1, "normal": 2, "occlusion": 3, "emissive": 4}
 SHADOW_UNIT = 5
 SELECT = "#EB0573"                # el magenta de la interfaz
@@ -46,6 +47,9 @@ layout(location = 1) in vec3 aNrm;
 layout(location = 2) in vec2 aUV;
 layout(location = 3) in vec4 aExtra;     // tangente y signo de la bitangente
 uniform mat4 uVP, uM, uNM, uLVP;
+uniform vec3 uScl;                       // lo que agranda la matriz: con ella, vLoc va en mm sobre los ejes de la pieza
+out vec3 vLoc;
+out vec3 vLNrm;
 out vec3 vPos;
 out vec3 vNrm;
 out vec2 vUV;
@@ -57,6 +61,8 @@ void main() {
     vNrm = mat3(uNM) * aNrm;
     vTan = vec4(mat3(uM) * aExtra.xyz, aExtra.w);
     vUV = aUV;
+    vLoc = aPos * uScl;
+    vLNrm = aNrm / uScl;
     vLP = uLVP * w;
     gl_Position = uVP * w;
 }
@@ -69,6 +75,8 @@ in vec3 vNrm;
 in vec2 vUV;
 in vec4 vTan;
 in vec4 vLP;
+in vec3 vLoc;
+in vec3 vLNrm;
 out vec4 frag;
 const int NL = 8;
 uniform int uMode;               // 0 material, 1 arcilla, 2 líneas ocultas
@@ -78,6 +86,11 @@ uniform float uMetal, uRough, uCoat, uCoatRough, uIor, uTrans, uCut, uNScale;
 uniform vec3 uEmis;
 uniform sampler2D uTBase, uTOrm, uTNormal, uTOcc, uTEmis, uShadow;
 uniform int uHBase, uHOrm, uHNormal, uHOcc, uHEmis;
+uniform mat4 uM;
+uniform vec3 uScl;
+uniform int uReal;               // la textura en mm sobre la pieza (`scene.TEX`), no con las UV de la malla
+uniform vec4 uTexM;              // 2×2 por filas
+uniform vec2 uTexO;
 uniform int uCount, uShadowOf;
 uniform vec4 uLPos[NL];          // xyz, w = tipo (0 sol, 1 punto, 2 foco, 3 área)
 uniform vec3 uLDir[NL];          // hacia donde alumbra
@@ -108,6 +121,7 @@ vec3 envBRDF(vec3 F0, float r, float nv) {               // aproximación de Kar
     vec2 ab = vec2(-1.04, 1.04) * a + c.zw;
     return F0 * ab.x + ab.y;
 }
+vec2 onTex(vec2 p) { return vec2(dot(uTexM.xy, p), dot(uTexM.zw, p)); }
 void main() {
     vec3 V = uView.w > 0.5 ? normalize(uView.xyz - vPos) : normalize(uView.xyz);
     vec3 Ng = normalize(vNrm);
@@ -125,16 +139,30 @@ void main() {
     float metal = uMetal, rough = uRough, occ = 1.0;
     vec3 N = Ng, emis = uEmis;
     if (uMode == 0) {
-        if (uHBase == 1) { vec4 t = texture(uTBase, vUV); base *= vec4(toLin(t.rgb), t.a); }
+        vec3 T0 = vTan.xyz, B0 = cross(Ng * side, vTan.xyz) * vTan.w;            // hacia +u y hacia arriba de la imagen
+        vec2 st = vUV, dx = dFdx(vUV), dy = dFdy(vUV);
+        if (uReal == 1) {                                                       // por la cara del cubo a la que mira
+            vec3 qx = dFdx(vLoc), qy = dFdy(vLoc), n = abs(cross(qx, qy)), U = vec3(1.0, 0.0, 0.0), W = vec3(0.0, -1.0, 0.0);
+            if (n.x >= n.y && n.x >= n.z) U = vec3(0.0, 0.0, vLNrm.x < 0.0 ? 1.0 : -1.0);
+            else if (n.y >= n.z) W = vec3(0.0, 0.0, vLNrm.y < 0.0 ? -1.0 : 1.0);
+            else U = vec3(vLNrm.z < 0.0 ? -1.0 : 1.0, 0.0, 0.0);
+            st = vec2(dot(U, vLoc), dot(W, vLoc)); dx = vec2(dot(U, qx), dot(W, qx)); dy = vec2(dot(U, qy), dot(W, qy));
+            T0 = mat3(uM) * (U / uScl); B0 = -(mat3(uM) * (W / uScl));
+        }
+        st = onTex(st) + uTexO; dx = onTex(dx); dy = onTex(dy);
+        if (uHBase == 1) { vec4 t = textureGrad(uTBase, st, dx, dy); base *= vec4(toLin(t.rgb), t.a); }
         if (base.a < uCut) discard;
-        if (uHOrm == 1) { vec3 t = texture(uTOrm, vUV).rgb; rough *= t.g; metal *= t.b; }
-        if (uHOcc == 1) occ = texture(uTOcc, vUV).r;
-        if (uHEmis == 1) emis *= toLin(texture(uTEmis, vUV).rgb);
-        if (uHNormal == 1 && dot(vTan.xyz, vTan.xyz) > 1e-12) {
-            vec3 t = texture(uTNormal, vUV).xyz * 2.0 - 1.0;
+        if (uHOrm == 1) { vec3 t = textureGrad(uTOrm, st, dx, dy).rgb; rough *= t.g; metal *= t.b; }
+        if (uHOcc == 1) occ = textureGrad(uTOcc, st, dx, dy).r;
+        if (uHEmis == 1) emis *= toLin(textureGrad(uTEmis, st, dx, dy).rgb);
+        if (uHNormal == 1 && dot(T0, T0) > 1e-12) {
+            vec3 t = textureGrad(uTNormal, st, dx, dy).xyz * 2.0 - 1.0;
             t.xy *= uNScale;
-            vec3 T = normalize(vTan.xyz - Ng * dot(vTan.xyz, Ng));
-            N = normalize(T * t.x + cross(Ng * side, T) * vTan.w * t.y + Ng * max(t.z, 1e-3));
+            T0 = normalize(T0 - Ng * dot(T0, Ng)); B0 = normalize(B0 - Ng * dot(B0, Ng));
+            float k = sign(uTexM.x * uTexM.w - uTexM.y * uTexM.z);               // la colocación también gira el relieve
+            vec3 T = normalize((T0 * uTexM.w + B0 * uTexM.z) * k), B = (T0 * uTexM.y + B0 * uTexM.x) * k;
+            B = normalize(B - T * dot(B, T));
+            N = normalize(T * t.x + B * t.y + Ng * max(t.z, 1e-3));
         }
     } else {
         base = vec4(vec3(0.42), 1.0); metal = 0.0; rough = 0.9; emis = vec3(0.0);
@@ -508,7 +536,16 @@ class SceneRenderer:
                 p.setUniformValue1f("uSel", 1.0 if nid in self.selected else 0.0)
                 self._matrices(m)
                 it["vao"].bind()
-                f.glDrawArrays(RG.GL_TRIANGLES, 0, it["n"])
+                if glass:                             # primero su cara de atrás y luego la de delante
+                    f.glEnable(GL_CULL_FACE)
+                    f.glFrontFace(GL_CCW if np.linalg.det(m[:3, :3]) >= 0 else GL_CW)
+                    for side in (GL_FRONT, GL_BACK):
+                        f.glCullFace(side)
+                        f.glDrawArrays(RG.GL_TRIANGLES, 0, it["n"])
+                    f.glDisable(GL_CULL_FACE)
+                    f.glFrontFace(GL_CCW)
+                else:
+                    f.glDrawArrays(RG.GL_TRIANGLES, 0, it["n"])
                 it["vao"].release()
         f.glDepthMask(True)
         f.glDisable(GL_POLYGON_OFFSET_FILL)
@@ -538,6 +575,8 @@ class SceneRenderer:
         nm = np.eye(4)
         a = m[:3, :3]
         nm[:3, :3] = np.linalg.inv(a).T if abs(np.linalg.det(a)) > 1e-15 else a
+        s = np.maximum(np.linalg.norm(a, axis=0), 1e-9)
+        self.prog.setUniformValue("uScl", QVector3D(*map(float, s)))
         self.prog.setUniformValue("uM", RG.qmat(m))
         self.prog.setUniformValue("uNM", RG.qmat(nm))
 
@@ -549,6 +588,10 @@ class SceneRenderer:
         for k, u in (("metallic", "uMetal"), ("roughness", "uRough"), ("clearcoat", "uCoat"), ("clearcoat_roughness", "uCoatRough"),
                      ("ior", "uIor"), ("transmission", "uTrans"), ("normal_scale", "uNScale")):
             p.setUniformValue1f(u, float(m[k]))
+        place = m.get("tex") or SC.TEX
+        p.setUniformValue1i("uReal", 1 if place["map"] == "real" else 0)
+        p.setUniformValue("uTexM", QVector4D(*map(float, SC.tex_matrix(place).reshape(-1))))
+        p.setUniformValue("uTexO", QVector2D(*map(float, place["offset"])))
         p.setUniformValue1f("uCut", float(m["cutoff"]) if m["alpha"] == "mask" else -1.0)
         for k, name in (("base", "Base"), ("orm", "Orm"), ("normal", "Normal"), ("occlusion", "Occ"), ("emissive", "Emis")):
             t = self.textures.get(m["maps"].get(k), (None, None))[1] if mode == "shaded" else None

@@ -40,6 +40,17 @@ def box(p: dict, scale: float = 100.0, origin=(0.0, 0.0, 0.0)) -> dict:
     return _split(p, np.stack([u, v], -1), axis * 2 + (sign > 0))
 
 
+def placed(p: dict, tex: dict, scl=(1.0, 1.0, 1.0)) -> dict:
+    """La primitiva con la colocación de la textura (`scene.TEX`) ya escrita en sus UV, para llevarla fuera. `scl`: lo que
+    agranda la matriz del objeto. Es lo mismo que hace el sombreador de `render3d.pbr`."""
+    from render3d.scene import tex_matrix
+    q = {**box({**p, "pos": p["pos"] * np.asarray(scl, float)}, 1.0)} if tex["map"] == "real" else dict(p)
+    if tex["map"] == "real":
+        q["pos"] = q["pos"] / np.asarray(scl, float)
+    q["uv"] = q["uv"] @ tex_matrix(tex).T + tex["offset"]
+    return q
+
+
 def planar(p: dict, axis: str = "z") -> dict:
     """Mirando por el eje, ajustado a 0..1 (el lado que mira a +eje se lee del derecho)."""
     P3 = p["pos"]

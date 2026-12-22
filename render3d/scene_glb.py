@@ -13,6 +13,7 @@ import numpy as np
 
 from render3d import glb as GLB
 from render3d import scene as SC
+from render3d import uv as UV
 
 MM = 0.001
 IMAGES = ("image/png", "image/jpeg", "image/webp")
@@ -102,12 +103,20 @@ def glb_bytes(sc: dict, name: str = "Escena", generator: str = "PhootFlow") -> b
             ref["source"] = src
         tex[tid] = w.add("textures", ref)
     mats = {mid: w.add("materials", _material(w, m, tex, used)) for mid, m in sc["materials"].items()}
-    meshes = {}
-    for mid, me in sc["meshes"].items():
-        prims = []
+    meshes, wm = {}, SC.world_matrices(sc)
+    scale = {n["id"]: tuple(np.round(np.maximum(np.linalg.norm(wm[n["id"]][:3, :3], axis=0), 1e-9), 6)) for n in sc["nodes"]}
+
+    def key(n: dict) -> tuple:                         # la textura en mm depende de lo que agranda cada objeto su malla
+        real = any((sc["materials"].get(p.get("mat")) or SC.MATERIAL)["tex"].get("map") == "real" for p in sc["meshes"][n["mesh"]]["prims"])
+        return n["mesh"], scale[n["id"]] if real else (1.0, 1.0, 1.0)
+    for mk in dict.fromkeys(key(n) for n in sc["nodes"] if n["mesh"] in sc["meshes"]):
+        me, prims = sc["meshes"][mk[0]], []
         for p in me["prims"]:
             if not len(p["tri"]):
                 continue
+            m = sc["materials"].get(p.get("mat"))
+            if m and m["maps"] and m["tex"] != SC.TEX:
+                p = UV.placed(p, m["tex"], mk[1])
             att = {"POSITION": w.accessor((p["pos"] * MM).astype(np.float32), "VEC3", GLB.ARRAY_BUFFER, minmax=True),
                    "NORMAL": w.accessor(p["nrm"].astype(np.float32), "VEC3", GLB.ARRAY_BUFFER)}
             if p["uv"].any():
@@ -117,7 +126,7 @@ def glb_bytes(sc: dict, name: str = "Escena", generator: str = "PhootFlow") -> b
                 pr["material"] = mats[p["mat"]]
             prims.append(pr)
         if prims:
-            meshes[mid] = w.add("meshes", {"name": me["name"], "primitives": prims})
+            meshes[mk] = w.add("meshes", {"name": me["name"], "primitives": prims})
     shown = {n["id"] for n in SC.visible_nodes(sc)}
     idx = {n["id"]: i for i, n in enumerate(n for n in sc["nodes"] if n["id"] in shown)}
     for n in sc["nodes"]:                              # lo oculto no viaja
@@ -126,8 +135,8 @@ def glb_bytes(sc: dict, name: str = "Escena", generator: str = "PhootFlow") -> b
         g = {"name": n["name"]}
         if not np.allclose(n["matrix"], np.eye(4)):
             g["matrix"] = _col(n["matrix"])
-        if n["mesh"] in meshes:
-            g["mesh"] = meshes[n["mesh"]]
+        if n["mesh"] in sc["meshes"] and key(n) in meshes:
+            g["mesh"] = meshes[key(n)]
         kids = [idx[k["id"]] for k in sc["nodes"] if k.get("parent") == n["id"] and k["id"] in idx]
         if kids:
             g["children"] = kids
@@ -184,11 +193,13 @@ def _tex(info, k: str, texs: dict, out: dict, skipped: list, name: str) -> None:
         return
     if info.get("texCoord", 0) != 0:
         skipped.append(f"{name}: «{k}» usa un segundo juego de UV")
-    elif "KHR_texture_transform" in (info.get("extensions") or {}):
-        skipped.append(f"{name}: «{k}» con la textura desplazada o escalada")
-        out[k] = texs[info["index"]]
-    else:
-        out[k] = texs[info["index"]]
+        return
+    out[k] = texs[info["index"]]
+    t = (info.get("extensions") or {}).get("KHR_texture_transform")
+    place = SC.placement({"scale": t.get("scale"), "offset": t.get("offset"),
+                          "rotation": math.degrees(SC._num(t.get("rotation"), 0.0))} if isinstance(t, dict) else None)
+    if out.setdefault("", place) != place:             # aquí la colocación es una por material
+        skipped.append(f"{name}: «{k}» con otra colocación que el color")
 
 
 def _read_material(m: dict, texs: dict, skipped: list, i: int) -> dict:
@@ -200,6 +211,7 @@ def _read_material(m: dict, texs: dict, skipped: list, i: int) -> dict:
     _tex(pbr.get("metallicRoughnessTexture"), "orm", texs, maps, skipped, name)
     for k, src in (("normal", "normalTexture"), ("occlusion", "occlusionTexture"), ("emissive", "emissiveTexture")):
         _tex(m.get(src), k, texs, maps, skipped, name)
+    place = maps.pop("", None)
     for e in sorted(set(ext) - READS):
         skipped.append(f"{name}: {e}")
     coat = ext.get("KHR_materials_clearcoat") or {}
@@ -212,7 +224,7 @@ def _read_material(m: dict, texs: dict, skipped: list, i: int) -> dict:
         ior=(ext.get("KHR_materials_ior") or {}).get("ior", 1.5), clearcoat=coat.get("clearcoatFactor", 0.0),
         clearcoat_roughness=coat.get("clearcoatRoughnessFactor", 0.0), double_sided=m.get("doubleSided", False),
         alpha=str(m.get("alphaMode", "OPAQUE")).lower(), cutoff=m.get("alphaCutoff", 0.5),
-        normal_scale=(m.get("normalTexture") or {}).get("scale", 1.0), maps=maps)
+        normal_scale=(m.get("normalTexture") or {}).get("scale", 1.0), maps=maps, tex=place)
 
 
 def parse(data: bytes) -> tuple[dict, list[str]]:
