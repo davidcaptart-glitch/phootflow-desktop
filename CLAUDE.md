@@ -1019,6 +1019,12 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   `accessor_array` = lector mínimo. Vídeo MP4 (mp4v) de una vuelta con `OffscreenRenderer` (`export_turntable`,
   6 s a 30 fps, 1080×1350, con cancelar). Pruebas en `tests/test_fashion_export3d.py` (el vídeo necesita OpenGL:
   con `offscreen` se salta).
+  Colecciones (fase 5, motor sin ventanas, `fashion_collection.py`; la interfaz espera maqueta): en
+  `doc["collections"]` (ya reservado en el formato) = {id, name, season, category, notes, items: [{garment,
+  colorway|None}]}; `add_item`/`add_all_colorways` (sin repetir), `move_item`, `clean` (prendas o combinaciones
+  borradas), `item_garment` = copia con la combinación aplicada, `compare_rows` + `differs` (columnas que cambian),
+  `render_thumbs` con `OffscreenRenderer` y `contact_sheet`/`export_sheet` (hoja PNG). Pruebas en
+  `tests/test_fashion_collection.py`.
   Ficha técnica en PDF (`fashion_techpack.py`, «Ficha técnica…»): por técnica (`TECHNIQUES` DTF/serigrafía/bordado/
   sublimación), portada, medidas por talla, una página por zona acotada y avisos orientativos (`summary`, `preview`).
   La técnica elegida para cada arte en la barra de FashionMezcla (`L["tech"]`, `FX.zone_tech` = la más repetida de la
