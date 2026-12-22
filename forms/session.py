@@ -14,8 +14,10 @@ SOFT = ("fillet", "chamfer")                  # lo que puede faltar sin que la p
 
 
 class Session:
-    def __init__(self, engine, doc: dict | None = None, mesh: dict | None = None):
+    def __init__(self, engine, doc: dict | None = None, mesh: dict | None = None,
+                 files: str | None = None):
         self.engine, self.doc, self.mesh = engine, doc or D.new_form(), mesh
+        self.files = files                          # la carpeta del documento: ahí están los cuerpos importados
         self.result: dict | None = None             # lo último que ha dicho el motor
         self.shown: dict | None = None              # lo que se enseña: el último sólido bueno
         self.stale = False                          # lo que se enseña no es lo que dice la receta
@@ -35,7 +37,7 @@ class Session:
     def rebuild(self, seconds: float | None = None, cancel=None, progress=None) -> dict | None:
         from .engine import EngineError
         try:
-            r = self.engine.call("rebuild", {**D.plan(self.part, common=self.doc["params"]), "topology": True, "mesh": self.mesh}, seconds,
+            r = self.engine.call("rebuild", {**D.plan(self.part, common=self.doc["params"], files=self.files), "topology": True, "mesh": self.mesh}, seconds,
                                  progress, cancel)
         except EngineError as e:
             self.error, self.stale = str(e), True

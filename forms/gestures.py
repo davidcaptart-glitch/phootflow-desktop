@@ -227,7 +227,7 @@ def pull(doc: dict, sketch: str, d: float) -> str:
     """Tirar de un contorno dibujado: hacia fuera suma; hacia dentro corta."""
     if abs(d) < 1e-9:
         raise GestureError("No se ha movido")
-    first = not any(f["type"] == "extrude" for f in doc["features"])
+    first = not D.has_body(doc)
     return D.add(doc, "extrude", sketch=sketch, op="new" if first else "add" if d > 0 else "cut", distance=_tidy(d))
 
 

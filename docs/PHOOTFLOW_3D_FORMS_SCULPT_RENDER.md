@@ -774,7 +774,13 @@ resultado) [C]:
 - **Cerrado no es lo mismo que válido.** Se miran las dos cosas. Un sólido no válido entra como referencia, no como pieza.
 - Las caras llegan como revolución o B-spline, aunque sean planos y cilindros: hay que reconvertirlas (§6.17).
 
-**Sin probar:** nombres y colores, cambiar una medida, ensamblajes en STEP y cualquier STEP real.
+**Hecho en FORMS v1** (22/12/2026, `forms/importer.py`) [C]: se cose a 0,0001 · 0,001 · 0,01 · 0,05 mm y se para en la
+primera que no deja lados abiertos. Después cada B-spline que ya es un plano, un cilindro, una recta o un círculo se cambia
+por el de verdad y se juntan los trozos, y solo se acepta si el sólido sigue válido, cerrado y con el mismo volumen y
+superficie. En el poste, de 636 aristas a 65, volumen con 1,7e-7 de diferencia y **de 7,2 a 0,11 s** al abrirlo; antes, reflejarlo
+tumbaba OCCT. Del conjunto, 10 cuerpos entran como sólidos (dos, reparados al leerlos) y el tablero, solo como referencia; 24 s.
+
+**Sin probar:** cualquier STEP real. Los nombres, colores y copias giradas de un conjunto STEP se leen bien en uno sintético.
 
 **En FORMS**
 

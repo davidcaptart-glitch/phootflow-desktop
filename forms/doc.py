@@ -36,6 +36,10 @@ Se guarda la **receta**; el sólido se rehace. Un número puede ser un número o
   («body»). `count` cuenta también la de partida. Un eje es «X», «Y», «Z» (por el origen) o una arista o cara con la
   dirección que tenía al elegirla: {"edge" | "face": referencia, "d": [x, y, z]}. Un redondeo no se repite.
 
+- `import`: un cuerpo de un STEP o un IGES (`forms.importer`): `file` = su copia en `cuerpos/`, junto al documento y con
+  su huella por nombre; `ref` = solo se mira; `faces` = el número con que se conoce cada cara, que sigue siendo el suyo
+  al actualizar desde el original.
+
 **Referencias a caras y aristas.** Nunca un número de orden. Cada cara lleva nombres que dicen quién la hizo y su papel
 («f2/side/e7», «f2/end», «f5/round/k1»); una arista es el cruce de dos caras. `forms.occt_ops` los sigue con lo que
 OCCT informa de cada operación. Si una referencia no está, o podría ser más de una, la operación **falla y se dice**;
@@ -60,13 +64,14 @@ from . import params as PA
 from . import solve as SO
 
 FORMAT, VERSION, EXT = "phootflow-form", 2, ".pfform"
-TYPES = ("sketch", "extrude", "hole", "fillet", "push", "chamfer", "revolve", "slot", "shell", "linear", "circular", "mirror")
+TYPES = ("sketch", "extrude", "hole", "fillet", "push", "chamfer", "revolve", "slot", "shell", "linear", "circular", "mirror",
+         "import")
 REPEATS = ("extrude", "hole", "push", "revolve", "slot", "linear", "circular", "mirror")      # lo que se puede repetir
 PLANES = ("XY", "XZ", "YZ")
 OPS = ("new", "add", "cut")
 NAMES = {"sketch": "Boceto", "extrude": "Extrusión", "hole": "Agujero", "fillet": "Redondeo", "push": "Empujar cara",
          "chamfer": "Chaflán", "revolve": "Revolución", "slot": "Ranura", "shell": "Vaciar", "linear": "Patrón lineal",
-         "circular": "Patrón circular", "mirror": "Simetría"}
+         "circular": "Patrón circular", "mirror": "Simetría", "import": "Importado"}
 MAX_COPIES = 500
 
 
@@ -121,6 +126,12 @@ def get(part: dict, fid: str) -> dict:
         if f["id"] == fid:
             return f
     raise KeyError(fid)
+
+
+def has_body(part: dict) -> bool:
+    """¿Hay ya algo hecho, o lo siguiente empieza la pieza?"""
+    return any(f["type"] in ("extrude", "revolve", "import") and not f.get("ref") and not f.get("off")
+               for f in part["features"])
 
 
 def uses(part: dict, fid: str) -> list[str]:
@@ -455,9 +466,9 @@ def values(part: dict, common: dict | None = None) -> dict:
     return PA.resolve({**(common or {}), **part["params"]})
 
 
-def plan(part: dict, upto: str | None = None, common: dict | None = None) -> dict:
+def plan(part: dict, upto: str | None = None, common: dict | None = None, files: str | None = None) -> dict:
     """La receta de una pieza con todo en números, lista para `Engine.call("rebuild", …)`. Lo que ya se sabe que falla va en
-    `error` de su paso; el motor sigue con las demás operaciones que no dependan de él."""
+    `error` de su paso (`files` = carpeta del documento, donde están los cuerpos importados); el motor sigue con las demás operaciones que no dependan de él."""
     steps, err = [], None
     try:
         vals = values(part, common)
@@ -510,6 +521,15 @@ def plan(part: dict, upto: str | None = None, common: dict | None = None) -> dic
                     raise ValueError("No hay aristas elegidas")
             elif s["type"] == "push":
                 s["face"], s["distance"] = f["face"], PA.number(f["distance"], vals)
+            elif s["type"] == "import":
+                if not re.fullmatch(r"cuerpos/[0-9a-f]{64}\.brep", str(f.get("file"))):       # nunca fuera de su carpeta
+                    raise ValueError("El cuerpo importado está mal apuntado")
+                if not files:
+                    raise _Lost("Falta la carpeta del documento, donde está el cuerpo importado")
+                s.update(path=os.path.join(files, *f["file"].split("/")), sha256=f["file"][8:-5], faces=f.get("faces"),
+                         ref=bool(f.get("ref")), op=f.get("op", "new"))
+                if s["op"] not in OPS:
+                    raise ValueError(f"No conozco «{s['op']}»")
             elif s["type"] in TYPES:
                 _more(s, f, vals, solved, kinds, failed)
             else:

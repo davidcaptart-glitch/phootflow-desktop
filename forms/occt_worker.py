@@ -30,15 +30,16 @@ def main() -> int:
     sys.path.insert(0, a.packages)
     sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     try:
+        from forms import occt_import as I
         from forms import occt_ops as O
     except Exception as e:                             # noqa: BLE001 - falta una DLL, bloqueado…
         say(event="ready_failed", message=f"{type(e).__name__}: {e}")
         return 1
     say(event="ready", engine="occt", version=O.version(), pid=os.getpid(),
         load_ms=round((time.perf_counter() - t) * 1000))
-    ops = dict(O.OPS)
+    ops = {**O.OPS, **I.OPS}
     if a.test:
-        ops.update(O.TEST_OPS)
+        ops.update({**O.TEST_OPS, **I.TEST_OPS})
     for line in sys.stdin:
         try:
             msg = json.loads(line)

@@ -119,12 +119,13 @@ def read_3mf(path: str) -> tuple[np.ndarray, np.ndarray]:
 
 
 # ---------------------------------------------------------------------------------------------- exportar
-def export(engine, doc: dict, path: str, deflection: float = 0.02, angle: float = 8.0, progress=None) -> dict:
+def export(engine, doc: dict, path: str, deflection: float = 0.02, angle: float = 8.0, progress=None,
+           common: dict | None = None, files: str | None = None) -> dict:
     ext = os.path.splitext(path)[1].lower()
     if ext not in FORMATS:
         raise ExportError(f"No sé guardar «{ext}». Vale: STEP, STL y 3MF")
     kind = FORMATS[ext]
-    data = {**D.plan(doc), "mesh": None if kind == "STEP" else {"deflection": deflection, "angle": angle, "f64": True},
+    data = {**D.plan(doc, common=common, files=files), "mesh": None if kind == "STEP" else {"deflection": deflection, "angle": angle, "f64": True},
             "step": doc.get("name") or "Pieza" if kind == "STEP" else None}
     r = engine.call("rebuild", data, progress=progress)
     if not r["body"]:

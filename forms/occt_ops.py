@@ -17,6 +17,7 @@ import os
 import struct
 import time
 
+from OCP.BinTools import BinTools
 from OCP.BRep import BRep_Builder, BRep_Tool
 from OCP.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Surface
 from OCP.BRepAlgoAPI import BRepAlgoAPI_Cut, BRepAlgoAPI_Fuse
@@ -34,6 +35,8 @@ from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox, BRepPrimAPI_MakeCylinder, BRepP
 from OCP.Bnd import Bnd_Box
 from OCP.GCPnts import GCPnts_QuasiUniformDeflection
 from OCP.Geom import Geom_BSplineCurve
+from OCP.GeomAdaptor import GeomAdaptor_Curve, GeomAdaptor_Surface
+from OCP.GeomConvert import GeomConvert_CurveToAnaCurve, GeomConvert_SurfToAnaSurf
 from OCP.GeomAbs import GeomAbs_CurveType as CT
 from OCP.GeomAbs import GeomAbs_JoinType
 from OCP.GeomAbs import GeomAbs_SurfaceType as ST
@@ -46,7 +49,7 @@ from OCP.ShapeUpgrade import ShapeUpgrade_UnifySameDomain
 from OCP.TopAbs import TopAbs_Orientation, TopAbs_ShapeEnum
 from OCP.TopExp import TopExp, TopExp_Explorer
 from OCP.TopLoc import TopLoc_Location
-from OCP.TopoDS import TopoDS, TopoDS_Compound, TopoDS_Vertex
+from OCP.TopoDS import TopoDS, TopoDS_Compound, TopoDS_Shape, TopoDS_Vertex
 from OCP.collections import (Array1_double, Array1_gp_Pnt, Array1_int, List_TopoDS_Shape,
                              IndexedDataMap_TopoDS_Shape_List_TopoDS_Shape_TopTools_ShapeMapHasher as Ancestors,
                              IndexedMap_TopoDS_Shape_TopTools_ShapeMapHasher as ShapeMap)
@@ -112,6 +115,44 @@ def subshapes(shape, kind) -> list:
 def items(lst) -> list:
     """Una lista de OCCT. Sin llegar al final de su iterador: acabarlo lanza una excepción de C++ que cuesta 0,5 ms."""
     return [x for _, x in zip(range(lst.Size()), lst)]
+
+
+ANA = 1e-5                       # mm: una B-spline a menos de esto de un plano o un cilindro lo es
+
+
+def surface(face):
+    """La superficie de una cara. Lo importado llega a menudo como B-spline o revolución: si es un plano, un cilindro o un
+    cono, se da como tal (la cara no se toca)."""
+    s = BRepAdaptor_Surface(TopoDS.Face(face))
+    if s.GetType() in SURF:
+        return s
+    try:
+        c = GeomConvert_SurfToAnaSurf(BRep_Tool.Surface_s(TopoDS.Face(face)))
+        g = c.ConvertToAnalytical(ANA)
+        if g is not None and c.Gap() <= ANA:
+            a = GeomAdaptor_Surface(g)
+            if a.GetType() in SURF:
+                return a
+    except Exception:                                          # noqa: BLE001 - se queda como llegó
+        pass
+    return s
+
+
+def curve(e):
+    """Lo mismo con una arista: recta, círculo o elipse aunque llegue como B-spline."""
+    c = BRepAdaptor_Curve(e)
+    if c.GetType() in CURVE:
+        return c
+    try:
+        a, z = c.FirstParameter(), c.LastParameter()
+        g = GeomConvert_CurveToAnaCurve.ComputeCurve_s(BRep_Tool.Curve_s(e, 0.0, 1.0), ANA, a, z, 0.0, 0.0, 0.0)
+        if g is not None:
+            n = GeomAdaptor_Curve(g)
+            if n.GetType() in CURVE:
+                return n
+    except Exception:                                          # noqa: BLE001
+        pass
+    return c
 
 
 def _xyz(p) -> tuple[float, float, float]:
@@ -380,12 +421,17 @@ def world_frame(name: str, offset: float) -> Frame:
 def face_frame(face) -> Frame:
     """El plano de una cara, siempre igual para el mismo plano: origen = el del mundo proyectado; x = X (o Y) del
     mundo proyectada. No depende de cómo guarde OCCT la cara."""
-    s = BRepAdaptor_Surface(TopoDS.Face(face))
+    s = surface(face)
     if s.GetType() != ST.GeomAbs_Plane:
         raise ValueError("Esa cara no es plana")
     pl = s.Plane()
     n = _xyz(pl.Axis().Direction())
-    if not pl.Direct():
+    if isinstance(s, GeomAdaptor_Surface):                     # hacia dónde mira la de verdad
+        r, p, u, v = BRepAdaptor_Surface(TopoDS.Face(face)), gp_Pnt(), gp_Vec(), gp_Vec()
+        r.D1((r.FirstUParameter() + r.LastUParameter()) / 2, (r.FirstVParameter() + r.LastVParameter()) / 2, p, u, v)
+        if sum(a * b for a, b in zip(_xyz(u.Crossed(v)), n)) < 0:
+            n = tuple(-c for c in n)
+    elif not pl.Direct():
         n = tuple(-c for c in n)
     if face.Orientation() == REVERSED:
         n = tuple(-c for c in n)
@@ -506,11 +552,13 @@ class State:
         self.sketches: dict[str, tuple[Frame, dict]] = {}
         self.tools: dict[str, list[tuple[str, Body]]] = {}      # lo que ha sumado o quitado cada operación
         self.notes: list[str] = []
+        self.refs: dict[str, Body] = {}                         # lo importado que solo se mira
 
     def copy(self) -> "State":
         s = State()
         s.body, s.sketches, s.tools = self.body, dict(self.sketches), dict(self.tools)
         s.kin.up = dict(self.kin.up)
+        s.refs = self.refs
         return s
 
 
@@ -521,7 +569,7 @@ def _join(st: State, tool: Body, op: str, fid: str = "") -> Body:
         if op == "cut":
             raise ValueError("No hay nada que cortar")
         if op == "new" and st.body is not None:
-            raise ValueError("Esta prueba solo lleva un cuerpo: usa «sumar»")
+            raise ValueError("La pieza ya está empezada: usa «sumar» o «cortar»")
         return tool
     mk = (BRepAlgoAPI_Fuse if op == "add" else BRepAlgoAPI_Cut)(st.body.shape, tool.shape)
     if not mk.IsDone():
@@ -576,6 +624,30 @@ def _regions(sk: dict, fr: Frame, pick) -> list:
     if not regs:
         raise ValueError("El boceto no tiene ningún contorno cerrado")
     return regs
+
+
+def op_import(st: State, s: dict) -> None:
+    """Un cuerpo traído de un STEP o un IGES, tal como se guardó. Sus caras se llaman como dice `faces`."""
+    try:
+        with open(s["path"], "rb") as f:
+            same = hashlib.sha256(f.read()).hexdigest() == s["sha256"]
+    except OSError:
+        raise Lost("El cuerpo importado no está en la carpeta del documento") from None
+    if not same:
+        raise Lost("El cuerpo importado está dañado")
+    shape = TopoDS_Shape()
+    if not BinTools.Read_s(shape, s["path"]) or shape.IsNull():
+        raise ValueError("El cuerpo importado no se puede leer")
+    b = Body(shape)
+    names = s.get("faces") or range(1, len(b.names) + 1)
+    if len(names) != len(b.names):
+        raise ValueError("El cuerpo importado no cuadra con sus caras")
+    for (f, _), k in zip(b.faces(), names):
+        b.tag(f, [f"{s['id']}/face/{k}"])
+    if s["ref"]:
+        st.refs = {**st.refs, s["id"]: b}
+    else:
+        st.body = _join(st, b, s["op"], s["id"])
 
 
 def op_extrude(st: State, s: dict) -> None:
@@ -815,7 +887,7 @@ def _direction(st: State, d) -> tuple[tuple, tuple]:
     got = []
     if "edge" in d:
         for e in find_edges(st.body, st.kin, d["edge"]):
-            c = BRepAdaptor_Curve(e)
+            c = curve(e)
             if c.GetType() == CT.GeomAbs_Line:
                 got.append((_xyz(c.Line().Location()), _xyz(c.Line().Direction())))
             elif c.GetType() == CT.GeomAbs_Circle:
@@ -825,7 +897,7 @@ def _direction(st: State, d) -> tuple[tuple, tuple]:
     else:
         for i in find_faces(st.body, st.kin, d["face"]):
             f = TopoDS.Face(st.body.map.FindKey(i + 1))
-            a = BRepAdaptor_Surface(f)
+            a = surface(f)
             if a.GetType() == ST.GeomAbs_Plane:
                 fr = face_frame(f)
                 got.append((area(f)[1], fr.n))
@@ -955,7 +1027,7 @@ def op_mirror(st: State, s: dict) -> None:
     _repeat(st, s, [("m", t)])
 
 
-APPLY = {"sketch": op_sketch, "extrude": op_extrude, "hole": op_hole, "push": op_push, "fillet": op_fillet,
+APPLY = {"sketch": op_sketch, "import": op_import, "extrude": op_extrude, "hole": op_hole, "push": op_push, "fillet": op_fillet,
          "chamfer": op_chamfer, "revolve": op_revolve, "slot": op_slot, "shell": op_shell, "linear": op_linear,
          "circular": op_circular, "mirror": op_mirror}
 _CACHE: collections.OrderedDict[str, tuple] = collections.OrderedDict()
@@ -966,10 +1038,11 @@ def _edge_info(e) -> dict:
     a, z = c.FirstParameter(), c.LastParameter()
     g = GProp_GProps()
     BRepGProp.LinearProperties_s(e, g)
-    d = {"kind": CURVE.get(c.GetType(), "other"), "length": g.Mass(),
+    n = curve(e)
+    d = {"kind": CURVE.get(n.GetType(), "other"), "length": g.Mass(),
          "mid": _xyz(c.Value((a + z) / 2)), "ends": [_xyz(c.Value(a)), _xyz(c.Value(z))]}
     if d["kind"] == "circle":
-        d.update(radius=c.Circle().Radius(), center=_xyz(c.Circle().Location()))
+        d.update(radius=n.Circle().Radius(), center=_xyz(n.Circle().Location()))
     return d
 
 
@@ -1021,7 +1094,7 @@ def topology(st: State) -> dict:
     """Caras y aristas con lo que hace falta para enseñarlas y elegirlas; `ref` = lo que se guarda al elegirla."""
     b, faces, edges = st.body, [], []
     for i, (f, names) in enumerate(b.faces()):
-        s = BRepAdaptor_Surface(f)
+        s = surface(f)
         a, c = area(f)
         d = {"names": sorted(names), "kind": SURF.get(s.GetType(), "other"), "area": a, "center": c}
         if d["kind"] == "plane":
@@ -1098,6 +1171,11 @@ def _rebuild(data, d, progress) -> dict:
     st, failed, rounds = run(data["steps"], progress)
     out = {"ok": not failed, "failed": failed, "rounds": rounds, "notes": st.notes, "body": None,
            "solve_ms": round((time.perf_counter() - t) * 1000, 1)}
+    if st.refs and data.get("mesh") is not None:                # lo que solo se mira también se enseña
+        m = data["mesh"]
+        out["refs"] = {}
+        for k, x in st.refs.items():
+            out["refs"][k] = mesh(x.shape, os.path.join(d, f"ref-{k}.bin"), m.get("deflection", 0.1), m.get("angle", 15.0))
     b = st.body
     if b is None:
         return out
