@@ -1024,6 +1024,22 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   «escritorio» y rechaza claves y tokens de móvil; Pro abre también Lite. Las apps móviles (PWA, Lite y Pro) están en
   `../PhootFlow-Mobile` y usan el mismo servidor (con CORS). `origen`/`compra_ref` quedan listos para las compras
   en Google Play / App Store de las futuras apps nativas.
+- `cuenta_phootflow.py` — **cuenta PHOOTFLOW** en el escritorio (IDENTITY I3, sin Qt; diseño en
+  `PhootFlow Capture Live/docs/15_*`, ID-07/ID-08). **Apagada** sin `server` en `%APPDATA%\PhootFlow\cuenta.json`:
+  `enabled()` False, no aparece nada ni sale nada a la red (solo https, salvo 127.0.0.1 en pruebas). Entrar =
+  navegador del sistema con PKCE S256 y vuelta a `127.0.0.1:<libre>/callback` (`_Callback`: `state` en tiempo
+  constante, solo esa ruta y el Host local, una vuelta, caducidad, `cancel`); **nunca una contraseña**. Tokens en
+  `SecretFile` (`cuenta_sesion.bin`, DPAPI). `access_token` renueva con rotación (candado + `cuenta_sesion.lock`
+  entre procesos; relee el rotado de otro proceso); token rechazado o reutilizado = sesión borrada, `REVOKED`. Sin
+  red la sesión sigue. `sign_out` (siempre borra lo local) y `sign_out_everywhere`. Sin redirecciones, respuestas
+  ≤ 1 MB, errores sin cuerpo del servidor ni secretos (`log` solo nombres de eventos). Puntos del servidor en
+  `Endpoints` (Supabase Auth OAuth + función `cuenta`). Dispositivo: `register_device` al entrar (idempotente,
+  R-13; huella derivada de la de la licencia, no la misma), `device()` reintenta si quedó pendiente.
+  Contrato para COLLABORATION: `active_person(cuenta)` → `ActivePerson` (`account_id`, `represents` =
+  `("account:<id>",)`, `email_hash` igual que `collab.model.email_hash`, `may_link` solo con correo verificado,
+  `device_id`/`can_reserve`) o None: sin sesión PhootFlow sigue igual con su licencia. `current(cfg_dir)`. Nada lo
+  usa aún en la ventana. Pruebas con un servidor falso (`tests/fake_cuenta_server.py`) en
+  `tests/test_cuenta_phootflow.py` y `tests/test_cuenta_persona.py`.
 - `derechos.py` / `entitlements.py` — modelo comercial (`docs/modelo_comercial.md`, sin Qt): catálogo de 5 productos
   principales (PF-PHO, PF-DES, PF-FSH, PF-CRV, PF-ALL) y Specialized Workspaces (WS-TATTOO: opcional en PF-DES,
   incluido en PF-ALL) como filas del mismo catálogo, cada uno con una composición **versionada** de derechos

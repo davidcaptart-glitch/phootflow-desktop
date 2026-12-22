@@ -121,7 +121,7 @@ class SignIn(Base):
         self.assertEqual((p.id, p.email, p.email_verified, p.name),
                          (CP_USER["id"], "ana@ejemplo.test", True, "Ana"))
         self.assertEqual(a.status(), CP.SIGNED_IN)
-        self.assertEqual(events, ["signed_in"])
+        self.assertEqual(events, ["signed_in", "device"])
         q = dict(urllib.parse.parse_qsl(urllib.parse.urlparse(self.seen[0]).query))
         self.assertEqual(q["code_challenge_method"], "S256")
         self.assertTrue(q["redirect_uri"].startswith("http://127.0.0.1:"))

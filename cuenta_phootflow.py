@@ -97,12 +97,13 @@ class Endpoints:
     token: str
     logout: str
     user: str
+    account: str                      # Edge Function `cuenta` (15_IDENTITY_API_CONTRACTS §3)
 
     @classmethod
     def for_server(cls, base: str) -> "Endpoints":
         b = base.rstrip("/")
         return cls(b + "/auth/v1/oauth/authorize", b + "/auth/v1/oauth/token", b + "/auth/v1/logout",
-                   b + "/auth/v1/user")
+                   b + "/auth/v1/user", b + "/functions/v1/cuenta")
 
 
 def check_server(url: str) -> str:
@@ -177,13 +178,17 @@ def _opener():
 
 
 def _request(url: str, data: dict | None = None, token: str | None = None, method: str | None = None,
-             opener=None) -> tuple[int, dict]:
+             opener=None, json_body: dict | None = None) -> tuple[int, dict]:
     """(estado, json) del servidor. Offline si no hay red o el servidor falla; nunca incluye el cuerpo."""
-    body = urllib.parse.urlencode(data).encode() if data is not None else None
+    if json_body is not None:
+        body, ctype = json.dumps(json_body).encode(), "application/json"
+    else:
+        body = urllib.parse.urlencode(data).encode() if data is not None else None
+        ctype = "application/x-www-form-urlencoded"
     req = urllib.request.Request(url, data=body, method=method or ("POST" if body is not None else "GET"))
     req.add_header("Accept", "application/json")
     if body is not None:
-        req.add_header("Content-Type", "application/x-www-form-urlencoded")
+        req.add_header("Content-Type", ctype)
     if token:
         req.add_header("Authorization", "Bearer " + token)
     try:
@@ -409,6 +414,10 @@ class Account:
             self._store(tok, None)
             self._revoked = False
         self._emit("signed_in")
+        try:
+            self.register_device()                 # sin red queda pendiente y se reintenta con device()
+        except (Offline, AccountError):
+            log.info("cuenta.dispositivo_pendiente")
         return self.person()
 
     def _store(self, tok: dict, old: dict | None) -> None:
@@ -426,7 +435,7 @@ class Account:
             raise AccountError("El servidor no dijo quién eres")
         s = {"v": 1, "server": self.server, "access_token": a, "refresh_token": r,
              "expires_at": self.clock() + exp, "person": person, "since": (old or {}).get("since", self.clock())}
-        for k in ("device_id",):                       # lo que pone el punto 2 se conserva al renovar
+        for k in ("device", "device_pending"):                       # lo que pone el punto 2 se conserva al renovar
             if old and k in old:
                 s[k] = old[k]
         self.secret.write(s)                           # primero al disco: si se corta, no se pierde el rotado
@@ -526,3 +535,138 @@ class Account:
             self._drop_local()
             self._revoked = False
         self._emit("signed_out")
+
+    # ---- dispositivo (ID-08: un dispositivo = una sesión; R-13: registrar es idempotente)
+    def device_name(self) -> str:
+        import license
+        return license.machine_name()
+
+    @staticmethod
+    def device_fingerprint() -> str:
+        """Huella del equipo para la cuenta: derivada de la de la licencia, no la misma (no se cruzan)."""
+        import license
+        return hashlib.sha256(("cuenta|" + license.fingerprint()).encode()).hexdigest()[:32]
+
+    def _call(self, accion: str, **fields) -> dict:
+        token = self.access_token()
+        status, d = _request(self.endpoints.account, token=token, opener=self.opener,
+                             json_body={"accion": accion, **fields})
+        if status in (401, 403):
+            code = _code(d.get("error"))
+            with self._lock:
+                self._drop_local()
+                self._revoked = True
+            self._emit("revoked")
+            raise SessionRevoked("Tu sesión se ha cerrado por seguridad; vuelve a iniciar sesión"
+                                 if code != "cuenta_inactiva" else "Tu cuenta PHOOTFLOW no está activa")
+        if status != 200:
+            raise AccountError("El servidor de cuentas no pudo hacerlo" +
+                               (f" ({c})" if (c := _code(d.get("error"))) else ""))
+        return d
+
+    def register_device(self, app_version: str = "") -> dict:
+        """Da de alta este equipo para la sesión actual (o recupera el mismo si ya estaba)."""
+        with self._lock:
+            s = self._session()
+            if not s:
+                raise NotSignedIn("No has iniciado sesión en tu cuenta PHOOTFLOW")
+            s["device_pending"] = True
+            self.secret.write(s)
+        if not app_version:
+            try:
+                from version import __version__ as app_version
+            except Exception:
+                app_version = ""
+        d = self._call("registrar_dispositivo", tipo="escritorio", app=self.client_id, version=str(app_version),
+                       nombre=self.device_name(), equipo_huella=self.device_fingerprint())
+        dev_id = d.get("dispositivo_id")
+        if not isinstance(dev_id, str) or not re.match(r"^[0-9A-Za-z-]{8,64}$", dev_id):
+            raise AccountError("Respuesta del servidor de cuentas no válida")
+        with self._lock:
+            s = self._session()
+            if s:
+                s["device"] = {"id": dev_id, "name": self.device_name(), "registered": self.clock()}
+                s.pop("device_pending", None)
+                self.secret.write(s)
+        self._emit("device")
+        return dict(s["device"]) if s else {"id": dev_id}
+
+    def device(self) -> dict | None:
+        """Este dispositivo ({id, name, registered}) o None. Si quedó pendiente, lo intenta otra vez (sin red, None)."""
+        s = self._session() if self.enabled() else None
+        if not s:
+            return None
+        if s.get("device") and not s.get("device_pending"):
+            return dict(s["device"])
+        try:
+            return self.register_device()
+        except Offline:
+            return None
+
+
+# ---------------------------------------------------------------- contrato para COLLABORATION
+@dataclass(frozen=True)
+class ActivePerson:
+    """Quién trabaja ahora en este PhootFlow, para COLLABORATION (ID-15, ID-16; `collab.spaces`).
+
+    - `account_id` = `auth.users.id`: lo que COLLABORATION guarda como `principal.account_id`.
+    - `represents` = las entidades que **es** la persona: `account:<id>`. Va tal cual en el `represents` de un
+      participante (ve lo suyo aunque la privacidad lo bloquee para los demás).
+    - `email`/`email_hash` solo valen para enlazar a una persona de `collab` si `email_verified`: con un correo sin
+      verificar, nunca (`may_link`).
+    - `device_id` = el dispositivo de esta sesión; sin él (pendiente o sin red) no se puede reservar (ID-16).
+    """
+    account_id: str
+    display: str
+    email: str
+    email_hash: str
+    email_verified: bool
+    device_id: str | None
+    represents: tuple
+
+    def may_link(self, principal: dict) -> bool:
+        """¿Esta cuenta puede reclamar esa persona de `collab` (misma huella de correo y correo verificado)?"""
+        h = principal.get("email_hash") or ""
+        return bool(self.email_verified and h and hmac.compare_digest(h, self.email_hash))
+
+    def can_reserve(self) -> bool:
+        return bool(self.device_id)
+
+    def to_dict(self) -> dict:
+        return {"account_id": self.account_id, "display": self.display, "email": self.email,
+                "email_hash": self.email_hash, "email_verified": self.email_verified, "device_id": self.device_id,
+                "represents": list(self.represents)}
+
+
+def entity_key(account_id: str) -> str:
+    return "account:" + account_id
+
+
+def active_person(account: Account | None) -> ActivePerson | None:
+    """La persona activa o None (cuenta apagada o sin sesión: PhootFlow sigue como siempre, con su licencia).
+
+    Nunca va a la red: usa lo guardado de la sesión, así que vale sin conexión."""
+    if account is None or not account.enabled():
+        return None
+    s = account._session()
+    if not s or not s.get("person"):
+        return None
+    p = Person.from_dict(s["person"])
+    dev = s.get("device") if not s.get("device_pending") else None
+    email = p.email.strip()
+    return ActivePerson(account_id=p.id, display=p.name or email.split("@")[0] or "Yo", email=email,
+                        email_hash=hashlib.sha256(email.lower().encode("utf-8")).hexdigest() if email else "",
+                        email_verified=p.email_verified, device_id=(dev or {}).get("id"),
+                        represents=(entity_key(p.id),))
+
+
+_CURRENT: dict = {}
+
+
+def current(cfg_dir: str) -> Account:
+    """La cuenta de este equipo (una por carpeta de configuración y proceso)."""
+    a = _CURRENT.get(cfg_dir)
+    if a is None:
+        a = _CURRENT[cfg_dir] = Account(cfg_dir)
+    return a
+

@@ -27,6 +27,8 @@ class FakeAuth:
         self.access: dict = {}           # access -> family
         self.families: dict = {}         # family -> activa
         self.calls: list = []            # (ruta, campos)
+        self.devices: dict = {}          # familia (= sesión) -> dispositivo (R-13: uno por sesión)
+        self.inactive = False            # la cuenta ya no está ACTIVE (ID-10)
         self.user = dict(USER)
         self.extra_token: dict = {}      # campos añadidos a la respuesta de token (ataques)
         self.force: dict = {}            # ruta -> (estado, cuerpo bytes) para forzar respuestas
@@ -47,7 +49,11 @@ class FakeAuth:
             def _route(self, method):
                 u = urllib.parse.urlparse(self.path)
                 n = int(self.headers.get("Content-Length") or 0)
-                form = dict(urllib.parse.parse_qsl(self.rfile.read(n).decode())) if n else {}
+                raw = self.rfile.read(n).decode() if n else ""
+                if "json" in (self.headers.get("Content-Type") or ""):
+                    form = json.loads(raw or "{}")
+                else:
+                    form = dict(urllib.parse.parse_qsl(raw))
                 q = dict(urllib.parse.parse_qsl(u.query))
                 with fake.lock:
                     fake.calls.append((u.path, {**q, **form}))
@@ -123,6 +129,17 @@ class FakeAuth:
         fam = self.access.get(bearer)
         if not fam or not self.families.get(fam):
             return 401, {"error": "invalid_token"}
+        if path == "/functions/v1/cuenta" and method == "POST":
+            if self.inactive:
+                return 403, {"error": "cuenta_inactiva", "estado": "SUSPENDED"}
+            if form.get("accion") == "registrar_dispositivo":
+                if form.get("app") not in ("phootflow-desktop", "capture-desktop"):
+                    return 400, {"error": "app_desconocida"}
+                new = fam not in self.devices
+                if new:
+                    self.devices[fam] = {"dispositivo_id": secrets.token_hex(16), **form}
+                return 200, {"dispositivo_id": self.devices[fam]["dispositivo_id"], "nuevo": new}
+            return 400, {"error": "peticion"}
         if path == "/auth/v1/user":
             return 200, self.user
         if path == "/auth/v1/logout" and method == "POST":
@@ -136,3 +153,10 @@ class FakeAuth:
 
     def count(self, path: str) -> int:
         return sum(1 for p, _ in self.calls if p == path)
+
+    def revoke_device(self, device_id: str) -> None:
+        """`dispositivo_revocar`: borra su sesión (la familia de tokens deja de valer)."""
+        for fam, d in self.devices.items():
+            if d["dispositivo_id"] == device_id:
+                self.families[fam] = False
+
