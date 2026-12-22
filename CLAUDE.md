@@ -1021,6 +1021,12 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   por página, vector en vector, número («PAÑO 2/4 ← 1 3 →»), marcas de corte y de unión fuera del paño (TrimBox = lo
   impreso), CMYK con `safe_apply`. En Flow: formato «Paños de gran formato» al exportar y filas en el perfil del
   taller (`flow_panels_ui`).
+  Acabados de rotulación: capas técnicas `die` (troquel), `hem` (dobladillo, `PR.add_hem` a N mm del corte por lado)
+  y `eyelet` (ojales, `eyelet_positions`/`add_eyelets`: esquinas + reparto por igual sin pasar de la separación);
+  valores de partida en `profile["signage"]` (`SIGNAGE_DEFAULTS`, los decide el taller). La tinta plana de cada capa
+  la pone el perfil (`profile["spots"]`; el corte también en `cut.spot`, p. ej. «CutContour»; `spot_names`). Espejo
+  para vinilo por dentro del cristal: `spec(doc)["mirror"]` refleja el arte (`_mirror`) y las capas técnicas en
+  todos los PDF, SVG, EPS y DXF. Botones en Capas técnicas de Flow.
   Detalle y pendientes en `docs/flow.md`. Vista: `flow.py` (`FlowView`).
   Acciones en el registro común (`actions/flow.py`, 68: documento, edición, páginas, añadir, texto, objeto, diseño
   y vista; teclas de hoy con `via="host"`) y `flow_actions.py` (`handlers` —sin documento abierto no hacen nada—,

@@ -48,7 +48,12 @@ TECH = {"cut": ("Corte", "#E5007E", None, "CutContour"),
         "perf": ("Perforado", "#F39800", [1, 1.5], "Perforation"),
         "drill": ("Taladro", "#8F00FF", None, "Drill"),
         "fold": ("Plegado", "#00B050", [3, 2], "Fold"),
-        "guide": ("Guía técnica", "#7F7F7F", [1, 1], "Guide")}
+        "guide": ("Guía técnica", "#7F7F7F", [1, 1], "Guide"),
+        "die": ("Troquel", "#D4145A", None, "DieCut"),
+        "hem": ("Dobladillo", "#0071BC", [6, 3], "Hem"),
+        "eyelet": ("Ojal", "#5B3A29", None, "Eyelet")}
+# Acabados de gran formato: valores de partida, nunca universales (los decide el taller en su perfil, `signage`).
+SIGNAGE_DEFAULTS = {"hem_mm": 30.0, "eyelet_d_mm": 12.0, "eyelet_inset_mm": 25.0, "eyelet_every_mm": 500.0}
 
 # ------------------------------------------------------------------ unidades
 
@@ -285,7 +290,7 @@ def generic_profile() -> dict:
             "finishing": [], "export": {"pdf_res": 300, "marks": True, "jpeg_quality": 95, "outline_text": False},
             "paper": {"name": "", "leaf_mm": 0.0}, "binding": {"type": "", "extra_mm": 0.0, "wrap_mm": 0.0,
                                                                "hinge_mm": 0.0, "board_mm": 0.0},
-            "panels": dict(PANEL_DEFAULTS),
+            "panels": dict(PANEL_DEFAULTS), "spots": {}, "signage": dict(SIGNAGE_DEFAULTS),
             "transparency": "allow", "min_text_pt": 6.0, "min_line_pt": 0.25, "references": [], "notes": ""}
 
 
@@ -366,7 +371,7 @@ def normalize_profile(p: dict) -> dict:
     base.update({"builtin": False, "name": "Fabricante"})
     out = copy.deepcopy(base)
     for k, v in p.items():
-        if k in ("cut", "export", "paper", "binding", "panels") and isinstance(v, dict):
+        if k in ("cut", "export", "paper", "binding", "panels", "spots", "signage") and isinstance(v, dict):
             out[k].update(v)
         else:
             out[k] = v
@@ -713,6 +718,84 @@ def panel_plan(w_mm: float, h_mm: float, settings: dict, bleed_mm: float = 0.0) 
     return out
 
 
+def _mirror(p, doc: dict, i: int) -> None:
+    """Con `spec(doc)["mirror"]` (vinilo pegado por dentro del cristal) el arte sale reflejado de izquierda a
+    derecha. Se llama con el pintor en px de la página y después de recortar."""
+    if spec(doc).get("mirror"):
+        p.translate(FM.page_size(doc, doc["pages"][i])[0], 0)
+        p.scale(-1, 1)
+
+
+# ------------------------------------------------------------------ acabados de gran formato
+
+def signage_settings(profile: dict) -> dict:
+    return dict(SIGNAGE_DEFAULTS, **{k: float(v) for k, v in (profile.get("signage") or {}).items()
+                                     if k in SIGNAGE_DEFAULTS and v is not None})
+
+
+def add_hem(doc: dict, i: int, hem_mm: float, sides: str = "tblr") -> list[dict]:
+    """Dobladillo: una línea técnica «hem» a `hem_mm` del corte en cada lado de `sides` (t, b, l, r). Lo que quede
+    entre la línea y el borde se dobla: el preflight avisa del texto o del logo que caiga ahí."""
+    w, h = FM.page_size(doc, doc["pages"][i])
+    d = mm_to_px(doc, hem_mm / float(spec(doc).get("scale", 1) or 1))
+    out = []
+    for sd in sides:
+        if sd in "tb":
+            e = add_tech_line(doc, i, "hem", "h", d if sd == "t" else h - d)
+        elif sd in "lr":
+            e = add_tech_line(doc, i, "hem", "v", d if sd == "l" else w - d)
+        else:
+            continue
+        e["hem_side"], e["hem_mm"] = sd, float(hem_mm)
+        out.append(e)
+    return out
+
+
+def eyelet_positions(w_mm: float, h_mm: float, inset_mm: float, every_mm: float, sides: str = "tblr"
+                     ) -> list[tuple[float, float]]:
+    """Centros de los ojales (mm reales, desde la esquina del corte): uno en cada esquina a `inset_mm` de los bordes
+    y repartidos por igual en cada lado de `sides` sin pasar de `every_mm` entre dos. Sin repetir esquinas."""
+    pts: list[tuple[float, float]] = []
+    x0, y0, x1, y1 = inset_mm, inset_mm, w_mm - inset_mm, h_mm - inset_mm
+    if x1 < x0 or y1 < y0:
+        return []
+
+    def along(a, b, fixed, horiz):
+        n = max(1, math.ceil((b - a) / max(every_mm, 1e-6) - 1e-9))
+        for k in range(n + 1):
+            t = a + (b - a) * k / n
+            pts.append((t, fixed) if horiz else (fixed, t))
+    if "t" in sides:
+        along(x0, x1, y0, True)
+    if "b" in sides:
+        along(x0, x1, y1, True)
+    if "l" in sides:
+        along(y0, y1, x0, False)
+    if "r" in sides:
+        along(y0, y1, x1, False)
+    seen, out = set(), []
+    for x, y in pts:
+        key = (round(x, 3), round(y, 3))
+        if key not in seen:
+            seen.add(key)
+            out.append((x, y))
+    return out
+
+
+def add_eyelets(doc: dict, i: int, d_mm: float, inset_mm: float, every_mm: float, sides: str = "tblr"
+                ) -> list[dict]:
+    """Ojales como círculos técnicos «eyelet» (mm reales; con escala se pasan al documento)."""
+    sc = float(spec(doc).get("scale", 1) or 1)
+    tw, th = trim_mm(doc, i, real=True)
+    r = d_mm / 2
+    out = []
+    for cx, cy in eyelet_positions(tw, th, inset_mm, every_mm, sides):
+        x, y = mm_to_px(doc, (cx - r) / sc), mm_to_px(doc, (cy - r) / sc)
+        dd = mm_to_px(doc, d_mm / sc)
+        out.append(add_tech_shape(doc, i, "eyelet", "ellipse", x, y, dd, dd))
+    return out
+
+
 def _slug_mm(marks: bool, bleed_mm: float) -> float:
     return bleed_mm + (8.0 if marks else 0.0)
 
@@ -762,6 +845,7 @@ def export_print_pdf(doc: dict, path: str, cache, profile: dict, pages: list[int
         bpx = doc["layout"].get("bleed", 0.0)
         p.setClipRect(QRectF(-bpx, -bpx, FM.page_size(doc, doc["pages"][i])[0] + 2 * bpx,
                              FM.page_size(doc, doc["pages"][i])[1] + 2 * bpx))
+        _mirror(p, doc, i)
         els = artwork_elements(doc, i)
         if outline_text:
             els = [G.outline_text_el(e) if e.get("type") == "text" else e for e in els]
@@ -805,7 +889,8 @@ def export_print_pdf(doc: dict, path: str, cache, profile: dict, pages: list[int
             sc = float(spec(doc).get("scale", 1))
             info = (f"{doc.get('name', '')} · pág. {i + 1}/{len(doc['pages'])} · {tw * sc:.1f}×{th * sc:.1f} mm"
                     + (f" (a escala 1:{sc:g})" if sc != 1 else "") + f" · sangrado {bleed_mm * sc:g} mm · "
-                    + ("CMYK" if cmyk else "RGB") + f" · {profile.get('name', '')}")
+                    + ("CMYK" if cmyk else "RGB") + f" · {profile.get('name', '')}"
+                    + (" · ESPEJO (vinilo por dentro del cristal)" if spec(doc).get("mirror") else ""))
             if slug - bleed_mm > 3:
                 p.drawText(QRectF((slug + 6) * dev_mm, 0.5 * dev_mm, max(1.0, tw - 12) * dev_mm,
                                   (slug - bleed_mm - 1) * dev_mm), Qt.AlignLeft | Qt.AlignVCenter, info)
@@ -884,6 +969,7 @@ def export_panels_pdf(doc: dict, i: int, path: str, cache, profile: dict, settin
             strip.addRect(QRectF(a, -1e7, b - a, 2e7) if plan["direction"] == "v" else QRectF(-1e7, a, 2e7, b - a))
             clip = clip.subtracted(strip)
         p.setClipPath(clip)
+        _mirror(p, doc, i)
         FR.paint_page(p, doc, i, cache, img_px=k, bleed=bpx, max_img=16000, elements=artwork_elements(doc, i))
         p.restore()
         # fuera del paño: marcas de corte, uniones y el número
@@ -919,7 +1005,8 @@ def export_panels_pdf(doc: dict, i: int, path: str, cache, profile: dict, settin
         na = [str(pn["n"] + 1)] if pn["n"] < plan["count"] else []
         info = (f"PAÑO {pn['label']}" + (f"  ← {nb[0]}" if nb else "") + (f"  {na[0]} →" if na else "")
                 + f"  ·  {doc.get('name', '')} · pág. {i + 1} · {pn['w']:.0f}×{pn['h']:.0f} mm"
-                + (f" (a escala 1:{sc:g})" if sc != 1 else "") + f" · solape {float(st.get('overlap_mm') or 0):g} mm")
+                + (f" (a escala 1:{sc:g})" if sc != 1 else "") + f" · solape {float(st.get('overlap_mm') or 0):g} mm"
+                + (" · ESPEJO" if spec(doc).get("mirror") else ""))
         p.drawText(QRectF((slug + off + ln) * dev_mm, 0, max(1.0, pw_ - 2 * (off + ln)) * dev_mm,
                           (slug - 1) * dev_mm), Qt.AlignLeft | Qt.AlignVCenter, info)
     if p is not None:
@@ -1110,6 +1197,9 @@ def _tech_paths(doc: dict, i: int, kinds=None) -> list[tuple[str, list[list[tupl
         polys = path.toSubpathPolygons(QTransform.fromScale(s, s))
         lines = [[(pt.x(), pt.y()) for pt in poly] for poly in polys if poly.size() > 1]
         out.append((e["tech"], lines, True))
+    if spec(doc).get("mirror"):           # vinilo por dentro del cristal: el corte, con el arte
+        tw = trim_mm(doc, i, real=False)[0]
+        out = [(k, [[(tw - x, y) for x, y in ln] for ln in lines], c) for k, lines, c in out]
     return out
 
 
@@ -1128,9 +1218,18 @@ def _outline_qpath(e: dict):
 
 
 def _spot_name(profile: dict, kind: str) -> str:
+    """Nombre de la tinta plana de cada capa técnica: el que pida el taller (`profile["spots"]`; el corte también en
+    `profile["cut"]["spot"]`, p. ej. «CutContour»), si no el de siempre."""
+    own = (profile.get("spots") or {}).get(kind)
+    if own:
+        return own
     if kind == "cut":
         return profile.get("cut", {}).get("spot") or TECH["cut"][3]
     return TECH[kind][3]
+
+
+def spot_names(profile: dict) -> dict:
+    return {k: _spot_name(profile, k) for k in TECH}
 
 
 def export_tech_pdf(doc: dict, i: int, path: str, profile: dict) -> dict:
@@ -1153,7 +1252,7 @@ def export_tech_pdf(doc: dict, i: int, path: str, profile: dict) -> dict:
     kinds = list(groups)
     cs_ids, oc_ids = {}, {}
     alt = {"cut": "0 1 0 0", "crease": "1 0 0 0", "perf": "0 0.4 1 0", "drill": "0.5 1 0 0", "fold": "1 0 1 0",
-           "guide": "0 0 0 0.5"}
+           "guide": "0 0 0 0.5", "die": "0 1 0.3 0", "hem": "1 0.4 0 0", "eyelet": "0 0.5 0.7 0.6"}
     for k in kinds:
         fn = add(f"<< /FunctionType 2 /Domain [0 1] /C0 [0 0 0 0] /C1 [{alt[k]}] /N 1 >>".encode())
         name = re.sub(r"[^A-Za-z0-9_-]", "", _spot_name(profile, k)) or k
@@ -1237,7 +1336,8 @@ def export_tech_dxf(doc: dict, i: int, path: str, profile: dict) -> str:
     concreta añade sus herramientas, velocidades y orden de corte."""
     import export_formats as EF
     tw, th = trim_mm(doc, i, real=False)
-    aci = {"cut": 6, "crease": 5, "perf": 30, "drill": 200, "fold": 3, "guide": 8}
+    aci = {"cut": 6, "crease": 5, "perf": 30, "drill": 200, "fold": 3, "guide": 8, "die": 1, "hem": 150,
+           "eyelet": 34}
     paths = _tech_paths(doc, i)
     layers = list(dict.fromkeys(k for k, _, _ in paths))
     L = ["0", "SECTION", "2", "HEADER", "9", "$ACADVER", "1", "AC1009", "9", "$INSUNITS", "70", "4",
@@ -1246,13 +1346,15 @@ def export_tech_dxf(doc: dict, i: int, path: str, profile: dict) -> str:
     for k in layers:
         L += ["0", "LAYER", "2", _spot_name(profile, k), "70", "0", "62", str(aci[k]), "6", "CONTINUOUS"]
     L += ["0", "ENDTAB", "0", "ENDSEC", "0", "SECTION", "2", "ENTITIES"]
-    for e in tech_elements(doc, i, ("drill",)):
+    for e in tech_elements(doc, i, ("drill", "eyelet")):
         if e.get("shape") == "ellipse" and abs(e["w"] - e["h"]) < 0.5:
             cx, cy = px_to_mm(doc, e["x"] + e["w"] / 2), px_to_mm(doc, e["y"] + e["h"] / 2)
-            L += ["0", "CIRCLE", "8", _spot_name(profile, "drill"), "10", f"{cx:.4f}", "20", f"{th - cy:.4f}",
+            if spec(doc).get("mirror"):
+                cx = tw - cx
+            L += ["0", "CIRCLE", "8", _spot_name(profile, e["tech"]), "10", f"{cx:.4f}", "20", f"{th - cy:.4f}",
                   "30", "0", "40", f"{px_to_mm(doc, e['w']) / 2:.4f}"]
     for kind, lines, closed in paths:
-        if kind == "drill":
+        if kind in ("drill", "eyelet"):
             continue
         for poly in lines:
             if closed and len(poly) > 2 and poly[0] == poly[-1]:
@@ -1272,7 +1374,7 @@ def export_tech_eps(doc: dict, i: int, path: str, profile: dict) -> str:
     tw, th = trim_mm(doc, i, real=False)
     W, H = tw * PT_PER_MM, th * PT_PER_MM
     alt = {"cut": "0 1 0 0", "crease": "1 0 0 0", "perf": "0 0.4 1 0", "drill": "0.5 1 0 0", "fold": "1 0 1 0",
-           "guide": "0 0 0 0.5"}
+           "guide": "0 0 0 0.5", "die": "0 1 0.3 0", "hem": "1 0.4 0 0", "eyelet": "0 0.5 0.7 0.6"}
     L = ["%!PS-Adobe-3.0 EPSF-3.0", f"%%BoundingBox: 0 0 {math.ceil(W)} {math.ceil(H)}",
          f"%%HiResBoundingBox: 0 0 {W:.3f} {H:.3f}", "%%Creator: PhootFlow Flow", "%%EndComments",
          f"{float(profile.get('cut', {}).get('stroke_pt', 0.25)):.3f} setlinewidth 1 setlinejoin"]

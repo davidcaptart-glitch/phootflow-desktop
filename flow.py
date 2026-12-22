@@ -1733,7 +1733,11 @@ class FlowView(QWidget):
                 ("Perforado horizontal", lambda: self.add_tech_line("perf", "h")),
                 ("Taladro Ø 5 mm", self.add_drill),
                 ("Guía horizontal", lambda: self.add_tech_line("guide", "h")),
-                ("Cubierta de álbum…", self.add_cover))
+                ("Cubierta de álbum…", self.add_cover),
+                ("Troquel redondeado", lambda: FPU.add_die(self)),
+                ("Dobladillo…", lambda: FPU.add_hem(self) if self._tech_ok() else None),
+                ("Ojales…", lambda: FPU.add_eyelets(self) if self._tech_ok() else None),
+                ("Espejo (vinilo por dentro)", lambda: FPU.toggle_mirror(self)))
         for n, (t, fn) in enumerate(tech):
             b = _btn(t, "small")
             b.clicked.connect(fn)

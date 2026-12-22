@@ -1,6 +1,8 @@
-"""Paños de gran formato en la ventana de FLOW (el motor es `production.panel_plan`/`export_panels_pdf`).
+"""Paños de gran formato y acabados de rotulación en la ventana de FLOW (el motor está en `production`).
 
-- En el perfil del taller (`ProfilesDialog`): `add_profile_rows`, `load_profile`, `store_profile`.
+- En el perfil del taller (`ProfilesDialog`): `add_profile_rows`, `load_profile`, `store_profile` (paños, valores
+  de partida de dobladillo y ojales, y el nombre de tinta plana de cada capa técnica, p. ej. «CutContour»).
+- Acabados en la página: `add_hem`, `add_eyelets`, `add_die`, `toggle_mirror` (botones de Capas técnicas).
 - Al exportar: `export(view, páginas)` = diálogo con los ajustes en vigor (perfil + documento), cuántos paños salen
   y el PDF con un paño por página. Lo que se cambia aquí va al documento (`spec(doc)["panels"]`, con Ctrl+Z).
 """
@@ -8,8 +10,8 @@ from __future__ import annotations
 
 import os
 
-from PySide6.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFileDialog, QFormLayout,
-                               QLabel, QMessageBox)
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFileDialog,
+                               QFormLayout, QHBoxLayout, QLabel, QLineEdit, QMessageBox)
 
 import production as PR
 
@@ -59,16 +61,117 @@ def _read(w: dict) -> dict:
             "direction": w["direction"].currentData()}
 
 
+SIGN_ROWS = (("hem_mm", "Dobladillo (valor de partida)"), ("eyelet_d_mm", "Ojal: diámetro"),
+             ("eyelet_inset_mm", "Ojal: distancia al borde"), ("eyelet_every_mm", "Ojal: separación máxima"))
+
+
 def add_profile_rows(dlg) -> None:
     dlg.panel_w = _fields(dlg.form)
+    dlg.sign_w = {}
+    for k, lab in SIGN_ROWS:
+        dlg.sign_w[k] = _spin()
+        dlg.form.addRow(lab, dlg.sign_w[k])
+    dlg.spot_w = {}
+    for k, (name, _c, _d, default) in PR.TECH.items():
+        if k == "cut":          # el corte ya tiene su fila («Nombre de la tinta de corte»)
+            continue
+        e = QLineEdit()
+        e.setPlaceholderText(default)
+        dlg.spot_w[k] = e
+        dlg.form.addRow(f"Tinta plana: {name.lower()}", e)
 
 
 def load_profile(dlg, p: dict) -> None:
     _load(dlg.panel_w, dict(PR.PANEL_DEFAULTS, **(p.get(KEY) or {})))
+    st = PR.signage_settings(p)
+    for k, w in dlg.sign_w.items():
+        w.setValue(st[k])
+    for k, e in dlg.spot_w.items():
+        e.setText((p.get("spots") or {}).get(k, ""))
 
 
 def store_profile(dlg, p: dict) -> None:
     p[KEY] = _read(dlg.panel_w)
+    p["signage"] = {k: w.value() for k, w in dlg.sign_w.items()}
+    p["spots"] = {k: e.text().strip() for k, e in dlg.spot_w.items() if e.text().strip()}
+
+
+# ------------------------------------------------------------------ acabados en la página
+
+SIDES = (("t", "Arriba"), ("b", "Abajo"), ("l", "Izquierda"), ("r", "Derecha"))
+
+
+def _finish_dialog(view, title: str, rows: list, note: str, accept=None):
+    dlg = QDialog(view)
+    dlg.setWindowTitle(title)
+    f = QFormLayout(dlg)
+    vals = {}
+    for k, lab, v in rows:
+        vals[k] = _spin()
+        vals[k].setValue(v)
+        f.addRow(lab, vals[k])
+    h = QHBoxLayout()
+    sides = {}
+    for k, lab in SIDES:
+        sides[k] = QCheckBox(lab)
+        sides[k].setChecked(True)
+        h.addWidget(sides[k])
+    f.addRow("Lados", h)
+    lbl = QLabel(note)
+    lbl.setWordWrap(True)
+    lbl.setObjectName("muted")
+    f.addRow(lbl)
+    bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+    bb.accepted.connect(dlg.accept)
+    bb.rejected.connect(dlg.reject)
+    f.addRow(bb)
+    view._finish_dlg = dlg
+    if not (accept(dlg) if accept else dlg.exec() == QDialog.Accepted):
+        return None
+    return {k: w.value() for k, w in vals.items()}, "".join(k for k, c in sides.items() if c.isChecked())
+
+
+def add_hem(view, accept=None):
+    st = PR.signage_settings(view._profile())
+    r = _finish_dialog(view, "Dobladillo", [("hem", "Doblez (mm reales)", st["hem_mm"])],
+                       "Valor de partida del perfil de tu taller: el que manda es el suyo. El preflight avisa de lo "
+                       "que caiga en el doblez.", accept)
+    if not r or not r[1]:
+        return []
+    els = PR.add_hem(view.doc, view.page, r[0]["hem"], r[1])
+    view.commit("Añadir dobladillo")
+    view.refresh_props()
+    return els
+
+
+def add_eyelets(view, accept=None):
+    st = PR.signage_settings(view._profile())
+    r = _finish_dialog(view, "Ojales", [("d", "Diámetro (mm)", st["eyelet_d_mm"]),
+                                        ("inset", "Distancia al borde (mm)", st["eyelet_inset_mm"]),
+                                        ("every", "Separación máxima (mm)", st["eyelet_every_mm"])],
+                       "Uno en cada esquina y repartidos por igual. Valores de partida del perfil de tu taller.",
+                       accept)
+    if not r or not r[1]:
+        return []
+    v = r[0]
+    els = PR.add_eyelets(view.doc, view.page, v["d"], v["inset"], v["every"], r[1])
+    view.commit("Añadir ojales")
+    view.refresh_props()
+    return els
+
+
+def add_die(view):
+    view.add_tech("die", "rect", True)
+
+
+def toggle_mirror(view) -> bool:
+    sp = PR.spec(view.doc)
+    sp["mirror"] = not sp.get("mirror")
+    if not sp["mirror"]:
+        sp.pop("mirror")
+    view.commit("Espejo (vinilo por dentro)" if sp.get("mirror") else "Quitar el espejo")
+    view.refresh_props()
+    return bool(sp.get("mirror"))
 
 
 def ask(view, profile: dict, accept=None, page: int = 0) -> dict | None:

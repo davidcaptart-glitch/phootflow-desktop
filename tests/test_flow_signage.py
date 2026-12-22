@@ -197,5 +197,94 @@ class PanelPdfTest(unittest.TestCase):
         self.assertFalse(os.path.exists(path))
 
 
+class FinishingTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from PySide6.QtWidgets import QApplication
+        cls.app = QApplication.instance() or QApplication([])
+
+    def test_eyelet_positions(self):
+        pts = PR.eyelet_positions(3000, 1000, 25, 500)
+        self.assertIn((25, 25), pts)
+        self.assertIn((2975, 975), pts)
+        self.assertEqual(len(pts), len(set(pts)))
+        xs = sorted(x for x, y in pts if y == 25)
+        self.assertLessEqual(max(b - a for a, b in zip(xs, xs[1:])), 500 + 1e-6)
+        self.assertEqual(len(PR.eyelet_positions(3000, 1000, 25, 500, "t")), len(xs))
+
+    def test_eyelets_and_hem_at_scale(self):
+        d = PR.new_print_document("Valla 8×3 m", scale=10)
+        els = PR.add_eyelets(d, 0, 12, 25, 500)
+        self.assertTrue(all(e["tech"] == "eyelet" for e in els))
+        e = els[0]
+        self.assertAlmostEqual(PR.px_to_mm(d, e["w"]) * 10, 12, places=3)
+        self.assertAlmostEqual(PR.px_to_mm(d, e["x"]) * 10, 25 - 6, places=3)
+        hems = PR.add_hem(d, 0, 30, "tb")
+        self.assertEqual([h["hem_side"] for h in hems], ["t", "b"])
+        paths = [p for p in PR._tech_paths(d, 0) if p[0] == "hem"]
+        self.assertAlmostEqual(paths[0][1][0][0][1] * 10, 30, places=3)
+
+    def test_spot_names_from_profile(self):
+        prof = PR.normalize_profile({"spots": {"die": "Thru-cut"}, "cut": {"spot": "Contour"}})
+        names = PR.spot_names(prof)
+        self.assertEqual((names["die"], names["cut"], names["hem"]), ("Thru-cut", "Contour", "Hem"))
+        d = PR.new_print_document("Vinilo de escaparate 100×150")
+        PR.add_tech_shape(d, 0, "die", "rect", 10, 10, 100, 100)
+        path = os.path.join(tempfile.mkdtemp(), "t.pdf")
+        PR.export_tech_pdf(d, 0, path, prof)
+        with open(path, "rb") as f:
+            self.assertIn(b"/Separation /Thru-cut", f.read())
+        dxf = PR.export_tech_dxf(d, 0, os.path.join(tempfile.mkdtemp(), "t.dxf"), prof)
+        with open(dxf, encoding="ascii") as f:
+            self.assertIn("Thru-cut", f.read())
+
+    def test_mirror_flips_art_and_cut(self):
+        import graphics_engine as G
+        d = PR.new_print_document("Vinilo de escaparate 100×150")
+        w = d["w"]
+        d["pages"][0]["elements"].append(G.shape_el(d, "rect", x=0, y=0, w=w * 0.2, h=d["h"] * 0.2,
+                                                    fill="#ff0000"))
+        PR.add_tech_shape(d, 0, "cut", "rect", 0, 0, w * 0.2, 100)
+        before = PR._tech_paths(d, 0)[0][1][0]
+        PR.spec(d)["mirror"] = True
+        after = PR._tech_paths(d, 0)[0][1][0]
+        tw = PR.trim_mm(d, 0, real=False)[0]
+        self.assertAlmostEqual(min(x for x, _ in after), tw - max(x for x, _ in before), places=3)
+        # en el PDF el rojo queda a la derecha
+        from PySide6.QtGui import QImage
+        prof = PR.generic_profile()
+        prof["color"] = "rgb"
+        path = os.path.join(tempfile.mkdtemp(), "m.pdf")
+        r = PR.export_print_pdf(d, path, G.ImageCache(), prof, marks=False, res=72)
+        self.assertTrue(r["ok"], r["errors"])
+        import flow_render as FR
+        from PySide6.QtGui import QPainter
+        img = QImage(200, 300, QImage.Format_RGB32)
+        img.fill(0xFFFFFF)
+        p = QPainter(img)
+        p.scale(200 / w, 200 / w)
+        PR._mirror(p, d, 0)
+        FR.paint_page(p, d, 0, G.ImageCache(), elements=PR.artwork_elements(d, 0))
+        p.end()
+        self.assertEqual(img.pixelColor(195, 10).red(), 255)
+        self.assertEqual(img.pixelColor(195, 10).green(), 0)
+        self.assertEqual(img.pixelColor(5, 10).green(), 255)
+
+    def test_flow_buttons(self):
+        import flow
+        import flow_panels_ui as FPU
+        v = flow.FlowView(tempfile.mkdtemp())
+        v.new_print_document("Rotulación y gran formato", accept=lambda dlg: True)
+        n = len(v.doc["pages"][0]["elements"])
+        els = FPU.add_eyelets(v, accept=lambda dlg: True)
+        self.assertTrue(els)
+        self.assertEqual(len(v.doc["pages"][0]["elements"]), n + len(els))
+        self.assertEqual(len(FPU.add_hem(v, accept=lambda dlg: True)), 4)
+        self.assertTrue(FPU.toggle_mirror(v))
+        self.assertTrue(PR.spec(v.doc)["mirror"])
+        v.undo()
+        self.assertNotIn("mirror", PR.spec(v.doc))
+
+
 if __name__ == "__main__":
     unittest.main()
