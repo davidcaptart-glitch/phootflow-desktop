@@ -394,3 +394,20 @@ def install(cfg_dir: str, settings, mode=lambda: "hybrid", ent=None) -> Service:
     s = Service(cfg_dir, settings, mode, ent)
     AO.set_service(s)
     return s
+
+
+def install_for_shell(shell) -> Service | None:
+    """Lo mismo para el Shell: su carpeta de ajustes, sus QSettings y el modo de la IA de la barra. Una línea para quien
+    monta la bienvenida (después, `shell_welcome_host.refresh(shell)`). Sin red; con la prueba apagada no cambia
+    nada de lo que se ve."""
+    try:
+        from PySide6.QtCore import QSettings
+        import ai_mode as AM
+        import ai_order_host as AOH
+        st = QSettings("PhootFlow", "PhootFlow")
+        ent = getattr(shell, "_entitlements", None)
+        return install(AOH.cfg_of(shell), st, mode=lambda: AM.get(st), ent=ent() if callable(ent) else None)
+    except Exception:  # noqa: BLE001 — sin motor, la bienvenida es la de siempre
+        import traceback
+        traceback.print_exc()
+        return None
