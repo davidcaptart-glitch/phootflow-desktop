@@ -120,6 +120,7 @@ class EditTest(unittest.TestCase):
         bad = TE.fillet_preview(m, e1, e2, 40, (5, 0), (40, 25))
         self.assertFalse(bad.ok)
         self.assertIn("máximo R", bad.text)
+        self.assertNotIn("elipse", bad.text)            # la elipse solo se nombra cuando la hay
         self.assertLess(bad.extra["max"], 40)
 
     def test_split_line(self):

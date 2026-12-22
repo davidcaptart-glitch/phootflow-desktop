@@ -232,10 +232,9 @@ def fillet_preview(model: Model, e1: str, e2: str, r: float | None, p1, p2) -> P
     if not fits:
         m = max_radius(sk, e1, e2, p1, p2)
         if m is None:
-            return Preview(False, f"R {_fmt(r, '')} no cabe entre estas dos líneas. Redondear con una elipse llegará "
-                                  "más adelante.")
-        return Preview(False, f"R {_fmt(r, '')} no cabe entre estas dos líneas (máximo R {_fmt(math.floor(m * 100 + 0.01) / 100, '')}). "
-                              "Redondear con una elipse llegará más adelante.", extra={"max": m})
+            return Preview(False, f"R {_fmt(r, '')} no cabe entre estas dos líneas.")
+        return Preview(False, f"R {_fmt(r, '')} no cabe entre estas dos líneas (máximo R {_fmt(math.floor(m * 100 + 0.01) / 100, '')}).",
+                              extra={"max": m})
     arc = next(e for e in new["entities"] if e["id"] in rep["added"] and e["type"] == "arc")
     cv = GE.curve(new, arc)
     return Preview(True, f"Clic: esquina R {_fmt(r)}.", new, rep,
