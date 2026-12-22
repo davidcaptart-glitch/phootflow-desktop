@@ -786,6 +786,8 @@ def add_spaces_screen(shell) -> None:
 
 def on_switch(shell, env: str, ws) -> None:
     """Tras entrar: pestaña del módulo (o ninguna en un espacio) y el selector con el espacio."""
+    import shell_fit   # el ancho mínimo de la zona de trabajo = el del módulo que se ve
+    shell_fit.watch(shell)
     if hasattr(shell, "rail"):
         shell.rail.set_library_active(False)
         _settings_off(shell)

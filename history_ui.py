@@ -1026,7 +1026,7 @@ class Host(QObject):
 
     def collab_fits(self) -> bool:
         """¿Cabe la columna junto al módulo sin agrandar la ventana? La zona de trabajo (`shell.stack`) no baja del
-        mínimo del módulo más ancho, esté o no a la vista: plegar los paneles del que se ve no da sitio."""
+        mínimo del módulo que se ve (`shell_fit`); plegar sus paneles no da sitio (su mínimo es el de la vista)."""
         import collab_ui as CU
         st = getattr(self.shell, "stack", None)
         if st is None or self._dock is None:
