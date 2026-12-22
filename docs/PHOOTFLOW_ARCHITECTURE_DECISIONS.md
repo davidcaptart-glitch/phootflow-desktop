@@ -241,6 +241,7 @@ sustituida). Las decisiones anteriores siguen en el documento de cada módulo (`
 | D-232 | Pantalla «Proponer al cliente» (lámina Colab6): preparar con 2 a 6 ramas, quién elige y quién opina, y seguimiento de la propuesta enviada; con la corrección de lo que falta por confirmar y el «no» señalado por rama. | Aprobada por David (22/12/2026) |
 | D-233 | «Colaboración ▴» se abre desde la barra de abajo, a la derecha, igual que «Historial ▴» a la izquierda; un clic abre y otro cierra, y un número avisa de las novedades. Lámina Colab7: el número es lo nuevo; un punto, lo que espera tu decisión. Sustituye al botón del carril de Colab1–5. | Pedida y aprobada por David (22/12/2026) |
 | D-234 | VZ-02 · Opción C («tres pasos, y la voz directa como opción más adelante»): voz a texto en el equipo, la IA y texto a voz; la voz nativa de un proveedor, después y a elección del usuario. En consecuencia, sin servidor de voz (VZ-01 A). (`docs/ai_system/20_AI_VOICE_INTERFACE.md` §15.2) | Aprobada por David (22/12/2026) |
+| D-235 | VZ-06 · «Las dos»: pulsar para hablar por defecto y manos libres por sesión, que se enciende a mano y se apaga tras unos minutos de silencio; indicador siempre visible mientras escucha. Sin palabra de activación. (`docs/ai_system/20_AI_VOICE_INTERFACE.md` §15.2) | Aprobada por David (22/12/2026) |
 
 Las D-180…D-199 son 3D-1…3D-20 de la auditoría 3D (3D-n = D-(179 + n)), respondidas por David una a una el
 22/12/2026 por la sesión coordinadora; contexto y opciones en `docs/PHOOTFLOW_3D_FORMS_SCULPT_RENDER.md`. Se apartó de la
