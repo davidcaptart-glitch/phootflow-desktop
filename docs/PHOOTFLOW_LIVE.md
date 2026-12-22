@@ -131,7 +131,8 @@ Paquete `live/` (sin Qt). No está registrado como espacio ni en licencias.
   al abrir la carpeta en Events tampoco las quita. No se entregan las quemadas y negras ya apartadas, las ilegibles ni las dañadas.
 - **Aspecto:** las que cambiarían se entregan «igualadas con toda la sesión» o «como se vieron en directo» (mismo brillo, curva,
   color y recorte), todas o foto a foto. Se puede cambiar de idea en otro cierre.
-- **Candado:** lo decidido a mano sale siempre como se vio. Aceptar una foto es decidir; marcarla solo como favorita, no.
+- **Candado:** las que alguien ha ajustado a mano (luz, color o recorte) o retocado en Studio o Edits salen siempre como se vieron.
+  Aceptar una foto es una decisión, no un ajuste: se entrega y se puede igualar con las demás.
 - **Una foto «como se vio en directo» lleva su propio color:** si después se cambia el estilo o el LUT de la sesión en Events, esa
   foto no cambia.
 - **Tamaño:** todo se revela otra vez a tamaño completo, también lo de Studio. El JPG rápido nunca se entrega.
@@ -148,10 +149,10 @@ Paquete `live/` (sin Qt). No está registrado como espacio ni en licencias.
   ninguna, aunque «Personas» esté encendida en Events.
 - Va lo último: solo cuando no queda nada por revelar, y desde la vista previa, sin volver a abrir el RAW.
 - Cada foto suma sus caras a los grupos sin rehacerlos; se conserva lo corregido a mano, también si el RAW llega después del JPG.
-- No usa ni aprende nombres de otras sesiones.
-- Al apagarlo o al cerrar se borran los vectores y los grupos de este evento. Si se va la luz a medias, el borrado se termina al
+- Va aparte de «Personas»: sus datos están en `.phootflow/caras_directo/`. No usa ni aprende nombres de otras sesiones.
+- Al apagarlo o al cerrar se borra esa carpeta y nada más: lo que «Personas» ya tuviera (vectores, grupos y nombres) no cambia. Si se va la luz a medias, el borrado se termina al
   volver a abrir. Con «mantener» (`keep_faces`), al cerrar se agrupa todo de nuevo y no se borra; borrarlas al cerrar la galería
-  está por hacer, con la galería. Si Events ya tenía datos de «Personas» en esa carpeta, encender y apagar aquí también los borra.
+  está por hacer, con la galería.
 - Del selfie no hay nada programado.
 
 **Más detalles**

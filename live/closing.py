@@ -10,7 +10,8 @@ el tipo de sesión, una sola curva y color, brillo igualado con las fotos de ant
   descarte; queda escrito en `live["keep"]` para que Events tampoco lo quite al abrir la carpeta. Se siguen sin entregar las
   quemadas y las negras que el directo ya apartó, las ilegibles y las dañadas.
 - **Aspecto:** las que cambiarían se entregan «igualadas con toda la sesión» (`SESSION`) o «como se vieron en directo»
-  (`LIVE`: mismo brillo, curva, color y recorte), todas o foto a foto. Lo decidido a mano va siempre como se vio (`locked`).
+  (`LIVE`: mismo brillo, curva, color y recorte), todas o foto a foto. Si alguien le cambió a mano la luz, el color o el
+  recorte, va siempre como se vio (`locked`). Aceptarla no es un ajuste: se entrega, y se puede igualar.
 - **Tamaño:** nada de esto usa el JPG del directo: la entrega la revela a tamaño completo la exportación de siempre, con
   `p.photos` y `p.st`. La carpeta «Directo» no se toca.
 
@@ -48,7 +49,7 @@ class Plan:
     detected: str = ""          # tipo de evento, si el estilo era «Automático»
     changes: list = dataclasses.field(default_factory=list)     # [{key, name, what, before, after, aspect}]
     proposed: dict = dataclasses.field(default_factory=dict)    # archivo -> por qué se propone descartarla (y se entrega)
-    locked: set = dataclasses.field(default_factory=set)        # decididas o retocadas a mano: no se tocan
+    locked: set = dataclasses.field(default_factory=set)        # ajustadas o retocadas a mano: su aspecto no se toca
     look_changed: bool = False  # la curva o el color de la sesión cambian a la vista
     unreadable: list = dataclasses.field(default_factory=list)
     damaged: list = dataclasses.field(default_factory=list)     # archivos rotos o que no llegaron enteros
@@ -156,10 +157,11 @@ def _seen(a: dict, b: dict, styles: dict) -> list[str]:
     return what
 
 
-def by_hand(row: dict) -> bool:
-    """¿Hay algo decidido por una persona? (Events guarda también filas de fotos sin revisar: esas no cuentan). Marcarla
-    favorita no cambia cómo sale, así que no la bloquea."""
-    return bool(row.get("reviewed") or row.get("crop") or ("best" in row and "reviewed" not in row)
+def adjusted(row: dict, suggested: str = "") -> bool:
+    """¿Alguien le ha cambiado a mano la luz, el color o el recorte? Aceptarla, descartarla o marcarla favorita no lo es. El
+    recorte de una fila de Events solo cuenta si está revisada y no es el sugerido: Events los guarda todos."""
+    return bool(row.get("crop") or "best" in ((row.get("live") or {}).get("hand") or ())
+                or (row.get("reviewed") and row.get("best") and suggested and row["best"] != suggested)
                 or any(row.get(k) for k in ("look", "bw_style", "bokeh", "speed", "retouch"))
                 or row.get("lut_strength") is not None)
 
@@ -209,7 +211,7 @@ def _plan(session, st, progress, cancelled) -> Plan | None:
         for k, ph in session.photos.items():
             if k in closed and closed[k].get("look") in p.styles:
                 p.before[k] = closed[k]
-            elif ph.thumb and (session.rec.get(k) or {}).get("state") in (L.DONE, L.ASIDE):
+            elif ph.thumb and ((session.rec.get(k) or {}).get("out") or session.rec[k].get("state") == L.ASIDE):
                 p.before[k] = _state(ph, look)
 
     def base():
@@ -257,14 +259,14 @@ def _settle(p: Plan, aspect: str, per: dict, look: str) -> None:
             continue
         row = dict(s.rows.get(key) or {})
         was = row.pop("live", None) or {}
-        live = {}
+        live = {"hand": was["hand"]} if was.get("hand") else {}
         if key in p.reasons and not row.get("reviewed"):
             p.proposed[key] = live["keep"] = p.reasons[key]
         _put(ph, p.base[key], dict(row, live=dict(live)), {}, p.st)
         new = p.after[key] = _state(ph, look)
         old = p.before.get(key)
         retouched = D.retouched(s.folder, ph.path)
-        if retouched or by_hand(row):
+        if retouched or adjusted(dict(row, live=was), p.base[key]["best"]):
             p.locked.add(key)
         choice = SESSION
         if old and not retouched:                       # lo de Studio o Edits ya sale con su propio aspecto
@@ -308,11 +310,10 @@ def accept(p: Plan, aspect: str = SESSION, per: dict | None = None, late: str = 
         raise ValueError("Opción de cierre desconocida")
     hand = sorted(set(per) & p.locked)
     if hand:
-        raise ValueError(f"{', '.join(hand)}: decidida a mano, no se cambia")
+        raise ValueError(f"{', '.join(hand)}: ajustada a mano, no se cambia")
     look = _style_id(p.st.style)
     with s._lk:
         s._sync_rows()                                  # lo decidido entre el resumen y «Aceptar» también cuenta
-        per = {k: v for k, v in per.items() if not by_hand(s.rows.get(k) or {})}
         _settle(p, aspect, per, look)
         used = {r["live"]["look"] for r in p.rows.values() if (r.get("live") or {}).get("look")} | {look}
         looks = dict(E.live_looks(s.wd), **{k: p.styles[k] for k in used})

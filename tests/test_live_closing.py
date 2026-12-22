@@ -100,15 +100,48 @@ class Closing(TS.Base):
         self.assertTrue(final["DSC00005.ARW"].keep)
         self.assertFalse(final["DSC00002.ARW"].keep)
         self.assertFalse({"DSC00005.ARW", "DSC00002.ARW"} & ({c["key"] for c in p.changes} | set(p.proposed)))
-        with self.assertRaises(ValueError):
-            K.accept(p, per={"DSC00005.ARW": K.SESSION})
-        self.assertFalse(s.closed())
         K.accept(p)
         photos, _ = self.as_events(st, s)
         self.assertEqual(seen(p.photos), seen(photos))
-        # la decidida a mano sale con el brillo, el color y el recorte con que se decidió
-        a, b = final["DSC00005.ARW"], s.photos["DSC00005.ARW"]
-        self.assertEqual((a.ev, a.best, a.live_style), (b.ev, b.best, s.st.style))
+
+    def test_accepting_does_not_fix_the_look_but_an_adjustment_does(self):
+        st = self.full()
+        s = self.session(st=st)
+        self.event(s)
+        ok, cut, tone = "DSC00001.ARW", "DSC00002.ARW", "DSC00003.ARW"
+        with s._lk:
+            for k in (ok, cut, tone):
+                s.rec[k]["ev"] = s.photos[k].ev = s.photos[k].ev + 0.5
+        other = next(b for b in s.photos[cut].crops if b != s.photos[cut].best)
+        s.decide(ok, keep=True, fav=True)
+        s.decide(cut, best=other)
+        s.decide(cut, keep=True)
+        s.decide(tone, look="Natural")
+        shown = {k: s.photos[k].ev for k in (cut, tone)}
+        p = K.plan(s, st)
+        self.assertEqual(p.locked, {cut, tone})
+        self.assertIn(ok, {c["key"] for c in p.changes})
+        with self.assertRaises(ValueError):
+            K.accept(p, per={cut: K.SESSION})
+        self.assertFalse(s.closed())
+        K.accept(p)
+        final = {os.path.basename(x.path): x for x in p.photos}
+        self.assertTrue(final[ok].keep and final[ok].reviewed and final[ok].fav)
+        self.assertEqual(final[ok].live_style, {})              # aceptada y, aun así, igualada
+        self.assertAlmostEqual(final[ok].ev, p.after[ok]["ev"], 3)
+        for k in (cut, tone):
+            self.assertAlmostEqual(final[k].ev, shown[k], 3)
+            self.assertEqual(final[k].live_style, s.st.style)
+        self.assertEqual(final[cut].best, other)
+        photos, _ = self.as_events(st, s)
+        self.assertEqual(seen(p.photos), seen(photos))
+        E.save_review(photos, s.wd)                             # Events lo vuelve a guardar todo: sigue igual
+        s._sync_rows()
+        again = K.plan(s, st)
+        self.assertEqual((again.locked, again.changes), ({cut, tone}, []))
+        # y se puede pedir «como se vio» para una aceptada
+        K.accept(p, per={ok: K.LIVE})
+        self.assertEqual(final[ok].live_style, s.st.style)
 
     def test_proposed_discards_are_delivered_until_someone_discards_them(self):
         st = self.full()
@@ -185,7 +218,7 @@ class Closing(TS.Base):
         SE.save(self.folder, "DSC00001.ARW", dict(one, exposure=0.3, _events_override=True))
         s.decide("DSC00002.ARW", keep=True)
         p = K.plan(s, st)
-        self.assertEqual(p.locked, {"DSC00001.ARW", "DSC00002.ARW"})
+        self.assertEqual(p.locked, {"DSC00001.ARW"})
         self.assertNotIn("DSC00001.ARW", {c["key"] for c in p.changes})
         K.accept(p, aspect=K.LIVE)
         w = app.Worker("export", p.photos, p.st, self.folder, s.out)

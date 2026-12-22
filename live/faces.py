@@ -4,15 +4,21 @@ Son datos biométricos. Hacen falta dos permisos: el del equipo (`engine.faces_e
 (`turn_on`). Con el del evento apagado no se calcula nada, aunque «Personas» esté encendida en Events. Se calculan al final de
 todo, cuando no queda nada por revelar, a partir de la vista previa (sin abrir otra vez el RAW).
 
-Cada foto suma sus caras a los grupos que hay (`people.People.add`), sin rehacerlos ni perder lo corregido a mano. Los grupos
-van en el `personas.json` de la sesión; no se usan ni se aprenden nombres de otras sesiones. `turn_off` y el cierre borran los
-vectores y los grupos de este evento; si se va la luz a medias, el borrado se termina al volver a abrir.
+Cada foto suma sus caras a los grupos que hay (`people.People.add`), sin rehacerlos ni perder lo corregido a mano. Todo va
+aparte, en `<salida>/.phootflow/caras_directo/` (`caras.jsonl`, una línea por foto, y `grupos.json`): ni se lee ni se escribe el
+`personas.json` de «Personas», ni sus vectores de `analisis.json`, ni las personas conocidas. `turn_off` y el cierre borran esa
+carpeta y nada más; si se va la luz a medias, el borrado se termina al volver a abrir.
 """
 from __future__ import annotations
 
 import copy
+import json
 import os
+import shutil
 
+from . import store as ST
+
+DIR, VECTORS, GROUPS = "caras_directo", "caras.jsonl", "grupos.json"
 SAVE_EVERY = 5.0
 
 
@@ -22,7 +28,7 @@ class Faces:
         self.on = False
         self.people = None                  # people.People
         self.grown: dict[str, int] = {}     # persona -> fotos nuevas desde que se miró
-        self._tried: set[str] = set()       # ya miradas (con o sin caras)
+        self.data: dict[str, dict] = {}     # foto -> sus caras, como `Photo.people` (vacías si no hay ninguna)
         self._from: dict[str, str] = {}     # foto -> la que había antes y es la misma (JPG -> su RAW)
         self._busy: set[str] = set()
         self._run = 0                       # sube al encender y al apagar: lo que estuviera a medias no se guarda
@@ -54,16 +60,41 @@ class Faces:
             self.s._touch()
             return True
 
+    def _dir(self) -> str:
+        return os.path.join(self.s.wd, DIR)
+
+    def _photos(self) -> list:
+        """Las fotos con las caras del directo puestas (copias: las de Events no se tocan)."""
+        out = []
+        for k, p in self.s.photos.items():
+            if k in self.data and not p.live.get("out"):
+                c = copy.copy(p)
+                c.people = self.data[k]
+                out.append(c)
+        return out
+
     def _start(self) -> None:
         import people as P
         self.on, self._run = True, self._run + 1
-        phs = [p for p in self.s.photos.values() if p.people and not p.live.get("out")]
-        self.people = P.People().build(phs, P.load(self.s.wd))
-        self._tried = {os.path.basename(p.path) for p in phs}
+        self.data, saved = {}, {}
+        try:
+            with open(os.path.join(self._dir(), VECTORS), encoding="utf-8") as f:
+                for line in f:
+                    try:
+                        d = json.loads(line)
+                        if d["k"] in self.s.photos and d["sha"] == self.s._sha(self.s.photos[d["k"]]):
+                            self.data[d["k"]] = d["people"]
+                    except (ValueError, KeyError, TypeError):   # una línea a medias: esa foto se vuelve a mirar
+                        continue
+            with open(os.path.join(self._dir(), GROUPS), encoding="utf-8") as f:
+                saved = json.load(f)
+        except (OSError, ValueError):
+            pass
+        self.people = P.People().build(self._photos(), saved if isinstance(saved, dict) else {})
         self.grown, self._from, self._dirty = {}, {}, True
 
     def turn_off(self) -> None:
-        """Apaga y borra las caras de este evento."""
+        """Apaga y borra las caras que ha calculado el directo en este evento. Lo de «Personas» se queda como está."""
         with self.s._lk:
             if not self.on:
                 return
@@ -72,21 +103,17 @@ class Faces:
             self._erase()
 
     def _erase(self) -> None:
-        import engine as E
-        import people as P
         self.on, self._run, self.people = False, self._run + 1, None
-        self.grown, self._tried, self._from, self._dirty = {}, set(), {}, False
-        E.forget_faces(list(self.s.photos.values()))
-        P.forget_session(self.s.wd)
-        try:                                                # una escritura a medias también tiene caras
-            os.remove(os.path.join(self.s.wd, P.FILE + ".tmp"))
+        self.data, self.grown, self._from, self._dirty = {}, {}, {}, False
+        try:
+            shutil.rmtree(self._dir())
         except FileNotFoundError:
             pass
-        self.s._dirty = True
-        self.s._save_all()                                  # analisis.json entero, sin vectores, y fuera el diario
-        if not self.s._dirty:                               # sin sitio en el disco: se termina la próxima vez
-            self.s.store.put("meta", "faces", None)
-            self.s.store.flush()
+        except OSError as e:                                # abierto por otro programa: se termina al volver a abrir
+            self.s._notice("faces", f"No se han podido borrar del todo las caras del evento: {e.strerror or e}")
+            return
+        self.s.store.put("meta", "faces", None)
+        self.s.store.flush()
         self.s._touch()
 
     # ---- una foto
@@ -95,7 +122,7 @@ class Faces:
         if not self.on or not self.allowed() or s.paused or s.hold or s.watch.lost or s._stop.is_set():
             return None
         for k, p in s.photos.items():
-            if k not in self._tried and k not in self._busy and p.thumb and not p.error \
+            if k not in self.data and k not in self._busy and p.thumb and not p.error \
                     and (s.rec.get(k) or {}).get("state") == "done":
                 return k
         return None
@@ -107,8 +134,8 @@ class Faces:
             key = self._next()
             if key is None:
                 return False
-            ph, run = s.photos[key], self._run
-            c = copy.copy(ph)
+            ph, run, sha = s.photos[key], self._run, s._sha(s.photos[key])
+            c = copy.copy(ph)                               # si «Personas» ya las tenía, se aprovechan sin tocarlas
             self._busy.add(key)
         try:
             if not c.people:
@@ -116,26 +143,29 @@ class Faces:
         finally:
             with s._lk:
                 self._busy.discard(key)
-                if self.on and run == self._run and s.photos.get(key) is ph and ph.dhash == c.dhash:
-                    self._tried.add(key)
-                    ph.people = c.people
-                    for pid in self.people.add(ph, self._from.pop(key, "")):
+                if self.on and run == self._run and s.photos.get(key) is ph and s._sha(ph) == sha:
+                    c.people = c.people or {"v": 1, "b": [], "e": ""}
+                    self.data[key] = c.people
+                    for pid in self.people.add(c, self._from.pop(key, "")):
                         self.grown[pid] = self.grown.get(pid, 0) + 1
-                    s._dirty = self._dirty = True
+                    try:
+                        os.makedirs(self._dir(), exist_ok=True)
+                        with open(os.path.join(self._dir(), VECTORS), "a", encoding="utf-8") as f:
+                            f.write("\n" + json.dumps({"k": key, "sha": sha, "people": c.people}) + "\n")
+                    except OSError:                         # sin sitio: esta foto se mirará otra vez al reabrir
+                        pass
+                    self._dirty = True
                     s._touch()
         s._tell()
         return True
 
     def lost(self, key: str) -> None:
         """El archivo es ahora otro: sus caras se miran de nuevo."""
-        self._tried.discard(key)
-        if self.on:
-            self.people.drop(key)
-            self._dirty = True
+        self.gone(key)
 
     def gone(self, key: str, now: str = "") -> None:
         """La foto ya no está, o es ahora `now`: lo corregido a mano en ella pasa a la nueva."""
-        self._tried.discard(key)
+        self.data.pop(key, None)
         if not self.on:
             return
         if now:
@@ -147,7 +177,7 @@ class Faces:
     # ---- para la ventana
     def status(self) -> dict:
         left = sum(1 for k, p in self.s.photos.items()
-                   if k not in self._tried and p.thumb and not p.error and not p.live.get("out")) if self.on else 0
+                   if k not in self.data and p.thumb and not p.error and not p.live.get("out")) if self.on else 0
         return {"on": self.on, "allowed": self.allowed(), "left": left}
 
     def groups(self) -> list[dict]:
@@ -183,8 +213,7 @@ class Faces:
         import people as P
         with self.s._lk:
             if self.on:
-                phs = [p for p in self.s.photos.values() if p.people and not p.live.get("out")]
-                self.people = P.People().build(phs, self.people.to_json(), regroup=True, keep_hand=True)
+                self.people = P.People().build(self._photos(), self.people.to_json(), regroup=True, keep_hand=True)
                 self.grown, self._dirty = {}, True
                 self.save(now=True)
 
@@ -192,7 +221,8 @@ class Faces:
         with self.s._lk:
             if self.on and self._dirty and (now or self.s.clock() - self._saved_at > SAVE_EVERY):
                 try:
-                    self.people.save(self.s.wd)
+                    os.makedirs(self._dir(), exist_ok=True)
+                    ST.write_atomic(os.path.join(self._dir(), GROUPS), json.dumps(self.people.to_json()).encode("utf-8"))
                 except OSError:                             # no se pierde: sigue en memoria para el próximo intento
                     if now:
                         raise

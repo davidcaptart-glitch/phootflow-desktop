@@ -978,11 +978,11 @@ class LiveSession:
             row = dict(self.rows.get(key) or {}, **kw)
             if crop is not None:
                 row["crop"], row["best"] = [float(v) for v in crop], kw.get("best", E.CUSTOM_CROP)
+            if "best" in kw or crop is not None:
+                row["live"] = dict(row.get("live") or {}, hand=["best"])    # el recorte es suyo: el cierre no lo cambia
             if "keep" in kw:
                 row["reviewed"] = True
                 row["reason"] = "" if kw["keep"] else (ph.reason or "Descartada a mano")
-                if ph.thumb:
-                    row.setdefault("best", ph.best)             # se decidió viendo este recorte
             before = copy.deepcopy(self.rows.get(key))
             self.rows[key] = row
             try:

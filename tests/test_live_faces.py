@@ -196,15 +196,52 @@ class Live(Base):
         self.run_all(s)
         s.faces.edit("rename", s.faces.groups()[0]["id"], "Prueba")
         s._save_all()
-        self.assertTrue({"analisis.json", P.FILE} <= set(self.on_disk()))
+        self.assertEqual(sorted(self.on_disk()), ["caras.jsonl", "grupos.json"])
         s.faces.turn_off()
         self.assertEqual(self.on_disk(), [])
-        self.assertFalse(any(p.people for p in s.photos.values()))
+        self.assertEqual(s.faces.data, {})
         self.assertEqual(len(E.list_photos(self.folder)), 4)
         s.close()
         s = self.session()
         self.run_all(s)
         self.assertEqual((s.faces.on, len(self.calls)), (False, 4))
+
+    def test_what_events_already_had_is_never_touched(self):
+        """«Personas» de Events con nombres puestos a mano: encender, corregir, apagar y cerrar no los cambia."""
+        self.shoot(4)
+        st = settings()
+        phs = E.list_photos(self.folder)
+        wd = os.path.join(self.folder, "Editadas", ".phootflow")
+        st.cache_dir = os.path.join(wd, "previas")
+        E.analyze_many(phs, st, 1)
+        E.save_session(phs, st, wd)
+        pe = P.People().build(phs)
+        pe.rename(pe.groups()[0], "Nombre a mano")
+        pe.save(wd)
+        n = len(self.calls)
+
+        def events():
+            with open(os.path.join(wd, P.FILE), encoding="utf-8") as f, \
+                    open(os.path.join(wd, "analisis.json"), encoding="utf-8") as g:
+                return f.read(), {k: v["data"]["people"] for k, v in json.load(g).items() if k <= "DSC00004.ARW"}
+        before = events()
+        self.assertTrue(all(v["b"] for v in before[1].values()))
+        s = self.session()
+        s.faces.turn_on()
+        self.shoot(2)
+        self.run_all(s)
+        self.assertEqual(len(self.calls), n + 2)                # las de Events se aprovechan
+        s.faces.edit("rename", s.faces.groups()[0]["id"], "Otro")
+        s._save_all()
+        self.assertEqual(events(), before)
+        s.faces.turn_off()
+        self.assertEqual(events(), before)
+        s.faces.turn_on()
+        self.run_all(s)
+        K.accept(K.plan(s, settings()))
+        s.close()
+        self.assertEqual(events(), before)
+        self.assertEqual(sorted(self.on_disk()), ["analisis.json", P.FILE])
 
     def test_a_cut_while_erasing_is_finished_on_opening(self):
         s = self.session()
@@ -213,7 +250,7 @@ class Live(Base):
         self.run_all(s)
         s.faces.regroup()
         s._save_all()
-        with mock.patch.object(P, "forget_session", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+        with mock.patch("live.faces.shutil.rmtree", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
             s.faces.turn_off()
         self.crash(s)
         self.assertTrue(self.on_disk())
@@ -235,7 +272,7 @@ class Live(Base):
         with mock.patch.object(E, "face_pass", slow):
             s.work_one()
         s._save_all()
-        self.assertFalse(s.photos["DSC00001.ARW"].people)
+        self.assertEqual(s.faces.data, {})
         self.assertEqual(self.on_disk(), [])
 
     def test_closing_erases_unless_told_to_keep(self):
