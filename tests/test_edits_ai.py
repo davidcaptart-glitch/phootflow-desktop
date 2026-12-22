@@ -320,6 +320,18 @@ class RetouchTest(unittest.TestCase):
             self.bad("retouch.light", **kw)
         self.bad("retouch.background", mode="nada")
 
+    def test_the_background_never_takes_part_of_a_face(self):
+        """Visto en la foto de ejemplo: el modelo dejó media cara como fondo y salió desenfocada."""
+        full = M.segment.side_effect
+        self.assertTrue(self.call("retouch.background", mode="blur")["changed"])
+        M.segment.side_effect = lambda im, key="": np.concatenate(
+            [1 - (full(im, key)[..., 1:].sum(-1) * (np.arange(im.shape[1]) < im.shape[1] * .53))[..., None],
+             full(im, key)[..., 1:] * (np.arange(im.shape[1]) < im.shape[1] * .53)[None, :, None]], -1)
+        self.h.ctx.key += "otra"
+        for mode in C.MODES:
+            self.assertIn("de una cara", self.bad("retouch.background", mode=mode))
+        self.assertIn("face_in_background", [i["rule"] for i in C.check(self.h.doc, self.h.ctx)["issues"]])
+
     def test_no_models_no_download(self):
         with mock.patch.object(C, "person_ready", return_value=False):
             for tool, kw in (("portrait", {}), ("skin", {}), ("face", dict(teeth=5)), ("blemishes", {}), ("background", {}),

@@ -454,6 +454,32 @@ def _out(b, lo: float = -0.002, hi: float = 1.002) -> float:
     return 1 - iw * ih / a
 
 
+FACE_KEEP = 0.90           # de una cara, lo menos que tiene que quedar fuera de un cambio de fondo
+
+
+def face_kept(ctx: Ctx, alpha: np.ndarray) -> float:
+    """De la cara peor parada, qué parte deja `alpha` (0..1, foto entera) como sujeto. 1 = no hay caras. Cuentan las de
+    un tamaño parecido a la mayor: un cartel con una cara al fondo puede desenfocarse."""
+    h, w = alpha.shape[:2]
+    masks = []
+    if mesh_ready():
+        for f in M.faces_scaled(ctx.base, ctx.key):
+            if len(f) >= 468:
+                p = f[M.FACE_OVAL] * [w / ctx.base.shape[1], h / ctx.base.shape[0]]
+                one = np.zeros((h, w), np.uint8)
+                cv2.fillPoly(one, [np.round(p).astype(np.int32)], 1)
+                masks.append(one > 0)
+    if not masks:                                          # sin puntos de la cara: el óvalo dentro de su caja
+        for f in SAC.faces_of(ctx.small):
+            x0, y0, x1, y1 = f
+            one = np.zeros((h, w), np.uint8)
+            cv2.ellipse(one, (int((x0 + x1) / 2 * w), int((y0 + y1) / 2 * h)),
+                        (max(1, int((x1 - x0) * 0.4 * w)), max(1, int((y1 - y0) * 0.45 * h))), 0, 0, 360, 1, -1)
+            masks.append(one > 0)
+    big = max((int(m.sum()) for m in masks), default=0)
+    return min((float((alpha[m] > 0.5).mean()) for m in masks if m.sum() >= max(20, 0.12 * big)), default=1.0)
+
+
 def _cover(b, f) -> float:
     """Qué parte de la cara `f` tapa la caja `b`."""
     iw, ih = max(0.0, min(b[2], f[2]) - max(b[0], f[0])), max(0.0, min(b[3], f[3]) - max(b[1], f[1]))
@@ -525,6 +551,13 @@ def check(doc: dict, ctx: Ctx) -> dict:
         for m in texts[i + 1:]:
             if _cover(b[l["id"]], b[m["id"]]) > 0.1:
                 add("overlap", "warn", f"«{l['text'][:20]}» y «{m['text'][:20]}» se pisan.", m)
+    for l in live:
+        if l["kind"] == "background" and l.get("detect") != "color":
+            a = EE.subject_alpha(ctx.small, l, ctx.key + "#mide")[0]
+            k = 1.0 if a is None else face_kept(ctx, a)
+            if k < FACE_KEEP:
+                add("face_in_background", "error", f"«{l['name']}» trata como fondo el {(1 - k) * 100:.0f} % de una cara.", l,
+                    value=_r((1 - k) * 100))
     kept = texture(doc, ctx)
     if kept is not None and kept < TEXTURE_KEEP:
         add("plastic_skin", "error", f"La piel ha perdido demasiada textura: queda el {kept * 100:.0f} % (mínimo "
@@ -1067,6 +1100,10 @@ def background(doc: dict, ctx: Ctx, mode: str = "blur", amount: float = 40, colo
     got = 0.0 if a is None else float((a > 0.5).mean())
     if not 0.005 < got < 0.97:
         raise ToolError("No se separa bien al sujeto del fondo en esta foto: prueba con otro subject.")
+    k = face_kept(ctx, a)
+    if k < FACE_KEEP:
+        raise ToolError(f"No se separa bien a la persona: el {(1 - k) * 100:.0f} % de una cara quedaría como fondo. En esta "
+                        "foto, el fondo se cambia a mano en la ventana (pincel de máscara).")
     return _done(doc, ctx, "Fondo: " + {"blur": "desenfocar", "bw": "blanco y negro", "color": "color liso",
                                         "studio": bd[0], "transparent": "transparente"}[mode], lay, subject=_r(got * 100))
 
