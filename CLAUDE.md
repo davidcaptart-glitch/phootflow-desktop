@@ -63,6 +63,19 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   convertido a DNG se lee el estilo del NEF original (`_develop_raw(src=…)`). Única opción en la ventana: chip
   «Color de la cámara» (⚙ › Revelado, `Main.c_prof`; apagado = `dcp.NONE`), guardado como `cam_prof` en la sesión
   (`Settings.camera_profile`). Graphics (`load_rgb`) revela los RAW igual que Events (`load_linear` + `tone`).
+- `live/` — **carpeta en directo** (sin Qt ni ventana aún; paso 1 de `docs/PHOOTFLOW_LIVE.md`, sin registrar como espacio):
+  cada foto que llega a una carpeta se analiza y se revela sola. `integrity.check` (completa, a medias o rota),
+  `watch.FolderWatch` (sondeo; los avisos del sistema solo adelantan la mirada), `store.Store` (`directo.json` + diario
+  con comprobación en `.phootflow`, una ventana por carpeta), `ingest.Source` (copia comprobada desde una tarjeta, nunca
+  pisa: «-2»), `develop` (el revelado de Events a media resolución, 3000 px) y `session.LiveSession` (`open` en el hilo
+  principal, `start`, `pause`, `decide`, `status`, `alert`, `listing`; `tick`/`work_one` a mano en pruebas). El JPG va a
+  `<salida>/Directo/`, que no es entrega (ni ZIP, ni Drive, ni LIBRARY). Usa la caché de análisis y el `revision.json`
+  de Events (`E.save_review(rows_of=)`): solo guarda lo decidido a mano. Aparta solo quemadas, negras e ilegibles; lo
+  demás se propone (`proposals`). Curva y color fijos con las 12 primeras. `closing.plan`/`accept` = cerrar: lo mismo que
+  `Worker.analyze` (si cambias su orden, cambia `closing.events_pass`; `tests/test_live_closing.py` los compara).
+  Cámara simulada en `tests/live_camera.py`; medir: `python tools/medir_directo.py fotos|sesion`.
+  Nombres repetidos en Events (dos cámaras, DSC0001.ARW y .NEF): `list_photos` da dos fotos con `ph.name`
+  `DSC0001_ARW`/`DSC0001_NEF`; las salidas se buscan por `ph.name`, nunca por el nombre del archivo sin extensión.
 - `session_file.py` — «<sesión>.phootflow» en la carpeta de la sesión (JSON, salida relativa): con doble clic abre
   PhootFlow en esa sesión (`SF.register()` asocia la extensión en HKCU al arrancar; `main()` lee el argumento y
   `Shell.open_session_file`). Se escribe tras analizar y exportar y oculta las carpetas `.phootflow`.

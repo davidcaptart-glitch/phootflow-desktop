@@ -1,7 +1,7 @@
 # PhootFlow en directo: cámara conectada, galería del evento e invitados
 
-Decisión de David (22/12/2026, D-210): **todo va dentro de PhootFlow y solo la web de invitados es aparte.** Nada de esto está
-programado. Se empieza ya, en paralelo con el cierre de los siete módulos y con el 3D, sin frenarlos (David, 22/12/2026, D-214).
+Decisión de David (22/12/2026, D-210): **todo va dentro de PhootFlow y solo la web de invitados es aparte.** Programado: el
+motor del paso 1, sin ventana (§7). Se empieza ya, en paralelo con el cierre de los siete módulos y con el 3D, sin frenarlos (David, 22/12/2026, D-214).
 
 **Es un espacio de trabajo de pago sobre Events** (David, 22/12/2026, D-211), como los demás espacios: se contrata aparte, exige
 Events y su derecho propio. Id provisional `live` (`WS-LIVE`, `workspace.live.access`); se vende
@@ -103,3 +103,49 @@ que se cierre la galería. Sirve para seguir en otro PC suyo y para buscar los d
 - Drive, OneDrive o Dropbox **guardan, pero no comparan**: hace falta un equipo encendido que abra los datos y busque.
 - Pasar los datos al móvil del invitado para comparar allí queda descartado: le daríamos las caras de todos.
 - Buscar con el PC apagado pide un **servidor propio del fotógrafo o de su empresa**. Queda para cuando exista ese servidor (D-45).
+
+## 7. Paso 1, carpeta en directo: motor hecho, sin ventana (22/12/2026)
+
+Paquete `live/` (sin Qt). No está registrado como espacio ni en licencias.
+
+**Qué se decide y cuándo**
+
+| Cuándo | Qué |
+|---|---|
+| Al llegar cada foto | Exposición, giro, caras, recorte con el tipo de sesión, brillo igualado con las 15 anteriores |
+| Al llegar, se aparta con su motivo | Solo las quemadas, las negras sin arreglo y las que no se pueden leer |
+| Al llegar, solo se propone | Movidas, ojos cerrados (si está activado) y repetidas, comparando con las vecinas |
+| Con las 12 primeras | La curva y el color de la sesión. Esas 12 se rehacen una vez; luego no cambia hasta el cierre |
+| Al cerrar | La sesión entera por Events. Primero dice qué cambiaría; se aplica al aceptarlo |
+
+- El JPG del directo va a `<salida>/Directo/` a 3000 px. No es la entrega: no entra en el ZIP, ni en Drive, ni como entrega en
+  LIBRARY. La entrega a tamaño completo la hace la exportación de siempre. «Mejorar con IA» espera a ella.
+- Hay que elegir estilo. En «Automático» se revela con el básico y se dice qué tipo de evento parece.
+- Si el JPG llega antes que su RAW, sale con el JPG y se rehace con el RAW, conservando lo decidido.
+- Lo decidido a mano se guarda al momento en el `revision.json` de Events y nunca lo cambia el cierre. Si se rechaza un cambio del
+  cierre, consta como decidido a mano. El brillo y el color son de toda la sesión: no se rechazan foto a foto.
+- Se puede cerrar varias veces: con una foto tardía, solo cuenta lo que cambia desde el cierre anterior.
+- Si el archivo pasa a ser otra foto con el mismo nombre, lo decidido de la anterior no se le aplica, y se dice.
+
+**Comprobado con fotos sintéticas:** cortes en cada escritura del trabajo, archivos a ceros tras un apagón, a medias y rotos, ráfagas,
+disco lleno, carpeta que desaparece y vuelve, dos cámaras con los mismos nombres, tarjeta que vuelve a empezar la numeración, y que el
+cierre da lo mismo que abrir la carpeta entera con «Analizar» de Events.
+
+**Medido** (`python tools/medir_directo.py`, PC de David con otros programas trabajando, procesador al 70 % aprox.):
+
+- Revelar fotos sintéticas de 26 MP (RAW + JPG, 52 MB) con los modelos de IA locales: **5,1 s por foto** con 2 a la vez (pico de
+  1,7 GB de memoria) y 7,5 s con 1 (1,5 GB). La primera aparece a los 8–11 s. Son lotes de 5 fotos. A ese ritmo salen unas 700 por
+  hora (cálculo, no medida): en una ráfaga larga se forma cola, y por eso lo recién llegado va delante.
+- Llevar la sesión, con el análisis y el revelado simulados para medir solo lo demás:
+
+| Fotos | Llevar cada una, al principio → al final | Mirar la carpeta | Reabrir | Memoria |
+|---|---|---|---|---|
+| 500 | 30 → 31 ms | 77 ms | 0,6 s | 438 → 451 MB |
+| 2000 | 29 → 35 ms | 194 ms | 2,8 s | 437 → 480 MB |
+
+Al reabrir no se repite ninguna. No se ha hecho una sesión entera de 500 o 2000 fotos de tamaño real.
+
+**Sin comprobar:** ARW y NEF de verdad de sus cámaras, carpetas de red o sincronizadas, una tarjeta real y una sesión larga de verdad.
+
+**Para la ventana:** `LiveSession.status()` da las cifras, `alert()` el aviso más importante sin ver (no se quita solo salvo que se
+arregle la causa), `listing()` las fotos con lo que se propone, y `on_change` avisa como mucho cuatro veces por segundo.
