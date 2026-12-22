@@ -119,7 +119,7 @@ Esta parte depende de COLLABORATION (organizaciones) y va **después** de la ven
 | **Cambiar de plan** | Mensual ↔ anual, subir a CREATIVE o COMPLETE (cambio con prorrateo), añadir o quitar un espacio, bajar de plan al final del periodo | `tienda` → API del proveedor (nunca desde el navegador) |
 | **Facturas y tarjeta** | Descargar facturas, cambiar método de pago, datos fiscales | **Portal del cliente del proveedor** (enlace firmado que genera `tienda`) |
 | **Cancelar** | Al final del periodo (por defecto) | `tienda` → proveedor; el webhook pone `cancelar_al_final` |
-| **Mis equipos** | PCs y móviles vinculados (nombre, versión, último uso) y **«Liberar»** | Sustituye a «Cambiar de PC» de David; límite de liberaciones (§11, n.º 9) |
+| **Equipos** (dentro de «Mis dispositivos» de IDENTITY) | No hay lista propia: en cada fila de «Mis dispositivos» se dice si ese PC ocupa un equipo y de qué licencia, con el botón **«Liberar el equipo de la licencia»**; un equipo sin dispositivo (PC antiguo, solo clave) sale en la misma lista como «Equipo sin cuenta» | Botón y texto = `tienda` (`liberar`, límite §11 n.º 9); la fila, «Cerrar sesión ahí» y el armazón de la web = IDENTITY (acordado con IDENTITY, `identity_recorrido.md` §4) |
 | **Añadir una licencia que ya tengo** | Pega una clave antigua `PF-…` → se vincula a la cuenta | `licencias` (`vincular`, ID-04), con historial (§9) |
 | **Clave de mi licencia** | Mostrar la clave (para la app móvil o un PC sin navegador) | Solo con sesión reciente |
 | **Mi organización** | §2.2 | Si es administrador |
@@ -382,7 +382,7 @@ Todas idempotentes, con su `_down.sql`, sin tocar la 003, aplicadas solo con el 
 | N.º | Dueño | Contenido |
 |---|---|---|
 | 004 | IDENTITY | `perfiles`, `dispositivos`, … (ya diseñada en `15_IDENTITY_DATA_MODEL.md`) |
-| **005_licencia_cuenta** | LICENSING | `licencias.cuenta_id uuid null references auth.users on delete set null` + índice; función SQL `licencia_vincular(clave, cuenta)` (solo si `cuenta_id is null`, historial); `licencia_equipo(licencia, huella, nombre, version, usuario)` con bloqueo (R-23); `equipos.usuario_id uuid null`; contador de intentos por IP para claves (R-24); `pruebas` y `prueba_empezar` (§2.1 bis); límite de liberaciones de equipo (3 cada 30 días, contadas en `historial`) |
+| **005_licencia_cuenta** | LICENSING | `licencias.cuenta_id uuid null references auth.users on delete set null` + índice; función SQL `licencia_vincular(clave, cuenta)` (solo si `cuenta_id is null`, historial); `licencia_equipo(licencia, huella, nombre, version, usuario)` con bloqueo (R-23); `equipos.usuario_id uuid null` y `equipos.dispositivo_id uuid null references dispositivos on delete set null` (el enlace con «Mis dispositivos» vive en `equipos`, no en la 004); contador de intentos por IP para claves (R-24); `pruebas` y `prueba_empezar` (§2.1 bis); límite de liberaciones de equipo (3 cada 30 días, contadas en `historial`) |
 | 006 | COLLABORATION | organizaciones, miembros, invitaciones |
 | 007 | COLLABORATION | colaboración |
 | **008_pagos** | LICENSING | ver abajo |
@@ -427,7 +427,7 @@ falso PostgREST de `tests/test_admin_comercial.py`).
 | R-25 | La clave de firma vive en `ajustes` y se crea en la primera petición | Escrito en §3 y §7.2: LICENSING e IDENTITY **solo en el proyecto central**; ninguna celda tiene `ajustes` ni firma. **La tabla `ajustes` no se toca**: ninguna migración de este documento la lee, la cambia ni la copia; la copia de seguridad de la clave la guarda David a mano (ES-22, §7.1) |
 
 Y una más del mismo estudio: el 409 `limite_equipos` de hoy devuelve los **nombres de los otros PCs** a quien
-presenta la clave. Con la web, ese detalle va a «Mis equipos» (con sesión) y el 409 solo dice cuántos hay.
+presenta la clave. Con la web, ese detalle va a «Mis dispositivos» (con sesión) y el 409 solo dice cuántos hay.
 
 ---
 
@@ -456,8 +456,17 @@ Lo decide IDENTITY (ID-07, ID-08); LICENSING solo añade cómo se pide el token.
 
 `equipos.usuario_id`: los PCs de una persona se cuentan **por persona**, no por licencia (una persona con PF-PHO y
 un workspace en dos licencias no gasta dos equipos). Límite = el mayor `max_equipos` de sus licencias vigentes. Alta
-por `licencia_equipo` con bloqueo (R-23). «Mis equipos» en la web y «Cerrar sesión en este equipo» en la app lo
-liberan.
+por `licencia_equipo` con bloqueo (R-23). Liberar el equipo («Mis dispositivos» en la web) y «Cerrar sesión en este
+equipo» en la app lo liberan.
+
+Enlace con los dispositivos de IDENTITY (acordado con IDENTITY, `identity_recorrido.md` §4): **una sola lista** en la
+web. El enlace es `equipos.dispositivo_id` (en la 005), no `dispositivos.equipo_id`: un mismo PC puede ocupar equipo
+en dos licencias (la suya y la de su organización, o una antigua sin cuenta), y así la 004 no cambia. Lo rellena
+`licencia_equipo` cuando el token se pide con cuenta: el programa manda su `dispositivo_id` (el de `register_device`,
+ID-08) y la función comprueba que ese dispositivo es de la persona del JWT y no está revocado antes de escribirlo; si
+no lo es, el equipo se da igual pero sin enlace. Borrar o revocar el dispositivo deja `dispositivo_id` en nulo y **no**
+libera el equipo (liberar cuenta para el límite y lo decide la persona). Dos huellas distintas del mismo PC (la de la
+licencia y la del dispositivo, ID-08) no se comparan nunca: el enlace es solo este campo.
 
 ### 6.3 Clave y cuenta a la vez
 
@@ -720,7 +729,7 @@ Acordado con esa sesión el 17/12/2026 (también en `docs/registro_errores.md` �
 | L1 | Este documento | — | — |
 | L2 | Cuenta de **Stripe en modo de pruebas** (la crea David), proyecto `phootflow-pruebas` (lo crea David), migraciones 005 y 008 solo allí, repo privado `phootflow-copias` con la copia y `reconciliar`, prueba gratuita, funciones `tienda` y `pagos`, páginas de precios, comprar, «Listo» y «Mi cuenta» básica; pruebas automáticas del webhook (repetidos, desordenados, firma mala) | IDENTITY I1–I2 (004 y web de cuenta) | Sí: tarjetas de prueba del proveedor |
 | L3 | Backoffice (con «Registro de errores»): 010, función `admin`, secciones de licencias, contratación, pagos y auditoría | L2 | Sí |
-| L4 | Inicio de sesión con cuenta en PhootFlow (`license.py` + acción `token` de `licencias`), «Mis equipos» | IDENTITY I3 (ID-07) | Sí |
+| L4 | Inicio de sesión con cuenta en PhootFlow (`license.py` + acción `token` de `licencias`), equipos en «Mis dispositivos» | IDENTITY I3 (ID-07) | Sí |
 | L5 | Abrir la venta: **Supabase Pro con tope de gasto y alertas** (ES-22, ES-08), `reconciliar` funcionando, cuenta de Stripe en modo real con Stripe Tax y los registros que diga el asesor, precios y Prices reales, revisión del asesor (§11 n.º 3–4), prueba de carga (regla 7 de ESCALA) | L2–L4 y las decisiones de §11 | **No** |
 | L6 | Organizaciones y asientos (009, «Mi organización») | COLLABORATION 006 | Sí, luego real |
 
