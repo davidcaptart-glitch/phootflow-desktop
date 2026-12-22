@@ -1036,12 +1036,19 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   `accessor_array` = lector mínimo. Vídeo MP4 (mp4v) de una vuelta con `OffscreenRenderer` (`export_turntable`,
   6 s a 30 fps, 1080×1350, con cancelar). Pruebas en `tests/test_fashion_export3d.py` (el vídeo necesita OpenGL:
   con `offscreen` se salta).
-  Colecciones (fase 5, motor sin ventanas, `fashion_collection.py`; la interfaz espera maqueta): en
+  Colecciones (fase 5, motor sin ventanas, `fashion_collection.py`): en
   `doc["collections"]` (ya reservado en el formato) = {id, name, season, category, notes, items: [{garment,
   colorway|None}]}; `add_item`/`add_all_colorways` (sin repetir), `move_item`, `clean` (prendas o combinaciones
   borradas), `item_garment` = copia con la combinación aplicada, `compare_rows` + `differs` (columnas que cambian),
   `render_thumbs` con `OffscreenRenderer` y `contact_sheet`/`export_sheet` (hoja PNG). Pruebas en
-  `tests/test_fashion_collection.py`.
+  `tests/test_fashion_collection.py`. Vista (maqueta aprobada «A, tabla»): `fashion_collection_ui.CollectionsPage(view)`
+  —lista con temporada · categoría · n prendas, «Nueva» y clic derecho (nombre, temporada, categoría, notas, duplicar,
+  borrar); «Añadir prenda ▾», «Añadir todas sus combinaciones», «Exportar hoja»; miniaturas que se ordenan arrastrando
+  y se quitan con ×; tabla «Solo lo que cambia» (columnas en negrita, «Igual en todas: …») o «Todo»; doble clic abre la
+  prenda con esa combinación—; cada cambio por `view.commit` (Ctrl+Z). Miniaturas de la prenda ya caída con el
+  `OffscreenRenderer` de la vista (sin OpenGL, una tarjeta con sus colores). Acción `fashion.window.collections`:
+  `FCU.show(view)` usa `fashion_layout.show_collections(view, on)` si existe (lo pone diseño), si no una ventana.
+  Pruebas en `tests/test_fashion_collection_ui.py`.
   Un diseño en varios modelos (`fashion_transfer.py`, sin ventanas; acción `fashion.art.to_garments`): las capas de una
   prenda en otras del proyecto, en la pieza equivalente: delantero/espalda a la misma distancia del escote, mangas a la
   misma de la copa, el resto relativo a su caja; tamaño en mm conservado salvo que no quepa (`FIT_MARGIN`) o

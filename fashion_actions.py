@@ -21,6 +21,7 @@ def handlers(view) -> dict:
         "fashion.file.versions": v.open_versions, "fashion.file.save_image": v.save_image,
         "fashion.file.techpack": v.export_techpack, "fashion.file.send_dtf": v.send_to_dtf,
         "fashion.file.to_mobile": v.export_mobile, "fashion.file.from_mobile": v.import_mobile,
+        "fashion.window.collections": lambda: __import__("fashion_collection_ui").show(v),
         "fashion.file.export_glb": v.export_glb, "fashion.file.turntable": v.export_turntable,
         "fashion.edit.undo": v.undo, "fashion.edit.redo": v.redo,
         "fashion.garment.variant": v.variant, "fashion.garment.rename": v.rename_garment,

@@ -1196,6 +1196,9 @@ class FashionView(QWidget):
 
     # ------------------------------------------------------------------ refresco
     def refresh_all(self, refit: bool) -> None:
+        cp = getattr(self, "collections_page", None)      # Colecciones (fashion_collection_ui), si se ve
+        if cp is not None and cp.isVisible():
+            QTimer.singleShot(0, cp.refresh)
         self._building_ui = True
         self.name.setText(self.doc["name"] if self.doc else "")
         self._building_ui = False
