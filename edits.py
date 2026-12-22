@@ -35,6 +35,7 @@ import engine as E
 import studio_engine as SE
 import settings_link as SL
 import theme as T
+from history import live as HL
 from studio import ROLE, FilmDelegate, Item, SliderRow, _btn, _pixmap, quick_thumb
 
 PROXY_PX = 2048
@@ -3577,6 +3578,7 @@ class EditsView(QWidget):
             self.hist = [self.hist[0]] + self.hist[-79:]
         self.hpos = len(self.hist) - 1
         self._after_change()
+        HL.note("edits", label)        # el historial por acciones (H2): pinceladas, arrastres, menús
 
     def _after_change(self):
         self._refresh_layers()
@@ -3601,14 +3603,19 @@ class EditsView(QWidget):
             if not self._layer():
                 self.layer_id = self.doc["layers"][-1]["id"] if self.doc["layers"] else None
             self._after_change()
+            HL.note("edits", hint="undo")  # el historial por acciones va al mismo estado (deshacer, rehacer, la lista)
 
     def undo(self):
         if self.hpos > 0:
             self._history_jump(self.hpos - 1)
+        else:
+            HL.undo("edits")           # sin nada en la pila (recién abierta), sigue por el historial (CO-32)
 
     def redo(self):
         if self.hpos < len(self.hist) - 1:
             self._history_jump(self.hpos + 1)
+        else:
+            HL.redo("edits")
 
     # ---------------------------------------------------------- carpeta y miniaturas
     def open_folder(self, folder: str):
@@ -3847,6 +3854,8 @@ class EditsView(QWidget):
         self._last_img = img
         self.canvas.set(_pixmap(img))
         self._update_chrome()
+        if n == self._req:
+            HL.fill_thumb("edits")     # la miniatura de la acción, ya con lo que se ve
         if self.cur:
             self.cur.settings = {"_edits": 1} if EE.has_edits(self.doc) else None
             self.film.viewport().update()

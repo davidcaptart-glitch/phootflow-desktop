@@ -101,6 +101,40 @@ class RecipeHistory:
         v = self.view
         return f"la foto «{os.path.basename(v.cur.path)}»" if v.cur is not None else "la foto abierta"
 
+    # ---- historial por acciones (history.live)
+    def hist_before(self):
+        """El documento antes del último paso de la pila (el primero que ve el historial), o None."""
+        v = self.view
+        if v.doc is None or not v.hist or v.hpos < 1:
+            return None
+        return json.loads(json.dumps(v.hist[v.hpos - 1][1], default=str))
+
+    def hist_restore(self, state) -> bool:
+        """Volver a `state` (Volver aquí, ramas, Ctrl+Z tras reabrir): el documento queda así y la pila en memoria
+        empieza de nuevo, para que Ctrl+Z siga por el historial."""
+        import edits_engine as EE
+        v = self.view
+        if v.doc is None or v.cur is None or not isinstance(state, dict) or "layers" not in state:
+            return False
+        v.doc = json.loads(json.dumps(state))
+        if not any(L.get("id") == v.layer_id for L in v.doc.get("layers", [])):
+            v.layer_id = v.doc["layers"][-1]["id"] if v.doc.get("layers") else None
+        v.hist = [("Historial", EE.snapshot(v.doc))]
+        v.hpos = 0
+        v._adj_force = True
+        v._after_change()
+        return True
+
+    def thumbnail(self):
+        """La foto compuesta tal como se ve, solo si ya muestra lo último pedido (si no, la completa
+        `_on_rendered` con `HL.fill_thumb`)."""
+        from history import thumbs as HT
+        v = self.view
+        pm = getattr(v.canvas, "pm", None)
+        if v.doc is None or pm is None or pm.isNull() or v._shown < v._req:
+            return None
+        return HT.png(pm)
+
 
 def attach(view) -> list:
     """Enlaza las acciones con la vista e instala sus teclas (contexto de ventana, como los QShortcut de antes).

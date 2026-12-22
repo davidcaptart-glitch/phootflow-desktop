@@ -375,6 +375,14 @@ def note(env: str, label: str = "", action_id: str = "", key: str = "", hint: st
     return tr.note(label, action_id, key, hint, merge)
 
 
+def fill_thumb(env: str) -> None:
+    """Lo llama el módulo cuando la vista ya muestra lo último (Studio y Edits componen en un hilo): la acción
+    actual sin miniatura la recibe ahora."""
+    tr = _TRACKERS.get(env)
+    if tr is not None and not tr._applying:
+        tr.fill_thumb()
+
+
 def module_undo(env: str, did: bool) -> bool:
     """Lo llama el Ctrl+Z de cada módulo: `did` = su pila deshizo algo. Si no tenía nada (recién abierto, o tras
     saltar por el historial), sigue deshaciendo con el historial (CO-32). Devuelve si algo se deshizo."""
