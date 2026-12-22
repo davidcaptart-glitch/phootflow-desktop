@@ -400,7 +400,8 @@ estas piezas: **ninguno trae motor propio**.
 | Caché de sólido | BREP | Regenerable: se puede borrar |
 | Caché de vista | GLB | Regenerable |
 | **Entre módulos** | **GLB** | Ya lo leemos y escribimos en parte |
-| Sólidos hacia fuera | STEP; IGES solo por compatibilidad | Exacto |
+| Sólidos, entrar y salir | STEP; IGES por compatibilidad | Exacto; IGES suele llegar en superficies (§6.13) |
+| Mallas, entrar | STL, OBJ, 3MF, GLB, PLY | Sin medidas de diseño ni árbol (§6.13) |
 | Impresión 3D | 3MF preferido, STL | Malla cerrada, con unidades en 3MF |
 | 2D técnico | DXF, SVG | Contornos y cotas |
 | Escenas hacia fuera | USD, después | Cuando un cliente lo pida |
@@ -739,7 +740,85 @@ Uno solo para FORMS, SCULPT y RENDER: planta, alzado, perfil y 3D a la vez, una 
   probar FASHION, o se vuelve a subir todo.
 - **Modos:** FORMS abre en técnico, SCULPT en sombreado mate y RENDER en realista. Mismo visor, distinto ajuste.
 - **Planta y perfil:** en España lo habitual es el sistema europeo (planta debajo del alzado); Rhino pone la planta arriba.
-  Lo resuelve la maqueta de diseño; el motor admite los dos.
+  Se sigue con el europeo (D-200); el motor admite los dos y el orden es un dato (`views.ORDERS`).
+
+### 6.13 Importar modelos
+
+Pedido por David el 22/12/2026 (D-205): traer modelos STEP, IGES o de malla y diseñar incluyéndolos.
+
+| Formato | Entra en | Qué llega | Qué no llega | Unidades | Con qué |
+|---|---|---|---|---|---|
+| STEP | FORMS | Sólidos exactos; nombres, colores y ensamblaje si el archivo los trae | Árbol de operaciones, cotas y bocetos | En el archivo | OCCT, en el trabajador |
+| IGES | FORMS | Superficies exactas, muchas veces sueltas; hay que coserlas | Árbol; a menudo, saber qué es dentro y fuera | En el archivo | OCCT, en el trabajador |
+| STL | SCULPT; FORMS como referencia o cuerpo de malla | Triángulos | Unidades, colores, partes y curvas | **Se preguntan** | Lector propio |
+| OBJ | Igual | Triángulos, grupos y UV; colores si viene su `.mtl` | Unidades | **Se preguntan** | `render3d/loaders`, por ampliar |
+| PLY | Igual | Triángulos y, a veces, color por vértice | Unidades y partes | **Se preguntan** | Lector propio |
+| 3MF | Igual | Triángulos cerrados, partes, colores | Curvas | En el archivo | Lector propio (ZIP + XML) |
+| GLB | Igual, y RENDER | Partes, UV, materiales, texturas y luces | Curvas; esqueletos y animación se omiten y se dice | Metros, por norma | `render3d/scene_glb`, ya hecho |
+
+**Comprobado el 22/12/2026 por la coordinadora con OCP 8.0.1.1, en una pieza simple:** un STEP se lee como sólido con su
+volumen exacto (11803,65) y admite una operación encima; un IGES se lee y se cose hasta una cáscara sin bordes libres.
+**Sin probar:** cerrar ese IGES en sólido, leer nombres, colores y ensamblajes, y cualquier archivo real.
+
+**En FORMS**
+
+1. Un STEP entra como **pieza importada**: una operación «Importado» sin nada dentro. Se coloca, se mide, sirve de
+   referencia e imán, y encima se empuja, se corta, se une o se redondea. Sus medidas originales no se pueden cambiar.
+2. Un IGES se cose con una tolerancia que se enseña. Si cierra, es una pieza; si no, queda como **referencia** con los
+   bordes abiertos marcados: FORMS trabaja con piezas cerradas (D-198). Nunca se tapa un hueco sin decirlo.
+3. Una malla es referencia, o cuerpo de malla para unir y restar con el resultado en malla (§6.9). Reconocer planos y
+   cilindros propone; se acepta o se corrige (D-196). Es lo último en llegar: fase 13, no la primera entrega.
+4. Los ensamblajes entran como grupos con sus nombres. Una pieza repetida se guarda una vez.
+
+**En SCULPT** las mallas se editan. Al entrar se revisan —cerrada, normales, triángulos nulos, duplicados— y se dice lo que
+hay; reparar es un botón. Un STEP entra triangulado, con la tolerancia elegida, y enlazado a su original.
+
+**Reglas comunes**
+
+- **Unidades:** en STL, OBJ y PLY se pregunta con el resultado a la vista («¿mm? Mediría 120 × 80 × 40 mm»), con una
+  propuesta que nunca se aplica sola. La respuesta se recuerda por archivo.
+- **Ejes:** STEP, STL y 3MF suelen venir con Z arriba; PhootFlow usa Y arriba. Se propone el giro y se puede cambiar.
+- **Enlazado o copiado:** se elige al importar. Enlazado: si el archivo cambia, aviso y «Actualizar»; nunca solo. Al
+  actualizar un STEP, las operaciones hechas encima pueden perder su cara: se paran y se dice cuál (§6.4).
+- **Archivos grandes:** siempre en el trabajador, con progreso y Cancelar. Primero una vista ligera y después el resto.
+- **No confiable (§6.7):** tope de tamaño, triángulos y memoria; 3MF sin entidades XML ni rutas fuera del ZIP y con tope al
+  descomprimir; un OBJ solo lee el `.mtl` y las texturas de su carpeta; nada se descarga.
+- El original no se toca.
+
+**Límites que habrá que decir en pantalla**
+
+- STEP e IGES no traen el historial: «cambiar aquel radio» del programa de origen no es posible.
+- Un STEP dañado o muy grande puede no abrirse. OCCT lee AP203, AP214 y parte de AP242: las anotaciones pueden perderse.
+- Una malla no recupera su precisión: un cilindro reconocido es un ajuste, con su error medido.
+- SLDPRT, IPT, F3D, 3DM, SKP, DWG y FBX no se abren: hay que pedirlos en STEP o GLB.
+- Hasta que exista el trabajador de OCCT no hay STEP ni IGES en ningún módulo, tampoco en RENDER.
+
+### 6.14 RENDER v1: qué puede dar el motor
+
+Láminas R-1…R-4 y C-1…C-4 de «RENDER A · Estudio», contra `render3d` (OpenGL). **No se enseña ningún botón sin función.**
+
+| «Por confirmar» en la lámina | ¿v1? | Cómo, o por qué no |
+|---|---|---|
+| Escala y giro de la textura | **Sí** | Falta escribirlo: escala en mm, giro y posición por material |
+| Enfoque (profundidad de campo) | **Sí** | En la imagen y en la vista parada, sumando muchas tomas de la cámara; mientras se mueve, no |
+| Cola de render | **Sí** | Sobre `ai_core/jobs`; pinta por turnos sin parar la interfaz |
+| Calidad Borrador y Normal | **Sí** | Normal suma muestras: bordes limpios, sombras suaves y enfoque |
+| Calidad Final | **No, todavía** | Necesita otro motor (D-186). Se oculta hasta elegirlo |
+| Vídeo | **En parte** | Recorrido entre cámaras guardadas. Animación de SCULPT, no: aún no existe |
+| Región | **No** | La vista ya es inmediata, no ahorra nada. Tendrá sentido con la calidad Final |
+
+De los botones «seguros», estos llevan un matiz:
+
+| Botón | Matiz |
+|---|---|
+| **Diamante y gemas** | Sin refracción: se ven como cristal claro con reflejos, **no como una joya real**. El ejemplo de la lámina no sale así en la v1; hace falta la calidad Final |
+| Entorno | Fotos 360° en `.hdr`, traídas por el usuario; EXR, después |
+| Luz de área | Sombra suave de verdad en Normal; aproximada mientras se trabaja |
+| Vista en vivo | Es la vista normal del visor: el botón cambia entre trabajo y resultado |
+| Medir, Imán | De punto a punto y a vértices y centros; aristas y cotas exactas llegan con FORMS |
+| Rayos X (visor) | No está hecho; es pequeño y entra en la v1 |
+| Perfil | La lámina dice «desde la derecha», pero a la derecha del alzado europeo va la vista **desde la izquierda**. Por confirmar con diseño |
+| Modelos de FORMS y SCULPT | No existen aún: la v1 trae prendas de FASHION, vehículos de SIGNAGE, GLB y OBJ |
 
 ---
 
@@ -856,7 +935,7 @@ SVG de VECTOR (contorno, dos agujeros, un arco, un texto) → perfil → extrusi
 | Exportar | STEP leído de nuevo con el mismo volumen; STL y 3MF cerrados; abre en FreeCAD |
 | Rendimiento | Pieza de 30 operaciones: rehacer en < 1 s; arrancar el trabajador en < 3 s |
 | Robustez | Matar el proceso a mitad: PhootFlow sigue y el documento no se daña |
-
+| Importar | 5 STEP y 5 IGES reales y públicos con permiso de uso: volumen a ±0,01 % del original si es sólido, medidas a ±0,01 mm; lo que no cierra, dicho y marcado; un archivo dañado no cierra PhootFlow |
 | Gestos | Dibujar en una cara, empujar, tirar y escribir la medida: cada gesto queda como operación editable |
 | Fluidez | Vista previa a ≥ 60 fps al arrastrar; resultado de OCCT en < 0,5 s en piezas de 30 operaciones |
 | Cuatro vistas | Planta, alzado, perfil y 3D con 500.000 triángulos a ≥ 60 fps; misma selección en las cuatro; soltar la ventana no pierde nada |
@@ -982,15 +1061,40 @@ Sin fechas. Cada fase acaba en algo comprobable.
 | **4c. POC SCULPT** | §9.2, niveles 1 y 2 | 2 | Con 4a y 4b |
 | **4d. POC ida y vuelta** | §9.4 | 4b | Con 4c |
 | **5. Elegir** | Seguir, cambiar o parar cada módulo con los resultados | 4 | — |
-| **6. RENDER v1** | Escenas, HDRI, tomas, lotes, giro, alta calidad | 3, 4a | Con 7 |
-| **7. FORMS v1** | Modelado directo con árbol, `sketch2d`, extrusión, revolución, booleanas, redondeo, STEP/3MF | 3, 4b | Con 6 |
+| **6. RENDER v1** | Escenas, importar GLB y OBJ, HDRI, tomas, cola, giro (§6.14). La calidad Final, aparte | 3 | Con 7 |
+| **7. FORMS v1** | Modelado directo con árbol, `sketch2d`, extrusión, revolución, booleanas, redondeo, STEP/3MF; **importar STEP, IGES y mallas** (§6.13) | 3, 4b | Con 6 |
 | **8. VECTOR** | Capa técnica con `sketch2d`, cotas, leer DXF, enlace vivo | 7 | Con 9 |
-| **9. SCULPT v1** | Niveles 1 y 2, pinceles básicos, UV, retopología, Blender | 3, 4c | Con 8 |
+| **9. SCULPT v1** | Niveles 1 y 2, pinceles básicos, UV, retopología, Blender; **importar STL, OBJ, 3MF, GLB y PLY** (§6.13) | 3, 4c | Con 8 |
 | **9 bis. FORMS ⇄ SCULPT** | Enlace, híbrido, coser y sección → boceto | 7, 9, 4d | — |
 | **10. LIBRARY** | Adaptadores, dónde se usa, avisos de cambio; se va añadiendo desde 6 | 6, 7, 9 | — |
 | **11. JEWELRY** | Primer espacio del paquete (anexo A) | 6, 7 | Con 9 |
 | **12. IA** | Acciones `ai=True`, después proveedor 3D | AI SYSTEM, 9, 3D-8 | — |
 | **13. Desarrollo progresivo** | Barrido, transición entre perfiles, ensamblajes, reconocer formas en mallas, esqueletos, animación, USD | Uso real | — |
+
+### 11.1 Fase 3 y RENDER v1, por commits
+
+Cada uno con sus pruebas. Sin dependencias nuevas ni descargas hasta el 14.
+
+| N.º | Commit | Qué se comprueba |
+|---|---|---|
+| **3D CORE** | | |
+| 1 | `.pfscene`: guardar, autoguardado, versiones, recuperar un dañado, historial | Abrir y guardar da el mismo SHA-256 |
+| 2 | Importar GLB y OBJ (con `.mtl`): unidades y ejes, enlazado o copiado, aviso si cambia | Archivos dañados y medidas |
+| 3 | Biblioteca de materiales, con escala, giro y posición de la textura | Medida real de la textura en mm |
+| 4 | Luces como en la lámina: potencia en EV, color en K, suavidad; recetas de FASHION; fondo infinito | Color y nivel medidos |
+| 5 | Entorno con fotos 360° `.hdr` del usuario | Luz y reflejos del lado correcto |
+| 6 | Asa de mover, girar y escalar, imán, medir, aislar, cubo de orientación, rayos X | Con medida tecleada, exacto |
+| 7 | LIBRARY: escenas y modelos, dónde se usan | Catálogo de prueba |
+| **RENDER v1** | | |
+| 8 | Traer prendas de FASHION y vehículos de SIGNAGE por enlace | Avisa y actualiza |
+| 9 | Cámaras: focal, diafragma, proporción, tercios; tomas guardadas | Encuadre igual en vista e imagen |
+| 10 | Imagen por muestras: Borrador y Normal, sombra suave, enfoque, fondo transparente | 3000 × 3750; tiempo y memoria |
+| 11 | Cola: varias tomas, progreso, cancelar y seguir tras un cierre | Cancela en < 2 s |
+| 12 | Giro 360° y recorrido entre cámaras, en vídeo | Primer y último fotograma casan |
+| 13 | Ventana «RENDER A · Estudio», acciones en el registro y ayuda; **después** entra en el carril | Ningún botón sin función |
+| **Aparte** | | |
+| 14 | Calidad Final: comparar con el Blender del usuario (D-186) | Elige David con las imágenes |
+| 15 | Trabajador de OCCT: ejecutor de procesos y STEP/IGES, para FORMS y RENDER | Matarlo no cierra PhootFlow |
 
 El camino corto a algo útil es **2 → 3 → 6**: mejora a la vez FASHION, SIGNAGE y PRODUCT sin depender de OCCT ni de IA.
 
