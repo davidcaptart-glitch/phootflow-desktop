@@ -78,6 +78,7 @@ BRUSH_MODES = [("round", "Redondo"), ("watercolor", "Acuarela"), ("oil", "Óleo"
                ("spray", "Aerógrafo"), ("marker", "Rotulador")]
 MOVABLE = ("text", "logo", "image", "rays")
 DRAFT_PX = 1024  # mientras se arrastra un control o una capa se compone a este tamaño (más rápido)
+STOP_S = 3.0  # al cerrar, lo que se espera como mucho a los hilos (entre todos)
 FX_SPECS = {  # efecto: (título, [(clave, etiqueta, mín, máx, paso)], ¿lleva color?)
     "shadow": ("Sombra paralela", [("opacity", "Opacidad", 0, 100, 1), ("angle", "Luz desde", -180, 180, 1),
                                    ("distance", "Distancia", 0, 10, 0.1), ("size", "Suavizado", 0, 8, 0.1)], True),
@@ -641,7 +642,9 @@ class EditsView(QWidget):
         self._jobs: queue.Queue = queue.Queue()
         self._busy_load = ""
         self.prefs = self._load_prefs()
-        threading.Thread(target=self._render_loop, daemon=True).start()
+        self._halt = threading.Event()                          # cerrando: ver `stop_threads`
+        self._threads: list[threading.Thread] = []
+        self._spawn(self._render_loop)
         self._save_timer = QTimer(self)
         self._save_timer.setSingleShot(True)
         self._save_timer.timeout.connect(self._save_doc)
@@ -1164,20 +1167,25 @@ class EditsView(QWidget):
         """Pide las sugerencias de esta foto a un único hilo (los modelos de MediaPipe son por hilo)."""
         if getattr(self, "_hint_q", None) is None:
             self._hint_q = queue.Queue()
-            threading.Thread(target=self._hints_loop, daemon=True).start()
+            self._spawn(self._hints_loop)
         self._hint_q.put((path, base))
 
     def _hints_loop(self):
         while True:
-            path, base = self._hint_q.get()
-            while not self._hint_q.empty():  # solo la última foto abierta
-                path, base = self._hint_q.get()
+            job = self._hint_q.get()
+            while job is not None and not self._hint_q.empty():  # solo la última foto abierta
+                job = self._hint_q.get()
+            if job is None or self._halt.is_set():
+                return
+            path, base = job
             if not self.cur or self.cur.path != path:
                 continue
             try:
                 h = EE.retouch_hints(base, path + "#edits")
             except Exception:
                 h = {"texts": []}
+            if self._halt.is_set():
+                return
             self.hints_ready.emit(path, h)
 
     def _on_hints(self, path, h):
@@ -1964,8 +1972,7 @@ class EditsView(QWidget):
         """Carga el modelo de borrado en segundo plano al elegir Relleno (la primera carga tarda ~15 s)."""
         if EE.lama_ready() and EE._LAMA["session"] is None and not getattr(self, "_lama_loading", False):
             self._lama_loading = True
-            threading.Thread(target=lambda: (EE._lama_session(), setattr(self, "_lama_loading", False)),
-                             daemon=True).start()
+            self._spawn(lambda: (EE._lama_session(), setattr(self, "_lama_loading", False)))
 
     def _set_opt(self, what, v):
         t = self.tool
@@ -3643,15 +3650,17 @@ class EditsView(QWidget):
         self.lib_info.setText(f"{os.path.basename(self.folder)} · {len(self.items)} fotos")
         self.cur = self.doc = self.base = None
         self.canvas.clear(SL.tr("Elige una foto en la tira de abajo para retocarla"))
-        threading.Thread(target=self._thumb_loop, args=(list(self.items),), daemon=True).start()
+        self._spawn(self._thumb_loop, list(self.items))
         if self.items:
             self.film.setCurrentRow(0)
 
     def _thumb_loop(self, items):
         for i, it in enumerate(items):
-            if it not in self.items:
+            if self._halt.is_set() or it not in self.items:
                 return
             it.thumb = quick_thumb(it.path)
+            if self._halt.is_set():
+                return
             if i % 8 == 0 or i == len(items) - 1:
                 self.thumbs_ready.emit(i)
 
@@ -3722,7 +3731,7 @@ class EditsView(QWidget):
             elif ph is not None and getattr(ph, "thumb", None):
                 s = SE.auto_settings(ph)
         self._busy_load = it.path
-        threading.Thread(target=self._load, args=(it.path, s), daemon=True).start()
+        self._spawn(self._load, it.path, s)
 
     def _load(self, path, s):
         try:
@@ -3734,9 +3743,14 @@ class EditsView(QWidget):
                 if f < 1:
                     lin = cv2.resize(lin, None, fx=f, fy=f, interpolation=cv2.INTER_AREA)
                 s = EE.auto_base(lin)
+            if self._halt.is_set():
+                return
             base = EE.render_base(path, s, full=False, max_px=PROXY_PX, key=path + "#edits")
-            self.loaded.emit(path, base, s)
+            if not self._halt.is_set():
+                self.loaded.emit(path, base, s)
         except Exception as e:
+            if self._halt.is_set():
+                return
             self.loaded.emit("ERROR:" + path, None, f"{type(e).__name__}: {e}")
 
     def _on_loaded(self, path, base, s):
@@ -3780,7 +3794,7 @@ class EditsView(QWidget):
                     job = self._jobs.get_nowait()  # solo interesa la última petición
             except queue.Empty:
                 pass
-            if job is None:
+            if job is None or self._halt.is_set():
                 return
             n, path, doc, base, box, draft, focus = job
             key = path + "#edits"
@@ -3807,8 +3821,12 @@ class EditsView(QWidget):
                         alpha = cv2.resize(alpha, (tw, th), interpolation=cv2.INTER_LINEAR)
                 if alpha is not None:
                     img = _checker(img, alpha)
+                if self._halt.is_set():
+                    return
                 self.rendered.emit(n, img, resolved, boxes)
             except Exception as e:
+                if self._halt.is_set():
+                    return
                 self.rendered.emit(n, None, f"{type(e).__name__}: {e}", {})
 
     @staticmethod
@@ -3912,6 +3930,8 @@ class EditsView(QWidget):
                 except Exception as e:
                     self.export_progress.emit(0, len(jobs), f"Sin el modelo de IA ({e}): ampliación clásica")
             for i, (it, doc) in enumerate(jobs):
+                if self._halt.is_set():
+                    return
                 self.export_progress.emit(i, len(jobs), f"Exportando {it.name}…")
                 try:
                     out = EE.export(folder, it.path, doc, self._out_path(it, fmt), fmt, quality, side, scale)
@@ -3925,7 +3945,7 @@ class EditsView(QWidget):
             self.export_progress.emit(len(jobs), len(jobs), f"Exportadas {len(jobs)} en «Edits».")
 
         self.pb.show()
-        threading.Thread(target=job, daemon=True).start()
+        self._spawn(job)
 
     def export_current(self):
         if self.cur:
@@ -4039,9 +4059,34 @@ class EditsView(QWidget):
         cb, self._events_cb = self._events_cb[0 if use else 1], None
         cb()
 
-    def shutdown(self):
-        self._save_doc()
+    # ---------------------------------------------------------- cerrar
+    def _spawn(self, fn, *args) -> None:
+        """Un hilo que se espera al cerrar (los que solo descargan no pasan por aquí)."""
+        t = threading.Thread(target=fn, args=args, daemon=True)
+        self._threads = [x for x in self._threads if x.is_alive()] + [t]
+        t.start()
+
+    def stop_threads(self, limit: float = STOP_S) -> bool:
+        """Avisa a los hilos y los espera, `limit` segundos entre todos: salir con uno a mitad de código nativo tumba el
+        proceso. False si alguno no ha acabado (es daemon: no cuelga el cierre). Se puede llamar más de una vez."""
+        self._halt.set()
         self._jobs.put(None)
+        if getattr(self, "_hint_q", None) is not None:
+            self._hint_q.put(None)
+        end = time.monotonic() + limit
+        for t in self._threads:
+            t.join(max(0.0, end - time.monotonic()))
+        self._threads = [t for t in self._threads if t.is_alive()]
+        return not self._threads
+
+    def shutdown(self):
+        self._save_timer.stop()
+        self._save_doc()                                        # lo primero: lo editado, a salvo
+        self.stop_threads()
+
+    def closeEvent(self, e):
+        self.shutdown()
+        super().closeEvent(e)
 
 
 def attach_studio_button(studio_view, on_click) -> QPushButton:

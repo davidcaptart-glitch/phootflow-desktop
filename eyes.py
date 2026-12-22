@@ -87,7 +87,9 @@ def configure(model_path: str | None = None, pkgs_dir: str | None = None) -> Non
 
 def _mediapipe():
     """Importa mediapipe.tasks una sola vez (perezoso). Sin matplotlib: se sustituye por un módulo vacío
-    porque solo lo usa `drawing_utils`, que aquí no se llama."""
+    porque solo lo usa `drawing_utils`, que aquí no se llama. Y sin `sounddevice`: al importarse arranca PortAudio y
+    los dispositivos de audio de Windows (código nativo, con la salida de errores tapada), y si PhootFlow se cerraba en
+    ese momento el proceso caía (0xC0000005). Es opcional para MediaPipe y aquí no se usa nada de sonido."""
     global _mp
     with _mp_lock:
         if _mp is None:
@@ -103,8 +105,15 @@ def _mediapipe():
                     except ImportError:
                         sys.modules[n] = types.ModuleType(n)
                         stubs.append(n)
-            import mediapipe as mp
-            from mediapipe.tasks.python import BaseOptions, vision
+            quiet = "sounddevice" not in sys.modules
+            if quiet:
+                sys.modules["sounddevice"] = None               # «no está»: MediaPipe sigue sin él
+            try:
+                import mediapipe as mp
+                from mediapipe.tasks.python import BaseOptions, vision
+            finally:
+                if quiet:
+                    sys.modules.pop("sounddevice", None)
             _mp = (mp, BaseOptions, vision)
         return _mp
 
