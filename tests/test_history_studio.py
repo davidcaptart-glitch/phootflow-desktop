@@ -143,13 +143,40 @@ class Studio(_Base):
         self.assertEqual([m["name"] for m in ms], ["Cálida"])
         self.assertNotEqual(ms[0]["action"], at)                       # se movió: uno solo
         with mock.patch.object(studio.QInputDialog, "getText", return_value=("Fría", True)):
-            v.take_snapshot()                                          # en la misma acción: se juntan
-        self.assertEqual([m["name"] for m in self.st.milestones(fid)], ["Cálida · Fría"])
+            v.take_snapshot()                                          # en la misma acción: los dos
+        self.assertEqual([m["name"] for m in self.st.milestones(fid)], ["Cálida", "Fría"])
         v._hist_snapshot("rename", "Cálida", "Templada")
-        self.assertEqual([m["name"] for m in self.st.milestones(fid)], ["Templada · Fría"])
+        self.assertEqual([m["name"] for m in self.st.milestones(fid)], ["Templada", "Fría"])
         v._hist_snapshot("unmark", "Templada")
         v._hist_snapshot("unmark", "Fría")
         self.assertEqual(self.st.milestones(fid), [])
+
+    def test_manual_milestone_and_snapshot_share_an_action(self):
+        """Un hito puesto a mano y una instantánea en la misma acción conviven: quitar uno deja el otro, en los dos
+        órdenes, y el puesto a mano sigue protegido de la limpieza."""
+        from unittest import mock
+        import studio
+        v = self.v
+        v._set("exposure", 0.5, final=True)
+        self._idle()
+        fid, _ = self.tr().current()
+        at = self.st.active(fid)["cursor"]
+        self.st.add_milestone(fid, "Versión para el cliente", at)                   # a mano, primero
+        with mock.patch.object(studio.QInputDialog, "getText", return_value=("Cálida", True)):
+            v.take_snapshot()
+        ms = self.st.milestones(fid)
+        self.assertEqual([(m["action"], m["name"], m["origin"]) for m in ms],
+                         [(at, "Versión para el cliente", ""), (at, "Cálida", v.SNAP_TAG)])
+        v._hist_snapshot("unmark", "Cálida")                                        # borrar la instantánea
+        self.assertEqual([m["name"] for m in self.st.milestones(fid)], ["Versión para el cliente"])
+        self.assertIn(at, self.st.protected(fid))
+        with mock.patch.object(studio.QInputDialog, "getText", return_value=("Fría", True)):
+            v.take_snapshot()                                                       # al revés: quitar el manual
+        self.st.remove_milestone(at)
+        self.assertEqual([(m["name"], m["origin"]) for m in self.st.milestones(fid)], [("Fría", v.SNAP_TAG)])
+        tl = self.st.timeline(fid)
+        rows = [r for s_ in tl["sessions"] for h in s_["hours"] for r in h["items"] if r["milestone"]]
+        self.assertEqual(rows[0]["milestone"]["name"], "Fría")
 
 
 if __name__ == "__main__":

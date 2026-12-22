@@ -44,7 +44,7 @@ import zlib
 
 from history import delta as D
 
-SCHEMA = 1
+SCHEMA = 2                  # 2: varios hitos por acción, cada uno con su origen (a mano = "")
 MERGE_SECONDS = 2.0              # pasos seguidos con la misma clave (arrastrar, teclear) = una acción
 CHECK_EVERY = 50                 # acciones entre dos puntos (CO-30)
 CHECK_SECONDS = 600              # o 10 minutos
@@ -105,9 +105,11 @@ create table if not exists action (
 create index if not exists act_file on action (file, t);
 create index if not exists act_parent on action (parent);
 create table if not exists milestone (
-    action integer primary key references action(id) on delete cascade, file text not null, name text not null,
-    note text not null default '', created real not null, by text not null default '',
-    published integer not null default 0);
+    id integer primary key autoincrement, action integer not null references action(id) on delete cascade,
+    file text not null, name text not null, note text not null default '', origin text not null default '',
+    created real not null, by text not null default '', published integer not null default 0,
+    unique (action, origin, name));
+create index if not exists milestone_file on milestone (file);
 create table if not exists mark (
     id integer primary key autoincrement, action integer not null references action(id) on delete cascade,
     file text not null, kind text not null, t real not null, data text not null default '{}');
@@ -132,13 +134,51 @@ class HistoryStore:
         self._db.execute("pragma foreign_keys = on")
         self._db.execute("pragma journal_mode = wal")
         self._db.execute("pragma synchronous = normal")
+        self._migrate_milestones()
         self._db.executescript(_DDL)
         row = self._db.execute("select v from meta where k = 'schema'").fetchone()
         if row is None:
             self._db.execute("insert into meta values ('schema', ?)", (str(SCHEMA),))
         elif int(row["v"]) > SCHEMA:
             raise HistoryError("El historial es de una versión más nueva de PhootFlow")
+        elif int(row["v"]) < SCHEMA:
+            self._db.execute("update meta set v = ? where k = 'schema'", (str(SCHEMA),))
         self._cache: dict[int, object] = {}      # acción → estado (los últimos reconstruidos)
+
+    def _migrate_milestones(self) -> None:
+        """Bases de antes (un hito por acción, la acción como clave): a la tabla de ahora sin perder nada. Los que
+        juntaban varias instantáneas de un módulo («A · B», nota «<origen>:[nombres]») vuelven a ser uno por nombre."""
+        cols = {r[1] for r in self._db.execute("pragma table_info(milestone)")}
+        if not cols or "id" in cols:
+            return
+        self._db.execute("begin")
+        try:
+            self._db.execute("alter table milestone rename to milestone_v1")
+            self._db.execute("""create table milestone (
+    id integer primary key autoincrement, action integer not null references action(id) on delete cascade,
+    file text not null, name text not null, note text not null default '', origin text not null default '',
+    created real not null, by text not null default '', published integer not null default 0,
+    unique (action, origin, name))""")
+            for r in self._db.execute("select * from milestone_v1").fetchall():
+                note, rows = r["note"] or "", None
+                if ":[" in note:
+                    origin, _, names = note.partition(":")
+                    try:
+                        names = json.loads(names)
+                    except ValueError:
+                        names = None
+                    if isinstance(names, list) and names and origin and " " not in origin:
+                        rows = [(str(n), "", origin) for n in names]
+                for name, nt, origin in rows or [(r["name"], note, "")]:
+                    self._db.execute("insert or ignore into milestone (action, file, name, note, origin, created, by, "
+                                     "published) values (?, ?, ?, ?, ?, ?, ?, ?)",
+                                     (r["action"], r["file"], name, nt, origin, r["created"], r["by"],
+                                      r["published"]))
+            self._db.execute("drop table milestone_v1")
+            self._db.execute("commit")
+        except Exception:
+            self._db.execute("rollback")
+            raise
 
     @classmethod
     def for_cfg(cls, cfg_dir: str, registry=None) -> "HistoryStore":
@@ -691,7 +731,11 @@ class HistoryStore:
             self._db.execute("update action set saved = 1 where id = ?", (b["cursor"],))
         return b["cursor"]
 
-    def add_milestone(self, fid: str, name: str, aid: int | None = None, note: str = "", by: str = "") -> int:
+    def add_milestone(self, fid: str, name: str, aid: int | None = None, note: str = "", by: str = "",
+                      origin: str = "") -> int:
+        """Un hito en `aid` (la acción actual si no). Una acción puede tener varios: los puestos a mano (`origin`
+        vacío) y los de cada módulo (`origin` = su etiqueta, p. ej. «studio-snapshot»). El mismo nombre del mismo
+        origen en la misma acción no se repite. Devuelve la acción."""
         aid = aid if aid is not None else self.active(fid)["cursor"]
         if aid is None:
             raise HistoryError("No hay nada en el historial todavía")
@@ -699,17 +743,43 @@ class HistoryStore:
             raise HistoryError("El hito necesita un nombre")
         self.materialize(aid)
         with self._lock:
-            self._db.execute("insert or replace into milestone (action, file, name, note, created, by) "
-                             "values (?, ?, ?, ?, ?, ?)", (aid, fid, name.strip(), note, self.clock(), by))
+            self._db.execute("insert into milestone (action, file, name, note, origin, created, by) "
+                             "values (?, ?, ?, ?, ?, ?, ?) on conflict (action, origin, name) do update set "
+                             "note = excluded.note, by = excluded.by",
+                             (aid, fid, name.strip(), note, origin, self.clock(), by))
         return aid
 
-    def remove_milestone(self, aid: int) -> None:
+    def remove_milestone(self, aid: int | None = None, origin: str | None = "", name: str | None = None,
+                         fid: str | None = None) -> int:
+        """Quita hitos: los de la acción `aid` (o de todo el archivo `fid`) de ese `origin` («» = los puestos a
+        mano; None = de cualquier origen) y, si se da, con ese `name`. Los de otro origen se quedan. Devuelve
+        cuántos."""
+        sql, args = "delete from milestone where 1 = 1", []
+        if aid is not None:
+            sql += " and action = ?"
+            args.append(aid)
+        if fid is not None:
+            sql += " and file = ?"
+            args.append(fid)
+        if aid is None and fid is None:
+            raise HistoryError("Falta la acción o el archivo del hito")
+        if origin is not None:
+            sql += " and origin = ?"
+            args.append(origin)
+        if name is not None:
+            sql += " and name = ?"
+            args.append(name)
         with self._lock:
-            self._db.execute("delete from milestone where action = ?", (aid,))
+            return self._db.execute(sql, args).rowcount
+
+    def rename_milestone(self, fid: str, origin: str, old: str, new: str) -> int:
+        with self._lock:
+            return self._db.execute("update or ignore milestone set name = ? where file = ? and origin = ? and "
+                                    "name = ?", (new.strip(), fid, origin, old)).rowcount
 
     def milestones(self, fid: str) -> list[dict]:
         return [dict(r) for r in self._q("select m.*, a.t as at from milestone m join action a on a.id = m.action "
-                                         "where m.file = ? order by a.t", (fid,))]
+                                         "where m.file = ? order by a.t, m.id", (fid,))]
 
     def _mark(self, fid: str, aid: int, kind: str, **data) -> None:
         self.materialize(aid)
@@ -790,7 +860,7 @@ class HistoryStore:
             for x in out["branches"]:
                 self._set_branch(db, x["id"], published=1, published_head=x["head"])
             for m in new_ms:
-                db.execute("update milestone set published = 1 where action = ?", (m["action"],))
+                db.execute("update milestone set published = 1 where id = ?", (m["id"],))
         return out
 
     def team_view(self, fid: str) -> dict:
@@ -827,7 +897,15 @@ class HistoryStore:
             part = ids[i:i + 500]
             for r in self._q(f"select * from action where id in ({','.join('?' * len(part))})", part):
                 rows[r["id"]] = dict(r)
-        ms = {m["action"]: m for m in self.milestones(fid)}
+        ms: dict[int, dict] = {}
+        for m in self.milestones(fid):                  # varios en la misma acción: un solo hito con sus nombres
+            x = ms.setdefault(m["action"], {"name": [], "note": [], "items": []})
+            x["name"].append(m["name"])
+            if m["note"]:
+                x["note"].append(m["note"])
+            x["items"].append({"id": m["id"], "name": m["name"], "note": m["note"], "origin": m["origin"]})
+        ms = {k: {"name": " · ".join(v["name"]), "note": " · ".join(v["note"]), "items": v["items"]}
+              for k, v in ms.items()}
         mk: dict[int, list] = {}
         for m in self.marks(fid):
             mk.setdefault(m["action"], []).append({"kind": m["kind"], **m["data"]})
@@ -847,8 +925,7 @@ class HistoryStore:
             row = {"id": aid, "ids": [aid], "label": a["label"] or "Editar", "count": 1, "t": a["t"], "t0": a["t"],
                    "module": a["module"], "action_id": a["action_id"], "kind": a["kind"], "recipe": a["recipe"],
                    "restorable": bool(a["detail"]) and (bool(a["chk"]) or bool(a["delta"])),
-                   "saved": bool(a["saved"]), "milestone": ms.get(aid) and {"name": ms[aid]["name"],
-                                                                           "note": ms[aid]["note"]},
+                   "saved": bool(a["saved"]), "milestone": ms.get(aid),
                    "marks": mk.get(aid, []), "branches": born.get(aid, []), "undone": is_undone,
                    "current": aid == b["cursor"], "session": a["session"], "thumb": bool(a["thumb"])}
             prev = items[-1] if items else None
@@ -915,7 +992,7 @@ class HistoryStore:
                                 it.get("label") or "Versión guardada", h, ck, it["time"], len(text)))
                 prev = c.lastrowid
                 if it.get("label"):
-                    db.execute("insert or replace into milestone (action, file, name, created) values (?, ?, ?, ?)",
+                    db.execute("insert or ignore into milestone (action, file, name, created) values (?, ?, ?, ?)",
                                (prev, fid, it["label"], self.clock()))
             n += 1
         if prev is not None:

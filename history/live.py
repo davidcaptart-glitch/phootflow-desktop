@@ -485,29 +485,11 @@ def note(env: str, label: str = "", action_id: str = "", key: str = "", hint: st
 
 
 # ------------------------------------------------------------------ hitos que crea un módulo (instantáneas de Studio)
-def _tagged(store, fid: str, tag: str) -> list[tuple[dict, list[str]]]:
-    out = []
-    for m in store.milestones(fid):
-        if str(m.get("note") or "").startswith(tag + ":"):
-            try:
-                names = json.loads(m["note"][len(tag) + 1:])
-            except ValueError:
-                names = []
-            out.append((m, [str(n) for n in names] if isinstance(names, list) else []))
-    return out
-
-
-def _put(store, fid: str, aid: int, tag: str, names: list[str]) -> None:
-    if names:
-        store.add_milestone(fid, " · ".join(names), aid, note=f"{tag}:{json.dumps(names, ensure_ascii=False)}")
-    else:
-        store.remove_milestone(aid)
-
-
 def mark(env: str, name: str, tag: str) -> int | None:
     """Un hito con `name` en la acción actual del documento abierto (D-101: una instantánea de Studio es un hito).
-    `tag` identifica de dónde viene, para quitarlo o renombrarlo después. Si ese nombre ya era un hito de `tag`
-    en otra acción, se mueve aquí (la instantánea se actualizó). Varios en la misma acción se juntan («A · B»)."""
+    `tag` es su origen: convive con los hitos puestos a mano y con los de otros orígenes en la misma acción, y solo
+    se quitan o renombran los suyos. Si ese nombre ya era un hito de `tag` en otra acción, se mueve aquí (la
+    instantánea se actualizó)."""
     tr = _TRACKERS.get(env)
     if tr is None:
         return None
@@ -516,40 +498,24 @@ def mark(env: str, name: str, tag: str) -> int | None:
     fid, _ = tr.current()
     if fid is None:
         return None
-    unmark(env, name, tag)
     aid = tr.store.active(fid)["cursor"]
     if aid is None:
         return None
-    names = next((n for m, n in _tagged(tr.store, fid, tag) if m["action"] == aid), [])
-    _put(tr.store, fid, aid, tag, names + [name])
-    return aid
+    tr.store.remove_milestone(fid=fid, origin=tag, name=name)
+    return tr.store.add_milestone(fid, name, aid, origin=tag)
 
 
 def unmark(env: str, name: str, tag: str) -> bool:
-    """Quita el hito `name` que puso `tag` (se borró la instantánea)."""
+    """Quita el hito `name` que puso `tag` (se borró la instantánea); los demás de esa acción se quedan."""
     tr = _TRACKERS.get(env)
     fid = tr.current()[0] if tr is not None else None
-    if fid is None:
-        return False
-    hit = False
-    for m, names in _tagged(tr.store, fid, tag):
-        if name in names:
-            _put(tr.store, fid, m["action"], tag, [n for n in names if n != name])
-            hit = True
-    return hit
+    return bool(fid and tr.store.remove_milestone(fid=fid, origin=tag, name=name))
 
 
 def rename_mark(env: str, old: str, new: str, tag: str) -> bool:
     tr = _TRACKERS.get(env)
     fid = tr.current()[0] if tr is not None else None
-    if fid is None:
-        return False
-    hit = False
-    for m, names in _tagged(tr.store, fid, tag):
-        if old in names:
-            _put(tr.store, fid, m["action"], tag, [new if n == old else n for n in names])
-            hit = True
-    return hit
+    return bool(fid and tr.store.rename_milestone(fid, tag, old, new))
 
 
 def fill_thumb(env: str) -> None:

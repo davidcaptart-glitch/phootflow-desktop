@@ -595,7 +595,14 @@ class HistoryStrip(QFrame):
         return out
 
     def remove_milestone(self, aid: int) -> None:
-        self._do(lambda st: st.remove_milestone(aid))
+        """«Quitar el hito»: los puestos a mano en esa acción. Los de un módulo (una instantánea de Studio) se quitan
+        allí, al borrarla."""
+        st = self.store()
+        if st is None:
+            return
+        if not st.remove_milestone(aid) and any(m["action"] == aid for m in st.milestones(self.fid)):
+            self._info(tr("Este hito es de una instantánea de Studio: se quita al borrar la instantánea."))
+        self.refresh()
 
     def _current_thumb(self):
         st = self.store()

@@ -19,7 +19,8 @@ API para la interfaz (todo en `HistoryStore`, ids: archivo = str, acción = int,
 - Ramas: `branches(fid)` (con `team` = la ve el equipo, `private` = automática sin nombre), `new_branch(fid, aid,
   nombre)` («Recuperar como rama nueva»), `rename_branch` (una automática pasa a tener nombre), `archive_branch`,
   `set_main`, `delete_plan` (qué libera, o el motivo por el que no se puede) y `delete_branch`.
-- Hitos y marcas: `add_milestone(fid, nombre, aid)`, `remove_milestone`, `milestones`, `mark_saved` (Ctrl+S),
+- Hitos y marcas: `add_milestone(fid, nombre, aid, origin=)` (varios por acción: a mano `origin` "", cada módulo el suyo),
+  `remove_milestone(aid, origin, name, fid)` (solo los de ese origen), `rename_milestone`, `milestones`, `mark_saved` (Ctrl+S),
   `approve`, `mark_shared`/`unmark_shared`, `proposal(fid, ramas)` (H4: cabezas para un Share).
 - Equipo (CO-34, CO-36): `checkin(fid, version_id, by)` → lo que sube (la versión + todas las ramas con nombre que
   cambiaron + sus hitos + lo aprobado); `team_view(fid)`; `recovery_branch(fid, persona, estado)` (H5). Privado

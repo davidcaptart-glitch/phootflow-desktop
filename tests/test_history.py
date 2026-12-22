@@ -282,6 +282,73 @@ class BranchesTest(Base):
         self.assertEqual(self.st.marks(self.fid, "shared"), [])
 
 
+class MilestonesTest(Base):
+    def test_several_per_action_by_origin(self):
+        """Una acción admite varios hitos: el puesto a mano y los de cada módulo; quitar uno deja los demás, en los
+        dos órdenes, y el puesto a mano sigue protegido."""
+        d0 = doc()
+        self.st.open(self.fid, d0)
+        _, a1 = self.edit(d0, 0, 1)
+        for first, second in ((("Versión para el cliente", ""), ("Cálida", "studio-snapshot")),
+                              (("Cálida", "studio-snapshot"), ("Versión para el cliente", ""))):
+            for name, origin in (first, second):
+                self.st.add_milestone(self.fid, name, a1, origin=origin)
+            self.assertEqual(sorted((m["name"], m["origin"]) for m in self.st.milestones(self.fid)),
+                             [("Cálida", "studio-snapshot"), ("Versión para el cliente", "")])
+            self.st.remove_milestone(fid=self.fid, origin="studio-snapshot", name="Cálida")
+            self.assertEqual([m["name"] for m in self.st.milestones(self.fid)], ["Versión para el cliente"])
+            self.assertIn(a1, self.st.protected(self.fid))
+            self.st.add_milestone(self.fid, "Cálida", a1, origin="studio-snapshot")
+            self.assertEqual(self.st.remove_milestone(a1), 1)                  # «Quitar el hito»: solo el manual
+            self.assertEqual([m["name"] for m in self.st.milestones(self.fid)], ["Cálida"])
+            self.st.remove_milestone(a1, origin=None)
+        tl_before = self.st.timeline(self.fid)
+        self.assertTrue(tl_before["sessions"])
+
+    def test_old_database_migrates(self):
+        """Una base de la versión anterior (un hito por acción) pasa a la de ahora sin perder nada; un hito de módulo
+        que juntaba varios nombres («A · B») vuelve a ser uno por nombre."""
+        import sqlite3
+        d0 = doc()
+        self.st.open(self.fid, d0)
+        _, a1 = self.edit(d0, 0, 1)
+        _, a2 = self.edit(_, 0, 2)
+        self.st.close()
+        db = sqlite3.connect(os.path.join(self.dir, "historial.db"))
+        db.executescript("""drop table milestone;
+create table milestone (
+    action integer primary key references action(id) on delete cascade, file text not null, name text not null,
+    note text not null default '', created real not null, by text not null default '',
+    published integer not null default 0);
+update meta set v = '1' where k = 'schema';""")
+        db.execute("insert into milestone values (?, ?, 'Entregado', 'para Ana', 5, 'luis', 1)", (a1, self.fid))
+        db.execute("insert into milestone values (?, ?, 'Cálida · Fría', ?, 6, '', 0)",
+                   (a2, self.fid, 'studio-snapshot:["Cálida", "Fría"]'))
+        db.commit()
+        db.close()
+        self.st = HS.HistoryStore(self.dir, clock=self.clock)
+        ms = [(m["action"], m["name"], m["note"], m["origin"], m["by"], m["published"])
+              for m in self.st.milestones(self.fid)]
+        self.assertEqual(ms, [(a1, "Entregado", "para Ana", "", "luis", 1),
+                              (a2, "Cálida", "", "studio-snapshot", "", 0),
+                              (a2, "Fría", "", "studio-snapshot", "", 0)])
+        self.assertEqual(self.st._one("select v from meta where k = 'schema'")["v"], str(HS.SCHEMA))
+        self.st.add_milestone(self.fid, "A mano", a2)                    # y se puede seguir usando
+        self.assertEqual(len(self.st.milestones(self.fid)), 4)
+        self.st.close()
+        self.st = HS.HistoryStore(self.dir, clock=self.clock)          # abrirla otra vez no cambia nada
+        self.assertEqual(len(self.st.milestones(self.fid)), 4)
+
+    def test_import_versions_keeps_other_milestones(self):
+        """Traer versiones antiguas con nombre añade su hito sin pisar otros de la misma acción."""
+        n = self.st.import_versions(self.fid, [{"time": 1.0, "state": doc(), "label": "Versión 1"}])
+        self.assertEqual(n, 1)
+        aid = self.st.milestones(self.fid)[0]["action"]
+        self.st.add_milestone(self.fid, "Cálida", aid, origin="studio-snapshot")
+        self.st.import_versions(self.fid, [{"time": 1.0, "state": doc(), "label": "Versión 1"}])
+        self.assertEqual(sorted(m["name"] for m in self.st.milestones(self.fid)), ["Cálida", "Versión 1"])
+
+
 class TeamTest(Base):
     def test_checkin_publishes_named_branches_only(self):
         d0 = doc()
