@@ -541,6 +541,11 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   `G._text_layout`, editor `graphics_richtext_ui.RichTextBox` + `selection_bar` en Propiedades) y `align`, y
   `on_path` = {bend −100..100, flip}: «Curvar» escribe el texto en un arco (±100 = círculo) con `vector_textpath`
   (`arc_sub`; en arco no hay formato por tramos, como en VECTOR). Las capas sin eso se pintan con Pillow como siempre.
+  Soltar un `.pfvector` o un SVG en Edits (o Capa › Nueva › «Dibujo de VECTOR o SVG…», `edits.layer.place_vector`;
+  `edits_vector.py`, `tests/test_edits_vector.py`): capa de imagen con el dibujo pintado por `vector_render` a PNG
+  (`SIDE` px, sin fondo de mesa) en `edits/capas/`; el SVG siempre con `parse_svg(untrusted=True)`. Es un objeto
+  inteligente (`lay["vector"]` = kind y mesa): «Actualizar desde el original» lo vuelve a pintar
+  (`edits_smart._bring`); un .pfvector tiene «Editar en VECTOR» (`Shell.open_in`, con vuelta a Edits).
   Muchas capas de imagen (D9, `python tools/bench_edits.py`): la imagen de cada capa se guarda una vez como RGBA
   uint8 ≤ `SRC_MAX` (`_cutout_arr`; JPEG por OpenCV ya reducido, `_read_jpeg`) en una caché por memoria
   (`CUT_CACHE_MB`) y el trozo escalado en otra (`_PATCH_CACHE`); escalar y girar premultiplicado con OpenCV

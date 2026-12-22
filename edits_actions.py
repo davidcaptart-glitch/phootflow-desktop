@@ -25,6 +25,8 @@ def handlers(view) -> dict:
         "edits.edit.transform": v.free_transform, "edits.edit.reset_transform": v.reset_transform,
         "edits.edit.fill": v.fill_selection, "edits.edit.delete": v._delete_key,
         "edits.edit.remove_click": v.remove_click,
+        "edits.layer.place_vector": lambda: __import__("edits_smart_ui").pick_vector(v),
+        "edits.layer.edit_in_vector": lambda: __import__("edits_smart_ui").edit_in_vector(v),
         "edits.layer.smart_update": lambda: __import__("edits_smart_ui").update_all(v),
         "edits.layer.save_preset": lambda: __import__("edits_smart_ui").save_layers(v),
         "edits.layer.apply_preset": lambda: __import__("edits_smart_ui").apply_saved(v),

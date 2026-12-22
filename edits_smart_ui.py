@@ -57,7 +57,10 @@ def build_page(view, box) -> None:
     view.smart_relink.clicked.connect(lambda: relink_layer(view))
     view.smart_unlink = _btn("Quitar el enlace", "ghost", "Deja de vigilar el original: queda como imagen normal")
     view.smart_unlink.clicked.connect(lambda: unlink_layer(view))
-    for w in (view.smart_info, view.smart_update, view.smart_relink, view.smart_unlink):
+    view.smart_vector = _btn("Editar en VECTOR", "ghost", "Abre el dibujo en VECTOR; al volver, «Actualizar desde "
+                             "el original» trae los cambios")
+    view.smart_vector.clicked.connect(lambda: edit_in_vector(view))
+    for w in (view.smart_info, view.smart_update, view.smart_vector, view.smart_relink, view.smart_unlink):
         box.addWidget(w)
 
 
@@ -67,6 +70,49 @@ def show(view, lay: dict) -> None:
     view.smart_update.setVisible(st == "modified")
     view.smart_relink.setVisible(st in ("missing", "modified", "ok"))
     view.smart_unlink.setVisible(bool(st))
+    view.smart_vector.setVisible(bool(lay) and (lay.get("vector") or {}).get("kind") == "pfvector" and st != "missing")
+
+
+def _shell(view):
+    w = view.window()
+    return w if hasattr(w, "open_in") and hasattr(w, "switch") else None
+
+
+def edit_in_vector(view) -> bool:
+    import edits_vector as EV
+    lay = view._layer()
+    ok = bool(lay) and EV.edit_in_vector(_shell(view), lay)
+    if not ok:
+        view.status.setText("No se puede abrir en VECTOR (fuera de PhootFlow o el dibujo ya no está).")
+    return ok
+
+
+def add_vector(view, path: str, at=None):
+    """Capa con el dibujo de VECTOR o el SVG, enlazada (se actualiza si cambia)."""
+    import edits_vector as EV
+    if not view.doc or not view.folder:
+        return None
+    sel = view._layer()
+    try:
+        lay = EV.make_layer(view.doc, view.folder, path, above=sel["id"] if sel and sel["kind"] not in
+                            EE.OVERLAY else None, at=at)
+    except (OSError, ValueError) as e:
+        view.status.setText(f"No se pudo colocar el dibujo: {e}")
+        return None
+    view.layer_id = lay["id"]
+    view.set_tool("move")
+    view._commit("Colocar el dibujo")
+    view.status.setText("Dibujo colocado como imagen enlazada: si cambia, Propiedades › «Actualizar desde el "
+                        "original».")
+    return lay
+
+
+def pick_vector(view):
+    p, _ = QFileDialog.getOpenFileName(view, "Colocar un dibujo de VECTOR o un SVG", "",
+                                       "Dibujos (*.pfvector *.svg)")
+    if p:
+        return add_vector(view, p)
+    return None
 
 
 def update_layer(view, lay=None) -> bool:

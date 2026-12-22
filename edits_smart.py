@@ -78,19 +78,28 @@ def update(folder: str, lay: dict) -> bool:
     if state(lay) != "modified":
         return False
     src = lay["link"]["orig"]
-    lay["path"] = EE.import_image(folder, src)
+    lay["path"] = _bring(folder, lay, src)
     lay["link"] = link_of(src)
     return True
 
 
+def _bring(folder: str, lay: dict, src: str) -> str:
+    """La copia de trabajo del original: la imagen tal cual o, si es un dibujo de VECTOR o un SVG, pintado."""
+    if isinstance(lay.get("vector"), dict):
+        import edits_vector as EV
+        return EV.render(folder, src, lay["vector"].get("kind"), lay["vector"].get("board", 0))
+    return EE.import_image(folder, src)
+
+
 def relink(folder: str, lay: dict, src: str) -> None:
     """El original se movió o se renombró: se enlaza a `src` y se trae."""
-    lay["path"] = EE.import_image(folder, src)
+    lay["path"] = _bring(folder, lay, src)
     lay["link"] = link_of(src)
 
 
 def unlink(lay: dict) -> None:
     lay.pop("link", None)
+    lay.pop("vector", None)
 
 
 # ------------------------------------------------------------------ ajustes de capa reutilizables

@@ -708,7 +708,8 @@ class EditsView(QWidget):
         if not e.mimeData().hasUrls():
             return []
         return [u.toLocalFile() for u in e.mimeData().urls()
-                if u.isLocalFile() and u.toLocalFile().lower().endswith(EE.IMAGE_EXT) and os.path.isfile(u.toLocalFile())]
+                if u.isLocalFile() and u.toLocalFile().lower().endswith(EE.IMAGE_EXT + (".pfvector", ".svg"))
+                and os.path.isfile(u.toLocalFile())]
 
     def dragEnterEvent(self, e):
         if self._dropped_images(e):
@@ -730,7 +731,11 @@ class EditsView(QWidget):
         x, y = self.canvas.norm(pt)
         at = (x, y) if 0 <= x <= 1 and 0 <= y <= 1 else None
         for i, f in enumerate(files):
-            self.add_image(f, (at[0] + 0.03 * i, at[1] + 0.03 * i) if at else None)
+            p = (at[0] + 0.03 * i, at[1] + 0.03 * i) if at else None
+            if f.lower().endswith((".pfvector", ".svg")):   # dibujo de VECTOR o SVG: enlazado (edits_vector)
+                __import__("edits_smart_ui").add_vector(self, f, p)
+            else:
+                self.add_image(f, p)
 
     def add_image(self, src: str, at=None):
         """Nueva capa con la imagen `src` (copiada junto a la sesión), centrada en `at` (0..1 de la foto)."""
@@ -953,6 +958,7 @@ class EditsView(QWidget):
         for kind in ("retouch", "skin", "light", "portrait", "liquify", "background", "text", "logo"):
             self._act(new, EE.KINDS[kind], lambda k=kind: self.add_layer(k))
         self._act(new, "Imagen…", self._pick_image)
+        self._act(new, "Dibujo de VECTOR o SVG…", lambda: __import__("edits_smart_ui").pick_vector(self))
         self._act(new, "Pintura (pincel)", self.add_paint_layer)
         self._act(new, "Rayos de luz", lambda: self.add_layer("rays"))
         self._act(new, "Partículas (nieve, confeti, bokeh…)", lambda: self.add_layer("particles"))

@@ -78,6 +78,8 @@ ACTIONS = [
     _doc("layer.group", "Agrupar capas", ("Ctrl+G",)),
     _doc("layer.ungroup", "Desagrupar", ("Ctrl+Shift+G",)),
     _doc("layer.delete", "Eliminar capa", keywords="borrar quitar"),
+    _doc("layer.place_vector", "Colocar un dibujo de VECTOR o SVG…", keywords="pfvector svg logo ilustracion enlazado"),
+    _a("layer.edit_in_vector", "Editar el dibujo en VECTOR", effect="none", keywords="pfvector enlazado"),
     _doc("layer.smart_update", "Actualizar objetos inteligentes", keywords="enlace original imagen cambiada"),
     _a("layer.save_preset", "Guardar ajustes de capa…", effect="disk", keywords="reutilizar preset conjunto"),
     _doc("layer.apply_preset", "Aplicar ajustes guardados…", keywords="reutilizar preset conjunto"),
