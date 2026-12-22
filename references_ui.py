@@ -311,6 +311,8 @@ class ReferencesPanel(QWidget):
         self.setStyleSheet(f"QWidget#refsPanel {{ background: {T.SURFACE}; }}")
         self.cfg = cfg_dir
         self.module = module
+        import references_actions as RA         # Ctrl+K y recetas: `references.*` sobre el panel a la vista
+        RA.track(self)
         self.board = RM.Board.open(project, cfg_dir)
         self.current: str | None = None
         self.similar_to: str | None = None

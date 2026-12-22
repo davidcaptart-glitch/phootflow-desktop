@@ -651,7 +651,8 @@ class PortraitView(QWidget):
         v.addWidget(self.r_table, 1)
         row = QHBoxLayout()
         for text, icon, fn in (("Añadir…", "plus", self.add_references), ("Abrir", "open", self._open_ref),
-                               ("Nota…", "edits", self._ref_note), ("Quitar", "trash", self._remove_ref)):
+                               ("Nota…", "edits", self._ref_note), ("Quitar", "trash", self._remove_ref),
+                               ("Tablero…", "image", self.open_moodboard)):
             b = _btn(text, "ghost", icon)
             b.clicked.connect(fn)
             row.addWidget(b)
@@ -776,6 +777,7 @@ class PortraitView(QWidget):
         self.hist = FH.History(doc) if doc is not None else None
         if doc is not None:
             self.qs.setValue("portrait/last", doc["id"])
+            self._sync_moodboard()         # el moodboard, también en el tablero común de referencias
         self._refresh_stats(redraw=False)
         self._refresh_all()
 
@@ -1185,11 +1187,40 @@ class PortraitView(QWidget):
                 bad.append(str(e))
         if n:
             self._changed("Añadir referencias")
+            self._sync_moodboard()
             self._refresh_plan()
             self._refresh_dashboard()
         if bad:
             self._warn("\n".join(bad[:6]))
         return n
+
+    def _sync_moodboard(self) -> dict | None:
+        """Las imágenes del moodboard, enlazadas en el tablero común de referencias (`portrait.moodboard`)."""
+        if not self.doc:
+            return None
+        try:
+            import portrait.moodboard as MB
+            return MB.sync(self.doc, self.cfg)
+        except OSError:
+            return None
+
+    def open_moodboard(self) -> None:
+        """El moodboard en el Tablero de Referencias (R-6): libre, notas y paleta; lo de aquí sigue en la lista."""
+        if not self.doc:
+            return
+        import portrait.moodboard as MB
+        import references_ui as RU
+        self._sync_moodboard()
+        dlg = QDialog(self)
+        dlg.setWindowTitle(f"Moodboard · {self.doc.get('name', '')}")
+        dlg.resize(900, 640)
+        lay = QVBoxLayout(dlg)
+        lay.setContentsMargins(0, 0, 0, 0)
+        panel = RU.ReferencesPanel(self.cfg, MB.project_dir(self.cfg, self.doc), dlg, module="portrait")
+        panel.set_view("board")
+        lay.addWidget(panel)
+        self.moodboard_dialog = dlg
+        dlg.show()
 
     def _cur_ref(self) -> dict | None:
         rid = self._cur_id(self.r_table)

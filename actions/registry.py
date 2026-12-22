@@ -104,7 +104,7 @@ def load_builtin() -> None:
     global _loaded
     if _loaded:
         return
-    from actions import ai, edits, events, fashion, flow, graphics, library, settings, shell, shell_links, studio, vector  # noqa: F401,E501
+    from actions import ai, edits, events, fashion, flow, graphics, library, references, settings, shell, shell_links, studio, vector  # noqa: F401,E501
     _loaded = True
 
 

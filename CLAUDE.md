@@ -1802,6 +1802,14 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   elegida a mano; nota «N referencias no se compartirán»), galerías de Flow (`flow_share.gallery_items(recs, cfg)`,
   `omitted` + `share_notice`) y el paquete de marca (`_write_assets`, con aviso). Pruebas en
   `tests/test_references_calco.py`.
+  Pieza 4 hecha: acciones `references.*` del Shell (`actions/references.py`: ver el panel, añadir archivo, pegar,
+  URL, otros proyectos, nota, color, lista/tablero, flotante, calco, parecidas) enlazadas por `references_actions`
+  (el primer `ReferencesPanel` llama a `track`; `current()` = el panel de la vista a la vista, lo despliega con su
+  `refs_fold`): Ctrl+K y recetas de Academy. Moodboard de PORTRAIT en el motor (`portrait/moodboard.py`): `sync`
+  enlaza en el tablero del proyecto (`<proyecto>/.phootflow/referencias`, con su nombre) las imágenes de
+  `doc["references"]`, con su nota; `doc["references"]` no cambia (lo que no es imagen o falta se queda solo ahí).
+  La vista sincroniza al abrir y al añadir, y «Tablero…» abre el moodboard en el Tablero. Pruebas en
+  `tests/test_references_actions.py`.
 - `.github/workflows/build.yml` — en etiquetas `v*`: pruebas, PyInstaller, selftest del .exe, zip de código,
   sumas y release.
 
