@@ -1776,6 +1776,25 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   `colab.db`), «Quitar la marca» `turn_off_mark(s, "once"|"always")` → perfil `clean` (sin marca, 2048 px) y
   `restore_mark`; «Máxima» no se quita (`can_turn_off`); todo en la actividad (`protection.mark_off`…). Sin la carpeta de datos (Drive simulado) no anota nada.
   Pruebas en `tests/test_collab_transport.py`.
+  C3 hecha (bandeja, `collab/inbox.py` + `collab/transport/drive_inbox.py`, sin Qt): lo que el cliente comenta en
+  Drive llega como **propuesta** (D-20), una vez por comentario o respuesta; la sugerencia sale del texto
+  (`flow_share.verdict`; si dice las dos cosas, ninguna). Confirmar «elegida» = solo `ratings.client` de la foto
+  **original** (`original_of`: la de Entrega se casa por el nombre), más su selección; «pide cambios» = tarea con la
+  versión comentada (`changed_since`); deshacer no pisa una marca cambiada después. Entregas de Events: `drive_file`
+  (qué archivo de Drive es cada foto); las de solo ver («reader») no se consultan (`VIEW_ONLY_NOTE`). Flow:
+  `flow_notify.check` llena la bandeja y `mark_seen(…, cfg_dir)` = leído en los dos. `collect_if_due` = el repaso
+  de la pantalla (como mucho cada 10 min, nunca sin Drive). Se ve en Studio (♥), en el XMP nuevo (palabra clave
+  `engine.CLIENT_KEYWORD`) y en LIBRARY (`find(client_selected=True)`). Pruebas en `tests/test_collab_inbox.py`.
+  C4 hecha (`collab/review.py`): solicitudes con revisores y aprobadores, modos any/all/quorum, estados
+  DRAFT…ARCHIVED; la aprobación vale para la huella SHA-256 (archivo cambiado = ronda nueva, lo decidido queda en la
+  vieja); «pide cambios» gana, tu decisión a mano manda; lo de Drive sin verificar; `finalize` bloquea la versión en el
+  registro y marca «Aprobado» en LIBRARY; hilos, menciones, anclas. `review_flow` (comparticiones de Flow),
+  `review_modules` (Events, Brand, Signage, Tattoo: su estado sigue la revisión y no retrocede) y `review_pdf`
+  (informe). Pruebas en `tests/test_collab_review.py`.
+  C5 hecha (D-14): ENTITY HUB guarda sus miembros como participantes de `collab.spaces` y sus revisiones en
+  `collab.review` (`Hub.config` da la forma de siempre; lo de antes se migra una vez); `collab/transport/portal.py`
+  publica el portal en Drive como una carpeta por rol con vistas protegidas (`LIMITS` = lo que Drive no permite).
+  Pruebas en `tests/test_entity_hub_collab.py`. Sin pantallas todavía (las aprueba David).
 - `protection/` — **CONTENT PROTECTION** (sin Qt; fase P1 de `docs/PHOOTFLOW_COLLABORATION_ROADMAP.md`, D-07: la marca
   va **quemada** en una copia reducida; capturas de pantalla no se pueden impedir). `profiles` (perfiles como datos en
   `assets/protection/perfiles.json`: basic, medium —`DEFAULT`—, high, maximum y delivery sin marca; `max_px`, calidad,
