@@ -460,8 +460,17 @@ class VectorCanvas(QWidget):
         x, y, self.guides, self.snap_mark = VSN.snap_point(t, wx, wy, SNAP_PX / self.zoom, exclude_keys)
         return x, y
 
+    def rulers_fit(self) -> bool:
+        """Las reglas se ven sin giro y con giros rectos (90°, 180°, −90°): los ejes del documento siguen alineados
+        con los bordes de la pantalla. Con un giro libre no hay reglas (sus marcas no caerían en una línea)."""
+        return abs(self.rotation / 90.0 - round(self.rotation / 90.0)) < 1e-6
+
+    def _ruler_axes(self) -> tuple[str, str]:
+        """(eje del documento que mide la regla de arriba, el que mide la de la izquierda)."""
+        return ("y", "x") if round(self.rotation / 90.0) % 2 else ("x", "y")
+
     def _ruler_hit(self, sx: float, sy: float):
-        if not self.view_opt("rulers") or self.rotation:
+        if not self.view_opt("rulers") or not self.rulers_fit():
             return None
         top, left = sy < RULER, sx < RULER
         return "corner" if top and left else "top" if top else "left" if left else None
@@ -821,7 +830,7 @@ class VectorCanvas(QWidget):
         VSYU.paint_axes(self, p)
         self._paint_perspective(p)
         self._paint_overlays(p)
-        if self.view_opt("rulers") and not self.rotation:  # con la vista girada no hay reglas
+        if self.view_opt("rulers") and self.rulers_fit():  # con un giro que no es recto no hay reglas
             self._paint_rulers(p)
         p.end()
 
@@ -884,6 +893,23 @@ class VectorCanvas(QWidget):
                 p.drawLine(QPointF(fx0, sy), QPointF(fx1, sy))
         p.restore()
 
+    def _ruler_ticks(self, axis: str, dim: int, origin: float, sub: float, parts: int, length: float):
+        """Marcas de una regla: (valor desde el cero, posición en pantalla, principal, media) del eje `axis` del
+        documento a lo largo de la coordenada `dim` de la pantalla (0 = x arriba, 1 = y a la izquierda). Con la
+        vista girada 180° o 90° el valor puede bajar hacia la derecha o hacia abajo."""
+        k = 0 if axis == "x" else 1
+        a = self.to_world(*((RULER, 0) if dim == 0 else (0, RULER)))[k]
+        b = self.to_world(*((length, 0) if dim == 0 else (0, length)))[k]
+        lo, hi = min(a, b), max(a, b)
+        n = math.floor((lo - origin) / sub)
+        while origin + n * sub <= hi:
+            v = n * sub
+            pt = (origin + v, 0.0) if axis == "x" else (0.0, origin + v)
+            s = round(self.to_screen(*pt)[dim]) + 0.5
+            if s >= RULER:
+                yield v, s, n % parts == 0, parts % 2 == 0 and n % (parts // 2) == 0
+            n += 1
+
     def _paint_rulers(self, p: QPainter) -> None:
         p.save()
         p.setRenderHint(QPainter.Antialiasing, False)
@@ -894,48 +920,31 @@ class VectorCanvas(QWidget):
         f = p.font()
         f.setPointSizeF(7.0)
         p.setFont(f)
-        ox, oy = self._origin()
+        origin = dict(zip("xy", self._origin()))
         step, parts = VSN.ruler_steps(self.zoom)
         sub = step / parts
+        top_ax, left_ax = self._ruler_axes()
         # arriba
-        x0, _ = self.to_world(RULER, 0)
-        x1, _ = self.to_world(W, 0)
-        k = math.floor((x0 - ox) / sub)
-        while ox + k * sub <= x1:
-            v = k * sub
-            sx = round(self.to_screen(ox + v, 0)[0]) + 0.5
-            if sx >= RULER:
-                major = k % parts == 0
-                half = parts % 2 == 0 and k % (parts // 2) == 0
-                h = RULER - 1 if major else (7 if half else 4)
-                p.setPen(QPen(txt if major else line, 1))
-                p.drawLine(QPointF(sx, RULER - h), QPointF(sx, RULER))
-                if major:
-                    p.setPen(txt)
-                    p.drawText(QPointF(sx + 3, 9), VSN.fmt(v, step))
-            k += 1
+        for v, sx, major, half in self._ruler_ticks(top_ax, 0, origin[top_ax], sub, parts, W):
+            h = RULER - 1 if major else (7 if half else 4)
+            p.setPen(QPen(txt if major else line, 1))
+            p.drawLine(QPointF(sx, RULER - h), QPointF(sx, RULER))
+            if major:
+                p.setPen(txt)
+                p.drawText(QPointF(sx + 3, 9), VSN.fmt(v, step))
         # izquierda (números girados)
-        _, y0 = self.to_world(0, RULER)
-        _, y1 = self.to_world(0, H)
-        k = math.floor((y0 - oy) / sub)
-        while oy + k * sub <= y1:
-            v = k * sub
-            sy = round(self.to_screen(0, oy + v)[1]) + 0.5
-            if sy >= RULER:
-                major = k % parts == 0
-                half = parts % 2 == 0 and k % (parts // 2) == 0
-                w = RULER - 1 if major else (7 if half else 4)
-                p.setPen(QPen(txt if major else line, 1))
-                p.drawLine(QPointF(RULER - w, sy), QPointF(RULER, sy))
-                if major:
-                    p.save()
-                    p.translate(9, sy + 3)
-                    p.rotate(-90)
-                    p.setPen(txt)
-                    p.drawText(QPointF(-p.fontMetrics().horizontalAdvance(VSN.fmt(v, step)) - 3, 0),
-                               VSN.fmt(v, step))
-                    p.restore()
-            k += 1
+        for v, sy, major, half in self._ruler_ticks(left_ax, 1, origin[left_ax], sub, parts, H):
+            w = RULER - 1 if major else (7 if half else 4)
+            p.setPen(QPen(txt if major else line, 1))
+            p.drawLine(QPointF(RULER - w, sy), QPointF(RULER, sy))
+            if major:
+                p.save()
+                p.translate(9, sy + 3)
+                p.rotate(-90)
+                p.setPen(txt)
+                p.drawText(QPointF(-p.fontMetrics().horizontalAdvance(VSN.fmt(v, step)) - 3, 0),
+                           VSN.fmt(v, step))
+                p.restore()
         # bordes, esquina y dónde está el ratón
         p.setPen(QPen(line, 1))
         p.drawLine(QPointF(0, RULER - 0.5), QPointF(W, RULER - 0.5))
@@ -1375,8 +1384,10 @@ class VectorCanvas(QWidget):
         r = self._ruler_hit(sx, sy)
         if r == "corner":
             return
-        if r in ("top", "left"):  # guía nueva sacada de la regla
-            g = VM.guide("y" if r == "top" else "x", wy if r == "top" else wx)
+        if r in ("top", "left"):  # guía nueva sacada de la regla: paralela a esa regla en la pantalla
+            top_ax, left_ax = self._ruler_axes()
+            axis = left_ax if r == "top" else top_ax
+            g = VM.guide(axis, wy if axis == "y" else wx)
             self.drag = {"mode": "guide", "gid": g["id"], "new": g, "tx": None, "start_s": QPointF(sx, sy)}
             return
         if tool in ("select", "direct") and not (tool == "select" and self._handle_at(sx, sy)) \
@@ -1824,8 +1835,8 @@ class VectorCanvas(QWidget):
             if over is not None:
                 gi = over if isinstance(over, int) else None
                 if gi is not None:
-                    axis = self.doc["guides"][gi]["axis"]
-                    self.setCursor(Qt.SplitHCursor if axis == "x" else Qt.SplitVCursor)
+                    upright = (self.doc["guides"][gi]["axis"] == "x") == (self._ruler_axes()[0] == "x")
+                    self.setCursor(Qt.SplitHCursor if upright else Qt.SplitVCursor)
                 else:
                     self.setCursor(Qt.ArrowCursor)
                 self._cursor_override = True

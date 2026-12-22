@@ -187,7 +187,7 @@ Lo que de verdad falta:
 - ~~«Comprobar marca» en Vector y Flow~~: hecho con `brandcheck_ui` (mismo diálogo que Graphics) y `brand_core/check_vector`.
 - ~~El PDF vectorial de Qt con la fórmula CMYK~~: hecho con `pdf_cmyk` (perfil de la imprenta en Graphics, Flow y
   Vector; grises y negro del texto en solo K).
-- **Vector: reglas con la vista girada** (hoy se ocultan al girar).
+- ~~Vector: reglas con la vista girada~~: hechas con giros rectos (90°, 180°, −90°). **Límite:** con un giro libre siguen ocultas (sus marcas no caerían en una línea de la pantalla).
 - G5 (PDF/X) fuera de alcance.
 
 ## 5. Transversal a los 4 módulos (lo lleva quien tenga cada módulo, pero conviene decidirlo una vez)

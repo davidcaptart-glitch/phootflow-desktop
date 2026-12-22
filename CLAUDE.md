@@ -1246,8 +1246,9 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   deshacer con la operación «fn» de `vector_history`, `tx.custom`), herramienta Pintar Mayús+B
   (`vector_paint_tool.RasterTool`: lápiz, tinta, aerógrafo y borrador; caché en tres partes durante el trazo),
   tableta por `draw/qt_input.py`, `Stabilizer` en `draw/stabilize.py` y giro de la vista
-  (`VectorCanvas.rotation`, Ctrl+Alt+←/→/0; mesas, cuadrícula y guías en el plano con `_flat_painter`; sin reglas
-  con giro). Detalle en §17 del documento. Pruebas en `tests/test_vector_raster.py`.
+  (`VectorCanvas.rotation`, Ctrl+Alt+←/→/0; mesas, cuadrícula y guías en el plano con `_flat_painter`; reglas con
+  giros rectos —90°, 180°, −90°— midiendo el eje que toca, `rulers_fit`/`_ruler_axes`/`_ruler_ticks`, y la guía
+  sacada de una regla paralela a ella en pantalla; con un giro libre no hay reglas, `tests/test_vector_rulers.py`). Detalle en §17 del documento. Pruebas en `tests/test_vector_raster.py`.
   Fase 2 (motor hecho, sin interfaz): `vector_compose.py` (grupos y capas aislados con opacidad < 1, fusión o
   máscara —también en los documentos de antes—; 16 modos `blend`, los no separables con `edits_adjust.blend`;
   `mask` = nodo forma o raster en coordenadas del nodo, `invert`; `clip` = recortar a la base, también entre capas;
