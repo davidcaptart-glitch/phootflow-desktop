@@ -1,0 +1,42 @@
+{
+ "id": "flow-primer-album",
+ "schema": 1,
+ "title": "Tu primer álbum con las fotos de una sesión",
+ "summary": "De la sesión ya editada en Events a un álbum maquetado en FLOW: plantilla, fotos por capítulos y PDF para la imprenta.",
+ "body_md": "## Antes de empezar\nEdita la sesión en Events (analizar, revisar y exportar). FLOW usa esas fotos sin copiarlas: las enlaza.\n\n## 1. Un documento nuevo\nEntra en FLOW con su logo del carril. En la portada pulsa **Desde plantilla…** y elige **Álbum de boda** (o\ncualquier otra). Verás el álbum con sus páginas en blanco y marcos de foto vacíos.\n\n## 2. Traer las fotos\nEn la pestaña **Biblioteca** pulsa **Leer la sesión**: aparecen las fotos de Events de la carpeta abierta (también\nlas retocadas en Studio y Edits). Ordénalas con **Mejores (Events)** y elige las que quieres (Ctrl o Mayús para\nvarias; sin elegir ninguna, valen las que se ven).\n\n## 3. Maquetar solo\nEn la pestaña **Páginas** pulsa **Maquetar con fotos…**. Decide fotos por página, cuántas van a página completa y\nsi quieres **Capítulos por momento (IA)** (ceremonia, banquete, baile…). Pulsa **Maquetar**: rellena antes los\nmarcos vacíos y añade las páginas que falten, con la plantilla que menos recorta cada foto.\n\n## 4. Retocar a mano\nElige un marco y haz doble clic en una foto de la biblioteca para ponerla ahí. Ctrl+Z deshace cualquier paso.\n\n## 5. Exportar\n**Exportar…** (Ctrl+E) da el PDF para la imprenta con sangrado y marcas, o imágenes para enseñarlo.\n\n## Consejo\nSi cambias una foto en Studio, el álbum lo sabe: avisa del vínculo cambiado y **Actualizar el vínculo** la pone\nal día sin volver a maquetar.",
+ "level": "inicial",
+ "minutes": 10,
+ "result": "Un álbum de páginas con las mejores fotos ordenadas por momentos, listo para exportar.",
+ "author": "PhootFlow",
+ "origin": "incluida",
+ "premium": false,
+ "version": 1,
+ "created": 1797292800.0,
+ "modified": 1797292800.0,
+ "categories": [
+  "fotografia.eventos",
+  "diseno_grafico"
+ ],
+ "envs": [
+  "flow",
+  "events"
+ ],
+ "workspaces": [],
+ "actions": [
+  "flow.file.template",
+  "flow.design.auto_layout",
+  "flow.file.export"
+ ],
+ "techniques": [
+  "maquetación",
+  "álbum",
+  "storytelling"
+ ],
+ "programs": [
+  "InDesign",
+  "Smart Albums"
+ ],
+ "recipes": [],
+ "tags": [],
+ "sources": []
+}

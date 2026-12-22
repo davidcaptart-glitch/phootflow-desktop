@@ -1,0 +1,37 @@
+{
+ "id": "flow-revision-cliente",
+ "schema": 1,
+ "title": "Enviar a revisión y recoger comentarios",
+ "summary": "Comparte las páginas de un documento por Google Drive, el cliente comenta cada una y tú respondes y resuelves desde FLOW.",
+ "body_md": "## Antes de empezar\nNecesitas una cuenta de Google. La revisión se sube a **tu** Drive en una carpeta con enlace: el cliente ve sin\ncuenta; para comentar inicia sesión con Google.\n\n## 1. Conectar Drive\nEn la pestaña **Compartir** pulsa **Conectar**: se abre el navegador para dar permiso. Solo la primera vez.\n\n## 2. Crear la revisión\n**Nueva** › **Revisión de las páginas del documento**. Escribe qué páginas (vacío = todas) y elige la\nprotección: por defecto, copias reducidas y con marca de agua.\n\n## 3. Publicar y enviar\n**Publicar / actualizar** sube las páginas y copia el enlace: pégalo en un correo o un mensaje al cliente. Si\ncambias algo, vuelve a pulsarlo: sube solo lo que cambió y conserva el enlace y los comentarios.\n\n## 4. Recoger los comentarios\n**Comentarios** trae lo que el cliente escribió. Cada página dice su estado (pendiente, cambios, aprobada). Elige\nun comentario, escribe la respuesta en **Responder al comentario elegido…**, marca **Resolver** si ya está hecho\ny pulsa **Responder**. Doble clic en un archivo te lleva a su página.\n\n## 5. Cerrar\nEn **Más**: **Informe de revisión en PDF…** (cada página con sus comentarios), **Protección y caducidad…** y\n**Dejar de compartir** cuando termine (quita el enlace, no borra nada).\n\n## Consejo\nLas referencias marcadas «Solo referencia» nunca se comparten: FLOW avisa de cuántas se quedan fuera.",
+ "level": "inicial",
+ "minutes": 7,
+ "result": "Un enlace de revisión enviado, los comentarios del cliente en FLOW y un informe en PDF.",
+ "author": "PhootFlow",
+ "origin": "incluida",
+ "premium": false,
+ "version": 1,
+ "created": 1797292800.0,
+ "modified": 1797292800.0,
+ "categories": [
+  "diseno_grafico",
+  "fotografia.eventos"
+ ],
+ "envs": [
+  "flow"
+ ],
+ "workspaces": [],
+ "actions": [],
+ "techniques": [
+  "revisión",
+  "aprobación",
+  "cliente"
+ ],
+ "programs": [
+  "Pixieset",
+  "Frame.io"
+ ],
+ "recipes": [],
+ "tags": [],
+ "sources": []
+}

@@ -1,0 +1,41 @@
+{
+ "id": "vector-texto-trazado-simbolos",
+ "schema": 1,
+ "title": "Texto que sigue una curva y símbolos que se repiten",
+ "summary": "Escribe sobre un círculo para un sello o un logo, y convierte un dibujo en símbolo: cambias una copia y cambian todas.",
+ "body_md": "## 1. La curva\nDibuja un círculo con la herramienta Elipse (**L**) manteniendo Mayús. Vale cualquier forma o trazado de la pluma.\n\n## 2. Texto en trazado\nCon el círculo elegido (**V**), abre el botón **Objeto** › **Texto en trazado** › **Texto en trazado**. Aparece\n«Texto» centrado arriba del círculo, listo para escribir encima. El círculo se queda: puedes ocultarlo o borrarlo\ndespués y el texto sigue curvado.\n\n## 3. Ajustarlo\nCon el texto elegido, **Objeto** › **Texto en trazado** › **Opciones de texto en trazado…**: dónde empieza,\npor qué lado va (dentro o fuera) y la separación. **Soltar texto del trazado** lo devuelve a una línea recta.\n\n## 4. Un símbolo\nDibuja un icono (una estrella, por ejemplo), elígelo y abre **Objeto** › **Símbolos** › **Crear símbolo**. Ya es\nla primera copia.\n\n## 5. Copias enlazadas\nEn el panel **Símbolos** (Ver › **Paneles**) pulsa **Colocar** para poner más copias, o duplícalas con Ctrl+D.\nElige una copia y cámbiale el color de relleno: **todas** cambian a la vez. Cada copia guarda su tamaño, giro y\nopacidad.\n\n## 6. Una distinta\n**Objeto** › **Símbolos** › **Desvincular del símbolo** convierte esa copia en un grupo normal que ya no se\nactualiza.\n\n## Consejo\nCtrl+Z deshace también los cambios que se propagaron a las demás copias, en un solo paso.",
+ "level": "intermedio",
+ "minutes": 7,
+ "result": "Un sello con el texto en círculo y varias copias de un icono que se editan a la vez.",
+ "author": "PhootFlow",
+ "origin": "incluida",
+ "premium": false,
+ "version": 1,
+ "created": 1797292800.0,
+ "modified": 1797292800.0,
+ "categories": [
+  "diseno_vectorial",
+  "branding"
+ ],
+ "envs": [
+  "vector"
+ ],
+ "workspaces": [],
+ "actions": [
+  "vector.text.on_path",
+  "vector.text.on_path_options",
+  "vector.object.symbol_create"
+ ],
+ "techniques": [
+  "texto en trazado",
+  "símbolos",
+  "logotipo"
+ ],
+ "programs": [
+  "Illustrator",
+  "Affinity Designer"
+ ],
+ "recipes": [],
+ "tags": [],
+ "sources": []
+}

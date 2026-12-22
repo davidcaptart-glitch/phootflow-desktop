@@ -432,6 +432,214 @@ Doble clic lo abre donde se edita (una foto en Studio, o en Edits si tiene capas
 botón **▾** junto a **Abrir** da las demás opciones, también «En su sesión de Events». También puedes
 arrastrar las miniaturas a cualquier lienzo.
 """),
+    dict(id="flow-primer-album", title="Tu primer álbum con las fotos de una sesión",
+         envs=["flow", "events"], categories=["fotografia.eventos", "diseno_grafico"], level="inicial", minutes=10,
+         techniques=["maquetación", "álbum", "storytelling"], programs=["InDesign", "Smart Albums"],
+         actions=["flow.file.template", "flow.design.auto_layout", "flow.file.export"],
+         summary="De la sesión ya editada en Events a un álbum maquetado en FLOW: plantilla, fotos por capítulos y "
+                 "PDF para la imprenta.",
+         result="Un álbum de páginas con las mejores fotos ordenadas por momentos, listo para exportar.",
+         body_md="""## Antes de empezar
+Edita la sesión en Events (analizar, revisar y exportar). FLOW usa esas fotos sin copiarlas: las enlaza.
+
+## 1. Un documento nuevo
+Entra en FLOW con su logo del carril. En la portada pulsa **Desde plantilla…** y elige **Álbum de boda** (o
+cualquier otra). Verás el álbum con sus páginas en blanco y marcos de foto vacíos.
+
+## 2. Traer las fotos
+En la pestaña **Biblioteca** pulsa **Leer la sesión**: aparecen las fotos de Events de la carpeta abierta (también
+las retocadas en Studio y Edits). Ordénalas con **Mejores (Events)** y elige las que quieres (Ctrl o Mayús para
+varias; sin elegir ninguna, valen las que se ven).
+
+## 3. Maquetar solo
+En la pestaña **Páginas** pulsa **Maquetar con fotos…**. Decide fotos por página, cuántas van a página completa y
+si quieres **Capítulos por momento (IA)** (ceremonia, banquete, baile…). Pulsa **Maquetar**: rellena antes los
+marcos vacíos y añade las páginas que falten, con la plantilla que menos recorta cada foto.
+
+## 4. Retocar a mano
+Elige un marco y haz doble clic en una foto de la biblioteca para ponerla ahí. Ctrl+Z deshace cualquier paso.
+
+## 5. Exportar
+**Exportar…** (Ctrl+E) da el PDF para la imprenta con sangrado y marcas, o imágenes para enseñarlo.
+
+## Consejo
+Si cambias una foto en Studio, el álbum lo sabe: avisa del vínculo cambiado y **Actualizar el vínculo** la pone
+al día sin volver a maquetar.
+"""),
+    dict(id="flow-catalogo-csv", title="Un catálogo con datos (CSV)",
+         envs=["flow"], categories=["diseno_grafico", "fotografia.producto"], level="intermedio", minutes=8,
+         techniques=["combinar datos", "catálogo", "maquetación"], programs=["InDesign"],
+         actions=["flow.design.merge", "flow.file.template"],
+         summary="Una hoja de cálculo con productos (nombre, precio, foto) genera las páginas del catálogo solas.",
+         result="Un documento nuevo con una ficha por fila de la hoja, con su texto y su foto.",
+         body_md="""## Qué necesitas
+Una hoja **CSV o Excel** con una fila por producto y una columna por dato, por ejemplo `Nombre`, `Precio` y
+`Foto` (la ruta o el nombre del archivo de la foto). La primera fila son los nombres de las columnas.
+
+## 1. Diseña una ficha
+En un documento de FLOW haz **una** página modelo: un marco de foto y unos textos. Donde vaya un dato, escribe su
+columna entre llaves dobles: `{{Nombre}}`, `{{Precio}} €`.
+
+## 2. Di qué foto va en cada marco
+Elige el marco de foto y en sus propiedades escribe el nombre de la columna en **Campo de foto (combinar datos)**:
+por ejemplo `Foto`.
+
+## 3. Combinar
+En la pestaña **Elementos** pulsa **Combinar datos…** (o, en **Páginas**,
+clic derecho › **Combinar datos desde una hoja…**). Pulsa **Elegir hoja…** y decide cuántos **Registros por página** caben (2 × 3
+para un catálogo, 1 para fichas grandes). **Crear documento** hace uno nuevo: tu modelo no se toca.
+
+## 4. Revisar
+Al terminar, FLOW avisa de lo que no encontró (una foto que no está, una columna vacía). Arréglalo en la hoja y
+vuelve a combinar: sale otro documento.
+
+## Consejo
+**Desde plantilla…** trae dos modelos ya preparados para combinar datos: **Credenciales (combinar datos)** y
+**Diploma (combinar datos)**.
+"""),
+    dict(id="flow-revision-cliente", title="Enviar a revisión y recoger comentarios",
+         envs=["flow"], categories=["diseno_grafico", "fotografia.eventos"], level="inicial", minutes=7,
+         techniques=["revisión", "aprobación", "cliente"], programs=["Pixieset", "Frame.io"],
+         summary="Comparte las páginas de un documento por Google Drive, el cliente comenta cada una y tú respondes "
+                 "y resuelves desde FLOW.",
+         result="Un enlace de revisión enviado, los comentarios del cliente en FLOW y un informe en PDF.",
+         body_md="""## Antes de empezar
+Necesitas una cuenta de Google. La revisión se sube a **tu** Drive en una carpeta con enlace: el cliente ve sin
+cuenta; para comentar inicia sesión con Google.
+
+## 1. Conectar Drive
+En la pestaña **Compartir** pulsa **Conectar**: se abre el navegador para dar permiso. Solo la primera vez.
+
+## 2. Crear la revisión
+**Nueva** › **Revisión de las páginas del documento**. Escribe qué páginas (vacío = todas) y elige la
+protección: por defecto, copias reducidas y con marca de agua.
+
+## 3. Publicar y enviar
+**Publicar / actualizar** sube las páginas y copia el enlace: pégalo en un correo o un mensaje al cliente. Si
+cambias algo, vuelve a pulsarlo: sube solo lo que cambió y conserva el enlace y los comentarios.
+
+## 4. Recoger los comentarios
+**Comentarios** trae lo que el cliente escribió. Cada página dice su estado (pendiente, cambios, aprobada). Elige
+un comentario, escribe la respuesta en **Responder al comentario elegido…**, marca **Resolver** si ya está hecho
+y pulsa **Responder**. Doble clic en un archivo te lleva a su página.
+
+## 5. Cerrar
+En **Más**: **Informe de revisión en PDF…** (cada página con sus comentarios), **Protección y caducidad…** y
+**Dejar de compartir** cuando termine (quita el enlace, no borra nada).
+
+## Consejo
+Las referencias marcadas «Solo referencia» nunca se comparten: FLOW avisa de cuántas se quedan fuera.
+"""),
+    dict(id="referencias-tablero-calco", title="Referencias: guardar, ordenar en un tablero y calcar en Vector",
+         envs=["studio", "vector"], categories=["ilustracion", "diseno_vectorial", "fotografia.retrato"],
+         level="inicial", minutes=6, techniques=["moodboard", "referencias", "calco"],
+         programs=["PureRef", "Milanote", "Pinterest"],
+         actions=["references.open", "references.add_file", "references.view_board", "references.float",
+                  "references.calco"],
+         summary="Junta imágenes de apoyo por proyecto, míralas en lista o en un tablero libre y dibuja encima de "
+                 "una sin que entre en tu diseño.",
+         result="Un tablero de referencias del proyecto y un dibujo hecho sobre un calco que no se exporta.",
+         body_md="""## Qué son
+Imágenes, notas y colores para mirar mientras trabajas. Se guardan con el proyecto y aparecen en LIBRARY dentro
+de **Mis referencias**. Por defecto llevan la marca **Solo referencia**: no se exportan ni se comparten.
+
+## 1. Abrir el panel
+El panel **Referencias** está plegado a la derecha del lienzo en los módulos que lo tienen, como Studio (pulsa
+su pestaña o Ctrl+K › «Referencias: ver el panel»). Vacío, te dice qué hacer.
+
+## 2. Añadir
+Con **Añadir**: **Archivo… (Ctrl+Mayús+R)**, pegar una captura con Ctrl+V, arrastrar imágenes desde el navegador
+o el Explorador, **Desde una URL…** (se guarda de dónde viene) o **De otros proyectos…** (las de LIBRARY; se
+enlazan, no se copian). También notas y colores.
+
+## 3. Lista o Tablero
+**Lista** enseña la ficha de cada una: origen, nota, etiquetas y su paleta (clic en un color lo copia; el
+cuentagotas toma cualquiera de la imagen). **Tablero** es libre: arrastra para colocarlas, Ctrl+rueda para el
+zoom, doble clic para abrirla flotante. **Parecidas** busca las de paleta o contenido parecido.
+
+## 4. Siempre encima
+**Flotante** abre la referencia en una ventana que se queda encima de todo, con opacidad y ‹ › para pasar. Con
+Alt pulsado, el clic la atraviesa y llega al lienzo.
+
+## 5. Calcar en Vector
+Arrastra la imagen de la referencia al lienzo de Vector (desde el Explorador o desde donde la tengas), o pulsa
+**Calco** en su ficha. PhootFlow pregunta:
+**Ponerla como calco** (semitransparente debajo de todo), **Es mía: usarla en el diseño** o **No ponerla**. El
+calco sale en Capas con su candado: **Opacidad del calco**, **Ajustar a la página** y **Quitar calco**. No se
+elige, no se exporta y no sale en el PDF.
+
+## Consejo
+«Es mía» quita la marca «Solo referencia» y queda anotado: úsalo solo con imágenes tuyas o con permiso.
+"""),
+    dict(id="vector-texto-trazado-simbolos", title="Texto que sigue una curva y símbolos que se repiten",
+         envs=["vector"], categories=["diseno_vectorial", "branding"], level="intermedio", minutes=7,
+         techniques=["texto en trazado", "símbolos", "logotipo"], programs=["Illustrator", "Affinity Designer"],
+         actions=["vector.text.on_path", "vector.text.on_path_options", "vector.object.symbol_create"],
+         summary="Escribe sobre un círculo para un sello o un logo, y convierte un dibujo en símbolo: cambias una "
+                 "copia y cambian todas.",
+         result="Un sello con el texto en círculo y varias copias de un icono que se editan a la vez.",
+         body_md="""## 1. La curva
+Dibuja un círculo con la herramienta Elipse (**L**) manteniendo Mayús. Vale cualquier forma o trazado de la pluma.
+
+## 2. Texto en trazado
+Con el círculo elegido (**V**), abre el botón **Objeto** › **Texto en trazado** › **Texto en trazado**. Aparece
+«Texto» centrado arriba del círculo, listo para escribir encima. El círculo se queda: puedes ocultarlo o borrarlo
+después y el texto sigue curvado.
+
+## 3. Ajustarlo
+Con el texto elegido, **Objeto** › **Texto en trazado** › **Opciones de texto en trazado…**: dónde empieza,
+por qué lado va (dentro o fuera) y la separación. **Soltar texto del trazado** lo devuelve a una línea recta.
+
+## 4. Un símbolo
+Dibuja un icono (una estrella, por ejemplo), elígelo y abre **Objeto** › **Símbolos** › **Crear símbolo**. Ya es
+la primera copia.
+
+## 5. Copias enlazadas
+En el panel **Símbolos** (Ver › **Paneles**) pulsa **Colocar** para poner más copias, o duplícalas con Ctrl+D.
+Elige una copia y cámbiale el color de relleno: **todas** cambian a la vez. Cada copia guarda su tamaño, giro y
+opacidad.
+
+## 6. Una distinta
+**Objeto** › **Símbolos** › **Desvincular del símbolo** convierte esa copia en un grupo normal que ya no se
+actualiza.
+
+## Consejo
+Ctrl+Z deshace también los cambios que se propagaron a las demás copias, en un solo paso.
+"""),
+    dict(id="historial-ramas", title="El historial: volver atrás, probar otra versión y comparar",
+         envs=["shell", "graphics", "flow", "fashion"], categories=["diseno_grafico", "moda"], level="inicial",
+         minutes=6, techniques=["historial", "versiones", "ramas"], programs=["Photoshop", "Figma"],
+         actions=["shell.history.toggle"],
+         summary="Cada cambio con nombre queda en el historial del archivo, incluso después de cerrar: vuelve a "
+                 "cualquier punto, sigue por otro camino y compara.",
+         result="Saber volver a un paso de ayer, probar una alternativa sin perder la buena y marcar hitos.",
+         body_md="""## Dónde está
+Abajo del todo, en los módulos que lo tienen (Graphics, Flow, Fashion y más), una barra fina dice la rama y la
+última acción. El botón **Historial ▴** (Ctrl+Alt+Z) abre la tira encima del lienzo.
+
+## 1. Mirar
+La tira enseña las acciones con su miniatura, agrupadas **Por sesión**, **Por hora** o **Todas**. Lo deshecho
+sale atenuado. Ctrl+Z y Ctrl+Y siguen funcionando tras cerrar y volver a abrir el archivo.
+
+## 2. Volver aquí
+Clic en una acción y **Volver aquí**: el archivo queda como estaba entonces. No se pierde nada de lo posterior.
+
+## 3. Probar otro camino
+Si deshaces y haces algo nuevo, PhootFlow abre solo una rama privada («Alternativa 1»). También puedes elegir
+una acción y pulsar **Rama desde aquí**. Las ramas salen arriba como chips; clic en una para cambiar.
+
+## 4. Comparar
+**Comparar con ahora** pone una cortina entre aquel momento y lo de ahora: arrástrala para ver la diferencia.
+
+## 5. Hitos y nombres
+**Marcar hito** guarda un momento importante («Versión que vio el cliente»). En el chip de una rama, clic derecho:
+**Cambiar el nombre…** (con nombre la ve el equipo), **Hacer principal**, **Archivar** o **Eliminar…** (lo
+aprobado, lo compartido y los hitos se quedan siempre).
+
+## Consejo
+El espacio que ocupa cada archivo y el total están en Ajustes: lo antiguo se va resumiendo solo, pero nunca los
+hitos ni lo aprobado.
+"""),
 ]
 
 

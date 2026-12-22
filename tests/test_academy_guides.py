@@ -112,6 +112,50 @@ class Guides(unittest.TestCase):
         for label in re.findall(r"\*\*([^*]+)\*\*", t["body_md"]):
             if label != "enlazado":
                 self.assertIn(label, src, label)
+    def _check_guide(self, gid, files, skip=()):
+        """Acciones registradas y cada negrita en el código de su módulo."""
+        from actions import registry as R
+        R.load_builtin()
+        t = next(g for g in self.guides if g["id"] == gid)
+        for aid in t["actions"]:
+            self.assertIsNotNone(R.get(aid), aid)
+        src = ""
+        for name in files:
+            with open(os.path.join(ROOT, name), encoding="utf-8") as f:
+                src += f.read()
+        for label in re.findall(r"\*\*([^*]+)\*\*", t["body_md"]):
+            if label not in skip:
+                self.assertIn(label, src, f"{gid}: {label}")
+
+    def test_flow_guides(self):
+        files = ("flow.py", "flow_story_ui.py", "flow_extras.py", "flow_layout.py", "flow_templates.py",
+                 "flow_share.py", os.path.join("actions", "flow.py"))
+        self._check_guide("flow-primer-album", files)
+        self._check_guide("flow-catalogo-csv", files, skip=("CSV o Excel", "una"))
+        self._check_guide("flow-revision-cliente", files, skip=("tu",))
+        self.assertIn("Ctrl+E", __import__("actions.registry", fromlist=["x"]).get("flow.file.export").keys)
+
+    def test_references_guide(self):
+        self._check_guide("referencias-tablero-calco", ("references_ui.py", "references_calco.py", "library_ui.py",
+                                                       os.path.join("assets", "library", "tipos_entidad.json")),
+                          skip=("todas",))
+
+    def test_vector_textpath_symbols_guide(self):
+        from actions import registry as R
+        R.load_builtin()
+        self.assertIn("L", R.get("vector.tool.ellipse").keys)
+        self.assertIn("V", R.get("vector.tool.select").keys)
+        self.assertIn("Ctrl+D", R.get("vector.edit.duplicate").keys)
+        self._check_guide("vector-texto-trazado-simbolos",
+                          ("vector.py", "vector_hooks.py", "vector_symbols_ui.py", os.path.join("actions", "vector.py")),
+                          skip=("L", "V", "todas"))
+
+    def test_history_guide(self):
+        from actions import registry as R
+        R.load_builtin()
+        self.assertIn("Ctrl+Alt+Z", R.get("shell.history.toggle").keys)
+        self._check_guide("historial-ramas", ("history_ui.py",))
+
 
 if __name__ == "__main__":
     unittest.main()

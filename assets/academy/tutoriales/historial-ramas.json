@@ -1,0 +1,42 @@
+{
+ "id": "historial-ramas",
+ "schema": 1,
+ "title": "El historial: volver atrás, probar otra versión y comparar",
+ "summary": "Cada cambio con nombre queda en el historial del archivo, incluso después de cerrar: vuelve a cualquier punto, sigue por otro camino y compara.",
+ "body_md": "## Dónde está\nAbajo del todo, en los módulos que lo tienen (Graphics, Flow, Fashion y más), una barra fina dice la rama y la\núltima acción. El botón **Historial ▴** (Ctrl+Alt+Z) abre la tira encima del lienzo.\n\n## 1. Mirar\nLa tira enseña las acciones con su miniatura, agrupadas **Por sesión**, **Por hora** o **Todas**. Lo deshecho\nsale atenuado. Ctrl+Z y Ctrl+Y siguen funcionando tras cerrar y volver a abrir el archivo.\n\n## 2. Volver aquí\nClic en una acción y **Volver aquí**: el archivo queda como estaba entonces. No se pierde nada de lo posterior.\n\n## 3. Probar otro camino\nSi deshaces y haces algo nuevo, PhootFlow abre solo una rama privada («Alternativa 1»). También puedes elegir\nuna acción y pulsar **Rama desde aquí**. Las ramas salen arriba como chips; clic en una para cambiar.\n\n## 4. Comparar\n**Comparar con ahora** pone una cortina entre aquel momento y lo de ahora: arrástrala para ver la diferencia.\n\n## 5. Hitos y nombres\n**Marcar hito** guarda un momento importante («Versión que vio el cliente»). En el chip de una rama, clic derecho:\n**Cambiar el nombre…** (con nombre la ve el equipo), **Hacer principal**, **Archivar** o **Eliminar…** (lo\naprobado, lo compartido y los hitos se quedan siempre).\n\n## Consejo\nEl espacio que ocupa cada archivo y el total están en Ajustes: lo antiguo se va resumiendo solo, pero nunca los\nhitos ni lo aprobado.",
+ "level": "inicial",
+ "minutes": 6,
+ "result": "Saber volver a un paso de ayer, probar una alternativa sin perder la buena y marcar hitos.",
+ "author": "PhootFlow",
+ "origin": "incluida",
+ "premium": false,
+ "version": 1,
+ "created": 1797292800.0,
+ "modified": 1797292800.0,
+ "categories": [
+  "diseno_grafico",
+  "moda"
+ ],
+ "envs": [
+  "shell",
+  "graphics",
+  "flow",
+  "fashion"
+ ],
+ "workspaces": [],
+ "actions": [
+  "shell.history.toggle"
+ ],
+ "techniques": [
+  "historial",
+  "versiones",
+  "ramas"
+ ],
+ "programs": [
+  "Photoshop",
+  "Figma"
+ ],
+ "recipes": [],
+ "tags": [],
+ "sources": []
+}

@@ -1,0 +1,39 @@
+{
+ "id": "flow-catalogo-csv",
+ "schema": 1,
+ "title": "Un catálogo con datos (CSV)",
+ "summary": "Una hoja de cálculo con productos (nombre, precio, foto) genera las páginas del catálogo solas.",
+ "body_md": "## Qué necesitas\nUna hoja **CSV o Excel** con una fila por producto y una columna por dato, por ejemplo `Nombre`, `Precio` y\n`Foto` (la ruta o el nombre del archivo de la foto). La primera fila son los nombres de las columnas.\n\n## 1. Diseña una ficha\nEn un documento de FLOW haz **una** página modelo: un marco de foto y unos textos. Donde vaya un dato, escribe su\ncolumna entre llaves dobles: `{{Nombre}}`, `{{Precio}} €`.\n\n## 2. Di qué foto va en cada marco\nElige el marco de foto y en sus propiedades escribe el nombre de la columna en **Campo de foto (combinar datos)**:\npor ejemplo `Foto`.\n\n## 3. Combinar\nEn la pestaña **Elementos** pulsa **Combinar datos…** (o, en **Páginas**,\nclic derecho › **Combinar datos desde una hoja…**). Pulsa **Elegir hoja…** y decide cuántos **Registros por página** caben (2 × 3\npara un catálogo, 1 para fichas grandes). **Crear documento** hace uno nuevo: tu modelo no se toca.\n\n## 4. Revisar\nAl terminar, FLOW avisa de lo que no encontró (una foto que no está, una columna vacía). Arréglalo en la hoja y\nvuelve a combinar: sale otro documento.\n\n## Consejo\n**Desde plantilla…** trae dos modelos ya preparados para combinar datos: **Credenciales (combinar datos)** y\n**Diploma (combinar datos)**.",
+ "level": "intermedio",
+ "minutes": 8,
+ "result": "Un documento nuevo con una ficha por fila de la hoja, con su texto y su foto.",
+ "author": "PhootFlow",
+ "origin": "incluida",
+ "premium": false,
+ "version": 1,
+ "created": 1797292800.0,
+ "modified": 1797292800.0,
+ "categories": [
+  "diseno_grafico",
+  "fotografia.producto"
+ ],
+ "envs": [
+  "flow"
+ ],
+ "workspaces": [],
+ "actions": [
+  "flow.design.merge",
+  "flow.file.template"
+ ],
+ "techniques": [
+  "combinar datos",
+  "catálogo",
+  "maquetación"
+ ],
+ "programs": [
+  "InDesign"
+ ],
+ "recipes": [],
+ "tags": [],
+ "sources": []
+}

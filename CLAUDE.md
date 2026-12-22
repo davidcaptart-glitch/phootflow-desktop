@@ -345,7 +345,9 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   (`academy.ui.bg.Background`): «Rellenar desde el enlace» en el editor y miniatura + «Actualizar datos» en la ficha.
   Pruebas con un servidor local en `tests/test_academy_sources.py`.
   B4 hecha: guías incluidas en `assets/academy/tutoriales/` (Events, Studio, Edits, Graphics, Vector, vectorizar,
-  Library y Fashion: `fashion-prenda-estampada`, de Graphics a la ficha técnica y DTF),
+  Library, Fashion: `fashion-prenda-estampada`, de Graphics a la ficha técnica y DTF; Flow: `flow-primer-album`,
+  `flow-catalogo-csv`, `flow-revision-cliente`; `referencias-tablero-calco`, `vector-texto-trazado-simbolos` e
+  `historial-ramas`),
   generadas con `python tools/crear_guias_academy.py` (se editan ahí, no en los JSON; fecha fija). Solo citan lo que
   existe: `tests/test_academy_guides.py` comprueba que validan, que los JSON son los del generador, que los nombres de
   botón y menú están en el código y que las teclas de Graphics son las del registro. Al cambiar una función o una
