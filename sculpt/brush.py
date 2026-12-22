@@ -1,4 +1,4 @@
-"""Los pinceles sobre la malla de una parte: inflar, suavizar, arrastrar, pellizcar y pintar la máscara (numpy, sin Qt).
+"""Los pinceles sobre la malla de una parte: añadir y quitar volumen, alisar, aplanar, cortar, arrastrar y tapar (numpy, sin Qt).
 
     s = Sculptor(model, pid)
     hit = s.pick(ojo, direccion)                        # punto de la superficie bajo el ratón, o None
@@ -12,6 +12,9 @@
 - **Máscara**: 0..1 por punto; 1 = no se mueve.
 - `front`: solo lo que mira hacia donde se pinta, para que inflar el pecho no hunda la espalda en una parte fina. Arrastrar
   coge siempre todo lo que hay dentro del radio.
+- **Dibujar** empuja todo el toque hacia el mismo lado, el de la zona (`inflate`, cada punto hacia el suyo). **Arcilla** pone una
+  capa: rellena primero lo hundido y queda llana por arriba. **Aplanar** lleva la zona a su plano medio, que cambia con cada toque.
+  **Recortar plano** fija el plano en el primer toque y solo quita lo que asoma: deja una cara plana, no baja más al insistir.
 - Un pincel solo mueve puntos: no añade triángulos. Estirar mucho una zona la deja con triángulos largos, y a mano sí se
   puede hacer que la malla se atraviese; `mesh.self_cuts` lo encuentra.
 """
@@ -25,8 +28,10 @@ import numpy as np
 from . import doc as D
 from . import mesh as M
 
-KINDS = {"inflate": "Inflar", "smooth": "Suavizar", "grab": "Arrastrar", "pinch": "Pellizcar", "mask": "Máscara"}
+KINDS = {"clay": "Arcilla", "draw": "Dibujar", "inflate": "Inflar", "smooth": "Suavizar", "flatten": "Aplanar", "plane_cut": "Recortar plano",
+          "grab": "Arrastrar", "pinch": "Pellizcar", "mask": "Máscara"}
 FALLOFFS = {"soft": "Suave", "linear": "Recta", "sharp": "En punta", "flat": "Plana"}
+CUT = 0.06                       # cuánto entra «Recortar plano» por debajo de la zona, respecto al radio
 SPACING = 0.12                   # un toque cada tanto radio
 BLOCK = 128
 
@@ -186,6 +191,7 @@ class Stroke:
         self.before: list[np.ndarray] = []
         self.dirty = np.zeros(0, np.int64)                # lo que ha cambiado al empezar (el primer toque)
         self.dabs, self.done = 0, False
+        self.cut = [self._plane(c, n) for c, n in self._sides(self.last, self.normal)] if brush.kind == "plane_cut" else []
         if brush.kind == "grab":
             self._hold = [self._weights(c, n) for c, n in self._sides(self.last, self.normal)]
             self._from = [s.pos[i].copy() for i, _w, _d in self._hold]
@@ -210,6 +216,19 @@ class Stroke:
             w = w * np.clip((self.s.nrm[ids] @ n + 0.2) / 0.5, 0, 1)
         ok = w > 1e-5
         return ids[ok], w[ok].astype(np.float32), d[ok]
+
+    def _flat(self, ids, w) -> tuple[np.ndarray, np.ndarray]:
+        """(punto medio, normal) de la zona, contando más el centro del pincel."""
+        n = w @ self.s.nrm[ids]
+        return w @ self.s.pos[ids] / w.sum(), n / max(float(np.linalg.norm(n)), 1e-12)
+
+    def _plane(self, c, n) -> tuple[np.ndarray, np.ndarray]:
+        """El plano por el que se recorta en todo el trazo."""
+        ids, w, _d = self._weights(c, n)
+        if not len(ids):
+            return c, n
+        at, m = self._flat(ids, w)
+        return at - m * (CUT * self.b.radius * (-1 if self.b.invert else 1)), m
 
     def _keep(self, ids: np.ndarray) -> None:
         new = ids[~self.seen[ids]]
@@ -237,12 +256,26 @@ class Stroke:
         """Un toque del pincel. Devuelve los puntos que han cambiado (de sitio, de normal o de máscara)."""
         s, b, got = self.s, self.b, []
         sign = -1.0 if b.invert else 1.0
-        for c, n in self._sides(point, normal):
+        for side, (c, n) in enumerate(self._sides(point, normal)):
             ids, w, _d = self._weights(c, n)
             if not len(ids):
                 continue
             if b.kind == "inflate":
                 move = s.nrm[ids] * (w * (sign * 0.06 * b.strength * b.radius))[:, None]
+            elif b.kind == "draw":
+                move = self._flat(ids, w)[1] * (w * (sign * 0.06 * b.strength * b.radius))[:, None]
+            elif b.kind == "clay":
+                at, m = self._flat(ids, w)
+                lift = 0.06 * b.strength * b.radius
+                h = sign * ((s.pos[ids] - at) @ m)
+                move = m * (w * sign * np.clip(lift - h, 0, 2 * lift))[:, None]
+            elif b.kind == "flatten":
+                at, m = self._flat(ids, w)
+                move = m * (w * (-sign * 0.5 * b.strength) * ((s.pos[ids] - at) @ m))[:, None]
+            elif b.kind == "plane_cut":
+                at, m = self.cut[side]
+                h = (s.pos[ids] - at) @ m
+                move = m * (-w * b.strength * (np.minimum(h, 0) if b.invert else np.maximum(h, 0)))[:, None]
             elif b.kind == "smooth":
                 move = (s.mean(ids) - s.pos[ids]) * (w * b.strength)[:, None]
             elif b.kind == "pinch":

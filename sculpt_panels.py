@@ -32,11 +32,14 @@ from sculpt_canvas import ACCENT, MAX_PX, MIN_PX, SculptViewer
 tr = SL.tr
 # (grupo, [(clave, nombre, ayuda, ¿ya se puede?)])
 GROUPS = (
-    ("Pinceles", (("clay", "Arcilla", "", 0), ("draw", "Dibujar", "", 0),
+    ("Pinceles", (("clay", "Arcilla", "Añade una capa: rellena lo hundido y queda llana; con Ctrl, la quita", 1),
+                  ("draw", "Dibujar", "Saca un cordón por donde pasas; con Ctrl, un surco", 1),
                   ("smooth", "Suavizar", "Quita bultos. Con Mayús suaviza cualquier pincel", 1),
                   ("grab", "Estirar", "Coge la zona y llévala con el ratón", 1),
-                  ("inflate", "Inflar", "Saca volumen; con Ctrl, lo hunde", 1), ("flatten", "Aplanar", "", 0),
-                  ("pinch", "Pellizcar", "Junta hacia el centro y marca aristas; con Ctrl, abre", 1), ("plane_cut", "Recortar plano", "", 0))),
+                  ("inflate", "Inflar", "Saca volumen; con Ctrl, lo hunde", 1), 
+                  ("flatten", "Aplanar", "Alisa hasta dejar la zona plana; con Ctrl, marca más el relieve", 1),
+                  ("pinch", "Pellizcar", "Junta hacia el centro y marca aristas; con Ctrl, abre", 1), 
+                  ("plane_cut", "Recortar plano", "Corta lo que asoma por encima del plano del primer toque; con Ctrl, rellena hasta él", 1))),
     ("Malla y simetría", (("symmetry", "Simetría X", "Repite cada trazo al otro lado del eje", 1),
                           ("mask", "Máscara", "Pinta lo que no se debe mover; con Ctrl, lo quita", 1),
                           ("remesh", "Remallar", "", 0), ("subdivide", "Subdividir", "", 0), ("reduce", "Reducir", "", 0))),
@@ -44,7 +47,7 @@ GROUPS = (
                       ("ribbon", "Extruir un trazo", "", 0))),
 )
 NAMES = {k: n for _g, ts in GROUPS for k, n, _t, _ok in ts}
-BRUSHES = ("smooth", "grab", "inflate", "pinch", "mask")
+BRUSHES = ("clay", "draw", "smooth", "grab", "inflate", "flatten", "pinch", "plane_cut", "mask")
 TABS = (("brush", "Pinceles", 1), ("mesh", "Malla", 1), ("vector", "Desde VECTOR", 1), ("pose", "Pose", 0))
 STYLES = (("matte", "Mate"), ("clay", "Arcilla"), ("wire", "Alambre"), ("xray", "Rayos X"))
 VIEW_BTNS = (("persp", "Perspectiva"), ("top", "Planta"), ("front", "Alzado"), ("left", "Perfil"), ("iso", "Iso"))
@@ -52,6 +55,9 @@ DETAILS = ((30_000, "Ligera"), (100_000, "Media"), (250_000, "Fina"), (500_000, 
 SEATS = (("plane", "En su plano, sin apoyarse"), ("wrap", "Sobre otra, siguiendo su curva"), ("surface", "Sobre otra, sin doblarse"))
 HINT = {"": "Clic elige una parte; arrastrar gira la vista", "smooth": "Arrastra sobre la figura", "grab": "Coge una zona y tira",
         "inflate": "Arrastra sobre la figura · Ctrl hunde · Mayús suaviza", "pinch": "Arrastra por la arista · Ctrl abre",
+        "clay": "Arrastra para poner una capa · Ctrl quita · Mayús suaviza", "draw": "Arrastra y dibuja un cordón · Ctrl, un surco",
+        "flatten": "Arrastra para dejarlo plano · Ctrl marca el relieve",
+        "plane_cut": "El primer toque pone el plano; arrastra para cortar · Ctrl rellena",
         "mask": "Lo pintado no se mueve · Ctrl lo quita"}
 
 QSS = FPN.QSS.replace(_FORMS, ACCENT) + f"""

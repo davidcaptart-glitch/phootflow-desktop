@@ -19,6 +19,10 @@ def _doc(aid, name, keys=(), **kw):
 
 # pincel de la ventana → (acción, nombre, teclas, palabras)
 BRUSHES = {
+    "clay": ("brush.clay", "Pincel: arcilla", ("C",), "capa añadir material barro"),
+    "draw": ("brush.draw", "Pincel: dibujar", ("D",), "cordon surco linea relieve"),
+    "flatten": ("brush.flatten", "Pincel: aplanar", ("F",), "llano liso cara"),
+    "plane_cut": ("brush.plane_cut", "Pincel: recortar plano", ("T",), "cortar cara plana faceta rebajar"),
     "smooth": ("brush.smooth", "Pincel: suavizar", (), "alisar quitar bultos"),
     "grab": ("brush.grab", "Pincel: estirar", ("G",), "arrastrar mover coger tirar"),
     "inflate": ("brush.inflate", "Pincel: inflar", ("I",), "volumen hinchar hundir"),

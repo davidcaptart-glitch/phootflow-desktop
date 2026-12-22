@@ -117,6 +117,98 @@ class TestPinceles(unittest.TestCase):
         self.run_(B.Brush("pinch", 14, 1.0, invert=True))
         self.assertGreater(spread(), a)
 
+    def bump(self, at, r=6.0, h=3.0):
+        """Un bulto en la superficie, para ver qué hace cada pincel con él."""
+        d = np.linalg.norm(self.s.pos - np.asarray(at), axis=1)
+        ids = np.nonzero(d < r)[0]
+        self.s.pos[ids, 2] += h * (1 - d[ids] / r)
+        self.s.moved(ids)
+        return ids
+
+    def test_dibujar_y_arcilla_ponen_y_quitan(self):
+        v = M.volume(self.start, self.s.s.tri)
+        for kind in ("draw", "clay"):
+            for inv in (False, True):
+                self.s.pos[:] = self.start
+                self.s.moved(np.arange(len(self.start)))
+                step = self.run_(B.Brush(kind, 12, 1.0, invert=inv), (15, 0, 0))
+                w = M.volume(self.s.pos, self.s.s.tri)
+                (self.assertLess if inv else self.assertGreater)(w, v, (kind, inv))
+                self.assertEqual(step["name"], B.KINDS[kind])
+                self.fresh()
+
+    def test_dibujar_empuja_todo_hacia_el_mismo_lado(self):
+        self.run_(B.Brush("draw", 14, 1.0))
+        d = self.s.pos - self.start
+        d = d[np.linalg.norm(d, axis=1) > 1e-3]
+        d /= np.linalg.norm(d, axis=1)[:, None]
+        self.assertGreater((d @ d[0]).min(), 0.9999)
+
+    def test_la_arcilla_rellena_antes_lo_hundido(self):
+        p = np.asarray(self.hit["point"])
+        hole = self.bump(p, 5, -2.5)
+        core = hole[np.linalg.norm(self.s.pos[hole, :2] - p[:2], axis=1) < 2]
+        ids, d = self.s.near(np.float32(p), 9)
+        ring = ids[(d > 6) & (self.s.pos[ids, 2] > 0)]
+        a = self.s.pos.copy()
+        for _ in range(3):
+            self.run_(B.Brush("clay", 12, 0.6, "flat"))
+        up = (self.s.pos - a)[:, 2]
+        self.assertGreater(up[core].mean(), 1.5 * up[ring].mean())
+        self.assertGreater(up[ring].mean(), 0)
+
+    def test_aplanar_deja_la_zona_plana_y_al_reves_la_marca(self):
+        self.bump(self.hit["point"])
+        self.hit = self.s.pick((10, 5, 200), (0, 0, -1))
+        ids, _d = self.s.near(np.float32(self.hit["point"]), 7)
+
+        def rough():
+            q = self.s.pos[ids] - self.s.pos[ids].mean(axis=0)
+            return float(np.linalg.svd(q, compute_uv=False)[2])
+        a = rough()
+        self.run_(B.Brush("flatten", 14, 0.5, invert=True))
+        self.assertGreater(rough(), a)
+        for _ in range(12):
+            self.run_(B.Brush("flatten", 14, 1.0))
+        self.assertLess(rough(), 0.3 * a)
+        self.fresh()
+
+    def test_recortar_plano_solo_quita_y_no_baja_mas(self):
+        self.bump(self.hit["point"])
+        self.hit = self.s.pick((10, 5, 200), (0, 0, -1))
+        a, v = self.s.pos.copy(), M.volume(self.s.pos, self.s.s.tri)
+        st = self.s.stroke(B.Brush("plane_cut", 12, 1.0, "flat"), self.hit["point"], self.hit["normal"])
+        (at, n), = st.cut
+        for x in (6, -6, 6, -6, 0):
+            st.move(np.asarray(self.hit["point"]) + (x, 0, 0))
+        st.end()
+        self.assertLess(M.volume(self.s.pos, self.s.s.tri), v)
+        self.assertLess(((self.s.pos - a) @ n).max(), 1e-5)                    # nada sube
+        moved = np.linalg.norm(self.s.pos - a, axis=1) > 1e-6
+        self.assertGreater(moved.sum(), 20)
+        self.assertGreater(((self.s.pos[moved] - at) @ n).min(), -1e-3)        # y nada pasa del plano
+        ids, d = self.s.near(np.float32(self.hit["point"]), 6)
+        ids = ids[self.s.pos[ids, 2] > 0]
+        self.assertLess(((self.s.pos[ids] - at) @ n).max(), 0.05)              # el centro, plano
+        self.fresh()
+
+    def test_los_nuevos_respetan_mascara_simetria_y_deshacer(self):
+        s = self.s
+        s.m["mask"][s.pos[:, 1] > 5] = 1.0
+        for kind in ("clay", "draw", "flatten", "plane_cut"):
+            s.pos[:] = self.start
+            s.moved(np.arange(len(self.start)))
+            h = B.History(self.m)
+            h.push(self.run_(B.Brush(kind, 14, 1.0), (4, 0, 0), sym=0.0))
+            d = s.pos - self.start
+            self.assertFalse(d[self.start[:, 1] > 5].any(), kind)
+            left, right = d[self.start[:, 0] < 0], d[self.start[:, 0] > 0]
+            self.assertTrue(right.any() and left.any(), kind)
+            self.assertAlmostEqual(abs(left).sum() / abs(right).sum(), 1.0, delta=0.05, msg=kind)
+            h.undo()
+            np.testing.assert_allclose(s.pos, self.start, atol=1e-6)
+            self.fresh()
+
     def test_simetria(self):
         m = disc(mirror=0.0)
         for kind in ("inflate", "smooth", "grab", "pinch"):
