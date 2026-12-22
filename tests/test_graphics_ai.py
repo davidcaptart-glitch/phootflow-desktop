@@ -119,6 +119,18 @@ def build_card() -> dict:
     return {"bar": bar, "name": n, "logo": logo, "qr": q}
 
 
+def fix_from_check(rounds: int = 4) -> int:
+    """Aplica los `fix` de graphics.doc.check (y nada más) hasta que no quede ninguno. Devuelve cuántos aplicó."""
+    done = 0
+    for _ in range(rounds):
+        fixes = [x["fix"] for x in call("graphics.doc.check")["issues"] if x.get("fix")]
+        if not fixes:
+            break
+        call(fixes[0]["tool"], **fixes[0]["params"])
+        done += 1
+    return done
+
+
 class Base(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -465,9 +477,50 @@ class CheckTest(Base):
         self.assertEqual(rules["overlap"]["element"], a)
         self.assertEqual(rules["text_outside"]["element"], c)
         self.assertEqual(rules["text_outside"]["severity"], "error")
-        self.assertIn("text_contrast", rules)                              # de brand_core.check, sin marca
+        self.assertIn("text_contrast", rules)                              # medido sobre la página pintada
+        self.assertEqual(rules["text_contrast"]["fix"]["tool"], "graphics.el.set_color")
         call("graphics.el.set_box", id=c, x=600)
         self.assertNotIn("text_outside", {x["rule"] for x in call("graphics.doc.check")["issues"]})
+
+
+class BackdropTest(Base):
+    """Contraste y fondo partido medidos sobre lo que hay de verdad detrás de las letras."""
+
+    def test_text_over_a_photo_edge_and_its_fix(self):
+        call("graphics.doc.new", size="Instagram cuadrado")
+        call("graphics.el.add_shape", shape="rect", x=0, y=0, w=1080, h=500, fill="#1E3A5F")
+        call("graphics.el.add_shape", shape="rect", x=0, y=500, w=1080, h=580, fill="#6B4A2B")
+        t = call("graphics.el.add_text", text="Partido por la mitad", y=470, size=50, color="#FFFFFF")["id"]
+        out = call("graphics.doc.check")
+        split = [x for x in out["issues"] if x["rule"] == "text_split"]
+        self.assertEqual([x["element"] for x in split], [t])
+        fix = split[0]["fix"]
+        self.assertEqual(fix["tool"], "graphics.el.set_box")
+        call(fix["tool"], **fix["params"])
+        self.assertNotIn("text_split", {x["rule"] for x in call("graphics.doc.check")["issues"]})
+
+    def test_contrast_over_a_photo(self):
+        call("graphics.doc.new", size="Instagram cuadrado")
+        call("graphics.el.add_photo", source="subidos:playa.jpg", x=0, y=0, w=1080, h=1080)
+        t = call("graphics.el.add_text", text="Sobre el cielo", y=150, size=60, color="#FFFFFF")["id"]
+        bad = {x["element"]: x for x in call("graphics.doc.check")["issues"] if x["rule"] == "text_contrast"}
+        self.assertIn(t, bad)                                             # blanco sobre cielo claro
+        self.assertEqual(bad[t]["fix"]["params"]["color"], "#05070F")
+
+    def test_gradient_is_not_a_split(self):
+        call("graphics.doc.new", size="Instagram cuadrado")
+        call("graphics.el.add_photo", source="subidos:playa.jpg", x=0, y=0, w=1080, h=1080)
+        call("graphics.el.add_text", text="Un cielo que aclara despacio", x=40, y=60, w=560, max_h=420, size=60,
+             color="#05070F", align="left")                              # solo cielo, lejos del sol
+        self.assertNotIn("text_split", {x["rule"] for x in call("graphics.doc.check")["issues"]})
+
+    def test_thumbnail_has_no_white_line(self):
+        build_card()
+        img = call("graphics.page.thumbnail", page=1, side=1024)["image"]
+        import base64
+        import cv2
+        a = cv2.imdecode(np.frombuffer(base64.b64decode(img["base64"]), np.uint8), cv2.IMREAD_COLOR)
+        self.assertLess(int(a[-1].max()), 80)                             # la última fila, del fondo oscuro
 
 
 class LibraryPhotoTest(Base):
@@ -537,6 +590,9 @@ class DesignsTest(Base):
         self.assertEqual(d.get("style"), "Noche magenta")
         t = GAI.find(d, ids["title"])[1]
         self.assertAlmostEqual(t["x"] + t["w"] / 2, 540, delta=1)          # centrado en la página
+        first = {x["rule"] for x in call("graphics.doc.check")["issues"] if x["element"] == ids["subtitle"]}
+        self.assertEqual(first, {"text_split", "text_contrast"})          # el borrador: partido y se lee mal
+        self.assertEqual(fix_from_check(), 2)                             # se arregla solo con lo que dice
         self._clean()
 
     def test_card(self):

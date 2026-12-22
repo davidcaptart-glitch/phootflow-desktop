@@ -254,9 +254,12 @@ DESIGN = [
           "no tapa caras ni lo que destaca, con lo tranquila que es cada una y el color de letra que se lee encima. "
           "Lo mira PhootFlow en local: la foto no sale.", {"id": _ID},
           {"zones": "[{zone, x, y, w, h, quiet 0..1, covers_subject, text_color}]", "best": "la mejor zona"}),
-    _read("doc.check", "Comprobar el diseño", "Texto que no cabe o se sale, textos que se montan, contraste, "
-          "margen, fuentes que faltan, ppp de las fotos y la marca. No cambia nada.", {"page": _PAGE},
-          {"issues": "[{rule, severity error|warn|info, page, element, text}]", "counts": "por gravedad"}),
+    _read("doc.check", "Comprobar el diseño", "Texto que no cabe o se sale, textos que se montan, contraste "
+          "medido sobre lo que hay de verdad detrás de las letras (también fotos), texto partido entre dos fondos, "
+          "margen, fuentes que faltan, ppp de las fotos y la marca. No cambia nada; `fix` trae la herramienta y los "
+          "parámetros que lo arreglan, cuando los hay.", {"page": _PAGE},
+          {"issues": "[{rule, severity error|warn|info, page, element, text, fix?: {tool, params}}]",
+           "counts": "por gravedad"}),
     # documento y páginas
     _look("doc.new", "Crear un diseño nuevo", "Abre un diseño nuevo por tamaño con nombre, a medida o desde una "
           "plantilla. El que estaba abierto se guarda y no cambia.",

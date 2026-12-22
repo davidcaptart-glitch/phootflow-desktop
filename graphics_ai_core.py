@@ -360,8 +360,232 @@ def thumbnail(d, ctx: Ctx, page: int = -1, side: int = 512) -> dict:
 
 
 # ------------------------------------------------------------------ comprobar (lo que ya hay + lo que faltaba)
-def _issue(rule, sev, text, page=None, element=None) -> dict:
-    return {"rule": rule, "severity": sev, "page": page, "element": element, "text": text}
+def _issue(rule, sev, text, page=None, element=None, fix=None) -> dict:
+    """Un aviso. `fix` = {"tool", "params"} cuando hay un arreglo que se hace con una herramienta tal cual."""
+    out = {"rule": rule, "severity": sev, "page": page, "element": element, "text": text}
+    if fix:
+        out["fix"] = fix
+    return out
+
+
+# ---- lo que hay de verdad detrás de las letras
+BACK_SIDE = 1024      # lado de la página pintada sin textos al medir
+PHONE_PX = 400        # un diseño de pantalla de más de 400 px de ancho se ve en el móvil a unos 400 px
+SPLIT_DE = 10.0       # dos zonas vecinas del fondo de un texto más distintas que esto (ΔE76) = queda partido por un
+                      # borde (un degradado cambia poco de una zona a la de al lado y no cuenta)
+LOOK_COLORS = ("#FFFFFF", "#05070F")
+AIR = 0.35            # aire alrededor de las letras que tampoco debe cruzar un borde (fracción de su alto)
+_OWN_BACK = ("background", "outline", "hollow")     # efectos de texto que ponen su propio fondo o borde
+
+
+def _lin(v):
+    import numpy as np
+    v = np.asarray(v, np.float64) / 255.0
+    return np.where(v <= 0.04045, v / 12.92, ((v + 0.055) / 1.055) ** 2.4)
+
+
+def _lum(rgb) -> "np.ndarray":
+    li = _lin(rgb)
+    return li[..., 0] * 0.2126 + li[..., 1] * 0.7152 + li[..., 2] * 0.0722
+
+
+def _ratio(a, b):
+    import numpy as np
+    hi, lo = np.maximum(a, b), np.minimum(a, b)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+def _hex_rgb(c: str):
+    c = c.lstrip("#")
+    return [int(c[i:i + 2], 16) for i in (0, 2, 4)]
+
+
+def _lab(rgb):
+    import cv2
+    import numpy as np
+    a = np.asarray(rgb, np.uint8).reshape(-1, 1, 3)
+    lab = cv2.cvtColor(a, cv2.COLOR_RGB2LAB).reshape(-1, 3).astype(np.float64)
+    lab[:, 0] *= 100 / 255
+    lab[:, 1:] -= 128
+    return lab
+
+
+def _seen_px(d: dict, size_px: float) -> float:
+    """Tamaño de letra como se verá, en px de pantalla (96 ppp): en un diseño de pantalla, reducido al ancho de un
+    móvil; en uno de imprenta, su tamaño real."""
+    if d.get("unit") == "mm":
+        return size_px / G.mm_to_px(1.0, d.get("dpi", G.PRINT_DPI)) * 96 / 25.4
+    return size_px * min(1.0, PHONE_PX / max(d["w"], 1.0))
+
+
+def _large(d: dict, el: dict) -> bool:
+    """WCAG: texto grande = 18 pt (24 px) o 14 pt (18,7 px) en negrita, como se verá."""
+    px = _seen_px(d, float(el.get("size", 0)))
+    return px >= 24 or (bool(el.get("bold")) and px >= 18.7)
+
+
+def _backdrop(view: dict, cache):
+    """La página pintada sin ningún texto, como array RGB, y la escala (px de la imagen por px del diseño)."""
+    from export_formats import qimage_to_array
+    bare = dict(view, elements=[e for e in view["elements"] if e.get("type") != "text"])
+    img = G.thumbnail(bare, cache, BACK_SIDE)
+    return qimage_to_array(img)[..., :3], img.width() / view["w"]
+
+
+def _profile(back, s, box):
+    """El fondo de la caja a «grano fino» para ver bordes: una fila cada ~2 px de la imagen (hasta 48) y columnas de
+    un alto de letra; un degradado cambia poco entre filas cercanas y un borde salta en pocas."""
+    import cv2
+    import numpy as np
+    x0, y0, x1, y1 = (int(round(v * s)) for v in box)
+    H, W = back.shape[:2]
+    x0, y0, x1, y1 = max(0, x0), max(0, y0), min(W, x1), min(H, y1)
+    if x1 - x0 < 2 or y1 - y0 < 2:
+        return None
+    rows = max(1, min(48, (y1 - y0) // 2))
+    cols = max(1, min(12, round((x1 - x0) / max(1, (y1 - y0)))))
+    return cv2.resize(np.ascontiguousarray(back[y0:y1, x0:x1]), (cols, rows),
+                      interpolation=cv2.INTER_AREA).astype(np.float64)
+
+
+def _cells(back, s, box):
+    """Medias del fondo por zonas (de un alto de texto de lado) dentro de la caja: array filas × columnas × 3."""
+    import numpy as np
+    x0, y0, x1, y1 = (int(round(v * s)) for v in box)
+    H, W = back.shape[:2]
+    x0, y0, x1, y1 = max(0, x0), max(0, y0), min(W, x1), min(H, y1)
+    if x1 - x0 < 2 or y1 - y0 < 2:
+        return None
+    part = back[y0:y1, x0:x1].astype(np.float64)
+    rows = max(1, min(4, (y1 - y0) // 3))
+    cols = max(1, min(12, round((x1 - x0) / max(1, (y1 - y0)))))
+    return np.array([[c.reshape(-1, 3).mean(axis=0) for c in np.array_split(r, cols, axis=1)]
+                     for r in np.array_split(part, rows, axis=0)])
+
+
+def _judge(cells, color: str):
+    """(peor contraste, mayor salto entre dos zonas vecinas en ΔE76)."""
+    import numpy as np
+    worst = float(_ratio(_lum(np.array([_hex_rgb(color)], np.float64))[0], _lum(cells)).min())
+    rows, cols = cells.shape[:2]
+    lab = _lab(np.clip(cells, 0, 255)).reshape(rows, cols, 3)
+    jumps = [0.0]
+    for k in (1, 2, 3):                 # vecinas y a dos y tres: un borde suavizado reparte su salto
+        if cols > k:
+            jumps.append(float(np.sqrt(((lab[:, k:] - lab[:, :-k]) ** 2).sum(-1)).max()))
+        if rows > k:
+            jumps.append(float(np.sqrt(((lab[k:] - lab[:-k]) ** 2).sum(-1)).max()))
+    return worst, max(jumps)
+
+
+def _text_box(el):
+    """La caja del texto (sin el giro; un texto girado no se mide)."""
+    return el["x"], el["y"], el["x"] + el["w"], el["y"] + el["h"]
+
+
+def _ink_box(view: dict, el: dict, cache):
+    """La caja de lo que pintan de verdad las letras (sin el aire del interlineado), en px del diseño: el texto solo,
+    en negro sobre blanco. Sin tinta, la caja del texto."""
+    import numpy as np
+    from export_formats import qimage_to_array
+    solo = dict(el, color="#000000", tfx=None, runs=None, opacity=1.0)
+    img = G.thumbnail(dict(view, bg="#FFFFFF", elements=[solo]), cache, BACK_SIDE)
+    a = qimage_to_array(img)[..., :3].min(axis=2) < 128
+    ys, xs = np.nonzero(a.any(axis=1))[0], np.nonzero(a.any(axis=0))[0]
+    if not len(ys):
+        return _text_box(el)
+    s = img.width() / view["w"]
+    return xs[0] / s, ys[0] / s, (xs[-1] + 1) / s, (ys[-1] + 1) / s
+
+
+def _aired(ink, h_extra=None):
+    pad = AIR * (ink[3] - ink[1]) if h_extra is None else h_extra
+    return ink[0], ink[1] - pad, ink[2], ink[3] + pad
+
+
+def _better_y(d, back, s, el, ink, others=()):
+    """El y más cercano (en px del diseño, el de la caja del texto) donde sus letras quedarían enteras sobre un solo
+    fondo, dentro de la página y sin montarse en otro texto (`others` = sus cajas)."""
+    h = el["h"]
+    pad = AIR * (ink[3] - ink[1])
+    top, bottom = ink[1] - el["y"] - pad, ink[3] - el["y"] + pad
+    step = max(1.0, h / 8)
+    best = None
+    for k in range(1, int(d["h"] / step) + 1):
+        for y in (el["y"] + k * step, el["y"] - k * step):
+            if y < 0 or y + h > d["h"]:
+                continue
+            if any(min(el["x"] + el["w"], o[2]) > max(el["x"], o[0]) and min(y + h, o[3]) > max(y, o[1])
+                   for o in others):
+                continue
+            c = _profile(back, s, (ink[0], y + top, ink[2], y + bottom))
+            if c is None:
+                continue
+            if _judge(c, el.get("color", "#000000"))[1] < SPLIT_DE:
+                best = y
+                break
+        if best is not None:
+            return best
+    return None
+
+
+def _better_color(cells, need, brand):
+    cand = list(LOOK_COLORS) + [c for c in (brand or {}).get("colors") or [] if _COLOR.match(str(c))]
+    scored = sorted(((_judge(cells, c)[0], c) for c in dict.fromkeys(cand)), reverse=True)
+    return scored[0] if scored and scored[0][0] >= need else None
+
+
+def backdrop_issues(d: dict, cache, brand: dict | None = None) -> tuple[list[dict], set]:
+    """Contraste y fondo partido medidos sobre lo que hay de verdad detrás de cada texto: la página pintada sin
+    textos, por zonas; manda la peor. Devuelve (avisos, ids medidos) — los medidos sustituyen al contraste por color de
+    `brand_core.check`, que no ve fotos ni degradados."""
+    out, seen = [], set()
+    unit = d.get("unit", "px")
+    for i, view in enumerate(G.page_views(d)):
+        texts = [e for e in view["elements"] if e.get("type") == "text" and not e.get("hidden")
+                 and not float(e.get("rot", 0)) % 360 and (e.get("tfx") or {}).get("type") not in _OWN_BACK
+                 and _COLOR.match(str(e.get("color", "")))]
+        if not texts:
+            continue
+        try:
+            back, s = _backdrop(view, cache)
+        except Exception:  # noqa: BLE001 — sin pintor no se mide: queda el de brand_core
+            continue
+        for el in texts:
+            ink = _ink_box(view, el, cache)
+            cells = _cells(back, s, ink)
+            if cells is None:
+                continue
+            around = _profile(back, s, _aired(ink))
+            seen.add(el["id"])
+            large = _large(d, el)
+            need = 3.0 if large else 4.5
+            worst = _judge(cells, el["color"])[0]
+            split = _judge(around if around is not None else cells, el["color"])[1]
+            nm = G.layer_name(el)[:40]
+            size_txt = (f"{_seen_px(d, el['size']):.0f} px en un móvil" if unit != "mm"
+                        else f"{out_len(d, el['size']):g} mm")
+            if split >= SPLIT_DE:
+                y = _better_y(d, back, s, el, ink, [_text_box(o) for o in texts if o is not el])
+                where = ""
+                if y is not None:
+                    where = (f" Muévelo a y = {out_len(d, y):g} {unit} (graphics.el.set_box) para que quede entero "
+                             "sobre un solo fondo.")
+                out.append(_issue("text_split", "warn", f"«{nm}» queda partido entre dos fondos distintos detrás de "
+                                  "las letras (un borde de la foto o de una forma lo cruza)." + (where or
+                                  " Ponle debajo una forma lisa (graphics.el.add_shape) que lo cubra entero."),
+                                  i, el["id"], {"tool": "graphics.el.set_box",
+                                                "params": {"id": el["id"], "y": out_len(d, y)}} if y is not None
+                                  else None))
+            if worst < need:
+                fix = _better_color(cells, need, brand)
+                tip = (f" Con {fix[1]} se leería ({fix[0]:.1f}:1): graphics.el.set_color." if fix else
+                       " Ningún color se lee en todo ese fondo: muévelo o ponle debajo una forma lisa.")
+                out.append(_issue("text_contrast", "warn", f"«{nm}» se lee mal: contraste {worst:.1f}:1 en la peor "
+                                  f"zona de lo que tiene detrás (pide {need:g}:1 con letra de {size_txt})." + tip,
+                                  i, el["id"], {"tool": "graphics.el.set_color",
+                                                "params": {"id": el["id"], "color": fix[1]}} if fix else None))
+    return out, seen
 
 
 def issues(d: dict, cache, brand: dict | None = None, fonts: set | None = None, page: int = -1) -> list[dict]:
@@ -375,10 +599,14 @@ def issues(d: dict, cache, brand: dict | None = None, fonts: set | None = None, 
     sev = {"error": "error", "warning": "warn", "info": "info"}
     out = []
     b = brand if brand and brand.get("id") else {"id": "", "name": "", "rules": []}
+    measured, seen = backdrop_issues(d, cache, brand)
+    out.extend(measured)
     try:
         for x in BC.check(d, b):
             if x.get("code") == "stale_brand" and not brand:
                 continue
+            if x.get("code") == "text_contrast" and x.get("element") in seen:
+                continue                                        # medido de verdad arriba
             out.append(_issue(x.get("code") or x.get("rule", ""), sev.get(x.get("level"), "info"), x["message"],
                               x.get("page"), x.get("element")))
     except Exception as ex:  # noqa: BLE001 — una marca rara no impide el resto

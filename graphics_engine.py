@@ -2619,7 +2619,7 @@ def thumbnail(d: dict, cache: ImageCache, side: int = 240):
     img.fill(Qt.white)
     p = QPainter(img)
     p.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform)
-    p.scale(s, s)
+    p.scale(img.width() / d["w"], img.height() / d["h"])    # cada eje a su tamaño redondeado: sin raya en blanco
     paint_design(p, d, cache, img_px=s, max_img=512)
     p.end()
     return img
