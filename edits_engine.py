@@ -1841,6 +1841,7 @@ def _layer_active(l: dict) -> bool:
     return {"liquify": bool(l.get("strokes")), "retouch": bool(l.get("ops")),
             "skin": l.get("amount", 0) > 0 and (l.get("auto", True) or bool(l.get("strokes"))),
             "light": bool(l.get("strokes")), "background": True,
+            "portrait": any(float(l.get(x) or 0) for x in PORTRAIT_LABELS),
             "text": bool(str(l.get("text", "")).strip()), "logo": bool(l.get("path")),
             "image": bool(l.get("path")), "adjust": True, "paint": bool(l.get("strokes")),
             "group": True, "rays": l.get("amount", 0) > 0,
