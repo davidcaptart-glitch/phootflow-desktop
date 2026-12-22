@@ -161,7 +161,7 @@ class Inbox:
             if v is not None:
                 sql += f" and {col} = ?"
                 args.append(v)
-        out = self.st.q(sql + " order by received, at", args)
+        out = self.st.q(sql + " order by received, rowid", args)
         if path is not None:
             out = [r for r in out if _norm(r["path"]) == _norm(path)]
         for r in out:

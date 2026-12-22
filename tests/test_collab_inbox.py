@@ -184,5 +184,105 @@ class DetailsTest(Base):
         box.close()
 
 
+class _Drive:
+    """El Drive simulado de Flow con lo que usa la bandeja: carpetas, comentarios con autor y respuestas."""
+
+    def __new__(cls):
+        from tests.test_flow_share import FakeDrive
+
+        class D(FakeDrive):
+            fail = set()
+
+            def children(self, parent, name=None):
+                return [{"id": k, "name": f["name"], "folder": f.get("folder", False)}
+                        for k, f in self.files.items() if f.get("parent") == parent and k not in self.trashed]
+
+            def comments(self, file_id):
+                if file_id in self.fail:
+                    raise OSError("Drive no responde")
+                return super().comments(file_id)
+
+            def said(self, file_id, cid, text, who="Ana", replies=()):
+                self.notes.setdefault(file_id, []).append(
+                    {"id": cid, "content": text, "createdTime": "2026-12-22T10:00:00Z",
+                     "author": {"displayName": who, "me": who == "yo"}, "replies": list(replies)})
+        return D()
+
+
+class CollectTest(Base):
+    def deliver(self, name="Boda Ana"):
+        from collab.transport import events as EV
+        self.drive = _Drive()
+        self.drive.cfg = self.cfg
+        out = os.path.dirname(self.photos[0])
+        tree = [(r, f) for r, _, fs in os.walk(out) for f in fs if not f.endswith(".json")]
+        EV.publish_session(self.drive, name, out, tree, folder_link="CarpetaRaiz01", cfg_dir=self.cfg)
+        return {f["name"]: k for k, f in self.drive.files.items() if not f.get("folder")}
+
+    def collect(self):
+        from collab.transport import drive_inbox as DI
+        self.box.close()
+        r = DI.collect(self.drive, self.cfg)
+        self.box = IB.Inbox.for_cfg(self.cfg)
+        return r
+
+    def test_comment_on_delivery_reaches_inbox_with_its_photo(self):
+        ids = self.deliver()
+        self.drive.said(ids["a.jpg"], "c1", "¡Me la quedo!", replies=[
+            {"id": "r1", "content": "Perfecto, anotado", "author": {"displayName": "yo", "me": True}},
+            {"id": "r2", "content": "Y en grande para el salón", "author": {"displayName": "Ana"}}])
+        self.drive.said(ids["b.jpg"], "c2", "Un comentario mío", who="yo")          # los tuyos no
+        r = self.collect()
+        self.assertEqual((r["new"], r["links"], r["errors"]), (2, 1, []))
+        its = self.box.items()
+        self.assertEqual([(i["path"], i["suggestion"]) for i in its],
+                         [(self.photos[0], IB.SELECT), (self.photos[0], IB.NOTE)])
+        self.assertEqual(its[0]["version"], IB.file_version(self.photos[0]))      # lo que se subió
+        self.assertFalse(RT.read(self.photos[0])["client"])                         # nada aplicado
+        self.assertEqual(self.collect()["new"], 0)                                  # sin duplicados
+        self.box.confirm(its[0]["id"])
+        self.assertTrue(RT.read(self.photos[0])["client"])
+        self.box.undo(its[0]["id"])
+        self.assertFalse(RT.read(self.photos[0])["client"])
+
+    def test_delivery_from_before_c3_is_matched_by_path(self):
+        from collab.transport import drive_inbox as DI
+        ids = self.deliver()
+        DI._ready(self.box.st)
+        with self.box.st.tx() as db:
+            db.execute("delete from drive_file")                       # como una entrega anterior a C3
+        self.drive.said(ids["b.jpg"], "c1", "quita la farola de detrás")
+        self.collect()
+        it = self.box.items()[0]
+        self.assertEqual((it["path"], it["suggestion"]), (self.photos[1], IB.RETOUCH))
+
+    def test_a_failing_file_does_not_stop_the_rest(self):
+        ids = self.deliver("Una")
+        self.drive.said(ids["a.jpg"], "c1", "Sí")
+        self.drive.fail.add(ids["a.jpg"])
+        r = self.collect()
+        self.assertEqual(len(r["errors"]), 1)
+        self.drive.fail.clear()
+        self.assertEqual(self.collect()["new"], 1)
+
+    def test_flow_gallery_and_review(self):
+        from collab.transport import drive_inbox as DI
+        doc = {"shares": [
+            {"id": "s1", "kind": "gallery", "items": [{"key": "k1", "name": "a.jpg", "src": self.photos[0],
+                                                       "file_id": "g1"}],
+             "comments": {"g1": [{"id": "c1", "author": "Luis", "text": "Me encanta", "time": "t", "replies": []}]}},
+            {"id": "s2", "kind": "review", "items": [{"key": "p1", "name": "001 Portada.jpg", "page": 1,
+                                                      "file_id": "v1"}],
+             "comments": {"v1": [{"id": "c9", "author": "Luis", "text": "Cambia el título", "time": "t",
+                                  "replies": [{"id": "r", "author": "yo", "me": True, "text": "Hecho"}]}]}}]}
+        self.assertEqual(DI.from_flow(self.box, doc), 2)
+        self.assertEqual(DI.from_flow(self.box, doc), 0)
+        gal, rev = self.box.items(origin="flow", link_id="s1")[0], self.box.items(origin="flow", link_id="s2")[0]
+        self.assertEqual((gal["path"], gal["suggestion"]), (self.photos[0], IB.SELECT))
+        self.assertEqual((rev["path"], rev["title"]), ("", "001 Portada.jpg"))   # página: se lee, no se aplica
+        with self.assertRaises(CollabError):
+            self.box.confirm(rev["id"])
+
+
 if __name__ == "__main__":
     unittest.main()

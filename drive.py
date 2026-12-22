@@ -265,7 +265,7 @@ class Drive:
     def comments(self, file_id: str) -> list[dict]:
         """Comentarios del archivo con sus respuestas (todas las páginas)."""
         out, token = [], ""
-        fields = ("nextPageToken,comments(id,content,createdTime,modifiedTime,resolved,deleted,author(displayName),"
+        fields = ("nextPageToken,comments(id,content,createdTime,modifiedTime,resolved,deleted,author(displayName,me),"
                   "replies(id,content,createdTime,action,deleted,author(displayName,me)))")
         while True:
             q = {"fields": fields, "pageSize": "100", "includeDeleted": "false"}
