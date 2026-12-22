@@ -227,6 +227,7 @@ QScrollBar::handle:vertical:hover {{ background: #4a4a4a; }}
 QScrollBar:horizontal {{ background: transparent; height: 8px; margin: 0; }}
 QScrollBar::handle:horizontal {{ background: #3a3a3a; border-radius: 3px; min-width: 30px; }}
 QScrollBar::add-line, QScrollBar::sub-line {{ height: 0; width: 0; }}
+QAbstractScrollArea::corner {{ background: transparent; border: none; }}   /* sin cuadro blanco entre las dos barras */
 QToolTip {{ background: {SURFACE_3}; color: {TEXT_STRONG}; border: 1px solid #2c3447; padding: 5px 8px;
              border-radius: 6px; }}
 QMenu {{ background: {SURFACE}; border: 1px solid #2c3447; padding: 5px; border-radius: 8px; }}
