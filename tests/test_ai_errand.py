@@ -235,6 +235,17 @@ class LoopTests(Base):
 
 
 class HostTests(Base):
+    def setUp(self):
+        super().setUp()
+        from actions import bind as AB
+        saved = {k: dict(v) for k, v in vars(AB).items() if k.isupper() and k.startswith("_") and isinstance(v, dict)}
+
+        def restore():                       # la ventana de Graphics de la prueba no se queda enlazada al registro
+            for k, v in saved.items():
+                getattr(AB, k).clear()
+                getattr(AB, k).update(v)
+        self.addCleanup(restore)
+
     def test_same_document_as_the_window(self):
         """Una sola implementación: la misma secuencia en la ventana y en el encargo da el mismo diseño (sin ids ni
         fechas)."""

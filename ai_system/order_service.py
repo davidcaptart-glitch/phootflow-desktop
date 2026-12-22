@@ -76,15 +76,16 @@ class EngineOrder(AO.BaseOrder):
         phase = PHASE.get(e.state, AO.STOPPED)
         if e.state == ER.STOPPED and e.problem:
             phase = AO.PROBLEM
-        log = [AO.Msg("me", e.text, tuple(f"{f.get('kind', 'archivo')} {f.get('n', '')}".strip() for f in e.files))]
+        first = tuple(self.r.atts) or tuple(f"{f.get('kind', 'archivo')} {f.get('n', '')}".strip() for f in e.files)
+        log = [AO.Msg("me", e.text, first)]
         for x in e.log:
             if x.get("kind") in ("say", "ask", "ideas", "done", "stopped"):
                 if x.get("text"):
                     log.append(AO.Msg("ai", x["text"]))
             elif x.get("kind") == "me":
-                log.append(AO.Msg("me", x["text"]))
+                log.append(AO.Msg("me", x["text"], tuple(x.get("files") or ())))
         facts = tuple(AO.Fact(f["key"], f.get("label") or f["key"],
-                              f.get("value", "") if f.get("source") != "missing" else "Falta",
+                              f.get("value", "") or ("Falta" if f.get("source") == "missing" else ""),
                               f.get("source") == "guess", **({"source": f.get("source", "")}
                                                              if "source" in AO.Fact.__dataclass_fields__ else {}))
                       for f in e.facts)
@@ -118,7 +119,14 @@ class EngineOrder(AO.BaseOrder):
         n = {AO.ASKING: 0, AO.CHOOSING: 1, AO.WORKING: 2, AO.STOPPED: 2, AO.PROBLEM: 2, AO.DONE: 3}.get(phase, 4)
         stages = tuple(AO.Step(t, "ok" if i < n else ("wait" if phase in AO.WAITING or phase == AO.DONE else "now")
                                if i == n else "no") for i, t in enumerate(STAGES))
-        return dict(title=(d or {}).get("name") or e.text[:60], phase=phase, log=tuple(log), stages=stages,
+        extra = {}
+        if "files" in AO.OrderState.__dataclass_fields__ and self.r.atts:
+            import ai_order_files as AF
+            extra["files"] = tuple(
+                AF.file_of(a, False if (a.kind == "image" and not e.photos) else None,
+                           AF.NO_PHOTOS if (a.kind == "image" and not e.photos and a.can_send) else "",
+                           a.id in e.gone) for a in self.r.atts.values())
+        return dict(extra, title=(d or {}).get("name") or e.text[:60], phase=phase, log=tuple(log), stages=stages,
                     facts=facts, questions=questions, ideas=ideas, steps=steps, pieces=pieces,
                     working_on="doc" if pieces else "", now=self.now if phase == AO.WORKING else "",
                     egress=self._egress(phase), photo=None, spend=self._spend(), problem=self._problem(phase),
@@ -127,9 +135,10 @@ class EngineOrder(AO.BaseOrder):
     def _egress(self, phase: str) -> AO.Egress:
         if not self.r.e.messages:
             return AO.Egress("none", "Aún no ha salido nada.", f"Al empezar irá a {self.dest}: {GOES}.")
+        extra = (". De tus adjuntos: " + "; ".join(self.r.sent_files)) if self.r.sent_files else ""
         if phase == AO.WORKING:
-            return AO.Egress("now", f"Saliendo ahora a {self.dest}:", GOES + ".")
-        return AO.Egress("sent", f"Ha salido a {self.dest}:", GOES + ". Tus fotos, no.")
+            return AO.Egress("now", f"Saliendo ahora a {self.dest}:", GOES + extra + ".")
+        return AO.Egress("sent", f"Ha salido a {self.dest}:", GOES + extra + ".")
 
     def _spend(self) -> AO.Spend:
         b = self.svc.budget()
@@ -182,8 +191,8 @@ class EngineOrder(AO.BaseOrder):
                 self._refresh()
         threading.Thread(target=run, name="ia-orden", daemon=True).start()
 
-    def _say(self, text: str) -> None:
-        self.r.e.log.append({"kind": "me", "text": text, "t": 0})
+    def _say(self, text: str, files=()) -> None:
+        self.r.e.log.append({"kind": "me", "text": text, "t": 0, "files": list(files)})
 
     def send(self, cmd: str, **d) -> None:
         r, e, ph = self.r, self.r.e, self._st.phase
@@ -206,9 +215,15 @@ class EngineOrder(AO.BaseOrder):
             self._refresh()
         elif cmd == "say":
             text = str(d.get("text", "")).strip()
-            if not text:
+            atts = [a for a in d.get("files") or () if hasattr(a, "payload")]
+            if not text and not atts:
                 return
-            self._say(text)
+            self._say(text, [a.id for a in atts])
+            if atts:
+                r.attach(atts)
+                if not text:
+                    self._refresh()
+                    return
             if ph == AO.WORKING:
                 r.inbox.append(text)
                 self._refresh()
@@ -227,8 +242,21 @@ class EngineOrder(AO.BaseOrder):
         elif cmd == "more_ideas" and ph == AO.CHOOSING:
             r.start("Ninguna me convence: dame otras ideas distintas.")
         elif cmd == "no_photos":
-            self.no_photos = True                                 # hoy ninguna foto sale; queda dicho por si cambia
+            e.photos = False                                      # desde ahora ninguna imagen sale
+            r.inbox.append("La persona ha pedido «Sin fotos»: desde ahora no recibes ninguna imagen suya.")
+            e.save(self.svc.cfg)
             self._refresh()
+        elif cmd == "file_use":
+            if r.set_use(str(d.get("id", "")), str(d.get("use", ""))):
+                self._refresh()
+        elif cmd == "detach":
+            aid = str(d.get("id", ""))
+            a = r.atts.get(aid)
+            if a is not None and r.detach(aid):
+                gone = any(x.startswith(a.payload.get("label", "\0")) for x in r.sent_files) if a.payload else False
+                e.log.append({"kind": "say", "t": 0, "text": f"Quitado «{a.title}». Ya no lo uso"
+                              + (", aunque lo que ya había salido no se puede recoger." if gone else ".")})
+                self._refresh()
         elif cmd == "stop" and ph == AO.WORKING:
             r.pause()
         elif cmd == "resume" and ph in (AO.STOPPED, AO.PROBLEM):
@@ -259,6 +287,8 @@ class EngineOrder(AO.BaseOrder):
 
 
 class Service:
+    attachments = True          # la ventana me pasa `ai_attachments.Attachment` ya leídos (D-254)
+
     """El servicio de encargos de PhootFlow. `settings`: QSettings (o un objeto con `value`); `mode()`: el modo de la
     IA (manual/hybrid/autonomous); `provider_fn(settings, cfg)`: para las pruebas (por defecto, el de Ajustes)."""
 
@@ -303,16 +333,27 @@ class Service:
             return AO.Draft(can=False, why=CANNOT, month=month, cap=cap)
         dest = getattr(self.provider_fn(self.settings, self.cfg), "destination", lambda: "el proveedor")()
         t = f"Al encargar irá a {dest} {GOES}."
-        if files:
+        atts = [f for f in files or () if hasattr(f, "payload")]
+        kw = {}
+        if atts:
+            import ai_order_files as AF
+            from ai_system import attach as AX
+            goes = [a for a in atts if AX.gate(a)]
+            if goes:
+                t += f" De tus adjuntos irá lo que dice cada ficha."
+            if "files" in AO.Draft.__dataclass_fields__:
+                kw["files"] = tuple(AF.file_of(a) for a in atts)
+        elif files:
             t += " Lo que sueltas no sale: solo «foto 1, horizontal»."
+        photos = any(a.kind == "image" and a.can_send for a in atts)
         what = f"Hago el diseño; {rest}, aún no." if rest else ""
-        return AO.Draft(can=True, what=what, egress=AO.Egress("none", "Aún no ha salido nada.", t), photos=False,
-                        month=month, cap=cap)
+        return AO.Draft(can=True, what=what, egress=AO.Egress("none", "Aún no ha salido nada.", t), photos=photos,
+                        month=month, cap=cap, **kw)
 
     def start(self, text: str, files=(), with_photos: bool = True) -> EngineOrder:
         prov = self.provider_fn(self.settings, self.cfg)
         s = EN.begin(self.cfg, text, files, self.settings, self.ent, self.mode(), prov,
-                     battery_ok=self._passed)
+                     battery_ok=self._passed, photos=with_photos)
         if not s.ok:
             e = ER.new_errand(text, EN.describe_files(files), s.module or "graphics")
             e.state, e.problem, e.reason = ER.STOPPED, "cannot", s.reason or CANNOT

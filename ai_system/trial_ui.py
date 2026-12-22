@@ -45,7 +45,8 @@ def build_group(page, settings, cfg_dir: str, aj) -> None:
         prov.addItem(name, pid)
     prov.setCurrentIndex(max(0, prov.findData(settings.value(EN.PROVIDER_KEY, "anthropic"))))
     model = QComboBox()
-    g.add("Proveedor y modelo", "Precios de su página oficial ($ por millón de tokens: entrada / salida).",
+    g.add("Proveedor y modelo", "Precios en US$ por millón de tokens (entrada / salida), mirados el 22/12/2026 en la página "
+          "oficial de precios de cada proveedor. Antes de cada paso se calcula lo que puede costar.",
           _pair(prov, model), key="ai_trial_model")
 
     def fill_models():
@@ -54,7 +55,7 @@ def build_group(page, settings, cfg_dir: str, aj) -> None:
         model.blockSignals(True)
         model.clear()
         for mid, price in _models(pid).items():
-            model.addItem(f"{mid} · {price.input:g} / {price.output:g} $", mid)
+            model.addItem(f"{mid} · {price.input:g} / {price.output:g} US$", mid)
         cur = settings.value(EN.MODEL_KEY, "")
         i = model.findData(cur)
         model.setCurrentIndex(i if i >= 0 else 0)
@@ -136,6 +137,6 @@ def _money(v: float) -> QDoubleSpinBox:
     s.setRange(0.0, 1000.0)
     s.setDecimals(2)
     s.setSingleStep(0.5)
-    s.setSuffix(" $")
+    s.setSuffix(" US$")
     s.setValue(v)
     return s

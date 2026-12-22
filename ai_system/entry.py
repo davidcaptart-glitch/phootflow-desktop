@@ -139,7 +139,7 @@ class Start:
 
 
 def begin(cfg_dir: str, text: str, files=(), settings=None, ent=None, mode: str = "hybrid",
-          provider=None, battery_ok=None, ctx: dict | None = None) -> Start:
+          provider=None, battery_ok=None, ctx: dict | None = None, photos: bool = True) -> Start:
     """Decide si este encargo lo puede hacer la IA y, si sí, lo deja preparado (sin enviar nada)."""
     import module_cards as MC
     r = MC.route(text or "", ctx or {}, ent)
@@ -163,7 +163,13 @@ def begin(cfg_dir: str, text: str, files=(), settings=None, ent=None, mode: str 
     if not b.configured():
         return Start(False, "Antes, pon los topes de gasto de la IA en Ajustes › IA y modelos.", module, r)
     model = str(settings.value(MODEL_KEY, "") or "") if settings is not None else ""
-    e = ER.new_errand(text, describe_files(files), module, prov.id, model or prov.default_model)
+    atts = [f for f in files or () if hasattr(f, "payload")]          # adjuntos ya leídos (D-254)
+    paths = [f for f in files or () if not hasattr(f, "payload")]
+    e = ER.new_errand(text, describe_files(paths), module, prov.id, model or prov.default_model)
+    if atts:
+        from ai_system import attach as AX
+        e.attachments = [AX.to_store(a) for a in atts]
+    e.photos = bool(photos)
     if rest:
         e.limits = f"De este encargo aún no sé {rest}: hago el diseño y te digo hasta dónde llego."
     e.save(cfg_dir)
