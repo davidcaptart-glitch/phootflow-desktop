@@ -7,6 +7,8 @@ paso), pero `RecipeHistory` deja que «Deshacer la receta» devuelva lo que marc
 """
 from __future__ import annotations
 
+import json
+
 from PySide6.QtCore import Qt, QUrl
 from PySide6.QtGui import QDesktopServices
 
@@ -101,6 +103,58 @@ class RecipeHistory:
         out = self._out()
         import os
         return f"la sesión «{os.path.basename(out.rstrip(os.sep)) or out}»" if out else "la sesión abierta"
+
+    # ---- historial por acciones (history.live, con los avisos de `engine.save_review`)
+    _before = None      # las marcas de antes del primer cambio visto (las de la revisión guardada)
+
+    def hist_before(self):
+        return self._before
+
+    def marks_on_disk(self, work_dir: str):
+        """Las marcas de la revisión que aún está en el disco (antes de guardar la nueva), con la forma del estado;
+        las fotos que no salen allí, como están ahora. None sin revisión guardada."""
+        import os
+        try:
+            with open(os.path.join(work_dir, "revision.json"), encoding="utf-8") as f:
+                rows = json.load(f)
+        except (OSError, ValueError):
+            return None
+        out = []
+        for p in self.main.photos:
+            r = rows.get(os.path.basename(p.path)) or {}
+            out.append([p.path, bool(r.get("keep", p.keep)), r.get("reason", p.reason) or "",
+                        bool(r.get("fav", p.fav))])
+        return out
+
+    def hist_restore(self, state) -> bool:
+        """Volver a `state` (Volver aquí, ramas, deshacer desde el historial): las marcas de cada foto."""
+        tok = self.token()
+        if not tok or not isinstance(state, list):
+            return False
+        return self.rollback((tok[0], tuple(tuple(x) for x in state)))
+
+    @staticmethod
+    def change_label(old, new) -> str:
+        """El nombre del cambio de marcas entre dos estados: «Descartar «a.jpg»», «Conservar 3 fotos»…"""
+        import os
+        if not old or not new:
+            return ""
+        before = {x[0]: x for x in old}
+        kinds: dict[str, list] = {}
+        for path, keep, reason, fav in new:
+            o = before.get(path)
+            if o is None:
+                continue
+            if bool(o[1]) != bool(keep):
+                kinds.setdefault("Conservar" if keep else "Descartar", []).append(path)
+            elif (o[2] or "") != (reason or ""):
+                kinds.setdefault("Cambiar el motivo de", []).append(path)
+            if bool(o[3]) != bool(fav):
+                kinds.setdefault("Marcar como favorita" if fav else "Quitar la favorita de", []).append(path)
+        if len(kinds) != 1:
+            return "Cambiar las marcas" if kinds else ""
+        verb, paths = next(iter(kinds.items()))
+        return f"{verb} «{os.path.basename(paths[0])}»" if len(paths) == 1 else f"{verb} {len(paths)} fotos"
 
 
 def attach(main) -> list:

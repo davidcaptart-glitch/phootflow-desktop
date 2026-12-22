@@ -2264,6 +2264,18 @@ def review_meta(work_dir: str) -> dict:
         return {}
 
 
+_REVIEW_LISTENERS: list = []
+
+
+def on_review_saved(fn, add: bool = True) -> None:
+    """`fn(photos, work_dir, fase)` en cada `save_review`: fase «before» (aún está en el disco la revisión anterior)
+    y «after». Lo usa el historial por acciones para las marcas de Events; `add=False` lo quita."""
+    if add and fn not in _REVIEW_LISTENERS:
+        _REVIEW_LISTENERS.append(fn)
+    elif not add and fn in _REVIEW_LISTENERS:
+        _REVIEW_LISTENERS.remove(fn)
+
+
 def save_review(photos: list[Photo], work_dir: str, meta: dict | None = None) -> None:
     """Guarda lo decidido en la revisión (aprobar/rechazar, recorte, look, B/N) para seguir otro día.
     `meta`: dónde se quedó (etapa y última foto vista), para volver ahí al abrir la carpeta."""
@@ -2276,11 +2288,21 @@ def save_review(photos: list[Photo], work_dir: str, meta: dict | None = None) ->
         if CUSTOM_CROP in ph.crops:
             r["crop"] = list(ph.crops[CUSTOM_CROP])
         rows[os.path.basename(ph.path)] = r
+    _tell_review(photos, work_dir, "before")
     os.makedirs(work_dir, exist_ok=True)
     tmp = os.path.join(work_dir, "revision.json.tmp")
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(rows, f, ensure_ascii=False)
     os.replace(tmp, os.path.join(work_dir, "revision.json"))
+    _tell_review(photos, work_dir, "after")
+
+
+def _tell_review(photos, work_dir: str, phase: str) -> None:
+    for fn in list(_REVIEW_LISTENERS):
+        try:
+            fn(photos, work_dir, phase)
+        except Exception:  # noqa: BLE001 — el historial nunca impide guardar la revisión
+            pass
 
 
 def load_review(photos: list[Photo], work_dir: str) -> int:

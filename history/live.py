@@ -92,7 +92,7 @@ class Tracker:
         self._recipe = ""
         self._opened: set = set()
         self._thumb_t = 0.0
-        self._docs: set = set()     # Vector: documentos ya vistos al empezar un paso (`_on_vector_history`)
+        self._docs: set = set()     # documentos ya vistos al empezar un paso (Vector) o al guardar (Events)
 
     @property
     def hist(self):
@@ -358,7 +358,40 @@ def _on_vector_history(vh, what: str, label: str, key: str, merged: bool) -> Non
         tr.redo()
 
 
-def install(store: HS.HistoryStore, envs=("graphics", "studio", "edits", "vector", "fashion", "flow"),
+def _on_review(photos, work_dir: str, phase: str) -> None:
+    """Events: cada vez que se guarda la revisión (`engine.save_review`), las marcas de las fotos. «before»: la
+    primera vez que se ve la sesión, se abre con las marcas que aún están en el disco."""
+    from actions import bind as AB
+    tr = _TRACKERS.get("events")
+    h = AB.history("events")
+    if tr is None or h is None or tr._applying or not callable(getattr(h, "marks_on_disk", None)):
+        return
+    tok = h.token()
+    if not tok:
+        return
+    if phase == "before":
+        if tok[0] not in tr._docs:
+            tr._docs.add(tok[0])
+            h._before = h.marks_on_disk(work_dir)
+            try:
+                tr.current(before=True)
+            finally:
+                h._before = None
+        return
+    new = [list(x) for x in tok[-1]]
+    old = None
+    if not AB.running("events"):            # una acción del registro se apunta con su nombre al terminar
+        tr.flush()
+        fid, _ = tr.current()
+        try:
+            cur = tr.store.active(fid)["cursor"]
+            old = tr.store.state(cur) if cur is not None else None
+        except Exception:  # noqa: BLE001
+            old = None
+    note("events", label=h.change_label(old, new))
+
+
+def install(store: HS.HistoryStore, envs=("graphics", "studio", "edits", "vector", "fashion", "flow", "events"),
             background: bool = True) -> dict:
     """Crea un Tracker por entorno y escucha las acciones del registro. Idempotente. Devuelve los trackers.
     `background`: apuntar en un hilo (la vista nunca espera; `Tracker.flush` antes de leer)."""
@@ -372,6 +405,8 @@ def install(store: HS.HistoryStore, envs=("graphics", "studio", "edits", "vector
     FH.add_listener(_on_flow_history)
     import vector_history as VH
     VH.add_listener(_on_vector_history)
+    import engine as E
+    E.on_review_saved(_on_review)
     return dict(_TRACKERS)
 
 
@@ -382,6 +417,8 @@ def uninstall() -> None:
     FH.remove_listener(_on_flow_history)
     import vector_history as VH
     VH.remove_listener(_on_vector_history)
+    import engine as E
+    E.on_review_saved(_on_review, add=False)
     _TRACKERS.clear()
     _STORE.clear()
 
