@@ -58,8 +58,15 @@ PENDING_MAX = 8
 
 OFF, SIGNED_OUT, SIGNED_IN, REVOKED = "off", "signed_out", "signed_in", "revoked"
 
-CALLBACK_PAGE = ("<!doctype html><meta charset=utf-8><title>PhootFlow</title>"
-                 "<h2>PhootFlow: ya puedes cerrar esta pestaña y volver al programa.</h2>").encode()
+# La página de vuelta (maqueta aprobada D-261): la sirve el propio programa; sin nada de la petición ni recursos de fuera.
+CALLBACK_PAGE = (
+    "<!doctype html><html lang=es><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>"
+    "<title>PhootFlow</title><style>body{margin:0;background:#050505;color:#f5f5f5;font:14px/1.5 Inter,'Segoe UI',"
+    "system-ui,sans-serif;display:flex;justify-content:center;padding:56px 16px}main{max-width:380px;width:100%;"
+    "background:#111;border:1px solid rgba(255,255,255,.07);border-radius:12px;padding:32px}.p{display:inline-block;"
+    "background:rgba(74,222,128,.13);color:#86efac;border-radius:11px;padding:2px 10px;font-size:12px}h1{font-weight:"
+    "400;font-size:22px;margin:12px 0 6px}p{color:#a3a3a3;margin:0}</style><main><span class=p>Hecho</span>"
+    "<h1>Ya puedes volver a PhootFlow</h1><p>Puedes cerrar esta pestaña.</p></main></html>").encode()
 BAD_PAGE = "<!doctype html><meta charset=utf-8><title>PhootFlow</title><h2>Enlace no válido.</h2>".encode()
 
 

@@ -1,0 +1,204 @@
+// Conductor del navegador para el recorrido de punta a punta de la cuenta (tests/test_cuenta_e2e.py).
+// Habla con un Edge sin ventana por el protocolo de depuración (CDP) con el WebSocket que ya trae Node: sin
+// dependencias. Cada llamada hace un paso y sale; Edge sigue abierto entre pasos (la sesión de la web se conserva).
+//   node tests/e2e_cuenta.mjs <puerto_cdp> <paso> '<json con argumentos>'
+// Escribe en la salida una línea JSON con el resultado. Capturas en args.capturas (si se da).
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+const [, , port, paso, raw] = process.argv;
+const args = JSON.parse(raw || "{}");
+
+async function page() {
+  const list = await (await fetch(`http://127.0.0.1:${port}/json`)).json();
+  const t = list.find((x) => x.type === "page");
+  const ws = new WebSocket(t.webSocketDebuggerUrl);
+  await new Promise((ok, ko) => { ws.onopen = ok; ws.onerror = ko; });
+  let id = 0;
+  const wait = new Map();
+  ws.onmessage = (m) => {
+    const d = JSON.parse(m.data);
+    if (d.id && wait.has(d.id)) { wait.get(d.id)(d); wait.delete(d.id); }
+  };
+  const send = (method, params = {}) => new Promise((ok, ko) => {
+    const n = ++id;
+    wait.set(n, (d) => (d.error ? ko(new Error(method + ": " + d.error.message)) : ok(d.result)));
+    ws.send(JSON.stringify({ id: n, method, params }));
+  });
+  const ev = async (expr) => {
+    const r = await send("Runtime.evaluate", { expression: expr, awaitPromise: true, returnByValue: true });
+    if (r.exceptionDetails) throw new Error("JS: " + (r.exceptionDetails.exception?.description || r.exceptionDetails.text));
+    return r.result.value;
+  };
+  return { ws, send, ev };
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function main() {
+  const p = await page();
+  await p.send("Page.enable");
+  await p.send("Emulation.setDeviceMetricsOverride", args.movil
+    ? { width: 390, height: 844, deviceScaleFactor: 1, mobile: true }
+    : { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+
+  const texto = () => p.ev("document.body.innerText");
+  const url = () => p.ev("location.href");
+  const hasta = async (fn, que, ms = 10000) => {
+    const fin = Date.now() + ms;
+    while (Date.now() < fin) {
+      try { if (await fn()) return; } catch { /* la página está cambiando */ }
+      await sleep(100);
+    }
+    throw new Error("No llegó: " + que + " · en " + (await url().catch(() => "?")) + " · " + (await texto().catch(() => "")).slice(0, 400));
+  };
+  const verTexto = (t, ms) => hasta(async () => (await texto()).includes(t), "«" + t + "»", ms);
+  const ir = async (u) => { await p.send("Page.navigate", { url: u }); await sleep(150); };
+  // escribe en el campo de la etiqueta (como una persona: el evento input de Preact)
+  const rellenar = (etiqueta, valor) => p.ev(`(() => {
+    const l = [...document.querySelectorAll("label")].find((x) => x.textContent.trim().startsWith(${JSON.stringify(etiqueta)}));
+    const el = l && (l.control || document.getElementById(l.htmlFor));
+    if (!el) throw new Error("no hay campo " + ${JSON.stringify(etiqueta)});
+    el.focus();
+    const set = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), "value").set;
+    set.call(el, ${JSON.stringify(valor)});
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    return true; })()`);
+  const marcar = (texto) => p.ev(`(() => {
+    const l = [...document.querySelectorAll("label")].find((x) => x.textContent.includes(${JSON.stringify(texto)}));
+    const i = l.querySelector("input"); if (!i.checked) i.click(); return true; })()`);
+  // pulsa un botón o enlace por su texto, si hace falta dentro de la fila que contiene `dentro`
+  const pulsar = (t, dentro) => p.ev(`(() => {
+    let raiz = document;
+    if (${JSON.stringify(dentro || "")}) raiz = [...document.querySelectorAll("li")].find((li) => li.innerText.includes(${JSON.stringify(dentro || "")}));
+    if (!raiz) throw new Error("no hay fila " + ${JSON.stringify(dentro || "")});
+    const b = [...raiz.querySelectorAll("button, a")].find((x) => x.textContent.trim() === ${JSON.stringify(t)});
+    if (!b) throw new Error("no hay botón " + ${JSON.stringify(t)});
+    if (b.disabled) throw new Error("botón desactivado " + ${JSON.stringify(t)});
+    window.confirm = () => true;                // los «¿seguro?» de la web dicen que sí
+    b.click(); return true; })()`);
+  const captura = async (nombre) => {
+    if (!args.capturas) return;
+    await sleep(250);
+    const r = await p.send("Page.captureScreenshot", { format: "png" });
+    writeFileSync(join(args.capturas, nombre + ".png"), Buffer.from(r.data, "base64"));
+  };
+  const correos = async () => (await (await fetch(args.servidor + "/__falso/correos")).json()).correos;
+
+  const out = {};
+  switch (paso) {
+    case "registro": {
+      await ir(args.web + "/registro");
+      await verTexto("Crea tu cuenta PhootFlow");
+      await rellenar("Correo", args.correo.replace("ejemplo.test", "gmial.com"));
+      await verTexto("¿Querías decir");                         // la pista de la errata, sin bloquear
+      await rellenar("Correo", args.correo);
+      await rellenar("Contraseña", args.clave);
+      await marcar("Acepto las");
+      await captura("w01_registro");
+      await pulsar("Crear cuenta");
+      await verTexto("Revisa tu correo");
+      await captura("w02_revisa_tu_correo");
+      const c = (await correos()).filter((x) => x.to === args.correo && x.type === "signup").pop();
+      if (!c) throw new Error("no llegó el correo de confirmación");
+      await ir(c.link);                                          // abrir el enlace del correo
+      await verTexto("Tu cuenta está activa");
+      await captura("w03_confirmado");
+      await pulsar("Ir a Mi cuenta");
+      await verTexto("Lo que pones aquí es privado");
+      await rellenar("Nombre profesional", args.nombre);
+      await pulsar("Guardar");
+      await verTexto("Guardado.");
+      await captura("w04_perfil");
+      out.ok = true;
+      break;
+    }
+    case "salir_y_entrar": {                                       // salir, contraseña mal, contraseña bien
+      await ir(args.web + "/perfil");
+      await verTexto("Perfil");
+      await pulsar("Cerrar sesión");
+      await verTexto("Entrar");
+      await rellenar("Correo", args.correo);
+      await rellenar("Contraseña", "otra cosa");
+      await pulsar("Entrar");
+      await verTexto("no son correctos");
+      await captura("w05_entrar_error");
+      await rellenar("Contraseña", args.clave);
+      await pulsar("Entrar");
+      await verTexto("Lo que pones aquí es privado");
+      out.ok = true;
+      break;
+    }
+    case "recuperar": {
+      await ir(args.web + "/recuperar");
+      await rellenar("Correo", args.correo);
+      await pulsar("Enviar enlace");
+      await verTexto("te llegará el enlace");
+      await captura("w06_recuperar");
+      const c = (await correos()).filter((x) => x.to === args.correo && x.type === "recovery").pop();
+      await ir(c.link);
+      await verTexto("Pon una contraseña nueva");
+      await rellenar("Nueva contraseña", args.clave);
+      await pulsar("Guardar");
+      await verTexto("Contraseña cambiada.");
+      out.ok = true;
+      break;
+    }
+    case "permitir": {                                             // el programa abrió el navegador en args.url
+      await ir(args.url);
+      await verTexto("quiere entrar en tu cuenta", 15000);
+      await captura("w07_permitir");
+      await pulsar("Permitir");
+      await hasta(async () => (await url()).startsWith("http://127.0.0.1:") && !(await url()).startsWith(args.web),
+        "la vuelta al programa", 15000);
+      await verTexto("Ya puedes volver a PhootFlow");                  // la página que sirve el propio programa
+      out.ok = true;
+      break;
+    }
+    case "dispositivos": {
+      await ir(args.web + "/dispositivos");
+      await verTexto(args.equipo);
+      await verTexto("Ocupa un equipo de tu licencia");
+      await captura("w08_dispositivos");
+      out.texto = await texto();
+      break;
+    }
+    case "cerrar_ahi": {
+      await ir(args.web + "/dispositivos");
+      await verTexto(args.equipo);
+      await pulsar("Cerrar sesión ahí", args.equipo);
+      await verTexto("Sesión cerrada en");
+      await captura("w09_sesion_cerrada");
+      out.texto = await texto();
+      break;
+    }
+    case "capturas": {                                             // el resto de pantallas, para enseñarlas
+      for (const [ruta, nombre, esperar] of args.rutas) {
+        await ir(args.web + ruta);
+        await verTexto(esperar);
+        await captura(nombre);
+      }
+      out.ok = true;
+      break;
+    }
+    case "teclado": {                                              // Tab recorre lo que se pulsa y el foco se ve
+      await ir(args.web + "/entrar");
+      await verTexto("Entrar");
+      const vistos = [];
+      for (let i = 0; i < 8; i++) {
+        await p.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
+        await p.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
+        vistos.push(await p.ev(`(() => { const a = document.activeElement; const s = getComputedStyle(a);
+          return [a.tagName, (a.textContent || a.id || "").trim().slice(0, 40), s.outlineStyle !== "none" || s.boxShadow !== "none"]; })()`));
+      }
+      out.vistos = vistos;
+      break;
+    }
+    default:
+      throw new Error("paso desconocido " + paso);
+  }
+  p.ws.close();
+  console.log(JSON.stringify(out));
+}
+
+main().catch((e) => { console.log(JSON.stringify({ error: String(e.message || e) })); process.exit(1); });

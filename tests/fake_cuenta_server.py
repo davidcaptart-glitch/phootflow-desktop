@@ -19,8 +19,12 @@ USER = {"id": "11111111-2222-3333-4444-555555555555", "email": "ana@ejemplo.test
         "email_confirmed_at": "2026-12-01T10:00:00Z", "user_metadata": {"nombre_publico": "Ana"}}
 
 
+# Los mismos que CLIENTES de servidor_licencias/functions/cuenta/logica.ts
+CLIENTES = ("phootflow-desktop", "capture-desktop", "cuenta-web", "creator", "phootflow-lite", "phootflow-pro")
+
+
 class FakeAuth:
-    def __init__(self, expires_in: int = 3600):
+    def __init__(self, expires_in: int = 3600, port: int = 0):
         self.expires_in = expires_in
         self.codes: dict = {}            # code -> {challenge, redirect, client}
         self.refresh: dict = {}          # refresh -> {family, used}
@@ -33,13 +37,23 @@ class FakeAuth:
         self.user = dict(USER)
         self.extra_token: dict = {}      # campos añadidos a la respuesta de token (ataques)
         self.force: dict = {}            # ruta -> (estado, cuerpo bytes) para forzar respuestas
+        self.cors: tuple = ()            # orígenes a los que se responde con CORS (la web de la cuenta)
         self.lock = threading.Lock()
         fake = self
 
         class H(http.server.BaseHTTPRequestHandler):
             def _send(self, status, body, ctype="application/json", headers=None):
+                if isinstance(body, dict) and "__location__" in body:      # redirección (handle la pide así)
+                    headers = {**(headers or {}), "Location": body["__location__"]}
+                    body = b""
                 data = body if isinstance(body, bytes) else json.dumps(body).encode()
                 self.send_response(status)
+                origin = self.headers.get("Origin") or ""
+                if origin and origin in fake.cors:
+                    self.send_header("Access-Control-Allow-Origin", origin)
+                    self.send_header("Vary", "Origin")
+                    self.send_header("Access-Control-Allow-Headers", "authorization, content-type, apikey")
+                    self.send_header("Access-Control-Allow-Methods", "GET, POST, PUT, OPTIONS")
                 self.send_header("Content-Type", ctype)
                 for k, v in (headers or {}).items():
                     self.send_header(k, v)
@@ -78,10 +92,16 @@ class FakeAuth:
             def do_POST(self):
                 self._route("POST")
 
+            def do_PUT(self):
+                self._route("PUT")
+
+            def do_OPTIONS(self):
+                self._send(204, b"")
+
             def log_message(self, *a):
                 pass
 
-        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", port), H)
         self.url = f"http://127.0.0.1:{self.server.server_port}"
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
@@ -139,7 +159,7 @@ class FakeAuth:
             if self.inactive:
                 return 403, {"error": "cuenta_inactiva", "estado": "SUSPENDED"}
             if form.get("accion") == "registrar_dispositivo":
-                if form.get("app") not in ("phootflow-desktop", "capture-desktop"):
+                if form.get("app") not in CLIENTES:
                     return 400, {"error": "app_desconocida"}
                 new = fam not in self.devices
                 if new:

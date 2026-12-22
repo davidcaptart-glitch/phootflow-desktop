@@ -1,0 +1,203 @@
+"""Recorrido de punta a punta de la cuenta PHOOTFLOW (D-261, punto 4), con el servidor falso:
+
+registro en la web → confirmar con el enlace del correo → Mi cuenta → salir y entrar → recuperar la contraseña →
+entrar desde el programa (Ajustes › Cuenta, `cuenta_ui`, el navegador pulsa «Permitir») → ver el PC en Dispositivos
+con su equipo de licencia → cerrar su sesión desde la web → el programa lo nota («Tu sesión ya no es válida»).
+
+Piezas de verdad: la web compilada (`PhootFlow-Mobile/apps/cuenta`, con Vite), Edge sin ventana conducido por CDP
+(`tests/e2e_cuenta.mjs`, sin dependencias), `cuenta_phootflow` y `cuenta_ui` (Qt offscreen). Simulado: el servidor
+(`tests/fake_cuenta_web.py`, con la forma de Supabase Auth y de las funciones `cuenta` y `tienda`).
+
+Se salta si falta Edge, Node o la otra carpeta. Con PF_E2E_CAPTURAS=<carpeta> guarda capturas de cada pantalla.
+"""
+from __future__ import annotations
+
+import functools
+import http.server
+import json
+import os
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+if os.name == "nt":
+    os.environ.setdefault("QT_QPA_FONTDIR", os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts"))
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+sys.path.insert(0, ROOT)
+sys.path.insert(0, HERE)
+
+MOBILE = os.path.join(os.path.dirname(ROOT), "PhootFlow-Mobile")
+WEBAPP = os.path.join(MOBILE, "apps", "cuenta")
+EDGE = next((p for p in (r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+                         r"C:\Program Files\Microsoft\Edge\Application\msedge.exe") if os.path.exists(p)), None)
+NODE = shutil.which("node")
+VITE = os.path.join(MOBILE, "node_modules", ".bin", "vite.cmd" if os.name == "nt" else "vite")
+SKIP = ("sin Edge" if not EDGE else "sin Node" if not NODE else
+        "sin PhootFlow-Mobile/apps/cuenta" if not os.path.isdir(WEBAPP) or not os.path.exists(VITE) else "")
+
+
+def _free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+class _Spa(http.server.SimpleHTTPRequestHandler):
+    """Estático con vuelta a index.html (lo que hace public/_redirects en Cloudflare Pages)."""
+
+    def send_head(self):
+        path = self.translate_path(self.path.split("?")[0].split("#")[0])
+        if not os.path.exists(path):
+            self.path = "/index.html"
+        return super().send_head()
+
+    def log_message(self, *a):
+        pass
+
+
+class _Quiet(http.server.ThreadingHTTPServer):
+    def handle_error(self, request, client_address):      # Edge corta conexiones al cerrar: no es un fallo
+        pass
+
+
+@unittest.skipIf(SKIP, SKIP)
+class Recorrido(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from fake_cuenta_web import FakeCuenta
+        cls.tmp = tempfile.mkdtemp(prefix="cuenta_e2e_")
+        cls.web_port = _free_port()
+        cls.web = f"http://127.0.0.1:{cls.web_port}"
+        cls.fake = FakeCuenta(cls.web)
+        dist = os.path.join(cls.tmp, "dist")
+        env = dict(os.environ, VITE_CUENTA_SERVER=cls.fake.url)
+        r = subprocess.run([VITE, "build", "--outDir", dist, "--emptyOutDir", "--logLevel", "error"], cwd=WEBAPP,
+                           env=env, capture_output=True, text=True, timeout=180, shell=os.name == "nt")
+        if r.returncode != 0:
+            raise RuntimeError("la web no compila: " + r.stderr[-2000:])
+        cls.httpd = _Quiet(("127.0.0.1", cls.web_port), functools.partial(_Spa, directory=dist))
+        threading.Thread(target=cls.httpd.serve_forever, daemon=True).start()
+        cls.cdp = _free_port()
+        cls.edge = subprocess.Popen([EDGE, "--headless=new", f"--remote-debugging-port={cls.cdp}",
+                                     f"--user-data-dir={os.path.join(cls.tmp, 'edge')}", "--no-first-run",
+                                     "--disable-extensions", "--disable-sync", "about:blank"],
+                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        import urllib.request
+        for _ in range(100):
+            try:
+                urllib.request.urlopen(f"http://127.0.0.1:{cls.cdp}/json/version", timeout=1).read()
+                break
+            except OSError:
+                time.sleep(0.2)
+        cls.capturas = os.environ.get("PF_E2E_CAPTURAS") or ""
+        if cls.capturas:
+            os.makedirs(cls.capturas, exist_ok=True)
+        cls.correo, cls.clave = "lucia@ejemplo.test", "una frase larga de prueba"
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.edge.terminate()
+        try:
+            cls.edge.wait(10)
+        except subprocess.TimeoutExpired:
+            cls.edge.kill()
+        cls.httpd.shutdown()
+        cls.httpd.server_close()
+        cls.fake.close()
+        shutil.rmtree(cls.tmp, True)
+
+    def paso(self, cual: str, **args) -> dict:
+        args = {"web": self.web, "servidor": self.fake.url, "capturas": self.capturas, **args}
+        r = subprocess.run([NODE, os.path.join(HERE, "e2e_cuenta.mjs"), str(self.cdp), cual, json.dumps(args)],
+                           capture_output=True, text=True, encoding="utf-8", timeout=120)
+        try:
+            out = json.loads(r.stdout.strip().splitlines()[-1])
+        except (ValueError, IndexError):
+            self.fail(f"{cual}: {r.stdout[-500:]} {r.stderr[-1500:]}")
+        self.assertNotIn("error", out, f"paso {cual}: {out.get('error')}")
+        return out
+
+    def test_recorrido_completo(self):
+        from PySide6.QtWidgets import QApplication
+        import cuenta_phootflow as CP
+        import cuenta_ui as CU
+        import license
+        app = QApplication.instance() or QApplication([])
+
+        # 1. Registro en la web, confirmar con el enlace del correo, Mi cuenta
+        self.paso("registro", correo=self.correo, clave=self.clave, nombre="Lucía Foto")
+        self.assertEqual(self.fake.users[self.fake.by_email[self.correo]]["perfil"]["nombre_publico"], "Lucía Foto")
+        self.paso("salir_y_entrar", correo=self.correo, clave=self.clave)
+        self.clave = "otra frase larga de prueba"
+        self.paso("recuperar", correo=self.correo, clave=self.clave)
+
+        # 2. Entrar desde el programa: Ajustes › Cuenta › «Iniciar sesión con PhootFlow»
+        cfg = os.path.join(self.tmp, "programa")
+        CP.write_config(cfg, self.fake.url)
+        abiertas: list = []
+
+        def navegador(url):                     # el «navegador del sistema» = este Edge; la persona pulsa Permitir
+            abiertas.append(url)
+            threading.Thread(target=lambda: abiertas.append(self.paso("permitir", url=url)), daemon=True).start()
+
+        acc = CP.Account(cfg, browser=navegador)
+        box = CU.AccountBox(cfg, acc, ask=lambda *a: True, open_url=lambda u: None)
+        box.sign_in()
+        fin = time.monotonic() + 60
+        while (box.busy or acc.status() != CP.SIGNED_IN) and time.monotonic() < fin:
+            app.processEvents()
+            time.sleep(0.05)
+        self.assertEqual(acc.status(), CP.SIGNED_IN, box.message)
+        self.assertEqual(acc.person().email, self.correo)
+        dev = acc.device()
+        self.assertTrue(dev and dev["id"])
+
+        # 3. El PC sale en Dispositivos de la web, con su equipo de la licencia (simulado, de licencias-web)
+        equipo = license.machine_name()
+        t = self.paso("dispositivos", equipo=equipo)["texto"]
+        self.assertIn("PhootFlow para Windows", t)
+        self.assertIn("Aquí", t)                                  # la propia web, marcada
+
+        # 4. Cerrar su sesión desde la web → el programa lo nota
+        t = self.paso("cerrar_ahi", equipo=equipo)["texto"]
+        self.assertIn("Equipo sin cuenta", t)                     # cerrar la sesión no libera el equipo
+        box.check()
+        fin = time.monotonic() + 20
+        while acc.status() != CP.REVOKED and time.monotonic() < fin:
+            app.processEvents()
+            time.sleep(0.05)
+        self.assertEqual(acc.status(), CP.REVOKED)
+        for _ in range(20):
+            app.processEvents()
+            time.sleep(0.02)
+        from PySide6.QtWidgets import QLabel
+        self.assertIn("Tu sesión ya no es válida", " ".join(lb.text() for lb in box.findChildren(QLabel)))
+        if self.capturas:
+            box.resize(700, 360)
+            box.grab().save(os.path.join(self.capturas, "p5_programa_lo_nota.png"))
+
+    def test_teclado_y_pantallas(self):
+        vistos = self.paso("teclado")["vistos"]
+        etiquetas = [v[1] for v in vistos]
+        for k in ("clave", "Olvidaste", "Entrar", "Enviarme un enlace"):   # el correo ya tiene el foco al abrir
+            self.assertTrue(any(k in e for e in etiquetas), etiquetas)
+        self.assertTrue(all(v[2] for v in vistos if v[0] in ("INPUT", "BUTTON")), vistos)    # el foco se ve
+        if self.capturas:
+            rutas = [["/entrar", "w10_entrar", "Entrar"], ["/confirmar?correo=ana%40ejemplo.test", "w11_confirmar", "Revisa"],
+                     ["/enlace-caducado", "w12_caducado", "ya no sirve"],
+                     ["/licencias", "w13_licencias", "Añadir una licencia"], ["/seguridad", "w14_seguridad", "Actividad reciente"],
+                     ["/privacidad", "w15_privacidad", "Dar de baja la cuenta"]]
+            self.paso("capturas", rutas=rutas)
+            self.paso("capturas", rutas=[["/dispositivos", "m02_dispositivos_movil", "Dónde has entrado"]], movil=True)
+            self.paso("capturas", rutas=[["/registro", "m01_registro_movil", "Crea tu cuenta"]], movil=True)
+
+
+if __name__ == "__main__":
+    unittest.main()
