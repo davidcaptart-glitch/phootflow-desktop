@@ -106,7 +106,7 @@ class ModuleScroll(QScrollArea):
         self.lay.insertWidget(self.lay.count() - 1, w, 0, Qt.AlignHCenter)
         w.installEventFilter(self)
         if hasattr(w, "toggled"):
-            w.toggled.connect(lambda on, w=w: on and QTimer.singleShot(0, lambda: self.show_widget(w)))
+            w.toggled.connect(lambda on, w=w: on and QTimer.singleShot(0, w, lambda: self.show_widget(w)))
 
     def step(self, d: int) -> None:
         sb = self.verticalScrollBar()
@@ -126,7 +126,7 @@ class ModuleScroll(QScrollArea):
         super().resizeEvent(e)
         for w in self.inner.findChildren(QToolButton):   # al encoger, el módulo marcado sigue a la vista
             if w.isCheckable() and w.isChecked():
-                QTimer.singleShot(0, lambda w=w: self.show_widget(w))
+                QTimer.singleShot(0, w, lambda w=w: self.show_widget(w))
         self._edges()
 
     def _edges(self) -> None:
