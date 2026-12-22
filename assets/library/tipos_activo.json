@@ -101,6 +101,11 @@
     {"id": "resource.preset", "parent": "resource", "label": "Preset", "ext": [".xmp", ".lrtemplate"]},
     {"id": "resource.brush", "parent": "resource", "label": "Pincel", "ext": [".pfbrush", ".pfbrushpack"]},
     {"id": "template", "label": "Plantilla", "icon": "template"},
+    {"id": "reference", "label": "Referencia", "icon": "image",
+     "meta": [{"key": "url", "label": "Origen", "type": "str"}, {"key": "author", "label": "Autor", "type": "str"},
+              {"key": "ref_only", "label": "Solo referencia", "type": "bool"},
+              {"key": "palette", "label": "Paleta", "type": "list"}, {"key": "label", "label": "Color de etiqueta", "type": "str"},
+              {"key": "notes", "label": "Notas", "type": "str"}]},
 
     {"id": "project_file", "label": "Proyecto de PhootFlow", "icon": "project",
      "ext": [".phootflow", ".pftattoo", ".pfsports", ".pfcelebration", ".pfportrait", ".pfnight", ".pfproperty", ".pfbrand"]},

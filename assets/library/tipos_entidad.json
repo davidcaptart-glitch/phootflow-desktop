@@ -91,6 +91,8 @@
      "sections": [{"id": "products", "label": "Productos", "entity_types": ["product"]}, {"id": "garments", "label": "Prendas", "asset_types": ["garment", "footwear", "accessory"]}, {"id": "materials", "label": "Materiales", "asset_types": ["material"]}, {"id": "photos", "label": "Fotografías", "asset_types": ["photo", "image"]}]},
     {"id": "campaign", "label": "Campaña", "icon": "campaign", "fields": [{"key": "start", "label": "Inicio", "type": "date"}, {"key": "end", "label": "Fin", "type": "date"}],
      "sections": [{"id": "assets", "label": "Piezas", "asset_types": ["*"]}]},
+    {"id": "references", "label": "Referencias", "icon": "image", "fields": [{"key": "project", "label": "Proyecto", "type": "str"}],
+     "sections": [{"id": "boards", "label": "Tableros", "entity_types": ["references"]}, {"id": "images", "label": "Referencias", "asset_types": ["reference"]}]},
     {"id": "supplier", "label": "Proveedor", "icon": "company", "fields": [{"key": "web", "label": "Web", "type": "str"}],
      "sections": [{"id": "products", "label": "Productos", "entity_types": ["product"]}, {"id": "documents", "label": "Documentos", "asset_types": ["document"]}]}
   ]

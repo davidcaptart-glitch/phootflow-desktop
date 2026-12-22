@@ -6,8 +6,8 @@
      "subject": ["client", "company", "organization", "person"],
      "object": ["company", "brand", "project", "event", "product", "collection", "campaign", "sports_club", "session"]},
     {"id": "has", "label": "tiene", "inverse": "es parte de", "contains": true,
-     "subject": ["sports_club", "team", "season", "competition", "brand", "collection", "project", "event", "campaign", "organization", "company"],
-     "object": ["team", "athlete", "coach", "season", "competition", "event", "collection", "product", "campaign", "session", "project", "brand", "company", "sports_club", "person"]},
+     "subject": ["sports_club", "team", "season", "competition", "brand", "collection", "project", "event", "campaign", "organization", "company", "references"],
+     "object": ["team", "athlete", "coach", "season", "competition", "event", "collection", "product", "campaign", "session", "project", "brand", "company", "sports_club", "person", "references"]},
     {"id": "contact", "label": "tiene de contacto a", "inverse": "es contacto de", "contains": false,
      "subject": ["client", "company", "organization", "sports_club", "supplier", "brand"], "object": ["person"]},
     {"id": "coaches", "label": "entrena a", "inverse": "lo entrena", "contains": false,
@@ -29,6 +29,8 @@
     {"id": "derived_from", "label": "sale de", "inverse": "derivados", "contains": false,
      "subject": ["asset"], "object": ["asset"]},
     {"id": "model_of", "label": "es el modelo 3D de", "inverse": "modelo 3D", "contains": false,
-     "subject": ["asset"], "object": ["product", "asset"]}
+     "subject": ["asset"], "object": ["product", "asset"]},
+    {"id": "reference_of", "label": "es referencia de", "inverse": "referencias", "contains": false,
+     "subject": ["asset"], "object": ["references", "*"]}
   ]
 }

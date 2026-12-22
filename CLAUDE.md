@@ -1742,6 +1742,22 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   privado solo lo ve quien gestiona o quien sale. Comentar y decidir con permiso (aprobar = «aprobado» en LIBRARY;
   vuelve a pendiente si el archivo cambia). `portal_plan` = Share de COLLABORATION (lista explícita + grants,
   apariencia de BRAND STUDIO); publicarlo es de COLLABORATION, aún sin hacer. Pruebas en `tests/test_entity_hub.py`.
+- `references/` — **REFERENCIAS DE APOYO** (sin Qt; decisiones R-1…R-6 de David, maquetas en la página «Referencias»
+  del lienzo). Pieza 1 hecha (motor): `model.Board` = tablero de un proyecto en `<proyecto>/.phootflow/referencias/
+  referencias.json` (sin carpeta propia, `%APPDATA%\PhootFlow\referencias\`, «Mis referencias»): fichas imagen/nota/
+  color; lo pegado (`add_bytes`) o descargado (`add_url`) se **copia** ahí con nombre = huella; lo que ya está en el
+  disco se **enlaza** (`add_file`, nunca se copia, mueve ni borra; `status` ok/missing/modified); mismo contenido =
+  misma ficha. Origen `source` {url, site, author}, marca `ref_only` «Solo referencia» (sí por defecto; solo
+  `mark_own` la quita, y queda en `log`), etiquetas, notas, color de etiqueta `LABELS`, paleta, `content` (CLIP de
+  `library.content`, `tag`), sitio en el Tablero `pos` y `view` list (por defecto)/board. `place(id, CALCO|OWN|NONE)` =
+  «Ponerla como calco» / «Es mía: usarla» / «No ponerla». `remove` aparta lo copiado a `.quitadas`. Índice de
+  tableros `referencias\tableros.json`: `search_all` («De otros proyectos…»: texto, etiqueta, color, proyecto),
+  `adopt` (enlazada), `split_shareable`/`is_ref_only`/`omitted_text` para exportar y compartir. `fetch.download`: solo
+  http(s) también al redirigir, `MAX_BYTES`, solo imágenes por la cabecera (`kind_of`), nada se ejecuta. `palette`
+  (k-medias en Lab, sin casi iguales) y `similar` («Parecidas»: paleta + etiquetas). LIBRARY: tipo de activo
+  «reference», entidad «references» y relación «reference_of» en `assets/library/`; `library_adapter.
+  ReferencesAdapter` (en `library.adapters.default_adapters`): `refs:mine` «Mis referencias» tiene cada tablero y
+  cada imagen es referencia de su tablero. Pruebas en `tests/test_references.py` (servidor local, sin red).
 - `.github/workflows/build.yml` — en etiquetas `v*`: pruebas, PyInstaller, selftest del .exe, zip de código,
   sumas y release.
 
