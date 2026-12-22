@@ -848,6 +848,15 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   (`vector_layout`) lo pinta. Lo activo en Vector es verde (`theme.OK`, `vector_canvas.ACTIVE`: asas, nodos, mesa
   elegida, capa activa, selección de listas, navegador); el magenta queda en lo común del Shell y en las guías y
   líneas discontinuas del lienzo. Pruebas en `tests/test_vector_dibujo.py`.
+  Capa técnica (D-216, `vector_technical.py`, sin Qt; pieza 1 de 6): una capa normal con `layer["technical"]` =
+  {v, units mm} y `sketch_meta` (origen = abajo a la izquierda de la primera mesa, y hacia arriba; restricciones,
+  cotas, puntos sueltos); cada nodo guarda su entidad exacta de `sketch2d` en `node["sketch"]` con la huella del
+  dibujo, así que copiar, deshacer y guardar no necesitan nada aparte. `new_layer`, `make_technical` («Hacer
+  técnica»: la geometría visible pasa a exacta; textos, imágenes, pinturas y lo oculto se quedan fuera del croquis;
+  informe con `describe_technical`), `make_normal` (el dibujo no cambia; dice lo que se pierde), `sketch_of` (lee el
+  croquis; si el dibujo cambió, manda lo que se ve y la entidad queda propuesta). Los nodos guardan trazo negro de
+  0,25 mm (`INK`): la tinta azul es solo de pantalla. No sube `VERSION`: una versión anterior la ve como capa normal
+  y guarda las claves tal cual. `VM.normalize` llama a `VT.normalize`. Pruebas en `tests/test_vector_technical.py`.
 - `ai_core/` — PHOOTFLOW AI CORE (sin Qt): `jobs.py` (cola de trabajos en hilos, `Job` con progreso, avisos y
   cancelación) y `vectorize/` (AI Vectorization Engine, diseño en `docs/vectorizar_ia_arquitectura.md`). Los
   entornos solo usan `get_engine()`: `submit(origen, perfil, módulo)`, `record`, `cancel`, `profiles()` e

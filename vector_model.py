@@ -311,6 +311,8 @@ def normalize(doc: dict) -> dict:
     for a in doc["artboards"]:
         a.setdefault("id", new_id("ab"))
         a.setdefault("bg", "#FFFFFF")
+    import vector_technical as VTE  # capas técnicas (sketch2d): completa lo que falte
+    VTE.normalize(doc)
     return doc
 
 
