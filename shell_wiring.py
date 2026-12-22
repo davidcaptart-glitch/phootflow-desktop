@@ -616,6 +616,12 @@ def place_header(shell, head, b_cmd, b_menu) -> None:
     """La cabecera antigua se retira, como en las maquetas: el selector de espacio va arriba a la derecha y lo que
     había en ⚙ pasa a los menús (licencia, actualizaciones y versión a Ayuda; el resto a Sesión). La lupa es
     Editar › Buscar una acción (Ctrl+K)."""
+    try:   # Manual · Híbrido · IA, a la izquierda de Espacio (aprobado por David: en la barra de menús)
+        import ai_mode_ui as AMU
+        AMU.install(shell)
+    except Exception:
+        import traceback
+        traceback.print_exc()
     lbl = QLabel("Espacio")
     lbl.setStyleSheet("color: #8A90A2; font-size: 11.5px;")
     shell.menus.add_right(lbl)

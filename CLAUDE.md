@@ -217,6 +217,14 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   (`notices`: historial por encima del 90 %, enlaces que caducan en ≤ 7 días, licencia) en `NoticeBar` encima de la
   zona de trabajo, con «Ir a Ajustes ›» y «No volver a mostrar» (`dismissed/<id>`). Textos nuevos por `SL.tr()`
   y colores de `theme.py`. Idioma (Español) y Apariencia (Oscuro) quedan como lectura hasta inglés y temas.
+- `ai_mode.py` (sin Qt) + `ai_mode_ui.py` — **modo de trabajo con la IA** (aprobado por David: selector en la barra de
+  menús; maquetas en la página «Asistente e IA» del lienzo). Manual · Híbrido · IA (`manual`/`hybrid`/`autonomous`,
+  QSettings `ai/mode`, por defecto Híbrido) a la izquierda de Espacio (`AMU.install` desde `shell_wiring.place_header`),
+  clic derecho = qué hace cada modo y «Cambiar en Ajustes ›»; Ctrl+Alt+H pasa al siguiente; Ctrl+K `shell.ai.mode.<modo>`
+  (`actions/ai.py`); fila «Modo de trabajo» en Ajustes › IA y modelos. `AMU.on_change(shell, fn)` / `set_mode`. Aún solo
+  cambia lo que se ve: la mascota existe solo en Híbrido (`AM.shows_assistant`), en IA un indicador pequeño
+  (`shows_indicator`). Iconos del asistente en `icons.py` (spark, waves, dots, bulb, paw, done, warn, send). Pruebas en
+  `tests/test_ai_mode.py`.
 - `share_core.py` (sin Qt) + `share_ui.py` — **Compartir** (aprobado: C para compartir + pantalla B para verlo).
   `ShareDialog` = ventana en dos pasos (qué y nombre; protección en tarjetas `SC.cards` y caducidad
   `expiry_choices`) con la vista del cliente a la derecha (`SC.preview`: reducida y con la marca quemada, sobre el

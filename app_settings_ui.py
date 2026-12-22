@@ -1160,6 +1160,13 @@ class SettingsScreen(QWidget):
 
     # ---------------------------------------------------------- IA y modelos
     def _build_ai(self, p: Page) -> None:
+        import ai_mode as AM
+        g = p.group("Modo de trabajo")
+        self.w_ai_mode = Seg([(k, n) for k, n, _d in AM.MODES], AM.get(self._s()))
+        self.w_ai_mode.changed.connect(self._set_ai_mode)
+        g.add("Modo de trabajo con la IA", "Manual: trabajas tú · Híbrido: con tu asistente a mano · IA: la IA lo "
+              "hace y tú apruebas. También arriba, junto a Espacio, y con Ctrl+Alt+H", self.w_ai_mode, "new",
+              key="ai_mode")
         g = p.group("Modelos en este equipo")
         self.table = QFrame()
         self.table.setObjectName("ajTable")
@@ -1205,7 +1212,18 @@ class SettingsScreen(QWidget):
         ev = self._events()
         return bool(ev is not None and hasattr(ev, "c_faces") and ev.c_faces.isChecked())
 
+    def _set_ai_mode(self, mode: str) -> None:
+        sh = self.shell
+        if sh is not None and hasattr(sh, "ai_mode_seg"):
+            import ai_mode_ui as AMU
+            AMU.set_mode(sh, mode)
+        else:
+            import ai_mode as AM
+            AM.put(self._s(), mode)
+
     def _refresh_ai(self) -> None:
+        import ai_mode as AM
+        self.w_ai_mode.set_current(AM.get(self._s()))
         rows = AS.model_rows(self.cfg, self._faces_on())
         total = 0
         for r in rows:
