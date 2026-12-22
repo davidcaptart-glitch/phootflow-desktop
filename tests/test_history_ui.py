@@ -162,7 +162,7 @@ class EnElShell(Base):
         col.addWidget(work, 1)
         shell.resize(900, 600)
         shell.show()
-        host.on_switch("events")
+        host.on_switch("library")
         self.assertFalse(host.bar.isVisible())
         self.assertFalse(host._poll.isActive())
         host.on_switch("graphics")
@@ -177,7 +177,7 @@ class EnElShell(Base):
         host.toggle()
         self.assertTrue(host.strip.isVisible())
         self.assertGreater(host.strip.width(), 300)
-        host.on_switch("events")
+        host.on_switch("library")
         self.assertFalse(host.strip.isVisible())
         shell.close()
 
