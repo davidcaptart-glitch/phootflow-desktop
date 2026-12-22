@@ -1,0 +1,492 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>PhootFlow · Cuenta · maquetas para aprobar</title>
+<!-- Maquetas de IDENTITY (D-257) para que David las apruebe. Web: colores y letra de phootflow.com (src/index.css,
+     tailwind.config.js). Programa: tokens de theme.py. Cada pantalla es un #id: index.html#registro, etc. -->
+<style>
+  :root {
+    --canvas:#050505; --base:#0A0A0A; --s1:#111111; --s2:#1A1A1A; --s3:#242424; --s4:#2E2E2E;
+    --t1:#F5F5F5; --t2:#8A8A8A; --t3:#545454; --brand:#FF0080; --brand-l:#FF66C2; --brand-d:#CC0066;
+    --ok:#22C55E; --warn:#F59E0B; --err:#EF4444; --line:rgba(255,255,255,.06); --line2:rgba(255,255,255,.10);
+    /* programa (theme.py) */
+    --p-chrome:#07090f; --p-surface:#0d1018; --p-line:#1f2534; --p-text:#d9dce6; --p-strong:#f5f6fa;
+    --p-muted:#8a90a2; --p-faint:#555b6e; --p-accent:#F50D8A; --p-violet:#7B2FF7; --p-edge:#2a3144; --p-ok:#4cc38a;
+    --p-warn:#e8b04a;
+  }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { background:#000; font-family:'Inter','Segoe UI',system-ui,sans-serif; font-size:14px; line-height:1.5;
+         color:var(--t1); -webkit-font-smoothing:antialiased; }
+  .board { width:1280px; height:800px; position:relative; overflow:hidden; display:none; background:var(--canvas); }
+  .board:target, body.all .board { display:block; margin-bottom:24px; }
+  .tag { position:absolute; bottom:8px; right:14px; font:500 11px 'JetBrains Mono',Consolas,monospace; color:var(--t3);
+         letter-spacing:.04em; }
+  /* ---------- web: piezas comunes */
+  .top { height:60px; display:flex; align-items:center; padding:0 32px; border-bottom:1px solid var(--line); gap:10px; }
+  .top img { width:26px; height:26px; }
+  .top .brand { font-weight:500; letter-spacing:.14em; font-size:12px; }
+  .top .right { margin-left:auto; display:flex; gap:20px; color:var(--t2); font-size:13px; align-items:center; }
+  .center { display:flex; justify-content:center; align-items:flex-start; padding-top:56px; height:740px; }
+  .card { width:420px; background:var(--s1); border:1px solid var(--line); border-radius:12px; padding:32px; }
+  h1 { font-weight:300; font-size:28px; letter-spacing:-.02em; line-height:1.15; }
+  h2 { font-weight:400; font-size:20px; letter-spacing:-.01em; }
+  h3 { font-weight:500; font-size:14px; }
+  .muted { color:var(--t2); } .faint { color:var(--t3); } .small { font-size:12px; }
+  .mt8{margin-top:8px}.mt12{margin-top:12px}.mt16{margin-top:16px}.mt20{margin-top:20px}.mt24{margin-top:24px}.mt32{margin-top:32px}
+  label { display:block; font-size:12px; color:var(--t2); margin:16px 0 6px; }
+  .input { height:40px; border-radius:6px; background:var(--s2); border:1px solid var(--line2); padding:0 12px;
+           display:flex; align-items:center; color:var(--t1); }
+  .input.ph { color:var(--t3); } .input.err { border-color:var(--err); }
+  .input.focus { border-color:var(--brand); box-shadow:0 0 0 3px rgba(255,0,128,.15); }
+  .btn { height:40px; border-radius:6px; display:inline-flex; align-items:center; justify-content:center; padding:0 18px;
+         font-weight:500; border:1px solid var(--line2); background:var(--s2); color:var(--t1); white-space:nowrap; }
+  .btn.primary { background:var(--brand); border-color:var(--brand); color:#fff; }
+  .btn.ghost { background:transparent; }
+  .btn.danger { background:transparent; border-color:rgba(239,68,68,.5); color:#ff8a8a; }
+  .btn.sm { height:32px; padding:0 12px; font-size:13px; }
+  .btn.block { display:flex; width:100%; }
+  .link { color:var(--brand-l); }
+  .row { display:flex; gap:12px; align-items:center; }
+  .sep { display:flex; align-items:center; gap:12px; color:var(--t3); font-size:12px; margin:18px 0; }
+  .sep:before,.sep:after { content:""; flex:1; height:1px; background:var(--line2); }
+  .check { display:flex; gap:10px; align-items:flex-start; font-size:13px; color:var(--t2); margin-top:16px; }
+  .box { width:16px; height:16px; border-radius:4px; border:1px solid var(--line2); background:var(--s2); flex:none; margin-top:2px; }
+  .box.on { background:var(--brand); border-color:var(--brand); }
+  .captcha { margin-top:16px; height:64px; border-radius:6px; border:1px dashed var(--line2); display:flex;
+             align-items:center; justify-content:center; color:var(--t3); font-size:12px; }
+  .note { border-radius:8px; padding:12px 14px; font-size:13px; background:var(--s2); border:1px solid var(--line2); }
+  .note.warn { background:rgba(245,158,11,.08); border-color:rgba(245,158,11,.3); color:#f8c56a; }
+  .note.err { background:rgba(239,68,68,.08); border-color:rgba(239,68,68,.3); color:#ff9a9a; }
+  .note.ok { background:rgba(34,197,94,.08); border-color:rgba(34,197,94,.3); color:#7ee2a4; }
+  .note.brand { background:rgba(255,0,128,.07); border-color:rgba(255,0,128,.3); color:var(--t1); }
+  .pill { display:inline-flex; align-items:center; gap:6px; height:22px; padding:0 8px; border-radius:11px; font-size:11px;
+          font-weight:500; background:var(--s3); color:var(--t2); }
+  .pill.ok { background:rgba(34,197,94,.12); color:#6fdc98; } .pill.warn { background:rgba(245,158,11,.12); color:#f6bd5a; }
+  .pill.brand { background:rgba(255,0,128,.14); color:var(--brand-l); }
+  .dot { width:6px; height:6px; border-radius:3px; background:currentColor; }
+  .annot { position:absolute; width:250px; font-size:12px; color:#c9b8ff; background:rgba(123,47,247,.10);
+           border:1px solid rgba(123,47,247,.35); border-radius:8px; padding:10px 12px; line-height:1.45; }
+  .annot b { color:#e2d8ff; font-weight:600; }
+  /* ---------- Mi cuenta */
+  .acc { display:flex; height:740px; }
+  .side { width:240px; border-right:1px solid var(--line); padding:24px 16px; }
+  .side .who { display:flex; gap:10px; align-items:center; padding:0 8px 20px; border-bottom:1px solid var(--line); }
+  .av { width:36px; height:36px; border-radius:18px; background:linear-gradient(135deg,#FF0080,#7B2FF7);
+        display:flex; align-items:center; justify-content:center; font-weight:600; flex:none; }
+  .nav { margin-top:16px; display:flex; flex-direction:column; gap:2px; }
+  .nav div { height:36px; display:flex; align-items:center; gap:10px; padding:0 10px; border-radius:6px; color:var(--t2); }
+  .nav div.on { background:var(--s2); color:var(--t1); }
+  .nav div.on:before { content:""; width:3px; height:16px; border-radius:2px; background:var(--brand); margin-left:-10px; margin-right:7px; }
+  .nav .lic { font-size:10px; color:var(--t3); margin-left:auto; letter-spacing:.06em; }
+  .main { flex:1; padding:32px 40px; overflow:hidden; }
+  .main .head { display:flex; align-items:flex-end; gap:16px; margin-bottom:24px; }
+  .panel { background:var(--s1); border:1px solid var(--line); border-radius:10px; }
+  .panel .ph { padding:16px 20px; border-bottom:1px solid var(--line); display:flex; align-items:center; gap:12px; }
+  .panel .pb { padding:20px; }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:0 20px; }
+  .item { display:flex; align-items:center; gap:16px; padding:14px 20px; border-top:1px solid var(--line); }
+  .item:first-child { border-top:none; }
+  .ico { width:36px; height:36px; border-radius:8px; background:var(--s2); display:flex; align-items:center;
+         justify-content:center; color:var(--t2); flex:none; }
+  .grow { flex:1; min-width:0; }
+  .switch { width:34px; height:20px; border-radius:10px; background:var(--s4); position:relative; flex:none; }
+  .switch:after { content:""; position:absolute; left:3px; top:3px; width:14px; height:14px; border-radius:7px; background:#bbb; }
+  .switch.on { background:var(--brand); } .switch.on:after { left:17px; background:#fff; }
+  /* ---------- programa */
+  .app { background:var(--p-chrome); color:var(--p-text); font-family:'Segoe UI',system-ui,sans-serif; font-size:13px; }
+  .app .menubar { height:34px; border-bottom:1px solid var(--p-line); display:flex; align-items:center; padding:0 12px;
+                  gap:18px; color:var(--p-muted); font-size:12px; }
+  .app .menubar .r { margin-left:auto; display:flex; gap:10px; align-items:center; }
+  .app .chip { height:24px; border-radius:12px; border:1px solid var(--p-edge); padding:0 10px; display:inline-flex;
+               align-items:center; gap:6px; color:#c3c7d3; font-size:12px; }
+  .app .rail { position:absolute; left:0; top:34px; bottom:0; width:56px; border-right:1px solid var(--p-line); }
+  .app .rail i { display:block; width:30px; height:30px; border-radius:8px; margin:12px auto; background:var(--p-surface);
+                 border:1px solid var(--p-line); }
+  .app .rail i.on { border-color:var(--p-accent); }
+  .app .sets { position:absolute; left:56px; top:34px; right:0; bottom:0; display:flex; }
+  .app .snav { width:230px; border-right:1px solid var(--p-line); padding:16px 10px; }
+  .app .snav .s { height:30px; border:1px solid var(--p-edge); border-radius:6px; margin-bottom:12px; color:var(--p-faint);
+                  display:flex; align-items:center; padding:0 10px; font-size:12px; }
+  .app .snav div.i { height:30px; display:flex; align-items:center; padding:0 10px; border-radius:6px; color:var(--p-muted); }
+  .app .snav div.i.on { background:var(--p-surface); color:var(--p-strong); border-left:2px solid var(--p-accent); }
+  .app .sbody { flex:1; padding:24px 32px; }
+  .app .sbody h1 { font-size:20px; font-weight:600; letter-spacing:0; color:var(--p-strong); }
+  .app .pcard { background:var(--p-surface); border:1px solid var(--p-line); border-radius:10px; padding:18px 20px; }
+  .app .pbtn { height:32px; border-radius:6px; border:1px solid var(--p-edge); padding:0 14px; display:inline-flex;
+               align-items:center; color:#c3c7d3; font-size:13px; }
+  .app .pbtn.main { border:none; color:#fff; background:linear-gradient(90deg,var(--p-accent),var(--p-violet)); }
+  .app .pmuted { color:var(--p-muted); } .app .pfaint { color:var(--p-faint); }
+  .app .helpcol { width:300px; border-left:1px solid var(--p-line); padding:24px 20px; color:var(--p-muted); font-size:12px; }
+  .app .glink { color:var(--p-muted); text-decoration:underline; text-underline-offset:3px; }
+  .modal { position:absolute; inset:0; background:rgba(0,0,0,.55); display:flex; align-items:center; justify-content:center; }
+  .dlg { width:460px; background:var(--p-surface); border:1px solid var(--p-line); border-radius:12px; padding:24px; }
+  .spin { width:28px; height:28px; border-radius:14px; border:3px solid var(--p-edge); border-top-color:var(--p-accent); }
+</style>
+</head>
+<body>
+
+<!-- ===================================================================== 1 · Registro -->
+<section class="board" id="registro">
+  <span class="tag">WEB · 1 REGISTRO · cuenta.phootflow.com/registro</span>
+  <div class="top"><img src="logo.png" alt=""><span class="brand">PHOOTFLOW</span>
+    <div class="right"><span>¿Ya tienes cuenta?</span><span class="btn sm ghost">Entrar</span></div></div>
+  <div class="center">
+    <div class="card">
+      <h1>Crea tu cuenta PhootFlow</h1>
+      <p class="muted mt8">Para compartir con tus clientes, trabajar en equipo y entrar en el programa sin clave.
+        Tu licencia sigue funcionando con o sin cuenta.</p>
+      <label>Correo</label><div class="input focus">ana@estudio.es</div>
+      <label>Contraseña</label><div class="input">••••••••••••</div>
+      <div class="small faint mt8">Mínimo 10 caracteres. Mejor una frase que recuerdes.</div>
+      <div class="captcha">CAPTCHA (Cloudflare Turnstile o hCaptcha, el que admita Supabase)</div>
+      <div class="check"><span class="box on"></span><span>Acepto las <span class="link">condiciones</span> y la
+        <span class="link">política de privacidad</span>.</span></div>
+      <div class="btn primary block mt20">Crear cuenta</div>
+      <div class="sep">o</div>
+      <div class="btn block">Enviarme un enlace para entrar sin contraseña</div>
+    </div>
+  </div>
+  <div class="annot" style="left:880px;top:140px"><b>Sin pistas para atacantes:</b> si el correo ya existe, se ve lo
+    mismo que si no (paso 2) y el correo que llega le dice «ya tienes cuenta: entra o recupera la contraseña».</div>
+  <div class="annot" style="left:880px;top:270px"><b>Errata en el dominio:</b> «¿Querías decir gmail.com?» bajo el
+    campo, sin bloquear.</div>
+  <div class="annot" style="left:880px;top:370px"><b>Google o Apple:</b> no en esta fase (ID-03). Se añaden aquí debajo
+    cuando David lo decida.</div>
+</section>
+
+<!-- ===================================================================== 2 · Revisa tu correo -->
+<section class="board" id="correo">
+  <span class="tag">WEB · 2 CONFIRMAR EL CORREO</span>
+  <div class="top"><img src="logo.png" alt=""><span class="brand">PHOOTFLOW</span></div>
+  <div class="center" style="gap:32px">
+    <div class="card">
+      <div class="ico" style="width:48px;height:48px;border-radius:12px;color:var(--brand-l);font-size:22px">✉</div>
+      <h1 class="mt16">Revisa tu correo</h1>
+      <p class="muted mt8">Te hemos enviado un enlace a <b style="color:var(--t1)">ana@estudio.es</b>. Ábrelo para
+        terminar. Puedes abrirlo en el móvil: no hace falta que sea este navegador.</p>
+      <div class="note mt20">¿No llega? Mira en spam o en «Promociones». Tarda menos de un minuto.</div>
+      <div class="row mt20"><span class="btn">Enviarme otro</span><span class="small faint">Podrás pedir otro en 52 s</span></div>
+      <p class="small muted mt20">¿Está mal el correo? <span class="link">Vuelve a empezar</span>. Si no se confirma en 7
+        días, el registro se borra solo.</p>
+    </div>
+    <div class="card" style="width:380px">
+      <span class="pill warn"><span class="dot"></span>Enlace caducado</span>
+      <h2 class="mt12">Este enlace ya no sirve</h2>
+      <p class="muted mt8">Caducó o ya se usó. Te enviamos uno nuevo y el anterior deja de valer.</p>
+      <div class="btn primary block mt20">Enviarme otro enlace</div>
+      <div class="sep">tras confirmar</div>
+      <span class="pill ok"><span class="dot"></span>Correo confirmado</span>
+      <h2 class="mt12">¡Listo! Tu cuenta está activa</h2>
+      <div class="btn block mt16">Ir a Mi cuenta</div>
+    </div>
+  </div>
+</section>
+
+<!-- ===================================================================== 3 · Entrar y recuperar -->
+<section class="board" id="entrar">
+  <span class="tag">WEB · 3 ENTRAR · 4 RECUPERAR</span>
+  <div class="top"><img src="logo.png" alt=""><span class="brand">PHOOTFLOW</span>
+    <div class="right"><span>¿No tienes cuenta?</span><span class="btn sm ghost">Crear cuenta</span></div></div>
+  <div class="center" style="gap:32px">
+    <div class="card">
+      <h1>Entrar</h1>
+      <label>Correo</label><div class="input">ana@estudio.es</div>
+      <label>Contraseña</label><div class="input err">••••••••</div>
+      <div class="small mt8" style="color:#ff9a9a">El correo o la contraseña no son correctos.</div>
+      <div class="row mt8"><span class="small link" style="margin-left:auto">¿Olvidaste la contraseña?</span></div>
+      <div class="btn primary block mt20">Entrar</div>
+      <div class="sep">o</div>
+      <div class="btn block">Enviarme un enlace para entrar</div>
+      <div class="note warn mt20 small">Demasiados intentos. Espera unos minutos o entra con un enlace.</div>
+    </div>
+    <div class="card" style="width:380px">
+      <h2>Recuperar la contraseña</h2>
+      <p class="muted mt8">Escribe tu correo y te mandamos un enlace para poner una nueva.</p>
+      <label>Correo</label><div class="input">ana@estudio.es</div>
+      <div class="btn primary block mt20">Enviar enlace</div>
+      <div class="note ok mt20 small">Si hay una cuenta con ese correo, te llegará el enlace.</div>
+      <div class="sep">al volver del enlace</div>
+      <label>Nueva contraseña</label><div class="input">••••••••••••</div>
+      <div class="check"><span class="box on"></span><span>Cerrar la sesión en todos mis dispositivos (recomendado)</span></div>
+      <div class="btn primary block mt16">Guardar</div>
+    </div>
+  </div>
+</section>
+
+<!-- ===================================================================== 4 · Permitir al programa -->
+<section class="board" id="permitir">
+  <span class="tag">WEB · 5 «INICIAR SESIÓN CON PHOOTFLOW» DESDE EL PROGRAMA</span>
+  <div class="top"><img src="logo.png" alt=""><span class="brand">PHOOTFLOW</span>
+    <div class="right"><span class="av" style="width:28px;height:28px;font-size:12px">A</span></div></div>
+  <div class="center" style="gap:32px">
+    <div class="card">
+      <div class="row"><img src="logo.png" style="width:40px;height:40px" alt=""><span class="faint">⟶</span>
+        <span class="av">A</span></div>
+      <h1 class="mt20" style="font-size:24px">PhootFlow para Windows quiere entrar en tu cuenta</h1>
+      <p class="muted mt12">Entrarás como <b style="color:var(--t1)">Ana García · ana@estudio.es</b>.</p>
+      <div class="note mt16 small">Podrá ver tu perfil y tus licencias, y aparecerá en «Mis dispositivos». Puedes
+        quitarle el acceso cuando quieras.</div>
+      <div class="row mt24"><span class="btn ghost" style="flex:1">No, gracias</span>
+        <span class="btn primary" style="flex:1">Permitir</span></div>
+      <p class="small faint mt16">¿No eres Ana? <span class="link">Entrar con otra cuenta</span></p>
+    </div>
+    <div class="card" style="width:380px">
+      <span class="pill ok"><span class="dot"></span>Hecho</span>
+      <h2 class="mt12">Ya puedes volver a PhootFlow</h2>
+      <p class="muted mt8">Puedes cerrar esta pestaña.</p>
+      <p class="small faint mt20">Esta página la sirve el propio programa en tu PC (127.0.0.1). No lleva nada de la
+        petición ni recursos de fuera.</p>
+    </div>
+  </div>
+  <div class="annot" style="left:40px;top:560px;width:420px"><b>Sin contraseña en el programa (ID-07).</b> Si en el
+    navegador no ha entrado todavía, primero ve «Entrar» (pantalla 3) y luego esta.</div>
+</section>
+
+<!-- ===================================================================== Mi cuenta · común -->
+<template id="lado">
+  <div class="side">
+    <div class="who"><span class="av">A</span><div><div style="font-weight:500">Ana García</div>
+      <div class="small muted">ana@estudio.es</div></div></div>
+    <div class="nav">
+      <div data-k="perfil">Perfil</div>
+      <div data-k="licencias">Licencias <span class="lic">LICENCIAS-WEB</span></div>
+      <div data-k="dispositivos">Dispositivos</div>
+      <div data-k="seguridad">Seguridad</div>
+      <div data-k="privacidad">Privacidad y datos</div>
+    </div>
+    <div style="position:absolute;bottom:24px;left:26px" class="small muted">Cerrar sesión</div>
+  </div>
+</template>
+
+<!-- ===================================================================== 5 · Perfil -->
+<section class="board" id="perfil">
+  <span class="tag">WEB · 6 MI CUENTA · PERFIL</span>
+  <div class="top"><img src="logo.png" alt=""><span class="brand">PHOOTFLOW</span>
+    <div class="right"><span>Descargar PhootFlow</span><span class="av" style="width:28px;height:28px;font-size:12px">A</span></div></div>
+  <div class="acc"><div class="slot" data-on="perfil"></div>
+    <div class="main">
+      <div class="head"><h1>Perfil</h1><span class="muted" style="margin-bottom:4px">Lo que pones aquí es privado
+        salvo lo que marques como público.</span></div>
+      <div class="panel"><div class="pb">
+        <div class="row" style="gap:20px"><span class="av" style="width:64px;height:64px;border-radius:32px;font-size:24px">A</span>
+          <div><div class="row"><span class="btn sm">Cambiar foto</span><span class="btn sm ghost">Quitar</span></div>
+          <div class="small faint mt8">JPG, PNG o WebP, hasta 1 MB. Le quitamos los datos de la cámara y la ubicación.</div></div></div>
+        <div class="grid2 mt8">
+          <div><label>Nombre</label><div class="input">Ana</div></div>
+          <div><label>Apellidos</label><div class="input">García López</div></div>
+          <div><label>Nombre profesional <span class="pill brand" style="height:18px;margin-left:6px">Público</span></label>
+            <div class="input">Ana García Fotografía</div></div>
+          <div><label>País</label><div class="input">España</div></div>
+          <div style="grid-column:1/3"><label>Sobre ti <span class="pill" style="height:18px;margin-left:6px">Privado</span></label>
+            <div class="input" style="height:64px;align-items:flex-start;padding-top:10px">Fotógrafa de bodas y eventos en Valencia.</div></div>
+          <div><label>Idioma</label><div class="input">Español</div></div>
+          <div><label>Zona horaria</label><div class="input">Europa/Madrid</div></div>
+        </div>
+        <div class="row mt24"><span class="btn primary">Guardar</span><span class="small muted">Correo y contraseña,
+          en <span class="link">Seguridad</span>.</span></div>
+      </div></div>
+    </div></div>
+</section>
+
+<!-- ===================================================================== 6 · Licencias (de licencias-web) -->
+<section class="board" id="licencias">
+  <span class="tag">WEB · 7 MI CUENTA · LICENCIAS (la sección la hace licencias-web)</span>
+  <div class="top"><img src="logo.png" alt=""><span class="brand">PHOOTFLOW</span>
+    <div class="right"><span>Descargar PhootFlow</span><span class="av" style="width:28px;height:28px;font-size:12px">A</span></div></div>
+  <div class="acc"><div class="slot" data-on="licencias"></div>
+    <div class="main">
+      <div class="head"><h1>Licencias</h1></div>
+      <div class="panel">
+        <div class="item"><div class="ico" style="color:var(--brand-l)">◆</div>
+          <div class="grow"><h3>PHOOTFLOW COMPLETE</h3><div class="small muted">Licencia PF-••••-7Q2K · de antes de las
+            cuentas · sin caducidad</div></div><span class="pill ok"><span class="dot"></span>Activa</span>
+          <span class="btn sm ghost">Ver la clave</span></div>
+        <div class="item"><div class="ico">⏱</div>
+          <div class="grow"><h3>Prueba de 14 días</h3><div class="small muted">Te quedan 9 días · hasta el 2 de enero</div></div>
+          <span class="pill warn"><span class="dot"></span>Prueba</span><span class="btn sm primary">Ver precios</span></div>
+      </div>
+      <div class="panel mt20"><div class="ph"><h3>Añadir una licencia que ya tengo</h3></div><div class="pb">
+        <p class="muted small">Pega la clave que recibiste por correo (empieza por PF-). Tu licencia sigue funcionando
+          igual en tus PCs; además la verás aquí.</p>
+        <div class="row mt12"><div class="input" style="flex:1;font-family:Consolas,monospace">PF-8H3K-2LQ9-XW7M-4TZP</div>
+          <span class="btn primary">Añadir</span></div>
+        <div class="note err mt12 small">Esta licencia ya pertenece a otra cuenta PhootFlow. Si es tuya, escríbenos a
+          <span class="link">soporte</span>.</div>
+      </div></div>
+      <p class="small faint mt16">Comprar, cambiar de plan, facturas y tarjeta: también aquí (sesión licencias-web,
+        <span style="font-family:Consolas">docs/licencias_web.md</span> §2.3).</p>
+    </div></div>
+</section>
+
+<!-- ===================================================================== 7 · Dispositivos -->
+<section class="board" id="dispositivos">
+  <span class="tag">WEB · 8 MI CUENTA · DISPOSITIVOS (= «Mis equipos» de la licencia)</span>
+  <div class="top"><img src="logo.png" alt=""><span class="brand">PHOOTFLOW</span>
+    <div class="right"><span>Descargar PhootFlow</span><span class="av" style="width:28px;height:28px;font-size:12px">A</span></div></div>
+  <div class="acc"><div class="slot" data-on="dispositivos"></div>
+    <div class="main">
+      <div class="head"><h1>Dispositivos</h1><span class="muted" style="margin-bottom:4px">Dónde has entrado con tu
+        cuenta. Si no reconoces uno, ciérralo.</span><span class="btn sm danger" style="margin-left:auto">Cerrar sesión en todos los demás</span></div>
+      <div class="panel">
+        <div class="item"><div class="ico">🖥</div><div class="grow"><div class="row"><h3>Estudio · sobremesa</h3>
+          <span class="pill brand">Este PC</span></div>
+          <div class="small muted">PhootFlow para Windows 0.4.0 · usado hace 3 min</div>
+          <div class="small" style="color:#7ee2a4">Ocupa 1 de 3 equipos de tu licencia COMPLETE</div></div>
+          <span class="btn sm ghost">Renombrar</span><span class="btn sm">Cerrar sesión ahí</span></div>
+        <div class="item"><div class="ico">💻</div><div class="grow"><h3>Portátil de bodas</h3>
+          <div class="small muted">PhootFlow para Windows 0.3.9 · usado hace 12 días</div>
+          <div class="small" style="color:#7ee2a4">Ocupa 1 de 3 equipos de tu licencia COMPLETE</div></div>
+          <span class="btn sm ghost">Renombrar</span><span class="btn sm">Cerrar sesión ahí</span>
+          <span class="btn sm danger">Liberar el equipo</span></div>
+        <div class="item"><div class="ico">🌐</div><div class="grow"><div class="row"><h3>Chrome en Windows</h3>
+          <span class="pill ok"><span class="dot"></span>Aquí</span></div>
+          <div class="small muted">Mi cuenta (web) · ahora</div></div><span class="btn sm">Cerrar sesión</span></div>
+        <div class="item"><div class="ico">📱</div><div class="grow"><h3>PhootFlow Pro · Android</h3>
+          <div class="small muted">usado hace 2 días · sin equipo de licencia</div></div>
+          <span class="btn sm ghost">Renombrar</span><span class="btn sm">Cerrar sesión ahí</span></div>
+      </div>
+      <div class="note mt16 small">«Liberar el equipo» deja ese hueco libre para otro PC (3 veces cada 30 días; más, por
+        soporte). Sirve aunque el PC ya no exista o lo hayas formateado.</div>
+    </div></div>
+  <div class="annot" style="left:280px;top:560px;width:560px"><b>Una sola lista (propuesta a licencias-web):</b> la
+    fila es el dispositivo de IDENTITY; la línea verde y «Liberar» vienen de LICENSING (`equipo_id`).</div>
+</section>
+
+<!-- ===================================================================== 8 · Seguridad -->
+<section class="board" id="seguridad">
+  <span class="tag">WEB · 9 MI CUENTA · SEGURIDAD</span>
+  <div class="top"><img src="logo.png" alt=""><span class="brand">PHOOTFLOW</span>
+    <div class="right"><span>Descargar PhootFlow</span><span class="av" style="width:28px;height:28px;font-size:12px">A</span></div></div>
+  <div class="acc"><div class="slot" data-on="seguridad"></div>
+    <div class="main">
+      <div class="head"><h1>Seguridad</h1></div>
+      <div class="panel">
+        <div class="item"><div class="ico">@</div><div class="grow"><h3>Correo</h3><div class="small muted">ana@estudio.es ·
+          <span style="color:#7ee2a4">confirmado</span></div></div><span class="btn sm">Cambiar</span></div>
+        <div class="item"><div class="ico">🔑</div><div class="grow"><h3>Contraseña</h3><div class="small muted">Cambiada hace 4 meses</div></div>
+          <span class="btn sm">Cambiar</span></div>
+        <div class="item"><div class="ico">②</div><div class="grow"><h3>Verificación en dos pasos</h3><div class="small muted">Con una app
+          de códigos (Google Authenticator, Authy, 1Password…)</div></div><span class="pill">Desactivada</span><span class="btn sm primary">Activar</span></div>
+      </div>
+      <div class="panel mt20"><div class="ph"><h3>Actividad reciente</h3><span class="small muted" style="margin-left:auto">Últimos 90 días</span></div>
+        <div class="item small"><span class="grow">Entraste en <b>PhootFlow para Windows</b> · Estudio · sobremesa</span><span class="muted">hoy 9:12</span></div>
+        <div class="item small"><span class="grow">Contraseña cambiada</span><span class="muted">12 ago</span></div>
+        <div class="item small"><span class="grow">Cerraste la sesión del <b>Portátil viejo</b></span><span class="muted">3 jul</span></div>
+        <div class="item small"><span class="grow">Cuenta creada · correo confirmado</span><span class="muted">2 jul</span></div>
+      </div>
+      <p class="small faint mt12">Nunca guardamos tu IP en claro ni te pedimos la contraseña por correo.</p>
+    </div></div>
+</section>
+
+<!-- ===================================================================== 9 · Privacidad y baja -->
+<section class="board" id="privacidad">
+  <span class="tag">WEB · 10 MI CUENTA · PRIVACIDAD Y DATOS</span>
+  <div class="top"><img src="logo.png" alt=""><span class="brand">PHOOTFLOW</span>
+    <div class="right"><span>Descargar PhootFlow</span><span class="av" style="width:28px;height:28px;font-size:12px">A</span></div></div>
+  <div class="acc"><div class="slot" data-on="privacidad"></div>
+    <div class="main">
+      <div class="head"><h1>Privacidad y datos</h1></div>
+      <div class="panel">
+        <div class="item"><div class="grow"><h3>Perfil público</h3><div class="small muted">Lo que ven las personas con
+          las que compartes: nombre profesional y foto</div></div><span class="btn sm ghost">Ver cómo te ven</span></div>
+        <div class="item"><div class="grow"><h3>Avisos de seguridad por correo</h3><div class="small muted">Nuevo
+          dispositivo, contraseña cambiada</div></div><span class="switch on"></span></div>
+        <div class="item"><div class="grow"><h3>Descargar mis datos</h3><div class="small muted">Perfil, dispositivos y
+          actividad en un archivo. Te pediremos la contraseña otra vez.</div></div><span class="btn sm">Descargar</span></div>
+      </div>
+      <div class="panel mt20" style="border-color:rgba(239,68,68,.25)"><div class="pb">
+        <h3 style="color:#ff9a9a">Dar de baja la cuenta</h3>
+        <p class="small muted mt8">Tu cuenta queda en pausa durante <b style="color:var(--t1)">[plazo que decida David]</b>
+          y luego se borra. En ese tiempo puedes volver atrás entrando. <b style="color:var(--t1)">Tus licencias siguen
+          funcionando con su clave</b>, y lo que compartiste con otros se queda con ellos sin tu nombre.</p>
+        <div class="note warn small mt12">Eres la única propietaria de «Estudio Ana García»: antes, pasa la propiedad a
+          otra persona o cierra la organización.</div>
+        <div class="row mt16"><span class="btn danger">Dar de baja…</span><span class="small faint">Te pediremos la contraseña y escribir tu correo.</span></div>
+      </div></div>
+    </div></div>
+</section>
+
+<!-- ===================================================================== 10 · Programa: Ajustes › Cuenta -->
+<section class="board app" id="ajustes">
+  <span class="tag">PROGRAMA · 11 AJUSTES › CUENTA (con sesión)</span>
+  <div class="menubar"><span>Archivo</span><span>Editar</span><span>Ver</span><span>Espacios</span><span>Ayuda</span>
+    <div class="r"><span class="chip">Híbrido</span><span class="chip">Espacio ▾</span>
+      <span class="av" style="width:24px;height:24px;font-size:11px" title="Ana García">A</span></div></div>
+  <div class="rail"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i class="on" style="margin-top:220px"></i></div>
+  <div class="sets">
+    <div class="snav"><div class="s">Buscar en Ajustes</div>
+      <div class="i">General</div><div class="i on">Cuenta</div><div class="i">Licencia</div><div class="i">IA y modelos</div>
+      <div class="i">Asistente</div><div class="i">Privacidad</div><div class="i">Almacenamiento y nube</div>
+      <div class="i">Color</div><div class="i">Pantallas</div><div class="i">Atajos</div></div>
+    <div class="sbody">
+      <h1>Cuenta PhootFlow</h1>
+      <div class="pcard mt20"><div class="row" style="gap:16px"><span class="av" style="width:48px;height:48px;font-size:18px">A</span>
+        <div class="grow"><div style="color:var(--p-strong);font-weight:600">Ana García</div>
+          <div class="pmuted">ana@estudio.es · <span style="color:var(--p-ok)">confirmado</span></div></div>
+        <span class="pbtn">Gestionar mi cuenta ↗</span></div></div>
+      <div class="pcard mt12"><div class="row"><div class="grow"><div style="color:var(--p-strong)">Este equipo</div>
+        <div class="pmuted">«Estudio · sobremesa» · dado de alta en tu cuenta</div></div>
+        <span class="glink">Dispositivos y sesiones ↗</span></div></div>
+      <div class="pcard mt12"><div class="row"><div class="grow"><div style="color:var(--p-strong)">Licencia</div>
+        <div class="pmuted">PHOOTFLOW COMPLETE, de tu cuenta · también puedes usar la clave</div></div>
+        <span class="glink">Ver en Ajustes › Licencia</span></div></div>
+      <div class="row mt20"><span class="pbtn">Cerrar sesión</span><span class="pbtn">Cerrar sesión en todos mis dispositivos…</span></div>
+      <div class="mt24 pfaint" style="font-size:12px">Servidor de cuentas: cuenta.phootflow.com ·
+        <span class="glink">Avanzado</span></div>
+    </div>
+    <div class="helpcol"><div style="color:var(--p-strong);font-weight:600">Para qué es la cuenta</div>
+      <p class="mt8">Compartir con tus clientes, trabajar en equipo y entrar en el programa sin clave. No hace falta para
+        editar: sin cuenta, PhootFlow funciona igual con tu licencia.</p>
+      <p class="mt12">La contraseña, el doble factor y la baja se gestionan en la web.</p></div>
+  </div>
+</section>
+
+<!-- ===================================================================== 11 · Programa: sin sesión y esperando -->
+<section class="board app" id="ajustes2">
+  <span class="tag">PROGRAMA · 12 AJUSTES › CUENTA (sin sesión) Y ESPERANDO AL NAVEGADOR</span>
+  <div class="menubar"><span>Archivo</span><span>Editar</span><span>Ver</span><span>Espacios</span><span>Ayuda</span>
+    <div class="r"><span class="chip">Híbrido</span><span class="chip">Espacio ▾</span></div></div>
+  <div class="rail"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i class="on" style="margin-top:220px"></i></div>
+  <div class="sets">
+    <div class="snav"><div class="s">Buscar en Ajustes</div>
+      <div class="i">General</div><div class="i on">Cuenta</div><div class="i">Licencia</div><div class="i">IA y modelos</div>
+      <div class="i">Asistente</div><div class="i">Privacidad</div></div>
+    <div class="sbody">
+      <h1>Cuenta PhootFlow</h1>
+      <div class="pcard mt20" style="width:560px">
+        <div style="color:var(--p-strong);font-weight:600">Entra con tu cuenta</div>
+        <p class="pmuted mt8">Para compartir con tus clientes, trabajar en equipo y no tener que escribir la clave. Tu
+          licencia sigue funcionando igual: la cuenta no es obligatoria.</p>
+        <div class="row mt16"><span class="pbtn main">Iniciar sesión con PhootFlow</span>
+          <span class="glink">Crear una cuenta ↗</span></div>
+        <p class="pfaint mt12" style="font-size:12px">Se abrirá tu navegador. La contraseña nunca se escribe en el programa.</p>
+      </div>
+      <div class="pcard mt12" style="width:560px;border-color:rgba(232,176,74,.35)">
+        <div style="color:var(--p-warn)">Tu sesión ya no es válida</div>
+        <p class="pmuted mt8">Se cerró en otro sitio o caducó. Tu licencia y tus archivos no cambian.</p>
+        <div class="row mt12"><span class="pbtn">Volver a iniciar sesión</span></div></div>
+    </div>
+    <div class="modal" style="left:0;background:rgba(0,0,0,.35);align-items:flex-end;justify-content:flex-end;padding:0 40px 60px 0"><div class="dlg">
+      <div class="row"><div class="spin"></div><div style="color:var(--p-strong);font-weight:600;font-size:15px">Sigue en tu navegador</div></div>
+      <p class="pmuted mt12">Hemos abierto <b style="color:var(--p-text)">cuenta.phootflow.com</b>. Entra y pulsa
+        «Permitir». Al terminar, PhootFlow sigue solo.</p>
+      <p class="pfaint mt12" style="font-size:12px">Esperando 3:42 más</p>
+      <div class="row mt20"><span class="pbtn">Volver a abrir el navegador</span><span class="glink">Copiar el enlace</span>
+        <span class="pbtn" style="margin-left:auto">Cancelar</span></div></div></div>
+  </div>
+</section>
+
+<script>
+  // rellena la barra lateral de Mi cuenta y marca la sección
+  const t = document.getElementById("lado");
+  for (const slot of document.querySelectorAll(".slot")) {
+    const n = t.content.firstElementChild.cloneNode(true);
+    n.style.position = "relative";
+    for (const d of n.querySelectorAll("[data-k]")) if (d.dataset.k === slot.dataset.on) d.classList.add("on");
+    slot.replaceWith(n);
+  }
+  if (!location.hash) document.body.classList.add("all");
+</script>
+</body>
+</html>
