@@ -87,12 +87,8 @@ class MeasureTest(Base):
 
     def test_skin_from_a_painted_patch(self):
         """Sin caras de nadie: un parche del color de la piel donde el detector (simulado) dice que hay una cara."""
-        lin = S.room()
-        lin[300:560, 560:760] = (0.42, 0.24, 0.16)
+        lin, row = S.painted_face()
         c = A.Ctx(S.save(self.photos, "piel.jpg", lin))
-        k = 1024 / 1500
-        row = np.array([[560, 300, 200, 260, 620, 400, 700, 400, 660, 440, 630, 490, 690, 490, 0.95]], np.float32) * k
-        row[0, 14] = 0.95
         with mock.patch.object(E, "faces_raw_shared", return_value=row):
             f = A.measure(SE.new_settings(), c)["faces"]
             green = A.measure(SE.new_settings(tint=-100), c)["faces"]
@@ -266,6 +262,143 @@ class ChangeTest(Base):
     def test_reset_keeps_the_rating(self):
         new = A.reset(self.s)
         self.assertEqual((new["rating"], new["exposure"]), (4, 0))
+
+
+class CompareTest(Base):
+    def rules(self, name, before=None, **after):
+        r = A.compare(SE.new_settings(**(before or {})), SE.new_settings(**after), self.ctx[name])
+        json.dumps(r)
+        return r, {i["rule"] for i in r["issues"]}
+
+    def test_nothing_worse(self):
+        r, rules = self.rules("bien", exposure=0.1, contrast=5)
+        self.assertEqual((r["worse"], rules), (False, set()))
+
+    def test_each_problem(self):
+        for name, before, after, want in (
+                ("bien", {}, {"exposure": 4}, {"highlights", "too_bright"}),
+                ("bien", {}, {"exposure": -3, "curve_pts": [[0, 0], [0.3, 0], [1, 1]]}, {"shadows", "too_dark"}),
+                ("bien", {}, {"temp": 60}, {"cast"}),
+                ("bien", {}, {"saturation": 100, "vibrance": 100}, {"oversaturated"}),
+                ("oscura", {}, {"exposure": 2.5, "clarity": 60}, {"noise"}),
+                ("bien", {}, {"angle": 3}, {"tilt"}),
+                ("bien", {}, {"persp_scale": 70}, {"white_edge"}),
+                ("bien", {}, {"crop": [0, 0, .5, .5], "crop_ratio": "Libre"}, {"crop"})):
+            r, rules = self.rules(name, before, **after)
+            self.assertLessEqual(want, rules, (after, r["issues"]))
+        r, _ = self.rules("bien", {}, exposure=4)
+        i = r["issues"][0]
+        self.assertGreater(i["after"], i["before"])
+
+    def test_bw_is_not_a_loss_of_colour(self):
+        _, rules = self.rules("bien", bw=True)
+        self.assertFalse(rules & {"cast", "oversaturated", "channel"})
+
+    def test_skin(self):
+        lin, row = S.painted_face()
+        c = A.Ctx(S.save(self.photos, "piel2.jpg", lin))
+        with mock.patch.object(E, "faces_raw_shared", return_value=row):
+            green = A.compare(SE.new_settings(), SE.new_settings(tint=-80), c)
+            burnt = A.compare(SE.new_settings(), SE.new_settings(exposure=4), c)
+            fine = A.compare(SE.new_settings(), SE.new_settings(exposure=0.2), c)
+        os.remove(c.path)
+        self.assertIn("verde", next(i["text"] for i in green["issues"] if i["rule"] == "skin"))
+        self.assertIn("face_light", {i["rule"] for i in burnt["issues"]})
+        self.assertFalse(fine["worse"], fine["issues"])
+
+
+class HostTest(Base):
+    """Varias fotos y pasos, sin ventana."""
+    def setUp(self):
+        self.h = A.Host(self.photos, self.cfg, "bien.jpg")
+        self.t = A.handlers(self.h)
+
+    def call(self, aid, **kw):
+        return self.t["studio." + aid](**kw)
+
+    def test_photos_and_ids(self):
+        r = self.call("photos.list")["photos"]
+        self.assertEqual({p["id"] for p in r}, {n + ".jpg" for n in self.ctx})
+        self.assertEqual([p["id"] for p in r if p["open"]], ["bien.jpg"])
+        with self.assertRaises(A.ToolError) as e:
+            self.call("light.set", photo="nada.jpg", exposure=1)
+        self.assertIn("oscura.jpg", str(e.exception))
+
+    def test_each_change_is_one_named_step(self):
+        self.call("light.set", exposure=1)
+        self.call("color.set", temp=10)
+        it = self.h.active()
+        self.assertEqual(it.labels, ["Luz: Exposición +1", "Color: Temperatura +10"])
+        self.assertFalse(self.call("color.set", temp=10)["changed"])          # igual que estaba: ningún paso
+        with self.assertRaises(A.ToolError):
+            self.call("light.set", exposure=50)
+        self.assertEqual(len(it.history), 2)
+        r = self.call("photo.check", steps=1)
+        self.assertEqual(r["against"], "hace 1 pasos")
+        with self.assertRaises(A.ToolError):
+            self.call("photo.check", steps=9)
+        self.assertTrue(self.h.undo())
+        self.assertEqual(it.settings["temp"], 0)
+
+    def bytes(self):
+        out = {}
+        for n, c in self.ctx.items():
+            with open(c.path, "rb") as f:
+                out[n] = f.read()
+        return out
+
+    def test_nothing_on_disk_until_save(self):
+        sums = self.bytes()
+        self.call("light.set", photo="oscura.jpg", contrast=10)
+        self.assertFalse(os.path.exists(SE.settings_file(self.photos, self.ctx["oscura"].path)))
+        self.assertEqual(self.h.save(), ["oscura.jpg"])
+        self.assertEqual(SE.load(self.photos, self.ctx["oscura"].path)["contrast"], 10)
+        self.assertEqual(sums, self.bytes())   # originales intactos
+        shutil.rmtree(SE.settings_dir(self.photos))
+
+    def test_apply_to_a_list(self):
+        self.call("light.set", contrast=20, exposure=1)
+        self.call("bw.set", style="Noir")
+        r = self.call("photos.apply", photos="oscura.jpg; torcida.jpg, dominante.jpg")
+        self.assertEqual((r["source"], r["changed"]), ("bien.jpg", 3))
+        for it in self.h.items():
+            if A.photo_id(it) in ("oscura.jpg", "torcida.jpg", "dominante.jpg"):
+                self.assertEqual((it.settings["contrast"], it.settings["bw_style"]), (20, "Noir"))
+                self.assertNotEqual(it.settings["exposure"], 1)               # la exposición, solo si se pide
+                self.assertEqual(it.labels, ["Ajustes de bien.jpg"])
+        with self.assertRaises(A.ToolError):
+            self.call("photos.apply", photos="oscura.jpg; no.jpg")
+        self.assertEqual(len(A.find_photo(self.h, "oscura.jpg").history), 1)   # ni la que sí estaba
+        for kw in (dict(photos="all", groups="luz"), dict(photos=""), dict(photos="bien.jpg")):
+            with self.assertRaises(A.ToolError):
+                self.call("photos.apply", **kw)
+
+    def test_match(self):
+        self.call("photo.read", photo="oscura.jpg")
+        dark, warm = A.find_photo(self.h, "oscura.jpg"), A.find_photo(self.h, "dominante.jpg")
+        dark.settings = SE.new_settings(exposure=0.8)
+        warm.settings = SE.new_settings(contrast=5)
+        r = {p["photo"]: p for p in self.call("photos.match", photos="oscura.jpg; dominante.jpg")["photos"]}
+        d, w = r["oscura.jpg"], r["dominante.jpg"]
+        self.assertGreater(abs(d["before"]["light"]), 15)
+        self.assertLess(abs(d["after"]["light"]), 2)
+        self.assertLess(abs(w["after"]["color"]), 0.35 * abs(w["before"]["color"]) + 1 if not w["limited"] else 100)
+        self.assertEqual(warm.settings["contrast"], 5)                        # solo exposición, temperatura y matiz
+        self.assertEqual(len(dark.history), 1)
+        far = A.find_photo(self.h, "torcida.jpg")
+        far.settings = SE.new_settings(exposure=-5)
+        lim = self.call("photos.match", photos="torcida.jpg", color=False)["photos"][0]
+        self.assertEqual((lim["limited"], far.settings["exposure"]), (["exposure"], -3.0))
+
+    def test_checkpoint_covers_every_photo(self):
+        self.call("light.set", contrast=20)
+        tok = self.h.token()
+        self.call("light.set", contrast=40)
+        self.call("photos.apply", photos="mar.jpg", groups="light")
+        self.assertTrue(self.h.rollback(tok))
+        self.assertEqual(self.h.active().settings["contrast"], 20)
+        self.assertEqual(A.find_photo(self.h, "mar.jpg").settings["contrast"], 0)
+        self.assertEqual(self.h.active().labels[-1], "Deshacer")
 
 
 if __name__ == "__main__":

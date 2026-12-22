@@ -76,6 +76,16 @@ def tinted(gains=(1.20, 1.0, 0.72)) -> np.ndarray:
     return np.clip(room() * np.array(gains, np.float32) * 0.9, 0, 1)
 
 
+def painted_face() -> tuple[np.ndarray, np.ndarray]:
+    """La sala con un parche del color de la piel y la fila que daría el detector en ese sitio (a 1024 px). No es la
+    cara de nadie: es un rectángulo."""
+    lin = room()
+    lin[300:560, 560:760] = (0.42, 0.24, 0.16)
+    row = np.array([[560, 300, 200, 260, 620, 400, 700, 400, 660, 440, 630, 490, 690, 490, 0]], np.float32) * 1024 / W
+    row[0, 14] = 0.95
+    return lin, row
+
+
 def sea(deg: float = 0.0, w: int = 1200, h: int = 800) -> np.ndarray:
     """Cielo liso y mar, sin ninguna vertical."""
     img = np.zeros((h, w, 3), np.float32)

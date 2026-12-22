@@ -119,6 +119,15 @@ class Ctx:
         self._seen.move_to_end(key)
         return self._seen[key][0]
 
+    def quick(self, s: dict) -> np.ndarray:
+        """Revelado rápido y pequeño, sin giro ni recorte: para igualar la luz entre fotos probando varias veces."""
+        lin = self.lin(s)
+        f = 640 / max(lin.shape[:2])
+        if f < 1:
+            lin = cv2.resize(lin, None, fx=f, fy=f, interpolation=cv2.INTER_AREA)
+        s = dict(s, angle=0, crop=list(FULL), nr_luma=0, grain=0, **{k: SE.DEFAULTS[k] for k in SE.GEO_KEYS})
+        return SE.render(lin, s, seed=0, key=self.path, native=self.native, display=SE.is_display(self.path))
+
     def noise(self, s: dict, flat: bool = False) -> float:
         """Ruido del revelado en niveles de 0 a 255, medido en el proxy (reducir la foto lo escondería)."""
         self.render(s, flat)
@@ -749,3 +758,455 @@ def remove_mask(s: dict, ctx: Ctx, index: int) -> Change:
 def reset(s: dict) -> dict:
     """Los ajustes neutros con la valoración de la foto (que no es un ajuste)."""
     return SE.new_settings(**{k: s.get(k) for k in MARKS})
+
+
+# ------------------------------------------------------------------ comprobar: qué ha empeorado
+def _white_edge(s: dict, ctx: Ctx) -> float:
+    """% de la foto entregada que queda fuera de la imagen (blanco) por la geometría."""
+    if not SE.geo_active(s):
+        return 0.0
+    w, h = ctx.size()
+    f = 512 / max(w, h)
+    y = SE.geometry_stage(np.zeros((max(2, int(h * f)), max(2, int(w * f)), 3), np.float32), s)
+    y = SE._cut(y, SE.fit_ratio(s.get("crop") or FULL, s.get("crop_ratio"), y.shape[1], y.shape[0]))
+    return float((y[..., 0] > 0.5).mean() * 100)
+
+
+def _facts(s: dict, ctx: Ctx, skin_at: list | None = None) -> tuple[dict, list]:
+    img = ctx.render(s, flat=True)
+    faces = E.faces_raw_shared(img) if skin_at is None else skin_at
+    skins = []
+    from portrait import skin_color as SK
+    for f in faces[:6]:
+        raw = _cheeks(img, np.asarray(f[4:14], np.float32).reshape(5, 2))
+        if raw is not None:
+            skins.append(SK.describe(raw, {}))
+    return {"tone": tone_stats(img), "color": {**cast(ctx, s), **color_stats(img)}, "noise": ctx.noise(s, flat=True),
+            "sharpness": E.sharpness(E._luma(img)) * 100, "skins": skins}, faces
+
+
+def compare(before: dict, after: dict, ctx: Ctx) -> dict:
+    """Qué ha empeorado de unos ajustes a otros: `issues` = [{rule, severity error|warn|info, text, before, after}],
+    lo más grave primero. Las dos versiones se miran sin giro ni recorte, punto por punto; el encuadre, aparte."""
+    b, faces = _facts(before, ctx)
+    a, _ = _facts(after, ctx, faces)
+    issues = []
+
+    def add(rule, sev, text, x, y):
+        issues.append({"rule": rule, "severity": sev, "text": text, "before": _r(x, 2), "after": _r(y, 2)})
+    tb, ta, bw = b["tone"], a["tone"], bool(after.get("bw"))
+    for key, rule, what, warn, err in (("clipped_highlights", "highlights", "luces quemadas, sin detalle", 0.5, 4),
+                                       ("clipped_shadows", "shadows", "sombras empastadas, sin detalle", 1, 8)):
+        d = ta[key] - tb[key]
+        if d > warn:
+            add(rule, "error" if d > err else "warn", f"Hay más {what}: del {tb[key]:g} % al {ta[key]:g} % de la "
+                "foto.", tb[key], ta[key])
+    ch = max(ta["clipped_channels"][c] - tb["clipped_channels"][c] for c in "rgb")
+    if ch > 3 and ch > 2 * (ta["clipped_highlights"] - tb["clipped_highlights"]) and not bw:
+        x, y = (max(t["clipped_channels"].values()) for t in (tb, ta))
+        add("channel", "warn", f"Un color se satura y pierde detalle en el {y:g} % de la foto (antes, {x:g} %).", x, y)
+    if ta["median"] > 80 and ta["median"] > tb["median"] + 5:
+        add("too_bright", "warn", f"La foto queda muy clara: tono medio {ta['median']:g} de 100.", tb["median"], ta["median"])
+    if ta["median"] < 18 and ta["median"] < tb["median"] - 5:
+        add("too_dark", "warn", f"La foto queda muy oscura: tono medio {ta['median']:g} de 100.", tb["median"], ta["median"])
+    rb, ra = tb["p95"] - tb["p5"], ta["p95"] - ta["p5"]
+    if ra < 0.7 * rb:
+        add("flat", "info", "La foto queda más plana: hay menos distancia entre las sombras y las luces.", rb, ra)
+    cb, ca = b["color"], a["color"]
+    if not bw:
+        if ca["strength"] > max(6.0, cb["strength"] + 3):
+            add("cast", "warn", f"Aparece una dominante {CAST_NAMES.get(ca['cast'], '')}.", cb["strength"], ca["strength"])
+        if ca["chroma_p95"] > max(45.0, cb["chroma_p95"] * 1.5):
+            add("oversaturated", "warn", "Los colores más vivos quedan demasiado saturados.", cb["chroma_p95"], ca["chroma_p95"])
+        for i, (x, y) in enumerate(zip(b["skins"], a["skins"])):
+            who = "de la cara" if len(b["skins"]) == 1 else f"de la cara {i + 1}"
+            if y["state"] != "ok" and x["state"] != y["state"]:
+                add("skin", "error", f"La piel {who} se va hacia el {'magenta' if y['state'] == 'magenta' else 'verde'}.",
+                    x["hue"], y["hue"])
+            elif x["chroma"] >= 6 and y["chroma"] < 0.5 * x["chroma"]:
+                add("skin", "warn", f"La piel {who} pierde el color.", x["chroma"], y["chroma"])
+    for i, (x, y) in enumerate(zip(b["skins"], a["skins"])):
+        lx, ly = x["lab"][0], y["lab"][0]
+        who = "La cara" if len(b["skins"]) == 1 else f"La cara {i + 1}"
+        if ly > 80 and ly > lx + 5:                             # la curva frena la piel sobre L 83
+            add("face_light", "error", f"{who} queda quemada.", lx, ly)
+        elif ly < 35 and ly < lx - 3:
+            add("face_light", "warn", f"{who} queda oscura.", lx, ly)
+    if a["noise"] > 1.5 and a["noise"] > 1.4 * b["noise"]:
+        add("noise", "warn" if a["noise"] > 3 else "info", "Se nota más el ruido.", b["noise"], a["noise"])
+    if a["sharpness"] < 0.75 * b["sharpness"]:
+        add("soft", "info", "La foto queda más blanda.", b["sharpness"], a["sharpness"])
+    frame_b, frame_a = out_size(ctx, before), out_size(ctx, after)
+    moved = any(before.get(k, SE.DEFAULTS.get(k)) != after.get(k, SE.DEFAULTS.get(k)) for k in GEOMETRY)
+    if moved:
+        x, y = tilt(ctx.render(before)), tilt(ctx.render(after))
+        if y["found"] != "none" and abs(y["degrees"]) > abs(x["degrees"]) + 0.3:
+            add("tilt", "warn", f"La foto queda más torcida ({abs(y['degrees']):g}°).", x["degrees"], y["degrees"])
+        import perspective as PSP
+        r = PSP.proportion_report(*ctx.size(), SE.geo_params(after))
+        if r.get("warning"):
+            add("stretch", "info", r["warning"], 1, r["stretch"])
+    edge = _white_edge(after, ctx)
+    if edge > 0.1:
+        add("white_edge", "error", f"Se ve un borde blanco en el {edge:.1f} % de la foto: la geometría la ha sacado del "
+            "marco.", _white_edge(before, ctx), edge)
+    mb, ma = (w * h / 1e6 for w, h in (frame_b, frame_a))
+    if ma < 0.5 * mb:
+        add("crop", "info", f"El recorte deja {ma:.1f} de {mb:.1f} megapíxeles.", mb, ma)
+    if max(frame_a) < 2000 <= max(frame_b):
+        add("small", "warn", f"Quedan {frame_a[0]} × {frame_a[1]} píxeles: poco para imprimir.", max(frame_b), max(frame_a))
+    order = {"error": 0, "warn": 1, "info": 2}
+    issues.sort(key=lambda i: order[i["severity"]])
+
+    def brief(x, size):
+        return {"median": x["tone"]["median"], "clipped_highlights": x["tone"]["clipped_highlights"],
+                "clipped_shadows": x["tone"]["clipped_shadows"], "cast": x["color"]["cast"],
+                "cast_strength": x["color"]["strength"], "chroma": x["color"]["chroma"], "noise": _r(x["noise"], 2),
+                "sharpness": _r(x["sharpness"], 2), "skin_hue": [k["hue"] for k in x["skins"]], "output_width": size[0],
+                "output_height": size[1]}
+    return {"worse": any(i["severity"] != "info" for i in issues), "issues": issues,
+            "before": brief(b, frame_b), "after": brief(a, frame_a)}
+
+
+# ------------------------------------------------------------------ varias fotos
+GROUPS = ("light", "exposure", "color", "detail", "effects", "profile", "splash", "masks", "lens", "geometry")
+GROUPS_DEFAULT = "light, color, detail, effects, profile"          # lo que «Propagar» marca de fábrica
+MATCH_EV, MATCH_WB = 2.0, 40.0                                       # lo más que se cambia para igualar una foto
+
+
+def copy_groups(s: dict, ctx: Ctx, source: dict, groups: str = GROUPS_DEFAULT) -> Change:
+    """Los grupos de ajustes de otra foto (los de «Propagar la edición»), sin tocar lo demás ni la valoración."""
+    import propagate as PG
+    got = [g.strip() for g in str(groups).replace(";", ",").split(",") if g.strip()]
+    if not got:
+        raise ToolError(f"Falta qué copiar: {_list(GROUPS)}.")
+    for g in got:
+        _one(g, GROUPS, "Grupo")
+    new = dict(copy.deepcopy(s), **PG.studio_patch(dict(SE.DEFAULTS, **source), got))
+    names = [n.split(":")[0] for g, n, _k, _d in PG.STUDIO_GROUPS if g in got]
+    return Change(settle(new, ctx), "Copiar de otra foto: " + ", ".join(names), {"groups": got})
+
+
+def look_of(s: dict, ctx: Ctx) -> dict:
+    """Lo que hay que igualar entre fotos: la luz (de las caras si las hay) y el color de los grises o de la piel."""
+    img = ctx.quick(s)
+    skins = [f for f in faces_of(img) if f.get("lightness") is not None]
+    lab = cv2.cvtColor(np.ascontiguousarray(img, np.float32), cv2.COLOR_RGB2Lab)
+    return {"median": float(np.median(lab[..., 0])), "face": float(np.median([f["lightness"] for f in skins])) if skins
+            else None, "neutral": neutral_of(balanced(ctx, s))[0]}
+
+
+def match(s: dict, ctx: Ctx, ref: dict, light: bool = True, color: bool = True) -> Change:
+    """Exposición, Temperatura y Matiz que dejan esta foto parecida a la de referencia (`ref` = su `look_of`).
+    Solo mueve esos tres deslizadores, y como mucho `MATCH_EV` pasos y `MATCH_WB` puntos."""
+    from portrait import skin_color as SK
+    if not light and not color:
+        raise ToolError("Di qué igualar: light (la luz), color o los dos.")
+    new, limited = copy.deepcopy(s), []
+    first = look_of(s, ctx)
+    if color:
+        dt, dg = SK.solve_wb(first["neutral"], ref["neutral"])
+        for k, d in (("temp", dt), ("tint", dg)):
+            lim = float(np.clip(d, -MATCH_WB, MATCH_WB))
+            limited += [k] if abs(d) > MATCH_WB else []
+            new[k] = float(round(np.clip(float(s.get(k, 0)) + lim, SLIDERS[k][1], SLIDERS[k][2])))
+    if light:
+        by = "face" if first["face"] is not None and ref["face"] is not None else "median"
+        e0 = float(s.get("exposure", 0))
+        lo, hi = max(SLIDERS["exposure"][1], e0 - MATCH_EV), min(SLIDERS["exposure"][2], e0 + MATCH_EV)
+        img = lambda e: ctx.quick(dict(new, exposure=e))  # noqa: E731
+        mask = None
+
+        def lum(e):
+            y = img(e)
+            if by == "median":
+                return float(np.median(cv2.cvtColor(np.ascontiguousarray(y, np.float32), cv2.COLOR_RGB2Lab)[..., 0]))
+            v = [SK.lab_of(c)[0] for c in (_cheeks(y, np.asarray(f[4:14], np.float32).reshape(5, 2)) for f in mask)
+                 if c is not None]
+            return float(np.median(v)) if v else 0.0
+        if by == "face":
+            mask = E.faces_raw_shared(img(e0))
+        goal, (a, b) = ref[by], (lo, hi)                       # más exposición = más luz: se busca por mitades
+        for _ in range(7):
+            mid = (a + b) / 2
+            a, b = (mid, b) if lum(mid) < goal else (a, mid)
+        new["exposure"] = round(round((a + b) / 2 * 20) / 20, 2)
+        if new["exposure"] in (round(lo, 2), round(hi, 2)) and abs(lum(new["exposure"]) - goal) > 2:
+            limited.append("exposure")
+    last = look_of(new, ctx)
+
+    def far(x):
+        n = np.abs(np.log2(x["neutral"] / ref["neutral"]))[[0, 2]].max()
+        k = "face" if x["face"] is not None and ref["face"] is not None else "median"
+        return {"light": _r(x[k] - ref[k]), "color": _r(n * 100, 0)}
+    got = {k: new[k] for k in ("exposure", "temp", "tint") if new.get(k) != s.get(k)}
+    return Change(new, "Igualar a otra foto", {"set": got, "before": far(first), "after": far(last), "limited": limited})
+
+
+# ------------------------------------------------------------------ las fotos abiertas
+class Host:
+    """Una carpeta de fotos sin ventana, con sus ajustes en memoria: para trabajar en segundo plano sobre una copia y
+    enseñarla antes de guardar nada (D-251). `save()` escribe los ajustes de las fotos cambiadas donde siempre los
+    guarda Studio. La ventana tiene el suyo (`studio_actions.ViewHost`), con lo mismo que usa `Tools`."""
+    MAX_STEPS = 100
+    KEEP_CTX = 4           # fotos reveladas que se guardan en memoria
+
+    def __init__(self, folder: str, cfg_dir: str, active: str = "", lookup=None):
+        self.folder, self.cfg_dir = folder, cfg_dir
+        self.lookup = lookup or (lambda path: None)             # el análisis de Events, si lo hay
+        self._ctx: OrderedDict = OrderedDict()
+        self._items = [_Photo(p.path, n, SE.load(folder, p.path, n)) for p in E.list_photos(folder)
+                       for n in (0, *SE.list_copies(folder, p.path))]
+        self._active = next((i for i in self._items if photo_id(i) == active), self._items[0] if self._items else None)
+        self._edited: set = set()
+
+    # lo que usa Tools (igual en ViewHost)
+    def items(self) -> list:
+        return self._items
+
+    def active(self):
+        return self._active
+
+    def ctx(self, it) -> Ctx:
+        c = self._ctx.pop(it.path, None) or Ctx(it.path)
+        self._ctx[it.path] = c
+        while len(self._ctx) > self.KEEP_CTX:
+            self._ctx.popitem(last=False)
+        return c
+
+    def settings(self, it) -> dict:
+        """Los ajustes de la foto; si no se había abierto nunca, los de partida (sin apuntar ningún paso)."""
+        if it.settings is None:
+            it.settings = initial(self.ctx(it), self.lookup(it.path))
+        return it.settings
+
+    def write(self, changes: list, label: str) -> None:
+        """Un paso con nombre: `changes` = [(foto, ajustes nuevos)]."""
+        for it, new in changes:
+            it.history = (it.history + [copy.deepcopy(self.settings(it))])[-self.MAX_STEPS:]
+            it.labels = (it.labels + [label])[-self.MAX_STEPS:]
+            it.settings = new
+            self._edited.add(photo_id(it))
+
+    # lo propio de trabajar sin ventana
+    def open(self, pid: str) -> None:
+        self._active = find_photo(self, pid)
+
+    def undo(self, pid: str = "") -> bool:
+        it = find_photo(self, pid) if pid else self._active
+        if it is None or not it.history:
+            return False
+        it.settings = it.history.pop()
+        it.labels.pop()
+        return True
+
+    def token(self) -> str:
+        """El estado de todas las fotos, para el punto de control de quien llama."""
+        return json.dumps({photo_id(i): i.settings for i in self._items if photo_id(i) in self._edited}, sort_keys=True,
+                          default=str)
+
+    def rollback(self, token: str) -> bool:
+        was = json.loads(token)
+        back = []
+        for it in self._items:
+            pid = photo_id(it)
+            if pid in self._edited:
+                old = was.get(pid) or (it.history[0] if it.history else it.settings)
+                if old != it.settings:
+                    back.append((it, copy.deepcopy(old)))
+        if back:
+            self.write(back, "Deshacer")
+        return True
+
+    def save(self) -> list[str]:
+        """Guarda los ajustes de las fotos cambiadas (nunca toca las fotos). Devuelve cuáles."""
+        done = [i for i in self._items if photo_id(i) in self._edited]
+        for it in done:
+            SE.save(self.folder, it.path, it.settings, it.copy)
+        return [photo_id(i) for i in done]
+
+
+class _Photo:
+    def __init__(self, path: str, n: int = 0, settings: dict | None = None):
+        self.path, self.copy, self.settings = path, n, settings
+        self.history: list = []
+        self.labels: list = []
+
+
+def photo_id(it) -> str:
+    """El id de una foto en las llamadas: el nombre de su archivo («DSC01.ARW»; una copia virtual, «DSC01.ARW#1»)."""
+    return os.path.basename(it.path) + (f"#{it.copy}" if getattr(it, "copy", 0) else "")
+
+
+def find_photo(host, pid: str):
+    """La foto de ese id; vacío = la que está abierta."""
+    if not str(pid or "").strip():
+        it = host.active()
+        if it is None:
+            raise ToolError("No hay ninguna foto abierta en Studio: abre una carpeta.")
+        return it
+    pid = str(pid).strip()
+    for it in host.items():
+        if photo_id(it) == pid:
+            return it
+    raise ToolError(f"No hay ninguna foto «{pid}». Hay: {_list(photo_id(i) for i in host.items()) or 'ninguna'}.")
+
+
+def find_photos(host, text: str) -> list:
+    """«a.ARW; b.ARW» → fotos, sin repetir. «all» = todas."""
+    if str(text or "").strip().casefold() == "all":
+        return list(host.items())
+    ids = {photo_id(i) for i in host.items()}
+    parts = []
+    for p in str(text or "").replace("\n", ";").split(";"):
+        p = p.strip()
+        parts += [p] if p in ids else [q.strip() for q in p.split(",")]    # un nombre puede llevar comas
+    out = [find_photo(host, p) for p in dict.fromkeys(parts) if p]
+    if not out:
+        raise ToolError("Faltan las fotos: sus nombres separados por «;», o «all» para todas.")
+    return out
+
+
+# ------------------------------------------------------------------ las llamadas
+MAX_PHOTOS = 40            # por llamada: abrir cada RAW tarda en torno a un segundo
+
+
+class Tools:
+    """Las llamadas, sobre la ventana (`studio_actions.ViewHost`) o sin ella (`Host`). Cada cambio es un paso de
+    deshacer con su nombre en cada foto que cambia; si algo no vale, no cambia ninguna."""
+
+    def __init__(self, host):
+        self.h = host
+
+    def _change(self, photo: str, fn, *a, **kw) -> dict:
+        it = find_photo(self.h, photo)
+        s = self.h.settings(it)
+        ch = fn(s, self.h.ctx(it), *a, **kw)
+        changed = ch.settings != s
+        if changed:
+            self.h.write([(it, ch.settings)], ch.label)
+        return {"photo": photo_id(it), "changed": changed, "step": ch.label if changed else "", **ch.info}
+
+    # ---- leer
+    def photos(self) -> dict:
+        now = self.h.active()
+        return {"photos": [{"id": photo_id(i), "open": i is now, "edited": bool(i.history) or
+                            os.path.exists(SE.settings_file(self.h.folder, i.path, i.copy)),
+                            "rating": int((i.settings or {}).get("rating", 0) or 0),
+                            "flag": int((i.settings or {}).get("flag", 0) or 0)} for i in self.h.items()]}
+
+    def read(self, photo: str = "") -> dict:
+        it = find_photo(self.h, photo)
+        return {"photo": photo_id(it), "settings": read(self.h.settings(it), self.h.ctx(it), luts(self.h.cfg_dir))}
+
+    def measure(self, photo: str = "") -> dict:
+        it = find_photo(self.h, photo)
+        return {"photo": photo_id(it), "measures": measure(self.h.settings(it), self.h.ctx(it))}
+
+    def check(self, photo: str = "", steps: int = 0) -> dict:
+        it = find_photo(self.h, photo)
+        s = self.h.settings(it)
+        if isinstance(steps, bool) or not isinstance(steps, int) or steps < 0:
+            raise ToolError("steps: un número entero, 0 o más.")
+        if steps > len(it.history):
+            raise ToolError(f"steps: esta foto solo tiene {len(it.history)} pasos hacia atrás (0 = la foto sin revelar).")
+        before = it.history[-steps] if steps else SE.new_settings(ws=s.get("ws", SE.DEFAULTS["ws"]))
+        return {"photo": photo_id(it), "against": f"hace {steps} pasos" if steps else "sin revelar",
+                **compare(dict(SE.DEFAULTS, **before), dict(SE.DEFAULTS, **s), self.h.ctx(it))}
+
+    def presets(self, search: str = "") -> dict:
+        return {"presets": _search(presets(self.h.cfg_dir), search)}
+
+    def luts(self, search: str = "") -> dict:
+        return {"luts": _search(luts(self.h.cfg_dir), search)}
+
+    # ---- cambiar una foto
+    def _sliders(self, title: str, keys: tuple):
+        def fn(photo: str = "", relative: bool = False, **params):
+            return self._change(photo, set_sliders, title, keys, relative, **params)
+        return fn
+
+    def hsl(self, band: str, photo: str = "", relative: bool = False, **kw) -> dict:
+        return self._change(photo, set_hsl, band, relative, **kw)
+
+    def curve(self, points: str = "", channel: str = "all", photo: str = "") -> dict:
+        return self._change(photo, set_curve, points, channel)
+
+    def crop(self, photo: str = "", **kw) -> dict:
+        return self._change(photo, set_crop, **kw)
+
+    def uncrop(self, photo: str = "") -> dict:
+        return self._change(photo, reset_crop)
+
+    def auto_geometry(self, mode: str, photo: str = "") -> dict:
+        return self._change(photo, auto_geometry, mode)
+
+    def bw(self, on: bool = True, style: str = "", photo: str = "") -> dict:
+        return self._change(photo, set_bw, on, style)
+
+    def preset(self, name: str, photo: str = "") -> dict:
+        return self._change(photo, apply_preset, name, self.h.cfg_dir)
+
+    def lut(self, name: str = "", strength: float | None = None, photo: str = "") -> dict:
+        return self._change(photo, set_lut, self.h.cfg_dir, name, strength)
+
+    def add_mask(self, target: str, photo: str = "", **kw) -> dict:
+        return self._change(photo, add_mask, target, **kw)
+
+    def set_mask(self, index: int, photo: str = "", **kw) -> dict:
+        return self._change(photo, set_mask, index, **kw)
+
+    def remove_mask(self, index: int, photo: str = "") -> dict:
+        return self._change(photo, remove_mask, index)
+
+    # ---- varias fotos
+    def _many(self, source: str, photos: str, label: str, fn) -> dict:
+        src = find_photo(self.h, source)
+        todo = [i for i in find_photos(self.h, photos) if i is not src]
+        if not todo:
+            raise ToolError("Hace falta al menos una foto distinta de la de partida.")
+        if len(todo) > MAX_PHOTOS:
+            raise ToolError(f"Son {len(todo)} fotos; como mucho {MAX_PHOTOS} por llamada.")
+        changes, rows = [], []
+        for it in todo:                                         # primero todo calculado; luego, todo de una vez
+            s = self.h.settings(it)
+            ch = fn(s, self.h.ctx(it))
+            if ch.settings != s:
+                changes.append((it, ch.settings))
+            rows.append({"photo": photo_id(it), "changed": ch.settings != s, **ch.info})
+        if changes:
+            self.h.write(changes, label.format(photo_id(src)))
+        return {"source": photo_id(src), "changed": len(changes), "photos": rows}
+
+    def apply_to(self, photos: str, source: str = "", groups: str = GROUPS_DEFAULT) -> dict:
+        src = self.h.settings(find_photo(self.h, source))
+        return self._many(source, photos, "Ajustes de {}", lambda s, c: copy_groups(s, c, src, groups))
+
+    def match(self, photos: str, source: str = "", light: bool = True, color: bool = True) -> dict:
+        it = find_photo(self.h, source)
+        ref = look_of(self.h.settings(it), self.h.ctx(it))
+        return self._many(source, photos, "Igualar a {}", lambda s, c: match(s, c, ref, light, color))
+
+
+def _search(names, text: str) -> list[str]:
+    low = str(text or "").strip().casefold()
+    return [n for n in names if low in n.casefold()]
+
+
+def handlers(host) -> dict:
+    """id de acción → función con los parámetros de su esquema (`actions/studio.py`, `DEVELOP`)."""
+    t = Tools(host)
+    return {
+        "studio.photos.list": t.photos, "studio.photo.read": t.read, "studio.photo.measure": t.measure,
+        "studio.photo.check": t.check, "studio.presets.list": t.presets, "studio.luts.list": t.luts,
+        "studio.light.set": t._sliders("Luz", LIGHT), "studio.color.set": t._sliders("Color", COLOR),
+        "studio.presence.set": t._sliders("Presencia", PRESENCE), "studio.curve.tone": t._sliders("Curva tonal", TONE_CURVE),
+        "studio.curve.set": t.curve, "studio.color.hsl": t.hsl, "studio.color.grade": t._sliders("Gradación", GRADE),
+        "studio.color.calibrate": t._sliders("Calibración", CALIBRATION),
+        "studio.detail.set": t._sliders("Detalle", DETAIL), "studio.effects.set": t._sliders("Efectos", EFFECTS),
+        "studio.crop.set": t.crop, "studio.crop.reset": t.uncrop,
+        "studio.geometry.set": t._sliders("Geometría", GEOMETRY), "studio.geometry.auto": t.auto_geometry,
+        "studio.bw.set": t.bw, "studio.preset.apply": t.preset, "studio.lut.set": t.lut,
+        "studio.mask.add": t.add_mask, "studio.mask.set": t.set_mask, "studio.mask.remove": t.remove_mask,
+        "studio.photos.apply": t.apply_to, "studio.photos.match": t.match,
+    }
