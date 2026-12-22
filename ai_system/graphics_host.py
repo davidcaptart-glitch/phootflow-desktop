@@ -31,6 +31,7 @@ import graphics_engine as G
 
 GRAY = "#9AA0A6"
 MAX_UNDO = 300
+NO_DOC = ("graphics.templates.list", "graphics.templates.slots")   # se pueden mirar antes de crear el diseño
 OWN = ("graphics.doc.new",)                     # las da el encargo, no `graphics_ai_core`
 
 
@@ -214,7 +215,7 @@ class Host:
         if action_id == "graphics.doc.new":
             self.load_design(C.new_design(self.ctx, **args), name)
             return AB.Result(True, "done", C.read(self.d, self.ctx))
-        if self.d is None:
+        if self.d is None and action_id not in NO_DOC:
             raise C.ToolError("Aún no hay diseño: créalo con graphics.doc.new.")
         if action_id == "graphics.page.thumbnail":
             ctx = copy.copy(self.ctx)

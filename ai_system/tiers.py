@@ -18,6 +18,7 @@ TIER_KEY = "ai/tier"
 MODELS = {
     "anthropic": {CHEAP: "claude-haiku-5-5", BALANCED: "claude-sonnet-5-6", BEST: "claude-opus-5-6"},
     "openai": {CHEAP: "gpt-6-luna", BALANCED: "gpt-6.2-sol", BEST: "gpt-6.3-astra"},
+    "local": {CHEAP: "qwen3.5-9b", BALANCED: "qwen3.5-9b", BEST: "qwen3.5-9b"},   # en tu equipo, coste 0
     "deepseek": {CHEAP: "deepseek-flash", BALANCED: "deepseek-v4-pro", BEST: "deepseek-v4-pro"},   # solo pruebas
 }
 NOTES = {"claude-opus-5-6": "Anthropic pide guardar los datos 30 días para usarlo.",

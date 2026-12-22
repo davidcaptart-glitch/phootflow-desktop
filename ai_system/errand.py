@@ -34,6 +34,7 @@ from dataclasses import asdict, dataclass, field
 
 from ai_system import budget as BU
 from ai_system import providers as PV
+from ai_system import small as SM
 
 # estados del encargo
 CONFIRM_SEND, WORKING, ASKING, CHOOSING, AWAITING, PAUSED, KEPT, UNDONE, CANCELLED, STOPPED = (
@@ -156,6 +157,8 @@ class Errand:
     seconds: float = 0.0                        # tiempo trabajando (sin contar lo que espera a la persona)
     compare_of: str = ""                        # el encargo del que es una repetición con otro nivel
     long_warned: bool = False                   # ya se avisó del salto de precio por tokens
+    stage: str = ""                             # modelo pequeño: en qué paso va (small.STAGES)
+    bad_calls: int = 0                          # llamadas mal hechas o que fallaron (para la batería)
     question: dict | None = None                # lo pendiente: pregunta o ideas
     summary: str = ""
     reason: str = ""                            # por qué se paró
@@ -528,8 +531,13 @@ class Runner:
         e.state = WORKING
         e.plan[0]["state"] = "working"
         self._emit("status", "Trabajando…", state=WORKING)
-        specs = self.tool_specs()
+        all_specs = self.tool_specs()
+        small = getattr(self.p, "small", False)
+        if small and isinstance(user_text, dict) and user_text.get("chosen"):
+            e.stage = SM.START
+        bad_run = 0
         for _turn in range(MAX_TURNS):
+            specs = self._stage_specs(all_specs) if small else all_specs
             if self._cancel.is_set():
                 return self._stop(CANCELLED, "Cancelado. Lo hecho sigue en el encargo hasta que lo deshagas.")
             if self._pause.is_set():
@@ -537,7 +545,8 @@ class Runner:
             while self.inbox and e.messages and e.messages[-1].role == PV.USER:
                 x = self.inbox.pop(0)
                 e.messages[-1].parts.append(PV.Text("La persona dice ahora: " + x) if isinstance(x, str) else x)
-            req = PV.Request(model=e.model or self.p.default_model, system=self.system, messages=e.messages,
+            system = self.system + ("\n\nAhora: " + SM.HINT[e.stage or SM.BRIEF] if small else "")
+            req = PV.Request(model=e.model or self.p.default_model, system=system, messages=e.messages,
                              tools=specs, max_output=MAX_OUTPUT, effort="medium")
             n_in = self.p.count_tokens(req) or PV.rough_tokens(req)
             limit = self.p.long_limit(req.model) if hasattr(self.p, "long_limit") else None
@@ -595,6 +604,14 @@ class Runner:
                 if self._cancel.is_set():
                     results.append(PV.Result(c.id, json.dumps({"ok": False, "text": "Cancelado."}), True))
                     continue
+                if small:
+                    bad = self._small_refuse(c, specs)
+                    if bad is not None:
+                        results.append(bad)
+                        e.bad_calls += 1
+                        bad_run += 1
+                        continue
+                    bad_run = 0
                 if c.name == "ask_person" and wait is None:
                     wait = ("ask", c)
                     continue
@@ -625,7 +642,21 @@ class Runner:
                     results.append(PV.Result(c.id, json.dumps({"ok": True, "data": self.guide(topic),
                                                                "note": DATA_NOTE}, ensure_ascii=False)))
                 else:
-                    results.append(self._registry_call(c))
+                    r = self._registry_call(c)
+                    if r.is_error:
+                        e.bad_calls += 1
+                    elif small:
+                        r = self._with_check(c, r)
+                    results.append(r)
+            if small:
+                failed = {r.call_id for r in results if r.is_error}
+                for c in turn.calls:
+                    nxt = SM.NEXT_ON.get(action_id(c.name) if "__" in c.name else c.name)
+                    if c.id not in failed and nxt and SM.ORDER.index(nxt) > SM.ORDER.index(e.stage or SM.BRIEF):
+                        e.stage = nxt
+            if small and bad_run > SM.RETRIES:
+                return self._stop(STOPPED, "La IA del equipo no consigue usar bien las herramientas en este paso. "
+                                  "Prueba otra vez o usa la IA con clave.", "other")
             if wait is not None:
                 kind, c = wait
                 args = c.args if isinstance(c.args, dict) else {}
@@ -659,6 +690,50 @@ class Runner:
             e.messages.append(PV.Msg(PV.USER, results))
             self._save()
         return self._stop(STOPPED, "He llegado al tope de vueltas de esta tanda: dime si sigo.", "steps")
+
+    # ------------------------------------------------------------------ modelo pequeño (small.py)
+    def _stage_specs(self, all_specs):
+        allowed = SM.stage_tools(self.e.stage)
+        out = [s for s in all_specs if (action_id(s.name) if "__" in s.name else s.name) in allowed]
+        return out or all_specs
+
+    def _small_refuse(self, c: PV.Call, specs) -> PV.Result | None:
+        names = {s.name: s for s in specs}
+        spec = names.get(c.name)
+        if spec is None:
+            ok = ", ".join(sorted(names))
+            return PV.Result(c.id, json.dumps({"ok": False, "text": f"En este paso no está «{c.name}». "
+                                               f"{SM.HINT.get(self.e.stage or SM.BRIEF, '')} Puedes usar: {ok}."},
+                                              ensure_ascii=False), True)
+        args = c.args if isinstance(c.args, dict) else None
+        if args is None or "__invalid_json__" in args:
+            return PV.Result(c.id, json.dumps({"ok": False, "text": "Los parámetros no son un JSON válido: escríbelos "
+                                               "otra vez como un objeto."}, ensure_ascii=False), True)
+        errs = SM.schema_errors(spec.schema, args)
+        if errs:
+            return PV.Result(c.id, json.dumps({"ok": False, "text": "Parámetros mal: " + "; ".join(errs) + "."},
+                                              ensure_ascii=False), True)
+        return None
+
+    def _with_check(self, c: PV.Call, r: PV.Result) -> PV.Result:
+        """Cada cambio vuelve con los avisos de la comprobación (solo modelo pequeño)."""
+        aid = action_id(c.name) if "__" in c.name else ""
+        import graphics_ai_core as C
+        if not aid or aid in C.READ or self.host.d is None:
+            return r
+        try:
+            chk = self.engine.call(self.task, f"{self.e.module}.doc.check", {})
+            issues = (chk.value or {}).get("issues", []) if chk.ok else []
+        except Exception:  # noqa: BLE001
+            return r
+        try:
+            body = json.loads(r.text)
+        except ValueError:
+            return r
+        body["check"] = {"errors": sum(1 for i in issues if i.get("severity") == "error"),
+                         "warnings": sum(1 for i in issues if i.get("severity") != "error"),
+                         "first": [str(i.get("text", ""))[:120] for i in issues[:3]]}
+        return PV.Result(r.call_id, json.dumps(body, ensure_ascii=False), r.is_error, r.image)
 
     def _brief(self, args: dict) -> list[dict]:
         """Guarda la ficha y devuelve las preguntas limpias (texto llano, como mucho 4)."""

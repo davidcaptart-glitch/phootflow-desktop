@@ -90,14 +90,30 @@ def provider_for(settings, cfg_dir: str, transport=None):
     return provider_by_id(pid, cfg_dir, transport)
 
 
+_SERVERS: dict = {}
+
+
+def _local_server(cfg_dir: str):
+    """Un solo `llama-server` por PhootFlow (se reutiliza entre encargos y se cierra al salir)."""
+    from ai_system import local_api as LA
+    if cfg_dir not in _SERVERS:
+        _SERVERS[cfg_dir] = LA.LlamaServer(cfg_dir)
+    return _SERVERS[cfg_dir]
+
+
 def provider_by_id(pid: str, cfg_dir: str, transport=None):
     """El conector `pid` con su clave guardada; None si no la hay (para el comparador entre proveedores)."""
     keys = KY.Keys(cfg_dir)
-    if not keys.has(pid):
+    if pid != "local" and not keys.has(pid):
         return None
     if pid == "openai":
         from ai_system.openai_api import OpenAI
         return OpenAI(lambda: keys.get("openai"), transport=transport)
+    if pid == "local":
+        from ai_system import local_api as LA
+        if not LA.installed(cfg_dir):
+            return None
+        return LA.Local(_local_server(cfg_dir), cfg_dir, transport=transport)
     if pid == "deepseek":
         from ai_system.deepseek_api import DeepSeek
         return DeepSeek(lambda: keys.get("deepseek"), transport=transport)
@@ -227,6 +243,7 @@ def make_runner(cfg_dir: str, errand: ER.Errand, provider, design: dict | None =
     """El `Runner` de un encargo: su documento sin ventana, su motor de herramientas y su tope."""
     from ai_system import graphics_host as GH
     from ai_system import knowledge as KN
+    from ai_system import small as SM
     from ai_system import tools as TL
     from ai_system import store as ST
     restricted = getattr(provider, "restricted", False)
@@ -240,7 +257,8 @@ def make_runner(cfg_dir: str, errand: ER.Errand, provider, design: dict | None =
     keys = KY.Keys(cfg_dir)
     return ER.Runner(cfg_dir, errand, provider, host, engine, BU.Budget(cfg_dir), mode=mode, on_event=on_event,
                      guide=lambda topic: KN.guide(topic, errand.module),
-                     system=KN.system_prompt(errand.module, mode), scrub=keys.scrub)
+                     system=(SM.PROMPT if getattr(provider, "small", False) else KN.system_prompt(errand.module, mode)),
+                     scrub=keys.scrub)
 
 
 def confirm(runner) -> None:
