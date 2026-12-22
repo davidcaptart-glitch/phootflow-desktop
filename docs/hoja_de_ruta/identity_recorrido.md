@@ -21,7 +21,7 @@ cuenta o sin ella (ID-04). La cuenta añade cosas (compartir, «Mi cuenta», ent
 | 7 | **Ve su PC** en «Mis dispositivos» | Mi cuenta › Dispositivos | Ve el nombre del PC, «PhootFlow para Windows», la versión y cuándo se usó por última vez. También qué licencia usa, si la usa. Puede renombrarlo y «Cerrar sesión en este dispositivo» |
 
 **«Mis dispositivos» y «Mis equipos» son una sola lista** (acordado con licencias-web, §4). Cada fila es un
-dispositivo de IDENTITY. Si ese PC además ocupa un equipo de la licencia (`dispositivos.equipo_id`), se dice en la
+dispositivo de IDENTITY. Si ese PC además ocupa un equipo de la licencia (`equipos.dispositivo_id`, en la 005 de LICENSING), se dice en la
 misma fila. Hay dos botones:
 - «Cerrar sesión ahí» (IDENTITY): cierra la sesión de ese PC.
 - «Liberar el equipo de la licencia» (LICENSING, 3 cada 30 días): además libera el hueco que ocupa en la licencia.

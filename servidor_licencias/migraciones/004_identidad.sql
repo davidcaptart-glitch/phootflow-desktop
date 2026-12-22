@@ -51,7 +51,6 @@ create table if not exists public.dispositivos (
     app              text not null check (app ~ '^[a-z][a-z0-9-]{1,40}$'),
     version          text not null default '' check (length(version) <= 40),
     equipo_huella    text check (equipo_huella is null or equipo_huella ~ '^[0-9a-f]{32}$'),
-    equipo_id        uuid,                              -- equipos(id) de LICENSING: lo escribe la 005
     estado           text not null default 'activo' check (estado in ('activo','revocado')),
     vinculado        timestamptz not null default now(),
     ultimo_uso       timestamptz not null default now(),
@@ -287,12 +286,13 @@ language sql volatile security definer set search_path = '' as $$
     where sesion_id = sesion and ultimo_uso < now() - interval '5 min'
 $$;
 
--- Mis dispositivos y sesiones, con cuál es el actual.
+-- Mis dispositivos y sesiones, con cuál es el actual. Qué equipo de licencia ocupa cada uno lo dice LICENSING
+-- (`equipos.dispositivo_id`, migración 005): la 004 no sabe nada de licencias.
 create or replace function identidad.sesiones(uid uuid, actual uuid) returns jsonb
 language sql stable security definer set search_path = '' as $$
     select coalesce(jsonb_agg(jsonb_build_object(
         'dispositivo_id', d.id, 'nombre', d.nombre, 'tipo', d.tipo, 'app', d.app, 'version', d.version,
-        'vinculado', d.vinculado, 'ultimo_uso', d.ultimo_uso, 'equipo_id', d.equipo_id,
+        'vinculado', d.vinculado, 'ultimo_uso', d.ultimo_uso,
         'actual', d.sesion_id is not distinct from actual) order by d.ultimo_uso desc), '[]'::jsonb)
     from public.dispositivos d where d.usuario_id = uid and d.estado = 'activo'
 $$;
