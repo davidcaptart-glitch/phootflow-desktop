@@ -252,7 +252,8 @@ class ToolEngine:
             rules=list(a.fixed_rules))
         self.pending[aid] = {"task": task.id, "tool": a.id, "phash": phash, "view": view, "answer": None,
                              "by": "", "via": "", "used": False}
-        self._audit("approval_asked", task, tool=a.id, approval=aid, rules=list(a.fixed_rules), phash=phash)
+        self._audit("approval_asked", task, tool=a.id, approval=aid, rules=list(a.fixed_rules), phash=phash,
+                    expires=view.expires)
         return out(False, NEEDS_APPROVAL, f"«{a.name}» necesita tu visto bueno.", level=CONFIRM,
                    approval_id=aid, approval=asdict(view))
 
