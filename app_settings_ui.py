@@ -1261,6 +1261,13 @@ class SettingsScreen(QWidget):
         except Exception:
             import traceback
             traceback.print_exc()
+        try:   # prueba de encargos en Graphics (D-250): solo con PHOOTFLOW_IA_PRUEBA=1
+            import sys as _sys
+            from ai_system import trial_ui as TU
+            TU.build_group(p, self._s(), self.cfg, _sys.modules[__name__])
+        except Exception:
+            import traceback
+            traceback.print_exc()
         g = p.group("Espacio")
         b = button("Abrir la carpeta")
         b.clicked.connect(self._open_models)
