@@ -147,5 +147,6 @@ def merge(view, kind: str, opts: dict | None = None, ask: bool = True):
     w.failed.connect(failed)
     view._merge_worker = w
     w.start()
+    __import__("qt_threads").finish_on_quit(w)   # cerrar PhootFlow a mitad: se espera a que la escriba entera
     dlg.show()
     return w

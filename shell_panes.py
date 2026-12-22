@@ -803,6 +803,8 @@ class Panes:
             QMessageBox.information(self.shell, tr("Exportar lo que ves"), EV.summary(res))
         self._run.done.connect(done)
         self._run.start()
+        # cerrar PhootFlow a mitad: para al acabar lo que está exportando y lo espera (nunca un archivo a medias)
+        __import__("qt_threads").finish_on_quit(self._run, lambda r=self._run: setattr(r, "stop", True))
 
 
 def install(shell) -> Panes:

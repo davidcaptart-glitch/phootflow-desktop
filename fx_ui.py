@@ -143,6 +143,7 @@ class UpscaleDialog(QDialog):
         self.job.progress.connect(self._prog)
         self.job.done.connect(self._done)
         self.job.start()
+        __import__("qt_threads").finish_on_quit(self.job, lambda j=self.job: setattr(j, "cancelled", True))
 
     def _prog(self, k, n, text):
         self.info.setText(text)
@@ -168,6 +169,15 @@ class UpscaleDialog(QDialog):
             self.info.setText("Cancelando…")
             return
         self.reject()
+
+    def reject(self):
+        """La X de la ventana y Esc llegan aquí sin pasar por Cancelar: con la ampliación en marcha, se cancela y se
+        espera a que pare (entre dos bloques) antes de cerrar, para no dejar el hilo trabajando solo."""
+        job = self.job
+        if job is not None and job.isRunning():
+            job.cancelled = True
+            job.wait()
+        super().reject()
 
 
 # ------------------------------------------------------------------ controles de partículas
