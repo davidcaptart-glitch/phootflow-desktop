@@ -2,7 +2,7 @@
 `flow_actions.attach(view)` al final de `FlowView.__init__` (Ctrl+K, recetas de Academy, «Hazlo por mí»).
 
 Las teclas son las que ya tenía `FlowView`: las instala la ventana (Ctrl+Z, Ctrl+Y, Ctrl+Mayús+Z, Ctrl+S, Ctrl+D,
-Ctrl+G, Ctrl+Mayús+G, Ctrl+0, Ctrl+E, F5, Mayús+F5) o el lienzo (Supr), así que van con `via="host"`.
+Ctrl+G, Ctrl+Mayús+G, Ctrl+0, Ctrl+E, F5, Mayús+F5, Ctrl+Mayús+T) o el lienzo (Supr), así que van con `via="host"`.
 """
 from actions.registry import Action, register_all
 
@@ -73,7 +73,8 @@ ACTIONS = [
     _doc("add.table", "Insertar tabla…", keywords="filas columnas"),
     _doc("add.toc", "Insertar índice…", keywords="contenidos sumario"),
     _doc("add.video", "Insertar vídeo…", keywords="mp4 clip"),
-    _doc("add.vectorize", "Convertir la foto en vector…", grant="ai.vectorization", keywords="svg vectorizar logo"),
+    _doc("add.vectorize", "Convertir la foto en vector…", ("Ctrl+Shift+T",), via="host",
+         grant="ai.vectorization", keywords="svg vectorizar logo"),
     # Texto
     _doc("text.link", "Enlazar marcos de texto", keywords="articulo continuar"),
     _doc("text.unlink", "Desenlazar el marco", keywords="articulo"),

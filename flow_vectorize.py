@@ -100,7 +100,8 @@ def convert(view) -> dict | None:
 
 
 def attach(view) -> None:
-    """Atajo Ctrl+Mayús+T en la ventana de Flow (una vez)."""
+    """Atajo Ctrl+Mayús+T en una ventana de Flow que no lo tenga (una vez). `FlowView` ya lo instala con sus teclas
+    (registro: `flow.add.vectorize`)."""
     if getattr(view, "_vectorize_attached", False):
         return
     from PySide6.QtGui import QKeySequence, QShortcut

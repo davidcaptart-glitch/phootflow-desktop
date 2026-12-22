@@ -779,7 +779,8 @@ class FlowView(QWidget):
                         ("Ctrl+S", self.save_now), ("Ctrl+D", self.duplicate_sel), ("Ctrl+G", self.group_sel),
                         ("Ctrl+Shift+G", self.ungroup_sel), ("Ctrl+0", lambda: self.canvas.fit()),
                         ("Ctrl+E", self.export_dialog), ("F5", self.present),
-                        ("Shift+F5", lambda: self.present(True))):
+                        ("Shift+F5", lambda: self.present(True)),
+                        ("Ctrl+Shift+T", lambda: __import__("flow_vectorize").convert(self) if self.doc else None)):
             QShortcut(QKeySequence(seq), self.editor, fn)
         self._compact()
         self.refresh_home()
