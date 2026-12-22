@@ -1891,7 +1891,13 @@ class EditsView(QWidget):
         if key in self.strength:
             self.opt_str.set_value(self.strength[key])
         wand_modes = [("contig", "Solo la zona contigua"), ("global", "Todo ese color en la foto")]
-        modes = {"light": LIGHT_MODES, "liquify": LIQ_MODES, "brush": BRUSH_MODES, "wand": wand_modes,
+        brush_modes = BRUSH_MODES
+        if key == "brush":
+            import edits_draw as ED
+            brush_modes = ED.modes(self.brush_lib())
+            if self.mode["brush"] not in [k for k, _ in brush_modes]:
+                self.mode["brush"] = "round"
+        modes = {"light": LIGHT_MODES, "liquify": LIQ_MODES, "brush": brush_modes, "wand": wand_modes,
                  "bucket": wand_modes, "heal": HEAL_MODES}.get(key)
         self.opt_mode.setVisible(bool(modes))
         if modes:
@@ -1929,6 +1935,13 @@ class EditsView(QWidget):
                 self._select_layer(lay["id"])
         self._update_chrome()
         self.canvas.update()
+
+    def brush_lib(self):
+        """La biblioteca de pinceles común (`draw.library`, la misma que VECTOR), al pedirla."""
+        if getattr(self, "_brush_lib", None) is None:
+            import edits_draw as ED
+            self._brush_lib = ED.library(self.cfg_dir)
+        return self._brush_lib
 
     def _preload_lama(self):
         """Carga el modelo de borrado en segundo plano al elegir Relleno (la primera carga tarda ~15 s)."""
@@ -2159,8 +2172,8 @@ class EditsView(QWidget):
             st["erase"] = True
         else:
             st["c"] = self.swatches.fg.name()
-            if self.mode.get("brush", "round") != "round":
-                st["b"] = self.mode["brush"]
+            import edits_draw as ED   # el motor de pinceles común: biblioteca, dinámicas, pintura húmeda
+            ED.stroke(st, self.mode.get("brush", "round"), self.brush_lib(), self.hardness[t] / 100.0)
         lay["strokes"].append(st)
         self._commit("Borrador" if t == "eraser" else "Pincel")
 

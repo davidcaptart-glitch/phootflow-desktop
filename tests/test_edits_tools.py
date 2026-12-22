@@ -154,7 +154,8 @@ class Gui(unittest.TestCase):
                 v.set_tool(key)
                 self.assertEqual(v.tool, key)
             v.set_tool("brush")
-            self.assertEqual(v.opt_mode.count(), len(edits.BRUSH_MODES))
+            import edits_draw as ED  # los de siempre y la biblioteca de pinceles común
+            self.assertEqual(v.opt_mode.count(), len(ED.modes(v.brush_lib())))
             self.assertEqual(v.size.count(), 4)
             v.shutdown()
 

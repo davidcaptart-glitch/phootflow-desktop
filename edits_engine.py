@@ -22,6 +22,8 @@ resolución (vista de 2048 px o exportación a tamaño completo):
                mandan sobre posición, tamaño y giro. Va en su sitio de la pila: los ajustes de encima la afectan.
   "paint"      strokes: [{"c": "#rrggbb", "r", "h" (dureza 0..1), "o" (opacidad 0..1), "erase": bool,
                "pts": [[x, y, presión], ...]}]: pincel y borrador (la presión de la tableta cambia el grosor).
+               Con "draw" (el pincel de `draw/` entero) se pinta con el motor común (`edits_draw`); sin él, con
+               el pincel de antes ("b" = round/watercolor/oil/charcoal/spray/marker), que se ve igual que siempre.
   "rays"       rayos de luz: x, y (0..1 del encuadre, el foco), color, amount, length, spread, angle, count,
                seed; se suman a la imagen en modo Trama.
   "particles"  partículas (fx_engine): nieve, lluvia, confeti, pétalos, bokeh, destellos, polvo dorado o corazones;
@@ -1944,6 +1946,10 @@ def paint_rgba(shape, lay: dict) -> np.ndarray | None:
     else:
         pre, start = np.zeros((H, W, 4), np.float32), 0
     for st in strokes[start:]:
+        if isinstance(st.get("draw"), dict):   # con el motor de pinceles común (edits_draw); los de antes, igual
+            import edits_draw as ED
+            ED.paint(pre, st)
+            continue
         r = _stroke_alpha(H, W, st)
         if r is None:
             continue

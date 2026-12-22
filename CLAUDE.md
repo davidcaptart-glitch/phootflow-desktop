@@ -469,8 +469,14 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   + filtro guiado), Granulado, Volver a iluminar (foco movible con V), Reajuste (`A.LOOKS` con un regulador) y
   Relleno de color; varita (`wand_mask`, a 1024 px), bote de pintura (capa «solid» con máscara de varita), parche
   (op `heal` con `sel` y `src`), «Armonizar» en capas de imagen (`harmonize`, Lab), pinceles de medios naturales
-  (`BRUSHES`, `st["b"]`) y exportar «Ampliar ×2» (`upscale`, Lanczos + borde, por franjas). Pruebas en
+  (`BRUSHES`, `st["b"]`; los trazos nuevos llevan el pincel de `draw/` en `st["draw"]` y los pinta `edits_draw`, ver abajo) y exportar «Ampliar ×2» (`upscale`, Lanczos + borde, por franjas). Pruebas en
   `tests/test_edits_tools.py`.
+  Pincel con el motor común (`edits_draw.py`, `tests/test_edits_draw.py`): el modo del pincel = los seis de antes
+  (`LEGACY` → su pincel de la biblioteca; Redondo = punta redonda con la dureza de la barra) y toda la biblioteca de
+  `draw.library` (`lib:<id>`, también importados y de pintura húmeda; `EditsView.brush_lib`). El trazo guarda el pincel
+  entero en `draw` y `paint_rgba` lo pinta con `make_stroke` sobre lo que ya hay en la capa (difuminar mezcla con los
+  trazos de debajo), en 0..1 como siempre. Los trazos de antes, sin `draw`, se pintan con el código de antes: una
+  prueba guarda su huella.
   Muchas capas de imagen (D9, `python tools/bench_edits.py`): la imagen de cada capa se guarda una vez como RGBA
   uint8 ≤ `SRC_MAX` (`_cutout_arr`; JPEG por OpenCV ya reducido, `_read_jpeg`) en una caché por memoria
   (`CUT_CACHE_MB`) y el trozo escalado en otra (`_PATCH_CACHE`); escalar y girar premultiplicado con OpenCV
