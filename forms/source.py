@@ -1,7 +1,7 @@
-"""El dibujo de VECTOR (o un SVG) del que sale un boceto, enlazado a su original (§6.10, D-199; sin ventanas).
+"""El dibujo de VECTOR (o un SVG) del que sale un croquis, enlazado a su original (§6.10, D-199; sin ventanas).
 
 `from_file` lo trae como croquis de `sketch2d` y guarda en `doc["sources"]` de dónde: ruta, capa, huella de lo que se
-usa y nodos. `state` dice si cambió; `refresh` devuelve **otro** documento con el boceto al día (para enseñar el antes y
+usa y nodos. `state` dice si cambió; `refresh` devuelve **otro** documento con el croquis al día (para enseñar el antes y
 el después y que quede en un paso que se deshace): aquí nunca se actualiza nada solo.
 
 Los ids son la clave del enlace: lo de una capa técnica conserva el suyo; lo dibujado a mano toma el del nodo
@@ -98,7 +98,7 @@ def signature(sk: dict) -> str:
 
 
 def from_file(doc: dict, path: str, layer: str | None = None, plane="XY") -> str:
-    """Trae el dibujo como boceto nuevo de `doc`, enlazado. Devuelve el id de la operación."""
+    """Trae el dibujo como croquis nuevo de `doc`, enlazado. Devuelve el id de la operación."""
     path = os.path.abspath(path)
     sk, info = read(path, layer)
     sid = f"s{1 + max([int(s['id'][1:]) for s in doc['sources'] if s['id'][1:].isdigit()], default=0)}"
@@ -118,7 +118,7 @@ def state(src: dict) -> str:
 
 
 def refresh(doc: dict, sid: str) -> dict:
-    """Otro documento con el boceto al día. Las cotas que mandan puestas en FORMS siguen si lo que miden sigue."""
+    """Otro documento con el croquis al día. Las cotas que mandan puestas en FORMS siguen si lo que miden sigue."""
     out = copy.deepcopy(doc)
     src = next(s for s in out["sources"] if s["id"] == sid)
     if src["kind"] == "svg":

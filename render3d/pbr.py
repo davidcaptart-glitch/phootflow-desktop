@@ -44,7 +44,9 @@ SELECT = "#EB0573"                # el magenta de la interfaz
 OPTS = {"env": "",                                    # vacío = el de la escena
         "bg": "", "shadows": True, "grid": True, "edges": True, "edge_color": "#14161B",
         "grid_color": "#7C818C", "exposure": 0.0, "mode": "shaded", "xray": False,
-        "tone": "filmic"}            # `glsl.TONES`
+        "tone": "filmic",            # `glsl.TONES`
+        "select": SELECT,            # color de lo elegido
+        "z_up": False}               # la escena viene de piezas con Z arriba (FORMS): los ejes, con sus colores
 XRAY = 0.28                       # lo que tapa cada superficie con rayos X
 
 VERT = """
@@ -738,7 +740,7 @@ class SceneRenderer:
         p.setUniformValue("uInk", QVector3D(*self._ink(o, bg, mode)))
         p.setUniformValue1f("uFill", 0.35)
         p.setUniformValue1f("uXray", XRAY if o["xray"] else 1.0)
-        p.setUniformValue("uSelC", QVector3D(*_srgb3(SELECT)))
+        p.setUniformValue("uSelC", QVector3D(*_srgb3(o["select"])))
         p.setUniformValue1i("uCount", len(lights))
         p.setUniformValue1f("uTexel", 1.0 / self.SHADOW)
         p.setUniformValue1f("uTiles", float(self.tiles))
@@ -811,7 +813,7 @@ class SceneRenderer:
             p.setUniformValue1i("uMode", 2)
             p.setUniformValue1f("uSel", 1.0)
             p.setUniformValue1f("uFill", 1.0)
-            p.setUniformValue("uInk", QVector3D(*_srgb3(SELECT)))
+            p.setUniformValue("uInk", QVector3D(*_srgb3(o["select"])))
             for s in self._sel_items:
                 if s["node"] in mats:
                     self._matrices(mats[s["node"]])
@@ -904,7 +906,7 @@ class SceneRenderer:
         p.bind()
         p.setUniformValue1f("uPull", 0.00002)
         p.setUniformValue1f("uFade", 0.0)
-        ink, sel = self._ink(o, bg, mode), _srgb3(SELECT)
+        ink, sel = self._ink(o, bg, mode), _srgb3(o["select"])
         for nid, m, it, _mat in todo:
             if it[key] is None:
                 seg = ED.all_edges(it["prim"]) if key == "wire" else ED.feature_edges(it["prim"])
@@ -958,6 +960,8 @@ class SceneRenderer:
             self.grid[part]["vao"].release()
         self.grid["axis"]["vao"].bind()               # ejes: X rojo, Y verde, Z azul
         colors = {"x": (0.86, 0.30, 0.32), "y": (0.36, 0.72, 0.36), "z": (0.32, 0.52, 0.92)}
+        if o["z_up"]:
+            colors["y"], colors["z"] = colors["z"], colors["y"]
         for k, axis in enumerate(names):
             j = "xyz".index(axis)
             s = np.eye(4)

@@ -1,0 +1,716 @@
+"""FORMS: la ventana (distribución aprobada «FORMS A · Taller», D-200). Aquí, lo que hace; los paneles, en `forms_panels` y
+el lienzo, en `forms_canvas`.
+
+    python -m forms_view [pieza.pfform | pieza.step | pieza.iges]
+
+Aún no está en el carril («Próximamente»): se abre suelta. Un documento (`.pfform`, `forms.store`) con una pieza a la
+vez. Todo cambio pasa por `change(nombre, fn)`: un paso que se deshace, el sólido rehecho en otro hilo y guardado
+solo. Si algo falla se dice qué operación y por qué, y se sigue viendo el último sólido bueno.
+"""
+from __future__ import annotations
+
+import os
+import sys
+import threading
+
+from PySide6.QtCore import QObject, QTimer, Signal
+from PySide6.QtGui import QColor
+from PySide6.QtWidgets import QApplication, QColorDialog, QFileDialog, QInputDialog, QMessageBox, QWidget
+
+import settings_link as SL
+from forms import doc as D
+from forms import draft as DR
+from forms import engine as E
+from forms import export as X
+from forms import gestures as G
+from forms import importer as IM
+from forms import params as PA
+from forms import session as SS
+from forms import source as SR
+from forms import store as ST
+
+tr = SL.tr
+MESH = {"deflection": 0.05, "angle": 10.0}
+CAD_EXT = (".step", ".stp", ".igs", ".iges")
+DRAW_EXT = (".pfvector", ".svg")
+# lo que se pone en la barra de contexto antes de usar cada herramienta
+START = {"polygon.sides": "6", "hole.d": "6", "hole.depth": "", "slot.w": "8", "slot.depth": "5", "revolve.angle": "360",
+         "revolve.axis": "Y", "revolve.op": "add", "fillet.r": "2", "chamfer.d": "1", "shell.t": "2", "linear.dir": "X",
+         "linear.step": "20", "linear.count": "3", "linear.dir2": "", "linear.step2": "20", "linear.count2": "2",
+         "circular.axis": "Z", "circular.count": "6", "circular.angle": "360", "mirror.plane": "YZ", "mirror.offset": "0",
+         "what": "op"}
+
+
+class _Bg(QObject):
+    """Lo lento, en un hilo; `done(resultado, error)` llega en el principal."""
+    _end = Signal(object, object, object)
+    step = Signal(float, str)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._end.connect(lambda fn, got, err: fn(got, err))
+
+    def run(self, work, done) -> None:
+        def go():
+            try:
+                got, err = work(), None
+            except Exception as e:  # noqa: BLE001 - se enseña
+                got, err = None, e
+            try:
+                self._end.emit(done, got, err)
+            except RuntimeError:
+                pass                                         # la ventana ya no está
+        threading.Thread(target=go, daemon=True, name="forms-bg").start()
+
+    def progress(self, v: float, text: str) -> None:
+        try:
+            self.step.emit(float(v), str(text))
+        except RuntimeError:
+            pass
+
+
+class FormsView(QWidget):
+    changed = Signal()                       # la receta o lo que se ve
+    busyChanged = Signal(bool)
+    toolChanged = Signal(str)
+    docChanged = Signal()
+
+    def __init__(self, cfg: str, engine=None, shell=None, parent=None):
+        super().__init__(parent)
+        import forms_panels as FPN
+        self.cfg, self.shell = cfg, shell
+        self.engine = engine or E.Engine()
+        self.own = engine is None
+        self.setObjectName("formsView")
+        self.setAcceptDrops(True)
+        self.bg = _Bg(self)
+        self.busy = False
+        self.cancel = threading.Event()
+        self.opts = dict(START)
+        self.sel = ""                                        # la operación elegida en el árbol
+        self.tool = "select"
+        self.fresh, self._last = True, None
+        self._save = QTimer(self, interval=1500, singleShot=True, timeout=self.save_now)
+        self.s = SS.Session(self.engine, D.new_form(tr("Pieza sin título")), MESH)
+        self.s.files = ST.STORE.project_dir(cfg, self.s.doc["id"])
+        self.ui = FPN.build(self)
+        self.v = self.ui.viewer
+        self.v.did.connect(self._did)
+        self.v.said.connect(self.ui.say)
+        self.v.toolWanted.connect(self.set_tool)
+        self.v.glFailed.connect(lambda e: self._warn(tr("Este equipo no puede enseñar la pieza en 3D: ") + e))
+        self.v.ready = self.has_engine
+        self.set_tool("select")
+        self._show(True)
+
+    @property
+    def has_engine(self) -> bool:
+        return bool(self.engine.packages)
+
+    @property
+    def part(self) -> dict:
+        return self.s.part
+
+    # ------------------------------------------------------------------ diálogos (sustituibles en las pruebas)
+    def _warn(self, text: str) -> None:
+        QMessageBox.warning(self, "FORMS", text)
+
+    def _info(self, text: str) -> None:
+        QMessageBox.information(self, "FORMS", text)
+
+    def _ask(self, text: str) -> bool:
+        return QMessageBox.question(self, "FORMS", text) == QMessageBox.Yes
+
+    def _name(self, title: str, text: str) -> str:
+        got, ok = QInputDialog.getText(self, "FORMS", title, text=text)
+        return got.strip() if ok else ""
+
+    def _pick(self, title: str, items: list[str]) -> int:
+        got, ok = QInputDialog.getItem(self, "FORMS", title, items, 0, False)
+        return items.index(got) if ok else -1
+
+    def _open_path(self, title: str, flt: str) -> str:
+        return QFileDialog.getOpenFileName(self, title, "", flt)[0]
+
+    def _save_path(self, title: str, name: str, flt: str) -> str:
+        return QFileDialog.getSaveFileName(self, title, name, flt)[0]
+
+    def _choose_body(self, r: dict) -> tuple[int, str, bool] | None:
+        """(cuerpo, sumar|cortar|new, solo referencia) o None."""
+        import forms_panels as FPN
+        return FPN.BodyDialog(self, r, D.has_body(self.part)).ask()
+
+    # ------------------------------------------------------------------ cambiar
+    def work(self, fn, done=None, text: str = "Calculando…") -> bool:
+        """`fn` en otro hilo; no se empieza otro hasta que acaba."""
+        if self.busy:
+            self.ui.say(tr("Espera un momento: aún está calculando"))
+            return False
+        self.busy = True
+        self.cancel.clear()
+        self.busyChanged.emit(True)
+        self.ui.working(tr(text))
+
+        def end(got, err):
+            self.busy = False
+            self.busyChanged.emit(False)
+            self.ui.working("")
+            if done:
+                done(got, err)
+            elif err is not None:
+                self.ui.say(str(err))
+        self.bg.run(fn, end)
+        return True
+
+    def change(self, name: str, fn, refit: bool = False, then=None) -> bool:
+        """Cambia la receta con `fn(pieza)` y enseña lo que salga."""
+        if not self.has_engine:
+            self.ui.say(tr("Falta el motor de FORMS: no se puede cambiar la pieza"))
+            return False
+        out = []
+
+        def end(_got, err):
+            if err is not None:
+                self._show()
+                self.ui.say(str(err))
+                return
+            self._touched()
+            if out and isinstance(out[0], str):
+                self.sel = out[0]
+            self._show(refit)
+            self._tell_fail()
+            if then:
+                then()
+        return self.work(lambda: self.s.change(name, lambda p: out.append(fn(p))), end)
+
+    def _tell_fail(self) -> None:
+        bad = next((f for f in self.s.failed if f["feature"] == self.sel), None)
+        if self.s.error:
+            self.ui.say(self.s.error)
+        elif bad:
+            self.ui.say(bad["message"])
+
+    def _touched(self) -> None:
+        self.fresh = False
+        self._save.start()
+
+    def _show(self, refit: bool = False) -> None:
+        """La receta de ahora y el último sólido bueno, en el lienzo y en los paneles."""
+        ids = {f["id"] for f in self.part["features"]}
+        if self.sel not in ids:
+            self.sel = ""
+        first = self.v.shown is None and not self.v.sketches
+        self.v.color = self.part.get("color") or D.COLOR
+        self.v.show_result(self.s.shown, self._sketches(), refit or first)
+        self.v.where_bad = [f["where"] for f in self.s.failed if f.get("where")]
+        self.v.mark(self.sel)
+        self.changed.emit()
+
+    def _sketches(self) -> dict:
+        """Los croquis que tienen sitio, y si aún no los usa nadie."""
+        frames = (self.s.result or {}).get("frames") or {}
+        try:
+            vals = D.values(self.part, self.s.doc["params"])
+        except PA.ParamError:
+            vals = {}
+        out = {}
+        for f in self.part["features"]:
+            if f["type"] == "sketch" and f["id"] in frames and not f.get("off"):
+                used = any(g.get("sketch") == f["id"] and not g.get("off") for g in self.part["features"])
+                out[f["id"]] = {**DR.outlines(f, vals), "frame": frames[f["id"]], "free": not used}
+        return out
+
+    def rebuild(self, refit: bool = False) -> None:
+        if not self.has_engine:
+            self._show(refit)
+            return
+        self.work(self.s.rebuild, lambda _g, err: (self._show(refit), self.ui.say(str(err)) if err else self._tell_fail()))
+
+    def undo(self) -> None:
+        self._step(self.s.undo, "Deshecho: ")
+
+    def redo(self) -> None:
+        self._step(self.s.redo, "Rehecho: ")
+
+    def _step(self, fn, text: str) -> None:
+        if self.v.cancel():                                  # antes, lo que está a medias
+            return
+
+        def end(name, err):
+            if name:
+                self._touched()
+                self._show()
+                self.ui.say(tr(text) + tr(name))
+            elif err:
+                self.ui.say(str(err))
+        self.work(fn, end)
+
+    # ------------------------------------------------------------------ herramientas
+    def set_tool(self, tool: str) -> None:
+        if tool == "vector":
+            return self.bring_vector()
+        if tool == "bucket":
+            return self.paint()
+        if tool == "erase":
+            return self.delete(self.sel)
+        if not self.has_engine and tool not in ("select", "dim"):
+            self.ui.say(tr("Falta el motor de FORMS: aquí solo se puede mirar"))
+            tool = "select"
+        self.tool = tool
+        self.v.set_work(tool)
+        self.v.setFocus()
+        self.toolChanged.emit(tool)
+
+    def value(self, key: str):
+        """Lo escrito en la barra de contexto: un número, o una cuenta con los parámetros. `ValueError` si no vale."""
+        return self.read(self.opts[key])
+
+    def read(self, text: str):
+        text = str(text).strip()
+        for unit in ("mm", "°"):
+            text = text.removesuffix(unit).strip()
+        v = DR.number(text)
+        if v is not None:
+            return v
+        expr = text.replace(",", ".")
+        try:
+            PA.number(expr, D.values(self.part, self.s.doc["params"]))
+        except PA.ParamError as e:
+            raise ValueError(f"«{text}» no vale: {e}") from None
+        return expr
+
+    def _did(self, kind: str, d) -> None:
+        """Un gesto acabado en el lienzo."""
+        try:
+            self._gesture(kind, d or {})
+        except ValueError as e:
+            self.ui.say(str(e))
+
+    def _gesture(self, kind: str, d) -> None:
+        common = self.s.doc["params"]
+        at = d.get("where") if isinstance(d, dict) else None
+        if kind == "push":
+            self.change("Empujar", lambda p: G.push(p, d["face"], d["d"], common) and None)
+        elif kind == "pull":
+            self.change("Empujar", lambda p: G.pull(p, d["sketch"], d["d"], d["pick"]))
+        elif kind == "rect":
+            self.change("Rectángulo", lambda p: G.draw_rect(p, at, d["a"], d["b"]), then=self._now_push)
+        elif kind == "circle":
+            self.change("Círculo", lambda p: G.draw_circle(p, at, d["c"], d["r"]), then=self._now_push)
+        elif kind == "polygon":
+            self.change("Polígono", lambda p: G.draw_polygon(p, at, d["c"], d["corner"], d["sides"]), then=self._now_push)
+        elif kind == "path":
+            self.change("Líneas", lambda p: G.draw_path(p, at, d["points"], d["bends"], d["closed"]),
+                        then=self._now_push if d["closed"] else None)
+        elif kind == "hole":
+            dia, depth = self.value("hole.d"), self.value("hole.depth") if self.opts["hole.depth"] else None
+            self.change("Agujero", lambda p: G.drill(p, at, d["c"], dia, depth))
+        elif kind == "slot":
+            w, depth = self.value("slot.w"), self.value("slot.depth") if self.opts["slot.depth"] else None
+            self.change("Ranura", lambda p: G.groove(p, at, d["a"], d["b"], w, depth))
+        elif kind == "revolve":
+            ax, ang, op = self.opts["revolve.axis"], self.value("revolve.angle"), self.opts["revolve.op"]
+            if ax == "line":
+                sk = D.get(self.part, d["sketch"])["sketch"]
+                free = [e["id"] for e in sk["entities"] if e["type"] == "line" and e["id"] not in d["region"]["ids"]]
+                if len(free) != 1:
+                    raise ValueError("El croquis no tiene una línea suelta que haga de eje" if not free
+                                     else "El croquis tiene varias líneas sueltas: no se sabe cuál es el eje")
+                ax = free[0]
+            self.change("Revolución", lambda p: G.spin(p, d["sketch"], ax, ang, op, d["pick"]))
+        elif kind == "enter":
+            key = {"fillet": "fillet.r", "chamfer": "chamfer.d", "shell": "shell.t"}.get(self.tool)
+            if d and key:
+                self.set_opt(key, d)
+            self.apply()
+
+    def _now_push(self) -> None:
+        self.ui.say(tr("Empújalo (P) para darle volumen"))
+
+    def set_opt(self, key: str, value) -> None:
+        self.opts[key] = str(value)
+        if key == "polygon.sides":
+            n = DR.number(self.opts[key])
+            self.v.sides = int(n) if n and 3 <= n <= 100 else self.v.sides
+        self.ui.options()
+
+    def apply(self) -> None:
+        """«Aplicar» de la barra de contexto, o Intro."""
+        try:
+            self._apply(self.tool)
+        except ValueError as e:
+            self.ui.say(str(e))
+
+    def _apply(self, t: str) -> None:
+        faces, edges = self.v.chosen_faces(), self.v.chosen_edges()
+        if t in ("fillet", "chamfer"):
+            v = self.value("fillet.r" if t == "fillet" else "chamfer.d")
+            if not edges:
+                raise ValueError("Toca antes las aristas")
+            self.change("Redondeo" if t == "fillet" else "Chaflán", lambda p: (G.round_edges if t == "fillet" else G.bevel)(p, edges, v))
+        elif t == "shell":
+            v = self.value("shell.t")
+            if not D.has_body(self.part):
+                raise ValueError("Aún no hay pieza que vaciar")
+            self.change("Vaciar", lambda p: G.hollow(p, faces, v))
+        elif t in ("linear", "circular", "mirror"):
+            self._repeat(t, faces, edges)
+
+    def _repeat(self, t: str, faces: list, edges: list) -> None:
+        if not D.has_body(self.part):
+            raise ValueError("Aún no hay nada que repetir")
+        of = "body"
+        if self.opts["what"] == "op":
+            f = next((f for f in self.part["features"] if f["id"] == self.sel), None)
+            if f is None or f["type"] not in D.REPEATS:
+                raise ValueError("Elige en el árbol la operación que se repite (un agujero, una ranura…), o «Toda la pieza»")
+            of = [self.sel]
+
+        def way(v):
+            if v != "edge":
+                return v
+            if t == "circular" and len(faces) == 1 and faces[0].get("axis"):
+                return {"face": faces[0]["ref"], "d": faces[0]["axis"]}
+            if len(edges) != 1:
+                raise ValueError("Toca antes una arista recta" + (" o un cilindro" if t == "circular" else ""))
+            return G.along(edges[0])
+        if t == "linear":
+            d = {"dir": way(self.opts["linear.dir"]), "step": self.value("linear.step"), "count": self.value("linear.count")}
+            if self.opts["linear.dir2"]:
+                d.update(dir2=self.opts["linear.dir2"], step2=self.value("linear.step2"), count2=self.value("linear.count2"))
+        elif t == "circular":
+            d = {"axis": way(self.opts["circular.axis"]), "count": self.value("circular.count"), "angle": self.value("circular.angle")}
+        else:
+            pl = self.opts["mirror.plane"]
+            if pl == "face":
+                if len(faces) != 1 or faces[0]["kind"] != "plane" or not faces[0].get("ref"):
+                    raise ValueError("Toca antes una cara plana")
+                pl = {"face": faces[0]["ref"]}
+            d = {"plane": pl, "offset": self.value("mirror.offset")}
+        self.change(D.NAMES[t], lambda p: D.add(p, t, of=of, **d))
+
+    # ------------------------------------------------------------------ operaciones del árbol
+    def select(self, fid: str) -> None:
+        self.sel = fid
+        self.v.mark(fid)
+        self.changed.emit()
+
+    def feature(self) -> dict | None:
+        return next((f for f in self.part["features"] if f["id"] == self.sel), None)
+
+    def set_value(self, fid: str, key: str, value, name: str = "") -> None:
+        """Una medida de una operación. `key` = su clave, «dim:<id>» (cota de un croquis) o «pt:<id>:<0|1>»."""
+        def go(p):
+            f = D.get(p, fid)
+            if key.startswith("dim:"):
+                next(d for d in f["sketch"]["dims"] if d["id"] == key[4:])["value"] = value
+            elif key.startswith("pt:"):
+                _, i, k = key.split(":")
+                next(e for e in f["sketch"]["entities"] if e["id"] == i)["p"][int(k)] = PA.number(value, D.values(p))
+            elif value is None and key != "depth":
+                f.pop(key, None)
+            else:
+                f[key] = value
+        self.change(name or "Cambiar una medida", go)
+
+    def type_value(self, fid: str, key: str, text: str) -> bool:
+        try:
+            v = self.read(text)
+        except ValueError as e:
+            self.ui.say(str(e))
+            return False
+        self.set_value(fid, key, v)
+        return True
+
+    def toggle_off(self, fid: str) -> None:
+        def go(p):
+            f = D.get(p, fid)
+            if f.pop("off", None) is None:
+                f["off"] = True
+        self.change("Activar o desactivar", go)
+
+    def rename_op(self, fid: str) -> None:
+        f = D.get(self.part, fid)
+        n = self._name(tr("Nombre de la operación:"), f.get("name") or tr(D.NAMES[f["type"]]))
+        if n:
+            self.change("Cambiar el nombre", lambda p: D.get(p, fid).update(name=n[:80]))
+
+    def dependents(self, fid: str) -> list[str]:
+        """Todo lo que se apoya en una operación, también lo de lo suyo."""
+        out, todo = [], [fid]
+        while todo:
+            for k in D.uses(self.part, todo.pop()):
+                if k not in out and k != fid:
+                    out.append(k)
+                    todo.append(k)
+        return out
+
+    def delete(self, fid: str) -> None:
+        if not fid:
+            self.ui.say(tr("Elige en el árbol la operación que quieres borrar"))
+            return
+        more = self.dependents(fid)
+        if more and not self._ask(tr("Se apoyan en ella y se borrarán también: ") + ", ".join(self.op_name(k) for k in more) + ". " + tr("¿Seguir?")):
+            return
+        gone = {fid, *more}
+
+        def go(p):
+            p["features"] = [f for f in p["features"] if f["id"] not in gone]
+        self.change("Borrar", go)
+
+    def op_name(self, fid: str) -> str:
+        f = D.get(self.part, fid)
+        same = [g["id"] for g in self.part["features"] if g["type"] == f["type"]]
+        return f.get("name") or f"{tr(D.NAMES[f['type']])} {same.index(fid) + 1}"
+
+    def set_param(self, name: str, text: str, old: str = "") -> bool:
+        try:
+            v = self.read(text) if text.strip() else None
+            if v is None:
+                raise ValueError("Falta el valor")
+            D.set_param({"params": dict(self.part["params"])}, name, v)
+        except ValueError as e:
+            self.ui.say(str(e))
+            return False
+        self.change("Parámetro", lambda p: D.set_param(p, name, v))
+        return True
+
+    def paint(self) -> None:
+        c = QColorDialog.getColor(QColor(self.part.get("color") or D.COLOR), self, tr("Color de la pieza"))
+        if c.isValid():
+            self.set_color(c.name().upper())
+
+    def set_color(self, color: str) -> None:
+        self.change("Color", lambda p: p.update(color=color))
+
+    # ------------------------------------------------------------------ traer
+    def import_dialog(self) -> None:
+        p = self._open_path(tr("Importar STEP o IGES"), "STEP e IGES (*.step *.stp *.igs *.iges)")
+        if p:
+            self.import_file(p)
+
+    def import_file(self, path: str) -> bool:
+        if not self.has_engine:
+            self.ui.say(tr("Falta el motor de FORMS: no se puede importar"))
+            return False
+
+        def end(r, err):
+            if err is not None:
+                if getattr(err, "code", "") != "cancelled":
+                    self._warn(tr("No se ha podido importar «{}».").format(os.path.basename(path)) + "\n" + str(err))
+                return
+            if not r["bodies"]:
+                self._warn(tr("El archivo no trae ningún sólido ni ninguna cara."))
+                return
+            got = self._choose_body(r)
+            if got is None:
+                return
+            i, op, ref = got
+            if self.fresh and not self.part["features"]:
+                self.s.doc["name"] = self.part["name"] = os.path.splitext(os.path.basename(path))[0][:80]
+                self.docChanged.emit()
+            self.change("Importar", lambda p: IM.bring(p, r, i, self.s.files, op, ref), refit=True)
+        return self.work(lambda: IM.look(self.engine, path, self.bg.progress, self.cancel), end, "Leyendo el archivo…")
+
+    def refresh_import(self, fid: str) -> None:
+        """Lleva un cuerpo importado a como está ahora su original."""
+        box = {}
+
+        def go():
+            new, rep = IM.refresh(self.engine, self.part, fid, self.s.files)
+            box.update(rep)
+            self.s.change("Actualizar desde el original", lambda p: (p.clear(), p.update(new)))
+
+        def end(_g, err):
+            if err is not None:
+                self._warn(str(err))
+                return
+            self._touched()
+            self._show()
+            self.ui.say(tr("Actualizado: {same} caras siguen siendo las mismas, {new} nuevas y {gone} ya no están").format(**box))
+        self.work(go, end, "Leyendo el original…")
+
+    def bring_vector(self) -> None:
+        p = self._open_path(tr("Un dibujo de VECTOR o un SVG"), "Dibujos (*.pfvector *.svg)")
+        if p:
+            self.import_drawing(p)
+
+    def import_drawing(self, path: str) -> None:
+        face = next(iter(self.v.chosen_faces()), None)
+        where = {"face": face["ref"]} if face and face["kind"] == "plane" and face.get("ref") else "XY"
+        self.change("Croquis de VECTOR", lambda p: SR.from_file(p, path, plane=where), refit=not D.has_body(self.part), then=self._now_push)
+
+    def source_of(self, f: dict) -> tuple[dict | None, str]:
+        """(de dónde viene, ok|modified|missing) de un croquis o un cuerpo traído."""
+        src = next((s for s in self.part["sources"] if s["id"] == f.get("source")), None)
+        return src, "" if src is None else (IM if f["type"] == "import" else SR).state(src)
+
+    def refresh_source(self, f: dict) -> None:
+        if f["type"] == "import":
+            self.refresh_import(f["id"])
+            return
+
+        def go(p):
+            new = SR.refresh(p, f["source"])
+            p.clear()
+            p.update(new)
+        self.change("Actualizar desde el dibujo", go)
+
+    # ------------------------------------------------------------------ sacar
+    def export_dialog(self) -> None:
+        if self.s.shown is None or not self.s.shown.get("body"):
+            self.ui.say(tr("Aún no hay pieza que exportar"))
+            return
+        p = self._save_path(tr("Exportar la pieza"), self.s.doc["name"] + ".step", "STEP (*.step);;STL (*.stl);;3MF (*.3mf)")
+        if p:
+            self.export(p)
+
+    def export(self, path: str) -> None:
+        def end(r, err):
+            if err is not None:
+                self._warn(tr("No se ha exportado.") + "\n" + str(err))
+                return
+            text = tr("Guardado y vuelto a leer: el volumen coincide") + f" ({num(r['volume'] / 1000)} cm³)."
+            if r["warnings"]:
+                text += "\n\n" + tr("Se ha exportado sin esto, que tiene un fallo:") + "\n" + "\n".join(r["warnings"])
+            self._info(text)
+        self.work(lambda: X.export(self.engine, self.part, path, common=self.s.doc["params"], files=self.s.files), end, "Exportando…")
+
+    # ------------------------------------------------------------------ documento
+    def save_now(self, version: bool = False) -> None:
+        self._save.stop()
+        if self.fresh:
+            return
+        doc = self.s.doc
+        if doc is self._last and not version:
+            return
+        try:
+            ST.STORE.save(self.cfg, doc)
+            if version:
+                ST.STORE.snapshot(self.cfg, doc, label=tr("Guardada a mano"))
+                self.ui.say(tr("Versión guardada"))
+            self._last = doc
+        except OSError as e:
+            self._warn(tr("No se ha podido guardar la pieza: ") + str(e))
+
+    def _set_doc(self, doc: dict, fresh: bool) -> None:
+        self.v.cancel()
+        self.s = SS.Session(self.engine, doc, MESH, ST.STORE.project_dir(self.cfg, doc["id"]))
+        self.fresh, self._last, self.sel = fresh, None if fresh else doc, ""
+        self.set_tool("select")
+        self.docChanged.emit()
+        self.rebuild(True)
+
+    def new_doc(self) -> None:
+        if self.busy:
+            return
+        self.save_now()
+        self._set_doc(D.new_form(tr("Pieza sin título")), True)
+
+    def open_id(self, pid: str) -> bool:
+        if self.busy:
+            return False
+        self.save_now()
+        try:
+            doc, note = ST.open(self.cfg, pid)
+        except (OSError, ValueError) as e:
+            self._warn(str(e))
+            return False
+        self._set_doc(doc, False)
+        if note:
+            self._info(note)
+        return True
+
+    def open_dialog(self) -> None:
+        rows = [r for r in ST.listing(self.cfg) if r["id"] != self.s.doc["id"]]
+        if not rows:
+            self._info(tr("No hay más piezas guardadas."))
+            return
+        what = {"damaged": " · dañada: se abrirá lo último bueno", "unsaved": " · sin guardar", "newer": ""}
+        i = self._pick(tr("Pieza que quieres abrir:"), [f"{k + 1}. {r['name']}{tr(what.get(r['state'], ''))}" for k, r in enumerate(rows)])
+        if i >= 0:
+            self.open_id(rows[i]["id"])
+
+    def open_path(self, path: str) -> bool:
+        ext = os.path.splitext(path)[1].lower()
+        if ext in CAD_EXT:
+            return self.import_file(path)
+        if ext in DRAW_EXT:
+            self.import_drawing(path)
+            return True
+        if ext == D.EXT:
+            try:
+                return self.open_id(ST.STORE.import_file(self.cfg, path)["id"])
+            except (OSError, ValueError) as e:
+                self._warn(str(e))
+        return False
+
+    def rename(self) -> None:
+        n = self._name(tr("Nombre de la pieza:"), self.s.doc["name"])
+        if n:
+            self.s.doc["name"] = self.part["name"] = n[:200]
+            self._last = None
+            self._touched()
+            self.docChanged.emit()
+            self.changed.emit()
+
+    def versions(self) -> list[dict]:
+        return ST.STORE.versions(self.cfg, self.s.doc["id"])
+
+    def restore(self, path: str) -> None:
+        """Una versión de antes, como un paso más: se puede deshacer."""
+        try:
+            old = D.first(ST.STORE.restore_version(path))
+        except (OSError, ValueError) as e:
+            self._warn(str(e))
+            return
+        nxt = max(old["next"], self.part["next"])
+        self.change("Volver a una versión", lambda p: (p.clear(), p.update(old, next=nxt), None)[2], refit=True)
+
+    # ------------------------------------------------------------------ ventana
+    def dragEnterEvent(self, e) -> None:
+        if any(self._drops(u) for u in e.mimeData().urls()):
+            e.acceptProposedAction()
+
+    @staticmethod
+    def _drops(u) -> str:
+        p = u.toLocalFile()
+        return p if os.path.splitext(p)[1].lower() in (*CAD_EXT, *DRAW_EXT, D.EXT) else ""
+
+    def dropEvent(self, e) -> None:
+        p = next(filter(None, map(self._drops, e.mimeData().urls())), "")
+        if p:
+            e.acceptProposedAction()
+            QTimer.singleShot(0, lambda: self.open_path(p))
+
+    def shutdown(self) -> None:
+        self.cancel.set()
+        self.save_now()
+        self.v.release_gl()
+        if self.own:
+            self.engine.close()
+
+    def closeEvent(self, e) -> None:
+        self.shutdown()
+        super().closeEvent(e)
+
+
+def num(v: float, dec: int = 2) -> str:
+    return (f"{v:.{dec}f}".rstrip("0").rstrip(".") if dec else f"{v:.0f}").replace(".", ",") or "0"
+
+
+def main() -> int:
+    import theme as T
+    app = QApplication(sys.argv)
+    app.setStyleSheet(T.QSS)
+    w = FormsView(os.path.join(os.environ["APPDATA"], "PhootFlow"))
+    w.setWindowTitle("FORMS")
+    w.resize(1440, 880)
+    w.show()
+    if len(sys.argv) > 1:
+        QTimer.singleShot(0, lambda: w.open_path(sys.argv[1]))
+    return app.exec()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

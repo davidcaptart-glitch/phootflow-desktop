@@ -1,0 +1,370 @@
+"""La ventana de FORMS de verdad: dibujar, empujar, escribir, árbol, repetir, fallos, importar y guardar. Y el dibujo
+paso a paso (`forms.draft`), sin ventana."""
+import math
+import os
+import shutil
+import tempfile
+import unittest
+
+import tests._qt_env  # noqa: F401
+import numpy as np
+from PySide6.QtCore import QEventLoop, QPoint, Qt, QTimer
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication
+
+import theme as T
+from forms import doc as D
+from forms import draft as DR
+from forms import engine as E
+from forms import gestures as G
+from forms import store as ST
+from tests import forms_parts as P
+
+APP = QApplication.instance() or QApplication([])
+XY = G.frame_of("XY")
+
+
+def wait(ms=30, until=None, most=15000):
+    loop = QEventLoop()
+    if until is None:
+        QTimer.singleShot(ms, loop.quit)
+        loop.exec()
+        return True
+    t = 0
+    while not until() and t < most:
+        wait(20)
+        t += 20
+    return until()
+
+
+class Dibujo(unittest.TestCase):
+    def test_rect_circle_and_typed(self):
+        d = DR.Draft("rect", "XY")
+        self.assertIsNone(d.click((0, 0)))
+        d.hover((-5, 8))
+        self.assertEqual(d.typed("60x40"), ("rect", {"a": (0, 0), "b": (-60, 40)}))      # hacia donde va el ratón
+        d = DR.Draft("rect", "XY")
+        d.click((0, 0))
+        self.assertEqual(d.typed("10 × -4,5")[1]["b"], (10, -4.5))
+        d = DR.Draft("circle", "XY")
+        d.click((1, 2))
+        for bad in ("0", "-3", "a", "3x4"):
+            with self.assertRaises(ValueError):
+                d.typed(bad)
+        self.assertEqual(d.typed("7,5"), ("circle", {"c": (1, 2), "r": 7.5}))
+
+    def test_lines_close_and_arcs(self):
+        d = DR.Draft("line", "XY")
+        for p in ((0, 0), (10, 0), (10, 10)):
+            self.assertIsNone(d.click(p))
+        kind, got = d.click((0, 0))
+        self.assertEqual((kind, got["closed"], len(got["points"])), ("path", True, 3))
+        d = DR.Draft("arc", "XY")
+        d.click((-5, 0))
+        d.click((5, 0))
+        got = d.click((0, 5)) or d.finish()
+        self.assertEqual(got[0], "path")
+        arc = np.array(DR.arc_points((-5, 0), (5, 0), (0, 5)))
+        self.assertTrue(np.allclose(np.hypot(*arc.T), 5))
+
+    def test_snap(self):
+        s = DR.snap((0.3, 0.2), XY, [("origin", (0.0, 0.0))], 1.0, None, 1.0)
+        self.assertEqual(tuple(s.p), (0.0, 0.0))
+        self.assertTrue(s.text)
+        s = DR.snap((23.0, 5.2), XY, [], 1.0, (0.0, 5.0), 10.0)
+        self.assertEqual((s.axis, s.p[1]), (0, 5.0))                  # a lo largo de X desde el último punto
+        self.assertTrue(DR.inside([[(0, 0), (4, 0), (4, 4), (0, 4)], [(1, 1), (2, 1), (2, 2), (1, 2)]], (3, 3)))
+        self.assertFalse(DR.inside([[(0, 0), (4, 0), (4, 4), (0, 4)], [(1, 1), (2, 1), (2, 2), (1, 2)]], (1.5, 1.5)))
+
+
+class SinMotor(unittest.TestCase):
+    def test_it_opens_and_says_so(self):
+        from forms_view import FormsView
+
+        class None_:
+            packages = ""
+        cfg = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, cfg, True)
+        w = FormsView(cfg, None_())
+        said = []
+        w.ui.say = lambda t, *a: said.append(t)
+        w.set_tool("rect")
+        self.assertEqual(w.tool, "select")
+        self.assertFalse(w.change("x", lambda p: None))
+        self.assertEqual(len(said), 2)
+        w.save_now()
+        self.assertEqual(ST.listing(cfg), [])                         # mirar no guarda nada
+        w.deleteLater()
+
+
+@unittest.skipUnless(P.HAS and os.environ.get("QT_QPA_PLATFORM") != "offscreen", P.WHY + " o sin OpenGL")
+class Ventana(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.e = E.Engine()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.e.close()
+
+    def setUp(self):
+        from forms_view import FormsView
+        self.cfg = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.cfg, True)
+        self.w = w = FormsView(self.cfg, self.e)
+        w.setStyleSheet(T.QSS + w.styleSheet())
+        self.said = []
+        say = w.ui.say
+        w.ui.say = lambda t, *a: (self.said.append(t), say(t))
+        w._warn = w._info = self.said.append
+        w._ask = lambda t: (self.said.append(t), True)[1]
+        w.resize(1300, 820)
+        w.show()
+        wait(120)
+        self.v = w.v
+        if not self.v.r.ok:
+            self.skipTest("sin OpenGL 3.3")
+
+    def tearDown(self):
+        self.idle()
+        self.w.close()
+        self.w.deleteLater()
+
+    def idle(self):
+        wait(20)
+        self.assertTrue(wait(until=lambda: not self.w.busy))
+        wait(30)
+
+    def plate(self):
+        self.w._set_doc(D.new_form("Placa", P.plate()[0]), False)
+        self.idle()
+        self.assertAlmostEqual(self.vol, 60 * 40 * 8, delta=1e-6)
+
+    @property
+    def vol(self):
+        return self.w.s.shown["body"]["volume"]
+
+    @property
+    def types(self):
+        return [f["type"] for f in self.w.part["features"]]
+
+    def at(self, p, pane=None) -> QPoint:
+        """Dónde cae un punto de la pieza en una de las vistas."""
+        from render3d import gizmo as GZ
+        pane = self.v.layout3d.active if pane is None else pane
+        x, y, w, h = self.v.layout3d.rects(self.v.width(), self.v.height())[pane]
+        q, _ = GZ.project(self.v.layout3d.cams[pane], w, h, G.ZUP[:3, :3] @ np.array(p, float))
+        return QPoint(round(x + q[0, 0]), round(y + q[0, 1]))
+
+    def click(self, p, pane=None):
+        QTest.mouseMove(self.v, self.at(p, pane))
+        QTest.mouseClick(self.v, Qt.LeftButton, Qt.NoModifier, self.at(p, pane))
+
+    def type(self, text):
+        QTest.keyClicks(self.v, text)
+        QTest.keyClick(self.v, Qt.Key_Return)
+        self.idle()
+
+    def test_draw_push_and_type(self):
+        w = self.w
+        self.assertTrue(w.ui.empty.isVisible())
+        w.set_tool("rect")
+        self.assertFalse(w.ui.empty.isVisible())
+        self.click((0, 0, 0))
+        QTest.mouseMove(self.v, self.at((30, 20, 0)))
+        self.type("60x40")
+        self.assertEqual(self.types, ["sketch"])
+        self.assertTrue(next(iter(self.v.sketches.values()))["free"])
+        w.set_tool("push")
+        self.click((30, 20, 0))
+        self.assertIsNotNone(self.v._push)
+        self.type("8")
+        self.assertEqual(self.types, ["sketch", "extrude"])
+        self.assertAlmostEqual(self.vol, 60 * 40 * 8, delta=1e-6)
+        w.ui.fit()
+        w.set_tool("hole")
+        w.set_opt("hole.d", "10")
+        self.click((30, 20, 8))
+        self.idle()
+        self.assertAlmostEqual(self.vol, 60 * 40 * 8 - math.pi * 25 * 8, delta=1e-3)
+        w.set_tool("slot")
+        w.set_opt("slot.depth", "2")
+        w.set_opt("slot.w", "4")
+        self.click((8, 10, 8))
+        self.click((8, 30, 8))
+        self.idle()
+        self.assertEqual(self.types[-1], "slot")
+        self.assertEqual(w.s.failed, [])
+        n = len(self.types)
+        w.undo()
+        self.idle()
+        self.assertLess(len(self.types), n)
+        w.redo()
+        self.idle()
+        self.assertEqual(len(self.types), n)
+        self.assertEqual(self.said[:1], ["Empújalo (P) para darle volumen"])
+
+    def test_drag_and_type_in_the_four_views(self):
+        self.plate()
+        self.w.ui.set_mode("quad")
+        self.w.ui.fit()
+        self.w.set_tool("push")
+        wait(60)
+        self.assertEqual(len(self.v.layout3d.rects(100, 100)), 4)
+        main = self.v.layout3d.main
+        a, b = self.at((30, 20, 8), main), self.at((30, 20, 13), main)
+        QTest.mousePress(self.v, Qt.LeftButton, Qt.NoModifier, a)
+        self.assertIsNotNone(self.v._push)
+        QTest.mouseMove(self.v, (a + b) / 2)
+        QTest.mouseMove(self.v, b)
+        self.assertAlmostEqual(self.v._push.d, 5, delta=0.51)         # con el imán a la rejilla
+        self.assertEqual(len(self.v.faces), 1)                        # la cara elegida es la misma en las cuatro
+        d = self.v._push.d
+        QTest.mouseRelease(self.v, Qt.LeftButton, Qt.NoModifier, b)
+        self.idle()
+        self.assertAlmostEqual(self.vol, 60 * 40 * (8 + d), delta=1e-6)
+        self.click((30, 0, 5), 0)                                     # en el alzado: un clic y la medida
+        self.assertIsNotNone(self.v._push)
+        self.type("-2,125")
+        self.assertAlmostEqual(self.vol, 60 * 37.875 * (8 + d), delta=1e-6)
+        self.click((30, 2.125, 5), 0)
+        QTest.keyClick(self.v, Qt.Key_Escape)
+        self.assertIsNone(self.v._push)
+        QTest.keyClick(self.v, Qt.Key_Escape)
+        self.assertEqual(self.w.tool, "select")
+
+    def test_edges_patterns_and_the_tree(self):
+        self.plate()
+        w = self.w
+        w.set_tool("fillet")
+        k = next(i for i, e in enumerate(self.v.shown.edges) if np.allclose(e["mid"], (30, 0, 8)))
+        self.assertEqual(self.v.edge_at(self.at((25, 0, 8)).x(), self.at((25, 0, 8)).y()), k)
+        self.click((25, 0, 8))
+        self.assertEqual(self.v.edges, [k])
+        self.type("1,5")
+        self.assertEqual((self.types[-1], w.feature()["radius"]), ("fillet", 1.5))
+        w.set_value(w.sel, "radius", 2)
+        self.idle()
+        self.assertEqual(w.part["features"][-1]["radius"], 2)
+        # un agujero y sus copias
+        w.set_tool("hole")
+        w.set_opt("hole.d", "4")
+        self.click((10, 20, 8))
+        self.idle()
+        before = self.vol
+        w.set_tool("linear")
+        for key, v in (("linear.dir", "X"), ("linear.step", "ancho / 4"), ("linear.count", "3")):
+            w.set_opt(key, v)
+        w.apply()
+        self.idle()
+        self.assertEqual((self.types[-1], w.s.failed), ("linear", []))
+        self.assertAlmostEqual(before - self.vol, 2 * math.pi * 4 * 8, delta=1e-3)
+        # el árbol: una fila por operación, y la propiedad se cambia escribiendo
+        root = w.ui.tree.topLevelItem(0)
+        self.assertEqual(root.childCount(), len(self.types))
+        self.assertEqual(root.child(root.childCount() - 1).text(1), "×3")
+        e = w.ui.fields["count"]
+        e.setText("2")
+        e.editingFinished.emit()
+        self.idle()
+        self.assertAlmostEqual(before - self.vol, math.pi * 4 * 8, delta=1e-3)
+        self.assertFalse(w.type_value(w.sel, "count", "nada / 2"))    # una cuenta que no vale no cambia nada
+        self.assertIn("nada", self.said[-1])
+
+    def test_a_failure_is_shown_and_deleting_warns(self):
+        self.plate()
+        w = self.w
+        w.set_tool("fillet")
+        self.click((25, 0, 8))
+        self.type("300")
+        self.assertEqual(len(w.s.failed), 1)
+        self.assertTrue(w.ui.warn.isVisible())
+        self.assertIn("Redondeo 1", w.ui.warn_lbl.text())
+        self.assertIsNotNone(w.s.shown)                               # se sigue viendo la última buena
+        w.toggle_off(w.sel)
+        self.idle()
+        self.assertFalse(w.ui.warn.isVisible())
+        w.delete("f1")
+        self.assertIn("se borrarán también", self.said[-1])
+        self.idle()
+        self.assertEqual(self.types, [])
+
+    def test_revolve_and_draw_on_the_front(self):
+        w = self.w
+        w.ui.look("front")
+        w.set_tool("rect")
+        self.click((10, 0, 0))
+        QTest.mouseMove(self.v, self.at((20, 0, 20)))
+        self.type("10x20")
+        self.assertEqual(w.part["features"][0]["plane"], "XZ")
+        w.set_tool("revolve")
+        self.click((15, 0, 10))
+        self.idle()
+        self.assertEqual((self.types, w.s.failed), (["sketch", "revolve"], []))
+        self.assertAlmostEqual(self.vol, math.pi * (20 ** 2 - 10 ** 2) * 20, delta=1e-3)
+
+    def test_import_export_save_and_versions(self):
+        from forms import export as X
+        w = self.w
+        src = os.path.join(self.cfg, "pieza.step")
+        X.export(self.e, P.plate()[0], src)
+        w._choose_body = lambda r: (0, "new", False)
+        self.assertTrue(w.open_path(src))
+        self.idle()
+        self.assertEqual((self.types, w.s.doc["name"]), (["import"], "pieza"))
+        self.assertAlmostEqual(self.vol, 60 * 40 * 8, delta=1e-3)
+        self.assertEqual(w.source_of(w.part["features"][0])[1], "ok")
+        w.export(os.path.join(self.cfg, "sale.stl"))
+        self.idle()
+        self.assertTrue(os.path.getsize(os.path.join(self.cfg, "sale.stl")))
+        self.assertIn("coincide", self.said[-1])
+        w.save_now(True)
+        self.assertEqual(len(w.versions()), 1)
+        pid = w.s.doc["id"]
+        w.set_color("#AA3322")
+        self.idle()
+        w.restore(w.versions()[0]["path"])
+        self.idle()
+        self.assertNotEqual(w.part.get("color"), "#AA3322")
+        w.new_doc()
+        self.idle()
+        self.assertEqual(self.types, [])
+        self.assertEqual([r["id"] for r in ST.listing(self.cfg)], [pid])
+        self.assertTrue(w.open_id(pid))
+        self.idle()
+        self.assertAlmostEqual(self.vol, 60 * 40 * 8, delta=1e-3)
+        w._warn = self.said.append
+        bad = os.path.join(self.cfg, "mala.step")
+        with open(bad, "w") as f:
+            f.write("no es un STEP")
+        w.open_path(bad)
+        self.idle()
+        self.assertIn("No se ha podido importar «mala.step»", self.said[-1])
+
+    def test_moving_it_to_another_window_loses_nothing(self):
+        self.plate()
+        from PySide6.QtWidgets import QMainWindow
+        before = self.v.grab_image(1.0)
+        other = QMainWindow()
+        size = self.w.size()
+        other.setCentralWidget(self.w)
+        self.addCleanup(other.deleteLater)
+        self.w.setFixedSize(size)
+        other.show()
+        wait(200)
+        self.assertTrue(self.v.r.ok)
+        after = self.v.grab_image(1.0)
+        imgs = [i.convertToFormat(i.Format.Format_RGB32) for i in (before, after)]
+        a, b = (np.array(i.constBits(), np.uint8).astype(int) for i in imgs)
+        self.assertEqual(a.shape, b.shape)
+        self.assertLess(np.abs(a - b).mean(), 0.5)
+        self.assertGreater(a.std(), 5)                                # no es una imagen vacía
+        self.w.set_tool("push")
+        self.click((30, 20, 8))
+        self.assertIsNotNone(self.v._push)
+        self.v.cancel_push()
+        self.w.setParent(None)
+
+
+if __name__ == "__main__":
+    unittest.main()

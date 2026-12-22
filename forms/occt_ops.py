@@ -593,12 +593,12 @@ def op_sketch(st: State, s: dict) -> None:
     pl = s["plane"]
     if isinstance(pl, dict):
         if st.body is None:
-            raise Lost("El boceto se apoya en una cara y aún no hay pieza")
+            raise Lost("El croquis se apoya en una cara y aún no hay pieza")
         idx = find_faces(st.body, st.kin, pl["face"])
         frs = [face_frame(st.body.map.FindKey(i + 1)) for i in idx]
         fr = frs[0]
         if any(math.dist(f.o, fr.o) > 1e-7 or math.dist(f.n, fr.n) > 1e-9 for f in frs[1:]):
-            raise Doubt("La cara del boceto ahora podría ser más de una")
+            raise Doubt("La cara del croquis ahora podría ser más de una")
         if s["offset"]:
             fr = Frame(tuple(o + n * s["offset"] for o, n in zip(fr.o, fr.n)), fr.x, fr.n)
     else:
@@ -607,7 +607,7 @@ def op_sketch(st: State, s: dict) -> None:
 
 
 def _regions(sk: dict, fr: Frame, pick) -> list:
-    """Las regiones elegidas de un boceto (todas, sin elegir)."""
+    """Las regiones elegidas de un croquis (todas, sin elegir)."""
     if sk["issues"]:
         e = ValueError(sk["issues"][0]["message"])
         e.where = _xyz(fr.pt(sk["issues"][0]["p"]))
@@ -622,7 +622,7 @@ def _regions(sk: dict, fr: Frame, pick) -> list:
         if gone:
             raise Lost("El contorno elegido ya no existe")
     if not regs:
-        raise ValueError("El boceto no tiene ningún contorno cerrado")
+        raise ValueError("El croquis no tiene ningún contorno cerrado")
     return regs
 
 
@@ -733,7 +733,7 @@ def op_hole(st: State, s: dict) -> None:
             raise Lost("El centro elegido ya no existe")
         cs = [by[i] for i in s["centers"]]
     if not cs:
-        raise ValueError("El boceto no tiene centros (puntos sueltos o círculos)")
+        raise ValueError("El croquis no tiene centros (puntos sueltos o círculos)")
     d = s["depth"] if s["depth"] is not None else _reach(st.body.shape)
     for c in cs:
         circ = {"kind": "circle", "id": c["id"], "c": c["p"], "r": s["diameter"] / 2, "a": None, "b": None, "fwd": True}
@@ -1065,7 +1065,7 @@ def run(steps: list, progress=None) -> tuple[State, list, dict]:
                     raise (Lost if s.get("code") == "lost" else ValueError)(s["error"])
                 else:
                     if s.get("sketch") and s["sketch"] not in new.sketches:
-                        raise ValueError("Su boceto tiene un fallo")
+                        raise ValueError("Su croquis tiene un fallo")
                     APPLY[s["type"]](new, s)
                     if new.body is not None and new.body is not st.body and not valid(new.body.shape):
                         raise ValueError("El sólido que sale no es válido")
@@ -1171,6 +1171,7 @@ def _rebuild(data, d, progress) -> dict:
     st, failed, rounds = run(data["steps"], progress)
     out = {"ok": not failed, "failed": failed, "rounds": rounds, "notes": st.notes, "body": None,
            "solve_ms": round((time.perf_counter() - t) * 1000, 1)}
+    out["frames"] = {k: fr.as_list() for k, (fr, _) in st.sketches.items()}
     if st.refs and data.get("mesh") is not None:                # lo que solo se mira también se enseña
         m = data["mesh"]
         out["refs"] = {}
@@ -1184,7 +1185,6 @@ def _rebuild(data, d, progress) -> dict:
     lo, hi = _xyz(box.CornerMin()), _xyz(box.CornerMax())
     out["body"] = {"valid": valid(b.shape), "volume": volume(b.shape), "area": area(b.shape)[0],
                    "solids": len(subshapes(b.shape, SOLID)), "bbox": [lo, hi]}
-    out["frames"] = {k: fr.as_list() for k, (fr, _) in st.sketches.items()}
     if data.get("topology"):
         out["topology"] = topology(st)
     if data.get("mesh") is not None:

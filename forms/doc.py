@@ -16,7 +16,7 @@
 ```
 
 **Un documento y sus piezas** (D-240). El archivo admite varias desde ya; la primera versión de FORMS enseña una. Todo
-lo de una pieza (operaciones, boceto, gestos, motor) trabaja con la **pieza** (`first(doc)`), no con el documento. Una
+lo de una pieza (operaciones, croquis, gestos, motor) trabaja con la **pieza** (`first(doc)`), no con el documento. Una
 copia es un sitio donde está una pieza: su matriz de 3 × 4 solo gira y desplaza. `params` del documento valen en todas.
 Los ids no se reutilizan. Un archivo de versión 1 (la receta en la raíz) se abre como una pieza y una copia.
 
@@ -26,13 +26,13 @@ Se guarda la **receta**; el sólido se rehace. Un número puede ser un número o
 - `extrude`: `op` new/add/cut, `distance` (con signo: hacia donde mira el plano, o al revés), `through` (cortar todo).
   `pick` = entidades de los contornos elegidos (sin él, todos).
 - `hole`: un taladro en cada círculo o punto suelto del croquis (`centers` = los elegidos), hacia dentro de la cara.
-- `revolve`: contornos girados `angle` grados (360 sin decirlo) alrededor de `axis`: una línea del boceto, o «X»/«Y» de
+- `revolve`: contornos girados `angle` grados (360 sin decirlo) alrededor de `axis`: una línea del croquis, o «X»/«Y» de
   su plano; `op` y `pick` como en `extrude`. `slot`: ranura de `width` y `depth` a lo largo de las líneas o arcos del
-  boceto (`lines` = los elegidos), con las puntas redondas.
+  croquis (`lines` = los elegidos), con las puntas redondas.
 - `fillet` y `chamfer`: redondeo (`radius`) o chaflán a 45° (`distance`) de las aristas de `edges`. `push`: empujar o
   tirar de una cara plana (`face`, `distance`). `shell`: vaciar dejando `thickness` de pared, abierta por `open`.
 - `linear` (`dir`, `step`, `count`; `dir2`, `step2`, `count2` para una rejilla), `circular` (`axis`, `count`, `angle`) y
-  `mirror` (`plane`, como el de un boceto): repiten lo que hicieron las operaciones de `of`, o toda la pieza
+  `mirror` (`plane`, como el de un croquis): repiten lo que hicieron las operaciones de `of`, o toda la pieza
   («body»). `count` cuenta también la de partida. Un eje es «X», «Y», «Z» (por el origen) o una arista o cara con la
   dirección que tenía al elegirla: {"edge" | "face": referencia, "d": [x, y, z]}. Un redondeo no se repite.
 
@@ -69,7 +69,7 @@ TYPES = ("sketch", "extrude", "hole", "fillet", "push", "chamfer", "revolve", "s
 REPEATS = ("extrude", "hole", "push", "revolve", "slot", "linear", "circular", "mirror")      # lo que se puede repetir
 PLANES = ("XY", "XZ", "YZ")
 OPS = ("new", "add", "cut")
-NAMES = {"sketch": "Boceto", "extrude": "Extrusión", "hole": "Agujero", "fillet": "Redondeo", "push": "Empujar cara",
+NAMES = {"sketch": "Croquis", "extrude": "Extrusión", "hole": "Agujero", "fillet": "Redondeo", "push": "Empujar cara",
          "chamfer": "Chaflán", "revolve": "Revolución", "slot": "Ranura", "shell": "Vaciar", "linear": "Patrón lineal",
          "circular": "Patrón circular", "mirror": "Simetría", "import": "Importado"}
 MAX_COPIES = 500
@@ -135,7 +135,7 @@ def has_body(part: dict) -> bool:
 
 
 def uses(part: dict, fid: str) -> list[str]:
-    """Las operaciones que se apoyan directamente en `fid`: su boceto, sus caras o lo que repiten."""
+    """Las operaciones que se apoyan directamente en `fid`: su croquis, sus caras o lo que repiten."""
     def looks(x) -> bool:
         if isinstance(x, dict):
             return any(looks(v) for k, v in x.items() if k not in ("near", "sketch") or v == fid)
@@ -306,20 +306,20 @@ def ancestors(sk: dict) -> dict[str, list[str]]:
 
 
 def sketch_step(f: dict, values: dict) -> dict:
-    """El boceto resuelto y sus contornos. `ValueError` con lo que no cuadra (y `.where`, el punto, si se sabe)."""
+    """El croquis resuelto y sus contornos. `ValueError` con lo que no cuadra (y `.where`, el punto, si se sabe)."""
     sk = f["sketch"]
     bad = SK.problems(sk)
     if bad:
-        raise ValueError("El boceto tiene un problema: " + "; ".join(bad[:3]))
+        raise ValueError("El croquis tiene un problema: " + "; ".join(bad[:3]))
     sk, rep = SO.solve(sk, values)
     if not rep.ok:
         raise ValueError(rep.message)
     bad = SK.problems(sk)
     if bad:
-        raise ValueError("El boceto tiene un problema: " + "; ".join(bad[:3]))
+        raise ValueError("El croquis tiene un problema: " + "; ".join(bad[:3]))
     k = SK.tol.UNITS[sk["units"]] if sk["units"] != "mm" else 1.0
     if k != 1.0:
-        raise ValueError(f"El boceto está en «{sk['units']}»: pásalo antes a mm")
+        raise ValueError(f"El croquis está en «{sk['units']}»: pásalo antes a mm")
     pr = PR.profiles(sk)
     used = SK.used_points(sk)
     pts = [{"id": e["id"], "p": e["p"]} for e in sk["entities"]
@@ -403,7 +403,7 @@ def _more(s: dict, f: dict, vals: dict, solved: dict, kinds: dict, failed: set) 
             if e is None:
                 raise _Lost("La línea del eje ya no existe")
             if e["type"] != "line":
-                raise ValueError("El eje tiene que ser una línea del boceto")
+                raise ValueError("El eje tiene que ser una línea del croquis")
             s["axis"] = [SK.xy(sk, e["a"]), SK.xy(sk, e["b"])]
         s["angle"] = PA.number(360 if f.get("angle") is None else f["angle"], vals)
         if not 1e-6 <= abs(s["angle"]) <= 360 + 1e-9:
@@ -415,7 +415,7 @@ def _more(s: dict, f: dict, vals: dict, solved: dict, kinds: dict, failed: set) 
         if any(i not in have for i in ids):
             raise _Lost("La línea de la ranura ya no existe")
         if not ids:
-            raise ValueError("El boceto no tiene líneas para la ranura")
+            raise ValueError("El croquis no tiene líneas para la ranura")
         w = _positive(f["width"], vals, "El ancho de la ranura")
         s["depth"] = None if f.get("depth") is None else _positive(f["depth"], vals, "La profundidad")
         s["loops"] = [slot_loop(sk, i, w) for i in ids]
@@ -494,9 +494,9 @@ def plan(part: dict, upto: str | None = None, common: dict | None = None, files:
             elif s["type"] in ("extrude", "hole", "revolve", "slot"):
                 src = f.get("sketch")
                 if kinds.get(src) != "sketch":
-                    raise ValueError("No encuentro su boceto")
+                    raise ValueError("No encuentro su croquis")
                 if src in failed:
-                    raise ValueError("Su boceto tiene un fallo")
+                    raise ValueError("Su croquis tiene un fallo")
                 s["sketch"] = src
                 if s["type"] == "extrude":
                     s["op"] = f.get("op", "new")

@@ -1,0 +1,672 @@
+"""El lienzo de FORMS: el visor común de 3D más sus gestos (dibujar en una cara, empujar, elegir aristas y caras).
+
+Aquí se mira qué hay bajo el cursor y se enseña lo que se está haciendo, con el pintor de Qt; el motor solo trabaja al
+soltar. Lo que hay que hacer sale por `did(gesto, datos)` y la ventana lo lleva a la receta. Arrastrar con el botón
+derecho o el central gira o desplaza siempre, con cualquier herramienta; el izquierdo, solo con «Elegir».
+"""
+from __future__ import annotations
+
+import math
+
+import numpy as np
+from PySide6.QtCore import QPointF, QRectF, Qt, Signal
+from PySide6.QtGui import QColor, QPainterPath, QPen, QPolygonF
+
+import brand_icons as BI
+import theme as T
+from forms import draft as DR
+from forms import gestures as G
+from render3d import gizmo as GZ
+from render3d import scene as SC
+from render3d.viewer import DRAG, SceneViewer
+from render3d.views import ORDERS, VIEWS
+
+ACCENT = BI.ACCENT["forms"]
+AXIS = (QColor("#E5484D"), QColor("#52B65B"), QColor("#4C86EE"))        # X, Y y Z de la pieza
+DRAW = ("line", "rect", "circle", "arc", "polygon", "slot")
+ON_FACE = ("slot", "hole")                    # solo en una cara de la pieza
+EDGE = ("fillet", "chamfer")
+NEAR = 10                                     # px a los que se coge una arista o un punto
+TO = np.linalg.inv(G.ZUP)[:3, :3]
+UP = G.ZUP[:3, :3]
+WORLD = {"top": "XY", "bottom": "XY", "front": "XZ", "back": "XZ", "right": "YZ", "left": "YZ"}
+
+
+def fine_step(px: float) -> float:
+    """El paso del imán: 1, 2 o 5 × 10ⁿ mm que ocupe al menos 4 píxeles (la rejilla que se ve va de diez en diez)."""
+    v = max(px * 4, 1e-6)
+    d = 10.0 ** math.floor(math.log10(v))
+    return next(k * d for k in (1, 2, 5, 10) if k * d >= v * 0.999)
+
+
+class FormsViewer(SceneViewer):
+    did = Signal(str, object)                 # gesto y datos
+    said = Signal(str)                        # por qué algo no se puede
+    chosen = Signal()                         # caras o aristas elegidas
+    measuring = Signal(str, str)              # qué se mide y cuánto (o lo escrito)
+    toolWanted = Signal(str)                  # Esc: volver a «Elegir»
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.shown: G.Shown | None = None
+        self.sketches: dict[str, dict] = {}   # {id: outlines + frame + free}
+        self.color = "#B9BDC6"
+        self.work = "select"
+        self.sides = 6
+        self.ready = True                     # False = sin motor: solo se mira
+        self.edges: list[int] = []            # aristas elegidas
+        self.marked: set[str] = set()         # croquis elegidos en el árbol
+        self.where_bad: list = []             # puntos de los fallos
+        self.draft: DR.Draft | None = None
+        self._push: G.Push | None = None
+        self._pull: dict | None = None        # {sketch, region} si lo que se empuja es un contorno
+        self._free = False                    # se soltó sin arrastrar: la cara sigue al ratón
+        self._face = -1
+        self._typed = ""
+        self._hover: dict = {}
+        self.select_by = "face"
+        self.set_option("select", ACCENT)
+        self.set_option("z_up", True)
+
+    # --- lo que se enseña
+    def show_result(self, r: dict | None, sketches: dict | None = None, refit: bool = False) -> None:
+        self.shown = G.Shown(r) if r and r.get("mesh") else None
+        self.sketches = sketches or {}
+        self.draft, self._push, self._pull, self._free, self._typed, self._hover, self.edges = None, None, None, False, "", {}, []
+        sc = self.shown.scene(self.color)[0] if self.shown else SC.new_scene()
+        for k, (pos, nrm, tri) in (G.refs(r) if r else {}).items():
+            mat = SC.add_material(sc, SC.material(color="#7E93B5", opacity=0.35, alpha="blend"))
+            SC.add_object(sc, SC.prim(pos, tri, nrm, mat=mat), "Referencia", G.ZUP, oid=f"ref-{k}")
+        self.nodes, self.faces = [], []
+        self.set_scene(sc, refit)
+        self._sel_dirty = True
+        self._tell()
+        self.chosen.emit()
+
+    def bbox(self):
+        """Lo que hay que encuadrar: la pieza y sus croquis."""
+        pts = [np.array(SC.bbox(self.sc))] if self.sc and SC.bbox(self.sc) else []
+        for s in self.sketches.values():
+            if s["free"] or not pts:
+                pts += [self._lift(s["frame"], ln) @ UP.T for ln, _c in s["lines"]]
+        if not pts:
+            return np.array([-90.0, 0, -90]), np.array([90.0, 40, 90])      # sin nada: un trozo de suelo
+        p = np.vstack(pts)
+        lo, hi = p.min(axis=0), p.max(axis=0)
+        grow = max(float(np.linalg.norm(hi - lo)) * 0.02, 1e-3)
+        return lo - grow, hi + grow
+
+    @staticmethod
+    def _lift(frame: dict, pts, h: float = 0.0) -> np.ndarray:
+        o, x, y, n = (np.array(frame[k], float) for k in "oxyn")
+        q = np.array(pts, float).reshape(-1, 2)
+        return o + q[:, :1] * x + q[:, 1:2] * y + n * h
+
+    # --- herramientas
+    def set_work(self, tool: str) -> None:
+        self.cancel()
+        self.work = tool
+        self.set_tool("measure" if tool == "dim" else "select")
+        self.nav = "orbit"
+        self._hover = {}
+        if tool not in EDGE + ("linear", "circular", "select"):
+            self.edges = []
+        if tool not in ("shell", "circular", "mirror", "select"):
+            self.select([], [])
+        self.setCursor(Qt.CrossCursor if tool in DRAW + ("hole",) else Qt.ArrowCursor)
+        self.chosen.emit()
+        self.update()
+
+    def cancel(self) -> bool:
+        """Deja lo que hay a medias. False si no había nada."""
+        had = bool(self.draft or self._push or self._typed)
+        self.draft, self._free = None, False
+        if self._push:
+            self.cancel_push()
+        self._typed = ""
+        self._tell()
+        self.update()
+        return had
+
+    def _tell(self) -> None:
+        what, much = "", ""
+        if self._push:
+            what, much = "Distancia", GZ.show(self._push.d)
+        elif self.draft:
+            what, much = self.draft.measure()
+        if self._typed:
+            what, much = what or "Medida", self._typed + "▏"
+        self.measuring.emit(what, much)
+
+    # --- qué hay bajo el cursor
+    def _part_ray(self, x, y):
+        """El rayo del cursor en los ejes de la pieza."""
+        got = self.layout3d.ray(x, y, self.width(), self.height())
+        return (TO @ got[1], TO @ got[2]) if got else None
+
+    def face_at(self, x, y) -> tuple[int, np.ndarray] | None:
+        """(nº de cara, punto en la pieza)"""
+        hit = self.pick(x, y) if self.shown else None
+        if not hit or str(hit["node"]).startswith("ref-") or hit["node"] == "previa":
+            return None
+        return hit["face"], TO @ hit["point"]
+
+    def region_at(self, x, y) -> dict | None:
+        """El contorno cerrado de un croquis sin usar que hay bajo el cursor, si no lo tapa la pieza."""
+        ray = self._part_ray(x, y)
+        if not ray:
+            return None
+        o, u = ray
+        face = self.face_at(x, y)
+        far = float((face[1] - o) @ u) if face else math.inf
+        best = None
+        for fid, s in self.sketches.items():
+            p = G.on_plane(s["frame"], o, u) if s["free"] else None
+            if p is None:
+                continue
+            q = self._lift(s["frame"], [p])[0]
+            t = float((q - o) @ u)
+            if t > far + 1e-3 * max(1.0, abs(far)) or (best and t >= best["t"]):
+                continue
+            for r in s["regions"]:
+                if DR.inside(r["rings"], p):
+                    best = {"sketch": fid, "region": r, "frame": s["frame"], "point": q, "t": t}
+        return best
+
+    def edge_at(self, x, y) -> int:
+        """La arista de la pieza más cercana al cursor que no esté tapada, o -1."""
+        i = self.layout3d.at(x, y, self.width(), self.height())
+        if self.shown is None or i is None:
+            return -1
+        a, b, w, h = self._rect(i)
+        cam, at = self.layout3d.cams[i], np.array([x - a, y - b])
+        face = self.face_at(x, y)
+        on = set() if face is None else {k for k, e in enumerate(self.shown.edges) if face[0] in e["faces"]}
+        best, most = -1, math.inf
+        for k, line in enumerate(self.shown.lines):
+            q, ok = GZ.project(cam, w, h, np.array(line) @ UP.T)
+            if len(q) < 2 or not ok.all():
+                continue
+            p, v = q[:-1], np.diff(q, axis=0)
+            t = np.clip(((at - p) * v).sum(1) / np.maximum((v * v).sum(1), 1e-12), 0, 1)
+            d = float(np.min(np.linalg.norm(p + v * t[:, None] - at, axis=1)))
+            if d <= NEAR and d + (0 if not on or k in on else NEAR) < most:      # antes, las de la cara que se toca
+                best, most = k, d + (0 if not on or k in on else NEAR)
+        return best
+
+    def _scale(self, i: int, at) -> float:
+        """mm que ocupa un píxel a la altura de un punto de la pieza."""
+        return GZ.mm_per_px(self.layout3d.cams[i], self._rect(i)[3], UP @ np.array(at, float))
+
+    def plane_at(self, x, y):
+        """Dónde se dibujaría: la cara plana que se toca, o el plano del suelo (en una vista plana, el suyo)."""
+        around = ((0, 0), (0, 5), (0, -5), (5, 0), (-5, 0))              # justo en el borde de una cara, esa cara
+        got = next(filter(None, (self.face_at(x + a, y + b) for a, b in around)), None)
+        if got:
+            f = self.shown.faces[got[0]]
+            return f if f["kind"] == "plane" and f.get("ref") else None
+        i = self.layout3d.at(x, y, self.width(), self.height())
+        return WORLD.get(getattr(self.layout3d.cams[i], "view", ""), "XY") if i is not None else None
+
+    def _point(self, x, y, where, last=None, magnet=True, extra=()) -> DR.Snap | None:
+        """El punto del plano bajo el cursor, ya con el imán."""
+        ray = self._part_ray(x, y)
+        i = self.layout3d.at(x, y, self.width(), self.height())
+        fr = G.frame_of(where)
+        p = G.on_plane(fr, *ray) if ray and i is not None else None
+        if p is None:
+            return None
+        if not (magnet and self.magnet):
+            return DR.Snap(p)
+        px = self._scale(i, self._lift(fr, [p])[0])
+        near = [("origin", (0.0, 0.0))] + list(extra) + DR.marks(fr, self.shown.edges if self.shown else [])
+        for s in self.sketches.values():
+            if np.allclose(s["frame"]["o"], fr["o"]) and np.allclose(s["frame"]["n"], fr["n"]):
+                near += [("end", ln[0]) for ln, c in s["lines"] if not c] + [("end", q) for q in s["points"]]
+        return DR.snap(p, fr, near, NEAR * px, last, fine_step(px))
+
+    # --- empujar
+    def begin_push(self, x: float, y: float) -> bool:
+        reg = self.region_at(x, y)
+        if reg:
+            self._pull = reg
+            self._push, self._face, self._typed = G.Push({"frame": reg["frame"]}, reg["point"], self._step(x, y, reg["point"])), -1, ""
+            self._tell()
+            self.update()
+            return True
+        got = self.face_at(x, y)
+        if not got or self.shown.faces[got[0]]["kind"] != "plane":
+            return False
+        self._pull, self._face, self._typed = None, got[0], ""
+        self._push = G.Push(self.shown.faces[got[0]], got[1], self._step(x, y, got[1]))
+        pos, tri = self.shown.prism(got[0])
+        self._clear_preview()
+        mat = SC.add_material(self.sc, SC.material(color=ACCENT))
+        SC.add_object(self.sc, SC.prim(pos, tri, mat=mat, face=np.zeros(len(tri), int)), "Vista previa", oid="previa")
+        self._move_preview()
+        self.select([], [(self.shown.oid, 0, got[0])])
+        self._dirty = True
+        return True
+
+    def _step(self, x, y, at) -> float:
+        i = self.layout3d.at(x, y, self.width(), self.height())
+        return fine_step(self._scale(i, at)) if i is not None else 1.0
+
+    def _clear_preview(self) -> None:
+        self.sc["nodes"] = [n for n in self.sc["nodes"] if n["id"] != "previa"]
+
+    def _move_preview(self) -> None:
+        d = self._push.d if self._push else 0.0
+        if self._pull is None:
+            m = G.ZUP @ G.stretch(self._push.face["frame"], d if abs(d) > 1e-6 else 1e-3)
+            SC.node(self.sc, "previa")["matrix"] = m.tolist()
+            self.set_option("xray", d < 0 or self._xray)     # hacia dentro, lo que se quita se ve a través de la pieza
+        self._tell()
+        self.update()
+
+    _xray = False
+
+    def set_xray(self, on: bool) -> None:
+        self._xray = on
+        self.set_option("xray", on)
+
+    def drag_push(self, x: float, y: float, magnet: bool = True) -> None:
+        ray = self._part_ray(x, y)
+        if self._push and ray:
+            self._push.to(*ray, magnet and self.magnet)
+            self._move_preview()
+
+    def end_push(self, d: float | None = None) -> None:
+        """Suelta: con `d`, esa medida exacta."""
+        if self._push is None:
+            return
+        got, face, pull = self._push.d if d is None else d, self._face, self._pull
+        self.cancel_push()
+        if abs(got) > 1e-9:
+            if pull:
+                self.did.emit("pull", {"sketch": pull["sketch"], "pick": self._pick_of(pull), "d": got})
+            else:
+                self.did.emit("push", {"face": self.shown.faces[face], "d": got})
+
+    def _pick_of(self, reg: dict):
+        """Qué contorno se guarda: nada si el croquis solo tiene uno."""
+        return None if len(self.sketches[reg["sketch"]]["regions"]) == 1 else list(reg["region"]["pick"])
+
+    def cancel_push(self) -> None:
+        self._push, self._pull, self._typed, self._free = None, None, "", False
+        self.set_option("xray", self._xray)
+        self._clear_preview()
+        self._dirty = True
+        self.select([], [])
+        self._tell()
+        self.update()
+
+    # --- ratón
+    def _out(self, got) -> None:
+        """Lo que devuelve el dibujo: si está completo, se manda."""
+        self._typed = ""
+        if got:
+            where = self.draft.where
+            self.draft = None
+            self.did.emit(got[0], {"where": where, **got[1]})
+        self._tell()
+        self.update()
+
+    def _start_draft(self, x, y, mods) -> bool:
+        where = self.plane_at(x, y)
+        if where is None:
+            self.said.emit("Solo se puede dibujar en una cara plana: esta es curva")
+            return False
+        if self.work in ON_FACE and isinstance(where, str):
+            self.said.emit(("El agujero" if self.work == "hole" else "La ranura") + " va en una cara plana de la pieza")
+            return False
+        s = self._point(x, y, where, None, not mods & Qt.ControlModifier)
+        if s is None:
+            return False
+        if self.work == "hole":
+            self.did.emit("hole", {"where": where, "c": s.p})
+            return False
+        self.draft = DR.Draft(self.work, where, self.sides)
+        self.draft.click(s.p)
+        self._tell()
+        return True
+
+    def _draft_point(self, x, y, mods) -> DR.Snap | None:
+        d = self.draft
+        first = [("start", d.pts[0])] if d.tool in DR.CHAIN and len(d.pts) > 2 - (d.tool == "arc") else []
+        return self._point(x, y, d.where, d.last, not mods & Qt.ControlModifier, first)
+
+    def mousePressEvent(self, e) -> None:
+        x, y, lay, w, h = e.position().x(), e.position().y(), self.layout3d, self.width(), self.height()
+        i = lay.at(x, y, w, h)
+        if e.button() != Qt.LeftButton or self._press or i is None or lay.splitter(x, y, w, h) or not self.ready \
+                or self.work in ("select", "dim"):
+            return super().mousePressEvent(e)
+        self.set_active(i)
+        if self._cube_click(i, x, y):
+            return
+        mine = {"mine": True, "button": e.button(), "at": (x, y), "moved": False, "first": False}
+        if self.work in DRAW + ("hole",):
+            if self.draft is None:
+                mine["first"] = self._start_draft(x, y, e.modifiers())
+            else:
+                s = self._draft_point(x, y, e.modifiers())
+                if s:
+                    self._out(self.draft.click(s.p))
+            self._press = mine
+        elif self.work == "push":
+            if self._push:                                   # segundo clic: ahí se queda
+                self._press = {**mine, "end": True}
+                self.drag_push(x, y, not e.modifiers() & Qt.ControlModifier)
+            elif self.begin_push(x, y):
+                self._press = mine
+            else:
+                if self.face_at(x, y):
+                    self.said.emit("Solo se puede empujar una cara plana: esta es curva")
+                super().mousePressEvent(e)
+        else:
+            super().mousePressEvent(e)
+
+    def mouseMoveEvent(self, e) -> None:
+        x, y, p = e.position().x(), e.position().y(), self._press
+        free = not e.modifiers() & Qt.ControlModifier
+        if p and p.get("mine"):
+            if abs(x - p["at"][0]) + abs(y - p["at"][1]) >= DRAG:
+                p["moved"] = True
+            if self._push and not self._typed:
+                self.drag_push(x, y, free)
+        elif p:
+            return super().mouseMoveEvent(e)
+        elif self._push and self._free and not self._typed:
+            self.drag_push(x, y, free)
+        else:
+            super().mouseMoveEvent(e)
+        if self.draft:
+            s = self._draft_point(x, y, e.modifiers())
+            if s:
+                self._hover = {"snap": s, "where": self.draft.where}
+                self.draft.hover(s.p)
+                self._tell()
+                self.update()
+        elif not p and not self._push:
+            self._look(x, y, e.modifiers())
+
+    def _look(self, x, y, mods) -> None:
+        """Lo que se marcaría al pulsar ahora."""
+        old, new = self._hover, {}
+        if self.work in DRAW + ("hole",) and self.ready:
+            where = self.plane_at(x, y)
+            if where is not None and not (self.work in ON_FACE and isinstance(where, str)):
+                new = {"where": where, "snap": self._point(x, y, where, None, not mods & Qt.ControlModifier)}
+        elif self.work in ("push", "revolve") and self.ready:
+            reg = self.region_at(x, y)
+            got = None if reg or self.work == "revolve" else self.face_at(x, y)
+            new = {"region": reg} if reg else {"where": self.shown.faces[got[0]]} if got and \
+                self.shown.faces[got[0]]["kind"] == "plane" else {}
+        elif self.work in EDGE:
+            k = self.edge_at(x, y)
+            new = {"edge": k} if k >= 0 else {}
+        if new or old:
+            self._hover = new
+            self.update()
+
+    def leaveEvent(self, e) -> None:
+        super().leaveEvent(e)
+        if self._hover and not self.draft:
+            self._hover = {}
+            self.update()
+
+    def mouseReleaseEvent(self, e) -> None:
+        p = self._press
+        if not p or not p.get("mine"):
+            return super().mouseReleaseEvent(e)
+        if e.button() != p["button"]:
+            return
+        self._press = None
+        if self._push:
+            if p.get("end") or (p["moved"] and not self._typed):
+                self.end_push()
+            else:
+                self._free = True                            # un clic: la cara queda cogida y sigue al ratón
+        elif self.draft and p["first"] and p["moved"] and self.draft.arc_end is None:
+            s = self._draft_point(e.position().x(), e.position().y(), e.modifiers())      # arrastrar también dibuja
+            if s:
+                self._out(self.draft.click(s.p))
+
+    def mouseDoubleClickEvent(self, e) -> None:
+        if self.work in ("select", "dim"):
+            return super().mouseDoubleClickEvent(e)
+        if self.draft and self.draft.bends and e.button() == Qt.LeftButton:
+            self._out(self.draft.finish())
+        elif not self.draft and not self._push:
+            self.mousePressEvent(e)
+
+    def _click(self, x: float, y: float, add: bool) -> None:
+        """Un clic que no dibuja: elegir caras, aristas o un contorno."""
+        w = self.work
+        if w == "revolve":
+            reg = self.region_at(x, y)
+            if reg:
+                self.did.emit("revolve", {"sketch": reg["sketch"], "region": reg["region"], "pick": self._pick_of(reg)})
+            else:
+                self.said.emit("Toca un contorno cerrado de un croquis sin usar")
+            return
+        edge = self.edge_at(x, y) if w in EDGE + ("linear", "circular", "select") else -1
+        if w in EDGE:                                        # cada clic añade o quita
+            if edge >= 0:
+                self.edges = [k for k in self.edges if k != edge] + [edge] * (edge not in self.edges)
+        elif edge >= 0:
+            self.edges = [k for k in self.edges if k != edge] + [edge] * (edge not in self.edges) if add else [edge]
+            self.select([], self.faces if add else [])
+        else:
+            got = self.face_at(x, y)
+            key = None if got is None else (self.shown.oid, 0, got[0])
+            if w == "shell":
+                add = True
+            if not add:
+                self.edges = []
+            new = [] if key is None else [key]
+            self.select([], [f for f in self.faces if f not in new] + [f for f in new if f not in self.faces] if add else new)
+            self.picked.emit(got)
+        self.chosen.emit()
+        self.update()
+
+    def chosen_faces(self) -> list[dict]:
+        return [self.shown.faces[f[2]] for f in self.faces if self.shown and f[0] == self.shown.oid]
+
+    def chosen_edges(self) -> list[dict]:
+        return [self.shown.edges[k] for k in self.edges] if self.shown else []
+
+    def mark(self, fid: str) -> None:
+        """Lo elegido en el árbol: sus caras y su croquis, en las cuatro vistas."""
+        self.marked = {fid} if fid in self.sketches else set()
+        self.edges = []
+        if self.shown and not self._push:
+            self.select([], [(self.shown.oid, 0, i) for i, f in enumerate(self.shown.faces)
+                             if fid and any(n.startswith(fid + "/") for n in f["names"])])
+        self.update()
+
+    # --- teclado
+    def keyPressEvent(self, e) -> None:
+        t, k = e.text(), e.key()
+        enter = k in (Qt.Key_Return, Qt.Key_Enter)
+        if self.work in ("select", "dim") and not self._typed:
+            if k == Qt.Key_Escape and self.work == "select" and (self.faces or self.edges):
+                self.edges = []
+                self.select([], [])
+                self.chosen.emit()
+                return
+            if k == Qt.Key_Escape and not self.points:
+                return self.toolWanted.emit("select")
+            return super().keyPressEvent(e)
+        if k == Qt.Key_Escape:
+            if not self.cancel():
+                self.toolWanted.emit("select")
+        elif enter:
+            text, self._typed = self._typed, ""
+            try:
+                if self._push:
+                    v = GZ.number(text)
+                    if v is not None:
+                        self.end_push(v)
+                elif self.draft:
+                    self._out(self.draft.typed(text) if text else self.draft.finish())
+                else:
+                    self.did.emit("enter", text)
+            except ValueError as err:
+                self.said.emit(str(err))
+        elif k == Qt.Key_Backspace and (self._typed or self.draft):
+            if self._typed:
+                self._typed = self._typed[:-1]
+            elif not self.draft.back():
+                self.draft = None
+        elif t and t in "0123456789,.-" or t and t in "xX×;*" and self._typed:
+            self._typed += t
+            v = GZ.number(self._typed)
+            if self._push and v is not None:
+                self._push.d = v
+                self._move_preview()
+        else:
+            return super().keyPressEvent(e)
+        self._tell()
+        self.update()
+
+    # --- pintar encima
+    def paint_over(self, p) -> None:
+        for i, (x, y, w, h) in self.layout3d.rects(self.width(), self.height()).items():
+            p.save()
+            p.setClipRect(x, y, w, h)
+            p.translate(x, y)
+            self._over(p, self.layout3d.cams[i], w, h)
+            p.restore()
+            if self.layout3d.mode == "quad" and len(self.layout3d.shown()) > 1:
+                on = i == self.layout3d.active
+                p.setPen(QPen(QColor(ACCENT if on else T.LINE), 2 if on else 1))
+                p.setBrush(Qt.NoBrush)
+                p.drawRect(QRectF(x + 1, y + 1, w - 2, h - 2))
+
+    def _path(self, cam, w, h, pts, close=False) -> QPainterPath | None:
+        q, ok = GZ.project(cam, w, h, np.array(pts, float).reshape(-1, 3) @ UP.T)
+        if not ok.all():
+            return None
+        out = QPainterPath()
+        out.addPolygon(QPolygonF([QPointF(float(a), float(b)) for a, b in q]))
+        if close:
+            out.closeSubpath()
+        return out
+
+    def _over(self, p, cam, w, h) -> None:
+        soft = QColor(ACCENT)
+        soft.setAlpha(70)
+
+        def line(pts, color, width=1.6, style=Qt.SolidLine):
+            q = self._path(cam, w, h, pts)
+            if q is not None:
+                p.setPen(QPen(QColor(color), width, style, Qt.RoundCap, Qt.RoundJoin))
+                p.setBrush(Qt.NoBrush)
+                p.drawPath(q)
+
+        def fill(rings, frame, color, d=0.0):
+            path = QPainterPath()
+            path.setFillRule(Qt.OddEvenFill)
+            for r in rings:
+                q = self._path(cam, w, h, self._lift(frame, r, d), True)
+                if q is None:
+                    return
+                path.addPath(q)
+            p.setPen(Qt.NoPen)
+            p.setBrush(color)
+            p.drawPath(path)
+
+        def dot(at, color, r=4.0):
+            q, ok = GZ.project(cam, w, h, UP @ np.array(at, float))
+            if ok[0]:
+                p.setPen(QPen(QColor(T.CHROME), 1.2))
+                p.setBrush(QColor(color))
+                p.drawEllipse(QPointF(*map(float, q[0])), r, r)
+            return q[0] if ok[0] else None
+        # croquis sin usar, y el elegido en el árbol
+        for fid, s in self.sketches.items():
+            mark = fid in self.marked
+            if not (s["free"] or mark):
+                continue
+            for r in s["regions"] if s["free"] else ():
+                fill(r["rings"], s["frame"], soft)
+            for ln, cons in s["lines"]:
+                line(self._lift(s["frame"], ln), ACCENT if mark or not cons else T.MUTED, 2.4 if mark else 1.6,
+                     Qt.DashLine if cons else Qt.SolidLine)
+            for q in s["points"]:
+                dot(self._lift(s["frame"], [q])[0], ACCENT, 3.0)
+        # aristas elegidas y lo que hay bajo el cursor
+        for k in self.edges:
+            line(self.shown.lines[k], ACCENT, 3.4)
+        hov = self._hover
+        if hov.get("edge", -1) >= 0 and self.shown and hov["edge"] < len(self.shown.lines) and hov["edge"] not in self.edges:
+            line(self.shown.lines[hov["edge"]], T.WHITE, 3.0)
+        if hov.get("region") and not self._push:
+            fill(hov["region"]["region"]["rings"], hov["region"]["frame"], soft)
+        where = self.draft.where if self.draft else hov.get("where")
+        if isinstance(where, dict) and self.shown and not self._push:
+            for e, ln in zip(self.shown.edges, self.shown.lines):
+                if any(self.shown.faces[k] is where for k in e["faces"]):
+                    line(ln, ACCENT, 2.0)
+        if self._push:
+            self._over_push(p, cam, w, h, line, fill)
+        self._over_draft(p, cam, w, h, line, dot)
+        for at in self.where_bad:
+            dot(at, T.DANGER, 5.0)
+
+    def _over_push(self, p, cam, w, h, line, fill) -> None:
+        d, pu = self._push.d, self._pull
+        if pu:
+            veil = QColor(T.DANGER if d < 0 and self.shown else ACCENT)
+            veil.setAlpha(90)
+            fr = pu["frame"]
+            fill(pu["region"]["rings"], fr, veil, d)
+            for r in pu["region"]["rings"]:
+                for t in (0.0, d):
+                    line(self._lift(fr, r + r[:1], t), T.WHITE, 1.6)
+                for q in r if len(r) < 13 else r[:: max(1, len(r) // 4)]:
+                    line(np.vstack([self._lift(fr, [q]), self._lift(fr, [q], d)]), T.WHITE, 1.2)
+        self._tag(p, cam, w, h, self._push.p + self._push.n * d, (self._typed + "▏ mm") if self._typed else GZ.show(d))
+
+    def _over_draft(self, p, cam, w, h, line, dot) -> None:
+        hov, d = self._hover, self.draft
+        s: DR.Snap | None = hov.get("snap")
+        fr = G.frame_of(d.where) if d else G.frame_of(hov["where"]) if s and hov.get("where") is not None else None
+        if fr is None:
+            return
+        if d:
+            for ln in d.lines():
+                line(self._lift(fr, ln), T.WHITE, 2.0)
+            for q in d.pts:
+                dot(self._lift(fr, [q])[0], T.WHITE, 3.2)
+        if s:
+            col = AXIS[s.axis] if s.axis >= 0 else QColor(T.SNAP if s.text else T.WHITE)
+            if s.axis >= 0 and d and d.last:                 # la guía toma el color del eje
+                a, b = self._lift(fr, [d.last, s.p])
+                line(np.vstack([a - (b - a) * 20, b + (b - a) * 20]), col, 1.2, Qt.DashLine)
+            dot(self._lift(fr, [s.p])[0], col, 4.0)
+            what, much = d.measure() if d else ("", "")
+            text = " · ".join(t for t in ((self._typed + "▏") if self._typed else much, s.text) if t)
+            if text:
+                self._tag(p, cam, w, h, self._lift(fr, [s.p])[0], text, col if s.text else None)
+
+    def _tag(self, p, cam, w, h, at, text: str, edge=None) -> None:
+        q, ok = GZ.project(cam, w, h, UP @ np.array(at, float))
+        if not ok[0]:
+            return
+        wide = p.fontMetrics().horizontalAdvance(text) + 18
+        box = QRectF(min(q[0, 0] + 14, w - wide - 6), max(6.0, q[0, 1] - 34), wide, 24)
+        p.setPen(QPen(QColor(edge), 1.2) if edge is not None else QPen(QColor(T.EDGE), 1))
+        p.setBrush(QColor(T.CHROME))
+        p.drawRoundedRect(box, 6, 6)
+        p.setPen(QColor(T.TEXT_STRONG))
+        p.drawText(box, Qt.AlignCenter, text)
+
+
+def title(viewer, i: int) -> str:
+    """El nombre de lo que enseña un hueco."""
+    lay = viewer.layout3d
+    name = getattr(lay.cams[i], "view", "") or ORDERS[lay.order][i]
+    return "Perspectiva" if name == "persp" else VIEWS[name][0]

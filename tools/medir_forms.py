@@ -19,7 +19,8 @@ from forms import doc as D  # noqa: E402
 from forms import engine as E  # noqa: E402
 from forms import gestures as G  # noqa: E402
 from forms import session as SS  # noqa: E402
-from forms.proof_view import MESH, FormsViewer  # noqa: E402
+from forms_canvas import FormsViewer  # noqa: E402
+from forms_view import MESH  # noqa: E402
 from render3d import scene as SC  # noqa: E402
 from tests import forms_parts as P  # noqa: E402
 

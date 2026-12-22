@@ -1,0 +1,1092 @@
+"""FORMS: la distribución «Taller» (lámina «FORMS A», D-200): barra de contexto, herramientas grandes a dos columnas, el
+lienzo con una o cuatro vistas, la barra de vistas y «Árbol y propiedades». Aquí solo se enseña y se pregunta; todo lo que
+cambia algo está en `forms_view.FormsView`."""
+from __future__ import annotations
+
+import time
+
+from PySide6.QtCore import QEvent, QObject, QSize, Qt, QTimer
+from PySide6.QtGui import QColor, QIcon, QKeySequence, QPixmap, QShortcut
+from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFrame, QGridLayout, QHBoxLayout,
+                               QHeaderView, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMenu, QProgressBar, QPushButton,
+                               QScrollArea, QToolButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
+
+import brand_icons as BI
+import fold_panel as FP
+import render_icons as RI
+import settings_link as SL
+import theme as T
+from forms import doc as D
+from forms import importer as IM
+from forms_canvas import ACCENT, FormsViewer, title
+from render3d.gizmo import show
+from render3d.pbr import grid_step
+from render3d.views import VIEWS
+
+tr = SL.tr
+SOON = "Próximamente"
+# (grupo, [(clave, nombre, ayuda, tecla, ¿ya se puede?)]); los que faltan se ven y no se pulsan
+GROUPS = (
+    ("Dibujar", (("line", "Línea", "Punto a punto; cierra en el primero o pulsa Intro", "L", 1),
+                 ("rect", "Rectángulo", "En el suelo o en una cara", "R", 1), ("circle", "Círculo", "Centro y radio", "C", 1),
+                 ("arc", "Arco", "Inicio, final y por dónde pasa", "A", 1), ("polygon", "Polígono", "Centro y una esquina", "Y", 1),
+                 ("vector", "Croquis de VECTOR", "Un dibujo de VECTOR o un SVG, en el suelo o en la cara elegida", "", 1))),
+    ("Volumen", (("push", "Empujar / tirar", "Tira de una cara o de un croquis y escribe cuánto", "P", 1),
+                 ("offset", "Equidistancia", "", "F", 0), ("sweep", "Sígueme", "", "Shift+P", 0),
+                 ("revolve", "Revolución", "Gira un croquis alrededor de un eje", "Shift+R", 1), ("loft", "Solevar", "", "", 0))),
+    ("Combinar y acabar", (("union", "Unir", "", "Ctrl+Shift+U", 0), ("subtract", "Restar", "", "Ctrl+Shift+R", 0),
+                           ("intersect", "Intersecar", "", "Ctrl+Shift+N", 0),
+                           ("fillet", "Redondeo", "Toca las aristas, escribe el radio y pulsa Intro", "Shift+F", 1),
+                           ("chamfer", "Chaflán", "Bisela aristas a 45°", "Shift+C", 1),
+                           ("shell", "Vaciado", "Toca las caras que quedan abiertas y pulsa Intro", "", 1),
+                           ("hole", "Agujero", "Un taladro redondo donde toques", "", 1),
+                           ("slot", "Ranura", "De punta a punta, con los extremos redondos", "", 1))),
+    ("Repetir", (("linear", "Patrón lineal", "Copias en fila o en rejilla", "", 1),
+                 ("circular", "Patrón circular", "Copias alrededor de un eje", "", 1), ("mirror", "Simetría", "Al otro lado de un plano", "", 1))),
+    ("Cotas", (("dim", "Medir", "De punta a punta, en mm. Las cotas se cambian en el árbol", "D", 1),
+               ("angle", "Transportador", "", "Shift+T", 0), ("constraint", "Restricción", "", "K", 0), ("text3d", "Texto 3D", "", "Shift+X", 0))),
+    ("Pintar y pasar", (("bucket", "Color de la pieza", "", "B", 1), ("erase", "Borrar", "Borra la operación elegida en el árbol", "E", 1),
+                        ("component", "Componente", "", "G", 0), ("to_sculpt", "Pasar a SCULPT", "", "", 0), ("to_render", "Llevar a RENDER", "", "", 0))),
+)
+INFO = {k: (n, tip, key, ok) for _g, ts in GROUPS for k, n, tip, key, ok in ts} | {"select": ("Elegir", "Clic elige; arrastrar gira la vista", "V", 1)}
+TABS = (("draw", "Dibujar", "rect", ("line", "rect", "circle", "arc", "polygon")), ("volume", "Volumen", "push", ("push", "revolve")),
+        ("combine", "Combinar", "fillet", ("fillet", "chamfer", "shell", "hole", "slot", "linear", "circular", "mirror")), ("dims", "Cotas", "dim", ("dim",)))
+STYLES = (("tech", "Técnico"), ("shaded", "Sombreado"), ("wire", "Alambre"), ("xray", "Rayos X"))
+VIEW_BTNS = (("persp", "Perspectiva"), ("top", "Planta"), ("front", "Alzado"), ("left", "Perfil"), ("iso", "Iso"))
+AXES = (("X", "Eje X"), ("Y", "Eje Y"), ("Z", "Eje Z"))
+OPS = (("new", "Empieza la pieza"), ("add", "Suma"), ("cut", "Corta"))
+# barra de contexto: (clave, rótulo, opciones o None si se escribe, unidad)
+OPTIONS = {
+    "polygon": (("polygon.sides", "Lados", None, ""),),
+    "hole": (("hole.d", "Diámetro", None, "mm"), ("hole.depth", "Fondo", None, "pasante")),
+    "slot": (("slot.w", "Ancho", None, "mm"), ("slot.depth", "Fondo", None, "pasante")),
+    "revolve": (("revolve.axis", "Eje", (("Y", "Vertical del croquis"), ("X", "Horizontal del croquis"), ("line", "Su línea suelta")), ""),
+                ("revolve.angle", "Ángulo", None, "°"), ("revolve.op", "", (("add", "Suma"), ("cut", "Corta")), "")),
+    "fillet": (("fillet.r", "Radio", None, "mm"),), "chamfer": (("chamfer.d", "Chaflán", None, "mm"),),
+    "shell": (("shell.t", "Pared", None, "mm"),),
+    "linear": (("what", "", (("op", "La operación elegida"), ("body", "Toda la pieza")), ""),
+               ("linear.dir", "Hacia", (*AXES, ("edge", "La arista elegida")), ""), ("linear.count", "Copias", None, ""), ("linear.step", "cada", None, "mm"),
+               ("linear.dir2", "y", (("", "nada más"), *AXES), ""), ("linear.count2", "", None, ""), ("linear.step2", "cada", None, "mm")),
+    "circular": (("what", "", (("op", "La operación elegida"), ("body", "Toda la pieza")), ""),
+                 ("circular.axis", "Alrededor de", (*AXES, ("edge", "Lo elegido (arista o cilindro)")), ""), ("circular.count", "Copias", None, ""),
+                 ("circular.angle", "Repartidas en", None, "°")),
+    "mirror": (("what", "", (("op", "La operación elegida"), ("body", "Toda la pieza")), ""),
+               ("mirror.plane", "Plano", (("YZ", "Izquierda y derecha"), ("XZ", "Delante y detrás"), ("XY", "Arriba y abajo"), ("face", "La cara elegida")), ""),
+               ("mirror.offset", "a", None, "mm")),
+}
+APPLY = ("fillet", "chamfer", "shell", "linear", "circular", "mirror")
+HINT = {"select": "Clic elige una cara o una arista", "push": "Toca una cara o un croquis y tira", "line": "Escribe el largo mientras dibujas",
+        "rect": "Toca una cara o el suelo; escribe 60 × 40", "circle": "Escribe el radio mientras dibujas", "arc": "Inicio, final y por dónde pasa",
+        "revolve": "Toca el croquis", "hole": "Toca la cara donde va", "slot": "Marca de punta a punta", "fillet": "Toca las aristas",
+        "chamfer": "Toca las aristas", "shell": "Toca las caras abiertas", "dim": "Toca dos puntos"}
+
+QSS = f"""
+QFrame#fmCtx {{ background: {T.SURFACE}; border-bottom: 1px solid {T.LINE}; }}
+QFrame#fmSeg, QFrame#fmStyle {{ background: {T.CHROME}; border: 1px solid {T.LINE}; border-radius: 9px; }}
+QFrame#fmSeg QPushButton {{ border: 0; border-radius: 7px; background: transparent; color: {T.TEXT_SOFT}; padding: 0 14px; min-height: 30px;
+    font-size: 13px; font-weight: 600; }}
+QFrame#fmSeg QPushButton:hover {{ color: {T.WHITE}; }}
+QFrame#fmSeg QPushButton:checked {{ background: {ACCENT}; color: {T.CHROME}; }}
+QFrame#fmStyle QPushButton {{ border: 1px solid transparent; border-radius: 7px; background: transparent; color: {T.MUTED}; padding: 0 11px; min-height: 26px; }}
+QFrame#fmStyle QPushButton:checked {{ background: {T.SURFACE_3}; border-color: {T.EDGE_HOVER}; color: {T.WHITE}; font-weight: 600; }}
+QLabel#fmLbl {{ color: {T.MUTED}; font-size: 10.5px; font-weight: 700; letter-spacing: 1px; }}
+QLabel#fmHint {{ color: {T.MUTED}; font-size: 11.5px; }}
+QLabel#fmTitle {{ color: {T.WHITE}; font-size: 14px; font-weight: 700; }}
+QLabel#fmMagnet {{ color: {T.OK}; font-size: 11.5px; }}
+QFrame#fmSide, QWidget#fmTools {{ background: {T.SURFACE}; border: 0; }}
+QScrollArea#fmScroll {{ background: {T.SURFACE}; border: 0; }}
+QFrame#fmBar {{ background: {T.SURFACE}; border-top: 1px solid {T.LINE}; }}
+QWidget#fmTools QToolButton {{ border: 1px solid transparent; border-radius: 9px; background: transparent; min-width: 38px; min-height: 38px;
+    max-width: 38px; max-height: 38px; }}
+QWidget#fmTools QToolButton:hover {{ background: {T.SURFACE_3}; }}
+QWidget#fmTools QToolButton:checked {{ background: {T.SURFACE_4}; border-color: {ACCENT}; }}
+QFrame#fmFloat {{ background: rgba(13,16,24,235); border: 1px solid {T.EDGE}; border-radius: 12px; }}
+QFrame#fmFloat QPushButton {{ border: 0; border-radius: 6px; background: transparent; color: {T.TEXT_SOFT}; padding: 0 9px; min-height: 26px; }}
+QFrame#fmFloat QPushButton:hover {{ color: {T.WHITE}; background: {T.SURFACE_3}; }}
+QFrame#fmFloat QPushButton:checked {{ background: {T.SURFACE_3}; color: {T.WHITE}; border-bottom: 2px solid {ACCENT}; }}
+QFrame#fmMeasure {{ background: rgba(13,16,24,240); border: 1px solid {ACCENT}; border-radius: 9px; }}
+QLabel#fmValue {{ background: {T.CHROME}; border-radius: 6px; color: {T.WHITE}; font-weight: 700; padding: 4px 10px; min-width: 76px; }}
+QPushButton#fmPill {{ background: transparent; border: 1px solid {T.EDGE}; border-radius: 14px; color: {T.TEXT_SOFT}; padding: 0 13px; min-height: 28px; }}
+QPushButton#fmPill:hover {{ color: {T.WHITE}; }}
+QPushButton#fmPill:checked {{ color: {T.WHITE}; border-color: {ACCENT}; }}
+QToolButton#fmBtn {{ background: {T.SURFACE_2}; border: 1px solid {T.EDGE}; border-radius: 7px; color: {T.TEXT_SOFT}; padding: 0 10px; min-height: 28px; }}
+QToolButton#fmBtn:hover {{ color: {T.WHITE}; border-color: {T.EDGE_HOVER}; }}
+QToolButton#fmBtn:disabled {{ color: {T.FAINT}; }}
+QToolButton#fmBtn::menu-indicator {{ image: none; }}
+QToolButton#fmView {{ background: rgba(13,16,24,235); border: 1px solid {T.EDGE}; border-radius: 7px; color: {T.TEXT_STRONG}; padding: 0 10px; min-height: 24px; }}
+QToolButton#fmView::menu-indicator {{ image: none; }}
+QTreeWidget#fmTree {{ background: transparent; border: 0; outline: 0; }}
+QTreeWidget#fmTree::item {{ min-height: 32px; }}
+QTreeWidget#fmTree::item:selected {{ background: {T.SURFACE_4}; color: {T.WHITE}; }}
+QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
+QFrame#fmWarn {{ background: rgba(229,72,77,28); border: 1px solid {T.DANGER}; border-radius: 10px; }}
+QFrame#fmNote {{ background: rgba(232,176,74,26); border: 1px solid {T.WARN}; border-radius: 10px; }}
+QFrame#fmEmpty {{ background: rgba(13,16,24,240); border: 1px solid {T.EDGE}; border-radius: 16px; }}
+QLabel#fmSay {{ background: rgba(13,16,24,240); border: 1px solid {ACCENT}; border-radius: 14px; color: {T.WHITE}; padding: 6px 14px; }}
+QPushButton#primary {{ min-height: 30px; padding: 0 14px; font-weight: 700; }}
+QProgressBar#fmProg {{ background: {T.SURFACE_3}; border: 0; border-radius: 3px; max-height: 6px; min-height: 6px; }}
+QProgressBar#fmProg::chunk {{ background: {ACCENT}; border-radius: 3px; }}
+"""
+
+
+def label(text: str, name: str = "fmHint", wrap: bool = True) -> QLabel:
+    w = QLabel(tr(text))
+    w.setObjectName(name)
+    w.setWordWrap(wrap)
+    return w
+
+
+def button(text: str, fn, tip: str = "", primary: bool = False, name: str = "") -> QPushButton:
+    b = QPushButton(tr(text))
+    b.setCursor(Qt.PointingHandCursor)
+    b.setToolTip(tr(tip))
+    if primary or name:
+        b.setObjectName("primary" if primary else name)
+    b.clicked.connect(lambda *_: fn())
+    return b
+
+
+def put(w, on: bool) -> None:
+    w.blockSignals(True)
+    w.setChecked(bool(on))
+    w.blockSignals(False)
+
+
+def written(v) -> str:
+    """Una medida de la receta como se escribe: «12,5» o la cuenta."""
+    if isinstance(v, dict):
+        v = v.get("expr", v.get("value"))
+    if v is None:
+        return ""
+    return v if isinstance(v, str) else (f"{v:.4f}".rstrip("0").rstrip(".") or "0").replace(".", ",")
+
+
+def build(view) -> "Ui":
+    return Ui(view)
+
+
+class BodyDialog(QDialog):
+    """Qué cuerpo del archivo entra y cómo: lo que trae, lo que se ha cosido y lo que solo sirve de referencia."""
+
+    def __init__(self, view, r: dict, has_body: bool):
+        super().__init__(view)
+        self.r = r
+        self.setWindowTitle(tr("Importar"))
+        self.setMinimumWidth(560)
+        lay = QVBoxLayout(self)
+        lay.setSpacing(10)
+        n = len(r["bodies"])
+        lay.addWidget(label("Un cuerpo" if n == 1 else f"{n} cuerpos en el archivo", "fmTitle"))
+        for t in IM.notes(r):
+            f = QFrame()
+            f.setObjectName("fmNote")
+            QVBoxLayout(f).addWidget(label(t))
+            lay.addWidget(f)
+        self.list = QListWidget()
+        self.list.setMinimumHeight(min(320, 40 + 28 * n))
+        for k, b in enumerate(r["bodies"]):
+            it = QListWidgetItem(IM.describe(b, k))
+            if b.get("color"):
+                pm = QPixmap(14, 14)
+                pm.fill(QColor(b["color"]))
+                it.setIcon(QIcon(pm))
+            self.list.addItem(it)
+        lay.addWidget(self.list, 1)
+        row = QHBoxLayout()
+        self.op = QComboBox()
+        for k, t in ((("add", "Se suma a la pieza"), ("cut", "Se resta de la pieza")) if has_body else (("new", "Empieza la pieza"),)):
+            self.op.addItem(tr(t), k)
+        self.ref = QCheckBox(tr("Solo como referencia: se ve, pero no es parte de la pieza"))
+        row.addWidget(self.op)
+        row.addWidget(self.ref, 1)
+        lay.addLayout(row)
+        bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        bb.button(QDialogButtonBox.Ok).setText(tr("Importar"))
+        bb.button(QDialogButtonBox.Cancel).setText(tr("Cancelar"))
+        bb.accepted.connect(self.accept)
+        bb.rejected.connect(self.reject)
+        lay.addWidget(bb)
+        self.list.currentRowChanged.connect(self._row)
+        self.list.itemDoubleClicked.connect(lambda *_: self.accept())
+        self.ref.toggled.connect(lambda on: self.op.setEnabled(not on))
+        self.list.setCurrentRow(0)
+
+    def _row(self, i: int) -> None:
+        good = i >= 0 and self.r["bodies"][i]["valid"]
+        self.ref.setEnabled(good)
+        self.ref.setChecked(not good)
+
+    def ask(self) -> tuple[int, str, bool] | None:
+        return (self.list.currentRow(), self.op.currentData(), self.ref.isChecked()) if self.exec() == QDialog.Accepted else None
+
+
+class Ui(QObject):
+    def __init__(self, v):
+        super().__init__(v)
+        self.v = v
+        self.fit_dist: dict[int, float] = {}
+        v.setStyleSheet(QSS)
+        root = QVBoxLayout(v)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(0)
+        root.addWidget(self._context())
+        body = QHBoxLayout()
+        body.setContentsMargins(0, 0, 0, 0)
+        body.setSpacing(0)
+        root.addLayout(body, 1)
+        body.addWidget(self._tools())
+        mid = QWidget()
+        mv = QVBoxLayout(mid)
+        mv.setContentsMargins(0, 0, 0, 0)
+        mv.setSpacing(0)
+        self.viewer = FormsViewer()
+        mv.addWidget(self.viewer, 1)
+        mv.addWidget(self._bottom())
+        body.addWidget(mid, 1)
+        self.right = QFrame()
+        self.right.setObjectName("fmSide")
+        self.right.setProperty("assistantAvoid", True)
+        self.right.setFixedWidth(322)
+        body.addWidget(self.right)
+        self.folds = [FP.Fold("forms", "tree", self.right, tr("Árbol y propiedades"), "right", default_pin=True)]
+        self._right()
+        FP.install_tab(v, self.folds)
+        self._floats()
+        self._keys()
+        v.changed.connect(self.sync)
+        v.toolChanged.connect(self._tool)
+        v.docChanged.connect(self._doc)
+        v.bg.step.connect(self._progress)
+        vw = self.viewer
+        vw.layoutChanged.connect(self._views)
+        vw.activeChanged.connect(lambda _i: self._views())
+        vw.cameraChanged.connect(lambda _i: self._camera())
+        vw.measuring.connect(self._measure)
+        vw.chosen.connect(self._chosen)
+        vw.measured.connect(lambda m: self._measure("Distancia", show(m["mm"])) if m else self._measure("", ""))
+        vw.installEventFilter(self)
+        self._doc()
+
+    # --- arriba
+    def _context(self) -> QFrame:
+        f = QFrame()
+        f.setObjectName("fmCtx")
+        f.setFixedHeight(52)
+        h = QHBoxLayout(f)
+        h.setContentsMargins(14, 0, 12, 0)
+        h.setSpacing(8)
+        h.addWidget(label("MODELO", "fmLbl", False))
+        seg = QFrame()
+        seg.setObjectName("fmSeg")
+        seg.setFixedHeight(38)
+        s = QHBoxLayout(seg)
+        s.setContentsMargins(3, 3, 3, 3)
+        s.setSpacing(2)
+        self.tabs, g = {}, QButtonGroup(self)
+        g.setExclusive(False)
+        for k, t, tool, _all in TABS:
+            b = QPushButton(tr(t))
+            b.setCheckable(True)
+            b.setCursor(Qt.PointingHandCursor)
+            b.clicked.connect(lambda _=0, tool=tool: self.v.set_tool(tool))
+            g.addButton(b)
+            s.addWidget(b)
+            self.tabs[k] = b
+        h.addWidget(seg)
+        self.opt_box = QWidget()
+        self.opt_lay = QHBoxLayout(self.opt_box)
+        self.opt_lay.setContentsMargins(6, 0, 0, 0)
+        self.opt_lay.setSpacing(6)
+        self.opt_w: dict = {}
+        h.addStretch(1)
+        h.addWidget(self.opt_box)
+        self.name = QToolButton()
+        self.name.setObjectName("fmBtn")
+        self.name.setPopupMode(QToolButton.InstantPopup)
+        self.name.setToolTip(tr("La pieza abierta: nueva, abrir, importar, exportar y versiones"))
+        m = QMenu(self.name)
+        m.aboutToShow.connect(lambda: self.fill_file(m))
+        self.name.setMenu(m)
+        h.addWidget(self.name)
+        self.out = button("Exportar…", self.v.export_dialog, "STEP, STL o 3MF; se vuelve a leer para comprobarlo", True)
+        h.addWidget(self.out)
+        return f
+
+    def fill_file(self, m: QMenu) -> None:
+        v = self.v
+        m.clear()
+        for it in (("Nueva pieza", "Ctrl+N", v.new_doc), ("Abrir…", "Ctrl+O", v.open_dialog), ("Cambiar el nombre…", "", v.rename), None,
+                   ("Importar STEP o IGES…", "Ctrl+I", v.import_dialog), ("Traer un dibujo de VECTOR…", "", v.bring_vector),
+                   ("Exportar…", "Ctrl+E", v.export_dialog), None, ("Deshacer", "Ctrl+Z", v.undo), ("Rehacer", "Ctrl+Y", v.redo), None,
+                   ("Guardar una versión", "Ctrl+S", lambda: v.save_now(True))):
+            if it is None:
+                m.addSeparator()
+                continue
+            t, key, fn = it
+            m.addAction(tr(t) + (f"\t{key}" if key else ""), fn)
+        old = m.addMenu(tr("Volver a una versión"))
+        for r in v.versions()[:15]:
+            when = time.strftime("%d/%m · %H:%M", time.localtime(r["when"]))
+            old.addAction(when + (f" · {r['label']}" if r["label"] else ""), lambda p=r["path"]: v.restore(p))
+        old.setEnabled(not old.isEmpty())
+
+    # --- opciones de la herramienta
+    def options(self) -> None:
+        """Las casillas de la herramienta de ahora, con lo que hay escrito."""
+        want = [o[0] for o in OPTIONS.get(self.v.tool, ())]
+        if want != list(self.opt_w) or getattr(self, "_opt_tool", None) != self.v.tool:
+            self._opt_tool = self.v.tool
+            while self.opt_lay.count():
+                w = self.opt_lay.takeAt(0).widget()
+                w.hide()
+                w.deleteLater()
+            self.opt_w = {}
+            self.opt_lay.addWidget(label(HINT.get(self.v.tool, ""), "fmHint", False))
+            for key, text, choices, unit in OPTIONS.get(self.v.tool, ()):
+                if text:
+                    self.opt_lay.addWidget(label(text, "fmHint", False))
+                if choices:
+                    w = QComboBox()
+                    for k, t in choices:
+                        w.addItem(tr(t), k)
+                    w.activated.connect(lambda _i, key=key, w=w: self.v.set_opt(key, w.currentData()))
+                else:
+                    w = QLineEdit()
+                    w.setFixedWidth(64)
+                    w.setPlaceholderText(tr(unit))
+                    w.setToolTip(tr("Vacío = atraviesa la pieza") if unit == "pasante" else tr("Un número o una cuenta con tus parámetros"))
+                    w.textEdited.connect(lambda t, key=key: self.v.opts.__setitem__(key, t))
+                    w.editingFinished.connect(lambda key=key, w=w: self.v.set_opt(key, w.text()))
+                    if self.v.tool in APPLY:
+                        w.returnPressed.connect(self.v.apply)
+                w.setAccessibleName(tr(text or key))
+                self.opt_lay.addWidget(w)
+                self.opt_w[key] = w
+            if self.v.tool in APPLY:
+                b = button("Aplicar", self.v.apply, "Intro", True)
+                self.opt_lay.addWidget(b)
+        for key, w in self.opt_w.items():
+            v = self.v.opts[key]
+            if isinstance(w, QComboBox):
+                w.setCurrentIndex(max(0, w.findData(v)))
+            elif w.text() != v:
+                w.setText(v)
+        two = bool(self.v.opts["linear.dir2"])
+        for k in ("linear.count2", "linear.step2"):
+            if k in self.opt_w:
+                self.opt_w[k].setEnabled(two)
+
+    # --- izquierda
+    def _tools(self) -> QScrollArea:
+        area = QScrollArea()
+        area.setObjectName("fmScroll")
+        area.setFixedWidth(112)
+        area.setWidgetResizable(True)
+        area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        w = QWidget()
+        w.setObjectName("fmTools")
+        g = QGridLayout(w)
+        g.setContentsMargins(12, 10, 8, 10)
+        g.setHorizontalSpacing(4)
+        g.setVerticalSpacing(3)
+        self.tool_btn = {}
+        row = 0
+
+        def add(k, r, c):
+            name, tip, key, ok = INFO[k]
+            b = QToolButton()
+            b.setCheckable(True)
+            b.setIcon(RI.icon(k, ACCENT, 22))
+            b.setIconSize(QSize(22, 22))
+            b.setCursor(Qt.PointingHandCursor)
+            b.setToolTip(f"<b>{tr(name)}</b>{f' · {key}' if key and ok else ''}<br>{tr(tip if ok else SOON)}")
+            b.setAccessibleName(tr(name) + ("" if ok else f" ({tr(SOON)})"))
+            b.setEnabled(bool(ok))
+            b.clicked.connect(lambda _=0, k=k: self._press(k))
+            g.addWidget(b, r, c)
+            self.tool_btn[k] = b
+        add("select", 0, 0)
+        for t, items in GROUPS:
+            row += 1
+            lb = label(t.upper(), "fmLbl")
+            lb.setAlignment(Qt.AlignHCenter)
+            lb.setContentsMargins(0, 7, 0, 1)
+            lb.setStyleSheet("font-size: 9.5px; letter-spacing: 0px;")
+            g.addWidget(lb, row, 0, 1, 2)
+            for i, it in enumerate(items):
+                row += i % 2 == 0
+                add(it[0], row, i % 2)
+        g.setRowStretch(row + 1, 1)
+        area.setWidget(w)
+        return area
+
+    def _press(self, k: str) -> None:
+        self.v.set_tool("select" if k == self.v.tool else k)
+        self._tool(self.v.tool)
+
+    def _tool(self, tool: str) -> None:
+        for k, b in self.tool_btn.items():
+            put(b, k == tool)
+        for k, _t, _f, every in TABS:
+            put(self.tabs[k], tool in every)
+        self.options()
+        self.empty_show()
+
+    # --- lo que flota en el lienzo
+    def _floats(self) -> None:
+        host = self.viewer
+        self.views = QFrame(host)
+        self.views.setObjectName("fmFloat")
+        h = QHBoxLayout(self.views)
+        h.setContentsMargins(10, 3, 4, 3)
+        h.setSpacing(4)
+        h.addWidget(label("VISTAS DEL MODELO", "fmLbl", False))
+        self.modes = {}
+        for k, t, ic in (("single", "Solo 3D", "cube"), ("quad", "Cuatro vistas", "grid4")):
+            b = QPushButton(QIcon(RI.pixmap(ic, 14, ACCENT)), tr(t))
+            b.setCheckable(True)
+            b.setToolTip("Alt+4")
+            b.clicked.connect(lambda _=0, k=k: self.set_mode(k))
+            h.addWidget(b)
+            self.modes[k] = b
+        self.pane_btn = []
+        for i in range(4):
+            b = QToolButton(host)
+            b.setObjectName("fmView")
+            b.setPopupMode(QToolButton.InstantPopup)
+            b.setToolTip(tr("Lo que enseña esta vista. Doble clic en ella la amplía"))
+            m = QMenu(b)
+            for k, (t, *_r) in VIEWS.items():
+                m.addAction(tr("Perspectiva" if k == "persp" else t), lambda k=k, i=i: (self.viewer.set_view(k, i), self._views()))
+            b.setMenu(m)
+            self.pane_btn.append(b)
+        self.nav = QFrame(host)
+        self.nav.setObjectName("fmFloat")
+        h = QHBoxLayout(self.nav)
+        h.setContentsMargins(6, 3, 12, 3)
+        h.setSpacing(2)
+        h.addWidget(button("⟲", lambda: self.turn(-45), "Girar la vista a la izquierda"))
+        self.view_name = label("", "fmHint", False)
+        h.addWidget(self.view_name)
+        h.addWidget(button("⟳", lambda: self.turn(45), "Girar la vista a la derecha"))
+        h.addWidget(button("−", lambda: self.zoom(1 / 1.25), "Alejar"))
+        self.zoom_lbl = label("100 %", "fmHint", False)
+        h.addWidget(self.zoom_lbl)
+        h.addWidget(button("+", lambda: self.zoom(1.25), "Acercar"))
+        h.addWidget(button("Encajar", self.fit, "Ver la pieza entera (Ctrl+0)"))
+        self.grid_lbl = label("", "fmHint", False)
+        h.addWidget(self.grid_lbl)
+        self.measure = QFrame(host)
+        self.measure.setObjectName("fmMeasure")
+        h = QHBoxLayout(self.measure)
+        h.setContentsMargins(12, 5, 12, 5)
+        self.m_what, self.m_much = label("", "fmHint", False), label("", "fmValue", False)
+        for w in (self.m_what, self.m_much, label("Escribe y pulsa Intro", "fmHint", False)):
+            h.addWidget(w)
+        self.measure.hide()
+        self.toast = QLabel(host)
+        self.toast.setObjectName("fmSay")
+        self.toast.setWordWrap(True)
+        self.toast.hide()
+        self._quiet = QTimer(self, singleShot=True, timeout=self.toast.hide)
+        self.busy = QFrame(host)
+        self.busy.setObjectName("fmFloat")
+        h = QHBoxLayout(self.busy)
+        self.busy_lbl, self.prog = label("", "fmHint", False), QProgressBar()
+        self.prog.setObjectName("fmProg")
+        self.prog.setTextVisible(False)
+        self.prog.setFixedWidth(150)
+        h.addWidget(self.busy_lbl)
+        h.addWidget(self.prog)
+        self.stop = button("Cancelar", lambda: self.v.cancel.set())
+        h.addWidget(self.stop)
+        self.busy.hide()
+        self._late = QTimer(self, singleShot=True, interval=350, timeout=lambda: (self.busy.show(), self.busy.raise_(), self.place()))
+        self.empty = self._empty(host)
+        self._views()
+
+    def _empty(self, host) -> QFrame:
+        v = self.v
+        f = QFrame(host)
+        f.setObjectName("fmEmpty")
+        f.setFixedWidth(440)
+        lay = QVBoxLayout(f)
+        lay.setContentsMargins(26, 22, 26, 22)
+        lay.setSpacing(10)
+        ic = QLabel()
+        ic.setPixmap(BI.pixmap("forms", 44))
+        lay.addWidget(ic, 0, Qt.AlignHCenter)
+        ok = v.has_engine
+        lay.addWidget(label("Empieza una pieza" if ok else "Falta el motor de FORMS", "fmTitle", False), 0, Qt.AlignHCenter)
+        t = label("Dibuja en el suelo, empuja y escribe la medida. Todo se puede cambiar después en el árbol." if ok else
+                  "Es el programa que calcula los sólidos y se instala aparte. Sin él se pueden abrir las piezas, pero no verlas ni cambiarlas.")
+        t.setAlignment(Qt.AlignCenter)
+        lay.addWidget(t)
+        if ok:
+            lay.addWidget(button("Dibujar un rectángulo en el suelo", lambda: v.set_tool("rect"), "R", True))
+            r = QHBoxLayout()
+            r.addWidget(button("Importar STEP o IGES…", v.import_dialog, "También puedes soltarlo aquí"))
+            r.addWidget(button("Un dibujo de VECTOR…", v.bring_vector, "Queda enlazado: si cambia, se avisa"))
+            lay.addLayout(r)
+        lay.addWidget(button("Abrir una pieza guardada…", v.open_dialog, "Ctrl+O"))
+        return f
+
+    def empty_show(self) -> None:
+        self.empty.setVisible(not self.v.part["features"] and self.v.tool == "select" and not self.v.busy)
+        self.place()
+
+    def eventFilter(self, o, e) -> bool:
+        if o is self.viewer and e.type() in (QEvent.Resize, QEvent.Show):
+            self.place()
+        return False
+
+    def place(self) -> None:
+        vw = self.viewer
+        w, h = vw.width(), vw.height()
+        self.toast.setMaximumWidth(max(220, min(620, w - 60)))
+        for f in (self.views, self.nav, self.measure, self.busy, self.empty):
+            f.adjustSize()
+        tw = min(self.toast.maximumWidth(), self.toast.fontMetrics().horizontalAdvance(self.toast.text()) + 36)
+        self.toast.resize(tw, self.toast.heightForWidth(tw))
+        quad = vw.layout3d.mode == "quad"
+        rects = vw.layout3d.rects(w, h)
+        top = 12 if not quad else 8
+        self.views.move(max(8, (w - self.views.width()) // 2) if quad else 14, top)
+        for i, b in enumerate(self.pane_btn):
+            b.setVisible(quad and i in rects)
+            if i in rects:
+                b.adjustSize()
+                x, y = rects[i][0] + 9, rects[i][1] + 9
+                over = y < self.views.geometry().bottom() and x < self.views.geometry().right() and x + b.width() > self.views.x()
+                b.move(self.views.geometry().right() + 8 if over else x, y)
+        self.nav.move((w - self.nav.width()) // 2, h - self.nav.height() - 14)
+        side = w - self.nav.width() > 2 * (self.measure.width() + 26)          # si no cabe al lado, encima
+        self.measure.move(w - self.measure.width() - 14, h - self.measure.height() - (16 if side else 24 + self.nav.height()))
+        up = h - self.nav.height() - 28
+        self.toast.move((w - self.toast.width()) // 2, up - self.toast.height() - (0 if side or self.measure.isHidden() else 44))
+        self.busy.move((w - self.busy.width()) // 2, top + self.views.height() + 10)
+        self.empty.move(max(0, (w - self.empty.width()) // 2), max(0, (h - self.empty.height()) // 2))
+
+    def say(self, text: str, ms: int = 6000) -> None:
+        if not text:
+            return
+        self.toast.setText(tr(text))
+        self.toast.show()
+        self.toast.raise_()
+        self.place()
+        self._quiet.start(ms)
+
+    def working(self, text: str) -> None:
+        """Lo que tarda, con Cancelar; lo que va rápido no parpadea."""
+        self._late.stop()
+        self.busy_lbl.setText(text)
+        self.prog.setRange(0, 0)
+        self.stop.setVisible(text not in ("", tr("Calculando…")))
+        if text:
+            self._late.start()
+        else:
+            self.busy.hide()
+        self.empty_show()
+
+    def _progress(self, v: float, text: str) -> None:
+        if self.v.busy:
+            self.prog.setRange(0, 100)
+            self.prog.setValue(round(100 * v))
+            self.busy_lbl.setText(tr(text) if text else self.busy_lbl.text())
+            self.place()
+
+    def _measure(self, what: str, much: str) -> None:
+        self.m_what.setText(tr(what))
+        self.m_much.setText(much)
+        self.measure.setVisible(bool(much))
+        self.place()
+
+    # --- vistas
+    def set_mode(self, mode: str) -> None:
+        self.viewer.set_mode(mode)
+        self._views()
+
+    def look(self, name: str) -> None:
+        self.viewer.set_view(name)
+        self._views()
+
+    def fit(self) -> None:
+        self.viewer.fit()
+        self._camera()
+
+    def turn(self, a: float) -> None:
+        cam = self.viewer.layout3d.cams[self.viewer.layout3d.active]
+        if cam.ortho and getattr(cam, "view", "") != "iso":
+            self.say("Las vistas planas no se giran: hazlo en la perspectiva")
+            return
+        cam.yaw += a
+        self.viewer.update()
+
+    def zoom(self, k: float) -> None:
+        self.viewer.layout3d.cams[self.viewer.layout3d.active].zoom(1 / k)
+        self.viewer.update()
+        self._camera()
+
+    def _views(self) -> None:
+        lay = self.viewer.layout3d
+        for k, b in self.modes.items():
+            put(b, k == lay.mode)
+        now = getattr(lay.cams[lay.active], "view", "")
+        for k, b in self.view_btn.items():
+            put(b, k == now)
+        for i, b in enumerate(self.pane_btn):
+            b.setText(tr(title(self.viewer, i)) + "  ▾")
+        self.view_name.setText(tr(title(self.viewer, lay.active)))
+        self._camera()
+        self.place()
+
+    def _camera(self) -> None:
+        lay = self.viewer.layout3d
+        i = lay.active
+        cam, r = lay.cams[i], self.viewer._rect(i)
+        whole = type(cam)(getattr(cam, "view", "persp"))
+        whole.yaw, whole.pitch, whole.ortho, whole.fov = cam.yaw, cam.pitch, cam.ortho, cam.fov
+        whole.fit(self.viewer.bbox(), r[2] / max(r[3], 1))
+        self.zoom_lbl.setText(f"{round(100 * whole.dist / max(cam.dist, 1e-9))} %")
+        step = grid_step(cam.half * 2 / max(r[3], 1))
+        self.grid_lbl.setText(tr("Rejilla") + f" {show(step)}")
+
+    # --- abajo
+    def _bottom(self) -> QFrame:
+        f = QFrame()
+        f.setObjectName("fmBar")
+        f.setFixedHeight(50)
+        h = QHBoxLayout(f)
+        h.setContentsMargins(14, 0, 14, 0)
+        h.setSpacing(8)
+        self.view_btn = {}
+        for k, t in VIEW_BTNS:
+            b = button(t, lambda k=k: self.look(k), "", name="fmPill")
+            b.setCheckable(True)
+            h.addWidget(b)
+            self.view_btn[k] = b
+        h.addSpacing(10)
+        h.addWidget(label("Estilo", "fmHint", False))
+        seg = QFrame()
+        seg.setObjectName("fmStyle")
+        seg.setFixedHeight(34)
+        s = QHBoxLayout(seg)
+        s.setContentsMargins(3, 2, 3, 2)
+        s.setSpacing(2)
+        self.style_btn = {}
+        for k, t in STYLES:
+            b = QPushButton(tr(t))
+            b.setCheckable(True)
+            b.clicked.connect(lambda _=0, k=k: self.set_style(k))
+            s.addWidget(b)
+            self.style_btn[k] = b
+        h.addWidget(seg)
+        h.addStretch(1)
+        self.magnet = button("", self.flip_magnet, "El imán se pega a puntos, ejes y rejilla (Ctrl+U). Ctrl al dibujar lo suelta", name="fmPill")
+        self.magnet.setCheckable(True)
+        h.addWidget(self.magnet)
+        put(self.style_btn["tech"], True)
+        return f
+
+    def set_style(self, k: str) -> None:
+        for n, b in self.style_btn.items():
+            put(b, n == k)
+        vw = self.viewer
+        vw.set_option("mode", {"wire": "wire", "tech": "clay"}.get(k, "shaded"))
+        vw.set_option("edges", k != "shaded")
+        vw.set_xray(k == "xray")
+
+    def flip_magnet(self) -> None:
+        self.viewer.magnet = not self.viewer.magnet
+        self._magnet()
+
+    def _magnet(self) -> None:
+        on = self.viewer.magnet
+        self.magnet.setText(tr("Imán: puntos · ejes · rejilla" if on else "Imán apagado"))
+        put(self.magnet, on)
+
+    # --- derecha
+    def _right(self) -> None:
+        lay = QVBoxLayout(self.right)
+        lay.setContentsMargins(14, 12, 12, 10)
+        lay.setSpacing(6)
+        h = QHBoxLayout()
+        h.addWidget(label("Árbol y propiedades", "fmTitle"), 1)
+        h.addWidget(self.folds[0].header())
+        lay.addLayout(h)
+        self.warn = QFrame()
+        self.warn.setObjectName("fmWarn")
+        wl = QVBoxLayout(self.warn)
+        self.warn_lbl = label("")
+        wl.addWidget(self.warn_lbl)
+        self.warn_btn = button("Ir a la operación", self._go_bad)
+        wl.addWidget(self.warn_btn)
+        lay.addWidget(self.warn)
+        lay.addWidget(label("OPERACIONES", "fmLbl"))
+        t = self.tree = QTreeWidget()
+        t.setObjectName("fmTree")
+        t.setColumnCount(2)
+        t.setHeaderHidden(True)
+        t.setIndentation(14)
+        t.setRootIsDecorated(False)
+        t.setIconSize(QSize(18, 18))
+        t.header().setStretchLastSection(False)
+        t.header().setSectionResizeMode(0, QHeaderView.Stretch)
+        t.header().setSectionResizeMode(1, QHeaderView.ResizeToContents)
+        t.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        t.setContextMenuPolicy(Qt.CustomContextMenu)
+        t.customContextMenuRequested.connect(self._tree_menu)
+        t.currentItemChanged.connect(lambda i, _o: i and self.v.select(i.data(0, Qt.UserRole) or ""))
+        t.itemDoubleClicked.connect(lambda *_: self.focus_value())
+        t.setAccessibleName(tr("Operaciones de la pieza"))
+        lay.addWidget(t, 3)
+        area = QScrollArea()
+        area.setObjectName("fmScroll")
+        area.setWidgetResizable(True)
+        area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.props = QWidget()
+        self.props.setObjectName("fmTools")
+        self.p_lay = QVBoxLayout(self.props)
+        self.p_lay.setContentsMargins(0, 6, 4, 0)
+        self.p_lay.setSpacing(7)
+        area.setWidget(self.props)
+        lay.addWidget(area, 4)
+        self.fields: dict[str, QLineEdit] = {}
+
+    def _go_bad(self) -> None:
+        bad = self.v.s.failed
+        if bad:
+            self.v.select(bad[0]["feature"])
+
+    def _doc(self) -> None:
+        self.name.setText(self.v.s.doc["name"] + "  ▾")
+
+    def sync(self) -> None:
+        self._doc()
+        self._fill_tree()
+        self._fill_props()
+        self._magnet()
+        self.out.setEnabled(bool(self.v.s.shown and self.v.s.shown.get("body")))
+        bad = self.v.s.failed
+        self.warn.setVisible(bool(bad or self.v.s.error))
+        self.warn_btn.setVisible(bool(bad))
+        if bad:
+            f = bad[0]
+            old = " " + tr("Se ve la última pieza buena.") if self.v.s.stale and self.v.s.shown else ""
+            more = f" (+{len(bad) - 1})" if len(bad) > 1 else ""
+            self.warn_lbl.setText(f"<b>{self.v.op_name(f['feature'])}</b>{more}: {f['message']}.{old}")
+        elif self.v.s.error:
+            self.warn_lbl.setText(self.v.s.error)
+        self._camera()
+        self.empty_show()
+
+    def _fill_tree(self) -> None:
+        t, v = self.tree, self.v
+        t.blockSignals(True)
+        t.clear()
+        root = QTreeWidgetItem([v.part["name"], ""])
+        body = (v.s.shown or {}).get("body")
+        root.setText(1, tr("sólido") if body and body["solids"] == 1 else f"{body['solids']} {tr('sólidos')}" if body else "")
+        root.setIcon(0, RI.icon("cube", ACCENT, 18))
+        root.setData(0, Qt.UserRole, "")
+        t.addTopLevelItem(root)
+        bad = {f["feature"]: f["message"] for f in v.s.failed}
+        now = root
+        for f in v.part["features"]:
+            it = QTreeWidgetItem([v.op_name(f["id"]), self.note(f)])
+            it.setData(0, Qt.UserRole, f["id"])
+            it.setIcon(0, RI.icon(self.icon_of(f), ACCENT if not f.get("off") else T.FAINT, 18))
+            it.setForeground(1, QColor(T.MUTED))
+            it.setTextAlignment(1, Qt.AlignRight | Qt.AlignVCenter)
+            it.setToolTip(0, bad.get(f["id"], v.op_name(f["id"])))
+            if f["id"] in bad:
+                it.setForeground(0, QColor(T.DANGER))
+                it.setText(1, tr("falla"))
+                it.setForeground(1, QColor(T.DANGER))
+            elif f.get("off"):
+                it.setForeground(0, QColor(T.FAINT))
+                it.setText(1, tr("apagada"))
+            root.addChild(it)
+            now = it if f["id"] == v.sel else now
+        root.setExpanded(True)
+        t.setCurrentItem(now)
+        t.scrollToItem(now)
+        t.blockSignals(False)
+
+    @staticmethod
+    def icon_of(f: dict) -> str:
+        if f["type"] == "sketch":
+            kinds = {e["type"] for e in f["sketch"]["entities"] if not e.get("construction")} - {"point"}
+            return "circle" if kinds == {"circle"} else "vector" if f.get("source") else "rect"
+        return {"extrude": "push", "import": "cube"}.get(f["type"], f["type"])
+
+    def note(self, f: dict) -> str:
+        """Lo que se dice a la derecha en el árbol."""
+        t = f["type"]
+        if t == "sketch":
+            on = f.get("plane")
+            ds = f["sketch"]["dims"]
+            if len(ds) == 1 and ds[0]["type"] == "diameter":
+                return f"Ø {written(ds[0].get('value'))}"
+            return tr("en una cara") if isinstance(on, dict) else tr({"XY": "en el suelo", "XZ": "de frente", "YZ": "de lado"}[on or "XY"])
+        if t == "import":
+            return tr("referencia") if f.get("ref") else ""
+        key = {"extrude": "distance", "push": "distance", "chamfer": "distance", "fillet": "radius", "shell": "thickness", "hole": "diameter",
+               "slot": "width", "revolve": "angle"}.get(t)
+        if t == "extrude" and f.get("through"):
+            return tr("pasante")
+        if key:
+            pre, post = {"hole": ("Ø ", ""), "fillet": ("R ", ""), "revolve": ("", "°")}.get(t, ("", " mm"))
+            return pre + written(f.get(key)) + post
+        return "×" + written(f["count"]) if "count" in f else ""
+
+    def _tree_menu(self, pos) -> None:
+        it = self.tree.itemAt(pos)
+        fid = it.data(0, Qt.UserRole) if it else ""
+        if fid:
+            self.op_menu(fid).exec(self.tree.viewport().mapToGlobal(pos))
+
+    def op_menu(self, fid: str) -> QMenu:
+        v, m = self.v, QMenu(self.tree)
+        m.addAction(tr("Activar" if D.get(v.part, fid).get("off") else "Desactivar"), lambda: v.toggle_off(fid))
+        m.addAction(tr("Cambiar el nombre…"), lambda: v.rename_op(fid))
+        m.addSeparator()
+        m.addAction(tr("Borrar") + "\tSupr", lambda: v.delete(fid))
+        return m
+
+    # --- propiedades
+    def _clear(self) -> None:
+        while self.p_lay.count():
+            w = self.p_lay.takeAt(0).widget()
+            if w:
+                w.hide()
+                w.deleteLater()
+        self.fields = {}
+
+    def _row(self, text: str, w: QWidget) -> None:
+        box = QWidget()
+        h = QHBoxLayout(box)
+        h.setContentsMargins(0, 0, 0, 0)
+        lb = label(text, "fmHint", False)
+        lb.setFixedWidth(98)
+        h.addWidget(lb)
+        h.addWidget(w, 1)
+        w.setAccessibleName(tr(text))
+        self.p_lay.addWidget(box)
+
+    def _field(self, key: str, text: str, value, unit: str = "mm", empty: str = "") -> None:
+        """Una medida que se escribe: un número o una cuenta con parámetros."""
+        fid = self.v.sel
+        e = QLineEdit(written(value))
+        e.setPlaceholderText(tr(empty or unit))
+        e.setToolTip(tr("Un número o una cuenta con tus parámetros") + (f" ({unit})" if unit else ""))
+        was = e.text()
+
+        def done():
+            t = e.text().strip()
+            if t == was:
+                return
+            if not t and empty:
+                self.v.set_value(fid, key, None)
+            elif not self.v.type_value(fid, key, t):
+                e.setText(was)
+        e.editingFinished.connect(done)
+        self.fields[key] = e
+        self._row(text, e)
+
+    def _choice(self, key: str, text: str, value, items) -> None:
+        fid = self.v.sel
+        c = QComboBox()
+        for k, t in items:
+            c.addItem(tr(t), k)
+        c.setCurrentIndex(max(0, c.findData(value)))
+        c.activated.connect(lambda _i: c.currentData() != value and self.v.set_value(fid, key, c.currentData()))
+        self._row(text, c)
+
+    def focus_value(self) -> None:
+        if self.fields:
+            e = next(iter(self.fields.values()))
+            e.setFocus()
+            e.selectAll()
+
+    def _fill_props(self) -> None:
+        self._clear()
+        f = self.v.feature()
+        if f is None:
+            self._part_props()
+        else:
+            self.p_lay.addWidget(label(self.v.op_name(f["id"]).upper(), "fmLbl"))
+            getattr(self, "_f_" + f["type"], lambda f: None)(f)
+            if f.get("source"):
+                self._source(f)
+        self.p_lay.addStretch(1)
+
+    def _part_props(self) -> None:
+        v, body = self.v, (self.v.s.shown or {}).get("body")
+        from forms_view import num
+        if body:
+            lo, hi = body["bbox"]
+            self.p_lay.addWidget(label("PIEZA", "fmLbl"))
+            self._row("Medidas", label(" × ".join(num(b - a) for a, b in zip(lo, hi)) + " mm"))
+            self._row("Volumen", label(f"{num(body['volume'] / 1000)} cm³"))
+        self.sel_lbl = label("")
+        self.p_lay.addWidget(self.sel_lbl)
+        self._chosen()
+        self.p_lay.addWidget(label("PARÁMETROS", "fmLbl"))
+        for name, p in v.part["params"].items():
+            e = QLineEdit(written(p.get("expr", p.get("value"))))
+            e.editingFinished.connect(lambda e=e, name=name, was=e.text(): e.text() != was and (v.set_param(name, e.text()) or e.setText(was)))
+            self._row(name, e)
+        box = QWidget()
+        h = QHBoxLayout(box)
+        h.setContentsMargins(0, 0, 0, 0)
+        n, x = QLineEdit(), QLineEdit()
+        n.setPlaceholderText(tr("nombre"))
+        x.setPlaceholderText(tr("valor o cuenta"))
+        self.new_param = (n, x)
+        add = button("＋", lambda: n.text().strip() and v.set_param(n.text().strip(), x.text()), "Añadir el parámetro")
+        x.returnPressed.connect(add.click)
+        for w in (n, x, add):
+            h.addWidget(w)
+        self.p_lay.addWidget(box)
+        self.p_lay.addWidget(label("Un parámetro vale en cualquier medida: escribe su nombre o una cuenta, como «alto / 2»."))
+
+    def _chosen(self) -> None:
+        """Lo que se ha tocado en el lienzo, con sus medidas."""
+        lb = getattr(self, "sel_lbl", None)
+        if lb is None or self.v.feature() is not None:
+            return
+        from forms_view import num
+        faces, edges = self.viewer.chosen_faces(), self.viewer.chosen_edges()
+        out = []
+        if len(faces) == 1:
+            f = faces[0]
+            kind = {"plane": "Cara plana", "cylinder": "Cilindro", "cone": "Cono", "sphere": "Esfera", "torus": "Toro"}.get(f["kind"], "Cara curva")
+            out.append(f"{tr(kind)} · {num(f['area'])} mm²" + (f" · Ø {num(2 * f['radius'])}" if "radius" in f else ""))
+        elif faces:
+            out.append(f"{len(faces)} {tr('caras')}")
+        if len(edges) == 1:
+            e = edges[0]
+            out.append(f"{tr('Arista')} · {num(e['length'])} mm" + (f" · R {num(e['radius'])}" if "radius" in e else ""))
+        elif edges:
+            out.append(f"{len(edges)} {tr('aristas')} · {num(sum(e['length'] for e in edges))} mm")
+        try:
+            lb.setText("\n".join(out))
+            lb.setVisible(bool(out))
+        except RuntimeError:                                  # el panel se acaba de rehacer
+            self.sel_lbl = None
+
+    def _f_sketch(self, f: dict) -> None:
+        sk = f["sketch"]
+        ents = {e["id"]: e for e in sk["entities"]}
+        for d in sk["dims"]:
+            if not d.get("driving"):
+                continue
+            e = ents.get(d["of"][0], {})
+            name = {"diameter": "Diámetro", "radius": "Radio", "angle": "Ángulo"}.get(d["type"], "Medida")
+            if e.get("type") == "line" and len(d["of"]) == 1:
+                a, b = (ents[e[k]]["p"] for k in "ab")
+                name = "Ancho" if abs(b[1] - a[1]) < 1e-9 else "Alto" if abs(b[0] - a[0]) < 1e-9 else "Largo"
+            self._field(f"dim:{d['id']}", name, d.get("value"), "°" if d["type"] == "angle" else "mm")
+        fixed = [c["of"][0] for c in sk["constraints"] if c["type"] == "fixed" and ents.get(c["of"][0], {}).get("type") == "point"]
+        if len(fixed) == 1:
+            round_ = any(e["type"] == "circle" and e["c"] == fixed[0] for e in sk["entities"]) or len(sk["entities"]) == 1
+            for k, ax in enumerate("XY"):
+                self._field(f"pt:{fixed[0]}:{k}", f"{'Centro' if round_ else 'Inicio'} {ax}", ents[fixed[0]]["p"][k])
+        self.p_lay.addWidget(label("Se apoya en una cara y la sigue si cambia." if isinstance(f.get("plane"), dict) else "Dibujado en un plano fijo."))
+
+    def _f_extrude(self, f: dict) -> None:
+        if not f.get("through"):
+            self._field("distance", "Distancia", f["distance"])
+        self._choice("op", "Qué hace", f.get("op", "new"), OPS)
+        if f.get("op") == "cut":
+            fid, c = f["id"], QCheckBox(tr("Atraviesa toda la pieza"))
+            c.setChecked(bool(f.get("through")))
+            c.clicked.connect(lambda on: self.v.change("Pasante", lambda p: D.get(p, fid).update(through=bool(on), back=bool(on))))
+            self.p_lay.addWidget(c)
+
+    def _f_push(self, f: dict) -> None:
+        self._field("distance", "Distancia", f["distance"])
+
+    _f_chamfer = _f_push
+
+    def _f_fillet(self, f: dict) -> None:
+        self._field("radius", "Radio", f["radius"])
+        self.p_lay.addWidget(label(f"{len(f['edges'])} aristas"))
+
+    def _f_shell(self, f: dict) -> None:
+        self._field("thickness", "Pared", f["thickness"])
+        self.p_lay.addWidget(label(f"Abierta por {len(f['open'])} caras" if f.get("open") else "Hueca y cerrada"))
+
+    def _f_hole(self, f: dict) -> None:
+        self._field("diameter", "Diámetro", f["diameter"])
+        self._field("depth", "Fondo", f.get("depth"), "mm", "pasante")
+
+    def _f_slot(self, f: dict) -> None:
+        self._field("width", "Ancho", f["width"])
+        self._field("depth", "Fondo", f.get("depth"), "mm", "pasante")
+
+    def _f_revolve(self, f: dict) -> None:
+        self._field("angle", "Ángulo", f.get("angle", 360), "°")
+        self._choice("op", "Qué hace", f.get("op", "new"), OPS)
+
+    def _of(self, f: dict) -> None:
+        what = tr("toda la pieza") if f["of"] == "body" else ", ".join(self.v.op_name(k) for k in f["of"] if any(g["id"] == k for g in self.v.part["features"]))
+        self.p_lay.addWidget(label(tr("Repite: ") + what))
+
+    def _f_linear(self, f: dict) -> None:
+        self._of(f)
+        self._field("count", "Copias", f["count"], "")
+        self._field("step", "Cada", f["step"])
+        if f.get("dir2") is not None:
+            self._field("count2", "Copias (2.º)", f["count2"], "")
+            self._field("step2", "Cada (2.º)", f["step2"])
+
+    def _f_circular(self, f: dict) -> None:
+        self._of(f)
+        self._field("count", "Copias", f["count"], "")
+        self._field("angle", "Repartidas en", f.get("angle", 360), "°")
+
+    def _f_mirror(self, f: dict) -> None:
+        self._of(f)
+        self._field("offset", "Plano a", f.get("offset") or 0)
+
+    def _f_import(self, f: dict) -> None:
+        src, _st = self.v.source_of(f)
+        if src and src.get("tol"):
+            self.p_lay.addWidget(label(f"Las caras se cosieron a {written(src['tol'])} mm"))
+        if f.get("ref"):
+            self.p_lay.addWidget(label("Solo se mira: no es parte de la pieza."))
+
+    def _source(self, f: dict) -> None:
+        import os
+        src, st = self.v.source_of(f)
+        if src is None:
+            return
+        lb = label(tr("De ") + os.path.basename(src["path"]))
+        lb.setToolTip(src["path"])
+        self.p_lay.addWidget(lb)
+        if st != "ok":
+            box = QFrame()
+            box.setObjectName("fmNote")
+            b = QVBoxLayout(box)
+            b.addWidget(label("El original ha cambiado. Aquí sigue como estaba hasta que lo actualices." if st == "modified" else
+                              "El original ya no está en su sitio. La pieza sigue bien: usa su copia."))
+            if st == "modified":
+                b.addWidget(button("Actualizar desde el original", lambda: self.v.refresh_source(f), "Se puede deshacer"))
+            self.p_lay.addWidget(box)
+
+    # --- teclas
+    def _keys(self) -> None:
+        v = self.v
+        table = [(INFO[k][2], lambda k=k: self._press(k)) for k in INFO if INFO[k][2] and INFO[k][3]]
+        table += [("Ctrl+Z", v.undo), ("Ctrl+Y", v.redo), ("Ctrl+Shift+Z", v.redo), ("Ctrl+N", v.new_doc), ("Ctrl+O", v.open_dialog),
+                  ("Ctrl+S", lambda: v.save_now(True)), ("Ctrl+I", v.import_dialog), ("Ctrl+E", v.export_dialog), ("Ctrl+0", self.fit),
+                  ("Alt+4", lambda: self.set_mode("single" if self.viewer.layout3d.mode == "quad" else "quad")),
+                  ("Ctrl+U", self.flip_magnet), ("Delete", lambda: v.delete(v.sel))]
+        self.keys = {}
+        for key, fn in table:
+            s = QShortcut(QKeySequence(key), v)
+            s.setContext(Qt.WidgetWithChildrenShortcut)
+            s.activated.connect(lambda fn=fn: fn())
+            self.keys[key] = s

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import copy
 import math
+import os
 
 import numpy as np
 
@@ -27,34 +28,43 @@ class GestureError(ValueError):
 
 
 # ---------------------------------------------------------------------------------------------- caras de una malla
+def _mesh(folder: str, head: dict):
+    """(puntos, normales, triángulos, cara de cada triángulo) de una malla del motor."""
+    with open(os.path.join(folder, head["file"]), "rb") as f:
+        raw = f.read()
+    pos, nrm, tri, face, n = [], [], [], [], 0
+    for i, h in enumerate(head["faces"]):
+        if h is None:
+            continue
+        k, t, at, w = h["nodes"], h["tris"], h["at"], 8 if head.get("f64") else 4
+        pos.append(np.frombuffer(raw, f"<f{w}", k * 3, at).reshape(-1, 3))
+        nrm.append(np.frombuffer(raw, f"<f{w}", k * 3, at + k * 3 * w).reshape(-1, 3))
+        tri.append(np.frombuffer(raw, "<u4", t * 3, at + k * 6 * w).reshape(-1, 3).astype(np.int64) + n)
+        face.append(np.full(t, i))
+        n += k
+    return np.vstack(pos).astype(float), np.vstack(nrm).astype(float), np.vstack(tri), np.concatenate(face)
+
+
+def refs(result: dict) -> dict:
+    """{operación: (puntos, normales, triángulos)} de los cuerpos que solo se miran."""
+    return {k: _mesh(result["dir"], h)[:3] for k, h in (result.get("refs") or {}).items() if any(h["faces"])}
+
+
 class Shown:
     """La malla del último sólido bueno, lista para el visor, y qué cara es cada triángulo."""
 
     def __init__(self, result: dict):
-        import os
-        self.result, self.faces = result, result["topology"]["faces"]
-        head = result["mesh"]
-        with open(os.path.join(result["dir"], head["file"]), "rb") as f:
-            raw = f.read()
-        pos, nrm, tri, face, n = [], [], [], [], 0
-        for i, h in enumerate(head["faces"]):
-            if h is None:
-                continue
-            k, t, at, w = h["nodes"], h["tris"], h["at"], 8 if head.get("f64") else 4
-            pos.append(np.frombuffer(raw, f"<f{w}", k * 3, at).reshape(-1, 3))
-            nrm.append(np.frombuffer(raw, f"<f{w}", k * 3, at + k * 3 * w).reshape(-1, 3))
-            tri.append(np.frombuffer(raw, "<u4", t * 3, at + k * 6 * w).reshape(-1, 3).astype(np.int64) + n)
-            face.append(np.full(t, i))
-            n += k
-        self.pos, self.nrm = np.vstack(pos).astype(float), np.vstack(nrm).astype(float)
-        self.tri, self.face = np.vstack(tri), np.concatenate(face)
+        self.result, self.faces, self.edges = result, result["topology"]["faces"], result["topology"]["edges"]
+        self.lines = result["mesh"].get("edges") or []               # cada arista, como polilínea
+        self.pos, self.nrm, self.tri, self.face = _mesh(result["dir"], result["mesh"])
+        self.oid = "pieza"
 
-    def scene(self) -> tuple[dict, str]:
+    def scene(self, color: str | None = None) -> tuple[dict, str]:
         from render3d import scene as SC
         sc = SC.new_scene()
-        mat = SC.add_material(sc, SC.material())
-        oid = SC.add_object(sc, SC.prim(self.pos, self.tri, self.nrm, mat=mat, face=self.face), "Pieza", ZUP)
-        return sc, oid
+        mat = SC.add_material(sc, SC.material(**({"color": color} if color else {})))
+        SC.add_object(sc, SC.prim(self.pos, self.tri, self.nrm, mat=mat, face=self.face), "Pieza", ZUP, oid=self.oid)
+        return sc, self.oid
 
     def prism(self, i: int) -> tuple[np.ndarray, np.ndarray]:
         """La cara `i` y su pared de alto 1 a lo largo de la normal: (puntos, triángulos). Para enseñar el empujón basta
@@ -189,10 +199,26 @@ def on_plane(frame: dict, origin, direction) -> tuple[float, float] | None:
     return float(q @ np.array(frame["x"])), float(q @ np.array(frame["y"]))
 
 
-def _on_face(doc: dict, face: dict, sk: dict) -> str:
-    if face["kind"] != "plane" or face.get("ref") is None:
+WORLD = {"XY": {"o": (0, 0, 0), "x": (1, 0, 0), "y": (0, 1, 0), "n": (0, 0, 1)},
+         "XZ": {"o": (0, 0, 0), "x": (1, 0, 0), "y": (0, 0, 1), "n": (0, -1, 0)},
+         "YZ": {"o": (0, 0, 0), "x": (0, 1, 0), "y": (0, 0, 1), "n": (1, 0, 0)}}
+
+
+def frame_of(where) -> dict:
+    """El plano donde se dibuja: el de una cara plana, o uno de los tres del mundo por su nombre."""
+    return WORLD[where] if isinstance(where, str) else where["frame"]
+
+
+def _plane(where):
+    if isinstance(where, str):
+        return where
+    if where["kind"] != "plane" or where.get("ref") is None:
         raise GestureError("Solo se puede dibujar en una cara plana")
-    return D.add(doc, "sketch", plane={"face": copy.deepcopy(face["ref"])}, sketch=sk)
+    return {"face": copy.deepcopy(where["ref"])}
+
+
+def _on_face(doc: dict, face, sk: dict) -> str:
+    return D.add(doc, "sketch", plane=_plane(face), sketch=sk)
 
 
 def draw_rect(doc: dict, face: dict, a, b) -> str:
@@ -223,16 +249,126 @@ def draw_circle(doc: dict, face: dict, c, r: float) -> str:
     return _on_face(doc, face, sk)
 
 
-def pull(doc: dict, sketch: str, d: float) -> str:
+def draw_polygon(doc: dict, face, c, corner, sides: int) -> str:
+    """Polígono regular por su centro y una esquina. Sus lados son iguales; el tamaño lo da el radio."""
+    r, a = math.dist(c, corner), math.atan2(corner[1] - c[1], corner[0] - c[0])
+    if r < 1e-6 or not 3 <= sides <= 100:
+        raise GestureError("Un polígono tiene entre 3 y 100 lados" if r >= 1e-6 else "El polígono no tiene tamaño")
+    sk = M.new_sketch()
+    o = M.add_point(sk, *c, construction=True)
+    M.add_constraint(sk, "fixed", [o])
+    k = M.add_circle(sk, o, r, construction=True)
+    p = [M.add_point(sk, c[0] + r * math.cos(a + 2 * math.pi * i / sides), c[1] + r * math.sin(a + 2 * math.pi * i / sides))
+         for i in range(sides)]
+    ln = [M.add_line(sk, p[i], p[(i + 1) % sides]) for i in range(sides)]
+    for q in p:
+        M.add_constraint(sk, "point_on", [q, k])
+    for x in ln[1:]:
+        M.add_constraint(sk, "equal", [ln[0], x])
+    M.add_dim(sk, "radius", [k], value=_tidy(r), driving=True)
+    return _on_face(doc, face, sk)
+
+
+def arc_by(a, b, q) -> tuple[tuple, float, bool] | None:
+    """(centro, radio, antihorario) del arco de `a` a `b` que pasa por `q`; None si están en línea."""
+    (ax, ay), (bx, by), (cx, cy) = a, b, q
+    d = 2 * (ax * (by - cy) + bx * (cy - ay) + cx * (ay - by))
+    if abs(d) < 1e-9 * max(1.0, math.dist(a, b) ** 2):
+        return None
+    A, B, C = ax * ax + ay * ay, bx * bx + by * by, cx * cx + cy * cy
+    o = ((A * (by - cy) + B * (cy - ay) + C * (ay - by)) / d, (A * (cx - bx) + B * (ax - cx) + C * (bx - ax)) / d)
+    turn = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax)
+    return o, math.dist(o, a), turn < 0
+
+
+def draw_path(doc: dict, face, points: list, bends: list, closed: bool) -> str:
+    """Líneas y arcos seguidos: `bends[i]` = por dónde pasa el arco del tramo `i`, o None si es recto."""
+    n = len(points) if closed else len(points) - 1
+    if n < 1 or (closed and n < 3 and not any(bends)):
+        raise GestureError("Faltan puntos")
+    sk = M.new_sketch()
+    p = [M.add_point(sk, *q) for q in points]
+    M.add_constraint(sk, "fixed", [p[0]])
+    for i in range(n):
+        a, b, q = p[i], p[(i + 1) % len(p)], bends[i]
+        got = arc_by(points[i], points[(i + 1) % len(p)], q) if q else None
+        if got:
+            M.add_arc(sk, M.add_point(sk, *got[0]), a, b, ccw=got[2])
+            continue
+        ln = M.add_line(sk, a, b)
+        (x0, y0), (x1, y1) = points[i], points[(i + 1) % len(p)]
+        if abs(y1 - y0) < 1e-9:
+            M.add_constraint(sk, "horizontal", [ln])
+        elif abs(x1 - x0) < 1e-9:
+            M.add_constraint(sk, "vertical", [ln])
+    return _on_face(doc, face, sk)
+
+
+def drill(doc: dict, face, c, diameter, depth=None) -> str:
+    """Un taladro en un punto de una cara. `depth` None = pasante."""
+    if not D.has_body(doc) or isinstance(face, str):
+        raise GestureError("El agujero va en una cara plana de la pieza")
+    sk = M.new_sketch()
+    o = M.add_point(sk, *c)
+    M.add_constraint(sk, "fixed", [o])
+    return D.add(doc, "hole", sketch=_on_face(doc, face, sk), diameter=diameter, depth=depth)
+
+
+def groove(doc: dict, face, a, b, width, depth=None) -> str:
+    """Una ranura de `a` a `b` en una cara."""
+    if not D.has_body(doc) or isinstance(face, str):
+        raise GestureError("La ranura va en una cara plana de la pieza")
+    if math.dist(a, b) < 1e-6:
+        raise GestureError("La ranura no tiene largo")
+    sk = M.new_sketch()
+    p, q = M.add_point(sk, *a), M.add_point(sk, *b)
+    M.add_constraint(sk, "fixed", [p])
+    M.add_dim(sk, "linear", [M.add_line(sk, p, q)], value=_tidy(math.dist(a, b)), driving=True)
+    return D.add(doc, "slot", sketch=_on_face(doc, face, sk), width=width, depth=depth)
+
+
+def pull(doc: dict, sketch: str, d: float, pick: list | None = None) -> str:
     """Tirar de un contorno dibujado: hacia fuera suma; hacia dentro corta."""
     if abs(d) < 1e-9:
         raise GestureError("No se ha movido")
     first = not D.has_body(doc)
-    return D.add(doc, "extrude", sketch=sketch, op="new" if first else "add" if d > 0 else "cut", distance=_tidy(d))
+    on_face = isinstance(D.get(doc, sketch).get("plane"), dict)
+    op = "new" if first else "cut" if d < 0 and on_face else "add"
+    return D.add(doc, "extrude", sketch=sketch, op=op, distance=_tidy(d), **({"pick": list(pick)} if pick else {}))
 
 
-def round_edges(doc: dict, edges: list[dict], r: float) -> str:
+def spin(doc: dict, sketch: str, axis: str, angle=360, op: str = "add", pick: list | None = None) -> str:
+    """Girar un contorno alrededor de una línea de su croquis, o de «X» o «Y» de su plano."""
+    return D.add(doc, "revolve", sketch=sketch, axis=axis, angle=angle, op=op if D.has_body(doc) else "new",
+                 **({"pick": list(pick)} if pick else {}))
+
+
+def _edges(edges: list[dict]) -> list[dict]:
     refs = [copy.deepcopy(e["ref"]) for e in edges if e.get("ref")]
     if not refs or len(refs) != len(edges):
-        raise GestureError("Esta arista no se puede seguir: elige otra")
-    return D.add(doc, "fillet", radius=_tidy(r), edges=refs)
+        raise GestureError("Esta arista no se puede seguir: elige otra" if edges else "Elige antes una arista")
+    return refs
+
+
+def round_edges(doc: dict, edges: list[dict], r) -> str:
+    return D.add(doc, "fillet", radius=r, edges=_edges(edges))
+
+
+def bevel(doc: dict, edges: list[dict], d) -> str:
+    return D.add(doc, "chamfer", distance=d, edges=_edges(edges))
+
+
+def hollow(doc: dict, faces: list[dict], t) -> str:
+    """Vaciar la pieza, abierta por esas caras (ninguna = hueca y cerrada)."""
+    if any(f.get("ref") is None for f in faces):
+        raise GestureError("Esta cara no se puede seguir: elige otra")
+    return D.add(doc, "shell", thickness=t, open=[copy.deepcopy(f["ref"]) for f in faces])
+
+
+def along(edge: dict) -> dict:
+    """La dirección de una arista recta, para un patrón."""
+    if edge["kind"] != "line" or edge.get("ref") is None:
+        raise GestureError("La dirección tiene que ser una arista recta")
+    a, b = (np.array(p, float) for p in edge["ends"])
+    d = (b - a) / np.linalg.norm(b - a)
+    return {"edge": copy.deepcopy(edge["ref"]), "d": [float(x) for x in d]}

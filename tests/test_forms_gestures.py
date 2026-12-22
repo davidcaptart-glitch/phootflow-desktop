@@ -1,14 +1,7 @@
-"""FORMS: dibujar en una cara, empujar, tirar y escribir la medida; y en las cuatro vistas (§9.1)."""
+"""FORMS: dibujar en una cara, empujar, tirar y escribir la medida (§9.1). La ventana, en `test_forms_view`."""
 import copy
 import math
-import os
 import unittest
-
-import tests._qt_env  # noqa: F401
-import numpy as np
-from PySide6.QtCore import QEventLoop, QPoint, Qt, QTimer
-from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication
 
 from forms import doc as D
 from forms import engine as E
@@ -16,21 +9,7 @@ from forms import gestures as G
 from forms import session as SS
 from tests import forms_parts as P
 
-APP = QApplication.instance() or QApplication([])
 MESH = {"deflection": 0.05, "angle": 10.0}
-
-
-def wait(ms=30, until=None, most=8000):
-    loop = QEventLoop()
-    if until is None:
-        QTimer.singleShot(ms, loop.quit)
-        loop.exec()
-        return True
-    t = 0
-    while not until() and t < most:
-        wait(20)
-        t += 20
-    return until()
 
 
 @unittest.skipUnless(P.HAS, P.WHY)
@@ -111,93 +90,6 @@ class Gestos(unittest.TestCase):
         c = X.check(*X.weld(pos @ m[:3, :3].T + m[:3, 3], tri))
         self.assertTrue(c["closed"])
         self.assertLess(abs(c["volume"] / (sh.faces[i]["area"] * 2.5) - 1), 1e-3)
-
-
-@unittest.skipUnless(P.HAS and os.environ.get("QT_QPA_PLATFORM") != "offscreen", P.WHY + " o sin OpenGL")
-class Ventana(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.e = E.Engine()
-
-    @classmethod
-    def tearDownClass(cls):
-        cls.e.close()
-
-    def setUp(self):
-        from forms.proof_view import ProofWindow
-        self.w = ProofWindow(self.e, D.new_form("Placa", P.plate()[0]))
-        self.w.resize(1100, 720)
-        self.w.show()
-        self.w.run(self.w.s.rebuild, True)
-        self.assertTrue(wait(until=lambda: not self.w.busy))
-        wait(80)
-        self.v = self.w.v
-        if not self.v.r.ok:
-            self.skipTest("sin OpenGL 3.3")
-
-    def tearDown(self):
-        self.v.release_gl()
-        self.w.close()
-        self.w.deleteLater()
-
-    def at(self, pane, part_point) -> QPoint:
-        """Dónde cae un punto de la pieza en una de las vistas."""
-        from render3d import gizmo as GZ
-        x, y, w, h = self.v.layout3d.rects(self.v.width(), self.v.height())[pane]
-        q, _ = GZ.project(self.v.layout3d.cams[pane], w, h, G.ZUP[:3, :3] @ np.array(part_point, float))
-        return QPoint(round(x + q[0, 0]), round(y + q[0, 1]))
-
-    def test_drag_and_type_in_the_four_views(self):
-        self.assertEqual(len(self.v.layout3d.rects(100, 100)), 4)
-        main = self.v.layout3d.main
-        a, b = self.at(main, (30, 20, 8)), self.at(main, (30, 20, 13))
-        QTest.mousePress(self.v, Qt.LeftButton, Qt.NoModifier, a)
-        self.assertIsNotNone(self.v._push)
-        QTest.mouseMove(self.v, (a + b) / 2)
-        QTest.mouseMove(self.v, b)
-        self.assertAlmostEqual(self.v._push.d, 5, delta=0.01)         # imán a 1 mm
-        self.assertEqual(len(self.v.faces), 1)                        # la cara elegida es la misma en las cuatro
-        QTest.mouseRelease(self.v, Qt.LeftButton, Qt.NoModifier, b)
-        self.assertTrue(wait(until=lambda: not self.w.busy))
-        self.assertAlmostEqual(self.w.s.shown["body"]["volume"], 60 * 40 * 13, delta=1e-6)
-        wait(60)
-        # un clic y la medida escrita, en otra cara
-        front = self.at(0, (30, 0, 5))
-        QTest.mouseClick(self.v, Qt.LeftButton, Qt.NoModifier, front)
-        self.assertIsNotNone(self.v._push)
-        QTest.keyClicks(self.v, "-2,125")
-        QTest.keyClick(self.v, Qt.Key_Return)
-        self.assertTrue(wait(until=lambda: not self.w.busy))
-        self.assertAlmostEqual(self.w.s.shown["body"]["volume"], 60 * 37.875 * 13, delta=1e-6)
-        self.assertEqual(self.w.s.part["features"][-1]["type"], "push")
-        wait(60)
-        QTest.mouseClick(self.v, Qt.LeftButton, Qt.NoModifier, self.at(0, (30, 0, 5)))
-        QTest.keyClick(self.v, Qt.Key_Escape)
-        self.assertIsNone(self.v._push)
-
-    def test_moving_it_to_another_window_loses_nothing(self):
-        from PySide6.QtWidgets import QMainWindow
-        before = self.v.grab_image(1.0)
-        other = QMainWindow()
-        other.resize(self.w.size())
-        size = self.v.size()
-        other.setCentralWidget(self.v)
-        self.addCleanup(other.deleteLater)
-        self.v.setFixedSize(size)
-        other.show()
-        wait(200)
-        self.assertTrue(self.v.r.ok)
-        after = self.v.grab_image(1.0)
-        imgs = [i.convertToFormat(i.Format.Format_RGB32) for i in (before, after)]
-        a, b = (np.array(i.constBits(), np.uint8).astype(int) for i in imgs)
-        self.assertEqual(a.shape, b.shape)
-        self.assertLess(np.abs(a - b).mean(), 0.5)
-        self.assertGreater(a.std(), 5)                                # no es una imagen vacía
-        self.assertEqual(self.v.shown.result["body"]["volume"], self.w.s.shown["body"]["volume"])
-        QTest.mousePress(self.v, Qt.LeftButton, Qt.NoModifier, self.at(self.v.layout3d.main, (30, 20, 8)))
-        self.assertIsNotNone(self.v._push)
-        self.v.cancel_push()
-        self.w.centralWidget().layout().addWidget(self.v)
 
 
 if __name__ == "__main__":

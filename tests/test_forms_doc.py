@@ -76,7 +76,7 @@ class Receta(unittest.TestCase):
         D.add(d, "extrude", sketch=s, distance=3)
         st = D.plan(d)["steps"]
         self.assertIn("no están a la misma distancia", st[0]["error"])
-        self.assertIn("Su boceto", st[1]["error"])
+        self.assertIn("Su croquis", st[1]["error"])
 
     def test_bad_numbers_stay_in_their_step(self):
         d, _, _ = P.plate()
@@ -100,7 +100,7 @@ class Solido(unittest.TestCase):
         cls.e.close()
 
     def full(self):
-        """Boceto → extrusión → agujero en su cara → redondeo de una arista vertical y del borde del agujero."""
+        """Croquis → extrusión → agujero en su cara → redondeo de una arista vertical y del borde del agujero."""
         d, p, ln = P.plate()
         r = P.call(self.e, d)
         sk, (c,) = P.circle_sketch([((20, "cx"), (15, "cy"), None)])
@@ -228,7 +228,7 @@ class Solido(unittest.TestCase):
             d = D.new_part()
             s = SR.from_file(d, p)
             self.assertEqual(SR.state(d["sources"][0]), "ok")
-        self.assertEqual(SR.state(d["sources"][0]), "missing")         # el sólido sigue con su copia del boceto
+        self.assertEqual(SR.state(d["sources"][0]), "missing")         # el sólido sigue con su copia del croquis
         D.add(d, "extrude", sketch=s, op="new", distance=4)
         pr = PR.profiles(d["features"][0]["sketch"])
         area = sum(PR.region_area(pr, r) for r in pr.regions)
