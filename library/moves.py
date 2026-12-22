@@ -1,7 +1,7 @@
 """Sesiones de Events que cambian de sitio (sin Qt).
 
-Una sesión se reconoce por su **contenido**, no por su carpeta: la huella es la lista de fotos de su `analisis.json`
-(nombres ordenados y cuántas). LIBRARY apunta la huella de cada sesión que lee (`biblioteca\\sesiones_huellas.json`).
+Una sesión se reconoce por su **contenido**, no por su carpeta: la huella sale de las fotos de su `analisis.json`
+(nombre, firma del archivo —tamaño y fecha, que no cambian al mover— y hora de la toma). LIBRARY apunta la huella de cada sesión que lee (`biblioteca\\sesiones_huellas.json`).
 Cuando una sesión conocida deja de estar en su sitio y aparece otra con la misma huella:
 
 - la original **sigue** en su sitio → es una **copia**: dos sesiones, no se pasa nada;
@@ -25,6 +25,7 @@ from library import catalog as C
 FILE = "sesiones_huellas.json"
 MIN_PHOTOS = 3                          # con menos fotos, una huella igual no dice nada
 MOVED_LOG = 200
+DEFAULT_PERMS = {"visibility": "private"}      # lo que tiene una ficha recién hecha: no es nada hecho a mano
 
 
 def _path(cfg_dir: str) -> str:
@@ -65,8 +66,12 @@ def fingerprint(folder: str) -> tuple[str, int] | None:
         return None
     if not isinstance(rows, dict) or not rows:
         return None
-    names = sorted(str(k) for k in rows)
-    return hashlib.sha1("\n".join(names).encode("utf-8")).hexdigest(), len(names)
+    lines = []                                   # nombre + firma (tamaño y fecha del archivo) + hora de la toma:
+    for k in sorted(rows):                       # dos bodas con la misma cámara repiten nombres, no esto
+        r = rows[k] if isinstance(rows[k], dict) else {}
+        d = r.get("data") if isinstance(r.get("data"), dict) else {}
+        lines.append(f"{k}|{r.get('sig', '')}|{d.get('when', '')}")
+    return hashlib.sha1("\n".join(lines).encode("utf-8")).hexdigest(), len(lines)
 
 
 def _sig(folder: str) -> list:
@@ -103,27 +108,35 @@ def migrate(cat, old_folder: str, new_folder: str, by: str = "") -> dict:
         like = on.rstrip("\\/") + os.sep + "%"
         olds = db.execute("select id, path, npath, tags, status, perms, description, owner from asset "
                           "where npath like ?", (like,)).fetchall()
-    for aid, path, npath, tags, status, perms, desc, owner in olds:
-        rel = os.path.relpath(path, old_folder)
-        new_path = os.path.join(new_folder, rel)
+    refs = {C.asset_ref(r[0]): r for r in olds}
+    rels: dict[str, list] = {}
+    keys = list(refs)
+    with cat._tx() as db:                        # las relaciones de todas sus fotos, por lotes (no una consulta por foto)
+        for i in range(0, len(keys), 400):
+            chunk = keys[i:i + 400]
+            q = ",".join("?" * len(chunk))
+            for rid, s_, o_ in db.execute(f"select id, subject, object from relation where source != 'workspace' "
+                                          f"and (subject in ({q}) or object in ({q}))", chunk + chunk).fetchall():
+                rels.setdefault(s_ if s_ in refs else o_, []).append((rid, s_, o_))
+    for o_ref, (aid, path, npath, tags, status, perms, desc, owner) in refs.items():
+        manual = (tags not in ("[]", "") or status != "active" or desc or owner
+                  or json.loads(perms or "{}") not in ({}, DEFAULT_PERMS))
+        rows = rels.get(o_ref, [])
+        if not rows and not manual:
+            continue
+        new_path = os.path.join(new_folder, os.path.relpath(path, old_folder))
         if not os.path.exists(new_path):
             continue
         nid = C.asset_id(new_path)
-        manual = tags not in ("[]", "") or status != "active" or perms not in ("{}", "") or desc or owner
-        o_ref, n_ref = C.asset_ref(aid), C.asset_ref(nid)
-        with cat._tx() as db:
-            rows = db.execute("select id, subject, object from relation where (subject=? or object=?) "
-                              "and source != 'workspace'", (o_ref, o_ref)).fetchall()
-        if not rows and not manual:
-            continue
+        n_ref = C.asset_ref(nid)
         if not cat.asset(nid):
             try:
                 cat.add_asset(new_path, fetch=False, by=by)
             except (OSError, C.CatalogError):
                 continue
         with cat._tx() as db:
-            for rid, s, o in rows:
-                moved_rel += _move_rel(db, rid, n_ref if s == o_ref else s, n_ref if o == o_ref else o)
+            for rid, s_, o_ in rows:
+                moved_rel += _move_rel(db, rid, n_ref if s_ == o_ref else s_, n_ref if o_ == o_ref else o_)
         if manual:
             fields = {"perms": json.loads(perms or "{}"), "tags": json.loads(tags or "[]")}
             if status != "active":
