@@ -321,6 +321,7 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
         self.uploads.setDragEnabled(True)
         self.uploads.setAcceptDrops(True)
         self.uploads.on_drop = self.upload_files
+        self.uploads.set_hint("Aún no has subido nada.\nSuelta aquí fotos, logos o RAW, o pulsa «Subir archivos».")
         self.uploads.setSelectionMode(QListWidget.ExtendedSelection)
         self.uploads.itemDoubleClicked.connect(lambda it: self.place_photo(it.data(Qt.UserRole)))
         self.uploads.setToolTip("Arrastra al lienzo · doble clic: añadir · suelta aquí archivos para subirlos · "

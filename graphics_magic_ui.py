@@ -45,7 +45,9 @@ class StylesStrip(QWidget):
         mix.clicked.connect(self.shuffle)
         row.addWidget(mix)
         v.addLayout(row)
-        self.list = QListWidget()
+        from graphics_widgets import HintList
+        self.list = HintList()
+        self.list.set_hint("Añade textos, formas o fotos al diseño para ver otros estilos.")
         self.list.setViewMode(QListWidget.IconMode)
         self.list.setFlow(QListWidget.LeftToRight)
         self.list.setWrapping(False)

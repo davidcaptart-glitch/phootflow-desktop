@@ -39,7 +39,7 @@ from graphics_style import (  # noqa: F401
     _swatch_icon,
 )
 from graphics_widgets import (  # noqa: F401
-    PhotoList,
+    HintList, PhotoList,
 )
 
 
@@ -64,7 +64,8 @@ class BrandMixin:
         t = QLabel("COLORES")
         t.setObjectName("cardTitle")
         v.addWidget(t)
-        self.brand_cols = QListWidget()
+        self.brand_cols = HintList()
+        self.brand_cols.set_hint("Sin colores todavía: «Añadir color…»")
         self.brand_cols.setViewMode(QListWidget.IconMode)
         self.brand_cols.setIconSize(QSize(30, 30))
         self.brand_cols.setGridSize(QSize(38, 38))
@@ -83,9 +84,10 @@ class BrandMixin:
         v.addWidget(t)
         self.brand_title = QFontComboBox()
         self.brand_body = QFontComboBox()
+        self._brand_loading = True
         for cb, key, lab in ((self.brand_title, "title_font", "Títulos"), (self.brand_body, "body_font", "Texto")):
-            if self.brand.get(key):
-                cb.setCurrentText(self.brand[key])
+            cb.lineEdit().setPlaceholderText("Sin elegir")
+            self._brand_show_font(cb, self.brand.get(key))
             cb.currentFontChanged.connect(lambda f, key=key: self._brand_set(key, f.family())
                                           if not getattr(self, "_brand_loading", False) else None)
             r = QHBoxLayout()
@@ -95,12 +97,14 @@ class BrandMixin:
             r.addWidget(lb)
             r.addWidget(cb, 1)
             v.addLayout(r)
+        self._brand_loading = False
         v.addWidget(_btn("Aplicar las fuentes a este diseño", "", "Títulos (textos grandes) y texto (el resto), en "
                                                                   "todas las páginas", self.apply_brand))
         t = QLabel("PALETAS")
         t.setObjectName("cardTitle")
         v.addWidget(t)
-        self.brand_pals = QListWidget()
+        self.brand_pals = HintList()
+        self.brand_pals.set_hint("Sin paletas: «Guardar la de este diseño» toma sus colores")
         self.brand_pals.setIconSize(QSize(120, 22))
         self.brand_pals.setFixedHeight(110)
         self.brand_pals.setToolTip("Clic: aplicar la paleta (y las fuentes de la marca) a todo el diseño · "
@@ -116,6 +120,7 @@ class BrandMixin:
         t.setObjectName("cardTitle")
         v.addWidget(t)
         self.brand_logos = PhotoList()
+        self.brand_logos.set_hint("Sin logos: «Añadir logo…» (PNG o SVG)")
         self.brand_logos.setViewMode(QListWidget.IconMode)
         self.brand_logos.setIconSize(QSize(100, 70))
         self.brand_logos.setGridSize(QSize(112, 84))
@@ -172,10 +177,18 @@ class BrandMixin:
             return
         self._brand_loading = True
         for cb, key in ((self.brand_title, "title_font"), (self.brand_body, "body_font")):
-            if self.brand.get(key):
-                cb.setCurrentText(self.brand[key])
+            self._brand_show_font(cb, self.brand.get(key))
         self._brand_loading = False
         self._brand_refresh()
+
+    @staticmethod
+    def _brand_show_font(cb, family) -> None:
+        """La fuente de la marca, o «Sin elegir» (antes salía la primera fuente de Windows, p. ej. «3ds»)."""
+        if family:
+            cb.setCurrentText(family)
+        else:
+            cb.setCurrentIndex(-1)
+            cb.setEditText("")
 
     def _brand_refresh(self):
         if hasattr(self, "brand_pick"):

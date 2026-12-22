@@ -275,7 +275,27 @@ class TaskBar(QFrame):
             more.addAction(t2).triggered.connect(f2)
 
 
-class PhotoList(QListWidget):
+class HintList(QListWidget):
+    """Lista que, vacía, dice qué falta o cómo llenarla (`set_hint`), en vez de un hueco en blanco."""
+    hint = ""
+
+    def set_hint(self, text: str) -> None:
+        self.hint = text
+        self.viewport().update()
+
+    def paintEvent(self, e):
+        super().paintEvent(e)
+        if self.count() == 0 and self.hint:
+            p = QPainter(self.viewport())
+            f = p.font()
+            f.setPointSizeF(max(8.0, f.pointSizeF() - 0.5))
+            p.setFont(f)
+            p.setPen(QColor(T.MUTED))
+            p.drawText(self.viewport().rect().adjusted(10, 8, -10, -8), Qt.AlignCenter | Qt.TextWordWrap, self.hint)
+            p.end()
+
+
+class PhotoList(HintList):
     """Fotos de la carpeta: se arrastran al lienzo (o a un hueco de plantilla). Con `on_drop`, acepta archivos
     soltados desde el Explorador (Subidos)."""
     on_drop = None
