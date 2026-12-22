@@ -28,6 +28,30 @@ RESOLUTIONS = (("Automática (la del perfil)", 0), ("Rápida · 1000 px", 1000),
 COLOR_MODES = ("color",)
 # acciones comunes que el propio diálogo resuelve
 SAVE_LIBRARY, SAVE_SVG, SAVE_PNG = "save_library", "save_svg", "save_png"
+OPEN_VECTOR = "open_vector"           # «Abrir en VECTOR»: el resultado como dibujo nuevo, con vuelta al módulo
+
+
+def save_as_vector_doc(eng, job_id: str, cfg_dir: str, name: str = "") -> str:
+    """El resultado del trabajo como `.pfvector` nuevo en los dibujos de VECTOR (una mesa del tamaño del SVG con el
+    grupo dentro; nunca pisa uno que exista). Devuelve la ruta."""
+    import re
+    import vector_model as VM
+    svg = eng.import_as(job_id, "svg")
+    m = re.search(r'viewBox="\s*[-\d.]+[\s,]+[-\d.]+[\s,]+([\d.]+)[\s,]+([\d.]+)', svg)
+    w, h = (float(m.group(1)), float(m.group(2))) if m else (1000.0, 1000.0)
+    g, _rep = eng.import_as(job_id, "vector_nodes", module="vector")
+    name = (name or "Vectorizado").strip() or "Vectorizado"
+    doc = VM.new_document(w, h, name)
+    g["name"] = name
+    VM.layers(doc)[0]["children"].append(g)
+    folder = VM.docs_dir(cfg_dir)
+    os.makedirs(folder, exist_ok=True)
+    safe = "".join(c for c in name if c not in '\\/:*?"<>|').strip() or "Vectorizado"
+    path, n = os.path.join(folder, safe + VM.EXT), 2
+    while os.path.exists(path):
+        path, n = os.path.join(folder, f"{safe} ({n}){VM.EXT}"), n + 1
+    VM.save(doc, path)
+    return path
 
 
 def to_qimage(a: np.ndarray) -> QImage:
@@ -264,8 +288,12 @@ class ConvertToVectorDialog(QDialog):
 
         btns = QHBoxLayout()
         self.common = []
-        for aid, txt in ((SAVE_LIBRARY, "Guardar en la biblioteca"), (SAVE_SVG, "Guardar SVG…"),
-                         (SAVE_PNG, "Guardar PNG de vista previa…")):
+        common = [(SAVE_LIBRARY, "Guardar en la biblioteca"), (SAVE_SVG, "Guardar SVG…"),
+                  (SAVE_PNG, "Guardar PNG de vista previa…")]
+        if module != "vector" and self._shell() is not None:
+            import settings_link as SL
+            common.append((OPEN_VECTOR, SL.tr("Abrir en VECTOR")))
+        for aid, txt in common:
             b = QPushButton(txt)
             b.setObjectName("ghost")
             b.clicked.connect(lambda _=False, a=aid: self._common(a))
@@ -479,6 +507,13 @@ class ConvertToVectorDialog(QDialog):
                     lib = None
                 a = self.eng.import_as(self.job_id, "library", name=self.name, library=lib)
                 self.status.setText(f"Guardado en la biblioteca: {os.path.basename(a['path'])}")
+            elif aid == OPEN_VECTOR:
+                cfg = os.path.dirname(os.path.dirname(self.eng.store.base))
+                p = save_as_vector_doc(self.eng, self.job_id, cfg, self.name)
+                shell = self._shell()
+                self.accept()                                   # sin acción propia: el módulo no inserta nada
+                if shell is not None:
+                    shell.open_in("vector", p, self.module, True)
             elif aid == SAVE_SVG:
                 p, _ = QFileDialog.getSaveFileName(self, "Guardar SVG", self.name + ".svg", "SVG (*.svg)")
                 if p:
@@ -492,6 +527,12 @@ class ConvertToVectorDialog(QDialog):
                     self.status.setText(f"Guardado: {p}")
         except (OSError, ValueError) as e:
             QMessageBox.warning(self, "Convertir en vector", str(e))
+
+    def _shell(self):
+        """El Shell que abre en otro módulo (`open_in`), si el diálogo está dentro de PhootFlow."""
+        w = self.parent()
+        w = w.window() if w is not None else None
+        return w if w is not None and hasattr(w, "open_in") and hasattr(w, "switch") else None
 
     def _choose(self, aid: str) -> None:
         self.action = aid

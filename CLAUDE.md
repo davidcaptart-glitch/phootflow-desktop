@@ -674,6 +674,9 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   lo guarda en `%APPDATA%\PhootFlow\ia\bateria\<fecha>`. Umbrales de SSIM en `tests/test_vectorize_battery.py`.
   Diálogo común `vectorize_ui.py` (`convert_to_vector(parent, origen, módulo, acciones)` → (acción, job_id); perfiles,
   ajustes, antes/después con línea, rueda y «Lado a lado», progreso, cancelar; biblioteca/SVG/PNG los resuelve él).
+  Fuera de VECTOR y dentro del Shell añade «Abrir en VECTOR» (`OPEN_VECTOR`): `save_as_vector_doc` guarda el
+  resultado como `.pfvector` nuevo en los dibujos de VECTOR (mesa del tamaño del SVG, nunca pisa) y lo abre con
+  `Shell.open_in("vector", …, módulo, True)`, con vuelta al módulo.
   VECTOR: Archivo › «Convertir … en vector» (Ctrl+Mayús+T) con la imagen elegida o una del disco;
   `VectorView.insert_vectorized(job, over=, replace=)` → grupo nativo encima de la imagen (o en su lugar, con Ctrl+Z),
   con `g["vectorized"]` = trabajo y origen. Pruebas en `tests/test_vectorize_ui.py`. Fase 3: Graphics

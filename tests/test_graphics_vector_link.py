@@ -150,5 +150,33 @@ class LibraryDropTest(unittest.TestCase):
         self.assertEqual(VCV.dropped_paths(md2), [])
 
 
+class OpenInVectorTest(unittest.TestCase):
+    """Fase 4: tras vectorizar, «Abrir en VECTOR» = el resultado como .pfvector nuevo y abierto con vuelta."""
+
+    def test_save_as_vector_doc(self):
+        import cv2
+        from ai_core.vectorize import engine as VE
+        import vectorize_ui as VU
+        cfg = tempfile.mkdtemp()
+        eng = VE.VectorizeEngine(os.path.join(cfg, "ia", "vectorizar"))
+        try:
+            from tests.test_vectorize_ui import logo
+            img = logo()
+            png = os.path.join(cfg, "logo.png")
+            cv2.imwrite(png, cv2.cvtColor(img, cv2.COLOR_RGB2BGR))
+            job = eng.submit(png, "logo_icon", module="graphics")
+            self.assertEqual(eng.wait(job.id, 60)["status"], "done")
+            p1 = VU.save_as_vector_doc(eng, job.id, cfg, "Logo")
+            p2 = VU.save_as_vector_doc(eng, job.id, cfg, "Logo")
+            self.assertNotEqual(p1, p2)                               # nunca pisa
+            self.assertEqual(os.path.dirname(p1), VM.docs_dir(cfg))
+            doc = VM.load(p1)
+            self.assertTrue(VM.layers(doc)[0]["children"])
+            ab = doc["artboards"][0]
+            self.assertAlmostEqual(ab["w"] / ab["h"], img.shape[1] / img.shape[0], places=2)
+        finally:
+            eng.shutdown()
+
+
 if __name__ == "__main__":
     unittest.main()
