@@ -1,10 +1,11 @@
 """VECTOR · barra «Dibujo» (maqueta aprobada «VectorMezcla · B + precisión de C»): qué hay en cada grupo y cómo se ve.
 
 Sin ventanas: lo usa `vector_layout` (la distribución, de la sesión de diseño) para la barra de arriba y la paleta
-flotante. Reparto aprobado (Selección y Mano están siempre, encima de lo del grupo):
+flotante. Reparto aprobado (Selección, Mano y Zoom están siempre, encima de lo del grupo):
 
 - Dibujar: pluma, lápiz, pincel, pintar, borrador.
-- Formas: rectángulo, elipse, polígono, línea, generador de formas.
+- Formas: rectángulo, elipse, polígono, línea, generador de formas, mesa de trabajo, reglas de perspectiva
+  (decisión de David, «A»).
 - Nodos: selección directa, simplificar, corregir grosor.
 - Texto: texto, texto en trazado.
 - Color: cuentagotas, degradado, relleno (K).
@@ -12,8 +13,8 @@ flotante. Reparto aprobado (Selección y Mano están siempre, encima de lo del g
 
 Cada elemento de un grupo es una herramienta del lienzo (`("tool", clave)`), una acción del registro común
 (`("action", id, icono)`, se lanza con `actions.bind.run`) o un menú de acciones (`("menu", nombre, icono, [ids])`).
-Las herramientas que no están en ningún grupo (mesa de trabajo, perspectiva, zoom) siguen con su tecla y no cambian
-de grupo al elegirlas (`group_of` = None).
+Todas las herramientas del lienzo tienen sitio: en un grupo o siempre a mano (`ALWAYS`, `group_of` = None: elegirlas
+no cambia de grupo).
 
 Colores: lo activo en Vector es el verde de la maqueta (`theme.OK`, #4CC38A); el magenta queda para lo común del
 Shell. `qss()` = el estilo de la barra y de la paleta con los tokens de `theme.py`.
@@ -24,13 +25,13 @@ import theme as T
 
 GREEN = T.OK                 # lo activo en Vector (#4CC38A)
 TOOL_ON = getattr(T, "SURFACE_4", "#242b3d")   # herramienta activa: el «checked» de theme.QSS (aún sin token)
-ALWAYS = ("select", "hand")  # siempre a mano, encima de lo del grupo
+ALWAYS = ("select", "hand", "zoom")  # siempre a mano, encima de lo del grupo
 
 GROUPS = [
     ("draw", "Dibujar", [("tool", "pen"), ("tool", "pencil"), ("tool", "brush"), ("tool", "paint"),
                          ("tool", "erase")]),
     ("shapes", "Formas", [("tool", "rect"), ("tool", "ellipse"), ("tool", "polygon"), ("tool", "line"),
-                          ("tool", "builder")]),
+                          ("tool", "builder"), ("tool", "artboard"), ("tool", "perspective")]),
     ("nodes", "Nodos", [("tool", "direct"), ("action", "vector.object.simplify", "simplify"), ("tool", "width")]),
     ("text", "Texto", [("tool", "text"), ("action", "vector.text.on_path", "text_path")]),
     ("color", "Color", [("tool", "eyedropper"), ("tool", "gradient"), ("tool", "fill")]),

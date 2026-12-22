@@ -21,15 +21,21 @@ class Dibujo(unittest.TestCase):
     def test_approved_split(self):
         self.assertEqual([n for _g, n, _i in VD.GROUPS], ["Dibujar", "Formas", "Nodos", "Texto", "Color", "Combinar"])
         self.assertEqual(VD.tools("draw"), ["pen", "pencil", "brush", "paint", "erase"])
-        self.assertEqual(VD.tools("shapes"), ["rect", "ellipse", "polygon", "line", "builder"])
+        self.assertEqual(VD.tools("shapes"), ["rect", "ellipse", "polygon", "line", "builder", "artboard",
+                                              "perspective"])
         self.assertEqual(VD.tools("nodes"), ["direct", "width"])
         self.assertEqual(VD.tools("text"), ["text"])
         self.assertEqual(VD.tools("color"), ["eyedropper", "gradient", "fill"])
         self.assertEqual(VD.tools("combine"), [])
-        for g in VD.KEYS:                                   # Selección y Mano, siempre primero
-            self.assertEqual(VD.items(g)[:2], [("tool", "select"), ("tool", "hand")])
+        for g in VD.KEYS:                                   # Selección, Mano y Zoom, siempre primero
+            self.assertEqual(VD.items(g)[:3], [("tool", "select"), ("tool", "hand"), ("tool", "zoom")])
         self.assertIsNone(VD.group_of("select"))
-        self.assertIsNone(VD.group_of("artboard"))
+        self.assertIsNone(VD.group_of("zoom"))
+        self.assertEqual(VD.group_of("artboard"), "shapes")
+        self.assertEqual(VD.group_of("perspective"), "shapes")
+        # todas las herramientas del lienzo tienen sitio
+        for t in VC.TOOLS:
+            self.assertTrue(t in VD.ALWAYS or VD.group_of(t), t)
         self.assertEqual(VD.group_of("fill"), "color")
 
     def test_items_exist(self):

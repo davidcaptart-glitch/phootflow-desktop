@@ -799,10 +799,11 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   Ctrl+Z (`VHK.place_drawing`/`drawing_group`: capas visibles con su matriz, sin guías `pf_role`, ids nuevos); en
   uno vacío, o si es el mismo archivo, se abre como antes.
   Barra «Dibujo» (maqueta aprobada VectorMezcla «B + precisión de C»): `vector_dibujo.py` (sin ventanas) = el reparto
-  aprobado (`GROUPS`: Dibujar pluma/lápiz/pincel/pintar/borrador, Formas rect/elipse/polígono/línea/generador, Nodos
+  aprobado (`GROUPS`: Dibujar pluma/lápiz/pincel/pintar/borrador, Formas rect/elipse/polígono/línea/generador/mesa/
+  perspectiva, Nodos
   selección directa/simplificar/grosor, Texto texto/en trazado, Color cuentagotas/degradado/relleno, Combinar
-  Buscatrazos/compuesto/símbolos como menús de acciones; Selección y Mano siempre, `ALWAYS`; mesa, perspectiva y
-  zoom sin grupo, con su tecla), `items`/`tools`/`group_of` y `qss()` con los tokens de theme.py; la distribución
+  Buscatrazos/compuesto/símbolos como menús de acciones; Selección, Mano y Zoom siempre, `ALWAYS`; mesa y
+  perspectiva en Formas por decisión de David «A»), `items`/`tools`/`group_of` y `qss()` con los tokens de theme.py; la distribución
   (`vector_layout`) lo pinta. Lo activo en Vector es verde (`theme.OK`, `vector_canvas.ACTIVE`: asas, nodos, mesa
   elegida, capa activa, selección de listas, navegador); el magenta queda en lo común del Shell y en las guías y
   líneas discontinuas del lienzo. Pruebas en `tests/test_vector_dibujo.py`.
