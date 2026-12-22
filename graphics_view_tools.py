@@ -439,7 +439,7 @@ class ToolsMixin:
                                           else e for e in pg["elements"]]
                     G.ensure_pages(d)
                 G.export_pdf(d, path, self.canvas.cache, dlg.bleed.value(), dlg.marks.isChecked(),
-                             dlg.cmyk.isChecked())
+                             dlg.cmyk.isChecked(), icc=dlg.icc)
             elif k == "pdfimg":
                 G.export_image_pdf(src, path, self.canvas.cache, scale, dlg.cmyk.isChecked())
             elif k == "mp4":

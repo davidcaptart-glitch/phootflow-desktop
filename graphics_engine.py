@@ -2510,12 +2510,13 @@ def export_svg(d: dict, path: str, cache: ImageCache) -> str:
 
 
 def export_pdf(d: dict, path: str, cache: ImageCache, bleed_mm: float = 3.0, marks: bool = True,
-               cmyk: bool = False, res: int = PRINT_DPI) -> str:
+               cmyk: bool = False, res: int = PRINT_DPI, icc: str | None = None) -> str:
     """PDF de imprenta: vectorial (texto, formas y vectorizados), fotos a `res` ppp, sangrado y marcas de corte.
 
-    CMYK: Qt convierte los colores con la fórmula simple (`color_cmyk.simple`, la misma que TIFF y vectorizados sin
-    perfil; sin perfil ICC de la imprenta): sirve para imprentas que piden CMYK, pero el color exacto depende de su
-    perfil. Con perfil, lo exacto es el TIFF o el PDF de imagen (`export_raster`/`export_image_pdf`).
+    CMYK: Qt escribe los colores con la fórmula simple (`color_cmyk.simple`, la misma que TIFF y vectorizados sin
+    perfil). Con el perfil de la imprenta (`print_icc`: el que se pasa o `d["icc"]`), `pdf_cmyk.apply_profile`
+    convierte después colores, degradados y fotos con él, deja los grises (el negro del texto) en solo K y añade
+    el OutputIntent. Sin perfil, el PDF queda como siempre.
     """
     from PySide6.QtCore import QMarginsF, QSizeF
     from PySide6.QtGui import QPageLayout, QPageSize, QPainter, QPdfWriter
@@ -2535,6 +2536,10 @@ def export_pdf(d: dict, path: str, cache: ImageCache, bleed_mm: float = 3.0, mar
             w.newPage()
         _paint_print(p, pv, cache, bleed, marks, cmyk, res)
     p.end()
+    prof = print_icc(d, icc) if cmyk else ""
+    if prof:
+        import pdf_cmyk
+        pdf_cmyk.apply_profile(path, prof)
     return path
 
 

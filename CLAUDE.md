@@ -884,8 +884,14 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   negro de Qt (antes las imágenes usaban `PIL.convert("CMYK")`: negro de 300 % y grises sin K); con el perfil
   CMYK del fabricante, LittleCMS (`to_cmyk_image`, `color`, intención relativa + punto negro, en caché) y se
   incrusta. `EF.save_raster(cmyk_icc=)`, `save_vector(icc=)`; Graphics: `G.print_icc(d)` (`d["icc"]`, solo si
-  es CMYK; se elige en Exportar, «Perfil de la imprenta (ICC)…», solo con CMYK) en `export_raster`, `export_image_pdf` y `export_vectorized`. El PDF vectorial de Qt sigue con la
-  fórmula. Pruebas en `tests/test_graphics_cmyk.py` (RSWOP.icm de Windows si está).
+  es CMYK; se elige en Exportar, «Perfil de la imprenta (ICC)…», solo con CMYK) en `export_raster`, `export_image_pdf` y `export_vectorized`. Pruebas en `tests/test_graphics_cmyk.py` (RSWOP.icm
+  de Windows si está). PDF vectorial con perfil (`pdf_cmyk.py`, sin Qt, común): Qt escribe en CMYK con la fórmula
+  y `apply_profile(ruta, icc)` reescribe el PDF entero (una tabla xref, mismos objetos): colores planos de las
+  páginas y Form XObject y extremos de los degradados (deshace la fórmula, exacta, y convierte con el perfil),
+  **grises y negro del texto en solo K** (`keep_gray`), fotos RGB de 8 bits a DeviceCMYK sin pérdida y el perfil
+  como `/OutputIntents` (no es PDF/X). Lo usan `G.export_pdf(icc=)`, `production.export_print_pdf` (`pdf_icc`: el
+  del documento o del fabricante) y `vector_pdf.export_pdf(cmyk=, icc=)` (con CMYK y perfil en su diálogo). Sin
+  perfil no se llama. Pruebas en `tests/test_pdf_cmyk.py`.
 - `fx_engine.py` / `fx_ui.py` — efectos «de plugin» (ideas de plugins de Photoshop, código propio): ampliar con IA
   (Real-ESRGAN General x4v3, BSD-3, ONNX de Qualcomm AI Hub, 5 MB en `modelos/`, bloques de 128 px con solape; cada
   bloque se reduce con área a su tamaño final al vuelo cuando los bordes se alinean —×1 a ×4, `_tile_scale`—: nunca

@@ -538,9 +538,9 @@ def preflight(doc: dict, profile: dict, cache, target: str = "pdf", fonts: set |
             elif info["space"] != "CMYK":
                 out.append(_issue(ERROR, "icc", f"El perfil «{info['name']}» es {info['space']}, no CMYK."))
             elif target == "pdf":
-                out.append(_issue(INFO, "icc_pdf", f"El perfil «{info['name']}» se aplica a TIFF/JPEG; el PDF va "
-                                                   "en CMYK de Qt sin ese perfil ni OutputIntent: para PDF con "
-                                                   "perfil, pide al fabricante que convierta o usa TIFF."))
+                out.append(_issue(INFO, "icc_pdf", f"El PDF se convierte con «{info['name']}»: colores, degradados "
+                                                   "y fotos; los grises y el negro del texto quedan en solo K, y "
+                                                   "lleva el perfil como OutputIntent (no es PDF/X)."))
     for s in sp.get("spots", []):
         if target in ("jpg", "png", "tiff"):
             out.append(_issue(WARNING, "spot", f"La tinta plana «{s.get('name')}» se pierde en un archivo de imagen."))
@@ -681,8 +681,19 @@ def export_print_pdf(doc: dict, path: str, cache, profile: dict, pages: list[int
     pt = PT_PER_MM
     add_page_boxes(tmp, [((s - b) * pt, (s - b) * pt, (pw - s + b) * pt, (ph - s + b) * pt,
                           s * pt, s * pt, (pw - s) * pt, (ph - s) * pt) for pw, ph, tw, th, s, b in boxes])
+    icc = pdf_icc(doc, profile) if cmyk else ""
+    if icc:   # colores, degradados y fotos con el perfil del fabricante; grises en solo K (pdf_cmyk)
+        import pdf_cmyk
+        pdf_cmyk.apply_profile(tmp, icc)
     os.replace(tmp, path)
     return inspect_pdf(path)
+
+
+def pdf_icc(doc: dict, profile: dict) -> str:
+    """El perfil CMYK con que sale el PDF: el del documento o el del fabricante, solo si es CMYK y se lee."""
+    icc = spec(doc).get("icc") or profile.get("icc") or ""
+    info = icc_info(icc) if icc else {}
+    return icc if info.get("ok") and info.get("space") == "CMYK" else ""
 
 
 # ------------------------------------------------------------------ PDF: cajas e inspección (sin librerías)

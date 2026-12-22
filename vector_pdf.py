@@ -8,8 +8,9 @@ así: sin fuentes que incrustar ni licencias que revisar); las fotos, la pintura
 
 Imprenta: `bleed_mm` de sangrado alrededor del corte (se pinta lo que sale de la mesa, con el fondo de la mesa
 extendido), marcas de corte fuera del sangrado con una línea de datos, y /TrimBox y /BleedBox en cada página
-(`production.add_page_boxes`). Color en RGB: no es PDF/X ni lleva conversión CMYK (eso lo hace el motor de
-producción de Flow con su perfil de fabricante). Se escribe en `<ruta>.part` y se sustituye al terminar.
+(`production.add_page_boxes`). Color en RGB por defecto; con `cmyk`, en CMYK de Qt (fórmula simple) y, con el perfil
+de la imprenta (`icc`), convertido con él por `pdf_cmyk` (grises y negro del texto en solo K, OutputIntent; no es
+PDF/X). Se escribe en `<ruta>.part` y se sustituye al terminar.
 """
 from __future__ import annotations
 
@@ -79,7 +80,7 @@ def _page_pt(tw: float, th: float, slug: float) -> tuple[int, int]:
 
 
 def _paint_page(p: QPainter, doc: dict, page: tuple, n: int, total: int, bleed: float, marks: bool,
-                dev_mm: float, background: bool) -> None:
+                dev_mm: float, background: bool, color: str = "RGB") -> None:
     """Una página en un dispositivo con `dev_mm` unidades por mm y el origen en la esquina de la página."""
     name, x, y, pw_px, ph_px, bg = page
     slug = bleed + (MARK_SLUG if marks else 0.0)
@@ -98,13 +99,14 @@ def _paint_page(p: QPainter, doc: dict, page: tuple, n: int, total: int, bleed: 
     p.restore()
     if marks:
         info = (f"{doc.get('name', '')} · {name} · pág. {n + 1}/{total} · {tw:.1f}×{th:.1f} mm"
-                f" · sangrado {bleed:g} mm · RGB")
+                f" · sangrado {bleed:g} mm · {color}")
         _marks(p, dev_mm, slug, tw, th, bleed, info)
 
 
 def export_pdf(doc: dict, path: str, boards: list[int] | None = None, bleed_mm: float = 0.0,
-               marks: bool = False, res: int = 300, background: bool = True) -> dict:
-    """Escribe el PDF y devuelve la inspección del archivo (`production.inspect_pdf`: páginas, tamaños en pt,
+               marks: bool = False, res: int = 300, background: bool = True, cmyk: bool = False,
+               icc: str = "") -> dict:
+    """Escribe el PDF (en CMYK con `cmyk`, convertido con el perfil `icc` si es CMYK) y devuelve la inspección del archivo (`production.inspect_pdf`: páginas, tamaños en pt,
     TrimBox/BleedBox, fuentes…) más `pages_mm` = [(ancho, alto) del corte]. Lanza ValueError sin páginas."""
     import production as PR
     pages = pages_of(doc, boards)
@@ -118,6 +120,8 @@ def export_pdf(doc: dict, path: str, boards: list[int] | None = None, bleed_mm: 
     w.setResolution(res)
     w.setCreator("PhootFlow Vector")
     w.setTitle(doc.get("name", ""))
+    if cmyk:
+        w.setColorModel(QPdfWriter.ColorModel.CMYK)
     boxes, sizes = [], []
     p = None
     try:
@@ -130,7 +134,8 @@ def export_pdf(doc: dict, path: str, boards: list[int] | None = None, bleed_mm: 
                 p = QPainter(w)
             else:
                 w.newPage()
-            _paint_page(p, doc, page, n, len(pages), bleed, marks, res / MM_PER_IN, background)
+            _paint_page(p, doc, page, n, len(pages), bleed, marks, res / MM_PER_IN, background,
+                        "CMYK" if cmyk else "RGB")
             pt = PT_PER_MM   # cajas del PDF: y desde abajo
             boxes.append(((slug - bleed) * pt, H - (slug + th + bleed) * pt, (slug + tw + bleed) * pt,
                           H - (slug - bleed) * pt, slug * pt, H - (slug + th) * pt, (slug + tw) * pt, H - slug * pt))
@@ -146,6 +151,14 @@ def export_pdf(doc: dict, path: str, boards: list[int] | None = None, bleed_mm: 
     if p is not None and p.isActive():
         p.end()
     PR.add_page_boxes(tmp, boxes)
+    import color_cmyk as CC
+    if cmyk and CC.is_cmyk_profile(icc):
+        import pdf_cmyk
+        try:
+            pdf_cmyk.apply_profile(tmp, icc)
+        except BaseException:
+            os.remove(tmp)
+            raise
     os.replace(tmp, path)
     rep = PR.inspect_pdf(path)
     rep["pages_mm"] = sizes
