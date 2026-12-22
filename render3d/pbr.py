@@ -291,7 +291,9 @@ class SceneRenderer:
             if k not in self.prims:
                 tan = UV.tangents(p)
                 it = RG.upload(self.prog, p["pos"], p["nrm"], p["uv"], p["tri"], tan)
-                it.update(prim=p, center=(p["pos"].min(axis=0) + p["pos"].max(axis=0)) / 2, edge=None, wire=None)
+                lo, hi = p["pos"].min(axis=0), p["pos"].max(axis=0)
+                it.update(prim=p, center=(lo + hi) / 2, edge=None, wire=None,
+                          corners=np.array([[x, y, z] for x in (lo[0], hi[0]) for y in (lo[1], hi[1]) for z in (lo[2], hi[2])]))
                 self.prims[k] = it
         tex = (sc or {"textures": {}})["textures"]
         for k in [k for k, (src, _t) in self.textures.items() if tex.get(k) is not src]:
@@ -351,6 +353,12 @@ class SceneRenderer:
             out = [SC.light("sun", id="env", dir=[-v for v in e["key"]], intensity=e["key_i"] * math.pi)]
         return out
 
+    @staticmethod
+    def _box(todo) -> tuple[np.ndarray, np.ndarray]:
+        """Caja de lo que se ve, con las ocho esquinas de cada pieza (se pide en cada imagen: no recorre los vértices)."""
+        c = np.concatenate([it["corners"] @ m[:3, :3].T + m[:3, 3] for _nid, m, it, _mat in todo])
+        return c.min(axis=0), c.max(axis=0)
+
     def _shadow_matrix(self, li: dict, lo: np.ndarray, hi: np.ndarray) -> tuple[np.ndarray, float]:
         """(matriz de la luz, margen de profundidad) que cubre la caja de la escena."""
         c, r = (lo + hi) / 2, max(float(np.linalg.norm(hi - lo) / 2), 1e-3) * 1.05
@@ -387,7 +395,7 @@ class SceneRenderer:
                         todo.append((nd["id"], wm[nd["id"]], self.prims[id(p)],
                                      self.sc["materials"].get(p["mat"]) or SC.MATERIAL))
             lights = self._lights(e)
-        box = SC.bbox(self.sc) if todo else None
+        box = self._box(todo) if todo else None
         if box and o["shadows"]:
             shadow_of = next((i for i, li in enumerate(lights) if li["shadow"]), -1)
         if shadow_of >= 0:
