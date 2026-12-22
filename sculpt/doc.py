@@ -287,6 +287,7 @@ class Model:
         self._mesh: dict[str, dict] = {}                  # parte → malla ya puesta en su sitio
         self._paint: dict[tuple, tuple] = {}
         self.notes: list[str] = []
+        self.written: dict | None = None                  # lo último guardado (`store.save`)
         self.made = {"plan": 0, "base": 0}                # cuántas veces se ha hecho cada cosa (pruebas y medidas)
         for pid, m in (meshes or {}).items():
             self._mesh[pid] = m

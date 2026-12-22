@@ -14,6 +14,7 @@ parte, se aparta y esa parte vuelve con su última malla buena o, si no hay, rec
 from __future__ import annotations
 
 import builtins
+import copy
 import hashlib
 import io
 import os
@@ -128,8 +129,11 @@ def _written(model: D.Model, folder: str) -> dict:
 
 def save(cfg: str, model: D.Model, version: bool = True) -> str:
     d = _written(model, STORE.project_dir(cfg, model.doc["id"]))
-    path = STORE.save(cfg, d, version)
+    path = STORE.save(cfg, d, False)
+    if version:
+        STORE.snapshot(cfg, d)               # pedida a mano: siempre se guarda, aunque haya otra de hace un momento
     model.doc["modified"] = d["modified"]
+    model.written = {k: v for k, v in d.items() if k != "modified"}          # lo guardado, para el historial
     return path
 
 
@@ -223,9 +227,12 @@ def open(cfg: str, pid: str) -> tuple[D.Model, str]:  # noqa: A001
         notes = [f"El archivo {'estaba dañado' if there else 'no estaba'}: se ha abierto {kind} del {_when(when)}."
                  + (f" El dañado se ha dejado aparte como «{aside}»." if aside else "")]
     d["id"] = pid
+    written = copy.deepcopy(d)
     model, more = _model(cfg, d)
     if notes or more:
         save(cfg, model, version=False)
+    else:
+        model.written = {k: v for k, v in written.items() if k != "modified"}
     return model, " ".join(notes + more)
 
 
@@ -269,6 +276,12 @@ def listing(cfg: str) -> list[dict]:
         out.append({**row, "name": good[0]["name"] if good else pid, "modified": good[1] if good else os.path.getmtime(p if there else p + AUTOSAVE),
                     "state": "damaged" if there else "unsaved"})
     return sorted(out, key=lambda r: -r["modified"])
+
+
+def from_state(cfg: str, d: dict) -> tuple[D.Model, str]:
+    """La figura tal como se guardó en ese momento (`model.written`), con sus mallas del disco."""
+    m, notes = _model(cfg, D.normalize(copy.deepcopy(d)))
+    return m, " ".join(notes)
 
 
 def tidy(cfg: str, pid: str, older: float = 86400.0) -> int:

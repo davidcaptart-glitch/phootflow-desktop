@@ -10,14 +10,17 @@ deshace: un trazo guarda sus puntos y un cambio de la parte, la receta de antes.
 from __future__ import annotations
 
 import os
+import re
 import sys
 import threading
+import time
 
 import numpy as np
 from PySide6.QtCore import QTimer, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QApplication, QColorDialog, QFileDialog, QInputDialog, QMessageBox, QWidget
 
+import history.live as HL
 import settings_link as SL
 from forms_view import _Bg
 from sculpt import brush as B
@@ -31,6 +34,7 @@ from sculpt import store as ST
 
 tr = SL.tr
 DRAW_EXT = (".pfvector", ".svg")
+BIG = 150_000                 # triángulos desde los que se guarda con más calma: cada malla pesa
 KEYS = {"thickness": "Grosor", "inflate": "Relieve", "depth": "Adelanto", "back": "Por detrás"}
 
 
@@ -59,6 +63,9 @@ class SculptView(QWidget):
         self.history = B.History(self.model)
         self.sel, self.step, self.kind = "", False, ""
         self.fresh = True                                    # nada que guardar todavía
+        self.saved: dict | None = None                       # la figura como quedó guardada (para el historial por acciones)
+        self._did: list[str] = []                            # lo hecho desde que se guardó
+        self._since = 0.0
         self._want: dict | None = None                       # lo último pedido con los reguladores
         self._before = None                                  # cómo estaba al empezar a mover un regulador
         self._name_of = ""
@@ -75,6 +82,13 @@ class SculptView(QWidget):
         self.bg.step.connect(self.ui.progress)
         self.ui.set_tab("vector")
         self.show_model(True)
+        try:
+            from draw.input import DeviceStore
+            self.viewer.devices = DeviceStore(cfg)
+        except (ImportError, OSError):
+            pass
+        import sculpt_actions as SA
+        SA.attach(self)
 
     # ------------------------------------------------------------------ diálogos (sustituibles en las pruebas)
     def _warn(self, text: str) -> None:
@@ -186,8 +200,15 @@ class SculptView(QWidget):
         self.viewer.blockSignals(False)
 
     def _touched(self, name: str = "", hint: str = "") -> None:
+        """Hay algo que guardar: al parar un momento, y como mucho al minuto aunque no se pare."""
         self.fresh = False
-        self._save.start()
+        if name:
+            self._did.append({"undo": "Deshacer", "redo": "Rehacer"}.get(hint, name))
+        if not self._save.isActive():
+            self._since = time.monotonic()
+        if not self._save.isActive() or time.monotonic() - self._since < 60:
+            big = sum(len(m["tri"]) for m in self.model._mesh.values()) > BIG
+            self._save.start(20_000 if big else 3_000)
 
     # ------------------------------------------------------------------ un dibujo
     def bring_drawing(self) -> None:
@@ -550,7 +571,9 @@ class SculptView(QWidget):
             self.ui.say("Espera un momento: aún está calculando")
             return
         stack = self.history.done if way == "undo" else self.history.undone
-        if not stack:
+        if not stack:                                        # recién abierta: sigue el historial por acciones
+            if (HL.module_undo if way == "undo" else HL.module_redo)("sculpt", False):
+                return
             self.ui.say("No hay nada que deshacer" if way == "undo" else "No hay nada que rehacer")
             return
         step, fn = stack[-1], getattr(self.history, way)
@@ -584,6 +607,8 @@ class SculptView(QWidget):
         self.sel, self.step = "", False
         self.viewer.isolate(None)
         self.viewer.symmetry = PR.axis_of(model) if model.doc["parts"] else 0.0
+        self.saved, self._did = model.written, []
+        self.fresh = not model.doc["parts"]                  # antes de avisar: la pestaña coge de aquí el nombre
         self.show_model(refit)
         self.docChanged.emit()
 
@@ -606,6 +631,7 @@ class SculptView(QWidget):
             return
         self._flush()
         lock, model, snap = _SAVING, self.model, self.snapshot()
+        did, self._did = self._did, []
 
         def go():
             with lock:
@@ -617,15 +643,44 @@ class SculptView(QWidget):
         def end(_got, err):
             if err is not None:
                 self._warn(tr("No se ha podido guardar la figura: ") + str(err))
-            elif version:
+                return
+            if version:
                 self.ui.say("Versión guardada", 2500)
+            if self.model is model:
+                self.saved = snap.written
+                if did:
+                    HL.note("sculpt", said(did))
         if wait:
             try:
                 go()
             except (OSError, ValueError) as e:
-                self._warn(tr("No se ha podido guardar la figura: ") + str(e))
+                end(None, e)
+            else:
+                end(None, None)
         else:
             self.bg.run(go, end)
+
+    def put_saved(self, state: dict) -> bool:
+        """Vuelve a la figura como estaba en un punto del historial. False si está calculando."""
+        if self.busy:
+            return False
+
+        def go():
+            m, note = ST.from_state(self.cfg, state)
+            ready(m)
+            return m, note
+
+        def end(got, err):
+            if err is not None:
+                self.ui.say(str(err))
+                return
+            self._put(got[0], False)
+            self.saved = state
+            self._touched()
+            self.ui.say(got[1])
+        self._save.stop()
+        self._want = self._before = None
+        return self.work(go, end, "Volviendo atrás…")
 
     def new_doc(self) -> None:
         if not self.busy:
@@ -643,6 +698,8 @@ class SculptView(QWidget):
         def go():
             m, note = ST.open(self.cfg, pid)
             ready(m)
+            with _SAVING:
+                ST.tidy(self.cfg, pid, KEEP)
             return m, note
 
         def end(got, err):
@@ -653,6 +710,7 @@ class SculptView(QWidget):
             self._put(got[0])
             self.fresh = False
             self.set_brush("")
+            self._touched()
             if got[1]:
                 self._info(got[1])
         return self.work(go, end, "Abriendo…")
@@ -716,6 +774,7 @@ class SculptView(QWidget):
     # ------------------------------------------------------------------ sacar
     def export_dialog(self) -> None:
         if not self.model.doc["parts"]:
+            self.ui.say("Aún no hay figura que exportar: trae un dibujo")
             return
         flt = "GLB (*.glb);;OBJ (*.obj);;STL (*.stl)"
         p = self._save_path(tr("Exportar la figura"), self.model.doc["name"] + ".glb", flt)
@@ -736,7 +795,28 @@ class SculptView(QWidget):
         self.work(lambda: X.export(model, path), end, "Exportando…")
 
     def to_render(self) -> None:
-        self.ui.say("Guarda la figura en GLB y ábrela en RENDER")
+        """La figura de ahora, como GLB en su carpeta, abierta en RENDER con vuelta aquí."""
+        if not self.model.doc["parts"]:
+            return
+        if self.shell is None or not hasattr(self.shell, "open_in"):
+            self.ui.say("RENDER se abre desde la ventana de PhootFlow. Aquí, expórtala en GLB")
+            return
+        model = self.model
+        folder = os.path.join(ST.STORE.project_dir(self.cfg, model.doc["id"]), "render")
+        name = re.sub(r'[<>:"/\\|?*\x00-\x1f]+', " ", model.doc["name"]).strip(" .")[:80] or "Figura"
+        path = os.path.join(folder, name + ".glb")
+
+        def go():
+            os.makedirs(folder, exist_ok=True)
+            X.export(model, path)
+
+        def end(_got, err):
+            if err is None:
+                self.save_now()
+                self.shell.open_in("render", path, "sculpt", True)
+            elif not isinstance(err, PG.Cancelled):
+                self._warn(tr("No se ha podido llevar a RENDER: ") + str(err))
+        self.work(go, end, "Llevando a RENDER…")
 
     # ------------------------------------------------------------------ ventana
     @staticmethod
@@ -767,6 +847,15 @@ class SculptView(QWidget):
 
 
 _SAVING = threading.Lock()
+KEEP = 7 * 86400.0            # las mallas que ya no usa la figura se quedan una semana: por ellas vuelve el historial
+
+
+def said(did: list[str]) -> str:
+    """Lo hecho entre dos guardados, en una línea."""
+    names = list(dict.fromkeys(did))
+    if len(names) == 1:
+        return names[0] + (f" ×{len(did)}" if len(did) > 1 else "")
+    return f"{names[-1]} y {len(did) - 1} más"
 
 
 def main() -> int:

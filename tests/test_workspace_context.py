@@ -60,7 +60,7 @@ class TargetsTest(unittest.TestCase):
         from render3d import scene_doc
         self.assertEqual(T.ENV_EXTS, {"events": (session_file.EXT,), "vector": (vector_model.EXT,),
                                       "flow": (flow_model.EXT,), "fashion": (fashion_doc.EXT,),
-                                      "render": (scene_doc.EXT, ".glb", ".obj"), "forms": (forms_doc.EXT, *CAD_EXT)})
+                                      "render": (scene_doc.EXT, ".glb", ".obj"), "forms": (forms_doc.EXT, *CAD_EXT), "sculpt": (".pfsculpt",)})
 
     def test_open_is_what_the_shell_understands(self):
         for t in T.all_targets():
@@ -86,7 +86,7 @@ class TargetsTest(unittest.TestCase):
 class DiscoverTest(unittest.TestCase):
     def test_no_license_opens_nothing(self):
         d = T.discover(EN.Entitlements({}))
-        self.assertEqual([t.id for t in d.available], ["env:render", "env:forms"])      # los 3D son de todos (D-193)
+        self.assertEqual([t.id for t in d.available], ["env:render", "env:forms", "env:sculpt"])      # los 3D son de todos (D-193)
         self.assertTrue(all(not a.ok and a.message for a in d.locked + d.planned))
 
     def test_full_license(self):

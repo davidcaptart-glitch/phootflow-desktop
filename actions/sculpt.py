@@ -1,0 +1,56 @@
+"""Acciones de SCULPT (hoja «Botones3DSculpt» del lienzo). Las funciones las pone `sculpt_actions.attach(view)`; las comunes de
+los módulos 3D salen de `actions.nav3d` (las que SCULPT ya hace)."""
+from actions import nav3d
+from actions.registry import Action, register_all
+
+E = "sculpt"
+COMMON = ("nav.orbit", "nav.pan", "nav.zoom", "nav.fit", "views.persp", "views.top", "views.front", "views.side", "views.grid4",
+          "edit.select", "view.grid", "view.isolate")
+
+
+def _a(aid, name, keys=(), **kw):
+    return Action(f"{E}.{aid}", E, name, keys=tuple(keys), **kw)
+
+
+def _doc(aid, name, keys=(), **kw):
+    """Cambia la figura y pasa por el historial (Ctrl+Z lo deshace)."""
+    return _a(aid, name, keys, **{"effect": "document", "undo": "history", **kw})
+
+
+# pincel de la ventana → (acción, nombre, teclas, palabras)
+BRUSHES = {
+    "smooth": ("brush.smooth", "Pincel: suavizar", (), "alisar quitar bultos"),
+    "grab": ("brush.grab", "Pincel: estirar", ("G",), "arrastrar mover coger tirar"),
+    "inflate": ("brush.inflate", "Pincel: inflar", ("I",), "volumen hinchar hundir"),
+    "pinch": ("brush.pinch", "Pincel: pellizcar", ("P",), "arista marcar juntar"),
+    "mask": ("brush.mask", "Pincel: máscara", ("Ctrl+M",), "tapar proteger"),
+}
+STYLES = (("matte", "mate"), ("clay", "arcilla"), ("wire", "alambre"), ("xray", "rayos X"))
+
+ACTIONS = [
+    # Archivo
+    _a("file.new", "Figura nueva", ("Ctrl+N",), effect="disk", keywords="crear proyecto"),
+    _a("file.open", "Abrir una figura…", kind="panel", keywords="proyectos"),
+    _a("file.rename", "Cambiar el nombre de la figura…", kind="panel", keywords="renombrar"),
+    _a("file.save_version", "Guardar una versión de la figura", ("Ctrl+S",), effect="disk", keywords="guardar"),
+    _a("file.duplicate", "Duplicar la figura", effect="disk", keywords="copia"),
+    _a("file.vector", "Traer un dibujo de VECTOR o un SVG…", ("Ctrl+I",), effect="disk", keywords="inflar capas personaje importar"),
+    _doc("file.refresh", "Poner la figura al día con su dibujo", keywords="actualizar vector enlazado"),
+    _a("file.export", "Exportar la figura: GLB, OBJ o STL…", ("Ctrl+E",), effect="disk", keywords="imprimir 3d"),
+    _a("file.to_render", "Enviar la figura a RENDER", effect="disk", keywords="imagen realista luz"),
+    # Edición
+    _doc("edit.undo", "Deshacer", ("Ctrl+Z",), undo="none", keywords="atras"),
+    _doc("edit.redo", "Rehacer", ("Ctrl+Y", "Ctrl+Shift+Z"), undo="none"),
+    _a("part.depth", "Profundidad de cada parte", kind="panel", keywords="grosor relieve adelanto"),
+    _doc("part.propose", "Volver a la profundidad propuesta de la parte", keywords="grosor relieve adelanto"),
+    _doc("part.unsculpt", "Quitar lo esculpido de la parte", keywords="restablecer"),
+    _doc("mask.clear", "Quitar la máscara", keywords="tapar"),
+    _doc("mask.invert", "Invertir la máscara", keywords="tapar"),
+    _a("brush.symmetry", "Simetría X", ("X",), effect="view", keywords="espejo lados iguales"),
+    _a("brush.bigger", "Pincel más grande", ("]",), effect="view", repeat=True, keywords="tamaño"),
+    _a("brush.smaller", "Pincel más pequeño", ("[",), effect="view", repeat=True, keywords="tamaño"),
+    _a("window.help", "Atajos de SCULPT", ("?",), kind="panel", keywords="ayuda teclas"),
+] + [_a(aid, name, keys, kind="tool", keywords=words) for aid, name, keys, words in BRUSHES.values()] \
+  + [_a("view.style_" + k, f"Vista: {n}", effect="view", keywords="aspecto estilo") for k, n in STYLES]
+
+register_all(ACTIONS + [a for a in nav3d.actions(E) if a.id.removeprefix(E + ".") in COMMON])
