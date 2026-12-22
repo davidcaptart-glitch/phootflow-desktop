@@ -689,7 +689,8 @@ class HistoryStrip(QFrame):
 
 
 class HistoryBar(QFrame):
-    """La barra fina de abajo: «Historial ▴» y el resumen de la rama."""
+    """La barra fina de abajo: «Historial ▴» y el resumen de la rama a la izquierda (solo donde hay historial) y
+    «Colaboración ▴» a la derecha (siempre, Colab7)."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -709,11 +710,23 @@ class HistoryBar(QFrame):
         self.sum = QLabel("")
         self.sum.setObjectName("hsSum")
         h.addWidget(self.sum, 1)
+        import collab_ui as CU
+        self.collab = CU.CollabButton()
+        h.addWidget(self.collab)
+
+    def set_narrow(self, on: bool) -> None:
+        """Ventana estrecha: los botones se quedan en icono."""
+        self.btn.setText("" if on else (tr("Historial ▾") if self.btn.isChecked() else tr("Historial ▴")))
+        self.collab.set_narrow(on)
 
 
 # ---------------------------------------------------------------- enganche al Shell
 class Host(QObject):
-    """Barra + tira para el Shell. `install` la crea; `on_switch` la enseña solo en los módulos con historial."""
+    """Barra + tira para el Shell. `install` la crea; la barra sale siempre con «Colaboración ▴» y «Historial ▴» solo en
+    los módulos con historial (no en Library, Ajustes ni los espacios)."""
+    seenReady = Signal(object)
+    SCREENS = ("library_screen", "settings_screen", "links_screen", "modules_screen", "spaces")
+    SEEN_MS = 15000      # el número de Colaboración se repasa cada 15 s (y al cambiar de archivo o de módulo)
 
     def __init__(self, shell, cfg_dir: str, column):
         super().__init__(shell)
@@ -727,6 +740,26 @@ class Host(QObject):
         self.strip.closed.connect(lambda: self.bar.btn.setChecked(False))
         self.strip.propose.connect(self.propose)
         self.propose_sheet = None
+        import collab_ui as CU
+        self.collab_panel = CU.CollabPanel(cfg_dir, shell)
+        self.collab_panel.hide()
+        self.collab_panel.closed.connect(lambda: self.bar.collab.set_open(False))
+        self.collab_panel.propose.connect(lambda: (self.show_collab(False), self.propose()))
+        self.bar.collab.clicked.connect(lambda: self.show_collab(not self.collab_panel.isVisible()))
+        self.bar.btn.toggled.connect(lambda _on: self.bar.set_narrow(self.narrow))
+        self.narrow = False
+        self.screen = False
+        self.fid = None
+        self.sync = False                     # pruebas: el resumen en el mismo hilo
+        self._marked_fid = None
+        self.seenReady.connect(self._seen_ready)
+        self._seen = QTimer(self.bar)
+        self._seen.setInterval(self.SEEN_MS)
+        self._seen.timeout.connect(self.update_collab)
+        self._seen.start()
+        stack = getattr(shell, "stack", None)
+        if stack is not None and hasattr(stack, "currentChanged"):
+            stack.currentChanged.connect(lambda _i: self._screen_changed())
         self.bar.btn.toggled.connect(self.show_strip)
         self.env = ""
         self._timer = QTimer(self.bar)
@@ -745,6 +778,14 @@ class Host(QObject):
             pass
 
     def eventFilter(self, obj, e):
+        if obj is self.shell and e.type() == QEvent.Resize:
+            import collab_ui as CU
+            narrow = self.shell.width() < CU.NARROW
+            if narrow != self.narrow:
+                self.narrow = narrow
+                self.bar.set_narrow(narrow)
+            if self.collab_panel.isVisible():
+                QTimer.singleShot(0, lambda: CU.place(self, self.collab_panel))
         if obj is self.shell and e.type() == QEvent.Resize and self.strip.isVisible():
             QTimer.singleShot(0, self.place)
         if obj is self.shell and e.type() == QEvent.Resize and self.propose_sheet is not None \
@@ -768,33 +809,115 @@ class Host(QObject):
 
     def on_switch(self, env: str) -> None:
         self.env = env if env in TRACKED else ""
+        self.screen = False
         if self.propose_sheet is not None:
             self.propose_sheet.hide()
         self.to_bottom()
-        self.bar.setVisible(bool(self.env))
-        if self.env:
+        self.bar.show()
+        self._sync_history()
+        self.refresh()
+        self.update_collab()
+
+    def _screen_changed(self) -> None:
+        """Library, Ajustes, Enlaces… ocupan la zona de trabajo: sin «Historial ▴» (Colaboración sigue)."""
+        cur = self.shell.stack.currentWidget()
+        self.screen = any(cur is not None and cur is getattr(self.shell, n, None) for n in self.SCREENS)
+        if self.screen and self.propose_sheet is not None:
+            self.propose_sheet.hide()
+        self._sync_history()
+        self.update_collab()
+
+    def _sync_history(self) -> None:
+        on = bool(self.env) and not self.screen
+        self.bar.btn.setVisible(on)
+        self.bar.sum.setVisible(on)
+        if on:
             self._poll.start()
         else:
             self._poll.stop()
             self.show_strip(False)
-        self.refresh()
+
+    def history_on(self) -> bool:
+        return bool(self.env) and not self.screen
 
     def refresh(self) -> None:
-        if not self.env or self.bar.isHidden():
+        if not self.history_on() or self.bar.isHidden():
             return
         try:
             from history import live as HL
             import history_shell as HSH
             trk, st = HL.tracker(self.env), HSH.store()
             tl = None
+            fid = None
             if trk is not None and st is not None:
                 fid, _ = trk.current()
                 tl = st.timeline(fid) if fid else None
             self.bar.sum.setText(summary(tl))
+            if fid != self.fid:
+                self.fid = fid
+                self.update_collab()              # otro archivo: lo suyo queda visto
         except Exception:  # noqa: BLE001
             self.bar.sum.setText("")
         if self.strip.isVisible():
             self.strip.load(self.env)
+
+    # -------------------------------------------------- Colaboración (Colab7)
+    def _file(self) -> tuple[str, str | None, str]:
+        """(ruta, fid, nombre) del documento abierto con historial, o ("", None, "")."""
+        if not self.history_on() or not self.fid:
+            return "", None, ""
+        try:
+            import collab_ui as CU
+            import history_shell as HSH
+            frow = HSH.store().file(self.fid)
+            return CU.path_of(frow), self.fid, frow.get("name") or ""
+        except Exception:  # noqa: BLE001
+            return "", None, ""
+
+    def update_collab(self) -> None:
+        """El número y el punto, en un hilo (nunca frena la barra); abrir un archivo da lo suyo por visto."""
+        from collab import seen as SN
+        path, fid, _name = self._file()
+        mark = path if fid and fid != self._marked_fid else ""
+        self._marked_fid = fid
+
+        def work():
+            if mark:
+                SN.mark(self.cfg, mark)
+            return SN.summary(self.cfg)
+        if self.sync:
+            self._seen_ready(work())
+            return
+        import threading
+        threading.Thread(target=lambda: self.seenReady.emit(work()), name="collab-seen", daemon=True).start()
+
+    def _seen_ready(self, summ: dict) -> None:
+        import collab_ui as CU
+        self.bar.collab.apply(CU.button_state(summ, CU.exists(self.cfg)))
+        self.bar.collab.set_narrow(self.narrow)
+
+    def show_collab(self, on: bool) -> None:
+        import collab_ui as CU
+        from collab import proposal_render as PR
+        if not on:
+            self.collab_panel.hide()
+            self.bar.collab.set_open(False)
+            if self.strip.isVisible():
+                self.place()
+            return
+        path, fid, name = self._file()
+        self.collab_panel.load(path, fid, name, can_propose=PR.supported(self.env) and bool(fid))
+        CU.place(self, self.collab_panel)
+        self.collab_panel.show()
+        self.collab_panel.raise_()
+        self.collab_panel.setFocus()
+        self.bar.collab.set_open(True)
+        if self.strip.isVisible():
+            self.place()
+        a = getattr(self.shell, "assistant", None)
+        if a is not None and hasattr(a, "_place"):
+            QTimer.singleShot(0, a._place)        # la mascota se aparta a su izquierda
+        self.update_collab()
 
     def propose(self):
         """«Proponer al cliente» del documento abierto (Studio, Graphics o Vector)."""
@@ -821,9 +944,11 @@ class Host(QObject):
         self.strip.setFocus()
 
     def place(self) -> None:
-        """Encima de la barra, de lado a lado de la columna del Shell."""
+        """Encima de la barra, de lado a lado de la columna del Shell (hasta el panel de Colaboración si está)."""
         g = self.bar.mapTo(self.shell, QPoint(0, 0))
         w = self.bar.width()
+        if self.collab_panel.isVisible():
+            w = self.collab_panel.x() - g.x() - 8 + 8
         self.strip.setGeometry(g.x() + 8, g.y() - STRIP_H - 6, max(320, w - 16), STRIP_H)
 
 

@@ -212,7 +212,9 @@ class EnElShell(Base):
         shell.resize(900, 600)
         shell.show()
         host.on_switch("library")
-        self.assertFalse(host.bar.isVisible())
+        self.assertTrue(host.bar.isVisible())                              # la barra, siempre (Colaboración)
+        self.assertFalse(host.bar.btn.isVisible())                         # «Historial ▴», no
+        self.assertTrue(host.bar.collab.isVisible())
         self.assertFalse(host._poll.isActive())
         host.on_switch("graphics")
         self.assertTrue(host.bar.isVisible())
@@ -228,6 +230,7 @@ class EnElShell(Base):
         self.assertGreater(host.strip.width(), 300)
         host.on_switch("library")
         self.assertFalse(host.strip.isVisible())
+        self.assertFalse(host.bar.btn.isVisible())
         shell.close()
 
     def test_proponer_al_cliente(self):

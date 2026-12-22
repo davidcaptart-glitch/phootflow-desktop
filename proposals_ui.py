@@ -58,8 +58,8 @@ QLabel#ppWarnTxt {{ color: {T.WARN}; font-size: 12px; }}
 QFrame#ppRow {{ background: transparent; border: 1px solid #161B27; border-radius: 9px; }}
 QFrame#ppRow[on="true"] {{ background: {T.SURFACE_2}; border: 1px solid {T.EDGE}; }}
 QFrame#ppPerson {{ background: {T.SURFACE_2}; border: 1px solid {T.LINE}; border-radius: 9px; }}
-QFrame#ppDanger {{ background: rgba(229,72,77,18); border: 1px solid #E5484D55; border-radius: 9px; }}
-QFrame#ppWarn {{ background: rgba(232,176,74,15); border: 1px solid #E8B04A55; border-radius: 9px; }}
+QFrame#ppDanger {{ background: rgba(229,72,77,18); border: 1px solid rgba(229,72,77,85); border-radius: 9px; }}
+QFrame#ppWarn {{ background: rgba(232,176,74,15); border: 1px solid rgba(232,176,74,85); border-radius: 9px; }}
 QFrame#ppInfo {{ background: {T.SURFACE_2}; border: 1px solid {T.LINE}; border-radius: 9px; }}
 QFrame#ppCard {{ background: {T.SURFACE_2}; border: 1px solid {T.LINE}; border-radius: 10px; }}
 QFrame#ppCard[chosen="true"] {{ border: 1px solid {T.OK}; }}
@@ -75,7 +75,7 @@ QPushButton#ppBtn {{ height: 28px; min-height: 28px; padding: 0 12px; border-rad
 QPushButton#ppBtn:hover {{ color: {T.WHITE}; border-color: {T.EDGE_HOVER}; }}
 QPushButton#ppBtn:disabled {{ color: {T.FAINT}; }}
 QPushButton#ppDangerBtn {{ height: 28px; min-height: 28px; padding: 0 12px; border-radius: 8px;
-    border: 1px solid #E5484D66; background: transparent; color: {T.DANGER}; font-size: 12px; }}
+    border: 1px solid rgba(229,72,77,102); background: transparent; color: {T.DANGER}; font-size: 12px; }}
 QPushButton#ppDangerBtn:hover {{ border-color: {T.DANGER}; }}
 QPushButton#ppChip {{ height: 26px; min-height: 26px; padding: 0 11px; border-radius: 13px; border: 1px solid {T.EDGE};
     background: transparent; color: {T.TEXT_SOFT}; font-size: 12px; }}
@@ -188,6 +188,9 @@ def chosen_text(ch: dict) -> str:
 
 
 # ---------------------------------------------------------------- piezas
+def _alpha(c: str, a: int) -> str:
+    """«#RRGGBB» con transparencia (Qt lee «#AARRGGBB», no «#RRGGBBAA»)."""
+    return f"rgba({int(c[1:3], 16)},{int(c[3:5], 16)},{int(c[5:7], 16)},{a})"
 def _lbl(text: str, name: str = "ppK", wrap: bool = False) -> QLabel:
     lb = QLabel(text)
     lb.setObjectName(name)
@@ -237,7 +240,7 @@ def _avatar(name: str, n: int) -> QLabel:
     lb = QLabel((name or "?")[:1].upper())
     lb.setFixedSize(24, 24)
     lb.setAlignment(Qt.AlignCenter)
-    lb.setStyleSheet(f"border-radius: 12px; background: {c}22; border: 1px solid {c}; color: {c}; "
+    lb.setStyleSheet(f"border-radius: 12px; background: {_alpha(c, 34)}; border: 1px solid {c}; color: {c}; "
                      "font-size: 11px; font-weight: 700;")
     return lb
 

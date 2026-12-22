@@ -1840,6 +1840,14 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   sube en un hilo. Después de enviar: quién eligió (solo lo confirmado), confirmar lo de Drive aquí, «Marcar como
   elegida», «Hacerla principal», quitar el acceso (pendiente sin red), retirar y cambiar la caducidad.
   Pruebas en `tests/test_proposals_ui.py` (Drive simulado).
+- `collab_ui.py` — **«Colaboración ▴»** (maqueta APROBADA Colab7, D-233): botón abajo a la derecha de la barra de
+  `history_ui` (la barra sale en todos los módulos, Library y los espacios; «Historial ▴» solo donde hay historial:
+  `Host._screen_changed` mira `shell.stack`). Número = lo nuevo de `collab.seen` (99+), punto = algo espera tu
+  decisión, apagado sin `colab.db`; el resumen en un hilo cada 15 s y al cambiar de archivo (que da lo suyo por
+  visto). Panel a la derecha (`CollabPanel`, la mascota se aparta: `AVOID`): «Nuevo desde la última vez» y del
+  archivo abierto Compartido en, Selección, Revisión y Comentarios (responder y resolver en local); abrirlo lo da
+  por visto. Sin «Ver todo ›» hasta la pantalla entera. Ventana < 1100 px: botones en icono. Pruebas en
+  `tests/test_collab_ui.py`.
 - `collab/` — **COLLABORATION** (sin Qt; auditoría, arquitectura y fases en `docs/PHOOTFLOW_COLLABORATION_ARCHITECTURE.md`,
   permisos en `PHOOTFLOW_PERMISSION_MODEL.md`, roadmap en `PHOOTFLOW_COLLABORATION_ROADMAP.md`; D-13…D-21). Fase C1
   hecha (núcleo local, aún sin transporte ni interfaz): `model` (vocabulario, ids opacos de 128 bits, `CollabRef` =
