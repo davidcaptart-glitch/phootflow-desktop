@@ -1,7 +1,7 @@
 """Un documento abierto: la receta de su pieza, deshacer y rehacer, y el sólido que se enseña (sin Qt).
 
 Si un cambio deja sin contorno, sin agujero o sin cara a la pieza, se sigue enseñando **el último sólido bueno** y
-`failed` dice qué operación y dónde (§6.10). Si solo falla un redondeo, se enseña la pieza sin él, con el fallo a la vista.
+`failed` dice qué operación y dónde (§6.10). Si solo falla un redondeo o un chaflán, se enseña la pieza sin él, con el fallo a la vista.
 Si el motor se cae, nada cambia: ni la receta ni lo que se enseña.
 """
 from __future__ import annotations
@@ -10,7 +10,7 @@ import copy
 
 from . import doc as D
 
-SOFT = ("fillet",)                  # lo que puede faltar sin que la pieza deje de ser la pieza
+SOFT = ("fillet", "chamfer")                  # lo que puede faltar sin que la pieza deje de ser la pieza
 
 
 class Session:

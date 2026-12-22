@@ -21,16 +21,21 @@ from OCP.BRep import BRep_Builder, BRep_Tool
 from OCP.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Surface
 from OCP.BRepAlgoAPI import BRepAlgoAPI_Cut, BRepAlgoAPI_Fuse
 from OCP.BRepBndLib import BRepBndLib
-from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakeWire
+from OCP.BRepBuilderAPI import (BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakeVertex,
+                                BRepBuilderAPI_MakeWire, BRepBuilderAPI_Transform)
 from OCP.BRepCheck import BRepCheck_Analyzer
-from OCP.BRepFilletAPI import BRepFilletAPI_MakeFillet
+from OCP.BRepExtrema import BRepExtrema_DistShapeShape
+from OCP.BRepFilletAPI import BRepFilletAPI_MakeChamfer, BRepFilletAPI_MakeFillet
 from OCP.BRepGProp import BRepGProp
 from OCP.BRepMesh import BRepMesh_IncrementalMesh
-from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox, BRepPrimAPI_MakeCylinder, BRepPrimAPI_MakePrism
+from OCP.BRepOffset import BRepOffset_Mode
+from OCP.BRepOffsetAPI import BRepOffsetAPI_MakeOffsetShape, BRepOffsetAPI_MakeThickSolid
+from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox, BRepPrimAPI_MakeCylinder, BRepPrimAPI_MakePrism, BRepPrimAPI_MakeRevol
 from OCP.Bnd import Bnd_Box
 from OCP.GCPnts import GCPnts_QuasiUniformDeflection
 from OCP.Geom import Geom_BSplineCurve
 from OCP.GeomAbs import GeomAbs_CurveType as CT
+from OCP.GeomAbs import GeomAbs_JoinType
 from OCP.GeomAbs import GeomAbs_SurfaceType as ST
 from OCP.GProp import GProp_GProps
 from OCP.IFSelect import IFSelect_ReturnStatus
@@ -41,11 +46,11 @@ from OCP.ShapeUpgrade import ShapeUpgrade_UnifySameDomain
 from OCP.TopAbs import TopAbs_Orientation, TopAbs_ShapeEnum
 from OCP.TopExp import TopExp, TopExp_Explorer
 from OCP.TopLoc import TopLoc_Location
-from OCP.TopoDS import TopoDS, TopoDS_Vertex
-from OCP.collections import (Array1_double, Array1_gp_Pnt, Array1_int,
+from OCP.TopoDS import TopoDS, TopoDS_Compound, TopoDS_Vertex
+from OCP.collections import (Array1_double, Array1_gp_Pnt, Array1_int, List_TopoDS_Shape,
                              IndexedDataMap_TopoDS_Shape_List_TopoDS_Shape_TopTools_ShapeMapHasher as Ancestors,
                              IndexedMap_TopoDS_Shape_TopTools_ShapeMapHasher as ShapeMap)
-from OCP.gp import gp_Ax2, gp_Circ, gp_Dir, gp_Elips, gp_Pln, gp_Pnt, gp_Vec
+from OCP.gp import gp_Ax1, gp_Ax2, gp_Circ, gp_Dir, gp_Elips, gp_Pln, gp_Pnt, gp_Trsf, gp_Vec
 
 FACE, EDGE, VERTEX = TopAbs_ShapeEnum.TopAbs_FACE, TopAbs_ShapeEnum.TopAbs_EDGE, TopAbs_ShapeEnum.TopAbs_VERTEX
 SOLID = TopAbs_ShapeEnum.TopAbs_SOLID
@@ -271,6 +276,11 @@ def edge_ref(b: Body, kin: Kin, k: int) -> dict:
 
 def find_edges(b: Body, kin: Kin, ref: dict) -> list:
     """Las aristas de una referencia. `Lost` si no está; `Doubt` si podría ser otra."""
+    return [c[0] for c in _find_edges(b, kin, ref)]
+
+
+def _find_edges(b: Body, kin: Kin, ref: dict) -> list:
+    """[(arista, su cara `a`, su cara `b`, …)]"""
     cands, full = [], []
     na, nb = len(ref["a"]["names"]), len(ref["b"]["names"])
     for e, i, j in b.edges():
@@ -287,10 +297,10 @@ def find_edges(b: Body, kin: Kin, ref: dict) -> list:
         # era todo el cruce de las dos caras: sigue siéndolo aunque ahora esté cortado en tramos
         if len({(c[3], c[4]) for c in cands}) > 1:
             raise Doubt("La arista elegida ahora podría ser más de una")
-        return [c[0] for c in cands]
+        return cands
     if ref.get("twins"):
         raise Doubt("Hay varias aristas iguales a la elegida")
-    got = [c[0] for c in cands if _same_ends(kin, ref["ends"], b.ends(c[0], c[1], c[2]))]
+    got = [c for c in cands if _same_ends(kin, ref["ends"], b.ends(c[0], c[1], c[2]))]
     if not got:
         raise Doubt("La arista elegida ha cambiado y no se sabe cuál es ahora")
     if len(got) > 1:
@@ -463,15 +473,28 @@ def region_face(fr: Frame, sk: dict, r: dict):
 
 
 def prism(fid: str, face, made, vec, kin: Kin, up: dict) -> Body:
-    mk = BRepPrimAPI_MakePrism(face, vec)
+    return _swept(fid, BRepPrimAPI_MakePrism(face, vec), made, kin, up)
+
+
+def _swept(fid: str, mk, made, kin: Kin, up: dict, closed: bool = False) -> Body:
+    """El cuerpo que deja un contorno al recorrer un camino; `closed` = vuelve a donde empezó, sin tapas."""
     b = Body(mk.Shape())
-    b.tag(mk.FirstShape(), [f"{fid}/start"])
-    b.tag(mk.LastShape(), [f"{fid}/end"])
+    if not closed:
+        b.tag(mk.FirstShape(), [f"{fid}/start"])
+        b.tag(mk.LastShape(), [f"{fid}/end"])
     for eid, e in made:
         name = f"{fid}/side/{eid}"
         for g in items(mk.Generated(e)):
             b.tag(g, [name])
         kin.add(name, [f"{fid}/side/{k}" for k in up.get(eid, ())])
+    if closed:                                                 # al dar la vuelta entera, OCCT calla las caras planas
+        for f, ns in b.faces():
+            for eid, e in made if not ns else ():
+                c = BRepAdaptor_Curve(e)
+                p = c.Value(0.45 * c.FirstParameter() + 0.55 * c.LastParameter())
+                if BRepExtrema_DistShapeShape(BRepBuilderAPI_MakeVertex(p).Vertex(), f).Value() < VTOL:
+                    b.tag(f, [f"{fid}/side/{eid}"])
+                    break
     return b
 
 
@@ -481,16 +504,19 @@ class State:
         self.body: Body | None = None
         self.kin = Kin()
         self.sketches: dict[str, tuple[Frame, dict]] = {}
+        self.tools: dict[str, list[tuple[str, Body]]] = {}      # lo que ha sumado o quitado cada operación
         self.notes: list[str] = []
 
     def copy(self) -> "State":
         s = State()
-        s.body, s.sketches = self.body, dict(self.sketches)
+        s.body, s.sketches, s.tools = self.body, dict(self.sketches), dict(self.tools)
         s.kin.up = dict(self.kin.up)
         return s
 
 
-def _join(st: State, tool: Body, op: str) -> Body:
+def _join(st: State, tool: Body, op: str, fid: str = "") -> Body:
+    if fid:
+        st.tools[fid] = [*st.tools.get(fid, ()), ("cut" if op == "cut" else "add", tool)]
     if op == "new" or st.body is None:
         if op == "cut":
             raise ValueError("No hay nada que cortar")
@@ -532,15 +558,15 @@ def op_sketch(st: State, s: dict) -> None:
     st.sketches[s["id"]] = (fr, s)
 
 
-def op_extrude(st: State, s: dict) -> None:
-    fr, sk = st.sketches[s["sketch"]]
+def _regions(sk: dict, fr: Frame, pick) -> list:
+    """Las regiones elegidas de un boceto (todas, sin elegir)."""
     if sk["issues"]:
         e = ValueError(sk["issues"][0]["message"])
         e.where = _xyz(fr.pt(sk["issues"][0]["p"]))
         raise e
     regs = sk["regions"]
-    if s.get("pick"):
-        want = set(s["pick"])
+    if pick:
+        want = set(pick)
         got = [(r, {i for e in sk["loops"][r["outer"]] for i in (e["id"], *sk["from"].get(e["id"], ()))} & want)
                for r in regs]
         regs = [r for r, h in got if h]
@@ -549,6 +575,12 @@ def op_extrude(st: State, s: dict) -> None:
             raise Lost("El contorno elegido ya no existe")
     if not regs:
         raise ValueError("El boceto no tiene ningún contorno cerrado")
+    return regs
+
+
+def op_extrude(st: State, s: dict) -> None:
+    fr, sk = st.sketches[s["sketch"]]
+    regs = _regions(sk, fr, s.get("pick"))
     d = s["distance"]
     if s["through"]:
         d = d * (_reach(st.body.shape) + max(abs(c) for c in fr.o)) if st.body else d
@@ -557,7 +589,65 @@ def op_extrude(st: State, s: dict) -> None:
     for r in regs:
         face, made = region_face(fr, sk, r)
         st.body = _join(st, prism(s["id"], face, made, fr.vec(d), st.kin, sk["from"]),
-                        s["op"] if r is regs[0] or s["op"] == "cut" else "add")
+                        s["op"] if r is regs[0] or s["op"] == "cut" else "add", s["id"])
+
+
+def op_revolve(st: State, s: dict) -> None:
+    fr, sk = st.sketches[s["sketch"]]
+    regs = _regions(sk, fr, s.get("pick"))
+    p, q = s["axis"]
+    u = [b - a for a, b in zip(p, q)]
+    m = math.hypot(*u)
+    o, d = fr.pt(p), [fr.x[k] * u[0] / m + fr.y[k] * u[1] / m for k in range(3)]
+    side = [(-u[1] * a + u[0] * b) / m for a, b in ((x[k] for k in (0, 1)) for r in regs for x in _samples(fr, sk, r))]
+    off = (-u[1] * p[0] + u[0] * p[1]) / m
+    if min(side) - off < -VTOL and max(side) - off > VTOL:
+        raise ValueError("El contorno cruza el eje de giro")
+    whole = abs(s["angle"]) >= 360 - 1e-9
+    for r in regs:
+        face, made = region_face(fr, sk, r)
+        ax = gp_Ax1(o, gp_Dir(*d))
+        mk = BRepPrimAPI_MakeRevol(face, ax) if whole else BRepPrimAPI_MakeRevol(face, ax, math.radians(s["angle"]))
+        tool = _swept(s["id"], mk, made, st.kin, sk["from"], whole)
+        if volume(tool.shape) < 0:                             # el contorno estaba al otro lado: sale del revés
+            tool = _turned(tool)
+        st.body = _join(st, tool, s["op"] if r is regs[0] or s["op"] == "cut" else "add", s["id"])
+
+
+def _turned(b: Body) -> Body:
+    n = Body(b.shape.Reversed())
+    for f, ns in b.faces():
+        n.tag(f, ns)
+    return n
+
+
+def _samples(fr: Frame, sk: dict, r: dict) -> list:
+    """Puntos del contorno de una región, en su plano."""
+    out, made = [], []
+    make_wire(fr, sk["loops"][r["outer"]], False, [], made)
+    for _, e in made:
+        c = BRepAdaptor_Curve(e)
+        a, z = c.FirstParameter(), c.LastParameter()
+        n = 1 if c.GetType() == CT.GeomAbs_Line else 64
+        for k in range(n + 1):
+            v = [x - y for x, y in zip(_xyz(c.Value(a + (z - a) * k / n)), fr.o)]
+            out.append((sum(x * y for x, y in zip(v, fr.x)), sum(x * y for x, y in zip(v, fr.y))))
+    return out
+
+
+def op_slot(st: State, s: dict) -> None:
+    """Una ranura por línea: su contorno (con las puntas redondas) ya viene hecho de `forms.doc`."""
+    if st.body is None:
+        raise ValueError("No hay pieza que ranurar")
+    fr, sk = st.sketches[s["sketch"]]
+    d = s["depth"] if s["depth"] is not None else _reach(st.body.shape)
+    up = {f"{k}.{t}": [f"{o}.{t}" for o in v] for k, v in sk["from"].items() for t in "lrab"}
+    for lp in s["loops"]:
+        face, made = region_face(fr, {"loops": [lp]}, {"outer": 0, "holes": []})
+        try:
+            st.body = _join(st, prism(s["id"], face, made, fr.vec(-d), st.kin, up), "cut", s["id"])
+        except ValueError as e:
+            raise ValueError(f"La ranura de {lp[0]['id'].split('.')[0]}: {e}") from None
 
 
 def op_hole(st: State, s: dict) -> None:
@@ -577,7 +667,7 @@ def op_hole(st: State, s: dict) -> None:
         circ = {"kind": "circle", "id": c["id"], "c": c["p"], "r": s["diameter"] / 2, "a": None, "b": None, "fwd": True}
         face, made = region_face(fr, {"loops": [[circ]]}, {"outer": 0, "holes": []})
         try:
-            st.body = _join(st, prism(s["id"], face, made, fr.vec(-d), st.kin, sk["from"]), "cut")
+            st.body = _join(st, prism(s["id"], face, made, fr.vec(-d), st.kin, sk["from"]), "cut", s["id"])
         except ValueError as e:
             raise ValueError(f"El agujero de {c['id']}: {e}") from None
 
@@ -601,42 +691,273 @@ def op_push(st: State, s: dict) -> None:
             other = st.body.names[j if i == idx[0] else i]
             for g in items(mk.Generated(e)):
                 tool.tag(g, [f"{s['id']}/side/({'+'.join(sorted(other)[:1])})"])
-    st.body = _join(st, tool, "add" if d > 0 else "cut")
+    st.body = _join(st, tool, "add" if d > 0 else "cut", s["id"])
 
 
-def op_fillet(st: State, s: dict) -> None:
-    if st.body is None:
-        raise ValueError("No hay pieza que redondear")
-    b, picked, mk = st.body, [], BRepFilletAPI_MakeFillet(st.body.shape)
+def _on_edges(st: State, s: dict, mk, size: float, role: str, what: str, verb: str) -> None:
+    """Redondeo o chaflán de `size` mm en las aristas de `s`, con la cadena tangente de cada una."""
+    b, picked = st.body, []
     for r in s["edges"]:
         es = find_edges(b, st.kin, r)
         if len(es) > 1:
-            st.notes.append(f"La arista está ahora en {len(es)} tramos: se redondean todos")
+            st.notes.append(f"La arista está ahora en {len(es)} tramos: se {verb} todos")
         picked += [(r.get("id", "k"), e) for e in es]
-    for _, e in picked:
-        if not mk.Contour(e):                                  # no estaba ya en la cadena tangente de otra
-            mk.Add(s["radius"], e)
-    chain = [mk.Edge(i, k) for i in range(1, mk.NbContours() + 1) for k in range(1, mk.NbEdges(i) + 1)]
     s["_edges"] = [e for _, e in picked]
     try:
+        for _, e in picked:
+            if not mk.Contour(e):                              # no estaba ya en la cadena tangente de otra
+                mk.Add(size, e)
+        chain = [mk.Edge(i, k) for i in range(1, mk.NbContours() + 1) for k in range(1, mk.NbEdges(i) + 1)]
         mk.Build()
         ok = mk.IsDone()
     except Exception:                                          # noqa: BLE001 - StdFail, Standard_Failure
         ok = False
     if not ok:
-        raise ValueError(f"No cabe un redondeo de {s['radius']:g} mm en esa arista")
+        raise ValueError(f"No cabe un {what} de {size:g} mm en esa arista")
     new = carry(b, mk, mk.Shape())
     for e in chain:
         k = next((k for k, p in picked if p.IsSame(e)), "chain")
         for g in items(mk.Generated(e)):
-            new.tag(g, [f"{s['id']}/round/{k}"])
+            new.tag(g, [f"{s['id']}/{role}/{k}"])
     for v in subshapes(b.shape, VERTEX):
         for g in items(mk.Generated(v)):
             new.tag(g, [f"{s['id']}/corner"])
     st.body = new
 
 
-APPLY = {"sketch": op_sketch, "extrude": op_extrude, "hole": op_hole, "push": op_push, "fillet": op_fillet}
+def op_fillet(st: State, s: dict) -> None:
+    if st.body is None:
+        raise ValueError("No hay pieza que redondear")
+    _on_edges(st, s, BRepFilletAPI_MakeFillet(st.body.shape), s["radius"], "round", "redondeo", "redondean")
+
+
+def op_chamfer(st: State, s: dict) -> None:
+    if st.body is None:
+        raise ValueError("No hay pieza que achaflanar")
+    _on_edges(st, s, BRepFilletAPI_MakeChamfer(st.body.shape), s["distance"], "chamfer", "chaflán", "achaflanan")
+
+
+# ---------------------------------------------------------------------------------------------- vaciar
+def _compound(shapes) -> TopoDS_Compound:
+    c, bb = TopoDS_Compound(), BRep_Builder()
+    bb.MakeCompound(c)
+    for x in shapes:
+        bb.Add(c, x)
+    return c
+
+
+def op_shell(st: State, s: dict) -> None:
+    """Deja una pared de `thickness` mm hacia dentro, abierta por las caras de `open` (sin ninguna, hueca y cerrada)."""
+    if st.body is None:
+        raise ValueError("No hay pieza que vaciar")
+    b, t = st.body, s["thickness"]
+    gone = sorted({i for r in s["open"] for i in find_faces(b, st.kin, r)})
+    no = ValueError(f"No cabe una pared de {t:g} mm en esta pieza")
+    if len(subshapes(b.shape, SOLID)) != 1:
+        raise ValueError("Para vaciar, la pieza tiene que ser un solo cuerpo")
+    # primero la forma rápida; si no sale, cortando todas las paralelas entre sí (segundos, pero así desaparecen por
+    # dentro las caras más pequeñas que la pared, como deben)
+    for every in (False, True):
+        new = _hollow(st, s, gone, t, every)
+        if new is not None:
+            st.body = new
+            return
+    raise no
+
+
+def _hollow(st: State, s: dict, gone: list[int], t: float, every: bool) -> Body | None:
+    b = st.body
+    how = (BRepOffset_Mode.BRepOffset_Skin, every, False, GeomAbs_JoinType.GeomAbs_Intersection)
+    try:
+        if gone:
+            faces = List_TopoDS_Shape()
+            for i in gone:
+                faces.Append(b.map.FindKey(i + 1))
+            mk = BRepOffsetAPI_MakeThickSolid()
+            mk.MakeThickSolidByJoin(b.shape, faces, -t, 1e-4, *how)
+        else:
+            mk = BRepOffsetAPI_MakeOffsetShape()
+            mk.PerformByJoin(b.shape, -t, 1e-4, *how)
+        shape = mk.Shape() if mk.IsDone() else None
+    except Exception:                                          # noqa: BLE001 - StdFail, Standard_Failure
+        shape = None
+    if shape is None or shape.IsNull() or not valid(shape) or abs(volume(shape)) < 1e-9:
+        return None
+    new, pre = Body(shape), f"{s['id']}/in/"
+    for i, (f, ns) in enumerate(b.faces()):
+        if i not in gone:
+            for g in items(mk.Generated(f)):
+                new.tag(g, [f"{pre}({n})" for n in ns])
+            for n in ns:
+                st.kin.add(f"{pre}({n})", [f"{pre}({k})" for k in st.kin.up.get(n, ())])
+    if gone:                                                   # las de fuera siguen siendo las mismas
+        for f, ns in b.faces():
+            for g in (items(mk.Modified(f)) or [f]):
+                new.tag(g, ns)
+    else:                                                      # el hueco es otro cuerpo: se resta
+        hole = _turned(new) if volume(shape) < 0 else new
+        cut = BRepAlgoAPI_Cut(b.shape, hole.shape)
+        new = carry(b, cut, cut.Shape(), (hole,))
+    # la pared mide lo que se pide: si las de dentro se cruzan o se dan la vuelta, OCCT no siempre lo dice
+    inner = [f for f, ns in new.faces() if any(n.startswith(pre) for n in ns)]
+    if not inner or not valid(new.shape) or not 0 < volume(new.shape) < volume(b.shape):
+        return None
+    far = BRepExtrema_DistShapeShape(_compound(inner), _compound([f for i, (f, _) in enumerate(b.faces()) if i not in gone]))
+    return new if far.IsDone() and abs(far.Value() - t) < 1e-5 else None
+
+
+# ---------------------------------------------------------------------------------------------- repetir y reflejar
+def _direction(st: State, d) -> tuple[tuple, tuple]:
+    """(punto, dirección) de un eje: «X», «Y», «Z» por el origen, una arista recta o redonda, o una cara plana, cilíndrica o
+    cónica. `d["d"]` = hacia dónde miraba al elegirlo: el sentido no se da la vuelta solo."""
+    if isinstance(d, str):
+        return (0.0, 0.0, 0.0), {"X": (1.0, 0.0, 0.0), "Y": (0.0, 1.0, 0.0), "Z": (0.0, 0.0, 1.0)}[d]
+    got = []
+    if "edge" in d:
+        for e in find_edges(st.body, st.kin, d["edge"]):
+            c = BRepAdaptor_Curve(e)
+            if c.GetType() == CT.GeomAbs_Line:
+                got.append((_xyz(c.Line().Location()), _xyz(c.Line().Direction())))
+            elif c.GetType() == CT.GeomAbs_Circle:
+                got.append((_xyz(c.Circle().Location()), _xyz(c.Circle().Axis().Direction())))
+            else:
+                raise ValueError("Esa arista no marca una dirección: elige una recta o un círculo")
+    else:
+        for i in find_faces(st.body, st.kin, d["face"]):
+            f = TopoDS.Face(st.body.map.FindKey(i + 1))
+            a = BRepAdaptor_Surface(f)
+            if a.GetType() == ST.GeomAbs_Plane:
+                fr = face_frame(f)
+                got.append((area(f)[1], fr.n))
+            elif a.GetType() in (ST.GeomAbs_Cylinder, ST.GeomAbs_Cone):
+                x = (a.Cylinder() if a.GetType() == ST.GeomAbs_Cylinder else a.Cone()).Axis()
+                got.append((_xyz(x.Location()), _xyz(x.Direction())))
+            else:
+                raise ValueError("Esa cara no marca un eje: elige una plana, un cilindro o un cono")
+    p, u = got[0]
+    dot = lambda a, b: sum(x * y for x, y in zip(a, b))  # noqa: E731
+    for q, v in got[1:]:
+        w = [x - y for x, y in zip(q, p)]
+        if abs(abs(dot(u, v)) - 1) > 1e-9 or math.sqrt(max(dot(w, w) - dot(w, u) ** 2, 0)) > 1e-6:
+            raise Doubt("El eje elegido ahora podría ser más de uno")
+    want = d.get("d") or max(((1, 0, 0), (0, 1, 0), (0, 0, 1)), key=lambda a: abs(dot(a, u)))
+    k = dot(want, u) / math.sqrt(dot(want, want))
+    if abs(k) < 0.5:
+        raise Doubt("El eje elegido ha girado tanto que no se sabe hacia dónde repetir")
+    return p, u if k > 0 else tuple(-x for x in u)
+
+
+def _moved(st: State, b: Body, tr: gp_Trsf, prefix: str) -> Body:
+    """El cuerpo en otro sitio. Sus caras se llaman como las de partida, con la copia delante."""
+    mk = BRepBuilderAPI_Transform(b.shape, tr, True)
+    n = Body(mk.Shape())
+    for f, ns in b.faces():
+        n.tag(mk.ModifiedShape(f), [prefix + x for x in ns])
+        for x in ns:
+            if x in st.kin.up:
+                st.kin.add(prefix + x, [prefix + k for k in st.kin.up[x]])
+    if volume(n.shape) < 0:
+        n = _turned(n)
+    return n
+
+
+def _apply(st: State, fid: str, op: str, tools: list[tuple[str, Body]]) -> None:
+    """Suma o corta todas las copias a la vez: con muchas, mucho más rápido que de una en una."""
+    mk = BRepAlgoAPI_Fuse() if op == "add" else BRepAlgoAPI_Cut()
+    a, b = List_TopoDS_Shape(), List_TopoDS_Shape()
+    a.Append(st.body.shape)
+    for _, t in tools:
+        b.Append(t.shape)
+    mk.SetArguments(a)
+    mk.SetTools(b)
+    mk.Build()
+    if not mk.IsDone():
+        raise ValueError("OCCT no ha podido hacer las copias")
+    new = Body(mk.Shape())
+    if not new.names:
+        raise ValueError("No queda nada de la pieza")
+    if op == "cut":
+        for name, t in tools:                                  # una copia que corta deja alguna cara suya en la pieza
+            if not any(new.map.FindIndex(g) for f, _ in t.faces() for g in (items(mk.Modified(f)) or [f])):
+                raise ValueError(f"La copia {name} no toca la pieza")
+    st.body = unify(carry(st.body, mk, mk.Shape(), [t for _, t in tools]))
+    st.tools[fid] = [*st.tools.get(fid, ()), *((op, t) for _, t in tools)]
+
+
+def _repeat(st: State, s: dict, where: list[tuple[str, gp_Trsf]]) -> None:
+    """Repite en cada sitio lo que hicieron las operaciones de `of` (o la pieza entera)."""
+    if st.body is None:
+        raise ValueError("No hay pieza")
+    fid = s["id"]
+    if s["of"] == "body":
+        todo = [("add", st.body)]
+    else:
+        todo = []
+        for k in s["of"]:
+            if k not in st.tools:
+                raise ValueError("La operación que repite tiene un fallo o está apagada")
+            todo += st.tools[k]
+    for op, tool in todo:
+        _apply(st, fid, op, [(name, _moved(st, tool, tr, f"{fid}/{name}/")) for name, tr in where])
+
+
+def op_linear(st: State, s: dict) -> None:
+    def shift(d, step):
+        if d is None:
+            return (0.0, 0.0, 0.0)
+        return tuple(c * step for c in _direction(st, d)[1])
+    if st.body is None:
+        raise ValueError("No hay pieza")
+    v, w = shift(s["dir"], s["step"]), shift(s["dir2"], s["step2"])
+    if s["dir2"] is not None and s["count2"] > 1 and s["count"] > 1:
+        x = (v[1] * w[2] - v[2] * w[1], v[2] * w[0] - v[0] * w[2], v[0] * w[1] - v[1] * w[0])
+        if math.hypot(*x) < 1e-9 * math.hypot(*v) * math.hypot(*w):
+            raise ValueError("Las dos direcciones son la misma")
+    where = []
+    for j in range(s["count2"]):
+        for i in range(s["count"]):
+            if i or j:
+                t = gp_Trsf()
+                t.SetTranslation(gp_Vec(*(a * i + b * j for a, b in zip(v, w))))
+                where.append((f"{i + 1}" if s["count2"] == 1 else f"{i + 1}x{j + 1}", t))
+    _repeat(st, s, where)
+
+
+def op_circular(st: State, s: dict) -> None:
+    if st.body is None:
+        raise ValueError("No hay pieza")
+    p, u = _direction(st, s["axis"])
+    n, whole = s["count"], abs(s["angle"]) >= 360 - 1e-9
+    step = math.radians(math.copysign(360.0, s["angle"]) / n if whole else s["angle"] / (n - 1))
+    where = []
+    for i in range(1, n):
+        t = gp_Trsf()
+        t.SetRotation(gp_Ax1(gp_Pnt(*p), gp_Dir(*u)), step * i)
+        where.append((f"{i + 1}", t))
+    _repeat(st, s, where)
+
+
+def op_mirror(st: State, s: dict) -> None:
+    if st.body is None:
+        raise ValueError("No hay pieza que reflejar")
+    pl = s["plane"]
+    if isinstance(pl, dict):
+        frs = [face_frame(st.body.map.FindKey(i + 1)) for i in find_faces(st.body, st.kin, pl["face"])]
+        fr = frs[0]
+        if any(math.dist(f.o, fr.o) > 1e-7 or math.dist(f.n, fr.n) > 1e-9 for f in frs[1:]):
+            raise Doubt("La cara del espejo ahora podría ser más de una")
+        o = tuple(a + n * s["offset"] for a, n in zip(fr.o, fr.n))
+    else:
+        fr = world_frame(pl, s["offset"])
+        o = fr.o
+    t = gp_Trsf()
+    t.SetMirror(gp_Ax2(gp_Pnt(*o), gp_Dir(*fr.n), gp_Dir(*fr.x)))
+    _repeat(st, s, [("m", t)])
+
+
+APPLY = {"sketch": op_sketch, "extrude": op_extrude, "hole": op_hole, "push": op_push, "fillet": op_fillet,
+         "chamfer": op_chamfer, "revolve": op_revolve, "slot": op_slot, "shell": op_shell, "linear": op_linear,
+         "circular": op_circular, "mirror": op_mirror}
 _CACHE: collections.OrderedDict[str, tuple] = collections.OrderedDict()
 
 
@@ -668,9 +989,9 @@ def run(steps: list, progress=None) -> tuple[State, list, dict]:
                 if s.get("off"):
                     pass
                 elif s.get("error"):
-                    raise ValueError(s["error"])
+                    raise (Lost if s.get("code") == "lost" else ValueError)(s["error"])
                 else:
-                    if s["type"] in ("extrude", "hole") and s["sketch"] not in new.sketches:
+                    if s.get("sketch") and s["sketch"] not in new.sketches:
                         raise ValueError("Su boceto tiene un fallo")
                     APPLY[s["type"]](new, s)
                     if new.body is not None and new.body is not st.body and not valid(new.body.shape):
@@ -707,6 +1028,7 @@ def topology(st: State) -> dict:
             d["frame"] = face_frame(f).as_list()
         elif d["kind"] == "cylinder":
             d["radius"], d["axis"] = s.Cylinder().Radius(), _xyz(s.Cylinder().Axis().Direction())
+            d["at"] = _xyz(s.Cylinder().Axis().Location())
         try:
             d["ref"] = face_ref(b, st.kin, i)
         except Lost:

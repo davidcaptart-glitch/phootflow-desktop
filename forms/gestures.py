@@ -84,7 +84,7 @@ def stretch(frame: dict, d: float) -> np.ndarray:
 # ---------------------------------------------------------------------------------------------- empujar y tirar
 def _owner(doc: dict, face: dict) -> tuple[dict | None, str]:
     """La operación que manda en la posición de esa cara (tapa de una extrusión, fondo de un corte) y su papel."""
-    ends = [n for n in face["names"] if n.endswith(("/end", "/start"))]
+    ends = [n for n in face["names"] if n.count("/") == 1 and n.endswith(("/end", "/start"))]
     for n in ends:
         fid, role = n.split("/")
         f = next((x for x in doc["features"] if x["id"] == fid), None)
@@ -127,7 +127,7 @@ def push(doc: dict, face: dict, d: float, common: dict | None = None) -> str:
     if role == "push":
         now = PA.number(f["distance"], values)
         if abs(now + d) < 1e-9:
-            if any(f"{f['id']}/" in D.json.dumps(x) for x in doc["features"] if x is not f):
+            if D.uses(doc, f["id"]):
                 raise GestureError("Hay operaciones que se apoyan en este empujón: quítalas antes")
             doc["features"].remove(f)
             return "Quitar el empujón"

@@ -1,5 +1,6 @@
-"""Tiempos de FORMS (prueba de concepto, §9.1): python tools/medir_forms.py
+"""Tiempos de FORMS (prueba de concepto, §9.1): python tools/medir_forms.py [ops]
 
+`ops` = solo lo que tarda cada operación en una pieza de verdad, sin abrir ventana.
 Arranque del motor, una pieza de 30 operaciones (rehacerla entera y soltar un empujón) y lo que tarda cada imagen en las
 cuatro vistas: al arrastrar y con 500.000 triángulos. Todo sintético. Abre una ventana unos segundos; necesita el motor
 (`PHOOTFLOW_OCCT`). El tiempo de cada imagen incluye rótulos y traerla de la tarjeta: es un máximo.
@@ -49,7 +50,56 @@ def ms(fn, n: int) -> str:
     return f"mediana {statistics.median(t):.1f} ms, peor {max(t):.1f} ms ({n})"
 
 
+def piece(e) -> tuple[SS.Session, list]:
+    """Un soporte con todo: caja con chaflán y redondeos, vaciada, rejilla de 24 taladros, ranuras repetidas, simetría."""
+    s = SS.Session(e, D.new_form("Soporte", P.plate(ancho=120, alto=80, grueso=30)[0]), MESH)
+    s.rebuild()
+    t = []
+
+    def step(name, fn):
+        a = time.perf_counter()
+        r = s.change(name, fn)
+        t.append((name, (time.perf_counter() - a) * 1000))
+        assert r and not r["failed"] and r["body"]["valid"], (name, s.error, r and r["failed"])
+
+    step("4 redondeos", lambda d: G.round_edges(d, [P.edge(s.shown, (x, y, 15)) for x in (0, 120) for y in (0, 80)], 6))
+    wall = lambda d: D.add(d, "shell", thickness=3, open=[P.face(s.shown, "f2/end")["ref"]])  # noqa: E731
+    step("Vaciar", wall)
+    s.undo()
+    step("Chaflán de todo el borde", lambda d: D.add(d, "chamfer", distance=1, edges=[P.edge(s.shown, (60, 0, 0))["ref"]]))
+    step("Vaciar con un chaflán menor que la pared", wall)
+    floor = P.face(s.shown, "f5/in/(f2/start)")
+
+    def hole(d):
+        sk, _ = P.circle_sketch([((15, "15"), (15, "15"), None)])
+        D.add(d, "hole", sketch=D.add(d, "sketch", plane={"face": floor["ref"]}, sketch=sk), diameter=5, depth=None)
+    step("Taladro", hole)
+    step("Rejilla de 6 × 4", lambda d: D.add(d, "linear", of=["f7"], dir="X", step=12, count=6, dir2="Y", step2=12, count2=4))
+
+    def slot(d):
+        from sketch2d import model as M
+        sk = M.new_sketch()
+        M.add_line(sk, M.add_point(sk, 92, 15), M.add_point(sk, 108, 15))
+        D.add(d, "slot", sketch=D.add(d, "sketch", plane={"face": floor["ref"]}, sketch=sk), width=5, depth=None)
+    step("Ranura", slot)
+    step("Ranura × 5", lambda d: D.add(d, "linear", of=["f10"], dir="Y", step=10, count=5))
+    step("Simetría de toda la pieza", lambda d: D.add(d, "mirror", of="body", plane="YZ"))
+    step("Cambiar el ancho (rehace todo)", lambda d: D.set_param(d, "ancho", 124))
+    return s, t
+
+
+def ops() -> None:
+    with E.Engine() as e:
+        e.start()
+        runs = [piece(e)[1] for _ in range(3) if e.call("forget") is not None]
+    for k, (name, _) in enumerate(runs[0]):
+        v = [r[k][1] for r in runs]
+        print(f"{name}: mediana {statistics.median(v):.0f} ms, peor {max(v):.0f} ms")
+
+
 def main() -> None:
+    if "ops" in sys.argv[1:]:
+        return ops()
     app = QApplication(sys.argv)
     t = []
     for _ in range(3):

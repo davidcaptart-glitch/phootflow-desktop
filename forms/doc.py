@@ -26,7 +26,15 @@ Se guarda la **receta**; el sólido se rehace. Un número puede ser un número o
 - `extrude`: `op` new/add/cut, `distance` (con signo: hacia donde mira el plano, o al revés), `through` (cortar todo).
   `pick` = entidades de los contornos elegidos (sin él, todos).
 - `hole`: un taladro en cada círculo o punto suelto del croquis (`centers` = los elegidos), hacia dentro de la cara.
-- `fillet`: redondeo de las aristas de `edges`. `push`: empujar o tirar de una cara plana (`face`, `distance`).
+- `revolve`: contornos girados `angle` grados (360 sin decirlo) alrededor de `axis`: una línea del boceto, o «X»/«Y» de
+  su plano; `op` y `pick` como en `extrude`. `slot`: ranura de `width` y `depth` a lo largo de las líneas o arcos del
+  boceto (`lines` = los elegidos), con las puntas redondas.
+- `fillet` y `chamfer`: redondeo (`radius`) o chaflán a 45° (`distance`) de las aristas de `edges`. `push`: empujar o
+  tirar de una cara plana (`face`, `distance`). `shell`: vaciar dejando `thickness` de pared, abierta por `open`.
+- `linear` (`dir`, `step`, `count`; `dir2`, `step2`, `count2` para una rejilla), `circular` (`axis`, `count`, `angle`) y
+  `mirror` (`plane`, como el de un boceto): repiten lo que hicieron las operaciones de `of`, o toda la pieza
+  («body»). `count` cuenta también la de partida. Un eje es «X», «Y», «Z» (por el origen) o una arista o cara con la
+  dirección que tenía al elegirla: {"edge" | "face": referencia, "d": [x, y, z]}. Un redondeo no se repite.
 
 **Referencias a caras y aristas.** Nunca un número de orden. Cada cara lleva nombres que dicen quién la hizo y su papel
 («f2/side/e7», «f2/end», «f5/round/k1»); una arista es el cruce de dos caras. `forms.occt_ops` los sigue con lo que
@@ -52,10 +60,14 @@ from . import params as PA
 from . import solve as SO
 
 FORMAT, VERSION, EXT = "phootflow-form", 2, ".pfform"
-TYPES = ("sketch", "extrude", "hole", "fillet", "push")
+TYPES = ("sketch", "extrude", "hole", "fillet", "push", "chamfer", "revolve", "slot", "shell", "linear", "circular", "mirror")
+REPEATS = ("extrude", "hole", "push", "revolve", "slot", "linear", "circular", "mirror")      # lo que se puede repetir
 PLANES = ("XY", "XZ", "YZ")
 OPS = ("new", "add", "cut")
-NAMES = {"sketch": "Boceto", "extrude": "Extrusión", "hole": "Agujero", "fillet": "Redondeo", "push": "Empujar cara"}
+NAMES = {"sketch": "Boceto", "extrude": "Extrusión", "hole": "Agujero", "fillet": "Redondeo", "push": "Empujar cara",
+         "chamfer": "Chaflán", "revolve": "Revolución", "slot": "Ranura", "shell": "Vaciar", "linear": "Patrón lineal",
+         "circular": "Patrón circular", "mirror": "Simetría"}
+MAX_COPIES = 500
 
 
 COLOR = "#B9BDC6"
@@ -97,7 +109,7 @@ def add(part: dict, kind: str, at: int | None = None, **data) -> str:
     fid = f"f{part['next']}"
     part["next"] += 1
     f = {"id": fid, "type": kind, **data}
-    if kind == "fillet":
+    if kind in ("fillet", "chamfer"):
         for i, r in enumerate(f.get("edges") or [], 1):
             r.setdefault("id", f"k{i}")
     part["features"].insert(len(part["features"]) if at is None else at, f)
@@ -109,6 +121,18 @@ def get(part: dict, fid: str) -> dict:
         if f["id"] == fid:
             return f
     raise KeyError(fid)
+
+
+def uses(part: dict, fid: str) -> list[str]:
+    """Las operaciones que se apoyan directamente en `fid`: su boceto, sus caras o lo que repiten."""
+    def looks(x) -> bool:
+        if isinstance(x, dict):
+            return any(looks(v) for k, v in x.items() if k not in ("near", "sketch") or v == fid)
+        if isinstance(x, list):
+            return any(looks(v) for v in x)
+        return isinstance(x, str) and (x == fid or re.search(rf"(?<![\w]){re.escape(fid)}/", x) is not None)
+    return [f["id"] for f in part["features"] if f["id"] != fid
+            and looks({k: v for k, v in f.items() if k not in ("id", "type", "name")})]
 
 
 def set_param(part: dict, name: str, value) -> None:
@@ -297,6 +321,135 @@ def sketch_step(f: dict, values: dict) -> dict:
             "centers": pts + circles, "from": ancestors(sk), "solved": sk}
 
 
+def slot_loop(sk: dict, eid: str, width: float) -> list[dict]:
+    """El contorno de una ranura a lo largo de una línea o un arco. Sus lados: `l` y `r` a cada mano, `a` y `b` las puntas."""
+    e, h = SK.get(sk, eid), width / 2
+    if e["type"] == "line":
+        a, b = SK.xy(sk, e["a"]), SK.xy(sk, e["b"])
+        m = math.dist(a, b)
+        n = (-(b[1] - a[1]) / m * h, (b[0] - a[0]) / m * h)
+        ar, al, br, bl = [(p[0] + k * n[0], p[1] + k * n[1]) for p in (a, b) for k in (-1, 1)]
+        return [{"id": f"{eid}.r", "fwd": True, "kind": "line", "a": ar, "b": br},
+                {"id": f"{eid}.b", "fwd": True, "kind": "circle", "c": b, "r": h, "a": br, "b": bl},
+                {"id": f"{eid}.l", "fwd": True, "kind": "line", "a": bl, "b": al},
+                {"id": f"{eid}.a", "fwd": True, "kind": "circle", "c": a, "r": h, "a": al, "b": ar}]
+    if e["type"] != "arc":
+        raise ValueError("Una ranura sigue una línea o un arco")
+    c, p, q, out, inn, first, last = SK.xy(sk, e["c"]), SK.xy(sk, e["s"]), SK.xy(sk, e["e"]), "r", "l", "a", "b"
+    if not e.get("ccw", True):
+        p, q, out, inn, first, last = q, p, inn, out, last, first
+    R = GE.curve(sk, e).r
+    if h >= R - 1e-9:
+        raise ValueError(f"La ranura es demasiado ancha para un arco de radio {R:g} mm")
+    sweep = (math.atan2(q[1] - c[1], q[0] - c[0]) - math.atan2(p[1] - c[1], p[0] - c[0])) % (2 * math.pi)
+    if sweep > math.pi and 2 * R * math.sin(sweep / 2) <= width + 1e-9:
+        raise ValueError("La ranura se junta consigo misma")
+    po, pi, qo, qi = [(c[0] + (z[0] - c[0]) * k / R, c[1] + (z[1] - c[1]) * k / R) for z in (p, q) for k in (R + h, R - h)]
+    return [{"id": f"{eid}.{out}", "fwd": True, "kind": "circle", "c": c, "r": R + h, "a": po, "b": qo},
+            {"id": f"{eid}.{last}", "fwd": True, "kind": "circle", "c": q, "r": h, "a": qo, "b": qi},
+            {"id": f"{eid}.{inn}", "fwd": False, "kind": "circle", "c": c, "r": R - h, "a": pi, "b": qi},
+            {"id": f"{eid}.{first}", "fwd": True, "kind": "circle", "c": p, "r": h, "a": pi, "b": po}]
+
+
+class _Lost(ValueError):
+    code = "lost"
+
+
+def _count(v, vals: dict, what: str = "El número de copias") -> int:
+    n = PA.number(v, vals)
+    if abs(n - round(n)) > 1e-9 or n < 1:
+        raise ValueError(f"{what} tiene que ser un número entero")
+    if n > MAX_COPIES:
+        raise ValueError(f"Como mucho {MAX_COPIES} copias")
+    return round(n)
+
+
+def _positive(v, vals: dict, what: str) -> float:
+    n = PA.number(v, vals)
+    if n <= 0:
+        raise ValueError(f"{what} tiene que ser mayor que cero")
+    return n
+
+
+def _axis(d):
+    if d not in ("X", "Y", "Z") and not (isinstance(d, dict) and ("edge" in d or "face" in d)):
+        raise ValueError("Falta el eje o la dirección")
+    return d
+
+
+def _more(s: dict, f: dict, vals: dict, solved: dict, kinds: dict, failed: set) -> None:
+    """Lo que necesita el motor de una revolución, ranura, chaflán, vaciado, patrón o simetría."""
+    t = s["type"]
+    if t == "revolve":
+        sk, ax = solved[f["sketch"]]["solved"], f.get("axis")
+        s["op"], s["pick"] = f.get("op", "new"), f.get("pick")
+        if s["op"] not in OPS:
+            raise ValueError(f"No conozco «{s['op']}»")
+        if ax in ("X", "Y"):
+            s["axis"] = [(0.0, 0.0), (1.0, 0.0) if ax == "X" else (0.0, 1.0)]
+        else:
+            e = next((e for e in sk["entities"] if e["id"] == ax), None)
+            if e is None:
+                raise _Lost("La línea del eje ya no existe")
+            if e["type"] != "line":
+                raise ValueError("El eje tiene que ser una línea del boceto")
+            s["axis"] = [SK.xy(sk, e["a"]), SK.xy(sk, e["b"])]
+        s["angle"] = PA.number(360 if f.get("angle") is None else f["angle"], vals)
+        if not 1e-6 <= abs(s["angle"]) <= 360 + 1e-9:
+            raise ValueError("El ángulo de giro va de más de 0 a 360 grados")
+    elif t == "slot":
+        sk = solved[f["sketch"]]["solved"]
+        have = {e["id"] for e in sk["entities"]}
+        ids = f.get("lines") or [e["id"] for e in sk["entities"] if e["type"] in ("line", "arc") and not e.get("construction")]
+        if any(i not in have for i in ids):
+            raise _Lost("La línea de la ranura ya no existe")
+        if not ids:
+            raise ValueError("El boceto no tiene líneas para la ranura")
+        w = _positive(f["width"], vals, "El ancho de la ranura")
+        s["depth"] = None if f.get("depth") is None else _positive(f["depth"], vals, "La profundidad")
+        s["loops"] = [slot_loop(sk, i, w) for i in ids]
+    elif t == "chamfer":
+        s["distance"], s["edges"] = _positive(f["distance"], vals, "El chaflán"), f.get("edges") or []
+        if not s["edges"]:
+            raise ValueError("No hay aristas elegidas")
+    elif t == "shell":
+        s["thickness"], s["open"] = _positive(f["thickness"], vals, "El grosor de la pared"), f.get("open") or []
+    else:
+        s["of"] = f.get("of") or []
+        for k in s["of"] if s["of"] != "body" else ():
+            if k not in kinds:
+                raise _Lost("La operación que repite ya no existe")
+            if kinds[k] not in REPEATS:
+                raise ValueError(f"{NAMES.get(kinds[k], kinds[k])} no se puede repetir: repite antes y hazlo después")
+            if k in failed:
+                raise ValueError("La operación que repite tiene un fallo")
+        if not s["of"]:
+            raise ValueError("Falta elegir qué se repite")
+        if t == "mirror":
+            s["plane"], s["offset"] = f.get("plane", "YZ"), PA.number(f.get("offset") or 0, vals)
+            if not isinstance(s["plane"], dict) and s["plane"] not in PLANES:
+                raise ValueError(f"No conozco el plano «{s['plane']}»")
+            return
+        s["count"] = _count(f["count"], vals)
+        if t == "circular":
+            s["axis"], s["angle"] = _axis(f.get("axis")), PA.number(360 if f.get("angle") is None else f["angle"], vals)
+            if not 1e-6 <= abs(s["angle"]) <= 360 + 1e-9:
+                raise ValueError("El ángulo va de más de 0 a 360 grados")
+            total = s["count"]
+        else:
+            s["dir"], s["step"] = _axis(f.get("dir")), PA.number(f["step"], vals)
+            two = f.get("dir2") is not None
+            s["dir2"], s["step2"] = (_axis(f["dir2"]), PA.number(f["step2"], vals)) if two else (None, 0.0)
+            s["count2"] = _count(f["count2"], vals) if two else 1
+            total = s["count"] * s["count2"]
+            if (s["count"] > 1 and abs(s["step"]) < 1e-6) or (s["count2"] > 1 and abs(s["step2"]) < 1e-6):
+                raise ValueError("La separación entre copias es cero")
+        if total < 2:
+            raise ValueError("Hacen falta al menos dos, contando la de partida")
+        if total > MAX_COPIES:
+            raise ValueError(f"Como mucho {MAX_COPIES} copias")
+
+
 def values(part: dict, common: dict | None = None) -> dict:
     """Los parámetros en números: los de la pieza y los del documento (`common`); si coinciden, manda el de la pieza."""
     return PA.resolve({**(common or {}), **part["params"]})
@@ -311,6 +464,7 @@ def plan(part: dict, upto: str | None = None, common: dict | None = None) -> dic
     except PA.ParamError as e:
         vals, err = {}, f"Un parámetro no se puede calcular: {e}"
     kinds: dict[str, str] = {}
+    solved: dict[str, dict] = {}
     failed: set[str] = set()
     for f in part["features"]:
         s = {"id": f["id"], "type": f.get("type")}
@@ -324,8 +478,9 @@ def plan(part: dict, upto: str | None = None, common: dict | None = None) -> dic
                 pl = f.get("plane", "XY")
                 if not isinstance(pl, dict) and pl not in PLANES:
                     raise ValueError(f"No conozco el plano «{pl}»")
-                s.update(sketch_step(f, vals), plane=pl, offset=PA.number(f.get("offset") or 0, vals))
-            elif s["type"] in ("extrude", "hole"):
+                solved[f["id"]] = sketch_step(f, vals)
+                s.update(solved[f["id"]], plane=pl, offset=PA.number(f.get("offset") or 0, vals))
+            elif s["type"] in ("extrude", "hole", "revolve", "slot"):
                 src = f.get("sketch")
                 if kinds.get(src) != "sketch":
                     raise ValueError("No encuentro su boceto")
@@ -339,6 +494,8 @@ def plan(part: dict, upto: str | None = None, common: dict | None = None) -> dic
                     s["through"] = bool(f.get("through")) and s["op"] == "cut"
                     s["distance"] = (-1.0 if f.get("back") else 1.0) if s["through"] else PA.number(f["distance"], vals)
                     s["pick"] = f.get("pick")
+                elif s["type"] != "hole":
+                    _more(s, f, vals, solved, kinds, failed)
                 else:
                     s["diameter"] = PA.number(f["diameter"], vals)
                     s["depth"] = None if f.get("depth") is None else PA.number(f["depth"], vals)
@@ -353,10 +510,14 @@ def plan(part: dict, upto: str | None = None, common: dict | None = None) -> dic
                     raise ValueError("No hay aristas elegidas")
             elif s["type"] == "push":
                 s["face"], s["distance"] = f["face"], PA.number(f["distance"], vals)
+            elif s["type"] in TYPES:
+                _more(s, f, vals, solved, kinds, failed)
             else:
                 raise ValueError(f"Esta versión no conoce la operación «{s['type']}»")
         except (ValueError, KeyError, TypeError) as e:
             s["error"] = str(e) if not isinstance(e, KeyError) else f"Falta «{e.args[0]}»"
+            if getattr(e, "code", ""):
+                s["code"] = e.code
             failed.add(f["id"])
         kinds[f["id"]] = s["type"]
         if f["id"] == upto:
