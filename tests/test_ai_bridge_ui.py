@@ -79,11 +79,12 @@ class Ui(unittest.TestCase):
         self.assertTrue(pump(lambda: "list" in out))
         t.join()
         self.assertTrue(pump(lambda: not pill.isHidden()))
-        self.assertIn("Claude de prueba", pill.text())
+        self.assertEqual(pill.text(), "● Agente conectado")                  # nunca un nombre fijo
+        self.assertIn("«Claude de prueba»", pill.toolTip())
         names = [x["name"] for x in out["list"]["tools"]]
         self.assertIn("graphics.object.group", names)
         status = g.rows[1].control.findChildren(type(AJ.label("", "x")))[0]
-        self.assertTrue(pump(lambda: "Conectado" in status.text()))
+        self.assertTrue(pump(lambda: "«Claude de prueba»" in status.text()))
         cut = g.rows[1].control.findChildren(type(AJ.button("")))[0]
         cut.click()                                                          # «Cortar ya»
         self.assertFalse(tog.isChecked())
@@ -93,6 +94,35 @@ class Ui(unittest.TestCase):
         with self.assertRaises(ConnectionError):
             out["link"].ask("list", {}, 5)
         page.deleteLater()
+
+    def test_off_costs_nothing(self):
+        """Apagado: ni tubería, ni secreto, ni hilos, y la barra no pide más ancho con la píldora."""
+        import shell_bars as SB
+        before = {t.name for t in threading.enumerate()}
+
+        class Sh:
+            pass
+        sh = Sh()
+        sh.s = self.s
+        sh.menus = SB.MenuStrip("mouse")
+        w0 = sh.menus.minimumSizeHint().width()
+        svc = BU.install(sh, self.cfg)
+        self.assertIsNone(svc.bridge)
+        self.assertFalse(os.path.exists(B.info_path(self.cfg)))
+        self.assertEqual({t.name for t in threading.enumerate()} - before, set())
+        self.assertTrue(sh.agent_pill.isHidden())
+        sh.menus.resize(1435, 34)
+        sh.menus.show()
+        sh.agent_pill.update_state({"connected": True, "client": "Un nombre larguísimo que dice el programa"})
+        pump(lambda: sh.agent_pill.isVisible(), 2)
+        self.assertTrue(sh.agent_pill.isVisible())
+        self.assertEqual(sh.menus.minimumSizeHint().width(), w0)                 # fuera del layout
+        self.assertGreater(sh.agent_pill.x(), sh.menus.menubar.geometry().right())   # no tapa los menús
+        sh.menus.resize(w0, 34)                                                  # sin sitio: no se ve
+        pump(lambda: sh.agent_pill.isHidden(), 2)
+        self.assertTrue(sh.agent_pill.isHidden())
+        self.assertEqual(BU.declared("Un nombre larguísimo que dice el programa"), "«Un nombre larguís…»")
+        sh.menus.close()
 
     def test_real_graphics_from_another_process(self):
         import graphics

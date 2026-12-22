@@ -141,8 +141,8 @@ class AgentService(QObject):
         import approval as AP
         import approval_card as AC
         v = AP.from_dict(view)
-        who = self.state.get("client") or "Un programa de IA"
-        v.why = f"Lo pide {who}, conectado a PhootFlow. " + (v.why or "")
+        who = self.state.get("client") or ""
+        v.why = f"Lo pide un agente conectado que dice llamarse {declared(who, 40)}. " + (v.why or "")
         return AC.ask(self.parent_widget, v, allow_change=False)
 
     # ------------------------------------------------------------------ lo hecho
@@ -160,8 +160,18 @@ class _StateRelay(QObject):
 
 
 # ---------------------------------------------------------------------- indicador
+def declared(name: str, n: int = 18) -> str:
+    """El nombre que dice ser el programa, entre comillas y recortado: lo pone él y no demuestra quién es."""
+    name = (name or "").strip()
+    if not name:
+        return "sin nombre"
+    return "«" + (name if len(name) <= n else name[: n - 1] + "…") + "»"
+
+
 class Indicator(QPushButton):
-    """«● Claude conectado» en la barra de menús, solo con algo conectado; clic = Ajustes › IA y modelos."""
+    """«● Agente conectado» en la barra de menús, solo con algo conectado; clic = Ajustes › IA y modelos. Va encima
+    del hueco entre los menús y lo de la derecha, fuera del layout (`dock`): nunca agranda el ancho mínimo de la
+    ventana, y si no cabe no se ve (el aviso sigue en Ajustes)."""
     def __init__(self, service: AgentService):
         super().__init__()
         self.setObjectName("aiAgentPill")
@@ -174,13 +184,51 @@ class Indicator(QPushButton):
         service.changed.connect(self.update_state)
         self.update_state(service.state)
 
+    def dock(self, strip) -> None:
+        """Encima de la barra de menús `strip` (`shell_bars.MenuStrip`), sin entrar en su layout."""
+        self.strip = strip
+        self.setParent(strip)
+        strip.installEventFilter(self)
+        self._place()
+
+    def eventFilter(self, obj, ev):
+        from PySide6.QtCore import QEvent
+        if ev.type() in (QEvent.Resize, QEvent.LayoutRequest, QEvent.Show):
+            QTimer.singleShot(0, self._place)
+        return False
+
+    def _place(self) -> None:
+        strip = getattr(self, "strip", None)
+        if strip is None:
+            return
+        if not self._on:
+            self.hide()
+            return
+        self.adjustSize()
+        right = strip.extra.geometry().left() if strip.extra.count() else strip.input.geometry().left()
+        left = strip.menubar.geometry().right()
+        x = right - self.width() - 10
+        if x < left + 10:
+            self.hide()
+            return
+        self.move(x, (strip.height() - self.height()) // 2)
+        self.show()
+        self.raise_()
+
     def update_state(self, st: dict) -> None:
         on = bool(st.get("connected"))
-        self.setVisible(on)
-        who = st.get("client") or "Un agente"
-        self.setText(f"● {who} conectado")
-        self.setToolTip(f"{who} está conectado a PhootFlow. Lo que cambie el documento te lo pregunta aquí. "
-                        "Clic: Ajustes › IA y modelos (para cortar o ver lo que ha hecho)")
+        self._on = on
+        if getattr(self, "strip", None) is not None:
+            self._place()
+        else:
+            self.setVisible(on)
+        who = declared(st.get("client", ""))
+        self.setText("● Agente conectado")
+        self.setToolTip(f"Hay un programa de IA conectado; dice llamarse {who} (el nombre lo pone él). Lo que "
+                        "cambie el documento te lo pregunta aquí. Clic: Ajustes › IA y modelos, para cortarlo o ver "
+                        "lo que ha hecho")
+
+    _on = False
 
 
 def _open_settings() -> None:
@@ -201,7 +249,7 @@ def install(shell, cfg_dir: str):
         QApplication.instance().aboutToQuit.connect(svc.shutdown)
     if hasattr(shell, "menus"):
         shell.agent_pill = Indicator(svc)
-        shell.menus.add_right(shell.agent_pill)
+        shell.agent_pill.dock(shell.menus)
     if enabled(shell.s):
         try:
             svc.start()
@@ -243,7 +291,7 @@ def build_group(page, svc: AgentService | None, settings, aj) -> None:
         if not tog.isChecked():
             status.setText("Apagado: ningún programa puede conectarse.")
         elif st.get("connected"):
-            status.setText(f"Conectado: {st.get('client') or 'un programa sin nombre'}.")
+            status.setText(f"Agente conectado; dice llamarse {declared(st.get('client', ''), 40)}.")
         elif st.get("running"):
             status.setText("Encendido. No hay ningún programa conectado ahora.")
         else:
