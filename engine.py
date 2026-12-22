@@ -1230,6 +1230,9 @@ def smart_crops(photos: list[Photo], scene: str) -> int:
     return sum(replan_crop(ph, scene) for ph in photos)
 
 
+FOREIGN_TWIN = "El JPG con el mismo nombre es de otra cámara"
+
+
 def _foreign_twin(ph: Photo) -> bool:
     """¿El JPG que acompaña al RAW lo hizo otra cámara? (se avisa; no se separa)."""
     mine = str(ph.meta.get("model") or "").strip().lower()
@@ -1315,7 +1318,7 @@ def analyze(ph: Photo, st: Settings) -> Photo:
         if ph.path in PREVIEW_ONLY:
             ph.warn = (ph.warn + " · " if ph.warn else "") + PREVIEW_WARN
         if _foreign_twin(ph):
-            ph.warn = (ph.warn + " · " if ph.warn else "") + "El JPG con el mismo nombre es de otra cámara"
+            ph.warn = (ph.warn + " · " if ph.warn else "") + FOREIGN_TWIN
         ph.feats = styles.scene_features(g, ph)
         if AI["ready"]:
             try:
@@ -2070,13 +2073,13 @@ def photo_bokeh(ph: Photo, st: Settings) -> int:
     return BK.LEVELS.get(st.bokeh, 0)
 
 
-def blur_fx(img: np.ndarray, ph: Photo, st: Settings) -> np.ndarray:
+def blur_fx(img: np.ndarray, ph: Photo, st: Settings, key: str = "") -> np.ndarray:
     """Desenfocar fondo y efecto velocidad de Events sobre el revelado (sin recortar)."""
     amt = photo_bokeh(ph, st)
     if not amt and not ph.speed:
         return img
     import bokeh as BK
-    key = ph.path + "#events"
+    key = key or ph.path + "#events"
     try:
         if amt:
             img = BK.bokeh(img, amt, "auto", key)
@@ -2379,6 +2382,8 @@ def save_session(photos: list[Photo], st: Settings, work_dir: str, partial: bool
     tmp = os.path.join(work_dir, "analisis.json.tmp")
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(rows, f)
+        f.flush()
+        os.fsync(f.fileno())  # un apagón justo después no deja el archivo a ceros
     with _journal_lock:
         os.replace(tmp, os.path.join(work_dir, "analisis.json"))
         try:
@@ -2386,6 +2391,16 @@ def save_session(photos: list[Photo], st: Settings, work_dir: str, partial: bool
         except OSError:
             pass
         _journaled[key] = set(rows)
+
+
+def forget_saved(work_dir: str, name: str) -> None:
+    """El archivo `name` es ahora otra foto: su análisis guardado ya no vale y el siguiente se guarda entero."""
+    with _journal_lock:
+        _journaled.get(_wd_key(work_dir), set()).discard(name)
+    try:
+        os.remove(os.path.join(work_dir, name + ".thumb.jpg"))
+    except OSError:
+        pass
 
 
 def _read_journal(work_dir: str) -> dict:
@@ -2435,23 +2450,33 @@ def on_review_saved(fn, add: bool = True) -> None:
         _REVIEW_LISTENERS.remove(fn)
 
 
-def save_review(photos: list[Photo], work_dir: str, meta: dict | None = None) -> None:
+def review_row(ph: Photo) -> dict:
+    """Lo decidido de una foto, como va en revision.json."""
+    r = {k: getattr(ph, k) for k in _REVIEW_FIELDS}
+    if CUSTOM_CROP in ph.crops:
+        r["crop"] = list(ph.crops[CUSTOM_CROP])
+    return r
+
+
+def save_review(photos: list[Photo], work_dir: str, meta: dict | None = None, rows_of: dict | None = None) -> None:
     """Guarda lo decidido en la revisión (aprobar/rechazar, recorte, look, B/N) para seguir otro día.
-    `meta`: dónde se quedó (etapa y última foto vista), para volver ahí al abrir la carpeta."""
+    `meta`: dónde se quedó (etapa y última foto vista), para volver ahí al abrir la carpeta.
+    `rows_of`: filas ya hechas {archivo: fila} que se guardan tal cual y mandan sobre `photos` (la carpeta en directo:
+    solo lo decidido a mano, también de fotos que aún no se han analizado)."""
     rows = {"_meta": dict(meta or {}, saved_at=dt.datetime.now().isoformat(timespec="seconds"),
                           reviewed=sum(1 for p in photos if p.reviewed))}
     for ph in photos:
         if not ph.thumb or ph.error:
             continue
-        r = {k: getattr(ph, k) for k in _REVIEW_FIELDS}
-        if CUSTOM_CROP in ph.crops:
-            r["crop"] = list(ph.crops[CUSTOM_CROP])
-        rows[os.path.basename(ph.path)] = r
+        rows[os.path.basename(ph.path)] = review_row(ph)
+    rows.update(rows_of or {})
     _tell_review(photos, work_dir, "before")
     os.makedirs(work_dir, exist_ok=True)
     tmp = os.path.join(work_dir, "revision.json.tmp")
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(rows, f, ensure_ascii=False)
+        f.flush()
+        os.fsync(f.fileno())  # lo decidido a mano no se puede rehacer: al disco antes de sustituir lo anterior
     os.replace(tmp, os.path.join(work_dir, "revision.json"))
     _tell_review(photos, work_dir, "after")
 
@@ -2474,22 +2499,26 @@ def load_review(photos: list[Photo], work_dir: str) -> int:
     n = 0
     for ph in photos:
         r = rows.get(os.path.basename(ph.path))
-        if not r:
-            continue
-        if r.get("crop") and len(r["crop"]) == 4:
-            ph.crops[CUSTOM_CROP] = tuple(float(v) for v in r["crop"])
-        if r.get("best") in ph.crops:
-            ph.best = r["best"]
-        ph.look, ph.bw_style = r.get("look") or "", r.get("bw_style") or ""
-        ph.lut_strength = r.get("lut_strength")
-        ph.enhance = dict(r.get("enhance") or {})
-        ph.bokeh, ph.speed = r.get("bokeh") or "", dict(r.get("speed") or {})
-        ph.retouch = r.get("retouch") or ""
-        ph.fav = bool(r.get("fav"))
-        if r.get("reviewed"):
-            ph.keep, ph.reason, ph.reviewed = bool(r.get("keep")), r.get("reason") or "", True
-            n += 1
+        if r:
+            n += apply_review_row(ph, r)
     return n
+
+
+def apply_review_row(ph: Photo, r: dict) -> bool:
+    """Pone en la foto lo decidido (una fila de revision.json). True si estaba revisada a mano."""
+    if r.get("crop") and len(r["crop"]) == 4:
+        ph.crops[CUSTOM_CROP] = tuple(float(v) for v in r["crop"])
+    if r.get("best") in ph.crops:
+        ph.best = r["best"]
+    ph.look, ph.bw_style = r.get("look") or "", r.get("bw_style") or ""
+    ph.lut_strength = r.get("lut_strength")
+    ph.enhance = dict(r.get("enhance") or {})
+    ph.bokeh, ph.speed = r.get("bokeh") or "", dict(r.get("speed") or {})
+    ph.retouch = r.get("retouch") or ""
+    ph.fav = bool(r.get("fav"))
+    if r.get("reviewed"):
+        ph.keep, ph.reason, ph.reviewed = bool(r.get("keep")), r.get("reason") or "", True
+    return bool(r.get("reviewed"))
 
 
 def load_session(photos: list[Photo], st: Settings, work_dir: str) -> int:
