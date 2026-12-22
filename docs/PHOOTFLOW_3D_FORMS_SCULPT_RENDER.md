@@ -774,6 +774,11 @@ resultado) [C]:
 - **Cerrado no es lo mismo que válido.** Se miran las dos cosas. Un sólido no válido entra como referencia, no como pieza.
 - Las caras llegan como revolución o B-spline, aunque sean planos y cilindros: hay que reconvertirlas (§6.17).
 
+**Ventana de FORMS v1** (22/12/2026, `forms_view`, `forms_panels`, `forms_canvas`) [C]: la lámina «FORMS A · Taller», suelta
+(`python -m forms_view`) y sin registrar en el carril. Aún no se puede y sale «Próximamente»: equidistancia, sígueme, solevar,
+unir/restar/intersecar, transportador, restricción, texto 3D, componente, pasar a SCULPT y llevar a RENDER. No estaban en la
+lámina: agujero, ranura, patrones y simetría.
+
 **Hecho en FORMS v1** (22/12/2026, `forms/importer.py`) [C]: se cose a 0,0001 · 0,001 · 0,01 · 0,05 mm y se para en la
 primera que no deja lados abiertos. Después cada B-spline que ya es un plano, un cilindro, una recta o un círculo se cambia
 por el de verdad y se juntan los trozos, y solo se acepta si el sólido sigue válido, cerrado y con el mismo volumen y

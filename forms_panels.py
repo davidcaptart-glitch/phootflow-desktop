@@ -18,6 +18,7 @@ import settings_link as SL
 import theme as T
 from forms import doc as D
 from forms import importer as IM
+from forms import params as PA
 from forms_canvas import ACCENT, FormsViewer, title
 from render3d.gizmo import show
 from render3d.pbr import grid_step
@@ -298,8 +299,17 @@ class Ui(QObject):
         self.opt_lay.setContentsMargins(6, 0, 0, 0)
         self.opt_lay.setSpacing(6)
         self.opt_w: dict = {}
-        h.addStretch(1)
-        h.addWidget(self.opt_box)
+        self.opt_area = QScrollArea()                         # si no cabe se desplaza: nunca ensancha la ventana
+        self.opt_area.setObjectName("fmScroll")
+        self.opt_area.setWidgetResizable(True)
+        self.opt_area.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.opt_area.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        self.opt_area.setMinimumWidth(80)
+        self.opt_area.setFixedHeight(46)
+        self.opt_area.setWidget(self.opt_box)
+        h.addWidget(self.opt_area, 1)
+        self.apply_btn = button("Aplicar", self.v.apply, "Intro", True)
+        h.addWidget(self.apply_btn)
         self.name = QToolButton()
         self.name.setObjectName("fmBtn")
         self.name.setPopupMode(QToolButton.InstantPopup)
@@ -333,26 +343,34 @@ class Ui(QObject):
     # --- opciones de la herramienta
     def options(self) -> None:
         """Las casillas de la herramienta de ahora, con lo que hay escrito."""
-        want = [o[0] for o in OPTIONS.get(self.v.tool, ())]
+        second = ("linear.count2", "linear.step2") if not self.v.opts["linear.dir2"] else ()        # solo si hay otra dirección
+        opts = [o for o in OPTIONS.get(self.v.tool, ()) if o[0] not in second]
+        want = [o[0] for o in opts]
+        self.apply_btn.setVisible(self.v.tool in APPLY)
         if want != list(self.opt_w) or getattr(self, "_opt_tool", None) != self.v.tool:
             self._opt_tool = self.v.tool
             while self.opt_lay.count():
                 w = self.opt_lay.takeAt(0).widget()
-                w.hide()
-                w.deleteLater()
+                if w:
+                    w.hide()
+                    w.deleteLater()
             self.opt_w = {}
-            self.opt_lay.addWidget(label(HINT.get(self.v.tool, ""), "fmHint", False))
-            for key, text, choices, unit in OPTIONS.get(self.v.tool, ()):
+            self.opt_lay.addStretch(1)
+            if self.v.tool in HINT:
+                self.opt_lay.addWidget(label(HINT[self.v.tool], "fmHint", False))
+            for key, text, choices, unit in opts:
                 if text:
                     self.opt_lay.addWidget(label(text, "fmHint", False))
                 if choices:
                     w = QComboBox()
+                    w.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+                    w.setMinimumContentsLength(min(14, max(len(tr(t)) for _k, t in choices)))
                     for k, t in choices:
                         w.addItem(tr(t), k)
                     w.activated.connect(lambda _i, key=key, w=w: self.v.set_opt(key, w.currentData()))
                 else:
                     w = QLineEdit()
-                    w.setFixedWidth(64)
+                    w.setFixedWidth(60)
                     w.setPlaceholderText(tr(unit))
                     w.setToolTip(tr("Vacío = atraviesa la pieza") if unit == "pasante" else tr("Un número o una cuenta con tus parámetros"))
                     w.textEdited.connect(lambda t, key=key: self.v.opts.__setitem__(key, t))
@@ -362,19 +380,12 @@ class Ui(QObject):
                 w.setAccessibleName(tr(text or key))
                 self.opt_lay.addWidget(w)
                 self.opt_w[key] = w
-            if self.v.tool in APPLY:
-                b = button("Aplicar", self.v.apply, "Intro", True)
-                self.opt_lay.addWidget(b)
         for key, w in self.opt_w.items():
             v = self.v.opts[key]
             if isinstance(w, QComboBox):
                 w.setCurrentIndex(max(0, w.findData(v)))
             elif w.text() != v:
                 w.setText(v)
-        two = bool(self.v.opts["linear.dir2"])
-        for k in ("linear.count2", "linear.step2"):
-            if k in self.opt_w:
-                self.opt_w[k].setEnabled(two)
 
     # --- izquierda
     def _tools(self) -> QScrollArea:
@@ -538,6 +549,7 @@ class Ui(QObject):
     def eventFilter(self, o, e) -> bool:
         if o is self.viewer and e.type() in (QEvent.Resize, QEvent.Show):
             self.place()
+            self._magnet()
         return False
 
     def place(self) -> None:
@@ -583,6 +595,7 @@ class Ui(QObject):
         self.prog.setRange(0, 0)
         self.stop.setVisible(text not in ("", tr("Calculando…")))
         if text:
+            self.toast.hide()
             self._late.start()
         else:
             self.busy.hide()
@@ -656,6 +669,7 @@ class Ui(QObject):
         f = QFrame()
         f.setObjectName("fmBar")
         f.setFixedHeight(50)
+        f.setMinimumWidth(1)                                  # en una ventana estrecha se aprieta, no la ensancha
         h = QHBoxLayout(f)
         h.setContentsMargins(14, 0, 14, 0)
         h.setSpacing(8)
@@ -702,7 +716,7 @@ class Ui(QObject):
 
     def _magnet(self) -> None:
         on = self.viewer.magnet
-        self.magnet.setText(tr("Imán: puntos · ejes · rejilla" if on else "Imán apagado"))
+        self.magnet.setText(tr(("Imán" if self.viewer.width() < 960 else "Imán: puntos · ejes · rejilla") if on else "Imán apagado"))
         put(self.magnet, on)
 
     # --- derecha
@@ -788,6 +802,7 @@ class Ui(QObject):
         body = (v.s.shown or {}).get("body")
         root.setText(1, tr("sólido") if body and body["solids"] == 1 else f"{body['solids']} {tr('sólidos')}" if body else "")
         root.setIcon(0, RI.icon("cube", ACCENT, 18))
+        root.setTextAlignment(1, Qt.AlignRight | Qt.AlignVCenter)
         root.setData(0, Qt.UserRole, "")
         t.addTopLevelItem(root)
         bad = {f["feature"]: f["message"] for f in v.s.failed}
@@ -810,7 +825,7 @@ class Ui(QObject):
             now = it if f["id"] == v.sel else now
         root.setExpanded(True)
         t.setCurrentItem(now)
-        t.scrollToItem(now)
+        QTimer.singleShot(0, self, lambda: t.currentItem() and t.scrollToItem(t.currentItem()))      # con el panel ya colocado
         t.blockSignals(False)
 
     @staticmethod
@@ -820,6 +835,13 @@ class Ui(QObject):
             return "circle" if kinds == {"circle"} else "vector" if f.get("source") else "rect"
         return {"extrude": "push", "import": "cube"}.get(f["type"], f["type"])
 
+    def worth(self, v) -> str:
+        """Lo que vale ahora una medida, aunque sea una cuenta."""
+        try:
+            return written(PA.number(v.get("expr", v.get("value")) if isinstance(v, dict) else v, D.values(self.v.part, self.v.s.doc["params"])))
+        except PA.ParamError:
+            return written(v)
+
     def note(self, f: dict) -> str:
         """Lo que se dice a la derecha en el árbol."""
         t = f["type"]
@@ -827,7 +849,7 @@ class Ui(QObject):
             on = f.get("plane")
             ds = f["sketch"]["dims"]
             if len(ds) == 1 and ds[0]["type"] == "diameter":
-                return f"Ø {written(ds[0].get('value'))}"
+                return f"Ø {self.worth(ds[0].get('value'))}"
             return tr("en una cara") if isinstance(on, dict) else tr({"XY": "en el suelo", "XZ": "de frente", "YZ": "de lado"}[on or "XY"])
         if t == "import":
             return tr("referencia") if f.get("ref") else ""
@@ -837,8 +859,8 @@ class Ui(QObject):
             return tr("pasante")
         if key:
             pre, post = {"hole": ("Ø ", ""), "fillet": ("R ", ""), "revolve": ("", "°")}.get(t, ("", " mm"))
-            return pre + written(f.get(key)) + post
-        return "×" + written(f["count"]) if "count" in f else ""
+            return pre + self.worth(f.get(key)) + post
+        return "×" + self.worth(f["count"]) if "count" in f else ""
 
     def _tree_menu(self, pos) -> None:
         it = self.tree.itemAt(pos)

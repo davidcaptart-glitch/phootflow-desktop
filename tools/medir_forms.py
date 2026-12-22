@@ -123,7 +123,7 @@ def main() -> None:
         v.resize(1600, 1000)
         v.set_mode("quad")
         v.show()
-        v.show_result(s.shown, True)
+        v.show_result(s.shown, refit=True)
         for _ in range(10):
             app.processEvents()
             time.sleep(0.02)
