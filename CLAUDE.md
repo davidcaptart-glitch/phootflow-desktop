@@ -476,6 +476,11 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   mostrarse, `_finish_trip` = guardar + `SO.go_back`); la de Events sigue con `edit_for_events`. «Versión ilustrada»:
   clic derecho › «Abrir directamente en VECTOR» (`illustration_to_vector`: perfil Plano sin diálogo, progreso con
   Cancelar, `vectorize_ui.save_as_vector_doc` y `Shell.open_in("vector", …, "studio", True)`). `tests/test_studio_links.py`.
+  Encuesta (S6, `survey.py`, `tests/test_studio_survey.py`): con 2 o más elegidas en la tira, N, Ctrl+K o clic
+  derecho › «Encuesta: verlas a la vez» = rejilla en lugar del lienzo (`survey.grid`/`cells`: la celda más grande),
+  cada una revelada con sus ajustes en un hilo (`SURVEY_PX`, con la prueba de color si está puesta; antes la
+  miniatura). Clic = la activa (0–5, P, X y U la valoran: `_targets`), × = fuera de la encuesta, doble clic = abrirla
+  sola, N o Esc = salir.
   Máscaras (`masks.py`): zonas en `m["parts"]` de cualquier tipo que suman, restan o intersecan (`build` combina,
   `build_one` una zona), `invert` por zona e `invert_all` para la máscara; color dentro de la máscara (HSL por
   colores, gradación por tonos, presencia y curva tonal); guías sobre el lienzo (`_paint_gizmo`: líneas de la lineal,

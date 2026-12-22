@@ -44,6 +44,7 @@ def handlers(view) -> dict:
         "studio.develop.straighten_auto": v._auto_straighten,
         "studio.mask.show": lambda: v.b_mshow.toggle(), "studio.mask.toggle": mask_toggle,
         "studio.view.before": v.toggle_before, "studio.view.split": v.next_split, "studio.view.zoom_toggle": zoom,
+        "studio.view.survey": v.toggle_survey,
     }
     for n in range(6):
         h[f"studio.rate.stars_{n}"] = lambda n=n: v.set_rating(n)

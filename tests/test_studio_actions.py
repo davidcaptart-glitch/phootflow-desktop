@@ -22,7 +22,7 @@ from actions import registry as R  # noqa: E402
 
 # las teclas que StudioView tenía escritas a mano antes de S11 (no deben cambiar)
 OLD_KEYS = {"Ctrl+Z", "Ctrl+Y", "Ctrl+Shift+C", "Ctrl+Shift+V", "Ctrl+'", "\\", "P", "X", "U", "Ctrl+E", "Y", "R",
-            "V", "C", "Z", "0", "1", "2", "3", "4", "5", "O", "H"}
+            "V", "C", "Z", "0", "1", "2", "3", "4", "5", "O", "H"} | {"N"}  # N: encuesta (S6)
 
 
 def _seq(k):

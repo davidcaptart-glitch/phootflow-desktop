@@ -32,6 +32,7 @@ import masks as M
 import theme as T
 
 DRAFT_PX, FULL_PX = 860, 1600
+SURVEY_PX = 1200  # lado largo de cada foto de la encuesta
 CURVE_NAMES = {"curve_pts": "Curva de puntos", "curve_r": "Curva roja", "curve_g": "Curva verde",
                "curve_b": "Curva azul"}
 ROLE = Qt.UserRole + 7
@@ -621,6 +622,7 @@ class StudioView(QWidget):
     rendered = Signal(int, object, object, bool)  # nº de petición, imagen, «antes», ¿borrador?
     thumbs_ready = Signal(int)
     proxy_ready = Signal(str)
+    survey_ready = Signal(int, object, object)  # generación, índice de la foto, imagen (encuesta, S6)
     export_progress = Signal(int, int, str)
 
     def __init__(self, cfg_dir: str, events_lookup=None):
@@ -667,6 +669,7 @@ class StudioView(QWidget):
         h.addWidget(self._build_develop())
 
         self.rendered.connect(self._on_rendered)
+        self.survey_ready.connect(self._on_survey_image)
         self.thumbs_ready.connect(lambda i: self.film.viewport().update())
         self.proxy_ready.connect(self._on_proxy)
         self.export_progress.connect(self._on_export_progress)
@@ -837,6 +840,15 @@ class StudioView(QWidget):
             self.cur and self.mask_i is not None and self.mask_i < len(self._masks())
             and (self._comp() or {}).get("type") in ("radial", "linear", "brush", "point"))
         v.addWidget(self.canvas, 1)
+        import survey as SV
+        self.survey = SV.SurveyGrid()      # encuesta: varias fotos a la vez (S6)
+        self.survey.hide()
+        self.survey.picked.connect(self._survey_pick)
+        self.survey.removed.connect(self._survey_removed)
+        self.survey.opened.connect(self._survey_open)
+        self.survey.closed.connect(lambda: self.set_survey(False))
+        v.addWidget(self.survey, 1)
+        self._survey_gen = 0
         # barra de herramientas bajo la foto (Lightroom): vista, valoración, marcas y acciones
         bar = QFrame()
         bar.setObjectName("toolbar")
@@ -2085,6 +2097,7 @@ class StudioView(QWidget):
             m.addSeparator()
             m.addAction("Combinar en HDR…", lambda: self.merge_photos("hdr"))
             m.addAction("Combinar en panorama…", lambda: self.merge_photos("pano"))
+            m.addAction("Encuesta: verlas a la vez\tN", lambda: self.set_survey(True))
         m.exec(self.film.viewport().mapToGlobal(pos))
 
     # ---------------------------------------------------------- combinar fotos (S8)
@@ -3341,6 +3354,8 @@ class StudioView(QWidget):
             self.status.setText("Ajustes copiados.")
 
     def _targets(self):
+        if self.survey_on() and self.survey.active is not None:  # en la encuesta, la foto activa
+            return [self.items[self.survey.active]]
         rows = [i.row() for i in self.film.selectedIndexes()]
         return [self.items[self.film.item(r).data(ROLE)] for r in rows] or ([self.cur] if self.cur else [])
 
@@ -3392,6 +3407,7 @@ class StudioView(QWidget):
             SE.save(self.folder, it.path, it.settings, it.copy)
         self._show_rating()
         self.film.viewport().update()
+        self._survey_meta()
 
     def set_flag(self, f):
         for it in self._targets():
@@ -3400,6 +3416,107 @@ class StudioView(QWidget):
             SE.save(self.folder, it.path, it.settings, it.copy)
         self._show_rating()
         self.film.viewport().update()
+        self._survey_meta()
+
+    # ---------------------------------------------------------- encuesta (S6)
+    def survey_on(self) -> bool:
+        return hasattr(self, "survey") and not self.survey.isHidden()
+
+    def toggle_survey(self):
+        self.set_survey(not self.survey_on())
+
+    def set_survey(self, on: bool) -> bool:
+        """Encuesta (N): las fotos elegidas en la tira (2 o más) a la vez, cada una con su revelado. False si no hay
+        bastantes elegidas."""
+        if not on:
+            if self.survey_on():
+                self._survey_gen += 1
+                self.survey.hide()
+                self.canvas.show()
+                self.status.setText("")
+            return True
+        rows = sorted(i.row() for i in self.film.selectedIndexes())
+        idx = [self.film.item(r).data(ROLE) for r in rows]
+        if len(idx) < 2:
+            self.status.setText("Encuesta: elige en la tira dos o más fotos (Ctrl o Mayús + clic).")
+            return False
+        if self.crop_mode:
+            self.b_crop.setChecked(False)
+        self._save_cur()
+        self._survey_gen += 1
+        gen = self._survey_gen
+        self.survey.images.clear()
+        self.survey.set_items([(i, self.items[i].name) for i in idx])
+        cur = self.items.index(self.cur) if self.cur in self.items else -1
+        self.survey.active = cur if cur in idx else idx[0]
+        for i in idx:
+            it = self.items[i]
+            if it.thumb:
+                pm = QPixmap()
+                pm.loadFromData(it.thumb)
+                self.survey.set_image(i, pm)
+        self._survey_meta()
+        self.canvas.hide()
+        self.survey.show()
+        self.survey.setFocus()
+        self.status.setText("Encuesta: clic = la activa (0–5, P, X, U la valoran), × la quita, doble clic la abre, "
+                            "N o Esc para salir.")
+        jobs = []
+        for i in idx:
+            it = self.items[i]
+            s = copy.deepcopy(it.settings or self._initial_settings(it))
+            jobs.append((i, it.path, s))
+        threading.Thread(target=self._survey_render, args=(gen, jobs), daemon=True).start()
+        return True
+
+    def _survey_render(self, gen, jobs):
+        for i, path, s in jobs:
+            if gen != self._survey_gen:
+                return
+            try:
+                if path in self._proxy:
+                    lin = self._proxy[path][0]
+                else:
+                    lin = E.load_linear(path, half=True)
+                f = SURVEY_PX / max(lin.shape[:2])
+                if f < 1:
+                    lin = cv2.resize(lin, None, fx=f, fy=f, interpolation=cv2.INTER_AREA)
+                dev = self._dev(path)
+                if not dev.get("native"):
+                    dev["native"] = SE.native_long(path, max(lin.shape[:2]))
+                img = SE.render(lin, s, seed=hash(path) & 0xFFFF, key=path + "#encuesta", **dev)
+                if self._proof:
+                    img = self._proofed(img, self._proof)
+            except Exception:
+                continue
+            self.survey_ready.emit(gen, i, img)
+
+    def _on_survey_image(self, gen, i, img):
+        if gen == self._survey_gen and img is not None:
+            self.survey.set_image(i, _pixmap(img))
+
+    def _survey_meta(self):
+        if not self.survey_on() and not self.survey.keys:
+            return
+        for i in self.survey.keys:
+            st = self.items[i].settings or {}
+            self.survey.set_meta(i, st.get("rating", 0), st.get("flag", 0))
+
+    def _survey_pick(self, i):
+        self._show_rating()
+
+    def _survey_removed(self, i):
+        if len(self.survey.keys) < 1:
+            self.set_survey(False)
+
+    def _survey_open(self, i):
+        """Doble clic en la encuesta: sale y abre esa foto."""
+        self.set_survey(False)
+        for row in range(self.film.count()):
+            if self.film.item(row).data(ROLE) == i:
+                self.film.clearSelection()
+                self.film.setCurrentRow(row)
+                break
 
     def toggle_before(self):
         self.set_compare("off" if self.canvas.cmp.mode == "full" else "full")

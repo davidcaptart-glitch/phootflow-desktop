@@ -58,6 +58,8 @@ ACTIONS = [
     _a("view.before", "Ver el antes", ("\\",), kind="toggle"),
     _a("view.split", "Antes / después", ("Y",), kind="toggle", keywords="comparar dividir"),
     _a("view.zoom_toggle", "Acercar al 100 % / encajar", ("Z",), keywords="zoom"),
+    _a("view.survey", "Encuesta: las elegidas a la vez", ("N",), kind="toggle",
+       keywords="comparar varias fotos elegir parecidas"),
 ]
 
 register_all(ACTIONS)
