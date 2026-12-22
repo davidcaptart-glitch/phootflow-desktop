@@ -27,7 +27,7 @@ from render3d import still as ST
 
 REST = 0.3                                   # lo que se descansa, en partes de lo que ha costado cada muestra
 FORMATS = {"png": "PNG", "jpg": "JPG", "tif": "TIFF", "webp": "WebP"}
-KEEP = 20                                    # trabajos terminados que se recuerdan
+KEEP = 60                                    # trabajos terminados que se recuerdan
 _NAME = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 
 
@@ -147,7 +147,7 @@ class Queue:
             if not n.endswith(".json"):
                 continue
             try:
-                with open(os.path.join(self._folder(), n), encoding="utf-8") as f:
+                with self._lock, open(os.path.join(self._folder(), n), encoding="utf-8") as f:    # abierto, no se puede sustituir
                     d = json.load(f)
                 if d["id"] == n[:-5] and isinstance(d["tasks"], list) and isinstance(d["doc"], dict):
                     out.append(d)
@@ -168,6 +168,16 @@ class Queue:
         p = os.path.join(self._folder(), os.path.basename(jid) + ".json")
         if os.path.exists(p):
             os.remove(p)
+
+    def history(self, pid: str) -> list[dict]:
+        """Los trabajos de una escena que han dado algo, el último primero, con la escena de entonces en `doc`."""
+        return [d for d in reversed(self._read()) if d["doc"].get("id") == pid and any(t["done"] for t in d["tasks"])]
+
+    def pause(self, jid: str, on: bool = True) -> None:
+        job = self.jobs.get(jid)
+        if job and not job.is_final:
+            job.data["paused"] = bool(on)
+            job.report()
 
     # --- trabajos
     def add(self, doc: dict, tasks: list[dict]) -> Job:
@@ -216,6 +226,12 @@ class Queue:
         if not off.ok:
             raise RuntimeError(f"Este equipo no puede hacer la imagen: {off.err}")
         off.gl.make_current()
+
+        def check():
+            job.check()
+            while job.data.get("paused"):
+                time.sleep(0.05)
+                job.check()
         try:
             for i, t in enumerate(tasks):
                 if t["done"]:
@@ -233,7 +249,7 @@ class Queue:
                 t0 = time.time()
                 try:
                     os.makedirs(t["folder"], exist_ok=True)
-                    t["path"] = KINDS[t["kind"]](Run(off, sc, t, job.check, progress, preview))
+                    t["path"] = KINDS[t["kind"]](Run(off, sc, t, check, progress, preview))
                 except Cancelled:
                     raise
                 except Exception as e:                         # una salida que falla no para las demás

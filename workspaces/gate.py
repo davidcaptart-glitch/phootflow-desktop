@@ -15,7 +15,7 @@ import os
 import derechos as D
 from workspaces import registry as R
 
-ENV_LABEL = {e: e.upper() for e in D.ENVIRONMENTS}
+ENV_LABEL = {e: e.upper() for e in D.APP_ENVIRONMENTS}
 
 
 def _cat(catalogo: dict | None) -> dict:
@@ -42,6 +42,8 @@ def products_with(code: str, catalogo: dict | None = None) -> list[str]:
 
 def env_access(env: str, ent, catalogo: dict | None = None, ahora: float | None = None) -> R.Access:
     """¿Se puede entrar en el entorno `env` («events», «vector»…)?"""
+    if env in D.FREE_ENVIRONMENTS:
+        return R.Access(True, [], "", {})
     if env not in D.ENVIRONMENTS:
         return R.Access(False, [], f"No existe el entorno «{env}».", {})
     grant = D.env_grant(env)

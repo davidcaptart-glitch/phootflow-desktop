@@ -85,7 +85,7 @@ _loaded = False
 
 
 def _env_ok(env: str) -> bool:
-    return env == SHELL or env in D.ENVIRONMENTS or (env.startswith("ws:") and len(env) > 3)
+    return env == SHELL or env in D.APP_ENVIRONMENTS or (env.startswith("ws:") and len(env) > 3)
 
 
 def normalize_key(k: str) -> str:
@@ -154,7 +154,7 @@ def load_builtin() -> None:
     global _loaded
     if _loaded:
         return
-    from actions import ai, edits, events, fashion, flow, graphics, library, references, settings, shell, shell_links, studio, vector  # noqa: F401,E501
+    from actions import ai, edits, events, fashion, flow, graphics, library, references, render, settings, shell, shell_links, studio, vector  # noqa: F401,E501
     _loaded = True
 
 

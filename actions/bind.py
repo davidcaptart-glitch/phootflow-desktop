@@ -18,7 +18,7 @@ _LISTENERS: list = []
 _RUNNING: list = []     # acciones del registro en curso (las más internas al final)
 
 ENV_NAMES = {"events": "Events", "studio": "Studio", "edits": "Edits", "graphics": "Graphics",
-             "vector": "Vector", "flow": "Flow", "fashion": "Fashion", R.SHELL: "PhootFlow"}
+             "vector": "Vector", "flow": "Flow", "fashion": "Fashion", "render": "Render", R.SHELL: "PhootFlow"}
 
 
 def keys_for(action_id: str) -> tuple:

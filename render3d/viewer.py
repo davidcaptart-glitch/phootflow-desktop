@@ -63,6 +63,7 @@ class SceneViewer(QOpenGLWidget):
         self._dirty = self._sel_dirty = self._fit = False
         self._press = None
         self.tool = "select"                          # select | move | rotate | scale | measure
+        self.nav = "orbit"
         self.magnet, self.step, self.local = True, 0.0, False      # step 0 = el de la cuadrícula
         self.cube = True
         self.shot: dict | None = None                 # la toma que se encuadra (`render3d.shots`), en la vista 3D
@@ -126,9 +127,14 @@ class SceneViewer(QOpenGLWidget):
     def set_tool(self, tool: str) -> None:
         if tool != self.tool and (tool in GZ.TOOLS or tool in ("select", "measure")):
             self._end_drag()
-            self.tool, self.points = tool, []
+            self.tool, self.points, self.nav = tool, [], "orbit"
             self.toolChanged.emit(tool)
             self.update()
+
+    def set_nav(self, nav: str) -> None:
+        """Qué hace arrastrar con el botón izquierdo: «orbit» (siempre), «pan» o «zoom». La rueda y los otros botones, igual."""
+        self.set_tool("select")
+        self.nav = nav if nav in ("pan", "zoom") else "orbit"
 
     def _end_drag(self) -> None:
         if self._live:
@@ -364,9 +370,17 @@ class SceneViewer(QOpenGLWidget):
         self.r.draw(self._panes(w, h), w, h, self.defaultFramebufferObject())
         p = QPainter(self)
         try:
+            self.paint_under(p)
             OV.paint(p, self)
+            self.paint_over(p)
         finally:
             p.end()
+
+    def paint_under(self, p: QPainter) -> None:
+        """Para el módulo: encima de la escena y debajo de las asas."""
+
+    def paint_over(self, p: QPainter) -> None:
+        """Para el módulo: encima de todo."""
 
     def release_gl(self) -> None:
         """Al cerrar la ventana del módulo."""
@@ -442,8 +456,11 @@ class SceneViewer(QOpenGLWidget):
                 return
             p["moved"] = True
         cam = lay.cams[p["pane"]]
-        pan = p["mods"] & Qt.ShiftModifier or (cam.ortho and p["button"] != Qt.RightButton)
-        if pan:
+        nav = self.nav if p["button"] == Qt.LeftButton else ""
+        pan = nav == "pan" or p["mods"] & Qt.ShiftModifier or (cam.ortho and p["button"] != Qt.RightButton)
+        if nav == "zoom":
+            cam.zoom(1.01 ** (y - p["y"]))
+        elif pan:
             cam.pan(x - p["x"], y - p["y"], lay.rects(self.width(), self.height())[p["pane"]][3])
         else:
             cam.orbit(x - p["x"], y - p["y"])

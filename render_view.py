@@ -1,0 +1,1082 @@
+"""RENDER: la ventana (distribución aprobada «RENDER A · Estudio», D-213). Aquí, lo que hace; los paneles, en `render_panels`.
+
+Una escena (`.pfscene`, `render3d.scene_doc`) abierta a la vez. Todo cambio pasa por `commit(nombre)`: deshacer, guardar
+solo y volver a pintar. Los modelos se traen enlazados (archivos GLB u OBJ, prendas de FASHION, vehículos de SIGNAGE) y nada
+se actualiza solo (D-199). Las imágenes y los vídeos salen por la cola (`render3d.queue`) sin parar la ventana, a
+`<proyecto>/renders/`; cada uno recuerda su escena.
+"""
+from __future__ import annotations
+
+import copy
+import math
+import os
+import shutil
+import threading
+import time
+
+import numpy as np
+from PySide6.QtCore import QObject, Qt, QTimer, Signal
+from PySide6.QtWidgets import QApplication, QFileDialog, QInputDialog, QMessageBox, QWidget
+
+import flow_history as FH
+import settings_link as SL
+from render3d import hdr as HDR
+from render3d import lights as LT
+from render3d import link as LNK
+from render3d import materials as MT
+from render3d import model_import as MI
+from render3d import motion as MO
+from render3d import queue as Q
+from render3d import scene as SC
+from render3d import scene_doc as SD
+from render3d import shots as SH
+
+tr = SL.tr
+MODEL_EXT = tuple(MI.EXTS)
+PHOTO_EXT = (".hdr", ".jpg", ".jpeg", ".png")
+# escenas listas: luz, color o material del fondo, y objetivo
+READY = (("sand", "Joyería sobre arena", "jewelry", {"color": "#D9C7A6", "roughness": 0.95}, 105),
+         ("white", "Producto blanco", "product", {"color": "#FFFFFF", "roughness": 0.95}, 85),
+         ("wood", "Mesa de madera", "window", "pf.wood", 85),
+         ("black", "Fondo negro", "backlight", {"color": "#121316", "roughness": 0.5}, 85))
+OUTPUT = {"kind": "image", "quality": "normal", "format": "png", "seconds": 6.0, "photos": 0}
+
+
+def linear(n: dict) -> np.ndarray:
+    return np.asarray(n["matrix"], float)[:3, :3]
+
+
+def parts(n: dict) -> tuple[list[float], float]:
+    """(giros en grados X, Y, Z; escala) de un objeto respecto a como llegó."""
+    d = linear(n) @ np.linalg.inv(np.asarray(n.get("base") or np.eye(3), float))
+    s = max(abs(float(np.linalg.det(d))) ** (1 / 3), 1e-9)
+    r = d / s
+    y = math.asin(max(-1.0, min(1.0, -r[2, 0])))
+    if abs(math.cos(y)) > 1e-6:
+        x, z = math.atan2(r[2, 1], r[2, 2]), math.atan2(r[1, 0], r[0, 0])
+    else:
+        x, z = math.atan2(-r[1, 2], r[1, 1]), 0.0
+    return [math.degrees(a) for a in (x, y, z)], s
+
+
+def with_parts(n: dict, turn, scale: float) -> list:
+    """La matriz con esos giros y esa escala; el sitio no cambia."""
+    x, y, z = np.radians(turn)
+    cx, sx, cy, sy, cz, sz = math.cos(x), math.sin(x), math.cos(y), math.sin(y), math.cos(z), math.sin(z)
+    r = np.array([[cz * cy, cz * sy * sx - sz * cx, cz * sy * cx + sz * sx], [sz * cy, sz * sy * sx + cz * cx, sz * sy * cx - cz * sx],
+                  [-sy, cy * sx, cy * cx]])
+    m = np.asarray(n["matrix"], float).copy()
+    m[:3, :3] = r * max(scale, 1e-6) @ np.asarray(n.get("base") or np.eye(3), float)
+    return m.tolist()
+
+
+class _Bg(QObject):
+    """Algo lento en un hilo; `done` llega en el principal."""
+    _end = Signal(object, object, object)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._end.connect(lambda fn, got, err: fn(got, err))
+        self.sync = False                    # pruebas
+
+    def run(self, work, done) -> None:
+        def go():
+            try:
+                got, err = work(), None
+            except Exception as e:  # noqa: BLE001 — se enseña
+                got, err = None, e
+            try:
+                self._end.emit(done, got, err)
+            except RuntimeError:
+                pass                         # la ventana ya no está
+        if self.sync:
+            go()
+        else:
+            threading.Thread(target=go, daemon=True, name="render-bg").start()
+
+
+class RenderView(QWidget):
+    changed = Signal()                       # el documento: los paneles se ponen al día
+    selected = Signal()
+    jobChanged = Signal(str)
+    busy = Signal(str)                       # lo que se está haciendo, o ""
+    docChanged = Signal()                    # otra escena abierta, o su nombre
+
+    def __init__(self, cfg: str, shell=None, parent=None):
+        super().__init__(parent)
+        import render_panels as RP
+        self.cfg, self.shell = cfg, shell
+        self.setObjectName("renderView")
+        self.setAcceptDrops(True)
+        self.lib = MT.Library(cfg)
+        self.bg = _Bg(self)
+        self._queue: Q.Queue | None = None
+        self.item: tuple[str, str] = ("", "")       # lo elegido: («node»|«light»|«env»|«shot», id)
+        self.mat_id = ""                            # material de la escena que se está viendo
+        self.brush = ""                             # material de la biblioteca con el que se pinta
+        self.through = False
+        self.job_id = ""                            # el último render, en curso o acabado
+        self.compare_got: dict = {}                 # lo leído de un modelo que cambió: {modelo: read()}
+        self.states: dict[str, str] = {}
+        self._solo: list | None = None
+        self._opened = False
+        self._save = QTimer(self, interval=1500, singleShot=True, timeout=self.save_now)
+        self._set_doc(SD.new_doc(tr("Escena sin título")), fresh=True)
+        self.ui = RP.build(self)
+        v = self.viewer = self.ui.viewer
+        v.set_option("grid", False)
+        v.transformed.connect(self._moved)
+        v.selectionChanged.connect(self._picked)
+        v.cameraChanged.connect(self._camera)
+        v.hitWith.connect(self._hit)
+        v.lightPicked.connect(lambda i: self.select("light", i))
+        v.lightMoved.connect(self._light_moved)
+        v.escaped.connect(lambda: self.set_tool("select"))
+        v.toolChanged.connect(lambda _t: self.changed.emit())
+        v.glFailed.connect(lambda e: self._warn(tr("Este equipo no puede enseñar la escena en 3D: ") + e))
+        self.jobChanged.connect(self._job)
+        self.refresh(fit=True)
+        import render_actions
+        render_actions.attach(self)
+
+    # ------------------------------------------------------------------ diálogos (sustituibles en las pruebas)
+    def _warn(self, text: str) -> None:
+        QMessageBox.warning(self, "RENDER", text)
+
+    def _info(self, text: str) -> None:
+        QMessageBox.information(self, "RENDER", text)
+
+    def _ask(self, text: str) -> bool:
+        return QMessageBox.question(self, "RENDER", text) == QMessageBox.Yes
+
+    def _name(self, title: str, text: str) -> str:
+        got, ok = QInputDialog.getText(self, "RENDER", title, text=text)
+        return got.strip() if ok else ""
+
+    def _pick(self, title: str, items: list[str]) -> int:
+        got, ok = QInputDialog.getItem(self, "RENDER", title, items, 0, False)
+        return items.index(got) if ok else -1
+
+    def _open_paths(self, title: str, flt: str) -> list[str]:
+        return QFileDialog.getOpenFileNames(self, title, "", flt)[0]
+
+    def _save_path(self, title: str, name: str, flt: str) -> str:
+        return QFileDialog.getSaveFileName(self, title, name, flt)[0]
+
+    # ------------------------------------------------------------------ documento
+    def _set_doc(self, doc: dict, fresh: bool = False) -> None:
+        self.doc = doc
+        self.blobs = SD.STORE.blobs(self.cfg, doc["id"])
+        self.hist = FH.History(doc)
+        self.fresh = fresh                          # aún sin nada: no se guarda en el disco
+        self.item, self.mat_id, self.through, self._solo = ("", ""), "", False, None
+        self.compare_got, self.states = {}, {}
+        self.output = {**OUTPUT, **(doc.get("output") if isinstance(doc.get("output"), dict) else {})}
+        self.sc, self.notes = SD.resolve(doc, self.blobs)
+
+    def path(self) -> str:
+        return SD.STORE.path_of(self.cfg, self.doc["id"])
+
+    @property
+    def empty(self) -> bool:
+        return SC.bbox(self.sc) is None
+
+    def refresh(self, fit: bool = False) -> None:
+        self.sc, self.notes = SD.resolve(self.doc, self.blobs)
+        s = self.shot()
+        self.viewer.shot_like = s
+        self.viewer.set_scene(self.sc, refit=fit)
+        if self.through and s:
+            self.viewer.set_shot(s)
+        elif self.viewer.shot:
+            self.through = False
+            self.viewer.set_shot(None)
+        self.changed.emit()
+
+    def commit(self, label: str, key: str | None = None, fit: bool = False) -> None:
+        if self.hist.commit(self.doc, label, key):
+            self.fresh = False
+            self._save.start()
+        self.refresh(fit)
+
+    def _restore(self, doc: dict) -> None:
+        """Lo pone tal cual: deshacer, volver por el historial y las recetas. La pila no se toca."""
+        self.doc = SD.normalize(doc)
+        self.output = {**OUTPUT, **(self.doc.get("output") or {})}
+        kind, i = self.item
+        if kind == "shot" and SH.get(self.doc, i) is None or kind == "light" and self.light() is None \
+                or kind == "node" and SC.node(self.doc, i) is None:
+            self.item = ("", "")
+        self._save.start()
+        self.refresh()
+        self.selected.emit()
+
+    def undo(self) -> None:
+        d = self.hist.undo()
+        if d is not None:
+            self._restore(d)
+
+    def redo(self) -> None:
+        d = self.hist.redo()
+        if d is not None:
+            self._restore(d)
+
+    def save_now(self, version: bool = False) -> None:
+        self._save.stop()
+        if self.fresh or not (self.hist.dirty() or version):
+            return
+        try:
+            SD.STORE.save(self.cfg, self.doc, version=version)
+            self.hist.mark_saved()
+        except OSError as e:
+            self._warn(tr("No se ha podido guardar la escena: ") + str(e))
+
+    def new_scene(self) -> None:
+        self.save_now()
+        self._set_doc(SD.new_doc(tr("Escena sin título")), fresh=True)
+        self._shown()
+
+    def open_id(self, pid: str) -> bool:
+        self.save_now()
+        try:
+            doc, note = SD.STORE.open(self.cfg, pid)
+        except (OSError, ValueError) as e:
+            self._warn(str(e))
+            return False
+        self._set_doc(doc)
+        self._shown()
+        if note:
+            self._info(note)
+        return True
+
+    def _shown(self) -> None:
+        self._opened = True
+        s = self.doc["shots"]
+        if s:
+            self.item, self.through = ("shot", s[0]["id"]), True
+        self.refresh(fit=not s)
+        self.check_links()
+        self.selected.emit()
+        self.docChanged.emit()
+
+    def scenes(self) -> list[dict]:
+        return SD.STORE.list_projects(self.cfg)
+
+    def open_scene(self) -> None:
+        rows = [r for r in self.scenes() if r["id"] != self.doc["id"]]
+        if not rows:
+            self._info(tr("No hay más escenas guardadas."))
+            return
+        i = self._pick(tr("Escena que quieres abrir:"), [f"{k + 1}. {r['name']}" for k, r in enumerate(rows)])
+        if i >= 0:
+            self.open_id(rows[i]["id"])
+
+    def rename(self) -> None:
+        n = self._name(tr("Nombre de la escena:"), self.doc["name"])
+        if n:
+            self.doc["name"] = n[:200]
+            self.commit(tr("Cambiar el nombre"))
+            self.docChanged.emit()
+
+    def duplicate(self) -> None:
+        if self.fresh:
+            return
+        self.save_now()
+        self.open_id(SD.STORE.duplicate(self.cfg, self.doc)["id"])
+
+    def open_path(self, path: str) -> bool:
+        """Lo que llega de fuera: una escena, un modelo, una foto 360° o un proyecto de FASHION o SIGNAGE."""
+        ext = os.path.splitext(path)[1].lower()
+        if ext == SD.EXT:
+            mine = os.path.normcase(os.path.abspath(path))
+            row = next((r for r in self.scenes() if os.path.normcase(os.path.abspath(SD.STORE.path_of(self.cfg, r["id"]))) == mine), None)
+            try:
+                return self.open_id(row["id"] if row else SD.STORE.import_file(self.cfg, path)["id"])
+            except (OSError, ValueError) as e:
+                self._warn(str(e))
+                return False
+        if ext in MODEL_EXT:
+            return self.import_file(path)
+        if ext == ".hdr":
+            return self.set_photo(path)
+        if ext in (".pffashion", ".pfsignage"):
+            rows = LNK.garments(self.cfg) if ext == ".pffashion" else LNK.vehicles(self.cfg)
+            same = os.path.normcase(os.path.abspath(path))
+            return self.bring([r for r in rows if os.path.normcase(os.path.abspath(r["path"])) == same])
+        return False
+
+    def showEvent(self, e) -> None:
+        super().showEvent(e)
+        if not self._opened:
+            self._opened = True
+            rows = self.scenes() if self.fresh else []
+            if rows:                                  # por donde se dejó
+                QTimer.singleShot(0, lambda: self.fresh and self.open_id(rows[0]["id"]))
+        else:
+            QTimer.singleShot(0, self.check_links)    # puede haber cambiado en su módulo
+
+    def shutdown(self) -> None:
+        self.save_now()
+        if self._queue is not None:
+            self._queue.shutdown()
+        self.ui.release()
+
+    # ------------------------------------------------------------------ traer modelos
+    def import_dialog(self) -> None:
+        for p in self._open_paths(tr("Importar un modelo 3D"), "Modelos 3D (*.glb *.obj)"):
+            self.import_file(p)
+
+    def import_file(self, path: str, units: str | None = None, up: str = "Y") -> bool:
+        try:
+            info = MI.probe(path)
+        except ValueError as e:
+            self._warn(f"{os.path.basename(path)}: {e}")
+            return False
+        if info["ask_units"] and units is None:
+            opts = []
+            for u in MI.UNITS:
+                s = " × ".join(f"{x:.4g}" for x in MI.size_mm(info, u))
+                opts.append((u != info["suggest"], u, f"{u}  →  {s} mm" + (tr("  (lo más probable)") if u == info["suggest"] else "")))
+            opts.sort(key=lambda o: o[0])
+            i = self._pick(tr("Este archivo no dice en qué unidades está. ¿Cuánto mide?"), [o[2] for o in opts])
+            if i < 0:
+                return False
+            units = opts[i][1]
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            mid, skipped = MI.add_model(self.doc, self.blobs, path, units, up)
+        except ValueError as e:
+            self._warn(f"{os.path.basename(path)}: {e}")
+            return False
+        finally:
+            QApplication.restoreOverrideCursor()
+        self._arrived([mid], skipped, tr("Importar ") + info["name"])
+        return True
+
+    def bring(self, rows: list[dict]) -> bool:
+        """Trae prendas o vehículos enlazados, en un hilo: la caída de una prenda tarda la primera vez."""
+        if not rows:
+            self._info(tr("No hay nada que traer."))
+            return False
+        pid = self.doc["id"]
+        self.busy.emit(tr("Preparando ") + ", ".join(f"«{r['name']}»" for r in rows) + "…")
+
+        def done(got, err):
+            self.busy.emit("")
+            if err:
+                self._warn(str(err))
+            elif self.doc["id"] == pid:               # si ya hay otra escena abierta, no se mete en ella
+                mids, notes = [], []
+                for g in got:
+                    mid, n = LNK.add(self.doc, self.blobs, g)
+                    mids.append(mid)
+                    notes += n
+                self._arrived(mids, notes, tr("Traer ") + ", ".join(r["name"] for r in rows))
+        self.bg.run(lambda: [LNK.read(self.cfg, r) for r in rows], done)
+        return True
+
+    def bring_garment(self) -> None:
+        self._bring_from(LNK.garments(self.cfg), tr("Prenda que quieres traer:"), tr("Aún no hay prendas en FASHION."))
+
+    def bring_vehicle(self) -> None:
+        self._bring_from(LNK.vehicles(self.cfg), tr("Vehículo que quieres traer:"), tr("Aún no hay vehículos en SIGNAGE."))
+
+    def _bring_from(self, rows: list[dict], title: str, none: str) -> None:
+        flat = []
+        for r in rows:
+            flat.append((r, f"{r['name']}  ·  {r.get('project_name', '')}"))
+            flat += [({**r, "colorway": c["id"]}, f"{r['name']} ({c['name']})  ·  {r.get('project_name', '')}") for c in r.get("colorways") or []]
+        if not flat:
+            self._info(none)
+            return
+        i = self._pick(title, [f"{k + 1}. {t}" for k, (_r, t) in enumerate(flat)])
+        if i >= 0:
+            self.bring([flat[i][0]])
+
+    def _bases(self) -> None:
+        """Cómo llegó cada objeto: desde ahí se cuentan sus giros y su escala."""
+        for n in self.doc["nodes"]:
+            if "base" not in n:
+                n["base"] = linear(n).tolist()
+
+    def _arrived(self, mids: list[str], notes: list[str], label: str) -> None:
+        self._bases()
+        self.sc, _n = SD.resolve(self.doc, self.blobs)
+        roots = [self.doc["models"][m]["root"] for m in mids]
+        others = {n["id"] for n in self.doc["nodes"]} - SC.children(self.doc, roots)
+        box = SC.bbox(self.sc, others - {n["id"] for n in self.doc["nodes"] if n.get("role") == "backdrop"})
+        first = box is None
+        edge = None if first else float(box[1][0])
+        for r in roots:                               # al lado de lo que ya hay, sin pisarlo
+            own = SC.bbox(self.sc, SC.children(self.doc, [r]))
+            if edge is not None and own is not None:
+                n, gap = SC.node(self.doc, r), float(own[1][0] - own[0][0]) * 0.15
+                n["matrix"][0][3] += edge + gap - float(own[0][0])
+                edge += gap + float(own[1][0] - own[0][0])
+            elif own is not None:
+                edge = float(own[1][0])
+        self.item = ("node", roots[-1])
+        if first:
+            if self.doc["name"] == tr("Escena sin título"):
+                self.doc["name"] = self.doc["models"][mids[0]]["name"]
+                self.docChanged.emit()
+            self.sc, _n = SD.resolve(self.doc, self.blobs)
+            self._ready(self.doc.get("ready") or "white")
+        self.states.update({m: LNK.state(self.cfg, self.doc, m) for m in mids})
+        self.commit(label, fit=not self.through)
+        self.viewer.select([roots[-1]])
+        self.selected.emit()
+        if notes:
+            self._info("\n".join(notes[:12]))
+
+    def check_links(self) -> None:
+        got = {m: LNK.state(self.cfg, self.doc, m) for m in self.doc["models"]}
+        if got != self.states:
+            self.states = got
+            self.changed.emit()
+
+    def model_of(self, nid: str) -> str:
+        n = SC.node(self.doc, nid)
+        return n.get("model") or "" if n else ""
+
+    def read_model(self, mid: str, then) -> None:
+        """Lo de ahora en su módulo, para enseñarlo o ponerlo; se lee una vez."""
+        if mid in self.compare_got:
+            then(self.compare_got[mid])
+            return
+        src, pid = LNK.source(self.doc, mid), self.doc["id"]
+        if src.get("kind") not in LNK.KINDS:
+            then(None)
+            return
+        self.busy.emit(tr("Leyendo los cambios…"))
+
+        def done(got, err):
+            self.busy.emit("")
+            if err:
+                self._warn(str(err))
+            elif self.doc["id"] == pid:
+                self.compare_got[mid] = got
+                then(got)
+        self.bg.run(lambda: LNK.read(self.cfg, src), done)
+
+    def preview_update(self, mid: str, on: bool) -> None:
+        """«Ver antes / después»: cómo quedaría, sin cambiar nada."""
+        if not on:
+            self.refresh()
+            return
+
+        def show(got):
+            d = copy.deepcopy(self.doc)
+            try:
+                LNK.update(d, self.blobs, mid, got)
+            except (ValueError, OSError) as e:
+                self._warn(str(e))
+                return
+            self.viewer.set_scene(SD.resolve(d, self.blobs)[0], refit=False)
+        self.read_model(mid, show)
+
+    def update_model(self, mid: str) -> None:
+        def go(got):
+            try:
+                notes = LNK.update(self.doc, self.blobs, mid, got)
+            except (ValueError, OSError) as e:
+                self._warn(str(e))
+                return
+            self.compare_got.pop(mid, None)
+            self._bases()
+            self.states[mid] = LNK.state(self.cfg, self.doc, mid)
+            self.commit(tr("Actualizar ") + self.doc["models"][mid]["name"])
+            if notes:
+                self._info("\n".join(notes[:12]))
+        self.read_model(mid, go)
+
+    def unlink_model(self, mid: str) -> None:
+        LNK.unlink(self.doc, mid)
+        self.states[mid] = "copied"
+        self.commit(tr("Dejar de enlazar"))
+
+    def open_source(self, mid: str) -> None:
+        s = LNK.source(self.doc, mid)
+        where = {"garment": "fashion", "vehicle": "ws:signage"}.get(s.get("kind"))
+        if where and self.shell is not None:
+            self.shell.open_in(where, s["path"], "render", True)
+
+    # ------------------------------------------------------------------ elegir y mover
+    def select(self, kind: str, i: str = "") -> None:
+        if (kind, i) == self.item:
+            return
+        self.item = (kind, i)
+        self.viewer.light = i if kind == "light" else ""
+        if kind != "node":
+            if self.viewer.nodes:
+                self.viewer.select([])
+        elif self.viewer.nodes != [i]:
+            self.viewer.select([i])
+        if kind == "shot":
+            self.look_through(True)
+        self.viewer.update()
+        self.selected.emit()
+
+    def _picked(self, nodes: list, _faces: list) -> None:
+        if nodes:
+            n = SC.node(self.doc, nodes[-1])
+            if n and n.get("role") != "backdrop":
+                mats = [p["mat"] for p in self.doc["meshes"][n["mesh"]]["prims"]] if n["mesh"] else []
+                self.mat_id = next((m for m in mats if m), self.mat_id)
+            self.item = ("node", nodes[-1])
+        elif self.item[0] == "node":
+            self.item = ("", "")
+        self.selected.emit()
+
+    def top_of(self, nid: str) -> str:
+        """El modelo entero al que pertenece una pieza."""
+        n = SC.node(self.doc, nid)
+        while n and n.get("parent"):
+            n = SC.node(self.doc, n["parent"])
+        return n["id"] if n else nid
+
+    def set_tool(self, tool: str) -> None:
+        """select | move | rotate | scale | measure | paint | dropper | focus."""
+        if tool in ("paint", "dropper", "focus"):
+            if tool == "paint" and not self.brush and not self.mat_id:
+                self.ui.show_tab("materials")
+                self.ui.say(tr("Elige antes un material y luego toca la pieza."))
+                return
+            self.viewer.set_tool("select")
+            self.viewer.set_mode_click(tool)
+        else:
+            self.viewer.set_mode_click("")
+            self.viewer.set_nav("orbit")
+            self.viewer.set_tool(tool)
+        self.changed.emit()
+
+    def tool(self) -> str:
+        return self.viewer.mode or self.viewer.tool
+
+    def _moved(self, got: dict) -> None:
+        for i in got["ids"]:
+            n = SC.node(self.doc, i)
+            if n is not None:
+                n["moved"] = True
+        self.commit(got["label"], key="move" if got.get("again") else None)
+
+    def place_node(self, nid: str, pos=None, turn=None, scale=None) -> None:
+        """Los campos del panel: `pos` = centro en planta y altura de la base, en mm de la escena."""
+        n = SC.node(self.doc, nid)
+        if turn is not None or scale is not None:
+            t, s = parts(n)
+            n["matrix"] = with_parts(n, turn or t, scale or s)
+            self.sc, _n = SD.resolve(self.doc, self.blobs)
+        if pos is not None:
+            up = SC.world_matrices(self.doc).get(n.get("parent"), np.eye(4))
+            d = np.linalg.inv(up[:3, :3]) @ (np.asarray(pos, float) - self.position(nid))
+            for k in range(3):
+                n["matrix"][k][3] += float(d[k])
+        n["moved"] = True
+        self.commit(tr("Colocar"), key=f"place{nid}")
+
+    def position(self, nid: str) -> np.ndarray:
+        box = SC.bbox(self.sc, SC.children(self.sc, [nid]))
+        if box is None:
+            return SC.world_matrices(self.sc)[nid][:3, 3]
+        return np.array([(box[0][0] + box[1][0]) / 2, box[0][1], (box[0][2] + box[1][2]) / 2])
+
+    def to_floor(self) -> None:
+        if self.item[0] == "node":
+            p = self.position(self.item[1])
+            self.place_node(self.item[1], pos=(p[0], 0.0, p[2]))
+
+    def set_visible(self, nid: str, on: bool) -> None:
+        SC.node(self.doc, nid)["visible"] = bool(on)
+        self.commit(tr("Enseñar") if on else tr("Ocultar"))
+
+    def isolate(self) -> None:
+        v = self.viewer
+        v.isolate(None if v.isolated or self.item[0] != "node" else [self.item[1]])
+        v.touch()
+        self.changed.emit()
+
+    def rename_item(self) -> None:
+        kind, i = self.item
+        o = SC.node(self.doc, i) if kind == "node" else self.light() if kind == "light" else self.shot() if kind == "shot" else None
+        n = self._name(tr("Nombre:"), o["name"]) if o else ""
+        if n:
+            o["name"] = n[:200]
+            self.commit(tr("Cambiar el nombre"))
+
+    def duplicate_item(self) -> None:
+        kind, i = self.item
+        if kind == "light":
+            li = {**copy.deepcopy(self.light()), "id": SC.new_id()}
+            li["name"] += tr(" copia")
+            self.doc["lights"].append(li)
+        elif kind == "shot":
+            s = {**copy.deepcopy(self.shot()), "id": SC.new_id()}
+            SH.add(self.doc, s)
+            li = s
+        else:
+            return
+        self.item = (kind, li["id"])
+        self.commit(tr("Duplicar"))
+        self.selected.emit()
+
+    def delete_item(self) -> None:
+        kind, i = self.item
+        if kind == "node":
+            SD.remove_nodes(self.doc, [i])
+        elif kind == "light":
+            self.doc["lights"] = [li for li in self.doc["lights"] if li["id"] != i]
+        elif kind == "shot":
+            self.doc["shots"] = [s for s in self.doc["shots"] if s["id"] != i]
+            self.through = False
+        else:
+            return
+        self.item = ("", "")
+        self.viewer.select([])
+        self.commit(tr("Quitar"))
+        self.selected.emit()
+
+    # ------------------------------------------------------------------ luz
+    def light(self) -> dict | None:
+        return next((li for li in self.doc["lights"] if li["id"] == self.item[1]), None) if self.item[0] == "light" else None
+
+    def add_light(self, kind: str) -> None:
+        i = LT.add(self.doc, self.sc, kind)
+        self.item = ("light", i)
+        self.viewer.light = i
+        self.commit(tr("Añadir ") + tr(LT.TYPE_NAMES[kind]).lower())
+        self.ui.show_tab("light")
+        self.selected.emit()
+
+    def edit_light(self, key: str, **kw) -> None:
+        """`ev`, `kelvin`, `soft`, `dist`, o cualquier clave de `scene.light`."""
+        li = self.light()
+        if li is None:
+            return
+        c = LT.subject(self.sc)[0]
+        for k, v in kw.items():
+            if k == "kelvin":
+                LT.set_kelvin(li, v)
+            elif k == "soft":
+                LT.set_softness(li, v, c)
+            elif k == "dist":                          # más cerca o más lejos con la misma luz sobre el objeto
+                lux, d = LT.lux_at(li, c), np.asarray(li["pos"], float) - c
+                li["pos"] = (c + d / max(float(np.linalg.norm(d)), 1e-6) * max(float(v), 1.0)).tolist()
+                LT.set_lux(li, c, lux)
+            else:
+                li[k] = v
+        li.update(SC.light(**li))
+        self.commit(tr("Luz: ") + key, key=f"light{li['id']}{key}")
+
+    def aim_light(self) -> None:
+        li = self.light()
+        if li:
+            LT.aim(li, LT.subject(self.sc)[0])
+            self.commit(tr("Apuntar la luz"))
+
+    def _light_moved(self, _i: str, done: bool) -> None:
+        if done:
+            self.commit(tr("Mover la luz"))
+        else:
+            self.ui.light_values()
+
+    def solo_light(self, on: bool) -> None:
+        """Solo esta luz, para ver qué hace; no cambia la escena."""
+        li = self.light()
+        self.viewer.sc = self.sc
+        if on and li:
+            sc = {**self.sc, "lights": [li], "env": {**self.sc["env"], "strength": 0.0}}
+            self.viewer.set_scene(sc, refit=False)
+        else:
+            self.viewer.set_scene(self.sc, refit=False)
+
+    def recipe(self, rid: str) -> None:
+        LT.apply(self.doc, self.sc, self.blobs, rid)
+        self._bases()
+        self.item = ("light", self.doc["lights"][0]["id"]) if self.doc["lights"] else ("", "")
+        self.commit(tr("Luz: ") + next(r["name"] for r in LT.recipes() if r["id"] == rid))
+        self.selected.emit()
+
+    def _ready(self, key: str) -> None:
+        _k, _name, rec, floor, focal = next(r for r in READY if r[0] == key)
+        LT.apply(self.doc, self.sc, self.blobs, rec)
+        if isinstance(floor, dict):
+            nid = LT.set_backdrop(self.doc, self.sc, self.blobs, floor["color"])
+            mid = MT.of(self.doc, nid)
+            MT.edit(self.doc, mid, roughness=floor["roughness"])
+        else:
+            nid = LT.set_backdrop(self.doc, self.sc, self.blobs)
+            MT.assign(self.doc, [nid], MT.put(self.doc, self.blobs, self.lib, floor))
+        self._bases()
+        self.doc["ready"] = key
+        if not self.doc["shots"]:
+            self.doc["shots"].append(SH.new(self.sc, tr("Cámara 1"), focal=focal))
+            self.through = True
+        SD.prune(self.doc, SD.used_materials(self.doc))
+
+    def ready(self, key: str) -> None:
+        """Una escena lista: luz, fondo y, si no hay, una cámara. Sin modelo todavía, se queda elegida."""
+        name = next(r[1] for r in READY if r[0] == key)
+        if self.empty:
+            self.doc["ready"] = key
+            self.changed.emit()
+            return
+        self._ready(key)
+        self.item = ("", "")
+        self.commit(tr("Escena lista: ") + tr(name))
+        self.selected.emit()
+
+    def add_backdrop(self) -> None:
+        nid = LT.set_backdrop(self.doc, self.sc, self.blobs, None if LT.backdrop(self.doc) else "#E9E6E1")
+        self._bases()
+        self.item = ("node", nid)
+        self.commit(tr("Fondo infinito"))
+        self.viewer.select([nid])
+        self.selected.emit()
+
+    def photo_dialog(self) -> None:
+        for p in self._open_paths(tr("Foto de 360°"), "Foto 360° (*.hdr *.jpg *.jpeg *.png)")[:1]:
+            self.set_photo(p)
+
+    def set_photo(self, path: str) -> bool:
+        try:
+            HDR.set_photo(self.doc, self.blobs, path)
+        except (OSError, ValueError) as e:
+            self._warn(str(e))
+            return False
+        self.item = ("env", "")
+        self.commit(tr("Entorno: foto de 360°"))
+        self.selected.emit()
+        return True
+
+    def edit_env(self, **kw) -> None:
+        if "rotation" in kw and self.doc["env"]["kind"] == "photo":
+            HDR.rotate(self.doc, kw.pop("rotation"))
+        if "kind" in kw:
+            HDR.clear(self.doc, kw.pop("kind"))
+        self.doc["env"] = SC.environment({**self.doc["env"], **kw})
+        self.commit(tr("Entorno"), key="env" + "".join(kw))
+
+    # ------------------------------------------------------------------ materiales
+    def use_material(self, lib_id: str) -> None:
+        """Elegido en la biblioteca: a la pieza elegida, y queda listo para pintar con él."""
+        self.brush = lib_id
+        if self.item[0] == "node":
+            self.mat_id = MT.put(self.doc, self.blobs, self.lib, lib_id)
+            before = SD.used_materials(self.doc)
+            MT.assign(self.doc, [self.item[1]], self.mat_id)
+            SD.prune(self.doc, before)
+            self.commit(tr("Material: ") + self.doc["materials"][self.mat_id]["name"])
+        else:
+            self.set_tool("paint")
+        self.changed.emit()
+
+    def _hit(self, mode: str, hit) -> None:
+        if hit is None:
+            return
+        name = SC.node(self.doc, hit["node"])["name"]
+        if mode == "dropper":
+            self.mat_id, self.brush = MT.of(self.doc, hit["node"], hit["prim"]) or "", ""
+            if self.mat_id:
+                self.set_tool("paint")
+                self.ui.say(tr("Copiado «{}». Toca otra pieza para ponerlo.").format(self.doc["materials"][self.mat_id]["name"]))
+        elif mode == "paint":
+            if self.brush:
+                self.mat_id = MT.put(self.doc, self.blobs, self.lib, self.brush)
+            if self.mat_id in self.doc["materials"]:
+                before = SD.used_materials(self.doc) - {self.mat_id}
+                MT.assign(self.doc, [hit["node"]], self.mat_id, hit["prim"])
+                SD.prune(self.doc, before)
+                self.commit(f"{self.doc['materials'][self.mat_id]['name']} → {name}")
+        elif mode == "focus" and self.shot():
+            self.shot()["focus"] = [float(v) for v in hit["point"]]
+            if self.shot()["fstop"] <= 0:
+                self.shot()["fstop"] = 4.0
+            self.set_tool("select")
+            self.commit(tr("Enfocar en ") + name)
+
+    def edit_material(self, **kw) -> None:
+        if self.mat_id in self.doc["materials"]:
+            MT.edit(self.doc, self.mat_id, **kw)
+            self.commit(tr("Cambiar el material"), key="mat" + self.mat_id + "".join(kw))
+
+    def split_material(self) -> None:
+        """«Duplicar y cambiar»: la pieza elegida pasa a tener el suyo; las demás siguen con el de antes."""
+        if self.mat_id not in self.doc["materials"] or self.item[0] != "node":
+            return
+        m = copy.deepcopy(self.doc["materials"][self.mat_id])
+        m["name"] += tr(" copia")
+        m["edited"] = True
+        new = SC.new_id()
+        self.doc["materials"][new] = m
+        ids = SC.children(self.doc, [self.item[1]])
+        for n in self.doc["nodes"]:
+            if n["id"] in ids and n["mesh"]:
+                for k, p in enumerate(self.doc["meshes"][n["mesh"]]["prims"]):
+                    if p["mat"] == self.mat_id:
+                        MT.assign(self.doc, [n["id"]], new, k)
+        self.mat_id = new
+        self.commit(tr("Duplicar el material"))
+
+    def save_material(self) -> None:
+        if self.mat_id not in self.doc["materials"]:
+            return
+        n = self._name(tr("Nombre del material:"), self.doc["materials"][self.mat_id]["name"])
+        if n:
+            self.lib.save(self.doc, self.blobs, self.mat_id, n)
+            self.ui.fill_library(MT.MINE)
+
+    # ------------------------------------------------------------------ cámara
+    def shot(self) -> dict | None:
+        """La cámara elegida, o la primera."""
+        s = SH.get(self.doc, self.item[1]) if self.item[0] == "shot" else None
+        if s is None and self.viewer_ready() and self.viewer.shot:
+            s = SH.get(self.doc, self.viewer.shot["id"])
+        return s or (self.doc["shots"][0] if self.doc["shots"] else None)
+
+    def viewer_ready(self) -> bool:
+        return getattr(self, "viewer", None) is not None
+
+    def look_through(self, on: bool) -> None:
+        s = self.shot()
+        self.through = bool(on and s)
+        self.viewer.set_shot(s if self.through else None)
+        self.changed.emit()
+
+    def add_camera(self) -> None:
+        """Una cámara donde se está mirando."""
+        old = self.shot()
+        v = self.viewer.layout3d.cams[self.viewer.layout3d.main]
+        s = SH.new(self.sc, tr("Cámara ") + str(len(self.doc["shots"]) + 1), size=old["size"] if old else None,
+                   focal=old["focal"] if old else 85, view=None if v.ortho else v.state())
+        SH.add(self.doc, s)
+        self.item, self.through = ("shot", s["id"]), True
+        self.commit(tr("Añadir cámara"))
+        self.viewer.set_shot(s)
+        self.ui.show_tab("camera")
+        self.selected.emit()
+
+    def from_view(self) -> None:
+        """La cámara de siempre se viene a donde se está mirando ahora."""
+        s = self.shot()
+        cam = self.viewer.layout3d.cams[self.viewer.layout3d.main]
+        if s is None:
+            self.add_camera()
+        elif not self.through and not cam.ortho:
+            half, s["view"] = cam.half, cam.state()
+            s["view"]["dist"] = half / math.tan(math.radians(SH.fov(s["focal"], s["size"])) / 2)
+            self.through = True
+            self.commit(tr("Cámara desde esta vista"))
+
+    def fit_camera(self) -> None:
+        self.viewer.fit()
+        if self.through and self.shot():
+            self.shot()["view"] = self.viewer.shot_view()
+            self.commit(tr("Encuadrar"))
+
+    def _camera(self, pane: int) -> None:
+        s = self.viewer.shot
+        if pane != self.viewer.layout3d.main or s is None:
+            return
+        if s.get("locked"):                            # girar no la mueve: se sale a mirar
+            self.through = False
+            self.viewer.set_shot(None)
+            self.changed.emit()
+            return
+        s["view"] = self.viewer.shot_view()
+        self.hist.commit(self.doc, tr("Mover la cámara"), key="cam" + s["id"])
+        self.fresh = False
+        self._save.start()
+        self.ui.camera_values()
+
+    def edit_shot(self, **kw) -> None:
+        s = self.shot()
+        if s is None:
+            return
+        if "focal" in kw:
+            SH.set_focal(s, kw.pop("focal"))
+        if "size" in kw:
+            SH.set_size(s, *kw.pop("size"))
+        s.update(kw)
+        s.update(SH.clean(s))
+        if self.through:
+            self.viewer.set_shot(s)
+        self.commit(tr("Cámara"), key="shot" + s["id"] + "".join(kw))
+
+    # ------------------------------------------------------------------ salida
+    @property
+    def queue(self) -> Q.Queue:
+        if self._queue is None:
+            self._queue = Q.Queue(self.cfg, on_update=lambda j: self.jobChanged.emit(j.id))
+        return self._queue
+
+    def renders_dir(self) -> str:
+        return os.path.join(SD.STORE.project_dir(self.cfg, self.doc["id"]), "renders")
+
+    def set_output(self, **kw) -> None:
+        self.output.update(kw)
+        self.doc["output"] = dict(self.output)
+        self.commit(tr("Salida"), key="output")
+
+    def why_not(self) -> str:
+        """Por qué no se puede renderizar; vacío = se puede."""
+        if self.empty:
+            return tr("Trae antes un modelo.")
+        if not self.doc["shots"]:
+            return tr("Añade antes una cámara.")
+        if self.output["kind"] == "path" and len(self.doc["shots"]) < 2:
+            return tr("El vídeo recorre las cámaras de la escena: hacen falta dos o más.")
+        return ""
+
+    def render(self, all_shots: bool = False) -> bool:
+        why = self.why_not()
+        if why:
+            self.ui.say(why)
+            return False
+        o, d, s = self.output, self.renders_dir(), self.shot()
+        n = len(self.queue.history(self.doc["id"])) + 1
+        name = f"{self.doc['name']} · " + tr("Render ") + str(n)
+        kw = {"quality": o["quality"], "name": name}
+        if o["kind"] == "turntable":
+            tasks = [MO.turntable_task(s, d, o["seconds"], o["photos"], **kw)]
+        elif o["kind"] == "path":
+            tasks = [MO.path_task(self.doc["shots"], d, max(1.0, o["seconds"] / 2), **kw)]
+        else:
+            many = self.doc["shots"] if all_shots else [s]
+            tasks = [Q.task(x, d, o["quality"], o["format"], f"{name} · {x['name']}" if len(many) > 1 else name) for x in many]
+        self.save_now()
+        self.job_id = self.queue.add(self.doc, tasks).id
+        self.ui.show_tab("result")
+        self.changed.emit()
+        return True
+
+    def job(self):
+        return self.queue.jobs.get(self.job_id) if self._queue is not None and self.job_id else None
+
+    def cancel_render(self) -> None:
+        if self.job():
+            self.queue.cancel(self.job_id)
+
+    def pause_render(self) -> None:
+        j = self.job()
+        if j:
+            self.queue.pause(j.id, not j.data.get("paused"))
+
+    def resume_pending(self, jid: str) -> None:
+        j = self.queue.resume(jid)
+        if j:
+            self.job_id = j.id
+            self.changed.emit()
+
+    def _job(self, jid: str) -> None:
+        j = self.queue.jobs.get(jid)
+        if j is not None and jid == self.job_id:
+            self.ui.job_values(j)
+            if j.is_final:
+                if j.status == "failed":
+                    self._warn(j.message or (j.warnings[-1] if j.warnings else tr("No se ha podido hacer.")))
+                self.changed.emit()
+
+    def renders(self) -> list[dict]:
+        """Lo hecho con esta escena, lo último primero: {path, name, when, quality, kind, doc, secs}."""
+        out = []
+        for d in self.queue.history(self.doc["id"]):
+            for t in d["tasks"]:
+                if t["done"] and os.path.exists(t["path"]):
+                    out.append({"path": t["path"], "name": t["name"], "when": d.get("created", 0), "quality": t["quality"], "kind": t["kind"],
+                                "doc": d["doc"], "size": t["shot"]["size"]})
+        return out
+
+    def save_render(self, r: dict) -> str:
+        """«Guardar imagen…»: una copia donde se diga, también en otro formato."""
+        ext = os.path.splitext(r["path"])[1]
+        if os.path.isdir(r["path"]):
+            d = QFileDialog.getExistingDirectory(self, tr("Carpeta donde copiar las fotos"))
+            if not d:
+                return ""
+            dst = Q.free_path(d, os.path.basename(r["path"]), "").rstrip(".")
+            shutil.copytree(r["path"], dst)
+            return dst
+        flt = "MP4 (*.mp4)" if ext == ".mp4" else ";;".join(f"{v} (*.{k})" for k, v in sorted(Q.FORMATS.items(), key=lambda t: t[0] != ext[1:]))
+        dst = self._save_path(tr("Guardar"), os.path.basename(r["path"]), flt)
+        if not dst:
+            return ""
+        new = os.path.splitext(dst)[1].lower().lstrip(".")
+        try:
+            if ext == ".mp4" or "." + new == ext:
+                shutil.copyfile(r["path"], dst)
+            elif new in Q.FORMATS:
+                from PySide6.QtGui import QImage
+                img = QImage(r["path"])
+                tmp = Q.free_path(os.path.dirname(dst), os.path.splitext(os.path.basename(dst))[0] + "~", new)
+                Q.save_image(img if new != "jpg" else img.convertToFormat(QImage.Format_RGB888), tmp, new)
+                os.replace(tmp, dst)
+            else:
+                self._warn(tr("Ese formato no se puede guardar."))
+                return ""
+        except OSError as e:
+            self._warn(str(e))
+            return ""
+        import export_visible as XV
+        XV.note_exports([dst], self.path(), "render")
+        return dst
+
+    def send_render(self, r: dict, dest: str) -> None:
+        if self.shell is None or not os.path.isfile(r["path"]):
+            return
+        if dest == "studio":
+            self.shell.open_in("studio", r["path"], "render", True)
+            return
+        import shell_open as SO
+        ok, why = SO.place_in(self.shell, dest, r["path"], "render")
+        if not ok and why:
+            self._info(why)
+
+    def back_to(self, r: dict) -> None:
+        """«Volver a esta escena»: como estaba al hacer ese render; se puede deshacer."""
+        d = copy.deepcopy(r["doc"])
+        d["name"] = self.doc["name"]
+        self.doc = SD.normalize(d)
+        self.output = {**OUTPUT, **(self.doc.get("output") or {})}
+        self.item, self.through = ("", ""), bool(self.doc["shots"])
+        self.commit(tr("Volver a la escena de «{}»").format(r["name"]))
+        self.selected.emit()
+
+    def open_file(self, path: str) -> None:
+        if os.path.exists(path):
+            os.startfile(path)  # noqa: S606 — lo que ha hecho el propio usuario, con su programa
+
+    # Exportar del carril
+    def export_current(self) -> None:
+        rs = self.renders()
+        if not rs:
+            self.render()
+            return
+        self.ui.show_tab("result")
+        self.save_render(self.ui.chosen_render() or rs[0])
+
+    # ------------------------------------------------------------------ soltar archivos
+    def _dropped(self, md) -> list[str]:
+        out = [u.toLocalFile() for u in md.urls() if u.isLocalFile()] if md.hasUrls() else []
+        try:
+            from library import link as LK
+            for p in (LK.read_payload(md.data(LK.MIME)) if md.hasFormat(LK.MIME) else []) or []:
+                out += [p["path"]] if isinstance(p, dict) and p.get("path") else []
+        except Exception:  # noqa: BLE001
+            pass
+        ok = MODEL_EXT + (SD.EXT, ".hdr", ".pffashion", ".pfsignage")
+        return [p for p in dict.fromkeys(os.path.normpath(p) for p in out) if p.lower().endswith(ok)]
+
+    def dragEnterEvent(self, e) -> None:
+        if self._dropped(e.mimeData()):
+            e.acceptProposedAction()
+
+    def dropEvent(self, e) -> None:
+        paths = self._dropped(e.mimeData())
+        e.acceptProposedAction()
+        QTimer.singleShot(0, lambda: [self.open_path(p) for p in paths])
+
+    def when(self, t: float) -> str:
+        now = time.localtime()
+        d = time.localtime(t)
+        return time.strftime("%H:%M" if d[:3] == now[:3] else "%d/%m · %H:%M", d)
