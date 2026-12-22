@@ -32,6 +32,10 @@ EDGE = "#2a3144"        # borde de campos y botones
 EDGE_HOVER = "#3a4258"  # el mismo borde con el ratón encima
 TEXT_SOFT = "#c3c7d3"   # texto de botones y chips
 VIOLET_LIGHT = "#9b6bff"  # violeta de lo elegido en barras y chips
+TECH = "#5FB4FF"        # tinta y distintivo de la capa técnica de VECTOR (D-216)
+SNAP = "#FFD24A"        # marcas del imán y su píldora (capa técnica)
+OPEN_ERR = DANGER       # contorno abierto (capa técnica)
+CROSS_WARN = "#F5A524"  # contorno que se cruza (capa técnica)
 
 # pistas de color de los sliders (como Temperatura/Matiz/HSL en Lightroom y Capture One)
 GRADIENTS = {
