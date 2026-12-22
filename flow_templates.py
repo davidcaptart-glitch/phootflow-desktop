@@ -10,7 +10,7 @@ import flow_model as FM
 import flow_story as ST
 import flow_text as FT
 
-GROUPS = ("Bodas y eventos", "Presentar y vender", "Imprenta", "Para combinar datos")
+GROUPS = ("Bodas y eventos", "Presentar y vender", "Imprenta", "Para combinar datos", "Cartelería y rotulación")
 SAMPLE = ("Escribe aquí la historia del día: cómo empezó, los nervios de los preparativos, quién llegó primero, "
           "el momento en que todo el mundo se quedó en silencio. ")
 
@@ -195,6 +195,54 @@ def menu(name="Menú de boda"):
     return d
 
 
+# ------------------------------------------------------------------ cartelería y rotulación
+# Documentos de imprenta (`production.new_print_document`) a la medida del producto: lo grande va a escala 1:10.
+# Los textos son de ejemplo y van a tamaño de lectura; «Distancia de lectura…» lo comprueba.
+
+def _print_doc(name, product, view_m=None):
+    import production as PR
+    cat = PR.product(product)[0]
+    doc = PR.new_print_document(product, name=name, scale=10.0 if cat == "Gran formato" else 1.0)
+    if view_m:
+        PR.spec(doc)["view_m"] = view_m
+    FT.ensure_styles(doc)
+    return doc
+
+
+def event_poster(name="Cartel de evento 50×70"):
+    d = _print_doc(name, "Póster 50×70", view_m=1.5)
+    _bleed_frame(d, 0)
+    _rect(d, 0, 0, .62, 1, .38, fill="#101018", opacity=0.85, name="Banda")
+    _text(d, 0, "NOMBRE DEL EVENTO", "titulo", .07, .66, .86, align="center", size=d["w"] * .085)
+    _text(d, 0, "Sábado 14 de junio · 21:00", "subtitulo", .07, .8, .86, align="center", size=d["w"] * .045,
+          color="#FFFFFF")
+    _text(d, 0, "Lugar · entradas en tuweb.com", "cuerpo", .07, .89, .86, align="center", size=d["w"] * .04,
+          color="#FFFFFF")
+    return d
+
+
+def banner(name="Lona 300×100"):
+    d = _print_doc(name, "Lona PVC 300×100", view_m=8)
+    _rect(d, 0, 0, 0, 1, 1, fill="#F5F5F0", name="Fondo")
+    _frame(d, 0, .04, .12, .28, .76)
+    _text(d, 0, "TU MARCA", "titulo", .36, .14, .6, size=d["h"] * .22)
+    _text(d, 0, "Lo que ofreces, en una frase", "subtitulo", .36, .5, .6, size=d["h"] * .1)
+    _text(d, 0, "tuweb.com · 600 000 000", "cuerpo", .36, .72, .6, size=d["h"] * .1)
+    return d
+
+
+def rollup(name="Roll-up 85×200"):
+    d = _print_doc(name, "Roll-up 85×200", view_m=3)
+    _rect(d, 0, 0, 0, 1, 1, fill="#FFFFFF", name="Fondo")
+    _text(d, 0, "TU MARCA", "titulo", .08, .05, .84, align="center", size=d["w"] * .12)
+    _frame(d, 0, .08, .2, .84, .42)
+    _text(d, 0, "Tres razones para elegirte", "subtitulo", .08, .66, .84, align="center", size=d["w"] * .06)
+    _text(d, 0, "tuweb.com", "cuerpo", .08, .8, .84, align="center", size=d["w"] * .055)
+    # la parte de abajo la tapa la base del roll-up: sin nada importante
+    _rect(d, 0, 0, .92, 1, .08, fill="#E8E8EE", name="Zona de la base (no poner nada importante)")
+    return d
+
+
 TEMPLATES = [
     ("revista_boda", "Revista de boda", GROUPS[0], "Portada a sangre, artículo en columnas, foto con pie y cuadrícula",
      wedding_magazine),
@@ -207,6 +255,10 @@ TEMPLATES = [
     ("credenciales", "Credenciales 2×4", GROUPS[3], "Foto, {{Nombre}} y {{Cargo}}: combina con 2 × 4 por página",
      badges),
     ("diploma", "Diploma", GROUPS[3], "A4 horizontal con {{Nombre}}, {{Motivo}} y {{Fecha}}", diploma),
+    ("cartel_evento", "Cartel de evento 50×70", GROUPS[4], "Foto a sangre, banda con el nombre, fecha y lugar; se "
+     "mira a 1,5 m", event_poster),
+    ("lona", "Lona 300×100", GROUPS[4], "Foto, marca, frase y contacto a tamaño de lectura a 8 m", banner),
+    ("rollup", "Roll-up 85×200", GROUPS[4], "Marca arriba, foto, mensaje y la zona de la base marcada", rollup),
 ]
 
 

@@ -1,0 +1,37 @@
+{
+ "id": "flow-carteleria",
+ "schema": 1,
+ "title": "Cartelería y rotulación: de un cartel a la lona en paños",
+ "summary": "Crea un cartel o una lona a su medida, compruébalo a la distancia a la que se mira, añade acabados y sácalo en paños o en otras medidas de la misma campaña.",
+ "body_md": "## 1. Crear\nEn el inicio de FLOW pulsa **Cartelería** (pósters y mupis) o **Rotulación y gran formato** (lonas, vallas,\nroll-ups, vinilos). Elige el producto. Si su **Medida** es orientativa (una lona, un mupi), pon la de tu taller;\nlas de norma (A2, 50×70) no se tocan. En **Se mira a** escribe a cuántos metros se verá. También tienes\nplantillas en **Desde plantilla…**.\n\n## 2. Comprobar a su distancia\nEl preflight avisa de las fotos y los textos que no aguantan esa distancia y dice de dónde sale cada cifra\n(agudeza visual y la regla habitual de rotulación). Son cifras de partida: manda tu taller. Puedes cambiarla\ncon **Distancia de lectura…**.\n\n## 3. Acabados\nEn las capas técnicas: **Dobladillo…**, **Ojales…** (uno en cada esquina y repartidos), **Troquel redondeado**\ny **Espejo (vinilo por dentro)** para el vinilo que se pega por dentro del cristal. Los valores de partida y el\nnombre de cada tinta (por ejemplo «CutContour») los pones en **Editar perfiles de fabricante…**.\n\n## 4. Otras medidas\nEn **Otras medidas…** marca las medidas de la campaña: cada una es un documento propio, recolocado; revísalo.\nSi luego cambias el cartel, cada medida lo avisa y ofrece **Abrir el original**; nunca se rehace sola.\n\n## 5. En paños\nAl exportar elige **Paños de gran formato (PDF, un paño por página)…**. Con el ancho útil del rollo, el solape\ny si el solape lleva imagen en los dos paños o solo en el de encima (lo dice tu taller), cada paño sale en su\npágina, numerado y con las marcas fuera de lo que se imprime.",
+ "level": "intermedio",
+ "minutes": 10,
+ "result": "Un cartel listo para el taller, sus otras medidas y la lona partida en paños numerados.",
+ "author": "PhootFlow",
+ "origin": "incluida",
+ "premium": false,
+ "version": 1,
+ "created": 1797292800.0,
+ "modified": 1797292800.0,
+ "categories": [
+  "diseno_grafico"
+ ],
+ "envs": [
+  "flow"
+ ],
+ "workspaces": [],
+ "actions": [],
+ "techniques": [
+  "gran formato",
+  "rotulación",
+  "paños",
+  "preflight"
+ ],
+ "programs": [
+  "Affinity Publisher",
+  "Adobe Illustrator"
+ ],
+ "recipes": [],
+ "tags": [],
+ "sources": []
+}

@@ -133,6 +133,7 @@ class Guides(unittest.TestCase):
         self._check_guide("flow-primer-album", files)
         self._check_guide("flow-catalogo-csv", files, skip=("CSV o Excel", "una"))
         self._check_guide("flow-revision-cliente", files, skip=("tu",))
+        self._check_guide("flow-carteleria", files + ("flow_panels_ui.py",))
         self.assertIn("Ctrl+E", __import__("actions.registry", fromlist=["x"]).get("flow.file.export").keys)
 
     def test_references_guide(self):

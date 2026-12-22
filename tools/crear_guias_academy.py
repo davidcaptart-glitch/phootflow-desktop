@@ -530,6 +530,38 @@ En **Más**: **Informe de revisión en PDF…** (cada página con sus comentario
 ## Consejo
 Las referencias marcadas «Solo referencia» nunca se comparten: FLOW avisa de cuántas se quedan fuera.
 """),
+    dict(id="flow-carteleria", title="Cartelería y rotulación: de un cartel a la lona en paños",
+         envs=["flow"], categories=["diseno_grafico"], level="intermedio", minutes=10,
+         techniques=["gran formato", "rotulación", "paños", "preflight"], programs=["Affinity Publisher",
+                                                                                     "Adobe Illustrator"],
+         summary="Crea un cartel o una lona a su medida, compruébalo a la distancia a la que se mira, añade "
+                 "acabados y sácalo en paños o en otras medidas de la misma campaña.",
+         result="Un cartel listo para el taller, sus otras medidas y la lona partida en paños numerados.",
+         body_md="""## 1. Crear
+En el inicio de FLOW pulsa **Cartelería** (pósters y mupis) o **Rotulación y gran formato** (lonas, vallas,
+roll-ups, vinilos). Elige el producto. Si su **Medida** es orientativa (una lona, un mupi), pon la de tu taller;
+las de norma (A2, 50×70) no se tocan. En **Se mira a** escribe a cuántos metros se verá. También tienes
+plantillas en **Desde plantilla…**.
+
+## 2. Comprobar a su distancia
+El preflight avisa de las fotos y los textos que no aguantan esa distancia y dice de dónde sale cada cifra
+(agudeza visual y la regla habitual de rotulación). Son cifras de partida: manda tu taller. Puedes cambiarla
+con **Distancia de lectura…**.
+
+## 3. Acabados
+En las capas técnicas: **Dobladillo…**, **Ojales…** (uno en cada esquina y repartidos), **Troquel redondeado**
+y **Espejo (vinilo por dentro)** para el vinilo que se pega por dentro del cristal. Los valores de partida y el
+nombre de cada tinta (por ejemplo «CutContour») los pones en **Editar perfiles de fabricante…**.
+
+## 4. Otras medidas
+En **Otras medidas…** marca las medidas de la campaña: cada una es un documento propio, recolocado; revísalo.
+Si luego cambias el cartel, cada medida lo avisa y ofrece **Abrir el original**; nunca se rehace sola.
+
+## 5. En paños
+Al exportar elige **Paños de gran formato (PDF, un paño por página)…**. Con el ancho útil del rollo, el solape
+y si el solape lleva imagen en los dos paños o solo en el de encima (lo dice tu taller), cada paño sale en su
+página, numerado y con las marcas fuera de lo que se imprime.
+"""),
     dict(id="referencias-tablero-calco", title="Referencias: guardar, ordenar en un tablero y calcar en Vector",
          envs=["studio", "vector"], categories=["ilustracion", "diseno_vectorial", "fotografia.retrato"],
          level="inicial", minutes=6, techniques=["moodboard", "referencias", "calco"],

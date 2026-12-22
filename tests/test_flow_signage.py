@@ -399,6 +399,27 @@ class CampaignTest(unittest.TestCase):
         self.assertTrue(v.campaign_open.isVisibleTo(v) or not v.isVisible())
 
 
+class TemplatesTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from PySide6.QtWidgets import QApplication
+        cls.app = QApplication.instance() or QApplication([])
+
+    def test_sign_templates_pass_their_distance(self):
+        import flow_templates as TP
+        import graphics_engine as G
+        ids = [t[0] for t in TP.TEMPLATES if t[2] == "Cartelería y rotulación"]
+        self.assertEqual(set(ids), {"cartel_evento", "lona", "rollup"})
+        for tid in ids:
+            with self.subTest(tid):
+                d = TP.create(tid)
+                self.assertTrue(PR.view_distance_m(d))
+                issues = PR.preflight(d, PR.generic_profile(), G.ImageCache())
+                self.assertFalse([r for r in issues if r["code"] in ("view_text", "small_text")],
+                                 [r["message"] for r in issues])
+        self.assertEqual(PR.spec(TP.create("lona"))["scale"], 10.0)
+
+
 def json_copy(d):
     import json
     return json.loads(json.dumps(d))

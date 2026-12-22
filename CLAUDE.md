@@ -1037,6 +1037,9 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   (`artwork_sig`: el contenido, no la medida ni el perfil); el origen apunta las suyas en `campaign_sizes`. `state`
   = current/outdated/missing: avisa en el bloque «Campaña en varias medidas» de Elementos, nunca rehace nada
   (`flow_panels_ui.make_sizes`, `refresh_campaign`).
+  Plantillas «Cartelería y rotulación» en `flow_templates` (cartel de evento 50×70, lona 300×100, roll-up 85×200;
+  documentos de imprenta con su distancia de lectura, que pasan su propio preflight) y guía de Academy
+  `flow-carteleria`.
   Detalle y pendientes en `docs/flow.md`. Vista: `flow.py` (`FlowView`).
   Acciones en el registro común (`actions/flow.py`, 68: documento, edición, páginas, añadir, texto, objeto, diseño
   y vista; teclas de hoy con `via="host"`) y `flow_actions.py` (`handlers` —sin documento abierto no hacen nada—,
