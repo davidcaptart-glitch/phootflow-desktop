@@ -27,6 +27,7 @@ def handlers(view) -> dict:
     import vector_pdf_ui as VPU
     import vector_symbols_ui as VSU
     import vector_textpath_ui as VTU
+    import vector_technical_ui as VTEU
     import actions.vector as AV
     h = {
         "vector.file.new": view.new_document, "vector.file.save": view.save_now,
@@ -46,6 +47,9 @@ def handlers(view) -> dict:
         "vector.object.expand_stroke": lambda: VOFU.expand(view),
         "vector.object.offset_path": lambda: VOFU.offset_dialog(view),
         "vector.object.symbol_create": lambda: VSU.create(view),
+        "vector.tech.new_layer": lambda: VTEU.new_layer(view),
+        "vector.tech.make": lambda: VTEU.make_technical(view),
+        "vector.tech.make_normal": lambda: VTEU.make_normal(view),
         "vector.object.symbol_detach": lambda: VSU.detach(view),
         "vector.text.on_path": lambda: VTU.place(view),
         "vector.text.on_path_options": lambda: VTU.options_dialog(view),

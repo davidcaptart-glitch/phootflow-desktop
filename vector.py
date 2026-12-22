@@ -936,7 +936,9 @@ class VectorView(QWidget):
         v.addWidget(self.calco_row)
         row = QHBoxLayout()
         row.setSpacing(2)
+        import vector_technical_ui as VTEU
         for ic, tip, fn in (("plus", "Capa nueva", self.add_layer),
+                            ("tec_layer", "Capa técnica nueva (mm, 1:1)", lambda: VTEU.new_layer(self)),
                             ("group", "Agrupar (Ctrl+G)", lambda: self.canvas.group()),
                             ("ungroup", "Desagrupar (Ctrl+Mayús+G)", lambda: self.canvas.ungroup()),
                             ("up", "Subir (Ctrl+])", lambda: self._reorder_tree("forward")),
@@ -2250,6 +2252,8 @@ class VectorView(QWidget):
             else:
                 it.setForeground(0, QColor(T.TEXT))
         self.tree.blockSignals(False)
+        import vector_technical_ui as VTEU       # grupo «Técnico» solo con una capa técnica activa
+        VTEU.sync(self)
 
     def _tree_selection(self) -> None:
         ids = [it.data(0, Qt.UserRole) for it in self.tree.selectedItems()]

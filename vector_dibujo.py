@@ -45,6 +45,14 @@ GROUPS = [
 KEYS = [g for g, _n, _items in GROUPS]
 NAMES = {g: n for g, n, _items in GROUPS}
 
+# Grupo «Técnico» (D-216, aprobado «A», en azul): solo existe con una capa técnica activa (lo pone y lo quita
+# `vector_technical_ui`); no es uno de los seis de arriba, que no cambian.
+TECH = ("tech", "Técnico", [("menu", "Capa técnica", "tec_layer", ["vector.tech.new_layer", "vector.tech.make",
+                                                                    "vector.tech.make_normal"])])
+ALL_GROUPS = GROUPS + [TECH]
+NAMES[TECH[0]] = TECH[1]
+BLUE = getattr(T, "TECH", "#5FB4FF")   # tinta y grupo de la capa técnica
+
 # iconos que faltaban (se registran en el juego común sin tocar icons.py, como hace vector.py)
 ICONS = {
     "text_path": '<path d="M3 18c4-9 14-9 18 0" opacity=".45"/><path d="M8 7V5h8v2M12 5v8"/>',
@@ -61,13 +69,13 @@ def register_icons() -> None:
 
 def items(group: str) -> list:
     """Lo que la paleta flotante enseña con ese grupo: Selección y Mano y luego lo del grupo."""
-    own = next((its for g, _n, its in GROUPS if g == group), GROUPS[0][2])
+    own = next((its for g, _n, its in ALL_GROUPS if g == group), GROUPS[0][2])
     return [("tool", t) for t in ALWAYS] + list(own)
 
 
 def tools(group: str) -> list[str]:
     """Las herramientas del grupo (sin Selección ni Mano)."""
-    own = next((its for g, _n, its in GROUPS if g == group), [])
+    own = next((its for g, _n, its in ALL_GROUPS if g == group), [])
     return [it[1] for it in own if it[0] == "tool"]
 
 
@@ -76,12 +84,12 @@ def group_of(tool: str) -> str | None:
     elegirla no cambia de grupo."""
     if tool in ALWAYS:
         return None
-    return next((g for g, _n, its in GROUPS if ("tool", tool) in its), None)
+    return next((g for g, _n, its in ALL_GROUPS if ("tool", tool) in its), None)
 
 
 def action_ids() -> list[str]:
     out = []
-    for _g, _n, its in GROUPS:
+    for _g, _n, its in ALL_GROUPS:
         for it in its:
             if it[0] == "action":
                 out.append(it[1])
@@ -101,6 +109,9 @@ QPushButton#vxGroup {{ height: 34px; min-height: 34px; padding: 0 16px; border: 
     background: transparent; color: {T.ICON}; font-size: 13px; font-weight: 500; }}
 QPushButton#vxGroup:hover {{ color: {T.WHITE}; }}
 QPushButton#vxGroup:checked {{ background: {GREEN}; color: {T.BORDER}; font-weight: 700; }}
+QPushButton#vxGroupTech {{ height: 34px; min-height: 34px; padding: 0 16px; border: 1px solid {BLUE};
+    border-radius: 7px; background: transparent; color: {BLUE}; font-size: 13px; font-weight: 600; }}
+QPushButton#vxGroupTech:checked {{ background: {BLUE}; color: {T.BORDER}; font-weight: 700; }}
 QPushButton#vxChip, QToolButton#vxChip {{ height: 28px; min-height: 28px; padding: 0 11px; border-radius: 7px;
     border: 1px solid {T.EDGE}; background: {T.SURFACE_2}; color: {T.TEXT_SOFT}; font-size: 12px; }}
 QPushButton#vxChip:hover, QToolButton#vxChip:hover {{ color: {T.WHITE}; border-color: {T.EDGE_HOVER}; }}

@@ -40,6 +40,26 @@ INK_MM = 0.25
 INK = {"fill": None, "stroke": "#05070F", "stroke_w": INK_MM * STOL.PX_PER_MM, "cap": "round", "join": "round",
        "dash": [], "fill_rule": "nonzero"}
 GEOMETRY = ("line", "path", "ellipse", "rect", "polygon")   # lo que «Hacer técnica» convierte
+PX_PER_MM = STOL.PX_PER_MM
+
+
+def badge_text() -> str:
+    """Etiqueta del lienzo y de Capas."""
+    return "Capa técnica · mm · 1:1"
+
+
+def screen_ink() -> str:
+    """Color de la tinta de pantalla (token `theme.TECH`): nunca se guarda en el documento."""
+    import theme as T
+    return T.TECH
+
+
+def active_technical(doc: dict | None, layer_id: str | None) -> dict | None:
+    """La capa activa si es técnica."""
+    if doc is None or not layer_id:
+        return None
+    lay = VM.find(doc, layer_id)[0]
+    return lay if is_technical(lay) else None
 
 
 def is_technical(node: dict | None) -> bool:

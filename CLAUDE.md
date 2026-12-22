@@ -857,6 +857,14 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   croquis; si el dibujo cambió, manda lo que se ve y la entidad queda propuesta). Los nodos guardan trazo negro de
   0,25 mm (`INK`): la tinta azul es solo de pantalla. No sube `VERSION`: una versión anterior la ve como capa normal
   y guarda las claves tal cual. `VM.normalize` llama a `VT.normalize`. Pruebas en `tests/test_vector_technical.py`.
+  En la ventana (pieza 2, `vector_technical_ui.py`): «＋ Capa técnica» en Capas y clic derecho «Hacer técnica» /
+  «Volver a capa normal» (acciones `vector.tech.*`), distintivo «TÉCNICA · mm» con borde `theme.TECH`
+  (`BadgeDelegate`); grupo «Técnico» de la barra = `vector_dibujo.TECH` (fuera de los seis aprobados; su botón
+  `view.vx_tech_btn` entra en `vx_group_btn` solo con una capa técnica activa, `sync`). Lienzo: `tech_layer`/
+  `tech_origin`, reglas en mm desde su cero con la y hacia arriba, cuadrícula de plano (1 mm, marcada cada 10) y
+  «Capa técnica · mm · 1:1» arriba a la derecha. Tinta azul solo en pantalla: `VR.paint_document(…, screen=True)`
+  (solo el lienzo; hilo propio) pinta en `theme.TECH` lo que tiene `sketch` en una capa técnica; exportar, imprimir
+  y miniaturas, los nodos tal cual. Pruebas en `tests/test_vector_technical_ui.py`.
 - `ai_core/` — PHOOTFLOW AI CORE (sin Qt): `jobs.py` (cola de trabajos en hilos, `Job` con progreso, avisos y
   cancelación) y `vectorize/` (AI Vectorization Engine, diseño en `docs/vectorizar_ia_arquitectura.md`). Los
   entornos solo usan `get_engine()`: `submit(origen, perfil, módulo)`, `record`, `cancel`, `profiles()` e

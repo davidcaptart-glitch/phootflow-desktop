@@ -1,0 +1,203 @@
+"""VECTOR · capa técnica en la ventana (D-216, pieza 2): entrar y salir, grupo «Técnico», distintivo en Capas.
+
+Lo que se ve, con la maqueta aprobada «A» (en azul, `theme.TECH`):
+- Capas: «＋ Capa técnica» junto a «Capa nueva» y, con clic derecho sobre una capa, «Hacer técnica» o «Volver a capa
+  normal». Las capas técnicas llevan el distintivo «TÉCNICA · mm» con borde azul (`BadgeDelegate`).
+- Barra «Dibujo»: el grupo «Técnico» solo existe con una capa técnica activa (`sync`); los seis grupos aprobados no
+  cambian (el botón se añade al mismo segmento sin tocar `vector_layout`).
+- El lienzo (vector_canvas): reglas en mm desde el cero de la capa, cuadrícula de plano, «Capa técnica · mm · 1:1»
+  arriba a la derecha y la tinta azul, que es solo de pantalla.
+
+Las tres órdenes pasan por el registro (`vector.tech.*`), cada una un paso de deshacer, y dicen lo que han hecho.
+"""
+from __future__ import annotations
+
+from PySide6.QtCore import QRectF, Qt
+from PySide6.QtGui import QColor, QPainter, QPen
+from PySide6.QtWidgets import QMenu, QPushButton, QStyledItemDelegate
+
+import theme as T
+import vector_model as VM
+import vector_technical as VTE
+
+BADGE = "TÉCNICA · mm"
+
+
+def _say(view, text: str) -> None:
+    lab = getattr(view, "st_msg", None)
+    if lab is not None:
+        lab.setText(text)
+
+
+def _rebuild(view) -> None:
+    if hasattr(view, "_rebuild_tree"):
+        view._rebuild_tree()
+    view.canvas.touch() if hasattr(view.canvas, "touch") else view.canvas.update()
+    sync(view)
+
+
+# ------------------------------------------------------------------ órdenes
+
+def new_layer(view) -> str | None:
+    lid = view._do("Capa técnica nueva", lambda tx: VTE.new_layer(tx, view.doc, view.canvas.active_layer))
+    if lid:
+        view.canvas.active_layer = lid
+        _rebuild(view)
+        _say(view, "Capa técnica nueva: medidas en mm a escala 1:1, con el cero abajo a la izquierda de la mesa.")
+    return lid
+
+
+def _layer(view, layer_id: str | None):
+    lid = layer_id or view.canvas.active_layer
+    lay, par, _ = VM.find(view.doc, lid) if lid else (None, None, -1)
+    if lay is None or par is not view.doc["root"]:
+        return None
+    return lay
+
+
+def make_technical(view, layer_id: str | None = None) -> dict | None:
+    lay = _layer(view, layer_id)
+    if lay is None:
+        _say(view, "Elige una capa para hacerla técnica.")
+        return None
+    if VTE.is_technical(lay):
+        _say(view, "Esa capa ya es técnica.")
+        return None
+    rep = view._do("Hacer técnica", lambda tx: VTE.make_technical(tx, view.doc, lay["id"]))
+    view.canvas.active_layer = lay["id"]
+    _rebuild(view)
+    _say(view, VTE.describe_technical(rep) + " Ctrl+Z lo deshace.")
+    return rep
+
+
+def make_normal(view, layer_id: str | None = None) -> dict | None:
+    lay = _layer(view, layer_id)
+    if lay is None or not VTE.is_technical(lay):
+        _say(view, "Esa capa no es técnica.")
+        return None
+    rep = view._do("Volver a capa normal", lambda tx: VTE.make_normal(tx, view.doc, lay["id"]))
+    _rebuild(view)
+    _say(view, VTE.describe_normal(rep) + " Ctrl+Z lo deshace.")
+    return rep
+
+
+# ------------------------------------------------------------------ Capas
+
+class BadgeDelegate(QStyledItemDelegate):
+    """Columna del nombre en Capas: el distintivo «TÉCNICA · mm» con borde azul en las capas técnicas."""
+
+    def __init__(self, view):
+        super().__init__(view.tree)
+        self.view = view
+
+    def is_tech(self, index) -> bool:
+        nid = index.data(Qt.UserRole)
+        n = VM.find(self.view.doc, nid)[0] if (nid and self.view.doc) else None
+        return VTE.is_technical(n)
+
+    def paint(self, p: QPainter, option, index) -> None:
+        super().paint(p, option, index)
+        if index.column() != 0 or not self.is_tech(index):
+            return
+        p.save()
+        f = p.font()
+        f.setPointSizeF(7.0)
+        f.setBold(True)
+        p.setFont(f)
+        w = p.fontMetrics().horizontalAdvance(BADGE) + 12
+        r = option.rect
+        box = QRectF(r.right() - w - 4, r.center().y() - 8, w, 16)
+        blue = QColor(VTE.screen_ink())
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setPen(QPen(blue, 1))
+        p.setBrush(QColor(T.SURFACE))
+        p.drawRoundedRect(box, 4, 4)
+        p.setPen(blue)
+        p.drawText(box, Qt.AlignCenter, BADGE)
+        p.restore()
+
+
+def layer_menu(view, pos) -> QMenu | None:
+    """Clic derecho en Capas sobre una capa: hacerla técnica o volver a normal, y capa técnica nueva."""
+    it = view.tree.itemAt(pos)
+    nid = it.data(0, Qt.UserRole) if it is not None else None
+    lay = _layer(view, nid) if nid else None
+    m = QMenu(view.tree)
+    if lay is not None and VTE.is_technical(lay):
+        m.addAction("Volver a capa normal", lambda: make_normal(view, lay["id"]))
+    elif lay is not None:
+        m.addAction("Hacer técnica", lambda: make_technical(view, lay["id"]))
+    m.addAction("＋ Capa técnica", lambda: new_layer(view))
+    return m
+
+
+def _show_layer_menu(view, pos) -> None:
+    m = layer_menu(view, pos)
+    if m is not None:
+        m.exec(view.tree.viewport().mapToGlobal(pos))
+
+
+# ------------------------------------------------------------------ barra «Dibujo»
+
+def _ensure_group_button(view) -> QPushButton | None:
+    btns = getattr(view, "vx_group_btn", None)
+    if not btns:
+        return None                       # sin la distribución de la barra (pruebas, ventana antigua)
+    b = getattr(view, "vx_tech_btn", None)
+    if b is not None:
+        return b
+    ref = btns.get("draw") or next(iter(btns.values()))
+    lay = ref.parentWidget().layout() if ref.parentWidget() is not None else None
+    if lay is None:
+        return None
+    import vector_dibujo as VD
+    b = QPushButton(VD.TECH[1], ref.parentWidget())
+    b.setObjectName("vxGroupTech")
+    b.setCheckable(True)
+    b.setCursor(Qt.PointingHandCursor)
+    b.setToolTip("Dibujo técnico exacto en mm")
+    f = b.font()
+    f.setPixelSize(13)
+    f.setBold(True)
+    from PySide6.QtGui import QFontMetrics
+    b.setMinimumWidth(QFontMetrics(f).horizontalAdvance(VD.TECH[1]) + 36)   # el texto entero, también marcado
+    grp = ref.group()
+    if grp is not None:
+        grp.addButton(b)
+    lay.addWidget(b)
+
+    def pick():
+        import vector_layout as VL
+        VL.select_group(view, "tech")
+    b.clicked.connect(pick)
+    view.vx_tech_btn = b      # en `vx_group_btn` solo mientras existe (con una capa técnica activa)
+    b.hide()
+    return b
+
+
+def sync(view) -> None:
+    """El grupo «Técnico» se ve solo con una capa técnica activa; si deja de serlo, vuelve a «Dibujar»."""
+    tech = VTE.active_technical(getattr(view, "doc", None), view.canvas.active_layer) is not None
+    b = _ensure_group_button(view)
+    if b is not None:
+        b.setVisible(tech)
+        if tech:
+            view.vx_group_btn["tech"] = b
+        else:
+            view.vx_group_btn.pop("tech", None)
+        if not tech and getattr(view, "vx_group", None) == "tech":
+            import vector_layout as VL
+            VL.select_group(view, "draw")
+    view.canvas.update()
+
+
+def install(view) -> None:
+    """Lo engancha `vector_hooks.install` al final de `VectorView.__init__`."""
+    tree = getattr(view, "tree", None)
+    if tree is not None:
+        view.tech_delegate = BadgeDelegate(view)
+        tree.setItemDelegateForColumn(0, view.tech_delegate)
+        tree.setContextMenuPolicy(Qt.CustomContextMenu)
+        tree.customContextMenuRequested.connect(lambda pos: _show_layer_menu(view, pos))
+    view.canvas.selectionChanged.connect(lambda: sync(view))
+    view.canvas.docChanged.connect(lambda: sync(view))

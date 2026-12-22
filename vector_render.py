@@ -320,6 +320,8 @@ def _paint_content(p: QPainter, n: dict, op: float, skip: set | None) -> None:
     else:
         st = n.get("style") or {}
         path = node_qpath(n)
+        if _tech_ink(p, n, path, op):
+            return
         p.setOpacity(op)
         box = geometry_box(n) if (VP.is_grad(st.get("fill")) or VP.is_grad(st.get("stroke"))) else None
         if st.get("fill") and t != "line":
@@ -333,9 +335,42 @@ def _paint_content(p: QPainter, n: dict, op: float, skip: set | None) -> None:
             p.strokePath(path, stroke_pen(st, box=box))
 
 
-def paint_document(p: QPainter, doc: dict, skip: set | None = None) -> None:
+import threading
+_SCREEN = threading.local()     # tinta de pantalla de la capa técnica (solo el lienzo; nunca exportar ni imprimir)
+
+
+def paint_document(p: QPainter, doc: dict, skip: set | None = None, screen: bool = False) -> None:
+    """`screen=True` solo desde el lienzo: las entidades de una capa técnica se ven con la tinta azul de pantalla
+    (`vector_technical`); exportar, imprimir y miniaturas pintan los nodos tal como están guardados."""
     import vector_compose as VCP
-    VCP.paint_children(p, VM.layers(doc), 1.0, skip, paint_node)  # una capa también puede recortar a la de debajo
+    if not screen:
+        VCP.paint_children(p, VM.layers(doc), 1.0, skip, paint_node)  # una capa también puede recortar a la de debajo
+        return
+    import vector_technical as VTE
+
+    def node(q, n, opacity=1.0, sk=None):
+        prev = getattr(_SCREEN, "tech", False)
+        _SCREEN.tech = VTE.is_technical(n) if n.get("layer") else prev
+        try:
+            paint_node(q, n, opacity, sk)
+        finally:
+            _SCREEN.tech = prev
+    VCP.paint_children(p, VM.layers(doc), 1.0, skip, node)
+
+
+def _tech_ink(p: QPainter, n: dict, path, op: float) -> bool:
+    """En pantalla, la entidad exacta de una capa técnica: trazo azul fino de grosor fijo en pantalla (la
+    construcción, discontinua). True si la ha pintado."""
+    if not getattr(_SCREEN, "tech", False) or not n.get("sketch"):
+        return False
+    import vector_technical as VTE
+    pen = QPen(qcolor(VTE.screen_ink()), 1.5)
+    pen.setCosmetic(True)
+    if n["sketch"].get("construction"):
+        pen.setDashPattern([5, 4])
+    p.setOpacity(op)
+    p.strokePath(path, pen)
+    return True
 
 
 def render_image(doc: dict, artboard: int | None = 0, scale: float = 1.0, transparent: bool = False) -> QImage:

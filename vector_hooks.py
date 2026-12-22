@@ -33,6 +33,8 @@ def install(view) -> None:
     import vector_symbols as VSYM
     VSYM.install(view.history, lambda: view.doc)
     VA.attach(view)
+    import vector_technical_ui as VTEU        # capa técnica (D-216): Capas, grupo «Técnico»
+    VTEU.install(view)
 
 
 # ------------------------------------------------------------------ entradas de menú desde el registro

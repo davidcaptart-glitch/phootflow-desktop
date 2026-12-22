@@ -521,6 +521,18 @@ class VectorCanvas(QWidget):
             new = [dict(x, pos=float(v + o)) if x["id"] == g["id"] else x for x in self.doc["guides"]]
             self.do("Mover la guía", lambda tx: tx.set(self.doc, "guides", new))
 
+    def tech_layer(self) -> dict | None:
+        """La capa activa si es técnica (D-216): reglas en mm con su cero, cuadrícula de plano y la etiqueta."""
+        import vector_technical as VTE
+        return VTE.active_technical(self.doc, self.active_layer)
+
+    def tech_origin(self) -> tuple[float, float] | None:
+        lay = self.tech_layer()
+        if lay is None:
+            return None
+        o = (lay.get("sketch_meta") or {}).get("origin") or (0.0, 0.0)
+        return float(o[0]), float(o[1])
+
     def _origin(self) -> tuple[float, float]:
         """Cero de las reglas: la esquina de la mesa actual."""
         if self.doc and self.doc["artboards"]:
@@ -803,7 +815,7 @@ class VectorCanvas(QWidget):
         import references_calco as RCA        # el calco: debajo del dibujo, fuera del documento (no se exporta)
         calco = (self.doc.get("view") or {}).get("calco")
         key = (self._doc_rev, self.zoom, tuple(self.pan), self.rotation, self.width(), self.height(), bool(self.view_opt("grid")),
-               grid["size"], grid["every"], RCA.key(calco))
+               grid["size"], grid["every"], RCA.key(calco), self.tech_origin())
         if self.raster.paint_live(p):  # pintando píxeles: debajo + el nodo + encima, sin rehacer la caché
             pass
         elif self._cache is None or self._cache_key != key:
@@ -818,7 +830,7 @@ class VectorCanvas(QWidget):
                 self._paint_grid(q)
             q.setTransform(VR.qtransform(self.view()))
             RCA.paint(q, calco)
-            VR.paint_document(q, self.doc)
+            VR.paint_document(q, self.doc, screen=True)   # tinta azul de la capa técnica: solo aquí
             q.end()
             self._cache, self._cache_key = pm, key
         if not self.raster.active:
@@ -832,6 +844,7 @@ class VectorCanvas(QWidget):
         self._paint_overlays(p)
         if self.view_opt("rulers") and self.rulers_fit():  # con un giro que no es recto no hay reglas
             self._paint_rulers(p)
+        self._paint_tech_badge(p)
         p.end()
 
     def _paint_grid(self, p: QPainter) -> None:
@@ -839,6 +852,12 @@ class VectorCanvas(QWidget):
         muy pequeñas, solo las marcadas."""
         grid = self.doc.get("grid") or VM.GRID_DEFAULT
         size, every = grid["size"], max(1, int(grid["every"]))
+        off = {"x": 0.0, "y": 0.0}
+        tech = self.tech_origin()
+        if tech is not None:              # cuadrícula de plano: 1 mm y una marcada cada 10 mm, desde su cero
+            import vector_technical as VTE
+            size, every = VTE.PX_PER_MM, 10
+            off = {"x": tech[0], "y": tech[1]}
         fx0, fy0, fx1, fy1 = self._flat_extent()
         x0, y0 = (fx0 - self.pan[0]) / self.zoom, (fy0 - self.pan[1]) / self.zoom
         x1, y1 = (fx1 - self.pan[0]) / self.zoom, (fy1 - self.pan[1]) / self.zoom
@@ -860,10 +879,12 @@ class VectorCanvas(QWidget):
         if not clip.isEmpty():
             p.setClipPath(clip)
         for axis, a0, a1 in (("x", x0, x1), ("y", y0, y1)):
-            k = math.floor(a0 / step)
-            while k * step <= a1:
-                v = k * step
-                is_major = abs(v / (size * every) - round(v / (size * every))) < 1e-6
+            o = off[axis]
+            k = math.floor((a0 - o) / step)
+            while o + k * step <= a1:
+                rel = k * step
+                v = o + rel
+                is_major = abs(rel / (size * every) - round(rel / (size * every))) < 1e-6
                 p.setPen(major if is_major else minor)
                 if axis == "x":
                     sx = round(self.flat_of(v, 0)[0]) + 0.5
@@ -922,6 +943,14 @@ class VectorCanvas(QWidget):
         p.setFont(f)
         origin = dict(zip("xy", self._origin()))
         step, parts = VSN.ruler_steps(self.zoom)
+        label = lambda axis, v: VSN.fmt(v, step)  # noqa: E731
+        tech = self.tech_origin()
+        if tech is not None:          # capa técnica: mm desde su cero, con la y hacia arriba (como en un plano)
+            import vector_technical as VTE
+            origin = {"x": tech[0], "y": tech[1]}
+            step_mm, parts = VSN.ruler_steps(self.zoom * VTE.PX_PER_MM)
+            step = step_mm * VTE.PX_PER_MM
+            label = lambda axis, v: VSN.fmt((v if axis == "x" else -v) / VTE.PX_PER_MM, step_mm)  # noqa: E731
         sub = step / parts
         top_ax, left_ax = self._ruler_axes()
         # arriba
@@ -931,7 +960,7 @@ class VectorCanvas(QWidget):
             p.drawLine(QPointF(sx, RULER - h), QPointF(sx, RULER))
             if major:
                 p.setPen(txt)
-                p.drawText(QPointF(sx + 3, 9), VSN.fmt(v, step))
+                p.drawText(QPointF(sx + 3, 9), label(top_ax, v))
         # izquierda (números girados)
         for v, sy, major, half in self._ruler_ticks(left_ax, 1, origin[left_ax], sub, parts, H):
             w = RULER - 1 if major else (7 if half else 4)
@@ -942,8 +971,8 @@ class VectorCanvas(QWidget):
                 p.translate(9, sy + 3)
                 p.rotate(-90)
                 p.setPen(txt)
-                p.drawText(QPointF(-p.fontMetrics().horizontalAdvance(VSN.fmt(v, step)) - 3, 0),
-                           VSN.fmt(v, step))
+                p.drawText(QPointF(-p.fontMetrics().horizontalAdvance(label(left_ax, v)) - 3, 0),
+                           label(left_ax, v))
                 p.restore()
         # bordes, esquina y dónde está el ratón
         p.setPen(QPen(line, 1))
@@ -956,6 +985,31 @@ class VectorCanvas(QWidget):
             p.drawLine(QPointF(mx, 0), QPointF(mx, RULER))
         if my >= RULER:
             p.drawLine(QPointF(0, my), QPointF(RULER, my))
+        p.restore()
+
+    def _paint_tech_badge(self, p: QPainter) -> None:
+        """Arriba a la derecha, con una capa técnica activa: «Capa técnica · mm · 1:1» en azul."""
+        if self.tech_layer() is None:
+            return
+        import vector_technical as VTE
+        text = VTE.badge_text()
+        p.save()
+        f = p.font()
+        f.setPointSizeF(8.5)
+        f.setBold(True)
+        p.setFont(f)
+        w = p.fontMetrics().horizontalAdvance(text) + 20
+        top = (RULER if self.view_opt("rulers") else 0) + 8
+        r = QRectF(self.width() - w - 10, top, w, 22)
+        blue = QColor(VTE.screen_ink())
+        fill = QColor(blue)
+        fill.setAlpha(36)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setPen(QPen(blue, 1))
+        p.setBrush(fill)
+        p.drawRoundedRect(r, 6, 6)
+        p.setPen(blue)
+        p.drawText(r, Qt.AlignCenter, text)
         p.restore()
 
     def _ab_screen(self, a) -> QRectF:
