@@ -78,6 +78,9 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   `directo_aspecto.json` → `Photo.live_style`, manda sobre el de la sesión) y `out` (tardía: ni se entrega, ni se aparta, ni cuenta).
   Sin `live`, Events va como siempre. Caras (`live/faces.py`): interruptor por evento, apagado; se borran al apagar y al cerrar;
   `People.add` suma una foto sin rehacer los grupos.
+  Ventana (`live/view.py` `LiveView(cfg_dir, host)`, sin registrar aún): Panel, Evento (`live/events.py` sin Qt: recientes, nombre,
+  `settings_from` = perfiles de Events → `Settings`) y En directo (`now_view.NowPage`; avisos en `alerts.words`, piezas en `ui_kit`).
+  Un widget no se hace visible antes de tener padre: sale suelto y se lleva el foco. Pruebas en `tests/test_live_view.py`.
   Cámara simulada en `tests/live_camera.py`; medir: `python tools/medir_directo.py fotos|sesion|caras`.
   Nombres repetidos en Events (dos cámaras, DSC0001.ARW y .NEF): `list_photos` da dos fotos con `ph.name`
   `DSC0001_ARW`/`DSC0001_NEF`; las salidas se buscan por `ph.name`, nunca por el nombre del archivo sin extensión.

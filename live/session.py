@@ -97,6 +97,7 @@ class LiveSession:
         self.notices: list[dict] = []
         self.sources: list[G.Source] = []
         self.paused, self.hold = False, ""                     # `hold`: parada por poco disco
+        self.propose = True                                    # proponer descartes (movidas, ojos cerrados, repetidas)
         self.fixed = False                                     # curva y color de la sesión ya fijos
         self.suggested = ""                                    # tipo de evento que parece
         self.seconds = 0.0                                     # media por foto
@@ -107,6 +108,7 @@ class LiveSession:
         self._gen: dict[str, int] = {}
         self._busy: set[str] = set()
         self._saved_files: dict[str, tuple] = {}
+        self._seq = 0
         self._n = self._picks = self._notice_id = 0
         self._dirty = False                                    # hay análisis por pasar a analisis.json
         self._rows_stat = None
@@ -130,7 +132,8 @@ class LiveSession:
     def _own(self, st):
         import styles as S
         self.auto = st.style_name in ("", S.AUTO)
-        base = dict(S.BASE) if self.auto else dict(st.style or S.PRESETS.get(st.style_name) or S.BASE)
+        lut = {k: v for k, v in (st.style or {}).items() if k in ("cube", "cube_strength")}    # el LUT elegido vale igual
+        base = dict(S.BASE, **lut) if self.auto else dict(st.style or S.PRESETS.get(st.style_name) or S.BASE)
         self._base = base
         return dataclasses.replace(st, style=dict(base), cache_dir=os.path.join(self.wd, "previas"))
 
@@ -170,6 +173,7 @@ class LiveSession:
             self.watch.prime(files)
             self._saved_files = {k: tuple(v.values()) for k, v in files.items()}
             self.rec = self.store.section("photos")
+            self._seq = max((r.get("seq", 0) for r in self.rec.values()), default=0)
             self._read_rows(first=True)
             self._cached = self._cached_names()
             for f in self.watch.files.values():
@@ -622,6 +626,8 @@ class LiveSession:
                     u[0] = host
             self._write_rows()
         mine = self.rec.setdefault(host, {})
+        if "seq" in r:
+            mine["seq"] = r["seq"]
         if r.get("out") and not mine.get("out"):
             mine.update(out=r["out"], size=r.get("size"), jpg_first=True)
             self._put(host)
@@ -630,6 +636,9 @@ class LiveSession:
     def _put(self, key: str, **kw) -> None:
         r = self.rec.setdefault(key, {})
         r.update(kw)
+        if "seq" not in r:                                      # orden de llegada: dos cámaras pueden no tener la misma hora
+            self._seq += 1
+            r["seq"] = self._seq
         if key in self.photos:
             r["name"] = self.photos[key].name
         self.store.put("photos", key, r)
@@ -946,6 +955,8 @@ class LiveSession:
     def _propose(self, ph) -> None:
         """Propone (no aparta) movidas, ojos cerrados y repetidas, comparando con las vecinas en el tiempo."""
         import engine as E
+        if not self.propose:
+            return
         near = sorted(self._analysed(), key=_when)
         i = next((j for j, p in enumerate(near) if p is ph), 0)
         near = near[max(0, i - WINDOW // 2):i + WINDOW // 2 + 1]
@@ -958,6 +969,18 @@ class LiveSession:
                 self.proposals.pop(k, None)
             else:
                 self.proposals[k] = c.reason
+
+    def set_propose(self, on: bool) -> None:
+        """Proponer descartes o no. Al apagarlo se quitan las propuestas; al encenderlo se miran otra vez todas."""
+        with self._lk:
+            if on == self.propose:
+                return
+            self.propose = on
+            self.proposals.clear()
+            if on:
+                for ph in self._analysed()[::WINDOW // 2] + self._analysed()[-1:]:
+                    self._propose(ph)
+            self._touch()
 
     # ------------------------------------------------------------------ lo decidido a mano
     def decide(self, key: str, crop=None, **kw) -> None:
@@ -1313,11 +1336,12 @@ class LiveSession:
                     if (self.rec.get(k) or {}).get("out") and want(p)]
 
     def listing(self) -> list[dict]:
-        """Las fotos en orden de toma, con su estado y lo que se propone."""
+        """Las fotos en orden de toma, con su estado y lo que se propone; `seq` = el orden en que llegaron."""
         with self._lk:
             return [{"key": k, "name": p.name, "state": (self.rec.get(k) or {}).get("state", QUEUED),
                      "reason": (self.rec.get(k) or {}).get("reason", ""), "keep": p.keep, "fav": p.fav,
-                     "reviewed": p.reviewed, "proposal": self.proposals.get(k, ""),
+                     "reviewed": p.reviewed, "version": (self.rec.get(k) or {}).get("at", ""),
+                     "seq": (self.rec.get(k) or {}).get("seq", 0), "proposal": self.proposals.get(k, ""),
                      "proposal_code": self._why_code(self.proposals.get(k, "")),
                      "out": os.path.join(self.dir, self.rec[k]["out"]) if (self.rec.get(k) or {}).get("out") else ""}
                     for k, p in sorted(self.photos.items(), key=lambda kv: _when(kv[1]))]

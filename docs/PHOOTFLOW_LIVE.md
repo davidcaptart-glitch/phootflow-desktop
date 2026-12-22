@@ -189,3 +189,13 @@ Al reabrir no se repite ninguna. No se ha hecho una sesión entera de 500 o 2000
 fotos con lo que se propone (`proposal_code`); `wall()`, las de la pantalla del evento; `decide()`/`undo()`; `late()`, `add_late()`,
 `leave_out()` y `reopen()`; `faces.*`; `closing.plan()`/`accept()`; y `on_change` avisa como mucho cuatro veces por segundo. El aviso «sin
 Internet» llegará con el paso de publicar.
+
+**La ventana** (`live/view.py`, láminas D-217 y D-221; aún **sin dar de alta** como espacio ni en licencias). Hechas: Panel, «Evento»
+(carpeta, estilo y qué pasa con cada foto) y «En directo» (`live/now_view.py`). Lo que conviene saber:
+- La foto grande sigue a la última **en llegar**, no a la última por hora: dos cámaras pueden no ir a la misma hora. Si miras otra, no
+  te mueve; «Ir a la última» vuelve.
+- Si acaba de entrar otra foto (0,6 s), P, X, F y R no hacen nada y se dice: ese toque iba para la anterior.
+- «¿Cómo editar esta sesión?» es el panel de Events con los valores del evento: no toca lo que haya abierto en Events. Borrar o mover
+  originales nunca viene de un perfil.
+- Con 2000 fotos, ponerla al día cuesta unos 4 ms.
+- Las pruebas usan un `QEventLoop`: `QTest.qWait` no deja trabajar a los hilos del motor.
