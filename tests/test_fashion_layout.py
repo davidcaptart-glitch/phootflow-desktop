@@ -138,6 +138,9 @@ class TestFashionLayout(unittest.TestCase):
         texts = [a.text() for a in acts]
         for t in ("Proyecto", "Guardar imagen…", "Enviar a DTF…", "Ficha técnica…", "Añadir a la pieza"):
             self.assertIn(t, texts)
+        ids = [a.data() for a in acts]
+        self.assertIn("fashion.file.export_glb", ids)
+        self.assertIn("fashion.file.turntable", ids)
         # del registro común: su id y sus teclas en la columna de atajos, sin atajo propio (los pone la ventana)
         undo = next(a for a in acts if a.data() == "fashion.edit.undo")
         self.assertEqual(undo.text(), "Deshacer\tCtrl+Z")

@@ -1094,6 +1094,8 @@ def fill_photo_menu(v, menu, shell=None) -> list:
         out.append(menu.addMenu(_mirror(mm["view"], "Vista, fondo y sombras", menu)))
     out.append(menu.addSeparator())
     out.append(_reg(v, menu, "Guardar imagen…", "fashion.file.save_image", "image"))
+    out.append(_reg(v, menu, "Exportar en 3D (GLB)…", "fashion.file.export_glb", "export"))
+    out.append(_reg(v, menu, "Vídeo de la prenda girando…", "fashion.file.turntable", "image"))
     out.append(_reg(v, menu, "Enviar a DTF…", "fashion.file.send_dtf", "export"))
     out.append(_reg(v, menu, "Ficha técnica…", "fashion.file.techpack", "review"))
     if "mobile" in mm:
