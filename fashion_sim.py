@@ -29,7 +29,7 @@ import numpy as np
 import fashion_garments as FG
 import fashion_mesh as FM
 
-SIM_VERSION = 3
+SIM_VERSION = 4
 SIM_SPACING = 14.0
 GRAVITY = 9810.0          # mm/s²
 THICK = 3.0               # holgura de la tela sobre el cuerpo (mm)
@@ -862,44 +862,168 @@ def cache_key(defn: dict, size: str, spacing: float, pose: str = POSE_DEFAULT) -
     return f"{defn['id']}-{size}{tag}-" + hashlib.sha1(raw.encode()).hexdigest()[:12]
 
 
+WELD_FADE = 32.0          # mm: lo que se mueve un borde al coserse se reparte por la tela hasta aquí
+RIB_SMOOTH = 24.0         # mm: el canalé es elástico, su borde libre no hace dientes más cortos que esto
+NECK_SMOOTH = 20.0        # mm: la curva del escote
+OVERLAP = 0.6             # mm: las dos telas de una costura montan un poco, como cosidas (sin rendijas entre muestreos)
+
+
 def _retarget_seams(fine: dict, init: dict, snap: bool = True) -> None:
     """Las costuras guardan el borde con el que casan como puntos 3D: tras la caída se buscan esos puntos (el vértice
-    de otra pieza que estaba allí) en su nueva posición."""
-    seams = []
-    for name, (pid, edge), target in fine["seams"]:
+    de otra pieza que estaba allí) en su nueva posición. Con `snap`, además se cosen: cada punto del borde va al punto
+    del otro con el que casaba al construir (no al más cercano: junto a una esquina podía saltar a otro sitio), en
+    orden y sobre lo ya cosido."""
+    who = []
+    for _name, (pid, edge), target in fine["seams"]:
         tgt = np.asarray(target, float)
         best_d = np.full(len(tgt), np.inf)
-        best = tgt.copy()
+        best = [("", 0)] * len(tgt)
         for q, pos0 in init.items():
             d = np.linalg.norm(tgt[:, None, :] - pos0[None], axis=2)
             if q == pid:                       # costura que cierra la pieza: nunca contra su propio borde
                 d[:, fine["pieces"][pid]["edge_idx"][edge]] = np.inf
             j = np.argmin(d, axis=1)
             dj = d[np.arange(len(j)), j]
-            better = dj < best_d
-            best_d[better] = dj[better]
-            best[better] = fine["pieces"][q]["pos"][j[better]]
-        seams.append((name, (pid, edge), best))
-    fine["seams"] = seams
+            for k in np.nonzero(dj < best_d)[0]:
+                best_d[k], best[k] = dj[k], (q, int(j[k]))
+        who.append(best)
+
+    def now(best) -> np.ndarray:
+        return np.array([fine["pieces"][q]["pos"][j] for q, j in best])
+
+    old = fine["seams"]
+    fine["seams"] = [(name, at, now(b)) for (name, at, _t), b in zip(old, who)]
     # separación real que dejó la simulación; luego se cierra llevando cada borde a su pareja
     fine["sim_seam_gap"] = max((g for _, g in FM.seam_report(fine)), default=0.0)
     if not snap:                              # de la caché: ya está cerrada
         return
-    for name, (pid, edge), tgt in seams:
+    _smooth_neck(fine)                   # antes de coser: hombros y cuello van después a esta curva
+    for (_name, (pid, edge), target), b in zip(old, who):
         pc = fine["pieces"][pid]
-        ix = pc["edge_idx"][edge]
-        pc["pos"][ix] = _closest_on_polyline(pc["pos"][ix], tgt)
+        ix = np.asarray(pc["edge_idx"][edge])
+        seg, t = _on_polyline(init[pid][ix], np.asarray(target, float))
+        line = now(b)
+        move = line[seg] * (1 - t)[:, None] + line[seg + 1] * t[:, None] - pc["pos"][ix]
+        if pc["draft"] == "band" and edge in ("top", "bottom"):
+            tips = []                                       # dónde cae en la tira cada esquina del patrón (cuello de pico)
+            for q in {q for q, _j in b} - {pid}:
+                for e in fine["pieces"][q]["edge_idx"].values():
+                    tips += [n for n, at in enumerate(b) if at in {(q, e[i]) for i in np.nonzero(_corners(fine["pieces"][q]["uv"][e]))[0]}]
+            tip_u = [float(pc["uv"][ix[np.argmin(np.linalg.norm(init[pid][ix] - np.asarray(target, float)[n], axis=1))], 0]) for n in tips]
+            _sew_band(pc, ix, move, tip_u)
+            # la tira tiene menos puntos que la tela fruncida: los de la tela van también a su línea
+            seg, t = _on_polyline(np.asarray(target, float), init[pid][ix])
+            back = pc["pos"][ix][seg] * (1 - t)[:, None] + pc["pos"][ix][seg + 1] * t[:, None] - line
+            for q in {q for q, _j in b}:
+                es = fine["pieces"][q]["edge_idx"].values()
+                ends = {e[0] for e in es} | {e[-1] for e in es}       # las esquinas ya están cosidas a tres
+                k = {j: n for n, (p_, j) in enumerate(b) if p_ == q and j not in ends}
+                _pull(fine["pieces"][q], np.array(list(k)), back[list(k.values())])
+        elif pc["draft"] != "band":
+            _pull(pc, ix, move)
+    for pid, edge in {at for _n, at, _t in old if fine["pieces"][at[0]].get("role") != "collar"}:
+        _overlap(fine["pieces"][pid], np.asarray(fine["pieces"][pid]["edge_idx"][edge]))
+    fine["seams"] = [(name, at, now(b)) for (name, at, _t), b in zip(old, who)]
 
 
-def _closest_on_polyline(p: np.ndarray, line: np.ndarray) -> np.ndarray:
-    a, b = line[:-1], line[1:]
-    ab = b - a
+def _corners(line: np.ndarray) -> np.ndarray:
+    """¿El patrón hace esquina en este punto del borde?"""
+    e = FM._unit(np.diff(line, axis=0))
+    return np.r_[False, np.sum(e[1:] * e[:-1], axis=1) < math.cos(math.radians(30)), False]
+
+
+def _smooth_neck(fine: dict) -> None:
+    """El escote es una curva, sin las esquinas que deja la malla de simular (más gruesa). Las del patrón, como la punta
+    del cuello de pico, se respetan."""
+    parts = [(p, np.asarray(fine["pieces"][p]["edge_idx"]["neck"])) for p in ("front", "back")]
+    pos = np.concatenate([fine["pieces"][p]["pos"][ix] for p, ix in parts])
+    corner = np.nonzero(np.concatenate([_corners(fine["pieces"][p]["uv"][ix]) for p, ix in parts]))[0]
+    uv_len = [np.r_[0.0, np.cumsum(np.linalg.norm(np.diff(fine["pieces"][p]["uv"][ix], axis=0), axis=1))] for p, ix in parts]
+    s_ = np.concatenate([uv_len[0], uv_len[0][-1] + uv_len[1]])     # el final de uno y el principio del otro, el mismo punto
+    ds = s_[:, None] - s_[None]
+    ds -= s_[-1] * np.round(ds / s_[-1])
+    k = np.exp(-0.5 * (ds / NECK_SMOOTH) ** 2)
+    k /= k.sum(axis=1, keepdims=True)
+    once = k @ pos
+    delta = once + k @ (pos - once) - pos                    # dos pasadas: alisa sin encoger el aro
+    if len(corner):
+        delta *= np.clip(np.abs(ds[:, corner]).min(axis=1) / (2 * NECK_SMOOTH), 0, 1)[:, None]
+    a = 0
+    for p, ix in parts:
+        _pull(fine["pieces"][p], ix, delta[a:a + len(ix)], borders=True)
+        a += len(ix)
+
+
+def _on_polyline(p: np.ndarray, line: np.ndarray):
+    """(tramo, fracción) del punto de la línea más cercano a cada punto."""
+    a, ab = line[:-1], line[1:] - line[:-1]
     L2 = np.maximum(np.sum(ab * ab, axis=1), 1e-12)
-    t = np.clip(np.einsum("pk,sk->ps", p, ab) - np.sum(a * ab, axis=1)[None], 0, None) / L2[None]
-    t = np.clip(t, 0, 1)
-    q = a[None] + ab[None] * t[..., None]
-    d = np.linalg.norm(p[:, None, :] - q, axis=2)
-    return q[np.arange(len(p)), np.argmin(d, axis=1)]
+    t = np.clip((np.einsum("pk,sk->ps", p, ab) - np.sum(a * ab, axis=1)[None]) / L2[None], 0, 1)
+    d = np.linalg.norm(p[:, None, :] - (a[None] + ab[None] * t[..., None]), axis=2)
+    seg = np.argmin(d, axis=1)
+    return seg, t[np.arange(len(p)), seg]
+
+
+def _pull(pc: dict, ix: np.ndarray, move: np.ndarray, borders: bool = False) -> None:
+    """Mueve un borde y la tela de al lado con él, cada vez menos: si solo se moviera el borde, haría un pliegue."""
+    uv = pc["uv"]
+    d = np.linalg.norm(uv[:, None, :] - uv[ix][None], axis=2)
+    w = 1.0 / np.maximum(d, 1e-3) ** 3
+    near = d.min(axis=1)
+    k = np.clip(1.0 - near / WELD_FADE, 0, 1)
+    k = k * k * (3 - 2 * k)
+    if not borders:
+        k[:_nb(pc)] = 0.0                                    # los demás bordes tienen su propia costura
+    k[ix] = 1.0
+    pc["pos"] += (w @ move / w.sum(axis=1, keepdims=True)) * k[:, None]
+
+
+def _sew_band(pc: dict, ix: np.ndarray, move: np.ndarray, tips: list) -> None:
+    """Cose una tira de canalé y la deja lisa: cada columna sale de su costura, y su caída se suaviza a lo largo (la
+    tira es un aro: el final sigue en el principio)."""
+    uv, (w, h) = pc["uv"], (pc["piece"]["w"], pc["piece"]["h"])
+    pc["pos"][ix] += move
+    o = np.argsort(uv[ix, 0])
+    seam = np.stack([np.interp(uv[:, 0], uv[ix[o], 0], pc["pos"][ix[o], c]) for c in range(3)], axis=1)
+    v = np.abs(uv[:, 1] - uv[ix[0], 1])
+    free = v > 1e-6
+
+    def lap(a, b):
+        d = a[:, None] - b[None]
+        return d - w * np.round(d / w)
+    # el fruncido de la costura se apaga hacia el borde libre, que es un aro limpio
+    kn = np.linspace(0, w, max(24, int(w / 6)), endpoint=False)
+    ring = np.stack([np.interp(kn, uv[ix[o], 0], pc["pos"][ix[o], c]) for c in range(3)], axis=1)
+    gk = np.exp(-0.5 * (lap(kn, kn) / RIB_SMOOTH) ** 2)
+    gk /= gk.sum(axis=1, keepdims=True)
+    calm = gk @ ring
+    calm += gk @ (ring - calm)
+    if tips:
+        calm += (ring - calm) * (1 - np.clip(np.abs(lap(kn, np.array(tips))).min(axis=1) / (2 * RIB_SMOOTH), 0, 1))[:, None]
+    gu = np.exp(-0.5 * (lap(uv[:, 0], kn) / 3.0) ** 2)
+    calm = gu @ calm / gu.sum(axis=1, keepdims=True)
+    fall = (pc["pos"][free] - calm[free]) / v[free, None]     # por mm de alto
+    du = lap(uv[free, 0], uv[free, 0])
+    dv = v[free][:, None] - v[free][None]
+    k = np.exp(-0.5 * (du / RIB_SMOOTH) ** 2 - 0.5 * (dv / max(h * 0.3, 4.0)) ** 2)
+    fade = np.clip(1.0 - v[free] / h, 0, 1)[:, None] ** 2
+    pc["pos"][free] = calm[free] + (seam - calm)[free] * fade + (k @ fall / k.sum(axis=1, keepdims=True)) * v[free, None]
+
+
+def _overlap(pc: dict, ix: np.ndarray) -> None:
+    """Alarga el borde `OVERLAP` mm por su propia superficie."""
+    tri, pos, uv = pc["tri"], pc["pos"], pc["uv"]
+    on = np.zeros(len(pos), bool)
+    on[ix] = True
+    out, cnt = np.zeros((len(pos), 3)), np.zeros(len(pos))
+    for a, b in ((0, 1), (1, 2), (2, 0), (1, 0), (2, 1), (0, 2)):
+        i, j = tri[:, a], tri[:, b]
+        m = on[i] & ~on[j]
+        e = pos[i[m]] - pos[j[m]]
+        np.add.at(out, i[m], e / np.maximum(np.linalg.norm(e, axis=1), 1e-6)[:, None])
+        np.add.at(cnt, i[m], 1)
+    got = cnt > 0
+    pos[got] += FM._unit(out[got]) * OVERLAP
 
 
 def mannequin(mesh: dict) -> dict:

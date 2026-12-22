@@ -891,7 +891,7 @@ class FashionView(QWidget):
             QTimer.singleShot(400, self._next_thumb)
 
     def _thumb_path(self, d: dict) -> str:
-        return os.path.join(self.thumbs_dir, f"{d['id']}-v{d.get('version', 1)}-r4.png")
+        return os.path.join(self.thumbs_dir, f"{d['id']}-v{d.get('version', 1)}-r5.png")
 
     def _next_thumb(self) -> None:
         if not self._thumb_queue or not self.gl_ok:
