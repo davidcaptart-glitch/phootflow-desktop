@@ -432,13 +432,15 @@ def uses_of(m, ph) -> list[tuple[str, str, str, str]]:
     """(módulo, título, «incrustada»/«vinculada», documento) de lo que usa esta foto o su JPG de entrega."""
     if ph is None:
         return []
-    stem = os.path.splitext(os.path.basename(ph.path))[0].lower()
+    stem = (ph.name or os.path.splitext(os.path.basename(ph.path))[0]).lower()
     roots = [os.path.normcase(os.path.abspath(d)) for d in (os.path.dirname(ph.path), m.out.text()) if d]
 
     def mine(path: str) -> bool:
         if not path:
             return False
         ap = os.path.normcase(os.path.abspath(path))
+        if ph.same_name and ap == os.path.normcase(os.path.abspath(ph.path)):
+            return True
         return os.path.splitext(os.path.basename(ap))[0].lower() == stem and any(ap.startswith(r) for r in roots)
 
     return [(mod, title, how, doc) for mod, title, how, doc, paths in _index(m) if any(mine(x) for x in paths)]
@@ -884,7 +886,7 @@ def refresh_export(m) -> None:
     m.ev_ex_session.setEnabled(kept > 0 and not m.worker)
     best, n_best = None, 0
     if m.photos:
-        stems = {os.path.splitext(os.path.basename(p.path))[0].lower() for p in m.photos}
+        stems = {x.lower() for p in m.photos for x in (p.name, os.path.splitext(os.path.basename(p.path))[0])}
         for mod, title, _how, doc, paths in _index(m):
             if mod == "graphics":
                 c = sum(1 for x in paths if x and os.path.splitext(os.path.basename(x))[0].lower() in stems)

@@ -296,7 +296,8 @@ class EventsAdapter(ModuleAdapter):
             res["assets"].append((p, {"module": "events", "meta": meta}))
             aref = C.asset_ref(C.asset_id(p))
             res["relations"].append((aref, "belongs_to", sref))
-            stems[os.path.splitext(name)[0].lower()] = aref
+            # `name` = el nombre de sus archivos de salida (lleva la extensión si dos fotos se llaman igual)
+            stems[str(data.get("name") or os.path.splitext(name)[0]).lower()] = aref
         for parts in DELIVERY:
             d = os.path.join(out, *parts)
             try:

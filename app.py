@@ -187,7 +187,7 @@ class Worker(QThread):
         fix_t = (f" {fix} se podrían mejorar con IA (filtro «Para reparar con IA» en la revisión)."
                  if fix else "")
         return detected + f"Análisis: {keep} para editar, {n - keep} descartadas" + \
-            (f", {warn} con avisos." if warn else ".") + fix_t + saved
+            (f", {warn} con avisos." if warn else ".") + E.same_name_text(self.photos) + fix_t + saved
 
     def find_faces(self) -> str:
         """Caras para reconocer personas de las fotos analizadas que aún no las tienen."""
@@ -415,6 +415,7 @@ class Worker(QThread):
             msg += " No se han quitado los RAW: falló el paso a la Papelera."
         if errs:
             msg += f" {errs} fotos fallaron (ver informe.csv)."
+        msg += E.same_name_text(self.photos, self.st, self.out)
         self.done.emit(msg, link)
 
     def upload(self, zip_path) -> str:
@@ -422,6 +423,9 @@ class Worker(QThread):
         session = os.path.basename(os.path.normpath(self.src))
         tree = [(r, f) for sub in E.OUTPUT_DIRS for r, _, fs in os.walk(os.path.join(self.out, sub))
                 for f in fs]
+        # JPG de antes con un nombre que ahora comparten dos fotos: se quedan en el disco, no en la entrega nueva
+        old = {os.path.normcase(p) for p in E.stale_outputs(self.photos, self.out)}
+        tree = [(r, f) for r, f in tree if os.path.normcase(os.path.join(r, f)) not in old]
         if kind == 2:  # carpeta local que sincroniza otra aplicación (proveedor común de storage/)
             import storage.providers as SPR
             prov = SPR.SyncedFolderProvider(SPR.Account("events", "synced", root=self.cloud["folder"]))
@@ -1133,7 +1137,9 @@ class Main(QMainWindow):
         self.c_exif = UI.as_chip(QCheckBox("EXIF"), "info", "Conservar EXIF (cámara, objetivo, fecha)")
         self.c_xmp = UI.as_chip(QCheckBox("XMP para Lightroom"), "sliders",
                                 "Exposición, giro, recorte y reducción de ruido; los descartes como «rechazadas».\n"
-                                "Nunca sobrescribe un XMP que ya exista.")
+                                "Nunca sobrescribe un XMP que ya exista.\n"
+                                "Si dos cámaras repiten un nombre, cada foto lleva el suyo (DSC0001.ARW.xmp): "
+                                "Lightroom puede no leerlos.")
         self.c_zip = UI.as_chip(QCheckBox("ZIP de originales"), "archive", "Guardar los originales en un ZIP sin pérdida")
         self.c_trash = UI.as_chip(QCheckBox("Quitar los RAW tras el ZIP"), "archive",
                                   "Libera espacio: cuando el ZIP está hecho y comprobado foto a foto (tamaño y CRC),\n"

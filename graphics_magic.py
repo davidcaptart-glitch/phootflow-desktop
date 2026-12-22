@@ -288,7 +288,7 @@ def session_photos(folder: str) -> list[dict]:
             continue
         rv = review.get(name) or {}
         keep = bool(rv.get("keep", dta.get("keep", True)))
-        stem = os.path.splitext(name)[0]
+        stem = str(dta.get("name") or os.path.splitext(name)[0])  # con la extensión si dos fotos se llaman igual
         edited = os.path.join(out_dir, E.DELIVERY_DIR, E.COLOR_DIR, stem + ".jpg")
         src = os.path.join(folder, name)
         if os.path.exists(edited):

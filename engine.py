@@ -246,12 +246,16 @@ class Photo:
     meta: dict = field(default_factory=dict)  # EXIF útil para copiar a los JPG
     people: dict = field(default_factory=dict)  # caras para reconocer personas (people.describe; {} = sin mirar)
     error: str = ""
+    same_name: bool = False     # otra foto de la sesión se llama igual (DSC0001.ARW y .NEF): `name` lleva la extensión
 
 
 # ---------------------------------------------------------------- utilidades
 
 def list_photos(folder: str) -> list[Photo]:
-    """Fotos de la carpeta (sin subcarpetas). Si hay RAW+JPG con el mismo nombre, manda el RAW."""
+    """Fotos de la carpeta (sin subcarpetas). Si hay RAW+JPG con el mismo nombre, manda el RAW.
+
+    Con dos cámaras puede haber dos fotos con el mismo nombre (DSC0001.ARW y DSC0001.NEF): son dos, y cada una se llama
+    entonces con su extensión (`DSC0001_ARW`, `DSC0001_NEF`; `_name_photos`), que es el nombre de sus archivos de salida."""
     by_stem: dict[str, dict] = {}
     for fn in sorted(os.listdir(folder)):
         p = os.path.join(folder, fn)
@@ -261,20 +265,132 @@ def list_photos(folder: str) -> list[Photo]:
             continue
         if ext not in RAW_EXT and OWN_OUTPUT.search(stem):
             continue
-        d = by_stem.setdefault(stem.lower(), {"raw": None, "img": []})
-        if ext in RAW_EXT and d["raw"] is None:
-            d["raw"] = p
+        by_stem.setdefault(stem.lower(), []).append(p)
+    groups = [_same_name_photos(files) for files in by_stem.values()]
+    _name_photos(groups, folder, set(by_stem))
+    return [ph for g in groups for ph in g]
+
+
+def shot_key(path: str) -> tuple | None:
+    """(cámara, hora de la toma al segundo) de los EXIF, o None si no se sabe. Sirve para saber si dos archivos con el
+    mismo nombre son la misma foto."""
+    ph = Photo(path=path)
+    read_meta(ph)
+    model = str(ph.meta.get("model") or "").strip().lower()
+    return (model, ph.when.replace(microsecond=0)) if model and ph.when else None
+
+
+def _same_name_photos(files: list[str]) -> list[Photo]:
+    """Las fotos que hay en unos archivos con el mismo nombre y distinta extensión (en orden alfabético)."""
+    raws = [p for p in files if is_raw(p)]
+    imgs = [p for p in files if not is_raw(p)]
+    if not raws:
+        return [Photo(path=p) for p in imgs]
+    if len(raws) == 1:  # lo normal, sin abrir nada: el RAW y su JPG
+        return [Photo(path=raws[0], extras=imgs)]
+    shots: list = []    # [clave, Photo]; un NEF y el DNG hecho con él son la misma toma
+    for p in raws:
+        k = shot_key(p)
+        same = next((ph for key, ph in shots if k is not None and key == k), None)
+        if same is not None:
+            same.extras.append(p)
         else:
-            d["img"].append(p)
+            shots.append((k, Photo(path=p)))
+    if len(shots) == 1:
+        shots[0][1].extras += imgs
+        return [shots[0][1]]
+    alone = []
+    for p in imgs:
+        k = shot_key(p)
+        own = [ph for key, ph in shots if k is not None and key == k]
+        if own:
+            own[0].extras.append(p)
+        else:                       # no se sabe de cuál es: foto aparte, no se inventa
+            alone.append(Photo(path=p))
+    return [ph for _, ph in shots] + alone
+
+
+def _name_photos(groups: list, folder: str, stems: set) -> None:
+    """Pone `name` a cada foto: el del archivo o, si otra foto se llama igual, con la extensión detrás. Lo que ya está
+    en «Descartadas» cuenta: que se aparte una no cambia el nombre de la otra. No depende del orden de llegada."""
+    gone: dict[str, list] = {}      # nombre -> archivos de «Descartadas»
+    d = os.path.join(folder, "Descartadas")
+    for fn in sorted(_names_in(d)):
+        stem, ext = os.path.splitext(fn)
+        if ext.lower() in RAW_EXT | IMG_EXT:
+            gone.setdefault(stem.lower(), []).append(os.path.join(d, fn))
+    shared = []
+    for g in groups:
+        for ph in g:
+            ph.name = os.path.splitext(os.path.basename(ph.path))[0]
+        if len(g) > 1 or _has_discarded_twin(g[0], gone.get(g[0].name.lower(), ())):
+            shared += g
+    taken = stems | set(gone)
+    for ph in sorted(shared, key=lambda p: os.path.basename(p.path).lower()):
+        base = n = f"{ph.name}_{os.path.splitext(ph.path)[1][1:].upper()}"
+        i = 2
+        while n.lower() in taken:   # ya hay una foto que se llama DSC0001_ARW
+            n, i = f"{base}-{i}", i + 1
+        taken.add(n.lower())
+        ph.name, ph.same_name = n, True
+
+
+def _has_discarded_twin(ph: Photo, files) -> bool:
+    """¿Hay en «Descartadas» OTRA foto con el mismo nombre? (No su propio JPG ni el mismo archivo.)"""
+    mine = {os.path.basename(p).lower() for p in [ph.path] + ph.extras}
+    raws = [p for p in files if is_raw(p) and os.path.basename(p).lower() not in mine]
+    if not is_raw(ph.path) or not raws:
+        return False
+    k = shot_key(ph.path)
+    return k is None or any(shot_key(p) != k for p in raws)
+
+
+def _sticky_name(ph: Photo, cached: str, taken: set) -> None:
+    """Una foto que ya salió con la extensión en el nombre lo conserva aunque la otra ya no esté en la carpeta."""
+    stem, ext = os.path.splitext(os.path.basename(ph.path))
+    if ph.same_name or not re.fullmatch(re.escape(f"{stem}_{ext[1:]}") + r"(-\d+)?", cached or "", re.I):
+        return
+    if cached.lower() not in taken:
+        taken.add(cached.lower())
+        ph.name, ph.same_name = cached, True
+
+
+def _plain_names(photos: list[Photo]) -> set[str]:
+    """Nombres (sin extensión) que comparten varias fotos y que ya no usa ninguna."""
+    used = {ph.name.lower() for ph in photos}
+    return {os.path.splitext(os.path.basename(ph.path))[0].lower() for ph in photos if ph.same_name} - used
+
+
+def stale_outputs(photos: list[Photo], out_dir: str) -> list[str]:
+    """JPG de antes con un nombre que ahora comparten dos fotos (Entrega/Color/DSC0001.jpg cuando ya están
+    DSC0001_ARW.jpg y DSC0001_NEF.jpg). No se borran, pero no son de la entrega nueva: se dicen y no se suben."""
+    plain = _plain_names(photos)
+    if not plain:
+        return []
     out = []
-    for d in by_stem.values():
-        if d["raw"]:
-            out.append(Photo(path=d["raw"], extras=d["img"]))
-        else:
-            out.extend(Photo(path=p) for p in d["img"])
-    for ph in out:
-        ph.name = os.path.splitext(os.path.basename(ph.path))[0]
+    for sub in OUTPUT_DIRS + ("Personas",):
+        for r, _, fs in os.walk(os.path.join(out_dir, sub)):
+            for f in sorted(fs):
+                stem = os.path.splitext(f)[0]
+                if stem.lower() in plain or OWN_OUTPUT.sub("", stem).lower() in plain:
+                    out.append(os.path.join(r, f))
     return out
+
+
+def same_name_text(photos: list[Photo], st: "Settings | None" = None, out_dir: str = "") -> str:
+    """Qué contar de las fotos con el nombre repetido ("" si no hay)."""
+    n = sum(ph.same_name for ph in photos)
+    if not n:
+        return ""
+    t = f" {n} fotos tienen el nombre repetido (dos cámaras): salen con la extensión en el nombre."
+    if st is not None and st.write_xmp and any(ph.same_name and is_raw(ph.path) for ph in photos):
+        t += " Lightroom puede no leer el XMP de estas fotos."
+    old = stale_outputs(photos, out_dir) if out_dir else []
+    if old:
+        t += (" De una exportación anterior quedan, sin borrar y fuera de la entrega nueva: "
+              + ", ".join(os.path.relpath(p, out_dir) for p in old[:5])
+              + (f" y {len(old) - 5} más." if len(old) > 5 else "."))
+    return t
 
 
 def read_meta(ph: Photo) -> None:
@@ -1114,6 +1230,20 @@ def smart_crops(photos: list[Photo], scene: str) -> int:
     return sum(replan_crop(ph, scene) for ph in photos)
 
 
+def _foreign_twin(ph: Photo) -> bool:
+    """¿El JPG que acompaña al RAW lo hizo otra cámara? (se avisa; no se separa)."""
+    mine = str(ph.meta.get("model") or "").strip().lower()
+    if not mine or not is_raw(ph.path):
+        return False
+    for p in ph.extras:
+        x = Photo(path=p)
+        read_meta(x)
+        other = str(x.meta.get("model") or "").strip().lower()
+        if other and other != mine:
+            return True
+    return False
+
+
 def analyze(ph: Photo, st: Settings) -> Photo:
     """Análisis rápido (media resolución): exposición, giro, nitidez, caras y recortes."""
     try:
@@ -1184,6 +1314,8 @@ def analyze(ph: Photo, st: Settings) -> Photo:
             ph.warn = (ph.warn + " · " if ph.warn else "") + "La cara está menos nítida que el fondo"
         if ph.path in PREVIEW_ONLY:
             ph.warn = (ph.warn + " · " if ph.warn else "") + PREVIEW_WARN
+        if _foreign_twin(ph):
+            ph.warn = (ph.warn + " · " if ph.warn else "") + "El JPG con el mismo nombre es de otra cámara"
         ph.feats = styles.scene_features(g, ph)
         if AI["ready"]:
             try:
@@ -2074,6 +2206,32 @@ def save_sizes(c: np.ndarray, folder: str, stem: str, st: Settings, exif: bytes 
     return written
 
 
+_XMP_OWNER = re.compile(r"""(?:SidecarForExtension\s*(?:=\s*["']|>)\s*|RawFileName\s*(?:=\s*["']|>)[^"'<]*\.)(\w+)""")
+
+
+def _xmp_owner(path: str) -> str:
+    """Extensión del RAW al que dice pertenecer un XMP («nef»), o "" si no lo dice o no se puede leer."""
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            m = _XMP_OWNER.search(f.read(4 << 20))
+    except OSError:
+        return ""
+    return m.group(1).lower() if m else ""
+
+
+def xmp_files(ph: Photo) -> list[str]:
+    """Rutas (existan o no) de los XMP de la foto; la primera es donde lo escribe PhootFlow.
+
+    Con el nombre repetido, cada RAW tiene el suyo (`DSC0001.ARW.xmp`). Un `DSC0001.xmp` que ya hubiera es de la que
+    diga dentro; si no lo dice, de las dos."""
+    stem, ext = os.path.splitext(ph.path)
+    plain = stem + ".xmp"
+    if not ph.same_name:
+        return [plain]
+    owner = _xmp_owner(plain)
+    return [ph.path + ".xmp"] + ([plain] if owner in ("", ext[1:].lower()) else [])
+
+
 def xmp_sidecar(ph: Photo, st: Settings) -> str:
     """XMP de Lightroom/Camera Raw con exposición, giro, recorte sugerido y reducción de ruido.
 
@@ -2084,9 +2242,9 @@ def xmp_sidecar(ph: Photo, st: Settings) -> str:
     """
     if not is_raw(ph.path):
         return ""
-    path = os.path.splitext(ph.path)[0] + ".xmp"
-    if os.path.exists(path):
+    if any(os.path.exists(p) for p in xmp_files(ph)):
         return ""
+    path = xmp_files(ph)[0]
     x0, y0, x1, y1 = ph.crops.get(ph.best, (0.0, 0.0, 1.0, 1.0))
     nr = {"Suave": 15, "Normal": 25, "Fuerte": 40}.get(st.nr, 25)
     boost = int(min(30, max(0.0, math.log2(max(ph.iso, 100) / 800)) * 8))
@@ -2129,7 +2287,8 @@ def xmp_sidecar(ph: Photo, st: Settings) -> str:
 
 # ------------------------------------------------------------- sesiones grandes: caché y reanudación
 
-_CACHE_SKIP = {"thumb", "preview", "keep", "reason", "reviewed"}
+_CACHE_SKIP = {"thumb", "preview", "keep", "reason", "reviewed", "same_name"}
+_CACHE_FROM_FOLDER = {"path", "name", "extras"}  # lo dice la carpeta, no la caché
 
 
 def _sig(ph: Photo, st: Settings) -> str:
@@ -2354,6 +2513,7 @@ def load_session(photos: list[Photo], st: Settings, work_dir: str) -> int:
         return name in dirs[folder]
 
     n, loaded = 0, set()
+    taken = {ph.name.lower() for ph in photos}
     for ph in photos:
         name = os.path.basename(ph.path)
         r = rows.get(name)
@@ -2363,8 +2523,9 @@ def load_session(photos: list[Photo], st: Settings, work_dir: str) -> int:
         if d.get("preview_path") and not exists(d["preview_path"]):
             continue
         for k, v in d.items():
-            if hasattr(ph, k):
+            if hasattr(ph, k) and k not in _CACHE_FROM_FOLDER:
                 setattr(ph, k, v)
+        _sticky_name(ph, d.get("name"), taken)
         ph.when = dt.datetime.fromisoformat(d["when"]) if d.get("when") else None
         ph.crops = {k: tuple(v) for k, v in d.get("crops", {}).items()}
         with open(os.path.join(work_dir, name + ".thumb.jpg"), "rb") as f:
@@ -2386,6 +2547,11 @@ def exported_names(out_dir: str) -> set[str]:
             return {line.strip() for line in f if line.strip()}
     except OSError:
         return set()
+
+
+def _delivered(ph: Photo, st: Settings, out_dir: str) -> bool:
+    size = delivery_size(st.sizes)
+    return any(os.path.exists(delivery_path(out_dir, ph.name, size, bw, st.sizes)) for bw in (False, True))
 
 
 def analyze_many(photos: list[Photo], st: Settings, workers: int = 2, on_done=None, cancelled=lambda: False):
@@ -2419,7 +2585,8 @@ def export_many(photos: list[Photo], st: Settings, out_dir: str, version: str = 
         key = os.path.basename(ph.path)
         if cancelled():
             return 0
-        if key in done_before:
+        # con el nombre repetido, «hecha» puede ser con su nombre de antes: solo vale si está el JPG del de ahora
+        if key in done_before and (not ph.same_name or _delivered(ph, st, out_dir)):
             if on_event:
                 on_event("skip", ph)
             return 0
@@ -2514,8 +2681,12 @@ def _existing_zip(out_dir: str, src_dir: str = "") -> str:
 
 def original_files(ph: Photo) -> list[str]:
     """Archivos originales de una foto que existen: el RAW, su JPG gemelo y su XMP."""
-    xmp = os.path.splitext(ph.path)[0] + ".xmp"
-    return [p for p in [ph.path] + ph.extras + [xmp] if os.path.exists(p)]
+    return [p for p in [ph.path] + ph.extras + xmp_files(ph) if os.path.exists(p)]
+
+
+def _originals_of(photos: list[Photo]) -> list[str]:
+    """Los originales de varias fotos, cada archivo una vez (un XMP puede ser de dos)."""
+    return list(dict.fromkeys(p for ph in photos for p in original_files(ph)))
 
 
 def archive_originals(photos: list[Photo], out_dir: str, progress=None, src_dir: str = "") -> str:
@@ -2525,10 +2696,11 @@ def archive_originals(photos: list[Photo], out_dir: str, progress=None, src_dir:
     os.makedirs(out_dir, exist_ok=True)
     path = originals_zip(out_dir, src_dir)
     old_path = _existing_zip(out_dir, src_dir)
-    files = [p for ph in photos if ph.keep for p in original_files(ph)]
+    files = _originals_of([ph for ph in photos if ph.keep])
     names = {os.path.basename(p) for p in files}
-    discarded = {os.path.basename(p) for ph in photos if not ph.keep
-                 for p in [ph.path] + ph.extras + [os.path.splitext(ph.path)[0] + ".xmp"]}
+    of = lambda keep: {os.path.basename(p) for ph in photos if bool(ph.keep) == keep  # noqa: E731
+                       for p in [ph.path] + ph.extras + xmp_files(ph)}
+    discarded = of(False) - of(True)  # un XMP compartido con una conservada se queda
     carry = []
     if old_path:
         try:
@@ -2634,7 +2806,7 @@ def discard_files(photos: list[Photo], src_dir: str) -> list[str]:
     keep = {os.path.normcase(os.path.abspath(p)) for ph in photos if ph.keep for p in original_files(ph)}
     for ph in photos:
         if not ph.keep:
-            for p in [ph.path] + ph.extras + [os.path.splitext(ph.path)[0] + ".xmp"]:
+            for p in [ph.path] + ph.extras + xmp_files(ph):
                 add(p)
                 add(os.path.join(src_dir, "Descartadas", os.path.basename(p)))
     d = os.path.join(src_dir, "Descartadas")
@@ -2705,7 +2877,7 @@ def trash_archived_originals(photos: list[Photo], zip_path: str, progress=None, 
         if z.testzip() is not None:
             raise RuntimeError("El ZIP de originales está dañado: no se toca ningún original")
         info = {i.filename: i for i in z.infolist()}
-    cands = [p for ph in photos if ph.keep and not ph.error for p in original_files(ph)]
+    cands = _originals_of([ph for ph in photos if ph.keep and not ph.error])
     ok, kept = [], 0
     for i, p in enumerate(cands):
         zi = info.get(os.path.basename(p))
