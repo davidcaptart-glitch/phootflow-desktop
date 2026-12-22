@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (QFontComboBox, QFrame, QHBoxLayout, QLabel, QLine
                                QPlainTextEdit, QPushButton, QSizePolicy, QSlider, QToolButton, QVBoxLayout, QWidget,
                                QWidgetAction, QButtonGroup, QGridLayout)
 
+import graphics_fit as GFIT
 import graphics_engine as G
 import theme as T
 
@@ -180,7 +181,7 @@ def install(view, shell=None) -> None:
     v.taskbar.update_for = lambda sel, tb=v.taskbar: build_ctx(v, tb, sel)
     # carril nuevo y panel izquierdo
     h.itemAt(0).widget().hide()
-    h.insertWidget(0, _build_rail(v))
+    h.insertWidget(0, GFIT.vscroll(_build_rail(v)))   # el carril se desplaza en pantallas bajas
     _build_left(v)
     # derecha: Propiedades y Capas, ocultas (Ventana)
     v.gl_right = h.itemAt(5).widget()
