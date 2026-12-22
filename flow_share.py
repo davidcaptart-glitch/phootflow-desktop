@@ -19,6 +19,7 @@ El motor no pinta: recibe `render(item) -> ruta del JPG`; la vista (flow.py) hac
 from __future__ import annotations
 
 import hashlib
+import os
 import re
 import time
 import uuid
@@ -79,15 +80,31 @@ def delete_share(doc: dict, sid: str) -> None:
     doc["shares"] = [s for s in shares(doc) if s["id"] != sid]
 
 
-def gallery_items(records: list[dict]) -> list[dict]:
-    """Fotos de la biblioteca (registros de `flow_assets`) → elementos de una galería."""
+def gallery_items(records: list[dict], cfg_dir: str | None = None) -> list[dict]:
+    """Fotos de la biblioteca (registros de `flow_assets`) → elementos de una galería. Las referencias «Solo
+    referencia» (`references/`) nunca entran: `omitted(records)` dice cuántas se quedaron fuera."""
+    from references import model as RM
+    known = RM.ref_only_paths(cfg_dir or _cfg_default())
     out, seen = [], set()
     for r in records:
         if r.get("kind") not in ("photo", "image") or r["id"] in seen:
             continue
+        if r.get("path") and RM.is_ref_only(r["path"], "", known):
+            continue
         seen.add(r["id"])
         out.append({"key": r["id"], "name": _jpg_name(r.get("name") or r["id"]), "src": r["path"]})
     return out
+
+
+def omitted(records: list[dict], cfg_dir: str | None = None) -> int:
+    """Cuántas de estas fotos son referencias que no se compartirán (para el aviso)."""
+    from references import model as RM
+    known = RM.ref_only_paths(cfg_dir or _cfg_default())
+    return sum(1 for r in records if r.get("path") and RM.is_ref_only(r["path"], "", known))
+
+
+def _cfg_default() -> str:
+    return os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"), "PhootFlow")
 
 
 def review_items(doc: dict, pages: list[int] | None = None) -> list[dict]:

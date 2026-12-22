@@ -142,6 +142,9 @@ class Shares:
             if aid in skip:
                 excluded.append({"asset_id": aid, "name": a["name"], "reason": "Lo has quitado."})
                 continue
+            if is_reference(a):          # «Solo referencia» (references/): nunca sale, ni elegida a mano
+                excluded.append({"asset_id": aid, "name": a["name"], "reason": "Solo referencia: no se comparte."})
+                continue
             if not explicit and (a["perms"].get("portal") is False or a["perms"].get("share") is False):
                 excluded.append({"asset_id": aid, "name": a["name"], "reason": "Marcado como no compartible."})
                 continue
@@ -151,6 +154,10 @@ class Shares:
                 continue
             items.append({"asset_id": aid, "name": a["name"], "type": a["type"]})
         notes = []
+        refs = sum(1 for e in excluded if e["reason"].startswith("Solo referencia"))
+        if refs:
+            from references import model as RM
+            notes.append(RM.omitted_text(refs) + ".")
         if excluded:
             notes.append(f"{len(excluded)} archivo(s) se quedan fuera.")
         return {"items": items, "excluded": excluded, "notes": notes}
@@ -216,7 +223,7 @@ class Shares:
         n, now = 0, time.time()
         with self.st.tx() as db:
             for aid in asset_ids:
-                if self.cat.privacy(aid)["blocked"]:
+                if self.cat.privacy(aid)["blocked"] or is_reference(self.cat.asset(aid)):
                     continue
                 ref = self.refs.for_asset(aid)
                 key = M.ref_key(ref)
@@ -343,3 +350,8 @@ class Shares:
                     "share_id": r["id"], "title": r["title"], "purpose": r["purpose"],
                     "published": r["published_at"] is not None, "expires": r["expires"], "transport": r["transport"]})
         return out
+
+
+def is_reference(a) -> bool:
+    """Una referencia de apoyo con la marca «Solo referencia» (tipo «reference» de LIBRARY, R-5)."""
+    return bool(a) and a.get("type") == "reference" and (a.get("meta") or {}).get("ref_only", True) is not False

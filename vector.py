@@ -928,6 +928,12 @@ class VectorView(QWidget):
         self.tree.itemClicked.connect(self._tree_clicked)
         self.tree.itemChanged.connect(self._tree_renamed)
         v.addWidget(self.tree, 1)
+        import references_calco as RCA          # fila especial del calco: al final de Capas, no es una capa
+        self.calco_row = RCA.CalcoRow()
+        self.calco_row.opacityChanged.connect(self._calco_opacity)
+        self.calco_row.fitRequested.connect(self.fit_calco)
+        self.calco_row.removeRequested.connect(self.remove_calco)
+        v.addWidget(self.calco_row)
         row = QHBoxLayout()
         row.setSpacing(2)
         for ic, tip, fn in (("plus", "Capa nueva", self.add_layer),
@@ -1360,6 +1366,44 @@ class VectorView(QWidget):
         names = {k: t for k, t, _ in self.VIEW_ITEMS}
         self.st_msg.setText(f"{names[key]}: {'sí' if c.view_opt(key) else 'no'}")
 
+    # ------------------------------------------------------------------ calco (referencias de apoyo)
+    def calco(self):
+        return (self.doc.get("view") or {}).get("calco") if self.doc else None
+
+    def _calco_page(self) -> list:
+        c = self.canvas
+        k = c.current_artboard()
+        if k >= 0:
+            a = self.doc["artboards"][k]
+            return [a["x"], a["y"], a["w"], a["h"]]
+        x0, y0 = c.to_world(0, 0)
+        x1, y1 = c.to_world(c.width(), c.height())
+        return [min(x0, x1), min(y0, y1), abs(x1 - x0), abs(y1 - y0)]
+
+    def set_calco(self, path: str, ref: str = "") -> None:
+        """La referencia como calco bajo el lienzo, encajada en la mesa actual (`references_ui.calcoRequested`)."""
+        import references_calco as RCA
+        if not path or not os.path.isfile(path) or self.doc is None:
+            return
+        self.canvas.set_view_opt("calco", RCA.make(path, ref, self._calco_page()))
+        self.calco_row.show_for(self.calco())
+
+    def _calco_opacity(self, op: float) -> None:
+        c = self.calco()
+        if c:
+            self.canvas.set_view_opt("calco", dict(c, opacity=op))
+
+    def fit_calco(self) -> None:
+        import references_calco as RCA
+        c = self.calco()
+        if c:
+            self.canvas.set_view_opt("calco", RCA.fit(c, self._calco_page()))
+
+    def remove_calco(self) -> None:
+        if self.calco():
+            self.canvas.set_view_opt("calco", None)
+        self.calco_row.show_for(None)
+
     def _view_options_changed(self) -> None:
         self.b_snap.setChecked(bool(self.canvas.view_opt("snap")))
         self.history.dirty = True  # se guarda con el documento, aunque no se deshace
@@ -1423,6 +1467,7 @@ class VectorView(QWidget):
         self._refresh_panels()
         self._history_changed()
         self.swatch_panel.set_doc(doc)
+        self.calco_row.show_for(self.calco())
         self.export_panel.set_doc(doc)
         self.nav_panel.doc_changed()
         self.b_snap.setChecked(bool(self.canvas.view_opt("snap")))
@@ -1663,6 +1708,13 @@ class VectorView(QWidget):
                     VHK.place_drawing(self, p, wx, wy)   # con dibujo: su contenido se pega donde se suelta
                     continue
                 elif ext in IMG_EXT:
+                    import references_calco as RCA   # una referencia «Solo referencia»: calco, es mía o no
+                    how = RCA.guard_drop(self, p, self.cfg_dir, self.path or self.doc.get("name", ""))
+                    if how is None:
+                        continue
+                    if how == "calco":
+                        self.set_calco(p)
+                        continue
                     href = self._store_asset(p)
                     iw, ih = VR.image_size(href)
                     if not iw:

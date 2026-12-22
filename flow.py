@@ -3166,7 +3166,12 @@ class FlowView(QWidget):
         if kind == "gallery":
             ids = [i.data(Qt.UserRole) for i in self.lib_list.selectedItems()] or \
                   [self.lib_list.item(n).data(Qt.UserRole) for n in range(self.lib_list.count())]
-            items = SH.gallery_items([self.lib.assets[i] for i in ids if i in self.lib.assets])
+            recs = [self.lib.assets[i] for i in ids if i in self.lib.assets]
+            items = SH.gallery_items(recs, self.cfg_dir)
+            if SH.omitted(recs, self.cfg_dir):          # referencias «Solo referencia»: se avisa y no entran
+                import references_ui as RU
+                if not RU.share_notice(self, SH.omitted(recs, self.cfg_dir)):
+                    return
             if not items:
                 return QMessageBox.information(self, "Flow", "Elige fotos en la Biblioteca (o filtra por una "
                                                "colección): la galería se hace con las seleccionadas o, si no hay, "
@@ -3364,7 +3369,10 @@ class FlowView(QWidget):
         recs = [self.lib.assets[i.data(Qt.UserRole)] for i in self.lib_list.selectedItems()
                 if i.data(Qt.UserRole) in self.lib.assets]
         have = {it["key"] for it in s["items"]}
-        new = [it for it in SH.gallery_items(recs) if it["key"] not in have]
+        new = [it for it in SH.gallery_items(recs, self.cfg_dir) if it["key"] not in have]
+        if SH.omitted(recs, self.cfg_dir):
+            import references_ui as RU
+            RU.share_notice(self, SH.omitted(recs, self.cfg_dir))
         if not new:
             return QMessageBox.information(self, "Flow", "Selecciona en la Biblioteca fotos que no estén ya.")
         s["items"] += new

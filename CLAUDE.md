@@ -1791,6 +1791,16 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   `ask_place` (`PlaceDialog`: calco / es mía / no) y `share_notice`. Diálogos por `_info`/`_confirm`/`_ask_text`/
   `_choose_files`/`_place_dialog`. Se engancha en cada distribución con `fold_panel.Fold(módulo, "refs", panel,
   "Referencias", side="right")` (la sesión de diseño). Pruebas en `tests/test_references_ui.py`.
+  Pieza 3 hecha (calco y reglas, `references_calco.py`): el calco = la referencia semitransparente **debajo** del
+  dibujo, fuera del documento: en Vector `doc["view"]["calco"]` (`VectorView.set_calco`/`fit_calco`/`remove_calco`,
+  la pinta `VectorCanvas.paintEvent` antes de `paint_document`), en Graphics aparte en `<diseños>/calcos.json` por id
+  (`GraphicsView.set_calco`…, `Canvas.drawBackground` en la página activa); ni historial, ni capas, ni PNG/SVG/PDF.
+  `CalcoRow` = fila ámbar con candado al final de Capas (opacidad, «Ajustar a la página», «Quitar calco»). Soltar o
+  colocar una referencia «Solo referencia» en Vector (`_files_dropped`) o Graphics (`place_photo`) pregunta con
+  `guard_drop` → `ask_place` (calco / es mía / no). Compartir la omite: `collab.shares` (`is_reference`, también
+  elegida a mano; nota «N referencias no se compartirán»), galerías de Flow (`flow_share.gallery_items(recs, cfg)`,
+  `omitted` + `share_notice`) y el paquete de marca (`_write_assets`, con aviso). Pruebas en
+  `tests/test_references_calco.py`.
 - `.github/workflows/build.yml` — en etiquetas `v*`: pruebas, PyInstaller, selftest del .exe, zip de código,
   sumas y release.
 

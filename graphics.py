@@ -1105,7 +1105,18 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
         self.layers.model().rowsMoved.connect(self._layers_moved)
         self.layers.setToolTip("Ojo: ver u ocultar · candado: bloquear · doble clic: cambiar el nombre · "
                                "arrastra para cambiar el orden")
-        self.right_tabs.addTab(self.layers, "Capas")
+        import references_calco as RCA          # fila especial del calco al final de Capas: no es una capa
+        self.calco_row = RCA.CalcoRow()
+        self.calco_row.opacityChanged.connect(self._calco_opacity)
+        self.calco_row.fitRequested.connect(self.fit_calco)
+        self.calco_row.removeRequested.connect(self.remove_calco)
+        lw = QWidget()
+        lv = QVBoxLayout(lw)
+        lv.setContentsMargins(0, 0, 0, 0)
+        lv.setSpacing(6)
+        lv.addWidget(self.layers, 1)
+        lv.addWidget(self.calco_row)
+        self.right_tabs.addTab(lw, "Capas")
         v.addWidget(self.right_tabs)
         return w
 
@@ -1359,6 +1370,7 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
         self.d = G.ensure_pages(d)
         self.undo_st, self.redo_st = [], []
         self._last = self._snap()
+        self._load_calco()
         self.name.setText(d.get("name", ""))
         self.size_lbl.setText(G.size_label(d))
         self.top_size.setText("· " + G.size_label(d))
@@ -1375,6 +1387,41 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
             note = GVL.summary(self.d)
             if note:
                 self.saved_lbl.setText(SL.tr(note))
+
+    # ---------------------------------------------------------- calco (referencias de apoyo)
+    def _load_calco(self):
+        import references_calco as RCA
+        self.calco = RCA.load_side(self.ddir, self.d.get("id", ""))
+        if hasattr(self, "calco_row"):
+            self.calco_row.show_for(self.calco)
+
+    def _put_calco(self, calco):
+        import references_calco as RCA
+        self.calco = calco
+        try:
+            RCA.save_side(self.ddir, self.d.get("id", ""), calco)
+        except OSError:
+            pass
+        self.calco_row.show_for(calco)
+        self.canvas.viewport().update()
+
+    def set_calco(self, path: str, ref: str = ""):
+        """La referencia como calco bajo la página activa (`references_ui.calcoRequested`)."""
+        import references_calco as RCA
+        if path and os.path.isfile(path):
+            self._put_calco(RCA.make(path, ref, [0, 0, self.d["w"], self.d["h"]], page_index=self.d.get("page", 0)))
+
+    def _calco_opacity(self, op: float):
+        if self.calco:
+            self._put_calco(dict(self.calco, opacity=op))
+
+    def fit_calco(self):
+        import references_calco as RCA
+        if self.calco:
+            self._put_calco(dict(RCA.fit(self.calco, [0, 0, self.d["w"], self.d["h"]]), page=self.d.get("page", 0)))
+
+    def remove_calco(self):
+        self._put_calco(None)
 
     def new_design(self, preset: str):
         self.load_design(G.design_from_preset(preset))
@@ -1893,6 +1940,12 @@ class GraphicsView(PropsMixin, ToolsMixin, BrandMixin, QWidget):
     def place_photo(self, path, at: QPointF | None = None):
         if not path or not os.path.exists(path):
             return
+        import references_calco as RCA     # una referencia «Solo referencia»: calco, es mía o no ponerla
+        how = RCA.guard_drop(self, path, self.cfg_dir, self.d.get("name", ""))
+        if how is None:
+            return
+        if how == "calco":
+            return self.set_calco(path)
         if path.lower().endswith(".svg"):
             return self._place_svg(path, at)
         if path.lower().endswith(".pfvector"):

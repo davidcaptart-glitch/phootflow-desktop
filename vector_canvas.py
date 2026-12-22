@@ -791,8 +791,10 @@ class VectorCanvas(QWidget):
             p.end()
             return
         grid = self.doc.get("grid") or VM.GRID_DEFAULT
+        import references_calco as RCA        # el calco: debajo del dibujo, fuera del documento (no se exporta)
+        calco = (self.doc.get("view") or {}).get("calco")
         key = (self._doc_rev, self.zoom, tuple(self.pan), self.rotation, self.width(), self.height(), bool(self.view_opt("grid")),
-               grid["size"], grid["every"])
+               grid["size"], grid["every"], RCA.key(calco))
         if self.raster.paint_live(p):  # pintando píxeles: debajo + el nodo + encima, sin rehacer la caché
             pass
         elif self._cache is None or self._cache_key != key:
@@ -806,6 +808,7 @@ class VectorCanvas(QWidget):
             if self.view_opt("grid"):
                 self._paint_grid(q)
             q.setTransform(VR.qtransform(self.view()))
+            RCA.paint(q, calco)
             VR.paint_document(q, self.doc)
             q.end()
             self._cache, self._cache_key = pm, key

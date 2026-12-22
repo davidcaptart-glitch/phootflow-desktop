@@ -270,12 +270,17 @@ def _write_templates(folder: str, b: dict, notes: list[str]) -> list[str]:
     return out
 
 
-def _write_assets(folder: str, b: dict, notes: list[str]) -> list[str]:
-    out = []
+def _write_assets(folder: str, b: dict, notes: list[str], cfg: str = "") -> list[str]:
+    from references import model as RM
+    known = RM.ref_only_paths(cfg) if cfg else set()
+    out, refs = [], 0
     for r in b.get("assets") or []:
         if r.get("status") not in APPROVED:
             continue
         src = (r.get("asset") or {}).get("path", "")
+        if src and RM.is_ref_only(src, cfg, known):      # referencia de apoyo: nunca sale en el paquete
+            refs += 1
+            continue
         if not os.path.isfile(src):
             notes.append(f"Recurso «{(r.get('asset') or {}).get('name')}»: no se encuentra el archivo.")
             continue
@@ -284,6 +289,9 @@ def _write_assets(folder: str, b: dict, notes: list[str]) -> list[str]:
         dst = _unique(os.path.join(sub, os.path.basename(src)))
         shutil.copy2(src, dst)
         out.append(dst)
+    if refs:
+        notes.append(("1 referencia no se incluye" if refs == 1 else f"{refs} referencias no se incluyen")
+                     + ": son solo referencia.")
     return out
 
 
@@ -332,7 +340,7 @@ def build(cfg: str, b: dict, contents=tuple(CONTENTS), name: str = "") -> dict:
         elif k == "templates":
             files += _write_templates(dst, b, notes)
         elif k == "assets":
-            files += _write_assets(dst, b, notes)
+            files += _write_assets(dst, b, notes, cfg)
     readme = os.path.join(folder, "LEEME.txt")
     with open(readme, "w", encoding="utf-8", newline="\n") as fh:
         fh.write(_readme(b, contents, notes))

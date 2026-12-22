@@ -698,6 +698,10 @@ class Canvas(QGraphicsView):
             p.fillRect(pr.translated(4 / s, 5 / s), QColor(0, 0, 0, 110))
             if j == cur:
                 p.fillRect(pr, G.qcolor(self.d.get("bg", "#FFFFFF")))
+                calco = getattr(self.owner, "calco", None)      # referencia de apoyo: debajo, fuera del diseño
+                if calco and calco.get("page", 0) == cur:
+                    import references_calco as RCA
+                    RCA.paint(p, calco)
             else:
                 p.drawImage(pr, self._page_image(j))
 
