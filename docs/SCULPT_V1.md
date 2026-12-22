@@ -86,3 +86,18 @@ también se deshace, y ahí se conserva la malla de antes.
 
 Límites: un pincel mueve puntos, no añade triángulos. Estirar mucho deja triángulos largos, y a mano se puede hacer que la malla se
 atraviese; `mesh.self_cuts` lo encuentra. Subir el detalle de una parte ya esculpida conserva lo esculpido, de forma aproximada.
+
+## 4. Guardar, abrir y exportar
+
+`sculpt/store.py`, `scene.py` y `export.py`. Pruebas en `tests/test_sculpt_store.py`.
+
+- **Guardar.** El JSON con las recetas, y aparte cada malla y cada textura con su huella por nombre. Solo se escribe la malla que cambia. El
+  personaje de prueba ocupa 1,2 MB; guardarlo entero la primera vez cuesta 1,2 s, después 0,1 s, y abrirlo 0,2 s. Hay autoguardado, versiones, papelera y copia.
+- **Archivo dañado o a ceros.** Se aparta con la fecha y se abre lo último bueno, diciendo cuál. Si lo dañado es la malla de una parte, el
+  resto sigue como estaba y esa parte vuelve con su última malla buena; si no hay ninguna, recién hecha del dibujo. Un archivo de un PhootFlow más nuevo no se toca.
+- **Exportar GLB, OBJ y STL.** Se escribe en una carpeta aparte, se vuelve a leer y se compara: partes, triángulos, mallas cerradas, volumen,
+  medidas y, en GLB y OBJ, colores y dibujos. Si algo no cuadra, el archivo que hubiera sigue como estaba. 0,5–0,9 s con 36.000 triángulos. Un OBJ
+  no pisa un `.mtl` o un `.png` ajeno que se llame igual.
+- **Avisa** si una parte se atraviesa a sí misma, y en STL de que son cuerpos sueltos y no una sola piel.
+
+Límites: un `.pfsculpt` suelto no lleva dentro sus mallas; para pasarlo a otro PC hará falta un paquete. RENDER lee GLB y OBJ, no STL.
