@@ -186,6 +186,46 @@ class PrivacyTest(Base):
         self.assertTrue(any("sin confirmar" in w for w in p["warnings"]), p["warnings"])
 
 
+class DetailsTest(Base):
+    """Las dos correcciones del coordinador (D-232): fotos que no se saben y lo sin confirmar no cuenta."""
+
+    def test_unknown_photos_are_checked_with_all_and_warned(self):
+        cat = C.Catalog.for_cfg(self.cfg, with_adapters=False)
+        self.addCleanup(cat.close)
+        pr = P.Proposals(self.cfg, self.hist, catalog=cat, render=fake_render)
+        self.addCleanup(pr.close)
+        bad = os.path.join(self.tmp, "marta.jpg")
+        fake_render({}, {}, {"x": 5}, bad)
+        a = cat.add_asset(bad)
+        no = cat.create_entity("person", "Marta", data={"consent_publish": "no"})
+        cat.relate(a["ref"], "depicts", no["ref"])
+        p = pr.create(self.fid, [self.b1, self.b2], self.people, sources={self.b1: [], self.b2: []})
+        self.assertEqual(p["warnings"], [])                                 # se sabe: no llevan fotos
+        with self.assertRaises(P.PrivacyBlocked) as e:                      # b2 None: con todas, y bloquea
+            pr.create(self.fid, [self.b1, self.b2], self.people, sources={self.b1: [bad], self.b2: None})
+        self.assertEqual(set(e.exception.branches), {self.b1, self.b2})
+        q = pr.create(self.fid, [self.b1, self.b2], self.people, sources={self.b1: [], self.b2: None})
+        self.assertEqual(q["warnings"], ["De la Propuesta 2 no se ha podido saber qué fotos lleva: no se ha "
+                                         "podido comprobar quién sale. Revísalo antes de enviar."])
+        r = pr.create(self.fid, [self.b1, self.b2], self.people)            # nada dicho: ninguna se sabe
+        self.assertIn("la Propuesta 1 y la Propuesta 2", r["warnings"][0])
+        self.assertTrue(pr.recheck(r["id"])["warnings"])                    # y se vuelve a avisar al enviar
+
+    def test_unconfirmed_choice_does_not_count(self):
+        people = [dict(x, chooses=True) for x in self.people]
+        p = self.make(people=people)
+        self.pr.choose(p["id"], "ana", self.b1, transport="drive", verified=False)
+        self.pr.choose(p["id"], "luis", self.b3)
+        ch = self.pr.chosen(p["id"])
+        self.assertEqual((ch["branch"], ch["disagree"]), (None, ""))       # sin «decides tú» todavía
+        self.assertEqual((ch["waiting"], ch["unconfirmed"]), (["Ana"], ["Ana"]))
+        self.pr.choose(p["id"], "ana", self.b3, transport="drive", verified=False)
+        self.assertIsNone(self.pr.chosen(p["id"])["branch"])               # coinciden, pero sin confirmar
+        self.pr.choose(p["id"], "ana", self.b1)                              # confirmada
+        self.assertEqual(self.pr.chosen(p["id"])["disagree"],
+                         "Ana eligió la Propuesta 1 y Luis la Propuesta 3: decides tú.")
+
+
 class BranchPrivacyTest(Base):
     """Privacidad por rama (coordinador, 22/12): bloquea solo su rama y no se quita sola; lo que no tiene rama vale
     para todas; se comprueba otra vez al enviar; quedan al menos 2 ramas."""

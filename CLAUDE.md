@@ -1805,8 +1805,10 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   ajustes de la rama, Graphics y Vector pintan; los demás, `CannotRender`); el cliente ve «Propuesta n» o el nombre que
   pongas, nunca el de la rama ni el del archivo. Una revisión de `collab.review` (clave = rama, versión = huella).
   Por defecto elige una sola persona y las demás opinan; con varias, `chosen` solo da elegida si coinciden («Ana eligió
-  la Propuesta 1 y Luis la Propuesta 3: decides tú»); lo que decides tú manda. Quién sale, por rama (`sources` =
-  {rama: [fotos]}; sin rama o sin fotos conocidas, todas): un «no» confirmado bloquea el envío (`PrivacyBlocked`, qué
+  la Propuesta 1 y Luis la Propuesta 3: decides tú»); lo que decides tú manda; solo cuenta lo confirmado (una elección sin verificar no elige ni hace «decides tú»).
+  Quién sale, por rama (`sources` =
+  {rama: [fotos]}; una lista sin rama = todas; `[]` = sin fotos; None o sin clave = no se sabe: se comprueba con
+  todas y se avisa): un «no» confirmado bloquea el envío (`PrivacyBlocked`, qué
   rama y qué foto) hasta que el fotógrafo la quite (`remove_branch`, quedan ≥ 2); no saber quién sale avisa. Se
   comprueba otra vez al enviar o reenviar (`recheck`); ya enviada, avisa y ofrece quitar el acceso, sin hacerlo. Lo de Drive llega a la bandeja (D-20) y cuenta al confirmarlo. `apply_choice` solo si
   la rama sigue con la huella propuesta: aprobada + hito «Elegida por el cliente» (`CHOSEN_TAG`). Envío

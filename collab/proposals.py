@@ -73,6 +73,13 @@ def _sha(path: str) -> str:
     return h.hexdigest()
 
 
+def _named(label: str | None) -> str:
+    """«la Propuesta 2» o «Luz de tarde» para una frase."""
+    if not label:
+        return "una alternativa"
+    return f"la {label}" if label.startswith("Propuesta") else f"«{label}»"
+
+
 def _label(p: dict, branch: str) -> str:
     return next((it["label"] for it in p["items"] if it["branch"] == branch), "?")
 
@@ -133,35 +140,49 @@ class Proposals:
 
     # ------------------------------------------------------------------ comprobar
     @staticmethod
-    def norm_sources(sources, branch_ids) -> dict[str, list[str]]:
-        """{rama: [fotos]} de cada rama de la propuesta: lo de `ALL` (o una lista sin rama) va en todas; una rama de
-        la que no se sabe qué fotos lleva se comprueba con todas las conocidas."""
-        if not sources:
-            return {b: [] for b in branch_ids}
+    def norm_sources(sources, branch_ids) -> dict[str, list[str] | None]:
+        """{rama: [fotos] | None} de cada rama de la propuesta. `[]` = se sabe que no lleva fotos; None (o la rama sin
+        clave, o `sources` None) = **no se ha podido saber**: `check` la comprueba con todas las fotos conocidas y lo
+        avisa. Lo de `ALL` (o una lista sin rama) va en todas."""
+        if sources is None:
+            return {b: None for b in branch_ids}
         if not isinstance(sources, dict):
             sources = {ALL: list(sources)}
         common = list(sources.get(ALL) or [])
-        known = {b: list(v or []) for b, v in sources.items() if b != ALL}
-        every = list(dict.fromkeys(common + [x for v in known.values() for x in v]))
-        out = {}
+        out: dict[str, list[str] | None] = {}
         for b in branch_ids:
-            out[b] = list(dict.fromkeys(common + known[b])) if b in known else every
+            v = sources.get(b)
+            out[b] = None if v is None else list(dict.fromkeys(common + list(v)))
+        if ALL in sources and ALL not in branch_ids and not any(b in sources for b in branch_ids):
+            out = {b: list(common) for b in branch_ids}        # solo la lista común: se sabe, vale para todas
         return out
 
-    def check(self, sources=(), branch_ids=None) -> dict:
+    def check(self, sources=None, branch_ids=None, labels: dict | None = None) -> dict:
         """{blocked: {rama: [motivos]}, warnings: [avisos]}. Con una lista (sin ramas) la clave es `ALL`. Un «no»
-        confirmado bloquea su rama; no saber quién sale solo avisa."""
+        confirmado bloquea su rama; no saber quién sale solo avisa. Una rama de la que no se sabe qué fotos lleva se
+        comprueba con todas las conocidas y se avisa (`labels` = {rama: nombre para el aviso})."""
         if branch_ids is None:
             branch_ids = [ALL]
             sources = {ALL: list(sources or [])} if not isinstance(sources, dict) else sources
         per = self.norm_sources(sources, branch_ids)
-        blocked: dict[str, list[str]] = {}
+        labels = labels or {}
+        known = list(dict.fromkeys(x for v in per.values() if v for x in v))
+        unknown = [b for b, v in per.items() if v is None]
         warns: list[str] = []
+        if unknown:
+            names = [_named(labels.get(b)) for b in unknown]
+            what = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " y " + names[-1]
+            warns.append(f"De {what} no se ha podido saber qué fotos lleva" + ("n" if len(names) > 1 else "") +
+                         (": se ha comprobado con todas las de la propuesta." if known else
+                          ": no se ha podido comprobar quién sale. Revísalo antes de enviar."))
+        per = {b: (known if v is None else v) for b, v in per.items()}
+        blocked: dict[str, list[str]] = {}
         paths = list(dict.fromkeys(x for v in per.values() for x in v))
         if not paths:
-            return {"blocked": {}, "warnings": []}
+            return {"blocked": {}, "warnings": warns}
         if self.cat is None:
-            return {"blocked": {}, "warnings": ["No se ha podido comprobar quién sale: LIBRARY no está disponible."]}
+            return {"blocked": {}, "warnings": warns + ["No se ha podido comprobar quién sale: LIBRARY no está "
+                                                        "disponible."]}
         from entity_hub.hub import Hub
         hub = Hub(self.cat, self.cfg)
         verdict = {}
@@ -201,7 +222,7 @@ class Proposals:
         `PrivacyBlocked` (con `sent` si ya se envió: se ofrece quitar el acceso, no se hace solo); devuelve los avisos."""
         p = self.get(rid)
         branches = [it["branch"] for it in p["items"]]
-        chk = self.check(p.get("sources") or {}, branches)
+        chk = self.check(p.get("sources"), branches, {it["branch"]: it["label"] for it in p["items"]})
         p["warnings"] = chk["warnings"]
         self.save(p)
         if chk["blocked"]:
@@ -241,7 +262,7 @@ class Proposals:
 
     # ------------------------------------------------------------------ crear
     def create(self, fid: str, branch_ids, people, labels: dict | None = None, title: str = "",
-               sources=(), message: str = "", by: str = OWNER) -> dict:
+               sources=None, message: str = "", by: str = OWNER) -> dict:
         """Nueva propuesta (aún sin enviar). `people` = [{id, name, email, chooses?}] (si nadie elige, elige la
         primera). `labels` = {rama: nombre para el cliente}. Devuelve la propuesta con `warnings`."""
         branch_ids = list(dict.fromkeys(branch_ids))
@@ -270,7 +291,9 @@ class Proposals:
             if b["head"] is None:
                 raise M.CollabError(f"«{b['name']}» está vacía.")
             heads.append(b)
-        chk = self.check(sources, branch_ids)
+        labels = labels or {}
+        chk = self.check(sources, branch_ids, {b: (labels.get(b) or "").strip() or f"Propuesta {n}"
+                                               for n, b in enumerate(branch_ids, 1)})
         if chk["blocked"]:
             raise PrivacyBlocked(self._blocked_text(chk["blocked"], [], {b["id"]: b["name"] for b in heads}),
                                  chk["blocked"])
@@ -369,14 +392,18 @@ class Proposals:
         return out
 
     def chosen(self, rid: str) -> dict:
-        """{branch | None, label, by: [...], waiting: [nombres], disagree: frase | ""}. Lo que eliges tú manda; si
-        no, solo hay elegida cuando todos los que eligen coinciden."""
+        """{branch | None, label, by: [...], waiting: [nombres], unconfirmed: [nombres], disagree: frase | ""}. Lo que
+        eliges tú manda; si no, solo hay elegida cuando todos los que eligen coinciden. **Solo cuenta lo confirmado**
+        (D-232): una elección sin verificar no elige, no hace «decides tú» y su persona sigue esperando."""
         p = self.get(rid)
-        picks = self.picks(rid)
+        allp = self.picks(rid)
+        picks = {k: v for k, v in allp.items() if v["verified"]}
+        unconfirmed = [x["name"] for x in p["people"] if x["id"] in allp and x["id"] not in picks]
         names = {x["id"]: x["name"] for x in p["people"]}
         if OWNER in picks:
             pk = picks[OWNER]
-            return {"branch": pk["branch"], "label": pk["label"], "by": [OWNER], "waiting": [], "disagree": ""}
+            return {"branch": pk["branch"], "label": pk["label"], "by": [OWNER], "waiting": [], "disagree": "",
+                    "unconfirmed": unconfirmed}
         choosers = [x["id"] for x in p["people"] if x["chooses"]]
         got = {pid: picks[pid] for pid in choosers if pid in picks}
         waiting = [names[pid] for pid in choosers if pid not in got]
@@ -389,11 +416,13 @@ class Proposals:
                 parts.append(f"{names[pid]} {'eligió ' if not parts else ''}{what}")
             text = ", ".join(parts[:-1]) + " y " + parts[-1]
             return {"branch": None, "label": "", "by": list(got), "waiting": waiting,
-                    "disagree": text + ": decides tú."}
+                    "disagree": text + ": decides tú.", "unconfirmed": unconfirmed}
         if got and not waiting:
             pk = next(iter(got.values()))
-            return {"branch": pk["branch"], "label": pk["label"], "by": list(got), "waiting": [], "disagree": ""}
-        return {"branch": None, "label": "", "by": list(got), "waiting": waiting, "disagree": ""}
+            return {"branch": pk["branch"], "label": pk["label"], "by": list(got), "waiting": [], "disagree": "",
+                    "unconfirmed": unconfirmed}
+        return {"branch": None, "label": "", "by": list(got), "waiting": waiting, "disagree": "",
+                "unconfirmed": unconfirmed}
 
     # ------------------------------------------------------------------ lo que llega de Drive (D-20)
     def ingest(self, rid: str, pid: str, branch: str, file_id: str, comment_id: str, text: str,
