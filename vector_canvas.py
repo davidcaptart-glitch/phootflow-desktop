@@ -73,7 +73,7 @@ HINTS = {
 }
 HANDLES = ("nw", "n", "ne", "e", "se", "s", "sw", "w")
 RULER = 20  # grosor de las reglas, en píxeles
-CANVAS_BG = T.BG  # alrededor de las mesas: el lienzo neutro del estilo común (theme.py)
+CANVAS_BG = T.PASTEBOARD  # alrededor de las mesas: el gris de la maqueta aprobada (theme.py)
 RULER_BG = T.CHROME
 GUIDE_COLOR = QColor(0, 194, 255)
 H_SIZE = 7
