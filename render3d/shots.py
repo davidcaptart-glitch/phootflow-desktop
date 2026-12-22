@@ -97,15 +97,26 @@ def set_focal(s: dict, focal: float, keep: bool = True) -> None:
     s["view"] = c.state()
 
 
+def _seen(s: dict) -> list:
+    """Desde dónde mira la toma, redondeado: para saber si alguien la ha movido."""
+    c = camera(s)
+    return [f"{v:.5g}" for v in (*c.eye(), *c.axes()[2], c.dist, s["focal"])]
+
+
 def set_size(s: dict, w: int, h: int) -> None:
-    """Cambia la proporción sin dejar fuera lo que se veía en el centro: se conserva el lado que se queda corto."""
-    c, (w0, h0) = camera(s), s["size"]
+    """Cambia la proporción sin dejar fuera lo que se veía en el centro: se conserva el lado que se queda corto.
+    El encuadre de partida se recuerda en `fit` mientras nadie mueva la cámara: probar formatos no la aleja cada vez más."""
+    c, (w0, h0), was = camera(s), s["size"], s.get("fit")
     half = c.half
+    if isinstance(was, dict) and was.get("view") == _seen(s):
+        half, (w0, h0) = float(was["half"]), was["size"]
+    start = {"half": half, "size": [w0, h0]}
     s["size"] = clean({"size": [w, h]})["size"]
     a0, a = w0 / h0, s["size"][0] / s["size"][1]
     c.fov = fov(s["focal"], s["size"]) if not c.ortho else c.fov
     c.dist = half * max(1.0, a0 / a) / math.tan(math.radians(c.fov) / 2)
     s["view"] = c.state()
+    s["fit"] = {**start, "view": _seen(s)}
 
 
 def ratio_size(ratio: str, long: int = 3750) -> list[int]:

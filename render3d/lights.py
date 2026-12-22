@@ -141,7 +141,10 @@ def apply(doc: dict, sc: dict, blobs: SD.Blobs, recipe_id: str) -> None:
         set_backdrop(doc, sc, blobs, r["backdrop"])
 
 
-def backdrop_prim(radius: float, width: float = 14.0, front: float = 7.0, back: float = 2.6, high: float = 6.0, bend: float = 1.6) -> dict:
+WIDTH = 14.0                             # ancho del fondo infinito, en radios de lo que se fotografía
+
+
+def backdrop_prim(radius: float, width: float = WIDTH, front: float = 7.0, back: float = 2.6, high: float = 6.0, bend: float = 1.6) -> dict:
     """Suelo, curva y pared en una sola superficie lisa, con el suelo en y = 0 (medidas en radios)."""
     a = np.linspace(0, math.pi / 2, 25)
     prof = np.concatenate([[[front, 0.0, 0.0, 1.0]],
@@ -163,6 +166,15 @@ def remove_backdrop(doc: dict) -> None:
     ids = [n["id"] for n in doc["nodes"] if n.get("role") == "backdrop"]
     if ids:
         SD.remove_nodes(doc, ids)
+
+
+def backdrop_short(sc: dict) -> bool:
+    """¿El fondo infinito se ha quedado pequeño para lo que hay ahora en la escena?"""
+    b = backdrop(sc)
+    if b is None:
+        return False
+    p = sc["meshes"][b["mesh"]]["prims"][0]["pos"] @ SC.world_matrices(sc)[b["id"]][:3, :3].T
+    return float(np.ptp(p[:, 0])) < 0.98 * WIDTH * subject(sc)[1]
 
 
 def set_backdrop(doc: dict, sc: dict, blobs: SD.Blobs, color: str | None = None) -> str:

@@ -439,6 +439,11 @@ class RenderView(QWidget):
                 self.docChanged.emit()
             self.sc, _n = SD.resolve(self.doc, self.blobs)
             self._ready(self.doc.get("ready") or "white")
+        elif LT.backdrop(self.doc):                   # con más cosas, el fondo se queda corto y se le vería el borde
+            self.sc, _n = SD.resolve(self.doc, self.blobs)
+            if LT.backdrop_short(self.sc):
+                LT.set_backdrop(self.doc, self.sc, self.blobs)
+                self._bases()
         self.states.update({m: LNK.state(self.cfg, self.doc, m) for m in mids})
         self.commit(label, fit=not self.through)
         self.viewer.select([roots[-1]])

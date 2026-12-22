@@ -108,6 +108,31 @@ class Escena(Base):
         self.assertTrue(w.open_id(pid))
         self.assertEqual(w.doc["nodes"], v.doc["nodes"])
 
+    def test_el_fondo_crece_con_lo_que_se_trae(self):
+        """Con más modelos, el fondo infinito se rehace a la medida: antes se le veía el borde."""
+        v = self.v
+        v.ready("sand")
+        v.open_path(self.path)
+        color = v.doc["materials"][MT.of(v.doc, RV.LT.backdrop(v.doc)["id"])]["color"]
+        for _ in range(3):
+            v.import_file(self.path)
+        self.assertFalse(RV.LT.backdrop_short(v.sc))
+        self.assertEqual(len([n for n in v.doc["nodes"] if n.get("role") == "backdrop"]), 1)
+        self.assertEqual(v.doc["materials"][MT.of(v.doc, RV.LT.backdrop(v.doc)["id"])]["color"], color)
+        v.undo()
+        self.assertFalse(RV.LT.backdrop_short(v.sc))
+
+    def test_el_boton_dice_la_tecla_de_lo_que_va_a_hacer(self):
+        v = self.v
+        v.open_path(self.path)
+        said = []
+        for k in ("image", "turntable", "path"):
+            v.set_output(kind=k)
+            said.append(v.ui.go.text())
+        self.assertEqual(said[0], "Renderizar · F12")
+        self.assertEqual(len(set(said)), 3)
+        self.assertTrue(said[1].endswith("+F12") and said[2].startswith("Renderizar · Ctrl"), said)
+
     def test_el_segundo_modelo_se_pone_al_lado(self):
         v = self.v
         v.open_path(self.path)

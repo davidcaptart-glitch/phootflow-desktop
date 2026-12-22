@@ -60,6 +60,22 @@ class Tomas(unittest.TestCase):
         self.assertEqual(SH.ratio_size("4:5"), [3000, 3750])
         self.assertEqual(SH.ratio_size("16:9", 1920), [1920, 1080])
 
+    def test_trying_ratios_comes_back(self):
+        """Primero el ancho y luego el alto, o probar formatos: al volver al de partida, el mismo encuadre."""
+        s = SH.new(one(), size=(3000, 3750))
+        d = SH.camera(s).dist
+        SH.set_size(s, 800, 3750)
+        self.assertGreater(SH.camera(s).dist, d * 2)
+        SH.set_size(s, 800, 1000)
+        self.assertAlmostEqual(SH.camera(s).dist, d, delta=d * 1e-6)
+        SH.set_size(s, 1000, 400)
+        c = SH.camera(s)
+        c.dist *= 2                                                          # la mueve el fotógrafo: ese es el encuadre nuevo
+        s["view"] = c.state()
+        SH.set_size(s, 1000, 500)
+        SH.set_size(s, 1000, 400)
+        self.assertAlmostEqual(SH.camera(s).half, c.half, delta=c.half * 1e-6)
+
     def test_depth_of_field(self):
         s = SH.new(one(), focal=85)
         self.assertIsNone(SH.depth_of_field(s))

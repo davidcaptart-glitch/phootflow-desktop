@@ -1222,6 +1222,9 @@ class Ui(QObject):
         self.secs.blockSignals(False)
         why = v.why_not()
         self.go.setEnabled(not why)
+        from actions import bind as AB
+        keys = AB.display_keys(AB.keys_for("render.output." + {"path": "video"}.get(o["kind"], o["kind"])))      # cada salida tiene su tecla
+        self.go.setText(tr("Renderizar") + (" · " + keys if keys else ""))
         self.go.setToolTip(why)
         self.bar.setCurrentIndex(1 if j is not None and not j.is_final else 0)
         self.place()
