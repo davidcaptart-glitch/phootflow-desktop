@@ -897,6 +897,17 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   escribe y se queda para la siguiente esquina. Herramientas `tec_trim`/`tec_extend`/`tec_fillet`/`tec_split`
   (Mayús+T/G/R/K, «empalmar» en la búsqueda) en el grupo «Técnico»; `VC.HINTS` explica cada herramienta técnica en
   la píldora. Pruebas en `tests/test_vector_technical_edit.py` y `tests/test_vector_technical_tools.py`.
+  Contornos (pieza 5): motor sin Qt `vector_technical_contours.check(doc, capa)` → `Report` (items + closed) sobre
+  `sketch2d.profile.profiles` sin lo de construcción: «Abierto aquí» una vez por hueco (las dos puntas más cercanas;
+  las de una misma curva solo si están cerca para su largo, si no «va suelta») con dónde (`_where`: esquina o lado
+  respecto de lo dibujado + mm) y «falta 0,4 mm para cerrar»; «Se cruza aquí» con lo que es cada curva («el círculo
+  de Ø 10», una pareja = un aviso «en 2 sitios»); «Se juntan aquí»; «El arco no cuadra»; sin avisos, cada región
+  «Contorno de 120 × 80 mm · 5 agujeros · 8 807 mm²». Panel `vector_technical_contours_ui.ContoursPanel` en el
+  DockHost («contours», en `vector_studio.PERSONAS`; `vector_hooks.add_panels`): se rehace solo (150 ms tras cada
+  cambio), «Ir al punto» (`go_to`: centra, acerca para que 12 mm ocupen un tercio y un anillo del color del aviso
+  2,5 s, `paint_flash` desde `paint_points`), «✓ Cerrado · listo para FORMS» y «Llevar a FORMS · Próximamente»;
+  se abre solo al crear o hacer técnica una capa; acción `vector.tech.contours` en el menú «Capa técnica». Pruebas
+  en `tests/test_vector_technical_contours.py` y `tests/test_vector_technical_tools.py`.
 - `ai_core/` — PHOOTFLOW AI CORE (sin Qt): `jobs.py` (cola de trabajos en hilos, `Job` con progreso, avisos y
   cancelación) y `vectorize/` (AI Vectorization Engine, diseño en `docs/vectorizar_ia_arquitectura.md`). Los
   entornos solo usan `get_engine()`: `submit(origen, perfil, módulo)`, `record`, `cancel`, `profiles()` e

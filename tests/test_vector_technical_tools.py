@@ -43,8 +43,11 @@ class CanvasTest(unittest.TestCase):
         self.lid = VTEU.new_layer(self.v)
         self.c = self.v.canvas
         self.lay = VM.find(self.v.doc, self.lid)[0]
+        APP.processEvents()                                    # el panel Contornos se abre y el lienzo se ajusta
+        self.view0 = (self.c.zoom, list(self.c.pan))
 
     def tearDown(self):
+        self.c.zoom, self.c.pan = self.view0[0], list(self.view0[1])
         self.c.set_tool("select")
         while self.v.history.undo_stack:
             self.v.undo()
@@ -305,6 +308,55 @@ class CanvasTest(unittest.TestCase):
             QTest.qWait(100)
         self.assertFalse(self.v.vx_toast.isVisible())
         self.v.undo()
+
+    def _draw(self, *ents):
+        self.v._do("dibujar", lambda tx: TD.add_entities(tx, self.v.doc, self.lay, list(ents)))
+
+    def test_contours_panel_opens_and_reports(self):
+        import vector_technical_contours_ui as VCU
+        d = self.v.host.docks["contours"]
+        self.assertTrue(d.isVisible())                       # la capa técnica nueva lo abre
+        panel = self.v.contours_panel
+        self._draw({"type": "line", "a": [0.4, 0], "b": [120, 0]}, {"type": "line", "a": [120, 0], "b": [120, 60]},
+                   {"type": "line", "a": [120, 60], "b": [0, 60]}, {"type": "line", "a": [0, 60], "b": [0, 0]})
+        panel.refresh()
+        self.assertEqual([i.kind for i in panel.report.items], ["open"])
+        self.assertEqual(panel.count.text(), "1 aviso")
+        card = next(panel.body.itemAt(k).widget() for k in range(panel.body.count())
+                    if hasattr(panel.body.itemAt(k).widget(), "go"))
+        QTest.mouseClick(card.go, Qt.LeftButton)
+        wx, wy = TD.mm_to_world(self.lay, *card.item.p)
+        sx, sy = self.c.to_screen(wx, wy)
+        self.assertAlmostEqual(sx, self.c.width() / 2, delta=1)
+        self.assertAlmostEqual(sy, self.c.height() / 2, delta=1)
+        self.assertGreaterEqual(self.c.zoom * VTE.PX_PER_MM * 12, self.c.width() / 3 - 1)   # se ve el hueco
+        self.assertEqual(self.c._tech_flash[0], self.lid)
+        self.c.grab()                                          # pinta el anillo sin fallar
+        # cerrado: «listo para FORMS», y FORMS como Próximamente
+        self.v.undo()
+        self._draw({"type": "line", "a": [0, 0], "b": [120, 0]}, {"type": "line", "a": [120, 0], "b": [120, 60]},
+                   {"type": "line", "a": [120, 60], "b": [0, 60]}, {"type": "line", "a": [0, 60], "b": [0, 0]})
+        panel.refresh()
+        self.assertTrue(panel.report.ok)
+        self.assertEqual(panel.count.text(), "todo cerrado")
+        self.assertFalse(panel.soon.isEnabled())
+        self.assertIn("Próximamente", panel.soon.text())
+        VCU.toggle(self.v)
+        self.assertFalse(d.isVisible())
+        VCU.toggle(self.v)
+        self.assertTrue(d.isVisible())
+
+    def test_contours_panel_refreshes_alone_and_without_layer(self):
+        panel = self.v.contours_panel
+        self._draw({"type": "line", "a": [0, 0], "b": [10, 0]})
+        QTest.qWait(300)                                       # se rehace solo tras el cambio
+        self.assertEqual(panel.report.count_text(), "1 aviso")
+        self.assertIn("va suelta", panel.report.items[0].detail)
+        normal = next(n for n in self.v.doc["root"]["children"] if n.get("layer") and not VTE.is_technical(n))
+        self.c.active_layer = normal["id"]
+        panel.refresh()
+        self.assertIsNone(panel.report)
+        self.c.active_layer = self.lid
 
     def test_palette_has_tech_tools(self):
         import vector_layout as VXL

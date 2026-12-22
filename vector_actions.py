@@ -50,6 +50,7 @@ def handlers(view) -> dict:
         "vector.tech.new_layer": lambda: VTEU.new_layer(view),
         "vector.tech.make": lambda: VTEU.make_technical(view),
         "vector.tech.make_normal": lambda: VTEU.make_normal(view),
+        "vector.tech.contours": lambda: __import__("vector_technical_contours_ui").toggle(view),
         "vector.tech.construction": lambda: view.canvas.tech_tools().toggle_construction(),
         "vector.object.symbol_detach": lambda: VSU.detach(view),
         "vector.text.on_path": lambda: VTU.place(view),

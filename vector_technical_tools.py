@@ -435,6 +435,8 @@ def paint_points(canvas, p: QPainter) -> None:
     doc = canvas.doc
     if doc is None:
         return
+    import vector_technical_contours_ui as VCU
+    VCU.paint_flash(canvas, p)                          # «Ir al punto» del panel Contornos
     import sketch2d.vector_bridge as VB
     pen = QPen(QColor(T.TECH), 1.5)
     pen.setCosmetic(True)

@@ -505,6 +505,9 @@ def add_panels(view, host) -> None:
     host.add_panel("effects", "Efectos", view.effects_panel)
     view.paint_brush_panel = PaintBrushPanel(view)
     host.add_panel("paint_brushes", "Pinceles de pintura", view.paint_brush_panel, scroll=False)
+    import vector_technical_contours_ui as VCU
+    view.contours_panel = VCU.ContoursPanel(view)
+    host.add_panel("contours", "Contornos", view.contours_panel)
     view.width_editor = VWU.WidthProfileEditor(view)
     stroke = host.docks.get("stroke")
     page = stroke.widget() if stroke is not None else None

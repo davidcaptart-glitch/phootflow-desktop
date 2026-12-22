@@ -98,6 +98,8 @@ ACTIONS = [
     _doc("tech.new_layer", "Capa técnica nueva", via="menu", keywords="plano cad mm medidas croquis tecnico"),
     _doc("tech.make", "Hacer técnica la capa", via="menu", keywords="plano cad mm exacto croquis tecnico"),
     _doc("tech.make_normal", "Volver a capa normal", via="menu", keywords="quitar tecnica croquis"),
+    _a("tech.contours", "Contornos de la capa técnica (abiertos, cruces, listos para FORMS)", (), kind="panel",
+       effect="view", via="menu", keywords="contorno cerrado abierto cruce forms extruir comprobar tecnico"),
     _a("tech.construction", "Construcción: activar o quitar (líneas de apoyo)", ("Q",), kind="gesture",
        effect="none", keywords="tecnico apoyo discontinua"),
     _a("file.brand_check", "Comprobar marca…", kind="panel", via="menu",

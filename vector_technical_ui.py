@@ -44,6 +44,7 @@ def new_layer(view) -> str | None:
         view.canvas.active_layer = lid
         _rebuild(view)
         _say(view, "Capa técnica nueva: medidas en mm a escala 1:1, con el cero abajo a la izquierda de la mesa.")
+        _show_contours(view)
     return lid
 
 
@@ -67,7 +68,14 @@ def make_technical(view, layer_id: str | None = None) -> dict | None:
     view.canvas.active_layer = lay["id"]
     _rebuild(view)
     _say(view, VTE.describe_technical(rep) + " Ctrl+Z lo deshace.")
+    _show_contours(view)
     return rep
+
+
+def _show_contours(view) -> None:
+    """El panel «Contornos» se abre solo la primera vez que hay una capa técnica a la vista."""
+    import vector_technical_contours_ui as VCU
+    VCU.show(view)
 
 
 def make_normal(view, layer_id: str | None = None) -> dict | None:
