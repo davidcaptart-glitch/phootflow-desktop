@@ -1891,8 +1891,12 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   (`next`); restricciones (`CONSTRAINT_TYPES`) y cotas (`DIM_TYPES`, `measure`) **como datos, sin resolver** (`value`
   número o {expr}, `driving`); una entidad partida guardará `from`; `problems`, `clean` (conserva claves desconocidas)
   y JSON sin perder bits. `geom.curve(sk, ent)` = curva exacta: `point`/`tangent`/`length`/`bbox`/`nearest`
-  (forma cerrada en línea, círculo y arco; elipse y B-spline con Gauss–Legendre adaptativo y Newton). Pruebas en
-  `tests/test_sketch2d_*.py`.
+  (forma cerrada en línea, círculo y arco; elipse y B-spline con Gauss–Legendre adaptativo y Newton).
+  `intersect.intersect(c1, c2, bounded)` → `Hit(t1, t2, p)`: línea, arco y círculo en forma cerrada; con elipse o
+  B-spline, tramos + Newton a `SOLVE`; `bounded=False` = recta infinita y círculo entero (alargar, prolongar);
+  `self_intersect`, `roots`. `snap.snap(sk, p, radio, ref)` (radio en mm, lo convierte quien llama): extremo,
+  intersección, punto medio (por longitud), centro, cuadrante, tangente y perpendicular desde `ref`, prolongación y
+  más cercano; un punto concreto gana a prolongación y más cercano. Pruebas en `tests/test_sketch2d_*.py`.
 - `.github/workflows/build.yml` — en etiquetas `v*`: pruebas, PyInstaller, selftest del .exe, zip de código,
   sumas y release.
 
