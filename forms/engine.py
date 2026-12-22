@@ -24,6 +24,7 @@ ENV = "PHOOTFLOW_OCCT"
 START_SECONDS = 30.0
 SECONDS, MB = 60.0, 4000
 CODES = {
+    "frozen": "FORMS todavía no funciona en la versión .exe de PhootFlow.",
     "missing": "El motor de sólidos no está instalado.",
     "start": "El motor de sólidos no ha podido arrancar.",
     "crashed": "El motor de sólidos se ha cerrado a mitad del trabajo. Tu documento está intacto: vuelve a intentarlo.",
@@ -119,6 +120,8 @@ class Engine:
         with self._lock:
             if self.running:
                 return self.info
+            if getattr(sys, "frozen", False):                # ahí sys.executable es PhootFlow.exe: abriría otra ventana
+                raise EngineError("frozen")
             if not self.packages:
                 raise EngineError("missing")
             self.kill()

@@ -8,6 +8,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
 
 from forms import engine as E
 
@@ -26,6 +27,15 @@ def digest(path: str) -> str:
 
 
 class SinMotor(unittest.TestCase):
+    def test_in_the_exe_it_says_so_and_opens_nothing(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(sys, "frozen", True, create=True), \
+                mock.patch.object(E.subprocess, "Popen") as popen:
+            with self.assertRaises(E.EngineError) as c:
+                E.Engine(d).start()
+        self.assertEqual(c.exception.code, "frozen")
+        self.assertIn(".exe", str(c.exception))
+        popen.assert_not_called()
+
     def test_missing_engine_is_said(self):
         e = E.Engine()
         e.packages = None
