@@ -26,7 +26,7 @@ import engine as E
 import masks as M
 import studio_engine as SE
 
-PROXY_PX = 2048            # el proxy de la ventana (`studio.FULL_PX`; lo comprueba la prueba)
+PROXY_PX = 1600            # el proxy de la ventana (`studio.FULL_PX`; lo comprueba la prueba)
 MEASURE_PX = 1024          # lado de la imagen en la que se mide
 FULL = [0.0, 0.0, 1.0, 1.0]
 MARKS = ("rating", "flag", "label", "client")   # = ratings.MARK_KEYS: nunca las cambia un ajuste

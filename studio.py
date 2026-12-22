@@ -24,6 +24,8 @@ import color_prefs as CP
 import engine as E
 import luts as L
 import ratings as RT
+import studio_actions as SA
+import studio_ai_core as SAC
 import studio_engine as SE
 import compare as CMP
 import zoomview as Z
@@ -682,7 +684,7 @@ class StudioView(QWidget):
         self.thumbs_ready.connect(lambda i: self.film.viewport().update())
         self.proxy_ready.connect(self._on_proxy)
         self.export_progress.connect(self._on_export_progress)
-        import studio_actions as SA  # teclas, Ctrl+K y recetas desde el registro común (actions/studio.py, S11)
+        # teclas, Ctrl+K y recetas desde el registro común (actions/studio.py, S11)
         SA.attach(self)
         self._crop_keys = []  # solo con el marco de recorte a la vista
         for k, ok in (("Return", True), ("Enter", True), ("Escape", False)):
@@ -1634,13 +1636,7 @@ class StudioView(QWidget):
     def _auto_straighten(self):
         if not self.cur or self.cur.path not in self._proxy:
             return
-        lin = self._proxy[self.cur.path][0]
-        f = 1600 / max(lin.shape[:2])
-        if f < 1:
-            lin = cv2.resize(lin, None, fx=f, fy=f, interpolation=cv2.INTER_AREA)
-        srgb = np.where(lin <= 0.0031308, lin * 12.92, 1.055 * np.power(np.maximum(lin, 0), 1 / 2.4) - 0.055)
-        g8 = (np.clip(cv2.cvtColor(srgb.astype(np.float32), cv2.COLOR_RGB2GRAY), 0, 1) * 255).astype(np.uint8)
-        a = E.detect_tilt(g8)
+        a = SAC.vertical_tilt(self._proxy[self.cur.path][0])
         if self.crop_mode:
             self.canvas.crop.target = a
         self._crop_angle(a, "end", history=True)
@@ -3353,17 +3349,13 @@ class StudioView(QWidget):
         """Perspectiva automática («Upright»): nivel, verticales o completo; «off» la quita."""
         if not self.cur or self.cur.path not in self._proxy:
             return
-        st = self.cur.settings
-        if mode == "off":
-            ch, why = {k: SE.DEFAULTS[k] for k in SE.GEO_KEYS}, "Geometría restablecida (el giro se queda)."
-        else:
-            self._geo_changed()
-            ch, why = SE.geo_auto(self._proxy[self.cur.path][0], st, mode)
+        new = SAC.auto_geometry(self.cur.settings, SA.host_of(self).ctx(self.cur), mode)
+        ch, why = new.info["set"], new.info["why"]
         if not ch:
-            self.status.setText(why or "No hay una corrección clara.")
+            self.status.setText(why)
             return
-        self._push_history({"off": "Quitar perspectiva", "level": "Nivel"}.get(mode, "Perspectiva automática"))
-        st.update(ch)
+        self._push_history(new.label)
+        self.cur.settings = new.settings
         for k, v in ch.items():
             r = self.rows.get(k)
             if r is not None:
@@ -3415,8 +3407,7 @@ class StudioView(QWidget):
     def reset(self):
         if self.cur:
             self._push_history()
-            keep = {k: self.cur.settings.get(k) for k in RT.MARK_KEYS}   # la valoración no es un ajuste
-            self.cur.settings = SE.new_settings(**keep)
+            self.cur.settings = SAC.reset(self.cur.settings)             # la valoración no es un ajuste
             self._load_controls()
             self.request(draft=False)
             self._save_timer.start(300)
