@@ -107,6 +107,17 @@ def light(type: str = "sun", **kw) -> dict:
     return li
 
 
+def environment(d=None) -> dict:
+    """El entorno: un estudio procedural (`render3d.glsl.ENVIRONMENTS`) o la foto 360° de `texture`."""
+    d = d if isinstance(d, dict) else {}
+    e = {**ENV, **d}
+    e["kind"] = str(e["kind"])
+    e["strength"] = min(100.0, max(0.0, _num(e["strength"], 1.0)))
+    e["rotation"] = _num(e["rotation"], 0.0) % 360.0
+    e["bg"] = _hex(e["bg"], "")
+    return e
+
+
 def camera(**kw) -> dict:
     c = {**copy.deepcopy(CAMERA), "id": new_id(), **kw}
     for k in ("eye", "target", "up"):

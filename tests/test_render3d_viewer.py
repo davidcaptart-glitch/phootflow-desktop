@@ -336,7 +336,7 @@ class Pintor(unittest.TestCase):
         sc = one()
         self.shot(sc)
         before = {k: v["vao"] for k, v in OFF.r.prims.items()}
-        sc["nodes"][0]["m"] = at(10, 0, 0)
+        sc["nodes"][0]["matrix"] = at(10, 0, 0).tolist()
         self.shot(sc)
         self.assertEqual({k: v["vao"] for k, v in OFF.r.prims.items()}, before)
         self.shot(one(ball(20)))
