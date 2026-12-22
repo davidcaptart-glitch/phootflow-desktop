@@ -21,7 +21,7 @@ camino: función sin estado, esquema propio en el proyecto central, un envío al
 
 **Punto débil de las fuentes.** `actions/bind.run()` solo ve Ctrl+K, las recetas y un botón de Graphics. Las teclas
 (`install_shortcuts` conecta la función directamente al `QShortcut`), los menús (`menu_action` solo pone las teclas)
-y las acciones `via="host"` (Vector, Fashion) no pasan por ella, y Events sigue con sus tuplas. Para contar todas las
+y las acciones `via="host"` (Vector, Fashion y Flow —22/12/2026: sus 68 acciones, 13 con teclas—) no pasan por ella, y Events sigue con sus tuplas. Para contar todas las
 ejecuciones, el enganche debe envolver la función **dentro de `bind()`**, al guardar `_HANDLERS[aid]`, y en los
 anfitriones que instalan sus teclas. Mientras no esté hecho, los recuentos de herramientas son **parciales** y el
 panel lo dice (`18_INSIGHTS_DASHBOARD_SPECIFICATION.md` §2).

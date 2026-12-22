@@ -2,7 +2,8 @@
 
 `attach(main)` (lo llama `Main.__init__`) enlaza las acciones (Ctrl+K del Shell, recetas de Academy, «Hazlo por
 mí») e instala las teclas `via="shortcut"` del registro en la ventana, con el contexto de los QShortcut de antes.
-Events no tiene historial de deshacer: las recetas que lo toquen son asistidas (`academy.recipe`).
+Events no tiene historial de deshacer: las recetas que lo toquen son asistidas (`academy.recipe`, se pregunta cada
+paso), pero `RecipeHistory` deja que «Deshacer la receta» devuelva lo que marcó (conservar, descartar, favorita).
 """
 from __future__ import annotations
 
@@ -57,9 +58,54 @@ def handlers(main) -> dict:
     }
 
 
+class RecipeHistory:
+    """Historial de Events para las recetas de Academy (`actions.bind`): lo que una receta puede cambiar aquí son
+    las marcas de cada foto (conservar, motivo del descarte, favorita). El token es la carpeta de la sesión + esas
+    marcas; `rollback` las devuelve y guarda la revisión. Events no tiene Ctrl+Z: no es «un paso más»."""
+
+    def __init__(self, main):
+        self.main = main
+
+    def _out(self) -> str:
+        try:
+            return self.main.out_dir() or ""
+        except Exception:  # noqa: BLE001
+            return ""
+
+    def token(self):
+        m = self.main
+        if not getattr(m, "photos", None):
+            return None
+        return self._out(), tuple((p.path, bool(p.keep), p.reason or "", bool(p.fav)) for p in m.photos)
+
+    def rollback(self, token) -> bool:
+        m = self.main
+        if not token or token[0] != self._out():
+            return False
+        marks = {path: (keep, reason, fav) for path, keep, reason, fav in token[1]}
+        if set(marks) != {p.path for p in m.photos}:
+            return False                                   # ya es otra sesión u otras fotos
+        if token == self.token():
+            return True
+        for p in m.photos:
+            p.keep, p.reason, p.fav = marks[p.path]
+        for fn in ("refresh_counts", "apply_filter", "save_review"):
+            if callable(getattr(m, fn, None)):
+                getattr(m, fn)()
+        if callable(getattr(m, "on_select", None)) and getattr(m, "grid", None) is not None:
+            m.on_select(m.grid.currentRow())
+            m.grid.viewport().update()
+        return True
+
+    def describe(self) -> str:
+        out = self._out()
+        import os
+        return f"la sesión «{os.path.basename(out.rstrip(os.sep)) or out}»" if out else "la sesión abierta"
+
+
 def attach(main) -> list:
     """Enlaza las acciones con la ventana de Events e instala sus teclas (contexto de ventana, como los QShortcut
     de antes). Devuelve los QShortcut creados."""
     R.load_builtin()
-    AB.bind("events", handlers(main))
+    AB.bind("events", handlers(main), history=RecipeHistory(main))
     return AB.install_shortcuts(main, "events", context=Qt.WindowShortcut)

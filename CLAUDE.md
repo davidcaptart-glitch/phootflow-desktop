@@ -312,7 +312,10 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   cambió nada no cuenta como hecho) y «Deshacer la receta» (`undo_recipe` a los `checkpoints` por entorno). Historial
   común en `actions.bind`: `bind(…, history=)` con `token()`/`rollback(token)`/`describe()`, `AB.history(env)`;
   Graphics: `_RecipeHistory` + `history_token`/`history_rollback` (el rollback es un paso más: Ctrl+Z lo rehace).
-  Vector y los demás, cuando entren en el registro (C3).
+  En los 7 módulos (22/12/2026, `tests/test_academy_doitforme.py`: aplicar y deshacer la receta con la vista real):
+  Studio, Edits, Vector, Fashion y Flow con su `RecipeHistory`; Events con `events_actions.RecipeHistory` (marcas
+  de las fotos: conservar, motivo, favorita; sin Ctrl+Z, así que sus pasos se preguntan y el rollback no es un paso
+  más).
 - `updater.py` — modos `exe` (sustituye el .exe con un .bat), `source` (descarga `PhootFlow-src.zip`,
   verifica SHA-256, copia encima, pip si cambió `requirements.txt`, reinicia) y `dev` (clon git: solo avisa).
 - `studio.py` / `studio_engine.py` — entorno **Studio** (tipo Lightroom): `StudioView` (biblioteca, lienzo con
