@@ -108,6 +108,8 @@ class LiveSession:
         self._retouch: dict = {}
         self._retouch_at = self._saved_at = self._told_at = -1e9
         self._changed = False
+        self._undo: list[list] = []                            # [archivo, fila antes, fila después]
+        self._free: int | None = None
         self._lk = threading.RLock()
         self._wake = threading.Condition(self._lk)
         self._save_lk = threading.Lock()
@@ -342,9 +344,9 @@ class LiveSession:
                 if e.kind in (W.FOLDER_LOST, W.FOLDER_BACK):
                     self._folder_event(e, self.folder)
                 elif e.kind == W.DAMAGED:
-                    self._notice(W.DAMAGED, f"{e.name}: {e.reason}", e.name)
+                    self._notice(W.DAMAGED, f"{e.name}: {e.reason}", e.name, file=e.name, reason=e.reason)
                 elif e.kind == W.MISSING:
-                    self._notice(W.MISSING, f"{e.name} ya no está en la carpeta", e.name)
+                    self._notice(W.MISSING, f"{e.name} ya no está en la carpeta", e.name, file=e.name)
             self._arrived([e for e in events if e.kind in (W.NEW, W.REPLACED)])
             self._save_files()
             self._room()
@@ -363,7 +365,7 @@ class LiveSession:
 
     def _folder_event(self, e, what: str) -> None:
         if e.kind == W.FOLDER_LOST:
-            self._notice(W.FOLDER_LOST, f"{e.reason}. Se sigue solo cuando vuelva", what)
+            self._notice(W.FOLDER_LOST, f"{e.reason}. Se sigue solo cuando vuelva", what, folder=what, source=what != self.folder)
         else:
             self._clear(W.FOLDER_LOST, what)
 
@@ -375,7 +377,8 @@ class LiveSession:
                 if e.kind in (W.FOLDER_LOST, W.FOLDER_BACK):
                     self._folder_event(e, s.root)
                 else:
-                    self._notice(W.DAMAGED, f"{os.path.basename(e.name)}: {e.reason}", e.name)
+                    self._notice(W.DAMAGED, f"{os.path.basename(e.name)}: {e.reason}", e.name,
+                                 file=os.path.basename(e.name), reason=e.reason)
             ok = not self.hold
             while s.todo and not self.hold and not self._stop.is_set() and time.monotonic() - t0 < budget:
                 src = s.todo[0][0].path(s.todo[0][1])
@@ -386,14 +389,15 @@ class LiveSession:
                         self._no_room()
                     else:
                         self._notice("copy", f"No se ha podido copiar {os.path.basename(src)}: {e.strerror or e}. "
-                                             "Se vuelve a intentar", src)
+                                             "Se vuelve a intentar", src, file=os.path.basename(src),
+                                     reason=str(e.strerror or e))
                         s.skip()
                     ok = False
                     break
                 self._clear("copy", src)
                 if r and r["renamed"]:
                     self._notice("renamed", f"{os.path.basename(src)} entra como {r['name']}: ya había otra foto con ese "
-                                            "nombre", r["name"])
+                                            "nombre", r["name"], file=os.path.basename(src), now=r["name"])
             more |= ok and s.more
         with self._lk:
             self._flush()
@@ -419,6 +423,7 @@ class LiveSession:
         import engine as E
         if not events:
             return
+        self.store.put("meta", "last_arrival", time.time())
         stems = set()
         for e in reversed(events):                              # vienen de más nueva a más antigua
             stem = os.path.splitext(e.name)[0].lower()
@@ -497,6 +502,9 @@ class LiveSession:
             return
         if k in self.rows and host not in self.rows:
             self.rows[host] = dict(self.rows[k])
+            for u in self._undo:                                # deshacer sigue valiendo para la misma foto
+                if u[0] == k:
+                    u[0] = host
             self._write_rows()
         mine = self.rec.setdefault(host, {})
         if r.get("out") and not mine.get("out"):
@@ -600,7 +608,7 @@ class LiveSession:
                 return self._back(key, gen)
             self._queue.pop(key, None)
             self._put(key, state=FAILED, reason=str(e) or type(e).__name__)
-            self._notice("failed", f"{job.name}: no se ha podido revelar ({e})", key)
+            self._notice("failed", f"{job.name}: no se ha podido revelar ({e})", key, file=key, reason=str(e))
 
     def _check(self, key, gen) -> None:
         if self._stop.is_set() or self._gen.get(key) != gen or key not in self.photos:
@@ -636,7 +644,7 @@ class LiveSession:
             if ph.error:
                 self._queue.pop(key, None)
                 self._put(key, state=ASIDE, reason=UNREADABLE)
-                self._notice("aside", f"{ph.name}: no se pudo leer", key)
+                self._notice("aside", f"{ph.name}: no se pudo leer", key, file=key, reason=ph.error)
                 return
             if need:
                 was, r["id"] = r.get("id"), [f"{ph.dhash:x}", ph.when.isoformat() if ph.when else ""]
@@ -674,7 +682,7 @@ class LiveSession:
             os.replace(tmp, os.path.join(self.dir, name))
             old = r.get("out")
             if r.pop("jpg_first", None):
-                self._notice("redone", f"{ph.name}: ha llegado el RAW y se ha rehecho con él", key)
+                self._notice("redone", f"{ph.name}: ha llegado el RAW y se ha rehecho con él", key, file=key)
             r.pop("tries", None)
             self._queue.pop(key, None)
             self._put(key, state=DONE, reason="", out=name, size=size, sig=s,
@@ -720,7 +728,8 @@ class LiveSession:
             return
         self._put(key, out=name)
         self.store.put("outs", old, None)
-        self._notice("same_name", f"{old} se llama ahora {name}: hay otra foto con el mismo nombre", key)
+        self._notice("same_name", f"{old} se llama ahora {name}: hay otra foto con el mismo nombre", key, file=key,
+                     before=old, now=name)
 
     def _drop_out(self, name: str) -> None:
         """Quita un JPG del directo que ya no es de nadie (nunca un original: solo los que hicimos nosotros)."""
@@ -768,7 +777,8 @@ class LiveSession:
             self.fixed = True
             self.store.put("meta", "calibration", {"base": sig, "values": values, "scene": self.suggested})
             if self.auto:
-                self._notice("scene", f"Parece {self.suggested}. Se revela con el estilo básico hasta que elijas uno")
+                self._notice("scene", f"Parece {self.suggested}. Se revela con el estilo básico hasta que elijas uno",
+                             scene=self.suggested)
             if not restoring:
                 self._redo_changed()
 
@@ -819,7 +829,7 @@ class LiveSession:
         i = next((j for j, p in enumerate(near) if p is ph), 0)
         near = near[max(0, i - WINDOW // 2):i + WINDOW // 2 + 1]
         cs = [copy.copy(p) for p in near]
-        E.cull(cs, self.st)
+        E.cull(cs, dataclasses.replace(self.st, cull_eyes=True))    # aquí solo se propone, así que los ojos también
         for p, c in zip(near, cs):
             k = os.path.basename(p.path)
             p.fix = c.fix
@@ -847,9 +857,54 @@ class LiveSession:
                 row["reason"] = "" if kw["keep"] else (ph.reason or "Descartada a mano")
                 if ph.thumb:
                     row.setdefault("best", ph.best)             # se decidió viendo este recorte
+            before = copy.deepcopy(self.rows.get(key))
             self.rows[key] = row
-            self._write_rows()
+            try:
+                self._write_rows()
+            except OSError:                                     # no se ha guardado: tampoco consta como decidido
+                self._set_row(key, before)
+                raise
+            self._undo = self._undo[-199:] + [[key, before, copy.deepcopy(row)]]
             self._apply_row(key)
+
+    def _set_row(self, key: str, row: dict | None) -> None:
+        if row is None:
+            self.rows.pop(key, None)
+        else:
+            self.rows[key] = copy.deepcopy(row)
+
+    def undo(self) -> str | None:
+        """Deshace la última decisión tomada aquí y devuelve su foto (None si no hay). Si esa foto se ha decidido después
+        en otro sitio (la revisión de Events) o el archivo es ya otra foto, se salta."""
+        import engine as E
+        with self._lk:
+            self._sync_rows()
+            while self._undo:
+                key, before, after = self._undo[-1]
+                if key not in self.photos or self.rows.get(key) != after:
+                    self._undo.pop()
+                    continue
+                self._set_row(key, before)
+                try:
+                    self._write_rows()
+                except OSError:
+                    self._set_row(key, after)
+                    raise
+                self._undo.pop()
+                ph = self.photos[key]
+                if ph.thumb and not ph.error:
+                    ph.crops.pop(E.CUSTOM_CROP, None)
+                    ph.best = E.suggested_crop(ph)
+                    E.apply_review_row(ph, {})                  # como si nadie hubiera decidido; luego, su fila
+                    self._apply_row(key)
+                    self._propose(ph)
+                self._touch()
+                return key
+            return None
+
+    def can_undo(self) -> bool:
+        with self._lk:
+            return bool(self._undo)
 
     def _apply_row(self, key: str) -> None:
         """Lleva a la foto lo que hay en su fila y, si cambia cómo sale, la vuelve a revelar."""
@@ -878,15 +933,19 @@ class LiveSession:
             if not same and self.rows.pop(key, None):
                 self._write_rows()
                 self._notice(W.REPLACED, f"{ph.name}: hay otra foto con el mismo nombre. Lo que decidiste de la anterior no "
-                                         "se le aplica", key)
+                                         "se le aplica", key, file=key)
         if r.get("jpg_first") and key in self.rows and E._foreign_twin(ph):
             self.rows.pop(key)
             self._write_rows()
-            self._notice(W.REPLACED, f"{ph.name}: el JPG es de otra cámara. Lo que decidiste de él no se aplica al RAW", key)
+            self._notice(W.REPLACED, f"{ph.name}: el JPG es de otra cámara. Lo que decidiste de él no se aplica al RAW", key,
+                         file=key)
         for k, o in list(self.rec.items()):                     # ¿es una a la que han cambiado el nombre?
             if k != key and o.get("sha") == r["sha"] and k in self.photos and not os.path.exists(self.photos[k].path):
                 if k in self.rows and key not in self.rows:
                     self.rows[key] = self.rows.pop(k)
+                    for u in self._undo:
+                        if u[0] == k:
+                            u[0] = key
                     self._write_rows()
                 self._forget(k)
                 break
@@ -974,7 +1033,7 @@ class LiveSession:
     # ------------------------------------------------------------------ disco
     def _room(self) -> bool:
         try:
-            free = shutil.disk_usage(self.wd).free
+            free = self._free = shutil.disk_usage(self.wd).free
         except OSError:
             return not self.hold
         if free < self.min_free:
@@ -991,7 +1050,7 @@ class LiveSession:
             if not self.hold:
                 left = f" (quedan {free / 2 ** 30:.1f} GB)" if free is not None else ""
                 self.hold = f"Queda poco sitio en el disco{left}: el directo espera y sigue solo cuando haya sitio"
-                self._notice("disk", self.hold)
+                self._notice("disk", self.hold, free=free, need=self.min_free)
 
     def _save_all(self) -> None:
         """Pasa el análisis al `analisis.json` completo, que es el que leen Events y los demás módulos."""
@@ -1018,14 +1077,17 @@ class LiveSession:
                 self._no_room()
 
     # ------------------------------------------------------------------ lo que se cuenta
-    ORDER = (W.FOLDER_LOST, "disk", "recovered", "review", "copy", "failed", W.DAMAGED, "aside", W.REPLACED, W.MISSING,
-             "renamed", "same_name", "redone", "scene", "internal")
+    # de más a menos grave; «paused» no es un aviso guardado: lo da `alert()` mientras dure la pausa
+    ORDER = (W.FOLDER_LOST, "disk", "review", "recovered", "internal", "copy", "failed", W.DAMAGED, "aside", W.MISSING,
+             "paused", W.REPLACED, "renamed", "same_name", "redone", "scene")
+    LASTING = (W.FOLDER_LOST, "disk")                           # siguen mientras dure la causa, aunque se hayan visto
 
-    def _notice(self, kind: str, text: str, about: str = "") -> None:
+    def _notice(self, kind: str, text: str, about: str = "", **data) -> None:
+        """`kind` y `data` son para la ventana, que pone sus palabras; `text` es para registros y pruebas."""
         with self._lk:
             self.notices = [n for n in self.notices if (n["kind"], n["about"]) != (kind, about)]
             self._notice_id += 1
-            self.notices.append({"id": self._notice_id, "kind": kind, "text": text, "about": about,
+            self.notices.append({"id": self._notice_id, "kind": kind, "text": text, "about": about, "data": data,
                                  "at": dt.datetime.now().isoformat(timespec="seconds"), "seen": False})
             if len(self.notices) > 300:                         # las vistas, fuera primero
                 drop = next((i for i, n in enumerate(self.notices) if n["seen"]), 0)
@@ -1045,9 +1107,12 @@ class LiveSession:
             self._touch()
 
     def alert(self) -> dict | None:
-        """El aviso que hay que enseñar: el más importante sin ver."""
+        """El único aviso que hay que enseñar, el más grave sin ver: {id, kind, data, …}, o None."""
         with self._lk:
-            un = [n for n in self.notices if not n["seen"]]
+            un = [n for n in self.notices if not n["seen"] or n["kind"] in self.LASTING]
+            if self.paused:
+                un.append({"id": 0, "kind": "paused", "text": "En pausa", "about": "", "at": "", "seen": False,
+                           "data": {"waiting": len(self._queue)}})
             rank = {k: i for i, k in enumerate(self.ORDER)}
             return dict(min(un, key=lambda n: (rank.get(n["kind"], 99), -n["id"]))) if un else None
 
@@ -1058,7 +1123,10 @@ class LiveSession:
             n = {s: states.count(s) for s in (QUEUED, WORKING, DONE, ASIDE, FAILED, SKIPPED)}
             files = self.watch.files.values()
             left = n[QUEUED] + n[WORKING]
-            return dict(n, photos=len(self.photos), proposed=len(self.proposals),
+            last = self.store.get("meta", "last_arrival") if self.store else None
+            return dict(n, photos=len(self.photos), to_review=sum(self._to_review(k, p) for k, p in self.photos.items()),
+                        last_arrival=last, last_age=max(0.0, time.time() - last) if last else None,
+                        free=self._free, room_for=self._room_for(), proposed=len(self.proposals),
                         kept=sum(p.keep for p in self.photos.values()),
                         favourites=sum(p.fav for p in self.photos.values()),
                         arriving=sum(f.status == W.WAITING for f in files),
@@ -1068,12 +1136,46 @@ class LiveSession:
                         folder_lost=self.watch.lost, scene=self.suggested, seconds=round(self.seconds, 2),
                         eta=round(left * self.seconds / max(1, self.workers), 1), alert=self.alert())
 
+    @staticmethod
+    def _why_code(reason: str) -> str:
+        """blurry, eyes o repeated: el motivo de `engine.cull` sin su frase."""
+        for start, code in (("Desenfocada", "blurry"), ("Ojos", "eyes"), ("Ráfaga", "repeated"), ("Casi", "repeated")):
+            if reason.startswith(start):
+                return code
+        return ""
+
+    def _to_review(self, key: str, ph) -> bool:
+        """Ya se puede ver y nadie ha decidido."""
+        r = self.rec.get(key) or {}
+        return bool(ph.thumb) and not ph.reviewed and (bool(r.get("out")) or r.get("state") == ASIDE)
+
+    def _room_for(self) -> int | None:
+        """Para cuántas fotos como las de hoy queda sitio antes de parar (None si aún no se sabe)."""
+        if self._free is None or not self.photos:
+            return None
+        files = sum(f.size for f in self.watch.files.values() if f.sha and f.size > 0)
+        outs = [r["size"] for r in self.rec.values() if r.get("size")]
+        # lo que ocupa la foto, su JPG del directo y ~0,5 MB de vista previa y miniatura
+        each = files / len(self.photos) + (sum(outs) / len(outs) if outs else 0) + 512 * 1024
+        return max(0, int((self._free - self.min_free) / each))
+
+    def wall(self, which: str = "kept") -> list[dict]:
+        """Fotos para la pantalla del evento, en orden de toma: «kept» = aceptadas a mano, «fav» = favoritas, «all» = todas
+        menos las apartadas. Son los JPG de «Directo»; nada sale del equipo. `version` cambia si se vuelve a revelar."""
+        want = {"kept": lambda p: p.reviewed and p.keep, "fav": lambda p: p.fav and p.keep, "all": lambda p: p.keep}[which]
+        with self._lk:
+            return [{"key": k, "name": p.name, "path": os.path.join(self.dir, self.rec[k]["out"]), "fav": p.fav,
+                     "version": self.rec[k].get("at", "")}
+                    for k, p in sorted(self.photos.items(), key=lambda kv: _when(kv[1]))
+                    if (self.rec.get(k) or {}).get("out") and want(p)]
+
     def listing(self) -> list[dict]:
         """Las fotos en orden de toma, con su estado y lo que se propone."""
         with self._lk:
             return [{"key": k, "name": p.name, "state": (self.rec.get(k) or {}).get("state", QUEUED),
                      "reason": (self.rec.get(k) or {}).get("reason", ""), "keep": p.keep, "fav": p.fav,
                      "reviewed": p.reviewed, "proposal": self.proposals.get(k, ""),
+                     "proposal_code": self._why_code(self.proposals.get(k, "")),
                      "out": os.path.join(self.dir, self.rec[k]["out"]) if (self.rec.get(k) or {}).get("out") else ""}
                     for k, p in sorted(self.photos.items(), key=lambda kv: _when(kv[1]))]
 

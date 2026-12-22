@@ -325,6 +325,137 @@ class Rules(Base):
         self.assertLess(float(np.abs(full - fast).mean()), 0.02)
 
 
+class Screen(Base):
+    """Lo que enseña la pantalla: cifras, un solo aviso, deshacer y la lista de la pantalla del evento."""
+
+    def test_numbers(self):
+        s = self.session()
+        self.assertIsNone(s.status()["last_age"])
+        for _ in range(3):
+            self.cam.take()
+        self.look(s)
+        st = s.status()
+        self.assertEqual((st["photos"], st[L.QUEUED], st["to_review"]), (3, 3, 0))
+        self.assertLess(st["last_age"], 60)
+        self.run_all(s)
+        s.decide("DSC00001.ARW", keep=True)
+        s.decide("DSC00002.ARW", fav=True)                      # favorita no es revisada
+        st = s.status()
+        self.assertEqual((st[L.DONE], st["to_review"], st["favourites"]), (3, 2, 1))
+        s.min_free = 0
+        s._free = 10 * 2 ** 30
+        self.assertGreater(s.status()["room_for"], 1000)
+        s.min_free = 10 * 2 ** 30
+        self.assertEqual(s.status()["room_for"], 0)
+
+    def test_one_alert_the_worst_with_code_and_data(self):
+        s = self.session(give_up=1)
+        s.pause()
+        self.assertEqual((s.alert()["kind"], s.alert()["data"]), ("paused", {"waiting": 0}))
+        bad = self.cam.shoot(jpg_file=False)
+        C.write(self.cam.paths(bad)[0], bad["raw"], stop_at=0.5)
+        self.look(s, 4)
+        a = s.alert()
+        self.assertEqual((a["kind"], a["data"]["file"]), ("damaged", "DSC00001.ARW"))
+        s.min_free = 1000
+        with mock.patch.object(L.shutil, "disk_usage", return_value=Disk(1, 1, 10)):
+            self.look(s)
+            a = s.alert()
+            self.assertEqual((a["kind"], a["data"]), ("disk", {"free": 10, "need": 1000}))
+            s.ack(a["id"])
+            self.assertEqual(s.alert()["kind"], "disk")         # verlo no lo arregla
+        self.look(s)
+        self.assertEqual(s.alert()["kind"], "damaged")
+        s.ack(s.alert()["id"])
+        self.assertEqual(s.alert()["kind"], "paused")
+        s.resume()
+        self.assertIsNone(s.alert())
+
+    def test_undo(self):
+        s = self.session()
+        self.cam.take()
+        self.cam.take(dark=0.0)
+        self.run_all(s)
+        k, black = "DSC00001.ARW", "DSC00002.ARW"
+        best, sig = s.photos[k].best, s.rec[k]["sig"]
+        s.decide(k, fav=True)
+        s.decide(k, keep=False)
+        s.decide(k, crop=(0, 0, 0.5, 1))
+        s.decide(black, keep=True)
+        self.run_all(s)
+        self.assertEqual(s.undo(), black)
+        self.assertEqual((s.photos[black].keep, s.photos[black].reviewed), (False, False))
+        self.assertEqual(s.undo(), k)
+        self.assertNotIn(E.CUSTOM_CROP, s.photos[k].crops)
+        self.assertFalse(s.photos[k].keep)
+        self.assertEqual(s.undo(), k)
+        self.assertTrue(s.photos[k].keep and s.photos[k].fav and not s.photos[k].reviewed)
+        self.assertEqual(s.undo(), k)
+        self.assertFalse(s.photos[k].fav)
+        self.assertEqual((s.undo(), s.can_undo()), (None, False))
+        with open(os.path.join(s.wd, "revision.json"), encoding="utf-8") as f:
+            self.assertEqual(set(json.load(f)), {"_meta"})
+        self.run_all(s)
+        self.assertEqual((s.photos[k].best, s.rec[k]["sig"]), (best, sig))
+
+    def test_undo_does_not_step_on_events(self):
+        s = self.session()
+        self.cam.take(jpg_file=False)
+        self.run_all(s)
+        s.decide("DSC00001.ARW", keep=False)
+        ph = s.photos["DSC00001.ARW"]
+        ph.keep, ph.reason, ph.look = True, "", "Natural"
+        E.save_review([ph], s.wd)                               # decidido después en la revisión
+        self.assertIsNone(s.undo())
+        self.assertTrue(s.photos["DSC00001.ARW"].keep)
+
+    def test_undo_after_the_raw_arrives(self):
+        s = self.session()
+        shot = self.cam.shoot()
+        raw, jpg = self.cam.paths(shot)
+        C.write(jpg, shot["jpg"])
+        self.run_all(s)
+        s.decide("DSC00001.JPG", keep=False)
+        C.write(raw, shot["raw"])
+        self.run_all(s)
+        self.assertFalse(s.photos["DSC00001.ARW"].keep)
+        self.assertEqual(s.undo(), "DSC00001.ARW")
+        self.assertTrue(s.photos["DSC00001.ARW"].keep)
+
+    def test_wall(self):
+        s = self.session()
+        for _ in range(4):
+            self.cam.take(jpg_file=False)
+        self.run_all(s)
+        s.decide("DSC00001.ARW", keep=True)
+        s.decide("DSC00002.ARW", fav=True)
+        s.decide("DSC00003.ARW", keep=False)
+        names = {w: [p["name"][-1] for p in s.wall(w)] for w in ("kept", "fav", "all")}
+        self.assertEqual(names, {"kept": ["1"], "fav": ["2"], "all": ["1", "2", "4"]})
+        self.assertTrue(all(os.path.exists(p["path"]) for p in s.wall("all")))
+
+    def test_closed_eyes_are_proposed(self):
+        s = self.session()
+        self.cam.take(jpg_file=False)
+        self.run_all(s)
+        ph = s.photos["DSC00001.ARW"]
+        ph.eyes_open = 0.0
+        s._propose(ph)
+        self.assertTrue(ph.keep)
+        self.assertEqual(s.listing()[0]["proposal_code"], "eyes")
+
+    def test_a_hundred_photos_do_not_flood_the_window(self):
+        calls = []
+        s = self.session(on_change=lambda: calls.append(1))
+        for _ in range(100):
+            s._touch()
+            s._tell()
+        self.assertEqual(len(calls), 1)
+        self.clock.t += 1
+        s._tell()                                               # el último cambio también llega
+        self.assertEqual(len(calls), 2)
+
+
 class Queue(Base):
     def test_newest_first_without_forgetting_the_oldest(self):
         s = self.session()
