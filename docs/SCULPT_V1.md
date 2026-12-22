@@ -111,7 +111,8 @@ no van al repositorio.
 Lo que se ve en ellas:
 - De frente se reconoce el dibujo. De lado, el dibujo del cuerpo (las rayas) acaba en la costura y la espalda es lisa: es lo elegido, para que no salga la
   cara en la nuca. Con `back_paint` «drawing» las rayas siguen por detrás.
-- Los grosores y profundidades de Brote los puso quien hizo la prueba (`RECIPES`). Con los de partida sale una figura, pero más plana de lo que se espera.
+- Los grosores y profundidades de Brote los puso quien hizo la prueba (`RECIPES`). Los de partida dan otra cosa: todo
+  redondo, con orejas y hojas gordas (21 mm en vez de 7 y 9), la nariz casi plana (4 mm en vez de 13) y brazos y botas sin adelantar.
 - **Anillos muy tenues** en lo redondo: son de las sombras de `render3d`, no de la malla. Salen igual en una esfera exacta y desaparecen al
   quitar las sombras. Sin tocar.
 
