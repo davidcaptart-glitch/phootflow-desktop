@@ -57,5 +57,17 @@ class TestWindow(unittest.TestCase):
             self.assertTrue(m.ev_mode_btn[mode].isChecked())
 
 
+    def test_references_panel(self):
+        m = self.sh.events
+        self.assertEqual(m.refs.module, "events")
+        self.assertFalse(m.refs_fold.is_open())                 # plegado por defecto
+        self.assertIn(m.refs_fold, m.fold_panels)               # Tab lo pliega con la tira
+        import tempfile
+        d = tempfile.mkdtemp()
+        m.src.setText(d)                                        # otra sesión: su tablero
+        self.assertEqual(os.path.normcase(m.refs.board.project), os.path.normcase(os.path.abspath(d)))
+        m.src.setText("")
+
+
 if __name__ == "__main__":
     unittest.main()

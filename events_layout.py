@@ -659,7 +659,6 @@ def install(m) -> None:
     ch.addSpacing(6)
     m.ev_fold.attach_header(ch)
     m.ev_fold.changed.connect(lambda _on: QTimer.singleShot(0, lambda: place_overlays(m)))
-    FP.install_tab(m, [m.ev_fold])
     body.addWidget(col, 1)
 
     # ---- ficha de la derecha
@@ -710,6 +709,13 @@ def install(m) -> None:
     pl.addWidget(d)
     iv.addWidget(m.ev_pen)
     body.addWidget(right)
+    # Referencias, a la derecha de la ficha y plegado; el tablero es el de la carpeta de la sesión
+    import references_hook as RH
+    if not getattr(m, "cfg_dir", ""):
+        m.cfg_dir = os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~/.config"), "PhootFlow")
+    RH.attach(m, body, "events", lambda v: v.src.text().strip() or None, "open_session")
+    m.src.textChanged.connect(lambda _t: RH.sync(m, m.refs_folder))
+    FP.install_tab(m, [m.ev_fold, m.refs_fold])
     pv.addLayout(body, 1)
     old.addWidget(page, 1)
     m.h1.hide()
