@@ -1,5 +1,10 @@
 """Publicar el portal de ENTITY HUB en Google Drive (COLLABORATION C5, sin Qt; D-14, D-16).
 
+**NO CONECTAR A NINGUNA PANTALLA NI ACCIÓN** hasta que el coordinador revise el plan que lo rehace (22/12/2026):
+la versión de abajo une el alcance por rol (un miembro puede ver lo de otro del mismo rol), comparte con enlace
+abierto en vez de por correo, no deja fuera las fotos sin confirmar quién sale en entidades con menores y sube antes
+de retirar. Pendiente de rehacer.
+
 `Hub.portal_plan` dice qué entra y qué ve cada miembro. Drive no sabe de personas dentro de un enlace, así que el
 portal se publica como **una carpeta por rol** dentro de una carpeta del portal:
 
