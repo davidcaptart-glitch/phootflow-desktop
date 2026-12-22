@@ -212,7 +212,11 @@ def _same(doc: dict, **link) -> dict | None:
 
 
 def _enter(doc: dict, name: str, part: dict, link: dict) -> str:
-    pid = _id(doc, "p")
+    pid, base, n, used = _id(doc, "p"), name, 2, {p["name"] for p in doc["parts"]}
+    while name in used:                                        # varios cuerpos de un IGES llegan con el mismo nombre: que se sepa cuál es
+        name, n = f"{base} ({n})", n + 1
+    if "name" in link:
+        link["name"] = base
     doc["parts"].append({"id": pid, "name": name, "color": part["color"], "material": part["material"], "link": link})
     return pid
 
@@ -310,7 +314,7 @@ def refresh(engine, cfg: str, doc: dict, folder: str, pid: str, path: str = "", 
             raise ValueError(f"«{p['name']}» ya no está en FORMS") from None
         link = {**ln, "sig": _keep(folder, r, src), "name": name}
         fresh = {"color": r["part"]["color"], "material": r["part"]["material"]}
-        if p["name"] == ln.get("name"):                       # si aquí le has puesto otro nombre, se queda
+        if p["name"] == ln.get("name") != name:                       # si aquí le has puesto otro nombre, se queda
             fresh["name"] = name
     else:
         path = os.path.abspath(path or ln["path"])

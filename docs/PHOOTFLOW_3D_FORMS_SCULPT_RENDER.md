@@ -869,6 +869,9 @@ después de RENDER v1; aquí solo queda planteado.
 ### 6.16 Ensamblajes en FORMS (D-240)
 
 Después de la v1 de una pieza y antes de Mobiliario. Primero el motor, sin ventana: la ventana espera a sus dibujos aprobados.
+**Estado (22/12/2026): motor de la primera versión hecho** en `forms/assembly.py`, `forms/joints.py` y `forms/occt_assembly.py`. Medido en el PC
+de David: 200 uniones en 0,2 s; choques entre 300 copias sencillas en 0,3 s; 11 piezas de sus IGES, en 3 s. Averiguar qué unión sobra en
+una cadena cerrada de cuatro barras tarda unos 3 s. Falta la ventana y todo lo que la tabla de abajo deja para después.
 
 #### En llano: qué es un ensamblaje aquí
 

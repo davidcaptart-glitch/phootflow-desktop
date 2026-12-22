@@ -128,6 +128,16 @@ class Piezas(Base):
         self.assertEqual(self.s.doc["parts"], [])
         self.assertTrue(os.path.isfile(new))
 
+    def test_two_different_pieces_with_the_same_name(self):
+        f, g = (self.form("Taco", lambda p, h=h: box(p, 0, 0, 10, 10, h)) for h in (10, 20))
+        a, b = self.s.add_form(f), self.s.add_form(g)
+        self.assertEqual(A.copy_names(self.s.doc), {a: "Taco", b: "Taco (2)"})
+        self.edit(f, lambda d: d.update(name="Tope"))
+        self.assertEqual(self.s.states()["p1"], "ok")                                 # cambiar solo el nombre no es cambiar la pieza
+        self.edit(f, lambda d: D.first(d)["features"][1].update(distance=12))
+        self.s.refresh("p1")
+        self.assertEqual([p["name"] for p in self.s.doc["parts"]], ["Tope", "Taco (2)"])
+
     def test_what_cannot_enter(self):
         r = self.e.call("_samples", {"gap": 0.005})
         path = os.path.join(self.cfg, "conjunto.step")
