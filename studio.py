@@ -13,7 +13,7 @@ from collections import OrderedDict
 import cv2
 import numpy as np
 from PySide6.QtCore import QByteArray, QPointF, QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QFont, QImage, QKeySequence, QPainter, QPainterPath, QPen, QPixmap, QShortcut
+from PySide6.QtGui import QColor, QCursor, QFont, QImage, QKeySequence, QPainter, QPainterPath, QPen, QPixmap, QShortcut
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComboBox, QDialog, QMenu,
                                QFileDialog, QFrame, QGridLayout, QHBoxLayout, QInputDialog, QLabel, QListView, QListWidget,
                                QListWidgetItem, QMessageBox, QProgressBar, QProgressDialog, QPushButton, QScrollArea, QSizePolicy,
@@ -2494,7 +2494,8 @@ class StudioView(QWidget):
                 a.setChecked(k == ws)
                 a.triggered.connect(lambda _=False, k=k: self.set_work_space(k))
         m.addAction(SL.tr("Color en Ajustes ›"), lambda: SL.open_settings("color", "work_space"))
-        m.exec(self.b_proof.mapToGlobal(self.b_proof.rect().bottomLeft()))
+        b = self.b_proof   # en la distribución de la maqueta el botón está oculto: el menú sale junto al ratón
+        m.exec(b.mapToGlobal(b.rect().bottomLeft()) if b.isVisible() else QCursor.pos())
 
     def set_work_space(self, e: str):
         """Espacio de trabajo de la foto actual (S7), con deshacer. Con uno amplio, lo que la cámara ve fuera de

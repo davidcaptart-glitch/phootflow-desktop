@@ -1440,7 +1440,8 @@ class SettingsScreen(QWidget):
         self.w_ws = select(CP.working_choices(), CP.work_space())
         self.w_ws.currentIndexChanged.connect(lambda _i: CP.set_work_space(self.w_ws.currentData()))
         g.add("Espacio de trabajo", "El de las fotos que empiezas a editar; las que ya tenían ajustes conservan el suyo "
-              "(se cambia en Studio con clic derecho en «Prueba»)", self.w_ws, "new", key="work_space")
+              "(se cambia en Studio: Foto › «Prueba de color: perfil y espacio de trabajo…»)",
+              self.w_ws, "new", key="work_space")
         self.w_out = select(CP.output_choices(), CP.out_space())
         self.w_out.currentIndexChanged.connect(lambda _i: CP.set_out_space(self.w_out.currentData()))
         g.add("Espacio de color al exportar", "El de los archivos que exporta Studio, con su perfil ICC incrustado. "
@@ -1450,7 +1451,8 @@ class SettingsScreen(QWidget):
         items = [("", "Ninguno")] + [(x["path"], f"{x['name']} · {x['space']}") for x in SPF.list_profiles()]
         self.w_proof = select(items, pr["icc"], width=300)
         self.w_proof.currentIndexChanged.connect(lambda _i: CP.set_proof({"icc": self.w_proof.currentData()}))
-        g.add("Perfil", "Impresora, papel o imprenta con que Studio simula la foto en pantalla (botón «Prueba»)",
+        g.add("Perfil", "Impresora, papel o imprenta con que Studio simula la foto en pantalla "
+              "(Foto › «Prueba de color»)",
               self.w_proof, "new", key="proof_icc")
         self.w_intent = select(CP.INTENTS, pr["intent"])
         self.w_intent.currentIndexChanged.connect(lambda _i: CP.set_proof({"intent": self.w_intent.currentData()}))

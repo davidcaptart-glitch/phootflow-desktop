@@ -53,6 +53,32 @@ class TestView(unittest.TestCase):
                   "Efectos", "Flash, grano y película", "Mejorar con IA", "Recorte", "Geometría"):
             self.assertIn(t, titles)
 
+    def test_new_pieces_have_a_place(self):
+        """Lo que ha llegado después de la maqueta tiene sitio sin ensanchar la ventana."""
+        from PySide6.QtWidgets import QMenu
+        import studio_layout as SL
+        v = self.v
+        titles = {s.title for s in v.findChildren(__import__("studio").Section)}
+        for t in ("Calibración de cámara", "Corrección de lente", "Instantáneas"):
+            self.assertIn(t, titles)
+        m = QMenu()
+        texts = [a.text() for a in SL.fill_photo_menu(v, m)]
+        for t in ("Encuesta: las elegidas a la vez  (N)", "Combinar en HDR…", "Combinar en panorama…",
+                  "Guardar una instantánea…", "Prueba de color", "Prueba de color: perfil y espacio de trabajo…"):
+            self.assertIn(t, texts)
+        self.assertLessEqual(v.minimumSizeHint().width(), 1360)
+
+    def test_active_tool_and_pill(self):
+        import studio_layout as SL
+        v = self.v
+        SL.set_tool(v, "brush")
+        self.assertTrue(v.st_tool_btn["brush"].isChecked())
+        self.assertFalse(v.st_tool_btn["hand"].isChecked())
+        self.assertFalse(v.st_pill.isHidden())
+        self.assertTrue(v.st_pill_main.text().startswith("Pincel · "))
+        SL.set_tool(v, None)
+        self.assertTrue(v.st_pill.isHidden())
+
     def test_groups_and_old_page_index(self):
         import studio_layout as SL
         v = self.v

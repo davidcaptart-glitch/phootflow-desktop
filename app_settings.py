@@ -85,7 +85,7 @@ HELP = {
     "color": ("Color", "Un espacio de trabajo amplio conserva los colores que la cámara ve fuera de sRGB (los de un RAW "
               "con perfil de cámara) hasta el final; la pantalla los enseña como puede. Para que lleguen al archivo, "
               "exporta también en un espacio amplio. ProPhoto y Adobe RGB, mejor en TIFF de 16 bits.",
-              [("studio", "Espacio de trabajo de una foto: clic derecho en «Prueba»"),
+              [("studio", "Espacio de trabajo de una foto: Foto › «Prueba de color: perfil y espacio de trabajo…»"),
                ("studio", "Formato al exportar: JPG o TIFF de 16 bits")]),
     "account": ("Cuenta", "La licencia funciona 7 días sin conexión y se comprueba sola cada 6 horas.", []),
     "modules": ("Módulos y espacios", "Los espacios que fijas salen primero en el selector de arriba. Un perfil o una "

@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QDialog, Q
 
 import fold_panel as FP
 import masks as M
+import settings_link as SLK
 import studio as ST
 
 GOLD = "#E8B04A"
@@ -1229,6 +1230,14 @@ def fill_photo_menu(view, menu, shell=None) -> list:
     add("Recortar y enderezar  (R)", lambda: view.b_crop.toggle(), view.crop_mode, has)
     add("Ventanilla antes / después  (Y)", view.next_split, enabled=has)
     add("Foto sin editar entera  (\\)", view.toggle_before, enabled=has)
+    acts.append(menu.addSeparator())
+    many = len(view.film.selectedItems()) > 1
+    add(SLK.tr("Encuesta: las elegidas a la vez  (N)"), view.toggle_survey, enabled=many or view.survey.isVisible())
+    add(SLK.tr("Combinar en HDR…"), lambda: view.merge_photos("hdr"), enabled=many)
+    add(SLK.tr("Combinar en panorama…"), lambda: view.merge_photos("pano"), enabled=many)
+    add(SLK.tr("Guardar una instantánea…"), view.take_snapshot, enabled=has)
+    add(SLK.tr("Prueba de color"), lambda: view.b_proof.click(), bool(view._proof), has)
+    add(SLK.tr("Prueba de color: perfil y espacio de trabajo…"), view._proof_menu, enabled=has)
     acts.append(menu.addSeparator())
     add("Propagar a fotos de Events…", lambda: propagate(view, shell), enabled=view.st_prop_chip.isEnabled())
     add("Versión ilustrada (vector)…", view.convert_to_vector, enabled=has)
