@@ -4,6 +4,11 @@
 begin;                                              -- todo o nada
 drop trigger if exists identidad_al_crear on auth.users;
 drop trigger if exists identidad_al_cambiar on auth.users;
+do $$ begin                                          -- (la tabla puede no estar ya)
+    if to_regclass('public.perfiles') is not null then
+        drop trigger if exists identidad_al_borrar_perfil on public.perfiles;
+    end if;
+end $$;
 -- Sin cascade: si otra migración (005, 006…) usa una función de `identidad`, esto falla y no borra nada de ella.
 do $$
 declare f record;
@@ -15,6 +20,10 @@ begin
         end loop;
     end if;
 end $$;
+drop table if exists identidad.alias_reservados;
+drop table if exists identidad.alias_retenidos;
+drop table if exists identidad.alias_cambios;
+drop table if exists identidad.archivos_por_borrar;    -- lo que quedara por quitar de Storage se pierde: vaciarla antes
 drop schema if exists identidad;
 drop table if exists public.limites;
 drop table if exists public.eventos_seguridad;

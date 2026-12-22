@@ -11,6 +11,10 @@
 --   · Esquema `identidad` con las funciones: las de consulta que usan otros dominios (`activa`,
 --     `dispositivo_valido`, `perfil_publico`) y las que llama la función `cuenta` con la clave de servicio.
 --   · RLS activo: la persona lee lo suyo; escribe solo la función `cuenta` (rol de servicio) por estas funciones.
+--   · Preparado para el portfolio público (D-262, sin sus tablas): alias único para `phootflow.com/<alias>`
+--     (`alias_poner`, `perfil_por_alias`, palabras reservadas, el viejo retenido 30 días, 3 cambios al año),
+--     `publicado_oculto` (la baja lo oculta al momento; cancelarla lo deja oculto, no visible) y la cola
+--     `identidad.archivos_por_borrar` (lo de Storage se apunta ANTES de que la cascada borre las filas).
 
 begin;                                              -- todo o nada
 create extension if not exists pgcrypto;
@@ -34,6 +38,9 @@ create table if not exists public.perfiles (
     idioma           text not null default 'es' check (idioma ~ '^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$'),
     zona_horaria     text not null default 'Europe/Madrid' check (length(zona_horaria) <= 64),
     contacto         jsonb not null default '{}' check (jsonb_typeof(contacto) = 'object'),
+    alias            text check (alias is null or (length(alias) between 3 and 30
+                                                    and alias ~ '^[a-z0-9]+(-[a-z0-9]+)*$')),
+    publicado_oculto boolean not null default false,
     publico          text[] not null default '{}'
                          check (publico <@ array['nombre_publico','foto','descripcion','pais','contacto']::text[]),
     preferencias     jsonb not null default '{}' check (jsonb_typeof(preferencias) = 'object'),
@@ -80,7 +87,47 @@ create table if not exists public.limites (
     primary key (clave, ventana)
 );
 
+create unique index if not exists perfiles_alias on public.perfiles (alias);
+
+-- Portfolio (D-262): palabras que nadie puede usar como alias, alias retenidos (el viejo de quien cambia o se
+-- borra, 30 días; usuario_id null = de una cuenta borrada) y cambios hechos (para el tope).
+create table if not exists identidad.alias_reservados (alias text primary key);
+create table if not exists identidad.alias_retenidos (
+    alias            text primary key,
+    usuario_id       uuid,
+    hasta            timestamptz not null
+);
+create table if not exists identidad.alias_cambios (
+    usuario_id       uuid not null references auth.users(id) on delete cascade,
+    cuando           timestamptz not null default now()
+);
+create index if not exists alias_cambios_usuario on identidad.alias_cambios (usuario_id, cuando);
+-- Archivos de Storage que hay que quitar («<bucket>/<ruta>»). Se apuntan antes de borrar las filas que los
+-- nombran; la acción programada «limpiar» los quita y los saca de aquí. Sin usuario: no depende de nadie.
+create table if not exists identidad.archivos_por_borrar (
+    ruta             text primary key check (length(ruta) <= 460 and ruta ~ '^[a-z0-9_-]{1,63}/[^\s/][^\s]*$'),
+    motivo           text not null default '' check (length(motivo) <= 40),
+    creado           timestamptz not null default now(),
+    intentos         integer not null default 0
+);
+insert into identidad.alias_reservados (alias) values
+    ('www'),('api'),('app'),('apps'),('admin'),('administrador'),('root'),('soporte'),('ayuda'),('help'),
+    ('cuenta'),('cuentas'),('entrar'),('salir'),('login'),('registro'),('signup'),('oauth'),('auth'),
+    ('precios'),('comprar'),('tienda'),('licencias'),('licencia'),('descargar'),('descargas'),('download'),
+    ('blog'),('noticias'),('prensa'),('legal'),('privacidad'),('condiciones'),('cookies'),('contacto'),
+    ('explorar'),('buscar'),('portfolio'),('portfolios'),('galeria'),('galerias'),('perfil'),('perfiles'),
+    ('equipo'),('empresa'),('estudio'),('oficial'),('staff'),('moderacion'),('seguridad'),('estado'),
+    ('static'),('assets'),('cdn'),('media'),('img'),('mail'),('correo'),('email'),('docs'),('status'),
+    ('phootflow'),('photoflow'),('academy'),('library'),('events'),('studio'),('edits'),('graphics'),
+    ('vector'),('flow'),('fashion'),('forms'),('sculpt'),('render'),('insights'),('live'),('capture'),
+    ('creator'),('lite'),('pro'),('null'),('undefined'),('anonimo'),('invitado'),('usuario'),('usuarios')
+on conflict do nothing;
+
 alter table public.perfiles enable row level security;
+alter table identidad.alias_reservados enable row level security;
+alter table identidad.alias_retenidos enable row level security;
+alter table identidad.alias_cambios enable row level security;
+alter table identidad.archivos_por_borrar enable row level security;
 alter table public.dispositivos enable row level security;
 alter table public.eventos_seguridad enable row level security;
 alter table public.limites enable row level security;
@@ -128,9 +175,25 @@ language sql stable security definer set search_path = '' as $$
             'foto', case when 'foto' = any(p.publico) then p.foto end,
             'descripcion', case when 'descripcion' = any(p.publico) then nullif(p.descripcion, '') end,
             'pais', case when 'pais' = any(p.publico) then p.pais end,
-            'contacto', case when 'contacto' = any(p.publico) then p.contacto end))
+            'contacto', case when 'contacto' = any(p.publico) then p.contacto end,
+            'alias', case when not p.publicado_oculto then p.alias end))
     end
     from public.perfiles p where p.id = uid
+$$;
+
+-- ¿Se ve lo que publica? (D-262: el portfolio lo pregunta aquí.) Activa y sin ocultar.
+create or replace function identidad.publicado_visible(uid uuid) returns boolean
+language sql stable security definer set search_path = '' as $$
+    select coalesce((select p.estado = 'ACTIVE' and not p.publicado_oculto from public.perfiles p where p.id = uid),
+                    false)
+$$;
+
+-- `phootflow.com/<alias>`: el perfil público, solo si se ve. Lo que no existe, lo oculto y lo inactivo dan lo
+-- mismo (null): desde fuera no se distingue.
+create or replace function identidad.perfil_por_alias(alias text) returns jsonb
+language sql stable security definer set search_path = '' as $$
+    select identidad.perfil_publico(p.id) from public.perfiles p
+    where p.alias = lower(btrim(perfil_por_alias.alias)) and identidad.publicado_visible(p.id)
 $$;
 
 -- ------------------------------------------------------------------------------------------- límites (R-11)
@@ -213,7 +276,7 @@ create or replace function identidad.perfil_guardar(uid uuid, datos jsonb) retur
 language plpgsql volatile security definer set search_path = '' as $$
 declare
     editables text[] := array['nombre','apellidos','nombre_publico','descripcion','pais','idioma','zona_horaria',
-                              'contacto','publico','preferencias'];
+                              'contacto','publico','preferencias','publicado_oculto'];
     k text;
 begin
     for k in select jsonb_object_keys(datos) loop
@@ -233,6 +296,7 @@ begin
         publico = case when datos ? 'publico'
                        then array(select jsonb_array_elements_text(datos -> 'publico')) else p.publico end,
         preferencias = coalesce(datos -> 'preferencias', p.preferencias),
+        publicado_oculto = coalesce((datos ->> 'publicado_oculto')::boolean, p.publicado_oculto),
         cambiado = now()
     where p.id = uid;
     return identidad.perfil(uid);
@@ -245,8 +309,89 @@ begin
     if ruta is not null and ruta not like 'avatares/' || uid::text || '/%' then
         raise exception 'formato' using errcode = '22023';
     end if;
+    insert into identidad.archivos_por_borrar (ruta, motivo)       -- la foto de antes se quita de Storage
+        select p.foto, 'foto_cambiada' from public.perfiles p
+        where p.id = uid and p.foto is not null and p.foto is distinct from ruta
+    on conflict do nothing;
     update public.perfiles set foto = ruta, cambiado = now() where id = uid;
 end $$;
+
+-- Alias (D-262). Minúsculas, 3–30, letras, números y guiones sueltos entre ellos. Ocupado, reservado o retenido
+-- dan el mismo error, `alias_ocupado`: no se dice de quién es. Tope: 3 cambios en 365 días (elegir el primero no
+-- cuenta). El que se deja queda retenido 30 días para su dueño. Vacío o null = quitarlo (cuenta como cambio).
+create or replace function identidad.alias_poner(uid uuid, alias text) returns text
+language plpgsql volatile security definer set search_path = '' as $$
+#variable_conflict use_column
+declare
+    a text := nullif(lower(btrim(coalesce(alias_poner.alias, ''))), '');
+    actual text;
+begin
+    select p.alias into actual from public.perfiles p where p.id = uid for update;
+    if not found then raise exception 'no_existe' using errcode = 'P0002'; end if;
+    if a is not distinct from actual then return actual; end if;
+    if a is not null and (length(a) not between 3 and 30 or a !~ '^[a-z0-9]+(-[a-z0-9]+)*$') then
+        raise exception 'alias_no_valido' using errcode = '22023';
+    end if;
+    if actual is not null and (select count(*) from identidad.alias_cambios c
+                               where c.usuario_id = uid and c.cuando > now() - interval '365 days') >= 3 then
+        raise exception 'alias_tope' using errcode = 'P0001';
+    end if;
+    if a is not null and (
+        exists (select 1 from identidad.alias_reservados r where r.alias = a)
+        or exists (select 1 from identidad.alias_retenidos t
+                   where t.alias = a and t.hasta > now() and t.usuario_id is distinct from uid)
+        or exists (select 1 from public.perfiles p where p.alias = a and p.id <> uid)) then
+        raise exception 'alias_ocupado' using errcode = 'P0001';
+    end if;
+    delete from identidad.alias_retenidos t where t.alias = a;          -- el suyo, o uno ya caducado
+    if actual is not null then
+        insert into identidad.alias_retenidos (alias, usuario_id, hasta) values (actual, uid, now() + interval '30 days')
+        on conflict (alias) do update set usuario_id = excluded.usuario_id, hasta = excluded.hasta;
+        insert into identidad.alias_cambios (usuario_id) values (uid);
+    end if;
+    begin
+        update public.perfiles set alias = a, cambiado = now() where id = uid;
+    exception when unique_violation then                               -- otra persona lo tomó a la vez
+        raise exception 'alias_ocupado' using errcode = 'P0001';
+    end;
+    perform identidad.evento(uid, 'alias_cambiado', null, null, '', jsonb_build_object('alias', a));
+    return a;
+end $$;
+
+-- Antes de que se borre un perfil (la cascada desde auth.users): apuntar su foto para Storage y retener su alias
+-- 30 días. Las tablas del portfolio harán lo mismo con sus archivos (un disparador «before delete» que inserte
+-- en identidad.archivos_por_borrar), así la limpieza no depende de filas que ya no existen.
+create or replace function identidad.al_borrar_perfil() returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+    if old.foto is not null then
+        insert into identidad.archivos_por_borrar (ruta, motivo) values (old.foto, 'cuenta_borrada')
+        on conflict do nothing;
+    end if;
+    if old.alias is not null then
+        insert into identidad.alias_retenidos (alias, usuario_id, hasta) values (old.alias, null, now() + interval '30 days')
+        on conflict (alias) do update set usuario_id = null, hasta = excluded.hasta;
+    end if;
+    return old;
+end $$;
+drop trigger if exists identidad_al_borrar_perfil on public.perfiles;
+create trigger identidad_al_borrar_perfil before delete on public.perfiles
+    for each row execute function identidad.al_borrar_perfil();
+
+-- Cola de Storage para «limpiar»: hasta n rutas (cuenta el intento) y, cuando están quitadas, sacarlas.
+create or replace function identidad.archivos_pendientes(n integer) returns text[]
+language sql volatile security definer set search_path = '' as $$
+    with x as (select a.ruta from identidad.archivos_por_borrar a order by a.intentos, a.creado
+               limit least(greatest(coalesce(n, 100), 1), 1000) for update skip locked)
+    , u as (update identidad.archivos_por_borrar a set intentos = a.intentos + 1 from x where a.ruta = x.ruta
+            returning a.ruta)
+    select coalesce(array_agg(u.ruta), '{}') from u
+$$;
+create or replace function identidad.archivos_borrados(rutas text[]) returns integer
+language sql volatile security definer set search_path = '' as $$
+    with d as (delete from identidad.archivos_por_borrar a where a.ruta = any(rutas) returning 1)
+    select count(*)::integer from d
+$$;
 
 -- Dar de alta el dispositivo de una sesión. Idempotente (R-13): la misma sesión devuelve el mismo, nuevo = false.
 create or replace function identidad.registrar_dispositivo(uid uuid, sesion uuid, tipo text, app text,
@@ -362,8 +507,9 @@ language plpgsql volatile security definer set search_path = '' as $$
 declare fin timestamptz := now() + make_interval(days => dias);
 begin
     if dias is null or dias < 1 then raise exception 'pendiente_decision' using errcode = '22023'; end if;
+    -- lo publicado se oculta al momento (D-262); cancelar la baja no lo vuelve a enseñar
     update public.perfiles set estado = 'DEACTIVATION_PENDING', estado_desde = now(), baja_efectiva = fin,
-           cambiado = now() where id = uid and estado = 'ACTIVE';
+           publicado_oculto = true, cambiado = now() where id = uid and estado = 'ACTIVE';
     if not found then raise exception 'cuenta_inactiva' using errcode = 'P0001'; end if;
     perform identidad.evento(uid, 'baja_pedida', null, null, '', jsonb_build_object('efectiva', fin));
     return fin;
@@ -399,6 +545,12 @@ begin
     perform identidad.evento(uid, 'cuenta_reactivada');
 end $$;
 
+-- Bajas cuyo plazo ha vencido: la función `cuenta` (acción programada) las borra con la API de Auth.
+create or replace function identidad.bajas_vencidas() returns setof uuid
+language sql stable security definer set search_path = '' as $$
+    select p.id from public.perfiles p where p.estado = 'DEACTIVATION_PENDING' and p.baja_efectiva <= now()
+$$;
+
 -- Sin confirmar tras N días: la función `cuenta` (acción programada) los borra con la API de Auth.
 create or replace function identidad.sin_confirmar(dias integer) returns setof uuid
 language sql stable security definer set search_path = '' as $$
@@ -425,6 +577,10 @@ grant usage on schema identidad to authenticated, service_role, anon;
 grant execute on all functions in schema identidad to service_role;
 grant execute on function identidad.activa(uuid) to authenticated;
 grant execute on function identidad.perfil_publico(uuid) to anon, authenticated;
+grant execute on function identidad.perfil_por_alias(text) to anon, authenticated;
+grant execute on function identidad.publicado_visible(uuid) to authenticated;
+revoke all on identidad.alias_reservados, identidad.alias_retenidos, identidad.alias_cambios,
+              identidad.archivos_por_borrar from public, anon, authenticated;
 
 -- La persona lee lo suyo (las webs pueden leer por PostgREST); nadie escribe salvo por las funciones.
 revoke all on public.perfiles, public.dispositivos, public.eventos_seguridad, public.limites from anon, authenticated;

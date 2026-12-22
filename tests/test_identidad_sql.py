@@ -281,6 +281,88 @@ class Identidad004(unittest.TestCase):
         with self.assertRaisesRegex(PgError, "fuera_de_plazo"):
             sql(f"select identidad.baja_cancelar('{uid}')")
 
+    # ---- portfolio (D-262): alias, ocultar lo publicado y archivos de Storage
+    def alias(self, uid, a):
+        return sql(f"select identidad.alias_poner('{uid}', {('null' if a is None else repr(a))})")
+
+    def test_alias_formato_y_ocupado_sin_decir_por_que(self):
+        ana, luis = self.user(confirmed=True), self.user(confirmed=True)
+        self.assertEqual(self.alias(ana, "  Ana-Foto "), "ana-foto")          # minúsculas y sin espacios
+        for malo in ("ab", "-ana", "ana-", "an--a", "ana_foto", "añá", "a" * 31, "ana foto"):
+            with self.assertRaisesRegex(PgError, "alias_no_valido", msg=malo):
+                self.alias(luis, malo)
+        errores = set()
+        for ocupado in ("ana-foto", "precios", "Admin"):                     # de otra persona, reservado
+            with self.assertRaises(PgError) as c:
+                self.alias(luis, ocupado)
+            errores.add(str(c.exception).splitlines()[0])
+        self.assertEqual(len(errores), 1)
+        self.assertIn("alias_ocupado", errores.pop())
+        # el que se deja queda retenido 30 días: otro no lo coge, su dueño sí lo recupera
+        self.alias(ana, "ana-estudio")
+        with self.assertRaisesRegex(PgError, "alias_ocupado"):
+            self.alias(luis, "ana-foto")
+        self.assertEqual(self.alias(ana, "ana-foto"), "ana-foto")
+        sql("update identidad.alias_retenidos set hasta = now() - interval '1 day' where alias = 'ana-estudio'")
+        self.assertEqual(self.alias(luis, "ana-estudio"), "ana-estudio")      # caducado: libre
+
+    def test_alias_tope_de_cambios(self):
+        uid = self.user(confirmed=True)
+        self.alias(uid, "uno")                                                # elegir el primero no cuenta
+        for a in ("dos", "tres", "cuatro"):
+            self.alias(uid, a)
+        with self.assertRaisesRegex(PgError, "alias_tope"):
+            self.alias(uid, "cinco")
+        self.assertEqual(self.alias(uid, "cuatro"), "cuatro")                # el mismo no es un cambio
+        sql(f"update identidad.alias_cambios set cuando = now() - interval '366 days' where usuario_id = '{uid}'")
+        self.assertEqual(self.alias(uid, "cinco"), "cinco")
+
+    def test_alias_publico_y_baja_oculta(self):
+        uid = self.user(confirmed=True)
+        self.alias(uid, "lucia-foto")
+        sql(f"""select identidad.perfil_guardar('{uid}', '{{"nombre_publico": "Lucía", "publico": ["nombre_publico"]}}')""")
+        por_alias = lambda a: sql(f"select identidad.perfil_por_alias('{a}') ->> 'nombre_publico'")
+        self.assertEqual(por_alias("Lucia-Foto"), "Lucía")
+        self.assertEqual(sql("begin; set local role anon; select identidad.perfil_por_alias('lucia-foto') ->> 'alias'; commit;"),
+                         "lucia-foto")
+        sql(f"select identidad.baja_pedir('{uid}', 30)")                     # al momento: nada se ve
+        self.assertEqual(por_alias("lucia-foto"), "")
+        self.assertEqual(sql(f"select identidad.publicado_visible('{uid}')"), "f")
+        sql(f"select identidad.baja_cancelar('{uid}')")                     # vuelve: oculto, no visible
+        self.assertEqual(sql(f"select identidad.activa('{uid}')"), "t")
+        self.assertEqual(sql(f"select identidad.publicado_visible('{uid}')"), "f")
+        self.assertEqual(por_alias("lucia-foto"), "")
+        self.assertEqual(sql(f"select identidad.alias_poner('{uid}', 'lucia-foto')"), "lucia-foto")  # sigue siendo suyo
+        sql(f"""select identidad.perfil_guardar('{uid}', '{{"publicado_oculto": false}}')""")
+        self.assertEqual(por_alias("lucia-foto"), "Lucía")
+        self.assertEqual(por_alias("no-existe"), "")                        # lo que no existe: igual que lo oculto
+
+    def test_borrar_cuenta_apunta_storage_y_retiene_alias(self):
+        uid = self.user(confirmed=True)
+        self.alias(uid, "se-va")
+        sql(f"select identidad.foto_poner('{uid}', 'avatares/{uid}/a.webp')")
+        sql(f"select identidad.foto_poner('{uid}', 'avatares/{uid}/b.webp')")   # la vieja, a la cola
+        sql(f"select identidad.baja_pedir('{uid}', 30)")
+        self.assertNotIn(uid, sql("select identidad.bajas_vencidas()"))
+        sql(f"update public.perfiles set baja_efectiva = now() - interval '1 minute' where id = '{uid}'")
+        self.assertIn(uid, sql("select identidad.bajas_vencidas()"))
+        sql(f"delete from auth.users where id = '{uid}'")                     # lo que hace «limpiar» con Auth
+        cola = sql("select ruta from identidad.archivos_por_borrar order by ruta").splitlines()
+        self.assertIn(f"avatares/{uid}/a.webp", cola)
+        self.assertIn(f"avatares/{uid}/b.webp", cola)
+        otro = self.user(confirmed=True)
+        with self.assertRaisesRegex(PgError, "alias_ocupado"):              # nadie lo coge al momento
+            self.alias(otro, "se-va")
+        pend = sql("select identidad.archivos_pendientes(100)")
+        self.assertIn(f"avatares/{uid}/b.webp", pend)
+        sql(f"select identidad.archivos_borrados(array['avatares/{uid}/a.webp', 'avatares/{uid}/b.webp'])")
+        self.assertEqual(sql(f"select count(*) from identidad.archivos_por_borrar where ruta like 'avatares/{uid}/%'"), "0")
+        # nadie más que la función ve ni toca estas tablas
+        with self.assertRaises(PgError):
+            as_user(otro, "select * from identidad.archivos_por_borrar")
+        with self.assertRaises(PgError):
+            as_user(otro, f"select identidad.alias_poner('{otro}', 'mio')")
+
     def test_sin_confirmar_y_exportar(self):
         viejo, nuevo = self.user(), self.user()
         sql(f"update auth.users set created_at = now() - interval '8 days' where id = '{viejo}'")
