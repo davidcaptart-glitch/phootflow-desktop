@@ -307,7 +307,7 @@ def intent(shell, iid: str) -> bool:
 def open_recent(shell, r) -> bool:
     if r.kind == "order":
         import ai_order_host as AOH
-        return AOH.ctl(shell).open(r.ref)
+        return AOH.ctl(shell).resume(r.ref)
     if r.kind == "session" or os.path.isdir(r.path):
         shell.open_folder(r.path)
         return True

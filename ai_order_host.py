@@ -167,6 +167,7 @@ class Ctl(QObject):
         self.win: WorkWindow | None = None
         self.pill = None
         self.pill_for = ""
+        self.keeping = ""                   # el elegido de una comparación, hasta que esté guardado
         self.hand = None                    # (encargo, pieza, ya abierta) mientras se retoca a mano
         self._state.connect(self._changed)
         shell.stack.currentChanged.connect(lambda _i: self._screen())
@@ -194,8 +195,13 @@ class Ctl(QObject):
     def recents(self) -> list:
         """Para «Continuar»: lo que espera a la persona, delante; no caduca."""
         import shell_welcome as W
+        seen, os_ = set(), []
+        for o in self.sync():                           # los que se comparan, una sola vez
+            if O.group(o.state) not in seen:
+                seen.add(O.group(o.state))
+                os_.append(o)
         rs = [W.Recent(o.state.title or tr("Encargo"), tr(O.status_text(o.state)), "ai", o.state.when, "", o.state.id, "order")
-              for o in self.sync()]
+              for o in os_]
         return sorted(rs, key=lambda r: r.sub == O.status_text(O.OrderState("", phase=O.WORKING)))
 
     def start(self, text: str, files=(), photos: bool = True, level: str = "") -> bool:
@@ -227,6 +233,7 @@ class Ctl(QObject):
             self.view = OU.OrderView(order, m, m.name if m else "Pula", self.shell.s, cfg=cfg_of(self.shell),
                                      attach=takes_files(O.service()), service=O.service())
             self.view.repeat.connect(self.repeat)
+            self.view.compare_act.connect(self._compare_act)
             self.view.retouch.connect(self.retouch)
             self.view.detach.connect(self.detach)
             self.view.another.connect(self.another)
@@ -236,6 +243,13 @@ class Ctl(QObject):
             self.current = oid
         self.show()
         return True
+
+    def resume(self, oid: str) -> bool:
+        """Volver a un encargo desde fuera: si se está comparando, a la comparación."""
+        ok = self.open(oid)
+        if ok and not self.view.comparing:
+            self.view.show_compare(True)                # con uno solo, no hace nada
+        return ok
 
     def repeat(self, level: str) -> None:
         """El mismo encargo con otro nivel, en un diseño nuevo; el que ya hay no se toca."""
@@ -251,7 +265,63 @@ class Ctl(QObject):
             view.conv.repeat_failed(level, str(e) or tr("No se ha podido empezar."))
             return
         self.follow(order)
-        self.open(order.state.id)
+        self.compare()
+
+    def compare(self) -> None:
+        """La comparación, en el sitio de los dos lados (si hay más de uno)."""
+        if self.view is not None:
+            self.dock()                                 # el trabajo suelto vuelve: aquí se ven todos
+            self.view.show_compare(True)
+
+    def _siblings(self, oid: str) -> list:
+        g = O.group(self.orders[oid].state)
+        return [i for i, o in self.orders.items() if O.group(o.state) == g]
+
+    def _compare_act(self, oid: str, what: str, data) -> None:
+        s = O.service()
+        for r in self.view.rows():                      # uno de otro día puede no estar aún
+            self.follow(r["order"])
+        order = self.orders.get(oid)
+        if order is None or s is None:
+            return
+        if what == "keep":
+            for i in self._siblings(oid):               # primero dejan de gastar; se apartan cuando este ya esté guardado
+                if i != oid and self.orders[i].state.phase == O.WORKING:
+                    self.orders[i].send("stop")
+            self.keeping = oid
+            order.send("keep")
+            self._kept(oid, order.state)
+        elif what in ("big", "open"):
+            self.open(oid)
+            self.view.show_compare(False)
+            if what == "big":
+                self.view.set_mode("max")
+        elif what == "hand":
+            self.open(oid)
+            self.view.show_compare(False)
+            self.retouch(data.get("piece", ""))
+        else:
+            order.send(what, **{k: v for k, v in (data or {}).items() if k != "piece"})
+
+    def _kept(self, oid: str, st) -> None:
+        """El elegido ya está guardado: solo entonces se apartan los demás. Si no se ha podido guardar, siguen todos."""
+        if self.keeping != oid or st.phase == O.WORKING:
+            return
+        if st.phase != O.KEPT:
+            if st.phase == O.PROBLEM:
+                self.keeping = ""
+            return
+        self.keeping = ""
+        s = O.service()
+        try:
+            s.discard_others(self.orders[oid])
+        except Exception:
+            import traceback
+            traceback.print_exc()
+            QMessageBox.warning(self.shell, tr("Encargo"), tr("Este está guardado, pero no se han podido apartar los otros."))
+        if self.shown():
+            self.open(oid)
+            self.view.show_compare(False)
 
     def has_current(self) -> bool:
         o = self.orders.get(self.current)
@@ -311,19 +381,24 @@ class Ctl(QObject):
         old, self.phase[oid] = self.phase.get(oid), st.phase
         if self.view is not None and oid == self.current:
             self.view.set_state(st)
+        together = self.view is not None and oid != self.current and self.current in self.orders and \
+            O.group(st) == O.group(self.orders[self.current].state)
+        if together:
+            self.view.refresh_compare()
         self._hand_ready(oid, st)
+        self._kept(oid, st)
         if st.phase == old:
             return
         if self.pill_for == oid:
             self.close_pill()
         if st.phase not in (O.DONE,) + O.WAITING:
             return
-        if oid == self.current and self.shown() and not self.shell.isMinimized():
+        if (oid == self.current or (together and self.view.comparing)) and self.shown() and not self.shell.isMinimized():
             return
         if offered(self.shell) is None:
             return
         if st.phase == O.DONE and idle(self.shell):
-            self.open(oid)
+            self.resume(oid)
         else:
             self.notify(oid, st)
 
@@ -337,7 +412,7 @@ class Ctl(QObject):
                      (tr("La IA te hace una pregunta"), tr("Contestar")))
         p = OU.NoticePill(text, act, st.phase != O.DONE)
         p.setToolTip(f"{text} · {st.title}")
-        p.go.connect(lambda: self.open(oid))
+        p.go.connect(lambda: self.resume(oid))
         p.closed.connect(self.close_pill)
         self.pill, self.pill_for = p, oid
         self.shell.tabs.set_notice(p)

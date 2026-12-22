@@ -15,7 +15,7 @@ from dataclasses import replace
 
 from PySide6.QtCore import QObject, QPoint, QPointF, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPen
-from PySide6.QtWidgets import (QApplication, QButtonGroup, QFrame, QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit, QProgressBar,
+from PySide6.QtWidgets import (QApplication, QButtonGroup, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit, QProgressBar,
                                QPushButton, QScrollArea, QSizePolicy, QSplitter, QToolButton, QVBoxLayout, QWidget)
 
 import ai_order as O
@@ -343,6 +343,7 @@ class Preview(QWidget):
         super().__init__()
         self.img = QImage()
         self.caption, self.touched, self.ghost = "", (), False
+        self.air = 0                            # margen alrededor; 0 = el de la pieza sola, con su nombre encima
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         self.setMinimumSize(200, 200)
 
@@ -363,7 +364,8 @@ class Preview(QWidget):
     def page(self) -> QRectF:
         if self.img.isNull():
             return QRectF()
-        a = QRectF(self.rect()).adjusted(28, 40, -28, -24)
+        m = self.air
+        a = QRectF(self.rect()).adjusted(*((m, m, -m, -m) if m else (28, 40, -28, -24)))
         k = min(a.width() / self.img.width(), a.height() / self.img.height())
         w, h = self.img.width() * k, self.img.height() * k
         return QRectF(a.center().x() - w / 2, a.center().y() - h / 2, w, h)
@@ -486,6 +488,7 @@ def spend_text(s: O.Spend) -> tuple[str, str]:
 # ------------------------------------------------------------------ la fila de pasos
 class StepsBar(QFrame):
     stop = Signal()
+    compare = Signal()
 
     def __init__(self):
         super().__init__()
@@ -497,13 +500,18 @@ class StepsBar(QFrame):
         self.box.setSpacing(6)
         h.addLayout(self.box)
         h.addStretch(1)
+        self.cmp_btn = btn("", self.compare.emit, icon="compare")
+        self.cmp_btn.setToolTip(tr("El mismo encargo, con cada nivel, lado a lado"))
+        self.cmp_btn.hide()
+        h.addWidget(self.cmp_btn)
+        self.comparing = False
         self.stop_btn = btn(tr("Parar"), self.stop.emit, icon="stop", name="aoStop")
         self.stop_btn.setToolTip(tr("Para y deja guardado lo hecho"))
         h.addWidget(self.stop_btn)
         self._sig = None
 
     def set_state(self, st: O.OrderState) -> None:
-        self.stop_btn.setVisible(st.phase == O.WORKING)
+        self.stop_btn.setVisible(st.phase == O.WORKING and not self.comparing)
         sig = (st.stages, st.phase == O.WORKING)
         if sig == self._sig:
             return
@@ -539,6 +547,62 @@ SAY = {O.ASKING: "O contéstame aquí con tus palabras…", O.CHOOSING: "Mezcla 
        O.WORKING: "Dile algo mientras trabaja…", O.STOPPED: "Dile qué cambiar antes de seguir…",
        O.DONE: "Pide un cambio: «el reloj más pequeño»…", O.KEPT: "Pide otro cambio…",
        O.PROBLEM: "Dile cómo seguir…"}
+
+
+class Questions(QWidget):
+    """Preguntas con sus respuestas para pulsar, o escribir otra cosa. `answers` = {pregunta: valor}."""
+    entered = Signal()
+    changed = Signal()
+
+    def __init__(self, qs):
+        super().__init__()
+        self.setObjectName("aoFlow")
+        import ui as UI
+        c = QVBoxLayout(self)
+        c.setContentsMargins(0, 0, 0, 0)
+        c.setSpacing(12)
+        self.answers = {q.id: q.value for q in qs if q.value}
+        self.q_btn, self.q_free = {}, {}
+        for q in qs:
+            c.addWidget(lbl(q.text, "aoStrong"))
+            box = QWidget()
+            fl = UI.FlowLayout(box, 6)
+            grp = QButtonGroup(box)
+            grp.setExclusive(False)
+            for val, text in q.options:
+                b = QPushButton(text)
+                b.setObjectName("aoChip")
+                b.setCheckable(True)
+                b.setCursor(Qt.PointingHandCursor)
+                b.setChecked(bool(q.value) and val == q.value)
+                b.clicked.connect(lambda _=False, i=q.id, x=val: self._answer(i, x))
+                grp.addButton(b)
+                fl.addWidget(b)
+                self.q_btn[(q.id, val)] = b
+            if q.free:
+                e = QLineEdit()
+                e.setObjectName("aoFree")
+                e.setPlaceholderText(q.free)
+                e.setFixedWidth(150)
+                if q.value and q.value not in [o[0] for o in q.options]:
+                    e.setText(q.value)
+                e.textEdited.connect(lambda t, i=q.id: self._answer(i, t.strip(), True))
+                e.returnPressed.connect(self.entered)
+                fl.addWidget(e)
+                self.q_free[q.id] = e
+            c.addWidget(box)
+
+    def _answer(self, qid: str, val: str, typed: bool = False) -> None:
+        if val:
+            self.answers[qid] = val
+        else:
+            self.answers.pop(qid, None)
+        for (i, x), b in self.q_btn.items():
+            if i == qid:
+                b.setChecked(bool(val) and x == val)
+        if not typed and qid in self.q_free:
+            self.q_free[qid].clear()
+        self.changed.emit()
 
 
 class Conversation(QFrame):
@@ -912,55 +976,16 @@ class Conversation(QFrame):
         th.setPixmap(pm)
 
     def _questions(self, v, qs) -> None:
-        import ui as UI
         f, c = card()
-        c.setSpacing(12)
-        self.answers = {q.id: q.value for q in qs if q.value}
-        self.q_btn, self.q_free = {}, {}
-        for q in qs:
-            c.addWidget(lbl(q.text, "aoStrong"))
-            box = QWidget()
-            fl = UI.FlowLayout(box, 6)
-            grp = QButtonGroup(box)
-            grp.setExclusive(False)
-            for val, text in q.options:
-                b = QPushButton(text)
-                b.setObjectName("aoChip")
-                b.setCheckable(True)
-                b.setCursor(Qt.PointingHandCursor)
-                b.setChecked(bool(q.value) and val == q.value)
-                b.clicked.connect(lambda _=False, i=q.id, x=val: self._answer(i, x))
-                grp.addButton(b)
-                fl.addWidget(b)
-                self.q_btn[(q.id, val)] = b
-            if q.free:
-                e = QLineEdit()
-                e.setObjectName("aoFree")
-                e.setPlaceholderText(q.free)
-                e.setFixedWidth(150)
-                if q.value and q.value not in [o[0] for o in q.options]:
-                    e.setText(q.value)
-                e.textEdited.connect(lambda t, i=q.id: self._answer(i, t.strip(), True))
-                e.returnPressed.connect(self._go)
-                fl.addWidget(e)
-                self.q_free[q.id] = e
-            c.addWidget(box)
+        self.qs = Questions(qs)
+        self.qs.entered.connect(self._go)
+        self.q_btn, self.q_free = self.qs.q_btn, self.qs.q_free
+        c.addWidget(self.qs)
         v.addWidget(f)
         v.addLayout(row(btn(tr("Seguir"), self._go, True), btn(tr("Decide tú el resto"), lambda: self._go(True))))
 
-    def _answer(self, qid: str, val: str, typed: bool = False) -> None:
-        if val:
-            self.answers[qid] = val
-        else:
-            self.answers.pop(qid, None)
-        for (i, x), b in self.q_btn.items():
-            if i == qid:
-                b.setChecked(bool(val) and x == val)
-        if not typed and qid in self.q_free:
-            self.q_free[qid].clear()
-
     def _go(self, rest: bool = False) -> None:
-        self.cmd.emit("answer", {"values": dict(self.answers), "rest": bool(rest)})
+        self.cmd.emit("answer", {"values": dict(self.qs.answers), "rest": bool(rest)})
 
     def _steps(self, v, data) -> None:
         steps, phase = data
@@ -1355,6 +1380,242 @@ class WorkSide(QFrame):
             self.view.show_image(img)
 
 
+# ------------------------------------------------------------------ el mismo encargo con cada nivel (D-263)
+COL_W = 300                 # ancho mínimo de cada columna; si no caben, se desplaza a un lado
+ACT = {"keep": ("Quedarme con este", "check"), "big": ("Ampliar", "expand"), "hand": ("Retocar a mano", "open"),
+       "stop": ("Parar este", "stop"), "resume": ("Seguir", "play"), "open": ("Ver qué pasa", "eye"),
+       "restore": ("Recuperar", "undo"), "undo": ("Apartar este", "archive")}
+
+
+class Column(QFrame):
+    """Un nivel: cómo va o cómo ha quedado, lo que ha costado y qué se puede hacer con él. Ninguno se destaca."""
+    act = Signal(str, str, object)          # id del encargo, qué, datos
+
+    def __init__(self, order):
+        super().__init__()
+        self.setObjectName("aoCard")
+        self.setMinimumWidth(COL_W)
+        self.order, self.oid = order, order.state.id
+        self.fetch = Fetcher(order, self)
+        self.fetch.got.connect(self._got)
+        self.piece, self._asked, self._sig, self._foot, self.qs = None, None, None, None, None
+        self.buttons: dict = {}
+        v = QVBoxLayout(self)
+        v.setContentsMargins(14, 13, 14, 14)
+        v.setSpacing(10)
+        h = QHBoxLayout()
+        q = QVBoxLayout()
+        q.setSpacing(1)
+        self.name = lbl("", "aoTitle", False)
+        self.model = lbl("", "aoTiny", False)
+        q.addWidget(self.name)
+        q.addWidget(self.model)
+        h.addLayout(q, 1)
+        self.state = lbl("", "aoStrong")
+        self.state.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        h.addWidget(self.state, 1)
+        v.addLayout(h)
+        self.why = lbl("", "aoSoft")
+        v.addWidget(self.why)
+        self.view = Preview()
+        self.view.air = 14
+        self.view.resized.connect(self._ask)
+        v.addWidget(self.view, 1)
+        self.scroll = QScrollArea()
+        self.scroll.setObjectName("aoScroll")
+        self.scroll.setWidgetResizable(True)
+        self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        w = QWidget()
+        w.setObjectName("aoFlow")
+        self.mid = QVBoxLayout(w)
+        self.mid.setContentsMargins(0, 0, 0, 0)
+        self.mid.setSpacing(11)
+        self.scroll.setWidget(w)
+        v.addWidget(self.scroll, 1)
+        g = QGridLayout()
+        g.setVerticalSpacing(4)
+        self.keys, self.vals = [], []
+        for i, t in enumerate(("Ha costado", "Pasos", "Tiempo")):
+            self.keys.append(lbl(tr(t), "aoKey", False))
+            self.vals.append(lbl("", "aoStrong", False))
+            g.addWidget(self.keys[i], i, 0)
+            g.addWidget(self.vals[i], i, 1, Qt.AlignRight)
+        v.addLayout(g)
+        self.foot = QVBoxLayout()
+        self.foot.setSpacing(8)
+        v.addLayout(self.foot)
+
+    def set_row(self, r: dict) -> None:
+        st = self.order.state
+        ph = st.phase
+        other = bool(st.compare_of) and ph in (O.ASKING, O.CHOOSING)
+        self.name.setText(r.get("tier") or tr("Otro modelo"))
+        self.model.setText(r.get("model") or "")
+        text, color = STATE_LINE[ph]
+        if other:
+            text = "Te pregunta algo distinto" if ph == O.ASKING else "Te propone ideas distintas"
+        elif ph == O.UNDONE:
+            text = "Apartado"
+        elif ph == O.PROBLEM and st.problem is not None:
+            text = st.problem.title
+        self.state.setText(tr(text))
+        self.state.setStyleSheet(f"color: {color}; font-size: 9.5pt;")
+        self.setProperty("k", "warn" if other else "")
+        self.keys[0].setText(tr("Lleva gastado") if ph == O.WORKING else tr("Ha costado"))
+        for w, k in zip(self.vals, ("spent", "steps", "time")):
+            w.setText(str(r.get(k, "")))
+        p = st.piece(st.working_on) or next((x for x in st.pieces if x.status != "idea"), None)
+        self.piece = p if p is not None and p.status != "idea" and ph not in (O.ASKING, O.CHOOSING, O.UNDONE) else None
+        self.view.setVisible(self.piece is not None)
+        self.scroll.setVisible(self.piece is None)
+        bad = ph == O.PROBLEM and st.problem is not None and self.piece is not None
+        self.why.setVisible(bad)
+        self.why.setText(st.problem.text if bad else "")
+        sig = (ph, st.questions, st.ideas, bool(r.get("restore")), self.piece is None, st.problem)
+        if sig != self._sig:                    # si no cambia, no se toca: puede estar contestando
+            self._sig = sig
+            restyle(self, k=self.property("k"))
+            self._middle(st, other)
+            self._actions(st, r)
+        if self.piece is not None:
+            self.view.describe("", self.piece.touched if ph == O.WORKING else ())
+            self._ask()
+
+    def _middle(self, st, other: bool) -> None:
+        clear(self.mid)
+        self.qs = None
+        if self.piece is not None:
+            return
+        if st.phase == O.ASKING:
+            if other:
+                self.mid.addWidget(lbl(tr("Con las mismas respuestas, este nivel necesita saber algo más. No lo contesto "
+                                          "por ti."), "aoSoft"))
+            self.qs = Questions(st.questions)
+            self.qs.entered.connect(self._answer)
+            self.mid.addWidget(self.qs)
+        elif st.phase == O.CHOOSING:
+            self.mid.addWidget(lbl(tr("Sus ideas no son las mismas. Elige una para que siga."), "aoSoft"))
+            for i in st.ideas:
+                f = Press("aoIdea", tr("Hacer esta"))
+                q = QVBoxLayout(f)
+                q.setContentsMargins(12, 9, 12, 9)
+                q.setSpacing(2)
+                q.addWidget(lbl(i.title, "aoStrong"))
+                if i.text:
+                    q.addWidget(lbl(i.text, "aoSoft"))
+                f.clicked.connect(lambda x=i.id: self.act.emit(self.oid, "choose", {"idea": x}))
+                self.mid.addWidget(f)
+        elif st.phase == O.UNDONE:
+            self.mid.addWidget(lbl(tr("Este ya no cuenta. No se ha borrado."), "aoSoft"))
+        elif st.problem is not None:
+            self.mid.addWidget(lbl(st.problem.text, "aoSoft"))
+        else:
+            self.mid.addWidget(lbl(tr("Preparando la vista…"), "aoKey"))
+        self.mid.addStretch(1)
+
+    def _answer(self) -> None:
+        if self.qs is not None and self.qs.answers:
+            self.act.emit(self.oid, "answer", {"values": dict(self.qs.answers), "rest": True})
+
+    def _actions(self, st, r) -> None:
+        clear(self.foot)
+        self.buttons = {}
+        ph, seen = st.phase, self.piece is not None
+
+        def b(k, main=False):
+            t, ic = ACT[k]
+            w = btn(tr(t), lambda: self._press(k), main, ic)
+            w.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+            self.buttons[k] = w
+            return w
+        rows = {O.DONE: (("keep",), ("big", "hand")), O.KEPT: (("big", "hand"),), O.WORKING: (("stop",),),
+                O.STOPPED: (("resume",), ("undo",)), O.PROBLEM: (("open",), ("undo",)), O.CHOOSING: (("undo",),),
+                O.UNDONE: (("restore",),) if r.get("restore") else ()}.get(ph, ())
+        if ph == O.ASKING:
+            go = btn(tr("Contestar"), self._answer, icon="send")
+            go.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+            self.buttons["answer"] = go
+            can = lambda: go.setEnabled(bool(self.qs.answers))   # noqa: E731 — sin contestar no hay nada que mandar
+            self.qs.changed.connect(can)
+            can()
+            self.foot.addLayout(row(go, b("undo"), stretch=False))
+        for ks in rows:
+            ws = [b(k) for k in ks if seen or k not in ("big", "hand")]
+            if ws:
+                self.foot.addLayout(row(*ws, stretch=False))
+
+    def _press(self, k: str) -> None:
+        if k in ("keep", "resume", "undo", "restore", "stop"):
+            self.buttons[k].setEnabled(False)   # hasta que el encargo cambie: un doble clic no hace dos cosas
+        self.act.emit(self.oid, k, {"piece": self.piece.id} if self.piece is not None else {})
+
+    def _ask(self) -> None:
+        if self.piece is None or self.view.isHidden():
+            return
+        key = (self.piece.id, self.piece.rev, self.view.side())
+        if self._asked is None or self._asked[:2] != key[:2] or self._asked[2] < key[2]:
+            self._asked = key
+            self.fetch.ask("col", *key)
+
+    def _got(self, _place, key, img) -> None:
+        if self.piece is not None and key[0] == self.piece.id and not img.isNull():
+            self.view.show_image(img)
+
+
+class CompareView(QFrame):
+    """El mismo encargo, con cada nivel, lado a lado. No dice cuál es mejor: eso lo decide la persona."""
+    back = Signal()
+    act = Signal(str, str, object)
+
+    def __init__(self):
+        super().__init__()
+        self.setObjectName("aoWork")
+        self.cols: dict = {}
+        v = QVBoxLayout(self)
+        v.setContentsMargins(20, 14, 20, 12)
+        v.setSpacing(12)
+        h = QHBoxLayout()
+        h.setSpacing(14)
+        h.addWidget(btn("‹  " + tr("Volver al encargo"), self.back.emit))
+        h.addWidget(lbl(tr("El mismo encargo, con cada nivel"), "aoName", False))
+        h.addStretch(1)
+        self.total = lbl("", "aoSoft", False)
+        h.addWidget(self.total)
+        v.addLayout(h)
+        sc = QScrollArea()
+        sc.setObjectName("aoScroll")
+        sc.setWidgetResizable(True)
+        w = QWidget()
+        w.setObjectName("aoFlow")
+        self.box = QHBoxLayout(w)
+        self.box.setContentsMargins(0, 0, 0, 0)
+        self.box.setSpacing(16)
+        sc.setWidget(w)
+        v.addWidget(sc, 1)
+        self.end = lbl(tr("Mismo texto, mismas respuestas y misma idea. Al quedarte con uno, los otros se apartan y se pueden "
+                          "recuperar. PhootFlow no puntúa cuál es mejor: eso lo decides tú."), "aoSoft")
+        v.addWidget(self.end)
+
+    def set_rows(self, rows, spend=None) -> None:
+        ids = [r["id"] for r in rows]
+        for k in [k for k in self.cols if k not in ids]:
+            c = self.cols.pop(k)
+            c.hide()
+            c.deleteLater()
+        for i, r in enumerate(rows):
+            c = self.cols.get(r["id"])
+            if c is None:
+                c = self.cols[r["id"]] = Column(r["order"])
+                c.act.connect(self.act)
+                self.box.insertWidget(i, c, 1)
+            c.set_row(r)
+        n = {2: tr("Entre los dos llevas"), 3: tr("Entre los tres llevas")}.get(len(rows), tr("Entre todos llevas"))
+        t = n + " " + O.money(sum(float(r.get("spent_value") or 0) for r in rows))
+        if spend is not None and spend.month:
+            t += f"  ·  {tr('Este mes')} {spend.month}" + (f" {tr('de')} {spend.cap}" if spend.cap else "")
+        self.total.setText(t)
+
+
 # ------------------------------------------------------------------ los dos lados
 class OrderView(QWidget):
     retouch = Signal(str)
@@ -1363,6 +1624,7 @@ class OrderView(QWidget):
     history = Signal(QWidget)
     moded = Signal(str)
     repeat = Signal(str)
+    compare_act = Signal(str, str, object)
 
     def __init__(self, order, mascot=None, name: str = "Pula", settings=None, parent=None, cfg: str = "",
                  attach: bool = False, service=None):
@@ -1381,7 +1643,14 @@ class OrderView(QWidget):
         self.steps = StepsBar()
         self.steps.stop.connect(lambda: self.send("stop"))
         v.addWidget(self.steps)
-        h = QHBoxLayout()
+        self.service, self.cmp = service, None
+        self.steps.compare.connect(lambda: self.show_compare(True))
+        self.tick = QTimer(self)                # el tiempo y lo gastado, mientras alguno trabaja
+        self.tick.setInterval(1500)
+        self.tick.timeout.connect(self.refresh_compare)
+        self.sides = QWidget()
+        self.sides.setObjectName("aoBody")
+        h = QHBoxLayout(self.sides)
         h.setContentsMargins(0, 0, 0, 0)
         h.setSpacing(0)
         self.s_conv = Strip("›  " + tr("Conversación con") + " " + name, tr("Volver a ver la conversación"))
@@ -1406,7 +1675,7 @@ class OrderView(QWidget):
         self.split.setStretchFactor(1, 1)
         h.addWidget(self.split, 1)
         h.addWidget(self.s_work)
-        v.addLayout(h, 1)
+        v.addWidget(self.sides, 1)
         self.conv.cmd.connect(self.send)
         self.conv.another.connect(self.another)
         self.conv.history.connect(self.history)
@@ -1437,6 +1706,45 @@ class OrderView(QWidget):
         self.conv.set_state(st)
         self.work.idea = self.conv.idea
         self.work.set_state(st)
+        self.refresh_compare()
+
+    # -------------------------------------------------------- la comparación
+    def rows(self) -> list:
+        """El encargo y sus repeticiones; vacío si solo hay uno o el motor no compara."""
+        try:
+            r = list(self.service.comparison(self.order)) if hasattr(self.service, "comparison") else []
+        except Exception:
+            r = []
+        return r if len(r) > 1 else []
+
+    @property
+    def comparing(self) -> bool:
+        return self.cmp is not None and not self.cmp.isHidden()
+
+    def show_compare(self, on: bool) -> None:
+        rows = self.rows() if on else []
+        if rows and self.cmp is None:
+            self.cmp = CompareView()
+            self.cmp.back.connect(lambda: self.show_compare(False))
+            self.cmp.act.connect(self.compare_act)
+            self.layout().addWidget(self.cmp, 1)
+        if self.cmp is not None:
+            self.cmp.setVisible(bool(rows))
+        self.sides.setVisible(not rows)
+        self.steps.comparing = bool(rows)
+        self.steps.set_state(self.order.state)
+        self.refresh_compare(rows or None)
+
+    def refresh_compare(self, rows=None) -> None:
+        rows = self.rows() if rows is None else rows
+        on = self.comparing
+        self.steps.cmp_btn.setVisible(bool(rows) and not on)
+        self.steps.cmp_btn.setText(f" {tr('Comparar')} ({len(rows)})")
+        if on:
+            self.cmp.set_rows(rows, self.order.state.spend)
+        live = on and any(r["phase"] == O.WORKING for r in rows)
+        if live != self.tick.isActive():
+            (self.tick.start if live else self.tick.stop)()
 
     def set_mode(self, mode: str) -> None:
         self.mode = mode

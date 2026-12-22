@@ -20,7 +20,7 @@ Un `Order`:
 
 Órdenes (`COMMANDS`): answer {values: {pregunta: valor}, rest: bool}, correct {key, value}, say {text, files}, choose
 {idea}, more_ideas, no_photos, stop, resume, keep, undo, suggestion {answer: yes|no|mute}, editing {piece}, edited
-{piece}, file_use {id, use}, detach {id}.
+{piece}, file_use {id, use}, detach {id}, restore (uno apartado vuelve a como estaba, sin gastar).
 
 Adjuntos (D-254): un servicio con `attachments = True` recibe en `draft`, `start` y `say` objetos
 `ai_attachments.Attachment` ya leídos (`ai_order_files.read`, en un hilo de la ventana), y dice él qué pasa con cada uno en
@@ -31,7 +31,10 @@ Niveles (D-263), opcional: sin `tiers` no se ofrece elegir. `tiers(files=(), ord
 elegir ahora, rápido y sin red (con `order`, lo que queda por probar en esa comparación); `tier()` = el id del de siempre
 (Ajustes). Entonces `draft` y `start` reciben también `tier=<id>`: vale solo para ese encargo. `compare(order, id) ->
 Order` repite el encargo con otro nivel, con las mismas respuestas y la misma idea, en un diseño nuevo que nace con
-`compare_of` = el primero; si no se puede, ValueError con el motivo en llano.
+`compare_of` = el primero; si no se puede, ValueError con el motivo en llano. `comparison(order) -> [dict]` = el primero y
+sus repeticiones en orden: id, tier (nombre), model, phase, spent (texto), spent_value, steps, time, piece, order y
+restore (se puede recuperar). `discard_others(order)` para y aparta los demás; la ventana la llama cuando el elegido ya
+está guardado. Una repetición que se queda en ASKING o CHOOSING «pregunta algo distinto»: no se inventa la respuesta.
 
 `editing` = la persona va a retocar esa pieza a mano: el motor para, guarda y deja `Piece.path` listo **antes** de
 avisar con `Piece.open_ready`; entonces la ventana la abre en su módulo. `edited` = ha vuelto.
@@ -51,7 +54,7 @@ PHASES = (ASKING, CHOOSING, WORKING, STOPPED, DONE, KEPT, UNDONE, PROBLEM)
 WAITING = (ASKING, CHOOSING, PROBLEM)       # espera una respuesta: siempre solo el aviso
 OPEN = (ASKING, CHOOSING, WORKING, STOPPED, DONE, PROBLEM)   # sigue en «Continuar»
 COMMANDS = ("answer", "correct", "say", "choose", "more_ideas", "no_photos", "stop", "resume", "keep", "undo",
-            "suggestion", "editing", "edited", "file_use", "detach")
+            "suggestion", "editing", "edited", "file_use", "detach", "restore")
 
 
 @dataclass(frozen=True)
@@ -342,7 +345,12 @@ def open_orders() -> list:
 
 
 def money(v: float) -> str:
-    return (f"{v:.2f}" if v >= .1 else f"{v:.3f}").replace(".", ",") + " US$"
+    return "0 US$" if v <= 0 else (f"{v:.2f}" if v >= .1 else f"{v:.3f}").replace(".", ",") + " US$"
+
+
+def group(st: OrderState) -> str:
+    """Los que se comparan entre sí comparten esto."""
+    return st.compare_of or st.id
 
 
 def status_text(st: OrderState) -> str:
@@ -412,6 +420,7 @@ class Simulator(BaseOrder):
         self.has_files = bool(files)
         self.painter = painter                  # fn(pieza, paso, lado) -> PNG
         self.level, self.idea, self.again = SIM_LEVELS[0], "", ""      # again: la idea que repite
+        self.before = None                      # cómo estaba antes de apartarlo
         self.step = 0
         self.update(
             files=self._files(), log=(Msg("me", text, names), Msg("ai", "Me faltan tres cosas. Pulsa o escribe:")),
@@ -501,9 +510,13 @@ class Simulator(BaseOrder):
                         suggestion=Suggestion("same-design", "La fiesta es el día 31. ¿Te preparo también la historia y la "
                                               "publicación con el mismo diseño?", note="No ha salido nada: la ha pensado "
                                               "PhootFlow aquí y no cuesta."))
-        elif cmd == "undo" and st.phase in (DONE, STOPPED, PROBLEM):
+        elif cmd == "undo" and st.phase in (DONE, STOPPED, PROBLEM, ASKING, CHOOSING):
+            self.before = st
             self.update(phase=UNDONE, pieces=(), now="", problem=None, delivery=None,
                         log=st.log + (Msg("ai", "Deshecho. El cartel está en la Papelera de PhootFlow."),))
+        elif cmd == "restore" and st.phase == UNDONE and self.before is not None:
+            b, self.before = self.before, None
+            self.update(phase=b.phase, pieces=b.pieces, problem=b.problem, delivery=b.delivery, log=b.log)
         elif cmd == "suggestion":
             self.update(suggestion=None)
         elif cmd in ("editing", "edited"):
@@ -630,6 +643,18 @@ class SimService:
         o = self.start(order.state.log[0].text, list(order.atts.values()), order.with_photos, tier)
         o.repeat(order, tier in self.other)
         return o
+
+    def comparison(self, order) -> list:
+        return [{"id": o.state.id, "tier": o.level.name, "model": o.level.model, "phase": o.state.phase,
+                 "spent": money(o.spent()), "spent_value": o.spent(), "steps": o.step, "time": f"{o.seconds()} s",
+                 "piece": "poster" if o.state.piece("poster") else "", "order": o, "restore": o.before is not None}
+                for o in self._group(order)]
+
+    def discard_others(self, order) -> None:
+        for o in self._group(order):
+            if o is not order and o.state.phase not in (KEPT, UNDONE):
+                o.send("stop")
+                o.send("undo")
 
     def _group(self, order) -> list:
         k = order.state.compare_of or order.state.id

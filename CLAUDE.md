@@ -242,6 +242,11 @@ python -m unittest discover -s tests   # ≈1000 pruebas, sin fotos reales ni re
   dice), `with_use`. `ai_order_files_ui`: `FileCard`, `Tray` (lee en un hilo; encargar espera a que acabe) y
   `LibraryPicker`. Si sale o no lo dice el motor (`Draft.files`, `OrderState.files`); la ficha nunca enseña que sale lo que
   el lector no deja. Un servicio sin `attachments = True` recibe rutas y a mitad no se añade nada.
+  Nivel y comparador (D-263), solo si el motor da `tiers`/`tier`/`compare`/`comparison`: `OrderBox.level_btn` + `LevelMenu`
+  (vale para ese encargo; `ai_order.Level` trae textos, precio y si se puede), al acabar `Delivery.cost` y «Probar con otro
+  nivel» (`Conversation._again` → `Ctl.repeat`), y `CompareView`/`Column` lado a lado en `OrderView.show_compare`. Al quedarse
+  con uno, `Ctl._compare_act` para los demás y `_kept` llama a `discard_others` solo cuando el elegido ya está guardado;
+  `restore` los recupera. Una repetición en ASKING o CHOOSING «pregunta algo distinto»: se contesta en su columna.
 - `app_settings.py` (sin Qt) + `app_settings_ui.py` + `app_settings_events.py` — **Ajustes de PhootFlow** (propuesta B
   aprobada: pantalla en el Shell, como Library). Botón «Ajustes» del carril entre Academy y la línea (`ModuleRail.settings`,
   borde magenta con la pantalla a la vista), Ctrl+, y Editar › «Ajustes de PhootFlow…» (`shell_wiring.show_settings`,

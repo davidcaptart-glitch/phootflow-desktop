@@ -357,6 +357,95 @@ class InShell(unittest.TestCase):
         self.assertEqual((n.state.phase, n.state.compare_of, n.idea), (O.WORKING, o.state.id, "a"))
         self.assertEqual(o.state.phase, O.DONE)                       # el que ya tenía no se toca
 
+    def compared(self, *levels, other=()):
+        """El encargo terminado con Económico y repetido con otros niveles, en la comparación."""
+        self.sv.other = set(other)
+        c, o = self.start()
+        self.finish(o)
+        pump(t=0.05)
+        for x in levels:
+            if c.current != o.state.id:
+                c.open(o.state.id)
+            c.repeat(x)
+        pump(t=0.05)
+        self.assertTrue(c.view.comparing)
+        return c, o, c.view.cmp
+
+    def test_side_by_side_and_keep_one(self):
+        c, o, v = self.compared("balanced", "best")
+        eco, mid, best = self.sv.list
+        while mid.tick():
+            pass
+        best.tick()
+        pump(t=0.05)
+        self.assertIsNone(c.pill)                                     # se están viendo: sin aviso
+        cols = [v.cols[x.state.id] for x in self.sv.list]
+        self.assertEqual([x.name.text() for x in cols], ["Económico", "Equilibrado", "El mejor"])
+        self.assertEqual([x.state.text() for x in cols], ["Terminado", "Terminado", "Trabajando"])
+        self.assertEqual(sorted(cols[2].buttons), ["stop"])
+        self.assertIn("Entre los tres llevas", v.total.text())
+        self.assertTrue(pump(lambda: not cols[1].view.img.isNull()))
+        order = []
+        for x in self.sv.list:
+            x.send = (lambda k, _r=x.send, _i=x.level.id, **d: (order.append((_i, k)), _r(k, **d))[1])
+        cols[1].buttons["keep"].click()
+        pump(t=0.05)
+        self.assertEqual(order[:2], [("best", "stop"), ("balanced", "keep")])   # primero deja de gastar
+        self.assertEqual([x.state.phase for x in self.sv.list], [O.UNDONE, O.KEPT, O.UNDONE])
+        self.assertFalse(c.view.comparing)
+        self.assertEqual(c.current, mid.state.id)
+        c.view.steps.cmp_btn.click()                                  # y los apartados se recuperan
+        c.view.cmp.cols[eco.state.id].buttons["restore"].click()
+        self.assertEqual(eco.state.phase, O.DONE)
+
+    def test_if_it_cannot_be_kept_nothing_is_set_aside(self):
+        c, o, v = self.compared("balanced")
+        mid = self.sv.list[1]
+        while mid.tick():
+            pass
+        pump(t=0.05)
+        mid.send = lambda k, **d: mid.update(phase=O.PROBLEM, problem=O.Problem("other", "Se ha parado", "Disco lleno"))
+        v.cols[mid.state.id].buttons["keep"].click()
+        pump(t=0.05)
+        self.assertEqual(o.state.phase, O.DONE)
+        self.assertEqual(c.keeping, "")
+        self.assertIn("Disco lleno", texts(v.cols[mid.state.id]))
+
+    def test_it_asks_something_different(self):
+        c, o, v = self.compared("best", other=("best",))
+        n = self.sv.list[1]
+        col = v.cols[n.state.id]
+        self.assertIn("Te pregunta algo distinto", texts(col))
+        self.assertNotIn("keep", col.buttons)
+        col.buttons["answer"].click()                                 # sin contestar, no se inventa nada
+        self.assertEqual(n.state.phase, O.ASKING)
+        col.qs.q_btn[("tone", "part")].click()
+        v.set_rows(c.view.rows())                                     # el reloj no borra lo contestado
+        col.buttons["answer"].click()
+        pump(t=0.05)
+        self.assertEqual((n.state.phase, n.values["tone"]), (O.WORKING, "part"))
+        self.assertIn("Trabajando", texts(col))
+
+    def test_enlarge_retouch_and_come_back(self):
+        c, o, v = self.compared("balanced")
+        mid = self.sv.list[1]
+        while mid.tick():
+            pass
+        pump(t=0.05)
+        v.cols[mid.state.id].buttons["big"].click()
+        self.assertEqual((c.current, c.view.mode, c.view.comparing), (mid.state.id, "max", False))
+        c.view.steps.cmp_btn.click()
+        self.assertTrue(c.view.comparing)
+        got = []
+        o.send = lambda k, **d: got.append((k, d))
+        c.view.cmp.cols[o.state.id].buttons["hand"].click()
+        self.assertEqual(got, [("editing", {"piece": "poster"})])
+        c.another()
+        rs = [r for r in self.sh.welcome.recents if r.kind == "order"]
+        self.assertEqual(len(rs), 1)                                  # en «Continuar», una sola vez
+        SWH.open_recent(self.sh, rs[0])
+        self.assertTrue(c.view.comparing)
+
     def test_what_it_cannot_do(self):
         SWH.show(self.sh)
         scr = self.sh.welcome

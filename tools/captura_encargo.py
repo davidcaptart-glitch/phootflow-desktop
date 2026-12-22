@@ -158,6 +158,33 @@ def main(out: str, widths) -> None:
         o.send("keep")
         shot(k + "9-guardado")
         SWH.show(sh)
+        c.another()                             # la comparación, con un encargo nuevo
+        s.other = {"best"}
+        c.start(ORDER, [], True)
+        o = c.orders[c.current]
+        o.send("answer")
+        o.send("choose", idea="a")
+        while o.tick():
+            pass
+        c.repeat("balanced")
+        b = s.list[-1]
+        b.tick(), b.tick(), b.tick()
+        shot(k + "A-comparar-dos")
+        while b.tick():
+            pass
+        c.open(o.state.id)
+        c.repeat("best")
+        shot(k + "B-pregunta-distinto")
+        m = s.list[-1]
+        m.send("answer", values={"tone": "all"})
+        m.tick(), m.tick()
+        shot(k + "C-comparar-tres")
+        c._compare_act(b.state.id, "keep", {})
+        shot(k + "D-guardado")
+        c.view.show_compare(True)
+        shot(k + "E-apartados")
+        s.other = set()
+        SWH.show(sh)
     sh.hide()
     import ctypes
     ctypes.windll.kernel32.TerminateProcess(ctypes.c_void_p(-1), 0)     # con Qt vivo, `os._exit` da error al salir
