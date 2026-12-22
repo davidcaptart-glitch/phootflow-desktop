@@ -1,6 +1,7 @@
 -- Deshace 004_identidad.sql. Borra los perfiles, dispositivos y eventos de seguridad: hacer antes una copia.
 -- No toca auth.users ni auth.sessions (los usuarios y sus sesiones siguen en Supabase Auth), ni `licencias`,
 -- `equipos`, `ajustes` ni nada de la 003. Antes de ejecutarla, retira la función `cuenta` (las usa).
+begin;                                              -- todo o nada
 drop trigger if exists identidad_al_crear on auth.users;
 drop trigger if exists identidad_al_cambiar on auth.users;
 -- Sin cascade: si otra migración (005, 006…) usa una función de `identidad`, esto falla y no borra nada de ella.
@@ -19,3 +20,5 @@ drop table if exists public.limites;
 drop table if exists public.eventos_seguridad;
 drop table if exists public.dispositivos;
 drop table if exists public.perfiles;
+
+commit;

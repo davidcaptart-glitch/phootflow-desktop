@@ -12,6 +12,7 @@
 --     `dispositivo_valido`, `perfil_publico`) y las que llama la función `cuenta` con la clave de servicio.
 --   · RLS activo: la persona lee lo suyo; escribe solo la función `cuenta` (rol de servicio) por estas funciones.
 
+begin;                                              -- todo o nada
 create extension if not exists pgcrypto;
 create schema if not exists identidad;
 
@@ -109,6 +110,13 @@ language sql stable security definer set search_path = '' as $$
     select exists (select 1 from auth.sessions s where s.id = sesion and s.user_id = uid
                    and (s.not_after is null or s.not_after > now()))
        and identidad.activa(uid)
+$$;
+
+-- ¿Existe aún esa sesión? (aunque la cuenta no esté activa: para cancelar la baja dentro del plazo)
+create or replace function identidad.sesion_existe(uid uuid, sesion uuid) returns boolean
+language sql stable security definer set search_path = '' as $$
+    select exists (select 1 from auth.sessions s where s.id = sesion and s.user_id = uid
+                   and (s.not_after is null or s.not_after > now()))
 $$;
 
 -- Lo público de un perfil: solo lo que la persona hizo público y solo si está activa (ES-20: la foto, saneada).
@@ -430,3 +438,5 @@ create policy dispositivos_mios on public.dispositivos for select to authenticat
 drop policy if exists eventos_mios on public.eventos_seguridad;
 create policy eventos_mios on public.eventos_seguridad for select to authenticated
     using (usuario_id = (select auth.uid()));
+
+commit;

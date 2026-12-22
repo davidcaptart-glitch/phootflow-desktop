@@ -1,0 +1,230 @@
+// Pruebas de la lógica de la función «cuenta» (servidor_licencias/functions/cuenta/logica.ts) con Node, que ya
+// ejecuta TypeScript quitando los tipos. Las funciones de `identidad` se simulan aquí (rpc falso) o, si se da
+// PF_PG_CONTENEDOR, se llaman de verdad en el Postgres de Docker de tests/test_identidad_sql.py.
+// Lo lanza tests/test_cuenta_funcion.py.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { leerClaims, manejar } from "../servidor_licencias/functions/cuenta/logica.ts";
+
+const U1 = "11111111-1111-4111-8111-111111111111";
+const S1 = "22222222-2222-4222-8222-222222222222";
+const U2 = "33333333-3333-4333-8333-333333333333";
+const ORIGEN = "https://cuenta.phootflow.com";
+
+const b64u = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
+const jwt = (c) => "Bearer " + b64u({ alg: "ES256" }) + "." + b64u(c) + ".firma";
+const claims = (extra = {}) => ({ sub: U1, session_id: S1, role: "authenticated", aal: "aal1",
+  amr: [{ method: "password", timestamp: Math.floor(Date.now() / 1000) - 60 }], ...extra });
+
+function fakeDb() {
+  const st = { activa: true, sesiones: new Set([S1]), llamadas: [], limites: {}, perfil: { id: U1, nombre: "" },
+    dispositivos: {} };
+  const rpc = async (fn, args) => {
+    st.llamadas.push(fn);
+    const err = (m) => ({ data: null, error: { code: "P0001", message: m } });
+    switch (fn) {
+      case "sesion_valida": return { data: st.sesiones.has(args.sesion) && args.uid === U1 && st.activa, error: null };
+      case "sesion_existe": return { data: st.sesiones.has(args.sesion) && args.uid === U1, error: null };
+      case "limite": st.limites[args.clave] = (st.limites[args.clave] || 0) + 1;
+        return { data: st.limites[args.clave] <= args.maximo, error: null };
+      case "tocar": return { data: null, error: null };
+      case "perfil": return { data: st.perfil, error: null };
+      case "perfil_guardar":
+        if ("estado" in args.datos) return err("campo_no_valido");
+        Object.assign(st.perfil, args.datos); return { data: st.perfil, error: null };
+      case "registrar_dispositivo": {
+        const nuevo = !st.dispositivos[args.sesion];
+        st.dispositivos[args.sesion] ??= "44444444-4444-4444-8444-444444444444";
+        return { data: { dispositivo_id: st.dispositivos[args.sesion], nuevo }, error: null };
+      }
+      case "dispositivo_revocar": return args.dispositivo === U2 ? err("no_existe") : { data: null, error: null };
+      case "perfil_publico": return { data: args.uid === U1 ? { id: U1 } : null, error: null };
+      case "sin_confirmar": return { data: [U2], error: null };
+      case "baja_pedir": return { data: "2027-01-22T00:00:00Z", error: null };
+      case "explota": return err("permission denied for table perfiles: a@b.c");
+      default: return { data: [], error: null };
+    }
+  };
+  const borrados = [];
+  const deps = { rpc, hmac: async (t) => "h" + Buffer.from(t).toString("hex").slice(0, 10), env: {
+    origenes: [ORIGEN], bajaDias: null, cronSecreto: "cron-secreto", sinConfirmarDias: 7 },
+  borrarUsuario: async (id) => { borrados.push(id); } };
+  return { st, deps, borrados };
+}
+
+async function pedir(deps, cuerpo, { auth = jwt(claims()), origen = ORIGEN, metodo = "POST", cabeceras = {} } = {}) {
+  const h = { "Content-Type": "application/json", ...cabeceras };
+  if (auth) h.Authorization = auth;
+  if (origen) h.Origin = origen;
+  const r = await manejar(new Request("https://x.supabase.co/functions/v1/cuenta", {
+    method: metodo, headers: h, body: metodo === "POST" ? (typeof cuerpo === "string" ? cuerpo : JSON.stringify(cuerpo)) : undefined,
+  }), deps);
+  const txt = await r.text();
+  return { status: r.status, body: txt ? JSON.parse(txt) : null, headers: r.headers, txt };
+}
+
+test("perfil con sesión válida", async () => {
+  const { deps, st } = fakeDb();
+  const r = await pedir(deps, { accion: "perfil" });
+  assert.equal(r.status, 200);
+  assert.equal(r.body.perfil.id, U1);
+  assert.ok(st.llamadas.includes("tocar"));
+  assert.equal(r.headers.get("Access-Control-Allow-Origin"), ORIGEN);
+  assert.equal(r.headers.get("Cache-Control"), "no-store");
+});
+
+test("sin token, token raro o de anon: 401", async () => {
+  const { deps } = fakeDb();
+  for (const auth of [null, "Bearer abc", "Basic x", jwt({ ...claims(), role: "anon" }), jwt({ ...claims(), sub: "x" }),
+    jwt({ ...claims(), session_id: undefined })]) {
+    const r = await pedir(deps, { accion: "perfil" }, { auth });
+    assert.equal(r.status, 401, String(auth));
+    assert.deepEqual(r.body, { error: "sin_sesion" });
+  }
+});
+
+test("sesión cerrada: 401; cuenta inactiva: 403", async () => {
+  const { deps, st } = fakeDb();
+  st.activa = false;
+  assert.equal((await pedir(deps, { accion: "perfil" })).body.error, "cuenta_inactiva");
+  st.sesiones.clear();
+  assert.equal((await pedir(deps, { accion: "perfil" })).status, 401);
+});
+
+test("cancelar la baja vale con la cuenta en baja", async () => {
+  const { deps, st } = fakeDb();
+  st.activa = false;
+  assert.equal((await pedir(deps, { accion: "baja_cancelar" })).status, 204);
+});
+
+test("CORS: solo los orígenes de PhootFlow, nunca *", async () => {
+  const { deps } = fakeDb();
+  const r = await pedir(deps, { accion: "perfil" }, { origen: "https://malo.test" });
+  assert.equal(r.headers.get("Access-Control-Allow-Origin"), null);
+  const o = await pedir(deps, null, { metodo: "OPTIONS" });
+  assert.equal(o.status, 204);
+  assert.equal(o.headers.get("Access-Control-Allow-Origin"), ORIGEN);
+});
+
+test("cuerpo malo, enorme o acción desconocida: 400/413", async () => {
+  const { deps } = fakeDb();
+  assert.equal((await pedir(deps, "{no json")).status, 400);
+  assert.equal((await pedir(deps, "[1]")).status, 400);
+  assert.equal((await pedir(deps, { accion: "borrar_todo" })).status, 400);
+  assert.equal((await pedir(deps, { accion: "x".repeat(20000) })).status, 413);
+  assert.equal((await pedir(deps, null, { metodo: "GET" })).status, 405);
+});
+
+test("guardar perfil: campos no editables se rechazan", async () => {
+  const { deps } = fakeDb();
+  assert.equal((await pedir(deps, { accion: "perfil_guardar", datos: { nombre: "Ana" } })).body.perfil.nombre, "Ana");
+  const r = await pedir(deps, { accion: "perfil_guardar", datos: { estado: "ACTIVE" } });
+  assert.deepEqual([r.status, r.body.error], [400, "campo_no_valido"]);
+  assert.equal((await pedir(deps, { accion: "perfil_guardar", datos: [] })).status, 400);
+});
+
+test("registrar dispositivo: idempotente, solo apps conocidas", async () => {
+  const { deps } = fakeDb();
+  const a = await pedir(deps, { accion: "registrar_dispositivo", tipo: "escritorio", app: "phootflow-desktop",
+    version: "0.4", nombre: "PC", equipo_huella: "a".repeat(32) });
+  const b = await pedir(deps, { accion: "registrar_dispositivo", tipo: "escritorio", app: "phootflow-desktop" });
+  assert.equal(a.body.dispositivo_id, b.body.dispositivo_id);
+  assert.deepEqual([a.body.nuevo, b.body.nuevo], [true, false]);
+  assert.equal((await pedir(deps, { accion: "registrar_dispositivo", tipo: "escritorio", app: "otra" })).body.error,
+    "app_desconocida");
+  assert.equal((await pedir(deps, { accion: "registrar_dispositivo", tipo: "escritorio", app: "phootflow-desktop",
+    equipo_huella: "NO" })).status, 400);
+});
+
+test("revocar lo de otro: 404", async () => {
+  const { deps } = fakeDb();
+  assert.equal((await pedir(deps, { accion: "dispositivo_revocar", dispositivo_id: U2 })).status, 404);
+  assert.equal((await pedir(deps, { accion: "dispositivo_revocar", dispositivo_id: "x" })).status, 400);
+});
+
+test("límites contados en Postgres: 429", async () => {
+  const { deps } = fakeDb();
+  let ultimo;
+  for (let i = 0; i < 12; i++) ultimo = await pedir(deps, { accion: "registrar_dispositivo", tipo: "escritorio",
+    app: "phootflow-desktop" });
+  assert.deepEqual([ultimo.status, ultimo.body.error], [429, "demasiadas"]);
+});
+
+test("baja y exportar: reautenticado y con el plazo de David", async () => {
+  const { deps } = fakeDb();
+  const viejo = jwt(claims({ amr: [{ method: "password", timestamp: Math.floor(Date.now() / 1000) - 3600 }] }));
+  assert.equal((await pedir(deps, { accion: "baja_pedir" }, { auth: viejo })).body.error, "reautenticar");
+  assert.equal((await pedir(deps, { accion: "exportar" }, { auth: viejo })).body.error, "reautenticar");
+  const r = await pedir(deps, { accion: "baja_pedir" });
+  assert.deepEqual([r.status, r.body.error], [503, "pendiente_decision"]);   // sin CUENTA_BAJA_DIAS
+  deps.env.bajaDias = 30;
+  assert.equal((await pedir(deps, { accion: "baja_pedir" })).status, 200);
+});
+
+test("perfil público sin sesión y limpiar con secreto", async () => {
+  const { deps, borrados } = fakeDb();
+  assert.equal((await pedir(deps, { accion: "perfil_publico", id: U1 }, { auth: null })).status, 200);
+  assert.equal((await pedir(deps, { accion: "perfil_publico", id: U2 }, { auth: null })).status, 404);
+  assert.equal((await pedir(deps, { accion: "limpiar" }, { auth: null })).status, 401);
+  assert.equal((await pedir(deps, { accion: "limpiar" }, { cabeceras: { "X-Cron-Secreto": "no" } })).status, 401);
+  const r = await pedir(deps, { accion: "limpiar" }, { cabeceras: { "X-Cron-Secreto": "cron-secreto" } });
+  assert.deepEqual([r.status, r.body.borrados, borrados], [200, 1, [U2]]);
+});
+
+test("un error de la base no se filtra", async () => {
+  const { deps } = fakeDb();
+  const orig = deps.rpc;
+  deps.rpc = (fn, a) => orig(fn === "perfil" ? "explota" : fn, a);
+  const r = await pedir(deps, { accion: "perfil" });
+  assert.deepEqual([r.status, r.body], [500, { error: "servidor" }]);
+  assert.ok(!r.txt.includes("a@b.c"));
+});
+
+test("leerClaims no falla con basura", () => {
+  for (const x of [null, "", "Bearer", "Bearer a.b", "Bearer a.%%%.c", "Bearer a." + b64u("x") + ".c"]) {
+    assert.ok(leerClaims(x) === null || typeof leerClaims(x) === "object");
+  }
+});
+
+// ---- contra el Postgres de verdad (la 004 aplicada), si se da el contenedor
+const PG = process.env.PF_PG_CONTENEDOR;
+test("de verdad contra la 004 en Postgres", { skip: !PG && "sin PF_PG_CONTENEDOR" }, async () => {
+  const psql = (sql) => execFileSync("wsl", ["-d", process.env.PF_WSL || "Ubuntu-24.04", "--", "docker", "exec", "-i",
+    PG, "psql", "-U", "postgres", "-v", "ON_ERROR_STOP=1", "-At", "-q"], { input: sql, encoding: "utf8",
+    stdio: ["pipe", "pipe", "pipe"] }).trim();
+  const lit = (v) => v === null || v === undefined ? "null" : typeof v === "object"
+    ? `'${JSON.stringify(v).replace(/'/g, "''")}'::jsonb` : typeof v === "number" ? String(v)
+    : `'${String(v).replace(/'/g, "''")}'`;
+  const rpc = async (fn, args) => {
+    const a = Object.entries(args).map(([k, v]) => `${k} => ${lit(v)}`).join(", ");
+    try {
+      const out = psql(`select coalesce(to_jsonb(r), 'null'::jsonb) from (select identidad.${fn}(${a}) as r) x;`);
+      const v = JSON.parse(out || "null");
+      return { data: v, error: null };
+    } catch (e) {
+      const m = /ERROR:\s+(.*)/.exec(String(e.stderr || ""));
+      return { data: null, error: { code: "P0001", message: m ? m[1].trim() : "error" } };
+    }
+  };
+  const uid = psql("insert into auth.users (email, email_confirmed_at) values ('fn-' || gen_random_uuid() || '@x.test', now()) returning id");
+  const ses = psql(`insert into auth.sessions (user_id) values ('${uid}') returning id`);
+  const deps = { rpc, hmac: async (t) => "h" + Buffer.from(t).toString("hex").slice(0, 40), borrarUsuario: async () => {},
+    env: { origenes: [ORIGEN], bajaDias: null, cronSecreto: null, sinConfirmarDias: 7 } };
+  const auth = jwt(claims({ sub: uid, session_id: ses }));
+  const p = await pedir(deps, { accion: "perfil" }, { auth });
+  assert.equal(p.status, 200, p.txt);
+  assert.equal(p.body.perfil.estado, "ACTIVE");
+  const g = await pedir(deps, { accion: "perfil_guardar", datos: { nombre: "Ana", publico: ["nombre_publico"] } }, { auth });
+  assert.equal(g.body.perfil.nombre, "Ana", g.txt);
+  assert.equal((await pedir(deps, { accion: "perfil_guardar", datos: { estado: "ACTIVE" } }, { auth })).body.error,
+    "campo_no_valido");
+  const d1 = await pedir(deps, { accion: "registrar_dispositivo", tipo: "escritorio", app: "phootflow-desktop", nombre: "PC" }, { auth });
+  const d2 = await pedir(deps, { accion: "registrar_dispositivo", tipo: "escritorio", app: "phootflow-desktop", nombre: "PC" }, { auth });
+  assert.equal(d1.body.dispositivo_id, d2.body.dispositivo_id, d1.txt);
+  const s = await pedir(deps, { accion: "sesiones" }, { auth });
+  assert.equal(s.body.sesiones.length, 1);
+  assert.equal(s.body.sesiones[0].actual, true);
+  assert.equal((await pedir(deps, { accion: "dispositivo_revocar", dispositivo_id: d1.body.dispositivo_id }, { auth })).status, 204);
+  assert.equal((await pedir(deps, { accion: "perfil" }, { auth })).status, 401);   // su sesión ya no existe
+});

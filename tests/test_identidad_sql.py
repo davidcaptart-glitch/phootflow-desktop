@@ -123,6 +123,9 @@ class Identidad004(unittest.TestCase):
             with self.assertRaises(PgError):
                 apply("004_identidad_down.sql")
             self.assertEqual(sql("select to_regclass('public.perfiles') is not null"), "t")
+            # nada a medias: los disparadores siguen (antes se borraban y el resto fallaba)
+            uid = self.user(confirmed=True)
+            self.assertEqual(sql(f"select estado from public.perfiles where id = '{uid}'"), "ACTIVE")
         finally:
             sql("drop table public.otra")
 
@@ -292,6 +295,15 @@ class Identidad004(unittest.TestCase):
         self.assertIn('"perfil"', out)
         self.assertNotIn("a" * 32, out)                            # sin la huella del equipo
         self.assertNotIn(s, out)                                   # ni la sesión
+
+    def test_funcion_cuenta_contra_esta_base(self):
+        """La función «cuenta» (TypeScript) llamando de verdad a las funciones de la 004."""
+        from tests.test_cuenta_funcion import _node_ok, run_node
+        if not _node_ok():
+            self.skipTest("sin Node con TypeScript")
+        r = run_node({"PF_PG_CONTENEDOR": NAME, "PF_WSL": DISTRO})
+        self.assertEqual(r.returncode, 0, r.stdout[-3000:] + r.stderr[-2000:])
+        self.assertIn("pass 15", r.stdout)
 
 
 if __name__ == "__main__":

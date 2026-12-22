@@ -1,0 +1,235 @@
+// Edge Function «cuenta» de IDENTITY: la lógica, sin Deno ni Supabase (se prueba con Node en
+// tests/cuenta_funcion.test.mjs). El enganche con Supabase está en index.ts.
+//
+// Contrato: `PhootFlow Capture Live/docs/15_IDENTITY_API_CONTRACTS.md` §3. POST JSON {accion, …} con
+// `Authorization: Bearer <access token>`. Se despliega con verify_jwt = true: la plataforma ya comprobó la firma
+// del JWT; aquí se lee y se comprueba que su sesión siga viva y la cuenta activa (`identidad.sesion_valida`).
+// Errores: {error: "<código>"} con 400 peticion, 401 sin_sesion, 403 cuenta_inactiva, 404 no_existe,
+// 429 demasiadas, 500 servidor. Nunca se devuelven ni se registran tokens, correos ni IPs.
+// Sin datos de licencias: eso es de `licencias` y `tienda` (LICENSING).
+
+export type RpcError = { code?: string; message?: string } | null;
+export type Rpc = (fn: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: RpcError }>;
+
+export type Claims = {
+  sub?: string;
+  session_id?: string;
+  role?: string;
+  aal?: string;
+  amr?: { method: string; timestamp: number }[];
+};
+
+export type Deps = {
+  rpc: Rpc;                                     // funciones de `identidad` con la clave de servicio
+  hmac: (texto: string) => Promise<string>;     // HMAC-SHA256 en hex con el secreto de la función
+  borrarUsuario: (id: string) => Promise<void>; // API de administración de Auth (limpiar sin confirmar)
+  env: {
+    origenes: string[];                         // orígenes permitidos (CORS); nunca «*»
+    bajaDias: number | null;                    // plazo de la baja: lo decide David (ID-11); null = aún no
+    cronSecreto: string | null;                 // para la acción programada «limpiar»
+    sinConfirmarDias: number;
+  };
+  ahora?: () => number;                         // ms; para pruebas
+};
+
+export const CLIENTES = ["phootflow-desktop", "capture-desktop", "cuenta-web", "creator", "phootflow-lite",
+  "phootflow-pro"];
+const TIPOS = ["escritorio", "movil", "navegador", "otro"];
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const CODIGOS_SQL = ["campo_no_valido", "no_existe", "sin_sesion", "pendiente_decision", "cuenta_inactiva",
+  "fuera_de_plazo", "formato"];
+const MAX_CUERPO = 16 * 1024;
+const REAUTH_SEG = 10 * 60;                     // «reautenticado» = entró hace menos de 10 min
+
+// Límites por persona y acción (por hora), contados en Postgres (R-11).
+const LIMITES: Record<string, number> = {
+  perfil_guardar: 30, dispositivo_revocar: 30, registrar_dispositivo: 10, cerrar_otras: 10,
+  exportar: 4, baja_pedir: 3, baja_cancelar: 10, dispositivo_renombrar: 60,
+};
+
+class Fallo extends Error {
+  status: number;
+  codigo: string;
+  extra: Record<string, unknown>;
+  constructor(status: number, codigo: string, extra: Record<string, unknown> = {}) {
+    super(codigo);
+    this.status = status;
+    this.codigo = codigo;
+    this.extra = extra;
+  }
+}
+
+function cors(origen: string | null, deps: Deps): Record<string, string> {
+  const h: Record<string, string> = { "Vary": "Origin" };
+  if (origen && deps.env.origenes.includes(origen)) {
+    h["Access-Control-Allow-Origin"] = origen;
+    h["Access-Control-Allow-Methods"] = "POST, OPTIONS";
+    h["Access-Control-Allow-Headers"] = "authorization, content-type, apikey, x-client-info";
+    h["Access-Control-Max-Age"] = "600";
+  }
+  return h;
+}
+
+function json(status: number, obj: unknown, headers: Record<string, string>): Response {
+  return new Response(status === 204 ? null : JSON.stringify(obj), {
+    status,
+    headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", ...headers },
+  });
+}
+
+export function leerClaims(auth: string | null): Claims | null {
+  if (!auth || !auth.startsWith("Bearer ")) return null;
+  const partes = auth.slice(7).split(".");
+  if (partes.length !== 3) return null;
+  try {
+    const b64 = partes[1].replace(/-/g, "+").replace(/_/g, "/");
+    const txt = new TextDecoder().decode(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)));
+    const c = JSON.parse(txt);
+    return c && typeof c === "object" ? c as Claims : null;
+  } catch {
+    return null;
+  }
+}
+
+async function llamar(deps: Deps, fn: string, args: Record<string, unknown>): Promise<unknown> {
+  const { data, error } = await deps.rpc(fn, args);
+  if (error) {
+    const m = (error.message || "").trim();
+    if (CODIGOS_SQL.includes(m)) {
+      const st = m === "no_existe" ? 404 : m === "sin_sesion" ? 401 : m === "cuenta_inactiva" ? 403 : 400;
+      throw new Fallo(st, m);
+    }
+    throw new Fallo(500, "servidor");
+  }
+  return data;
+}
+
+async function limitar(deps: Deps, clave: string, porHora: number): Promise<void> {
+  const ok = await llamar(deps, "limite", { clave, segundos: 3600, maximo: porHora });
+  if (ok !== true) throw new Fallo(429, "demasiadas");
+}
+
+const texto = (v: unknown, max: number) => typeof v === "string" && v.length <= max ? v : null;
+
+function reautenticado(c: Claims, ahoraSeg: number): boolean {
+  const ult = Math.max(0, ...(c.amr || []).map((a) => Number(a.timestamp) || 0));
+  return ult > 0 && ahoraSeg - ult <= REAUTH_SEG;
+}
+
+export async function manejar(req: Request, deps: Deps): Promise<Response> {
+  const h = cors(req.headers.get("Origin"), deps);
+  if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: h });
+  try {
+    if (req.method !== "POST") throw new Fallo(405, "peticion");
+    const largo = Number(req.headers.get("Content-Length") || "0");
+    if (largo > MAX_CUERPO) throw new Fallo(413, "peticion");
+    const crudo = await req.text();
+    if (crudo.length > MAX_CUERPO) throw new Fallo(413, "peticion");
+    let cuerpo: Record<string, unknown>;
+    try {
+      cuerpo = JSON.parse(crudo || "{}");
+    } catch {
+      throw new Fallo(400, "peticion");
+    }
+    if (!cuerpo || typeof cuerpo !== "object" || Array.isArray(cuerpo)) throw new Fallo(400, "peticion");
+    const accion = texto(cuerpo.accion, 40);
+    if (!accion) throw new Fallo(400, "peticion");
+    const ahoraSeg = Math.floor((deps.ahora ? deps.ahora() : Date.now()) / 1000);
+
+    // Programada (cron de Supabase con su secreto): borra los registros sin confirmar tras N días.
+    if (accion === "limpiar") {
+      const s = req.headers.get("X-Cron-Secreto");
+      if (!deps.env.cronSecreto || !s || s !== deps.env.cronSecreto) throw new Fallo(401, "sin_sesion");
+      const ids = (await llamar(deps, "sin_confirmar", { dias: deps.env.sinConfirmarDias })) as string[] || [];
+      for (const id of ids) await deps.borrarUsuario(id);
+      return json(200, { borrados: ids.length }, h);
+    }
+
+    // Perfil público: también con la clave anónima (sin persona); limitado por IP (con HMAC).
+    if (accion === "perfil_publico") {
+      const id = texto(cuerpo.id, 36);
+      if (!id || !UUID.test(id)) throw new Fallo(400, "peticion");
+      const ip = (req.headers.get("x-forwarded-for") || "").split(",")[0].trim();
+      await limitar(deps, "ip:" + await deps.hmac("ip|" + ip), 600);
+      const p = await llamar(deps, "perfil_publico", { uid: id });
+      if (!p) throw new Fallo(404, "no_existe");
+      return json(200, p, h);
+    }
+
+    const c = leerClaims(req.headers.get("Authorization"));
+    const uid = c?.sub, sesion = c?.session_id;
+    if (!c || c.role !== "authenticated" || !uid || !UUID.test(uid) || !sesion || !UUID.test(sesion)) {
+      throw new Fallo(401, "sin_sesion");
+    }
+    if (accion === "baja_cancelar") {                // con la cuenta en baja, su sesión aún vale para cancelarla
+      if (!await llamar(deps, "sesion_existe", { uid, sesion })) throw new Fallo(401, "sin_sesion");
+    } else if (!await llamar(deps, "sesion_valida", { uid, sesion })) {
+      // ¿Sesión muerta o cuenta inactiva? Se distingue sin decir más.
+      if (await llamar(deps, "sesion_existe", { uid, sesion })) throw new Fallo(403, "cuenta_inactiva");
+      throw new Fallo(401, "sin_sesion");
+    }
+    if (LIMITES[accion]) await limitar(deps, "u:" + await deps.hmac(uid) + ":" + accion, LIMITES[accion]);
+    await llamar(deps, "tocar", { sesion });
+
+    switch (accion) {
+      case "perfil":
+        return json(200, { perfil: await llamar(deps, "perfil", { uid }) }, h);
+      case "perfil_guardar": {
+        const datos = cuerpo.datos;
+        if (!datos || typeof datos !== "object" || Array.isArray(datos)) throw new Fallo(400, "peticion");
+        return json(200, { perfil: await llamar(deps, "perfil_guardar", { uid, datos }) }, h);
+      }
+      case "sesiones":
+        return json(200, { sesiones: await llamar(deps, "sesiones", { uid, actual: sesion }) }, h);
+      case "registrar_dispositivo": {
+        const app = texto(cuerpo.app, 40), tipo = texto(cuerpo.tipo, 20);
+        if (!app || !CLIENTES.includes(app)) throw new Fallo(400, "app_desconocida");
+        if (!tipo || !TIPOS.includes(tipo)) throw new Fallo(400, "peticion");
+        const huella = cuerpo.equipo_huella == null ? null : texto(cuerpo.equipo_huella, 32);
+        if (huella !== null && !/^[0-9a-f]{32}$/.test(huella)) throw new Fallo(400, "peticion");
+        const r = await llamar(deps, "registrar_dispositivo", {
+          uid, sesion, tipo, app, version: texto(cuerpo.version, 40) ?? "", nombre: texto(cuerpo.nombre, 80) ?? "",
+          huella,
+        });
+        return json(200, r, h);
+      }
+      case "dispositivo_renombrar": {
+        const d = texto(cuerpo.dispositivo_id, 36), nombre = texto(cuerpo.nombre, 80);
+        if (!d || !UUID.test(d) || nombre === null || !nombre.trim()) throw new Fallo(400, "peticion");
+        return json(200, { dispositivo: await llamar(deps, "dispositivo_renombrar", { uid, dispositivo: d, nombre }) }, h);
+      }
+      case "dispositivo_revocar": {
+        const d = texto(cuerpo.dispositivo_id, 36);
+        if (!d || !UUID.test(d)) throw new Fallo(400, "peticion");
+        if (c.aal !== "aal2" && cuerpo.requiere_mfa === true) throw new Fallo(403, "reautenticar");
+        await llamar(deps, "dispositivo_revocar", { uid, dispositivo: d, por: "usuario" });
+        return json(204, null, h);
+      }
+      case "cerrar_otras":                      // «salir en todos menos aquí» y tras recuperar la contraseña
+        return json(200, { cerradas: await llamar(deps, "cerrar_otras", { uid, actual: sesion }) }, h);
+      case "eventos": {
+        const desde = cuerpo.desde == null ? null : texto(cuerpo.desde, 40);
+        if (desde !== null && isNaN(Date.parse(desde))) throw new Fallo(400, "peticion");
+        const limite = Math.min(Math.max(Number(cuerpo.limite) || 50, 1), 100);
+        return json(200, { eventos: await llamar(deps, "eventos", { uid, desde, limite }) }, h);
+      }
+      case "exportar":
+        if (!reautenticado(c, ahoraSeg)) throw new Fallo(403, "reautenticar");
+        return json(200, { datos: await llamar(deps, "exportar", { uid }) }, h);
+      case "baja_pedir": {
+        if (!reautenticado(c, ahoraSeg)) throw new Fallo(403, "reautenticar");
+        if (deps.env.bajaDias == null) throw new Fallo(503, "pendiente_decision");
+        const fin = await llamar(deps, "baja_pedir", { uid, dias: deps.env.bajaDias });
+        return json(200, { baja_efectiva: fin }, h);
+      }
+      case "baja_cancelar":
+        await llamar(deps, "baja_cancelar", { uid });
+        return json(204, null, h);
+      default:
+        throw new Fallo(400, "peticion");
+    }
+  } catch (e) {
+    if (e instanceof Fallo) return json(e.status, { error: e.codigo, ...e.extra }, h);
+    return json(500, { error: "servidor" }, h);  // sin el detalle: puede llevar datos
+  }
+}
