@@ -9,7 +9,8 @@ candado y «Próximamente»:
   noche, privacidad (evento privado, hay menores) y notas.
 - Fotos: las sesiones de Events del evento. «Importar fotos» copia desde una tarjeta o carpeta (nunca mueve ni
   borra); «Enlazar» añade una carpeta que ya existe; «Abrir en EVENTS» la analiza, revisa y exporta como siempre.
-- Looks, selección, galerías, entregas y presets: fases siguientes (los looks ya están en Studio, `night_looks`).
+- Descarte (`cull_view`), Galería y Entrega (`share_view`) y Privacidad (`privacy_view`): sobre las mismas fotos (`hub`).
+- Looks y presets: fases siguientes (los looks ya están en Studio, `night_looks`).
 """
 from __future__ import annotations
 
@@ -25,7 +26,11 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QFileDia
 
 import flow_history as FH
 import icons as I
+import nightlife.cull_view as NCV
+import nightlife.hub as NH
 import nightlife.model as NM
+import nightlife.privacy_view as NPV
+import nightlife.share_view as NSV
 import ui as UI
 from nightlife.store import STORE
 from workspaces import photo_sessions as PS
@@ -34,6 +39,7 @@ from workspaces import view_kit as VK
 APP = "PhootFlow"
 TITLE = "NIGHTLIFE STUDIO"
 PANEL_TITLE = "Nightlife Studio"    # h1 del Panel sin evento: el nombre del espacio, como los demás
+PHOTO_PAGES = ("cull", "gallery", "delivery", "privacy")
 SESSION_COLS = ("Sesión", "Fotógrafo/a", "Fotos", "Analizadas", "Conservadas", "Exportadas", "Carpeta")
 
 
@@ -105,6 +111,13 @@ class NightlifeView(QWidget):
         self.frame.add_page("panel", "Panel", "party", self._panel_page())
         self.frame.add_page("event", "Evento", "info", self._event_page())
         self.frame.add_page("photos", "Fotos", "image", self._photos_page())
+        self.hub = NH.Hub(self)
+        self.cull, self.share, self.priv = (NCV.CullSection(self, self.hub), NSV.ShareSection(self, self.hub),
+                                            NPV.PrivacySection(self, self.hub))
+        self.frame.add_page("cull", "Descarte", "check", self.cull.page)
+        self.frame.add_page("gallery", "Galería", "send", self.share.gallery)
+        self.frame.add_page("delivery", "Entrega", "folder", self.share.delivery)
+        self.frame.add_page("privacy", "Privacidad", "lock", self.priv.page)
         self.frame.add_planned()
         self.frame.pageChanged.connect(self._go)
         for seq, fn in ((QKeySequence.Undo, self.undo), (QKeySequence.Redo, self.redo),
@@ -236,7 +249,7 @@ class NightlifeView(QWidget):
 
         card = page.card("Privacidad")
         self.c_private = QCheckBox("Evento privado (las fotos no se publican sin permiso)")
-        self.c_private.toggled.connect(lambda on: self._set("privacy.private", on, "Evento privado"))
+        self.c_private.toggled.connect(lambda on: self._loading or self.priv.set_private(on))
         self.c_minors = QCheckBox("Hay menores en el evento (se marca a mano; PhootFlow no estima edades)")
         self.c_minors.toggled.connect(lambda on: self._set("privacy.minors", on, "Hay menores"))
         card.add(self.c_private)
@@ -290,6 +303,8 @@ class NightlifeView(QWidget):
     def _go(self, key: str) -> None:
         if key in ("panel", "photos"):
             self._refresh_stats()
+        elif key in PHOTO_PAGES and self.doc is not None:
+            self.hub.reload()
 
     def show_section(self, key: str) -> None:
         self.frame.go(key if key in self.frame.keys() else "panel")
@@ -310,6 +325,7 @@ class NightlifeView(QWidget):
         if doc is not None:
             self.qs.setValue("nightlife/last", doc["id"])
         self._stats = []
+        self.hub.clear()
         self._refresh_stats(redraw=False)
         self._refresh_all()
 
@@ -367,8 +383,12 @@ class NightlifeView(QWidget):
         if not self.doc:
             return
         self.save_now()
-        self._set_doc(STORE.duplicate(self.cfg, self.doc, clean=lambda d: d.update(sessions=[], galleries=[],
-                                                                                   deliveries=[])))
+
+
+        def clean(d):
+            d.update({k: t() for k, t in NM.PER_NIGHT.items()})
+            d.update(NM.normalize(d))
+        self._set_doc(STORE.duplicate(self.cfg, self.doc, clean=clean))
 
     def delete_event(self) -> None:
         if not self.doc:
@@ -426,6 +446,7 @@ class NightlifeView(QWidget):
         STORE.snapshot(self.cfg, self.doc, "Antes de volver a una versión")
         doc = STORE.restore_version(vs[names.index(choice)]["path"])
         doc["id"] = self.doc["id"]
+        NH.Hub.take(doc, self.doc)                       # lo ya enviado y lo retirado no vuelve atrás
         self.doc.clear()
         self.doc.update(doc)
         self._changed("Volver a una versión")
@@ -449,8 +470,10 @@ class NightlifeView(QWidget):
     def _swap(self, doc: dict | None) -> None:
         if doc is None:
             return
+        doc = NM.normalize(doc)
+        NH.Hub.take(doc, self.doc)                       # deshacer no «desenvía» ni devuelve lo retirado
         self.doc.clear()
-        self.doc.update(NM.normalize(doc))
+        self.doc.update(doc)
         self.save_timer.start()
         self._refresh_stats(redraw=False)
         self._refresh_all()
@@ -471,7 +494,19 @@ class NightlifeView(QWidget):
         if self._thread is not None:
             self._thread.cancel()
             self._thread.wait(5000)
+        self.hub.stop()
         self.save_now()
+
+    # ------------------------------------------------------------------ avisos (se sustituyen en las pruebas)
+    def _info(self, text: str) -> None:
+        QMessageBox.information(self, TITLE, text)
+
+    def _ask(self, text: str) -> bool:
+        return QMessageBox.question(self, TITLE, text) == QMessageBox.Yes
+
+    def _ask_text(self, title: str, text: str) -> str:
+        t, ok = QInputDialog.getText(self, title, text)
+        return t.strip() if ok else ""
 
     # ------------------------------------------------------------------ ficha
     def _set(self, path: str, value, label: str, key: str | None = None) -> None:
@@ -696,13 +731,15 @@ class NightlifeView(QWidget):
         self.name.setText(self.doc["name"] if has else "")
         if not has:
             self.saved_lbl.setText("")
-        for key in ("event", "photos"):
+        for key in ("event", "photos", *PHOTO_PAGES):
             self.frame.set_enabled(key, has)
         self._refresh_panel()
         self._refresh_event()
         self._refresh_photos(recount=False)
         self._fill_events()
         self._refresh_actions()
+        if has and self.frame.current() in PHOTO_PAGES:
+            self.hub.reload()
 
     def _refresh_actions(self) -> None:
         self.b_undo.setEnabled(bool(self.hist and self.hist.can_undo()))

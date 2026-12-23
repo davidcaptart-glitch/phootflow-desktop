@@ -208,9 +208,9 @@ def _judge(p: dict, code: str, m: dict, st: dict) -> tuple[str, str, list]:
     return "out", "soft", why
 
 
-def propose(photos: list[dict], measures: dict, st: dict) -> dict:
+def propose(photos: list[dict], measures: dict, st: dict, says: dict | None = None) -> dict:
     """{clave: {state: stay|why|doubt|out|hand, code, why, events}}. No toca nada."""
-    says = events_says(photos)
+    says = events_says(photos) if says is None else says
     res = {}
     for p in photos:
         k = p["key"]

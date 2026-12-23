@@ -184,6 +184,29 @@ Studio: se ven, se ocultan, llevan máscara y opacidad de capa y se deshacen com
 - Coste a 26 MP (exportar): atmósfera 3–5 s, movimiento 4–8 s; en la vista de Edits, menos de 1 s.
 - Pendiente de N6/N7: proponer la atmósfera desde la página «Look nocturno» del workspace; en Events, por ahora no.
 
+## 5 bis. Descarte, entrega y privacidad (N5, N7 y N8; lámina aprobada, D-331)
+
+Las páginas comparten las fotos (`nightlife/hub.py`): `nightlife/photos.py` lee la caché de Events sin tocarla, en un hilo.
+
+- **Descarte** (`cull.py`, `cull_view.py`). Se parte de lo que Events quitaría y se mira otra vez: flash directo (quemada, no del
+  todo, con gente o fondo negro), movimiento (rastro en una dirección, por tensor de estructura, o exposición larga, y alguien
+  reconocible) y oscuridad (hay silueta o luz). En la duda se queda: «Dudosa». Se propone fuera lo que no tiene nada nítido, lo
+  quemado del todo, lo negro, los ojos cerrados (en concierto y festival, dudosa) y las repetidas. En «Prensa» el movimiento no
+  vale. Lo medido va en `<salida>/.phootflow/noche.json`. «Aceptar la propuesta…» escribe `revision.json` solo en las fotos que
+  nadie revisó a mano y guarda cómo estaban (`noche_antes.json`) para deshacer; si Events tiene la sesión abierta, guarda antes
+  lo suyo y la relee. Los umbrales están ajustados con imágenes sintéticas: **falta verlos con noches reales**.
+- **Galería y Entrega** (`delivery.py`, `share_view.py`). Una por persona: promotora y añadidos = las elegidas (★/⚑); sala = sin
+  primeros planos; artista = las de su franja (la noche va de mediodía a mediodía; sin hora de fin, hasta el siguiente de su
+  escenario), **sin caras**. Dos o más primeros planos en la franja de un artista = por revisar, y no se envía hasta decidir.
+  Envío con `module_share` o `person_share`; medidas y acabado, `workspaces/photo_delivery.py` (común con PORTRAIT y
+  CELEBRATION). «Las que eligió» = lo confirmado de la galería de esa persona. Prensa: 3000 px y crédito EXIF + XMP dentro del
+  JPG. Evento privado: solo por correo y con marca, y la entrega final se queda en una carpeta.
+- **Privacidad** (`privacy.py`, `privacy_view.py`). `retire` marca antes de nada, saca las fotos de los enlaces del evento
+  (`remove_sources`), manda a la Papelera solo copias propias sin cambiar y deja en `pending` lo que Drive no permitió (se
+  reintenta al entrar). Lo compartido desde otro sitio se dice, no se toca. Ctrl+Z y volver a una versión no cambian lo ya
+  ocurrido (`NM.HAPPENED`). Registro solo de añadir en `registro.jsonl`, con PDF.
+- **2.000 fotos** (`python tools/medir_noche.py 2000`): descarte 2,3 s la primera vez y 1 s después; el resto, menos de 0,5 s.
+
 ## 6. Roadmap
 
 | Fase | Contenido | Estado |
@@ -192,10 +215,10 @@ Studio: se ven, se ocultan, llevan máscara y opacidad de capa y se deshacen com
 | N2 | `night_fx`: grano orgánico (tamaño, racimos, luminancia/color, respuesta en sombras/medios/luces, por máscara), halation, bloom, aberración cromática, película caducada; los tres granos unificados e idénticos; sección «Grano y película» de Studio; 20 pruebas en `tests/test_night_fx.py` | **Hecha** |
 | N3 | Flash simulado (directo, frontal, lateral, rebotado, sobreflash, compacta, snapshot; caída con la máscara de persona y `depth_map`), recuperación selectiva de luces; 8 texturas, 12 colores, 15 presets (`night_looks`); en Studio; 33 pruebas en `tests/test_night_fx.py` | **Hecha** |
 | N4 | Atmósfera (capas de Edits: láser, neón, niebla/humo, focos; 8 looks) y movimiento (zoom, arrastre, estelas, fantasmas, ráfaga alineada) protegiendo sujeto y caras (`night_atmos`, `night_atmos_ui`); 21 pruebas en `tests/test_night_atmos.py` | **Hecha** |
-| N5 | Descarte nocturno técnico/creativo, control de calidad, presets de concierto por género | — |
+| N5 | Descarte nocturno técnico/creativo, control de calidad, presets de concierto por género | **Hecha** (§5 bis) salvo los presets por género |
 | N6 | Asistente: CLIP (escenario, DJ, público, club), similares, propuestas de look con intensidad, variantes. Nada generativo | — |
-| N7 | Galerías y entrega: marcas de agua, perfiles de entrega (promotor, sala, artista), por artista con Personas, Drive directo con PF-PHO y Flow si está | — |
-| N8 | Privacidad: galería privada/pública, retiradas (excluye a una persona en todas las entregas), menores, consentimientos, registro local | — |
+| N7 | Galerías y entrega: marcas de agua, perfiles de entrega (promotor, sala, artista), por artista con Personas, Drive directo con PF-PHO y Flow si está | **Hecha** (§5 bis); el artista, por su hora y no con Personas |
+| N8 | Privacidad: galería privada/pública, retiradas (excluye a una persona en todas las entregas), menores, consentimientos, registro local | **Hecha** (§5 bis) |
 | N9 | Flyers, recaps y reels con plantillas de Graphics y su vídeo; recetas de automatización | — |
 
 Los criterios de aceptación de la primera versión se cumplen con N1 + N2 + N3 + N4 + N7 mínima.

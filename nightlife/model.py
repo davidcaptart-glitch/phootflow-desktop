@@ -35,6 +35,8 @@ EVENT_TYPES = {
 DEFAULT_TYPE = "club"
 CULL_KINDS = ("club", "concert", "festival", "press")      # tipo de noche del descarte (`nightlife.cull`)
 CULL_OF = {"concert": "concert", "live_music": "concert", "show": "concert", "cultural": "concert", "festival": "festival"}
+PER_NIGHT = {"sessions": list, "galleries": list, "deliveries": list, "pending": list, "withdrawn": dict, "minor_photos": dict,
+             "said": dict, "cull": dict}      # lo de esas fotos: otra noche en la misma sala empieza sin ello
 HAPPENED = ("galleries", "deliveries", "withdrawn", "pending")      # lo que ya pasó: deshacer no lo cambia
 ROLES = {"artist": "Artista", "dj": "DJ", "band": "Grupo", "host": "Presentador", "performer": "Actuación"}
 

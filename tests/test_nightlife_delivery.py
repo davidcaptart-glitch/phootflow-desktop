@@ -360,5 +360,153 @@ class WithdrawTest(Sent):
         self.assertEqual(NV.where(self.cfg, self.doc, self.gone)["other"], [("Entrega de la noche", 1)])
 
 
+class ViewTest(Sent):
+    """Las páginas de verdad, con el Drive simulado y sin ventanas."""
+
+    def setUp(self):
+        super().setUp()
+        from PySide6.QtCore import QSettings
+
+        import nightlife.view as V
+        ini = os.path.join(self.dir, "n.ini")
+        real, V.QSettings = V.QSettings, lambda *a: QSettings(ini, QSettings.IniFormat)
+        try:
+            self.w = V.NightlifeView(self.cfg)
+        finally:
+            V.QSettings = real
+        self.addCleanup(self.w.deleteLater)
+        self.addCleanup(self.w.shutdown)
+        h = self.h = self.w.hub
+        h.sync, h.drive_factory, h.trash = True, lambda: self.drive, lambda ps: [os.remove(p) for p in ps]
+        h.share_dialog = lambda d: {"name": d["name"]}
+        self.said, self.asked = [], []
+        self.w._info = self.said.append
+        self.w._ask = lambda t: self.asked.append(t) or True
+        self.w.resize(1300, 850)
+        self.w._set_doc(self.doc)
+
+    def go(self, key):
+        self.w.show_section(key)
+        self.assertEqual(self.w.frame.current(), key)
+
+    def test_cull_page_reviews_accepts_and_undoes(self):
+        self.rows["d.jpg"]["data"].update(clipped=0.95)
+        self.rows["c.jpg"]["data"].update(clipped=0.4, faces=1)
+        self.ready()
+        self.go("cull")
+        c = self.w.cull
+        self.assertEqual(c.b_go.text(), "Revisar la 1")
+        self.assertEqual(c.nums[2][2].text(), "propuestas para descartar · EVENTS diría 2")
+        self.assertIn("1 se quedan", c.whys["flash"][3].text())
+        c.whys["flash"][1].click()
+        self.assertEqual(c.b_go.text(), "Revisar las 2")
+        self.w.undo()
+        self.assertEqual(c.b_go.text(), "Revisar la 1")
+        c.b_go.click()
+        self.assertEqual(c.page.currentIndex(), 1)
+        self.assertIn("1 de 1", c.r_title.text())
+        c.decide(True)
+        self.assertFalse(c.b_go.isEnabled())
+        c.decide(False)
+        c.back()
+        c.accept()
+        r = self.review()
+        self.assertEqual((r["d.jpg"]["keep"], r["c.jpg"]["keep"], r["c.jpg"]["reviewed"]), (False, True, True))
+        self.assertTrue(r["c.jpg"]["fav"])
+        c.undo_accept()
+        self.assertFalse(self.review()["d.jpg"]["reviewed"])
+
+    def test_open_events_session_is_not_overwritten(self):
+        import types
+
+        import engine as E
+        self.rows["d.jpg"]["data"].update(clipped=0.95)
+        self.ready()
+        phs = E.list_photos(self.folder)
+        ev = types.SimpleNamespace(photos=phs, out_dir=lambda: os.path.join(self.folder, "Editadas"), dirty=False, worker=None,
+                                   save_review=lambda force: E.save_review(phs, self.work), settings=E.Settings,
+                                   apply_filter=lambda: None, refresh_counts=lambda: None)
+        self.w.host = types.SimpleNamespace(events=ev)
+        self.go("cull")
+        self.w.cull.accept()
+        ph = next(p for p in phs if p.name == "d")
+        self.assertEqual((ph.keep, ph.reviewed), (False, True))
+        ev.dirty = True
+        self.w.cull.undo_accept()
+        self.assertIn("sin guardar", self.said[-1])
+        self.assertTrue(self.review()["d.jpg"]["reviewed"])
+
+    def test_gallery_delivery_and_withdrawal_from_the_screens(self):
+        self.go("gallery")
+        s = self.w.share
+        s.pick(self.v["id"])
+        self.assertFalse(s.b_send.isEnabled())
+        self.assertFalse(s.c_doubt.isHidden())
+        s.answer(None, True)
+        s.send()
+        self.assertIn("con un enlace", self.asked[-1])
+        self.assertEqual([n for n in self.seen() if n.endswith(".jpg")], ["a.jpg", "b.jpg"])
+        self.assertEqual(s.b_send.text(), "Poner al día la galería…")
+        self.go("delivery")
+        s.pick("promoter")
+        s.uses["web"].setChecked(True)
+        s.make()
+        self.assertEqual(len(ND.delivery_for(self.w.doc, "promoter")["files"]), 4)
+        self.go("privacy")
+        p = self.w.priv
+        p.toggle(self.by["a.jpg"]["key"])
+        self.assertEqual(p.c_from.title.text(), "SE QUITARÁ 1 FOTO DE")
+        p.who.setText("Persona de la chaqueta roja")
+        p.apply()
+        self.assertEqual(p.done_t.text(), "1 foto retirada")
+        self.assertEqual([n for n in self.seen() if n.endswith(".jpg")], ["b.jpg"])
+        self.assertEqual(len(ND.delivery_for(self.w.doc, "promoter")["files"]), 2)
+        self.assertFalse(p.c_msg.isHidden())
+        self.assertEqual([p.log.item(i, 1).text() for i in range(3)], ["Retirada", "Entrega", "Galería enviada"])
+        self.w.undo()                                                    # deshacer no la devuelve
+        self.assertIn(self.by["a.jpg"]["key"], self.w.doc["withdrawn"])
+        from nightlife.store import STORE
+        self.w.save_now()
+        self.assertIn(self.by["a.jpg"]["key"], STORE.load(self.cfg, self.doc["id"])["withdrawn"])
+        self.w.duplicate_event()
+        self.assertEqual((self.w.doc["withdrawn"], NV.read_log(self.cfg, self.w.doc)), ({}, []))
+        self.w.show_section("cull")
+
+    def test_offline_withdrawal_retries_by_itself(self):
+        self.send(self.n)
+        self.h.drive_factory = lambda: None
+        self.go("privacy")
+        p = self.w.priv
+        p.toggle(self.by["c.jpg"]["key"])
+        p.apply()
+        self.assertFalse(p.c_pend.isHidden())
+        self.assertIn("Sin quitar todavía", p.pend.text())
+        self.h.drive_factory = lambda: self.drive
+        self.h.reload()
+        self.assertTrue(p.c_pend.isHidden())
+        self.assertEqual([n for n in self.seen() if n.endswith(".jpg")], [])
+
+    def test_private_asks_to_close_and_blocks_links(self):
+        self.send(self.n)
+        self.go("privacy")
+        self.w.priv.set_private(True)
+        self.assertIn("cualquiera con el enlace", self.asked[-1])
+        self.assertEqual(self.seen(), [])
+        self.go("gallery")
+        self.assertFalse(self.w.share.way["link"].isEnabled())
+        self.assertEqual(self.w.share.cur_way(), "mail")
+
+    def test_minors_from_the_screen(self):
+        self.go("privacy")
+        p = self.w.priv
+        p.sw_minors.click()
+        p.set_mode("minors")
+        p.toggle(self.by["c.jpg"]["key"])
+        p.apply()
+        self.assertEqual(self.w.doc["minor_photos"], {self.by["c.jpg"]["key"]: ""})
+        self.w.share.pick(self.nico["id"])
+        self.assertFalse(self.w.share.b_send.isEnabled())
+
+
 if __name__ == "__main__":
     unittest.main()
