@@ -43,11 +43,11 @@ ENGINES = {e.id: e for e in (
     Engine("vector_geometry", "Geometría vectorial (Vector)", EXISTS,
            ("vector_model", "vector_geom", "vector_ops", "vector_bool", "vector_svg", "vector_render")),
     Engine("vector_drawing", "Dibujo: pincel vectorial, simetría, relleno", EXISTS,
-           ("vector_brush", "vector_symmetry")),
+           ("vector_brush", "vector_symmetry", "vector_fill")),
     Engine("vectorize", "Vectorizar (AI Core)", EXISTS, ("ai_core.vectorize",)),
     Engine("ai_jobs", "Cola de trabajos de IA (AI Core)", EXISTS, ("ai_core.jobs",)),
     Engine("brand", "Marca (colores, fuentes, logos)", EXISTS, ("brand_core",),
-           "Triplicada: kit de Graphics, marcas de flow_assets y doc[\"brand\"] de Flow."),
+           "Marca única (brand_core): el kit de Graphics y las marcas de Flow la leen; una sola «aplicar marca»."),
     # ---------------------------------------------------------------- documentos, recursos y salida
     Engine("asset_management", "Biblioteca de recursos y vínculos", PARTIAL, ("flow_assets",),
            "Vive dentro de Flow; no escanea Fashion."),
