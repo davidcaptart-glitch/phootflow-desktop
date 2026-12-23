@@ -670,9 +670,12 @@ class Ventana(unittest.TestCase):
         self.assertEqual(ui.card["Medida"].currentText(), "M6")
         ui.card["Hecha:model"].click()
         self.assertIn("Holgura", ui.card)
+        # falló una vez sin repetirse (22/12/2026): si vuelve, aquí queda por qué no llegó el clic
+        before = {"ocupada": w.busy, "ratón": self.v._press, "herramienta": self.v.work, "lista": self.v.ready, "activa": w.isActiveWindow(),
+                  "dónde": self.v.plane_at(*self.at((25, 18, 12)).toTuple())}
         self.click((25, 18, 12))
         self.idle()
-        self.assertEqual(self.types, ["sketch", "extrude", "sketch", "hole"], self.said)
+        self.assertEqual(self.types, ["sketch", "extrude", "sketch", "hole"], (self.said, before, w.s.failed, w.s.error))
         w.set_tool("select")
         w.select(w.part["features"][2]["id"])
         for k, v in ((0, "15"), (1, "20")):
