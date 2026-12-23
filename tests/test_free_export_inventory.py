@@ -120,7 +120,7 @@ INVENTORY = {
     "graphics_engine.py::export_raster": ENGINE,
     "portrait/delivery.py::publish_delivery": SPACE + "; además module_share.publish aplica FE.finish",
     "portrait/delivery.py::publish_gallery": SPACE,
-    "portrait/delivery.py::render": SPACE,
+    "workspaces/photo_delivery.py::render": SPACE + " (lo común de los espacios de fotografía)",
     "portrait/delivery_view.py::make_delivery": SPACE,
     "portrait/delivery_view.py::comp_card_pdf": SPACE,
     "sports/faces_ui.py::print_form": SPACE + " (el permiso de caras para firmar, no una foto)",

@@ -25,6 +25,7 @@ import celebration.curation as CU
 import celebration.model as CM
 import celebration.photos as CPH
 import portrait.delivery as PD
+import workspaces.photo_delivery as FD
 import workspaces.photo_sessions as PS
 
 MODULE = "celebration"
@@ -219,26 +220,13 @@ def record(doc: dict, entry: dict) -> None:
 
 def close(cfg: str, drive, rec: dict) -> None:
     """Quita el acceso (enlace o cada persona). Aquí no se borra nada."""
-    from collab.transport import drive as LD
-    ln = LD.Links.for_cfg(cfg)
-    try:
-        ln.take_down(rec, drive, "desde Celebration")
-    finally:
-        ln.close()
+    FD.close(cfg, drive, rec, "desde Celebration")
 
 
 # ------------------------------------------------------------------ lo compartido y lo que contestan
 def links(cfg: str, doc: dict) -> list[dict]:
     """Los enlaces de esta celebración con su estado. Mirar no crea nada."""
-    from collab.transport import drive as LD
-    if not os.path.isfile(os.path.join(cfg, "colaboracion", "colab.db")):
-        return []
-    ln = LD.Links.for_cfg(cfg)
-    try:
-        recs = [ln.find(MODULE, ref_of(doc, w)) for w in WAYS]
-    finally:
-        ln.close()
-    return [dict(r, status=LD.status(r)) for r in recs if r]
+    return FD.links(cfg, MODULE, [ref_of(doc, w) for w in WAYS])
 
 
 def shared_now(cfg: str, doc: dict) -> tuple[dict, dict] | None:
@@ -257,37 +245,13 @@ def changes(entry: dict, ok: list[dict]) -> tuple[int, int]:
 
 
 def answers(cfg: str, doc: dict, states=None) -> list[dict]:
-    from collab import inbox as IB
-    ids = {r["id"] for r in links(cfg, doc)}
-    if not ids:
-        return []
-    box = IB.Inbox.for_cfg(cfg)
-    try:
-        return [it for it in box.items(states or IB.OPEN, origin=MODULE) if it["link_id"] in ids]
-    finally:
-        box.close()
+    return FD.answers(cfg, MODULE, [r["id"] for r in links(cfg, doc)], states)
 
 
-def decide(cfg: str, iid: str, action: str | None) -> None:
-    """«select» = elegida (♥ en la foto original), «retouch» = pide un cambio, «dismiss» = no cuenta."""
-    from collab import inbox as IB
-    box = IB.Inbox.for_cfg(cfg)
-    try:
-        box.dismiss(iid) if action == "dismiss" else box.confirm(iid, action)
-    finally:
-        box.close()
+decide = FD.decide          # «select» = elegida (♥ en la foto original), «retouch» = pide un cambio, «dismiss» = no cuenta
+hearts = FD.hearts          # claves de las fotos que el cliente ha elegido (ya confirmadas)
 
 
 def confirm_chosen(cfg: str, doc: dict) -> int:
     """Confirma las que el texto dice claramente que eligen; lo dudoso se queda por decidir."""
-    from collab import inbox as IB
-    todo = [it["id"] for it in answers(cfg, doc) if it["suggestion"] == IB.SELECT and it["path"]]
-    for iid in todo:
-        decide(cfg, iid, None)
-    return len(todo)
-
-
-def hearts(rs: list[dict]) -> set:
-    """Claves de las fotos que el cliente ha elegido (ya confirmadas)."""
-    import ratings as RT
-    return {r["key"] for r in rs if RT.read(r["path"])["client"]}
+    return FD.confirm_chosen(cfg, answers(cfg, doc))
