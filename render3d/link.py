@@ -320,7 +320,7 @@ def _saved(store, cfg: str, src: dict, what: str) -> dict:
 def _piece_sig(d: dict) -> str:
     """La receta, los colores y los sitios: lo que se ve. Los nombres no, ni lo que se oculta solo para trabajar."""
     def seen(p):
-        q = {k: v for k, v in p.items() if k not in ("name", "groups")}
+        q = {k: v for k, v in p.items() if k not in ("name", "groups", "laser")}
         gs = [{k: g[k] for k in ("ops", "color")} for g in p.get("groups") or () if g.get("color")]
         return {**q, "groups": gs} if gs else q
     if d.get("kind") == "assembly":

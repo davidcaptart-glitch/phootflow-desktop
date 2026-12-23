@@ -1587,6 +1587,27 @@ material**; donde no hay, los colores de trabajo. Un material que no está en la
   antes (`even`, ≈60 000–120 000 triángulos, sin mover la superficie ni abrirla): con los triángulos justos de un sólido no se puede esculpir.
 Pruebas: `tests/test_forms_look.py` y `tests/test_forms_shell.py`.
 
+### 6.30 Piezas para láser: motor (D-300)
+
+`forms/occt_laser.py` (proceso del motor), `forms/laser.py` (propuestas y listas, sin Qt ni OCCT) y `forms/laser_out.py` (VECTOR y DXF).
+La pieza de FORMS no cambia: lo elegido va aparte, en `part["laser"][cuerpo]` (`laser.clean`), y no cuenta como cambio de la pieza.
+
+- **Silueta exacta** en cuatro direcciones (`laser_outline`): líneas, arcos y círculos de verdad, también con cantos redondeados. Con superficies
+  libres se da el rectángulo que la contiene y se dice (`exact`).
+- **El bruto contiene la pieza**: `laser_blank` levanta el contorno con sus creces y resta el sólido; `out` = mm³ que asoman, no una cuenta de cajas.
+  Si asoma, no se puede guardar. OCCT modifica lo que recibe en cada operación: todas van por `_bool`, no destructiva.
+- **Propuesta** (`propose`): acabada si es recta de arriba abajo y el taller tiene ese grueso; si no, en bruto, con el grueso más las creces y subiendo
+  a la siguiente plancha del taller. Creces de partida 3 mm por canto y 1 mm por cara: las decide el taller. Sin cifras no se descarta nada y se dice.
+- **Agujeros**: cortar, dejar más pequeño, marcar o no hacerlo. FORMS no guarda tolerancias: se propone cortarlo tal cual y se deja elegir. El mínimo es el
+  del taller (`shops`); si no lo ha escrito, el orientativo de la chapa, dicho como tal.
+- **Listas** (`targets`, `one`, `twins`): soldada = placas (los tubos, a la lista de corte); ensamblaje = piezas por sus copias; chapa plegada = su
+  desplegado de siempre. Las iguales se juntan.
+- **Salidas**: VECTOR, una capa técnica por material y grueso, MARCAS aparte y rótulos en una capa normal; DXF, un archivo por pieza (con cuántas en el
+  nombre) o por grueso, más `lista.csv`; nunca pisa. No reparte la chapa para ahorrar.
+- Por taller (`Shops.laser`/`set_laser`): planchas y grueso máximo por material, y las creces.
+
+Pruebas con resultado conocido: `tests/test_forms_laser.py`.
+
 ## 7. VECTOR → SCULPT → RENDER → GRAPHICS
 
 ### 7.1 Los tres niveles

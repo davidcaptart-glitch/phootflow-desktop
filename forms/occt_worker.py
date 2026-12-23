@@ -33,6 +33,7 @@ def main() -> int:
         from forms import occt_assembly as A
         from forms import occt_export as X
         from forms import occt_import as I
+        from forms import occt_laser as L
         from forms import occt_ops as O
         from forms import occt_sheet as H
         from forms import occt_weld  # noqa: F401 - sus pasos se apuntan solos en `rebuild`
@@ -41,7 +42,7 @@ def main() -> int:
         return 1
     say(event="ready", engine="occt", version=O.version(), pid=os.getpid(),
         load_ms=round((time.perf_counter() - t) * 1000))
-    ops = {**O.OPS, **I.OPS, **A.OPS, **H.OPS, **X.OPS}
+    ops = {**O.OPS, **I.OPS, **A.OPS, **H.OPS, **X.OPS, **L.OPS}
     if a.test:
         ops.update({**O.TEST_OPS, **I.TEST_OPS})
     for line in sys.stdin:

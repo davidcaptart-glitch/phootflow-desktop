@@ -97,7 +97,7 @@ def _sig(recipe: dict) -> str:
 
 
 def _recipe(part: dict, common: dict) -> dict:
-    return {"part": {k: v for k, v in part.items() if k not in ("id", "next")}, "params": common}
+    return {"part": {k: v for k, v in part.items() if k not in ("id", "next", "laser")}, "params": common}      # lo del láser no es la pieza: cada ensamblaje guarda lo suyo
 
 
 def _bodies(recipe: dict) -> list[str]:

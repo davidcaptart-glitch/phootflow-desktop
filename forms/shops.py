@@ -15,6 +15,7 @@ import os
 from . import sheet_check as C
 
 MATERIALS = ("Acero", "Acero inoxidable", "Aluminio", "Latón", "Cobre")
+MAX_PLATE, MAX_GROW = 500, 50                                   # mm: el grueso de una plancha y sus creces
 MAX_BAR = 30000                                                # mm
 NEAR = 0.005                                                   # dos espesores que son el mismo
 
@@ -129,6 +130,35 @@ class Shops:
         if not 0 <= float(mm) <= 20:
             raise ValueError("El corte de la sierra tiene que estar entre 0 y 20 mm")
         self.db.save({**p, "kerf": float(mm)})
+
+    # -------------------------------------------------------------------------------------- láser (D-300)
+    def laser(self, sid: str, material: str) -> dict:
+        """{plates: [mm], max: mm | None, edge, face: mm | None} de ese taller. Lo que no se ha escrito, vacío: no se supone nada."""
+        b = (self.get(sid) or {}).get("laser")
+        b = b if isinstance(b, dict) else {}
+        row = (b.get("materials") or {}).get(material) if isinstance(b.get("materials"), dict) else None
+        row = row if isinstance(row, dict) else {}
+
+        def mm(v, top):
+            return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and 0 <= v <= top else None
+        ps = row.get("plates")
+        return {"plates": sorted({p for p in (mm(x, MAX_PLATE) for x in (ps if isinstance(ps, list) else ())) if p}), "max": mm(row.get("max"), MAX_PLATE) or None,
+                "edge": mm(b.get("edge"), MAX_GROW), "face": mm(b.get("face"), MAX_GROW)}
+
+    def set_laser(self, sid: str, material: str, plates=None, most: float | None = None, edge: float | None = None, face: float | None = None) -> None:
+        """Las planchas que tiene y lo más grueso que corta, por material; las creces, para todo."""
+        p = self.get(sid)
+        if p is None:
+            raise ValueError("Elige antes el taller")
+        ps = sorted({round(float(x), 3) for x in plates or ()})
+        if any(not 0 < x <= MAX_PLATE for x in [*ps, *([most] if most is not None else [])]):
+            raise ValueError(f"El grueso de una plancha tiene que estar entre 0 y {MAX_PLATE} mm")
+        if any(g is not None and not 0 <= float(g) <= MAX_GROW for g in (edge, face)):
+            raise ValueError(f"Las creces tienen que estar entre 0 y {MAX_GROW} mm")
+        b = p.get("laser") if isinstance(p.get("laser"), dict) else {}
+        rows = dict(b["materials"]) if isinstance(b.get("materials"), dict) else {}
+        rows[_name(material, "material")] = {"plates": ps, "max": None if most is None else float(most)}
+        self.db.save({**p, "laser": {**b, "materials": rows, "edge": edge, "face": face}})
 
     def remember(self, sid: str, material: str) -> None:
         with open(self.last_file, "w", encoding="utf-8") as f:

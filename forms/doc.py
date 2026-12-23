@@ -265,6 +265,10 @@ def clean_part(data: dict) -> dict:
     if "paint" in p or "groups" in p:
         from . import colors
         colors.tidy(p)
+    if "laser" in p:                                          # {cuerpo: lo elegido para cortarla} (`forms.laser`)
+        from . import laser
+        rows = p["laser"] if isinstance(p["laser"], dict) else {}
+        p["laser"] = {str(k): c for k, v in rows.items() if (c := laser.clean(v))}
     return _mats(p)
 
 
