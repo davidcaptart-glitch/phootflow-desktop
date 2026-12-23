@@ -179,6 +179,7 @@ class Window(QWidget):
         self.paths, self.at, self.path, self.kind = [], 0, "", ""
         self.rows, self.shown, self.note, self.res = [], None, "", None
         self.space = None                      # el 3D se carga con el primer modelo
+        self._app = None                       # el PhootFlow que hemos arrancado desde aquí
         self.info, self._warm, self._view_on, self._look_on = None, None, "persp", "shaded"
         self.loader = Loader(self, client)
         tint(self)
@@ -374,10 +375,11 @@ class Window(QWidget):
         self.shown = "card"
         head, text = F.Unreadable(code, detail).words()
         nxt = [(tr("Siguiente ›"), lambda: self.go(1))] if len(self.paths) > 1 else []
-        if code == "engine":
-            self._tell("folder", T.WARN, head, text, nxt)
+        if code == "engine":                   # FORMS explica qué es y lo instala; aquí no se descarga nada
+            self._tell("folder", T.WARN, head, text, [(tr("Instalarlo…"), lambda: self.open_at("forms"), True), *nxt])
         else:
-            self._tell("warn", T.DANGER, head, text, nxt)
+            look = [] if code == "missing" else [(tr("Ver en su carpeta"), lambda: self.open_at("folder"))]
+            self._tell("warn", T.DANGER, head, text, look + nxt)
 
     def _model(self, n, r):
         if n != self.loader.token:
@@ -524,7 +526,24 @@ class Window(QWidget):
             self.showMaximized() if getattr(self, "_was_max", False) else self.showNormal()
 
     def open_menu(self):
-        pass
+        from visor import bridge
+        from visor.opening import OpenMenu
+        self.menu = OpenMenu(self, bridge.targets(self.path))
+        self.menu.chosen.connect(self.open_at)
+        self.menu.above(self.open_b)
+
+    def open_at(self, dest: str):
+        """A PhootFlow si está abierto; si no, se arranca con este archivo."""
+        from visor import bridge
+        if dest == "folder":
+            bridge.show_in_folder(self.path)
+        elif bridge.send(dest, self.path):
+            self._say("")
+        elif self._app is not None and self._app.poll() is None:
+            self._say(tr("PhootFlow se está abriendo: en cuanto esté, vuelve a pulsar"))
+        else:
+            self._app = bridge.launch(dest, self.path)
+            self._say(tr("Abriendo PhootFlow…") if self._app else tr("No se ha podido abrir PhootFlow"), self._app is None)
 
     # ------------------------------------------------------------------ teclado y soltar
     def keyPressEvent(self, e):
@@ -583,7 +602,10 @@ class Window(QWidget):
         if not getattr(self, "_shut", False):
             self._shut = True
             self._wait.stop()
+            self.hide()
             self.loader.close()
+            if "visor.bridge" in sys.modules:
+                sys.modules["visor.bridge"].finish()
             if self._warm is not None:
                 self._warm.join(20)
             if self.space is not None:
