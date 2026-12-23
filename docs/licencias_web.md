@@ -79,8 +79,10 @@ añade una contratación a la misma licencia, como ya prevé el modelo (una susc
 ### 2.1 bis Prueba gratuita (decidida: 14 días, sin tarjeta, una por cuenta y por equipo)
 
 1. En «Precios», botón «Probar 14 días gratis» → crear cuenta (como 2.1) → descargar.
-2. En PhootFlow, «Iniciar sesión con PhootFlow» (§6). Si la cuenta no tiene ninguna licencia, la función `licencias`
-   (acción `token`) ofrece la prueba: «Empieza tu prueba de 14 días de PHOOTFLOW COMPLETE».
+2. En PhootFlow, «Iniciar sesión con PhootFlow» (§6). Si la cuenta no tiene ninguna licencia, el programa ofrece la
+   prueba: «Empieza tu prueba de 14 días de PHOOTFLOW COMPLETE». Hecho en L2: la acción `prueba {huella}` de `tienda`
+   (con sesión), que devuelve la licencia, su clave y hasta cuándo; en L4, la acción con cuenta de `licencias` la
+   ofrecerá sola.
 3. Al aceptarla, la función SQL `prueba_empezar(cuenta, huella)`:
    - comprueba, con bloqueo, que **ni la cuenta ni ese equipo** (la huella de `license.py`, la misma que ya registra
      `equipos`) hayan tenido una prueba;
@@ -382,7 +384,7 @@ Todas idempotentes, con su `_down.sql`, sin tocar la 003, aplicadas solo con el 
 | N.º | Dueño | Contenido |
 |---|---|---|
 | 004 | IDENTITY | `perfiles`, `dispositivos`, … (ya diseñada en `15_IDENTITY_DATA_MODEL.md`) |
-| **005_licencia_cuenta** | LICENSING | `licencias.cuenta_id uuid null references auth.users on delete set null` + índice; función SQL `licencia_vincular(clave, cuenta)` (solo si `cuenta_id is null`, historial); `licencia_equipo(licencia, huella, nombre, version, usuario)` con bloqueo (R-23); `equipos.usuario_id uuid null` y `equipos.dispositivo_id uuid null references dispositivos on delete set null` (el enlace con «Mis dispositivos» vive en `equipos`, no en la 004); contador de intentos por IP para claves (R-24); `pruebas` y `prueba_empezar` (§2.1 bis); límite de liberaciones de equipo (3 cada 30 días, contadas en `historial`) |
+| **005_licencia_cuenta** | LICENSING | `licencias.cuenta_id uuid null references auth.users on delete set null` + índice; función SQL `licencia_vincular(clave, cuenta)` (solo si `cuenta_id is null`, historial); `licencia_equipo(licencia, huella, nombre, version, usuario)` con bloqueo (R-23); `equipos.usuario_id uuid null` y `equipos.dispositivo_id uuid null references dispositivos on delete set null` (el enlace con «Mis dispositivos» vive en `equipos`, no en la 004); límites con `identidad.limite` de la 004 (R-24); `pruebas` y `prueba_empezar` (§2.1 bis); límite de liberaciones de equipo (3 cada 30 días, contadas en `historial`) |
 | 006 | COLLABORATION | organizaciones, miembros, invitaciones |
 | 007 | COLLABORATION | colaboración |
 | **008_pagos** | LICENSING | ver abajo |
@@ -423,7 +425,7 @@ falso PostgREST de `tests/test_admin_comercial.py`).
 | R-21 | Cuotas de almacenamiento | **No aplica**: regla 0 (PhootFlow no aloja archivos de clientes); LICENSING no tiene cuotas de bytes |
 | R-22 | El webhook puede llegar repetido y desordenado | `pagos_eventos (id primary key)` con el id del evento del proveedor (`evt_…` de Stripe; tabla genérica, no `stripe_eventos`, por el adaptador); el estado se **pide al proveedor** y se aplica solo si su `updated_at`/`occurred_at` es posterior a `suscripciones.actualizada_proveedor`, nunca por orden de llegada (§5.1, puntos 2–3). Más `reconciliar` diario (punto 7) |
 | R-23 | Alta de equipo en llamadas separadas: dos PCs a la vez pasan `max_equipos` | Función SQL `licencia_equipo(licencia, huella, nombre, version, usuario)` en la 005: bloquea la licencia (o, con cuenta, la persona), cuenta e inserta o actualiza en una transacción; `licencias` la llama por `rpc` en los dos caminos (clave y cuenta). «Liberar» (web, backoffice) usa el mismo bloqueo |
-| R-24 | Sin límite de peticiones: se pueden probar claves sin freno | Tabla `limites_peticion (clave_hmac, ventana, n)` en la 005: HMAC-SHA256 de la IP con un secreto de la función (nunca la IP en claro), ventana de 1 h; más de 20 claves que no existen desde la misma IP → 429 `demasiadas` durante la ventana. Se aplica a la acción con clave, a `vincular` y a la consulta de la pantalla «Listo» de `tienda`. Respuesta igual para «no existe» y «limitado» tras el corte. Las filas viejas las borra la misma función (sin tareas aparte) |
+| R-24 | Sin límite de peticiones: se pueden probar claves sin freno | **Hecho distinto (L2):** sin tabla propia, con `identidad.limite(clave, segundos, máximo)` y `public.limites` de la 004; `tienda` limita por persona y acción (HMAC de la cuenta con `TIENDA_SECRETO`), y el límite por IP de la acción con clave de `licencias` llega con L4. Lo pensado antes: tabla `limites_peticion (clave_hmac, ventana, n)` en la 005: HMAC-SHA256 de la IP con un secreto de la función (nunca la IP en claro), ventana de 1 h; más de 20 claves que no existen desde la misma IP → 429 `demasiadas` durante la ventana. Se aplica a la acción con clave, a `vincular` y a la consulta de la pantalla «Listo» de `tienda`. Respuesta igual para «no existe» y «limitado» tras el corte. Las filas viejas las borra la misma función (sin tareas aparte) |
 | R-25 | La clave de firma vive en `ajustes` y se crea en la primera petición | Escrito en §3 y §7.2: LICENSING e IDENTITY **solo en el proyecto central**; ninguna celda tiene `ajustes` ni firma. **La tabla `ajustes` no se toca**: ninguna migración de este documento la lee, la cambia ni la copia; la copia de seguridad de la clave la guarda David a mano (ES-22, §7.1) |
 
 Y una más del mismo estudio: el 409 `limite_equipos` de hoy devuelve los **nombres de los otros PCs** a quien

@@ -1,0 +1,102 @@
+# LICENSING · lo que tiene que hacer David para vender licencias en la web
+
+Estado (23-12-2026): L2 está escrito y probado en local, **nada está aplicado, desplegado ni contratado**. Migraciones
+`005_licencia_cuenta.sql` y `008_pagos.sql` (cada una con su `_down`), funciones `servidor_licencias/functions/tienda/`
+y `pagos/` con el adaptador `_shared/proveedor_stripe.ts`, y láminas en `docs/maquetas/licencias/index.html`. Diseño
+completo en `docs/licencias_web.md`.
+
+**Va después de `docs/hoja_de_ruta/identity_encender.md`**: allí están la copia de seguridad, las claves de firma
+asimétricas, la 004, el correo, el CAPTCHA, la web de cuenta y el proyecto de pruebas. Aquí solo va lo que añade
+LICENSING; no se repite nada de allí. Ningún paso toca la 003 ni la tabla `ajustes`.
+
+## Lo que cuesta
+
+Precios de Stripe leídos hoy, 23-12-2026, en stripe.com/es/pricing, /es/billing/pricing y /es/tax/pricing. Coinciden con
+los de `licencias_web.md` §4.5, que son del 17-12.
+
+| Pieza | Coste | Cuándo |
+|---|---|---|
+| Cuenta de Stripe | **0 €**: sin alta, cuota mensual ni permanencia | Al crearla |
+| Modo de pruebas de Stripe | Sin coste (no se cobra nada de verdad). Las tres páginas no lo dicen; es lo que hace el modo de pruebas | L2–L4 |
+| Cobro con tarjeta | Tarjeta estándar del EEE **1,5 % + 0,25 €**; del Reino Unido 2,5 % + 0,25 €. Premium e internacionales: §4.5 (hoy no salían en la página principal) | Por venta |
+| Suscripciones (Billing) | **0,7 %** de lo cobrado, sin mínimo | Por venta |
+| Impuestos (Tax Basic, con Checkout) | **0,5 %** por transacción. **No** se contrata Tax Complete (desde 80 €/mes, un año) | Por venta |
+| Reembolso | Sin coste, pero **no se devuelve** la comisión del cobro original | Si se reembolsa |
+| Disputa (contracargo) | No sale en la página de hoy; lo que diga Stripe al crear la cuenta | Si hay una |
+| Supabase | Lo de `identity_encender.md`: 0 $ en Free; **25 $/mes** (Pro) con el primer cliente de pago | Con la primera venta real |
+
+Ejemplo con un precio de 10 €/mes con IVA y tarjeta del EEE: 0,15 + 0,25 + 0,07 + 0,05 = **0,52 €** por cobro (≈ 5,2 %).
+Los precios de verdad aún no existen (decisión n.º 4 de §11).
+
+**Total fijo para empezar: 0 €/mes**, más lo de IDENTITY. Solo hay comisiones cuando se cobra.
+
+## Antes de tocar nada: lo que decide David
+
+1. **Aprobar las láminas**: `docs/maquetas/licencias/index.html` (Precios, Comprar, «Listo», Mi cuenta › Licencias
+   con sus avisos, y la prueba en el programa). Hasta entonces no se programan esas pantallas.
+2. **Precios** de cada plan, mensual y anual (decisión n.º 4: «al final»). Sin ellos, la página de precios no enseña
+   ninguno y no se puede comprar.
+3. **Cuántos PCs** da cada licencia personal (`max_equipos`). Hoy cada licencia nueva se crea con 1.
+4. Con el asesor (decisión n.º 3): el texto del desistimiento junto al botón de pagar (`TIENDA_AVISO`), condiciones,
+   privacidad y reembolsos, y si valen las facturas de Stripe.
+
+## Paso a paso
+
+Primero en `phootflow-pruebas` con Stripe en **modo de pruebas**; en `phootflow` y en modo real, solo al abrir la venta
+(L5).
+
+1. **Crear la cuenta de Stripe** (David). Datos fiscales de David como vendedor (decisión n.º 1). Activar el modo
+   de pruebas. Nombre y logo de PhootFlow en Settings › Branding (salen en la página de pago).
+2. **Productos y precios en Stripe** (modo de pruebas): un Product por producto vendible (PF-PHO, PF-DES, PF-CRV,
+   PF-ALL) y un Price mensual y otro anual con IVA incluido. Apuntar cada `prod_…` en `productos.stripe_product` y
+   cada `price_…` en una fila de `planes` (`producto`, `periodo`, `precio_cent`, `stripe_price`). Los planes sin
+   `stripe_price` no se venden. Es un `insert` en `planes`: no toca la 003 ni `ajustes`.
+3. **Stripe Tax**: activarlo y poner la dirección de origen. Registros de IVA, los que diga el asesor.
+4. **Portal del cliente** (Settings › Billing › Customer portal): sí cambiar la tarjeta, las facturas, los datos
+   fiscales y **cancelar al final del periodo**; **no** cambiar de plan ni de cantidad (se hace en «Mi cuenta»).
+   Dirección de vuelta: `https://cuenta.phootflow.com/licencias`.
+5. **Reintentos de cobro** (Settings › Billing › Revenue recovery): Smart Retries durante **14 días** y, al acabar sin
+   cobrar, **cancelar la suscripción** (decisión n.º 5). Correos de pago fallido y de tarjeta caducada, activados.
+6. **Clave restringida** (Developers › API keys › Create restricted key), con escritura solo en Customers, Checkout
+   Sessions, Subscriptions y Customer portal, y lectura en Invoices, Charges, Disputes y Events. Nunca la clave secreta
+   entera.
+7. **Aplicar la 005 y la 008**, en ese orden (SQL Editor; cada una es una transacción). Para deshacer: `008_pagos_down`
+   y después `005_licencia_cuenta_down`. Exponer el esquema `licencia` a la API (Settings › API › Exposed schemas),
+   junto a `identidad`. Solo la clave de servicio puede ejecutar sus funciones: lo fijan los `grant`.
+8. **Desplegar `tienda`** con `verify_jwt = true`. Secretos (Edge Functions › Secrets; nunca en el repositorio ni en el
+   chat):
+   - `STRIPE_SECRET_KEY`: la clave restringida del paso 6.
+   - `TIENDA_SECRETO`: 32 bytes al azar en hex (`python -c "import secrets; print(secrets.token_hex(32))"`).
+   - `TIENDA_ORIGENES`: `https://cuenta.phootflow.com`.
+   - `TIENDA_WEB`: `https://cuenta.phootflow.com`.
+   - `TIENDA_AVISO`: el texto del desistimiento aprobado.
+9. **Desplegar `pagos`** con `verify_jwt = false` (la llama Stripe; la seguridad es la firma).
+10. **Webhook en Stripe** (Developers › Webhooks › Add endpoint): `https://<proyecto>.supabase.co/functions/v1/pagos`
+    con los eventos `checkout.session.completed`, `checkout.session.async_payment_succeeded`,
+    `customer.subscription.created`, `.updated`, `.deleted`, `.paused` y `.resumed`, `invoice.paid`,
+    `invoice.payment_failed`, `charge.refunded`, `charge.dispute.created`, `.updated` y `.closed`. Versión de la API:
+    **2024-06-20** (la que fija el adaptador). Copiar el `whsec_…` al secreto `STRIPE_WEBHOOK_SECRET` de `pagos`, junto
+    con `STRIPE_SECRET_KEY`. Al rotarlo, los dos separados por coma durante el cambio.
+11. **Prueba de punta a punta** en `phootflow-pruebas`, con las tarjetas de prueba de Stripe: comprar, ver «Listo» y
+    Mi cuenta › Licencias; un pago que falla (tarjeta `…0341`) y los 14 días con un *test clock*; cancelar en el portal;
+    reembolso total desde el panel de Stripe; la prueba gratuita desde el programa; y comprobar que una licencia con
+    clave de antes sigue entrando igual.
+12. **Abrir la venta** (L5): repetir 2–10 en `phootflow` con Stripe en modo real, después de lo del asesor, y Supabase
+    en Pro.
+
+## Qué se ha probado y qué no
+
+- Probado en local, sobre Postgres 16 en Docker (WSL) con la 001–005 y la 008: 30 pruebas de SQL. Cubren aplicar dos
+  veces y deshacer, que `ajustes` y la licencia de antes no cambian, equipos a la vez, liberar, la prueba una vez por
+  cuenta y por PC, peticiones, avisos repetidos y desordenados, impago, cancelación, cambio de producto, huérfanos,
+  reembolso, disputa y permisos.
+- Probado en local: `tienda` y `pagos` con Node contra el Stripe simulado (`tests/stripe_simulado.mjs`) y esa base (17
+  pruebas): firma mala o vieja, avisos repetidos y desordenados, impago de 14 días, reembolso parcial y total,
+  cancelación, disputa, huérfano, Stripe caído y reintento, prueba gratuita, y sin Stripe encendido.
+- No probado así: Stripe de verdad (la forma real de sus objetos, Checkout, Tax, el portal y los reintentos), Deno,
+  PostgREST y `verify_jwt`. Eso es el paso 11.
+- **Falta, y no es de L2**:
+  - `reconciliar` y la copia diaria (necesitan el repositorio privado `phootflow-copias`, que crea David);
+  - el límite por IP de la acción con clave de `licencias` (R-24, L4);
+  - la acción con cuenta de `licencias` y su ofrecimiento de la prueba en el programa (L4);
+  - las pantallas de la web, que esperan a que David apruebe las láminas.
