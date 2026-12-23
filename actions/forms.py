@@ -99,6 +99,7 @@ ACTIONS = [
     _doc("piece.material", "Material…", kind="panel", keywords="acero aluminio madera plastico densidad peso de que esta hecha"),
     _a("view.materials", "Ver materiales", keywords="aspecto textura color madera metal"),
     _a("asm.edit", "Ensamblaje: editar aquí la pieza elegida", undo="none", keywords="dentro contexto sitio cambiar"),
+    _a("asm.project", "Ensamblaje: proyectar una arista de otra pieza", kind="tool", keywords="copiar apoyar referencia contexto"),
     _a("asm.finish", "Ensamblaje: terminar de editar la pieza", effect="disk", keywords="acabar poner listo"),
     _a("asm.cancel_edit", "Ensamblaje: dejar de editar la pieza, sin cambios", keywords="descartar volver"),
     _a("window.help", "Atajos de FORMS", ("?",), kind="panel", keywords="ayuda teclas"),

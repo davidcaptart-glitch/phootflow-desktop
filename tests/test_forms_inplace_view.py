@@ -3,13 +3,19 @@ import copy
 import os
 import unittest
 
+import numpy as np
+from PySide6.QtCore import QPoint, Qt
+from PySide6.QtTest import QTest
+
 from actions import bind as AB
 from forms import assembly as A
 from forms import doc as D
 from forms import inplace as IP
 from forms import store as ST
+from forms_canvas import UP
+from render3d import gizmo as GZ
 from tests import test_forms_assembly_view as TA
-from tests.test_forms_combine import box
+from tests.test_forms_combine import box, rod
 from tests.test_forms_inplace import prints
 from tests.test_forms_mass_view import shoot
 from tests.test_forms_view import wait
@@ -163,6 +169,65 @@ class Aqui(TA.Base):
         self.assertIsNone(self.w.inside)
         self.assertEqual(D.first(ST.STORE.load(self.cfg, self.lid))["features"][1]["distance"], 7.0)
         self.assertEqual(round(self.volume(self.c2)), 60 * 40 * 9)
+
+    def at(self, p):
+        """Un punto de la pieza que se edita (mm) → dónde está en el lienzo."""
+        v = self.w.v
+        i = v.layout3d.active
+        x, y, w, h = v._rect(i)
+        q, ok = GZ.project(v.layout3d.cams[i], w, h, UP @ np.array(p, float))
+        self.assertTrue(ok[0])
+        return round(x + q[0][0]), round(y + q[0][1])
+
+    def tap(self, p):
+        QTest.mouseClick(self.w.v, Qt.LeftButton, Qt.NoModifier, QPoint(*self.at(p)))
+        self.idle()
+
+    def test_leaning_on_the_others(self):
+        w = self.w
+        tube = self.form("Taco", lambda p: rod(p, "XY", 6, 10))
+        cid, = self.add(tube)
+        self.place({cid: (30, 20, 30)})                                                   # flota 5 mm por encima de la tapa
+        self.enter(self.c2)
+        v = w.v
+        v.layout3d.cams[0].set_view("top")
+        v.fit()
+        wait(30)
+        top = next(f for f in w.s.shown["topology"]["faces"] if f["kind"] == "plane" and f["frame"]["n"][2] > 0.9)
+        fr = top["frame"]
+        flat = lambda q: tuple(float((np.array(q, float) - fr["o"]) @ np.array(fr[k])) for k in "xy")
+        w.set_tool("circle")
+        self.assertTrue(w.inside.lean.isVisibleTo(w))
+        x, y = self.at((30, 20, 5))
+        s = v._point(x + 3, y + 2, top)
+        self.assertEqual(s.text, "Centro · Taco")
+        for a, b in zip(s.p, flat((30, 20, 5))):
+            self.assertAlmostEqual(a, b, places=6)
+        x, y = self.at((25, 0, 5))
+        self.assertIn(v._point(x + 1, y, top).text, ("Arista · Caja", "Arista · Pie"))     # la esquina no está cerca: la arista
+        w.inside.magnet.setChecked(False)
+        self.assertNotIn("·", v._point(*self.at((30, 20, 5)), top).text)
+        w.inside.magnet.setChecked(True)
+        # copiar el borde del taco en la cara de arriba
+        AB.run("forms.asm.project", external=False)
+        self.tap((10, 10, 5))
+        self.assertIsNotNone(v.onto)
+        self.tap((36, 20, 20))
+        f = w.part["features"][-1]
+        self.assertEqual((f["name"], f["taken"]), ("Arista proyectada 1", "Taco"))
+        c = next(e for e in f["sketch"]["entities"] if e["type"] == "circle")
+        self.assertAlmostEqual(c["r"], 6)
+        self.assertEqual((w.s.failed, w.tool), ([], "project"))
+        self.assertIn("Arista proyectada 1 (Taco)", w.inside.taken.text())
+        self.assertIsNotNone(v.onto)                                                      # se puede seguir con otra
+        shoot(w, "ed_apoyarse")
+        w.set_tool("select")
+        w.inside.finish()
+        self.idle()
+        self.assertEqual(round(self.volume(self.c2)), 60 * 40 * 5)                         # una línea de apoyo no cambia el sólido
+        self.w.leave_assembly()
+        self.w.set_tool("project")
+        self.assertEqual(self.w.tool, "select")
 
     def test_the_question(self):
         import forms_inplace_view as FIV

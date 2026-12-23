@@ -35,6 +35,29 @@ class Gestos(unittest.TestCase):
         self.assertTrue(r["body"]["valid"])
         return r["body"]["volume"]
 
+    def test_an_edge_of_another_piece_seen_flat(self):
+        import numpy as np
+        fr = G.WORLD["XY"]
+        m = np.eye(4)
+        m[:3, :3] = [[0, -1, 0], [1, 0, 0], [0, 0, 1]]                                    # un cuarto de vuelta y a 100 mm por encima
+        m[:3, 3] = 10, 20, 100
+        ln = {"kind": "line", "ends": [[0, 0, 0], [30, 0, 5]], "mid": [15, 0, 2.5]}
+        self.assertEqual(G.flat_edge(fr, ln, m), {"line": ((10, 20), (10, 50))})
+        full = {"kind": "circle", "ends": [[5, 0, 0], [5, 0, 0]], "mid": [-5, 0, 0], "center": [0, 0, 0], "radius": 5,
+                "path": [[5, 0, 0], [0, 5, 0], [-5, 0, 0], [0, -5, 0], [5, 0, 0]]}
+        self.assertEqual(G.flat_edge(fr, full, m), {"circle": ((10, 20), 5)})
+        half = {**full, "ends": [[5, 0, 0], [-5, 0, 0]], "mid": [0, 5, 0], "path": full["path"][:3]}
+        self.assertEqual(G.flat_edge(fr, half, m), {"arc": ((10, 25), (10, 15), (5, 20), (10, 20))})
+        with self.assertRaisesRegex(G.GestureError, "de punta"):
+            G.flat_edge(fr, {"kind": "line", "ends": [[0, 0, 0], [0, 0, 9]], "mid": [0, 0, 4]}, m)
+        m[:3, :3] = [[1, 0, 0], [0, 0, -1], [0, 1, 0]]
+        with self.assertRaisesRegex(G.GestureError, "de frente"):
+            G.flat_edge(fr, full, m)
+        doc = D.new_part()
+        f = D.get(doc, G.project_edge(doc, "XY", {"arc": ((5, 0), (-5, 0), (0, 5), (0, 0))}, "Tubo"))
+        self.assertTrue(all(e.get("construction") for e in f["sketch"]["entities"]))
+        self.assertEqual((f["name"], f["taken"], next(e for e in f["sketch"]["entities"] if e["type"] == "arc")["ccw"]), ("Arista proyectada 1", "Tubo", True))
+
     def test_pulling_the_cap_changes_the_distance(self):
         n = len(self.s.part["features"])
         v = self.do(lambda d: G.push(d, self.face("f2/end"), 3.25))

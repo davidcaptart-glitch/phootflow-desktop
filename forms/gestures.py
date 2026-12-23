@@ -354,6 +354,51 @@ def draw_path(doc: dict, face, points: list, bends: list, closed: bool) -> str:
     return _on_face(doc, face, sk)
 
 
+def flat_edge(frame: dict, edge: dict, m) -> dict:
+    """Una arista de otra pieza, con su sitio `m` (4 × 4) respecto a esta, vista de frente sobre un plano: {"line": (a, b)} | {"arc": (a, b, por
+    dónde pasa, centro)} | {"circle": (centro, radio)}. `edge["path"]` = su recorrido, que dice si un círculo está de frente (sus extremos y su punto
+    medio no bastan: pueden caer en línea). `GestureError` si no sale una de esas, o si queda de punta."""
+    o, x, y, n = (np.array(frame[k], float) for k in "oxyn")
+    m = np.asarray(m, float)
+
+    def at(p) -> tuple[float, float]:
+        w = m[:3, :3] @ np.array(p, float) + m[:3, 3] - o
+        return round(float(w @ x), 9), round(float(w @ y), 9)
+    a, b, mid = at(edge["ends"][0]), at(edge["ends"][1]), at(edge["mid"])
+    if edge["kind"] == "line":
+        if math.dist(a, b) < 1e-6:
+            raise GestureError("Esa arista queda de punta: en esta cara es un punto")
+        return {"line": (a, b)}
+    if edge["kind"] == "circle":
+        if np.abs((np.array(edge["path"], float) - edge["center"]) @ m[:3, :3].T @ n).max() < 1e-6 * max(1.0, float(edge["radius"])):
+            c = at(edge["center"])
+            whole = edge["ends"][0] == edge["ends"][1] or math.dist(a, b) < 1e-9
+            return {"circle": (c, float(edge["radius"]))} if whole else {"arc": (a, b, mid, c)}
+    raise GestureError("Solo se proyectan rectas, y círculos o arcos que se vean de frente")
+
+
+def project_edge(doc: dict, face, flat: dict, piece: str) -> str:
+    """Copia una arista de otra pieza (`flat_edge`) en un croquis, como línea de apoyo: si después se mueve la otra, esta no."""
+    sk = M.new_sketch()
+    if "circle" in flat:
+        c, r = flat["circle"]
+        ps = [M.add_point(sk, *c, construction=True)]
+        M.add_circle(sk, ps[0], r, construction=True)
+    elif "arc" in flat:
+        a, b, q, c = flat["arc"]
+        ps = [M.add_point(sk, *p, construction=True) for p in (c, a, b)]
+        M.add_arc(sk, *ps, ccw=arc_by(a, b, q)[2], construction=True)
+    else:
+        ps = [M.add_point(sk, *p, construction=True) for p in flat["line"]]
+        M.add_line(sk, *ps, construction=True)
+    for p in ps:
+        M.add_constraint(sk, "fixed", [p])
+    fid = _on_face(doc, face, sk)
+    n = sum("taken" in f for f in doc["features"]) + 1
+    D.get(doc, fid).update(name=f"Arista proyectada {n}", taken=piece)
+    return fid
+
+
 def drill(doc: dict, face, c, diameter, depth=None, thread=None, head=None) -> str:
     """Un taladro en un punto de una cara. `depth` None = pasante; rosca y cabeza, las de `forms.holes`."""
     if not D.has_body(doc) or isinstance(face, str):

@@ -33,6 +33,7 @@ def handlers(v) -> dict:
     h["forms.view.magnet"] = ui.flip_magnet
 
     h.update({"forms.asm.edit": lambda: ui.say("Eso es de un ensamblaje: abre uno, o créalo en el menú del nombre"),
+              "forms.asm.project": lambda: v.set_tool("project"),
               "forms.asm.finish": lambda: v.inside.finish() if v.inside else ui.say("No estás editando ninguna pieza dentro de un ensamblaje"),
               "forms.asm.cancel_edit": lambda: v.inside.cancel() if v.inside else ui.say("No estás editando ninguna pieza dentro de un ensamblaje")})
     host = {"forms.file.new", "forms.file.new_weld", "forms.file.open", "forms.file.new_assembly", "forms.file.back_to_piece"}

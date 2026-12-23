@@ -467,7 +467,7 @@ class FormsView(FF.Files, Desk):
         for f in self.part["features"]:
             if f["type"] == "sketch" and f["id"] in frames and not f.get("off"):
                 used = any(g.get("sketch") == f["id"] and not g.get("off") for g in self.part["features"])
-                out[f["id"]] = {**DR.outlines(f, vals), "frame": frames[f["id"]], "free": not used}
+                out[f["id"]] = {**DR.outlines(f, vals), "frame": frames[f["id"]], "free": not used, "taken": f.get("taken", "")}
         return out
 
     def rebuild(self, refit: bool = False) -> None:
@@ -535,6 +535,9 @@ class FormsView(FF.Files, Desk):
             return self.to_sculpt()
         if not self.has_engine and tool not in ("select", "dim"):
             self.ui.say(tr("Falta el motor de FORMS: aquí solo se puede mirar"))
+            tool = "select"
+        if tool == "project" and not (self.inside and self.v.around):
+            self.ui.say("Es para copiar una arista de otra pieza: se usa al editar una dentro de un ensamblaje, con las demás a la vista")
             tool = "select"
         if tool in ("unfold", "flange", "laser") and not D.has_body(self.part):
             self.ui.say("Haz antes la base: un dibujo y «Empujar» con el espesor de la chapa. O trae un STEP plegado")
@@ -735,6 +738,10 @@ class FormsView(FF.Files, Desk):
         elif kind == "path":
             self.change("Líneas", lambda p: G.draw_path(p, at, d["points"], d["bends"], d["closed"]),
                         then=self._now_push if d["closed"] else None)
+        elif kind == "project":
+            flat = G.flat_edge(at["frame"], d["edge"], d["m"])
+            ref = at.get("ref")
+            self.change("Proyectar arista", lambda p: G.project_edge(p, at, flat, d["piece"]), then=lambda: self.v.keep_onto(ref))
         elif kind == "hole":
             dia, depth = self.value("hole.d"), self.value("hole.depth") if self.opts["hole.depth"] else None
             self.change("Agujero", lambda p: G.drill(p, at, d["c"], dia, depth, **self.hole))

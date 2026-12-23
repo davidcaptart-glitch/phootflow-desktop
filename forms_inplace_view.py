@@ -9,14 +9,14 @@ from __future__ import annotations
 import math
 
 import numpy as np
-from PySide6.QtWidgets import QButtonGroup, QDialog, QFrame, QHBoxLayout, QLineEdit, QMessageBox, QPushButton, QRadioButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QButtonGroup, QCheckBox, QDialog, QFrame, QHBoxLayout, QLineEdit, QMessageBox, QPushButton, QRadioButton, QVBoxLayout, QWidget
 
 import theme as T
 from forms import assembly as A
 from forms import inplace as IP
 from forms import session as SS
 from forms_assembly_canvas import full
-from forms_canvas import ACCENT, UP
+from forms_canvas import ACCENT, DRAW, ON_FACE, UP
 from settings_link import tr
 
 MODES = (("dim", "Atenuadas"), ("full", "Normales"), ("off", "Ocultas"))
@@ -184,12 +184,15 @@ class Inside:
 
     # ------------------------------------------------------------------ lo que se ve de más
     def _chrome(self, on: bool) -> None:
+        from forms_assembly_panels import flow
         from forms_panels import button, label
         ui = self.host.ui
         for w in (ui.name, ui.out):
             w.setVisible(not on)
         ui.r_title.setText(self.name if on else tr("Árbol y propiedades"))
         if not on:
+            for sig, c in self.links:
+                sig.disconnect(c)
             for w in (self.band, self.keys, self.side):
                 w.hide()
                 w.deleteLater()
@@ -216,8 +219,13 @@ class Inside:
         h.addWidget(self.text, 1)
         ui.mid.insertWidget(0, self.band)
         self.side = QWidget()
-        v = QVBoxLayout(self.side)
-        v.setContentsMargins(0, 6, 0, 0)
+        both = QVBoxLayout(self.side)
+        both.setContentsMargins(0, 6, 0, 0)
+        self.rest, self.lean = QWidget(), QWidget()
+        both.addWidget(self.rest)
+        both.addWidget(self.lean)
+        v = QVBoxLayout(self.rest)
+        v.setContentsMargins(0, 0, 0, 0)
         v.setSpacing(6)
         v.addWidget(label("LAS DEMÁS PIEZAS", "fmLbl", False))
         seg = QFrame()
@@ -237,7 +245,34 @@ class Inside:
         if self.draft["kind"] == "form":
             say += " " + (tr("Se guarda como una pieza nueva de FORMS.") if self.draft["only"] else tr("El cambio queda también en la pieza «{}» de FORMS.").format(self.name))
         v.addWidget(label(say))
+        v = QVBoxLayout(self.lean)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.setSpacing(6)
+        v.addWidget(label("APOYARSE EN LAS DEMÁS", "fmLbl", False))
+        self.magnet = QCheckBox(tr("Imán a las otras piezas"))
+        self.magnet.setChecked(True)
+        self.magnet.toggled.connect(lambda on: setattr(self.host.v, "lean", on))
+        self.host.v.lean = True
+        v.addWidget(self.magnet)
+        v.addWidget(label("Se pega a sus centros, esquinas y aristas, y dice de qué pieza son."))
+        v.addLayout(flow(button("Medir hasta…", lambda: self.host.set_tool("dim"), "Toca dos puntos, de esta pieza o de otra"),
+                         button("Proyectar arista", lambda: self.host.set_tool("project"), "Copia en tu cara una arista de otra pieza, para dibujar apoyándote en ella")))
+        self.taken = label("")
+        v.addWidget(self.taken)
         ui.std.layout().addWidget(self.side)
+        self.links = [(self.host.toolChanged, self.host.toolChanged.connect(lambda _t: self.sync())),
+                      (self.host.changed, self.host.changed.connect(self.sync))]
+
+    def sync(self) -> None:
+        """Al dibujar, en qué apoyarse; si no, cómo se ven las demás."""
+        h = self.host
+        on = h.tool in (*DRAW, *ON_FACE, "dim", "project")
+        self.lean.setVisible(on)
+        self.rest.setVisible(not on)
+        got = [f for f in h.part["features"] if f.get("taken")]
+        self.taken.setVisible(bool(got))
+        self.taken.setText(tr("Traído de otra pieza:") + " " + ", ".join(f"{f['name']} ({f['taken']})" for f in got[-4:]) + ". "
+                           + tr("Son copias: si luego mueves la otra, no se mueven solas."))
 
     def tell(self) -> None:
         self.host.ui.say(tr("Estás editando «{}» dentro de «{}»: termina o cancela antes").format(self.name, self.asm.doc["name"]))

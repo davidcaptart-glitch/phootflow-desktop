@@ -24,6 +24,7 @@ from render3d import scene as SC
 from render3d import strokes as RS
 from render3d.viewer import DRAG, SceneViewer
 from render3d.views import ORDERS, VIEWS
+from settings_link import tr
 
 ACCENT = BI.ACCENT["forms"]
 AXIS = (QColor("#E5484D"), QColor("#52B65B"), QColor("#4C86EE"))        # X, Y y Z de la pieza
@@ -75,6 +76,9 @@ class FormsViewer(SceneViewer):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.shown: G.Shown | None = None
+        self.lean = True                      # el imán, también a las demás piezas
+        self.onto = None                      # «Proyectar arista»: la cara donde se copia
+        self._near = (None, None)             # los puntos y las aristas de las demás, ya en los ejes de esta
         self.around: list[dict] = []          # al editar dentro de un ensamblaje, las demás: {id, name, shown, m, color, dim}
         self.sketches: dict[str, dict] = {}   # {id: outlines + frame + free}
         self.color = "#B9BDC6"
@@ -165,6 +169,72 @@ class FormsViewer(SceneViewer):
         finally:
             self.r.hidden = was
         return got
+
+    def _others(self) -> dict:
+        """{pts, kind, of: puntos; seg, line, own: tramos de arista, de cuál (pieza, nº) son y si son rectas}, en los ejes de esta pieza."""
+        if self._near[0] is not self.around:
+            pts, kind, of, seg, own, line = [], [], [], [], [], []
+            for a in self.around:
+                m, s = a["m"], a["shown"]
+                for k, e in enumerate(s.edges):
+                    got = [("end", q) for q in e["ends"]] * (e["ends"][0] != e["ends"][1]) + [("mid", e["mid"])] * (e["kind"] == "line") \
+                        + ([("center", e["center"])] if e.get("center") else [])
+                    for t, q in got:
+                        pts.append(m[:3, :3] @ np.array(q, float) + m[:3, 3])
+                        kind.append(t)
+                        of.append(a["name"])
+                    ln = np.array(s.lines[k], float) @ m[:3, :3].T + m[:3, 3]
+                    for q in zip(ln, ln[1:]):
+                        seg.append(q)
+                        own.append((a, k))
+                        line.append(e["kind"] == "line")
+            self._near = self.around, {"pts": np.array(pts, float).reshape(-1, 3), "kind": kind, "of": of,
+                                       "seg": np.array(seg, float).reshape(-1, 2, 3), "own": own, "line": np.array(line, bool)}
+        return self._near[1]
+
+    def _lean(self, fr: dict, p, tol: float) -> DR.Snap | None:
+        """A qué de las demás piezas se pega un punto del plano, visto de frente: un centro, una esquina o una arista recta."""
+        d = self._others()
+        o, ax = np.array(fr["o"], float), np.array([fr["x"], fr["y"]], float)
+        if len(d["pts"]):
+            q = (d["pts"] - o) @ ax.T
+            far = np.hypot(*(q - p).T)
+            far = far - np.array([t == "center" for t in d["kind"]]) * 1e-9 + np.array([t == "mid" for t in d["kind"]]) * 1e-9
+            k = int(np.argmin(far))
+            if far[k] <= tol:
+                return DR.Snap((round(float(q[k][0]), 9), round(float(q[k][1]), 9)), f"{DR.POINTS[d['kind'][k]]} · {d['of'][k]}")
+        if d["line"].any():
+            on = np.flatnonzero(d["line"])
+            s = (d["seg"][on] - o) @ ax.T
+            v = s[:, 1] - s[:, 0]
+            size = (v * v).sum(1)
+            t = np.clip(((p - s[:, 0]) * v).sum(1) / np.maximum(size, 1e-12), 0, 1)
+            q = s[:, 0] + v * t[:, None]
+            far = np.where(size > 1e-12, np.hypot(*(q - p).T), np.inf)
+            k = int(np.argmin(far))
+            if far[k] <= tol:
+                return DR.Snap((float(q[k][0]), float(q[k][1])), f"{tr('Arista')} · {d['own'][on[k]][0]['name']}")
+        return None
+
+    def other_edge_at(self, x: float, y: float) -> tuple | None:
+        """(pieza, nº de arista) de otra pieza bajo el cursor."""
+        i = self.layout3d.at(x, y, self.width(), self.height())
+        d = self._others() if self.around and i is not None else None
+        if d is None or not len(d["seg"]):
+            return None
+        a, b, w, h = self._rect(i)
+        q, ok = GZ.project(self.layout3d.cams[i], w, h, d["seg"].reshape(-1, 3) @ UP.T)
+        q, ok = np.asarray(q, float).reshape(-1, 2, 2), np.asarray(ok).reshape(-1, 2).all(axis=1)
+        at, v = np.array([x - a, y - b]), q[:, 1] - q[:, 0]
+        t = np.clip(((at - q[:, 0]) * v).sum(1) / np.maximum((v * v).sum(1), 1e-12), 0, 1)
+        far = np.where(ok, np.linalg.norm(q[:, 0] + v * t[:, None] - at, axis=1), np.inf)
+        k = int(np.argmin(far))
+        return d["own"][k] if far[k] <= NEAR else None
+
+    def keep_onto(self, ref) -> None:
+        """Tras copiar una arista se sigue en la misma cara."""
+        if self.work == "project" and self.shown:
+            self.onto = next((f for f in self.shown.faces if f.get("ref") == ref), None)
 
     def around_at(self, x: float, y: float) -> str:
         hit = super().pick(x, y) if self.around else None
@@ -265,6 +335,7 @@ class FormsViewer(SceneViewer):
     # --- herramientas
     def set_work(self, tool: str) -> None:
         self.cancel()
+        self.onto = next((f for f in self.chosen_faces() if f["kind"] == "plane" and f.get("ref")), None) if tool == "project" else None
         self.work = tool
         if self.skel:
             self.skel.stop()
@@ -396,7 +467,13 @@ class FormsViewer(SceneViewer):
         for s in self.sketches.values():
             if np.allclose(s["frame"]["o"], fr["o"]) and np.allclose(s["frame"]["n"], fr["n"]):
                 near += [("end", ln[0]) for ln, c in s["lines"] if not c] + [("end", q) for q in s["points"]]
-        return DR.snap(p, fr, near, NEAR * px, last, fine_step(px))
+            if s.get("taken"):                               # lo copiado de otra pieza es para apoyarse
+                near += [("end", q) for ln, _c in s["lines"] if ln[0] != ln[-1] for q in (ln[0], ln[-1])] \
+                    + [("center", tuple(np.mean(ln[:-1], axis=0))) for ln, _c in s["lines"] if ln[0] == ln[-1]]
+        got = DR.snap(p, fr, near, NEAR * px, last, fine_step(px))
+        if self.around and self.lean and got.text not in DR.POINTS.values():
+            return self._lean(fr, np.array(p, float), NEAR * px) or got
+        return got
 
     def _spots(self, i: int) -> dict:
         """{pliegue: dónde va su número en esa vista}"""
@@ -632,6 +709,13 @@ class FormsViewer(SceneViewer):
             got = None if reg or self.work == "revolve" else self.face_at(x, y)
             new = {"region": reg} if reg else {"where": self.shown.faces[got[0]]} if got and \
                 self.shown.faces[got[0]]["kind"] == "plane" else {}
+        elif self.work == "project":
+            if self.onto is None:
+                got = self.face_at(x, y)
+                new = {"where": self.shown.faces[got[0]]} if got and self.shown.faces[got[0]]["kind"] == "plane" else {}
+            else:
+                got = self.other_edge_at(x, y)
+                new = {"other": got} if got else {}
         elif self.work in EDGE:
             k = self.edge_at(x, y)
             new = {"edge": k} if k >= 0 else {}
@@ -681,6 +765,23 @@ class FormsViewer(SceneViewer):
             return
         if w == "unfold":
             return self.did.emit("fold", self.fold_at(x, y))
+        if w == "project":
+            if self.onto is None:
+                got = self.face_at(x, y)
+                f = self.shown.faces[got[0]] if got else None
+                if f is None or f["kind"] != "plane" or not f.get("ref"):
+                    self.said.emit("Toca una cara plana de la pieza que editas: ahí se copia la arista")
+                    return
+                self.onto = f
+                self.said.emit("Ahora toca la arista de la otra pieza")
+            else:
+                got = self.other_edge_at(x, y)
+                if got is None:
+                    self.said.emit("Toca una arista de otra pieza")
+                    return
+                self.did.emit("project", {"where": self.onto, "edge": {**got[0]["shown"].edges[got[1]], "path": got[0]["shown"].lines[got[1]]}, "m": got[0]["m"], "piece": got[0]["name"]})
+            self._hover = {}
+            return self.update()
         if w in PLACE:
             k = self.body_at(x, y)
             if k and k != self.held_body:
@@ -901,7 +1002,7 @@ class FormsViewer(SceneViewer):
             for r in s["regions"] if s["free"] else ():
                 fill(r["rings"], s["frame"], soft)
             for ln, cons in s["lines"]:
-                line(self._lift(s["frame"], ln), ACCENT if mark or not cons else T.MUTED, 2.4 if mark else 1.6,
+                line(self._lift(s["frame"], ln), ACCENT if mark or not cons else T.TECH if s.get("taken") else T.MUTED, 2.4 if mark else 1.6,
                      Qt.DashLine if cons else Qt.SolidLine)
             for q in s["points"]:
                 dot(self._lift(s["frame"], [q])[0], ACCENT, 3.0)
@@ -924,7 +1025,12 @@ class FormsViewer(SceneViewer):
             line(self.shown.lines[hov["edge"]], T.WHITE, 3.0)
         if hov.get("region") and not self._push:
             fill(hov["region"]["region"]["rings"], hov["region"]["frame"], soft)
-        where = self.draft.where if self.draft else hov.get("where")
+        if hov.get("other"):
+            a, k = hov["other"]
+            ln = np.array(a["shown"].lines[k], float) @ a["m"][:3, :3].T + a["m"][:3, 3]
+            line(ln, T.TECH, 3.2)
+            self._tag(p, cam, w, h, ln[len(ln) // 2], a["name"], T.TECH)
+        where = self.draft.where if self.draft else hov.get("where") or self.onto
         if isinstance(where, dict) and self.shown and not self._push:
             for e, ln in zip(self.shown.edges, self.shown.lines):
                 if any(self.shown.faces[k] is where for k in e["faces"]):

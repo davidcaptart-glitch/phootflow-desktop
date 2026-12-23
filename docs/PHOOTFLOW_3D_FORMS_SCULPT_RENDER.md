@@ -1646,6 +1646,10 @@ esa pieza, con las demás atenuadas, normales u ocultas en su sitio.
 
 Pruebas: `tests/test_forms_inplace.py` y `tests/test_forms_inplace_view.py`.
 
+**Apoyarse en las demás.** Al dibujar, el imán también va a los centros, esquinas y aristas rectas de las otras piezas, vistos de frente sobre la cara, y dice de
+cuál («Centro · Taco»); se apaga con «Imán a las otras piezas». «Proyectar arista» copia en tu cara una recta, un círculo o un arco que se vea de frente
+(`gestures.flat_edge`/`project_edge`): es un croquis de líneas de apoyo con `taken` = la pieza, no forma contorno ni sigue a la otra si se mueve, y se dice.
+
 ## 7. VECTOR → SCULPT → RENDER → GRAPHICS
 
 ### 7.1 Los tres niveles
