@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import html
 import os
+import re
 import sys
 import threading
 
@@ -52,11 +53,17 @@ def dress(app) -> None:
     app.setApplicationName("PhootFlow Visor")
     app.setStyle("Fusion")
     app.styleHints().setColorScheme(Qt.ColorScheme.Dark)        # los botones de Windows, claros sobre oscuro
-    app.setStyleSheet(T.QSS + QSS)
+    app.setStyleSheet(re.sub(r"font-family: [^;]*Segoe UI[^;]*;", f'font-family: "{family()}";', T.QSS + QSS))
     app.setWindowIcon(QIcon(os.path.join(ASSETS, "icon.ico")))
     if sys.platform == "win32":
         import ctypes
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("PhootFlow.Visor")
+
+
+def family() -> str:
+    """Una sola letra, la de este Windows: con varias en la lista, Qt recorre todas las del equipo (medio segundo)."""
+    new = sys.platform == "win32" and sys.getwindowsversion().build >= 22000
+    return "Segoe UI Variable Text" if new else "Segoe UI"
 
 
 def settings() -> QSettings:
@@ -182,7 +189,6 @@ class Window(QWidget):
         self._app = None                       # el PhootFlow que hemos arrancado desde aquí
         self.info, self._warm, self._view_on, self._look_on = None, None, "persp", "shaded"
         self.loader = Loader(self, client)
-        tint(self)
         self.setMinimumSize(560, 380)
         self.setAcceptDrops(True)
         self.setFocusPolicy(Qt.StrongFocus)
@@ -199,7 +205,6 @@ class Window(QWidget):
         if geo is None or not self.restoreGeometry(geo):
             s = QGuiApplication.primaryScreen().availableSize()
             self.resize(min(1240, int(s.width() * .8)), min(800, int(s.height() * .85)))
-        self._empty()
         self.setFocus()
 
     # ------------------------------------------------------------------ montar
@@ -500,6 +505,12 @@ class Window(QWidget):
         self.pill.move(s.x() + 14, s.bottom() - self.pill.height() - 13)
         for w in (*self.arrows, self.pill):
             w.raise_()
+
+    def showEvent(self, e):
+        tint(self)
+        if not self.path and self.shown is None:       # abierto sin archivo; con uno, preparar esto retrasaría la foto
+            self._empty()
+        super().showEvent(e)
 
     def resizeEvent(self, _e):
         QTimer.singleShot(0, self._place)
