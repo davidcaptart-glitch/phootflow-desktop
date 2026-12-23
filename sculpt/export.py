@@ -29,6 +29,7 @@ from render3d import scene_glb as SG
 from . import mesh as M
 from . import skin as SK
 from .doc import Model, get
+from .progress import tick
 from .scene import dressed, scene
 
 FORMATS = {".glb": "GLB", ".obj": "OBJ", ".stl": "STL", ".3mf": "3MF"}
@@ -236,7 +237,13 @@ def export(model: Model, path: str, parts=None) -> dict:
         notes.append(f"Son {len(want)} cuerpos sueltos que se meten unos en otros, no una sola piel.")
     if ext == ".stl" and any(SK.seen(model, n["id"]) for n in sc["nodes"]):
         notes.append("El STL no lleva color: para llevarlo, GLB, OBJ o 3MF.")
-    cut = [name for name, p, t in want if len(M.self_cuts(p, t))]
+    cut, size, done = [], max(1, sum(len(t) for _n, _p, t in want)), 0
+    for name, p, t in want:
+        tick(0.05 + 0.6 * done / size)
+        if len(M.self_cuts(p, t)):
+            cut.append(name)
+        done += len(t)
+    tick(0.65)
     if cut:
         notes.append("Se atraviesan a sí mismas: " + ", ".join(f"«{c}»" for c in cut) + ". Suaviza esa zona antes de imprimirla.")
     try:
@@ -273,11 +280,13 @@ def export(model: Model, path: str, parts=None) -> dict:
                 if k != len(s):
                     raise ExportError("El STL no se lee entero")
                 back, skipped = None, []
+            tick(0.85)
             if skipped:
                 raise ExportError("Al leer lo escrito: " + "; ".join(skipped))
             _same(want, got if back is None else _objects(back), ext != ".stl")
             if back is not None and _colors(sc) != _colors(back):
                 raise ExportError("Los colores o los dibujos no se leen igual")
+            tick(0.98)                                    # la última ocasión de cancelar: desde aquí se escribe donde toca
             for f in files[1:] + files[:1]:               # el principal, el último
                 os.replace(os.path.join(tmp, f), os.path.join(folder, f))
     except (OSError, struct.error, ValueError, FE.ExportError, MI.ImportError3D, GLB.GlbError) as e:

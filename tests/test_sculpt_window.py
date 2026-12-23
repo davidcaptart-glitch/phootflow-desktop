@@ -181,6 +181,19 @@ class TestSacar(Con):
         self.wait()
         self.assertEqual(len(self.said), 1)
 
+    def test_cancelar_al_exportar_no_escribe_nada(self):
+        from sculpt import export as X
+        from sculpt import progress as PG
+        for at in (0.05, 0.65, 0.98):
+            p = os.path.join(self.tmp.name, "no.glb")
+
+            def stop(v, _n, at=at):
+                if v >= at:
+                    raise PG.Cancelled
+            with PG.watching(stop), self.assertRaises(PG.Cancelled):
+                X.export(self.w.model, p)
+            self.assertEqual([f for f in os.listdir(self.tmp.name) if f.startswith(("no.", ".sculpt-"))], [])
+
     def test_a_render(self):
         w = self.w
         self.assertFalse(w.to_render())

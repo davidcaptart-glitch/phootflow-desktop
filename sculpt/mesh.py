@@ -4,6 +4,8 @@ from __future__ import annotations
 import cv2
 import numpy as np
 
+from .progress import beat
+
 
 def edges(t: np.ndarray) -> np.ndarray:
     """Los lados, una vez cada uno, con el punto menor delante."""
@@ -124,9 +126,10 @@ def near_pairs(lo: np.ndarray, hi: np.ndarray, limit: int = 40_000_000):
         k, mul = k // n[f, d], mul * int(dim[d])
     order = np.argsort(key, kind="stable")
     key, f = key[order], f[order]
-    step, total = 1, 0
+    step, total, same = 1, 0, np.arange(len(key))
     while True:                                           # cada uno con el que va `step` puestos detrás en su celda
-        same = np.nonzero(key[step:] == key[:-step])[0]
+        same = same[same + step < len(key)]               # si el de `step` ya no era de su celda, los de más atrás tampoco
+        same = same[key[same + step] == key[same]]
         if not len(same):
             return
         total += len(same)
@@ -139,9 +142,10 @@ def near_pairs(lo: np.ndarray, hi: np.ndarray, limit: int = 40_000_000):
 
 
 def self_cuts(p: np.ndarray, t: np.ndarray) -> np.ndarray:
-    """Parejas de triángulos que se atraviesan. No mira los que comparten un punto ni los que se tocan de plano."""
+    """Parejas de triángulos que se atraviesan. No mira los que comparten un punto ni los que se tocan de plano. Se puede cancelar."""
     p, out = np.asarray(p, float), [np.zeros((0, 2), np.int64)]
     for i, j in near_pairs(p[t].min(axis=1), p[t].max(axis=1)):
+        beat()
         ok = ~(t[i][:, :, None] == t[j][:, None, :]).any(axis=(1, 2))
         i, j = i[ok], j[ok]
         hit = np.zeros(len(i), bool)

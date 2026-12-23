@@ -1149,7 +1149,7 @@ class SculptView(QWidget):
             import export_visible as EV
             EV.note_exports([path], self.path(), "sculpt")
             self.ui.say(tr("Exportado y comprobado: ") + os.path.basename(path))
-        self.work(lambda: X.export(model, path), end, "Exportando…")
+        self.work(lambda: X.export(model, path), end, "Exportando…", many=1)
 
     def to_render(self) -> bool:
         """La figura abierta, a RENDER (enlazada: si cambia aquí, allí avisa), con vuelta aquí. Si la escena ya la tiene, se pone al día."""
