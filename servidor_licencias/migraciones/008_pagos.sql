@@ -13,7 +13,12 @@
 -- items: [{ref, price, cantidad}]}. Estados de Stripe: active, trialing, past_due, unpaid, paused, incomplete,
 -- incomplete_expired, canceled (§5.2).
 -- Códigos de error: cuenta_inactiva, plan_no_valido, falta_desistimiento, ya_incluido, sin_producto_compatible,
--- no_existe, huerfano, precio_desconocido, peticion.
+-- periodo_distinto, cambio_no_posible, no_existe, huerfano, precio_desconocido, peticion.
+--
+-- Cambiar de plan (§2.3) sin pagar dos veces: si ya paga algo, `peticion_crear` dice qué elementos de la suscripción
+-- cambian (`cambios`). Lo que da más (subir de producto o de mensual a anual) se cambia ya, con prorrateo, en el mismo
+-- elemento: lo que el nuevo contiene deja de cobrarse. Lo que da menos (bajar de producto o de anual a mensual) se
+-- programa para el final del periodo: hasta entonces sigue con lo que pagó. Nunca hay hueco de derechos.
 
 begin;                                              -- todo o nada
 
@@ -38,7 +43,10 @@ create table if not exists public.peticiones_checkout (
     plan_id          uuid not null references public.planes(id),
     licencia_id      uuid references public.licencias(id) on delete set null,
     desistimiento    timestamptz not null,            -- cuándo marcó «empiezo ya y pierdo el desistimiento» (§6.4)
-    estado           text not null default 'creada' check (estado in ('creada', 'pagada', 'caducada')),
+    estado           text not null default 'creada'
+                         check (estado in ('creada', 'programada', 'pagada', 'caducada')),
+    modo             text not null default 'checkout' check (modo in ('checkout', 'subir', 'bajar')),
+    cambios          jsonb,                           -- subir/bajar: [{item: si_…|null, price: price_…|null}]
     ref_proveedor    text unique,                     -- cs_… (sesión de Checkout)
     creada           timestamptz not null default now()
 );
@@ -145,7 +153,17 @@ $$;
 
 -- Antes del Checkout: comprueba el plan y las reglas de §2.1 y deja la petición. Si ya hay una suscripción viva,
 -- `modo` = «cambio»: `tienda` añade el elemento a esa suscripción por la API en lugar de abrir otro Checkout.
-create or replace function licencia.peticion_crear(cuenta uuid, plan uuid, desistimiento boolean) returns jsonb
+-- Lo que hay que pedir para comprar `plan`. Sin suscripción: Checkout. Con ella, un cambio en sus elementos:
+--   subir  = ya, con prorrateo. Los elementos que el nuevo producto contiene se sustituyen (el primero cambia de
+--            precio, los demás se quitan); si no contiene ninguno, se añade uno. Mismo producto de mensual a anual:
+--            todos los elementos pasan a su plan anual.
+--   bajar  = al final del periodo. El elemento que contiene al nuevo cambia de precio; de anual a mensual, todos.
+-- Bajar solo con `bajar` (el botón «Cambiar de plan»): sin él, comprar algo que ya tiene es `ya_incluido`, nunca
+-- una bajada sin querer.
+-- Un doble clic devuelve la misma petición mientras siga abierta (y la tienda usa su id como clave de idempotencia).
+drop function if exists licencia.peticion_crear(uuid, uuid, boolean);
+create or replace function licencia.peticion_crear(cuenta uuid, plan uuid, desistimiento boolean,
+                                                   bajar boolean default false) returns jsonb
 language plpgsql security definer set search_path = '' as $$
 declare
     p public.planes;
@@ -156,6 +174,14 @@ declare
     pid uuid;
     sub public.suscripciones;
     cli text;
+    per text;                                       -- periodo de la suscripción
+    v_modo text := 'checkout';
+    v_cambios jsonb := '[]'::jsonb;
+    el jsonb;                                       -- lo que paga hoy: [{item, producto, periodo, derechos}]
+    r jsonb;
+    otro text;
+    abierta public.peticiones_checkout;
+    orden constant text[] := array['mensual', 'anual'];
 begin
     if not identidad.activa(cuenta) then raise exception 'cuenta_inactiva'; end if;
     select * into p from public.planes x where x.id = plan and x.activo and x.stripe_price is not null
@@ -163,24 +189,100 @@ begin
     if not found then raise exception 'plan_no_valido'; end if;
     select * into prod from public.productos x where x.codigo = p.producto and x.vendible and x.activo;
     if not found then raise exception 'plan_no_valido'; end if;
-    if desistimiento is not true then raise exception 'falta_desistimiento'; end if;
     lid := licencia.licencia_personal(cuenta);
+    perform 1 from public.licencias where id = lid for update;   -- dos clics a la vez: uno espera al otro
     select derechos into quiere from public.composiciones where producto = prod.codigo order by version desc limit 1;
     tiene := licencia.derechos_vivos(lid);
-    if quiere <@ tiene then raise exception 'ya_incluido'; end if;
+    select * into sub from public.suscripciones s where s.licencia_id = lid and s.reembolsada is null
+       and s.estado in ('active', 'trialing', 'past_due') order by s.creada desc limit 1;
+
+    if sub.id is not null then
+        -- lo que paga hoy: sus elementos con producto, periodo y derechos
+        select coalesce(jsonb_agg(jsonb_build_object('item', c.ref_proveedor, 'producto', c.producto,
+                   'periodo', pl.periodo, 'derechos', to_jsonb(k.derechos)) order by c.ref_proveedor), '[]'::jsonb)
+          into el
+          from public.contrataciones c join public.planes pl on pl.id = c.plan_id
+          join public.composiciones k on k.id = c.composicion_id
+         where c.licencia_id = lid and c.origen = 'stripe' and c.estado in ('activa', 'impagada')
+           and c.ref_proveedor = any (sub.items);
+        select min(e->>'periodo') into per from jsonb_array_elements(el) e;
+        if exists (select 1 from jsonb_array_elements(el) e where e->>'producto' = prod.codigo) then
+            -- mismo producto: cambio de periodo, para todos los elementos (Stripe no mezcla periodos)
+            if exists (select 1 from jsonb_array_elements(el) e
+                        where e->>'producto' = prod.codigo and e->>'periodo' = p.periodo) then
+                raise exception 'ya_incluido';
+            end if;
+            for r in select e from jsonb_array_elements(el) e loop
+                otro := null;
+                select x.stripe_price into otro from public.planes x where x.producto = r->>'producto'
+                   and x.periodo = p.periodo and x.activo and x.stripe_price is not null order by x.creado desc limit 1;
+                if otro is null then raise exception 'cambio_no_posible'; end if;
+                v_cambios := v_cambios || jsonb_build_object('item', r->>'item', 'price', otro);
+            end loop;
+            v_modo := case when array_position(orden, p.periodo) > array_position(orden, per) then 'subir' else 'bajar' end;
+        elsif exists (select 1 from jsonb_array_elements(el) e
+                       where quiere <@ array(select jsonb_array_elements_text(e->'derechos'))) then
+            if p.periodo is distinct from per and jsonb_array_length(el) > 1 then raise exception 'cambio_no_posible'; end if;
+            -- el nuevo cabe en lo que ya paga: bajar al final del periodo, en ese elemento
+            select e->>'item' into otro from jsonb_array_elements(el) e
+             where quiere <@ array(select jsonb_array_elements_text(e->'derechos'))
+             order by jsonb_array_length(e->'derechos') limit 1;
+            v_cambios := jsonb_build_array(jsonb_build_object('item', otro, 'price', p.stripe_price));
+            v_modo := 'bajar';
+        elsif p.periodo is distinct from per then
+            raise exception 'periodo_distinto';      -- p. ej. paga al mes y elige un plan anual de otro producto
+        elsif quiere <@ tiene then
+            raise exception 'ya_incluido';           -- lo da algo que no se paga aquí (manual, legado, concesión)
+        else
+            v_modo := 'subir';
+            for r in select e from jsonb_array_elements(el) e
+                      where array(select jsonb_array_elements_text(e->'derechos')) <@ quiere order by e->>'item' loop
+                v_cambios := v_cambios || jsonb_build_object('item', r->>'item',
+                    'price', case when jsonb_array_length(v_cambios) = 0 then p.stripe_price end);
+            end loop;
+            if jsonb_array_length(v_cambios) = 0 then
+                v_cambios := jsonb_build_array(jsonb_build_object('item', null, 'price', p.stripe_price));
+            end if;
+        end if;
+    elsif quiere <@ tiene then
+        raise exception 'ya_incluido';
+    end if;
+
+    if v_modo = 'bajar' and bajar is not true then raise exception 'ya_incluido'; end if;
+    if v_modo <> 'bajar' and desistimiento is not true then raise exception 'falta_desistimiento'; end if;
     if prod.categoria = 'workspace' and not exists (
         select 1 from public.workspace_compatibles w join public.contrataciones c on c.producto = w.producto
          where w.workspace = prod.codigo and c.licencia_id = lid and c.estado in ('activa', 'impagada')) then
         raise exception 'sin_producto_compatible';
     end if;
-    insert into public.peticiones_checkout (cuenta_id, plan_id, licencia_id, desistimiento)
-    values (cuenta, p.id, lid, now()) returning id into pid;
-    select * into sub from public.suscripciones s where s.licencia_id = lid and s.reembolsada is null
-       and s.estado in ('active', 'trialing', 'past_due') order by s.creada desc limit 1;
+
+    if v_modo <> 'checkout' then                       -- doble clic: la misma petición, el mismo cambio
+        select * into abierta from public.peticiones_checkout x where x.licencia_id = lid and x.plan_id = p.id
+           and x.estado in ('creada', 'programada') and x.modo = v_modo and x.cambios = v_cambios
+           and x.creada > now() - interval '1 hour' order by x.creada desc limit 1;
+        pid := abierta.id;
+    end if;
+    if pid is null then
+        insert into public.peticiones_checkout (cuenta_id, plan_id, licencia_id, desistimiento, modo, cambios)
+        values (cuenta, p.id, lid, now(), v_modo, case when v_modo <> 'checkout' then v_cambios end) returning id into pid;
+    end if;
     select c.ref_cliente into cli from public.clientes_pago c where c.cuenta_id = cuenta and c.proveedor = 'stripe';
     return jsonb_build_object('peticion', pid, 'licencia', lid, 'price', p.stripe_price, 'cliente', cli,
-        'modo', case when sub.id is null then 'checkout' else 'cambio' end, 'suscripcion', sub.ref);
+        'modo', v_modo, 'suscripcion', sub.ref, 'cambios', case when v_modo <> 'checkout' then v_cambios end,
+        'fin', case when v_modo = 'bajar' then sub.periodo_fin end);
 end $$;
+
+-- La tienda dejó un cambio para el final del periodo en el proveedor.
+create or replace function licencia.peticion_programada(peticion uuid) returns void
+language sql security definer set search_path = '' as $$
+    update public.peticiones_checkout set estado = 'programada' where id = peticion and estado = 'creada'
+$$;
+
+-- El proveedor no aceptó el cambio (o falló): la petición se cierra y el siguiente clic pide otro.
+create or replace function licencia.peticion_caducar(peticion uuid) returns void
+language sql security definer set search_path = '' as $$
+    update public.peticiones_checkout set estado = 'caducada' where id = peticion and estado in ('creada', 'programada')
+$$;
 
 create or replace function licencia.peticion_ref(peticion uuid, ref text) returns void
 language sql security definer set search_path = '' as $$
@@ -218,6 +320,12 @@ language sql stable security definer set search_path = '' as $$
              where c.licencia_id = l.id and c.estado <> 'terminada'), '[]'::jsonb),
         'prueba_hasta', (select max(x.hasta) from public.concesiones x where x.licencia_id = l.id
                            and x.motivo = 'prueba' and x.hasta > now()),
+        'cambio_programado', (select jsonb_build_object('producto', pr.nombre, 'periodo', pl.periodo,
+                'desde', (select s2.periodo_fin from public.suscripciones s2 where s2.licencia_id = l.id
+                           and s2.reembolsada is null order by s2.creada desc limit 1))
+              from public.peticiones_checkout x join public.planes pl on pl.id = x.plan_id
+              join public.productos pr on pr.codigo = pl.producto
+             where x.licencia_id = l.id and x.estado = 'programada' order by x.creada desc limit 1),
         'suscripcion', (select s.ref from public.suscripciones s where s.licencia_id = l.id and s.reembolsada is null
                           and s.estado not in ('canceled', 'incomplete_expired') order by s.creada desc limit 1)
         ) order by l.creada), '[]'::jsonb)
@@ -357,6 +465,14 @@ begin
     if c_estado is not null and meta ? 'peticion' then
         update public.peticiones_checkout set estado = 'pagada'
          where id = (meta->>'peticion')::uuid and licencia_id = l.id;
+    end if;
+    -- cambios de plan: pagada en cuanto su precio está en la suscripción y da derechos
+    if c_estado in ('activa', 'impagada') then
+        update public.peticiones_checkout x set estado = 'pagada'
+          from public.planes px
+         where x.licencia_id = l.id and x.modo <> 'checkout' and x.estado in ('creada', 'programada')
+           and px.id = x.plan_id and px.stripe_price in (select it2->>'price'
+                                                           from jsonb_array_elements(s->'items') it2);
     end if;
     insert into public.historial (licencia_id, quien, accion, despues)
     values (l.id, 'pagos:' || coalesce(evento, '?'), 'suscripcion',

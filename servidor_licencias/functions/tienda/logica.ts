@@ -6,9 +6,10 @@
 // PHOOTFLOW (verify_jwt = true; aquí se comprueba con `identidad.sesion_valida` que la sesión siga viva, como
 // `cuenta`). El navegador nunca elige importes ni ve el `price_…`: manda el id del plan y la función pone el resto.
 // Errores: {error} con 400 peticion, 401 sin_sesion, 403 cuenta_inactiva / solo_administrador, 404 no_existe /
-// no_encontrado / clave_no_valida, 409 ya_incluido / sin_producto_compatible / de_otra_cuenta / prueba_usada /
+// no_encontrado / clave_no_valida, 409 ya_incluido / sin_producto_compatible / periodo_distinto / cambio_no_posible /
+// de_otra_cuenta / prueba_usada /
 // prueba_usada_equipo / ya_tiene_licencia, 429 demasiadas / limite (+ proxima), 503 proveedor, 500 servidor.
-import { ErrorProveedor, type Proveedor } from "../_shared/proveedor_stripe.ts";
+import { type Cambio, ErrorProveedor, type Proveedor } from "../_shared/proveedor_stripe.ts";
 
 export type RpcError = { code?: string; message?: string } | null;
 // fn = «identidad.<f>» o «licencia.<f>»
@@ -32,6 +33,7 @@ const MAX_CUERPO = 16 * 1024;
 const ESTADO: Record<string, number> = {
   peticion: 400, plan_no_valido: 400, falta_desistimiento: 400, cuenta_inactiva: 403, solo_administrador: 403,
   no_existe: 404, no_encontrado: 404, clave_no_valida: 404, ya_incluido: 409, sin_producto_compatible: 409,
+  periodo_distinto: 409, cambio_no_posible: 409,
   de_otra_cuenta: 409, prueba_usada: 409, prueba_usada_equipo: 409, ya_tiene_licencia: 409, limite: 429,
 };
 // Por persona y hora (identidad.limite, R-24). «estado» lo consulta «Listo» cada 2 s durante 60 s.
@@ -139,12 +141,26 @@ export async function manejar(req: Request, deps: Deps): Promise<Response> {
         const plan = texto(cuerpo.plan, 36);
         if (!plan || !UUID.test(plan)) throw new Fallo(400, "peticion");
         const prov = proveedor(deps);
+        // `bajar: true` solo desde «Cambiar de plan»: sin él, lo que ya tiene es ya_incluido (nunca baja sin querer)
         const p = await llamar(deps, "licencia.peticion_crear", { cuenta: uid, plan,
-          desistimiento: cuerpo.desistimiento === true }) as { peticion: string; licencia: string; price: string;
-          cliente: string | null; modo: string; suscripcion: string | null };
-        if (p.modo === "cambio" && p.suscripcion) {   // ya paga algo: se añade a su suscripción, con prorrateo
-          await prov.anadirElemento(p.suscripcion, p.price, p.peticion);
-          return json(200, { peticion: p.peticion, cambio: true }, h);
+          desistimiento: cuerpo.desistimiento === true, bajar: cuerpo.bajar === true }) as { peticion: string;
+          licencia: string; price: string; cliente: string | null; modo: string; suscripcion: string | null;
+          cambios: Cambio[] | null; fin: string | null };
+        if (p.modo !== "checkout" && p.suscripcion && p.cambios) {
+          // ya paga algo: se cambia su suscripción, nunca una segunda. La clave es la petición: un doble clic
+          // devuelve la misma petición, así que Stripe lo hace una vez.
+          try {
+            if (p.modo === "subir") await prov.cambiarElementos(p.suscripcion, p.cambios, `cambio-${p.peticion}`);
+            else {
+              await prov.programarCambio(p.suscripcion, p.cambios, `bajar-${p.peticion}`);
+              await llamar(deps, "licencia.peticion_programada", { peticion: p.peticion });
+            }
+          } catch (e) {
+            await llamar(deps, "licencia.peticion_caducar", { peticion: p.peticion });
+            throw e;
+          }
+          return json(200, { peticion: p.peticion, cambio: true, cuando: p.modo === "subir" ? "ahora" : "fin",
+            fin: p.fin }, h);
         }
         let cliente = p.cliente;
         if (!cliente) {

@@ -5,8 +5,11 @@ begin;
 
 drop function if exists licencia.licencia_personal(uuid);
 drop function if exists licencia.derechos_vivos(uuid);
+drop function if exists licencia.peticion_crear(uuid, uuid, boolean, boolean);
 drop function if exists licencia.peticion_crear(uuid, uuid, boolean);
 drop function if exists licencia.peticion_ref(uuid, text);
+drop function if exists licencia.peticion_programada(uuid);
+drop function if exists licencia.peticion_caducar(uuid);
 drop function if exists licencia.peticion_estado(uuid, uuid);
 drop function if exists licencia.cliente_guardar(uuid, text, text);
 drop function if exists licencia.mis_licencias(uuid);

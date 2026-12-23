@@ -51,12 +51,18 @@ export interface Proveedor {
     cliente: string; price: string; peticion: string; licencia: string; cuenta: string; plan: string;
     exito: string; cancelar: string; aviso: string;
   }): Promise<{ ref: string; url: string }>;
-  anadirElemento(suscripcion: string, price: string, peticion: string): Promise<void>;
+  // Cambiar de plan (008 · peticion_crear da `cambios`): item = si_… o null (añadir); price = price_… o null (quitar).
+  // Ya y con prorrateo; si el cobro del prorrateo falla, Stripe no aplica nada (pending_if_incomplete).
+  cambiarElementos(suscripcion: string, cambios: Cambio[], clave: string): Promise<void>;
+  // Lo mismo al final del periodo, con un subscription schedule (fase actual + fase nueva, y se suelta).
+  programarCambio(suscripcion: string, cambios: Cambio[], clave: string): Promise<void>;
   cancelarYa(suscripcion: string): Promise<void>;
   // Devuelve `importe` céntimos de un cargo. `clave` = idempotencia: la misma devolución pedida dos veces sale una.
   reembolsar(cargo: string, importe: number, clave: string): Promise<{ ref: string }>;
   enlacePortal(cliente: string, volver: string): Promise<string>;
 }
+
+export type Cambio = { item: string | null; price: string | null };
 
 export class ErrorProveedor extends Error {
   status: number;
@@ -228,10 +234,32 @@ export function stripe(clave: string, fetcher: Fetch, ahora: () => number = Date
       }, `checkout-${p.peticion}`);
       return { ref: s.id, url: s.url };
     },
-    async anadirElemento(sub, price, peticion) {
-      await api("POST", `/subscriptions/${id(sub)}`, {
-        items: [{ price, quantity: 1 }], proration_behavior: "create_prorations", metadata: { peticion },
-      }, `anadir-${peticion}`);
+    async cambiarElementos(sub, cambios, clave) {
+      const items = cambios.map((c) => c.item === null ? { price: id(c.price!), quantity: 1 }
+        : c.price === null ? { id: id(c.item), deleted: true } : { id: id(c.item), price: id(c.price) });
+      if (!items.length) throw new ErrorProveedor(400, "cambios");
+      await api("POST", `/subscriptions/${id(sub)}`, { items, proration_behavior: "always_invoice",
+        payment_behavior: "pending_if_incomplete" }, clave);
+    },
+    async programarCambio(sub, cambios, clave) {
+      const s = await api("GET", `/subscriptions/${id(sub)}`);
+      const nuevo = new Map(cambios.filter((c) => c.item).map((c) => [c.item, c.price]));
+      // deno-lint-ignore no-explicit-any
+      const ahora = (s.items?.data ?? []).map((it: any) => ({ price: String(ref(it.price)), quantity: it.quantity || 1 }));
+      // deno-lint-ignore no-explicit-any
+      const luego = (s.items?.data ?? []).flatMap((it: any) => {
+        if (!nuevo.has(it.id)) return [{ price: String(ref(it.price)), quantity: it.quantity || 1 }];
+        const p = nuevo.get(it.id);
+        return p ? [{ price: id(p), quantity: it.quantity || 1 }] : [];
+      });
+      for (const c of cambios) if (c.item === null && c.price) luego.push({ price: id(c.price), quantity: 1 });
+      const sched = s.schedule ? await api("GET", `/subscription_schedules/${id(ref(s.schedule)!)}`)
+        : await api("POST", "/subscription_schedules", { from_subscription: id(sub) }, `${clave}-a`);
+      await api("POST", `/subscription_schedules/${id(sched.id)}`, {
+        end_behavior: "release", proration_behavior: "none",
+        phases: [{ items: ahora, start_date: sched.phases?.[0]?.start_date ?? s.current_period_start,
+          end_date: s.current_period_end }, { items: luego, iterations: 1 }],
+      }, `${clave}-b`);
     },
     async cancelarYa(sub) {
       const s = await api("GET", `/subscriptions/${id(sub)}`);

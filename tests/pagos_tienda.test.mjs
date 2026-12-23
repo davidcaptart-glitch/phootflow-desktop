@@ -89,6 +89,8 @@ class Conexion {
     this.cola = [];
     this.p.stdout.on("data", (d) => { this.salida += d; this.repartir(); });
     this.p.stderr.on("data", (d) => { this.errores += d; });
+    // si psql se cae (el contenedor se paró), las llamadas que esperan fallan en vez de quedarse colgadas
+    this.p.on("exit", () => { this.muerta = true; for (const r of this.cola.splice(0)) r(null); });
   }
   repartir() {
     let i;
@@ -99,6 +101,7 @@ class Conexion {
     }
   }
   orden(sql) {
+    if (this.muerta) return Promise.resolve(null);
     return new Promise((res) => {
       this.cola.push(res);
       this.p.stdin.write(sql.trim().replace(/;\s*$/, "") + ";\n\\echo __FIN__\n");
@@ -110,6 +113,7 @@ let db = null;
 const psql = async (sql) => {
   const antes = db.errores.length;
   const out = await db.orden(sql);
+  if (out === null) throw new Error("psql se ha cerrado: " + db.errores.slice(-300));
   const err = db.errores.slice(antes);
   if (/ERROR:/.test(err)) throw new Error(err);
   return out;
@@ -205,7 +209,9 @@ before(async () => {
     declare r jsonb; begin execute q into r; return jsonb_build_object('data', r);
     exception when others then return jsonb_build_object('error', sqlerrm); end $f$`);
   for (const [price, prod, per] of [["price_des_m", "PF-DES", "mensual"], ["price_pho_m", "PF-PHO", "mensual"],
-                                    ["price_all_a", "PF-ALL", "anual"]]) {
+                                    ["price_all_a", "PF-ALL", "anual"], ["price_des_a", "PF-DES", "anual"],
+                                    ["price_crv_m", "PF-CRV", "mensual"], ["price_all_m", "PF-ALL", "mensual"],
+                                    ["price_pho_a", "PF-PHO", "anual"]]) {
     PLANES[price] = await psql(`insert into public.planes (producto, periodo, precio_cent, stripe_price)
       values ('${prod}', '${per}', 0, '${price}') on conflict (stripe_price) do update set activo = true returning id`);
   }
@@ -525,4 +531,149 @@ test("admin: alargar la prueba, liberar un equipo y dar roles, todo auditado", c
   const mias = aud.body.filas.filter((f) => [sop.uid, own.uid].includes(f.usuario_id)).map((f) => f.accion);
   assert.deepEqual(mias.sort(), ["liberar", "prueba_alargar", "rol_poner"]);
   assert.ok(aud.body.filas.every((f) => !("clave" in (f.despues ?? {}))));
+});
+
+// ------------------------------------------------------------------------------- cambiar de plan (§2.3)
+const precios = (E, sub) => E.sim.subs[sub].items.data.map((x) => x.price.id).sort().join(",");
+const pasar = async (E, evs = E.sim.sacar()) => {
+  for (const x of await E.avisarTodos(evs)) assert.equal(x.status, 200, JSON.stringify(x.body));
+};
+
+test("subir DESIGN → CREATIVE: se cambia el elemento, no se paga dos veces y no hay hueco", conPg, async () => {
+  const E = entorno();
+  const yo = await persona();
+  const { lid, sub } = await comprar(E, yo);
+  const r = await E.pedir(yo, { accion: "comprar", plan: PLANES.price_crv_m, desistimiento: true });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.deepEqual([r.body.cambio, r.body.cuando], [true, "ahora"]);
+  assert.equal(r.body.url, undefined);                                   // ni Checkout ni otra suscripción
+  assert.equal(precios(E, sub), "price_crv_m");
+  await pasar(E);
+  assert.equal(await contr(lid), "PF-CRV:activa,PF-DES:terminada");
+  assert.equal(await psql(`select count(*) from public.suscripciones where licencia_id = '${lid}'`), "1");
+  assert.equal((await E.pedir(yo, { accion: "estado", peticion: r.body.peticion })).body.estado, "pagada");
+  const m = (await E.pedir(yo, { accion: "mis_licencias" })).body.licencias[0];
+  assert.deepEqual(m.contrataciones.map((c) => c.producto), ["PF-CRV"]);
+});
+
+test("doble clic y avisos repetidos o desordenados: el cambio se hace una vez", conPg, async () => {
+  const E = entorno();
+  const yo = await persona();
+  const { lid, sub } = await comprar(E, yo);
+  const [a, b] = await Promise.all([1, 2].map(() =>
+    E.pedir(yo, { accion: "comprar", plan: PLANES.price_crv_m, desistimiento: true })));
+  assert.equal(a.status, 200, JSON.stringify(a.body));
+  assert.equal(b.status, 200, JSON.stringify(b.body));
+  assert.equal(a.body.peticion, b.body.peticion);
+  assert.equal(E.sim.cambiosAplicados, 1);
+  assert.equal(precios(E, sub), "price_crv_m");
+  const evs = E.sim.sacar();
+  await pasar(E, [...evs].reverse());
+  await pasar(E, evs);
+  assert.equal(await contr(lid), "PF-CRV:activa,PF-DES:terminada");
+  // y otro clic cuando ya llegó: ya lo tiene
+  assert.equal((await E.pedir(yo, { accion: "comprar", plan: PLANES.price_crv_m, desistimiento: true })).body.error,
+    "ya_incluido");
+});
+
+test("DESIGN + PHOTOGRAPHY → COMPLETE: los dos elementos pasan a uno", conPg, async () => {
+  const E = entorno();
+  const yo = await persona();
+  const { lid, sub } = await comprar(E, yo);
+  await E.pedir(yo, { accion: "comprar", plan: PLANES.price_pho_m, desistimiento: true });
+  await pasar(E);
+  assert.equal(precios(E, sub), "price_des_m,price_pho_m");
+  const r = await E.pedir(yo, { accion: "comprar", plan: PLANES.price_all_m, desistimiento: true });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(precios(E, sub), "price_all_m");
+  await pasar(E);
+  assert.equal(await contr(lid), "PF-ALL:activa,PF-DES:terminada,PF-PHO:terminada");
+});
+
+test("mensual → anual: ya, en el mismo elemento; un plan anual de otro producto no se mezcla", conPg, async () => {
+  const E = entorno();
+  const yo = await persona();
+  const { lid, sub } = await comprar(E, yo);
+  const si = E.sim.subs[sub].items.data[0].id;
+  const otro = await E.pedir(yo, { accion: "comprar", plan: PLANES.price_pho_a, desistimiento: true });
+  assert.deepEqual([otro.status, otro.body.error], [409, "periodo_distinto"]);
+  const r = await E.pedir(yo, { accion: "comprar", plan: PLANES.price_des_a, desistimiento: true });
+  assert.equal(r.body.cuando, "ahora");
+  assert.equal(E.sim.subs[sub].items.data[0].id, si);
+  await pasar(E);
+  assert.equal(await contr(lid), "PF-DES:activa");
+  assert.equal(await psql(`select pl.periodo from public.contrataciones c join public.planes pl on pl.id = c.plan_id
+    where c.licencia_id = '${lid}'`), "anual");
+});
+
+test("bajar CREATIVE → DESIGN: al final del periodo, sin perder nada antes", conPg, async () => {
+  const E = entorno();
+  const yo = await persona();
+  const { lid, sub } = await comprar(E, yo, "price_crv_m");
+  const sin = await E.pedir(yo, { accion: "comprar", plan: PLANES.price_des_m, desistimiento: true });
+  assert.equal(sin.body.error, "ya_incluido");                          // comprar lo que ya tiene no baja de plan
+  const r = await E.pedir(yo, { accion: "comprar", plan: PLANES.price_des_m, bajar: true });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(r.body.cuando, "fin");
+  assert.ok(r.body.fin);
+  const otra = await E.pedir(yo, { accion: "comprar", plan: PLANES.price_des_m, bajar: true });   // doble clic
+  assert.equal(otra.body.peticion, r.body.peticion);
+  assert.equal(Object.keys(E.sim.programas).length, 1);
+  await pasar(E);
+  assert.equal(await contr(lid), "PF-CRV:activa");                      // hasta el final, lo que pagó
+  const m = (await E.pedir(yo, { accion: "mis_licencias" })).body.licencias[0];
+  assert.equal(m.cambio_programado.producto, "PHOOTFLOW DESIGN");
+  assert.equal((await E.pedir(yo, { accion: "estado", peticion: r.body.peticion })).body.estado, "programada");
+  E.sim.avanzar(31);
+  await pasar(E, E.sim.cobrar(sub));
+  assert.equal(precios(E, sub), "price_des_m");
+  assert.equal(await contr(lid), "PF-CRV:terminada,PF-DES:activa");
+  assert.equal((await E.pedir(yo, { accion: "estado", peticion: r.body.peticion })).body.estado, "pagada");
+  assert.equal((await E.pedir(yo, { accion: "mis_licencias" })).body.licencias[0].cambio_programado, null);
+});
+
+test("anual → mensual: también al final del periodo", conPg, async () => {
+  const E = entorno();
+  const yo = await persona();
+  const { lid, sub } = await comprar(E, yo, "price_des_a");
+  assert.equal((await E.pedir(yo, { accion: "comprar", plan: PLANES.price_des_m, desistimiento: true })).body.error,
+    "ya_incluido");
+  const r = await E.pedir(yo, { accion: "comprar", plan: PLANES.price_des_m, bajar: true });
+  assert.equal(r.body.cuando, "fin");
+  E.sim.avanzar(30);
+  await pasar(E, E.sim.cobrar(sub));                                     // a mitad del año: aún no
+  assert.equal(precios(E, sub), "price_des_a");
+  E.sim.avanzar(340);
+  await pasar(E, E.sim.cobrar(sub));
+  assert.equal(precios(E, sub), "price_des_m");
+  // Stripe pone un elemento nuevo: la contratación anual termina y la mensual empieza en el mismo aviso
+  assert.equal(await contr(lid), "PF-DES:activa,PF-DES:terminada");
+});
+
+test("si el cobro del cambio falla, no cambia nada y se puede volver a pedir", conPg, async () => {
+  const E = entorno();
+  const yo = await persona();
+  const { lid, sub } = await comprar(E, yo);
+  E.sim.fallarCambios = true;
+  const r = await E.pedir(yo, { accion: "comprar", plan: PLANES.price_crv_m, desistimiento: true });
+  assert.equal(r.status, 200);
+  await pasar(E);
+  assert.equal(precios(E, sub), "price_des_m");
+  assert.equal(await contr(lid), "PF-DES:activa");
+  assert.equal((await E.pedir(yo, { accion: "estado", peticion: r.body.peticion })).body.estado, "creada");
+});
+
+test("Stripe caído al cambiar: 503, la petición se cierra y el siguiente clic pide otra", conPg, async () => {
+  const E = entorno();
+  const yo = await persona();
+  const { lid, sub } = await comprar(E, yo);
+  E.sim.caido = true;
+  const r = await E.pedir(yo, { accion: "comprar", plan: PLANES.price_crv_m, desistimiento: true });
+  assert.equal(r.status, 503);
+  E.sim.caido = false;
+  const r2 = await E.pedir(yo, { accion: "comprar", plan: PLANES.price_crv_m, desistimiento: true });
+  assert.equal(r2.status, 200, JSON.stringify(r2.body));
+  await pasar(E);
+  assert.equal(precios(E, sub), "price_crv_m");
+  assert.equal(await contr(lid), "PF-CRV:activa,PF-DES:terminada");
 });

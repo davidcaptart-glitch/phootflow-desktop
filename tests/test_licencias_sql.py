@@ -346,16 +346,25 @@ class Pagos008(unittest.TestCase):
         with self.assertRaisesRegex(PgError, "plan_no_valido"):
             self.peticion(uid, "price_fsh_m")
 
-    def test_ya_incluido_y_modo_cambio(self):
+    def test_ya_incluido_y_cambio_de_plan(self):
         uid = self.pg.user()
         p = self.peticion(uid, "price_all_a")
         self.aplicar(self.sub("sub_inc", p["licencia"], uid, items=(("si_inc", "price_all_a"),)))
         with self.assertRaisesRegex(PgError, "ya_incluido"):
             self.peticion(uid, "price_des_m")                                 # PF-ALL ya trae lo de PF-DES
+        import json
+        b = json.loads(self.sql(f"select licencia.peticion_crear('{uid}', '{self.plan('price_des_m')}', false, true)"))
+        self.assertEqual((b["modo"], b["cambios"]), ("bajar", [{"item": "si_inc", "price": "price_des_m"}]))
         uid2 = self.pg.user()
         p2 = self.peticion(uid2, "price_des_m")
         self.aplicar(self.sub("sub_cam", p2["licencia"], uid2, items=(("si_cam", "price_des_m"),)))
-        self.assertEqual(self.peticion(uid2, "price_pho_m")["modo"], "cambio")
+        a = self.peticion(uid2, "price_pho_m")                              # otro producto: se añade
+        self.assertEqual((a["modo"], a["cambios"]), ("subir", [{"item": None, "price": "price_pho_m"}]))
+        c = self.peticion(uid2, "price_crv_m")                              # contiene a DESIGN: lo sustituye
+        self.assertEqual((c["modo"], c["cambios"]), ("subir", [{"item": "si_cam", "price": "price_crv_m"}]))
+        self.assertEqual(self.peticion(uid2, "price_crv_m")["peticion"], c["peticion"])   # doble clic
+        with self.assertRaisesRegex(PgError, "periodo_distinto"):
+            self.peticion(uid2, "price_all_a")
 
     # ---- avisos del proveedor
     def test_alta_pagada_y_listo(self):

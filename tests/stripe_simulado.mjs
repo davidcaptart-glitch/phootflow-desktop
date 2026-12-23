@@ -7,6 +7,9 @@ import { createHmac } from "node:crypto";
 export const CLAVE = "sk_test_simulado";
 export const SECRETO = "whsec_simulado";
 const DIA = 86400;
+// El periodo de un precio: en las pruebas, «price_…_a» es anual y lo demás mensual (en Stripe, price.recurring).
+const anual = (price) => /_a$/.test(price);
+const periodo = (price) => (anual(price) ? 365 : 30) * DIA;
 
 export class StripeSimulado {
   constructor() {
@@ -15,6 +18,8 @@ export class StripeSimulado {
     this.n = 0;
     this.pref = Math.random().toString(36).slice(2, 8);   // ids únicos entre simuladores, como en Stripe
     this.clientes = {}; this.sesiones = {}; this.subs = {}; this.facturas = {}; this.cargos = {}; this.disputas = {};
+    this.programas = {};
+    this.fallarCambios = false;                // el cobro del prorrateo falla (tarjeta rechazada)
     this.idem = {};
     this.llamadas = [];
     this.caido = false;
@@ -51,13 +56,70 @@ export class StripeSimulado {
         return resp(200, o);
       }
       if (m === "DELETE") { this.terminar(s.id); return guardar(s); }
-      if (f["items[0][price]"]) {
-        s.items.data.push({ id: this.id("si"), object: "subscription_item", price: { id: f["items[0][price]"] },
-          quantity: Number(f["items[0][quantity]"] || 1) });
+      // cambiar elementos: items[i][id] + [price] o [deleted]; sin id = añadir
+      const nuevos = structuredClone(s.items.data);
+      for (let i = 0; f[`items[${i}][id]`] || f[`items[${i}][price]`]; i++) {
+        const iid = f[`items[${i}][id]`], price = f[`items[${i}][price]`];
+        if (!iid) {
+          nuevos.push({ id: this.id("si"), object: "subscription_item", price: { id: price },
+            quantity: Number(f[`items[${i}][quantity]`] || 1) });
+          continue;
+        }
+        const k = nuevos.findIndex((x) => x.id === iid);
+        if (k < 0) return no();
+        if (f[`items[${i}][deleted]`] === "true") nuevos.splice(k, 1);
+        else nuevos[k].price = { id: price };
       }
+      if (!nuevos.length) return resp(400, { error: { code: "no_items" } });
+      if (new Set(nuevos.map((x) => anual(x.price.id))).size > 1) {
+        return resp(400, { error: { code: "subscription_items_interval_mismatch" } });
+      }
+      if (s.schedule) return resp(400, { error: { code: "subscription_schedule_exists" } });
+      const antes = anual(s.items.data[0].price.id);
+      if (f.payment_behavior === "pending_if_incomplete" && this.fallarCambios) {
+        s.pending_update = { subscription_items: nuevos };              // no se aplica hasta que se pague
+        (this.pendientes ??= []).push(this._evento("invoice.payment_failed", this._factura(s, false, false)));
+        return guardar(s);
+      }
+      s.items.data = nuevos;
+      if (anual(nuevos[0].price.id) !== antes) s.current_period_end = this.t + periodo(nuevos[0].price.id);
       if (f["metadata[peticion]"]) s.metadata.peticion = f["metadata[peticion]"];
+      this.cambiosAplicados = (this.cambiosAplicados ?? 0) + 1;
+      const inv = f.proration_behavior === "always_invoice" ? this._factura(s, true, false) : null;
       this._cambio(s, "customer.subscription.updated");
+      if (inv) (this.pendientes ??= []).push(this._evento("invoice.paid", inv));
       return guardar(s);
+    }
+    if (ruta === "/subscription_schedules" && m === "POST") {
+      const s = this.subs[f.from_subscription];
+      if (!s) return no();
+      if (s.schedule) return resp(400, { error: { code: "subscription_schedule_exists" } });
+      const sc = { id: this.id("sub_sched"), object: "subscription_schedule", subscription: s.id, status: "active",
+        phases: [{ start_date: s.created, end_date: s.current_period_end,
+          items: s.items.data.map((x) => ({ price: x.price.id, quantity: x.quantity })) }] };
+      this.programas[sc.id] = sc;
+      s.schedule = sc.id;
+      return guardar(sc);
+    }
+    if ((p = /^\/subscription_schedules\/([\w]+)$/.exec(ruta))) {
+      const sc = this.programas[p[1]];
+      if (!sc) return no();
+      if (m === "GET") return resp(200, sc);
+      const fases = [];
+      for (let i = 0; f[`phases[${i}][items][0][price]`]; i++) {
+        const items = [];
+        for (let k = 0; f[`phases[${i}][items][${k}][price]`]; k++) {
+          items.push({ price: f[`phases[${i}][items][${k}][price]`], quantity: Number(f[`phases[${i}][items][${k}][quantity]`] || 1) });
+        }
+        fases.push({ items, start_date: Number(f[`phases[${i}][start_date]`]) || null,
+          end_date: Number(f[`phases[${i}][end_date]`]) || null });
+      }
+      if (fases.length < 2 || fases[0].start_date !== sc.phases[0].start_date) {
+        return resp(400, { error: { code: "phase_start_mismatch" } });
+      }
+      sc.phases = fases;
+      sc.end_behavior = f.end_behavior;
+      return guardar(sc);
     }
     if (ruta === "/customers" && m === "POST") {
       const c = { id: this.id("cus"), object: "customer", metadata: { cuenta: f["metadata[cuenta]"] } };
@@ -102,7 +164,7 @@ export class StripeSimulado {
     return { id: this.id("evt"), object: "event", type: tipo, created: this.t, data: { object: structuredClone(objeto) } };
   }
   _cambio(s, tipo) { (this.pendientes ??= []).push(this._evento(tipo, s)); }
-  _factura(s, pagada) {
+  _factura(s, pagada, ultima = true) {
     const importe = 1000 * s.items.data.length;
     const c = pagada ? { id: this.id("ch"), object: "charge", amount: importe, amount_refunded: 0, refunded: false,
       invoice: null, refunds: { object: "list", data: [] } } : null;
@@ -112,7 +174,7 @@ export class StripeSimulado {
       customer_address: { country: "ES" }, customer_tax_ids: [], created: this.t };
     if (c) { c.invoice = f.id; this.cargos[c.id] = c; }
     this.facturas[f.id] = f;
-    s.latest_invoice = f.id;
+    if (ultima || pagada) s.latest_invoice = f.id;
     return f;
   }
   sacar() { const e = this.pendientes ?? []; this.pendientes = []; return e; }
@@ -121,7 +183,8 @@ export class StripeSimulado {
     const ses = this.sesiones[sesion];
     const f = ses._form;
     const s = { id: this.id("sub"), object: "subscription", customer: ses.customer, status: "active",
-      cancel_at_period_end: false, ended_at: null, created: this.t, current_period_end: this.t + 30 * DIA,
+      cancel_at_period_end: false, ended_at: null, created: this.t,
+      current_period_end: this.t + periodo(f["line_items[0][price]"]), schedule: null,
       metadata: { licencia: f["subscription_data[metadata][licencia]"], cuenta: f["subscription_data[metadata][cuenta]"],
         plan: f["subscription_data[metadata][plan]"], peticion: f["subscription_data[metadata][peticion]"] },
       items: { object: "list", data: [{ id: this.id("si"), object: "subscription_item",
@@ -136,7 +199,8 @@ export class StripeSimulado {
   // Una suscripción ya creada (para las pruebas que no pasan por Checkout).
   suscripcion(metadata, price, cliente = "cus_x") {
     const s = { id: this.id("sub"), object: "subscription", customer: cliente, status: "active",
-      cancel_at_period_end: false, ended_at: null, created: this.t, current_period_end: this.t + 30 * DIA, metadata,
+      cancel_at_period_end: false, ended_at: null, created: this.t, current_period_end: this.t + periodo(price),
+      schedule: null, metadata,
       items: { object: "list", data: [{ id: this.id("si"), object: "subscription_item", price: { id: price },
         quantity: 1 }] }, latest_invoice: null };
     this.subs[s.id] = s;
@@ -151,9 +215,18 @@ export class StripeSimulado {
   }
   cobrar(sub) {
     const s = this.subs[sub];
+    const sc = s.schedule && this.programas[s.schedule];
+    if (sc && sc.phases[1] && this.t >= sc.phases[0].end_date) {
+      // empieza la fase nueva: los precios que cambian son elementos nuevos; luego el programa se suelta
+      const viejos = s.items.data;
+      s.items.data = sc.phases[1].items.map((x) => viejos.find((v) => v.price.id === x.price) ??
+        { id: this.id("si"), object: "subscription_item", price: { id: x.price }, quantity: x.quantity });
+      sc.status = "released";
+      s.schedule = null;
+    }
     const inv = this._factura(s, true);
     s.status = "active";
-    s.current_period_end = this.t + 30 * DIA;
+    s.current_period_end = this.t + periodo(s.items.data[0].price.id);
     return [this._evento("invoice.paid", inv), this._evento("customer.subscription.updated", s)];
   }
   cancelarAlFinal(sub) {

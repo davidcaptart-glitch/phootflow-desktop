@@ -119,6 +119,21 @@ Esta parte depende de COLLABORATION (organizaciones) y va **después** de la ven
 |---|---|---|
 | **Mis licencias** | Productos y espacios vigentes, hasta cuándo, estado (activa, impago con gracia hasta…, cancelada al final del periodo), derechos que da (los mismos de `resolve`) | Función `tienda` (`mis_licencias`) |
 | **Cambiar de plan** | Mensual ↔ anual, subir a CREATIVE o COMPLETE (cambio con prorrateo), añadir o quitar un espacio, bajar de plan al final del periodo | `tienda` → API del proveedor (nunca desde el navegador) |
+
+**Cambiar de plan, hecho en local (23/12/2026, 008 + `tienda`):** con una suscripción viva, «comprar» nunca abre otra.
+`peticion_crear` calcula los elementos que cambian:
+
+| Caso | Cuándo | Cómo en Stripe |
+|---|---|---|
+| Subir de producto (DESIGN → CREATIVE; DESIGN + PHOTOGRAPHY → COMPLETE) | Ya, con prorrateo | El primer elemento que el nuevo contiene cambia de precio y los demás se quitan (`always_invoice` + `pending_if_incomplete`: si el cobro falla, no cambia nada) |
+| Otro producto que no contiene a ninguno | Ya, con prorrateo | Se añade un elemento. Tiene que ser del mismo periodo (`periodo_distinto`) |
+| Mensual → anual | Ya | Todos los elementos pasan a su plan anual (Stripe no mezcla periodos; si falta alguno, `cambio_no_posible`) |
+| Bajar de producto o anual → mensual | Al final del periodo | *Subscription schedule*: fase actual hasta `current_period_end`, fase nueva y se suelta. Solo con `bajar: true` («Cambiar de plan»); desde Precios es `ya_incluido` |
+
+Sin hueco de derechos: el aviso que trae el elemento nuevo termina la contratación vieja y empieza la nueva en la misma
+transacción. Doble clic: la misma petición abierta y su id como clave de idempotencia en Stripe. Si Stripe falla, la
+petición se cierra (`caducada`) y el siguiente clic pide otra. «Mi cuenta» recibe `cambio_programado`. Quitar un espacio
+y cancelar una bajada programada, todavía no.
 | **Facturas y tarjeta** | Descargar facturas, cambiar método de pago, datos fiscales | **Portal del cliente del proveedor** (enlace firmado que genera `tienda`) |
 | **Cancelar** | Al final del periodo (por defecto) | `tienda` → proveedor; el webhook pone `cancelar_al_final` |
 | **Equipos** (dentro de «Mis dispositivos» de IDENTITY) | No hay lista propia: en cada fila de «Mis dispositivos» se dice si ese PC ocupa un equipo y de qué licencia, con el botón **«Liberar el equipo de la licencia»**; un equipo sin dispositivo (PC antiguo, solo clave) sale en la misma lista como «Equipo sin cuenta» | Botón y texto = `tienda` (`liberar`, límite §11 n.º 9); la fila, «Cerrar sesión ahí» y el armazón de la web = IDENTITY (acordado con IDENTITY, `identity_recorrido.md` §4) |
