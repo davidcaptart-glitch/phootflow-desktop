@@ -636,7 +636,24 @@ class RenderAdapter(_DocsAdapter):
 class FormsAdapter(RenderAdapter):
     """Las piezas de FORMS (`forms.store`), cada una en su carpeta. Los STEP, IGES y dibujos de los que salen «se usan en» ella."""
     name, module, editable_in = "forms", "forms", "env:forms"
-    folder, ext, doc_type = ("forms", "proyectos"), ".pfform", "model3d.part"
+    folder, ext, doc_type = ("forms", "proyectos"), ".pfpart", "model3d.part"
+    exts, types = (".pfpart", ".pfweld", ".pfform"), {"weld": "model3d.weld"}      # la primera que haya; el tipo lo dice el documento
+
+    def files(self):
+        d = self.root()
+        try:
+            names = sorted(os.listdir(d))[:MAX_FILES]
+        except OSError:
+            return []
+        got = (next((p for e in self.exts or (self.ext,) if os.path.isfile(p := os.path.join(d, n, "proyecto" + e))), "") for n in names)
+        return [p for p in got if p]
+
+    def read(self, path):
+        res = super().read(path)
+        d = self.load(path) if self.types and res["assets"] else None
+        if d and d.get("kind") in self.types:
+            res["assets"][0][1]["type"] = self.types[d["kind"]]
+        return res
 
     def load(self, path):
         d = _read_json(path)
@@ -657,6 +674,7 @@ class SculptAdapter(FormsAdapter):
     """Las figuras de SCULPT (`sculpt.store`), cada una en su carpeta. El dibujo del que sale «se usa en» ella."""
     name, module, editable_in = "sculpt", "sculpt", "env:sculpt"
     folder, ext, doc_type = ("sculpt", "proyectos"), ".pfsculpt", "model3d.figure"
+    exts, types = (), {}
 
     def meta(self, doc):
         return {"parts": len(self._parts(doc))}
@@ -670,7 +688,8 @@ class AssemblyAdapter(FormsAdapter):
     """Los ensamblajes de FORMS (`forms.assembly`, en `forms/ensamblajes`). Las piezas de FORMS, STEP e IGES que
     enlaza «se usan en» él (lo que guarda copiado junto al ensamblaje no cuenta aparte)."""
     name, module, editable_in = "forms_assembly", "forms", "env:forms"
-    folder, ext, doc_type = ("forms", "ensamblajes", "proyectos"), ".pfform", "model3d.assembly"
+    folder, ext, doc_type = ("forms", "ensamblajes", "proyectos"), ".pfasm", "model3d.assembly"
+    exts, types = (".pfasm", ".pfform"), {}
 
     def load(self, path):
         d = super().load(path)

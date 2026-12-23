@@ -54,7 +54,8 @@ TYPE_ICON = {"photo": "image", "image": "image", "video": "events", "animation":
              "design": "graphics", "document": "text", "garment": "fashion", "footwear": "fashion",
              "accessory": "fashion", "product": "studio_photo", "model3d": "layers", "material": "palette",
              "pattern": "fashion", "production": "export", "font": "text", "resource": "lut", "template": "layers",
-             "project_file": "folder", "file": "folder"}
+             "project_file": "folder", "file": "folder",
+             "model3d.part": "part3d", "model3d.weld": "weld3d", "model3d.assembly": "assembly3d"}
 MODULE_NAME = {"events": "Events", "studio": "Studio", "edits": "Edits", "graphics": "Graphics", "vector": "Vector",
                "flow": "Flow", "fashion": "Fashion"}
 _WINDOW = None
@@ -2079,7 +2080,7 @@ class LibraryScreen(QWidget):
         return text.strip() if ok else None
 
     def type_icon(self, tid: str) -> QIcon:
-        return IC.icon(TYPE_ICON.get(self.cat.schema.root(tid), "folder"), 40)
+        return IC.icon(TYPE_ICON.get(tid) or TYPE_ICON.get(self.cat.schema.root(tid), "folder"), 40)
 
     def target_name(self, target: str) -> str:
         """«env:fashion» → «Fashion», «ws:brand» → «Brand Studio»."""

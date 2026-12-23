@@ -94,6 +94,9 @@ INVENTORY = {
     "flow_render.py::export_raster": ENGINE,
     "flow_story_ui.py::_save": REPORT,
     "forms_sheet_view.py::send_vector": OWN + " (el desplegado como dibujo de VECTOR, que exporta con sus reglas)",
+    "forms/out.py::package": OWN + " (el archivo de FORMS; en la gratuita, sin el STEP: lo decide forms_files.publish)",
+    "forms_files.py::_after_save": OWN + " (el archivo de FORMS que se guarda en una carpeta)",
+    "forms_files.py::save_as": OWN + " (el archivo de FORMS: en la gratuita va sin el STEP para otros programas)",
     "forms_view.py::_save_path": THREE_D,
     "graphics.py::open_session_designer": OWN,
     "graphics_dialogs.py::save_vector": ENGINE + ": solo desde Exportar › «Vectorizado para imprenta», negado en "
@@ -174,7 +177,7 @@ class InventoryTest(unittest.TestCase):
                   "flow.py::_render_share", "flow_panels_ui.py::export", "flow_extras.py::export_epub",
                   "engine.py::save_sizes", "edits_engine.py::export_for_events", "export_visible.py::run",
                   "collab/transport/module_share.py::publish", "collab/proposal_render.py::render",
-                  "vectorize_ui.py::_common", "forms_view.py::export_dialog", "forms_sheet_view.py::save_dxf",
+                  "vectorize_ui.py::_common", "forms_files.py::export_dialog", "forms_sheet_view.py::save_dxf",
                   "sculpt_view.py::export_dialog", "render_view.py::render", "render3d/queue.py::_note"):
             self.assertTrue(uses_free(k), k)
 

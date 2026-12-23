@@ -8,7 +8,7 @@
   autor, web y nota, a mano; lo que dice el archivo solo como pista). Sin licencia: «solo uso privado» y por qué.
 
 Nada aquí copia, mueve ni toca un modelo. «Abrir» y «Abrir en ▾» son los de siempre (`library.link`): RENDER para GLB,
-OBJ y escenas, FORMS para STEP, IGES y .pfform; lo que RENDER aún no abre (STL, PLY, 3MF, glTF) se dice y va con Windows.
+OBJ y escenas, FORMS para STEP, IGES y lo suyo (.pfpart, .pfweld, .pfasm); lo que RENDER aún no abre (STL, PLY, 3MF, glTF) se dice y va con Windows.
 """
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ import icons as IC
 from library import models3d as M
 
 OPENS_IN = {".glb": "RENDER", ".obj": "RENDER", ".step": "FORMS", ".stp": "FORMS", ".iges": "FORMS", ".igs": "FORMS",
-            ".pfform": "FORMS", ".pfsculpt": "SCULPT"}
+            ".pfpart": "FORMS", ".pfweld": "FORMS", ".pfasm": "FORMS", ".pfform": "FORMS", ".pfsculpt": "SCULPT"}
 SAID = {"author": "autor", "license": "licencia", "copyright": "copyright", "note": "nota"}
 LICENSE_FILTERS = (("", "Cualquier licencia"), ("ok", "Se puede compartir"), ("private", "Solo uso privado"))
 

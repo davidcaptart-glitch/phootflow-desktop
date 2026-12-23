@@ -1,10 +1,10 @@
 """Un ensamblaje: piezas que ya existen, cada una en su sitio (§6.16; sin Qt ni OCCT).
 
-Es un `.pfform` con `kind: "assembly"`. Cada pieza de `parts` lleva `link` en lugar de receta: {"kind": "form", "id"} o {"kind": "step" |
+Es un documento de FORMS con `kind: "assembly"` (`.pfasm`). Cada pieza de `parts` lleva `link` en lugar de receta: {"kind": "form", "id"} o {"kind": "step" |
 "iges", "path", "body", "source_sig"}, y en los dos `sig` = la huella de **cómo era cuando la aceptaste**. Eso se guarda una sola vez, por su
 huella, junto al ensamblaje:
 
-    <cfg>/forms/ensamblajes/proyectos/<id>/proyecto.pfform
+    <cfg>/forms/ensamblajes/proyectos/<id>/proyecto.pfasm
                                           /piezas/<sig>.json         la receta aceptada (la pieza y los parámetros comunes)
                                           /cuerpos/<sha256>.brep     lo importado que usan esas recetas
 
@@ -29,11 +29,11 @@ import shutil
 import time
 from dataclasses import dataclass, field
 
-from workspaces import project_store as PS
-
 from . import doc as D
 from . import importer as IM
 from . import joints as J
+from . import kinds as K
+from . import package as PK
 from . import params as PA
 from . import place as PL
 from . import store as ST
@@ -68,7 +68,7 @@ def _summary(d: dict) -> dict:
     return {"parts": len(d["parts"]), "copies": len(d["copies"])}
 
 
-STORE = PS.ProjectStore(os.path.join("forms", "ensamblajes"), D.EXT, clean, D.new_id, _summary)
+STORE = ST.FormStore(os.path.join("forms", "ensamblajes"), (K.KINDS[KIND].ext,), clean, _summary)
 
 
 def new(name: str = "Ensamblaje") -> dict:
@@ -679,26 +679,36 @@ class Assembly:
 
 
 def is_assembly(path: str) -> bool:
-    """¿Es de un ensamblaje este `.pfform`? Lo que no se puede leer, no: que lo diga quien lo abra."""
+    """¿Es de un ensamblaje, se llame como se llame? Lo que no se puede leer, no: que lo diga quien lo abra."""
     try:
-        with open(path, encoding="utf-8") as f:
-            return json.load(f).get("kind") == KIND
+        return PK.load_json(path).get("kind") == KIND
     except (OSError, ValueError, AttributeError):
         return False
 
 
-def bring(cfg: str, path: str) -> dict:
-    """Un ensamblaje de fuera, a los tuyos, con las piezas que lleve al lado. Nunca pisa otro."""
-    doc = STORE.import_file(cfg, path)
-    src, dst = os.path.dirname(os.path.abspath(path)), STORE.project_dir(cfg, doc["id"])
-    for folder, ext in ((PIECES, "json"), (IM.BODIES, "brep")):
-        here = os.path.join(src, folder)
-        for name in os.listdir(here) if os.path.isdir(here) else ():
-            to = os.path.join(dst, folder, name)
-            if re.fullmatch(r"[0-9a-f]{64}\." + ext, name) and not os.path.exists(to):
-                os.makedirs(os.path.dirname(to), exist_ok=True)
-                shutil.copyfile(os.path.join(here, name), to)
-    return doc
+def bring(cfg: str, path: str) -> tuple[dict, str]:
+    """Un ensamblaje de fuera, con las piezas que lleva dentro (o al lado, si es una receta suelta): (documento, aviso). Las de FORMS que
+    aquí no están se crean, para poder cambiarlas; las que están no se tocan: si son distintas, el ensamblaje lo dice."""
+    doc, note = STORE.bring(cfg, path)
+    folder, n = STORE.project_dir(cfg, doc["id"]), 0
+    for p in doc["parts"]:
+        ln = p.get("link") or {}
+        if ln.get("kind") != "form" or os.path.isfile(ST.STORE.path_of(cfg, ln["id"])):
+            continue
+        try:
+            r = recipe(doc, folder, p["id"])
+        except ValueError:
+            continue
+        one = {**D.new_form(ln.get("name") or p["name"], {**r["part"], "id": "p1"}), "id": ln["id"], "params": r["params"]}
+        to = ST.STORE.project_dir(cfg, ln["id"])
+        _keep(to, r, folder)                                  # comprueba y copia sus cuerpos
+        shutil.rmtree(os.path.join(to, PIECES), ignore_errors=True)
+        ST.STORE.save(cfg, D.clean(one))
+        n += 1
+    if n:
+        more = f"{n} de sus piezas no estaban aquí: ya las tienes en FORMS." if n > 1 else "Una de sus piezas no estaba aquí: ya la tienes en FORMS."
+        note = f"{note} {more}".strip()
+    return doc, note
 
 
 def open_doc(cfg: str, aid: str) -> tuple[dict, str]:

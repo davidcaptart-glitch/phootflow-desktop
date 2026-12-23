@@ -377,7 +377,7 @@ class Ui(QObject):
         m.aboutToShow.connect(lambda: self.fill_file(m))
         self.name.setMenu(m)
         h.addWidget(self.name)
-        self.out = button("Exportar…", self.v.export_dialog, "STEP, STL o 3MF; se vuelve a leer para comprobarlo", True)
+        self.out = button("Exportar…", self.v.export_dialog, "Guardar para otros programas: STEP, IGES, STL, 3MF, OBJ o GLB. Se vuelve a leer para comprobarlo", True)
         h.addWidget(self.out)
         return f
 
@@ -387,8 +387,9 @@ class Ui(QObject):
         for it in (("Nueva pieza", "Ctrl+N", v.new_doc), ("Nuevo ensamblaje", "", v.new_assembly),
                    ("Nuevo ensamblaje con esta pieza", "", v.new_assembly_with), ("Abrir…", "", v.open_dialog), ("Cambiar el nombre…", "", v.rename), None,
                    ("Importar STEP o IGES…", "Ctrl+I", v.import_dialog), ("Traer un dibujo de VECTOR…", "", v.bring_vector),
-                   ("Exportar…", "Ctrl+E", v.export_dialog), None, ("Deshacer", "Ctrl+Z", v.undo), ("Rehacer", "Ctrl+Y", v.redo), None,
-                   ("Guardar una versión", "Ctrl+S", lambda: v.save_now(True))):
+                   None, ("Deshacer", "Ctrl+Z", v.undo), ("Rehacer", "Ctrl+Y", v.redo), None,
+                   ("Guardar", "Ctrl+S", lambda: v.save_now(True)), ("Guardar en una carpeta…", "Ctrl+Mayús+S", v.save_as),
+                   ("Guardar para otros programas…", "Ctrl+E", v.export_dialog)):
             if it is None:
                 m.addSeparator()
                 continue
@@ -913,6 +914,7 @@ class Ui(QObject):
 
     def _doc(self) -> None:
         self.name.setText(self.v.s.doc["name"] + "  ▾")
+        self.name.setToolTip(self.v.file_say())
 
     def sync(self) -> None:
         self._doc()

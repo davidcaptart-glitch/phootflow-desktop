@@ -1,8 +1,5 @@
-"""Sacar la pieza a STEP, STL y 3MF (sin Qt), y **volver a leer lo escrito** para medirlo antes de darlo por bueno.
-
-`export(engine, doc, path)` elige el formato por la extensión y devuelve el informe: volumen de la pieza y del archivo,
-error, si la malla está cerrada, triángulos y avisos. STEP lleva el sólido exacto; STL y 3MF, triángulos a menos de
-`deflection` mm de la superficie. Si lo leído no cuadra, no se pisa el archivo que hubiera.
+"""Mallas de una pieza: leerlas del motor, comprobarlas, y escribir y leer STL y 3MF (sin Qt). Lo que decide qué se guarda, en qué formato
+y lo comprueba es `forms.out`; `export(engine, pieza, ruta)` es su entrada para una pieza suelta.
 """
 from __future__ import annotations
 
@@ -15,7 +12,6 @@ import numpy as np
 
 from . import doc as D
 
-FORMATS = {".step": "STEP", ".stp": "STEP", ".stl": "STL", ".3mf": "3MF"}
 WELD = 1e-6                                  # mm: dos caras comparten los puntos de su arista
 NS = "http://schemas.microsoft.com/3dmanufacturing/core/2015/02"
 
@@ -44,7 +40,7 @@ def read_mesh(path: str, head: dict) -> tuple[np.ndarray, np.ndarray]:
     pos, tri, n = [], [], 0
     for h in head["faces"]:
         if h is None:
-            raise ExportError("Una cara no se ha podido convertir en triángulos")
+            raise ExportError("Una cara de esta pieza no se ha podido convertir en triángulos. En STEP o IGES sí puede salir")
         k, t, w = h["nodes"], h["tris"], 8 if head.get("f64") else 4
         pos.append(np.frombuffer(raw, f"<f{w}", k * 3, h["at"]).reshape(-1, 3).astype(float))
         tri.append(np.frombuffer(raw, "<u4", t * 3, h["at"] + k * 6 * w).reshape(-1, 3).astype(np.int64) + n)
@@ -101,14 +97,14 @@ def read_stl(path: str, tris: list[int] | None = None) -> tuple[np.ndarray, np.n
     return join(out)
 
 
-def write_3mf(path: str, meshes: list, name: str) -> None:
+def write_3mf(path: str, meshes: list, name: str, names: list[str] | None = None) -> None:
     """Un objeto por cuerpo."""
     model = ET.Element("model", {"unit": "millimeter", "xml:lang": "es-ES", "xmlns": NS})
     ET.SubElement(model, "metadata", {"name": "Title"}).text = name
     ET.SubElement(model, "metadata", {"name": "Application"}).text = "PhootFlow"
     res, build = ET.SubElement(model, "resources"), ET.SubElement(model, "build")
     for i in range(1, len(meshes) + 1):
-        obj = ET.SubElement(res, "object", {"id": str(i), "type": "model", "name": name if len(meshes) == 1 else f"{name} {i}"})
+        obj = ET.SubElement(res, "object", {"id": str(i), "type": "model", "name": names[i - 1] if names else name if len(meshes) == 1 else f"{name} {i}"})
         ET.SubElement(obj, "mesh")
         ET.SubElement(build, "item", {"objectid": str(i)})
     body = ET.tostring(model, encoding="unicode")
@@ -187,49 +183,7 @@ def turned_say(marks: list[dict]) -> list[str]:
 
 # ---------------------------------------------------------------------------------------------- exportar
 def export(engine, doc: dict, path: str, deflection: float = 0.02, angle: float = 8.0, progress=None,
-           common: dict | None = None, files: str | None = None) -> dict:
-    ext = os.path.splitext(path)[1].lower()
-    if ext not in FORMATS:
-        raise ExportError(f"No sé guardar «{ext}». Vale: STEP, STL y 3MF")
-    kind = FORMATS[ext]
-    data = {**D.plan(doc, common=common, files=files), "mesh": None if kind == "STEP" else {"deflection": deflection, "angle": angle, "f64": True},
-            "step": doc.get("name") or "Pieza" if kind == "STEP" else None}
-    r = engine.call("rebuild", data, HELIX_SECONDS if helices(doc) else None, progress=progress)      # aquí la hélice va siempre, se vea como se vea
-    lost = [f["message"] for f in r["failed"] if f["code"] == "helix"]
-    if lost:                                                   # nunca se entrega sin rosca lo que se pidió modelado
-        raise ExportError(lost[0])
-    if not r["body"]:
-        raise ExportError("La pieza está vacía")
-    if not r["body"]["valid"]:
-        raise ExportError("El sólido no es válido: no se exporta")
-    want = r["body"]["volume"]
-    n = len(r["bodies"])
-    rep = {"format": kind, "path": path, "bodies": n,
-           "say": [f"Van {n} cuerpos sueltos. Si tienen que ser una sola pieza, únelos antes de exportar."] if n > 1 else [], "volume": want, "solids": r["body"]["solids"], "threads": threads_say(r.get("threads") or [], kind),
-           "warnings": [f"{f['feature']}: {f['message']}" for f in r["failed"]]}
-    part = path + ".part"
-    try:
-        if kind == "STEP":
-            with open(os.path.join(r["dir"], r["step"]["file"]), "rb") as a, open(part, "wb") as b:
-                b.write(a.read())
-            back = engine.call("measure", {"path": os.path.abspath(part), "format": "STEP"})
-            rep.update(back=back["volume"], closed=back["valid"], back_solids=back["solids"], kinds=back["kinds"])
-            limit = 1e-4
-        else:
-            ms = read_bodies(os.path.join(r["dir"], r["mesh"]["file"]), r["mesh"], [b["faces"] for b in r["bodies"]])
-            pos, tri = join(ms)
-            if not check(pos, tri)["closed"]:
-                raise ExportError("La malla no queda cerrada: no se exporta")
-            (write_stl(part, pos, tri) if kind == "STL" else write_3mf(part, ms, doc.get("name") or "Pieza"))
-            c = check(*(read_stl(part, [len(t) for _, t in ms]) if kind == "STL" else read_3mf(part)))
-            rep.update(back=c["volume"], closed=c["closed"], tris=c["tris"], bbox=c["bbox"])
-            limit = max(1e-4, 2 * deflection * r["body"]["area"] / want)      # los triángulos cortan las curvas
-        rep["error"] = abs(rep["back"] - want) / want
-        rep["bytes"] = os.path.getsize(part)
-        if not rep["closed"] or rep["error"] > limit:
-            raise ExportError(f"Lo escrito no cuadra con la pieza (volumen {rep['back']:.3f} de {want:.3f} mm³)")
-        os.replace(part, path)
-    finally:
-        if os.path.exists(part):
-            os.remove(part)
-    return rep
+           common: dict | None = None, files: str | None = None, cancel=None) -> dict:
+    """Una pieza suelta (`doc` = la pieza, no el documento) a cualquiera de los formatos de `forms.out`."""
+    from . import out
+    return out.save(engine, {"name": doc.get("name") or "Pieza", "copies": None, "parts": [out._one("p", doc, common, files)]}, path, deflection, angle, progress, cancel)

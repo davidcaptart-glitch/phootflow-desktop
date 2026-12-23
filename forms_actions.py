@@ -15,7 +15,7 @@ def handlers(v) -> dict:
     from render_actions import nav_handlers
     ui = v.ui
     h = {
-        "file.new": v.new_doc, "file.open": v.open_dialog, "file.rename": v.rename, "file.save_version": lambda: v.save_now(True),
+        "file.new": v.new_doc, "file.open": v.open_dialog, "file.rename": v.rename, "file.save_version": lambda: v.save_now(True), "file.save_as": v.save_as,
         "file.import": v.import_dialog, "file.vector": v.bring_vector, "file.export": v.export_dialog, "file.to_render": v.to_render,
         "edit.undo": v.undo, "edit.redo": v.redo, "edit.delete": lambda: v.delete(v.sel), "piece.color": v.paint,
         "sheet.to_vector": ui.sheet.send_vector, "sheet.save_dxf": ui.sheet.save_dxf,
@@ -56,7 +56,7 @@ def assembly_handlers(a) -> dict:
     ui = a.ui
     h = {k: f for k, f in nav_handlers("forms", a.v, a.set_tool, ui._views, ui.fit).items() if k.removeprefix("forms.") in AF.COMMON}
     h.update({"forms." + k: f for k, f in {
-        "file.rename": a.rename, "file.save_version": lambda: a.save_now(True), "file.import": ui.adder.file, "edit.undo": a.undo, "edit.redo": a.redo,
+        "file.rename": a.rename, "file.save_version": lambda: a.save_now(True), "file.save_as": a.save_as, "file.export": a.export_dialog, "file.import": ui.adder.file, "edit.undo": a.undo, "edit.redo": a.redo,
         "edit.delete": a.remove, "edit.move": lambda: ui._press("move"), "edit.rotate": lambda: ui._press("rotate"), "view.magnet": ui.flip_magnet}.items()})
     for k, (aid, *_rest) in AF.ASSEMBLY.items():
         h["forms." + aid] = lambda k=k: a.set_tool(k)
@@ -83,7 +83,7 @@ def _entries(menu, ids) -> list:
     return out
 
 
-FILE = ("file.new", "file.new_assembly", "file.new_assembly_with", "file.open", "file.rename", "file.save_version", None, "file.import", "file.vector", "file.export", "file.to_render", None, "edit.undo", "edit.redo")
+FILE = ("file.new", "file.new_assembly", "file.new_assembly_with", "file.open", "file.rename", None, "file.save_version", "file.save_as", "file.export", None, "file.import", "file.vector", "file.to_render", None, "edit.undo", "edit.redo")
 
 
 def fill_photo_menu(v, menu, shell=None) -> list:

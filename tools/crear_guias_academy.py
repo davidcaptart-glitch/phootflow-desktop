@@ -741,8 +741,9 @@ La pieza se rehace entera, y Ctrl+Z deshace. Si algo no se puede hacer, dice por
 Elige **Chaflán** (Mayús+C), toca las aristas de arriba, escribe 1 y pulsa Intro.
 
 ## 6. Guárdala
-La pieza se guarda sola en PhootFlow; Ctrl+S guarda además una versión a la que puedes volver. Para sacarla, pulsa
-**Exportar…** (Ctrl+E) y elige el tipo de archivo:
+La pieza se guarda sola en PhootFlow; Ctrl+S guarda además una versión a la que puedes volver. Para tenerla en una carpeta
+tuya o llevarla a otro ordenador, usa **Guardar en una carpeta…** (Ctrl+Mayús+S). Para otro programa, pulsa **Exportar…** (Ctrl+E) y
+elige el tipo de archivo; allí llega terminada, sin los pasos:
 - **STEP** para el taller o para otro programa de CAD: la geometría exacta.
 - **STL** para imprimir en 3D: la pieza hecha de triángulos.
 

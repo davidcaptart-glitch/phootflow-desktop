@@ -26,7 +26,7 @@ ENVS = ("events", "studio", "edits", "graphics", "vector", "flow", "fashion", "r
 # extensión → módulo que lo edita cuando no hay catálogo de LIBRARY (el mismo criterio que `library.link`)
 DOC_EXT = {".pfvector": "vector", ".svg": "vector", ".pfflow": "flow", ".pffashion": "fashion",
            ".pfscene": "render", ".glb": "render", ".obj": "render",
-           ".pfform": "forms", ".step": "forms", ".stp": "forms", ".iges": "forms", ".igs": "forms",
+           ".pfpart": "forms", ".pfweld": "forms", ".pfasm": "forms", ".pfform": "forms", ".step": "forms", ".stp": "forms", ".iges": "forms", ".igs": "forms",
            ".pfsculpt": "sculpt", ".phootflow": "events"}
 TRIPS_MAX = 20
 

@@ -1402,6 +1402,49 @@ instalarlo de nuevo.
 y despliega una chapa. En esa prueba, el motor y el Python eran los 3.11 de este PC. **Falta:** la descarga real de los dos
 archivos de la tabla, PhootFlow.exe completo y un PC con Smart App Control, que puede bloquear las bibliotecas de OCCT, sin firma.
 
+### 6.21 Archivos de FORMS y salida a otros programas (D-287, D-288)
+
+**Tres extensiones** (`forms/kinds.py`): pieza `.pfpart` (la chapa es una pieza), pieza soldada `.pfweld`, ensamblaje `.pfasm`. Dentro va
+`kind`; si no coinciden, manda lo de dentro y se dice. Un `.pfform` de antes se abre siempre; al guardarlo pasa a la suya con sus
+versiones, y el de antes solo se quita cuando el nuevo se ha vuelto a leer igual (`forms/store.py`).
+
+**Dos sitios.** La copia de trabajo sigue en AppData, en JSON suelto: el autoguardado y las versiones no tocan nunca el ZIP. «Guardar en
+una carpeta…» (Ctrl+Mayús+S) escribe el archivo de la persona; después, Ctrl+S lo pone al día, y si alguien lo cambió fuera pregunta antes.
+
+**El archivo es un ZIP** (`forms/package.py`, formato «phootflow-forms» 1). Con la extensión cambiada a `.zip` se abre en cualquier sitio:
+
+| Dentro | Qué es |
+|---|---|
+| `LEEME.txt` | Qué es cada cosa y cómo recuperar la geometría sin PhootFlow |
+| `manifiesto.json` | Formato, versión, tipo, nombre, huellas y avisos |
+| `documento.json` | La receta. **Es la que manda** |
+| `solido.step` | El sólido exacto en STEP AP242, con la huella de la receta con la que se hizo; si no cuadra, se sabe (`stale`) |
+| `miniatura.png` | Para el Visor, Library y Windows |
+| `cuerpos/<sha256>.brep`, `piezas/<sha256>.json` | Lo traído de fuera y la receta de cada pieza de un ensamblaje |
+
+Al leer uno de fuera solo entran esos nombres, con su huella cumplida y con límites de número y tamaño; nada se extrae por su ruta.
+
+**Un ensamblaje viaja con todo dentro**, no enlazado a archivos de al lado: así moverlo no puede dejarlo sin piezas. Al abrirlo en otro
+ordenador sus piezas aparecen también en FORMS y se pueden cambiar. Al abrir un archivo que ya se tiene: si solo cambió uno de los dos
+lados gana ese y lo otro queda en versiones; si cambiaron los dos, entra aparte.
+
+**«Guardar para otros programas…»** (Ctrl+E, `forms/out.py`) saca pieza o ensamblaje y vuelve a leer lo escrito, sólido a sólido:
+
+| Formato | Para qué | Qué se pierde |
+|---|---|---|
+| STEP AP242 | Otro CAD o el taller: árbol, nombres, copias, colores y material | Los pasos |
+| IGES | Lo que no lee STEP | Pasos, material, árbol y acentos |
+| STL, 3MF | Imprimir en 3D | Pasos y curvas exactas |
+| OBJ, GLB | Dibujo, render, web | Pasos y curvas exactas |
+| DXF | El desplegado de una chapa | La pieza doblada |
+
+**Probado con archivos reales** (en local): el poste de 45 × 45 va y vuelve en los seis. La placa de amarres (diez cuerpos traídos de un
+IGES de 1,6 MB) va y vuelve en STEP e IGES; su volumen baila un 0,02 % en STEP porque las caras de origen no casan del todo: hasta un
+0,2 % se entrega diciéndolo. En triángulos (STL, 3MF, OBJ, GLB) esa placa no sale: una cara no se puede mallar, y se dice. Guardarla con su
+STEP tarda 3,9 s; leer su receta, 1 ms.
+
+**Sin probar:** abrirlos en SolidWorks u otro CAD. **Versión gratuita:** el archivo propio se guarda igual, sin el STEP, y se dice.
+
 ## 7. VECTOR → SCULPT → RENDER → GRAPHICS
 
 ### 7.1 Los tres niveles

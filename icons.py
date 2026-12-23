@@ -84,6 +84,10 @@ _P = {
     "review": '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M8 12l3 3 5-6"/>',
     # VECTOR
     "vector": '<path d="M12 3l6 9-6 9-6-9z"/><circle cx="12" cy="12" r="1.6"/><path d="M12 3v7.4"/>',
+    # documentos de FORMS
+    "part3d": '<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/>',
+    "weld3d": '<path d="M3 20V9h5v6h13v5z"/><path d="M8 15l3-3M11 15l3-3"/><path d="M15 3v3M19.5 4.5l-2 2M21 9h-3"/>',
+    "assembly3d": '<path d="M8 4l5 2.8v5.6L8 15.2l-5-2.8V6.8z"/><path d="M3 6.8l5 2.8 5-2.8M8 9.6v5.6"/><path d="M16.5 11.5l4.5 2.5v5l-4.5 2.5-4.5-2.5v-2M21 14l-4.5 2.5M16.5 16.5v5"/>',
     "fashion": '<path d="M8.5 3.5L3.5 6.5l2 4 2-1V20.5h9V9.5l2 1 2-4-5-3c-.6 1.6-2 2.5-3.5 2.5S9.1 5.1 8.5 3.5z"/>',
     "vehicle": '<path d="M2.5 16.5V8.5a2 2 0 0 1 2-2h10l4.5 4.5 2 1v4.5h-2M7.5 16.5h7"/><path d="M14.5 6.5v5h6"/>'
                '<circle cx="5.5" cy="16.5" r="2"/><circle cx="16.5" cy="16.5" r="2"/>',

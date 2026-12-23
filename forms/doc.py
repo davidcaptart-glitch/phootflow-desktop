@@ -1,7 +1,8 @@
-"""El documento de FORMS (`.pfform`, JSON) y lo que se le pide al motor, sin Qt ni OCCT.
+"""El documento de FORMS (JSON) y lo que se le pide al motor, sin Qt ni OCCT. `kind` = pieza, pieza soldada o ensamblaje, cada uno con su
+extensión (`forms.kinds`); lo que se guarda en una carpeta es un ZIP con esto dentro (`forms.package`).
 
 ```json
-{"format": "phootflow-form", "version": 2, "units": "mm", "id": "…", "name": "Placa", "next": 3,
+{"format": "phootflow-form", "version": 2, "kind": "part", "units": "mm", "id": "…", "name": "Placa", "next": 3,
  "params": {},
  "parts": [{"id": "p1", "name": "Placa", "color": "#B9BDC6", "material": "", "next": 6,
    "params": {"alto": {"value": 4.0}, "radio": {"expr": "alto / 8"}},
@@ -75,11 +76,12 @@ from sketch2d import model as SK
 from sketch2d import profile as PR
 
 from . import holes as HO
+from . import kinds as K
 from . import params as PA
 from . import place as PL
 from . import solve as SO
 
-FORMAT, VERSION, EXT = "phootflow-form", 2, ".pfform"
+FORMAT, VERSION = "phootflow-form", 2
 TYPES = ("sketch", "extrude", "hole", "fillet", "push", "chamfer", "revolve", "slot", "shell", "linear", "circular", "mirror",
          "import", "combine", "move", "rotate", "flange", "fix")
 REPEATS = ("extrude", "hole", "push", "revolve", "slot", "linear", "circular", "mirror")      # lo que se puede repetir
@@ -114,7 +116,7 @@ def new_form(name: str = "Pieza", part: dict | None = None) -> dict:
     """Un documento con una pieza (`part`, o una vacía) en su sitio."""
     part = part or new_part(name)
     now = time.time()
-    return {"format": FORMAT, "version": VERSION, "units": "mm", "id": new_id(), "name": name, "created": now,
+    return {"format": FORMAT, "version": VERSION, "kind": "part", "units": "mm", "id": new_id(), "name": name, "created": now,
             "modified": now, "next": 3, "params": {}, "parts": [part],
             "copies": [{"id": "c2", "part": part["id"], "fixed": True, "m": list(HERE)}], "joints": [],
             "engine": {"name": "occt"}}
@@ -263,7 +265,9 @@ def clean(data) -> dict:
            "El archivo")
     if not re.fullmatch(r"[\w-]{1,64}", d["id"]):
         raise ValueError("El archivo está dañado: «id».")
-    if not d["parts"] and d.get("kind") != "assembly":          # un ensamblaje puede empezar vacío (`forms.assembly`)
+    if d["kind"] not in K.KINDS:
+        raise Newer("Este archivo es de una versión más nueva de PhootFlow: no conozco lo que trae.")
+    if not d["parts"] and d["kind"] != "assembly":          # un ensamblaje puede empezar vacío (`forms.assembly`)
         raise ValueError("El archivo está dañado: no tiene ninguna pieza.")
     ids = _ids(d["parts"], "piezas") + _ids(d["copies"], "copias") + _ids(d["joints"], "uniones")
     d["parts"] = [clean_part(p) for p in d["parts"]]
@@ -297,8 +301,9 @@ def save(doc: dict, path: str) -> None:
 
 
 def load(path: str) -> dict:
-    with open(path, encoding="utf-8") as f:
-        return clean(json.load(f))
+    """La receta suelta o el ZIP (`forms.package`)."""
+    from . import package
+    return clean(package.load_json(path))
 
 
 # ---------------------------------------------------------------------------------------------- lo que se le pide al motor

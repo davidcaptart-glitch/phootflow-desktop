@@ -33,7 +33,7 @@ from render3d import shots as SH
 
 tr = SL.tr
 MODEL_EXT = tuple(MI.EXTS)
-LINKED = {".pffashion": LNK.garments, ".pfsignage": LNK.vehicles, ".pfform": LNK.pieces, ".pfsculpt": LNK.figures}
+LINKED = {".pffashion": LNK.garments, ".pfsignage": LNK.vehicles, **dict.fromkeys((".pfpart", ".pfweld", ".pfform"), LNK.pieces), ".pfsculpt": LNK.figures}
 PHOTO_EXT = (".hdr", ".jpg", ".jpeg", ".png")
 # escenas listas: luz, color o material del fondo, y objetivo
 READY = (("sand", "Joyería sobre arena", "jewelry", {"color": "#D9C7A6", "roughness": 0.95}, 105),
@@ -304,6 +304,14 @@ class RenderView(QWidget):
             return self.set_photo(path)
         if ext in LINKED:
             rows = LINKED[ext](self.cfg)
+            if LINKED[ext] is LNK.pieces:              # uno guardado en una carpeta: entra en FORMS, y de ahí aquí
+                from forms import store as FST
+                try:
+                    path = FST.STORE.path_of(self.cfg, FST.STORE.bring(self.cfg, path)[0]["id"])
+                except (OSError, ValueError) as e:
+                    self._warn(str(e))
+                    return False
+                rows = LINKED[ext](self.cfg)
             same = os.path.normcase(os.path.abspath(path))
             return self.bring([r for r in rows if os.path.normcase(os.path.abspath(r["path"])) == same])
         return False
@@ -999,7 +1007,7 @@ class RenderView(QWidget):
             self.ui.say(why)
             return False
         import free_export_ui as FEU
-        if not FEU.ask(self, "render"):    # versión gratuita (D-281): con marca y 2048 px, se dice una vez
+        if not FEU.ask(self, "render"):    # versión gratuita (D-281): 2048 px, se dice una vez
             return False
         o, d, s = self.output, self.renders_dir(), self.shot()
         n = len(self.queue.history(self.doc["id"])) + 1

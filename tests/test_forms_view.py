@@ -694,12 +694,12 @@ class Ventana(unittest.TestCase):
         self.type("1")
         self.assertEqual((self.types[-1], w.s.failed), ("chamfer", []))
         w.save_now(True)
-        self.assertEqual(self.said[-1], "Versión guardada")
+        self.assertIn("Guardada, con una versión", self.said[-1])
         told = []
         w._info = told.append
         for ext in ("step", "stl"):
             path = os.path.join(self.cfg, "placa." + ext)
-            w._save_path = lambda *_a, path=path: path
+            w._save_path, w._format = (lambda *_a, path=path: path), (lambda ext=ext: "." + ext)
             w.export_dialog()
             self.assertTrue(wait(until=lambda: not w.busy, most=60000))
             wait(30)

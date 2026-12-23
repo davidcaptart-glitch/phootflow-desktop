@@ -23,8 +23,8 @@ SIDE = QSize(224, 148)
 
 
 def listing(cfg: str) -> list[dict]:
-    """Piezas y ensamblajes guardados, lo último que se tocó primero; `kind` = «form» o «assembly»."""
-    rows = [{**r, "kind": "form"} for r in ST.listing(cfg)] + [{**r, "kind": "assembly"} for r in ST.listing(cfg, A.STORE)]
+    """Piezas y ensamblajes guardados, lo último que se tocó primero; `kind` = «form», «weld» o «assembly»."""
+    rows = [{**r, "kind": "weld" if r.get("kind") == "weld" else "form"} for r in ST.listing(cfg)] + [{**r, "kind": "assembly"} for r in ST.listing(cfg, A.STORE)]
     return sorted(rows, key=lambda r: -r["modified"])
 
 
@@ -68,7 +68,7 @@ def solid(engine, cfg: str, row: dict) -> dict:
             return {"size": size, "image": base + ".png"}
     except (OSError, ValueError, KeyError, TypeError):
         pass
-    if row["kind"] == "form":
+    if row["kind"] != "assembly":
         if not D.has_body(recipe["part"]):
             raise ValueError("Aún no tiene volumen")
         out = engine.call("rebuild", {**D.plan(recipe["part"], common=recipe["params"], files=ST.STORE.project_dir(cfg, row["id"])),

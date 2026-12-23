@@ -55,7 +55,7 @@ class Base(unittest.TestCase):
 class Piezas(Base):
     def test_linked_once_many_copies(self):
         f = self.form("Base", lambda p: box(p, 0, 0, 60, 40, 20))
-        file = os.path.join(ST.STORE.project_dir(self.cfg, f), "proyecto.pfform")
+        file = os.path.join(ST.STORE.project_dir(self.cfg, f), "proyecto.pfpart")
         before = A.IM._sha(file)
         a, b = self.s.add_form(f), self.s.add_form(f)
         c = self.s.add_copy(self.s.doc["parts"][0]["id"], [1, 0, 0, 5, 0, 1, 0, 0, 0, 0, 1, 0])

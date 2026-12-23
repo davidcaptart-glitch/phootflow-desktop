@@ -7,7 +7,7 @@ o la ficha no borra nada.
 
 Formatos (`read`):
     mallas  GLB, glTF (+ .bin y texturas de su carpeta), OBJ (+ .mtl), STL, PLY, 3MF       → vista «SCULPT 3D»
-    sólidos STEP, IGES (con el motor de sólidos si está; sin él, lo que dice el archivo), .pfform → vista «FORMS 3D»
+    sólidos STEP, IGES (con el motor de sólidos si está; sin él, lo que dice el archivo), los de FORMS → vista «FORMS 3D»
     FBX, USDZ, .blend, FCStd… → en la lista con el motivo («no se abre»); .py, .scad, macros → **jamás** se abren.
 
 Ficha `meta["m3d"]`: kind mesh|solid|none, format, units (None = «sin unidades»: nunca se suponen; las de un OBJ, STL o
@@ -42,6 +42,7 @@ import zipfile
 
 import numpy as np
 
+from forms import kinds as FK
 from library import catalog as C
 
 VERSION = 2                              # 2: miniaturas con aristas vivas y de los sólidos
@@ -52,7 +53,7 @@ THUMB_PX = 256
 ZIP_MAX_FILES, ZIP_MAX_RATIO = 10_000, 200
 
 MESH_EXT = {".glb": "GLB", ".gltf": "glTF", ".obj": "OBJ", ".stl": "STL", ".ply": "PLY", ".3mf": "3MF"}
-SOLID_EXT = {".step": "STEP", ".stp": "STEP", ".iges": "IGES", ".igs": "IGES", ".pfform": "PhootFlow FORMS"}
+SOLID_EXT = {".step": "STEP", ".stp": "STEP", ".iges": "IGES", ".igs": "IGES", **{e: "PhootFlow FORMS" for e in FK.ALL}}
 NOT_OPEN = {".fbx": "FBX: ábrelo en su programa y expórtalo a GLB u OBJ.",
             ".usdz": "USDZ: ábrelo en su programa y expórtalo a GLB.",
             ".usd": "USD: ábrelo en su programa y expórtalo a GLB.",
@@ -76,6 +77,7 @@ UNIT_NAMES = {"mm": "milímetros", "cm": "centímetros", "m": "metros", "in": "p
 
 VIEWS = {"forms": "FORMS 3D", "sculpt": "SCULPT 3D"}
 SOLID_TYPE, MESH_TYPE = "model3d.part", "model3d"
+FORMS_TYPES = {"part": "model3d.part", "weld": "model3d.weld", "assembly": "model3d.assembly"}
 
 # Licencias (BL-04, BL-05). share: se puede compartir/entregar; credit: hay que citar al autor.
 LICENSES = {
@@ -773,8 +775,8 @@ def read(path: str, engine=None, want_scene: bool = False) -> tuple[dict, dict |
             sc = _read_mesh(path, ext, m)
         elif ext in (".step", ".stp", ".iges", ".igs"):
             _read_solid(path, ext, m, engine)
-        elif ext == ".pfform":
-            _read_pfform(path, m)
+        elif ext in FK.ALL:
+            _read_forms(path, m)
         elif ext == FIGURE_EXT:
             sc = _read_figure(path, m)
     except ModelError as e:
@@ -929,11 +931,12 @@ def _measure(path: str, m: dict, engine, stop=None, seconds: float | None = None
     return r
 
 
-def _read_pfform(path: str, m: dict) -> None:
+def _read_forms(path: str, m: dict) -> None:
+    """La copia de trabajo o el ZIP que se guarda en una carpeta (`forms.package`)."""
+    from forms import package as FP
     _size_of(path)
     try:
-        with open(path, encoding="utf-8") as f:
-            d = json.load(f)
+        d = FP.load_json(path)
     except (ValueError, UnicodeDecodeError):
         raise ModelError("El documento de FORMS está dañado.") from None
     if not isinstance(d, dict) or d.get("format") != "phootflow-form":
@@ -944,7 +947,11 @@ def _read_pfform(path: str, m: dict) -> None:
     m["parts"] = len(parts)
     m["solid"] = {"params": params, "engine": False}
     m["declared"] = {"tool": "PhootFlow FORMS"}
-    if d.get("kind") == "assembly":              # sin receta propia: se ve y se mide en FORMS
+    m["forms"] = d.get("kind") if d.get("kind") in FORMS_TYPES else "part"
+    said = FK.mismatch(path, m["forms"])
+    if said:
+        m["notes"].append(said)
+    if m["forms"] == "assembly":                 # sin receta propia: se ve y se mide en FORMS
         m["assembly"] = True
         m["copies"] = len(d.get("copies") or [])
         m["notes"].append(ASSEMBLY_NOTE)
@@ -954,7 +961,7 @@ def _read_pfform(path: str, m: dict) -> None:
 
 FIGURE_EXT, FIGURE_FORMAT = ".pfsculpt", "PhootFlow SCULPT"
 # Los documentos de los módulos 3D que ya cataloga su adaptador (`library.modules`): aquí solo se les pone la ficha.
-MODULE_DOCS = (("sculpt", "model3d.figure"), ("forms", "model3d.part"), ("forms", "model3d.assembly"))
+MODULE_DOCS = (("sculpt", "model3d.figure"), *(("forms", t) for t in FORMS_TYPES.values()))
 ASSEMBLY_NOTE = "Ensamblaje: sus piezas, medidas y miniatura se ven al abrirlo en FORMS."
 
 
@@ -982,20 +989,21 @@ def _read_figure(path: str, m: dict) -> dict:
 
 
 PF_NOTE = "Medidas y miniatura: con el motor de sólidos, o al abrirlo en FORMS."
-FORMS_FORMAT = SOLID_EXT[".pfform"]
+FORMS_FORMAT = SOLID_EXT[FK.OLD]
 SOLID_FORMATS = ("STEP", "IGES", FORMS_FORMAT)
 
 
 def _solid_scene(engine, path: str, r: dict | None, stop=None, seconds: float | None = None) -> tuple[dict, dict]:
     """La malla de un sólido para su miniatura, hecha por el motor (en su proceso): de lo que ya leyó `FI.look` (`r`)
-    o, en un .pfform, rehaciendo su receta. Cada cuerpo de un STEP/IGES va como referencia: sin unirlos, nada que pueda
-    fallar. Devuelve (escena, cuerpo del .pfform o {}). `ModelError` si no sale."""
+    o, en una pieza de FORMS, rehaciendo su receta. Cada cuerpo de un STEP/IGES va como referencia: sin unirlos, nada que pueda
+    fallar. Devuelve (escena, cuerpo de la pieza o {}). `ModelError` si no sale."""
     import shutil
     import tempfile
     import threading
     from forms import doc as FD
     from forms import export as FX
     from forms import importer as FI
+    from forms import package as FP
     from forms.engine import EngineError
     tmp = tempfile.mkdtemp(prefix="pf3d-")
     try:
@@ -1005,10 +1013,13 @@ def _solid_scene(engine, path: str, r: dict | None, stop=None, seconds: float | 
                 FI.bring(part, r, i, tmp, ref=True)
             plan, boxes = FD.plan(part, files=tmp), [b["bbox"] for b in r["bodies"]]
         else:
-            doc = FD.load(path)
+            doc, files = FD.load(path), os.path.dirname(path)
+            if FP.is_package(path):
+                FP.put(FP.read(path, ("files",))["files"], tmp)
+                files = tmp
             part = FD.first(doc)
-            plan, boxes = FD.plan(part, common=doc.get("params"), files=os.path.dirname(path)), []
-        diag = 200.0                             # .pfform: no se sabe antes; 200 mm da ≈ 0,5 mm de flecha
+            plan, boxes = FD.plan(part, common=doc.get("params"), files=files), []
+        diag = 200.0                             # de FORMS: no se sabe antes; 200 mm da ≈ 0,5 mm de flecha
         if boxes:
             diag = float(np.linalg.norm(np.max([b[1] for b in boxes], axis=0) - np.min([b[0] for b in boxes], axis=0)))
         late = threading.Event()
@@ -1189,7 +1200,7 @@ def index_one(cat, path: str, folder: str, engine=None, thumb=None, cfg_dir: str
         m["units"] = keep.get("units")
         if m["units"] and m.get("size"):
             m["size_mm"] = [round(v * UNITS_MM[m["units"]], 6) for v in m["size"]]
-    typ = SOLID_TYPE if m["kind"] == "solid" else MESH_TYPE
+    typ = FORMS_TYPES.get(m.get("forms"), SOLID_TYPE) if m["kind"] == "solid" else MESH_TYPE
     meta = {"m3d": m}
     if m["tris"]:
         meta["triangles"] = m["tris"]
@@ -1203,7 +1214,30 @@ def index_one(cat, path: str, folder: str, engine=None, thumb=None, cfg_dir: str
     if thumb is not None and sc is not None and cfg_dir:
         _paint(thumb, sc, m, a, cfg_dir)
         a = cat.update_asset(a["id"], by=by, source="import", meta={"m3d": m})
+    elif cfg_dir and m.get("forms") and _own_picture(path, m, a, cfg_dir):
+        a = cat.update_asset(a["id"], by=by, source="import", meta={"m3d": m})
     return a
+
+
+def _own_picture(path: str, m: dict, a: dict, cfg_dir: str) -> bool:
+    """La miniatura que un archivo de FORMS ya trae dentro: se ve sin el motor."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QImage
+
+    from forms import package as FP
+    try:
+        png = FP.read(path, ("png",))["png"] if FP.is_package(path) else None
+    except (OSError, ValueError):
+        return False
+    img = QImage.fromData(png, "PNG") if png else QImage()
+    if img.isNull() or max(img.width(), img.height()) > 4096:
+        return False
+    out = thumb_path(cfg_dir, {**a, "meta": {"m3d": m}})
+    os.makedirs(os.path.dirname(out), exist_ok=True)
+    if not img.scaled(THUMB_PX, THUMB_PX, Qt.KeepAspectRatio, Qt.SmoothTransformation).save(out, "PNG"):
+        return False
+    m["thumb"] = os.path.basename(out)
+    return True
 
 
 def _paint(thumb, sc: dict, m: dict, a: dict, cfg_dir: str, solid: bool = False) -> None:
@@ -1272,7 +1306,7 @@ def _solid_thumb(cat, a: dict, m: dict, engine, r, thumb, cfg_dir: str, stop, se
     except Exception as e:                       # noqa: BLE001 — un documento raro no para la lectura
         m["notes"].append(f"Sin miniatura ({type(e).__name__}).")
         return
-    if r is None and body:                       # .pfform: lo que da su receta
+    if r is None and body:                       # de FORMS: lo que da su receta
         lo, hi = body["bbox"]
         m["size"] = [float(z - y) for y, z in zip(lo, hi)]
         m["closed"] = bool(body.get("valid"))

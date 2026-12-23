@@ -31,6 +31,7 @@ def main() -> int:
     sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     try:
         from forms import occt_assembly as A
+        from forms import occt_export as X
         from forms import occt_import as I
         from forms import occt_ops as O
         from forms import occt_sheet as H
@@ -39,7 +40,7 @@ def main() -> int:
         return 1
     say(event="ready", engine="occt", version=O.version(), pid=os.getpid(),
         load_ms=round((time.perf_counter() - t) * 1000))
-    ops = {**O.OPS, **I.OPS, **A.OPS, **H.OPS}
+    ops = {**O.OPS, **I.OPS, **A.OPS, **H.OPS, **X.OPS}
     if a.test:
         ops.update({**O.TEST_OPS, **I.TEST_OPS})
     for line in sys.stdin:

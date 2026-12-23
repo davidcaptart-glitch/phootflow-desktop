@@ -85,6 +85,8 @@ P = {
         '<path d="M9 10l6 6-4 4H7l-3-5Z"/>'),
     'component': ('<path d="M12 3 20 7.5v9L12 21 4 16.5v-9Z"/><path d="M4 7.5 12 12l8-4.5M12 12v9"/>',
         '<path d="M4 7.5 12 12v9l-8-4.5Z"/>'),
+    'weld': ('<path d="M3 20V9h5v6h13v5Z"/><path d="M8 15l3-3M11 15l3-3"/><path d="M15 3v3M19.5 4.5l-2 2M21 9h-3"/>',
+        '<path d="M3 20V9h5v6h13v5Z"/>'),
     'to_sculpt': ('<rect x="2" y="8" width="8" height="8" rx="1"/><circle cx="18" cy="12" r="4"/><path d="M11 12h3M13 10l2 2-2 2"/>',
         '<circle cx="18" cy="12" r="4"/>'),
     'to_render': ('<rect x="2" y="8" width="8" height="8" rx="1"/><path d="M14 9h5l2 3-2 3h-5Z"/><path d="M11 12h2"/>',

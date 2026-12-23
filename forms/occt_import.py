@@ -69,6 +69,16 @@ def _walk(st, ct, label, loc, name: str, color: str, out: list, depth: int = 0) 
     out.append((s.Moved(here), name, _color(ct, label, s) or color))
 
 
+def walk(d) -> list:
+    """[(forma en su sitio, nombre, color)] de un documento leído."""
+    st, ct = XCAFDoc_DocumentTool.ShapeTool_s(d.Main()), XCAFDoc_DocumentTool.ColorTool_s(d.Main())
+    free, out = Sequence_TDF_Label(), []
+    st.GetFreeShapes(free)
+    for i in range(1, free.Length() + 1):
+        _walk(st, ct, free.Value(i), TopLoc_Location(), "", "", out)
+    return out
+
+
 def _read_step(path: str) -> tuple[list, str]:
     r = STEPCAFControl_Reader()
     r.SetNameMode(True)
@@ -80,12 +90,7 @@ def _read_step(path: str) -> tuple[list, str]:
     d = TDocStd_Document(TCollection_ExtendedString("XmlXCAF"))
     if not r.Transfer(d):
         raise ValueError("El STEP no trae ninguna forma")
-    st, ct = XCAFDoc_DocumentTool.ShapeTool_s(d.Main()), XCAFDoc_DocumentTool.ColorTool_s(d.Main())
-    free, out = Sequence_TDF_Label(), []
-    st.GetFreeShapes(free)
-    for i in range(1, free.Length() + 1):
-        _walk(st, ct, free.Value(i), TopLoc_Location(), "", "", out)
-    return out, units[0].Value(1).ToCString() if units[0].Length() else ""
+    return walk(d), units[0].Value(1).ToCString() if units[0].Length() else ""
 
 
 def _read_iges(path: str) -> tuple[list, str]:

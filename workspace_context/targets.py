@@ -25,7 +25,7 @@ from workspace_context.model import ENVIRONMENT, SESSION_TYPE, WORKSPACE, Availa
 # Extensiones de los documentos de cada entorno (las pruebas comprueban que coinciden con su módulo:
 # session_file.EXT, vector_model.EXT, flow_model.EXT, fashion_doc.EXT; importarlos aquí cargaría de más)
 ENV_EXTS = {"events": (".phootflow",), "vector": (".pfvector",), "flow": (".pfflow",), "fashion": (".pffashion",),
-            "render": (".pfscene", ".glb", ".obj"), "forms": (".pfform", ".step", ".stp", ".igs", ".iges"),
+            "render": (".pfscene", ".glb", ".obj"), "forms": (".pfpart", ".pfweld", ".pfasm", ".pfform", ".step", ".stp", ".igs", ".iges"),
             "sculpt": (".pfsculpt",)}
 
 # (nombre, icono, frase, palabras): las mismas frases que la píldora de entornos del Shell

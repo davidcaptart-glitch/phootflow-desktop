@@ -52,7 +52,7 @@ class Almacen(unittest.TestCase):
             S.STORE.save(self.cfg, self.d, version=False)
             v = S.STORE.snapshot(self.cfg, self.d)
             time.sleep(0.01)
-            z = v.replace(D.EXT, "z" + D.EXT)                  # una versión más nueva, también dañada
+            z = v.replace(".pfpart", "z.pfpart")                # una versión más nueva, también dañada
             with open(z, "wb") as f:
                 f.write(b"\0" * 500)
             size = os.path.getsize(self.path)
@@ -99,7 +99,7 @@ class Almacen(unittest.TestCase):
             json.dump({"format": D.FORMAT, "version": 1, "name": "Vieja", "features": [], "params": {}}, f)
         before = read(p)
         a, b = S.STORE.import_file(self.cfg, p), S.STORE.import_file(self.cfg, p)
-        self.assertNotEqual(a["id"], b["id"])
+        self.assertEqual((a["id"], len(S.listing(self.cfg))), (b["id"], 1))               # abrirlo dos veces es el mismo documento
         self.assertEqual(before, read(p))
         self.assertEqual(S.open(self.cfg, a["id"])[0]["version"], 2)
 

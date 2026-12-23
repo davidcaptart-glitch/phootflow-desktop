@@ -1,7 +1,7 @@
 """El motor de sólidos en su proceso: lanzarlo, hablarle, ponerle límites y matarlo (sin Qt).
 
 Una línea JSON por mensaje; lo grande va en archivos de la carpeta del trabajo (§6.5). Reglas:
-- El trabajador recibe una **copia** de la receta y solo escribe en su carpeta de trabajo: nunca ve el `.pfform`.
+- El trabajador recibe una **copia** de la receta y solo escribe en su carpeta de trabajo: nunca ve el documento.
 - Un trabajo a la vez. Pasado su tiempo, cancelado o caído, se mata el proceso entero y el siguiente trabajo arranca
   otro; quien llamó recibe un `EngineError` con `code`, nunca una espera sin fin.
 - En Windows va en un «job» del sistema: muere con PhootFlow (aunque PhootFlow se cierre de golpe) y no pasa de `mb`.

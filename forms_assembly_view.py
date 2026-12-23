@@ -13,6 +13,7 @@ import os
 import numpy as np
 from PySide6.QtCore import QTimer
 
+import forms_files as FF
 import forms_pictures as FP3
 import history.live as HL
 from forms import assembly as A
@@ -20,6 +21,7 @@ from forms import doc as D
 from forms import draft as DR
 from forms import gestures as G
 from forms import importer as IM
+from forms import kinds as K
 from forms import params as PA
 from forms import store as ST
 from forms_assembly_canvas import JOIN, TYPED
@@ -33,7 +35,7 @@ def size_text(size) -> str:
     return " × ".join(num(v, 1) for v in size) + " mm"
 
 
-class AssemblyView(Desk):
+class AssemblyView(FF.Files, Desk):
     def __init__(self, host, doc: dict, fresh: bool):
         super().__init__(host)
         import threading
@@ -61,6 +63,15 @@ class AssemblyView(Desk):
         self.v.toolWanted.connect(self.set_tool)
         self.v.glFailed.connect(lambda e: self._warn(tr("Este equipo no puede enseñar las piezas en 3D: ") + e))
         self.set_tool("select")
+
+    # --- sus archivos (`forms_files`)
+    STORE = A.STORE
+
+    def file_doc(self) -> dict:
+        return self.doc
+
+    def file_ready(self, solid: bool) -> str:
+        return "" if self.doc["copies"] else "El ensamblaje está vacío: añade antes una pieza"
 
     # --- lo que pregunta la ventana común de FORMS
     why, shown = "", {}
@@ -521,7 +532,7 @@ class AssemblyView(Desk):
     def pieces(self) -> list[dict]:
         """Lo que se puede traer de FORMS: {id, name, copies que ya hay}. Las que no tienen volumen no entran."""
         have = {(p.get("link") or {}).get("id"): sum(c["part"] == p["id"] for c in self.doc["copies"]) for p in self.doc["parts"]}
-        return [{**r, "here": have.get(r["id"], 0)} for r in FP3.listing(self.cfg) if r["kind"] == "form" and r.get("features") and r["state"] != "damaged"]
+        return [{**r, "here": have.get(r["id"], 0)} for r in FP3.listing(self.cfg) if r["kind"] != "assembly" and r.get("features") and r["state"] != "damaged"]
 
     def another(self, cid: str = "") -> None:
         cid = cid or (self.sel[0] if len(self.sel) == 1 else "")
@@ -670,7 +681,7 @@ class AssemblyView(Desk):
             self.a.save(tr("Guardada a mano") if version else None)
             self._last = self.doc
             if version:
-                self.ui.say(tr("Versión guardada"))
+                self._after_save()
         except OSError as e:
             self._warn(tr("No se ha podido guardar el ensamblaje: ") + str(e))
 
@@ -705,10 +716,13 @@ class AssemblyView(Desk):
 
     def drop(self, path: str) -> bool:
         """Soltar en el lienzo: un STEP, un IGES o una pieza de FORMS entran en el ensamblaje."""
-        if os.path.splitext(path)[1].lower() != D.EXT or A.is_assembly(path):
+        if not K.is_forms(path) or A.is_assembly(path):
             return self.open_path(path)
         try:
-            self.add_form(ST.STORE.import_file(self.cfg, path)["id"])
+            doc, note = ST.STORE.bring(self.cfg, path)
+            self.add_form(doc["id"])
+            if note:
+                self._info(note)
         except (OSError, ValueError) as e:
             self._warn(str(e))
         return True

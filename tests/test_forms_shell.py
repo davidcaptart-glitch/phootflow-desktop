@@ -209,7 +209,7 @@ class EnElShell(unittest.TestCase):
         self.assertEqual(SW._doc_title(self.sh, "forms"), "Placa")
         self.assertEqual(self.sh.tabs.tabs["forms"].name.text(), "Placa")
         self.assertEqual(SO.current_ref(self.sh), path)
-        for fill, want in ((SW._fill_photo_extras, "Exportar la pieza"), (SW._fill_window_extras, "Atajos de FORMS")):
+        for fill, want in ((SW._fill_photo_extras, "Guardar para otros programas"), (SW._fill_window_extras, "Atajos de FORMS")):
             m = QMenu()
             fill(self.sh, m)
             self.assertIn(want, " ".join(a.text() for a in m.actions()))

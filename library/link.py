@@ -28,7 +28,7 @@ PAYLOAD_VERSION = 1
 TYPE_ENV = {"photo": "studio", "image": "edits", "design": "graphics", "vector": "vector", "garment": "fashion", "model3d": "render"}
 SUBTYPE_ENV = {"document.layout": "flow", "image.cutout": "edits", "model3d.scene": "render", "model3d.part": "forms", "model3d.assembly": "forms",
                "model3d.figure": "sculpt"}
-DOC_EXT_ENV = {".pfvector": "vector", ".svg": "vector", ".pfflow": "flow", ".pffashion": "fashion", ".json": "graphics", ".pfscene": "render", ".pfform": "forms",
+DOC_EXT_ENV = {".pfvector": "vector", ".svg": "vector", ".pfflow": "flow", ".pffashion": "fashion", ".json": "graphics", ".pfscene": "render", ".pfpart": "forms", ".pfweld": "forms", ".pfasm": "forms", ".pfform": "forms",
                ".pfsculpt": "sculpt"}
 ENVS = ("events", "studio", "edits", "graphics", "vector", "flow", "fashion", "render", "forms", "sculpt")
 

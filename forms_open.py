@@ -10,10 +10,12 @@ from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QDialog, QFrame,
 import forms_pictures as FP3
 import render_icons as RI
 import theme as T
+from forms import kinds as K
 from forms_canvas import ACCENT
 from forms_panels import button, label, tr
 
-KINDS = {"form": "Pieza", "assembly": "Ensamblaje"}
+KINDS = {"form": "Pieza", "weld": "Pieza soldada", "assembly": "Ensamblaje"}
+ICONS = {"form": "component", "weld": "weld", "assembly": "asm_add"}
 STATE = {"damaged": "Dañad{}: se abrirá lo último bueno", "unsaved": "Sin guardar: se abrirá el autoguardado"}
 GAP = 5
 QSS = f"""
@@ -61,7 +63,7 @@ class _Card(QStyledItemDelegate):
             s = pm.size().scaled(pic.size().toSize(), Qt.KeepAspectRatio)
             p.drawPixmap(QRect(round(pic.center().x() - s.width() / 2), round(pic.center().y() - s.height() / 2), s.width(), s.height()), pm)
         else:                                                 # aún no está, o no se puede dibujar
-            ic = RI.pixmap("component" if r["kind"] == "form" else "asm_add", 28, ACCENT)
+            ic = RI.pixmap(ICONS[r["kind"]], 28, ACCENT)
             p.setOpacity(0.5)
             p.drawPixmap(round(pic.center().x() - 14), round(pic.center().y() - 14), ic)
             p.setOpacity(1)
@@ -287,7 +289,7 @@ class OpenDialog(QDialog):
         self.none.setAlignment(Qt.AlignCenter)
         lay.addWidget(self.none, 1)
         foot = QHBoxLayout()
-        disk = button("Un archivo del disco…", self.disk, "Un .pfform, un STEP, un IGES o un dibujo")
+        disk = button("Un archivo del disco…", self.disk, "Uno de PhootFlow (.pfpart, .pfweld, .pfasm), un STEP, un IGES o un dibujo")
         foot.addWidget(disk)
         foot.addStretch(1)
         no = button("Cancelar", self.reject)
@@ -344,7 +346,7 @@ class OpenDialog(QDialog):
             self.v.open_row(r)
 
     def disk(self) -> None:
-        p = self.v._open_path(tr("Qué archivo quieres abrir"), "FORMS, STEP, IGES y dibujos (*.pfform *.step *.stp *.igs *.iges *.pfvector *.svg)")
+        p = self.v._open_path(tr("Qué archivo quieres abrir"), "FORMS, STEP, IGES y dibujos (" + " ".join("*" + e for e in K.ALL) + " *.step *.stp *.igs *.iges *.pfvector *.svg)")
         if p:
             self.accept()
             self.v.open_path(p)

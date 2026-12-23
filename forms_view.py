@@ -1,10 +1,10 @@
 """FORMS: la ventana (distribución aprobada «FORMS A · Taller», D-200). Aquí, lo que hace; los paneles, en `forms_panels` y
 el lienzo, en `forms_canvas`.
 
-    python -m forms_view [pieza.pfform | pieza.step | pieza.iges]
+    python -m forms_view [pieza.pfpart | pieza.step | pieza.iges]
 
 En el carril del Shell (`app.py`) o suelta. Sin el motor de sólidos (`why`: la versión .exe, o un equipo donde no está) no se
-enseña la mesa de trabajo sino una pantalla que lo dice; nada se instala ni se descarga solo. Un documento (`.pfform`, `forms.store`) con una pieza a la
+enseña la mesa de trabajo sino una pantalla que lo dice; nada se instala ni se descarga solo. Un documento (`forms.kinds`, `forms.store`) con una pieza a la
 vez. Todo cambio pasa por `change(nombre, fn)`: un paso que se deshace, el sólido rehecho en otro hilo y guardado
 solo. Si algo falla se dice qué operación y por qué, y se sigue viendo el último sólido bueno.
 """
@@ -21,6 +21,7 @@ from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QApplication, QColorDialog, QFileDialog, QInputDialog, QMessageBox, QWidget
 
 import forms_combine_card as CC
+import forms_files as FF
 import forms_move_card as MC
 import forms_pictures as FP3
 import forms_prefs as FPR
@@ -34,6 +35,7 @@ from forms import engine as E
 from forms import export as X
 from forms import gestures as G
 from forms import importer as IM
+from forms import kinds as K
 from forms import params as PA
 from forms import session as SS
 from forms import source as SR
@@ -132,7 +134,7 @@ class Desk(QWidget):
         return True
 
 
-class FormsView(Desk):
+class FormsView(FF.Files, Desk):
     def __init__(self, cfg: str, engine=None, shell=None, parent=None):
         super().__init__(parent)
         import forms_panels as FPN
@@ -974,36 +976,21 @@ class FormsView(Desk):
         self.change("Actualizar desde el dibujo", go)
 
     # ------------------------------------------------------------------ sacar
-    def export_dialog(self) -> None:
-        if self.why:
-            self._info(tr("FORMS no puede exportar aquí: falta el motor que calcula las piezas."))
-            return
-        if self.s.shown is None or not self.s.shown.get("body"):
-            self.ui.say(tr("Aún no hay pieza que exportar"))
-            return
-        import free_export as FE
-        import free_export_ui as FEU
-        if FEU.deny(self, "forms", FE.PRINT, tr("Exportar para fabricar (STEP, STL, 3MF)")):
-            return                         # versión gratuita (D-281); guardar la pieza sigue igual
-        p = self._save_path(tr("Exportar la pieza"), self.s.doc["name"] + ".step", "STEP (*.step);;STL (*.stl);;3MF (*.3mf)")
-        if p:
-            self.export(p)
+    # --- sus archivos (`forms_files`)
+    STORE = ST.STORE
 
-    def export(self, path: str) -> None:
-        def end(r, err):
-            if err is not None:
-                self._warn(tr("No se ha exportado.") + "\n" + str(err))
-                return
-            from export_visible import note_exports
-            note_exports([path], self.path() if not self.fresh else "", "forms")
-            text = tr("Guardado y vuelto a leer: el volumen coincide") + f" ({num(r['volume'] / 1000)} cm³)."
-            for t in r["say"] + r["threads"]:
-                text += "\n\n" + t
-            if r["warnings"]:
-                text += "\n\n" + tr("Se ha exportado sin esto, que tiene un fallo:") + "\n" + "\n".join(r["warnings"])
-            self._info(text)
-        self.work(lambda: X.export(self.engine, self.part, path, common=self.s.doc["params"], files=self.s.files), end,
-                  "Exportando… Calcula la hélice de las roscas: puede tardar" if X.helices(self.part) else "Exportando…")
+    def file_doc(self) -> dict:
+        return self.s.doc
+
+    def file_ready(self, solid: bool) -> str:
+        if self.why:
+            return "FORMS no puede exportar aquí: falta el motor que calcula las piezas"
+        if solid and (self.s.shown is None or not self.s.shown.get("body")):
+            return "Aún no hay pieza que exportar"
+        return "Dibuja antes algo: la pieza está vacía" if self.fresh else ""
+
+    def file_sheet(self) -> bool:
+        return not self.ui.unfold_btn.isHidden()
 
     # ------------------------------------------------------------------ documento
     def to_render(self) -> bool:
@@ -1034,7 +1021,8 @@ class FormsView(Desk):
             ST.STORE.save(self.cfg, doc)
             if version:
                 ST.STORE.snapshot(self.cfg, doc, label=tr("Guardada a mano"))
-                self.ui.say(tr("Versión guardada"))
+                self._last = doc
+                self._after_save()
             self._last = doc
         except OSError as e:
             self._warn(tr("No se ha podido guardar la pieza: ") + str(e))
@@ -1099,19 +1087,27 @@ class FormsView(Desk):
         if ext in DRAW_EXT and self.leave_assembly():
             self.import_drawing(path)
             return True
-        if ext == D.EXT:
+        if K.is_forms(path):
+            if self.front.busy:
+                self.front.ui.say(tr("Espera un momento: aún está calculando"))
+                return False
+            self.front.save_now()                             # que lo de ahora se compare con el archivo tal como está
             try:
-                if A.is_assembly(path):
-                    return self.open_assembly(A.bring(self.cfg, path)["id"])
-                return self.open_id(ST.STORE.import_file(self.cfg, path)["id"])
+                asm = A.is_assembly(path)
+                doc, note = (A.bring if asm else ST.STORE.bring)(self.cfg, path)
+                ok = (self.open_assembly if asm else self.open_id)(doc["id"])
             except (OSError, ValueError) as e:
-                self._warn(str(e))
+                self._warn(tr("No se puede abrir «{}».").format(os.path.basename(path)) + " " + str(e))
+                return False
+            if ok and note:
+                self._info(note)
+            return ok
         return False
 
     @staticmethod
     def _called(path: str) -> str:
-        """Cómo se llama un archivo para el usuario: una pieza guardada, por su nombre y no «proyecto.pfform»."""
-        if os.path.basename(path) == ST.STORE.project_file:
+        """Cómo se llama un archivo para el usuario: una pieza guardada, por su nombre y no «proyecto.pfpart»."""
+        if os.path.basename(path) in ST.STORE.names:
             try:
                 return ST.STORE.read(path)["name"]
             except (OSError, ValueError, TypeError, KeyError):
@@ -1148,7 +1144,7 @@ class FormsView(Desk):
     @staticmethod
     def _drops(u) -> str:
         p = u.toLocalFile()
-        return p if os.path.splitext(p)[1].lower() in (*CAD_EXT, *DRAW_EXT, D.EXT) else ""
+        return p if os.path.splitext(p)[1].lower() in (*CAD_EXT, *DRAW_EXT, *K.ALL) else ""
 
     def dropEvent(self, e) -> None:
         p = next(filter(None, map(self._drops, e.mimeData().urls())), "")
