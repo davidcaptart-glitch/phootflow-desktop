@@ -677,3 +677,73 @@ test("Stripe caído al cambiar: 503, la petición se cierra y el siguiente clic 
   assert.equal(precios(E, sub), "price_crv_m");
   assert.equal(await contr(lid), "PF-CRV:activa,PF-DES:terminada");
 });
+
+// ------------------------------------------------------------------------------- backoffice: contratación y planes
+test("admin: contratar a mano, cambiar y retirar; lo de Stripe no se toca", conPg, async () => {
+  const E = entorno();
+  const cli = await persona();
+  const { lid } = await comprar(E, cli);                                // PF-DES de Stripe
+  const own = await administrador("owner");
+  const sop = await administrador("soporte");
+  assert.equal((await E.mandar(sop, { accion: "contratar", licencia: lid, producto: "PF-PHO", motivo: "cortesía" }))
+    .body.error, "sin_permiso");
+  assert.equal((await E.mandar(own, { accion: "contratar", licencia: lid, producto: "PF-PHO" })).body.error,
+    "falta_motivo");
+  const c = await E.mandar(own, { accion: "contratar", licencia: lid, producto: "PF-PHO", motivo: "cortesía de feria" });
+  assert.equal(c.status, 200, JSON.stringify(c.body));
+  assert.equal(c.body.origen, "manual");
+  assert.equal((await E.mandar(own, { accion: "contratar", licencia: lid, producto: "PF-DES", motivo: "otra vez" }))
+    .body.error, "ya_incluido");
+  const f = await E.mandar(sop, { accion: "licencia", licencia: lid });
+  const stripeC = f.body.contrataciones.find((x) => x.origen === "stripe");
+  assert.equal((await E.mandar(own, { accion: "contratacion", id: stripeC.id, cambios: { estado: "terminada" },
+    motivo: "quitarla a mano" })).body.error, "de_stripe");
+  assert.equal((await E.mandar(own, { accion: "contratacion", id: c.body.id, cambios: { estado: "impagada" },
+    motivo: "probar" })).body.error, "falta_gracia");
+  const t = await E.mandar(own, { accion: "contratacion", id: c.body.id, cambios: { estado: "terminada" },
+    motivo: "se acabó la feria" });
+  assert.equal(t.body.estado, "terminada");
+  assert.equal(await contr(lid), "PF-DES:activa,PF-PHO:terminada");
+  assert.equal(await psql(`select count(*) from public.historial where licencia_id = '${lid}'
+    and accion in ('contratar', 'cambiar')`), "2");
+});
+
+test("admin: conceder un derecho y quitarlo", conPg, async () => {
+  const E = entorno();
+  const cli = await persona();
+  const { lid } = await comprar(E, cli);
+  const own = await administrador("owner");
+  const k = await E.mandar(own, { accion: "conceder", licencia: lid, derecho: "environment.flow.access",
+    hasta: "2027-06-01T00:00:00Z", motivo: "probar FLOW para un álbum" });
+  assert.equal(k.status, 200, JSON.stringify(k.body));
+  assert.equal((await E.mandar(own, { accion: "conceder", licencia: lid, derecho: "no.existe",
+    motivo: "derecho inventado" })).body.error, "peticion");
+  const q = await E.mandar(own, { accion: "quitar_concesion", id: k.body.id, motivo: "ya no hace falta" });
+  assert.ok(Date.parse(q.body.hasta) <= Date.now() + 1000);
+  const l = await E.mandar(own, { accion: "licencia", licencia: lid });
+  assert.equal(l.body.concesiones.length, 1);                           // no se borra: queda con su fin
+});
+
+test("admin: un plan nuevo solo si el precio de Stripe cuadra", conPg, async () => {
+  const E = entorno();
+  const own = await administrador("owner");
+  const fin = await administrador("finanzas");
+  const price = "price_nuevo_" + Math.random().toString(36).slice(2, 8) + "_m";
+  E.sim.precio(price, { importe: 1299, moneda: "eur", intervalo: "month" });
+  const base = { accion: "plan_crear", producto: "PF-DES", periodo: "mensual", moneda: "EUR", stripe_price: price,
+    motivo: "precio de lanzamiento" };
+  assert.equal((await E.mandar(fin, { ...base, precio_cent: 1299 })).body.error, "sin_permiso");
+  const mal = await E.mandar(own, { ...base, precio_cent: 999 });
+  assert.equal(mal.status, 409);
+  assert.equal(mal.body.error, "precio_no_cuadra");
+  assert.equal(mal.body.stripe.importe_cent, 1299);
+  assert.equal((await E.mandar(own, { ...base, precio_cent: 1299, periodo: "anual" })).body.error, "precio_no_cuadra");
+  assert.equal((await E.mandar(own, { ...base, precio_cent: 1299, stripe_price: "price_no_esta" })).status, 404);
+  const ok = await E.mandar(own, { ...base, precio_cent: 1299 });
+  assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  assert.equal((await E.mandar(own, { ...base, precio_cent: 1299 })).body.error, "precio_usado");
+  const ls = await E.mandar(fin, { accion: "planes" });
+  assert.ok(ls.body.planes.some((p) => p.stripe_price === price && p.activo));
+  const off = await E.mandar(own, { accion: "plan_activo", plan: ok.body.id, activo: false, motivo: "fin de oferta" });
+  assert.equal(off.body.activo, false);
+});

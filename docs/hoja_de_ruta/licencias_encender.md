@@ -78,7 +78,7 @@ Primero en `phootflow-pruebas` con Stripe en **modo de pruebas**; en `phootflow`
    cobrar, **cancelar la suscripción** (decisión n.º 5). Correos de pago fallido y de tarjeta caducada, activados.
 6. **Clave restringida** (Developers › API keys › Create restricted key), con escritura solo en Customers, Checkout
    Sessions, Subscriptions, Customer portal y **Refunds** (para devolver desde el backoffice), y lectura en Invoices,
-   Charges, Disputes y Events. Nunca la clave secreta entera.
+   Charges, Disputes, Events y Prices (para enlazar planes desde el backoffice). Nunca la clave secreta entera.
 7. **Aplicar la 005 y la 008**, en ese orden (SQL Editor; cada una es una transacción). Para deshacer: `008_pagos_down`
    y después `005_licencia_cuenta_down`. Exponer el esquema `licencia` a la API (Settings › API › Exposed schemas),
    junto a `identidad`. Solo la clave de servicio puede ejecutar sus funciones: lo fijan los `grant`.
@@ -117,11 +117,12 @@ Primero en `phootflow-pruebas` con Stripe en **modo de pruebas**; en `phootflow`
 - Probado en local: `tienda` y `pagos` con Node contra el Stripe simulado (`tests/stripe_simulado.mjs`) y esa base (17
   pruebas): firma mala o vieja, avisos repetidos y desordenados, impago de 14 días, reembolso parcial y total,
   cancelación, disputa, huérfano, Stripe caído y reintento, prueba gratuita, y sin Stripe encendido.
-- Probado en local: el backoffice sin pantallas (migración 010 y función `admin`, 6 pruebas de SQL y 6 de Node):
+- Probado en local: el backoffice sin pantallas (migración 010 y función `admin`, 6 pruebas de SQL y 9 de Node):
   doble factor obligatorio, permisos por rol (`_shared/admin_permisos.json`), motivo en lo de dinero, conceder, roles
   y ver claves; auditoría de solo añadir; nunca sin un `owner`; buscar sin comodines; devolver parte y luego el resto
   (el aviso de Stripe quita el acceso al final); reprocesar un aviso que falló; alargar la prueba; liberar sin el
-  límite del cliente.
+  límite del cliente; contratar a mano sin tocar lo de Stripe; conceder y quitar; un plan solo si su precio de
+  Stripe cuadra.
 - No probado así: Stripe de verdad (la forma real de sus objetos, Checkout, Tax, el portal y los reintentos), Deno,
   PostgREST y `verify_jwt`. Eso es el paso 11.
 - **Falta, y no es de L2**:

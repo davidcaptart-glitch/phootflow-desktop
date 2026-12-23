@@ -13,15 +13,56 @@
     "errores.ver": "Ver los errores",
     "errores.gestionar": "Cambiar el estado, «corregido en» y las notas",
     "errores.contacto": "Ver titular y correo en las muestras con «contactarme»",
-    "errores.borrar": "Olvidar un equipo y borrar grupos"
+    "errores.borrar": "Olvidar un equipo y borrar grupos",
+    "contratacion.editar": "Contratar a mano, cambiar o retirar contrataciones que no son de Stripe, y conceder o quitar derechos",
+    "catalogo.ver": "Ver los planes y sus precios",
+    "catalogo.editar": "Crear planes enlazados a un precio de Stripe y activarlos o apagarlos"
   },
   "roles": {
-    "owner": ["clientes.ver", "licencias.clave", "licencias.liberar", "licencias.conceder", "pagos.ver",
-              "pagos.reprocesar", "pagos.devolver", "auditoria.ver", "roles.dar", "errores.ver",
-              "errores.gestionar", "errores.contacto", "errores.borrar"],
-    "soporte": ["clientes.ver", "licencias.liberar", "licencias.conceder", "pagos.ver", "errores.ver",
-                "errores.gestionar", "errores.contacto"],
-    "finanzas": ["clientes.ver", "pagos.ver", "pagos.reprocesar", "pagos.devolver", "auditoria.ver"]
+    "owner": [
+      "clientes.ver",
+      "licencias.clave",
+      "licencias.liberar",
+      "licencias.conceder",
+      "pagos.ver",
+      "pagos.reprocesar",
+      "pagos.devolver",
+      "auditoria.ver",
+      "roles.dar",
+      "errores.ver",
+      "errores.gestionar",
+      "errores.contacto",
+      "errores.borrar",
+      "contratacion.editar",
+      "catalogo.ver",
+      "catalogo.editar"
+    ],
+    "soporte": [
+      "clientes.ver",
+      "licencias.liberar",
+      "licencias.conceder",
+      "pagos.ver",
+      "errores.ver",
+      "errores.gestionar",
+      "errores.contacto",
+      "catalogo.ver"
+    ],
+    "finanzas": [
+      "clientes.ver",
+      "pagos.ver",
+      "pagos.reprocesar",
+      "pagos.devolver",
+      "auditoria.ver",
+      "catalogo.ver"
+    ]
   },
-  "con_motivo": ["licencias.liberar", "licencias.conceder", "pagos.devolver", "roles.dar", "licencias.clave"]
+  "con_motivo": [
+    "licencias.liberar",
+    "licencias.conceder",
+    "pagos.devolver",
+    "roles.dar",
+    "licencias.clave",
+    "contratacion.editar",
+    "catalogo.editar"
+  ]
 }

@@ -697,8 +697,13 @@ enlaces desde la web pública. Dos dominios en la misma app, cada uno con sus pe
 auditoría, `admin_buscar`, `admin_cliente`, `admin_pagos_pendientes`, `admin_evento`, `admin_factura`,
 `admin_prueba_alargar`, `admin_liberar`, `admin_auditoria_ver`, `admin_rol_poner`) y la función `admin` (acciones
 `yo`, `buscar`, `cliente`, `claves`, `pagos_pendientes`, `reprocesar`, `devolver`, `prueba_alargar`, `liberar`,
-`auditoria`, `rol_poner`). Falta de §8.1: contratación, catálogo y planes por la web (siguen en `admin_licencias_gui.py`)
-y la app `apps/admin`, que espera a sus láminas. «Registro de errores» añade su módulo y sus `errores.*` al JSON.
+`auditoria`, `rol_poner`) y, desde el 23/12, contratación y planes: `licencia` (ficha con contrataciones de todo
+origen, concesiones e historial), `contratar` (a mano, origen `manual`; `ya_incluido` y `sin_producto_compatible`
+como en la tienda), `contratacion` (estado, fin, gracia, cancelar al final; **nunca** una de origen `stripe`:
+`de_stripe`), `conceder`, `quitar_concesion` (acaba ahora, no se borra), `planes`, `plan_crear` (solo si el precio
+de Stripe cuadra en importe, moneda, periodo y activo: `precio_no_cuadra` con lo que dice Stripe; un precio, un plan)
+y `plan_activo`. Falta de §8.1: editar productos y composiciones con `migrar_clientes` (siguen en
+`admin_licencias_gui.py`) y la app `apps/admin`, que espera a sus láminas. «Registro de errores» añade su módulo y sus `errores.*` al JSON.
 
 ### 8.2 Acceso
 

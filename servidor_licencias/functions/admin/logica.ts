@@ -7,7 +7,8 @@
 // conceder, roles y ver claves piden además un motivo, y todo lo que cambia algo (y ver una clave) queda en
 // `admin_auditoria`. La web nunca lleva la clave de servicio.
 // Errores: {error} con 400 peticion / falta_motivo / importe, 401 sin_sesion, 403 doble_factor / sin_permiso /
-// cuenta_inactiva, 404 no_existe / no_encontrado, 409 ya_procesado / sin_cargo / ultimo_owner, 429 demasiadas,
+// cuenta_inactiva, 404 no_existe / no_encontrado, 409 ya_procesado / sin_cargo / ultimo_owner / ya_incluido /
+// sin_producto_compatible / de_stripe (eso lo manda el proveedor) / precio_usado / precio_no_cuadra, 429 demasiadas,
 // 503 proveedor, 500 servidor.
 import permisos from "../_shared/admin_permisos.json" with { type: "json" };
 import { ErrorProveedor, type Proveedor } from "../_shared/proveedor_stripe.ts";
@@ -35,9 +36,13 @@ const PERMISO: Record<string, string | null> = {
   yo: null, buscar: "clientes.ver", cliente: "clientes.ver", claves: "licencias.clave",
   pagos_pendientes: "pagos.ver", reprocesar: "pagos.reprocesar", devolver: "pagos.devolver",
   prueba_alargar: "licencias.conceder", liberar: "licencias.liberar", auditoria: "auditoria.ver", rol_poner: "roles.dar",
+  licencia: "clientes.ver", contratar: "contratacion.editar", contratacion: "contratacion.editar",
+  conceder: "contratacion.editar", quitar_concesion: "contratacion.editar", planes: "catalogo.ver",
+  plan_crear: "catalogo.editar", plan_activo: "catalogo.editar",
 };
-const ESTADO: Record<string, number> = { peticion: 400, no_existe: 404, no_encontrado: 404, ultimo_owner: 409,
-  cuenta_inactiva: 403 };
+const ESTADO: Record<string, number> = { peticion: 400, falta_gracia: 400, no_existe: 404, no_encontrado: 404,
+  ultimo_owner: 409, cuenta_inactiva: 403, ya_incluido: 409, sin_producto_compatible: 409, de_stripe: 409,
+  precio_usado: 409 };
 
 class Fallo extends Error {
   status: number;
@@ -95,6 +100,13 @@ async function llamar(deps: Deps, fn: string, args: Record<string, unknown>): Pr
 }
 
 const texto = (v: unknown, max: number) => typeof v === "string" && v.length <= max ? v : null;
+// Fecha ISO o null; cualquier otra cosa es una petición mala.
+const fecha = (v: unknown): string | null => {
+  if (v == null || v === "") return null;
+  const t = texto(v, 40);
+  if (!t || isNaN(Date.parse(t))) throw new Fallo(400, "peticion");
+  return new Date(t).toISOString();
+};
 const uuid = (v: unknown) => {
   const t = texto(v, 36);
   if (!t || !UUID.test(t)) throw new Fallo(400, "peticion");
@@ -231,6 +243,88 @@ export async function manejar(req: Request, deps: Deps): Promise<Response> {
         const r = await llamar(deps, "licencia.admin_rol_poner", { usuario, rol: nuevo, por: quien }) as
           { antes: string | null; despues: string | null };
         await auditar("usuario:" + usuario, { rol: r.antes }, { rol: r.despues });
+        return json(200, r, h);
+      }
+      case "licencia": {
+        const r = await llamar(deps, "licencia.admin_licencia", { licencia: uuid(cuerpo.licencia) });
+        if (!r) throw new Fallo(404, "no_existe");
+        return json(200, r, h);
+      }
+      case "contratar": {
+        const licencia = uuid(cuerpo.licencia);
+        const producto = texto(cuerpo.producto, 40);
+        if (!producto || !/^(PF|WS|SV)-[A-Z0-9-]+$/.test(producto)) throw new Fallo(400, "peticion");
+        const plan = cuerpo.plan == null ? null : uuid(cuerpo.plan);
+        const fin = fecha(cuerpo.fin);
+        const r = await llamar(deps, "licencia.admin_contratar", { licencia, producto, plan, fin, motivo, quien });
+        await auditar("licencia:" + licencia, null, r);
+        return json(200, r, h);
+      }
+      case "contratacion": {
+        const id = uuid(cuerpo.id);
+        const c = cuerpo.cambios as Record<string, unknown>;
+        if (!c || typeof c !== "object" || Array.isArray(c)) throw new Fallo(400, "peticion");
+        const cambios: Record<string, unknown> = {};
+        if ("estado" in c) {
+          if (!["activa", "impagada", "suspendida", "terminada"].includes(String(c.estado))) throw new Fallo(400, "peticion");
+          cambios.estado = c.estado;
+        }
+        for (const k of ["fin_periodo", "gracia_hasta"]) if (k in c) cambios[k] = fecha(c[k]);
+        if ("cancelar_al_final" in c) cambios.cancelar_al_final = c.cancelar_al_final === true;
+        if (!Object.keys(cambios).length) throw new Fallo(400, "peticion");
+        const r = await llamar(deps, "licencia.admin_contratacion", { id, cambios, quien });
+        await auditar("contratacion:" + id, null, r);
+        return json(200, r, h);
+      }
+      case "conceder": {
+        const licencia = uuid(cuerpo.licencia);
+        const derecho = texto(cuerpo.derecho, 80);
+        if (!derecho || !/^[a-z_]+(\.[a-z_]+(-[a-z_]+)*)+$/.test(derecho)) throw new Fallo(400, "peticion");
+        const r = await llamar(deps, "licencia.admin_conceder", { licencia, derecho, hasta: fecha(cuerpo.hasta), motivo,
+          quien });
+        await auditar("licencia:" + licencia, null, r);
+        return json(200, r, h);
+      }
+      case "quitar_concesion": {
+        const id = uuid(cuerpo.id);
+        const r = await llamar(deps, "licencia.admin_quitar_concesion", { id, quien });
+        await auditar("concesion:" + id, null, r);
+        return json(200, r, h);
+      }
+      case "planes":
+        return json(200, { planes: await llamar(deps, "licencia.admin_planes", {}) }, h);
+      case "plan_crear": {
+        const producto = texto(cuerpo.producto, 40);
+        const periodo = texto(cuerpo.periodo, 10);
+        const precio = Number(cuerpo.precio_cent);
+        const moneda = (texto(cuerpo.moneda, 3) ?? "EUR").toUpperCase();
+        const price = texto(cuerpo.stripe_price, 255);
+        if (!producto || !periodo || !["mensual", "anual"].includes(periodo) || !Number.isInteger(precio) || precio < 0 ||
+            !/^[A-Z]{3}$/.test(moneda) || !price || !/^price_[A-Za-z0-9_]+$/.test(price)) {
+          throw new Fallo(400, "peticion");
+        }
+        if (!deps.proveedor) throw new Fallo(503, "proveedor");
+        // el importe lo dice Stripe, no quien escribe: si no cuadra, no se guarda
+        let p;
+        try {
+          p = await deps.proveedor.leerPrecio(price);
+        } catch (e) {
+          if (e instanceof ErrorProveedor && e.status === 404) throw new Fallo(404, "no_existe");
+          throw e;
+        }
+        if (!p.activo || p.importe_cent !== precio || p.moneda !== moneda || p.periodo !== periodo) {
+          return json(409, { error: "precio_no_cuadra", stripe: { importe_cent: p.importe_cent, moneda: p.moneda,
+            periodo: p.periodo, activo: p.activo } }, h);
+        }
+        const r = await llamar(deps, "licencia.admin_plan_crear", { producto, nombre: texto(cuerpo.nombre, 80) ?? "",
+          periodo, precio_cent: precio, moneda, stripe_price: price, quien });
+        await auditar("plan:" + (r as { id: string }).id, null, r);
+        return json(200, r, h);
+      }
+      case "plan_activo": {
+        const plan = uuid(cuerpo.plan);
+        const r = await llamar(deps, "licencia.admin_plan_activo", { plan, activo: cuerpo.activo === true, quien });
+        await auditar("plan:" + plan, null, r);
         return json(200, r, h);
       }
       default:

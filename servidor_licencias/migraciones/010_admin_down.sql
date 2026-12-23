@@ -13,6 +13,14 @@ drop function if exists licencia.admin_factura(uuid);
 drop function if exists licencia.admin_prueba_alargar(uuid, integer, text);
 drop function if exists licencia.admin_liberar(uuid, text);
 drop function if exists licencia.admin_auditoria_ver(timestamptz, integer);
+drop function if exists licencia.admin_contratar(uuid, text, uuid, timestamptz, text, text);
+drop function if exists licencia.admin_contratacion(uuid, jsonb, text);
+drop function if exists licencia.admin_conceder(uuid, text, timestamptz, text, text);
+drop function if exists licencia.admin_quitar_concesion(uuid, text);
+drop function if exists licencia.admin_licencia(uuid);
+drop function if exists licencia.admin_plan_crear(text, text, text, integer, text, text, text);
+drop function if exists licencia.admin_plan_activo(uuid, boolean, text);
+drop function if exists licencia.admin_planes();
 
 drop table if exists public.admin_auditoria;
 drop function if exists public.admin_auditoria_fija();

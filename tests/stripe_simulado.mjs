@@ -139,6 +139,10 @@ export class StripeSimulado {
       return guardar(s);
     }
     if ((p = /^\/checkout\/sessions\/([\w]+)$/.exec(ruta))) return this.sesiones[p[1]] ? resp(200, this.sesiones[p[1]]) : no();
+    if ((p = /^\/prices\/([\w]+)$/.exec(ruta))) {
+      const pr = this.precios?.[p[1]];
+      return pr ? resp(200, pr) : no();
+    }
     if ((p = /^\/invoices\/([\w]+)$/.exec(ruta))) return this.facturas[p[1]] ? resp(200, this.facturas[p[1]]) : no();
     if ((p = /^\/charges\/([\w]+)$/.exec(ruta))) return this.cargos[p[1]] ? resp(200, this.cargos[p[1]]) : no();
     if ((p = /^\/disputes\/([\w]+)$/.exec(ruta))) return this.disputas[p[1]] ? resp(200, this.disputas[p[1]]) : no();
@@ -176,6 +180,11 @@ export class StripeSimulado {
     this.facturas[f.id] = f;
     if (ultima || pagada) s.latest_invoice = f.id;
     return f;
+  }
+  // Un precio como los del panel de Stripe (para enlazar planes en el backoffice).
+  precio(id, { importe = 1000, moneda = "eur", intervalo = "month", producto = "prod_x", activo = true } = {}) {
+    (this.precios ??= {})[id] = { id, object: "price", product: producto, unit_amount: importe, currency: moneda,
+      active: activo, recurring: intervalo ? { interval: intervalo, interval_count: 1 } : null };
   }
   sacar() { const e = this.pendientes ?? []; this.pendientes = []; return e; }
 

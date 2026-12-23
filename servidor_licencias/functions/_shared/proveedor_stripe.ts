@@ -60,7 +60,12 @@ export interface Proveedor {
   // Devuelve `importe` céntimos de un cargo. `clave` = idempotencia: la misma devolución pedida dos veces sale una.
   reembolsar(cargo: string, importe: number, clave: string): Promise<{ ref: string }>;
   enlacePortal(cliente: string, volver: string): Promise<string>;
+  // Para enlazar un plan nuevo (backoffice): lo que dice Stripe de un price_….
+  leerPrecio(price: string): Promise<Precio>;
 }
+
+export type Precio = { ref: string; producto: string | null; importe_cent: number | null; moneda: string;
+  periodo: string | null; activo: boolean };
 
 export type Cambio = { item: string | null; price: string | null };
 
@@ -271,6 +276,13 @@ export function stripe(clave: string, fetcher: Fetch, ahora: () => number = Date
       const r = await api("POST", "/refunds", { charge: id(cargo), amount: importe, reason: "requested_by_customer" },
         clave);
       return { ref: r.id };
+    },
+    async leerPrecio(price) {
+      const p = await api("GET", `/prices/${id(price)}`);
+      const iv = p.recurring?.interval_count === 1 ? p.recurring?.interval : null;
+      return { ref: p.id, producto: ref(p.product), importe_cent: Number.isInteger(p.unit_amount) ? p.unit_amount : null,
+        moneda: String(p.currency || "").toUpperCase(), periodo: iv === "month" ? "mensual" : iv === "year" ? "anual" : null,
+        activo: !!p.active };
     },
     async enlacePortal(cliente, volver) {
       const s = await api("POST", "/billing_portal/sessions", { customer: id(cliente), return_url: volver });

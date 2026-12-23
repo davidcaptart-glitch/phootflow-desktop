@@ -193,6 +193,154 @@ language sql stable security definer set search_path = '' as $$
             order by cuando desc limit least(greatest(coalesce(n, 50), 1), 200)) a
 $$;
 
+-- ------------------------------------------------------------------------- contratación y catálogo
+-- Lo de admin_licencias_comercial.py por la web. Nunca toca una contratación de origen 'stripe': esa la manda el
+-- proveedor (un cambio a mano se perdería con el próximo aviso). Todo deja su fila en `historial`.
+create or replace function licencia.admin_contratar(licencia uuid, producto text, plan uuid, fin timestamptz,
+                                                    motivo text, quien text) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare
+    prod public.productos;
+    comp uuid;
+    c public.contrataciones;
+begin
+    perform 1 from public.licencias where id = licencia for update;
+    if not found then raise exception 'no_existe'; end if;
+    select * into prod from public.productos x where x.codigo = producto and x.activo;
+    if not found then raise exception 'peticion'; end if;
+    if plan is not null and not exists (select 1 from public.planes x where x.id = plan and x.producto = prod.codigo)
+    then raise exception 'peticion'; end if;
+    select id into comp from public.composiciones x where x.producto = prod.codigo order by version desc limit 1;
+    if comp is null then raise exception 'peticion'; end if;
+    if (select derechos from public.composiciones where id = comp) <@ licencia.derechos_vivos(licencia) then
+        raise exception 'ya_incluido';                -- cobrarlo dos veces o regalar lo que ya tiene
+    end if;
+    if prod.categoria = 'workspace' and not exists (
+        select 1 from public.workspace_compatibles w join public.contrataciones x on x.producto = w.producto
+         where w.workspace = prod.codigo and x.licencia_id = licencia and x.estado in ('activa', 'impagada')) then
+        raise exception 'sin_producto_compatible';
+    end if;
+    insert into public.contrataciones (licencia_id, producto, composicion_id, plan_id, estado, fin_periodo, origen,
+                                       motivo)
+    values (licencia, prod.codigo, comp, plan, 'activa', fin, 'manual', motivo) returning * into c;
+    insert into public.historial (licencia_id, quien, accion, despues)
+    values (licencia, quien, 'contratar', to_jsonb(c));
+    return to_jsonb(c);
+end $$;
+
+-- Cambiar estado, fin o «cancelar al final». Impagada necesita el fin de la gracia.
+create or replace function licencia.admin_contratacion(id uuid, cambios jsonb, quien text) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare
+    c public.contrataciones;
+    n public.contrataciones;
+    k text;
+begin
+    select * into c from public.contrataciones x where x.id = admin_contratacion.id;
+    if not found then raise exception 'no_existe'; end if;
+    perform 1 from public.licencias l where l.id = c.licencia_id for update;
+    if c.origen = 'stripe' then raise exception 'de_stripe'; end if;
+    for k in select jsonb_object_keys(cambios) loop
+        if k not in ('estado', 'fin_periodo', 'gracia_hasta', 'cancelar_al_final', 'motivo') then
+            raise exception 'peticion';
+        end if;
+    end loop;
+    update public.contrataciones x set
+        estado = coalesce(cambios->>'estado', x.estado),
+        fin_periodo = case when cambios ? 'fin_periodo' then (cambios->>'fin_periodo')::timestamptz
+                           when cambios->>'estado' = 'terminada' then coalesce(x.fin_periodo, now())
+                           else x.fin_periodo end,
+        gracia_hasta = case when cambios ? 'gracia_hasta' then (cambios->>'gracia_hasta')::timestamptz
+                            else x.gracia_hasta end,
+        cancelar_al_final = coalesce((cambios->>'cancelar_al_final')::boolean, x.cancelar_al_final),
+        motivo = coalesce(cambios->>'motivo', x.motivo), cambiada = now()
+     where x.id = c.id returning * into n;
+    if n.estado = 'impagada' and n.gracia_hasta is null then raise exception 'falta_gracia'; end if;
+    insert into public.historial (licencia_id, quien, accion, antes, despues)
+    values (c.licencia_id, quien, 'cambiar', to_jsonb(c), to_jsonb(n));
+    return to_jsonb(n);
+end $$;
+
+create or replace function licencia.admin_conceder(licencia uuid, derecho text, hasta timestamptz, motivo text,
+                                                   quien text) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare k public.concesiones;
+begin
+    perform 1 from public.licencias where id = licencia for update;
+    if not found then raise exception 'no_existe'; end if;
+    if not exists (select 1 from public.derechos d where d.codigo = derecho and d.activo) then
+        raise exception 'peticion';
+    end if;
+    insert into public.concesiones (licencia_id, derecho, hasta, motivo) values (licencia, derecho, hasta, motivo)
+    returning * into k;
+    insert into public.historial (licencia_id, quien, accion, despues) values (licencia, quien, 'conceder', to_jsonb(k));
+    return to_jsonb(k);
+end $$;
+
+-- Quitar una concesión = que acabe ahora (queda en el historial, no se borra).
+create or replace function licencia.admin_quitar_concesion(id uuid, quien text) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare k public.concesiones; n public.concesiones;
+begin
+    select * into k from public.concesiones x where x.id = admin_quitar_concesion.id;
+    if not found then raise exception 'no_existe'; end if;
+    update public.concesiones x set hasta = now() where x.id = k.id returning * into n;
+    insert into public.historial (licencia_id, quien, accion, antes, despues)
+    values (k.licencia_id, quien, 'quitar_concesion', to_jsonb(k), to_jsonb(n));
+    return to_jsonb(n);
+end $$;
+
+-- Lo vigente de una licencia, para la ficha del backoffice (contrataciones de cualquier origen y concesiones).
+create or replace function licencia.admin_licencia(licencia uuid) returns jsonb
+language sql stable security definer set search_path = '' as $$
+    select jsonb_build_object('licencia', l.id, 'titular', l.titular, 'estado', l.estado, 'cuenta', l.cuenta_id,
+        'max_equipos', l.max_equipos, 'derechos', to_jsonb(licencia.derechos_vivos(l.id)),
+        'contrataciones', (select coalesce(jsonb_agg(to_jsonb(c) order by c.creada desc), '[]'::jsonb)
+                             from public.contrataciones c where c.licencia_id = l.id),
+        'concesiones', (select coalesce(jsonb_agg(to_jsonb(k) order by k.creada desc), '[]'::jsonb)
+                          from public.concesiones k where k.licencia_id = l.id),
+        'historial', (select coalesce(jsonb_agg(to_jsonb(h) order by h.cuando desc), '[]'::jsonb)
+                        from (select * from public.historial h where h.licencia_id = l.id
+                              order by cuando desc limit 50) h))
+      from public.licencias l where l.id = licencia
+$$;
+
+-- Planes. El precio de Stripe lo comprueba la función `admin` con la API antes de llamar aquí (importe, moneda,
+-- periodo); aquí, que no lo use ya otro plan. Cambiar el precio de un plan no se puede: se crea otro y se apaga el viejo.
+create or replace function licencia.admin_plan_crear(producto text, nombre text, periodo text, precio_cent integer,
+                                                     moneda text, stripe_price text, quien text) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare p public.planes;
+begin
+    if not exists (select 1 from public.productos x where x.codigo = producto) then raise exception 'peticion'; end if;
+    if periodo not in ('mensual', 'anual') or precio_cent is null or precio_cent < 0 then raise exception 'peticion'; end if;
+    if stripe_price is not null and exists (select 1 from public.planes x where x.stripe_price = admin_plan_crear.stripe_price)
+    then raise exception 'precio_usado'; end if;
+    insert into public.planes (producto, nombre, periodo, precio_cent, moneda, stripe_price)
+    values (producto, coalesce(nombre, ''), periodo, precio_cent, upper(coalesce(moneda, 'EUR')), stripe_price)
+    returning * into p;
+    insert into public.historial (quien, accion, despues) values (quien, 'plan_crear', to_jsonb(p));
+    return to_jsonb(p);
+end $$;
+
+create or replace function licencia.admin_plan_activo(plan uuid, activo boolean, quien text) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare p public.planes; n public.planes;
+begin
+    select * into p from public.planes x where x.id = plan;
+    if not found then raise exception 'no_existe'; end if;
+    update public.planes x set activo = admin_plan_activo.activo where x.id = plan returning * into n;
+    insert into public.historial (quien, accion, antes, despues) values (quien, 'plan_activo', to_jsonb(p), to_jsonb(n));
+    return to_jsonb(n);
+end $$;
+
+create or replace function licencia.admin_planes() returns jsonb
+language sql stable security definer set search_path = '' as $$
+    select coalesce(jsonb_agg(to_jsonb(p) || jsonb_build_object('producto_nombre', x.nombre, 'vendible', x.vendible)
+                              order by x.orden, p.periodo, p.creado), '[]'::jsonb)
+      from public.planes p join public.productos x on x.codigo = p.producto
+$$;
+
 do $$
 declare f record;
 begin
