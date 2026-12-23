@@ -1,0 +1,252 @@
+"""El cuerpo listo para verse: malla fina, prenda base opaca y escena de `render3d` (numpy, sin Qt).
+
+    m = model(figure({...}), {"elbow.L": 90})
+    sc = scene(m)                              # piel, prenda y ojos, en mm
+
+**Siempre lleva la prenda base**: pantalón corto y, en la mujer, también un top. La piel que tapa no va en la escena, así que no hay nada
+debajo que enseñar. El color se puede cambiar; que sea opaca, no.
+
+La malla fina tiene siempre los mismos triángulos en el mismo orden para un mismo sexo: `Surface.posed` de TATTOO sigue valiendo.
+"""
+from __future__ import annotations
+
+import functools
+import os
+
+import numpy as np
+
+from body3d import figure as F
+from body3d import pose as P
+
+SKIN, WEAR, EYES = "Piel", "Prenda base", "Ojos"
+OFF = 2.5                                    # mm que la prenda se separa de la piel
+UNDER = 30.0                                 # mm que la piel entra bajo la prenda
+SINK = 5.0
+COLOR = "#3A3F47"
+
+
+class _Fine:
+    """Una vuelta de Catmull–Clark sobre cuadriláteros, preparada para repetirla con otros puntos."""
+
+    def __init__(self, q: np.ndarray, n: int):
+        e = np.sort(np.stack([q, np.roll(q, -1, axis=1)], -1).reshape(-1, 2), axis=1)
+        self.e, inv = np.unique(e, axis=0, return_inverse=True)
+        self.fe = inv.reshape(-1, 4)
+        self.q, self.n = q, n
+        self.count = np.bincount(self.fe.reshape(-1), minlength=len(self.e))
+        a, b, c, d = q.T
+        ab, bc, cd, da = (self.fe + n).T
+        m = np.arange(len(q)) + n + len(self.e)
+        self.quads = np.stack([np.stack(x, 1) for x in ((a, ab, m, da), (b, bc, m, ab), (c, cd, m, bc), (d, da, m, cd))], 1).reshape(-1, 4)
+
+    def _sum(self, i, x, n):
+        return np.stack([np.bincount(i, x[:, k], n) for k in range(x.shape[1])], 1)
+
+    def flat(self, v):
+        """Sin suavizar (para las UV)."""
+        return np.concatenate([v, v[self.e].mean(axis=1), v[self.q].mean(axis=1)])
+
+    def smooth(self, v):
+        f = v[self.q].mean(axis=1)
+        mid = v[self.e].mean(axis=1)
+        fs = self._sum(self.fe.reshape(-1), np.repeat(f, 4, axis=0), len(self.e))
+        inner = (self.count == 2)[:, None]
+        e = np.where(inner, (mid * 2 + fs) / 4, mid)
+        n = np.bincount(self.q.reshape(-1), minlength=self.n)[:, None]
+        k = np.maximum(n, 1)
+        q = self._sum(self.q.reshape(-1), np.repeat(f, 4, axis=0), self.n) / k
+        ne = np.bincount(self.e.reshape(-1), minlength=self.n)[:, None]
+        r = self._sum(self.e.reshape(-1), np.repeat(mid, 2, axis=0), self.n) / np.maximum(ne, 1)
+        p = (q + 2 * r + (k - 3) * v) / k
+        edge = np.nonzero(self.count != 2)[0]
+        if len(edge):                                                                       # el borde se suaviza solo con el borde
+            on = np.bincount(self.e[edge].reshape(-1), minlength=self.n)[:, None]
+            b = self._sum(self.e[edge].reshape(-1), np.repeat(mid[edge], 2, axis=0), self.n) / np.maximum(on, 1)
+            p = np.where(on > 0, (v + b) / 2, p)
+        return np.concatenate([np.where(n > 0, p, v), e, f])
+
+
+def _zones(b: F.Base, sex: str) -> np.ndarray:
+    """Cuánto entra cada punto en la prenda (mm; negativo, fuera), por su sitio en la malla de partida: vale para toda complexión y
+    postura."""
+    y = b.v[:, 1]
+
+    def at(bone, end="head"):
+        return y[b.bones[bone][end]].mean()
+    hip, knee, waist, breast = at("upperleg01.L"), at("lowerleg01.L"), at("spine04"), at("breast.L", "tail")
+    d = np.minimum(waist - 0.02 * (waist - hip) - y, y - hip + 0.42 * (hip - knee))
+    if sex == "female":
+        d = np.maximum(d, np.minimum(breast + 75 - y, y - breast + 85))
+    return np.minimum(d, (0.5 - F.limb(b)) * 200)
+
+
+def _cut(t: np.ndarray, d: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Recorta los triángulos por donde `d` pasa por cero: (triángulos, puntos, parte). El punto k está entre puntos[k, 0] y
+    puntos[k, 1], a `parte[k]` del camino; así el borde sigue a la malla en cualquier postura."""
+    pts, tri = {}, []
+
+    def point(i, j=None):
+        key = (i, i) if j is None else (min(i, j), max(i, j))
+        return pts.setdefault(key, len(pts))
+    for f in t:
+        c = []
+        for i, j in zip(f, np.roll(f, -1)):
+            if d[i] > 0:
+                c.append(point(i))
+            if (d[i] > 0) != (d[j] > 0):
+                c.append(point(i, j))
+        tri += [[c[0], c[k], c[k + 1]] for k in range(1, len(c) - 1)]
+    p = np.array(list(pts), np.int64)
+    da, db = d[p[:, 0]], d[p[:, 1]]
+    return np.array(tri, np.int64), p, np.where(p[:, 0] == p[:, 1], 0.0, da / np.where(da == db, 1, da - db))
+
+
+class _Kit:
+    """Lo que no cambia entre figuras del mismo sexo: triángulos, UV y qué es cada cosa."""
+
+    def __init__(self, b: F.Base, sex: str):
+        d = _zones(b, sex)
+        g = _group(b, "helper-tights")
+        self.hidden = (d[b.quads] > UNDER).all(axis=1)
+        self.skin = b.quads[~self.hidden]
+        self.fs, self.fc = _Fine(self.skin, len(b.v)), _Fine(g, len(b.v))
+        self.pull = np.clip((d - 80) / 60, 0, 1)[:, None]                                    # la tela se tensa lejos de los bordes
+        self.links = np.concatenate([self.fc.e, self.fc.e[:, ::-1]])
+        self.sink = np.clip((self.fs.smooth(d[:, None]) - 3) / 6, 0, 1) * SINK              # lo que se mete la piel bajo la tela
+        self._hug(b, d)
+        uv = _Fine(b.uvq[~self.hidden], len(b.vt))
+        pair, inv = np.unique(np.stack([self.fs.quads.reshape(-1), uv.quads.reshape(-1)], 1), axis=0, return_inverse=True)
+        self.of, self.uv = pair[:, 0], uv.flat(b.vt)[pair[:, 1]]
+        self.tri = F.tris(inv.reshape(-1, 4))
+        self.wtri, self.wp, self.wt = _cut(F.tris(self.fc.quads), self.fc.smooth(d[:, None])[:, 0])
+        self.eyes = _Eyes(b)
+
+    def _hug(self, b: F.Base, d: np.ndarray) -> None:
+        """Junto a los bordes, la tela se apoya en la piel: cada punto, sobre los puntos de piel que tiene más cerca en la malla de partida."""
+        c, near = self.fc.smooth(b.v), self.fc.smooth(d[:, None])[:, 0]
+        self.hem = np.nonzero((near > -25) & (near < 45))[0]
+        used = np.unique(self.fs.quads)
+        s = self.fs.smooth(b.v)[used]
+        i, w = [], []
+        for x in np.array_split(c[self.hem], max(1, len(self.hem) // 400)):
+            q = np.sum(x * x, 1)[:, None] - 2 * x @ s.T + np.sum(s * s, 1)
+            k = np.argpartition(q, 16, axis=1)[:, :16]
+            z = 1 / (np.maximum(np.take_along_axis(q, k, 1), 0) + 60)
+            i.append(used[k])
+            w.append(z / z.sum(1, keepdims=True))
+        self.to, self.tow = np.concatenate(i), np.concatenate(w)
+        self.hug = np.clip((45 - near[self.hem]) / 30, 0, 1)[:, None]
+
+
+def _group(b: F.Base, name: str) -> np.ndarray:
+    out, on = [], False
+    with open(os.path.join(b.folder, "3dobjs", "base.obj"), encoding="utf-8") as f:
+        for line in f:
+            if line.startswith("g "):
+                on = line.split()[1] == name
+            elif on and line.startswith("f "):
+                out.append([int(c.split("/")[0]) - 1 for c in line.split()[1:5]])
+    return np.array(out, np.int64)
+
+
+class _Eyes:
+    """Los ojos, sujetos a tres puntos de la malla cada uno de los suyos."""
+
+    def __init__(self, b: F.Base):
+        d = os.path.join(b.folder, "eyes")
+        self.scale, rows, on = {}, [], False
+        with open(os.path.join(d, "high-poly", "high-poly.mhclo"), encoding="utf-8") as f:
+            for line in f:
+                t = line.split()
+                if on and len(t) == 9:
+                    rows.append(t)
+                elif t and t[0].endswith("_scale"):
+                    self.scale["xyz".index(t[0][0])] = (int(t[1]), int(t[2]), float(t[3]) * F.MM)
+                elif t[:1] == ["verts"]:
+                    on = True
+        a = np.array(rows, float)
+        self.i, self.w, self.d = a[:, :3].astype(np.int64), a[:, 3:6], a[:, 6:9] * F.MM
+        vt, c = [], []
+        with open(os.path.join(d, "high-poly", "high-poly.obj"), encoding="utf-8") as f:
+            for line in f:
+                if line.startswith("vt "):
+                    vt.append(line.split()[1:3])
+                elif line.startswith("f "):
+                    p = [x.split("/")[:2] for x in line.split()[1:]]
+                    c += [[p[0], p[k], p[k + 1]] for k in range(1, len(p) - 1)]
+        c = np.array(c, np.int64) - 1
+        pair, inv = np.unique(c.reshape(-1, 2), axis=0, return_inverse=True)
+        self.of, self.uv = pair[:, 0], (np.array(vt, float) * [1, -1] + [0, 1])[pair[:, 1]]
+        self.tri = inv.reshape(-1, 3)
+        with open(os.path.join(d, "materials", "brown_eye.png"), "rb") as f:
+            self.png = f.read()
+
+    def place(self, f: F.Figure, v: np.ndarray) -> np.ndarray:
+        s = [abs(f.v[a, k] - f.v[b, k]) / r for k, (a, b, r) in sorted(self.scale.items())]
+        out = np.einsum("nk,nkj->nj", self.w, f.v[self.i]) + self.d * s
+        if v is f.v:
+            return out
+        for left in (True, False):                                                          # cada ojo gira entero con la cabeza
+            on = (out[:, 0] > 0) == left
+            k = np.unique(self.i[on])
+            a, b = f.v[k], v[k]
+            u, _s, wt = np.linalg.svd((a - a.mean(0)).T @ (b - b.mean(0)))
+            r = (u @ np.diag([1, 1, np.sign(np.linalg.det(u @ wt))]) @ wt)
+            out[on] = (out[on] - a.mean(0)) @ r + b.mean(0)
+        return out
+
+
+@functools.lru_cache(maxsize=4)
+def _kit(b: F.Base, sex: str) -> _Kit:
+    return _Kit(b, sex)
+
+
+def normals(p: np.ndarray, t: np.ndarray) -> np.ndarray:
+    n = np.cross(p[t[:, 1]] - p[t[:, 0]], p[t[:, 2]] - p[t[:, 0]])
+    n = np.stack([sum(np.bincount(t[:, k], n[:, j], len(p)) for k in range(3)) for j in range(3)], 1)
+    return n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-30)
+
+
+def _tense(v: np.ndarray, k: _Kit) -> np.ndarray:
+    """La prenda, tirante: no marca lo que hay debajo."""
+    n = np.maximum(np.bincount(k.links[:, 0], minlength=len(v)), 1)
+    for _ in range(12):
+        m = np.stack([np.bincount(k.links[:, 0], v[k.links[:, 1], j], len(v)) for j in range(3)], 1) / n[:, None]
+        v = v + (m - v) * k.pull * 0.6
+    return v
+
+
+def _mix(x: np.ndarray, k: _Kit) -> np.ndarray:
+    return x[k.wp[:, 0]] * (1 - k.wt)[:, None] + x[k.wp[:, 1]] * k.wt[:, None]
+
+
+def model(f: F.Figure, pose: dict | None = None) -> dict:
+    """{"figure", "pose", "v" (la malla de partida movida), "skin", "wear", "eyes": {"pos", "nrm", "uv", "tri"},
+    "covered": qué triángulos de la piel quedan bajo la prenda}."""
+    k, v = _kit(f.base, f.spec["sex"]), P.move(f, pose)
+    s = k.fs.smooth(v)
+    ns = normals(s, F.tris(k.fs.quads))
+    c = k.fc.smooth(_tense(v, k))
+    c[k.hem] += (np.einsum("nk,nkj->nj", k.tow, s[k.to]) - c[k.hem]) * k.hug
+    nc = normals(c, F.tris(k.fc.quads))
+    s = s - ns * k.sink
+    e = k.eyes.place(f, v)
+    ne = normals(e, k.eyes.of[k.eyes.tri])
+    return {"figure": f, "pose": P.clean(pose), "v": v, "covered": (k.sink[k.of] > 0)[k.tri, 0].all(axis=1),
+            "skin": {"pos": s[k.of], "nrm": ns[k.of], "uv": k.uv, "tri": k.tri},
+            "wear": {"pos": _mix(c + nc * OFF, k), "nrm": _mix(nc, k), "uv": np.zeros((len(k.wp), 2)), "tri": k.wtri},
+            "eyes": {"pos": e[k.eyes.of], "nrm": ne[k.eyes.of], "uv": k.eyes.uv, "tri": k.eyes.tri, "png": k.eyes.png}}
+
+
+def scene(m: dict, skin: dict | None = None, wear: str = COLOR) -> dict:
+    """Una escena con tres objetos: piel, prenda base y ojos. `skin`: un material de `render3d.scene` (TATTOO pone el suyo)."""
+    from render3d import scene as SC
+    sc = SC.new_scene()
+    mats = {"skin": SC.add_material(sc, skin or SC.material("matte", name=SKIN, color="#C99B80", roughness=0.55)),
+            "wear": SC.add_material(sc, SC.material("fabric", name=WEAR, color=wear, opacity=1.0, alpha="opaque"))}
+    t = SC.add_texture(sc, m["eyes"]["png"], name=EYES, wrap="clamp")
+    mats["eyes"] = SC.add_material(sc, SC.material("plastic", name=EYES, color="#FFFFFF", roughness=0.12, alpha="mask", maps={"base": t}))
+    for k, name in (("skin", SKIN), ("wear", WEAR), ("eyes", EYES)):
+        d = m[k]
+        SC.add_object(sc, SC.prim(d["pos"], d["tri"], d["nrm"], d["uv"], mats[k]), name)
+    return sc
