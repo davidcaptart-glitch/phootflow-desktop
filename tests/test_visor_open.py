@@ -152,6 +152,25 @@ class Open(Base):
         go.assert_called_once()
         QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
 
+    def test_free_version_is_said_never_a_padlock(self):
+        import derechos as D
+        import entitlements as EN
+        from visor import opening as O
+        dests = ["studio", "edits", "events"]
+        some = EN.Entitlements({D.env_grant("studio"): None}, uso={"v": D.USO_VERSION, "entornos": {"edits": "gratuita", "events": "gratuita"}})
+        for code, ent, want in (("ok", some, {"edits", "events"}), ("ok", EN.Entitlements(None), set()),
+                                ("sin_licencia", EN.Entitlements({}), set(dests)), ("vencida", EN.Entitlements({}), set())):
+            with mock.patch("license.evaluate", return_value=mock.Mock(codigo=code)), \
+                    mock.patch.object(EN, "from_estado", return_value=ent), mock.patch("free_export._ent", return_value=ent):
+                self.assertEqual(set(O.free(dests)), want)
+        with mock.patch("license.evaluate", side_effect=OSError):
+            self.assertEqual(O.free(dests), {})
+        with mock.patch.object(O, "free", return_value={"edits": "x"}):
+            m = O.OpenMenu(self.w, B.targets("a.arw"))
+        self.assertEqual([r.tag for r in m.rows], ["", "Versión gratuita", "", ""])
+        self.assertTrue(all(r.isEnabled() for r in m.rows))
+        m.close()
+
     def test_folder(self):
         with mock.patch.object(B.subprocess, "Popen") as po:
             self.assertTrue(B.show_in_folder(self.p))
