@@ -211,10 +211,10 @@ class SportsView(QWidget):
         self.nav, self.pages = self.frame.nav, self.frame.pages
         self.tables: dict = {}
         for key, title, icon, build in (("panel", "Panel", "monitor", self._panel_page),
-                                        ("club", "Club", "sport", self._club_page),
-                                        ("teams", "Equipos", "group", self._teams_page),
-                                        ("athletes", "Deportistas", "star", self._athletes_page),
-                                        ("events", "Eventos", "events", self._events_page),
+                                        ("club", "Club", "shield", self._club_page),
+                                        ("teams", "Equipos", "grid", self._teams_page),
+                                        ("athletes", "Deportistas", "person", self._athletes_page),
+                                        ("events", "Eventos", "calendar", self._events_page),
                                         ("classify", "Clasificar", "wand", self._classify_page),
                                         ("finder", "Buscar fotos", "search", self._finder_page),
                                         ("privacy", "Privacidad", "lock", self._privacy_page)):

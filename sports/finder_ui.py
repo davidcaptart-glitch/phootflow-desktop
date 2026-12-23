@@ -94,6 +94,23 @@ def _why(h: F.Hit) -> str:
     return src + (f" · {round(a['score'] * 100)} %" if a["source"] != "manual" and a["score"] else "")
 
 
+def _rgba(col: str, a: float) -> str:
+    c = col.lstrip("#")
+    return f"rgba({int(c[0:2], 16)}, {int(c[2:4], 16)}, {int(c[4:6], 16)}, {a})"
+
+
+def _mark_qss(col: str) -> str:
+    """✓ y ✗ sobre la foto: círculo lleno de su color con el signo en blanco (se leen sobre cualquier foto)."""
+    return (f"QToolButton {{ background: {col}; border: 1px solid {_rgba(T.WHITE, 0.55)}; border-radius: 12px; }}"
+            f"QToolButton:hover {{ border: 2px solid {T.WHITE}; }}")
+
+
+def _warn_qss() -> str:
+    """El aviso de permiso va en ámbar (algo que revisar), no en el magenta de la marca."""
+    return (f"QFrame#banner {{ background: {_rgba(T.WARN, 0.10)}; border: 1px solid {_rgba(T.WARN, 0.55)};"
+            f" border-radius: 6px; }} QLabel#cardTitle {{ color: {T.WARN}; }}")
+
+
 class Tile(QFrame):
     """Una foto: miniatura, estado debajo y, si es sugerida, ✓ y ✗ encima."""
     decided = Signal(object, str)
@@ -112,7 +129,8 @@ class Tile(QFrame):
             for i, (icon, state, tip) in enumerate((("check", "confirmed", "Sí, es"), ("x", "rejected", "No es"))):
                 b = QToolButton(self)
                 b.setObjectName("approve" if state == "confirmed" else "reject")
-                b.setIcon(I.icon(icon, 14))
+                b.setStyleSheet(_mark_qss(T.OK if state == "confirmed" else T.DANGER))
+                b.setIcon(I.icon(icon, 14, T.WHITE))
                 b.setToolTip(tip)
                 b.setGeometry(TILE_W - 58 + i * 28, TILE_H - 30, 24, 24)
                 b.clicked.connect(lambda _c=False, s=state: self.decided.emit(self.hit, s))
@@ -325,6 +343,7 @@ class FinderPage(QWidget):
         self.b_copy.clicked.connect(self.copy_dialog)
         self.banner = QFrame()
         self.banner.setObjectName("banner")
+        self.banner.setStyleSheet(_warn_qss())
         bl = QVBoxLayout(self.banner)
         self.ban_title = QLabel()
         self.ban_title.setObjectName("cardTitle")
