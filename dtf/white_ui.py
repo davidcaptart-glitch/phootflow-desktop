@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (QCheckBox, QColorDialog, QComboBox, QDoubleSpinBo
 
 import dtf.model as DM
 import dtf.prep as DP
+import dtf.profile as DPF
 import dtf.store as DS
 import dtf.white as DW
 import production_core as PC
@@ -137,6 +138,8 @@ class WhitePage(VK.Page):
         scope.addWidget(self.r_design)
         scope.addStretch(1)
         sv.addLayout(scope)
+        self.source = VK.note("", "faint")
+        sv.addWidget(self.source)
         self.own = VK.note("", "warn")
         sv.addWidget(self.own)
         self.b_reset = QPushButton("Volver a los del trabajo")
@@ -212,7 +215,7 @@ class WhitePage(VK.Page):
 
     def settings(self) -> dict:
         d = self.design()
-        return DM.white_settings(self.view.doc, d) if d else DW.clean((self.view.doc or {}).get("white"))
+        return DM.white_settings(self.view.doc or {}, d, self.view.prep.profile())
 
     def _pick(self, did) -> None:
         if did != self.did:
@@ -260,9 +263,16 @@ class WhitePage(VK.Page):
             self.knock.setChecked(s["knockout"])
         finally:
             self._loading = False
+        job = not self.r_design.isChecked()
         own = {k for k in (d or {}).get("white", {}) if k != "edits"}
-        self.own.setText("Este diseño tiene ajustes propios: " + ", ".join(sorted(own)) if own else "")
-        self.b_reset.setVisible(bool(own))
+        mine = {k for k in (self.view.doc or {}).get("white", {}) if k != "edits"}
+        prof = self.view.prep.profile()
+        self.own.setText("Este diseño tiene ajustes propios: " + self._names(own) if own else "")
+        self.b_reset.setText("Volver a los del perfil" if job else "Volver a los del trabajo")
+        self.b_reset.setVisible(bool(mine if job else own))
+        said = set(DPF.white(prof))
+        self.source.setText(("Del taller: " + self._names(said) + ". Lo demás es punto de partida.") if said else
+                            "El taller no ha dicho nada del blanco: todo es punto de partida.")
         semi = s["semi"]
         self.fields["lpi"].setEnabled(semi == "halftone" and d is not None)
         self.fields["angle"].setEnabled(semi == "halftone" and d is not None)
@@ -285,10 +295,18 @@ class WhitePage(VK.Page):
         self._load_form()
         self._later()
 
+    @staticmethod
+    def _names(keys) -> str:
+        names = {k: t for k, t, *_ in FIELDS}
+        names.update(semi="Semitransparencias", knockout="Sin tinta en el color de la prenda",
+                     garment="Color de la prenda")
+        return ", ".join(sorted(names.get(k, k) for k in keys))
+
     def reset_design(self) -> None:
         if self.design() is not None:
-            DM.reset_white(self.view.doc, self.did)
-            self.view._changed("Blanco del trabajo en el diseño")
+            job = not self.r_design.isChecked()
+            DM.reset_white(self.view.doc, None if job else self.did)
+            self.view._changed("Blanco del perfil en el trabajo" if job else "Blanco del trabajo en el diseño")
             self._load_form()
             self._later()
 
@@ -336,6 +354,7 @@ class WhitePage(VK.Page):
         d, rec, dpi = self._source()
         self.gen += 1
         gen, design, s, cache = self.gen, copy.deepcopy(d), self.settings(), self.view.prep.cache
+        semi = DPF.semi(self.view.prep.profile())
         self.preview.note = "Calculando…"
         self.preview.update()
 
@@ -344,7 +363,7 @@ class WhitePage(VK.Page):
                 res = DP.prepare(rec, design, dpi, cache=cache)
                 ppm = DW.px_per_mm(res.img.shape[1], design.get("size_mm") or
                                    [PC.mm_for_px(res.full_px[0], dpi), PC.mm_for_px(res.full_px[1], dpi)])
-                self.bridge.done.emit(gen, DW.build(res.img, s, ppm), None)
+                self.bridge.done.emit(gen, DW.build(res.img, s, ppm, semi), None)
             except Exception as e:  # noqa: BLE001
                 self.bridge.done.emit(gen, None, e)
         if getattr(self.view, "sync_render", False):
@@ -408,7 +427,8 @@ class WhitePage(VK.Page):
         try:
             res = DP.prepare(rec, d, dpi, full=True, cache=self.view.prep.cache)
             size = d.get("size_mm") or [PC.mm_for_px(res.full_px[0], dpi), PC.mm_for_px(res.full_px[1], dpi)]
-            w = DW.build(res.img, self.settings(), DW.px_per_mm(res.img.shape[1], size))
+            w = DW.build(res.img, self.settings(), DW.px_per_mm(res.img.shape[1], size),
+                         DPF.semi(self.view.prep.profile()))
             eff = PC.effective_dpi(res.img.shape[1], res.img.shape[0], *size) or dpi
             DW.save_mask(w.mask, path, eff, self.c_black.isChecked())
         except Exception as e:  # noqa: BLE001

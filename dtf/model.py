@@ -18,6 +18,7 @@ import uuid
 
 import flow_assets as FA
 from dtf import prep as DP
+from dtf import profile as DPF
 from dtf import sheet as DSH
 from dtf import white as DW
 
@@ -129,8 +130,13 @@ def normalize(doc: dict) -> dict:
             seen.add(x["id"])
             designs.append(x)
     d["designs"] = designs
-    d["white"] = DW.clean(d.get("white"))
-    d["white"]["edits"] = []                    # los retoques a mano son de cada diseño
+    # el blanco del trabajo guarda solo lo que se ha cambiado: lo demás lo pone el perfil del taller. Los trabajos de
+    # antes llevaban todas las claves: las que seguían en el punto de partida no eran una decisión
+    w = DW.clean(d.get("white"), partial=True)
+    if not d.get("white_own"):
+        w = {k: v for k, v in w.items() if v != DW.DEFAULTS[k]}
+    w["edits"] = []                             # los retoques a mano son de cada diseño
+    d["white"], d["white_own"] = w, True
     ids = {x["id"] for x in designs}
     sheets = []
     for x in d.get("sheets") or []:
@@ -253,17 +259,17 @@ def fit_size(doc: dict, did: str, px, keep: str = "w") -> dict:
     return d
 
 
-def white_settings(doc: dict, d: dict) -> dict:
-    """Ajustes de blanco que valen para el diseño: punto de partida ⊕ trabajo ⊕ diseño."""
-    return DW.effective(doc.get("white"), d.get("white"))
+def white_settings(doc: dict, d: dict | None, profile: dict | None = None) -> dict:
+    """Ajustes de blanco que valen para el diseño: punto de partida ⊕ perfil del taller ⊕ trabajo ⊕ diseño."""
+    return DW.effective(doc.get("white"), (d or {}).get("white"), DPF.white(profile))
 
 
 def set_white(doc: dict, did: str | None, **fields) -> dict:
     """Cambia el blanco del trabajo (`did` None) o solo el de un diseño. Devuelve los ajustes efectivos."""
     if did is None:
-        doc["white"] = DW.clean(dict(doc.get("white") or {}, **fields))
+        doc["white"] = DW.clean(dict(doc.get("white") or {}, **fields), partial=True)
         doc["white"]["edits"] = []
-        return doc["white"]
+        return white_settings(doc, None)
     d = design(doc, did)
     if d is None:
         raise KeyError(did)
@@ -271,8 +277,12 @@ def set_white(doc: dict, did: str | None, **fields) -> dict:
     return white_settings(doc, d)
 
 
-def reset_white(doc: dict, did: str, keep_edits: bool = True) -> None:
-    """El diseño vuelve a usar el blanco del trabajo (conserva sus retoques a mano si se pide)."""
+def reset_white(doc: dict, did: str | None, keep_edits: bool = True) -> None:
+    """El diseño vuelve a usar el blanco del trabajo (conserva sus retoques a mano si se pide); con `did` None, el
+    trabajo vuelve a los valores del perfil del taller."""
+    if did is None:
+        doc["white"] = {"edits": []}
+        return
     d = design(doc, did)
     edits = d.get("white", {}).get("edits") if keep_edits else None
     d["white"] = {"edits": edits} if edits else {}
@@ -286,10 +296,11 @@ def sheet(doc: dict, sid: str) -> dict | None:
     return next((s for s in doc["sheets"] if s["id"] == sid), None)
 
 
-def add_sheet(doc: dict, like: dict | None = None, **kw) -> dict:
-    """Plancha nueva (con los ajustes de `like` si se da: mismo rollo, márgenes y separación)."""
+def add_sheet(doc: dict, like: dict | None = None, profile: dict | None = None, **kw) -> dict:
+    """Plancha nueva: con los ajustes de `like` si se da (mismo rollo, márgenes y separación); si no, con lo que ha
+    dicho el taller en su perfil."""
     base = {k: like[k] for k in ("width_mm", "length_mm", "max_length_mm", "margin_mm", "gap_mm", "rotate")} \
-        if like else {}
+        if like else DPF.sheet(profile)
     base.update(kw)
     s = DSH.new_sheet(f"Plancha {len(doc['sheets']) + 1}", **base)
     doc["sheets"].append(s)

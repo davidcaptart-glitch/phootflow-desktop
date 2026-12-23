@@ -291,6 +291,7 @@ def generic_profile() -> dict:
             "paper": {"name": "", "leaf_mm": 0.0}, "binding": {"type": "", "extra_mm": 0.0, "wrap_mm": 0.0,
                                                                "hinge_mm": 0.0, "board_mm": 0.0},
             "panels": dict(PANEL_DEFAULTS), "spots": {}, "signage": dict(SIGNAGE_DEFAULTS),
+            "dtf": {},      # lo que el taller ha dicho de DTF (dtf/profile.py); vacío = nada
             "transparency": "allow", "min_text_pt": 6.0, "min_line_pt": 0.25, "references": [], "notes": ""}
 
 
@@ -375,7 +376,7 @@ def normalize_profile(p: dict) -> dict:
     base.update({"builtin": False, "name": "Fabricante"})
     out = copy.deepcopy(base)
     for k, v in p.items():
-        if k in ("cut", "export", "paper", "binding", "panels", "spots", "signage") and isinstance(v, dict):
+        if k in ("cut", "export", "paper", "binding", "panels", "spots", "signage", "dtf") and isinstance(v, dict):
             out[k].update(v)
         else:
             out[k] = v

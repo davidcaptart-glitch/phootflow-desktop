@@ -25,6 +25,8 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog
 
 import dtf.model as DM
 import dtf.prep_ui as DPU
+import dtf.profile as DPF
+import dtf.profile_ui as DFU
 import dtf.sheet_ui as DSU
 import dtf.white_ui as DWU
 import dtf.store as DS
@@ -41,7 +43,6 @@ LINK_TEXT = {"ok": "", "modified": "El archivo ha cambiado desde que se añadió
 # (icono, texto, existe ya): el orden de la especificación (§17)
 SECTION_KEYS = {"dashboard": "panel", "panel": "panel", "job": "job", "designs": "designs", "prep": "prep",
                 "white": "white", "sheets": "gang_sheet", "gang_sheet": "gang_sheet"}
-LOW_DPI, MIN_DPI = 200.0, 150.0   # orientativo hasta que el perfil DTF lo diga (fase 5)
 
 
 def _label(text: str, kind: str = "") -> QLabel:
@@ -206,7 +207,7 @@ class DtfView(QWidget):
         self.profile = QComboBox()
         self.profile.setToolTip("Perfil de producción (el mismo almacén que los perfiles de fabricante de FLOW). "
                                 "El «Genérico» no es la especificación de nadie.")
-        self.profile.activated.connect(lambda _: self._set_field(("profile",), self.profile.currentData()))
+        self.profile.activated.connect(lambda _: self._pick_profile(self.profile.currentData()))
         self.material = QLineEdit()
         self.material.setPlaceholderText("Film, polvo, prenda… (texto libre)")
         self.material.editingFinished.connect(lambda: self._set_field(("material",), self.material.text().strip()))
@@ -220,7 +221,15 @@ class DtfView(QWidget):
         f.addRow("Cliente", self.client)
         f.addRow("Referencia", self.client_ref)
         f.addRow("Estado", self.status)
-        f.addRow("Perfil de producción", self.profile)
+        pr = QHBoxLayout()
+        pr.addWidget(self.profile, 1)
+        self.b_profile = VK.button("Valores de DTF…", "ghost", None, "Film, resolución, tinta blanca, corte y precio: lo "
+                                   "que ha dicho el taller")
+        self.b_profile.clicked.connect(lambda: self.edit_profile())
+        pr.addWidget(self.b_profile)
+        f.addRow("Perfil de producción", pr)
+        self.j_profile = VK.note("", "faint")
+        f.addRow("", self.j_profile)
         f.addRow("Material", self.material)
         f.addRow("Entrega", self.due)
         f.addRow("Observaciones", self.j_notes)
@@ -291,7 +300,7 @@ class DtfView(QWidget):
         self.d_qty = QSpinBox(minimum=1, maximum=DM.MAX_QTY)
         self.d_qty.editingFinished.connect(lambda: self._set_design(qty=self.d_qty.value()))
         self.d_mirror = QCheckBox("Imprimir en espejo")
-        self.d_mirror.setToolTip("Depende del RIP y del proceso: lo decidirá el perfil de producción (fase 5)")
+        self.d_mirror.setToolTip("Solo este diseño. El espejo de toda la plancha se elige al exportar, según el taller")
         self.d_mirror.toggled.connect(lambda on: self._set_design(mirror=on))
         self.d_rot = QComboBox()
         for r in (0, 90, 180, 270):
@@ -336,6 +345,8 @@ class DtfView(QWidget):
     def _go(self, key: str) -> None:
         if key == "panel":
             self._refresh_dashboard()
+        elif key == "job":
+            self._refresh_job()                 # los diseños y las planchas pueden haber cambiado en su página
         elif key == "prep":
             self.prep.refresh()
         elif key == "white":
@@ -534,6 +545,42 @@ class DtfView(QWidget):
         d[path[-1]] = value
         self._changed("Datos del trabajo", key=".".join(path) if merge else None)
         self._refresh_job(form=False)
+
+    def cur_profile(self) -> dict:
+        """El perfil del trabajo; el genérico si no se encuentra."""
+        want = (self.doc or {}).get("profile")
+        ps = self._profiles()
+        return next((p for p in ps if p.get("id") == want), ps[0])
+
+    def _pick_profile(self, pid: str) -> None:
+        self._set_field(("profile",), pid)
+        self._refresh_profile()
+        self._load_design_props(form=False)
+
+    def _refresh_profile(self) -> None:
+        if self.doc is not None:
+            self.j_profile.setText(DPF.describe(self.cur_profile()))
+
+    def edit_profile(self, dialog=None) -> dict | None:
+        """Edita los valores de DTF del perfil del trabajo. El genérico no se modifica: se crea uno para el taller."""
+        if self.doc is None:
+            return None
+        import production as PR
+        p = self.cur_profile()
+        if p.get("builtin"):
+            p = dict(PR.generic_profile(), id="", builtin=False, name="Mi taller DTF")
+        dlg = (dialog or DFU.ProfileDialog)(p, self)
+        if not dlg.exec():
+            return None
+        try:
+            saved = PR.Profiles(self.cfg).save(dlg.result_profile())
+        except (OSError, ValueError) as e:
+            self._warn(f"No se pudo guardar el perfil:\n{e}")
+            return None
+        self._set_field(("profile",), saved["id"])
+        self._refresh_job()
+        self._load_design_props(form=False)
+        return saved
 
     def _set_status(self, status: str) -> None:
         if self._loading or not self.doc or not DM.set_status(self.doc, status):
@@ -800,6 +847,7 @@ class DtfView(QWidget):
             finally:
                 self._loading = was
         self.status.setCurrentIndex(max(0, self.status.findData(self.doc["status"])))
+        self._refresh_profile()
         self.j_log.clear()
         for e in reversed(self.doc["log"]):
             self.j_log.addItem(f"{_when(e['when'])}  {DM.STATUSES.get(e.get('from'), '—')} → {DM.STATUSES[e['to']]}"
@@ -878,7 +926,8 @@ class DtfView(QWidget):
             self.d_dpi.setObjectName("")
             self.d_dpi_level = ""
         else:
-            lvl = "bad" if dpi < MIN_DPI else ("low" if dpi < LOW_DPI else "")
+            prof = self.cur_profile()
+            lvl = "bad" if dpi < DPF.get(prof, "min_dpi") else ("low" if dpi < DPF.dpi(prof) * 0.98 else "")
             why = {"bad": " — insuficiente a este tamaño: se verán los píxeles.",
                    "low": " — justa: puede verse blanda de cerca."}.get(lvl, "")
             self.d_dpi.setText(f"Resolución efectiva: {dpi:.0f} ppp a {d['size_mm'][0]:g} × {d['size_mm'][1]:g} mm"

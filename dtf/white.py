@@ -6,7 +6,7 @@ parámetros en mm valen igual en la vista previa reducida que a resolución comp
 (`doc["white"]`) y, si se cambian para un diseño, en `design["white"]` (solo las claves cambiadas).
 
 No hay valores universales de blanco: dependen de la tinta, el film, el polvo, la prenda y el RIP. `DEFAULTS` son
-un **punto de partida** para probar, no una recomendación; el perfil DTF (fase 5) los sustituirá.
+un **punto de partida** para probar, no una recomendación; lo que diga el perfil del taller (dtf/profile.py) manda.
 
 Pasos, en este orden:
 1. Quitar del diseño lo que es del color de la prenda (opcional, `knockout`): sin tinta ni blanco, se ve la prenda.
@@ -96,9 +96,11 @@ def clean(s, partial: bool = False) -> dict:
     return out
 
 
-def effective(job_white: dict | None, design_white: dict | None) -> dict:
-    """Lo que vale para un diseño: punto de partida ⊕ trabajo ⊕ diseño. Los retoques a mano son solo del diseño."""
-    s = clean(job_white)
+def effective(job_white: dict | None, design_white: dict | None, base: dict | None = None) -> dict:
+    """Lo que vale para un diseño: punto de partida ⊕ `base` (lo dicho por el taller) ⊕ trabajo ⊕ diseño. Los retoques
+    a mano son solo del diseño."""
+    s = clean(base)
+    s.update(clean(job_white, partial=True))
     s["edits"] = []
     s.update(clean(design_white, partial=True))
     return s
@@ -195,8 +197,10 @@ class White:
                 "partial": float(((self.mask > 0) & (self.mask < 255)).mean())}
 
 
-def build(rgba: np.ndarray, settings: dict, px_per_mm: float) -> White:
-    """La máscara de blanco de un diseño preparado. `px_per_mm` = px de esta imagen por mm impreso."""
+def build(rgba: np.ndarray, settings: dict, px_per_mm: float, semi: tuple[int, int] = (8, 247)) -> White:
+    """La máscara de blanco de un diseño preparado. `px_per_mm` = px de esta imagen por mm impreso; `semi` = hasta qué
+    alfa no es nada y desde cuál es sólido (los del perfil del taller)."""
+    lo, hi = semi
     s = clean(settings)
     a = rgba[..., 3]
     color = rgba
@@ -208,12 +212,12 @@ def build(rgba: np.ndarray, settings: dict, px_per_mm: float) -> White:
             color[knocked, 3] = 0
             a = color[..., 3]
     if s["semi"] == "keep":
-        mask = np.where(a <= 8, 0, a).astype(np.uint8)
+        mask = np.where(a <= lo, 0, a).astype(np.uint8)
     elif s["semi"] == "halftone":
         cell = px_per_mm * PC.MM_PER_IN / s["lpi"]          # px por celda: lineatura en líneas por pulgada
         cov = a.astype(np.float32) / 255.0
         dots = halftone(cov, cell, s["angle"])
-        mask = np.where(a >= 247, 255, np.where(a <= 8, 0, np.where(dots, 255, 0))).astype(np.uint8)
+        mask = np.where(a >= hi, 255, np.where(a <= lo, 0, np.where(dots, 255, 0))).astype(np.uint8)
     else:
         mask = np.where(a >= s["alpha_threshold"], 255, 0).astype(np.uint8)
     mask = choke(mask, s["choke_mm"] * px_per_mm, s["min_line_mm"] * px_per_mm)

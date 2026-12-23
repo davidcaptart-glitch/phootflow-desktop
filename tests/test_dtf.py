@@ -223,7 +223,9 @@ class TestStore(Tmp):
         self.assertEqual(len(DS.STORE.list_projects(self.cfg)), 2)
 
 
-class TestView(Tmp):
+class ViewCase(Tmp):
+    """La ventana de DTF sin avisos modales ni registro real (la usan también las pruebas de las fases 5 a 7)."""
+
     def setUp(self):
         super().setUp()
         import dtf.sheet_ui as DSU
@@ -250,6 +252,8 @@ class TestView(Tmp):
         self.v.deleteLater()
         super().tearDown()
 
+
+class TestView(ViewCase):
     def test_flujo_basico(self):
         v = self.v
         self.assertTrue(v.frame.is_locked("cut"))                        # Corte y vector: más adelante
@@ -342,7 +346,7 @@ class TestView(Tmp):
         wp.fields["density"].setValue(60)                       # solo este diseño
         d = v.doc["designs"][0]
         self.assertEqual(d["white"], {"density": 60})
-        self.assertIn("density", wp.own.text())
+        self.assertIn("Densidad", wp.own.text())
         wp.brush.setCurrentIndex(2)
         wp._brush()
         wp.add_stroke([(0.5, 0.25), (0.6, 0.25)])
@@ -380,7 +384,7 @@ class TestView(Tmp):
         Lo que se pinta en la vista previa (cuadros, color de prenda, pincel) es contenido y va en RGB."""
         import re
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        for rel in ("dtf/view.py", "dtf/prep_ui.py", "dtf/white_ui.py"):
+        for rel in ("dtf/view.py", "dtf/prep_ui.py", "dtf/white_ui.py", "dtf/profile_ui.py"):
             with open(os.path.join(root, rel), encoding="utf-8") as fh:
                 src = fh.read()
             self.assertNotIn("setStyleSheet", src, rel)

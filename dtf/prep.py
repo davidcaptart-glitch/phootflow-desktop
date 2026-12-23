@@ -405,7 +405,10 @@ class Result:
 
     @property
     def stats(self) -> dict:
-        return PC.alpha_stats(self.img[..., 3])
+        return self.alpha_stats()
+
+    def alpha_stats(self, semi: tuple[int, int] = (8, 247)) -> dict:
+        return PC.alpha_stats(self.img[..., 3], *semi)
 
 
 def run(src: np.ndarray, source_px: tuple, steps: list[dict], full: bool = False, progress=None, cancel=None,
@@ -536,7 +539,7 @@ def issues(design: dict, rec: dict, res: Result | None, link: str = "ok", profil
     if any(s["type"] == "upscale" and s.get("on", True) for s in design.get("steps") or []):
         add(PC.INFO, "upscaled", "Resolución mejorada: el detalle añadido es inventado.", "La IA dibuja lo que cree "
             "que había; texto y logotipos pueden cambiar.", "Revisa la vista previa con zoom antes de aprobar.")
-    st = res.stats
+    st = res.alpha_stats(tuple(prof.get("semi") or (8, 247)))
     if st["bbox"] is None:
         add(PC.ERROR, "empty", "La imagen preparada está vacía (todo transparente).", "No se imprimiría nada.",
             "Revisa «Quitar fondo» y «Transparencias».")

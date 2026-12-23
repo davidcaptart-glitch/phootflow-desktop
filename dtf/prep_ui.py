@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (QCheckBox, QColorDialog, QComboBox, QDoubleSpinBo
 
 import dtf.model as DM
 import dtf.prep as DP
+import dtf.profile as DPF
 import dtf.store as DS
 import production_core as PC
 import theme
@@ -69,7 +70,7 @@ class Preview(QWidget):
             return None
         return (pos.x() - r.x()) / r.width(), (pos.y() - r.y()) / r.height()
 
-    def set_image(self, rgba: np.ndarray | None, mark_semi: bool = False) -> None:
+    def set_image(self, rgba: np.ndarray | None, mark_semi: bool = False, limits: tuple = (8, 247)) -> None:
         if rgba is None:
             self.img = self.overlay = None
         else:
@@ -77,7 +78,7 @@ class Preview(QWidget):
             self.img = QImage(a.data, a.shape[1], a.shape[0], a.shape[1] * 4, QImage.Format_RGBA8888).copy()
             self.overlay = None
             if mark_semi:
-                semi = (a[..., 3] > 8) & (a[..., 3] < 247)
+                semi = (a[..., 3] > limits[0]) & (a[..., 3] < limits[1])
                 if semi.any():
                     o = np.zeros_like(a)
                     o[semi] = (245, 13, 138, 230)
@@ -258,7 +259,7 @@ class PrepPage(VK.Page):
         return next((p for p in self.view._profiles() if p.get("id") == doc.get("profile")), {})
 
     def dpi(self) -> float:
-        return float(self.profile().get("rec_dpi", 300) or 300)
+        return DPF.dpi(self.profile())
 
     def _commit(self, label: str, key: str | None = None, render: bool = True) -> None:
         self.view._changed(label, key)
@@ -464,11 +465,12 @@ class PrepPage(VK.Page):
         self.preview.note = "" if res else f"No se pudo preparar: {err}"
         link = DM.links(self.view.doc).get(d["id"], "ok")
         self._show()
-        self._fill_issues(DP.issues(d, rec, self.result, link, self.profile()))
+        self._fill_issues(DP.issues(d, rec, self.result, link, DPF.for_issues(self.profile())))
 
     def _show(self) -> None:
         img = self.before if self.c_before.isChecked() else (self.result.img if self.result else None)
-        self.preview.set_image(img, self.c_semi.isChecked() and not self.c_before.isChecked())
+        self.preview.set_image(img, self.c_semi.isChecked() and not self.c_before.isChecked(),
+                               DPF.semi(self.profile()))
         d, r = self.design(), self.result
         if d is None or r is None:
             self.info.setText("")

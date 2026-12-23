@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QGraphicsIt
 
 import dtf.model as DM
 import dtf.prep as DP
+import dtf.profile as DPF
 import dtf.sheet as DSH
 import theme
 import workspaces.view_kit as VK
@@ -341,7 +342,7 @@ class SheetPage(VK.Page):
         doc = self.view.doc
         if doc is None:
             return None
-        s = DM.add_sheet(doc, like=self.sheet())
+        s = DM.add_sheet(doc, like=self.sheet(), profile=self.view.prep.profile())
         self.sid = s["id"]
         self._fit_next = True
         self.view._changed("Plancha nueva")
@@ -577,11 +578,7 @@ class SheetPage(VK.Page):
         self.last_metrics = m
 
     def _price(self) -> float | None:
-        try:
-            v = float(self.view.prep.profile().get("price_per_m") or 0)
-        except (TypeError, ValueError):
-            return None
-        return v or None
+        return DPF.get(self.view.prep.profile(), "price_per_m") or None
 
     def _fill_missing(self) -> None:
         self.missing.clear()
