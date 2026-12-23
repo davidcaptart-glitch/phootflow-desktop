@@ -3709,7 +3709,21 @@ def make_app() -> QApplication:
     except OSError:
         pass
     app.setStyleSheet(T.QSS.replace(":/check.svg", check.replace("\\", "/")))
+    spanish_buttons(app)
     return app
+
+
+def spanish_buttons(app) -> bool:
+    """Los textos que pone Qt (Aceptar, Cancelar, Sí, No, el menú de un campo de texto…), en español como el resto.
+    Sin esto salen en inglés aunque Windows esté en español."""
+    if getattr(app, "_qt_es", None) is not None:
+        return True
+    from PySide6.QtCore import QLibraryInfo, QTranslator
+    t = QTranslator(app)
+    if not t.load("qtbase_es", QLibraryInfo.path(QLibraryInfo.TranslationsPath)):
+        return False
+    app._qt_es = t
+    return app.installTranslator(t)
 
 
 _SELFTEST_WIN = None
