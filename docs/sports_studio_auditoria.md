@@ -342,6 +342,53 @@ la lea; las selecciones por galería (lo que elige el club) quedan en la compart
   (`.ARW` y `.NEF`) son `DSC0001_ARW` y `DSC0001_NEF`.
 - Sin la sección «Buscar deportista» de la vista: el catálogo sigue con «finder» planificado hasta que la haya.
 
+### 6.5 Reconocer a cada deportista por fotos de referencia (D-312, D-315; 23/12/2026; solo el motor)
+
+**Uso limitado hasta la revisión legal (D-315):** apagado de fábrica y sin usarlo con niños reales ni venderlo
+hasta que un abogado revise la autorización y el procedimiento. Nada de esto afirma que cumpla la ley.
+
+- **Autorización por persona** (`sports/model.py`): `face_auth` de cada deportista = concedida, quién firma, fecha,
+  versión del texto (`FACE_TEXT`, hoy «caras-borrador-1»), temporada y retirada. `grant_faces`/`revoke_faces` (al
+  `log`, sin datos de caras); `face_auth_ok` es la única puerta: activo, concedida y sin retirar, mismo texto, de la
+  temporada actual y sin acabar; en un menor firma su tutor, nunca él mismo. Sustituye al «todo el club o nadie»
+  de antes en SPORTS (CELEBRATION no cambia): el club se enciende con al menos uno autorizado. El «sí» a caras del
+  consentimiento antiguo (`consent.faces`) no vale para esto: se vuelve a pedir. `update` no puede tocar `face_auth`.
+- **Referencias** (`sports/faces.py`): de 1 a 5 fotos por persona con YuNet y SFace de Events (ni modelos ni
+  dependencias nuevas). Se rechaza, diciendo por qué: sin cara, varias caras sin elegir cuál (devuelve las cajas),
+  cara pequeña (< `MIN_SIDE`) o borrosa (< `MIN_BLUR`). Solo se guarda el vector, cifrado con DPAPI
+  (`storage.secrets`) en `<cfg>/sports/caras/<club>.bin`: nunca en el `.pfsports`, ni al exportar o duplicar, ni en
+  `personas/conocidas.json`, ni en la nube, ni en registros. Borrar el club lo borra (`sports.store.delete`).
+- **En los partidos** (`faces.matcher` → `classify_session(…, faces=)`): solo los deportistas de los equipos del
+  evento con autorización vigente y referencia. Las caras de la foto se calculan de la vista previa, se comparan en
+  memoria y se olvidan (de quien no está en la lista no queda ni vector, ni recorte, ni recuento); no se usan los
+  vectores que pueda traer `analisis.json`. Sugerencia de origen `face` con confianza y motivo; si ya la propone el
+  dorsal, la cara la refuerza (`face`, `face_note`) sin cambiar su origen; lo rechazado no vuelve; dos que se
+  parecen casi igual (≤ `MARGIN`) se proponen los dos con el aviso. Sin `faces=` no se mira ninguna cara.
+- **Borrado** (`faces.sync`, idempotente; también antes de añadir o de comparar): retirar, baja, quitar la ficha,
+  apagar el club o acabar la temporada borran la referencia y las sugerencias por cara sin confirmar; lo confirmado
+  a mano se queda. El `log` dice el hecho («Datos de caras borrados: 1 referencia(s), 2 sugerencia(s)»), nunca el
+  dato.
+- **Interruptores**: los dos hacen falta, el del club (`privacy.face_recognition`) y el general de PhootFlow
+  (`engine.faces_enabled`, ⚙ › Privacidad). Nada los enciende solo.
+- **Sin ventana todavía** (la dibuja Diseño): la vista de SPORTS no llama aún a `matcher` ni a `sync`; cuando la
+  haya, `sync` al guardar el club y al abrirlo. Recoger fotos por web: sin código (D-210 a D-221).
+- **Sin caras reales no se ha podido medir**: los umbrales `MATCH` (0,45) y `MARGIN` (0,05) vienen de `people.py`
+  (SFace en LFW) y `MIN_SIDE`/`MIN_BLUR` son de partida; falta ver con fotos de partidos cuántas propuestas
+  acierta, cuántas se equivocan, cómo van los niños pequeños (las caras cambian en una temporada), los hermanos,
+  las gafas, cascos o caras de perfil, y la luz de pabellón. Las pruebas usan vectores inventados y un describidor
+  falso (`tests/test_sports_faces.py`).
+
+**Pendiente de llevar al abogado** (nada de esto está resuelto):
+1. El texto de autorización (`FACE_TEXT`): qué se trata, para qué, cuánto tiempo, quién lo ve, cómo retirarla; uno
+   para mayores y otro para tutores. Al cambiarlo, se sube la versión y las anteriores dejan de valer.
+2. Una opción **sin caras** igual de válida para quien no la da (dorsal, equipación, a mano), sin peor servicio.
+3. Terceros que salen en las fotos (rivales, público, árbitros): sus caras se comparan aunque luego se tiren; si
+   eso es aceptable y cómo se informa.
+4. La edad: desde qué edad firma el propio menor (en España se suele citar 14 años) y qué hace falta antes.
+5. Plazos: hoy, la temporada; si hace falta menos, y cuánto se guarda el registro de autorizaciones.
+6. Si hace falta una evaluación de impacto (EIPD) antes de usarlo con un club, y quién es responsable y quién
+   encargado (el fotógrafo, el club).
+
 Encaje con la hoja de ruta: SPORTS estaba en H7 detrás de TATTOO y DTF. La fase 1 (privacidad) conviene
 hacerla ya aunque SPORTS espere, porque afecta a Events tal cual está.
 
