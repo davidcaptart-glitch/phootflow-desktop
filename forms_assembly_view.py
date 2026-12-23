@@ -66,6 +66,18 @@ class AssemblyView(Desk):
     why, shown = "", {}
 
     @property
+    def installing(self) -> bool:
+        return self.host.installing
+
+    @property
+    def stop_install(self):
+        return self.host.stop_install
+
+    def install_engine(self) -> None:
+        """El motor es de la ventana: su pantalla sale encima, también con un ensamblaje abierto."""
+        self.host.install_engine()
+
+    @property
     def s(self):
         return self
 

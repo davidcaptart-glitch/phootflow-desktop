@@ -83,7 +83,7 @@ def install(dest: str | None = None, progress=None, cancel=None) -> str:
     new = ""
     try:
         os.makedirs(base, exist_ok=True)
-        _sweep(base)
+        _sweep(base, dest)
         if shutil.disk_usage(base).free < DISK:
             raise InstallError("space")
         new = tempfile.mkdtemp(prefix="occt.nuevo-", dir=base)
@@ -207,11 +207,11 @@ def _swap(new: str, dest: str) -> None:
         _rename(new, dest)
     except OSError:
         if old:
-            os.rename(os.path.join(old, "occt"), dest)
-        raise
-    finally:
-        if old:
+            _rename(os.path.join(old, "occt"), dest)       # si tampoco se puede, se queda ahí: `_sweep` lo devuelve
             shutil.rmtree(old, ignore_errors=True)
+        raise
+    if old:
+        shutil.rmtree(old, ignore_errors=True)
 
 
 def _rename(a: str, b: str) -> None:
@@ -226,8 +226,13 @@ def _rename(a: str, b: str) -> None:
             time.sleep(.3)
 
 
-def _sweep(base: str) -> None:
-    """Restos de una instalación que se cortó. Las de hace poco pueden ser de otra ventana: se dejan."""
+def _sweep(base: str, dest: str) -> None:
+    """Restos de una instalación que se cortó. Las de hace poco pueden ser de otra ventana: se dejan. Si el corte fue al cambiar
+    uno por otro, el motor de antes vuelve a su sitio."""
+    for d in sorted(os.listdir(base)):
+        was = os.path.join(base, d, "occt")
+        if d.startswith("occt.viejo-") and os.path.isdir(was) and not os.path.isdir(dest):
+            _rename(was, dest)
     for d in os.listdir(base):
         path = os.path.join(base, d)
         if d.startswith(("occt.nuevo-", "occt.viejo-")) and time.time() - os.path.getmtime(path) > 3600:

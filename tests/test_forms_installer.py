@@ -118,6 +118,24 @@ class Instalar(unittest.TestCase):
         self.assertNotIn("viejo.txt", os.listdir(self.dest))
         self.assertEqual(self.left(), ["occt"])
 
+    def test_the_old_one_is_never_lost_while_swapping(self):
+        os.makedirs(self.dest)
+        open(os.path.join(self.dest, "viejo.txt"), "w").close()
+        real = os.rename
+
+        def bad(a, b):                                          # deja apartar el de antes, y nada más
+            if b == self.dest:
+                raise OSError("no se puede")
+            real(a, b)
+        with mock.patch.object(IN.os, "rename", bad), self.assertRaises(IN.InstallError):
+            IN.install(self.dest)
+        self.assertFalse(os.path.isdir(self.dest))
+        kept = [d for d in self.left() if d.startswith("occt.viejo-")]
+        self.assertEqual(os.listdir(os.path.join(os.path.dirname(self.dest), kept[0], "occt")), ["viejo.txt"])
+        with mock.patch.object(IN, "_try", side_effect=IN.InstallError("blocked")), self.assertRaises(IN.InstallError):
+            IN.install(self.dest)
+        self.assertEqual(os.listdir(self.dest), ["viejo.txt"])  # vuelve a su sitio la próxima vez
+
     def test_disk(self):
         with mock.patch.object(IN.shutil, "disk_usage", return_value=mock.Mock(free=1000)):
             self.fails("space")

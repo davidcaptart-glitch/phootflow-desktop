@@ -196,7 +196,10 @@ class FormsView(Desk):
             s.setEnabled(self.has_engine)
         self.ui.cover_show()
         if self.has_engine and not had:
-            self.rebuild(True)
+            if self.asm is not None:
+                self.asm.reload(True)
+            else:
+                self.rebuild(True)
 
     def install_engine(self) -> None:
         """Lo pide el usuario: lo descarga, lo comprueba y lo pone. Mientras, el resto de PhootFlow sigue."""
@@ -242,6 +245,7 @@ class FormsView(Desk):
         self._drop_assembly()
         self.asm = a = FAV.AssemblyView(self, doc, fresh)
         a.docChanged.connect(self.docChanged)
+        a.busyChanged.connect(self._engine_broke)
         self.ui.pages.addWidget(a)
         self.fold_tab.setEnabled(False)                      # Tab pliega los paneles de lo que se ve
         self.ui.cover_show()

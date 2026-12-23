@@ -4,6 +4,7 @@ import os
 import shutil
 import tempfile
 import unittest
+from unittest import mock
 
 import tests._qt_env  # noqa: F401
 import numpy as np
@@ -15,6 +16,7 @@ from actions import bind as AB
 from forms import assembly as A
 from forms import doc as D
 from forms import engine as E
+from forms import installer as IN
 from forms import store as ST
 from forms_canvas import UP
 from render3d import gizmo as GZ
@@ -102,6 +104,27 @@ class Base(unittest.TestCase):
 
     def z(self, cid):
         return A.item(self.a.doc, "copies", cid)["m"][11]
+
+
+class Motor(Base):
+    def test_install_with_an_assembly_open(self):
+        """El motor deja de arrancar a mitad: la pantalla lo dice encima, se instala de nuevo y el montaje sigue como estaba."""
+        self.add(self.box, self.lid)
+        self.e.kill()
+        self.e.broken = "bloqueado"
+        self.a.busyChanged.emit(False)
+        wait(30)
+        self.assertIs(self.w.ui.pages.currentWidget(), self.w.ui.cover)
+        good, before = self.e.packages, self.a.doc
+        with mock.patch.object(IN, "install", lambda *_: good):
+            self.w.ui.c_put.click()
+            self.assertTrue(self.a.installing)
+            self.assertTrue(wait(until=lambda: not self.w.installing))
+        self.idle()
+        self.assertIs(self.w.ui.pages.currentWidget(), self.a)
+        self.assertIs(self.a.doc, before)
+        self.assertEqual(len(self.a.got["shown"]), 2)
+        self.assertFalse(self.a.got["errors"])
 
 
 class Piezas(Base):
