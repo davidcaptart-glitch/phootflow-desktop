@@ -782,9 +782,11 @@ class AssemblyUi(Ui):
     def _warnings(self) -> None:
         v, bad = self.v, self._troubles()
         errors = {k: e for k, e in v.got["errors"].items() if k not in dict(bad)}
-        if not bad and not errors:
+        have = {c["part"]: c["id"] for c in reversed(v.doc["copies"])}
+        stopped = {k: x for k, x in v.got["stopped"].items() if k in have}
+        if not bad and not errors and not stopped:
             return
-        n = len(bad) + len(errors)
+        n = len({*dict(bad), *errors, *stopped})
         self._head("AVISOS", f"{n} {tr('pieza' if n == 1 else 'piezas')}")
         for pid, st in bad:
             form = A.item(v.doc, "parts", pid)["link"]["kind"] == "form"
@@ -796,6 +798,10 @@ class AssemblyUi(Ui):
             self._text(A.say_state(v.doc, pid, st), "bad" if st == "damaged" else "warn", *bs)
         for e in errors.values():
             self._text(e, "bad")
+        import forms_inplace_view as FIV
+        for pid, fs in stopped.items():
+            say = f"«{A.item(v.doc, 'parts', pid)['name']}»: " + FIV.stopped(v.got["recipes"][pid], fs)
+            self._text(say, "bad", button("Editar aquí", lambda k=have[pid]: v.edit_here(k), "Para arreglarla o quitarla"))
 
     # --- lo que queda libre y las uniones
     def _free(self) -> None:

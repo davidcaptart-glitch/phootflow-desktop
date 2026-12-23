@@ -19,12 +19,12 @@ import forms_pictures as FP3
 import forms_send as SEND
 import history.live as HL
 from forms import assembly as A
-from forms import doc as D
 from forms import draft as DR
 from forms import gestures as G
 from forms import importer as IM
 from forms import kinds as K
 from forms import params as PA
+from forms import session as SS
 from forms import store as ST
 from forms_assembly_canvas import JOIN, TYPED
 from forms_move_card import TOOLS as PLACE
@@ -54,7 +54,7 @@ class AssemblyView(FF.Files, Desk):
         self.sel: list[str] = []                             # copias elegidas
         self.joint = ""                                      # unión elegida
         self.j = self._no_join()                             # lo que se está uniendo
-        self.got = {"report": A.Report({}), "shown": {}, "errors": {}, "states": {}, "rows": [], "trouble": "", "recipes": {}, "bodies": {}}
+        self.got = {"report": A.Report({}), "shown": {}, "errors": {}, "states": {}, "rows": [], "trouble": "", "recipes": {}, "bodies": {}, "stopped": {}}
         self.hits: dict | None = None                        # los últimos choques buscados
         self.stale_hits, self.hit = False, -1
         self.after: dict | None = None                       # lo que ha dejado de cuadrar al editar una pieza aquí (`forms_inplace_view`)
@@ -137,7 +137,7 @@ class AssemblyView(FF.Files, Desk):
     def _gather(self) -> dict:
         """Todo lo que se enseña de lo que hay ahora, ya medido (en el hilo de trabajo)."""
         a, d = self.a, self.a.doc
-        out = {"report": A.Report({}), "shown": {}, "errors": {}, "states": a.states(), "rows": [], "trouble": "", "recipes": {}, "bodies": {}}
+        out = {"report": A.Report({}), "shown": {}, "errors": {}, "states": a.states(), "rows": [], "trouble": "", "recipes": {}, "bodies": {}, "stopped": {}}
         for p in d["parts"]:
             try:
                 r = a.info(p["id"])
@@ -145,6 +145,8 @@ class AssemblyView(FF.Files, Desk):
                     r["drawn"] = G.Shown(r)
                 out["shown"][p["id"]], out["bodies"][p["id"]] = r["drawn"], r["bodies"]
                 out["recipes"][p["id"]] = A.recipe(d, a.folder, p["id"])["part"]
+                if bad := SS.hard(out["recipes"][p["id"]], r["failed"]):      # p. ej. ha llegado un STEP nuevo y un agujero ya no encuentra su cara
+                    out["stopped"][p["id"]] = bad
             except (ValueError, OSError, RuntimeError) as e:
                 out["errors"][p["id"]] = str(e)
         try:
@@ -603,6 +605,8 @@ class AssemblyView(FF.Files, Desk):
 
     def _after(self) -> str:
         n = len(self.got["report"].failed)
+        if self.got["stopped"]:
+            return "Actualizada, pero hay operaciones que se han parado: míralas en «Avisos»"
         return "Actualizada" if not n else "Actualizada, pero " + ("una unión no se cumple" if n == 1 else f"{n} uniones no se cumplen")
 
     def find_part(self, pid: str) -> None:

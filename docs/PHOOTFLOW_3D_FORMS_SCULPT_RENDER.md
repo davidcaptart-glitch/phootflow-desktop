@@ -1650,6 +1650,11 @@ Pruebas: `tests/test_forms_inplace.py` y `tests/test_forms_inplace_view.py`.
 cuál («Centro · Taco»); se apaga con «Imán a las otras piezas». «Proyectar arista» copia en tu cara una recta, un círculo o un arco que se vea de frente
 (`gestures.flat_edge`/`project_edge`): es un croquis de líneas de apoyo con `taken` = la pieza, no forma contorno ni sigue a la otra si se mueve, y se dice.
 
+**Importadas (STEP, IGES).** Lo que haces va encima; el archivo no se toca y «Quitar mis cambios» deja la pieza como vino. Al actualizar con un archivo nuevo, tus
+operaciones se vuelven a poner encima; la que no encuentra su cara se para y se dice en «Avisos» (`AssemblyView.got["stopped"]`, `session.hard`), nunca se
+le busca otra. Se entra con «Editar aquí» y se ve lo que sí sale (`Session.shown`); con algo parado no se puede terminar. Un archivo de caras sueltas sigue sin
+poder entrar en un ensamblaje, y se dice al añadirlo.
+
 ## 7. VECTOR → SCULPT → RENDER → GRAPHICS
 
 ### 7.1 Los tres niveles

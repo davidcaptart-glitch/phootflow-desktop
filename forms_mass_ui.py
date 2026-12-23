@@ -51,7 +51,7 @@ def of_piece(v) -> dict | None:
     if s.get("simple"):
         notes.append("Cuenta con el agujero simplificado: la hélice de las roscas modeladas no se descuenta.")
     if v.s.stale:
-        notes.append("Es de la última pieza buena: hay una operación que falla.")
+        notes.append("Es de lo que sí sale: hay una operación que falla." if v.s.shown is v.s.result else "Es de la última pieza buena: hay una operación que falla.")
     hand = MA.hand(v.part)
     say = ("Solo lo elegido: " + v.say_bodies(sel)) if some else "Peso puesto a mano." if hand else \
         "Es la pieza soldada entera, con los taladros descontados." if w else "Es la pieza entera, con los agujeros descontados."

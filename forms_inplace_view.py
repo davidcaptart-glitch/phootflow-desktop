@@ -7,12 +7,14 @@
 from __future__ import annotations
 
 import math
+import os
 
 import numpy as np
 from PySide6.QtWidgets import QButtonGroup, QCheckBox, QDialog, QFrame, QHBoxLayout, QLineEdit, QMessageBox, QPushButton, QRadioButton, QVBoxLayout, QWidget
 
 import theme as T
 from forms import assembly as A
+from forms import doc as D
 from forms import inplace as IP
 from forms import session as SS
 from forms_assembly_canvas import full
@@ -88,6 +90,20 @@ class CopiesDialog(QDialog):
 
     def ask(self) -> tuple[bool, str] | None:
         return (self.only, self.name.text().strip()[:200] if self.only else "") if self.exec() == QDialog.Accepted else None
+
+
+def op_name(part: dict, fid: str) -> str:
+    f = next((x for x in part["features"] if x["id"] == fid), None)
+    if f is None:
+        return tr("Una operación")
+    same = [x["id"] for x in part["features"] if x["type"] == f["type"]]
+    return f.get("name") or f"{tr(D.COMBINE.get(f.get('op'), '') or D.NAMES[f['type']])} {same.index(fid) + 1}"
+
+
+def stopped(part: dict, failed) -> str:
+    """Las operaciones que no han salido y por qué. Lo demás de la pieza sigue, y a ninguna se le busca otra cara por su cuenta."""
+    return " ".join(f"«{op_name(part, x['feature'])}» {tr('se ha parado')}: {x['message'].rstrip('.')}." for x in failed) \
+        + " " + tr("Lo demás sigue; no he buscado otro sitio por mi cuenta.")
 
 
 def choose(parent, text: str, options) -> str:
@@ -245,6 +261,11 @@ class Inside:
         if self.draft["kind"] == "form":
             say += " " + (tr("Se guarda como una pieza nueva de FORMS.") if self.draft["only"] else tr("El cambio queda también en la pieza «{}» de FORMS.").format(self.name))
         v.addWidget(label(say))
+        self.came = label("")
+        self.off = button("Quitar mis cambios", self.only_file, "Deja la pieza como vino en su archivo. Se puede deshacer")
+        if self.draft["kind"] in ("step", "iges"):
+            v.addWidget(self.came)
+            v.addLayout(flow(self.off))
         v = QVBoxLayout(self.lean)
         v.setContentsMargins(0, 0, 0, 0)
         v.setSpacing(6)
@@ -269,10 +290,28 @@ class Inside:
         on = h.tool in (*DRAW, *ON_FACE, "dim", "project")
         self.lean.setVisible(on)
         self.rest.setVisible(not on)
+        if self.draft["kind"] in ("step", "iges"):
+            n = len(self.mine())
+            file = os.path.basename((A.item(self.asm.doc, "parts", self.draft["part"])["link"] or {}).get("path", ""))
+            self.came.setText(tr("Vino de «{}», que no se toca.").format(file) + " " + (tr("Encima llevas 1 operación tuya.") if n == 1 else tr("Encima llevas {} operaciones tuyas.").format(n) if n else
+                              tr("Lo que hagas va encima y se conserva si llega un archivo nuevo.")))
+            self.off.setVisible(n > 0)
         got = [f for f in h.part["features"] if f.get("taken")]
         self.taken.setVisible(bool(got))
         self.taken.setText(tr("Traído de otra pieza:") + " " + ", ".join(f"{f['name']} ({f['taken']})" for f in got[-4:]) + ". "
                            + tr("Son copias: si luego mueves la otra, no se mueven solas."))
+
+    def mine(self) -> list[dict]:
+        """Lo que has hecho encima del archivo; un croquis ya usado va con su operación y no cuenta aparte."""
+        fs = [f for f in self.host.part["features"] if f["type"] != "import"]
+        used = {f["sketch"] for f in fs if isinstance(f.get("sketch"), str)}
+        return [f for f in fs if f["id"] not in used]
+
+    def only_file(self) -> None:
+        n = len(self.mine())
+        gone = {f["id"] for f in self.host.part["features"] if f["type"] != "import"}
+        if gone and self.host._ask(tr("Se quitan tus {} operaciones y queda como vino. ¿Seguir?").format(n) if n > 1 else tr("Se quita tu operación y queda como vino. ¿Seguir?")):
+            self.host.change("Quitar mis cambios", lambda p: p.__setitem__("features", [f for f in p["features"] if f["id"] not in gone]))
 
     def tell(self) -> None:
         self.host.ui.say(tr("Estás editando «{}» dentro de «{}»: termina o cancela antes").format(self.name, self.asm.doc["name"]))

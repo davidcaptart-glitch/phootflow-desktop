@@ -1063,7 +1063,7 @@ class Ui(QObject):
         self.warn_btn.setVisible(bool(bad))
         if bad:
             f = bad[0]
-            old = " " + tr("Se ve la última pieza buena.") if self.v.s.stale and self.v.s.shown else ""
+            old = " " + tr("Se ve lo que sí sale." if self.v.s.shown is self.v.s.result else "Se ve la última pieza buena.") if self.v.s.stale and self.v.s.shown else ""
             more = f" (+{len(bad) - 1})" if len(bad) > 1 else ""
             self.warn_lbl.setText(f"<b>{self.v.op_name(f['feature'])}</b>{more}: {f['message']}.{old}")
         elif self.v.s.error:

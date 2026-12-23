@@ -1,6 +1,7 @@
 """«Editar aquí» en la ventana de verdad (D-301, lámina «FormsEditar»)."""
 import copy
 import os
+import shutil
 import unittest
 
 import numpy as np
@@ -228,6 +229,64 @@ class Aqui(TA.Base):
         self.w.leave_assembly()
         self.w.set_tool("project")
         self.assertEqual(self.w.tool, "select")
+
+    def test_a_step_with_my_changes_on_top(self):
+        from forms import gestures as G
+        path = os.path.join(self.cfg, "Regleta.step")
+
+        def write(fn):
+            d = D.new_part("Regleta")
+            fn(d)
+            r = self.e.call("rebuild", {**D.plan(d), "step": "Regleta"})
+            shutil.copy(os.path.join(r["dir"], r["step"]["file"]), path)
+        write(lambda p: box(p, 0, 0, 50, 10, 10))
+        self.a.do("Añadir", lambda a: a.add_file(path))
+        self.idle()
+        cid = self.a.doc["copies"][-1]["id"]
+        self.place({cid: (0, 100, 0)})
+        self.enter(cid)
+        w, sha = self.w, A.IM._sha(path)
+        self.assertIn("importada", w.inside.text.text())
+        self.assertIn("Regleta.step", w.inside.came.text())
+        self.assertTrue(w.inside.off.isHidden())
+        end = next(f for f in w.s.shown["topology"]["faces"] if f["kind"] == "plane" and f["frame"]["n"][0] > 0.9)
+        w.change("Agujero", lambda p: G.drill(p, end, (0, 0), 4, 20) and None)
+        self.idle()
+        self.assertEqual(w.s.failed, [])
+        self.assertIn("1 operación tuya", w.inside.came.text())
+        self.assertFalse(w.inside.off.isHidden())
+        w.v.fit()
+        shoot(w, "ed_importada")
+        w.inside.finish()
+        self.idle()
+        self.assertEqual(A.IM._sha(path), sha)
+        vol = self.volume(cid)
+        self.assertLess(vol, 5000)
+        write(lambda p: rod(p, "XY", 5, 50))                                              # llega otro, ya sin esa cara
+        pid = A.item(self.a.doc, "copies", cid)["part"]
+        self.a.got["states"] = self.a.a.states()
+        self.assertEqual(self.a.got["states"][pid], "changed")
+        self.a.refresh(pid)
+        self.idle()
+        self.assertIn(pid, self.a.got["stopped"])                                         # se para y se dice; no se pone en otra
+        self.a.select([])
+        self.assertIn("se ha parado", self.texts())
+        shoot(w, "ed_parada")
+        self.enter(cid)
+        self.assertIsNotNone(w.inside)
+        self.assertIsNotNone(w.s.shown)                                                   # se ve lo que sí sale, para poder arreglarlo
+        self.assertTrue(w.s.stale)
+        shoot(w, "ed_parada_dentro")
+        self.assertFalse(w.inside.finish())                                               # así no se termina
+        self.assertIsNotNone(w.inside)
+        self.answers.append(True)
+        w.inside.only_file()
+        self.idle()
+        self.assertEqual((w.s.failed, w.s.stale), ([], False))
+        w.inside.finish()
+        self.idle()
+        self.assertEqual(self.a.got["stopped"], {})
+        self.assertAlmostEqual(self.volume(cid), np.pi * 25 * 50, places=3)
 
     def test_the_question(self):
         import forms_inplace_view as FIV

@@ -13,6 +13,14 @@ from . import doc as D
 SOFT = ("fillet", "chamfer", "bar", "seam")                  # lo que puede faltar sin que la pieza deje de ser la pieza
 
 
+def hard(part: dict, failed: list[dict]) -> list[dict]:
+    """Los fallos que cambian la forma. De una pieza soldada se enseña lo que sale, y se dice lo que no; una hélice que no sale es solo un aviso."""
+    w = part.get("weld") or {}
+    kinds = {**{x["id"]: "bar" for k in ("members", "plates") for x in w.get(k, ())}, **{x["id"]: "seam" for x in w.get("beads", ())},
+             **{f["id"]: f.get("type") for f in part["features"]}}
+    return [f for f in failed if kinds.get(f["feature"]) not in SOFT and f["code"] != "helix"]
+
+
 class Session:
     def __init__(self, engine, doc: dict | None = None, mesh: dict | None = None,
                  files: str | None = None):
@@ -47,12 +55,8 @@ class Session:
             self.error, self.stale = str(e), True
             return None
         self.error, self.result = "", r
-        w = self.part.get("weld") or {}                     # de una pieza soldada se enseña lo que sale, y se dice lo que no
-        kinds = {**{x["id"]: "bar" for k in ("members", "plates") for x in w.get(k, ())}, **{x["id"]: "seam" for x in w.get("beads", ())},
-                 **{f["id"]: f.get("type") for f in self.part["features"]}}
-        hard = [f for f in r["failed"] if kinds.get(f["feature"]) not in SOFT and f["code"] != "helix"]
-        self.stale = bool(hard)
-        if not hard:
+        self.stale = bool(hard(self.part, r["failed"]))
+        if not self.stale or self.shown is None and r.get("body"):      # recién abierta con algo parado: se ve lo que sí sale, para poder arreglarlo
             self.shown = r
         return r
 
