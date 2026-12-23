@@ -1,0 +1,328 @@
+"""FORMS: desplegar chapas (D-266), contra cuentas hechas a mano. Piezas sintéticas."""
+import math
+import os
+import tempfile
+import unittest
+
+from forms import doc as D
+from forms import engine as E
+from forms import export as X
+from forms import importer as I
+from forms import sheet as S
+from sketch2d import geom as GE
+from sketch2d import model as M
+from tests import forms_parts as P
+
+Q = math.pi / 2
+KF = 0.4
+
+
+def rect(x, y, w, h):
+    sk = M.new_sketch()
+    p = [M.add_point(sk, *q) for q in ((x, y), (x + w, y), (x + w, y + h), (x, y + h))]
+    for i in range(4):
+        M.add_line(sk, p[i], p[(i + 1) % 4])
+    return sk
+
+
+def disc(x, y, r):
+    sk = M.new_sketch()
+    M.add_circle(sk, M.add_point(sk, x, y), r)
+    return sk
+
+
+def add(d, sk, plane, distance, op="new", both=False, **kw):
+    """`both` = la mitad a cada lado del plano."""
+    f = D.add(d, "sketch", plane=plane, sketch=sk, **({"offset": -distance / 2} if both else {}))
+    return D.add(d, "extrude", sketch=f, op=op, distance=distance, **kw)
+
+
+def folded(path, t=2.0, wide=40):
+    d = D.new_part("Chapa")
+    add(d, S.profile(path, t), "XZ", wide)
+    return d
+
+
+def kinds(sk, layer=S.CUT):
+    out = {}
+    for e in M.curves(sk):
+        if e.get("layer") == layer:
+            out[e["type"]] = out.get(e["type"], 0) + 1
+    return out
+
+
+class Cuentas(unittest.TestCase):
+    """Sin motor."""
+
+    def test_widths(self):
+        self.assertAlmostEqual(S.width(Q, 2, 2, {"k": 0.44}), Q * 2.88, 12)
+        self.assertAlmostEqual(S.width(Q, 2, 2, {"bd": 3.5}), 2 * 4 - 3.5, 12)             # 2 · (r + t) · tan 45° − descuento
+        # otro radio: por fuera mide lo mismo, así que cada ala pierde (r' − r) · tan 45°
+        self.assertAlmostEqual(S.width(Q, 2, 2, {"k": 0.44, "r": 3}), Q * 3.88 - 2, 12)
+        self.assertAlmostEqual(S.width(math.pi, 1, 2, {"k": 0.4}), math.pi * 1.8, 12)
+        for bad in ({"k": 0}, {"k": 0.6}, {"r": -1}):
+            with self.assertRaises(ValueError):
+                S.width(Q, 2, 2, bad)
+        with self.assertRaises(ValueError):
+            S.width(math.pi, 1, 2, {"bd": 1})
+
+    def test_profile(self):
+        from sketch2d import profile as PF
+        for path in ([46, (90, 2), 26], [20, (-90, 1), 10, (135, 3), 15], [30, (180, 1), 20]):
+            pr = PF.profiles(S.profile(path, 2))
+            self.assertTrue(pr.ok, path)
+            want = sum(s * 2 if not isinstance(s, tuple) else math.radians(abs(s[0])) * (s[1] + 1) * 2 for s in path)
+            self.assertAlmostEqual(PF.region_area(pr, pr.regions[0]), want, 9)
+        with self.assertRaises(ValueError):
+            S.profile([10, (90, 0), 10], 2)
+
+
+@unittest.skipUnless(P.HAS, P.WHY)
+class Desplegar(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.e = E.Engine(test=True)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.e.close()
+
+    def read(self, d, files=None):
+        return S.read(self.e, D.plan(d, files=files))
+
+    def open(self, d, side=0, rule=None, **kw):
+        return S.unfold(self.read(d), rule or {"k": KF}, side=side, **kw)
+
+    def codes(self, u):
+        return {n["code"] for n in u["notes"]}
+
+    def near(self, got, want, tol=1e-5):
+        self.assertEqual(len(got), len(want))
+        for a, b in zip(got, want):
+            self.assertLess(abs(a - b), tol, (got, want))
+
+    def test_angle(self):
+        d = folded([46, (90, 2), 26])
+        sh = self.read(d)
+        self.assertLess(abs(sh["t"] - 2), 1e-6)
+        w = Q * (2 + KF * 2)
+        for side in (0, 1):
+            u = S.unfold(sh, {"k": KF}, side=side)
+            self.assertTrue(u["exact"], u["notes"])
+            self.near(sorted(u["size"]), sorted([46 + w + 26, 40]))
+            self.assertEqual(kinds(u["sketch"]), {"line": 4})                  # el borde es una sola línea aunque cruce el pliegue
+            b, = u["bends"]
+            self.near([b["angle"], b["r"], b["width"], b["deduction"]], [90, 2, w, 8 - w])
+            (p, q), = b["line"]
+            self.assertLess(abs(math.dist(p, q) - 40), 1e-6)
+            x = p[0] if abs(p[0] - q[0]) < 1e-6 else p[1]
+            self.assertLess(min(abs(x - (46 + w / 2)), abs(x - (26 + w / 2))), 1e-5)
+        self.assertEqual({S.unfold(sh, side=s)["bends"][0]["dir"] for s in (0, 1)}, {"up", "down"})
+        # con su descuento y con otro radio, mide lo que dice la cuenta
+        self.near([max(S.unfold(sh, {"bd": 3.7})["size"])], [50 + 30 - 3.7])
+        self.near([max(S.unfold(sh, {"k": KF, "r": 3})["size"])], [45 + 25 + Q * 3.8])
+        self.near([max(S.unfold(sh, {"k": KF}, {1: {"bd": 3.7}})["size"])], [76.3])
+
+    def test_z_and_odd_angles(self):
+        u = self.open(folded([30, (90, 1), 20, (-45, 3), 25], 1.5))
+        self.assertTrue(u["exact"], u["notes"])
+        self.near([max(u["size"])], [75 + Q * (1 + KF * 1.5) + Q / 2 * (3 + KF * 1.5)])
+        self.assertEqual({b["dir"] for b in u["bends"]}, {"up", "down"})
+        self.assertEqual(sorted(round(b["angle"], 6) for b in u["bends"]), [45, 90])
+
+    def test_hem(self):
+        u = self.open(folded([40, (180, 1), 15]))
+        self.assertTrue(u["exact"], u["notes"])
+        self.near([max(u["size"])], [55 + math.pi * (1 + KF * 2)])
+        self.assertIsNone(u["bends"][0]["deduction"])
+
+    def test_holes(self):
+        d = folded([46, (90, 2), 26])
+        add(d, disc(20, -20, 5), "XY", 10, "cut", both=True)
+        u = self.open(d)
+        self.assertTrue(u["exact"], u["notes"])
+        c = next(e for e in M.curves(u["sketch"]) if e["type"] == "circle")
+        self.assertLess(abs(c["r"] - 5), 1e-9)
+        w = Q * (2 + KF * 2)
+        self.assertLess(abs(u["area"] - ((72 + w) * 40 - math.pi * 25)), 1e-4)
+
+    def test_hole_across_a_bend(self):
+        d = folded([46, (90, 2), 26])
+        add(d, rect(40, -30, 30, 20), "XY", 20, "cut", both=True)                # una ventana que se lleva parte del pliegue
+        u = self.open(d)
+        self.assertTrue(u["ok"], u["notes"])
+        self.assertEqual(len(u["bends"][0]["line"]), 2)                          # la línea de pliegue se interrumpe
+        self.near(sorted(math.dist(*x) for x in u["bends"][0]["line"]), [10, 10])
+        d = folded([46, (90, 2), 26])
+        add(d, disc(46, -20, 6), "XY", 6, "cut", both=True)
+        u = self.open(d)
+        self.assertTrue(u["ok"], u["notes"])
+        self.assertFalse(u["exact"])                                             # redondo en la pieza doblada, no en la chapa
+        self.assertIn("curved", self.codes(u))
+
+    def test_u_and_tray(self):
+        w = Q * (2 + KF * 2)
+        u = self.open(folded([20, (90, 2), 100, (90, 2), 20], wide=60))
+        self.assertTrue(u["exact"], u["notes"])
+        self.near(sorted(u["size"]), [60, 140 + 2 * w])
+        self.assertEqual(len({b["dir"] for b in u["bends"]}), 1)
+        # bandeja: el fondo y cuatro alas, con las esquinas abiertas
+        d = D.new_part("Bandeja")
+        for plane, long, wide in (("XZ", 100, 60), ("YZ", 60, 100)):
+            sk = S.profile([(90, 2), long, (90, 2)], 2)                          # el pliegue del principio sube desde el fondo
+            _shift(sk, *_base(sk, long))
+            add(d, sk, plane, wide, "new" if plane == "XZ" else "add", both=True)
+        u = self.open(d)
+        self.assertTrue(u["exact"], u["notes"])
+        self.near(sorted(u["size"]), sorted([100 + 2 * w, 60 + 2 * w]))
+        self.assertEqual((len(u["bends"]), kinds(u["sketch"])), (4, {"line": 12}))
+
+    def test_step_round_trip_anywhere_in_space(self):
+        d = folded([46, (90, 2), 26, (-60, 4), 18])
+        with tempfile.TemporaryDirectory() as t:
+            f = os.path.join(t, "chapa.step")
+            X.export(self.e, d, f)
+            r = I.look(self.e, f)
+            part = D.new_part()
+            I.bring(part, r, 0, t)
+            D.add(part, "rotate", about=[13, -7, 5], turns=[{"axis": "X", "angle": 31}, {"axis": "Z", "angle": 47}])
+            u = S.unfold(self.read(part, t), {"k": KF})
+        self.assertTrue(u["exact"], u["notes"])
+        self.near([max(u["size"])], [90 + Q * 2.8 + math.radians(60) * 4.8])
+
+    def test_it_is_not_mirrored(self):
+        """Tres agujeros que no se pueden confundir con su espejo. Por dentro del pliegue («arriba») se ve la base desde arriba."""
+        d = folded([46, (90, 2), 26])
+        at = {3.0: (10, -10), 2.0: (35, -12), 1.0: (12, -32)}
+        for r, (x, y) in at.items():
+            add(d, disc(x, y, r), "XY", 6, "cut", both=True)
+
+        def turn(p):
+            a, b, c = (p[r] for r in (3.0, 2.0, 1.0))
+            return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+        for side in (0, 1):
+            u = self.open(d, side)
+            got = {round(e["r"], 6): M.xy(u["sketch"], e["c"]) for e in M.curves(u["sketch"]) if e["type"] == "circle"}
+            self.assertAlmostEqual(turn(got), turn(at) * (1 if u["bends"][0]["dir"] == "up" else -1), 4)
+
+    def test_to_vector_and_dxf(self):
+        import vector_model as VM
+        import vector_technical as VTE
+        import vector_technical_dxf as VTD
+        from forms import sheet_out as SO
+        from sketch2d import dxf
+        d = folded([46, (90, 2), 26])
+        add(d, disc(20, -20, 5), "XY", 10, "cut", both=True)
+        u = self.open(d)
+        with tempfile.TemporaryDirectory() as t:
+            p = SO.save_vector(u, "Escuadra", t)
+            self.assertNotEqual(p, SO.save_vector(u, "Escuadra", t))              # nunca pisa
+            doc = VM.load(p)
+            sk, _ = VTD.drawing_sketch(doc)
+            f = os.path.join(t, "escuadra.dxf")
+            self.assertEqual(SO.save_dxf(u, f)["approx"], 0)
+            back, rep = dxf.read(f)
+        layer = [n["name"] for n in doc["root"]["children"]]
+        self.assertEqual(sorted(layer), sorted([S.CUT, u["bends"][0]["dir"] == "up" and S.UP or S.DOWN, SO.NOTES]))
+        self.assertEqual(sum(VTE.is_technical(n) for n in doc["root"]["children"]), 2)
+        note = next(n for n in doc["root"]["children"] if n["name"] == SO.NOTES)["children"][0]
+        (x0, y0), (x1, y1) = u["bends"][0]["line"][0]
+        ox, oy = next(n for n in doc["root"]["children"] if VTE.is_technical(n))["sketch_meta"]["origin"]
+        px = VTE.PX_PER_MM
+        self.assertLess(math.dist(note["transform"][4:], (ox + (x0 + x1) / 2 * px, oy - (y0 + y1) / 2 * px)), 3 * px)       # junto a su línea
+        self.assertRegex(note["text"], r"^1 · 90° (arriba|abajo) · R 2$")
+        for got in (sk, back):
+            box = GE.bbox(got)
+            self.near(sorted((box[2] - box[0], box[3] - box[1])), sorted(u["size"]))
+            self.assertEqual(sorted(e["type"] for e in M.curves(got)), ["circle"] + ["line"] * 5)
+        self.assertEqual({e["layer"] for e in M.curves(back)}, {S.CUT, u["bends"][0]["dir"] == "up" and S.UP or S.DOWN})
+        self.assertEqual(SO.rows(u)[1][:4], ["1", "90°", SO.DIR[u["bends"][0]["dir"]], "2 mm"])
+        with self.assertRaises(ValueError):
+            SO.save_dxf({**u, "ok": False, "notes": [{"stop": True, "text": "no"}]}, f)
+
+    def test_what_is_not_exact_is_said(self):
+        # un pliegue sin radio
+        d = D.new_part()
+        sk = M.new_sketch()
+        p = [M.add_point(sk, *q) for q in ((0, 0), (50, 0), (50, 30), (48, 30), (48, 2), (0, 2))]
+        for i in range(6):
+            M.add_line(sk, p[i], p[(i + 1) % 6])
+        add(d, sk, "XZ", 40)
+        u = self.open(d)
+        self.assertEqual((u["ok"], [n.get("kind") for n in u["notes"]]), (False, ["sharp"]))
+        # un tubo cerrado
+        d = D.new_part()
+        sk = disc(0, 0, 20)
+        M.add_circle(sk, M.add_point(sk, 0, 0), 18)
+        add(d, sk, "XY", 50)
+        with self.assertRaisesRegex(ValueError, "tubo cerrado"):
+            self.open(d)
+        # un perfil cuadrado cerrado
+        d = D.new_part()
+        sk = S.profile([20, (90, 2), 40, (90, 2), 40, (90, 2), 40, (90, 2), 20], 2)
+        sk["entities"] = [e for e in sk["entities"] if e["type"] == "point" or not _cap(sk, e)]
+        add(d, sk, "XZ", 50)
+        self.assertIn("ring", self.codes(self.open(d)))
+        # un bloque
+        d = D.new_part()
+        add(d, rect(0, 0, 20, 20), "XY", 15)
+        self.assertIn("thick", self.codes(self.open(d)))
+
+    def test_overlap_when_opened(self):
+        """Dos alas en los lados de una esquina hacia dentro: dobladas caben, abiertas caen en el mismo sitio."""
+        d = D.new_part()
+        add(d, rect(-60, -60, 60, 60), "XY", 2)
+        for plane, offset in (("XZ", -50), ("YZ", 10)):
+            sk = S.profile([60, (90, 2), 38], 2)
+            for e in sk["entities"]:
+                if e["type"] == "point":
+                    e["p"][0] -= 60
+            f = D.add(d, "sketch", plane=plane, offset=offset, sketch=sk)
+            D.add(d, "extrude", sketch=f, op="add", distance=40)
+        add(d, rect(-60, 0, 60, 10), "XY", 2, "add")
+        add(d, rect(0, -60, 10, 60), "XY", 2, "add")
+        u = self.open(d)
+        self.assertEqual((u["ok"], self.codes(u)), (False, {"overlap"}), u["notes"])
+
+    def test_pocket_and_countersink_are_said(self):
+        d = folded([46, (90, 2), 26])
+        add(d, rect(5, -35, 20, 20), "XY", 1, "cut")                             # un rebaje de media chapa por debajo
+        for side in (0, 1):
+            self.assertFalse(self.open(d, side)["ok"])
+        d = folded([46, (90, 2), 26])
+        sk = M.new_sketch()                                                      # un avellanado: un cono que gira en su eje
+        p = [M.add_point(sk, *q) for q in ((20, -1), (23, -1), (27, 3), (20, 3))]
+        ln = [M.add_line(sk, p[i], p[(i + 1) % 4]) for i in range(4)]
+        f = D.add(d, "sketch", plane="XZ", offset=20, sketch=sk)
+        D.add(d, "revolve", sketch=f, op="cut", axis=ln[3])
+        got = [self.open(d, side) for side in (0, 1)]
+        self.assertTrue(all(u["ok"] and self.codes(u) == {"slanted"} for u in got), [u["notes"] for u in got])
+        r = sorted(next(e["r"] for e in M.curves(u["sketch"]) if e["type"] == "circle") for u in got)
+        self.near(r, [4, 6])
+
+
+def _base(sk, long):
+    pts = [e["p"] for e in sk["entities"] if e["type"] == "point" and not e.get("construction")]
+    e = max((e for e in M.curves(sk) if e["type"] == "line"), key=lambda e: math.dist(M.xy(sk, e["a"]), M.xy(sk, e["b"])))
+    del pts
+    a, b = M.xy(sk, e["a"]), M.xy(sk, e["b"])
+    return a, b
+
+
+def _shift(sk, a, b):
+    """Lleva el tramo recto largo a estar tumbado y centrado, con la chapa hacia arriba."""
+    u = -math.atan2(b[1] - a[1], b[0] - a[0])
+    c, s = math.cos(u), math.sin(u)
+    mx, my = (a[0] + b[0]) / 2, (a[1] + b[1]) / 2
+    for e in sk["entities"]:
+        if e["type"] == "point":
+            x, y = e["p"][0] - mx, e["p"][1] - my
+            e["p"] = [c * x - s * y, s * x + c * y]
+
+
+def _cap(sk, e):
+    return e["type"] == "line" and abs(GE.curve(sk, e).length() - 2) < 1e-9
+
+
+if __name__ == "__main__":
+    unittest.main()
