@@ -240,6 +240,50 @@ class Desplegar(unittest.TestCase):
         with self.assertRaises(ValueError):
             SO.save_dxf({**u, "ok": False, "notes": [{"stop": True, "text": "no"}]}, f)
 
+    def edge(self, d, p):
+        return P.edge(P.call(self.e, d), p)["ref"]
+
+    def test_flanges_from_scratch(self):
+        """Una bandeja hecha en FORMS: placa y cuatro pestañas de 20 por fuera, y un labio de vuelta en una."""
+        d = D.new_part("Bandeja")
+        D.set_param(d, "ala", 20)
+        add(d, rect(0, 0, 100, 60), "XY", 2)
+        es = [self.edge(d, p) for p in ((50, 0, 2), (100, 30, 2), (50, 60, 2), (0, 30, 2))]
+        D.add(d, "flange", edges=es, length="ala", radius=2)
+        r = P.call(self.e, d)
+        self.assertEqual(r["failed"], [])
+        self.near([z - a for a, z in zip(*r["body"]["bbox"])], [108, 68, 20])       # por fuera: 2 · (r + t) más, y 20 de alto
+        w = Q * (2 + KF * 2)
+        u = self.open(d)
+        self.assertTrue(u["exact"], u["notes"])
+        self.near(sorted(u["size"]), [60 + 2 * (w + 16), 100 + 2 * (w + 16)])
+        # otra pestaña sobre la pestaña, 45° hacia dentro y separada de las esquinas
+        D.add(d, "flange", edges=[self.edge(d, (50, -2, 20))], length=12, radius=1, angle=45, **{"from": 10, "to": 5})
+        r = P.call(self.e, d)
+        self.assertEqual(r["failed"], [])
+        u = self.open(d)
+        self.assertTrue(u["exact"], u["notes"])
+        self.assertEqual(sorted(round(b["angle"]) for b in u["bends"]), [45, 90, 90, 90, 90])
+        more = Q / 2 * (1 + KF * 2) + 12 - 3 * math.tan(Q / 4)
+        self.near([min(u["size"])], [60 + 2 * (w + 16) + more])
+        self.near([math.dist(*b["line"][0]) for b in u["bends"] if b["angle"] < 50], [85])
+        D.set_param(d, "ala", 25)                                                # cambia la medida y el desplegado la sigue
+        self.near([max(self.open(d)["size"])], [100 + 2 * (w + 21)])
+
+    def test_flanges_that_cannot_be(self):
+        for kw, word in (({"length": 3, "radius": 2}, "más corta que su pliegue: mide como poco 4 mm"), ({"length": 20, "radius": 0}, "mayor que cero"),
+                         ({"length": 20, "radius": 2, "angle": 180}, "menos de 180"), ({"length": 20, "radius": 2, "from": 100}, "se comen")):
+            d = D.new_part()
+            add(d, rect(0, 0, 100, 60), "XY", 2)
+            D.add(d, "flange", edges=[self.edge(d, (50, 0, 2))], **kw)
+            self.assertIn(word, P.call(self.e, d)["failed"][0]["message"])
+        d = D.new_part()
+        add(d, rect(0, 0, 100, 60), "XY", 2)
+        add(d, rect(0, -5, 100, 4), "XY", 30, "add")                             # algo justo donde cae: suelto, y la pestaña lo atraviesa
+        r = P.call(self.e, d)
+        D.add(d, "flange", edges=[P.edge(r, (50, 0, 2))["ref"]], length=20, radius=2)
+        self.assertIn("choca", P.call(self.e, d)["failed"][0]["message"])
+
     def test_what_is_not_exact_is_said(self):
         # un pliegue sin radio
         d = D.new_part()
@@ -257,6 +301,21 @@ class Desplegar(unittest.TestCase):
         add(d, sk, "XY", 50)
         with self.assertRaisesRegex(ValueError, "tubo cerrado"):
             self.open(d)
+        # una cazoleta embutida y un cono
+        for path, turn, word in (([30, (90, 3), 20], 0, "torus"), ([40], 0.6, "cónica")):
+            d = D.new_part()
+            sk = S.profile(path, 2)
+            for e in sk["entities"]:
+                if e["type"] == "point" and turn:
+                    x, y = e["p"]
+                    e["p"] = [20 + x * math.cos(turn) - y * math.sin(turn), x * math.sin(turn) + y * math.cos(turn)]
+            D.add(d, "revolve", sketch=D.add(d, "sketch", plane="XZ", sketch=sk), axis="Y")
+            if turn:
+                with self.assertRaisesRegex(ValueError, word):
+                    self.open(d)
+            else:
+                u = self.open(d)
+                self.assertEqual((u["ok"], [n.get("kind") for n in u["notes"]]), (False, [word]))
         # un perfil cuadrado cerrado
         d = D.new_part()
         sk = S.profile([20, (90, 2), 40, (90, 2), 40, (90, 2), 40, (90, 2), 20], 2)

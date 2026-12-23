@@ -38,6 +38,10 @@ def read(engine, plan: dict, body: str = "", progress=None, cancel=None) -> dict
         raise ValueError(e.detail.removeprefix("ValueError: ")) from None
 
 
+def num(v: float, dec: int = 2) -> str:
+    return f"{v:.{dec}f}".rstrip("0").rstrip(".").replace(".", ",") or "0"
+
+
 def width(angle: float, r: float, t: float, rule: dict) -> float:
     """El ancho de la franja de un pliegue. `rule` = {k} o {bd} (descuento en mm) y, si se quiere, `r` (otro radio interior)."""
     half = math.tan(angle / 2) if angle < math.pi - 1e-6 else None
@@ -83,6 +87,23 @@ def profile(path: list, t: float) -> dict:
         raise ValueError("Falta el perfil")
     (p0, _), (q0, _), (_, p1), (_, q1) = (_tips(e) for e in (low[0], top[0], low[-1], top[-1]))
     return _sketch([*low, *top, {"type": "line", "a": p0, "b": q0}, {"type": "line", "a": p1, "b": q1}], None)
+
+
+def flange_loop(angle: float, r: float, length: float, t: float) -> list[dict]:
+    """El canto de una pestaña con su pliegue, saliendo hacia +x desde el canto de la chapa (x = 0, y de 0 a t) y subiendo.
+    `length` = por fuera, hasta donde se cruzarían las dos caras de fuera (con más de 90°, hasta el borde del pliegue)."""
+    g = math.radians(angle)
+    s = length - (r + t) * math.tan(min(g, math.pi / 2) / 2)
+    if s < 1e-3:
+        raise ValueError(f"La pestaña es más corta que su pliegue: mide como poco {num(length - s)} mm")
+    c, R = (0.0, r + t), r + t
+    out, inn = ((c[0] + k * math.sin(g), c[1] - k * math.cos(g)) for k in (R, r))
+    tip, top = ((p[0] + s * math.cos(g), p[1] + s * math.sin(g)) for p in (out, inn))
+    return [{"id": "bend_out", "fwd": True, "kind": "circle", "c": c, "r": R, "a": (0.0, 0.0), "b": out},
+            {"id": "out", "fwd": True, "kind": "line", "a": out, "b": tip}, {"id": "tip", "fwd": True, "kind": "line", "a": tip, "b": top},
+            {"id": "in", "fwd": True, "kind": "line", "a": top, "b": inn},
+            {"id": "bend_in", "fwd": False, "kind": "circle", "c": c, "r": r, "a": (0.0, t), "b": inn},
+            {"id": "root", "fwd": True, "kind": "line", "a": (0.0, t), "b": (0.0, 0.0)}]
 
 
 # ---------------------------------------------------------------------------------------------- giros en el plano

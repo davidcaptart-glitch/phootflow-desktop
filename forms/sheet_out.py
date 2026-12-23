@@ -10,12 +10,10 @@ import os
 
 from sketch2d import dxf
 
+from .sheet import num
+
 DIR = {"up": "arriba", "down": "abajo"}
 NOTES = "Notas de pliegue"
-
-
-def num(v: float, dec: int = 2) -> str:
-    return f"{v:.{dec}f}".rstrip("0").rstrip(".").replace(".", ",") or "0"
 
 
 def bend_text(b: dict) -> str:

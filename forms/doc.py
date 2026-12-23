@@ -78,7 +78,7 @@ from . import solve as SO
 
 FORMAT, VERSION, EXT = "phootflow-form", 2, ".pfform"
 TYPES = ("sketch", "extrude", "hole", "fillet", "push", "chamfer", "revolve", "slot", "shell", "linear", "circular", "mirror",
-         "import", "combine", "move", "rotate")
+         "import", "combine", "move", "rotate", "flange")
 REPEATS = ("extrude", "hole", "push", "revolve", "slot", "linear", "circular", "mirror")      # lo que se puede repetir
 PLANES = ("XY", "XZ", "YZ")
 OPS = ("new", "add", "cut")
@@ -86,7 +86,7 @@ COMBINE = {"union": "Unir", "subtract": "Restar", "intersect": "Intersecar"}
 NAMES = {"sketch": "Croquis", "extrude": "Extrusión", "hole": "Agujero", "fillet": "Redondeo", "push": "Empujar cara",
          "chamfer": "Chaflán", "revolve": "Revolución", "slot": "Ranura", "shell": "Vaciar", "linear": "Patrón lineal",
          "circular": "Patrón circular", "mirror": "Simetría", "import": "Importado", "combine": "Combinar",
-         "move": "Mover", "rotate": "Girar"}
+         "move": "Mover", "rotate": "Girar", "flange": "Pestaña"}
 MAX_COPIES = 500
 
 
@@ -129,7 +129,7 @@ def add(part: dict, kind: str, at: int | None = None, **data) -> str:
     fid = f"f{part['next']}"
     part["next"] += 1
     f = {"id": fid, "type": kind, **data}
-    if kind in ("fillet", "chamfer"):
+    if kind in ("fillet", "chamfer", "flange"):
         for i, r in enumerate(f.get("edges") or [], 1):
             r.setdefault("id", f"k{i}")
     part["features"].insert(len(part["features"]) if at is None else at, f)
@@ -474,6 +474,17 @@ def _more(s: dict, f: dict, vals: dict, solved: dict, kinds: dict, failed: set) 
         s["loops"] = [slot_loop(sk, i, w) for i in ids]
     elif t == "chamfer":
         s["distance"], s["edges"] = _positive(f["distance"], vals, "El chaflán"), f.get("edges") or []
+        if not s["edges"]:
+            raise ValueError("No hay aristas elegidas")
+    elif t == "flange":
+        s["length"], s["radius"] = _positive(f["length"], vals, "El largo de la pestaña"), _positive(f["radius"], vals, "El radio interior")
+        s["angle"] = PA.number(90 if f.get("angle") is None else f["angle"], vals)
+        if not 0 < s["angle"] < 180:
+            raise ValueError("Una pestaña se dobla más de 0° y menos de 180°")
+        s["gaps"] = [PA.number(f.get(k) or 0, vals) for k in ("from", "to")]
+        if min(s["gaps"]) < 0:
+            raise ValueError("La separación de la esquina no puede ser negativa")
+        s["edges"] = f.get("edges") or []
         if not s["edges"]:
             raise ValueError("No hay aristas elegidas")
     elif t == "shell":

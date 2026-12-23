@@ -259,6 +259,8 @@ def read(shape) -> dict:
             _measure(f, ray, body.map)
     ok = [f for f in faces if f.hits]
     t = _thickness(faces)
+    if t is None and any(f.kind == "cone" for f in faces):
+        raise ValueError("Es una chapa cónica: de momento solo se despliegan caras planas y pliegues cilíndricos")
     if t is None or not ok:
         raise ValueError("No se ve ninguna chapa: no hay dos caras paralelas con material entre ellas")
     for f in ok:
@@ -320,7 +322,7 @@ def _skin(faces, near, start: int, used: set) -> dict:
             j, cos = next(((j, cos) for x, j, cos in near[i] if x.IsSame(e)), (-1, 0.0))
             if cos >= SMOOTH and j in seen:
                 continue
-            d["edges"].append({**local[i](e), "square": abs(cos) < SQUARE, "wall": faces[j].kind if j >= 0 else ""})
+            d["edges"].append({**local[i](e), "square": abs(cos) < SQUARE or cos >= SMOOTH, "wall": faces[j].kind if j >= 0 else ""})
         out.append(d)
     return {"faces": out, "odd": odd, "links": [{"a": i, "b": j, "ea": local[i](e), "eb": local[j](e), "at": _mid(e)} for e, i, j in links]}
 

@@ -46,6 +46,7 @@ from OCP.GeomAbs import GeomAbs_SurfaceType as ST
 from OCP.GProp import GProp_GProps
 from OCP.IFSelect import IFSelect_ReturnStatus
 from OCP.IGESControl import IGESControl_Reader
+from OCP.IntCurvesFace import IntCurvesFace_ShapeIntersector
 from OCP.Interface import Interface_Static
 from OCP.STEPControl import STEPControl_Reader, STEPControl_StepModelType, STEPControl_Writer
 from OCP.ShapeUpgrade import ShapeUpgrade_UnifySameDomain
@@ -56,9 +57,10 @@ from OCP.TopoDS import TopoDS, TopoDS_Compound, TopoDS_Shape, TopoDS_Vertex
 from OCP.collections import (Array1_double, Array1_gp_Pnt, Array1_int, List_TopoDS_Shape,
                              IndexedDataMap_TopoDS_Shape_List_TopoDS_Shape_TopTools_ShapeMapHasher as Ancestors,
                              IndexedMap_TopoDS_Shape_TopTools_ShapeMapHasher as ShapeMap)
-from OCP.gp import gp_Ax1, gp_Ax2, gp_Ax3, gp_Circ, gp_Dir, gp_Dir2d, gp_Elips, gp_Pln, gp_Pnt, gp_Pnt2d, gp_Trsf, gp_Vec
+from OCP.gp import gp_Ax1, gp_Ax2, gp_Ax3, gp_Circ, gp_Dir, gp_Dir2d, gp_Elips, gp_Lin, gp_Pln, gp_Pnt, gp_Pnt2d, gp_Trsf, gp_Vec
 
 from . import holes as HO
+from . import sheet as SH
 
 FACE, EDGE, VERTEX = TopAbs_ShapeEnum.TopAbs_FACE, TopAbs_ShapeEnum.TopAbs_EDGE, TopAbs_ShapeEnum.TopAbs_VERTEX
 SOLID = TopAbs_ShapeEnum.TopAbs_SOLID
@@ -627,7 +629,7 @@ def _target(st: State, s: dict) -> str:
     if t in ("hole", "slot", "extrude", "revolve") and not ids:
         pl = st.sketches[s["sketch"]][1]["plane"]
         ids = [pl["face"].get("body") or st.first] if isinstance(pl, dict) else []
-    elif t in ("push", "fillet", "chamfer", "shell"):
+    elif t in ("push", "fillet", "chamfer", "shell", "flange"):
         ids = [r.get("body") or st.first for r in ([s["face"]] if t == "push" else s["edges"] if t != "shell" else s["open"])] or ids
     elif t in ("linear", "circular", "mirror") and s["of"] != "body":
         ids = [st.home[k] for k in s["of"] if k in st.home]
@@ -1105,6 +1107,47 @@ def op_chamfer(st: State, s: dict) -> None:
 
 
 # ---------------------------------------------------------------------------------------------- vaciar
+def op_flange(st: State, s: dict) -> None:
+    """Una pestaña con su pliegue en cada arista elegida de una chapa: sube hacia la cara de esa arista (D-266)."""
+    if st.body is None:
+        raise ValueError("No hay chapa donde poner la pestaña")
+    b, tools = st.body, []
+    faces = [f for f, _ in b.faces()]
+    ray = IntCurvesFace_ShapeIntersector()
+    ray.Load(b.shape, 1e-6)
+    for ref in s["edges"]:
+        for e, i, j in ((e, i, j) for e, i, j in b.edges() if any(e.IsSame(x) for x in find_edges(b, st.kin, ref))):
+            c = curve(e)
+            if CURVE.get(c.GetType()) != "line" or any(SURF.get(surface(faces[k]).GetType()) != "plane" for k in (i, j)):
+                raise ValueError("Una pestaña va en una arista recta entre dos caras planas")
+            p, q = _xyz(c.Value(c.FirstParameter())), _xyz(c.Value(c.LastParameter()))
+            ni, nj = face_frame(faces[i]).n, face_frame(faces[j]).n
+            if abs(sum(x * y for x, y in zip(ni, nj))) > 1e-4:
+                raise ValueError("El canto de la chapa no está a escuadra con su cara")
+
+            def depth(n, other):                               # el material que hay bajo una cara, junto a la arista
+                o = tuple((x + y) / 2 - 1e-3 * m for x, y, m in zip(p, q, other))
+                ray.Perform(gp_Lin(gp_Pnt(*o), gp_Dir(*(-x for x in n))), 1e-6, 1e6)
+                return min((ray.WParameter(k) for k in range(1, ray.NbPnt() + 1) if ray.WParameter(k) > 1e-4), default=math.inf)
+            di, dj = depth(ni, nj), depth(nj, ni)
+            top, wall, t = (ni, nj, di) if di < dj else (nj, ni, dj)       # la cara de la chapa es la que tiene poco debajo
+            n = (wall[1] * top[2] - wall[2] * top[1], wall[2] * top[0] - wall[0] * top[2], wall[0] * top[1] - wall[1] * top[0])
+            if sum((y - x) * m for x, y, m in zip(p, q, n)) < 0:
+                p, q = q, p
+            long = math.dist(p, q) - sum(s["gaps"])
+            if long < 1e-3:
+                raise ValueError("Las separaciones se comen toda la pestaña")
+            fr = Frame(tuple(x - t * a + s["gaps"][0] * m for x, a, m in zip(p, top, n)), wall, n)
+            loop = SH.flange_loop(s["angle"], s["radius"], s["length"], t)
+            face, made = region_face(fr, {"loops": [loop]}, {"outer": 0, "holes": []})
+            tools.append(prism(f"{s['id']}/{ref.get('id', 'k')}", face, made, fr.vec(long), st.kin, {}))
+    want = volume(b.shape) + sum(volume(x.shape) for x in tools)
+    for x in tools:
+        st.body = _join(st, x, "add", s["id"])
+    if abs(volume(st.body.shape) - want) > 1e-6 * want:
+        raise ValueError("La pestaña choca con otra parte de la pieza")
+
+
 def _compound(shapes) -> TopoDS_Compound:
     c, bb = TopoDS_Compound(), BRep_Builder()
     bb.MakeCompound(c)
@@ -1410,7 +1453,7 @@ def op_combine(st: State, s: dict) -> None:
 
 
 APPLY = {"sketch": op_sketch, "combine": op_combine, "move": op_place, "rotate": op_place, "import": op_import, "extrude": op_extrude, "hole": op_hole, "push": op_push, "fillet": op_fillet,
-         "chamfer": op_chamfer, "revolve": op_revolve, "slot": op_slot, "shell": op_shell, "linear": op_linear,
+         "chamfer": op_chamfer, "revolve": op_revolve, "slot": op_slot, "shell": op_shell, "linear": op_linear, "flange": op_flange,
          "circular": op_circular, "mirror": op_mirror}
 _THREADS: collections.OrderedDict[tuple, object] = collections.OrderedDict()
 _CACHE: collections.OrderedDict[str, tuple] = collections.OrderedDict()
