@@ -177,6 +177,65 @@ class Desplegar(unittest.TestCase):
             self.assertEqual(self.codes(u), {"curved", "slanted"})               # también entra en el ala, en oblicuo
             self.assertEqual(len(u["bends"]), 4)
 
+    def test_same_number_on_both_sides_and_where_each_note_is(self):
+        d = D.new_part()
+        add(d, rect(0, 0, 120, 80), "XY", 1.5)
+        for p, up in (((60, 0, 1.5), 25), ((120, 40, 0), 18), ((0, 40, 1.5), 31)):       # la segunda, hacia abajo
+            D.add(d, "flange", edges=[self.edge(d, p)], length=up, radius=2)
+        add(d, disc(60, 0, 4), "XY", 10, "cut", both=True)
+        sh = self.read(d)
+        one, two = (S.unfold(sh, side=k) for k in (0, 1))
+        for a, b in zip(sorted(one["size"]), sorted(two["size"])):
+            self.assertAlmostEqual(a, b, 6)
+        for a, b in zip(one["bends"], two["bends"]):
+            self.assertEqual((a["n"], round(a["r"], 6)), (b["n"], round(b["r"], 6)))
+            self.assertNotEqual(a["dir"], b["dir"])
+            self.assertLess(math.dist(a["line3"][0][0], b["line3"][0][0]) - 1.5, 1e-6)      # el mismo pliegue, por la otra cara
+        self.assertEqual([b["dir"] for b in S.unfold(sh, side=S.inside(sh))["bends"]].count("up"), 2)
+        self.assertEqual(S.folds(sh), {n: (90.0, 2.0) for n in (1, 2, 3)})
+        note = next(n for n in one["notes"] if n["code"] == "curved")
+        self.assertEqual(len(note["at3"]), len(note["at2"]))
+        for p in note["at3"]:                                  # está en el agujero, y en el dibujo también
+            self.assertLess(math.hypot(p[0] - 60, p[1]), 4.6)
+        self.assertEqual(one["holes"], 1)
+        own = S.unfold(sh, bends={1: {"bd": 3.2}}, but=1)
+        self.assertEqual(own["plain"], one["size"])
+        self.assertNotEqual(own["size"], own["plain"])
+        self.assertEqual([b["own"] for b in own["bends"]], [True, False, False])
+
+    def test_sharp_fold_says_where(self):
+        d = D.new_part()
+        add(d, rect(0, 0, 120, 80), "XY", 1.5)
+        add(d, rect(120, 0, 1.5, 80), "XY", 25, "add")
+        u = S.unfold(self.read(d))
+        n = next(n for n in u["notes"] if n["code"] == "odd")
+        self.assertEqual((n["kind"], n["at3"]), ("sharp", [[121.5, 40.0, 0.0]]))
+        self.assertAlmostEqual(math.dist(*n["line2"]), 80, 6)
+        self.assertEqual([round(v, 6) for v in u["size"]], [121.5, 80])
+
+    def test_it_ends_in_time_or_is_cancelled(self):
+        """En la ventana se despliega en el proceso del motor: con plazo y con Cancelar, y después sigue funcionando."""
+        import threading
+        import time
+        d = D.new_part()
+        add(d, rect(0, 0, 120, 80), "XY", 1.5)
+        D.add(d, "flange", edges=[self.edge(d, (60, 0, 1.5))], length=25, radius=2)
+        sh = self.read(d)
+        far = S.unfold_in(self.e, sh, {"k": 0.4}, {1: {"bd": 3}})
+        self.assertEqual(far["size"], S.unfold(sh, {"k": 0.4}, {1: {"bd": 3}})["size"])
+        with self.assertRaisesRegex(ValueError, "más de 0 y como mucho 0,5"):
+            S.unfold_in(self.e, sh, {"k": 0.9})
+        t = time.perf_counter()
+        with self.assertRaisesRegex(ValueError, "se ha parado"):
+            S.unfold_in(self.e, sh, seconds=1e-6)
+        stop = threading.Event()
+        stop.set()
+        with self.assertRaises(E.EngineError) as e:
+            S.unfold_in(self.e, sh, cancel=stop)
+        self.assertEqual(e.exception.code, "cancelled")
+        self.assertLess(time.perf_counter() - t, 20)
+        self.assertTrue(S.unfold_in(self.e, sh)["ok"])
+
     def test_u_and_tray(self):
         w = Q * (2 + KF * 2)
         u = self.open(folded([20, (90, 2), 100, (90, 2), 20], wide=60))

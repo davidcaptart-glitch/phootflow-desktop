@@ -1145,7 +1145,7 @@ def op_flange(st: State, s: dict) -> None:
     for x in tools:
         st.body = _join(st, x, "add", s["id"])
     if abs(volume(st.body.shape) - want) > 1e-6 * want:
-        raise ValueError("La pestaña choca con otra parte de la pieza")
+        raise ValueError("Esta pestaña choca con otra parte de la pieza")
 
 
 def _compound(shapes) -> TopoDS_Compound:

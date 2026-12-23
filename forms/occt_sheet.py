@@ -23,6 +23,7 @@ from OCP.TopAbs import TopAbs_State
 from OCP.TopoDS import TopoDS
 
 from . import occt_ops as O
+from . import sheet as S
 
 SMOOTH = math.cos(math.radians(0.5))              # dos caras siguen si sus normales casi coinciden
 SQUARE = math.sin(math.radians(0.2))              # un canto es recto si está a 90° con esta holgura
@@ -280,9 +281,12 @@ def read(shape) -> dict:
     first = max((f for f in ok if f.t), key=lambda f: (f.kind == "plane", f.area), default=None)
     if first is None:
         raise ValueError("No se ve ninguna chapa")
+    local: dict = {}
     for start in (first.k, first.twin):
-        skins.append(_skin(faces, near, start, used))
-    odd = _odd(faces, near, used, t)
+        s = _skin(faces, near, start, used)
+        local.update(s.pop("local"))
+        skins.append(s)
+    odd = _odd(faces, near, used, t, local)
     return {"t": t, "volume": O.volume(shape), "area": sum(f.area for f in faces), "skins": skins, "odd": odd,
             "faces": len(faces)}
 
@@ -294,7 +298,7 @@ def _skin(faces, near, start: int, used: set) -> dict:
             if cos < SMOOTH:
                 continue
             if faces[j].t is None:
-                odd.append({"kind": faces[j].kind, "face": j, "at": _mid(e)})
+                odd.append({"kind": faces[j].kind, "face": j, "at": _mid(e), "on": i, "e": e})
                 continue
             if j not in seen:
                 seen.add(j)
@@ -316,15 +320,18 @@ def _skin(faces, near, start: int, used: set) -> dict:
         else:
             b = Bend(f, own)
             local[i] = b.edge
-            d.update(axis=[list(f.o), list(f.d)], r=f.r, hollow=f.hollow, angle=b.angle, closed=b.closed or bool(seam))
+            d.update(axis=[list(f.o), list(f.d)], r=f.r, hollow=f.hollow, angle=b.angle, closed=b.closed or bool(seam),
+                     mid=[math.cos(b.u0 + b.angle / 2) * x + math.sin(b.u0 + b.angle / 2) * y for x, y in zip(b.x, b.y)])
         d["edges"] = []
         for e in own:
             j, cos = next(((j, cos) for x, j, cos in near[i] if x.IsSame(e)), (-1, 0.0))
             if cos >= SMOOTH and j in seen:
                 continue
-            d["edges"].append({**local[i](e), "square": abs(cos) < SQUARE or cos >= SMOOTH, "wall": faces[j].kind if j >= 0 else ""})
+            d["edges"].append({**local[i](e), "at": _mid(e), "square": abs(cos) < SQUARE or cos >= SMOOTH, "wall": faces[j].kind if j >= 0 else ""})
         out.append(d)
-    return {"faces": out, "odd": odd, "links": [{"a": i, "b": j, "ea": local[i](e), "eb": local[j](e), "at": _mid(e)} for e, i, j in links]}
+    for o in odd:
+        o["edge"] = local[o["on"]](o.pop("e"))
+    return {"local": local, "faces": out, "odd": odd, "links": [{"a": i, "b": j, "ea": local[i](e), "eb": local[j](e), "at": _mid(e)} for e, i, j in links]}
 
 
 def _any(n):
@@ -338,7 +345,7 @@ def _mid(e) -> list:
     return list(O._xyz(c.Value((c.FirstParameter() + c.LastParameter()) / 2)))
 
 
-def _odd(faces, near, used: set, t: float) -> list:
+def _odd(faces, near, used: set, t: float, local: dict) -> list:
     """Trozos de chapa del mismo espesor a los que se llega por una arista viva: un pliegue sin radio."""
     out, seen = [], set()
     for f in faces:
@@ -347,7 +354,7 @@ def _odd(faces, near, used: set, t: float) -> list:
         for e, j, _cos in near[f.k]:
             if j in used and faces[j].t:
                 seen |= {f.k, f.twin}
-                out.append({"kind": "sharp", "face": f.k, "at": _mid(e)})
+                out.append({"kind": "sharp", "face": f.k, "at": _mid(e), "on": j, "edge": local[j](e)})
                 break
     return out
 
@@ -366,4 +373,9 @@ def _sheet(data, d, progress) -> dict:
     return read(solids[0])
 
 
-OPS = {"sheet": _sheet}
+def _unfold(data, d, progress) -> dict:
+    """Desplegar no necesita OCCT, pero aquí tiene plazo y se puede cancelar (`forms.sheet.unfold_in`)."""
+    return S.unfold(**data)
+
+
+OPS = {"sheet": _sheet, "unfold": _unfold}

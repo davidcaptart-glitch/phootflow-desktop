@@ -38,6 +38,20 @@ def read(engine, plan: dict, body: str = "", progress=None, cancel=None) -> dict
         raise ValueError(e.detail.removeprefix("ValueError: ")) from None
 
 
+def unfold_in(engine, sheet: dict, rule: dict | None = None, bends: dict | None = None, side: int = 0, but: int = 0, seconds: float = 20,
+              cancel=None) -> dict:
+    """`unfold` en el proceso del motor: pasado su plazo o con `cancel` se para de verdad y se dice; nadie espera sin fin."""
+    from .engine import EngineError
+    try:
+        return engine.call("unfold", {"sheet": sheet, "rule": rule, "bends": bends, "side": side, "but": but}, seconds, None, cancel)
+    except EngineError as e:
+        if e.code == "timeout":
+            raise ValueError(f"Este desplegado tarda más de {num(seconds)} segundos y se ha parado") from None
+        if e.code != "failed":
+            raise
+        raise ValueError(e.detail.removeprefix("ValueError: ")) from None
+
+
 def num(v: float, dec: int = 2) -> str:
     return f"{v:.{dec}f}".rstrip("0").rstrip(".").replace(".", ",") or "0"
 
@@ -47,14 +61,14 @@ def width(angle: float, r: float, t: float, rule: dict) -> float:
     half = math.tan(angle / 2) if angle < math.pi - 1e-6 else None
     new = float(rule.get("r") or r)
     if (new != r or rule.get("bd") is not None) and half is None:
-        raise ValueError("Un pliegue de 180° o más solo admite el factor K y su radio")
+        raise ValueError("En un pliegue de 180° o más solo se puede usar el factor K, con el radio que trae la pieza")
     if new <= 0:
         raise ValueError("El radio tiene que ser mayor que cero")
     if rule.get("bd") is not None:
         return 2 * (r + t) * half - float(rule["bd"])
     k = float(rule.get("k", K))
     if not 0 < k <= K_MAX:
-        raise ValueError(f"El factor K va de 0 a {K_MAX:g}".replace(".", ","))
+        raise ValueError(f"El factor K tiene que ser más de 0 y como mucho {K_MAX:g}".replace(".", ","))
     return angle * (new + k * t) - (2 * (new - r) * half if half is not None else 0.0)
 
 
@@ -190,9 +204,41 @@ def _weld(ents: list[dict]) -> None:
                 e["poles"][k] = list(hit)
 
 
-def unfold(sheet: dict, rule: dict | None = None, bends: dict | None = None, side: int = 0) -> dict:
+def inside(sheet: dict) -> int:
+    """La piel de dentro: la que ve más pliegues hacia ella."""
+    up = [sum((1 if f["hollow"] else -1) * f["area"] / (f["r"] * f["angle"]) for f in s["faces"] if f["kind"] == "cylinder") for s in sheet["skins"]]
+    return int(len(up) > 1 and up[1] > up[0] + 1e-6)
+
+
+def numbers(sheet: dict) -> dict:
+    """{cara: n} de las dos pieles: un pliegue tiene el mismo número por dentro y por fuera, y aunque lo parta una ventana."""
+    t, out, heads = sheet["t"], {}, []
+    first = inside(sheet)
+    for k in dict.fromkeys((first, *range(len(sheet["skins"])))):
+        for f in sheet["skins"][k]["faces"]:
+            if f["kind"] != "cylinder":
+                continue
+            r, turn = f["r"] - (0 if f["hollow"] else t), f["hollow"] == (k == first)
+            n = next((n for n, g, gr, gt in heads if gt == turn and abs(gr - r) <= JOIN + 0.01 * t and _same_axis(g, f)), 0)
+            if not n:
+                n = len(heads) + 1
+                heads.append((n, f, r, turn))
+            out[f["face"]] = n
+    return out
+
+
+def folds(sheet: dict) -> dict:
+    """{n: (grados, radio interior)}: para saber si un ajuste guardado sigue siendo de ese pliegue."""
+    out = {}
+    for f in (f for s in sheet["skins"] for f in s["faces"] if f["kind"] == "cylinder"):
+        out.setdefault(numbers(sheet)[f["face"]], (round(math.degrees(f["angle"]), 3), round(f["r"] - (0 if f["hollow"] else sheet["t"]), 3)))
+    return out
+
+
+def unfold(sheet: dict, rule: dict | None = None, bends: dict | None = None, side: int = 0, but: int = 0) -> dict:
     """`rule` = {k | bd, r?} para todos los pliegues; `bends` = {n.º: regla} para alguno; `side` = la piel que se ve (0 o 1).
-    → {sketch, t, size, area, bends: [{n, angle, dir, r, k, width, deduction, line}], notes: [{code, text, stop, …}], exact}"""
+    `but` = además, `plain`: el tamaño si ese pliegue fuera como los demás. Cada aviso dice dónde: `at3` en la pieza, `at2` y `line2` en el dibujo.
+    → {sketch, t, size, area, holes, bends: [{n, angle, dir, r, k, width, deduction, line, line3, own}], notes: [{code, text, stop, …}], exact}"""
     skin, t = sheet["skins"][side], sheet["t"]
     rule, bends = rule or {}, {int(k): v for k, v in (bends or {}).items()}
     faces = {f["face"]: f for f in skin["faces"]}
@@ -201,12 +247,11 @@ def unfold(sheet: dict, rule: dict | None = None, bends: dict | None = None, sid
     def note(code, text, stop=False, **kw):
         notes.append({"code": code, "text": text, "stop": stop, **kw})
     # --- los pliegues, numerados por su sitio en la cadena
-    info, w = {}, {}
+    info, w, names = {}, {}, numbers(sheet)
     for f in skin["faces"]:
         if f["kind"] != "cylinder":
             continue
-        same = next((b for i, b in info.items() if _same_bend(faces[i], f)), None)       # un pliegue partido por una ventana es uno solo
-        n = same["n"] if same else max((b["n"] for b in info.values()), default=0) + 1
+        n = names[f["face"]]
         r = f["r"] if f["hollow"] else f["r"] - t
         if f["closed"] or f["angle"] > 2 * math.pi - 1e-3:
             raise ValueError("Es un tubo cerrado: no se abre sin decir por dónde se corta")
@@ -219,14 +264,14 @@ def unfold(sheet: dict, rule: dict | None = None, bends: dict | None = None, sid
         half = math.tan(f["angle"] / 2) if f["angle"] < math.pi - 1e-6 else None
         info[f["face"]] = {"n": n, "angle": math.degrees(f["angle"]), "dir": "up" if f["hollow"] else "down", "r": float(own.get("r") or r),
                            "k": None if own.get("bd") is not None else float(own.get("k", K)), "width": b,
-                           "deduction": None if half is None else 2 * (r + t) * half - b}
+                           "deduction": None if half is None else 2 * (r + t) * half - b, "own": n in bends}
     # --- cada cara en su sitio
     near = defaultdict(list)
     for x in skin["links"]:
         a, b = x["a"], x["b"]
         ea, eb = _local(x["ea"], w.get(a)), _local(x["eb"], w.get(b))
         if ea["type"] != "line" or eb["type"] != "line":
-            note("joint", "Dos caras se unen por una curva: ahí no hay un pliegue recto", True, at=x["at"])
+            note("joint", "Dos caras se unen por una curva: ahí no hay un pliegue recto", True, at3=[x["at"]])
             continue
         near[a].append((b, ea, eb, x["at"]))
         near[b].append((a, eb, ea, x["at"]))
@@ -242,16 +287,15 @@ def unfold(sheet: dict, rule: dict | None = None, bends: dict | None = None, sid
                 order.append(j)
             elif max(math.dist(VB.ap(put[j], a), p), math.dist(VB.ap(put[j], b), q)) > 1e-2 and not ring:
                 ring = True
-                note("ring", "Las caras cierran una vuelta: no se abre sin decir por dónde se corta", True, at=at)
+                note("ring", "Las caras cierran una vuelta: no se abre sin decir por dónde se corta", True, at3=[at], raw=[_half(p, q)])
     # --- el dibujo, con el borde más largo en horizontal
-    out, slanted, curved = [], [], 0
+    out, slanted, curved = [], [], []
     for i, m in put.items():
         for e in faces[i]["edges"]:
-            g = VB.transform({k: v for k, v in _local(e, w.get(i)).items() if k not in ("square", "wall")}, m)
+            g = VB.transform({k: v for k, v in _local(e, w.get(i)).items() if k not in ("square", "wall", "at")}, m)
             near_cut = g.pop("near", False)                    # un corte curvo en un pliegue ya se avisa como tal
-            curved += bool(near_cut)
-            if not e["square"] and not near_cut:
-                slanted.append(e)
+            if near_cut or not e["square"]:
+                (curved if near_cut else slanted).append((e["at"], _on(g)))
             out.append(g)
     long = max((e for e in out if e["type"] == "line"), key=lambda e: math.dist(e["a"], e["b"]), default=None)
     turn = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0]
@@ -266,16 +310,25 @@ def unfold(sheet: dict, rule: dict | None = None, bends: dict | None = None, sid
     if box is None:
         raise ValueError("La chapa no tiene contorno")
     shift = [1.0, 0.0, 0.0, 1.0, -box[0], -box[1]]
+    set_ = VB.mul(shift, turn)
+
+    def flat_pts(ps):
+        return [list(VB.ap(set_, p)) for p in ps]
+    for x in notes:
+        if "raw" in x:
+            x["at2"] = flat_pts(x.pop("raw"))
     out = [VB.transform(e, shift) for e in out]
     sk = _sketch(out)
     # --- líneas de pliegue: el centro de cada franja, por donde haya chapa
-    table = {b["n"]: {**b, "line": []} for b in info.values()}
+    table = {b["n"]: {**b, "line": [], "line3": []} for b in info.values()}
     for i, b in info.items():
         if i not in put:
             continue
         b = table[b["n"]]
         m = VB.mul(shift, VB.mul(turn, put[i]))
+        (o, d), r = faces[i]["axis"], faces[i]["r"]
         for z0, z1 in _middle(faces[i], near[i], w[i]):
+            b["line3"].append([[x + z * y + r * m3 for x, y, m3 in zip(o, d, faces[i]["mid"])] for z in (z0, z1)])
             p, q = VB.ap(m, (w[i] / 2, z0)), VB.ap(m, (w[i] / 2, z1))
             b["line"].append([list(p), list(q)])
             VB.add_inline(sk, {"type": "line", "a": p, "b": q, "layer": UP if b["dir"] == "up" else DOWN})
@@ -286,7 +339,12 @@ def unfold(sheet: dict, rule: dict | None = None, bends: dict | None = None, sid
     for o in [*skin["odd"], *sheet["odd"]]:
         if o["face"] not in seen:
             seen.add(o["face"])
-            note("odd", f"Hay {ODD.get(o['kind'], ODD['other'])}: esa parte no se despliega", True, kind=o["kind"], at=o["at"])
+            where = {}
+            if o.get("on") in put:
+                e = VB.transform(_local({k: v for k, v in o["edge"].items() if k in ("type", "a", "b", "c", "r", "a0", "sweep", "pts", "degree", "poles", "knots", "weights")},
+                                        w.get(o["on"])), put[o["on"]])
+                where = {"at2": flat_pts([_on(e)]), **({"line2": flat_pts([e["a"], e["b"]])} if e["type"] == "line" else {})}
+            note("odd", f"Hay {ODD.get(o['kind'], ODD['other'])}: esa parte no se despliega", True, kind=o["kind"], at3=[o["at"]], **where)
     pr = PF.profiles(_sketch(out))
     cross = [x for x in pr.issues if x.kind == "cross"]
     shape = PF.region_area(pr, pr.regions[0]) if len(pr.regions) == 1 and not pr.issues else None
@@ -296,19 +354,36 @@ def unfold(sheet: dict, rule: dict | None = None, bends: dict | None = None, sid
         note("open", "El contorno no cierra", True, at2=[list(x.p) for x in pr.issues])
     if slanted:
         s = "Hay un borde biselado o avellanado" if len(slanted) == 1 else f"Hay {len(slanted)} bordes biselados o avellanados"
-        note("slanted", s + ": el dibujo lleva el de la cara que se ve", count=len(slanted))
+        note("slanted", s + ": el dibujo lleva el de la cara que se ve", count=len(slanted), at3=[a for a, _ in slanted], at2=flat_pts(p for _, p in slanted))
     if curved:
-        note("curved", "Hay cortes curvos dentro de un pliegue: al doblar se deforman, son aproximados", count=curved)
+        note("curved", "Hay cortes curvos dentro de un pliegue: al doblar se deforman, son aproximados", count=len(curved), at3=[a for a, _ in curved], at2=flat_pts(p for _, p in curved))
     if not any(x["stop"] for x in notes) and not slanted and not curved and abs(solid - sheet["volume"]) > 1e-3 * sheet["volume"]:
         note("volume", "La pieza no pesa lo que esta chapa: hay algo de otro espesor que el desplegado no enseña", True, off=sheet["volume"] / solid - 1)
     if math.sqrt(max(flat, 0.0)) < 4 * t:
         note("thick", "Es muy gruesa para su tamaño: parece más un bloque que una chapa")
-    return {"sketch": sk, "t": t, "size": [box[2] - box[0], box[3] - box[1]], "area": flat, "bends": [table[n] for n in sorted(table)],
+    plain = {}
+    if but in bends:
+        plain["plain"] = unfold(sheet, rule, {n: v for n, v in bends.items() if n != but}, side)["size"]
+    return {**plain, "holes": sum(len(r.holes) for r in pr.regions), "side": side, "sketch": sk, "t": t, "size": [box[2] - box[0], box[3] - box[1]], "area": flat, "bends": [table[n] for n in sorted(table)],
             "notes": notes, "ok": not any(x["stop"] for x in notes), "exact": not notes}
 
 
-def _same_bend(a: dict, b: dict) -> bool:
-    if a["hollow"] != b["hollow"] or abs(a["r"] - b["r"]) > JOIN or abs(a["angle"] - b["angle"]) > 1e-4:
+def _half(p, q) -> list:
+    return [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2]
+
+
+def _on(e: dict) -> list:
+    """Un punto de en medio de una curva, para señalarla."""
+    if e["type"] in ("circle", "arc"):
+        u = e.get("a0", 0.0) + e.get("sweep", 0.0) / 2
+        return [e["c"][0] + e["r"] * math.cos(u), e["c"][1] + e["r"] * math.sin(u)]
+    sk = _sketch([{k: v for k, v in e.items() if k not in ("near", "at", "square", "wall")}], None)
+    c = GE.curve(sk, M.curves(sk)[0])
+    return list(c.point((c.t0 + c.t1) / 2))
+
+
+def _same_axis(a: dict, b: dict) -> bool:
+    if abs(a["angle"] - b["angle"]) > 1e-4:
         return False
     (o, d), (p, e) = a["axis"], b["axis"]
     w = [x - y for x, y in zip(p, o)]

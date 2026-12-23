@@ -480,7 +480,7 @@ def _more(s: dict, f: dict, vals: dict, solved: dict, kinds: dict, failed: set) 
         s["length"], s["radius"] = _positive(f["length"], vals, "El largo de la pestaña"), _positive(f["radius"], vals, "El radio interior")
         s["angle"] = PA.number(90 if f.get("angle") is None else f["angle"], vals)
         if not 0 < s["angle"] < 180:
-            raise ValueError("Una pestaña se dobla más de 0° y menos de 180°")
+            raise ValueError("El ángulo de la pestaña tiene que ser de más de 0° y menos de 180°")
         s["gaps"] = [PA.number(f.get(k) or 0, vals) for k in ("from", "to")]
         if min(s["gaps"]) < 0:
             raise ValueError("La separación de la esquina no puede ser negativa")
