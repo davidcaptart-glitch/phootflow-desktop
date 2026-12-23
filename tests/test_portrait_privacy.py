@@ -120,6 +120,44 @@ class CopiesTest(Base):
             self.assertFalse(any(r["data"].get("people") for r in json.load(f).values()))
 
 
+class ThumbsTest(unittest.TestCase):
+    def test_only_what_is_seen_is_loaded(self):
+        """2.000 fotos: llenar la lista no abre 2.000 miniaturas (eran 15 s)."""
+        import tempfile
+        from PySide6.QtCore import QSize
+        from PySide6.QtWidgets import QApplication, QListWidget
+        import portrait.thumbs as TH
+        app = QApplication.instance() or QApplication([])
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "a.jpg")
+            Image.new("RGB", (40, 60), (200, 10, 10)).save(p)
+            asked = []
+
+            class T(TH.Thumbs):
+                def icon(self, row):
+                    asked.append(row["n"])
+                    return super().icon(row)
+            t, w = T(), QListWidget()
+            w.setViewMode(QListWidget.IconMode)
+            w.setIconSize(QSize(100, 100))
+            w.setGridSize(QSize(120, 140))
+            w.setResizeMode(QListWidget.Adjust)
+            w.setUniformItemSizes(True)
+            w.resize(500, 400)
+            for n in range(2000):
+                w.addItem(TH.ThumbItem(t, {"n": n, "thumb": p}, str(n)))
+            w.show()
+            app.processEvents()
+            self.assertIn(0, asked)
+            self.assertLess(len(set(asked)), 60)
+            old = t.icon({"n": 0, "thumb": p}).cacheKey()
+            self.assertEqual(t.icon({"n": 0, "thumb": p}).cacheKey(), old)
+            os.utime(p, ns=(1, 1))                                     # reanalizada en Events: se vuelve a leer
+            self.assertNotEqual(t.icon({"n": 0, "thumb": p}).cacheKey(), old)
+            self.assertFalse(t.icon({"n": 0, "thumb": ""}).isNull())
+            w.close()
+
+
 class PrivateTest(Base):
     """Lo sensible no sale de su espacio: ni Library, ni Recientes, ni Referencias de otros proyectos."""
 

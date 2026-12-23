@@ -13,11 +13,12 @@ from PySide6.QtCore import QSize, Qt, QUrl
 from PySide6.QtGui import QDesktopServices, QGuiApplication, QImage
 from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout,
                                QGridLayout, QHBoxLayout, QLabel,
-                               QLineEdit, QListWidget, QListWidgetItem, QWidget)
+                               QLineEdit, QListWidget, QWidget)
 
 import portrait.compcard as CC
 import portrait.delivery as DV
 import portrait.model as RM
+import portrait.thumbs as TH
 import portrait.selection as SEL
 import workspaces.view_kit as VK
 
@@ -170,7 +171,7 @@ class DeliveryMixin:
         for r in self._d_shown:
             how = DV.finished(r)[0]
             base += how == "base"
-            it = QListWidgetItem(self._d_icon(r), f"{r['name']}\n" + ("sin editar" if how == "base" else
+            it = TH.ThumbItem(self._thumbs, r, f"{r['name']}\n" + ("sin editar" if how == "base" else
                                                                        DV.HOW[how].replace("con ", "")))
             it.setToolTip("Sale " + DV.HOW[how])
             self.d_grid.addItem(it)
@@ -180,16 +181,6 @@ class DeliveryMixin:
         self.d_count.setText((f"{n} foto{'s' if n != 1 else ''}" + (" · " + DV.BASE_NOTE.format(n=base) if base else ""))
                              if n else "No hay fotos aquí: elígelas en «Selección» (⚑) o cambia el filtro.")
         self._d_state()
-
-    def _d_icon(self, r: dict):
-        """Miniatura de la página, con caché por ruta (dos sesiones pueden tener fotos con el mismo nombre)."""
-        from PySide6.QtGui import QIcon, QPixmap
-        import icons as I
-        ic = self._d_icons.get(r["path"])
-        if ic is None:
-            pm = QPixmap(r["thumb"]) if r["thumb"] else QPixmap()
-            ic = self._d_icons[r["path"]] = QIcon(pm) if not pm.isNull() else I.icon("image", 64)
-        return ic
 
     def _d_state(self) -> None:
         """Enlaces, permisos, archivos y respuestas (sin volver a leer las fotos)."""

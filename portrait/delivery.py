@@ -59,12 +59,13 @@ def chosen(doc: dict, scope: str = "picked", rows: dict | None = None) -> list[d
     nunca. `rows` = {id de sesión: filas de `selection.photo_rows`} si ya están leídas."""
     out = []
     for s in doc["sessions"]:
+        full = dict(s, out=PS.out_dir(s))        # una vez por sesión: buscarla lista la carpeta entera
         for r in (rows or {}).get(s["id"]) or SEL.photo_rows(s):
             m = r["marks"]
             if m["flag"] == -1:
                 continue
             if {"picked": m["flag"] == 1, "stars3": m["rating"] >= 3, "client": m["client"]}.get(scope, False):
-                out.append(dict(r, session=s))
+                out.append(dict(r, session=full))
     return out
 
 

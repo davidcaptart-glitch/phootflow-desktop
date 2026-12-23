@@ -25,7 +25,7 @@ import os
 import time
 
 from PySide6.QtCore import QSettings, QSize, Qt, QThread, QTimer, QUrl, Signal
-from PySide6.QtGui import QColor, QDesktopServices, QIcon, QKeySequence, QPixmap, QShortcut
+from PySide6.QtGui import QColor, QDesktopServices, QKeySequence, QPixmap, QShortcut
 from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog,
                                QFormLayout, QHBoxLayout, QHeaderView, QInputDialog, QLabel, QLineEdit,
                                QListWidget, QListWidgetItem, QMenu, QMessageBox, QPlainTextEdit, QProgressDialog,
@@ -41,6 +41,7 @@ import portrait.delivery_view as DVW
 import portrait.lighting as LT
 import portrait.model as RM
 import portrait.privacy_view as PVW
+import portrait.thumbs as TH
 import portrait.profiles as RP
 import portrait.retouch as RTC
 import portrait.selection as SEL
@@ -413,7 +414,7 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
         self._rows: list[dict] = []
         self._recs: dict = {}
         self._mark_undo: list = []
-        self._icons: dict = {}
+        self._thumbs = TH.Thumbs()        # miniaturas de todas las listas, solo las que se ven
         self._picked = 0
         self._expr_thread = None
         self._ret_rows: list[dict] = []
@@ -426,7 +427,6 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
         self._light_undo: list = []        # [("edits" | "studio", entradas)]
         self._job = None
         self._light_res: dict | None = None
-        self._d_icons: dict = {}           # Entrega (portrait.delivery_view)
         self._d_live: dict = {}
         self._a_rows: list[dict] = []
         self._a_sugs: list[dict] = []
@@ -1517,7 +1517,6 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
             self._rows = SEL.photo_rows(s)
             self._recs = SEL.recommend(self._rows)
         self._mark_undo = []
-        self._icons = {}
         self._sel_fill()
 
     def _sel_fill(self) -> None:
@@ -1528,7 +1527,7 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
             rec = self._recs[r["name"]]
             if not SEL.matches(r, rec, key):
                 continue
-            it = QListWidgetItem(self._icon(r), self._item_text(r, rec))
+            it = TH.ThumbItem(self._thumbs, r, self._item_text(r, rec))
             it.setData(Qt.UserRole, r["name"])
             self._style_item(it, r, rec)
             self.s_grid.addItem(it)
@@ -1549,14 +1548,6 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
                 f"{c.get('rejected', 0)} rechazadas · {c.get('client', 0)} del cliente"
                 + (f" · {unk} sin analizar en EVENTS" if unk else ""))
         self._sel_detail()
-
-    def _icon(self, r: dict) -> QIcon:
-        ic = self._icons.get(r["name"])
-        if ic is None:
-            pm = QPixmap(r["thumb"]) if r["thumb"] else QPixmap()
-            ic = QIcon(pm) if not pm.isNull() else I.icon("image", 64)
-            self._icons[r["name"]] = ic
-        return ic
 
     @staticmethod
     def _item_text(r: dict, rec: dict) -> str:
@@ -1750,6 +1741,7 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
         self.r_list = QListWidget()
         self.r_list.setObjectName("list")
         self.r_list.setViewMode(QListWidget.IconMode)
+        self.r_list.setUniformItemSizes(True)
         self.r_list.setIconSize(QSize(110, 110))
         self.r_list.setGridSize(QSize(134, 160))
         self.r_list.setResizeMode(QListWidget.Adjust)
@@ -1832,7 +1824,7 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
         shown = [r for r in self._ret_rows if m(r)]
         for r in shown:
             lv = RTC.LEVELS.get(r["level"], {}).get("name", "sin retoque")
-            it = QListWidgetItem(self._icon(r), f"{r['name']}\n{lv}")
+            it = TH.ThumbItem(self._thumbs, r, f"{r['name']}\n{lv}")
             it.setData(Qt.UserRole, r["name"])
             self.r_list.addItem(it)
         if shown:
@@ -1977,6 +1969,7 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
         self.l_list = QListWidget()
         self.l_list.setObjectName("list")
         self.l_list.setViewMode(QListWidget.IconMode)
+        self.l_list.setUniformItemSizes(True)
         self.l_list.setIconSize(QSize(110, 110))
         self.l_list.setGridSize(QSize(134, 160))
         self.l_list.setResizeMode(QListWidget.Adjust)
@@ -2083,7 +2076,7 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
         shown = [r for r in self._l_rows if m(r)]
         for r in shown:
             tags = ", ".join(LT.LIGHT_MARKS[k].lower() for k in sorted(r["light"])) or "sin cambios"
-            it = QListWidgetItem(self._icon(r), f"{r['name']}\n{tags}")
+            it = TH.ThumbItem(self._thumbs, r, f"{r['name']}\n{tags}")
             it.setData(Qt.UserRole, r["name"])
             self.l_list.addItem(it)
         if shown:
@@ -2329,6 +2322,7 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
         self.a_list.setObjectName("list")
         self.a_list.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self.a_list.setMinimumHeight(LIST_MIN - 60)
+        self.a_list.setUniformItemSizes(True)
         self.a_list.setIconSize(QSize(64, 64))
         card.add(self.a_list, 1)
         card.add(_buttons(
@@ -2381,7 +2375,7 @@ class PortraitView(QWidget, DVW.DeliveryMixin, PVW.PrivacyMixin):
         shown = [g for g in self._a_sugs if not kind or g["kind"] == kind]
         for g in shown:
             r = rows.get(g["photo"])
-            it = QListWidgetItem(self._icon(r) if r else QIcon(), f"{g['photo']} · {g['title']}\n{g['why']}")
+            it = TH.ThumbItem(self._thumbs, r, f"{g['photo']} · {g['title']}\n{g['why']}")
             it.setData(Qt.UserRole, g["id"])
             it.setFlags(it.flags() | Qt.ItemIsUserCheckable)
             it.setCheckState(Qt.Unchecked)
