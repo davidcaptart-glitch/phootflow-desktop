@@ -21,10 +21,12 @@ _LEGACY = {code: None for code, _, _ in D.GRANTS}
 
 
 class Entitlements:
-    def __init__(self, grants: dict | None, productos: dict | None = None):
+    def __init__(self, grants: dict | None, productos: dict | None = None, uso: dict | None = None):
         self.legacy = grants is None
         self.grants = dict(_LEGACY if grants is None else grants)
         self.productos = dict(productos or {})
+        # Versión gratuita (D-274, `derechos.uso`): solo un `uso` de versión conocida cuenta; sin él, como siempre.
+        self.uso = uso if isinstance(uso, dict) and uso.get("v") == D.USO_VERSION else None
 
     def allowed(self, code: str, ahora: float | None = None) -> bool:
         if code not in self.grants:
@@ -37,14 +39,31 @@ class Entitlements:
         return [e for e in D.ENVIRONMENTS if self.allowed(D.env_grant(e), ahora)]
 
     def can_enter(self, env: str, ahora: float | None = None) -> bool:
-        return env in D.FREE_ENVIRONMENTS or self.allowed(D.env_grant(env), ahora)
+        return (env in D.FREE_ENVIRONMENTS or self.allowed(D.env_grant(env), ahora)
+                or self.mode(env, ahora) == "gratuita")
+
+    # ---- versión gratuita: el único sitio que decide (los módulos preguntan a `free_export`)
+    def mode(self, env: str, ahora: float | None = None) -> str:
+        """«completo» (como hoy) o «gratuita» (se abre y exporta con límites). Sin `uso` en el token, siempre
+        «completo». Los 3D (FREE_ENVIRONMENTS) no salen en `uso`: siguen como hoy hasta que David decida."""
+        if self.uso is None or env not in D.ENVIRONMENTS or self.allowed(D.env_grant(env), ahora):
+            return "completo"
+        return "gratuita" if (self.uso.get("entornos") or {}).get(env) == "gratuita" else "completo"
+
+    def limits(self, env: str, ahora: float | None = None) -> dict | None:
+        """Los límites de la versión gratuita para `env`, o None si va completo."""
+        if self.mode(env, ahora) != "gratuita":
+            return None
+        out = dict(D.LIMITES_GRATUITA)
+        out.update({k: v for k, v in (self.uso.get("limites") or {}).items() if k in out})
+        return out
 
 
 def from_estado(st) -> Entitlements:
     """De un `license.Estado` válido. Sin licencia válida no hay nada."""
     if not getattr(st, "ok", False):
         return Entitlements({})
-    return Entitlements(st.derechos, st.productos)
+    return Entitlements(st.derechos, st.productos, getattr(st, "uso", None))
 
 
 def current() -> Entitlements:

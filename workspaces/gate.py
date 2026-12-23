@@ -49,6 +49,8 @@ def env_access(env: str, ent, catalogo: dict | None = None, ahora: float | None 
     grant = D.env_grant(env)
     if ent.allowed(grant, ahora):
         return R.Access(True, [], "", {})
+    if getattr(ent, "mode", None) is not None and ent.mode(env, ahora) == "gratuita":
+        return R.Access(True, [], "", {})          # versión gratuita: se abre; exporta con límites (free_export)
     cat = _cat(catalogo)
     codes = products_with(grant, cat)
     offer = {c: "incluido" for c in codes}

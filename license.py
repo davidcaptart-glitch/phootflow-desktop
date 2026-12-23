@@ -238,6 +238,9 @@ class Estado:
     # Token v2: {código de derecho: vence (segundos) | None}. None aquí = token v1 (anterior al catálogo).
     derechos: dict | None = None
     productos: dict | None = None
+    # Versión gratuita (D-274, `derechos.uso`): qué entornos van «completo» y cuáles en «gratuita». None = token sin
+    # `uso` (los de hoy): todo como siempre.
+    uso: dict | None = None
 
 
 class ErrorLicencia(Exception):
@@ -257,7 +260,8 @@ def evaluate(d: dict | None = None, ahora: float | None = None) -> Estado:
     base = dict(titular=t.get("titular", ""), clave=t.get("clave", clave),
                 hasta=float(t.get("hasta", 0)), emitido=float(t.get("emitido", 0)),
                 derechos=t.get("derechos") if isinstance(t.get("derechos"), dict) else None,
-                productos=t.get("productos") if isinstance(t.get("productos"), dict) else None)
+                productos=t.get("productos") if isinstance(t.get("productos"), dict) else None,
+                uso=t.get("uso") if isinstance(t.get("uso"), dict) else None)
     if t.get("producto", "escritorio") != "escritorio":
         return Estado(False, "producto", "Esta clave es de la app móvil de PhootFlow, no de la de PC.", **base)
     if t.get("huella") != fingerprint():
