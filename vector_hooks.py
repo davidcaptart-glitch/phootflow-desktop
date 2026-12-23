@@ -158,7 +158,7 @@ def place_in(view, dest: str) -> bool:
     Graphics, enlazado: avisa si cambia aquí). Por la puerta del Shell (`shell_open.place_in`)."""
     import settings_link as SL
     import shell_open as SO
-    view.save_now()
+    view.save()                          # también un dibujo nuevo aún sin tocar
     if not view.path or not os.path.isfile(view.path):
         _info(view, SL.tr("Colocar el dibujo"), SL.tr("Guarda antes el dibujo con «Guardar como…»."))
         return False
@@ -231,20 +231,24 @@ def layer_handlers(view) -> dict:
     c = view.canvas
     h = {}
 
-    def run(label, fn):
+    def run(label, fn, nothing=""):
         ids = _targets(view)
         if not ids:
             c.message.emit("Elige un objeto o una capa")
             return None
-        return c.do(label, lambda tx: fn(tx, ids))
+        out, did = c._changed_by(label, lambda tx: fn(tx, ids))
+        if not did and nothing:
+            c.message.emit(nothing)
+        return out
 
     for k, name in AV.BLEND:
         h["vector.layer.blend_" + k] = lambda k=k, name=name: run(
-            f"Fusión: {name}", lambda tx, ids: VLO.set_blend(tx, c.doc, ids, k))
+            f"Fusión: {name}", lambda tx, ids: VLO.set_blend(tx, c.doc, ids, k), f"Ya estaba en «{name}»")
     h["vector.layer.clip"] = lambda: run("Recortar a la de abajo", lambda tx, ids: VLO.set_clip(
         tx, c.doc, ids, not (VM.find(c.doc, ids[0])[0] or {}).get("clip")))
     h["vector.layer.lock_alpha"] = lambda: run("Bloquear la transparencia", lambda tx, ids: VLO.set_lock_alpha(
-        tx, c.doc, ids, not (VM.find(c.doc, ids[0])[0] or {}).get("lock_alpha")))
+        tx, c.doc, ids, not (VM.find(c.doc, ids[0])[0] or {}).get("lock_alpha")),
+        "Solo se bloquea la transparencia de una capa de pintura: elige una")
     h["vector.layer.mask_paint"] = lambda: run("Añadir máscara", lambda tx, ids: VLO.add_paint_mask(tx, c.doc, ids[0]))
 
     def from_shape():
@@ -256,12 +260,13 @@ def layer_handlers(view) -> dict:
         c.do("Máscara con la forma", lambda tx: VLO.mask_from_shape(tx, c.doc, lower, upper))
         c.set_selection([lower])
     h["vector.layer.mask_from_shape"] = from_shape
+    no_mask = "Lo elegido (o la capa activa) no tiene máscara"
     h["vector.layer.mask_invert"] = lambda: run("Invertir la máscara", lambda tx, ids: VLO.invert_mask(
-        tx, c.doc, ids[0]))
+        tx, c.doc, ids[0]), no_mask)
     h["vector.layer.mask_toggle"] = lambda: run("Ver u ocultar la máscara", lambda tx, ids: VLO.set_mask_visible(
-        tx, c.doc, ids[0], not ((VM.find(c.doc, ids[0])[0] or {}).get("mask") or {}).get("visible", True)))
+        tx, c.doc, ids[0], not ((VM.find(c.doc, ids[0])[0] or {}).get("mask") or {}).get("visible", True)), no_mask)
     h["vector.layer.mask_remove"] = lambda: run("Quitar la máscara", lambda tx, ids: VLO.remove_mask(
-        tx, c.doc, ids[0]))
+        tx, c.doc, ids[0]), no_mask)
 
     def mask_mode():
         rt = c.raster

@@ -119,7 +119,7 @@ class PlaceInTest(unittest.TestCase):
         self.assertFalse(SO.place_in(sh, "graphics", os.path.join(cfg, "no.pfvector"))[0])
         infos = []
         VHK._info = lambda v, t, x: infos.append(x)
-        view = types.SimpleNamespace(path="", save_now=lambda: None, window=lambda: sh)
+        view = types.SimpleNamespace(path="", save=lambda: None, window=lambda: sh)
         self.assertFalse(VHK.place_in(view, "graphics"))              # sin guardar: lo dice
         self.assertTrue(infos)
         from actions import registry as R

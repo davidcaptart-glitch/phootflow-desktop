@@ -30,7 +30,7 @@ def handlers(view) -> dict:
     import vector_technical_ui as VTEU
     import actions.vector as AV
     h = {
-        "vector.file.new": view.new_document, "vector.file.save": view.save_now,
+        "vector.file.new": view.new_document, "vector.file.save": view.save,
         "vector.file.save_as": view.save_as, "vector.file.import": view.import_dialog,
         "vector.file.export": view.export_dialog, "vector.file.export_pdf": lambda: VPU.export_dialog(view),
         "vector.file.vectorize": view.convert_to_vector,

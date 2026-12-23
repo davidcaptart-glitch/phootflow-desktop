@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import copy
 import hashlib
+import json
 import os
 import shutil
 
@@ -1278,7 +1279,7 @@ class VectorView(QWidget):
             rec.addAction(os.path.splitext(os.path.basename(p))[0], lambda p=p: self.open_path(p))
         rec.setEnabled(bool(rec.actions()))
         m.addSeparator()
-        m.addAction(I.icon("save", 16), "Guardar  (Ctrl+S)", self.save_now)
+        m.addAction(I.icon("save", 16), "Guardar  (Ctrl+S)", self.save)
         m.addAction("Guardar como…  (Ctrl+Mayús+S)", self.save_as)
         m.addAction("Duplicar el documento", self.duplicate_document)
         m.addSeparator()
@@ -1522,7 +1523,8 @@ class VectorView(QWidget):
             return True
         except (OSError, ValueError, SyntaxError) as e:
             if not quiet:
-                QMessageBox.warning(self, "Vector", f"No se pudo abrir el archivo:\n{e}")
+                why = str(e) if isinstance(e, OSError) else "Está dañado o no es un dibujo de VECTOR ni un SVG."
+                QMessageBox.warning(self, "Vector", f"No se pudo abrir «{os.path.basename(p)}».\n{why}")
             return False
 
     def save_now(self) -> None:
@@ -1536,6 +1538,14 @@ class VectorView(QWidget):
             self.st_msg.setText("Guardado")
         except OSError as e:
             self.st_msg.setText(f"No se pudo guardar: {e}")
+
+    def save(self) -> None:
+        """Ctrl+S: guarda y siempre contesta. Un dibujo nuevo sin tocar también se escribe si lo pides."""
+        if self.path and not self.history.dirty and os.path.exists(self.path):
+            self.st_msg.setText("Ya estaba guardado")
+            return
+        self.history.dirty = True
+        self.save_now()
 
     def save_as(self) -> None:
         p, _ = QFileDialog.getSaveFileName(self, "Guardar como", self._unique_path(self.doc.get("name", "")),
@@ -1807,17 +1817,28 @@ class VectorView(QWidget):
     def _do(self, label, fn, merge=""):
         return self.canvas.do(label, fn, merge)
 
+    def _stepper(self, stack):
+        """Con la pila vacía, Ctrl+Z sigue por el historial guardado: devuelve si eso ha cambiado el dibujo."""
+        was = "" if stack else json.dumps(self.doc, sort_keys=True)
+        return lambda: json.dumps(self.doc, sort_keys=True) != was
+
     def undo(self) -> None:
+        back = self._stepper(self.history.undo_stack)
         label = self.history.undo()
         self.canvas.touch()
         if label:
             self.st_msg.setText(f"Deshecho: {label}")
+        elif not back():
+            self.st_msg.setText("No hay nada que deshacer")
 
     def redo(self) -> None:
+        back = self._stepper(self.history.redo_stack)
         label = self.history.redo()
         self.canvas.touch()
         if label:
             self.st_msg.setText(f"Rehecho: {label}")
+        elif not back():
+            self.st_msg.setText("No hay nada que rehacer")
 
     def _history_changed(self) -> None:
         if not hasattr(self, "b_undo"):

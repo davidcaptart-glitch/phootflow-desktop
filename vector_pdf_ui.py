@@ -126,7 +126,7 @@ class PdfDialog(QDialog):
                                                                  Qt.SmoothTransformation))
         except Exception as e:  # noqa: BLE001
             self.preview.setText(f"Sin vista previa: {e}")
-        sizes = sorted({f"{VP.px_to_mm(p[3]):.1f}×{VP.px_to_mm(p[4]):.1f} mm" for p in pages})
+        sizes = sorted({f"{VP.px_to_mm(p[3]):.1f}×{VP.px_to_mm(p[4]):.1f} mm".replace(".", ",") for p in pages})
         txt = f"{len(pages)} página{'s' if len(pages) != 1 else ''} · {', '.join(sizes)} · {'CMYK' if o['cmyk'] else 'RGB'}, texto en contornos"
         if VP.has_raster(self.doc):
             txt += ". Fotos, pintura y capas con opacidad, máscara o fusión irán como imagen."

@@ -29,6 +29,7 @@ import vector_snap as VSN
 import vector_symmetry_ui as VSYU
 
 CLIP_MIME = "application/x-phootflow-vector"
+NEED_SEL = "Elige antes algo del dibujo: con Selección (V), clic en un objeto"
 
 TOOLS = {  # clave: (nombre, atajo)
     "select": ("Selección", "V"), "direct": ("Selección directa (nodos)", "A"), "pen": ("Pluma", "P"),
@@ -436,6 +437,21 @@ class VectorCanvas(QWidget):
         ids = [c["id"] for lay in VM.layers(self.doc) if lay.get("visible", True) and not lay.get("locked")
                for c in lay["children"] if c.get("visible", True) and not c.get("locked")]
         self.set_selection(ids)
+        if not ids:
+            self.message.emit("No hay nada que elegir: el dibujo está vacío, o sus capas, ocultas o bloqueadas")
+
+    def _picked(self) -> bool:
+        """¿Hay algo elegido? Si no, lo dice: una orden nunca se queda callada."""
+        if self.doc is not None and self.sel:
+            return True
+        self.message.emit(NEED_SEL)
+        return False
+
+    def _changed_by(self, label: str, fn):
+        """(lo que devuelve fn, si el dibujo ha cambiado): un paso sin cambios no entra en el historial."""
+        last = self.history.undo_stack[-1] if self.history.undo_stack else None
+        out = self.do(label, fn)
+        return out, bool(self.history.undo_stack) and self.history.undo_stack[-1] is not last
 
     def set_tool(self, tool: str) -> None:
         if tool == self.tool:
@@ -627,33 +643,37 @@ class VectorCanvas(QWidget):
                 ab = self.doc["artboards"][self.ab_sel]
                 self.do("Quitar la mesa", lambda tx: tx.remove(self.doc["artboards"], ab))
                 self.ab_sel = -1
+            else:
+                self.message.emit("Es la única mesa: un dibujo tiene al menos una")
             return
-        if self.sel:
+        if self._picked():
             self.do("Borrar", lambda tx: VO.delete(tx, self.doc, self.sel))
             self.set_selection([])
 
     def duplicate(self) -> None:
-        if self.sel:
+        if self._picked():
             ids = self.do("Duplicar", lambda tx: VO.duplicate(tx, self.doc, self.sel, 10, 10))
             self.set_selection(ids or [])
 
     def group(self) -> None:
-        if len(self.sel) >= 1:
+        if self._picked():
             gid = self.do("Agrupar", lambda tx: VO.group(tx, self.doc, self.sel))
             if gid:
                 self.set_selection([gid])
 
     def ungroup(self) -> None:
-        if self.sel:
-            ids = self.do("Desagrupar", lambda tx: VO.ungroup(tx, self.doc, self.sel))
+        if self._picked():
+            ids, did = self._changed_by("Desagrupar", lambda tx: VO.ungroup(tx, self.doc, self.sel))
             self.set_selection(ids or [])
+            if not did:
+                self.message.emit("Lo elegido no es un grupo: no hay nada que desagrupar")
 
     def reorder(self, how: str) -> None:
-        if self.sel:
+        if self._picked():
             self.do("Orden", lambda tx: VO.reorder(tx, self.doc, self.sel, how))
 
     def align(self, mode: str) -> None:
-        if not self.sel:
+        if not self._picked():
             return
         ab = None
         if self.align_to == "artboard" or len(VO.top_level(self.doc, self.sel)) == 1:
@@ -680,7 +700,7 @@ class VectorCanvas(QWidget):
         def fn(tx):
             for n in VO.leaves(self.doc, self.sel):
                 VO.convert_to_path(tx, n)
-        if self.sel:
+        if self._picked():
             self.do("Convertir en trazado", fn)
 
     def boolean(self, op: str) -> None:
@@ -694,7 +714,7 @@ class VectorCanvas(QWidget):
             self.message.emit("No queda nada: los objetos no tienen área en común")
 
     def make_compound(self) -> None:
-        if len(self.sel) < 1:
+        if not self._picked():
             return
         nid = self.do("Trazado compuesto", lambda tx: VO.make_compound(tx, self.doc, self.sel))
         if nid:
@@ -703,9 +723,12 @@ class VectorCanvas(QWidget):
             self.message.emit("Para un trazado compuesto hacen falta al menos dos formas")
 
     def release_compound(self) -> None:
-        if self.sel:
-            ids = self.do("Liberar trazado compuesto", lambda tx: VO.release_compound(tx, self.doc, self.sel))
+        if self._picked():
+            ids, did = self._changed_by("Liberar trazado compuesto",
+                                        lambda tx: VO.release_compound(tx, self.doc, self.sel))
             self.set_selection(ids or [])
+            if not did:
+                self.message.emit("Lo elegido no es un trazado compuesto: no hay nada que liberar")
 
     # ------------------------------------------------------------------ texto
     def new_text(self, wx: float, wy: float) -> None:
@@ -786,7 +809,7 @@ class VectorCanvas(QWidget):
         self.message.emit(HINTS.get(self.tool, ""))
 
     def copy_selection(self, cut: bool = False) -> None:
-        if not self.sel:
+        if not self._picked():
             return
         items = []
         for i in VO.paint_order(self.doc, VO.top_level(self.doc, self.sel)):
@@ -822,6 +845,7 @@ class VectorCanvas(QWidget):
                 self.message.emit(f"No se pudo pegar el SVG: {e}")
                 return
         if not nodes:
+            self.message.emit("No hay ningún dibujo copiado que pegar")
             return
         lay, _, _ = VM.find(self.doc, self.active_layer)
         Li = VG.inv(lay.get("transform", VM.IDENTITY))

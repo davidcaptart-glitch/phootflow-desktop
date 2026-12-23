@@ -15,6 +15,13 @@ class TestVectorLayout(unittest.TestCase):
         from PySide6.QtWidgets import QApplication
         import vector
         import vector_layout as VXL
+        # QSettings(org, app) es siempre el registro de Windows (setDefaultFormat no vale): aquí, un INI aparte
+        from unittest import mock
+        from PySide6.QtCore import QSettings
+        ini = os.path.join(tempfile.mkdtemp(), "ajustes.ini")
+        p = mock.patch.object(VXL, "QSettings", lambda *_a: QSettings(ini, QSettings.IniFormat))
+        p.start()
+        cls.addClassCleanup(p.stop)
         cls.qa = QApplication.instance() or QApplication([])
         cls.tmp = tempfile.mkdtemp()
         cls.v = vector.VectorView(cls.tmp)   # documentos en una carpeta temporal, no en los del usuario
@@ -127,6 +134,60 @@ class TestVectorLayout(unittest.TestCase):
         v.set_persona("brush")
         self.assertNotIn("text", [t for t, b in v.vx_tool_btn.items() if not b.isHidden()])
         v.set_persona("vector")
+
+    def test_canvas_messages_are_seen(self):
+        """Los avisos del lienzo se ven (antes iban a la barra de estado antigua, oculta) y ninguna orden calla."""
+        import vector_canvas as VC
+        from vector_actions import handlers
+        v = self.v
+        v.new_document(ask=False)
+        self.addCleanup(v.canvas.set_tool, "select")
+        h = handlers(v)
+        said = lambda aid: (v.vx_toast.hide(), v.vx_toast.setText(""), h[aid](),   # noqa: E731
+                            v.vx_toast.text() if v.vx_toast.isVisible() else "")[-1]
+        for aid in ("vector.edit.duplicate", "vector.edit.delete", "vector.object.group", "vector.object.ungroup",
+                    "vector.arrange.front", "vector.align.left", "vector.object.to_path", "vector.object.compound",
+                    "vector.object.release_compound"):
+            self.assertEqual(said(aid), VC.NEED_SEL, aid)
+        for aid in ("vector.edit.select_all", "vector.bool.unite", "vector.fx.shadow", "vector.stroke.width_taper",
+                    "vector.object.expand_stroke", "vector.object.symbol_create", "vector.layer.mask_invert",
+                    "vector.layer.lock_alpha", "vector.tool.tec_line", "vector.edit.redo"):
+            self.assertTrue(said(aid), aid)
+        self._shapes()
+        v.canvas.select_all()
+        self.assertIn("no es un grupo", said("vector.object.ungroup"))
+        v.vx_toast.hide()
+        v.canvas.set_tool("rect")                    # la ayuda de la herramienta ya está en la píldora
+        self.assertFalse(v.vx_toast.isVisible())
+
+    def test_save_always_answers(self):
+        import vector_model as VM
+        v = self.v
+        v.set_document(VM.new_document(400, 400, "Nuevo"), os.path.join(self.tmp, "recien creado.pfvector"))
+        self.assertFalse(os.path.exists(v.path))
+        v.save()
+        self.assertTrue(os.path.exists(v.path))      # un dibujo nuevo sin tocar también se guarda si lo pides
+        self.assertEqual(v.vx_toast.text(), "Guardado")
+        v.save()
+        self.assertEqual(v.vx_toast.text(), "Ya estaba guardado")
+
+    def test_no_empty_layers_panel_after_modes(self):
+        from PySide6.QtWidgets import QDockWidget
+        v = self.v
+        for p in ("brush", "vector", "export", "vector"):
+            v.set_persona(p)
+            self.qa.processEvents()
+        self.assertEqual([d.windowTitle() for d in v.host.findChildren(QDockWidget) if d.isVisible()], [])
+
+    def test_slider_whole_in_a_low_window(self):
+        v = self.v
+        self.addCleanup(v.resize, v.width(), v.height())
+        for h in (560, 900):
+            v.resize(1290, h)
+            self.qa.processEvents()
+            for w in (v.vx_vcard, v.vx_palette):
+                self.assertLessEqual(w.geometry().bottom(), max(v.canvas.height(), v.vx_palette.geometry().bottom()))
+            self.assertFalse(v.vx_vcard.geometry().intersects(v.vx_palette.geometry()))
 
     def test_menus(self):
         import vector_layout as VXL

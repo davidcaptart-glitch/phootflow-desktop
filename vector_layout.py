@@ -264,7 +264,10 @@ def _take_layers(v) -> None:
         w.setParent(card)
         lay.addWidget(w)
         w.show()
-        v.vx_layers_dock = d
+        # fuera del todo: `restoreState` (al volver de Pincel o Exportar) lo sacaba otra vez, vacío
+        d.setObjectName("")
+        d.setParent(None)
+        d.deleteLater()
     card.resize(300, 380)
     card.hide()
     v.vx_layers = card
@@ -501,7 +504,12 @@ def place(v) -> None:
     v.vx_palette.adjustSize()
     v.vx_palette.move(left, left)
     v.vx_vcard.adjustSize()
-    v.vx_vcard.move(left, left + v.vx_palette.height() + 14)
+    below = left + v.vx_palette.height() + 14
+    if below + v.vx_vcard.height() <= c.height() - 8:
+        v.vx_vcard.move(left, below)
+    else:                                     # en una ventana baja (portátil) no cabe debajo: al lado, entera
+        v.vx_vcard.move(left + v.vx_palette.width() + 10, left)
+    _pill_hint(v)
     v.vx_pill.adjustSize()
     v.vx_pill.move((c.width() - v.vx_pill.width()) // 2, c.height() - v.vx_pill.height() - 18)
     v.vx_layers_btn.adjustSize()
@@ -529,6 +537,15 @@ def place(v) -> None:
     v.vx_toast.move((c.width() - v.vx_toast.width()) // 2, left + 4)
     for w in (v.vx_palette, v.vx_vcard, card, v.vx_pill, v.vx_layers, v.vx_layers_btn, v.vx_toast):
         w.raise_()
+
+
+def _pill_hint(v) -> None:
+    """La ayuda de la herramienta, recortada solo si no cabe en el ancho que el lienzo tiene ahora."""
+    hint = VC.HINTS.get(v.canvas.tool, "")
+    fm = v.vx_pill_hint.fontMetrics()
+    v.vx_pill_hint.setText(fm.elidedText(hint, Qt.ElideRight, max(120, v.canvas.width() - 420)))
+    v.vx_pill_hint.setToolTip(hint)
+    v.vx_pill_hint.setVisible(bool(hint))
 
 
 def select_group(v, key: str) -> None:
@@ -638,11 +655,7 @@ def refresh(v) -> None:
     # píldora
     name, _key = VC.TOOLS.get(t, ("", ""))
     v.vx_pill_name.setText(name.split(" (")[0])
-    hint = VC.HINTS.get(t, "")
-    fm = v.vx_pill_hint.fontMetrics()
-    v.vx_pill_hint.setText(fm.elidedText(hint, Qt.ElideRight, max(120, c.width() - 420)))
-    v.vx_pill_hint.setToolTip(hint)
-    v.vx_pill_hint.setVisible(bool(hint))
+    _pill_hint(v)
     # regulador vertical
     label, w = _vslider_target(v)
     if w is not None:
@@ -723,6 +736,19 @@ def _toast(v, text: str) -> None:
         v.vx_toast.hide()
 
 
+def _canvas_message(v, text: str) -> None:
+    """Los avisos del lienzo (qué falta, qué se ha hecho), a la vista. La ayuda de la herramienta ya está en la
+    píldora de abajo, y las medidas de un arrastre y lo de cada paso del ratón, junto al cursor: eso no se repite."""
+    c = v.canvas
+    if not text or c.drag is not None or text in VC.HINTS.values():
+        return
+    tt = c.tech_tools()
+    pv = getattr(getattr(tt, "edit", None), "pv", None)
+    if text == tt.hint() or (pv is not None and text == pv.text):
+        return
+    _toast(v, text)
+
+
 def _apply_docks(v) -> None:
     """Paneles acoplables: ocultos salvo los que se abrieron desde Ventana (y los propios del modo)."""
     opened = set(str(v.vx_settings.value("vector/docks", "") or "").split(",")) - {""}
@@ -763,6 +789,7 @@ def _wire(v) -> None:
         lbl_set(text)
         _toast(v, text)
     v.st_msg.setText = status
+    c.message.connect(lambda text: _canvas_message(v, text))   # el lienzo avisa por su señal, no por st_msg
     orig_persona = v.set_persona
 
     def set_persona(key):
