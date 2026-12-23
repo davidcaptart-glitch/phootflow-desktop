@@ -9,6 +9,25 @@ completo en `docs/licencias_web.md`.
 asimétricas, la 004, el correo, el CAPTCHA, la web de cuenta y el proyecto de pruebas. Aquí solo va lo que añade
 LICENSING; no se repite nada de allí. Ningún paso toca la 003 ni la tabla `ajustes`.
 
+## En corto: lo que solo puedes hacer tú, en orden
+
+Antes, lo de la cuenta (`identity_encender.md`). Después:
+
+1. **Mirar y aprobar las pantallas** de la tienda (Precios, Comprar, «Listo», Licencias). Gratis.
+2. **Decidir los precios** de cada plan, al mes y al año, y cuántos PCs da cada licencia. Gratis.
+3. **Revisar con tu asesor** el aviso de desistimiento, las condiciones, la privacidad y los reembolsos. Lo que cobre
+   el asesor.
+4. **Abrir tu cuenta de Stripe** con tus datos de vendedor y dejarla en modo de pruebas. Gratis: no hay alta ni cuota.
+5. **Poner en Stripe los productos y sus precios**, activar los impuestos, el portal del cliente y los reintentos de
+   14 días, y crear una clave limitada. Gratis.
+6. **Darme el visto bueno para** aplicar las dos migraciones, subir las dos funciones al proyecto de pruebas y meter
+   allí las claves de Stripe (las metes tú, nunca por el chat). Gratis.
+7. **Probar una compra** con las tarjetas de prueba de Stripe. Gratis: no se cobra nada.
+8. **Abrir la venta de verdad**: lo mismo en el proyecto real y Stripe en modo real. Desde entonces, Supabase Pro
+   cuesta **25 $/mes**, y Stripe se queda unos **0,52 € de cada cobro de 10 €** (≈ 5 %). Sin ventas, 0 €.
+
+Cada paso, con detalle, más abajo.
+
 ## Lo que cuesta
 
 Precios de Stripe leídos hoy, 23-12-2026, en stripe.com/es/pricing, /es/billing/pricing y /es/tax/pricing. Coinciden con
