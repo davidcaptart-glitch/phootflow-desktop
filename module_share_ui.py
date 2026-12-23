@@ -288,10 +288,15 @@ def _go(view, module, cfg, parent, on_done, title, ref, items):
         res = dlg.result
     else:
         res = {"name": title, "profile": dlg.profile, "days": dlg.days, "comments": True, "mark_scope": ""}
-    lines = [tr("Sale: {n} {w} de {m}, en copias reducidas con marca.").format(
+    from collab.transport import protection_prefs as PPF
+    scope = res.get("mark_scope", "")              # «Quitar la marca»: «once» o «always»; '' = con su perfil
+    says = tr("Sale: {n} {w} de {m}, en copias reducidas y sin marca de agua.") if scope else tr(
+        "Sale: {n} {w} de {m}, en copias reducidas con marca.")
+    lines = [says.format(
         n=len([i for i in plan["ok"] if not i.editable and not i.video]), w=WHAT[module], m=MS.MODULES[module])]
     if any(i.video for i in plan["ok"]):
-        lines.append(tr("Y el vídeo de la escena, reducido y con la marca en cada fotograma, sin sonido."))
+        lines.append(tr("Y el vídeo de la escena, reducido y sin marca de agua, sin sonido.") if scope else
+                     tr("Y el vídeo de la escena, reducido y con la marca en cada fotograma, sin sonido."))
     lines += [f"· {n}: {w}" for n, w in plan["out"]] + plan["notes"]
     import free_export as FE
     if FE.notice(module):                          # versión gratuita (D-274): también al compartir
@@ -304,13 +309,16 @@ def _go(view, module, cfg, parent, on_done, title, ref, items):
         _ask(parent, tr("Compartir"), tr("Conecta Google Drive en Ajustes › Almacenamiento y nube para compartir."),
              [tr("Entendido")])
         return None
-    profile = "" if res.get("mark_scope") else res.get("profile", "")
+    profile = PPF.NO_MARK if scope else res.get("profile", "")
 
     def run():
         try:
-            return MS.publish(drive, cfg, module, ref or title, res.get("name") or title, plan["ok"],
-                              profile=profile, days=res.get("days", "default"),
-                              comments=res.get("comments", True))
+            out = MS.publish(drive, cfg, module, ref or title, res.get("name") or title, plan["ok"],
+                             profile=profile, days=res.get("days", "default"),
+                             comments=res.get("comments", True))
+            if scope:
+                PPF.mark_off(cfg, "review", scope, str(out.get("link", "")), res.get("name") or title)
+            return out
         except Exception as e:  # noqa: BLE001
             return {"error": str(e)}
 

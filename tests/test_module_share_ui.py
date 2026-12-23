@@ -150,6 +150,40 @@ class ShareUiTest(unittest.TestCase):
         self.assertEqual(self.asked[0][0], "Hay cambios sin guardar")
         self.assertEqual(self.uploaded(), [])
 
+    def test_mark_off_really_removes_the_mark(self):
+        """La ventana de verdad (no la respuesta de las pruebas): sin marca sube limpia, y «siempre» cambia el perfil."""
+        from unittest import mock
+        from PySide6.QtWidgets import QDialog
+        import share_ui as SU
+        from collab.transport import module_share as MS
+        from collab.transport import protection_prefs as PPF
+        view = types.SimpleNamespace(cur=types.SimpleNamespace(path=self.photo), settings={}, dirty=False)
+        said, sent = [], []
+        real = MS.publish
+
+        def publish(*a, **k):
+            sent.append(k["profile"])
+            return real(*a, **k)
+
+        def accept(scope):
+            def ex(dlg):
+                if scope:
+                    dlg.mark_scope, dlg.profile = scope, PPF.NO_MARK      # lo que deja `ask_mark_off`
+                dlg.go(1)
+                dlg._next()
+                return QDialog.Accepted
+            return ex
+        self.MSU.ask = None
+        for scope, want in (("", "medium"), ("once", "clean"), ("always", "clean")):
+            with mock.patch.object(SU.ShareDialog, "exec", accept(scope)), \
+                    mock.patch.object(self.MSU, "_ask", lambda _p, _t, text, _b: said.append(text) or 0), \
+                    mock.patch.object(MS, "publish", publish):
+                self.MSU.share(view, "studio", self.cfg)
+            self.assertEqual(sent[-1], want)
+            self.assertEqual(PPF.defaults(self.cfg)["review"], "clean" if scope == "always" else "medium")
+            text = next(t for t in reversed(said) if "Sale:" in t)
+            self.assertEqual("sin marca" in text, bool(scope))
+
     def test_action_and_menu(self):
         import actions.registry as R
         R.load_builtin()

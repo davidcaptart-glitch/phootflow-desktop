@@ -116,5 +116,13 @@ def log(cfg_dir: str | None, action: str, target: str, detail: str, by: str = "o
         st.close()
 
 
+def mark_off(cfg_dir: str, kind: str, scope: str, target: str, name: str, by: str = "owner") -> None:
+    """Lo que deja «Quitar la marca» tras compartir desde un módulo: con «siempre», el perfil de ese tipo pasa a
+    «sin marca»; queda apuntado (en Flow lo hace `flow_compat.turn_off_mark`, que guarda el perfil en su compartición)."""
+    if scope == "always" and kind in KINDS:
+        set_default(cfg_dir, kind, NO_MARK, by, "quitar la marca: siempre")
+    log(cfg_dir, "protection.mark_off", target, f"{name} · {SCOPES[scope]}", by)
+
+
 def stamp(by: str, scope: str, prev: str) -> dict:
     return {"scope": scope, "by": by, "at": time.time(), "from": prev}
