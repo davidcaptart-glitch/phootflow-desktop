@@ -152,6 +152,7 @@ async function main() {
       await hasta(async () => (await url()).startsWith("http://127.0.0.1:") && !(await url()).startsWith(args.web),
         "la vuelta al programa", 15000);
       await verTexto("Ya puedes volver a PhootFlow");                  // la página que sirve el propio programa
+      await captura("w16_vuelta_al_programa");
       out.ok = true;
       break;
     }
