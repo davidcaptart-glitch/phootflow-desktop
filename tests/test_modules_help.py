@@ -56,7 +56,7 @@ class DataTest(unittest.TestCase):
             t = H.tutorial_of(m)
             self.assertIsNotNone(t, m)
             self.assertTrue(t["id"].startswith(m + "-"), t["id"])
-        self.assertIsNone(H.tutorial_of("sculpt"))
+        self.assertTrue(H.tutorial_of("sculpt")["id"].startswith("sculpt-"))
 
     def test_art_is_svg(self):
         for m in MC.cards():
