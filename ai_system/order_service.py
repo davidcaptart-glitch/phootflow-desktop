@@ -243,6 +243,18 @@ class EngineOrder(AO.BaseOrder):
             return AO.Problem("cap", "Has llegado a tu tope", e.reason, left, (("settings", "Subir el tope ›", True), undo))
         if e.problem == "key":
             return AO.Problem("key", "La clave no vale", e.reason, left, (("settings", "Revisar la clave ›", True), undo))
+        if e.problem in ("credit", "spend"):
+            from ai_system import providers as PV
+            who = getattr(self.r.p, "name", "") or "el proveedor"
+            url = PV.BILLING.get(getattr(self.r.p, "id", ""), "")
+            kw = {"url": url} if url and "url" in AO.Problem.__dataclass_fields__ else {}
+            if e.problem == "credit":
+                return AO.Problem("credit", f"Te has quedado sin crédito en {who}",
+                                  "Recarga tu cuenta en su web y sigue desde donde lo dejé.", "Lo hecho está guardado.",
+                                  (("resume", "Seguir desde ahí", True), undo), **kw)
+            return AO.Problem("spend", f"Has llegado al tope de gasto de tu cuenta de {who}",
+                              "Es el que pusiste en su web, no el de PhootFlow. Súbelo allí y sigue desde donde lo dejé.",
+                              "Lo hecho está guardado.", (("resume", "Seguir desde ahí", True), undo), **kw)
         if e.problem == "offline":
             return AO.Problem("offline", "Sin conexión", e.reason, left, (("resume", "Seguir desde ahí", True), undo))
         return AO.Problem("other", "Se ha parado", e.reason, left, (("resume", "Volver a intentarlo", True), undo))

@@ -126,7 +126,11 @@ class OpenAI(PV.Provider):
                 return payload
             err = (payload or {}).get("error") or {}
             etype, code = str(err.get("type") or ""), str(err.get("code") or "")
-            if status in (401, 403):
+            if "spend_limit" in code or "usage_limit" in code:
+                kind = PV.SPEND                   # el tope de la consola (su type puede ser también insufficient_quota)
+            elif code == "credit_balance_exhausted" or etype == "insufficient_quota":
+                kind = PV.CREDIT                  # …/guides/error-codes: 429 «Credit balance exhausted»
+            elif status in (401, 403):
                 kind = PV.AUTH
             elif status == 429:
                 kind = PV.RATE
@@ -139,7 +143,7 @@ class OpenAI(PV.Provider):
             else:
                 kind = PV.BAD_REQUEST
             retry = (status == 0 or status in RETRY_STATUS) and hdr.get("x-should-retry") != "false" \
-                and code not in NO_RETRY_CODES and "spend_limit" not in code and tries < MAX_RETRIES
+                and code not in NO_RETRY_CODES and kind not in (PV.CREDIT, PV.SPEND) and tries < MAX_RETRIES
             if not retry:
                 raise PV.ProviderError(kind, code or etype or f"HTTP {status}", status=status)
             wait = 0.0

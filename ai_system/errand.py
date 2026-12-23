@@ -443,7 +443,7 @@ class Runner:
             self._run(user_text)
         except PV.ProviderError as e:
             kind = {PV.AUTH: "key", PV.NETWORK: "offline", PV.OVERLOADED: "offline", PV.SERVER: "offline",
-                    PV.RATE: "offline"}.get(e.kind, "other")
+                    PV.RATE: "offline", PV.CREDIT: "credit", PV.SPEND: "spend"}.get(e.kind, "other")
             self._stop(STOPPED, self.scrub(str(e)), kind)
         except Exception as e:  # noqa: BLE001
             self._stop(STOPPED, self.scrub(f"Algo ha fallado en el encargo: {type(e).__name__}"), "other")

@@ -54,7 +54,13 @@ STOPS = {"end_turn": PV.END, "tool_use": PV.TOOLS, "max_tokens": PV.LENGTH, "ref
          "stop_sequence": PV.END, "model_context_window_exceeded": PV.LENGTH}
 
 
-def _kind(status: int, etype: str) -> str:
+def _kind(status: int, etype: str, code: str = "") -> str:
+    """docs …/api/errors: 402 billing_error; 429 con details.error_code enforced_spend_limit_reached = el tope de la
+    consola (DeepSeek, …/quick_start/error_codes: 402 Insufficient Balance)."""
+    if status == 402 or etype == "billing_error":
+        return PV.CREDIT
+    if code == "enforced_spend_limit_reached":
+        return PV.SPEND
     if status in (401, 403) or etype in ("authentication_error", "permission_error"):
         return PV.AUTH
     if status == 429 or etype == "rate_limit_error":
@@ -65,8 +71,6 @@ def _kind(status: int, etype: str) -> str:
         return PV.TOO_LARGE
     if status >= 500:
         return PV.SERVER
-    if status == 402:
-        return PV.AUTH
     return PV.BAD_REQUEST
 
 
@@ -186,10 +190,10 @@ class Anthropic(PV.Provider):
             err = (payload or {}).get("error") or {}
             etype = str(err.get("type", ""))
             code = str((err.get("details") or {}).get("error_code", ""))
-            kind = PV.NETWORK if status == 0 else _kind(status, etype)
+            kind = PV.NETWORK if status == 0 else _kind(status, etype, code)
             should = hdr.get("x-should-retry")
             retry = (status == 0 or status in RETRY_STATUS) and should != "false" \
-                and code != "enforced_spend_limit_reached" and tries < MAX_RETRIES
+                and kind not in (PV.CREDIT, PV.SPEND) and tries < MAX_RETRIES
             if not retry:
                 raise PV.ProviderError(kind, etype or code or f"HTTP {status}", status=status)
             try:

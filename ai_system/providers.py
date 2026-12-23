@@ -102,6 +102,8 @@ class Turn:
 # --------------------------------------------------------------------------- errores
 AUTH, RATE, OVERLOADED, BAD_REQUEST, NETWORK, SERVER, TOO_LARGE, UNKNOWN = (
     "auth", "rate", "overloaded", "bad_request", "network", "server", "too_large", "unknown")
+CREDIT = "credit"       # sin saldo en la cuenta del proveedor (Anthropic y DeepSeek 402; OpenAI 429 credit_balance_exhausted)
+SPEND = "spend"         # el tope de gasto puesto en la consola del proveedor (no es el de PhootFlow)
 RETRYABLE = (RATE, OVERLOADED, SERVER, NETWORK)
 
 TEXTS = {
@@ -113,7 +115,13 @@ TEXTS = {
     SERVER: "El proveedor ha tenido un error.",
     TOO_LARGE: "La petición es demasiado grande para el proveedor.",
     UNKNOWN: "El proveedor ha devuelto algo que no se esperaba.",
+    CREDIT: "Se ha acabado el saldo de tu cuenta del proveedor.",
+    SPEND: "Has llegado al tope de gasto que pusiste en la cuenta del proveedor.",
 }
+# dónde se recarga (leído en la documentación oficial de errores de cada uno el 23/12/2026)
+BILLING = {"anthropic": "https://platform.claude.com",        # la página de errores solo enlaza la consola
+           "openai": "https://platform.openai.com/settings/organization/billing",
+           "deepseek": "https://platform.deepseek.com/top_up"}
 
 
 class ProviderError(Exception):
