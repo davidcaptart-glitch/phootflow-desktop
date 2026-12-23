@@ -138,7 +138,8 @@ uso = {"v": 1,
 ```
 
 Regla para los módulos (la pondrá otra sesión; aquí **no** se aplica nada): un entorno «completo» va como hoy; uno
-«gratuita» **se abre** y, al exportar, sale con la marca de PhootFlow quemada y como mucho a `export_max_px` por el
+«gratuita» **se abre** y, al exportar, sale **sin marca de agua** (D-289: `limites.marca` pasa a false; lo cambia
+Collaboration en `derechos.py`/`.ts`) y como mucho a `export_max_px` por el
 lado largo, sin salidas de imprenta ni de taller (PDF de imprenta, paños, DXF, EPS, ficha técnica, DTF, láser) y sin
 espacios. Sale de los derechos, no del producto: quien paga Creative tiene Graphics, Vector y Flow completos y
 Fashion en gratuita. Pendiente para esa sesión: `entitlements.can_enter` hoy **cierra** un entorno sin derecho (con
