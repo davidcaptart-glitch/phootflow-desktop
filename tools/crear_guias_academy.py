@@ -700,6 +700,44 @@ En **Cámara** eliges la proporción, la focal y dónde enfocar.
 Abajo, elige **Imagen**, **Giro 360°** o **Vídeo** y pulsa F12. Prueba primero en borrador: tarda menos. Las imágenes quedan en
 **Resultado**; desde ahí se comparan con la anterior, se guardan o vuelven a la escena con la que se hicieron.
 """),
+    dict(id="forms-pieza-soldada", title="Forms: un bastidor soldado, con su lista de corte",
+         envs=["forms"], categories=["produccion"], level="intermedio", minutes=15,
+         techniques=["modelado 3D", "soldadura", "estructuras", "CAD"], programs=["SolidWorks", "Fusion 360", "Inventor"],
+         actions=["forms.file.new_weld", "forms.weld.rect", "forms.weld.line", "forms.weld.member", "forms.weld.corner", "forms.weld.gusset",
+                  "forms.weld.end", "forms.weld.bead", "forms.weld.list"],
+         summary="Dibuja las líneas de un bastidor, elige el tubo, suéldalo y saca la lista de corte con el reparto en barras.",
+         result="Un bastidor de 1200 × 600 mm con patas de 760, y su lista en PDF para el taller.",
+         body_md="""## Antes de empezar
+Forms necesita su motor de piezas. PhootFlow **no calcula si aguanta**: ni la soldadura ni los perfiles. Eso lo decide quien
+fabrica la pieza o quien la calcula.
+
+## 1. Dibuja las líneas
+En el inicio de Forms elige **Una pieza soldada**. Con **Rectángulo de líneas**, pulsa en el suelo, mueve el ratón, escribe
+1200x600 y pulsa Intro. Con **Línea en 3D**, pulsa en una esquina, baja el ratón, escribe 760 y pulsa Intro: es una pata. Esc
+acaba la línea. Cada línea será un trozo de tubo.
+
+## 2. Elige con qué se hace
+En **Trozos** toca las líneas que llevan el mismo perfil, o pulsa **Todas**. Elige el tipo, la medida y el espesor. En **Más
+perfiles…** están todos, los que tienes en tu taller con el largo de su barra, y puedes añadir los tuyos.
+
+Con **Que las líneas sean la medida de fuera**, el bastidor mide por fuera lo que has dibujado. Si luego cambias de perfil, esa
+medida se mantiene.
+
+## 3. Mira las esquinas
+En **Esquinas** se elige cómo se encuentra cada una: **A inglete**, a tope o **Adaptado** para tubo redondo. El cambio puede ir a
+todas las iguales.
+
+## 4. Cartelas y pies
+Con **Cartela** y **Tapa, pie o placa** salen círculos donde se puede poner una. Tócalos y pulsa el botón de abajo.
+
+## 5. Suelda
+En **Soldar**, las líneas verdes son los sitios donde se tocan dos trozos. Toca una, o usa **Soldar todo lo que se toca…**: antes
+te dice cuántos son. Si dos trozos no llegan a tocarse, te dice cuánto falta y ofrece **Alargar hasta tocar**.
+
+## 6. Saca la lista
+En **Lista** están los trozos con su largo y sus cortes, y cómo salen de las barras. Pon el largo de tus barras y lo que se come
+la sierra. **Guardar la lista…** la deja en PDF para el taller o en CSV para una hoja de cálculo.
+"""),
     dict(id="forms-pieza-roscada", title="Forms: de un boceto a una pieza con agujero roscado",
          envs=["forms"], categories=["produccion"], level="inicial", minutes=10,
          techniques=["modelado 3D", "croquis", "roscas", "impresión 3D", "CAD"], programs=["SolidWorks", "Fusion 360", "SketchUp"],

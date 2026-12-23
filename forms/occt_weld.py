@@ -257,7 +257,7 @@ def op_seam(st: O.State, s: dict) -> None:
 
 
 def touching(st: O.State, inner: dict) -> list[dict]:
-    """Todo lo que se toca y se puede soldar: [{a, b, kinds: {tipo: mm}}]."""
+    """Todo lo que se toca y se puede soldar: [{a, b, kinds: {tipo: mm}, lines: {tipo: [líneas]}}]."""
     ids, out = list(st.bodies), []
     boxes = {k: _box(st.bodies[k].shape) for k in ids}
     for n, i in enumerate(ids):
@@ -265,10 +265,12 @@ def touching(st: O.State, inner: dict) -> list[dict]:
             if boxes[i].IsOut(boxes[j]):
                 continue
             kinds: dict[str, float] = {}
+            lines: dict[str, list] = {}
             for r in _between(st, i, j, [*inner.get(i, ()), *inner.get(j, ())]):
                 kinds[r["kind"]] = kinds.get(r["kind"], 0.0) + sum(math.dist(p, q) for p, q in zip(r["line"], r["line"][1:]))
+                lines.setdefault(r["kind"], []).append(r["line"])
             if kinds:
-                out.append({"a": i, "b": j, "kinds": kinds})
+                out.append({"a": i, "b": j, "kinds": kinds, "lines": lines})
     return out
 
 

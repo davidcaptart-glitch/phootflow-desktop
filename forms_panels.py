@@ -79,7 +79,7 @@ OPTIONS = {
     "revolve": (("revolve.axis", "Eje", (("Y", "Vertical del croquis"), ("X", "Horizontal del croquis"), ("line", "Su línea suelta")), ""),
                 ("revolve.angle", "Ángulo", None, "°"), ("revolve.op", "", (("add", "Suma"), ("cut", "Corta"), ("new", "Cuerpo aparte")), "")),
     "fillet": (("fillet.r", "Radio", None, "mm"),), "chamfer": (("chamfer.d", "Chaflán", None, "mm"),),
-    "shell": (("shell.t", "Pared", None, "mm"),),
+    "shell": (("shell.t", "Pared", None, "mm"),), "skim": (("skim.d", "Quitar", None, "mm"),),
     "linear": (("what", "", (("op", "La operación elegida"), ("body", "Toda la pieza")), ""),
                ("linear.dir", "Hacia", (*AXES, ("edge", "La arista elegida")), ""), ("linear.count", "Copias", None, ""), ("linear.step", "cada", None, "mm"),
                ("linear.dir2", "y", (("", "nada más"), *AXES), ""), ("linear.count2", "", None, ""), ("linear.step2", "cada", None, "mm")),
@@ -90,11 +90,11 @@ OPTIONS = {
                ("mirror.plane", "Plano", (("YZ", "Izquierda y derecha"), ("XZ", "Delante y detrás"), ("XY", "Arriba y abajo"), ("face", "La cara elegida")), ""),
                ("mirror.offset", "a", None, "mm")),
 }
-APPLY = (*MC.TOOLS, *CC.TOOLS, "fillet", "chamfer", "shell", "linear", "circular", "mirror")
+APPLY = (*MC.TOOLS, *CC.TOOLS, "fillet", "chamfer", "shell", "skim", "linear", "circular", "mirror")
 HINT = {"flange": "Toca las aristas donde quieres una pestaña", "move": "Tira de una flecha, o escribe la medida", "rotate": "Tira de un aro, o escribe los grados", **{k: "Toca la pieza y luego la herramienta" for k in CC.TOOLS}, "select": "Clic elige una cara o una arista", "push": "Toca una cara o un croquis y tira", "line": "Escribe el largo mientras dibujas",
         "rect": "Toca una cara o el suelo; escribe 60 × 40", "circle": "Escribe el radio mientras dibujas", "arc": "Inicio, final y por dónde pasa",
         "revolve": "Toca el croquis", "hole": "Toca la cara donde va", "slot": "Marca de punta a punta", "fillet": "Toca las aristas",
-        "chamfer": "Toca las aristas", "shell": "Toca las caras abiertas", "dim": "Toca dos puntos"}
+        "chamfer": "Toca las aristas", "shell": "Toca las caras abiertas", "skim": "Toca la cara de fuera que se deja lisa", "dim": "Toca dos puntos"}
 
 QSS = f"""
 QFrame#fmCtx {{ background: {T.SURFACE}; border-bottom: 1px solid {T.LINE}; }}
@@ -251,6 +251,7 @@ class Ui(QObject):
     PANEL = ("tree", "Árbol y propiedades")
     GROUPS, INFO, ICONS = GROUPS, INFO, {}
     sheet = flange = None                                    # la chapa (`forms_sheet_view`), solo con una pieza
+    weld = None                                              # la pieza soldada (`forms_weld_view`), igual
 
     def __init__(self, v):
         super().__init__(v)
@@ -259,6 +260,10 @@ class Ui(QObject):
         v.setStyleSheet(QSS)
         self.pages = QStackedLayout(v)                       # la mesa de trabajo, o por qué no se puede trabajar
         self.pages.setContentsMargins(0, 0, 0, 0)
+        if type(self) is Ui:
+            import forms_weld_view as FWV
+            self.weld = FWV.WeldDesk(self)
+            v.setStyleSheet(QSS + FWV.QSS)
         self.work = work = QWidget()
         root = QVBoxLayout(work)
         root.setContentsMargins(0, 0, 0, 0)
@@ -268,7 +273,11 @@ class Ui(QObject):
         body.setContentsMargins(0, 0, 0, 0)
         body.setSpacing(0)
         root.addLayout(body, 1)
-        body.addWidget(self._tools())
+        self.tool_btn = {}
+        self.tool_area = self._tools(self.GROUPS, self.INFO, self.tool_btn)
+        body.addWidget(self.tool_area)
+        if self.weld:
+            body.addWidget(self.weld.tools)
         mid = QWidget()
         mv = QVBoxLayout(mid)
         mv.setContentsMargins(0, 0, 0, 0)
@@ -324,6 +333,7 @@ class Ui(QObject):
         row.addWidget(self.sheet.pane, 5)
         lay.addLayout(row, 1)
         lay.addWidget(self.sheet.list)
+        lay.addWidget(self.weld.table)
         for w in (self.sheet.head3d, self.sheet.pane, self.sheet.list):
             w.hide()
 
@@ -335,8 +345,9 @@ class Ui(QObject):
         h = QHBoxLayout(f)
         h.setContentsMargins(14, 0, 12, 0)
         h.setSpacing(8)
-        h.addWidget(label("MODELO", "fmLbl", False))
-        seg = QFrame()
+        self.kind_lbl = label("MODELO", "fmLbl", False)
+        h.addWidget(self.kind_lbl)
+        self.seg = seg = QFrame()
         seg.setObjectName("fmSeg")
         seg.setFixedHeight(38)
         s = QHBoxLayout(seg)
@@ -353,6 +364,8 @@ class Ui(QObject):
             s.addWidget(b)
             self.tabs[k] = b
         h.addWidget(seg)
+        if self.weld:
+            h.addWidget(self.weld.seg)
         self.opt_box = QWidget()
         self.opt_lay = QHBoxLayout(self.opt_box)
         self.opt_lay.setContentsMargins(6, 0, 0, 0)
@@ -384,7 +397,7 @@ class Ui(QObject):
     def fill_file(self, m: QMenu) -> None:
         v = self.v
         m.clear()
-        for it in (("Nueva pieza", "Ctrl+N", v.new_doc), ("Nuevo ensamblaje", "", v.new_assembly),
+        for it in (("Nueva pieza", "Ctrl+N", v.new_doc), ("Nueva pieza soldada", "", v.new_weld), ("Nuevo ensamblaje", "", v.new_assembly),
                    ("Nuevo ensamblaje con esta pieza", "", v.new_assembly_with), ("Abrir…", "", v.open_dialog), ("Cambiar el nombre…", "", v.rename), None,
                    ("Importar STEP o IGES…", "Ctrl+I", v.import_dialog), ("Traer un dibujo de VECTOR…", "", v.bring_vector),
                    None, ("Deshacer", "Ctrl+Z", v.undo), ("Rehacer", "Ctrl+Y", v.redo), None,
@@ -414,8 +427,8 @@ class Ui(QObject):
         self.apply_btn.setVisible(self.v.tool in APPLY)
         what = HO.label(self.v.hole["thread"]) if self.v.tool == "hole" and self.v.hole["thread"] else ""
         first = not getattr(self, "empty", self.opt_box).isHidden() and hasattr(self, "empty")
-        if want != list(self.opt_w) or getattr(self, "_opt_tool", None) != (self.v.tool, what, first):
-            self._opt_tool = (self.v.tool, what, first)
+        if want != list(self.opt_w) or getattr(self, "_opt_tool", None) != (self.v.tool, what, first, self.weld and self.weld.on and self.weld.tab):
+            self._opt_tool = (self.v.tool, what, first, self.weld and self.weld.on and self.weld.tab)
             while self.opt_lay.count():
                 w = self.opt_lay.takeAt(0).widget()
                 if w:
@@ -426,8 +439,9 @@ class Ui(QObject):
             if self.v.tool == "unfold":
                 self.sheet_hint = label("", "fmHint", False)
                 self.opt_lay.addWidget(self.sheet_hint)
-            if self.v.tool in HINT:
-                self.opt_lay.addWidget(label("Dibuja, o elige qué abrir" if first else HINT[self.v.tool], "fmHint", False))
+            hint = self.weld.hint() if self.weld and self.weld.on else HINT.get(self.v.tool, "")
+            if hint:
+                self.opt_lay.addWidget(label("Dibuja, o elige qué abrir" if first else hint, "fmHint", False))
             if what:
                 self.opt_lay.addWidget(label(what, "fmTitle", False))
             for key, text, choices, unit in opts:
@@ -464,7 +478,8 @@ class Ui(QObject):
                 w.setText(v)
 
     # --- izquierda
-    def _tools(self) -> QScrollArea:
+    def _tools(self, groups, info, btns: dict) -> QScrollArea:
+        """Una barra de herramientas: `groups` como `GROUPS`; deja sus botones en `btns`."""
         area = QScrollArea()
         area.setObjectName("fmScroll")
         area.setFixedWidth(112)
@@ -476,11 +491,10 @@ class Ui(QObject):
         g.setContentsMargins(12, 10, 8, 10)
         g.setHorizontalSpacing(4)
         g.setVerticalSpacing(3)
-        self.tool_btn = {}
         row = 0
 
         def add(k, r, c):
-            name, tip, _key, ok = self.INFO[k]
+            name, tip, _key, ok = info.get(k) or self.INFO[k]
             b = QToolButton()
             b.setCheckable(True)
             b.setIcon(RI.icon(self.ICONS.get(k, k), ACCENT, 22))
@@ -493,14 +507,14 @@ class Ui(QObject):
             b.setEnabled(bool(ok))
             b.clicked.connect(lambda _=0, k=k: self._press(k))
             g.addWidget(b, r, c)
-            self.tool_btn[k] = b
+            btns[k] = b
         def one():
             nonlocal row
             row += 1
             add("select", row, 0)
-        if self.GROUPS[0][0] != "Chapa":
+        if groups[0][0] != "Chapa":
             one()
-        for t, items in self.GROUPS:
+        for t, items in groups:
             row += 1
             lb = label(t.upper(), "fmLbl")
             lb.setAlignment(Qt.AlignHCenter)
@@ -518,7 +532,7 @@ class Ui(QObject):
 
     @staticmethod
     def action_of(k: str) -> str | None:
-        return AF.TOOLS[k][0] if k in AF.TOOLS else {"select": "edit.select", "bucket": "piece.color", "erase": "edit.delete"}.get(k)
+        return AF.TOOLS[k][0] if k in AF.TOOLS else AF.WELD[k][0] if k in AF.WELD else {"select": "edit.select", "bucket": "piece.color", "erase": "edit.delete"}.get(k)
 
     def _press(self, k: str) -> None:
         self.v.set_tool("select" if k == self.v.tool else k)
@@ -532,6 +546,8 @@ class Ui(QObject):
         self.options()
         if self.sheet:
             self._desk(tool)
+        if self.weld:
+            self.weld.tool(tool)
         if {"hole", "flange", *CC.TOOLS, *MC.TOOLS} & {tool, getattr(self, "_was_tool", "")}:      # la tarjeta del próximo agujero viene y se va con la herramienta
             self._fill_props()
         self._was_tool = tool
@@ -635,7 +651,7 @@ class Ui(QObject):
     def empty_show(self, again: bool = False) -> None:
         """El inicio, mientras no se empiece nada. `again` = vuelve a mirar qué es lo último guardado."""
         v = self.v
-        on = not (v.started or v.part["features"] or v.busy or v.why or v.asm) and v.tool == "select"
+        on = not (v.started or v.part["features"] or v.part.get("weld") is not None or v.busy or v.why or v.asm) and v.tool == "select"
         if on and (again or self.empty.isHidden()):
             self.empty.look()
         if on != (not self.empty.isHidden()):
@@ -670,6 +686,9 @@ class Ui(QObject):
                 x, y = rects[i][0] + 9, rects[i][1] + 9
                 over = y < self.views.geometry().bottom() and x < self.views.geometry().right() and x + b.width() > self.views.x()
                 b.move(self.views.geometry().right() + 8 if over else x, y)
+        if self.weld and self.weld.legend:
+            self.weld.legend.adjustSize()
+            self.weld.legend.move(14, top + self.views.height() + 8)
         self.nav.move((w - self.nav.width()) // 2, h - self.nav.height() - 14)
         side = w - self.nav.width() > 2 * (self.measure.width() + 26)          # si no cabe al lado, encima
         self.measure.move(w - self.measure.width() - 14, h - self.measure.height() - (16 if side else 24 + self.nav.height()))
@@ -858,6 +877,7 @@ class Ui(QObject):
         if self.sheet:
             lay.addWidget(self.sheet.panel, 1)
             self.sheet.panel.hide()
+            lay.addWidget(self.weld.panel, 1)
         self.std = QWidget()
         self.std.setObjectName("fmTools")
         lay.addWidget(self.std, 1)
@@ -872,7 +892,8 @@ class Ui(QObject):
         self.warn_btn = button("Ir a la operación", self._go_bad)
         wl.addWidget(self.warn_btn)
         lay.addWidget(self.warn)
-        lay.addWidget(label("OPERACIONES", "fmLbl"))
+        self.ops_lbl = label("OPERACIONES", "fmLbl")
+        lay.addWidget(self.ops_lbl)
         t = self.tree = QTreeWidget()
         t.setObjectName("fmTree")
         t.setColumnCount(2)
@@ -886,8 +907,8 @@ class Ui(QObject):
         t.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         t.setContextMenuPolicy(Qt.CustomContextMenu)
         t.customContextMenuRequested.connect(self._tree_menu)
-        t.currentItemChanged.connect(lambda i, _o: i and self.v.select(i.data(0, Qt.UserRole) or ""))
-        t.itemDoubleClicked.connect(lambda *_: self.focus_value())
+        t.currentItemChanged.connect(lambda i, _o: i and (self.weld and self.weld.tree_click(i) or self.v.select(i.data(0, Qt.UserRole) or "")))
+        t.itemDoubleClicked.connect(lambda i, _c: self.weld and self.weld.tree_open(i) or self.focus_value())
         t.setAccessibleName(tr("Operaciones de la pieza"))
         lay.addWidget(t, 3)
         area = self.area = QScrollArea()
@@ -909,7 +930,7 @@ class Ui(QObject):
 
     def _go_bad(self) -> None:
         bad = self.v.s.failed
-        if bad:
+        if bad and not (self.weld and self.weld.go_bad(bad[0]["feature"])):
             self.v.select(bad[0]["feature"])
 
     def _doc(self) -> None:
@@ -918,6 +939,8 @@ class Ui(QObject):
 
     def sync(self) -> None:
         self._doc()
+        if self.weld:
+            self.weld.sync()
         self._fill_tree()
         self._fill_props()
         self._magnet()
@@ -953,6 +976,7 @@ class Ui(QObject):
         root.setTextAlignment(1, Qt.AlignRight | Qt.AlignVCenter)
         root.setData(0, Qt.UserRole, "")
         t.addTopLevelItem(root)
+        up = self.weld.tree(t, root) if self.weld and self.weld.on else root       # en una soldada, tres grupos
         bad = {f["feature"]: f["message"] for f in v.s.failed}
         now = root
         for f in v.part["features"]:
@@ -969,7 +993,7 @@ class Ui(QObject):
             elif f.get("off"):
                 it.setForeground(0, QColor(T.FAINT))
                 it.setText(1, tr("apagada"))
-            root.addChild(it)
+            up.addChild(it)
             now = it if f["id"] == v.sel else now
         if self.flange and self.flange.edges() and not v.busy:
             it = QTreeWidgetItem([tr("Pestaña"), tr("sin aplicar")])
@@ -978,7 +1002,8 @@ class Ui(QObject):
             it.setTextAlignment(1, Qt.AlignRight | Qt.AlignVCenter)
             root.addChild(it)
         root.setExpanded(True)
-        t.setCurrentItem(now)
+        up.setExpanded(True)
+        t.setCurrentItem(self.weld.tree_now(t) or now if up is not root and now is root else now)
         QTimer.singleShot(0, self, lambda: t.currentItem() and t.scrollToItem(t.currentItem()))      # con el panel ya colocado
         t.blockSignals(False)
 
@@ -1015,7 +1040,7 @@ class Ui(QObject):
             return " · ".join(far) + " mm" if far else ""
         if t == "rotate":
             return " · ".join(f"{x['axis']} {self.worth(x['angle'])}°" for x in f["turns"])
-        key = {"extrude": "distance", "push": "distance", "chamfer": "distance", "fillet": "radius", "shell": "thickness", "hole": "diameter",
+        key = {"extrude": "distance", "push": "distance", "chamfer": "distance", "skim": "distance", "fillet": "radius", "shell": "thickness", "hole": "diameter",
                "slot": "width", "revolve": "angle", "flange": "length"}.get(t)
         if t == "extrude" and f.get("through"):
             return tr("pasante")
@@ -1132,7 +1157,9 @@ class Ui(QObject):
             self.p_lay.addWidget(label("PIEZA", "fmLbl"))
             self._row("Medidas", label(" × ".join(num(b - a) for a, b in zip(lo, hi)) + " mm"))
             self._row("Volumen", label(f"{num(body['volume'] / 1000)} cm³"))
-            many = v.s.shown.get("bodies") or []
+            if self.weld and self.weld.on:
+                self.weld.facts(self._row, body)
+            many = [] if self.weld and self.weld.on else v.s.shown.get("bodies") or []
             for b in many if len(many) > 1 else ():
                 self._row(v.op_name(b["id"]), label(num_cm3(b["volume"])))
             if v.s.shown.get("simple"):
@@ -1301,6 +1328,10 @@ class Ui(QObject):
     def _f_shell(self, f: dict) -> None:
         self._field("thickness", "Pared", f["thickness"])
         self.p_lay.addWidget(label(f"Abierta por {len(f['open'])} caras" if f.get("open") else "Hueca y cerrada"))
+
+    def _f_skim(self, f: dict) -> None:
+        self._field("distance", "Lo que se quita", f["distance"])
+        self.p_lay.addWidget(label("Deja lisa toda la pieza por ese lado, ya soldada."))
 
     def _f_hole(self, f: dict) -> None:
         HC.fill(self, HO.of(f), lambda h, fid=f["id"]: self.v.use_hole(h, fid))

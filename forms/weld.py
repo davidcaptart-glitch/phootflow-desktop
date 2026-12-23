@@ -525,7 +525,7 @@ def _size(v, vals, what: str) -> float:
 
 def _plate(sk: dict, o, x, n, t: float, **more) -> dict:
     s = _loops(sk)
-    return {"frame": {"o": list(o), "x": list(x), "n": list(n)}, "loops": s["loops"], "regions": s["regions"], "t": t, "area": s["area"],
+    return {"pts": s["pts"], "frame": {"o": list(o), "x": list(x), "n": list(n)}, "loops": s["loops"], "regions": s["regions"], "t": t, "area": s["area"],
             "size": (s["w"], s["h"]), **more}
 
 
@@ -588,9 +588,26 @@ def _gusset(ms: dict, g: dict, vals: dict) -> dict:
     a, b = (ms[k] for k in g["members"])
     la, lb = (_size(v, vals, "El lado") for v in g["size"])
     t, snip, off = _size(g["t"], vals, "El espesor"), PA.number(g.get("snip") or 0, vals), PA.number(g.get("offset") or 0, vals)
+    corner, u1, u2, w = nook(a, b, g.get("flip"))
+    corner = add(corner, w, off - t / 2)
+    if snip and snip >= min(la, lb):
+        raise ValueError("La punta recortada se come la cartela")
+    c = max(-1.0, min(1.0, dot(u1, u2)))
+    e2 = (c, math.sqrt(1 - c * c))
+    tri = ([(snip, 0.0), (la, 0.0), (e2[0] * lb, e2[1] * lb), (e2[0] * snip, e2[1] * snip)] if snip else
+           [(0.0, 0.0), (la, 0.0), (e2[0] * lb, e2[1] * lb)])
+    sk = PF._poly([(x, y, 0) for x, y in tri])
+    out = _plate(sk, corner, u1, w, t, touch=[a.id, b.id], size=(la, lb))
+    if g.get("fold"):
+        out.update(_fold(sk, tri, g, t, vals))
+    return out
+
+
+def nook(a: _Member, b: _Member, flip=None) -> tuple:
+    """El rincón entre dos trozos: (su punto, en medio del ancho que comparten; hacia dónde sale cada uno; la normal de los dos)."""
     if a.round or b.round:
         raise ValueError("Una cartela plana no se apoya en un tubo redondo")
-    node, sides = _corner(a, b, g.get("flip"))
+    node, sides = _corner(a, b, flip)
     u1, u2 = sides
     w = cross(u1, u2)
     if dot(w, w) < 1e-8:
@@ -604,18 +621,7 @@ def _gusset(ms: dict, g: dict, vals: dict) -> dict:
     lo, hi = max(ra - a.reach(w), rb - b.reach(w)), min(ra + a.reach(w), rb + b.reach(w))
     if hi - lo < 1e-6:
         raise ValueError("Esos dos trozos no están uno frente a otro: la cartela no apoyaría en los dos")
-    corner = add(corner, w, (lo + hi) / 2 + off - t / 2)
-    if snip and snip >= min(la, lb):
-        raise ValueError("La punta recortada se come la cartela")
-    c = max(-1.0, min(1.0, dot(u1, u2)))
-    e2 = (c, math.sqrt(1 - c * c))
-    tri = ([(snip, 0.0), (la, 0.0), (e2[0] * lb, e2[1] * lb), (e2[0] * snip, e2[1] * snip)] if snip else
-           [(0.0, 0.0), (la, 0.0), (e2[0] * lb, e2[1] * lb)])
-    sk = PF._poly([(x, y, 0) for x, y in tri])
-    out = _plate(sk, corner, u1, w, t, touch=[a.id, b.id], size=(la, lb))
-    if g.get("fold"):
-        out.update(_fold(sk, tri, g, t, vals))
-    return out
+    return add(corner, w, (lo + hi) / 2), u1, u2, w
 
 
 def _corner(a: _Member, b: _Member, flip=None):

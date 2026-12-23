@@ -30,3 +30,23 @@ def set_threads(v: str) -> None:
     if v in dict(THREADS) and v != threads():
         _q().setValue("forms/threads", v)
         told.changed.emit()
+
+
+def bar() -> float:
+    """El largo de barra de la última vez, mm."""
+    v = _q().value("forms/bar", 6000.0, float)
+    return v if 0 < v <= 30000 else 6000.0
+
+
+def set_bar(v: float) -> None:
+    _q().setValue("forms/bar", float(v))
+
+
+def kerf() -> float:
+    """Lo que se come la sierra, mm."""
+    v = _q().value("forms/kerf", 3.0, float)
+    return v if 0 <= v <= 20 else 3.0
+
+
+def set_kerf(v: float) -> None:
+    _q().setValue("forms/kerf", float(v))

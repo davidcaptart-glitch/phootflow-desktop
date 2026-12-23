@@ -13,6 +13,7 @@ from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QPainterPath, QPen, QPolygonF
 
 import brand_icons as BI
+import forms_weld_canvas as WD
 import theme as T
 from forms_move_card import TOOLS as PLACE
 from forms import draft as DR
@@ -65,6 +66,7 @@ class FormsViewer(SceneViewer):
         self.transformed.connect(self._placed)
         self.role_at: dict[str, np.ndarray] = {}      # dónde está cada cuerpo
         self.roles: dict[str, str] = {}       # al combinar: {cuerpo: «piece» | «tool»}
+        self.skel = None                      # lo de una pieza soldada (`forms_weld_canvas.Layer`)
         self.folds: dict = {}                 # al desplegar: {sel, bends: [(n, tramos)], note: (punto, texto, color)}
         self.promised: list = []              # lo que saldría de una pestaña: sus aristas, a trazos
         self.promise_say = ("", None)
@@ -86,7 +88,14 @@ class FormsViewer(SceneViewer):
         self.shown = G.Shown(r) if r and r.get("mesh") else None
         self.sketches = sketches or {}
         self.draft, self._push, self._pull, self._free, self._typed, self._hover, self.edges = None, None, None, False, "", {}, []
-        sc = self.shown.scene(self.color, self.apart)[0] if self.shown else SC.new_scene()
+        tint = self.skel.tint if self.skel else {}
+        sc = self.shown.scene(self.color, self.apart or bool(tint))[0] if self.shown else SC.new_scene()
+        for n in sc["nodes"] if tint else ():                # cada trozo, de su color
+            color = tint.get(str(n["id"]).removeprefix("body-"))
+            if color:
+                mat = SC.add_material(sc, SC.material(color=color))
+                for pr in sc["meshes"][n["mesh"]]["prims"]:
+                    pr["mat"] = mat
         for k, (pos, nrm, tri) in (G.refs(r) if r else {}).items():
             mat = SC.add_material(sc, SC.material(color="#7E93B5", opacity=0.35, alpha="blend"))
             SC.add_object(sc, SC.prim(pos, tri, nrm, mat=mat), "Referencia", G.ZUP, oid=f"ref-{k}")
@@ -111,6 +120,9 @@ class FormsViewer(SceneViewer):
                     m["seg"] = m["seg"] @ self.carry[:3, :3].T + self.carry[:3, 3]
                 m["seg"] = m["seg"] @ UP.T
                 marks.append(m)
+        for m in self.skel.strokes() if self.skel else ():
+            m["seg"] = m["seg"] @ UP.T
+            marks.append(m)
         self.set_option("strokes", RS.Strokes(marks) if marks else None)
 
     # --- mover y girar un cuerpo (el asa es la del visor común)
@@ -160,12 +172,28 @@ class FormsViewer(SceneViewer):
         for s in self.sketches.values():
             if s["free"] or not pts:
                 pts += [self._lift(s["frame"], ln) @ UP.T for ln, _c in s["lines"]]
+        if self.skel and self.skel.points():
+            pts.append(np.array(self.skel.points(), float) @ UP.T)
         if not pts:
-            return np.array([-90.0, 0, -90]), np.array([90.0, 40, 90])      # sin nada: un trozo de suelo
+            k = 7.0 if self.skel and self.skel.on else 1.0     # un bastidor es más grande que una pieza
+            return np.array([-90.0, 0, -90]) * k, np.array([90.0, 40, 90]) * k      # sin nada: un trozo de suelo
         p = np.vstack(pts)
         lo, hi = p.min(axis=0), p.max(axis=0)
         grow = max(float(np.linalg.norm(hi - lo)) * 0.02, 1e-3)
         return lo - grow, hi + grow
+
+    def go_to(self, box) -> None:
+        """Lleva la vista a un trozo de lo que se ve (mm), con sitio alrededor."""
+        lo, hi = np.array(box, float)
+        c = (lo + hi) / 2
+        h = np.full(3, max(float(np.linalg.norm(hi - lo)), 4.0) * 1.6)
+        i = self.layout3d.active
+        r = self._rect(i)
+        q = np.array([c - h, c + h]) @ UP.T
+        self.layout3d.cams[i].fit((q.min(axis=0), q.max(axis=0)), r[2] / max(r[3], 1))
+        self._fit = False
+        self.cameraChanged.emit(i)
+        self.update()
 
     @staticmethod
     def _lift(frame: dict, pts, h: float = 0.0) -> np.ndarray:
@@ -177,14 +205,17 @@ class FormsViewer(SceneViewer):
     def set_work(self, tool: str) -> None:
         self.cancel()
         self.work = tool
+        if self.skel:
+            self.skel.stop()
+            self.skel.hov = self.skel.now = None
         self.set_tool("measure" if tool == "dim" else tool if tool in PLACE else "select")
         self.nav = "orbit"
         self._hover = {}
         if tool not in EDGE + ("linear", "circular", "select"):
             self.edges = []
-        if tool not in ("shell", "circular", "mirror", "select"):
+        if tool not in ("shell", "skim", "circular", "mirror", "select"):
             self.select([], [])
-        self.setCursor(Qt.CrossCursor if tool in DRAW + ("hole",) else Qt.ArrowCursor)
+        self.setCursor(Qt.CrossCursor if tool in DRAW + ("hole", *WD.DRAW) else Qt.ArrowCursor)
         self.chosen.emit()
         self.update()
 
@@ -205,6 +236,8 @@ class FormsViewer(SceneViewer):
             what, much = "Distancia", GZ.show(self._push.d)
         elif self.draft:
             what, much = self.draft.measure()
+        elif self.skel and self.skel.on:
+            what, much = self.skel.measure()
         if self._typed:
             what, much = what or "Medida", self._typed + "▏"
         self.measuring.emit(what, much)
@@ -526,6 +559,8 @@ class FormsViewer(SceneViewer):
 
     def _look(self, x, y, mods) -> None:
         """Lo que se marcaría al pulsar ahora."""
+        if self.skel and self.skel.look(x, y):
+            return
         old, new = self._hover, {}
         if self.work in DRAW + ("hole",) and self.ready:
             where = self.plane_at(x, y)
@@ -577,6 +612,8 @@ class FormsViewer(SceneViewer):
     def _click(self, x: float, y: float, add: bool) -> None:
         """Un clic que no dibuja: elegir caras, aristas o un contorno."""
         w = self.work
+        if self.skel and self.skel.click(x, y, add):
+            return
         if w == "unfold":
             return self.did.emit("fold", self.fold_at(x, y))
         if w in PLACE:
@@ -606,8 +643,8 @@ class FormsViewer(SceneViewer):
         else:
             got = self.face_at(x, y)
             key = None if got is None else (self.shown.oid, 0, got[0])
-            if w == "shell":
-                add = True
+            if w in ("shell", "skim"):
+                add = w == "shell"
             if not add:
                 self.edges = []
             new = [] if key is None else [key]
@@ -636,13 +673,17 @@ class FormsViewer(SceneViewer):
     # --- teclado
     def event(self, e) -> bool:
         """Con una herramienta en la mano los números son la medida, no las vistas (0, 1, 3 y 7)."""
-        if e.type() == e.Type.ShortcutOverride and e.text() and e.text() in "0123456789,.-" and self.work not in LOOK \
+        if e.type() == e.Type.ShortcutOverride and e.text() and e.text() in "0123456789,.-" and self.work not in LOOK + WD.CALM \
                 and not e.modifiers() & (Qt.ControlModifier | Qt.AltModifier):
             e.accept()
             return True
         return super().event(e)
 
     def keyPressEvent(self, e) -> None:
+        if self.skel and self.skel.key(e):
+            return
+        if self.work in WD.CALM:
+            return super().keyPressEvent(e)
         t, k = e.text(), e.key()
         enter = k in (Qt.Key_Return, Qt.Key_Enter)
         if self.work in PLACE:
@@ -792,6 +833,8 @@ class FormsViewer(SceneViewer):
         if self._push:
             self._over_push(p, cam, w, h, line, fill)
         self._over_draft(p, cam, w, h, line, dot)
+        if self.skel:
+            self.skel.over(p, cam, w, h, line, dot)
         for at in self.where_bad:
             dot(at, T.DANGER, 5.0)
         for ln in self.promised:

@@ -22,6 +22,8 @@ def handlers(v) -> dict:
     }
     for tool, (aid, *_rest) in AF.TOOLS.items():
         h[aid] = lambda t=tool: ui._press(t)
+    for tool, (aid, *_rest) in AF.WELD.items():
+        h[aid] = lambda t=tool: v.set_tool(t) if ui.weld.on else ui.say("Eso es de una pieza soldada: ábrela, o créala en el menú del nombre")
     for k, _n in AF.STYLES:
         h["view.style_" + k] = lambda k=k: ui.set_style(k)
     h = {"forms." + k: f for k, f in h.items()}
@@ -29,8 +31,8 @@ def handlers(v) -> dict:
     h.update({k: f for k, f in nav.items() if k.removeprefix("forms.") in AF.COMMON})
     h["forms.view.magnet"] = ui.flip_magnet
 
-    host = {"forms.file.new", "forms.file.open", "forms.file.new_assembly", "forms.file.back_to_piece"}
-    h.update({"forms.file.new_assembly": v.new_assembly, "forms.file.new_assembly_with": v.new_assembly_with, "forms.file.back_to_piece": v.leave_assembly})
+    host = {"forms.file.new", "forms.file.new_weld", "forms.file.open", "forms.file.new_assembly", "forms.file.back_to_piece"}
+    h.update({"forms.file.new_weld": v.new_weld, "forms.file.new_assembly": v.new_assembly, "forms.file.new_assembly_with": v.new_assembly_with, "forms.file.back_to_piece": v.leave_assembly})
     for aid, *_rest in AF.ASSEMBLY.values():
         h["forms." + aid] = lambda: ui.say("Eso es de un ensamblaje: abre uno, o créalo en el menú del nombre")
 
@@ -83,7 +85,7 @@ def _entries(menu, ids) -> list:
     return out
 
 
-FILE = ("file.new", "file.new_assembly", "file.new_assembly_with", "file.open", "file.rename", None, "file.save_version", "file.save_as", "file.export", None, "file.import", "file.vector", "file.to_render", None, "edit.undo", "edit.redo")
+FILE = ("file.new", "file.new_weld", "file.new_assembly", "file.new_assembly_with", "file.open", "file.rename", None, "file.save_version", "file.save_as", "file.export", None, "file.import", "file.vector", "file.to_render", None, "edit.undo", "edit.redo")
 
 
 def fill_photo_menu(v, menu, shell=None) -> list:

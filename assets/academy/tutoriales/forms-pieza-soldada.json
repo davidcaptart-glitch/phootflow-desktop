@@ -1,0 +1,48 @@
+{
+ "id": "forms-pieza-soldada",
+ "schema": 1,
+ "title": "Forms: un bastidor soldado, con su lista de corte",
+ "summary": "Dibuja las líneas de un bastidor, elige el tubo, suéldalo y saca la lista de corte con el reparto en barras.",
+ "body_md": "## Antes de empezar\nForms necesita su motor de piezas. PhootFlow **no calcula si aguanta**: ni la soldadura ni los perfiles. Eso lo decide quien\nfabrica la pieza o quien la calcula.\n\n## 1. Dibuja las líneas\nEn el inicio de Forms elige **Una pieza soldada**. Con **Rectángulo de líneas**, pulsa en el suelo, mueve el ratón, escribe\n1200x600 y pulsa Intro. Con **Línea en 3D**, pulsa en una esquina, baja el ratón, escribe 760 y pulsa Intro: es una pata. Esc\nacaba la línea. Cada línea será un trozo de tubo.\n\n## 2. Elige con qué se hace\nEn **Trozos** toca las líneas que llevan el mismo perfil, o pulsa **Todas**. Elige el tipo, la medida y el espesor. En **Más\nperfiles…** están todos, los que tienes en tu taller con el largo de su barra, y puedes añadir los tuyos.\n\nCon **Que las líneas sean la medida de fuera**, el bastidor mide por fuera lo que has dibujado. Si luego cambias de perfil, esa\nmedida se mantiene.\n\n## 3. Mira las esquinas\nEn **Esquinas** se elige cómo se encuentra cada una: **A inglete**, a tope o **Adaptado** para tubo redondo. El cambio puede ir a\ntodas las iguales.\n\n## 4. Cartelas y pies\nCon **Cartela** y **Tapa, pie o placa** salen círculos donde se puede poner una. Tócalos y pulsa el botón de abajo.\n\n## 5. Suelda\nEn **Soldar**, las líneas verdes son los sitios donde se tocan dos trozos. Toca una, o usa **Soldar todo lo que se toca…**: antes\nte dice cuántos son. Si dos trozos no llegan a tocarse, te dice cuánto falta y ofrece **Alargar hasta tocar**.\n\n## 6. Saca la lista\nEn **Lista** están los trozos con su largo y sus cortes, y cómo salen de las barras. Pon el largo de tus barras y lo que se come\nla sierra. **Guardar la lista…** la deja en PDF para el taller o en CSV para una hoja de cálculo.",
+ "level": "intermedio",
+ "minutes": 15,
+ "result": "Un bastidor de 1200 × 600 mm con patas de 760, y su lista en PDF para el taller.",
+ "author": "PhootFlow",
+ "origin": "incluida",
+ "premium": false,
+ "version": 1,
+ "created": 1797292800.0,
+ "modified": 1797292800.0,
+ "categories": [
+  "produccion"
+ ],
+ "envs": [
+  "forms"
+ ],
+ "workspaces": [],
+ "actions": [
+  "forms.file.new_weld",
+  "forms.weld.rect",
+  "forms.weld.line",
+  "forms.weld.member",
+  "forms.weld.corner",
+  "forms.weld.gusset",
+  "forms.weld.end",
+  "forms.weld.bead",
+  "forms.weld.list"
+ ],
+ "techniques": [
+  "modelado 3D",
+  "soldadura",
+  "estructuras",
+  "CAD"
+ ],
+ "programs": [
+  "SolidWorks",
+  "Fusion 360",
+  "Inventor"
+ ],
+ "recipes": [],
+ "tags": [],
+ "sources": []
+}

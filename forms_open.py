@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import QRect, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QPainter, QPen
-from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem,
+from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem,
                                QPushButton, QStyle, QStyledItemDelegate, QVBoxLayout, QWidget)
 
 import forms_pictures as FP3
@@ -168,13 +168,13 @@ def _pick(icon: str, title: str, text: str, fn) -> QPushButton:
     h.addLayout(v, 1)
     for w in b.findChildren(QLabel):
         w.setAttribute(Qt.WA_TransparentForMouseEvents)
-    b.setMinimumHeight(96)
+    b.setMinimumHeight(84)
     return b
 
 
 class Start(QFrame):
     """«¿Qué quieres hacer?»: la pieza vacía ya está detrás; al dibujar se quita solo."""
-    W, H = 640, 418
+    W, H, SHORT = 640, 500, 288
 
     def __init__(self, host, v):
         super().__init__(host)
@@ -190,13 +190,17 @@ class Start(QFrame):
         x.setAccessibleName(tr("Quitar"))
         top.addWidget(x)
         lay.addLayout(top)
-        two = QHBoxLayout()
-        two.setSpacing(10)
-        one = _pick("component", "Una pieza", "Dibuja y da volumen. Ya la tienes lista detrás: empieza a dibujar y esto se quita.", v.start_over)
-        one.setProperty("first", True)
-        two.addWidget(one, 1)
-        two.addWidget(_pick("asm_add", "Un ensamblaje", "Junta piezas que ya tienes: una caja, su tapa y sus tornillos.", v.new_assembly), 1)
-        lay.addLayout(two)
+        four = QGridLayout()
+        four.setSpacing(10)
+        self.picks = [_pick(ic, t, text, fn) for ic, t, text, fn in (
+            ("component", "Una pieza", "De un solo bloque. Dibuja y da volumen.", v.start_over),
+            ("flange", "Una chapa", "Una lámina que se corta y se dobla.", self._sheet),
+            ("weld", "Una pieza soldada", "Tubos, perfiles y placas unidos para siempre: un bastidor, una reja, un soporte.", v.new_weld),
+            ("asm_add", "Un ensamblaje", "Piezas sueltas que se montan y se pueden desmontar.", v.new_assembly))]
+        self.picks[0].setProperty("first", True)
+        for i, b in enumerate(self.picks):
+            four.addWidget(b, i // 2, i % 2)
+        lay.addLayout(four)
         self.last = QWidget()
         h = QHBoxLayout(self.last)
         h.setContentsMargins(0, 0, 0, 0)
@@ -212,6 +216,12 @@ class Start(QFrame):
         self.rows: list[dict] = []
         self.hide()
 
+    def _sheet(self) -> None:
+        """Una chapa empieza por su base: se dibuja y se le da el espesor."""
+        self.v.start_over()
+        self.v.set_tool("rect")
+        self.v.ui.say("Dibuja la base y empújala (P) lo que mide de gruesa. Luego, «Pestaña»", 9000)
+
     def look(self) -> None:
         """Lo último guardado, cada vez que se enseña."""
         self.rows = [r for r in FP3.listing(self.v.cfg) if r["state"] != "newer"][:3]
@@ -224,7 +234,7 @@ class Start(QFrame):
             x.setVisible(full)
         a = min(self.W, w - 20)
         self.cards.card = QSize(max(120, (a - 46) // 3), 170)
-        tall = self.H if full else 206
+        tall = self.H if full else self.SHORT
         self.setGeometry((w - a) // 2, max(6, (h - tall) // 2 - 10), a, tall)
         for k in range(self.cards.count()):
             self.cards.item(k).setSizeHint(self.cards.card + QSize(0, 18 * self.cards.warned))
@@ -260,7 +270,7 @@ class OpenDialog(QDialog):
         s.setContentsMargins(3, 3, 3, 3)
         s.setSpacing(2)
         self.kind, self.tabs, g = "", {}, QButtonGroup(self)
-        for k, t in (("", "Todo"), ("form", "Piezas"), ("assembly", "Ensamblajes")):
+        for k, t in (("", "Todo"), ("form", "Piezas"), ("weld", "Soldadas"), ("assembly", "Ensamblajes")):
             b = QPushButton(tr(t))
             b.setCheckable(True)
             b.setChecked(k == "")

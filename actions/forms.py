@@ -35,6 +35,7 @@ TOOLS = {
     "chamfer": ("finish.chamfer", "Chaflán", ("Shift+C",), "bisel arista 45"),
     "shell": ("finish.shell", "Vaciado", (), "hueco pared caja carcasa"),
     "hole": ("finish.hole", "Agujero", (), "taladro broca tornillo rosca"),
+    "skim": ("finish.skim", "Refrentar", (), "cara lisa plano fresar"),
     "slot": ("finish.slot", "Ranura", (), "canal colisa"),
     "linear": ("repeat.linear", "Patrón lineal", (), "copias fila rejilla repetir"),
     "circular": ("repeat.circular", "Patrón circular", (), "copias alrededor repetir"),
@@ -54,12 +55,24 @@ ASSEMBLY = {
     "clash": ("asm.clash", "Ensamblaje: choques", (), "interferencias colision solape"),
     "list": ("asm.list", "Ensamblaje: lista de materiales", (), "despiece piezas cantidades"),
 }
+# herramienta de una pieza soldada → lo mismo
+WELD = {
+    "wl_line": ("weld.line", "Soldada: línea en 3D", (), "esqueleto bastidor estructura alambre"),
+    "wl_rect": ("weld.rect", "Soldada: rectángulo de líneas", (), "marco bastidor cuadro"),
+    "wl_member": ("weld.member", "Soldada: perfil", (), "tubo angulo viga pletina biblioteca"),
+    "wl_gusset": ("weld.gusset", "Soldada: cartela", (), "refuerzo esquina triangulo escuadra"),
+    "wl_end": ("weld.end", "Soldada: tapa, pie o placa", (), "taladros anclaje punta"),
+    "wl_corner": ("weld.corner", "Soldada: esquina", (), "inglete tope adaptado copiado encuentro"),
+    "wl_bead": ("weld.bead", "Soldada: cordón", (), "soldadura soldar grosor simbolo"),
+    "wl_list": ("weld.list", "Soldada: lista de corte y barras", (), "despiece sierra reparto peso"),
+}
 STYLES = (("tech", "técnico"), ("shaded", "sombreado"), ("wire", "alambre"), ("xray", "rayos X"))
 
 ACTIONS = [
     # Archivo
     _a("file.new", "Pieza nueva", ("Ctrl+N",), effect="disk", keywords="crear proyecto"),
     _a("file.open", "Abrir una pieza o un ensamblaje…", kind="panel", keywords="proyectos montaje conjunto"),
+    _a("file.new_weld", "Nueva pieza soldada", effect="disk", keywords="soldadura tubos perfiles bastidor estructura crear"),
     _a("file.new_assembly", "Nuevo ensamblaje", effect="disk", keywords="montaje conjunto piezas crear"),
     _a("file.new_assembly_with", "Nuevo ensamblaje con esta pieza", effect="disk", keywords="montaje conjunto juntar"),
     _a("file.back_to_piece", "Cerrar el ensamblaje y volver a la pieza", keywords="montaje salir"),
@@ -78,7 +91,7 @@ ACTIONS = [
     _doc("edit.delete", "Borrar la operación elegida", ("E", "Delete"), keywords="quitar eliminar"),
     _doc("piece.color", "Color de la pieza…", ("B",), keywords="pintar"),
     _a("window.help", "Atajos de FORMS", ("?",), kind="panel", keywords="ayuda teclas"),
-] + [_a(aid, name, keys, kind="tool", keywords=words) for aid, name, keys, words in (*TOOLS.values(), *ASSEMBLY.values())] \
+] + [_a(aid, name, keys, kind="tool", keywords=words) for aid, name, keys, words in (*TOOLS.values(), *ASSEMBLY.values(), *WELD.values())] \
   + [_a("view.style_" + k, f"Vista: {n}", keywords="aspecto estilo") for k, n in STYLES]
 
 register_all(ACTIONS + [a for a in nav3d.actions(E) if a.id.removeprefix(E + ".") in COMMON])

@@ -47,7 +47,7 @@ CAD_EXT = (".step", ".stp", ".igs", ".iges")
 DRAW_EXT = (".pfvector", ".svg")
 # lo que se pone en la barra de contexto antes de usar cada herramienta
 START = {"polygon.sides": "6", "hole.d": "6", "hole.depth": "", "slot.w": "8", "slot.depth": "5", "revolve.angle": "360",
-         "revolve.axis": "Y", "revolve.op": "add", "fillet.r": "2", "chamfer.d": "1", "shell.t": "2", "linear.dir": "X",
+         "revolve.axis": "Y", "revolve.op": "add", "fillet.r": "2", "chamfer.d": "1", "shell.t": "2", "skim.d": "0,5", "linear.dir": "X",
          "linear.step": "20", "linear.count": "3", "linear.dir2": "", "linear.step2": "20", "linear.count2": "2",
          "circular.axis": "Z", "circular.count": "6", "circular.angle": "360", "mirror.plane": "YZ", "mirror.offset": "0",
          "what": "op", "push.op": "auto", **FSV.FLANGE}
@@ -165,6 +165,7 @@ class FormsView(FF.Files, Desk):
         self.s.simple = FPR.threads() == "simple"
         self.ui = FPN.build(self)
         self.v = self.ui.viewer
+        self.ui.weld.attach(self.v)
         self.v.did.connect(self._did)
         self.v.said.connect(self.ui.say)
         self.v.toolWanted.connect(self.set_tool)
@@ -425,7 +426,7 @@ class FormsView(FF.Files, Desk):
         return out
 
     def rebuild(self, refit: bool = False) -> None:
-        if not self.has_engine or not self.part["features"]:  # una pieza vacía no necesita motor: no se arranca
+        if not self.has_engine or not (self.part["features"] or (self.part.get("weld") or {}).get("members")):      # una pieza vacía no necesita motor: no se arranca
             self.s.result = self.s.shown = None
             self.s.error, self.s.stale = "", False
             self._show(refit)
@@ -493,6 +494,8 @@ class FormsView(FF.Files, Desk):
         if tool == "hole" and (self.feature() or {}).get("type") == "hole":
             self.sel = ""                                      # la tarjeta es la del próximo, no la del que estaba elegido
             self.v.mark("")
+        if tool.startswith("wl_") and self.part.get("weld") is None:
+            tool = "select"
         self.started = self.started or tool != "select"      # al dibujar, el inicio se quita
         was, self.tool = self.tool, tool
         picked = [] if self.sel else list(dict.fromkeys(f["body"] for f in self.v.chosen_faces()))      # tocados a mano, no los del árbol
@@ -645,7 +648,8 @@ class FormsView(FF.Files, Desk):
     def _did(self, kind: str, d) -> None:
         """Un gesto acabado en el lienzo."""
         try:
-            self._gesture(kind, d or {})
+            if not self.ui.weld.did(kind, d):
+                self._gesture(kind, d or {})
         except ValueError as e:
             self.ui.say(str(e))
 
@@ -697,7 +701,7 @@ class FormsView(FF.Files, Desk):
                 ax = free[0]
             self.change("Revolución", lambda p: G.spin(p, d["sketch"], ax, ang, op, d["pick"]))
         elif kind == "enter":
-            key = {"fillet": "fillet.r", "chamfer": "chamfer.d", "shell": "shell.t"}.get(self.tool)
+            key = {"fillet": "fillet.r", "chamfer": "chamfer.d", "shell": "shell.t", "skim": "skim.d"}.get(self.tool)
             if d and key:
                 self.set_opt(key, d)
             if self.tool == "flange" and d:                    # escribir y pulsar Intro es el largo; otro Intro la hace
@@ -763,6 +767,11 @@ class FormsView(FF.Files, Desk):
             if not D.has_body(self.part):
                 raise ValueError("Aún no hay pieza que vaciar")
             self.change("Vaciar", lambda p: G.hollow(p, faces, v))
+        elif t == "skim":
+            v = self.value("skim.d")
+            if len(faces) != 1:
+                raise ValueError("Toca antes la cara que se deja lisa")
+            self.change("Refrentar", lambda p: G.skim(p, faces[0], v), then=lambda: self.set_tool("select"))
         elif t in ("linear", "circular", "mirror"):
             self._repeat(t, faces, edges)
 
@@ -865,6 +874,8 @@ class FormsView(FF.Files, Desk):
         return out
 
     def delete(self, fid: str) -> None:
+        if self.ui.weld.on and self.ui.weld.delete():
+            return
         if not fid:
             self.ui.say(tr("Elige en el árbol la operación que quieres borrar"))
             return
@@ -878,6 +889,8 @@ class FormsView(FF.Files, Desk):
         self.change("Borrar", go)
 
     def op_name(self, fid: str) -> str:
+        if self.ui.weld.on and not any(f["id"] == fid for f in self.part["features"]):
+            return self.ui.weld.name_of(fid)
         f = D.get(self.part, fid)
         same = [g["id"] for g in self.part["features"] if g["type"] == f["type"]]
         return f.get("name") or f"{tr(D.COMBINE.get(f.get('op'), '') or D.NAMES[f['type']])} {same.index(fid) + 1}"
@@ -1033,6 +1046,7 @@ class FormsView(FF.Files, Desk):
         self.s.simple = FPR.threads() == "simple"
         self.fresh, self._last, self.sel = fresh, None if fresh else doc, ""
         self.ui.sheet.clear()
+        self.ui.weld.reset()
         self.set_tool("select")
         self.docChanged.emit()
         self.rebuild(True)
@@ -1043,6 +1057,18 @@ class FormsView(FF.Files, Desk):
         self.save_now()
         self._set_doc(D.new_form(tr("Pieza sin título")), True)
         self.start_over()
+
+    def new_weld(self) -> None:
+        """Una pieza soldada: tubos, perfiles y placas unidos para siempre."""
+        if self.busy or not self.has_engine or not self.leave_assembly():
+            return
+        from forms import weld as W
+        self.save_now()
+        doc = W.new_doc(tr("Pieza soldada sin título"))
+        D.first(doc)["weld"].update(bar=FPR.bar(), kerf=FPR.kerf())
+        self._set_doc(doc, True)
+        self.start_over()
+        self.set_tool("wl_line")
 
     def open_id(self, pid: str) -> bool:
         if self.busy or not self.leave_assembly():

@@ -383,6 +383,15 @@ def hollow(doc: dict, faces: list[dict], t) -> str:
     return D.add(doc, "shell", thickness=t, open=[copy.deepcopy(f["ref"]) for f in faces])
 
 
+def skim(doc: dict, face: dict, d) -> str:
+    """Refrentar: dejar lisa toda la pieza por el lado de esa cara, quitando `d` mm."""
+    if face["kind"] != "plane":
+        raise GestureError("Solo se refrenta una cara plana: esta es curva")
+    if face.get("ref") is None:
+        raise GestureError("Esta cara no se puede seguir: elige otra")
+    return D.add(doc, "skim", face=copy.deepcopy(face["ref"]), distance=d)
+
+
 def along(edge: dict) -> dict:
     """La dirección de una arista recta, para un patrón."""
     if edge["kind"] != "line" or edge.get("ref") is None:

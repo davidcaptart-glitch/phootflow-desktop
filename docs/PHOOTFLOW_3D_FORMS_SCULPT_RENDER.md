@@ -1490,6 +1490,27 @@ taladros, en 0,6 s.
 
 **No calcula** si aguanta la soldadura ni los perfiles.
 
+### 6.24 Pieza soldada: ventana (D-285, 23/12/2026)
+
+El inicio de FORMS ofrece cuatro caminos: una pieza, una chapa, una pieza soldada y un ensamblaje. En una soldada, la barra pasa a
+**Líneas · Trozos · Esquinas · Soldar · Después · Lista** y las herramientas a sus grupos.
+
+| Archivo | Qué lleva |
+|---|---|
+| `forms_weld_view.WeldDesk` | La mesa: pestañas, panel, tabla y lo que hace cada una (`ui.weld`) |
+| `forms_weld_canvas.Layer` | El lienzo: dibujar líneas en 3D (por eje, punto, línea o suelo, con la medida escrita), tocar líneas, esquinas, sitios y cordones |
+| `forms/weld_pick.py` (sin Qt) | Qué se puede tocar: esquinas, rincones, puntas, sitios de cordón, «iguales», alargar hasta tocar, tabla y CSV |
+| `forms_weld_art.py` | Secciones, dibujos de las tarjetas, símbolo de soldadura y barras |
+| `forms_weld_library.LibraryDialog` | «Más perfiles…» (D-286): buscar, los del taller con su largo de barra, los propios (dibujo, DXF, CSV) y su fuente |
+| `forms_weld_pdf.write` | La lista para el taller en A4: pieza, trozos, chapas, barras, cordones y el aviso de que no se calcula si aguanta |
+
+- Todo cambio pasa por `do`: prueba la receta antes, un paso de Ctrl+Z. Largo de barra y ancho de corte se recuerdan (`forms_prefs`).
+- Dónde se tocan los trozos lo dice el motor (`touching`), solo en «Soldar», y vale hasta que cambie la forma. Verde: sin soldar; naranja: soldado.
+- Si dos trozos no se tocan, dice cuánto hay entre ellos y ofrece alargar. Si uno no cabe en la barra, partirlo (con su cordón) o cambiarla.
+- «Ver el desplegado» de una cartela plegada abre una copia como chapa: la soldada no cambia.
+
+Pruebas: `tests/test_forms_weld_view.py` (con ventana y motor; ajustes en un archivo aparte, nunca los del equipo).
+
 ## 7. VECTOR → SCULPT → RENDER → GRAPHICS
 
 ### 7.1 Los tres niveles

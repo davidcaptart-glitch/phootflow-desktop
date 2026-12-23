@@ -84,19 +84,6 @@ class AssemblyCanvas(FormsViewer):
         m = self.items[cid]["m"]
         return m[:3, :3] @ b.mean(axis=0) + m[:3, 3]
 
-    def go_to(self, box) -> None:
-        """Lleva la vista a un trozo del montaje (mm), con sitio alrededor."""
-        lo, hi = np.array(box, float)
-        c = (lo + hi) / 2
-        h = np.full(3, max(float(np.linalg.norm(hi - lo)), 4.0) * 1.6)
-        i = self.layout3d.active
-        r = self._rect(i)
-        q = np.array([c - h, c + h]) @ UP.T
-        self.layout3d.cams[i].fit((q.min(axis=0), q.max(axis=0)), r[2] / max(r[3], 1))
-        self._fit = False
-        self.cameraChanged.emit(i)
-        self.update()
-
     # --- herramientas
     def held(self) -> list[str]:
         k = [n for n in self.nodes if not self.items.get(n.removeprefix(NODE), {}).get("fixed", True)]
