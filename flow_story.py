@@ -166,6 +166,15 @@ def gap(doc: dict) -> float:
     return float(doc["layout"].get("gutter") or 0.0) or (doc["w"] * 0.015)
 
 
+def cell_box(doc: dict, i: int, cell) -> tuple[float, float, float, float]:
+    """(x, y, w, h) de una celda de plantilla en la página i, con el hueco común."""
+    x, y, w, h = area(doc, i)
+    g, (cx, cy, cw, chh) = gap(doc), cell
+    return (x + cx * w + (g / 2 if cx > 0 else 0), y + cy * h + (g / 2 if cy > 0 else 0),
+            cw * w - (g / 2 if cx > 0 else 0) - (g / 2 if cx + cw < 0.999 else 0),
+            chh * h - (g / 2 if cy > 0 else 0) - (g / 2 if cy + chh < 0.999 else 0))
+
+
 def empty_frames(doc: dict, start: int = 0) -> list[tuple[int, dict]]:
     """Marcos de foto vacíos (sin foto ni recurso) de las páginas desde `start`, en orden de lectura."""
     out = []
@@ -247,12 +256,8 @@ def build(doc: dict, recs: list[dict], at: int | None = None, density: str = "no
             new_pages.append(j)
             chapter_of[doc["pages"][j]["id"]] = n
             doc["pages"][j]["section"] = ch["name"] if named else doc["pages"][j].get("section", "")
-            x, y, w, h = area(doc, j)
-            g = gap(doc)
-            for p, (cx, cy, cw, chh) in zip(pg["photos"], pg["cells"]):
-                fx, fy = x + cx * w + (g / 2 if cx > 0 else 0), y + cy * h + (g / 2 if cy > 0 else 0)
-                fw = cw * w - (g / 2 if cx > 0 else 0) - (g / 2 if cx + cw < 0.999 else 0)
-                fh = chh * h - (g / 2 if cy > 0 else 0) - (g / 2 if cy + chh < 0.999 else 0)
+            for p, cell in zip(pg["photos"], pg["cells"]):
+                fx, fy, fw, fh = cell_box(doc, j, cell)
                 rec = p["rec"]
                 FA.place(doc, rec)
                 FM.add_frame(doc, j, fx, fy, fw, fh, asset=rec["id"], path=rec["path"], name=rec.get("name", ""))

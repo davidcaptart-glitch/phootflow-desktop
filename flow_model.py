@@ -51,6 +51,7 @@ KIND_HINT = {MULTIPAGE: "Álbumes, revistas, libros, catálogos, fanzines, dossi
 PRESETS = [
     ("Álbum 30×30 cm", MULTIPAGE, 300, 300, "mm", 15, 1, 3, True),
     ("Álbum apaisado 30×20 cm", MULTIPAGE, 300, 200, "mm", 12, 1, 3, True),
+    ("Álbum 20×20 cm", MULTIPAGE, 200, 200, "mm", 10, 1, 3, True),
     ("Revista A4", MULTIPAGE, 210, 297, "mm", 15, 3, 3, True),
     ("Libro 15×23 cm", MULTIPAGE, 150, 230, "mm", 18, 1, 3, True),
     ("Catálogo A4 horizontal", MULTIPAGE, 297, 210, "mm", 12, 4, 3, False),

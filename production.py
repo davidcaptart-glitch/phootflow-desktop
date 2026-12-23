@@ -881,8 +881,8 @@ def _slug_mm(marks: bool, bleed_mm: float) -> float:
 
 def export_print_pdf(doc: dict, path: str, cache, profile: dict, pages: list[int] | None = None,
                      marks: bool | None = None, cmyk: bool | None = None, res: int | None = None,
-                     outline_text: bool | None = None) -> dict:
-    """PDF de imprenta. El arte sin las capas técnicas; páginas con su tamaño (la cubierta, la suya); sangrado
+                     outline_text: bool | None = None, progress=None) -> dict:
+    """PDF de imprenta. `progress(hechas, total)` tras cada página: si devuelve False, se para sin dejar archivo (None). El arte sin las capas técnicas; páginas con su tamaño (la cubierta, la suya); sangrado
     del perfil; marcas de corte y de plegado fuera del corte. Devuelve la inspección del archivo escrito."""
     from PySide6.QtCore import QLineF, QMarginsF, QPointF, QRectF, QSizeF, Qt
     from PySide6.QtGui import QColor, QPageLayout, QPageSize, QPainter, QPdfWriter, QPen
@@ -904,6 +904,15 @@ def export_print_pdf(doc: dict, path: str, cache, profile: dict, pages: list[int
     boxes = []
     p = None
     for n, i in enumerate(idx):
+        if progress and progress(n, len(idx)) is False:
+            if p is not None:
+                p.end()
+            del w
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+            return None
         tw, th = trim_mm(doc, i, real=False)
         pw, ph = tw + 2 * slug, th + 2 * slug
         lay = QPageLayout(QPageSize(QSizeF(pw, ph), QPageSize.Millimeter, "", QPageSize.ExactMatch),
