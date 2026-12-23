@@ -16,7 +16,7 @@ def main(argv=None) -> int:
     if "--registrar" in argv or "--quitar" in argv:
         from visor import assoc
         return 0 if (assoc.register() if "--registrar" in argv else assoc.unregister()) else 1
-    from visor.window import run
+    from visor.main import run
     return run(argv)
 
 
