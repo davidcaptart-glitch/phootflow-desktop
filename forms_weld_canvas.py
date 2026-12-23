@@ -1,8 +1,9 @@
 """Lo que se pinta y se toca de una pieza soldada, encima del lienzo de FORMS (lámina «FormsSoldada», D-285).
 
 `Layer` cuelga de `FormsViewer.skel`: las líneas del esqueleto, los sitios donde cabe una placa, los cordones y la línea que se está dibujando. No
-cambia nada: lo que se toca sale por `did(gesto, datos)` — «wl_line», «wl_body», «wl_spot», «wl_seam», «wl_corner», «wl_draw», «wl_rect» y «wl_back».
-Dibujar es en el espacio: cada punto va a otro punto, a una línea, por un eje desde el anterior o, si no, en su plano.
+cambia nada: lo que se toca sale por `did(gesto, datos)` — «wl_line», «wl_point», «wl_body», «wl_spot», «wl_seam», «wl_corner», «wl_draw», «wl_rect» y «wl_back».
+Dibujar es en el espacio: cada punto va a otro punto, a una línea, por un eje desde el anterior o, si no, en su plano. Tab cambia ese plano sin
+dejar de dibujar (`PLANES`): con uno elegido, los ejes son los dos suyos.
 """
 from __future__ import annotations
 
@@ -10,7 +11,7 @@ import math
 
 import numpy as np
 from PySide6.QtCore import QPointF, Qt
-from PySide6.QtGui import QColor, QPen
+from PySide6.QtGui import QColor, QCursor, QPen, QPolygonF
 
 import theme as T
 from forms import draft as DR
@@ -21,6 +22,8 @@ LETTERS = ("#8DBBE8", "#B9A2E8", "#D7DEE9", "#E3BD7E", "#86CDB4", "#E59AB0", "#C
 DRAW = ("wl_line", "wl_rect")
 WORKS = (*DRAW, "wl_member", "wl_gusset", "wl_end", "wl_corner", "wl_bead", "wl_list")
 CALM = tuple(k for k in WORKS if k not in DRAW)                 # aquí los números siguen siendo las vistas
+PLANES = {None: "Libre", 2: "Plano XY", 1: "Plano XZ", 0: "Plano YZ"}      # el eje que no se mueve
+TURN = (None, 2, 1, 0)
 NEAR = 11                                                      # px
 
 
@@ -28,11 +31,14 @@ class Layer:
     def __init__(self, viewer):
         self.v = viewer
         self.on = False                                        # la pieza es soldada
+        self.plane: int | None = None                          # el plano elegido con Tab
         self.clear()
 
     def clear(self) -> None:
         self.lines: dict[str, tuple] = {}                      # {id: (p, q, ¿tiene perfil?)}
         self.sel: set[str] = set()                             # líneas elegidas
+        self.nodes: dict[str, tuple] = {}                      # {punto: (sitio, ¿se puede mover aún?)}, en «Líneas»
+        self.psel: set[str] = set()                            # puntos elegidos
         self.tint: dict[str, str] = {}                         # {cuerpo: color}
         self.tags: list[tuple] = []                            # [(punto, texto, color)]
         self.spots: list[tuple] = []                           # [(clave, punto, «» | «on» | «done»)]
@@ -40,6 +46,8 @@ class Layer:
         self.ghosts: list = []                                 # contornos de lo que se va a poner
         self.corners: list[tuple] = []                         # [(nº, punto)]
         self.dims = False                                      # el largo de las líneas elegidas
+        self.wrote = False
+        self.held: dict = {}                                   # a qué se ha pegado el punto de antes: {on | mid: línea}
         self.last = self.first = self.now = None               # el dibujo: punto de antes, el primero y el que se señala
         self.hov = None
 
@@ -89,6 +97,10 @@ class Layer:
         best = min(((self._near(x, y, ln[:2]), k) for k, ln in self.lines.items()), default=(math.inf, ""))
         return best[1] if best[0] <= NEAR else ""
 
+    def point_at(self, x, y):
+        """El punto del croquis bajo el cursor, para elegirlo."""
+        return self._spot(x, y, [(k, p) for k, (p, _f) in self.nodes.items()], NEAR)
+
     def what(self, x, y) -> tuple | None:
         """(gesto, datos) de lo que se tocaría ahora."""
         w = self.v.work
@@ -117,6 +129,10 @@ class Layer:
     def click(self, x, y, add: bool) -> bool:
         """True si el clic era de aquí."""
         w = self.v.work
+        k = self.point_at(x, y) if self.on and w == "select" else None
+        if k is not None:
+            self.v.did.emit("wl_point", k)
+            return True
         if self.on and w == "select" and self.dims and self.line_at(x, y):       # «Elegir» en Líneas o en Trozos
             self.v.did.emit("wl_line", self.line_at(x, y))
             return True
@@ -165,11 +181,13 @@ class Layer:
             mids = [tuple((a + b) / 2 for a, b in zip(p, q)) for p, q, _m in self.lines.values()]
             k = self._spot(x, y, list(enumerate(mids)), NEAR)
             if k is not None:
-                return self._set(mids[k], "Medio")
+                self._set(mids[k], "Medio")
+                self.now["mid"] = list(self.lines)[k]
+                return
         if v.work == "wl_line" and self.last is not None:
             best = None
             last = np.array(self.last, float)
-            for a in range(3):
+            for a in [a for a in range(3) if a != self.plane]:
                 e = np.eye(3)[a]
                 t = _along(last, e, o, u)
                 if t is None or abs(t) < 1e-6:
@@ -203,8 +221,9 @@ class Layer:
                 return
         base = np.array(self.last if self.last is not None else (0.0, 0.0, 0.0), float)
         a = {"top": 2, "bottom": 2, "front": 1, "back": 1, "left": 0, "right": 0}.get(getattr(v.layout3d.cams[i], "view", ""), 2)
+        a = a if self.plane is None else self.plane
         k = float(u[a])
-        if abs(k) < 1e-6:
+        if abs(k) < (1e-6 if self.plane is None else 0.02):      # el plano se ve de canto: no se sabe dónde se señala
             return
         t = (base[a] - o[a]) / k
         if t <= 0 and not v.layout3d.cams[i].ortho:
@@ -215,7 +234,7 @@ class Layer:
             p = np.round(p / step) * step
         p = [float(c) for c in p]
         p[a] = float(base[a])
-        self._set(tuple(p), "En el suelo" if self.last is None and a == 2 else "")
+        self._set(tuple(p), "En el suelo" if self.last is None and a == 2 and self.plane is None else "")
 
     def _step(self, i, at) -> float:
         from forms_canvas import fine_step
@@ -227,9 +246,12 @@ class Layer:
     def put(self, p) -> None:
         """Fija un punto: el primero, o el final de una línea (que sigue desde ahí) o de un rectángulo."""
         v = self.v
-        v._typed = ""
+        long, self.wrote, v._typed = self.wrote, False, ""
+        n = self.now or {}
+        held = {"on": n["on"][0]} if "on" in n else {"mid": n["mid"]} if "mid" in n else {}
         if self.last is None:
             self.last = self.first = tuple(p)
+            self.held = held
         elif math.dist(p, self.last) < 1e-3:
             self.stop()
         elif v.work == "wl_rect":
@@ -242,19 +264,22 @@ class Layer:
             pts[1][i] = pts[2][i] = b[i]
             pts[2][j] = pts[3][j] = b[j]
             self.stop()
-            v.did.emit("wl_rect", [tuple(q) for q in pts])
+            v.did.emit("wl_rect", [*(tuple(q) for q in pts), {"long": bool(long)}])
         else:
             a, closed = self.last, math.dist(p, self.first) < 1e-3
             self.last = None if closed else tuple(p)
             if closed:
                 self.first = None
-            v.did.emit("wl_draw", (a, tuple(p)))
+            info = {"long": bool(long), "ends": (self.held, {} if long else held)}
+            self.held = {} if long else held
+            v.did.emit("wl_draw", (a, tuple(p), info))
         v._tell()
         v.update()
 
     def stop(self) -> bool:
         had = self.last is not None or bool(self.v._typed)
         self.last = self.first = None
+        self.held = {}
         self.v._typed = ""
         return had
 
@@ -273,6 +298,7 @@ class Layer:
     def typed(self, text: str) -> None:
         """Una medida escrita: hacia donde se señala, o a cuánto de la punta en una línea."""
         n = self.now
+        self.wrote = bool(text) and self.last is not None      # una medida escrita queda como cota
         if not text:
             if self.v.work == "wl_line" and self.last is not None and n is None or self.last is None:
                 return
@@ -312,7 +338,15 @@ class Layer:
         if not self.on or v.work not in WORKS:
             return False
         enter = k in (Qt.Key_Return, Qt.Key_Enter)
-        if k == Qt.Key_Escape:
+        if k == Qt.Key_Tab:
+            if v.work not in DRAW:
+                return False
+            self.plane = TURN[(TURN.index(self.plane) + 1) % len(TURN)]
+            at = v.mapFromGlobal(QCursor.pos())
+            if v.rect().contains(at):
+                self.aim(at.x(), at.y())
+            v.said.emit("Cada punto va por X, Y o Z" if self.plane is None else f"Dibujas en el {PLANES[self.plane][0].lower()}{PLANES[self.plane][1:]}. Tab lo cambia")
+        elif k == Qt.Key_Escape:
             if v.work in DRAW and self.stop():
                 pass
             else:
@@ -340,18 +374,22 @@ class Layer:
         from forms_canvas import ACCENT, AXIS
         v, work = self.v, self.v.work
         bare = work in ("wl_line", "wl_rect", "wl_member")
+        free = {tuple(q) for q, f in self.nodes.values() if f}      # en azul, lo que aún se puede mover
+        loose = {k for k, (a, b, _m) in self.lines.items() if tuple(a) in free or tuple(b) in free}
         for k, (a, b, has) in self.lines.items():
             if k in self.sel:
                 line([a, b], ACCENT, 3.4)
             elif self.hov == ("wl_line", k):
                 line([a, b], T.WHITE, 3.0)
-            elif not has:
-                line([a, b], T.TEXT_STRONG, 1.8)
+            elif not has or self.nodes:
+                line([a, b], T.TECH if k in loose else T.TEXT_STRONG, 1.8)
             elif bare:
                 line([a, b], T.EDGE_HOVER, 1.0, Qt.DashLine)
         if bare or not any(m for _a, _b, m in self.lines.values()):
             for q in {tuple(round(c, 6) for c in q): q for q in self.points()}.values():
-                dot(q, T.WHITE, 3.4)
+                dot(q, T.TECH if tuple(q) in free else T.WHITE, 3.4)
+        for k in self.psel & set(self.nodes):
+            dot(self.nodes[k][0], ACCENT, 6.0)
         for k in self.sel if self.dims else ():
             if k in self.lines and len(self.sel) <= 6:
                 a, b, _m = self.lines[k]
@@ -383,6 +421,8 @@ class Layer:
         if work not in DRAW:
             return
         n = self.now
+        if self.plane is not None and (n or self.last is not None):
+            self._sheet(p, cam, w, h, self.last if self.last is not None else n["p"])
         if self.last is not None:
             dot(self.last, T.WHITE, 4.0)
             if n:
@@ -399,10 +439,28 @@ class Layer:
         if n:
             dot(n["p"], T.SNAP if n["say"] in ("Punto", "Medio", "En la línea") else T.WHITE, 4.5)
             much = v._typed + "▏" if v._typed else self.measure()[1]
-            text = " · ".join(t for t in (much, n["say"]) if t)
+            text = " · ".join(t for t in (much, n["say"], PLANES[self.plane] if self.plane is not None else "") if t)
             if text:
                 v._tag(p, cam, w, h, n["p"], text, AXIS[n["axis"]] if n["axis"] >= 0 else None)
 
+    def _sheet(self, p, cam, w, h, at) -> None:
+        """Un trozo del plano en el que se dibuja, alrededor del último punto."""
+        from forms_canvas import AXIS
+        i, j = [k for k in range(3) if k != self.plane]
+        r = 70 * self.v._scale(self.v.layout3d.active, np.array(at, float))
+        pts = []
+        for a, b in ((-r, -r), (r, -r), (r, r), (-r, r)):
+            q = list(at)
+            q[i], q[j] = q[i] + a, q[j] + b
+            pts.append(_up(q))
+        xy, ok = GZ.project(cam, w, h, np.array(pts))
+        if ok.all():
+            c = QColor(AXIS[self.plane])
+            p.setPen(QPen(c, 1.2))
+            c.setAlpha(38)
+            p.setBrush(c)
+            p.drawPolygon(QPolygonF([QPointF(*map(float, q)) for q in xy]))
+            p.setBrush(Qt.NoBrush)
 
 
 def _up(q):

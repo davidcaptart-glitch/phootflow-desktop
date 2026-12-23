@@ -1511,7 +1511,7 @@ El inicio de FORMS ofrece cuatro caminos: una pieza, una chapa, una pieza soldad
 
 Pruebas: `tests/test_forms_weld_view.py` (con ventana y motor; ajustes en un archivo aparte, nunca los del equipo).
 
-### 6.25 Croquis en 3D de la pieza soldada (D-292): motor hecho, ventana pendiente
+### 6.25 Croquis en 3D de la pieza soldada (D-292)
 
 `forms/weld_sketch.py` (sin Qt ni OCCT): relaciones y cotas en `weld["rules"]`, con el mismo cálculo que el croquis 2D (`forms.solve.run`).
 Relaciones: fijo, por un eje, paralela, perpendicular, igual, sobre una línea, en el medio y en un plano; juntar dos puntos es `merge`. Cotas:
@@ -1519,8 +1519,12 @@ largo, distancia y ángulo, con cuentas de parámetros. `add` mueve lo mínimo; 
 pone lo que ya se cumple. `solved` da los puntos y lo que queda sin fijar (`dof`, `free`); `moved`, qué líneas cambian de largo o de dirección.
 `weld.xyz` ya las usa: perfiles, esquinas y lista se rehacen solos.
 
-**Falta**: la pestaña «Líneas» (poner y ver relaciones y cotas, Tab para cambiar de plano, avisar antes si algo se tuerce) y las curvas para tubo
-doblado. Pruebas: `tests/test_forms_weld_sketch.py`.
+Pestaña «Líneas» (`forms_weld_view.WeldDesk`, `forms_weld_canvas.Layer`). Al dibujar quedan puestos el eje, la medida escrita como cota, el medio o la
+línea a los que se ha pegado y el primer punto si está en el origen (`_drawn`). Tab cambia el plano (libre, XY, XZ, YZ) sin soltar la cadena. Lo que aún
+se puede mover se ve en azul. Se eligen líneas y puntos (`wl_point`) y el panel ofrece lo que cabe: largo y eje, ángulo, paralelas, perpendiculares,
+iguales, en un plano, distancia, juntar, sobre la línea, en su medio y fijar. Sin nada elegido: lo que falta, las cotas con su casilla y las relaciones.
+`put_rule` dice con qué choca y pregunta antes de torcer líneas que no se han tocado; cambiar un largo arrastra lo que hay detrás (`WS.stretch`).
+Pruebas: `tests/test_forms_weld_sketch.py` y `tests/test_forms_weld_view.py`.
 
 ## 7. VECTOR → SCULPT → RENDER → GRAPHICS
 

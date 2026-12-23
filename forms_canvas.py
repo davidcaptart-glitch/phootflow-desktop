@@ -673,6 +673,11 @@ class FormsViewer(SceneViewer):
     # --- teclado
     def event(self, e) -> bool:
         """Con una herramienta en la mano los números son la medida, no las vistas (0, 1, 3 y 7)."""
+        if e.type() in (e.Type.ShortcutOverride, e.Type.KeyPress) and e.key() == Qt.Key_Tab and self.skel and self.skel.on and self.work in WD.DRAW:
+            if e.type() == e.Type.KeyPress:                     # Tab cambia de plano al dibujar en 3D; no pasa a otro control
+                self.skel.key(e)
+            e.accept()
+            return True
         if e.type() == e.Type.ShortcutOverride and e.text() and e.text() in "0123456789,.-" and self.work not in LOOK + WD.CALM \
                 and not e.modifiers() & (Qt.ControlModifier | Qt.AltModifier):
             e.accept()

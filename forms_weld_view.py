@@ -26,6 +26,7 @@ from forms import profiles as PF
 from forms import shops as SH
 from forms import weld as W
 from forms import weld_pick as WP
+from forms import weld_sketch as WS
 from forms_canvas import ACCENT, UP
 from forms_weld_canvas import DRAW, LETTERS, SEAM, WORKS, Layer
 from settings_link import tr
@@ -69,6 +70,8 @@ QFrame#fwNine QPushButton:hover {{ border-color: {T.WHITE}; }}
 QFrame#fwNine QPushButton:checked {{ background: {ACCENT}; border-color: {ACCENT}; }}
 QPushButton#fwLink {{ border: 0; background: transparent; color: {ACCENT}; padding: 0 2px; min-height: 22px; font-weight: 600; text-align: left; }}
 QFrame#fwTable {{ background: {T.SURFACE}; border-top: 1px solid {T.LINE}; }}
+QFrame#fmGood {{ background: rgba(76,195,138,26); border: 1px solid {T.OK}; border-radius: 10px; }}
+QFrame#fmInfo {{ background: rgba(95,180,255,24); border: 1px solid {T.TECH}; border-radius: 10px; }}
 QTableWidget#fwRows {{ background: transparent; border: 0; outline: 0; }}
 QTableWidget#fwRows::item {{ border: 0; padding: 0 8px; }}
 QTableWidget#fwRows::item:selected {{ background: rgba(163,216,68,36); color: {T.WHITE}; }}
@@ -115,6 +118,7 @@ class WeldDesk(QObject):
         self.row = -1
         self._doc = None
         self._touch: tuple = ("", [])                          # (de qué pieza, dónde se toca)
+        self.psel, self.clash = set(), []
         self._empty_state()
         # arriba
         self.seg = QFrame()
@@ -196,6 +200,7 @@ class WeldDesk(QObject):
     def _empty_state(self) -> None:
         self.s = {"members": {}, "plates": {}, "errors": {}}
         self.lines, self.corner, self.spot, self.cut, self.plan = {}, [], [], {"rows": [], "plates": [], "kg": 0.0}, []
+        self.nodes, self.rep = {}, WS.S.Report()
 
     # ------------------------------------------------------------------ montaje
     def attach(self, viewer) -> None:
@@ -217,7 +222,9 @@ class WeldDesk(QObject):
 
     @property
     def w(self) -> dict:
-        return self.v.part["weld"]
+        w = self.v.part["weld"]
+        w.setdefault("rules", [])                              # las de antes del croquis 3D no lo traen
+        return w
 
     def vals(self) -> dict:
         return self.v._vals()
@@ -229,6 +236,7 @@ class WeldDesk(QObject):
     def reset(self) -> None:
         """Otro documento."""
         self.tab, self.sel, self.spots, self.edit, self.beads, self.two, self.gap, self.row, self._doc = "lines", set(), set(), "", set(), [], "", -1, None
+        self.psel, self.clash = set(), []
         self._empty_state()
         w = self.v.part.get("weld")
         if w is None and self.on:                              # se abre otra cosa: la mesa se quita antes de que nadie la mire
@@ -248,7 +256,11 @@ class WeldDesk(QObject):
             return False
 
         def go(part):
-            fn(part["weld"], D.values(part, v.s.doc["params"]))
+            vals = D.values(part, v.s.doc["params"])
+            bad = not WS.solved(part["weld"], vals)[1].ok
+            fn(part["weld"], vals)
+            if not (bad and not WS.solved(part["weld"], vals)[1].ok):      # si un parámetro ya lo tenía mal, se puede ir arreglando
+                WS.settle(part["weld"], vals)
             mats = {m.get("material") for m in part["weld"]["members"]}
             if len(mats) == 1:
                 part["material"] = mats.pop() or ""
@@ -349,6 +361,9 @@ class WeldDesk(QObject):
             self.ui.say(str(e))
             return
         s, has = self.s, {m["line"] for m in w["members"]}
+        rep = self.rep = WS.solved(w, vals)[1]
+        self.nodes = {k: (p, k in rep.free) for k, p in pts.items()}
+        self.psel &= set(self.nodes)
         self.lines = {x["id"]: (pts[x["a"]], pts[x["b"]], x["id"] in has) for x in w["lines"]}
         self.corner = WP.corners(s)
         self.cut = W.cutlist(w, s)
@@ -377,8 +392,11 @@ class WeldDesk(QObject):
         y, v, t = self.layer, self.v, self.v.tool
         y.lines, y.sel = self.lines, set(self.sel) if self.tab in ("lines", "members") and t not in ("wl_gusset", "wl_end") else set()
         y.dims = self.tab in ("lines", "members")
+        y.nodes, y.psel = (self.nodes, set(self.psel)) if self.tab == "lines" else ({}, set())
         y.tags, y.spots, y.seams, y.ghosts, y.corners, tint = [], [], [], [], [], {}
         w = self.w
+        if self.tab == "lines" and t == "select" and not self.sel:
+            y.tags += self._dim_tags()
         if self.tab == "corners" and self.corner:
             c = self.corner[self.c["i"]]
             tint = {c["a"]: LETTERS[0], **{k: LETTERS[1] for k in c["b"]}}
@@ -445,9 +463,9 @@ class WeldDesk(QObject):
             return False
         t = self.v.tool
         if kind == "wl_draw":
-            self.do("Línea", lambda w, vals: W.add_line(w, *d, vals), refit=not self.lines)
+            self.do("Línea", lambda w, vals: self._drawn(w, vals, [W.add_line(w, d[0], d[1], vals)], *d[2:]), refit=not self.lines)
         elif kind == "wl_rect":
-            self.do("Rectángulo", lambda w, vals: [W.add_line(w, d[i], d[(i + 1) % 4], vals) for i in range(4)] and None, refit=not self.lines,
+            self.do("Rectángulo", lambda w, vals: self._drawn(w, vals, [W.add_line(w, d[i], d[(i + 1) % 4], vals) for i in range(4)], *d[4:]), refit=not self.lines,
                     then=self.ui.fit if not self.lines else None)
         elif kind == "wl_back":
             self._back()
@@ -456,6 +474,9 @@ class WeldDesk(QObject):
         elif kind == "wl_line":
             self.sel ^= {d}
             self._load_member()
+            self.show()
+        elif kind == "wl_point":
+            self.psel ^= {d}
             self.show()
         elif kind == "wl_spot":
             self._spot(d)
@@ -474,7 +495,8 @@ class WeldDesk(QObject):
 
     def _back(self, leave: bool = True) -> None:
         """Esc: suelta lo elegido; sin nada elegido, a «Elegir»."""
-        if self.sel or self.spots or self.edit or self.beads or self.two:
+        if self.sel or self.psel or self.spots or self.edit or self.beads or self.two:
+            self.psel, self.clash = set(), []
             self.sel, self.spots, self.edit, self.beads, self.two, self.gap = set(), set(), "", set(), [], ""
             self.show()
         elif leave:
@@ -511,24 +533,128 @@ class WeldDesk(QObject):
             return self._side(k, d)
         self.show()
 
-    # ------------------------------------------------------------------ líneas
-    def stretch(self, line: str, text: str) -> None:
-        """Otro largo para una línea: lo que hay más allá de su final se mueve con ella."""
-        long = PA.number(self.number(text), self.vals())
+    # ------------------------------------------------------------------ líneas: el croquis en 3D (D-292)
+    def _drawn(self, w: dict, vals: dict, new: list[str], info: dict | None = None) -> None:
+        """Lo que se sabe al dibujar queda puesto: por qué eje va, a qué se ha pegado y la medida escrita."""
+        info, ls = info or {}, {x["id"]: x for x in w["lines"]}
+        pts = W.xyz(w, vals)
+        if not any(r["type"] == "fixed" for r in w["rules"]):
+            for k in dict.fromkeys(ls[i][e] for i in new for e in "ab"):
+                if math.dist(pts[k], (0, 0, 0)) < W.NEAR:      # sobre el origen: ahí se queda
+                    WS.add(w, "fixed", [k], vals=vals, quiet=True)
+        WS.infer(w, vals, new)
+        for i, held in zip(new, [info.get("ends") or ()]):
+            near = [k for e in held for k in e.values()]
+            for k in near:
+                node = min((ls[i]["a"], ls[i]["b"]), key=lambda n: _off(pts[n], pts[ls[k]["a"]], pts[ls[k]["b"]])) if k in ls else None
+                kind = "middle" if any(e.get("mid") == k for e in held) else "on"
+                if node and node not in (ls[k]["a"], ls[k]["b"]):
+                    WS.add(w, kind, [node, k], vals=vals, quiet=True)
+        if info.get("long"):
+            for i in new[:2]:
+                WS.add(w, "length", [i], round(math.dist(pts[ls[i]["a"]], pts[ls[i]["b"]]), 6), vals, quiet=True)
 
-        def go(w, vals):
-            p, q, _m = self.lines[line]
-            d = W.sub(q, p)
-            now = math.sqrt(W.dot(d, d))
-            k = next((k for k in range(3) if abs(abs(d[k]) - now) < 1e-6), None)
-            ln, at = W.find(w, line), W.xyz(w, vals)
-            for n, c in at.items():
-                if n == ln["b"] or k is not None and (c[k] - q[k]) * (1 if d[k] > 0 else -1) > -1e-6:
-                    for i in range(3) if k is None else (k,):
-                        more = round(d[i] / now * (long - now), 9)
-                        old = w["points"][n][i]
-                        w["points"][n][i] = old + more if isinstance(old, (int, float)) else f"({old.get('expr') if isinstance(old, dict) else old}) + {more!r}"
-        self.do("Largo de una línea", go)
+    def line_name(self, i: str) -> str:
+        """Una línea por el nombre de su trozo, o por su número."""
+        m = next((m for m in self.w["members"] if m["line"] == i), None)
+        if m and m.get("name"):
+            return self.names.get(m["id"], m["name"])
+        return f"{tr('línea')} {list(self.lines).index(i) + 1}" if i in self.lines else "?"
+
+    def part_name(self, i: str) -> str:
+        return self.line_name(i) if i in self.lines else f"{tr('punto')} {list(self.nodes).index(i) + 1}" if i in self.nodes else "?"
+
+    def rule_text(self, r: dict) -> str:
+        what = tr("Por") + " " + "XYZ"[r["axis"]] if r["type"] == "axis" else tr(WS.RULES[r["type"]])
+        return what + ": " + (f"{len(r['of'])} {tr('puntos')}" if r["type"] == "plane" else ", ".join(self.part_name(i) for i in r["of"]))
+
+    def rule_value(self, r: dict) -> str:
+        n = WP.num(PA.number(r["value"], self.vals()), 2)
+        return n + ("°" if r["type"] == "angle" else " mm")
+
+    def _dim_tags(self) -> list:
+        """Las cotas que mandan, escritas en su sitio."""
+        out, vals = [], self.vals()
+        for r in self.w["rules"]:
+            if r["type"] not in WS.DIMS or len(out) >= 40:
+                continue
+            ps = [self.lines[i][:2] if i in self.lines else (self.nodes[i][0],) for i in r["of"]]
+            try:
+                n = PA.number(r["value"], vals)
+            except ValueError:
+                continue
+            if r["type"] == "angle":
+                a, b = ({tuple(p) for p in x} for x in ps)
+                at = next(iter(a & b), None) or ps[0][0]
+            else:
+                flat = [p for x in ps for p in x][:2 if r["type"] == "length" or len(ps[-1]) == 1 else 3]
+                at = [sum(c) / len(flat) for c in zip(*flat)]
+            out.append((at, WP.num(n, 2) + ("°" if r["type"] == "angle" else ""), None))
+        return out
+
+    def pick_rule(self, r: dict) -> None:
+        self.sel, self.psel = {i for i in r["of"] if i in self.lines}, {i for i in r["of"] if i in self.nodes}
+        self.show()
+
+    def put_rule(self, kind: str, of: list[str], value=None, **more) -> bool:
+        """Pone una relación o una cota. Si choca, dice con qué y no cambia nada; si tuerce líneas que no has tocado, pregunta antes."""
+        self.clash = []
+        w, vals, before = copy.deepcopy(self.w), self.vals(), W.xyz(self.w, self.vals())
+        start = WS.stretch(w, of[0], PA.number(value, vals), vals) if kind == "length" else None
+        try:
+            WS.add(w, kind, of, value, vals, start=start, **more)
+        except WS.Clash as e:
+            self.clash = [str(e), WS.RULES[kind], [i for i in e.rules]]
+            self.show()
+            self.ui.say(tr("Choca con lo que hay puesto: no se ha cambiado nada"))
+            return False
+        long, turned = WS.moved(w, before, W.xyz(w, vals))
+        mine = {i for i in of if i in self.lines}
+        turned = [i for i in turned if i not in mine]
+        if turned and not self.v._ask(tr("Para cumplirlo se tuercen también {}: {}. ¿Seguir?").format(
+                "una línea" if len(turned) == 1 else f"{len(turned)} líneas", ", ".join(self.line_name(i) for i in turned[:4]) + ("…" if len(turned) > 4 else ""))):
+            return False
+        also = [self.line_name(i) for i in long if i not in mine]
+        done = self.do(WS.RULES[kind], lambda x, _v: x.update({k: copy.deepcopy(w[k]) for k in ("points", "rules", "next")}))
+        if done and also:
+            self.ui.say(tr("Cambian también de largo: ") + ", ".join(also[:4]) + ("…" if len(also) > 4 else ""), 6000)
+        return done
+
+    def relate(self, kind: str) -> None:
+        """La misma relación entre la primera de las elegidas y las demás."""
+        ls = [k for k in self.lines if k in self.sel]
+        try:
+            if kind == "plane":
+                x = {x["id"]: x for x in self.w["lines"]}
+                pts = list(dict.fromkeys([k for k in self.nodes if k in self.psel] + [x[i][e] for i in ls for e in "ab"]))
+                self.put_rule("plane", pts)
+                return
+            for k in ls[1:]:
+                if not self.put_rule(kind, [ls[0], k]):
+                    return
+        except ValueError as e:
+            self.ui.say(str(e))
+
+    def one(self, kind: str, of: list[str], value=None, **more) -> None:
+        """`put_rule` desde un botón."""
+        try:
+            self.put_rule(kind, of, value, **more)
+        except ValueError as e:
+            self.ui.say(str(e))
+
+    def drop_rule(self, i: str) -> None:
+        self.clash = []
+        self.do("Quitar una relación", lambda w, _v: WS.drop(w, i))
+
+    def infer(self) -> None:
+        n = WS.infer(copy.deepcopy(self.w), self.vals())
+        if n:
+            self.do("Relaciones", lambda w, vals: WS.infer(w, vals) and None)
+        self.ui.say(f"{n} puestas: nada se ha movido" if n else "No hay nada nuevo que poner")
+
+    def join(self) -> None:
+        a, b = [k for k in self.nodes if k in self.psel]
+        self.do("Juntar dos puntos", lambda w, vals: WS.merge(w, a, b, vals))
 
     def delete(self) -> bool:
         """Supr: lo elegido aquí. False si no hay nada de la pieza soldada elegido."""
@@ -992,6 +1118,9 @@ class WeldDesk(QObject):
 
     def name_of(self, i: str) -> str:
         """Un trozo, una placa o un cordón, por su nombre."""
+        r = next((r for r in self.w.get("rules") or () if r["id"] == i), None)
+        if r:
+            return self.rule_text(r)
         b = next((b for b in self.w["beads"] if b["id"] == i), None)
         if b:
             n = self.names
@@ -1286,7 +1415,7 @@ class WeldDesk(QObject):
 
     def _errors(self) -> None:
         """Lo que no sale, arriba, con a dónde ir."""
-        F, mine = _w(), {x["id"] for k in ("members", "plates", "beads") for x in self.w[k]}
+        F, mine = _w(), {x["id"] for k in ("members", "plates", "beads", "rules") for x in self.w.get(k) or ()}
         rows = {**{f["feature"]: f["message"] for f in self.v.s.failed if f["feature"] in mine}, **self.s["errors"]}
         for i, text in list(rows.items())[:3]:
             self.note(self.name_of(i), text + (f" (+{len(rows) - 3})" if len(rows) > 3 and i == list(rows)[2] else ""), "fmWarn", F.button("Ir", lambda i=i: self.show_one(i)))
@@ -1294,7 +1423,11 @@ class WeldDesk(QObject):
             self.say(self.v.s.error, "fmBad")
 
     def show_one(self, i: str) -> None:
-        if i[0] == "m":
+        if i[0] == "r":
+            self.v.set_tool("select")
+            self.tab = "lines"
+            self.pick_rule(WS.find(self.w, i))
+        elif i[0] == "m":
             self.sel = {W.find(self.w, i)["line"]}
             self._load_member()
             self.v.set_tool("wl_member")
@@ -1310,24 +1443,141 @@ class WeldDesk(QObject):
 
     # --- Líneas
     def _p_lines(self) -> None:
-        n, bare = len(self.lines), sum(not m for _a, _b, m in self.lines.values())
+        n, w = len(self.lines), self.w
+        ls, ps = [k for k in self.lines if k in self.sel], [k for k in self.nodes if k in self.psel]
+        if self.clash:
+            text, name, bad = self.clash
+            F = _w()
+            self.note(f"{tr(name)}: {tr('no se puede')}", text + ("." if not bad else tr(". Quita o cambia una de estas:")), "fmWarn",
+                      *(F.button(self.name_of(i), lambda i=i: self.pick_rule(WS.find(self.w, i))) for i in bad[:4] if any(r["id"] == i for r in w["rules"])))
         if not n:
             self.say("Dibuja el esqueleto: una línea por cada trozo de tubo o de perfil. Luego se elige con qué se hacen.", "fmBody")
+            self._how()
+        elif not ls and not ps:
+            self._p_state()
+            if self.v.tool in DRAW:
+                self._how()
         else:
-            self.say(f"{n} líneas" + (f" · {bare} sin perfil" if bare else " · todas con su perfil") if n > 1 else "Una línea", "fmBody")
-        self.say("Clic pone un punto; el siguiente va por un eje, a otro punto o a una línea. Escribe la medida y pulsa Intro. Esc acaba.")
-        self.say("Arrastrar gira la vista. Con «Elegir» (V) o en «Trozos», clic elige una línea.")
-        if len(self.sel) == 1:
-            k = next(iter(self.sel))
-            p, q, _m = self.lines[k]
-            self.head("La línea elegida")
-            self.line("Largo", self.field("long", round(math.dist(p, q), 6), lambda t: self.stretch(k, t)))
-            self.say("Lo que hay más allá de su final se mueve con ella: así se cambia la medida de todo el bastidor.")
-        elif n:
-            self.say("Toca una línea en «Trozos» para cambiar su largo.")
-        if self.sel:
-            self.button(f"Borrar {len(self.sel)} líneas" if len(self.sel) > 1 else "Borrar la línea", self.delete, False)
+            self.head("Elegido", " · ".join(t for t in (f"{len(ls)} {'líneas' if len(ls) > 1 else 'línea'}" if ls else "", f"{len(ps)} {'puntos' if len(ps) > 1 else 'punto'}" if ps else "") if t))
+            self._p_picked(ls, ps)
+        if ls:
+            self.button(f"Borrar {len(ls)} líneas" if len(ls) > 1 else "Borrar la línea", self.delete, False)
         self.button("Elegir su perfil", lambda: self.v.set_tool("wl_member"), able=bool(n))
+
+    def _how(self) -> None:
+        self.say("Clic pone un punto; el siguiente va por un eje, a otro punto, a un medio o a una línea. Escribe la medida y pulsa Intro. Esc acaba.")
+        self.say("Tab cambia el plano en el que dibujas, sin parar. Arrastrar gira la vista.")
+
+    def _p_state(self) -> None:
+        """Sin nada elegido: qué falta por fijar y qué hay puesto."""
+        n, w, rep = len(self.lines), self.w, self.rep
+        bare = sum(not m for _a, _b, m in self.lines.values())
+        self.say((f"{n} líneas" if n > 1 else "Una línea") + (f" · {bare} sin perfil" if bare else ""), "fmBody")
+        if rep.ok and not rep.dof:
+            self.note("Todo fijado", "Cada punto tiene su sitio: solo cambia si cambias una cota.", "fmGood")
+        elif rep.ok:
+            k = len(rep.free)
+            self.note("Queda por fijar", f"{k} de {len(self.nodes)} puntos se pueden mover: están en azul. Ponles una cota o una relación." if k != 1 else "Un punto se puede mover: está en azul. Ponle una cota o una relación.", "fmInfo")
+            self.link("Elegir los que faltan", lambda: (self.sel.clear(), self.psel.clear(), self.psel.update(rep.free), self.v.set_tool("select"), self.show()))
+        ruled = {r["of"][0] for r in w["rules"] if r["type"] == "axis"}
+        if not any(r["type"] == "fixed" for r in w["rules"]) or any(k not in ruled and WS.axis_of(p, q) is not None for k, (p, q, _m) in self.lines.items()):
+            self.link("Poner lo que ya se cumple", self.infer)
+            self.say("Un punto fijo y qué líneas van por X, Y o Z. No mueve nada.")
+        dims = [r for r in w["rules"] if r["type"] in WS.DIMS]
+        if dims:
+            self.head("Cotas", str(len(dims)))
+            for r in dims[:30]:
+                self._rule(r)
+        rest = [r for r in w["rules"] if r["type"] not in WS.DIMS]
+        if rest:
+            self.head("Relaciones", str(len(rest)))
+            for r in rest[:40]:
+                self._rule(r)
+        if self.v.tool not in DRAW:
+            self.say("Toca una línea o un punto para ponerle una cota o una relación.")
+
+    def _rule(self, r: dict) -> None:
+        """Una fila: la relación (clic la enseña) o la cota con su casilla, y × para quitarla."""
+        F = _w()
+        box = QWidget()
+        h = QHBoxLayout(box)
+        h.setContentsMargins(0, 0, 0, 0)
+        h.setSpacing(6)
+        b = F.button(self.rule_text(r), lambda: self.pick_rule(r), name="fwLink")
+        b.setStyleSheet(f"text-align: left; color: {T.TEXT_SOFT}; font-weight: 500;")
+        b.setMinimumWidth(40)
+        h.addWidget(b, 1)
+        if r["type"] in WS.DIMS:
+            e = self.field("dim_" + r["id"], r["value"], lambda t: self._again(r, t), tip="Grados" if r["type"] == "angle" else "Un número o una cuenta con tus parámetros")
+            e.setFixedWidth(84)
+            e.setAccessibleName(self.rule_text(r))
+            h.addWidget(e)
+        x = F.button("×", lambda: self.drop_rule(r["id"]), name="fwLink")
+        x.setFixedWidth(20)
+        x.setToolTip(tr("Quitar"))
+        x.setAccessibleName(tr("Quitar") + " " + self.rule_text(r))
+        h.addWidget(x)
+        self._add(box)
+
+    def _again(self, r: dict, text: str) -> None:
+        if not text:
+            return self.drop_rule(r["id"])
+        self.put_rule(r["type"], r["of"], self.number(text))
+
+    def _p_picked(self, ls: list[str], ps: list[str]) -> None:
+        """Lo que se puede poner a lo elegido, y lo que ya tiene."""
+        w, pts = self.w, {k: p for k, (p, _f) in self.nodes.items()}
+
+        def dim(text, kind, of, now, deg=False):
+            r = next((r for r in w["rules"] if r["type"] == kind and set(r["of"]) == set(of)), None)
+            self.line(text, self.field(kind, r["value"] if r else round(now, 6), lambda t: self.put_rule(kind, of, self.number(t)) if t else r and self.drop_rule(r["id"]),
+                                       tip="Grados" if deg else "Un número o una cuenta con tus parámetros"))
+            self.say("Manda: el resto se adapta." if r else "Lo que mide ahora. Escribe otra para que mande.")
+        acts = []
+        if len(ls) == 1 and not ps:
+            p, q, _m = self.lines[ls[0]]
+            dim("Largo", "length", ls, math.dist(p, q))
+            acts = [(f"Por {'XYZ'[k]}", lambda k=k: self.one("axis", ls, axis=k)) for k in range(3)]
+        elif len(ls) >= 2 and not ps:
+            if len(ls) == 2:
+                dim("Ángulo", "angle", ls, WS.angle(w, *ls, pts), True)
+            acts = [(t, lambda k=k: self.relate(k)) for k, t in (("parallel", "Paralelas"), ("perpendicular", "Perpendiculares"), ("equal", "Iguales"), ("plane", "En un plano"))]
+        elif len(ps) == 1 and not ls:
+            self.say("X {} · Y {} · Z {}".format(*(WP.num(c, 2) for c in pts[ps[0]])), "fmBody")
+            acts = [("Fijarlo aquí", lambda: self.one("fixed", ps))]
+        elif len(ps) == 2 and not ls:
+            dim("Distancia", "distance", ps, math.dist(pts[ps[0]], pts[ps[1]]))
+            acts = [("Juntarlos", self.join)]
+        elif len(ps) == 1 and len(ls) == 1:
+            a, b, _m = self.lines[ls[0]]
+            off = _off(pts[ps[0]], a, b)
+            x = W.find(w, ls[0])
+            if ps[0] in (x["a"], x["b"]):
+                self.say("El punto es una punta de esa línea.")
+            else:
+                if off > 1e-6:
+                    dim("Distancia", "distance", [*ps, *ls], off)
+                acts = [("Sobre la línea", lambda: self.one("on", [*ps, *ls])), ("En su medio", lambda: self.one("middle", [*ps, *ls]))]
+        elif len(ps) + len(ls) >= 3:
+            acts = [("En un plano", lambda: self.relate("plane"))]
+        if acts:
+            F = _w()
+            self.head("Relación")
+            box = QWidget()
+            g = QGridLayout(box)
+            g.setContentsMargins(0, 0, 0, 0)
+            g.setSpacing(6)
+            wide = 3 if len(acts) == 3 else 2
+            for i, (t, fn) in enumerate(acts):
+                b = F.button(t, fn)
+                b.setMinimumHeight(32)
+                g.addWidget(b, i // wide, i % wide)
+            self._add(box)
+        have = [r for r in w["rules"] if set(r["of"]) & {*ls, *ps} and not (r["type"] in WS.DIMS and set(r["of"]) == {*ls, *ps})]
+        if have:
+            self.head("Ya tiene", str(len(have)))
+            for r in have[:20]:
+                self._rule(r)
 
     # --- Trozos
     def _p_member(self) -> None:
@@ -1658,3 +1908,10 @@ def dot(color: str):
     p.drawRoundedRect(2, 2, 8, 8, 2, 2)
     p.end()
     return QIcon(pm)
+
+
+def _off(p, a, b) -> float:
+    """Lo que separa un punto de una recta."""
+    u = W.unit(W.sub(b, a))
+    c = W.cross(u, W.sub(p, a))
+    return math.sqrt(W.dot(c, c))

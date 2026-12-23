@@ -1067,6 +1067,7 @@ class FormsView(FF.Files, Desk):
         doc = W.new_doc(tr("Pieza soldada sin título"))
         D.first(doc)["weld"].update(bar=FPR.bar(), kerf=FPR.kerf())
         self._set_doc(doc, True)
+        self.ui.fit()                                        # sitio para un bastidor, no para una pieza pequeña
         self.start_over()
         self.set_tool("wl_line")
 

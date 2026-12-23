@@ -203,6 +203,90 @@ class Ventana(unittest.TestCase):
         self.calm()
         self.assertEqual(self.members(), [])
 
+    # --- el croquis en 3D (D-292)
+    def frame(self):
+        """Un marco de 1200 × 600 con una pata, dibujado con el ratón."""
+        self.w.new_weld()
+        self.calm()
+        self.w.set_tool("wl_rect")
+        self.click((0, 0, 0))
+        self.move((150, 100, 0))
+        QTest.keyClicks(self.v, "1200x600")
+        QTest.keyClick(self.v, Qt.Key_Return)
+        self.calm()
+        self.w.ui.fit()
+        self.w.set_tool("wl_line")
+        self.click((1200, 0, 0))
+        self.move((1200, 0, -100))
+        QTest.keyClicks(self.v, "760")
+        QTest.keyClick(self.v, Qt.Key_Return)
+        QTest.keyClick(self.v, Qt.Key_Escape)
+        self.calm()
+
+    def rules(self, kind):
+        return [r for r in self.w.part["weld"]["rules"] if r["type"] == kind]
+
+    def test_drawing_leaves_the_sketch_fixed(self):
+        self.frame()
+        self.assertEqual((len(self.rules("fixed")), len(self.rules("axis"))), (1, 5))
+        self.assertEqual([r["value"] for r in self.rules("length")], [1200, 600, 760])
+        self.assertEqual((self.k.rep.dof, self.k.rep.free), (0, []))
+        self.w.set_tool("select")
+        self.w.ui.fit()
+        self.calm()
+        self.click((600, 0, 0))
+        self.assertEqual(self.k.sel, {next(iter(self.k.lines))})
+        self.click((1200, 0, -760))
+        self.assertEqual(len(self.k.psel), 1)
+
+    def test_tab_changes_the_plane(self):
+        self.frame()
+        self.w.set_tool("wl_line")
+        self.click((1200, 600, 0))
+        for _ in range(2):
+            QTest.keyClick(self.v, Qt.Key_Tab)
+        self.assertEqual((self.v.skel.plane, self.v.skel.last), (1, (1200, 600, 0)))
+        self.move((1100, 600, -300))
+        self.assertEqual(self.v.skel.now["p"][1], 600)
+        for _ in range(2):
+            QTest.keyClick(self.v, Qt.Key_Tab)
+        self.assertIsNone(self.v.skel.plane)
+
+    def test_a_dimension_commands_and_a_clash_does_not(self):
+        self.frame()
+        k = self.k
+        a, _b, c = list(k.lines)[:3]
+        self.w.set_tool("select")
+        k.sel = {a}
+        k.show()
+        self.calm()
+        e = k.fields["length"]
+        e.setText("1500")
+        e.editingFinished.emit()
+        self.calm()
+        self.assertEqual(self.rules("length")[0]["value"], 1500)
+        self.assertEqual({round(p[0]) for p, _f in k.nodes.values()}, {0, 1500})
+        was = self.w.part["weld"]
+        self.assertFalse(k.put_rule("length", [c], 900))
+        self.calm()
+        self.assertEqual(self.w.part["weld"], was)
+        self.assertEqual(k.clash[2][0], self.rules("length")[0]["id"])
+        self.w.undo()
+        self.calm()
+        self.assertEqual({round(p[0]) for p, _f in k.nodes.values()}, {0, 1200})
+
+    def test_it_asks_before_bending_other_lines(self):
+        self.w.new_weld()
+        self.calm()
+        for d in (((0, 0, 0), (500, 0, 0)), ((500, 0, 0), (700, 300, 0)), ((700, 300, 0), (0, 0, 0))):
+            self.k.did("wl_draw", d)
+            self.calm()
+        self.w._ask = lambda t: (self.said.append(t), False)[1]
+        was = self.w.part["weld"]
+        self.k.put_rule("perpendicular", list(self.k.lines)[:2])
+        self.assertIn("se tuercen", self.said[-1])
+        self.assertEqual(self.w.part["weld"], was)
+
     # --- unir
     def test_corner_plates_and_beads(self):
         m = self.table()

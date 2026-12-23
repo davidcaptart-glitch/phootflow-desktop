@@ -239,7 +239,7 @@ def clash(w: dict, new: str, vals: dict, start: dict) -> list[str]:
     for i in others[:TRY]:
         if _solve({**w, "rules": [r for r in w["rules"] if r["id"] != i]}, vals, start)[1].ok:
             out.append(i)
-    return out
+    return sorted(out, key=lambda i: find(w, i)["type"] not in DIMS)      # las cotas, primero: es lo que se suele cambiar
 
 
 class Clash(ValueError):
@@ -365,11 +365,25 @@ def stretch(w: dict, line: str, long: float, vals: dict | None = None) -> dict:
         side = -1 if ln["b"] in still and ln["a"] not in still else 1
     elif any(beyond(pts[f], 1) for f in still) and not any(beyond(pts[f], -1) for f in still):
         side = -1                                              # lo fijo está al final: se mueve el principio
-    out = {}
-    for n, p in pts.items():
-        go = n == ln["b" if side > 0 else "a"] or k is not None and beyond(p, side)
-        out[n] = tuple(c + side * e / now * (long - now) for c, e in zip(p, d)) if go else p
-    return out
+    go = {n for n, p in pts.items() if n == ln["b" if side > 0 else "a"] or k is not None and beyond(p, side)}
+    ends = [(x["a"], x["b"]) for x in w["lines"]]
+
+    def rests(q) -> bool:
+        """Apoya en otra línea: no cuelga."""
+        for e in ends:
+            if q not in e:
+                u, v = ([m - n for m, n in zip(t, pts[e[0]])] for t in (pts[e[1]], pts[q]))
+                f = max(0.0, min(1.0, sum(m * n for m, n in zip(u, v)) / max(sum(m * m for m in u), 1e-12)))
+                if math.dist(v, [m * f for m in u]) < 1e-3:
+                    return True
+        return False
+    for _ in pts:                                              # lo que cuelga de una punta que se mueve va con ella
+        more = {q for a, b in ends if (a in go) != (b in go) for q in [b if a in go else a]
+                if q not in still and q not in (ln["a"], ln["b"]) and sum(q in e for e in ends) == 1 and not rests(q)}
+        if not more:
+            break
+        go |= more
+    return {n: tuple(c + side * e / now * (long - now) for c, e in zip(p, d)) if n in go else p for n, p in pts.items()}
 
 
 def moved(w: dict, before: dict, after: dict) -> tuple[list[str], list[str]]:
