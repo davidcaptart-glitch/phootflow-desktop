@@ -2,9 +2,9 @@
 // quitando los tipos. El proveedor es el Stripe simulado (tests/stripe_simulado.mjs) a través del adaptador de verdad
 // (_shared/proveedor_stripe.ts). La base, si se da PF_PG_CONTENEDOR, es el Postgres de Docker con la 001…005 y la 008
 // (tests/licencias_pg.py); sin él solo corren las pruebas que no la necesitan. Lo lanza tests/test_pagos_tienda.py.
-import { before, test } from "node:test";
+import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { formulario, normalizarSuscripcion, stripe, verificarFirma } from
   "../servidor_licencias/functions/_shared/proveedor_stripe.ts";
 import { manejar as pagos } from "../servidor_licencias/functions/pagos/logica.ts";
@@ -75,32 +75,66 @@ test("tienda: precios sin sesión; lo demás pide sesión", async () => {
 });
 
 // ------------------------------------------------------------------------------- con la base
-const psql = (sql) => execFileSync("wsl", ["-d", process.env.PF_WSL || "Ubuntu-24.04", "--", "docker", "exec", "-i",
-  PG, "psql", "-U", "postgres", "-v", "ON_ERROR_STOP=1", "-At", "-q"], { input: sql, encoding: "utf8",
-  stdio: ["pipe", "pipe", "pipe"] }).trim();
+// Una sola conexión de psql para todas las llamadas (abrir una por llamada costaba ~0,4 s cada vez). Cada orden
+// termina con una marca en la salida; las funciones se llaman por `prueba.llamar`, que devuelve el error como dato.
+class Conexion {
+  constructor(contenedor) {
+    this.p = spawn("wsl", ["-d", process.env.PF_WSL || "Ubuntu-24.04", "--", "docker", "exec", "-i", contenedor,
+      "psql", "-U", "postgres", "-At", "-q"], { stdio: ["pipe", "pipe", "pipe"] });
+    this.p.stdout.setEncoding("utf8");
+    this.p.stderr.setEncoding("utf8");
+    this.salida = "";
+    this.errores = "";
+    this.cola = [];
+    this.p.stdout.on("data", (d) => { this.salida += d; this.repartir(); });
+    this.p.stderr.on("data", (d) => { this.errores += d; });
+  }
+  repartir() {
+    let i;
+    while ((i = this.salida.indexOf("__FIN__\n")) >= 0) {
+      const out = this.salida.slice(0, i).replace(/\r/g, "").trim();
+      this.salida = this.salida.slice(i + 8);
+      this.cola.shift()(out);
+    }
+  }
+  orden(sql) {
+    return new Promise((res) => {
+      this.cola.push(res);
+      this.p.stdin.write(sql.trim().replace(/;\s*$/, "") + ";\n\\echo __FIN__\n");
+    });
+  }
+  cerrar() { this.p.stdin.end(); }
+}
+let db = null;
+const psql = async (sql) => {
+  const antes = db.errores.length;
+  const out = await db.orden(sql);
+  const err = db.errores.slice(antes);
+  if (/ERROR:/.test(err)) throw new Error(err);
+  return out;
+};
 const lit = (v) => v === null || v === undefined ? "null" : typeof v === "object"
   ? `'${JSON.stringify(v).replace(/'/g, "''")}'::jsonb` : typeof v === "number" || typeof v === "boolean" ? String(v)
   : `'${String(v).replace(/'/g, "''")}'`;
 const rpcPg = (esquema) => async (fn, args) => {
   const nombre = fn.includes(".") ? fn : `${esquema}.${fn}`;
   const a = Object.entries(args).map(([k, v]) => `${k} => ${lit(v)}`).join(", ");
-  try {
-    const out = psql(`select coalesce(to_jsonb(r), 'null'::jsonb) from (select ${nombre}(${a}) as r) x;`);
-    return { data: JSON.parse(out || "null"), error: null };
-  } catch (e) {
-    const m = /ERROR:\s+(.*)/.exec(String(e.stderr || ""));
-    if (process.env.PF_DEBUG) console.error(nombre, String(e.stderr || e).slice(0, 400));
-    return { data: null, error: { code: "P0001", message: m ? m[1].trim() : "error" } };
+  const q = `select coalesce(to_jsonb(r), 'null'::jsonb) from (select ${nombre}(${a}) as r) x`;
+  const r = JSON.parse(await psql(`select prueba.llamar(${lit(q)})`));
+  if ("error" in r) {
+    if (process.env.PF_DEBUG) console.error(nombre, r.error);
+    return { data: null, error: { code: "P0001", message: r.error } };
   }
+  return { data: r.data, error: null };
 };
 
 const b64u = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
 const PLANES = {};
 
-function persona() {
-  const uid = psql(`insert into auth.users (email, encrypted_password, email_confirmed_at) values
+async function persona() {
+  const uid = await psql(`insert into auth.users (email, encrypted_password, email_confirmed_at) values
     ('${Math.random().toString(36).slice(2)}@ejemplo.test', 'x', now()) returning id`);
-  const sesion = psql(`insert into auth.sessions (user_id) values ('${uid}') returning id`);
+  const sesion = await psql(`insert into auth.sessions (user_id) values ('${uid}') returning id`);
   return { uid, auth: "Bearer " + b64u({ alg: "ES256" }) + "." + b64u({ sub: uid, session_id: sesion,
     role: "authenticated" }) + ".firma" };
 }
@@ -130,7 +164,7 @@ function entorno() {
   return { sim, dp, dt, avisar, avisarTodos, pedir };
 }
 
-const contr = (lid) => psql(`select coalesce(string_agg(producto || ':' || estado, ',' order by producto, estado), '')
+const contr = async (lid) => await psql(`select coalesce(string_agg(producto || ':' || estado, ',' order by producto, estado), '')
   from public.contrataciones where licencia_id = '${lid}'`);
 
 // Compra completa por la tienda: devuelve la licencia y la suscripción.
@@ -141,24 +175,31 @@ async function comprar(E, yo, price = "price_des_m") {
   const evs = E.sim.completarCheckout(ses);
   for (const x of await E.avisarTodos(evs)) assert.equal(x.status, 200, JSON.stringify(x.body));
   const sub = E.sim.sesiones[ses].subscription;
-  const lid = psql(`select licencia_id from public.suscripciones where ref = '${sub}'`);
+  const lid = await psql(`select licencia_id from public.suscripciones where ref = '${sub}'`);
   return { lid, sub, peticion: r.body.peticion };
 }
 
+after(() => db?.cerrar());
+
 const conPg = { skip: !PG && "sin PF_PG_CONTENEDOR" };
 
-before(() => {
+before(async () => {
   if (!PG) return;
+  db = new Conexion(PG);
+  await psql(`create schema if not exists prueba`);
+  await psql(`create or replace function prueba.llamar(q text) returns jsonb language plpgsql as $f$
+    declare r jsonb; begin execute q into r; return jsonb_build_object('data', r);
+    exception when others then return jsonb_build_object('error', sqlerrm); end $f$`);
   for (const [price, prod, per] of [["price_des_m", "PF-DES", "mensual"], ["price_pho_m", "PF-PHO", "mensual"],
                                     ["price_all_a", "PF-ALL", "anual"]]) {
-    PLANES[price] = psql(`insert into public.planes (producto, periodo, precio_cent, stripe_price)
+    PLANES[price] = await psql(`insert into public.planes (producto, periodo, precio_cent, stripe_price)
       values ('${prod}', '${per}', 0, '${price}') on conflict (stripe_price) do update set activo = true returning id`);
   }
 });
 
 test("comprar de punta a punta: Checkout, aviso y «Listo»", conPg, async () => {
   const E = entorno();
-  const yo = persona();
+  const yo = await persona();
   const sin = await E.pedir(yo, { accion: "comprar", plan: PLANES.price_des_m, desistimiento: false });
   assert.equal(sin.status, 400);
   assert.equal(sin.body.error, "falta_desistimiento");
@@ -167,50 +208,50 @@ test("comprar de punta a punta: Checkout, aviso y «Listo»", conPg, async () =>
   assert.equal(f["automatic_tax[enabled]"], "true");                  // impuestos y condiciones en la página de pago
   assert.equal(f["custom_text[submit][message]"], "Empiezo ya y pierdo el desistimiento");
   assert.equal(f.success_url, `${WEB}/listo?p=${peticion}`);
-  assert.equal(contr(lid), "PF-DES:activa");
+  assert.equal(await contr(lid), "PF-DES:activa");
   const e = await E.pedir(yo, { accion: "estado", peticion });
   assert.deepEqual(e.body, { estado: "pagada", producto: "PHOOTFLOW DESIGN" });
   const m = await E.pedir(yo, { accion: "mis_licencias" });
   assert.equal(m.body.licencias[0].contrataciones[0].producto, "PF-DES");
-  assert.equal(psql(`select count(*) from public.facturas where licencia_id = '${lid}'`), "1");
+  assert.equal(await psql(`select count(*) from public.facturas where licencia_id = '${lid}'`), "1");
   // otra compra se añade a la misma suscripción (prorrateo), no abre otro Checkout
   const otra = await E.pedir(yo, { accion: "comprar", plan: PLANES.price_pho_m, desistimiento: true });
   assert.equal(otra.body.cambio, true);
   for (const x of await E.avisarTodos(E.sim.sacar())) assert.equal(x.status, 200);
-  assert.equal(contr(lid), "PF-DES:activa,PF-PHO:activa");
+  assert.equal(await contr(lid), "PF-DES:activa,PF-PHO:activa");
   const portal = await E.pedir(yo, { accion: "portal" });
   assert.match(portal.body.url, /^https:\/\/billing\.stripe\.test\//);
 });
 
 test("aviso con firma mala: 401 y nada cambia", conPg, async () => {
   const E = entorno();
-  const yo = persona();
+  const yo = await persona();
   const r = await E.pedir(yo, { accion: "comprar", plan: PLANES.price_des_m, desistimiento: true });
   const evs = E.sim.completarCheckout(r.body.url.split("/").pop());
-  const antes = psql("select count(*) from public.pagos_eventos");
+  const antes = await psql("select count(*) from public.pagos_eventos");
   for (const ev of evs) assert.equal((await E.avisar(ev, "whsec_de_otro")).status, 401);
-  assert.equal(psql("select count(*) from public.pagos_eventos"), antes);
-  assert.equal(psql(`select count(*) from public.contrataciones c join public.licencias l on l.id = c.licencia_id
+  assert.equal(await psql("select count(*) from public.pagos_eventos"), antes);
+  assert.equal(await psql(`select count(*) from public.contrataciones c join public.licencias l on l.id = c.licencia_id
     where l.cuenta_id = '${yo.uid}'`), "0");
 });
 
 test("avisos repetidos: se aplican una vez", conPg, async () => {
   const E = entorno();
-  const yo = persona();
+  const yo = await persona();
   const r = await E.pedir(yo, { accion: "comprar", plan: PLANES.price_des_m, desistimiento: true });
   const evs = E.sim.completarCheckout(r.body.url.split("/").pop());
   const res = await E.avisarTodos([evs[0], evs[0], evs[1], evs[0], evs[2], evs[2]]);
   assert.deepEqual(res.map((x) => x.status), [200, 200, 200, 200, 200, 200]);
   assert.deepEqual(res.map((x) => !!x.body.repetido), [false, true, false, true, false, true]);
-  assert.equal(psql(`select intentos from public.pagos_eventos where id = '${evs[0].id}'`), "1");
-  const lid = psql(`select id from public.licencias where cuenta_id = '${yo.uid}'`);
-  assert.equal(contr(lid), "PF-DES:activa");
-  assert.equal(psql(`select count(*) from public.contrataciones where licencia_id = '${lid}'`), "1");
+  assert.equal(await psql(`select intentos from public.pagos_eventos where id = '${evs[0].id}'`), "1");
+  const lid = await psql(`select id from public.licencias where cuenta_id = '${yo.uid}'`);
+  assert.equal(await contr(lid), "PF-DES:activa");
+  assert.equal(await psql(`select count(*) from public.contrataciones where licencia_id = '${lid}'`), "1");
 });
 
 test("avisos desordenados: manda lo que dice Stripe ahora", conPg, async () => {
   const E = entorno();
-  const yo = persona();
+  const yo = await persona();
   const r = await E.pedir(yo, { accion: "comprar", plan: PLANES.price_des_m, desistimiento: true });
   const alta = E.sim.completarCheckout(r.body.url.split("/").pop());
   const sub = alta[1].data.object.id;
@@ -218,106 +259,106 @@ test("avisos desordenados: manda lo que dice Stripe ahora", conPg, async () => {
   const fin = E.sim.terminar(sub);
   // llega primero la baja y después, con retraso, el alta y la factura
   for (const x of await E.avisarTodos([fin[0], alta[2], alta[1], alta[0]])) assert.equal(x.status, 200);
-  const lid = psql(`select licencia_id from public.suscripciones where ref = '${sub}'`);
-  assert.ok(["", "PF-DES:terminada"].includes(contr(lid)), contr(lid));   // nunca «activa»
+  const lid = await psql(`select licencia_id from public.suscripciones where ref = '${sub}'`);
+  assert.ok(["", "PF-DES:terminada"].includes(await contr(lid)), await contr(lid));   // nunca «activa»
 });
 
 test("impago: 14 días de gracia y después termina", conPg, async () => {
   const E = entorno();
-  const yo = persona();
+  const yo = await persona();
   const { lid, sub } = await comprar(E, yo);
   E.sim.avanzar(30);
   for (const x of await E.avisarTodos(E.sim.fallarPago(sub))) assert.equal(x.status, 200);
-  assert.equal(contr(lid), "PF-DES:impagada");
-  const gracia = psql(`select to_char(gracia_hasta at time zone 'UTC', 'YYYY-MM-DD') from public.contrataciones
+  assert.equal(await contr(lid), "PF-DES:impagada");
+  const gracia = await psql(`select to_char(gracia_hasta at time zone 'UTC', 'YYYY-MM-DD') from public.contrataciones
     where licencia_id = '${lid}'`);
   assert.equal(gracia, new Date((E.sim.t + 14 * 86400) * 1000).toISOString().slice(0, 10));
   E.sim.avanzar(3);                                                   // Stripe reintenta y vuelve a fallar
   for (const x of await E.avisarTodos(E.sim.fallarPago(sub))) assert.equal(x.status, 200);
-  assert.equal(psql(`select to_char(gracia_hasta at time zone 'UTC', 'YYYY-MM-DD') from public.contrataciones
+  assert.equal(await psql(`select to_char(gracia_hasta at time zone 'UTC', 'YYYY-MM-DD') from public.contrataciones
     where licencia_id = '${lid}'`), gracia);                          // la gracia no se alarga
   E.sim.avanzar(11);
   for (const x of await E.avisarTodos(E.sim.terminar(sub))) assert.equal(x.status, 200);
-  assert.equal(contr(lid), "PF-DES:terminada");
+  assert.equal(await contr(lid), "PF-DES:terminada");
 });
 
 test("impago que se paga a tiempo: vuelve a activa", conPg, async () => {
   const E = entorno();
-  const { lid, sub } = await comprar(E, persona());
+  const { lid, sub } = await comprar(E, await persona());
   E.sim.avanzar(30);
   await E.avisarTodos(E.sim.fallarPago(sub));
   E.sim.avanzar(2);
   for (const x of await E.avisarTodos(E.sim.cobrar(sub))) assert.equal(x.status, 200);
-  assert.equal(psql(`select estado || ',' || (gracia_hasta is null) from public.contrataciones
+  assert.equal(await psql(`select estado || ',' || (gracia_hasta is null) from public.contrataciones
     where licencia_id = '${lid}'`), "activa,true");
 });
 
 test("reembolso: el parcial no quita nada; el total quita el acceso y cancela en Stripe", conPg, async () => {
   const E = entorno();
-  const { lid, sub } = await comprar(E, persona());
+  const { lid, sub } = await comprar(E, await persona());
   const cargo = E.sim.cargoDe(sub);
   for (const x of await E.avisarTodos(E.sim.reembolsar(cargo, 300))) assert.equal(x.status, 200);
-  assert.equal(contr(lid), "PF-DES:activa");
+  assert.equal(await contr(lid), "PF-DES:activa");
   const total = await E.avisarTodos(E.sim.reembolsar(cargo));
   assert.equal(total[0].body.hecho, "reembolso_total");
-  assert.equal(contr(lid), "PF-DES:terminada");
+  assert.equal(await contr(lid), "PF-DES:terminada");
   assert.equal(E.sim.subs[sub].status, "canceled");                  // sin más cobros
-  assert.equal(psql(`select count(*) from public.devoluciones d join public.facturas f on f.id = d.factura_id
+  assert.equal(await psql(`select count(*) from public.devoluciones d join public.facturas f on f.id = d.factura_id
     where f.cargo = '${cargo}'`), "2");
   // el aviso de la baja que manda Stripe después no cambia nada
   for (const x of await E.avisarTodos(E.sim.sacar())) assert.equal(x.status, 200);
-  assert.equal(contr(lid), "PF-DES:terminada");
+  assert.equal(await contr(lid), "PF-DES:terminada");
 });
 
 test("cancelación: sigue hasta el fin del periodo y después termina", conPg, async () => {
   const E = entorno();
-  const { lid, sub } = await comprar(E, persona());
+  const { lid, sub } = await comprar(E, await persona());
   for (const x of await E.avisarTodos(E.sim.cancelarAlFinal(sub))) assert.equal(x.status, 200);
-  assert.equal(psql(`select estado || ',' || cancelar_al_final from public.contrataciones where licencia_id = '${lid}'`),
+  assert.equal(await psql(`select estado || ',' || cancelar_al_final from public.contrataciones where licencia_id = '${lid}'`),
     "activa,true");
   E.sim.avanzar(30);
   for (const x of await E.avisarTodos(E.sim.terminar(sub))) assert.equal(x.status, 200);
-  assert.equal(contr(lid), "PF-DES:terminada");
+  assert.equal(await contr(lid), "PF-DES:terminada");
 });
 
 test("disputa: suspendida mientras dura; ganada, vuelve", conPg, async () => {
   const E = entorno();
-  const { lid, sub } = await comprar(E, persona());
+  const { lid, sub } = await comprar(E, await persona());
   const { d, eventos } = E.sim.disputar(E.sim.cargoDe(sub));
   for (const x of await E.avisarTodos(eventos)) assert.equal(x.status, 200);
-  assert.equal(contr(lid), "PF-DES:suspendida");
+  assert.equal(await contr(lid), "PF-DES:suspendida");
   for (const x of await E.avisarTodos(E.sim.cerrarDisputa(d.id, true))) assert.equal(x.status, 200);
-  assert.equal(contr(lid), "PF-DES:activa");
+  assert.equal(await contr(lid), "PF-DES:activa");
 });
 
 test("aviso sin dueño: 200, apuntado como huérfano y no da nada", conPg, async () => {
   const E = entorno();
-  const { eventos } = E.sim.suscripcion({ licencia: "00000000-0000-4000-8000-000000000000", cuenta: persona().uid },
+  const { eventos } = E.sim.suscripcion({ licencia: "00000000-0000-4000-8000-000000000000", cuenta: (await persona()).uid },
     "price_des_m");
   const r = await E.avisar(eventos[0]);
   assert.equal(r.status, 200);
   assert.equal(r.body.huerfano, true);
-  assert.equal(psql(`select error from public.pagos_eventos where id = '${eventos[0].id}'`), "huerfano");
+  assert.equal(await psql(`select error from public.pagos_eventos where id = '${eventos[0].id}'`), "huerfano");
 });
 
 test("Stripe caído: 500 para que reintente, y el reintento se aplica", conPg, async () => {
   const E = entorno();
-  const yo = persona();
+  const yo = await persona();
   const r = await E.pedir(yo, { accion: "comprar", plan: PLANES.price_des_m, desistimiento: true });
   const evs = E.sim.completarCheckout(r.body.url.split("/").pop());
   E.sim.caido = true;
   assert.equal((await E.avisar(evs[1])).status, 500);
-  assert.match(psql(`select error from public.pagos_eventos where id = '${evs[1].id}'`), /^proveedor:/);
+  assert.match(await psql(`select error from public.pagos_eventos where id = '${evs[1].id}'`), /^proveedor:/);
   E.sim.caido = false;
   const otra = await E.avisar(evs[1]);
   assert.equal(otra.status, 200);
-  assert.equal(psql(`select intentos || ',' || (procesado is not null) from public.pagos_eventos
+  assert.equal(await psql(`select intentos || ',' || (procesado is not null) from public.pagos_eventos
     where id = '${evs[1].id}'`), "2,true");
 });
 
 test("prueba gratuita: 14 días, una por cuenta y una por PC; comprar no pierde días", conPg, async () => {
   const E = entorno();
-  const yo = persona();
+  const yo = await persona();
   const h = [...Array(32)].map(() => "0123456789abcdef"[Math.floor(Math.random() * 16)]).join("");
   const r = await E.pedir(yo, { accion: "prueba", huella: h.toUpperCase() });
   assert.equal(r.status, 200, JSON.stringify(r.body));
@@ -325,7 +366,7 @@ test("prueba gratuita: 14 días, una por cuenta y una por PC; comprar no pierde 
   const dias = (Date.parse(r.body.hasta) - Date.now()) / 86400000;
   assert.ok(dias > 13.9 && dias < 14.01, String(dias));
   assert.equal((await E.pedir(yo, { accion: "prueba", huella: "cd".repeat(16) })).body.error, "prueba_usada");
-  const otro = persona();
+  const otro = await persona();
   const r2 = await E.pedir(otro, { accion: "prueba", huella: h });
   assert.equal(r2.status, 409);
   assert.equal(r2.body.error, "prueba_usada_equipo");
@@ -340,7 +381,7 @@ test("prueba gratuita: 14 días, una por cuenta y una por PC; comprar no pierde 
 test("sin Stripe encendido: comprar 503, lo demás funciona", conPg, async () => {
   const E = entorno();
   E.dt.proveedor = null;
-  const yo = persona();
+  const yo = await persona();
   assert.equal((await E.pedir(yo, { accion: "comprar", plan: PLANES.price_des_m, desistimiento: true })).status, 503);
   assert.equal((await E.pedir(yo, { accion: "mis_licencias" })).status, 200);
   const p = await E.pedir(null, { accion: "precios" });
