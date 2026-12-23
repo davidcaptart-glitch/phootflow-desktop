@@ -1,6 +1,6 @@
 # SCULPT v1: el motor y su ventana
 
-Motor (§1–5) y ventana, ya en el carril como décimo módulo (§6). 22/12/2026. Alcance decidido por David: D-190 (volumen por capas y
+Motor (§1–5) y ventana, ya en el carril como décimo módulo (§6); §7, del 23/12/2026. 22/12/2026. Alcance decidido por David: D-190 (volumen por capas y
 cuatro pinceles; esqueleto y animación, después), D-239 (la IA, segundo paso) y D-193 (gratis y completo). Todo en el
 equipo. Diseño general en `PHOOTFLOW_3D_FORMS_SCULPT_RENDER.md` §4.2, §6.9, §7 y §9.2.
 
@@ -116,7 +116,7 @@ Lo que se ve en ellas:
 - **Anillos muy tenues** en lo redondo: son de las sombras de `render3d`, no de la malla. Salen igual en una esfera exacta y desaparecen al
   quitar las sombras. Sin tocar.
 
-**Hecho:** volumen, pinceles, deshacer, guardar, abrir, exportar y la ventana (§6). **Sin hacer:** paquete para otro PC.
+**Hecho:** volumen, pinceles, deshacer, guardar, abrir, exportar, la ventana (§6) y malla, tornear, extruir y traer modelos (§7). **Sin hacer:** paquete para otro PC.
 
 **Sin probar:** abrir lo exportado en Blender o en un laminador; una tableta de verdad con presión; un dibujo real de David.
 
@@ -125,20 +125,21 @@ Lo que se ve en ellas:
 ## 6. La ventana
 
 «Estudio de escultura» (maqueta `Sculpt3DA`): `sculpt_view.py` (qué hace), `sculpt_panels.py` (lo que se ve), `sculpt_canvas.py` (visor y pinceles),
-`sculpt/live.py` (qué trozos van a la tarjeta), `sculpt/propose.py` (la profundidad propuesta), `sculpt_actions.py` y `actions/sculpt.py` (41 acciones).
+`sculpt/live.py` (qué trozos van a la tarjeta), `sculpt/propose.py` (la profundidad propuesta), `sculpt_actions.py` y `actions/sculpt.py` (51 acciones).
 Pruebas: `tests/test_sculpt_view.py`, `test_sculpt_window.py`, `test_sculpt_propose.py` y `test_sculpt_shell.py`.
 
 - **Primero, la profundidad.** Al traer un dibujo se enseña la figura ya con volumen y un panel que recorre las partes: grosor, relieve, adelanto y por detrás.
   Los valores salen del tamaño y el sitio de cada capa, y cada parte dice por qué («Es alargada y va encima de otra: la dejo como un cordón»). Es una
   **propuesta**: con Brote sale bien, pero las reglas se afinaron mirándolo a él. Falta verlas con otros dibujos.
-- **Pinceles**: suavizar, estirar, inflar y pellizcar, más la máscara; ratón o lápiz, tamaño a la vista ([ ], Alt + rueda), simetría, Mayús suaviza y Ctrl
+- **Pinceles**: arcilla, dibujar, suavizar, estirar, inflar, aplanar, pellizcar y recortar plano, más la máscara; ratón o lápiz, tamaño a la vista ([ ], Alt + rueda), simetría, Mayús suaviza y Ctrl
   hace lo contrario. A la tarjeta solo van los trozos que cambian.
 - **Guardar**: solo, 3 s después de parar (20 s si la figura es grande) y como mucho al minuto si no se para, en un hilo y sobre una copia. Ctrl+S = versión.
 - **Historial por acciones**: apunta cada guardado con lo que se hizo («Inflar ×2»), no cada trazo: una malla no cabe en un paso de texto. Trazo a trazo, Ctrl+Z;
   tras reabrir, Ctrl+Z sigue por los guardados. Las mallas que ya no usa la figura se quedan 7 días: más atrás, el historial puede no poder volver a lo esculpido
   y lo dice.
-- **Enviar a RENDER**: escribe un GLB en la carpeta de la figura y lo abre allí, con vuelta. En RENDER queda enlazado y no se actualiza solo.
-- **«Próximamente»**, desactivados: arcilla, dibujar, aplanar, recortar plano, remallar, subdividir, reducir, tornear, extruir y Pose.
+- **Enviar a RENDER**: guarda la figura y la lleva enlazada a su proyecto, con vuelta. Si cambia aquí, allí avisa; nada se actualiza solo. Si la escena ya la
+  tiene, se pone al día en vez de llegar otra.
+- **«Próximamente»**, desactivado: Pose.
 
 **Del gesto a la imagen** (`python tools/medir_sculpt_ventana.py`, con la tarjeta de este PC; mediana y, entre paréntesis, el 95 %):
 
@@ -152,4 +153,21 @@ Pruebas: `tests/test_sculpt_view.py`, `test_sculpt_window.py`, `test_sculpt_prop
 
 Con 97.000 va fluido. Con 458.000 y pincel grande se nota a tirones (16–24 imágenes por segundo). La figura normal, como Brote, tiene unos 39.000.
 
-**Por dónde sigue** (nada de esto está empezado): `manifold3d` para una sola piel (se pregunta), remallar y subdividir, pintar color, IA y esqueleto.
+## 7. Malla, tornear, extruir y traer modelos
+
+- **Malla propia** (`own` en la parte: `mesh`, `lathe`, `model`). Una parte subdividida, reducida, remallada, torneada o traída ya no sale de su contorno: se
+  guarda tal cual y solo la mueve el adelanto. «Quitar lo esculpido» la devuelve a su dibujo, a su perfil o a como llegó.
+- **Subdividir, Reducir y Remallar** (`sculpt/remesh.py`): siempre cerrada, con el color, la textura y la máscara. Remallar pasa la figura a cubos y vuelve a la
+  superficie: une lo que se atraviesa, y lo más fino que un triángulo se pierde (se dice). Unos 6 s para 20.000 triángulos. Tope de la figura: 2 millones.
+- **Tornear un perfil** (`sculpt/lathe.py`): cada objeto del dibujo, una parte. El eje se propone (izquierda, medio o derecha) y se cambia a la derecha.
+  **Extruir un trazo**: cada capa, una parte llana que sigue con sus reguladores. Un trazo de menos de 2 mm se ensancha a 2.
+- **El dibujo cambia**: SCULPT mira la fecha del archivo cada 3 s con la ventana a la vista, dice qué ha cambiado y ofrece «Poner al día», «Añadir también las
+  nuevas» o «Ahora no» (no vuelve a avisar de lo mismo). Lo esculpido no se toca. Las partes traídas de otro dibujo siguen al suyo.
+- **Traer un modelo** (`sculpt/bring.py`): STL, OBJ, GLB, 3MF y PLY. GLB y 3MF dicen sus unidades; con los demás se pregunta, enseñando lo que mediría. Lo cerrado
+  llega tal cual; lo abierto se cierra remallando y se dice; una lámina sin grosor se deja fuera y se dice. Una parte por objeto (más de 60, unidos en una). Varios
+  materiales se juntan en una textura. **No llegan:** el color por punto, las texturas de un 3MF, el brillo o el relieve, ni la animación.
+
+**Límites:** una parte con malla propia solo se mueve hacia delante o hacia atrás; un modelo traído a una figura que ya existe llega justo delante de ella.
+Un modelo con pocos triángulos se esculpe basto: subdivídelo antes. **Sin probar** con modelos reales de otros programas: las pruebas usan archivos hechos aquí.
+
+**Por dónde sigue** (nada de esto está empezado): `manifold3d` para una sola piel (se pregunta), mover y girar partes, pintar color, IA y esqueleto.

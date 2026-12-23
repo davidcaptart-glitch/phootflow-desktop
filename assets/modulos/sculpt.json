@@ -7,10 +7,11 @@
   "icon": "sculpt",
   "order": 90,
   "tagline": "Convierte un dibujo por capas en una figura 3D y dale forma con pinceles.",
-  "purpose": "Para dar volumen a un personaje o un logo que ya tienes dibujado: traes el dibujo de Vector o un SVG y cada capa pasa a ser una parte con su grosor. Sculpt propone una profundidad para cada una y tú la corriges viendo el resultado. Después das forma con pinceles: suavizar, estirar, inflar y pellizcar, con simetría y máscara. Aún no pinta color, no une las partes en una sola pieza ni tiene esqueletos o animación.",
+  "purpose": "Para dar volumen a un personaje o un logo que ya tienes dibujado: traes el dibujo de Vector o un SVG y cada capa pasa a ser una parte con su grosor. Sculpt propone una profundidad para cada una y tú la corriges viendo el resultado. Después das forma con pinceles: arcilla, dibujar, suavizar, estirar, inflar, aplanar, pellizcar y recortar, con simetría y máscara. También gira un perfil alrededor de un eje, da grosor a un trazo y abre un modelo 3D que ya tengas para esculpirlo. Puedes subdividir, reducir o rehacer la malla. Aún no pinta color, no une las partes en una sola pieza ni tiene esqueletos o animación.",
   "use_when": [
     "Tienes un personaje, una mascota o un logo dibujado por capas y lo quieres en 3D.",
-    "Quieres una figura de forma libre, sin medidas exactas."
+    "Quieres una figura de forma libre, sin medidas exactas.",
+    "Tienes un modelo 3D y quieres retocarlo a mano, con pinceles."
   ],
   "not_when": [
     {"when": "Es una pieza con medidas exactas.", "use": "forms"},
@@ -23,7 +24,8 @@
     "Quiero dar volumen a este logo."
   ],
   "inputs": [
-    "Dibujos de Vector y SVG con capas (enlazados: si cambian, los pones al día sin perder lo esculpido)."
+    "Dibujos de Vector y SVG con capas (enlazados: si cambian, los pones al día sin perder lo esculpido).",
+    "Modelos 3D: STL, OBJ, GLB, 3MF y PLY."
   ],
   "outputs": [
     "GLB y OBJ para otros programas 3D, con el color del dibujo.",
@@ -35,7 +37,7 @@
     {"module": "library", "why": "Tener la figura y lo exportado con su proyecto."}
   ],
   "coming_from": [
-    {"program": "ZBrush o Blender", "text": "Los pinceles básicos de esculpir, unidos a tus dibujos de Vector; sin subdivisión, esqueletos ni animación."}
+    {"program": "ZBrush o Blender", "text": "Los pinceles básicos de esculpir, unidos a tus dibujos de Vector, con subdividir y remallar; sin esqueletos ni animación."}
   ],
   "signals": [["esculpir", 3], ["escultura", 3], ["zbrush", 3], ["blender", 2], ["figura 3d", 3], ["personaje 3d", 3], ["pasar a 3d", 2.5], ["convertir en 3d", 2.5], ["dar volumen", 2.5], ["malla", 2], ["modelo 3d", 1.5], ["3d", 1], ["a 3d", 2.5]],
   "source": "CLAUDE.md · sculpt_view.py, sculpt/, docs/SCULPT_V1.md"
