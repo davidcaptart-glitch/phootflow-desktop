@@ -424,8 +424,7 @@ class Detach(QObject):
             if in_split:                                  # su panel queda vacío para elegir otro
                 for f in host.frames:
                     if f.widget is w:
-                        f.body.removeWidget(w)
-                        f.widget = None
+                        f.take()
                         f.show_env("", None)
                         prs = [dict(p) for p in host.state["panes"]]
                         prs[f.index] = SV.pane(SV.DEFAULT_ENV)

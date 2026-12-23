@@ -19,7 +19,7 @@ import os
 
 from PySide6.QtCore import QEvent, QObject, Qt, QThread, QTimer, Signal
 from PySide6.QtWidgets import (QApplication, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QMenu,
-                               QMessageBox, QProgressDialog, QPushButton, QSplitter, QToolButton, QVBoxLayout,
+                               QMessageBox, QProgressDialog, QPushButton, QScrollArea, QSplitter, QToolButton, QVBoxLayout,
                                QWidget)
 
 import brand_icons as BI
@@ -39,6 +39,7 @@ UI_MODE = {"one": "one", "split": "split", "four": "quad", "quad": "quad"}   # b
 QSS = f"""
 QFrame#paneFrame {{ border: 1px solid {T.LINE}; background: {T.CHROME}; }}
 QFrame#paneFrame[active="true"] {{ border: 1px solid {T.ACCENT}; }}
+QScrollArea#paneArea {{ background: {T.CHROME}; border: 0; }}
 QFrame#paneHead {{ background: {T.SURFACE}; border-bottom: 1px solid {T.LINE}; }}
 QLabel#paneName {{ color: {T.TEXT_STRONG}; font-size: 12.5px; font-weight: 700; }}
 QLabel#paneDoc {{ color: {T.MUTED}; font-size: 12px; }}
@@ -167,7 +168,13 @@ class PaneFrame(QFrame):
         self.body.setContentsMargins(0, 0, 0, 0)
         v.addLayout(self.body, 1)
         self.empty = self._empty_view()
-        self.body.addWidget(self.empty)
+        self.area = QScrollArea()          # lo que no quepa se desplaza: partir la zona de trabajo nunca agranda la ventana
+        self.area.setObjectName("paneArea")
+        self.area.setFrameShape(QFrame.NoFrame)
+        self.area.setWidgetResizable(True)
+        self.area.setMinimumSize(200, 120)
+        self.area.setWidget(self.empty)
+        self.body.addWidget(self.area)
         self.setAcceptDrops(True)          # soltar aquí lo arrastrado desde LIBRARY = abrirlo en este panel
 
     def _empty_view(self) -> QWidget:
@@ -227,18 +234,23 @@ class PaneFrame(QFrame):
     def show_env(self, env: str, widget: QWidget | None) -> None:
         """Pone en el panel la vista del módulo (o el panel vacío para elegir)."""
         self.env = env if widget is not None else ""
-        if self.widget is not None and self.widget is not widget:
-            self.body.removeWidget(self.widget)
+        want = self.empty if widget is None else widget
+        if self.area.widget() is not want:
+            self.area.takeWidget()
+            self.area.setWidget(want)
         self.widget = widget
-        if widget is not None:
-            self.empty.hide()
-            self.body.addWidget(widget, 1)
-            widget.show()
-        else:
-            self.empty.show()
+        want.show()
+        if widget is None:
             for e, b in self.pick_buttons.items():
                 b.setEnabled(self.host.can_use(e) and not self.host.shown_elsewhere(e, self.index))
         self.refresh()
+
+    def take(self) -> QWidget | None:
+        """Suelta la vista que tiene, sin borrarla."""
+        w, self.widget = self.widget, None
+        if w is not None and self.area.widget() is w:
+            self.area.takeWidget()
+        return w
 
     def refresh(self) -> None:
         if self.env:
@@ -362,10 +374,7 @@ class PaneHost(QWidget):
         st = self.shell.stack
         for f in self.frames:
             if f.widget is not None:
-                w = f.widget
-                f.body.removeWidget(w)
-                f.widget = None
-                st.addWidget(w)
+                st.addWidget(f.take())
         self.frames = []
         if self.split is not None:
             self.lay.removeWidget(self.split)
@@ -387,15 +396,11 @@ class PaneHost(QWidget):
             return
         for f in self.frames:
             if f.env == env and f.index != index:
-                f.body.removeWidget(w)
-                f.widget = None
+                f.take()
                 f.show_env("", None)
         f = self.frames[index]
         if f.widget is not None and f.widget is not w:      # la que había vuelve a su sitio de siempre
-            old = f.widget
-            f.body.removeWidget(old)
-            f.widget = None
-            self.shell.stack.addWidget(old)
+            self.shell.stack.addWidget(f.take())
         self._take(w)
         f.show_env(env, w)
         panes = [dict(p) for p in self.state["panes"]]

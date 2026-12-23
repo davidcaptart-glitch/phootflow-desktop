@@ -48,6 +48,18 @@ class TestPanes(unittest.TestCase):
         self.assertTrue(all(b.isEnabled() for b in self.sh.tabs.view_buttons.values()))
         self.assertIs(self.sh.stack.currentWidget(), self.sh.events)
 
+    def test_partir_la_vista_no_agranda_la_ventana(self):
+        sh, p = self.sh, self.p
+        wide = sh.minimumSizeHint().width()
+        for mode in ("split", "quad"):
+            p.set_mode(mode)
+            __import__("PySide6.QtWidgets", fromlist=["QApplication"]).QApplication.processEvents()
+            self.assertLessEqual(sh.minimumSizeHint().width(), max(wide, 1366), mode)
+            self.assertLessEqual(sh.minimumSizeHint().height(), 700, mode)
+        views = [f.widget for f in p.host.frames if f.widget is not None]
+        p.set_mode("one")
+        self.assertTrue(views and all(sh.stack.indexOf(w) >= 0 for w in views))
+
     def test_dividida_con_las_vistas_reales(self):
         sh, p = self.sh, self.p
         sh.tabs.view_buttons["split"].click()
