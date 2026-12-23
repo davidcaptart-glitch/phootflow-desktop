@@ -191,6 +191,24 @@ class LocalTests(unittest.TestCase):
         added = [x.text for m in r.e.messages for x in m.parts if isinstance(x, PV.Result)]
         self.assertTrue(any('"check"' in t and "Hola" in t or '"check"' in t for t in added[-3:]))
 
+    def test_small_model_looks_at_three_templates_at_most(self):
+        c = TE.call
+        tid = next(iter(__import__("graphics_engine").TEMPLATES))
+        script = [PV.Turn(stop=PV.TOOLS, calls=[c("graphics__templates__slots", template=tid)])
+                  for _ in range(SM.PEEKS + 1)]
+        script += [PV.Turn(stop=PV.TOOLS, calls=[c("graphics__doc__new", size="Instagram cuadrado")]),
+                   PV.Turn(stop=PV.TOOLS, calls=[c("finish", summary="Hecho.")])]
+        p = PV.FakeProvider(script)
+        p.small = True
+        e = ER.new_errand("Un post", [], "graphics", "fake", "fake-1")
+        e.stage = SM.START
+        r = EN.make_runner(self.cfg, e, p)
+        r.run_here()
+        res = [x.text for m in r.e.messages for x in m.parts if isinstance(x, PV.Result)]
+        self.assertIn("Ya has mirado 3 plantillas", res[SM.PEEKS])
+        self.assertNotIn("Ya has mirado", res[SM.PEEKS - 1])
+        self.assertNotIn("graphics__page__use_template", {s.name for s in p.requests[-1].tools})   # ya rellenando
+
     def test_small_model_gives_up_after_the_cap(self):
         c = TE.call
         p = PV.FakeProvider([PV.Turn(stop=PV.TOOLS, calls=[c("brief", facts=1)]) for _ in range(SM.RETRIES + 2)])

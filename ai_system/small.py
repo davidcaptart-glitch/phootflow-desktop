@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 RETRIES = 3
+PEEKS = 3               # plantillas que puede mirar por dentro antes de elegir una (menu-dia miró 15 de una en una)
 
 BRIEF, IDEAS, START, FILL = "brief", "ideas", "start", "fill"
 ORDER = (BRIEF, IDEAS, START, FILL)
@@ -26,17 +27,18 @@ STAGES = {
     FILL: ("graphics.page.fill", "graphics.templates.slots", "graphics.doc.read", "graphics.doc.check",
            "graphics.el.set_text", "graphics.el.add_text", "graphics.el.set_box", "graphics.el.set_color",
            "graphics.el.set_font", "graphics.el.add_shape", "graphics.page.background", "graphics.brand.add_logo",
-           "graphics.brand.use_palette", "graphics.brand.use_fonts", "graphics.el.add_photo", "graphics.page.use_template",
-           "finish",
+           "graphics.brand.use_palette", "graphics.brand.use_fonts", "graphics.el.add_photo", "finish",
            "ask_person"),
 }
-NEXT_ON = {"brief": IDEAS, "propose_ideas": START, "graphics.page.use_template": FILL, "graphics.doc.new": FILL}
+NEXT_ON = {"brief": IDEAS, "propose_ideas": START, "graphics.doc.new": FILL}
+# Ya rellenando no cambia de plantilla (menu-dia la cambió a medias y perdió lo escrito): eso se decide en START.
 HINT = {
     BRIEF: "Paso 1: la ficha (brief). Si te falta la medida, graphics_formats.",
     IDEAS: "Paso 2: propón 2 o 3 ideas (propose_ideas).",
-    START: "Paso 3: mira las plantillas (graphics.templates.list) y crea el diseño con graphics.doc.new dándole "
-           "`template` (y `size` con el nombre exacto de la medida). Si no hay fotos, elige una sin marcos de foto "
-           "(graphics.templates.slots dice cuántos tiene). Si ninguna encaja, solo con `size`.",
+    START: "Paso 3: mira las plantillas (graphics.templates.list), elige la que mejor encaja por su nombre y su medida "
+           "(como mucho mira 3 por dentro con graphics.templates.slots) y crea el diseño con graphics.doc.new dándole "
+           "`template` (y `size` con el nombre exacto de la medida). Si no hay fotos, elige una sin marcos de foto. "
+           "Si ninguna encaja, solo con `size`.",
     FILL: "Paso 4: rellena (graphics.page.fill, mira antes graphics.templates.slots), arregla los avisos de "
           "graphics.doc.check y termina (finish).",
 }

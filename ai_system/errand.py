@@ -162,6 +162,7 @@ class Errand:
     undone: dict = field(default_factory=dict)  # lo apartado al deshacer, para recuperarlo: {dir, state, results}
     long_warned: bool = False                   # ya se avisó del salto de precio por tokens
     stage: str = ""                             # modelo pequeño: en qué paso va (small.STAGES)
+    peeks: int = 0                              # modelo pequeño: plantillas miradas por dentro (small.PEEKS)
     bad_calls: int = 0                          # llamadas mal hechas o que fallaron (para la batería)
     question: dict | None = None                # lo pendiente: pregunta o ideas
     summary: str = ""
@@ -713,6 +714,13 @@ class Runner:
         if args is None or "__invalid_json__" in args:
             return PV.Result(c.id, json.dumps({"ok": False, "text": "Los parámetros no son un JSON válido: escríbelos "
                                                "otra vez como un objeto."}, ensure_ascii=False), True)
+        if (action_id(c.name) if "__" in c.name else c.name) == "graphics.templates.slots" \
+                and self.e.stage == SM.START:
+            self.e.peeks += 1
+            if self.e.peeks > SM.PEEKS:
+                return PV.Result(c.id, json.dumps({"ok": False, "text": f"Ya has mirado {SM.PEEKS} plantillas por dentro: "
+                                                   "elige una de ellas y crea el diseño con graphics.doc.new "
+                                                   "(template = su id)."}, ensure_ascii=False), True)
         errs = SM.schema_errors(spec.schema, args)
         if errs:
             return PV.Result(c.id, json.dumps({"ok": False, "text": "Parámetros mal: " + "; ".join(errs) + "."},
