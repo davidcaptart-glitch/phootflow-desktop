@@ -66,6 +66,14 @@ class Register(unittest.TestCase):
         self.assertFalse(any("UserChoice" in k for k in self.r.d))
         self.assertTrue(all(k.startswith("Software\\") for k in self.r.d))
 
+    def test_forms_files_by_their_name(self):
+        A.register(self.r)
+        self.assertEqual(self.r.get(r"Software\Classes\.pfweld\OpenWithProgids", A.PROG + "pfweld"), "")
+        self.assertEqual(self.r.get(rf"Software\Classes\{A.PROG}pfweld"), "Pieza soldada de PhootFlow")
+        self.assertEqual(self.r.get(A.CAPS + r"\FileAssociations", ".pfasm"), A.PROG + "pfasm")
+        from forms import kinds as K
+        self.assertEqual(A.OWN, {k.ext: k.name for k in K.KINDS.values()})
+
     def test_common_images_are_not_ticked(self):
         A.register(self.r)
         self.assertEqual(A.chosen(self.r), ["raw", "phone", "svg", "space"])

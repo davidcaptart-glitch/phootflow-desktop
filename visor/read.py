@@ -362,9 +362,81 @@ _engine = None
 
 
 def solid(path: str) -> dict:
-    """Un STEP con el motor de FORMS, que ya va en su propio proceso."""
-    global _engine
+    """Un STEP o un archivo de FORMS, con el motor de FORMS, que ya va en su propio proceso."""
     F.check(path)
+    return _forms(path) if F.ext_of(path) in F.FORMS else _step(path)
+
+
+def _forms(path: str) -> dict:
+    """Pieza, pieza soldada o ensamblaje (D-287): se ve el STEP que lleva dentro; sin él (versión gratuita) o sin motor, su
+    miniatura. La receta suelta de antes se rehace. El STEP se saca a una carpeta temporal, nunca junto al archivo."""
+    import shutil
+    import tempfile
+
+    from forms import doc as D
+    from forms import kinds as K
+    from forms import package as PK
+    try:
+        if not PK.is_package(path):
+            return _recipe(path, D.load(path), K)
+        r = PK.read(path, ("step", "png"))
+    except D.Newer:
+        raise Unreadable("newer") from None
+    except OSError:
+        raise Unreadable("locked") from None
+    except Unreadable:
+        raise
+    except Exception:                          # noqa: BLE001 — un ZIP de fuera
+        raise Unreadable("damaged") from None
+    what = K.KINDS.get(r["manifest"].get("kind"))
+    extra = {"what": what.name if what else "", "warn": "Se ve como estaba antes de los últimos cambios" if r["stale"] else ""}
+    why = ""
+    if r["step"]:
+        tmp = tempfile.mkdtemp(prefix="visor-")
+        try:
+            p = os.path.join(tmp, "solido.step")
+            with open(p, "wb") as f:
+                f.write(r["step"])
+            return {**_step(p), **extra}
+        except Unreadable as e:
+            why = e.code
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+    if r["png"]:
+        try:
+            im = _pack(_pillow(io.BytesIO(r["png"])))
+            say = "Solo su miniatura: " + ("falta el motor de FORMS" if why == "engine" else "su forma no se ha podido leer" if why
+                                           else "se guardó sin su forma exacta")
+            return {**extra, "warn": say, "picture": im}
+        except Unreadable:
+            pass
+    raise Unreadable(why or "shapeless")
+
+
+def _recipe(path: str, doc: dict, K) -> dict:
+    """La copia de trabajo o un `.pfform` de antes: sin STEP dentro. Un ensamblaje así solo lo sabe montar FORMS."""
+    global _engine
+    from forms import engine as FE
+    from library import models3d as M3
+    k = K.KINDS.get(K.of(doc))
+    if k is None or k.id == "assembly":
+        raise Unreadable("shapeless")
+    if FE.find() is None:
+        raise Unreadable("engine")
+    _engine = _engine or FE.Engine()
+    try:
+        sc, body = M3._solid_scene(_engine, path, None, seconds=60)
+    except (M3.ModelError, FE.EngineError, ValueError, OSError):
+        raise Unreadable("shapeless") from None
+    import numpy as np
+
+    from render3d import scene as SC
+    lo, hi = np.asarray(body["bbox"] if body.get("bbox") else SC.bbox(sc))
+    return {**_space(sc, {"format": "FORMS", "size_mm": (hi - lo).tolist(), "parts": 1, "notes": []}, True), "what": k.name, "warn": ""}
+
+
+def _step(path: str) -> dict:
+    global _engine
     from forms import engine as FE
     if FE.find() is None:
         raise Unreadable("engine")

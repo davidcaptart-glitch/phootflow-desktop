@@ -245,6 +245,67 @@ class Space(Base):
             self.assertEqual(([round(v) for v in r["size"]], r["mm"], r["solid"]), ([120, 60, 80], True, True))
 
 
+class FormsFiles(Base):
+    """D-287: `.pfpart`, `.pfweld`, `.pfasm` y el `.pfform` de antes."""
+
+    def test_same_extensions_as_forms(self):
+        from forms import kinds as K
+        self.assertEqual(F.FORMS, set(K.ALL))
+
+    def test_the_shape_inside(self):
+        self.addCleanup(R.close)
+        s = VF.step(self.at("s.step"))
+        if not s:
+            self.skipTest("sin el motor de FORMS")
+        with open(s, "rb") as f:
+            raw = f.read()
+        p, old = VF.forms(self.at("a.pfpart"), raw), VF.forms(self.at("b.pfweld"), raw, stale=True)
+        before = state(self.d)
+        r = R.solid(p)
+        self.assertEqual(([round(v) for v in r["size"]], r["what"], r["warn"], r["solid"]), ([120, 60, 80], "Pieza", "", True))
+        r = R.solid(old)
+        self.assertEqual(r["what"], "Pieza soldada")
+        self.assertIn("antes de los últimos cambios", r["warn"])
+        from forms import engine as FE
+        from unittest import mock
+        with mock.patch.object(FE, "find", return_value=None):
+            self.assertIn("falta el motor", R.solid(p)["warn"])
+        self.assertEqual(state(self.d), before)
+
+    def test_the_loose_recipe(self):
+        import json
+
+        from forms import engine as FE
+        if FE.find() is None:
+            self.skipTest("sin el motor de FORMS")
+        self.addCleanup(R.close)
+        p = self.at("vieja.pfform", json.dumps(VF.recipe()).encode())
+        self.assertEqual([round(v) for v in R.solid(p)["size"]], [120, 60, 80])
+
+    def test_only_its_little_picture(self):
+        r = R.solid(VF.forms(self.at("a.pfpart")))                       # así sale de la versión gratuita
+        self.assertEqual((r["picture"]["w"], r["picture"]["h"]), (300, 200))
+        self.assertIn("sin su forma exacta", r["warn"])
+        self.assertEqual(self.code(R.solid, VF.forms(self.at("b.pfpart"), png=False)), "shapeless")
+
+    def test_bad_ones(self):
+        import json
+        good = VF.forms(self.at("a.pfpart"))
+        with open(good, "rb") as f:
+            b = f.read()
+        self.assertEqual(self.code(R.solid, self.at("c.pfpart", b[:len(b) // 2])), "damaged")
+        self.assertEqual(self.code(R.solid, self.at("d.pfasm", b"\7" * 300)), "damaged")
+        with zipfile.ZipFile(good) as z:
+            all_ = {n: z.read(n) for n in z.namelist()}
+        m = json.loads(all_["manifiesto.json"])
+        m["version"] = 99
+        all_["manifiesto.json"] = json.dumps(m).encode()
+        with zipfile.ZipFile(self.at("n.pfpart"), "w") as z:
+            for n, v in all_.items():
+                z.writestr(n, v)
+        self.assertEqual(self.code(R.solid, self.at("n.pfpart")), "newer")
+
+
 class OtherProcess(Base):
     def client(self, **k):
         c = VC.Client(**k)

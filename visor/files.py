@@ -11,7 +11,8 @@ PHONE = {".heic", ".heif", ".hif", ".avif"}
 IMAGE = {".jpg", ".jpeg", ".jpe", ".jfif", ".png", ".webp", ".tif", ".tiff", ".bmp", ".gif"}
 DRAWING = {".svg"}
 MESH = {".glb", ".obj", ".stl", ".ply", ".3mf"}
-SOLID = {".step", ".stp"}
+FORMS = {".pfpart", ".pfweld", ".pfasm", ".pfform"}          # lo mismo que `forms.kinds.ALL`, sin cargarlo
+SOLID = {".step", ".stp"} | FORMS
 KINDS = {"raw": RAW, "image": IMAGE | PHONE, "svg": DRAWING, "mesh": MESH, "solid": SOLID}
 ALL = set().union(*KINDS.values())
 SPACE = ("mesh", "solid")                      # los que se ven en 3D
@@ -30,6 +31,8 @@ CODES = {
     "big": ("Es demasiado grande", "No se abre para no dejar el equipo sin memoria."),
     "unknown": ("Este archivo no se abre aquí", "El Visor abre fotos, RAW, SVG y modelos 3D."),
     "engine": ("Falta el motor de FORMS", "Para ver un STEP hace falta un componente que se instala una vez, desde PhootFlow."),
+    "newer": ("Es de una versión más nueva", "Actualiza PhootFlow para abrirlo."),
+    "shapeless": ("No lleva dentro cómo se ve", "Se guardó sin su forma ni su miniatura. Ábrelo en FORMS para verlo."),
     "library": ("Falta una pieza para este formato", "La instalación de PhootFlow no está completa en este equipo."),
     "slow": ("Tarda demasiado", "Se ha dejado de leer. El archivo no se ha tocado."),
     "crashed": ("No se ha podido leer", "El archivo ha parado al lector. No se ha tocado y puedes seguir con los demás."),

@@ -130,6 +130,36 @@ def models(folder: str) -> dict:
     return out
 
 
+def recipe(kind="part") -> dict:
+    """El documento de FORMS de la misma caja."""
+    from forms import doc as D
+    from tests.test_forms_combine import box as add
+    d = D.new_form("Caja")
+    add(D.first(d), 0, 0, 120, 60, 80)
+    d["kind"] = kind
+    return d
+
+
+def forms(path: str, step=b"", png=True, stale=False) -> str:
+    """Un archivo de FORMS como los que se guardan: con el STEP y la miniatura que se le den."""
+    from forms import package as PK
+    folder = os.path.dirname(path)
+    b = io.BytesIO()
+    Image.fromarray(picture(300, 200)).save(b, "PNG")
+    PK.write(path, recipe({".pfweld": "weld"}.get(os.path.splitext(path)[1], "part")), folder, step or None, b.getvalue() if png else None)
+    if stale:                                  # cambian la receta y el STEP se queda atrás
+        import json
+        with zipfile.ZipFile(path) as z:
+            all_ = {n: z.read(n) for n in z.namelist()}
+        doc = json.loads(all_[PK.DOC])
+        doc["name"] = "Otra"
+        all_[PK.DOC] = json.dumps(doc).encode()
+        with zipfile.ZipFile(path, "w") as z:
+            for n, v in all_.items():
+                z.writestr(n, v)
+    return path
+
+
 def step(path: str) -> str:
     """La misma caja en STEP, escrita por el motor de FORMS; "" si no está en el equipo."""
     from tests import forms_parts as P

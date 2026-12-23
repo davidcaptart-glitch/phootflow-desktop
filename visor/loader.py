@@ -208,6 +208,9 @@ class Loader(QObject):
 
     def _space(self, n, path, wake):
         r = self.quick.client.call("solid" if F.kind_of(path) == "solid" else "mesh", path=path)
+        if r.get("picture"):                   # un archivo de FORMS del que solo se ve la miniatura
+            p = r["picture"]
+            return self._show(n, to_qimage(p), (p["w"], p["h"]), "full", r["warn"])
         if n == self.token:
             self.model.emit(n, r)
 

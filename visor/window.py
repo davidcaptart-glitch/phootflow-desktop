@@ -405,7 +405,8 @@ class Window(QWidget):
         self.stack.setCurrentWidget(self.space)
         size = " · ".join(f"{tr(k)} {_size(v)}" for k, v in zip(("Ancho", "Fondo", "Alto"), r["size"]))
         what = f"{r['parts']} {tr('pieza') if r['parts'] == 1 else tr('piezas')}" if r["solid"] else f"{r['tris']:,} {tr('triángulos')}".replace(",", ".")
-        self._say(f"{size} {'mm' if r['mm'] else tr('(sin unidades)')} · {what}", tip="\n".join(r["notes"]))
+        size = f"{size} {'mm' if r['mm'] else tr('(sin unidades)')} · {what}"
+        self._say(f"{size} · {r['warn']}" if r.get("warn") else size, bool(r.get("warn")), "\n".join(r["notes"]))
         self._panel()
         self._bar()
 
@@ -455,7 +456,7 @@ class Window(QWidget):
         if self.panel.isHidden() or not self.path:
             return
         rows = [(tr(a), b) for a, b in self.rows]
-        if self.res and self.kind != "svg":
+        if self.res and self.kind not in ("svg", "solid"):
             rows.append((tr("Tamaño"), f"{self.res[0]} × {self.res[1]} px"))
         try:
             size = F.size_text(os.path.getsize(self.path))
@@ -463,6 +464,8 @@ class Window(QWidget):
             size = ""
         if self.info:
             i = self.info
+            if i.get("what"):
+                rows.append((tr("Tipo"), tr(i["what"])))
             rows += [(tr("Medidas"), " × ".join(_size(v) for v in i["size"]) + (" mm" if i["mm"] else "")),
                      (tr("Piezas"), str(i["parts"])), (tr("Triángulos"), f"{i['tris']:,}".replace(",", "."))]
             if not i["mm"]:
@@ -475,12 +478,12 @@ class Window(QWidget):
     def _bar(self):
         img = self.shown == "image"
         z = self.canvas.zoom
-        space, td = self.shown == "space", self.kind in F.SPACE
+        space, td = self.shown == "space", self.kind in F.SPACE and not img
         for ws, on in ((self.photo_ws, not td), (self.space_ws, td)):
             for w in ws:
                 w.setVisible(on)
                 w.setEnabled(space if td else img or w in (self.lock, self.look))
-        self.ruler.setVisible(self.kind == "solid")
+        self.ruler.setVisible(self.kind == "solid" and td)
         self.fit_b.setEnabled(img or space)
         if space:
             for d, on in ((self.looks, self._look_on), (self.views, self._view_on)):

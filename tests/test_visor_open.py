@@ -61,7 +61,8 @@ class Open(Base):
         self.assertEqual(of("a.svg"), ["vector", "graphics"])
         self.assertEqual(of("a.glb"), ["sculpt", "render"])
         self.assertEqual(of("a.stl"), ["sculpt"])
-        self.assertEqual(of("a.step"), ["forms"])
+        for e in (".step", ".pfpart", ".pfweld", ".pfasm", ".pfform"):
+            self.assertEqual(of("a" + e), ["forms"])
         self.assertEqual(of("a.exe"), [])
         import shell_open as SO
         self.assertTrue(all(d in SO.ENVS for ts in B.TARGETS.values() for d, _n, _t in ts))

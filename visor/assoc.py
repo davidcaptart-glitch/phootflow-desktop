@@ -27,8 +27,19 @@ GROUPS = (
     ("phone", "Fotos de móvil", "HEIC y AVIF", F.PHONE, True),
     ("image", "Imágenes corrientes", "JPG, PNG, WebP, TIFF…", F.IMAGE, False),
     ("svg", "Dibujos", "SVG", F.DRAWING, True),
-    ("space", "Modelos 3D", "GLB, OBJ, STL, PLY, 3MF y STEP", F.MESH | F.SOLID, True),
+    ("space", "Modelos 3D", "GLB, OBJ, STL, PLY, 3MF, STEP y FORMS", F.MESH | F.SOLID, True),
 )
+# en Windows, cada archivo de FORMS con su nombre (D-287). En la pregunta van con los modelos 3D
+OWN = {".pfpart": "Pieza", ".pfweld": "Pieza soldada", ".pfasm": "Ensamblaje"}
+
+
+def progs() -> list[tuple[str, str]]:
+    """(id, nombre del tipo) de todo lo que se registra."""
+    return [(g[0], g[1]) for g in GROUPS] + [(e[1:], f"{n} de PhootFlow") for e, n in OWN.items()]
+
+
+def prog(group: str, ext: str) -> str:
+    return PROG + (ext[1:] if ext in OWN else group)
 
 
 class Registry:
@@ -118,7 +129,7 @@ def register(reg=None) -> bool:
     reg = _reg(reg)
     before = chosen(reg) if registered(reg) else [g[0] for g in GROUPS if g[4]]
     try:
-        for g, name, _e, exts, _on in GROUPS:
+        for g, name in progs():
             key = rf"{CLASSES}\{PROG}{g}"
             reg.set(key, "", name)
             reg.set(key + r"\DefaultIcon", "", icon())
@@ -126,8 +137,9 @@ def register(reg=None) -> bool:
             reg.set(key + r"\Application", "ApplicationName", NAME)          # si no, «Abrir con» diría «Python»
             reg.set(key + r"\Application", "ApplicationIcon", icon())
             reg.set(key + r"\Application", "AppUserModelID", "PhootFlow.Visor")
+        for g, _n, _e, exts, _on in GROUPS:
             for e in exts:                     # un valor más en la lista de Windows: lo que hubiera sigue igual
-                reg.set(rf"{CLASSES}\{e}\OpenWithProgids", PROG + g, "")
+                reg.set(rf"{CLASSES}\{e}\OpenWithProgids", prog(g, e), "")
         reg.set(CAPS, "ApplicationName", NAME)
         reg.set(CAPS, "ApplicationIcon", icon())
         reg.set(CAPS, "ApplicationDescription", "Ver fotos, RAW, dibujos y modelos 3D. Solo mira: nunca cambia el archivo.")
@@ -145,7 +157,7 @@ def choose(groups, reg=None) -> None:
     for g, _n, _e, exts, _on in GROUPS:
         for e in exts:
             if g in groups:
-                reg.set(CAPS + r"\FileAssociations", e, PROG + g)
+                reg.set(CAPS + r"\FileAssociations", e, prog(g, e))
             else:
                 reg.drop(CAPS + r"\FileAssociations", e)
     reg.changed()
@@ -158,10 +170,11 @@ def unregister(reg=None) -> bool:
     try:
         reg.drop(APPS, NAME)
         reg.remove(CAPS.rsplit("\\", 1)[0])
-        for g, _n, _e, exts, _on in GROUPS:
+        for g, _n in progs():
             reg.remove(rf"{CLASSES}\{PROG}{g}")
+        for g, _n, _e, exts, _on in GROUPS:
             for e in exts:
-                reg.drop(rf"{CLASSES}\{e}\OpenWithProgids", PROG + g)
+                reg.drop(rf"{CLASSES}\{e}\OpenWithProgids", prog(g, e))
                 for key in (rf"{CLASSES}\{e}\OpenWithProgids", rf"{CLASSES}\{e}"):
                     if reg.empty(key):         # solo si no le queda nada de nadie
                         reg.remove(key)

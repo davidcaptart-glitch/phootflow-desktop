@@ -207,6 +207,12 @@ class Models(Base):
         os.remove(self.at("f.jpg"))
         self.assertEqual(state(self.d), before)
 
+    def test_forms_with_only_its_picture(self):
+        self.see(VF.forms(self.at("a.pfpart")))
+        self.assertEqual(self.w.shown, "image")
+        self.assertIn("Solo su miniatura", self.w.pill.text())
+        self.assertTrue(self.w.ruler.isHidden() and self.w.views["top"].isHidden() and not self.w.one.isHidden())
+
     def test_measure_in_mm(self):
         from visor.space import Space
         s = Space()
