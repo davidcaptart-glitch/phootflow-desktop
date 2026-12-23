@@ -9,9 +9,10 @@ PORTRAIT y CELEBRATION: marca, caducidad, «Enlaces compartidos», bandeja de co
   texto encima** (`overlay` del perfil); si no o no se sabe, el aviso va en `aviso_para_el_anuncio.txt` y en la lista
   CSV para ponerlo en el texto del anuncio, y la foto sale limpia.
 - **Portales** (`assets/realestate/portales.json`, mismo formato que las tiendas de PRODUCT: página oficial, fecha y
-  «sin comprobar»; los del usuario en `inmobiliaria\\portales\\<id>.json` mandan por id): la foto se reduce al ancho del
-  portal (nunca se amplía ni se recorta) y va a `<destino>/Portales/<portal>/<nn>-<estancia>.jpg`. Nunca pisa un
-  archivo que no hizo esta entrega (« 2»). Se puede cancelar: lo hecho queda apuntado.
+  «sin comprobar»; los del usuario en `inmobiliaria\\portales\\<id>.json` mandan por id): cada foto sale con su mejor
+  acabado (Edits, Studio o Events; RAW incluidos) por la pieza común `workspaces.photo_delivery.write_files`, reducida
+  al ancho del portal (nunca se amplía ni se recorta), en `<destino>/Portales/<portal>/<nn>-<estancia>.jpg`. Nunca
+  pisa un archivo que no hizo esta entrega («-2»). Se puede cancelar: lo hecho queda apuntado.
 - La entrega final por Drive sube esos archivos tal cual (sin marca, `final=True`).
 """
 from __future__ import annotations
@@ -33,7 +34,6 @@ MODULE = "realestate"
 PORTALES = "Portales"
 GALLERY_PX = 2048
 JPEG_Q = 90
-STATE = ".phootflow_entrega.json"
 
 
 # ------------------------------------------------------------------ perfiles
@@ -93,13 +93,6 @@ def _read(path: str) -> np.ndarray:
     return a[..., ::-1]
 
 
-def _width(rgb: np.ndarray, w: int) -> np.ndarray:
-    h0, w0 = rgb.shape[:2]
-    if w0 <= w:
-        return rgb                                    # nunca se amplía
-    return cv2.resize(rgb, (w, round(h0 * w / w0)), interpolation=cv2.INTER_AREA)
-
-
 def with_footer(rgb: np.ndarray, text: str) -> np.ndarray:
     """La foto con una franja al pie con el aviso (añadida debajo: no tapa nada de la foto)."""
     from PIL import Image, ImageDraw
@@ -130,76 +123,73 @@ def _name(i: int, x: dict) -> str:
 
 
 # ------------------------------------------------------------------ portales
-def _state(dest: str) -> dict:
-    try:
-        with open(os.path.join(dest, PORTALES, STATE), encoding="utf-8") as f:
-            st = json.load(f)
-        return st if isinstance(st, dict) and isinstance(st.get("made"), dict) else {"made": {}}
-    except (OSError, ValueError):
-        return {"made": {}}
+def _known(doc: dict) -> dict:
+    """Lo que ya hizo una entrega anterior de esta propiedad (para rehacerlo en el mismo sitio sin pisar nada más)."""
+    out = {}
+    for e in doc["deliveries"]:
+        if e.get("what") == "portals":
+            for f in e.get("files") or []:
+                out[os.path.normcase(f["path"])] = f
+    return out
 
 
-def _target(folder: str, base: str, st: dict, key: str) -> str:
-    old = st["made"].get(key)
-    if old and os.path.exists(old):
-        return old
-    p, n = os.path.join(folder, base + ".jpg"), 2
-    mine = set(st["made"].values())
-    while os.path.exists(p) and p not in mine:
-        p, n = os.path.join(folder, f"{base} {n}.jpg"), n + 1
-    return p
+def row_of(doc: dict, x: dict) -> dict:
+    """La fila de `workspaces.photo_delivery` de una ficha: su sesión de Events si sale de una (para el acabado de
+    Edits, Studio o Events), si no la carpeta de la foto. Un HDR o una composición es su propio archivo."""
+    path = RM.item_path(doc, x)
+    folder = os.path.normcase(os.path.dirname(os.path.abspath(path)))
+    ses = next((s for s in doc["sessions"] if os.path.normcase(os.path.abspath(s["folder"])) == folder),
+               {"folder": os.path.dirname(path), "out": ""})
+    return {"path": path, "name": os.path.basename(path), "stem": os.path.splitext(os.path.basename(path))[0],
+            "session": ses, "key": x["id"]}
 
 
 def export_portals(cfg: str, doc: dict, dest: str, portal_ids, progress=None, cancel=lambda: False) -> dict:
-    """Las fotos elegidas a la medida de cada portal. Devuelve la entrada guardada en `doc["deliveries"]`."""
+    """Las fotos elegidas, con su mejor acabado, a la medida de cada portal (`photo_delivery.write_files`: nunca pisa
+    ni amplía). Devuelve la entrada guardada en `doc["deliveries"]`."""
+    import workspaces.photo_delivery as FD
     ps = portals(cfg)
-    rows = MK.photos(doc, 200)
-    if not rows:
+    chosen = MK.photos(doc, 200)
+    if not chosen:
         raise ValueError("No hay fotos elegidas.")
     root = os.path.join(dest, PORTALES)
-    os.makedirs(root, exist_ok=True)
-    st = _state(dest)
-    files, notes, n, total = [], [], 0, len(rows) * len(portal_ids)
-    cancelled = False
-    for pid in portal_ids:
-        p = ps[pid]
-        folder = os.path.join(root, "".join(c for c in p["name"] if c.isalnum() or c in " .-_").strip())
-        os.makedirs(folder, exist_ok=True)
-        listing = []
-        for i, x in enumerate(rows):
-            if cancel():
-                cancelled = True
-                break
-            rgb = _width(_read(RM.item_path(doc, x)), p["width_px"])
-            warn = RM.disclosure(x)
-            if warn and p.get("overlay") is True:
-                rgb = with_footer(rgb, warn)
-            key = f"{pid}|{x['id']}"
-            out = _target(folder, _name(i, x), st, key)
-            _save_jpg(rgb, out)
-            st["made"][key] = out
-            files.append({"portal": pid, "item": x["id"], "path": out, "edit": x["edit"],
-                          "notice": warn, "in_image": bool(warn and p.get("overlay") is True)})
-            if warn and p.get("overlay") is not True:
-                listing.append(f"{os.path.basename(out)}: {warn}")
-            n += 1
-            if progress:
-                progress(n, total)
-        if listing:
-            with open(os.path.join(folder, "aviso_para_el_anuncio.txt"), "w", encoding="utf-8") as f:
-                f.write("Pon este aviso en el texto del anuncio (el portal no admite texto sobre la foto o no "
-                        "se ha comprobado):\n\n" + "\n".join(listing) + "\n")
-            notes.append(f"{p['name']}: {len(listing)} imagen(es) con modificaciones; el aviso va en "
-                         "«aviso_para_el_anuncio.txt», no sobre la foto.")
-        if cancelled:
-            break
-    with open(os.path.join(root, STATE), "w", encoding="utf-8") as f:
-        json.dump(st, f, ensure_ascii=False, indent=1)
-    write_csv(doc, files, os.path.join(root, "lista.csv"))
+    by_path = {RM.item_path(doc, x): x for x in chosen}
+    rows = [row_of(doc, x) for x in chosen]
+    order = {r["path"]: i for i, r in enumerate(rows)}
+
+    def folder_of(pid):
+        return os.path.join(root, "".join(c for c in ps[pid]["name"] if c.isalnum() or c in " .-_").strip())
+
+    # la medida del portal es el ancho: las fotos de un inmueble son horizontales (una vertical sale con ese alto)
+    specs = {pid: {"name": ps[pid]["name"], "long_px": ps[pid]["width_px"]} for pid in portal_ids}
+    res = FD.write_files(rows, specs, lambda r, i, pid: os.path.join(folder_of(pid), _name(i, by_path[r["path"]])
+                                                                   + ".jpg"),
+                         _known(doc), progress=progress, cancel=cancel)
+    files, notes = [], list(res["notes"]) + [f"{n}: {e}" for n, e in res["errors"]]
+    listing: dict[str, list[str]] = {}
+    for f in res["files"]:
+        x, pid = by_path[f["source"]], f["profile"]
+        warn = RM.disclosure(x)
+        inside = bool(warn and ps[pid].get("overlay") is True)
+        if inside:                                   # el aviso al pie, solo donde el portal admite texto encima
+            _save_jpg(with_footer(_read(f["path"]), warn), f["path"])
+        elif warn:
+            listing.setdefault(pid, []).append(f"{os.path.basename(f['path'])}: {warn}")
+        st = os.stat(f["path"])
+        files.append(dict(f, portal=pid, item=x["id"], edit=x["edit"], notice=warn, in_image=inside,
+                          size=st.st_size, mtime=st.st_mtime, n=order[f["source"]]))
+    for pid, lines in listing.items():
+        with open(os.path.join(folder_of(pid), "aviso_para_el_anuncio.txt"), "w", encoding="utf-8") as fh:
+            fh.write("Pon este aviso en el texto del anuncio (el portal no admite texto sobre la foto o no "
+                     "se ha comprobado):\n\n" + "\n".join(lines) + "\n")
+        notes.append(f"{ps[pid]['name']}: {len(lines)} imagen(es) con modificaciones; el aviso va en "
+                     "«aviso_para_el_anuncio.txt», no sobre la foto.")
+    if files:
+        write_csv(doc, files, os.path.join(root, "lista.csv"))
     entry = {"id": RM.new_id("e"), "kind": "delivery", "what": "portals", "t": time.time(), "dest": dest,
-             "portals": list(portal_ids), "files": files, "cancelled": cancelled, "notes": notes}
+             "portals": list(portal_ids), "files": files, "cancelled": res["cancelled"], "notes": notes}
     doc["deliveries"].append(entry)
-    RM.log(doc, f"Fotos para portales: {len(files)} archivo(s)" + (" (cancelado)" if cancelled else ""))
+    RM.log(doc, f"Fotos para portales: {len(files)} archivo(s)" + (" (cancelado)" if res["cancelled"] else ""))
     return entry
 
 
@@ -242,6 +232,7 @@ def plan_gallery(cfg: str, doc: dict) -> dict:
 def publish_gallery(drive, cfg: str, doc: dict, title: str = "", profile: str = "", days="default",
                     progress=None, cancel=lambda: False) -> dict:
     """Manda (o pone al día) la galería con enlace; cada imagen compuesta con su aviso al pie."""
+    import workspaces.photo_delivery as FD
     from collab.transport import module_share as MS
     plan = plan_gallery(cfg, doc)
     if not plan["rows"]:
@@ -252,11 +243,11 @@ def publish_gallery(drive, cfg: str, doc: dict, title: str = "", profile: str = 
         for i, x in enumerate(plan["rows"]):
             if cancel():
                 raise ValueError("Cancelado: no se ha enviado nada.")
-            rgb = _width(_read(RM.item_path(doc, x)), GALLERY_PX)
-            if RM.disclosure(x):
-                rgb = with_footer(rgb, RM.disclosure(x))
             p = os.path.join(tmp, f"{i:04d}.jpg")
-            _save_jpg(rgb, p)
+            FD.render(row_of(doc, x), p, GALLERY_PX, 92)          # el mejor acabado de la foto (RAW incluidos)
+            rgb = _read(p)
+            if RM.disclosure(x):
+                _save_jpg(with_footer(rgb, RM.disclosure(x)), p)
             items.append(MS.Item(p, _name(i, x) + ".jpg", key=x["id"], source=RM.item_path(doc, x)))
             if progress:
                 progress(i + 1, 2 * len(plan["rows"]))
