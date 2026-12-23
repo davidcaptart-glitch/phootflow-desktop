@@ -243,3 +243,264 @@ class Licencia005(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# Planes de prueba: precios con ids falsos, importes 0 (los de verdad los pone David, §11).
+PLANES = {"price_pho_m": ("PF-PHO", "mensual"), "price_des_m": ("PF-DES", "mensual"),
+          "price_crv_m": ("PF-CRV", "mensual"), "price_all_a": ("PF-ALL", "anual")}
+
+
+@unittest.skipIf(SKIP, SKIP)
+class Pagos008(unittest.TestCase):
+    """008: peticiones de compra y lo que hace un aviso del proveedor con las contrataciones (§5.2)."""
+    pg: Pg
+
+    @classmethod
+    def setUpClass(cls):
+        cls.pg = Pg("pf-licencias-008")
+        try:
+            cls.pg.start()
+        except RuntimeError as e:
+            raise unittest.SkipTest(str(e))
+        cls.pg.base(hasta="008")
+        for price, (prod, per) in PLANES.items():
+            cls.pg.sql(f"insert into public.planes (producto, nombre, periodo, precio_cent, stripe_price) "
+                       f"values ('{prod}', 'prueba', '{per}', 0, '{price}')")
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.pg.stop()
+
+    def sql(self, t):
+        return self.pg.sql(t)
+
+    def plan(self, price):
+        return self.sql(f"select id from public.planes where stripe_price = '{price}'")
+
+    def peticion(self, uid, price, desist="true"):
+        import json
+        return json.loads(self.sql(f"select licencia.peticion_crear('{uid}', '{self.plan(price)}', {desist})"))
+
+    def aplicar(self, sub, evento="evt"):
+        import json
+        return json.loads(self.sql(f"select licencia.pago_aplicar_suscripcion($j${json.dumps(sub)}$j$, '{evento}')"))
+
+    def sub(self, ref, lid, uid, estado="active", items=None, leida="2027-01-01T10:00:00Z", **extra):
+        items = items or (("si_" + ref, "price_des_m"),)
+        s = {"proveedor": "stripe", "ref": ref, "cliente": "cus_" + ref, "estado": estado,
+             "cancelar_al_final": False, "periodo_fin": "2027-02-01T10:00:00Z", "leida": leida,
+             "metadata": {"licencia": lid, "cuenta": uid},
+             "items": [{"ref": r, "price": p, "cantidad": 1} for r, p in items]}
+        s.update(extra)
+        return s
+
+    def contr(self, lid):
+        return self.sql(f"select string_agg(producto || ':' || estado, ',' order by producto, estado) "
+                        f"from public.contrataciones where licencia_id = '{lid}'")
+
+    # ---- aplicar y deshacer
+    def test_idempotente_y_down(self):
+        self.pg.apply("008_pagos.sql")
+        self.pg.apply("008_pagos_down.sql")
+        self.assertEqual(self.sql("select to_regclass('public.suscripciones') is null"), "t")
+        self.assertEqual(self.sql("select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace "
+                                  "where n.nspname = 'licencia' and p.proname like 'pago%'"), "0")
+        self.assertEqual(self.sql("select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace "
+                                  "where n.nspname = 'licencia' and p.proname = 'equipo'"), "1")   # la 005 sigue
+        self.assertEqual(self.sql("select v from public.ajustes where k = 'firma_privada'"), "no-tocar")
+        self.pg.apply("008_pagos_down.sql")
+        self.pg.apply("008_pagos.sql")
+        self.pg.apply("008_pagos.sql")
+        for fn in ("licencia.pago_aplicar_suscripcion", "licencia.pago_reembolso", "licencia.peticion_crear"):
+            self.assertNotIn("ajustes", self.sql(f"select prosrc from pg_proc where oid = '{fn}'::regproc"))
+
+    def test_permisos(self):
+        for rol in ("anon", "authenticated"):
+            self.assertEqual(self.sql(f"select has_function_privilege('{rol}', "
+                                      f"'licencia.pago_aplicar_suscripcion(jsonb, text)', 'execute')"), "f")
+            self.assertEqual(self.sql(f"select has_table_privilege('{rol}', 'public.suscripciones', 'select')"), "f")
+        self.assertEqual(self.sql("select has_function_privilege('service_role', "
+                                  "'licencia.pago_aplicar_suscripcion(jsonb, text)', 'execute')"), "t")
+
+    # ---- antes de pagar
+    def test_peticion(self):
+        uid = self.pg.user()
+        with self.assertRaisesRegex(PgError, "falta_desistimiento"):
+            self.peticion(uid, "price_des_m", "false")
+        with self.assertRaisesRegex(PgError, "cuenta_inactiva"):
+            self.peticion(self.pg.user(confirmed=False), "price_des_m")
+        p = self.peticion(uid, "price_des_m")
+        self.assertEqual(p["modo"], "checkout")
+        self.assertEqual(p["price"], "price_des_m")
+        p2 = self.peticion(uid, "price_pho_m")
+        self.assertEqual(p["licencia"], p2["licencia"])                       # una licencia personal
+        self.assertEqual(self.sql(f"select count(*) from public.licencias where cuenta_id = '{uid}'"), "1")
+        self.assertEqual(self.sql(f"select licencia.peticion_estado('{uid}', '{p['peticion']}')->>'estado'"),
+                         "creada")
+        otro = self.pg.user()
+        self.assertEqual(self.sql(f"select licencia.peticion_estado('{otro}', '{p['peticion']}')->>'estado'"),
+                         "no_existe")
+        # el plan de un producto que no se vende
+        self.sql("insert into public.planes (producto, periodo, precio_cent, stripe_price) "
+                 "values ('PF-FSH', 'mensual', 0, 'price_fsh_m')")
+        with self.assertRaisesRegex(PgError, "plan_no_valido"):
+            self.peticion(uid, "price_fsh_m")
+
+    def test_ya_incluido_y_modo_cambio(self):
+        uid = self.pg.user()
+        p = self.peticion(uid, "price_all_a")
+        self.aplicar(self.sub("sub_inc", p["licencia"], uid, items=(("si_inc", "price_all_a"),)))
+        with self.assertRaisesRegex(PgError, "ya_incluido"):
+            self.peticion(uid, "price_des_m")                                 # PF-ALL ya trae lo de PF-DES
+        uid2 = self.pg.user()
+        p2 = self.peticion(uid2, "price_des_m")
+        self.aplicar(self.sub("sub_cam", p2["licencia"], uid2, items=(("si_cam", "price_des_m"),)))
+        self.assertEqual(self.peticion(uid2, "price_pho_m")["modo"], "cambio")
+
+    # ---- avisos del proveedor
+    def test_alta_pagada_y_listo(self):
+        uid = self.pg.user()
+        p = self.peticion(uid, "price_des_m")
+        s = self.sub("sub_alta", p["licencia"], uid)
+        s["metadata"]["peticion"] = p["peticion"]
+        self.assertTrue(self.aplicar(s)["aplicado"])
+        self.assertEqual(self.contr(p["licencia"]), "PF-DES:activa")
+        import json
+        e = json.loads(self.sql(f"select licencia.peticion_estado('{uid}', '{p['peticion']}')"))
+        self.assertEqual(e, {"estado": "pagada", "producto": "PHOOTFLOW DESIGN"})
+        lic = json.loads(self.sql(f"select licencia.mis_licencias('{uid}')"))
+        self.assertEqual(lic[0]["contrataciones"][0]["producto"], "PF-DES")
+        self.assertEqual(lic[0]["suscripcion"], "sub_alta")
+        self.assertNotIn("clave", json.dumps(lic))
+
+    def test_repetido_y_desordenado(self):
+        uid = self.pg.user()
+        lid = self.peticion(uid, "price_des_m")["licencia"]
+        self.aplicar(self.sub("sub_ord", lid, uid, leida="2027-01-01T10:00:00Z"))
+        self.assertFalse(self.aplicar(self.sub("sub_ord", lid, uid, leida="2027-01-01T10:00:00Z"))["aplicado"])
+        self.aplicar(self.sub("sub_ord", lid, uid, estado="canceled", leida="2027-01-03T10:00:00Z",
+                              terminada="2027-01-03T10:00:00Z"))
+        r = self.aplicar(self.sub("sub_ord", lid, uid, estado="active", leida="2027-01-02T10:00:00Z"))
+        self.assertEqual(r["motivo"], "viejo")                                # llega tarde: no revive
+        self.assertEqual(self.contr(lid), "PF-DES:terminada")
+        self.assertEqual(self.sql(f"select count(*) from public.contrataciones where licencia_id = '{lid}'"), "1")
+
+    def test_evento_una_vez(self):
+        self.assertEqual(self.sql("select licencia.pago_evento_empezar('evt_1', 'stripe', 'x', 'sub')"), "nuevo")
+        self.assertEqual(self.sql("select licencia.pago_evento_empezar('evt_1', 'stripe', 'x', 'sub')"), "reintento")
+        self.sql("select licencia.pago_evento_marcar('evt_1', 'fallo')")
+        self.assertEqual(self.sql("select licencia.pago_evento_empezar('evt_1', 'stripe', 'x', 'sub')"), "reintento")
+        self.sql("select licencia.pago_evento_marcar('evt_1', null)")
+        self.assertEqual(self.sql("select licencia.pago_evento_empezar('evt_1', 'stripe', 'x', 'sub')"), "hecho")
+        self.assertEqual(self.sql("select intentos || ',' || (error is null) from public.pagos_eventos "
+                                  "where id = 'evt_1'"), "3,true")
+
+    def test_impago_14_dias(self):
+        uid = self.pg.user()
+        lid = self.peticion(uid, "price_des_m")["licencia"]
+        self.aplicar(self.sub("sub_imp", lid, uid, leida="2027-01-01T10:00:00Z"))
+        self.aplicar(self.sub("sub_imp", lid, uid, estado="past_due", leida="2027-01-05T10:00:00Z",
+                              primer_fallo="2027-01-05T09:00:00Z"))
+        self.assertEqual(self.contr(lid), "PF-DES:impagada")
+        g = "select to_char(gracia_hasta at time zone 'UTC', 'YYYY-MM-DD HH24') from public.contrataciones " \
+            f"where licencia_id = '{lid}'"
+        self.assertEqual(self.sql(g), "2027-01-19 09")
+        # un segundo aviso del impago no alarga la gracia
+        self.aplicar(self.sub("sub_imp", lid, uid, estado="past_due", leida="2027-01-08T10:00:00Z",
+                              primer_fallo="2027-01-08T09:00:00Z"))
+        self.assertEqual(self.sql(g), "2027-01-19 09")
+        # paga: vuelve a activa sin gracia; si no paga, Stripe la cancela y termina
+        self.aplicar(self.sub("sub_imp", lid, uid, leida="2027-01-10T10:00:00Z"))
+        self.assertEqual(self.sql(f"select estado || ',' || (gracia_hasta is null) from public.contrataciones "
+                                  f"where licencia_id = '{lid}'"), "activa,true")
+        self.aplicar(self.sub("sub_imp", lid, uid, estado="past_due", leida="2027-02-05T10:00:00Z",
+                              primer_fallo="2027-02-05T09:00:00Z"))
+        self.aplicar(self.sub("sub_imp", lid, uid, estado="canceled", leida="2027-02-19T10:00:00Z",
+                              terminada="2027-02-19T10:00:00Z"))
+        self.assertEqual(self.contr(lid), "PF-DES:terminada")
+
+    def test_cancelar(self):
+        uid = self.pg.user()
+        lid = self.peticion(uid, "price_des_m")["licencia"]
+        self.aplicar(self.sub("sub_can", lid, uid))
+        self.aplicar(self.sub("sub_can", lid, uid, cancelar_al_final=True, leida="2027-01-02T10:00:00Z"))
+        self.assertEqual(self.sql(f"select estado || ',' || cancelar_al_final from public.contrataciones "
+                                  f"where licencia_id = '{lid}'"), "activa,true")   # sigue hasta el fin del periodo
+        self.aplicar(self.sub("sub_can", lid, uid, estado="canceled", leida="2027-02-01T10:00:00Z",
+                              terminada="2027-02-01T10:00:00Z"))
+        self.assertEqual(self.contr(lid), "PF-DES:terminada")
+
+    def test_incompleta_no_da_nada(self):
+        uid = self.pg.user()
+        lid = self.peticion(uid, "price_des_m")["licencia"]
+        self.aplicar(self.sub("sub_inc2", lid, uid, estado="incomplete"))
+        self.assertIsNone(self.contr(lid) or None)
+        self.aplicar(self.sub("sub_inc2", lid, uid, estado="incomplete_expired", leida="2027-01-02T10:00:00Z"))
+        self.assertIsNone(self.contr(lid) or None)
+
+    def test_cambio_de_producto_y_anadido(self):
+        uid = self.pg.user()
+        lid = self.peticion(uid, "price_des_m")["licencia"]
+        self.aplicar(self.sub("sub_cp", lid, uid, items=(("si_a", "price_des_m"),)))
+        # sube PF-DES → PF-CRV en el mismo elemento y añade PF-PHO
+        self.aplicar(self.sub("sub_cp", lid, uid, items=(("si_a", "price_crv_m"), ("si_b", "price_pho_m")),
+                              leida="2027-01-02T10:00:00Z"))
+        self.assertEqual(self.contr(lid), "PF-CRV:activa,PF-DES:terminada,PF-PHO:activa")
+        # quita PF-PHO de la suscripción
+        self.aplicar(self.sub("sub_cp", lid, uid, items=(("si_a", "price_crv_m"),), leida="2027-01-03T10:00:00Z"))
+        self.assertEqual(self.contr(lid), "PF-CRV:activa,PF-DES:terminada,PF-PHO:terminada")
+        with self.assertRaisesRegex(PgError, "precio_desconocido"):
+            self.aplicar(self.sub("sub_cp", lid, uid, items=(("si_a", "price_nadie"),), leida="2027-01-04T10:00Z"))
+
+    def test_huerfano_y_lo_manual_no_se_toca(self):
+        uid = self.pg.user()
+        with self.assertRaisesRegex(PgError, "huerfano"):
+            self.aplicar(self.sub("sub_h", "00000000-0000-0000-0000-000000000000", uid))
+        otro = self.pg.user()
+        lid = self.pg.licence(uid, producto_pf="PF-PHO")                      # contratación manual
+        with self.assertRaisesRegex(PgError, "huerfano"):
+            self.aplicar(self.sub("sub_h2", lid, otro))                       # la cuenta no es la dueña
+        self.aplicar(self.sub("sub_h3", lid, uid))
+        self.aplicar(self.sub("sub_h3", lid, uid, estado="canceled", leida="2027-01-02T10:00:00Z",
+                              terminada="2027-01-02T10:00:00Z"))
+        self.assertEqual(self.contr(lid), "PF-DES:terminada,PF-PHO:activa")   # la manual sigue
+        with self.assertRaisesRegex(PgError, "huerfano"):                     # un elemento de otra licencia
+            self.aplicar(self.sub("sub_h4", self.peticion(otro, "price_des_m")["licencia"], otro,
+                                  items=(("si_sub_h3", "price_des_m"),)))
+        leg = self.sql(f"select id from public.licencias where clave = '{LEGADO}'")
+        self.assertEqual(self.contr(leg), "PF-ALL:activa")
+
+    def test_reembolso_total_quita_el_acceso(self):
+        import json
+        uid = self.pg.user()
+        lid = self.peticion(uid, "price_des_m")["licencia"]
+        self.aplicar(self.sub("sub_re", lid, uid, items=(("si_re", "price_des_m"),)))
+        self.sql("select licencia.pago_registrar_factura('{\"ref\": \"in_1\", \"cargo\": \"ch_1\", "
+                 "\"suscripcion\": \"sub_re\", \"importe_cent\": 1000, \"estado\": \"paid\"}')")
+        parcial = json.loads(self.sql("select licencia.pago_reembolso('stripe', 'ch_1', 're_1', 300, false, 'e1')"))
+        self.assertEqual(parcial, {"total": False})
+        self.assertEqual(self.contr(lid), "PF-DES:activa")
+        total = json.loads(self.sql("select licencia.pago_reembolso('stripe', 'ch_1', 're_2', 1000, true, 'e2')"))
+        self.assertEqual(total, {"total": True, "suscripcion": "sub_re"})
+        self.assertEqual(self.contr(lid), "PF-DES:terminada")
+        # un aviso posterior que aún dice «active» no la revive
+        self.aplicar(self.sub("sub_re", lid, uid, items=(("si_re", "price_des_m"),), leida="2027-01-05T10:00:00Z"))
+        self.assertEqual(self.contr(lid), "PF-DES:terminada")
+        # el mismo reembolso dos veces se apunta una
+        self.sql("select licencia.pago_reembolso('stripe', 'ch_1', 're_2', 1000, true, 'e2')")
+        self.assertEqual(self.sql("select count(*) from public.devoluciones"), "2")
+        with self.assertRaisesRegex(PgError, "huerfano"):
+            self.sql("select licencia.pago_reembolso('stripe', 'ch_nadie', 're_3', 1, true, 'e3')")
+
+    def test_compra_durante_la_prueba(self):
+        import json
+        uid = self.pg.user()
+        lid = self.sql(f"select licencia.prueba_empezar('{uid}', '{huella()}')->>'licencia_id'")
+        self.assertEqual(self.peticion(uid, "price_des_m")["modo"], "checkout")   # la prueba no cuenta como pagado
+        p = self.peticion(uid, "price_all_a")
+        self.assertEqual(p["licencia"], lid)                                  # misma licencia: no pierde días
+        self.aplicar(self.sub("sub_pr", lid, uid, items=(("si_pr", "price_all_a"),)))
+        lic = json.loads(self.sql(f"select licencia.mis_licencias('{uid}')"))
+        self.assertEqual(len(lic), 1)
+        self.assertIsNotNone(lic[0]["prueba_hasta"])
+        self.assertEqual(lic[0]["producto"], "PHOOTFLOW COMPLETE")
