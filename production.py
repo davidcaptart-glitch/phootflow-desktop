@@ -1315,16 +1315,29 @@ def spot_names(profile: dict) -> dict:
     return {k: _spot_name(profile, k) for k in TECH}
 
 
+# color CMYK con el que se ve cada tinta plana
+TECH_ALT = {"cut": "0 1 0 0", "crease": "1 0 0 0", "perf": "0 0.4 1 0", "drill": "0.5 1 0 0", "fold": "1 0 1 0",
+            "guide": "0 0 0 0.5", "die": "0 1 0.3 0", "hem": "1 0.4 0 0", "eyelet": "0 0.5 0.7 0.6"}
+# Los `write_tech_*` escriben trazados en mm de donde vengan ([(tipo, polilíneas, cerrado)], como `_tech_paths`): los
+# usan las capas técnicas de Flow y el corte de las planchas DTF (`dtf/cut.py`).
+
+
 def export_tech_pdf(doc: dict, i: int, path: str, profile: dict) -> dict:
     """PDF vectorial con SOLO las capas técnicas de la página i, al tamaño del corte + sangrado: una capa PDF
     (OCG) y una tinta plana (Separation, alternativa CMYK) por tipo, con el nombre del perfil (p. ej.
     «CutContour»). Así lo leen los RIP de corte que esperan esa tinta. Escrito a mano, sin librerías."""
     tw, th = trim_mm(doc, i, real=False)
-    b = px_to_mm(doc, doc["layout"].get("bleed", 0.0))
+    return write_tech_pdf(_tech_paths(doc, i), tw, th, path, profile, px_to_mm(doc, doc["layout"].get("bleed", 0.0)),
+                          doc.get("name", ""))
+
+
+def write_tech_pdf(paths: list, tw: float, th: float, path: str, profile: dict, b: float = 0.0, name: str = "",
+                   app: str = "Flow") -> dict:
+    """El PDF de `export_tech_pdf` con trazados en mm (`b` = sangrado alrededor de tw × th)."""
     W, H = (tw + 2 * b) * PT_PER_MM, (th + 2 * b) * PT_PER_MM
     stroke = float(profile.get("cut", {}).get("stroke_pt", 0.25))
     groups: dict = {}
-    for kind, lines, closed in _tech_paths(doc, i):
+    for kind, lines, closed in paths:
         groups.setdefault(kind, []).append((lines, closed))
     objs: list[bytes] = []
 
@@ -1334,12 +1347,10 @@ def export_tech_pdf(doc: dict, i: int, path: str, profile: dict) -> dict:
 
     kinds = list(groups)
     cs_ids, oc_ids = {}, {}
-    alt = {"cut": "0 1 0 0", "crease": "1 0 0 0", "perf": "0 0.4 1 0", "drill": "0.5 1 0 0", "fold": "1 0 1 0",
-           "guide": "0 0 0 0.5", "die": "0 1 0.3 0", "hem": "1 0.4 0 0", "eyelet": "0 0.5 0.7 0.6"}
     for k in kinds:
-        fn = add(f"<< /FunctionType 2 /Domain [0 1] /C0 [0 0 0 0] /C1 [{alt[k]}] /N 1 >>".encode())
-        name = re.sub(r"[^A-Za-z0-9_-]", "", _spot_name(profile, k)) or k
-        cs_ids[k] = add(f"[/Separation /{name} /DeviceCMYK {fn} 0 R]".encode())
+        fn = add(f"<< /FunctionType 2 /Domain [0 1] /C0 [0 0 0 0] /C1 [{TECH_ALT[k]}] /N 1 >>".encode())
+        spot = re.sub(r"[^A-Za-z0-9_-]", "", _spot_name(profile, k)) or k
+        cs_ids[k] = add(f"[/Separation /{spot} /DeviceCMYK {fn} 0 R]".encode())
         oc_ids[k] = add(f"<< /Type /OCG /Name ({TECH[k][0]}) >>".encode())
     ops = [f"{stroke:.3f} w 1 J 1 j".encode()]
     for n, k in enumerate(kinds):
@@ -1365,7 +1376,7 @@ def export_tech_pdf(doc: dict, i: int, path: str, profile: dict) -> dict:
     ocs = " ".join(f"{oc_ids[k]} 0 R" for k in kinds)
     root = add(f"<< /Type /Catalog /Pages {pages_id} 0 R /OCProperties << /OCGs [{ocs}] /D << /Order [{ocs}] "
                f"/ON [{ocs}] >> >> >>".encode())
-    info = add(f"<< /Producer (PhootFlow Flow) /Title ({re.sub(r'[()]', '', doc.get('name', ''))} - capas tecnicas) >>"
+    info = add(f"<< /Producer (PhootFlow {app}) /Title ({re.sub(r'[()]', '', name)} - capas tecnicas) >>"
                .encode("latin-1", "replace"))
     out = io.BytesIO()
     out.write(b"%PDF-1.6\n%\xe2\xe3\xcf\xd3\n")
@@ -1388,11 +1399,14 @@ def export_tech_pdf(doc: dict, i: int, path: str, profile: dict) -> dict:
 
 def export_tech_svg(doc: dict, i: int, path: str, profile: dict) -> str:
     """SVG en mm con un grupo por capa técnica (id = nombre de tinta del perfil), origen en el corte."""
-    tw, th = trim_mm(doc, i, real=False)
+    return write_tech_svg(_tech_paths(doc, i), *trim_mm(doc, i, real=False), path, profile)
+
+
+def write_tech_svg(paths: list, tw: float, th: float, path: str, profile: dict) -> str:
     out = [f'<svg xmlns="http://www.w3.org/2000/svg" width="{tw:.3f}mm" height="{th:.3f}mm" '
            f'viewBox="0 0 {tw:.3f} {th:.3f}">']
     groups: dict = {}
-    for kind, lines, closed in _tech_paths(doc, i):
+    for kind, lines, closed in paths:
         groups.setdefault(kind, []).append((lines, closed))
     stroke_mm = float(profile.get("cut", {}).get("stroke_pt", 0.25)) / PT_PER_MM
     for k, items in groups.items():
@@ -1417,11 +1431,21 @@ def export_tech_dxf(doc: dict, i: int, path: str, profile: dict) -> str:
     """DXF R12 en mm (y hacia arriba, origen en la esquina inferior izquierda del corte): una capa por tipo
     con el nombre de tinta del perfil. Taladros circulares como CIRCLE. Geometría para el taller: la máquina
     concreta añade sus herramientas, velocidades y orden de corte."""
-    import export_formats as EF
     tw, th = trim_mm(doc, i, real=False)
+    circles = []
+    for e in tech_elements(doc, i, ("drill", "eyelet")):
+        if e.get("shape") == "ellipse" and abs(e["w"] - e["h"]) < 0.5:
+            cx, cy = px_to_mm(doc, e["x"] + e["w"] / 2), px_to_mm(doc, e["y"] + e["h"] / 2)
+            circles.append((e["tech"], tw - cx if spec(doc).get("mirror") else cx, cy, px_to_mm(doc, e["w"]) / 2))
+    return write_tech_dxf(_tech_paths(doc, i), tw, th, path, profile, circles)
+
+
+def write_tech_dxf(paths: list, tw: float, th: float, path: str, profile: dict, circles=()) -> str:
+    """El DXF de `export_tech_dxf` con trazados en mm; `circles` = [(tipo, cx, cy, radio)] (los trazados de taladros y
+    ojales no se escriben: van como CIRCLE)."""
+    import export_formats as EF
     aci = {"cut": 6, "crease": 5, "perf": 30, "drill": 200, "fold": 3, "guide": 8, "die": 1, "hem": 150,
            "eyelet": 34}
-    paths = _tech_paths(doc, i)
     layers = list(dict.fromkeys(k for k, _, _ in paths))
     L = ["0", "SECTION", "2", "HEADER", "9", "$ACADVER", "1", "AC1009", "9", "$INSUNITS", "70", "4",
          "9", "$EXTMIN", "10", "0", "20", "0", "9", "$EXTMAX", "10", f"{tw:.3f}", "20", f"{th:.3f}", "0", "ENDSEC",
@@ -1429,13 +1453,9 @@ def export_tech_dxf(doc: dict, i: int, path: str, profile: dict) -> str:
     for k in layers:
         L += ["0", "LAYER", "2", _spot_name(profile, k), "70", "0", "62", str(aci[k]), "6", "CONTINUOUS"]
     L += ["0", "ENDTAB", "0", "ENDSEC", "0", "SECTION", "2", "ENTITIES"]
-    for e in tech_elements(doc, i, ("drill", "eyelet")):
-        if e.get("shape") == "ellipse" and abs(e["w"] - e["h"]) < 0.5:
-            cx, cy = px_to_mm(doc, e["x"] + e["w"] / 2), px_to_mm(doc, e["y"] + e["h"] / 2)
-            if spec(doc).get("mirror"):
-                cx = tw - cx
-            L += ["0", "CIRCLE", "8", _spot_name(profile, e["tech"]), "10", f"{cx:.4f}", "20", f"{th - cy:.4f}",
-                  "30", "0", "40", f"{px_to_mm(doc, e['w']) / 2:.4f}"]
+    for kind, cx, cy, radius in circles:
+        L += ["0", "CIRCLE", "8", _spot_name(profile, kind), "10", f"{cx:.4f}", "20", f"{th - cy:.4f}",
+              "30", "0", "40", f"{radius:.4f}"]
     for kind, lines, closed in paths:
         if kind in ("drill", "eyelet"):
             continue
@@ -1456,14 +1476,12 @@ def export_tech_eps(doc: dict, i: int, path: str, profile: dict) -> str:
     """EPS con las capas técnicas como trazos CMYK (EPS no tiene capas: cada tipo va comentado)."""
     tw, th = trim_mm(doc, i, real=False)
     W, H = tw * PT_PER_MM, th * PT_PER_MM
-    alt = {"cut": "0 1 0 0", "crease": "1 0 0 0", "perf": "0 0.4 1 0", "drill": "0.5 1 0 0", "fold": "1 0 1 0",
-           "guide": "0 0 0 0.5", "die": "0 1 0.3 0", "hem": "1 0.4 0 0", "eyelet": "0 0.5 0.7 0.6"}
     L = ["%!PS-Adobe-3.0 EPSF-3.0", f"%%BoundingBox: 0 0 {math.ceil(W)} {math.ceil(H)}",
          f"%%HiResBoundingBox: 0 0 {W:.3f} {H:.3f}", "%%Creator: PhootFlow Flow", "%%EndComments",
          f"{float(profile.get('cut', {}).get('stroke_pt', 0.25)):.3f} setlinewidth 1 setlinejoin"]
     for kind, lines, closed in _tech_paths(doc, i):
         L.append(f"% capa: {_spot_name(profile, kind)}")
-        L.append(f"{alt[kind]} setcmykcolor")
+        L.append(f"{TECH_ALT[kind]} setcmykcolor")
         for poly in lines:
             pts = [(x * PT_PER_MM, H - y * PT_PER_MM) for x, y in poly]
             L.append(f"newpath {pts[0][0]:.3f} {pts[0][1]:.3f} moveto " +

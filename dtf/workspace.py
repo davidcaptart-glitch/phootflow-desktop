@@ -24,7 +24,7 @@ DTF = register(Workspace(
                ("prepare_image", "Preparar imagen (tamaño real, ppp, fondo, transparencias)", "development"),
                ("white_ink", "Máscara de tinta blanca", "development"),
                ("gang_sheet", "Planchas", "development"),
-               ("cut", "Corte y vector", "planned"),
+               ("cut", "Corte", "development"),
                ("preflight", "Preflight DTF", "planned"),
                ("export", "Exportar para el RIP", "planned")),
     integrations=(("flow_assets", "Diseños por referencia en la biblioteca", "development"),

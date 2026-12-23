@@ -86,6 +86,20 @@ def design_box(design: dict, rot: int = 0) -> tuple[float, float] | None:
     return (size[1], size[0]) if turns else (size[0], size[1])
 
 
+def place_points(pts, size: tuple, rot: int, mirror: bool, x: float, y: float) -> list[tuple[float, float]]:
+    """Puntos en mm del diseño (su caja `size` sin girar, y hacia abajo) → mm de la plancha, con su espejo (primero) y su
+    giro en el sentido de las agujas. (x, y) = esquina de su caja ya girada. Es la única cuenta de colocación: la usan
+    el corte y la exportación."""
+    w, h = float(size[0]), float(size[1])
+    out = []
+    for px, py in pts:
+        if mirror:
+            px = w - px
+        qx, qy = {0: (px, py), 90: (h - py, px), 180: (w - px, h - py), 270: (py, w - px)}[rot % 360]
+        out.append((qx + x, qy + y))
+    return out
+
+
 def rects(sheet: dict, designs: dict) -> dict:
     """{id de elemento: (x, y, w, h)} de los elementos cuyo diseño tiene tamaño."""
     out = {}

@@ -366,6 +366,26 @@ proporcional y el canal de blanco con nombre. La vista combinada es una aproxima
 Pendiente: encaje por la forma real (máscara del alfa; medir antes de prometer tiempos), agrupar por cliente,
 copiar/pegar entre planchas y exportar la plancha (fase 7). Siguiente: fase 5, corte y vector.
 
+### Fase 5 hecha (23/12/2026): perfil del taller y corte
+
+- **Perfil DTF** (`dtf/profile.py`, sección `dtf` de `production.Profiles`; no hay otro almacén): film (ancho útil,
+  largo máximo, margen, separación, precio por metro), archivo (ppp, ppp mínimos, lado máximo, umbrales de
+  semitransparencia, espejo, convención de la máscara), tinta blanca y corte. Lo que el taller no ha dicho queda en
+  `null`; PhootFlow usa entonces un **punto de partida** y la interfaz lo dice («Sin decir · se usa N»). El
+  precio y el lado máximo no tienen punto de partida. `verified` lo marca quien haya hecho la prueba.
+- Capas del blanco: punto de partida ⊕ perfil ⊕ trabajo ⊕ diseño. El trabajo pasa a guardar solo lo que se cambia
+  (`white_own`; en los de antes, lo que seguía en el punto de partida se toma por no decidido).
+- **Corte** (`dtf/cut.py`, página «Corte»): contorno desde el alfa preparado con distancia en mm, siguiendo la forma o en
+  rectángulo, con o sin huecos, simplificado a una tolerancia en mm. Avisa de trozos y entradas más finos que los límites
+  del taller y dice dónde están; en la plancha, de cortes que se pisan o se salen. Guarda SVG, DXF (mm) y PDF con la tinta
+  plana de corte usando los escritores de las capas técnicas de Flow (`production.write_tech_*`, separados sin cambiar
+  un byte de lo que sale de Flow).
+- Una sola cuenta de colocación (`sheet.place_points`: espejo y luego giro) para el corte y la exportación; la miniatura de
+  la plancha ya enseña el espejo del diseño.
+
+Por verificar con una máquina real: que la plotter lea estos archivos y las marcas de registro (no se ponen: cada máquina
+usa las suyas).
+
 ### Texto original de las decisiones pendientes
 
 1. **Orden**: ¿DTF adelanta al piloto SIGNAGE y a TATTOO (y hace él la extracción H5a del motor de producción)?

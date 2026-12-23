@@ -87,9 +87,10 @@ def alpha_stats(alpha: np.ndarray, lo: int = 8, hi: int = 247) -> dict:
 
 
 def alpha_outline(alpha: np.ndarray, offset_px: float = 0.0, threshold: int = 24, min_area: float = 16.0,
-                  simplify: float = 0.8) -> list[np.ndarray]:
+                  simplify: float = 0.8, holes: bool = False) -> list[np.ndarray]:
     """Contornos exteriores de lo opaco (alfa > threshold) dilatados `offset_px`, en px de `alpha`. Para líneas de
-    corte, separaciones mínimas y colocación por forma. Polígonos (N, 2) float."""
+    corte, separaciones mínimas y colocación por forma. Polígonos (N, 2) float. Con `holes`, también los de los huecos de
+    dentro."""
     import cv2
     off = max(0, int(round(offset_px)))
     pad = off + 4
@@ -97,7 +98,7 @@ def alpha_outline(alpha: np.ndarray, offset_px: float = 0.0, threshold: int = 24
                            cv2.BORDER_CONSTANT, value=0)
     if off:
         m = cv2.dilate(m, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * off + 1, 2 * off + 1)))
-    cs, _ = cv2.findContours(m, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    cs, _ = cv2.findContours(m, cv2.RETR_CCOMP if holes else cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
     out = []
     for c in cs:
         if cv2.contourArea(c) < min_area:

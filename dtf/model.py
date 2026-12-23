@@ -17,6 +17,7 @@ import time
 import uuid
 
 import flow_assets as FA
+from dtf import cut as DC
 from dtf import prep as DP
 from dtf import profile as DPF
 from dtf import sheet as DSH
@@ -93,7 +94,9 @@ def _design(d: dict) -> dict | None:
            "steps": DP.clean_steps(d.get("steps")),
            "prep_px": _px(d.get("prep_px")),
            # tinta blanca: solo lo que este diseño cambia respecto al trabajo (dtf/white.py)
-           "white": DW.clean(d.get("white"), partial=True)}
+           "white": DW.clean(d.get("white"), partial=True),
+           # corte: igual, solo lo que este diseño cambia (dtf/cut.py)
+           "cut": DC.clean(d.get("cut"), partial=True)}
     o = d.get("origin")
     out["origin"] = dict(o) if isinstance(o, dict) and o.get("kind") in ("import", "library", "graphics", "vector",
                                                                          "fashion", "duplicate") else {"kind": "import"}
@@ -137,6 +140,7 @@ def normalize(doc: dict) -> dict:
         w = {k: v for k, v in w.items() if v != DW.DEFAULTS[k]}
     w["edits"] = []                             # los retoques a mano son de cada diseño
     d["white"], d["white_own"] = w, True
+    d["cut"] = DC.clean(d.get("cut"), partial=True)
     ids = {x["id"] for x in designs}
     sheets = []
     for x in d.get("sheets") or []:
@@ -286,6 +290,23 @@ def reset_white(doc: dict, did: str | None, keep_edits: bool = True) -> None:
     d = design(doc, did)
     edits = d.get("white", {}).get("edits") if keep_edits else None
     d["white"] = {"edits": edits} if edits else {}
+
+
+def cut_settings(doc: dict, d: dict | None, profile: dict | None = None) -> dict:
+    """Ajustes de corte que valen para el diseño: punto de partida ⊕ perfil del taller ⊕ trabajo ⊕ diseño."""
+    return DC.effective(doc.get("cut"), (d or {}).get("cut"), DC.from_profile(profile))
+
+
+def set_cut(doc: dict, did: str | None, **fields) -> None:
+    """Cambia el corte del trabajo (`did` None) o solo el de un diseño."""
+    d = doc if did is None else design(doc, did)
+    if d is None:
+        raise KeyError(did)
+    d["cut"] = DC.clean(dict(d.get("cut") or {}, **fields), partial=True)
+
+
+def reset_cut(doc: dict, did: str | None) -> None:
+    (doc if did is None else design(doc, did))["cut"] = {}
 
 
 def designs_by_id(doc: dict) -> dict:

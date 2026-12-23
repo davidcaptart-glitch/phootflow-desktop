@@ -8,6 +8,7 @@ Fases 1 a 4 (docs/dtf_production_auditoria.md §13): lo que existe de verdad.
 - Preparar (fase 2, dtf/prep_ui.py): pasos no destructivos con vista previa, avisos y recetas.
 - Tinta blanca (fase 3, dtf/white_ui.py): máscara del trabajo o del diseño, semitono, choke, retoques y vistas.
 - Planchas (fase 4, dtf/sheet_ui.py): film en mm, colocación automática rectangular y edición a mano.
+- Valores de DTF del taller (fase 5, dtf/profile_ui.py) y Corte (fase 5, dtf/cut_ui.py).
 Las secciones de las fases siguientes (planchas, tinta blanca, preflight, exportar) se ven en la navegación,
 pero no se pueden pulsar hasta que existan.
 """
@@ -23,6 +24,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog
                                QMessageBox, QPlainTextEdit, QSpinBox, QSplitter,
                                QToolButton, QVBoxLayout, QWidget)
 
+import dtf.cut_ui as DCU
 import dtf.model as DM
 import dtf.prep_ui as DPU
 import dtf.profile as DPF
@@ -42,7 +44,7 @@ LINK_TEXT = {"ok": "", "modified": "El archivo ha cambiado desde que se añadió
              "missing": "No se encuentra el archivo (se movió o se borró)."}
 # (icono, texto, existe ya): el orden de la especificación (§17)
 SECTION_KEYS = {"dashboard": "panel", "panel": "panel", "job": "job", "designs": "designs", "prep": "prep",
-                "white": "white", "sheets": "gang_sheet", "gang_sheet": "gang_sheet"}
+                "white": "white", "sheets": "gang_sheet", "gang_sheet": "gang_sheet", "cut": "cut"}
 
 
 def _label(text: str, kind: str = "") -> QLabel:
@@ -95,7 +97,8 @@ class DtfView(QWidget):
         self.prep = self.frame.add_page("prep", "Preparar", "wand", DPU.PrepPage(self))
         self.white = self.frame.add_page("white", "Tinta blanca", "mask", DWU.WhitePage(self))
         self.sheets = self.frame.add_page("gang_sheet", "Planchas", "layers", DSU.SheetPage(self))
-        self.frame.add_planned()          # Corte y vector, Preflight, Exportar: del catálogo
+        self.cut = self.frame.add_page("cut", "Corte", "vector", DCU.CutPage(self))
+        self.frame.add_planned()          # lo que quede por hacer, del catálogo
         self.frame.pageChanged.connect(self._go)
         for seq, fn in ((QKeySequence.Undo, self.undo), (QKeySequence.Redo, self.redo),
                         (QKeySequence("Ctrl+Shift+Z"), self.redo), (QKeySequence.Save, self.save_version)):
@@ -353,6 +356,8 @@ class DtfView(QWidget):
             self.white.refresh()
         elif key == "gang_sheet":
             self.sheets.refresh()
+        elif key == "cut":
+            self.cut.refresh()
 
     def show_section(self, key: str) -> None:
         self.frame.go(SECTION_KEYS.get(key, "panel"))
@@ -770,6 +775,8 @@ class DtfView(QWidget):
                 self.white.refresh()
             elif self.pages.currentWidget() is self.sheets:
                 self.sheets.refresh()
+            elif self.pages.currentWidget() is self.cut:
+                self.cut.refresh()
         finally:
             self._loading = False
 

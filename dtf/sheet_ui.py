@@ -503,6 +503,8 @@ class SheetPage(VK.Page):
         img = self.thumbs.get(self._thumb_key(d))
         if img is None or img.isNull():
             return None
+        if d.get("mirror"):
+            img = img.mirrored(True, False)
         turn = (d.get("rotation", 0) + rot) % 360
         if turn:
             img = img.transformed(QTransform().rotate(turn))
