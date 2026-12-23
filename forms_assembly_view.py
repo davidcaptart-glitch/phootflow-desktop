@@ -16,6 +16,7 @@ from PySide6.QtCore import QTimer
 import forms_files as FF
 import forms_mass_ui as MSU
 import forms_pictures as FP3
+import forms_send as SEND
 import history.live as HL
 from forms import assembly as A
 from forms import doc as D
@@ -696,6 +697,20 @@ class AssemblyView(FF.Files, Desk):
         self._touched(name)
         self.reload()
         return True
+
+    def to_render(self) -> bool:
+        """Todo el ensamblaje, a RENDER: cada copia un objeto, con sus materiales."""
+        return self._send(SEND.to_render, self.path())
+
+    def to_sculpt(self) -> bool:
+        return self._send(SEND.to_sculpt)
+
+    def _send(self, how, *a) -> bool:
+        self.save_now()
+        if self.why or not self.doc["copies"] or not os.path.isfile(self.path()):
+            self.ui.say(tr(self.why or "Añade antes una pieza: el ensamblaje está vacío"))
+            return False
+        return how(self, *a)
 
     def path(self) -> str:
         return A.STORE.path_of(self.cfg, self.doc["id"])

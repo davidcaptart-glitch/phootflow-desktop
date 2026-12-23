@@ -7,7 +7,7 @@
     update(doc, blobs, mid, read(cfg, source(doc, mid)))
 
 La prenda entra ya caída, con su color, su arte y el punto de su tela; el vehículo, con las láminas de su variante; la
-pieza, con un objeto por cuerpo y las roscas con su hélice (hace falta el motor de FORMS); la figura, con uno por parte. Aquí
+pieza o el ensamblaje, con un objeto por cuerpo o por copia, su material puesto y las roscas con su hélice (hace falta el motor de FORMS); la figura, con uno por parte. Aquí
 no se cambia nada de ellos: se corrigen en su módulo y la escena avisa. Lo movido, oculto o con otro material se respeta.
 """
 from __future__ import annotations
@@ -293,9 +293,16 @@ def _rows(store, cfg: str, kind: str, module: str) -> list[dict]:
             for r in store.list_projects(cfg) if r.get("parts")]
 
 
-def pieces(cfg: str) -> list[dict]:
+def _forms(path: str = ""):
+    """El almacén de una pieza o el de un ensamblaje, por la extensión."""
+    from forms import assembly as A
     from forms.store import STORE
-    return _rows(STORE, cfg, "part", "FORMS")
+    return A.STORE if path.lower().endswith(".pfasm") else STORE
+
+
+def pieces(cfg: str) -> list[dict]:
+    """Las piezas y los ensamblajes."""
+    return [r for s in (_forms(), _forms(".pfasm")) for r in _rows(s, cfg, "part", "FORMS")]
 
 
 def figures(cfg: str) -> list[dict]:
@@ -311,37 +318,31 @@ def _saved(store, cfg: str, src: dict, what: str) -> dict:
 
 
 def _piece_sig(d: dict) -> str:
-    """La receta: el nombre no se ve."""
-    return _sig("part", d["params"], [{k: v for k, v in p.items() if k != "name"} for p in d["parts"][:1]])
+    """La receta, los colores y los sitios: lo que se ve. Los nombres no, ni lo que se oculta solo para trabajar."""
+    def seen(p):
+        q = {k: v for k, v in p.items() if k not in ("name", "groups")}
+        gs = [{k: g[k] for k in ("ops", "color")} for g in p.get("groups") or () if g.get("color")]
+        return {**q, "groups": gs} if gs else q
+    if d.get("kind") == "assembly":
+        return _sig("assembly", d["params"], [seen(p) for p in d["parts"]], [(c["id"], c["part"], c["m"]) for c in d["copies"]])
+    p = d["parts"][0]                                                          # `look`: desde que llega con su material; las de antes, sin él, avisan
+    return _sig("part", d["params"], [seen(p)], *(["look"] if p.get("material") or p.get("materials") or p.get("weld") or p.get("paint") or p.get("groups") else []))
 
 
 def _read_piece(cfg: str, src: dict, progress=None) -> dict:
-    from forms import doc as FO
+    """Una pieza o un ensamblaje, con sus materiales puestos (`forms.look`)."""
     from forms import engine as EN
-    from forms import export as FX
-    from forms import gestures as FG
-    from forms.store import STORE
-    d = _saved(STORE, cfg, src, "La pieza")
-    part = FO.first(d)
+    from forms import look as LK
+    store = _forms(src.get("path") or "")
+    d = _saved(store, cfg, src, "La pieza")
     eng = EN.Engine()
     try:
-        r = eng.call("rebuild", {**FO.plan(part, common=d["params"], files=STORE.project_dir(cfg, d["id"])), "topology": True, "mesh": FORM_MESH},
-                     FX.HELIX_SECONDS if FX.helices(part) else None, progress=lambda f, *_a: progress(f) if progress else None)
-        if not r["body"]:
-            raise ValueError(f"«{d['name']}» no tiene volumen: ábrela en FORMS")
-        sc = FG.Shown(r).scene(part.get("color"), apart=True)[0]
+        sc, notes = LK.scene(cfg, d, eng, store.project_dir(cfg, d["id"]), FORM_MESH, progress=progress)
     except EN.EngineError as e:
         raise ValueError(f"No se puede traer «{d['name']}» de FORMS: {e}") from e
     finally:
         eng.close()
-    names = {f"body-{f['id']}": f.get("name") for f in part["features"]}
-    for k, n in enumerate(sc["nodes"], 1):
-        n["name"] = names.get(n["id"]) or (f"Cuerpo {k}" if len(sc["nodes"]) > 1 else "Pieza")
-        for p in sc["meshes"][n["mesh"]]["prims"] if n.get("mesh") else ():
-            p.pop("lines", None)
-    for m in sc["materials"].values():
-        m["name"], m["roughness"] = "Material de la pieza", 0.45
-    return {"scene": sc, "notes": [f"«{d['name']}»: {f['message']}" for f in r["failed"]], "sig": _piece_sig(d), "name": d["name"]}
+    return {"scene": sc, "notes": notes, "sig": _piece_sig(d), "name": d["name"]}
 
 
 def _figure_sig(d: dict) -> str:
@@ -363,8 +364,7 @@ def _now(cfg: str, s: dict) -> str:
     if s["kind"] == "vehicle":
         return _vehicle_sig(*_vehicle(cfg, s)[:3])
     if s["kind"] == "part":
-        from forms.store import STORE
-        return _piece_sig(_saved(STORE, cfg, s, "La pieza"))
+        return _piece_sig(_saved(_forms(s.get("path") or ""), cfg, s, "La pieza"))
     from sculpt.store import STORE
     return _figure_sig(_saved(STORE, cfg, s, "La figura"))
 

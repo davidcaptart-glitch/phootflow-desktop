@@ -328,6 +328,10 @@ class AssemblyUi(Ui):
         m.addAction(tr("Guardar") + "\tCtrl+S", lambda: v.save_now(True))
         m.addAction(tr("Guardar en una carpeta…") + "\tCtrl+Mayús+S", v.save_as)
         m.addAction(tr("Guardar para otros programas…") + "\tCtrl+E", v.export_dialog)
+        m.addSeparator()
+        m.addAction(tr("Llevar a RENDER"), v.to_render)
+        m.addAction(tr("Pasar a SCULPT"), v.to_sculpt)
+        m.addSeparator()
         old = m.addMenu(tr("Volver a una versión"))
         for r in v.versions()[:15]:
             when = time.strftime("%d/%m · %H:%M", time.localtime(r["when"]))

@@ -20,6 +20,7 @@ from PySide6.QtCore import QObject, QTimer, Signal
 from PySide6.QtWidgets import QApplication, QDialog, QFileDialog, QInputDialog, QMessageBox, QWidget
 
 import forms_colors_ui as CUI
+import forms_send as SEND
 import forms_combine_card as CC
 import forms_files as FF
 import forms_mass_ui as MSU
@@ -511,6 +512,8 @@ class FormsView(FF.Files, Desk):
             return self.delete(self.sel or self.chosen_ops())
         if tool == "to_render":
             return self.to_render()
+        if tool == "to_sculpt":
+            return self.to_sculpt()
         if not self.has_engine and tool not in ("select", "dim"):
             self.ui.say(tr("Falta el motor de FORMS: aquí solo se puede mirar"))
             tool = "select"
@@ -1135,10 +1138,16 @@ class FormsView(FF.Files, Desk):
         if self.fresh or not os.path.isfile(self.path()):
             self.ui.say(tr("Dibuja antes algo: la pieza está vacía"))
             return False
-        if self.shell is None or not hasattr(self.shell, "open_in"):
-            self.ui.say(tr("RENDER se abre desde la ventana de PhootFlow"))
+        return SEND.to_render(self, self.path())
+
+    def to_sculpt(self) -> bool:
+        """Una copia de la pieza, a una figura nueva de SCULPT."""
+        self.save_now()
+        why = self.file_ready(True)
+        if why:
+            self.ui.say(tr(why))
             return False
-        return bool(self.shell.open_in("render", None, "forms", True)) and self.shell.render.bring_item("part", self.path(), self.s.doc["id"])
+        return SEND.to_sculpt(self)
 
     def path(self) -> str:
         return ST.STORE.path_of(self.cfg, self.s.doc["id"])

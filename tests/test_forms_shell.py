@@ -241,6 +241,51 @@ class EnElShell(unittest.TestCase):
         self.assertEqual(self.v.part["color"], "#445566")
 
     @unittest.skipUnless(P.HAS and os.environ.get("QT_QPA_PLATFORM") != "offscreen", P.WHY + " o sin ventanas")
+    @unittest.skipUnless(P.HAS, P.WHY)
+    def test_to_render_and_sculpt_with_its_material(self):
+        from tests.test_forms_look import two
+        from tests.test_forms_mass_view import shoot
+        v, sh = self.v, self.sh
+        lib = {m["name"]: m for m in v.materials().all()}
+        wood, steel = (next(n for n, m in lib.items() if n.startswith(k)) for k in ("Roble", "Acero"))
+        d = two()
+        D.first(d)["material"], D.first(d)["materials"] = wood, {"f4": steel}
+        ST.STORE.save(v.cfg, d)
+        sh.switch("forms")
+        v._set_doc(d, False)
+        self.idle()
+
+        def until(ok):
+            end = time.time() + 90
+            while not ok() and time.time() < end:
+                app.processEvents()
+                time.sleep(.005)
+            self.assertTrue(ok(), self.said)
+        rv = sh.render
+        rv._warn = rv._info = self.said.append
+        self.assertTrue(v.to_render())
+        until(lambda: sh.env == "render" and any(m["source"].get("item") == d["id"] for m in rv.doc["models"].values()))
+        used = {rv.doc["materials"][q["mat"]]["name"] for m in rv.doc["meshes"].values() for q in m["prims"]}
+        self.assertLessEqual({wood, steel}, used)
+        shoot(sh, "ll_render")
+        mid = next(iter(rv.doc["models"]))
+        self.assertTrue(SO.go_back(sh, False))
+        self.assertEqual(sh.env, "forms")
+        v.change("Otro grosor", lambda p: D.get(p, "f4").update(distance=50.0))
+        self.idle()
+        v.to_render()                                            # otra vez: la misma, al día
+        until(lambda: sh.env == "render" and rv.states.get(mid) == "ok")
+        self.assertEqual(list(rv.doc["models"]), [mid])
+        SO.go_back(sh, False)
+        before = v.s.doc
+        sv = sh.sculpt
+        sv._warn = sv._info = self.said.append
+        self.assertTrue(v.to_sculpt())
+        until(lambda: sh.env == "sculpt" and len(sv.model.doc["parts"]) == 2 and not sv.busy)
+        self.assertEqual((sv.model.doc["name"], self.said), ("Tablero", []))
+        self.assertIs(v.s.doc, before)
+        shoot(sh, "ll_sculpt")
+
     def test_numbers_are_the_measure_while_drawing(self):
         self.sh.resize(1500, 900)
         self.sh.show()

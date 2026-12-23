@@ -33,7 +33,7 @@ from render3d import shots as SH
 
 tr = SL.tr
 MODEL_EXT = tuple(MI.EXTS)
-LINKED = {".pffashion": LNK.garments, ".pfsignage": LNK.vehicles, **dict.fromkeys((".pfpart", ".pfweld", ".pfform"), LNK.pieces), ".pfsculpt": LNK.figures}
+LINKED = {".pffashion": LNK.garments, ".pfsignage": LNK.vehicles, **dict.fromkeys((".pfpart", ".pfweld", ".pfasm", ".pfform"), LNK.pieces), ".pfsculpt": LNK.figures}
 PHOTO_EXT = (".hdr", ".jpg", ".jpeg", ".png")
 # escenas listas: luz, color o material del fondo, y objetivo
 READY = (("sand", "Joyería sobre arena", "jewelry", {"color": "#D9C7A6", "roughness": 0.95}, 105),

@@ -1578,6 +1578,15 @@ comprueba al releerlo (`tints`, la superficie de cada color). Ventana en `forms_
 el ensamblaje y en las miniaturas. `doc.uses` ya no cuenta como apoyo lo que solo rodeaba a una cara (borrar un agujero se llevaba los de después en esa cara).
 Pruebas: `tests/test_forms_colors.py` y `tests/test_forms_colors_view.py`.
 
+### 6.29 El material, en RENDER y en SCULPT (D-293)
+`forms/look.py` (sin Qt) prepara la escena de una pieza (un objeto por cuerpo) o de un ensamblaje (uno por copia) con sus materiales puestos. **Manda el
+material**; donde no hay, los colores de trabajo. Un material que no está en la biblioteca y no dice a cuál se parece va con su color, y se dice.
+- **RENDER** (`render3d/link.py`, `forms_send.to_render`): enlazado. Lo cambiado allí se respeta al actualizar y la pieza no cambia. Volver a llevarla
+  pone al día la que ya está. La huella no cuenta nombres ni lo oculto; las piezas con material traídas antes de esto avisan una vez, para recibirlo.
+- **SCULPT** (`forms_send.to_sculpt`): una copia sin enlace, en una figura nueva; cada cuerpo una parte, del color medio de su material. La malla se reparte
+  antes (`even`, ≈60 000–120 000 triángulos, sin mover la superficie ni abrirla): con los triángulos justos de un sólido no se puede esculpir.
+Pruebas: `tests/test_forms_look.py` y `tests/test_forms_shell.py`.
+
 ## 7. VECTOR → SCULPT → RENDER → GRAPHICS
 
 ### 7.1 Los tres niveles
