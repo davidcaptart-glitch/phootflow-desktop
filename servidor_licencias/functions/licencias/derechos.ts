@@ -171,3 +171,33 @@ export function resolve(
     sugerir_complete: sugerir,
   };
 }
+
+// ------------------------------------------------------------------ versión gratuita (D-274)
+// Copia exacta de `uso` en derechos.py: lo que va en el token como `uso`. Los módulos aún no lo aplican.
+export const USO_VERSION = 1;
+const ENTORNOS = ["events", "studio", "edits", "graphics", "vector", "fashion", "flow"];
+export const FAMILIAS: [string, string[]][] = [
+  ["PF-PHO", ["events", "studio", "edits"]], ["PF-CRV", ["graphics", "vector", "flow"]],
+  ["PF-FSH", ["fashion", "graphics", "vector"]], ["PF-3D", ["vector", "forms", "sculpt", "render"]],
+];
+export const LIMITES_GRATUITA = { export_max_px: 2048, marca: true, imprenta: false, espacios: false };
+export type Uso = {
+  v: number;
+  gratuita: boolean;
+  familias: string[];
+  entornos: Record<string, "completo" | "gratuita">;
+  limites: typeof LIMITES_GRATUITA;
+};
+
+export function uso(r: { derechos: Record<string, number | null> }): Uso {
+  const pagados = new Set(ENTORNOS.filter((e) => `environment.${e}.access` in (r.derechos ?? {})));
+  const entornos: Record<string, "completo" | "gratuita"> = {};
+  for (const e of ENTORNOS) entornos[e] = pagados.has(e) ? "completo" : "gratuita";
+  return {
+    v: USO_VERSION,
+    gratuita: pagados.size === 0,
+    familias: FAMILIAS.filter(([, es]) => es.every((e) => pagados.has(e))).map(([f]) => f),   // PF-3D: aún nunca
+    entornos,
+    limites: { ...LIMITES_GRATUITA },
+  };
+}

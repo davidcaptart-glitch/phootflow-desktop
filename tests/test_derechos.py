@@ -391,6 +391,56 @@ class ParidadTypeScript(unittest.TestCase):
             self.assertEqual(got, {"needs": D.needs_update(d, v), "minima": D.VERSION_DERECHOS}, (d, v))
 
 
+class UsoGratuita(unittest.TestCase):
+    """Contrato de la versión gratuita (D-274): lo que dice el token en `uso`. Los módulos aún no lo aplican."""
+
+    def test_sin_nada_es_la_gratuita(self):
+        u = D.uso(resolver([]))
+        self.assertTrue(u["gratuita"])
+        self.assertEqual(u["familias"], [])
+        self.assertEqual(set(u["entornos"].values()), {"gratuita"})
+        self.assertEqual(u["limites"], {"export_max_px": 2048, "marca": True, "imprenta": False, "espacios": False})
+
+    def test_una_familia_y_lo_demas_en_gratuita(self):
+        u = D.uso(resolver([contrato("PF-PHO")]))
+        self.assertFalse(u["gratuita"])
+        self.assertEqual(u["familias"], ["PF-PHO"])
+        self.assertEqual({e for e, m in u["entornos"].items() if m == "completo"}, {"events", "studio", "edits"})
+        self.assertEqual(u["entornos"]["fashion"], "gratuita")
+
+    def test_creative_no_es_fashion_aunque_compartan_graphics_y_vector(self):
+        u = D.uso(resolver([contrato("PF-CRV")]))
+        self.assertEqual(u["familias"], ["PF-CRV"])
+        self.assertEqual(u["entornos"]["fashion"], "gratuita")
+        self.assertEqual(u["entornos"]["graphics"], "completo")
+
+    def test_complete_da_las_tres_que_se_venden_nunca_3d(self):
+        u = D.uso(resolver([contrato("PF-ALL")]))
+        self.assertEqual(u["familias"], ["PF-PHO", "PF-CRV", "PF-FSH"])
+        self.assertEqual(set(u["entornos"].values()), {"completo"})
+
+    def test_revocada_o_vencida_vuelve_a_la_gratuita(self):
+        self.assertTrue(D.uso(resolver([contrato("PF-PHO")], licencia={"estado": "revocada"}))["gratuita"])
+        self.assertTrue(D.uso(resolver([contrato("PF-PHO", fin_periodo=T0 - 1)]))["gratuita"])
+
+    def test_paridad_con_typescript(self):
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("sin Node")
+        propios = [resolver([contrato(p)]) for p in PRINCIPALES] + [resolver([contrato("PF-PHO"), contrato("PF-FSH")])]
+        resueltos = propios + [D.resolve(c["licencia"], c["contrataciones"], c["concesiones"], c["catalogo"],
+                                         c["ahora"]) for c in CASOS] + [{"derechos": {}}]
+        p = subprocess.run([node, os.path.join(ROOT, "tests", "derechos_paridad.mjs")],
+                           input=json.dumps([{"uso": r} for r in resueltos]), capture_output=True, text=True,
+                           encoding="utf-8", timeout=60)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        for r, got in zip(resueltos, json.loads(p.stdout)):
+            self.assertEqual(got, D.uso(r))
+
+    def test_el_token_lo_lleva(self):
+        self.assertIn("uso: uso(r)", leer(os.path.join(ROOT, "servidor_licencias", "functions", "licencias",
+                                                       "index.ts")))
+
 _TODO = {g: None for g in D.ENV_GRANTS}
 _DES = {D.env_grant("graphics"): None, D.env_grant("vector"): None, D.AI_VECTORIZATION: None}
 VERSION_CASOS = [(_TODO, "0.1.0"), (_TODO, ""), (_DES, "0.12.2"), (_DES, "0.12.3"), (_DES, "0.12.10"),

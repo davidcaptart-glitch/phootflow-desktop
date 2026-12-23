@@ -110,6 +110,41 @@ importe exacto del servidor, así que el descuento nunca lo calcula Stripe. Lo d
   `tarifa` dice cuáles faltan. Sin preparar, comprar da `precio_no_listo`.
 - `mis_licencias`: cada contratación lleva `familias`, para enseñar una fila por familia.
 
+### 1.4 Pantallas y contrato de la versión gratuita (D-274 fases 3 y 4)
+
+**Pantallas** (lámina WebPrecios aprobada; web de la cuenta, `../PhootFlow-Mobile/apps/cuenta`, de IDENTITY):
+`/precios` (pública: familias, Completo y espacios con «Próximamente», Mensual/Anual, «Tu plan», prueba de 30 días,
+«Gratis o de pago» y tres totales de ejemplo; en el móvil, el total y «Comprar» abajo), `/comprar?f=…&p=…` (con
+sesión: pasos, «Revisa tu plan», la casilla del desistimiento, y según lo que ya paga «Si ya pagas… y añades…», «Si
+quitas…», «Ya lo tienes», «Cambia las familias de una en una» o «Elige el mismo periodo que ya pagas») y
+`/licencias` («Tu suscripción · importe · se renueva», una fila por familia con «Activa» o «Se acaba», las
+licencias de antes, founder y prueba como siempre, y sin nada de eso **Versión gratuita** con «Gratis», «Prueba
+terminada» o «Caducada la de pago»). **El navegador no suma nada**: cada total sale de `presupuesto`. Lo que
+necesita la pantalla y no estaba: `licencia.resumen_cuenta` (013) → `mis_licencias` da en cada licencia `pago`
+{precio_cent, periodo, renueva, familias, programado} y, arriba, `prueba_hasta` y `pago_terminado`. Lógica sin
+pantalla en `src/tienda.ts` (pruebas en `PhootFlow-Mobile/tests/tienda.test.ts`); recorrido con la tienda simulada
+en `tests/test_cuenta_e2e.py` `test_tienda` (`tests/fake_cuenta_web.py`: `presupuesto` = la misma cuenta que la 012,
+`/__falso/estado` para ver cada caso).
+
+**Contrato de la versión gratuita** (`derechos.uso` = `derechos.ts` `uso`, prueba de paridad en
+`tests/test_derechos.py` `UsoGratuita`). El token v2 lleva, además de `derechos`, `uso`:
+
+```
+uso = {"v": 1,
+       "gratuita": true | false,                 # ningún entorno pagado
+       "familias": ["PF-PHO", "PF-CRV", …],      # familias con todos sus entornos pagados (PF-3D aún nunca)
+       "entornos": {"events": "completo" | "gratuita", … los 7 de ENVIRONMENTS},
+       "limites": {"export_max_px": 2048, "marca": true, "imprenta": false, "espacios": false}}
+```
+
+Regla para los módulos (la pondrá otra sesión; aquí **no** se aplica nada): un entorno «completo» va como hoy; uno
+«gratuita» **se abre** y, al exportar, sale con la marca de PhootFlow quemada y como mucho a `export_max_px` por el
+lado largo, sin salidas de imprenta ni de taller (PDF de imprenta, paños, DXF, EPS, ficha técnica, DTF, láser) y sin
+espacios. Sale de los derechos, no del producto: quien paga Creative tiene Graphics, Vector y Flow completos y
+Fashion en gratuita. Pendiente para esa sesión: `entitlements.can_enter` hoy **cierra** un entorno sin derecho (con
+la gratuita debe abrirlo con límites), y hoy sin licencia no se entra en el programa (con la gratuita, ¿cuenta sin
+licencia o licencia «gratuita» automática?).
+
 ## 2. Recorrido del cliente, pantalla a pantalla
 
 ### 2.1 Comprar (persona)

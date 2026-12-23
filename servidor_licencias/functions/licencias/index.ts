@@ -11,7 +11,7 @@
 // Se despliega con verify_jwt = false: la app no lleva ninguna clave de Supabase.
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import * as ed from "npm:@noble/ed25519@2.1.0";
-import { type Catalogo, needsUpdate, resolve, VERSION_DERECHOS } from "./derechos.ts";
+import { type Catalogo, needsUpdate, resolve, uso, VERSION_DERECHOS } from "./derechos.ts";
 
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {
   auth: { persistSession: false },
@@ -148,7 +148,8 @@ Deno.serve(async (req) => {
       const r = await derechosDe(lic, emitido);
       // Una versión que no lee los derechos lo abriría todo: con una licencia parcial, que actualice antes
       if (needsUpdate(r.derechos, version)) return json(426, { error: "actualizar", minima: VERSION_DERECHOS });
-      Object.assign(datos, { v: 2, derechos: r.derechos, productos: r.productos });
+      // `uso` (D-274): versión gratuita, familias pagadas y límites al exportar; las versiones que no lo leen, lo ignoran
+      Object.assign(datos, { v: 2, derechos: r.derechos, productos: r.productos, uso: uso(r) });
     } catch (e) {
       console.error("derechos", e);
       // Sin migrar: token v1 (acceso completo, como antes). Cualquier otro fallo: 500, y la app sigue con su

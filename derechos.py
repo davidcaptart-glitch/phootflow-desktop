@@ -349,3 +349,36 @@ def resolve(licencia: dict, contrataciones: list[dict], concesiones: list[dict],
         "redundantes": sorted(str(r) for r in redundantes),
         "sugerir_complete": sugerir,
     }
+
+
+# ------------------------------------------------------------------ versión gratuita (D-274)
+# Contrato con la app: lo que dice el token en `uso` (además de `derechos`). Los módulos aún no lo aplican: eso será
+# otra sesión sobre este contrato (docs/licencias_web.md §1.4). Un módulo cuyo derecho de entorno está en
+# `derechos` va «completo»; los demás van en «gratuita»: se abren, pero exportan con los límites de abajo.
+USO_VERSION = 1
+# Las cuatro familias de D-274 y los módulos que da cada una (la de 3D aún no se vende: sus módulos no tienen
+# derecho de entorno y hoy se abren sin licencia, FREE_ENVIRONMENTS)
+FAMILIAS = {"PF-PHO": ("events", "studio", "edits"), "PF-CRV": ("graphics", "vector", "flow"),
+            "PF-FSH": ("fashion", "graphics", "vector"), "PF-3D": ("vector", "forms", "sculpt", "render")}
+# Límites de la versión gratuita (D-274, punto 1): exportar con la marca de PhootFlow y hasta 2048 px por el lado
+# largo; sin salidas de imprenta ni de taller (PDF de imprenta, paños, DXF, ficha técnica, DTF, láser); sin espacios.
+LIMITES_GRATUITA = {"export_max_px": 2048, "marca": True, "imprenta": False, "espacios": False}
+
+
+def uso(resuelto: dict) -> dict:
+    """Lo que va en el token como `uso`, a partir de lo que devuelve `resolve`. Determinista, sin fechas: el token ya
+    caduca con `hasta`.
+
+    gratuita  True si no da ningún entorno (solo la versión gratuita).
+    familias  las familias de FAMILIAS cuyos entornos están todos pagados, en el orden de FAMILIAS.
+    entornos  {entorno: "completo" | "gratuita"} de los 7 entornos con derecho (ENVIRONMENTS).
+    limites   los de la versión gratuita: valen para cada entorno «gratuita».
+    """
+    pagados = {e for e in ENVIRONMENTS if env_grant(e) in resuelto.get("derechos", {})}
+    return {
+        "v": USO_VERSION,
+        "gratuita": not pagados,
+        "familias": [f for f, es in FAMILIAS.items() if all(e in pagados for e in es)],   # PF-3D: aún nunca
+        "entornos": {e: "completo" if e in pagados else "gratuita" for e in ENVIRONMENTS},
+        "limites": dict(LIMITES_GRATUITA),
+    }
