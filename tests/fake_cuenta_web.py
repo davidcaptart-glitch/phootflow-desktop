@@ -297,12 +297,20 @@ class FakeCuenta(FakeAuth):
     # ---- función tienda (LICENSING, simulada para el hueco de la web)
     def _tienda(self, uid: str, form: dict):
         a = form.get("accion")
-        if a == "mis_licencias":
+        if a == "mis_licencias":                # la forma de licencia.mis_licencias (008, licencias-web)
+            c = lambda prod, nombre, periodo, fin: {"producto": prod, "nombre": nombre, "estado": "activa",
+                "fin_periodo": fin, "gracia_hasta": None, "cancelar_al_final": False, "origen": "legado" if not periodo
+                else "stripe", "periodo": periodo}
             return 200, {"licencias": [
-                {"licencia": "PF-••••-7Q2K", "producto": "PHOOTFLOW COMPLETE", "estado": "activa", "hasta": None,
-                 "equipos_max": 3, "equipos_usados": len(self.equipos.get(uid, [])), "origen": "clave"},
-                {"licencia": None, "producto": "Prueba de 14 días", "estado": "prueba", "hasta": "2027-01-05",
-                 "equipos_max": 1, "equipos_usados": 0, "origen": "prueba"}]}
+                {"licencia": "6f1c2b9e-0000-4000-8000-000000000001", "producto": "PHOOTFLOW COMPLETE",
+                 "origen": "manual", "estado": "activa", "clave_fin": "Q7Q2K", "caduca": None, "equipos_max": 3,
+                 "equipos_usados": len(self.equipos.get(uid, [])),
+                 "contrataciones": [c("PF-ALL", "PHOOTFLOW COMPLETE", None, None)], "prueba_hasta": None,
+                 "suscripcion": None},
+                {"licencia": "6f1c2b9e-0000-4000-8000-000000000002", "producto": "Prueba de PHOOTFLOW COMPLETE",
+                 "origen": "web", "estado": "activa", "clave_fin": "8H3KP", "caduca": None, "equipos_max": 1,
+                 "equipos_usados": 0, "contrataciones": [], "prueba_hasta": "2027-01-05T10:00:00Z",
+                 "suscripcion": None}]}
         if a == "mis_equipos":
             return 200, {"equipos": [{k: v for k, v in e.items() if k != "sin_sesion"} for e in self.equipos.get(uid, [])]}
         if a == "vincular":

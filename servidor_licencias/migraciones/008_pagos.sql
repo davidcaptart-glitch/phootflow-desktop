@@ -202,11 +202,13 @@ language sql security definer set search_path = '' as $$
     on conflict (proveedor, ref_cliente) do nothing
 $$;
 
--- «Mi cuenta › Licencias»: lo vigente de cada licencia de la persona (sin la clave: va aparte).
+-- «Mi cuenta › Licencias»: lo vigente de cada licencia de la persona. De la clave, solo el final (`clave_fin`).
 create or replace function licencia.mis_licencias(cuenta uuid) returns jsonb
 language sql stable security definer set search_path = '' as $$
     select coalesce(jsonb_agg(jsonb_build_object(
         'licencia', l.id, 'producto', licencia.producto_de(l.id), 'origen', l.origen, 'estado', l.estado,
+        'clave_fin', right(l.clave, 5), 'caduca', l.caduca, 'equipos_max', l.max_equipos,
+        'equipos_usados', (select count(*) from public.equipos e where e.licencia_id = l.id),
         'contrataciones', coalesce((select jsonb_agg(jsonb_build_object(
                 'producto', c.producto, 'nombre', p.nombre, 'estado', c.estado, 'fin_periodo', c.fin_periodo,
                 'gracia_hasta', c.gracia_hasta, 'cancelar_al_final', c.cancelar_al_final, 'origen', c.origen,

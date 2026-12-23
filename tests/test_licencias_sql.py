@@ -371,7 +371,10 @@ class Pagos008(unittest.TestCase):
         lic = json.loads(self.sql(f"select licencia.mis_licencias('{uid}')"))
         self.assertEqual(lic[0]["contrataciones"][0]["producto"], "PF-DES")
         self.assertEqual(lic[0]["suscripcion"], "sub_alta")
-        self.assertNotIn("clave", json.dumps(lic))
+        clave = self.sql(f"select clave from public.licencias where id = '{p['licencia']}'")
+        self.assertNotIn(clave, json.dumps(lic))                              # solo el final de la clave
+        self.assertEqual(lic[0]["clave_fin"], clave[-5:])
+        self.assertEqual((lic[0]["equipos_max"], lic[0]["equipos_usados"], lic[0]["caduca"]), (1, 0, None))
 
     def test_repetido_y_desordenado(self):
         uid = self.pg.user()
