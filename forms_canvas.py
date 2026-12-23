@@ -87,6 +87,7 @@ class FormsViewer(SceneViewer):
         self.transformed.connect(self._placed)
         self.role_at: dict[str, np.ndarray] = {}      # dónde está cada cuerpo
         self.roles: dict[str, str] = {}       # al combinar: {cuerpo: «piece» | «tool»}
+        self.blank = None                    # el bruto del láser alrededor de la pieza (`forms_laser_view`)
         self.balance = None                   # el centro de gravedad: {at, text, soft} (`forms_mass_ui`)
         self.skins: dict = {}                 # «Ver materiales»: {cuerpo: (material, texturas)}
         self.skel = None                      # lo de una pieza soldada (`forms_weld_canvas.Layer`)
@@ -633,9 +634,13 @@ class FormsViewer(SceneViewer):
         elif not self.draft and not self._push:
             self.mousePressEvent(e)
 
+    laser_click = None                       # con «Piezas para láser», quién se queda el clic
+
     def _click(self, x: float, y: float, add: bool) -> None:
         """Un clic que no dibuja: elegir caras, aristas o un contorno."""
         w = self.work
+        if self.laser_click and self.laser_click(x, y):
+            return
         if self.skel and self.skel.click(x, y, add):
             return
         if w == "unfold":
@@ -797,6 +802,9 @@ class FormsViewer(SceneViewer):
             if self.balance:
                 from forms_mass_ui import paint
                 paint(p, self.layout3d.cams[i], w, h, self.balance)
+            if self.blank:
+                from forms_laser_view import paint
+                paint(p, self.layout3d.cams[i], w, h, self.blank)
             if self.tags or self.lost_at:
                 import forms_colors_ui
                 forms_colors_ui.paint(p, self.layout3d.cams[i], w, h, self.tags, self.lost_at)

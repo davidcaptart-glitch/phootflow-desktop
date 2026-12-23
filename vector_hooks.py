@@ -37,6 +37,8 @@ def install(view) -> None:
     VTEU.install(view)
     import vector_return                      # «Volver a FORMS» con el desplegado de una chapa (D-275)
     vector_return.install(view)
+    import vector_laser                       # una pieza para láser que ha cambiado en FORMS (D-300)
+    vector_laser.install(view)
 
 
 # ------------------------------------------------------------------ entradas de menú desde el registro

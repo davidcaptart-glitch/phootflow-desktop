@@ -43,6 +43,7 @@ TOOLS = {
     "flange": ("sheet.flange", "Chapa: pestaña", (), "ala solapa doblar pliegue reborde"),
     "unfold": ("sheet.unfold", "Chapa: desplegar", (), "desarrollo abrir plegado plano factor k corte laser"),
     "mass": ("check.mass", "Peso y centro de gravedad", (), "kilos pesar masa gravedad equilibrio volumen superficie"),
+    "laser": ("check.laser", "Piezas para láser", (), "cortar chapa plancha dxf bruto contorno oxicorte plasma"),
     "dim": ("measure.tape", "Medir", ("D", "T"), "distancia cinta metrica mm cota"),
 }
 # herramienta de un ensamblaje → lo mismo (mover, girar y elegir son las de la pieza)
@@ -55,6 +56,7 @@ ASSEMBLY = {
     "angle": ("asm.angle", "Unir piezas: ángulo", (), "grados inclinar bisagra"),
     "clash": ("asm.clash", "Ensamblaje: choques", (), "interferencias colision solape"),
     "mass": ("asm.mass", "Ensamblaje: peso y centro de gravedad", (), "kilos pesar masa gravedad equilibrio"),
+    "laser": ("asm.laser", "Ensamblaje: piezas para láser", (), "cortar chapa plancha dxf bruto contorno"),
     "list": ("asm.list", "Ensamblaje: lista de materiales", (), "despiece piezas cantidades"),
 }
 # herramienta de una pieza soldada → lo mismo

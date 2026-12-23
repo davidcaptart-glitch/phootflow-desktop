@@ -517,7 +517,7 @@ class FormsView(FF.Files, Desk):
         if not self.has_engine and tool not in ("select", "dim"):
             self.ui.say(tr("Falta el motor de FORMS: aquí solo se puede mirar"))
             tool = "select"
-        if tool in ("unfold", "flange") and not D.has_body(self.part):
+        if tool in ("unfold", "flange", "laser") and not D.has_body(self.part):
             self.ui.say("Haz antes la base: un dibujo y «Empujar» con el espesor de la chapa. O trae un STEP plegado")
             tool = "select"
         if tool == "hole" and (self.feature() or {}).get("type") == "hole":
@@ -543,10 +543,10 @@ class FormsView(FF.Files, Desk):
             self.mix = CC.fresh()
             for k in have if len(have) == 2 else picked:       # con dos está claro cuáles son; al revés, con ⇄
                 self.mix = CC.pressed(self.mix, k)
-        if tool == "mass":                                   # se mira la pieza entera, no una operación
+        if tool in ("mass", "laser"):                        # se mira la pieza entera, no una operación
             self.sel, self.group, self.picked, self.mass["write"] = "", "", [], False
             self.v.mark("")
-        self.v.set_work("select" if tool in ("mass", "bucket") else tool)
+        self.v.set_work("select" if tool in ("mass", "bucket", "laser") else tool)
         if tool in CC.TOOLS:
             self.v.apart = False
             self.preview()

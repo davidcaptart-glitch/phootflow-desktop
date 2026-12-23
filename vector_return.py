@@ -55,7 +55,12 @@ class ReturnNote(QFrame):
         on = self.pending()
         if on:
             name = (self.v.doc.get("name") or "").rsplit(" · " + SL.tr("desplegado"), 1)[0]
-            self.text.setText(SL.tr("Desplegado de «{n}», a tamaño real. Es un dibujo nuevo: la pieza no cambia.").format(n=name))
+            ln = self.v.doc.get("laser")
+            if ln:
+                k = len(ln["pieces"])
+                self.text.setText((SL.tr("1 pieza de «{n}», a tamaño real y enlazada.") if k == 1 else SL.tr("{k} piezas de «{n}», a tamaño real y enlazadas.")).format(k=k, n=ln["name"]))
+            else:
+                self.text.setText(SL.tr("Desplegado de «{n}», a tamaño real. Es un dibujo nuevo: la pieza no cambia.").format(n=name))
             self.text.setTextFormat(Qt.PlainText)
         self.setVisible(on)
         self.place()

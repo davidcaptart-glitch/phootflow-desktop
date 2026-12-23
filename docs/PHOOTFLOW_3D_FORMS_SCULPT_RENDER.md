@@ -1608,6 +1608,25 @@ La pieza de FORMS no cambia: lo elegido va aparte, en `part["laser"][cuerpo]` (`
 
 Pruebas con resultado conocido: `tests/test_forms_laser.py`.
 
+### 6.31 Piezas para láser: ventana y enlace con VECTOR (D-300)
+
+`forms_laser_view.LaserDesk` es la misma mesa en la pieza («Taller»), la soldada («Lista») y el ensamblaje («Materiales»), herramienta `laser`.
+
+- **Una pieza**: «Bruto» = el bruto transparente alrededor de la pieza en el 3D, por dónde se corta (tocar otra cara lo cambia), qué cantos llevan creces
+  (tocar un canto lo quita), la plancha y los pesos; en rojo si la pieza asoma, y entonces no se puede sacar. «Agujeros» = el contorno al lado y cada agujero
+  o rebaje con sus opciones.
+- **Varias**: tabla por material y grueso con casilla, y «No van al láser» con su motivo. Una fila enseña su contorno; «Ver y cambiar» la abre de cerca.
+- Todo lo que se elige se guarda con la pieza y se deshace, sin rehacer el sólido. Se calcula en el proceso del motor, solo lo que cambia, con Cancelar.
+- **Cifras del taller** (`ShopDialog`): planchas, grueso máximo y creces; el agujero más pequeño, el mismo que usa la chapa. «Acero S235» usa lo escrito para
+  «Acero» si no tiene lo suyo (`laser.figures`).
+- **DXF** (`DxfDialog`): por pieza o por grueso; no está en la versión gratuita. Si la pieza cambia después, se dice de qué día es el DXF viejo.
+- **VECTOR enlazado** (`forms/laser_link.py`, `vector_laser.ChangeNote`): el dibujo guarda la receta de cada pieza. Si cambia en FORMS, VECTOR lo dice con lo que
+  cambia y espera: «Actualizar» la rehace en su sitio en un paso de Ctrl+Z (si se había retocado aquí, pregunta antes) o «Dejarla así» hasta el próximo cambio.
+
+Límite: lo elegido para un agujero va por su medida; si cambia el diámetro, vuelve a la propuesta.
+
+Pruebas: `tests/test_forms_laser_view.py` y el enlace en `tests/test_forms_laser.py`.
+
 ## 7. VECTOR → SCULPT → RENDER → GRAPHICS
 
 ### 7.1 Los tres niveles

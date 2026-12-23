@@ -30,7 +30,7 @@ from forms_assembly_canvas import JOIN, TYPED
 from forms_move_card import TOOLS as PLACE
 from forms_view import CAD_EXT, MESH, Desk, _Bg, num, tr
 
-TABS = {"add": "piezas", "copy": "piezas", **dict.fromkeys(JOIN, "unir"), "clash": "choques", "list": "materiales", "mass": "materiales"}      # herramienta → pestaña
+TABS = {"add": "piezas", "copy": "piezas", **dict.fromkeys(JOIN, "unir"), "clash": "choques", "list": "materiales", "mass": "materiales", "laser": "materiales"}      # herramienta → pestaña
 
 
 def size_text(size) -> str:
@@ -276,7 +276,7 @@ class AssemblyView(FF.Files, Desk):
             elif A.item(self.doc, "copies", self.sel[0]).get("fixed"):
                 self.ui.say("Está quieta: suéltala para moverla")
         self.mass["write"] = False
-        self.v.set_work("select" if tool == "mass" else tool)
+        self.v.set_work("select" if tool in ("mass", "laser") else tool)
         self.toolChanged.emit(tool)
         self.marks()
         self.changed.emit()

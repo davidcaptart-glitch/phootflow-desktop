@@ -35,10 +35,11 @@ TOOLS = (
                  ("rotate", "Girar", "Tira de un aro; las uniones se respetan", "", 1))),
     ("Comprobar", (("clash", "Choques", "Qué piezas se meten una en otra, y cuánto", "", 1),
                    ("list", "Lista de materiales", "Una fila por pieza, con todas sus copias", "", 1),
-                   ("mass", "Peso y centro", "Lo que pesa, dónde tiene el centro y qué falta por saber", "", 1))),
+                   ("mass", "Peso y centro", "Lo que pesa, dónde tiene el centro y qué falta por saber", "", 1),
+                   ("laser", "Piezas para láser", "El contorno de cada pieza, en bruto o acabada, para VECTOR o DXF", "", 1))),
 )
 ACTION = {"select": "edit.select", "move": "edit.move", "rotate": "edit.rotate", "add": "asm.add", "copy": "asm.copy", "fixed": "asm.fixed",
-          "faces": "asm.faces", "axes": "asm.axes", "angle": "asm.angle", "clash": "asm.clash", "list": "asm.list", "mass": "asm.mass"}
+          "faces": "asm.faces", "axes": "asm.axes", "angle": "asm.angle", "clash": "asm.clash", "list": "asm.list", "mass": "asm.mass", "laser": "asm.laser"}
 TABS = (("piezas", "Piezas"), ("unir", "Unir"), ("choques", "Choques"), ("materiales", "Materiales"))
 MANY = 60                                                      # uniones que se enseñan de una vez
 ASK = {"fixed": ("una pieza", "Toca la primera pieza", "Ahora, la otra pieza"),
@@ -363,7 +364,7 @@ class AssemblyUi(Ui):
         elif v.tab == "choques":
             say, main = "Se buscan cuando tú lo pides", "Volver a buscar" if v.hits else "Buscar choques"
         elif v.tab == "materiales":
-            say = "Toca una pieza para ver lo que pesa ella sola" if v.tool == "mass" else "Toca una fila para verla en el montaje"
+            say = "Toca una pieza para ver lo que pesa ella sola" if v.tool == "mass" else "" if v.tool == "laser" else "Toca una fila para verla en el montaje"
         self.hint.setText(tr(say))
         self.hint.setToolTip(tr(say))
         self.hint.setStyleSheet(f"color: {tone};")
@@ -390,6 +391,16 @@ class AssemblyUi(Ui):
         self.adder = Adder(self)
         self.table = self._table()
         self.mid.insertWidget(1, self.table)
+        import forms_laser_view as FLV
+        self.laser = FLV.LaserDesk(self)                       # «Piezas para láser»: el contorno al lado del montaje y su tabla debajo
+        self.mid.removeWidget(self.viewer)
+        row = QHBoxLayout()
+        row.setSpacing(0)
+        row.addWidget(self.viewer, 5)
+        row.addWidget(self.laser.pane, 4)
+        self.mid.insertLayout(0, row, 1)
+        self.mid.insertWidget(2, self.laser.list)
+        self.right.layout().insertWidget(1, self.laser.panel, 1)
 
     def _bottom(self) -> QFrame:
         f = super()._bottom()
@@ -496,7 +507,7 @@ class AssemblyUi(Ui):
             self.v.select([c["id"] for c in self.v.doc["copies"] if c["part"] == pid])
 
     def _fill_table(self) -> None:
-        on = self.v.tab == "materiales"
+        on = self.v.tab == "materiales" and self.v.tool != "laser"
         if on != (not self.table.isHidden()):
             self.table.setVisible(on)
         if not on:
@@ -578,7 +589,7 @@ class AssemblyUi(Ui):
         t.itemSelectionChanged.connect(lambda: self.v.select([i.data(0, Qt.UserRole) for i in t.selectedItems()]))
         t.setAccessibleName(tr("Piezas del ensamblaje"))
         lay.addWidget(t)
-        area = QScrollArea()
+        area = self.area = QScrollArea()
         area.setObjectName("fmScroll")
         area.setWidgetResizable(True)
         area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
@@ -616,6 +627,9 @@ class AssemblyUi(Ui):
         v = self.v
         on = v.tool == "mass" and bool(v.doc["copies"])
         self.title.setText(tr("Peso y centro" if on else "Choques" if v.tab == "choques" else "Piezas y uniones"))
+        laser = v.tool == "laser" and bool(v.doc["copies"])
+        self.area.setVisible(not laser)
+        on = on or laser
         self.cap.setVisible(v.tab != "choques" and not on)
         self.tree.setVisible(v.tab != "choques" and not on and bool(v.doc["copies"]))
         for k, b in self.tool_btn.items():
@@ -627,6 +641,7 @@ class AssemblyUi(Ui):
         keep = self._typing()
         self._clear()
         self.c_bar = None
+        on = on and not laser
         m = MSU.of_assembly(v) if on else None
         self.viewer.balance = MSU.mark(m, v.mass["mark"])
         self.viewer.update()
@@ -661,6 +676,8 @@ class AssemblyUi(Ui):
         self._magnet()
         self._camera()
         self.empty_show()
+        self.laser.tool()
+        self.laser.look()
 
     # el panel se rehace entero: lo que se esté escribiendo sigue como estaba
     def _clear(self) -> None:

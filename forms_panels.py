@@ -65,11 +65,13 @@ GROUPS = (
                ("angle", "Transportador", "", "Shift+T", 0), ("constraint", "Restricción", "", "K", 0), ("text3d", "Texto 3D", "", "Shift+X", 0))),
     ("Pintar y pasar", (("material", "Material", "De qué está hecha: cuánto pesa y cómo se verá en RENDER", "", 1), ("bucket", "Color", "Pinta la pieza, una operación, un grupo o la cara que toques, para trabajar mejor", "B", 1), ("erase", "Borrar", "Borra la operación elegida en el árbol", "E", 1),
                         ("component", "Componente", "", "G", 0), ("to_sculpt", "Pasar a SCULPT", "Una copia para esculpirla, con el color de su material. La pieza de aquí no cambia", "", 1), ("to_render", "Llevar a RENDER", "Para hacerle una foto. Llega con sus materiales puestos; allí puedes cambiarlos y la pieza de FORMS no cambia. Queda enlazada: si la cambias, avisa", "", 1))),
-    ("Taller", (("mass", "Peso y centro", "Lo que pesa, dónde tiene el centro y qué falta por saber", "", 1),)),
+    ("Taller", (("mass", "Peso y centro", "Lo que pesa, dónde tiene el centro y qué falta por saber", "", 1),
+                ("laser", "Piezas para láser", "El contorno de cada pieza, en bruto o acabada, para VECTOR o DXF", "", 1))),
 )
 INFO = {k: (n, tip, key, ok) for _g, ts in GROUPS for k, n, tip, key, ok in ts} | {"select": ("Elegir", "Clic elige; arrastrar gira la vista", "V", 1)}
 TABS = (("draw", "Dibujar", "rect", ("line", "rect", "circle", "arc", "polygon")), ("volume", "Volumen", "push", ("push", "revolve")),
-        ("combine", "Combinar", "fillet", (*MC.TOOLS, *CC.TOOLS, "fillet", "chamfer", "shell", "hole", "slot", "linear", "circular", "mirror")), ("dims", "Cotas", "dim", ("dim",)), ("sheet", "Chapa", "unfold", ("unfold", "flange")))
+        ("combine", "Combinar", "fillet", (*MC.TOOLS, *CC.TOOLS, "fillet", "chamfer", "shell", "hole", "slot", "linear", "circular", "mirror")), ("dims", "Cotas", "dim", ("dim",)), ("sheet", "Chapa", "unfold", ("unfold", "flange")),
+        ("shop", "Taller", "laser", ("laser", "mass")))
 WIDE_BAR = 1160                              # px del lienzo desde los que la barra de abajo lleva los rótulos enteros
 STYLES = (("tech", "Técnico"), ("shaded", "Sombreado"), ("wire", "Alambre"), ("xray", "Rayos X"))
 VIEW_BTNS = (("persp", "Perspectiva"), ("top", "Planta"), ("front", "Alzado"), ("left", "Perfil"), ("iso", "Iso"))
@@ -257,7 +259,7 @@ class Ui(QObject):
     PANEL = ("tree", "Árbol y propiedades")
     GROUPS, INFO, ICONS = GROUPS, INFO, {"material": "paint"}
     THREADS_ON = True
-    sheet = flange = None                                    # la chapa (`forms_sheet_view`), solo con una pieza
+    sheet = flange = laser = None                                    # la chapa (`forms_sheet_view`), solo con una pieza
     weld = None                                              # la pieza soldada (`forms_weld_view`), igual
 
     def __init__(self, v):
@@ -326,8 +328,10 @@ class Ui(QObject):
         if type(self) is not Ui:
             lay.addWidget(self.viewer, 1)
             return
+        import forms_laser_view as FLV
         import forms_sheet_view as FSV
         self.sheet, self.flange = FSV.SheetDesk(self), FSV.FlangeCard(self)
+        self.laser = FLV.LaserDesk(self)
         self.viewer.chosen.connect(self.flange.changed)
         left = QVBoxLayout()
         left.setSpacing(0)
@@ -338,9 +342,11 @@ class Ui(QObject):
         row.setSpacing(0)
         row.addLayout(left, 4)
         row.addWidget(self.sheet.pane, 5)
+        row.addWidget(self.laser.pane, 4)
         lay.addLayout(row, 1)
         lay.addWidget(self.sheet.list)
         lay.addWidget(self.weld.table)
+        lay.addWidget(self.laser.list)
         for w in (self.sheet.head3d, self.sheet.pane, self.sheet.list):
             w.hide()
 
@@ -555,10 +561,21 @@ class Ui(QObject):
             self._desk(tool)
         if self.weld:
             self.weld.tool(tool)
+        if self.laser:
+            self._laser(tool)
         if {"hole", "flange", "mass", "bucket", *CC.TOOLS, *MC.TOOLS} & {tool, getattr(self, "_was_tool", "")}:      # la tarjeta del próximo agujero viene y se va con la herramienta
             self._fill_props()
         self._was_tool = tool
         self.empty_show()
+
+    def _laser(self, tool: str) -> None:
+        """«Piezas para láser»: su panel en vez del árbol; la vista y sus botones siguen."""
+        was = getattr(self, "_was_tool", "") == "laser"
+        self.laser.tool()
+        if tool == "laser":
+            self.std.hide()
+        elif was and tool != "unfold" and not self.weld.on:
+            self.std.show()
 
     def _desk(self, tool: str) -> None:
         """«Desplegar» cambia la mesa: el desplegado al lado, la lista debajo y su panel; con «Pestaña», su tarjeta va delante del árbol."""
@@ -928,6 +945,7 @@ class Ui(QObject):
             lay.addWidget(self.sheet.panel, 1)
             self.sheet.panel.hide()
             lay.addWidget(self.weld.panel, 1)
+            lay.addWidget(self.laser.panel, 1)
         self.std = QWidget()
         self.std.setObjectName("fmTools")
         lay.addWidget(self.std, 1)
@@ -1056,6 +1074,7 @@ class Ui(QObject):
         self.lost.sync()
         if self.sheet:
             self.sheet.look()
+            self.laser.look()
 
     def _fill_tree(self) -> None:
         t, v = self.tree, self.v
@@ -1258,7 +1277,7 @@ class Ui(QObject):
         for w in (self.ops_lbl, self.tree):
             w.setVisible(not on)
         if not (self.weld and self.weld.on):
-            self.r_title.setText(tr("Peso y centro" if on else "Árbol y propiedades"))
+            self.r_title.setText(tr("Peso y centro" if on else "Piezas para láser" if self.v.tool == "laser" else "Árbol y propiedades"))
         m = MSU.of_piece(self.v) if on else None
         self.paint_of = CUI.target(self.v)[:2]
         self.viewer.balance = MSU.mark(m, self.v.mass["mark"])

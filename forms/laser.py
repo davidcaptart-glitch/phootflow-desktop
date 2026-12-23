@@ -10,7 +10,9 @@ pequeño para ese grueso y si es del taller. Todo son propuestas; un bruto por e
 """
 from __future__ import annotations
 
+import json
 import math
+import re
 
 from sketch2d import model as M
 
@@ -118,8 +120,8 @@ def _things(o: dict, raw: bool, edge: float, least: float, t: float, do: dict) -
         else:
             less = d - edge
             opts = [("cut", f"Cortar a Ø {num(d)}")] + ([("less", f"Dejar en Ø {num(less)}")] if edge > 0 and less > max(least, 0) - SAME and less > 0 else []) + [("mark", "Marca"), ("none", "No hacerlo")]
-            add(f"hole:{num(d, 3)}", f"Agujero Ø {num(d)}", f"agujeros Ø {num(d)}", why if small else "El láser lo deja a su medida. Si lleva ajuste, déjalo más pequeño y acábalo después" if len(opts) > 3
-                else "El láser lo deja a su medida", opts, no if small else "cut", spot, small=small)
+            add(f"hole:{num(d, 3)}", f"Agujero Ø {num(d)}", f"agujeros Ø {num(d)}", why if small else "Queda a su medida. Si lleva ajuste, déjalo más pequeño" if len(opts) > 3
+                else "Queda a su medida", opts, no if small else "cut", spot, small=small)
     blind = {}
     for x in o["holes"]:                                                                # los que no atraviesan: de cada eje, el más estrecho
         if any(_near(x["c"], c) for c in rounds) or x["turn"] < 2 * math.pi - 1e-3:
@@ -144,7 +146,7 @@ def _things(o: dict, raw: bool, edge: float, least: float, t: float, do: dict) -
     for r in rows.values():
         k = len(r["spots"])
         r["name"] = _many(k, *r.pop("names"))
-        r["options"] = [{"id": i, "text": t.replace("hacerlo", "hacerlos") if k > 1 else t} for i, t in r["options"]]
+        r["options"] = [{"id": i, "text": t.replace("hacerlo", "hacer" + ("la" if "rosca" in r["name"].lower() else "lo") + ("s" if k > 1 else ""))} for i, t in r["options"]]
         have = [x["id"] for x in r["options"]]
         r["do"] = do.get(r["key"]) if do.get(r["key"]) in have else r["best"]
         out.append(r)
@@ -168,7 +170,7 @@ def plain(o: dict) -> bool:
 
 
 def grow(o: dict, how: str, off: list, mm: float) -> list[float]:
-    """Las creces de cada arista del contorno. Un arco entre dos cantos rectos va con ellos: si uno crece, él también."""
+    """Las creces de cada arista del contorno. Un arco entre dos cantos rectos solo crece si crecen los dos: así no asoma en el que se queda como está."""
     es = o["edges"]
     if how == "none" or mm <= 0:
         return [0.0] * len(es)
@@ -176,7 +178,7 @@ def grow(o: dict, how: str, off: list, mm: float) -> list[float]:
     n = len(es)
     for i, e in enumerate(es):
         if n > 2 and e["e"]["type"] == "arc" and es[i - 1]["e"]["type"] == "line" == es[(i + 1) % n]["e"]["type"]:
-            skip[i] = skip[i - 1] and skip[(i + 1) % n]
+            skip[i] = skip[i - 1] or skip[(i + 1) % n]
     return [0.0 if s else mm for s in skip]
 
 
@@ -314,14 +316,27 @@ def targets(doc: dict, folder: str = "") -> list[dict]:
     return out
 
 
-def one(engine, t: dict, shop: dict | None = None, hole=None, density: float | None = None, rule: dict | None = None, cancel=None) -> dict:
+def figures(shops, sid: str, material: str) -> tuple[dict, object]:
+    """(lo del taller para ese material, `hole`). «Acero S235» usa lo escrito para «Acero» si no tiene lo suyo."""
+    names = [material] + sorted((m for m in shops.materials(sid) if material.casefold().startswith(m.casefold() + " ")), key=len, reverse=True) if material else []
+    got = next((s for m in names if (s := shops.laser(sid, m))["plates"] or s["max"]), None) or shops.laser(sid, material)
+
+    def hole(t: float) -> tuple[float, bool]:
+        return next((x for m in names if (x := least(shops, sid, m)(t))[1]), None) or least(shops, sid, material)(t)
+    return got, hole
+
+
+def one(engine, t: dict, shop: dict | None = None, hole=None, density: float | None = None, rule: dict | None = None, cancel=None, seen: dict | None = None) -> dict:
     """Una fila: {…t, kind: flat|raw|sheet|no, t, size, weight, piece_weight, sketch, say, why, o, p, r}. Nunca lanza por una pieza que no se puede."""
     row = {k: v for k, v in t.items() if k != "plan"} | {"kind": "no", "t": None, "size": None, "weight": None, "piece_weight": None, "sketch": None, "say": "", "why": t.get("no", ""), "o": None, "p": None, "r": None}
     if t.get("no"):
         return row
     own = clean(t.get("own"))
     try:
-        o = look(engine, t["plan"], t["body"], own.get("n"), cancel=cancel)
+        k = json.dumps([t["plan"], t["body"], own.get("n")], sort_keys=True, default=str)
+        o = (seen or {}).get(k) or look(engine, t["plan"], t["body"], own.get("n"), cancel=cancel)
+        if seen is not None:
+            seen[k] = o
         if "how" not in own and not plain(o) and any(x["kind"] == "cylinder" for x in o["other"]):      # ¿es una chapa plegada?
             try:
                 sh = S.read(engine, t["plan"], t["body"], cancel=cancel)
@@ -358,6 +373,9 @@ def twins(rows: list[dict]) -> list[dict]:
         if k in out:
             out[k]["count"] += r["count"]
             out[k]["same"].append(r["key"])
+            base = re.sub(r" \d+$", "", out[k]["name"])
+            if base == re.sub(r" \d+$", "", r["name"]):           # «Pie 1», «Pie 2»… son «Pie» × 4
+                out[k]["name"] = base
         else:
             out[k] = {**r, "same": [r["key"]]}
     return list(out.values())

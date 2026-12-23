@@ -23,7 +23,8 @@ ROW = 1200.0                                      # mm: a partir de aquí, otra 
 
 
 def group(r: dict) -> str:
-    return f"{r['material'] or 'Sin material'} · {num(r['t'])} mm"
+    from .laser_link import group as g
+    return g(r)
 
 
 def groups(rows: list[dict]) -> dict[str, list[dict]]:
@@ -65,31 +66,28 @@ def place(items: list[tuple[dict, dict]], label: float = LABEL) -> list[tuple[di
     return out
 
 
-def to_vector(rows: list[dict], name: str) -> dict:
-    """Documento nuevo de VECTOR: cada contorno una vez, con cuántas hacen falta en su rótulo."""
-    import vector_model as VM
-    import vector_technical as VTE
+def to_vector(rows: list[dict], name: str, form: dict | None = None, folder: str = "") -> dict:
+    """Documento nuevo de VECTOR: cada contorno una vez, con cuántas hacen falta en su rótulo; con `form`, enlazado con su pieza."""
     import vector_technical_dxf as VTD
+
+    from . import laser_link as LL
     gs = groups(rows)
     if not gs:
         raise ValueError("No hay ninguna pieza que llevar")
     sk, spots = M.new_sketch(), place([(r, r["sketch"]) for g in gs.values() for r in g])
     for r, dx, dy, _w, _h in spots:
-        merge(sk, r["sketch"], dx, dy, {S.CUT: group(r)})
-    doc = VTD.build_document(sk, {}, name)
-    dash = {S.UP: [12, 6], S.DOWN: [12, 4, 2, 4]}
-    for g in doc["root"]["children"]:
-        for n in g["children"] if g.get("name") in dash else ():
-            n["style"]["dash"] = list(dash[g["name"]])
+        merge(sk, r["sketch"], dx, dy)
+    doc, tx = VTD.build_document(sk, {}, name), VTD._NoHistory()                          # la mesa, a su medida; las piezas se ponen una a una
     ox, oy = doc["root"]["children"][0]["sketch_meta"]["origin"]
-    px, layer = VTE.PX_PER_MM, VM.group([], "Rótulos", layer=True)
-    for r, dx, dy, w, h in spots:
-        x0, y0 = GE.bbox(r["sketch"], False)[:2]
-        for text, size, up in ((f"{r['name']} · × {r['count']}", 5.0, 8.0), (f"{group(r)} · {num(w)} × {num(h)}", 3.5, 2.5)):
-            layer["children"].append(VM.text(text, ox + (x0 + dx) * px, oy - (y0 + dy + h + up) * px, VM.style(fill="#05070F", stroke=None), size=size * px))
-    doc["root"]["children"].append(layer)
-    ab = doc["artboards"][0]                                                             # sitio para el rótulo de la fila de arriba
-    ab["y"], ab["h"] = ab["y"] - LABEL * px, ab["h"] + LABEL * px
+    doc["root"]["children"] = []
+    names = {e.get("layer") for r in rows if r["sketch"] for e in r["sketch"]["entities"]}
+    for n in [*reversed([n for n in (L.MARKS, S.UP, S.DOWN) if n in names]), *reversed(gs)]:
+        LL._layer(tx, doc, LL.NAMES.get(n, n), [ox, oy])
+    made = [LL.put(tx, doc, r, dx, dy, [ox, oy]) for r, dx, dy, _w, _h in spots]
+    ab, up = doc["artboards"][0], LABEL * 96 / 25.4                                      # sitio para el rótulo de la fila de arriba
+    ab["y"], ab["h"] = ab["y"] - up, ab["h"] + up
+    if form is not None:
+        LL.link(doc, made, form, folder)
     return doc
 
 

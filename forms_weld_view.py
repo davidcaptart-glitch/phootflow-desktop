@@ -37,7 +37,7 @@ from settings_link import tr
 TABS = (("lines", "Líneas"), ("members", "Trozos"), ("corners", "Esquinas"), ("weld", "Soldar"), ("after", "Después"), ("list", "Lista"))
 GO = {"lines": "wl_line", "members": "wl_member", "corners": "wl_corner", "weld": "wl_bead", "after": "select", "list": "wl_list"}
 TAB_OF = {"wl_line": "lines", "wl_rect": "lines", "wl_member": "members", "wl_gusset": "members", "wl_end": "members", "wl_corner": "corners",
-          "wl_bead": "weld", "wl_list": "list", "mass": "list", "bucket": "after"}
+          "wl_bead": "weld", "wl_list": "list", "mass": "list", "laser": "list", "bucket": "after"}
 TOOLS = (
     ("Líneas", (("wl_line", "Línea en 3D", "De punto a punto, en el espacio. Escribe el largo; Esc acaba", "", 1),
                 ("wl_rect", "Rectángulo de líneas", "Cuatro líneas de una vez; escribe 1200 × 600", "", 1))),
@@ -50,6 +50,7 @@ TOOLS = (
                  ("push", "Empujar / tirar", "Hacia dentro corta en todo lo que toca", "P", 1))),
     ("Taller", (("wl_list", "Lista de corte", "Qué cortar y cómo sacarlo de las barras", "", 1),
                 ("mass", "Peso y centro", "Lo que pesa, dónde tiene el centro y qué falta por saber", "", 1),
+                ("laser", "Piezas para láser", "El contorno de cada pieza, en bruto o acabada, para VECTOR o DXF", "", 1),
                 ("bucket", "Color", "Pinta un trozo, una operación o la cara que toques, para trabajar mejor", "B", 1),
                 ("material", "Material", "De qué está hecha: cuánto pesa y cómo se verá en RENDER", "", 1))),
 )
@@ -329,13 +330,14 @@ class WeldDesk(QObject):
     def show(self) -> None:
         """Qué se ve en cada pestaña."""
         std = self.tab == "after" or self.v.tool == "mass"
-        self.panel.setVisible(not std)
+        laser = self.v.tool == "laser"
+        self.panel.setVisible(not std and not laser)
         self.ui.std.setVisible(std)
-        self.table.setVisible(self.tab == "list" and self.v.tool != "mass")
+        self.table.setVisible(self.tab == "list" and self.v.tool not in ("mass", "laser"))
         self.legend.setVisible(self.tab in ("weld", "after") and bool(self.w["members"]))
         for k, b in self.tabs.items():
             _w().put(b, k == self.tab)
-        self.ui.r_title.setText(tr("Peso y centro") if self.v.tool == "mass" else tr({"lines": "Líneas", "corners": "Esquinas", "weld": "Cordón", "after": "Árbol", "list": "Lista de corte"}.get(
+        self.ui.r_title.setText(tr("Peso y centro") if self.v.tool == "mass" else tr("Piezas para láser") if laser else tr({"lines": "Líneas", "corners": "Esquinas", "weld": "Cordón", "after": "Árbol", "list": "Lista de corte"}.get(
             self.tab, {"wl_gusset": "Cartela", "wl_end": "Tapa, pie o placa"}.get(self.v.tool, "Perfil"))))
         if self.tab == "weld":
             self.look_touch()

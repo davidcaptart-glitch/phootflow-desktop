@@ -71,10 +71,15 @@ def to_vector(u: dict, name: str) -> dict:
 
 def save_vector(u: dict, name: str, cfg: str) -> str:
     """Lo guarda en los dibujos de VECTOR sin pisar ninguno y devuelve la ruta."""
+    return keep(to_vector(u, name), name, cfg)
+
+
+def keep(doc: dict, name: str, cfg: str) -> str:
+    """Guarda ese dibujo nuevo en los de VECTOR, sin pisar ninguno."""
     import vector_model as VM
-    doc, folder = to_vector(u, name), VM.docs_dir(cfg)
+    folder = VM.docs_dir(cfg)
     os.makedirs(folder, exist_ok=True)
-    safe = "".join(c for c in name if c not in '\\/:*?"<>|').strip(" .") or "Desplegado"
+    safe = "".join(c for c in name if c not in '\\/:*?"<>|').strip(" .") or "Dibujo"
     path, n = os.path.join(folder, safe + VM.EXT), 2
     while os.path.exists(path):
         path, n = os.path.join(folder, f"{safe} ({n}){VM.EXT}"), n + 1

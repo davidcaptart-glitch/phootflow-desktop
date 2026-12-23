@@ -1,16 +1,20 @@
 """Piezas para láser (D-300): contornos y brutos de resultado conocido, con el motor (si no, se salta), y las propuestas."""
 import collections
+import json
 import math
 import os
 import tempfile
 import unittest
 
+import vector_history as VH
+import vector_model as VM
 from forms import assembly as A
 from forms import doc as D
 from forms import engine as E
 from forms import gestures as G
 from forms import holes as HO
 from forms import laser as L
+from forms import laser_link as LK
 from forms import laser_out as LO
 from forms import session as SS
 from forms.shops import Shops
@@ -248,6 +252,44 @@ class ConMotor(unittest.TestCase):
         doc = LO.to_vector(rows, "Bastidor")
         self.assertEqual([g["name"] for g in doc["root"]["children"]], ["Acero S235 · 5 mm", "Rótulos"])
         self.assertEqual(sum(n["type"] == "text" for n in doc["root"]["children"][1]["children"]), 4)
+
+    def test_the_drawing_knows_when_the_part_changes(self):
+        s = self.session(60, 40, 5)
+        self.drill(s, 5, (30, 20), 20)
+        with tempfile.TemporaryDirectory() as t:
+            STORE.save(t, s.doc)
+            folder = STORE.project_dir(t, s.doc["id"])
+            doc = LO.to_vector(LK.rows(self.e, s.doc, folder, t), "Placa", s.doc, folder)
+            self.assertIsNone(LK.changed(doc, t))
+            hist = VH.History()
+            self.do(s, lambda p: next(f for f in p["features"] if f["type"] == "hole").__setitem__("diameter", 25))
+            STORE.save(t, s.doc)
+            got = LK.changed(doc, t)
+            p, = got["pieces"]
+            rows = LK.rows(self.e, got["doc"], got["folder"], t)
+            self.assertEqual(LK.differs(p, rows[0]), [("Agujeros", "Ø 20", "Ø 25")])
+            before = json.dumps(doc, sort_keys=True)
+            tx = hist.begin("Dejar")
+            LK.leave(tx, doc, got["pieces"], got["now"])
+            tx.commit()
+            self.assertIsNone(LK.changed(doc, t))                                           # dejarla así vale hasta el próximo cambio
+            hist.undo()
+            self.assertEqual(json.dumps(doc, sort_keys=True), before)
+            self.assertFalse(LK.touched(doc, p))
+            n = VM.find(doc, p["nodes"][0])[0]
+            old, n["transform"] = n["transform"], [1, 0, 0, 1, 9, 0]
+            self.assertTrue(LK.touched(doc, p))
+            n["transform"] = old
+            tx = hist.begin("Actualizar")
+            self.assertTrue(LK.update(tx, doc, p, rows, got["now"]))
+            tx.commit()
+            self.assertIsNone(LK.changed(doc, t))
+            self.assertEqual(p["facts"]["Agujeros"], "Ø 25")
+            self.assertEqual(sum(len(g["children"]) for g in VM.layers(doc)), 5 + 2)         # 4 líneas y un círculo, y su rótulo: sin restos
+            hist.undo()
+            self.assertEqual(json.dumps(doc, sort_keys=True), before)
+            STORE.delete(t, s.doc["id"])
+            self.assertIsNone(LK.changed(doc, t))                                           # la pieza ya no está: el dibujo se queda
 
     def test_a_folded_sheet_goes_unfolded(self):
         d = D.new_form("Chapa")
