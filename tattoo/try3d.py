@@ -15,9 +15,9 @@ import os
 import time
 
 from PySide6.QtCore import QEvent, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QIcon, QPixmap
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QIcon, QPixmap
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QButtonGroup, QComboBox, QDoubleSpinBox, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel,
-                               QListWidget, QListWidgetItem, QMenu, QMessageBox, QPushButton, QScrollArea, QSizePolicy, QSlider, QSplitter, QStackedWidget,
+                               QListWidget, QListWidgetItem, QMenu, QMessageBox, QPushButton, QScrollArea, QSizePolicy, QSlider, QStackedWidget,
                                QToolButton, QVBoxLayout, QWidget)
 
 import icons as I
@@ -34,9 +34,13 @@ from tattoo import placement as PL
 from tattoo.canvas3d import TattooCanvas
 from tattoo.designer import stroke_style
 from tattoo.live3d import Engine
+from tattoo.split import Split
 
 MODES = (("2d", "Dibujo"), ("both", "2D + 3D"), ("3d", "3D"))
 SIDE_W = 336
+LEAST = (400, 380)                           # px útiles del dibujo y de la piel: la división no pasa de ahí
+ROOMY = 540                                  # px del lado de la piel con los que cabe la frase de la deformación
+SPLIT = "tattoo/split"                       # dónde se recuerda
 FAR = 5.0                                    # cuántas veces el tatuaje cabe en la vista al mover el cuerpo: que se vea el miembro
 PICS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets", "body3d", "posturas")
 
@@ -127,7 +131,7 @@ class Try3DPage(QStackedWidget):
         self.live: dict = {}                                                                 # {ruta: foto} de lo abierto en VECTOR sin guardar
         self.vector, self.watch, self.timing = None, None, []
         self._busy_fill, self._refit, self._look_at = False, False, 0.0
-        self._pull = None
+        self._pull, self._fits = None, ""
         self.engine = Engine(self)
         self.engine.ready.connect(self._show, Qt.QueuedConnection)
         self.engine.failed.connect(self._failed, Qt.QueuedConnection)
@@ -157,11 +161,10 @@ class Try3DPage(QStackedWidget):
         v.addWidget(self._bar())
         row = QHBoxLayout()
         row.setSpacing(0)
-        self.split = QSplitter(Qt.Horizontal)
-        self.split.setChildrenCollapsible(False)
-        self.split.setHandleWidth(6)
+        self.split = Split(VK.space_color(VK._ws("tattoo")), LEAST)
         self.split.addWidget(self._left())
         self.split.addWidget(self._right())
+        self.split.shared.connect(lambda x: self.view.qs.setValue(SPLIT, round(x, 4)))
         row.addWidget(self.split, 1)
         self.panel = QStackedWidget()
         self.panel.setFixedWidth(SIDE_W)
@@ -286,6 +289,7 @@ class Try3DPage(QStackedWidget):
         h.addStretch(1)
         self.b_fit = VK.button("", "flat")
         self.b_fit.setCheckable(True)
+        self.b_fit.setMinimumWidth(30)
         self.b_fit.setToolTip("Ver la deformación en colores")
         self.b_fit.toggled.connect(self.set_colors)
         h.addWidget(self.b_fit)
@@ -649,14 +653,16 @@ class Try3DPage(QStackedWidget):
         if rep:
             bad = next((n for n in rep["notes"] if n["level"] == "error"), None)
             first = bad or next(iter(rep["notes"]), None)
-            self.b_fit.setText("✕ Aquí no se puede" if bad else "✓ Se adapta bien" if rep["worst"] < PL.NOTICE else
-                               f"Se deforma {'mucho' if rep['worst'] >= PL.STRONG else 'un poco'}")
+            self._fits = ("✕ Aquí no se puede" if bad else "✓ Se adapta bien" if rep["worst"] < PL.NOTICE else
+                          f"Se deforma {'mucho' if rep['worst'] >= PL.STRONG else 'un poco'}")
+            self._fit_text()
             self.one_fit.setText("✓ Se adapta bien." if first is None else first["text"] + (" Mientras esté en rojo no se queda colocado." if bad else
                                                                                               " Puedes dejarlo así: solo es un aviso."))
             a, b = rep["real_mm"]
             self.one_real.setText("" if a is None or b is None else f"Medida real sobre la piel: {a:.0f} × {b:.0f} mm")
         else:
-            self.b_fit.setText("")
+            self._fits = ""
+            self._fit_text()
             self.one_fit.setText(note)
             self.one_real.setText("")
         self.b_fit.setVisible(rep is not None)
@@ -688,6 +694,13 @@ class Try3DPage(QStackedWidget):
         self.bend_say.setVisible(bool(self.bend_say.text()))
         self.bend_mm.setVisible(bool(self.bend_mm.text()))
         c.update()
+
+    def _fit_text(self) -> None:
+        """La frase entera si cabe; en un lado estrecho, solo su señal."""
+        short = {"✓": "✓", "✕": "✕"}.get(self._fits[:1], "!") if self._fits else ""
+        self.b_fit.setText(short if self.mode == "both" and self.right.width() < ROOMY else self._fits)
+        self.b_fit.setToolTip(f"{self._fits}. Ver la deformación en colores" if self._fits else "Ver la deformación en colores")
+        self.b_fit.setAccessibleName(self._fits)
 
     # ------------------------------------------------------------------ colocar
     def carry(self, did: str) -> None:
@@ -1074,8 +1087,10 @@ class Try3DPage(QStackedWidget):
         self.h2.setVisible(self.mode != "3d")
         self.h3.setVisible(self.mode == "both")
         if self.mode == "both":
-            n = max(self.split.width(), 900)
-            self.split.setSizes([n * 45 // 100, n * 55 // 100])
+            try:
+                self.split.set_share(float(self.view.qs.value(SPLIT, 0.45)))
+            except (TypeError, ValueError):
+                self.split.set_share(0.45)
         self._narrow()
 
     def _design_path(self) -> str:
@@ -1117,7 +1132,14 @@ class Try3DPage(QStackedWidget):
         cv = getattr(v, "canvas", None)
         if on:
             docks = list(getattr(getattr(v, "host", None), "docks", {}).values())
-            self._hidden = [w for w in [getattr(v, k, None) for k in ("vx_prec", "vx_sym", "vx_snap", "vx_undo", "vx_redo")] + docks if w is not None and not w.isHidden()]
+            self._hidden = [w for w in [getattr(v, k, None) for k in ("vx_prec", "vx_sym", "vx_snap", "vx_undo", "vx_redo")] + docks + v.findChildren(QLabel, "vxLbl")
+                            if w is not None and not w.isHidden()]
+            self._groups = [(b, b.styleSheet(), b.minimumWidth()) for b in getattr(v, "vx_group_btn", {}).values()]
+            for b, css, _w in self._groups:                                                  # los nombres de la barra, más juntos: dejan bajar el mínimo de este lado
+                f = QFont(b.font())
+                f.setBold(True)
+                b.setStyleSheet(css + "QPushButton { padding: 0 5px; }")
+                b.setMinimumWidth(QFontMetrics(f).horizontalAdvance(b.text()) + 12)
             self._folds = [(f, f.is_open()) for f in (getattr(v, "refs_fold", None), getattr(v, "vx_fold", None)) if f is not None]
             for w in self._hidden:
                 w.hide()
@@ -1129,6 +1151,9 @@ class Try3DPage(QStackedWidget):
                 w.show()
             for f, o in self._folds:
                 f.set_open(o, remember=False)
+            for b, css, w in self._groups:
+                b.setStyleSheet(css)
+                b.setMinimumWidth(w)
             if self._style is not None:
                 cv.current_style.clear()
                 cv.current_style.update(self._style)
@@ -1257,6 +1282,11 @@ class Try3DPage(QStackedWidget):
                 self._side_on("3d")
         elif t == QEvent.Resize and o is getattr(self, "canvas", None):
             self._place()
+            self._fit_text()
+        elif t == QEvent.Resize and self.vector is not None and o is getattr(self.vector, "canvas", None):
+            a, b = e.oldSize(), e.size()                                                     # el dibujo sigue centrado, con su mismo zoom
+            if a.width() > 0 and hasattr(o, "pan"):
+                o.pan = [o.pan[0] + (b.width() - a.width()) / 2, o.pan[1] + (b.height() - a.height()) / 2]
         return False
 
     def _place(self) -> None:

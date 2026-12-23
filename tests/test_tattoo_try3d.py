@@ -6,7 +6,9 @@ from pathlib import Path
 from unittest import mock
 
 import numpy as np
-from PySide6.QtCore import QEvent, QSettings
+from PySide6.QtCore import QEvent, QPoint, QSettings, QSize, Qt
+from PySide6.QtGui import QResizeEvent
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QWidget
 
 from tests.test_tattoo_stage import APP, FRONT, Stage
@@ -14,6 +16,7 @@ from tests.test_tattoo_stage import APP, FRONT, Stage
 import tattoo.joints as J  # noqa: E402
 import tattoo.placement as P  # noqa: E402
 import tattoo.sheets as SH  # noqa: E402
+import tattoo.split as SP  # noqa: E402
 import tattoo.stage as S  # noqa: E402
 import tattoo.store as TS  # noqa: E402
 import vector_live as VL  # noqa: E402
@@ -238,6 +241,19 @@ class Window(Stage):
         self.assertTrue(os.path.isfile(out))
         self.assertEqual(P.sheets(self.v.doc, self.p)[-1]["widths"], s.widths)
 
+    def test_the_divider_is_remembered_and_the_drawing_keeps_its_zoom(self):
+        self.t.set_mode("both")
+        self.t.split.shared.emit(0.6)
+        self.t.split.share = 0.1
+        self.t.set_mode("3d")
+        self.t.set_mode("both")
+        self.assertAlmostEqual(self.t.split.share, 0.6)
+        c = self.t.vector.canvas = QWidget()
+        self.addCleanup(delattr, self.t.vector, "canvas")
+        c.pan, c.zoom = [100.0, 50.0], 2.5
+        APP.sendEvent(c, QResizeEvent(QSize(400, 300), QSize(500, 320)))
+        self.assertEqual((c.pan, c.zoom), ([50.0, 40.0], 2.5))                                # el mismo punto en el centro
+
     def test_the_bar_leaves_room(self):
         nav = self.v.nav
         self.assertLess(nav.width(), 60)
@@ -257,6 +273,54 @@ class Window(Stage):
             self.t.forget_model()
         self.assertFalse(self.v.hist.can_undo())
         self.assertEqual(self.t.currentIndex(), 0)
+
+
+class Divider(unittest.TestCase):
+    """La división 2D/3D (D-327), con el ratón."""
+
+    def setUp(self):
+        self.s = SP.Split("#FF6B8A", (300, 200))
+        self.got = []
+        self.s.shared.connect(self.got.append)
+        for _ in range(2):
+            self.s.addWidget(QWidget())
+        self.s.setAttribute(Qt.WA_DontShowOnScreen)
+        self.s.resize(1012, 300)
+        self.s.show()
+        self.addCleanup(self.s.close)
+
+    def drag(self, dx):
+        h = self.s.handle(1)
+        a = h.rect().center()
+        QTest.mousePress(h, Qt.LeftButton, pos=a)
+        QTest.mouseMove(h, a + QPoint(dx, 0))
+        QTest.mouseRelease(h, Qt.LeftButton, pos=h.mapFromGlobal(h.mapToGlobal(a)))
+        return self.s.sizes()
+
+    def test_drag_least_and_double_click(self):
+        self.assertGreaterEqual(self.s.handle(1).width(), 10)
+        self.assertEqual(self.s.sizes(), [450, 550])
+        self.assertEqual(self.drag(100), [550, 450])
+        self.assertAlmostEqual(self.got[-1], 0.55)
+        self.assertEqual(self.drag(5000)[1], 200)                                             # ninguno baja de su mínimo
+        self.assertEqual(self.drag(-5000)[0], 300)
+        self.assertAlmostEqual(self.got[-1], 0.3)
+        QTest.mouseDClick(self.s.handle(1), Qt.LeftButton)
+        self.assertEqual(self.s.sizes(), [500, 500])
+        self.assertEqual(self.got[-1], 0.5)
+        QTest.keyClick(self.s.handle(1), Qt.Key_Right)
+        self.assertEqual(self.s.sizes(), [520, 480])
+
+    def test_the_window_changes_but_not_the_share(self):
+        self.s.set_share(0.7, True)
+        n = len(self.got)
+        self.s.resize(512, 300)                                                              # aquí mandan los mínimos
+        self.assertEqual(self.s.sizes(), [300, 200])
+        self.s.resize(2012, 300)
+        self.assertEqual(self.s.sizes(), [1400, 600])
+        self.assertEqual(len(self.got), n)                                                   # y no se ha olvidado lo elegido
+        self.s.resize(412, 300)                                                              # ni los mínimos caben: se reparte
+        self.assertEqual(sum(self.s.sizes()), 400)
 
 
 class Paper(unittest.TestCase):
