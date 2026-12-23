@@ -215,6 +215,12 @@ class EnElShell(unittest.TestCase):
         """Los atajos, con el teclado: si el menú del Shell tuviera la misma tecla, no llegaría ninguna."""
         from PySide6.QtCore import Qt
         from PySide6.QtTest import QTest
+
+        def key(*k):
+            """Una tecla. Si otra ventana del equipo está delante, Windows no deja activar la nuestra y Qt no mira los atajos: se activa solo para Qt."""
+            app.setActiveWindow(self.sh)
+            self.assertIs(app.focusWidget(), self.v.viewer)     # y el foco sigue en la figura: nada del programa se lo ha llevado
+            QTest.keyClick(self.sh, *k)
         self.sh.show()
         self.addCleanup(self.sh.hide)
         self.sh.activateWindow()
@@ -224,23 +230,29 @@ class EnElShell(unittest.TestCase):
         v.set_step(False)
         v.select(v.model.doc["parts"][0]["id"])
         v.viewer.setFocus()
-        QTest.keyClick(self.sh, Qt.Key_G)
-        QTest.keyClick(self.sh, Qt.Key_G)                       # otra vez no lo suelta
+        key(Qt.Key_G)
+        key(Qt.Key_G)                       # otra vez no lo suelta
         self.assertEqual(v.kind, "grab")
         px = v.viewer.px
-        QTest.keyClick(self.sh, Qt.Key_BracketRight)
+        key(Qt.Key_BracketRight)
         self.assertGreater(v.viewer.px, px)
         v.flip(v.sel, "visible")
         self.idle()
         n = len(v.history.done)
         self.assertGreater(n, 0)
-        QTest.keyClick(self.sh, Qt.Key_Z, Qt.ControlModifier)
+        key(Qt.Key_Z, Qt.ControlModifier)
         self.idle()
         self.assertEqual(len(v.history.done), n - 1)
-        QTest.keyClick(self.sh, Qt.Key_Y, Qt.ControlModifier)
+        key(Qt.Key_Y, Qt.ControlModifier)
         self.idle()
         self.assertEqual(len(v.history.done), n)
-        QTest.keyClick(self.sh, Qt.Key_S, Qt.ControlModifier)
+        for k in (Qt.Key_Z, Qt.Key_Y, Qt.Key_Z, Qt.Key_Y):      # deprisa: mientras aún se calcula la anterior
+            key(k, Qt.ControlModifier)
+        self.assertTrue(v.busy)
+        self.assertEqual(len(v._next), 3)
+        self.idle()
+        self.assertEqual((len(v.history.done), len(v.history.undone), v._next), (n, 0, []))
+        key(Qt.Key_S, Qt.ControlModifier)
         end = time.time() + 20
         while not v.versions() and time.time() < end:
             app.processEvents()

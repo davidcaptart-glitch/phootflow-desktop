@@ -66,6 +66,7 @@ class SculptView(QWidget):
         self.setAcceptDrops(True)
         self.bg = _Bg(self)
         self.busy, self.cancel = False, threading.Event()
+        self._brief, self._next = False, []                  # ¿es algo corto lo que calcula?; Ctrl+Z y Ctrl+Y que esperan a que acabe
         self.model = D.Model(D.new_doc(tr("Figura sin título")))
         self.history = B.History(self.model)
         self.sel, self.step, self.kind = "", False, ""
@@ -148,7 +149,7 @@ class SculptView(QWidget):
                 self.ui.say("Espera un momento: aún está calculando")
             return False
         self.viewer.finish()
-        self.busy, self.viewer.free = True, False
+        self.busy, self.viewer.free, self._brief = True, False, quiet
         self.cancel.clear()
         self.busyChanged.emit(True)
         self.ui.working(tr(text))
@@ -177,6 +178,10 @@ class SculptView(QWidget):
                 done(got, err)
             elif err is not None and not isinstance(err, PG.Cancelled):
                 self.ui.say(str(err))
+            if err is not None:
+                self._next.clear()
+            while self._next and not self.busy:
+                self._step(*self._next.pop(0))
         self.bg.run(go, end)
         return True
 
@@ -882,7 +887,10 @@ class SculptView(QWidget):
             return
         self._flush()
         if self.busy:
-            self.ui.say("Espera un momento: aún está calculando")
+            if self._brief:                                  # deshacer deprisa, o con el equipo cargado: ninguna tecla se pierde
+                self._next.append((way, text))
+            else:
+                self.ui.say("Espera un momento: aún está calculando")
             return
         stack = self.history.done if way == "undo" else self.history.undone
         if not stack:                                        # recién abierta: sigue el historial por acciones
@@ -915,7 +923,7 @@ class SculptView(QWidget):
             ready(self.model)
             self.viewer.live.ahead(self.model)
             return name
-        self.work(go, end)
+        self.work(go, end, quiet=True)
 
     # ------------------------------------------------------------------ documento
     def _put(self, model: D.Model, refit: bool = True) -> None:
@@ -1190,6 +1198,7 @@ class SculptView(QWidget):
 
     def _stop_all(self, most: float = 10.0) -> None:
         """Cancela lo que esté en marcha y espera a que pare: al salir no queda ningún hilo a medias y se puede guardar."""
+        self._next.clear()
         end = time.monotonic() + most
         while (self.busy or self.create.job == "figure") and time.monotonic() < end:
             self.cancel.set()
