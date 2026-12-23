@@ -57,6 +57,23 @@ la verificación en Python puro de `license.py`.
 
 ---
 
+### 1.1 Tipos de licencia: qué está decidido y qué hay en el código (23/12/2026)
+
+La lámina de Precios y Compra (D-267) solo recoge los cuatro productos de pago del catálogo v1. Faltan los tipos
+aprobados el 22/12, así que Precios y Compra esperan. «Listo» y Licencias no dependen de esto.
+
+| Tipo | Qué da | Cómo se consigue | Decisión | En el código | Falta |
+|---|---|---|---|---|---|
+| **FREE** (por familia) | Todo lo local de los módulos principales (motores, IA local, exportar, LIBRARY, ACADEMY, `ai.*`, `production.preflight`). Sin espacios ni servicios con cuota. Un módulo principal nunca lleva candado ni «pago». PF-ALL FREE abre los 7 entornos | Cuenta de IDENTITY + elegir familia + «Iniciar sesión con PhootFlow». Token de 30 días sin conexión | D-135…D-139, D-145 | **Nada**: no hay modalidad `free` ni en `composiciones` ni en `planes`; `resolve` no la conoce | Migración nueva con `modalidad free\|paid` (D-135, sin tocar la 003), la acción con cuenta de `licencias` (L4), el token de 30 días y la paridad en `derechos.py`/`.ts` |
+| **PAID** por familia: PHOTOGRAPHY, DESIGN, CREATIVE, COMPLETE | Lo de FREE + los espacios compatibles + los servicios futuros. Qué trae cada una: sin cambios hasta los precios | Comprar en la web (Stripe) | D-136, D-141, D-84 | Catálogo v1 (003), `tienda` comprar y cambiar de plan (008, 16022e9), `pagos` | Los precios y el nombre «PAID» frente a FREE en la interfaz. Con FREE, lo que hoy vende «Events, Studio y Edits» pasa a ser lo que añade PAID (D-139) |
+| **3D Design** (sexta familia) | VECTOR + FORMS + SCULPT + RENDER, gratis y completos como los demás módulos (D-193). Se cobran sus espacios | Igual que las demás familias | D-192, D-193 | **Nada**: no existe en el catálogo ni en `derechos.py`. RENDER, FORMS y SCULPT no tienen derecho | Producto y composición en una migración nueva (no la 003) y paridad |
+| **FASHION SUITE** | El entorno Fashion | Comprar, cuando se venda | D-84 | PF-FSH en el catálogo con `vendible = false` | Precio y decidir si FREE lo incluye como módulo principal (D-139) |
+| **Espacios de pago** (En directo, Joyería, Tattoo, Sports…) | Un espacio sobre una familia PAID compatible; sobre FREE queda latente | Añadido a una suscripción (`subir` sin sustituir) | D-140, D-142; En directo D-211/D-212 (con PF-PHO, incluido en COMPLETE); Joyería D-194/D-201 (con 3D Design, incluido en COMPLETE) | `workspace_compatibles` y `sin_producto_compatible` en `peticion_crear`. Todos los WS con `vendible = false`; WS-LIVE y WS-JEWELRY sin alta | Alta de WS-LIVE y WS-JEWELRY, la regla «latente sobre FREE» en `resolve` (D-140) y quitar un espacio de la suscripción |
+| **Prueba de 14 días** | PAID (PF-ALL) sobre el FREE; al acabar vuelve a FREE | Desde el programa, una por cuenta y por PC | D-74, D-143 | 005 `prueba_empezar` (concesiones «prueba») y `tienda prueba` | Que al acabar quede en FREE: hoy, sin FREE, se queda sin nada |
+| **Legado** (las claves de hoy) | PF-ALL sin fin, que pasa a ser PAID | Ya la tienen; se vincula a la cuenta | D-77, D-144 | Contratación `legado` (003) y `vincular` (005) | Nada |
+| **Equipos** (organización) | Asientos que se asignan a miembros; mínimo 2 | Compra de la organización | D-75; modelo_comercial §7 | **Nada**: la 009 (asientos) no está escrita y necesita la 006 de COLLABORATION | 009, `asiento_asignar` con bloqueo (R-20), compra con cantidad y la pantalla de la organización |
+| **Préstamo de puestos** | Un asiento de la empresa prestado a cualquier cuenta, solo para los proyectos enlazados de esa empresa | Lo presta quien administra la organización | D-229, D-230 (modifica la regla «solo miembros») | **Nada** | Va sobre la 009; plazo y devolución, por decidir |
+
 ## 2. Recorrido del cliente, pantalla a pantalla
 
 ### 2.1 Comprar (persona)
