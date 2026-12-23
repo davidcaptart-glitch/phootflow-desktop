@@ -173,6 +173,13 @@ class AssemblyCanvas(FormsViewer):
             self._hover = new
             self.update()
 
+    def mouseDoubleClickEvent(self, e) -> None:
+        got = self.under(e.position().x(), e.position().y()) if e.button() == Qt.LeftButton and self.work == "select" else None
+        if got:
+            self.did.emit("edit", {"copy": got["copy"]})
+        else:
+            super().mouseDoubleClickEvent(e)
+
     def _click(self, x: float, y: float, add: bool) -> None:
         if self.work in JOIN:
             got = self.aim(x, y)

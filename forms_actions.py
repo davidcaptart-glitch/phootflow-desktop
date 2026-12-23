@@ -32,6 +32,9 @@ def handlers(v) -> dict:
     h.update({k: f for k, f in nav.items() if k.removeprefix("forms.") in AF.COMMON})
     h["forms.view.magnet"] = ui.flip_magnet
 
+    h.update({"forms.asm.edit": lambda: ui.say("Eso es de un ensamblaje: abre uno, o créalo en el menú del nombre"),
+              "forms.asm.finish": lambda: v.inside.finish() if v.inside else ui.say("No estás editando ninguna pieza dentro de un ensamblaje"),
+              "forms.asm.cancel_edit": lambda: v.inside.cancel() if v.inside else ui.say("No estás editando ninguna pieza dentro de un ensamblaje")})
     host = {"forms.file.new", "forms.file.new_weld", "forms.file.open", "forms.file.new_assembly", "forms.file.back_to_piece"}
     h.update({"forms.file.new_weld": v.new_weld, "forms.file.new_assembly": v.new_assembly, "forms.file.new_assembly_with": v.new_assembly_with, "forms.file.back_to_piece": v.leave_assembly})
     for aid, *_rest in AF.ASSEMBLY.values():
@@ -42,6 +45,8 @@ def handlers(v) -> dict:
         def go():
             if v.why:
                 return None
+            if v.inside is not None and (aid in host or aid in OUTSIDE):
+                return v.inside.tell()
             if v.asm is None or aid in host:
                 return fn()
             do = assembly_handlers(v.asm).get(aid)
@@ -50,6 +55,9 @@ def handlers(v) -> dict:
     h = {k: able(k, f) for k, f in h.items()}
     h["forms.window.help"] = lambda: show_help(v)
     return h
+
+
+OUTSIDE = {"forms.file.rename", "forms.file.save_as", "forms.file.to_render", "forms.file.to_sculpt"}      # lo que no va mientras se edita dentro
 
 
 def assembly_handlers(a) -> dict:
@@ -61,6 +69,7 @@ def assembly_handlers(a) -> dict:
     h.update({"forms." + k: f for k, f in {
         "file.rename": a.rename, "file.save_version": lambda: a.save_now(True), "file.save_as": a.save_as, "file.export": a.export_dialog, "file.to_render": a.to_render, "file.to_sculpt": a.to_sculpt, "file.import": ui.adder.file, "edit.undo": a.undo, "edit.redo": a.redo,
         "edit.delete": a.remove, "edit.move": lambda: ui._press("move"), "edit.rotate": lambda: ui._press("rotate"), "view.magnet": ui.flip_magnet}.items()})
+    h["forms.asm.edit"] = a.edit_here
     for k, (aid, *_rest) in AF.ASSEMBLY.items():
         h["forms." + aid] = lambda k=k: a.set_tool(k)
     for k, _n in AF.STYLES:
@@ -108,7 +117,7 @@ class RecipeHistory:
 
     def token(self):
         v = self.view.front
-        if v.fresh:
+        if v.fresh or self.view.inside:
             return None                                       # una pieza sin tocar no deja rastro
         d = v.s.doc
         return d["id"], json.dumps(d, sort_keys=True, separators=(",", ":"), default=str)
@@ -123,7 +132,7 @@ class RecipeHistory:
         return f"{'el ensamblaje' if self.view.asm else 'la pieza'} «{self.view.front.s.doc['name']}»"
 
     def hist_before(self):
-        u = self.view.front.s._undo
+        u = None if self.view.inside else self.view.front.s._undo
         return json.loads(json.dumps(u[-1][1])) if u else None
 
     def hist_restore(self, state) -> bool:

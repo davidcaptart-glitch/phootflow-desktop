@@ -167,6 +167,7 @@ class FormsView(FF.Files, Desk):
         self.mass = MSU.fresh()                               # «Peso y centro»
         self.mat_all, self.materials_on = False, False       # a qué se le pone el material, y si se ve
         self.asm = None                                      # el ensamblaje abierto, encima de la mesa de la pieza
+        self.inside = None                                   # la pieza que se edita dentro de su ensamblaje (`forms_inplace_view.Inside`)
         self._save = QTimer(self, interval=1500, singleShot=True, timeout=self.save_now)
         self.s = SS.Session(self.engine, D.new_form(tr("Pieza sin título")), MESH)
         self.s.files = ST.STORE.project_dir(cfg, self.s.doc["id"])
@@ -177,6 +178,7 @@ class FormsView(FF.Files, Desk):
         self.v.did.connect(self._did)
         self.v.said.connect(self.ui.say)
         self.v.toolWanted.connect(self.set_tool)
+        self.v.touched.connect(lambda k: self.inside and self.inside.touched(k))
         self.v.glFailed.connect(lambda e: self._warn(tr("Este equipo no puede enseñar la pieza en 3D: ") + e))
         self.v.ready = self.has_engine
         self.set_tool("select")
@@ -273,7 +275,10 @@ class FormsView(FF.Files, Desk):
             a.deleteLater()
 
     def leave_assembly(self) -> bool:
-        """Vuelve a la pieza. False si aún está calculando."""
+        """Vuelve a la pieza. False si aún está calculando, o si se está editando una dentro de su ensamblaje."""
+        if self.inside is not None:
+            self.inside.tell()
+            return False
         if self.asm is None:
             return True
         if self.asm.busy:
@@ -292,7 +297,7 @@ class FormsView(FF.Files, Desk):
 
     def new_assembly_with(self) -> None:
         """Uno nuevo con esta pieza ya puesta y quieta. La pieza se guarda antes y sigue siendo la misma."""
-        if self.busy or not self.has_engine or self.asm:
+        if self.busy or not self.has_engine or self.asm or self.inside:
             return
         if not D.has_body(self.part):
             self.ui.say("Esta pieza aún no tiene volumen")
@@ -309,10 +314,24 @@ class FormsView(FF.Files, Desk):
         except (OSError, ValueError) as e:
             self._warn(str(e))
             return False
-        self.show_assembly(doc)
+        def then(_o):
+            from forms_inplace_view import resume
+            if self.asm is not None:
+                resume(self.asm)
+        self.show_assembly(doc, then=then)
         if note:
             self._info(note)
         return True
+
+    def _three(self, text: str, options) -> str:
+        """Una pregunta con varias salidas: la clave de la elegida, «» si ninguna."""
+        from forms_inplace_view import choose
+        return choose(self, text, options)
+
+    def _copies(self, name: str, n: int, taken) -> tuple[bool, str] | None:
+        """¿Todas las copias, o solo esa? (solo esa, su nombre) o None."""
+        from forms_inplace_view import CopiesDialog
+        return CopiesDialog(self, name, n, taken).ask()
 
     @property
     def part(self) -> dict:
@@ -368,7 +387,7 @@ class FormsView(FF.Files, Desk):
     def _touched(self, name: str = "", hint: str = "") -> None:
         self.fresh = False
         self._save.start()
-        if name:
+        if name and self.inside is None:                     # lo de dentro de un ensamblaje queda en él, al terminar
             HL.note("forms", tr(name), hint=hint)
 
     def put_doc(self, doc: dict, name: str) -> bool:
@@ -488,7 +507,7 @@ class FormsView(FF.Files, Desk):
             self.use_move(MC.fresh(self.mv["body"]))
             return
         if not (self.s._undo if way == "undo" else self.s._redo):    # recién abierta: sigue el historial por acciones
-            if not (HL.module_undo if way == "undo" else HL.module_redo)("forms", False) and not self.busy:
+            if (self.inside or not (HL.module_undo if way == "undo" else HL.module_redo)("forms", False)) and not self.busy:
                 self.ui.say("No hay nada que deshacer" if way == "undo" else "No hay nada que rehacer")
             return
 
@@ -1153,6 +1172,11 @@ class FormsView(FF.Files, Desk):
         return ST.STORE.path_of(self.cfg, self.s.doc["id"])
 
     def save_now(self, version: bool = False) -> None:
+        if self.inside is not None:
+            self.inside.save()
+            if version:
+                self.ui.say("Lo que llevas ya está guardado. «Terminar» lo pone en el ensamblaje")
+            return
         if self.asm is not None:
             self.asm.save_now(version)
             version = False                                  # la versión es de lo que se ve
@@ -1220,6 +1244,8 @@ class FormsView(FF.Files, Desk):
     def open_dialog(self) -> None:
         """«Abrir»: piezas y ensamblajes en la misma lista."""
         import forms_open
+        if self.inside is not None:
+            return self.inside.tell()
         if self.has_engine and not self.front.busy:
             self.front.save_now()                             # que lo de ahora salga en la lista como está
             self.opener = forms_open.OpenDialog(self)
@@ -1314,6 +1340,8 @@ class FormsView(FF.Files, Desk):
     def shutdown(self) -> None:
         self.cancel.set()
         self.save_now()
+        if self.inside is not None:                          # el borrador queda para la próxima vez
+            self.inside.asm.shutdown()
         self._drop_assembly()
         self.pictures.stop()
         self.v.release_gl()

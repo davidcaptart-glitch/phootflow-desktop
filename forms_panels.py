@@ -582,7 +582,7 @@ class Ui(QObject):
         on = tool == "unfold"
         for w in (self.bar, self.views, self.nav, self.std):
             w.setVisible(not on)
-        self.r_title.setText(tr("Desplegado" if on else self.PANEL[1]))
+        self.r_title.setText(tr("Desplegado") if on else self.panel_name())
         if on != (getattr(self, "_was_tool", "") == "unfold"):
             if on:
                 self.viewer.set_mode("single")
@@ -1010,6 +1010,9 @@ class Ui(QObject):
         lay.addWidget(self.unfold_btn)
         self.fields: dict[str, QLineEdit] = {}
 
+    def panel_name(self) -> str:
+        return self.v.inside.name if getattr(self.v, "inside", None) else tr("Árbol y propiedades")
+
     def _tree_ops(self) -> list[str]:
         """Las operaciones elegidas, en su orden; de un grupo elegido con algo más, las suyas."""
         its = self.tree.selectedItems()
@@ -1277,7 +1280,7 @@ class Ui(QObject):
         for w in (self.ops_lbl, self.tree):
             w.setVisible(not on)
         if not (self.weld and self.weld.on):
-            self.r_title.setText(tr("Peso y centro" if on else "Piezas para láser" if self.v.tool == "laser" else "Árbol y propiedades"))
+            self.r_title.setText(tr("Peso y centro") if on else tr("Piezas para láser") if self.v.tool == "laser" else self.panel_name())
         m = MSU.of_piece(self.v) if on else None
         self.paint_of = CUI.target(self.v)[:2]
         self.viewer.balance = MSU.mark(m, self.v.mass["mark"])

@@ -7,7 +7,7 @@ from __future__ import annotations
 import os
 import time
 
-from PySide6.QtCore import QSize, Qt
+from PySide6.QtCore import QSize, QTimer, Qt
 from PySide6.QtGui import QColor, QIcon, QPixmap
 from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QFrame, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget,
                                QListWidgetItem, QMenu, QProgressBar, QPushButton, QScrollArea, QTableWidget, QTableWidgetItem, QToolButton,
@@ -587,6 +587,7 @@ class AssemblyUi(Ui):
         t.setContextMenuPolicy(Qt.CustomContextMenu)
         t.customContextMenuRequested.connect(self._tree_menu)
         t.itemSelectionChanged.connect(lambda: self.v.select([i.data(0, Qt.UserRole) for i in t.selectedItems()]))
+        t.itemDoubleClicked.connect(lambda i, _c: QTimer.singleShot(0, self, lambda k=i.data(0, Qt.UserRole): self.v.edit_here(k)))
         t.setAccessibleName(tr("Piezas del ensamblaje"))
         lay.addWidget(t)
         area = self.area = QScrollArea()
@@ -614,6 +615,7 @@ class AssemblyUi(Ui):
     def copy_menu(self, cid: str) -> QMenu:
         v, m = self.v, QMenu(self.tree)
         c = A.item(v.doc, "copies", cid)
+        m.addAction(tr("Editar aquí") + "\t" + tr("doble clic"), lambda: v.edit_here(cid))
         m.addAction(tr("Soltar" if c.get("fixed") else "Dejar quieta"), lambda: v.hold(cid))
         m.addAction(tr("Otra copia"), lambda: v.another(cid))
         if (A.item(v.doc, "parts", c["part"]).get("link") or {}).get("kind") == "form":
@@ -647,6 +649,9 @@ class AssemblyUi(Ui):
         self.viewer.update()
         if v.got["trouble"]:
             self._text(v.got["trouble"], "bad")
+        if v.after and not on and v.tool not in JOIN:
+            import forms_inplace_view as FIV
+            FIV.fill(self)
         if on:
             MSU.fill(self, m, MSU.AssemblyAct(v, m))
         elif v.tab == "choques":
@@ -764,7 +769,8 @@ class AssemblyUi(Ui):
         else:
             f = v.got["report"].free.get(cid)
             say = f["text"] + "." if f else "Se mueve con «Mover» y «Girar», o al unirla."
-        bs = [button("Soltar" if c.get("fixed") else "Dejar quieta", lambda: v.hold(cid)), button("Otra copia", lambda: v.another(cid))]
+        bs = [button("Editar aquí", lambda: v.edit_here(cid), "La cambia en su sitio, viendo las demás. También con doble clic", not v.after),
+              button("Soltar" if c.get("fixed") else "Dejar quieta", lambda: v.hold(cid)), button("Otra copia", lambda: v.another(cid))]
         if (A.item(v.doc, "parts", c["part"]).get("link") or {}).get("kind") == "form":
             bs.append(button("Abrir en FORMS", lambda: v.open_part(c["part"]), "Para volver aquí, «Abrir…» en el menú del nombre"))
         self._text(say, "ok", *bs)

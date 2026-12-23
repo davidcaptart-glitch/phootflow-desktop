@@ -864,7 +864,7 @@ def _doc_title(shell, env: str) -> str:
         if env == "render":
             return "" if view.fresh else view.doc["name"]
         if env == "forms":
-            view = view.front                                 # el ensamblaje abierto, o la pieza
+            view = view.inside.asm if view.inside else view.front                                 # el ensamblaje abierto, o la pieza
             return "" if view.fresh else view.s.doc["name"]
         if env == "sculpt":
             return "" if view.fresh else view.model.doc["name"]

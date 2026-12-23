@@ -98,6 +98,9 @@ ACTIONS = [
     _doc("piece.group", "Agrupar las operaciones elegidas…", keywords="grupo carpeta juntar ordenar arbol"),
     _doc("piece.material", "Material…", kind="panel", keywords="acero aluminio madera plastico densidad peso de que esta hecha"),
     _a("view.materials", "Ver materiales", keywords="aspecto textura color madera metal"),
+    _a("asm.edit", "Ensamblaje: editar aquí la pieza elegida", undo="none", keywords="dentro contexto sitio cambiar"),
+    _a("asm.finish", "Ensamblaje: terminar de editar la pieza", effect="disk", keywords="acabar poner listo"),
+    _a("asm.cancel_edit", "Ensamblaje: dejar de editar la pieza, sin cambios", keywords="descartar volver"),
     _a("window.help", "Atajos de FORMS", ("?",), kind="panel", keywords="ayuda teclas"),
 ] + [_a(aid, name, keys, kind="tool", keywords=words) for aid, name, keys, words in (*TOOLS.values(), *ASSEMBLY.values(), *WELD.values())] \
   + [_a("view.style_" + k, f"Vista: {n}", keywords="aspecto estilo") for k, n in STYLES]

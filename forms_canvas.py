@@ -32,6 +32,7 @@ ON_FACE = ("slot", "hole")                    # solo en una cara de la pieza
 EDGE = ("fillet", "chamfer", "flange")
 LOOK = ("select", "dim", "unfold")            # sin dibujar: el botón izquierdo gira la vista
 MIX = ("union", "subtract", "intersect")
+AROUND = "ctx-"                               # los objetos de las demás piezas (`FormsViewer.around`)
 NEAR = 10                                     # px a los que se coge una arista o un punto
 TO = np.linalg.inv(G.ZUP)[:3, :3]
 UP = G.ZUP[:3, :3]
@@ -69,10 +70,12 @@ class FormsViewer(SceneViewer):
     chosen = Signal()                         # caras o aristas elegidas
     measuring = Signal(str, str)              # qué se mide y cuánto (o lo escrito)
     toolWanted = Signal(str)                  # Esc: volver a «Elegir»
+    touched = Signal(str)                     # se ha tocado otra pieza del ensamblaje (`around`)
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.shown: G.Shown | None = None
+        self.around: list[dict] = []          # al editar dentro de un ensamblaje, las demás: {id, name, shown, m, color, dim}
         self.sketches: dict[str, dict] = {}   # {id: outlines + frame + free}
         self.color = "#B9BDC6"
         self.part = None                      # la pieza, para verla con sus colores de trabajo (`forms.colors`)
@@ -127,6 +130,7 @@ class FormsViewer(SceneViewer):
         for k, (pos, nrm, tri) in (G.refs(r, "ghosts") if r else {}).items():
             mat = SC.add_material(sc, SC.material(color=T.WARN, opacity=0.28, alpha="blend"))
             SC.add_object(sc, SC.prim(pos, tri, nrm, mat=mat), "Herramienta", G.ZUP, oid=f"ghost-{k}")
+        self._put_around(sc)
         self.nodes, self.faces = [], []
         self.held_body, self.carry = "", np.eye(4)
         self.set_scene(sc, refit)
@@ -134,6 +138,37 @@ class FormsViewer(SceneViewer):
         self._sel_dirty = True
         self._tell()
         self.chosen.emit()
+
+    # --- las demás piezas del ensamblaje: se ven, pero no se tocan
+    def _put_around(self, sc: dict) -> None:
+        mats, mesh = {}, {}
+        for a in self.around:
+            key = a["dim"] or a["color"]
+            if key not in mats:
+                mats[key] = SC.add_material(sc, SC.material(color="#7C8494", opacity=0.30, alpha="blend") if a["dim"] else SC.material(color=a["color"]))
+            s = a["shown"]
+            if (id(s), key) not in mesh:
+                p = SC.prim(s.pos, s.tri, s.nrm, mat=mats[key], face=s.face)
+                p["lines"] = np.array([q for ln in s.lines for q in zip(ln, ln[1:])], float).reshape(-1, 2, 3)
+                mesh[id(s), key] = SC.new_id()
+                sc["meshes"][mesh[id(s), key]] = {"name": a["name"], "prims": [p]}
+            SC.add_node(sc, mesh[id(s), key], a["name"], G.ZUP @ a["m"], oid=AROUND + a["id"])
+
+    def pick(self, x: float, y: float) -> dict | None:
+        """Lo de la pieza, aunque otra la tape. Solo al medir cuentan las demás."""
+        if not self.around or self.tool == "measure":
+            return super().pick(x, y)
+        got, was = None, self.r.hidden
+        self.r.hidden = set(was) | {AROUND + a["id"] for a in self.around}
+        try:
+            got = super().pick(x, y)
+        finally:
+            self.r.hidden = was
+        return got
+
+    def around_at(self, x: float, y: float) -> str:
+        hit = super().pick(x, y) if self.around else None
+        return str(hit["node"]).removeprefix(AROUND) if hit and str(hit["node"]).startswith(AROUND) else ""
 
     def _halos(self) -> None:
         """El halo de las roscas, con su cuerpo aunque se esté moviendo."""
@@ -193,7 +228,8 @@ class FormsViewer(SceneViewer):
 
     def bbox(self):
         """Lo que hay que encuadrar: la pieza y sus croquis."""
-        pts = [np.array(SC.bbox(self.sc))] if self.sc and SC.bbox(self.sc) else []
+        sc = {**self.sc, "nodes": [n for n in self.sc["nodes"] if not str(n["id"]).startswith(AROUND)]} if self.sc and self.around else self.sc
+        pts = [np.array(SC.bbox(sc))] if sc and SC.bbox(sc) else []
         for s in self.sketches.values():
             if s["free"] or not pts:
                 pts += [self._lift(s["frame"], ln) @ UP.T for ln, _c in s["lines"]]
@@ -677,6 +713,8 @@ class FormsViewer(SceneViewer):
             if not add:
                 self.edges = []
             new = [] if key is None else [key]
+            if got is None and w == "select" and (other := self.around_at(x, y)):
+                self.touched.emit(other)
             self.select([], [f for f in self.faces if f not in new] + [f for f in new if f not in self.faces] if add else new)
             self.picked.emit(got)
         self.chosen.emit()

@@ -1,0 +1,187 @@
+"""«Editar aquí» en la ventana de verdad (D-301, lámina «FormsEditar»)."""
+import copy
+import os
+import unittest
+
+from actions import bind as AB
+from forms import assembly as A
+from forms import doc as D
+from forms import inplace as IP
+from forms import store as ST
+from tests import test_forms_assembly_view as TA
+from tests.test_forms_combine import box
+from tests.test_forms_inplace import prints
+from tests.test_forms_mass_view import shoot
+from tests.test_forms_view import wait
+
+
+class Aqui(TA.Base):
+    def setUp(self):
+        super().setUp()
+        import theme as T
+        self.w.setStyleSheet(T.QSS + self.w.styleSheet())
+        self.asked, self.answers = [], []
+        self.w._three = lambda text, opts: (self.asked.append(text), self.answers.pop(0))[1]
+        self.w._copies = lambda name, n, taken: (self.asked.append((name, n)), self.answers.pop(0))[1]
+        self.w._ask = lambda text: (self.asked.append(text), self.answers.pop(0))[1]
+        self.foot = self.form("Pie", lambda p: box(p, 0, 0, 10, 10, 10))
+        self.c1, self.c2, self.p1, self.p2 = self.add(self.box, self.lid, self.foot, self.foot)
+        self.place({self.c2: (0, 0, 20), self.p1: (0, 0, -10), self.p2: (50, 0, -10)})
+
+    def add(self, *forms):
+        out = []
+        for f in forms:
+            self.a.add_form(f)
+            self.idle()
+            out.append(self.a.doc["copies"][-1]["id"])
+        return out
+
+    def place(self, at):
+        def go(a):
+            def put(d):
+                for cid, (x, y, z) in at.items():
+                    A.item(d, "copies", cid)["m"] = [1.0, 0, 0, x, 0, 1.0, 0, y, 0, 0, 1.0, z]
+            a.change("Colocar", put)
+        self.a.do("Colocar", go, refit=True)
+        self.idle()
+        self.a.save_now()
+
+    def enter(self, cid, *answers):
+        self.answers += answers
+        self.a.edit_here(cid)
+        self.idle()
+        return self.w.inside
+
+    def taller(self, t):
+        self.w.change("Más alta", lambda p: p["features"][1].__setitem__("distance", t) and None)
+        self.idle()
+
+    def volume(self, cid):
+        return self.a.got["shown"][A.item(self.a.doc, "copies", cid)["part"]].result["body"]["volume"]
+
+    def test_cancel_and_the_rest(self):
+        v = self.w.v
+        self.w.save_now()
+        before, doc, mine = prints(self.cfg), copy.deepcopy(self.a.doc), self.w.s
+        self.assertIsNotNone(self.enter(self.c2))
+        self.assertEqual((self.w.asm, self.w.front, self.asked), (None, self.w, []))      # una sola: no se pregunta nada
+        self.assertEqual({a["id"] for a in v.around}, {self.c1, self.p1, self.p2})
+        self.assertAlmostEqual(next(a for a in v.around if a["id"] == self.c1)["m"][2][3], -20)      # en su sitio, visto desde la tapa
+        self.assertIn("Editando «Tapa»", self.w.inside.text.text().replace("<b>", "").replace("</b>", ""))
+        shoot(self.w, "ed_dentro")
+        AB.run("forms.file.new", external=False)                                          # nada que saque de aquí sin terminar
+        self.assertIsNotNone(self.w.inside)
+        self.assertFalse(self.w.open_id(self.box))
+        self.w.inside.set_mode("off")
+        self.assertEqual(v.around, [])
+        self.w.inside.set_mode("full")
+        self.idle()
+        self.taller(9)
+        self.assertEqual({k: x for k, x in prints(self.cfg).items() if IP.FOLDER not in k}, before)
+        self.answers.append(False)
+        self.assertFalse(self.w.inside.cancel())
+        self.answers.append(True)
+        self.assertTrue(self.w.inside.cancel())
+        self.idle()
+        self.assertEqual((prints(self.cfg), self.a.doc, self.w.asm, self.w.inside), (before, doc, self.a, None))
+        self.assertIs(self.w.s, mine)
+        self.assertTrue(self.w.ui.name.isVisibleTo(self.w.ui.work))
+        self.assertEqual(self.said, [])
+
+    def test_all_of_them_or_only_this(self):
+        self.enter(self.p1, None)
+        self.assertIsNone(self.w.inside)
+        self.assertEqual(self.asked, [("Pie", 2)])
+        self.enter(self.p2, (True, "Pie (alto)"))
+        n = len(self.a.a._undo)
+        self.taller(8)
+        AB.run("forms.asm.finish", external=False)
+        self.idle()
+        self.assertEqual((len(self.a.a._undo), self.w.asm), (n + 1, self.a))
+        self.assertEqual((round(self.volume(self.p1)), round(self.volume(self.p2))), (1000, 800))
+        self.assertIn("sin choques nuevos", self.a.ui.toast.text())
+        self.assertIsNone(self.a.after)
+        AB.run("forms.edit.undo", external=False)
+        self.idle()
+        self.assertEqual(round(self.volume(self.p2)), 1000)
+
+    def test_what_no_longer_fits(self):
+        self.enter(self.p1, (False, ""))
+        self.taller(14)                                                                   # los dos se meten en la caja
+        self.w.inside.finish()
+        self.idle()
+        kinds = [k for k, _x in __import__("forms_inplace_view").problems(self.a)]
+        self.assertEqual(kinds, ["clash", "clash"])
+        shoot(self.w, "ed_no_cuadra")
+        self.press("Es a propósito")
+        self.idle()
+        self.assertEqual(len(__import__("forms_inplace_view").problems(self.a)), 1)
+        self.press("Deshacer el cambio")
+        self.idle()
+        self.assertIsNone(self.a.after)
+        self.assertEqual(round(self.volume(self.p1)), 1000)
+        self.assertEqual(D.first(ST.STORE.load(self.cfg, self.foot))["features"][1]["distance"], 10)
+        self.assertEqual(set(self.a.a.states().values()), {"ok"})
+
+    def test_closed_half_way(self):
+        aid = self.a.doc["id"]
+        self.enter(self.c2)
+        self.taller(9)
+        self.w.save_now()
+        self.w.close()
+        from forms_view import FormsView
+        self.w = w = FormsView(self.cfg, self.e)
+        w.resize(1340, 820)
+        w._warn = w._info = self.said.append
+        w.show()
+        w._three = lambda text, opts: (self.asked.append(text), "go")[1]
+        self.assertTrue(w.open_assembly(aid))
+        self.a = w.asm
+        self.assertTrue(wait(until=lambda: w.inside is not None))
+        self.idle()
+        self.assertIn("Tapa", self.asked[-1])
+        self.assertEqual(w.part["features"][1]["distance"], 9)
+        w.inside.finish()
+        self.idle()
+        self.assertEqual(round(self.volume(self.c2)), 60 * 40 * 9)
+        self.assertEqual(self.said, [])
+
+    def test_someone_else_changed_it(self):
+        self.enter(self.c2)
+        self.taller(9)
+        self.edit(self.lid, lambda p: p["features"][1].update(distance=7.0))
+        self.answers.append("")
+        self.w.inside.finish()
+        self.idle()
+        self.assertIsNotNone(self.w.inside)                                               # se dice y se sigue dentro
+        self.assertIn("en otro sitio", self.asked[-1])
+        self.assertEqual(D.first(ST.STORE.load(self.cfg, self.lid))["features"][1]["distance"], 7.0)
+        self.answers.append(IP.NEW)
+        self.w.inside.finish()
+        self.idle()
+        self.idle()
+        self.assertIsNone(self.w.inside)
+        self.assertEqual(D.first(ST.STORE.load(self.cfg, self.lid))["features"][1]["distance"], 7.0)
+        self.assertEqual(round(self.volume(self.c2)), 60 * 40 * 9)
+
+    def test_the_question(self):
+        import forms_inplace_view as FIV
+        d = FIV.CopiesDialog(self.w, "Pie", 4, {"Pie (2)"})
+        self.assertFalse(d.only)
+        self.assertEqual(d.ok.text(), "Editar las 4")
+        d.show()
+        shoot(d, "ed_copias")
+        d.g.button(1).setChecked(True)
+        self.assertEqual((d.only, d.name.text(), d.ok.text()), (True, "Pie (3)", "Editar solo esta"))
+        d.close()
+
+    def test_double_click(self):
+        self.a.select([])
+        self.a.v.did.emit("edit", {"copy": self.c2})
+        self.idle()
+        self.assertEqual(self.w.inside.draft["copy"], self.c2)
+        self.assertTrue(os.path.isdir(IP.folder(self.cfg, self.a.doc["id"])))
+
+
+if __name__ == "__main__":
+    unittest.main()

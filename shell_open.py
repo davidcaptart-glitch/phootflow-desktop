@@ -182,7 +182,7 @@ def current_ref(shell) -> str | None:
             import fashion_doc as FD
             p = FD.path_of(view.cfg, doc["id"])
             return p if os.path.isfile(p) else None
-        if where == "forms" and view.asm is not None:
+        if where == "forms" and (view.asm is not None or view.inside is not None):
             return None                            # ningún otro módulo abre aún un ensamblaje
         if where in ("render", "forms", "sculpt"):
             p = "" if view.fresh else view.path()

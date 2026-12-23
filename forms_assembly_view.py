@@ -57,6 +57,7 @@ class AssemblyView(FF.Files, Desk):
         self.got = {"report": A.Report({}), "shown": {}, "errors": {}, "states": {}, "rows": [], "trouble": "", "recipes": {}, "bodies": {}}
         self.hits: dict | None = None                        # los últimos choques buscados
         self.stale_hits, self.hit = False, -1
+        self.after: dict | None = None                       # lo que ha dejado de cuadrar al editar una pieza aquí (`forms_inplace_view`)
         self.part = {"features": []}                         # la barra común pregunta por la pieza: aquí no hay una
         self.ui = FAP.build(self)
         self.v = self.ui.viewer
@@ -310,6 +311,8 @@ class AssemblyView(FF.Files, Desk):
             self.select([x for x in self.sel if x != k] + [k] * (k not in self.sel) if d["add"] and k else [k] if k else [])
             if self.tool in PLACE and k and A.item(self.doc, "copies", k).get("fixed"):
                 self.ui.say("Está quieta: suéltala para moverla")
+        elif kind == "edit":
+            self.edit_here(d["copy"])
         elif kind == "end":
             self._end(d)
         elif kind == "typing":
@@ -607,6 +610,16 @@ class AssemblyView(FF.Files, Desk):
         p = self._open_path(tr("¿Dónde está ahora «{}»?").format(A.item(self.doc, "parts", pid)["name"]), "STEP e IGES (*.step *.stp *.igs *.iges)")
         if p:
             self.refresh(pid, p)
+
+    def edit_here(self, cid: str = "") -> bool:
+        """«Editar aquí»: la pieza en su sitio, viendo las demás (D-301)."""
+        import forms_inplace_view as FIV
+        cid = cid or (self.sel[0] if len(self.sel) == 1 else "")
+        if not cid:
+            self.ui.say("Toca antes la pieza que quieres editar")
+            return False
+        self.select([cid])
+        return FIV.edit(self, cid)
 
     def open_part(self, pid: str) -> None:
         ln = A.item(self.doc, "parts", pid).get("link") or {}

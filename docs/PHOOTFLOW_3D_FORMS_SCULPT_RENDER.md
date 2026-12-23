@@ -1627,6 +1627,25 @@ Límite: lo elegido para un agujero va por su medida; si cambia el diámetro, vu
 
 Pruebas: `tests/test_forms_laser_view.py` y el enlace en `tests/test_forms_laser.py`.
 
+### 6.32 Editar una pieza dentro del ensamblaje (D-301)
+
+`forms/inplace.py` (sin Qt) y `forms_inplace_view.py`. «Editar aquí» (botón, clic derecho, doble clic en la pieza o en la lista) presta la mesa de siempre a
+esa pieza, con las demás atenuadas, normales u ocultas en su sitio.
+
+- **Mientras se edita no cambia nada**: se trabaja en `<ensamblaje>/editando/` (`borrador.json` y `cuerpos/`), que se guarda sola. «Cancelar» la quita y todo
+  queda igual, byte a byte. Si PhootFlow se cierra a medias, al volver a abrir el ensamblaje se ofrece seguir.
+- **«Terminar»** es un paso del ensamblaje. Orden: ensamblaje en memoria, pieza de FORMS (con una versión «Antes de editarla en …»), ensamblaje en disco y
+  fuera el borrador; un corte en medio se arregla terminando otra vez. Ctrl+Z devuelve el ensamblaje y entonces se avisa de que la pieza ha cambiado;
+  «Deshacer el cambio» devuelve las dos, si nadie ha tocado la pieza después.
+- **Está varias veces**: se pregunta al entrar. «Solo esta» crea otra pieza de FORMS y conserva sus uniones.
+- **La original ha cambiado en otro sitio** (`Conflict`): no se pisa; como pieza nueva, encima (la otra queda en sus versiones) o seguir editando.
+- **Al terminar** se revisan solo las uniones y los choques de esa pieza (`review`; `Assembly.clashes(only=)`), sin contar lo que ya fallaba. Lo que no cuadra
+  sale en tarjetas; nada se arregla ni se quita solo.
+- Lo que se hace dentro no entra en el historial por acciones hasta «Terminar», que es una acción del ensamblaje.
+- La vista no salta al entrar, salvo con una pieza tumbada: esa se enseña en sus propios ejes, como se dibujó.
+
+Pruebas: `tests/test_forms_inplace.py` y `tests/test_forms_inplace_view.py`.
+
 ## 7. VECTOR → SCULPT → RENDER → GRAPHICS
 
 ### 7.1 Los tres niveles
