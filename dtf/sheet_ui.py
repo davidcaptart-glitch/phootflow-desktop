@@ -242,7 +242,8 @@ class SheetPage(VK.Page):
         split.setStretchFactor(0, 3)
         split.setStretchFactor(1, 1)
         body.add(split, 1)
-        for seq, fn in ((QKeySequence("Ctrl+D"), self.duplicate), (QKeySequence("R"), self.rotate),
+        for seq, fn in ((QKeySequence.Copy, self.copy), (QKeySequence.Cut, self.cut), (QKeySequence.Paste, self.paste),
+                        (QKeySequence("Ctrl+D"), self.duplicate), (QKeySequence("R"), self.rotate),
                         (QKeySequence("L"), self.toggle_lock), (QKeySequence.Delete, self.remove),
                         (QKeySequence("Left"), lambda: self.nudge(-1, 0)), (QKeySequence("Right"), lambda: self.nudge(1, 0)),
                         (QKeySequence("Up"), lambda: self.nudge(0, -1)), (QKeySequence("Down"), lambda: self.nudge(0, 1)),
@@ -406,6 +407,26 @@ class SheetPage(VK.Page):
             new = DSH.duplicate_items(s, ids, self.designs())
             self._keep = [n["id"] for n in new]
             self._commit("Duplicar")
+
+    def copy(self) -> bool:
+        s, ids = self.sheet(), self.selected()
+        if not s or not ids:
+            return False
+        self._copied = (self.view.doc["id"], DSH.copy_items(s, ids))
+        return True
+
+    def cut(self) -> None:
+        if self.copy():
+            self.remove()
+
+    def paste(self) -> None:
+        """Pega en la plancha a la vista (también lo copiado en otra plancha de este trabajo)."""
+        s, (did, items) = self.sheet(), getattr(self, "_copied", ("", []))
+        if s and items and self.view.doc["id"] == did:
+            new = DSH.paste_items(s, items, self.designs())
+            if new:
+                self._keep = [n["id"] for n in new]
+                self._commit("Pegar")
 
     def rotate(self) -> None:
         s, ids = self.sheet(), self.selected()

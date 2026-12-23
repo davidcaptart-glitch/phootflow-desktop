@@ -571,12 +571,15 @@ class PrepPage(VK.Page):
             self.view._warn("No se guarda encima del original: elige otro nombre.")
             return None
         try:
-            res = DP.prepare(rec, d, self.dpi(), full=True, cache=self.cache)
-            from PIL import Image
-            img = Image.fromarray(res.img, "RGBA")
-            dpi = PC.effective_dpi(*res.full_px, *d["size_mm"]) if d["size_mm"] else None
-            img.save(path, dpi=(dpi, dpi) if dpi else (300, 300))
+            job, want = copy.deepcopy(d), self.dpi()
+
+            def work(cancelled):
+                from PIL import Image
+                res = DP.prepare(rec, job, want, full=True, cache=self.cache, cancel=cancelled)
+                dpi = PC.effective_dpi(*res.full_px, *job["size_mm"]) if job["size_mm"] else None
+                return DS.save_whole(path, lambda p: Image.fromarray(res.img, "RGBA").save(
+                    p, "PNG", dpi=(dpi, dpi) if dpi else (300, 300)), cancelled)
+            return self.view.run_long(f"Preparando «{d['name']}» a tamaño real…", work)
         except Exception as e:  # noqa: BLE001
             self.view._warn(f"No se pudo guardar: {e}")
             return None
-        return path

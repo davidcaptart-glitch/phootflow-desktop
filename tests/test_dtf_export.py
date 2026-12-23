@@ -272,6 +272,32 @@ class TestExportView(T.ViewCase):
         v.export_current()                                                        # el botón del carril
         self.assertEqual(v.frame.current(), "export")
 
+    def test_sueltos_en_un_hilo(self):
+        """El PNG preparado y la máscara sueltos ya no paran la ventana, y cancelar no deja nada."""
+        import threading
+        from PySide6.QtCore import QTimer
+        from PySide6.QtWidgets import QProgressDialog
+        v, _ = self.job()
+        for page in ("prep", "white"):
+            v.show_section(page)
+        v.sync_render = False
+        a, b = os.path.join(self.dir, "p.png"), os.path.join(self.dir, "m.png")
+        self.assertEqual((v.prep.export_png(a), v.white.export_mask(b)), (a, b))
+        with Image.open(a) as im, Image.open(b) as mk:
+            self.assertEqual((im.size, mk.size, mk.mode), ((236, 118), (236, 118), "L"))
+        seen, gate = [], threading.Event()
+
+        def fn(cancelled):
+            seen.append(threading.current_thread() is threading.main_thread())
+            gate.wait(10)
+            return T.DS.save_whole(a, lambda p: open(p, "wb").close(), cancelled)
+        QTimer.singleShot(60, lambda: (v.findChildren(QProgressDialog)[-1].canceled.emit(), gate.set()))
+        sha = T.sha(a)
+        self.assertIsNone(v.run_long("…", fn))
+        self.assertEqual((seen, T.sha(a), os.path.exists(a + ".part")), ([False], sha, False))
+        with self.assertRaises(ValueError):
+            v.run_long("…", lambda c: int("x"))
+
     def test_errores_del_preflight(self):
         v, e = self.job()
         v.doc["designs"][0]["size_mm"] = [200, 100]                              # 30 ppp

@@ -17,11 +17,12 @@ pero no se pueden pulsar hasta que existan.
 from __future__ import annotations
 
 import os
+import threading
 import time
 
-from PySide6.QtCore import QSettings, QSize, Qt, QTimer
+from PySide6.QtCore import QEventLoop, QSettings, QSize, Qt, QTimer
 from PySide6.QtGui import QImageReader, QKeySequence, QPixmap, QShortcut
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog, QFormLayout, QGridLayout,
+from PySide6.QtWidgets import (QCheckBox, QProgressDialog, QComboBox, QDoubleSpinBox, QFileDialog, QFormLayout, QGridLayout,
                                QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMenu,
                                QMessageBox, QPlainTextEdit, QSpinBox, QSplitter,
                                QToolButton, QVBoxLayout, QWidget)
@@ -516,6 +517,39 @@ class DtfView(QWidget):
             self.saved_lbl.setText("Cambios sin guardar…")
             self.save_timer.start()
         self._refresh_actions()
+
+    def run_long(self, text: str, fn):
+        """Hace `fn(cancelled)` en un hilo con una ventana de progreso y Cancelar, y devuelve lo que dé (None si se
+        cancela). Lo que falle se lanza aquí."""
+        if getattr(self, "sync_render", False):
+            return fn(lambda: False)
+        stop, out = threading.Event(), {}
+
+        def work():
+            try:
+                out["value"] = fn(stop.is_set)
+            except InterruptedError:
+                pass
+            except Exception as e:  # noqa: BLE001 — se vuelve a lanzar en la ventana
+                out["error"] = e
+        dlg = QProgressDialog(text, "Cancelar", 0, 0, self)
+        dlg.setWindowTitle("DTF PRODUCTION")
+        dlg.setWindowModality(Qt.WindowModal)
+        dlg.setMinimumDuration(400)
+        dlg.setAutoClose(False)
+        t = threading.Thread(target=work, daemon=True)
+        t.start()
+        loop, tick = QEventLoop(), QTimer()
+        tick.timeout.connect(lambda: None if t.is_alive() else loop.quit())
+        tick.start(40)
+        dlg.canceled.connect(stop.set)
+        loop.exec()                                      # al cancelar espera a que el paso en curso acabe
+        dlg.canceled.disconnect()
+        dlg.close()
+        dlg.deleteLater()
+        if "error" in out:
+            raise out["error"]
+        return None if stop.is_set() else out.get("value")
 
     @staticmethod
     def when(t: float) -> str:

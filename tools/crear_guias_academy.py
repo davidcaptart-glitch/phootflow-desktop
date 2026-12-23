@@ -562,6 +562,39 @@ Al exportar elige **Paños de gran formato (PDF, un paño por página)…**. Con
 y si el solape lleva imagen en los dos paños o solo en el de encima (lo dice tu taller), cada paño sale en su
 página, numerado y con las marcas fuera de lo que se imprime.
 """),
+    dict(id="dtf-primera-plancha", title="DTF: de un dibujo a la plancha para el taller",
+         envs=["graphics"], workspaces=["dtf"], categories=["produccion.dtf", "moda"], level="inicial", minutes=12,
+         techniques=["DTF", "tinta blanca", "plancha", "corte", "preflight"], programs=["Adobe Photoshop"],
+         summary="Prepara los diseños, ponles su tinta blanca, colócalos en el film, revisa y exporta la plancha a "
+                 "tamaño real.",
+         result="Una carpeta con la plancha en color, su máscara de blanco, el corte y una ficha para el taller.",
+         body_md="""## 1. El trabajo y el taller
+En DTF PRODUCTION pulsa **Nuevo trabajo**. En **Valores de DTF…** escribe lo que te diga tu taller: ancho del film,
+resolución, separación, quién hace el espejo y cómo quiere el blanco. Lo que dejes en blanco se usa como punto de
+partida y PhootFlow te lo recuerda: pregúntalo.
+
+## 2. Los diseños
+En **Diseños** añade los archivos, escribe el ancho en milímetros y cuántas copias quieres. En **Preparar** quita el
+fondo, recorta lo transparente y limpia los bordes. Tu archivo original no se toca.
+
+## 3. La tinta blanca
+En **Tinta blanca** se ve sobre el color de la prenda. Si el dibujo tiene sombras o degradados, decide si pasan a
+sólido o a puntos: con blanco a medias saldría un halo.
+
+## 4. La plancha
+En **Planchas** pulsa **Colocar automáticamente**. Puedes mover, girar (R), duplicar (Ctrl+D), y copiar y pegar de una
+plancha a otra (Ctrl+C y Ctrl+V). Lo rojo se pisa o se sale.
+
+## 5. El corte, si lo lleva
+En **Corte** marca **Lleva corte** y elige la distancia al dibujo. Los avisos señalan los trozos demasiado finos.
+
+## 6. Revisar y exportar
+En **Preflight** pulsa **Revisar el trabajo**: cada aviso dice qué pasa y dónde se arregla. Después, en **Exportar**,
+elige los archivos y pulsa **Exportar plancha**.
+
+## Antes de imprimir el pedido
+PhootFlow no ha comprobado estos archivos con ningún RIP ni impresora. Haz con tu taller una prueba pequeña.
+"""),
     dict(id="referencias-tablero-calco", title="Referencias: guardar, ordenar en un tablero y calcar en Vector",
          envs=["studio", "vector"], categories=["ilustracion", "diseno_vectorial", "fotografia.retrato"],
          level="inicial", minutes=6, techniques=["moodboard", "referencias", "calco"],

@@ -15,5 +15,21 @@ from workspaces.project_store import ProjectStore
 STORE = ProjectStore("dtf", DM.EXT, DM.normalize, new_id=DM.new_id, summary=DM.summary)
 
 
+def save_whole(path: str, write, cancelled=lambda: False) -> str:
+    """Escribe con `write(ruta provisional)` y le da su nombre al final: si falla o se cancela, no queda a medias."""
+    part = path + ".part"
+    try:
+        if cancelled():
+            raise InterruptedError
+        write(part)
+        if cancelled():
+            raise InterruptedError
+        os.replace(part, path)
+    finally:
+        if os.path.exists(part):
+            os.remove(part)
+    return path
+
+
 def output_dir(cfg_dir: str, pid: str) -> str:
     return os.path.join(STORE.project_dir(cfg_dir, pid), "salida")

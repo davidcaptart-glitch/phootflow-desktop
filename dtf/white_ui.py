@@ -425,13 +425,16 @@ class WhitePage(VK.Page):
             self.view._warn("No se guarda encima del original: elige otro nombre.")
             return None
         try:
-            res = DP.prepare(rec, d, dpi, full=True, cache=self.view.prep.cache)
-            size = d.get("size_mm") or [PC.mm_for_px(res.full_px[0], dpi), PC.mm_for_px(res.full_px[1], dpi)]
-            w = DW.build(res.img, self.settings(), DW.px_per_mm(res.img.shape[1], size),
-                         DPF.semi(self.view.prep.profile()))
-            eff = PC.effective_dpi(res.img.shape[1], res.img.shape[0], *size) or dpi
-            DW.save_mask(w.mask, path, eff, self.c_black.isChecked())
+            job, s, black = copy.deepcopy(d), copy.deepcopy(self.settings()), self.c_black.isChecked()
+            semi, cache = DPF.semi(self.view.prep.profile()), self.view.prep.cache
+
+            def work(cancelled):
+                res = DP.prepare(rec, job, dpi, full=True, cache=cache, cancel=cancelled)
+                size = job.get("size_mm") or [PC.mm_for_px(res.full_px[0], dpi), PC.mm_for_px(res.full_px[1], dpi)]
+                w = DW.build(res.img, s, DW.px_per_mm(res.img.shape[1], size), semi)
+                eff = PC.effective_dpi(res.img.shape[1], res.img.shape[0], *size) or dpi
+                return DS.save_whole(path, lambda p: DW.save_mask(w.mask, p, eff, black), cancelled)
+            return self.view.run_long(f"Calculando el blanco de «{d['name']}» a tamaño real…", work)
         except Exception as e:  # noqa: BLE001
             self.view._warn(f"No se pudo guardar: {e}")
             return None
-        return path

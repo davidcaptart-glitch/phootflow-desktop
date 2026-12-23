@@ -1,0 +1,40 @@
+{
+ "id": "dtf-primera-plancha",
+ "schema": 1,
+ "title": "DTF: de un dibujo a la plancha para el taller",
+ "summary": "Prepara los diseños, ponles su tinta blanca, colócalos en el film, revisa y exporta la plancha a tamaño real.",
+ "body_md": "## 1. El trabajo y el taller\nEn DTF PRODUCTION pulsa **Nuevo trabajo**. En **Valores de DTF…** escribe lo que te diga tu taller: ancho del film,\nresolución, separación, quién hace el espejo y cómo quiere el blanco. Lo que dejes en blanco se usa como punto de\npartida y PhootFlow te lo recuerda: pregúntalo.\n\n## 2. Los diseños\nEn **Diseños** añade los archivos, escribe el ancho en milímetros y cuántas copias quieres. En **Preparar** quita el\nfondo, recorta lo transparente y limpia los bordes. Tu archivo original no se toca.\n\n## 3. La tinta blanca\nEn **Tinta blanca** se ve sobre el color de la prenda. Si el dibujo tiene sombras o degradados, decide si pasan a\nsólido o a puntos: con blanco a medias saldría un halo.\n\n## 4. La plancha\nEn **Planchas** pulsa **Colocar automáticamente**. Puedes mover, girar (R), duplicar (Ctrl+D), y copiar y pegar de una\nplancha a otra (Ctrl+C y Ctrl+V). Lo rojo se pisa o se sale.\n\n## 5. El corte, si lo lleva\nEn **Corte** marca **Lleva corte** y elige la distancia al dibujo. Los avisos señalan los trozos demasiado finos.\n\n## 6. Revisar y exportar\nEn **Preflight** pulsa **Revisar el trabajo**: cada aviso dice qué pasa y dónde se arregla. Después, en **Exportar**,\nelige los archivos y pulsa **Exportar plancha**.\n\n## Antes de imprimir el pedido\nPhootFlow no ha comprobado estos archivos con ningún RIP ni impresora. Haz con tu taller una prueba pequeña.",
+ "level": "inicial",
+ "minutes": 12,
+ "result": "Una carpeta con la plancha en color, su máscara de blanco, el corte y una ficha para el taller.",
+ "author": "PhootFlow",
+ "origin": "incluida",
+ "premium": false,
+ "version": 1,
+ "created": 1797292800.0,
+ "modified": 1797292800.0,
+ "categories": [
+  "produccion.dtf",
+  "moda"
+ ],
+ "envs": [
+  "graphics"
+ ],
+ "workspaces": [
+  "dtf"
+ ],
+ "actions": [],
+ "techniques": [
+  "DTF",
+  "tinta blanca",
+  "plancha",
+  "corte",
+  "preflight"
+ ],
+ "programs": [
+  "Adobe Photoshop"
+ ],
+ "recipes": [],
+ "tags": [],
+ "sources": []
+}

@@ -418,6 +418,26 @@ usa las suyas).
 No se hace: canal de blanco con nombre dentro del archivo (D-115, primer RIP) ni el arte en PDF (los motores comunes no
 escriben la imagen con su transparencia y sus tintas como la pide un RIP de DTF; no se inventa).
 
+### Fase 8, lo hecho (23/12/2026)
+
+- El PNG preparado y la máscara sueltos se calculan en un hilo con Cancelar (`DtfView.run_long`) y no quedan a medias
+  (`store.save_whole`). Copiar, cortar y pegar copias, también de una plancha a otra (Ctrl+C, X, V).
+- Exportar todas las planchas de una vez, receta copiable a todos los diseños y «Enviar a DTF» desde FASHION (ya estaban
+  las dos últimas). Guía de Academy `dtf-primera-plancha`. Catálogo de motores y de espacios al día.
+
+**Necesita decisión de David:**
+
+1. **Primer taller y RIP reales** (programa, impresora, un perfil verdadero y una prueba impresa): sin eso siguen «sin
+   comprobar» la convención del blanco, el espejo y los ppp, y no se hace el canal de blanco con nombre.
+2. **PDF del arte** (con transparencia y tinta plana de blanco): hace falta un escritor nuevo y un RIP con el que probarlo.
+3. **Encaje por la forma del dibujo**: ahora se coloca por cajas. Ahorra film con dibujos redondos o irregulares; hay
+   que medir cuánto y cuánto tarda antes de prometerlo.
+4. **Pedrería, vinilo, marcos y desgaste** (`docs/dtf_workspace.md`): módulos nuevos con su diseño de pantalla.
+5. **Marcas de registro** para la plotter: cada marca usa las suyas; hace falta saber la máquina.
+6. **Acciones de DTF en Ctrl+K y en las recetas de Academy**: el registro común solo admite entornos y Shell; abrirlo
+   a los espacios es de todos ellos, no solo de DTF.
+7. **Pasar de «en desarrollo» a «beta» y ponerlo a la venta** (`WS-DTF` sigue sin poderse vender).
+
 ### Texto original de las decisiones pendientes
 
 1. **Orden**: ¿DTF adelanta al piloto SIGNAGE y a TATTOO (y hace él la extracción H5a del motor de producción)?

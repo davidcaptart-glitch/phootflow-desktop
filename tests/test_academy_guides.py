@@ -130,6 +130,10 @@ class Guides(unittest.TestCase):
     def test_render_guide(self):
         self._check_guide("render-primera-imagen", ("render_view.py", "render_panels.py", os.path.join("actions", "render.py")))
 
+    def test_dtf_guide(self):
+        self._check_guide("dtf-primera-plancha", [os.path.join("dtf", f) for f in (
+            "view.py", "prep_ui.py", "white_ui.py", "sheet_ui.py", "cut_ui.py", "preflight_ui.py", "export_ui.py")])
+
     def test_forms_guide(self):
         """Los pasos se siguen de verdad en `tests/test_forms_view.py` (`test_the_academy_guide_can_be_followed`)."""
         from actions import registry as R

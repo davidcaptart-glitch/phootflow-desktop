@@ -29,6 +29,6 @@ DTF = register(Workspace(
                ("export", "Exportar", "development")),
     integrations=(("flow_assets", "Diseños por referencia en la biblioteca", "development"),
                   ("production", "Perfiles de producción", "development"),
-                  ("fashion", "«Enviar a DTF» de las zonas de impresión", "planned")),
+                  ("fashion", "«Enviar a DTF» de las zonas de impresión", "development")),
     spec="docs/dtf_production_auditoria.md",
 ))

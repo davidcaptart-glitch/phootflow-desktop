@@ -304,6 +304,27 @@ def duplicate_items(sheet: dict, ids: list[str], designs: dict) -> list[dict]:
     return out
 
 
+def copy_items(sheet: dict, ids: list[str]) -> list[dict]:
+    """Los elementos elegidos, para pegarlos en esta u otra plancha del mismo trabajo."""
+    return [dict(it) for it in sheet["items"] if it["id"] in set(ids)]
+
+
+def paste_items(sheet: dict, copied: list[dict], designs: dict) -> list[dict]:
+    """Pega lo copiado con la misma disposición: en su sitio si está libre y, si no, debajo de todo lo que hay."""
+    copied = [c for c in copied if c["design"] in designs]
+    new = [clean_item(dict(c, id=new_id("i"), locked=False)) for c in copied]
+    if not new:
+        return []
+    have, mine = rects(sheet, designs), rects({"items": new}, designs)
+    if any(_overlap(a, b, sheet["gap_mm"]) for a in mine.values() for b in have.values()):
+        top = max(y + h for _, y, _, h in have.values()) + sheet["gap_mm"]
+        dy = top - min(y for _, y, _, _ in mine.values())
+        for it in new:
+            it["y"] = round(it["y"] + dy, 3)
+    sheet["items"] += new
+    return new
+
+
 def move_items(sheet: dict, ids: list[str], dx: float, dy: float) -> None:
     for it in sheet["items"]:
         if it["id"] in ids and not it["locked"]:

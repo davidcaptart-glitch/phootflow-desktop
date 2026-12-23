@@ -317,5 +317,5 @@ def save_mask(mask: np.ndarray, path: str, dpi: float, ink_black: bool = False) 
     Formato de canal plano con nombre: no, hasta verificarlo con un RIP (fase 7)."""
     from PIL import Image
     m = 255 - mask if ink_black else mask
-    Image.fromarray(np.ascontiguousarray(m), "L").save(path, dpi=(dpi, dpi))
+    Image.fromarray(np.ascontiguousarray(m), "L").save(path, "PNG", dpi=(dpi, dpi))
     return path

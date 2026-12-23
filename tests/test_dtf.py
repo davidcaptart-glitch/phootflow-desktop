@@ -223,6 +223,25 @@ class TestStore(Tmp):
         self.assertEqual(len(DS.STORE.list_projects(self.cfg)), 2)
 
 
+class TestPaste(Tmp):
+    def test_copiar_entre_planchas(self):
+        doc = DM.new_job()
+        doc["designs"].append(DM._design({"id": "d", "asset": "a", "name": "x", "size_mm": [40, 30]}))
+        D = DM.designs_by_id(doc)
+        a, b = (DM.add_sheet(doc, width_mm=200, margin_mm=5, gap_mm=3) for _ in range(2))
+        for x in (5, 60):
+            DSH.add_item(a, "d", x, 5, designs=D)
+        a["items"][0]["locked"] = True
+        got = DSH.copy_items(a, [i["id"] for i in a["items"]])
+        new = DSH.paste_items(b, got, D)
+        self.assertEqual([(i["x"], i["y"], i["locked"]) for i in new], [(5, 5, False), (60, 5, False)])
+        again = DSH.paste_items(b, got, D)                       # el sitio está ocupado: debajo, sin pisarse
+        self.assertEqual([(i["x"], i["y"]) for i in again], [(5, 38), (60, 38)])
+        self.assertEqual(len({i["id"] for i in a["items"] + b["items"]}), 6)
+        self.assertEqual(DSH.conflicts(b, D)["overlap"], [])
+        self.assertEqual(DSH.paste_items(b, [dict(got[0], design="borrado")], D), [])
+
+
 class ViewCase(Tmp):
     """La ventana de DTF sin avisos modales ni registro real (la usan también las pruebas de las fases 5 a 7)."""
 
