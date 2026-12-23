@@ -1,0 +1,127 @@
+"""Fotos para tiendas de PRODUCT STUDIO (`product.shop`, D-332). Imágenes sintéticas; nada se sube a ninguna tienda."""
+import json
+import os
+import shutil
+import tempfile
+import unittest
+
+import cv2
+import numpy as np
+
+import tests._qt_env  # noqa: F401
+
+import product.cutout as C  # noqa: E402
+import product.model as PM  # noqa: E402
+import product.scene as SC  # noqa: E402
+import product.shop as SH  # noqa: E402
+
+
+def photo(path, size=(1400, 1000)):
+    h, w = size
+    img = np.full((h, w, 3), (236, 232, 226), np.uint8)
+    cv2.rectangle(img, (w // 2 - 120, h // 6), (w // 2 + 120, h - h // 8), (40, 90, 170), -1)
+    cv2.putText(img, "ALBA", (w // 2 - 90, h // 2), cv2.FONT_HERSHEY_SIMPLEX, 2, (250, 250, 250), 5)
+    cv2.imencode(".png", img[..., ::-1])[1].tofile(path)
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.cfg = os.path.join(self.dir, "cfg")
+        self.folder = os.path.join(self.dir, "Fotos")
+        self.src = os.path.join(self.dir, "sérum.png")
+        photo(self.src)
+        self.doc = PM.new_project("Alba", "cosmetica", self.folder)
+        self.p = PM.add_product(self.doc, "Sérum facial", sku="ALB-SER-30")
+        im = PM.import_photos(self.doc, self.p["id"], [self.src], role="principal")[0]
+        self.cut = C.save(self.doc, self.p["id"], im["id"], {"method": "classic"})[0]
+        SC.save(self.doc, self.p["id"], self.cut["id"], {"background": "gris_estudio"})
+
+    def tearDown(self):
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+
+class ProfilesTest(unittest.TestCase):
+    def test_sources_and_dates(self):
+        st = SH.stores()
+        for s in st.values():
+            if not s.get("own"):
+                self.assertTrue(s["url"].startswith("https://"), s["id"])
+                self.assertEqual(s["checked"], "2026-12-23")
+        self.assertIn("Sin comprobar", SH.checked_text(st["amazon"]), "Amazon no se pudo leer: se ve")
+        self.assertEqual(SH.unverified(st["shopify"]), [])
+        self.assertIn("proporción", SH.unverified(st["instagram"]))
+
+    def test_user_profile_wins(self):
+        with tempfile.TemporaryDirectory() as cfg:
+            SH.save_store(cfg, {"id": "woocommerce", "long_px": 900})
+            s = SH.stores(cfg)["woocommerce"]
+            self.assertEqual(s["long_px"], 900)
+            self.assertEqual(s["name"], "WooCommerce")
+
+
+class ShopTest(Base):
+    def test_plan_several_stores_and_aspects(self):
+        jobs = SH.plan(self.doc, ["amazon", "shopify", "instagram"], cfg=self.cfg)
+        got = {(j["store"], j["role"]) for j in jobs}
+        self.assertIn(("amazon", "principal"), got)
+        self.assertNotIn(("amazon", "secundaria"), got, "Amazon: solo la principal")
+        self.assertIn(("instagram", "secundaria"), got)
+        self.assertTrue(all(j["dest"].endswith(".jpg") and "ALB-SER-30" in j["dest"] for j in jobs))
+        sizes = {}
+        for j in jobs:
+            res = SH.make(self.doc, j, self.cfg)
+            sizes[j["store"]] = res["img"].shape[:2]
+            checks = SH.review(res)
+            self.assertTrue(SH.can_save(checks), (j, checks))
+            if j["role"] != "detalle":
+                self.assertEqual(next(c for c in checks if c["key"] == "fidelity")["level"], "ok")
+        self.assertEqual(sizes["instagram"][1] * 5, sizes["instagram"][0] * 4)
+
+    def test_principal_white_and_small_warning(self):
+        job = next(j for j in SH.plan(self.doc, ["amazon"], cfg=self.cfg))
+        res = SH.make(self.doc, job, self.cfg)
+        checks = {c["key"]: c for c in SH.review(res)}
+        self.assertEqual(checks["white"]["level"], "ok")
+        self.assertEqual(checks["size"]["level"], "warn", "1400 px: más pequeña de lo pedido; no se amplía")
+        self.assertLessEqual(max(res["img"].shape[:2]), 2000)
+
+    def test_changed_product_blocks(self):
+        job = next(j for j in SH.plan(self.doc, ["web"], roles=["secundaria"], cfg=self.cfg))
+        res = SH.make(self.doc, job, self.cfg)
+        self.assertTrue(SH.can_save(SH.review(res)))
+        h, w = res["img"].shape[:2]
+        res["img"][h // 2 - 5:h // 2 + 5, w // 2 - 5:w // 2 + 5] = (255, 0, 0)    # algo toca el producto
+        checks = SH.review(res)
+        self.assertFalse(SH.can_save(checks), "si el producto cambia, no se guarda")
+
+    def test_batch_resume_never_overwrites_and_outdated(self):
+        jobs = SH.plan(self.doc, ["shopify", "ebay"], cfg=self.cfg)
+        foreign = jobs[0]["dest"]
+        os.makedirs(os.path.dirname(foreign), exist_ok=True)
+        with open(foreign, "wb") as f:
+            f.write(b"de otro programa")
+        b = SH.Batch(self.doc, jobs, self.cfg)
+        b.run(progress=lambda d, t, j: d == 2 and b.cancel())
+        self.assertEqual(SH.Batch.pending(self.doc), len(jobs) - 2)
+        b2 = SH.Batch(self.doc, None, self.cfg)          # reanudar
+        b2.run()
+        self.assertEqual(SH.Batch.pending(self.doc), 0)
+        with open(foreign, "rb") as f:
+            self.assertEqual(f.read(), b"de otro programa", "nunca pisa lo que no hizo PhootFlow")
+        st = SH.load_state(self.doc)
+        self.assertTrue(st["made"][SH._key(jobs[0])]["path"].endswith("-2.jpg"))
+        self.assertEqual(SH.outdated(self.doc), [])
+        self.cut["scene"]["background"] = "blanco"
+        self.assertTrue(SH.outdated(self.doc), "la escena cambió: avisa")
+        rows = SH.csv_rows(self.doc)
+        self.assertEqual(rows[0][0], "producto")
+        self.assertEqual(len(rows) - 1, len(jobs))
+
+    def test_missing(self):
+        p = PM.add_product(self.doc, "Aceite")
+        self.assertEqual(SH.missing(self.doc, p["id"], ["principal"]), ["Falta el recorte"])
+
+
+if __name__ == "__main__":
+    unittest.main()
