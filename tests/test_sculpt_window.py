@@ -233,6 +233,17 @@ class TestAcciones(Con):
             self.assertIn("Mayús", b.text() + b.informativeText())
             b.close()
 
+    def test_abajo_los_estilos_no_se_cortan(self):
+        ui = self.w.ui
+        ui.foot.resize(790, 50)
+        ui.fit_foot()
+        self.assertLessEqual(ui.foot.layout().minimumSize().width(), 790)
+        self.assertTrue(ui.count.isHidden())
+        self.assertIn("triángulos", ui.style_btn["matte"].parentWidget().toolTip())
+        ui.foot.resize(1600, 50)
+        ui.fit_foot()
+        self.assertFalse(ui.count.isHidden())
+
     def test_tamano_y_simetria(self):
         px = self.w.viewer.px
         AB.run("sculpt.brush.bigger", external=False)

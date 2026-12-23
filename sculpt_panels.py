@@ -671,6 +671,8 @@ class Ui(QObject):
     def eventFilter(self, o, e) -> bool:
         if o is self.viewer and e.type() in (QEvent.Resize, QEvent.Show):
             self.place()
+        if o is self.foot and e.type() in (QEvent.Resize, QEvent.Show):
+            self.fit_foot()
         return False
 
     def place(self) -> None:
@@ -790,7 +792,8 @@ class Ui(QObject):
             h.addWidget(b)
             self.view_btn[k] = b
         h.addSpacing(10)
-        h.addWidget(label("Estilo", "fmHint", False))
+        self.style_lbl = label("Estilo", "fmHint", False)
+        h.addWidget(self.style_lbl)
         seg = QFrame()
         seg.setObjectName("fmStyle")
         seg.setFixedHeight(34)
@@ -809,8 +812,21 @@ class Ui(QObject):
         self.count = label("", "fmHint", False)
         h.addWidget(self.count)
         h.addStretch(1)                       # abajo a la derecha va la mascota
+        self.foot = f
+        f.installEventFilter(self)
         put(self.style_btn["matte"], True)
         return f
+
+    def fit_foot(self) -> None:
+        """Si no cabe todo, se van los rótulos (la cuenta de triángulos queda en la ayuda de «Estilo»); los botones nunca se cortan."""
+        lay = self.foot.layout()
+        for lab in (self.count, self.style_lbl):
+            lab.setVisible(True)
+        for lab in (self.count, self.style_lbl):
+            lay.invalidate()
+            if lay.minimumSize().width() <= self.foot.width():
+                break
+            lab.hide()
 
     def set_style(self, k: str) -> None:
         for n, b in self.style_btn.items():
@@ -1041,6 +1057,8 @@ class Ui(QObject):
         self.part()
         n = sum(len(m["tri"]) for k, m in v.model._mesh.items())
         self.count.setText(f"{tr('Malla')} {n:,} ".replace(",", ".") + tr("triángulos") + " · " + tr("cerrada") if have else "")
+        self.style_btn["matte"].parentWidget().setToolTip(self.count.text())
+        self.fit_foot()
         self.fine.setText(f"{tr('Detalle')}: {n:,}".replace(",", ".") + "  ▾")
         self.fine.setEnabled(have)
         put(self.sym, v.viewer.symmetry is not None)
