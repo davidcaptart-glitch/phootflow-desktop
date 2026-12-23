@@ -458,6 +458,13 @@ class Hub:
                         "by": x.get("by", "")})
         if since is not None:
             out = [x for x in out if x["at"] >= since]
+        seen, uniq = set(), []                   # una relación queda en la historia de sus dos puntas: una vez
+        for x in out:
+            k = (round(x["at"], 3), x["kind"], str(x["detail"]))
+            if k not in seen:
+                seen.add(k)
+                uniq.append(x)
+        out = uniq
         out.sort(key=lambda x: -x["at"])
         return out[:limit] if limit else out
 

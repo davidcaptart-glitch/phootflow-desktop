@@ -131,6 +131,8 @@ class HubTest(unittest.TestCase):
         self.assertEqual(o["areas"]["photography"], 3)
         kinds = {a["kind"] for a in self.hub.activity(ref)}
         self.assertTrue({"asset.new", "entity.create", "entity.relate", "hub.member.add"} <= kinds)
+        rel = [(a["at"], a["detail"]) for a in self.hub.activity(ref) if a["kind"] == "entity.relate"]
+        self.assertEqual(len(rel), len(set(rel)))                  # la relación club → equipo, una vez
 
     def test_projects_with_steps(self):
         ref = self.club["ref"]
