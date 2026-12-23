@@ -16,6 +16,7 @@ otra, siempre **cerrada**, con lo esculpido, la máscara, las caras y la textura
 from __future__ import annotations
 
 import itertools
+import math
 
 import cv2
 import numpy as np
@@ -287,6 +288,7 @@ def reduce(m: dict, target: int, even: bool = False) -> dict:  # noqa: A001
     target, start, wide = max(int(target), MIN_TRIS), len(t), 0.25
     q, rng = _quadrics(p, t, side, uvc), np.random.default_rng(1)
     size = max(float(np.ptp(p, axis=0).max()), 1e-9)
+    far = surface_area(p, t) / math.sqrt(3) / target if even else math.inf          # (medio lado de los que se piden)²: más, estropea la forma
     while len(t) > target:
         tick(min(0.95, (start - len(t)) / max(start - target, 1)))
         n, e = len(p), M.edges(t)
@@ -296,7 +298,8 @@ def reduce(m: dict, target: int, even: bool = False) -> dict:  # noqa: A001
         err = np.stack([_error(qq, x) for x in (p[a], (p[a] + p[b]) / 2, p[b])], axis=1)
         if even:                                          # la forma manda en dónde se juntan; el largo, en cuáles
             best = np.where(err.min(axis=1) < 1e-6 * d2 * d2, 1, err.argmin(axis=1))
-            cost = d2 + err[np.arange(len(e)), best] / np.maximum(d2, 1e-300)
+            off = err[np.arange(len(e)), best]
+            cost = np.where(off > far * (qq[:, 0] + qq[:, 4] + qq[:, 7]), np.inf, d2 + off / np.maximum(d2, 1e-300))
         else:
             err += (1e-6 * d2 * d2)[:, None]              # en lo llano, primero los lados cortos
             best = err.argmin(axis=1)
@@ -490,10 +493,12 @@ def remesh(m: dict, target: int, wound: bool = True) -> tuple[dict, float]:
     sf = Surface(p, t, h)
     q, s = skin(p, t, v, sf, wound)
     q, s = _no_dust(q, s)
-    r = {"pos": q, "rest": q, "mask": np.zeros(len(q)), "tri": s, "side": np.zeros(len(s), np.uint8)}
     if len(s) > target:
+        q = _settle(q, s, sf, 2 * v, 1)                   # los cubos dejan astillas en lo que va derecho con ellos: así, ninguna
+        r = {"pos": q, "rest": q, "mask": np.zeros(len(q)), "tri": s, "side": np.zeros(len(s), np.uint8)}
         r = reduce(r, target, even=True)
-    q, s = _settle(r["pos"], r["tri"], sf, 2 * v), r["tri"]
+        q, s = r["pos"], r["tri"]
+    q = _settle(q, s, sf, 2 * v)
     out = {"pos": q, "tri": s, **carried(sf, m, q, s)}
     # lo que había y ya no: de los puntos de antes a la superficie nueva
     lost = float(Surface(q, s, h).at(p[np.unique(t)])[2].max())

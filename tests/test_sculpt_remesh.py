@@ -168,5 +168,22 @@ class TestEnLaFigura(unittest.TestCase):
                 self.assertEqual(export(d, os.path.join(tmp, "a." + ext))["parts"], 1)
 
 
+class TestCarasRectas(unittest.TestCase):
+    def test_lo_recto_no_se_deforma(self):
+        """Con caras rectas paralelas a la rejilla, reducir la piel se comía la figura."""
+        p = np.array([[x, y, z] for z in (0, 20) for x, y in ((0, 0), (20, 0), (20, 20), (0, 20))], float)
+        quads = ((0, 3, 2, 1), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7))
+        t = np.array([x for a, b, c, d in quads for x in ((a, b, c), (a, c, d))])
+        m = {"pos": p, "rest": p, "tri": t, "side": np.zeros(12, np.uint8), "mask": np.zeros(8)}
+        for _ in range(3):
+            m = RM.subdivide(m)
+        for n in (600, 3000, 8000):
+            r, off = RM.remesh(m, n)
+            c = M.report(r["pos"], r["tri"])
+            self.assertEqual((len(r["tri"]), c["closed"], c["cuts"]), (n, True, 0))
+            self.assertAlmostEqual(c["volume"] / 8000, 1, delta=0.04)
+            self.assertLess(off, 3.2)
+
+
 if __name__ == "__main__":
     unittest.main()
