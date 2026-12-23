@@ -752,6 +752,62 @@ van dentro.
 ## Consejo
 Si la rosca es **Para el taller**, su hélice no va en el archivo: dile al taller qué rosca lleva cada agujero.
 """),
+    dict(id="sculpt-dibujo-a-figura", title="Sculpt: de tu dibujo a una figura 3D",
+         envs=["sculpt"], categories=["ilustracion", "produccion"], level="inicial", minutes=15,
+         techniques=["escultura digital", "modelado 3D", "impresión 3D"], programs=["ZBrush", "Blender", "Nomad Sculpt"],
+         actions=["sculpt.file.vector", "sculpt.part.depth", "sculpt.brush.symmetry", "sculpt.mesh.subdivide", "sculpt.mesh.remesh",
+                  "sculpt.file.save_version", "sculpt.file.export", "sculpt.file.to_render"],
+         summary="Trae un personaje dibujado por capas, dale profundidad a cada parte, esculpe los detalles y llévalo a Render o a un archivo 3D.",
+         result="Tu dibujo convertido en una figura que se puede mirar por todos los lados, guardada en GLB, OBJ o STL.",
+         body_md="""## Antes de empezar
+Prepara el dibujo en Vector, o en un SVG, con **cada cosa en su capa**: la cabeza, los ojos, el cuerpo, los brazos. Cada capa será
+una parte de la figura. Las capas de delante se apoyan en las de detrás.
+
+## 1. Trae el dibujo
+Pulsa **Traer un dibujo de VECTOR o un SVG…** (Ctrl+I), o suéltalo en la ventana. Sculpt le da volumen a cada parte y te propone
+una profundidad. Tu dibujo no cambia.
+
+## 2. Dale profundidad a cada parte
+Un dibujo plano no dice cuánto sobresale cada cosa: eso lo decides tú. Pulsa **De lado** para verlo mejor y ajusta, a la derecha:
+- **Grosor**: lo gorda que es la parte.
+- **Relieve**: plana como una galleta o redonda.
+- **Adelanto**: lo que sale hacia delante.
+
+Con **Siguiente ›** pasas a la otra parte. Al acabar, pulsa **Así está bien: a esculpir**. Puedes volver con **Profundidad**.
+
+## 3. Esculpe
+Elige un pincel a la izquierda y arrastra sobre la figura. Se trabaja en una parte cada vez:
+- **Arcilla** añade material y **Dibujar** saca un cordón.
+- **Estirar** lleva una zona con el ratón, e **Inflar** le da volumen.
+- **Suavizar** quita bultos. Con Mayús, cualquier pincel suaviza.
+- **Aplanar**, **Pellizcar** y **Recortar plano** marcan planos y aristas.
+
+Casi todos hacen lo contrario con Ctrl. Con [ y ] cambias el tamaño. **Simetría X** (X) repite cada trazo al otro lado, y lo
+que pintas con **Máscara** no se mueve.
+
+## 4. Si te falta detalle
+En la pestaña **Malla**, **Subdividir** (Mayús+D) parte cada triángulo en cuatro. Si has estirado mucho una zona y se ve basta,
+**Remallar** (Ctrl+R) reparte los triángulos por igual. **Reducir** deja menos. Los tres se deshacen con Ctrl+Z.
+
+## 5. Añade otras piezas
+- **Tornear un perfil…** gira una línea alrededor de un eje: un jarrón, una seta, un sombrero.
+- **Extruir un trazo…** le da grosor a una línea.
+- **Traer un modelo 3D…** abre un STL, OBJ, GLB, 3MF o PLY para seguir esculpiéndolo. Si el archivo no dice en qué unidades está,
+  Sculpt te pregunta cuánto mide.
+
+## 6. Si cambias el dibujo
+Sigue en Vector cuando quieras. Al volver, Sculpt te dice qué ha cambiado, y con **Poner al día** lo recoge. Lo que ya has
+esculpido no se toca.
+
+## 7. Llévala fuera
+La figura se guarda sola; Ctrl+S guarda además una versión a la que puedes volver.
+- **Enviar a RENDER** la pone en una escena con luz. Si luego la cambias aquí, Render te avisa.
+- **Exportar…** (Ctrl+E) la saca en GLB u OBJ, con su color, o en STL, solo la forma.
+
+## Consejo
+Para imprimir en 3D, ten en cuenta que las partes salen como cuerpos sueltos que se tocan, no como una sola piel. Mira en tu
+programa de impresión si los une.
+"""),
 ]
 
 

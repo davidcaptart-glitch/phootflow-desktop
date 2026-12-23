@@ -138,6 +138,15 @@ class Guides(unittest.TestCase):
                          ("file.export", "Ctrl+E"), ("edit.undo", "Ctrl+Z")):
             self.assertIn(key, R.get("forms." + aid).keys, aid)
 
+    def test_sculpt_guide(self):
+        """Los pasos se siguen de verdad en `tests/test_sculpt_view.py` (`test_la_guia_de_academy_se_puede_seguir`)."""
+        from actions import registry as R
+        self._check_guide("sculpt-dibujo-a-figura", ("sculpt_panels.py", "sculpt_view.py"), skip=("cada cosa en su capa",))
+        for aid, key in (("file.vector", "Ctrl+I"), ("brush.symmetry", "X"), ("mesh.subdivide", "Shift+D"), ("mesh.remesh", "Ctrl+R"),
+                         ("brush.bigger", "]"), ("brush.smaller", "["), ("file.save_version", "Ctrl+S"), ("file.export", "Ctrl+E"),
+                         ("edit.undo", "Ctrl+Z")):
+            self.assertIn(key, R.get("sculpt." + aid).keys, aid)
+
     def test_flow_guides(self):
         files = ("flow.py", "flow_story_ui.py", "flow_extras.py", "flow_layout.py", "flow_templates.py",
                  "flow_share.py", os.path.join("actions", "flow.py"))

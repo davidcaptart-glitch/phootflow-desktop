@@ -1,0 +1,47 @@
+{
+ "id": "sculpt-dibujo-a-figura",
+ "schema": 1,
+ "title": "Sculpt: de tu dibujo a una figura 3D",
+ "summary": "Trae un personaje dibujado por capas, dale profundidad a cada parte, esculpe los detalles y llévalo a Render o a un archivo 3D.",
+ "body_md": "## Antes de empezar\nPrepara el dibujo en Vector, o en un SVG, con **cada cosa en su capa**: la cabeza, los ojos, el cuerpo, los brazos. Cada capa será\nuna parte de la figura. Las capas de delante se apoyan en las de detrás.\n\n## 1. Trae el dibujo\nPulsa **Traer un dibujo de VECTOR o un SVG…** (Ctrl+I), o suéltalo en la ventana. Sculpt le da volumen a cada parte y te propone\nuna profundidad. Tu dibujo no cambia.\n\n## 2. Dale profundidad a cada parte\nUn dibujo plano no dice cuánto sobresale cada cosa: eso lo decides tú. Pulsa **De lado** para verlo mejor y ajusta, a la derecha:\n- **Grosor**: lo gorda que es la parte.\n- **Relieve**: plana como una galleta o redonda.\n- **Adelanto**: lo que sale hacia delante.\n\nCon **Siguiente ›** pasas a la otra parte. Al acabar, pulsa **Así está bien: a esculpir**. Puedes volver con **Profundidad**.\n\n## 3. Esculpe\nElige un pincel a la izquierda y arrastra sobre la figura. Se trabaja en una parte cada vez:\n- **Arcilla** añade material y **Dibujar** saca un cordón.\n- **Estirar** lleva una zona con el ratón, e **Inflar** le da volumen.\n- **Suavizar** quita bultos. Con Mayús, cualquier pincel suaviza.\n- **Aplanar**, **Pellizcar** y **Recortar plano** marcan planos y aristas.\n\nCasi todos hacen lo contrario con Ctrl. Con [ y ] cambias el tamaño. **Simetría X** (X) repite cada trazo al otro lado, y lo\nque pintas con **Máscara** no se mueve.\n\n## 4. Si te falta detalle\nEn la pestaña **Malla**, **Subdividir** (Mayús+D) parte cada triángulo en cuatro. Si has estirado mucho una zona y se ve basta,\n**Remallar** (Ctrl+R) reparte los triángulos por igual. **Reducir** deja menos. Los tres se deshacen con Ctrl+Z.\n\n## 5. Añade otras piezas\n- **Tornear un perfil…** gira una línea alrededor de un eje: un jarrón, una seta, un sombrero.\n- **Extruir un trazo…** le da grosor a una línea.\n- **Traer un modelo 3D…** abre un STL, OBJ, GLB, 3MF o PLY para seguir esculpiéndolo. Si el archivo no dice en qué unidades está,\n  Sculpt te pregunta cuánto mide.\n\n## 6. Si cambias el dibujo\nSigue en Vector cuando quieras. Al volver, Sculpt te dice qué ha cambiado, y con **Poner al día** lo recoge. Lo que ya has\nesculpido no se toca.\n\n## 7. Llévala fuera\nLa figura se guarda sola; Ctrl+S guarda además una versión a la que puedes volver.\n- **Enviar a RENDER** la pone en una escena con luz. Si luego la cambias aquí, Render te avisa.\n- **Exportar…** (Ctrl+E) la saca en GLB u OBJ, con su color, o en STL, solo la forma.\n\n## Consejo\nPara imprimir en 3D, ten en cuenta que las partes salen como cuerpos sueltos que se tocan, no como una sola piel. Mira en tu\nprograma de impresión si los une.",
+ "level": "inicial",
+ "minutes": 15,
+ "result": "Tu dibujo convertido en una figura que se puede mirar por todos los lados, guardada en GLB, OBJ o STL.",
+ "author": "PhootFlow",
+ "origin": "incluida",
+ "premium": false,
+ "version": 1,
+ "created": 1797292800.0,
+ "modified": 1797292800.0,
+ "categories": [
+  "ilustracion",
+  "produccion"
+ ],
+ "envs": [
+  "sculpt"
+ ],
+ "workspaces": [],
+ "actions": [
+  "sculpt.file.vector",
+  "sculpt.part.depth",
+  "sculpt.brush.symmetry",
+  "sculpt.mesh.subdivide",
+  "sculpt.mesh.remesh",
+  "sculpt.file.save_version",
+  "sculpt.file.export",
+  "sculpt.file.to_render"
+ ],
+ "techniques": [
+  "escultura digital",
+  "modelado 3D",
+  "impresión 3D"
+ ],
+ "programs": [
+  "ZBrush",
+  "Blender",
+  "Nomad Sculpt"
+ ],
+ "recipes": [],
+ "tags": [],
+ "sources": []
+}

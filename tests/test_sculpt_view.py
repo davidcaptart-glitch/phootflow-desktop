@@ -346,6 +346,40 @@ class TestPinceles(Base):
         self.held = v._stroke
         QTest.mouseRelease(v, Qt.LeftButton, mods, p + QPoint(steps * by[0], steps * by[1]))
 
+    def test_la_guia_de_academy_se_puede_seguir(self):
+        """Los pasos de `sculpt-dibujo-a-figura`, con los botones que nombra."""
+        from PySide6.QtWidgets import QPushButton
+        w = self.w
+
+        def push(text):
+            b = [b for b in w.findChildren(QPushButton) if b.text() == text and b.isEnabled()]
+            self.assertTrue(b, text)
+            b[0].click()
+            self.wait()
+        w.set_step(True)
+        push("De lado")
+        first = w.sel
+        w.change("Grosor", thickness=30)
+        self.wait()
+        push("Siguiente ›")
+        self.assertNotEqual(w.sel, first)
+        push("Así está bien: a esculpir")
+        self.assertFalse(w.step)
+        self.drag("clay")
+        self.wait()
+        self.assertTrue(w.is_sculpted(w.sel))
+        n = w.tris(w.sel)
+        push("Subdividir")
+        self.assertEqual(w.tris(w.sel), 4 * n)
+        for ext in ("glb", "stl"):
+            p = os.path.join(self.tmp.name, "guia." + ext)
+            w.export(p)
+            self.wait()
+            self.assertTrue(os.path.isfile(p), (self.said, w.ui.toast.text()))
+            self.assertGreater(os.path.getsize(p), 10_000)
+        for name in ("Tornear un perfil…", "Extruir un trazo…", "Traer un modelo 3D…", "Poner al día", "Profundidad", "Exportar…"):
+            self.assertTrue([b for b in w.findChildren(QPushButton) if b.text() == name], name)
+
     def test_cada_pincel_deja_un_paso_y_se_deshace_igual(self):
         w = self.w
         for kind, name in (("inflate", "Inflar"), ("smooth", "Suavizar"), ("pinch", "Pellizcar"), ("grab", "Arrastrar"), ("mask", "Máscara")):
