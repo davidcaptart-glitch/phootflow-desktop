@@ -73,9 +73,8 @@ colecciones `places`, `contacts`, `team`, `services`, `moments`, `participants`,
 WS-CELEBRATION (`vendible = false`, requiere `environment.events.access`), en la composición de PF-ALL y compatible
 con PF-PHO. La puerta es la de siempre (`Shell.switch` → `registry.access`).
 
-Ojo para la fase 4: un cliente con PF-PHO + WS-CELEBRATION **no tiene FLOW**. Álbum y galerías tendrán que decidir:
-o se añade Flow a la composición del complemento, o esas pantallas usan el motor de Flow sin abrir el entorno
-(los motores compartidos no se condicionan, `docs/modelo_comercial.md` §3.4).
+Un cliente con PF-PHO + WS-CELEBRATION **no tiene FLOW**. Decidido (D-328): el álbum usa el motor de Flow sin abrir el
+entorno (los motores compartidos no se condicionan, `docs/modelo_comercial.md` §3.4) y solo retocarlo a mano pide FLOW.
 
 ## 3. Interfaz (fase 1)
 
@@ -149,23 +148,30 @@ entrega de Events).
 - Si cambia un permiso o la selección después de enviar, la página lo dice; no quita ni sube nada sola.
 - Pruebas en `tests/test_celebration_gallery.py`, con Drive simulado. **Sin probar con un Drive de verdad.**
 
-## 3e. De la selección al álbum (sin hacer)
+## 3e. De la selección al álbum (hecha, D-328 y D-330)
 
-**Álbum: usa el motor de Flow.** `flow_story.build` ya maqueta fotos en capítulos con portadilla. Falta:
-- que acepte capítulos dados (`chapters=[(nombre, fotos)]`): hoy los parte por huecos de hora y ordena por la hora del
-  archivo, sin el desfase de cada cámara ni el orden de la historia;
-- crear el `.pfflow` con las elegidas (el JPG de Entrega si existe; si no, el original), apuntarlo en `doc["albums"]`
-  y avisar cuando la selección cambie después, sin rehacer nada solo.
+`celebration/album.py` (sin ventanas) + `celebration/album_view.py` (página «Álbum», lámina aprobada). El álbum es un
+documento normal de Flow (`flow\documentos`), hecho con `flow_story.build(given=)`; el proyecto solo guarda cuál es
+(`doc["albums"]`). Crear, ver, cambiar y sacar el PDF no piden FLOW; solo «Retocar en FLOW», con su motivo.
 
-**Decisión de David: PF-PHO + WS-CELEBRATION no trae FLOW.** La galería va para todos. Para el álbum:
-- **A (recomendada)**: el álbum se crea desde CELEBRATION con el motor compartido (`docs/modelo_comercial.md` §3.4:
-  los motores no se condicionan) y se ve y se saca en PDF para el cliente desde aquí; retocarlo a mano pide FLOW. No
-  toca licencias. El PDF de imprenta respeta la puerta de la versión gratuita que ya existe.
-- **B**: añadir `environment.flow.access` a la composición de WS-CELEBRATION: FLOW entero para quien tenga el
-  complemento. Es una versión nueva del catálogo y una migración, de la sesión comercial.
-- **C**: el álbum solo para quien ya tenga FLOW; los demás ven el paso con su motivo.
+- **Tamaño**: 30×30, 30×20, 20×20 o a medida; dice cuánto se recorta de media. **Estilo**: Aireado, Normal, Muchas fotos.
+- **Qué fotos**: las elegidas o, si el cliente ya ha pedido fotos en la galería, solo esas (favoritas → álbum).
+- **Cambiar**: otra forma de página, sustituir (si ya está, se cambian de sitio), foto y título de aperturas y portada,
+  otro tamaño o estilo conservando capítulos, títulos y aperturas. Todo con Deshacer.
+- **Avisos** (`changes`): fotos nuevas, las que ya no están elegidas, ediciones más nuevas, orden o nombres de la historia y
+  personas sin permiso. Nada se rehace solo; «Dejarlo así» calla ese aviso. Sin permiso avisa y no bloquea.
+- **FLOW**: con cambios sin guardar allí, aquí solo se mira. Rehacer una página retocada pregunta y guarda versión.
+- **PDF**: `production.preflight` y `export_print_pdf` (con progreso y Cancelar). Páginas pares: casilla del perfil de la
+  imprenta, nunca impuesta; ofrece añadir la que falte en blanco.
+- Con 10 000 fotos en la sesión: abrir una página 22 ms, rehacerla 32 ms, entrar en la sección menos de 1 s.
+- Pruebas en `tests/test_celebration_album.py`. **Sin probar en una imprenta de verdad.**
 
-D-328 (23/12/2026): el álbum se crea sin exigir FLOW.
+## 3f. Entrega final (motor hecho, sin pantalla)
+
+`celebration/final.py`: qué fotos (conservadas, elegidas o pedidas por el cliente), una carpeta por momento, copia para el
+móvil, PDF del álbum, ZIP y subida a Drive como entrega. Ponerla al día solo rehace lo cambiado, nunca pisa lo que no hizo
+o alguien tocó, y lo que sobra va a la Papelera. La página espera la lámina `CelebrationEntrega.png`.
+Pruebas en `tests/test_celebration_final.py`, con Drive simulado.
 
 ## 4. Fases
 
@@ -174,8 +180,8 @@ D-328 (23/12/2026): el álbum se crea sin exigir FLOW.
 | 1 ✓ | Gestión: registro y puerta, modelo y almacén, perfiles, panel, ficha, cronología, personas y grupos, fotos de grupo, consentimientos | 1–4 |
 | 2 ✓ | Fuentes de fotos: varias carpetas/cámaras/fotógrafos por evento con desfase de hora, cada una su sesión de Events (abrir con `Shell.open_session_file`, enlazar con `workspaces/photo_sessions.py`); vista unificada por momento, cámara o persona; asignar fotos a momentos por la hora | 5–6 |
 | 3 ✓ | Selección: destacadas por momento, secuencias, narrativa (orden `story` del perfil), todo propuesto y revisable | 6 |
-| 4 | Galería (**hecha**, §3d). Álbum con el motor de Flow desde la historia (§3e); favoritas → álbum | 7–9 |
-| 5 | Entrega: exportación de Events + ZIP + Drive + entregables en el proyecto | 10 |
+| 4 ✓ | Galería (§3d), álbum (§3e) y favoritas → álbum | — |
+| 5 | Entrega: motor hecho (§3f); falta aprobar la pantalla | 2–3 |
 | 6 | Presentación y vídeo cronológico con lo que hay | — |
 | 7 | Productos impresos y gráficos (invitaciones, recordatorios) | — |
 | 8+ | Portal web, pedidos y pagos, automatización por recetas | decisión de David |

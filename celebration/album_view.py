@@ -280,9 +280,12 @@ class AlbumSection(QObject):
         self.a: CA.Album | None = None
         self.error = ""
         self.doc_id = self.album_id = ""
-        self.rows: list = []
+        self.rows: list = []                      # las que tocan al álbum (todas las elegidas o solo las del cliente)
+        self.picked: list = []                    # todas las elegidas
+        self.scope_k = "picked"
         self.by_key: dict = {}
         self.scores: dict = {}
+        self.hearts: set = set()
         self.notes: list = []
         self.size, self.density = "30x30", "normal"
         self.aspects: dict = {}
@@ -424,6 +427,19 @@ class AlbumSection(QObject):
         r.addWidget(self.b_create)
         c.add(r)
         self.loss = c.add(_label("", "muted"))
+        self.who = QWidget()
+        r = QHBoxLayout(self.who)
+        r.setContentsMargins(0, 0, 0, 0)
+        self.who_b = {}
+        for k in ("picked", "client"):
+            b = QPushButton()
+            b.setObjectName("chip")
+            b.setCheckable(True)
+            b.clicked.connect(lambda _=False, k=k: self.set_scope(k))
+            r.addWidget(b)
+            self.who_b[k] = b
+        r.addStretch(1)
+        c.add(self.who)
         self.c_sum = c
         lay.addWidget(c)
         lay.addWidget(_label("Se maqueta solo y luego cambias lo que quieras. Las fotos salen con tu edición y los originales "
@@ -693,18 +709,35 @@ class AlbumSection(QObject):
             except (OSError, ValueError) as x:
                 self.a, self.error = None, str(x)
                 self.stack.setCurrentWidget(self.screens["create"])
-        self.rows = CD.rows(d, self.sel.photos, self.sel.assigned, self.sel._kinds())
+        self.picked = CD.rows(d, self.sel.photos, self.sel.assigned, self.sel._kinds())
+        self.hearts = CD.hearts(self.picked) if d["galleries"] or self.a and self._scope() == "client" else set()
+        if self.a:
+            self.scope_k = self._scope()
+        elif not self.hearts:
+            self.scope_k = "picked"
+        self._scoped()
         self.scores = CA.score_of(self.sel.photos, self.sel.scores)
-        want = {k: "in" for k in [r["key"] for r in self.rows] + (self.a.used() if self.a else [])}
+        want = {k: "in" for k in [r["key"] for r in self.picked] + (self.a.used() if self.a else [])}
         self.by_key = {r["key"]: r for r in CD.rows(dict(d, selection=want), self.sel.photos, self.sel.assigned)}
-        for r in self.rows:
+        for r in self.picked:
             self.by_key[r["key"]] = r
         self.recheck()
         self.show(next(k for k in self.screens if self.at(k)))
 
+    def _scope(self) -> str:
+        return self.a.info.get("scope", "picked")
+
+    def _scoped(self) -> None:
+        self.rows = [r for r in self.picked if self.scope_k != "client" or r["key"] in self.hearts]
+
+    def set_scope(self, k: str) -> None:
+        self.scope_k = k
+        self._scoped()
+        self._f_create()
+
     def recheck(self) -> None:
         """Lo que ha cambiado respecto a la Selección, la edición y los permisos."""
-        self.notes = self.a.changes(self.doc, self.rows, self.by_key) if self.a else []
+        self.notes = self.a.changes(self.doc, self.rows, self.by_key, [r["key"] for r in self.picked]) if self.a else []
 
     def show(self, key: str) -> None:
         if key != "create" and self.a is None:
@@ -793,6 +826,11 @@ class AlbumSection(QObject):
         self.loss.setText(f"A {CA.size_name(self.size)}, de cada foto se recorta de media un {lost} %." if lost else
                           f"A {CA.size_name(self.size)} las fotos entran casi enteras.")
         self.c_sum.setVisible(bool(rows))
+        self.who.setVisible(not has and 0 < len(self.hearts) < len(self.picked))     # favoritas del cliente → álbum
+        for k, t in (("picked", f"Todas las elegidas · {len(self.picked)}"),
+                     ("client", f"Solo las que ha pedido el cliente · {len(self.hearts)}")):
+            self.who_b[k].setText(t)
+            self.who_b[k].setChecked(k == self.scope_k)
         self.b_create.setText("Aplicar" if has else "Crear el álbum")
         self.b_create.setEnabled(not has or (self.size, self.density) != (self.a.info["size"], self.a.info["density"]))
         self.c_none.setVisible(not rows or bool(self.error))
@@ -801,7 +839,7 @@ class AlbumSection(QObject):
         self.b_sel.setVisible(not rows)
 
     def create(self) -> None:
-        d, size, den, sc, cfg = self.doc, self.size, self.density, dict(self.scores), self.v.cfg
+        d, size, den, sc, cfg, scope = self.doc, self.size, self.density, dict(self.scores), self.v.cfg, self.scope_k
         rows = self._source()
         if not rows:
             return
@@ -821,7 +859,7 @@ class AlbumSection(QObject):
                 self._do(lambda: a.restyle(size, den, by, files, sc))
             else:
                 try:
-                    self.a, e = CA.create(cfg, d, rows, files, sc, size, den)
+                    self.a, e = CA.create(cfg, d, rows, files, sc, size, den, scope)
                 except (CA.AlbumError, OSError) as x:
                     return self._fail(str(x))
                 d["albums"].append(e)
@@ -963,7 +1001,7 @@ class AlbumSection(QObject):
         el = next((e for e in self.a.frames(i) if e["id"] == eid), None)
         self.c_swap.setVisible(el is not None)
         if el is not None:
-            rows = self.rows if self.scope["all"].isChecked() else self._chapter_rows(i)
+            rows = self.picked if self.scope["all"].isChecked() else self._chapter_rows(i)
             self.swap.set_tiles(self._tiles(rows, self.a.key(el)))
             self.swap_n.setText("Si la que eliges ya está en el álbum, las dos se cambian de sitio: ninguna se repite ni se "
                                 "pierde.")
@@ -997,7 +1035,7 @@ class AlbumSection(QObject):
         self.l_sub.setVisible(cover)
         self.op_view.show_pages([i])
         fr = a.frames(i)
-        rows = self.rows if cover else self._chapter_rows(i)
+        rows = self.picked if cover else self._chapter_rows(i)
         self.op_grid.set_tiles(self._tiles(rows, a.key(fr[0]) if fr else ""))
 
     def _titled(self, e: QLineEdit, role: str) -> None:

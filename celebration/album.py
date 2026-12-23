@@ -474,15 +474,16 @@ class Album:
         pg["cel"] = {"kind": "cover", "chapter": "", "geo": _geo(pg)}
 
     # -------------------------------------------------------------- lo que ha cambiado
-    def changes(self, doc: dict, rows: list[dict], by_key: dict) -> list[dict]:
-        """Avisos [{kind, id, keys, chapters, …}] respecto a la Selección, la edición y los permisos. No toca nada."""
+    def changes(self, doc: dict, rows: list[dict], by_key: dict, picked=None) -> list[dict]:
+        """Avisos [{kind, id, keys, chapters, …}] respecto a la Selección, la edición y los permisos. No toca nada.
+        `rows` = las que tocan al álbum; `picked` = claves de todas las elegidas, si el álbum es solo de una parte."""
         seen, out = self.info["seen"], []
         now, place = [r["key"] for r in rows], self.places()
-        have = set(self.used())
+        have, still = set(self.used()), set(now) | set(picked or ())
         new = [k for k in now if k not in have and k not in seen["selection"]]
         if new:
             out.append({"kind": "new", "keys": new, "chapters": list(dict.fromkeys(by_key[k]["moment"] for k in new))})
-        gone = [k for k in have if k not in set(now) and k not in seen["gone"]]
+        gone = [k for k in have if k not in still and k not in seen["gone"]]
         if gone:
             gone.sort(key=lambda k: place.get(k, 0))
             out.append({"kind": "gone", "keys": gone, "chapters": self._chapters_of(gone)})
@@ -645,7 +646,7 @@ def cover_row(doc: dict, rows: list[dict], scores: dict) -> dict:
 
 
 def create(cfg: str, doc: dict, rows: list[dict], files: dict, scores: dict, size: str = "30x30",
-           density: str = "normal") -> tuple[Album, dict]:
+           density: str = "normal", scope: str = "picked") -> tuple[Album, dict]:
     """Maqueta el álbum con lo elegido. Devuelve (álbum, apunte para `doc["albums"]`)."""
     if not rows:
         raise AlbumError("Elige antes las fotos en «Selección».")
@@ -653,7 +654,7 @@ def create(cfg: str, doc: dict, rows: list[dict], files: dict, scores: dict, siz
         raise AlbumError("Estilo desconocido.")
     d = blank(f"Álbum · {doc['name']}"[:120], size)
     o = seen_order(doc, rows)
-    d["celebration"] = {"project": doc["id"], "size": size, "density": density, "keys": {}, "sigs": {},
+    d["celebration"] = {"project": doc["id"], "size": size, "density": density, "scope": scope, "keys": {}, "sigs": {},
                         "seen": {"selection": [], "gone": [], "edited": {}, "order": [], "names": dict(o), "people": []}}
     a = Album(cfg, d)
     a._cover(cover_row(doc, rows, scores), files, doc["name"], nice_date(doc["date"]))

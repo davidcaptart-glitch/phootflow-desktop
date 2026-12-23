@@ -379,6 +379,27 @@ class TestVista(Base):
         self.assertEqual((self.now(), s.notes), ("album", []))
         self.assertIn(self.k["cer6"], s.a.used())
 
+    def test_solo_las_que_pide_el_cliente(self):
+        s = self.s
+        self.assertFalse(s.who.isVisibleTo(s.page))                                   # sin galería ni ♥, no se ofrece
+        self.doc["galleries"].append({"id": "g1", "ref": "x", "photos": []})
+        for n in ("cer1", "cer2", "baile0"):
+            RT.write(os.path.join(self.folder, n + ".jpg"), client=True)
+        s.reload()
+        self.assertTrue(s.who.isVisibleTo(s.page))
+        self.assertIn("14 fotos", s.sum.text())
+        s.who_b["client"].click()
+        self.assertIn("3 fotos · 2 capítulos", s.sum.text())
+        s.create()
+        self.assertEqual(set(self.inside(s.a)), {self.k[n] for n in ("cer1", "cer2", "baile0")})
+        self.assertEqual(s.notes, [])                                                 # las demás elegidas no son «nuevas»
+        i = s.a.places()[self.k["cer1"]]
+        s.open_page(i, next(e["id"] for e in s.a.frames(i) if s.a.key(e) == self.k["cer1"]))
+        s.replace(self.k["cer4"])                                                     # elegida, sin ♥: vale y no avisa
+        self.assertNotIn("gone", [n["kind"] for n in s.notes])
+        s.reload()
+        self.assertEqual(s.scope_k, "client")
+
     def test_retocada_en_flow(self):
         s = self.s
         s.create()

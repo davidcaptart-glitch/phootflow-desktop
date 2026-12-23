@@ -34,21 +34,27 @@ NotAllowed = PD.NotAllowed
 HOW = PD.HOW
 
 
+def row_of(doc: dict, p: dict, moment: str, label: str) -> dict | None:
+    """La ficha de una foto con lo que pide el acabado (path, name, stem, session) y su momento."""
+    s = CM.source(doc, p["source"])
+    if s is None:
+        return None
+    stem, ext = os.path.splitext(p["name"])
+    both = f"{stem}_{ext[1:]}"                                    # dos cámaras con el mismo número (DSC0001_ARW)
+    if os.path.isfile(os.path.join(PS.out_dir(s), "Entrega", "Color", both + ".jpg")):
+        stem = both
+    return {"key": p["key"], "path": os.path.join(s["folder"], p["name"]), "name": p["name"], "stem": stem, "session": s,
+            "thumb": p["thumb"], "time": p["time"], "moment": moment, "label": f"{label} {stem}"}
+
+
 def rows(doc: dict, photos: list[dict], assigned: dict, kinds=()) -> list[dict]:
     """Las elegidas, en el orden de la historia, con lo que pide el acabado (path, name, stem, session) y su momento."""
     out = []
     for n, (m, ps) in enumerate(CU.narrative(doc, photos, assigned, kinds), 1):
         for i, p in enumerate((p for p in ps if doc["selection"].get(p["key"]) == "in"), 1):
-            s = CM.source(doc, p["source"])
-            if s is None:
-                continue
-            stem, ext = os.path.splitext(p["name"])
-            both = f"{stem}_{ext[1:]}"                            # dos cámaras con el mismo número (DSC0001_ARW)
-            if os.path.isfile(os.path.join(PS.out_dir(s), "Entrega", "Color", both + ".jpg")):
-                stem = both
-            out.append({"key": p["key"], "path": os.path.join(s["folder"], p["name"]), "name": p["name"], "stem": stem,
-                        "session": s, "thumb": p["thumb"], "time": p["time"], "moment": m["id"],
-                        "label": f"{n:02d} {m['name']} {i:02d} {stem}"})
+            r = row_of(doc, p, m["id"], f"{n:02d} {m['name']} {i:02d}")
+            if r:
+                out.append(r)
     return out
 
 
