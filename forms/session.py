@@ -10,7 +10,7 @@ import copy
 
 from . import doc as D
 
-SOFT = ("fillet", "chamfer")                  # lo que puede faltar sin que la pieza deje de ser la pieza
+SOFT = ("fillet", "chamfer", "bar", "seam")                  # lo que puede faltar sin que la pieza deje de ser la pieza
 
 
 class Session:
@@ -47,7 +47,9 @@ class Session:
             self.error, self.stale = str(e), True
             return None
         self.error, self.result = "", r
-        kinds = {f["id"]: f.get("type") for f in self.part["features"]}
+        w = self.part.get("weld") or {}                     # de una pieza soldada se enseña lo que sale, y se dice lo que no
+        kinds = {**{x["id"]: "bar" for k in ("members", "plates") for x in w.get(k, ())}, **{x["id"]: "seam" for x in w.get("beads", ())},
+                 **{f["id"]: f.get("type") for f in self.part["features"]}}
         hard = [f for f in r["failed"] if kinds.get(f["feature"]) not in SOFT and f["code"] != "helix"]
         self.stale = bool(hard)
         if not hard:

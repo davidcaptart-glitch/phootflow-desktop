@@ -17,6 +17,7 @@ import numpy as np
 
 from . import doc as D
 from . import kinds as K
+from . import weld as WE
 from .export import HELIX_SECONDS, ExportError, check, helices, join, read_3mf, read_bodies, read_stl, threads_say, write_3mf, write_stl
 
 FORMATS = {".step": "STEP", ".stp": "STEP", ".igs": "IGES", ".iges": "IGES", ".stl": "STL", ".3mf": "3MF", ".obj": "OBJ", ".glb": "GLB"}
@@ -37,7 +38,7 @@ EXACT = ("STEP", "IGES")
 # ---------------------------------------------------------------------------------------------- qué se guarda
 def _one(pid: str, part: dict, common: dict, files: str, name: str = "", density: float | None = None) -> dict:
     return {"id": pid, "name": name or part.get("name") or "Pieza", "color": part.get("color") or D.COLOR, "material": part.get("material") or "", "density": density,
-            "bodies": {f["id"]: f["name"] for f in part["features"] if f.get("name")}, "steps": D.plan(part, common=common, files=files)["steps"], "helices": helices(part)}
+            "bodies": {**(WE.names(part["weld"]) if part.get("weld") else {}), **{f["id"]: f["name"] for f in part["features"] if f.get("name")}}, "steps": D.plan(part, common=common, files=files)["steps"], "helices": helices(part)}
 
 
 def tree(doc: dict, files: str) -> dict:

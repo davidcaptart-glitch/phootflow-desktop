@@ -48,6 +48,8 @@ Se guarda la **receta**; el sólido se rehace. Un número puede ser un número o
 - `combine`: une (`union`), resta (`subtract`) o interseca (`intersect`) cuerpos enteros: `target` = la pieza, que sigue siéndolo; `tools`
   = las herramientas, que se gastan salvo con `keep`. `pieces` = se acepta que salga en trozos sueltos.
 
+- `skim`: refrentar, dejar lisa toda la cara de ese lado quitando `distance` (`face` = una de fuera).
+
 - `move` (`by`: [x, y, z]) y `rotate` (`turns`: [{"axis": "X", "angle": 90}…] alrededor de `about`: [x, y, z]): cambian de sitio un cuerpo
   entero, con lo que tenga hecho (`forms.place`). Lo que se eligió en él antes lo sigue.
 
@@ -83,7 +85,7 @@ from . import solve as SO
 
 FORMAT, VERSION = "phootflow-form", 2
 TYPES = ("sketch", "extrude", "hole", "fillet", "push", "chamfer", "revolve", "slot", "shell", "linear", "circular", "mirror",
-         "import", "combine", "move", "rotate", "flange", "fix")
+         "import", "combine", "move", "rotate", "flange", "fix", "skim")
 REPEATS = ("extrude", "hole", "push", "revolve", "slot", "linear", "circular", "mirror")      # lo que se puede repetir
 PLANES = ("XY", "XZ", "YZ")
 OPS = ("new", "add", "cut")
@@ -91,7 +93,7 @@ COMBINE = {"union": "Unir", "subtract": "Restar", "intersect": "Intersecar"}
 NAMES = {"sketch": "Croquis", "extrude": "Extrusión", "hole": "Agujero", "fillet": "Redondeo", "push": "Empujar cara",
          "chamfer": "Chaflán", "revolve": "Revolución", "slot": "Ranura", "shell": "Vaciar", "linear": "Patrón lineal",
          "circular": "Patrón circular", "mirror": "Simetría", "import": "Importado", "combine": "Combinar",
-         "move": "Mover", "rotate": "Girar", "flange": "Pestaña", "fix": "Arreglo de chapa"}
+         "move": "Mover", "rotate": "Girar", "flange": "Pestaña", "fix": "Arreglo de chapa", "skim": "Refrentar"}
 MAX_COPIES = 500
 
 
@@ -150,14 +152,23 @@ def get(part: dict, fid: str) -> dict:
 
 def has_body(part: dict) -> bool:
     """¿Hay ya algo hecho, o lo siguiente empieza la pieza?"""
-    return any(f["type"] in ("extrude", "revolve", "import") and not f.get("ref") and not f.get("off")
+    return bool((part.get("weld") or {}).get("members")) or any(f["type"] in ("extrude", "revolve", "import") and not f.get("ref") and not f.get("off")
                for f in part["features"])
 
 
 def bodies(part: dict) -> list[str]:
     """Los cuerpos que empieza la receta, por la operación que los empieza (los haya gastado o no una combinación)."""
     fs = [f for f in part["features"] if f["type"] in ("extrude", "revolve", "import") and not f.get("ref") and not f.get("off")]
-    return [f["id"] for i, f in enumerate(fs) if not i or f.get("op", "new") == "new"]
+    mine = welded(part)
+    return mine + [f["id"] for i, f in enumerate(fs) if (not i and not mine) or f.get("op", "new") == "new"]
+
+
+def welded(part: dict) -> list[str]:
+    """Los trozos y las placas de una pieza soldada (`forms.weld`), que van antes que las operaciones."""
+    if not part.get("weld"):
+        return []
+    from . import weld
+    return weld.bodies(part["weld"])
 
 
 def alive(part: dict, before: str = "") -> list[str]:
@@ -166,7 +177,7 @@ def alive(part: dict, before: str = "") -> list[str]:
     ids = [f["id"] for f in part["features"]]
     upto = ids.index(before) if before in ids else len(ids)
     gone = {t for f in part["features"][:upto] if f["type"] == "combine" and not f.get("off") and not f.get("keep") for t in f.get("tools") or []}
-    return [k for k in out if ids.index(k) < upto and k not in gone]
+    return [k for k in out if (k not in ids or ids.index(k) < upto) and k not in gone]
 
 
 def uses(part: dict, fid: str) -> list[str]:
@@ -244,6 +255,9 @@ def clean_part(data: dict) -> dict:
     _shape(p, (("params", dict), ("sources", list), ("features", list)), "El archivo")
     ids = _ids(p["features"], "operaciones")
     p["next"] = _next(p, ids, "f")
+    if "weld" in p:
+        from . import weld
+        p["weld"] = weld.clean(p["weld"])
     return p
 
 
@@ -553,6 +567,15 @@ def plan(part: dict, upto: str | None = None, common: dict | None = None, files:
     kinds: dict[str, str] = {}
     solved: dict[str, dict] = {}
     failed: set[str] = set()
+    if part.get("weld"):
+        from . import weld
+        try:
+            steps = weld.steps(part["weld"], vals)
+        except (ValueError, KeyError) as e:
+            steps = [{"id": k, "type": "bar", "error": err or str(e)} for k in weld.bodies(part["weld"])]
+        kinds.update((s["id"], s["type"]) for s in steps)
+        failed.update(s["id"] for s in steps if "error" in s)
+    cuts: set[str] = set()                                     # después de soldar, lo que quita se lo quita a todo el conjunto
     for f in part["features"]:
         s = {"id": f["id"], "type": f.get("type")}
         if f.get("body"):
@@ -595,6 +618,8 @@ def plan(part: dict, upto: str | None = None, common: dict | None = None, files:
                     raise ValueError("No hay aristas elegidas")
             elif s["type"] == "push":
                 s["face"], s["distance"] = f["face"], PA.number(f["distance"], vals)
+            elif s["type"] == "skim":
+                s["face"], s["distance"] = f["face"], _positive(f["distance"], vals, "Lo que se quita")
             elif s["type"] == "import":
                 if not re.fullmatch(r"cuerpos/[0-9a-f]{64}\.brep", str(f.get("file"))):       # nunca fuera de su carpeta
                     raise ValueError("El cuerpo importado está mal apuntado")
@@ -613,6 +638,10 @@ def plan(part: dict, upto: str | None = None, common: dict | None = None, files:
             if getattr(e, "code", ""):
                 s["code"] = e.code
             failed.add(f["id"])
+        if part.get("weld") and not s.get("body") and (s["type"] in ("hole", "slot") or s.get("op") == "cut" or (
+                s["type"] in ("linear", "circular", "mirror") and s.get("of") not in (None, "body") and set(s["of"]) <= cuts)):
+            s["all"] = True
+            cuts.add(f["id"])
         kinds[f["id"]] = s["type"]
         if f["id"] == upto:
             break

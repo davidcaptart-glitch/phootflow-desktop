@@ -1467,6 +1467,29 @@ Las normas EN no se han leído: las medidas salen de esas publicaciones, que las
 del proveedor con columna «Tipo». Mandan por id. Una sección abierta, que se cruza o con dos contornos se rechaza diciendo por qué.
 **Los del taller**: qué perfiles tiene y el largo de su barra, en la ficha del taller (`forms/shops.py`).
 
+### 6.23 Pieza soldada: motor (D-282, 23/12/2026)
+
+`forms/weld.py` (sin Qt ni OCCT: colocar, cortar, lista, barras, cordones) y `forms/occt_weld.py` (los sólidos). Va en `part["weld"]`:
+puntos, líneas, trozos con su perfil entero dentro, placas y cordones. `D.plan` lo convierte en pasos delante de `features`, así que
+deshacer, historial, exportar, Library y ensamblajes valen sin más. Cada trozo y cada placa es un cuerpo con su nombre («Pata 2»).
+
+- **Puntas**: a escuadra, inglete (por las esquinas de fuera y de dentro: vale entre anchos distintos), a tope, a tope siguiendo, y adaptada a
+  la forma del otro. Lo que no se dice se decide solo. Separación en cualquiera.
+- **Placas**: cartela plana o plegada (es una pieza de chapa normal, con su desplegado), tapa, pie y placa de costado, con taladros. Tapa y pie
+  acortan el trozo: la medida total no cambia.
+- **Cordones**: dato con símbolo ISO 2553, no sólido; no pesan. El motor dice por dónde van: los bordes de contacto a los que se llega, sin los de
+  dentro del tubo ni los tapados. Donde el canto redondeado de un tubo no llega a tocar no se propone cordón.
+- **Después de soldar**: un corte o un taladro quita lo suyo de todos los cuerpos que toca; el pasante atraviesa el trozo donde se pone y no
+  el de enfrente. `skim` refrenta toda una cara de fuera.
+- **Lista y barras**: iguales aunque estén girados o dados la vuelta; el peso, por el largo medio y los kg/m de la tabla. El reparto elige menos
+  barras y, a igualdad, el sobrante más largo.
+
+**Con el bastidor de la lámina**: 11 trozos, 1240 × 640 × 759,5 al final, 27,9 kg de tubo y 29,2 kg en total; dos barras. El reparto de la lámina deja
+432 y 2915 mm; el que propone el programa, 24 y 3323 (el mismo material con un sobrante más largo). Los 19 cuerpos salen en 1–2 s y añadirle
+taladros, en 0,6 s.
+
+**No calcula** si aguanta la soldadura ni los perfiles.
+
 ## 7. VECTOR → SCULPT → RENDER → GRAPHICS
 
 ### 7.1 Los tres niveles

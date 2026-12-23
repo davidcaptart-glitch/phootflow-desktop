@@ -35,7 +35,7 @@ from OCP.BRepOffset import BRepOffset_Mode
 from OCP.BRepOffsetAPI import BRepOffsetAPI_MakeOffsetShape, BRepOffsetAPI_MakePipeShell, BRepOffsetAPI_MakeThickSolid
 from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox, BRepPrimAPI_MakeCone, BRepPrimAPI_MakeCylinder, BRepPrimAPI_MakePrism, BRepPrimAPI_MakeRevol
 from OCP.Bnd import Bnd_Box
-from OCP.GCPnts import GCPnts_QuasiUniformDeflection
+from OCP.GCPnts import GCPnts_AbscissaPoint, GCPnts_QuasiUniformDeflection
 from OCP.Geom import Geom_BSplineCurve, Geom_CylindricalSurface
 from OCP.Geom2d import Geom2d_Line
 from OCP.GeomAdaptor import GeomAdaptor_Curve, GeomAdaptor_Surface
@@ -570,6 +570,8 @@ class State:
         self.tools: dict[str, list[tuple[str, Body]]] = {}      # lo que ha sumado o quitado cada operación
         self.notes: list[str] = []
         self.refs: dict[str, Body] = {}                         # lo importado que solo se mira
+        self.seams: dict[str, list] = {}                        # {cordón: sus líneas}
+        self.loose: dict | None = None                          # un corte sobre todo el conjunto (`_everywhere`)
 
     @property
     def body(self) -> Body | None:
@@ -614,14 +616,14 @@ class State:
         s.home, s.into, s.used = dict(self.home), dict(self.into), dict(self.used)
         s.sketches, s.tools = dict(self.sketches), dict(self.tools)
         s.kin.up = dict(self.kin.up)
-        s.refs = self.refs
+        s.refs, s.seams = self.refs, dict(self.seams)
         return s
 
 
 def _target(st: State, s: dict) -> str:
     """En qué cuerpo trabaja un paso: el de lo que se eligió; si no se eligió nada, el que diga `body` o el primero."""
     t = s["type"]
-    if not st.bodies or (t in ("extrude", "revolve", "import") and s.get("op") == "new"):
+    if t in ("bar", "seam") or not st.bodies or (t in ("extrude", "revolve", "import") and s.get("op") == "new"):
         return s["id"]
     if t == "combine":
         return s["target"]
@@ -629,8 +631,8 @@ def _target(st: State, s: dict) -> str:
     if t in ("hole", "slot", "extrude", "revolve") and not ids:
         pl = st.sketches[s["sketch"]][1]["plane"]
         ids = [pl["face"].get("body") or st.first] if isinstance(pl, dict) else []
-    elif t in ("push", "fillet", "chamfer", "shell", "flange"):
-        ids = [r.get("body") or st.first for r in ([s["face"]] if t == "push" else s["edges"] if t != "shell" else s["open"])] or ids
+    elif t in ("push", "skim", "fillet", "chamfer", "shell", "flange"):
+        ids = [r.get("body") or st.first for r in ([s["face"]] if t in ("push", "skim") else s["edges"] if t != "shell" else s["open"])] or ids
     elif t in ("linear", "circular", "mirror") and s["of"] != "body":
         ids = [st.home[k] for k in s["of"] if k in st.home]
         ids = [next((x for x in _chain(st.into, i) if x in st.bodies), i) for i in ids]
@@ -649,9 +651,16 @@ def _chain(into: dict, k: str) -> list[str]:
 
 
 def _join(st: State, tool: Body, op: str, fid: str = "") -> Body:
-    if fid:
+    if fid and (st.loose is None or st.loose["first"]):
         st.home[fid] = st.focus
         st.tools[fid] = [*st.tools.get(fid, ()), ("cut" if op == "cut" else "add", tool)]
+    if st.loose is not None:
+        st.loose["n"] += 1
+        a, b = Bnd_Box(), Bnd_Box()
+        BRepBndLib.Add_s(st.body.shape, a)
+        BRepBndLib.Add_s(tool.shape, b)
+        if a.IsOut(b):
+            return st.body
     if op == "new" or st.body is None:
         if op == "cut":
             raise ValueError("No hay nada que cortar")
@@ -666,9 +675,36 @@ def _join(st: State, tool: Body, op: str, fid: str = "") -> Body:
     if not b.names:
         raise ValueError("No queda nada de la pieza")
     if op == "cut" and abs(volume(b.shape) - volume(st.body.shape)) < 1e-9:
+        if st.loose is not None:
+            return st.body
         raise ValueError("Este corte no toca la pieza")
     st.marks += tool.marks
+    if st.loose is not None:
+        st.loose["hit"].add(st.loose["n"])
     return b
+
+
+def _everywhere(st: State, s: dict) -> None:
+    """Después de soldar, un corte es de todo el conjunto: cada herramienta quita lo suyo de cada cuerpo que toca. Un taladro pasante atraviesa el
+    trozo donde se ha puesto, no el que hay al otro lado."""
+    main, sk = st.focus, st.sketches.get(s.get("sketch") or "")
+    box = Bnd_Box()
+    for b in st.bodies.values():
+        BRepBndLib.Add_s(b.shape, box)
+    if sk:
+        box.Add(sk[0].pt((0, 0)))
+    st.loose = {"hit": set(), "n": 0, "first": True, "span": 2 * math.sqrt(box.SquareExtent()) + 1.0, "deep": None}
+    if s["type"] == "hole" and s["depth"] is None:
+        st.loose["deep"] = max((_extent(st.bodies[main].shape, sk[0], c["p"]) for c in sk[1]["centers"]), default=0.0) + 1e-3
+    try:
+        for k in [main, *(k for k in st.bodies if k != main)]:
+            st.focus, st.loose["n"] = k, 0
+            APPLY[s["type"]](st, s)
+            st.loose["first"] = False
+        if len(st.loose["hit"]) < st.loose["n"] or not st.loose["n"]:
+            raise ValueError("Este corte no toca la pieza")
+    finally:
+        st.focus, st.loose = main, None
 
 
 def _reach(shape) -> float:
@@ -743,7 +779,7 @@ def op_extrude(st: State, s: dict) -> None:
     regs = _regions(sk, fr, s.get("pick"))
     d = s["distance"]
     if s["through"]:
-        d = d * (_reach(st.body.shape) + max(abs(c) for c in fr.o)) if st.body else d
+        d = d * (st.loose["span"] if st.loose else _reach(st.body.shape) + max(abs(c) for c in fr.o)) if st.body else d
     if abs(d) < 1e-6:
         raise ValueError("La distancia es cero")
     for r in regs:
@@ -800,7 +836,7 @@ def op_slot(st: State, s: dict) -> None:
     if st.body is None:
         raise ValueError("No hay pieza que ranurar")
     fr, sk = st.sketches[s["sketch"]]
-    d = s["depth"] if s["depth"] is not None else _reach(st.body.shape)
+    d = s["depth"] if s["depth"] is not None else (st.loose["deep"] or st.loose["span"]) if st.loose else _reach(st.body.shape)
     up = {f"{k}.{t}": [f"{o}.{t}" for o in v] for k, v in sk["from"].items() for t in "lrab"}
     for lp in s["loops"]:
         face, made = region_face(fr, {"loops": [lp]}, {"outer": 0, "holes": []})
@@ -1022,11 +1058,11 @@ def op_hole(st: State, s: dict) -> None:
         cs = [by[i] for i in s["centers"]]
     if not cs:
         raise ValueError("El croquis no tiene centros (puntos sueltos o círculos)")
-    d = s["depth"] if s["depth"] is not None else _reach(st.body.shape)
+    d = s["depth"] if s["depth"] is not None else (st.loose["deep"] or st.loose["span"]) if st.loose else _reach(st.body.shape)
     t = s.get("thread")
     for c in cs:
         try:
-            deep = s["depth"] if s["depth"] is not None else _extent(st.body.shape, fr, c["p"]) if t else d
+            deep = d if s["depth"] is not None or st.loose else _extent(st.body.shape, fr, c["p"]) if t else d
             if deep <= 1e-6:
                 raise ValueError("ahí no hay pieza que taladrar")
             circ = {"kind": "circle", "id": c["id"], "c": c["p"], "r": s["diameter"] / 2, "a": None, "b": None, "fwd": True}
@@ -1293,6 +1329,10 @@ def _moved(st: State, b: Body, tr: gp_Trsf, prefix: str) -> Body:
 
 def _apply(st: State, fid: str, op: str, tools: list[tuple[str, Body]]) -> None:
     """Suma o corta todas las copias a la vez: con muchas, mucho más rápido que de una en una."""
+    if st.loose is not None:
+        for _, t in tools:
+            st.body = _join(st, t, op, fid)
+        return
     mk = BRepAlgoAPI_Fuse() if op == "add" else BRepAlgoAPI_Cut()
     a, b = List_TopoDS_Shape(), List_TopoDS_Shape()
     a.Append(st.body.shape)
@@ -1512,7 +1552,7 @@ def run(steps: list, progress=None) -> tuple[State, list, dict]:
                         raise ValueError("Su croquis tiene un fallo")
                     if s["type"] != "sketch" and not s.get("ref"):
                         new.focus = _target(new, s)
-                    APPLY[s["type"]](new, s)
+                    (_everywhere if s.get("all") else APPLY[s["type"]])(new, s)
                     if any(b is not st.bodies.get(k) and not valid(b.shape) for k, b in new.bodies.items()):
                         raise ValueError("El sólido que sale no es válido")
             except Exception as e:                             # noqa: BLE001 - una operación que falla no para las demás
@@ -1525,7 +1565,7 @@ def run(steps: list, progress=None) -> tuple[State, list, dict]:
             s.pop("_edges", None)
             st = new
             _CACHE[key] = (st, bad, rd)
-            while len(_CACHE) > KEEP:
+            while len(_CACHE) > max(KEEP, 2 * len(steps)):
                 _CACHE.popitem(last=False)
         if bad:
             failed.append(bad)
@@ -1639,6 +1679,11 @@ def _rebuild(data, d, progress) -> dict:
     out = {"ok": not failed, "failed": failed, "rounds": rounds, "notes": st.notes, "body": None,
            "solve_ms": round((time.perf_counter() - t) * 1000, 1)}
     out["frames"] = {k: fr.as_list() for k, (fr, _) in st.sketches.items()}
+    if st.seams:
+        out["seams"] = st.seams
+    if data.get("touch") is not None:
+        from .occt_weld import touching
+        out["touch"] = touching(st, data["touch"])
     if st.refs and data.get("mesh") is not None:                # lo que solo se mira también se enseña
         m = data["mesh"]
         out["refs"] = {}

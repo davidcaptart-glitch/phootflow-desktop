@@ -35,6 +35,7 @@ def main() -> int:
         from forms import occt_import as I
         from forms import occt_ops as O
         from forms import occt_sheet as H
+        from forms import occt_weld  # noqa: F401 - sus pasos se apuntan solos en `rebuild`
     except Exception as e:                             # noqa: BLE001 - falta una DLL, bloqueado…
         say(event="ready_failed", message=f"{type(e).__name__}: {e}")
         return 1
