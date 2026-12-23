@@ -49,7 +49,8 @@ QFrame#faGroups {{ background: transparent; border: 0; }}
 QFrame#faCtx QFrame#faGroups QPushButton {{ height: 32px; min-height: 32px; padding: 0 15px; border: 0;
     border-radius: 7px; background: transparent; color: #AEB3C2; font-size: 13px; font-weight: 600; }}
 QFrame#faCtx QFrame#faGroups QPushButton:checked {{ background: {ACCENT}; color: #05070F; }}
-QToolButton#faDot {{ width: 22px; height: 22px; min-height: 22px; padding: 0; border-radius: 11px; }}
+QToolButton#faDot, QFrame#faCtx QToolButton#faDot {{ width: 22px; height: 22px; min-height: 22px; padding: 0;
+    border-radius: 11px; }}
 QLabel#faLbl {{ color: #8A90A2; font-size: 10.5px; font-weight: 700; letter-spacing: 1px; }}
 QFrame#faSide {{ background: #0B0E15; border-right: 1px solid #1F2534; }}
 QFrame#faPat {{ background: #0B0E15; border-left: 1px solid #1F2534; }}
@@ -146,7 +147,8 @@ def install(v, shell=None) -> None:
     v.fa_events = _Keys(v)
     v.installEventFilter(v.fa_events)
     _install_tabs(v, shell)
-    select_group(v, "print")
+    # sin ninguna prenda, lo primero es el catálogo (el centro pide elegir una de ahí)
+    select_group(v, "print" if v.cur() else "garment")
     QTimer.singleShot(0, v, lambda: refresh(v))
 
 
@@ -192,8 +194,8 @@ def _context_bar(v) -> QFrame:
     bar.setObjectName("faCtx")
     bar.setFixedHeight(48)
     h = QHBoxLayout(bar)
-    h.setContentsMargins(14, 6, 14, 6)
-    h.setSpacing(8)
+    h.setContentsMargins(12, 6, 12, 6)
+    h.setSpacing(7)
     h.addWidget(_label("DISEÑO", "faLbl"))
     seg = QFrame()
     seg.setObjectName("faGroups")
@@ -234,7 +236,7 @@ def _context_bar(v) -> QFrame:
     v.size.setMinimumWidth(96)
     v.size.setToolTip("Talla")
     h.addWidget(v.size)
-    v.mat.setMinimumWidth(150)
+    v.mat.setMinimumWidth(96)            # crece si hay sitio; con 150, la ventana no cabía en 1366 px
     v.mat.setToolTip("Material")
     h.addWidget(v.mat)
     h.addStretch(1)
@@ -286,7 +288,7 @@ def _update_dots(v) -> None:
         cur = ""
     for d in getattr(v, "fa_dots", []):
         on = cur.lower() == d.pf_color.lower()
-        d.setStyleSheet(f"QToolButton#faDot {{ background: {d.pf_color}; border: "
+        d.setStyleSheet(f"QToolButton#faDot {{ background: {d.pf_color}; border-radius: 11px; border: "
                         f"{'2px solid #FFFFFF' if on else '1px solid #3A4258'}; }}")
 
 
@@ -721,6 +723,7 @@ def _center(v) -> QWidget:
     b.clicked.connect(lambda: fit(v))
     nl.addWidget(b)
     v.fa_nav = nav
+    v.fa_nav.setProperty("assistantAvoid", True)     # = assistant_ui.AVOID: la mascota no tapa «Encajar»
     v.fa_hint = _label("Arrastra para girar · rueda o pellizco para zoom · toca un punto para colocar", "faHint")
     v.fa_hint.setParent(stage)
     v.fa_spots = []
@@ -918,6 +921,7 @@ def _layout_stage(v) -> None:
     v.fa_hint.setFixedWidth(max(120, min(420, w - v.fa_nav.width() - 50)))
     v.fa_hint.adjustSize()
     v.fa_hint.move(16, max(0, h - v.fa_hint.height() - 22))
+    v.fa_hint.setVisible(v.fa_hint.geometry().right() < v.fa_nav.x())   # estrecho: ni pisa la barra ni se corta
     if v.fa_banner.isVisible():
         v.fa_banner.adjustSize()
         v.fa_banner.move(max(0, (w - v.fa_banner.width()) // 2), 14)
@@ -1060,7 +1064,39 @@ def _bottom_bar(v, cam: QFrame) -> QFrame:
 
 
 # ------------------------------------------------------------------ envolturas
+def _toast(v, text: str) -> None:
+    """Los avisos de la vista: iban a la etiqueta de la barra antigua, que ya no se ve."""
+    t = v.fa_toast
+    if not text or text.startswith(("Guardado ", "Cambios sin guardar")):   # el guardado automático no avisa
+        return
+    t.setText(text)
+    t.adjustSize()
+    t.move(max(0, (v.width() - t.width()) // 2), 62)
+    t.show()
+    t.raise_()
+    v.fa_toast_t.start(4500)
+
+
+def _need_garment(v) -> None:
+    """Hace falta una prenda: se enseña el catálogo."""
+    if not collections_shown(v):
+        select_group(v, "garment")
+
+
 def _wrap(v) -> None:
+    v.fa_toast = QLabel(v)
+    v.fa_toast.setObjectName("faBanner")
+    v.fa_toast.hide()
+    v.fa_toast_t = QTimer(v)
+    v.fa_toast_t.setSingleShot(True)
+    v.fa_toast_t.timeout.connect(v.fa_toast.hide)
+    lbl_set = v.saved_lbl.setText
+
+    def saved(text: str) -> None:
+        lbl_set(text)
+        _toast(v, text)
+    v.saved_lbl.setText = saved
+    v.garmentNeeded.connect(lambda: _need_garment(v))
     orig_mode = v.set_view_mode
 
     def set_view_mode(mode: str) -> None:

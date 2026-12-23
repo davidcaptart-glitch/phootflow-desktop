@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (QFileDialog, QFrame, QHBoxLayout, QHeaderView, QI
 
 import fashion_collection as FC
 import fashion_doc as FD
+import theme as T
 
 THUMB = QSize(180, 225)
 MIME = "application/x-phootflow-collection-item"
@@ -134,6 +135,13 @@ class CollectionsPage(QWidget):
         self.b_add = QToolButton()
         self.b_add.setText("Añadir prenda ▾")
         self.b_add.setPopupMode(QToolButton.InstantPopup)
+        self.b_add.setObjectName("fcAdd")          # el estilo común no viste los QToolButton: salía blanco
+        self.b_add.setStyleSheet(
+            f"QToolButton#fcAdd {{ background: {T.SURFACE_2}; border: 1px solid {T.LINE}; border-radius: 8px;"
+            f" padding: 7px 14px; color: {T.TEXT}; }}"
+            f"QToolButton#fcAdd:hover {{ background: {T.SURFACE_3}; }}"
+            f"QToolButton#fcAdd:disabled {{ color: {T.FAINT}; }}"
+            "QToolButton#fcAdd::menu-indicator { image: none; }")
         self.add_menu = QMenu(self.b_add)
         self.add_menu.aboutToShow.connect(self._fill_add_menu)
         self.b_add.setMenu(self.add_menu)

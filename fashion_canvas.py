@@ -77,7 +77,7 @@ class PatternCanvas(QWidget):
         self.zoom, self.pan = 0.5, QPointF(40, 40)
         self._drag = None
         self._snap_x = None
-        self._fitted = False
+        self._fitted = self._auto = False
 
     # ------------------------------------------------------------------ datos
     def set_garment(self, pieces: list, colors: dict, layers: list, refit: bool = False) -> None:
@@ -141,11 +141,11 @@ class PatternCanvas(QWidget):
         self.zoom = max(0.05, min(w / (hi[0] - lo[0]), h / (hi[1] - lo[1])))
         self.pan = QPointF(RULER + 20 + (w - (hi[0] - lo[0]) * self.zoom) / 2 - lo[0] * self.zoom,
                            RULER + 20 + (h - (hi[1] - lo[1]) * self.zoom) / 2 - lo[1] * self.zoom)
-        self._fitted = True
+        self._fitted = self._auto = True     # hasta que se acerque o se mueva a mano
         self.update()
 
     def resizeEvent(self, e) -> None:
-        if not self._fitted:
+        if not self._fitted or self._auto:       # el panel cambia de ancho: el patrón sigue entero a la vista
             self.fit()
         super().resizeEvent(e)
 
@@ -263,8 +263,23 @@ class PatternCanvas(QWidget):
         h_cm = (L["hi"][1] - L["lo"][1]) / 10
         b = poly.boundingRect()
         p.setPen(QColor(T.MUTED))
-        p.drawText(QRectF(b.left(), b.bottom() + 4 + sa, max(b.width(), 160), 16), Qt.AlignLeft,
-                   f"{pc['name']} · {w_cm:.1f} × {h_cm:.1f} cm".replace(".", ","))
+        room = self.label_room(pid, b)
+        fm = p.fontMetrics()
+        size = f"{w_cm:.1f} × {h_cm:.1f}".replace(".", ",")
+        txt = next((t for t in (f"{pc['name']} · {size} cm", f"{pc['name']} · {size}", pc["name"])
+                    if fm.horizontalAdvance(t) <= room), None) or fm.elidedText(pc["name"], Qt.ElideRight, int(room))
+        p.drawText(QRectF(b.left(), b.bottom() + 4 + sa, room + 2, 16), Qt.AlignLeft, txt)
+
+    def label_room(self, pid: str, b) -> float:
+        """Ancho para el rótulo de una pieza sin pisar el de la que tiene a su derecha (en px)."""
+        end = max(float(self.width()), b.right())
+        for other, L in self.lay.items():
+            if other == pid:
+                continue
+            o = QPolygonF([QPointF(*v) for v in self.to_screen(other, L["outline"])]).boundingRect()
+            if o.left() > b.left() + 1 and o.top() < b.bottom() + 24 and o.bottom() + 24 > b.bottom():
+                end = min(end, o.left())
+        return max(24.0, end - b.left() - 8)
 
     def _selection(self, p: QPainter) -> None:
         p.setPen(QPen(QColor(T.ACCENT), 1.2, Qt.DashLine))   # el resto del conjunto: solo el marco
@@ -422,6 +437,7 @@ class PatternCanvas(QWidget):
         kind = self._drag[0]
         if kind == "pan":
             self.pan = self._drag[2] + (sp - self._drag[1])
+            self._auto = False
             self.update()
             return
         L = self._sel_layer()
@@ -482,6 +498,7 @@ class PatternCanvas(QWidget):
         sp = e.position()
         self.pan = sp - (sp - self.pan) * (z / self.zoom)
         self.zoom = z
+        self._auto = False
         self.update()
 
     def keyPressEvent(self, e) -> None:

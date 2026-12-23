@@ -15,6 +15,7 @@ modelo y talla.
 from __future__ import annotations
 
 import copy
+import json
 import os
 import threading
 import time
@@ -72,6 +73,8 @@ QToolButton#swatch:checked {{ border: 2px solid {T.ACCENT}; }}
 """
 
 THUMB = QSize(132, 160)
+NEED_GARMENT = "Añade antes una prenda al proyecto: elige una del catálogo y pulsa «Añadir al proyecto»"
+NEED_ART = "Elige antes un arte de la prenda (una imagen, un texto, una forma…) en el patrón o en la lista de capas"
 
 
 def _btn(text: str, kind: str = "ghost", tip: str = "", icon: str | None = None) -> QPushButton:
@@ -247,6 +250,8 @@ class GroupedHistory(History):
 
 
 class FashionView(QWidget):
+    garmentNeeded = Signal()            # se ha pedido algo sin ninguna prenda (la ventana enseña el catálogo)
+
     def __init__(self, cfg_dir: str):
         super().__init__()
         self.cfg = cfg_dir
@@ -1011,7 +1016,8 @@ class FashionView(QWidget):
             pid, note = FD.resolve_path(self.cfg, path)
         except (OSError, ValueError, KeyError, TypeError) as e:
             if not quiet:
-                QMessageBox.warning(self, "FASHION", f"No se pudo abrir el proyecto:\n{e}")
+                why = str(e) if isinstance(e, OSError) else "Está dañado o no es un proyecto de FASHION."
+                QMessageBox.warning(self, "FASHION", f"No se pudo abrir «{os.path.basename(path)}».\n{why}")
             return False
         if self.doc is not None and self.doc.get("id") == pid:
             return True
@@ -1118,13 +1124,19 @@ class FashionView(QWidget):
         if self.hist and self.hist.can_undo():
             self._restore(self.hist.undo())
         elif self.hist:
+            was = json.dumps(self.doc, sort_keys=True, default=str)
             self.hist.undo()    # nada en la pila: el historial por acciones sigue (flow_history avisa; CO-32)
+            if json.dumps(self.doc, sort_keys=True, default=str) == was:
+                self.saved_lbl.setText("No hay nada que deshacer")
 
     def redo(self) -> None:
         if self.hist and self.hist.can_redo():
             self._restore(self.hist.redo())
         elif self.hist:
+            was = json.dumps(self.doc, sort_keys=True, default=str)
             self.hist.redo()
+            if json.dumps(self.doc, sort_keys=True, default=str) == was:
+                self.saved_lbl.setText("No hay nada que rehacer")
 
     def _restore(self, d: dict) -> None:
         self.doc.clear()
@@ -1160,14 +1172,25 @@ class FashionView(QWidget):
         self.scope = None
         self.commit(f"Añadir {d['name'].lower()}", what="list")
 
-    def variant(self) -> None:
+    def _needs_garment(self) -> dict | None:
+        """La prenda abierta o None diciendo qué falta (una orden nunca se queda callada)."""
         g = self.cur()
+        if g is None:
+            self.saved_lbl.setText(NEED_GARMENT)
+            self.garmentNeeded.emit()
+        elif self.defn(g) is None:
+            self.saved_lbl.setText("El modelo de esta prenda ya no está en el catálogo: elige otra")
+            return None
+        return g
+
+    def variant(self) -> None:
+        g = self._needs_garment()
         if g:
             FD.duplicate_garment(self.doc, g["id"])
             self.commit("Crear variante", what="list")
 
     def rename_garment(self) -> None:
-        g = self.cur()
+        g = self._needs_garment()
         if not g:
             return
         name, ok = QInputDialog.getText(self, "Renombrar prenda", "Nombre:", text=g["name"])
@@ -1176,7 +1199,7 @@ class FashionView(QWidget):
             self.commit("Renombrar prenda", what="list")
 
     def remove_garment(self) -> None:
-        g = self.cur()
+        g = self.cur() or self._needs_garment()     # una con el modelo perdido también se puede quitar
         if g:
             FD.remove_garment(self.doc, g["id"])
             self.commit(f"Quitar {g['name']}", what="list")
@@ -1224,7 +1247,9 @@ class FashionView(QWidget):
             it.setData(Qt.UserRole, g["id"])
             pm = QPixmap(14, 14)
             pm.fill(QColor(g["material"]["color"]))
-            it.setIcon(QIcon(pm))
+            ic = QIcon(pm)
+            ic.addPixmap(pm, QIcon.Selected)      # sin esto, Qt tiñe el color de la prenda elegida
+            it.setIcon(ic)
             self.glist.addItem(it)
             if g["id"] == self.doc.get("active"):
                 self.glist.setCurrentItem(it)
@@ -1740,7 +1765,7 @@ class FashionView(QWidget):
         return ("#F5F5F0", "#C8102E") if dark else ("#1D3557", "#C8102E")
 
     def add_vector(self, kind: str, **kw) -> None:
-        g = self.cur()
+        g = self._needs_garment()
         piece = self._default_piece()
         if not g or piece is None:
             return
@@ -1763,7 +1788,7 @@ class FashionView(QWidget):
         self.commit(f"Añadir {L['name'].lower()}", what="art")
 
     def add_trim(self, motif: str) -> None:
-        g = self.cur()
+        g = self._needs_garment()
         piece = self._default_piece()
         if not g or piece is None:
             return
@@ -1780,8 +1805,11 @@ class FashionView(QWidget):
         self.commit("Añadir ribete", what="art")
 
     def add_jersey(self) -> None:
-        g = self.cur()
-        if not g or "back" not in {p["id"] for p in self.pieces_of(g)}:
+        g = self._needs_garment()
+        if not g:
+            return
+        if "back" not in {p["id"] for p in self.pieces_of(g)}:
+            self.saved_lbl.setText("Esta prenda no tiene espalda donde poner el nombre y el número")
             return
         dlg = KU.JerseyDialog(self, dark=self._ink("back")[0] == "#F5F5F0")
         if dlg.exec() != QDialog.Accepted:
@@ -1873,11 +1901,16 @@ class FashionView(QWidget):
         g = self.cur()
         L = DZ.find(g, lid or self.sel_layer) if g else None
         if L is None:
+            self.saved_lbl.setText(NEED_ART if g else NEED_GARMENT)
             return
         pcs = self.pieces_of(g)
         new = None
         if op in ("up", "down"):
+            order = [x["id"] for x in DZ.layers(g)]
             DZ.move_layer(g, L["id"], 1 if op == "up" else -1)
+            if [x["id"] for x in DZ.layers(g)] == order:
+                self.saved_lbl.setText("Ya está " + ("encima" if op == "up" else "debajo") + " de todo lo de su pieza")
+                return
             label = "Ordenar capas"
         elif op == "dup":
             new = DZ.duplicate(g, L["id"])
@@ -1899,9 +1932,15 @@ class FashionView(QWidget):
             label = f"Quitar «{L['name']}»" if len(group) == 1 else f"Quitar {len(group)} capas"
         elif op == "back":
             new = DZ.copy_to_back(g, L["id"], pcs)
+            if new is None:
+                self.saved_lbl.setText("Este arte no se puede copiar a la espalda")
+                return
             label = "Copiar a la espalda"
         elif op == "twin":
             new = DZ.mirror_to_twin(g, L["id"])
+            if new is None:
+                self.saved_lbl.setText("Esta pieza no tiene otra simétrica: vale en mangas y en piezas por pares")
+                return
             label = "Duplicar en la pieza simétrica"
         elif op == "trim":
             if not DZ.trim(L):
@@ -1909,6 +1948,9 @@ class FashionView(QWidget):
                 return
             label = "Recortar bordes vacíos"
         elif op == "update":
+            if not L.get("orig"):
+                self.saved_lbl.setText("Este arte se hizo aquí: no viene de ningún archivo que actualizar")
+                return
             try:
                 DZ.update_from_original(self.cfg, L)
             except (OSError, ValueError) as e:
@@ -1941,8 +1983,8 @@ class FashionView(QWidget):
             L["w"] = 150.0
 
     def add_image(self) -> None:
-        g = self.cur()
-        if not g or self.defn(g) is None:
+        g = self._needs_garment()
+        if not g:
             return
         fns, _ = QFileDialog.getOpenFileNames(self, "Añadir imagen o SVG", os.path.expanduser("~"),
                                               "Imágenes (*.png *.jpg *.jpeg *.webp *.bmp *.tif *.tiff *.svg)")
@@ -1952,8 +1994,8 @@ class FashionView(QWidget):
     def add_vectorized(self) -> None:
         """Foto o logo del disco → diálogo común «Convertir en vector» → capa SVG en la pieza (para estampar: el
         perfil de partida quita el fondo). El SVG queda en la biblioteca de vectores de AI Core y en el proyecto."""
-        g = self.cur()
-        if not g or self.defn(g) is None:
+        g = self._needs_garment()
+        if not g:
             return
         fn, _ = QFileDialog.getOpenFileName(self, "Convertir en vector", os.path.expanduser("~"),
                                             "Imágenes (*.png *.jpg *.jpeg *.webp *.bmp *.tif *.tiff)")
@@ -1995,7 +2037,7 @@ class FashionView(QWidget):
 
     def _add_files(self, paths: list, piece: str | None, at, extra: dict | None = None,
                    page: int | None = None) -> None:
-        g = self.cur()
+        g = self._needs_garment()
         if not g or piece is None:
             return
         added, errors = None, []
@@ -2025,7 +2067,7 @@ class FashionView(QWidget):
             self.commit("Añadir imagen" if len(paths) == 1 else "Añadir imágenes", what="art")
 
     def add_text(self) -> None:
-        g = self.cur()
+        g = self._needs_garment()
         piece = self._default_piece()
         if not g or piece is None:
             return
@@ -2170,7 +2212,8 @@ class FashionView(QWidget):
             return
         QGuiApplication.restoreOverrideCursor()
         self._note_export(fn)
-        msg = f"Ficha de {name} con {len(s['zones'])} zona(s)."
+        n = len(s["zones"])
+        msg = f"Ficha de {name} con {n} zona{'s' if n != 1 else ''}."
         if s["warnings"]:
             msg += "\n\nAvisos:\n• " + "\n• ".join(s["warnings"][:8])
         QMessageBox.information(self, "Ficha técnica", msg)
@@ -2343,8 +2386,12 @@ class FashionView(QWidget):
                                 "Con Ctrl+Z vuelve a como estaba.")
 
     def save_image(self) -> None:
-        g = self.cur()
-        if not g or not self.gl_ok or self.stack.currentWidget() is not self.viewer:
+        g = self._needs_garment()
+        if not g:
+            return
+        if not self.gl_ok or self.stack.currentWidget() is not self.viewer:
+            self.saved_lbl.setText("Espera a que la prenda termine de caer" if self.gl_ok
+                                   else "Este equipo no puede pintar la prenda en 3D")
             return
         import fashion_shots as SH
         kinds = ["Como se ve, al doble de tamaño", f"Como se ve, en 4K ({SH.LONG_SIDE} px)",

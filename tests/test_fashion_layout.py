@@ -131,6 +131,66 @@ class TestFashionLayout(unittest.TestCase):
         self.assertFalse(v.fa_banner.isVisible())
         self.assertFalse(any(b.isEnabled() for b in v.fa_tech.values()))
 
+    def test_first_time_shows_the_catalog_and_orders_answer(self):
+        """Sin prenda: el catálogo a la vista y cada orden dice qué falta (antes callaban 23)."""
+        import fashion
+        import fashion_doc as FD
+        from fashion_actions import handlers
+        v = fashion.FashionView(tempfile.mkdtemp())
+        self.addCleanup(v.deleteLater)
+        self.addCleanup(v.hide)
+        self.FAL.install(v)
+        v.resize(1290, 640)
+        v.show()
+        self.qa.processEvents()
+        self.assertEqual(v.fa_group, "garment")
+        self.assertLessEqual(v.minimumSizeHint().width(), 1290)     # cabe en un portátil de 1366 con el carril
+        h = handlers(v)
+
+        def said(aid):
+            v.fa_toast.hide()
+            v.fa_toast.setText("")
+            h[aid]()
+            return v.fa_toast.text() if v.fa_toast.isVisible() else ""
+        for aid in ("fashion.art.image", "fashion.art.text", "fashion.art.shape", "fashion.art.trim", "fashion.art.jersey",
+                    "fashion.garment.variant", "fashion.garment.rename", "fashion.garment.remove", "fashion.layer.up",
+                    "fashion.file.save_image"):
+            self.FAL.select_group(v, "print")
+            self.assertEqual(said(aid), fashion.NEED_GARMENT, aid)
+        self.assertEqual(v.fa_group, "garment")                     # y enseña dónde se elige
+        FD.add_garment(v.doc, v.cat["tee-classic"])
+        self.assertEqual(said("fashion.layer.up"), fashion.NEED_ART)
+        v.add_vector("shape")
+        self.assertIn("no viene de ningún archivo", said("fashion.layer.update"))   # antes, KeyError
+        self.assertIn("simétrica", said("fashion.layer.to_twin"))
+        self.assertIn("encima", said("fashion.layer.up"))
+        v.fa_toast.hide()
+        v.save_now()
+        self.assertFalse(v.fa_toast.isVisible())                    # el guardado automático no molesta
+
+    def test_pattern_labels_do_not_overlap_and_refit(self):
+        import fashion_canvas as FC
+        import fashion_doc as FD
+        doc = FD.new_project("Rótulos")
+        d = self.v.cat["tee-classic"]
+        FD.add_garment(doc, d)
+        c = FC.PatternCanvas()
+        self.addCleanup(c.deleteLater)
+        c.resize(330, 360)
+        c.set_garment(FD.garment_pieces(FD.garment(doc), d), {}, [], refit=True)
+        boxes = {k: c.to_screen(k, L["outline"]) for k, L in c.lay.items()}
+        a, b = boxes["sleeve_l"], boxes["sleeve_r"]
+        left, right = sorted((a, b), key=lambda x: x[:, 0].min())
+        pid = "sleeve_l" if left is a else "sleeve_r"
+        from PySide6.QtCore import QPointF
+        from PySide6.QtGui import QPolygonF, QResizeEvent
+        rect = QPolygonF([QPointF(*p) for p in left]).boundingRect()
+        self.assertLess(left[:, 0].min() + c.label_room(pid, rect), right[:, 0].min())
+        z = c.zoom
+        c.resize(260, 360)
+        c.resizeEvent(QResizeEvent(c.size(), c.size()))
+        self.assertLess(c.zoom, z)                                  # al estrecharse sigue entero
+
     def test_shell_menus(self):
         v = self.v
         m = QMenu()
