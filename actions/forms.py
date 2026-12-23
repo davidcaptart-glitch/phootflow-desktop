@@ -41,12 +41,26 @@ TOOLS = {
     "mirror": ("repeat.mirror", "Simetría", (), "espejo reflejar"),
     "dim": ("measure.tape", "Medir", ("D", "T"), "distancia cinta metrica mm cota"),
 }
+# herramienta de un ensamblaje → lo mismo (mover, girar y elegir son las de la pieza)
+ASSEMBLY = {
+    "add": ("asm.add", "Ensamblaje: añadir una pieza…", (), "traer step iges montaje"),
+    "copy": ("asm.copy", "Ensamblaje: otra copia de la pieza elegida", (), "repetir duplicar"),
+    "fixed": ("asm.fixed", "Unir piezas: fija", (), "pegar soldar rigida"),
+    "faces": ("asm.faces", "Unir piezas: cara con cara", (), "tocar apoyar distancia plano"),
+    "axes": ("asm.axes", "Unir piezas: eje con eje", (), "tornillo agujero concentrico alinear"),
+    "angle": ("asm.angle", "Unir piezas: ángulo", (), "grados inclinar bisagra"),
+    "clash": ("asm.clash", "Ensamblaje: choques", (), "interferencias colision solape"),
+    "list": ("asm.list", "Ensamblaje: lista de materiales", (), "despiece piezas cantidades"),
+}
 STYLES = (("tech", "técnico"), ("shaded", "sombreado"), ("wire", "alambre"), ("xray", "rayos X"))
 
 ACTIONS = [
     # Archivo
     _a("file.new", "Pieza nueva", ("Ctrl+N",), effect="disk", keywords="crear proyecto"),
     _a("file.open", "Abrir una pieza…", kind="panel", keywords="proyectos"),
+    _a("file.new_assembly", "Ensamblaje nuevo", effect="disk", keywords="montaje conjunto piezas crear"),
+    _a("file.open_assembly", "Abrir un ensamblaje…", kind="panel", keywords="montaje conjunto piezas"),
+    _a("file.back_to_piece", "Cerrar el ensamblaje y volver a la pieza", keywords="montaje salir"),
     _a("file.rename", "Cambiar el nombre de la pieza…", kind="panel", keywords="renombrar"),
     _a("file.save_version", "Guardar una versión de la pieza", ("Ctrl+S",), effect="disk", keywords="guardar"),
     _doc("file.import", "Importar STEP o IGES…", ("Ctrl+I",), keywords="cad solido archivo traer"),
@@ -59,7 +73,7 @@ ACTIONS = [
     _doc("edit.delete", "Borrar la operación elegida", ("E", "Delete"), keywords="quitar eliminar"),
     _doc("piece.color", "Color de la pieza…", ("B",), keywords="pintar"),
     _a("window.help", "Atajos de FORMS", ("?",), kind="panel", keywords="ayuda teclas"),
-] + [_a(aid, name, keys, kind="tool", keywords=words) for aid, name, keys, words in TOOLS.values()] \
+] + [_a(aid, name, keys, kind="tool", keywords=words) for aid, name, keys, words in (*TOOLS.values(), *ASSEMBLY.values())] \
   + [_a("view.style_" + k, f"Vista: {n}", keywords="aspecto estilo") for k, n in STYLES]
 
 register_all(ACTIONS + [a for a in nav3d.actions(E) if a.id.removeprefix(E + ".") in COMMON])

@@ -243,6 +243,10 @@ class BodyDialog(QDialog):
 
 
 class Ui(QObject):
+    Viewer = FormsViewer                                     # lo que cambia en un ensamblaje (`forms_assembly_panels`)
+    PANEL = ("tree", "Árbol y propiedades")
+    GROUPS, INFO, ICONS = GROUPS, INFO, {}
+
     def __init__(self, v):
         super().__init__(v)
         self.v = v
@@ -250,7 +254,7 @@ class Ui(QObject):
         v.setStyleSheet(QSS)
         self.pages = QStackedLayout(v)                       # la mesa de trabajo, o por qué no se puede trabajar
         self.pages.setContentsMargins(0, 0, 0, 0)
-        work = QWidget()
+        self.work = work = QWidget()
         root = QVBoxLayout(work)
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(0)
@@ -264,7 +268,8 @@ class Ui(QObject):
         mv = QVBoxLayout(mid)
         mv.setContentsMargins(0, 0, 0, 0)
         mv.setSpacing(0)
-        self.viewer = FormsViewer()
+        self.mid = mv
+        self.viewer = self.Viewer()
         mv.addWidget(self.viewer, 1)
         mv.addWidget(self._bottom())
         body.addWidget(mid, 1)
@@ -273,12 +278,13 @@ class Ui(QObject):
         self.right.setProperty("assistantAvoid", True)
         self.right.setFixedWidth(322)
         body.addWidget(self.right)
-        self.folds = [FP.Fold("forms", "tree", self.right, tr("Árbol y propiedades"), "right", default_pin=True)]
+        self.folds = [FP.Fold("forms", self.PANEL[0], self.right, tr(self.PANEL[1]), "right", default_pin=True)]
         self._right()
         FP.install_tab(v, self.folds)
         self._floats()
         self.pages.addWidget(work)
-        self.pages.addWidget(self._cover())
+        self.cover = self._cover()
+        self.pages.addWidget(self.cover)
         v.changed.connect(self.sync)
         v.toolChanged.connect(self._tool)
         v.docChanged.connect(self._doc)
@@ -434,13 +440,13 @@ class Ui(QObject):
         row = 0
 
         def add(k, r, c):
-            name, tip, _key, ok = INFO[k]
+            name, tip, _key, ok = self.INFO[k]
             b = QToolButton()
             b.setCheckable(True)
-            b.setIcon(RI.icon(k, ACCENT, 22))
+            b.setIcon(RI.icon(self.ICONS.get(k, k), ACCENT, 22))
             b.setIconSize(QSize(22, 22))
             b.setCursor(Qt.PointingHandCursor)
-            aid = AF.TOOLS[k][0] if k in AF.TOOLS else {"select": "edit.select", "bucket": "piece.color", "erase": "edit.delete"}.get(k)
+            aid = self.action_of(k)
             key = AB.display_keys(AB.keys_for("forms." + aid)[:1]) if aid else ""       # las teclas en uso, también las cambiadas
             b.setToolTip(f"<b>{tr(name)}</b>{f' · {key}' if key and ok else ''}<br>{tr(tip if ok else SOON)}")
             b.setAccessibleName(tr(name) + ("" if ok else f" ({tr(SOON)})"))
@@ -449,7 +455,7 @@ class Ui(QObject):
             g.addWidget(b, r, c)
             self.tool_btn[k] = b
         add("select", 0, 0)
-        for t, items in GROUPS:
+        for t, items in self.GROUPS:
             row += 1
             lb = label(t.upper(), "fmLbl")
             lb.setAlignment(Qt.AlignHCenter)
@@ -462,6 +468,10 @@ class Ui(QObject):
         g.setRowStretch(row + 1, 1)
         area.setWidget(w)
         return area
+
+    @staticmethod
+    def action_of(k: str) -> str | None:
+        return AF.TOOLS[k][0] if k in AF.TOOLS else {"select": "edit.select", "bucket": "piece.color", "erase": "edit.delete"}.get(k)
 
     def _press(self, k: str) -> None:
         self.v.set_tool("select" if k == self.v.tool else k)
@@ -1276,7 +1286,7 @@ class Ui(QObject):
     def cover_show(self, asked: str = "") -> None:
         """La mesa de trabajo o la pantalla sin motor. `asked` = el archivo que se quería abrir."""
         why = self.v.why
-        self.pages.setCurrentIndex(1 if why else 0)
+        self.pages.setCurrentWidget(self.cover if why else getattr(self.v, "asm", None) or self.work)
         if not why:
             return
         exe = why == "frozen"

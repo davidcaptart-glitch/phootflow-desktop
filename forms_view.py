@@ -25,6 +25,7 @@ import forms_move_card as MC
 import forms_prefs as FPR
 import history.live as HL
 import settings_link as SL
+from forms import assembly as A
 from forms import doc as D
 from forms import draft as DR
 from forms import engine as E
@@ -38,6 +39,7 @@ from forms import store as ST
 
 tr = SL.tr
 MESH = {"deflection": 0.05, "angle": 10.0}
+SAVED = {"damaged": " · dañado: se abrirá lo último bueno", "unsaved": " · sin guardar", "newer": ""}        # al elegir qué abrir
 CAD_EXT = (".step", ".stp", ".igs", ".iges")
 DRAW_EXT = (".pfvector", ".svg")
 # lo que se pone en la barra de contexto antes de usar cada herramienta
@@ -76,12 +78,60 @@ class _Bg(QObject):
             pass
 
 
-class FormsView(QWidget):
+class Desk(QWidget):
+    """Lo común de las dos mesas de FORMS, la de una pieza y la de un ensamblaje: preguntar, avisar y trabajar en otro hilo."""
     changed = Signal()                       # la receta o lo que se ve
     busyChanged = Signal(bool)
     toolChanged = Signal(str)
     docChanged = Signal()
 
+    # ------------------------------------------------------------------ diálogos (sustituibles en las pruebas)
+    def _warn(self, text: str) -> None:
+        QMessageBox.warning(self, "FORMS", text)
+
+    def _info(self, text: str) -> None:
+        QMessageBox.information(self, "FORMS", text)
+
+    def _ask(self, text: str) -> bool:
+        return QMessageBox.question(self, "FORMS", text) == QMessageBox.Yes
+
+    def _name(self, title: str, text: str) -> str:
+        got, ok = QInputDialog.getText(self, "FORMS", title, text=text)
+        return got.strip() if ok else ""
+
+    def _pick(self, title: str, items: list[str]) -> int:
+        got, ok = QInputDialog.getItem(self, "FORMS", title, items, 0, False)
+        return items.index(got) if ok else -1
+
+    def _open_path(self, title: str, flt: str) -> str:
+        return QFileDialog.getOpenFileName(self, title, "", flt)[0]
+
+    def _save_path(self, title: str, name: str, flt: str) -> str:
+        return QFileDialog.getSaveFileName(self, title, name, flt)[0]
+
+    def work(self, fn, done=None, text: str = "Calculando…") -> bool:
+        """`fn` en otro hilo; no se empieza otro hasta que acaba."""
+        if self.busy:
+            self.ui.say(tr("Espera un momento: aún está calculando"))
+            return False
+        self.busy = True
+        self.cancel.clear()
+        self.busyChanged.emit(True)
+        self.ui.working(tr(text))
+
+        def end(got, err):
+            self.busy = False
+            self.busyChanged.emit(False)
+            self.ui.working("")
+            if done:
+                done(got, err)
+            elif err is not None:
+                self.ui.say(str(err))
+        self.bg.run(fn, end)
+        return True
+
+
+class FormsView(Desk):
     def __init__(self, cfg: str, engine=None, shell=None, parent=None):
         super().__init__(parent)
         import forms_panels as FPN
@@ -102,6 +152,7 @@ class FormsView(QWidget):
         self.sel = ""                                        # la operación elegida en el árbol
         self.tool = "select"
         self.fresh, self._last = True, None
+        self.asm = None                                      # el ensamblaje abierto, encima de la mesa de la pieza
         self._save = QTimer(self, interval=1500, singleShot=True, timeout=self.save_now)
         self.s = SS.Session(self.engine, D.new_form(tr("Pieza sin título")), MESH)
         self.s.files = ST.STORE.project_dir(cfg, self.s.doc["id"])
@@ -146,33 +197,77 @@ class FormsView(QWidget):
         self.look_engine()
         self.look_threads()
 
+    # ------------------------------------------------------------------ ensamblajes (`forms_assembly_view`)
+    @property
+    def front(self):
+        """Lo que se está viendo: el ensamblaje abierto, o esta pieza."""
+        return self.asm or self
+
+    def show_assembly(self, doc: dict, fresh: bool = False) -> None:
+        """Pone un ensamblaje delante. La pieza abierta queda guardada y como estaba."""
+        import forms_assembly_view as FAV
+        self.save_now()
+        self._drop_assembly()
+        self.asm = a = FAV.AssemblyView(self, doc, fresh)
+        a.docChanged.connect(self.docChanged)
+        self.ui.pages.addWidget(a)
+        self.fold_tab.setEnabled(False)                      # Tab pliega los paneles de lo que se ve
+        self.ui.cover_show()
+        self.docChanged.emit()
+        a.reload(True)
+
+    def _drop_assembly(self) -> None:
+        a, self.asm = self.asm, None
+        if a is not None:
+            a.shutdown()
+            self.fold_tab.setEnabled(True)
+            self.ui.pages.removeWidget(a)
+            a.hide()
+            a.deleteLater()
+
+    def leave_assembly(self) -> bool:
+        """Vuelve a la pieza. False si aún está calculando."""
+        if self.asm is None:
+            return True
+        if self.asm.busy:
+            self.asm.ui.say("Espera un momento: aún está calculando")
+            return False
+        self._drop_assembly()
+        self.ui.cover_show()
+        self.docChanged.emit()
+        self.v.setFocus()
+        return True
+
+    def new_assembly(self) -> None:
+        if self.has_engine and self.leave_assembly():
+            self.show_assembly(A.new(tr("Ensamblaje sin título")), True)
+
+    def open_assembly(self, aid: str) -> bool:
+        if not self.has_engine or not self.leave_assembly():
+            return False
+        try:
+            doc, note = A.open_doc(self.cfg, aid)
+        except (OSError, ValueError) as e:
+            self._warn(str(e))
+            return False
+        self.show_assembly(doc)
+        if note:
+            self._info(note)
+        return True
+
+    def open_assembly_dialog(self) -> None:
+        here = self.asm.doc["id"] if self.asm else ""
+        rows = [r for r in ST.listing(self.cfg, A.STORE) if r["id"] != here]
+        if not rows:
+            self._info(tr("No hay más ensamblajes guardados."))
+            return
+        i = self._pick(tr("Ensamblaje que quieres abrir:"), [f"{k + 1}. {r['name']}{tr(SAVED.get(r['state'], ''))}" for k, r in enumerate(rows)])
+        if i >= 0:
+            self.open_assembly(rows[i]["id"])
+
     @property
     def part(self) -> dict:
         return self.s.part
-
-    # ------------------------------------------------------------------ diálogos (sustituibles en las pruebas)
-    def _warn(self, text: str) -> None:
-        QMessageBox.warning(self, "FORMS", text)
-
-    def _info(self, text: str) -> None:
-        QMessageBox.information(self, "FORMS", text)
-
-    def _ask(self, text: str) -> bool:
-        return QMessageBox.question(self, "FORMS", text) == QMessageBox.Yes
-
-    def _name(self, title: str, text: str) -> str:
-        got, ok = QInputDialog.getText(self, "FORMS", title, text=text)
-        return got.strip() if ok else ""
-
-    def _pick(self, title: str, items: list[str]) -> int:
-        got, ok = QInputDialog.getItem(self, "FORMS", title, items, 0, False)
-        return items.index(got) if ok else -1
-
-    def _open_path(self, title: str, flt: str) -> str:
-        return QFileDialog.getOpenFileName(self, title, "", flt)[0]
-
-    def _save_path(self, title: str, name: str, flt: str) -> str:
-        return QFileDialog.getSaveFileName(self, title, name, flt)[0]
 
     def _choose_body(self, r: dict) -> tuple[int, str, bool] | None:
         """(cuerpo, sumar|cortar|new, solo referencia) o None."""
@@ -180,27 +275,6 @@ class FormsView(QWidget):
         return FPN.BodyDialog(self, r, D.has_body(self.part)).ask()
 
     # ------------------------------------------------------------------ cambiar
-    def work(self, fn, done=None, text: str = "Calculando…") -> bool:
-        """`fn` en otro hilo; no se empieza otro hasta que acaba."""
-        if self.busy:
-            self.ui.say(tr("Espera un momento: aún está calculando"))
-            return False
-        self.busy = True
-        self.cancel.clear()
-        self.busyChanged.emit(True)
-        self.ui.working(tr(text))
-
-        def end(got, err):
-            self.busy = False
-            self.busyChanged.emit(False)
-            self.ui.working("")
-            if done:
-                done(got, err)
-            elif err is not None:
-                self.ui.say(str(err))
-        self.bg.run(fn, end)
-        return True
-
     def change(self, name: str, fn, refit: bool = False, then=None) -> bool:
         """Cambia la receta con `fn(pieza)` y enseña lo que salga."""
         if not self.has_engine:
@@ -880,6 +954,9 @@ class FormsView(QWidget):
         return ST.STORE.path_of(self.cfg, self.s.doc["id"])
 
     def save_now(self, version: bool = False) -> None:
+        if self.asm is not None:
+            self.asm.save_now(version)
+            version = False                                  # la versión es de lo que se ve
         self._save.stop()
         if self.fresh:
             return
@@ -905,13 +982,13 @@ class FormsView(QWidget):
         self.rebuild(True)
 
     def new_doc(self) -> None:
-        if self.busy:
+        if self.busy or not self.leave_assembly():
             return
         self.save_now()
         self._set_doc(D.new_form(tr("Pieza sin título")), True)
 
     def open_id(self, pid: str) -> bool:
-        if self.busy:
+        if self.busy or not self.leave_assembly():
             return False
         self.save_now()
         try:
@@ -929,8 +1006,7 @@ class FormsView(QWidget):
         if not rows:
             self._info(tr("No hay más piezas guardadas."))
             return
-        what = {"damaged": " · dañada: se abrirá lo último bueno", "unsaved": " · sin guardar", "newer": ""}
-        i = self._pick(tr("Pieza que quieres abrir:"), [f"{k + 1}. {r['name']}{tr(what.get(r['state'], ''))}" for k, r in enumerate(rows)])
+        i = self._pick(tr("Pieza que quieres abrir:"), [f"{k + 1}. {r['name']}{tr(SAVED.get(r['state'], ''))}" for k, r in enumerate(rows)])
         if i >= 0:
             self.open_id(rows[i]["id"])
 
@@ -939,13 +1015,17 @@ class FormsView(QWidget):
         if self.why:                                         # la pantalla lo dice; el archivo no se toca
             self.ui.cover_show(self._called(path))
             return False
+        if self.asm is not None and self.asm.open_path(path):
+            return True
         if ext in CAD_EXT:
             return self.import_file(path)
-        if ext in DRAW_EXT:
+        if ext in DRAW_EXT and self.leave_assembly():
             self.import_drawing(path)
             return True
         if ext == D.EXT:
             try:
+                if A.is_assembly(path):
+                    return self.open_assembly(A.bring(self.cfg, path)["id"])
                 return self.open_id(ST.STORE.import_file(self.cfg, path)["id"])
             except (OSError, ValueError) as e:
                 self._warn(str(e))
@@ -1002,6 +1082,7 @@ class FormsView(QWidget):
     def shutdown(self) -> None:
         self.cancel.set()
         self.save_now()
+        self._drop_assembly()
         self.v.release_gl()
         if self.own:
             self.engine.close()

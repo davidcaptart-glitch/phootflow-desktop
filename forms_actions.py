@@ -28,10 +28,39 @@ def handlers(v) -> dict:
     h.update({k: f for k, f in nav.items() if k.removeprefix("forms.") in AF.COMMON})
     h["forms.view.magnet"] = ui.flip_magnet
 
-    def able(fn):
-        return lambda: None if v.why else fn()          # sin motor, la pantalla ya lo dice
-    h = {k: able(f) for k, f in h.items()}
+    host = {"forms.file.new", "forms.file.open", "forms.file.new_assembly", "forms.file.open_assembly", "forms.file.back_to_piece"}
+    h.update({"forms.file.new_assembly": v.new_assembly, "forms.file.open_assembly": v.open_assembly_dialog, "forms.file.back_to_piece": v.leave_assembly})
+    for aid, *_rest in AF.ASSEMBLY.values():
+        h["forms." + aid] = lambda: ui.say("Eso es de un ensamblaje: abre uno, o créalo, con Ctrl+K")
+
+    def able(aid, fn):
+        """Sin motor, la pantalla ya lo dice. Con un ensamblaje delante, lo mismo pero en él."""
+        def go():
+            if v.why:
+                return None
+            if v.asm is None or aid in host:
+                return fn()
+            do = assembly_handlers(v.asm).get(aid)
+            return do() if do else v.asm.ui.say("Eso es de una pieza: ábrela en FORMS para cambiarla")
+        return go
+    h = {k: able(k, f) for k, f in h.items()}
     h["forms.window.help"] = lambda: show_help(v)
+    return h
+
+
+def assembly_handlers(a) -> dict:
+    """Lo que hace cada acción en un ensamblaje abierto."""
+    from actions import forms as AF
+    from render_actions import nav_handlers
+    ui = a.ui
+    h = {k: f for k, f in nav_handlers("forms", a.v, a.set_tool, ui._views, ui.fit).items() if k.removeprefix("forms.") in AF.COMMON}
+    h.update({"forms." + k: f for k, f in {
+        "file.rename": a.rename, "file.save_version": lambda: a.save_now(True), "file.import": ui.adder.file, "edit.undo": a.undo, "edit.redo": a.redo,
+        "edit.delete": a.remove, "edit.move": lambda: ui._press("move"), "edit.rotate": lambda: ui._press("rotate"), "view.magnet": ui.flip_magnet}.items()})
+    for k, (aid, *_rest) in AF.ASSEMBLY.items():
+        h["forms." + aid] = lambda k=k: a.set_tool(k)
+    for k, _n in AF.STYLES:
+        h["forms.view.style_" + k] = lambda k=k: ui.set_style(k)
     return h
 
 
@@ -74,34 +103,36 @@ class RecipeHistory:
         self.view = view
 
     def token(self):
-        if self.view.fresh:
+        v = self.view.front
+        if v.fresh:
             return None                                       # una pieza sin tocar no deja rastro
-        d = self.view.s.doc
+        d = v.s.doc
         return d["id"], json.dumps(d, sort_keys=True, separators=(",", ":"), default=str)
 
     def rollback(self, token) -> bool:
-        v = self.view
+        v = self.view.front
         if not token or token[0] != v.s.doc["id"]:
             return False
         return token == self.token() or v.put_doc(json.loads(token[1]), "Deshacer la receta")
 
     def describe(self) -> str:
-        return f"la pieza «{self.view.s.doc['name']}»"
+        return f"{'el ensamblaje' if self.view.asm else 'la pieza'} «{self.view.front.s.doc['name']}»"
 
     def hist_before(self):
-        u = self.view.s._undo
+        u = self.view.front.s._undo
         return json.loads(json.dumps(u[-1][1])) if u else None
 
     def hist_restore(self, state) -> bool:
-        v = self.view
+        v = self.view.front
         if not isinstance(state, dict) or state.get("id") != v.s.doc["id"]:
             return False
         return v.put_doc(json.loads(json.dumps(state)), "")
 
     def thumbnail(self):
         from history import thumbs as HT
-        w = self.view.v
-        if not w.isVisible() or w.width() < 8 or self.view.busy or self.view.s.shown is None:
+        v = self.view.front
+        w = v.v
+        if not w.isVisible() or w.width() < 8 or v.busy or v.s.shown is None:
             return None
         try:
             return HT.png(w.grab_image(HT.SIDE / max(w.width(), w.height())))
