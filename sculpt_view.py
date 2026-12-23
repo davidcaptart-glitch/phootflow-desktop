@@ -29,12 +29,15 @@ from sculpt import export as X
 from sculpt import mesh as M
 from sculpt import progress as PG
 from sculpt import propose as PR
+from sculpt import remesh as RM
 from sculpt import source as SR
 from sculpt import store as ST
 
 tr = SL.tr
 DRAW_EXT = (".pfvector", ".svg")
+MOST = 2_000_000              # triángulos que como mucho puede tener la figura
 BIG = 150_000                 # triángulos desde los que se guarda con más calma: cada malla pesa
+REMAKE = {"subdivide": "Subdividir", "reduce": "Reducir", "remesh": "Remallar"}
 KEYS = {"thickness": "Grosor", "inflate": "Relieve", "depth": "Adelanto", "back": "Por detrás"}
 
 
@@ -107,6 +110,10 @@ class SculptView(QWidget):
     def _pick(self, title: str, items: list[str]) -> int:
         got, ok = QInputDialog.getItem(self, "SCULPT", title, items, 0, False)
         return items.index(got) if ok else -1
+
+    def _number(self, title: str, now: int, lo: int, hi: int) -> int:
+        got, ok = QInputDialog.getInt(self, "SCULPT", title, now, lo, hi)
+        return got if ok else 0
 
     def _open_path(self, title: str, flt: str) -> str:
         return QFileDialog.getOpenFileName(self, title, "", flt)[0]
@@ -263,7 +270,7 @@ class SculptView(QWidget):
         src = self.model.doc.get("source")
         if self.busy or abs(mm - round(self.height_mm())) < 0.5:
             return
-        if any(self.is_sculpted(p["id"]) for p in self.model.doc["parts"]) or not src or not os.path.exists(src["path"]):
+        if any(p["own"] or self.is_sculpted(p["id"]) for p in self.model.doc["parts"]) or not src or not os.path.exists(src["path"]):
             self.ui.say("El tamaño solo se cambia antes de esculpir, con el dibujo en su sitio")
             self.ui.tall.setValue(round(self.height_mm()))
             return
@@ -465,20 +472,20 @@ class SculptView(QWidget):
             self.change("Color de la parte", color=c)
 
     def is_sculpted(self, pid: str) -> bool:
-        return D.Model.sculpted(self.model._mesh.get(pid))
+        own = D.get(self.model.doc, pid)["own"]
+        return bool(own and own["kind"] == "mesh") or D.Model.sculpted(self.model._mesh.get(pid))
 
     def unsculpt(self, pid: str) -> None:
         model = self.model
-
-        def go():
-            model._mesh.pop(pid, None)
-        self.run("Quitar lo esculpido", go)
+        self.run("Quitar lo esculpido", lambda: model.from_rings(pid))
 
     def set_detail(self, triangles: int) -> None:
         """Más o menos triángulos en toda la figura; lo esculpido se lleva a la malla nueva."""
-        model, parts = self.model, self.model.doc["parts"]
+        model, parts = self.model, [p for p in self.model.doc["parts"] if not p["own"]]
         if not parts:
+            self.ui.say("Estas partes tienen su propia malla: usa Subdividir, Reducir o Remallar")
             return
+        triangles = max(1000, triangles - sum(len(model.mesh(p["id"])["tri"]) for p in self.model.doc["parts"] if p["own"]))
         # lo pequeño ya va más fino de lo pedido: se calcula por superficie, con la parte grande de medida
         area = {p["id"]: PR.area(p) * (1 if p["mirror"] is None else 2) for p in parts}
         big = max(parts, key=lambda p: area[p["id"]])
@@ -494,6 +501,42 @@ class SculptView(QWidget):
                 p["detail"] = round(h, 4)
         self.run("Detalle de la malla", go, text="Haciendo la malla:")
 
+    def tris(self, pid: str = "") -> int:
+        """Los triángulos de una parte, o de la figura entera."""
+        return sum(len(m["tri"]) for k, m in self.model._mesh.items() if not pid or k == pid)
+
+    def remake(self, how: str, target: int = 0) -> bool:
+        """Subdividir, reducir o remallar la parte elegida. Lo esculpido, la máscara y el color siguen en su sitio."""
+        p, model, pid, lost = self.part, self.model, self.sel, [0.0]
+        if p is None or p["locked"]:
+            self.ui.say("Elige antes una parte" if p is None else "Esa parte tiene el candado puesto")
+            return False
+        was = self.tris(pid)
+        want = was * 4 if how == "subdivide" else max(RM.MIN_TRIS, int(target))
+        if self.tris() - was + want > MOST:
+            self.ui.say(tr("Son demasiados triángulos para trabajar bien. Como mucho, en toda la figura:") + f" {MOST:,}".replace(",", "."))
+            return False
+
+        def go():
+            m = model.mesh(pid)
+            PG.tick(0.0, p["name"])
+            if how == "remesh":
+                m, lost[0] = RM.remesh(m, want)
+            else:
+                m = RM.subdivide(m) if how == "subdivide" else RM.reduce(m, want)
+            model.set_mesh(pid, m)
+
+        def end(_got):
+            now = self.tris(pid)
+            text = f"{p['name']}: {was:,} → {now:,} ".replace(",", ".") + tr("triángulos")
+            size = float(np.ptp(model.mesh(pid)["rest"], axis=0).max())
+            if lost[0] > 0.02 * size:
+                text += ". " + tr("Algo muy fino se ha perdido: si te importa, deshaz y remalla con más triángulos")
+            elif how == "reduce" and now > want * 1.05:
+                text += ". " + tr("No se puede reducir más sin estropear la forma o lo tapado con la máscara")
+            self.ui.say(text)
+        return self.run(REMAKE[how], go, end, REMAKE[how] + ":")
+
     # ------------------------------------------------------------------ esculpir
     def press(self, k: str) -> None:
         """Un botón de la izquierda."""
@@ -504,6 +547,13 @@ class SculptView(QWidget):
             self.ui.sync()
             self.ui.tool_btn[k].setChecked(False)
             self.bring_drawing()
+        elif k in REMAKE:
+            self.ui.brush()
+            self.ui.tool_btn[k].setChecked(False)
+            if k == "subdivide":
+                self.remake(k)
+            elif self.part:
+                self.ui.ask_mesh(k)
         else:
             self.set_brush("" if k == self.kind else k)
 

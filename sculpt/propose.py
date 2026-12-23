@@ -24,7 +24,8 @@ def propose(model: Model) -> dict[str, dict]:
         r = clean(p["rings"])
         q = np.concatenate(r)
         lo, hi = q.min(axis=0), q.max(axis=0)
-        info[p["id"]] = {"lo": lo, "hi": hi, "size": hi - lo, "c": (lo + hi) / 2, "area": _area(r), "wide": V.start_thickness(model.plan(p["id"]))}
+        info[p["id"]] = {"lo": lo, "hi": hi, "size": hi - lo, "c": (lo + hi) / 2, "area": _area(r), 
+                         "wide": float((hi - lo).min()) if p["own"] else V.start_thickness(model.plan(p["id"]))}
     if not info:
         return out
     lo, hi = np.min([i["lo"] for i in info.values()], axis=0), np.max([i["hi"] for i in info.values()], axis=0)
@@ -33,6 +34,9 @@ def propose(model: Model) -> dict[str, dict]:
     seen, axis = [], float(big["c"][0])
     for p in model.doc["parts"]:
         i = info[p["id"]]
+        if p["own"]:                                      # ya no sale de su contorno: no hay nada que proponerle
+            seen.append(p["id"])
+            continue
         w, long, short = i["wide"], float(i["size"].max()), max(float(i["size"].min()), 1e-9)
         at = float(i["c"][1] - lo[1]) / tall
         s, why = {}, ""

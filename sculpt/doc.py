@@ -9,6 +9,9 @@ Cada parte guarda su **receta** (grosor, inflado, espalda, profundidad, apoyo, s
 ha esculpido, cuánto se ha movido cada punto respecto a la receta (`pos` − `rest`). Así un cambio de grosor no pierde lo
 esculpido: se vuelve a poner encima y se dice.
 
+Una parte con **malla propia** (`own`: subdividida, reducida, remallada, torneada, extruida o traída de un modelo) ya no sale de su
+contorno: se queda como está y solo se mueve con el adelanto. Su contorno sirve para saber dónde está y volver al dibujo.
+
 Lo que un dibujo plano no dice —cuánto sobresale cada cosa— lo pone el usuario. Los valores de partida son siempre los
 mismos: redondo, tan grueso como ancho; y lo dibujado encima de otra capa, posado sobre ella.
 """
@@ -32,7 +35,8 @@ from .progress import tick
 FORMAT, VERSION, EXT = "phootflow-sculpt", 1, ".pfsculpt"
 SEATS = ("plane", "surface", "wrap")     # en su plano · posada entera en la de detrás · curvada sobre ella
 PART = {"name": "Parte", "visible": True, "locked": False, "why": "", "depth": 0.0, "seat": "plane", "on": None, "mirror": None, "detail": None,
-        "color": "#C8C8C8", "paint": "drawing", "back_paint": "color", "tex": None, "box": None, "link": None, "geo": None}
+        "color": "#C8C8C8", "paint": "drawing", "back_paint": "color", "tex": None, "box": None, "link": None, "geo": None, "own": None}
+OWN = ("mesh", "lathe", "ribbon", "model")      # de dónde sale una malla propia
 SEATED = 0.4                             # grosor de partida de lo que va posado, respecto a su ancho
 COVER = 0.6                              # parte de una capa que debe caer sobre otra para nacer posada en ella
 DETAIL = 90                              # triángulos a lo largo del lado mayor del dibujo, de partida
@@ -75,6 +79,7 @@ def clean_part(p: dict) -> dict:
     q["color"] = q["color"].upper() if isinstance(q["color"], str) and re.fullmatch(r"#[0-9a-fA-F]{6}", q["color"]) else PART["color"]
     for k in ("paint", "back_paint"):
         q[k] = q[k] if q[k] in ("drawing", "color") else PART[k]
+    q["own"] = q["own"] if isinstance(q["own"], dict) and q["own"].get("kind") in OWN else None
     q["rings"] = [[[round(float(x), 5), round(float(y), 5)] for x, y in r] for r in q.get("rings") or []]
     if not clean(q["rings"]):
         raise ValueError(f"La parte «{q['name']}» no tiene contorno")
@@ -312,6 +317,8 @@ class Model:
     def thickness(self, pid: str) -> float:
         """El grosor que vale: el puesto por el usuario o, si es 0, el de partida."""
         p = get(self.doc, pid)
+        if p["own"]:
+            return float(np.ptp(self.mesh(pid)["rest"][:, 2]))
         return p["recipe"]["thickness"] or V.start_thickness(self.plan(pid)) * (SEATED if p["seat"] != "plane" else 1.0)
 
     def _built(self, pid: str) -> tuple[str, dict]:
@@ -334,6 +341,8 @@ class Model:
     def _stamp(self, pid: str) -> str:
         """De qué depende el sitio y la forma de una parte."""
         p, on = get(self.doc, pid), self.support(pid)
+        if p["own"]:
+            return f"own {p['depth']!r}"
         h = p["detail"] or self.doc["detail"]
         under = None
         if on:
@@ -346,6 +355,8 @@ class Model:
         if old is not None and old["stamp"] == k:
             return old
         p = get(self.doc, pid)
+        if p["own"]:
+            return self._moved(pid, old, k)
         tick(0.0, p["name"])
         _k, b = self._built(pid)
         rest = b["pos"].copy()
@@ -379,6 +390,35 @@ class Model:
             m["rev"] = old["rev"] + 1
         self._mesh[pid] = m
         return m
+
+    def _moved(self, pid: str, old: dict | None, k: str) -> dict:
+        """Una malla propia, llevada a su adelanto de ahora."""
+        if old is None:
+            raise ValueError(f"Falta la malla de «{get(self.doc, pid)['name']}»")
+        by = np.array([0.0, 0.0, float(k.split()[1]) - float(old["stamp"].split()[1])])
+        m = {**{n: old[n] for n in ("tri", "side", "xy", "mask", "uvc") if old.get(n) is not None}, "pos": old["pos"] + by, "rest": old["rest"] + by,
+             "stamp": k, "rev": old["rev"] + 1}
+        self._mesh[pid] = m
+        return m
+
+    def set_mesh(self, pid: str, m: dict, own: dict | None = None) -> None:
+        """Otra malla para la parte: desde ahora es suya y no sale del contorno."""
+        if not M.closed(m["tri"]):
+            raise ValueError("La malla no queda cerrada")
+        p, old = get(self.doc, pid), self._mesh.get(pid)
+        p["own"] = own or p["own"] or {"kind": "mesh"}
+        n = {k: m[k] for k in ("pos", "rest", "tri", "side", "mask", "uvc") if m.get(k) is not None}
+        self._mesh[pid] = {**n, "xy": n["rest"][:, :2].copy(), "stamp": self._stamp(pid), "rev": old["rev"] + 1 if old else 0}
+
+    def from_rings(self, pid: str) -> None:
+        """Quita lo esculpido: la parte vuelve a salir de su dibujo; si no salía de uno, a su malla de partida."""
+        p, old = get(self.doc, pid), self._mesh.get(pid)
+        if p["own"] and p["own"]["kind"] != "mesh":
+            self._mesh[pid] = {**{k: old[k] for k in ("rest", "tri", "side", "xy", "uvc", "stamp") if old.get(k) is not None},
+                               "pos": old["rest"].copy(), "mask": np.zeros(len(old["rest"])), "rev": old["rev"] + 1}
+            return
+        p["own"] = None
+        self._mesh.pop(pid, None)
 
     @staticmethod
     def sculpted(m: dict | None) -> bool:
@@ -460,7 +500,7 @@ class Model:
         for pid in ch["color"] + ch["shape"]:
             p = get(self.doc, pid)
             L, own = by[p["link"]["layer"]], p["color"] != p["link"]["color"]
-            if pid in ch["shape"] and self.sculpted(self._mesh.get(pid)):
+            if pid in ch["shape"] and (p["own"] or self.sculpted(self._mesh.get(pid))):
                 if sculpted == "copy":
                     q = _from_layer(L, self.doc["parts"][:self.doc["parts"].index(p)], self.textures)
                     q.update({k: copy.deepcopy(p[k]) for k in ("recipe", "depth", "seat", "on", "mirror", "detail")}, name=p["name"] + " (nueva)")

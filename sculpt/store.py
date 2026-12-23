@@ -83,6 +83,8 @@ def pack(m: dict) -> bytes:
         out["pos"] = m["pos"].astype("<f4")
     if m["mask"].any():
         out["mask"] = m["mask"].astype("<f4")
+    if m.get("uvc") is not None:
+        out["uvc"] = m["uvc"].astype("<f4")
     buf = io.BytesIO()
     np.savez_compressed(buf, **out)
     return buf.getvalue()
@@ -99,13 +101,15 @@ def unpack(data: bytes) -> dict:
         rest, tri, side = a["rest"].astype(float), a["tri"].astype(np.int64), a["side"].astype(np.uint8)
         pos = a["pos"].astype(float) if "pos" in a else rest.copy()
         mask = a["mask"].astype(float) if "mask" in a else np.zeros(len(rest))
+        uvc = a["uvc"].astype(float) if "uvc" in a else np.zeros((len(tri), 3, 2))
     except (zipfile.BadZipFile, KeyError, OSError, EOFError) as e:
         raise ValueError(f"malla ilegible ({e})") from None
     if (rest.ndim != 2 or rest.shape[1] != 3 or pos.shape != rest.shape or mask.shape != (len(rest),) or tri.ndim != 2 or tri.shape[1] != 3
             or side.shape != (len(tri),) or not len(tri) or tri.min() < 0 or tri.max() >= len(rest)
-            or not (np.isfinite(rest).all() and np.isfinite(pos).all() and np.isfinite(mask).all()) or not M.closed(tri)):
+            or uvc.shape != (len(tri), 3, 2) or not all(np.isfinite(x).all() for x in (rest, pos, mask, uvc)) or not M.closed(tri)):
         raise ValueError("la malla no cuadra")
-    return {"pos": pos, "rest": rest, "tri": tri, "side": side, "xy": rest[:, :2].copy(), "mask": np.clip(mask, 0, 1)}
+    return {"pos": pos, "rest": rest, "tri": tri, "side": side, "xy": rest[:, :2].copy(), "mask": np.clip(mask, 0, 1),
+            **({"uvc": uvc} if "uvc" in a else {})}
 
 
 def _written(model: D.Model, folder: str) -> dict:
@@ -119,7 +123,7 @@ def _written(model: D.Model, folder: str) -> dict:
         old = m.get("saved")
         if old is None or old[0] != h.digest() or not os.path.exists(os.path.join(folder, "mallas", old[1] + ".npz")):
             m["saved"] = old = h.digest(), _blob(folder, "mallas", ".npz", pack(m))
-        parts.append({**p, "geo": {"sha": old[1], "stamp": m["stamp"], "rev": m["rev"], "sculpted": D.Model.sculpted(m)}})
+        parts.append({**p, "geo": {"sha": old[1], "stamp": m["stamp"], "rev": m["rev"], "sculpted": bool(p["own"]) or D.Model.sculpted(m)}})
         used.add(p["tex"])
     for sha in used - {None}:
         if sha in model.textures and _blob(folder, "tex", ".png", model.textures[sha]) != sha:
@@ -179,18 +183,25 @@ def _mesh(folder: str, geo) -> tuple[dict | None, str]:
 
 def _model(cfg: str, d: dict) -> tuple[D.Model, list[str]]:
     folder, notes, meshes, tex = STORE.project_dir(cfg, d["id"]), [], {}, {}
-    for p in d["parts"]:
+    for p in list(d["parts"]):
         geo, p["geo"] = p["geo"], None
         m, why = _mesh(folder, geo)
         if m is None and why == "dañado":
             _aside(os.path.join(folder, "mallas", geo["sha"] + ".npz"))
-        if m is None and isinstance(geo, dict) and geo.get("sculpted"):
+        geo = geo if isinstance(geo, dict) else {}
+        if m is None and (p["own"] or geo.get("sculpted")):
             for o, when, kind in _others(cfg, d["id"]):
                 q = next((q for q in o["parts"] if q["id"] == p["id"]), None)
                 if q and isinstance(q["geo"], dict) and q["geo"].get("sha") != geo.get("sha") and (m := _mesh(folder, q["geo"])[0]):
+                    p["own"] = q.get("own")
                     notes.append(f"Lo esculpido en «{p['name']}» estaba dañado: vuelve como estaba en {kind} del {_when(when)}.")
                     break
             else:
+                if p["own"] and p["own"]["kind"] != "mesh":
+                    d["parts"].remove(p)
+                    notes.append(f"La malla de «{p['name']}» estaba dañada y no hay otra copia: la parte se ha quitado. Vuelve a traerla.")
+                    continue
+                p["own"] = None
                 notes.append(f"Lo esculpido en «{p['name']}» estaba dañado y no hay otra copia: la parte vuelve recién hecha del dibujo.")
         if m is not None:
             meshes[p["id"]] = m

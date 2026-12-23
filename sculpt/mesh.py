@@ -9,7 +9,8 @@ def edges(t: np.ndarray) -> np.ndarray:
     """Los lados, una vez cada uno, con el punto menor delante."""
     e = np.sort(np.vstack([t[:, [0, 1]], t[:, [1, 2]], t[:, [2, 0]]]), axis=1)
     n = int(t.max()) + 1 if len(t) else 1
-    k = np.unique(e[:, 0].astype(np.int64) * n + e[:, 1])
+    k = np.sort(e[:, 0].astype(np.int64) * n + e[:, 1])   # más rápido que `np.unique` en mallas grandes
+    k = k[np.diff(k, prepend=-1) != 0]
     return np.column_stack([k // n, k % n])
 
 

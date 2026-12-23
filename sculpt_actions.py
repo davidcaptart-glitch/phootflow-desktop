@@ -23,6 +23,7 @@ def handlers(v) -> dict:
         "file.to_render": v.to_render, "edit.undo": v.undo, "edit.redo": v.redo, "part.depth": lambda: v.set_step(True),
         "part.propose": lambda: v.part and v.propose_part(), "part.unsculpt": lambda: v.part and v.unsculpt(v.sel),
         "mask.clear": lambda: v.set_mask("clear"), "mask.invert": lambda: v.set_mask("invert"),
+        "mesh.subdivide": lambda: v.press("subdivide"), "mesh.reduce": lambda: v.press("reduce"), "mesh.remesh": lambda: v.press("remesh"),
         "brush.symmetry": lambda: v.press("symmetry"), "brush.bigger": lambda: ui.set_size(round(vw.px * 1.15) + 1),
         "brush.smaller": lambda: ui.set_size(round(vw.px / 1.15) - 1), "window.help": lambda: show_help(v),
         "view.isolate": lambda: v.sel and v.alone(v.sel),
@@ -66,7 +67,7 @@ def fill_photo_menu(_v, menu, _shell=None) -> list:
 
 
 def fill_window_menu(_v, menu) -> list:
-    return _entries(menu, ("part.depth", "views.grid4", "view.isolate", None, "view.style_matte", "view.style_clay", "view.style_wire",
+    return _entries(menu, ("part.depth", "views.grid4", "view.isolate", None, "mesh.subdivide", "mesh.reduce", "mesh.remesh", None, "view.style_matte", "view.style_clay", "view.style_wire",
                            "view.style_xray", None, "window.help"))
 
 
@@ -108,5 +109,6 @@ def attach(view) -> None:
     AB.bind("sculpt", handlers(view), history=RecipeHistory(view))
     view.shortcuts = AB.install_shortcuts(view, "sculpt")
     from actions import sculpt as AS
-    of = {k: aid for k, (aid, *_r) in AS.BRUSHES.items()} | {"symmetry": "brush.symmetry", "puff": "file.vector"}
+    of = {k: aid for k, (aid, *_r) in AS.BRUSHES.items()} | {"symmetry": "brush.symmetry", "puff": "file.vector", "remesh": "mesh.remesh",
+                                                               "subdivide": "mesh.subdivide"}
     view.ui.keys({k: AB.display_keys(AB.keys_for("sculpt." + a)[:1]) for k, a in of.items()})

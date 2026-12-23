@@ -42,7 +42,9 @@ GROUPS = (
                   ("plane_cut", "Recortar plano", "Corta lo que asoma por encima del plano del primer toque; con Ctrl, rellena hasta él", 1))),
     ("Malla y simetría", (("symmetry", "Simetría X", "Repite cada trazo al otro lado del eje", 1),
                           ("mask", "Máscara", "Pinta lo que no se debe mover; con Ctrl, lo quita", 1),
-                          ("remesh", "Remallar", "", 0), ("subdivide", "Subdividir", "", 0), ("reduce", "Reducir", "", 0))),
+                          ("remesh", "Remallar", "Reparte la malla de la parte para seguir esculpiendo", 1),
+                          ("subdivide", "Subdividir", "Más detalle: cada triángulo de la parte, en cuatro", 1),
+                          ("reduce", "Reducir", "Menos triángulos, la misma forma. Lo tapado con la máscara no cambia", 1))),
     ("Desde VECTOR", (("puff", "Inflar un dibujo", "Un dibujo de VECTOR o un SVG: cada capa, una parte", 1), ("lathe", "Tornear un perfil", "", 0),
                       ("ribbon", "Extruir un trazo", "", 0))),
 )
@@ -52,6 +54,9 @@ TABS = (("brush", "Pinceles", 1), ("mesh", "Malla", 1), ("vector", "Desde VECTOR
 STYLES = (("matte", "Mate"), ("clay", "Arcilla"), ("wire", "Alambre"), ("xray", "Rayos X"))
 VIEW_BTNS = (("persp", "Perspectiva"), ("top", "Planta"), ("front", "Alzado"), ("left", "Perfil"), ("iso", "Iso"))
 DETAILS = ((30_000, "Ligera"), (100_000, "Media"), (250_000, "Fina"), (500_000, "Muy fina"))
+MESHES = {"reduce": (("Tres cuartas partes", 0.75), ("La mitad", 0.5), ("Una cuarta parte", 0.25), ("Una décima parte", 0.1)),
+          "remesh": (("Los mismos", 1.0), ("El doble", 2.0), ("La mitad", 0.5))}
+OWN = "Tiene su propia malla: ya no cambia con el grosor ni el relieve. «Quitar lo esculpido» la devuelve a su dibujo."
 SEATS = (("plane", "En su plano, sin apoyarse"), ("wrap", "Sobre otra, siguiendo su curva"), ("surface", "Sobre otra, sin doblarse"))
 HINT = {"": "Clic elige una parte; arrastrar gira la vista", "smooth": "Arrastra sobre la figura", "grab": "Coge una zona y tira",
         "inflate": "Arrastra sobre la figura · Ctrl hunde · Mayús suaviza", "pinch": "Arrastra por la arista · Ctrl abre",
@@ -293,6 +298,18 @@ class Ui(QObject):
             m.addAction(f"{tr(t)} · {n:,}".replace(",", ".") + " " + tr("triángulos"), lambda n=n: self.v.set_detail(n))
         self.fine.setMenu(m)
         r.addWidget(self.fine)
+        r.addWidget(button("Subdividir", lambda: self.v.press("subdivide"), "La parte elegida: cada triángulo, en cuatro"))
+        self.mesh_btn = {}
+        for k, t, tip in (("reduce", "Reducir", "Menos triángulos en la parte elegida"), ("remesh", "Remallar", "Triángulos nuevos y parejos")):
+            b = self.mesh_btn[k] = QToolButton()
+            b.setObjectName("fmBtn")
+            b.setPopupMode(QToolButton.InstantPopup)
+            b.setText(tr(t) + "  ▾")
+            b.setToolTip(tr(tip))
+            m = QMenu(b)
+            m.aboutToShow.connect(lambda k=k, m=m: self.fill_mesh(k, m))
+            b.setMenu(m)
+            r.addWidget(b)
         r.addWidget(button("Quitar la máscara", lambda: self.v.set_mask("clear"), "De la parte elegida"))
         r.addWidget(button("Invertir la máscara", lambda: self.v.set_mask("invert"), "De la parte elegida"))
         # --- Desde VECTOR
@@ -330,6 +347,31 @@ class Ui(QObject):
         self.bar_lay.addWidget(w)
         self.opts[key] = w
         return w, r
+
+    def fill_mesh(self, how: str, m: QMenu) -> None:
+        """Con cuántos triángulos se queda la parte elegida: los de ahora y los de después."""
+        v, m_ = self.v, m
+        m_.clear()
+        was = v.tris(v.sel) if v.part else 0
+        for t, k in MESHES[how]:
+            n = max(4, round(was * k / 2) * 2)
+            m_.addAction(f"{tr(t)} · {was:,} → {n:,}".replace(",", "."), lambda n=n: v.remake(how, n)).setEnabled(was > 0)
+        m_.addSeparator()
+
+        def other():
+            n = v._number(tr("Triángulos de la parte (ahora tiene {n}):").format(n=f"{was:,}".replace(",", ".")), was // 2 if how == "reduce" else was, 4,
+                          max(4, was) if how == "reduce" else 1_000_000)
+            if n:
+                v.remake(how, n)
+        m_.addAction(tr("Otra cantidad…"), other).setEnabled(was > 0)
+
+    def ask_mesh(self, how: str) -> None:
+        self.set_tab("mesh")
+        b = self.tool_btn[how]
+        m = QMenu(b)
+        self.fill_mesh(how, m)
+        self.pop = m                                          # abierto hasta que se elija o se cierre
+        m.popup(b.mapToGlobal(b.rect().topRight()))
 
     def set_tab(self, k: str) -> None:
         self.tab = k
@@ -805,8 +847,13 @@ class Ui(QObject):
         self.which.setText(f"{n + 1} {tr('de')} {len(v.model.doc['parts'])}")
         self.part_lbl.setText(p["name"] + (" · " + tr("bloqueada") if p["locked"] else ""))
         self.why.setText((tr("Propuesta: ") + tr(p["why"])) if p["why"] else "")
-        self.why.setVisible(bool(p["why"]))
-        self.back_to.setVisible(bool(p["why"]))
+        own = p["own"]
+        if own:
+            self.why.setText(tr(OWN) if own["kind"] == "mesh" else "")
+        self.why.setVisible(bool(self.why.text()))
+        self.back_to.setVisible(bool(p["why"]) and not own)
+        for w in (self.amount["thickness"], self.amount["inflate"], self.amount["back"], self.seat, self.twin):
+            w.setVisible(not own)
         th, big = v.model.thickness(p["id"]), v.size() * 0.5
         if self.amount["thickness"].bar.maximum() != round(big * 10):
             self.amount["thickness"].range(0.2, big)
@@ -821,11 +868,12 @@ class Ui(QObject):
         for q in reversed(behind):
             self.on.addItem(tr("Sobre: ") + q["name"], q["id"])
         self.on.setCurrentIndex(max(0, self.on.findData(p["on"])))
-        self.on.setVisible(p["seat"] != "plane" and bool(behind))
+        self.on.setVisible(p["seat"] != "plane" and bool(behind) and not own)
         put(self.twin, p["mirror"] is not None)
         self.color.setIcon(dot(p["color"]))
         put(self.paint, p["paint"] == "drawing" and bool(p["tex"]))
         self.paint.setEnabled(bool(p["tex"]))
+        self.part_lbl.setToolTip(f"{v.tris(p['id']):,} ".replace(",", ".") + tr("triángulos"))
 
     # ------------------------------------------------------------------ pincel
     def set_size(self, px: int) -> None:

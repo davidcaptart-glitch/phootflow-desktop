@@ -132,6 +132,44 @@ class TestVentana(Base):
             now = w.viewer.sc["meshes"][n["mesh"]]["prims"]
             self.assertEqual(all(a is b for a, b in zip(now, old[n["id"]])), n["id"] != self.id["Brote"], n["name"])
 
+    def test_mas_y_menos_triangulos(self):
+        w = self.w
+        self.assertFalse(w.remake("reduce", 10) if not w.select("") and w.part is None else False)
+        w.select(self.id["Cuerpo"])
+        w.set_step(False)
+        n, others = w.tris(w.sel), {k: m for k, m in w.model._mesh.items() if k != w.sel}
+        from PySide6.QtWidgets import QMenu
+        menu = QMenu()
+        w.ui.fill_mesh("reduce", menu)
+        half = next(a for a in menu.actions() if a.text().startswith("La mitad"))
+        fmt = "{:,}".format
+        self.assertEqual(half.text(), f"La mitad · {fmt(n)} → {fmt(round(n / 4) * 2)}".replace(",", "."))
+        half.trigger()
+        self.wait()
+        now = w.tris(w.sel)
+        self.assertAlmostEqual(now, n / 2, delta=3)
+        self.assertEqual(w.ui.toast.text(), f"Cuerpo: {fmt(n)} → {fmt(now)} triángulos".replace(",", "."))
+        self.assertTrue(w.ui.amount["thickness"].isHidden() and not w.ui.amount["depth"].isHidden())
+        w.press("subdivide")
+        self.wait()
+        self.assertEqual(w.tris(w.sel), now * 4)
+        w.remake("remesh", 3000)
+        self.wait()
+        self.assertAlmostEqual(w.tris(w.sel), 3000, delta=60)
+        self.assertEqual(self.names()[-3:], ["Reducir", "Subdividir", "Remallar"])
+        for k, m in others.items():
+            if D.get(w.model.doc, k)["seat"] == "plane":
+                self.assertIs(w.model.mesh(k), m)                      # las demás partes, ni tocarlas
+        w.unsculpt(w.sel)
+        self.wait()
+        self.assertEqual((w.tris(w.sel), w.part["own"]), (n, None))
+        for much in (3000, now * 4, now, n):
+            w.undo()
+            self.wait()
+            self.assertAlmostEqual(w.tris(w.sel), much, delta=60)
+        self.assertEqual((w.tris(w.sel), w.part["own"]), (n, None))
+        self.assertFalse(w.remake("remesh", 5_000_000))
+
     def test_alto(self):
         w = self.w
         w.set_height(150)

@@ -13,7 +13,7 @@ import numpy as np
 from render3d import scene as SC
 
 from . import mesh as M
-from .scene import ROUGHNESS
+from .scene import ROUGHNESS, cut
 
 
 class _Piece:
@@ -30,18 +30,15 @@ class _Piece:
         if sha is not None:
             self.tex[sha] = {"name": p["name"], "mime": "image/png", "data": model.textures[sha], "wrap": "clamp"}
             self.mats[drawn] = SC.material(name=p["name"] + " · dibujo", color="#FFFFFF", roughness=ROUGHNESS, maps={"base": sha})
-            sides = [(None, drawn)] if p["back_paint"] == "drawing" else [(0, drawn), (1, plain)]
-        self.prims, self.ids, self.faces, self.at_point, self.at_face = [], [], [], [], []
+            sides = [(None, drawn)] if p["back_paint"] == "drawing" or not (m["side"] == 1).any() else [(0, drawn), (1, plain)]
+        self.prims, self.ids, self.faces, self.at_point, self.at_face, self.many = [], [], [], [], [], m.get("uvc") is not None
         for side, mat in sides:
-            f = np.arange(len(m["tri"])) if side is None else np.nonzero(m["side"] == side)[0]
-            ids = np.zeros(len(m["pos"]), bool)
-            ids[m["tri"][f]] = True
-            ids = np.nonzero(ids)[0]
+            f, ids, t, uv_ = cut(m, uv, side)
             at = np.full(len(m["pos"]), -1, np.int64)
             at[ids] = np.arange(len(ids))
             af = np.full(len(m["tri"]), -1, np.int64)
             af[f] = np.arange(len(f))
-            self.prims.append(SC.prim(m["pos"][ids], at[m["tri"][f]], nrm[ids], uv[ids], mat))
+            self.prims.append(SC.prim(m["pos"][ids], t, nrm[ids], uv_, mat))
             self.ids.append(ids)
             self.faces.append(f)
             self.at_point.append(at)
@@ -92,10 +89,17 @@ class Live:
         hit = np.zeros(len(s.m["tri"]), bool)
         hit[s.s.rings.tris(ids)[0]] = True
         f = np.nonzero(hit)[0]
+        if q.many:                                        # un punto, varios vértices
+            on = np.zeros(len(s.pos), bool)
+            on[ids] = True
         for k, prim in enumerate(q.prims):
-            at = q.at_point[k][ids]
-            ok = at >= 0
-            prim["pos"][at[ok]], prim["nrm"][at[ok]] = s.pos[ids[ok]], s.nrm[ids[ok]]
+            if q.many:
+                v = np.nonzero(on[q.ids[k]])[0]
+                i = q.ids[k][v]
+            else:
+                v = q.at_point[k][ids]
+                v, i = v[v >= 0], ids[v >= 0]
+            prim["pos"][v], prim["nrm"][v] = s.pos[i], s.nrm[i]
             af = q.at_face[k][f]
             ok = af >= 0
             if ok.any():

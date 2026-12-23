@@ -368,7 +368,7 @@ class History:
 
     def commit(self, name: str, before: tuple) -> None:
         after = self._state()
-        if after[0] == before[0]:
+        if after[0] == before[0] and {k: id(m) for k, m in after[1].items()} == {k: id(m) for k, m in before[1].items()}:
             return
         old = {id(m) for m in after[1].values()}
         self.push({"kind": "doc", "name": name, "before": before, "after": after,
