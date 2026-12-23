@@ -16,9 +16,11 @@ async function page() {
   await new Promise((ok, ko) => { ws.onopen = ok; ws.onerror = ko; });
   let id = 0;
   const wait = new Map();
+  const oyentes = new Set();                     // eventos de CDP (p. ej. Page.loadEventFired)
   ws.onmessage = (m) => {
     const d = JSON.parse(m.data);
     if (d.id && wait.has(d.id)) { wait.get(d.id)(d); wait.delete(d.id); }
+    else if (d.method) for (const f of oyentes) f(d);
   };
   const send = (method, params = {}) => new Promise((ok, ko) => {
     const n = ++id;
@@ -30,10 +32,14 @@ async function page() {
     if (r.exceptionDetails) throw new Error("JS: " + (r.exceptionDetails.exception?.description || r.exceptionDetails.text));
     return r.result.value;
   };
-  return { ws, send, ev };
+  return { ws, send, ev, oyentes };
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// Con el equipo cargado todo tarda más: las esperas son por condición, con margen (E2E_ESPERA_MS para cambiarlo).
+const ESPERA = Number(process.env.E2E_ESPERA_MS || 20000);
+let pasoActual = "";                              // para el mensaje si falla
+let capturaFallo = null;
 
 async function main() {
   const p = await page();
@@ -44,7 +50,7 @@ async function main() {
 
   const texto = () => p.ev("document.body.innerText");
   const url = () => p.ev("location.href");
-  const hasta = async (fn, que, ms = 10000) => {
+  const hasta = async (fn, que, ms = ESPERA) => {
     const fin = Date.now() + ms;
     while (Date.now() < fin) {
       try { if (await fn()) return; } catch { /* la página está cambiando */ }
@@ -53,7 +59,22 @@ async function main() {
     throw new Error("No llegó: " + que + " · en " + (await url().catch(() => "?")) + " · " + (await texto().catch(() => "")).slice(0, 400));
   };
   const verTexto = (t, ms) => hasta(async () => (await texto()).includes(t), "«" + t + "»", ms);
-  const ir = async (u) => { await p.send("Page.navigate", { url: u }); await sleep(150); };
+  // Navegar y esperar a que cargue la página nueva: sin esto, una comprobación de texto podía cumplirse aún en la
+  // anterior («Entrar» está en muchas). Una navegación dentro del mismo documento (solo cambia el #) no carga.
+  const ir = async (u) => {
+    pasoActual = "ir a " + u.replace(/[?#].*/, "");
+    let reloj;
+    const cargada = new Promise((ok) => {
+      const f = (d) => { if (d.method === "Page.loadEventFired") { p.oyentes.delete(f); clearTimeout(reloj); ok(); } };
+      p.oyentes.add(f);
+      reloj = setTimeout(() => { p.oyentes.delete(f); ok(); }, ESPERA);   // si no llega, lo dice lo de después
+    });
+    const r = await p.send("Page.navigate", { url: u });
+    if (r.errorText) throw new Error("no se pudo abrir " + u + ": " + r.errorText);
+    if (r.loaderId) await cargada;
+    else { clearTimeout(reloj); p.oyentes.clear(); }
+    await hasta(async () => (await p.ev("document.readyState")) === "complete", "la página cargada");
+  };
   // escribe en el campo de la etiqueta (como una persona: el evento input de Preact)
   const rellenar = (etiqueta, valor) => p.ev(`(() => {
     const l = [...document.querySelectorAll("label")].find((x) => x.textContent.trim().startsWith(${JSON.stringify(etiqueta)}));
@@ -82,6 +103,14 @@ async function main() {
     await sleep(250);
     const r = await p.send("Page.captureScreenshot", { format: "png" });
     writeFileSync(join(args.capturas, nombre + ".png"), Buffer.from(r.data, "base64"));
+  };
+  capturaFallo = async () => {
+    const dir = args.capturas || args.fallos;
+    if (!dir) return "";
+    const r = await p.send("Page.captureScreenshot", { format: "png" });
+    const f = join(dir, `FALLO_${paso}_${Date.now()}.png`);
+    writeFileSync(f, Buffer.from(r.data, "base64"));
+    return f;
   };
   const correos = async () => (await (await fetch(args.servidor + "/__falso/correos")).json()).correos;
 
@@ -177,6 +206,7 @@ async function main() {
       await verTexto(args.equipo);
       await pulsar("Cerrar sesión ahí", args.equipo);
       await verTexto("Sesión cerrada en");
+      await verTexto("Revocado");                                 // la lista ya al día
       await captura("w09_sesion_cerrada");
       out.texto = await texto();
       break;
@@ -193,7 +223,8 @@ async function main() {
     case "guion": {                                                // pasos sueltos que manda Python (founder, D-272)
       out.urls = [];
       out.textos = [];
-      for (const [op, a1, a2] of args.pasos) {
+      for (const [i, [op, a1, a2]] of args.pasos.entries()) {
+        pasoActual = `${i + 1}/${args.pasos.length} ${op} ${a1 ?? ""}`.trim();
         if (op === "ir") await ir(a1.startsWith("/") ? args.web + a1 : a1);
         else if (op === "ver") await verTexto(a1, a2);
         else if (op === "pulsar") await hasta(async () => { await pulsar(a1, a2); return true; }, "el botón «" + a1 + "»");
@@ -310,7 +341,13 @@ async function main() {
       throw new Error("paso desconocido " + paso);
   }
   p.ws.close();
-  console.log(JSON.stringify(out));
+  // salir en cuanto la línea está escrita: nada pendiente (relojes, el WebSocket) alarga el paso
+  process.stdout.write(JSON.stringify(out) + "\n", () => process.exit(0));
 }
 
-main().catch((e) => { console.log(JSON.stringify({ error: String(e.message || e) })); process.exit(1); });
+main().catch(async (e) => {
+  let foto = "";
+  try { foto = capturaFallo ? await capturaFallo() : ""; } catch { /* sin captura */ }
+  process.stdout.write(JSON.stringify({ error: `[${paso}${pasoActual ? " · " + pasoActual : ""}] ` +
+    String(e.message || e), captura: foto }) + "\n", () => process.exit(1));
+});

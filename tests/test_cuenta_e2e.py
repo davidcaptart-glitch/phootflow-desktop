@@ -17,7 +17,6 @@ import http.server
 import json
 import os
 import shutil
-import socket
 import subprocess
 import sys
 import tempfile
@@ -41,12 +40,6 @@ NODE = shutil.which("node")
 VITE = os.path.join(MOBILE, "node_modules", ".bin", "vite.cmd" if os.name == "nt" else "vite")
 SKIP = ("sin Edge" if not EDGE else "sin Node" if not NODE else
         "sin PhootFlow-Mobile/apps/cuenta" if not os.path.isdir(WEBAPP) or not os.path.exists(VITE) else "")
-
-
-def _free_port() -> int:
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
 
 
 class _Spa(http.server.SimpleHTTPRequestHandler):
@@ -73,29 +66,38 @@ class Recorrido(unittest.TestCase):
     def setUpClass(cls):
         from fake_cuenta_web import FakeCuenta
         cls.tmp = tempfile.mkdtemp(prefix="cuenta_e2e_")
-        cls.web_port = _free_port()
+        dist = os.path.join(cls.tmp, "dist")
+        # el puerto lo da el sistema al abrir (antes se elegía uno libre y se abría después: otro podía cogerlo)
+        cls.httpd = _Quiet(("127.0.0.1", 0), functools.partial(_Spa, directory=dist))
+        cls.web_port = cls.httpd.server_address[1]
         cls.web = f"http://127.0.0.1:{cls.web_port}"
         cls.fake = FakeCuenta(cls.web)
-        dist = os.path.join(cls.tmp, "dist")
         env = dict(os.environ, VITE_CUENTA_SERVER=cls.fake.url)
         r = subprocess.run([VITE, "build", "--outDir", dist, "--emptyOutDir", "--logLevel", "error"], cwd=WEBAPP,
                            env=env, capture_output=True, text=True, timeout=180, shell=os.name == "nt")
         if r.returncode != 0:
             raise RuntimeError("la web no compila: " + r.stderr[-2000:])
-        cls.httpd = _Quiet(("127.0.0.1", cls.web_port), functools.partial(_Spa, directory=dist))
         threading.Thread(target=cls.httpd.serve_forever, daemon=True).start()
-        cls.cdp = _free_port()
-        cls.edge = subprocess.Popen([EDGE, "--headless=new", f"--remote-debugging-port={cls.cdp}",
-                                     f"--user-data-dir={os.path.join(cls.tmp, 'edge')}", "--no-first-run",
+        perfil = os.path.join(cls.tmp, "edge")
+        cls.edge = subprocess.Popen([EDGE, "--headless=new", "--remote-debugging-port=0",   # puerto del sistema
+                                     f"--user-data-dir={perfil}", "--no-first-run",
                                      "--disable-extensions", "--disable-sync", "about:blank"],
                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         import urllib.request
-        for _ in range(100):
+        cls.cdp = None
+        fin = time.monotonic() + 60
+        while time.monotonic() < fin:
             try:
-                urllib.request.urlopen(f"http://127.0.0.1:{cls.cdp}/json/version", timeout=1).read()
+                with open(os.path.join(perfil, "DevToolsActivePort"), encoding="utf-8") as f:
+                    cls.cdp = int(f.readline().strip())
+                urllib.request.urlopen(f"http://127.0.0.1:{cls.cdp}/json/version", timeout=2).read()
                 break
-            except OSError:
+            except (OSError, ValueError):
                 time.sleep(0.2)
+        else:
+            raise RuntimeError("Edge no abrió su puerto de depuración en 60 s")
+        cls.fallos = os.path.join(tempfile.gettempdir(), "cuenta_e2e_fallos")   # capturas si un paso falla
+        os.makedirs(cls.fallos, exist_ok=True)
         cls.capturas = os.environ.get("PF_E2E_CAPTURAS") or ""
         if cls.capturas:
             os.makedirs(cls.capturas, exist_ok=True)
@@ -114,14 +116,15 @@ class Recorrido(unittest.TestCase):
         shutil.rmtree(cls.tmp, True)
 
     def paso(self, cual: str, **args) -> dict:
-        args = {"web": self.web, "servidor": self.fake.url, "capturas": self.capturas, **args}
+        args = {"web": self.web, "servidor": self.fake.url, "capturas": self.capturas, "fallos": self.fallos, **args}
         r = subprocess.run([NODE, os.path.join(HERE, "e2e_cuenta.mjs"), str(self.cdp), cual, json.dumps(args)],
-                           capture_output=True, text=True, encoding="utf-8", timeout=120)
+                           capture_output=True, text=True, encoding="utf-8", timeout=300)
         try:
             out = json.loads(r.stdout.strip().splitlines()[-1])
         except (ValueError, IndexError):
             self.fail(f"{cual}: {r.stdout[-500:]} {r.stderr[-1500:]}")
-        self.assertNotIn("error", out, f"paso {cual}: {out.get('error')}")
+        self.assertNotIn("error", out, f"paso {cual}: {out.get('error')}"
+                         + (f" · captura: {out['captura']}" if out.get("captura") else ""))
         return out
 
     def guion(self, *pasos, movil: bool = False) -> dict:
@@ -252,7 +255,7 @@ class Recorrido(unittest.TestCase):
         self.assertNotIn("Portátil viejo", t)
         self.assertIn(equipo, t)
         box.check()
-        fin = time.monotonic() + 20
+        fin = time.monotonic() + 60
         while acc.status() != CP.REVOKED and time.monotonic() < fin:
             app.processEvents()
             time.sleep(0.05)
