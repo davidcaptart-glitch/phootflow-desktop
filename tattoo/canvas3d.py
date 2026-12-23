@@ -7,15 +7,17 @@ Aquí no se decide nada: cada gesto se avisa y la página (`tattoo.try3d`) conte
 """
 from __future__ import annotations
 
+import copy
 import math
 
 import cv2
 import numpy as np
 from PySide6.QtCore import QPointF, QRectF, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPen, QPolygonF
+from PySide6.QtGui import QColor, QFont, QImage, QLinearGradient, QPainter, QPen, QPolygonF
 
 import theme as T
 import workspaces.view_kit as VK
+from render3d import gl as RG
 from render3d import overlay as OV
 from render3d import scene as SC
 from render3d.viewer import DRAG, SceneViewer
@@ -143,20 +145,40 @@ class TattooCanvas(SceneViewer):
 
     def look_at_tattoo(self, room: float = 1.35) -> None:
         """De frente al tatuaje elegido. `room`: cuántas veces cabe el tatuaje en lo que se ve."""
+        r = self._rect(self.layout3d.main)
+        if self._aim(self.layout3d.cams[self.layout3d.main], r[3] / max(r[2], 1), room):
+            self._fit = False
+            self.cameraChanged.emit(self.layout3d.main)
+            self.update()
+
+    def _aim(self, cam, tall: float, room: float) -> bool:
         fr, la = self._frame3, self.current()
         if fr is None or not fr["ok"][-1]:
-            return
-        cam, r = self.layout3d.cams[self.layout3d.main], self._rect(self.layout3d.main)
+            return False
         n = fr["n"][-1]
         cam.yaw, cam.pitch = math.degrees(math.atan2(n[0], n[2])), max(-80.0, min(80.0, math.degrees(math.asin(np.clip(n[1], -1, 1)))))
         cam.target = fr["p"][-1].copy()
-        half = max(la["patch"].size[1], la["patch"].size[0] * r[3] / max(r[2], 1)) / 2 * room
+        half = max(la["patch"].size[1], la["patch"].size[0] * tall) / 2 * room
         if room > 2:
             half = min(max(half, 230.0), 420.0)
         cam.dist = half / math.tan(math.radians(cam.fov) / 2)
-        self._fit = False
-        self.cameraChanged.emit(self.layout3d.main)
-        self.update()
+        return True
+
+    def close_up(self, side: int) -> QImage:
+        """El tatuaje elegido de cerca, en un cuadro de `side` px, sin mover la vista. Vacío si no se ve."""
+        cam = copy.deepcopy(self.layout3d.cams[self.layout3d.main])
+        if not self.r.ok or self.sc is None or not self._aim(cam, 1.0, 2.0):
+            return QImage()
+        keep, main = self.sc.get("lights"), self.layout3d.main
+        was, self.layout3d.cams[main] = self.layout3d.cams[main], cam                        # la luz va con quien mira
+        self.sc["lights"] = self.lights()
+        self.makeCurrent()
+        try:
+            self._sync()
+            return RG.render_to_image(lambda fbo: self.r.draw([(cam, (0, 0, side, side), self.pane_opts.get(main))], side, side, fbo), side, side)
+        finally:
+            self.doneCurrent()
+            self.layout3d.cams[main], self.sc["lights"] = was, keep
 
     def bbox(self):
         """Lo que se encuadra: el modelo, sin contar los tatuajes."""

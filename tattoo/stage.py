@@ -11,6 +11,7 @@ modelo fuera.
 """
 from __future__ import annotations
 
+import functools
 import os
 
 import cv2
@@ -142,6 +143,11 @@ def _decal(s: Surface, nrm, patch: Patch, pad, lift: float, lo, hi, mat: str) ->
                    np.concatenate([np.clip(u, -1, 2).reshape(-1, 2), [[-1, -1]] * 2]), mat)
 
 
+@functools.lru_cache(maxsize=1)
+def _pores() -> dict:
+    return I.pores()
+
+
 class BodyStage(_Stage):
     """El cuerpo común de PhootFlow: se articula."""
     moves = True
@@ -154,7 +160,7 @@ class BodyStage(_Stage):
         self._covered = self.body._model(None)["covered"]
         self._posed: tuple = (None, None)
         self._bases: dict = {}
-        self._pores = {k: {"data": d, "mime": "image/png", "name": "Piel", "wrap": "repeat"} for k, d in I.pores().items()}
+        self._pores = {k: {"data": d, "mime": "image/png", "name": "Piel", "wrap": "repeat"} for k, d in _pores().items()}
         self.pores = "piel-normal"
 
     def tint(self, _patch, tone: str) -> np.ndarray:

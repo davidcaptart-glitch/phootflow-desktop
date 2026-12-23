@@ -201,6 +201,14 @@ def _kit(b: F.Base, sex: str) -> _Kit:
     return _Kit(b, sex)
 
 
+def across(b: F.Base, tri: int, was: str, now: str) -> int | None:
+    """El mismo trozo de piel en el otro cuerpo: el triángulo `tri` de la piel de `was` («male»/«female»), contado en la de `now`. None si
+    ahí lo tapa la prenda. Los puntos de la malla son los mismos; lo que cambia es qué piel queda a la vista."""
+    k = np.nonzero(~_kit(b, was).hidden)[0][tri // 8]                                        # cada cuadrilátero da ocho triángulos, seguidos
+    hidden = _kit(b, now).hidden
+    return None if hidden[k] else int(np.count_nonzero(~hidden[:k])) * 8 + tri % 8
+
+
 def normals(p: np.ndarray, t: np.ndarray) -> np.ndarray:
     n = np.cross(p[t[:, 1]] - p[t[:, 0]], p[t[:, 2]] - p[t[:, 0]])
     n = np.stack([sum(np.bincount(t[:, k], n[:, j], len(p)) for k in range(3)) for j in range(3)], 1)

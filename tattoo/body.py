@@ -12,6 +12,7 @@ la piel y se estira o se encoge con ella, como en una persona; `Body.report` dic
 from __future__ import annotations
 
 import copy
+import functools
 
 import cv2
 import numpy as np
@@ -25,13 +26,34 @@ from tattoo import placement as PL
 from tattoo.surface import Patch, Surface, SurfaceError
 
 PLACE = BP.POSES["stand"][1]
+UNDER = "En este cuerpo, el tatuaje queda debajo de la ropa: aquí no se ve. No se ha quitado; muévelo o vuelve al cuerpo de antes."
+
+
+def auto_name(spec: dict) -> str:
+    return f"{F.SEX[spec['sex']]} de {spec['height_mm'] / 10:.0f} cm"
+
+
+def configure(m: dict, spec: dict, name: str = "") -> dict:
+    """Cambia el cuerpo de un modelo del proyecto (D-319). Los tatuajes no se tocan: mismo sitio y mismos milímetros."""
+    spec, was = F.clean(spec), F.clean(m["body"])
+    if name:
+        m["name"] = name
+    elif m["name"] == auto_name(was):
+        m["name"] = auto_name(spec)
+    m["body"] = spec
+    return m
 
 
 def add(doc: dict, spec: dict | None = None, name: str = "") -> dict:
     spec = F.clean(spec)                                                                     # solo cuerpos adultos: lo demás lo rechaza
-    m = PL.clean_map({"kind": "body", "adult": True, "name": name or f"{F.SEX[spec['sex']]} de {spec['height_mm'] / 10:.0f} cm", "body": spec, "pose": {}})
+    m = PL.clean_map({"kind": "body", "adult": True, "name": name or auto_name(spec), "body": spec, "pose": {}})
     doc["bodymaps"].append(m)
     return m
+
+
+@functools.lru_cache(maxsize=4)
+def _topo(b, sex: str) -> str:
+    return Surface.name_of(W._kit(b, sex).tri)
 
 
 class Body:
@@ -44,6 +66,19 @@ class Body:
         self._baked = None
         d = self._model(PLACE)
         self.surface = Surface(d["skin"]["pos"], d["skin"]["tri"])
+
+    def local(self, a: dict) -> dict:
+        """El ancla de un tatuaje en este cuerpo. Si se puso con el otro (mujer u hombre), el mismo trozo de piel."""
+        if a.get("topo") == self.surface.topo:
+            return a
+        me = self.figure.spec["sex"]
+        other = next(s for s in F.SEX if s != me)
+        if a.get("topo") != _topo(self.figure.base, other):
+            return a                                                                         # de otro modelo: `Surface.check` lo dice
+        t = W.across(self.figure.base, int(a["tri"]), other, me)
+        if t is None or self._model(PLACE)["covered"][t]:
+            raise SurfaceError(UNDER)
+        return {**a, "topo": self.surface.topo, "tri": t}
 
     def _model(self, pose) -> dict:
         """Las últimas posturas se guardan: al mover un tatuaje no cambian."""
@@ -144,7 +179,7 @@ class Body:
         """Una colocación del proyecto. Con `band` = {"bone", "to", "at", "side"}, da la vuelta como un brazalete."""
         k = p.get("band")
         if not isinstance(k, dict):
-            return PL.lay(self.surface, p, quick)
+            return PL.lay(self.surface, {**p, "anchor": self.local(p["anchor"])}, quick)
         return self.band(k["bone"], k["to"], float(k["at"]), p["size_mm"][1], k.get("side", (0.0, 0.0, 1.0)))
 
     def posed(self, pose=None) -> Surface:

@@ -87,8 +87,8 @@ class Engine(QObject):
 
     def stage(self, m: dict):
         key = json.dumps([m["id"], m["path"], m.get("body"), m.get("units"), m["adult"], m["kind"]], sort_keys=True)
-        if key != self._key:
-            self._stage, self._memo = None, {}
+        if key != self._key:                                                                 # otro cuerpo u otro modelo: los dibujos valen, su sitio no
+            self._stage, self._memo = None, {k: v for k, v in self._memo.items() if k[0] in ("live", "art", "small", "look")}
             self._stage, self._key = S.open_stage(m), key
         return self._stage
 

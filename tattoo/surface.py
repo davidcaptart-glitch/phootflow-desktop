@@ -63,7 +63,7 @@ class Surface:
         self.no_data = np.zeros(len(self.tri), bool) if no_data is None else np.array(no_data, bool).reshape(-1)
         if len(self.no_data) != len(self.tri):
             raise ValueError("Hace falta un sí o no por triángulo")
-        self.topo = hashlib.sha256(self.tri.tobytes()).hexdigest()[:16]
+        self.topo = self.name_of(self.tri)
         _u, first, inv = np.unique(np.round(self.pos / WELD).astype(np.int64), axis=0, return_index=True, return_inverse=True)
         self._first, self._of = first, inv.reshape(-1)
         self.wt = self._of[self.tri]                                                        # triángulos con los puntos ya unidos
@@ -71,6 +71,11 @@ class Surface:
         self.solid = (t[:, 0] != t[:, 1]) & (t[:, 1] != t[:, 2]) & (t[:, 0] != t[:, 2]) & ~self.no_data
         self._rings = None
         self._shape()
+
+    @staticmethod
+    def name_of(tri) -> str:
+        """Lo que distingue una malla de otra: sus triángulos."""
+        return hashlib.sha256(np.asarray(tri, np.int64).tobytes()).hexdigest()[:16]
 
     def _shape(self) -> None:
         self.p = self.pos[self._first]

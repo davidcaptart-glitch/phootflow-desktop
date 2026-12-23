@@ -5,6 +5,7 @@ import json
 import math
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import tests.test_tattoo_try3d as B
 
@@ -157,6 +158,88 @@ class OnBody(B.Window):
             got.append(abs(self.t.pose["elbow.L"] - deg))
         self.assertGreater(max(got), 5, got)
         self.assertEqual(self.p["size_mm"], size)
+
+    # ------------------------------------------------------------------ configurar el cuerpo (D-319, D-321)
+    def test_another_body_same_tattoo(self):
+        t, m = self.t, self.v.doc["bodymaps"][0]
+        t._panel("setup")
+        self.assertFalse(t.setup.box.isHidden())
+        self.assertTrue(t.setup.rows["bust"].isHidden())                                     # en un hombre no salen
+        a, was = json.dumps(self.p, sort_keys=True), json.dumps(m["body"], sort_keys=True)
+        t.setup.s["weight"].setValue(80)
+        t.setup.s["weight"].setValue(95)
+        self.ready()
+        self.assertEqual(m["body"]["weight"], 0.95)
+        t.setup.b_preset["muscular"].click()
+        t.setup.s["arm"].setValue(40)
+        self.assertIn("1 cambiada", t.setup.b_parts.text())
+        t.setup.b_sex["female"].click()
+        self.ready()
+        self.assertEqual((m["body"]["sex"], m["body"]["muscle"], m["body"]["shape"]), ("female", 1.0, {"arm": 0.4}))
+        self.assertFalse(t.setup.rows["bust"].isHidden())
+        t.setup.s["firm"].setValue(80)
+        self.ready()
+        self.assertAlmostEqual(m["body"]["firm"], 0.2)                                       # más caído = menos firme
+        self.assertEqual(json.dumps(self.p, sort_keys=True), a)                              # ni el sitio ni los milímetros cambian
+        la = self.c.current()
+        self.assertEqual([round(x) for x in la["size_mm"]], [30, 20])
+        self.assertTrue(t.last["report"]["can"])
+        self.assertEqual(t.setup.say.text(), "")
+        n = 0
+        while json.dumps(self.v.doc["bodymaps"][0]["body"], sort_keys=True) != was and n < 9:
+            self.v.undo()
+            n += 1
+        self.assertEqual(n, 5)                                                               # peso (las dos veces, uno), cuerpo, brazo, mujer y caída
+        self.assertEqual(t.setup.s["weight"].value(), 50)
+
+    def test_the_spot_is_the_same_piece_of_skin(self):
+        """Centro del tatuaje respecto del codo y la muñeca, en hombre y en mujer."""
+        def along():
+            b = self.c.stage.body
+            el, wr = b.joint("lowerarm01.L"), b.joint("wrist.L")
+            p = self.c._frame3["p"][-1]
+            return float((p - el) @ (wr - el) / ((wr - el) @ (wr - el)))
+        a = along()
+        self.t._panel("setup")
+        self.t.setup.b_sex["female"].click()
+        self.ready()
+        self.assertAlmostEqual(along(), a, delta=0.05)
+
+    def test_covered_in_the_other_body_is_told_not_removed(self):
+        b = self.c.stage.body
+        chest = self.c.stage.hit(b.joint("spine01") * [0, 1, 0] + [60, 0, 600], (0, 0, -1))
+        self.t._moved({"anchor": chest}, True)
+        self.ready()
+        self.assertEqual(self.p["anchor"], chest)
+        self.t._panel("setup")
+        self.t.setup.b_sex["female"].click()
+        self.ready()
+        self.assertEqual(self.t.setup.say.text(), TB.UNDER)
+        self.assertEqual((len(self.v.doc["bodymaps"][0]["placements"]), self.p["anchor"]), (1, chest))
+        self.t.setup.b_sex["male"].click()
+        self.ready()
+        self.assertEqual(self.t.setup.say.text(), "")
+        self.assertIsNotNone(self.c.current())
+
+    def test_saved_with_a_name(self):
+        t, m = self.t, self.v.doc["bodymaps"][0]
+        self.assertEqual(t.b_model.text(), "Cuerpo · hombre, 178 cm")
+        t._panel("setup")
+        t.setup.s["height_mm"].setValue(182)
+        self.assertEqual(t.b_model.text(), "Cuerpo · hombre, 182 cm")
+        with mock.patch.object(t, "_ask_name", return_value="Luis"):
+            t.setup.b_save.click()
+        self.assertEqual((m["name"], t.b_model.text()), ("Luis", "Cuerpo · Luis, 182 cm"))
+        t.setup.b_preset["slim"].click()
+        self.ready()
+        t._fill_models()
+        acts = {a.text(): a for a in t.model_menu.actions()}
+        self.assertTrue({"Configurar el cuerpo…", "Usar un escaneo…", "Otro modelo…"} <= set(acts))
+        acts["Luis, 182 cm"].trigger()                                                       # vuelve el guardado, no el que se ha cambiado
+        self.ready()
+        self.assertEqual((m["body"]["weight"], t.setup.s["weight"].value(), self.p["size_mm"][0]), (0.5, 50, 30))
+        t.setup.b_done.click()
+        self.assertTrue(t.panel.isHidden() and t.inset.isHidden())
 
     def test_outside_turns_the_view_only(self):
         cam = self.c.layout3d.cams[self.c.layout3d.main]
