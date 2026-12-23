@@ -27,8 +27,16 @@ def export_copy(doc: dict, path: str) -> str:
     return path
 
 
+def delete(cfg: str, pid: str) -> str:
+    """El club a la papelera; sus referencias de caras (cifradas, fuera del club) se borran del todo."""
+    import sports.faces as SF
+    SF.forget_club(cfg, pid)
+    return STORE.delete(cfg, pid)
+
+
 def duplicate(cfg: str, doc: dict) -> dict:
     """Otro club con la misma estructura (temporadas, equipos, ficha) y sin deportistas, eventos ni registro: los
-    consentimientos son de las personas de este. Las temporadas nuevas van dentro del mismo club, no en una copia."""
+    consentimientos son de las personas de este. Las referencias de caras no se copian
+    (viven aparte, `sports.faces`). Las temporadas nuevas van dentro del mismo club, no en una copia."""
     return STORE.duplicate(cfg, doc, clean=lambda d: d.update(athletes=[], events=[], log=[], galleries=[],
                                                               orders=[]))

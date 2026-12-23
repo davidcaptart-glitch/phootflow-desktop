@@ -40,6 +40,7 @@ import sports.roster as RO
 import ui as UI
 from workspaces import view_kit as VK
 from celebration.view import SPEC as CEL_SPEC, RecordDialog, RecordTable, _label
+from sports import store as PSTORE
 from sports.store import STORE, duplicate, export_copy
 from workspaces import photo_sessions as PS
 
@@ -694,7 +695,7 @@ class SportsView(QWidget):
             return
         self.save_timer.stop()
         STORE.save(self.cfg, self.doc, version=False)
-        STORE.delete(self.cfg, self.doc["id"])
+        PSTORE.delete(self.cfg, self.doc["id"])          # también sus referencias de caras
         self.qs.remove("sports/last")
         self._set_doc(None)
         self.show_section("panel")

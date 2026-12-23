@@ -1,0 +1,283 @@
+"""SPORTS STUDIO: reconocer a cada deportista por fotos suyas de referencia (D-312, D-315; sin Qt).
+
+Cada deportista (o, si es menor, su tutor) da **su** autorización (`SM.grant_faces`, `SM.face_auth_ok`); el
+fotógrafo carga de 1 a `MAX_REFS` fotos suyas y el programa **propone** quién es en las fotos de los partidos. Todo
+en este PC y con los modelos que ya tiene Events (YuNet para encontrar caras, SFace para describirlas): nada nuevo.
+
+Reglas, comprobadas aquí y no solo en la ventana:
+
+- Nada sin `active(doc)`: el interruptor del club (apagado de fábrica) **y** el general de PhootFlow
+  (`engine.faces_enabled`, ⚙ › Privacidad). Y por persona: sin `face_auth_ok` no se calcula ni se guarda su
+  referencia ni se le propone por la cara.
+- Referencias = vectores de SFace (nunca la foto ni el recorte), cifrados con DPAPI (`storage.secrets.SecretFile`)
+  en `<cfg>/sports/caras/<club>.bin`: fuera del `.pfsports` (no viajan al exportar ni al duplicar), fuera de
+  `personas/conocidas.json`, de la nube y de los registros. El `log` del club apunta el hecho, nunca el dato.
+- Una foto de referencia se rechaza, diciendo por qué, si no tiene cara, si tiene varias y no se ha elegido cual,
+  si la cara es pequeña o si está borrosa.
+- En los partidos se compara solo con los deportistas de los equipos de ese evento que tienen autorización y
+  referencia. Las caras de los demás se comparan en memoria y se tiran: ni vector, ni recorte, ni recuento. No se usan
+  los vectores que pueda traer `analisis.json` de Events: se calculan aquí, de la vista previa, y se olvidan.
+- Siempre sugerencia (`sports.assign`, origen `face`) con su confianza y motivo; lo rechazado no vuelve y lo
+  confirmado no se toca. Si la cara se parece casi igual a dos deportistas (hermanos), se proponen los dos y se dice.
+- `sync`: retirar la autorización, dar de baja, quitar la ficha, apagar el club o acabar la temporada borran su
+  referencia y sus sugerencias por cara sin confirmar (las confirmadas a mano se quedan). `forget_club` al borrar
+  el club.
+
+Lo que no se puede medir sin caras reales (y no hay ninguna en el repositorio): los umbrales `MATCH`, `MARGIN`,
+`MIN_SIDE` y `MIN_BLUR` vienen de SFace en LFW y de `people.py`; falta comprobarlos con fotos de partidos.
+"""
+from __future__ import annotations
+
+import base64
+import datetime as dt
+import os
+from dataclasses import dataclass, field
+
+import numpy as np
+
+import sports.assign as SA
+import sports.model as SM
+from storage.secrets import SecretError, SecretFile
+from workspaces import photo_sessions as PS
+
+ENTROPY = b"PhootFlow-sports-faces-v1"
+VERSION = 1
+MAX_REFS = 5            # fotos de referencia por deportista
+MIN_SIDE = 80           # lado mínimo de la cara en px (en la foto a ≤ 1600 px) para servir de referencia
+MIN_BLUR = 60.0         # nitidez mínima (varianza del laplaciano en la cara alineada de 112 px)
+MIN_SCORE = 0.75        # confianza de YuNet
+MATCH = 0.45            # parecido mínimo (coseno de SFace) para proponer a alguien (people.KNOWN)
+MARGIN = 0.05           # si el segundo se queda a menos de esto, son «parecidos» y se proponen los dos
+MAX_SIDE = 1600         # la foto de referencia se reduce a esto antes de buscar la cara
+
+
+# ------------------------------------------------------------------ interruptores
+def global_on() -> bool:
+    import engine as E
+    return E.faces_enabled()
+
+
+def active(doc: dict) -> bool:
+    """El club lo tiene encendido y PhootFlow también."""
+    return bool(doc["privacy"]["face_recognition"]) and global_on()
+
+
+# ------------------------------------------------------------------ describir caras (YuNet + SFace)
+@dataclass
+class Face:
+    box: tuple                  # x, y, ancho, alto en px de la imagen dada
+    side: float
+    blur: float
+    emb: np.ndarray = field(repr=False)
+
+
+def _rgb8(img) -> np.ndarray:
+    if isinstance(img, str):
+        import cv2
+        try:
+            bgr = cv2.imdecode(np.fromfile(img, np.uint8), cv2.IMREAD_COLOR)
+        except OSError:
+            bgr = None
+        if bgr is None:
+            raise ValueError("No se puede leer la imagen.")
+        img = bgr[..., ::-1]
+    a = np.asarray(img)
+    if a.dtype != np.uint8:
+        a = (np.clip(a, 0, 1) * 255).astype(np.uint8)
+    if a.ndim == 2:
+        a = np.repeat(a[..., None], 3, axis=2)
+    return np.ascontiguousarray(a[..., :3])
+
+
+def describe(img) -> list[Face]:
+    """Caras de la imagen con su vector (en memoria). Necesita el modelo SFace de Events (`E.setup_faces`)."""
+    import cv2
+
+    import engine as E
+    if not E.FACES.get("ready"):
+        raise RuntimeError("Falta el modelo de caras de PhootFlow (se descarga desde ⚙ › Privacidad).")
+    rgb = _rgb8(img)
+    h, w = rgb.shape[:2]
+    s = min(1.0, MAX_SIDE / max(h, w))
+    if s < 1:
+        rgb = cv2.resize(rgb, (max(1, int(w * s)), max(1, int(h * s))), interpolation=cv2.INTER_AREA)
+    raw = E.faces_raw_shared(rgb, MIN_SCORE)
+    rec = E._sface()
+    if rec is False:
+        raise RuntimeError("No se puede cargar el modelo de caras.")
+    bgr = np.ascontiguousarray(rgb[..., ::-1])
+    out = []
+    for r in raw:
+        crop = rec.alignCrop(bgr, np.asarray(r, np.float32).reshape(1, -1))
+        f = rec.feature(crop).reshape(-1).astype(np.float32)
+        blur = float(cv2.Laplacian(cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY), cv2.CV_32F).var())
+        x, y, fw, fh = (float(v) for v in r[:4])
+        out.append(Face((x, y, fw, fh), min(fw, fh), blur, f / (np.linalg.norm(f) or 1.0)))
+        del crop
+    return out
+
+
+# ------------------------------------------------------------------ almacén cifrado de referencias
+def refs_path(cfg: str, club_id: str) -> str:
+    return os.path.join(cfg, "sports", "caras", f"{club_id}.bin")
+
+
+def _enc(v: np.ndarray) -> str:
+    return base64.b64encode(np.asarray(v, np.float32).tobytes()).decode("ascii")
+
+
+def _dec(s: str) -> np.ndarray:
+    return np.frombuffer(base64.b64decode(s), np.float32).copy()
+
+
+def _auth_key(a: dict) -> str:
+    """La referencia vale para esta autorización concreta: si cambia (otra firma, otra temporada), se rehace."""
+    f = a["face_auth"]
+    return "|".join((f["by"], f["date"], f["text"], f["season"]))
+
+
+def _read(cfg: str, club_id: str) -> dict:
+    sf = SecretFile(refs_path(cfg, club_id), ENTROPY)
+    try:
+        d = sf.read()
+    except SecretError:
+        d = None      # ilegible (otro usuario de Windows, dañado): como si no hubiera nada
+    if not isinstance(d, dict) or d.get("v") != VERSION:
+        return {"v": VERSION, "athletes": {}}
+    d["athletes"] = {k: x for k, x in (d.get("athletes") or {}).items()
+                     if isinstance(x, dict) and isinstance(x.get("emb"), list)}
+    return d
+
+
+def _write(cfg: str, club_id: str, d: dict) -> None:
+    sf = SecretFile(refs_path(cfg, club_id), ENTROPY)
+    if d["athletes"]:
+        sf.write(d)
+    else:
+        sf.delete()          # sin nadie, ni el archivo
+
+
+def ref_count(cfg: str, doc: dict, aid: str) -> int:
+    return len(_read(cfg, doc["id"])["athletes"].get(aid, {}).get("emb", []))
+
+
+@dataclass
+class RefResult:
+    ok: bool
+    why: str = ""
+    faces: list = field(default_factory=list)    # cajas de las caras si hay varias y hay que elegir
+
+
+def add_reference(cfg: str, doc: dict, aid: str, img, pick: int | None = None, describer=describe) -> RefResult:
+    """Añade una foto de referencia de un deportista (ruta o imagen RGB). `pick` = qué cara si hay varias. Solo se
+    guarda el vector, cifrado; la foto no se copia. `describer` (img → [Face]) se cambia en las pruebas."""
+    a = SM.item(doc, "athletes", aid)
+    if a is None:
+        raise KeyError(aid)
+    if not active(doc):
+        return RefResult(False, "El reconocimiento de caras está apagado (en el club o en PhootFlow).")
+    ok, why = SM.face_auth_ok(doc, a)
+    if not ok:
+        return RefResult(False, why)
+    sync(cfg, doc)
+    d = _read(cfg, doc["id"])
+    rec = d["athletes"].get(aid)
+    if rec and len(rec["emb"]) >= MAX_REFS:
+        return RefResult(False, f"Ya tiene {MAX_REFS} fotos de referencia: quita una antes.")
+    try:
+        faces = describer(img)
+    except (ValueError, RuntimeError) as e:          # ilegible, o falta el modelo de caras
+        return RefResult(False, str(e))
+    if not faces:
+        return RefResult(False, "No se ve ninguna cara.")
+    if len(faces) > 1 and pick is None:
+        return RefResult(False, f"Hay {len(faces)} caras: elige cuál es {a['name']}.", [f.box for f in faces])
+    f = faces[pick or 0] if (pick or 0) < len(faces) else None
+    if f is None:
+        return RefResult(False, "Esa cara no está en la foto.")
+    if f.side < MIN_SIDE:
+        return RefResult(False, f"La cara es pequeña ({f.side:.0f} px): hace falta al menos {MIN_SIDE} px.")
+    if f.blur < MIN_BLUR:
+        return RefResult(False, "La cara está borrosa.")
+    if rec is None or rec.get("auth") != _auth_key(a):
+        rec = d["athletes"][aid] = {"auth": _auth_key(a), "emb": []}
+    rec["emb"].append(_enc(f.emb))
+    _write(cfg, doc["id"], d)
+    SM.log(doc, "caras", f"{a['name']}: foto de referencia añadida ({len(rec['emb'])} de {MAX_REFS})")
+    return RefResult(True)
+
+
+def remove_reference(cfg: str, doc: dict, aid: str, index: int | None = None) -> int:
+    """Quita una referencia (o todas con `index=None`). Devuelve cuántas quedan."""
+    d = _read(cfg, doc["id"])
+    rec = d["athletes"].get(aid)
+    if not rec:
+        return 0
+    if index is None or len(rec["emb"]) <= 1:
+        del d["athletes"][aid]
+    elif 0 <= index < len(rec["emb"]):
+        del rec["emb"][index]
+    _write(cfg, doc["id"], d)
+    a = SM.item(doc, "athletes", aid)
+    SM.log(doc, "caras", f"{a['name'] if a else 'Deportista'}: foto de referencia quitada")
+    return len(d["athletes"].get(aid, {}).get("emb", []))
+
+
+# ------------------------------------------------------------------ borrar lo que ya no vale
+def _purge_suggestions(doc: dict, ids: set | None) -> int:
+    """Quita de las sesiones del club las sugerencias por cara sin confirmar de esos deportistas (None = todos). En
+    las que vienen de otra razón (dorsal) solo se quita lo que añadió la cara. Confirmadas y rechazadas se quedan."""
+    n = 0
+    for e in doc["events"]:
+        for s in e["sessions"]:
+            out = PS.out_dir(s)
+            if not os.path.isfile(SA.path_of(out)):
+                continue
+            d = SA.load(out, club=doc["id"], event=e["id"])
+            changed = False
+            keep = []
+            for x in d["assign"]:
+                mine = x["kind"] == "athlete" and (ids is None or x["ref"] in ids)
+                if mine and x["state"] == "suggested" and x["source"] == "face":
+                    n += 1
+                    changed = True
+                    continue
+                if mine and x["state"] == "suggested" and ("face" in x or "face_note" in x):
+                    x.pop("face", None)
+                    x.pop("face_note", None)
+                    changed = True
+                keep.append(x)
+            if changed:
+                d["assign"] = keep
+                SA.save(out, d)
+    return n
+
+
+def sync(cfg: str, doc: dict, today: dt.date | None = None) -> dict:
+    """Borra las referencias y las sugerencias por cara de quien ya no puede tenerlas (sin autorización vigente, de
+    baja, sin ficha, o el club apagado). Idempotente: se llama al cambiar algo y antes de usar las referencias.
+    Devuelve {"refs": deportistas borrados, "suggestions": sugerencias quitadas}."""
+    d = _read(cfg, doc["id"])
+    club_off = not doc["privacy"]["face_recognition"]
+    gone = set()
+    for aid in list(d["athletes"]):
+        a = SM.item(doc, "athletes", aid)
+        if club_off or a is None or not SM.face_auth_ok(doc, a, today)[0] or d["athletes"][aid].get("auth") \
+                != _auth_key(a):
+            gone.add(aid)
+    for aid in gone:
+        del d["athletes"][aid]
+    if gone:
+        _write(cfg, doc["id"], d)
+    # sugerencias: también de quien ya no tiene referencia (las de una pasada anterior)
+    stale = None if club_off else {a["id"] for a in doc["athletes"] if not SM.face_auth_ok(doc, a, today)[0]} | gone
+    n = _purge_suggestions(doc, stale) if stale is None or stale else 0
+    if gone or n:
+        SM.log(doc, "caras", f"Datos de caras borrados: {len(gone)} referencia(s), {n} sugerencia(s) sin confirmar"
+               + (" (reconocimiento apagado)" if club_off else ""))
+    return {"refs": len(gone), "suggestions": n}
+
+
+def forget_club(cfg: str, club_id: str) -> None:
+    """Al borrar un club: sus referencias fuera (la papelera del club no las lleva)."""
+    SecretFile(refs_path(cfg, club_id), ENTROPY).delete()
