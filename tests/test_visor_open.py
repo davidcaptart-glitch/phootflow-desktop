@@ -139,6 +139,21 @@ class Open(Base):
         self.assertIsNone(B.argument(["app.py", self.p]))
         self.assertIsNone(B.argument(["app.py", "--abrir-en=forms", self.p]))
 
+    def test_a_document_as_the_only_argument(self):
+        """«PhootFlow.exe soporte.pfpart»; lo que ya abre `app.main` no se abre dos veces."""
+        want = {".pfpart": "forms", ".pfweld": "forms", ".pfasm": "forms", ".pfform": "forms", ".pfvector": "vector", ".pfflow": "flow",
+                ".pffashion": "fashion", ".pfscene": "render", ".pfsculpt": "sculpt"}
+        for e, dest in want.items():
+            p = self.at("mi pieza" + e.upper(), b"x")
+            self.assertEqual(B.document(["app.py", p]), (dest, p))
+        part, tattoo, ses = self.at("a.pfpart", b"x"), self.at("b.pftattoo", b"x"), self.at("c.phootflow", b"{}")
+        for argv in ([tattoo], [tattoo, part], [ses], [ses, part], [self.d], [self.p], [self.at("no.pfpart")], ["--abrir-en=edits", part], []):
+            self.assertIsNone(B.document(["app.py", *argv]), argv)
+        B.install(self.shell, ["app.py", part])
+        self.wait(lambda: self.shell.got)
+        QTest.qWait(50)
+        self.assertEqual(self.shell.got, [("forms", part)])
+
     def test_menu(self):
         self.w.open(self.p)
         self.wait(lambda: self.w.shown == "image")

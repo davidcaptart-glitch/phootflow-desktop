@@ -177,10 +177,24 @@ def argument(argv: list[str]) -> tuple[str, str] | None:
     return (dest, path) if dest and valid(dest, path) else None
 
 
+def document(argv: list[str]) -> tuple[str, str] | None:
+    """(módulo, ruta) de un documento de PhootFlow pasado sin más («PhootFlow.exe soporte.pfpart»): el módulo lo dice
+    `shell_open`. Las sesiones, las carpetas y los documentos de los espacios ya los abre `app.main`."""
+    import session_file as SF
+    import shell_open as SO
+    from workspaces import gate as WG
+    if any(a.startswith(OPT) for a in argv) or SF.session_arg(argv):
+        return None
+    files = [os.path.abspath(a) for a in argv[1:] if not a.startswith("--") and os.path.isfile(a)]
+    if any(WG.workspace_for_file(p) for p in files):
+        return None
+    return next(((SO.DOC_EXT[F.ext_of(p)], p) for p in files if F.ext_of(p).startswith(".pf") and F.ext_of(p) in SO.DOC_EXT), None)
+
+
 def install(shell, argv=()) -> Door:
     """Lo único que PhootFlow tiene que llamar, ya con la ventana a la vista."""
     door = Door(shell)
-    got = argument(list(argv))
+    got = argument(list(argv)) or document(list(argv))
     if got:
         QTimer.singleShot(0, door, lambda: door.deliver(*got))
     return door
