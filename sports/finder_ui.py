@@ -19,7 +19,7 @@ import os
 
 from PySide6.QtCore import QRectF, QSize, Qt, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QFont, QIcon, QPainter, QPen, QPixmap
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFileDialog, QFrame, QGridLayout, QHBoxLayout,
+from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QDialog, QFileDialog, QFrame, QGridLayout, QHBoxLayout,
                                QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMenu, QPushButton,
                                QStackedWidget, QToolButton, QVBoxLayout, QWidget)
 
@@ -146,6 +146,10 @@ class FinderPage(QWidget):
         self.q.setPlaceholderText("Nombre o dorsal")
         self.q.textChanged.connect(lambda _t: self.fill_athletes())
         v.addWidget(self.q)
+        self.c_cat = QComboBox()
+        self.c_cat.setToolTip("La categoría de su equipo en esta temporada (las de disciplinas.json).")
+        self.c_cat.currentIndexChanged.connect(lambda _i: self.fill_athletes())
+        v.addWidget(self.c_cat)
         self.c_team = QComboBox()
         self.c_team.currentIndexChanged.connect(lambda _i: self.fill_athletes())
         v.addWidget(self.c_team)
@@ -189,6 +193,17 @@ class FinderPage(QWidget):
                 self.c_team.addItem(t["name"] if len(self.docs()) == 1 else f"{t['name']} · {d['name']}",
                                     f"{d['id']}/{t['id']}")
         self.c_team.blockSignals(False)
+        import sports.catalog as SCAT
+        cats = SCAT.categories()
+        used = sorted({t["category"] for d in self.docs() for t in d["teams"] if t["category"]},
+                      key=lambda c: list(cats).index(c) if c in cats else 999)
+        self.c_cat.blockSignals(True)
+        self.c_cat.clear()
+        self.c_cat.addItem("Todas las categorías", "")
+        for c in used:
+            self.c_cat.addItem(cats.get(c, c), c)
+        self.c_cat.blockSignals(False)
+        self.c_cat.setVisible(bool(used))
         self.fill_athletes()
 
     def set_club(self, club_id: str) -> None:
@@ -206,6 +221,9 @@ class FinderPage(QWidget):
             for a in SM.find_athletes(d, self.q.text(), team.split("/")[1] if team.startswith(d["id"] + "/")
                                       else None):
                 if team and not team.startswith(d["id"] + "/") or not a["active"]:
+                    continue
+                cat = self.c_cat.currentData() or ""
+                if cat and not any((SM.item(d, "teams", t) or {}).get("category") == cat for t in a["teams"]):
                     continue
                 c = counts.get(a["id"], {"confirmed": 0, "suggested": 0})
                 teams = ", ".join(t["name"] for t in (SM.item(d, "teams", x) for x in a["teams"]) if t)
@@ -269,11 +287,12 @@ class FinderPage(QWidget):
         pg.add(self.banner)
         bar = QHBoxLayout()
         self.chips = {}
+        self._fg = QButtonGroup(self)                 # dos grupos de chips en la misma fila: cada uno el suyo
         for k, t in FILTERS:
             b = QPushButton(t)
             b.setObjectName("chip")
             b.setCheckable(True)
-            b.setAutoExclusive(True)
+            self._fg.addButton(b)
             b.clicked.connect(lambda _c=False, key=k: self._filter(key))
             bar.addWidget(b)
             self.chips[k] = b
@@ -284,11 +303,23 @@ class FinderPage(QWidget):
                                     "faltan. No se copian hasta que las marques.")
         self.c_with_team.toggled.connect(lambda _v: self.load_hits())
         bar.addWidget(self.c_with_team)
-        self.c_group = QComboBox()
+        bar.addWidget(VK.note("Agrupar por", "faint"))
+        self.c_group = QComboBox()            # el dato; los chips son su cara visible (como en EVENTS)
+        self.c_group.hide()
+        self.group_chips = {}
+        self._gg = QButtonGroup(self)
         for k, v in F.GROUP_BY.items():
-            self.c_group.addItem(f"Agrupar por: {v.lower()}", k)
-        self.c_group.currentIndexChanged.connect(lambda _i: self.draw())
-        bar.addWidget(self.c_group)
+            self.c_group.addItem(v, k)
+            b = QPushButton(v)
+            b.setObjectName("chip")
+            b.setCheckable(True)
+            self._gg.addButton(b)
+            b.clicked.connect(lambda _c=False, key=k: self.c_group.setCurrentIndex(self.c_group.findData(key)))
+            bar.addWidget(b)
+            self.group_chips[k] = b
+        self.group_chips["event"].setChecked(True)
+        self.c_group.currentIndexChanged.connect(lambda _i: (
+            self.group_chips[self.c_group.currentData()].setChecked(True), self.draw()))
         self.c_season = QComboBox()
         self.c_season.setMinimumWidth(170)
         self.c_season.currentIndexChanged.connect(lambda _i: self.load_hits())
@@ -305,6 +336,12 @@ class FinderPage(QWidget):
         pg.add(self.grid_host)
         self.done_note = VK.note("", "muted")
         pg.add(self.done_note)
+        self.folders = VK.Card("Cómo quedan las carpetas al copiar")
+        self.folders_text = QLabel()
+        self.folders.add(self.folders_text)
+        self.folders.add(VK.note("Se eligen al copiar (club, categoría, deportista, partido). Las reglas de permiso son "
+                                 "las de siempre: sin permiso de imagen no se copia.", "faint"))
+        pg.add(self.folders)
         self.empty = self._empty_state()
         pg.add(self.empty)
 
@@ -380,7 +417,7 @@ class FinderPage(QWidget):
         d, a = self._doc_of(self.athlete)
         VK.clear_layout(self.grid)
         has = a is not None
-        for w in (self.bar, self.grid_host):
+        for w in (self.bar, self.grid_host, self.folders):
             w.setVisible(has)
         self.empty.setVisible(not has)
         self.b_copy.setVisible(has)
@@ -394,6 +431,12 @@ class FinderPage(QWidget):
             self.faces_note.setText(f"Reconocer caras · {'encendido' if on else 'apagado'}. Solo se puede "
                                     "encender en Privacidad, persona a persona.")
             return
+        parts = tuple(self.view.qs.value("sports/copy_parts", "") or F.DEFAULT_PARTS)
+        h0 = self.hits[0] if self.hits else None
+        bits = {"club": d["name"], "category": (F.category_of(d, a, h0.event) if h0 else "") or "Categoría",
+                "athlete": a["name"], "event": F.event_label(d, h0.event) if h0 else "Partido"}
+        self.folders_text.setText("  ›  ".join("📁 " + bits[p] for p in F.PARTS if p in parts))
+        self.folders.setVisible(not self.read_only)
         s = F.summary(self.hits)
         ev = s["events"]
         minor = " · MENOR" if a["minor"] else ""

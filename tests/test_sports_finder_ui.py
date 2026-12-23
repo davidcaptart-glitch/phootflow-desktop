@@ -117,6 +117,25 @@ class Ventana(Base):
         self.assertTrue(os.path.isfile(os.path.join(dest, "Ana", "DSC00001.jpg")))
         self.assertIn("Faltan 2", f.done_note.text())
 
+    def test_categoria_y_carpetas(self):
+        import sports.catalog as SCAT
+        cat = next(iter(SCAT.categories()))
+        SM.item(self.doc, "teams", self.inf["id"])["category"] = cat
+        v = self.v
+        v.show_section("finder")
+        f = v.finder
+        self.assertEqual(f.c_cat.count(), 2)
+        f.c_cat.setCurrentIndex(1)
+        self.assertEqual(f.list.count(), 2)                     # Ana y Bea, de esa categoría
+        self.pick("Ana")
+        self.assertIn(SCAT.categories()[cat], "".join(f.c_cat.itemText(i) for i in range(f.c_cat.count())))
+        self.assertIn("Ana", f.folders_text.text())
+        f.group_chips["category"].click()
+        self.assertEqual(f.c_group.currentData(), "category")
+        self.assertTrue(f.chips["all"].isChecked())             # los filtros no se desmarcan
+        if SHOT:
+            v.grab().save(os.path.join(SHOT, "buscar_6_categoria.png"))
+
     def test_todos_los_clubes_solo_lectura(self):
         other = SM.new_club("CF Otro", sports=["futbol"])
         t = SM.add(other, "teams", name="Alevín")
