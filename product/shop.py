@@ -275,7 +275,8 @@ def review(res: dict) -> list[dict]:
         sh, sw = res["full_shape"]
         part = lay["ph"] / sh
         lo, hi = float(pre.get("fill_min", 0)) / 100, float(pre.get("fill_max", 100)) / 100
-        inside = lo <= part + 1e-6 and part <= hi + 1e-6
+        pct = round(part * 100)
+        inside = round(lo * 100) <= pct <= round(hi * 100)
         out.append({"key": "fill", "level": "ok" if inside else "warn",
                     "title": f"El producto ocupa el {round(part * 100)} % del alto",
                     "text": (f"Entre el {round(lo * 100)} y el {round(hi * 100)} %, lo que pide la categoría."

@@ -123,5 +123,30 @@ class ShopTest(Base):
         self.assertEqual(SH.missing(self.doc, p["id"], ["principal"]), ["Falta el recorte"])
 
 
+class PageTest(Base):
+    def test_page_review_and_batch(self):
+        from PySide6.QtWidgets import QApplication
+        QApplication.instance() or QApplication([])
+        from product import shop_ui as SHU
+
+        class View:
+            doc, cfg = self.doc, self.cfg
+        pg = SHU.ShopPage(View())
+        pg.refresh()
+        self.assertIn("Sin comprobar", " ".join(w.toolTip() for w in pg.findChildren(type(pg.where))
+                                                 if w.toolTip()))
+        self.assertTrue(pg.jobs)
+        pg.start_review()
+        self.assertIn("1 de", pg.r_title.text())
+        self.assertEqual(pg.save_all(), len(pg.jobs))
+        pg.open_all()
+        self.assertTrue(pg.old.isHidden())
+        pg.store_checks["ebay"].setChecked(True)
+        pg.run_all(wait=True)
+        self.assertEqual(SH.Batch.pending(self.doc), 0)
+        pg.ask_csv = lambda: os.path.join(self.dir, "lista.csv")
+        self.assertTrue(os.path.exists(pg.export_csv()))
+
+
 if __name__ == "__main__":
     unittest.main()

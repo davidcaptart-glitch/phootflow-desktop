@@ -130,6 +130,9 @@ class ProductView(QWidget):
         self.frame.add_page("cutout", "Recorte", "crop", self.cutout)
         self.scene = SUI.ScenePage(self)
         self.frame.add_page("scene", "Escena", "studio_photo", self.scene)
+        from product import shop_ui as SHU
+        self.shop = SHU.ShopPage(self)
+        self.frame.add_page("shop", "Tienda", "export", self.shop)
         self.frame.add_page("categories", "Categorías", "sliders", self._categories_page())
         self.frame.add_planned()
         self.frame.pageChanged.connect(self._go)
@@ -447,6 +450,8 @@ class ProductView(QWidget):
             self.cutout.refresh()
         elif key == "scene":
             self.scene.refresh()
+        elif key == "shop":
+            self.shop.refresh()
         if key == "panel":
             self._fill_projects()
 

@@ -265,7 +265,7 @@ class TestView(Tmp):
         self.assertFalse(self.v.b_new_prod.isEnabled())
         self.assertEqual(self.v.c_list.count(), 20)
         from PySide6.QtCore import Qt
-        self.assertFalse(self.v.nav.item(5).flags() & Qt.ItemIsEnabled)
+        self.assertFalse(self.v.nav.item(6).flags() & Qt.ItemIsEnabled)   # la primera planificada
 
     def test_built_with_kit(self):
         """Kit común de los workspaces (docs/estilo_comun.md §2): Panel primero, lo planificado con candado."""
@@ -274,10 +274,10 @@ class TestView(Tmp):
         from workspaces import registry as R
         f = self.v.frame
         self.assertIsInstance(f, VK.WorkspaceFrame)
-        self.assertEqual(f.keys()[:5], ["panel", "products", "cutout", "scene", "categories"])
+        self.assertEqual(f.keys()[:6], ["panel", "products", "cutout", "scene", "shop", "categories"])
         planned = [w for w, _, st in R.get("product").workflows if st == "planned"]
         self.assertTrue(planned)
-        self.assertEqual(f.keys()[5:], planned)
+        self.assertEqual(f.keys()[6:], planned)
         self.assertNotIn("cutout", planned)
         self.assertTrue(all(f.is_locked(k) for k in planned))
         self.assertEqual(f.current(), "panel")
