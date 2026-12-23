@@ -152,7 +152,9 @@ def notices(cfg_dir: str, now: float | None = None) -> list[Notice]:
     try:   # licencia que hay que renovar
         import license as LIC
         e = LIC.evaluate()
-        if e.codigo in ("vencida", "caducada") or (e.ok and e.hasta and e.hasta - (now or time.time()) < 3 * 86400):
+        # la versión gratuita no caduca: no hay nada que renovar
+        if e.codigo in ("vencida", "caducada") or (e.ok and e.codigo != "gratuita" and e.hasta
+                                                   and e.hasta - (now or time.time()) < 3 * 86400):
             out.append(Notice("license." + e.codigo, tr("Tu licencia necesita conectarse o renovarse pronto."),
                               "account", "license", "danger" if not e.ok else "warn"))
     except Exception:

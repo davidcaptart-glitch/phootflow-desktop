@@ -6,6 +6,12 @@
 - La clave queda vinculada al equipo con una huella (MachineGuid de Windows pasado por SHA-256).
 - Revocada, caducada o sin comprobar demasiado tiempo: la app lo muestra y no deja trabajar. No se toca nada de
   lo ya exportado.
+- Con la cuenta PHOOTFLOW (fase 5, solo si `cuenta.json` tiene servidor): «Entrar con tu cuenta PhootFlow», sin
+  clave. La primera vez en un PC pide la prueba de 30 días (una por PC y por cuenta, D-290: lo decide el servidor
+  con las dos señales del equipo); después, o si no se puede, la versión gratuita, que no caduca: un token de la
+  cuenta vencido o con el reloj raro sigue en gratuita sin conexión (no da nada de pago).
+- El reloj: `visto` guarda la última hora vista y crece también con el tiempo que lleva el programa abierto (reloj
+  monótono), así que congelar la hora no alarga un token.
 La verificación Ed25519 está escrita en Python puro (RFC 8032) para no depender de DLL nuevas, que Smart App
 Control podría bloquear.
 """
@@ -194,6 +200,66 @@ def fingerprint() -> str:
     return hashlib.sha256(("phootflow|" + raw).encode()).hexdigest()[:32]
 
 
+# UUID de placa que traen muchas placas sin configurar (o con el mismo en todo un lote): no distinguen un PC.
+PLACA_RELLENO = {
+    "00000000-0000-0000-0000-000000000000", "FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF",
+    "03000200-0400-0500-0006-000700080009", "00020003-0004-0005-0006-000700080009",
+    "12345678-1234-5678-90AB-CDDEEFAABBCC", "4C4C4544-0000-0000-0000-000000000000",
+    "00000000-0000-0000-0000-0000000000FF", "01234567-8910-1112-1314-151617181920",
+}
+_PLACA: list = []
+
+
+def _smbios_uuid() -> str:
+    """UUID del sistema (SMBIOS tipo 1) como lo da Windows (Win32_ComputerSystemProduct.UUID), o ''."""
+    if os.name == "nt":
+        try:
+            import ctypes
+            k32 = ctypes.windll.kernel32
+            sig = 0x52534D42                                          # «RSMB»
+            n = k32.GetSystemFirmwareTable(sig, 0, None, 0)
+            if not n:
+                return ""
+            buf = ctypes.create_string_buffer(n)
+            if k32.GetSystemFirmwareTable(sig, 0, buf, n) != n:
+                return ""
+            raw = buf.raw
+            data, i = raw[8:8 + int.from_bytes(raw[4:8], "little")], 0
+            while i + 4 <= len(data):
+                tipo, largo = data[i], data[i + 1]
+                if largo < 4:
+                    break
+                if tipo == 1 and largo >= 0x19:
+                    u = data[i + 8:i + 24]
+                    a = u[3::-1] + u[5:3:-1] + u[7:5:-1] + u[8:]        # los tres primeros campos, al revés
+                    h = a.hex().upper()
+                    return f"{h[:8]}-{h[8:12]}-{h[12:16]}-{h[16:20]}-{h[20:]}"
+                if tipo == 127:
+                    break
+                j = i + largo                                          # textos de la estructura, hasta dos ceros
+                while j + 1 < len(data) and not (data[j] == 0 and data[j + 1] == 0):
+                    j += 1
+                i = j + 2
+        except Exception:
+            return ""
+        return ""
+    try:
+        with open("/sys/class/dmi/id/product_uuid", encoding="ascii") as f:
+            return f.read().strip().upper()
+    except OSError:
+        return ""
+
+
+def fingerprint2() -> str:
+    """Señal 2 del equipo: sha256 del UUID de la placa, o '' si no hay o es de relleno. Solo la usa el servidor para
+    que la prueba sea una por PC (formatear Windows cambia la huella 1, no esta). Nunca sale el UUID en claro."""
+    if not _PLACA:
+        u = _smbios_uuid().strip().upper()
+        ok = len(u) == 36 and u not in PLACA_RELLENO and len(set(u.replace("-", ""))) > 2
+        _PLACA.append(hashlib.sha256(("phootflow-placa|" + u).encode()).hexdigest() if ok else "")
+    return _PLACA[0]
+
+
 def machine_name() -> str:
     return (platform.node() or "equipo")[:80]
 
@@ -215,6 +281,19 @@ def _save(d: dict) -> None:
     os.replace(tmp, STORE)
 
 
+_MONO: list = []          # (reloj monótono, `visto` al empezar) de este proceso
+
+
+def _visto(d: dict, ahora: float | None = None) -> float:
+    """La última hora vista: nunca baja, y con el programa abierto crece con el reloj monótono aunque la hora del PC
+    se congele o se atrase."""
+    v = max(float(d.get("visto", 0)), time.time() if ahora is None else ahora)
+    if not _MONO:
+        _MONO.append((time.monotonic(), v))
+    m0, v0 = _MONO[0]
+    return max(v, v0 + (time.monotonic() - m0))
+
+
 def mask(clave: str) -> str:
     return clave[:8] + "…" + clave[-5:] if len(clave) > 14 else clave
 
@@ -228,7 +307,7 @@ def normalize(clave: str) -> str:
 class Estado:
     ok: bool
     codigo: str  # activa | sin_licencia | revocada | caducada | vencida | otro_equipo | reloj | clave_no_valida
-    #               | producto | sin_productos
+    #               | producto | sin_productos | gratuita (con la cuenta: ok, sin nada pagado en este PC)
     mensaje: str
     titular: str = ""
     clave: str = ""
@@ -241,6 +320,19 @@ class Estado:
     # Versión gratuita (D-274, `derechos.uso`): qué entornos van «completo» y cuáles en «gratuita». None = token sin
     # `uso` (los de hoy): todo como siempre.
     uso: dict | None = None
+    # Con la cuenta (fase 5): «cuenta» o «» (clave); qué pasó con la prueba al entrar y por qué va en gratuita.
+    via: str = ""
+    prueba: str | None = None
+    motivo: str | None = None
+
+    @property
+    def gratuita(self) -> bool:
+        return bool(self.uso and self.uso.get("gratuita"))
+
+
+def _uso_gratuito() -> dict:
+    import derechos
+    return derechos.uso({"derechos": {}})
 
 
 class ErrorLicencia(Exception):
@@ -257,11 +349,13 @@ def evaluate(d: dict | None = None, ahora: float | None = None) -> Estado:
     t = decode_token(d.get("token"))
     if not t:
         return Estado(False, "sin_licencia", "Escribe tu clave de activación para empezar.", clave=clave)
+    via = "cuenta" if t.get("via") == "cuenta" else ""
     base = dict(titular=t.get("titular", ""), clave=t.get("clave", clave),
                 hasta=float(t.get("hasta", 0)), emitido=float(t.get("emitido", 0)),
                 derechos=t.get("derechos") if isinstance(t.get("derechos"), dict) else None,
                 productos=t.get("productos") if isinstance(t.get("productos"), dict) else None,
-                uso=t.get("uso") if isinstance(t.get("uso"), dict) else None)
+                uso=t.get("uso") if isinstance(t.get("uso"), dict) else None, via=via,
+                motivo=d.get("motivo") if via else None)
     if t.get("producto", "escritorio") != "escritorio":
         return Estado(False, "producto", "Esta clave es de la app móvil de PhootFlow, no de la de PC.", **base)
     if t.get("huella") != fingerprint():
@@ -272,25 +366,40 @@ def evaluate(d: dict | None = None, ahora: float | None = None) -> Estado:
         return Estado(False, "caducada", f"Esta licencia ha caducado. Habla con {CONTACTO} para renovarla.",
                       **base)
     visto = float(d.get("visto", 0))
-    if ahora + RELOJ_TOLERANCIA < max(base["emitido"], visto):
+    reloj = ahora + RELOJ_TOLERANCIA < max(base["emitido"], visto)
+    vencida = ahora > base["hasta"]
+    if via and (reloj or vencida) and base["uso"] is not None:
+        # La gratuita no caduca: sin conexión (o con la hora rara) se sigue en gratuita, que no da nada de pago.
+        base.update(derechos={}, productos={}, uso=_uso_gratuito())
+        return Estado(True, "gratuita", "Versión gratuita (sin comprobar). Conéctate para recuperar lo que "
+                                        "tengas contratado.", **base)
+    if reloj:
         return Estado(False, "reloj", "La fecha de este equipo está atrasada. Corrígela y vuelve a abrir "
                                       "PhootFlow.", **base)
-    if ahora > base["hasta"]:
+    if vencida:
         return Estado(False, "vencida", "Hace demasiado que no se comprueba la licencia. Conéctate a internet y "
                                         "pulsa «Comprobar».", **base)
     if base["derechos"] is not None:
         import entitlements
         if not entitlements.Entitlements(base["derechos"]).environments(ahora):
+            if base["uso"] is not None and base["uso"].get("gratuita"):
+                why = (" Tu licencia ya está en todos sus PCs: libera uno en Mi cuenta para usar aquí lo "
+                       "contratado." if base["motivo"] == "limite_equipos" else "")
+                return Estado(True, "gratuita", "Versión gratuita: todos los módulos, exportando hasta 2048 px."
+                              + why, **base)
             return Estado(False, "sin_productos", "Tu licencia no tiene ningún producto activo. Habla con "
                                                  f"{CONTACTO} para contratarlo o renovarlo.", **base)
     dias = max(0, int((base["hasta"] - ahora + 3600) // 86400))
     return Estado(True, "activa", f"Licencia activa. Funciona sin conexión {dias} día(s) más.", **base)
 
 
-def _post(payload: dict, timeout: float = TIMEOUT) -> tuple[int, dict]:
+def _post(payload: dict, timeout: float = TIMEOUT, url: str | None = None,
+          token: str | None = None) -> tuple[int, dict]:
     """(código HTTP, JSON). Lanza OSError si no hay conexión con el servidor."""
-    req = urllib.request.Request(server_url(), data=json.dumps(payload).encode(),
-                                 headers={"Content-Type": "application/json", "User-Agent": "PhootFlow"})
+    h = {"Content-Type": "application/json", "User-Agent": "PhootFlow"}
+    if token:
+        h["Authorization"] = "Bearer " + token
+    req = urllib.request.Request(url or server_url(), data=json.dumps(payload).encode(), headers=h)
     try:
         with net.urlopen(req, timeout=timeout) as r:
             return r.status, json.load(r)
@@ -309,12 +418,17 @@ def _post(payload: dict, timeout: float = TIMEOUT) -> tuple[int, dict]:
 def _online(clave: str, timeout: float) -> Estado:
     """Pregunta al servidor y guarda el resultado. Lanza OSError sin conexión y ErrorLicencia si la rechaza."""
     from version import __version__
-    code, body = _post({"clave": clave, "huella": fingerprint(), "nombre": machine_name(),
-                        "version": __version__, "producto": "escritorio"}, timeout)
+    pedido = {"clave": clave, "huella": fingerprint(), "nombre": machine_name(), "version": __version__,
+              "producto": "escritorio"}
+    if fingerprint2():
+        pedido["huella2"] = fingerprint2()
+    code, body = _post(pedido, timeout)
     d = _load()
     if code == 200 and decode_token(body.get("token")):
         d.update(clave=clave, token=body["token"], comprobada=time.time(), codigo="")
-        d["visto"] = max(float(d.get("visto", 0)), time.time())
+        for k in ("via", "motivo", "prueba"):
+            d.pop(k, None)
+        d["visto"] = _visto(d)
         _save(d)
         st = evaluate(d)
         st.en_linea = True
@@ -349,11 +463,129 @@ def activate(clave: str, timeout: float = TIMEOUT) -> Estado:
                             "una vez.") from e
 
 
+# ------------------------------------------------------------------ con la cuenta PHOOTFLOW (fase 5)
+TEXTO_PRUEBA = {
+    "empezada": "Tienes {dias} días con todo PhootFlow abierto. Después sigues en la versión gratuita.",
+    "prueba_usada_equipo": "Este PC ya hizo la prueba gratuita: entras en la versión gratuita.",
+    "prueba_usada": "Tu cuenta ya hizo la prueba gratuita: entras en la versión gratuita.",
+}
+
+
+def _account():
+    """La cuenta PHOOTFLOW de este equipo, o None si no está configurada (entonces todo sigue como siempre)."""
+    try:
+        import cuenta_phootflow as CP
+        a = CP.Account(os.path.dirname(STORE))
+        return a if a.enabled() else None
+    except Exception:
+        return None
+
+
+def account_available() -> bool:
+    return _account() is not None
+
+
+def _account_url(a) -> str:
+    return os.environ.get("PHOOTFLOW_LICENCIAS_URL") or a.server.rstrip("/") + "/functions/v1/licencias"
+
+
+def _online_account(timeout: float = TIMEOUT, prueba: bool = False, account=None) -> Estado:
+    """Token con la sesión de la cuenta, sin clave. OSError sin conexión; ErrorLicencia si no se puede."""
+    import cuenta_phootflow as CP
+    from version import __version__
+    a = account or _account()
+    if a is None:
+        raise ErrorLicencia("La cuenta PhootFlow no está configurada en este equipo.")
+    pedido = {"accion": "cuenta", "huella": fingerprint(), "nombre": machine_name(), "version": __version__,
+              "producto": "escritorio", "prueba": bool(prueba)}
+    if fingerprint2():
+        pedido["huella2"] = fingerprint2()
+    code, body = 0, {}
+    for intento in (False, True):                     # un token rechazado se renueva una vez, nunca en bucle
+        try:
+            tok = a.access_token(force=intento)
+        except CP.Offline as e:
+            raise OSError("sin conexión con la cuenta") from e
+        except CP.AccountError as e:
+            raise ErrorLicencia("Entra otra vez con tu cuenta PhootFlow.") from e
+        code, body = _post(pedido, timeout, url=_account_url(a), token=tok)
+        if code != 401:
+            break
+    d = _load()
+    if code == 200 and decode_token(body.get("token")):
+        d.update(clave="", token=body["token"], comprobada=time.time(), codigo="", via="cuenta",
+                 motivo=body.get("motivo"))
+        if body.get("prueba"):
+            d["prueba"] = body["prueba"]
+        d["visto"] = _visto(d)
+        _save(d)
+        st = evaluate(d)
+        st.en_linea, st.prueba = True, body.get("prueba")
+        return st
+    if code == 401:
+        raise ErrorLicencia("Tu sesión de la cuenta PhootFlow ha caducado. Entra otra vez.")
+    if code == 403:
+        raise ErrorLicencia("Tu cuenta PhootFlow no está activa. Mira tu correo o entra en Mi cuenta.")
+    if code == 426 and body.get("error") == "actualizar":
+        raise ErrorLicencia(f"Necesitas PhootFlow {body.get('minima', 'más reciente')} o posterior. "
+                            "Actualiza PhootFlow y vuelve a intentarlo.")
+    if code == 429:
+        raise ErrorLicencia("Demasiados intentos seguidos. Espera un rato y vuelve a probar.")
+    if code == 200:
+        raise ErrorLicencia("El servidor ha respondido con una firma que no es válida.")
+    raise ErrorLicencia(f"El servidor no ha aceptado la petición ({code}).")
+
+
+def activate_account(timeout: float = TIMEOUT, cancel: threading.Event | None = None, account=None) -> Estado:
+    """«Entrar con tu cuenta PhootFlow»: abre el navegador si no hay sesión y pide el token. La primera vez en este PC
+    pide también la prueba (el servidor dice si se puede). Bloquea: llamar desde un hilo."""
+    import cuenta_phootflow as CP
+    a = account or _account()
+    if a is None:
+        raise ErrorLicencia("La cuenta PhootFlow no está configurada en este equipo.")
+    if a.status() != CP.SIGNED_IN:
+        try:
+            a.sign_in(cancel=cancel)
+        except CP.Cancelled as e:
+            raise ErrorLicencia("Has cancelado la entrada con la cuenta.") from e
+        except CP.AccountError as e:
+            raise ErrorLicencia(str(e) or "No se pudo entrar con la cuenta.") from e
+    try:
+        st = _online_account(timeout, prueba=not _load().get("prueba_pedida"), account=a)
+    except OSError as e:
+        raise ErrorLicencia("No hay conexión con el servidor de licencias. Para entrar hace falta internet "
+                            "una vez.") from e
+    d = _load()
+    d["prueba_pedida"] = True                     # se pide una vez por PC; el servidor la recuerda igualmente
+    _save(d)
+    return st
+
+
+def prueba_texto(st: Estado) -> str:
+    """Una frase para lo que pasó con la prueba al entrar con la cuenta («» si nada)."""
+    t = TEXTO_PRUEBA.get(st.prueba or "", "")
+    if st.prueba == "empezada":
+        vence = [v for v in (st.derechos or {}).values() if v]
+        dias = max(1, round((min(vence) - time.time()) / 86400)) if vence else 30
+        t = t.format(dias=dias)
+    return t
+
+
 def refresh(timeout: float = TIMEOUT) -> Estado:
     """Comprueba en línea si se puede; si no hay red, decide con el último token guardado."""
     d = _load()
     clave = d.get("clave", "")
-    if clave:
+    if not clave and d.get("via") == "cuenta" and account_available():
+        try:
+            return _online_account(timeout)
+        except ErrorLicencia as e:
+            st = evaluate()            # la sesión de la cuenta no vale: el token guardado sigue hasta su fecha
+            if not st.ok:
+                st.mensaje = str(e)
+            return st
+        except OSError:
+            pass
+    elif clave:
         try:
             return _online(clave, timeout)
         except ErrorLicencia as e:
@@ -369,7 +601,7 @@ def refresh(timeout: float = TIMEOUT) -> Estado:
             pass
     d = _load()
     if d:
-        d["visto"] = max(float(d.get("visto", 0)), time.time())
+        d["visto"] = _visto(d)
         _save(d)
     return evaluate(d)
 
@@ -380,9 +612,13 @@ def _fmt(ts: float) -> str:
 
 
 def _dialog_classes():
-    from PySide6.QtCore import Qt
+    from PySide6.QtCore import QObject, Qt, Signal
     from PySide6.QtWidgets import (QApplication, QDialog, QFormLayout, QHBoxLayout, QLabel, QLineEdit,
                                    QPushButton, QVBoxLayout)
+
+    class _Hilo(QObject):
+        """Lleva a la ventana el resultado de entrar con la cuenta (se espera al navegador en otro hilo)."""
+        done = Signal(object)
 
     import theme as T
 
@@ -408,7 +644,8 @@ def _dialog_classes():
             self.msg = QLabel()
             self.msg.setWordWrap(True)
             v.addWidget(self.msg)
-            self.key = QLineEdit(st.clave if st.codigo not in ("revocada", "caducada", "clave_no_valida") else "")
+            self.key = QLineEdit(st.clave if st.codigo not in ("revocada", "caducada", "clave_no_valida")
+                                 and st.via != "cuenta" else "")
             self.key.setPlaceholderText("PF-XXXXX-XXXXX-XXXXX-XXXXX")
             self.key.returnPressed.connect(self.do_activate)
             v.addWidget(self.key)
@@ -430,6 +667,20 @@ def _dialog_classes():
             for b in (self.b_exit, self.b_retry, self.b_ok):
                 h.addWidget(b)
             v.addLayout(h)
+            # Con la cuenta PHOOTFLOW configurada: entrar sin clave (prueba la primera vez, luego la gratuita)
+            self.b_account = None
+            self._cancel = None
+            if account_available():
+                self.b_account = btn("Entrar con tu cuenta PhootFlow", "ghost")
+                self.b_account.clicked.connect(self.do_account)
+                cuenta = QLabel("Sin clave: la primera vez en este PC tienes 30 días con todo; después, la versión "
+                                "gratuita, que no caduca.")
+                cuenta.setObjectName("muted")
+                cuenta.setWordWrap(True)
+                v.addWidget(self.b_account)
+                v.addWidget(cuenta)
+                self._hilo = _Hilo(self)
+                self._hilo.done.connect(self._account_done)
             self.show_state(st)
 
         def show_state(self, st: Estado, error: bool | None = None):
@@ -465,6 +716,44 @@ def _dialog_classes():
             if st.ok:
                 return self.accept()
             self.show_state(st)
+
+        def do_account(self):
+            if self._cancel is not None:               # segundo clic = cancelar la espera del navegador
+                self._cancel.set()
+                return
+            self._cancel = threading.Event()
+            for w in (self.b_ok, self.b_retry, self.key):
+                w.setEnabled(False)
+            self.b_account.setText("Cancelar")
+            self.show_state(Estado(False, "espera", "Termina de entrar en el navegador…"), False)
+
+            def run(cancel=self._cancel, done=self._hilo.done):
+                try:
+                    done.emit(activate_account(cancel=cancel))
+                except ErrorLicencia as e:
+                    done.emit(e)
+                except Exception as e:   # noqa: BLE001 — nunca dejar la ventana esperando
+                    done.emit(ErrorLicencia(f"No se pudo entrar con la cuenta ({type(e).__name__})."))
+            threading.Thread(target=run, daemon=True).start()
+
+        def _tell(self, texto: str):                    # se sustituye en las pruebas
+            from PySide6.QtWidgets import QMessageBox
+            QMessageBox.information(self, "PhootFlow", texto)
+
+        def _account_done(self, r):
+            self._cancel = None
+            self.b_account.setText("Entrar con tu cuenta PhootFlow")
+            for w in (self.b_ok, self.b_retry, self.key):
+                w.setEnabled(True)
+            if isinstance(r, ErrorLicencia):
+                return self.show_state(Estado(False, "error", str(r)), True)
+            if r.ok:
+                self.resultado = r
+                aviso = prueba_texto(r)
+                if aviso or r.gratuita:
+                    self._tell(" ".join(x for x in (aviso, r.mensaje) if x))
+                return self.accept()
+            self.show_state(r)
 
     class StatusDialog(QDialog):
         """Estado de la licencia (opción de la barra lateral)."""
@@ -507,7 +796,8 @@ def _dialog_classes():
             self.lbl["estado"].setText(st.mensaje)
             self.lbl["estado"].setStyleSheet(f"color: {color};")
             self.lbl["titular"].setText(st.titular or "—")
-            self.lbl["clave"].setText(mask(st.clave) if st.clave else "—")
+            self.lbl["clave"].setText("Con tu cuenta PhootFlow" if st.via == "cuenta"
+                                      else mask(st.clave) if st.clave else "—")
             self.lbl["equipo"].setText(f"{machine_name()} · {fingerprint()[:8]}")
             self.lbl["hasta"].setText(_fmt(st.hasta))
             self.lbl["comprobada"].setText(_fmt(float(_load().get("comprobada", 0))))
