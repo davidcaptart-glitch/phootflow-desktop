@@ -11,6 +11,9 @@ Lo que se mide:
 
 `MINIMUMS` = los mínimos, en un solo sitio. **Provisionales**: medidos en un solo PC (el de David: RX 6800 de 16 GB,
 Ryzen 5 5600X, 32 GB). Los rehace la batería (`tools/bateria_ia.py --proveedor local`) cuando haya más equipos.
+Banco de 30 encargos de Graphics (23/12/2026, qwen3.5-9b en ese PC, `tools/banco_ia.py local`): nota 59,7, termina
+22/30, 70 min (63–330 s por encargo), hasta ≈ 15,7 GB de memoria. Mirados a ojo, unos 10 sirven tal cual: deja textos
+de la plantilla que no son del encargo, solapa textos, tapa con recuadros y falla medidas con nombre. Aún no se ofrece.
 Después de descargar, `speed_test` mide la velocidad; por debajo de `MINIMUMS["tokens_s"]` se avisa y se ofrece
 quitarlo.
 """
