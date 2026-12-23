@@ -72,7 +72,7 @@ Uno para TATTOO, FASHION, SCULPT, RENDER y Personajes. Hoy lo usa solo TATTOO (`
 | Pieza | Qué hace |
 |---|---|
 | `figure.py` | Hombre o mujer, altura exacta de 140 a 215 cm, peso, músculo, proporciones y 16 reguladores por zonas; `measures()` da altura, contornos y largos |
-| `pose.py` | 13 mandos en grados con los topes de una persona: brazos, codos, antebrazos, piernas, rodillas, torso y cabeza |
+| `pose.py` | 16 mandos en grados con los topes de una persona: brazos, codos, antebrazos, muñecas, dedos, piernas, rodillas, tobillos, torso y cabeza |
 | `wear.py` | Malla fina de unos 100 000 triángulos, ojos y **prenda base opaca siempre puesta**: pantalón corto y, en la mujer, también top |
 
 - La piel que tapa la prenda **no está en la escena**: no hay nada que enseñar aunque se quite la prenda.

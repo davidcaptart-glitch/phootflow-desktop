@@ -18,7 +18,9 @@ import numpy as np
 CONTROLS = {
     "arm_out.": ("Brazo hacia fuera", 5, 170), "arm_forward.": ("Brazo hacia delante", -45, 170), "arm_turn.": ("Giro del brazo", -80, 80),
     "elbow.": ("Codo", 0, 145), "forearm_turn.": ("Giro del antebrazo", -80, 80),
+    "wrist.": ("Muñeca hacia la palma", -60, 75), "fingers.": ("Dedos", 0, 85),
     "leg_out.": ("Pierna hacia fuera", -15, 45), "leg_forward.": ("Pierna hacia delante", -25, 110), "knee.": ("Rodilla", 0, 140),
+    "ankle.": ("Punta del pie hacia arriba", -45, 25),
     "bend": ("Torso hacia delante", -25, 70), "side": ("Torso de lado", -30, 30), "turn": ("Giro del torso", -40, 40),
     "nod": ("Cabeza hacia delante", -35, 40), "look": ("Giro de la cabeza", -65, 65),
 }
@@ -93,6 +95,30 @@ def flexion(f, v, side: str = "L") -> dict:
     return out
 
 
+def _palm(f, s: str) -> tuple[np.ndarray, np.ndarray]:
+    """(hacia dónde mira la palma, eje con el que la mano se cierra hacia ella)."""
+    along = _unit(f.joint(f"finger3-1.{s}") - f.joint(f"wrist.{s}"))
+    ax = _unit(np.cross(along, f.joint(f"finger2-1.{s}") - f.joint(f"finger5-1.{s}")))
+    tip = f.joint(f"finger3-3.{s}", "tail") - f.joint(f"finger3-1.{s}")
+    if ax @ tip < 0:                                                                         # los dedos, relajados, ya van hacia la palma
+        ax = -ax
+    return ax, np.cross(along, ax)
+
+
+def _hand_fingers(f, s: str, deg: float, out: dict) -> None:
+    """Cierra los dedos: la punta dobla menos que los nudillos, y el pulgar cruza por delante."""
+    face, close = _palm(f, s)
+    for i in range(2, 6):
+        for j, k in ((1, 0.9), (2, 1.0), (3, 0.65)):
+            d = _unit(f.joint(f"finger{i}-{j}.{s}", "tail") - f.joint(f"finger{i}-{j}.{s}"))
+            ax = close - d * (close @ d)
+            out[f"finger{i}-{j}.{s}"] = _rot(ax, deg * k)
+    for j, k in ((2, 0.45), (3, 0.7)):
+        d = _unit(f.joint(f"finger1-{j}.{s}", "tail") - f.joint(f"finger1-{j}.{s}"))
+        across = f.joint(f"finger5-1.{s}") - f.joint(f"finger2-1.{s}")
+        out[f"finger1-{j}.{s}"] = _rot(np.cross(d, _unit(across) + 0.4 * face), deg * k)
+
+
 def turns(f, pose: dict) -> dict[str, np.ndarray]:
     """{hueso: giro} en los ejes del mundo de la figura de partida."""
     p, out = clean(pose), {}
@@ -122,11 +148,18 @@ def turns(f, pose: dict) -> dict[str, np.ndarray]:
             d = f.joint(f"wrist.{s}") - f.joint(f"lowerarm01.{s}")
             for b in ("lowerarm02", "wrist"):
                 out[f"{b}.{s}"] = _rot(d, sg * g("forearm_turn") / 2)
+        if g("wrist"):
+            ax = _palm(f, s)[1]
+            out[f"wrist.{s}"] = out.get(f"wrist.{s}", np.eye(3)) @ _rot(ax, g("wrist"))
+        if g("fingers"):
+            _hand_fingers(f, s, g("fingers"), out)
         if g("leg_out") is not None or g("leg_forward") is not None:
             out[f"upperleg01.{s}"] = _rot([1, 0, 0], -g("leg_forward", 0.0)) @ _rot([0, 0, 1], sg * g("leg_out", 0.0))
         if g("knee") is not None:
             ax, now = _hinge(f, f"upperleg01.{s}", f"lowerleg01.{s}", f"foot.{s}", [1, 0, 0])
             out[f"lowerleg01.{s}"] = _rot(ax, g("knee") - now)
+        if g("ankle"):
+            out[f"foot.{s}"] = _rot([1, 0, 0], -g("ankle"))
     return out
 
 

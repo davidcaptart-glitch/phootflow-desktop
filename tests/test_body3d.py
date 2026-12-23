@@ -76,6 +76,24 @@ class Cuerpo(unittest.TestCase):
                     self.assertAlmostEqual(x["elbow"], a, places=2)
                     self.assertAlmostEqual(x["knee"], a, delta=2)                                # la pierna no baja del todo recta
 
+    def test_hands_and_feet(self):
+        for f in self.f.values():
+            def j(b, x, end="head"):
+                return x[f.base.bones[b][end]].mean(axis=0)
+            rest = P.move(f, {})
+            for s in "LR":
+                tip, palm = f"finger3-3.{s}", f"wrist.{s}"
+                fist = P.move(f, {f"fingers.{s}": 85})
+                far = np.linalg.norm(j(tip, rest, "tail") - j(palm, rest))
+                self.assertLess(np.linalg.norm(j(tip, fist, "tail") - j(palm, fist)), 0.62 * far)
+                a, b = j(f"finger3-1.{s}", rest) - j(palm, rest), P.move(f, {f"wrist.{s}": 50})
+                b = j(f"finger3-1.{s}", b) - j(palm, b)
+                self.assertAlmostEqual(np.degrees(np.arccos(a @ b / np.linalg.norm(a) / np.linalg.norm(b))), 50, delta=1)
+                side = P._palm(f, s)[0]                                                      # hacia la palma, en las dos manos
+                self.assertGreater((b - a) @ side, 20)
+                up = P.move(f, {f"ankle.{s}": 20})
+                self.assertGreater(j(f"toe1-1.{s}", up)[1] - j(f"foot.{s}", up)[1], j(f"toe1-1.{s}", rest)[1] - j(f"foot.{s}", rest)[1] + 15)
+
     def test_bones_keep_their_length_and_left_is_left(self):
         f = self.f["male"]
         v = P.move(f, {"elbow.L": 120, "arm_out.L": 80, "arm_forward.L": 40, "bend": 30, "turn": 20})
