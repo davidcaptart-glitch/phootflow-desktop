@@ -1040,6 +1040,17 @@ tolerancia visible. Un tornillo roscado siempre se mete en su agujero, así que 
 El documento XCAF vive solo dentro del trabajador mientras se lee o se escribe: el original sigue siendo el `.pfform`.
 STL no lleva estructura. 3MF sí admite piezas y copias, y se amplía aparte.
 
+**La ventana** (lámina «FormsEnsamblaje», D-264). La misma mesa de FORMS con lo suyo, en cuatro pestañas: Piezas, Unir, Choques y Materiales.
+`forms_assembly_view.py` (lo que hace), `forms_assembly_panels.py` (lo que se ve) y `forms_assembly_canvas.py` (el lienzo) heredan de los de una pieza.
+
+- Se pone delante de la pieza abierta, que queda guardada y como estaba. `FormsView.front` dice qué se está viendo.
+- Lo que cambia el ensamblaje se calcula en otro hilo y llega ya medido: pintar nunca espera al motor.
+- **Vista previa al unir:** se prueba en un ensamblaje aparte (`Assembly.trial`). Ni el documento, ni deshacer, ni el disco cambian hasta pulsar «Unir».
+- Una pieza nueva entra al lado de las que hay: encima no se vería.
+- Las miniaturas de «Añadir pieza» se calculan de una en una, solo con esa ventana abierta, y se guardan por lo que es la pieza (`forms/miniaturas`).
+- **Provisional, hasta tener lámina:** crear, abrir y cerrar un ensamblaje, solo por Ctrl+K.
+- **Falta:** llevar un ensamblaje a RENDER, exportarlo a STEP con su estructura y verlo en LIBRARY.
+
 **Qué medir antes de programarlo**
 
 | Prueba | Se aprueba si (propuesta) |
