@@ -3878,6 +3878,13 @@ def selftest() -> int:
         FM.add_text(rv, 0, "Hola {{Nombre}}", "title")
         md, _ = FMG.merge(rv, [{"Nombre": "Ana"}, {"Nombre": "Luis"}], d, [0], 2, 1)
         assert len(md["pages"]) == 1 and "Hola Luis" in [e.get("text") for e in md["pages"][0]["elements"]]
+        import flow_story as FSTO                        # STORY: plantilla de álbum rellena con fotos
+        import flow_templates as FTPL
+        ab = FTPL.create("album_boda")
+        holes = len(FSTO.empty_frames(ab))
+        tj = sorted(os.path.join(d, n) for n in os.listdir(d) if n.startswith("t") and n.endswith(".jpg"))
+        si = FSTO.build(ab, [FA.asset_record(p, "events") for p in tj] * (holes // len(tj) + 2), at=0)
+        assert si["filled"] == holes and not FSTO.empty_frames(ab) and si["pages"]
         # Fashion: catálogo, malla 3D desde el patrón con las costuras casadas y proyecto guardado
         import fashion_doc as FD
         import fashion_garments as FGA
