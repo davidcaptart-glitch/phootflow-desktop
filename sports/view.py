@@ -507,6 +507,10 @@ class SportsView(QWidget):
                          "muted"))
         self.cl_tools = VK.note("", "muted")
         card.add(self.cl_tools)
+        self.b_ocr = VK.button("Descargar el lector de dorsales…", "ghost", "cloud",
+                              "Opcional, unos 12 MB, una sola vez. Lee los números en tu equipo: nada sale de él.")
+        self.b_ocr.clicked.connect(self.install_reader)
+        card.add(self.b_ocr)
         b = VK.button("Agrupar por caras…", "ghost", "group",
                       "Sin fotos de referencia: se agrupan las caras de un partido y tú dices quién es cada grupo.")
         b.clicked.connect(self.open_groups)
@@ -612,6 +616,38 @@ class SportsView(QWidget):
             self.groups.refresh()
 
     # ------------------------------------------------------------------ caras (D-324)
+    def install_reader(self, ask: bool = True) -> bool:
+        """Descarga (solo al pedirlo) el lector de dorsales de `ai_core.ocr.ppocr` en un hilo, con su huella."""
+        from ai_core.ocr import ppocr as PO
+        if ask and not self._ask(f"Se descargan los modelos de lectura de números (unos {PO.SIZE_MB} MB) de la página "
+                                 "oficial de RapidOCR, una sola vez. Leen los dorsales en tu equipo: ninguna foto sale "
+                                 "de él. ¿Descargar?"):
+            return False
+        self.b_ocr.setEnabled(False)
+        self.b_ocr.setText("Descargando el lector de dorsales…")
+        box = {"err": ""}
+
+        def work():
+            try:
+                PO.install()
+            except Exception as e:  # noqa: BLE001 — sin red o huella que no cuadra
+                box["err"] = str(e)
+
+        def done():
+            self.b_ocr.setEnabled(True)
+            self.b_ocr.setText("Descargar el lector de dorsales…")
+            if box["err"]:
+                self._info("No se ha podido descargar el lector de dorsales: " + box["err"])
+            self._load_classes() if self.doc else None
+
+        import threading
+        t = threading.Thread(target=work, daemon=True)
+        t.start()
+        self._ocr_wait = QTimer(self, interval=200)
+        self._ocr_wait.timeout.connect(lambda: (not t.is_alive()) and (self._ocr_wait.stop(), done()))
+        self._ocr_wait.start()
+        return True
+
     def open_groups(self) -> None:
         if self.doc is not None:
             self.frame.go("groups")
@@ -1183,10 +1219,12 @@ class SportsView(QWidget):
         e = self._cls_event()
         self._cls = {s["id"]: SA.load(PS.out_dir(s), self.doc["id"], e["id"]) for s in e["sessions"]} if e else {}
         ai_ok = SCL.disciplines_available() and SCL.discipline_ai() is not None
+        has_ocr = OCR.reader() is not None
         self.cl_tools.setText("Disciplina por foto: " + ("con la IA de escena" if ai_ok else
                                                          "no (falta el modelo de escena de EVENTS)") +
-                              "  ·  Dorsales: " + ("sí" if OCR.reader() is not None else
+                              "  ·  Dorsales: " + ("sí" if has_ocr else
                                                    "todavía no hay lector de dorsales instalado") + ".")
+        self.b_ocr.setVisible(not has_ocr)
         miss = SCL.missing_colors(self.doc, e) if e else []
         self.cl_warn.setText("⚠ Sin colores reconocibles: " + ", ".join(miss) +
                              ". Ponlos en la ficha del equipo o del evento para sugerir por la equipación."

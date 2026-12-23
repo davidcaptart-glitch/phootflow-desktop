@@ -5,9 +5,9 @@ Un proveedor recibe un recorte RGB float 0..1 (p. ej. el torso de una persona) y
 equipo (`local = True` obligatorio para registrarse). Lo usa SPORTS STUDIO (`sports.bibs`); podrán usarlo Flow o
 Graphics para texto en fotos.
 
-Todavía no hay proveedor incluido: el modelo (detector de texto + reconocedor de dígitos en ONNX, descarga con
-SHA-256 la primera vez, como YOLOX) espera la decisión de David (§7.7 de `docs/sports_studio_auditoria.md`). Sin
-proveedor, `reader()` da None y SPORTS clasifica sin dorsales.
+Proveedor incluido (D-333): `ai_core.ocr.ppocr` = los modelos ONNX de PP-OCRv5 mobile de RapidOCR 3.10.0 con
+nuestro onnxruntime, opcional: se descarga solo al pedirlo (`ppocr.install`, ≈ 12 MB, con SHA-256). Se registra
+solo, pero no está disponible hasta descargarlo: sin él, `reader()` da None y SPORTS clasifica sin dorsales.
 """
 from __future__ import annotations
 
@@ -50,8 +50,26 @@ def providers() -> list:
         return list(_PROVIDERS)
 
 
+_BUILTIN = {"done": False}
+
+
+def _builtin() -> None:
+    """Registra el lector incluido una vez (no carga nada: `available()` mira si está descargado)."""
+    if _BUILTIN["done"]:
+        return
+    _BUILTIN["done"] = True
+    try:
+        from ai_core.ocr import ppocr
+        with _LOCK:
+            if not any(x.id == ppocr.ID for x in _PROVIDERS):
+                _PROVIDERS.append(ppocr.Reader())
+    except Exception:  # noqa: BLE001 — sin onnxruntime u OpenCV, sin lector
+        pass
+
+
 def reader():
     """El primer proveedor disponible, o None."""
+    _builtin()
     for p in providers():
         try:
             if p.available()[0]:
