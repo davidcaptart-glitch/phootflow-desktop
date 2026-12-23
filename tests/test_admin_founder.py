@@ -154,12 +154,34 @@ FILAS = [
 ]
 
 
+class FalsoAdmin:
+    """Ningún método: si la ventana intentara hablar con Supabase, AttributeError (nunca el servidor de David)."""
+
+
 class Pestana(unittest.TestCase):
+    def setUp(self):
+        from unittest import mock
+
+        import admin_licencias as AL
+        from PySide6.QtWidgets import QMessageBox
+
+        def nunca(*a, **k):
+            raise AssertionError(f"la prueba no puede leer admin.env ni conectar: {a}")
+
+        def aviso(_parent, titulo, texto, *a, **k):        # un modal en offscreen se queda esperando para siempre
+            raise AssertionError(f"aviso inesperado «{titulo}»: {texto}")
+
+        for p in (mock.patch.object(AL, "service_key", nunca), mock.patch.object(AL, "Admin", nunca),
+                  mock.patch.object(QMessageBox, "warning", aviso), mock.patch.object(QMessageBox, "critical", aviso),
+                  mock.patch.object(QMessageBox, "question", aviso), mock.patch.object(QMessageBox, "information", aviso)):
+            p.start()
+            self.addCleanup(p.stop)
+
     def test_pestana_y_captura(self):
         import admin_licencias_founder_gui as AFG
         import admin_licencias_gui as G
         app = G.make_app()
-        w = G.AdminWindow()
+        w = G.AdminWindow(FalsoAdmin())
         w.founders_tab._f = FalsoFounders(FILAS)
         w.founders_tab.set_catalogo(CAT)
         w.tabs.setTabVisible(3, True)
