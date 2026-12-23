@@ -109,6 +109,18 @@ class LibraryWindowTest(unittest.TestCase):
         p.show_asset(None)
         self.assertFalse(p.type.isEnabled())
 
+    def test_panel_se_vacia_al_cambiar_de_entidad(self):
+        self.win.show_entity(self.club["ref"])
+        self.win.pick_asset(self.crest["id"])
+        self.assertEqual(self.win.panel.title.text(), "escudo.png")
+        self.win.show_entity(self.team["ref"])                         # otra entidad: el escudo era del club
+        self.assertIsNone(self.win.panel.aid)
+        self.assertEqual(self.win.panel.title.text(), "Elige un archivo")
+        self.win.pick_asset(self.photo["id"])                          # elegir en la nueva sigue igual
+        self.assertEqual(self.win.panel.title.text(), "foto.png")
+        self.win.pick_asset(self.photo["id"])
+        self.assertEqual(self.win.panel.title.text(), "foto.png")
+
     def test_open_asset_in_module(self):
         self.win.open_asset(self.photo["id"])
         self.assertEqual(self.host.opened, [("studio", self.photo["path"])])

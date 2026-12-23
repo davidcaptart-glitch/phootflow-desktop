@@ -672,8 +672,12 @@ class AssetPanel(QScrollArea):
 
     # ---------------------------------------------------------- contenido
     def set_context(self, ref: str | None, step: dict | None = None) -> None:
-        """La entidad (y el paso) desde donde se mira: cambia «quién lo ve», la revisión y la línea de dónde está."""
+        """La entidad (y el paso) desde donde se mira: cambia «quién lo ve», la revisión y la línea de dónde está.
+        Otra entidad = el archivo elegido era de la de antes: el panel se vacía (no se queda con lo de otra)."""
+        changed = ref != getattr(self, "ref", None)
         self.ref, self.step = ref, step
+        if changed and getattr(self, "aid", None):
+            self.show_asset(None)
 
     def _fill_usage(self, card: dict) -> None:
         """«Dónde se usa»: un botón por documento (clic = abrirlo en su módulo); oculto si no hay nada."""
