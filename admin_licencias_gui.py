@@ -24,6 +24,8 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComb
 import admin_licencias as AL
 import admin_licencias_comercial as AC
 import admin_licencias_comercial_gui as ACG
+import admin_licencias_founder as AF
+import admin_licencias_founder_gui as AFG
 import derechos as D
 import theme as T
 
@@ -389,6 +391,8 @@ class AdminWindow(QWidget):
         self.planes_tab = ACG.PlanesTab(self, self._call)
         self.tabs.addTab(self.cat_tab, "Catálogo")
         self.tabs.addTab(self.planes_tab, "Planes")
+        self.founders_tab = AFG.FoundersTab(self, self._call)       # D-272 (migración 011)
+        self.tabs.addTab(self.founders_tab, "Founders")
         self._comercial(None)
         self._sel()
 
@@ -413,9 +417,13 @@ class AdminWindow(QWidget):
         self.catalogo = cat
         for i in (1, 2):
             self.tabs.setTabVisible(i, cat is not None)
+        founders = cat is not None and self.founders_tab.disponible() if self.adm is not None else False
+        self.tabs.setTabVisible(3, founders)
         self.contratacion.set_catalogo(cat)
         self.cat_tab.set_catalogo(cat)
         self.planes_tab.set_catalogo(cat)
+        if founders:
+            self.founders_tab.set_catalogo(cat)
 
     def reload_catalogo(self):
         cat = self._call(lambda: self.com.catalogo() if self.com.disponible() else None)
@@ -428,7 +436,7 @@ class AdminWindow(QWidget):
             if self.adm is None:
                 self.adm = AL.Admin(os.environ.get("PHOOTFLOW_SUPABASE_URL") or AL.SUPABASE_URL, AL.service_key())
             return fn(*a, **k) if callable(fn) else getattr(self.adm, fn)(*a, **k)
-        except (SystemExit, AC.ErrorComercial) as e:  # admin_licencias informa de los errores así
+        except (SystemExit, AC.ErrorComercial, AF.ErrorFounder) as e:  # admin_licencias informa de los errores así
             QApplication.restoreOverrideCursor()
             if reraise and isinstance(e, reraise):
                 raise

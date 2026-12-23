@@ -20,7 +20,7 @@ Antes, lo de la cuenta (`identity_encender.md`). Después:
 4. **Abrir tu cuenta de Stripe** con tus datos de vendedor y dejarla en modo de pruebas. Gratis: no hay alta ni cuota.
 5. **Poner en Stripe los productos y sus precios**, activar los impuestos, el portal del cliente y los reintentos de
    14 días, y crear una clave limitada. Gratis.
-6. **Darme el visto bueno para** aplicar las dos migraciones, subir las dos funciones al proyecto de pruebas y meter
+6. **Darme el visto bueno para** aplicar las migraciones (008, 010 y, para los founders, 011), subir las dos funciones al proyecto de pruebas y meter
    allí las claves de Stripe (las metes tú, nunca por el chat). Gratis.
 7. **Probar una compra** con las tarjetas de prueba de Stripe. Gratis: no se cobra nada.
 8. **Abrir la venta de verdad**: lo mismo en el proyecto real y Stripe en modo real. Desde entonces, Supabase Pro
@@ -123,6 +123,9 @@ Primero en `phootflow-pruebas` con Stripe en **modo de pruebas**; en `phootflow`
   (el aviso de Stripe quita el acceso al final); reprocesar un aviso que falló; alargar la prueba; liberar sin el
   límite del cliente; contratar a mano sin tocar lo de Stripe; conceder y quitar; un plan solo si su precio de
   Stripe cuadra.
+- Probado en local: los founders (D-272, migración 011): 5 pruebas de SQL, 3 de Node con correo simulado y las del
+  panel. Cubren invitar, aceptar solo con ese correo verificado, un solo uso, caducar, reenviar (el enlace anterior
+  deja de valer), cambiar a «todo» y a sin fin, retirar, el historial, la auditoría y que Stripe no se entera.
 - No probado así: Stripe de verdad (la forma real de sus objetos, Checkout, Tax, el portal y los reintentos), Deno,
   PostgREST y `verify_jwt`. Eso es el paso 11.
 - **Falta, y no es de L2**:

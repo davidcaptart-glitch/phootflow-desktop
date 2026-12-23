@@ -7,7 +7,7 @@ export interface Correo {
 }
 
 const fecha = (iso: string) => new Date(iso).toLocaleDateString("es-ES", { day: "numeric", month: "long",
-  year: "numeric", timeZone: "Europe/Madrid" });
+  year: "numeric", timeZone: "UTC" });   // como las fechas de fin (fin del día en UTC)
 
 // La invitación founder. Sin precio ni tarjeta: no hay nada que pagar.
 export function invitacionFounder(o: { para: string; enlace: string; nombres: string[]; hasta: string | null;

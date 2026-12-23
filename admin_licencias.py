@@ -58,8 +58,10 @@ class Admin:
         self.key = key
         self.opener = opener
 
-    def _req(self, method: str, path: str, body=None):
+    def _req(self, method: str, path: str, body=None, schema: str | None = None):
         h = {"apikey": self.key, "Content-Type": "application/json", "Prefer": "return=representation"}
+        if schema:  # funciones de otro esquema (p. ej. rpc/founder_lista en «licencia»)
+            h["Content-Profile"] = h["Accept-Profile"] = schema
         if self.key.startswith("eyJ"):  # clave service_role antigua (JWT)
             h["Authorization"] = "Bearer " + self.key
         data = None if body is None else json.dumps(body).encode()

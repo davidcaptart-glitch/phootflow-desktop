@@ -73,6 +73,7 @@ aprobados el 22/12, así que Precios y Compra esperan. «Listo» y Licencias no 
 | **Legado** (las claves de hoy) | PF-ALL sin fin, que pasa a ser PAID | Ya la tienen; se vincula a la cuenta | D-77, D-144 | Contratación `legado` (003) y `vincular` (005) | Nada |
 | **Equipos** (organización) | Asientos que se asignan a miembros; mínimo 2 | Compra de la organización | D-75; modelo_comercial §7 | **Nada**: la 009 (asientos) no está escrita y necesita la 006 de COLLABORATION | 009, `asiento_asignar` con bloqueo (R-20), compra con cantidad y la pantalla de la organización |
 | **Préstamo de puestos** | Un asiento de la empresa prestado a cualquier cuenta, solo para los proyectos enlazados de esa empresa | Lo presta quien administra la organización | D-229, D-230 (modifica la regla «solo miembros») | **Nada** | Va sobre la 009; plazo y devolución, por decidir |
+| **Founder** (D-272) | Lo que se le marque: familias, espacios o «todo». Gratis, sin precio, tarjeta ni Stripe, y sin los límites de la gratuita. Indefinido o hasta una fecha | Invitación por correo desde el backoffice; la acepta con su cuenta PhootFlow de ese correo verificado | D-272 | Migración 011 (sin aplicar), acciones `founder_*` de `admin`, `tienda founder`, `founder` en `mis_licencias`, pestaña «Founders» del panel | Correo real (Brevo), la página `/founder` y el bloque «Founder» en Mi cuenta (IDENTITY), y decidir cuántos |
 
 ## 2. Recorrido del cliente, pantalla a pantalla
 
@@ -727,6 +728,34 @@ y `plan_activo`. Falta de §8.1: editar productos y composiciones con `migrar_cl
 **solo añadir**: un disparador rechaza `update` y `delete` (como la actividad de COLLABORATION). Las acciones con
 dinero (devolución, conceder un producto sin pago, cambiar un plan) exigen motivo. Además, todo cambio de licencias
 sigue dejando su fila en `historial` (`quien` = `admin:<correo>`), así el panel de la licencia lo enseña como hoy.
+
+### 8.3 bis Founders (D-272)
+
+Personas que usan PhootFlow gratis con lo que se les marque. **No hay sistema aparte**: lo que tienen son concesiones
+(003) de su licencia personal con motivo `founder:<invitación>`, y cada paso queda en `historial` y en la auditoría.
+
+- **Invitar** (solo `owner`, permiso `founder.invitar`; `soporte` lo ve con `founder.ver`): correo, opciones, hasta
+  cuándo (indefinido o una fecha) y una nota interna, que no va en el correo. Un founder vivo por correo: se cambia el
+  que hay.
+- **Opciones**: una lista de códigos del catálogo (familias PF-… y espacios WS-…) o `["todo"]`. Se traducen con la
+  composición vigente de cada producto al aceptar y al cambiarlas. «Todo» = todos los derechos activos del catálogo
+  en ese momento: un derecho nuevo no se añade solo, y cambiar las opciones lo recalcula.
+  Así lo entiendo: «cualquier opción» = marcas qué le das y «todo» es una opción más. **Otra lectura posible**: que el
+  founder elija lo que quiera al aceptar. No la he hecho porque deja la concesión en manos de quien la recibe y
+  D-272 dice «todo desde el backoffice».
+- **Invitación**: token de 32 bytes, guardado solo como huella SHA-256. Vale 14 días y se usa una sola vez. Solo la
+  acepta una cuenta activa con **ese correo verificado**. **Reenviar** crea un token nuevo y anula el anterior.
+  **Retirar** acaba ahora lo concedido; la cuenta y los archivos no se tocan. **Cambiar** termina las concesiones de
+  antes y pone las nuevas, así que el historial se conserva.
+- **Correo**: `_shared/correo.ts` (`invitacionFounder`), sin precio ni tarjeta. Aún no hay proveedor (Brevo, D-17):
+  hasta entonces, `admin` devuelve el enlace a quien invita, una sola vez, y en las pruebas hay un buzón simulado.
+- **Aceptar**: `tienda` acción `founder` con la sesión de la cuenta. `mis_licencias` trae `founder` (`nombres`,
+  `hasta`, `desde`) en la licencia: «Founder», sin precio ni suscripción.
+- **Panel de David** (`admin_licencias_founder*.py`): pestaña «Founders» con la lista, invitar, cambiar, reenviar,
+  retirar e historial. Sin correo automático, enseña el correo para copiarlo. Las fechas van en UTC, como el fin de
+  día de las concesiones.
+- **Por decidir** (D-272): cuántos founders. La página `/founder` de la web de cuenta y el bloque «Founder» de
+  Licencias son de IDENTITY y de Diseño.
 
 ### 8.4 Coordinación con «Registro de errores»
 
