@@ -26,7 +26,7 @@ DTF = register(Workspace(
                ("gang_sheet", "Planchas", "development"),
                ("cut", "Corte", "development"),
                ("preflight", "Preflight", "development"),
-               ("export", "Exportar para el RIP", "planned")),
+               ("export", "Exportar", "development")),
     integrations=(("flow_assets", "Diseños por referencia en la biblioteca", "development"),
                   ("production", "Perfiles de producción", "development"),
                   ("fashion", "«Enviar a DTF» de las zonas de impresión", "planned")),

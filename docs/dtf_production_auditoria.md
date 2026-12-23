@@ -398,6 +398,26 @@ usa las suyas).
   ajustes y perfil): si algo cambia, dice que hay que volver a revisar. No es un paso que deshacer.
 - Página «Preflight»: en un hilo, con progreso y Cancelar; «Ir a…» lleva al diseño o la plancha; informe en texto.
 
+### Fase 7 hecha (23/12/2026): exportar la plancha
+
+- `dtf/export.py` (sin Qt en la ventana): sale de los diseños preparados a resolución completa, nunca de miniaturas. Cada
+  diseño se lleva una vez a su tamaño × ppp (alfa premultiplicado), se le calcula el blanco a esa resolución y se deja en un
+  temporal ya girado; la plancha se escribe por franjas de 256 filas en un PNG que se comprime sobre la marcha, color y
+  máscara a la par. Después **se vuelve a leer**: suma de control de cada bloque, medida, ppp, tinta total y dónde cae cada
+  copia, al píxel.
+- Archivos: `_color.png` (RGBA, ppp, sRGB), `_blanco.png` (grises, clara u oscura según el perfil), `_corte.svg/.dxf/.pdf`,
+  `_ficha.txt` (medidas, copias, SHA-256, valores del taller y cuáles son punto de partida) y, si se quiere, un ZIP. La
+  plancha entera sale en espejo solo si el perfil lo pide.
+- Nunca pisa («-2» en todos a la vez); todo se escribe como `.part` y toma su nombre al final: cancelar o fallar no deja nada.
+- Página «Exportar» (también el Exportar del carril): pasa el preflight si hace falta y pregunta si hay errores; en un hilo,
+  con progreso y Cancelar. Lo exportado queda en `doc["exports"]` y se cuenta a LIBRARY.
+- Medido con `python tools/medir_exportar_dtf.py`: film de 58 × 300 cm a 300 ppp (6850 × 35 433 px, 971 MB sin comprimir),
+  64 copias: 28 s con colores planos (7 MB) y 56 s con textura de foto (318 MB); exportar sube el pico de memoria unos
+  230 MB, no los 971. El límite está en un solo diseño muy grande, que sí va entero en memoria mientras se prepara.
+
+No se hace: canal de blanco con nombre dentro del archivo (D-115, primer RIP) ni el arte en PDF (los motores comunes no
+escriben la imagen con su transparencia y sus tintas como la pide un RIP de DTF; no se inventa).
+
 ### Texto original de las decisiones pendientes
 
 1. **Orden**: ¿DTF adelanta al piloto SIGNAGE y a TATTOO (y hace él la extracción H5a del motor de producción)?

@@ -10,7 +10,8 @@ Fases 1 a 4 (docs/dtf_production_auditoria.md §13): lo que existe de verdad.
 - Planchas (fase 4, dtf/sheet_ui.py): film en mm, colocación automática rectangular y edición a mano.
 - Valores de DTF del taller (fase 5, dtf/profile_ui.py) y Corte (fase 5, dtf/cut_ui.py).
 - Preflight (fase 6, dtf/preflight_ui.py): qué revisar, dónde, por qué y cómo se arregla.
-Las secciones de las fases siguientes (planchas, tinta blanca, preflight, exportar) se ven en la navegación,
+- Exportar (fase 7, dtf/export_ui.py): la plancha a tamaño real, con progreso, Cancelar y comprobación.
+Las secciones que el catálogo tenga aún por hacer se ven en la navegación,
 pero no se pueden pulsar hasta que existan.
 """
 from __future__ import annotations
@@ -26,6 +27,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog
                                QToolButton, QVBoxLayout, QWidget)
 
 import dtf.cut_ui as DCU
+import dtf.export_ui as DEU
 import dtf.model as DM
 import dtf.preflight_ui as DFP
 import dtf.prep_ui as DPU
@@ -47,7 +49,7 @@ LINK_TEXT = {"ok": "", "modified": "El archivo ha cambiado desde que se añadió
 # (icono, texto, existe ya): el orden de la especificación (§17)
 SECTION_KEYS = {"dashboard": "panel", "panel": "panel", "job": "job", "designs": "designs", "prep": "prep",
                 "white": "white", "sheets": "gang_sheet", "gang_sheet": "gang_sheet", "cut": "cut",
-                "preflight": "preflight"}
+                "preflight": "preflight", "export": "export"}
 
 
 def _label(text: str, kind: str = "") -> QLabel:
@@ -102,6 +104,7 @@ class DtfView(QWidget):
         self.sheets = self.frame.add_page("gang_sheet", "Planchas", "layers", DSU.SheetPage(self))
         self.cut = self.frame.add_page("cut", "Corte", "vector", DCU.CutPage(self))
         self.preflight = self.frame.add_page("preflight", "Preflight", "check", DFP.PreflightPage(self))
+        self.export = self.frame.add_page("export", "Exportar", "export", DEU.ExportPage(self))
         self.frame.add_planned()          # lo que quede por hacer, del catálogo
         self.frame.pageChanged.connect(self._go)
         for seq, fn in ((QKeySequence.Undo, self.undo), (QKeySequence.Redo, self.redo),
@@ -161,7 +164,7 @@ class DtfView(QWidget):
 
     def _dashboard_page(self) -> QWidget:
         page = VK.Page("Panel de producción", "Un trabajo reúne los diseños de un cliente o de un pedido, con su "
-                       "perfil de producción. Planchas, preflight y exportación llegan en las fases siguientes.")
+                       "perfil de producción. Prepáralos, ponles su tinta blanca, colócalos en planchas y expórtalos a tamaño real.")
         page.primary("  Nuevo trabajo", "plus").clicked.connect(self.new_job)
         grid = QGridLayout()
         grid.setSpacing(10)
@@ -364,6 +367,12 @@ class DtfView(QWidget):
             self.cut.refresh()
         elif key == "preflight":
             self.preflight.refresh()
+        elif key == "export":
+            self.export.refresh()
+
+    def export_current(self) -> None:
+        """El Exportar del carril: la página, para ver qué va a salir antes de pulsar."""
+        self.show_section("export")
 
     def show_section(self, key: str) -> None:
         self.frame.go(SECTION_KEYS.get(key, "panel"))
@@ -378,6 +387,7 @@ class DtfView(QWidget):
     # ------------------------------------------------------------------ trabajos
     def _set_doc(self, doc: dict | None) -> None:
         self.preflight.job_changed()
+        self.export.job_changed()
         self.doc = doc
         self.hist = FH.History(doc) if doc is not None else None
         if doc is not None:
@@ -507,6 +517,10 @@ class DtfView(QWidget):
             self.save_timer.start()
         self._refresh_actions()
 
+    @staticmethod
+    def when(t: float) -> str:
+        return _when(t)
+
     def note_record(self) -> None:
         """Guarda con el trabajo algo que no es una decisión (el informe del preflight, lo exportado): sin paso que
         deshacer."""
@@ -559,6 +573,7 @@ class DtfView(QWidget):
 
     def shutdown(self) -> None:
         self.preflight.job_changed()
+        self.export.shutdown()
         self.save_now()
 
     def release_view(self, env: str, view) -> None:  # DTF aún no pide vistas prestadas al Shell
@@ -811,6 +826,8 @@ class DtfView(QWidget):
                 self.cut.refresh()
             elif self.pages.currentWidget() is self.preflight:
                 self.preflight.refresh()
+            elif self.pages.currentWidget() is self.export:
+                self.export.refresh()
         finally:
             self._loading = False
 
