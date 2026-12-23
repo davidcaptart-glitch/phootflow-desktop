@@ -7,6 +7,8 @@
 - Una capa recortada sobre otra no es una parte: es pintura de la de debajo.
 - `tex`: PNG de la capa sola, solo si tiene más de un color; `box` = lo que cubre, en mm. Pasado el borde se alarga el color
   de al lado, para que la costura no enseñe el fondo.
+- `by="stroke"`: como por capas, pero ningún trazo mide menos de `THIN` mm, para sacar un cuerpo de una línea fina.
+  `by="profile"`: cada objeto, su curva tal cual (`subs`: puntos en mm y si cierra), para tornearla.
 - Un SVG se lee siempre como no fiable (sin rutas, sin entidades, con límites). El dibujo nunca se modifica.
 """
 from __future__ import annotations
@@ -21,6 +23,7 @@ PX_MM = 25.4 / 96
 WORK = 4000.0
 TEX = 1024                       # lado largo de la textura de una capa
 ALPHA = 0.5
+THIN = 2.0                       # mm
 
 
 def _open(path: str) -> tuple[dict, str]:
@@ -50,7 +53,8 @@ def _by_paint(n: dict) -> bool:
     return any(c.get("clip") or _by_paint(c) for c in n.get("children", ()))
 
 
-def _areas(n: dict, m, out: list) -> None:
+def _areas(n: dict, m, out: list, thin: float = 0.0) -> None:
+    """Lo que pinta el nodo, en `out`. `thin` = lo menos que mide un trazo, en unidades del dibujo."""
     import vector_geom as VG
     import vector_model as VM
     import vector_offset as VO
@@ -64,7 +68,7 @@ def _areas(n: dict, m, out: list) -> None:
     if n.get("type") == "group":
         for q in [VM.IDENTITY] + (VSY.transforms(n["symmetry"]) if n.get("symmetry") else []):
             for c in n.get("children", ()):
-                _areas(c, VG.mul(m, q), out)
+                _areas(c, VG.mul(m, q), out, thin)
         return
     st = n.get("style") or {}
     k = VR.qtransform(m)
@@ -76,7 +80,7 @@ def _areas(n: dict, m, out: list) -> None:
         if VW.has_profile(st) and n.get("type") != "text":
             p = VW.outline(n)
         else:
-            w = float(st.get("stroke_w", 1.0))
+            w = max(float(st.get("stroke_w", 1.0)), thin / max(abs(m[0] * m[3] - m[1] * m[2]) ** 0.5, 1e-9))
             z = 200.0 / max(w, 1e-6)                      # el trazo, en grande: sus curvas salen finas
             big = VR.qtransform([z, 0, 0, z, 0, 0]).map(VR.node_qpath(n))
             p = VO._stroker(w * z, st.get("cap", "butt"), st.get("join", "miter"), 4.0,
@@ -179,11 +183,11 @@ def _color(img: np.ndarray) -> tuple[str, bool]:
     return "#%06X" % top, bool((np.abs(c.astype(int) - rgb).max(axis=1) <= 3).mean() > 0.9995)
 
 
-def _layer(run: list[dict], root_m, to_mm, px: float) -> dict | None:
+def _layer(run: list[dict], root_m, to_mm, px: float, thin: float = 0.0) -> dict | None:
     """Una capa y lo que lleva recortado encima; None si no enseña nada. `px` = mm de un píxel del dibujo."""
     L, paint = run[0], _by_paint(run[0])
     paths: list = []
-    _areas({**L, "opacity": 1.0}, root_m, paths)
+    _areas({**L, "opacity": 1.0}, root_m, paths, thin)
     if paint:
         import vector_geom as VG
         b = VG.subs_bbox(VG.world_subs(L, root_m))
@@ -220,6 +224,47 @@ def _layer(run: list[dict], root_m, to_mm, px: float) -> dict | None:
             "box": [*lo.tolist(), *hi.tolist()], "from_paint": paint, "shape": shape, "sig": h.hexdigest()}
 
 
+def _curves(n: dict, m, px: float, to_mm, out: list) -> None:
+    """Cada objeto con su curva, sin su grosor."""
+    import vector_geom as VG
+    import vector_model as VM
+    import vector_render as VR
+    if not n.get("visible", True) or n.get("type") in ("image", "raster", "text"):
+        return
+    m = VG.mul(m, n.get("transform", VM.IDENTITY))
+    if n.get("type") == "group":
+        for c in n.get("children", ()):
+            _curves(c, m, px, to_mm, out)
+        return
+    st, subs = n.get("style") or {}, []
+    if n.get("type") == "brush":
+        q = np.array([q[:2] for q in n.get("pts") or []], float).reshape(-1, 2)
+        polys = [q @ np.array([[m[0], m[1]], [m[2], m[3]]]) + [m[4], m[5]]]
+    else:
+        p = VR.node_qpath(n)
+        b = p.boundingRect()
+        z = WORK / max(b.width(), b.height(), 1e-9)       # en grande: las curvas salen finas
+        big = VR.qtransform([z, 0, 0, z, 0, 0]).map(VR.qtransform(m).map(p))
+        polys = [np.array([(q.x() / z, q.y() / z) for q in poly], float) for poly in big.toSubpathPolygons()]
+    for q in polys:
+        q = q[np.r_[True, np.linalg.norm(np.diff(q, axis=0), axis=1) > 1e-9]] if len(q) else q
+        size = float(np.ptp(q, axis=0).max()) if len(q) else 0.0
+        if len(q) < 2 or size < 1e-6:
+            continue
+        shut = len(q) > 3 and np.linalg.norm(q[0] - q[-1]) < 1e-6 * size or bool(st.get("fill")) and not st.get("stroke") and len(q) > 2
+        q = q[:-1] if np.linalg.norm(q[0] - q[-1]) < 1e-6 * size else q
+        subs.append({"pts": np.round(to_mm(q), 4).tolist(), "closed": bool(shut)})
+    if not subs:
+        return
+    color = next((c[:7].upper() for c in (st.get("fill"), st.get("stroke")) if isinstance(c, str) and c.startswith("#") and len(c) >= 7), "#C8C8C8")
+    h = hashlib.sha256()
+    for s in subs:
+        h.update(np.round(np.array(s["pts"]) / px * 100).astype(np.int64).tobytes() + (b"o" if s["closed"] else b"|"))
+    shape = h.hexdigest()
+    out.append({"id": n["id"], "name": n.get("name") or "Perfil", "subs": subs, "color": color, "tex": None, "box": None, "shape": shape,
+                "sig": hashlib.sha256((shape + color).encode()).hexdigest()})
+
+
 def read(path: str, scale: float = PX_MM, by: str = "layer", board: int = 0) -> dict:
     """Las capas visibles, de atrás adelante, en mm: x = 0 en el centro de la mesa, y = 0 en su borde de abajo.
 
@@ -238,6 +283,11 @@ def read(path: str, scale: float = PX_MM, by: str = "layer", board: int = 0) -> 
 
     def to_mm(p):
         return np.column_stack([(p[:, 0] - cx) * scale, (base - p[:, 1]) * scale])
+    if by == "profile":
+        got: list = []
+        for L in VM.layers(doc):
+            _curves(L, root_m, scale, to_mm, got)
+        return {"kind": kind, "path": os.path.abspath(path), "scale": float(scale), "by": by, "board": int(board), "layers": got, "skipped": []}
     groups = [(VM.layers(doc), root_m)]
     if by == "object":
         groups = [([dict(c, visible=c.get("visible", True) and L.get("visible", True)) for c in L["children"]],
@@ -253,7 +303,8 @@ def read(path: str, scale: float = PX_MM, by: str = "layer", board: int = 0) -> 
         for run in runs:
             if not run[0].get("visible", True):
                 continue
-            got = _layer([run[0]] + [n for n in run[1:] if n.get("visible", True)], m, to_mm, scale)
+            got = _layer([run[0]] + [n for n in run[1:] if n.get("visible", True)], m, to_mm, scale,
+                         THIN / scale if by == "stroke" else 0.0)
             if got is None:
                 skipped.append(f"«{run[0].get('name')}» no tiene nada relleno")
             else:

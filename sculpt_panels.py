@@ -27,6 +27,7 @@ from render3d.gizmo import show
 from render3d.pbr import grid_step
 from render3d.views import VIEWS
 from sculpt import doc as D
+from sculpt import lathe as LA
 from sculpt_canvas import ACCENT, MAX_PX, MIN_PX, SculptViewer
 
 tr = SL.tr
@@ -45,8 +46,9 @@ GROUPS = (
                           ("remesh", "Remallar", "Reparte la malla de la parte para seguir esculpiendo", 1),
                           ("subdivide", "Subdividir", "Más detalle: cada triángulo de la parte, en cuatro", 1),
                           ("reduce", "Reducir", "Menos triángulos, la misma forma. Lo tapado con la máscara no cambia", 1))),
-    ("Desde VECTOR", (("puff", "Inflar un dibujo", "Un dibujo de VECTOR o un SVG: cada capa, una parte", 1), ("lathe", "Tornear un perfil", "", 0),
-                      ("ribbon", "Extruir un trazo", "", 0))),
+    ("Desde VECTOR", (("puff", "Inflar un dibujo", "Un dibujo de VECTOR o un SVG: cada capa, una parte", 1),
+                      ("lathe", "Tornear un perfil", "Un perfil girado alrededor de un eje: un jarrón, una seta, un sombrero", 1),
+                      ("ribbon", "Extruir un trazo", "Un trazo con grosor: cada capa, una parte llana", 1))),
 )
 NAMES = {k: n for _g, ts in GROUPS for k, n, _t, _ok in ts}
 BRUSHES = ("clay", "draw", "smooth", "grab", "inflate", "flatten", "pinch", "plane_cut", "mask")
@@ -315,6 +317,8 @@ class Ui(QObject):
         # --- Desde VECTOR
         w, r = self._opts("vector")
         r.addWidget(button("Traer un dibujo…", self.v.bring_drawing, "De VECTOR o un SVG: cada capa, una parte", True))
+        r.addWidget(button("Tornear un perfil…", lambda: self.v.press("lathe"), "Añade a la figura un perfil girado alrededor de un eje"))
+        r.addWidget(button("Extruir un trazo…", lambda: self.v.press("ribbon"), "Añade a la figura un trazo con grosor"))
         self.again = button("Poner al día", self.v.refresh_drawing, "Vuelve a leer el dibujo. Lo esculpido no se toca")
         r.addWidget(self.again)
         self.depth_btn = button("Profundidad", lambda: self.v.set_step(True), "Grosor, relieve y adelanto de cada parte")
@@ -384,7 +388,8 @@ class Ui(QObject):
         v = self.v
         m.clear()
         for it in (("Nueva figura", "Ctrl+N", v.new_doc), ("Abrir…", "", v.open_dialog), ("Cambiar el nombre…", "", v.rename), None,
-                   ("Traer un dibujo de VECTOR o un SVG…", "Ctrl+I", v.bring_drawing), ("Exportar…", "Ctrl+E", v.export_dialog),
+                   ("Traer un dibujo de VECTOR o un SVG…", "Ctrl+I", v.bring_drawing),
+                   ("Tornear un perfil…", "", lambda: v.press("lathe")), ("Extruir un trazo…", "", lambda: v.press("ribbon")), ("Exportar…", "Ctrl+E", v.export_dialog),
                    ("Enviar a RENDER", "", v.to_render), None,
                    ("Deshacer", "Ctrl+Z", v.undo), ("Rehacer", "Ctrl+Y", v.redo), None,
                    ("Guardar una versión", "Ctrl+S", lambda: v.save_now(True)), ("Duplicar la figura", "", v.duplicate)):
@@ -746,6 +751,13 @@ class Ui(QObject):
         self.on.setAccessibleName(tr("Sobre qué parte"))
         self.on.activated.connect(lambda _i: self.v.set_seat(self.seat.currentData(), self.on.currentData()))
         p.addWidget(self.on)
+        self.axis = QComboBox()
+        self.axis.setAccessibleName(tr("Eje del torneado"))
+        self.axis.setToolTip(tr("Por qué lado del perfil pasa el eje"))
+        for k, t_ in LA.AXES.items():
+            self.axis.addItem(tr("Eje: ") + tr(t_).lower(), k)
+        self.axis.activated.connect(lambda _i: self.v.set_axis(self.axis.currentData()))
+        p.addWidget(self.axis)
         self.twin = QCheckBox(tr("Igual al otro lado"))
         self.twin.setToolTip(tr("Para una oreja o un brazo dibujados una vez, o para que los dos lados sean idénticos"))
         self.twin.clicked.connect(lambda on: self.v.set_twin(on))
@@ -801,7 +813,7 @@ class Ui(QObject):
         self.name.setText(self.name.fontMetrics().elidedText(doc["name"], Qt.ElideRight, 150) + "  ▾")
         have = bool(doc["parts"])
         self.out.setEnabled(have)
-        self.again.setEnabled(bool(doc.get("source")))
+        self.again.setEnabled(bool(D.sources(doc)))
         self.depth_btn.setEnabled(have)
         self.step.setVisible(v.step and have)
         self.title.setText(tr("Profundidad" if v.step and have else "Malla y capas"))
@@ -849,7 +861,14 @@ class Ui(QObject):
         self.why.setText((tr("Propuesta: ") + tr(p["why"])) if p["why"] else "")
         own = p["own"]
         if own:
-            self.why.setText(tr(OWN) if own["kind"] == "mesh" else "")
+            self.why.setText(tr(OWN) if own["kind"] == "mesh" else tr("Torneada") if own["kind"] == "lathe" else "")
+        lathed = bool(own) and own["kind"] == "lathe"
+        self.axis.setVisible(lathed)
+        if lathed:
+            self.axis.setCurrentIndex(max(0, self.axis.findData(own["axis"])))
+            self.axis.setEnabled(not v.is_sculpted(p["id"]))
+            self.axis.setToolTip(tr("Ya está esculpida: para cambiar el eje, quita antes lo esculpido" if v.is_sculpted(p["id"]) else
+                                    "Por qué lado del perfil pasa el eje"))
         self.why.setVisible(bool(self.why.text()))
         self.back_to.setVisible(bool(p["why"]) and not own)
         for w in (self.amount["thickness"], self.amount["inflate"], self.amount["back"], self.seat, self.twin):

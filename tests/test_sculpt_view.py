@@ -170,6 +170,31 @@ class TestVentana(Base):
         self.assertEqual((w.tris(w.sel), w.part["own"]), (n, None))
         self.assertFalse(w.remake("remesh", 5_000_000))
 
+    def test_tornear_y_extruir_se_suman_a_la_figura(self):
+        w, n = self.w, len(self.w.model.doc["parts"])
+        path = os.path.join(self.tmp.name, "perfil.pfvector")
+        d = VM.new_document(400, 400, "p")
+        d["root"]["children"] = [SD.layer("Seta", VM.path([{"nodes": [VM.corner(200, 100), VM.corner(280, 170), VM.corner(220, 180), VM.corner(220, 300),
+                                                                      VM.corner(200, 300)], "closed": False}], SD.line("#AA3322", 3), "Seta"))]
+        VM.save(d, path)
+        w._open_path = lambda *_a: path
+        w.press("lathe")
+        self.wait()
+        self.assertEqual((len(w.model.doc["parts"]), w.part["name"], w.part["own"]["axis"]), (n + 1, "Seta", "left"))
+        self.assertFalse(w.ui.axis.isHidden())
+        self.assertTrue(w.ui.amount["thickness"].isHidden())
+        w.set_axis("right")
+        self.wait()
+        w.press("ribbon")
+        self.wait()
+        self.assertEqual((w.part["name"], w.part["own"], w.ui.axis.isHidden()), ("Seta", None, True))
+        self.assertEqual(self.names()[-3:], ["Tornear un perfil", "Eje del torneado", "Extruir un trazo"])
+        for _ in range(3):
+            w.undo()
+            self.wait()
+        self.assertEqual(len(w.model.doc["parts"]), n)
+        w._open_path = lambda *_a: ""
+
     def test_alto(self):
         w = self.w
         w.set_height(150)

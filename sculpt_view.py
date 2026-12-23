@@ -265,6 +265,48 @@ class SculptView(QWidget):
                 self.ui.say("; ".join(skipped[:3]))
         return self.work(go, end, "Leyendo el dibujo…")
 
+    def bring_shape(self, how: str) -> None:
+        """Tornear un perfil o extruir un trazo: piden el dibujo."""
+        p = self._open_path(tr({"lathe": "El perfil que quieres tornear", "ribbon": "El trazo que quieres extruir"}[how]), tr("Dibujos") + " (*.pfvector *.svg)")
+        if p:
+            self.add_shape(how, p)
+
+    def add_shape(self, how: str, path: str) -> bool:
+        """Partes nuevas en la figura abierta desde los perfiles o los trazos de un dibujo. El dibujo no cambia."""
+        model, first = self.model, not self.model.doc["parts"]
+        name = os.path.splitext(os.path.basename(path))[0]
+
+        def go():
+            d = SR.read(path, by={"lathe": "profile", "ribbon": "stroke"}[how])
+            if not d["layers"]:
+                raise ValueError(tr("Ese dibujo no tiene ninguna línea ni forma a la vista"))
+            if len(d["layers"]) > 60:
+                raise ValueError(tr("Ese dibujo tiene demasiados objetos: deja a la vista solo los que quieras"))
+            if first:
+                model.doc["name"] = name[:200] or model.doc["name"]
+            return model.add_lathe(d) if how == "lathe" else model.add_ribbon(d)
+
+        def end(ids):
+            if self.step:
+                self.step = False
+            self.sel = ids[-1]
+            if first:
+                self.viewer.symmetry = PR.axis_of(model)
+                self.look_front()
+                self.docChanged.emit()
+            self._mark()
+            self.ui.sync()
+            self.ui.say(tr("Torneado. Si gira por el lado que no es, cambia el eje a la derecha") if how == "lathe" else
+                        tr("Hecho, con un grosor de partida: cámbialo a la derecha"))
+        return self.run({"lathe": "Tornear un perfil", "ribbon": "Extruir un trazo"}[how], go, end,
+                        {"lathe": "Torneando:", "ribbon": "Dando grosor:"}[how], refit=first)
+
+    def set_axis(self, axis: str) -> None:
+        """Por dónde gira el perfil de la parte torneada."""
+        p, model = self.part, self.model
+        if p and p["own"] and p["own"]["kind"] == "lathe" and p["own"]["axis"] != axis:
+            self.run("Eje del torneado", lambda: model.turn(p["id"], axis), text="Torneando:")
+
     def set_height(self, mm: float) -> None:
         """El alto de la figura recién traída: se vuelve a leer a ese tamaño."""
         src = self.model.doc.get("source")
@@ -295,16 +337,17 @@ class SculptView(QWidget):
 
     def refresh_drawing(self) -> None:
         """Pone al día las partes con el dibujo de ahora; lo esculpido no se toca."""
-        src, model = self.model.doc.get("source"), self.model
+        model = self.model
+        src = [s for s in D.sources(model.doc) if os.path.exists(s["path"])]
         if not src:
-            return
-        if not os.path.exists(src["path"]):
-            self.ui.say("El dibujo ya no está donde estaba")
+            if D.sources(model.doc):
+                self.ui.say("El dibujo ya no está donde estaba")
             return
         out: list[str] = []
 
         def go():
-            out.extend(model.refresh(SR.read(src["path"], src["scale"], by=src["by"], board=src["board"])))
+            for s in src:
+                out.extend(model.refresh(SR.read(s["path"], s["scale"], by=s["by"], board=s["board"])))
         self.run("Poner al día con el dibujo", go, lambda _g: self.ui.say(" ".join(out[:3]) or "El dibujo no ha cambiado"))
 
     # ------------------------------------------------------------------ profundidad
@@ -473,7 +516,7 @@ class SculptView(QWidget):
 
     def is_sculpted(self, pid: str) -> bool:
         own = D.get(self.model.doc, pid)["own"]
-        return bool(own and own["kind"] == "mesh") or D.Model.sculpted(self.model._mesh.get(pid))
+        return bool(own and (own["kind"] == "mesh" or own["kind"] == "lathe" and own.get("worked"))) or D.Model.sculpted(self.model._mesh.get(pid))
 
     def unsculpt(self, pid: str) -> None:
         model = self.model
@@ -547,6 +590,10 @@ class SculptView(QWidget):
             self.ui.sync()
             self.ui.tool_btn[k].setChecked(False)
             self.bring_drawing()
+        elif k in ("lathe", "ribbon"):
+            self.ui.brush()
+            self.ui.tool_btn[k].setChecked(False)
+            self.bring_shape(k)
         elif k in REMAKE:
             self.ui.brush()
             self.ui.tool_btn[k].setChecked(False)

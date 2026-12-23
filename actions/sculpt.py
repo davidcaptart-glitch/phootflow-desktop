@@ -39,6 +39,8 @@ ACTIONS = [
     _a("file.save_version", "Guardar una versión de la figura", ("Ctrl+S",), effect="disk", keywords="guardar"),
     _a("file.duplicate", "Duplicar la figura", effect="disk", keywords="copia"),
     _a("file.vector", "Traer un dibujo de VECTOR o un SVG…", ("Ctrl+I",), effect="disk", keywords="inflar capas personaje importar"),
+    _doc("file.lathe", "Tornear un perfil…", keywords="revolucion girar eje jarron vector svg"),
+    _doc("file.ribbon", "Extruir un trazo…", keywords="grosor linea plano vector svg"),
     _doc("file.refresh", "Poner la figura al día con su dibujo", keywords="actualizar vector enlazado"),
     _a("file.export", "Exportar la figura: GLB, OBJ o STL…", ("Ctrl+E",), effect="disk", keywords="imprimir 3d"),
     _a("file.to_render", "Enviar la figura a RENDER", effect="disk", keywords="imagen realista luz"),

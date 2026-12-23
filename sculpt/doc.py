@@ -138,7 +138,7 @@ def _painted(p: dict, L: dict, textures: dict) -> None:
     if L["tex"]:
         p["tex"] = hashlib.sha256(L["tex"]).hexdigest()
         textures[p["tex"]] = L["tex"]
-    p["link"] = {"layer": L["id"], "shape": L["shape"], "sig": L["sig"], "color": L["color"]}
+    p["link"] = {**_link(L), **({"src": p["link"]["src"]} if p["link"] and p["link"].get("src") else {})}
 
 
 def from_drawing(d: dict, name: str = "", height: float | None = None) -> tuple[dict, dict]:
@@ -146,12 +146,50 @@ def from_drawing(d: dict, name: str = "", height: float | None = None) -> tuple[
     if not d["layers"]:
         raise ValueError("El dibujo no tiene ninguna capa con algo relleno")
     doc, tex = new_doc(name or "Figura"), {}
-    doc["source"] = {k: d[k] for k in ("kind", "path", "scale", "by", "board")}
+    doc["source"] = {k: d[k] for k in _SOURCE}
     pts = np.vstack([r for L in d["layers"] for r in L["rings"]])
     doc["detail"] = round(float(np.ptp(pts, axis=0).max()) / DETAIL, 3)
     for L in d["layers"]:
         doc["parts"].append(_from_layer(L, doc["parts"], tex))
     return doc, tex
+
+
+_SOURCE = ("kind", "path", "scale", "by", "board")
+
+
+def source_of(doc: dict, p: dict) -> dict | None:
+    """El dibujo del que salió la parte: el suyo, si se trajo aparte, o el de la figura."""
+    return (p["link"].get("src") or doc["source"]) if p.get("link") else None
+
+
+def _same_source(a: dict | None, b: dict) -> bool:
+    return bool(a) and all(a.get(k) == b.get(k) for k in _SOURCE[1:])
+
+
+def sources(doc: dict) -> list[dict]:
+    """Los dibujos de los que salen las partes, el de la figura primero y sin repetir."""
+    out: list[dict] = []
+    for s in [doc["source"]] + [source_of(doc, p) for p in doc["parts"]]:
+        if s and not any(_same_source(s, o) for o in out):
+            out.append(s)
+    return out
+
+
+def _bare(d: dict, L: dict, **kw) -> dict:
+    """Una parte de un dibujo que no es el de la figura."""
+    p = {"id": new_id(), "name": L["name"], "color": L["color"], "box": L["box"], **kw}
+    p["link"] = {**_link(L), "src": {k: d[k] for k in _SOURCE}}
+    return p
+
+
+def _link(L: dict) -> dict:
+    return {"layer": L["id"], "shape": L["shape"], "sig": L["sig"], "color": L["color"]}
+
+
+def _frame(p: np.ndarray) -> list:
+    """El rectángulo que ocupa una malla propia, como contorno."""
+    (x0, y0), (x1, y1) = p[:, :2].min(axis=0).tolist(), p[:, :2].max(axis=0).tolist()
+    return [[[x0, y0], [x1, y0], [x1, y1], [x0, y1]]]
 
 
 def changes(doc: dict, d: dict) -> dict:
@@ -161,7 +199,7 @@ def changes(doc: dict, d: dict) -> dict:
     linked = set()
     for p in doc["parts"]:
         k = p.get("link")
-        if not k:
+        if not k or not _same_source(source_of(doc, p), d):
             continue
         linked.add(k["layer"])
         L = by.get(k["layer"])
@@ -171,7 +209,7 @@ def changes(doc: dict, d: dict) -> dict:
             out["shape"].append(p["id"])
         elif L["sig"] != k["sig"]:
             out["color"].append(p["id"])
-    out["new"] = [i for i in by if i not in linked]
+    out["new"] = [i for i in by if i not in linked] if _same_source(doc["source"], d) else []
     return out
 
 
@@ -393,6 +431,9 @@ class Model:
 
     def _moved(self, pid: str, old: dict | None, k: str) -> dict:
         """Una malla propia, llevada a su adelanto de ahora."""
+        if old is None and get(self.doc, pid)["own"]["kind"] == "lathe":
+            self._turn(get(self.doc, pid))
+            return self._mesh[pid]
         if old is None:
             raise ValueError(f"Falta la malla de «{get(self.doc, pid)['name']}»")
         by = np.array([0.0, 0.0, float(k.split()[1]) - float(old["stamp"].split()[1])])
@@ -406,13 +447,65 @@ class Model:
         if not M.closed(m["tri"]):
             raise ValueError("La malla no queda cerrada")
         p, old = get(self.doc, pid), self._mesh.get(pid)
-        p["own"] = own or p["own"] or {"kind": "mesh"}
+        p["own"] = own or ({**p["own"], "worked": True} if p["own"] and p["own"]["kind"] != "mesh" else {"kind": "mesh"})
         n = {k: m[k] for k in ("pos", "rest", "tri", "side", "mask", "uvc") if m.get(k) is not None}
         self._mesh[pid] = {**n, "xy": n["rest"][:, :2].copy(), "stamp": self._stamp(pid), "rev": old["rev"] + 1 if old else 0}
+
+    # ------------------------------------------------------------------ tornear y extruir
+    def _turn(self, p: dict) -> None:
+        from .lathe import lathe
+        tick(0.0, p["name"])
+        m = lathe(p["own"]["subs"], p["own"]["axis"], p["detail"] or self.doc["detail"])
+        m["pos"] = m["pos"] + [0.0, 0.0, p["depth"]]
+        p["rings"] = _frame(m["pos"])
+        self.set_mesh(p["id"], {**m, "rest": m["pos"].copy()}, {k: v for k, v in p["own"].items() if k != "worked"})
+
+    def _starting(self, d: dict) -> None:
+        """Una figura vacía coge el detalle de lo primero que llega."""
+        if not self.doc["parts"]:
+            q = np.vstack([s for L in d["layers"] for s in L.get("rings") or [np.array(x["pts"]) for x in L["subs"]]])
+            self.doc["detail"] = round(max(float(np.ptp(q, axis=0).max()) / DETAIL, 0.01), 3)
+
+    def add_lathe(self, d: dict, axis: str = "auto") -> list[str]:
+        """Una parte torneada por cada perfil de `source.read(by="profile")`. Devuelve sus ids."""
+        from .lathe import guess
+        self._starting(d)
+        out = []
+        for L in d["layers"]:
+            own = {"kind": "lathe", "axis": guess(L["subs"]) if axis == "auto" else axis, "subs": L["subs"]}
+            q = np.vstack([s["pts"] for s in L["subs"]])
+            q = np.vstack([q, q.max(axis=0) + 1.0])       # de momento: al tornear se pone lo que ocupa
+            p = clean_part(_bare(d, L, own=own, rings=_frame(q)))
+            self.doc["parts"].append(p)
+            self._turn(p)
+            out.append(p["id"])
+        return out
+
+    def turn(self, pid: str, axis: str) -> None:
+        """El mismo perfil, girado por otro eje."""
+        p = get(self.doc, pid)
+        p["own"] = {**p["own"], "axis": axis}
+        self._turn(p)
+
+    def add_ribbon(self, d: dict, thickness: float = 0.0) -> list[str]:
+        """Una parte llana por capa de `source.read(by="stroke")`: su forma, con grosor. Se cambia con los reguladores de siempre."""
+        self._starting(d)
+        q = np.vstack([r for L in d["layers"] for r in L["rings"]])
+        t, out = thickness or round(0.15 * float(np.ptp(q, axis=0).max()), 1), []
+        for L in d["layers"]:
+            p = _bare(d, L, rings=[np.asarray(r).tolist() for r in L["rings"]], recipe={"thickness": t, "inflate": 0.0, "back": 1.0})
+            p = clean_part(p)
+            _painted(p, L, self.textures)
+            self.doc["parts"].append(p)
+            out.append(p["id"])
+        return out
 
     def from_rings(self, pid: str) -> None:
         """Quita lo esculpido: la parte vuelve a salir de su dibujo; si no salía de uno, a su malla de partida."""
         p, old = get(self.doc, pid), self._mesh.get(pid)
+        if p["own"] and p["own"]["kind"] == "lathe":
+            self._turn(p)
+            return
         if p["own"] and p["own"]["kind"] != "mesh":
             self._mesh[pid] = {**{k: old[k] for k in ("rest", "tri", "side", "xy", "uvc", "stamp") if old.get(k) is not None},
                                "pos": old["rest"].copy(), "mask": np.zeros(len(old["rest"])), "rev": old["rev"] + 1}
@@ -500,8 +593,9 @@ class Model:
         for pid in ch["color"] + ch["shape"]:
             p = get(self.doc, pid)
             L, own = by[p["link"]["layer"]], p["color"] != p["link"]["color"]
-            if pid in ch["shape"] and (p["own"] or self.sculpted(self._mesh.get(pid))):
-                if sculpted == "copy":
+            lathed = bool(p["own"]) and p["own"]["kind"] == "lathe" and not p["own"].get("worked")
+            if pid in ch["shape"] and (p["own"] and not lathed or self.sculpted(self._mesh.get(pid))):
+                if sculpted == "copy" and "rings" in L:
                     q = _from_layer(L, self.doc["parts"][:self.doc["parts"].index(p)], self.textures)
                     q.update({k: copy.deepcopy(p[k]) for k in ("recipe", "depth", "seat", "on", "mirror", "detail")}, name=p["name"] + " (nueva)")
                     p["link"] = None
@@ -510,7 +604,11 @@ class Model:
                 else:
                     out.append(f"«{p['name']}» está esculpida: no se ha tocado, aunque su dibujo ha cambiado.")
                 continue
-            if pid in ch["shape"]:
+            if pid in ch["shape"] and lathed:
+                p["own"] = {**p["own"], "subs": L["subs"]}
+                self._turn(p)
+                out.append(f"«{p['name']}»: perfil al día.")
+            elif pid in ch["shape"]:
                 p["rings"] = clean_part({**p, "rings": L["rings"]})["rings"]
                 out.append(f"«{p['name']}»: contorno al día.")
             color = p["color"]

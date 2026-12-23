@@ -24,6 +24,7 @@ def handlers(v) -> dict:
         "part.propose": lambda: v.part and v.propose_part(), "part.unsculpt": lambda: v.part and v.unsculpt(v.sel),
         "mask.clear": lambda: v.set_mask("clear"), "mask.invert": lambda: v.set_mask("invert"),
         "mesh.subdivide": lambda: v.press("subdivide"), "mesh.reduce": lambda: v.press("reduce"), "mesh.remesh": lambda: v.press("remesh"),
+        "file.lathe": lambda: v.press("lathe"), "file.ribbon": lambda: v.press("ribbon"),
         "brush.symmetry": lambda: v.press("symmetry"), "brush.bigger": lambda: ui.set_size(round(vw.px * 1.15) + 1),
         "brush.smaller": lambda: ui.set_size(round(vw.px / 1.15) - 1), "window.help": lambda: show_help(v),
         "view.isolate": lambda: v.sel and v.alone(v.sel),
@@ -57,8 +58,8 @@ def _entries(menu, ids) -> list:
     return out
 
 
-FILE = ("file.new", "file.open", "file.rename", "file.save_version", "file.duplicate", None, "file.vector", "file.refresh", "file.export",
-        "file.to_render", None, "edit.undo", "edit.redo")
+FILE = ("file.new", "file.open", "file.rename", "file.save_version", "file.duplicate", None, "file.vector", "file.lathe", "file.ribbon",
+        "file.refresh", "file.export", "file.to_render", None, "edit.undo", "edit.redo")
 
 
 def fill_photo_menu(_v, menu, _shell=None) -> list:
