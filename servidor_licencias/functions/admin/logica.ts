@@ -13,6 +13,7 @@
 import permisos from "../_shared/admin_permisos.json" with { type: "json" };
 import { ErrorProveedor, type Proveedor } from "../_shared/proveedor_stripe.ts";
 import { Huerfano, procesar } from "../pagos/logica.ts";
+import { type Correo, invitacionFounder } from "../_shared/correo.ts";
 
 export type RpcError = { code?: string; message?: string } | null;
 export type Rpc = (fn: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: RpcError }>;
@@ -22,8 +23,21 @@ export type Deps = {
   rpc: Rpc;                        // «identidad.<f>» o «licencia.<f>», con la clave de servicio
   proveedor: Proveedor | null;
   hmac: (texto: string) => Promise<string>;
-  env: { origenes: string[] };
+  correo?: Correo | null;          // null = sin proveedor de correo: la invitación founder devuelve el enlace
+  env: { origenes: string[]; web?: string };   // web = https://cuenta.phootflow.com (enlace de la invitación)
 };
+
+// Invitación founder (D-272): token de 32 bytes al azar en base64url; en la base, solo su SHA-256 en hex.
+export const FOUNDER_DIAS = 14;
+export async function tokenFounder(): Promise<{ token: string; huella: string }> {
+  const b = crypto.getRandomValues(new Uint8Array(32));
+  const token = btoa(String.fromCharCode(...b)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  return { token, huella: await huellaToken(token) };
+}
+export async function huellaToken(token: string): Promise<string> {
+  const d = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token)));
+  return Array.from(d, (x) => x.toString(16).padStart(2, "0")).join("");
+}
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const MAX_CUERPO = 16 * 1024;
@@ -39,8 +53,10 @@ const PERMISO: Record<string, string | null> = {
   licencia: "clientes.ver", contratar: "contratacion.editar", contratacion: "contratacion.editar",
   conceder: "contratacion.editar", quitar_concesion: "contratacion.editar", planes: "catalogo.ver",
   plan_crear: "catalogo.editar", plan_activo: "catalogo.editar",
+  founder_lista: "founder.ver", founder_ver: "founder.ver", founder_invitar: "founder.invitar",
+  founder_reenviar: "founder.invitar", founder_cambiar: "founder.invitar", founder_retirar: "founder.invitar",
 };
-const ESTADO: Record<string, number> = { peticion: 400, falta_gracia: 400, no_existe: 404, no_encontrado: 404,
+const ESTADO: Record<string, number> = { peticion: 400, falta_gracia: 400, ya_tiene_founder: 409, retirada: 409, no_existe: 404, no_encontrado: 404,
   ultimo_owner: 409, cuenta_inactiva: 403, ya_incluido: 409, sin_producto_compatible: 409, de_stripe: 409,
   precio_usado: 409 };
 
@@ -100,6 +116,13 @@ async function llamar(deps: Deps, fn: string, args: Record<string, unknown>): Pr
 }
 
 const texto = (v: unknown, max: number) => typeof v === "string" && v.length <= max ? v : null;
+// Opciones de un founder: ["todo"] o códigos del catálogo (PF-…, WS-…), sin repetir.
+const opciones = (v: unknown): string[] => {
+  if (!Array.isArray(v) || !v.length || v.length > 40) throw new Fallo(400, "peticion");
+  const o = [...new Set(v.map((x) => String(x)))];
+  if (!o.every((x) => x === "todo" || /^(PF|WS)-[A-Z0-9]+(-[A-Z0-9]+)*$/.test(x))) throw new Fallo(400, "peticion");
+  return o;
+};
 // Fecha ISO o null; cualquier otra cosa es una petición mala.
 const fecha = (v: unknown): string | null => {
   if (v == null || v === "") return null;
@@ -319,6 +342,57 @@ export async function manejar(req: Request, deps: Deps): Promise<Response> {
         const r = await llamar(deps, "licencia.admin_plan_crear", { producto, nombre: texto(cuerpo.nombre, 80) ?? "",
           periodo, precio_cent: precio, moneda, stripe_price: price, quien });
         await auditar("plan:" + (r as { id: string }).id, null, r);
+        return json(200, r, h);
+      }
+      // ---------------------------------------------------------------- founder (D-272)
+      case "founder_lista":
+        return json(200, { founders: await llamar(deps, "licencia.founder_lista", {}) }, h);
+      case "founder_ver": {
+        const r = await llamar(deps, "licencia.founder_ver", { id: uuid(cuerpo.id) });
+        if (!r) throw new Fallo(404, "no_existe");
+        return json(200, r, h);
+      }
+      case "founder_invitar":
+      case "founder_reenviar": {
+        const t = await tokenFounder();
+        const caduca = new Date(Date.now() + FOUNDER_DIAS * 86400000).toISOString();
+        let inv: { id: string; correo: string; nombres: string[]; hasta: string | null };
+        if (accion === "founder_invitar") {
+          const correo = texto(cuerpo.correo, 254)?.trim().toLowerCase() ?? "";
+          if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(correo)) throw new Fallo(400, "peticion");
+          inv = await llamar(deps, "licencia.founder_invitar", { correo, opciones: opciones(cuerpo.opciones),
+            hasta: fecha(cuerpo.hasta), nota: texto(cuerpo.nota, 500) ?? "", huella: t.huella, caduca, quien }) as
+            typeof inv;
+        } else {
+          inv = await llamar(deps, "licencia.founder_reenviar", { id: uuid(cuerpo.id), huella: t.huella, caduca,
+            quien }) as typeof inv;
+        }
+        const enlace = `${deps.env.web ?? ""}/founder?t=${t.token}`;
+        let enviado = false;
+        if (deps.correo) {
+          await deps.correo.enviar(invitacionFounder({ para: inv.correo, enlace, nombres: inv.nombres,
+            hasta: inv.hasta, caduca }));
+          enviado = true;
+        }
+        await auditar("founder:" + inv.id, null, { correo: inv.correo, opciones: cuerpo.opciones ?? null,
+          hasta: inv.hasta, enviado });
+        // sin correo, el enlace va a quien invita (una vez: en la base solo queda la huella)
+        return json(200, { founder: inv, enviado, ...(enviado ? {} : { enlace }) }, h);
+      }
+      case "founder_cambiar": {
+        const id = uuid(cuerpo.id);
+        const sinFin = cuerpo.hasta === null;
+        const r = await llamar(deps, "licencia.founder_cambiar", { id,
+          opciones: cuerpo.opciones === undefined ? null : opciones(cuerpo.opciones),
+          hasta: sinFin ? null : fecha(cuerpo.hasta), nota: cuerpo.nota === undefined ? null : texto(cuerpo.nota, 500),
+          sin_fin: sinFin, quien });
+        await auditar("founder:" + id, null, r);
+        return json(200, r, h);
+      }
+      case "founder_retirar": {
+        const id = uuid(cuerpo.id);
+        const r = await llamar(deps, "licencia.founder_retirar", { id, quien });
+        await auditar("founder:" + id, null, r);
         return json(200, r, h);
       }
       case "plan_activo": {

@@ -65,6 +65,14 @@ begin
     return (select array_agg(distinct x order by x) from unnest(out) x);
 end $$;
 
+-- Nombres para el correo y las pantallas: «Todo PhootFlow» o el nombre de cada producto.
+create or replace function licencia._founder_nombres(opciones text[]) returns jsonb
+language sql stable security definer set search_path = '' as $$
+    select case when 'todo' = any (opciones) then '["Todo PhootFlow"]'::jsonb
+                else (select coalesce(jsonb_agg(p.nombre order by p.orden), '[]'::jsonb) from public.productos p
+                       where p.codigo = any (opciones)) end
+$$;
+
 create or replace function licencia._founder_evento(inv public.founder_invitaciones, accion text, quien text,
                                                     antes jsonb) returns void
 language sql security definer set search_path = '' as $$
@@ -102,7 +110,7 @@ begin
     insert into public.founder_invitaciones (correo, opciones, hasta, nota, huella, caduca, creada_por)
     values (lower(trim(correo)), opciones, hasta, coalesce(nota, ''), huella, caduca, quien) returning * into inv;
     perform licencia._founder_evento(inv, 'founder_invitar', quien, null);
-    return to_jsonb(inv) - 'huella';
+    return to_jsonb(inv) - 'huella' || jsonb_build_object('nombres', licencia._founder_nombres(inv.opciones));
 end $$;
 
 -- Reenviar: token nuevo (el anterior deja de valer) y nueva caducidad. Solo pendientes.
@@ -118,7 +126,7 @@ begin
     update public.founder_invitaciones x set huella = founder_reenviar.huella, caduca = founder_reenviar.caduca,
            envios = x.envios + 1, cambiada = now() where x.id = inv.id returning * into inv;
     perform licencia._founder_evento(inv, 'founder_reenviar', quien, null);
-    return to_jsonb(inv) - 'huella';
+    return to_jsonb(inv) - 'huella' || jsonb_build_object('nombres', licencia._founder_nombres(inv.opciones));
 end $$;
 
 -- Cambiar opciones, hasta cuándo o la nota (pendiente o aceptada). Aceptada: las concesiones se rehacen ya.
@@ -140,7 +148,7 @@ begin
      where x.id = inv.id returning * into inv;
     if inv.estado = 'aceptada' then perform licencia._founder_conceder(inv); end if;
     perform licencia._founder_evento(inv, 'founder_cambiar', quien, antes);
-    return to_jsonb(inv) - 'huella';
+    return to_jsonb(inv) - 'huella' || jsonb_build_object('nombres', licencia._founder_nombres(inv.opciones));
 end $$;
 
 -- Retirar: la invitación deja de valer y, si estaba aceptada, lo concedido acaba ahora. La licencia y sus archivos
@@ -151,13 +159,13 @@ declare inv public.founder_invitaciones;
 begin
     select * into inv from public.founder_invitaciones x where x.id = founder_retirar.id for update;
     if not found then raise exception 'no_existe'; end if;
-    if inv.estado = 'retirada' then return to_jsonb(inv) - 'huella'; end if;
+    if inv.estado = 'retirada' then return to_jsonb(inv) - 'huella' || jsonb_build_object('nombres', licencia._founder_nombres(inv.opciones)); end if;
     if inv.licencia_id is not null then perform 1 from public.licencias l where l.id = inv.licencia_id for update; end if;
     update public.founder_invitaciones x set estado = 'retirada', retirada = now(), cambiada = now()
      where x.id = inv.id returning * into inv;
     if inv.licencia_id is not null then perform licencia._founder_conceder(inv); end if;
     perform licencia._founder_evento(inv, 'founder_retirar', quien, null);
-    return to_jsonb(inv) - 'huella';
+    return to_jsonb(inv) - 'huella' || jsonb_build_object('nombres', licencia._founder_nombres(inv.opciones));
 end $$;
 
 -- Quien la recibe, con su sesión (tienda): un solo uso, sin caducar, y el correo verificado de su cuenta tiene que
@@ -173,7 +181,10 @@ begin
     if not found then raise exception 'invitacion_no_valida'; end if;
     if inv.estado = 'retirada' then raise exception 'retirada'; end if;
     if inv.estado = 'aceptada' then
-        if inv.cuenta_id = cuenta then return jsonb_build_object('licencia', inv.licencia_id, 'ya', true); end if;
+        if inv.cuenta_id = cuenta then
+            return jsonb_build_object('licencia', inv.licencia_id, 'ya', true, 'hasta', inv.hasta,
+                                      'nombres', licencia._founder_nombres(inv.opciones));
+        end if;
         raise exception 'usada';
     end if;
     if inv.caduca <= now() then raise exception 'caducada'; end if;
@@ -187,14 +198,16 @@ begin
            licencia_id = lid, cambiada = now() where x.id = inv.id returning * into inv;
     perform licencia._founder_conceder(inv);
     perform licencia._founder_evento(inv, 'founder_aceptar', 'cuenta:' || cuenta, null);
-    return jsonb_build_object('licencia', lid, 'ya', false, 'hasta', inv.hasta);
+    return jsonb_build_object('licencia', lid, 'ya', false, 'hasta', inv.hasta,
+                              'nombres', licencia._founder_nombres(inv.opciones));
 end $$;
 
 -- «Mi cuenta › Licencias»: el founder vivo de la persona, por licencia (la tienda lo junta con mis_licencias).
 create or replace function licencia.founder_mio(cuenta uuid) returns jsonb
 language sql stable security definer set search_path = '' as $$
     select coalesce(jsonb_agg(jsonb_build_object('licencia', x.licencia_id, 'hasta', x.hasta,
-                    'opciones', to_jsonb(x.opciones), 'desde', x.aceptada)), '[]'::jsonb)
+                    'opciones', to_jsonb(x.opciones), 'nombres', licencia._founder_nombres(x.opciones),
+                    'desde', x.aceptada)), '[]'::jsonb)
       from public.founder_invitaciones x
      where x.cuenta_id = founder_mio.cuenta and x.estado = 'aceptada' and (x.hasta is null or x.hasta > now())
 $$;
@@ -203,7 +216,8 @@ $$;
 create or replace function licencia.founder_lista() returns jsonb
 language sql stable security definer set search_path = '' as $$
     select coalesce(jsonb_agg(to_jsonb(x) - 'huella' || jsonb_build_object('vencida',
-               x.estado = 'pendiente' and x.caduca <= now()) order by x.creada desc), '[]'::jsonb)
+               x.estado = 'pendiente' and x.caduca <= now(), 'nombres', licencia._founder_nombres(x.opciones))
+               order by x.creada desc), '[]'::jsonb)
       from public.founder_invitaciones x
 $$;
 
@@ -211,6 +225,7 @@ create or replace function licencia.founder_ver(id uuid) returns jsonb
 language sql stable security definer set search_path = '' as $$
     select to_jsonb(x) - 'huella' || jsonb_build_object(
         'vencida', x.estado = 'pendiente' and x.caduca <= now(),
+        'nombres', licencia._founder_nombres(x.opciones),
         'derechos', to_jsonb(licencia.founder_derechos(x.opciones)),
         'historial', (select coalesce(jsonb_agg(jsonb_build_object('cuando', h.cuando, 'quien', h.quien,
                           'accion', h.accion, 'antes', h.antes, 'despues', h.despues) order by h.cuando, h.id),

@@ -1,7 +1,7 @@
 // Pruebas de las funciones «pagos» y «tienda» (servidor_licencias/functions) con Node, que ya ejecuta TypeScript
 // quitando los tipos. El proveedor es el Stripe simulado (tests/stripe_simulado.mjs) a través del adaptador de verdad
 // (_shared/proveedor_stripe.ts). La base, si se da PF_PG_CONTENEDOR, es el Postgres de Docker con la 001…005 y la 008
-// y la 010 (tests/licencias_pg.py); sin él solo corren las pruebas que no la necesitan. Lo lanza tests/test_pagos_tienda.py.
+// y la 010 , la 011 (tests/licencias_pg.py); sin él solo corren las pruebas que no la necesitan. Lo lanza tests/test_pagos_tienda.py.
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -118,7 +118,10 @@ const psql = async (sql) => {
   if (/ERROR:/.test(err)) throw new Error(err);
   return out;
 };
-const lit = (v) => v === null || v === undefined ? "null" : typeof v === "object"
+// Como PostgREST: una lista de textos va a un parámetro text[]; un objeto, a jsonb.
+const lit = (v) => Array.isArray(v) && v.every((x) => typeof x === "string")
+  ? `array[${v.map((x) => `'${x.replace(/'/g, "''")}'`).join(", ")}]::text[]`
+  : v === null || v === undefined ? "null" : typeof v === "object"
   ? `'${JSON.stringify(v).replace(/'/g, "''")}'::jsonb` : typeof v === "number" || typeof v === "boolean" ? String(v)
   : `'${String(v).replace(/'/g, "''")}'`;
 const rpcPg = (esquema) => async (fn, args) => {
@@ -173,13 +176,15 @@ function entorno() {
       ...(yo ? { Authorization: yo.auth } : {}) }, body: JSON.stringify(cuerpo) }), dt);
     return { status: r.status, body: await r.json() };
   };
-  const da = { rpc: rpcPg("licencia"), proveedor: prov, hmac: async (t) => "h" + t, env: { origenes: [WEB] } };
+  const buzon = [];                                       // correo simulado: lo que se habría mandado
+  const da = { rpc: rpcPg("licencia"), proveedor: prov, hmac: async (t) => "h" + t,
+    correo: { enviar: async (m) => { buzon.push(m); } }, env: { origenes: [WEB], web: WEB } };
   const mandar = async (yo, cuerpo, h = {}) => {
     const r = await admin(new Request("https://x/admin", { method: "POST", headers: { Origin: WEB,
       ...(yo ? { Authorization: yo.auth } : {}), ...h }, body: JSON.stringify(cuerpo) }), da);
     return { status: r.status, body: await r.json() };
   };
-  return { sim, dp, dt, avisar, avisarTodos, pedir, mandar };
+  return { sim, dp, dt, da, buzon, avisar, avisarTodos, pedir, mandar };
 }
 
 const contr = async (lid) => await psql(`select coalesce(string_agg(producto || ':' || estado, ',' order by producto, estado), '')
@@ -746,4 +751,94 @@ test("admin: un plan nuevo solo si el precio de Stripe cuadra", conPg, async () 
   assert.ok(ls.body.planes.some((p) => p.stripe_price === price && p.activo));
   const off = await E.mandar(own, { accion: "plan_activo", plan: ok.body.id, activo: false, motivo: "fin de oferta" });
   assert.equal(off.body.activo, false);
+});
+
+// ------------------------------------------------------------------------------- founder (D-272, 011)
+const correoDe = async (yo) => await psql(`select email from auth.users where id = '${yo.uid}'`);
+const tokenDe = (m) => new URL(m.texto.match(/https?:\/\/\S+/)[0]).searchParams.get("t");
+
+test("founder: invitar por correo, aceptar con la cuenta y verlo en Licencias, sin Stripe", conPg, async () => {
+  const E = entorno();
+  const own = await administrador("owner");
+  const yo = await persona();
+  const correo = await correoDe(yo);
+  const r = await E.mandar(own, { accion: "founder_invitar", correo: correo.toUpperCase(), opciones: ["PF-DES", "PF-PHO"],
+    nota: "fotógrafa amiga, beta" });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(r.body.enviado, true);
+  assert.equal(r.body.enlace, undefined);                                // el token solo va en el correo
+  assert.equal(E.buzon.length, 1);
+  const m = E.buzon[0];
+  assert.equal(m.para, correo);
+  assert.match(m.texto, /PHOOTFLOW PHOTOGRAPHY/);
+  assert.match(m.texto, /Sin fecha de fin/);
+  assert.doesNotMatch(m.texto, /€|tarjeta de crédito|beta/);             // sin precio y sin la nota interna
+  const token = tokenDe(m);
+  assert.equal(await psql(`select count(*) from public.founder_invitaciones where huella like '%${token}%'`), "0");
+  const ac = await E.pedir(yo, { accion: "founder", token });
+  assert.equal(ac.status, 200, JSON.stringify(ac.body));
+  const l = (await E.pedir(yo, { accion: "mis_licencias" })).body.licencias[0];
+  assert.equal(l.founder.hasta, null);
+  assert.deepEqual(l.founder.nombres, ["PHOOTFLOW PHOTOGRAPHY", "PHOOTFLOW DESIGN"]);
+  assert.deepEqual(l.contrataciones, []);
+  assert.equal(l.suscripcion, null);
+  assert.equal(E.sim.llamadas.length, 0);                                // Stripe ni se entera
+  // otra cuenta con el mismo enlace: ya no vale
+  assert.equal((await E.pedir(await persona(), { accion: "founder", token })).body.error, "usada");
+});
+
+test("founder: solo con ese correo; reenviar invalida el enlace anterior; sin correo, el enlace va a quien invita",
+  conPg, async () => {
+  const E = entorno();
+  const own = await administrador("owner");
+  const yo = await persona();
+  const r = await E.mandar(own, { accion: "founder_invitar", correo: await correoDe(yo), opciones: ["todo"],
+    hasta: "2028-01-01T00:00:00Z" });
+  const viejo = tokenDe(E.buzon[0]);
+  assert.match(E.buzon[0].texto, /Todo PhootFlow/);
+  assert.match(E.buzon[0].texto, /hasta el 1 de enero de 2028/);
+  assert.equal((await E.pedir(await persona(), { accion: "founder", token: viejo })).body.error, "otro_correo");
+  const re = await E.mandar(own, { accion: "founder_reenviar", id: r.body.founder.id });
+  assert.equal(re.status, 200, JSON.stringify(re.body));
+  assert.equal((await E.pedir(yo, { accion: "founder", token: viejo })).status, 404);
+  assert.equal((await E.pedir(yo, { accion: "founder", token: tokenDe(E.buzon[1]) })).status, 200);
+  assert.equal((await E.mandar(own, { accion: "founder_invitar", correo: await correoDe(yo), opciones: ["PF-DES"] }))
+    .body.error, "ya_tiene_founder");
+  // sin proveedor de correo: el enlace, una vez, a quien invita
+  E.da.correo = null;
+  const otra = await persona();
+  const s = await E.mandar(own, { accion: "founder_invitar", correo: await correoDe(otra), opciones: ["PF-DES"] });
+  assert.equal(s.body.enviado, false);
+  assert.match(s.body.enlace, new RegExp(`^${WEB}/founder\\?t=`));
+  assert.equal((await E.pedir(otra, { accion: "founder", token: new URL(s.body.enlace).searchParams.get("t") })).status,
+    200);
+});
+
+test("founder: cambiar, retirar e historial; solo el owner concede", conPg, async () => {
+  const E = entorno();
+  const own = await administrador("owner");
+  const sop = await administrador("soporte");
+  const yo = await persona();
+  assert.equal((await E.mandar(sop, { accion: "founder_invitar", correo: await correoDe(yo), opciones: ["PF-DES"] }))
+    .body.error, "sin_permiso");
+  assert.equal((await E.mandar(own, { accion: "founder_invitar", correo: await correoDe(yo), opciones: ["PF-NADA"] }))
+    .body.error, "peticion");
+  const r = await E.mandar(own, { accion: "founder_invitar", correo: await correoDe(yo), opciones: ["PF-DES"] });
+  const id = r.body.founder.id;
+  await E.pedir(yo, { accion: "founder", token: tokenDe(E.buzon[0]) });
+  const c = await E.mandar(own, { accion: "founder_cambiar", id, opciones: ["todo"], hasta: "2027-12-31T00:00:00Z" });
+  assert.equal(c.status, 200, JSON.stringify(c.body));
+  let l = (await E.pedir(yo, { accion: "mis_licencias" })).body.licencias[0];
+  assert.deepEqual(l.founder.nombres, ["Todo PhootFlow"]);
+  assert.ok(l.founder.hasta.startsWith("2027-12-31"));
+  const sf = await E.mandar(own, { accion: "founder_cambiar", id, hasta: null });   // sin fin
+  assert.equal(sf.body.hasta, null);
+  assert.equal((await E.mandar(own, { accion: "founder_retirar", id })).body.estado, "retirada");
+  l = (await E.pedir(yo, { accion: "mis_licencias" })).body.licencias[0];
+  assert.equal(l.founder, null);
+  const v = await E.mandar(sop, { accion: "founder_ver", id });            // soporte lo ve, no lo cambia
+  assert.deepEqual(v.body.historial.map((e) => e.accion),
+    ["founder_invitar", "founder_aceptar", "founder_cambiar", "founder_cambiar", "founder_retirar"]);
+  assert.ok((await E.mandar(sop, { accion: "founder_lista" })).body.founders.some((f) => f.id === id));
+  assert.equal(await psql(`select count(*) from public.admin_auditoria where objeto = 'founder:${id}'`), "4");   // aceptar lo hace la persona: va al historial
 });

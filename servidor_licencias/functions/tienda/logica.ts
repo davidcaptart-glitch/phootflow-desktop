@@ -8,7 +8,7 @@
 // Errores: {error} con 400 peticion, 401 sin_sesion, 403 cuenta_inactiva / solo_administrador, 404 no_existe /
 // no_encontrado / clave_no_valida, 409 ya_incluido / sin_producto_compatible / periodo_distinto / cambio_no_posible /
 // de_otra_cuenta / prueba_usada /
-// prueba_usada_equipo / ya_tiene_licencia, 429 demasiadas / limite (+ proxima), 503 proveedor, 500 servidor.
+// prueba_usada_equipo / ya_tiene_licencia / usada / otro_correo, 404 invitacion_no_valida, 410 caducada / retirada, 429 demasiadas / limite (+ proxima), 503 proveedor, 500 servidor.
 import { type Cambio, ErrorProveedor, type Proveedor } from "../_shared/proveedor_stripe.ts";
 
 export type RpcError = { code?: string; message?: string } | null;
@@ -34,11 +34,13 @@ const ESTADO: Record<string, number> = {
   peticion: 400, plan_no_valido: 400, falta_desistimiento: 400, cuenta_inactiva: 403, solo_administrador: 403,
   no_existe: 404, no_encontrado: 404, clave_no_valida: 404, ya_incluido: 409, sin_producto_compatible: 409,
   periodo_distinto: 409, cambio_no_posible: 409,
-  de_otra_cuenta: 409, prueba_usada: 409, prueba_usada_equipo: 409, ya_tiene_licencia: 409, limite: 429,
+  de_otra_cuenta: 409, invitacion_no_valida: 404, caducada: 410, usada: 409, retirada: 410, otro_correo: 409,
+  correo_sin_verificar: 403, prueba_usada: 409, prueba_usada_equipo: 409, ya_tiene_licencia: 409, limite: 429,
 };
 // Por persona y hora (identidad.limite, R-24). «estado» lo consulta «Listo» cada 2 s durante 60 s.
 const LIMITES: Record<string, number> = {
   comprar: 20, estado: 120, mis_licencias: 120, mis_equipos: 120, liberar: 20, portal: 20, prueba: 5, vincular: 20,
+  founder: 20,
 };
 
 class Fallo extends Error {
@@ -178,8 +180,21 @@ export async function manejar(req: Request, deps: Deps): Promise<Response> {
         if (!pet || !UUID.test(pet)) throw new Fallo(400, "peticion");
         return json(200, await llamar(deps, "licencia.peticion_estado", { cuenta: uid, peticion: pet }), h);
       }
-      case "mis_licencias":
-        return json(200, { licencias: await llamar(deps, "licencia.mis_licencias", { cuenta: uid }) }, h);
+      case "mis_licencias": {
+        const ls = await llamar(deps, "licencia.mis_licencias", { cuenta: uid }) as Record<string, unknown>[];
+        // founder (D-272): sin precio ni suscripción; la 011 puede no estar aplicada
+        const fs = await deps.rpc("licencia.founder_mio", { cuenta: uid });
+        const por = new Map(((fs.error ? [] : fs.data) as { licencia: string }[] ?? []).map((f) => [f.licencia, f]));
+        for (const l of ls) l.founder = por.get(l.licencia as string) ?? null;
+        return json(200, { licencias: ls }, h);
+      }
+      case "founder": {                              // aceptar una invitación founder con la cuenta abierta
+        const token = texto(cuerpo.token, 100);
+        if (!token || !/^[A-Za-z0-9_-]{40,60}$/.test(token)) throw new Fallo(400, "peticion");
+        const d = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token)));
+        const huella = Array.from(d, (x) => x.toString(16).padStart(2, "0")).join("");
+        return json(200, await llamar(deps, "licencia.founder_aceptar", { cuenta: uid, huella }), h);
+      }
       case "mis_equipos":
         return json(200, { equipos: await llamar(deps, "licencia.mis_equipos", { usuario: uid }) }, h);
       case "liberar": {

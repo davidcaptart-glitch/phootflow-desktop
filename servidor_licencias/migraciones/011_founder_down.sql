@@ -5,6 +5,7 @@
 begin;
 
 drop function if exists licencia.founder_derechos(text[]);
+drop function if exists licencia._founder_nombres(text[]);
 drop function if exists licencia._founder_evento(public.founder_invitaciones, text, text, jsonb);
 drop function if exists licencia._founder_conceder(public.founder_invitaciones);
 drop function if exists licencia.founder_invitar(text, text[], timestamptz, text, text, timestamptz, text);

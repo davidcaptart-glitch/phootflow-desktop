@@ -16,7 +16,9 @@
     "errores.borrar": "Olvidar un equipo y borrar grupos",
     "contratacion.editar": "Contratar a mano, cambiar o retirar contrataciones que no son de Stripe, y conceder o quitar derechos",
     "catalogo.ver": "Ver los planes y sus precios",
-    "catalogo.editar": "Crear planes enlazados a un precio de Stripe y activarlos o apagarlos"
+    "catalogo.editar": "Crear planes enlazados a un precio de Stripe y activarlos o apagarlos",
+    "founder.ver": "Ver los founders y su historial",
+    "founder.invitar": "Invitar founders por correo, reenviar, cambiar sus opciones y retirarlos"
   },
   "roles": {
     "owner": [
@@ -35,7 +37,9 @@
       "errores.borrar",
       "contratacion.editar",
       "catalogo.ver",
-      "catalogo.editar"
+      "catalogo.editar",
+      "founder.ver",
+      "founder.invitar"
     ],
     "soporte": [
       "clientes.ver",
@@ -45,7 +49,8 @@
       "errores.ver",
       "errores.gestionar",
       "errores.contacto",
-      "catalogo.ver"
+      "catalogo.ver",
+      "founder.ver"
     ],
     "finanzas": [
       "clientes.ver",
