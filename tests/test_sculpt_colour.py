@@ -92,6 +92,37 @@ class TestPintar(Base):
             self.sees(m, pid, (x, 3, 60), (0, 0, -1), "#FF0000")
         self.sees(m, pid, (0, -12, 60), (0, 0, -1), "#C8C8C8")
 
+    def test_una_arista_estirada_no_lo_vuelve_lento(self):
+        """Tras estirar un punto, el pincel solo mira los triángulos que puede tocar, y no se deja ninguno."""
+        m, pid = figure()
+        me = m.mesh(pid)
+        far = int(np.argmin(me["pos"][:, 2]))
+        me["pos"][far] += (0, 0, -60)
+        m.touched(pid)
+        k, seen = SK.ensure(m, pid), []
+        of = k.of
+        k.of = lambda faces: (seen.append(np.asarray(faces)), of(faces))[1]
+        paint(m, pid, radius=6)
+        t = me["tri"]
+        self.assertLess(max(map(len, seen)), len(t) / 3)
+        hit = np.linalg.norm(me["pos"][t].mean(axis=1) - me["pos"][np.argmax(me["pos"][:, 2])], axis=1) < 5       # dentro del pincel
+        self.assertTrue(set(np.nonzero(hit)[0]) <= set(np.concatenate(seen).tolist()))
+
+    def test_llevar_lo_pintado_se_puede_cancelar(self):
+        from sculpt import progress as PG
+        m, pid = figure()
+        paint(m, pid)
+        old, seen = m.mesh(pid), []
+
+        def stop(v, _n):
+            seen.append(v)
+            if v > 0.3:
+                raise PG.Cancelled
+        q = old["pos"][old["tri"]].reshape(-1, 3)
+        with PG.watching(stop), self.assertRaises(PG.Cancelled):
+            SK.carry(old["skin"], old["rest"], old["tri"], q, np.arange(len(q)).reshape(-1, 3))
+        self.assertEqual(seen, sorted(seen))
+
     def test_la_presion_es_cuanto_tapa(self):
         got = []
         for f in (0.1, 0.4, 1.0):

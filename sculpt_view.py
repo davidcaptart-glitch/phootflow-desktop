@@ -142,7 +142,7 @@ class SculptView(QWidget):
         return c.name().upper() if c.isValid() else ""
 
     # ------------------------------------------------------------------ trabajar en otro hilo
-    def work(self, fn, done=None, text: str = "Calculando…", quiet: bool = False) -> bool:
+    def work(self, fn, done=None, text: str = "Calculando…", quiet: bool = False, many: int = 0) -> bool:
         """`fn` en otro hilo, con avance y cancelar; mientras, no se esculpe. False si ya hay algo en marcha."""
         if self.busy:
             if not quiet:
@@ -153,8 +153,9 @@ class SculptView(QWidget):
         self.cancel.clear()
         self.busyChanged.emit(True)
         self.ui.working(tr(text))
-        many = max(1, len(self.model.doc["parts"]))
+        many = many or max(1, len(self.model.doc["parts"]))
         seen: list[str] = []
+        best = [0.0]
 
         def watch(v: float, name: str) -> None:
             if self.cancel.is_set():
@@ -162,6 +163,7 @@ class SculptView(QWidget):
             if name and name not in seen:
                 seen.append(name)
             k = min(1.0, (max(len(seen) - 1, 0) + v) / max(many, len(seen)))
+            k = best[0] = max(best[0], k)                    # nunca hacia atrás
             self.bg.progress(k, f"{tr(text)} {name}" if name else "")
 
         def go():
@@ -185,7 +187,7 @@ class SculptView(QWidget):
         self.bg.run(go, end)
         return True
 
-    def run(self, name: str, fn, done=None, text: str = "Calculando…", refit: bool = False) -> bool:
+    def run(self, name: str, fn, done=None, text: str = "Calculando…", refit: bool = False, many: int = 0) -> bool:
         """Un cambio de las partes: un paso que se deshace, con sus mallas hechas en otro hilo."""
         self._flush()
         model, notes = self.model, []
@@ -210,7 +212,7 @@ class SculptView(QWidget):
                     done(got)
             elif not isinstance(err, PG.Cancelled):
                 self.ui.say(str(err))
-        return self.work(go, end, text)
+        return self.work(go, end, text, many=many)
 
     def show_model(self, refit: bool = False) -> None:
         """Lo que hay ahora, en el lienzo y en los paneles."""
@@ -687,7 +689,7 @@ class SculptView(QWidget):
 
     def unsculpt(self, pid: str) -> None:
         model = self.model
-        self.run("Quitar lo esculpido", lambda: model.from_rings(pid))
+        self.run("Quitar lo esculpido", lambda: (PG.tick(0.0, D.get(model.doc, pid)["name"]), model.from_rings(pid)), text="Quitando lo esculpido:", many=1)
 
     def set_detail(self, triangles: int) -> None:
         """Más o menos triángulos en toda la figura; lo esculpido se lleva a la malla nueva."""

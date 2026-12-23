@@ -23,6 +23,7 @@ import numpy as np
 
 from . import atlas as A
 from . import mesh as M
+from .progress import beat, tick
 
 SIDE = 3072                                  # lo más que mide la textura de una parte
 PAGE = 2048                                  # la figura entera cabe, más o menos, en una de estas
@@ -88,6 +89,7 @@ class Skin:
             _start, at, _b, _src = self.map()
             g = np.zeros((self.w * self.h, 3), np.uint8)
             for s in range(0, len(m["tri"]), 200_000):
+                beat()
                 f, at, b = self.of(np.arange(s, min(len(m["tri"]), s + 200_000)))
                 g[at] = np.clip(np.round(A.under(p, m, uv, f, b, im)[:, ::-1] * 255), 0, 255)
             self.ground, self._key = g.reshape(self.h, self.w, 3), key
@@ -208,13 +210,16 @@ def carry(k: Skin | None, p, t, q, s) -> Skin | None:
     c = k.uvc.astype(float) * [k.w, k.h]
     u, v = c[:, 1] - c[:, 0], c[:, 2] - c[:, 0]
     dens = math.sqrt(np.abs(u[:, 0] * v[:, 1] - u[:, 1] * v[:, 0]).sum() / 2 / max(area(p, t), 1e-9))
+    tick(0.05)
     out = Skin(*lay(q, s, dens))
+    tick(0.35)
     old = M.edges(t)
     sf = Surface(p, t, max(float(np.linalg.norm(p[old[:, 0]] - p[old[:, 1]], axis=1).mean()), 1e-9) * 1.5)
     start, at, _b, src = k.map()                          # solo donde hay algo pintado, y lo que lo toca
     f = np.repeat(np.arange(len(t)), np.diff(start))
     near = np.zeros(len(p), bool)
     near[t[np.unique(f[k.px.reshape(-1, 4)[at, 3] > 0])]] = True
+    tick(0.45)
     n = M.normals(q, s)
     where, bar, _d = sf.at(q, n)
     hot = near[t[where]].any(axis=1)
@@ -223,8 +228,9 @@ def carry(k: Skin | None, p, t, q, s) -> Skin | None:
         hot[s[grow]] = True
     faces = np.nonzero(hot[s].any(axis=1))[0]
     flat = np.concatenate([k.px[..., :3].astype(np.float32) * (k.px[..., 3:] / 255), k.px[..., 3:].astype(np.float32)], axis=2).reshape(-1, 4)[src]
-    for a in range(0, len(faces), 60_000):
-        f, to, b = out.of(faces[a:a + 60_000])
+    for a in range(0, len(faces), 20_000):
+        tick(0.55 + 0.4 * a / max(len(faces), 1))
+        f, to, b = out.of(faces[a:a + 20_000])
         x = np.einsum("ij,ijk->ik", b, q[s[f]])
         g, b, _d = sf.at(x, M.face_normals(q, s[f]) / np.maximum(np.linalg.norm(M.face_normals(q, s[f]), axis=1, keepdims=True), 1e-300), k=3)
         b = np.clip(b, 0, 1)
@@ -306,7 +312,12 @@ class Stroke:
         ids, _d = s.near(np.asarray(c, np.float32), b.radius + self.reach)
         if not len(ids):
             return
-        f, at, bar = self.skin.of(np.unique(s.s.rings.tris(ids)[0]))
+        faces = np.unique(s.s.rings.tris(ids)[0])             # una arista estirada alarga `reach`: fuera lo que no llega a tocar el pincel
+        q = s.pos[s.s.tri[faces]]
+        mid = q.mean(axis=1)
+        far = np.sqrt(((q - mid[:, None]) ** 2).sum(axis=2).max(axis=1))
+        faces = faces[np.sqrt(((mid - c) ** 2).sum(axis=1)) < (b.radius + far) * 1.0001]
+        f, at, bar = self.skin.of(faces)
         t = s.s.tri[f]
         d = np.linalg.norm(np.einsum("ij,ijk->ik", bar, s.pos[t]) - c, axis=1) / b.radius
         on = d < 1

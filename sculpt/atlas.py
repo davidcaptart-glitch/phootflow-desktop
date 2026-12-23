@@ -8,6 +8,7 @@ import cv2
 import numpy as np
 
 from . import mesh as M
+from .progress import beat
 
 PAD = 3
 
@@ -67,6 +68,7 @@ def pixels(c: np.ndarray, wide: int):
     ids = np.nonzero(num)[0]
     ends = np.searchsorted(np.cumsum(num[ids]), np.arange(4_000_000, num.sum() + 4_000_000, 4_000_000), "right")
     for part in np.split(ids, np.unique(ends[ends < len(ids)])):
+        beat()
         f = np.repeat(part, num[part])
         k = np.arange(len(f)) - np.repeat(np.cumsum(num[part]) - num[part], num[part])
         x, y = lo[f, 0] + k % cnt[f, 0], lo[f, 1] + k // cnt[f, 0]
@@ -89,6 +91,7 @@ def unfold(p: np.ndarray, t: np.ndarray, k: float) -> tuple[np.ndarray, int, int
         c[f] = p[t[f]][..., _AXES[ax]] * k
     of = _pieces(near, lab)
     for turn in range(8):
+        beat()
         n = int(of.max()) + 1
         lo, hi = np.full((n, 2), np.inf), np.full((n, 2), -np.inf)
         np.minimum.at(lo, of, c.min(axis=1))
