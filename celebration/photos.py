@@ -72,18 +72,22 @@ def read_source(src: dict) -> list[dict]:
     rows = _load(os.path.join(work, "analisis.json"))
     rev = _load(os.path.join(work, "revision.json"))
     rev = rev if isinstance(rev, dict) else {}
+    try:
+        have = set(os.listdir(work)) if isinstance(rows, dict) else set()      # una vez, no una pregunta por foto
+    except OSError:
+        have = set()
     out = []
     for name, row in (rows.items() if isinstance(rows, dict) else ()):
         data = row.get("data") if isinstance(row, dict) else None
         if not isinstance(data, dict):
             continue
         r = rev.get(name) if isinstance(rev.get(name), dict) else {}
-        thumb = os.path.join(work, name + ".thumb.jpg")
+        thumb = name + ".thumb.jpg"
         out.append({"key": f"{src['id']}/{name}", "source": src["id"], "name": name, "when": _when(data.get("when")),
                     "camera": camera_name(data.get("meta") if isinstance(data.get("meta"), dict) else {}),
                     "keep": bool(r.get("keep", data.get("keep", True))), "fav": bool(r.get("fav", False)),
                     "reviewed": bool(r.get("reviewed", False)), "sharp": float(data.get("sharp") or 0),
-                    "faces": int(data.get("faces") or 0), "thumb": thumb if os.path.exists(thumb) else "",
+                    "faces": int(data.get("faces") or 0), "thumb": os.path.join(work, thumb) if thumb in have else "",
                     "face_sharp": float(data.get("face_sharp") or 0), "dhash": int(data.get("dhash") or 0),
                     "eyes_open": float(data.get("eyes_open", 1.0) if data.get("eyes_open") is not None else 1.0),
                     "warn": str(data.get("warn") or ""), "reason": str(r.get("reason") or data.get("reason") or "")})

@@ -9,8 +9,12 @@ Todo es una **propuesta** que se revisa: aquí nada se marca, mueve ni borra. Lo
   secuencia se propone una sola.
 - Propuesta (`propose`): las mejores de cada momento, tantas como pide su prioridad (`TARGET`), sin descartadas ni
   repetidas de la misma secuencia; lo decidido a mano se respeta y cuenta.
-- Narrativa (`story_moments`, `narrative`): el orden de los momentos que pide el tipo de evento (`story` del perfil,
-  por clase de momento) o el propio del proyecto (`doc["story"]`); dentro de cada momento, por la hora.
+- Dejar fuera (`leave_out`): la quitada no vuelve a proponerse y entra la siguiente mejor en su lugar.
+- Lo que falta (`missing`): momentos importantes sin fotos, con en qué otro momento pueden estar (`elsewhere`), fotos
+  sin momento y descartadas. «No hubo primer baile» = `skip_moment` (momento omitido; se puede recuperar).
+- Narrativa (`story_moments`, `narrative`): el orden de los momentos según `doc["story_order"]`: el que pide el tipo de
+  evento (`story` del perfil, por clase de momento), por la hora o el propio (`doc["story"]`); dentro de cada
+  momento, por la hora.
 Solo lee lo que ya leyó `celebration.photos` de la caché de Events.
 """
 from __future__ import annotations
@@ -122,10 +126,13 @@ def propose(doc: dict, photos: list[dict], assigned: dict, scores: dict | None =
     seqs = sequences(photos) if seqs is None else seqs
     sel = doc["selection"]
     out = {}
+    groups: dict = {}
+    for p in photos:
+        groups.setdefault(assigned.get(p["key"], CPH.NO_MOMENT), []).append(p)
     for m in doc["moments"]:
         if m["status"] == "omitido":
             continue
-        ps = [p for p in photos if assigned.get(p["key"]) == m["id"]]
+        ps = groups.get(m["id"], [])
         chosen = [p["key"] for p in ps if sel.get(p["key"]) == "in"]
         used_seq = {seqs[k] for k in chosen if k in seqs}
         target = max(TARGET.get(m["priority"], 5), len(chosen))
@@ -152,12 +159,98 @@ def accept(doc: dict, proposal: dict, moment: str | None = None) -> int:
     return len(keys)
 
 
+def leave_out(doc: dict, photos: list[dict], assigned: dict, key: str, scores: dict | None = None,
+              seqs: dict | None = None) -> str | None:
+    """Deja una foto fuera: no se vuelve a proponer. Devuelve la que entra en su lugar, o None si no queda ninguna."""
+    before = {k for ks in propose(doc, photos, assigned, scores, seqs).values() for k in ks}
+    CM.set_pick(doc, [key], "out")
+    after = propose(doc, photos, assigned, scores, seqs).get(assigned.get(key), [])
+    return next((k for k in after if k not in before), None)
+
+
+def explain(p: dict, scores: dict, seqs: dict, sizes: dict | None = None, best: bool = True) -> tuple[list, list]:
+    """(motivos a favor, pegas) de una foto, con su ráfaga. `best` = es la que se propone de ella."""
+    s = scores.get(p["key"], {"why": [], "issues": []})
+    why = list(s["why"])
+    n = (sizes if sizes is not None else seq_sizes(seqs)).get(seqs.get(p["key"]), 0)
+    if n and best:
+        why.append(f"Es la mejor de una ráfaga de {n}")
+    return why, list(s["issues"])
+
+
+def seq_sizes(seqs: dict) -> dict:
+    """{nº de secuencia: cuántas fotos tiene}."""
+    out: dict = {}
+    for n in seqs.values():
+        out[n] = out.get(n, 0) + 1
+    return out
+
+
+def one_per_seq(photos: list[dict], scores: dict, seqs: dict, shown=()) -> list[dict]:
+    """Las fotos con una sola por ráfaga (la mejor), sin las ráfagas que ya tienen una en `shown`."""
+    seen = {seqs[k] for k in shown if k in seqs}
+    best: dict = {}
+    for p in photos:
+        n = seqs.get(p["key"])
+        if n is not None and n not in seen and (n not in best or scores[p["key"]]["score"] >
+                                                scores[best[n]]["score"]):
+            best[n] = p["key"]
+    keep = set(best.values())
+    return [p for p in photos if p["key"] not in seqs or p["key"] in keep]
+
+
+# ------------------------------------------------------------------ lo que falta
+NEAR = {"baile": ("fiesta",), "tarta": ("banquete", "fiesta"), "discursos": ("banquete",), "anillos": ("ceremonia",),
+        "llegada": ("ceremonia",), "salida": ("ceremonia",), "entrada": ("banquete", "coctel"),
+        "familia": ("grupos", "coctel", "retratos"), "grupos": ("familia", "coctel"), "retratos": ("exterior", "familia"),
+        "detalles": ("preparativos",), "vestuario": ("preparativos",), "regalos": ("banquete", "fiesta"),
+        "fiesta": ("baile",), "decoracion": ("detalles", "banquete")}
+
+
+def elsewhere(doc: dict, assigned: dict, mid: str) -> list[tuple[dict, int]]:
+    """Dónde pueden estar las fotos de un momento que no tiene: [(momento, nº de fotos)], primero lo que suele ir junto
+    (el primer baile con la fiesta) y luego los de al lado en la cronología."""
+    ms = [m for m in doc["moments"] if m["status"] != "omitido"]
+    me = CM.item(doc, "moments", mid)
+    if me is None:
+        return []
+    count: dict = {}
+    for v in assigned.values():
+        count[v] = count.get(v, 0) + 1
+    near = NEAR.get(me["kind"], ())
+    at = CM.clock(doc, me["start"]) if me["start"] else None
+
+    def rank(m):
+        gap = abs(CM.clock(doc, m["start"]) - at) if at is not None and m["start"] else 24 * 60
+        return (near.index(m["kind"]) if m["kind"] in near else len(near), gap)
+    out = [m for m in ms if m["id"] != mid and count.get(m["id"])
+           and (m["kind"] in near or (at is not None and m["start"] and rank(m)[1] <= 90))]
+    return [(m, count[m["id"]]) for m in sorted(out, key=rank)[:2]]
+
+
+def missing(doc: dict, photos: list[dict], assigned: dict) -> dict:
+    """Lo que hay que mirar antes de dar por buena la selección."""
+    have = set(assigned.values())
+    return {"empty": [(m, elsewhere(doc, assigned, m["id"])) for m in doc["moments"]
+                      if m["status"] != "omitido" and m["priority"] == "alta" and m["id"] not in have],
+            "no_moment": sum(1 for p in photos if assigned.get(p["key"], CPH.NO_MOMENT) == CPH.NO_MOMENT),
+            "discarded": sum(1 for p in photos if not p["keep"])}
+
+
+def skip_moment(doc: dict, mid: str, on: bool = True) -> None:
+    """«No hubo»: el momento queda omitido (ni se propone ni sale en la historia); con `on=False` vuelve a contar."""
+    CM.update(doc, "moments", mid, status="omitido" if on else "pendiente")
+
+
 # ------------------------------------------------------------------ narrativa
 def story_moments(doc: dict, story_kinds: list[str] | None = None) -> list[dict]:
     """Los momentos en el orden de la narrativa: el propio del proyecto, si no el del perfil por clase de momento
     (los de la misma clase, por la hora) y al final los que el perfil no nombra, por la hora. Sin los omitidos."""
     ms = [m for m in doc["moments"] if m["status"] != "omitido"]
-    if doc.get("story"):
+    order = doc.get("story_order") or ("own" if doc.get("story") else "profile")
+    if order == "time":
+        return ms
+    if order == "own" and doc.get("story"):
         pos = {mid: i for i, mid in enumerate(doc["story"])}
         return sorted(ms, key=lambda m: (pos.get(m["id"], len(pos)), doc["moments"].index(m)))
     kinds = {k: i for i, k in enumerate(story_kinds or [])}
@@ -179,6 +272,12 @@ def narrative(doc: dict, photos: list[dict], assigned: dict, story_kinds: list[s
                     key=lambda p: (p["time"] is None, p["time"] or dt.datetime.min, p["key"]))
         out.append((m, ps))
     return out
+
+
+def loose(doc: dict, photos: list[dict], assigned: dict) -> list[dict]:
+    """Elegidas que no están en ningún momento de la historia (sin momento, o en uno omitido): que no se pierdan."""
+    live = {m["id"] for m in doc["moments"] if m["status"] != "omitido"}
+    return [p for p in photos if doc["selection"].get(p["key"]) == "in" and assigned.get(p["key"]) not in live]
 
 
 def summary(doc: dict, photos: list[dict], assigned: dict, proposal: dict) -> dict:

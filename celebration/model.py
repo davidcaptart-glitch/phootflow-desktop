@@ -339,6 +339,7 @@ def normalize(doc: dict) -> dict:
     d["photo_moments"] = _photo_moments(d.get("photo_moments"))
     d["selection"] = _selection(d.get("selection"))
     d["story"] = [x for x in d.get("story") or [] if isinstance(x, str)]
+    d["story_order"] = _choice(d.get("story_order"), STORY_ORDERS, "own" if d["story"] else "profile")
     _clean_refs(d)
     sort_moments(d)
     p = d.get("privacy") if isinstance(d.get("privacy"), dict) else {}
@@ -520,10 +521,21 @@ def set_pick(doc: dict, keys, state: str | None) -> None:
             doc["selection"][k] = state
 
 
+STORY_ORDERS = {"profile": "El del perfil", "time": "Por la hora", "own": "El mío"}
+
+
 def set_story(doc: dict, moment_ids) -> None:
     """Orden propio de la narrativa ([] = el del perfil). Los momentos que falten se añaden después por su orden."""
     ids = {m["id"] for m in doc["moments"]}
     doc["story"] = [m for m in dict.fromkeys(moment_ids) if m in ids]
+    doc["story_order"] = "own" if doc["story"] else "profile"
+
+
+def set_story_order(doc: dict, order: str) -> None:
+    """Con qué orden se cuenta. El propio se guarda aunque se mire otro, para poder volver a él."""
+    if order not in STORY_ORDERS:
+        raise ValueError(order)
+    doc["story_order"] = order
 
 
 # ------------------------------------------------------------------ personas

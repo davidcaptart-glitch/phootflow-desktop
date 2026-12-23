@@ -748,6 +748,53 @@ class TestCuraduria(Tmp):
         got = [(m["name"], [p["name"] for p in ps]) for m, ps in CU.narrative(d, self.photos, self.assigned)]
         self.assertEqual(got, [("Ceremonia", ["C3.ARW"]), ("Cóctel", ["K1.ARW"])])
         self.assertEqual(d["story"], [self.cer["id"]])
+        CM.set_story(d, [self.cock["id"], self.cer["id"]])
+        CM.set_story_order(d, "time")                                  # por la hora, sin perder el propio
+        names = lambda: [m["name"] for m in CU.story_moments(d, ["coctel", "ceremonia"])]  # noqa: E731
+        self.assertEqual(names(), ["Ceremonia", "Cóctel"])
+        CM.set_story_order(CM.normalize(d), "own")
+        CM.set_story_order(d, "own")
+        self.assertEqual(names(), ["Cóctel", "Ceremonia"])
+        self.assertEqual(CM.normalize({**d, "story_order": "raro"})["story_order"], "own")
+        with self.assertRaises(ValueError):
+            CM.set_story_order(d, "raro")
+
+    def test_dejar_fuera_trae_otra(self):
+        CU, k, d = self.CU, self.k, self.doc
+        self.assertEqual(CU.leave_out(d, self.photos, self.assigned, k["C1.ARW"]), k["C2.ARW"])   # otra de su ráfaga
+        prop = CU.propose(d, self.photos, self.assigned)[self.cer["id"]]
+        self.assertNotIn(k["C1.ARW"], prop)
+        self.assertEqual(len(prop), 3)
+        self.assertIsNone(CU.leave_out(d, self.photos, self.assigned, k["C2.ARW"]))    # no queda otra
+        self.assertEqual({v for v in d["selection"].values()}, {"out"})                # nada elegido solo
+
+    def test_rafagas_y_motivos(self):
+        CU, k = self.CU, self.k
+        sc, sq = CU.score(self.doc, self.photos, self.assigned), CU.sequences(self.photos)
+        cer = [p for p in self.photos if self.assigned[p["key"]] == self.cer["id"]]
+        self.assertEqual([p["name"] for p in CU.one_per_seq(cer, sc, sq)], ["C1.ARW", "C3.ARW", "C4.ARW", "C5.ARW"])
+        self.assertEqual([p["name"] for p in CU.one_per_seq(cer[1:], sc, sq, [k["C1.ARW"]])],
+                         ["C3.ARW", "C4.ARW", "C5.ARW"])
+        self.assertIn("Es la mejor de una ráfaga de 2", CU.explain(cer[0], sc, sq)[0])
+
+    def test_lo_que_falta(self):
+        CU, d = self.CU, self.doc
+        baile = CM.add(d, "moments", name="Primer baile", kind="baile", start="13:45", end="13:50", priority="alta")
+        fiesta = CM.add(d, "moments", name="Fiesta", kind="fiesta", start="20:00")
+        CM.assign_photos(d, [self.k["C5.ARW"]], fiesta["id"])
+        CM.assign_photos(d, [self.k["C4.ARW"]], "")
+        a = self.PH.assign(d, self.photos)
+        miss = CU.missing(d, self.photos, a)
+        self.assertEqual([(m["name"], [(o["name"], n) for o, n in e]) for m, e in miss["empty"]],
+                         [("Primer baile", [("Fiesta", 1), ("Cóctel", 1)])])
+        self.assertEqual((miss["no_moment"], miss["discarded"]), (1, 1))
+        CU.skip_moment(d, baile["id"])                                 # «No hubo primer baile»
+        self.assertEqual(CU.missing(d, self.photos, a)["empty"], [])
+        self.assertNotIn("Primer baile", [m["name"] for m in CU.story_moments(d)])
+        CU.skip_moment(d, baile["id"], False)
+        self.assertEqual(len(CU.missing(d, self.photos, a)["empty"]), 1)
+        CM.set_pick(d, [self.k["C4.ARW"]], "in")
+        self.assertEqual([p["name"] for p in CU.loose(d, self.photos, a)], ["C4.ARW"])
 
 
 if __name__ == "__main__":
