@@ -45,6 +45,16 @@ def designs_dir(cfg_dir: str, pid: str) -> str:
     return os.path.join(project_dir(cfg_dir, pid), "disenos")
 
 
+def drawings_dir(cfg_dir: str, pid: str) -> str:
+    """Las copias del último dibujo visto de cada tatuaje colocado (`placement.keep_copy`)."""
+    return os.path.join(project_dir(cfg_dir, pid), "dibujos")
+
+
+def private_dir(cfg_dir: str, pid: str) -> str:
+    """Lo que es de una persona: no se copia al duplicar ni se comparte."""
+    return os.path.join(project_dir(cfg_dir, pid), "privado")
+
+
 def path_of(cfg_dir: str, pid: str) -> str:
     return os.path.join(project_dir(cfg_dir, pid), PROJECT_FILE)
 
@@ -140,6 +150,48 @@ def duplicate(cfg_dir: str, doc: dict, name: str | None = None) -> dict:
     new["bodymaps"] = [m for m in new["bodymaps"] if not m["private"]]          # ni los escaneos de una persona
     save(cfg_dir, new)
     return new
+
+
+def add_scan(cfg_dir: str, doc: dict, path: str, adult: bool, units: str | None = None, name: str = "") -> dict:
+    """Un escaneo entra en el proyecto como copia propia en `privado/`, en mm. El archivo de partida no se toca."""
+    from render3d import scene_glb as SG
+    from tattoo import placement as PL
+    from tattoo import stage as S
+    if not adult:                                                                            # antes de leer ni copiar nada
+        raise PL.SurfaceError(PL.ADULTS)
+    sc, _info = S.read_model(path, units)
+    folder = private_dir(cfg_dir, doc["id"])
+    os.makedirs(folder, exist_ok=True)
+    out = os.path.join(folder, TM.new_id("e") + ".glb")
+    SG.export(out, sc, "Escaneo")
+    m = PL.add_map(doc, out, "scan", adult, name or os.path.splitext(os.path.basename(path))[0])
+    m["origin"] = os.path.abspath(path)
+    return m
+
+
+def forget_scan(cfg_dir: str, doc: dict, mid: str) -> str:
+    """Borra para siempre el escaneo del proyecto y los tatuajes colocados en él, también de sus versiones guardadas. Devuelve la ruta del
+    archivo de partida si sigue en el equipo: ese no se toca."""
+    m = next(x for x in doc["bodymaps"] if x["id"] == mid)
+    folder = os.path.normcase(os.path.abspath(private_dir(cfg_dir, doc["id"]))) + os.sep
+    p = os.path.abspath(m["path"])
+    if os.path.normcase(p).startswith(folder) and os.path.exists(p):
+        os.remove(p)
+    doc["bodymaps"].remove(m)
+    old = [v["path"] for v in versions(cfg_dir, doc["id"])] + [path_of(cfg_dir, doc["id"]) + AUTOSAVE]
+    for v in old:
+        try:
+            with open(v, encoding="utf-8") as f:
+                d = json.load(f)
+        except (OSError, ValueError):
+            continue
+        keep = [x for x in d.get("bodymaps") or [] if not (isinstance(x, dict) and x.get("id") == mid)]
+        if len(keep) != len(d.get("bodymaps") or []):
+            when = os.path.getmtime(v)
+            FS._write_json(v, dict(d, bodymaps=keep))
+            os.utime(v, (when, when))
+    o = m.get("origin") or ""
+    return o if os.path.isfile(o) else ""
 
 
 def delete(cfg_dir: str, pid: str) -> str:

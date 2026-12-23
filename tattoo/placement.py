@@ -17,6 +17,7 @@ import copy
 import hashlib
 import math
 import os
+import time
 
 import cv2
 import numpy as np
@@ -29,6 +30,8 @@ KINDS = {"body": "Cuerpo", "scan": "Escaneo", "character": "Personaje", "object"
 NOTICE, STRONG = 0.08, 0.20                  # desde cuánto se avisa. Punto de partida: se afina con pruebas sobre piel
 MISSING = 1.0                                # mm² de tinta sin piel debajo que se pasan por alto
 MAX_PX = 12000
+COPY_PX = 2048                               # lado largo de la copia del dibujo
+ADULTS = "TATTOO solo trabaja con personas adultas: hay que confirmarlo antes de añadir el modelo."
 ROWS, COLS = ("arriba", "en el centro", "abajo"), ("a la izquierda", "", "a la derecha")
 
 
@@ -44,7 +47,7 @@ def add_map(doc: dict, path: str, kind: str, adult: bool = False, name: str = ""
     if kind not in KINDS:
         raise ValueError("No se conoce ese tipo de modelo.")
     if kind != "object" and not adult:
-        raise SurfaceError("TATTOO solo trabaja con personas adultas: hay que confirmarlo antes de añadir el modelo.")
+        raise SurfaceError(ADULTS)
     if not os.path.isfile(path):
         raise ValueError(f"No existe el archivo: {path}")
     m = clean_map({"kind": kind, "adult": bool(adult), "path": os.path.abspath(path),
@@ -150,12 +153,13 @@ def lay(surface: Surface, p: dict, quick: bool = False) -> Patch:
 
 
 # ------------------------------------------------------------------ el original
-def natural_mm(path: str, board: int = 0) -> tuple[float, float]:
-    """Lo que mide el original: la mesa de VECTOR, el SVG o la imagen con sus puntos por pulgada (sin ellos, 300)."""
+def natural_mm(path: str, board: int = 0, live: dict | None = None) -> tuple[float, float]:
+    """Lo que mide el original: la mesa de VECTOR, el SVG o la imagen con sus puntos por pulgada (sin ellos, 300). `live`: el documento
+    de VECTOR tal como está abierto, aún sin guardar."""
     ext = os.path.splitext(path)[1].lower()
     if ext == ".pfvector":
         import graphics_vector_link as GL
-        ab = GL._board(GL._load(path), board)
+        ab = GL._board(live or GL._load(path), board)
         return ab["w"] / TM.MM_PX, ab["h"] / TM.MM_PX
     if ext == ".svg":
         r = _svg(path)
@@ -214,9 +218,63 @@ def update(doc: dict, p: dict) -> dict:
     return p
 
 
-def art(path: str, size_mm, ppmm: float, board: int = 0) -> np.ndarray:
+def keep_copy(doc: dict, p: dict, folder: str) -> str:
+    """Guarda en el proyecto el último dibujo visto (`p["copy"]`): si el archivo desaparece, o el tatuaje está bloqueado y el original
+    cambia, se sigue viendo este. '' si no se pudo."""
+    if not p["sig"]:
+        return ""
+    name = f"{p['sig'][:16]}-{p['board']}.png"
+    out = os.path.join(folder, name)
+    if not os.path.isfile(out):
+        from PIL import Image
+        a = art(doc["assets"][p["asset"]]["path"], p["size_mm"], COPY_PX / max(p["size_mm"]), p["board"])
+        os.makedirs(folder, exist_ok=True)
+        Image.fromarray(a).save(out + ".part", "PNG", compress_level=4)
+        os.replace(out + ".part", out)
+    p["copy"] = name
+    return name
+
+
+def follow(doc: dict, m: dict, folder: str) -> list[dict]:
+    """Pone al día las colocaciones con sus dibujos (D-306): mismo sitio, giro y ancho. Devuelve lo que ha pasado con cada una que no
+    está igual: {"id", "what"}: «updated» (con `size_mm` si cambia la medida), «locked» (tiene el candado: no se toca) o «missing»."""
+    out = []
+    for p in m["placements"]:
+        try:
+            st = state(doc, p)
+            if st == "missing":
+                out.append({"id": p["id"], "what": "missing"})
+            elif st == "changed" and p["locked"]:
+                out.append({"id": p["id"], "what": "locked"})
+            elif st == "changed":
+                was = list(p["size_mm"])
+                update(doc, p)
+                keep_copy(doc, p, folder)
+                out.append({"id": p["id"], "what": "updated", **({"size_mm": p["size_mm"]} if abs(was[1] - p["size_mm"][1]) > 0.05 else {})})
+            elif not p.get("copy") or not os.path.isfile(os.path.join(folder, p["copy"])):
+                keep_copy(doc, p, folder)
+        except (SurfaceError, OSError, ValueError, KeyError):                                # un dibujo a medio guardar: queda el de antes
+            out.append({"id": p["id"], "what": "missing" if p.get("copy") else "unreadable"})
+    return out
+
+
+def picture(doc: dict, p: dict, ppmm: float, folder: str, live: dict | None = None) -> tuple[np.ndarray, bool]:
+    """(el dibujo que toca, si es la copia reducida). `live`: el documento de VECTOR abierto."""
+    path = (doc["assets"].get(p["asset"]) or {}).get("path", "")
+    if live is not None and not p["locked"]:
+        return art(path, p["size_mm"], ppmm, p["board"], live), False
+    kept = os.path.join(folder, p["copy"]) if p.get("copy") else ""
+    st = state(doc, p)
+    if kept and os.path.isfile(kept) and (st == "missing" or st == "changed" and p["locked"]):
+        return art(kept, p["size_mm"], ppmm), True
+    if st == "missing":
+        raise SurfaceError(f"No se encuentra «{p['name']}».")
+    return art(path, p["size_mm"], ppmm, p["board"]), False
+
+
+def art(path: str, size_mm, ppmm: float, board: int = 0, live: dict | None = None) -> np.ndarray:
     """El dibujo a ese tamaño y resolución (px por mm): RGBA uint8 sin premultiplicar. En una imagen sin transparencia, el blanco es
-    papel y no se tatúa."""
+    papel y no se tatúa. `live`: el documento de VECTOR abierto, en vez del guardado."""
     w, h = (max(1, round(v * ppmm)) for v in size_mm)
     if max(w, h) > MAX_PX:
         raise SurfaceError("El tatuaje es demasiado grande para esa resolución.")
@@ -225,7 +283,7 @@ def art(path: str, size_mm, ppmm: float, board: int = 0) -> np.ndarray:
         import graphics_vector_link as GL
         import vector_render as VR
         from PySide6.QtGui import QImage
-        doc = GL._load(path)
+        doc = live or GL._load(path)
         ab = GL._board(doc, board)
         img = VR.render_image(doc, next(i for i, x in enumerate(doc["artboards"]) if x is ab), max(w / ab["w"], h / ab["h"]), True).convertToFormat(QImage.Format_RGBA8888)
         a = np.frombuffer(img.constBits(), np.uint8).reshape(img.height(), img.bytesPerLine())[:, :img.width() * 4].reshape(img.height(), img.width(), 4).copy()
@@ -377,11 +435,11 @@ def flat_sheet(picture: np.ndarray, size_mm, ppmm: float, mirror: bool = False, 
         im = np.where(no, im * 0.5 + np.array([1.0, 0.72, 0.72], np.float32) * 0.5, im)
     if mirror:
         im = im[:, ::-1]
-    m = round(12 * ppmm)
+    m, foot = round(12 * ppmm), round(5 * ppmm)
     bar = 50 if size_mm[0] >= 40 else 20
     h, w = im.shape[:2]
     side = max(0, round(((bar + 6) * ppmm - w) / 2))
-    page = np.ones((h + 2 * m, w + 2 * (m + side), 3), np.float32)
+    page = np.ones((h + 2 * m + foot, w + 2 * (m + side), 3), np.float32)
     x0 = m + side
     page[m:m + h, x0:x0 + w] = im
     thin, mm = max(1, round(0.15 * ppmm)), lambda v: round(v * ppmm)
@@ -398,14 +456,48 @@ def flat_sheet(picture: np.ndarray, size_mm, ppmm: float, mirror: bool = False, 
         cv2.line(page, (a0 + mm(v), y - mm(1.5)), (a0 + mm(v), y), black, thin)
     tw = cv2.getTextSize(f"{bar} mm", cv2.FONT_HERSHEY_SIMPLEX, ppmm * 0.09, thin)[0][0]
     cv2.putText(page, f"{bar} mm", (a0 + round(bar * ppmm) - tw - mm(1), y + mm(3.2)), cv2.FONT_HERSHEY_SIMPLEX, ppmm * 0.09, black, thin, cv2.LINE_AA)
+    text = f"{sheet_side(mirror).upper()}   {size_mm[0]:.0f} x {size_mm[1]:.0f} mm"             # siempre escrito: del derecho o en espejo
+    k = min(1.0, page.shape[1] * 0.96 / cv2.getTextSize(text, cv2.FONT_HERSHEY_SIMPLEX, ppmm * 0.09, thin)[0][0]) * ppmm * 0.09
+    tw = cv2.getTextSize(text, cv2.FONT_HERSHEY_SIMPLEX, k, thin)[0][0]
+    cv2.putText(page, text, ((page.shape[1] - tw) // 2, y + mm(7.2)), cv2.FONT_HERSHEY_SIMPLEX, k, black, thin, cv2.LINE_AA)
     return (np.clip(page, 0, 1) * 255).round().astype(np.uint8)
 
 
-def save_flat(path: str, doc: dict, p: dict, dpi: int = 300, mirror: bool = False, patch: Patch | None = None) -> str:
+def sheet_side(mirror: bool) -> str:
+    return "En espejo" if mirror else "Del derecho"
+
+
+def sheet(doc: dict, p: dict, dpi: int = 300, mirror: bool = False, patch: Patch | None = None, folder: str = "") -> np.ndarray:
+    ppmm = dpi / 25.4
+    a = picture(doc, p, ppmm, folder)[0]
+    return flat_sheet(a, p["size_mm"], ppmm, mirror, patch.raster(0.5) if patch is not None else None)
+
+
+def save_flat(path: str, doc: dict, p: dict, dpi: int = 300, mirror: bool = False, patch: Patch | None = None, folder: str = "") -> str:
     """Guarda la hoja a tamaño real como PNG con sus puntos por pulgada."""
     from PIL import Image
-    ppmm = dpi / 25.4
-    a = art(doc["assets"][p["asset"]]["path"], p["size_mm"], ppmm, p["board"])
-    cut = patch.raster(0.5) if patch is not None else None
-    Image.fromarray(flat_sheet(a, p["size_mm"], ppmm, mirror, cut)).save(path, dpi=(dpi, dpi))
+    Image.fromarray(sheet(doc, p, dpi, mirror, patch, folder)).save(path, "PNG", dpi=(dpi, dpi))
     return path
+
+
+def note_sheet(doc: dict, p: dict, path: str, mirror: bool) -> dict:
+    """Apunta en el proyecto la hoja guardada. La hoja no se vuelve a tocar: `sheet_state` dice si es del dibujo de ahora."""
+    path = os.path.abspath(path)
+    doc["stencils"] = [s for s in doc["stencils"] if s.get("path") != path]
+    r = {"id": TM.new_id("h"), "placement": p["id"], "path": path, "sig": p["sig"], "size_mm": list(p["size_mm"]), "mirror": bool(mirror), "when": time.time()}
+    doc["stencils"].append(r)
+    return r
+
+
+def sheets(doc: dict, p: dict) -> list[dict]:
+    return sorted((s for s in doc["stencils"] if s.get("placement") == p["id"]), key=lambda s: -float(s.get("when") or 0))
+
+
+def sheet_state(p: dict, s: dict) -> str:
+    """«ok», «old» (se guardó con otra versión del dibujo), «size» (con otra medida) o «missing»."""
+    if not os.path.isfile(str(s.get("path"))):
+        return "missing"
+    if s.get("sig") != p["sig"]:
+        return "old"
+    a, b = s.get("size_mm") or [0, 0], p["size_mm"]
+    return "size" if max(abs(a[0] - b[0]), abs(a[1] - b[1])) > 0.05 else "ok"

@@ -1121,6 +1121,9 @@ class Catalog:
             return {"blocked": True, "reasons": ["No está en el catálogo."]}
         if self.schema.is_sensitive_asset(a["type"]):
             reasons.append("Es un documento sensible.")
+        where = os.path.normcase(a.get("path") or "").split(os.sep)
+        if "tattoo" in where and "privado" in where:          # el escaneo de una persona no sale de este equipo (D-305)
+            reasons.append("Es el escaneo de una persona: se queda en este PC.")
         from library import models3d as M3          # un modelo 3D sin licencia conocida no sale del equipo (D-244)
         why = M3.share_block(a["meta"])
         if why:
