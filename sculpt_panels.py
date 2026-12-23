@@ -505,6 +505,18 @@ class Ui(QObject):
         h.addWidget(self.stop)
         self.busy.hide()
         self._late = QTimer(self, singleShot=True, interval=350, timeout=lambda: (self.busy.show(), self.busy.raise_(), self.place()))
+        f = self.news = QFrame(host)
+        f.setObjectName("fmFloat")
+        h = QHBoxLayout(f)
+        h.setContentsMargins(14, 6, 6, 6)
+        h.setSpacing(6)
+        self.news_lbl = label("", "fmBody", False)
+        h.addWidget(self.news_lbl)
+        h.addWidget(button("Poner al día", self.v.refresh_drawing, "Cambia color y contorno. Lo esculpido no se toca", True))
+        self.news_add = button("Añadir también las nuevas", lambda: self.v.refresh_drawing(True), "Cada capa nueva del dibujo, una parte más")
+        h.addWidget(self.news_add)
+        h.addWidget(button("Ahora no", self.v.not_now, "La figura se queda como está"))
+        f.hide()
         self.empty = self._empty(host)
         self._views()
 
@@ -527,6 +539,19 @@ class Ui(QObject):
         lay.addWidget(button("Abrir una figura guardada…", v.open_dialog))
         return f
 
+    def tell(self) -> None:
+        """El dibujo de partida ha cambiado: qué, y qué se puede hacer."""
+        n, bits = self.v.news, []
+        for k, t in (("shape", "contorno"), ("color", "color"), ("new", "capas nuevas"), ("gone", "ya no están")):
+            names = n.get(k) or []
+            if names:
+                bits.append(f"{tr(t)}: {', '.join(names[:3])}" + (f" +{len(names) - 3}" if len(names) > 3 else ""))
+        self.news_lbl.setText(tr("Tu dibujo ha cambiado") + " · " + " · ".join(bits))
+        self.news_add.setVisible(bool(n.get("new")))
+        self.news.setVisible(bool(bits))
+        self.news.raise_()
+        self.place()
+
     def eventFilter(self, o, e) -> bool:
         if o is self.viewer and e.type() in (QEvent.Resize, QEvent.Show):
             self.place()
@@ -537,7 +562,7 @@ class Ui(QObject):
         w, h = vw.width(), vw.height()
         self.empty.setVisible(not self.v.model.doc["parts"] and not self.v.busy)
         self.toast.setMaximumWidth(max(220, min(620, w - 60)))
-        for f in (self.views, self.nav, self.busy, self.empty, self.hint):
+        for f in (self.views, self.nav, self.busy, self.empty, self.hint, self.news):
             f.adjustSize()
         tw = min(self.toast.maximumWidth(), self.toast.fontMetrics().horizontalAdvance(self.toast.text()) + 36)
         self.toast.resize(tw, self.toast.heightForWidth(tw))
@@ -546,7 +571,8 @@ class Ui(QObject):
         self.hint.setVisible(vw.layout3d.mode != "quad")
         self.nav.move((w - self.nav.width()) // 2, h - self.nav.height() - 14)
         self.toast.move((w - self.toast.width()) // 2, h - self.nav.height() - 28 - self.toast.height())
-        self.busy.move((w - self.busy.width()) // 2, 18 + self.views.height())
+        self.news.move(max(8, (w - self.news.width()) // 2), 18 + self.views.height())
+        self.busy.move((w - self.busy.width()) // 2, 18 + self.views.height() + (self.news.height() + 6 if not self.news.isHidden() else 0))
         self.empty.move(max(0, (w - self.empty.width()) // 2), max(0, (h - self.empty.height()) // 2))
 
     def say(self, text: str, ms: int = 6000) -> None:

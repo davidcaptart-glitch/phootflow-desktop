@@ -9,6 +9,7 @@ deshace: un trazo guarda sus puntos y un cambio de la parte, la receta de antes.
 """
 from __future__ import annotations
 
+import hashlib
 import os
 import sys
 import threading
@@ -74,6 +75,10 @@ class SculptView(QWidget):
         self._settle = QTimer(self, interval=450, singleShot=True, timeout=self._settled)
         self._seat = QTimer(self, interval=350, singleShot=True, timeout=self._reseat)
         self._save = QTimer(self, interval=3000, singleShot=True, timeout=self.save_now)
+        self._look = QTimer(self, interval=3000, timeout=self.check_drawing)       # ¿ha cambiado el dibujo? Solo mira la fecha del archivo
+        self._seen: list | None = None                       # los archivos como estaban la última vez que se leyeron
+        self._reading = False
+        self.news: dict = {}                                 # lo que ha cambiado en ellos y está sin contestar
         self.ui = PN.Ui(self)
         self.viewer = self.ui.viewer
         self.viewer.strokeDone.connect(self._stroked)
@@ -334,8 +339,52 @@ class SculptView(QWidget):
             self.viewer.symmetry *= k
         self.viewer.update()
 
-    def refresh_drawing(self) -> None:
-        """Pone al día las partes con el dibujo de ahora; lo esculpido no se toca."""
+    def check_drawing(self) -> None:
+        """Si el dibujo de partida ha cambiado desde la última vez, lo lee en otro hilo y avisa. No cambia nada de la figura."""
+        if self.busy or self._reading or self.viewer._stroke or not self.isVisible():
+            return
+        files, now = D.sources(self.model.doc), []
+        for s in files:
+            try:
+                st = os.stat(s["path"])
+                now.append((s["path"], s["scale"], s["by"], st.st_mtime_ns, st.st_size))
+            except OSError:
+                continue
+        if now == self._seen:
+            return
+        self._reading, model = True, self.model
+
+        def end(got, _err):                                  # a medio escribir, o ilegible: ya se verá cuando vuelva a cambiar
+            self._reading = False
+            if self.model is model:
+                self._seen = now
+                self._tell(got or [])
+        self.bg.run(lambda: [SR.read(s["path"], s["scale"], by=s["by"], board=s["board"]) for s in files if os.path.exists(s["path"])], end)
+
+    def _tell(self, drawings: list[dict]) -> None:
+        """Lo que ha cambiado, si no se ha contestado ya que no."""
+        self.news = {"color": [], "shape": [], "gone": [], "new": [], "mark": ""}
+        marks = []
+        for d in drawings:
+            by = {L["id"]: L for L in d["layers"]}
+            for k, ids in D.changes(self.model.doc, d).items():
+                self.news[k] += [by[i]["name"] if k == "new" else D.get(self.model.doc, i)["name"] for i in ids]
+                marks += [k + i + (by[i]["sig"] if k == "new" else by[D.get(self.model.doc, i)["link"]["layer"]]["sig"] if k != "gone" else "") for i in ids]
+        self.news["mark"] = hashlib.sha256("|".join(sorted(marks)).encode()).hexdigest()[:16] if marks else ""
+        if self.news["mark"] == self.model.doc.get("told", ""):
+            self.news = {}
+        self.ui.tell()
+
+    def not_now(self) -> None:
+        """Esos cambios del dibujo, no: no se vuelve a avisar de ellos."""
+        if self.news:
+            self.model.doc["told"] = self.news["mark"]
+            self.news = {}
+            self._touched()
+        self.ui.tell()
+
+    def refresh_drawing(self, add: bool = False) -> None:
+        """Pone al día las partes con el dibujo de ahora; lo esculpido no se toca. `add`: también trae las capas nuevas."""
         model = self.model
         src = [s for s in D.sources(model.doc) if os.path.exists(s["path"])]
         if not src:
@@ -343,11 +392,24 @@ class SculptView(QWidget):
                 self.ui.say("El dibujo ya no está donde estaba")
             return
         out: list[str] = []
+        left: list[dict] = []
 
         def go():
             for s in src:
-                out.extend(model.refresh(SR.read(s["path"], s["scale"], by=s["by"], board=s["board"])))
-        self.run("Poner al día con el dibujo", go, lambda _g: self.ui.say(" ".join(out[:3]) or "El dibujo no ha cambiado"))
+                d = SR.read(s["path"], s["scale"], by=s["by"], board=s["board"])
+                left.append(d)
+                fresh = D.changes(model.doc, d)["new"] if add else []
+                out.extend(t for t in model.refresh(d) if not (fresh and "se puede añadir" in t))
+                for L in d["layers"]:
+                    if L["id"] in fresh:
+                        model.add_layer(L)
+                        out.append(tr("Añadida: ") + f"«{L['name']}».")
+
+        def end(_got):
+            self._tell(left)
+            self.not_now()                                   # lo que no se ha tocado, ya se ha dicho
+            self.ui.say(" ".join(out[:3]) or "El dibujo no ha cambiado")
+        self.run("Poner al día con el dibujo", go, end)
 
     # ------------------------------------------------------------------ profundidad
     def set_step(self, on: bool) -> None:
@@ -701,6 +763,8 @@ class SculptView(QWidget):
         self._want = self._before = None
         self.model, self.history = model, B.History(model)
         self.sel, self.step = "", False
+        self._seen, self.news = None, {}
+        self.ui.tell()
         self.viewer.isolate(None)
         self.viewer.symmetry = PR.axis_of(model) if model.doc["parts"] else 0.0
         self.saved, self._did = model.written, []
@@ -922,6 +986,15 @@ class SculptView(QWidget):
         return True
 
     # ------------------------------------------------------------------ ventana
+    def showEvent(self, e) -> None:
+        super().showEvent(e)
+        self._look.start()
+        QTimer.singleShot(200, self.check_drawing)
+
+    def hideEvent(self, e) -> None:
+        self._look.stop()
+        super().hideEvent(e)
+
     @staticmethod
     def _drops(u) -> str:
         p = u.toLocalFile()

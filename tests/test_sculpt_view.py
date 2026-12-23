@@ -195,6 +195,55 @@ class TestVentana(Base):
         self.assertEqual(len(w.model.doc["parts"]), n)
         w._open_path = lambda *_a: ""
 
+    def test_avisa_si_cambia_el_dibujo(self):
+        w = self.w
+        w.show()
+        self.addCleanup(w.hide)
+        path = os.path.join(self.tmp.name, "cambia.pfvector")
+
+        def look():
+            w.check_drawing()
+            t = time.time()
+            while w._reading and time.time() - t < 30:
+                APP.processEvents()
+                time.sleep(0.002)
+        d = SD.character()
+        VM.save(d, path)
+        w.import_drawing(path)
+        self.wait()
+        look()
+        self.assertTrue(w.ui.news.isHidden())
+        one = {L["name"]: L for L in d["root"]["children"]}
+        one["Nariz"]["children"][0]["style"]["fill"] = "#FF0000"
+        one["Bolsillo"]["children"][0]["subs"][0]["nodes"][2]["p"][1] += 40
+        d["root"]["children"].append(SD.layer("Gorro", VM.ellipse(450, 200, 90, 40, SD.fill("#3355AA"), "Gorro")))
+        VM.save(d, path)
+        before = {k: id(m) for k, m in w.model._mesh.items()}
+        look()
+        self.assertFalse(w.ui.news.isHidden())
+        self.assertEqual(w.ui.news_lbl.text(), "Tu dibujo ha cambiado · contorno: Bolsillo · color: Nariz · capas nuevas: Gorro")
+        self.assertEqual({k: id(m) for k, m in w.model._mesh.items()}, before)      # avisar no cambia nada
+        w.not_now()
+        self.assertTrue(w.ui.news.isHidden())
+        w._seen = None                                          # ni al volver a mirar
+        look()
+        self.assertTrue(w.ui.news.isHidden())
+        one["Nariz"]["children"][0]["style"]["fill"] = "#00FF00"
+        VM.save(d, path)
+        look()
+        self.assertFalse(w.ui.news.isHidden())
+        w.refresh_drawing(True)
+        self.wait()
+        got = {p["name"]: p["color"] for p in w.model.doc["parts"]}
+        self.assertEqual((got["Nariz"], got["Gorro"], len(got)), ("#00FF00", "#3355AA", 16))
+        self.assertTrue(w.ui.news.isHidden())
+        w._seen = None
+        look()
+        self.assertTrue(w.ui.news.isHidden())
+        os.remove(path)
+        look()                                                  # sin el dibujo, nada que decir
+        self.assertTrue(w.ui.news.isHidden())
+
     def test_alto(self):
         w = self.w
         w.set_height(150)
