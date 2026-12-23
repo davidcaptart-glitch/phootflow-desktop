@@ -364,7 +364,7 @@ def unfold(sheet: dict, rule: dict | None = None, bends: dict | None = None, sid
     plain = {}
     if but in bends:
         plain["plain"] = unfold(sheet, rule, {n: v for n, v in bends.items() if n != but}, side)["size"]
-    return {**plain, "holes": sum(len(r.holes) for r in pr.regions), "side": side, "sketch": sk, "t": t, "size": [box[2] - box[0], box[3] - box[1]], "area": flat, "bends": [table[n] for n in sorted(table)],
+    return {**plain, "places": {str(i): VB.mul(shift, VB.mul(turn, m)) for i, m in put.items()}, "holes": sum(len(r.holes) for r in pr.regions), "side": side, "sketch": sk, "t": t, "size": [box[2] - box[0], box[3] - box[1]], "area": flat, "bends": [table[n] for n in sorted(table)],
             "notes": notes, "ok": not any(x["stop"] for x in notes), "exact": not notes}
 
 

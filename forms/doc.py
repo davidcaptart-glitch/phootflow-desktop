@@ -41,6 +41,9 @@ Se guarda la **receta**; el sólido se rehace. Un número puede ser un número o
   su huella por nombre; `ref` = solo se mira; `faces` = el número con que se conoce cada cara, que sigue siendo el suyo
   al actualizar desde el original.
 
+- `fix`: un arreglo de una chapa (`forms.sheet_check`): `steps` = cortes y añadidos en mm del mundo ({op, frame, loop, h, dv}), cada uno con el
+  volumen que tiene que cambiar: si la pieza ya no es como era al proponerlo, falla y se dice. `code`, `now` y `want` = qué arregló.
+
 - `combine`: une (`union`), resta (`subtract`) o interseca (`intersect`) cuerpos enteros: `target` = la pieza, que sigue siéndolo; `tools`
   = las herramientas, que se gastan salvo con `keep`. `pieces` = se acepta que salga en trozos sueltos.
 
@@ -78,7 +81,7 @@ from . import solve as SO
 
 FORMAT, VERSION, EXT = "phootflow-form", 2, ".pfform"
 TYPES = ("sketch", "extrude", "hole", "fillet", "push", "chamfer", "revolve", "slot", "shell", "linear", "circular", "mirror",
-         "import", "combine", "move", "rotate", "flange")
+         "import", "combine", "move", "rotate", "flange", "fix")
 REPEATS = ("extrude", "hole", "push", "revolve", "slot", "linear", "circular", "mirror")      # lo que se puede repetir
 PLANES = ("XY", "XZ", "YZ")
 OPS = ("new", "add", "cut")
@@ -86,7 +89,7 @@ COMBINE = {"union": "Unir", "subtract": "Restar", "intersect": "Intersecar"}
 NAMES = {"sketch": "Croquis", "extrude": "Extrusión", "hole": "Agujero", "fillet": "Redondeo", "push": "Empujar cara",
          "chamfer": "Chaflán", "revolve": "Revolución", "slot": "Ranura", "shell": "Vaciar", "linear": "Patrón lineal",
          "circular": "Patrón circular", "mirror": "Simetría", "import": "Importado", "combine": "Combinar",
-         "move": "Mover", "rotate": "Girar", "flange": "Pestaña"}
+         "move": "Mover", "rotate": "Girar", "flange": "Pestaña", "fix": "Arreglo de chapa"}
 MAX_COPIES = 500
 
 
@@ -487,6 +490,10 @@ def _more(s: dict, f: dict, vals: dict, solved: dict, kinds: dict, failed: set) 
         s["edges"] = f.get("edges") or []
         if not s["edges"]:
             raise ValueError("No hay aristas elegidas")
+    elif t == "fix":
+        s["steps"] = f.get("steps") or []
+        if not s["steps"]:
+            raise ValueError("El arreglo no dice qué cambia")
     elif t == "shell":
         s["thickness"], s["open"] = _positive(f["thickness"], vals, "El grosor de la pared"), f.get("open") or []
     else:

@@ -287,7 +287,9 @@ def read(shape) -> dict:
         local.update(s.pop("local"))
         skins.append(s)
     odd = _odd(faces, near, used, t, local)
-    return {"t": t, "volume": O.volume(shape), "area": sum(f.area for f in faces), "skins": skins, "odd": odd,
+    box = O.Bnd_Box()
+    O.BRepBndLib.AddOptimal_s(shape, box, False, False)
+    return {"walls": _walls(faces, skins[S.inside({"skins": skins, "t": t})], t), "box": list(O._xyz(box.CornerMin())) + list(O._xyz(box.CornerMax())), "t": t, "volume": O.volume(shape), "area": sum(f.area for f in faces), "skins": skins, "odd": odd,
             "faces": len(faces)}
 
 
@@ -317,6 +319,7 @@ def _skin(faces, near, start: int, used: set) -> dict:
         if f.kind == "plane":
             fr = O.Frame(f.points()[0][0], _any(f.n), f.n)
             local[i] = lambda e, fr=fr: _flat_edge(e, fr)
+            d["frame"] = [list(fr.o), list(fr.x), list(fr.y), list(fr.n)]
         else:
             b = Bend(f, own)
             local[i] = b.edge
@@ -354,8 +357,54 @@ def _odd(faces, near, used: set, t: float, local: dict) -> list:
         for e, j, _cos in near[f.k]:
             if j in used and faces[j].t:
                 seen |= {f.k, f.twin}
-                out.append({"kind": "sharp", "face": f.k, "at": _mid(e), "on": j, "edge": local[j](e)})
+                out.append({"kind": "sharp", "face": f.k, "at": _mid(e), "on": j, "edge": local[j](e), "corner": _corner(e, faces[j], f, t)})
                 break
+    return out
+
+
+def _corner(e, a: Face, b: Face, t: float) -> dict | None:
+    """Un pliegue sin radio: el vértice de fuera, hacia dónde va cada ala, el giro y de dónde a dónde va. None si no son dos caras planas."""
+    if a.kind != "plane" or b.kind != "plane" or O.CURVE.get(O.curve(e).GetType()) != "line":
+        return None
+    p, q = _ends(O.BRepAdaptor_Curve(e))
+    m, d = tuple((x + y) / 2 for x, y in zip(p, q)), _unit(_sub(q, p))
+
+    def leg(f):                                                # desde la arista hacia dentro de la cara
+        w = _unit(_cross(f.n, d))
+        for u in (w, tuple(-x for x in w)):
+            v = O.BRepBuilderAPI_MakeVertex(gp_Pnt(*(x + 1e-2 * t * y for x, y in zip(m, u)))).Vertex()
+            if O.BRepExtrema_DistShapeShape(v, f.f).Value() < 1e-6:
+                return u
+        return None
+    la, lb = leg(a), leg(b)
+    if la is None or lb is None:
+        return None
+    cos = _dot(a.n, b.n)
+    if _dot(la, b.n) > 0:                                      # se ve por dentro: el vértice de fuera está a un espesor
+        m = tuple(x - t * (i + j) / (1 + cos) for x, i, j in zip(m, a.n, b.n))
+    h = math.dist(p, q) / 2
+    return {"o": list(m), "a": list(la), "b": list(lb), "d": list(d), "r": 0.0, "angle": math.acos(max(-1.0, min(1.0, cos))), "spans": [[-h, h]]}
+
+
+def _walls(faces, skin: dict, t: float) -> list:
+    """Lo cerca que están las paredes que salen de la misma cara plana: [{a, b, gap, p, q}]."""
+    plane = {f["face"] for f in skin["faces"] if f["kind"] == "plane"}
+    near = collections.defaultdict(set)
+    for x in skin["links"]:
+        near[x["a"]].add(x["b"])
+        near[x["b"]].add(x["a"])
+    walls = {(min(x, y), max(x, y)) for base in plane for c in near[base] - plane for x in near[c] & plane - {base}
+             for c2 in near[base] - plane - {c} for y in near[c2] & plane - {base, x}}
+    out = []
+    for a, b in sorted(walls)[:200]:
+        best = None
+        for x in (a, faces[a].twin):
+            for y in (b, faces[b].twin):
+                g = O.BRepExtrema_DistShapeShape(faces[x].f, faces[y].f)
+                if g.IsDone() and (best is None or g.Value() < best["gap"]):
+                    best = {"a": a, "b": b, "gap": g.Value(), "p": list(O._xyz(g.PointOnShape1(1))), "q": list(O._xyz(g.PointOnShape2(1)))}
+        if best and best["gap"] < 10 * t:
+            out.append(best)
     return out
 
 
@@ -373,9 +422,47 @@ def _sheet(data, d, progress) -> dict:
     return read(solids[0])
 
 
+def _review(data, d, progress) -> dict:
+    """{steps, body?, mins, rule?, bends?} → {sheet, unfold, error, items, box}. Cada arreglo se prueba antes de proponerlo."""
+    from . import sheet_check as C
+    st, failed, _ = O.run(data["steps"])
+    sheet = _sheet(data, d, None)                              # la receta ya está hecha: sale de la memoria
+    st = st.look(data.get("body") or st.first)
+
+    def fits(steps) -> str:
+        new = st.copy()
+        try:
+            O.op_fix(new, {"id": "prueba", "steps": steps})
+            return "" if O.valid(new.body.shape) else "el sólido que sale no es válido"
+        except Exception as e:                                 # noqa: BLE001 - si no sale, no se propone
+            return str(e) if isinstance(e, ValueError) else "el motor no ha podido"
+    items = C.check(sheet, data.get("mins"))
+    for i, x in enumerate(items):
+        if progress:
+            progress((i + 1) / len(items), "")
+        if x["group"] == "safe":
+            why = fits(x["fix"])
+            if why:
+                x.update(group="no", short="No se puede arreglar", why=f"{x['why']} Lo he probado y {why[0].lower() + why[1:]}.")
+                del x["fix"]
+        elif x["group"] == "ask":
+            x["options"] = [o for o in x["options"] if o["fix"] is None or not fits(o["fix"])]
+            x["short"] = x["options"][0]["text"]
+    u, error = None, ""
+    try:
+        u = S.unfold(sheet, data.get("rule"), data.get("bends"), S.inside(sheet))
+    except ValueError as e:
+        error = str(e)
+    items = C.arrange(items + C.hopeless(u, error, items))
+    for x in items:
+        if u and "at2" not in x:
+            x["at2"] = [q for q in (C.flat(sheet, u, p) for p in x["at3"]) if q]
+    return {"sheet": sheet, "unfold": u, "error": error, "items": items, "mins": C.minimums(sheet["t"], data.get("mins"))}
+
+
 def _unfold(data, d, progress) -> dict:
     """Desplegar no necesita OCCT, pero aquí tiene plazo y se puede cancelar (`forms.sheet.unfold_in`)."""
     return S.unfold(**data)
 
 
-OPS = {"sheet": _sheet, "unfold": _unfold}
+OPS = {"sheet": _sheet, "review": _review, "unfold": _unfold}

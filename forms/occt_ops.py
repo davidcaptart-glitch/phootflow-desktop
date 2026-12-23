@@ -1148,6 +1148,24 @@ def op_flange(st: State, s: dict) -> None:
         raise ValueError("Esta pestaña choca con otra parte de la pieza")
 
 
+def op_fix(st: State, s: dict) -> None:
+    """Un arreglo de chapa: cortes y añadidos de contornos con altura, en su sitio. Cada uno comprueba el volumen que cambia: si no es
+    el que tenía que ser, la pieza no es la que se revisó y no se toca nada."""
+    if st.body is None:
+        raise ValueError("No hay chapa que arreglar")
+    n = len(subshapes(st.body.shape, SOLID))
+    for i, x in enumerate(s["steps"]):
+        fr = Frame(*(tuple(x["frame"][k]) for k in ("o", "x", "n")))
+        face, made = region_face(fr, {"loops": [x["loop"]]}, {"outer": 0, "holes": []})
+        was = volume(st.body.shape)
+        st.body = _join(st, prism(f"{s['id']}/{i}", face, made, fr.vec(x["h"]), st.kin, {}), x["op"], s["id"])
+        off = abs(volume(st.body.shape) - was)
+        if x.get("dv") and min(abs(off - v) / v for v in x["dv"]) > 1e-4:
+            raise ValueError("Aquí la pieza no es como hacía falta para este arreglo: no se toca")
+    if len(subshapes(st.body.shape, SOLID)) != n:
+        raise ValueError("El arreglo partiría la pieza en trozos: no se toca")
+
+
 def _compound(shapes) -> TopoDS_Compound:
     c, bb = TopoDS_Compound(), BRep_Builder()
     bb.MakeCompound(c)
@@ -1453,7 +1471,7 @@ def op_combine(st: State, s: dict) -> None:
 
 
 APPLY = {"sketch": op_sketch, "combine": op_combine, "move": op_place, "rotate": op_place, "import": op_import, "extrude": op_extrude, "hole": op_hole, "push": op_push, "fillet": op_fillet,
-         "chamfer": op_chamfer, "revolve": op_revolve, "slot": op_slot, "shell": op_shell, "linear": op_linear, "flange": op_flange,
+         "chamfer": op_chamfer, "revolve": op_revolve, "slot": op_slot, "shell": op_shell, "linear": op_linear, "flange": op_flange, "fix": op_fix,
          "circular": op_circular, "mirror": op_mirror}
 _THREADS: collections.OrderedDict[tuple, object] = collections.OrderedDict()
 _CACHE: collections.OrderedDict[str, tuple] = collections.OrderedDict()
