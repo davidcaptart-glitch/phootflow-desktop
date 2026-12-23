@@ -34,7 +34,7 @@ const ESTADO: Record<string, number> = {
   peticion: 400, plan_no_valido: 400, falta_desistimiento: 400, cuenta_inactiva: 403, solo_administrador: 403,
   no_existe: 404, no_encontrado: 404, clave_no_valida: 404, ya_incluido: 409, sin_producto_compatible: 409,
   periodo_distinto: 409, cambio_no_posible: 409,
-  de_otra_cuenta: 409, invitacion_no_valida: 404, caducada: 410, usada: 409, retirada: 410, otro_correo: 409,
+  de_otra_cuenta: 409, proximamente: 409, sin_familia: 409, pasa_de_completo: 409, invitacion_no_valida: 404, caducada: 410, usada: 409, retirada: 410, otro_correo: 409,
   correo_sin_verificar: 403, prueba_usada: 409, prueba_usada_equipo: 409, ya_tiene_licencia: 409, limite: 429,
 };
 // Por persona y hora (identidad.limite, R-24). «estado» lo consulta «Listo» cada 2 s durante 60 s.
@@ -103,6 +103,16 @@ function proveedor(deps: Deps): Proveedor {
   return deps.proveedor;
 }
 
+// Códigos del catálogo (PF-…, WS-…), sin repetir.
+const codigos = (v: unknown, max: number, alguno: boolean): string[] => {
+  if (!Array.isArray(v) || v.length > max || (alguno && !v.length)) throw new Fallo(400, "peticion");
+  const o = v.map((x) => String(x));
+  if (new Set(o).size !== o.length || !o.every((x) => /^(PF|WS)-[A-Z0-9]+(-[A-Z0-9]+)*$/.test(x))) {
+    throw new Fallo(400, "peticion");
+  }
+  return o;
+};
+
 export async function manejar(req: Request, deps: Deps): Promise<Response> {
   const h = cors(req.headers.get("Origin"), deps);
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: h });
@@ -121,7 +131,15 @@ export async function manejar(req: Request, deps: Deps): Promise<Response> {
     if (!accion) throw new Fallo(400, "peticion");
 
     if (accion === "precios") {                     // sin sesión: la página «Precios»
-      return json(200, { productos: await llamar(deps, "licencia.precios", {}) }, h);
+      // `tarifa` (D-274, 012) es lo que pinta la página; `productos` (planes de la 008) queda para comprar
+      const t = await deps.rpc("licencia.tarifa", {});
+      return json(200, { productos: await llamar(deps, "licencia.precios", {}), tarifa: t.error ? null : t.data }, h);
+    }
+    if (accion === "presupuesto") {                 // sin sesión: el total de lo elegido, calculado aquí
+      const periodo = cuerpo.periodo === "anual" ? "anual" : cuerpo.periodo === "mensual" ? "mensual" : null;
+      if (!periodo) throw new Fallo(400, "peticion");
+      return json(200, await llamar(deps, "licencia.presupuesto", { familias: codigos(cuerpo.familias, 10, true),
+        espacios: codigos(cuerpo.espacios ?? [], 30, false), periodo, venta: cuerpo.proximamente !== true }), h);
     }
 
     const c = leerClaims(req.headers.get("Authorization"));

@@ -381,7 +381,7 @@ test("Stripe caído: 500 para que reintente, y el reintento se aplica", conPg, a
     where id = '${evs[1].id}'`), "2,true");
 });
 
-test("prueba gratuita: 14 días, una por cuenta y una por PC; comprar no pierde días", conPg, async () => {
+test("prueba gratuita: 30 días (D-273, de la tarifa), una por cuenta y una por PC; comprar no pierde días", conPg, async () => {
   const E = entorno();
   const yo = await persona();
   const h = [...Array(32)].map(() => "0123456789abcdef"[Math.floor(Math.random() * 16)]).join("");
@@ -389,7 +389,8 @@ test("prueba gratuita: 14 días, una por cuenta y una por PC; comprar no pierde 
   assert.equal(r.status, 200, JSON.stringify(r.body));
   assert.match(r.body.clave, /^PF-/);
   const dias = (Date.parse(r.body.hasta) - Date.now()) / 86400000;
-  assert.ok(dias > 13.9 && dias < 14.01, String(dias));
+  assert.ok(dias > 29.9 && dias < 30.01, String(dias));
+  assert.equal(r.body.dias, 30);
   assert.equal((await E.pedir(yo, { accion: "prueba", huella: "cd".repeat(16) })).body.error, "prueba_usada");
   const otro = await persona();
   const r2 = await E.pedir(otro, { accion: "prueba", huella: h });
@@ -841,4 +842,28 @@ test("founder: cambiar, retirar e historial; solo el owner concede", conPg, asyn
     ["founder_invitar", "founder_aceptar", "founder_cambiar", "founder_cambiar", "founder_retirar"]);
   assert.ok((await E.mandar(sop, { accion: "founder_lista" })).body.founders.some((f) => f.id === id));
   assert.equal(await psql(`select count(*) from public.admin_auditoria where objeto = 'founder:${id}'`), "4");   // aceptar lo hace la persona: va al historial
+});
+
+// ------------------------------------------------------------------------- precios (D-274, 012)
+test("precios: la página recibe la tarifa y el total lo calcula el servidor, sin sesión", conPg, async () => {
+  const E = entorno();
+  const p = await E.pedir(null, { accion: "precios" });
+  assert.equal(p.status, 200);
+  assert.equal(p.body.tarifa.familia_cent, 1295);
+  assert.equal(p.body.tarifa.prueba_dias, 30);
+  const r = await E.pedir(null, { accion: "presupuesto", familias: ["PF-PHO", "PF-CRV", "PF-FSH"], periodo: "mensual" });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(r.body.total_cent, 2720);
+  const a = await E.pedir(null, { accion: "presupuesto", familias: ["PF-PHO", "PF-CRV"], periodo: "anual" });
+  assert.equal(a.body.total_cent, 23310);
+  assert.equal((await E.pedir(null, { accion: "presupuesto", familias: ["PF-3D"], periodo: "mensual" })).body.error,
+    "proximamente");
+  const prox = await E.pedir(null, { accion: "presupuesto", familias: ["PF-PHO"], espacios: ["WS-LIVE"],
+    periodo: "mensual", proximamente: true });
+  assert.equal(prox.body.total_cent, 1790);
+  for (const malo of [{ familias: [], periodo: "mensual" }, { familias: ["PF-PHO"], periodo: "x" },
+    { familias: ["pf-pho"], periodo: "mensual" }, { familias: ["PF-PHO", "PF-PHO"], periodo: "mensual" },
+    { familias: "PF-PHO", periodo: "mensual" }]) {
+    assert.equal((await E.pedir(null, { accion: "presupuesto", ...malo })).status, 400, JSON.stringify(malo));
+  }
 });

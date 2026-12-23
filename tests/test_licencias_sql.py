@@ -806,3 +806,109 @@ class Founder011(unittest.TestCase):
         self.pg.apply("011_founder_down.sql")
         self.pg.apply("011_founder.sql")
         self.pg.apply("011_founder.sql")
+
+
+@unittest.skipIf(SKIP, SKIP)
+class Precios012(unittest.TestCase):
+    """012: tarifa de la página de precios (D-274) y prueba de 30 días (D-273). Las cuentas, solo en el servidor."""
+    pg: Pg
+
+    @classmethod
+    def setUpClass(cls):
+        cls.pg = Pg("pf-licencias-012")
+        try:
+            cls.pg.start()
+        except RuntimeError as e:
+            raise unittest.SkipTest(str(e))
+        cls.pg.base(hasta="012")
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.pg.stop()
+
+    def p(self, fams, esps=(), periodo="mensual", venta=True):
+        import json
+        a = lambda xs: "array[" + ",".join(f"'{x}'" for x in xs) + "]::text[]"
+        return json.loads(self.pg.sql(f"select licencia.presupuesto({a(fams)}, {a(esps)}, '{periodo}', {venta})"))
+
+    def test_lo_de_la_lamina(self):
+        r = self.p(["PF-PHO"])
+        self.assertEqual((r["total_cent"], r["descuento_cent"]), (1295, 0))
+        r = self.p(["PF-PHO", "PF-CRV"])
+        self.assertEqual((r["familias_cent"], r["descuento_pct"], r["descuento_cent"], r["total_cent"]),
+                         (2590, 10, 259, 2331))
+        r = self.p(["PF-FSH", "PF-PHO", "PF-CRV"])
+        self.assertEqual((r["descuento_pct"], r["descuento_cent"], r["total_cent"]), (30, 1165, 2720))
+        self.assertEqual([x["nombre"] for x in r["lineas"]], ["Photography", "Creative", "Fashion"])
+        r = self.p(["PF-PHO", "PF-CRV"], periodo="anual")
+        self.assertEqual((r["mensual_cent"], r["meses"], r["total_cent"]), (2331, 10, 23310))   # 233,10 €
+        # lo de «más adelante» (con lo que llega Próximamente): un espacio no lleva descuento; tope = Completo
+        r = self.p(["PF-PHO"], ["WS-LIVE", "WS-CELEBRATION"], venta=False)
+        self.assertEqual((r["espacios_cent"], r["total_cent"]), (990, 2285))                  # 22,85 €
+        r = self.p(["PF-PHO", "PF-CRV", "PF-FSH"], ["WS-LIVE", "WS-NIGHTLIFE", "WS-SPORTS", "WS-TATTOO"], venta=False)
+        self.assertTrue(r["completo"] and r["supera_completo"])                                 # 27,20 + 19,80 > 43
+        self.assertEqual((r["total_cent"], r["familias"], r["espacios"]), (4300, ["PF-ALL"], []))
+        r = self.p(["PF-PHO", "PF-CRV", "PF-FSH", "PF-3D"], venta=False)                       # las cuatro = Completo
+        self.assertEqual((r["completo"], r["supera_completo"], r["total_cent"]), (True, False, 4300))
+        r = self.p(["PF-PHO", "PF-CRV", "PF-FSH"], ["WS-LIVE", "WS-TATTOO", "WS-DTF"], venta=False)
+        self.assertEqual((r["completo"], r["total_cent"]), (False, 2720 + 3 * 495))             # 42,05: aún no
+
+    def test_errores(self):
+        for fams, esps, err in ((["PF-3D"], [], "proximamente"), (["PF-ALL"], [], "proximamente"),
+                                (["PF-PHO"], ["WS-LIVE"], "proximamente"), (["PF-DES"], [], "no_existe"),
+                                (["PF-PHO", "PF-PHO"], [], "peticion"), ([], [], "peticion"),
+                                (["WS-LIVE"], [], "no_existe")):
+            with self.assertRaisesRegex(PgError, err, msg=(fams, esps)):
+                self.p(fams, esps)
+        with self.assertRaisesRegex(PgError, "sin_familia"):
+            self.p(["PF-CRV"], ["WS-LIVE"], venta=False)                    # En directo va sobre Photography
+        with self.assertRaisesRegex(PgError, "peticion"):
+            self.p(["PF-PHO"], periodo="semanal")
+
+    def test_tarifa_y_catalogo(self):
+        import json
+        t = json.loads(self.pg.sql("select licencia.tarifa()"))
+        self.assertEqual((t["familia_cent"], t["espacio_cent"], t["completo_cent"], t["meses_anual"], t["prueba_dias"],
+                          t["pcs"], t["equipo_min"]), (1295, 495, 4300, 10, 30, 2, 2))
+        o = {x["producto"]: x for x in t["oferta"]}
+        self.assertEqual([k for k, x in o.items() if x["estado"] == "venta"], ["PF-PHO", "PF-CRV", "PF-FSH"])
+        self.assertEqual(o["WS-DTF"]["sobre"], ["PF-CRV", "PF-FSH"])
+        self.assertEqual(o["PF-PHO"]["incluye"], ["WS-PORTRAIT"])
+        self.assertNotIn("PF-DES", o)
+        self.assertEqual(self.pg.sql("select vendible from public.productos where codigo = 'PF-FSH'"), "t")
+        # COMPLETE con todo: versión nueva; la anterior sigue para quien ya la tiene
+        self.assertEqual(self.pg.sql("select count(*) from public.composiciones where producto = 'PF-ALL'"), "2")
+        self.assertEqual(self.pg.sql("select 'workspace.live.access' = any (derechos) from public.composiciones "
+                                     "where producto = 'PF-ALL' order by version desc limit 1"), "t")
+        # una sola tarifa activa
+        with self.assertRaises(PgError):
+            self.pg.sql("insert into public.tarifas (version, familia_cent, espacio_cent, descuentos, completo_cent, "
+                        "meses_anual, prueba_dias, pcs, equipo_min, activa) values (2, 1, 1, '{}', 1, 10, 30, 2, 2, true)")
+
+    def test_prueba_de_30_dias_configurable(self):
+        uid = self.pg.user()
+        r = self.pg.sql(f"select licencia.prueba_empezar('{uid}', '{huella()}')->>'dias'")
+        self.assertEqual(r, "30")
+        self.assertEqual(self.pg.sql(f"select count(*) from public.pruebas where cuenta_id = '{uid}' and hasta "
+                                     f"between now() + interval '29 days 23 hours' and now() + interval '30 days 1 hour'"), "1")
+        self.pg.sql("update public.tarifas set prueba_dias = 21 where activa")
+        r = self.pg.sql(f"select licencia.prueba_empezar('{self.pg.user()}', '{huella()}')->>'dias'")
+        self.assertEqual(r, "21")
+        self.pg.sql("update public.tarifas set prueba_dias = 30 where activa")
+
+    def test_permisos(self):
+        for rol in ("anon", "authenticated"):
+            self.assertEqual(self.pg.sql(f"select has_function_privilege('{rol}', "
+                                         f"'licencia.presupuesto(text[], text[], text, boolean)', 'execute')"), "f")
+            self.assertEqual(self.pg.sql(f"select has_table_privilege('{rol}', 'public.tarifas', 'select')"), "f")
+
+    def test_idempotente_y_down(self):
+        self.pg.apply("012_precios.sql")
+        self.pg.apply("012_precios_down.sql")
+        self.assertEqual(self.pg.sql("select to_regclass('public.tarifas') is null"), "t")
+        self.assertEqual(self.pg.sql("select vendible from public.productos where codigo = 'PF-FSH'"), "f")
+        self.assertEqual(self.pg.sql("select v from public.ajustes where k = 'firma_privada'"), "no-tocar")
+        self.pg.apply("012_precios_down.sql")
+        self.pg.apply("012_precios.sql")
+        self.pg.apply("012_precios.sql")
+        self.assertEqual(self.pg.sql("select count(*) from public.composiciones where producto = 'PF-ALL'"), "2")

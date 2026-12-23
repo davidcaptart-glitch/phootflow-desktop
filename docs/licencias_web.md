@@ -75,6 +75,24 @@ aprobados el 22/12, así que Precios y Compra esperan. «Listo» y Licencias no 
 | **Préstamo de puestos** | Un asiento de la empresa prestado a cualquier cuenta, solo para los proyectos enlazados de esa empresa | Lo presta quien administra la organización | D-229, D-230 (modifica la regla «solo miembros») | **Nada** | Va sobre la 009; plazo y devolución, por decidir |
 | **Founder** (D-272) | Lo que se le marque: familias, espacios o «todo». Gratis, sin precio, tarjeta ni Stripe, y sin los límites de la gratuita. Indefinido o hasta una fecha | Invitación por correo desde el backoffice; la acepta con su cuenta PhootFlow de ese correo verificado | D-272 | Migración 011 (sin aplicar), acciones `founder_*` de `admin`, `tienda founder`, `founder` en `mis_licencias`, pestaña «Founders» del panel | Correo real (Brevo), la página `/founder` y el bloque «Founder» en Mi cuenta (IDENTITY), y decidir cuántos |
 
+### 1.2 Precios aprobados (D-274) y dónde están (migración 012, sin aplicar)
+
+Un solo sitio para todo lo que cuesta algo: `tarifas` (los números, una versión activa) y `oferta` (qué enseña la
+página, con su papel y si está a la venta o «Próximamente»). `licencia.presupuesto(familias, espacios, periodo)` hace
+las cuentas en céntimos enteros, IVA incluido, y `tienda` lo expone sin sesión (`precios` trae la tarifa, `presupuesto`
+el total). El navegador nunca suma.
+
+- Familia 12,95 €; dos −10 %, tres −30 % (solo sobre las familias; se redondea el total de las familias al céntimo,
+  la mitad hacia arriba: tres = 27,20 €, descuento 11,65 €); las cuatro = Completo.
+- Espacio 4,95 € cada uno, sin descuento, sobre una familia elegida de `workspace_compatibles`.
+- Si lo elegido pasa de 43 €, se cobra Completo (`supera_completo`). Con Completo en «Próximamente», `pasa_de_completo`
+  (hoy no se puede llegar: los espacios también lo están).
+- Anual = 10 meses. Prueba = `prueba_dias` de la tarifa (30, D-273); `prueba_empezar` ya la lee de ahí.
+- A la venta: Photography, Creative y Fashion. «Próximamente»: 3D Design, Completo y todos los espacios.
+- Catálogo nuevo (filas añadidas, sin tocar la 003): PF-3D, WS-LIVE, WS-JEWELRY con sus derechos, COMPLETE v2 con
+  En directo y Joyería, y los espacios de Design pasan a Creative. DESIGN no sale en la página, pero sigue `vendible`
+  para los planes de la 008 hasta la fase 2. Las licencias ya dadas no cambian.
+
 ## 2. Recorrido del cliente, pantalla a pantalla
 
 ### 2.1 Comprar (persona)
