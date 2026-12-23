@@ -17,8 +17,8 @@ from __future__ import annotations
 
 import os
 
-from PySide6.QtCore import QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QImage, QPixmap
+from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QImage, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox,
                                QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QListWidget,
                                QListWidgetItem, QMenu, QPushButton, QRadioButton, QSizePolicy, QStackedWidget,
@@ -76,13 +76,63 @@ class Renderer:
 
 
 def labeled_pixmap(path_or_img, w: int, h: int) -> QPixmap:
-    """La imagen recortada a w × h (llenando) y con el rótulo «Simulación» a ese tamaño: siempre se lee entero."""
+    """La pieza **entera** dentro de w × h (sin recortar; lo que sobra, del color de su fondo) y con el rótulo
+    «Simulación» a ese tamaño: siempre se lee entero."""
     img = QImage(path_or_img) if isinstance(path_or_img, str) else path_or_img
     if img is None or img.isNull():
         return QPixmap()
-    sc = img.scaled(w, h, Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation)
-    sc = sc.copy((sc.width() - w) // 2, (sc.height() - h) // 2, w, h)
-    return QPixmap.fromImage(MK.label(sc))
+    img = img.convertToFormat(QImage.Format_RGB32)
+    sc = img.scaled(w, h, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+    out = QImage(w, h, QImage.Format_RGB32)
+    x0, y0 = (w - sc.width()) // 2, (h - sc.height()) // 2
+    p = QPainter(out)
+    p.setRenderHint(QPainter.SmoothPixmapTransform)
+    sw, sh = sc.width(), sc.height()            # lo que sobra = el borde de la propia imagen estirado: sin costura
+    if x0 > 0:
+        p.drawImage(QRectF(0, 0, x0 + 1, h), sc, QRectF(0, 0, 1, sh))
+        p.drawImage(QRectF(x0 + sw - 1, 0, w - x0 - sw + 1, h), sc, QRectF(sw - 1, 0, 1, sh))
+    if y0 > 0:
+        p.drawImage(QRectF(0, 0, w, y0 + 1), sc, QRectF(0, 0, sw, 1))
+        p.drawImage(QRectF(0, y0 + sh - 1, w, h - y0 - sh + 1), sc, QRectF(0, sh - 1, sw, 1))
+    p.drawImage(x0, y0, sc)
+    p.end()
+    return QPixmap.fromImage(MK.label(out))
+
+
+class TileCheck(QCheckBox):
+    """La casilla de la lámina: violeta con su ✓ al marcarla; sin marcar, el borde violeta sobre la imagen."""
+    SIDE = 22
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setFixedSize(self.SIDE, self.SIDE)
+        self.setCursor(Qt.PointingHandCursor)
+
+    def hitButton(self, pos) -> bool:
+        return self.rect().contains(pos)
+
+    def paintEvent(self, _e):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        r = self.rect().adjusted(1, 1, -1, -1)
+        if self.isChecked():
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(T.VIOLET))
+            p.drawRoundedRect(r, 6, 6)
+            pen = QPen(QColor(T.WHITE), 2.4)
+            pen.setCapStyle(Qt.RoundCap)
+            pen.setJoinStyle(Qt.RoundJoin)
+            p.setPen(pen)
+            w = r.width()
+            p.drawPolyline([QPointF(r.x() + w * .26, r.y() + w * .52), QPointF(r.x() + w * .43, r.y() + w * .69),
+                            QPointF(r.x() + w * .75, r.y() + w * .33)])
+        else:
+            c = QColor(T.SURFACE)
+            c.setAlpha(170)
+            p.setBrush(c)
+            p.setPen(QPen(QColor(T.VIOLET_LIGHT), 1.6))
+            p.drawRoundedRect(r, 6, 6)
+        p.end()
 
 
 class Tile(QFrame):
@@ -99,13 +149,13 @@ class Tile(QFrame):
         v.setSpacing(6)
         self.img = QLabel()
         self.img.setMinimumSize(240, 170)
-        self.img.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self.img.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)   # la imagen no ensancha su columna
         self.img.setFixedHeight(230)
         self.img.setAlignment(Qt.AlignCenter)
         self._path = ""
         self.img.setStyleSheet(f"background: {T.SURFACE_3}; border-radius: 8px;")
         self.set_image(m.get("image", ""))
-        self.check = QCheckBox(self.img)
+        self.check = TileCheck(self.img)
         self.check.setChecked(checked)
         self.check.setToolTip("Ponerla en la lámina")
         self.check.move(10, 10)
@@ -250,6 +300,8 @@ class MockupsSection(QStackedWidget):
         pg.add(chips)
         self.grid = QGridLayout()
         self.grid.setSpacing(14)
+        for c in range(3):
+            self.grid.setColumnStretch(c, 1)                  # tres columnas iguales
         pg.add(self.grid)
         self.grid_note = VK.note("Pulsa una pieza para cambiarla, o marca varias para ponerlas juntas.", "faint")
         pg.add(self.grid_note)
