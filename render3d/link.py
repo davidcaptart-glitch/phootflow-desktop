@@ -279,8 +279,26 @@ def vehicle_scene(var: dict, v: dict, sheets: dict, folder: str | None) -> tuple
 
 def _read_vehicle(cfg: str, src: dict, progress=None) -> dict:
     var, v, sheets, folder, name = _vehicle(cfg, src)
+    from signage import catalog as C
+    from signage import vehicle3d as V3
+    from signage.store import STORE
     sc, notes = vehicle_scene(var, v, sheets, folder)
-    return {"scene": sc, "notes": notes, "sig": _vehicle_sig(var, v, sheets), "name": name}
+    ref = STORE.load(cfg, src["project"])["vehicle"]
+    return {"scene": sc, "notes": V3.notes(ref, C.Catalog(cfg), v, sheets) + notes, "sig": _vehicle_sig(var, v, sheets), "name": name,
+            "faces": V3.face_sigs(var, v, sheets)}
+
+
+def changed_faces(cfg: str, doc: dict, mid: str) -> list[str]:
+    """Qué ha cambiado en un vehículo enlazado: los nombres de sus caras, o «Vehículo» si es su ficha. Vacío si no se sabe (de una escena de antes)."""
+    from signage import vehicle3d as V3
+    s = doc["models"][mid].get("source") or {}
+    if s.get("kind") != "vehicle" or not s.get("linked") or not s.get("faces"):
+        return []
+    try:
+        now = V3.face_sigs(*_vehicle(cfg, s)[:3])
+    except (LookupError, OSError, ValueError, TypeError):
+        return []
+    return [KINDS["vehicle"] if not f else FACE_NAMES[f] for f in now if now[f] != s["faces"].get(f)]
 
 
 # ------------------------------------------------------------------ lo común
@@ -373,7 +391,7 @@ def read(cfg: str, src: dict, progress=None) -> dict:
     """Lee lo enlazado tal como está ahora. Lanza `LookupError` si ya no existe."""
     got = {"garment": _read_garment, "vehicle": _read_vehicle, "part": _read_piece, "figure": _read_figure}[src["kind"]](cfg, src, progress)
     keep = {k: src[k] for k in ("kind", "path", "project", "item", "colorway") if src.get(k)}
-    return {**got, "source": {**keep, "linked": True, "sig": got["sig"]}}
+    return {**got, "source": {**keep, "linked": True, "sig": got["sig"], **({"faces": got["faces"]} if got.get("faces") else {})}}
 
 
 def add(doc: dict, blobs, got: dict) -> tuple[str, list[str]]:
