@@ -1,0 +1,27 @@
+{
+  "nota": "Qué puede hacer cada rol del backoffice (docs/licencias_web.md §8.2). Lo comprueba la función admin. «Registro de errores» añade aquí sus errores.*.",
+  "permisos": {
+    "clientes.ver": "Buscar clientes y ver su ficha (licencias, equipos, suscripciones, facturas)",
+    "licencias.clave": "Ver la clave entera de una licencia",
+    "licencias.liberar": "Liberar un equipo sin el límite del cliente",
+    "licencias.conceder": "Alargar o dar una prueba",
+    "pagos.ver": "Ver lo pendiente de pagos (avisos con error, impagos, disputas)",
+    "pagos.reprocesar": "Volver a procesar un aviso del proveedor",
+    "pagos.devolver": "Devolver dinero (total o parcial) por el proveedor",
+    "auditoria.ver": "Ver lo auditado",
+    "roles.dar": "Dar y quitar roles del backoffice",
+    "errores.ver": "Ver los errores",
+    "errores.gestionar": "Cambiar el estado, «corregido en» y las notas",
+    "errores.contacto": "Ver titular y correo en las muestras con «contactarme»",
+    "errores.borrar": "Olvidar un equipo y borrar grupos"
+  },
+  "roles": {
+    "owner": ["clientes.ver", "licencias.clave", "licencias.liberar", "licencias.conceder", "pagos.ver",
+              "pagos.reprocesar", "pagos.devolver", "auditoria.ver", "roles.dar", "errores.ver",
+              "errores.gestionar", "errores.contacto", "errores.borrar"],
+    "soporte": ["clientes.ver", "licencias.liberar", "licencias.conceder", "pagos.ver", "errores.ver",
+                "errores.gestionar", "errores.contacto"],
+    "finanzas": ["clientes.ver", "pagos.ver", "pagos.reprocesar", "pagos.devolver", "auditoria.ver"]
+  },
+  "con_motivo": ["licencias.liberar", "licencias.conceder", "pagos.devolver", "roles.dar", "licencias.clave"]
+}

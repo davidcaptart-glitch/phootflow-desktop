@@ -540,3 +540,126 @@ class Pagos008(unittest.TestCase):
         self.assertEqual(self.sql(f"select licencia.cliente_de('{uid}') is null"), "t")
         self.sql(f"select licencia.cliente_guardar('{uid}', 'stripe', 'cus_x{uid[:6]}')")
         self.assertEqual(self.sql(f"select licencia.cliente_de('{uid}')"), f"cus_x{uid[:6]}")
+
+
+@unittest.skipIf(SKIP, SKIP)
+class Admin010(unittest.TestCase):
+    """010: roles del backoffice, auditoría de solo añadir y las funciones que usa la función `admin` (§8)."""
+    pg: Pg
+
+    @classmethod
+    def setUpClass(cls):
+        cls.pg = Pg("pf-licencias-010")
+        try:
+            cls.pg.start()
+        except RuntimeError as e:
+            raise unittest.SkipTest(str(e))
+        cls.pg.base(hasta="010")
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.pg.stop()
+
+    def sql(self, t):
+        return self.pg.sql(t)
+
+    def j(self, t):
+        import json
+        return json.loads(self.sql(t))
+
+    def owner(self):
+        uid = self.pg.user()
+        self.sql(f"insert into public.admin_roles (usuario_id, rol, dado_por) values ('{uid}', 'owner', 'prueba')")
+        return uid
+
+    def test_auditoria_solo_anadir(self):
+        uid = self.owner()
+        self.sql(f"select licencia.admin_auditar('{uid}', 'owner', 'prueba', 'x', null, null, 'motivo', '')")
+        with self.assertRaises(PgError):
+            self.sql("update public.admin_auditoria set motivo = 'otro'")
+        with self.assertRaises(PgError):
+            self.sql("delete from public.admin_auditoria")
+        filas = self.j("select licencia.admin_auditoria_ver(null, 10)")
+        self.assertEqual(filas[0]["accion"], "prueba")
+
+    def test_roles_nunca_sin_owner(self):
+        self.sql("delete from public.admin_roles")
+        a = self.owner()
+        b = self.pg.user()
+        self.assertEqual(self.j(f"select licencia.admin_rol_poner('{b}', 'soporte', 'admin:{a}')")["despues"], "soporte")
+        self.assertEqual(self.sql(f"select licencia.admin_rol('{b}')"), "soporte")
+        with self.assertRaisesRegex(PgError, "ultimo_owner"):
+            self.sql(f"select licencia.admin_rol_poner('{a}', null, 'admin:{a}')")
+        with self.assertRaisesRegex(PgError, "ultimo_owner"):
+            self.sql(f"select licencia.admin_rol_poner('{a}', 'soporte', 'admin:{a}')")
+        self.sql(f"select licencia.admin_rol_poner('{b}', 'owner', 'admin:{a}')")
+        self.sql(f"select licencia.admin_rol_poner('{a}', null, 'admin:{b}')")        # ya hay otro owner
+        self.assertEqual(self.sql(f"select coalesce(licencia.admin_rol('{a}'), '-')"), "-")
+        with self.assertRaisesRegex(PgError, "peticion"):
+            self.sql(f"select licencia.admin_rol_poner('{a}', 'dios', 'admin:{b}')")
+        with self.assertRaisesRegex(PgError, "no_existe"):
+            self.sql(f"select licencia.admin_rol_poner(gen_random_uuid(), 'soporte', 'admin:{b}')")
+
+    def test_buscar_y_ficha_y_prueba(self):
+        uid = self.pg.user()
+        correo = self.sql(f"select email from auth.users where id = '{uid}'")
+        r = self.j(f"select licencia.prueba_empezar('{uid}', '{huella()}')")
+        lic = r["licencia_id"]
+        clave = self.sql(f"select clave from public.licencias where id = '{lic}'")
+        self.assertEqual([c["cuenta"] for c in self.j(f"select licencia.admin_buscar('{correo[:6]}')")], [uid])
+        self.assertEqual([c["cuenta"] for c in self.j(f"select licencia.admin_buscar('{clave.lower()}')")], [uid])
+        self.assertEqual(self.j("select licencia.admin_buscar('ab')"), [])                  # demasiado corto
+        self.assertEqual(self.j("select licencia.admin_buscar('%%%')"), [])                 # sin comodines
+        f = self.j(f"select licencia.admin_cliente('{uid}')")
+        self.assertEqual(f["correo"], correo)
+        self.assertEqual(f["claves"][0]["clave"], clave)
+        self.assertIsNotNone(f["prueba"])
+        self.assertEqual(self.sql("select licencia.admin_cliente(gen_random_uuid()) is null"), "t")
+        antes = f["prueba"]["hasta"]
+        a = self.j(f"select licencia.admin_prueba_alargar('{uid}', 7, 'admin:x')")
+        self.assertEqual(a["antes"][:16].replace("T", " "), antes[:16].replace("T", " "))
+        self.assertEqual(self.sql(f"select count(*) from public.concesiones where licencia_id = '{lic}' "
+                                  f"and motivo = 'prueba' and hasta = '{a['hasta']}'::timestamptz")
+                         , self.sql(f"select count(*) from public.concesiones where licencia_id = '{lic}' "
+                                    f"and motivo = 'prueba'"))
+        self.assertEqual(self.sql(f"select count(*) from public.historial where licencia_id = '{lic}' "
+                                  f"and accion = 'prueba_alargar'"), "1")
+        for dias in (0, 91):
+            with self.assertRaisesRegex(PgError, "peticion"):
+                self.sql(f"select licencia.admin_prueba_alargar('{uid}', {dias}, 'admin:x')")
+        with self.assertRaisesRegex(PgError, "no_existe"):
+            self.sql(f"select licencia.admin_prueba_alargar('{self.pg.user()}', 7, 'admin:x')")
+
+    def test_liberar_sin_limite_y_pendientes(self):
+        lic = self.sql("select id from public.licencias where clave = 'PF-LEGADO' or titular = 'Antiguo' limit 1")
+        self.sql(f"update public.licencias set max_equipos = 10 where id = '{lic}'")
+        for _ in range(4):                                     # más de las 3 del cliente en 30 días
+            e = self.sql(f"insert into public.equipos (licencia_id, huella, nombre) values "
+                         f"('{lic}', '{huella()}', 'PC') returning id")
+            self.assertEqual(self.j(f"select licencia.admin_liberar('{e}', 'admin:x')")["licencia"], lic)
+        with self.assertRaisesRegex(PgError, "no_encontrado"):
+            self.sql("select licencia.admin_liberar(gen_random_uuid(), 'admin:x')")
+        self.sql("insert into public.pagos_eventos (id, tipo, ref_objeto, error, intentos) "
+                 "values ('evt_mal', 'customer.subscription.updated', 'sub_x', 'huerfano', 1)")
+        p = self.j("select licencia.admin_pagos_pendientes()")
+        self.assertIn("evt_mal", [e["id"] for e in p["eventos"]])
+        self.assertEqual(self.j("select licencia.admin_evento('evt_mal')")["error"], "huerfano")
+
+    def test_permisos(self):
+        for rol in ("anon", "authenticated"):
+            for fn in ("licencia.admin_rol(uuid)", "licencia.admin_cliente(uuid)",
+                       "licencia.admin_rol_poner(uuid, text, text)", "licencia.admin_liberar(uuid, text)"):
+                self.assertEqual(self.sql(f"select has_function_privilege('{rol}', '{fn}', 'execute')"), "f", fn)
+            self.assertEqual(self.sql(f"select has_table_privilege('{rol}', 'public.admin_roles', 'select')"), "f")
+
+    def test_idempotente_y_down(self):
+        self.pg.apply("010_admin.sql")
+        self.pg.apply("010_admin_down.sql")
+        self.assertEqual(self.sql("select to_regclass('public.admin_roles') is null"), "t")
+        self.assertEqual(self.sql("select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace "
+                                  "where n.nspname = 'licencia' and p.proname like 'admin%'"), "0")
+        self.assertEqual(self.sql("select to_regclass('public.suscripciones') is not null"), "t")   # la 008 sigue
+        self.assertEqual(self.sql("select v from public.ajustes where k = 'firma_privada'"), "no-tocar")
+        self.pg.apply("010_admin_down.sql")
+        self.pg.apply("010_admin.sql")
+        self.pg.apply("010_admin.sql")

@@ -53,6 +53,8 @@ export interface Proveedor {
   }): Promise<{ ref: string; url: string }>;
   anadirElemento(suscripcion: string, price: string, peticion: string): Promise<void>;
   cancelarYa(suscripcion: string): Promise<void>;
+  // Devuelve `importe` céntimos de un cargo. `clave` = idempotencia: la misma devolución pedida dos veces sale una.
+  reembolsar(cargo: string, importe: number, clave: string): Promise<{ ref: string }>;
   enlacePortal(cliente: string, volver: string): Promise<string>;
 }
 
@@ -235,6 +237,12 @@ export function stripe(clave: string, fetcher: Fetch, ahora: () => number = Date
       const s = await api("GET", `/subscriptions/${id(sub)}`);
       if (s.status === "canceled" || s.status === "incomplete_expired") return;
       await api("DELETE", `/subscriptions/${id(sub)}`, undefined, `cancelar-${sub}`);
+    },
+    async reembolsar(cargo, importe, clave) {
+      if (!Number.isInteger(importe) || importe < 1) throw new ErrorProveedor(400, "importe");
+      const r = await api("POST", "/refunds", { charge: id(cargo), amount: importe, reason: "requested_by_customer" },
+        clave);
+      return { ref: r.id };
     },
     async enlacePortal(cliente, volver) {
       const s = await api("POST", "/billing_portal/sessions", { customer: id(cliente), return_url: volver });

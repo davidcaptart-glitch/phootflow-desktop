@@ -1,0 +1,244 @@
+// Edge Function «admin» de LICENSING: el backoffice (docs/licencias_web.md §8), sin pantallas todavía (esperan a las
+// láminas). La lógica, sin Deno ni Supabase (se prueba con Node en tests/admin_funcion.test.mjs); el enganche, en
+// index.ts.
+//
+// POST JSON {accion, …} con la sesión de una cuenta PHOOTFLOW **con doble factor** (`aal2` en el JWT; verify_jwt =
+// true) y un rol en `admin_roles` (010). Cada acción pide un permiso de `_shared/admin_permisos.json`; las de dinero,
+// conceder, roles y ver claves piden además un motivo, y todo lo que cambia algo (y ver una clave) queda en
+// `admin_auditoria`. La web nunca lleva la clave de servicio.
+// Errores: {error} con 400 peticion / falta_motivo / importe, 401 sin_sesion, 403 doble_factor / sin_permiso /
+// cuenta_inactiva, 404 no_existe / no_encontrado, 409 ya_procesado / sin_cargo / ultimo_owner, 429 demasiadas,
+// 503 proveedor, 500 servidor.
+import permisos from "../_shared/admin_permisos.json" with { type: "json" };
+import { ErrorProveedor, type Proveedor } from "../_shared/proveedor_stripe.ts";
+import { Huerfano, procesar } from "../pagos/logica.ts";
+
+export type RpcError = { code?: string; message?: string } | null;
+export type Rpc = (fn: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: RpcError }>;
+export type Claims = { sub?: string; session_id?: string; role?: string; aal?: string };
+
+export type Deps = {
+  rpc: Rpc;                        // «identidad.<f>» o «licencia.<f>», con la clave de servicio
+  proveedor: Proveedor | null;
+  hmac: (texto: string) => Promise<string>;
+  env: { origenes: string[] };
+};
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const MAX_CUERPO = 16 * 1024;
+const POR_HORA = 600;
+const ROLES = permisos.roles as Record<string, string[]>;
+const CON_MOTIVO = new Set(permisos.con_motivo as string[]);
+
+// acción → permiso
+const PERMISO: Record<string, string | null> = {
+  yo: null, buscar: "clientes.ver", cliente: "clientes.ver", claves: "licencias.clave",
+  pagos_pendientes: "pagos.ver", reprocesar: "pagos.reprocesar", devolver: "pagos.devolver",
+  prueba_alargar: "licencias.conceder", liberar: "licencias.liberar", auditoria: "auditoria.ver", rol_poner: "roles.dar",
+};
+const ESTADO: Record<string, number> = { peticion: 400, no_existe: 404, no_encontrado: 404, ultimo_owner: 409,
+  cuenta_inactiva: 403 };
+
+class Fallo extends Error {
+  status: number;
+  codigo: string;
+  constructor(status: number, codigo: string) {
+    super(codigo);
+    this.status = status;
+    this.codigo = codigo;
+  }
+}
+
+export function permisosDe(rol: string | null): string[] {
+  return rol && ROLES[rol] ? [...ROLES[rol]] : [];
+}
+
+function cors(origen: string | null, deps: Deps): Record<string, string> {
+  const h: Record<string, string> = { "Vary": "Origin" };
+  if (origen && deps.env.origenes.includes(origen)) {
+    h["Access-Control-Allow-Origin"] = origen;
+    h["Access-Control-Allow-Methods"] = "POST, OPTIONS";
+    h["Access-Control-Allow-Headers"] = "authorization, content-type, apikey, x-client-info";
+    h["Access-Control-Max-Age"] = "600";
+  }
+  return h;
+}
+
+function json(status: number, obj: unknown, headers: Record<string, string>): Response {
+  return new Response(JSON.stringify(obj), {
+    status, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", ...headers },
+  });
+}
+
+function leerClaims(auth: string | null): Claims | null {
+  if (!auth || !auth.startsWith("Bearer ")) return null;
+  const partes = auth.slice(7).split(".");
+  if (partes.length !== 3) return null;
+  try {
+    const b64 = partes[1].replace(/-/g, "+").replace(/_/g, "/");
+    const c = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(b64), (x) => x.charCodeAt(0))));
+    return c && typeof c === "object" ? c as Claims : null;
+  } catch {
+    return null;
+  }
+}
+
+async function llamar(deps: Deps, fn: string, args: Record<string, unknown>): Promise<unknown> {
+  const { data, error } = await deps.rpc(fn, args);
+  if (error) {
+    const codigo = (error.message || "").trim().split("|")[0];
+    if (ESTADO[codigo]) throw new Fallo(ESTADO[codigo], codigo);
+    if (codigo === "huerfano") throw new Huerfano("huerfano");
+    throw new Fallo(500, "servidor");
+  }
+  return data;
+}
+
+const texto = (v: unknown, max: number) => typeof v === "string" && v.length <= max ? v : null;
+const uuid = (v: unknown) => {
+  const t = texto(v, 36);
+  if (!t || !UUID.test(t)) throw new Fallo(400, "peticion");
+  return t;
+};
+
+export async function manejar(req: Request, deps: Deps): Promise<Response> {
+  const h = cors(req.headers.get("Origin"), deps);
+  if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: h });
+  try {
+    if (req.method !== "POST") throw new Fallo(405, "peticion");
+    const crudo = await req.text();
+    if (crudo.length > MAX_CUERPO) throw new Fallo(413, "peticion");
+    let cuerpo: Record<string, unknown>;
+    try {
+      cuerpo = JSON.parse(crudo || "{}");
+    } catch {
+      throw new Fallo(400, "peticion");
+    }
+    if (!cuerpo || typeof cuerpo !== "object" || Array.isArray(cuerpo)) throw new Fallo(400, "peticion");
+    const accion = texto(cuerpo.accion, 40);
+    if (!accion || !(accion in PERMISO)) throw new Fallo(400, "peticion");
+
+    const c = leerClaims(req.headers.get("Authorization"));
+    const uid = c?.sub, sesion = c?.session_id;
+    if (!c || c.role !== "authenticated" || !uid || !UUID.test(uid) || !sesion || !UUID.test(sesion)) {
+      throw new Fallo(401, "sin_sesion");
+    }
+    if (c.aal !== "aal2") throw new Fallo(403, "doble_factor");
+    if (!await llamar(deps, "identidad.sesion_valida", { uid, sesion })) throw new Fallo(401, "sin_sesion");
+    const rol = await llamar(deps, "licencia.admin_rol", { usuario: uid }) as string | null;
+    const mios = permisosDe(rol);
+    if (!rol) throw new Fallo(403, "sin_permiso");
+    const permiso = PERMISO[accion];
+    if (permiso && !mios.includes(permiso)) throw new Fallo(403, "sin_permiso");
+    const ok = await llamar(deps, "identidad.limite", { clave: "admin:" + await deps.hmac(uid), segundos: 3600,
+      maximo: POR_HORA });
+    if (ok !== true) throw new Fallo(429, "demasiadas");
+    const motivo = (texto(cuerpo.motivo, 500) ?? "").trim();
+    if (permiso && CON_MOTIVO.has(permiso) && motivo.length < 5) throw new Fallo(400, "falta_motivo");
+    const quien = "admin:" + uid;
+    const ip = (req.headers.get("x-forwarded-for") || "").split(",")[0].trim();
+    const auditar = async (objeto: string, antes: unknown, despues: unknown) =>
+      await llamar(deps, "licencia.admin_auditar", { usuario: uid, rol, accion, objeto, antes: antes ?? null,
+        despues: despues ?? null, motivo, ip_hash: ip ? await deps.hmac("ip|" + ip) : "" });
+
+    switch (accion) {
+      case "yo":
+        return json(200, { rol, permisos: mios }, h);
+      case "buscar": {
+        const t = texto(cuerpo.texto, 100)?.trim() ?? "";
+        if (t.length < 3) throw new Fallo(400, "peticion");
+        return json(200, { clientes: await llamar(deps, "licencia.admin_buscar", { texto: t }) }, h);
+      }
+      case "cliente": {
+        const ficha = await llamar(deps, "licencia.admin_cliente", { cuenta: uuid(cuerpo.cuenta) }) as
+          Record<string, unknown> | null;
+        if (!ficha) throw new Fallo(404, "no_existe");
+        delete ficha.claves;                       // la clave entera, solo con «claves» (permiso y motivo)
+        return json(200, { cliente: ficha }, h);
+      }
+      case "claves": {
+        const cuenta = uuid(cuerpo.cuenta);
+        const ficha = await llamar(deps, "licencia.admin_cliente", { cuenta }) as { claves?: unknown } | null;
+        if (!ficha) throw new Fallo(404, "no_existe");
+        await auditar("cuenta:" + cuenta, null, null);
+        return json(200, { claves: ficha.claves }, h);
+      }
+      case "pagos_pendientes":
+        return json(200, await llamar(deps, "licencia.admin_pagos_pendientes", {}), h);
+      case "reprocesar": {
+        const id = texto(cuerpo.evento, 255);
+        if (!id || !/^evt_[A-Za-z0-9_]+$/.test(id)) throw new Fallo(400, "peticion");
+        const ev = await llamar(deps, "licencia.admin_evento", { id }) as
+          { tipo: string; ref_objeto: string; procesado: string | null; error: string | null } | null;
+        if (!ev) throw new Fallo(404, "no_existe");
+        if (ev.procesado) throw new Fallo(409, "ya_procesado");
+        if (!deps.proveedor) throw new Fallo(503, "proveedor");
+        const dp = { rpc: (fn: string, a: Record<string, unknown>) => deps.rpc("licencia." + fn, a),
+          proveedor: deps.proveedor, secretos: [] };
+        let hecho: string, error: string | null = null;
+        try {
+          hecho = await procesar(dp, ev.tipo, ev.ref_objeto, id);
+        } catch (e) {
+          if (!(e instanceof Huerfano)) throw e;
+          hecho = "huerfano";
+          error = "huerfano";
+        }
+        await llamar(deps, "licencia.pago_evento_marcar", { id, error });
+        await auditar("evento:" + id, { error: ev.error }, { hecho });
+        return json(200, { hecho }, h);
+      }
+      case "devolver": {
+        const factura = uuid(cuerpo.factura);
+        const f = await llamar(deps, "licencia.admin_factura", { factura }) as
+          { cargo: string | null; importe_cent: number; devuelto_cent: number } | null;
+        if (!f) throw new Fallo(404, "no_existe");
+        if (!f.cargo) throw new Fallo(409, "sin_cargo");
+        const queda = f.importe_cent - f.devuelto_cent;
+        const importe = cuerpo.importe_cent == null ? queda : Number(cuerpo.importe_cent);
+        if (!Number.isInteger(importe) || importe < 1 || importe > queda) throw new Fallo(400, "importe");
+        if (!deps.proveedor) throw new Fallo(503, "proveedor");
+        // La devolución la apunta el aviso `charge.refunded` de `pagos`; si es total, quita el acceso (§11 n.º 6).
+        const r = await deps.proveedor.reembolsar(f.cargo, importe, `devolver-${factura}-${f.devuelto_cent}-${importe}`);
+        await auditar("factura:" + factura, { devuelto_cent: f.devuelto_cent }, { importe_cent: importe, ref: r.ref,
+          total: importe === queda });
+        return json(200, { ref: r.ref, importe_cent: importe, total: importe === queda }, h);
+      }
+      case "prueba_alargar": {
+        const cuenta = uuid(cuerpo.cuenta);
+        const dias = Number(cuerpo.dias);
+        if (!Number.isInteger(dias)) throw new Fallo(400, "peticion");
+        const r = await llamar(deps, "licencia.admin_prueba_alargar", { cuenta, dias, quien }) as
+          { antes: string; hasta: string };
+        await auditar("cuenta:" + cuenta, { hasta: r.antes }, { hasta: r.hasta });
+        return json(200, r, h);
+      }
+      case "liberar": {
+        const equipo = uuid(cuerpo.equipo);
+        const r = await llamar(deps, "licencia.admin_liberar", { equipo, quien });
+        await auditar("equipo:" + equipo, r, null);
+        return json(200, { ok: true }, h);
+      }
+      case "auditoria": {
+        const desde = cuerpo.desde == null ? null : texto(cuerpo.desde, 40);
+        if (desde !== null && isNaN(Date.parse(desde))) throw new Fallo(400, "peticion");
+        return json(200, { filas: await llamar(deps, "licencia.admin_auditoria_ver", { desde,
+          n: Math.min(Math.max(Number(cuerpo.n) || 50, 1), 200) }) }, h);
+      }
+      case "rol_poner": {
+        const usuario = uuid(cuerpo.usuario);
+        const nuevo = cuerpo.rol == null ? null : texto(cuerpo.rol, 20);
+        if (nuevo !== null && !ROLES[nuevo]) throw new Fallo(400, "peticion");
+        const r = await llamar(deps, "licencia.admin_rol_poner", { usuario, rol: nuevo, por: quien }) as
+          { antes: string | null; despues: string | null };
+        await auditar("usuario:" + usuario, { rol: r.antes }, { rol: r.despues });
+        return json(200, r, h);
+      }
+      default:
+        throw new Fallo(400, "peticion");
+    }
+  } catch (e) {
+    if (e instanceof Fallo) return json(e.status, { error: e.codigo }, h);
+    if (e instanceof ErrorProveedor) return json(503, { error: "proveedor" }, h);
+    return json(500, { error: "servidor" }, h);
+  }
+}

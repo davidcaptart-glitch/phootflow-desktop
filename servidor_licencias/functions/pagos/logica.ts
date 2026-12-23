@@ -19,7 +19,7 @@ export type Deps = {
 
 const MAX_CUERPO = 512 * 1024;
 
-class Huerfano extends Error {}
+export class Huerfano extends Error {}
 
 function json(status: number, obj: unknown): Response {
   return new Response(JSON.stringify(obj), {
@@ -41,7 +41,8 @@ async function aplicar(deps: Deps, s: Suscripcion, evento: string): Promise<unkn
   return await llamar(deps, "pago_aplicar_suscripcion", { s, evento });
 }
 
-async function procesar(deps: Deps, tipo: string, objeto: string, evento: string): Promise<string> {
+// También la usa `admin` para «Reprocesar» un aviso que falló.
+export async function procesar(deps: Deps, tipo: string, objeto: string, evento: string): Promise<string> {
   const p = deps.proveedor;
   switch (tipo) {
     case "checkout.session.completed":

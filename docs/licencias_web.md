@@ -661,6 +661,13 @@ enlaces desde la web pública. Dos dominios en la misma app, cada uno con sus pe
 | Auditoría | común | todo lo hecho en el backoffice, filtrable |
 | Administradores | común | solo `owner`: dar y quitar roles |
 
+**Estado (23/12/2026):** la parte de servidor está hecha en local y sin aplicar ni desplegar: `010_admin.sql` (roles,
+auditoría, `admin_buscar`, `admin_cliente`, `admin_pagos_pendientes`, `admin_evento`, `admin_factura`,
+`admin_prueba_alargar`, `admin_liberar`, `admin_auditoria_ver`, `admin_rol_poner`) y la función `admin` (acciones
+`yo`, `buscar`, `cliente`, `claves`, `pagos_pendientes`, `reprocesar`, `devolver`, `prueba_alargar`, `liberar`,
+`auditoria`, `rol_poner`). Falta de §8.1: contratación, catálogo y planes por la web (siguen en `admin_licencias_gui.py`)
+y la app `apps/admin`, que espera a sus láminas. «Registro de errores» añade su módulo y sus `errores.*` al JSON.
+
 ### 8.2 Acceso
 
 - Entrar con una **cuenta de IDENTITY** (la misma Supabase Auth) **con doble factor TOTP obligatorio**: la función

@@ -1,7 +1,7 @@
 // Pruebas de las funciones «pagos» y «tienda» (servidor_licencias/functions) con Node, que ya ejecuta TypeScript
 // quitando los tipos. El proveedor es el Stripe simulado (tests/stripe_simulado.mjs) a través del adaptador de verdad
 // (_shared/proveedor_stripe.ts). La base, si se da PF_PG_CONTENEDOR, es el Postgres de Docker con la 001…005 y la 008
-// (tests/licencias_pg.py); sin él solo corren las pruebas que no la necesitan. Lo lanza tests/test_pagos_tienda.py.
+// y la 010 (tests/licencias_pg.py); sin él solo corren las pruebas que no la necesitan. Lo lanza tests/test_pagos_tienda.py.
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -9,6 +9,7 @@ import { formulario, normalizarSuscripcion, stripe, verificarFirma } from
   "../servidor_licencias/functions/_shared/proveedor_stripe.ts";
 import { manejar as pagos } from "../servidor_licencias/functions/pagos/logica.ts";
 import { manejar as tienda } from "../servidor_licencias/functions/tienda/logica.ts";
+import { manejar as admin, permisosDe } from "../servidor_licencias/functions/admin/logica.ts";
 import { CLAVE, SECRETO, StripeSimulado } from "./stripe_simulado.mjs";
 
 const PG = process.env.PF_PG_CONTENEDOR;
@@ -131,12 +132,19 @@ const rpcPg = (esquema) => async (fn, args) => {
 const b64u = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
 const PLANES = {};
 
-async function persona() {
+async function persona(aal = "aal1") {
   const uid = await psql(`insert into auth.users (email, encrypted_password, email_confirmed_at) values
     ('${Math.random().toString(36).slice(2)}@ejemplo.test', 'x', now()) returning id`);
   const sesion = await psql(`insert into auth.sessions (user_id) values ('${uid}') returning id`);
   return { uid, auth: "Bearer " + b64u({ alg: "ES256" }) + "." + b64u({ sub: uid, session_id: sesion,
-    role: "authenticated" }) + ".firma" };
+    role: "authenticated", aal }) + ".firma" };
+}
+
+// Alguien del backoffice: con doble factor y un rol.
+async function administrador(rol) {
+  const yo = await persona("aal2");
+  await psql(`insert into public.admin_roles (usuario_id, rol, dado_por) values ('${yo.uid}', '${rol}', 'prueba')`);
+  return yo;
 }
 
 function entorno() {
@@ -161,7 +169,13 @@ function entorno() {
       ...(yo ? { Authorization: yo.auth } : {}) }, body: JSON.stringify(cuerpo) }), dt);
     return { status: r.status, body: await r.json() };
   };
-  return { sim, dp, dt, avisar, avisarTodos, pedir };
+  const da = { rpc: rpcPg("licencia"), proveedor: prov, hmac: async (t) => "h" + t, env: { origenes: [WEB] } };
+  const mandar = async (yo, cuerpo, h = {}) => {
+    const r = await admin(new Request("https://x/admin", { method: "POST", headers: { Origin: WEB,
+      ...(yo ? { Authorization: yo.auth } : {}), ...h }, body: JSON.stringify(cuerpo) }), da);
+    return { status: r.status, body: await r.json() };
+  };
+  return { sim, dp, dt, avisar, avisarTodos, pedir, mandar };
 }
 
 const contr = async (lid) => await psql(`select coalesce(string_agg(producto || ':' || estado, ',' order by producto, estado), '')
@@ -387,4 +401,128 @@ test("sin Stripe encendido: comprar 503, lo demás funciona", conPg, async () =>
   const p = await E.pedir(null, { accion: "precios" });
   assert.ok(p.body.productos.some((x) => x.producto === "PF-DES" && x.planes.length));
   assert.ok(!JSON.stringify(p.body).includes("price_"));
+});
+
+// ------------------------------------------------------------------------------- backoffice (función admin, 010)
+test("permisos por rol: el JSON común", () => {
+  assert.ok(permisosDe("owner").includes("roles.dar"));
+  assert.ok(!permisosDe("soporte").includes("pagos.devolver"));
+  assert.ok(permisosDe("finanzas").includes("pagos.devolver"));
+  assert.deepEqual(permisosDe("dios"), []);
+  assert.deepEqual(permisosDe(null), []);
+});
+
+test("admin: sin doble factor, sin rol o sin permiso no entra", conPg, async () => {
+  const E = entorno();
+  assert.equal((await E.mandar(null, { accion: "yo" })).status, 401);
+  const sin2fa = await persona("aal1");
+  await psql(`insert into public.admin_roles (usuario_id, rol) values ('${sin2fa.uid}', 'owner')`);
+  assert.deepEqual(await E.mandar(sin2fa, { accion: "yo" }), { status: 403, body: { error: "doble_factor" } });
+  const cliente = await persona("aal2");
+  assert.deepEqual(await E.mandar(cliente, { accion: "yo" }), { status: 403, body: { error: "sin_permiso" } });
+  const soporte = await administrador("soporte");
+  const yo = await E.mandar(soporte, { accion: "yo" });
+  assert.equal(yo.body.rol, "soporte");
+  assert.equal((await E.mandar(soporte, { accion: "devolver", factura: crypto.randomUUID(), motivo: "porque sí" }))
+    .body.error, "sin_permiso");
+  assert.equal((await E.mandar(soporte, { accion: "rol_poner", usuario: soporte.uid, rol: "owner",
+    motivo: "subirme" })).body.error, "sin_permiso");
+  assert.equal((await E.mandar(soporte, { accion: "nada" })).status, 400);
+});
+
+test("admin: buscar y ficha; la clave entera solo con motivo y queda auditada", conPg, async () => {
+  const E = entorno();
+  const cli = await persona();
+  const { lid } = await comprar(E, cli);
+  const correo = await psql(`select email from auth.users where id = '${cli.uid}'`);
+  const sop = await administrador("soporte");
+  const b = await E.mandar(sop, { accion: "buscar", texto: correo.slice(0, 8) });
+  assert.deepEqual(b.body.clientes.map((c) => c.cuenta), [cli.uid]);
+  const f = await E.mandar(sop, { accion: "cliente", cuenta: cli.uid });
+  assert.equal(f.status, 200);
+  assert.equal(f.body.cliente.claves, undefined);
+  assert.equal(f.body.cliente.licencias[0].licencia, lid);
+  assert.equal(f.body.cliente.suscripciones.length, 1);
+  assert.equal((await E.mandar(sop, { accion: "claves", cuenta: cli.uid })).body.error, "sin_permiso");
+  const own = await administrador("owner");
+  assert.equal((await E.mandar(own, { accion: "claves", cuenta: cli.uid })).body.error, "falta_motivo");
+  const c = await E.mandar(own, { accion: "claves", cuenta: cli.uid, motivo: "el cliente lo pide por correo" });
+  assert.equal(c.body.claves[0].licencia, lid);
+  assert.equal(await psql(`select count(*) from public.admin_auditoria where usuario_id = '${own.uid}'
+    and accion = 'claves' and objeto = 'cuenta:${cli.uid}'`), "1");
+  assert.equal((await E.mandar(sop, { accion: "cliente", cuenta: crypto.randomUUID() })).status, 404);
+});
+
+test("admin: devolver parte y luego el resto (el aviso quita el acceso al final)", conPg, async () => {
+  const E = entorno();
+  const cli = await persona();
+  const { lid, sub } = await comprar(E, cli);
+  const fin = await administrador("finanzas");
+  const factura = await psql(`select id from public.facturas where suscripcion_ref = '${sub}'`);
+  const total = Number(await psql(`select importe_cent from public.facturas where id = '${factura}'`));
+  assert.ok(total > 1, "la compra simulada tiene importe");
+  assert.equal((await E.mandar(fin, { accion: "devolver", factura, importe_cent: 1 })).body.error, "falta_motivo");
+  assert.equal((await E.mandar(fin, { accion: "devolver", factura, importe_cent: total + 1, motivo: "demasiado" }))
+    .body.error, "importe");
+  const p = await E.mandar(fin, { accion: "devolver", factura, importe_cent: 1, motivo: "un céntimo de prueba" });
+  assert.equal(p.status, 200, JSON.stringify(p.body));
+  assert.equal(p.body.total, false);
+  for (const x of await E.avisarTodos(E.sim.sacar())) assert.equal(x.status, 200);
+  assert.match(await contr(lid), /activa/);                     // parcial: sigue teniéndolo
+  const r = await E.mandar(fin, { accion: "devolver", factura, motivo: "el cliente desiste" });
+  assert.equal(r.body.importe_cent, total - 1);
+  assert.equal(r.body.total, true);
+  for (const x of await E.avisarTodos(E.sim.sacar())) assert.equal(x.status, 200);
+  assert.doesNotMatch(await contr(lid), /activa/);
+  assert.equal((await E.mandar(fin, { accion: "devolver", factura, motivo: "otra vez" })).body.error, "importe");
+  assert.equal(await psql(`select count(*) from public.admin_auditoria where usuario_id = '${fin.uid}'
+    and accion = 'devolver'`), "2");
+});
+
+test("admin: reprocesar un aviso que falló", conPg, async () => {
+  const E = entorno();
+  const cli = await persona();
+  const { lid, sub } = await comprar(E, cli);
+  const fin = await administrador("finanzas");
+  // un aviso apuntado con error (p. ej. la base cayó a mitad): se vuelve a procesar pidiendo el estado al proveedor
+  E.sim.subs[sub].cancel_at_period_end = true;
+  const id = "evt_reproc_" + Math.random().toString(36).slice(2, 8);
+  await psql(`insert into public.pagos_eventos (id, tipo, ref_objeto, error, intentos)
+    values ('${id}', 'customer.subscription.updated', '${sub}', 'sql:error', 1)`);
+  const pend = await E.mandar(fin, { accion: "pagos_pendientes" });
+  assert.ok(pend.body.eventos.some((e) => e.id === id));
+  const r = await E.mandar(fin, { accion: "reprocesar", evento: id });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(await psql(`select procesado is not null and error is null from public.pagos_eventos where id = '${id}'`),
+    "t");
+  assert.equal(await psql(`select bool_and(cancelar_al_final) from public.contrataciones where licencia_id = '${lid}'
+    and origen = 'stripe' and estado <> 'terminada'`), "t");
+  assert.equal((await E.mandar(fin, { accion: "reprocesar", evento: id })).body.error, "ya_procesado");
+  assert.equal((await E.mandar(fin, { accion: "reprocesar", evento: "evt_no_existe" })).status, 404);
+  assert.equal((await E.mandar(fin, { accion: "reprocesar", evento: "no es un id" })).status, 400);
+});
+
+test("admin: alargar la prueba, liberar un equipo y dar roles, todo auditado", conPg, async () => {
+  const E = entorno();
+  const cli = await persona();
+  const h = Array.from({ length: 64 }, () => "0123456789abcdef"[Math.floor(Math.random() * 16)]).join("");
+  const lid = (await E.pedir(cli, { accion: "prueba", huella: h })).body.licencia_id;
+  const sop = await administrador("soporte");
+  assert.equal((await E.mandar(sop, { accion: "prueba_alargar", cuenta: cli.uid, dias: 7 })).body.error,
+    "falta_motivo");
+  const a = await E.mandar(sop, { accion: "prueba_alargar", cuenta: cli.uid, dias: 7, motivo: "no pudo probarlo" });
+  assert.equal(a.status, 200, JSON.stringify(a.body));
+  assert.ok(Date.parse(a.body.hasta) - Date.parse(a.body.antes) > 6.9 * 86400000);
+  const lic = lid ?? await psql(`select licencia_id from public.pruebas where cuenta_id = '${cli.uid}'`);
+  const eq = await psql(`insert into public.equipos (licencia_id, huella, nombre) values ('${lic}', 'hx${h.slice(2)}',
+    'PC viejo') returning id`);
+  assert.equal((await E.mandar(sop, { accion: "liberar", equipo: eq, motivo: "PC robado" })).status, 200);
+  assert.equal(await psql(`select count(*) from public.equipos where id = '${eq}'`), "0");
+  const own = await administrador("owner");
+  const r = await E.mandar(own, { accion: "rol_poner", usuario: sop.uid, rol: "finanzas", motivo: "cambia de tarea" });
+  assert.deepEqual(r.body, { antes: "soporte", despues: "finanzas" });
+  const aud = await E.mandar(own, { accion: "auditoria", n: 20 });
+  const mias = aud.body.filas.filter((f) => [sop.uid, own.uid].includes(f.usuario_id)).map((f) => f.accion);
+  assert.deepEqual(mias.sort(), ["liberar", "prueba_alargar", "rol_poner"]);
+  assert.ok(aud.body.filas.every((f) => !("clave" in (f.despues ?? {}))));
 });

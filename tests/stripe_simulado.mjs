@@ -80,6 +80,15 @@ export class StripeSimulado {
     if ((p = /^\/invoices\/([\w]+)$/.exec(ruta))) return this.facturas[p[1]] ? resp(200, this.facturas[p[1]]) : no();
     if ((p = /^\/charges\/([\w]+)$/.exec(ruta))) return this.cargos[p[1]] ? resp(200, this.cargos[p[1]]) : no();
     if ((p = /^\/disputes\/([\w]+)$/.exec(ruta))) return this.disputas[p[1]] ? resp(200, this.disputas[p[1]]) : no();
+    if (ruta === "/refunds" && m === "POST") {
+      const c = this.cargos[f.charge];
+      if (!c) return no();
+      const importe = Number(f.amount);
+      if (!(importe > 0) || importe > c.amount - c.amount_refunded) return resp(400, { error: { code: "amount_too_large" } });
+      const ev = this.reembolsar(c.id, importe);
+      (this.pendientes ??= []).push(...ev);
+      return guardar(c.refunds.data[c.refunds.data.length - 1]);
+    }
     if (ruta === "/billing_portal/sessions" && m === "POST") {
       if (!this.clientes[f.customer]) return no();
       return resp(200, { id: this.id("bps"), url: `https://billing.stripe.test/p/${f.customer}`, return_url: f.return_url });

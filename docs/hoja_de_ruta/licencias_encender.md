@@ -77,8 +77,8 @@ Primero en `phootflow-pruebas` con Stripe en **modo de pruebas**; en `phootflow`
 5. **Reintentos de cobro** (Settings › Billing › Revenue recovery): Smart Retries durante **14 días** y, al acabar sin
    cobrar, **cancelar la suscripción** (decisión n.º 5). Correos de pago fallido y de tarjeta caducada, activados.
 6. **Clave restringida** (Developers › API keys › Create restricted key), con escritura solo en Customers, Checkout
-   Sessions, Subscriptions y Customer portal, y lectura en Invoices, Charges, Disputes y Events. Nunca la clave secreta
-   entera.
+   Sessions, Subscriptions, Customer portal y **Refunds** (para devolver desde el backoffice), y lectura en Invoices,
+   Charges, Disputes y Events. Nunca la clave secreta entera.
 7. **Aplicar la 005 y la 008**, en ese orden (SQL Editor; cada una es una transacción). Para deshacer: `008_pagos_down`
    y después `005_licencia_cuenta_down`. Exponer el esquema `licencia` a la API (Settings › API › Exposed schemas),
    junto a `identidad`. Solo la clave de servicio puede ejecutar sus funciones: lo fijan los `grant`.
@@ -100,6 +100,11 @@ Primero en `phootflow-pruebas` con Stripe en **modo de pruebas**; en `phootflow`
     Mi cuenta › Licencias; un pago que falla (tarjeta `…0341`) y los 14 días con un *test clock*; cancelar en el portal;
     reembolso total desde el panel de Stripe; la prueba gratuita desde el programa; y comprobar que una licencia con
     clave de antes sigue entrando igual.
+11 bis. **Backoffice** (cuando quieras gestionarlo desde la web; mientras, `admin_licencias_gui.py` sigue igual):
+    activar el doble factor (TOTP) en tu cuenta PhootFlow; aplicar `010_admin.sql` (deshacer: `010_admin_down`);
+    darte el rol `owner` con la línea del principio de esa migración (con tu id de Auth › Users); desplegar `admin` con
+    `verify_jwt = true` y los secretos `STRIPE_SECRET_KEY` (la misma de `tienda`), `ADMIN_SECRETO` (32 bytes al azar)
+    y `ADMIN_ORIGENES`. Gratis. Las pantallas del backoffice esperan a sus láminas.
 12. **Abrir la venta** (L5): repetir 2–10 en `phootflow` con Stripe en modo real, después de lo del asesor, y Supabase
     en Pro.
 
@@ -112,6 +117,11 @@ Primero en `phootflow-pruebas` con Stripe en **modo de pruebas**; en `phootflow`
 - Probado en local: `tienda` y `pagos` con Node contra el Stripe simulado (`tests/stripe_simulado.mjs`) y esa base (17
   pruebas): firma mala o vieja, avisos repetidos y desordenados, impago de 14 días, reembolso parcial y total,
   cancelación, disputa, huérfano, Stripe caído y reintento, prueba gratuita, y sin Stripe encendido.
+- Probado en local: el backoffice sin pantallas (migración 010 y función `admin`, 6 pruebas de SQL y 6 de Node):
+  doble factor obligatorio, permisos por rol (`_shared/admin_permisos.json`), motivo en lo de dinero, conceder, roles
+  y ver claves; auditoría de solo añadir; nunca sin un `owner`; buscar sin comodines; devolver parte y luego el resto
+  (el aviso de Stripe quita el acceso al final); reprocesar un aviso que falló; alargar la prueba; liberar sin el
+  límite del cliente.
 - No probado así: Stripe de verdad (la forma real de sus objetos, Checkout, Tax, el portal y los reintentos), Deno,
   PostgREST y `verify_jwt`. Eso es el paso 11.
 - **Falta, y no es de L2**:
