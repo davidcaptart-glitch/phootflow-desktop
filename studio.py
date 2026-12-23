@@ -3772,6 +3772,9 @@ class StudioView(QWidget):
         targets = [it for it in self._targets() if it.settings]
         if not targets:
             return
+        import free_export_ui as FEU
+        if not FEU.ask(self, "studio"):    # versión gratuita (D-274): qué sale limitado, una vez
+            return
         dlg = QDialog(self)
         dlg.setWindowTitle("Exportar")
         v = QVBoxLayout(dlg)

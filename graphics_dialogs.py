@@ -335,8 +335,13 @@ class ExportDialog(QDialog):
         f = QFormLayout()
         outer.addLayout(f)
         self.fmt = QComboBox()
-        for k, (t, _) in EXPORT_FORMATS.items():
-            self.fmt.addItem(t, k)
+        import free_export as FE
+        for k, (t, x) in EXPORT_FORMATS.items():
+            # versión gratuita (D-274): las de imprenta y los vectoriales se ven, con su motivo
+            why = FE.blocked("graphics", FE.PRINT) if k in ("pdf", "vec") else FE.blocked_path("graphics", "x" + x)
+            self.fmt.addItem(t + ("  · no en la versión gratuita" if why else ""), k)
+            if why:
+                self.fmt.setItemData(self.fmt.count() - 1, why, Qt.ToolTipRole)
         # formato por defecto según el diseño (imprenta: PDF; redes: PNG) y, si lo hay, el último usado
         unit = d.get("unit", "px")
         last = QSettings("PhootFlow", "Graphics").value(f"export_fmt_{unit}", "pdf" if unit == "mm" else "png")

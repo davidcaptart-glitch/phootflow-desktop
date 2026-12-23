@@ -859,7 +859,8 @@ def _shell(m):
 
 
 def export_session(m) -> None:
-    if not m.worker and m.photos:
+    import free_export_ui as FEU
+    if not m.worker and m.photos and FEU.ask(m, "events"):   # versión gratuita (D-274): qué sale limitado, una vez
         m.start_export()
 
 
@@ -872,6 +873,9 @@ def export_print(m) -> None:
 
 def export_drive(m) -> None:
     if m.worker or not m.photos:
+        return
+    import free_export_ui as FEU
+    if not FEU.ask(m, "events"):         # versión gratuita (D-274)
         return
     if m.cloud.currentIndex() != 1:
         m.cloud.setCurrentIndex(1)       # Google Drive: sube y crea el enlace al terminar de exportar

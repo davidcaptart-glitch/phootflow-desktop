@@ -529,6 +529,10 @@ def note_exports(v, files) -> None:
 
 def export_epub(v, pages: list[int] | None = None, path: str | None = None) -> dict | None:
     """EPUB de diseño fijo: cada página como imagen con su texto en una capa invisible (buscar, leer en voz alta)."""
+    import free_export as FE
+    import free_export_ui as FEU
+    if FEU.deny(v, "flow", FE.VECTOR, "Exportar en EPUB"):      # versión gratuita (D-274)
+        return None
     import os
     import flow_epub as FEP
     from PySide6.QtWidgets import QApplication, QProgressDialog

@@ -215,6 +215,10 @@ def ask(view, profile: dict, accept=None, page: int = 0) -> dict | None:
 
 def export(view, idx: list[int], profile: dict, path: str | None = None, accept=None) -> list[dict]:
     """PDF de paños de cada página de `idx` (con varias, «-p<n>»). Devuelve los informes."""
+    import free_export as FE
+    import free_export_ui as FEU
+    if FEU.deny(view, "flow", FE.PRINT, "Los paños de gran formato"):     # versión gratuita (D-274): taller, no
+        return []
     st = ask(view, profile, accept, idx[0] if idx else 0)
     if st is None:
         return []

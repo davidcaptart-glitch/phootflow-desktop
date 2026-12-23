@@ -135,11 +135,14 @@ def fill_object_menu(view, m) -> None:
 
 
 def fill_file_extras(view, m) -> None:
-    entry(m, "vector.file.export_pdf")
-    entry(m, "vector.file.export_eps")
+    import free_export as FE
+    import free_export_ui as FEU
+    # versión gratuita (D-274): las de imprenta y taller se ven, con su motivo
+    FEU.tag(entry(m, "vector.file.export_pdf"), "vector", FE.PRINT, "El PDF de imprenta")
+    FEU.tag(entry(m, "vector.file.export_eps"), "vector", FE.PRINT, "Exportar en EPS, PostScript o DXF")
     m.addSeparator()
     entry(m, "vector.file.open_dxf")
-    entry(m, "vector.file.save_dxf")
+    FEU.tag(entry(m, "vector.file.save_dxf"), "vector", FE.PRINT, "Guardar en DXF")
     m.addSeparator()
     entry(m, "vector.file.place_graphics")
     entry(m, "vector.file.place_flow")
@@ -289,6 +292,10 @@ def _info(view, title: str, text: str) -> None:
 
 def export_eps_dialog(view) -> list[str]:
     """Pide dónde y en qué formato (por la extensión) y exporta con `vector_export`; dice qué no pasó igual."""
+    import free_export as FE
+    import free_export_ui as FEU
+    if FEU.deny(view, "vector", FE.PRINT, "Exportar en EPS, PostScript o DXF"):
+        return []                         # versión gratuita (D-274): salidas de imprenta y taller, no
     import vector_export as VX
     doc = view.doc
     start = os.path.join(view.ui_state.get("export_dir", "") or os.path.expanduser("~"),

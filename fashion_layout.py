@@ -442,6 +442,9 @@ def _production_page(v) -> QWidget:
     lay = QVBoxLayout(w)
     lay.setContentsMargins(0, 0, 0, 0)
     lay.setSpacing(8)
+    import free_export as FE
+    free = {"Enviar a DTF…": FE.blocked("fashion", FE.PRINT, "Enviar a DTF"),
+            "Ficha técnica…": FE.blocked("fashion", FE.PRINT, "La ficha técnica")}   # versión gratuita (D-274)
     for icon, text, note, fn in (
             ("export", "Enviar a DTF…", "Las zonas con arte, a tamaño real, a un trabajo de DTF PRODUCTION.",
              v.send_to_dtf),
@@ -456,7 +459,7 @@ def _production_page(v) -> QWidget:
         b.setStyleSheet("text-align: left; padding: 0 12px;")
         b.clicked.connect(fn)
         lay.addWidget(b)
-        lay.addWidget(_label(note, "faNote", True))
+        lay.addWidget(_label(free.get(text) or note, "faNote", True))
     lay.addStretch(1)
     return _scroll(w)
 
@@ -1179,12 +1182,18 @@ def fill_photo_menu(v, menu, shell=None) -> list:
         out.append(menu.addMenu(_mirror(mm["view"], "Vista, fondo y sombras", menu)))
     out.append(menu.addSeparator())
     out.append(_reg(v, menu, "Guardar imagen…", "fashion.file.save_image", "image"))
+    import free_export as FE
+    import free_export_ui as FEU
+    # versión gratuita (D-274): las de taller y el 3D editable se ven, con su motivo
     out.append(_reg(v, menu, "Exportar en 3D (GLB)…", "fashion.file.export_glb", "export"))
+    FEU.tag(out[-1], "fashion", FE.VECTOR, "Exportar en 3D (GLB)")
     out.append(_reg(v, menu, "Vídeo de la prenda girando…", "fashion.file.turntable", "image"))
     out.append(_reg(v, menu, "Enviar a DTF…", "fashion.file.send_dtf", "export"))
+    FEU.tag(out[-1], "fashion", FE.PRINT, "Enviar a DTF")
     if shell is not None and hasattr(shell, "open_in"):
         out.append(menu.addAction("Enviar a RENDER", lambda: to_render(v, shell)))
     out.append(_reg(v, menu, "Ficha técnica…", "fashion.file.techpack", "review"))
+    FEU.tag(out[-1], "fashion", FE.PRINT, "La ficha técnica")
     if "mobile" in mm:
         out.append(menu.addMenu(_mirror(mm["mobile"], "Móvil", menu)))
     return out

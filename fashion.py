@@ -2085,6 +2085,10 @@ class FashionView(QWidget):
 
     def send_to_dtf(self) -> None:
         """Fase 5: las zonas de impresión de la prenda elegida a un trabajo de WS-DTF (fashion_dtf.py)."""
+        import free_export as FE
+        import free_export_ui as FEU
+        if FEU.deny(self, "fashion", FE.PRINT, "Enviar a DTF"):     # versión gratuita (D-274): taller, no
+            return
         g = self.cur()
         if self.doc is None or g is None:
             QMessageBox.information(self, "Enviar a DTF", "Elige primero una prenda.")
@@ -2110,6 +2114,10 @@ class FashionView(QWidget):
 
     def export_techpack(self) -> None:
         """Ficha técnica en PDF de la prenda para la técnica elegida (fashion_techpack.py)."""
+        import free_export as FE
+        import free_export_ui as FEU
+        if FEU.deny(self, "fashion", FE.PRINT, "La ficha técnica"):
+            return
         import fashion_shots as SH
         import fashion_techpack as TP
         g = self.cur()
@@ -2224,6 +2232,9 @@ class FashionView(QWidget):
 
     def export_glb(self) -> None:
         """Fase 4: la prenda ya caída, con su arte, a GLB (glTF 2.0) para tiendas en línea y AR (fashion_export3d)."""
+        import free_export_ui as FEU
+        if FEU.deny_path(self, "fashion", "x.glb"):     # versión gratuita (D-274): el 3D editable no lleva marca
+            return
         got = self._ready_mesh("Exportar en 3D (GLB)")
         if not got:
             return
@@ -2246,6 +2257,9 @@ class FashionView(QWidget):
 
     def export_turntable(self) -> None:
         """Fase 4: vídeo MP4 de la prenda dando una vuelta, con la luz y el fondo del visor (fashion_export3d)."""
+        import free_export_ui as FEU
+        if not FEU.ask(self, "fashion"):               # versión gratuita (D-274): con marca, una vez
+            return
         got = self._ready_mesh("Vídeo girando")
         if not got:
             return
@@ -2320,7 +2334,8 @@ class FashionView(QWidget):
         kinds = ["Como se ve, al doble de tamaño", f"Como se ve, en 4K ({SH.LONG_SIDE} px)",
                  "Fotos de producto en 4K: frente, perfil y espalda sobre blanco"]
         kind, ok = QInputDialog.getItem(self, "Guardar imagen", "¿Qué imagen?", kinds, 0, False)
-        if not ok:
+        import free_export_ui as FEU
+        if not ok or not FEU.ask(self, "fashion"):     # versión gratuita (D-274): qué sale limitado, una vez
             return
         pics = os.path.join(os.path.expanduser("~"), "Pictures")
         if kind == kinds[2]:
@@ -2346,6 +2361,8 @@ class FashionView(QWidget):
         finally:
             QGuiApplication.restoreOverrideCursor()
         if img.save(fn):
+            import free_export as FE
+            FE.finish("fashion", [fn])
             self.saved_lbl.setText(f"Imagen guardada ({img.width()}×{img.height()} px)")
 
     def _save_product_shots(self, g: dict, start: str) -> None:
@@ -2366,6 +2383,8 @@ class FashionView(QWidget):
         try:
             shots = SH.product_shots(self._off, g, self.defn(g), mesh, self.pieces_of(g), dict(self.viewer.r.opts))
             paths = SH.save_all(shots, folder, g["name"])
+            import free_export as FE
+            FE.finish("fashion", paths)                # versión gratuita (D-274)
         except OSError as e:
             QGuiApplication.restoreOverrideCursor()
             QMessageBox.warning(self, "Fotos de producto", str(e))

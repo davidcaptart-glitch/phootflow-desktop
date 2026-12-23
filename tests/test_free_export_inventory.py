@@ -1,0 +1,181 @@
+"""Inventario de los caminos de exportación (versión gratuita, D-274). Cada función del programa que escribe algo para
+fuera (exportadores, «Guardar como», elegir carpeta, publicar) pasa por `free_export` / `free_export_ui` (o por
+`export_visible.note_exports`, que llama a `free_export.finish`), o está aquí con el motivo por el que no hace falta.
+
+Si esta prueba falla con una función nueva: haz que pase por la gratuita (`FEU.ask` antes, `FEU.deny` si es de
+imprenta o taller, `FE.finish` o `note_exports` después) o añádela aquí con su motivo. Lo busca
+`tests/free_export_scan.py` (`python tests/free_export_scan.py` lista lo que falta)."""
+import os
+import sys
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from tests import free_export_scan as S  # noqa: E402
+
+_FOUND = []
+
+
+def scan():
+    if not _FOUND:
+        _FOUND.append(S.scan())
+    return _FOUND[0]
+
+
+def uses_free(key: str) -> bool:
+    """¿La función `ruta::nombre` pasa por la gratuita? (también las que no llaman a un exportador directamente)."""
+    import ast
+    rel, name = key.split("::")
+    with open(os.path.join(S.ROOT, rel), encoding="utf-8") as f:
+        tree = ast.parse(f.read())
+    return any(S._covered(fn) for fn in ast.walk(tree)
+               if isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)) and fn.name == name)
+
+OWN = "no exporta: guarda o importa lo propio, elige una carpeta de trabajo o copia dentro de PhootFlow"
+ENGINE = "motor: lo aplica quien lo llama o la pieza común"
+SPACE = "espacio: cerrado en la versión gratuita (piden el derecho del entorno)"
+THREE_D = "módulo 3D: sin cambios hasta que David decida (free_export no limita FORMS, SCULPT ni RENDER)"
+REPORT = "informe de comentarios de una revisión, no la obra"
+NOT_EXPORT = "no es una salida de archivos (mensajes del encargo o del servidor de herramientas)"
+PENDING_AI = "PENDIENTE: herramientas de la IA (ai_system/, de otra sesión): pedido que preguntan a free_export"
+
+INVENTORY = {
+    "academy/ui/library.py::export": OWN + " (tutorial .pftutorial)",
+    "ai_order.py::discard_others": NOT_EXPORT,
+    "ai_order.py::repeat": NOT_EXPORT,
+    "ai_order.py::send": NOT_EXPORT,
+    "ai_order_host.py::_compare_act": NOT_EXPORT,
+    "ai_order_ui.py::__init__": NOT_EXPORT,
+    "ai_system/flow_host.py::export_pdf": PENDING_AI,
+    "ai_system/graphics_host.py::export_pdf": PENDING_AI,
+    "ai_system/local_check.py::speed_test": NOT_EXPORT,
+    "ai_system/mcp_server.py::error": NOT_EXPORT,
+    "ai_system/mcp_server.py::result": NOT_EXPORT,
+    "app.py::_pick": OWN,
+    "app.py::export": ENGINE + ": Events escribe con engine.save_sizes y edits_engine.export_for_events (FE.finish)",
+    "app.py::export_people": ENGINE + ": como app.py::export",
+    "app.py::open_folder": OWN,
+    "app.py::pick": OWN,
+    "app.py::run": ENGINE + ": el Worker llama a app.py::export",
+    "app.py::selftest": "prueba de humo del programa",
+    "app_settings_ui.py::_add_synced": OWN,
+    "brand_core/guidelines.py::export_pdf": SPACE + " (Brand Studio)",
+    "brand_core/package.py::_write_logos": SPACE + " (Brand Studio)",
+    "brand_core/package.py::_write_manual": SPACE + " (Brand Studio)",
+    "brand_core/package.py::_write_templates": SPACE + " (Brand Studio)",
+    "brand_studio/view.py::export_brand": SPACE,
+    "brand_studio/view.py::export_manual": SPACE,
+    "celebration/photos_view.py::import_card": SPACE,
+    "celebration/photos_view.py::link_session": SPACE,
+    "collab/proposal_render.py::_render": ENGINE + ": proposal_render.render aplica FE.finish",
+    "collab/transport/flow_compat.py::publish": ENGINE + ": Flow prepara las imágenes en _render_share (FE.finish)",
+    "collab_portal_ui.py::publish": "portal de ENTITY HUB: archivos de LIBRARY, no de un módulo; sube con su perfil "
+                                    "de protección (marca y tamaño). Por confirmar con David",
+    "collab_portal_ui.py::run": "como collab_portal_ui.py::publish",
+    "collab_reviews_ui.py::export_pdf": REPORT,
+    "dtf/prep_ui.py::export_png": SPACE + " (DTF)",
+    "dtf/white_ui.py::export_mask": SPACE + " (DTF)",
+    "edits.py::convert_to_vector": OWN + " (una capa nueva en Edits)",
+    "edits_engine.py::export": ENGINE,
+    "engraving/image_page.py::save_png": SPACE,
+    "engraving/imageprep.py::export_svg_processed": SPACE,
+    "engraving/material_page.py::save_csv": SPACE,
+    "engraving/model.py::export_svg": SPACE,
+    "engraving/view.py::export_svg": SPACE,
+    "events_export_visible.py::export": ENGINE + ": export_visible.run llama a note_exports",
+    "fashion_collection_ui.py::__init__": ENGINE + ": el botón llama a export_sheet (FEU.ask + _note_export)",
+    "fashion_collection_ui.py::_ask_path": ENGINE + ": lo pide export_sheet",
+    "fashion_design.py::_write_design_svg": OWN + " (recurso interno de Fashion)",
+    "fashion_dtf_ui.py::_send": ENGINE + ": solo desde fashion.send_to_dtf, que lo niega en gratuita",
+    "fashion_layout.py::vector_to_svg": OWN + " (recurso interno de Fashion)",
+    "flow.py::scan_session": OWN,
+    "flow.py::share_report": REPORT,
+    "flow_actions.py::handlers": ENGINE + ": flow_extras.export_epub lo niega en gratuita",
+    "flow_render.py::export_raster": ENGINE,
+    "flow_story_ui.py::_save": REPORT,
+    "forms_sheet_view.py::send_vector": THREE_D,
+    "forms_view.py::_save_path": THREE_D,
+    "forms_view.py::export_dialog": THREE_D,
+    "graphics.py::open_session_designer": OWN,
+    "graphics_dialogs.py::save_vector": ENGINE + ": solo desde Exportar › «Vectorizado para imprenta», negado en "
+                                                 "gratuita",
+    "graphics_engine.py::export_raster": ENGINE,
+    "graphics_engine.py::export_vectorized": ENGINE,
+    "graphics_magic_ui.py::pick_folder": OWN,
+    "graphics_vector_link.py::_svg": OWN + " (dibujo de VECTOR enlazado)",
+    "library_models3d_ui.py::add_folder": OWN,
+    "library_ui.py::add_folder": OWN,
+    "live/deliver.py::run": SPACE + " (En directo); además escribe con engine.save_sizes",
+    "live/develop.py::develop": SPACE + " (En directo)",
+    "live/view.py::_choose_dir": SPACE + " (En directo)",
+    "module_share_ui.py::_edits": ENGINE + ": module_share.publish aplica FE.finish",
+    "module_share_ui.py::_graphics": ENGINE + ": module_share.publish aplica FE.finish",
+    "module_share_ui.py::_studio": ENGINE + ": module_share.publish aplica FE.finish",
+    "module_share_ui.py::_vector": ENGINE + ": module_share.publish aplica FE.finish",
+    "module_share_ui.py::run": ENGINE + ": module_share.publish aplica FE.finish",
+    "nightlife/view.py::import_photos": SPACE,
+    "nightlife/view.py::link_session": SPACE,
+    "portrait/view.py::import_photos": SPACE,
+    "portrait/view.py::link_folder": SPACE,
+    "product/view.py::_change_folder": SPACE,
+    "product/view.py::_pick": SPACE,
+    "production.py::export_package": ENGINE + ": el paquete de Flow se niega en gratuita (flow._free_blocked)",
+    "proposals_ui.py::_run_publish": ENGINE + ": proposal_render.render aplica FE.finish",
+    "proposals_ui.py::work": ENGINE + ": proposal_render.render aplica FE.finish",
+    "realestate/view.py::link_session": SPACE,
+    "render3d/queue.py::_motion": THREE_D,
+    "render_view.py::_save_path": THREE_D,
+    "sculpt_view.py::_save_path": THREE_D,
+    "sculpt_view.py::export_dialog": THREE_D,
+    "shell_panes.py::_ask_folder": ENGINE + ": «Exportar lo que ves» = export_visible.plan/run (fmt_blocked, "
+                                            "note_exports)",
+    "shell_welcome_host.py::profile": OWN,
+    "shortcuts_ui.py::_ask_path": OWN + " (perfil de atajos)",
+    "shortcuts_ui.py::export": OWN + " (perfil de atajos)",
+    "signage/view.py::export_face_png": SPACE,
+    "signage/view.py::export_proof": SPACE,
+    "signage/view.py::export_template": SPACE,
+    "sports/view.py::export_file": SPACE,
+    "sports/view.py::import_photos": SPACE,
+    "sports/view.py::link_session": SPACE,
+    "studio.py::_preset_menu": OWN + " (preset de Studio)",
+    "studio.py::illustration_to_vector": OWN + " (dibujo .pfvector que se abre en VECTOR)",
+    "studio_engine.py::export_events": ENGINE + ": escribe con engine.save_delivery/save_sizes (FE.finish)",
+    "tattoo/thumbs.py::_vector": SPACE + " (miniaturas)",
+    "vector.py::_export_folder": ENGINE + ": la carpeta de export_batch (FEU + FE.finish)",
+    "vector.py::save_as": OWN + " (.pfvector)",
+    "vector.py::save_now": OWN + " (.pfvector)",
+    "vector_canvas.py::copy_selection": OWN + " (copiar al portapapeles)",
+    "vector_hooks.py::_ask_path": ENGINE + ": lo pide export_eps_dialog, negado en gratuita",
+    "vector_technical_dxf_ui.py::_ask_save": ENGINE + ": lo pide save_dialog, negado en gratuita",
+    "workspace_context_ui.py::export": OWN + " (perfil de trabajo .pfperfil)",
+}
+
+
+class InventoryTest(unittest.TestCase):
+    def test_every_export_goes_through_free_or_is_listed(self):
+        found = scan()
+        missing = sorted(k for k, (_c, cov) in found.items() if not cov and k not in INVENTORY)
+        self.assertEqual(missing, [], "Caminos de exportación nuevos sin la versión gratuita (ver el docstring)")
+
+    def test_inventory_is_current(self):
+        found = scan()
+        stale = sorted(k for k in INVENTORY if k not in found or found[k][1])
+        self.assertEqual(stale, [], "Quítalos del inventario: ya no existen o ya pasan por la gratuita")
+
+    def test_the_modules_main_exports_are_covered(self):
+        for k in ("studio.py::export_dialog", "edits.py::_export", "edits.py::export_vectorized",
+                  "graphics_view_tools.py::export", "vector.py::export_dialog", "vector.py::export_batch",
+                  "vector_hooks.py::export_eps_dialog", "vector_pdf_ui.py::export_dialog",
+                  "vector_technical_dxf_ui.py::save_dialog", "fashion.py::save_image",
+                  "fashion.py::export_techpack", "fashion.py::export_glb", "fashion.py::export_turntable",
+                  "fashion.py::_save_product_shots", "fashion.py::send_to_dtf", "flow.py::export_dialog",
+                  "flow.py::_render_share", "flow_panels_ui.py::export", "flow_extras.py::export_epub",
+                  "engine.py::save_sizes", "edits_engine.py::export_for_events", "export_visible.py::run",
+                  "collab/transport/module_share.py::publish", "collab/proposal_render.py::render",
+                  "vectorize_ui.py::_common"):
+            self.assertTrue(uses_free(k), k)
+
+
+if __name__ == "__main__":
+    unittest.main()

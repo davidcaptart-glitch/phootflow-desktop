@@ -516,6 +516,9 @@ class CollectionsPage(QWidget):
         if c is None or not c["items"]:
             self._info("La colección no tiene prendas.")
             return None
+        import free_export_ui as FEU
+        if not FEU.ask(self, "fashion"):                 # versión gratuita (D-274): con marca, una vez
+            return None
         path = path or self._ask_path(c["name"])
         if not path:
             return None

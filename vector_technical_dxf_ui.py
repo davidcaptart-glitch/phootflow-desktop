@@ -272,6 +272,10 @@ def open_dxf(view, path: str | None = None) -> bool:
 
 def save_dialog(view, include_construction: bool | None = None) -> str:
     """Pide la ruta y guarda las capas técnicas. Devuelve la ruta guardada o ''."""
+    import free_export as FE
+    import free_export_ui as FEU
+    if FEU.deny(view, "vector", FE.PRINT, "Guardar en DXF"):
+        return ""                         # versión gratuita (D-274): salida de taller
     title = tr("Guardar DXF")
     panel = getattr(view, "dxf_panel", None)
     if include_construction is None:

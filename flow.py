@@ -747,6 +747,18 @@ def _reveal(path: str):
 
 # ------------------------------------------------------------------ vista principal
 
+def _free_blocked(kind) -> str:
+    """Versión gratuita (D-274): el motivo si este formato de «Exportar y entregar» no sale en gratuita."""
+    import free_export as FE
+    if kind in ("pdf", "pdfx4", "pdfx1a", "eps", "dxf", "zip", FPU.KEY):
+        return FE.blocked("flow", FE.PRINT, {"zip": "El paquete de producción", FPU.KEY: "Los paños de gran formato",
+                                             "dxf": "Exportar en DXF", "eps": "Exportar en EPS"}.get(kind,
+                                                                                                    "El PDF de imprenta"))
+    if kind in ("svg", FX.EPUB_KEY):
+        return FE.blocked("flow", FE.VECTOR, "Exportar en EPUB" if kind == FX.EPUB_KEY else "Exportar en SVG")
+    return ""
+
+
 class FlowView(QWidget):
     def __init__(self, cfg_dir: str, folder_fn=None):
         super().__init__()
@@ -2922,6 +2934,12 @@ class FlowView(QWidget):
         fmt.insertItem(0, "Entrega para web y redes (JPG sRGB)…", "delivery")
         fmt.addItem(FX.EPUB_NAME, FX.EPUB_KEY)
         fmt.addItem(FPU.NAME, FPU.KEY)
+        import free_export_ui as FEU
+        for i in range(fmt.count()):      # versión gratuita (D-274): imprenta, taller y vector se ven, con su motivo
+            why = _free_blocked(fmt.itemData(i))
+            if why:
+                fmt.setItemText(i, fmt.itemText(i) + FEU.SUFFIX)
+                fmt.setItemData(i, why, Qt.ToolTipRole)
         fmt.setCurrentIndex(1)
         prof = QComboBox()
         for p in self.profiles.all():
@@ -2954,6 +2972,11 @@ class FlowView(QWidget):
         self.commit("Fabricante")
         kind = fmt.currentData()
         idx = _parse_pages(pages.text(), len(self.doc["pages"]))
+        why = _free_blocked(kind)
+        if why:
+            return FEU._show(self, "Versión gratuita", why, ["Entendido"])
+        if not FEU.ask(self, "flow"):
+            return
         if kind == "delivery":
             return self.delivery_dialog(idx)
         if kind == FX.EPUB_KEY:
@@ -3312,13 +3335,16 @@ class FlowView(QWidget):
                 img = self.cache.get(it["src"], 2048)
                 if img is None or img.isNull() or not img.save(path, "JPG", 90):
                     raise OSError(f"No se pudo preparar {it['name']} ({it['src']})")
+            import free_export as FE
+            FE.finish("flow", [path])          # versión gratuita (D-274): marca de PhootFlow y 2048 px
             out[it["key"]] = path
         dlg.setValue(len(items))
         return out
 
     def publish_share(self):
         s = self._cur_share()
-        if not s:
+        import free_export_ui as FEU
+        if not s or not FEU.ask(self, "flow"):     # versión gratuita (D-274): con la marca de PhootFlow, una vez
             return
         d = self._drive()
         if not d.connected():

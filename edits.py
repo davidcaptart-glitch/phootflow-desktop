@@ -1414,8 +1414,12 @@ class EditsView(QWidget):
         ev.setContentsMargins(10, 10, 10, 10)
         ev.setSpacing(6)
         self.fmt = QComboBox()
+        import free_export as FE
         for k, label in EE.FORMATS.items():
-            self.fmt.addItem(label, k)
+            why = FE.blocked("edits", FE.PRINT) if k in ("pdf", "tifc") else FE.blocked_path("edits", "x." + k)
+            self.fmt.addItem(label + ("  · no en la versión gratuita" if why else ""), k)
+            if why:                         # versión gratuita (D-274): se ve, con su motivo
+                self.fmt.setItemData(self.fmt.count() - 1, why, Qt.ToolTipRole)
         self.size = QComboBox()
         self.size.addItems(["Tamaño original", "2048 px lado largo", "1080 px lado largo",
                             "Ampliar ×2 con IA (Real-ESRGAN)"])
@@ -3907,6 +3911,12 @@ class EditsView(QWidget):
     def _export(self, targets):
         if not targets:
             return
+        import free_export as FE
+        import free_export_ui as FEU
+        k = str(self.fmt.currentData() or "jpg")      # versión gratuita (D-274): imprenta no; lo demás, con marca
+        if (FEU.deny(self, "edits", FE.PRINT, EE.FORMATS.get(k, k)) if k in ("pdf", "tifc")
+                else FEU.deny_path(self, "edits", "x." + k)) or not FEU.ask(self, "edits"):
+            return
         self._save_doc()
         fmt = self.fmt.currentData()
         side = {0: None, 1: 2048, 2: 1080, 3: None}[self.size.currentIndex()]
@@ -3954,6 +3964,10 @@ class EditsView(QWidget):
     def export_vectorized(self):
         """Vectoriza la foto actual tal como queda en Edits (con sus capas) y la guarda como vector."""
         if not self.cur:
+            return
+        import free_export as FE
+        import free_export_ui as FEU
+        if FEU.deny(self, "edits", FE.PRINT, "El vectorizado para imprenta"):
             return
         self._save_doc()
         from PySide6.QtWidgets import QApplication, QDialog, QMessageBox

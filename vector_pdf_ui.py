@@ -135,6 +135,10 @@ class PdfDialog(QDialog):
 
 def export_dialog(view) -> str | None:
     """Pide opciones y archivo, exporta y avisa. → ruta escrita o None."""
+    import free_export as FE
+    import free_export_ui as FEU
+    if FEU.deny(view, "vector", FE.PRINT, "El PDF de imprenta"):
+        return None                       # versión gratuita (D-274)
     if not VP.pages_of(view.doc):
         view.canvas.message.emit("No hay nada que exportar")
         return None

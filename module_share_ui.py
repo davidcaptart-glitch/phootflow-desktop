@@ -289,6 +289,9 @@ def _go(view, module, cfg, parent, on_done, title, ref, items):
     if any(i.video for i in plan["ok"]):
         lines.append(tr("Y el vídeo de la escena, reducido y con la marca en cada fotograma, sin sonido."))
     lines += [f"· {n}: {w}" for n, w in plan["out"]] + plan["notes"]
+    import free_export as FE
+    if FE.notice(module):                          # versión gratuita (D-274): también al compartir
+        lines.append(FE.notice(module))
     if _ask(parent, tr("Compartir"), "\n".join(lines) + "\n\n" + tr("¿Subir a tu Drive y crear el enlace?"),
             [tr("Compartir")]) != 0:
         return None
