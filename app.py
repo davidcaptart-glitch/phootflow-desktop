@@ -126,6 +126,8 @@ class Worker(QThread):
                 else:
                     self.export(prefix=msg + " ")
         except Exception as e:
+            import errores
+            errores.report(e, nivel="error", accion="events." + self.mode)
             self.failed.emit(f"{e}\n\n{traceback.format_exc(limit=3)}")
         finally:
             keep_awake(False)
@@ -3387,6 +3389,9 @@ class Shell(QMainWindow):
         if env == ENV_EVENTS and (self.studio.folder or self.edits.folder) and not self.events.src.text().strip():
             self.events.src.setText(self.studio.folder or self.edits.folder)
         self.env = env
+        import errores
+        errores.set_context(entorno=None if env.startswith("ws:") else env,
+                            workspace=env if env.startswith("ws:") else None)
         if env == ENV_GRAPHICS and folder and os.path.isdir(folder):
             self.graphics.set_folder(folder)
         if env == ENV_GRAPHICS and hasattr(self.graphics, "brand_reload"):
@@ -4268,6 +4273,8 @@ def selftest() -> int:
         # licencias: sin red ni licencia (el build no tiene clave); solo que el módulo y sus diálogos cargan
         assert LIC.decode_token("x.y") is None and len(LIC.fingerprint()) == 32
         LIC._dialog_classes()[0](LIC.Estado(False, "sin_licencia", "prueba")).close()
+        import errores
+        assert not errores.selftest(log=lambda *_: None), "registro de errores"
         left = _selftest_cleanup(d)
         with open(log, "w", encoding="utf-8") as f:
             f.write(f"OK {__version__} libraw {rawpy.libraw_version} archivos {n}\n" + left)
@@ -4299,11 +4306,16 @@ def main():
         updater.run_setup_and_restart(sys.argv[sys.argv.index("--actualizar-con") + 1], "--selftest")
         sys.exit(0)
     migrate_old_config()
+    import errores
+    errores.install()                       # informes de errores: solo en este equipo, nada se envía
     app = make_app()
+    import errores_ui as EU
+    EU.install_qt_handler()
     if not LIC.ensure():
         sys.exit(0)
     m = Shell()
     m.show()
+    m._errores = EU.install(m)              # avisos, y el del cierre en seco de la vez anterior
     try:
         SF.register()  # doble clic en «<sesión>.phootflow» abre la sesión
     except OSError:
@@ -4317,6 +4329,7 @@ def main():
         QTimer.singleShot(0, lambda w=m: w.open_workspace_file(os.path.abspath(ws_arg)))
     LIC.watch(m)
     code = app.exec()
+    errores.closed_well()                   # cierre limpio: se borra la marca de sesión
     del m
     sys.exit(code)
 
