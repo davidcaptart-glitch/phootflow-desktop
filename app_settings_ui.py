@@ -9,6 +9,7 @@ en los dos sentidos con los controles de Events, que siguen existiendo (los perf
 from __future__ import annotations
 
 import os
+import sys
 import threading
 
 from PySide6.QtCore import QByteArray, QObject, QRectF, QSize, Qt, QTimer, Signal
@@ -705,6 +706,17 @@ class SettingsScreen(QWidget):
 
     # ================================================================== secciones
     # ---------------------------------------------------------- General
+    def _open_visor(self) -> None:
+        """La pregunta de los formatos, en su ventana (el Visor es otro programa: `visor/formats.py`)."""
+        import subprocess
+        frozen = getattr(sys, "frozen", False)
+        here = os.path.dirname(os.path.abspath(__file__))
+        try:
+            subprocess.Popen([sys.executable, "--formatos"] if frozen else
+                             [sys.executable, os.path.join(here, "phootflow_visor.py"), "--formatos"])
+        except OSError as e:
+            self._info("PhootFlow Visor", f"No se ha podido abrir: {e}")
+
     def _build_general(self, p: Page) -> None:
         import shell_welcome as SWL
         s = self._s()
@@ -732,6 +744,11 @@ class SettingsScreen(QWidget):
         self.w_autosave.toggled.connect(self._set_autosave)
         g.add("Autoguardado", "Cada decisión se guarda al momento, en todos los módulos", self.w_autosave,
               key="autosave")
+        self.w_visor = QPushButton("Elegir formatos…")
+        self.w_visor.setObjectName("ghost")
+        self.w_visor.clicked.connect(lambda: self._open_visor())
+        g.add("PhootFlow Visor", "Qué archivos ofreces abrir con el Visor al hacer doble clic en Windows. Lo confirmas tú en Windows",
+              self.w_visor, key="visor_formats")
         # Idioma y Apariencia: solo lectura hasta que haya inglés al 100 % y modo claro o temas (David, 17/12)
         lang = select([("es", "Español")], "es", 160)
         lang.setEnabled(False)

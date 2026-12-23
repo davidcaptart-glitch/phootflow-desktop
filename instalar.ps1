@@ -40,4 +40,7 @@ foreach ($dir in @([Environment]::GetFolderPath("Desktop"), (Join-Path $env:APPD
     $lnk.IconLocation = (Join-Path $dest "assets\icon.ico")
     $lnk.Save()
 }
+# el Visor, en «Abrir con» de Windows (solo este usuario; se quita con: python phootflow_visor.py --quitar)
+$visor = Join-Path $dest "phootflow_visor.py"
+if (Test-Path $visor) { & $py $visor --registrar }
 Write-Host "PhootFlow $($rel.tag_name) instalado en $dest. Ábrelo desde el escritorio."
