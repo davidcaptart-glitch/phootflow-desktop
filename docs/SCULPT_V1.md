@@ -165,9 +165,32 @@ Con 97.000 va fluido. Con 458.000 y pincel grande se nota a tirones (16–24 im�
   nuevas» o «Ahora no» (no vuelve a avisar de lo mismo). Lo esculpido no se toca. Las partes traídas de otro dibujo siguen al suyo.
 - **Traer un modelo** (`sculpt/bring.py`): STL, OBJ, GLB, 3MF y PLY. GLB y 3MF dicen sus unidades; con los demás se pregunta, enseñando lo que mediría. Lo cerrado
   llega tal cual; lo abierto se cierra remallando y se dice; una lámina sin grosor se deja fuera y se dice. Una parte por objeto (más de 60, unidos en una). Varios
-  materiales se juntan en una textura. **No llegan:** el color por punto, las texturas de un 3MF, el brillo o el relieve, ni la animación.
+  materiales se juntan en una textura. **No llegan:** el color por punto de otros programas, las texturas de un 3MF, el brillo o el relieve, ni la animación.
 
 **Límites:** una parte con malla propia solo se mueve hacia delante o hacia atrás; un modelo traído a una figura que ya existe llega justo delante de ella.
 Un modelo con pocos triángulos se esculpe basto: subdivídelo antes. **Sin probar** con modelos reales de otros programas: las pruebas usan archivos hechos aquí.
 
-**Por dónde sigue** (nada de esto está empezado): `manifold3d` para una sola piel (se pregunta), mover y girar partes, pintar color, IA y esqueleto.
+**Por dónde sigue** (nada de esto está empezado): `manifold3d` para una sola piel (se pregunta), mover y girar partes, y esqueleto.
+
+## 8. Crear con IA y pintar color (D-279): solo el motor, sin ventana
+
+**Crear en 3D con IA** (`sculpt/ai.py`, `ai_core/triposr.py`, `ai_core/onnx_graph.py`). Una imagen → TripoSR (MIT) en este equipo → figura cerrada de SCULPT
+de 60.000 triángulos, con su color, derecha y a la altura que se pida.
+
+- El modelo (`triposr.ckpt`, 1,68 GB, de Hugging Face `stabilityai/TripoSR`) se baja solo al pedirlo, comprobando su huella. Funciona sin PyTorch.
+- Medido con cuatro imágenes y el PC compartido: de 28 a 64 s. Se cancela en unos 5 s como mucho. La ventana no se para más de 0,13 s, así que no hace falta otro proceso.
+- **Es una base para esculpir.** Lo que no se ve en la imagen se lo inventa: `ai.told(own)` da la frase para la ventana, con la parte que sí se veía.
+
+**Pintar** (`brush.COLOURS`: `paint` y `blend`; `fill`, `unpaint`, `colour_at`). El color es un dato de cada punto (`col`: r, g, b y cuánto tapa), encima del
+dibujo, que sigue debajo. Usa los pinceles de siempre: fuerza (con la presión), caída, simetría, máscara y deshacer. Se conserva al subdividir, reducir,
+remallar, cambiar el grosor o quitar lo esculpido. Un toque: 0,5 ms con 60.000 triángulos y 3,6 ms con 960.000.
+
+**A RENDER y a los archivos** (`sculpt/atlas.py`). La malla se despliega en trozos que no se pisan y todo el color va a una textura: 0,6 s con 60.000
+triángulos, 2,5 s con 240.000 y 12 s con 960.000. Se rehace solo si cambia el color. GLB y OBJ la llevan; **3MF** (nuevo, en mm y de pie) lleva un color por esquina; STL, ninguno.
+
+**Límites**
+
+- La finura de lo pintado es la de la malla: para algo pequeño, subdividir antes.
+- **Ver la pintura mientras se arrastra aún no está**: hoy la figura se actualiza al rehacer la textura. Hace falta que `render3d` pinte un color por punto.
+- **Modelos de fuera.** Comprobados un GLB real con textura y otros hechos aquí al estilo de Tripo (960.000 triángulos, JPEG y WebP, con agujeros) y su OBJ: llegan con su
+  color. **Sin probar con un archivo de Tripo de verdad.** No entran los GLB comprimidos con meshopt (se dice), y el color por punto de otros programas se pierde (se avisa).

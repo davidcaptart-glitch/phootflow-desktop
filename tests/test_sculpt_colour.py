@@ -271,6 +271,58 @@ class TestExportar(unittest.TestCase):
             self.assertTrue(any("no lleva color" in n for n in X.export(m, os.path.join(tmp, "a.stl"))["notes"]))
 
 
+class TestDeFuera(Base):
+    """Un modelo hecho en otro programa (como los de Tripo): malla en muchos trozos de textura, JPEG o WebP, y a veces con agujeros."""
+
+    def _sources(self, tmp, holes):
+        from render3d import scene as RS
+        from render3d import scene_glb as SG
+        b = ball()
+        m, pid = figure()
+        me = m.mesh(pid)
+        rgb = np.where(me["pos"][:, :1] > 0, [0.9, 0.2, 0.1], [0.1, 0.3, 0.9])
+        B.values(me, "color")[:] = np.column_stack([rgb, np.ones(len(rgb))])
+        png, uvc = A.baked(m, pid)
+        im, t = cv2.imdecode(np.frombuffer(png, np.uint8), cv2.IMREAD_COLOR), me["tri"]
+        keep = np.linalg.norm(me["pos"][t].mean(axis=1) - [0, 20, 0], axis=1) > (4 if holes else 0)
+        t, uvc = t[keep], uvc[keep]
+        pos, uv, tri = b["pos"][t.reshape(-1)], uvc.reshape(-1, 2), np.arange(3 * len(t)).reshape(-1, 3)
+        for kind in ("jpeg", "webp"):
+            data, sc = cv2.imencode("." + kind, im)[1].tobytes(), RS.new_scene()
+            maps = {k: RS.add_texture(sc, data, "image/" + kind, k) for k in ("base", "normal")}
+            RS.add_object(sc, [RS.prim(pos, tri, None, uv, RS.add_material(sc, RS.material(name="tripo_mat", color="#FFFFFF", maps=maps)))], "tripo_node")
+            path = os.path.join(tmp, kind + ".glb")
+            SG.export(path, sc, "tripo")
+            yield path
+        with open(os.path.join(tmp, "tripo texture 0.jpg"), "wb") as f:
+            f.write(cv2.imencode(".jpg", im)[1].tobytes())
+        with open(os.path.join(tmp, "a.mtl"), "w") as f:
+            f.write("newmtl tripo_mat\nKd 1 1 1\nmap_Kd tripo texture 0.jpg\n")
+        with open(os.path.join(tmp, "a.obj"), "w") as f:
+            f.write("mtllib a.mtl\no tripo_node\nusemtl tripo_mat\n" + "".join("v %f %f %f\n" % tuple(x) for x in pos)
+                    + "".join("vt %f %f\n" % (u, 1 - v) for u, v in uv) + "".join("f %d/%d %d/%d %d/%d\n" % (a, a, b_, b_, c, c) for a, b_, c in tri + 1))
+        yield os.path.join(tmp, "a.obj")
+
+    def test_llega_con_su_color_y_se_puede_pintar_encima(self):
+        from sculpt import bring as BR
+        for holes in (False, True):
+            with tempfile.TemporaryDirectory() as tmp:
+                for path in list(self._sources(tmp, holes))[:1 if holes else None]:      # con agujeros se remalla: basta uno
+                    with self.subTest(os.path.basename(path), holes=holes):
+                        info = BR.read(path)
+                        d = BR.objects(info, "mm" if info["ask"] else None)
+                        self.assertEqual(any("abierta" in n for n in d["notes"]), holes)
+                        m = D.Model(D.new_doc())
+                        pid, = m.add_models(d)
+                        self.assertTrue(M.closed(m.mesh(pid)["tri"]))
+                        for x, want in ((10, "#E6331A"), (-10, "#1A4DE6")):
+                            for z in (60, -60):
+                                self.sees(m, pid, (x, 3, z), (0, 0, -np.sign(z)), want, 14)
+                        paint(m, pid, at=(10, 3, 60), radius=5, color="#00FF00")
+                        self.sees(m, pid, (10, 3, 60), (0, 0, -1), "#00FF00", 14)
+                        self.sees(m, pid, (-10, 3, 60), (0, 0, -1), "#1A4DE6", 14)
+
+
 class TestRender(unittest.TestCase):
     def test_llega_a_render_y_avisa_al_cambiar(self):
         from render3d import link as RL
