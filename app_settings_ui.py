@@ -1167,6 +1167,8 @@ class SettingsScreen(QWidget):
         perms = IC.perms(self.cfg)
         self.w_insights = {}
         for k, title, text in IC.PERMS:
+            if k == "diagnostics":      # D-148: es el interruptor de «Informes de errores», abajo
+                continue
             t = Toggle(perms[k])
             t.clicked.connect(self._set_insights)
             self.w_insights[k] = t
@@ -1178,12 +1180,14 @@ class SettingsScreen(QWidget):
               key="insights_state")
         self._show_insights(st)
         import errores_ui as EU
-        self.errors = EU.SettingsRows(p, self)        # registro de errores (docs/registro_errores.md §7.2)
-        self.w_errors, self.r_errors = self.errors.seg, self.errors.row
+        self.errors = EU.SettingsRows(p, self, self.cfg, lambda: self._show_insights(IC.load(self.cfg)))
+        self.w_errors, self.r_errors = self.errors.toggle, self.errors.row    # = «Diagnóstico técnico» (D-148)
 
     def _set_insights(self, *_a) -> None:
         import insights_consent as IC
-        self._show_insights(IC.save(self.cfg, {k: t.isChecked() for k, t in self.w_insights.items()}, "ajustes"))
+        p = IC.perms(self.cfg)            # conserva «Diagnóstico técnico», que está en Informes de errores
+        p.update({k: t.isChecked() for k, t in self.w_insights.items()})
+        self._show_insights(IC.save(self.cfg, p, "ajustes"))
 
     def _show_insights(self, st) -> None:
         if not st:

@@ -17,12 +17,11 @@ from .captura import (add_listener, check_previous, closed_well, context, instal
                       remove_listener, set_context, trace, uninstall)
 from .captura import S as _S
 from .captura import capture as _capture
-from .cola import (delete, delete_all, mark_to_send, new_report_id, pending, report_id, send_mode,
-                   set_send_mode)
+from .cola import delete, delete_all, mark_to_send, new_report_id, pending, report_id, sending, set_sending
 
 __all__ = ["install", "uninstall", "closed_well", "report", "manual", "privado", "set_context", "trace",
            "qt_message", "add_listener", "remove_listener", "pending", "delete", "delete_all", "mark_to_send",
-           "report_id", "new_report_id", "send_mode", "set_send_mode", "previous_crash", "selftest", "cola",
+           "report_id", "new_report_id", "sending", "set_sending", "previous_crash", "selftest", "cola",
            "context", "check_previous"]
 
 

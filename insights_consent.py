@@ -13,11 +13,12 @@ import json
 import os
 import time
 
-TEXT_VERSION = "1.0"
+TEXT_VERSION = "1.1"        # 1.1: «Diagnóstico» = envío de errores (D-148); misma finalidad
 PERMS = (("usage", "Uso del producto", "Qué entornos y herramientas usas, cuántas veces y si funcionan. Nos dice qué "
           "mejorar primero."),
-         ("diagnostics", "Diagnóstico técnico", "Informes de errores (te preguntaremos antes de enviar cada uno, o "
-          "envíalos solos) y tiempos de arranque, exportación e IA. Nos ayuda a arreglar fallos."),
+         ("diagnostics", "Diagnóstico técnico", "Es también el envío de informes de errores (D-148): el tipo de "
+          "error, en qué parte del código, la versión y el módulo que usabas, y tiempos de arranque, exportación e "
+          "IA. Nunca archivos, nombres ni lo que escribes. Hoy no se envía nada: se guarda en este equipo."),
          ("journeys", "Recorridos", "En qué orden pasas de una herramienta a otra (por ejemplo, de EDITS a GRAPHICS), "
           "sin el contenido. Nos dice qué pasos se pueden simplificar."),
          ("research", "Investigación", "Qué espacios o funciones te interesan cuando pulsas «Me interesa» o respondes "
@@ -28,7 +29,7 @@ LEAD = ("Si quieres, PhootFlow puede enviarnos cada día un resumen de cómo se 
         "cuánto tardan y dónde fallan. Nunca tus fotos, diseños, documentos, nombres de archivos, clientes ni lo que "
         "escribes. Puedes cambiarlo cuando quieras en Ajustes › Privacidad. PhootFlow funciona igual digas lo que "
         "digas.")
-ORIGINS = ("ventana", "ajustes", "web")
+ORIGINS = ("ventana", "ajustes", "web", "migracion")
 
 
 def folder(cfg_dir: str) -> str:
@@ -95,6 +96,13 @@ def save(cfg_dir: str, permisos: dict, origin: str = "ventana", app_version: str
     with open(_log_path(cfg_dir), "a", encoding="utf-8") as f:
         f.write(json.dumps(st, ensure_ascii=False) + "\n")
     return st
+
+
+def set_one(cfg_dir: str, key: str, on: bool, origin: str = "ajustes", app_version: str = "") -> dict:
+    """Cambia un permiso conservando los demás (y deja su línea en el registro)."""
+    p = perms(cfg_dir)
+    p[key] = bool(on)
+    return save(cfg_dir, p, origin, app_version)
 
 
 def all_on() -> dict:

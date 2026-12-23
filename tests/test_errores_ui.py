@@ -23,8 +23,8 @@ def _boom():
 
 class UI(unittest.TestCase):
     def setUp(self):
-        self.dir = tempfile.mkdtemp(prefix="pf_err_ui_")
-        os.environ["PHOOTFLOW_ERRORES_DIR"] = self.dir
+        self.root = tempfile.mkdtemp(prefix="pf_err_ui_")
+        os.environ["PHOOTFLOW_ERRORES_DIR"] = os.path.join(self.root, "errores")
         self.hooks = (sys.excepthook, threading.excepthook)
         threading.excepthook = lambda a: None
         errores.install(fault=False)
@@ -34,7 +34,7 @@ class UI(unittest.TestCase):
         errores.uninstall()
         sys.excepthook, threading.excepthook = self.hooks
         os.environ.pop("PHOOTFLOW_ERRORES_DIR", None)
-        shutil.rmtree(self.dir, ignore_errors=True)
+        shutil.rmtree(self.root, ignore_errors=True)
 
     def _crash_in_thread(self):
         t = threading.Thread(target=_boom)
@@ -47,7 +47,7 @@ class UI(unittest.TestCase):
         app.processEvents()
         self.assertIsNotNone(host.notice)
         self.assertTrue(host.notice.isVisible())
-        self.assertTrue(host.notice.b_send.isVisibleTo(host.notice))       # preguntar = «Enviar informe»
+        self.assertTrue(host.notice.b_send.isVisibleTo(host.notice))       # apagado = «Enviar informe»
         host.notice.close()
 
     def test_enviar_marca_y_limpia(self):
@@ -61,18 +61,15 @@ class UI(unittest.TestCase):
         self.assertTrue(r["para_enviar"])
         self.assertNotIn("Pepe", r["comentario"])
         self.assertNotIn("pepe@", r["comentario"])
-        self.assertEqual(errores.send_mode(), "siempre")
+        self.assertTrue(errores.sending())
 
-    def test_siempre_marca_sin_preguntar_y_nunca_sin_boton(self):
+    def test_encendido_marca_sin_preguntar(self):
         self._crash_in_thread()
         rep = errores.pending()[0]
-        errores.set_send_mode("siempre")
+        errores.set_sending(True)
         n = EU.Notice(rep)
         self.assertFalse(n.b_send.isVisibleTo(n))
         self.assertTrue(errores.cola.get(rep["id"])["para_enviar"])
-        errores.set_send_mode("nunca")
-        n2 = EU.Notice(rep)
-        self.assertFalse(n2.b_send.isVisibleTo(n2))
         self.assertIn("STUDIO", EU.module_name(rep))
 
     def test_informes_guardados(self):
@@ -96,9 +93,11 @@ class UI(unittest.TestCase):
         page = ASU.Page("privacy")
         rows = EU.SettingsRows(page)
         rows.ask = False
-        self.assertEqual(rows.seg.current(), "preguntar")
-        rows.seg.buttons["nunca"].click()
-        self.assertEqual(errores.send_mode(), "nunca")
+        self.assertFalse(rows.toggle.isChecked())           # apagado por defecto
+        rows.toggle.click()
+        self.assertTrue(errores.sending())
+        rows.toggle.click()
+        self.assertFalse(errores.sending())
         old = errores.report_id()
         self.assertTrue(rows.l_id.toolTip() == old)
         rows._new_id()
@@ -110,6 +109,19 @@ class UI(unittest.TestCase):
         self.assertEqual(rows.l_count.text(), "Ninguno")
         rows._copy()
         self.assertEqual(QApplication.clipboard().text(), errores.report_id())
+
+    def test_un_solo_interruptor_en_ajustes(self):
+        import app_settings_ui as ASU
+        import insights_consent as IC
+        cfg = errores.cola.cfg_dir()
+        scr = ASU.SettingsScreen(cfg)
+        self.assertNotIn("diagnostics", scr.w_insights)     # D-148: no hay dos
+        self.assertNotIn("insights_diagnostics", scr.rows_by_key)
+        scr.w_errors.click()
+        self.assertTrue(IC.perms(cfg)["diagnostics"])
+        scr.w_insights["usage"].click()                     # tocar otro permiso no lo apaga
+        self.assertTrue(IC.perms(cfg)["diagnostics"] and IC.perms(cfg)["usage"])
+        self.assertIn("Texto", scr.l_insights.text())
 
     def test_mensajes_de_qt(self):
         from PySide6.QtCore import QtMsgType

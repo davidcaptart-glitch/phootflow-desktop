@@ -17,10 +17,11 @@ import errores
 MODULES = {"events": "EVENTS", "studio": "STUDIO", "edits": "EDITS", "graphics": "GRAPHICS", "vector": "VECTOR",
            "flow": "FLOW", "fashion": "FASHION", "library": "LIBRARY", "forms": "FORMS", "sculpt": "SCULPT",
            "render": "RENDER"}
-MODES = (("preguntar", "Preguntar cada vez"), ("siempre", "Enviar automáticamente"), ("nunca", "No enviar nunca"))
+SWITCH = "Diagnóstico técnico (informes de errores)"   # D-148: el mismo permiso que en INSIGHTS
 NO_SERVER = ("Todavía no hay servidor: los informes se quedan en este equipo, ya limpios, y puedes verlos y "
              "borrarlos cuando quieras.")
-WHAT = ("Cuando algo falla, PhootFlow lo apunta en este equipo para corregirlo en próximas versiones. Se envía: el "
+WHAT = ("Cuando algo falla, PhootFlow lo apunta en este equipo para corregirlo en próximas versiones. Con el "
+        "interruptor encendido se enviaría: el "
         "tipo de error, en qué parte del código ocurrió, la versión de PhootFlow, Windows y las bibliotecas, qué "
         "módulo usabas y las últimas acciones del programa (sin contenido). No se envía nunca: tus fotos, diseños "
         "ni archivos; nombres de archivos o carpetas; nombres de clientes; correos; lo que escribes; tu licencia. "
@@ -85,16 +86,16 @@ class Notice(QDialog):
         self.setAttribute(Qt.WA_DeleteOnClose)
         self.setWindowTitle("PhootFlow")
         v = QVBoxLayout(self)
-        mode = errores.send_mode()
+        on = errores.sending()
         if crash:
             title = "PhootFlow se cerró inesperadamente la última vez"
             text = "Ha quedado un informe en este equipo para poder corregirlo."
         else:
             title = "Algo ha fallado en %s" % module_name(rep)
             text = "PhootFlow puede seguir, pero conviene guardar lo que estés haciendo."
-        if mode == "siempre":
+        if on:
             errores.mark_to_send(rep["id"])
-            text += " El informe queda guardado para enviarlo."
+            text += " Tienes encendido «Diagnóstico técnico»: el informe queda guardado para enviarlo (hoy no sale nada)."
         t = QLabel(title)
         t.setObjectName("h2")
         v.addWidget(t)
@@ -104,11 +105,11 @@ class Notice(QDialog):
         row = QHBoxLayout()
         row.addStretch(1)
         self.b_send = QPushButton("Enviar informe")
-        self.b_send.setVisible(mode == "preguntar")
+        self.b_send.setVisible(not on)
         self.b_send.clicked.connect(self._send)
         b_det = QPushButton("Detalles")
         b_det.clicked.connect(lambda: show_json(self.rep, self))
-        b_close = QPushButton("Ahora no" if mode == "preguntar" else "Cerrar")
+        b_close = QPushButton("Cerrar" if on else "Ahora no")
         b_close.clicked.connect(self.close)
         for b in (self.b_send, b_det, b_close):
             row.addWidget(b)
@@ -146,7 +147,7 @@ class SendDialog(QDialog):
         hint.setObjectName("muted")
         v.addWidget(hint)
         self.contact = QCheckBox("Podéis contactarme sobre este error (se enviará con mi licencia)")
-        self.auto = QCheckBox("Enviar los próximos automáticamente")
+        self.auto = QCheckBox("Encender «Diagnóstico técnico»: enviar los próximos automáticamente")
         v.addWidget(self.contact)
         v.addWidget(self.auto)
         note = QLabel(NO_SERVER)
@@ -163,7 +164,7 @@ class SendDialog(QDialog):
     def accept(self) -> None:
         errores.mark_to_send(self.rep["id"], self.comment.toPlainText(), self.contact.isChecked())
         if self.auto.isChecked():
-            errores.set_send_mode("siempre")
+            errores.set_sending(True, "ventana")
         super().accept()
 
 
@@ -253,14 +254,15 @@ class ReportsDialog(QDialog):
 class SettingsRows(QObject):
     """El grupo «Informes de errores» de Ajustes › Privacidad (sobre `app_settings_ui.Page`)."""
 
-    def __init__(self, page, parent: QWidget | None = None):
+    def __init__(self, page, parent: QWidget | None = None, cfg: str | None = None, on_change=None):
         super().__init__(parent)
         import app_settings_ui as ASU
-        self.parent_w = parent
+        self.parent_w, self.cfg, self.on_change = parent, cfg, on_change
         g = page.group("Informes de errores")
-        self.seg = ASU.Seg(MODES, errores.send_mode())
-        self.seg.changed.connect(self._mode)
-        self.row = g.add("Enviar informes de errores", NO_SERVER, self.seg, key="errors")
+        self.toggle = ASU.Toggle(errores.sending(cfg))
+        self.toggle.clicked.connect(self._switch)
+        self.row = g.add(SWITCH, "Apagado por defecto. Es el mismo permiso que en la bienvenida (no hay otro). "
+                         + NO_SERVER, self.toggle, "new", key="errors")
         g.add("Qué se envía y qué no", WHAT, None, key="errors_what")
         w = QWidget()
         hh = QHBoxLayout(w)
@@ -291,7 +293,10 @@ class SettingsRows(QObject):
         self.refresh()
 
     def refresh(self) -> None:
-        self.seg.set_current(errores.send_mode())
+        self.toggle.blockSignals(True)
+        self.toggle.setChecked(errores.sending(self.cfg))
+        self.toggle.blockSignals(False)
+        self.toggle.update()
         rid = errores.report_id()
         self.l_id.setText(rid[:8] + "…")
         self.l_id.setToolTip(rid)
@@ -299,8 +304,10 @@ class SettingsRows(QObject):
         self.l_count.setText("Ninguno" if n == 0 else ("1 informe" if n == 1 else "%d informes" % n))
         self.b_clear.setEnabled(n > 0)
 
-    def _mode(self, key: str) -> None:
-        errores.set_send_mode(key)
+    def _switch(self, on: bool) -> None:
+        errores.set_sending(bool(on), "ajustes", self.cfg)
+        if self.on_change:
+            self.on_change()
 
     def _copy(self) -> None:
         QApplication.clipboard().setText(errores.report_id())

@@ -218,7 +218,7 @@ class Pantalla(unittest.TestCase):
         self.assertEqual(len(moved), 5)      # nube, caras ×2, hilos, calidad
         self.assertEqual(len(new), 34)    # nombre, tableta ×3, pantallas ×2, almacenamiento ×4, compartir ×6, modo IA,
         #                                   agentes externos,
-        #                                   INSIGHTS ×4, asistente ×7, color ×4, roscas de Forms
+        #                                   INSIGHTS ×3 + informes de errores (D-148), asistente ×7, color ×4, roscas de Forms
 
     def test_sincronia_con_events(self):
         ev = self.sh.events

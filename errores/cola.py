@@ -18,8 +18,7 @@ MAX_DAYS = 30
 MAX_SENT = 500
 MAX_LOG = 64 * 1024
 MAX_STACKS = 3
-SEND = ("preguntar", "siempre", "nunca")
-DEFAULT_SEND = "preguntar"
+PERM = "diagnostics"      # D-148: «Diagnóstico técnico» de INSIGHTS = enviar informes de errores, un solo permiso
 
 
 def base_dir() -> str:
@@ -94,24 +93,49 @@ def new_report_id() -> str:
     return v
 
 
+def cfg_dir() -> str:
+    """La carpeta de datos de PhootFlow (la de encima de `errores`)."""
+    return os.path.dirname(os.path.normpath(base_dir()))
+
+
 def settings() -> dict:
-    s = _read_json(_p("ajustes.json"), {}) or {}
-    if s.get("enviar") not in SEND:
-        s["enviar"] = DEFAULT_SEND
-    return s
+    return _read_json(_p("ajustes.json"), {}) or {}
 
 
-def send_mode() -> str:
-    return settings()["enviar"]
-
-
-def set_send_mode(mode: str) -> None:
-    if mode not in SEND:
-        raise ValueError(mode)
+def _migrate(cfg: str) -> None:
+    """Antes había un ajuste propio (`enviar` preguntar/siempre/nunca). Si uno de los dos estaba encendido y el
+    otro no, gana lo más privado: apagado. El cambio queda en permisos.jsonl con origen «migracion»."""
     s = settings()
-    s["enviar"] = mode
-    s["preguntado"] = now_iso()
-    _write(_p("ajustes.json"), json.dumps(s, ensure_ascii=False, indent=1))
+    if "enviar" not in s:
+        return
+    import insights_consent as IC
+    old_on = s.get("enviar") == "siempre"
+    if IC.perms(cfg).get(PERM) and not old_on:
+        IC.set_one(cfg, PERM, False, "migracion")
+    s.pop("enviar", None)
+    s["migrado"] = now_iso()
+    try:
+        _write(_p("ajustes.json"), json.dumps(s, ensure_ascii=False, indent=1))
+    except OSError as e:
+        log("migrar: %s" % type(e).__name__)
+
+
+def sending(cfg: str | None = None) -> bool:
+    """¿Está encendido «Diagnóstico técnico»? Apagado por defecto. Aun encendido, hoy no sale nada (sin servidor)."""
+    try:
+        import insights_consent as IC
+        cfg = cfg or cfg_dir()
+        if os.path.normcase(cfg) == os.path.normcase(cfg_dir()):
+            _migrate(cfg)
+        return bool(IC.perms(cfg).get(PERM))
+    except Exception as e:
+        log("sending: %s" % type(e).__name__)
+        return False
+
+
+def set_sending(on: bool, origin: str = "ajustes", cfg: str | None = None) -> None:
+    import insights_consent as IC
+    IC.set_one(cfg or cfg_dir(), PERM, bool(on), origin)
 
 
 # ---------------------------------------------------------------- pendientes

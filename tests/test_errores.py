@@ -19,7 +19,9 @@ from errores import limpiar as L  # noqa: E402
 
 class Base(unittest.TestCase):
     def setUp(self):
-        self.dir = tempfile.mkdtemp(prefix="pf_err_")
+        self.root = tempfile.mkdtemp(prefix="pf_err_")     # = la carpeta de datos (también la de INSIGHTS)
+        self.dir = os.path.join(self.root, "errores")
+        os.makedirs(self.dir)
         self.old = os.environ.get("PHOOTFLOW_ERRORES_DIR")
         os.environ["PHOOTFLOW_ERRORES_DIR"] = self.dir
         os.environ.pop("PHOOTFLOW_ERRORES", None)
@@ -32,7 +34,7 @@ class Base(unittest.TestCase):
             os.environ.pop("PHOOTFLOW_ERRORES_DIR", None)
         else:
             os.environ["PHOOTFLOW_ERRORES_DIR"] = self.old
-        shutil.rmtree(self.dir, ignore_errors=True)
+        shutil.rmtree(self.root, ignore_errors=True)
 
 
 class Limpiar(unittest.TestCase):
@@ -195,11 +197,42 @@ class Cola(Base):
         self.assertEqual(a, Q.report_id())
         self.assertEqual(len(a), 32)
         self.assertNotEqual(Q.new_report_id(), a)
-        self.assertEqual(Q.send_mode(), "preguntar")
-        Q.set_send_mode("nunca")
-        self.assertEqual(Q.send_mode(), "nunca")
-        with self.assertRaises(ValueError):
-            Q.set_send_mode("x")
+        self.assertFalse(Q.sending())                       # apagado por defecto
+        Q.set_sending(True)
+        self.assertTrue(Q.sending())
+        import insights_consent as IC
+        self.assertTrue(IC.perms(Q.cfg_dir())["diagnostics"])  # D-148: es el mismo permiso
+        self.assertEqual(IC.history(Q.cfg_dir())[-1]["origen"], "ajustes")
+
+    def _old(self, enviar, diag):
+        import insights_consent as IC
+        cfg = Q.cfg_dir()
+        if diag is not None:
+            IC.save(cfg, dict(IC.none(), diagnostics=diag), "ventana")
+        Q._write(os.path.join(self.dir, "ajustes.json"), json.dumps({"enviar": enviar}))
+        return cfg
+
+    def test_migracion_gana_lo_mas_privado(self):
+        import insights_consent as IC
+        cfg = self._old("nunca", True)              # Diagnóstico sí, errores no → apagado
+        self.assertFalse(Q.sending())
+        self.assertEqual(IC.history(cfg)[-1]["origen"], "migracion")
+        self.assertEqual(len(IC.history(cfg)), 2)   # el registro se conserva y crece
+        self.assertNotIn("enviar", Q.settings())
+
+    def test_migracion_errores_si_diagnostico_no(self):
+        import insights_consent as IC
+        cfg = self._old("siempre", False)
+        self.assertFalse(Q.sending())
+        self.assertEqual(len(IC.history(cfg)), 1)   # no hacía falta cambiar nada
+
+    def test_migracion_los_dos_encendidos(self):
+        self._old("siempre", True)
+        self.assertTrue(Q.sending())
+
+    def test_migracion_sin_contestar(self):
+        self._old("siempre", None)
+        self.assertFalse(Q.sending())
 
 
 class Captura(Base):
