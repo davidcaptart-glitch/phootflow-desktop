@@ -603,8 +603,8 @@ class Ui(QObject):
         self.hint.setVisible(vw.layout3d.mode != "quad")
         self.nav.move((w - self.nav.width()) // 2, h - self.nav.height() - 14)
         self.toast.move((w - self.toast.width()) // 2, h - self.nav.height() - 28 - self.toast.height())
-        self.news.move(max(8, (w - self.news.width()) // 2), 18 + self.views.height())
-        self.busy.move((w - self.busy.width()) // 2, 18 + self.views.height() + (self.news.height() + 6 if not self.news.isHidden() else 0))
+        self.news.move(max(8, (w - self.news.width()) // 2), 18 + self.views.height() + (0 if self.hint.isHidden() else self.hint.height() + 6))
+        self.busy.move((w - self.busy.width()) // 2, 18 + self.views.height() + (self.news.height() + 34 if not self.news.isHidden() else 0))
         self.empty.move(max(0, (w - self.empty.width()) // 2), max(0, (h - self.empty.height()) // 2))
 
     def say(self, text: str, ms: int = 6000) -> None:

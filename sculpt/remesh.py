@@ -480,6 +480,28 @@ def _settle(p, t, sf: Surface, near: float, rounds: int = 3) -> np.ndarray:
     return p
 
 
+def _uncross(p, t, rounds: int = 12) -> np.ndarray:
+    """Alisa solo donde unos triángulos atraviesan a otros: pasa al tapar un agujero, donde no hay superficie a la que volver."""
+    best, least, e = p, None, None
+    for k in range(rounds):
+        bad = M.self_cuts(p, t)
+        if least is None or len(bad) < least:
+            best, least = p, len(bad)
+        if not len(bad):
+            break
+        if e is None:
+            e = M.edges(t)
+            deg = np.maximum(np.bincount(e.reshape(-1), minlength=len(p)), 1)[:, None]
+        on = np.zeros(len(p), bool)
+        on[t[bad.reshape(-1)]] = True
+        for _ in range(1 + k // 3):                       # si no basta, un poco más alrededor
+            near = on[e].any(axis=1)
+            on[e[near].reshape(-1)] = True
+        mean = np.stack([np.bincount(e[:, 0], p[e[:, 1], j], len(p)) + np.bincount(e[:, 1], p[e[:, 0], j], len(p)) for j in range(3)], axis=1) / deg
+        p = np.where(on[:, None], (p + mean) / 2, p)
+    return best
+
+
 def surface_area(p, t) -> float:
     return float(np.linalg.norm(M.face_normals(p, t), axis=1).sum() / 2)
 
@@ -499,6 +521,7 @@ def remesh(m: dict, target: int, wound: bool = True) -> tuple[dict, float]:
         r = reduce(r, target, even=True)
         q, s = r["pos"], r["tri"]
     q = _settle(q, s, sf, 2 * v)
+    q = _uncross(q, s)
     out = {"pos": q, "tri": s, **carried(sf, m, q, s)}
     # lo que había y ya no: de los puntos de antes a la superficie nueva
     lost = float(Surface(q, s, h).at(p[np.unique(t)])[2].max())

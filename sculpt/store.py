@@ -133,7 +133,14 @@ def _written(model: D.Model, folder: str) -> dict:
 
 def save(cfg: str, model: D.Model, version: bool = True) -> str:
     d = _written(model, STORE.project_dir(cfg, model.doc["id"]))
-    path = STORE.save(cfg, d, False)
+    for wait in (0.1, 0.2, 0.4, 0.8, None):
+        try:
+            path = STORE.save(cfg, d, False)
+            break
+        except PermissionError:              # RENDER, LIBRARY o el antivirus lo están leyendo justo ahora: Windows no deja cambiarlo
+            if wait is None:
+                raise
+            time.sleep(wait)
     if version:
         STORE.snapshot(cfg, d)               # pedida a mano: siempre se guarda, aunque haya otra de hace un momento
     model.doc["modified"] = d["modified"]

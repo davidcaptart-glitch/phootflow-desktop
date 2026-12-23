@@ -77,6 +77,7 @@ class SculptView(QWidget):
         self._seat = QTimer(self, interval=350, singleShot=True, timeout=self._reseat)
         self._save = QTimer(self, interval=3000, singleShot=True, timeout=self.save_now)
         self._look = QTimer(self, interval=3000, timeout=self.check_drawing)       # ¿ha cambiado el dibujo? Solo mira la fecha del archivo
+        self._unsaved = False                                # el último guardado no se pudo
         self._seen: list | None = None                       # los archivos como estaban la última vez que se leyeron
         self._reading = False
         self.news: dict = {}                                 # lo que ha cambiado en ellos y está sin contestar
@@ -855,8 +856,14 @@ class SculptView(QWidget):
 
         def end(_got, err):
             if err is not None:
-                self._warn(tr("No se ha podido guardar la figura: ") + str(err))
+                text = tr("No se ha podido guardar la figura: ") + str(err)
+                (self.ui.say if self._unsaved else self._warn)(text)       # el aviso grande, una vez; se sigue intentando
+                self._unsaved = True
+                if self.model is model:
+                    self._did = did + self._did
+                    self._save.start(20_000)
                 return
+            self._unsaved = False
             if version:
                 self.ui.say("Versión guardada", 2500)
             if self.model is model:

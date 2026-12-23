@@ -266,5 +266,22 @@ class TestExportar(Base):
         self.assertIn("«Cara»", " ".join(X.export(m, os.path.join(self.cfg, "a.glb"))["notes"]))
 
 
+class TestOcupado(unittest.TestCase):
+    def test_si_otro_lo_esta_leyendo_se_espera(self):
+        from unittest import mock
+        m, real, n = D.Model(D.new_doc("x")), ST.STORE.save, []
+
+        def busy(*a):
+            n.append(1)
+            if len(n) < 3:
+                raise PermissionError(5, "Acceso denegado")
+            return real(*a)
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(ST.STORE, "save", busy), mock.patch.object(ST.time, "sleep"):
+            self.assertTrue(os.path.isfile(ST.save(tmp, m)))
+            self.assertEqual(len(n), 3)
+            with mock.patch.object(ST.STORE, "save", side_effect=PermissionError(5, "x")), self.assertRaises(PermissionError):
+                ST.save(tmp, m)
+
+
 if __name__ == "__main__":
     unittest.main()
