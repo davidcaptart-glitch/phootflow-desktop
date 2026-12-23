@@ -238,6 +238,19 @@ class Window(Stage):
         self.assertTrue(os.path.isfile(out))
         self.assertEqual(P.sheets(self.v.doc, self.p)[-1]["widths"], s.widths)
 
+    def test_the_bar_leaves_room(self):
+        nav = self.v.nav
+        self.assertLess(nav.width(), 60)
+        self.assertEqual((nav.item(1).text(), nav.item(1).toolTip()), ("", "Diseños"))
+        self.v._toggle_nav()
+        self.assertGreater(nav.maximumWidth(), 150)
+        self.assertEqual(nav.item(1).text(), "Diseños")
+        self.v._toggle_nav()
+        self.v.show_section("designs")
+        self.assertEqual(nav.item(1).text(), "Diseños")
+        self.assertGreater(nav.maximumWidth(), 150)
+        self.assertTrue(self.v.b_nav.isHidden())
+
     def test_forgetting_a_scan_leaves_no_undo(self):
         self.v.doc["bodymaps"][0]["private"] = True
         with mock.patch.object(self.t, "_sure", return_value=True), mock.patch.object(TS, "forget_scan", side_effect=lambda c, d, m: d["bodymaps"].clear() or ""):
@@ -263,6 +276,22 @@ class Paper(unittest.TestCase):
             self.assertAlmostEqual(sum(row), 20, delta=1)                                     # 20 mm de verdad
             self.assertEqual(row[2], not mirror)
             self.assertEqual(row[97], mirror)
+
+    def test_every_size_has_its_letter_and_its_size(self):
+        sizes, said = [(80, 112), (60, 84), (45, 63), (30, 42)], []
+        a = np.zeros((280, 200, 4), np.uint8)
+        real = SH._text
+
+        def spy(p, x, y, w, mm, text, *r, **k):
+            said.append((x, y, text))
+            real(p, x, y, w, mm, text, *r, **k)
+        plan = SH.arrange(sizes, "a4_h")
+        with mock.patch.object(SH, "_text", spy):
+            SH.render(plan["pages"][0], sizes, [SH.image(a)] * 4, "Flor", True, "a4_h", dpi=50)
+        for it in plan["pages"][0]:
+            w, h = sizes[it["i"]]
+            under = [t for x, y, t in said if it["x"] - 1 < x < it["x"] + 10 and it["y"] + it["h"] < y < it["y"] + it["h"] + 7]
+            self.assertEqual(under, ["ABCD"[it["i"]], "· Flor", f"{w} × {h} mm"])
 
     def test_thin_lines(self):
         a = np.zeros((1000, 1000, 4), np.uint8)

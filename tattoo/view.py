@@ -15,7 +15,7 @@ from __future__ import annotations
 import os
 import time
 
-from PySide6.QtCore import QSettings, QSize, Qt, QTimer
+from PySide6.QtCore import QEvent, QSettings, QSize, Qt, QTimer
 from PySide6.QtGui import QIcon, QKeySequence, QPixmap, QShortcut
 from PySide6.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFileDialog, QFormLayout,
                                QGridLayout, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListWidget,
@@ -77,6 +77,8 @@ class NewDesignDialog(QDialog):
         bb.rejected.connect(self.reject)
         f.addRow(bb)
 
+NAV_THIN = 52                                # px de la barra cuando se queda en iconos
+
 
 class TattooView(QWidget):
     def __init__(self, cfg_dir: str, host=None):
@@ -107,6 +109,7 @@ class TattooView(QWidget):
         self.designer = TD.DesignerPage()
         self.designer.back.connect(self.close_designer)
         self.frame.add_hidden("designer", self.designer)   # se entra al abrir un diseño vectorial
+        self._thin_nav()
         self._designing: str | None = None
         self.frame.pageChanged.connect(self._go)
         self._undo_keys = []
@@ -370,11 +373,56 @@ class TattooView(QWidget):
         return page
 
     # ------------------------------------------------------------------ navegación
+    def _thin_nav(self) -> None:
+        """Mientras se prueba en 3D la barra se queda en iconos, para dejar sitio; «»» la abre (lámina D-314)."""
+        self._nav_texts = [self.nav.item(i).text() for i in range(self.nav.count())]
+        self._nav_wide, self._nav_open = self.nav.maximumWidth(), False
+        self.b_nav = VK.button("»", "flat")
+        self.b_nav.setParent(self.nav)
+        self.b_nav.clicked.connect(self._toggle_nav)
+        self.nav.installEventFilter(self)
+        self.try3d.currentChanged.connect(self._nav_width)
+        self._nav_width()
+
+    def _toggle_nav(self) -> None:
+        self._nav_open = not self._nav_open
+        self._nav_width()
+
+    def _nav_width(self, *_a) -> None:
+        here = self.frame.current() == "body_mapping" and self.try3d.currentIndex() == 1
+        thin = here and not self._nav_open
+        for i, t in enumerate(self._nav_texts):
+            it = self.nav.item(i)
+            if not it.flags() & Qt.ItemIsEnabled and "\n" in t:
+                it.setHidden(thin)                                                           # lo que aún no existe no ocupa sitio en la barra fina
+                continue
+            it.setText("" if thin else t)
+            it.setToolTip(t if thin else "")
+            it.setData(Qt.AccessibleTextRole, t)
+        self.nav.setFixedWidth(NAV_THIN if thin else self._nav_wide)
+        self.b_nav.setVisible(here)
+        self.b_nav.setText("»" if thin else "«")
+        tip = "Abrir la barra de TATTOO" if thin else "Dejar la barra en iconos"
+        self.b_nav.setToolTip(tip)
+        self.b_nav.setAccessibleName(tip)
+        self._place_nav()
+
+    def _place_nav(self) -> None:
+        self.b_nav.adjustSize()
+        self.b_nav.move((self.nav.width() - self.b_nav.width()) // 2 if self.nav.width() < 100 else self.nav.width() - self.b_nav.width() - 8,
+                        self.nav.height() - self.b_nav.height() - 10)
+
+    def eventFilter(self, o, e) -> bool:
+        if e.type() == QEvent.Resize and o is self.nav:
+            self._place_nav()
+        return False
+
     def _go(self, key: str) -> None:
         if key == "designer":
             return
         if self._designing:
             self.close_designer(go=False)
+        self._nav_width()
         if key == "panel":
             self._fill_projects()
         if key == "body_mapping":
