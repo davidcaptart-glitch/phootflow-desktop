@@ -1047,8 +1047,12 @@ STL no lleva estructura. 3MF sí admite piezas y copias, y se amplía aparte.
 - Lo que cambia el ensamblaje se calcula en otro hilo y llega ya medido: pintar nunca espera al motor.
 - **Vista previa al unir:** se prueba en un ensamblaje aparte (`Assembly.trial`). Ni el documento, ni deshacer, ni el disco cambian hasta pulsar «Unir».
 - Una pieza nueva entra al lado de las que hay: encima no se vería.
-- Las miniaturas de «Añadir pieza» se calculan de una en una, solo con esa ventana abierta, y se guardan por lo que es la pieza (`forms/miniaturas`).
-- **Provisional, hasta tener lámina:** crear, abrir y cerrar un ensamblaje, solo por Ctrl+K.
+- Las miniaturas se calculan de una en una, solo si se ven, y se guardan en `forms/miniaturas`.
+- **Empezar y abrir** (lámina «FormsEnsamblajeInicio», D-265; `forms_open.py`): al entrar en FORMS, «¿Qué quieres hacer?» encima de la pieza vacía, que
+  se quita al dibujar y no vuelve. El menú del nombre crea un ensamblaje, vacío o con la pieza abierta ya puesta y quieta. «Abrir» enseña
+  piezas y ensamblajes juntos. Un ensamblaje que nunca ha tenido piezas no se guarda.
+- **Miniaturas** (`forms_pictures.py`): las mismas para piezas y ensamblajes, por la huella de lo que enseñan. Lo dañado enseña lo último bueno.
+- Volver de un ensamblaje a la pieza vacía sin abrir otra cosa: «Nueva pieza», o Ctrl+K «Cerrar el ensamblaje y volver a la pieza».
 - **Falta:** llevar un ensamblaje a RENDER, exportarlo a STEP con su estructura y verlo en LIBRARY.
 
 **Qué medir antes de programarlo**
