@@ -109,7 +109,7 @@ ACTIONS = [
 # comprobados, ids de elemento estables y medidas en la unidad del documento. Leer = effect none; cambiar = un paso
 # de Ctrl+Z. Fuera: exportar, guardar, compartir y borrar. Las de los elementos son las de Graphics sobre la página
 # del elemento: mismo esquema (se toma del registro de Graphics), y `page` cuando no hay id.
-FLOW_AI = False      # se abren a la IA (ai=True) cuando la sesión de IA las añada a su lista (tests/test_ai_tools_views)
+FLOW_AI = True       # abiertas a la IA (ai=True); tests/test_ai_tools_views.py las cuenta
 
 _PAGE = {"type": "int", "min": -1, "max": 9999, "help": "página (0 = la primera); sin ella, la activa"}
 _ID = {"type": "str", "required": True, "max_len": 64, "help": "id del elemento (flow.doc.read con page)"}

@@ -19,6 +19,7 @@ import approval as AP  # noqa: E402
 from actions import bind as AB  # noqa: E402
 from actions import edits as AED  # noqa: E402
 from actions import events as AEV  # noqa: E402
+from actions import flow as AFL  # noqa: E402
 from actions import graphics as AGR  # noqa: E402
 from actions import registry as R  # noqa: E402
 from actions import studio as AST  # noqa: E402
@@ -35,22 +36,18 @@ def _approve(test, eng, task, tool):
 
 
 def calls() -> set:
-    """Las de trabajar con parámetros: diseñar (Graphics), revelar (Studio) y retocar (Edits)."""
-    return {a.id for a in AGR.DESIGN + AST.DEVELOP + AED.CALLS}
-
-
-# Las de Flow las abre su sesión (FLOW_AI): aún no cuentan aquí
-FLOW = {a.id for a in R.actions() if a.ai and a.env == "flow"}
+    """Las de trabajar con parámetros: diseñar (Graphics), revelar (Studio), retocar (Edits) y componer (Flow)."""
+    return {a.id for a in AGR.DESIGN + AST.DEVELOP + AED.CALLS + AFL.AI_ACTIONS}
 
 
 class Batch(unittest.TestCase):
     def test_exact_list(self):
         marked = {a.id for a in R.actions() if a.ai}
         lists = set(AEV.AI_TOOLS) | set(AST.AI_TOOLS) | set(AGR.AI_TOOLS) | calls()
-        self.assertEqual(marked - FLOW, lists)                       # cada id existe y no hay otros
+        self.assertEqual(marked, lists)                       # cada id existe y no hay otros
         self.assertEqual((len(AEV.AI_TOOLS), len(AST.AI_TOOLS), len(AGR.AI_TOOLS)), (6, 23, 50))
-        self.assertTrue(AGR.DESIGN_AI and AST.DEVELOP_AI and AED.RETOUCH_AI)   # D-250 y D-263: con parámetros
-        self.assertEqual((len(AGR.DESIGN), len(AST.DEVELOP), len(AED.CALLS)), (48, 28, 24))
+        self.assertTrue(AGR.DESIGN_AI and AST.DEVELOP_AI and AED.RETOUCH_AI and AFL.FLOW_AI)   # con parámetros
+        self.assertEqual((len(AGR.DESIGN), len(AST.DEVELOP), len(AED.CALLS), len(AFL.AI_ACTIONS)), (48, 28, 24, 47))
 
     def test_only_reading_and_undoable(self):
         for a in R.actions():
@@ -59,7 +56,7 @@ class Batch(unittest.TestCase):
             self.assertIn(a.effect, ("none", "view", "document"), a.id)
             self.assertFalse(a.fixed_rules or a.never or a.external, a.id)
             if a.params:                                             # solo las de llamar con parámetros (D-250)
-                self.assertIn(a.id, calls() | FLOW, a.id)
+                self.assertIn(a.id, calls(), a.id)
             self.assertNotEqual(a.kind, "gesture", a.id)
             if a.env != "events" and a.effect == "document" and not a.id.startswith("studio.rate."):
                 self.assertEqual(a.undo, "history", a.id)            # se deshace con Ctrl+Z
