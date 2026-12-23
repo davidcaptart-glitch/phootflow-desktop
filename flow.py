@@ -1718,18 +1718,6 @@ class FlowView(QWidget):
         import brand_panel as BPN       # el panel común de GRAPHICS, FLOW y VECTOR (D-325, D-329)
         self.brand_panel = BPN.BrandPanel(self, "flow", self.cfg_dir)
         v.addWidget(self.brand_panel)
-        h = QHBoxLayout()
-        self.brand_lbl = _label("", "meta")
-        h.addWidget(self.brand_lbl, 1)
-        b = _btn("Marcas…", "small", "Identidad visual: colores, tipografías y logotipos; aplicarla al documento",
-                 "palette")
-        b.clicked.connect(self.brand_dialog)
-        h.addWidget(b)
-        b = _btn("Comprobar", "small", "Colores y fuentes del documento contra la marca (no cambia nada hasta "
-                 "que pides corregir)", "check")
-        b.clicked.connect(self.check_brand)
-        h.addWidget(b)
-        v.addLayout(h)
         v.addSpacing(8)
         v.addWidget(_label("DIAGRAMA", "blockTitle"))
         h = QHBoxLayout()
@@ -1914,9 +1902,21 @@ class FlowView(QWidget):
         self.canvas.update()
 
     def brand_dialog(self):
-        if self.doc:
-            BrandDialog(self).exec()
-            self.refresh_brand()
+        """«Aplicar una marca…» (Ctrl+K y recetas): enseña el panel «Marca» común, donde se elige y se pone."""
+        p = getattr(self, "brand_panel", None)
+        if p is None:
+            return
+        w = p.parentWidget()
+        while w is not None:
+            from PySide6.QtWidgets import QScrollArea, QTabWidget
+            if isinstance(w, QTabWidget):
+                for i in range(w.count()):
+                    if w.widget(i).isAncestorOf(p):
+                        w.setCurrentIndex(i)
+            if isinstance(w, QScrollArea):
+                w.ensureWidgetVisible(p)
+            w = w.parentWidget()
+        p.refresh()
 
     def check_brand(self):
         """«Comprobar marca»: el documento contra su marca (o la activa) con `brandcheck_ui`."""
@@ -1943,7 +1943,7 @@ class FlowView(QWidget):
             if late:   # la marca cambió después de aplicarla: se avisa, no se reaplica sola
                 text += "  ·  ⚠ cambió"
                 tip = ("Desde que se aplicó han cambiado: " + ", ".join(BKM.AREAS[k] for k in late)
-                       + ". «Marcas…» → «Aplicar al documento» la pone al día (Ctrl+Z lo deshace).")
+                       + ". En el panel «Marca», «Actualizar» la pone al día (Ctrl+Z lo deshace).")
         self.brand_lbl.setText(text)
         self.brand_lbl.setToolTip(tip)
 
@@ -3708,260 +3708,6 @@ def _numbered(path: str, i: int) -> str:
 
 
 # ------------------------------------------------------------------ marcas (BRAND)
-class BrandDialog(QDialog):
-    """Marcas de PhootFlow (brand_core: las mismas de Graphics y BRAND STUDIO): nombre, paleta, tipografías de
-    títulos y de texto, logotipos (recursos de la biblioteca) y notas de uso; aplicar al documento."""
-
-    def __init__(self, view: "FlowView"):
-        super().__init__(view)
-        import brand_core.migrate as BKG
-        BKG.migrate(view.cfg_dir)     # el kit de Graphics y las marcas antiguas de la biblioteca, una vez
-        self.view, self.lib, self.cfg = view, view.lib, view.cfg_dir
-        self.b: dict | None = None
-        self.setWindowTitle("Marcas")
-        self.resize(760, 520)
-        h = QHBoxLayout(self)
-        left = QVBoxLayout()
-        self.lst = QListWidget()
-        self.lst.currentRowChanged.connect(self._load)
-        left.addWidget(self.lst, 1)
-        for t, fn in (("Nueva", self._new), ("Borrar", self._delete)):
-            b = _btn(t, "small")
-            b.clicked.connect(fn)
-            left.addWidget(b)
-        hint = _label("Las mismas marcas que Graphics y BRAND STUDIO.", "meta")
-        hint.setWordWrap(True)
-        left.addWidget(hint)
-        h.addLayout(left, 1)
-        right = QVBoxLayout()
-        f = QFormLayout()
-        self.name = QLineEdit()
-        self.name.editingFinished.connect(self._save)
-        f.addRow("Nombre", self.name)
-        self.colors = QListWidget()
-        self.colors.setViewMode(QListWidget.IconMode)
-        self.colors.setIconSize(QSize(28, 28))
-        self.colors.setMaximumHeight(84)
-        self.colors.setStyleSheet(TREE_QSS.replace("QTreeWidget", "QListWidget"))
-        self.colors.setToolTip("Doble clic: cambiar · Supr: quitar")
-        self.colors.itemDoubleClicked.connect(self._edit_color)
-        QShortcut(QKeySequence("Delete"), self.colors, self._del_color)
-        crow = QHBoxLayout()
-        crow.addWidget(self.colors, 1)
-        b = _btn("+", "small", "Añadir color")
-        b.clicked.connect(self._add_color)
-        crow.addWidget(b)
-        f.addRow("Paleta", crow)
-        self.f_title = QFontComboBox()
-        self.f_body = QFontComboBox()
-        self.f_title.currentFontChanged.connect(lambda _: self._save())
-        self.f_body.currentFontChanged.connect(lambda _: self._save())
-        f.addRow("Títulos", self.f_title)
-        f.addRow("Texto", self.f_body)
-        self.logos = QListWidget()
-        self.logos.setMaximumHeight(90)
-        self.logos.setStyleSheet(TREE_QSS.replace("QTreeWidget", "QListWidget"))
-        self.logos.setToolTip("Recursos de la biblioteca (Vector, Graphics, PNG…): selecciónalos en la Biblioteca "
-                              "y pulsa «Añadir los seleccionados»")
-        lrow = QVBoxLayout()
-        lrow.addWidget(self.logos)
-        lb = QHBoxLayout()
-        for t, fn in (("Añadir los seleccionados de la biblioteca", self._add_logos), ("Quitar", self._del_logo),
-                      ("Insertar en la página", self._insert_logo)):
-            b = _btn(t, "small")
-            b.clicked.connect(fn)
-            lb.addWidget(b)
-        lrow.addLayout(lb)
-        f.addRow("Logotipos", lrow)
-        self.notes = QPlainTextEdit()
-        self.notes.setMaximumHeight(70)
-        self.notes.setPlaceholderText("Normas de uso: tamaños mínimos, aire alrededor del logo, qué no hacer…")
-        self.notes.textChanged.connect(lambda: self._save(quiet=True))
-        f.addRow("Notas", self.notes)
-        right.addLayout(f)
-        ap = QHBoxLayout()
-        self.c_fonts = QCheckBox("Tipografías")
-        self.c_fonts.setChecked(True)
-        self.c_recolor = QCheckBox("Llevar los colores a la paleta")
-        self.c_recolor.setToolTip("Textos, formas, conectores y fondos pasan al color de la paleta más parecido. "
-                                  "Las fotos y los recursos enlazados no se tocan. Se puede deshacer.")
-        self.c_page = QCheckBox("Solo esta página")
-        for c in (self.c_fonts, self.c_recolor, self.c_page):
-            ap.addWidget(c)
-        right.addLayout(ap)
-        bb = QHBoxLayout()
-        bb.addStretch(1)
-        b = _btn("Aplicar al documento", "primary")
-        b.clicked.connect(self._apply)
-        bb.addWidget(b)
-        b = _btn("Cerrar", "")
-        b.clicked.connect(self.accept)
-        bb.addWidget(b)
-        right.addLayout(bb)
-        h.addLayout(right, 2)
-        self._loading = False
-        self._reload((view.doc.get("brand") or {}).get("id"))
-
-    def _cur(self) -> dict | None:
-        return self.b
-
-    def _reload(self, select: str | None = None):
-        import brand_core.store as BKS
-        self.lst.blockSignals(True)
-        self.lst.clear()
-        for r in BKS.list_brands(self.cfg):
-            it = QListWidgetItem(r.get("name") or "Sin nombre")
-            it.setData(Qt.UserRole, r["id"])
-            self.lst.addItem(it)
-            if r["id"] == select:
-                self.lst.setCurrentItem(it)
-        self.lst.blockSignals(False)
-        if self.lst.currentRow() < 0 and self.lst.count():
-            self.lst.setCurrentRow(0)
-        self._load()
-
-    def _load(self, *_):
-        import brand_core.model as BKM
-        import brand_core.store as BKS
-        it = self.lst.currentItem()
-        self.b = BKS.load(self.cfg, it.data(Qt.UserRole)) if it else None
-        b = self.b
-        self._loading = True
-        for w in (self.name, self.colors, self.f_title, self.f_body, self.logos, self.notes):
-            w.setEnabled(b is not None)
-        self.colors.clear()
-        self.logos.clear()
-        if b:
-            self.name.setText(b.get("name", ""))
-            for c in BKM.palette(b):
-                self._color_item(c)
-            fonts = BKM.fonts_for(b)
-            self.f_title.setCurrentFont(QFont(fonts.get("title") or "Segoe UI"))
-            self.f_body.setCurrentFont(QFont(fonts.get("body") or "Segoe UI"))
-            for lg in b.get("logos", []):
-                aid = lg["asset"].get("id", "")
-                rec = self.lib.assets.get(aid)
-                name = rec["name"] if rec else lg["asset"].get("name") or f"(falta en la biblioteca: {aid})"
-                li = QListWidgetItem(f"{name}  ·  {BKM.LOGO_VARIANTS[lg['variant']]}")
-                li.setData(Qt.UserRole, lg["id"])
-                self.logos.addItem(li)
-            if self.notes.toPlainText() != b.get("notes", ""):
-                self.notes.setPlainText(b.get("notes", ""))
-        self._loading = False
-
-    def _color_item(self, c: str):
-        pm = QPixmap(28, 28)
-        pm.fill(QColor(c[:7]))
-        it = QListWidgetItem(QIcon(pm), "")
-        it.setData(Qt.UserRole, c)
-        it.setToolTip(c)
-        self.colors.addItem(it)
-
-    def _save(self, quiet: bool = False):
-        import brand_core.model as BKM
-        import brand_core.store as BKS
-        b = self.b
-        if not b or self._loading:
-            return
-        b["name"] = self.name.text().strip() or b.get("name", "")
-        have = {c["hex"]: c for c in b.get("colors") or []}
-        cols = []
-        for n in range(self.colors.count()):
-            hx = BKM.C.norm_hex(self.colors.item(n).data(Qt.UserRole))
-            if hx and hx not in [c["hex"] for c in cols]:
-                cols.append(have.get(hx) or BKM.new_color(hx, "", "primary" if not cols else "secondary"))
-        b["colors"] = cols
-        BKM.set_fonts(b, self.f_title.currentFont().family(), self.f_body.currentFont().family())
-        keep = [self.logos.item(n).data(Qt.UserRole) for n in range(self.logos.count())]
-        by_id = {lg["id"]: lg for lg in b.get("logos") or []}
-        b["logos"] = [by_id[i] for i in keep if i in by_id]
-        b["notes"] = self.notes.toPlainText()
-        self.b = BKS.save(self.cfg, b)
-        if not quiet and self.lst.currentItem() is not None:
-            self.lst.currentItem().setText(self.b["name"] or "Sin nombre")
-
-    def _new(self):
-        import brand_core.store as BKS
-        name, ok = QInputDialog.getText(self, "Nueva marca", "Nombre:")
-        if ok and name.strip():
-            b = BKS.create(self.cfg, name.strip())
-            self._reload(b["id"])
-
-    def _delete(self):
-        import brand_core.store as BKS
-        b = self.b
-        if b and QMessageBox.question(self, "Marcas", f"¿Llevar la marca «{b['name']}» a la papelera de marcas? Los "
-                                      "documentos que la usan no cambian.") == QMessageBox.Yes:
-            BKS.delete(self.cfg, b["id"])
-            self._reload()
-
-    def _add_color(self):
-        c = QColorDialog.getColor(QColor("#F50D8A"), self, "Color de la marca")
-        if c.isValid():
-            self._color_item(c.name().upper())
-            self._save()
-
-    def _edit_color(self, it):
-        c = QColorDialog.getColor(QColor(it.data(Qt.UserRole)[:7]), self, "Color de la marca")
-        if c.isValid():
-            it.setData(Qt.UserRole, c.name().upper())
-            pm = QPixmap(28, 28)
-            pm.fill(c)
-            it.setIcon(QIcon(pm))
-            self._save()
-
-    def _del_color(self):
-        for it in self.colors.selectedItems():
-            self.colors.takeItem(self.colors.row(it))
-        self._save()
-
-    def _add_logos(self):
-        import brand_core.model as BKM
-        if not self.b:
-            return
-        have = {lg["asset"].get("id") for lg in self.b.get("logos") or []}
-        added = False
-        for i in self.view.lib_list.selectedItems():
-            aid = i.data(Qt.UserRole)
-            if aid in self.lib.assets and aid not in have:
-                self.b.setdefault("logos", []).append(
-                    BKM.new_logo(self.lib.assets[aid], "principal" if not self.b.get("logos") else "secundario"))
-                added = True
-        if added:
-            self._save()
-            self._load()
-
-    def _del_logo(self):
-        for it in self.logos.selectedItems():
-            self.logos.takeItem(self.logos.row(it))
-        self._save()
-
-    def _insert_logo(self):
-        it = self.logos.currentItem() or (self.logos.item(0) if self.logos.count() else None)
-        lg = next((x for x in (self.b or {}).get("logos") or [] if it and x["id"] == it.data(Qt.UserRole)), None)
-        rec = (self.lib.assets.get(lg["asset"].get("id")) or (lg["asset"] if lg["asset"].get("path") else None)) \
-            if lg else None
-        if not rec:
-            return QMessageBox.information(self, "Marcas", "Añade un logotipo de la biblioteca primero.")
-        self.view.place_asset(rec)
-
-    def _apply(self):
-        b = self.b
-        if not b:
-            return
-        self._save()
-        b = self.b
-        doc = self.view.doc
-        pages = [self.view.page] if self.c_page.isChecked() else None
-        n = FM.apply_brand(doc, b, pages, fonts=self.c_fonts.isChecked(), recolor=self.c_recolor.isChecked())
-        self.view.commit("Aplicar marca")
-        self.view.refresh_props()
-        self.view.canvas.update()
-        self.view.refresh_pages()
-        QMessageBox.information(self, "Marcas", f"«{b['name']}» aplicada: {n} elementos cambiados. "
-                                "Ctrl+Z lo deshace.")
-
-
 # ------------------------------------------------------------------ presentación
 class Presenter(QWidget):
     """Las páginas a pantalla completa, sin guías ni capas técnicas. → espacio clic: siguiente; ← clic derecho:

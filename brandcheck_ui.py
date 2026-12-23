@@ -251,7 +251,7 @@ def for_flow(view) -> BrandCheckDialog | None:
             b = BS.load(view.cfg_dir, ref["id"])
         except Exception:  # noqa: BLE001
             b = None
-    return open_dialog(view, FlowHost(view), view.cfg_dir, "«Marcas…» o en BRAND STUDIO", b)
+    return open_dialog(view, FlowHost(view), view.cfg_dir, "el panel «Marca» o en BRAND STUDIO", b)
 
 
 def for_vector(view) -> BrandCheckDialog | None:

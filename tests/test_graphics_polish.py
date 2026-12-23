@@ -33,20 +33,22 @@ class Repaso(unittest.TestCase):
         self.assertEqual(c.resizeAnchor(), QGraphicsView.AnchorViewCenter)
 
     def test_brand_fonts_unset_show_nothing(self):
+        """Sin letras elegidas, el panel «Marca» dice «Sin elegir» (no la primera fuente de Windows)."""
         v = self.v
-        v.brand = {k: x for k, x in (v.brand or {}).items() if k not in ("title_font", "body_font")}
-        v._brand_loading = True
-        for cb in (v.brand_title, v.brand_body):
-            v._brand_show_font(cb, "")
-            self.assertEqual(cb.currentText(), "")
-            self.assertEqual(cb.lineEdit().placeholderText(), "Sin elegir")
-        v._brand_show_font(v.brand_title, "Arial")
-        self.assertEqual(v.brand_title.currentText(), "Arial")
-        v._brand_loading = False
+        p = v.brand_panel
+        if p.b is None:
+            self.assertEqual(p.f_title.text(), "—")
+            return
+        import brand_core.model as BM
+        b = dict(p.b)
+        BM.set_fonts(b, "", "")
+        p.b = b
+        p._fill()
+        self.assertEqual(p.f_title.text(), "Sin elegir")
 
     def test_empty_lists_have_a_hint(self):
         v = self.v
-        for lst in (v.uploads, v.brand_cols, v.brand_pals, v.brand_logos):
+        for lst in (v.uploads,):
             self.assertTrue(lst.hint, lst)
         lst = v.uploads
         lst.clear()
