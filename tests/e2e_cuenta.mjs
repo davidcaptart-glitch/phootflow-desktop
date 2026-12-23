@@ -190,6 +190,31 @@ async function main() {
       out.ok = true;
       break;
     }
+    case "guion": {                                                // pasos sueltos que manda Python (founder, D-272)
+      out.urls = [];
+      out.textos = [];
+      for (const [op, a1, a2] of args.pasos) {
+        if (op === "ir") await ir(a1.startsWith("/") ? args.web + a1 : a1);
+        else if (op === "ver") await verTexto(a1, a2);
+        else if (op === "pulsar") await hasta(async () => { await pulsar(a1, a2); return true; }, "el botón «" + a1 + "»");
+        else if (op === "rellenar") await rellenar(a1, a2);
+        else if (op === "marcar") await marcar(a1);
+        else if (op === "captura") await captura(a1);
+        else if (op === "url") out.urls.push(await url());
+        else if (op === "texto") out.textos.push(await texto());
+        else if (op === "salir") {                                 // olvidar la sesión (en el origen de la web)
+          if (!(await url()).startsWith(args.web)) await ir(args.web + "/entrar");
+          await p.ev(`localStorage.removeItem("pf-cuenta-sesion"); true`);
+        }
+        else if (op === "correo") {                                // abre el último enlace de ese tipo mandado a a1
+          const c = (await correos()).filter((x) => x.to === a1 && x.type === a2).pop();
+          if (!c) throw new Error("no llegó el correo " + a2 + " a " + a1);
+          await ir(c.link);
+        } else throw new Error("paso desconocido " + op);
+      }
+      out.ok = true;
+      break;
+    }
     case "tienda": {                                               // D-274: precios, comprar, añadir, quitar
       const estado = (b) => fetch(args.servidor + "/__falso/estado", { method: "POST",
         headers: { "content-type": "application/json" }, body: JSON.stringify(b) });

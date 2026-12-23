@@ -50,6 +50,7 @@ class FakeCuenta(FakeAuth):
         self.estado_licencias = "ejemplo"   # «ejemplo» = las dos de siempre + la compra; otro = solo la compra
         self.prueba_hasta = None         # resumen_cuenta (013): ya probó, hasta cuándo
         self.pago_terminado = False      # resumen_cuenta: ya pagó algo que se acabó
+        self.founders: dict = {}         # token -> invitación founder (D-272, 011 de licencias-web; IDENTITY)
         self._next_user = None
         ana = self._add_user(USER["email"], PASSWORD, confirmed=True, uid=USER["id"])
         ana["perfil"].update(nombre="Ana", apellidos="García López", nombre_publico="Ana",
@@ -120,6 +121,16 @@ class FakeCuenta(FakeAuth):
             if form.get("sin_compras"):
                 self.compras.clear()
             return 200, {"ok": True}
+        if path == "/__falso/founder" and method == "POST":   # el backoffice simulado: invitar o retirar (IDENTITY)
+            if form.get("retirar"):
+                self.founders[form["retirar"]]["estado"] = "retirada"
+                return 200, {"ok": True}
+            token = secrets.token_urlsafe(32)                # 43 caracteres, como el de verdad
+            dias = float(form.get("caduca_dias", 14))
+            self.founders[token] = {"correo": str(form.get("correo", "")).lower(), "estado": "pendiente",
+                                    "nombres": form.get("nombres") or ["Todo PhootFlow"], "hasta": form.get("hasta"),
+                                    "caduca": time.time() + dias * 86400, "cuenta": None, "desde": None}
+            return 200, {"token": token, "enlace": self.web + "/founder?t=" + token}
         if path == "/auth/v1/signup" and method == "POST":
             email, pw = str(form.get("email", "")).strip().lower(), str(form.get("password", ""))
             if "@" not in email or len(pw) < 10:
@@ -344,8 +355,30 @@ class FakeCuenta(FakeAuth):
                 ya["quitar"] = sorted(tiene - quiere)
                 return 200, {"peticion": str(uuid.uuid4()), "cambio": True, "cuando": "fin", "fin": FIN_PERIODO}
             return 409, {"error": "de_una_en_una"}
+        if a == "founder":                      # licencia.founder_aceptar (011): mismos códigos y el mismo orden
+            t = str(form.get("token", ""))
+            if not (40 <= len(t) <= 60):
+                return 400, {"error": "peticion"}
+            inv = self.founders.get(t)
+            if not inv:
+                return 404, {"error": "invitacion_no_valida"}
+            if inv["estado"] == "retirada":
+                return 410, {"error": "retirada"}
+            if inv["estado"] == "aceptada":
+                if inv["cuenta"] == uid:
+                    return 200, {"licencia": FOUNDER_LIC, "ya": True, "hasta": inv["hasta"], "nombres": inv["nombres"]}
+                return 409, {"error": "usada"}
+            if inv["caduca"] <= time.time():
+                return 410, {"error": "caducada"}
+            u = self.users[uid]
+            if not u["email_confirmed_at"]:
+                return 403, {"error": "correo_sin_verificar"}
+            if u["email"].lower() != inv["correo"]:
+                return 409, {"error": "otro_correo"}
+            inv.update(estado="aceptada", cuenta=uid, desde=_now())
+            return 200, {"licencia": FOUNDER_LIC, "ya": False, "hasta": inv["hasta"], "nombres": inv["nombres"]}
         if a == "mis_licencias" and self.estado_licencias != "ejemplo":
-            return 200, {"licencias": self._mis_licencias(uid), "prueba_hasta": self.prueba_hasta,
+            return 200, {"licencias": self._mis_licencias(uid) + self._founder_lics(uid), "prueba_hasta": self.prueba_hasta,
                          "pago_terminado": self.pago_terminado}
         if a == "mis_licencias":                # la forma de licencia.mis_licencias (008, licencias-web)
             c = lambda prod, nombre, periodo, fin: {"producto": prod, "nombre": nombre, "estado": "activa",
@@ -360,7 +393,8 @@ class FakeCuenta(FakeAuth):
                 {"licencia": "6f1c2b9e-0000-4000-8000-000000000002", "producto": "Prueba de PHOOTFLOW COMPLETE",
                  "origen": "web", "estado": "activa", "clave_fin": "8H3KP", "caduca": None, "equipos_max": 1,
                  "equipos_usados": 0, "contrataciones": [], "prueba_hasta": "2027-01-05T10:00:00Z",
-                 "suscripcion": None}] + self._mis_licencias(uid), "prueba_hasta": self.prueba_hasta,
+                 "suscripcion": None}] + self._mis_licencias(uid) + self._founder_lics(uid),
+                "prueba_hasta": self.prueba_hasta,
                 "pago_terminado": self.pago_terminado}
         if a == "mis_equipos":
             return 200, {"equipos": [{k: v for k, v in e.items() if k != "sin_sesion"} for e in self.equipos.get(uid, [])]}
@@ -394,6 +428,18 @@ class FakeCuenta(FakeAuth):
         return 400, {"error": "peticion"}
 
 
+    def _founder_lics(self, uid: str) -> list:
+        """El founder vivo de la cuenta (licencia.founder_mio, 011) en su licencia personal, sin precio (IDENTITY)."""
+        out = []
+        for inv in self.founders.values():
+            if inv["cuenta"] == uid and inv["estado"] == "aceptada":
+                out.append({"licencia": FOUNDER_LIC, "producto": "PHOOTFLOW", "origen": "web", "estado": "activa",
+                            "clave_fin": "F0UND", "caduca": None, "equipos_max": 2, "equipos_usados": 0,
+                            "contrataciones": [], "prueba_hasta": None, "suscripcion": None, "pago": None,
+                            "founder": {"licencia": FOUNDER_LIC, "hasta": inv["hasta"], "nombres": inv["nombres"],
+                                        "opciones": [], "desde": inv["desde"]}})
+        return out
+
     def _mis_licencias(self, uid: str) -> list:
         """La licencia personal con su cesta: `familias` en la contratación (013) y `pago` (resumen_cuenta)."""
         c = self.compras.get(uid)
@@ -426,6 +472,7 @@ NOMBRES = {"PF-PHO": "Photography", "PF-CRV": "Creative", "PF-FSH": "Fashion", "
 MODULOS = {"PF-PHO": ["Events", "Studio", "Edits"], "PF-CRV": ["Graphics", "Vector", "Flow"],
            "PF-FSH": ["Fashion", "Graphics", "Vector"], "PF-3D": ["Vector", "Forms", "Sculpt", "Render"]}
 FIN_PERIODO = "2027-01-23T10:00:00Z"
+FOUNDER_LIC = "6f1c2b9e-0000-4000-8000-0000000000f0"
 
 
 def _oferta(producto, papel, nombre, resumen, modulos, incluye, estado, sobre):

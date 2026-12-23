@@ -124,6 +124,80 @@ class Recorrido(unittest.TestCase):
         self.assertNotIn("error", out, f"paso {cual}: {out.get('error')}")
         return out
 
+    def guion(self, *pasos, movil: bool = False) -> dict:
+        return self.paso("guion", pasos=[list(x) for x in pasos], movil=movil)
+
+    def invitar(self, correo: str, **extra) -> str:
+        import urllib.request
+        req = urllib.request.Request(self.fake.url + "/__falso/founder", method="POST",
+                                     data=json.dumps({"correo": correo, **extra}).encode(),
+                                     headers={"content-type": "application/json"})
+        return json.loads(urllib.request.urlopen(req, timeout=10).read())["enlace"]
+
+    def test_founder(self):
+        """D-272: la invitación founder desde el correo, con otra cuenta, con la suya, en Mi cuenta y los casos que
+        no valen (caducada, ya usada, retirada, enlace roto) y por el registro."""
+        f = self.fake
+        for c in ("marta@ejemplo.test", "otro@ejemplo.test"):
+            if c not in f.by_email:
+                f._add_user(c, self.clave, confirmed=True)
+        enlace = self.invitar("marta@ejemplo.test", nombres=["Photography", "Creative"], hasta="2027-12-31T23:59:59Z")
+        entrar = lambda correo: (("ver", "Olvidaste"), ("rellenar", "Correo", correo), ("rellenar", "Contraseña", self.clave),
+                                 ("pulsar", "Entrar"))
+        # 1. Sin sesión: la invitación, y el token fuera de la barra
+        r = self.guion(("salir",), ("ir", enlace), ("ver", "Te invitamos a PhootFlow como founder"), ("url",),
+                       ("captura", "f01_invitacion"))
+        self.assertTrue(r["urls"][0].endswith("/founder"), r["urls"])
+        # 2. Entra con otra cuenta: «es para otro correo», sin decir cuál
+        r = self.guion(("pulsar", "Entrar"), ("ver", "Entrar"), *entrar("otro@ejemplo.test"),
+                       ("ver", "Aceptar la invitación"), ("captura", "f02_aceptar"), ("pulsar", "Aceptar la invitación"),
+                       ("ver", "La invitación es para otro correo"), ("captura", "f03_otro_correo"), ("texto",))
+        self.assertNotIn("marta@", r["textos"][0])
+        # 3. Con la suya: aceptada, qué incluye y hasta cuándo
+        r = self.guion(("pulsar", "Entrar con otra cuenta"), ("ver", "Entrar"), *entrar("marta@ejemplo.test"),
+                       ("ver", "Aceptar la invitación"), ("pulsar", "Aceptar la invitación"),
+                       ("ver", "Bienvenido a PhootFlow como founder"), ("captura", "f04_aceptada"), ("texto",))
+        self.assertIn("Photography y Creative", r["textos"][0])
+        self.assertIn("31 de diciembre", r["textos"][0])
+        self.assertIn("Gratis, sin tarjeta", r["textos"][0])
+        # 4. Mi cuenta: el bloque Founder en Perfil y la fila de Licencias (de licencias-web)
+        self.guion(("ir", "/perfil"), ("ver", "Eres founder de PhootFlow"), ("captura", "f05_mi_cuenta"),
+                   ("ir", "/licencias"), ("ver", "Founder"))
+        self.guion(("ir", "/perfil"), ("ver", "Eres founder de PhootFlow"), ("captura", "f05m_mi_cuenta_movil"), movil=True)
+        # 5. El mismo enlace otra vez: con su cuenta, «ya eras»; con otra, ya usada
+        self.guion(("ir", enlace), ("ver", "Aceptar la invitación"), ("pulsar", "Aceptar la invitación"),
+                   ("ver", "Ya eras founder de PhootFlow"))
+        self.guion(("salir",), ("ir", enlace), ("ver", "Te invitamos"), ("pulsar", "Entrar"), ("ver", "Entrar"), *entrar("otro@ejemplo.test"),
+                   ("pulsar", "Aceptar la invitación"), ("ver", "Esta invitación ya se aceptó"),
+                   ("captura", "f06_usada"))
+        # 6. Caducada, retirada y enlace roto
+        self.guion(("ir", self.invitar("otro@ejemplo.test", caduca_dias=-1)), ("pulsar", "Aceptar la invitación"),
+                   ("ver", "Esta invitación caducó"), ("captura", "f07_caducada"))
+        ret = self.invitar("otro@ejemplo.test")
+        self.invitar_retirar(ret)
+        self.guion(("ir", ret), ("pulsar", "Aceptar la invitación"), ("ver", "Esta invitación ya no está disponible"),
+                   ("captura", "f08_retirada"))
+        self.guion(("ir", "/founder?t=roto"), ("ver", "Este enlace de invitación no vale"), ("captura", "f09_no_vale"))
+        self.guion(("ir", "/founder"), ("ver", "Abre la invitación desde tu correo"))
+        # 7. Por el registro: crear la cuenta con ese correo, confirmar y seguir con la invitación
+        nueva = self.invitar("nuevo@ejemplo.test", nombres=["Todo PhootFlow"])
+        r = self.guion(("salir",), ("ir", nueva), ("ver", "Te invitamos"), ("captura", "f01m_invitacion_movil"),
+                       ("pulsar", "Crear la cuenta"), ("ver", "Crea tu cuenta PhootFlow"),
+                       ("rellenar", "Correo", "nuevo@ejemplo.test"), ("rellenar", "Contraseña", self.clave),
+                       ("marcar", "Acepto las"), ("pulsar", "Crear cuenta"), ("ver", "Revisa tu correo"),
+                       ("correo", "nuevo@ejemplo.test", "signup"), ("ver", "Seguir con tu invitación founder"),
+                       ("pulsar", "Seguir con tu invitación founder"), ("pulsar", "Aceptar la invitación"),
+                       ("ver", "Bienvenido a PhootFlow como founder"), ("captura", "f04m_aceptada_movil"), ("texto",),
+                       ("salir",), movil=True)
+        self.assertIn("Sin fecha de fin", r["textos"][0])
+
+    def invitar_retirar(self, enlace: str) -> None:
+        import urllib.request
+        req = urllib.request.Request(self.fake.url + "/__falso/founder", method="POST",
+                                     data=json.dumps({"retirar": enlace.split("t=", 1)[1]}).encode(),
+                                     headers={"content-type": "application/json"})
+        urllib.request.urlopen(req, timeout=10).read()
+
     def test_recorrido_completo(self):
         from PySide6.QtWidgets import QApplication
         import cuenta_phootflow as CP
