@@ -378,6 +378,16 @@ hasta que un abogado revise la autorización y el procedimiento. Nada de esto af
   las gafas, cascos o caras de perfil, y la luz de pabellón. Las pruebas usan vectores inventados y un describidor
   falso (`tests/test_sports_faces.py`).
 
+- **La otra manera, sin fotos de referencia (D-316, `sports/groups.py`)**: `build` busca las caras de las fotos del
+  evento (vista previa de Events) y las agrupa con `people.People` (el mismo agrupador; unir, sacar o pasar una cara,
+  «No es X» = `not_this`). `hints` da como pista los deportistas que el dorsal o la equipación ya proponen en esas
+  fotos. `name_group` pone nombre (de la plantilla o uno nuevo) y **confirma** las fotos para esa persona; solo con
+  su autorización vigente y el club encendido guarda sus mejores caras como referencia (`faces.store_vectors`); sin
+  ella, el nombre vale para esas fotos y no se guarda ninguna cara. Los grupos viven en memoria y en un temporal
+  cifrado (`grupos_<club>_<evento>.bin`) que se borra al terminar (`finish`) o a los 7 días (`load`, `sweep`); nunca
+  en `analisis.json` ni en `conocidas.json`. Pide solo el interruptor general (no el del club: aún no hay nadie
+  autorizado). Pruebas en `tests/test_sports_groups.py`.
+
 **Pendiente de llevar al abogado** (nada de esto está resuelto):
 1. El texto de autorización (`FACE_TEXT`): qué se trata, para qué, cuánto tiempo, quién lo ve, cómo retirarla; uno
    para mayores y otro para tutores. Al cambiarlo, se sube la versión y las anteriores dejan de valer.
@@ -386,7 +396,9 @@ hasta que un abogado revise la autorización y el procedimiento. Nada de esto af
    eso es aceptable y cómo se informa.
 4. La edad: desde qué edad firma el propio menor (en España se suele citar 14 años) y qué hace falta antes.
 5. Plazos: hoy, la temporada; si hace falta menos, y cuánto se guarda el registro de autorizaciones.
-6. Si hace falta una evaluación de impacto (EIPD) antes de usarlo con un club, y quién es responsable y quién
+6. **Agrupar por caras (D-316) ya trata las caras de todos los que salen**, también de quien no ha dado permiso
+   (y de rivales y público), aunque solo sea en memoria y en un temporal cifrado de 7 días como mucho.
+7. Si hace falta una evaluación de impacto (EIPD) antes de usarlo con un club, y quién es responsable y quién
    encargado (el fotógrafo, el club).
 
 Encaje con la hoja de ruta: SPORTS estaba en H7 detrás de TATTOO y DTF. La fase 1 (privacidad) conviene

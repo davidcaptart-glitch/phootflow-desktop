@@ -207,6 +207,26 @@ def add_reference(cfg: str, doc: dict, aid: str, img, pick: int | None = None, d
     return RefResult(True)
 
 
+def store_vectors(cfg: str, doc: dict, aid: str, embs: list) -> int:
+    """Guarda como referencia los vectores dados (los mejores primero) hasta `MAX_REFS`, solo con el club encendido
+    y la autorización vigente de esa persona. Devuelve cuántos se guardaron (0 sin permiso)."""
+    a = SM.item(doc, "athletes", aid)
+    if a is None or not embs or not active(doc) or not SM.face_auth_ok(doc, a)[0]:
+        return 0
+    sync(cfg, doc)
+    d = _read(cfg, doc["id"])
+    rec = d["athletes"].get(aid)
+    if rec is None or rec.get("auth") != _auth_key(a):
+        rec = d["athletes"][aid] = {"auth": _auth_key(a), "emb": []}
+    room = MAX_REFS - len(rec["emb"])
+    new = [_enc(np.asarray(e, np.float32) / (np.linalg.norm(e) or 1.0)) for e in embs[:max(0, room)]]
+    if not new:
+        return 0
+    rec["emb"] += new
+    _write(cfg, doc["id"], d)
+    return len(new)
+
+
 def remove_reference(cfg: str, doc: dict, aid: str, index: int | None = None) -> int:
     """Quita una referencia (o todas con `index=None`). Devuelve cuántas quedan."""
     d = _read(cfg, doc["id"])
@@ -279,8 +299,13 @@ def sync(cfg: str, doc: dict, today: dt.date | None = None) -> dict:
 
 
 def forget_club(cfg: str, club_id: str) -> None:
-    """Al borrar un club: sus referencias fuera (la papelera del club no las lleva)."""
+    """Al borrar un club: sus referencias y sus grupos de caras en revisión fuera (la papelera del club no los lleva)."""
     SecretFile(refs_path(cfg, club_id), ENTROPY).delete()
+    d = os.path.dirname(refs_path(cfg, club_id))
+    if os.path.isdir(d):
+        for f in os.listdir(d):
+            if f.startswith(f"grupos_{club_id}_") and f.endswith(".bin"):
+                os.remove(os.path.join(d, f))
 
 
 # ------------------------------------------------------------------ proponer en los partidos
