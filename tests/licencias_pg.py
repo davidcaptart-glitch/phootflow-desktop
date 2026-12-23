@@ -85,7 +85,7 @@ class Pg:
             self.sql(f.read())
 
     def base(self, hasta: str = "008") -> None:
-        """Supabase mínimo + 001…004 + una licencia de antes; después 005 y, según `hasta`, la 008 y la 010."""
+        """Supabase mínimo + 001…004 + una licencia de antes; después 005 y, según `hasta`, la 008, la 010 y la 011."""
         with open(os.path.join(HERE, "data", "supabase_auth_stub.sql"), encoding="utf-8") as f:
             stub = f.read().split("-- Tablas de otros dominios")[0]
         self.sql(stub)
@@ -96,10 +96,12 @@ class Pg:
         self.apply("003_catalogo.sql")
         self.apply("004_identidad.sql")
         self.apply("005_licencia_cuenta.sql")
-        if hasta in ("008", "010"):
+        if hasta in ("008", "010", "011"):
             self.apply("008_pagos.sql")
-        if hasta == "010":
+        if hasta in ("010", "011"):
             self.apply("010_admin.sql")
+        if hasta == "011":
+            self.apply("011_founder.sql")
 
     # ---- ayudas de datos
     def user(self, confirmed: bool = True) -> str:

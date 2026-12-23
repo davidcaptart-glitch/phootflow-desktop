@@ -672,3 +672,137 @@ class Admin010(unittest.TestCase):
         self.pg.apply("010_admin_down.sql")
         self.pg.apply("010_admin.sql")
         self.pg.apply("010_admin.sql")
+
+
+@unittest.skipIf(SKIP, SKIP)
+class Founder011(unittest.TestCase):
+    """011: perfiles founder (D-272) sobre las concesiones: invitar, aceptar con el correo verificado, cambiar,
+    reenviar y retirar, todo en el historial."""
+    pg: Pg
+
+    @classmethod
+    def setUpClass(cls):
+        cls.pg = Pg("pf-licencias-011")
+        try:
+            cls.pg.start()
+        except RuntimeError as e:
+            raise unittest.SkipTest(str(e))
+        cls.pg.base(hasta="011")
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.pg.stop()
+
+    def sql(self, t):
+        return self.pg.sql(t)
+
+    def j(self, t):
+        import json
+        return json.loads(self.sql(t))
+
+    def persona(self, confirmed=True):
+        uid = self.pg.user(confirmed=confirmed)
+        return uid, self.sql(f"select email from auth.users where id = '{uid}'")
+
+    def invitar(self, correo, opciones="{PF-DES}", hasta="null", caduca="now() + interval '14 days'"):
+        h = huella()
+        r = self.j(f"select licencia.founder_invitar('{correo}', '{opciones}', {hasta}, 'nota', '{h}', {caduca}, "
+                   f"'admin:prueba')")
+        return r, h
+
+    def concedidos(self, lid):
+        return self.sql(f"select coalesce(string_agg(derecho, ',' order by derecho), '') from public.concesiones "
+                        f"where licencia_id = '{lid}' and motivo like 'founder:%' and (hasta is null or hasta > now())")
+
+    def test_invitar_aceptar_y_mis_licencias(self):
+        uid, correo = self.persona()
+        inv, h = self.invitar(correo.upper())                                   # el correo se guarda en minúsculas
+        self.assertEqual(inv["correo"], correo)
+        self.assertNotIn("huella", inv)
+        r = self.j(f"select licencia.founder_aceptar('{uid}', '{h}')")
+        lid = r["licencia"]
+        des = self.sql("select array_to_string(derechos, ',') from public.composiciones where producto = 'PF-DES' "
+                       "order by version desc limit 1")
+        self.assertEqual(self.concedidos(lid), ",".join(sorted(set(des.split(",")))))
+        self.assertEqual(self.sql(f"select count(*) from public.contrataciones where licencia_id = '{lid}'"), "0")
+        mio = self.j(f"select licencia.founder_mio('{uid}')")
+        self.assertEqual((mio[0]["licencia"], mio[0]["hasta"]), (lid, None))
+        self.assertTrue(self.j(f"select licencia.founder_aceptar('{uid}', '{h}')")["ya"])   # volver a pulsar
+        otro, _ = self.persona()
+        with self.assertRaisesRegex(PgError, "usada"):
+            self.sql(f"select licencia.founder_aceptar('{otro}', '{h}')")
+        acciones = [e["accion"] for e in self.j(f"select licencia.founder_ver('{inv['id']}')")["historial"]]
+        self.assertEqual(acciones, ["founder_invitar", "founder_aceptar"])
+
+    def test_solo_ese_correo_verificado_y_sin_caducar(self):
+        uid, correo = self.persona()
+        _, h = self.invitar(correo)
+        otro, _ = self.persona()
+        with self.assertRaisesRegex(PgError, "otro_correo"):
+            self.sql(f"select licencia.founder_aceptar('{otro}', '{h}')")
+        sin, correo2 = self.persona(confirmed=False)
+        _, h2 = self.invitar(correo2)
+        with self.assertRaisesRegex(PgError, "cuenta_inactiva|correo_sin_verificar"):
+            self.sql(f"select licencia.founder_aceptar('{sin}', '{h2}')")
+        with self.assertRaisesRegex(PgError, "invitacion_no_valida"):
+            self.sql(f"select licencia.founder_aceptar('{uid}', '{huella()}')")
+        u3, c3 = self.persona()
+        inv3, h3 = self.invitar(c3, caduca="now() + interval '1 second'")
+        time.sleep(1.5)
+        with self.assertRaisesRegex(PgError, "caducada"):
+            self.sql(f"select licencia.founder_aceptar('{u3}', '{h3}')")
+        self.assertTrue(next(x for x in self.j("select licencia.founder_lista()") if x["id"] == inv3["id"])["vencida"])
+        # reenviar: token nuevo; el viejo ya no vale
+        h4 = huella()
+        self.sql(f"select licencia.founder_reenviar('{inv3['id']}', '{h4}', now() + interval '14 days', 'admin:x')")
+        with self.assertRaisesRegex(PgError, "invitacion_no_valida"):
+            self.sql(f"select licencia.founder_aceptar('{u3}', '{h3}')")
+        self.assertFalse(self.j(f"select licencia.founder_aceptar('{u3}', '{h4}')")["ya"])
+        self.assertEqual(self.sql(f"select envios from public.founder_invitaciones where id = '{inv3['id']}'"), "2")
+
+    def test_todo_cambiar_y_retirar(self):
+        uid, correo = self.persona()
+        inv, h = self.invitar(correo, opciones="{todo}", hasta="now() + interval '90 days'")
+        lid = self.j(f"select licencia.founder_aceptar('{uid}', '{h}')")["licencia"]
+        todos = self.sql("select string_agg(codigo, ',' order by codigo) from public.derechos where activo")
+        self.assertEqual(self.concedidos(lid), todos)
+        with self.assertRaisesRegex(PgError, "ya_tiene_founder"):
+            self.invitar(correo)
+        with self.assertRaisesRegex(PgError, "peticion"):
+            self.invitar("x@ejemplo.test", opciones="{todo,PF-DES}")
+        with self.assertRaisesRegex(PgError, "peticion"):
+            self.invitar("x@ejemplo.test", opciones="{PF-NOEXISTE}")
+        c = self.j(f"select licencia.founder_cambiar('{inv['id']}', '{{PF-PHO}}', null, 'solo foto', true, 'admin:x')")
+        self.assertIsNone(c["hasta"])                                            # sin fin
+        pho = self.sql("select array_to_string(derechos, ',') from public.composiciones where producto = 'PF-PHO' "
+                       "order by version desc limit 1")
+        self.assertEqual(self.concedidos(lid), ",".join(sorted(set(pho.split(",")))))
+        # lo de antes no se borra: acaba
+        self.assertGreater(int(self.sql(f"select count(*) from public.concesiones where licencia_id = '{lid}' "
+                                        f"and motivo = 'founder:{inv['id']}' and hasta <= now()")), 0)
+        self.sql(f"select licencia.founder_retirar('{inv['id']}', 'admin:x')")
+        self.assertEqual(self.concedidos(lid), "")
+        self.assertEqual(self.j(f"select licencia.founder_mio('{uid}')"), [])
+        with self.assertRaisesRegex(PgError, "retirada"):
+            self.sql(f"select licencia.founder_aceptar('{uid}', '{h}')")
+        acciones = [e["accion"] for e in self.j(f"select licencia.founder_ver('{inv['id']}')")["historial"]]
+        self.assertEqual(acciones, ["founder_invitar", "founder_aceptar", "founder_cambiar", "founder_retirar"])
+        self.invitar(correo)                                                     # retirada: se puede volver a invitar
+
+    def test_permisos(self):
+        for rol in ("anon", "authenticated"):
+            for fn in ("licencia.founder_aceptar(uuid, text)", "licencia.founder_lista()",
+                       "licencia.founder_invitar(text, text[], timestamptz, text, text, timestamptz, text)"):
+                self.assertEqual(self.sql(f"select has_function_privilege('{rol}', '{fn}', 'execute')"), "f", fn)
+            self.assertEqual(self.sql(f"select has_table_privilege('{rol}', 'public.founder_invitaciones', "
+                                      f"'select')"), "f")
+
+    def test_idempotente_y_down(self):
+        self.pg.apply("011_founder.sql")
+        self.pg.apply("011_founder_down.sql")
+        self.assertEqual(self.sql("select to_regclass('public.founder_invitaciones') is null"), "t")
+        self.assertEqual(self.sql("select to_regclass('public.admin_roles') is not null"), "t")   # la 010 sigue
+        self.assertEqual(self.sql("select v from public.ajustes where k = 'firma_privada'"), "no-tocar")
+        self.pg.apply("011_founder_down.sql")
+        self.pg.apply("011_founder.sql")
+        self.pg.apply("011_founder.sql")
