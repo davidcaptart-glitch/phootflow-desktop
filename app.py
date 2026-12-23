@@ -4320,6 +4320,8 @@ def main():
         SF.register()  # doble clic en «<sesión>.phootflow» abre la sesión
     except OSError:
         pass
+    from visor import bridge as VB
+    m._visor = VB.install(m, sys.argv)      # «Abrir en…» del Visor, con PhootFlow abierto o recién arrancado (D-284)
     arg = SF.session_arg(sys.argv)
     if arg:
         QTimer.singleShot(0, lambda w=m: w.open_session_file(arg))  # su propia referencia: luego va «del m»

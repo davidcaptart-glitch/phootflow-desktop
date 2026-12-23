@@ -55,9 +55,14 @@ Name: "{autoprograms}\PhootFlow"; Filename: "{app}\PhootFlow.exe"
 Name: "{autodesktop}\PhootFlow"; Filename: "{app}\PhootFlow.exe"; Tasks: escritorio
 
 [Run]
+; el Visor, en «Abrir con» de Windows (solo este usuario)
+Filename: "{app}\PhootFlow.exe"; Parameters: "--registrar"; Flags: runhidden waituntilterminated
 Filename: "{app}\PhootFlow.exe"; Description: "Abrir PhootFlow"; Flags: nowait postinstall skipifsilent
 ; actualización automática (instalación silenciosa lanzada por la propia app): volver a abrirla
 Filename: "{app}\PhootFlow.exe"; Parameters: "{param:ARGS|}"; Flags: nowait skipifnotsilent; Check: Relanzar
+
+[UninstallRun]
+Filename: "{app}\PhootFlow.exe"; Parameters: "--quitar"; Flags: runhidden waituntilterminated; RunOnceId: "visor"
 
 [Code]
 function Relanzar: Boolean;
