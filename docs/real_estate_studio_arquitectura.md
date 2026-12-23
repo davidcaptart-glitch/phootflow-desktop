@@ -184,6 +184,48 @@ PRODUCT y FOOD. En `workspaces/engines.py` aparecen como `perspective` y `hdr_me
 - Medido: 24 MP, ≈ 8 s (ventanas con alineado + paredes + cielo).
 - Sin probar con fotos reales: los umbrales de ventana y de pared salen de escenas sintéticas.
 
+## 4 quater. F5–F7 — motores hechos (sin ventanas: las láminas las dibuja Diseño)
+
+**F5 · Planos** (`realestate/plans.py`, en `doc["plans"]`). Imagen o DXF (con `sketch2d.dxf`: la escala sale de sus
+unidades; si no las dice, se preguntan, nunca se suponen). El plano se enlaza como ficha `plan`; un DXF se dibuja a PNG
+en los resultados. `calibrate` con dos puntos y su medida en metros. Estancias = polígono con nombre y tipo; la
+**superficie es la medida por el usuario** con su fuente (`set_area` no acepta una medida sin fuente); la del dibujo
+solo avisa si no cuadra (más de un 10 %) y **nunca** pasa a los datos de la propiedad. `totals` suma lo medido.
+`save_render` = el plano con nombres, superficies («sin medir») y barra de escala, como ficha `plan` derivada.
+
+**F6 · Material comercial** (`realestate/marketing.py`). Ficha A4, folleto A4 apaisado de tres páginas y publicación
+4:5 como **diseños de Graphics** (no exige FLOW). Solo los datos verificados **con su fuente** (sin fuente no se ponen
+y se avisa); lo que falta no se nombra; fotos elegidas con su resultado más nuevo; el plano entero; cada imagen
+compuesta con su aviso debajo y el pie con la fuente, los avisos y la agencia. `outdated` avisa si los datos, las fotos
+o los planos cambian después (nada se rehace solo).
+
+**F7 · Galería y entrega** (`realestate/delivery.py`). Galería y entrega por Drive con el `module_share` común (como
+PORTRAIT y CELEBRATION). Portales en `assets/realestate/portales.json` con el formato de las tiendas de PRODUCT:
+idealista y pisos.com «sin comprobar» (no dejan leer sus páginas), Fotocasa 1400 px y habitaclia 1600 px de ancho
+comprobados en su dominio el 23-12-2026; la web de la agencia, medida propia. La foto se reduce al ancho (nunca se
+amplía ni se recorta) en `<destino>/Portales/<portal>/`, sin pisar nada ajeno, con `lista.csv` y cancelar. **Aviso de
+composición al pie**: en una franja bajo la foto en la galería y en la web; en un portal solo si admite texto encima
+(`overlay`). habitaclia dice en su ayuda que no admite textos superpuestos ni marcas de agua (sin poder leerla aquí):
+ahí, y donde no se sabe, el aviso va en `aviso_para_el_anuncio.txt` y en la lista para el texto del anuncio.
+
+**Pantallas que faltan** (lámina de Diseño, aprobación de David):
+- *Planos*: el plano grande con zoom; herramienta «Medida» (dos clics + metros), «Estancia» (polígono por clics,
+  nombre y tipo) y la lista de estancias con su superficie medida y su fuente; avisos de `check` (sin escala, sin
+  medir, no cuadra) junto a cada estancia; «Guardar el plano con estancias». Importar DXF pregunta las unidades.
+- *Material comercial*: tres tarjetas (Ficha, Folleto, Redes) con su miniatura, los datos que entrarán y su fuente,
+  los avisos («sin fuente: no se ponen»), «Crear en Graphics» y «Abrir en Graphics»; lo hecho con «⚠ los datos han
+  cambiado» de `outdated`.
+- *Galería y entrega*: qué fotos van (con las compuestas marcadas y su aviso), «Enviar la galería» con caducidad y
+  marca (como PORTRAIT), portales en tarjetas con su medida, «comprobado el…» o «sin comprobar» y si el aviso irá en la
+  foto o en el texto; carpeta de destino, progreso con Cancelar, «Abrir la carpeta», «Subir la entrega a Drive».
+
+**F4 · Staging: qué haría falta** (nada descargado). Una biblioteca de muebles recortados (PNG con alfa, varias vistas:
+frente, ¾ izquierda y derecha) con licencia que permita uso comercial y modificación sin atribución en la imagen
+(p. ej. CC0 de Poly Haven o Kenney, o modelos 3D CC0 pintados con RENDER desde los ángulos que hagan falta), con
+`LEEME` de procedencia por pieza; o que David aporte los suyos. Además: el suelo en perspectiva de la foto
+(`perspective.auto` da las verticales; falta el punto de fuga del suelo), sombra de contacto (`backdrops.contact_shadow`)
+y la luz de la escena (`scene_light.cast_map`). Decisión de David: qué biblioteca y si se pintan desde 3D.
+
 ## 5. Hoja de ruta
 
 | Fase | Contenido |
@@ -192,9 +234,9 @@ PRODUCT y FOOD. En `workspaces/engines.py` aparecen como `perspective` y `hdr_me
 | F2 | Selección y QC: gemelas por dHash, nitidez, horizonte, lista de tomas por tipo de inmueble, estancia propuesta (CLIP con textos de estancias) ✓ |
 | F3 | Color y luz de interior: ventanas (máscara + `scene_light`), blanco de paredes, cielo exterior ✓ |
 | F4 | Staging 2D: biblioteca de muebles con licencia, `scene_compose` (suelo en perspectiva, sombra de contacto, luz), aviso obligatorio |
-| F5 | Planos: importar, calibrar escala, estancias con superficie **medida por el usuario** |
-| F6 | Marketing: ficha y folleto en Graphics/Flow (`flow_merge` con los datos verificados), redes |
-| F7 | Galería y entrega: `flow_share`/Drive, tamaños para portales, avisos de composición en el pie |
+| F5 | Planos: importar, calibrar escala, estancias con superficie **medida por el usuario** (motor ✓) |
+| F6 | Marketing: ficha, folleto y redes en Graphics con los datos verificados (motor ✓) |
+| F7 | Galería y entrega: `module_share`/Drive, tamaños para portales, avisos de composición en el pie (motor ✓) |
 | F8 | Vídeo y recorrido: secuencias con Ken Burns, vertical para redes |
 | F9 | IA generativa opcional (decisión aparte: local con GPU o nube, licencias, aviso `generative`) |
 
