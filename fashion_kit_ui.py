@@ -347,7 +347,9 @@ class ColorwaysBox(QWidget):
         for icon, tip, name in (("plus", "Guardar los colores de ahora como una combinación nueva", "save"),
                                 ("check", "Aplicar la combinación elegida (o doble clic)", "apply"),
                                 ("refresh", "Guardar los colores de ahora en la combinación elegida", "update"),
-                                ("pencil", "Renombrar", "rename"), ("trash", "Borrar la combinación", "delete")):
+                                ("pencil", "Renombrar", "rename"), ("trash", "Borrar la combinación", "delete"),
+                                ("palette", "Combinaciones con los colores de tu marca (no se aplica ninguna)",
+                                 "brand")):
             b = UI.icon_button(icon, tip, size=16)
             b.clicked.connect(lambda _, n=name: self._op(n))
             row.addWidget(b)
@@ -372,8 +374,8 @@ class ColorwaysBox(QWidget):
 
     def _op(self, name: str) -> None:
         it = self.list.currentItem()
-        if name == "save":
-            self.op.emit("save", "")
+        if name in ("save", "brand"):
+            self.op.emit(name, "")
         elif it is not None:
             self.op.emit(name, it.data(Qt.UserRole))
 

@@ -15,6 +15,40 @@ OUT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 
 CREATED = 1797292800.0   # 15/12/2026: fija, para que regenerar no cambie los archivos
 
 GUIDES = [
+    dict(id="brand-marca-en-todo", title="Tu marca en todo PhootFlow: panel, Mi marca y mockups",
+         envs=["graphics", "flow", "vector"], workspaces=["brand"], categories=["branding", "diseno_grafico"],
+         level="inicial", minutes=8, techniques=["identidad de marca", "maquetas"], programs=["Canva", "Illustrator"],
+         actions=["graphics.brand.panel", "graphics.brand.apply_palette", "graphics.brand.apply_fonts",
+                  "graphics.brand.check"],
+         summary="Una sola marca para Graphics, Flow y Vector: ponerla en un documento, saber cuándo ha cambiado y "
+                 "enseñarla en maquetas antes de imprimir nada.",
+         result="El documento con los colores, las letras y el logotipo de tu marca, y unas maquetas para el cliente.",
+         body_md="""## Una marca, en todas partes
+La marca es la misma en Graphics, Flow y Vector: la pestaña **Marca** de cada uno enseña sus colores, sus letras y
+sus logotipos. Aquí no se edita: se edita en Brand Studio o, si no lo tienes, en **Mi marca**.
+
+## 1. Ponerla en un documento
+Abre un diseño y elige la marca arriba del panel. Marca **Colores** y **Letras** (o solo una) y pulsa
+**Poner la marca**. Con **Solo esta página** cambias solo la página que ves; en Vector, **Solo lo elegido**.
+Arrastra un logotipo al lienzo o haz doble clic en él para colocarlo.
+
+## 2. Cuando la marca cambia
+Si alguien cambia un color o las letras, el panel lo dice con el antes y el después. **Actualizar** la vuelve a
+poner (Ctrl+Z lo deshace) y **Dejarlo así** no toca nada. Nada se actualiza solo.
+
+## 3. Comprobar
+**Comprobar** busca colores de fuera de la paleta, letras que no son de la marca, logotipos sobre un fondo en el
+que no se leen y textos con poco contraste. Te dice dónde y cómo arreglarlo; no corrige nada solo.
+
+## 4. Enseñarla en maquetas (Brand Studio)
+En la sección **Mockups** ves tu marca sobre una tarjeta, una taza, una bolsa, una camiseta, un cartel y un
+portátil. Pulsa una para cambiar el logotipo, el color o el tamaño; si el logotipo no se ve, te propone
+**Usar el negativo** u otro color. Marca varias y pulsa **Hacer una lámina** para la presentación, o
+**Seguir en GRAPHICS** para retocarla como un diseño normal.
+
+Las maquetas llevan el rótulo «Simulación, no válida para producción»: enseñan la idea, no sustituyen a una
+prueba de imprenta. Al guardar una imagen con **Guardar imagen…** puedes quitar el rótulo.
+"""),
     dict(id="events-sesion-completa", title="Editar una sesión de eventos de principio a fin",
          envs=["events"], categories=["fotografia.eventos"], level="inicial", minutes=10,
          techniques=["edición por lotes", "selección", "exportación"], programs=["Lightroom"],

@@ -97,6 +97,7 @@ def normalize(doc: dict) -> dict:
     d["client"] = {"name": str(c.get("name") or "")[:120], "ref": str(c.get("ref") or "")[:80],
                    "contact": str(c.get("contact") or "")[:200]}
     d["status"] = d.get("status") if d.get("status") in STATUSES else "draft"
+    d["brand"] = str(d.get("brand") or "")[:64]          # id de la marca de brand_core (fase 7 de BRAND)
     veh = d.get("vehicle")
     d["vehicle"] = {"id": str(veh["id"]), "name": str(veh.get("name") or veh["id"])[:120],
                     "model_version": int(_num(veh.get("model_version"), 1)),

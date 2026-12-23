@@ -172,7 +172,12 @@ class SignageView(QWidget):
         self.notes.setMaximumHeight(110)
         self.notes.textChanged.connect(self._set_notes)
         f.addRow("Estado", self.status)
+        self.brand = QComboBox()
+        self.brand.setToolTip("Las láminas nuevas toman esta marca: en Graphics, el panel «Marca» la abre y avisa "
+                              "si cambia")
+        self.brand.activated.connect(lambda _i: self._set_brand(self.brand.currentData()))
         f.addRow("Cliente", self.client)
+        f.addRow("Marca", self.brand)
         f.addRow("Referencia", self.client_ref)
         f.addRow("Notas", self.notes)
 
@@ -578,6 +583,26 @@ class SignageView(QWidget):
             self.doc["name"] = self.name.text().strip()[:120]
             self._changed("Renombrar")
             self._refresh_project()
+
+    def _fill_brands(self) -> None:
+        from brand_core import store as BS
+        self.brand.blockSignals(True)
+        self.brand.clear()
+        self.brand.addItem("Sin marca", "")
+        try:
+            for s in BS.list_brands(self.cfg):
+                self.brand.addItem(s.get("name") or "Marca sin nombre", s["id"])
+        except OSError:
+            pass
+        i = self.brand.findData((self.doc or {}).get("brand", ""))
+        self.brand.setCurrentIndex(max(0, i))
+        self.brand.blockSignals(False)
+
+    def _set_brand(self, bid: str) -> None:
+        if self._loading or not self.doc or self.doc.get("brand", "") == (bid or ""):
+            return
+        self.doc["brand"] = bid or ""
+        self._changed("Marca", "brand")
 
     def _set_client(self, key: str, value: str) -> None:
         if self._loading or not self.doc or self.doc["client"][key] == value:
@@ -1200,6 +1225,7 @@ class SignageView(QWidget):
             self.client.setText(self.doc["client"]["name"])
         if not self.client_ref.hasFocus():
             self.client_ref.setText(self.doc["client"]["ref"])
+        self._fill_brands()
         if self.notes.toPlainText() != self.doc["notes"]:
             self.notes.setPlainText(self.doc["notes"])
         self.variants.clear()

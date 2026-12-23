@@ -1,0 +1,45 @@
+{
+ "id": "brand-marca-en-todo",
+ "schema": 1,
+ "title": "Tu marca en todo PhootFlow: panel, Mi marca y mockups",
+ "summary": "Una sola marca para Graphics, Flow y Vector: ponerla en un documento, saber cuándo ha cambiado y enseñarla en maquetas antes de imprimir nada.",
+ "body_md": "## Una marca, en todas partes\nLa marca es la misma en Graphics, Flow y Vector: la pestaña **Marca** de cada uno enseña sus colores, sus letras y\nsus logotipos. Aquí no se edita: se edita en Brand Studio o, si no lo tienes, en **Mi marca**.\n\n## 1. Ponerla en un documento\nAbre un diseño y elige la marca arriba del panel. Marca **Colores** y **Letras** (o solo una) y pulsa\n**Poner la marca**. Con **Solo esta página** cambias solo la página que ves; en Vector, **Solo lo elegido**.\nArrastra un logotipo al lienzo o haz doble clic en él para colocarlo.\n\n## 2. Cuando la marca cambia\nSi alguien cambia un color o las letras, el panel lo dice con el antes y el después. **Actualizar** la vuelve a\nponer (Ctrl+Z lo deshace) y **Dejarlo así** no toca nada. Nada se actualiza solo.\n\n## 3. Comprobar\n**Comprobar** busca colores de fuera de la paleta, letras que no son de la marca, logotipos sobre un fondo en el\nque no se leen y textos con poco contraste. Te dice dónde y cómo arreglarlo; no corrige nada solo.\n\n## 4. Enseñarla en maquetas (Brand Studio)\nEn la sección **Mockups** ves tu marca sobre una tarjeta, una taza, una bolsa, una camiseta, un cartel y un\nportátil. Pulsa una para cambiar el logotipo, el color o el tamaño; si el logotipo no se ve, te propone\n**Usar el negativo** u otro color. Marca varias y pulsa **Hacer una lámina** para la presentación, o\n**Seguir en GRAPHICS** para retocarla como un diseño normal.\n\nLas maquetas llevan el rótulo «Simulación, no válida para producción»: enseñan la idea, no sustituyen a una\nprueba de imprenta. Al guardar una imagen con **Guardar imagen…** puedes quitar el rótulo.",
+ "level": "inicial",
+ "minutes": 8,
+ "result": "El documento con los colores, las letras y el logotipo de tu marca, y unas maquetas para el cliente.",
+ "author": "PhootFlow",
+ "origin": "incluida",
+ "premium": false,
+ "version": 1,
+ "created": 1797292800.0,
+ "modified": 1797292800.0,
+ "categories": [
+  "branding",
+  "diseno_grafico"
+ ],
+ "envs": [
+  "graphics",
+  "flow",
+  "vector"
+ ],
+ "workspaces": [
+  "brand"
+ ],
+ "actions": [
+  "graphics.brand.panel",
+  "graphics.brand.apply_palette",
+  "graphics.brand.apply_fonts",
+  "graphics.brand.check"
+ ],
+ "techniques": [
+  "identidad de marca",
+  "maquetas"
+ ],
+ "programs": [
+  "Canva",
+  "Illustrator"
+ ],
+ "recipes": [],
+ "tags": [],
+ "sources": []
+}

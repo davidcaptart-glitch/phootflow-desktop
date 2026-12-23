@@ -187,6 +187,7 @@ def save_face(cfg: str, pid: str, vid: str, d: dict) -> str:
 
 def create(cfg: str, doc: dict, variant: dict, v: dict) -> list[str]:
     """Crea la lámina de una variante: un diseño por cara que aún no lo tenga (nunca pisa uno que exista).
+    Con marca en el proyecto (`doc["brand"]`) cada cara la toma, para el panel «Marca» de Graphics.
     Devuelve las caras creadas y deja `variant["sheet"]`."""
     if variant.get("approved"):
         raise ValueError("La variante está aprobada: duplícala para diseñar otra.")
@@ -196,10 +197,19 @@ def create(cfg: str, doc: dict, variant: dict, v: dict) -> list[str]:
     for face in faces_of(v):
         if os.path.exists(face_path(cfg, doc["id"], variant["id"], face)):
             continue
-        save_face(cfg, doc["id"], variant["id"], new_face_design(v, face, variant))
+        save_face(cfg, doc["id"], variant["id"], _with_brand(cfg, doc, new_face_design(v, face, variant)))
         made.append(face)
     variant["sheet"] = variant["id"]
     return made
+
+
+def _with_brand(cfg: str, doc: dict, d: dict) -> dict:
+    if doc.get("brand"):
+        from brand_core import ecosystem as BE
+        from brand_core import store as BS
+        if BS.exists(cfg, doc["brand"]):
+            BE.stamp(d, BS.load(cfg, doc["brand"]))
+    return d
 
 
 def duplicate(cfg: str, pid: str, src: dict, dst: dict) -> bool:

@@ -1816,6 +1816,22 @@ class FashionView(QWidget):
         elif op == "delete":
             FD.remove_colorway(g, cid)
             self.commit("Borrar combinación de color", what="look")
+        elif op == "brand":                     # fase 7 de BRAND: una combinación por color de la marca activa
+            from brand_core import ecosystem as BE
+            from brand_core import kit as BK
+            from brand_core import model as BM
+            b = BK.active(self.cfg)
+            if not b or not BM.palette(b):
+                QMessageBox.information(self, "Combinaciones de la marca",
+                                        "No hay ninguna marca con colores todavía. Se hace en el panel «Marca» de "
+                                        "Graphics o en Brand Studio.")
+                return
+            n = BE.add_garment_colorways(g, b)
+            if n:
+                self.commit(f"Combinaciones de la marca {b['name']}", what="look")
+            else:
+                QMessageBox.information(self, "Combinaciones de la marca",
+                                        f"La prenda ya tiene las combinaciones de {b['name']}.")
 
     def _wash(self, wid: str, amount: float, _final: bool) -> None:
         g = self.cur()

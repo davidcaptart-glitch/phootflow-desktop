@@ -1,0 +1,68 @@
+{
+  "id": "brand-poner-la-marca",
+  "schema": 1,
+  "name": "Poner tu marca en un diseño",
+  "description": "Pone la paleta y las letras de la marca activa en el diseño abierto y luego lo comprueba.",
+  "inputs": "Un diseño abierto en Graphics y una marca con colores y letras.",
+  "result": "El diseño con los colores y las letras de la marca, y la lista de lo que aún no cuadra.",
+  "author": "PhootFlow",
+  "origin": "incluida",
+  "reviewed": true,
+  "version": 1,
+  "requires": {
+    "grants": [],
+    "min_version": ""
+  },
+  "created": 1797379200.0,
+  "modified": 1797379200.0,
+  "steps": [
+    {
+      "id": "p1",
+      "kind": "automated",
+      "env": "graphics",
+      "action": "graphics.brand.apply_palette",
+      "params": {},
+      "text_md": "Pone la paleta de la marca en todo el diseño.",
+      "confirm": false,
+      "layout": null,
+      "preset": null
+    },
+    {
+      "id": "p2",
+      "kind": "automated",
+      "env": "graphics",
+      "action": "graphics.brand.apply_fonts",
+      "params": {},
+      "text_md": "Pone las letras de la marca en títulos y textos.",
+      "confirm": false,
+      "layout": null,
+      "preset": null
+    },
+    {
+      "id": "p3",
+      "kind": "automated",
+      "env": "graphics",
+      "action": "graphics.brand.check",
+      "params": {},
+      "text_md": "Comprueba el diseño contra la marca. No cambia nada: te dice qué revisar.",
+      "confirm": false,
+      "layout": null,
+      "preset": null
+    }
+  ],
+  "tutorials": [
+    "brand-marca-en-todo"
+  ],
+  "envs": [
+    "graphics"
+  ],
+  "workspaces": [
+    "brand"
+  ],
+  "tags": [
+    "marca",
+    "branding",
+    "paleta",
+    "tipografía"
+  ]
+}

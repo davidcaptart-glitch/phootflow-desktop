@@ -381,8 +381,14 @@ Hecho (23/12/2026) solo lo de las paletas, algorítmico y sin IA: `brand_core/su
 principal en HSL, neutros con su tono, colores dominantes de los logotipos o de una imagen con k-means en Lab y
 variantes del mismo tono que llegan a AA sobre blanco); cada propuesta dice de dónde sale y solo entra en la marca al
 aceptarla (`accept`: como paleta nueva o añadiendo los colores que faltan), con Ctrl+Z. Ventana
-`brand_studio/suggest_ui.py`, botón «Propuestas…» en Color. Pruebas en `tests/test_brand_suggest.py`. Lo demás de
-la fase 7 sigue pendiente.
+`brand_studio/suggest_ui.py`, botón «Propuestas…» en Color. Pruebas en `tests/test_brand_suggest.py`.
+Hecho también (24/12/2026), sin IA: guía de ACADEMY `brand-marca-en-todo` (`workspaces: ["brand"]`, panel «Marca»,
+Mi marca y Mockups) y receta `brand-poner-la-marca` (paleta, letras y comprobar). FASHION y SIGNAGE leen la marca con
+`brand_core/ecosystem.py`: en FASHION, botón de paleta en las combinaciones de color = una combinación por color de la
+marca (el tejido de ese color y el arte en el color que mejor se lee encima), sin aplicar ninguna; en SIGNAGE, campo
+«Marca» del proyecto (`doc["brand"]`) y las láminas nuevas la toman (`d["brand"]`), así el panel «Marca» de Graphics
+abre la marca del documento y avisa si cambia. Mockups (D-326) en `brand_core/mockups.py` + `brand_studio/mockups_ui.py`.
+Pruebas en `tests/test_brand_ecosystem.py` y `tests/test_brand_mockups.py`. Lo de IA de la fase 7 sigue pendiente.
 
 ---
 

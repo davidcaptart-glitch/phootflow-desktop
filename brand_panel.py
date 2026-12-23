@@ -434,6 +434,9 @@ class BrandPanel(QWidget):
         try:
             BK.load(self.cfg)       # migra lo antiguo la primera vez
             self.b = BK.active(self.cfg)
+            r = self.host.ref() if self.host.has_doc() else None   # el documento ya tiene marca: esa
+            if r and r.get("id") and r["id"] != (self.b or {}).get("id") and BS.exists(self.cfg, r["id"]):
+                self.b = BS.load(self.cfg, r["id"])
         except Exception:  # noqa: BLE001
             self.b = None
         studio = has_studio(self.view)

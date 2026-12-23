@@ -134,6 +134,12 @@ class Guides(unittest.TestCase):
         self._check_guide("dtf-primera-plancha", [os.path.join("dtf", f) for f in (
             "view.py", "prep_ui.py", "white_ui.py", "sheet_ui.py", "cut_ui.py", "preflight_ui.py", "export_ui.py")])
 
+    def test_brand_guide(self):
+        self._check_guide("brand-marca-en-todo", ["brand_panel.py", "brand_mine_ui.py", "graphics.py",
+                                                  os.path.join("brand_studio", "mockups_ui.py"),
+                                                  os.path.join("brand_studio", "view.py"),
+                                                  os.path.join("brand_core", "mockups.py")])
+
     def test_portrait_guide(self):
         self._check_guide("portrait-sesion-completa", [os.path.join("portrait", f) for f in (
             "view.py", "delivery_view.py", "privacy_view.py")])
