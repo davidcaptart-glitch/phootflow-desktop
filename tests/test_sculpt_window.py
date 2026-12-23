@@ -183,20 +183,21 @@ class TestSacar(Con):
 
     def test_a_render(self):
         w = self.w
-        w.to_render()
+        self.assertFalse(w.to_render())
         self.assertIn("RENDER", w.ui.toast.text())
         w.shell = mock.Mock()
+        w.shell.render.doc = {"models": {}}
         try:
-            w.model.doc["name"] = 'Bro/te: "1"'
-            w.to_render()
-            self.wait()
-            env, path, back, trip = w.shell.open_in.call_args.args
+            self.assertTrue(w.to_render())
+            for _ in range(1000):
+                if w.shell.render.bring_item.called:
+                    break
+                self.wait(10)
+            self.assertEqual(w.shell.open_in.call_args.args, ("render", None, "sculpt", True))
+            self.assertEqual(w.shell.render.bring_item.call_args.args, ("figure", w.path(), w.model.doc["id"]))
         finally:
             w.shell = None
-        self.assertEqual((env, back, trip), ("render", "sculpt", True))
-        self.assertTrue(os.path.isfile(path))
-        from render3d import scene_glb as SG
-        self.assertEqual(len(SG.load(path)[0]["nodes"]), 15)
+        self.assertTrue(os.path.isfile(w.path()))
 
 
 class TestAcciones(Con):

@@ -98,10 +98,30 @@ class EnElShell(unittest.TestCase):
     def test_a_render_con_vuelta(self):
         self.sh.open_in("sculpt", self.drawing, "vector")
         self.idle()
+        rv = self.sh.render
+
+        def until(ok):
+            end = time.time() + 60
+            while not ok() and time.time() < end:
+                app.processEvents()
+                time.sleep(.005)
+            self.assertTrue(ok(), self.said)
         self.v.to_render()
+        until(lambda: self.sh.env == "render" and not rv.empty)
+        (mid, model), = rv.doc["models"].items()
+        self.assertEqual({k: model["source"][k] for k in ("kind", "item", "linked")}, {"kind": "figure", "item": self.v.model.doc["id"], "linked": True})
+        self.assertEqual(rv.states[mid], "ok")
+        # cambia aquí: allí avisa; y al volver a enviarla se pone al día, no llega otra
+        SO.go_back(self.sh, False)
+        self.v.select(self.v.model.doc["parts"][0]["id"])
+        self.v.change("Color de la parte", color="#123456")
         self.idle()
-        self.assertEqual(self.sh.env, "render", self.said)
-        self.assertFalse(self.sh.render.empty)
+        self.v.save_now(wait=True)
+        rv.check_links()
+        self.assertEqual(rv.states[mid], "modified")
+        self.v.to_render()
+        until(lambda: self.sh.env == "render" and rv.states.get(mid) == "ok")
+        self.assertEqual(list(rv.doc["models"]), [mid])
         self.assertEqual(SO.trip(self.sh)["desde"], "sculpt")
         SO.go_back(self.sh, False)
         self.assertEqual(self.sh.env, "sculpt")

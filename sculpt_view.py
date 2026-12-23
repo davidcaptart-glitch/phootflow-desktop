@@ -10,7 +10,6 @@ deshace: un trazo guarda sus puntos y un cambio de la parte, la receta de antes.
 from __future__ import annotations
 
 import os
-import re
 import sys
 import threading
 import time
@@ -720,7 +719,8 @@ class SculptView(QWidget):
                "parts": [{**{k: copy.deepcopy(v) for k, v in p.items() if k != "rings"}, "rings": p["rings"]} for p in m.doc["parts"]]}
         return D.Model(doc, m.textures, {k: {**x, "pos": x["pos"].copy(), "mask": x["mask"].copy()} for k, x in m._mesh.items()})
 
-    def save_now(self, version: bool = False, wait: bool = False) -> None:
+    def save_now(self, version: bool = False, wait: bool = False, then=None) -> None:
+        """Guarda en otro hilo (o aquí, con `wait`). `then`: lo que va después, solo si se ha podido guardar."""
         self._save.stop()
         if self.fresh or self.busy and not wait:
             if self.busy and not self.fresh:
@@ -747,6 +747,8 @@ class SculptView(QWidget):
                 self.saved = snap.written
                 if did:
                     HL.note("sculpt", said(did))
+                if then:
+                    then()
         if wait:
             try:
                 go()
@@ -891,29 +893,33 @@ class SculptView(QWidget):
             self.ui.say(tr("Exportado y comprobado: ") + os.path.basename(path))
         self.work(lambda: X.export(model, path), end, "Exportando…")
 
-    def to_render(self) -> None:
-        """La figura de ahora, como GLB en su carpeta, abierta en RENDER con vuelta aquí."""
+    def to_render(self) -> bool:
+        """La figura abierta, a RENDER (enlazada: si cambia aquí, allí avisa), con vuelta aquí. Si la escena ya la tiene, se pone al día."""
         if not self.model.doc["parts"]:
-            return
+            self.ui.say("Aún no hay figura que llevar: trae un dibujo")
+            return False
         if self.shell is None or not hasattr(self.shell, "open_in"):
             self.ui.say("RENDER se abre desde la ventana de PhootFlow. Aquí, expórtala en GLB")
-            return
-        model = self.model
-        folder = os.path.join(ST.STORE.project_dir(self.cfg, model.doc["id"]), "render")
-        name = re.sub(r'[<>:"/\\|?*\x00-\x1f]+', " ", model.doc["name"]).strip(" .")[:80] or "Figura"
-        path = os.path.join(folder, name + ".glb")
+            return False
+        if self.busy:
+            self.ui.say("Espera un momento: aún está calculando")
+            return False
+        item, path = self.model.doc["id"], self.path()
 
         def go():
-            os.makedirs(folder, exist_ok=True)
-            X.export(model, path)
-
-        def end(_got, err):
-            if err is None:
-                self.save_now()
-                self.shell.open_in("render", path, "sculpt", True)
-            elif not isinstance(err, PG.Cancelled):
-                self._warn(tr("No se ha podido llevar a RENDER: ") + str(err))
-        self.work(go, end, "Llevando a RENDER…")
+            if not self.shell.open_in("render", None, "sculpt", True):
+                return
+            rv = self.shell.render
+            mid = next((m for m, x in rv.doc["models"].items() if (x.get("source") or {}).get("linked") and x["source"].get("kind") == "figure"
+                        and x["source"].get("item") == item), None)
+            if mid is None:
+                rv.bring_item("figure", path, item)
+            else:
+                rv.compare_got.pop(mid, None)                # lo que hubiera leído es de antes
+                rv.update_model(mid)
+        self.fresh = False
+        self.save_now(then=go)
+        return True
 
     # ------------------------------------------------------------------ ventana
     @staticmethod
