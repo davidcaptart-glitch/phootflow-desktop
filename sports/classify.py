@@ -12,7 +12,8 @@ junto a la sesión (`sports.assign`):
   Sin proveedor, no se intenta.
 - **Secuencias de acción**: disparos seguidos (≤ `SEQ_GAP` s) del mismo encuadre o con el sujeto moviéndose.
 
-Sin biometría: no mira caras. Todo es sugerencia; confirmar es cosa de la persona. Una foto cuya firma de análisis
+Caras: solo si se pasa `faces` (`sports.faces.matcher`, con el permiso de cada deportista y los dos interruptores);
+si no, no mira caras. Todo es sugerencia; confirmar es cosa de la persona. Una foto cuya firma de análisis
 no cambió no se vuelve a medir (salvo `force`), pero sí se recalculan sus sugerencias (por si cambió la plantilla).
 """
 from __future__ import annotations
@@ -200,7 +201,7 @@ def sequences(rows: dict) -> dict[str, int]:
 
 # ------------------------------------------------------------------ la sesión entera
 def classify_session(doc: dict, event: dict, session: dict, ai=None, reader=None, progress=None,
-                     cancelled=lambda: False, force: bool = False, skip_discarded: bool = True) -> dict:
+                     cancelled=lambda: False, force: bool = False, skip_discarded: bool = True, faces=None) -> dict:
     """Mide y sugiere en una sesión de Events del evento y lo guarda en su `sports.json`. Devuelve un resumen:
     {"photos", "measured", "skipped", "teams": {ref: n}, "athletes": n, "sequences", "other_sport": [nombres],
     "missing_colors", "bibs": bool, "cancelled"}."""
@@ -215,7 +216,7 @@ def classify_session(doc: dict, event: dict, session: dict, ai=None, reader=None
     names = sorted(n for n in rows if n not in discarded)
     summary = {"photos": len(names), "measured": 0, "skipped": len(discarded & set(rows)), "teams": {},
                "athletes": 0, "sequences": 0, "other_sport": [], "missing_colors": missing_colors(doc, event),
-               "bibs": reader is not None, "cancelled": False}
+               "bibs": reader is not None, "faces": faces is not None, "cancelled": False}
     for i, name in enumerate(names):
         if cancelled():
             summary["cancelled"] = True
@@ -225,8 +226,10 @@ def classify_session(doc: dict, event: dict, session: dict, ai=None, reader=None
         prev = d["photos"].get(name) or {}
         fresh = (not force and prev.get("sig") == r.get("sig") and "people" in prev
                  and (prev.get("bibs") or reader is None) and (prev.get("discipline") or ai is None))
-        if not fresh:
+        img = None
+        if not fresh or faces is not None:
             img = load_image(session, name, data)
+        if not fresh:
             if img is not None:
                 m = measure(img, data, ai, reader)
                 m["sig"], m["bibs"] = r.get("sig"), reader is not None
@@ -235,6 +238,12 @@ def classify_session(doc: dict, event: dict, session: dict, ai=None, reader=None
                 d["photos"][name] = prev = m
                 summary["measured"] += 1
         made = suggest_photo(d, name, prev, pals, athletes)
+        by_face = faces.suggest(d, name, img) if faces is not None and img is not None else set()
+        made |= by_face                                # las caras se miran y se olvidan: nada va a `photos`
+        for a in d["assign"]:                          # lo que la cara reforzó y esta vez no
+            if a["photo"] == name and "face" in a and ("athlete", a["ref"]) not in by_face:
+                a.pop("face", None)
+                a.pop("face_note", None)
         SA.drop_stale(d, name, made)
         disc = prev.get("discipline") or []
         if sport and disc and disc[0] != sport and disc[1] >= DISC_MIN_P:

@@ -34,7 +34,7 @@ def person(seed: int) -> np.ndarray:
 
 def near(v: np.ndarray, sim: float, seed: int = 0) -> np.ndarray:
     """Otro vector con parecido `sim` (coseno) a `v`."""
-    r = np.random.default_rng(seed).normal(size=v.size).astype(np.float32)
+    r = np.random.default_rng(10_000 + seed).normal(size=v.size).astype(np.float32)   # otra semilla que person()
     r -= r.dot(v) * v
     r = unit(r)
     return unit(sim * v + np.sqrt(max(0.0, 1 - sim * sim)) * r)
@@ -154,6 +154,128 @@ class Referencias(Base):
             self.assertIn("modelo", r.why)
         finally:
             E.FACES["ready"] = ready
+
+
+# ------------------------------------------------------------------ en los partidos
+YELLOW, GREY = (230, 200, 20), (128, 128, 128)
+
+
+class Partido(Base):
+    """Un partido con tres fotos sintéticas; el describidor «ve» una cara distinta según el color de la camiseta."""
+
+    def setUp(self):
+        super().setUp()
+        from tests.test_sports_classify import RED, BLUE, FakeReader, person_img
+        self.RED, self.BLUE, self.reader = RED, BLUE, FakeReader()
+        d = self.doc
+        SM.update(d, "athletes", self.ana["id"], number="10")
+        SM.update(d, "teams", self.team["id"], colors="Rojo")
+        self.otro = SM.add(d, "teams", name="Cadete")
+        self.leo2 = SM.add(d, "athletes", name="Pau", teams=[self.otro["id"]])   # no juega este partido
+        SM.grant_faces(d, self.leo2["id"], "Pau", "2026-12-01")
+        SM.grant_faces(d, self.leo["id"], "Marta (madre)", "2026-12-01")
+        for who, seed in ((self.ana, 1), (self.leo, 2), (self.leo2, 3)):
+            r = SF.add_reference(self.cfg, d, who["id"], self.img, describer=fake((person(seed), 120, 200)))
+            self.assertTrue(r.ok, r.why)
+        self.ev = SM.add(d, "events", teams=[self.team["id"]], rival="CF Rival")
+        folder = os.path.join(self.dir, "Partido")
+        os.makedirs(folder)
+        self.ses = SM.link_session(d, self.ev["id"], folder)
+        self.work = os.path.join(folder, "Editadas", ".phootflow")
+        os.makedirs(self.work)
+        rows = {}
+        for name, color in (("a.arw", RED), ("b.arw", BLUE), ("c.arw", YELLOW)):
+            prev = os.path.join(self.work, name + ".prev.jpg")
+            objs = person_img([color], prev)
+            rows[name] = {"sig": "s-" + name, "data": {"objects": objs, "preview_path": prev,
+                                                       "when": "2026-12-15T10:00:00",
+                                                       # lo que pudiera traer Events: no se usa
+                                                       "people": {"v": 1, "b": [[0, 0, 1, 1, 90, 0.9, 99]],
+                                                                  "e": SF._enc(person(3))}}}
+        with open(os.path.join(self.work, "analisis.json"), "w", encoding="utf-8") as fh:
+            json.dump(rows, fh)
+        self.seen = []
+
+    def describer(self, img):
+        """Camiseta roja: Ana (parecido 0,8). Azul: un desconocido. Amarilla: Pau, que no juega este partido."""
+        c = tuple(int(x) for x in (np.asarray(img)[140, 140] * 255).round())
+        self.seen.append(c)
+        if abs(c[0] - self.RED[0]) < 30 and c[2] < 100:
+            return [SF.Face((0, 0, 90, 90), 90, 200, near(person(1), 0.8, 1))]
+        if abs(c[2] - self.BLUE[2]) < 30:
+            return [SF.Face((0, 0, 90, 90), 90, 200, person(99))]
+        return [SF.Face((0, 0, 90, 90), 90, 200, near(person(3), 0.9, 2))]
+
+    def run_classify(self, with_faces=True, reader=None):
+        import sports.classify as SCL
+        m = SF.matcher(self.cfg, self.doc, self.ev, SCL.event_athletes(self.doc, self.ev), describer=self.describer) \
+            if with_faces else None
+        SCL.classify_session(self.doc, self.ev, self.ses, reader=reader, faces=m)
+        return SA.load(PS_out(self.ses), club=self.doc["id"], event=self.ev["id"])
+
+    def test_propone_solo_a_los_del_partido(self):
+        d = self.run_classify()
+        self.assertEqual(len(self.seen), 3)                       # se calculan aquí, no de analisis.json
+        face = [(a["photo"], a["ref"], a["state"]) for a in d["assign"] if a["source"] == "face"]
+        self.assertEqual(face, [("a.arw", self.ana["id"], "suggested")])   # ni el desconocido ni Pau
+        a = SA.find(d, "a.arw", "athlete", self.ana["id"])
+        self.assertAlmostEqual(a["score"], 0.8, delta=0.02)
+        self.assertIn("referencia", a["note"])
+        raw = open(SA.path_of(PS_out(self.ses)), encoding="utf-8").read()
+        self.assertNotIn(SF._enc(person(99))[:20], raw)          # del desconocido no queda nada
+        for row in d["photos"].values():                         # lo medido: personas de YOLOX, sin caras
+            self.assertFalse({"faces", "face", "emb", "e"} & set(row))
+            self.assertTrue(all(set(p) <= {"box", "score", "kit", "bibs"} for p in row.get("people", [])))
+        SA.reject(d, a["id"])                                     # rechazada: no vuelve
+        SA.save(PS_out(self.ses), d)
+        d = self.run_classify()
+        self.assertEqual(SA.find(d, "a.arw", "athlete", self.ana["id"])["state"], "rejected")
+
+    def test_se_combina_con_el_dorsal(self):
+        d = self.run_classify(reader=self.reader)
+        a = SA.find(d, "a.arw", "athlete", self.ana["id"])
+        self.assertEqual(a["source"], "bib")                      # la razón de siempre, y la cara la refuerza
+        self.assertAlmostEqual(a["face"], 0.8, delta=0.02)
+        self.assertIn("referencia", a["face_note"])
+        d = self.run_classify(with_faces=False, reader=self.reader)
+        a = SA.find(d, "a.arw", "athlete", self.ana["id"])
+        self.assertNotIn("face", a)                               # sin caras: solo el dorsal
+
+    def test_retirar_borra_lo_no_confirmado(self):
+        d = self.run_classify(reader=self.reader)
+        a = SA.find(d, "a.arw", "athlete", self.ana["id"])
+        SA.confirm(d, a["id"])
+        SA.save(PS_out(self.ses), d)
+        SM.revoke_faces(self.doc, self.ana["id"])
+        SF.sync(self.cfg, self.doc)
+        d = SA.load(PS_out(self.ses), club=self.doc["id"], event=self.ev["id"])
+        self.assertEqual(SA.find(d, "a.arw", "athlete", self.ana["id"])["state"], "confirmed")   # a mano: se queda
+        self.assertEqual(SF.ref_count(self.cfg, self.doc, self.ana["id"]), 0)
+        self.assertIsNone(SF.matcher(self.cfg, self.doc, self.ev, [self.ana], describer=self.describer))
+
+    def test_apagar_borra_las_sugerencias(self):
+        self.run_classify()
+        SM.set_face_recognition(self.doc, False)
+        self.assertIsNone(SF.matcher(self.cfg, self.doc, self.ev, [self.ana]))
+        n = SF.sync(self.cfg, self.doc)
+        self.assertEqual(n["suggestions"], 1)
+        self.assertFalse(os.path.exists(SF.refs_path(self.cfg, self.doc["id"])))
+        d = SA.load(PS_out(self.ses), club=self.doc["id"], event=self.ev["id"])
+        self.assertFalse([a for a in d["assign"] if a["source"] == "face"])
+
+    def test_hermanos(self):
+        """Si una cara se parece casi igual a dos, se proponen los dos y se dice."""
+        m = SF.Matcher({"ana": person(1)[None], "eva": near(person(1), 0.97, 5)[None]}, {"ana": "Ana", "eva": "Eva"},
+                       describer=lambda img: [SF.Face((0, 0, 90, 90), 90, 200, near(person(1), 0.85, 6))])
+        d = SA.empty("c", "e")
+        self.assertEqual(m.suggest(d, "x.arw", self.img), {("athlete", "ana"), ("athlete", "eva")})
+        self.assertTrue(all("casi igual" in a["note"] for a in d["assign"]))
+        self.assertIn("Eva", SA.find(d, "x.arw", "athlete", "ana")["note"])
+
+
+def PS_out(session):
+    from workspaces import photo_sessions as PS
+    return PS.out_dir(session)
 
 
 if __name__ == "__main__":

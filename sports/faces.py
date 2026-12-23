@@ -281,3 +281,67 @@ def sync(cfg: str, doc: dict, today: dt.date | None = None) -> dict:
 def forget_club(cfg: str, club_id: str) -> None:
     """Al borrar un club: sus referencias fuera (la papelera del club no las lleva)."""
     SecretFile(refs_path(cfg, club_id), ENTROPY).delete()
+
+
+# ------------------------------------------------------------------ proponer en los partidos
+class Matcher:
+    """Las referencias de los deportistas de un evento, en memoria mientras se clasifica. `suggest` mira las caras de
+    una foto, propone y olvida. Se crea con `matcher` (None si no hay a quién buscar)."""
+
+    def __init__(self, refs: dict, names: dict, describer=None):
+        self.refs = refs                  # {deportista: matriz de vectores (n × 128)}
+        self.names = names
+        self.describer = describer or describe
+
+    def suggest(self, d: dict, photo: str, img) -> set:
+        """Sugerencias por cara en `photo` (en `d`, el `sports.json` de la sesión). Devuelve {("athlete", id)}."""
+        try:
+            faces = self.describer(img)
+        except (ValueError, RuntimeError):
+            return set()
+        best: dict[str, tuple[float, str]] = {}
+        for f in faces:
+            sims = sorted(((float(np.max(m @ f.emb)), aid) for aid, m in self.refs.items()), reverse=True)
+            del f           # la cara de esta foto: comparada y fuera (de nadie de la lista no queda nada)
+            if not sims or sims[0][0] < MATCH:
+                continue
+            (s1, a1), rest = sims[0], sims[1:]
+            twins = [(s, a) for s, a in rest if s >= MATCH and s1 - s < MARGIN]
+            if not twins:
+                why = f"Se parece a sus fotos de referencia ({s1:.0%})"
+                if s1 > best.get(a1, (0.0, ""))[0]:
+                    best[a1] = (s1, why)
+                continue
+            group = [(s1, a1)] + twins
+            for s, aid in group:
+                others = ", ".join(self.names[x] for _, x in group if x != aid)
+                why = f"Se parece casi igual a {others}: revisa quién es ({s:.0%})"
+                if s > best.get(aid, (0.0, ""))[0]:
+                    best[aid] = (s, why)
+        faces.clear()
+        made = set()
+        for aid, (score, why) in best.items():
+            a = SA.find(d, photo, "athlete", aid)
+            if a is not None and a["state"] == "suggested" and a["source"] != "face":
+                a["face"], a["face_note"] = round(score, 3), why     # otra razón (dorsal): la cara la refuerza
+            else:
+                SA.suggest(d, photo, "athlete", aid, "face", score, note=why)
+            made.add(("athlete", aid))
+        return made
+
+
+def matcher(cfg: str, doc: dict, event: dict, athletes: list[dict], describer=None,
+            today: dt.date | None = None) -> Matcher | None:
+    """Prepara la búsqueda por cara de un evento: solo `athletes` (los de los equipos del partido) con autorización
+    vigente y referencia. None si está apagado o no hay nadie."""
+    if not active(doc):
+        return None
+    sync(cfg, doc, today)
+    stored = _read(cfg, doc["id"])["athletes"]
+    refs, names = {}, {}
+    for a in athletes:
+        rec = stored.get(a["id"])
+        if rec and rec["emb"] and SM.face_auth_ok(doc, a, today)[0] and rec.get("auth") == _auth_key(a):
+            refs[a["id"]] = np.stack([_dec(x) for x in rec["emb"]])
+            names[a["id"]] = a["name"]
+    return Matcher(refs, names, describer) if refs else None
