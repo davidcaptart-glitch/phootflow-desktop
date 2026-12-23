@@ -1,0 +1,61 @@
+# El cuerpo 3D: qué hay que bajar de MakeHuman
+
+Preparado el 23/12/2026 para las decisiones D-207 (un cuerpo común), D-208 (MakeHuman, hombre y mujer), D-209 (FASHION prueba prendas en
+él) y D-245 (ningún cuerpo de niño en TATTOO). **No se ha guardado ningún archivo.** La lista sale del índice público del repositorio.
+
+## La petición, en una frase
+
+Bajar **453 archivos, 45,1 MB en total**, del repositorio oficial de MakeHuman, todos con licencia **CC0** (se pueden usar, cambiar y
+vender dentro de PhootFlow sin pagar ni citar). No se instala nada y no se ejecuta nada de ellos.
+
+| Qué | Archivos | Tamaño | Para qué |
+|---|---|---|---|
+| Malla base | 1 | 1,7 MB | El cuerpo: 19 158 puntos, con el mapa para las texturas |
+| Esqueleto, pesos y una pose | 3 | 1,1 MB | Doblar brazos y piernas |
+| Cómo se combinan las formas | 1 | 0,02 MB | La tabla de MakeHuman |
+| Formas generales de adulto | 96 | 30,4 MB | Hombre y mujer, altura, peso, músculo, proporciones y origen |
+| Formas del cuerpo | 264 | 10,1 MB | Brazos, piernas, torso, cadera, cuello y medidas |
+| Formas del pecho, de adulta | 84 | 1,0 MB | Lo mismo, para el pecho |
+| Ojos | 4 | 0,8 MB | Para que la cara no salga hueca |
+
+- **Página de origen:** <https://github.com/makehumancommunity/makehuman>
+- **Versión fija:** `a8bc2d54ff0ac92e78ff71431b1023eda42bf482` (26/06/2024, la última). La última numerada es la v1.3.0.
+- **Lista exacta, con el tamaño y la huella de cada uno:** [`makehuman_archivos.tsv`](makehuman_archivos.tsv). Cada archivo se baja de
+  `https://raw.githubusercontent.com/makehumancommunity/makehuman/<versión>/makehuman/data/<ruta>` y se rechaza si su huella no coincide.
+- **Dónde irían:** a la carpeta de modelos de PhootFlow en el PC. No al repositorio.
+
+## La licencia
+
+| Archivos | Licencia | Dónde lo dice |
+|---|---|---|
+| Malla y ojos | CC0 1.0 | [LICENSE.md](https://github.com/makehumancommunity/makehuman/blob/a8bc2d54ff0ac92e78ff71431b1023eda42bf482/LICENSE.md): «base mesh and proxies»; además, dentro de `base.obj` y de `high-poly.mhclo` |
+| Formas (`.target`) | CC0 1.0 | LICENSE.md: «Targets and modifiers»; además, en la cabecera de cada carpeta mirada |
+| Esqueleto y pesos | CC0 | Dentro de los dos archivos |
+| Pose y tabla de combinación | CC0 1.0 | LICENSE.md; dentro no lo repiten |
+
+De los `.target` se ha leído **uno por carpeta en cinco carpetas**, no los 444. Al bajarlos, el descargador debe comprobar la línea CC0 de cada uno y
+apartar el que no la tenga.
+
+**No se toca:** el programa de MakeHuman y sus imágenes de botones y deslizadores (AGPL), ni los paquetes CC BY de su comunidad. La forma de
+combinar las formas se escribe de nuevo en PhootFlow, sin copiar su código.
+
+## Solo adultos
+
+- La lista no lleva ninguno de los 228 archivos `baby` y `child`. Tampoco se podrán generar esos cuerpos a partir de lo bajado.
+- En MakeHuman, «young» son **25 años**; por debajo mezcla con las formas de niño. Sin ellas, **la edad mínima del cuerpo es 25**.
+- Las formas de persona mayor (hasta 90 años) son otros 168 archivos y 30,4 MB. No hacen falta para empezar.
+
+## Lo que se pedirá más adelante, aparte
+
+- **Piel con fotos:** los paquetes oficiales [skins01](https://static.makehumancommunity.org/assets/assetpacks/skins01.html) (mujer, 104 MB) y
+  [skins02](https://static.makehumancommunity.org/assets/assetpacks/skins02.html) (hombre, 76 MB), CC0 según su página. De momento, la piel es la que ya
+  calcula PhootFlow. No se ha mirado su contenido; algunas llevan genitales.
+- **Otra fuente posible:** [MPFB2](https://github.com/makehumancommunity/mpfb2), del mismo equipo y más activa, con las formas comprimidas (unas tres veces
+  menos). No se propone: los originales se pueden leer y comprobar uno a uno.
+
+## Pregunta para David
+
+> **¿Bajo el cuerpo 3D de MakeHuman?** 453 archivos, 45,1 MB, de su repositorio oficial de GitHub, licencia CC0, hombre y mujer, solo adultos
+> desde 25 años.
+>
+> A) Sí (recomendado) · B) Sí, y también las formas de persona mayor (75,5 MB en total) · C) Todavía no

@@ -1,0 +1,454 @@
+# MakeHuman, commit a8bc2d54ff0ac92e78ff71431b1023eda42bf482, carpeta makehuman/data/ · ruta, bytes, huella git (blob SHA-1), para qué
+3dobjs/base.obj	1749303	d26635e9326e3cca30778fd7b9c00062b03cce09	malla
+eyes/high-poly/high-poly.mhclo	72490	22bc5f77f398c59088804f7f4c9bb0e39d38661d	ojos
+eyes/high-poly/high-poly.obj	100882	01562a9caf4dca9ebb1fd5c24db083c17e724330	ojos
+eyes/materials/brown.mhmat	1247	4935d95e41a628307ed01278908c0fe48220b031	ojos
+eyes/materials/brown_eye.png	610817	bda1b4b0d94f4b7b34ca4f58063eab04f05cd2e7	ojos
+modifiers/modeling_modifiers.json	17484	6cff6af98d4e7fa11b007b220d50dc1a627fc654	cómo se combinan
+poses/tpose.bvh	44727	63873c3d95292d9c3cefa182200abaeef5f54899	pose
+rigs/default.mhskel	117790	b02cbecae00143856410d7561adf006d83bf9b3e	esqueleto
+rigs/default_weights.mhw	897521	66185806afacf87749be8e5cf6dbf66496b2a6b0	pesos
+targets/armslegs/l-foot-scale-decr.target	37491	994d17447701b2ecc25979044302a5648e8f05c8	formas del cuerpo
+targets/armslegs/l-foot-scale-depth-decr.target	25784	067b3b95a35e5ec5fc1d1fb5d9a998107893ac79	formas del cuerpo
+targets/armslegs/l-foot-scale-depth-incr.target	24570	847e1d78ef03ba313ac968dadfae65b0c272380f	formas del cuerpo
+targets/armslegs/l-foot-scale-horiz-decr.target	25216	7d76648f9200ca4a7984bbda9fc954c2d7d20d6d	formas del cuerpo
+targets/armslegs/l-foot-scale-horiz-incr.target	25139	fdad29baf30632d03859856db9c640650ce5629c	formas del cuerpo
+targets/armslegs/l-foot-scale-incr.target	35666	57d2fdd5700589f8743d13f08ae591df428405cf	formas del cuerpo
+targets/armslegs/l-foot-scale-vert-decr.target	24142	8fe079327d8d16b36a49f73e2a4d6886838d1359	formas del cuerpo
+targets/armslegs/l-foot-scale-vert-incr.target	25512	1101ef159b6b5c0835dfc1810ab69bc03cce1c06	formas del cuerpo
+targets/armslegs/l-foot-trans-backward.target	34307	6bd90a7631914fe0778bbc3f8f21232bdb1a3c44	formas del cuerpo
+targets/armslegs/l-foot-trans-down.target	25664	72787a8dd1665c793497909971cc7563f369fe78	formas del cuerpo
+targets/armslegs/l-foot-trans-forward.target	32201	277dcab2d230fa61b972ae369b7de631d3dee54a	formas del cuerpo
+targets/armslegs/l-foot-trans-in.target	27705	98a75d86e6506c39e4cba0a1c775c0c014dd0ee7	formas del cuerpo
+targets/armslegs/l-foot-trans-out.target	29569	3ef4171a07ba68c893d7677544de87fb36b561af	formas del cuerpo
+targets/armslegs/l-foot-trans-up.target	25766	86cbce79c67aaa45a4c8cbc19865a6260669f9e2	formas del cuerpo
+targets/armslegs/l-hand-fingers-diameter-decr.target	30148	03133c6ef4c399240911f67e30d675762d741686	formas del cuerpo
+targets/armslegs/l-hand-fingers-diameter-incr.target	30945	dde38281416666b26a392a54a0a78060e8fc97c4	formas del cuerpo
+targets/armslegs/l-hand-fingers-distance-decr.target	30351	1b19a1b74fccd9b76f08d78109f85b63264a9b25	formas del cuerpo
+targets/armslegs/l-hand-fingers-distance-incr.target	30346	59925c29b8d78197d11f73cfc4b4048faa94e291	formas del cuerpo
+targets/armslegs/l-hand-fingers-length-decr.target	30732	225e2c124c96c0d2fcb48f8d53599b4024771d94	formas del cuerpo
+targets/armslegs/l-hand-fingers-length-incr.target	29122	09681976d8b2d9826f69063894a5197edaf20442	formas del cuerpo
+targets/armslegs/l-hand-scale-decr.target	41816	d0818dbd1e4877912629c24d31d459fe31112907	formas del cuerpo
+targets/armslegs/l-hand-scale-incr.target	40538	24782061e8fe3b1ecc46221c766cc0d25b8f1ef3	formas del cuerpo
+targets/armslegs/l-hand-trans-in.target	44279	43a90c973dbb7a761e11c310a67733d461baa8bb	formas del cuerpo
+targets/armslegs/l-hand-trans-out.target	40879	f354a5f21f67a703ebf8aafca9f6c403c1f4fd50	formas del cuerpo
+targets/armslegs/l-leg-valgus-decr.target	22545	30ae1c9937b0f256233769a756f74e9939b2a3bb	formas del cuerpo
+targets/armslegs/l-leg-valgus-incr.target	16852	a996da6fc0362d92363bb72cee27826c7aab6df5	formas del cuerpo
+targets/armslegs/l-lowerarm-fat-decr.target	6903	8a67d0709ffe7ecfea77e2ed82ecd90ff4c1e29b	formas del cuerpo
+targets/armslegs/l-lowerarm-fat-incr.target	13422	cf9d0db695f80c8f1bf69f81363fc3cb00f10c2e	formas del cuerpo
+targets/armslegs/l-lowerarm-muscle-decr.target	5306	cecfb29d9a995a96c4f654a8f274ca4f787e891e	formas del cuerpo
+targets/armslegs/l-lowerarm-muscle-incr.target	5706	92a959281fd60f90424d30f415f5f71a17194bce	formas del cuerpo
+targets/armslegs/l-lowerarm-scale-depth-decr.target	9771	81a30b187704b009ea53fa943bb7d8cf25da6a80	formas del cuerpo
+targets/armslegs/l-lowerarm-scale-depth-incr.target	9554	43bfc180292affcaf22a5f58a45834836b13c035	formas del cuerpo
+targets/armslegs/l-lowerarm-scale-horiz-decr.target	46539	32cedd7ff3847c6815d4740278cd7b3ad154ceae	formas del cuerpo
+targets/armslegs/l-lowerarm-scale-horiz-incr.target	42666	feac050e7ec377f269c7d44037e7677dd2f434b9	formas del cuerpo
+targets/armslegs/l-lowerarm-scale-vert-decr.target	8956	f73c042729e3efd60061361251efa73bc835fe42	formas del cuerpo
+targets/armslegs/l-lowerarm-scale-vert-incr.target	8395	8ef14ff2967d7617cd47f732c01e26e453ee5d3d	formas del cuerpo
+targets/armslegs/l-lowerleg-fat-decr.target	6606	77d524d65ded0070c90f87df7652566ddf62011a	formas del cuerpo
+targets/armslegs/l-lowerleg-fat-incr.target	8639	c2bee91c51de04365869d8c70109b6683c7322bd	formas del cuerpo
+targets/armslegs/l-lowerleg-muscle-decr.target	6512	b6006b7e52d19dfc1ea8abac57aafcf129ef9afe	formas del cuerpo
+targets/armslegs/l-lowerleg-muscle-incr.target	7083	1bf7eec202cb0507761a45e31895e8b18b16891f	formas del cuerpo
+targets/armslegs/l-lowerleg-scale-depth-decr.target	10280	c3b8368f9be0305659587b4e20efd77297e556cf	formas del cuerpo
+targets/armslegs/l-lowerleg-scale-depth-incr.target	12948	4c4799aa667f926e2dc5217523a53b92242b2454	formas del cuerpo
+targets/armslegs/l-lowerleg-scale-horiz-decr.target	7995	1e74cd8bb2a52e9ca821cc4d5380a4bd0ef0ab4a	formas del cuerpo
+targets/armslegs/l-lowerleg-scale-horiz-incr.target	10386	357e25f60bd72d24cc1a7b6ede9f66c92f2eb251	formas del cuerpo
+targets/armslegs/l-lowerleg-scale-vert-decr.target	35551	cc2447673b29a66b38dbbbf9a872c60417890eab	formas del cuerpo
+targets/armslegs/l-lowerleg-scale-vert-incr.target	37234	4d59920dcec50e1e4edf5c2fcb0685faf70c0be3	formas del cuerpo
+targets/armslegs/l-upperarm-fat-decr.target	12917	ecb733833ef2e46e448a54f8481c416acf14d6df	formas del cuerpo
+targets/armslegs/l-upperarm-fat-incr.target	13437	a91c7e5fb4088ec533d3b6529f090b66c5c5f1fb	formas del cuerpo
+targets/armslegs/l-upperarm-muscle-decr.target	7128	3efebde1459bc7abe30307f7b037e24d6749cc1e	formas del cuerpo
+targets/armslegs/l-upperarm-muscle-incr.target	6926	6d60be62441dddd428523bf1c1f01bb78a237631	formas del cuerpo
+targets/armslegs/l-upperarm-scale-depth-decr.target	6452	396626806062c722e483e743960fd95bee37ebe6	formas del cuerpo
+targets/armslegs/l-upperarm-scale-depth-incr.target	6479	1193bd6dfe0e9ed4d2e3ccfa2e1657851333f9df	formas del cuerpo
+targets/armslegs/l-upperarm-scale-horiz-decr.target	44043	9dbf7343daa96947e33ac4648e6f5a996e840910	formas del cuerpo
+targets/armslegs/l-upperarm-scale-horiz-incr.target	41574	3414d2c69871f3cc4eef2f329d5734c6ec2bd261	formas del cuerpo
+targets/armslegs/l-upperarm-scale-vert-decr.target	6141	25a1dae890ae95b961271e7fc54a6b1d1fb5e7b5	formas del cuerpo
+targets/armslegs/l-upperarm-scale-vert-incr.target	6085	6c18548a14161fa3995620bbeb814b2ee82d8ba0	formas del cuerpo
+targets/armslegs/l-upperarm-shoulder-muscle-decr.target	1973	bb5321a24056065705c761485b9c38e187e65cee	formas del cuerpo
+targets/armslegs/l-upperarm-shoulder-muscle-incr.target	5387	8b7a68ae1755075505aae515a367e9ba57312653	formas del cuerpo
+targets/armslegs/l-upperleg-fat-decr.target	9846	840c3c3df777cfdb64e699244679178d2248f094	formas del cuerpo
+targets/armslegs/l-upperleg-fat-incr.target	21834	a47b2867e606044568ce44a6ab377c09eaefb481	formas del cuerpo
+targets/armslegs/l-upperleg-muscle-decr.target	9314	dbd5bf11a8d0352269813a001fbfef4a1559437f	formas del cuerpo
+targets/armslegs/l-upperleg-muscle-incr.target	10261	534e022f995865ebfe5ac6b8f03107c5dbf81e57	formas del cuerpo
+targets/armslegs/l-upperleg-scale-depth-decr.target	8626	b90497fbdc41676cb4b91eab04b02f1b4f9c6463	formas del cuerpo
+targets/armslegs/l-upperleg-scale-depth-incr.target	8883	48fbe3b204d0a8151052a24e2611c440959067b4	formas del cuerpo
+targets/armslegs/l-upperleg-scale-horiz-decr.target	9541	e01682b598b0738820199bcb0f0c1f8aada18b42	formas del cuerpo
+targets/armslegs/l-upperleg-scale-horiz-incr.target	12354	a9842ac1dd07089d292329f23204345e2f830fc3	formas del cuerpo
+targets/armslegs/l-upperleg-scale-vert-decr.target	13080	bd2965563dd7583ace21b18b7a911d79d35aa144	formas del cuerpo
+targets/armslegs/l-upperleg-scale-vert-incr.target	10553	341c0cad2fde51528403393af24a4e1f81857fbe	formas del cuerpo
+targets/armslegs/lowerlegs-height-decr.target	59660	0babdf20a85a7a0eeb4a9768190ac6617af7793f	formas del cuerpo
+targets/armslegs/lowerlegs-height-incr.target	75540	015a59810620d93f87dd2fe814741939bf047c79	formas del cuerpo
+targets/armslegs/r-foot-scale-decr.target	36597	7af53deffc7b933b0bc09fbe1f79ac7f67b5d203	formas del cuerpo
+targets/armslegs/r-foot-scale-depth-decr.target	24643	6b225c0727a03caf77bffea3f06ff4881a17f790	formas del cuerpo
+targets/armslegs/r-foot-scale-depth-incr.target	23430	e2c3b0fbfcd3b9c5a74a7db89bfa8874a84ea1cd	formas del cuerpo
+targets/armslegs/r-foot-scale-horiz-decr.target	24031	b67368bcf1cc429d1f11bc647c7bd9bbabf122eb	formas del cuerpo
+targets/armslegs/r-foot-scale-horiz-incr.target	24037	11b3254a331669d7981d0ae5fc302cd029843439	formas del cuerpo
+targets/armslegs/r-foot-scale-incr.target	35118	8301f90ae7fb219d4d62810da2829a6a4cad65a3	formas del cuerpo
+targets/armslegs/r-foot-scale-vert-decr.target	23053	f502a7d9771827c58c626bae2c81118f9a34743d	formas del cuerpo
+targets/armslegs/r-foot-scale-vert-incr.target	24374	22b4a5cb30f6654340418ac2f5eca0640b536ebd	formas del cuerpo
+targets/armslegs/r-foot-trans-backward.target	31901	091af7134cc0c65f9e43d5132a03f8795e82b6c4	formas del cuerpo
+targets/armslegs/r-foot-trans-down.target	24504	a664c494e2c5599bf9384b49db4b20ffb73d1657	formas del cuerpo
+targets/armslegs/r-foot-trans-forward.target	29795	d848b14d2d8ff525c49f663e442d1748b5dd587a	formas del cuerpo
+targets/armslegs/r-foot-trans-in.target	24819	60cc2357f3c5515ae330945facd59a65bd731236	formas del cuerpo
+targets/armslegs/r-foot-trans-out.target	30283	15d2ad2047b4228127a36775bf440ae0e867c01f	formas del cuerpo
+targets/armslegs/r-foot-trans-up.target	24600	74421e36dd551391853b529e86a3119e6f60a18e	formas del cuerpo
+targets/armslegs/r-hand-fingers-diameter-decr.target	29890	95ed16982d90b7eb69de690ec403adbf3709e2c9	formas del cuerpo
+targets/armslegs/r-hand-fingers-diameter-incr.target	30988	3dde399db6cd94ed6c2c3ddc74a182530855a017	formas del cuerpo
+targets/armslegs/r-hand-fingers-distance-decr.target	29990	1ee1308f4bb3cddb5e0a0d08b7f0e885863e9263	formas del cuerpo
+targets/armslegs/r-hand-fingers-distance-incr.target	30367	260422491919273917399884da244bd6768fb09b	formas del cuerpo
+targets/armslegs/r-hand-fingers-length-decr.target	29678	62764bfd5b2198221f7de8d57380edf1d5aeead2	formas del cuerpo
+targets/armslegs/r-hand-fingers-length-incr.target	30087	39ef97250f6d4c30636e9d4e1d88d4b4587b2223	formas del cuerpo
+targets/armslegs/r-hand-scale-decr.target	40238	c561f29b1d3e4ed6c0fcf2bea07f5c7221f6679d	formas del cuerpo
+targets/armslegs/r-hand-scale-incr.target	41556	c58e5039db523f69b820d3ea38315991dac2bb06	formas del cuerpo
+targets/armslegs/r-hand-trans-in.target	42034	d4b7d8f99d233bb00a1bf325b5efc39768afb30c	formas del cuerpo
+targets/armslegs/r-hand-trans-out.target	42500	9e6da73c9da26fc26d19ff9c2b63b68a64e85feb	formas del cuerpo
+targets/armslegs/r-leg-valgus-decr.target	23186	841f4a6a74f46990f1f7b554b8b00f852201703b	formas del cuerpo
+targets/armslegs/r-leg-valgus-incr.target	15629	0d8320cd43755517e813c309e8595f41e6d7829e	formas del cuerpo
+targets/armslegs/r-lowerarm-fat-decr.target	6704	2366e44323ddfa48f2d6a30bc2e3cd3c5f3684a5	formas del cuerpo
+targets/armslegs/r-lowerarm-fat-incr.target	12993	a6e299f738534b6e32bd96fae1054c5d30d07ef3	formas del cuerpo
+targets/armslegs/r-lowerarm-muscle-decr.target	5093	b300b2e1a5312057d3b39e80bc265a2c19ed37e2	formas del cuerpo
+targets/armslegs/r-lowerarm-muscle-incr.target	5585	444ab994bb2102f26baa867f1588febedea5d1de	formas del cuerpo
+targets/armslegs/r-lowerarm-scale-depth-decr.target	9548	a546891bc25691e4541b7779606edb844c1c9006	formas del cuerpo
+targets/armslegs/r-lowerarm-scale-depth-incr.target	9215	4a81ed2382eb4ba9df80e0d5a4a1e9b4da64a832	formas del cuerpo
+targets/armslegs/r-lowerarm-scale-horiz-decr.target	44099	614eac4df01e54ded8d6abbfd4cd37fe1cc48f81	formas del cuerpo
+targets/armslegs/r-lowerarm-scale-horiz-incr.target	44346	1b42bb46b5671996fed9e64ebc0981b92b871dd1	formas del cuerpo
+targets/armslegs/r-lowerarm-scale-vert-decr.target	8380	e0e3a3599a289b349c973188133d8dfa23e34b9b	formas del cuerpo
+targets/armslegs/r-lowerarm-scale-vert-incr.target	8381	0e4643bdcb9cf85123b0ecfc90462b63fb22b597	formas del cuerpo
+targets/armslegs/r-lowerleg-fat-decr.target	6511	cc1eb8d979fc5bbd17e751f673ee670d7bf183f6	formas del cuerpo
+targets/armslegs/r-lowerleg-fat-incr.target	8402	92384f123884d1024f9c7bae5fab5838e1ccd0e9	formas del cuerpo
+targets/armslegs/r-lowerleg-muscle-decr.target	6404	70386b02e6d63a6eccca5f513703ee0f85b0b93c	formas del cuerpo
+targets/armslegs/r-lowerleg-muscle-incr.target	6661	b9aa5ede5ae8571478692c0981b1915afe0fc9dc	formas del cuerpo
+targets/armslegs/r-lowerleg-scale-depth-decr.target	9906	309761426fe4488e91177454c6ef8875f27afa4a	formas del cuerpo
+targets/armslegs/r-lowerleg-scale-depth-incr.target	12547	320eb2e3eaf6e8efe47fb0c300be514103b24aee	formas del cuerpo
+targets/armslegs/r-lowerleg-scale-horiz-decr.target	7674	2318dc64c541bc0e0b777f150d4f7457562075ea	formas del cuerpo
+targets/armslegs/r-lowerleg-scale-horiz-incr.target	10296	d303c9843d06ca1849d18e7fbc07b6e5d6404b8a	formas del cuerpo
+targets/armslegs/r-lowerleg-scale-vert-decr.target	35878	7990569cf35b598ad1a6d408c8abf3b01c27d3eb	formas del cuerpo
+targets/armslegs/r-lowerleg-scale-vert-incr.target	37878	a2b6b5efca8aa16a314ec8e007efccdf85da1185	formas del cuerpo
+targets/armslegs/r-upperarm-fat-decr.target	12697	b72925671f5815f4c7c8ae9c9c96e42a96f5cce0	formas del cuerpo
+targets/armslegs/r-upperarm-fat-incr.target	13333	0865350738ddc6e42ec6e8c966b7958cdc1d7cd8	formas del cuerpo
+targets/armslegs/r-upperarm-muscle-decr.target	6983	502cb673cb67f9d6fd54a569e9b82ef9ec70757f	formas del cuerpo
+targets/armslegs/r-upperarm-muscle-incr.target	6953	3c312e445189d836bf6413903207542955a15ca5	formas del cuerpo
+targets/armslegs/r-upperarm-scale-depth-decr.target	6355	78ce8c9b097a5eda6e72ae4ed0a28c1e548ec7c0	formas del cuerpo
+targets/armslegs/r-upperarm-scale-depth-incr.target	6382	513a76a13a4fac0df97d2637d3ce354522c8b3bb	formas del cuerpo
+targets/armslegs/r-upperarm-scale-horiz-decr.target	41190	5a9360f12b324645a92b89666326cb03d4db43a6	formas del cuerpo
+targets/armslegs/r-upperarm-scale-horiz-incr.target	43440	a4f3a6d4413cce85c2962d9a5afe8556b7b38e93	formas del cuerpo
+targets/armslegs/r-upperarm-scale-vert-decr.target	6074	5f54281dae31e6d9fa4fa976d2912e309e02bde1	formas del cuerpo
+targets/armslegs/r-upperarm-scale-vert-incr.target	6043	26ac3720fc60d0a1403df04e411c3eaf550bcfca	formas del cuerpo
+targets/armslegs/r-upperarm-shoulder-muscle-decr.target	1914	f8023b211fb60db7521fa10b013513857e197d69	formas del cuerpo
+targets/armslegs/r-upperarm-shoulder-muscle-incr.target	5529	99375b9747b8b0578035aa9315c33f28aef6dce9	formas del cuerpo
+targets/armslegs/r-upperleg-fat-decr.target	9485	980e7900563f714a6c45e2762ced196efd5d2ee2	formas del cuerpo
+targets/armslegs/r-upperleg-fat-incr.target	21608	61b1f0315c74188b80965b3c89562605dc809d44	formas del cuerpo
+targets/armslegs/r-upperleg-muscle-decr.target	9006	3377513cb0c72267ae2691baaac1fb4cba1872b2	formas del cuerpo
+targets/armslegs/r-upperleg-muscle-incr.target	10099	82555abf562bbda689187f655060ee80d0ed1816	formas del cuerpo
+targets/armslegs/r-upperleg-scale-depth-decr.target	8497	77b98c08f72b7ccd7349bec59d5cbaac8c3ba2be	formas del cuerpo
+targets/armslegs/r-upperleg-scale-depth-incr.target	8631	92e540c3d2c9ada652d06be2e73bad8094782efa	formas del cuerpo
+targets/armslegs/r-upperleg-scale-horiz-decr.target	9393	cf1fe69e8ff1a686227e43744fe4e73cc1d88b15	formas del cuerpo
+targets/armslegs/r-upperleg-scale-horiz-incr.target	12309	7e3c0dcb3e88e23cbf07c84ddae68393b3e8dde0	formas del cuerpo
+targets/armslegs/r-upperleg-scale-vert-decr.target	12057	4995570df86d96db259fe8b799e5ae430e0e17f3	formas del cuerpo
+targets/armslegs/r-upperleg-scale-vert-incr.target	10753	21555e401c5314e5975753419e5a5e39d2840193	formas del cuerpo
+targets/armslegs/upperlegs-height-decr.target	93294	4ef4b6f3ae0d4a85f93c0c24f2bf66db89f588b8	formas del cuerpo
+targets/armslegs/upperlegs-height-incr.target	107509	314b4f8ec633568b9af790f3855bc930fc8677f7	formas del cuerpo
+targets/bodyshapes/bodyshapes-elvs-fem-adrenal.target	125035	ea8478b27ba719aec9dd9f6dd5637deb5d200d39	formas del cuerpo
+targets/bodyshapes/bodyshapes-elvs-fem-apple.target	78391	cc47ec1e155c793be226c661786a6be38acf5228	formas del cuerpo
+targets/bodyshapes/bodyshapes-elvs-fem-diamond.target	76202	24dc82a6d702bb9bf7042a807acdff19486e67fc	formas del cuerpo
+targets/bodyshapes/bodyshapes-elvs-fem-full-hourglass.target	82389	30c4ed688e194e0a81bc3e9b480321a61a6428bf	formas del cuerpo
+targets/bodyshapes/bodyshapes-elvs-fem-invert-triangle.target	71942	4d21bb679c2135cbe903d4381d8aab30e3d292a6	formas del cuerpo
+targets/bodyshapes/bodyshapes-elvs-fem-lean-column.target	71991	ec66e01b4803914702bf4a7bedc5e04ac84437ec	formas del cuerpo
+targets/bodyshapes/bodyshapes-elvs-fem-liver.target	128924	ae41735b63463ace04e8a33a066dd485af493561	formas del cuerpo
+targets/bodyshapes/bodyshapes-elvs-fem-neat-hourglass.target	70340	6231d93a741fd57382f3c8fbe4ba4f0ab3e313c5	formas del cuerpo
+targets/bodyshapes/bodyshapes-elvs-fem-ovary.target	91845	193c215dfe30cba109060667f20702fe725427b8	formas del cuerpo
+targets/bodyshapes/bodyshapes-elvs-fem-rectangle.target	54913	a844c4e3429e6f4eb972cb36193cc21eb1a964a1	formas del cuerpo
+targets/bodyshapes/bodyshapes-elvs-fem-thyroid.target	239975	a2084a27d81245e070f7ffab1af57417a4272d89	formas del cuerpo
+targets/bodyshapes/bodyshapes-elvs-fem-triangle.target	80767	b3a168769fcb1e6324ef01ab67ff66d89adfdd58	formas del cuerpo
+targets/bodyshapes/bodyshapes-elvs-man-adrenal.target	92059	4769017d048eda533637a9ecd666512f9466d7ad	formas del cuerpo
+targets/bodyshapes/bodyshapes-elvs-man-apple.target	46712	0d5d8b592fdc0e3addc1a3789906f44830a0b9d3	formas del cuerpo
+targets/bodyshapes/bodyshapes-elvs-man-gonadal.target	60589	b31abefec40ae7d85695a68d2d229e2045dd7cc5	formas del cuerpo
+targets/bodyshapes/bodyshapes-elvs-man-invert-triangle.target	69189	87c47c509c255a998ed4af82d319d0eb6bf3f714	formas del cuerpo
+targets/bodyshapes/bodyshapes-elvs-man-lean-column.target	51161	25ee599e8d2f1ed975dfdbbdc174f2ef2689dcfc	formas del cuerpo
+targets/bodyshapes/bodyshapes-elvs-man-liver.target	19950	55103e29cbc286d66376672231925c542654122f	formas del cuerpo
+targets/bodyshapes/bodyshapes-elvs-man-rectangle.target	29039	58db4f1b108bc5d6620a95123f102c90cc28cbd0	formas del cuerpo
+targets/bodyshapes/bodyshapes-elvs-man-thyroid.target	219665	ca8baec2769bb2f5ec9325ad50d5499e26cfa493	formas del cuerpo
+targets/bodyshapes/bodyshapes-elvs-man-trapezoid.target	67101	72315d664ec5ba62245b6abb3e47c45fb5e90bb4	formas del cuerpo
+targets/bodyshapes/bodyshapes-elvs-man-triangle.target	58265	d4b3e25eda373902bd38db314542918a0dfc7e7f	formas del cuerpo
+targets/breast/breast-dist-decr.target	8270	764b256756190861844de3cdbbd754ac3e39b73b	formas del pecho
+targets/breast/breast-dist-incr.target	10604	aedab11c05339f00ed98a1e7d1b70c36fb47f7b0	formas del pecho
+targets/breast/breast-point-decr.target	9250	197951d5bf51c712cc36a4a9d652349a5f8d3b93	formas del pecho
+targets/breast/breast-point-incr.target	6048	424edc45480d618edcf6139d133b99477f289bd8	formas del pecho
+targets/breast/breast-trans-down.target	14280	af170c58968a4b53beca0c6845767d4fdb672655	formas del pecho
+targets/breast/breast-trans-up.target	13392	bbb24401e4a09c12d94e7ce9431b2a304b81e379	formas del pecho
+targets/breast/breast-volume-vert-down.target	6320	c3da37d90e810d4a3fb6bee6695184ced54b013a	formas del pecho
+targets/breast/breast-volume-vert-up.target	10409	e8cd58a5b864a752745804e9d3049fe04cce9501	formas del pecho
+targets/breast/female-young-averagemuscle-averageweight-averagecup-maxfirmness.target	6193	a9a031a9c218c5cf0c5e3920e9e57dfdce75a9b6	formas del pecho
+targets/breast/female-young-averagemuscle-averageweight-averagecup-minfirmness.target	7331	659e3f2e54a788ffb8f11ca41602f55a17166230	formas del pecho
+targets/breast/female-young-averagemuscle-averageweight-maxcup-averagefirmness.target	15334	2ff890c95741f40211408ea507c15bec00051798	formas del pecho
+targets/breast/female-young-averagemuscle-averageweight-maxcup-maxfirmness.target	15581	b23e0c8827c28652890956171c964af7323739e0	formas del pecho
+targets/breast/female-young-averagemuscle-averageweight-maxcup-minfirmness.target	18870	44a27d252d43d80e50e275f8f947faabf0c1a521	formas del pecho
+targets/breast/female-young-averagemuscle-averageweight-mincup-averagefirmness.target	12019	d132334015a5aebb311ea82cbff5e383b5d74869	formas del pecho
+targets/breast/female-young-averagemuscle-averageweight-mincup-maxfirmness.target	12019	d132334015a5aebb311ea82cbff5e383b5d74869	formas del pecho
+targets/breast/female-young-averagemuscle-averageweight-mincup-minfirmness.target	12019	d132334015a5aebb311ea82cbff5e383b5d74869	formas del pecho
+targets/breast/female-young-averagemuscle-maxweight-averagecup-maxfirmness.target	6228	c1583efabc56480b5d3c559a6ab364d8b32ef432	formas del pecho
+targets/breast/female-young-averagemuscle-maxweight-averagecup-minfirmness.target	7408	0f312b3bd00a282582841d090651ee2e59d727f3	formas del pecho
+targets/breast/female-young-averagemuscle-maxweight-maxcup-averagefirmness.target	15338	6c54bbf1494412c65b7bb982c769398d813d78ea	formas del pecho
+targets/breast/female-young-averagemuscle-maxweight-maxcup-maxfirmness.target	15444	4a851e6eb56d8a54d4b5557d96495eedd33d7680	formas del pecho
+targets/breast/female-young-averagemuscle-maxweight-maxcup-minfirmness.target	17859	0aa20442469c8174bdf79a73b3f4bc3e22964489	formas del pecho
+targets/breast/female-young-averagemuscle-maxweight-mincup-averagefirmness.target	11902	00bd93f021c1a375024c6f5a1f7e883cee15fb16	formas del pecho
+targets/breast/female-young-averagemuscle-maxweight-mincup-maxfirmness.target	11902	00bd93f021c1a375024c6f5a1f7e883cee15fb16	formas del pecho
+targets/breast/female-young-averagemuscle-maxweight-mincup-minfirmness.target	11902	00bd93f021c1a375024c6f5a1f7e883cee15fb16	formas del pecho
+targets/breast/female-young-averagemuscle-minweight-averagecup-maxfirmness.target	4866	ef5adffccad4f173b7504bac33996043c7328055	formas del pecho
+targets/breast/female-young-averagemuscle-minweight-averagecup-minfirmness.target	8920	29a2ceca4bbb64cfc81b03c633cae81928ca6c87	formas del pecho
+targets/breast/female-young-averagemuscle-minweight-maxcup-averagefirmness.target	15444	07d106b12fa6d3ae621a0bffef0e78ec58f9d9d1	formas del pecho
+targets/breast/female-young-averagemuscle-minweight-maxcup-maxfirmness.target	15446	f05e67a103f9c929586eab50210b72906ccd22a9	formas del pecho
+targets/breast/female-young-averagemuscle-minweight-maxcup-minfirmness.target	17806	414228ed292958dcd6627ccdb6ec67efe801e201	formas del pecho
+targets/breast/female-young-averagemuscle-minweight-mincup-averagefirmness.target	13084	471b76007dc44b515b4dd45f2a88f133fc9bb4d1	formas del pecho
+targets/breast/female-young-averagemuscle-minweight-mincup-maxfirmness.target	12865	d127c6a5c1bf04fa8f65fd982b880fee15d950b5	formas del pecho
+targets/breast/female-young-averagemuscle-minweight-mincup-minfirmness.target	13118	2edba3fdb46f67fc96e4421d4e2292d6100deabe	formas del pecho
+targets/breast/female-young-maxmuscle-averageweight-averagecup-maxfirmness.target	6236	3c19459ad38b55eb9d4bee67689630e5777d2b4e	formas del pecho
+targets/breast/female-young-maxmuscle-averageweight-averagecup-minfirmness.target	7261	19d28a54dd7165d6aeb341d62e0f30e1bf1be235	formas del pecho
+targets/breast/female-young-maxmuscle-averageweight-maxcup-averagefirmness.target	15430	81c5691f54ef63bc15e78683ac8eacf57829bb59	formas del pecho
+targets/breast/female-young-maxmuscle-averageweight-maxcup-maxfirmness.target	15460	9e25243bef66f4f98472b819247aba0a19f37ba0	formas del pecho
+targets/breast/female-young-maxmuscle-averageweight-maxcup-minfirmness.target	17780	433a0f719b3a985e0a3659157e6c73ce9381d8a3	formas del pecho
+targets/breast/female-young-maxmuscle-averageweight-mincup-averagefirmness.target	12856	b04b73a7565c843ea3243cd57f5a3a9597135b12	formas del pecho
+targets/breast/female-young-maxmuscle-averageweight-mincup-maxfirmness.target	12856	b04b73a7565c843ea3243cd57f5a3a9597135b12	formas del pecho
+targets/breast/female-young-maxmuscle-averageweight-mincup-minfirmness.target	12650	358a1002ee89459e3e809e86ba5680e328e356aa	formas del pecho
+targets/breast/female-young-maxmuscle-maxweight-averagecup-maxfirmness.target	6157	e99769ca035ff79909bd8cbd713a10c1b6e1d097	formas del pecho
+targets/breast/female-young-maxmuscle-maxweight-averagecup-minfirmness.target	7234	08cce17a3f14805fef19f72ee22c5de9c175e8df	formas del pecho
+targets/breast/female-young-maxmuscle-maxweight-maxcup-averagefirmness.target	15396	e4dc7964618d54d88e3b5d3ffb5348f7e93e2307	formas del pecho
+targets/breast/female-young-maxmuscle-maxweight-maxcup-maxfirmness.target	14549	548101f2181977ff73f8c671656cc38beb3abe2b	formas del pecho
+targets/breast/female-young-maxmuscle-maxweight-maxcup-minfirmness.target	18850	12d7d966c21481c6c40e08a2f5c64fd6bfc050e4	formas del pecho
+targets/breast/female-young-maxmuscle-maxweight-mincup-averagefirmness.target	13527	83972310d772584609808ac2d882d7572abee41d	formas del pecho
+targets/breast/female-young-maxmuscle-maxweight-mincup-maxfirmness.target	13042	b756b04cbd59c49b28768d51011abbd5f0f0290a	formas del pecho
+targets/breast/female-young-maxmuscle-maxweight-mincup-minfirmness.target	13643	06daf1c0f8c8b3ecddcbb552a012fcdf7090c569	formas del pecho
+targets/breast/female-young-maxmuscle-minweight-averagecup-maxfirmness.target	4866	ef5adffccad4f173b7504bac33996043c7328055	formas del pecho
+targets/breast/female-young-maxmuscle-minweight-averagecup-minfirmness.target	8579	dcccafbb223e45415233bb42ebfaba17d7f88b57	formas del pecho
+targets/breast/female-young-maxmuscle-minweight-maxcup-averagefirmness.target	15450	45ac4f54765ac3458f2cf4817eb6b40b3fddfe65	formas del pecho
+targets/breast/female-young-maxmuscle-minweight-maxcup-maxfirmness.target	15400	53f234fca5bd5fa1ba6e85367dfd493f97b6925f	formas del pecho
+targets/breast/female-young-maxmuscle-minweight-maxcup-minfirmness.target	18993	cf129719c0d7de8317c1a3c5bed01a091371df29	formas del pecho
+targets/breast/female-young-maxmuscle-minweight-mincup-averagefirmness.target	13282	f624762c9e72bdf453d29b40706aa3179c3aff14	formas del pecho
+targets/breast/female-young-maxmuscle-minweight-mincup-maxfirmness.target	12960	24cd87a209e6280bf75eee81e3710b0e0ab6eff5	formas del pecho
+targets/breast/female-young-maxmuscle-minweight-mincup-minfirmness.target	13366	1a1b6f4518f7e7264411c895580b2e212c4a7877	formas del pecho
+targets/breast/female-young-minmuscle-averageweight-averagecup-maxfirmness.target	6548	e56e63caa37a0b994ee563b0e18ed000411a3422	formas del pecho
+targets/breast/female-young-minmuscle-averageweight-averagecup-minfirmness.target	7240	07d9a2ad63270b33d52128be4f52aae3a7befef2	formas del pecho
+targets/breast/female-young-minmuscle-averageweight-maxcup-averagefirmness.target	15330	d84d00a2627755e79a728724a6ddc0a4be64c60d	formas del pecho
+targets/breast/female-young-minmuscle-averageweight-maxcup-maxfirmness.target	15421	266303426bb880dbc2762f8c935e5a8c67bfc800	formas del pecho
+targets/breast/female-young-minmuscle-averageweight-maxcup-minfirmness.target	18835	833f4ba7041106009ceba0015b005899a029bc51	formas del pecho
+targets/breast/female-young-minmuscle-averageweight-mincup-averagefirmness.target	12113	c39272e16ac7171bdcef998dbbb4dfbfc5507d75	formas del pecho
+targets/breast/female-young-minmuscle-averageweight-mincup-maxfirmness.target	12113	c39272e16ac7171bdcef998dbbb4dfbfc5507d75	formas del pecho
+targets/breast/female-young-minmuscle-averageweight-mincup-minfirmness.target	12113	c39272e16ac7171bdcef998dbbb4dfbfc5507d75	formas del pecho
+targets/breast/female-young-minmuscle-maxweight-averagecup-maxfirmness.target	10639	a60ad3d5c60cdb2738d28e525197091257484c46	formas del pecho
+targets/breast/female-young-minmuscle-maxweight-averagecup-minfirmness.target	11523	1db7946cddbc2bd56f980c7055f60a5aa6009405	formas del pecho
+targets/breast/female-young-minmuscle-maxweight-maxcup-averagefirmness.target	18131	c9298063888bee746d872ee6865990635019af65	formas del pecho
+targets/breast/female-young-minmuscle-maxweight-maxcup-maxfirmness.target	15643	21ce271bbd011b1558798cbcc7d10772923ab7bd	formas del pecho
+targets/breast/female-young-minmuscle-maxweight-maxcup-minfirmness.target	22358	a46e7d6bfe463e241dd2dc6a207d2079fe6afc46	formas del pecho
+targets/breast/female-young-minmuscle-maxweight-mincup-averagefirmness.target	12654	6117f1ec02c0a453f770628d43e747f413a25769	formas del pecho
+targets/breast/female-young-minmuscle-maxweight-mincup-maxfirmness.target	12724	43f7fbfdcea634c15fcb8ef7afc5d9cd22334409	formas del pecho
+targets/breast/female-young-minmuscle-maxweight-mincup-minfirmness.target	12577	77d27a66b3b2d0e1c6246504e41ba53bdca2ea0f	formas del pecho
+targets/breast/female-young-minmuscle-minweight-averagecup-maxfirmness.target	4866	ef5adffccad4f173b7504bac33996043c7328055	formas del pecho
+targets/breast/female-young-minmuscle-minweight-averagecup-minfirmness.target	8920	29a2ceca4bbb64cfc81b03c633cae81928ca6c87	formas del pecho
+targets/breast/female-young-minmuscle-minweight-maxcup-averagefirmness.target	15505	a7e121ae87828e7a92f1eefa08e940e54b175491	formas del pecho
+targets/breast/female-young-minmuscle-minweight-maxcup-maxfirmness.target	15450	5e908e1174d3c3feb1bab9493918aaad7a688606	formas del pecho
+targets/breast/female-young-minmuscle-minweight-maxcup-minfirmness.target	18817	c94cf745d97f217cb6f8029e9b82e504c1a3e275	formas del pecho
+targets/breast/female-young-minmuscle-minweight-mincup-averagefirmness.target	12976	9d334b3ee9ee2af38791a19f3ff691d5ed9a7070	formas del pecho
+targets/breast/female-young-minmuscle-minweight-mincup-maxfirmness.target	13069	700ea01ff2e74491597aafb5b03c3b2f3f7d319c	formas del pecho
+targets/breast/female-young-minmuscle-minweight-mincup-minfirmness.target	13008	65d084506e0f3ea7e889c0558de6415dabe4a3c0	formas del pecho
+targets/breast/nipple-point-decr.target	1270	ca26e4b04423c71fdeff41ff4444b59e3db0917c	formas del pecho
+targets/breast/nipple-point-incr.target	1272	b7bb92d5f35fc608e13e83c07164a360adb2e9f0	formas del pecho
+targets/breast/nipple-size-decr.target	4003	c752fc885581a94be1853e8f36bf85854c324db1	formas del pecho
+targets/breast/nipple-size-incr.target	1294	5a3dcf45ff26446a149d0459dad948c531e3e777	formas del pecho
+targets/buttocks/buttocks-volume-decr.target	7599	165efbc03cb7e9b178127eb144984ae91e38147b	formas del cuerpo
+targets/buttocks/buttocks-volume-incr.target	22351	546db155fc0e624eb03f3e2a0faf28526cabdc28	formas del cuerpo
+targets/hip/hip-scale-depth-decr.target	40069	8180cfb3d1b6c7bc8a082078a7ef19b6026d69fa	formas del cuerpo
+targets/hip/hip-scale-depth-incr.target	39708	ae9b308d08bcc4ae8ae8a833726bdce37aab3601	formas del cuerpo
+targets/hip/hip-scale-horiz-decr.target	32914	8ba0f4b5561ef9188eac01ba600230c02537c31d	formas del cuerpo
+targets/hip/hip-scale-horiz-incr.target	32914	91d49d82de68d8205af3f8be195f295abb76eb12	formas del cuerpo
+targets/hip/hip-scale-vert-decr.target	35892	beec133820b84bd62005d778f30455fe9dbba5f5	formas del cuerpo
+targets/hip/hip-scale-vert-incr.target	35547	cd3e137df290922300da6f293186de36665db77d	formas del cuerpo
+targets/hip/hip-trans-backward.target	39142	6b67a1d6f749c0ea7cff33130e468fd595b5ca5a	formas del cuerpo
+targets/hip/hip-trans-down.target	36556	8c77af868a6676d2013469532ec4590e7c3a36e1	formas del cuerpo
+targets/hip/hip-trans-forward.target	40396	1157cf6f690791688a75aaa88592b25384f5271d	formas del cuerpo
+targets/hip/hip-trans-in.target	36936	59465058d8f78af424836ba542fc869f20d0aaec	formas del cuerpo
+targets/hip/hip-trans-out.target	34511	43525d1292d231cbffdb4fdb8c586fcfcb4e3557	formas del cuerpo
+targets/hip/hip-trans-up.target	34139	ba8bd1af9b9bef6683620f2cbb99b71c7af8539c	formas del cuerpo
+targets/hip/hip-waist-down.target	36507	a2f837a373c775eabb83b4a4e1803f088721aecd	formas del cuerpo
+targets/hip/hip-waist-up.target	13450	98de2204037d87f32eb06b014265d50ea7028a01	formas del cuerpo
+targets/macrodetails/african-female-young.target	411735	a7d2b130667cc81ecd1ca0598da9be27bec1864a	formas generales
+targets/macrodetails/african-male-young.target	406170	dd5743e48700267d76596f575bf17b4b5cc3b3e0	formas generales
+targets/macrodetails/asian-female-young.target	435553	f862c96add11c31ab1ca75c69e1c67ae5e0e3d5f	formas generales
+targets/macrodetails/asian-male-young.target	421040	8cd3ef3e9ddb06ee2d166f75f9ac10871251f938	formas generales
+targets/macrodetails/caucasian-female-young.target	420559	9d1f0cbeedc9a6a51abe33f1ebb5fa7c5a7edbf1	formas generales
+targets/macrodetails/caucasian-male-young.target	396479	c3b82f92c5ced85599199cd184b0faf3b3fc6881	formas generales
+targets/macrodetails/height/female-young-averagemuscle-averageweight-maxheight.target	420920	1db1440ae3d7ad4259d64991047093f450fb38b0	formas generales
+targets/macrodetails/height/female-young-averagemuscle-averageweight-minheight.target	444394	864d9eea661dab7e37177957f452d622f20a5c0a	formas generales
+targets/macrodetails/height/female-young-averagemuscle-maxweight-maxheight.target	420920	1db1440ae3d7ad4259d64991047093f450fb38b0	formas generales
+targets/macrodetails/height/female-young-averagemuscle-maxweight-minheight.target	444394	864d9eea661dab7e37177957f452d622f20a5c0a	formas generales
+targets/macrodetails/height/female-young-averagemuscle-minweight-maxheight.target	420920	1db1440ae3d7ad4259d64991047093f450fb38b0	formas generales
+targets/macrodetails/height/female-young-averagemuscle-minweight-minheight.target	444394	864d9eea661dab7e37177957f452d622f20a5c0a	formas generales
+targets/macrodetails/height/female-young-maxmuscle-averageweight-maxheight.target	420920	1db1440ae3d7ad4259d64991047093f450fb38b0	formas generales
+targets/macrodetails/height/female-young-maxmuscle-averageweight-minheight.target	444394	864d9eea661dab7e37177957f452d622f20a5c0a	formas generales
+targets/macrodetails/height/female-young-maxmuscle-maxweight-maxheight.target	420920	1db1440ae3d7ad4259d64991047093f450fb38b0	formas generales
+targets/macrodetails/height/female-young-maxmuscle-maxweight-minheight.target	444372	d8327f69b85f9f8d81402fee0377e742abfca1d2	formas generales
+targets/macrodetails/height/female-young-maxmuscle-minweight-maxheight.target	420920	1db1440ae3d7ad4259d64991047093f450fb38b0	formas generales
+targets/macrodetails/height/female-young-maxmuscle-minweight-minheight.target	444394	864d9eea661dab7e37177957f452d622f20a5c0a	formas generales
+targets/macrodetails/height/female-young-minmuscle-averageweight-maxheight.target	420920	1db1440ae3d7ad4259d64991047093f450fb38b0	formas generales
+targets/macrodetails/height/female-young-minmuscle-averageweight-minheight.target	444394	864d9eea661dab7e37177957f452d622f20a5c0a	formas generales
+targets/macrodetails/height/female-young-minmuscle-maxweight-maxheight.target	420920	1db1440ae3d7ad4259d64991047093f450fb38b0	formas generales
+targets/macrodetails/height/female-young-minmuscle-maxweight-minheight.target	444394	864d9eea661dab7e37177957f452d622f20a5c0a	formas generales
+targets/macrodetails/height/female-young-minmuscle-minweight-maxheight.target	420920	1db1440ae3d7ad4259d64991047093f450fb38b0	formas generales
+targets/macrodetails/height/female-young-minmuscle-minweight-minheight.target	444392	cc284379c1fae0e7d95dd8c5de1181315a67c0a3	formas generales
+targets/macrodetails/height/male-young-averagemuscle-averageweight-maxheight.target	420920	1db1440ae3d7ad4259d64991047093f450fb38b0	formas generales
+targets/macrodetails/height/male-young-averagemuscle-averageweight-minheight.target	444375	7208f5dcf183c0cdba3eaa1e2da8cf21e7726b84	formas generales
+targets/macrodetails/height/male-young-averagemuscle-maxweight-maxheight.target	420920	1db1440ae3d7ad4259d64991047093f450fb38b0	formas generales
+targets/macrodetails/height/male-young-averagemuscle-maxweight-minheight.target	444375	7208f5dcf183c0cdba3eaa1e2da8cf21e7726b84	formas generales
+targets/macrodetails/height/male-young-averagemuscle-minweight-maxheight.target	420920	1db1440ae3d7ad4259d64991047093f450fb38b0	formas generales
+targets/macrodetails/height/male-young-averagemuscle-minweight-minheight.target	444375	7208f5dcf183c0cdba3eaa1e2da8cf21e7726b84	formas generales
+targets/macrodetails/height/male-young-maxmuscle-averageweight-maxheight.target	420920	1db1440ae3d7ad4259d64991047093f450fb38b0	formas generales
+targets/macrodetails/height/male-young-maxmuscle-averageweight-minheight.target	444375	7208f5dcf183c0cdba3eaa1e2da8cf21e7726b84	formas generales
+targets/macrodetails/height/male-young-maxmuscle-maxweight-maxheight.target	420920	1db1440ae3d7ad4259d64991047093f450fb38b0	formas generales
+targets/macrodetails/height/male-young-maxmuscle-maxweight-minheight.target	444349	4e9670a769d6266428a360791938621e650a733b	formas generales
+targets/macrodetails/height/male-young-maxmuscle-minweight-maxheight.target	420920	1db1440ae3d7ad4259d64991047093f450fb38b0	formas generales
+targets/macrodetails/height/male-young-maxmuscle-minweight-minheight.target	444375	7208f5dcf183c0cdba3eaa1e2da8cf21e7726b84	formas generales
+targets/macrodetails/height/male-young-minmuscle-averageweight-maxheight.target	420920	1db1440ae3d7ad4259d64991047093f450fb38b0	formas generales
+targets/macrodetails/height/male-young-minmuscle-averageweight-minheight.target	444375	7208f5dcf183c0cdba3eaa1e2da8cf21e7726b84	formas generales
+targets/macrodetails/height/male-young-minmuscle-maxweight-maxheight.target	420920	1db1440ae3d7ad4259d64991047093f450fb38b0	formas generales
+targets/macrodetails/height/male-young-minmuscle-maxweight-minheight.target	444349	ed92f39e1d06d9ae8e068ad519e7fb05fb2d306c	formas generales
+targets/macrodetails/height/male-young-minmuscle-minweight-maxheight.target	420920	1db1440ae3d7ad4259d64991047093f450fb38b0	formas generales
+targets/macrodetails/height/male-young-minmuscle-minweight-minheight.target	444373	0a637c29a17d98428c82affc449b3a14ad118ff8	formas generales
+targets/macrodetails/proportions/female-young-averagemuscle-averageweight-idealproportions.target	349563	145e69247246510dd0a0e5a81a63bed2f6e5090a	formas generales
+targets/macrodetails/proportions/female-young-averagemuscle-averageweight-uncommonproportions.target	359317	28d0cd73e8927c828844bafcb6b5c570c27e8c90	formas generales
+targets/macrodetails/proportions/female-young-averagemuscle-maxweight-idealproportions.target	349535	1fb097ffb31e788d8f0f919f9840d0df2fe60197	formas generales
+targets/macrodetails/proportions/female-young-averagemuscle-maxweight-uncommonproportions.target	359317	28d0cd73e8927c828844bafcb6b5c570c27e8c90	formas generales
+targets/macrodetails/proportions/female-young-averagemuscle-minweight-idealproportions.target	351599	2b71a0ba68cac6aa85f744350a8535dc48996d57	formas generales
+targets/macrodetails/proportions/female-young-averagemuscle-minweight-uncommonproportions.target	359317	28d0cd73e8927c828844bafcb6b5c570c27e8c90	formas generales
+targets/macrodetails/proportions/female-young-maxmuscle-averageweight-idealproportions.target	351047	828d508c7fe0e4326d77394a6df1f9b6f056fb1c	formas generales
+targets/macrodetails/proportions/female-young-maxmuscle-averageweight-uncommonproportions.target	359317	28d0cd73e8927c828844bafcb6b5c570c27e8c90	formas generales
+targets/macrodetails/proportions/female-young-maxmuscle-maxweight-idealproportions.target	349729	42a6f5f1016802b6fbe783ceeec7d7611418dfe2	formas generales
+targets/macrodetails/proportions/female-young-maxmuscle-maxweight-uncommonproportions.target	359317	28d0cd73e8927c828844bafcb6b5c570c27e8c90	formas generales
+targets/macrodetails/proportions/female-young-maxmuscle-minweight-idealproportions.target	349835	3bb8110d4bcc22a0c825af12c860cbe1add5d8de	formas generales
+targets/macrodetails/proportions/female-young-maxmuscle-minweight-uncommonproportions.target	359317	28d0cd73e8927c828844bafcb6b5c570c27e8c90	formas generales
+targets/macrodetails/proportions/female-young-minmuscle-averageweight-idealproportions.target	349582	1ba88e4bce9efe773d3f199e643e0c7783d8dd92	formas generales
+targets/macrodetails/proportions/female-young-minmuscle-averageweight-uncommonproportions.target	359317	28d0cd73e8927c828844bafcb6b5c570c27e8c90	formas generales
+targets/macrodetails/proportions/female-young-minmuscle-maxweight-idealproportions.target	349484	754804e92200a18a5900c232b42001e59ad6e029	formas generales
+targets/macrodetails/proportions/female-young-minmuscle-maxweight-uncommonproportions.target	359317	28d0cd73e8927c828844bafcb6b5c570c27e8c90	formas generales
+targets/macrodetails/proportions/female-young-minmuscle-minweight-idealproportions.target	350141	05dabf654eb7fd2a4061ca5e8e6ef357a4739dd0	formas generales
+targets/macrodetails/proportions/female-young-minmuscle-minweight-uncommonproportions.target	359317	28d0cd73e8927c828844bafcb6b5c570c27e8c90	formas generales
+targets/macrodetails/proportions/male-young-averagemuscle-averageweight-idealproportions.target	164124	c0a95b13bd0d2a78b025da7502f7b5653f917904	formas generales
+targets/macrodetails/proportions/male-young-averagemuscle-averageweight-uncommonproportions.target	190170	4adadda4ad9c78086f309a47e2ece30670097a8c	formas generales
+targets/macrodetails/proportions/male-young-averagemuscle-maxweight-idealproportions.target	162992	bbd8618e90396e46e30d04340430092adce22c1c	formas generales
+targets/macrodetails/proportions/male-young-averagemuscle-maxweight-uncommonproportions.target	189409	ecf6df613a452cbd87fcaf46dfc1b3194bb888dc	formas generales
+targets/macrodetails/proportions/male-young-averagemuscle-minweight-idealproportions.target	167077	dd97298ca50b170fb3ac118f003b35a600b1f3bb	formas generales
+targets/macrodetails/proportions/male-young-averagemuscle-minweight-uncommonproportions.target	188717	40e4b6c5745af66b303dbcb7a527d38e1dd7a433	formas generales
+targets/macrodetails/proportions/male-young-maxmuscle-averageweight-idealproportions.target	164317	e52a6aa4c4e8467cc3f64e9eec12e28595769716	formas generales
+targets/macrodetails/proportions/male-young-maxmuscle-averageweight-uncommonproportions.target	193841	02a901f73b565693960a3e7607c58cf200c370c8	formas generales
+targets/macrodetails/proportions/male-young-maxmuscle-maxweight-idealproportions.target	164317	e52a6aa4c4e8467cc3f64e9eec12e28595769716	formas generales
+targets/macrodetails/proportions/male-young-maxmuscle-maxweight-uncommonproportions.target	193841	02a901f73b565693960a3e7607c58cf200c370c8	formas generales
+targets/macrodetails/proportions/male-young-maxmuscle-minweight-idealproportions.target	164317	e52a6aa4c4e8467cc3f64e9eec12e28595769716	formas generales
+targets/macrodetails/proportions/male-young-maxmuscle-minweight-uncommonproportions.target	193841	02a901f73b565693960a3e7607c58cf200c370c8	formas generales
+targets/macrodetails/proportions/male-young-minmuscle-averageweight-idealproportions.target	164317	e52a6aa4c4e8467cc3f64e9eec12e28595769716	formas generales
+targets/macrodetails/proportions/male-young-minmuscle-averageweight-uncommonproportions.target	193841	02a901f73b565693960a3e7607c58cf200c370c8	formas generales
+targets/macrodetails/proportions/male-young-minmuscle-maxweight-idealproportions.target	164317	e52a6aa4c4e8467cc3f64e9eec12e28595769716	formas generales
+targets/macrodetails/proportions/male-young-minmuscle-maxweight-uncommonproportions.target	193841	02a901f73b565693960a3e7607c58cf200c370c8	formas generales
+targets/macrodetails/proportions/male-young-minmuscle-minweight-idealproportions.target	164317	e52a6aa4c4e8467cc3f64e9eec12e28595769716	formas generales
+targets/macrodetails/proportions/male-young-minmuscle-minweight-uncommonproportions.target	193841	02a901f73b565693960a3e7607c58cf200c370c8	formas generales
+targets/macrodetails/universal-female-young-averagemuscle-averageweight.target	604	3f92e2939e50403aa89607e4889639ab337bcead	formas generales
+targets/macrodetails/universal-female-young-averagemuscle-maxweight.target	124481	e0b442f75e36ad0980cd7ccda41b6b8d67b9f200	formas generales
+targets/macrodetails/universal-female-young-averagemuscle-minweight.target	147131	7b4dfc290b1228f48f00e7b121ffe8932a7bbb75	formas generales
+targets/macrodetails/universal-female-young-maxmuscle-averageweight.target	138225	91ca14d335389e4e4a964132fc6580ada688cb64	formas generales
+targets/macrodetails/universal-female-young-maxmuscle-maxweight.target	164037	c3f7a80bfa534dc8723deff98d045c9f99679ccd	formas generales
+targets/macrodetails/universal-female-young-maxmuscle-minweight.target	147219	7eb470715d485b9f21733dd7142f0cd0369638ac	formas generales
+targets/macrodetails/universal-female-young-minmuscle-averageweight.target	100650	8d3c861b41dda1167fac41eae3dd6458cc28e8c8	formas generales
+targets/macrodetails/universal-female-young-minmuscle-maxweight.target	202635	a4317e0dd09303df9034d1fe1906d49d98cdcfa8	formas generales
+targets/macrodetails/universal-female-young-minmuscle-minweight.target	380075	da95e85f2ab24a32c2d2ae037254325b2f10fec3	formas generales
+targets/macrodetails/universal-male-young-averagemuscle-averageweight.target	604	3f92e2939e50403aa89607e4889639ab337bcead	formas generales
+targets/macrodetails/universal-male-young-averagemuscle-maxweight.target	155861	15d495149eec197fed9ab8dda745cdfd4878ab2b	formas generales
+targets/macrodetails/universal-male-young-averagemuscle-minweight.target	147071	0a53c15a2d6cf23120c786d95b36d7a618c61acf	formas generales
+targets/macrodetails/universal-male-young-maxmuscle-averageweight.target	147110	b7c039c7f463fe1f1721b9ab269c7248d9c4f2f7	formas generales
+targets/macrodetails/universal-male-young-maxmuscle-maxweight.target	175015	a0f12e4b0c0f84f2a6b90badfaf252a125e9e3d1	formas generales
+targets/macrodetails/universal-male-young-maxmuscle-minweight.target	150179	6b21e86b3800e7bd736b8d9aa98cd98040acd334	formas generales
+targets/macrodetails/universal-male-young-minmuscle-averageweight.target	155256	2b585bb27c88a0ef63972f0b2d480d61850c5889	formas generales
+targets/macrodetails/universal-male-young-minmuscle-maxweight.target	235752	42d9f8ca69fe7bdc40429efc7c515e08e90b7a20	formas generales
+targets/macrodetails/universal-male-young-minmuscle-minweight.target	182223	e63021e74918cff0f60b65e2d134ce6f256a3cb2	formas generales
+targets/measure/measure-ankle-circ-decr.target	16524	6e3fe4bd7fb5469456e9e57bbf2d9caa3f85649c	formas del cuerpo
+targets/measure/measure-ankle-circ-incr.target	16414	e6a6b302130a70281055489efcf4d8729cc1580d	formas del cuerpo
+targets/measure/measure-bust-circ-decr.target	34643	35d7905904790aee386dc6a1180de717f1d6cedf	formas del cuerpo
+targets/measure/measure-bust-circ-incr.target	40556	096e02648d0c4ff70989f2a78d7c590c60dc4ebb	formas del cuerpo
+targets/measure/measure-calf-circ-decr.target	14968	9141f05feaaac762b65b0b2d414a48633be330fc	formas del cuerpo
+targets/measure/measure-calf-circ-incr.target	14846	02e30bf99cbf7d71ae8a421070f8c6d0599b538c	formas del cuerpo
+targets/measure/measure-frontchest-dist-decr.target	12726	215e5ea5735cbee8c868ce007cf0181ce4ff8aa5	formas del cuerpo
+targets/measure/measure-frontchest-dist-incr.target	14412	197325972b3e537c54ca01470d1aae540152496d	formas del cuerpo
+targets/measure/measure-hips-circ-decr.target	25872	76437617e972590ae6e616070f12c09c1fddebf1	formas del cuerpo
+targets/measure/measure-hips-circ-incr.target	26447	360293a2de634b08a9e614f936fb16b5e9804d6e	formas del cuerpo
+targets/measure/measure-knee-circ-decr.target	17711	fa66886ed24a5a3edc3ea632f7472701e5b6a2d4	formas del cuerpo
+targets/measure/measure-knee-circ-incr.target	18436	92a1c9813cd459e9bb01ed88dcb68f9ecbe062e3	formas del cuerpo
+targets/measure/measure-lowerarm-length-decr.target	92768	a0aab8c9db22628e0c01bb85c23978c7ef999777	formas del cuerpo
+targets/measure/measure-lowerarm-length-incr.target	89495	d3ebdeb8d009d25ef081135aff642b8944eff5bb	formas del cuerpo
+targets/measure/measure-lowerleg-height-decr.target	59660	0babdf20a85a7a0eeb4a9768190ac6617af7793f	formas del cuerpo
+targets/measure/measure-lowerleg-height-incr.target	75540	015a59810620d93f87dd2fe814741939bf047c79	formas del cuerpo
+targets/measure/measure-napetowaist-dist-decr.target	202923	4a53bdf1477978c0ff50cb00a439375b50710ac4	formas del cuerpo
+targets/measure/measure-napetowaist-dist-incr.target	179290	5659246d3c8eadf25b5085ebb9d9ab8b54f36dce	formas del cuerpo
+targets/measure/measure-neck-circ-decr.target	9421	88af9744af7e5688c87358b1803e34e445d743d5	formas del cuerpo
+targets/measure/measure-neck-circ-incr.target	14966	dfd81b8ae9966c5ec2ca71a082845a3d28dec592	formas del cuerpo
+targets/measure/measure-neck-height-decr.target	74160	f4643cb92e4affd03e1816865f0aa1654e046090	formas del cuerpo
+targets/measure/measure-neck-height-incr.target	68854	8c8cce339523ab510f9c1ad7e9faba0bfaf021e5	formas del cuerpo
+targets/measure/measure-shoulder-dist-decr.target	88046	eb25c3214db91206340ba5e28fcd7f29fadae4a9	formas del cuerpo
+targets/measure/measure-shoulder-dist-incr.target	82836	0d6ba8d828c7d9ee42ef18a814d413712214ac21	formas del cuerpo
+targets/measure/measure-thigh-circ-decr.target	18564	280d3594330bb5d94e61e66d87571f352c93e291	formas del cuerpo
+targets/measure/measure-thigh-circ-incr.target	23303	5d2a8112d959c1a147bffc3db91b6a0ba1323a26	formas del cuerpo
+targets/measure/measure-underbust-circ-decr.target	39087	a56df665893fee096d6ecc3f1909dbe787b02cfc	formas del cuerpo
+targets/measure/measure-underbust-circ-incr.target	40408	10e2e822fbee0eeeabf35cb5f4e3305923e4e7ec	formas del cuerpo
+targets/measure/measure-upperarm-circ-decr.target	16653	3b418482bf502251a351d4c9f8325c5ed808f681	formas del cuerpo
+targets/measure/measure-upperarm-circ-incr.target	16797	ecebf773cd60582350146b3b6d04efce6d25f383	formas del cuerpo
+targets/measure/measure-upperarm-length-decr.target	88564	70815c37cb4cd79e6ad3e1bf90a8edd333298a16	formas del cuerpo
+targets/measure/measure-upperarm-length-incr.target	93539	7b5d02c97113f9257ccf6fb955dd45110dcb5c56	formas del cuerpo
+targets/measure/measure-upperleg-height-decr.target	93265	9d6ab1ee1cac0e846f26d33b51b006bfe7c15299	formas del cuerpo
+targets/measure/measure-upperleg-height-incr.target	107639	70f37daf1307fd7b1b72bd2064d3f901355dda09	formas del cuerpo
+targets/measure/measure-waist-circ-decr.target	27663	3aba0b141b96175076a2db05d889b1b880276312	formas del cuerpo
+targets/measure/measure-waist-circ-incr.target	27682	b21bf5d93c56c89a1f5a3e0a66fb4a4fe26f8524	formas del cuerpo
+targets/measure/measure-waisttohip-dist-decr.target	195549	077a49e1a164871bd0b6897e3bafd98ee6130a8e	formas del cuerpo
+targets/measure/measure-waisttohip-dist-incr.target	188430	11b28702bf2faf7bfef7fbcaacf57cd00f498687	formas del cuerpo
+targets/measure/measure-wrist-circ-decr.target	11983	778b1ece384d3d283117ebed432a90a31591d188	formas del cuerpo
+targets/measure/measure-wrist-circ-incr.target	12282	1a145bf6d5e033736209fc41c9e19a7feb61f46d	formas del cuerpo
+targets/neck/neck-back-scale-depth-decr.target	4980	7e9671a6786817a09731d472ccdcdeff4d8ea608	formas del cuerpo
+targets/neck/neck-back-scale-depth-incr.target	3915	8f0dabb674b9b036f26711a6b36ed20ef0efbcd0	formas del cuerpo
+targets/neck/neck-double-decr.target	3618	ade83d039428c7acf4368e1ade8523b295873ebb	formas del cuerpo
+targets/neck/neck-double-incr.target	4236	e708b274e7d51f9f52aa232d4a86cb1c40dd3f7e	formas del cuerpo
+targets/neck/neck-scale-depth-decr.target	12881	10ce6faac70a1f78f2b943e0090de0ddb6d08262	formas del cuerpo
+targets/neck/neck-scale-depth-incr.target	12758	5393b53ac1d64360ba5035e9fc36551e0931081a	formas del cuerpo
+targets/neck/neck-scale-horiz-decr.target	8453	7219e99e46a000fca7d632115ff0e30f6ef11df8	formas del cuerpo
+targets/neck/neck-scale-horiz-incr.target	10711	c28f0aa0a5efcb149e90a36f98a252d8bc3f5db9	formas del cuerpo
+targets/neck/neck-scale-vert-decr.target	93735	efd7b2e97aeea85072be914a7c0425c86e88ed8d	formas del cuerpo
+targets/neck/neck-scale-vert-incr.target	82561	187798f22a5844845eefa67576d0619bf2d15afd	formas del cuerpo
+targets/neck/neck-trans-backward.target	16373	98ef072a8d536557b63b56e73316c21c18ae1990	formas del cuerpo
+targets/neck/neck-trans-down.target	10436	a6c57463a6733d00fed0dd0dfba8897ae220684c	formas del cuerpo
+targets/neck/neck-trans-forward.target	11452	5e8da10b3570aef4ebd3d8830b93fa8f202e1317	formas del cuerpo
+targets/neck/neck-trans-in.target	10148	46c2e8b5b055bddb0ebdb9acf1e839ddd3e67c29	formas del cuerpo
+targets/neck/neck-trans-out.target	8454	dc3815daa31b9a9a506b09cc2e06c9403fcc42fc	formas del cuerpo
+targets/neck/neck-trans-up.target	4715	b889f787cd2740268470fa352f6958919585b635	formas del cuerpo
+targets/pelvis/bulge-decr.target	852	a0db2ca70f50aaedd7bf0400a0b6426871711da4	formas del cuerpo
+targets/pelvis/bulge-incr.target	6922	8c97d68475d8c935e2161bd6d48090d7c37bbac9	formas del cuerpo
+targets/pelvis/pelvis-tone-decr.target	6978	e7cb5112f16437265f5a8c3460a01d85930c89d5	formas del cuerpo
+targets/pelvis/pelvis-tone-incr.target	18926	c9d08912913266974e9096e73d4e238a716a7847	formas del cuerpo
+targets/stomach/stomach-navel-down.target	5607	1b115ebb5fdd5718ba1706b6356fa82a0a714f8c	formas del cuerpo
+targets/stomach/stomach-navel-in.target	930	4b714163d117cad164f6ecdb73980cbdc16b4d19	formas del cuerpo
+targets/stomach/stomach-navel-out.target	898	c52320cce65fb666ebc0929434aea9a0b1c4ce3f	formas del cuerpo
+targets/stomach/stomach-navel-up.target	5257	2f3cb234320cd2ff9ded4c7df31e61ebd6000d47	formas del cuerpo
+targets/stomach/stomach-pregnant-decr.target	4957	f964ef9c8b8fe949f2c3dd4c4eb7a7092e7cb62f	formas del cuerpo
+targets/stomach/stomach-pregnant-incr.target	12939	32eea1fda909d471d1ffb7e7b6b06eeac3b55c06	formas del cuerpo
+targets/stomach/stomach-tone-decr.target	9440	f9fbe98150a882dd521f819eae0bc4def978e8b1	formas del cuerpo
+targets/stomach/stomach-tone-incr.target	3949	8abe26479753391e4f92f2c625e1dee37517a01e	formas del cuerpo
+targets/torso/torso-muscle-dorsi-decr.target	17154	c0f21430035c5ae4305b167260bd6cb950dedb79	formas del cuerpo
+targets/torso/torso-muscle-dorsi-incr.target	18435	c215cf67a90c46fb34d09b9b14ed11cdf8f3de61	formas del cuerpo
+targets/torso/torso-muscle-pectoral-decr.target	10694	2954b9182e385df0d25c5810dcaa3b3c6a3a1a20	formas del cuerpo
+targets/torso/torso-muscle-pectoral-incr.target	17400	748ac8f473d9cb45086b662b9891ea71fdf56f04	formas del cuerpo
+targets/torso/torso-scale-depth-decr.target	42626	68da2fa7686f0ed94c57104c2c6cd7459344b9a1	formas del cuerpo
+targets/torso/torso-scale-depth-incr.target	40255	265f5bb7e4cf6f8d69fdc465618875ff16c25d03	formas del cuerpo
+targets/torso/torso-scale-horiz-decr.target	116893	41377d31b764d5530b82ad2a7f9dd7aebd60c66a	formas del cuerpo
+targets/torso/torso-scale-horiz-incr.target	107221	f428c36c65c2bd2b43136c95ffd571c9579d0501	formas del cuerpo
+targets/torso/torso-scale-vert-decr.target	201961	3185debc72197974f2b4772dd6d8ff894a771e2d	formas del cuerpo
+targets/torso/torso-scale-vert-incr.target	195680	97f40d58f2d36afc3dbc6e8c5486d411f979aefd	formas del cuerpo
+targets/torso/torso-trans-backward.target	174720	f24f319341db0ce8d97b9ef9c2774507252c165c	formas del cuerpo
+targets/torso/torso-trans-down.target	199451	c3e258098fb201904cbf830e2964cb4846d475f6	formas del cuerpo
+targets/torso/torso-trans-forward.target	161802	41184e008e09d0cedd8d57fc02a73bba8d77d035	formas del cuerpo
+targets/torso/torso-trans-in.target	174981	2bf01759cae34ba6a5637c9910c84093548eb2c0	formas del cuerpo
+targets/torso/torso-trans-out.target	161953	14ec79750e6ac591a51f66c058f4721eeb755bb8	formas del cuerpo
+targets/torso/torso-trans-up.target	143731	697f46c7e2275fdcb643d173a758805548efbf92	formas del cuerpo
+targets/torso/torso-vshape-decr.target	96183	7c3704e8d44ad64f9fc18b7fa2e1b76ac642a64b	formas del cuerpo
+targets/torso/torso-vshape-incr.target	95207	67721c8f8f59059da8baf9ada02c6013ddf695b3	formas del cuerpo
