@@ -46,6 +46,10 @@ class FakeCuenta(FakeAuth):
         self.outbox: list = []           # correos «enviados»
         self.equipos: dict = {}          # id de usuario -> equipos de licencia simulados (tienda)
         self.liberados = 0
+        self.compras: dict = {}          # id de usuario -> {familias, periodo, quitar, desde} (tienda simulada, D-274)
+        self.estado_licencias = "ejemplo"   # «ejemplo» = las dos de siempre + la compra; otro = solo la compra
+        self.prueba_hasta = None         # resumen_cuenta (013): ya probó, hasta cuándo
+        self.pago_terminado = False      # resumen_cuenta: ya pagó algo que se acabó
         self._next_user = None
         ana = self._add_user(USER["email"], PASSWORD, confirmed=True, uid=USER["id"])
         ana["perfil"].update(nombre="Ana", apellidos="García López", nombre_publico="Ana",
@@ -109,6 +113,13 @@ class FakeCuenta(FakeAuth):
     def handle(self, method, path, q, form, bearer):
         if path == "/__falso/correos":
             return 200, {"correos": self.outbox}
+        if path == "/__falso/estado" and method == "POST":   # para ver a mano cada caso de «Licencias» (D-274)
+            self.estado_licencias = form.get("licencias", self.estado_licencias)
+            self.prueba_hasta = form.get("prueba_hasta", self.prueba_hasta)
+            self.pago_terminado = bool(form.get("pago_terminado", self.pago_terminado))
+            if form.get("sin_compras"):
+                self.compras.clear()
+            return 200, {"ok": True}
         if path == "/auth/v1/signup" and method == "POST":
             email, pw = str(form.get("email", "")).strip().lower(), str(form.get("password", ""))
             if "@" not in email or len(pw) < 10:
@@ -177,6 +188,8 @@ class FakeCuenta(FakeAuth):
             aid = secrets.token_urlsafe(12)
             self.authz[aid] = dict(q)
             return 302, {"__location__": f"{self.web}/oauth/consent?authorization_id={aid}"}
+        if path == "/functions/v1/tienda" and method == "POST" and form.get("accion") in ("precios", "presupuesto"):
+            return self._tienda(None, form)                  # sin sesión, como la tienda de verdad
         if path == "/functions/v1/tienda" and method == "POST":
             fam = self.access.get(bearer)
             if not fam or not self.families.get(fam):
@@ -297,6 +310,43 @@ class FakeCuenta(FakeAuth):
     # ---- función tienda (LICENSING, simulada para el hueco de la web)
     def _tienda(self, uid: str, form: dict):
         a = form.get("accion")
+        if a == "precios":                      # licencia.tarifa (012)
+            return 200, {"productos": [], "tarifa": TARIFA}
+        if a == "presupuesto":
+            try:
+                return 200, presupuesto(form.get("familias"), form.get("espacios") or [], form.get("periodo"),
+                                        form.get("proximamente") is not True)
+            except ValueError as e:
+                return (400 if str(e) == "peticion" else 409), {"error": str(e)}
+        if a == "comprar" and "familias" in form:   # 013: la cesta; aquí sin Stripe, se aplica al momento
+            if form.get("desistimiento") is not True and form.get("bajar") is not True:
+                return 400, {"error": "falta_desistimiento"}
+            try:
+                pre = presupuesto(form.get("familias"), [], form.get("periodo"), True)
+            except ValueError as e:
+                return (400 if str(e) == "peticion" else 409), {"error": str(e)}
+            quiere, ya = set(pre["familias"]), self.compras.get(uid)
+            if not ya:
+                self.compras[uid] = {"familias": pre["familias"], "periodo": pre["periodo"], "quitar": [],
+                                     "desde": _ahora()}
+                return 200, {"peticion": str(uuid.uuid4()), "url": f"{self.web}/listo?p=simulada"}
+            tiene = set(ya["familias"])
+            if ya["periodo"] != pre["periodo"]:
+                return 409, {"error": "periodo_distinto"}
+            if quiere == tiene:
+                return 409, {"error": "ya_incluido"}
+            if quiere > tiene:
+                ya["familias"] = pre["familias"]
+                return 200, {"peticion": str(uuid.uuid4()), "cambio": True, "cuando": "ahora", "fin": None}
+            if quiere < tiene:
+                if form.get("bajar") is not True:
+                    return 409, {"error": "ya_incluido"}
+                ya["quitar"] = sorted(tiene - quiere)
+                return 200, {"peticion": str(uuid.uuid4()), "cambio": True, "cuando": "fin", "fin": FIN_PERIODO}
+            return 409, {"error": "de_una_en_una"}
+        if a == "mis_licencias" and self.estado_licencias != "ejemplo":
+            return 200, {"licencias": self._mis_licencias(uid), "prueba_hasta": self.prueba_hasta,
+                         "pago_terminado": self.pago_terminado}
         if a == "mis_licencias":                # la forma de licencia.mis_licencias (008, licencias-web)
             c = lambda prod, nombre, periodo, fin: {"producto": prod, "nombre": nombre, "estado": "activa",
                 "fin_periodo": fin, "gracia_hasta": None, "cancelar_al_final": False, "origen": "legado" if not periodo
@@ -310,7 +360,8 @@ class FakeCuenta(FakeAuth):
                 {"licencia": "6f1c2b9e-0000-4000-8000-000000000002", "producto": "Prueba de PHOOTFLOW COMPLETE",
                  "origen": "web", "estado": "activa", "clave_fin": "8H3KP", "caduca": None, "equipos_max": 1,
                  "equipos_usados": 0, "contrataciones": [], "prueba_hasta": "2027-01-05T10:00:00Z",
-                 "suscripcion": None}]}
+                 "suscripcion": None}] + self._mis_licencias(uid), "prueba_hasta": self.prueba_hasta,
+                "pago_terminado": self.pago_terminado}
         if a == "mis_equipos":
             return 200, {"equipos": [{k: v for k, v in e.items() if k != "sin_sesion"} for e in self.equipos.get(uid, [])]}
         if a == "vincular":
@@ -320,6 +371,8 @@ class FakeCuenta(FakeAuth):
             if clave.endswith("XXXX"):                       # simulada: de otra cuenta
                 return 409, {"error": "de_otra_cuenta"}
             return 200, {"licencia": clave[:3] + "••••-" + clave[-4:]}
+        if a == "portal":
+            return 200, {"url": "https://billing.stripe.test/p/simulado"}
         if a == "liberar":                     # contrato de licencias-web: docs/licencias_web.md §6.2
             try:
                 uuid.UUID(str(form.get("equipo_id")))
@@ -339,6 +392,121 @@ class FakeCuenta(FakeAuth):
                     return 200, {"ok": True, "quedan": 3 - self.liberados, "proxima": proxima}
             return 404, {"error": "no_encontrado"}      # no es suyo o no existe: no se dice de quién es
         return 400, {"error": "peticion"}
+
+
+    def _mis_licencias(self, uid: str) -> list:
+        """La licencia personal con su cesta: `familias` en la contratación (013) y `pago` (resumen_cuenta)."""
+        c = self.compras.get(uid)
+        if not c:
+            return []
+        fams = c["familias"]
+        cod = "-".join(["PF"] + [f[3:] for f in fams]) if len(fams) > 1 else fams[0]
+        queda = [f for f in fams if f not in c["quitar"]]
+        prog = None if not c["quitar"] else {
+            "familias": queda, "precio_cent": presupuesto(queda, [], c["periodo"], True)["total_cent"],
+            "periodo": c["periodo"], "desde": FIN_PERIODO}
+        return [{"licencia": "6f1c2b9e-0000-4000-8000-000000000003", "producto": "PHOOTFLOW", "origen": "web",
+                 "estado": "activa", "clave_fin": "M4R9T", "caduca": None, "equipos_max": 2, "equipos_usados": 1,
+                 "contrataciones": [{
+                     "producto": cod, "nombre": "PHOOTFLOW " + " + ".join(NOMBRES[f].upper() for f in fams),
+                     "estado": "activa", "fin_periodo": FIN_PERIODO, "gracia_hasta": None, "cancelar_al_final": False,
+                     "origen": "stripe", "periodo": c["periodo"],
+                     "familias": [{"producto": f, "nombre": NOMBRES[f], "modulos": MODULOS[f]} for f in fams]}],
+                 "prueba_hasta": None, "suscripcion": "sub_simulada",
+                 "cambio_programado": None if not prog else {"producto": " + ".join(NOMBRES[f] for f in queda),
+                                                             "periodo": c["periodo"], "desde": FIN_PERIODO},
+                 "founder": None,
+                 "pago": {"precio_cent": presupuesto(fams, [], c["periodo"], True)["total_cent"], "moneda": "EUR",
+                          "periodo": c["periodo"], "renueva": FIN_PERIODO, "familias": fams, "programado": prog}}]
+
+
+# ---- tarifa simulada: los números de la 012 y la misma cuenta que licencia.presupuesto (pruebas en test_cuenta_web_tienda)
+NOMBRES = {"PF-PHO": "Photography", "PF-CRV": "Creative", "PF-FSH": "Fashion", "PF-3D": "3D Design",
+           "PF-ALL": "Completo"}
+MODULOS = {"PF-PHO": ["Events", "Studio", "Edits"], "PF-CRV": ["Graphics", "Vector", "Flow"],
+           "PF-FSH": ["Fashion", "Graphics", "Vector"], "PF-3D": ["Vector", "Forms", "Sculpt", "Render"]}
+FIN_PERIODO = "2027-01-23T10:00:00Z"
+
+
+def _oferta(producto, papel, nombre, resumen, modulos, incluye, estado, sobre):
+    return {"producto": producto, "papel": papel, "nombre": nombre, "resumen": resumen, "modulos": modulos,
+            "incluye": incluye, "estado": estado, "sobre": sobre}
+
+
+TARIFA = {
+    "version": 1, "moneda": "EUR", "iva_incluido": True, "familia_cent": 1295, "espacio_cent": 495,
+    "descuentos": {"2": 10, "3": 30}, "completo_cent": 4300, "meses_anual": 10, "prueba_dias": 30, "pcs": 2,
+    "equipo_min": 2,
+    "oferta": [
+        _oferta("PF-PHO", "familia", "Photography", "Sesiones, revelado y retoque. Incluye el espacio Retrato.",
+                MODULOS["PF-PHO"], ["WS-PORTRAIT"], "venta", []),
+        _oferta("PF-CRV", "familia", "Creative", "Carteles, logotipos, álbumes y catálogos.", MODULOS["PF-CRV"], [],
+                "venta", []),
+        _oferta("PF-FSH", "familia", "Fashion", "Diseño de prendas y su ficha técnica.", MODULOS["PF-FSH"], [],
+                "venta", []),
+        _oferta("PF-3D", "familia", "3D Design", "Piezas, figuras y escenas en 3D.", MODULOS["PF-3D"], [],
+                "proximamente", []),
+        _oferta("PF-ALL", "completo", "Completo", "Todas las familias y todos los espacios.", [], [], "proximamente",
+                []),
+        *[_oferta(p, "espacio", n, "", [], [], "proximamente", s) for p, n, s in (
+            ("WS-LIVE", "En directo", ["PF-PHO"]), ("WS-CELEBRATION", "Celebraciones", ["PF-PHO"]),
+            ("WS-NIGHTLIFE", "Noche", ["PF-PHO"]), ("WS-SPORTS", "Deporte", ["PF-PHO"]),
+            ("WS-PRODUCT", "Producto", ["PF-PHO"]), ("WS-REAL-ESTATE", "Inmobiliaria", ["PF-PHO"]),
+            ("WS-TATTOO", "Tatuaje", ["PF-CRV"]), ("WS-SIGNAGE", "Rotulación", ["PF-CRV"]),
+            ("WS-DTF", "DTF", ["PF-CRV", "PF-FSH"]), ("WS-BRAND", "Marca", ["PF-CRV"]),
+            ("WS-JEWELRY", "Joyería", ["PF-3D"]))],
+    ]}
+
+
+def presupuesto(familias, espacios, periodo, venta=True) -> dict:
+    """Lo mismo que licencia.presupuesto (012), para el servidor simulado. Errores como ValueError(código)."""
+    t, of = TARIFA, {o["producto"]: o for o in TARIFA["oferta"]}
+    if periodo not in ("mensual", "anual") or not isinstance(familias, list) or not familias \
+            or not isinstance(espacios, list) or len(set(familias)) != len(familias) or len(set(espacios)) != len(espacios):
+        raise ValueError("peticion")
+    if any(of.get(f, {}).get("papel") not in ("familia", "completo") for f in familias) \
+            or any(of.get(e, {}).get("papel") != "espacio" for e in espacios):
+        raise ValueError("no_existe")
+    if venta and any(of[x]["estado"] != "venta" for x in familias + espacios):
+        raise ValueError("proximamente")
+    orden = [o["producto"] for o in t["oferta"]]
+    completo = "PF-ALL" in familias
+    fams = sorted((f for f in familias if of[f]["papel"] == "familia"), key=orden.index)
+    n_total = sum(1 for o in t["oferta"] if o["papel"] == "familia")
+    supera = False
+    if not completo:
+        if any(not set(of[e]["sobre"]) & set(fams) for e in espacios):
+            raise ValueError("sin_familia")
+        completo = len(fams) >= n_total
+    suma = pct = fam = mensual = 0
+    if not completo:
+        pct = t["descuentos"].get(str(max(int(k) for k in t["descuentos"] if int(k) <= len(fams))), 0) \
+            if any(int(k) <= len(fams) for k in t["descuentos"]) else 0
+        suma = len(fams) * t["familia_cent"]
+        fam = (suma * (100 - pct) + 50) // 100
+        mensual = fam + len(espacios) * t["espacio_cent"]
+        if mensual > t["completo_cent"]:
+            supera = completo = True
+    if completo:
+        if venta and of["PF-ALL"]["estado"] != "venta":
+            raise ValueError("pasa_de_completo")
+        mensual = suma = fam = t["completo_cent"]
+        pct, fams, espacios = 0, ["PF-ALL"], []
+        lineas = [{"producto": "PF-ALL", "nombre": "Completo", "cent": t["completo_cent"]}]
+    else:
+        lineas = [{"producto": f, "nombre": of[f]["nombre"], "cent": t["familia_cent"]} for f in fams] + \
+                 [{"producto": e, "nombre": of[e]["nombre"], "cent": t["espacio_cent"]}
+                  for e in sorted(espacios, key=orden.index)]
+    meses = t["meses_anual"] if periodo == "anual" else 1
+    return {"tarifa": t["version"], "moneda": t["moneda"], "iva_incluido": True, "periodo": periodo,
+            "familias": fams, "espacios": sorted(espacios, key=orden.index), "lineas": lineas,
+            "familias_cent": suma, "descuento_pct": pct, "descuento_cent": suma - fam,
+            "espacios_cent": mensual - fam, "mensual_cent": mensual, "meses": meses, "total_cent": mensual * meses,
+            "completo": completo, "supera_completo": supera}
+
+
+def _ahora() -> str:
+    return datetime.datetime.now(datetime.timezone.utc).isoformat().replace("+00:00", "Z")
 
 
 def main() -> None:

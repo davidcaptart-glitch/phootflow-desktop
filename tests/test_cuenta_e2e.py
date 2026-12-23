@@ -208,5 +208,19 @@ class Recorrido(unittest.TestCase):
             self.paso("capturas", rutas=[["/registro", "m01_registro_movil", "Crea tu cuenta"]], movil=True)
 
 
+    def test_tienda(self):
+        """Precios, Compra y Licencias (D-274, lámina WebPrecios): los totales los da la tienda; comprar dos familias,
+        añadir una (se paga ya) y quitar otra (al final del periodo) con la tienda simulada."""
+        from fake_cuenta_web import USER, PASSWORD
+        r = self.paso("tienda", usuario=USER["email"], clave=PASSWORD)
+        pasos = dict((k, v) for k, v in r["pasos"])
+        self.assertTrue(pasos["gratuita"])
+        self.assertEqual(pasos["dos"], ["23,31 €"])
+        self.assertEqual(pasos["tres"], ["27,20 €"])
+        self.assertEqual(pasos["tres_anual"], ["272,00 €"])
+        self.assertTrue(pasos["sin_casilla"])                       # sin la casilla del desistimiento no se paga
+        self.assertTrue(pasos["mas"])
+        self.assertTrue(pasos["se_acaba"])
+
 if __name__ == "__main__":
     unittest.main()

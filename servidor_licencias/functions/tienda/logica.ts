@@ -215,16 +215,22 @@ export async function manejar(req: Request, deps: Deps): Promise<Response> {
         // cestas (D-274): qué familias trae cada producto de varias (la 013 puede no estar aplicada)
         const ce = await deps.rpc("licencia.cestas", {});
         const cestas = (ce.error ? {} : ce.data ?? {}) as Record<string, unknown>;
+        const rc = await deps.rpc("licencia.resumen_cuenta", { cuenta: uid });
+        const resumen = (rc.error ? null : rc.data) as { pagos: Record<string, unknown>; prueba_hasta: string | null;
+          pago_terminado: boolean } | null;
         // founder (D-272): sin precio ni suscripción; la 011 puede no estar aplicada
         const fs = await deps.rpc("licencia.founder_mio", { cuenta: uid });
         const por = new Map(((fs.error ? [] : fs.data) as { licencia: string }[] ?? []).map((f) => [f.licencia, f]));
         for (const l of ls) {
           l.founder = por.get(l.licencia as string) ?? null;
+          l.pago = resumen?.pagos?.[l.licencia as string] ?? null;
           for (const c of (l.contrataciones ?? []) as Record<string, unknown>[]) {
             c.familias = cestas[c.producto as string] ?? null;
           }
         }
-        return json(200, { licencias: ls }, h);
+        // para la versión gratuita: si ya probó (y hasta cuándo) o ya pagó algo que se acabó
+        return json(200, { licencias: ls, prueba_hasta: resumen?.prueba_hasta ?? null,
+          pago_terminado: resumen?.pago_terminado ?? false }, h);
       }
       case "founder": {                              // aceptar una invitación founder con la cuenta abierta
         const token = texto(cuerpo.token, 100);

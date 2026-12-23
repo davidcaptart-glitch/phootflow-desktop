@@ -190,6 +190,84 @@ async function main() {
       out.ok = true;
       break;
     }
+    case "tienda": {                                               // D-274: precios, comprar, añadir, quitar
+      const estado = (b) => fetch(args.servidor + "/__falso/estado", { method: "POST",
+        headers: { "content-type": "application/json" }, body: JSON.stringify(b) });
+      await estado({ licencias: "vacia", sin_compras: true });
+      await ir(args.web + "/entrar");                              // entrar con la cuenta de siempre del servidor falso
+      await verTexto("Entrar");
+      await p.ev(`(async () => {
+        const r = await fetch(${JSON.stringify(args.servidor)} + "/auth/v1/token?grant_type=password", { method: "POST",
+          headers: { "content-type": "application/json" }, body: JSON.stringify(${JSON.stringify({ email: args.usuario, password: args.clave })}) });
+        const s = await r.json();
+        localStorage.setItem("pf-cuenta-sesion", JSON.stringify({ access_token: s.access_token, refresh_token: s.refresh_token,
+          expires_at: Math.floor(Date.now() / 1000) + s.expires_in }));
+        return r.status; })()`);
+      const total = () => p.ev(`[...document.querySelectorAll(".col-der .total strong, .rej-compra .total strong")].map((x) => x.textContent)`);
+      const cambia = async (antes) => { await hasta(async () => JSON.stringify(await total()) !== JSON.stringify(antes), "otro total"); return total(); };
+      out.pasos = [];
+      await ir(args.web + "/licencias");
+      await verTexto("Versión gratuita");
+      out.pasos.push(["gratuita", (await texto()).includes("Probar 30 días")]);
+      await captura("t01_licencias_gratuita");
+      await ir(args.web + "/precios");                             // sin elegir: Photography marcada
+      await verTexto("Elige lo que usas");
+      await hasta(async () => (await total()).length === 1, "el total");
+      let t = await total();
+      await marcar("Carteles, logotipos");                         // + Creative
+      t = await cambia(t);
+      out.pasos.push(["dos", t]);
+      await marcar("Diseño de prendas");                           // + Fashion
+      t = await cambia(t);
+      out.pasos.push(["tres", t]);
+      await pulsar("Anual");
+      t = await cambia(t);
+      out.pasos.push(["tres_anual", t]);
+      await captura("t02_precios");
+      await ir(args.web + "/comprar?f=PF-PHO,PF-CRV&p=mensual");
+      await verTexto("Revisa tu plan");
+      await verTexto("23,31 €");
+      await captura("t03_compra");
+      out.pasos.push(["sin_casilla", await p.ev(`[...document.querySelectorAll("button")].find((b) => b.textContent === "Ir al pago seguro").disabled`)]);
+      await marcar("pierdo el derecho a desistir");
+      await pulsar("Ir al pago seguro");
+      await hasta(async () => (await url()).includes("/listo"), "la vuelta del pago");
+      await ir(args.web + "/licencias");
+      await verTexto("Tu suscripción");
+      await verTexto("23,31 € al mes");
+      await captura("t04_licencias_dos");
+      await ir(args.web + "/comprar?f=PF-PHO,PF-CRV,PF-FSH&p=mensual");
+      await verTexto("Si ya pagas Photography y Creative y añades Fashion");
+      out.pasos.push(["mas", (await texto()).includes("Son 3,89 € más al mes")]);
+      await captura("t05_anadir");
+      await marcar("pierdo el derecho a desistir");
+      await pulsar("Añadir Fashion");
+      await verTexto("Hecho. Ya tienes Fashion.");
+      await ir(args.web + "/comprar?f=PF-PHO,PF-FSH&p=mensual");
+      await verTexto("Si quitas Creative");
+      await pulsar("Quitar Creative");
+      await verTexto("Sigues con todo hasta");
+      await ir(args.web + "/comprar?f=PF-PHO,PF-FSH&p=anual");     // otro periodo: no se puede
+      await verTexto("Elige el mismo periodo que ya pagas");
+      await ir(args.web + "/licencias");
+      await verTexto("Se acaba");
+      out.pasos.push(["se_acaba", (await texto()).includes("La has quitado.")]);
+      await captura("t06_licencias_se_acaba");
+      await p.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+      await ir(args.web + "/precios?f=PF-PHO,PF-CRV");
+      await verTexto("2 familias, 10 % menos");
+      await captura("t07_precios_movil");
+      await ir(args.web + "/licencias");
+      await verTexto("Se acaba");
+      await captura("t08_licencias_movil");
+      await estado({ licencias: "vacia", sin_compras: true, prueba_hasta: "2026-01-01T00:00:00Z" });
+      await ir(args.web + "/licencias");
+      await verTexto("Prueba terminada");
+      await captura("t09_prueba_terminada_movil");
+      await estado({ licencias: "ejemplo", sin_compras: true, prueba_hasta: null });
+      out.ok = true;
+      break;
+    }
     case "teclado": {                                              // Tab recorre lo que se pulsa y el foco se ve
       await ir(args.web + "/entrar");
       await verTexto("Entrar");

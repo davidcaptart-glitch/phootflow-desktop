@@ -178,6 +178,32 @@ language sql stable security definer set search_path = '' as $$
       from public.cestas k
 $$;
 
+-- «Mi cuenta › Licencias» (fase 3): lo que paga cada licencia (importe del plan, periodo, cuándo se renueva), lo que
+-- cambiará al final del periodo (familias e importe) y si la cuenta ya probó o ya pagó algo que se acabó (para decir
+-- «Prueba terminada» o «Caducada la de pago» en la versión gratuita).
+create or replace function licencia.resumen_cuenta(cuenta uuid) returns jsonb
+language sql stable security definer set search_path = '' as $$
+    select jsonb_build_object(
+        'pagos', coalesce((select jsonb_object_agg(l.id, jsonb_build_object(
+                'precio_cent', pl.precio_cent, 'moneda', pl.moneda, 'periodo', pl.periodo, 'renueva', c.fin_periodo,
+                'familias', to_jsonb(k.familias),
+                'programado', (select jsonb_build_object('familias', to_jsonb(k2.familias), 'precio_cent', p2.precio_cent,
+                                  'periodo', p2.periodo, 'desde', c.fin_periodo)
+                                 from public.peticiones_checkout x join public.planes p2 on p2.id = x.plan_id
+                                 left join public.cestas k2 on k2.producto = p2.producto
+                                where x.licencia_id = l.id and x.estado = 'programada' order by x.creada desc limit 1)))
+              from public.licencias l
+              join public.contrataciones c on c.licencia_id = l.id and c.origen = 'stripe'
+                                          and c.estado in ('activa', 'impagada', 'suspendida')
+              join public.planes pl on pl.id = c.plan_id
+              left join public.cestas k on k.producto = c.producto
+             where l.cuenta_id = resumen_cuenta.cuenta), '{}'::jsonb),
+        'prueba_hasta', (select max(p.hasta) from public.pruebas p where p.cuenta_id = resumen_cuenta.cuenta),
+        'pago_terminado', exists (select 1 from public.contrataciones c join public.licencias l on l.id = c.licencia_id
+                                   where l.cuenta_id = resumen_cuenta.cuenta and c.origen = 'stripe'
+                                     and c.estado = 'terminada'))
+$$;
+
 -- Las familias de una sola, ya en la tabla (las demás cestas se crean al preparar los precios).
 insert into public.cestas (producto, familias)
 select o.producto, array[o.producto] from public.oferta o where o.papel = 'familia'
@@ -188,7 +214,8 @@ declare f record;
 begin
     for f in select p.oid::regprocedure as sig from pg_proc p join pg_namespace n on n.oid = p.pronamespace
              where n.nspname = 'licencia' and p.proname in ('_familias', 'cesta_codigo', 'cesta_asegurar',
-                 'producto_stripe', 'tarifa_necesarios', 'familias_de', 'cesta_plan', 'precios', 'cestas') loop
+                 'producto_stripe', 'tarifa_necesarios', 'familias_de', 'cesta_plan', 'precios', 'cestas',
+                 'resumen_cuenta') loop
         execute 'revoke all on function ' || f.sig || ' from public, anon, authenticated';
         execute 'grant execute on function ' || f.sig || ' to service_role';
     end loop;

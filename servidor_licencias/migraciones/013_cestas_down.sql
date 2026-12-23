@@ -34,6 +34,7 @@ begin
     end loop;
 end $$;
 
+drop function if exists licencia.resumen_cuenta(uuid);
 drop function if exists licencia.cestas();
 drop function if exists licencia.cesta_plan(uuid, text[], text);
 drop function if exists licencia.familias_de(uuid);

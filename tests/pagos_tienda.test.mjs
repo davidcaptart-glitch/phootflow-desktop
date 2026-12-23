@@ -899,8 +899,14 @@ test("cestas: preparar precios, comprar dos familias, añadir una (se paga ya) y
   const lid = await psql(`select licencia_id from public.suscripciones where ref = '${sub}'`);
   assert.equal(await contr(lid), "PF-PHO-CRV:activa");
   assert.equal(E.sim.precios[E.sim.subs[sub].items.data[0].price.id].unit_amount, 2331);
-  let m = (await E.pedir(yo, { accion: "mis_licencias" })).body.licencias[0];
+  let ml = (await E.pedir(yo, { accion: "mis_licencias" })).body;
+  let m = ml.licencias[0];
   assert.deepEqual(m.contrataciones[0].familias.map((f) => f.nombre), ["Photography", "Creative"]);
+  // «Licencias» (fase 3): lo que paga y cuándo se renueva; aún sin probar ni pagos acabados
+  assert.deepEqual([m.pago.precio_cent, m.pago.periodo, m.pago.familias, m.pago.programado],
+    [2331, "mensual", ["PF-PHO", "PF-CRV"], null]);
+  assert.ok(m.pago.renueva);
+  assert.deepEqual([ml.prueba_hasta, ml.pago_terminado], [null, false]);
 
   // añadir Fashion: ahora, en el mismo elemento (Stripe prorratea la diferencia: la parte que falta)
   const a = await E.pedir(yo, { accion: "comprar", familias: ["PF-PHO", "PF-CRV", "PF-FSH"], periodo: "mensual",
@@ -922,6 +928,9 @@ test("cestas: preparar precios, comprar dos familias, añadir una (se paga ya) y
   const q = await E.pedir(yo, { accion: "comprar", familias: ["PF-PHO", "PF-FSH"], periodo: "mensual", bajar: true });
   assert.deepEqual([q.status, q.body.cuando], [200, "fin"], JSON.stringify(q.body));
   await pasar(E);
+  m = (await E.pedir(yo, { accion: "mis_licencias" })).body.licencias[0];   // «Se acaba»: lo que quedará y su precio
+  assert.deepEqual([m.pago.precio_cent, m.pago.programado.familias, m.pago.programado.precio_cent],
+    [2720, ["PF-PHO", "PF-FSH"], 2331]);
   assert.deepEqual(await contrSet(lid), ["PF-PHO-CRV-FSH:activa", "PF-PHO-CRV:terminada"]);
   E.sim.avanzar(31);
   await pasar(E, E.sim.cobrar(sub));
