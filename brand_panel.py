@@ -31,6 +31,12 @@ from brand_core import model as BM
 from brand_core import panel as BP
 
 SWATCH = 28
+MOVED_KEY = "brand/moved_notice_seen"     # el aviso «la marca se edita ahora en…» sale una sola vez
+
+
+def _settings():
+    from PySide6.QtCore import QSettings
+    return QSettings("PhootFlow", "PhootFlow")
 
 
 def _rgba(col: str, a: float) -> str:
@@ -386,6 +392,26 @@ class BrandPanel(QWidget):
         r.addStretch(1)
         v.addLayout(r)
         v.addStretch(1)
+        # la primera vez tras el cambio (vista 4): una vez, en el primer módulo donde se abre «Marca»
+        self.moved = QFrame()
+        self.moved.setObjectName("wsCard")
+        ml = QVBoxLayout(self.moved)
+        ml.setContentsMargins(12, 10, 12, 10)
+        self.moved_title = _label("", "cardTitle", True)
+        ml.addWidget(self.moved_title)
+        ml.addWidget(_label("Aquí la sigues usando: colores, letras y logotipo. Tus marcas y tus diseños están igual.",
+                            "muted", True))
+        r = QHBoxLayout()
+        ok = _button("Entendido", "ghost")
+        ok.clicked.connect(self.moved_seen)
+        self.b_moved_open = _button("", "flat")
+        self.b_moved_open.clicked.connect(lambda: (self.moved_seen(), self.edit()))
+        r.addWidget(ok)
+        r.addWidget(self.b_moved_open)
+        r.addStretch(1)
+        ml.addLayout(r)
+        v.addWidget(self.moved)
+        self.moved.hide()
         self.b_edit = _button("Editar en Brand Studio  ›", "ghost", "palette")
         self.b_edit.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.b_edit.clicked.connect(self.edit)
@@ -431,7 +457,16 @@ class BrandPanel(QWidget):
         self.pick.setCurrentIndex(max(0, i))
         self.pick.blockSignals(False)
         self.b_edit.setText("Editar en Brand Studio  ›" if studio else "Editar mi marca  ›")
+        seen = _settings().value(MOVED_KEY, False, type=bool)
+        self.moved.setVisible(not seen and self.pick.itemData(0) not in (None, ""))
+        self.moved_title.setText("La marca se edita ahora en Brand Studio" if studio else
+                                 "Tu marca se edita ahora en «Mi marca»")
+        self.b_moved_open.setText("Abrir Brand Studio ›" if studio else "Abrir Mi marca ›")
         self._fill()
+
+    def moved_seen(self) -> None:
+        _settings().setValue(MOVED_KEY, True)
+        self.moved.hide()
 
     def _fill(self) -> None:
         b = self.b
@@ -539,5 +574,6 @@ class BrandPanel(QWidget):
             return
         if studio:
             sh.switch("ws:brand")
-        elif hasattr(sh, "show_my_brand"):
-            sh.show_my_brand()
+        else:                       # sin el espacio, la puerta del Shell abre solo «Mi marca»
+            import brand_mine_ui as BMU
+            BMU.show(sh)

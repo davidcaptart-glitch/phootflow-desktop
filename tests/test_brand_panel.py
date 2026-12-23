@@ -17,6 +17,18 @@ from brand_core import panel as BP  # noqa: E402
 from brand_core import store as BS  # noqa: E402
 
 SHOT = os.environ.get("PF_SHOT", "")
+_SET_DIR = tempfile.mkdtemp()
+
+
+def _fake_settings():
+    from PySide6.QtCore import QSettings
+    return QSettings(os.path.join(_SET_DIR, "ajustes.ini"), QSettings.IniFormat)
+
+
+import brand_mine_ui as BMU  # noqa: E402
+import brand_panel as BPN  # noqa: E402
+BPN._settings = _fake_settings       # nunca los ajustes de este equipo
+BMU.settings = _fake_settings
 
 
 def make_brand(cfg, name="Café Solana", cols=("#1F4D3A", "#D9623B", "#F3E9DA")):
@@ -186,6 +198,58 @@ class VectorPanelTest(unittest.TestCase):
             self.assertEqual(p.st["kind"], "current")
             v.history.undo()
             self.assertEqual(VM.find(v.doc, a["id"])[0]["style"]["fill"], "#FF0000", "un paso de Ctrl+Z")
+            v.deleteLater()
+
+
+class MyBrandTest(unittest.TestCase):
+    def test_create_edit_and_choose(self):
+        with tempfile.TemporaryDirectory() as cfg:
+            scr = BMU.MyBrandScreen(cfg)
+            self.assertIsNone(scr.b)
+            b = scr.create("Café Solana")
+            self.assertEqual(BP.mine(cfg), b["id"])
+            scr.ask_color = lambda cur: "#1F4D3A"
+            scr.add_color()
+            self.assertEqual(BM.palette(BS.load(cfg, b["id"])), ["#1F4D3A"])
+            rev = BS.load(cfg, b["id"])["revision"]
+            scr.ask_color = lambda cur: "#23395B"
+            chip = scr.findChildren(BMU.ColorChip)[0]
+            chip.pick()
+            self.assertEqual(BM.palette(BS.load(cfg, b["id"])), ["#23395B"], "se guarda solo")
+            self.assertGreater(BS.load(cfg, b["id"])["revision"], rev)
+            self.assertIn("Mi marca · Café Solana", scr.title())
+            # varias marcas de antes: se elige una y las demás siguen
+            BP.set_mine(cfg, "")
+            BS.create(cfg, "Bodas Norte")
+            scr.refresh()
+            self.assertTrue(hasattr(scr, "choice"))
+            other = next(x for x in BS.list_brands(cfg) if x["name"] == "Bodas Norte")
+            scr.choose(other["id"])
+            self.assertEqual(BP.mine(cfg), other["id"])
+            self.assertEqual(len(BS.list_brands(cfg)), 2, "nada se borra")
+            self.assertFalse(scr.b_back.isHidden())
+
+    def test_plans_hidden_while_not_sold(self):
+        with tempfile.TemporaryDirectory() as cfg:
+            make_brand(cfg)
+            scr = BMU.MyBrandScreen(cfg)
+            self.assertFalse(BMU.sellable())
+            self.assertTrue(scr.b_plans.isHidden())
+
+    def test_moved_notice_once(self):
+        import graphics as GV
+        _fake_settings().remove(BPN.MOVED_KEY)
+        with tempfile.TemporaryDirectory() as cfg:
+            make_brand(cfg)
+            v = GV.GraphicsView(cfg)
+            v.brand_studio = False
+            p = v.brand_panel
+            p.refresh()
+            self.assertFalse(p.moved.isHidden())
+            self.assertIn("Mi marca", p.moved_title.text())
+            p.moved_seen()
+            p.refresh()
+            self.assertTrue(p.moved.isHidden(), "una sola vez")
             v.deleteLater()
 
 
